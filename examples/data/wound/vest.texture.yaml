@@ -1,0 +1,19 @@
+# vest.texture.yaml - examples/wound.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+version: 1
+name: vest
+seed: 12
+height_scale: 0.0022
+nodes:
+  - {id: here, type: position}
+  - {id: tone, type: vertex_color}
+  - {id: folds, type: fbm, params: {octaves: 3, gain: 0.45, seed: 8}, inputs: {position: here.position, scale: 9}}
+  - {id: grain, type: noise_simplex, params: {seed: 5}, inputs: {position: here.position, scale: 520}}
+  - {id: nap, type: fbm, params: {octaves: 3, seed: 6}, inputs: {position: here.position, scale: 160}}
+  - {id: relief, type: lerp, inputs: {a: folds.out, b: grain.out, t: 0.12}}
+  - {id: worn, type: remap, inputs: {in: nap.out, in_min: 0.25, in_max: 0.75, out_min: 0.85, out_max: 1.15}}
+  - {id: colour, type: mul, inputs: {a: tone.rgb, b: worn.out}}
+  - {id: out, type: pbr_output, inputs: {albedo: colour.out, roughness: 0.90, height: relief.out}}

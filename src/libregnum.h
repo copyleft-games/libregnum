@@ -748,6 +748,11 @@
 #include "substance/lrg-failure-voxels.h"
 #include "substance/lrg-failure-net.h"
 #include "substance/lrg-failure-level-component.h"
+#include "substance/lrg-wound-settings.h"
+#include "substance/lrg-anatomy.h"
+#include "substance/lrg-bleeding.h"
+#include "substance/lrg-blood.h"
+#include "substance/lrg-wound-component.h"
 /* Substance: what things are made of, and what time and heat make of them */
 #include "substance/lrg-climate.h"
 #include "substance/lrg-ageing-settings.h"

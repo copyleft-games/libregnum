@@ -93,6 +93,7 @@ libregnum/
 │   │                         # LrgSubstance (*.material.yaml: sources, guesses, curves), library, pairs, bridge to the older material types, LrgMadeOf
 │   │                         # LrgWeight, LrgFailurePanel/Sheet (bullets, blows), LrgCondition(Store) (wet, dirty, rusty), LrgAgeing (years), LrgHeating (fire)
 │   │                         # SurfaceDrops (beads, film), fastenings, straps, change (dough to bread), heaps, SubstanceBench (tests of materials)
+│   │                         # Anatomy + Outfit (a bullet through somebody), Bleeding, BloodFloor, WoundSettings, WoundComponent (wound3d, wounds3d)
 │   ├── liquid/               # Liquid (data), LiquidField, Buoyancy, LiquidFlow (floods), LiquidParticles (3D), LiquidRenderer, LiquidSound, LiquidBubbles
 │   ├── bond/                 # Bond (all exchange between air and liquid, with a ledger), Volatility, bond3d, vessel3d, pipe3d, hatch3d, dew3d, bond-source3d
 │   ├── depth/                # SeaColumn (pressure by depth), HullWall (what plates and shells hold), Hull (rooms, leaks, floods), Implosion, Ship, DepthEars

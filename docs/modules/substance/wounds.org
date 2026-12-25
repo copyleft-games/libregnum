@@ -1,0 +1,182 @@
+#+title: Wounds and blood
+#+description: LrgAnatomy, LrgOutfit, LrgBleeding, LrgBloodFloor, wound3d and wounds3d: the way of a bullet through somebody, what bleeds, and where it goes
+#+authors: Zach Podbielniak
+#+categories: libregnum substance
+#+created: 2026-12-25T00:00:00-05:00
+
+* Wounds and blood
+:PROPERTIES:
+:CUSTOM_ID: wounds
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Substance]]* > Wounds and blood
+#+end_quote
+
+Where somebody is hit and what they wear decide what follows: a graze that seeps, an arm that drips, a vest that holds. For sober games; nothing here is medicine, and nothing shows more than a hole and what runs from it. Since 0.36, and *off until switched on*.
+
+** Switching it on
+:PROPERTIES:
+:CUSTOM_ID: wounds-switches
+:END:
+Two of the [[file:parts.org][parts]] of the material system, for a project, a level or one person:
+
+| Part | On |
+|------+----|
+| =wounds= | a bullet goes through clothes and body layer by layer and leaves holes; its factor: how much blood is seen |
+| =bleeding= | wounds bleed, clothes soak, floors get pools; its factor: how fast all of it goes |
+
+#+begin_src yaml
+# in a level
+materials: {wounds: on, bleeding: on}
+nodes:
+  - name: Rules
+    components:
+      - {type: wounds3d, props: {ground: tile, level: full}}
+  - name: Sam
+    components:
+      - {type: person3d, props: {person-path: people/sam.person.yaml}}
+      - {type: wound3d, props: {outfit-path: people/sam.outfit.yaml}}
+#+end_src
+
+Finer choices, on =wounds3d= for a level, on =wound3d= for one person, or in =project.ryaml= under =wounds:=. They count only where =wounds= is on.
+
+| Property | |
+|----------+-|
+| =drops=, =soaking=, =pools=, =smears= | =on=, =off=, =as-above= |
+| =level= | =none= (only numbers and signals), =little= (a quarter of the blood, no spatter), =full= |
+| =color= | =real=, ="#rrggbb"= of a thick layer, or =dust= for dust at the hit and no blood to be seen anywhere, also while =bleeding= is on; another colour does not turn brown |
+| =most-drops=, =most-stains=, =most-pools=, =most-people= | limits: 512, 4096, 64 tiles, 12 people with fine pictures. The oldest are simplified first |
+
+On =wound3d= alone: =body-mass= (kg; 0: as the anatomy has it, by the size of the rig), and =falls= (whether somebody who has lost much sinks down).
+
+For a low age rating: =wounds= on, =bleeding= off, =color: dust=.
+
+** What is worn, and what is inside
+:PROPERTIES:
+:CUSTOM_ID: wounds-files
+:END:
+#+begin_src yaml
+# sam.outfit.yaml, from the skin outwards
+version: 1
+worn:
+  - {name: jumper, layers: wool 3 mm, covers: chest belly shoulder* upper-arm* forearm*}
+  - {name: jacket, layers: 'waxed-cotton 0.5 mm, cotton 0.2 mm', covers: chest belly hip shoulder* upper-arm* forearm*, part: jacket}
+#+end_src
+
+=layers= are materials of the [[file:library.org][library]]; =part= is the part of the person that shows it. Without one it is there, and not seen. The body is an =.anatomy.yaml= (=anatomy-path=): regions with skin and fat, bones, vessels and organs along the bones of the rig. The engine's own (=lrg_anatomy_get_default_data()=) is a person of 1.76 m and fits itself to other rigs. Its outlines are by eye; ribs are a pattern, joints are not there.
+
+** From code
+:PROPERTIES:
+:CUSTOM_ID: wounds-code
+:END:
+#+begin_src c
+static void
+one_shot (LrgWoundComponent *somebody)
+{
+	const gfloat from[3] = { 3.0f, 1.3f, -0.28f };
+	const gfloat way[3] = { -1.0f, 0.0f, 0.0f };
+	LrgLoad      bullet;
+	LrgBleeding *blood = lrg_wound_component_get_bleeding (somebody);
+
+	lrg_load_init_projectile (&bullet, LRG_LOAD_NOSE_ROUND, 0.008, 0.009, 360.0, 100e6);
+	if (lrg_wound_component_strike (somebody, from, way, &bullet) > 0)
+		g_print ("it goes on at %.0f m/s; %.0f beats a minute, stage %u\n", bullet.speed, lrg_bleeding_get_heart_rate (blood),
+		         lrg_bleeding_get_stage (blood));
+}
+#+end_src
+
+=lrg_wound_component_hold()= presses a hand of the person on a wound: it holds the blood back and carries some to the next wall or floor. =lrg_wound_component_wet()= says how wet a garment is before anything happens. Rain, wind and the warmth of the air come from a =condition-world3d= of the level, gravity from its physics: without weight blood stands on the wound as a dome and floats off.
+
+Somebody whose =falls= is on sinks down as =lrg_bleeding_get_strength()= goes (all of their strength up to a loss of 40 %, none from 50): =LrgPersonComponent:strength= puts the body into the physics of the level as an =LrgRagdoll= with the weight of each part, whose muscles pull towards the animation as strongly as the strength says and whose knees and hips give way. A game that has its own way of falling leaves =falls= off and sets =strength= itself; =lrg_person_component_reach()= sends a hand somewhere.
+
+Bullets of =air-gun3d= do this by themselves, go by the body and not by its capsule, and fly on with what is left. Signals: =hit= of =wound3d= (an =LrgWoundTrack=), =stage= and =stopped= of =LrgBleeding=, =landed= of =wounds3d= for the sound of drops. Health, fainting and care belong to the game: =lrg_bleeding_press()=, =lrg_bleeding_dress()= and =lrg_bleeding_give()= are for its medics.
+
+Each piece works without a level: =lrg_anatomy_shoot()= gives the tracks, =LrgBleeding= the flow, =LrgBloodFloor= the stains and pools with their pictures.
+
+** Saves and other players
+:PROPERTIES:
+:CUSTOM_ID: wounds-net
+:END:
+=lrg_wound_component_save()= and =lrg_wound_level_component_save()= keep wounds, stained clothes and floors, with the drops that fall and run at that moment: some 11 KB for a person, 2 for a small pool. A host sends the track and the seed of =hit=; =lrg_wound_component_add_track()= makes the same wound at each player, who works out the rest.
+
+** Laws and their constants
+:PROPERTIES:
+:CUSTOM_ID: wounds-constants
+:END:
+Settings of the two parts, ~materials: {bleeding: {seep: 1e-4}}~; =lrg_wound_settings_describe_constant()= tells each with its source. The way of a bullet: F = A (Cd rho v^2 / 2 + S), an area that grows as it turns. An artery: along it by Poiseuille, out of it as from an orifice, driven by the pulse. Cloth: [[file:condition.org][LrgCondition]] carries blood along the threads and down; threads keep four fifths of what they hold, the rest runs on until it sets. A floor: a pool is as deep as its contact angle holds, sinks by the uptake of the floor, dries from the rim.
+
+*Guesses*, and marked as such: how much torn muscle seeps, how clots grow in veins, how much stays under the skin, how much spatter there is, the look of thin layers, how deep a dent in a vest is pressed and how it folds, how large the flakes of dried blood are, how much rain takes away, and how fast somebody sinks down.
+
+** How far it is from life
+:PROPERTIES:
+:CUSTOM_ID: wounds-checks
+:END:
+=make physics= has all checks.
+
+| | Here | Measured | |
+|-+------+----------+-|
+| 4.5 mm steel ball, 180 m/s, in 10 % gelatine | 85 mm | 85 | Fackler's calibration; *fitted to it*, no proof |
+| the same at 100 m/s | 38 mm | 38 | BMJ Military Health 168, 124 |
+| 4.8 mm steel ball, 728 m/s | 279 mm | about 330 | Wen et al. 2013 |
+| 00 buckshot, 331 and 343 m/s | 405, 417 mm | 401, 414 | Brass Fetcher, buckshot, table 4 |
+| 00 and #1 buckshot, 165 and 195 m/s | 199, 221 mm | 222, 248 | the same, figure 10 |
+| #4 and #1 buckshot, 312 and 275 m/s | 280, 313 mm | 249, 348 | the same, table 4 |
+| 9 mm NATO, energy left in 15 cm | 201 J | 233 | Gaylord et al. 2013 |
+| 7.62x39 mm M43, energy to 30 cm of gelatine | 1601 J | 1360 to 1470 | Kerkhoff et al. 2025 (three shots); *12.5 % too much* |
+| 7.62x39 mm M67, the same | 1499 J | 1120 to 1290 | the same; *26 % too much* |
+| .45 full metal jacket, 256 m/s, depth in gelatine | 495 mm | more than 787 | Shooting Illustrated 2011; *a third too short* |
+| A fragment of 1.10 g goes through skin from | 45 m/s | 97.8 | goats, Breeze et al. (from its abstract); *half* |
+| the same, lies across after | 192 mm | 175, 200, 200 | the same |
+| 7.62x39 mm M67, lies across after | 192 mm | 175, 225, 250 | the same (a lead core, which ours is not) |
+| 5.56 mm M855, 869 m/s, turns after | 156 mm | 80 and 185 | Roberts 2008 (NDIA), read off his picture |
+| breaks up, and is stopped after | 331 mm | 300 and 400 | the same |
+| Blood lost in 45 s through 6 mm in the thigh's artery, pigs of 37 kg | 18.8 % | 18.8 | PubMed 19741385; *fitted to it*, no proof |
+| Bleeding time of small wounds | 8 min | 2 to 9 | Ivy; =clot-time= is chosen by it |
+| Stain of 0.05 ml from 1, 4, 20 feet | 15.0, 17.7, 20.1 mm | 13.8, 17.0, 19.2 | MacDonell and Bialousz 1971 |
+| Depth of a pool on a smooth floor | 1.45 mm | 1.44 | Smith et al. 2020; *its angle is fitted to it* |
+| Until such a pool is dry, 23 C, 20 % damp | 7.4 h | 8.6 | the same |
+| 15 ul on 1 cm2 of plastic is dry, 22 C, 60 % damp | 59 min | 54 to 73 | van Oorshot et al. |
+| the same at 4 C and at 40 C, 40 % damp, by that | 3.1, 0.25 | 2.4, 0.5 | the same: half times of transfer |
+| 30 ul on as much, by 15 | 2.0 | 1.14 | the same; *too long* |
+| Stain of 0.03 ml on woven cotton | 2.9 cm2 | 1.2 to 2.3 | Michielsen et al. 2015 |
+| Until 0.08 ml on cotton is dry | 3500 s | 3500 to 4500 | the same |
+
+Rows marked *fitted* are the law giving back the number its own constant was chosen by: they are no proof of anything, and are asserts of the tests and not of =make physics=. The drag of a rifle bullet nose first (=pointed-drag=) and the metres until it lies across (=neck-pointed=) are fitted to Kerkhoff's M43 as well; the rest of that table and all of the buckshot are independent.
+
+*Known to be off*, and shown as that by =make physics=: rifle bullets of 7.62x39 mm give too much energy to 30 cm (12.5 and 26 %; allowed would be twice the spread of the three shots of each), a .45 bullet turns over too early and stops a third too short, a fragment gets through skin at half the speed told of goats, and twice as much blood on the same place takes twice as long to dry, where it was seen to take hardly longer. None of these was fitted away.
+
+*No number was found* for what a window, clothes or bone take from a pistol bullet: the tests hold only that they take something, that thin cotton takes next to nothing, and that a vest holds. Wind and damp air are held only by their direction.
+
+*Pools*: no floor is level. Ours has hills of half a millimetre and a pool is one and a half deep, so one pool may reach twice as far to one side as to the other, on tile as on carpet. Over twelve places no side is liked better, and outlines stay within a quarter of a circle's.
+
+*Not there*: a hand takes the blood that comes out past it, and none from cloth that is wet already; prints are made on floors and walls, not on clothes; cloth does not stiffen as it dries; blood in hair and under water, and wounds of a blow or a blade are not there. Heart rate and pressure by the loss are put in from the stages of ATLS, not worked out, and so is what is left of somebody's strength.
+
+** What it costs
+:PROPERTIES:
+:CUSTOM_ID: wounds-costs
+:END:
+Soaking, running, drying and the painting of clothes, skin and floors happen on threads of their own. Whoever is far away or has not been drawn for a second is worked out coarsely and painted into a smaller picture; a level that switches nothing on pays nothing.
+
+Measured with [[file:../../../examples/wound-street.c][=examples/wound-street=]]: forty people, all in the picture, 26 of whom are hit within a second and a half, on the card of a Core Ultra X9 388H; ms of the processor a frame more than the same scene without wounds, three runs, other work beside it. A scene that comes second is dearer to draw by itself, so each is held against a second scene without wounds (=--control=):
+
+| | Mean | Worst frame | Before this was looked at (one run): mean, worst |
+|-+------+-------------+--------------------------------------------------|
+| The level's thread, the first hit | 0.1 | 0.6 to 1.4 | 0, 3.3 |
+| the others, one each second frame | 0.6 to 0.7 | 3 to 4 | 10, 243 |
+| all of them bleed | 0.4 to 0.5 | 1.4 to 2.0 | 9, 20 |
+| Drawing, while they are shot | 2 to 3 | up to 6 | 33, 74 |
+| all of them bleed | 5 to 6 | 6 to 8, and once 79 | 36, 98 |
+
+The thread of the level stays below 2 ms on average; all of it together does *not*: some 6 ms. Two scenes that are the same differ by up to 3 ms in the drawing. Most of what is left of it is floors that change. A bullet through somebody takes 0.2 to 0.4 ms, a chest 0.6 at worst.
+
+[[file:../../../examples/wound.c][=examples/wound=]]: one person, five shots; =--film= makes the films: =a= to =e= are the five shots, =f1= to =f4= four floors, =as= to =es= those from near by and shorter, =g= a man who sinks down, =h= one who goes on and drips, =i= the spatter against a wall, =j= a hand on the wound, =k= a body that is dragged.
+
+** API
+:PROPERTIES:
+:CUSTOM_ID: wounds-api
+:END:
+- *LrgWoundSettings*: =lrg_wound_level_get_type()= =lrg_wound_part_get_type()= =lrg_wound_settings_describe_constant()= =lrg_wound_settings_get_color()= =lrg_wound_settings_get_constant()= =lrg_wound_settings_get_level()= =lrg_wound_settings_get_level_of()= =lrg_wound_settings_get_project_of()= =lrg_wound_settings_get_switch()= =lrg_wound_settings_get_type()= =lrg_wound_settings_is_on()= =lrg_wound_settings_is_shown()= =lrg_wound_settings_list_constants()= =lrg_wound_settings_load_from_data()= =lrg_wound_settings_load_from_file()= =lrg_wound_settings_new()= =lrg_wound_settings_new_resolved()= =lrg_wound_settings_set_all()= =lrg_wound_settings_set_color()= =lrg_wound_settings_set_constant()= =lrg_wound_settings_set_level()= =lrg_wound_settings_set_level_of()= =lrg_wound_settings_set_project_of()= =lrg_wound_settings_set_switch()= =lrg_wound_settings_to_data()= =lrg_wound_switch_get_type()=
+- *LrgAnatomy, LrgOutfit, LrgWoundTrack*: =lrg_anatomy_error_quark()= =lrg_anatomy_fit()= =lrg_anatomy_get_default_data()= =lrg_anatomy_get_height()= =lrg_anatomy_get_mass()= =lrg_anatomy_get_tissue_at()= =lrg_anatomy_get_type()= =lrg_anatomy_new()= =lrg_anatomy_new_from_data()= =lrg_anatomy_new_from_file()= =lrg_anatomy_shoot()= =lrg_load_go_through_tissue()= =lrg_outfit_add()= =lrg_outfit_covers()= =lrg_outfit_get_layers()= =lrg_outfit_get_n()= =lrg_outfit_get_name()= =lrg_outfit_get_part()= =lrg_outfit_get_type()= =lrg_outfit_new()= =lrg_outfit_new_from_data()= =lrg_outfit_new_from_file()= =lrg_tissue_get_type()= =lrg_wound_outcome_get_type()= =lrg_wound_track_copy()= =lrg_wound_track_describe()= =lrg_wound_track_free()= =lrg_wound_track_get_type()=
+- *LrgBleeding*: =lrg_bleeding_add_wound()= =lrg_bleeding_advance()= =lrg_bleeding_dress()= =lrg_bleeding_get_flow()= =lrg_bleeding_get_heart_rate()= =lrg_bleeding_get_loss()= =lrg_bleeding_get_n_wounds()= =lrg_bleeding_get_pressure()= =lrg_bleeding_get_stage()= =lrg_bleeding_get_track()= =lrg_bleeding_get_type()= =lrg_bleeding_get_volume()= =lrg_bleeding_give()= =lrg_bleeding_load()= =lrg_bleeding_new()= =lrg_bleeding_press()= =lrg_bleeding_save()= =lrg_bleeding_set_settings()=
+- *Blood and floors*: =lrg_blood_drop_advance()= =lrg_blood_drop_get_type()= =lrg_blood_floor_add_drop()= =lrg_blood_floor_advance()= =lrg_blood_floor_draw_tile()= =lrg_blood_floor_get_n_stains()= =lrg_blood_floor_get_n_tiles()= =lrg_blood_floor_get_pool()= =lrg_blood_floor_get_tile()= =lrg_blood_floor_get_totals()= =lrg_blood_floor_get_type()= =lrg_blood_floor_load()= =lrg_blood_floor_new()= =lrg_blood_floor_pour()= =lrg_blood_floor_press()= =lrg_blood_floor_save()= =lrg_blood_floor_set_air()= =lrg_blood_floor_set_joints()= =lrg_blood_floor_set_material()= =lrg_blood_floor_set_settings()= =lrg_blood_floor_set_substance()= =lrg_blood_get_color()= =lrg_blood_get_drop_volume()= =lrg_blood_get_fade()= =lrg_blood_get_fall_speed()= =lrg_blood_get_stain()= =lrg_blood_make_spatter()= =lrg_blood_print_get_type()=
+- *=wound3d= and =wounds3d=*: =lrg_wound_component_add_track()= =lrg_wound_component_get_anatomy()= =lrg_wound_component_get_bleeding()= =lrg_wound_component_get_ledger()= =lrg_wound_component_get_outfit()= =lrg_wound_component_get_settings()= =lrg_wound_component_get_type()= =lrg_wound_component_load()= =lrg_wound_component_new()= =lrg_wound_component_save()= =lrg_wound_component_set_outfit()= =lrg_wound_component_strike()= =lrg_wound_level_component_get_floor()= =lrg_wound_level_component_get_n_floors()= =lrg_wound_level_component_get_settings()= =lrg_wound_level_component_get_type()= =lrg_wound_level_component_load()= =lrg_wound_level_component_new()= =lrg_wound_level_component_save()=

@@ -226,6 +226,12 @@ A thing says once what it is made of, and weighs, breaks, rings, burns, gets wet
 :END:
 =LrgBond= is the one exchange between air and liquid, with books of every gram and joule: vessels, pipes, siphons and pumps, rooms that flood ([[file:bond/index.org][index.org]]); evaporation, boiling, dew, bubbles, solution and fire ([[file:bond/life.org][life.org]]); =bond3d= and its parts in levels ([[file:bond/level.org][level.org]]).
 
+*** [[file:substance/wounds.org][Wounds and Blood]] - Where a bullet hits and what is worn decide what follows
+:PROPERTIES:
+:CUSTOM_ID: wounds-module
+:END:
+=LrgAnatomy= and =LrgOutfit= are what a bullet goes through, =LrgBleeding= what comes out, =LrgBloodFloor= where it gathers; =wound3d= and =wounds3d= do all of it in a level, with stained clothes ([[file:substance/wounds.org][wounds.org]]). Off until switched on.
+
 *** [[file:substance/drops.org][Drops on surfaces]] - Beads that sit, run, join and fall on anything that moves
 
 =LrgSurfaceDrops= keeps thousands of drops and a film on a mesh, a skinned body or cloth: from rain, sweat, dew or a bath, until they fall, dry or are drunk. =LrgSurfaceDropsRenderer= draws each as a lens. =lrg_sessile_*()= has the shapes and forces of a drop on something solid.

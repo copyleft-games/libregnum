@@ -85,6 +85,8 @@
 #include "../air/lrg-air-pane-component.h"
 #include "../substance/lrg-failure-component.h"
 #include "../substance/lrg-failure-level-component.h"
+#include "../substance/lrg-wound-component.h"
+#include "../substance/lrg-wound-settings-private.h"
 #include "../air/lrg-air-devices.h"
 #include "../liquid/lrg-liquid-component.h"
 #include "../liquid/lrg-liquid-renderer.h"
@@ -613,6 +615,8 @@ static const LrgRegistryBuiltin builtin_catalog[] = {
     { "air-pane3d",                lrg_air_pane_component_get_type },
     { "failure-panel3d",           lrg_failure_component_get_type },
     { "failure3d",                 lrg_failure_level_component_get_type },
+    { "wound3d",                   lrg_wound_component_get_type },
+    { "wounds3d",                  lrg_wound_level_component_get_type },
     { "air-vent3d",                lrg_air_vent_component_get_type },
     { "air-tank3d",                lrg_air_tank_component_get_type },
     { "air-source3d",              lrg_air_source_component_get_type },
@@ -792,6 +796,9 @@ lrg_registry_register_builtin (LrgRegistry *self)
                                builtin_catalog[i].get_type ());
         added++;
     }
+
+    /* files may set the constants of a part before anything of it is made */
+    _lrg_wound_settings_register ();
 
     lrg_debug (LRG_LOG_DOMAIN_CORE,
                "Built-in types registered (added: %u, total: %u)",

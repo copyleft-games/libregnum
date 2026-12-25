@@ -140,6 +140,13 @@ drying_of (const LrgConditionWeather *weather,
 	return isfinite (rate) ? rate : 0.0;
 }
 
+gdouble
+_lrg_condition_drying_of (const LrgConditionWeather *weather,
+                          gdouble                    width)
+{
+	return drying_of (weather, sane (width, 1e-3, 100.0, 0.5));
+}
+
 static void
 lrg_condition_history_finalize (GObject *object)
 {

@@ -26,4 +26,9 @@ G_GNUC_INTERNAL void  _lrg_person_prepare    (const gchar *path,
 /* Whether lrg_person_build() would have to wait for that thread. */
 G_GNUC_INTERNAL gboolean _lrg_person_is_building (LrgPerson *self);
 
+/* The baked picture of a part: 0 its colour, 1 its relief, 2 roughness; NULL without. */
+G_GNUC_INTERNAL GrlImage *_lrg_person_get_part_image (LrgPerson *self,
+                                                      guint      part,
+                                                      guint      which);
+
 G_END_DECLS

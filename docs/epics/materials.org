@@ -118,7 +118,6 @@ typedef gdouble (*LrgSubstanceAskFunc) (gpointer     substance,
 | 1b Weight | Bodies, cloth, pieces, shelves, vehicles, ragdolls and conditions weigh in a level by one switch |
 | 2 What happens | From material, thickness and load to bend, dent, crack, shatter, chip, tear, buckle, melt or char: one answer for bullets, pressure, blasts, blows and heat |
 | 3 Everybody reads it | Destruction, fire, sound, impacts, hulls, panes, bodies, voxels: old descriptions filled from the new one on request |
-| 4 Condition | Soaking, dripping, drying, stains; layers of dirt, blood, paint; beads that roll; liquids that cling |
 | 5 Time and heat | Rust, rot, brittle plastic, frost; melting, charring, ash and slag; paint and oil that protect |
 | 6 Direction, joints, change | Grain and layers; glue, welds, seams; dough to bread, clay to brick, steel by tempering; loose stuff (sand, snow) |
 | 7 Tools and proof | Test bench in the editor (pull, bend, drop, soak, heat, strike) beside measured curves; scripting; network rules; showcase |
@@ -144,7 +143,7 @@ As of 2026-12-25, all tracks joined on master 0.36.2 (=epic/materials=). What is
 | 5 Time and heat | Done: [[file:../modules/substance/ageing.org][years]], [[file:../modules/substance/heating.org][heat]], and a fire that burns what a level is made of |
 | 6 Direction, joints, change | Done as a first piece: [[file:../modules/substance/grain.org][grain and layers]], [[file:../modules/substance/joints.org][joints]], [[file:../modules/substance/straps.org][straps]], [[file:../modules/substance/change.org][change]], [[file:../modules/substance/loose.org][loose stuff]] |
 | 7 Tools and proof | [[file:../modules/substance/bench.org][The test bench]] in the editor, on the command line, from scripts; [[file:../modules/substance/start.org][materials from zero]]; the house as a showcase. Open: a network rule for conditions that a game need not wire itself, more measured curves |
-| Wounds and blood | Not in this branch; built on =materials/wound2= |
+| Wounds and blood | Done: [[file:../modules/substance/wounds.org][wounds]]: what a bullet meets in a body, clothes that stop or drink, floors, pools, prints; two switches of their own. Open: the depth of slow heavy bullets and of fragments, blood on wet cloth and its prints on clothes |
 
 * That it is off
 :PROPERTIES:

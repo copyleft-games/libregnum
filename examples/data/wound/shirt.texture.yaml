@@ -1,0 +1,23 @@
+# shirt.texture.yaml - examples/wound.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+version: 1
+name: shirt
+seed: 9
+height_scale: 0.0016
+nodes:
+  - {id: here, type: position}
+  - {id: tone, type: vertex_color}
+  - {id: hang, type: transform, inputs: {position: here.position, scale: [1.0, 0.55, 1.0], rotate: [10, 0, 14]}}
+  - {id: bent, type: warp, params: {octaves: 2, seed: 4}, inputs: {position: hang.out, amount: 0.05, scale: 6}}
+  - {id: folds, type: fbm, params: {octaves: 3, gain: 0.45, seed: 2}, inputs: {position: bent.out, scale: 12}}
+  - {id: fold, type: smoothstep, inputs: {edge0: 0.25, edge1: 0.78, x: folds.out}}
+  - {id: grain, type: noise_simplex, params: {seed: 5}, inputs: {position: here.position, scale: 900}}
+  - {id: relief, type: lerp, inputs: {a: fold.out, b: grain.out, t: 0.03}}
+  - {id: thread, type: remap, inputs: {in: grain.out, in_min: 0.2, in_max: 0.8, out_min: 0.95, out_max: 1.03}}
+  - {id: pale, type: remap, inputs: {in: fold.out, in_min: 0.0, in_max: 1.0, out_min: 0.93, out_max: 1.04}}
+  - {id: shade, type: mul, inputs: {a: thread.out, b: pale.out}}
+  - {id: colour, type: mul, inputs: {a: tone.rgb, b: shade.out}}
+  - {id: out, type: pbr_output, inputs: {albedo: colour.out, roughness: 0.86, height: relief.out}}

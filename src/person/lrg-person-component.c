@@ -17,12 +17,15 @@
 #include <string.h>
 
 #include "lrg-person-component.h"
+#include "lrg-person-component-private.h"
+#include "lrg-person-limp-private.h"
 #include "lrg-person-private.h"
 #include "../animation/lrg-animation-layer.h"
 #include "../animation/lrg-animation-state-machine.h"
 #include "../animation/lrg-rig-private.h"
 #include "../world3d/lrg-entity3d.h"
 #include "../world3d/lrg-world3d.h"
+#include "../world3d/components/lrg-rigid-body-component.h"
 #include "../world3d/components/lrg-skinned-model-component.h"
 #include "../world3d/lrg-world3d-renderer-private.h"
 #include "../graphics/lrg-model-animator.h"
@@ -86,6 +89,25 @@ typedef struct
 	gfloat at[3];
 	gfloat way[3];     /* metres a second */
 } Swing;
+
+/* A bone that was pushed, and comes back. */
+typedef struct
+{
+	guint  bone;
+	gfloat turn[3];    /* degrees */
+	gfloat spin[3];    /* degrees a second */
+} Push;
+
+/* A limb whose end is wanted at a place. */
+typedef struct
+{
+	guint  limb;
+	gfloat at[3];      /* in the world */
+	gfloat weight;     /* eased */
+	gfloat seconds;    /* to get there */
+	gboolean wanted;
+	gfloat toward[3];  /* in the world: where the palm looks; 0: as the animation has the hand */
+} Reach;
 
 struct _LrgPersonComponent
 {
@@ -161,6 +183,18 @@ struct _LrgPersonComponent
 	gfloat                    speech_time, speech_length;
 	Mouth                     mouth;         /* eased */
 
+	/* wounds */
+	GPtrArray                *own_materials; /* by part, nullable: instead of the shared ones */
+	GArray                   *pushes;        /* Push, nullable */
+
+	/* strength that goes */
+	gfloat                    strength;
+	gfloat                    body_mass;
+	PersonLimp               *limp;          /* nullable */
+	gboolean                  limp_failed;
+	LrgComponent             *upright;       /* the body it walked about in, switched off */
+	GArray                   *reaches;       /* Reach, nullable */
+
 	/* chains */
 	gboolean                  swing;
 	gfloat                    wind[3];
@@ -196,6 +230,8 @@ enum
 	PROP_JAW_ANGLE,
 	PROP_JAW_REST,
 	PROP_WAIT,
+	PROP_STRENGTH,
+	PROP_BODY_MASS,
 	N_PROPS
 };
 
@@ -337,6 +373,10 @@ drop_body (LrgPersonComponent *self)
 {
 	guint i;
 
+	/* its bones are those of the rig that goes */
+	g_clear_pointer (&self->limp, _lrg_person_limp_free);
+	self->limp_failed = FALSE;
+	g_clear_pointer (&self->reaches, g_array_unref);
 	/* the model beside us would draw it for ever */
 	if (self->model != NULL)
 	{
@@ -365,6 +405,8 @@ drop_body (LrgPersonComponent *self)
 	self->tried = FALSE;
 	self->has_last = FALSE;
 	self->swings_fresh = FALSE;
+	g_clear_pointer (&self->own_materials, g_ptr_array_unref);
+	g_clear_pointer (&self->pushes, g_array_unref);
 }
 
 static gboolean
@@ -531,6 +573,15 @@ ensure_level (LrgPersonComponent *self,
 	return self->levels[level] != NULL;
 }
 
+static LrgMaterial *
+part_material (LrgPersonComponent *self,
+               guint               part)
+{
+	LrgMaterial *own = self->own_materials != NULL && part < self->own_materials->len ? g_ptr_array_index (self->own_materials, part) : NULL;
+
+	return own != NULL ? own : lrg_person_get_part_material (self->person, part);
+}
+
 static void
 show_level (LrgPersonComponent *self,
             guint               level)
@@ -544,7 +595,7 @@ show_level (LrgPersonComponent *self,
 		lrg_skinned_model_component_set_submesh_material (
 			self->model, i,
 			i < self->parts[level]->len
-				? lrg_person_get_part_material (self->person, g_array_index (self->parts[level], guint, i)) : NULL);
+				? part_material (self, g_array_index (self->parts[level], guint, i)) : NULL);
 	self->level = (gint) level;
 	/* mirrors show the simplest */
 	if (ensure_level (self, LRG_PERSON_LEVELS - 1))
@@ -553,7 +604,7 @@ show_level (LrgPersonComponent *self,
 		g_autoptr(GPtrArray)  materials = g_ptr_array_new_with_free_func (g_object_unref);
 
 		for (i = 0; i < parts->len; i++)
-			g_ptr_array_add (materials, g_object_ref (lrg_person_get_part_material (self->person, g_array_index (parts, guint, i))));
+			g_ptr_array_add (materials, g_object_ref (part_material (self, g_array_index (parts, guint, i))));
 		_lrg_skinned_model_component_set_stand_in (self->model, lrg_model_animator_get_model (self->levels[LRG_PERSON_LEVELS - 1]),
 		                                           materials);
 	}
@@ -727,6 +778,38 @@ move_bone (LrgPersonComponent *self,
 	self->local[bone].position_x += x * 0.001f;
 	self->local[bone].position_y += y * 0.001f;
 	self->local[bone].position_z += z * 0.001f;
+}
+
+/* Bones that were pushed give way and swing back within half a second. */
+static void
+update_pushes (LrgPersonComponent *self,
+               gfloat              delta)
+{
+	guint i;
+	guint k;
+
+	for (i = self->pushes != NULL ? self->pushes->len : 0; i-- > 0;)
+	{
+		Push  *push = &g_array_index (self->pushes, Push, i);
+		gfloat left = 0.0f;
+		gfloat time;
+
+		for (time = delta; time > 0.0f; time -= 1.0f / 240.0f)
+		{
+			const gfloat h = MIN (time, 1.0f / 240.0f);
+
+			for (k = 0; k < 3; k++)
+			{
+				push->spin[k] += (-110.0f * push->turn[k] - 13.0f * push->spin[k]) * h;
+				push->turn[k] += push->spin[k] * h;
+			}
+		}
+		for (k = 0; k < 3; k++)
+			left += fabsf (push->turn[k]) + 0.1f * fabsf (push->spin[k]);
+		turn_bone (self, (gint) push->bone, push->turn[0], push->turn[1], push->turn[2]);
+		if (left < 0.02f)
+			g_array_remove_index_fast (self->pushes, i);
+	}
 }
 
 /* Yaw and pitch from the chest's straight ahead to the thing looked at. */
@@ -1451,6 +1534,202 @@ make_palette (LrgPersonComponent *self,
 	lrg_skinned_model_component_set_palette (self->model, self->palette, n);
 }
 
+/* How large an entity makes what is on it, by its x; 1 within a thousandth. */
+static gfloat
+scale_of (LrgEntity3D *entity)
+{
+	const gfloat *m = entity != NULL ? lrg_entity3d_peek_world_matrix (entity) : NULL;
+	const gfloat  s = m != NULL ? sqrtf (m[0] * m[0] + m[1] * m[1] + m[2] * m[2]) : 1.0f;
+
+	return fabsf (s - 1.0f) < 1e-3f ? 1.0f : s;
+}
+
+/* How a hand is turned whose palm looks along @toward: its fingers go on past the place,
+ * away from the shoulder the arm is at. */
+static void
+turn_palm (const LrgRigBone *hand,
+           const gfloat     *shoulder,
+           const gfloat     *at,
+           const gfloat     *toward,
+           gfloat           *q)
+{
+	gfloat rest[3];
+	gfloat want[3];
+	gfloat palm[3] = { 0.0f, 0.0f, hand->at[2] < 0.0f ? 1.0f : -1.0f };     /* to the thigh */
+	gfloat r[4];
+	gfloat d = 0.0f;
+	gfloat a = 0.0f;
+	gfloat b = 0.0f;
+	guint  k;
+
+	for (k = 0; k < 3; k++)
+	{
+		rest[k] = hand->to[k] - hand->at[k];
+		want[k] = at[k] - shoulder[k];
+		d += want[k] * toward[k];
+	}
+	for (k = 0; k < 3; k++)
+	{
+		want[k] -= d * toward[k];
+		a += want[k] * want[k];
+		b += rest[k] * rest[k];
+	}
+	/* straight ahead of the shoulder: fingers up */
+	if (a < 1e-6f)
+	{
+		want[0] = want[2] = 0.0f;
+		want[1] = a = 1.0f;
+	}
+	for (k = 0; k < 3; k++)
+	{
+		want[k] /= sqrtf (a);
+		rest[k] /= sqrtf (MAX (b, 1e-12f));
+	}
+	quat_between (rest, want, q);
+	quat_rotate (q, palm, palm);
+	/* about the fingers until it looks there */
+	a = palm[0] * toward[0] + palm[1] * toward[1] + palm[2] * toward[2];
+	b = (palm[1] * toward[2] - palm[2] * toward[1]) * want[0] + (palm[2] * toward[0] - palm[0] * toward[2]) * want[1]
+	    + (palm[0] * toward[1] - palm[1] * toward[0]) * want[2];
+	a = 0.5f * atan2f (b, a);
+	for (k = 0; k < 3; k++)
+		r[k] = want[k] * sinf (a);
+	r[3] = cosf (a);
+	quat_mul (r, q, q);
+}
+
+/* The hands that were sent somewhere, or come back from there. */
+static void
+update_reaches (LrgPersonComponent *self,
+                gfloat              delta)
+{
+	const LrgRigBone *bones;
+	LrgBonePose       inverse;
+	guint             n;
+	guint             i;
+	guint             k;
+
+	if (self->reaches == NULL || self->reaches->len == 0)
+		return;
+	bones = _lrg_rig_get_bones (self->rig, &n);
+	pose_inverse (&self->root, &inverse);
+	for (i = self->reaches->len; i-- > 0;)
+	{
+		Reach            *reach = &g_array_index (self->reaches, Reach, i);
+		const LrgRigLimb *limb;
+		gint              end;
+		gfloat            palm[3];
+		gfloat            at[3];
+
+		reach->weight = CLAMP (reach->weight + (reach->wanted ? delta : -delta) / MAX (reach->seconds, 1e-3f), 0.0f, 1.0f);
+		if (reach->weight <= 0.0f && !reach->wanted)
+		{
+			g_array_remove_index_fast (self->reaches, i);
+			continue;
+		}
+		if (reach->limb >= self->rig->limbs->len)
+			continue;
+		limb = &g_array_index (self->rig->limbs, LrgRigLimb, reach->limb);
+		end = limb->bones[2];
+		if (reach->toward[0] != 0.0f || reach->toward[1] != 0.0f || reach->toward[2] != 0.0f)
+		{
+			gfloat toward[3];
+			gfloat q[4];
+
+			quat_rotate (&inverse.rotation_x, reach->toward, toward);
+			quat_rotate (&inverse.rotation_x, reach->at, at);
+			at[0] += inverse.position_x;
+			at[1] += inverse.position_y;
+			at[2] += inverse.position_z;
+			turn_palm (&bones[end], &self->world[limb->bones[0]].position_x, at, toward, q);
+			for (k = 0; k < 3; k++)
+				palm[k] = bones[end].to[k] - bones[end].at[k];
+			quat_rotate (q, palm, palm);
+			for (k = 0; k < 3; k++)
+				at[k] -= palm[k];
+			_lrg_rig_reach (self->rig, reach->limb, at, NULL, q, ease (reach->weight), self->local, self->world);
+			continue;
+		}
+		{
+			/* the wrist stays as straight as the animation has it, and the middle of the palm
+			 * gets there: where that is hangs on how the arm lies then, so twice */
+			const LrgBonePose was = self->local[end];
+			guint             turn;
+
+			for (turn = 0; turn < 2; turn++)
+			{
+				for (k = 0; k < 3; k++)
+					palm[k] = bones[end].to[k] - bones[end].at[k];
+				quat_rotate (&self->world[end].rotation_x, palm, palm);
+				quat_rotate (&inverse.rotation_x, reach->at, at);
+				at[0] += inverse.position_x - palm[0];
+				at[1] += inverse.position_y - palm[1];
+				at[2] += inverse.position_z - palm[2];
+				_lrg_rig_reach (self->rig, reach->limb, at, NULL, NULL, ease (reach->weight), self->local, self->world);
+				memcpy (&self->local[end].rotation_x, &was.rotation_x, 4 * sizeof (gfloat));
+				_lrg_rig_to_world (self->rig, self->local, self->world, (guint) end);
+			}
+		}
+	}
+}
+
+static void
+stand_up (LrgPersonComponent *self)
+{
+	g_clear_pointer (&self->limp, _lrg_person_limp_free);
+	if (self->upright != NULL && lrg_component_get_entity (self->upright) == lrg_component_get_entity (LRG_COMPONENT (self)))
+		lrg_component_set_enabled (self->upright, TRUE);
+	g_clear_object (&self->upright);
+}
+
+/* Physics has the body as far as strength does not hold it. */
+static void
+update_limp (LrgPersonComponent *self,
+             LrgEntity3D        *entity)
+{
+	LrgWorld3D        *world = lrg_component_get_world3d (LRG_COMPONENT (self));
+	LrgDynamicsWorld  *physics = world != NULL ? lrg_world3d_get_physics (world) : NULL;
+
+	if (self->strength >= 1.0f || physics == NULL)
+	{
+		if (self->limp != NULL)
+			stand_up (self);
+		return;
+	}
+	if (self->limp == NULL)
+	{
+		g_autoptr(GError) error = NULL;
+		LrgComponent     *body = lrg_entity3d_get_component (entity, LRG_TYPE_RIGID_BODY_COMPONENT);
+
+		if (self->limp_failed)
+			return;
+		if (scale_of (entity) != 1.0f)
+		{
+			/* bodies of physics have no scale: a rig of that size has */
+			self->limp_failed = TRUE;
+			g_warning ("person3d: nobody falls who is made larger or smaller by their entity; use a rig of that size");
+			return;
+		}
+		self->limp = _lrg_person_limp_new (self->rig, self->body_mass, self->local, &self->root, self->way, physics, &error);
+		if (self->limp == NULL)
+		{
+			self->limp_failed = TRUE;
+			g_warning ("person3d: nobody falls: %s", error->message);
+			return;
+		}
+		/* the body it walked about in would lie in the middle of it */
+		if (body != NULL && lrg_component_get_enabled (body))
+		{
+			self->upright = g_object_ref (body);
+			lrg_component_set_enabled (body, FALSE);
+		}
+	}
+	else
+		self->root = *_lrg_person_limp_get_root (self->limp);
+	_lrg_person_limp_drive (self->limp, self->local, self->strength);
+	_lrg_person_limp_read (self->limp, self->local);
+}
+
 static void
 lrg_person_component_update (LrgComponent *component,
                              gfloat        delta)
@@ -1493,6 +1772,8 @@ lrg_person_component_update (LrgComponent *component,
 	}
 	else
 		_lrg_rig_rest (self->rig, self->local);
+	if (self->pushes != NULL && self->pushes->len > 0)
+		update_pushes (self, delta);
 	_lrg_rig_to_world (self->rig, self->local, self->world, 0);
 	update_gaze (self, delta);
 	update_mouth (self, delta);
@@ -1500,6 +1781,9 @@ lrg_person_component_update (LrgComponent *component,
 	_lrg_rig_to_world (self->rig, self->local, self->world, 0);
 	update_hands (self);
 	update_swim (self, delta);
+	update_reaches (self, delta);
+	if (self->strength < 1.0f || self->limp != NULL)
+		update_limp (self, entity);
 	_lrg_rig_twist (self->rig, self->local);
 	_lrg_rig_to_world (self->rig, self->local, self->world, 0);
 	update_chains (self, delta);
@@ -1540,6 +1824,14 @@ lrg_person_component_attached_entity (LrgComponent *component,
 	begin_body (LRG_PERSON_COMPONENT (component));
 }
 
+/* What fell is of the physics of the world it fell in. */
+static void
+lrg_person_component_world_exited (LrgComponent *component,
+                                   LrgWorld3D   *world)
+{
+	stand_up (LRG_PERSON_COMPONENT (component));
+}
+
 static void
 lrg_person_component_detached_entity (LrgComponent *component,
                                       LrgEntity3D  *entity)
@@ -1572,6 +1864,7 @@ lrg_person_component_dispose (GObject *object)
 		self->model = NULL;
 	}
 	drop_body (self);
+	g_clear_object (&self->upright);
 
 	G_OBJECT_CLASS (lrg_person_component_parent_class)->dispose (object);
 }
@@ -1621,6 +1914,8 @@ lrg_person_component_get_property (GObject    *object,
 	case PROP_JAW_ANGLE:         g_value_set_float (value, self->jaw_open); break;
 	case PROP_JAW_REST:          g_value_set_float (value, self->jaw_rest); break;
 	case PROP_WAIT:              g_value_set_boolean (value, self->wait); break;
+	case PROP_STRENGTH:          g_value_set_float (value, self->strength); break;
+	case PROP_BODY_MASS:         g_value_set_float (value, self->body_mass); break;
 	default:                     G_OBJECT_WARN_INVALID_PROPERTY_ID (object, id, pspec);
 	}
 }
@@ -1676,6 +1971,8 @@ lrg_person_component_set_property (GObject      *object,
 	case PROP_JAW_ANGLE:         self->jaw_open = g_value_get_float (value); break;
 	case PROP_JAW_REST:          self->jaw_rest = g_value_get_float (value); break;
 	case PROP_WAIT:              self->wait = g_value_get_boolean (value); break;
+	case PROP_STRENGTH:          self->strength = g_value_get_float (value); break;
+	case PROP_BODY_MASS:         self->body_mass = g_value_get_float (value); break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, id, pspec);
 		return;
@@ -1697,6 +1994,7 @@ lrg_person_component_class_init (LrgPersonComponentClass *klass)
 
 	component_class->attached_entity = lrg_person_component_attached_entity;
 	component_class->detached_entity = lrg_person_component_detached_entity;
+	component_class->world_exited = lrg_person_component_world_exited;
 	component_class->update = lrg_person_component_update;
 	component_class->collect_render = lrg_person_component_collect_render;
 
@@ -1889,6 +2187,30 @@ lrg_person_component_class_init (LrgPersonComponentClass *klass)
 	 */
 	properties[PROP_WAIT] = g_param_spec_boolean ("wait", NULL, "First update waits for the body", TRUE, rw);
 
+	/**
+	 * LrgPersonComponent:strength:
+	 *
+	 * How much of their strength somebody has.  With 1 the animation has the body.  With
+	 * less the physics of the level has it, by an #LrgRagdoll with the weight of a person's
+	 * parts: muscles pull towards what the animation wants, as strongly as this says, and
+	 * knees and hips give way, all of it from a half on.  With 0 nobody holds anything.
+	 * Let it fall over some seconds for somebody who sinks down.  Back at 1 the animation
+	 * has the body again, at once and where the entity is: how somebody gets up is the
+	 * game's.
+	 *
+	 * Since: 0.36
+	 */
+	properties[PROP_STRENGTH] = g_param_spec_float ("strength", NULL, "Of a person who stands; less, and the body sinks down", 0.0f, 1.0f, 1.0f, rw);
+
+	/**
+	 * LrgPersonComponent:body-mass:
+	 *
+	 * Kilograms, for when the body is physics' (#LrgPersonComponent:strength).
+	 *
+	 * Since: 0.36
+	 */
+	properties[PROP_BODY_MASS] = g_param_spec_float ("body-mass", NULL, "Kilograms, when it falls", 1.0f, 1000.0f, 75.0f, rw);
+
 	g_object_class_install_properties (object_class, N_PROPS, properties);
 }
 
@@ -1902,6 +2224,8 @@ lrg_person_component_init (LrgPersonComponent *self)
 	self->expression_weight = 1.0f;
 	self->swing = TRUE;
 	self->wait = TRUE;
+	self->strength = 1.0f;
+	self->body_mass = 75.0f;
 	self->middle_distance = 9.0f;
 	self->far_distance = 28.0f;
 	self->lid_closed = 34.0f;
@@ -2034,5 +2358,144 @@ lrg_person_component_get_bone_position (LrgPersonComponent *self,
 		return FALSE;
 	pose_compose (&self->root, &self->world[b], &pose);
 	memcpy (out_position, &pose.position_x, 3 * sizeof (gfloat));
+	if (scale_of (lrg_component_get_entity (LRG_COMPONENT (self))) != 1.0f)
+	{
+		/* where it is drawn: a body is as large as its entity */
+		const gfloat *m = lrg_entity3d_peek_world_matrix (lrg_component_get_entity (LRG_COMPONENT (self)));
+		LrgBonePose   home, back;
+		guint         k;
+
+		entity_pose (lrg_component_get_entity (LRG_COMPONENT (self)), &home);
+		pose_inverse (&home, &back);
+		pose_compose (&back, &pose, &pose);
+		for (k = 0; k < 3; k++)
+			out_position[k] = m[k] * pose.position_x + m[4 + k] * pose.position_y + m[8 + k] * pose.position_z + m[12 + k];
+	}
 	return TRUE;
+}
+
+gboolean
+lrg_person_component_reach (LrgPersonComponent *self,
+                            const gchar        *limb,
+                            const gfloat       *position,
+                            gfloat              seconds)
+{
+	gint  which;
+	guint i;
+
+	g_return_val_if_fail (LRG_IS_PERSON_COMPONENT (self), FALSE);
+	g_return_val_if_fail (limb != NULL, FALSE);
+
+	which = self->rig != NULL ? _lrg_rig_find_limb (self->rig, limb) : -1;
+	if (which < 0 || !isfinite (seconds) || (position != NULL && !isfinite (position[0] + position[1] + position[2])))
+		return FALSE;
+	if (self->reaches == NULL)
+		self->reaches = g_array_new (FALSE, TRUE, sizeof (Reach));
+	for (i = 0; i < self->reaches->len && g_array_index (self->reaches, Reach, i).limb != (guint) which; i++)
+		;
+	if (i == self->reaches->len)
+	{
+		if (position == NULL)
+			return TRUE;
+		g_array_set_size (self->reaches, i + 1);
+		g_array_index (self->reaches, Reach, i).limb = (guint) which;
+	}
+	{
+		Reach *reach = &g_array_index (self->reaches, Reach, i);
+
+		reach->wanted = position != NULL;
+		reach->seconds = MAX (seconds, 0.0f);
+		if (position != NULL)
+			memcpy (reach->at, position, sizeof reach->at);
+		/* on its way back it keeps how it was turned */
+		if (position != NULL)
+			memset (reach->toward, 0, sizeof reach->toward);
+	}
+	return TRUE;
+}
+
+gboolean
+lrg_person_component_lay_hand (LrgPersonComponent *self,
+                               const gchar        *limb,
+                               const gfloat       *position,
+                               const gfloat       *toward,
+                               gfloat              seconds)
+{
+	gfloat length;
+	gint   which;
+	guint  i;
+	guint  k;
+
+	g_return_val_if_fail (position != NULL && toward != NULL, FALSE);
+	length = sqrtf (toward[0] * toward[0] + toward[1] * toward[1] + toward[2] * toward[2]);
+	if (!lrg_person_component_reach (self, limb, position, seconds))
+		return FALSE;
+	which = _lrg_rig_find_limb (self->rig, limb);
+	for (i = 0; i < self->reaches->len; i++)
+	{
+		Reach *reach = &g_array_index (self->reaches, Reach, i);
+
+		for (k = 0; k < 3 && reach->limb == (guint) which && isfinite (length) && length > 1e-6f; k++)
+			reach->toward[k] = toward[k] / length;
+	}
+	return TRUE;
+}
+
+LrgRagdoll *
+lrg_person_component_get_ragdoll (LrgPersonComponent *self)
+{
+	g_return_val_if_fail (LRG_IS_PERSON_COMPONENT (self), NULL);
+	return self->limp != NULL ? _lrg_person_limp_get_ragdoll (self->limp) : NULL;
+}
+
+static void
+unref_if (gpointer object)
+{
+	if (object != NULL)
+		g_object_unref (object);
+}
+
+const gfloat *
+_lrg_person_component_get_palette (LrgPersonComponent *self,
+                                   guint              *out_n_bones)
+{
+	*out_n_bones = self->has_last ? self->n_bones : 0;
+	return self->has_last ? self->palette : NULL;
+}
+
+void
+_lrg_person_component_set_part_material (LrgPersonComponent *self,
+                                         guint               part,
+                                         LrgMaterial        *material)
+{
+	if (self->own_materials == NULL)
+		self->own_materials = g_ptr_array_new_with_free_func (unref_if);
+	while (self->own_materials->len <= part)
+		g_ptr_array_add (self->own_materials, NULL);
+	if (g_ptr_array_index (self->own_materials, part) == material)
+		return;
+	if (g_ptr_array_index (self->own_materials, part) != NULL)
+		g_object_unref (g_ptr_array_index (self->own_materials, part));
+	self->own_materials->pdata[part] = material != NULL ? g_object_ref (material) : NULL;
+	/* it is shown again with the next picture */
+	self->level = -1;
+}
+
+void
+_lrg_person_component_push_bone (LrgPersonComponent *self,
+                                 guint               bone,
+                                 const gfloat       *spin)
+{
+	Push  push = { 0, { 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f } };
+	guint k;
+
+	if (bone >= self->n_bones || !isfinite (spin[0] + spin[1] + spin[2]))
+		return;
+	push.bone = bone;
+	for (k = 0; k < 3; k++)
+		push.spin[k] = CLAMP (spin[k] * 57.29578f, -900.0f, 900.0f);
+	if (self->pushes == NULL)
+		self->pushes = g_array_new (FALSE, FALSE, sizeof (Push));
+	if (self->pushes->len < 64)
+		g_array_append_val (self->pushes, push);
 }

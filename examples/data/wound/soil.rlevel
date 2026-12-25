@@ -1,0 +1,45 @@
+# soil.rlevel - examples/wound.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Somebody stands on bare soil.  What a bullet does to them is switched on by the line
+# "materials:"; without it this is a level with a person in it.
+type: level
+name: wound on soil
+default_view: 3d
+materials: {wounds: on, bleeding: on}
+environment:
+  sky: {source: equirect, path: ../liquid/day.backdrop.yaml}
+  ibl: {enabled: true, resolution: 256}
+  ambient: {color: [0.40, 0.42, 0.45], intensity: 0.45}
+  render_quality: {level: photoreal, auto_exposure: false, exposure_compensation: -0.15, dynamic_resolution: false}
+nodes:
+  - name: Sun
+    guid: f2000000-0000-4000-8000-000000000001
+    transform: {location: [0, 6, 0], rotation: [-0.85, 1.05, 0]}
+    visual: {kind: light, params: {light_type: directional, cast_shadows: true, intensity: 1.0}}
+  - name: Floor
+    guid: f2000000-0000-4000-8000-000000000002
+    transform: {location: [0, -0.1, 0]}
+    visual: {kind: mesh_asset, asset: floor-wide.mesh.yaml, material: soil.texture.yaml}
+    physics: {body: static, shapes: [{kind: box, half_extents: [7, 0.1, 7]}]}
+    components:
+      - {type: weight3d, props: {made-of: soil}}
+  - name: Wall
+    guid: f2000000-0000-4000-8000-000000000003
+    transform: {location: [-2.6, 1.6, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.50, 0.50, 0.48, 1], roughness: 0.95}, params: {size_x: 0.2, size_y: 3.2, size_z: 14}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.1, 1.6, 7]}]}
+    components:
+      - {type: weight3d, props: {made-of: plaster}}
+  - name: What happens
+    guid: f2000000-0000-4000-8000-000000000004
+    transform: {location: [0, 0, 0]}
+    components:
+      - {type: wounds3d, props: {ground: soil, joint-x: 0}}
+  - name: Gun
+    guid: f2000000-0000-4000-8000-000000000005
+    transform: {location: [6, 1.3, 0], rotation: [0, 1.5708, 0]}
+    components:
+      - {type: air-gun3d, props: {profile: pistol-9mm, spread: 0, damage: 0, flash: false, max-casings: 0, range: 40}}

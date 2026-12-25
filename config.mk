@@ -119,6 +119,10 @@ UBSAN ?= 0
 # with a normal debug build (avoids stale-object mis-links).
 SANITIZE ?= 0
 
+# Enable ThreadSanitizer: TSAN=1 implies DEBUG=1 and builds into build/tsan.
+# GLib is not instrumented: see docs/building.org.
+TSAN ?= 0
+
 # Build-type subdirectory used by the vendored sub-deps that are built by their
 # OWN recursive make (crispy via `make -C $(CRISPY_DIR) lib`, cad-glib via the
 # cmacs canonical build).  Those Makefiles place their static archive in
@@ -128,6 +132,8 @@ SANITIZE ?= 0
 # build/release breaks the link the moment libregnum is built with DEBUG=1
 # (e.g. cmacs's --enable-cmacs-deps-debug, now the default).
 ifeq ($(SANITIZE),1)
+    DEP_BUILD_TYPE := debug
+else ifeq ($(TSAN),1)
     DEP_BUILD_TYPE := debug
 else ifeq ($(DEBUG),1)
     DEP_BUILD_TYPE := debug
@@ -566,6 +572,9 @@ ifeq ($(SANITIZE),1)
     ASAN := 1
     UBSAN := 1
     BUILDDIR := build/sanitize
+else ifeq ($(TSAN),1)
+    DEBUG := 1
+    BUILDDIR := build/tsan
 else ifeq ($(MINIMAL_FEATURES),1)
     # Every optional dependency left out (SOUP=0 LIBPQ=0, below), in its own
     # directory: `make test-minimal-features' checks the stubs natively.
@@ -942,6 +951,13 @@ ifeq ($(DEBUG),1)
     OPT_CFLAGS += -fsanitize=undefined
     SANITIZER_LIBS += -fsanitize=undefined
 endif
+endif
+
+comma ?= ,
+ifeq ($(TSAN),1)
+    OPT_CFLAGS += -fsanitize=thread -fno-omit-frame-pointer -O1 -Wno-maybe-uninitialized -Wno-null-dereference -Wno-stringop-overflow '-Dtarget_clones(...)='
+    # TSAN_LIBDIR: where libtsan.so is, when the system has none
+    SANITIZER_LIBS := $(if $(TSAN_LIBDIR),-L$(TSAN_LIBDIR) -Wl$(comma)-rpath$(comma)$(TSAN_LIBDIR)) -fsanitize=thread
 endif
 
 # Library compilation flags

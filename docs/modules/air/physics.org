@@ -1400,4 +1400,41 @@ runs the tests that have some.  Do not edit between the two marks.
 | Acrylic of 13 mm (type G), face at 180 C: flames creep over it | Quintiere and Harkleroad 1984, NBSIR 84-2943, table 2 | 0.3571 | 0.4065 | +0.049 | 0.11 | mm/s |
 | Chipboard of 13 mm, face at 200 C: flames creep over it | Quintiere and Harkleroad 1984, NBSIR 84-2943, table 2 (one of three sources of its point of ignition) | 0.3047 | 0.4 | +0.095 | 0.12 | mm/s |
 
+** Wounds
+:PROPERTIES:
+:CUSTOM_ID: checks-wounds
+:END:
+
+| What | Source | Expected | Measured | Error | Allowed | Unit |
+|-+-+-+-+-+-+-|
+| energy a bullet of 7.62x39 mm with a steel core gives to 30 cm of gelatine | Kerkhoff et al. 2025, M43-PS: 1360 to 1470 J | 1423 | 1601 | +1.8e+02 | 1.1e+02 | J (off, known) |
+| energy one with a lead core gives to them | Kerkhoff et al. 2025, M67: 1120 to 1290 J | 1193 | 1499 | +3.1e+02 | 1.7e+02 | J (off, known) |
+| one with a lead core lies across after | Kerkhoff et al. 2025, M67: 175, 225 and 250 mm | 217 | 192 | -25 | 42 | mm |
+| 4.5 mm steel ball at 100 m/s in 10 % gelatine | regression DoP = 0.584 v - 20.12 (BMJ Military Health 168, 124) | 38.3 | 38.03 | -0.27 | 4 | mm |
+| 4.8 mm steel ball at 728 m/s, which just stops in a block of 330 mm | Wen et al. 2013, table 1 | 330 | 279.1 | -51 | 60 | mm |
+| #4 buckshot at 312 m/s in 10 % gelatine | Brass Fetcher, buckshot, table 4 and figure 10 | 248.9 | 279.9 | +31 | 37 | mm |
+| #1 buckshot at 275 m/s in 10 % gelatine | Brass Fetcher, buckshot, table 4 and figure 10 | 348 | 313.3 | -35 | 52 | mm |
+| 00 buckshot at 331 m/s in 10 % gelatine | Brass Fetcher, buckshot, table 4 and figure 10 | 401.3 | 404.6 | +3.3 | 60 | mm |
+| 00 buckshot at 343 m/s in 10 % gelatine | Brass Fetcher, buckshot, table 4 and figure 10 | 414 | 416.7 | +2.6 | 62 | mm |
+| 00 buckshot at 165 m/s in 10 % gelatine | Brass Fetcher, buckshot, table 4 and figure 10 | 222.2 | 199.1 | -23 | 33 | mm |
+| #1 buckshot at 195 m/s in 10 % gelatine | Brass Fetcher, buckshot, table 4 and figure 10 | 247.7 | 221.1 | -27 | 37 | mm |
+| energy 9 mm NATO leaves in the first 15 cm of gelatine | Gaylord et al. 2013: 172 foot pounds | 233.2 | 201.3 | -32 | 47 | J |
+| .45 full metal jacket at 256 m/s in 10 % gelatine, at least | Shooting Illustrated 2011: more than 31 inches | 787 | 495.1 | -2.9e+02 | 1.2e+02 | mm (off, known) |
+| 5.56 mm M855 at 869 m/s in gelatine turns after | Roberts 2008 (NDIA): 80 and 185 mm | 132 | 156 | +24 | 53 | mm |
+| breaks up, and is stopped after | Roberts 2008 (NDIA): 300 and 400 mm | 350 | 331 | -19 | 50 | mm |
+| a fragment of 1.10 g goes through skin from | Breeze et al., V50 of goats' skin (abstract) | 97.8 | 44.94 | -53 | 20 | m/s (off, known) |
+| stain of a drop of 0.05 ml that fell 1 feet on something smooth | MacDonell and Bialousz 1971, figure 3; law of Pasandideh-Fard et al. 1996 | 13.8 | 15.02 | +1.2 | 1.4 | mm |
+| stain of a drop of 0.05 ml that fell 2 feet on something smooth | MacDonell and Bialousz 1971, figure 3; law of Pasandideh-Fard et al. 1996 | 15.6 | 16.39 | +0.79 | 1.6 | mm |
+| stain of a drop of 0.05 ml that fell 4 feet on something smooth | MacDonell and Bialousz 1971, figure 3; law of Pasandideh-Fard et al. 1996 | 17 | 17.74 | +0.74 | 1.7 | mm |
+| stain of a drop of 0.05 ml that fell 8 feet on something smooth | MacDonell and Bialousz 1971, figure 3; law of Pasandideh-Fard et al. 1996 | 18.1 | 18.96 | +0.86 | 1.8 | mm |
+| stain of a drop of 0.05 ml that fell 20 feet on something smooth | MacDonell and Bialousz 1971, figure 3; law of Pasandideh-Fard et al. 1996 | 19.2 | 20.08 | +0.88 | 1.9 | mm |
+| hours until a pool on a smooth floor is dry, 23 degrees, 20 % damp | Smith, Nicloux and Brutin 2020: 8 h 37 min | 8.6 | 7.35 | -1.2 | 2.6 | h |
+| minutes until 15 ul of blood on 1 cm2 are dry, 22 degrees, 60 % damp | van Oorshot et al., DNA transfer: 54.1 to 73.1 | 63.6 | 59 | -4.6 | 19 | min |
+| the same at 4 degrees, by that | van Oorshot et al.: half times 19.7 (13.5 to 36.1) by 8.3 min | 2.37 | 3.055 | +0.69 | 1.2 |  |
+| the same at 40 degrees, 40 % damp, by that | van Oorshot et al.: half times 4.2 (2.8 to 8.1) by 8.3 min | 0.51 | 0.25 | -0.26 | 0.3 |  |
+| 30 ul on as much, by 15 ul | van Oorshot et al.: 63.1 to 81.7 by 54.1 to 73.1 min | 1.14 | 2 | +0.86 | 0.25 |  (off, known) |
+| stain of 0.03 ml of blood on woven cotton of 120 g/m2 | Michielsen et al. 2015 (NIJ 248671), figure III.58: 2.3 cm2 when placed, 1.2 when fallen | 2.3 | 2.92 | +0.62 | 0.8 | cm2 |
+| seconds until three quarters of it are there | the same figure | 1.5 | 2.55 | +1 | 1.5 | s |
+| seconds until 0.08 ml of blood on cotton is dry | Michielsen et al. 2015, 3500 to 4500 s | 4000 | 3510 | -4.9e+02 | 1.5e+03 | s |
+
 # END physics

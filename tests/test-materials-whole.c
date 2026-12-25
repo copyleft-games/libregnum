@@ -471,7 +471,7 @@ test_projects (void)
 	g_object_get (lrg_weight_settings_get_project (), "push-scale", &value, NULL);
 	g_assert_cmpfloat (value, ==, 3.0);
 
-	g_assert_true (g_file_set_contents (file, "project:\n  name: p\nmaterials:\n  weight: on\nweight:\n  weight-scale: 2\ncondition:\n  drip-time: 7\nfailure:\n  constants:\n    crack-most: 5\n", -1, &error));
+	g_assert_true (g_file_set_contents (file, "project:\n  name: p\nmaterials:\n  weight: on\nweight:\n  weight-scale: 2\ncondition:\n  drip-time: 7\nfailure:\n  constants:\n    crack-most: 5\nwounds:\n  color: \"#40c040\"\n", -1, &error));
 	lrg_world3d_clear (world);
 	g_assert_true (lrg_level_instantiate_3d_with_base_dir (level, world, NULL, root, &error));
 	lrg_world3d_ensure_physics (world);
@@ -485,9 +485,21 @@ test_projects (void)
 	g_assert_nonnull (lrg_failure_settings_get_project (world));
 	g_assert_cmpfloat (lrg_failure_settings_get_constant (lrg_failure_settings_get_project (world), "crack-most"), ==, 5.0);
 
+	/* the blood of this project is green; emptied, the world is of no project */
+	{
+		g_autofree gchar *color = NULL;
+
+		g_assert_nonnull (lrg_wound_settings_get_project_of (world));
+		g_object_get (lrg_wound_settings_get_project_of (world), "color", &color, NULL);
+		g_assert_cmpstr (color, ==, "#40c040");
+		lrg_world3d_clear (world);
+		g_assert_null (lrg_wound_settings_get_project_of (world));
+	}
+
 	/* a level that belongs to nobody */
 	other = open_whole ("weight: on", "air3d");
 	g_assert_null (lrg_failure_settings_get_project (other));
+	g_assert_null (lrg_wound_settings_get_project_of (other));
 	g_object_get (lrg_weight_settings_get_project (), "weight-scale", &value, NULL);
 	g_assert_cmpfloat (value, ==, 1.0);
 	(void) g_unlink (file);

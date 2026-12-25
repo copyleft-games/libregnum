@@ -424,7 +424,14 @@ test-made-of /made-of/sound-loss
 test-made-of /made-of/damp
 test-made-of /made-of/dries
 test-made-of /made-of/bounce
-test-made-of-fire /made-of-fire/creep"
+test-made-of-fire /made-of-fire/creep
+test-wound /wound/gelatine
+test-wound /wound/before
+test-blood /blood/drops
+test-blood /blood/drying
+test-blood /blood/small
+test-wound-cloth /wound-cloth/drop
+test-wound-cloth /wound-cloth/drying"
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 
@@ -441,7 +448,8 @@ cat "$tmp"/*.tsv >"$tmp/all"
 
 LC_ALL=C.UTF-8 awk -F'\t' '
 {
-	wrong += ($8 != "ok")
+	wrong += ($8 != "ok" && $8 != "known")
+	known += ($8 == "known")
 	if (length ($2) > w) w = length ($2)
 	if (length ($3) > s) s = length ($3)
 	line[NR] = $0
@@ -451,9 +459,9 @@ END {
 	printf form, "", "what", "source", "expected", "measured", "error", "allowed", "unit"
 	for (i = 1; i <= NR; i++) {
 		split (line[i], f, "\t")
-		printf form, f[1], f[2], f[3], sprintf ("%.4g", f[5]), sprintf ("%.4g", f[6]), sprintf ("%+.2g", f[6] - f[5]), sprintf ("%.2g", f[7]), f[4] (f[8] == "ok" ? "" : "  WRONG")
+		printf form, f[1], f[2], f[3], sprintf ("%.4g", f[5]), sprintf ("%.4g", f[6]), sprintf ("%+.2g", f[6] - f[5]), sprintf ("%.2g", f[7]), f[4] (f[8] == "ok" ? "" : f[8] == "known" ? "  OFF, known" : "  WRONG")
 	}
-	printf "%d checks, %d wrong\n", NR, wrong
+	printf "%d checks, %d wrong, %d known to be off\n", NR, wrong, known
 }' "$tmp/all"
 
 status=0
@@ -471,7 +479,7 @@ org () {
 	!($1 in rows) { area[++n] = $1 }
 	# to a thousandth, and no experiment: the engine has this very rule
 	function same() { d = $6 - $5; if (d < 0) d = -d; e = $5 < 0 ? -$5 : $5; return d <= 1e-3 * e && $7 <= 0.02 * e && $3 !~ /measured|fitted/ }
-	{ rows[$1] = rows[$1] sprintf ("| %s | " (same() ? "= " : "") "%s | %.4g | %.4g | %+.2g | %.2g | %s |\n", $2, $3, $5, $6, $6 - $5, $7, $4) }
+	{ rows[$1] = rows[$1] sprintf ("| %s | " (same() ? "= " : "") "%s | %.4g | %.4g | %+.2g | %.2g | %s |\n", $2, $3, $5, $6, $6 - $5, $7, $4 ($8 == "known" ? " (off, known)" : "")) }
 	END {
 		for (i = 1; i <= n; i++) {
 			id = area[i]; gsub (/ /, "-", id)

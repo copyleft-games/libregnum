@@ -245,6 +245,13 @@ GBytes  *_lrg_condition_translate (GBytes            *bytes,
                                    const guint       *channels,
                                    const guint       *layers);
 
+/* All spots of a channel, to be changed; they are there afterwards.  NULL for a thing
+ * without spots.  Say when it is done, and never keep them. */
+gfloat *_lrg_condition_edit   (LrgCondition *self,
+                               guint         channel);
+void    _lrg_condition_edited (LrgCondition *self,
+                               guint         channel);
+
 /* ---- lrg-condition-flow.c ---- */
 
 /* What the laws of water need, worked out once. */
@@ -334,5 +341,8 @@ LrgConditionKinds         *_lrg_condition_get_kinds        (const LrgCondition  
  * it is counted, while somebody is near. */
 G_GNUC_INTERNAL gdouble _lrg_condition_store_take_dripped (LrgConditionStore *self,
                                                            guint32            id);
+/* kg/(m2 s) that a wet upright face of @width metres loses in @weather. */
+G_GNUC_INTERNAL gdouble _lrg_condition_drying_of (const LrgConditionWeather *weather,
+                                                  gdouble                    width);
 
 G_END_DECLS

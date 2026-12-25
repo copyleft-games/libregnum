@@ -1,0 +1,10 @@
+# floor-wide.mesh.yaml - examples/wound.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+shape: floor.shape.yaml
+cell-size: 0.1
+simplify: 0.0003
+uv-size: 1.6
+sharp: true

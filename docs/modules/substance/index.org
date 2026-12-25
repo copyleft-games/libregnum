@@ -23,6 +23,7 @@ materials: {weight: on, heat: 10}      # in project.ryaml or a level; heat ten t
 | let things weigh | [[file:weight.org][Weight]]: layer by layer; friction and bounce; what people can push |
 | let things break | [[file:failure.org][What happens under a load]]: bullets, blows, blasts, heat; [[file:grain.org][Grain and layers]]: wood along and across, plywood, reinforced concrete |
 | let things get wet and old | [[file:condition.org][What a thing has been through]]: soaked, dirty, rusty, spot by spot; [[file:drops.org][Drops on surfaces]]; [[file:ageing.org][What years do]] |
+| let somebody be hit | [[file:wounds.org][Wounds and blood]]: a bullet through somebody, what bleeds, clothes, floors |
 | burn and melt things | [[file:heating.org][What heat does]]; [[file:takes.org::#takes-fire][how fire goes by it]] |
 | build and change things | [[file:joints.org][Joints]], [[file:straps.org][Straps, ropes and cables]], [[file:change.org][Change]]: dough to bread, clay to brick; [[file:loose.org][Loose stuff]]: sand, soil, snow |
 | write code | [[file:code.org][From code and scripts]], [[file:extend.org][Adding your own]] joints, changes and flaws |

@@ -1,0 +1,11 @@
+# jacket.outfit.yaml - examples/wound.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The jumper is not seen: it takes the shape of the jacket over it.
+version: 1
+worn:
+  - {name: jumper, layers: wool 3 mm, covers: chest belly shoulder* upper-arm* forearm*}
+  - {name: jacket, layers: 'waxed-cotton 0.5 mm, cotton 0.2 mm', covers: chest belly hip shoulder* upper-arm* forearm*, part: jacket}
+  - {name: trousers, layers: denim 0.7 mm, covers: hip thigh* calf*, part: trousers}
