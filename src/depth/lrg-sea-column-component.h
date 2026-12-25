@@ -39,7 +39,7 @@ G_DECLARE_FINAL_TYPE (LrgSeaColumnComponent, lrg_sea_column_component, LRG, SEA_
 /**
  * lrg_sea_column_component_new:
  *
- * Returns: (transfer full): an ocean of 10 °C at the top and 4 °C far down
+ * Returns: (transfer full): an ocean of 283.15 K at the top and 277.15 K far down
  *
  * Since: 0.36
  */

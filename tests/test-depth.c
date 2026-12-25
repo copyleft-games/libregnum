@@ -28,17 +28,17 @@ test_water (void)
 		{ 35, 5, 0, 1027.67547 }, { 35, 5, 1e8, 1069.48914 }, { 35, 25, 0, 1023.34306 }, { 35, 25, 1e8, 1062.53817 }
 	};
 	g_autoptr(LrgSeaColumn) cold = NULL;
-	g_autoptr(LrgSeaColumn) warm = lrg_sea_column_new (35.0, 20.0, 3.0, 300.0, 101325.0, 9.81);
+	g_autoptr(LrgSeaColumn) warm = lrg_sea_column_new (35.0, 293.15, 276.15, 300.0, 101325.0, 9.81);
 	LrgSeaState             s;
 	guint                   i;
 
 	for (i = 0; i < G_N_ELEMENTS (table); i++)
 		physics_check ("depth", physics_words ("Density, salinity %g, %g °C, %g MPa", table[i][0], table[i][1], table[i][2] * 1e-6),
-		               "UNESCO 44, EOS-80", "kg/m3", table[i][3], lrg_sea_water_density (table[i][0], table[i][1], table[i][2]), 1e-4);
+		               "UNESCO 44, EOS-80", "kg/m3", table[i][3], lrg_sea_water_density (table[i][0], table[i][1] + 273.15, table[i][2]), 1e-4);
 	physics_check ("depth", "Sound, salinity 40, 40 °C, 100 MPa", "UNESCO 44, Chen and Millero", "m/s", 1731.995,
-	               lrg_sea_water_sound_speed (40.0, 40.0, 1e8), 0.002);
+	               lrg_sea_water_sound_speed (40.0, 313.15, 1e8), 0.002);
 	/* the gravity of their formula at 30 degrees, in the middle of the way */
-	cold = lrg_sea_column_new (35.0, 0.0, 0.0, 0.0, 101325.0, 9.780318 * (1.0 + 5.2788e-3 * 0.25 + 2.36e-5 * 0.0625) + 1.092e-6 * 1e4);
+	cold = lrg_sea_column_new (35.0, 273.15, 273.15, 0.0, 101325.0, 9.780318 * (1.0 + 5.2788e-3 * 0.25 + 2.36e-5 * 0.0625) + 1.092e-6 * 1e4);
 	physics_check ("depth", "Depth of 100 MPa, 30° north", "UNESCO 44, Saunders and Fofonoff", "m", 9712.653,
 	               lrg_sea_column_get_depth (cold, 1e8 + 101325.0), 1.0);
 	/* there and back */

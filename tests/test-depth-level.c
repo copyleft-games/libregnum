@@ -809,7 +809,7 @@ test_base (void)
 	LrgHullPartComponent  *door = lrg_hull_part_component_new (LRG_HULL_PLATE);
 	LrgHullPartComponent  *window = lrg_hull_part_component_new (LRG_HULL_DISC);
 	const gfloat           at[3] = { 0.0f, -30.0f, 0.0f };
-	g_autoptr(LrgSeaColumn) ocean = lrg_sea_column_new (35.0, 10.0, 4.0, 500.0, 101325.0, 9.81);
+	g_autoptr(LrgSeaColumn) ocean = lrg_sea_column_new (35.0, 283.15, 277.15, 500.0, 101325.0, 9.81);
 	LrgAirSample           air;
 	LrgHullRoomState       room;
 	LrgHullPartState       part;
@@ -821,7 +821,7 @@ test_base (void)
 	guint                  opening;
 	guint                  i;
 
-	g_object_set (water, "salinity", 0.0f, "surface-temperature", 15.0f, NULL);
+	g_object_set (water, "salinity", 0.0f, "surface-temperature", 288.15f, NULL);
 	lrg_entity3d_add_component (lake, LRG_COMPONENT (water));
 	lrg_world3d_add_entity (world, lake);
 	lrg_entity3d_set_position (base, at);
@@ -837,6 +837,7 @@ test_base (void)
 	g_assert_true (lrg_sea_column_component_find (world) == water);
 	lrg_sea_column_sample (lrg_sea_column_component_get_column (water), 0.0, &s);
 	g_assert_cmpfloat_with_epsilon (s.density, 999.1, 0.1);
+	g_assert_cmpfloat_with_epsilon (s.temperature, 288.15, 1e-3);
 	g_assert_true (lrg_hull_component_prepare (home));
 	lrg_world3d_step (world, STEP);
 	hull = lrg_hull_component_get_hull (home);

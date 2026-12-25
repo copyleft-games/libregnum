@@ -549,7 +549,7 @@ find_surface (LrgHullComponent *self,
 			g_autoptr(LrgSeaColumn) like = NULL;
 
 			/* a lake, or oil: the salt that weighs as much, as far as salt goes */
-			like = lrg_sea_column_new (CLAMP ((s.density - 999.7) / 0.78, 0.0, 42.0), 10.0, 4.0, 500.0, HULL_AIR, self->hull->gravity);
+			like = lrg_sea_column_new (CLAMP ((s.density - 999.7) / 0.78, 0.0, 42.0), 283.15, 277.15, 500.0, HULL_AIR, self->hull->gravity);
 			lrg_hull_set_sea (self->hull, like);
 		}
 		return s.surface;

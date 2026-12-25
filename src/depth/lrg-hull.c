@@ -1968,7 +1968,7 @@ lrg_hull_init (LrgHull *self)
 	self->pumps = g_ptr_array_new_with_free_func (pump_free);
 	self->links = g_array_new (FALSE, TRUE, sizeof (HullLink));
 	self->events = g_array_new (FALSE, TRUE, sizeof (LrgHullEvent));
-	self->sea = lrg_sea_column_new (35.0, 10.0, 4.0, 500.0, HULL_AIR, 9.81);
+	self->sea = lrg_sea_column_new (35.0, 283.15, 277.15, 500.0, HULL_AIR, 9.81);
 	lrg_sea_column_sample (self->sea, 0.0, &top);
 	self->density = top.density;
 	self->gravity = 9.81;
