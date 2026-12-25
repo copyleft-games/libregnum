@@ -34,6 +34,14 @@ G_BEGIN_DECLS
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_DERIVABLE_TYPE (LrgSoftThing, lrg_soft_thing, LRG, SOFT_THING, GObject)
 
+struct _LrgSoftThingClass
+{
+	GObjectClass parent_class;
+
+	/*< private >*/
+	gpointer _reserved[8];
+};
+
 /**
  * lrg_soft_thing_get_points:
  * @self: an #LrgSoftThing

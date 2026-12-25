@@ -58,6 +58,32 @@ struct _LrgSoftReport
 	gdouble error;
 };
 
+LRG_AVAILABLE_IN_ALL
+GType lrg_soft_report_get_type (void) G_GNUC_CONST;
+#define LRG_TYPE_SOFT_REPORT (lrg_soft_report_get_type ())
+
+/**
+ * lrg_soft_report_copy:
+ * @self: an #LrgSoftReport
+ *
+ * Returns: (transfer full): another one like it
+ *
+ * Since: 0.38
+ */
+LRG_AVAILABLE_IN_ALL
+LrgSoftReport * lrg_soft_report_copy (const LrgSoftReport *self);
+
+/**
+ * lrg_soft_report_free:
+ * @self: (transfer full): an #LrgSoftReport
+ *
+ * Since: 0.38
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_soft_report_free (LrgSoftReport *self);
+
+G_DEFINE_AUTOPTR_CLEANUP_FUNC (LrgSoftReport, lrg_soft_report_free)
+
 /**
  * LrgSoftAirFunc:
  * @points: (array length=n_floats): x, y and z of places in the world, m

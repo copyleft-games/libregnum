@@ -175,4 +175,23 @@ const gfloat *lrg_rope_get_points (LrgRope *self,
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_rope_get_tension (LrgRope *self);
 
+/**
+ * lrg_rope_push:
+ * @self: an #LrgRope
+ * @point: which of its points; its ends are held and feel nothing
+ * @change: (array fixed-size=3): units per second that are added to its speed
+ * @delta: seconds of the steps it is taken in
+ *
+ * For what a rope runs into.
+ *
+ * Returns: %FALSE when it has no such point
+ *
+ * Since: 0.38
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_rope_push (LrgRope      *self,
+                        guint         point,
+                        const gfloat *change,
+                        gfloat        delta);
+
 G_END_DECLS
