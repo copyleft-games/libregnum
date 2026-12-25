@@ -53,7 +53,8 @@ LrgAirSurfaceComponent * lrg_air_surface_component_new (const gchar *material);
  * @self: an #LrgAirSurfaceComponent
  * @material: (nullable): a material of the game's own, instead of a preset
  *
- * Gives the entity a material that is not in the table.
+ * Gives the entity a material that is not in the table.  When it got other
+ * numbers, set it again: that is what the grid looks at.
  *
  * Since: 0.36
  */

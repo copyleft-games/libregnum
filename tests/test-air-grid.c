@@ -1590,6 +1590,199 @@ test_shut_in (void)
 	}
 }
 
+/* Two carts in a gallery that is open at one end: the search from the one deep
+ * inside meets what the search from the other has seen, which is open too. */
+static void
+test_two_at_once (void)
+{
+	const gfloat          min[3] = { -2.0f, -1.0f, -3.0f };
+	const gfloat          size[3] = { 34.0f, 6.0f, 8.0f };
+	const gfloat          half[3] = { 0.25f, 0.25f, 0.2f };
+	const gfloat          deep[3] = { 2.0f, 1.5f, 1.0f };
+	g_autoptr(LrgAirGrid) grid = lrg_air_grid_new (min, size, 0.125f);
+	gfloat                m[16];
+	guint                 cart[2];
+	guint                 i;
+	guint                 k;
+
+	box (grid, -20.0f, -2.0f, -20.0f, 60.0f, 0.0f, 40.0f, 1);
+	box (grid, -0.5f, 2.0f, -0.5f, 24.0f, 2.5f, 2.5f, 1);
+	box (grid, -0.5f, 0.0f, -0.5f, 0.0f, 2.0f, 2.5f, 1);
+	box (grid, 0.0f, 0.0f, -0.5f, 24.0f, 2.0f, 0.0f, 1);
+	box (grid, 0.0f, 0.0f, 2.0f, 24.0f, 2.0f, 2.5f, 1);
+	lrg_math3d_identity (m);
+	m[13] = 0.5f;
+	m[14] = 1.0f;
+	for (k = 0; k < 2; k++)
+	{
+		m[12] = k == 0 ? 20.0f : 4.0f;
+		cart[k] = lrg_air_grid_add_box (grid, half, m, 1);
+	}
+	while (lrg_air_grid_update (grid))
+		;
+	for (i = 1; i <= 10; i++)
+	{
+		g_autoptr(LrgAirSnapshot) snap = NULL;
+		const LrgAirRoom         *room;
+
+		for (k = 0; k < 2; k++)
+		{
+			m[12] = (k == 0 ? 20.0f : 4.0f) + 0.1f * (gfloat) i;
+			lrg_air_grid_set_shape_matrix (grid, cart[k], m);
+		}
+		lrg_air_grid_update (grid);
+		snap = lrg_air_grid_ref_snapshot (grid);
+		room = lrg_air_snapshot_find_room (snap, lrg_air_snapshot_get_room_at (snap, deep));
+		g_assert_nonnull (room);
+		g_assert_true (room->outside);
+	}
+}
+
+/* What a ray straight down from @from hits, and how far below. */
+static LrgAirMaterial *
+below (LrgAirGrid   *grid,
+       LrgWorld3D   *world,
+       const gfloat *from,
+       gfloat       *out_distance)
+{
+	const gfloat              down[3] = { 0.0f, -1.0f, 0.0f };
+	g_autoptr(LrgAirSnapshot) snap = NULL;
+	LrgAirHit                 hit;
+
+	lrg_air_grid_sync_world (grid, world);
+	lrg_air_grid_update (grid);
+	snap = lrg_air_grid_ref_snapshot (grid);
+	g_assert_true (lrg_air_snapshot_trace (snap, from, down, 10.0f, &hit));
+	*out_distance = hit.distance;
+	return g_object_ref (lrg_air_snapshot_get_material (snap, hit.material));
+}
+
+/* A material of the game's own is known by more than its name. */
+static void
+test_custom_surface (void)
+{
+	const gfloat                      min[3] = { -2.0f, -1.0f, -2.0f };
+	const gfloat                      size[3] = { 4.0f, 4.0f, 4.0f };
+	const gfloat                      from[3] = { 0.0f, 2.5f, 0.0f };
+	g_autoptr(LrgWorld3D)             world = lrg_world3d_new ();
+	g_autoptr(LrgAirGrid)             grid = lrg_air_grid_new (min, size, 0.125f);
+	g_autoptr(LrgEntity3D)            slab = lrg_entity3d_new ();
+	g_autoptr(LrgColliderComponent3D) shape = lrg_collider_component3d_new_box (1.0f, 0.5f, 1.0f);
+	g_autoptr(LrgAirSurfaceComponent) surface = lrg_air_surface_component_new (NULL);
+	gfloat                            takes[LRG_AIR_N_BANDS];
+	gfloat                            distance;
+	guint                             turn;
+	guint                             b;
+
+	lrg_entity3d_add_component (slab, LRG_COMPONENT (shape));
+	lrg_entity3d_add_component (slab, LRG_COMPONENT (surface));
+	lrg_world3d_add_entity (world, slab);
+	for (turn = 1; turn <= 3; turn++)
+	{
+		g_autoptr(LrgAirMaterial) panel = lrg_air_material_new ("panel");
+		g_autoptr(LrgAirMaterial) found = NULL;
+
+		for (b = 0; b < LRG_AIR_N_BANDS; b++)
+			takes[b] = 0.25f * (gfloat) turn;
+		lrg_air_material_set_absorption (panel, takes);
+		lrg_air_surface_component_set_custom (surface, panel);
+		found = below (grid, world, from, &distance);
+		g_assert_cmpfloat_with_epsilon (lrg_air_material_get_absorption (found, 4), 0.25f * (gfloat) turn, 1e-4f);
+	}
+	/* the same one, with other numbers, set again */
+	{
+		g_autoptr(LrgAirMaterial) panel = lrg_air_surface_component_ref_material (surface);
+		g_autoptr(LrgAirMaterial) found = NULL;
+
+		for (b = 0; b < LRG_AIR_N_BANDS; b++)
+			takes[b] = 0.1f;
+		lrg_air_material_set_absorption (panel, takes);
+		lrg_air_surface_component_set_custom (surface, panel);
+		found = below (grid, world, from, &distance);
+		g_assert_cmpfloat_with_epsilon (lrg_air_material_get_absorption (found, 4), 0.1f, 1e-4f);
+	}
+}
+
+/* A floor without end goes where its entity goes, and stays a floor. */
+static void
+test_plane_moves (void)
+{
+	const gfloat                      min[3] = { -2.0f, -2.0f, -2.0f };
+	const gfloat                      size[3] = { 4.0f, 6.0f, 4.0f };
+	const gfloat                      from[3] = { 0.0f, 3.0f, 0.0f };
+	g_autoptr(LrgWorld3D)             world = lrg_world3d_new ();
+	g_autoptr(LrgAirGrid)             grid = lrg_air_grid_new (min, size, 0.125f);
+	g_autoptr(LrgEntity3D)            ground = lrg_entity3d_new ();
+	g_autoptr(LrgColliderComponent3D) shape = lrg_collider_component3d_new (LRG_COLLIDER3D_PLANE);
+	guint                             i;
+
+	lrg_entity3d_add_component (ground, LRG_COMPONENT (shape));
+	lrg_world3d_add_entity (world, ground);
+	for (i = 0; i < 3; i++)
+	{
+		g_autoptr(LrgAirMaterial) found = NULL;
+		gfloat                    distance;
+
+		lrg_entity3d_set_position_xyz (ground, 0.0f, (gfloat) i, 0.0f);
+		found = below (grid, world, from, &distance);
+		g_assert_cmpfloat_with_epsilon (distance, 3.0f - (gfloat) i, 0.01f);
+	}
+}
+
+/* Places that are none, asked beside a solid corner of the grid. */
+static void
+test_no_numbers (void)
+{
+	const gfloat              min[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat              size[3] = { 2.0f, 2.0f, 2.0f };
+	const gfloat              wrong[] = { NAN, INFINITY, -INFINITY, 1e30f, -1e30f };
+	const gfloat              ahead[3] = { 1.0f, 0.0f, 0.0f };
+	const gfloat              middle[3] = { 1.0f, 1.0f, 1.0f };
+	g_autoptr(LrgAirGrid)     grid = lrg_air_grid_new (min, size, 0.125f);
+	g_autoptr(LrgAirPaths)    paths = NULL;
+	g_autoptr(LrgAirSnapshot) snap = NULL;
+	guint                     i;
+	guint                     k;
+
+	box (grid, -1.0f, -1.0f, -1.0f, 0.5f, 0.5f, 0.5f, 1);
+	lrg_air_grid_update (grid);
+	snap = lrg_air_grid_ref_snapshot (grid);
+	paths = lrg_air_paths_new (snap);
+	for (i = 0; i < G_N_ELEMENTS (wrong); i++)
+		for (k = 0; k < 4; k++)
+		{
+			gfloat    p[3] = { 0.1f, 0.1f, 0.1f };
+			LrgAirHit hit;
+			LrgAirPath path;
+
+			p[k % 3u] = wrong[i];
+			if (k == 3)
+				p[1] = p[2] = wrong[i];
+			g_assert_cmpuint (lrg_air_snapshot_get_room_at (snap, p), ==, 0);
+			g_assert_false (lrg_air_snapshot_trace (snap, p, ahead, 5.0f, &hit));
+			lrg_air_paths_set_listener (paths, p, 5.0f);
+			(void) lrg_air_paths_find (paths, middle, &path);
+			lrg_air_paths_set_listener (paths, middle, 5.0f);
+			(void) lrg_air_paths_find (paths, p, &path);
+		}
+	g_assert_cmpuint (lrg_air_snapshot_get_room_at (snap, middle), !=, 0);
+}
+
+/* A grid without a place, as a script can make one, is refused and no crash. */
+static void
+test_without_a_box (void)
+{
+	g_autoptr(LrgAirGrid) grid = g_object_new (LRG_TYPE_AIR_GRID, NULL);
+
+	g_test_expect_message (NULL, G_LOG_LEVEL_CRITICAL, "*snapshot != NULL*");
+	g_assert_false (lrg_air_grid_update (grid));
+	g_test_expect_message (NULL, G_LOG_LEVEL_CRITICAL, "*snapshot != NULL*");
+	g_assert_false (lrg_air_grid_update_in_background (grid, 0));
+	g_test_expect_message (NULL, G_LOG_LEVEL_CRITICAL, "*snapshot != NULL*");
+	g_assert_null (lrg_air_grid_ref_snapshot (grid));
+	g_test_assert_expected_messages ();
+}
+
 static void
 test_memory (void)
 {
@@ -1677,5 +1870,10 @@ main (int   argc,
 	g_test_add_func ("/air-grid/memory", test_memory);
 	g_test_add_func ("/air-grid/shut-in", test_shut_in);
 	g_test_add_func ("/air-grid/same-place", test_same_place);
+	g_test_add_func ("/air-grid/two-at-once", test_two_at_once);
+	g_test_add_func ("/air-grid/custom-surface", test_custom_surface);
+	g_test_add_func ("/air-grid/plane-moves", test_plane_moves);
+	g_test_add_func ("/air-grid/no-numbers", test_no_numbers);
+	g_test_add_func ("/air-grid/without-a-box", test_without_a_box);
 	return g_test_run ();
 }

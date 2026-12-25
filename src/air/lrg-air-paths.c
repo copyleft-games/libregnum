@@ -568,7 +568,14 @@ cell_of (LrgAirPaths  *self,
 	guint  k;
 
 	for (k = 0; k < 3; k++)
-		c[k] = (gint) floorf ((point[k] - self->origin[k]) / self->h);
+	{
+		const gfloat at = (point[k] - self->origin[k]) / self->h;
+
+		/* what is no number, or far outside, is no gint either */
+		if (!(at >= -1.0f && at < (gfloat) self->n[k] + 1.0f))
+			return FALSE;
+		c[k] = (gint) floorf (at);
+	}
 	for (z = -1; z <= 1; z++)
 		for (y = -1; y <= 1; y++)
 			for (x = -1; x <= 1; x++)
