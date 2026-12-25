@@ -97,6 +97,7 @@ struct _LrgEditorAirPanel
 	gboolean             syncing;        /* the panel sets its own widgets */
 	gboolean             asked;          /* for a look, however long the level takes to read */
 	gboolean             then_bake;      /* when it is there */
+	EditorAirFound      *breathing;      /* the look the level is given air from, NULL for none */
 	guint                drawn_of;       /* the change of the level the last look was about */
 	guint                parts_of;       /* the change of the level @has_parts is about */
 	gboolean             has_parts;      /* something of the air to draw */
@@ -1052,7 +1053,7 @@ sync_widgets (LrgEditorAirPanel *self)
 	}
 	for (i = 0; i < G_N_ELEMENTS (self->overlay_chips); i++)
 		editor_chip_set_checked (self->overlay_chips[i], (self->overlay & (1u << i)) != 0);
-	note_set (self->working, look->coming != NULL ? "Looking at the level ..."
+	note_set (self->working, look->coming != NULL || self->breathing != NULL ? "Looking at the level ..."
 	                         : !editor_air_look_is_new (look) && look->blocked > PATIENCE && playing_world (self) == NULL
 	                           ? "The level has changed. It takes long to read, so it is looked at when asked: Check, Look Again" : "");
 	if (playing_world (self) != NULL)
@@ -1837,23 +1838,23 @@ lrg_editor_air_panel_handle_release (LrgEditorAirPanel *self)
  * What the panel does
  * ========================================================================== */
 
-gboolean
-lrg_editor_air_panel_breathe (LrgEditorAirPanel  *self,
-                              GError            **error)
+/* The things of @found are there. */
+static gboolean
+breathe (LrgEditorAirPanel  *self,
+         EditorAirFound     *found,
+         GError            **error)
 {
-	LrgAirReport *report;
-	guint         named;
-	guint         plain;
-	gboolean      any;
+	g_autoptr(GError) local = NULL;
+	guint             named;
+	guint             plain;
+	gboolean          any;
 
-	g_return_val_if_fail (LRG_IS_EDITOR_AIR_PANEL (self), FALSE);
-	if (editor_of (self) == NULL)
+	any = editor_air_found_breathe (found, editor_of (self), "medium", &named, &plain, &local);
+	if (local != NULL)
+	{
+		g_propagate_error (error, g_steal_pointer (&local));
 		return FALSE;
-	/* names and the box are read at once: this waits for no rooms */
-	report = editor_air_look_things (editor_of (self), editor_app_base_dir (self->app), error);
-	if (report == NULL)
-		return FALSE;
-	any = editor_air_breathe (editor_of (self), report, "medium", &named, &plain);
+	}
 	if (any)
 		editor_app_notify (self->app, plain > 0 ? EDITOR_NOTIFY_WARNING : EDITOR_NOTIFY_SUCCESS,
 		                   "The level breathes. %u materials by name%s", named, plain > 0 ? "; some things say nothing, see the top of the list" : "");
@@ -1862,6 +1863,39 @@ lrg_editor_air_panel_breathe (LrgEditorAirPanel  *self,
 	self->asked = TRUE;
 	lrg_editor_air_panel_set_page (self, LRG_EDITOR_AIR_PAGE_MATERIALS);
 	return any;
+}
+
+gboolean
+lrg_editor_air_panel_breathe (LrgEditorAirPanel  *self,
+                              GError            **error)
+{
+	g_autoptr(EditorAirFound) found = NULL;
+
+	g_return_val_if_fail (LRG_IS_EDITOR_AIR_PANEL (self), FALSE);
+	if (editor_of (self) == NULL)
+		return FALSE;
+	found = editor_air_look_ask (editor_of (self), editor_app_base_dir (self->app), error);
+	if (found == NULL)
+		return FALSE;
+	/* names and the box come with the reading: this waits for no rooms */
+	(void) editor_air_found_things (found, editor_of (self), TRUE);
+	return breathe (self, found, error);
+}
+
+/* Goes on with the click on the button, when the things of the level are there. */
+static void
+breathe_turn (LrgEditorAirPanel *self)
+{
+	g_autoptr(EditorAirFound) found = NULL;
+	g_autoptr(GError)         error = NULL;
+
+	if (self->breathing == NULL || !editor_air_found_things (self->breathing, editor_of (self), FALSE))
+		return;
+	found = g_steal_pointer (&self->breathing);
+	(void) breathe (self, found, &error);
+	if (error != NULL)
+		editor_app_notify (self->app, EDITOR_NOTIFY_ERROR, "%s", error->message);
+	sync_widgets (self);
 }
 
 guint
@@ -1945,8 +1979,15 @@ on_breathe (LrgWidget *chip,
 	g_autoptr(GError)  error = NULL;
 	LrgEditorAirPanel *self = LRG_EDITOR_AIR_PANEL (user_data);
 
-	if (!lrg_editor_air_panel_breathe (self, &error) && error != NULL)
-		editor_app_notify (self->app, EDITOR_NOTIFY_ERROR, "%s", error->message);
+	/* a second click while the level is read is the same wish */
+	if (editor_of (self) == NULL || self->breathing != NULL)
+		return;
+	self->breathing = editor_air_look_ask (editor_of (self), editor_app_base_dir (self->app), &error);
+	if (self->breathing == NULL)
+		editor_app_notify (self->app, EDITOR_NOTIFY_ERROR, "%s", error != NULL ? error->message : "There is no level");
+	/* a small level is done with the click, else editor_air_panel_tick() goes on */
+	breathe_turn (self);
+	sync_widgets (self);
 }
 
 static void
@@ -2132,7 +2173,10 @@ editor_air_panel_tick (LrgEditorApp *app)
 	const gboolean     needed = self != NULL && (self->asked || self->then_bake);
 	gboolean           wanted;
 
-	if (self == NULL || self->drag >= 0 || lrg_editor_get_level (app->editor) == NULL)
+	if (self == NULL || self->drag >= 0)
+		return;
+	breathe_turn (self);
+	if (lrg_editor_get_level (app->editor) == NULL)
 		return;
 	if (playing_world (self) != NULL && !needed)
 	{
@@ -2574,6 +2618,7 @@ lrg_editor_air_panel_dispose (GObject *object)
 	g_clear_weak_pointer (&self->app);
 	g_clear_object (&self->draw);
 	g_clear_object (&self->slice);
+	g_clear_pointer (&self->breathing, editor_air_found_unref);
 	self->scroll = NULL;
 	G_OBJECT_CLASS (lrg_editor_air_panel_parent_class)->dispose (object);
 }

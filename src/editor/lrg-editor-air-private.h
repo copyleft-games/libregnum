@@ -87,10 +87,13 @@ G_GNUC_INTERNAL LrgLevel *     editor_air_copy_level (LrgEditor    *editor,
 
 /* What makes a level breathe: an air3d of @quality around all of it, unless it
  * has one, and the material of each thing written down.  @out_named and
- * @out_plain: how many a name said, and how many nothing did.  One undo step. */
+ * @out_plain: how many a name said, and how many nothing did.  One undo step.
+ * @changed: the level was changed since @report was made; a material that somebody
+ * chose meanwhile stays. */
 G_GNUC_INTERNAL gboolean       editor_air_breathe (LrgEditor    *editor,
                                                    LrgAirReport *report,
                                                    const gchar  *quality,
+                                                   gboolean      changed,
                                                    guint        *out_named,
                                                    guint        *out_plain);
 

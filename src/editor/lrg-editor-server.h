@@ -310,8 +310,9 @@ void lrg_editor_server_emit_event (LrgEditorServer *self,
  *   trailing newline), or %NULL for a request without an "id"
  *   (a notification)
  *
- * A method whose work takes long (air.info, air.sounds, air.bake and air.show)
- * is waited for: lrg_editor_server_dispatch_async() does not wait.
+ * A method whose work takes long (air.info, air.materials, air.breathe,
+ * air.sounds, air.bake and air.show) is waited for:
+ * lrg_editor_server_dispatch_async() does not wait.
  */
 LRG_AVAILABLE_IN_ALL
 gchar * lrg_editor_server_dispatch (LrgEditorServer *self,

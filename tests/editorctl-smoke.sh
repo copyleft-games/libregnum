@@ -892,8 +892,11 @@ check 'missing node exits 1' "status=${status}" 'status=1'
 "${ctl}" frobnicate >/dev/null 2>&1 && status=0 || status=$?
 check 'usage error exits 2' "status=${status}" 'status=2'
 
-# Air: the four methods that work beside the editor answer once, when done.
+# Air: the methods that work beside the editor answer once, when done.
 check 'air info' "$(ctl air info -o json)" '"level_min"'
+check 'air materials' "$(ctl air materials -o json)" '"said_by"'
+check 'air breathe' "$(ctl air breathe low -o json)" '"materials"'
+check 'air breathe is one undo step' "$(ctl undo && ctl get nodes -o name)" 'node/Ground'
 check 'air sounds' "$(ctl air sounds -o json)" '"listener"'
 check 'air show' "$(ctl air show rooms -o json)" '"page" : "rooms"'
 check 'air bake' "$(ctl air bake air/smoke.rair level=0 seconds=0.1 -o json)" '"kind" : "air.bake"'

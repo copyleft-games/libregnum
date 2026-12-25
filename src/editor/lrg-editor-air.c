@@ -1085,6 +1085,7 @@ gboolean
 editor_air_breathe (LrgEditor    *editor,
                     LrgAirReport *report,
                     const gchar  *quality,
+                    gboolean      changed,
                     guint        *out_named,
                     guint        *out_plain)
 {
@@ -1108,6 +1109,13 @@ editor_air_breathe (LrgEditor    *editor,
 
 		if (guess->kind == LRG_AIR_GUESS_SAID || node == NULL)
 			continue;
+		if (changed)
+		{
+			const gint index = surface_index (node);
+
+			if (index >= 0 && *word_of (g_ptr_array_index (lrg_node_get_components (node), index), "material", "") != '\0')
+				continue;
+		}
 		if (guess->kind == LRG_AIR_GUESS_NOTHING)
 		{
 			material = guess_by_look (node);

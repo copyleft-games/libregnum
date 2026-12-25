@@ -800,6 +800,188 @@ test_meanwhile (EditorAppFixture *f,
 	}
 }
 
+/* The house with a thing whose mesh takes a while to make, each time another one:
+ * what was made once is kept in the asset cache. */
+static void
+open_workshop (EditorAppFixture *f)
+{
+	static guint      n = 0;
+	g_autofree gchar *levels = NULL;
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *mesh = NULL;
+	g_autofree gchar *shape = NULL;
+	g_autofree gchar *text = NULL;
+	g_autofree gchar *ball = g_strdup_printf ("version: 1\nshape: {type: sphere, radius: 0.9%02u}\n", ++n);
+
+	open_house (f);
+	levels = g_build_filename (f->project, "levels", NULL);
+	path = g_build_filename (levels, "workshop.rlevel", NULL);
+	mesh = g_build_filename (levels, "ball.mesh.yaml", NULL);
+	shape = g_build_filename (levels, "ball.shape.yaml", NULL);
+	text = g_strconcat (house, "  - {name: Stone ball, transform: {location: [6, 1.2, 2]}, visual: {kind: mesh_asset, asset: ball.mesh.yaml}}\n", NULL);
+	g_assert_true (g_file_set_contents (shape, ball, -1, NULL));
+	g_assert_true (g_file_set_contents (mesh, "shape: ball.shape.yaml\ncell-size: 0.008\n", -1, NULL));
+	g_assert_true (g_file_set_contents (path, text, -1, NULL));
+	efx_ipc_ok (f, "{'id':1,'method':'level.open','params':{'path':'levels/workshop.rlevel','force':true}}");
+	efx_frames (f, 2);
+}
+
+static const gchar *
+material_of (EditorAppFixture *f,
+             const gchar      *name)
+{
+	LrgComponentDesc *desc = lrg_node_find_component (node (f, name), "air-surface3d");
+
+	return desc != NULL ? g_value_get_string (lrg_component_desc_get_value (desc, "material")) : NULL;
+}
+
+/* air.materials and air.breathe need no rooms, but the meshes of the level, and the
+ * editor goes on while those are made. */
+static void
+test_things (EditorAppFixture *f,
+             gconstpointer     data)
+{
+	static const gchar *const requests[] = {
+		"{'id':2,'method':'air.materials'}",
+		"{'id':2,'method':'air.breathe','params':{'quality':'low'}}"
+	};
+	guint i;
+
+	for (i = 0; i < G_N_ELEMENTS (requests); i++)
+	{
+		g_autofree gchar *now = NULL;
+		g_autofree gchar *a = NULL;
+		g_autofree gchar *b = NULL;
+		Late              late = { 0 };
+		Late              other = { 0 };
+		guint             undos;
+		guint             n;
+
+		open_workshop (f);
+		undos = lrg_editor_get_undo_count (f->editor);
+		ask_late (f, requests[i], &late);
+		ask_late (f, "{'id':3,'method':'ui.state'}", &other);
+		(void) frames_until (f, &other);
+		g_assert_cmpuint (late.n, ==, 0);
+		n = frames_until (f, &late);
+		g_test_message ("%s: %u frames", requests[i], n);
+		g_assert_cmpuint (n, >, 3);
+		g_assert_cmpuint (lrg_editor_get_undo_count (f->editor), ==, undos + i);
+		if (i == 1)
+		{
+			g_assert_cmpstr (material_of (f, "Brick wall W"), ==, "brick");
+			lrg_editor_undo (f->editor);
+			g_assert_null (lrg_editor_find_node (f->editor, "Air"));
+			g_assert_null (material_of (f, "Brick wall W"));
+		}
+		now = efx_ipc (f, requests[i]);
+		a = said (late.line);
+		b = said (now);
+		g_assert_cmpstr (a, ==, b);
+		late_clear (&late);
+		late_clear (&other);
+	}
+}
+
+/* What is done to the level while air.breathe or the button waits for it: what
+ * somebody chose stays, what is gone is left out, and another level gets nothing. */
+static void
+test_things_meanwhile (EditorAppFixture *f,
+                       gconstpointer     data)
+{
+	g_autofree gchar *empty = NULL;
+	g_autofree gchar *now = NULL;
+	Late              breathe = { 0 };
+	Late              things = { 0 };
+	guint             undos;
+	guint             i;
+
+	/* changed */
+	open_workshop (f);
+	ask_late (f, "{'id':2,'method':'air.breathe'}", &breathe);
+	ask_late (f, "{'id':3,'method':'air.materials'}", &things);
+	efx_frame (f);
+	efx_ipc_ok (f, "{'id':4,'method':'air.material','params':{'node':'Brick wall W','material':'carpet'}}");
+	efx_ipc_ok (f, "{'id':5,'method':'node.delete','params':{'node':'Brick wall E'}}");
+	g_assert_cmpuint (breathe.n + things.n, ==, 0);
+	undos = lrg_editor_get_undo_count (f->editor);
+	(void) frames_until (f, &breathe);
+	(void) frames_until (f, &things);
+	g_assert_nonnull (strstr (breathe.line, "\"changed\":true"));
+	g_assert_nonnull (strstr (things.line, "Brick wall E"));
+	g_assert_null (strstr (things.line, "carpet\",\"said_by"));
+	g_assert_cmpuint (lrg_editor_get_undo_count (f->editor), ==, undos + 1u);
+	g_assert_cmpstr (material_of (f, "Brick wall W"), ==, "carpet");
+	g_assert_cmpstr (material_of (f, "Brick wall N"), ==, "brick");
+	g_assert_nonnull (lrg_editor_find_node (f->editor, "Air"));
+	lrg_editor_undo (f->editor);
+	g_assert_null (lrg_editor_find_node (f->editor, "Air"));
+	g_assert_null (material_of (f, "Brick wall N"));
+	g_assert_cmpstr (material_of (f, "Brick wall W"), ==, "carpet");
+	late_clear (&breathe);
+	late_clear (&things);
+
+	/* closed */
+	open_workshop (f);
+	ask_late (f, "{'id':6,'method':'air.breathe'}", &breathe);
+	ask_late (f, "{'id':7,'method':'air.materials'}", &things);
+	efx_frame (f);
+	efx_ipc_ok (f, "{'id':8,'method':'level.new','params':{'force':true}}");
+	empty = lrg_editor_serialize (f->editor);
+	g_assert_cmpuint (breathe.n + things.n, ==, 0);
+	(void) frames_until (f, &breathe);
+	(void) frames_until (f, &things);
+	g_assert_nonnull (strstr (breathe.line, "\"error\""));
+	g_assert_nonnull (strstr (breathe.line, "closed"));
+	g_assert_nonnull (strstr (things.line, "Brick wall E"));
+	now = lrg_editor_serialize (f->editor);
+	g_assert_cmpstr (now, ==, empty);
+	late_clear (&breathe);
+	late_clear (&things);
+
+	/* the button, twice: once is enough */
+	open_workshop (f);
+	undos = lrg_editor_get_undo_count (f->editor);
+	g_assert_true (lrg_editor_app_activate_action (f->app, "air.breathe"));
+	g_assert_null (lrg_editor_find_node (f->editor, "Air"));
+	efx_frame (f);
+	g_assert_true (lrg_editor_app_activate_action (f->app, "air.breathe"));
+	for (i = 0; i < 60000 && lrg_editor_find_node (f->editor, "Air") == NULL; i++)
+	{
+		efx_frame (f);
+		g_usleep (2000);
+	}
+	g_test_message ("the button: %u frames", i);
+	g_assert_cmpuint (i, >, 3);
+	efx_frames (f, 20);
+	g_assert_cmpuint (lrg_editor_get_undo_count (f->editor), ==, undos + 1u);
+
+	/* the bake button of a level that was never looked at */
+	open_workshop (f);
+	g_assert_true (lrg_editor_app_activate_action (f->app, "air.bake"));
+	g_assert_null (lrg_editor_job_find_running (f->editor, "air.bake"));
+	for (i = 0; i < 60000 && lrg_editor_job_find_running (f->editor, "air.bake") == NULL; i++)
+	{
+		efx_frame (f);
+		g_usleep (2000);
+	}
+	g_test_message ("the bake button: %u frames", i);
+	g_assert_cmpuint (i, >, 3);
+	stop_bake (f);
+
+	/* the editor quits: nothing is changed any more; the button is left to itself */
+	open_workshop (f);
+	undos = lrg_editor_get_undo_count (f->editor);
+	g_assert_true (lrg_editor_app_activate_action (f->app, "air.breathe"));
+	ask_late (f, "{'id':9,'method':'air.breathe'}", &breathe);
+	lrg_editor_server_stop (lrg_editor_app_get_server (f->app));
+	while (breathe.n == 0)
+		g_main_context_iteration (NULL, TRUE);
+	g_assert_error (breathe.error, LRG_EDITOR_SERVER_ERROR, LRG_EDITOR_SERVER_ERROR_FAILED);
+	g_assert_cmpuint (lrg_editor_get_undo_count (f->editor), ==, undos);
+	late_clear (&breathe);
+}
+
 /* Answers that say what to do. */
 static void
 test_refused (EditorAppFixture *f,
@@ -1150,6 +1332,8 @@ main (int   argc,
 	g_test_add ("/editor-app-air/look", EditorAppFixture, NULL, efx_setup, test_look, efx_teardown);
 	g_test_add ("/editor-app-air/beside", EditorAppFixture, NULL, efx_setup, test_beside, efx_teardown);
 	g_test_add ("/editor-app-air/meanwhile", EditorAppFixture, NULL, efx_setup, test_meanwhile, efx_teardown);
+	g_test_add ("/editor-app-air/things", EditorAppFixture, NULL, efx_setup, test_things, efx_teardown);
+	g_test_add ("/editor-app-air/things-meanwhile", EditorAppFixture, NULL, efx_setup, test_things_meanwhile, efx_teardown);
 	g_test_add ("/editor-app-air/refused", EditorAppFixture, NULL, efx_setup, test_refused, efx_teardown);
 	g_test_add ("/editor-app-air/files", EditorAppFixture, NULL, efx_setup, test_files, efx_teardown);
 	g_test_add ("/editor-app-air/bake", EditorAppFixture, NULL, efx_setup, test_bake, efx_teardown);

@@ -27,6 +27,7 @@ typedef struct
 {
 	gint          refs;
 	guint         of;                /* EditorAirLook.changed when it began */
+	guint         level_no;          /* and EditorAirLook.replaced */
 	gint64        began;             /* monotonic */
 	gdouble       blocked;           /* s that reading the level took, on this thread */
 
@@ -57,6 +58,7 @@ typedef struct
 	EditorAirFound *found;           /* the last that was done, NULL for none */
 	EditorAirFound *coming;          /* the one under way, NULL for none */
 	guint           changed;         /* counts changes of the level */
+	guint           replaced;        /* and how often it was another one */
 	gint64          since;           /* when it changed last, monotonic */
 	gdouble         blocked;         /* of the look that began last */
 } EditorAirLook;
@@ -88,11 +90,19 @@ G_GNUC_INTERNAL gboolean        editor_air_look_begin  (LrgEditor      *editor,
                                                         GError        **error);
 G_GNUC_INTERNAL void            editor_air_look_turn   (LrgEditor      *editor);
 G_GNUC_INTERNAL void            editor_air_look_stop   (LrgEditor      *editor);
-/* What things are made of and the box around them, which needs no cells: from the
- * look, or from one that this begins.  NULL when the level cannot be made. */
-G_GNUC_INTERNAL LrgAirReport *  editor_air_look_things (LrgEditor      *editor,
-                                                        const gchar    *project_dir,
-                                                        GError        **error);
+/* What things are made of and the box around them needs no cells: like
+ * editor_air_found_turn(), but TRUE as soon as the things are there. */
+G_GNUC_INTERNAL gboolean        editor_air_found_things (EditorAirFound *found,
+                                                         LrgEditor      *editor,
+                                                         gboolean        wait);
+/* editor_air_breathe() with the things of @found, which are there.  An error, and
+ * nothing changed, when the level could not be made or is not the one that is open. */
+G_GNUC_INTERNAL gboolean        editor_air_found_breathe (EditorAirFound *found,
+                                                          LrgEditor      *editor,
+                                                          const gchar    *quality,
+                                                          guint          *out_named,
+                                                          guint          *out_plain,
+                                                          GError        **error);
 
 typedef struct
 {

@@ -89,6 +89,13 @@ on_level_changed (EditorAirLook *look)
 	look->since = g_get_monotonic_time ();
 }
 
+static void
+on_level_replaced (EditorAirLook *look)
+{
+	look->replaced++;
+	on_level_changed (look);
+}
+
 EditorAirLook *
 editor_air_look (LrgEditor *editor)
 {
@@ -101,7 +108,7 @@ editor_air_look (LrgEditor *editor)
 		g_object_set_data_full (G_OBJECT (editor), LOOK_KEY, look, look_free);
 		/* the editor owns both: neither outlives it */
 		g_signal_connect_swapped (editor, "changed", G_CALLBACK (on_level_changed), look);
-		g_signal_connect_swapped (editor, "level-replaced", G_CALLBACK (on_level_changed), look);
+		g_signal_connect_swapped (editor, "level-replaced", G_CALLBACK (on_level_replaced), look);
 	}
 	return look;
 }
@@ -191,6 +198,7 @@ editor_air_look_ask (LrgEditor    *editor,
 	found = g_new0 (EditorAirFound, 1);
 	found->refs = 1;
 	found->of = look->changed;
+	found->level_no = look->replaced;
 	found->began = g_get_monotonic_time ();
 	found->level = editor_air_copy_level (editor, project_dir, &found->dir, &found->error);
 	if (found->level != NULL)
@@ -274,23 +282,45 @@ editor_air_look_now (LrgEditor    *editor,
 	return found != NULL && editor_air_found_turn (found, editor, TRUE) && has_report (found, error);
 }
 
-LrgAirReport *
-editor_air_look_things (LrgEditor    *editor,
-                        const gchar  *project_dir,
-                        GError      **error)
+gboolean
+editor_air_found_things (EditorAirFound *found,
+                         LrgEditor      *editor,
+                         gboolean        wait)
 {
-	/* the look holds it too */
-	g_autoptr(EditorAirFound) found = editor_air_look_ask (editor, project_dir, error);
+	return enter_world (found, editor_air_look (editor), wait);
+}
 
-	if (found == NULL)
-		return NULL;
-	(void) enter_world (found, editor_air_look (editor), TRUE);
-	if (found->report == NULL && found->coming == NULL)
+/* The report once the things are there, though its cells may still be missing. */
+static LrgAirReport *
+things_of (EditorAirFound  *found,
+           GError         **error)
+{
+	if (found->coming != NULL)
+		return found->coming;
+	return has_report (found, error) ? found->report : NULL;
+}
+
+gboolean
+editor_air_found_breathe (EditorAirFound  *found,
+                          LrgEditor       *editor,
+                          const gchar     *quality,
+                          guint           *out_named,
+                          guint           *out_plain,
+                          GError         **error)
+{
+	const EditorAirLook *look = editor_air_look (editor);
+	LrgAirReport        *report = things_of (found, error);
+
+	*out_named = *out_plain = 0;
+	if (report == NULL)
+		return FALSE;
+	if (found->level_no != look->replaced)
 	{
-		(void) has_report (found, error);
-		return NULL;
+		g_set_error_literal (error, LRG_EDITOR_SERVER_ERROR, LRG_EDITOR_SERVER_ERROR_FAILED,
+		                     "The level was closed before it could be given air");
+		return FALSE;
 	}
-	return found->report != NULL ? found->report : found->coming;
+	return editor_air_breathe (editor, report, quality, found->of != look->changed, out_named, out_plain);
 }
 
 /* ==========================================================================
@@ -314,6 +344,8 @@ typedef struct
 {
 	EditorAirFound *found;
 	JsonNode *    (*say) (LrgEditorServer *server, gpointer data, GError **error);
+	gboolean        things;          /* it needs no cells, and does not wait for them */
+	const gchar    *quality;         /* air.breathe */
 	gfloat          ear[3];          /* air.sounds */
 	gboolean        given;
 	gchar          *output;          /* air.bake */
@@ -339,11 +371,12 @@ question_turn (LrgEditorServer  *server,
                GError          **error)
 {
 	Question          *q = data;
+	LrgEditor         *editor = lrg_editor_server_get_editor (server);
 	g_autoptr(GError)  local = NULL;
 
-	if (!editor_air_found_turn (q->found, lrg_editor_server_get_editor (server), wait))
+	if (!(q->things ? editor_air_found_things (q->found, editor, wait) : editor_air_found_turn (q->found, editor, wait)))
 		return FALSE;
-	*result = has_report (q->found, &local) ? q->say (server, q, error) : sp_fail (error, local);
+	*result = things_of (q->found, &local) != NULL ? q->say (server, q, error) : sp_fail (error, local);
 	return TRUE;
 }
 
@@ -362,19 +395,6 @@ look_and_say (LrgEditorServer  *server,
 		return sp_fail (error, local);
 	}
 	return editor_server_later (server, question_turn, q, question_free, error);
-}
-
-/* For what needs no cells: this does not wait for them. */
-static LrgAirReport *
-things (LrgEditorServer  *server,
-        GError          **error)
-{
-	g_autoptr(GError)  local = NULL;
-	LrgAirReport      *report = editor_air_look_things (lrg_editor_server_get_editor (server), lrg_editor_server_get_project_dir (server), &local);
-
-	if (report == NULL)
-		sp_fail (error, local);
-	return report;
 }
 
 /* Neither ways of sounds nor a bake without a wall anywhere. */
@@ -472,23 +492,18 @@ m_info (LrgEditorServer  *server,
 	return look_and_say (server, q, error);
 }
 
-/* air.materials: what each thing is taken to be made of, and why */
 static JsonNode *
-m_materials (LrgEditorServer  *server,
-             JsonObject       *params,
-             gpointer          user_data,
-             GError          **error)
+say_materials (LrgEditorServer  *server,
+               gpointer          data,
+               GError          **error)
 {
 	const gchar *const *names = lrg_air_material_list_presets ();
-	LrgAirReport       *report;
+	LrgAirReport       *report = things_of (((Question *) data)->found, NULL);
 	JsonObject         *o;
 	JsonArray          *a;
 	guint               i;
 	guint               b;
 
-	report = things (server, error);
-	if (report == NULL)
-		return NULL;
 	o = json_object_new ();
 	a = json_array_new ();
 	for (i = 0; i < lrg_air_report_get_n_guesses (report); i++)
@@ -519,6 +534,20 @@ m_materials (LrgEditorServer  *server,
 	}
 	json_object_set_array_member (o, "presets", a);
 	return sp_node (o);
+}
+
+/* air.materials: what each thing is taken to be made of, and why */
+static JsonNode *
+m_materials (LrgEditorServer  *server,
+             JsonObject       *params,
+             gpointer          user_data,
+             GError          **error)
+{
+	Question *q = g_new0 (Question, 1);
+
+	q->say = say_materials;
+	q->things = TRUE;
+	return look_and_say (server, q, error);
 }
 
 static LrgNode *
@@ -565,6 +594,28 @@ m_material (LrgEditorServer  *server,
 	return sp_node (o);
 }
 
+static JsonNode *
+say_breathe (LrgEditorServer  *server,
+             gpointer          data,
+             GError          **error)
+{
+	Question          *q = data;
+	g_autoptr(GError)  local = NULL;
+	JsonObject        *o;
+	guint              named;
+	guint              plain;
+	gboolean           changed;
+
+	changed = editor_air_found_breathe (q->found, lrg_editor_server_get_editor (server), q->quality, &named, &plain, &local);
+	if (local != NULL)
+		return sp_fail (error, local);
+	o = json_object_new ();
+	json_object_set_boolean_member (o, "changed", changed);
+	json_object_set_int_member (o, "materials", named);
+	json_object_set_int_member (o, "unknown", plain);
+	return sp_node (o);
+}
+
 /* air.breathe {quality?} */
 static JsonNode *
 m_breathe (LrgEditorServer  *server,
@@ -572,12 +623,8 @@ m_breathe (LrgEditorServer  *server,
            gpointer          user_data,
            GError          **error)
 {
-	LrgAirReport *report;
-	JsonObject   *o;
-	gint          quality = LRG_AIR_QUALITY_MEDIUM;
-	guint         named;
-	guint         plain;
-	gboolean      changed;
+	Question *q;
+	gint      quality = LRG_AIR_QUALITY_MEDIUM;
 
 	if (!sp_enum (params, "quality", LRG_TYPE_AIR_QUALITY, &quality, error))
 		return NULL;
@@ -587,15 +634,11 @@ m_breathe (LrgEditorServer  *server,
 		sp_bad (error, "quality", "one of low, medium, high, ultra");
 		return NULL;
 	}
-	report = things (server, error);
-	if (report == NULL)
-		return NULL;
-	changed = editor_air_breathe (lrg_editor_server_get_editor (server), report, sp_nick (LRG_TYPE_AIR_QUALITY, quality), &named, &plain);
-	o = json_object_new ();
-	json_object_set_boolean_member (o, "changed", changed);
-	json_object_set_int_member (o, "materials", named);
-	json_object_set_int_member (o, "unknown", plain);
-	return sp_node (o);
+	q = g_new0 (Question, 1);
+	q->say = say_breathe;
+	q->things = TRUE;
+	q->quality = sp_nick (LRG_TYPE_AIR_QUALITY, quality);
+	return look_and_say (server, q, error);
 }
 
 /* air.items: what air.create can add; and the presets of its parts */
