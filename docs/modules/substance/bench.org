@@ -37,7 +37,7 @@ Every step can be undone with Ctrl+Z, files included.
 :PROPERTIES:
 :CUSTOM_ID: bench-pages
 :END:
-*Tests*: the piece, a sentence for each material, a curve, and the options of the test. Type a thickness or a weight with any unit (=4 mm=, =3 kg=, =-10 C=). *Another Beside It* puts up to four materials side by side; whatever you choose in the list goes to the place that is marked. *Hear It* plays the blow of /Strike/, and only when you click it. Rings in a chart are [[#bench-measured][measured points]]. *More Room* makes the bench a large window.
+*Tests*: the piece, a sentence for each material, a curve, and the options of the test. Type a thickness or a weight with any unit (=4 mm=, =3 kg=, =-10 C=). *Another Beside It* puts up to four materials side by side; whatever you choose in the list goes to the place that is marked. A new material goes first, what it is like beside it. *Hear It* plays the blow of /Strike/, and only when you click it. Rings in a chart are [[#bench-measured][measured points]]. *More Room* makes the bench a large window.
 
 *Values*: all numbers of the material that is marked, each with its unit, where it is from, and =guess= when it rests on no source. [[#bench-values][More below]].
 
@@ -77,7 +77,7 @@ All have =thickness=, and most =temperature= and =wetness=. =heat= and =age= are
 :CUSTOM_ID: bench-values
 :END:
 - *Type it* with any unit that fits: =7.85 g/cm3=, =60 GPa=, or a rule: ~= 0.6 * hardness~. Nonsense is refused in words, and the file stays as it was.
-- *The slider* goes from a tenth to ten times the value or to the ends of what is possible. The tests follow while you drag; the file is written when you let go, as one step to undo.
+- *The slider* goes over what is usual for the property; where nobody has said what is usual, from a tenth to ten times the value. The tests follow while you drag; the file is written when you let go, as one step to undo.
 - *The points of a curve* (by temperature, wetness, speed or pitch) are dragged. The point that is the value itself takes the value along; the others stay where they are.
 - *Take Over Again* removes the line, and the value is that of =based-on= again. Only what differs is ever written: a value that would be so anyway writes no line. Comments and all other lines stay.
 - *Guesses That Matter* sorts the guesses by how much a test changes when they are a fifth off. Look for a source for the first ones; the rest hardly matters.
