@@ -1,0 +1,23 @@
+# pine-inside.texture.yaml - examples/one-bullet.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Pine that was torn open: pale fibres along the grain.
+version: 1
+name: failure-pine-inside
+seed: 7
+plane_size: 1
+height_scale: 0.004
+tileable: true
+nodes:
+  - {id: here, type: position}
+  - {id: long, type: transform, inputs: {position: here.position, scale: [2.0, 60, 60]}}
+  - {id: fibre, type: fbm, params: {octaves: 5, seed: 3}, inputs: {position: long.out, scale: 2}}
+  - {id: years, type: transform, inputs: {position: here.position, scale: [0.6, 9, 9]}}
+  - {id: ring, type: fbm, params: {octaves: 3, seed: 5}, inputs: {position: years.out, scale: 2}}
+  - {id: pale, type: blend, inputs: {a: "#c79a5e", b: "#ecd0a0", t: fibre.out}}
+  - {id: late, type: smoothstep, inputs: {edge0: 0.52, edge1: 0.66, x: ring.out}}
+  - {id: wood, type: blend, inputs: {a: pale.out, b: "#b07a42", t: late.out}}
+  - {id: skin, type: blend, inputs: {a: pale.out, b: wood.out, t: 0.55}}
+  - {id: out, type: pbr_output, inputs: {albedo: skin.out, roughness: 0.88, height: fibre.out}}

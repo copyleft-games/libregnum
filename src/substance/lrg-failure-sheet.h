@@ -90,6 +90,73 @@ LrgFailureSheet * lrg_failure_sheet_new (const gchar         *id,
                                          gpointer             substance);
 
 /**
+ * lrg_failure_sheet_new_for_mesh:
+ * @id: a stable id, unique in its #LrgDestructionWorld
+ * @mesh: any mesh, in metres; it is copied
+ * @wall: m of what is a skin with nothing in it, a barrel or the body of a car; 0 for
+ *   what is solid
+ * @ask: (scope forever): who knows the numbers of its material
+ * @substance: (nullable): given to @ask
+ *
+ * A thing of any shape, in the frame of @mesh.  Points and directions of
+ * lrg_failure_sheet_strike() have three numbers that count here; how thick it is follows
+ * from the mesh, and a bullet goes on through every wall that is in its way.  The slots
+ * of its mesh are those of @mesh and two more, "inside" and "crack".
+ *
+ * Returns: (transfer full): a whole thing
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+LrgFailureSheet * lrg_failure_sheet_new_for_mesh (const gchar         *id,
+                                                  const LrgMeshData   *mesh,
+                                                  gdouble              wall,
+                                                  LrgSubstanceAskFunc  ask,
+                                                  gpointer             substance);
+
+/**
+ * lrg_failure_sheet_add_layer:
+ * @self: an #LrgFailureSheet without scars
+ * @gap: m of air between it and what is there
+ * @thickness: m
+ * @ask: (scope forever): who knows the numbers of its material
+ * @substance: (nullable): given to @ask
+ *
+ * Adds a layer behind the others, on the side of -z: plaster, brick, wool; two panes
+ * with a film between.  The one it was made with is the first, and the whole lies round
+ * the middle again.  Each layer has scars of its own and is hit by what the one before
+ * let through; one that lies on another is held by it.  Its mesh has three slots for each,
+ * those of the second named "skin-2", "inside-2" and "crack-2".
+ *
+ * On a mesh the layers of a wall decide together how a bullet fares, and one scar shows
+ * it: the front of the first, the back of the last.
+ *
+ * Returns: the number of the layer
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+guint lrg_failure_sheet_add_layer (LrgFailureSheet     *self,
+                                   gdouble              gap,
+                                   gdouble              thickness,
+                                   LrgSubstanceAskFunc  ask,
+                                   gpointer             substance);
+
+LRG_AVAILABLE_IN_ALL
+guint lrg_failure_sheet_get_n_layers (LrgFailureSheet *self);
+
+/**
+ * lrg_failure_sheet_get_lost_mass:
+ * @self: an #LrgFailureSheet
+ *
+ * Returns: kg that broke out of it since it was whole
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_failure_sheet_get_lost_mass (LrgFailureSheet *self);
+
+/**
  * lrg_failure_sheet_set_support:
  * @self: an #LrgFailureSheet
  * @held: its edges cannot turn or move

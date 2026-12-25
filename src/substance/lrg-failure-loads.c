@@ -175,7 +175,10 @@ _lrg_failure_way_bend (const LrgFailureCase *about,
 		const gdouble hinge = G_PI * flow * h * h * (about->held ? 1.0 : 0.5);
 		const gdouble springy = about->backed ? G_MAXDOUBLE : spring_energy (about, &stuff, hinge);
 		const gdouble wide = MIN (4.0 * inner + 3.0 * h, half);
-		const gdouble torn = wide * sqrt (2.0 * MIN (stuff.stretch, 0.5)) * 0.7;
+		/* A sheet over a ball hangs like a rope from a pole, w ln (R / r): it is steepest
+		 * where it leaves the ball, and tears there when it has stretched as far as it
+		 * can, half the square of the slope. */
+		const gdouble torn = MIN (MAX (inner, 1e-6) * log (MAX (wide / MAX (inner, 1e-9), 1.5)) * sqrt (2.0 * MIN (stuff.stretch, 0.5)), wide);
 		const gdouble most = 0.5 * G_PI * flow * h * h * torn + G_PI * flow * h / log (MAX (wide / MAX (inner, 1e-9), 1.5)) * torn * torn;
 		gdouble       w;
 
@@ -194,7 +197,7 @@ _lrg_failure_way_bend (const LrgFailureCase *about,
 				mark->depth = mark->dent_depth = MIN (pit, 0.5 * h);
 				mark->dent_radius = MIN (sqrt (MAX (2.0 * inner * pit, 0.0)), half);
 			}
-			come_back (about, mark, 0.3);
+			come_back (about, mark, K (about, BLOW_BACKED));
 			return TRUE;
 		}
 		mark->cost = most / MAX (share * into * into, 1e-9);
@@ -215,7 +218,7 @@ _lrg_failure_way_bend (const LrgFailureCase *about,
 		mark->way = w > 0.0 ? LRG_FAILURE_WAY_DENT : LRG_FAILURE_WAY_NOTHING;
 		mark->dent_depth = w;
 		mark->dent_radius = w > 0.0 ? wide : 0.0;
-		come_back (about, mark, w > 0.0 ? 0.2 : 0.6);
+		come_back (about, mark, w > 0.0 ? K (about, BLOW_BENT) : K (about, BLOW_WHOLE));
 		return TRUE;
 	}
 
@@ -230,7 +233,7 @@ _lrg_failure_way_bend (const LrgFailureCase *about,
 		if (energy < first)
 		{
 			mark->way = LRG_FAILURE_WAY_NOTHING;
-			come_back (about, mark, 0.5);
+			come_back (about, mark, K (about, BLOW_STIFF));
 			return TRUE;
 		}
 		mark->cracks = _lrg_failure_count_cracks (about, &stuff, h, load->speed);
@@ -255,7 +258,7 @@ _lrg_failure_way_bend (const LrgFailureCase *about,
 		{
 			/* a crack from edge to edge, and nothing falls yet */
 			mark->way = LRG_FAILURE_WAY_CRACK;
-			come_back (about, mark, 0.2);
+			come_back (about, mark, K (about, BLOW_CRACKED));
 			return TRUE;
 		}
 		else
@@ -280,7 +283,7 @@ _lrg_failure_way_bend (const LrgFailureCase *about,
 			mark->back_speed = sqrt (share) * mark->speed_out;
 		}
 		else
-			come_back (about, mark, 0.2);
+			come_back (about, mark, K (about, BLOW_CRACKED));
 	}
 	return TRUE;
 }

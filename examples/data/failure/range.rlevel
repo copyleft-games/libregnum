@@ -8,17 +8,18 @@
 # {type: failure-panel3d, props: {made-of: pine}}; what a bullet does to it follows.
 type: level
 name: one-bullet
+materials: {breaking: on}
 default_view: 3d
 environment:
   sky: {source: equirect, path: ../liquid/day.backdrop.yaml}
   ibl: {enabled: true, resolution: 256}
-  ambient: {color: [0.40, 0.42, 0.45], intensity: 0.55}
+  ambient: {color: [0.42, 0.42, 0.42], intensity: 0.30}
   render_quality: {level: photoreal, exposure_compensation: 0.1, dynamic_resolution: false}
 nodes:
   - name: Sun
     guid: f1000000-0000-4000-8000-000000000001
     transform: {location: [0, 6, 0], rotation: [-0.6, -0.6, 0]}
-    visual: {kind: light, params: {light_type: directional, cast_shadows: true, intensity: 0.8}}
+    visual: {kind: light, params: {light_type: directional, cast_shadows: true, intensity: 0.55}}
   - name: Fill
     guid: f1000000-0000-4000-8000-000000000002
     transform: {location: [0, 3.4, -3.2]}
@@ -37,11 +38,6 @@ nodes:
     physics: {body: static, shapes: [{kind: box, half_extents: [15, 1.7, 0.1]}]}
     components:
       - {type: air-surface3d, props: {material: brick}}
-  - name: What happens
-    guid: f1000000-0000-4000-8000-000000000005
-    transform: {location: [0, 0, 0]}
-    components:
-      - {type: failure3d, props: {outcomes: on, scars: on, through: on, splinters: on, dust: on}}
   - name: Contacts
     guid: f1000000-0000-4000-8000-000000000006
     transform: {location: [0, 0, 0]}
@@ -55,108 +51,108 @@ nodes:
   - name: Panel 01
     guid: f1000000-0000-4000-8000-000000000008
     transform: {location: [-4.9, 1.25, -0.01]}
-    visual: {kind: primitive, primitive: cube, material: ../air/showcase/pine.texture.yaml, params: {size_x: 0.5, size_y: 0.5, size_z: 0.02}}
+    visual: {kind: primitive, primitive: cube, material: pine.texture.yaml, params: {size_x: 0.5, size_y: 0.5, size_z: 0.02}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.25, 0.25, 0.01]}]}
     components:
-      - {type: failure-panel3d, props: {made-of: pine, waits: true, detail: 1, max-pieces: 90, inside-color: "#d9b683", crack-color: "#5a3d22"}}
+      - {type: failure-panel3d, props: {made-of: pine, waits: true, detail: 2, max-pieces: 90, inside-color: "#d9b683", crack-color: "#5a3d22"}}
   - name: Panel 02
     guid: f1000000-0000-4000-8000-000000000009
     transform: {location: [-4.2, 1.25, -0.04]}
-    visual: {kind: primitive, primitive: cube, material: ../air/showcase/pine.texture.yaml, params: {size_x: 0.5, size_y: 0.5, size_z: 0.08}}
+    visual: {kind: primitive, primitive: cube, material: pine.texture.yaml, params: {size_x: 0.5, size_y: 0.5, size_z: 0.08}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.25, 0.25, 0.04]}]}
     components:
-      - {type: failure-panel3d, props: {made-of: pine, waits: true, detail: 1, max-pieces: 90, inside-color: "#d9b683", crack-color: "#5a3d22"}}
+      - {type: failure-panel3d, props: {made-of: pine, waits: true, detail: 2, max-pieces: 90, inside-color: "#d9b683", crack-color: "#5a3d22"}}
   - name: Panel 03
     guid: f1000000-0000-4000-8000-00000000000a
     transform: {location: [-3.5, 1.25, -0.1]}
-    visual: {kind: primitive, primitive: cube, material: ../air/showcase/pine.texture.yaml, params: {size_x: 0.5, size_y: 0.5, size_z: 0.2}}
+    visual: {kind: primitive, primitive: cube, material: pine.texture.yaml, params: {size_x: 0.5, size_y: 0.5, size_z: 0.2}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.25, 0.25, 0.1]}]}
     components:
-      - {type: failure-panel3d, props: {made-of: pine, waits: true, detail: 1, max-pieces: 90, inside-color: "#d9b683", crack-color: "#5a3d22"}}
+      - {type: failure-panel3d, props: {made-of: pine, waits: true, detail: 2, max-pieces: 90, inside-color: "#d9b683", crack-color: "#5a3d22"}}
   - name: Panel 04
     guid: f1000000-0000-4000-8000-00000000000b
     transform: {location: [-2.8, 1.25, -0.0005]}
-    visual: {kind: primitive, primitive: cube, material: plate.rmat, params: {size_x: 0.5, size_y: 0.5, size_z: 0.001}}
+    visual: {kind: primitive, primitive: cube, material: plate.texture.yaml, params: {size_x: 0.5, size_y: 0.5, size_z: 0.001}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.25, 0.25, 0.0005]}]}
     components:
-      - {type: failure-panel3d, props: {made-of: mild-steel, waits: true, detail: 1, max-pieces: 90, inside-color: "#b9bcc0"}}
+      - {type: failure-panel3d, props: {made-of: mild-steel, waits: true, detail: 2, max-pieces: 90, inside-color: "#b9bcc0"}}
   - name: Panel 05
     guid: f1000000-0000-4000-8000-00000000000c
     transform: {location: [-2.1, 1.25, -0.0015]}
-    visual: {kind: primitive, primitive: cube, material: plate.rmat, params: {size_x: 0.5, size_y: 0.5, size_z: 0.003}}
+    visual: {kind: primitive, primitive: cube, material: plate.texture.yaml, params: {size_x: 0.5, size_y: 0.5, size_z: 0.003}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.25, 0.25, 0.0015]}]}
     components:
-      - {type: failure-panel3d, props: {made-of: mild-steel, waits: true, detail: 1, max-pieces: 90, inside-color: "#b9bcc0"}}
+      - {type: failure-panel3d, props: {made-of: mild-steel, waits: true, detail: 2, max-pieces: 90, inside-color: "#b9bcc0"}}
   - name: Panel 06
     guid: f1000000-0000-4000-8000-00000000000d
     transform: {location: [-1.4, 1.25, -0.003]}
-    visual: {kind: primitive, primitive: cube, material: plate.rmat, params: {size_x: 0.5, size_y: 0.5, size_z: 0.006}}
+    visual: {kind: primitive, primitive: cube, material: plate.texture.yaml, params: {size_x: 0.5, size_y: 0.5, size_z: 0.006}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.25, 0.25, 0.003]}]}
     components:
-      - {type: failure-panel3d, props: {made-of: mild-steel, waits: true, detail: 1, max-pieces: 90, inside-color: "#b9bcc0"}}
+      - {type: failure-panel3d, props: {made-of: mild-steel, waits: true, detail: 2, max-pieces: 90, inside-color: "#b9bcc0"}}
   - name: Panel 07
     guid: f1000000-0000-4000-8000-00000000000e
     transform: {location: [-0.7, 1.25, -0.0125]}
-    visual: {kind: primitive, primitive: cube, material: ../bond/concrete.texture.yaml, params: {size_x: 0.5, size_y: 0.5, size_z: 0.025}}
+    visual: {kind: primitive, primitive: cube, material: concrete.texture.yaml, params: {size_x: 0.5, size_y: 0.5, size_z: 0.025}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.25, 0.25, 0.0125]}]}
     components:
-      - {type: failure-panel3d, props: {made-of: concrete, waits: true, detail: 1, max-pieces: 90, inside-color: "#b4b2aa"}}
+      - {type: failure-panel3d, props: {made-of: concrete, waits: true, detail: 2, max-pieces: 90, inside-color: "#b4b2aa"}}
   - name: Panel 08
     guid: f1000000-0000-4000-8000-00000000000f
     transform: {location: [0, 1.25, -0.0225]}
-    visual: {kind: primitive, primitive: cube, material: ../bond/concrete.texture.yaml, params: {size_x: 0.5, size_y: 0.5, size_z: 0.045}}
+    visual: {kind: primitive, primitive: cube, material: concrete.texture.yaml, params: {size_x: 0.5, size_y: 0.5, size_z: 0.045}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.25, 0.25, 0.0225]}]}
     components:
-      - {type: failure-panel3d, props: {made-of: concrete, waits: true, detail: 1, max-pieces: 90, inside-color: "#b4b2aa"}}
+      - {type: failure-panel3d, props: {made-of: concrete, waits: true, detail: 2, max-pieces: 90, inside-color: "#b4b2aa"}}
   - name: Panel 09
     guid: f1000000-0000-4000-8000-000000000010
     transform: {location: [0.7, 1.25, -0.05]}
-    visual: {kind: primitive, primitive: cube, material: ../bond/concrete.texture.yaml, params: {size_x: 0.5, size_y: 0.5, size_z: 0.1}}
+    visual: {kind: primitive, primitive: cube, material: concrete.texture.yaml, params: {size_x: 0.5, size_y: 0.5, size_z: 0.1}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.25, 0.25, 0.05]}]}
     components:
-      - {type: failure-panel3d, props: {made-of: concrete, waits: true, detail: 1, max-pieces: 90, inside-color: "#b4b2aa"}}
+      - {type: failure-panel3d, props: {made-of: concrete, waits: true, detail: 2, max-pieces: 90, inside-color: "#b4b2aa"}}
   - name: Panel 10
     guid: f1000000-0000-4000-8000-000000000011
     transform: {location: [1.4, 1.25, -0.002]}
     visual: {kind: primitive, primitive: cube, material: pane.rmat, params: {size_x: 0.5, size_y: 0.5, size_z: 0.004}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.25, 0.25, 0.002]}]}
     components:
-      - {type: failure-panel3d, props: {made-of: window-glass, waits: true, detail: 1, max-pieces: 90, inside-color: "#e8f2ef", crack-color: "#f4faf8"}}
+      - {type: failure-panel3d, props: {made-of: window-glass, waits: true, detail: 2, max-pieces: 90, inside-color: "#e8f2ef", crack-color: "#f4faf8"}}
   - name: Panel 11
     guid: f1000000-0000-4000-8000-000000000012
     transform: {location: [2.1, 1.25, -0.005]}
     visual: {kind: primitive, primitive: cube, material: pane.rmat, params: {size_x: 0.5, size_y: 0.5, size_z: 0.01}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.25, 0.25, 0.005]}]}
     components:
-      - {type: failure-panel3d, props: {made-of: window-glass, waits: true, detail: 1, max-pieces: 90, inside-color: "#e8f2ef", crack-color: "#f4faf8"}}
+      - {type: failure-panel3d, props: {made-of: window-glass, waits: true, detail: 2, max-pieces: 90, inside-color: "#e8f2ef", crack-color: "#f4faf8"}}
   - name: Panel 12
     guid: f1000000-0000-4000-8000-000000000013
     transform: {location: [2.8, 1.25, -0.01]}
     visual: {kind: primitive, primitive: cube, material: pane.rmat, params: {size_x: 0.5, size_y: 0.5, size_z: 0.02}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.25, 0.25, 0.01]}]}
     components:
-      - {type: failure-panel3d, props: {made-of: window-glass, waits: true, detail: 1, max-pieces: 90, inside-color: "#e8f2ef", crack-color: "#f4faf8"}}
+      - {type: failure-panel3d, props: {made-of: window-glass, waits: true, detail: 2, max-pieces: 90, inside-color: "#e8f2ef", crack-color: "#f4faf8"}}
   - name: Panel 13
     guid: f1000000-0000-4000-8000-000000000014
     transform: {location: [3.5, 1.25, -0.005]}
-    visual: {kind: primitive, primitive: cube, material: rubber.rmat, params: {size_x: 0.5, size_y: 0.5, size_z: 0.01}}
+    visual: {kind: primitive, primitive: cube, material: rubber.texture.yaml, params: {size_x: 0.5, size_y: 0.5, size_z: 0.01}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.25, 0.25, 0.005]}]}
     components:
-      - {type: failure-panel3d, props: {made-of: rubber, waits: true, detail: 1, max-pieces: 90, inside-color: "#2a2a2b", crack-color: "#0a0a0a"}}
+      - {type: failure-panel3d, props: {made-of: rubber, waits: true, detail: 2, max-pieces: 90, inside-color: "#5a5a5c", crack-color: "#a4a4a0"}}
   - name: Panel 14
     guid: f1000000-0000-4000-8000-000000000015
     transform: {location: [4.2, 1.25, -0.025]}
-    visual: {kind: primitive, primitive: cube, material: rubber.rmat, params: {size_x: 0.5, size_y: 0.5, size_z: 0.05}}
+    visual: {kind: primitive, primitive: cube, material: rubber.texture.yaml, params: {size_x: 0.5, size_y: 0.5, size_z: 0.05}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.25, 0.25, 0.025]}]}
     components:
-      - {type: failure-panel3d, props: {made-of: rubber, waits: true, detail: 1, max-pieces: 90, inside-color: "#2a2a2b", crack-color: "#0a0a0a"}}
+      - {type: failure-panel3d, props: {made-of: rubber, waits: true, detail: 2, max-pieces: 90, inside-color: "#5a5a5c", crack-color: "#a4a4a0"}}
   - name: Panel 15
     guid: f1000000-0000-4000-8000-000000000016
     transform: {location: [4.9, 1.25, -0.075]}
-    visual: {kind: primitive, primitive: cube, material: rubber.rmat, params: {size_x: 0.5, size_y: 0.5, size_z: 0.15}}
+    visual: {kind: primitive, primitive: cube, material: rubber.texture.yaml, params: {size_x: 0.5, size_y: 0.5, size_z: 0.15}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.25, 0.25, 0.075]}]}
     components:
-      - {type: failure-panel3d, props: {made-of: rubber, waits: true, detail: 1, max-pieces: 90, inside-color: "#2a2a2b", crack-color: "#0a0a0a"}}
+      - {type: failure-panel3d, props: {made-of: rubber, waits: true, detail: 2, max-pieces: 90, inside-color: "#5a5a5c", crack-color: "#a4a4a0"}}
   - name: Post 00
     guid: f1000000-0000-4000-8000-000000000017
     transform: {location: [-5.25, 0.8, -0.02]}
@@ -314,7 +310,7 @@ nodes:
   - name: Wall 2
     guid: f1000000-0000-4000-8000-00000000002d
     transform: {location: [8.5, 1.25, 1.5495]}
-    visual: {kind: primitive, primitive: cube, material: plate.rmat, params: {size_x: 0.5, size_y: 0.5, size_z: 0.001}}
+    visual: {kind: primitive, primitive: cube, material: plate.texture.yaml, params: {size_x: 0.5, size_y: 0.5, size_z: 0.001}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.25, 0.25, 0.0005]}]}
     components:
       - {type: failure-panel3d, props: {made-of: mild-steel, waits: true, max-pieces: 90, inside-color: "#b9bcc0"}}
@@ -342,7 +338,7 @@ nodes:
   - name: Wall 3
     guid: f1000000-0000-4000-8000-000000000031
     transform: {location: [8.5, 1.25, 1.09]}
-    visual: {kind: primitive, primitive: cube, material: ../air/showcase/pine.texture.yaml, params: {size_x: 0.5, size_y: 0.5, size_z: 0.02}}
+    visual: {kind: primitive, primitive: cube, material: pine.texture.yaml, params: {size_x: 0.5, size_y: 0.5, size_z: 0.02}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.25, 0.25, 0.01]}]}
     components:
       - {type: failure-panel3d, props: {made-of: pine, waits: true, max-pieces: 90, inside-color: "#d9b683"}}
@@ -398,7 +394,7 @@ nodes:
   - name: Wall 5
     guid: f1000000-0000-4000-8000-000000000039
     transform: {location: [8.5, 1.25, 0.17]}
-    visual: {kind: primitive, primitive: cube, material: ../bond/concrete.texture.yaml, params: {size_x: 0.5, size_y: 0.5, size_z: 0.06}}
+    visual: {kind: primitive, primitive: cube, material: concrete.texture.yaml, params: {size_x: 0.5, size_y: 0.5, size_z: 0.06}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.25, 0.25, 0.03]}]}
     components:
       - {type: failure-panel3d, props: {made-of: concrete, waits: true, max-pieces: 90, inside-color: "#b4b2aa"}}

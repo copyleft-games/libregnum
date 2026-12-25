@@ -138,6 +138,7 @@ load_308 (LrgLoad *load,
           gdouble  speed)
 {
 	lrg_load_init_projectile (load, LRG_LOAD_NOSE_POINTED, 0.00955, 0.0076, speed, 100e6);
+	load->length = 0.0286;
 }
 
 G_GNUC_UNUSED static void
@@ -145,4 +146,5 @@ load_223 (LrgLoad *load,
           gdouble  speed)
 {
 	lrg_load_init_projectile (load, LRG_LOAD_NOSE_POINTED, 0.00356, 0.00556, speed, 100e6);
+	load->length = 0.019;
 }

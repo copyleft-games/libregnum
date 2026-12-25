@@ -11,9 +11,14 @@
 
 #include "lrg-failure-component.h"
 #include "lrg-failure-coupling-private.h"
+#include "lrg-failure-skin-private.h"
+#include "lrg-failure-net-private.h"
 #include "lrg-failure-pieces-private.h"
 #include "lrg-failure-settings-private.h"
+#include "lrg-mass.h"
 #include "lrg-substance-bridge.h"
+#include "lrg-weight-component.h"
+#include "lrg-weight-component-private.h"
 #include "../air/lrg-air-report-private.h"
 #include "../air/lrg-air-surface-component-private.h"
 #include "../core/lrg-math3d.h"
@@ -21,8 +26,16 @@
 #include "../physics/lrg-dynamics.h"
 #include "../physics/lrg-physics-shape.h"
 #include "../graphics/lrg-material.h"
+#include "../graphics/lrg-gltf-geometry.h"
+#include "../graphics/lrg-uv-unwrap.h"
+#include "../scene/lrg-obj-writer.h"
+#include "../lighting/lrg-trace-private.h"
 #include "../world3d/components/lrg-collider-component3d.h"
+#include "../world3d/components/lrg-deformable-component.h"
+#include "../world3d/components/lrg-destructible-component.h"
+#include "../world3d/components/lrg-destructible-mesh-component.h"
 #include "../world3d/components/lrg-mesh-renderer-component.h"
+#include "../world3d/components/lrg-mesh-renderer-component-private.h"
 #include "../world3d/components/lrg-particle-component.h"
 #include "../world3d/components/lrg-rigid-body-component.h"
 
@@ -33,6 +46,21 @@ typedef struct
 	LrgEntity3D *entity;     /* ref */
 	gdouble      until;
 } Dust;
+
+/* What flies off a layer, in the frame of the hit. */
+typedef struct
+{
+	LrgFailureMark mark;
+	gdouble        point[3];
+	gdouble        thick;
+	gdouble        turn;         /* of the grain */
+	gdouble        due;          /* by the clock of the component */
+	gfloat         frame[16];
+	gfloat         at[3];        /* in the world */
+	gfloat         color[4];
+	guint64        luck;
+	LrgSubstance  *made;         /* nullable */
+} Flight;
 
 /* A body that hit the panel in the last step of the physics. */
 typedef struct
@@ -50,9 +78,9 @@ typedef struct
 	gint          ref_count;
 	GMutex        lock;
 	GCond         ready;
-	GArray       *scars;
-	FailureShape  shape;
-	gdouble       detail;
+	FailurePlan  *plan;
+	guint         sides[3];      /* of the entity, for those of the sheet */
+	gfloat        scale[3];
 	guint         version;       /* of the sheet */
 	LrgMeshData  *mesh;          /* NULL until it is ready */
 } Job;
@@ -70,24 +98,31 @@ struct _LrgFailureComponent
 	GDestroyNotify       destroy;
 	gboolean             held;
 	gboolean             backed;
+	gdouble              wall;            /* m of what has nothing in it */
 	gdouble              grain;           /* degrees */
 	gdouble              detail;
 	guint                max_pieces;
 	LrgFailureSettings  *own;             /* its switches */
 	LrgFailureSettings  *rules;           /* with those of level and project; nullable */
-	gpointer             seen[2];         /* what @rules were made of */
-	guint                serials[3];
 	guint64              luck;            /* of pieces, where nothing is kept that counts */
 	gchar               *inside_color;
 	gchar               *crack_color;
 
 	LrgFailureSheet     *sheet;
+	GArray              *coats;           /* FailureCoat: its layers; the sheet asks them */
+	LrgMeshData         *original;        /* the mesh it had, nullable */
+	FailureSkin         *skin;            /* with the scars that are drawn, nullable */
+	GPtrArray           *memos;           /* FailureMemo for each layer, from the last mesh */
+	guint                skin_epoch;
+	gdouble              taken;           /* kg that are gone from its weight */
+	gfloat               struck[3];       /* where, in metres of its own frame */
 	guint                shown;           /* the version of the sheet that is drawn, or being made */
 	guint                known;           /* the version bodies and the air know */
 	guint                n_wide;          /* holes that bodies know */
 	Job                 *job;             /* nullable */
 	gboolean             waits;
 	guint                axis;            /* the thin one */
+	gboolean             is_mesh;         /* no panel: any other shape */
 	gfloat               scale[3];
 	guint                bound;           /* its own body in the physics */
 	gboolean             has_slots;
@@ -100,6 +135,12 @@ struct _LrgFailureComponent
 	LrgDynamicsWorld    *dynamics;        /* ref, nullable: whose contacts it hears */
 	gulong               hears;
 	GArray              *blows;           /* Blow */
+	gboolean             unfolds;
+	gboolean             folding;         /* what is drawn is not the end of it */
+	GArray              *births;          /* gdouble: when each scar was made, by its number */
+	GArray              *flights;         /* Flight, refs: what comes out behind a little later */
+	gdouble              clock;           /* s that steps told it of, whatever their length */
+	LrgMaterial         *inside;          /* ref, nullable */
 };
 
 G_DEFINE_FINAL_TYPE (LrgFailureComponent, lrg_failure_component, LRG_TYPE_COMPONENT)
@@ -107,17 +148,20 @@ G_DEFINE_FINAL_TYPE (LrgFailureComponent, lrg_failure_component, LRG_TYPE_COMPON
 enum
 {
 	PROP_0,
-	PROP_SETTINGS,                        /* and the eight that follow */
+	PROP_SETTINGS,                        /* and the nine that follow */
 	PROP_MADE_OF = PROP_SETTINGS + N_FAILURE_SETTINGS_PROPS,
 	PROP_NUMBERS,
 	PROP_HELD,
 	PROP_BACKED,
+	PROP_WALL,
 	PROP_GRAIN,
 	PROP_DETAIL,
 	PROP_MAX_PIECES,
 	PROP_INSIDE_COLOR,
 	PROP_CRACK_COLOR,
 	PROP_WAITS,
+	PROP_UNFOLDS,
+	PROP_INSIDE_MATERIAL,
 	N_PROPS
 };
 
@@ -192,27 +236,28 @@ ask_component (gpointer     substance,
 static LrgFailureSettings *
 rules_of (LrgFailureComponent *self)
 {
-	LrgWorld3D         *world = lrg_component_get_world3d (LRG_COMPONENT (self));
-	LrgFailureSettings *level = world != NULL ? lrg_failure_settings_get_level (world) : NULL;
-	LrgFailureSettings *project = world != NULL ? lrg_failure_settings_get_project (world) : NULL;
-	const guint         now[3] = { _lrg_failure_settings_serial (self->own), _lrg_failure_settings_serial (level), _lrg_failure_settings_serial (project) };
+	LrgFailureSettings *now = _lrg_failure_settings_find (lrg_component_get_entity (LRG_COMPONENT (self)), self->own, self->rules);
 
-	if (self->rules == NULL || self->seen[0] != level || self->seen[1] != project || memcmp (now, self->serials, sizeof now) != 0)
+	if (now != self->rules)
 	{
-		g_clear_object (&self->rules);
-		self->rules = lrg_failure_settings_new_resolved (self->own, level, project);
-		self->seen[0] = level;
-		self->seen[1] = project;
-		memcpy (self->serials, now, sizeof now);
+		g_set_object (&self->rules, now);
 		if (self->sheet != NULL)
 			lrg_failure_sheet_set_settings (self->sheet, self->rules);
 	}
+	g_object_unref (now);
 	return self->rules;
 }
 
 LrgFailureSettings *
 _lrg_failure_component_get_rules (LrgFailureComponent *self)
 {
+	return rules_of (self);
+}
+
+LrgFailureSettings *
+lrg_failure_component_get_settings (LrgFailureComponent *self)
+{
+	g_return_val_if_fail (LRG_IS_FAILURE_COMPONENT (self), NULL);
 	return rules_of (self);
 }
 
@@ -228,10 +273,15 @@ static void
 look_up (LrgFailureComponent *self)
 {
 	LrgEntity3D  *entity = lrg_component_get_entity (LRG_COMPONENT (self));
-	LrgSubstance *made = _lrg_failure_coupling_find (entity, self->made_of, &self->known_as, self->made);
 	FailureState  state;
 
-	g_set_object (&self->made, made);
+	/* of several layers each knows its own; they are looked up when it joins */
+	if (self->coats->len < 2)
+	{
+		LrgSubstance *made = _lrg_failure_coupling_find (entity, self->made_of, &self->known_as, self->made);
+
+		g_set_object (&self->made, made);
+	}
 	if (self->sheet == NULL)
 		return;
 	_lrg_failure_coupling_read (entity, &state);
@@ -272,6 +322,14 @@ read_color (const gchar *text,
  * Frames
  * ========================================================================== */
 
+/* which axis of the entity is the @i-th of the sheet; a mesh has those it has */
+static guint
+side_of (LrgFailureComponent *self,
+         guint                i)
+{
+	return self->is_mesh ? i : (self->axis + 1u + i) % 3u;
+}
+
 /* The frame of the sheet in the world: x and y are the two broad axes of the cube, z
  * the thin one, none with a scale. */
 static void
@@ -285,7 +343,7 @@ sheet_matrix (LrgFailureComponent *self,
 	lrg_math3d_identity (out);
 	for (i = 0; i < 3; i++)
 	{
-		const guint  from = (self->axis + 1u + i) % 3u;
+		const guint  from = side_of (self, i);
 		const gfloat length = sqrtf (m[4 * from] * m[4 * from] + m[4 * from + 1] * m[4 * from + 1] + m[4 * from + 2] * m[4 * from + 2]);
 
 		for (k = 0; k < 3; k++)
@@ -296,8 +354,9 @@ sheet_matrix (LrgFailureComponent *self,
 
 /* a mesh of the sheet in the frame of the entity, whose scale comes on top again */
 static void
-to_entity (LrgFailureComponent *self,
-           LrgMeshData         *mesh)
+to_entity (const guint  *sides,
+           const gfloat *scale,
+           LrgMeshData  *mesh)
 {
 	gfloat *p = lrg_mesh_data_edit_positions (mesh);
 	gfloat *n = lrg_mesh_data_edit_normals (mesh);
@@ -313,10 +372,10 @@ to_entity (LrgFailureComponent *self,
 
 		for (k = 0; k < 3; k++)
 		{
-			const guint to = (self->axis + 1u + k) % 3u;
+			const guint to = sides[k];
 
-			at[to] = p[3u * i + k] / self->scale[to];
-			up[to] = n != NULL ? n[3u * i + k] * self->scale[to] : 0.0f;
+			at[to] = p[3u * i + k] / scale[to];
+			up[to] = n != NULL ? n[3u * i + k] * scale[to] : 0.0f;
 		}
 		for (k = 0; k < 3; k++)
 			length += up[k] * up[k];
@@ -344,6 +403,7 @@ renderer_of (LrgFailureComponent *self)
 
 static void
 inside_look (LrgFailureComponent *self,
+             LrgSubstance        *made,
              gfloat              *color)
 {
 	LrgMeshRendererComponent *looks = renderer_of (self);
@@ -355,7 +415,7 @@ inside_look (LrgFailureComponent *self,
 		lrg_mesh_renderer_component_get_color (looks, color);
 	if (read_color (self->inside_color, color))
 		return;
-	if (self->made != NULL && lrg_substance_get_color (self->made, lrg_substance_property_find ("color"), color))
+	if (made != NULL && lrg_substance_get_color (made, lrg_substance_property_find ("color"), color))
 		return;
 	/* fresh breaks are lighter than what has seen the weather */
 	for (k = 0; k < 3; k++)
@@ -365,22 +425,25 @@ inside_look (LrgFailureComponent *self,
 static void
 puff (LrgFailureComponent *self,
       LrgWorld3D          *world,
+      LrgSubstance        *made,
       const gfloat        *at,
       const gfloat        *way,
       gdouble              mass,
       gdouble              speed,
       gdouble              wide)
 {
-	/* a gram of dust is a cloud of a hand, 20 g one of half a metre */
+	/* A gram of dust is a cloud of a hand, 20 g one of half a metre.  It comes out as a jet
+	 * that the air stops within a metre, opens and thins, and what is left of it drifts. */
 	const gdouble                   size = CLAMP (0.35 * cbrt (mass / 0.02), 0.03, 0.8);
-	const gdouble                   fast = CLAMP (0.35 * speed, 0.3, 6.0);
-	const guint                     n = (guint) CLAMP (90.0 * size / 0.3, 16.0, 150.0);
+	const gdouble                   fast = CLAMP (1.2 * speed, 2.0, 16.0) * sqrt (CLAMP (size / 0.3, 0.2, 1.5));
+	const guint                     n = (guint) CLAMP (170.0 * size / 0.3, 40.0, 260.0);
 	gfloat                          color[4];
-	gchar                           words[8][G_ASCII_DTOSTR_BUF_SIZE];
-	g_autofree gchar               *text = NULL;
+	gchar                           words[12][G_ASCII_DTOSTR_BUF_SIZE];
+	g_autoptr(GString)              text = NULL;
 	g_autoptr(LrgParticleAsset)     asset = NULL;
 	g_autoptr(LrgParticleComponent) cloud = NULL;
 	Dust                           *dust;
+	guint                           i;
 
 	mass *= _lrg_failure_settings_dust_amount (self->rules);
 	if (!is_on (self, LRG_FAILURE_PART_DUST) || !(mass > 1e-5))
@@ -392,26 +455,52 @@ puff (LrgFailureComponent *self,
 		g_object_unref (dust->entity);
 		g_free (dust);
 	}
-	if (self->inside_color != NULL || self->made == NULL || !lrg_substance_get_color (self->made, lrg_substance_property_find ("dust-color"), color))
-		inside_look (self, color);
+	if (self->inside_color != NULL || made == NULL || !lrg_substance_get_color (made, lrg_substance_property_find ("dust-color"), color))
+		inside_look (self, made, color);
+#define RGB (guint) (255.0f * color[0]), (guint) (255.0f * color[1]), (guint) (255.0f * color[2])
 #define NUMBER(i, x) g_ascii_formatd (words[i], sizeof words[i], "%.4f", (x))
-	text = g_strdup_printf ("version: 1\nname: Dust\nseed: %u\nloop: false\nduration: %d\nemitters:\n- name: dust\n  max-particles: 160\n"
-	                        "  renderer: {kind: billboard, blend: alpha}\n  modules:\n"
-	                        "  - {type: burst, count: %u}\n"
-	                        "  - {type: shape, shape: sphere, radius: %s}\n"
-	                        "  - {type: velocity, speed: [%s, %s], direction: [%s, %s, %s], spread: 62}\n"
-	                        "  - {type: lifetime, lifetime: [0.9, 2.4]}\n  - {type: size, size: [%s, %s]}\n"
-	                        "  - {type: rotation, rotation: [0, 360]}\n  - {type: drag, drag: 3.5}\n  - {type: gravity, gravity: [0, -0.25, 0]}\n"
-	                        "  - {type: size-over-life, curve: '0 0.4; 0.15 1; 1 2.8'}\n"
-	                        "  - {type: color-over-life, gradient: '0 #%02x%02x%02x40; 0.25 #%02x%02x%02x26; 1 #%02x%02x%02x00'}\n",
-	                        (guint) (self->sheet != NULL ? lrg_failure_sheet_get_version (self->sheet) : 1u), (gint) DUST_LIFE, n,
-	                        NUMBER (0, CLAMP (wide, 0.004, 0.5)), NUMBER (1, 0.05 * fast), NUMBER (2, fast), NUMBER (3, way[0]), NUMBER (4, way[1]),
-	                        NUMBER (5, way[2]), NUMBER (6, 0.05 * size), NUMBER (7, 0.22 * size),
-	                        (guint) (255.0f * color[0]), (guint) (255.0f * color[1]), (guint) (255.0f * color[2]),
-	                        (guint) (255.0f * color[0]), (guint) (255.0f * color[1]), (guint) (255.0f * color[2]),
-	                        (guint) (255.0f * color[0]), (guint) (255.0f * color[1]), (guint) (255.0f * color[2]));
+	(void) NUMBER (0, CLAMP (0.4 * wide, 0.002, 0.2));
+	(void) NUMBER (1, 0.04 * fast);
+	(void) NUMBER (2, fast);
+	for (i = 0; i < 3; i++)
+		(void) NUMBER (3 + i, way[i]);
+	(void) NUMBER (6, 0.06 * size);
+	(void) NUMBER (7, 0.26 * size);
+	text = g_string_new (NULL);
+	g_string_append_printf (text, "version: 1\nname: Dust\nseed: %u\nloop: false\nduration: %d\nemitters:\n",
+	                        (guint) (self->sheet != NULL ? lrg_failure_sheet_get_version (self->sheet) : 1u), (gint) DUST_LIFE);
+	/* billows: some of it in the light, some in the shade of the rest */
+	for (i = 0; i < 3; i++)
+	{
+		static const gfloat shades[3] = { 0.66f, 0.94f, 1.22f };
+		guint               c[3];
+		guint               k;
+
+		for (k = 0; k < 3; k++)
+			c[k] = (guint) (255.0f * CLAMP (color[k] * shades[i], 0.0f, 1.0f));
+#define SHADE c[0], c[1], c[2]
+		g_string_append_printf (text, "- name: jet %u\n  max-particles: 100\n  renderer: {kind: billboard, blend: alpha}\n  modules:\n"
+		                        "  - {type: burst, count: %u}\n  - {type: shape, shape: sphere, radius: %s}\n"
+		                        "  - {type: velocity, speed: [%s, %s], direction: [%s, %s, %s], spread: 17}\n"
+		                        "  - {type: lifetime, lifetime: [0.25, 1.3]}\n  - {type: size, size: [%s, %s]}\n"
+		                        "  - {type: rotation, rotation: [0, 360]}\n  - {type: drag, drag: 9}\n  - {type: gravity, gravity: [0, -0.5, 0]}\n"
+		                        "  - {type: size-over-life, curve: '0 0.12; 0.1 0.45; 0.4 1; 1 1.7'}\n"
+		                        "  - {type: color-over-life, gradient: '0 #%02x%02x%02x00; 0.02 #%02x%02x%02x30; 0.12 #%02x%02x%02x28; 0.5 #%02x%02x%02x10; 1 #%02x%02x%02x00'}\n",
+		                        i + 1u, n / 3u, words[0], words[1], words[2], words[3], words[4], words[5], words[6], words[7], SHADE, SHADE, SHADE, SHADE, SHADE);
+#undef SHADE
+	}
+	g_string_append_printf (text, "- name: haze\n  max-particles: 120\n  renderer: {kind: billboard, blend: alpha}\n  modules:\n"
+	                        "  - {type: burst, count: %u}\n  - {type: shape, shape: sphere, radius: %s}\n"
+	                        "  - {type: velocity, speed: [0.1, %s], direction: [%s, %s, %s], spread: 48}\n"
+	                        "  - {type: lifetime, lifetime: [1.2, 3.8]}\n  - {type: size, size: [%s, %s]}\n"
+	                        "  - {type: rotation, rotation: [0, 360]}\n  - {type: drag, drag: 4}\n  - {type: gravity, gravity: [0.05, -0.12, 0]}\n"
+	                        "  - {type: size-over-life, curve: '0 0.15; 0.25 1; 1 2.6'}\n"
+	                        "  - {type: color-over-life, gradient: '0 #%02x%02x%02x04; 0.3 #%02x%02x%02x10; 1 #%02x%02x%02x00'}\n",
+	                        n / 4u, NUMBER (8, CLAMP (0.7 * wide, 0.003, 0.4)), NUMBER (9, 0.12 * fast), words[3], words[4], words[5],
+	                        NUMBER (10, 0.2 * size), NUMBER (11, 0.5 * size), RGB, RGB, RGB);
 #undef NUMBER
-	asset = lrg_particle_asset_new_from_data (text, -1, NULL, NULL);
+#undef RGB
+	asset = lrg_particle_asset_new_from_data (text->str, (gssize) text->len, NULL, NULL);
 	if (asset == NULL)
 		return;
 	cloud = lrg_particle_component_new_with_asset (asset);
@@ -506,12 +595,14 @@ typedef struct
 static void
 fall_apart (LrgFailureComponent  *self,
             LrgWorld3D           *world,
+            LrgFailureSheet      *sheet,
+            LrgSubstance         *made,
             const LrgFailureMark *mark,
             const gdouble        *at,
             const gfloat         *frame,
             guint64              *luck)
 {
-	const gdouble             density = CLAMP (ask_component (self, "density", 293.15, 0.0, 0.0), 1.0, 1e5);
+	const gdouble             density = CLAMP (made != NULL && made != self->made ? lrg_substance_ask (made, "density", 293.15, 0.0, 0.0) : ask_component (self, "density", 293.15, 0.0, 0.0), 1.0, 1e5);
 	LrgMeshRendererComponent *looks = renderer_of (self);
 	GObject                  *material = looks != NULL ? lrg_mesh_renderer_component_get_material (looks) : NULL;
 	gfloat                    color[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
@@ -531,9 +622,15 @@ fall_apart (LrgFailureComponent  *self,
 	gdouble                   scale;
 	const gboolean            crumbs = mark->fragment_size > 0.0 && mark->fragment_size < 0.03;
 
-	lrg_failure_sheet_get_size (self->sheet, &width, &height, &thick);
+	lrg_failure_sheet_get_size (sheet, &width, &height, &thick);
 	if (looks != NULL)
 		lrg_mesh_renderer_component_get_color (looks, color);
+	/* a layer that is not in front looks like what it is made of */
+	if (made != NULL && made != self->made)
+	{
+		material = NULL;
+		inside_look (self, made, color);
+	}
 	if (crumbs)
 	{
 		/* it falls in lumps of crumbs that still hang together, as many as may be */
@@ -669,6 +766,9 @@ fall_apart (LrgFailureComponent  *self,
 	}
 }
 
+#define LUMP_AROUND 32u
+#define LUMP_RINGS  7u
+
 /* A bullet that did not get through and is not stuck: a lump of lead with a flat face
  * drops from where it hit. */
 static void
@@ -685,26 +785,43 @@ drop_bullet (LrgFailureComponent  *self,
 	const gdouble          into = MIN (fabs (way[2]), 1.0);
 	const gdouble          long_as = MAX (mark->length_out, 1e-4);
 	const gfloat           size[3] = { (gfloat) mark->diameter_out, (gfloat) mark->diameter_out, (gfloat) long_as };
-	gdouble                round[2 * 14];
-	gdouble                middle[2];
-	gdouble                area;
+	gdouble                lobes[3];
 	gdouble                local[3];
 	gdouble                v[3];
 	g_autoptr(LrgMeshData) mesh = NULL;
 	guint                  i;
+	guint                  k;
 
 	if (!(mark->mass_out > 0.0) || !(mark->diameter_out > 1e-3) || !(mark->diameter_out < 0.1))
 		return;
-	for (i = 0; i < 14; i++)
+	/* wide and ragged where it met the panel, narrow at its base */
+	for (i = 0; i < G_N_ELEMENTS (lobes); i++)
+		lobes[i] = 2.0 * G_PI * failure_unit (luck);
+	mesh = lrg_mesh_data_new ();
+	for (i = 0; i <= LUMP_RINGS; i++)
 	{
-		const gdouble r = 0.5 * mark->diameter_out * (0.85 + 0.3 * failure_unit (luck));
+		const gdouble t = i == 0 ? 0.0 : (gdouble) (i - 1u) / (LUMP_RINGS - 2u);
+		const gdouble up = i == LUMP_RINGS ? 1.0 : t;
+		const gdouble wide = i == 0 || i == LUMP_RINGS ? 0.0 : 1.0 - 0.36 * pow (t, 0.6);
 
-		round[2u * i] = r * cos (2.0 * G_PI * i / 14.0);
-		round[2u * i + 1u] = r * sin (2.0 * G_PI * i / 14.0);
+		for (k = 0; k <= LUMP_AROUND; k++)
+		{
+			const gdouble a = side * 2.0 * G_PI * k / LUMP_AROUND;
+			const gdouble ragged = 0.94 + (1.0 - t) * (0.05 * sin (2.0 * a + lobes[0]) + 0.04 * sin (5.0 * a + lobes[1]) + 0.025 * sin (9.0 * a + lobes[2]));
+			const gdouble r = 0.5 * mark->diameter_out * wide * ragged;
+
+			(void) lrg_mesh_data_add_vertex (mesh, (gfloat) (r * cos (a)), (gfloat) (r * sin (a)), (gfloat) (side * long_as * (up - 0.5)));
+		}
 	}
-	mesh = _lrg_failure_pieces_make_prism (round, 14, long_as, middle, &area);
-	if (mesh == NULL)
-		return;
+	for (i = 0; i < LUMP_RINGS; i++)
+		for (k = 0; k < LUMP_AROUND; k++)
+		{
+			const guint a = i * (LUMP_AROUND + 1u) + k;
+
+			lrg_mesh_data_add_triangle (mesh, a, a + 1u, a + LUMP_AROUND + 1u);
+			lrg_mesh_data_add_triangle (mesh, a + 1u, a + LUMP_AROUND + 2u, a + LUMP_AROUND + 1u);
+		}
+	lrg_mesh_data_compute_normals (mesh, 40.0f);
 	/* what went along the panel goes on along it, the rest comes back from it */
 	{
 		const gdouble along = sqrt (MAX (1.0 - into * into, 0.0));
@@ -721,6 +838,268 @@ drop_bullet (LrgFailureComponent  *self,
 	throw_piece (self, world, mesh, NULL, lead, frame, local, v, size, mark->mass_out, 12.0, "Bullet", luck);
 }
 
+/* Something of any other shape in shards: pieces of its skin, all over it. */
+static void
+fly_apart (LrgFailureComponent  *self,
+           LrgWorld3D           *world,
+           const LrgFailureMark *mark,
+           gdouble               thick,
+           const gdouble        *at,
+           guint64              *luck)
+{
+	const LrgMeshData        *base = _lrg_failure_sheet_get_base (self->sheet);
+	LrgMeshRendererComponent *looks = renderer_of (self);
+	GObject                  *material = looks != NULL ? lrg_mesh_renderer_component_get_material (looks) : NULL;
+	const gdouble             density = CLAMP (ask_component (self, "density", 293.15, 0.0, 0.0), 1.0, 1e5);
+	const guint               n = CLAMP (self->max_pieces, 1u, 200u);
+	gsize                     n_floats = 0;
+	gsize                     n_indices = 0;
+	const gfloat             *p = lrg_mesh_data_get_positions (base, &n_floats);
+	const guint32            *t = lrg_mesh_data_get_indices (base, &n_indices);
+	const guint               n_triangles = (guint) (n_indices / 3u);
+	g_autofree gdouble       *sums = g_new0 (gdouble, n_triangles + 1u);
+	gfloat                    color[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+	gfloat                    entity[16];
+	guint                     i;
+	guint                     k;
+
+	if (looks != NULL)
+		lrg_mesh_renderer_component_get_color (looks, color);
+	sheet_matrix (self, entity);
+	for (i = 0; i < n_triangles; i++)
+	{
+		const gfloat *a = p + 3u * t[3u * i];
+		const gfloat *b = p + 3u * t[3u * i + 1u];
+		const gfloat *c = p + 3u * t[3u * i + 2u];
+		const gdouble e[3] = { (gdouble) b[0] - a[0], (gdouble) b[1] - a[1], (gdouble) b[2] - a[2] };
+		const gdouble f[3] = { (gdouble) c[0] - a[0], (gdouble) c[1] - a[1], (gdouble) c[2] - a[2] };
+		const gdouble m[3] = { e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0] };
+
+		sums[i + 1u] = sums[i] + 0.5 * sqrt (m[0] * m[0] + m[1] * m[1] + m[2] * m[2]);
+	}
+	if (!(sums[n_triangles] > 1e-8))
+		return;
+	for (i = 0; i < n; i++)
+	{
+		/* spread evenly over its skin */
+		const gdouble          want = (i + failure_unit (luck)) / n * sums[n_triangles];
+		const gdouble          area = sums[n_triangles] / n;
+		const gdouble          r = sqrt (area / G_PI) * 1.25;
+		guint                  low = 0;
+		guint                  high = n_triangles;
+		const gfloat          *a;
+		const gfloat          *b;
+		const gfloat          *c;
+		gdouble                u = failure_unit (luck);
+		gdouble                v = failure_unit (luck);
+		gdouble                normal[3];
+		gdouble                along[3];
+		gdouble                place[3];
+		gdouble                length;
+		gfloat                 local[16];
+		gfloat                 frame[16];
+		gdouble                corners[2 * 6];
+		gdouble                middle[2];
+		gdouble                own = 0.0;
+		gfloat                 size[3];
+		const gdouble          zero[3] = { 0.0, 0.0, 0.0 };
+		gdouble                push[3];
+		gdouble                away = 0.0;
+		g_autoptr(LrgMeshData) mesh = NULL;
+
+		while (high - low > 1u)
+		{
+			const guint half = (low + high) / 2u;
+
+			if (sums[half] <= want)
+				low = half;
+			else
+				high = half;
+		}
+		a = p + 3u * t[3u * low];
+		b = p + 3u * t[3u * low + 1u];
+		c = p + 3u * t[3u * low + 2u];
+		if (u + v > 1.0)
+		{
+			u = 1.0 - u;
+			v = 1.0 - v;
+		}
+		for (k = 0; k < 3; k++)
+		{
+			place[k] = a[k] + u * ((gdouble) b[k] - a[k]) + v * ((gdouble) c[k] - a[k]);
+			along[k] = (gdouble) b[k] - a[k];
+			away += (place[k] - at[k]) * (place[k] - at[k]);
+		}
+		away = sqrt (away);
+		normal[0] = along[1] * ((gdouble) c[2] - a[2]) - along[2] * ((gdouble) c[1] - a[1]);
+		normal[1] = along[2] * ((gdouble) c[0] - a[0]) - along[0] * ((gdouble) c[2] - a[2]);
+		normal[2] = along[0] * ((gdouble) c[1] - a[1]) - along[1] * ((gdouble) c[0] - a[0]);
+		length = sqrt (normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]);
+		if (!(length > 0.0))
+			continue;
+		for (k = 0; k < 3; k++)
+			normal[k] /= length;
+		length = MAX (sqrt (along[0] * along[0] + along[1] * along[1] + along[2] * along[2]), 1e-12);
+		lrg_math3d_identity (local);
+		for (k = 0; k < 3; k++)
+		{
+			local[k] = (gfloat) (along[k] / length);
+			local[8 + k] = (gfloat) normal[k];
+			local[12 + k] = (gfloat) (place[k] - 0.5 * thick * normal[k]);
+		}
+		local[4] = local[9] * local[2] - local[10] * local[1];
+		local[5] = local[10] * local[0] - local[8] * local[2];
+		local[6] = local[8] * local[1] - local[9] * local[0];
+		lrg_math3d_multiply (entity, local, frame);
+		for (k = 0; k < 6; k++)
+		{
+			const gdouble turn = 2.0 * G_PI * (k + 0.7 * (failure_unit (luck) - 0.5)) / 6.0;
+			const gdouble far = r * (0.6 + 0.6 * failure_unit (luck));
+
+			corners[2u * k] = far * cos (turn);
+			corners[2u * k + 1u] = far * sin (turn);
+		}
+		mesh = _lrg_failure_pieces_make_prism (corners, 6, MIN (thick, r), middle, &own);
+		if (mesh == NULL)
+			continue;
+		size[0] = size[1] = (gfloat) (1.7 * r);
+		size[2] = (gfloat) MIN (thick, r);
+		/* what is near goes along, the rest only falls, a little outwards */
+		push[0] = 0.4 * (failure_unit (luck) - 0.5);
+		push[1] = 0.4 * (failure_unit (luck) - 0.5);
+		push[2] = 0.2 + 0.6 * mark->back_speed * exp (-away / 0.05);
+		throw_piece (self, world, mesh, material, color, frame, zero, push, size, density * area * MIN (thick, r), 4.0, "Shard", luck);
+	}
+}
+
+/* what broke out is weighed no longer */
+static void
+lighten (LrgFailureComponent *self)
+{
+	LrgEntity3D  *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	LrgComponent *weight = lrg_entity3d_get_component (entity, LRG_TYPE_WEIGHT_COMPONENT);
+	LrgComponent *body = lrg_entity3d_get_component (entity, LRG_TYPE_RIGID_BODY_COMPONENT);
+	const gdouble lost = lrg_failure_sheet_get_lost_mass (self->sheet);
+	const gdouble more = lost - self->taken;
+
+	if (!is_on (self, LRG_FAILURE_PART_SCARS) || lrg_failure_sheet_is_gone (self->sheet) || !(more > 1e-6))
+		return;
+	self->taken = lost;
+	if (weight != NULL && lrg_component_get_enabled (weight) && !(body != NULL && lrg_rigid_body_component_get_mass_given (LRG_RIGID_BODY_COMPONENT (body))))
+	{
+		LrgWeight *thing = lrg_weight_component_get_weight (LRG_WEIGHT_COMPONENT (weight));
+		LrgMass    piece;
+		gdouble    at[3] = { self->struck[0], self->struck[1], self->struck[2] };
+
+		lrg_mass_init_point (&piece, more, at);
+		/* near an edge the numbers may not add up for a point: then from the middle */
+		if (thing != NULL && !lrg_weight_take_away (thing, &piece))
+		{
+			LrgMass all;
+
+			lrg_weight_get_mass (thing, &all);
+			lrg_mass_init_point (&piece, more, all.center);
+			(void) lrg_weight_take_away (thing, &piece);
+		}
+	}
+	/* a body that goes by its weight3d follows by itself; what breaks to pieces later
+	 * shares out what is left of it there */
+	if (_lrg_weight_component_of (entity) != NULL && !(body != NULL && lrg_rigid_body_component_get_mass_given (LRG_RIGID_BODY_COMPONENT (body))))
+		return;
+	if (body != NULL && self->dynamics != NULL && self->bound != G_MAXUINT)
+	{
+		const gdouble now = lrg_dynamics_world_get_mass (self->dynamics, self->bound);
+
+		if (now > more)
+			(void) lrg_dynamics_world_set_mass (self->dynamics, self->bound, (gfloat) (now - more), NULL);
+	}
+}
+
+enum { IN_FRONT = 1, BEHIND = 2 };
+
+/* chips and dust */
+static void
+fly_off (LrgFailureComponent *self,
+         LrgWorld3D          *world,
+         const Flight        *flight,
+         guint                sides)
+{
+	const LrgFailureMark *mark = &flight->mark;
+	const gdouble        *point = flight->point;
+	const gfloat         *frame = flight->frame;
+	const gfloat         *at = flight->at;
+	const gdouble         thick = flight->thick;
+	const gdouble         turn = flight->turn;
+	LrgSubstance         *made = flight->made;
+	guint64               luck = flight->luck;
+	guint                 i;
+	guint                 k;
+	LrgFailureLayer   about;
+	g_autoptr(GArray) pieces = NULL;
+	const gdouble     side = point[2] > 0.0 ? 1.0 : -1.0;
+	gdouble           dust[2] = { 0.0, 0.0 };
+
+	memset (&about, 0, sizeof about);
+	about.ask = made != self->made ? (LrgSubstanceAskFunc) lrg_substance_ask : ask_component;
+	about.substance = made != self->made ? (gpointer) made : (gpointer) self;
+	about.thickness = thick;
+	about.temperature = 293.15;
+	pieces = lrg_failure_mark_make_pieces (mark, &about, luck, (guint) CLAMP (MIN (self->max_pieces / 3u + 1u, 40u) * _lrg_failure_settings_splinter_amount (self->rules), 1.0, 4096.0));
+	for (i = 0; i < pieces->len; i++)
+	{
+		const LrgFailurePiece *piece = &g_array_index (pieces, LrgFailurePiece, i);
+		const gboolean         back = piece->velocity[2] > 0.0;
+		g_autoptr(LrgMeshData) mesh = NULL;
+		gdouble                local[3];
+		gdouble                v[3];
+		gfloat                 size[3] = { (gfloat) piece->size[0], (gfloat) piece->size[1], (gfloat) piece->size[2] };
+
+		if ((sides & (back ? BEHIND : IN_FRONT)) == 0)
+			continue;
+		/* what is smaller than a pin's head hangs in the air */
+		if (piece->kind == LRG_FAILURE_PIECE_DUST || piece->size[0] < 8e-4)
+		{
+			dust[back] += piece->mass;
+			continue;
+		}
+		mesh = _lrg_failure_pieces_make_shape (piece, failure_random (&luck));
+		/* from the grain to the panel; it begins outside of it */
+		local[0] = point[0] + piece->position[0] * cos (turn) - piece->position[1] * sin (turn);
+		local[1] = point[1] + piece->position[1] * cos (turn) + piece->position[0] * sin (turn);
+		local[2] = side * ((back ? -0.5 : 0.5) * thick + (back ? -1.0 : 1.0) * (0.5 * piece->size[2] + 1e-3));
+		v[0] = piece->velocity[0] * cos (turn) - piece->velocity[1] * sin (turn);
+		v[1] = piece->velocity[1] * cos (turn) + piece->velocity[0] * sin (turn);
+		v[2] = -side * piece->velocity[2];
+		throw_piece (self, world, mesh, NULL, flight->color, frame, local, v, size, piece->mass,
+		             MIN (0.5 * sqrt (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) / MAX (piece->size[0], 1e-3), 60.0), "Chip", &luck);
+	}
+	/* what crumbles makes dust: a twentieth of it hangs in the air */
+	if (mark->way == LRG_FAILURE_WAY_CRATER || mark->way == LRG_FAILURE_WAY_CRACK || mark->way == LRG_FAILURE_WAY_SPLINTER)
+	{
+		const gdouble share = _lrg_failure_settings_k (self->rules, mark->way == LRG_FAILURE_WAY_CRATER ? FAILURE_K_DUST_CRATER : FAILURE_K_DUST_SPLINTER);
+		gfloat        out[3];
+		gfloat        from[3];
+
+		for (k = 0; k < 3; k++)
+			out[k] = (gfloat) side * frame[8 + k];
+		if (sides & IN_FRONT)
+			puff (self, world, made, at, out, dust[0] + share * mark->front_mass, mark->front_speed, 0.9 * mark->crater_radius);
+		for (k = 0; k < 3; k++)
+		{
+			from[k] = at[k] - out[k] * (gfloat) thick;
+			out[k] = -out[k];
+		}
+		if (mark->back_mass > 0.0 && (sides & BEHIND))
+			puff (self, world, made, from, out, dust[1] + share * mark->back_mass, mark->back_speed, 0.9 * MAX (mark->scab_radius, mark->exit_radius));
+	}
+}
+
+static void
+flight_clear (gpointer data)
+{
+	g_clear_object (&((Flight *) data)->made);
+}
+
 static void
 on_struck (LrgFailureSheet      *sheet,
            const LrgFailureMark *mark,
@@ -729,94 +1108,128 @@ on_struck (LrgFailureSheet      *sheet,
            LrgFailureComponent  *self)
 {
 	LrgWorld3D       *world = lrg_component_get_world3d (LRG_COMPONENT (self));
+	LrgFailureSheet  *layer;
+	LrgSubstance     *made = self->made;
 	gfloat            frame[16];
 	gfloat            at[3];
 	gfloat            fly[3];
 	gfloat            color[4];
+	gdouble           own_point[3];
+	gdouble           own_way[3];
 	gdouble           thick;
+	gdouble           turn;
 	guint64           luck;
-	guint             i;
+	guint             index = 0;
 	guint             k;
 
 	if (world == NULL)
 		return;
 	sheet_matrix (self, frame);
-	lrg_failure_sheet_get_size (sheet, NULL, NULL, &thick);
+	layer = _lrg_failure_sheet_get_struck (sheet, &index);
+	if (index < self->coats->len && index > 0)
+		made = g_array_index (self->coats, FailureCoat, index).substance;
+	lrg_failure_sheet_get_size (layer, NULL, NULL, &thick);
 	for (k = 0; k < 3; k++)
 	{
 		at[k] = (gfloat) (frame[12 + k] + frame[k] * point[0] + frame[4 + k] * point[1] + frame[8 + k] * point[2]);
 		fly[k] = (gfloat) (frame[k] * way[0] + frame[4 + k] * way[1] + frame[8 + k] * way[2]);
+		self->struck[side_of (self, k)] = (gfloat) point[k];
 	}
+	if (self->unfolds && is_on (self, LRG_FAILURE_PART_SCARS) && !self->is_mesh)
+	{
+		const gdouble now = self->clock;
+
+		g_array_set_size (self->births, MAX (_lrg_failure_sheet_get_next (layer), 1u));
+		g_array_index (self->births, gdouble, self->births->len - 1u) = now;
+	}
+	if (is_on (self, LRG_FAILURE_PART_SCARS))
+		_lrg_failure_net_tell (world, lrg_component_get_entity (LRG_COMPONENT (self)), layer, index);
 	g_signal_emit (self, signals[SIGNAL_STRUCK], 0, mark, at, fly);
 	/* whoever heard of it may have taken the level apart */
 	if (lrg_component_get_world3d (LRG_COMPONENT (self)) != world || self->sheet != sheet)
 		return;
+	/* from here on in the frame of what was hit: its middle, z out of its face */
+	if (self->is_mesh)
+	{
+		gdouble axes[9];
+		gfloat  local[16];
+		gfloat  whole[16];
+
+		_lrg_failure_sheet_get_struck_frame (sheet, axes, &thick);
+		lrg_math3d_identity (local);
+		for (k = 0; k < 9; k++)
+			local[4u * (k / 3u) + k % 3u] = (gfloat) axes[k];
+		for (k = 0; k < 3; k++)
+		{
+			local[12 + k] = (gfloat) (point[k] - 0.5 * thick * axes[6 + k]);
+			own_way[k] = way[0] * axes[3u * k] + way[1] * axes[3u * k + 1u] + way[2] * axes[3u * k + 2u];
+		}
+		lrg_math3d_multiply (frame, local, whole);
+		memcpy (frame, whole, sizeof frame);
+		own_point[0] = own_point[1] = 0.0;
+		own_point[2] = 0.5 * thick;
+		turn = 0.0;
+	}
+	else
+	{
+		const gdouble side = way[2] < 0.0 ? 0.5 : -0.5;
+
+		/* a layer lies off the middle of the whole */
+		for (k = 0; k < 3; k++)
+			frame[12 + k] += frame[8 + k] * (gfloat) (point[2] - side * thick);
+		memcpy (own_way, way, sizeof own_way);
+		own_point[0] = point[0];
+		own_point[1] = point[1];
+		own_point[2] = side * thick;
+		turn = self->grain * G_PI / 180.0;
+	}
+	point = own_point;
+	way = own_way;
 	luck = is_on (self, LRG_FAILURE_PART_SCARS) ? (guint64) lrg_failure_sheet_get_version (sheet) * 7919u + 17u : (++self->luck) * 104729u;
-	inside_look (self, color);
+	inside_look (self, made, color);
 	/* only projectiles have a limit */
 	if (mark->limit > 0.0 && !mark->through && !mark->stuck)
 		drop_bullet (self, world, mark, point, way, frame, &luck);
 	/* a pane that stays whole gives no shards */
-	if (mark->way == LRG_FAILURE_WAY_SHATTER && mark->through && is_on (self, LRG_FAILURE_PART_SCARS))
-		fall_apart (self, world, mark, point, frame, &luck);
+	if (mark->way == LRG_FAILURE_WAY_SHATTER && mark->through && is_on (self, LRG_FAILURE_PART_SCARS)
+	    && lrg_entity3d_get_component (lrg_component_get_entity (LRG_COMPONENT (self)), LRG_TYPE_DESTRUCTIBLE_COMPONENT) != NULL)
+	{
+		/* it has pieces of its own: hand_on() */
+	}
+	else if (mark->way == LRG_FAILURE_WAY_SHATTER && mark->through && is_on (self, LRG_FAILURE_PART_SCARS))
+	{
+		if (self->is_mesh)
+			fly_apart (self, world, mark, thick, (const gdouble[3]) { self->struck[0], self->struck[1], self->struck[2] }, &luck);
+		else
+			fall_apart (self, world, layer, made, mark, point, frame, &luck);
+	}
 	else if (mark->front_mass + mark->back_mass > 0.0)
 	{
-		LrgFailureLayer   layer;
-		g_autoptr(GArray) pieces = NULL;
-		const gdouble     side = point[2] > 0.0 ? 1.0 : -1.0;
-		const gdouble     turn = self->grain * G_PI / 180.0;
-		gdouble           dust[2] = { 0.0, 0.0 };
+		Flight flight;
 
-		memset (&layer, 0, sizeof layer);
-		layer.ask = ask_component;
-		layer.substance = self;
-		layer.thickness = thick;
-		layer.temperature = 293.15;
-		pieces = lrg_failure_mark_make_pieces (mark, &layer, luck, (guint) CLAMP (MIN (self->max_pieces / 3u + 1u, 40u) * _lrg_failure_settings_splinter_amount (self->rules), 1.0, 4096.0));
-		for (i = 0; i < pieces->len; i++)
+		memset (&flight, 0, sizeof flight);
+		flight.mark = *mark;
+		flight.thick = thick;
+		flight.turn = turn;
+		flight.made = made;
+		flight.luck = luck;
+		memcpy (flight.color, color, sizeof color);
+		memcpy (flight.point, point, sizeof flight.point);
+		memcpy (flight.frame, frame, sizeof frame);
+		memcpy (flight.at, at, sizeof at);
+		if (self->unfolds && mark->back_mass > 0.0 && mark->energy_in > 0.0)
 		{
-			const LrgFailurePiece *piece = &g_array_index (pieces, LrgFailurePiece, i);
-			const gboolean         back = piece->velocity[2] > 0.0;
-			g_autoptr(LrgMeshData) mesh = NULL;
-			gdouble                local[3];
-			gdouble                v[3];
-			gfloat                 size[3] = { (gfloat) piece->size[0], (gfloat) piece->size[1], (gfloat) piece->size[2] };
+			/* behind it nothing flies before the blow has got there */
+			const gdouble fast = sqrt (2.0 * mark->energy_in / MAX (mark->mass_out, 1e-6));
 
-			/* what is smaller than a pin's head hangs in the air */
-			if (piece->kind == LRG_FAILURE_PIECE_DUST || piece->size[0] < 8e-4)
-			{
-				dust[back] += piece->mass;
-				continue;
-			}
-			mesh = _lrg_failure_pieces_make_shape (piece, failure_random (&luck));
-			/* from the grain to the panel; it begins outside of it */
-			local[0] = point[0] + piece->position[0] * cos (turn) - piece->position[1] * sin (turn);
-			local[1] = point[1] + piece->position[1] * cos (turn) + piece->position[0] * sin (turn);
-			local[2] = side * ((back ? -0.5 : 0.5) * thick + (back ? -1.0 : 1.0) * (0.5 * piece->size[2] + 1e-3));
-			v[0] = piece->velocity[0] * cos (turn) - piece->velocity[1] * sin (turn);
-			v[1] = piece->velocity[1] * cos (turn) + piece->velocity[0] * sin (turn);
-			v[2] = -side * piece->velocity[2];
-			throw_piece (self, world, mesh, NULL, color, frame, local, v, size, piece->mass,
-			             MIN (0.5 * sqrt (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) / MAX (piece->size[0], 1e-3), 60.0), "Chip", &luck);
+			fly_off (self, world, &flight, IN_FRONT);
+			flight.due = self->clock + thick / MAX (0.5 * (fast + (mark->through ? mark->speed_out : 0.0)), 1.0);
+			if (made != NULL)
+				g_object_ref (made);
+			g_array_append_val (self->flights, flight);
 		}
-		/* what crumbles makes dust: a twentieth of it hangs in the air */
-		if (mark->way == LRG_FAILURE_WAY_CRATER || mark->way == LRG_FAILURE_WAY_CRACK || mark->way == LRG_FAILURE_WAY_SPLINTER)
-		{
-			const gdouble share = _lrg_failure_settings_k (self->rules, mark->way == LRG_FAILURE_WAY_CRATER ? FAILURE_K_DUST_CRATER : FAILURE_K_DUST_SPLINTER);
-			gfloat        out[3];
-			gfloat        from[3];
-
-			for (k = 0; k < 3; k++)
-				out[k] = (gfloat) side * frame[8 + k];
-			puff (self, world, at, out, dust[0] + share * mark->front_mass, mark->front_speed, 0.9 * mark->crater_radius);
-			for (k = 0; k < 3; k++)
-			{
-				from[k] = at[k] - out[k] * (gfloat) thick;
-				out[k] = -out[k];
-			}
-			if (mark->back_mass > 0.0)
-				puff (self, world, from, out, dust[1] + share * mark->back_mass, mark->back_speed, 0.9 * MAX (mark->scab_radius, mark->exit_radius));
-		}
+		else
+			fly_off (self, world, &flight, IN_FRONT | BEHIND);
 	}
 }
 
@@ -824,45 +1237,148 @@ on_struck (LrgFailureSheet      *sheet,
  * In the level
  * ========================================================================== */
 
+static void
+clear_coat (gpointer data)
+{
+	g_clear_object (&((FailureCoat *) data)->substance);
+}
+
+/* the triangles one sees, in the frame of the entity; (transfer full) (nullable) */
+static LrgMeshData *
+mesh_of (LrgMeshRendererComponent *looks)
+{
+	const LrgMeshData *data = lrg_mesh_renderer_component_get_mesh_data (looks);
+	GrlModel          *model = lrg_mesh_renderer_component_get_model (looks);
+	const gchar       *asset = lrg_mesh_renderer_component_get_mesh_asset (looks);
+
+	if (data != NULL)
+		return lrg_mesh_data_copy (data);
+	if (asset != NULL && *asset != '\0')
+	{
+		LrgAssetManager  *assets = lrg_mesh_renderer_component_get_asset_manager (looks);
+		const gchar      *known = _lrg_mesh_renderer_component_get_mesh_file (looks);
+		g_autofree gchar *file = known != NULL ? g_strdup (known) : assets != NULL ? lrg_asset_manager_resolve_reference (assets, asset) : NULL;
+		g_autofree gchar *low = NULL;
+
+		if (file == NULL && g_file_test (asset, G_FILE_TEST_IS_REGULAR))
+			file = g_strdup (asset);
+		low = g_ascii_strdown (file != NULL ? file : "", -1);
+		if (g_str_has_suffix (low, ".obj"))
+			return lrg_mesh_data_new_from_obj (file, NULL);
+		if (g_str_has_suffix (low, ".glb") || g_str_has_suffix (low, ".gltf"))
+		{
+			g_autoptr(LrgGltfGeometry) geometry = lrg_gltf_geometry_new_from_file (file, NULL);
+			LrgMeshData               *all = lrg_mesh_data_new ();
+			guint                      i;
+
+			for (i = 0; geometry != NULL && i < lrg_gltf_geometry_get_primitive_count (geometry); i++)
+			{
+				guint                  n_vertices = 0;
+				guint                  n_indices = 0;
+				const gfloat          *positions = lrg_gltf_geometry_get_positions (geometry, i, &n_vertices);
+				const guint32         *indices = lrg_gltf_geometry_get_indices (geometry, i, &n_indices);
+				g_autoptr(LrgMeshData) one = lrg_mesh_data_new_from_triangles (positions, 3u * n_vertices, indices, n_indices, NULL);
+
+				if (one != NULL)
+				{
+					lrg_mesh_data_compute_normals (one, 40.0f);
+					lrg_mesh_data_append (all, one, NULL);
+				}
+			}
+			return all;
+		}
+	}
+	if (model != NULL)
+		return lrg_mesh_data_new_from_model (model, NULL);
+	if (asset == NULL || *asset == '\0')
+	{
+		gfloat               params[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+		g_autoptr(LrgUvMesh) uv = NULL;
+
+		_lrg_trace_primitive_params (looks, lrg_mesh_renderer_component_get_primitive (looks), params);
+		uv = lrg_uv_mesh_new_primitive (lrg_mesh_renderer_component_get_primitive (looks), params);
+		return uv != NULL ? lrg_mesh_data_new_from_uv_mesh (uv) : NULL;
+	}
+	return NULL;
+}
+
 gboolean
 lrg_failure_component_join (LrgFailureComponent  *self,
                             GError              **error)
 {
-	LrgEntity3D              *entity;
-	LrgWorld3D               *world;
-	LrgMeshRendererComponent *cube;
-	g_autoptr(LrgFailureSheet) sheet = NULL;
-	g_autofree gchar         *id = NULL;
-	gfloat                    size[3];
-	gfloat                    frame[16];
-	gfloat                    all[3];
-	const gfloat             *m;
-	guint                     k;
+	LrgEntity3D                *entity;
+	LrgWorld3D                 *world;
+	LrgMeshRendererComponent   *looks;
+	g_autoptr(LrgFailureSheet)  sheet = NULL;
+	g_autoptr(LrgMeshData)      mesh = NULL;
+	g_autofree gchar           *id = NULL;
+	gfloat                      frame[16];
+	gfloat                      all[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat               *m;
+	gboolean                    cube;
+	gboolean                    hollow = FALSE;
+	guint                       k;
 
 	g_return_val_if_fail (LRG_IS_FAILURE_COMPONENT (self), FALSE);
 	if (self->sheet != NULL)
 		return TRUE;
 	entity = lrg_component_get_entity (LRG_COMPONENT (self));
 	world = lrg_component_get_world3d (LRG_COMPONENT (self));
-	cube = renderer_of (self);
-	if (entity == NULL || world == NULL || cube == NULL || lrg_mesh_renderer_component_get_mesh_asset (cube) != NULL
-	    || lrg_mesh_renderer_component_get_mesh_data (cube) != NULL || lrg_mesh_renderer_component_get_primitive (cube) != LRG_PRIMITIVE_CUBE)
+	looks = renderer_of (self);
+	if (entity == NULL || world == NULL || looks == NULL)
 	{
 		g_set_error_literal (error, LRG_DESTRUCTION_ERROR, LRG_DESTRUCTION_ERROR_INVALID_ARGUMENT,
-		                     "failure-panel3d needs a cube mesh renderer on its entity, and the entity in a world");
+		                     "failure-panel3d needs a mesh renderer on its entity, and the entity in a world");
 		return FALSE;
 	}
 	m = lrg_entity3d_peek_world_matrix (entity);
-	lrg_mesh_renderer_component_get_size (cube, size);
 	for (k = 0; k < 3; k++)
 	{
 		self->scale[k] = sqrtf (m[4 * k] * m[4 * k] + m[4 * k + 1] * m[4 * k + 1] + m[4 * k + 2] * m[4 * k + 2]);
-		all[k] = size[k] * self->scale[k];
-		if (!(self->scale[k] > 0.0f) || !(all[k] > 0.0f) || !isfinite (all[k]))
+		if (!(self->scale[k] > 0.0f) || !isfinite (self->scale[k]))
+		{
+			g_set_error_literal (error, LRG_DESTRUCTION_ERROR, LRG_DESTRUCTION_ERROR_INVALID_ARGUMENT, "failure-panel3d: its entity has no size");
+			return FALSE;
+		}
+	}
+	cube = lrg_mesh_renderer_component_get_mesh_asset (looks) == NULL && lrg_mesh_renderer_component_get_mesh_data (looks) == NULL
+	       && lrg_mesh_renderer_component_get_primitive (looks) == LRG_PRIMITIVE_CUBE;
+	if (cube)
+	{
+		gfloat thin;
+		gfloat middle;
+
+		lrg_mesh_renderer_component_get_size (looks, all);
+		for (k = 0; k < 3; k++)
+			all[k] *= self->scale[k];
+		thin = MIN (MIN (all[0], all[1]), all[2]);
+		middle = MAX (MIN (all[0], all[1]), MIN (MAX (all[0], all[1]), all[2]));
+		if (!(thin > 0.0f) || !isfinite (all[0] + all[1] + all[2]))
 		{
 			g_set_error_literal (error, LRG_DESTRUCTION_ERROR, LRG_DESTRUCTION_ERROR_INVALID_ARGUMENT, "failure-panel3d: the cube has no size");
 			return FALSE;
 		}
+		/* a crate, a post and a brick have sides too: they are no panels */
+		cube = thin <= 0.42f * middle;
+	}
+	self->is_mesh = !cube;
+	if (!cube)
+	{
+		gfloat *p;
+		guint   i;
+
+		mesh = mesh_of (looks);
+		if (mesh == NULL || lrg_mesh_data_get_n_triangles (mesh) == 0)
+		{
+			g_set_error_literal (error, LRG_DESTRUCTION_ERROR, LRG_DESTRUCTION_ERROR_INVALID_ARGUMENT, "failure-panel3d: there are no triangles to work on");
+			return FALSE;
+		}
+		p = lrg_mesh_data_edit_positions (mesh);
+		for (i = 0; i < 3u * lrg_mesh_data_get_n_vertices (mesh); i++)
+			p[i] *= self->scale[i % 3u];
+		g_clear_pointer (&self->original, lrg_mesh_data_free);
+		if (lrg_mesh_renderer_component_get_mesh_data (looks) != NULL)
+			self->original = lrg_mesh_data_copy (lrg_mesh_renderer_component_get_mesh_data (looks));
 	}
 	self->axis = all[0] < all[1] && all[0] < all[2] ? 0u : all[1] < all[2] ? 1u : 2u;
 	id = g_strdup_printf ("failure/%s", lrg_entity3d_get_guid (entity) != NULL ? lrg_entity3d_get_guid (entity) : lrg_entity3d_get_name (entity));
@@ -873,69 +1389,135 @@ lrg_failure_component_join (LrgFailureComponent  *self,
 		id = g_strdup_printf ("failure/%s-%u", lrg_entity3d_get_name (entity), k);
 	}
 	look_up (self);
+	g_array_set_size (self->coats, 0);
+	/* numbers of its own are those of one material */
+	if (self->ask == NULL && (self->table == NULL || g_hash_table_size (self->table) == 0))
+	{
+		g_autoptr(GArray) coats = _lrg_failure_coupling_coats (entity, self->made_of, cube ? all[self->axis] : 0.0, &hollow);
+
+		for (k = 0; k < coats->len; k++)
+		{
+			FailureCoat coat = g_array_index (coats, FailureCoat, k);
+
+			g_object_ref (coat.substance);
+			g_array_append_val (self->coats, coat);
+		}
+		if (self->coats->len > 0)
+			g_set_object (&self->made, g_array_index (self->coats, FailureCoat, 0).substance);
+	}
 	if (self->made != NULL && lrg_entity3d_get_component (entity, LRG_TYPE_AIR_SURFACE_COMPONENT) == NULL)
 	{
 		/* sound and warmth find it made of the same */
 		g_autoptr(LrgAirSurfaceComponent) surface = lrg_air_surface_component_new (NULL);
-		g_autoptr(LrgAirMaterial)         air = lrg_substance_make_air_material (self->made, all[self->axis]);
+		LrgSubstance                     *most = _lrg_failure_coupling_find (entity, self->made_of, &self->known_as, self->made);
+		g_autoptr(LrgAirMaterial)         air = lrg_substance_make_air_material (most != NULL ? most : self->made, cube ? all[self->axis] : 0.05);
 
 		lrg_air_surface_component_set_custom (surface, air);
 		lrg_entity3d_add_component (entity, LRG_COMPONENT (surface));
 	}
-	sheet = lrg_failure_sheet_new (id, all[(self->axis + 1u) % 3u], all[(self->axis + 2u) % 3u], all[self->axis], ask_component, self);
+	if (cube)
+	{
+		const FailureCoat *coats = (const FailureCoat *) self->coats->data;
+
+		sheet = lrg_failure_sheet_new (id, all[(self->axis + 1u) % 3u], all[(self->axis + 2u) % 3u], self->coats->len > 1 ? coats[0].thickness : all[self->axis],
+		                               ask_component, self);
+		for (k = 1; k < self->coats->len; k++)
+			(void) lrg_failure_sheet_add_layer (sheet, coats[k].gap, coats[k].thickness, (LrgSubstanceAskFunc) lrg_substance_ask, coats[k].substance);
+	}
+	else
+	{
+		const FailureCoat *coats = (const FailureCoat *) self->coats->data;
+
+		sheet = lrg_failure_sheet_new_for_mesh (id, mesh, self->wall > 0.0 ? self->wall : hollow ? coats[0].thickness : 0.0, ask_component, self);
+		if (!hollow && self->coats->len > 1)
+			_lrg_failure_sheet_set_first (sheet, coats[0].thickness);
+		for (k = 1; k < self->coats->len; k++)
+			(void) lrg_failure_sheet_add_layer (sheet, coats[k].gap, coats[k].thickness > 0.0 ? coats[k].thickness : 1e4,
+			                                    (LrgSubstanceAskFunc) lrg_substance_ask, coats[k].substance);
+	}
 	lrg_failure_sheet_set_support (sheet, self->held, self->backed, self->grain * G_PI / 180.0);
 	sheet_matrix (self, frame);
 	lrg_failure_sheet_set_transform (sheet, frame);
+	/* what falls to pieces works them out of the box it is; with a scar it is none */
+	{
+		LrgComponent *whole = lrg_entity3d_get_component (entity, LRG_TYPE_DESTRUCTIBLE_COMPONENT);
+
+		if (whole != NULL && lrg_component_get_enabled (whole))
+			(void) lrg_destructible_component_prepare (LRG_DESTRUCTIBLE_COMPONENT (whole), NULL);
+	}
 	if (!lrg_destruction_world_add (lrg_world3d_get_destruction (world), LRG_DESTRUCTIBLE (sheet), error))
 		return FALSE;
 	self->sheet = g_steal_pointer (&sheet);
 	self->shown = self->known = lrg_failure_sheet_get_version (self->sheet);
 	self->n_wide = 0;
+	self->taken = 0.0;
 	look_up (self);
 	lrg_failure_sheet_set_settings (self->sheet, rules_of (self));
 	g_signal_connect (self->sheet, "struck", G_CALLBACK (on_struck), self);
 	return TRUE;
 }
 
+/* what a number of a layer is, 0 the first */
+static gdouble
+ask_coat (LrgFailureComponent *self,
+          guint                layer,
+          const gchar         *property)
+{
+	if (layer > 0 && layer < self->coats->len)
+		return lrg_substance_ask (g_array_index (self->coats, FailureCoat, layer).substance, property, 293.15, 0.0, 0.0);
+	return ask_component (self, property, 293.15, 0.0, 0.0);
+}
+
 static void
 set_slots (LrgFailureComponent      *self,
            LrgMeshRendererComponent *looks)
 {
-	g_autoptr(LrgMaterial) inside = lrg_material_new ();
-	g_autoptr(LrgMaterial) crack = lrg_material_new ();
-	GObject               *skin = lrg_mesh_renderer_component_get_effective_material (looks);
-	gfloat                 color[4];
-	gfloat                 metallic = 0.0f;
+	GObject    *skin = lrg_mesh_renderer_component_get_effective_material (looks);
+	const guint first = self->is_mesh ? MAX (lrg_mesh_data_get_n_material_slots (_lrg_failure_sheet_get_base (self->sheet)), 1u) - 1u : 0u;
+	const guint n = self->is_mesh ? 1u : lrg_failure_sheet_get_n_layers (self->sheet);
+	guint       i;
 
-	inside_look (self, color);
-	/* A look with maps says nothing by its number, the metal is in the map; what the
-	 * thing is made of knows better: what leads current shines when it is broken. */
-	if (self->made != NULL)
+	for (i = 0; i < n; i++)
 	{
-		const gdouble ohms = ask_component (self, "resistivity", 293.15, 0.0, 0.0);
+		g_autoptr(LrgMaterial) inside = lrg_material_new ();
+		g_autoptr(LrgMaterial) crack = lrg_material_new ();
+		LrgSubstance          *made = i > 0 && i < self->coats->len ? g_array_index (self->coats, FailureCoat, i).substance : self->made;
+		gfloat                 color[4];
+		gfloat                 metallic = 0.0f;
 
-		metallic = ohms > 0.0 && ohms < 1e-5 ? 1.0f : 0.0f;
-	}
-	else if (LRG_IS_MATERIAL (skin))
-		metallic = lrg_material_get_metallic (LRG_MATERIAL (skin)) * (ask_component (self, "strain-at-break", 293.15, 0.0, 0.0) > 0.015 ? 1.0f : 0.0f);
-	lrg_material_set_base_color (inside, color[0], color[1], color[2], 1.0f);
-	lrg_material_set_roughness (inside, metallic > 0.5f ? 0.35f : 0.95f);
-	lrg_material_set_metallic (inside, metallic);
-	lrg_mesh_renderer_component_set_slot_material (looks, LRG_FAILURE_SHEET_SLOT_INSIDE, inside);
-	color[0] = color[1] = color[2] = 0.92f;
-	color[3] = 1.0f;
-	/* cracks in glass shine; in stone they are dark */
-	if (!read_color (self->crack_color, color))
-	{
-		const gdouble tough = ask_component (self, "toughness", 293.15, 0.0, 0.0);
-		const gdouble tensile = ask_component (self, "tensile-strength", 293.15, 0.0, 0.0);
+		inside_look (self, made, color);
+		/* A look with maps says nothing by its number, the metal is in the map; what the
+		 * thing is made of knows better: what leads current shines when it is broken. */
+		if (made != NULL)
+		{
+			const gdouble ohms = ask_coat (self, i, "resistivity");
 
-		if (pow (tough / tensile, 2.0) > 0.003 || ask_component (self, "strain-at-break", 293.15, 0.0, 0.0) > 0.01)
-			color[0] = color[1] = color[2] = 0.12f;
+			metallic = ohms > 0.0 && ohms < 1e-5 ? 1.0f : 0.0f;
+		}
+		else if (LRG_IS_MATERIAL (skin))
+			metallic = lrg_material_get_metallic (LRG_MATERIAL (skin)) * (ask_coat (self, i, "strain-at-break") > 0.015 ? 1.0f : 0.0f);
+		lrg_material_set_base_color (inside, color[0], color[1], color[2], 1.0f);
+		lrg_material_set_roughness (inside, metallic > 0.5f ? 0.35f : 0.95f);
+		lrg_material_set_metallic (inside, metallic);
+		lrg_mesh_renderer_component_set_slot_material (looks, first + 3u * i + LRG_FAILURE_SHEET_SLOT_INSIDE, i == 0 && self->inside != NULL ? self->inside : inside);
+		/* the face of a layer behind another looks like its material */
+		if (i > 0)
+			lrg_mesh_renderer_component_set_slot_material (looks, 3u * i + LRG_FAILURE_SHEET_SLOT_SKIN, inside);
+		color[0] = color[1] = color[2] = 0.92f;
+		color[3] = 1.0f;
+		/* cracks in glass shine; in stone they are dark */
+		if (!read_color (self->crack_color, color))
+		{
+			const gdouble tough = ask_coat (self, i, "toughness");
+			const gdouble tensile = ask_coat (self, i, "tensile-strength");
+
+			if (pow (tough / tensile, 2.0) > 0.003 || ask_coat (self, i, "strain-at-break") > 0.01)
+				color[0] = color[1] = color[2] = 0.12f;
+		}
+		lrg_material_set_base_color (crack, color[0], color[1], color[2], color[3]);
+		lrg_material_set_roughness (crack, 0.6f);
+		lrg_mesh_renderer_component_set_slot_material (looks, first + 3u * i + LRG_FAILURE_SHEET_SLOT_CRACK, crack);
 	}
-	lrg_material_set_base_color (crack, color[0], color[1], color[2], color[3]);
-	lrg_material_set_roughness (crack, 0.6f);
-	lrg_mesh_renderer_component_set_slot_material (looks, LRG_FAILURE_SHEET_SLOT_CRACK, crack);
 }
 
 static void
@@ -945,7 +1527,7 @@ job_unref (Job *job)
 		return;
 	g_mutex_clear (&job->lock);
 	g_cond_clear (&job->ready);
-	g_array_unref (job->scars);
+	_lrg_failure_plan_free (job->plan);
 	g_clear_pointer (&job->mesh, lrg_mesh_data_free);
 	g_free (job);
 }
@@ -955,13 +1537,94 @@ run_job (gpointer data,
          gpointer user_data)
 {
 	Job         *job = data;
-	LrgMeshData *mesh = _lrg_failure_scars_make_mesh (job->scars, &job->shape, job->detail);
+	LrgMeshData *mesh = _lrg_failure_plan_make_mesh (job->plan);
 
+	to_entity (job->sides, job->scale, mesh);
 	g_mutex_lock (&job->lock);
 	job->mesh = mesh;
 	g_cond_signal (&job->ready);
 	g_mutex_unlock (&job->lock);
 	job_unref (job);
+}
+
+#define UNFOLDED (0.015)       /* s after which nothing goes on */
+
+/* A scar as it is @age after the bullet touched, in the times such things take. */
+static void
+fold (LrgFailureComponent *self,
+      FailureScar         *scar,
+      const FailureShape  *shape,
+      gdouble              age)
+{
+	LrgFailureMark *mark = &scar->mark;
+	const gdouble   density = CLAMP (ask_component (self, "density", 293.15, 0.0, 0.0), 1.0, 1e5);
+	const gdouble   stiffness = CLAMP (ask_component (self, "stiffness", 293.15, 0.0, 0.0), 1.0, 1e13);
+	const gdouble   stretch = ask_component (self, "strain-at-break", 293.15, 0.0, 0.0);
+	const gdouble   mass = MAX (mark->mass_out, 1e-6);
+	const gdouble   fast = sqrt (2.0 * mark->energy_in / mass);
+	const gdouble   mean = MAX (0.5 * (fast + (mark->through ? mark->speed_out : 0.0)), 1.0);
+	const gdouble   behind = age - shape->thick / mean;                 /* s since its tip came out */
+	const gdouble   out = behind - mark->length_out / MAX (mark->speed_out, 1.0);
+	const gdouble   ease = 1.0 - exp (-MAX (age, 0.0) / MAX (mark->dent_radius / 200.0, 2e-5));
+
+	scar->grown = MAX (_lrg_failure_settings_k (self->rules, FAILURE_K_CRACK_SPEED) * sqrt (stiffness / density) * age, 1e-5);
+	mark->dent_depth *= ease;
+	mark->crater_depth *= CLAMP (age / 6e-5, 0.02, 1.0);
+	mark->scab_depth *= CLAMP (behind / 8e-5, 0.0, 1.0);
+	scar->folded = 1.0 - CLAMP (behind / 1.5e-4, 0.0, 1.0);
+	/* what stretches far is pushed along like a drum, and swings back over some
+	 * thousandths of a second: a spring of 2 E r / (1 - nu^2) under what moves with it */
+	if (stretch > 0.5 && mark->energy_layer > 0.0)
+	{
+		const gdouble r = 0.02;
+		const gdouble spring = 2.7 * stiffness * r;
+		const gdouble moved = density * G_PI * 4.0 * r * r * MIN (shape->thick, 4.0 * r);
+		const gdouble turns = sqrt (spring / moved);
+		const gdouble far = MIN (sqrt (mark->energy_layer / spring), 0.03);
+
+		mark->dent_depth += far * sin (turns * age) * exp (-0.35 * turns * age);
+		mark->dent_radius = MAX (mark->dent_radius, 4.0 * r);
+		/* the hole is as wide as the bullet while that is in it */
+		if (mark->through && out < 1.5e-3)
+			mark->open_radius = MAX (mark->open_radius, 0.5 * mark->diameter_out * exp (-MAX (out, 0.0) / 3e-4));
+	}
+	/* it has not come through yet: a hole without an end */
+	if (mark->through && behind < 0.0)
+	{
+		mark->through = FALSE;
+		mark->stuck = TRUE;
+		mark->radius = MAX (0.5 * mark->diameter_out, 1e-4);
+		mark->depth = CLAMP (mean * age, 1e-4, 0.94 * shape->thick);
+		mark->open_radius = mark->exit_radius = 0.0;
+		mark->petals = 0;
+	}
+	else if (!mark->through)
+		mark->depth = MIN (mark->depth, mean * age);
+	_lrg_failure_scar_prepare (scar, shape);
+}
+
+/* TRUE while one of the scars that are to be drawn is still coming about */
+static gboolean
+fold_plan (LrgFailureComponent *self,
+           FailurePlan         *plan)
+{
+	const gdouble now = self->clock;
+	gboolean      any = FALSE;
+	guint         i;
+
+	if (!self->unfolds || self->is_mesh || plan->n_layers != 1)
+		return FALSE;
+	for (i = 0; i < plan->layers[0].scars->len; i++)
+	{
+		FailureScar  *scar = &g_array_index (plan->layers[0].scars, FailureScar, i);
+		const gdouble age = scar->number < self->births->len ? now - g_array_index (self->births, gdouble, scar->number) : UNFOLDED;
+
+		if (age >= UNFOLDED)
+			continue;
+		fold (self, scar, &plan->layers[0].shape, MAX (age, 1e-7));
+		any = TRUE;
+	}
+	return any;
 }
 
 static void
@@ -979,8 +1642,35 @@ start_job (LrgFailureComponent *self)
 	self->job->ref_count = 2;
 	g_mutex_init (&self->job->lock);
 	g_cond_init (&self->job->ready);
-	self->job->scars = _lrg_failure_sheet_copy_scars (self->sheet, &self->job->shape);
-	self->job->detail = self->detail;
+	self->job->plan = _lrg_failure_sheet_plan (self->sheet, self->detail);
+	{
+		guint i;
+
+		for (i = 0; i < 3; i++)
+		{
+			self->job->sides[i] = side_of (self, i);
+			self->job->scale[i] = self->scale[i];
+		}
+	}
+	{
+		guint i;
+
+		if (self->memos->len != self->job->plan->n_layers || self->skin_epoch != self->job->plan->epoch)
+			g_ptr_array_set_size (self->memos, 0);
+		for (i = 0; !self->is_mesh && i < self->job->plan->n_layers; i++)
+			self->job->plan->layers[i].memo = i < self->memos->len ? g_ptr_array_index (self->memos, i) : _lrg_failure_memo_new ();
+		g_ptr_array_set_free_func (self->memos, NULL);
+		g_ptr_array_set_size (self->memos, 0);
+		g_ptr_array_set_free_func (self->memos, (GDestroyNotify) _lrg_failure_memo_free);
+	}
+	self->folding = fold_plan (self, self->job->plan);
+	/* what is another shape each time is not worth keeping */
+	if (self->folding)
+		g_clear_pointer (&self->job->plan->layers[0].memo, _lrg_failure_memo_free);
+	/* on a mesh only what is new is worked in */
+	if (self->skin != NULL && self->skin_epoch == self->job->plan->epoch)
+		self->job->plan->skin = g_steal_pointer (&self->skin);
+	g_clear_pointer (&self->skin, _lrg_failure_skin_free);
 	self->job->version = lrg_failure_sheet_get_version (self->sheet);
 	if (!g_thread_pool_push (pool, self->job, NULL))
 		run_job (self->job, NULL);
@@ -994,7 +1684,7 @@ show (LrgFailureComponent *self)
 	const guint               version = lrg_failure_sheet_get_version (self->sheet);
 	LrgMeshData              *mesh = NULL;
 
-	if (looks == NULL || (version == self->shown && self->job == NULL))
+	if (looks == NULL || (version == self->shown && self->job == NULL && !self->folding))
 		return;
 	/* whole again, or nothing left: at once */
 	if (version != self->shown && (lrg_failure_sheet_is_gone (self->sheet) || lrg_failure_sheet_get_n_scars (self->sheet) == 0))
@@ -1003,6 +1693,8 @@ show (LrgFailureComponent *self)
 		self->shown = version;
 		if (lrg_failure_sheet_is_gone (self->sheet))
 			mesh = lrg_mesh_data_new ();
+		else if (self->original != NULL)
+			mesh = lrg_mesh_data_copy (self->original);
 		lrg_mesh_renderer_component_set_mesh_data (looks, mesh);
 		self->covered = LRG_COMPONENT (looks);
 		g_clear_pointer (&mesh, lrg_mesh_data_free);
@@ -1017,11 +1709,21 @@ show (LrgFailureComponent *self)
 	while (self->waits && self->job->mesh == NULL)
 		g_cond_wait (&self->job->ready, &self->job->lock);
 	mesh = g_steal_pointer (&self->job->mesh);
+	if (mesh != NULL)
+	{
+		guint i;
+
+		self->skin = g_steal_pointer (&self->job->plan->skin);
+		g_ptr_array_set_size (self->memos, 0);
+		for (i = 0; i < self->job->plan->n_layers; i++)
+			if (self->job->plan->layers[i].memo != NULL)
+				g_ptr_array_add (self->memos, g_steal_pointer (&self->job->plan->layers[i].memo));
+		self->skin_epoch = self->job->plan->epoch;
+	}
 	g_mutex_unlock (&self->job->lock);
 	if (mesh == NULL)
 		return;
 	g_clear_pointer (&self->job, job_unref);
-	to_entity (self, mesh);
 	if (!self->has_slots)
 		set_slots (self, looks);
 	self->has_slots = TRUE;
@@ -1072,7 +1774,11 @@ open_up (LrgFailureComponent *self)
 				gsize                  n_floats = 0;
 				gsize                  n_indices = 0;
 
-				to_entity (self, mesh);
+				{
+					const guint sides[3] = { side_of (self, 0), side_of (self, 1), side_of (self, 2) };
+
+					to_entity (sides, self->scale, mesh);
+				}
 				p = lrg_mesh_data_get_positions (mesh, &n_floats);
 				t = lrg_mesh_data_get_indices (mesh, &n_indices);
 				if (n_indices >= 3)
@@ -1103,8 +1809,9 @@ open_up (LrgFailureComponent *self)
 		if (own == NULL)
 		{
 			g_autoptr(LrgAirSurfaceComponent) made = lrg_air_surface_component_new (NULL);
+			g_autoptr(LrgAirMaterial)         material = _lrg_air_material_of_entity (entity, NULL, NULL);
 
-			lrg_air_surface_component_set_custom (made, _lrg_air_material_of_entity (entity, NULL, NULL));
+			lrg_air_surface_component_set_custom (made, material);
 			lrg_entity3d_add_component (entity, LRG_COMPONENT (made));
 			own = LRG_COMPONENT (made);
 		}
@@ -1245,6 +1952,7 @@ lrg_failure_component_fixed_update (LrgComponent *component,
 
 	if (world == NULL)
 		return;
+	self->clock += delta > 0.0f ? delta : 0.0;
 	/* off: as if it were not there */
 	if (!_lrg_failure_settings_any (rules_of (self)) && self->sheet == NULL)
 		return;
@@ -1254,6 +1962,7 @@ lrg_failure_component_fixed_update (LrgComponent *component,
 		return;
 	}
 	look_up (self);
+	_lrg_failure_sheet_set_guest (self->sheet, _lrg_failure_net_is_guest (world));
 	sheet_matrix (self, frame);
 	lrg_failure_sheet_set_transform (self->sheet, frame);
 	/* the body one may hit */
@@ -1269,6 +1978,17 @@ lrg_failure_component_fixed_update (LrgComponent *component,
 	take_blows (self, world);
 	if (self->sheet == NULL || lrg_component_get_world3d (component) != world)
 		return;
+	{
+		guint i;
+
+		for (i = self->flights->len; i > 0; i--)
+			if (g_array_index (self->flights, Flight, i - 1u).due <= self->clock)
+			{
+				fly_off (self, world, &g_array_index (self->flights, Flight, i - 1u), BEHIND);
+				g_array_remove_index (self->flights, i - 1u);
+			}
+	}
+	lighten (self);
 	open_up (self);
 	show (self);
 	_lrg_failure_pieces_step (self->pieces, world, delta);
@@ -1324,7 +2044,7 @@ lrg_failure_component_world_exited (LrgComponent *component,
 		LrgMeshRendererComponent *looks = renderer_of (self);
 
 		if (looks != NULL)
-			lrg_mesh_renderer_component_set_mesh_data (looks, NULL);
+			lrg_mesh_renderer_component_set_mesh_data (looks, self->original);
 		self->covered = NULL;
 	}
 	if (self->changed_collider && lrg_component_get_entity (component) != NULL)
@@ -1338,6 +2058,10 @@ lrg_failure_component_world_exited (LrgComponent *component,
 		}
 	}
 	self->changed_collider = FALSE;
+	g_clear_pointer (&self->original, lrg_mesh_data_free);
+	g_clear_pointer (&self->skin, _lrg_failure_skin_free);
+	g_ptr_array_set_size (self->memos, 0);
+	g_array_set_size (self->flights, 0);
 	drop_clouds (self, world);
 	_lrg_failure_pieces_clear (self->pieces, world);
 }
@@ -1358,6 +2082,13 @@ lrg_failure_component_finalize (GObject *object)
 	g_array_unref (self->blows);
 	g_clear_object (&self->air);
 	g_clear_pointer (&self->job, job_unref);
+	g_clear_pointer (&self->original, lrg_mesh_data_free);
+	g_clear_pointer (&self->skin, _lrg_failure_skin_free);
+	g_array_unref (self->coats);
+	g_array_unref (self->births);
+	g_array_unref (self->flights);
+	g_clear_object (&self->inside);
+	g_ptr_array_unref (self->memos);
 	drop_clouds (self, NULL);
 	_lrg_failure_pieces_free (self->pieces);
 	g_clear_pointer (&self->table, g_hash_table_unref);
@@ -1401,6 +2132,9 @@ lrg_failure_component_get_property (GObject    *object,
 	case PROP_BACKED:
 		g_value_set_boolean (value, self->backed);
 		break;
+	case PROP_WALL:
+		g_value_set_double (value, self->wall);
+		break;
 	case PROP_GRAIN:
 		g_value_set_double (value, self->grain);
 		break;
@@ -1418,6 +2152,12 @@ lrg_failure_component_get_property (GObject    *object,
 		break;
 	case PROP_WAITS:
 		g_value_set_boolean (value, self->waits);
+		break;
+	case PROP_UNFOLDS:
+		g_value_set_boolean (value, self->unfolds);
+		break;
+	case PROP_INSIDE_MATERIAL:
+		g_value_set_object (value, self->inside);
 		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -1455,6 +2195,9 @@ lrg_failure_component_set_property (GObject      *object,
 	case PROP_BACKED:
 		self->backed = g_value_get_boolean (value);
 		break;
+	case PROP_WALL:
+		self->wall = g_value_get_double (value);
+		break;
 	case PROP_GRAIN:
 		self->grain = g_value_get_double (value);
 		break;
@@ -1474,6 +2217,13 @@ lrg_failure_component_set_property (GObject      *object,
 		break;
 	case PROP_WAITS:
 		self->waits = g_value_get_boolean (value);
+		break;
+	case PROP_UNFOLDS:
+		self->unfolds = g_value_get_boolean (value);
+		break;
+	case PROP_INSIDE_MATERIAL:
+		g_set_object (&self->inside, g_value_get_object (value));
+		self->has_slots = FALSE;
 		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -1498,10 +2248,13 @@ lrg_failure_component_class_init (LrgFailureComponentClass *klass)
 	/**
 	 * LrgFailureComponent:made-of:
 	 *
-	 * The name of a material of the library: "pine", "mild-steel".  Without one it is
-	 * what the `weight3d` of the entity is made of (#LrgWeightComponent:made-of); a
-	 * panel is one material, so of several layers the thickest counts.  From
-	 * `weight3d` come its temperature, its wetness and what rust and fire took too.
+	 * The name of a material of the library, "pine", or the layers of a panel from its
+	 * front to its back, "plaster 12 mm, brick, air 40 mm, wool 60 mm": who says no
+	 * thickness fills the rest.  The front is where the thin axis of the cube points.
+	 * Without it, it is what the `weight3d` of the entity is made of
+	 * (#LrgWeightComponent:made-of), whose layers go from the outside in and so come on
+	 * both sides.  From `weight3d` come its temperature, its wetness and what rust and fire
+	 * took too.  It is read when the thing joins its level.
 	 *
 	 * Since: 0.36
 	 */
@@ -1533,6 +2286,16 @@ lrg_failure_component_class_init (LrgFailureComponentClass *klass)
 	 * Since: 0.36
 	 */
 	properties[PROP_BACKED] = g_param_spec_boolean ("backed", NULL, "Whether something solid is right behind it", FALSE, rw);
+	/**
+	 * LrgFailureComponent:wall:
+	 *
+	 * Metres of wall of a shape that is not a panel and has nothing in it: a barrel, a
+	 * car, a bottle; 0: as #LrgFailureComponent:made-of says ("steel 0.8 mm" is a wall,
+	 * "oak" is solid).
+	 *
+	 * Since: 0.36
+	 */
+	properties[PROP_WALL] = g_param_spec_double ("wall", NULL, "Metres of wall of what has nothing in it", 0.0, 100.0, 0.0, rw);
 	/**
 	 * LrgFailureComponent:grain:
 	 *
@@ -1585,6 +2348,26 @@ lrg_failure_component_class_init (LrgFailureComponentClass *klass)
 	 * Since: 0.36
 	 */
 	properties[PROP_WAITS] = g_param_spec_boolean ("waits", NULL, "Whether scars are seen at once", FALSE, rw);
+	/**
+	 * LrgFailureComponent:unfolds:
+	 *
+	 * Whether a scar comes about in the time it takes: cracks run at their speed, a sheet
+	 * bulges before it opens, rubber swings back.  All of it is over within some
+	 * thousandths of a second, so it is for slow motion alone; what happens is the same,
+	 * and known at once.
+	 *
+	 * Since: 0.36
+	 */
+	properties[PROP_UNFOLDS] = g_param_spec_boolean ("unfolds", NULL, "Whether scars come about in the time they take", FALSE, rw);
+	/**
+	 * LrgFailureComponent:inside-material:
+	 *
+	 * The look of what a break lays open; without one a plain one of its colour.  The
+	 * texture repeats every half metre.
+	 *
+	 * Since: 0.36
+	 */
+	properties[PROP_INSIDE_MATERIAL] = g_param_spec_object ("inside-material", NULL, "Look of what a break lays open", LRG_TYPE_MATERIAL, rw);
 	/* The switches "outcomes", "scars", "through", "splinters" and "dust", the factors
 	 * "strength", "splinter-amount" and "dust-amount", and "constants": see
 	 * LrgFailureSettings. */
@@ -1621,7 +2404,39 @@ lrg_failure_component_init (LrgFailureComponent *self)
 	self->bound = G_MAXUINT;
 	self->pieces = _lrg_failure_pieces_new ();
 	self->blows = g_array_new (FALSE, FALSE, sizeof (Blow));
+	self->coats = g_array_new (FALSE, TRUE, sizeof (FailureCoat));
+	self->births = g_array_new (FALSE, TRUE, sizeof (gdouble));
+	self->flights = g_array_new (FALSE, FALSE, sizeof (Flight));
+	g_array_set_clear_func (self->flights, flight_clear);
+	self->memos = g_ptr_array_new_with_free_func ((GDestroyNotify) _lrg_failure_memo_free);
+	g_array_set_clear_func (self->coats, clear_coat);
 	g_queue_init (&self->clouds);
+}
+
+/* A thing that has no panel of its own gets one when it is switched on for everything:
+ * called by who knows what it is made of. */
+void
+_lrg_failure_component_take_part (LrgEntity3D         *entity,
+                                  LrgFailureSettings **known)
+{
+	LrgFailureSettings *now = _lrg_failure_settings_find (entity, NULL, *known);
+
+	if (now == *known)
+	{
+		g_object_unref (now);
+		return;
+	}
+	g_set_object (known, now);
+	g_object_unref (now);
+	if (!_lrg_failure_settings_any (*known) || !lrg_failure_settings_is_on (*known, LRG_FAILURE_PART_EVERYTHING)
+	    || lrg_entity3d_get_component (entity, LRG_TYPE_FAILURE_COMPONENT) != NULL
+	    || lrg_entity3d_get_component (entity, LRG_TYPE_MESH_RENDERER_COMPONENT) == NULL)
+		return;
+	{
+		g_autoptr(LrgFailureComponent) panel = lrg_failure_component_new (NULL);
+
+		lrg_entity3d_add_component (entity, LRG_COMPONENT (panel));
+	}
 }
 
 LrgFailureComponent *
@@ -1656,6 +2471,61 @@ lrg_failure_component_get_sheet (LrgFailureComponent *self)
 	return self->sheet;
 }
 
+/* What a bullet left in the thing goes to what else on it can give way: a car body dents,
+ * the chunks of a wall that can fall lose of what holds them.  Blows and blasts reach
+ * those by themselves. */
+static void
+hand_on (LrgFailureComponent  *self,
+         const LrgFailureMark *mark,
+         const gfloat         *point,
+         const gfloat         *direction)
+{
+	LrgEntity3D  *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	LrgComponent *dents = entity != NULL ? lrg_entity3d_get_component (entity, LRG_TYPE_DEFORMABLE_COMPONENT) : NULL;
+	LrgComponent *chunks = entity != NULL ? lrg_entity3d_get_component (entity, LRG_TYPE_DESTRUCTIBLE_MESH_COMPONENT) : NULL;
+	LrgComponent *whole = entity != NULL ? lrg_entity3d_get_component (entity, LRG_TYPE_DESTRUCTIBLE_COMPONENT) : NULL;
+	const gdouble at[3] = { point[0], point[1], point[2] };
+	const gdouble way[3] = { direction[0], direction[1], direction[2] };
+
+	if (!is_on (self, LRG_FAILURE_PART_SCARS))
+		return;
+	if (dents != NULL && mark->dent_depth > 0.0)
+	{
+		LrgDeformableMesh *mesh = lrg_deformable_component_get_deformable (LRG_DEFORMABLE_COMPONENT (dents));
+
+		if (mesh != NULL)
+			(void) lrg_deformable_mesh_dent (mesh, at, way, mark->dent_radius, mark->dent_depth);
+	}
+	if (chunks != NULL && mark->energy_layer > 0.0)
+	{
+		LrgDestructibleMesh *mesh = lrg_destructible_mesh_component_get_destructible (LRG_DESTRUCTIBLE_MESH_COMPONENT (chunks));
+
+		if (mesh != NULL)
+		{
+			/* mass and speed of what has the energy that stayed in it */
+			g_autoptr(LrgDamageEvent) event = lrg_damage_event_new_projectile (at, way, 2.0 * mark->energy_layer / 1e4, 100.0, 0.03, 0.12);
+			LrgDamageResult           result;
+
+			if (event != NULL)
+			{
+				guint k;
+
+				for (k = 0; k < 3; k++)
+					event->position[k] -= 0.05 * way[k];
+				lrg_damage_result_init (&result, lrg_destructible_get_state (LRG_DESTRUCTIBLE (mesh)));
+				(void) lrg_destructible_apply_damage (LRG_DESTRUCTIBLE (mesh), event, &result, NULL);
+			}
+		}
+	}
+	/* glass that bursts by its numbers bursts by its chunks */
+	if (whole != NULL && mark->way == LRG_FAILURE_WAY_SHATTER && mark->through)
+	{
+		const gfloat push[3] = { (gfloat) mark->push * direction[0], (gfloat) mark->push * direction[1], (gfloat) mark->push * direction[2] };
+
+		(void) lrg_destructible_component_fracture (LRG_DESTRUCTIBLE_COMPONENT (whole), point, push, NULL);
+	}
+}
+
 gboolean
 lrg_failure_component_strike (LrgFailureComponent *self,
                               const LrgLoad       *load,
@@ -1676,13 +2546,23 @@ lrg_failure_component_strike (LrgFailureComponent *self,
 	if (self->sheet == NULL && !lrg_failure_component_join (self, NULL))
 		return FALSE;
 	look_up (self);
+	_lrg_failure_sheet_set_guest (self->sheet, _lrg_failure_net_is_guest (lrg_component_get_world3d (LRG_COMPONENT (self))));
 	sheet_matrix (self, frame);
 	for (k = 0; k < 3; k++)
 	{
 		at[k] = frame[4 * k] * (point[0] - frame[12]) + frame[4 * k + 1] * (point[1] - frame[13]) + frame[4 * k + 2] * (point[2] - frame[14]);
 		way[k] = frame[4 * k] * direction[0] + frame[4 * k + 1] * direction[1] + frame[4 * k + 2] * direction[2];
 	}
-	return lrg_failure_sheet_strike (self->sheet, load, at, way, mark);
+	{
+		LrgFailureMark own;
+		gboolean       struck = lrg_failure_sheet_strike (self->sheet, load, at, way, &own);
+
+		if (struck && load->kind == LRG_LOAD_PROJECTILE && !_lrg_failure_net_is_guest (lrg_component_get_world3d (LRG_COMPONENT (self))))
+			hand_on (self, &own, point, direction);
+		if (mark != NULL)
+			*mark = own;
+		return struck;
+	}
 }
 
 guint

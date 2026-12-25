@@ -10,8 +10,9 @@
  *
  *   one-bullet                       what happens to each panel, as text
  *   one-bullet --window              shoot: arrows choose a panel, space fires
- *   one-bullet --film FILE.mp4       real speed and slowly, from both sides
- *   one-bullet --film FILE.mp4 --part N   one of its four parts
+ *   one-bullet --film FILE.mp4       each shot at real speed, then slowly from both
+ *                                    sides, then what is left, whole and sawn through
+ *   one-bullet --film FILE.mp4 --part N   one of its six parts
  *   one-bullet --pictures DIR        one picture of each panel from each side
  */
 
@@ -45,7 +46,6 @@ static const gchar *license_text =
 #define WALLS_X    (8.5f)
 #define WALLS_Z    (2.0f)
 #define SPEED      (360.0)          /* m/s as it hits, 9 mm Luger */
-#define SLOWER     (200.0)
 #define FULL_SCALE (134.0)          /* dB of a full sample */
 
 static const gchar *const materials[5] = { "Pine", "Mild steel", "Concrete", "Window glass", "Rubber" };
@@ -64,6 +64,13 @@ typedef struct
 	LrgFailureMark         through[N_WALLS];
 	gboolean               shot[N_PANELS];
 	LrgEntity3D           *bullet;
+	LrgAssetManager       *assets;
+	LrgEntity3D           *lamps[2];         /* one for each side, they go along */
+	LrgEntity3D           *rulers[2];
+	LrgEntity3D           *found;            /* the bullet that was picked up */
+	LrgEntity3D           *splash;           /* lead on what stopped it */
+	LrgEntity3D           *sawn[2];          /* half a panel, and the face the saw left */
+	LrgEntity3D           *slug[3];          /* half a bullet, its jacket and its lead */
 } Range;
 
 /* ==========================================================================
@@ -191,6 +198,23 @@ open_range (Range   *range,
 		else
 			range->walls[i - N_PANELS] = panel;
 	}
+	/* what a break lays open looks like the inside of such a thing */
+	{
+		static const gchar *const inside[5] = { "pine-inside.texture.yaml", "steel-inside.rmat", "concrete-inside.texture.yaml", NULL, "rubber-inside.rmat" };
+
+		range->assets = lrg_asset_manager_new ();
+		lrg_asset_manager_add_search_path (range->assets, "data/failure");
+		for (i = 0; i < N_PANELS; i++)
+			if (inside[i / 3u] != NULL)
+			{
+				g_autoptr(GError) wrong = NULL;
+				LrgMaterial      *look = lrg_asset_manager_load_material (range->assets, inside[i / 3u], &wrong);
+
+				if (look == NULL)
+					g_printerr ("one-bullet: %s\n", wrong->message);
+				g_object_set (range->panels[i], "inside-material", look, NULL);
+			}
+	}
 	lrg_world3d_step (range->world, 1.0f / 60.0f);
 	return TRUE;
 }
@@ -198,6 +222,19 @@ open_range (Range   *range,
 static void
 close_range (Range *range)
 {
+	guint i;
+
+	for (i = 0; i < 2; i++)
+	{
+		g_clear_object (&range->lamps[i]);
+		g_clear_object (&range->rulers[i]);
+		g_clear_object (&range->sawn[i]);
+	}
+	for (i = 0; i < G_N_ELEMENTS (range->slug); i++)
+		g_clear_object (&range->slug[i]);
+	g_clear_object (&range->found);
+	g_clear_object (&range->splash);
+	g_clear_object (&range->assets);
 	g_clear_object (&range->bullet);
 	g_clear_object (&range->level);
 	g_clear_object (&range->world);
@@ -756,102 +793,814 @@ smooth (gdouble t)
 	return t * t * (3.0 - 2.0 * t);
 }
 
-/* All fifteen at the speed they have. */
-static void
-play_real (Film  *film,
-           Range *range)
+/* ---- what stands beside a panel ---- */
+
+/* a thing with a mesh of its own and nothing else to it */
+static LrgEntity3D *
+add_thing (Range       *range,
+           const gchar *name,
+           LrgMeshData *mesh,
+           LrgMaterial *look)
 {
-	const guint each = 78;
-	guint       i;
-	guint       k;
+	LrgEntity3D                        *entity = lrg_entity3d_new_with_name (name);
+	g_autoptr(LrgMeshRendererComponent) looks = lrg_mesh_renderer_component_new_mesh_data (mesh);
+	g_autoptr(LrgAirSurfaceComponent)   surface = lrg_air_surface_component_new (NULL);
 
-	for (i = 0; i < N_PANELS; i++)
-		for (k = 0; k < each; k++)
-		{
-			const gdouble          place = i + (i + 1u < N_PANELS ? smooth (((gdouble) k - (each - 14.0)) / 14.0) : 0.0);
-			g_autoptr(LrgCamera3D) left = look_at_panel (place, FALSE, 1.0);
-			g_autoptr(LrgCamera3D) right = look_at_panel (place, TRUE, 1.0);
-			g_autofree gchar      *title = g_strdup_printf ("%s, %.0f mm", materials[i / 3u], millimetres[i]);
-			g_autofree gchar      *what = NULL;
-			g_autofree gchar      *others = NULL;
-			const gfloat           ear[3] = { panel_x (i) - 0.5f, 1.5f, 1.2f };
-
-			listen_at (range, ear);
-			if (k == 15)
-			{
-				gfloat at[3];
-
-				aim_of (i, at);
-				fire_at (range, at);
-			}
-			advance (range, 1.0 / 60.0);
-			if (k > 17)
-			{
-				what = tell (&range->marks[i], range->shot[i]);
-				others = published (i);
-			}
-			draw (film->stage, range, left, right, title, what, others, "9 mm, 360 m/s; real speed", i == 0 && k == 0);
-			keep_frame (film, range, 1.0 / 60.0);
-		}
+	lrg_mesh_renderer_component_set_material (looks, G_OBJECT (look));
+	/* no wall for the sound */
+	lrg_air_surface_component_set_solid (surface, FALSE);
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (looks));
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (surface));
+	lrg_world3d_add_entity (range->world, entity);
+	return entity;
 }
 
-/* The same, slowed down until the bullet is seen. */
 static void
-play_slow (Film  *film,
-           Range *range)
+take_away (Range        *range,
+           LrgEntity3D **thing)
 {
-	const guint   hit = 22;
-	const guint   slow_until = 100;
-	const guint   each = 146;
-	const gdouble tick = 1.0 / 60.0 / SLOWER;
+	if (*thing == NULL)
+		return;
+	if (lrg_entity3d_get_world (*thing) != NULL)
+		(void) lrg_world3d_remove_entity (range->world, *thing);
+	g_clear_object (thing);
+}
+
+/* a plate @w by @h, seen from +z, its picture on it */
+static LrgMeshData *
+make_card (gfloat w,
+           gfloat h)
+{
+	const gfloat corners[4][2] = { { -0.5f, -0.5f }, { 0.5f, -0.5f }, { 0.5f, 0.5f }, { -0.5f, 0.5f } };
+	LrgMeshData *mesh = lrg_mesh_data_new ();
+	gfloat       uvs[8];
+	guint        i;
+
+	for (i = 0; i < 4; i++)
+	{
+		(void) lrg_mesh_data_add_vertex (mesh, corners[i][0] * w, corners[i][1] * h, 0.0f);
+		uvs[2u * i] = corners[i][0] + 0.5f;
+		uvs[2u * i + 1u] = 0.5f - corners[i][1];
+	}
+	lrg_mesh_data_add_quad (mesh, 0, 1, 2, 3);
+	(void) lrg_mesh_data_set_uvs (mesh, uvs, 8);
+	lrg_mesh_data_compute_normals (mesh, 10.0f);
+	return mesh;
+}
+
+/* thirty centimetres of folding rule: marks each 5 mm, numbers each centimetre */
+static LrgMaterial *
+make_ruler_look (void)
+{
+	LrgMaterial          *look = lrg_material_new ();
+	Image                 image = GenImageColor (2400, 200, (Color) { 236, 196, 58, 255 });
+	Font                  font = LoadFontEx ("/usr/share/fonts/dejavu-sans-fonts/DejaVuSans-Bold.ttf", 60, NULL, 0);
+	g_autoptr(GrlTexture) texture = NULL;
+	guint                 i;
+
+	/* no millimetres: they are finer than the pixels of the film, and flicker */
+	for (i = 0; i <= 300; i += 5)
+	{
+		const gint x = (gint) (i * 8);
+		const gint high = i % 10u == 0 ? 92 : 58;
+
+		ImageDrawRectangle (&image, x - (i % 10u == 0 ? 4 : 3), 0, i % 10u == 0 ? 9 : 6, high, (Color) { 24, 22, 18, 255 });
+	}
+	for (i = 1; i < 30; i++)
+	{
+		g_autofree gchar *text = g_strdup_printf ("%u", i);
+		const Vector2     size = MeasureTextEx (font, text, 60.0f, 0.0f);
+
+		ImageDrawTextEx (&image, font, text, (Vector2) { (gfloat) (i * 80) - 0.5f * size.x, 112.0f }, 60.0f, 0.0f, i % 10u == 0 ? (Color) { 176, 24, 20, 255 } : (Color) { 24, 22, 18, 255 });
+	}
+	/* through a file: that is how a picture becomes a texture of the engine */
+	{
+		g_autofree gchar *path = g_build_filename (g_get_tmp_dir (), "one-bullet-rule.png", NULL);
+
+		if (ExportImage (image, path))
+			texture = grl_texture_new_from_file (path);
+		(void) remove (path);
+	}
+	UnloadImage (image);
+	UnloadFont (font);
+	lrg_material_set_texture (look, LRG_MATERIAL_SLOT_ALBEDO, texture);
+	lrg_material_set_roughness (look, 0.55f);
+	lrg_material_set_metallic (look, 0.0f);
+	return look;
+}
+
+static gdouble
+thickness_of (guint i)
+{
+	return 1e-3 * millimetres[i];
+}
+
+/* Lamps low over both faces, so that a dent of a millimetre throws a shadow, and a rule
+ * under the place that is hit. */
+static void
+stand_beside (Range        *range,
+              guint         i,
+              const gfloat *at)
+{
+	const gfloat thick = (gfloat) thickness_of (i);
+	guint        side;
+
+	for (side = 0; side < 2; side++)
+	{
+		const gfloat sign = side == 0 ? 1.0f : -1.0f;
+		const gfloat face = side == 0 ? 0.0f : -thick;
+		const gfloat lamp[3] = { at[0] - sign * 0.62f, at[1] + 0.42f, face + sign * 0.13f };
+		const gfloat rule[3] = { at[0] + sign * 0.02f, at[1] - 0.062f, face + sign * 0.0025f };
+		const gfloat turned[3] = { 0.0f, side == 0 ? 0.0f : (gfloat) G_PI, 0.0f };
+
+		if (range->lamps[side] == NULL)
+		{
+			g_autoptr(LrgLightComponent) light = lrg_light_component_new ();
+
+			range->lamps[side] = lrg_entity3d_new_with_name ("Lamp");
+			g_object_set (light, "kind", LRG_LIGHT3D_POINT, "intensity", side == 0 ? 2.6f : 2.6f, "range", 5.0f, NULL);
+			lrg_entity3d_add_component (range->lamps[side], LRG_COMPONENT (light));
+			lrg_world3d_add_entity (range->world, range->lamps[side]);
+		}
+		if (range->rulers[side] == NULL)
+		{
+			g_autoptr(LrgMeshData) card = make_card (0.30f, 0.025f);
+			g_autoptr(LrgMaterial) look = make_ruler_look ();
+
+			range->rulers[side] = add_thing (range, "Rule", card, look);
+		}
+		lrg_entity3d_set_position (range->lamps[side], lamp);
+		lrg_entity3d_set_position (range->rulers[side], rule);
+		lrg_entity3d_set_rotation_euler (range->rulers[side], turned);
+	}
+}
+
+/* Lead on a face that stopped a bullet: a thin grey smear that lies in the dent, thinner
+ * and torn at its edge. */
+static void
+splash_lead (Range                *range,
+             const gfloat         *at,
+             const LrgFailureMark *mark)
+{
+	g_autoptr(LrgMeshData) mesh = lrg_mesh_data_new ();
+	g_autoptr(LrgMaterial) lead = lrg_material_new ();
+	const guint            around = 96;
+	const guint            rings = 10;
+	guint                  i;
+	guint                  k;
+
+	for (i = 0; i <= rings; i++)
+		for (k = 0; k <= around; k++)
+		{
+			const gdouble a = 2.0 * G_PI * k / around;
+			const gdouble t = (gdouble) i / rings;
+			const gdouble edge = 1.0 + 0.07 * sin (3.0 * a + 1.0) + 0.05 * sin (7.0 * a + 2.0) + 0.05 * t * sin (23.0 * a + 2.0 * sin (5.0 * a));
+			const gdouble r = 0.5 * mark->diameter_out * edge * t;
+			const gdouble q = MIN (r / MAX (mark->dent_radius, 1e-6), 1.0);
+			/* the shape of a dent, as the panel has it */
+			const gdouble deep = mark->dent_depth * (0.4 * pow (1.0 - q * q, 2.0) + 0.6 * pow (1.0 - q, 3.0) * (1.0 + 1.5 * q));
+
+			(void) lrg_mesh_data_add_vertex (mesh, (gfloat) (r * cos (a)), (gfloat) (r * sin (a)), (gfloat) (0.00025 * (1.0 - 0.6 * t) - deep));
+		}
+	for (i = 0; i < rings; i++)
+		for (k = 0; k < around; k++)
+		{
+			const guint a = i * (around + 1u) + k;
+
+			lrg_mesh_data_add_triangle (mesh, a, a + around + 1u, a + 1u);
+			lrg_mesh_data_add_triangle (mesh, a + 1u, a + around + 1u, a + around + 2u);
+		}
+	lrg_mesh_data_compute_normals (mesh, 60.0f);
+	lrg_material_set_base_color (lead, 0.2f, 0.2f, 0.215f, 1.0f);
+	lrg_material_set_metallic (lead, 0.3f);
+	lrg_material_set_roughness (lead, 0.7f);
+	range->splash = add_thing (range, "Lead", mesh, lead);
+	lrg_entity3d_set_position (range->splash, at);
+}
+
+/* A dent of a millimetre is seen by a lamp that is all but in the plane of the panel, and
+ * by no other light. */
+static void
+light_low (Range        *range,
+           guint         i,
+           const gfloat *at)
+{
+	const gfloat thick = (gfloat) thickness_of (i);
+	LrgEntity3D *sun = lrg_world3d_find_by_name (range->world, "Sun");
+	guint        side;
+
+	if (sun != NULL)
+		lrg_light_component_set_intensity (LRG_LIGHT_COMPONENT (lrg_entity3d_get_component (sun, LRG_TYPE_LIGHT_COMPONENT)), 0.05f);
+	for (side = 0; side < 2; side++)
+	{
+		const gfloat lamp[3] = { at[0] + (side == 0 ? -0.42f : 0.42f), at[1] + 0.16f, side == 0 ? 0.045f : -thick - 0.045f };
+
+		lrg_entity3d_set_position (range->lamps[side], lamp);
+		lrg_light_component_set_intensity (LRG_LIGHT_COMPONENT (lrg_entity3d_get_component (range->lamps[side], LRG_TYPE_LIGHT_COMPONENT)), 7.0f);
+	}
+}
+
+/* The bullet that dropped, as it was picked up: a disc with a rim, on the rule. */
+static void
+show_found (Range                *range,
+            const LrgFailureMark *mark,
+            const gfloat         *at)
+{
+	const gfloat           lies[3] = { 0.0f, -1.15f, 0.0f };
+	g_autoptr(LrgMeshData) mesh = make_bullet (mark->diameter_out, MAX (mark->length_out, 0.004));
+	g_autoptr(LrgMaterial) copper = lrg_material_new ();
+	const gfloat           place[3] = { at[0] + 0.055f, at[1] - 0.049f + 0.5f * (gfloat) mark->diameter_out, 0.006f };
+
+	lrg_material_set_base_color (copper, 0.62f, 0.42f, 0.28f, 1.0f);
+	lrg_material_set_metallic (copper, 0.9f);
+	lrg_material_set_roughness (copper, 0.45f);
+	range->found = add_thing (range, "Bullet that was found", mesh, copper);
+	lrg_entity3d_set_position (range->found, place);
+	lrg_entity3d_set_rotation_euler (range->found, lies);
+}
+
+/* ---- a panel sawn through ---- */
+
+typedef struct
+{
+	gdouble y;
+	gdouble z;
+} Crossing;
+
+static gint
+compare_crossings (gconstpointer a,
+                   gconstpointer b)
+{
+	const gdouble l = *(const gdouble *) a;
+	const gdouble r = *(const gdouble *) b;
+
+	return l < r ? -1 : l > r;
+}
+
+/* What lies at x < @cut of a mesh, and the face the saw left, as a mesh of its own. */
+static LrgMeshData *
+saw (const LrgMeshData *mesh,
+     gdouble            cut,
+     LrgMeshData      **out_face)
+{
+	LrgMeshData       *half = lrg_mesh_data_new ();
+	LrgMeshData       *face = lrg_mesh_data_new ();
+	gsize              n_floats;
+	const gfloat      *p = lrg_mesh_data_get_positions (mesh, &n_floats);
+	const gfloat      *m = lrg_mesh_data_get_normals (mesh, &n_floats);
+	const gfloat      *uv = lrg_mesh_data_get_uvs (mesh, &n_floats);
+	const gfloat      *light = lrg_mesh_data_get_colors (mesh, &n_floats);
+	const guint32     *t = lrg_mesh_data_get_indices (mesh, &n_floats);
+	g_autoptr(GArray)  edges = g_array_new (FALSE, FALSE, 2 * sizeof (Crossing));
+	g_autoptr(GArray)  positions = g_array_new (FALSE, FALSE, sizeof (gfloat));
+	g_autoptr(GArray)  normals = g_array_new (FALSE, FALSE, sizeof (gfloat));
+	g_autoptr(GArray)  uvs = g_array_new (FALSE, FALSE, sizeof (gfloat));
+	g_autoptr(GArray)  colors = g_array_new (FALSE, FALSE, sizeof (gfloat));
+	g_autoptr(GPtrArray) parts = g_ptr_array_new_with_free_func ((GDestroyNotify) g_array_unref);
+	const guint        rows = 1400;
+	guint              part;
+	guint              i;
+	guint              k;
+
+	for (i = 0; i < 3; i++)
+		lrg_mesh_data_set_material_slot_name (half, i, i == 0 ? "skin" : i == 1 ? "inside" : "crack");
+	for (part = 0; part < lrg_mesh_data_get_n_submeshes (mesh); part++)
+	{
+		GArray           *indices = g_array_new (FALSE, FALSE, sizeof (guint32));
+		guint             slot = 0;
+		gsize             first = 0;
+		gsize             n = 0;
+		gsize             at;
+
+		g_ptr_array_add (parts, indices);
+		(void) lrg_mesh_data_get_submesh (mesh, part, NULL, &slot, &first, &n);
+		for (at = first; at + 2u < first + n; at += 3u)
+		{
+			gfloat   kept[4][9];
+			guint    n_kept = 0;
+
+			for (k = 0; k < 3; k++)
+			{
+				const guint32 a = t[at + k];
+				const guint32 b = t[at + (k + 1u) % 3u];
+				const gdouble da = p[3u * a] - cut;
+				const gdouble db = p[3u * b] - cut;
+
+				if (da < 0.0)
+				{
+					memcpy (kept[n_kept], p + 3u * a, 12);
+					memcpy (kept[n_kept] + 3, m + 3u * a, 12);
+					kept[n_kept][6] = uv != NULL ? uv[2u * a] : 0.0f;
+					kept[n_kept][7] = uv != NULL ? uv[2u * a + 1u] : 0.0f;
+					kept[n_kept][8] = light != NULL ? light[4u * a] : 1.0f;
+					n_kept++;
+				}
+				if ((da < 0.0) != (db < 0.0))
+				{
+					const gfloat s = (gfloat) (da / (da - db));
+					guint        c;
+
+					for (c = 0; c < 8; c++)
+					{
+						const gfloat va = c < 3 ? p[3u * a + c] : c < 6 ? m[3u * a + c - 3u] : uv != NULL ? uv[2u * a + c - 6u] : 0.0f;
+						const gfloat vb = c < 3 ? p[3u * b + c] : c < 6 ? m[3u * b + c - 3u] : uv != NULL ? uv[2u * b + c - 6u] : 0.0f;
+
+						kept[n_kept][c] = va + s * (vb - va);
+					}
+					kept[n_kept][8] = light != NULL ? light[4u * a] + s * (light[4u * b] - light[4u * a]) : 1.0f;
+					n_kept++;
+				}
+			}
+			for (k = 2; k < n_kept; k++)
+			{
+				const guint32 begin = positions->len / 3u;
+				const guint   corner[3] = { 0, k - 1u, k };
+				guint         c;
+
+				for (c = 0; c < 3; c++)
+				{
+					const guint32 index = begin + c;
+					const gfloat  l = kept[corner[c]][8];
+					const gfloat  color[4] = { l, l, l, 1.0f };
+
+					g_array_append_vals (positions, kept[corner[c]], 3);
+					g_array_append_vals (normals, kept[corner[c]] + 3, 3);
+					g_array_append_vals (uvs, kept[corner[c]] + 6, 2);
+					g_array_append_vals (colors, color, 4);
+					g_array_append_val (indices, index);
+				}
+			}
+			/* the two places where the saw went through it */
+			{
+				Crossing pair[2];
+				guint    found = 0;
+
+				for (k = 0; k < 3; k++)
+				{
+					const guint32 a = t[at + k];
+					const guint32 b = t[at + (k + 1u) % 3u];
+					const gdouble da = p[3u * a] - cut;
+					const gdouble db = p[3u * b] - cut;
+
+					if ((da < 0.0) != (db < 0.0) && found < 2)
+					{
+						const gdouble s = da / (da - db);
+
+						pair[found].y = p[3u * a + 1u] + s * (p[3u * b + 1u] - p[3u * a + 1u]);
+						pair[found].z = p[3u * a + 2u] + s * (p[3u * b + 2u] - p[3u * a + 2u]);
+						found++;
+					}
+				}
+				/* cracks are drawn on it and are no part of its shape */
+				if (found == 2 && slot != LRG_FAILURE_SHEET_SLOT_CRACK)
+					g_array_append_vals (edges, pair, 1);
+			}
+		}
+	}
+	/* the corners first: no triangle may name one that is not there */
+	(void) lrg_mesh_data_add_vertices (half, (const gfloat *) positions->data, positions->len);
+	for (part = 0; part < parts->len; part++)
+	{
+		const GArray *indices = g_ptr_array_index (parts, part);
+		guint         slot = 0;
+
+		(void) lrg_mesh_data_get_submesh (mesh, part, NULL, &slot, NULL, NULL);
+		if (indices->len > 0)
+		{
+			(void) lrg_mesh_data_begin_submesh (half, NULL, slot);
+			if (!lrg_mesh_data_add_indices (half, (const guint32 *) indices->data, indices->len))
+				g_error ("the saw lost a part of the panel");
+		}
+	}
+	(void) lrg_mesh_data_set_normals (half, (const gfloat *) normals->data, normals->len);
+	(void) lrg_mesh_data_set_uvs (half, (const gfloat *) uvs->data, uvs->len);
+	(void) lrg_mesh_data_set_colors (half, (const gfloat *) colors->data, colors->len);
+
+	/* the face: row by row, between the first and second crossing, the third and fourth */
+	{
+		g_autoptr(GArray) flat = g_array_new (FALSE, FALSE, sizeof (gfloat));
+		gdouble           low = G_MAXDOUBLE;
+		gdouble           high = -G_MAXDOUBLE;
+
+		for (i = 0; i < edges->len; i++)
+			for (k = 0; k < 2; k++)
+			{
+				const Crossing *c = &((const Crossing *) edges->data)[2u * i + k];
+
+				low = MIN (low, c->y);
+				high = MAX (high, c->y);
+			}
+		for (i = 0; i < rows; i++)
+		{
+			const gdouble     y = low + (high - low) * (i + 0.5) / rows;
+			const gfloat      y0 = (gfloat) (low + (high - low) * i / rows);
+			const gfloat      y1 = (gfloat) (low + (high - low) * (i + 1.0) / rows);
+			g_autoptr(GArray) z = g_array_new (FALSE, FALSE, sizeof (gdouble));
+
+			for (k = 0; k < edges->len; k++)
+			{
+				const Crossing *c = &((const Crossing *) edges->data)[2u * k];
+
+				if ((c[0].y < y) != (c[1].y < y))
+				{
+					const gdouble here = c[0].z + (y - c[0].y) / (c[1].y - c[0].y) * (c[1].z - c[0].z);
+
+					g_array_append_val (z, here);
+				}
+			}
+			g_array_sort (z, compare_crossings);
+			for (k = 0; k + 1u < z->len; k += 2u)
+			{
+				const gfloat  a = (gfloat) g_array_index (z, gdouble, k);
+				const gfloat  b = (gfloat) g_array_index (z, gdouble, k + 1u);
+				const gfloat  x = (gfloat) cut;
+				const gfloat  quad[12] = { x, y0, a, x, y0, b, x, y1, b, x, y1, a };
+
+				g_array_append_vals (flat, quad, 12);
+			}
+		}
+		for (i = 0; i < flat->len / 12u; i++)
+		{
+			const gfloat *q = (const gfloat *) flat->data + 12u * i;
+
+			for (k = 0; k < 4; k++)
+				(void) lrg_mesh_data_add_vertex (face, q[3u * k], q[3u * k + 1u], q[3u * k + 2u]);
+			lrg_mesh_data_add_quad (face, 4u * i, 4u * i + 3u, 4u * i + 2u, 4u * i + 1u);
+		}
+		{
+			const guint        n = lrg_mesh_data_get_n_vertices (face);
+			const gfloat      *q = lrg_mesh_data_get_positions (face, &n_floats);
+			g_autofree gfloat *all = g_new (gfloat, 2u * MAX (n, 1u));
+			g_autofree gfloat *out = g_new0 (gfloat, 3u * MAX (n, 1u));
+
+			for (i = 0; i < n; i++)
+			{
+				/* half a metre of its picture */
+				all[2u * i] = 2.0f * q[3u * i + 2u];
+				all[2u * i + 1u] = 2.0f * q[3u * i + 1u];
+				out[3u * i] = 1.0f;
+			}
+			(void) lrg_mesh_data_set_uvs (face, all, 2u * n);
+			(void) lrg_mesh_data_set_normals (face, out, 3u * n);
+		}
+	}
+	*out_face = face;
+	return half;
+}
+
+/* Takes panel @i away and puts the half of it there that is left of the bullet's way. */
+static void
+saw_through (Range        *range,
+             guint         i,
+             const gfloat *at)
+{
+	LrgFailureSheet          *sheet = lrg_failure_component_get_sheet (range->panels[i]);
+	LrgEntity3D              *panel = lrg_component_get_entity (LRG_COMPONENT (range->panels[i]));
+	LrgMeshRendererComponent *looks = LRG_MESH_RENDERER_COMPONENT (lrg_entity3d_get_component (panel, LRG_TYPE_MESH_RENDERER_COMPONENT));
+	g_autoptr(LrgMeshData)    whole = lrg_failure_sheet_make_mesh (sheet, 3.0);
+	LrgMeshData              *face = NULL;
+	g_autoptr(LrgMeshData)    half = saw (whole, at[0] - panel_x (i) + 1e-5, &face);
+	g_autoptr(LrgMeshData)    cut = face;
+	gfloat                    place[3];
+	guint                     slot;
+
+	lrg_entity3d_get_world_position (panel, place);
+	lrg_component_set_enabled (LRG_COMPONENT (looks), FALSE);
+	range->sawn[0] = add_thing (range, "Half", half, LRG_MATERIAL (lrg_mesh_renderer_component_get_effective_material (looks)));
+	for (slot = 1; slot < 3; slot++)
+	{
+		LrgMaterial *look = lrg_mesh_renderer_component_get_slot_material (looks, slot);
+
+		if (look != NULL)
+			lrg_mesh_renderer_component_set_slot_material (LRG_MESH_RENDERER_COMPONENT (lrg_entity3d_get_component (range->sawn[0], LRG_TYPE_MESH_RENDERER_COMPONENT)), slot, look);
+	}
+	{
+		LrgMaterial *inside = lrg_mesh_renderer_component_get_slot_material (looks, LRG_FAILURE_SHEET_SLOT_INSIDE);
+
+		range->sawn[1] = add_thing (range, "Cut", cut, inside != NULL ? inside : LRG_MATERIAL (lrg_mesh_renderer_component_get_effective_material (looks)));
+	}
+	lrg_entity3d_set_position (range->sawn[0], place);
+	lrg_entity3d_set_position (range->sawn[1], place);
+}
+
+/* The bullet that is stuck in it went under the same saw: lead in a thin jacket. */
+static void
+saw_bullet (Range                *range,
+            const LrgFailureMark *mark,
+            const gfloat         *at)
+{
+	const gdouble jacket = 0.0009;
 	guint         i;
+
+	for (i = 0; i < 2; i++)
+	{
+		const gdouble          less = i * jacket;
+		const gdouble          length = MAX (mark->length_out, 0.004);
+		g_autoptr(LrgMeshData) whole = make_bullet (mark->diameter_out - 2.0 * less, length - less);
+		LrgMeshData           *face = NULL;
+		g_autoptr(LrgMeshData) half = saw (whole, 1e-6, &face);
+		g_autoptr(LrgMeshData) cut = face;
+		g_autoptr(LrgMaterial) look = lrg_material_new ();
+		/* the faces stand a hair before that of the panel, the lead before the jacket */
+		const gfloat           place[3] = { at[0] + 0.0002f + 0.0002f * (gfloat) i, at[1], (gfloat) (-mark->depth + less) };
+
+		if (i == 0)
+			lrg_material_set_base_color (look, 0.86f, 0.40f, 0.14f, 1.0f);
+		else
+			lrg_material_set_base_color (look, 0.62f, 0.64f, 0.68f, 1.0f);
+		lrg_material_set_metallic (look, 0.1f);
+		lrg_material_set_roughness (look, 0.5f);
+		if (i == 0)
+		{
+			range->slug[0] = add_thing (range, "Half a bullet", half, look);
+			lrg_entity3d_set_position (range->slug[0], place);
+		}
+		range->slug[1 + i] = add_thing (range, i == 0 ? "Jacket" : "Lead core", cut, look);
+		lrg_entity3d_set_position (range->slug[1 + i], place);
+	}
+}
+
+/* ---- one panel ---- */
+
+static const gchar *const gain_words = "Sound as it is 1.2 m beside the panel, full scale 134 dB; the report of the pistol and the crack of the bullet are left out";
+
+/* The camera before panel @i, @away from it, and behind it. */
+static LrgCamera3D *
+stand_at (guint         i,
+          const gfloat *at,
+          gboolean      behind,
+          gdouble       away)
+{
+	const gfloat thick = (gfloat) thickness_of (i);
+	const gfloat sign = behind ? -1.0f : 1.0f;
+	const gfloat face = behind ? -thick : 0.0f;
+	const gfloat d = (gfloat) away;
+	const gfloat eye[3] = { at[0] + sign * 0.42f * d, at[1] + 0.20f * d, face + sign * 0.90f * d };
+	const gfloat target[3] = { at[0], at[1] - 0.045f * MIN (d, 1.0f) - 0.012f, face };
+
+	return look (eye, target, 36.0f);
+}
+
+/* At real speed from two steps away. */
+static void
+play_real (Film  *film,
+           Range *range,
+           guint  i)
+{
+	const guint each = 96;
+	gfloat      at[3];
+	guint       k;
+
+	aim_of (i, at);
+	stand_beside (range, i, at);
+	for (k = 0; k < each; k++)
+	{
+		g_autoptr(LrgCamera3D) left = stand_at (i, at, FALSE, 1.35);
+		g_autoptr(LrgCamera3D) right = stand_at (i, at, TRUE, 1.35 + 0.5 * thickness_of (i));
+		g_autofree gchar      *title = g_strdup_printf ("%s, %.0f mm", materials[i / 3u], millimetres[i]);
+		const gfloat           ear[3] = { panel_x (i) - 0.5f, 1.5f, 1.05f };
+
+		listen_at (range, ear);
+		if (k == 24)
+			fire_at (range, at);
+		advance (range, 1.0 / 60.0);
+		draw (film->stage, range, left, right, title, "9 mm Luger, 8.0 g, 360 m/s; the panel is 50 cm wide", gain_words, "real speed", k == 0);
+		keep_frame (film, range, 1.0 / 60.0);
+	}
+}
+
+/* The bullet of the film @since seconds after its tip touched panel @i. */
+static void
+follow_bullet (Range        *range,
+               guint         i,
+               const gfloat *at,
+               gdouble       since)
+{
+	const LrgFailureMark *mark = &range->marks[i];
+	const gdouble         thick = thickness_of (i);
+	const gdouble         mean = MAX (0.5 * (SPEED + mark->speed_out), 1.0);
+	gfloat                nose[3] = { at[0], at[1], 0.0f };
+
+	if (since < 0.0)
+	{
+		nose[2] = (gfloat) (-since * SPEED);
+		show_bullet (range, nose, 0.00901, 0.015);
+	}
+	else if (range->shot[i] && mark->through)
+	{
+		const gdouble inside = thick / mean;
+		const gdouble part = CLAMP (since / MAX (inside, 1e-9), 0.0, 1.0);
+
+		nose[2] = (gfloat) (since < inside ? -thick * part : -thick - (since - inside) * mark->speed_out);
+		show_bullet (range, nose, 0.00901 + part * (mark->diameter_out - 0.00901), 0.015 + part * (mark->length_out - 0.015));
+	}
+	else if (range->shot[i] && mark->stuck)
+	{
+		/* slower and slower down to where it is found */
+		const gdouble takes = 2.0 * mark->depth / SPEED;
+		const gdouble part = CLAMP (since / MAX (takes, 1e-9), 0.0, 1.0);
+
+		nose[2] = (gfloat) (-mark->depth * (2.0 * part - part * part));
+		show_bullet (range, nose, 0.00901 + part * (mark->diameter_out - 0.00901), 0.015 + part * (mark->length_out - 0.015));
+	}
+	else if (since < 0.018 / SPEED)
+	{
+		/* its back still comes while its tip has stopped: it gets short and wide */
+		const gdouble part = since * SPEED / 0.018;
+
+		nose[2] = (gfloat) -mark->depth * (gfloat) part;
+		show_bullet (range, nose, 0.00901 + part * (mark->diameter_out - 0.00901), 0.015 + part * (mark->length_out - 0.015));
+	}
+	else
+		show_bullet (range, NULL, 1.0, 1.0);
+}
+
+/* The same slowly: as slow as it takes to see it go through, then faster and faster until
+ * it is as fast as it was. */
+static void
+play_slow (Film    *film,
+           Range   *range,
+           guint    i,
+           gboolean dented)
+{
+	const gdouble thick = thickness_of (i);
+	/* so slow that it takes a second and a half through the panel and out of it */
+	const gdouble slowest = CLAMP (1.6 * 0.6 * SPEED / (thick + 0.035), 700.0, 3500.0);
+	const guint   until = 330;
+	gdouble       since = -0.16 / SPEED;
+	gdouble       slower = 420.0;
+	gfloat        at[3];
+	gboolean      fired = FALSE;
+	gdouble       done;
+	guint         after = 0;
 	guint         k;
 
-	for (i = 0; i < N_PANELS; i++)
+	aim_of (i, at);
+	stand_beside (range, i, at);
+	if (dented)
+		light_low (range, i, at);
+	g_object_set (range->panels[i], "unfolds", TRUE, NULL);
+	/* what is over: the bullet has been stopped, or is 25 cm on */
+	done = thick / (0.6 * SPEED) + 2.5e-4;
+	for (k = 0; k < until; k++)
 	{
-		gfloat at[3];
+		gdouble                seconds;
+		const gdouble          away = 0.46;
+		g_autoptr(LrgCamera3D) left = stand_at (i, at, FALSE, away);
+		g_autoptr(LrgCamera3D) right = stand_at (i, at, TRUE, away);
+		g_autofree gchar      *title = g_strdup_printf ("%s, %.0f mm", materials[i / 3u], millimetres[i]);
+		g_autofree gchar      *how = NULL;
+		g_autofree gchar      *what = NULL;
+		g_autofree gchar      *others = NULL;
 
-		aim_of (i, at);
-		for (k = 0; k < each; k++)
+		if (since > done)
 		{
-			const gdouble          place = i + (i + 1u < N_PANELS ? smooth (((gdouble) k - (each - 14.0)) / 14.0) : 0.0);
-			g_autoptr(LrgCamera3D) left = look_at_panel (place, FALSE, 0.8);
-			g_autoptr(LrgCamera3D) right = look_at_panel (place, TRUE, 0.8);
-			g_autofree gchar      *title = g_strdup_printf ("%s, %.0f mm", materials[i / 3u], millimetres[i]);
-			g_autofree gchar      *what = NULL;
-			g_autofree gchar      *others = NULL;
-			const gdouble          seconds = k < slow_until ? tick : 1.0 / 60.0;
-			const gdouble          since = ((gdouble) k - hit) * tick;
-			gfloat                 nose[3] = { at[0], at[1], 0.0f };
-
-			if (k == hit)
-				fire_at (range, at);
-			if (k < hit)
-			{
-				nose[2] = (gfloat) (-since * SPEED);
-				show_bullet (range, nose, 0.00901, 0.015);
-			}
-			else if (range->shot[i] && range->marks[i].through && k < slow_until)
-			{
-				const LrgFailureMark *mark = &range->marks[i];
-				const gdouble         thick = 1e-3 * millimetres[i];
-				const gdouble         inside = thick * 2.0 / (SPEED + mark->speed_out);
-
-				nose[2] = (gfloat) (since < inside ? -thick * since / inside : -thick - (since - inside) * mark->speed_out);
-				show_bullet (range, nose, mark->diameter_out, mark->length_out);
-			}
-			else
-				show_bullet (range, NULL, 1.0, 1.0);
-			advance (range, seconds);
-			if (k > hit + 2)
-			{
-				what = tell (&range->marks[i], range->shot[i]);
-				others = published (i);
-			}
-			draw (film->stage, range, left, right, title, what, others,
-			      k < slow_until ? "9 mm, 360 m/s; slowed 200 times" : "real speed", i == 0 && k == 0);
-			keep_frame (film, range, seconds);
+			after++;
+			slower = MAX (slower * 0.955, 1.0);
 		}
+		else if (since > -0.03 / SPEED)
+			slower += 0.35 * (slowest - slower);
+		seconds = 1.0 / 60.0 / slower;
+		/* its tip touches the face on a picture */
+		if (!fired && since + seconds >= 0.0)
+		{
+			seconds = MAX (-since, 1e-7);
+			since = 0.0;
+			fire_at (range, at);
+			fired = TRUE;
+		}
+		else
+			since += seconds;
+		advance (range, seconds);
+		follow_bullet (range, i, at, since);
+		if (after > 20)
+		{
+			what = tell (&range->marks[i], range->shot[i]);
+			others = published (i);
+		}
+		how = slower > 1.5 ? g_strdup_printf ("slowed %.0f times", slower > 100.0 ? 50.0 * floor (slower / 50.0 + 0.5) : slower) : g_strdup ("real speed");
+		draw (film->stage, range, left, right, title, what != NULL ? what : "9 mm Luger, 8.0 g, 360 m/s", others, how, k == 0);
+		keep_frame (film, range, slower < 1.5 ? 1.0 / 60.0 : seconds);
+	}
+	show_bullet (range, NULL, 1.0, 1.0);
+	g_object_set (range->panels[i], "unfolds", FALSE, NULL);
+}
+
+/* What is left: close in from both sides, then sawn through. */
+static void
+play_after (Film  *film,
+            Range *range,
+            guint  i)
+{
+	const LrgFailureMark *mark = &range->marks[i];
+	const gdouble         thick = thickness_of (i);
+	g_autofree gchar     *title = g_strdup_printf ("%s, %.0f mm", materials[i / 3u], millimetres[i]);
+	g_autofree gchar     *what = tell (mark, range->shot[i]);
+	g_autofree gchar     *others = published (i);
+	/* a hole that closed again but for a millimetre is seen from near by only */
+	const gboolean        slit = mark->through && mark->open_radius < 0.002;
+	gfloat                at[3];
+	guint                 k;
+
+	aim_of (i, at);
+	if (!mark->through && !mark->stuck)
+	{
+		/* on a face that held; not in glass that was crushed */
+		if (mark->dent_depth > 0.0)
+			splash_lead (range, at, mark);
+		show_found (range, mark, at);
+	}
+	if (mark->dent_depth > 0.0)
+		light_low (range, i, at);
+	for (k = 0; k < 100; k++)
+	{
+		const gdouble          away = 0.46 - (slit ? 0.37 : 0.20) * smooth (k / 60.0);
+		g_autoptr(LrgCamera3D) left = stand_at (i, at, FALSE, away);
+		g_autoptr(LrgCamera3D) right = stand_at (i, at, TRUE, away);
+
+		advance (range, 1.0 / 60.0);
+		draw (film->stage, range, left, right, title, what, others, !mark->through && !mark->stuck ? "what is left, and the bullet as it was found" : "what is left; the rule is in centimetres", k == 0);
+		keep_frame (film, range, 1.0 / 60.0);
+	}
+	/* the saw went where the bullet did; the rule begins at the face that was hit */
+	saw_through (range, i, at);
+	{
+		const gfloat rule[3] = { at[0] + 0.0015f, at[1] - 0.062f, -0.15f };
+		const gfloat turned[3] = { 0.0f, (gfloat) (0.5 * G_PI), 0.0f };
+		const gfloat lamp[3] = { at[0] + 0.35f, at[1] + 0.45f, (gfloat) (-0.5 * thick) + 0.25f };
+
+		lrg_entity3d_set_position (range->rulers[0], rule);
+		lrg_entity3d_set_rotation_euler (range->rulers[0], turned);
+		take_away (range, &range->rulers[1]);
+		/* and a plain wall behind it */
+		{
+			static const gchar *const  hidden[] = { "Panel", "Rail", "Stand", "Post" };
+			g_autoptr(GPtrArray)       all = lrg_world3d_find_with_component (range->world, LRG_TYPE_MESH_RENDERER_COMPONENT);
+			guint                      n;
+			guint                      m;
+
+			for (n = 0; n < all->len; n++)
+				for (m = 0; m < G_N_ELEMENTS (hidden); m++)
+					if (g_str_has_prefix (lrg_entity3d_get_name (g_ptr_array_index (all, n)), hidden[m]))
+						lrg_component_set_enabled (lrg_entity3d_get_component (g_ptr_array_index (all, n), LRG_TYPE_MESH_RENDERER_COMPONENT), FALSE);
+		}
+		lrg_light_component_set_intensity (LRG_LIGHT_COMPONENT (lrg_entity3d_get_component (range->lamps[0], LRG_TYPE_LIGHT_COMPONENT)), 0.9f);
+		lrg_light_component_set_intensity (LRG_LIGHT_COMPONENT (lrg_entity3d_get_component (range->lamps[1], LRG_TYPE_LIGHT_COMPONENT)), 0.0f);
+		lrg_entity3d_set_position (range->lamps[0], lamp);
+	}
+	take_away (range, &range->found);
+	take_away (range, &range->splash);
+	if (mark->stuck)
+		saw_bullet (range, mark, at);
+	/* where a bullet is stuck the camera goes there */
+	for (k = 0; k < (mark->stuck || slit ? 165u : 105u); k++)
+	{
+		const gfloat           near_it = mark->stuck || slit ? (gfloat) smooth ((k - 45.0) / 55.0) : 0.0f;
+		const gfloat           there = (gfloat) (slit ? -MIN (0.5 * thick, 0.02) : 0.008 - mark->depth);
+		const gfloat           close_up = slit ? 0.05f : 0.085f;
+		const gfloat           all = (gfloat) MAX (0.135, 1.55 * thick + 0.05);
+		const gfloat           wide = all + near_it * (close_up - all);
+		const gfloat           turn = 0.42f - 0.16f * (gfloat) smooth (MIN (k / 104.0, 1.0));
+		const gfloat           middle = (gfloat) (-0.5 * thick);
+		const gfloat           target[3] = { at[0], at[1] - 0.012f * (1.0f - near_it), middle + near_it * (there - middle) };
+		const gfloat           eye[3] = { at[0] + 1.45f * wide * cosf (turn), at[1] + 0.35f * wide, target[2] + 1.45f * wide * sinf (turn) };
+		g_autoptr(LrgCamera3D) camera = look (eye, target, 36.0f);
+
+		advance (range, 1.0 / 60.0);
+		draw (film->stage, range, camera, NULL, title, what, "Sawn through along the way of the bullet, which came from the left", "what is left, inside", k == 0);
+		keep_frame (film, range, 1.0 / 60.0);
+	}
+	show_bullet (range, NULL, 1.0, 1.0);
+	take_away (range, &range->splash);
+	take_away (range, &range->sawn[0]);
+	take_away (range, &range->sawn[1]);
+	for (k = 0; k < G_N_ELEMENTS (range->slug); k++)
+		take_away (range, &range->slug[k]);
+}
+
+/* The three panels of one material. */
+static void
+play_material (Film  *film,
+               Range *range,
+               guint  which,
+               gint   only)
+{
+	guint i;
+
+	for (i = 3u * which; i < 3u * which + 3u; i++)
+	{
+		g_autoptr(GError) error = NULL;
+		Range             fresh;
+
+		if (only > 0 && (guint) only != i + 1u)
+			continue;
+		play_real (film, range, i);
+		/* a panel that is whole, shot at once more */
+		if (!open_range (&fresh, &error))
+			return;
+		play_slow (film, &fresh, i, range->marks[i].dent_depth > 0.0);
+		play_after (film, &fresh, i);
+		close_range (&fresh);
 	}
 }
 
@@ -862,7 +1611,7 @@ play_walls (Film  *film,
 {
 	static const gchar *const names[N_WALLS] = { "plasterboard, 12.5 mm", "steel, 1 mm", "pine, 20 mm", "glass, 4 mm", "concrete, 60 mm" };
 	const gfloat  at[3] = { WALLS_X, EYE, WALLS_Z };
-	const gdouble tick = 1.0 / 60.0 / (3.0 * SLOWER);
+	const gdouble tick = 1.0 / 60.0 / 600.0;
 	const gdouble gap = 0.45;
 	gdouble       nose = -0.45;          /* m past the first face */
 	gdouble       watched = -0.2;        /* where the camera looks */
@@ -878,8 +1627,8 @@ play_walls (Film  *film,
 	 * film lets each wall be hit in its turn, by what the one before left. */
 	for (k = 0; k < 480; k++)
 	{
-		const gfloat  eye[3] = { WALLS_X + 1.0f, EYE + 0.16f, (gfloat) (WALLS_Z - watched + 0.42) };
-		const gfloat  target[3] = { WALLS_X, EYE - 0.04f, (gfloat) (WALLS_Z - watched - 0.06) };
+		const gfloat  eye[3] = { WALLS_X + 0.56f, EYE + 0.10f, (gfloat) (WALLS_Z - watched + 0.36) };
+		const gfloat  target[3] = { WALLS_X, EYE - 0.03f, (gfloat) (WALLS_Z - watched - 0.05) };
 		const gfloat  ear[3] = { WALLS_X + 1.2f, 1.5f, WALLS_Z - 0.9f };
 		g_autoptr(LrgCamera3D) camera = look (eye, target, 44.0f);
 		const gdouble seconds = stopped && after > 40 ? 1.0 / 60.0 : tick;
@@ -925,47 +1674,13 @@ play_walls (Film  *film,
 	}
 }
 
-/* What is left: along the row in front, and back behind it. */
-static void
-play_after (Film  *film,
-            Range *range)
-{
-	guint i;
-	guint k;
-
-	for (i = 0; i < N_PANELS; i++)
-	{
-		gfloat at[3];
-
-		aim_of (i, at);
-		fire_and_wait (range, at);
-	}
-	for (k = 0; k < 150; k++)
-		advance (range, 1.0 / 60.0);
-	for (k = 0; k < 2u * 420u; k++)
-	{
-		const gboolean behind = k >= 420u;
-		const gdouble  t = (k % 420u) / 419.0;
-		const gdouble  place = behind ? (N_PANELS - 1.0) * (1.0 - t) : (N_PANELS - 1.0) * t;
-		const guint    one = (guint) CLAMP (floor (place + 0.5), 0.0, N_PANELS - 1.0);
-		g_autoptr(LrgCamera3D) camera = look_at_panel (place, behind, 1.05);
-		g_autofree gchar *title = g_strdup_printf ("%s, %.0f mm", materials[one / 3u], millimetres[one]);
-		g_autofree gchar *what = tell (&range->marks[one], range->shot[one]);
-
-		advance (range, 1.0 / 60.0);
-		draw (film->stage, range, camera, NULL, title, what, "No material has a rule of its own: thickness, strength and speed decide",
-		      behind ? "what is left, from behind" : "what is left, from the front", k % 420u == 0);
-		keep_frame (film, range, 1.0 / 60.0);
-	}
-}
-
 static int
 make_film (const gchar *path,
            gint         part,
+           gint         panel,
            gint         width,
            gint         height)
 {
-	void (*const parts[4]) (Film *, Range *) = { play_real, play_slow, play_walls, play_after };
 	g_autofree gchar *silent = g_strconcat (path, ".pictures.mp4", NULL);
 	g_autofree gchar *heard = g_strconcat (path, ".wav", NULL);
 	g_autofree gchar *quoted = g_shell_quote (silent);
@@ -989,7 +1704,7 @@ make_film (const gchar *path,
 	film.stage = &stage;
 	film.sound = g_array_new (FALSE, FALSE, sizeof (gfloat));
 	film.pipe = popen (command, "w");
-	for (i = 0; i < G_N_ELEMENTS (parts); i++)
+	for (i = 0; i < 6; i++)
 	{
 		g_autoptr(GError) error = NULL;
 		Range             range;
@@ -1001,7 +1716,10 @@ make_film (const gchar *path,
 			g_printerr ("one-bullet: %s\n", error->message);
 			return 1;
 		}
-		parts[i] (&film, &range);
+		if (i < 5)
+			play_material (&film, &range, i, panel);
+		else
+			play_walls (&film, &range);
 		close_range (&range);
 	}
 	if (film.pipe != NULL)
@@ -1087,13 +1805,15 @@ main (int   argc,
 	g_autofree gchar         *film = NULL;
 	g_autofree gchar         *pictures = NULL;
 	gint                      part = 0;
+	gint                      panel = 0;
 	gint                      width = 1280;
 	gint                      height = 720;
 	gboolean                  window = FALSE;
 	gboolean                  license = FALSE;
 	const GOptionEntry        entries[] = {
 		{ "film", 'f', 0, G_OPTION_ARG_FILENAME, &film, "Write a film with sound (needs ffmpeg)", "FILE" },
-		{ "part", 'p', 0, G_OPTION_ARG_INT, &part, "1 real speed, 2 slowly, 3 five walls, 4 what is left (default: all)", "N" },
+		{ "part", 'p', 0, G_OPTION_ARG_INT, &part, "1 to 5 the materials, 6 five walls one behind the other (default: all)", "N" },
+		{ "panel", 'n', 0, G_OPTION_ARG_INT, &panel, "Of a film only this panel, 1 to 15", "N" },
 		{ "pictures", 'o', 0, G_OPTION_ARG_FILENAME, &pictures, "Write a picture of each panel", "DIR" },
 		{ "width", 0, 0, G_OPTION_ARG_INT, &width, "Of films and pictures (default: 1280)", "PIXELS" },
 		{ "height", 0, 0, G_OPTION_ARG_INT, &height, "Of films and pictures (default: 720)", "PIXELS" },
@@ -1127,7 +1847,7 @@ main (int   argc,
 	width = CLAMP (width, 320, 7680) / 2 * 2;
 	height = CLAMP (height, 180, 4320) / 2 * 2;
 	if (film != NULL)
-		return make_film (film, part, width, height);
+		return make_film (film, panel > 0 ? (panel - 1) / 3 + 1 : part, panel, width, height);
 	if (pictures != NULL)
 		return write_pictures (pictures, width, height);
 	return window ? run_window () : print_table ();

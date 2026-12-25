@@ -122,6 +122,21 @@ gboolean lrg_failure_component_strike (LrgFailureComponent *self,
                                        LrgFailureMark      *mark);
 
 /**
+ * lrg_failure_component_get_settings:
+ * @self: an #LrgFailureComponent
+ *
+ * What holds for it now: its own switches, factors and constants, and where it says
+ * nothing those of its level and project.  To change something set the properties of
+ * the component.
+ *
+ * Returns: (transfer none): resolved settings
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+LrgFailureSettings * lrg_failure_component_get_settings (LrgFailureComponent *self);
+
+/**
  * lrg_failure_component_get_n_pieces:
  * @self: an #LrgFailureComponent
  *

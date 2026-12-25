@@ -12,8 +12,10 @@
 #include <yaml-glib.h>
 
 #include "lrg-failure-settings-private.h"
+#include "lrg-substance-parts.h"
+#include "lrg-substance-private.h"
 
-#define N_PARTS   (5u)
+#define N_PARTS   (6u)
 #define N_FACTORS (3u)
 
 struct _LrgFailureSettings
@@ -23,6 +25,7 @@ struct _LrgFailureSettings
 	gdouble          factors[N_FACTORS];         /* 0: as above */
 	gdouble          constants[N_FAILURE_K];     /* NaN: as above */
 	guint            serial;
+	guint            stamp[5];                   /* what it was found from, for the next time */
 };
 
 G_DEFINE_FINAL_TYPE (LrgFailureSettings, lrg_failure_settings, G_TYPE_OBJECT)
@@ -40,10 +43,10 @@ static const struct
 	{ "sheet-until", 0.25, 0.0, 10.0, "thickness by calibre up to which a metal is a sheet that tears (Woodward 1978)" },
 	{ "plate-from", 0.5, 0.0, 10.0, "and from which on it is a plate that is squeezed aside; between them between (a guess)" },
 	{ "rate-most", 1000.0, 0.0, 1e9, "1/s from which on heat takes back what haste gives a sheet (a guess)" },
-	{ "wood-speed-strength", 1.5, 0.01, 100.0, "what wood bears of a bullet, by its hardness (after Koene and Broekhuis 2017)" },
+	{ "wood-speed-strength", 1.8, 0.01, 100.0, "what wood bears of a bullet, by its hardness (Sanborn et al. 2019)" },
 	{ "wood-blow", 3.0, 1.0, 100.0, "what it takes to break wood through, by what its first fibre takes (a guess)" },
-	{ "cloth-curve", 1.95, 0.01, 100.0, "of Cunniff's curve for cloth (fitted to US patent 7968475)" },
-	{ "cloth-curve-power", 0.3, 0.0, 3.0, "the same, its power" },
+	{ "cloth-curve", 1.193, 0.01, 100.0, "of Cunniff's curve for cloth (fitted to a bullet and a fragment of US patent 7968475)" },
+	{ "cloth-curve-power", 0.146, 0.0, 3.0, "the same, its power" },
 	{ "cloth-point", 0.7, 0.01, 1.0, "how much less cloth stops a point (a guess)" },
 	{ "thread-by-cloth", 2.5, 0.1, 100.0, "strength of a thread by that of its cloth, by weight: half lie along, a fifth goes in weaving (a guess)" },
 	{ "rubber-closes", 1.1, 0.0, 1.5, "how much of a hole what stretches takes back (a guess)" },
@@ -69,12 +72,53 @@ static const struct
 	{ "buckle-free", 4.0, 0.01, 100.0, "of one that lies on them" },
 	{ "dust-of-craters", 0.05, 0.0, 1.0, "of what breaks out of stone hangs in the air (a guess)" },
 	{ "dust-of-splinters", 0.02, 0.0, 1.0, "of what breaks out of wood and glass (a guess)" },
-	{ "body-hole", 0.02, 1e-3, 100.0, "m, radius of a hole that bodies fall through" }
+	{ "body-hole", 0.02, 1e-3, 100.0, "m, radius of a hole that bodies fall through" },
+	{ "wood-drag", 0.55, 0.0, 100.0, "how much of the push of what is thrown aside a bullet feels in wood (Sanborn et al. 2019)" },
+	{ "soft-drag", 1.0, 0.0, 100.0, "the same in what is soft (a guess)" },
+	{ "tumble-neck", 19.0, 0.0, 1e6, "calibres a slender pointed bullet goes nose first in gelatine (Fackler 1988: 15 cm of 7.62 mm)" },
+	{ "tumble-turn", 0.5, 0.0, 1e6, "of that way it takes to turn sideways (a guess)" },
+	{ "tumble-slender", 2.5, 0.0, 1e6, "length by calibre from which on one tumbles (a guess)" },
+	{ "petal-share", 1.0 / 3.0, 0.0, 1.0, "of the weight of petals and plugs that a bullet brings to its speed (Lambert and Jonas 1976)" },
+	{ "backed", 1.5, 1.0, 100.0, "how much more metal bears with something solid behind it (a guess)" },
+	{ "rim-share", 0.05, 0.0, 1.0, "of a hole in metal that breaks off its rim (a guess)" },
+	{ "weak-below", 14e6, 0.0, 1e12, "Pa, compressive strength below which stone is weaker than any concrete the NDRC shot at" },
+	{ "weak-strength", 6.5, 0.01, 1000.0, "what weak stone bears of a bullet, by that strength (as concrete that just stops 9 mm, UFC 4-023-07)" },
+	{ "weak-drag", 0.55, 0.0, 100.0, "how much of the push of what is thrown aside a bullet feels in it (as in wood)" },
+	{ "nose-flat", 0.72, 0.01, 100.0, "of the NDRC's rule" },
+	{ "nose-round", 0.84, 0.01, 100.0, "of the NDRC's rule" },
+	{ "nose-pointed", 1.14, 0.01, 100.0, "of the NDRC's rule" },
+	{ "through-rise", 3.19, 0.01, 1000.0, "thickness a bullet gets through by its depth, both in calibres: this times the depth" },
+	{ "through-bend", 0.718, 0.0, 1.1, "less this times its square, up to a depth of 1.35" },
+	{ "through-from", 1.32, 0.0, 1000.0, "after it this" },
+	{ "through-slope", 1.24, 0.01, 1000.0, "and this times the depth (Army Corps of Engineers 1946)" },
+	{ "scab-rise", 7.91, 0.01, 1000.0, "the same for the thickness nothing breaks off behind, up to 0.65" },
+	{ "scab-bend", 5.06, 0.0, 1000.0, "less this times its square" },
+	{ "scab-from", 2.12, 0.0, 1000.0, "after it this" },
+	{ "scab-slope", 1.36, 0.01, 1000.0, "and this times the depth" },
+	{ "slide-rubs", 0.3, 0.0, 10.0, "friction of a bullet that slides off (a guess)" },
+	{ "bounce-metal", 0.1, 0.0, 1.0, "speed that comes back, by that a bullet came with, of metal (a guess, as all of these)" },
+	{ "bounce-rubber", 0.5, 0.0, 1.0, "of what is soft" },
+	{ "bounce-wood", 0.1, 0.0, 1.0, "of wood" },
+	{ "bounce-cloth", 0.05, 0.0, 1.0, "of cloth" },
+	{ "bounce-glass", 0.6, 0.0, 1.0, "of glass that stays whole" },
+	{ "bounce-stone", 0.3, 0.0, 1.0, "of stone that stays whole" },
+	{ "bounce-broken", 0.1, 0.0, 1.0, "of glass and stone that broke" },
+	{ "blow-backed", 0.3, 0.0, 1.0, "the same after a blow on what lies on something solid" },
+	{ "blow-bent", 0.2, 0.0, 1.0, "on what stayed bent" },
+	{ "blow-whole", 0.6, 0.0, 1.0, "on what only sprang" },
+	{ "blow-stiff", 0.5, 0.0, 1.0, "on what is brittle and stayed whole" },
+	{ "blow-cracked", 0.2, 0.0, 1.0, "on what cracked" },
+	{ "chip-speed", 0.05, 0.0, 1.0, "of chips of wood and glass that jump back, by that of the bullet (a guess)" },
+	{ "stone-chip-speed", 0.03, 0.0, 1.0, "of chips of stone (a guess)" },
+	{ "drag-flat", 2.0, 0.0, 100.0, "how much of the push of what is thrown aside a flat front feels in thick metal, sand and glass (a face)" },
+	{ "drag-round", 1.0, 0.0, 100.0, "a round one (half a ball; Forrestal and Warren)" },
+	{ "drag-pointed", 0.2, 0.0, 100.0, "a pointed one (an ogive of three calibres)" },
+	{ "loose-strength", 1.0 / 3.0, 0.0, 100.0, "what sand and earth bear of a bullet, by their stiffness (cone tests, Robertson and Campanella 1983)" }
 };
 
 G_STATIC_ASSERT (G_N_ELEMENTS (constants) == N_FAILURE_K);
 
-static const gchar *const part_names[N_PARTS] = { "outcomes", "scars", "through", "splinters", "dust" };
+static const gchar *const part_names[N_PARTS] = { "outcomes", "scars", "through", "splinters", "dust", "everything" };
 static const gchar *const factor_names[N_FACTORS] = { "strength", "splinter-amount", "dust-amount" };
 
 /* no two states of any two settings have the same number: caches know them by it */
@@ -115,7 +159,8 @@ DEFINE_ENUM (lrg_failure_part_get_type, "LrgFailurePart",
              { LRG_FAILURE_PART_SCARS, "LRG_FAILURE_PART_SCARS", "scars" },
              { LRG_FAILURE_PART_THROUGH, "LRG_FAILURE_PART_THROUGH", "through" },
              { LRG_FAILURE_PART_SPLINTERS, "LRG_FAILURE_PART_SPLINTERS", "splinters" },
-             { LRG_FAILURE_PART_DUST, "LRG_FAILURE_PART_DUST", "dust" })
+             { LRG_FAILURE_PART_DUST, "LRG_FAILURE_PART_DUST", "dust" },
+             { LRG_FAILURE_PART_EVERYTHING, "LRG_FAILURE_PART_EVERYTHING", "everything" })
 
 /* ==========================================================================
  * Constants
@@ -175,7 +220,7 @@ _lrg_failure_settings_any (LrgFailureSettings *self)
 {
 	guint i;
 
-	for (i = 0; self != NULL && i < N_PARTS; i++)
+	for (i = 0; self != NULL && i < LRG_FAILURE_PART_EVERYTHING; i++)
 		if (self->parts[i] == LRG_FAILURE_SWITCH_ON)
 			return TRUE;
 	return FALSE;
@@ -327,7 +372,8 @@ _lrg_failure_settings_install (GObjectClass *klass,
 {
 	static const gchar *const about_parts[N_PARTS] = {
 		"Bullets and blows fare as the material lets them", "It keeps dents, holes, craters and cracks, and can fall to pieces",
-		"Bullets go on through it with what is left of them", "Pieces fly off, with weight", "What crumbles makes dust"
+		"Bullets go on through it with what is left of them", "Pieces fly off, with weight", "What crumbles makes dust",
+		"Things without a failure-panel3d take part when their weight3d says what they are made of"
 	};
 	static const gchar *const about_factors[N_FACTORS] = {
 		"What it bears, by what it really bears; 0: as above, else 1", "How many pieces, by the usual number; 0: as above, else 1",
@@ -350,6 +396,7 @@ lrg_failure_settings_class_init (LrgFailureSettingsClass *klass)
 {
 	GObjectClass *object_class = G_OBJECT_CLASS (klass);
 
+	_lrg_failure_settings_learn ();
 	object_class->get_property = lrg_failure_settings_get_property;
 	object_class->set_property = lrg_failure_settings_set_property;
 	_lrg_failure_settings_install (object_class, PROP_PART);
@@ -371,19 +418,18 @@ lrg_failure_settings_new (void)
 	return g_object_new (LRG_TYPE_FAILURE_SETTINGS, NULL);
 }
 
-LrgFailureSettings *
-lrg_failure_settings_new_resolved (LrgFailureSettings *thing,
-                                   LrgFailureSettings *level,
-                                   LrgFailureSettings *project)
+/* of each value the first that is said */
+static LrgFailureSettings *
+resolve (LrgFailureSettings *const *from,
+         guint                      n)
 {
-	LrgFailureSettings *const from[3] = { thing, level, project };
-	LrgFailureSettings       *out = lrg_failure_settings_new ();
-	guint                     i;
-	guint                     k;
+	LrgFailureSettings *out = lrg_failure_settings_new ();
+	guint               i;
+	guint               k;
 
 	for (i = 0; i < N_PARTS; i++)
 	{
-		for (k = 0; k < 3 && out->parts[i] == LRG_FAILURE_SWITCH_AS_ABOVE; k++)
+		for (k = 0; k < n && out->parts[i] == LRG_FAILURE_SWITCH_AS_ABOVE; k++)
 			if (from[k] != NULL)
 				out->parts[i] = from[k]->parts[i];
 		if (out->parts[i] == LRG_FAILURE_SWITCH_AS_ABOVE)
@@ -391,16 +437,196 @@ lrg_failure_settings_new_resolved (LrgFailureSettings *thing,
 	}
 	for (i = 0; i < N_FACTORS; i++)
 	{
-		for (k = 0; k < 3 && !(out->factors[i] > 0.0); k++)
+		for (k = 0; k < n && !(out->factors[i] > 0.0); k++)
 			if (from[k] != NULL)
 				out->factors[i] = from[k]->factors[i];
 		if (!(out->factors[i] > 0.0))
 			out->factors[i] = 1.0;
 	}
 	for (i = 0; i < N_FAILURE_K; i++)
-		for (k = 0; k < 3 && isnan (out->constants[i]); k++)
+		for (k = 0; k < n && isnan (out->constants[i]); k++)
 			if (from[k] != NULL)
 				out->constants[i] = from[k]->constants[i];
+	return out;
+}
+
+LrgFailureSettings *
+lrg_failure_settings_new_resolved (LrgFailureSettings *thing,
+                                   LrgFailureSettings *level,
+                                   LrgFailureSettings *project)
+{
+	LrgFailureSettings *const from[3] = { thing, level, project };
+
+	return resolve (from, 3);
+}
+
+/* ==========================================================================
+ * The switch all parts of materials share
+ * ========================================================================== */
+
+#define PART "breaking"
+
+void
+_lrg_failure_settings_learn (void)
+{
+	static const gchar *const meanings[N_PARTS] = {
+		"1: bullets and blows fare as the material lets them", "1: things keep dents, holes, craters and cracks", "1: bullets go on through",
+		"1: pieces fly off", "1: what crumbles makes dust", "1: all things take part whose weight3d says what they are made of"
+	};
+	static gsize once = 0;
+	guint        i;
+
+	if (!g_once_init_enter (&once))
+		return;
+	for (i = 0; i < N_PARTS; i++)
+		lrg_substance_part_register_setting (PART, part_names[i], NULL, 1.0, meanings[i]);
+	lrg_substance_part_register_setting (PART, factor_names[1], NULL, 1.0, "how many pieces, by the usual number");
+	lrg_substance_part_register_setting (PART, factor_names[2], NULL, 1.0, "how much dust, by the real amount");
+	for (i = 0; i < N_FAILURE_K; i++)
+		lrg_substance_part_register_setting (PART, constants[i].name, NULL, constants[i].value, constants[i].meaning);
+	g_once_init_leave (&once, 1);
+}
+
+/* What the settings of the part say at @thing and not at those above it, @above; NULL is
+ * the game, and @is_top that there is nobody above that. */
+static LrgFailureSettings *
+said_at (GObject  *thing,
+         GObject  *above,
+         gboolean  is_top)
+{
+	LrgFailureSettings *out = lrg_failure_settings_new ();
+	guint               i;
+
+	for (i = 0; i < N_PARTS; i++)
+	{
+		const gboolean own = lrg_substance_part_get_setting (thing, PART, part_names[i]) >= 0.5;
+		const gboolean other = is_top || lrg_substance_part_get_setting (above, PART, part_names[i]) >= 0.5;
+
+		if (own != other)
+			out->parts[i] = own ? LRG_FAILURE_SWITCH_ON : LRG_FAILURE_SWITCH_OFF;
+	}
+	for (i = 0; i < N_FACTORS; i++)
+	{
+		/* its factor is how strong things are */
+		const gdouble own = i == 0 ? lrg_substance_part_get_factor (thing, PART) : lrg_substance_part_get_setting (thing, PART, factor_names[i]);
+		const gdouble other = is_top ? 1.0 : i == 0 ? lrg_substance_part_get_factor (above, PART) : lrg_substance_part_get_setting (above, PART, factor_names[i]);
+
+		if (own != other && own >= 0.0 && own <= 1000.0)
+			out->factors[i] = MAX (own, 1e-6);
+	}
+	for (i = 0; i < N_FAILURE_K; i++)
+	{
+		const gdouble own = lrg_substance_part_get_setting (thing, PART, constants[i].name);
+		const gdouble other = is_top ? constants[i].value : lrg_substance_part_get_setting (above, PART, constants[i].name);
+
+		if (own != other && own >= constants[i].low && own <= constants[i].high)
+			out->constants[i] = own;
+	}
+	return out;
+}
+
+/* what a world and what is above it say, the same for all in it */
+typedef struct
+{
+	guint               generation;
+	LrgFailureSettings *level;
+	LrgFailureSettings *game;
+} Above;
+
+static void
+above_free (gpointer data)
+{
+	g_clear_object (&((Above *) data)->level);
+	g_clear_object (&((Above *) data)->game);
+	g_free (data);
+}
+
+/* The five and "everything" are finer choices beneath the one switch: with it off nothing is
+ * on, with it on all that nobody says no to. */
+static LrgFailureSettings *
+beneath (LrgFailureSettings *const *from,
+         guint                      n,
+         gboolean                   on)
+{
+	LrgFailureSettings *out = resolve (from, n);
+	guint               i;
+	guint               k;
+
+	for (i = 0; i < N_PARTS; i++)
+	{
+		gboolean said = FALSE;
+
+		for (k = 0; k < n && !said; k++)
+			said = from[k] != NULL && from[k]->parts[i] != LRG_FAILURE_SWITCH_AS_ABOVE;
+		if (!on)
+			out->parts[i] = LRG_FAILURE_SWITCH_OFF;
+		else if (!said)
+			out->parts[i] = LRG_FAILURE_SWITCH_ON;
+	}
+	return out;
+}
+
+static Above *
+above_of (LrgWorld3D *world)
+{
+	Above      *above = g_object_get_data (G_OBJECT (world), "lrg-failure-above");
+	const guint generation = lrg_substance_parts_get_generation ();
+
+	if (above != NULL && above->generation == generation)
+		return above;
+	above = g_new0 (Above, 1);
+	above->generation = generation;
+	above->level = said_at (G_OBJECT (world), NULL, FALSE);
+	above->game = said_at (NULL, NULL, TRUE);
+	g_object_set_data_full (G_OBJECT (world), "lrg-failure-above", above, above_free);
+	return above;
+}
+
+LrgFailureSettings *
+_lrg_failure_settings_find_world (LrgWorld3D *world)
+{
+	Above                    *above = above_of (world);
+	LrgFailureSettings *const from[4] = { lrg_failure_settings_get_level (world), above->level, lrg_failure_settings_get_project (world), above->game };
+
+	return beneath (from, 4, lrg_substance_part_is_on (G_OBJECT (world), PART));
+}
+
+LrgFailureSettings *
+_lrg_failure_settings_find (LrgEntity3D        *entity,
+                            LrgFailureSettings *own,
+                            LrgFailureSettings *before)
+{
+	LrgWorld3D                   *world = entity != NULL ? lrg_entity3d_get_world (entity) : NULL;
+	LrgFailureSettings           *level = world != NULL ? lrg_failure_settings_get_level (world) : NULL;
+	LrgFailureSettings           *project = world != NULL ? lrg_failure_settings_get_project (world) : NULL;
+	g_autoptr(LrgFailureSettings) here = NULL;
+	Above                        *above = NULL;
+	LrgFailureSettings           *out;
+	guint                         stamp[5];
+
+	stamp[0] = _lrg_failure_settings_serial (own);
+	stamp[1] = _lrg_failure_settings_serial (level);
+	stamp[2] = _lrg_failure_settings_serial (project);
+	stamp[3] = lrg_substance_parts_get_generation ();
+	stamp[4] = world != NULL ? 1u : 0u;
+	if (before != NULL && memcmp (stamp, before->stamp, sizeof stamp) == 0)
+		return g_object_ref (before);
+	if (world != NULL)
+	{
+		LrgEntity3D *it;
+
+		above = above_of (world);
+		/* nearly no thing says anything of its own */
+		for (it = entity; it != NULL && here == NULL; it = lrg_entity3d_get_parent (it))
+			if (lrg_substance_parts_peek (G_OBJECT (it)) != NULL || _lrg_substance_parts_get_of_file (G_OBJECT (it)) != NULL)
+				here = said_at (G_OBJECT (entity), G_OBJECT (world), FALSE);
+	}
+	{
+		LrgFailureSettings *const from[6] = { own, here, level, above != NULL ? above->level : NULL, project, above != NULL ? above->game : NULL };
+
+		out = beneath (from, 6, lrg_substance_part_is_on (entity != NULL ? G_OBJECT (entity) : NULL, PART));
+	}
+	memcpy (out->stamp, stamp, sizeof stamp);
 	return out;
 }
 
@@ -436,7 +662,7 @@ lrg_failure_settings_set_all (LrgFailureSettings *self,
 {
 	guint i;
 
-	for (i = 0; i < N_PARTS; i++)
+	for (i = 0; i < LRG_FAILURE_PART_EVERYTHING; i++)
 		lrg_failure_settings_set_switch (self, (LrgFailurePart) i, state);
 }
 

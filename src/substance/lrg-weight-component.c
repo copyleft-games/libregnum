@@ -14,6 +14,7 @@
 #include <string.h>
 
 #include "lrg-weight-component.h"
+#include "lrg-failure-settings-private.h"
 #include "lrg-filling-private.h"
 #include "lrg-substance-bridge.h"
 #include "lrg-touch.h"
@@ -70,6 +71,7 @@ struct _LrgWeightComponent
 	gboolean           has_joins;
 	gfloat             joins[3];
 	gchar             *save_id;
+	LrgFailureSettings *breaking;     /* what was said of it when it was asked last */
 };
 
 static void lrg_weight_component_saveable_init (LrgSaveableInterface *iface);
@@ -498,6 +500,7 @@ client_pre_step (GObject          *client,
 	(void) dt;
 	if (entity == NULL)
 		return;
+	_lrg_failure_component_take_part (entity, &self->breaking);
 	rules = rules_of (self);
 	body = (LrgRigidBodyComponent *) lrg_entity3d_get_component (entity, LRG_TYPE_RIGID_BODY_COMPONENT);
 	id = body != NULL && lrg_component_get_enabled (LRG_COMPONENT (self)) ? lrg_rigid_body_component_get_body_id (body) : LRG_PHYSICS_NO_BODY;
@@ -957,6 +960,7 @@ lrg_weight_component_finalize (GObject *object)
 	g_free (self->made_of);
 	g_free (self->filling);
 	g_free (self->save_id);
+	g_clear_object (&self->breaking);
 	G_OBJECT_CLASS (lrg_weight_component_parent_class)->finalize (object);
 }
 

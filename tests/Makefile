@@ -227,6 +227,8 @@ TEST_SOURCES := \
 	test-failure-sheet.c \
 	test-failure-library.c \
 	test-failure-settings.c \
+	test-failure-shapes.c \
+	test-failure-net.c \
 	test-ocean-sea.c \
 	test-ocean-patch.c \
 	test-ocean-surf.c \
