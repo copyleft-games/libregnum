@@ -248,6 +248,23 @@ test_heaps (void)
 	compare_books (&before, &after, 1e-7);
 }
 
+/* As large as the property of a vessel lets it be, with its open top. */
+static void
+test_widest (void)
+{
+	g_autoptr(LrgBond) bond = lrg_bond_new ();
+	const gfloat       at[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat       up[3] = { 0.0f, 1.0f, 0.0f };
+	LrgBondWay         way;
+	guint              vessel = lrg_bond_add_vessel (bond, at, 1e6, 1.0, NULL);
+
+	g_assert_cmpuint (vessel, !=, 0);
+	lrg_bond_way_init (&way, vessel, up, 0, up, 0.1f, 0.0f);
+	way.area = 1e6f;
+	g_assert_cmpuint (lrg_bond_add_way (bond, &way, FALSE), !=, 0);
+	lrg_bond_step (bond, 1.0 / 60.0);
+}
+
 int
 main (int    argc,
       char **argv)
@@ -263,5 +280,6 @@ main (int    argc,
 	}
 	g_test_add_func ("/bond/extreme/place-changes", test_place_changes);
 	g_test_add_func ("/bond/extreme/heaps", test_heaps);
+	g_test_add_func ("/bond/extreme/widest", test_widest);
 	return g_test_run ();
 }

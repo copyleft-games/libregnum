@@ -521,7 +521,7 @@ runs the tests that have some.  Do not edit between the two marks.
 | A tenth of oil in drops of 3 mm creams at | Richardson and Zaki 1954 | 5.068 | 4.135 | -0.93 | 1.8 | cm/s |
 | Heat after alcohol lay on water | first law | 15.27 | 15.27 | +0 | 0.00015 | kJ |
 | Heat after water fell through alcohol | first law | 20.13 | 20.13 | +0 | 0.0002 | kJ |
-| Warm honey on cold for 120 s, furthest off | error function, 40 K apart | 0 | 0.1176 | +0.12 | 1.5 | K |
+| Warm honey on cold for 60 s, furthest off | error function, 40 K apart | 0 | 0.2827 | +0.28 | 1.5 | K |
 | 2 cm of water of 80 °C for a minute in air, 500 W/(m² K) | Newton's law of cooling | 335 | 335.5 | +0.46 | 1.8 | K |
 | Chocolate of 40 °C without the heat it takes to set, at | 16.85 °C, by its heats | 290 | 290 | +0 | 0.2 | K |
 | Silt of 60 µm, in 8 s its middle sinks | Ferguson and Church 2004 | 19.92 | 18.68 | -1.2 | 4 | mm |

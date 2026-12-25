@@ -22,6 +22,7 @@
 #include "lrg-world3d-renderer-private.h"
 #include "../core/lrg-math3d.h"
 #include "../ecs/lrg-component.h"
+#include "components/lrg-light-component.h"
 #include "../graphics/lrg-camera.h"
 #include "../graphics/lrg-camera3d.h"
 #include "../lrg-log.h"
@@ -2549,9 +2550,10 @@ collect_render_visit (LrgEntity3D *entity,
 /*
  * light_look:
  *
- * A light of a component is on while its entity takes part.  Nobody tells it
- * when that changes, least of all by an entity further up, so it is looked at
- * when lights are asked for.
+ * The light of an LrgLightComponent is on while its entity takes part.  Nobody
+ * tells it when that changes, least of all by an entity further up, so it is
+ * looked at when lights are asked for.  Lights that a game registered itself,
+ * also for a component of its own, are as it said.
  */
 static const LrgLight3DDesc *
 light_look (LrgWorld3D *self,
@@ -2561,7 +2563,7 @@ light_look (LrgWorld3D *self,
 	LrgEntity3D *entity;
 
 	light = (LrgLight3DDesc *)g_ptr_array_index (self->lights, index);
-	if (light->source == NULL || !LRG_IS_COMPONENT (light->source))
+	if (light->source == NULL || !LRG_IS_LIGHT_COMPONENT (light->source))
 		return light;
 	entity = lrg_component_get_entity (LRG_COMPONENT (light->source));
 	light->enabled = lrg_component_get_enabled (LRG_COMPONENT (light->source)) &&

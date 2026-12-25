@@ -945,7 +945,7 @@ main (int   argc,
 {
 	static const struct { const gchar *name; GTestDataFunc func; } both[] = {
 		{ "rest", test_rest }, { "column", test_column }, { "wave", test_wave }, { "slide", test_slide }, { "thrown", test_thrown }, { "cup", test_cup }, { "honey", test_honey }, { "oil", test_oil },
-		{ "drop", test_drop }, { "handover", test_handover }, 
+		{ "drop", test_drop }, { "handover", test_handover },
 		{ "crate/light", test_crate_light }, { "crate/wood", test_crate_wood }, { "crate/stone", test_crate_stone },
 		{ "push", test_push }, { "wind", test_wind }, { "open", test_open },
 		{ "thin", test_thin }, { "full", test_full }, { "harbour", test_harbour }

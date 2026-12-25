@@ -408,6 +408,21 @@ test_brought_flow (void)
 	g_assert_cmpfloat (totals.temperature, >, 329.0);
 }
 
+/* A name that is written wrong in a level is told, not poured as water in silence. */
+static void
+test_wrong_names (void)
+{
+	g_autoptr(LrgLiquidSourceComponent) source = lrg_liquid_source_component_new (0.0f, 0.1f);
+
+	g_test_expect_message (NULL, G_LOG_LEVEL_WARNING, "*no liquid 'petroll'*");
+	g_object_set (source, "liquid", "petroll", NULL);
+	g_test_expect_message (NULL, G_LOG_LEVEL_WARNING, "*no matter 'mudd'*");
+	g_object_set (source, "matter", "mudd", NULL);
+	g_test_assert_expected_messages ();
+	g_object_set (source, "liquid", "oil", "matter", "mud", NULL);
+	g_object_set (source, "liquid", "", "matter", NULL, NULL);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -421,5 +436,6 @@ main (int   argc,
 	g_test_add_func ("/liquid/level/tank", test_tank);
 	g_test_add_func ("/liquid/level/brought", test_brought);
 	g_test_add_func ("/liquid/level/brought-flow", test_brought_flow);
+	g_test_add_func ("/liquid/level/wrong-names", test_wrong_names);
 	return g_test_run ();
 }
