@@ -354,7 +354,7 @@ runs the tests that have some.  Do not edit between the two marks.
 | Weir of 4 m, 1 m³/s, head | critical flow | 0.2781 | 0.277 | -0.001 | 0.02 | m |
 | Tank empties through 0.25 m² in | 0.61 A sqrt (2 g h) | 66.05 | 73 | +6.9 | 7.9 | s |
 | Honey on a slope of 1 in 10, depth | Nusselt's film | 48.53 | 48.66 | +0.12 | 4.9 | mm |
-| Crate in a closed pool, draft | Archimedes | 0.4007 | 0.4013 | +0.00057 | 0.01 | m |
+| Crate in a closed pool, draft | Archimedes | 0.4007 | 0.401 | +0.00026 | 0.01 | m |
 | Wind of 20 m/s tilts a pool by | stress / (rho g h) | 0.04248 | 0.04219 | -0.00029 | 0.0042 | mm/m |
 | Raft of 100 kg/m³, 0.4 m high, draft | Archimedes | 0.04007 | 0.03955 | -0.00052 | 0.001 | m |
 | Raft of 300 kg/m³, 0.4 m high, draft | Archimedes | 0.1202 | 0.1197 | -0.00054 | 0.001 | m |
@@ -598,16 +598,16 @@ runs the tests that have some.  Do not edit between the two marks.
 | What | Source | Expected | Measured | Error | Allowed | Unit |
 |-+-+-+-+-+-+-|
 | A closed pool of 9 m² rises by a crate of 250 kg that floats | Archimedes | 27.83 | 27.88 | +0.048 | 0.6 | mm |
-| The same by a block of 0.5 m³ that the game lets down | Archimedes | 55.56 | 55.56 | +0.0036 | 0.6 | mm |
+| The same by a block of 0.5 m³ that the game lets down | Archimedes | 55.56 | 55.56 | +0.0037 | 0.6 | mm |
 | The same by a static block that is put there | Archimedes | 55.56 | 55.55 | -0.0062 | 0.6 | mm |
 | The same by a wall that comes down into the middle of the water | Archimedes | 55.56 | 55.55 | -0.0089 | 0.6 | mm |
 | By one that dips in to 80 cm over the ground | Archimedes | 25 | 25.03 | +0.03 | 0.6 | mm |
 | By one that is let down to the ground | Archimedes | 55.56 | 55.53 | -0.027 | 0.6 | mm |
-| The same by an empty tank that is shut | Archimedes | 55.56 | 55.56 | -0.0003 | 0.6 | mm |
+| The same by an empty tank that is shut | Archimedes | 55.56 | 55.56 | -0.0004 | 0.6 | mm |
 | The same by the air of a diving bell | Archimedes | 51.86 | 51.6 | -0.26 | 0.6 | mm |
-| Wave of a block 1 m long that sinks into 1 m of water at 0.1 m/s | long waves, Stoker 1957 | 15.78 | 16.26 | +0.49 | 2.6 | mm |
-| Wave of a block 1 m long that sinks into 1 m of water at 0.3 m/s | long waves, Stoker 1957 | 46.3 | 48.37 | +2.1 | 5.6 | mm |
-| Wave of a block 1 m long that sinks into 1 m of water at 0.6 m/s | long waves, Stoker 1957 | 89.82 | 86.64 | -3.2 | 10 | mm |
+| Wave of a block 1 m long that sinks into 1 m of water at 0.1 m/s | long waves, Stoker 1957 | 15.78 | 16.3 | +0.53 | 2.6 | mm |
+| Wave of a block 1 m long that sinks into 1 m of water at 0.3 m/s | long waves, Stoker 1957 | 46.3 | 48.63 | +2.3 | 5.6 | mm |
+| Wave of a block 1 m long that sinks into 1 m of water at 0.6 m/s | long waves, Stoker 1957 | 89.82 | 87.62 | -2.2 | 10 | mm |
 | What 100 litres push over the rim of a basin with 1 cm to spare | Archimedes | 60 | 60 | +0 | 0.01 | l |
 | What a block of 100 litres makes run over from a tank that is full to its lip | Archimedes | 100 | 100 | -0.0011 | 0.5 | l |
 | A box of particles rises by a block of 4 litres | Archimedes | 25 | 25.02 | +0.024 | 2.5 | mm |
@@ -691,8 +691,8 @@ runs the tests that have some.  Do not edit between the two marks.
 | Pump of 4 l/s takes out in a minute | its curve, 40 bar | 246.5 | 245.9 | -0.59 | 6 | kg |
 | Crate in a dry cabin 50 m down falls in 0.3 s | g t² / 2 | 0.4415 | 0.4634 | +0.022 | 0.05 | m |
 | 10 mm of steel keep out at 1 kHz, straight on | mass law, 20 lg (f m) - 42.3 | 55.6 | 55.52 | -0.075 | 0.2 | dB |
-| House of 3.84 m³ sinks in a harbour of 64 m²: the level rises by | Archimedes, volume over area | 60 | 59.64 | -0.36 | 4 | mm |
-| What leaked into it is missing in the harbour | volume is kept | 0.6252 | 0.6253 | +0.00015 | 0.024 | m³ |
+| House of 3.84 m³ sinks in a harbour of 64 m²: the level rises by | Archimedes, volume over area | 60 | 59.5 | -0.5 | 4 | mm |
+| What leaked into it is missing in the harbour | volume is kept | 0.6649 | 0.6654 | +0.00042 | 0.025 | m³ |
 | Lift the boat gains from 10 to 120 m: heavier water, less of it | Archimedes, density and squeezed volume | 73.28 | 73.28 | +0.0001 | 2 | N |
 | String of 2 m whose ends come 1 mm nearer hangs down | a flat arc, sqrt (3 l d / 8) | 27.39 | 27.39 | +0 | 0.001 | mm |
 
