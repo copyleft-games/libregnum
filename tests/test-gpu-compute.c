@@ -388,7 +388,7 @@ test_window_again (void)
 	LrgGpuTexture3D               *textures[N_OF_EACH];
 	LrgGpuReadback                *later;
 	guint                          new_buffers[N_OF_EACH * 4];
-	guint                          new_programs[N_OF_EACH * 2];
+	Shader                         new_programs[N_OF_EACH * 2];
 	Texture2D                      new_textures[N_OF_EACH * 4];
 	Image                          image;
 	guint8                       (*is_buffer) (guint id);
@@ -439,7 +439,7 @@ test_window_again (void)
 	for (i = 0; i < G_N_ELEMENTS (new_buffers); i++)
 		new_buffers[i] = rlLoadVertexBuffer (NULL, 64, TRUE);
 	for (i = 0; i < G_N_ELEMENTS (new_programs); i++)
-		new_programs[i] = LoadShaderFromMemory (NULL, "#version 330\nout vec4 c;\nvoid main () { c = vec4 (0.5); }\n").id;
+		new_programs[i] = LoadShaderFromMemory (NULL, "#version 330\nout vec4 c;\nvoid main () { c = vec4 (0.5); }\n");
 	UnloadImage (image);
 
 	g_assert_cmpuint (lrg_gpu_buffer_get_gl_id (buffers[0]), ==, 0);
@@ -465,7 +465,10 @@ test_window_again (void)
 	for (i = 0; i < G_N_ELEMENTS (new_buffers); i++)
 		g_assert_true (is_buffer (new_buffers[i]));
 	for (i = 0; i < G_N_ELEMENTS (new_programs); i++)
-		g_assert_true (is_program (new_programs[i]));
+	{
+		g_assert_true (is_program (new_programs[i].id));
+		UnloadShader (new_programs[i]);
+	}
 
 	/* and one made here computes */
 	g_clear_object (&c);
