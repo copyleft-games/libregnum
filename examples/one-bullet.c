@@ -1089,7 +1089,8 @@ saw (const LrgMeshData *mesh,
 				{
 					memcpy (kept[n_kept], p + 3u * a, 12);
 					memcpy (kept[n_kept] + 3, m + 3u * a, 12);
-					memcpy (kept[n_kept] + 6, uv + 2u * a, 8);
+					kept[n_kept][6] = uv != NULL ? uv[2u * a] : 0.0f;
+					kept[n_kept][7] = uv != NULL ? uv[2u * a + 1u] : 0.0f;
 					kept[n_kept][8] = light != NULL ? light[4u * a] : 1.0f;
 					n_kept++;
 				}
@@ -1100,8 +1101,8 @@ saw (const LrgMeshData *mesh,
 
 					for (c = 0; c < 8; c++)
 					{
-						const gfloat va = c < 3 ? p[3u * a + c] : c < 6 ? m[3u * a + c - 3u] : uv[2u * a + c - 6u];
-						const gfloat vb = c < 3 ? p[3u * b + c] : c < 6 ? m[3u * b + c - 3u] : uv[2u * b + c - 6u];
+						const gfloat va = c < 3 ? p[3u * a + c] : c < 6 ? m[3u * a + c - 3u] : uv != NULL ? uv[2u * a + c - 6u] : 0.0f;
+						const gfloat vb = c < 3 ? p[3u * b + c] : c < 6 ? m[3u * b + c - 3u] : uv != NULL ? uv[2u * b + c - 6u] : 0.0f;
 
 						kept[n_kept][c] = va + s * (vb - va);
 					}
@@ -1303,9 +1304,9 @@ saw_bullet (Range                *range,
 		const gfloat           place[3] = { at[0] + 0.0002f + 0.0002f * (gfloat) i, at[1], (gfloat) (-mark->depth + less) };
 
 		if (i == 0)
-			lrg_material_set_base_color (look, 0.72f, 0.36f, 0.16f, 1.0f);
+			lrg_material_set_base_color (look, 0.86f, 0.40f, 0.14f, 1.0f);
 		else
-			lrg_material_set_base_color (look, 0.17f, 0.18f, 0.21f, 1.0f);
+			lrg_material_set_base_color (look, 0.62f, 0.64f, 0.68f, 1.0f);
 		lrg_material_set_metallic (look, 0.1f);
 		lrg_material_set_roughness (look, 0.5f);
 		if (i == 0)
@@ -1546,11 +1547,15 @@ play_after (Film  *film,
 	take_away (range, &range->splash);
 	if (mark->stuck)
 		saw_bullet (range, mark, at);
-	for (k = 0; k < 105; k++)
+	/* where a bullet is stuck the camera goes there */
+	for (k = 0; k < (mark->stuck ? 165u : 105u); k++)
 	{
-		const gfloat           wide = (gfloat) MAX (0.135, 1.55 * thick + 0.05);
-		const gfloat           turn = 0.42f - 0.16f * (gfloat) smooth (k / 104.0);
-		const gfloat           target[3] = { at[0], at[1] - 0.012f, (gfloat) (-0.5 * thick) };
+		const gfloat           near_it = mark->stuck ? (gfloat) smooth ((k - 45.0) / 55.0) : 0.0f;
+		const gfloat           all = (gfloat) MAX (0.135, 1.55 * thick + 0.05);
+		const gfloat           wide = all + near_it * (0.085f - all);
+		const gfloat           turn = 0.42f - 0.16f * (gfloat) smooth (MIN (k / 104.0, 1.0));
+		const gfloat           middle = (gfloat) (-0.5 * thick);
+		const gfloat           target[3] = { at[0], at[1] - 0.012f * (1.0f - near_it), middle + near_it * ((gfloat) (0.008 - mark->depth) - middle) };
 		const gfloat           eye[3] = { at[0] + 1.45f * wide * cosf (turn), at[1] + 0.35f * wide, target[2] + 1.45f * wide * sinf (turn) };
 		g_autoptr(LrgCamera3D) camera = look (eye, target, 36.0f);
 
