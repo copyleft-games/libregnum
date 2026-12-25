@@ -270,8 +270,14 @@ _lrg_failure_way_bend (const LrgFailureCase *about,
 		}
 		if (mark->through)
 		{
-			mark->speed_out = sqrt (2.0 * MAX (energy - mark->cost, 0.0) / MAX (load->mass + mark->back_mass, 1e-12));
-			mark->back_speed = mark->speed_out;
+			/* It is slowed by what it takes along, as in a blow of dough.  A shard
+			 * hangs at the edge and swings: pushed at its tip a triangle is a sixth
+			 * as heavy (its inertia about its base is M L^2 / 6). */
+			const gdouble share = mark->way == LRG_FAILURE_WAY_SHATTER ? 1.0 / 6.0 : 1.0;
+			const gdouble left = sqrt (2.0 * MAX (energy - mark->cost, 0.0) / MAX (load->mass, 1e-12));
+
+			mark->speed_out = left * load->mass / MAX (load->mass + share * mark->back_mass, 1e-12);
+			mark->back_speed = sqrt (share) * mark->speed_out;
 		}
 		else
 			come_back (about, mark, 0.2);

@@ -683,8 +683,10 @@ way_star (const LrgFailureCase *about,
 		return FALSE;
 	ratio = 1.0 + 2.0 * softness (load, MIN (front_pressure (load), stuff.compressive)) * MIN (about->path / load->diameter, 1.0);
 	/* broken glass still has to be crushed out of the way: half of what it bears
-	 * whole (Osnes et al. 2021 find 283 J for 11.4 mm of it and 6.1 mm of core) */
-	mark->cost = 0.5 * stuff.compressive * face (load) * ratio * about->path;
+	 * whole (Osnes et al. 2021 find 283 J for 11.4 mm of it and a 7.62 mm bullet).  It
+	 * gives way before a soft bullet has flattened: some 20 mm of laminated glass
+	 * stop 9 mm, not a third of that. */
+	mark->cost = 0.5 * stuff.compressive * face (load) * about->path;
 	mark->limit = sqrt (2.0 * mark->cost / MAX (load->mass, 1e-12));
 	mark->cracks = _lrg_failure_count_cracks (&stuff, thick, load->speed);
 	/* cracks run as long as the plate is still being pushed */
