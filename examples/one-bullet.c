@@ -1497,6 +1497,8 @@ play_after (Film  *film,
 	g_autofree gchar     *title = g_strdup_printf ("%s, %.0f mm", materials[i / 3u], millimetres[i]);
 	g_autofree gchar     *what = tell (mark, range->shot[i]);
 	g_autofree gchar     *others = published (i);
+	/* a hole that closed again but for a millimetre is seen from near by only */
+	const gboolean        slit = mark->through && mark->open_radius < 0.002;
 	gfloat                at[3];
 	guint                 k;
 
@@ -1512,7 +1514,7 @@ play_after (Film  *film,
 		light_low (range, i, at);
 	for (k = 0; k < 100; k++)
 	{
-		const gdouble          away = 0.46 - 0.20 * smooth (k / 60.0);
+		const gdouble          away = 0.46 - (slit ? 0.37 : 0.20) * smooth (k / 60.0);
 		g_autoptr(LrgCamera3D) left = stand_at (i, at, FALSE, away);
 		g_autoptr(LrgCamera3D) right = stand_at (i, at, TRUE, away);
 
@@ -1551,14 +1553,16 @@ play_after (Film  *film,
 	if (mark->stuck)
 		saw_bullet (range, mark, at);
 	/* where a bullet is stuck the camera goes there */
-	for (k = 0; k < (mark->stuck ? 165u : 105u); k++)
+	for (k = 0; k < (mark->stuck || slit ? 165u : 105u); k++)
 	{
-		const gfloat           near_it = mark->stuck ? (gfloat) smooth ((k - 45.0) / 55.0) : 0.0f;
+		const gfloat           near_it = mark->stuck || slit ? (gfloat) smooth ((k - 45.0) / 55.0) : 0.0f;
+		const gfloat           there = (gfloat) (slit ? -MIN (0.5 * thick, 0.02) : 0.008 - mark->depth);
+		const gfloat           close_up = slit ? 0.05f : 0.085f;
 		const gfloat           all = (gfloat) MAX (0.135, 1.55 * thick + 0.05);
-		const gfloat           wide = all + near_it * (0.085f - all);
+		const gfloat           wide = all + near_it * (close_up - all);
 		const gfloat           turn = 0.42f - 0.16f * (gfloat) smooth (MIN (k / 104.0, 1.0));
 		const gfloat           middle = (gfloat) (-0.5 * thick);
-		const gfloat           target[3] = { at[0], at[1] - 0.012f * (1.0f - near_it), middle + near_it * ((gfloat) (0.008 - mark->depth) - middle) };
+		const gfloat           target[3] = { at[0], at[1] - 0.012f * (1.0f - near_it), middle + near_it * (there - middle) };
 		const gfloat           eye[3] = { at[0] + 1.45f * wide * cosf (turn), at[1] + 0.35f * wide, target[2] + 1.45f * wide * sinf (turn) };
 		g_autoptr(LrgCamera3D) camera = look (eye, target, 36.0f);
 
