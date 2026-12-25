@@ -515,6 +515,27 @@ test_weight_panel (EditorAppFixture *f,
 		if (((LrgWeightLine *) g_ptr_array_index (lrg_editor_weight_panel_get_lines (weight), i))->kind == LRG_WEIGHT_LINE_WARNING)
 			warnings++;
 	g_assert_cmpuint (warnings, >, 0);
+	/* the same from code, and a panel of one's own knows it at once */
+	{
+		g_autoptr(LrgProject) project = lrg_project_open (f->project, &error);
+		g_autoptr(LrgProject) same = lrg_project_new (f->project, "Demo");
+		LrgEditorWeightPanel *other = g_object_ref_sink (lrg_editor_weight_panel_new (f->app));
+		g_autofree gchar     *says = lrg_project_get_material_parts (project);
+		g_autofree gchar     *nothing = lrg_project_get_material_parts (same);
+		g_autofree gchar     *now = NULL;
+
+		g_assert_cmpstr (says, ==, "weight: on, friction: off");
+		g_assert_cmpstr (nothing, ==, "");
+		g_assert_true (lrg_project_set_material_parts (same, "decay: 10", &error));
+		g_assert_no_error (error);
+		now = lrg_project_get_material_parts (same);
+		g_assert_cmpstr (now, ==, "decay: 10");
+		g_assert_false (lrg_project_set_material_parts (same, "{ weight: ", &error));
+		g_assert_nonnull (error);
+		g_clear_error (&error);
+		g_assert_cmpint (lrg_editor_weight_panel_get_switch (other, "friction", TRUE), ==, LRG_SUBSTANCE_SWITCH_OFF);
+		g_object_unref (other);
+	}
 	for (i = 0; i < 2; i++)
 		g_assert_true (lrg_editor_weight_panel_set_switch (weight, i == 0 ? "weight" : "friction", TRUE, LRG_SUBSTANCE_SWITCH_UNSAID, &error));
 	g_clear_pointer (&text, g_free);

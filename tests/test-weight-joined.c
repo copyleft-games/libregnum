@@ -853,6 +853,71 @@ test_splash (void)
 	}
 }
 
+/* The same made in code: no level file, no names. */
+static void
+test_code (void)
+{
+	g_autoptr(LrgWorld3D) world = lrg_world3d_new ();
+	LrgShelfComponent    *shelf = lrg_shelf_component_new ();
+	LrgVehicleComponent  *truck = lrg_vehicle_component_new ();
+	LrgRagdollComponent  *doll = lrg_ragdoll_component_new ();
+	LrgComponent         *all[3] = { LRG_COMPONENT (shelf), LRG_COMPONENT (truck), LRG_COMPONENT (doll) };
+	LrgEntity3D          *things[3];
+	const gfloat          at[3][3] = { { 0, 1, 0 }, { 10, 1, 0 }, { 20, 1, 0 } };
+	gdouble               sum = 0.0;
+	guint                 i;
+
+	lrg_world3d_ensure_physics (world);
+	lrg_substance_parts_set (lrg_substance_parts_ensure (G_OBJECT (world)), "weight", LRG_SUBSTANCE_SWITCH_ON);
+	for (i = 0; i < 3; i++)
+	{
+		things[i] = lrg_entity3d_new ();
+		lrg_entity3d_set_position (things[i], at[i]);
+		if (i < 2)
+		{
+			g_autoptr(LrgColliderComponent3D) shape = g_object_new (LRG_TYPE_COLLIDER_COMPONENT3D, "half-extent-x", 0.6f, "half-extent-y", 0.009f, "half-extent-z", 0.12f, NULL);
+			g_autoptr(LrgRigidBodyComponent)  body = lrg_rigid_body_component_new (i == 0 ? LRG_DYNAMICS_BODY_STATIC : LRG_DYNAMICS_BODY_KINEMATIC);
+			g_autoptr(LrgWeightComponent)     weight = lrg_weight_component_new ("pine");
+
+			lrg_entity3d_add_component (things[i], LRG_COMPONENT (shape));
+			lrg_entity3d_add_component (things[i], LRG_COMPONENT (body));
+			lrg_entity3d_add_component (things[i], LRG_COMPONENT (weight));
+		}
+		lrg_entity3d_add_component (things[i], all[i]);
+		g_object_unref (all[i]);
+		lrg_world3d_add_entity (world, things[i]);
+	}
+	/* neither an asset nor a skeleton was named, and it says so */
+	g_test_expect_message ("Libregnum-World3D", G_LOG_LEVEL_WARNING, "*there is no skeleton*");
+	for (i = 0; i < 30; i++)
+		lrg_world3d_step (world, STEP);
+	g_test_assert_expected_messages ();
+	g_assert_cmpfloat (lrg_shelf_component_get_strain (shelf), <, 0.05);
+	g_assert_nonnull (lrg_vehicle_component_get_vehicle (truck));
+	near (lrg_vehicle_component_get_load (truck), 0.0, 0.0);
+	g_assert_null (lrg_ragdoll_component_get_ragdoll (doll));
+	/* somebody breaks it over their knee, off its middle, and only once */
+	g_assert_true (lrg_shelf_component_break (shelf, 0.7));
+	g_assert_false (lrg_shelf_component_break (shelf, 0.7));
+	g_assert_true (lrg_shelf_component_is_broken (shelf));
+	for (i = 0; i < 3; i++)
+		lrg_world3d_step (world, STEP);
+	{
+		g_autoptr(GPtrArray) all_bodies = lrg_world3d_find_with_component (world, LRG_TYPE_RIGID_BODY_COMPONENT);
+
+		for (i = 0; i < all_bodies->len; i++)
+		{
+			LrgRigidBodyComponent *body = (LrgRigidBodyComponent *) lrg_entity3d_get_component (g_ptr_array_index (all_bodies, i), LRG_TYPE_RIGID_BODY_COMPONENT);
+
+			if (lrg_rigid_body_component_get_body_kind (body) == LRG_DYNAMICS_BODY_DYNAMIC)
+				sum += lrg_dynamics_world_get_mass (lrg_world3d_get_physics (world), lrg_rigid_body_component_get_body_id (body));
+		}
+	}
+	near (sum, ask ("pine", "density") * 1.2 * 0.018 * 0.24, 1e-3);
+	for (i = 0; i < 3; i++)
+		g_object_unref (things[i]);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -868,5 +933,6 @@ main (int   argc,
 	g_test_add_func ("/weight-joined/person", test_person);
 	g_test_add_func ("/weight-joined/rope", test_rope);
 	g_test_add_func ("/weight-joined/splash", test_splash);
+	g_test_add_func ("/weight-joined/code", test_code);
 	return g_test_run ();
 }
