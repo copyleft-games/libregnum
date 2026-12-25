@@ -88,6 +88,7 @@
 #include "../liquid/lrg-liquid-component.h"
 #include "../liquid/lrg-liquid-renderer.h"
 #include "../liquid/lrg-liquid-bubbles-component.h"
+#include "../substance/lrg-surface-drops-component.h"
 #include "../bond/lrg-bond-component.h"
 #include "../depth/lrg-hull-component.h"
 #include "../depth/lrg-hull-mount-component.h"
@@ -603,6 +604,7 @@ static const LrgRegistryBuiltin builtin_catalog[] = {
     { "liquid3d",                  lrg_liquid_component_get_type },
     { "liquid-source3d",           lrg_liquid_source_component_get_type },
     { "liquid-particles3d",        lrg_liquid_particles_component_get_type },
+    { "surface-drops3d",           lrg_surface_drops_component_get_type },
     { "liquid-bubbles3d",          lrg_liquid_bubbles_component_get_type },
     { "bond3d",                    lrg_bond_component_get_type },
     { "vessel3d",                  lrg_vessel_component_get_type },

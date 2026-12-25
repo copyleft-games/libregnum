@@ -1,0 +1,39 @@
+# cabin.rlevel - examples/surface-drops.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A corner of a cabin without weight.
+type: level
+name: drops-cabin
+default_view: 3d
+environment:
+  sky: {source: equirect, path: day.backdrop.yaml}
+  ibl: {enabled: true, resolution: 512}
+  ambient: {color: [0.42, 0.45, 0.50], intensity: 1.0}
+  render_quality: {level: photoreal, exposure_compensation: 0.0, dynamic_resolution: false}
+nodes:
+  - name: Sun
+    guid: d5000000-0000-4000-8000-000000000300
+    transform: {rotation: [-0.75, -0.6, 0]}
+    visual: {kind: light, params: {light_type: directional, cast_shadows: true, intensity: 1.0}}
+  - name: Camera
+    guid: d5000000-0000-4000-8000-000000000301
+    transform: {location: [0.0, 0.05, 0.75], rotation: [0, 0, 0]}
+    visual: {kind: camera, params: {fov: 38, near: 0.02}}
+  - name: Back
+    guid: d5000000-0000-4000-8000-000000000302
+    transform: {location: [0, 0, -0.55]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.44, 0.50, 0.56, 1.0], roughness: 0.6}, params: {size_x: 3, size_y: 2, size_z: 0.05}}
+  - name: Panel
+    guid: d5000000-0000-4000-8000-000000000303
+    transform: {location: [-0.33, 0, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.86, 0.87, 0.86, 1.0], roughness: 0.35}, params: {size_x: 0.04, size_y: 0.56, size_z: 0.40}}
+  - name: Seam
+    guid: d5000000-0000-4000-8000-000000000304
+    transform: {location: [-0.33, 0.295, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.20, 0.22, 0.25, 1.0], roughness: 0.5}, params: {size_x: 0.05, size_y: 0.03, size_z: 0.42}}
+  - name: Ring
+    guid: d5000000-0000-4000-8000-000000000306
+    transform: {location: [0.22, -0.155, 0]}
+    visual: {kind: primitive, primitive: cylinder, material: {color: [0.90, 0.90, 0.88, 1.0], roughness: 0.5}, params: {radius: 0.10, height: 0.07}}

@@ -76,8 +76,8 @@ typedef struct
 	gfloat r1[4];     /* ... radius or half x */
 	gfloat r2[4];     /* ... half height or half y */
 	gfloat c[4];      /* middle ... half z */
-	gfloat v[4];
-	gfloat w[4];
+	gfloat v[4];      /* ... cosine of the advancing angle */
+	gfloat w[4];      /* ... and of the receding one */
 	gfloat o[4];      /* the point @v is of */
 } Part;
 
@@ -95,6 +95,7 @@ typedef struct
 	gfloat  to[7];         /* ... and at the end of the next advance */
 	guint   number;        /* no other ever has it */
 	gdouble push[6];       /* what the liquid gave it: Ns, and Nms round its origin */
+	gfloat  wets[2];       /* cosines of its advancing and receding angle */
 } Collider;
 
 /* What the card was asked for, and which collider each part was then. */
@@ -210,10 +211,16 @@ struct _LrgLiquidParticles
 	gboolean        thick;         /* the last step had friction to solve */
 	gboolean        told;          /* that the card cannot do it */
 
+	/* how liquid wets what is solid, once somebody has said so */
+	gboolean        clings;
+	gfloat          wall_wets[2];  /* cosines, of the advancing and the receding angle, of the walls */
+	gfloat         *holds;         /* a node: of a solid one the cosine there now, else 0 */
+
 	/* graphics card */
 	LrgGpuCompute  *compute;
-	LrgGpuProgram  *programs[14];
+	LrgGpuProgram  *programs[15];
 	LrgGpuBuffer   *buffers[12];
+	LrgGpuBuffer   *held;          /* @holds */
 	LrgGpuBuffer   *news;
 	GArray         *fresh;
 	GQueue          reports;       /* Report */
@@ -259,6 +266,7 @@ enum
 	PROGRAM_THICK,
 	PROGRAM_GATHER,
 	PROGRAM_GATHER_MIX,      /* once liquids part */
+	PROGRAM_CLING,           /* once something is wetted */
 	N_PROGRAMS
 };
 
@@ -447,6 +455,8 @@ place_parts (LrgLiquidParticles *self,
 					self->reach[3 + k] = MAX (self->reach[3 + k], (gint) ceilf ((part->c[k] + r - self->origin[k]) / self->dx) + 1);
 				}
 			}
+			part->v[3] = c->wets[0];
+			part->w[3] = c->wets[1];
 			part->r0[3] = (gfloat) piece->kind;
 			part->r1[3] = piece->size[0];
 			part->r2[3] = piece->size[1];
@@ -781,9 +791,30 @@ static const gfloat bell[REACH + 1] = { 70.0f / 256.0f, 56.0f / 256.0f, 28.0f / 
  * for what particles in a ball lose to it. */
 #define PULL (1.79f)
 
+/* What thin liquid counts for, less than that surface has: where liquid clings, a
+ * layer half a cell thick has to know of itself, or it stays where it was
+ * splashed and nothing draws it together. */
+#define THIN (0.8f)
+
+static inline gfloat
+inside_of (gfloat   filled,
+           gboolean clings)
+{
+	const gfloat f = CLAMP (0.5f + EDGE * (filled - 0.5f), 0.0f, 1.0f);
+
+	return clings ? MAX (f, MIN (THIN * filled, 1.0f)) : f;
+}
+
 /* Particles in cells emptier than this are not held by the pressure of the
  * liquid beside them, and are drawn to it. */
 #define LOOSE (0.3f)
+
+static inline gfloat
+loose_of (gfloat   filled,
+          gboolean clings)
+{
+	return clings ? CLAMP ((0.5f - filled) / 0.1f, 0.0f, 1.0f) : MAX (1.0f - filled / LOOSE, 0.0f);
+}
 
 /* The mouth a point is in, or before: there thick liquid goes as fast as it is
  * pushed, and holds what hangs from it. */
@@ -921,6 +952,16 @@ faces (guint    first,
 		blend[1] = s[6] > 0.0f ? s[7] / s[6] : 1.0f;
 		blend[2] = s[6] > 0.0f && !job->slip ? expf (s[8] / s[6]) : 0.0f;
 		blend[3] = hard ? 1.0f : 0.0f;
+		if (self->clings)
+		{
+			const gfloat wets[2] = { mine >= 0 ? self->parts[mine].v[3] : self->wall_wets[0], mine >= 0 ? self->parts[mine].w[3] : self->wall_wets[1] };
+
+			/* between the two it is what keeps the edge where it is */
+			if (hard || x == 0 || y == 0 || z == 0 || x == self->n[0] - 1 || y == self->n[1] - 1 || z == self->n[2] - 1)
+				self->holds[i] = CLAMP (self->holds[i] != 0.0f ? self->holds[i] : 0.5f * (wets[0] + wets[1]), wets[0], wets[1]);
+			else
+				self->holds[i] = 0.0f;
+		}
 	}
 }
 
@@ -1071,13 +1112,15 @@ cohere (guint    first,
 			const gint   j = (i + k * step[a]) * 4;
 
 			if (pos[a] + k < 0 || pos[a] + k >= self->n[a])
-				s += w * WET;
+				/* beyond a side of the box it is as in the last cell before */
+				s += w * (self->clings ? 0.5f + 0.5f * self->holds[i + ((pos[a] + k < 0 ? 0 : self->n[a] - 1) - pos[a]) * step[a]] : WET);
 			else if (pos[a] + k < self->busy[a] || pos[a] + k >= self->busy[3 + a])
 				continue;
 			else if (a > 0)
 				s += w * self->spare[j + a];
 			else
-				s += w * (self->cell[j + 2] < 0.5f ? WET : CLAMP (0.5f + EDGE * (self->spare[j] - 0.5f), 0.0f, 1.0f));
+				s += w * (self->cell[j + 2] < 0.5f ? (self->clings ? 0.5f + 0.5f * self->holds[j / 4] : WET) :
+				          inside_of (self->spare[j], self->clings));
 		}
 		if (a < 2)
 			self->spare[i * 4 + a + 1] = s;
@@ -1102,6 +1145,233 @@ skin_at (const LrgLiquidParticles *self,
 	const gfloat share = drop > 1e-3f ? CLAMP (here / drop, 0.0f, 1.0f) : 1.0f;
 
 	return self->blend[i * 4] + share * (self->blend[j * 4] - self->blend[i * 4]);
+}
+
+/* An edge that is held: where the liquid comes on over a solid cell the angle
+ * there gets larger, where it goes back smaller, until it is that at which the
+ * edge moves.  What an eighth of a cell of way makes of it holds against as much
+ * as the difference of the two angles bears, without creeping. */
+#define STIFF (8.0f)
+#define FULL  (0.8f)       /* where the speed at an edge is taken: further out it is that of loose particles */
+
+static void
+hold (guint    first,
+      guint    last,
+      guint    worker,
+      gpointer data)
+{
+	Job                *job = data;
+	LrgLiquidParticles *self = job->self;
+	const gint          step[3] = { 1, self->n[0] + 1, (self->n[0] + 1) * (self->n[1] + 1) };
+	gint                x;
+	gint                y;
+	gint                z;
+
+	last = MIN (last, (guint) MAX (self->n[2] - self->busy[2], 0));
+	NODE_LOOP (self->n[0], self->n[1])
+	{
+		const gint     i = at (self, x, y, z);
+		const gint     c[3] = { x, y, z };
+		const gboolean open = self->cell[i * 4 + 2] >= 0.5f;
+		gfloat         wets[2] = { self->wall_wets[0], self->wall_wets[1] };
+		gint           part = -1;
+		gfloat         rate = 0.0f;
+		gfloat         weight = 0.0f;
+		gfloat         v[3] = { 0.0f, 0.0f, 0.0f };
+		gint           k;
+		gint           a;
+
+		if (open && x > 0 && y > 0 && z > 0 && x < self->n[0] - 1 && y < self->n[1] - 1 && z < self->n[2] - 1)
+			continue;
+		if (!open && is_near (self, c))
+			part = part_at (self, x, y, z);
+		if (part >= 0)
+		{
+			const gfloat w[3] = { self->origin[0] + ((gfloat) x + 0.5f) * self->dx, self->origin[1] + ((gfloat) y + 0.5f) * self->dx,
+				                  self->origin[2] + ((gfloat) z + 0.5f) * self->dx };
+
+			wets[0] = self->parts[part].v[3];
+			wets[1] = self->parts[part].w[3];
+			part_velocity (&self->parts[part], w, v);
+		}
+		if (wets[1] - wets[0] < 1e-4f)
+			continue;
+		for (k = 0; k < 6; k++)
+		{
+			const gint b = k >> 1;
+			gint       j = open ? i : k & 1 ? i + step[b] : i - step[b];
+			gint       p[3] = { x, y, z };
+			gfloat     slope[3] = { 0.0f, 0.0f, 0.0f };
+			gfloat     steep;
+			gint       round;
+
+			/* a cell of liquid at a side of the box, or one beside a solid one */
+			if ((k & 1 ? c[b] + 1 >= self->n[b] : c[b] == 0) != open || self->cell[j * 4 + 2] < 0.5f)
+				continue;
+			p[b] += open ? 0 : k & 1 ? 1 : -1;
+			/* how the liquid thins out along the wall, over as many cells as
+			 * the pull reaches */
+			for (a = 0; a < 3; a++)
+			{
+				gfloat low = self->blend[j * 4 + 2];
+				gfloat high = low;
+				gint   m;
+
+				for (m = 1; m <= 2 && a != b && p[a] - m >= 0 && self->cell[(j - m * step[a]) * 4 + 2] > 0.5f; m++)
+					low = self->blend[(j - m * step[a]) * 4 + 2];
+				for (m = 1; m <= 2 && a != b && p[a] + m < self->n[a] && self->cell[(j + m * step[a]) * 4 + 2] > 0.5f; m++)
+					high = self->blend[(j + m * step[a]) * 4 + 2];
+				slope[a] = 0.25f * (MIN (high, 1.0f) - MIN (low, 1.0f));
+			}
+			steep = sqrtf (slope[0] * slope[0] + slope[1] * slope[1] + slope[2] * slope[2]);
+			if (steep < 0.05f)
+				continue;
+			/* inwards, to where it is liquid */
+			for (round = 0; round < 4 && self->blend[j * 4 + 2] < FULL; round++)
+			{
+				gint best = -1;
+				gint up = 0;
+
+				for (a = 0; a < 3; a++)
+					if (a != b && (best < 0 || fabsf (slope[a]) > fabsf (slope[best])))
+						best = a;
+				for (a = 0; a < 3; a++)
+					if (a != b && a != best && fabsf (slope[a]) > 0.5f * fabsf (slope[best]) && round % 2 == 1)
+						best = a;
+				up = slope[best] > 0.0f ? 1 : -1;
+				if (p[best] + up < 0 || p[best] + up >= self->n[best] || self->cell[(j + up * step[best]) * 4 + 2] < 0.5f)
+					break;
+				p[best] += up;
+				j += up * step[best];
+			}
+			if (self->blend[j * 4 + 2] < 0.5f)
+				continue;
+			for (a = 0; a < 3; a++)
+				rate -= slope[a] / steep * (0.5f * (self->u[j * 4 + a] + self->u[(j + step[a]) * 4 + a]) - v[a]);
+			weight += 1.0f;
+		}
+		if (weight <= 0.0f)
+			self->holds[i] += 0.1f * (0.5f * (wets[0] + wets[1]) - self->holds[i]);
+		else
+			self->holds[i] -= STIFF * (wets[1] - wets[0]) * rate / weight * job->dt / self->dx;
+		self->holds[i] = CLAMP (self->holds[i], wets[0], wets[1]);
+	}
+}
+
+/* The friction in the wedge there, 3 eta l / theta for each metre of edge and
+ * m/s (de Gennes 1985), l being 11; four times that, or the unrest of the
+ * particles would walk an edge along that should be held. */
+static gfloat
+edge_drag (const LrgLiquidParticles *self,
+           gfloat                    dt)
+{
+	const LrgLiquid *l = self->liquids[0];
+
+	return 4.0f * 3.0f * 11.0f * l->viscosity / (l->density * self->dx * self->dx) * dt;
+}
+
+/* How much of its speed along the wall a cell at an edge loses in a step, 0 to
+ * 1. */
+static gfloat
+edge_at (const LrgLiquidParticles *self,
+         const gint               *c,
+         gint                      i,
+         gint                      along,
+         gfloat                    drag,
+         gfloat                   *out_speed)
+{
+	const gint   step[3] = { 1, self->n[0] + 1, (self->n[0] + 1) * (self->n[1] + 1) };
+	const gfloat here = self->blend[i * 4 + 2];
+	gint         k;
+
+	if (self->cell[i * 4 + 2] < 0.5f || here < 0.02f)
+		return 0.0f;
+	for (k = 0; k < 6; k++)
+	{
+		const gint b = k >> 1;
+		gfloat     thin = 0.0f;
+		gint       a;
+
+		if (b == along || !shut (self, k & 1 ? i + step[b] : i, b))
+			continue;
+		for (a = 0; a < 3; a++)
+		{
+			if (a == b)
+				continue;
+			if (c[a] > 0 && self->cell[(i - step[a]) * 4 + 2] > 0.5f)
+				thin = MAX (thin, fabsf (MIN (self->blend[(i - step[a]) * 4 + 2], 1.0f) - MIN (here, 1.0f)));
+			if (c[a] + 1 < self->n[a] && self->cell[(i + step[a]) * 4 + 2] > 0.5f)
+				thin = MAX (thin, fabsf (MIN (self->blend[(i + step[a]) * 4 + 2], 1.0f) - MIN (here, 1.0f)));
+		}
+		if (thin < 0.12f)
+			continue;
+		*out_speed = 0.0f;
+		{
+			const gint o[3] = { c[0] + (b == 0 ? (k & 1 ? 1 : -1) : 0), c[1] + (b == 1 ? (k & 1 ? 1 : -1) : 0),
+				                c[2] + (b == 2 ? (k & 1 ? 1 : -1) : 0) };
+
+			if (is_near (self, o))
+			{
+				const gint part = part_at (self, o[0], o[1], o[2]);
+
+				if (part >= 0)
+				{
+					const gfloat w[3] = { self->origin[0] + ((gfloat) o[0] + 0.5f) * self->dx, self->origin[1] + ((gfloat) o[1] + 0.5f) * self->dx,
+						                  self->origin[2] + ((gfloat) o[2] + 0.5f) * self->dx };
+					gfloat       v[3];
+
+					part_velocity (&self->parts[part], w, v);
+					*out_speed = v[along];
+				}
+			}
+		}
+		return 1.0f - expf (-drag);
+	}
+	return 0.0f;
+}
+
+static void
+rub_edges (guint    first,
+           guint    last,
+           guint    worker,
+           gpointer data)
+{
+	Job                *job = data;
+	LrgLiquidParticles *self = job->self;
+	const gint          step[3] = { 1, self->n[0] + 1, (self->n[0] + 1) * (self->n[1] + 1) };
+	const gfloat        drag = edge_drag (self, job->dt);
+	gint                x;
+	gint                y;
+	gint                z;
+
+	last = MIN (last, (guint) MAX (self->n[2] - self->busy[2], 0));
+	NODE_LOOP (self->n[0], self->n[1])
+	{
+		const gint c[3] = { x, y, z };
+		const gint i = at (self, x, y, z);
+		gint       a;
+
+		for (a = 0; a < 3; a++)
+		{
+			gint   o[3] = { x, y, z };
+			gfloat to = 0.0f;
+			gfloat other = 0.0f;
+			gfloat lose;
+			gfloat more;
+
+			if (shut (self, i, a) || c[a] == 0)
+				continue;
+			o[a]--;
+			lose = edge_at (self, c, i, a, drag, &to);
+			more = edge_at (self, o, i - step[a], a, drag, &other);
+			if (more > lose)
+			{
+				lose = more;
+				to = other;
+			}
+			self->u[i * 4 + a] += lose * (to - self->u[i * 4 + a]);
+		}
+	}
 }
 
 static void
@@ -1295,7 +1565,7 @@ project (guint    first,
 				v[a] -= ((pull ? skin_at (self, j, i) : 0.0f) - there) /
 				        (self->blend[j * 4 + 1] * _lrg_liquid_share_of (self->blend[j * 4 + 2], self->blend[i * 4 + 2]));
 			else if (pull && c[2] == 1.0f && o[2] == 1.0f && ((gint) v[3] & VALID (a)))
-				v[a] -= MAX (1.0f - 0.5f * (self->blend[i * 4 + 2] + self->blend[j * 4 + 2]) / LOOSE, 0.0f) * 2.0f /
+				v[a] -= loose_of (0.5f * (self->blend[i * 4 + 2] + self->blend[j * 4 + 2]), self->clings) * 2.0f /
 				        (self->blend[i * 4 + 1] + self->blend[j * 4 + 1]) * (self->blend[i * 4] - self->blend[j * 4]);
 		}
 	}
@@ -2145,6 +2415,8 @@ step_cpu (LrgLiquidParticles *self,
 	_lrg_worker_team_run (self->team, layers, grain, settle, &job);
 	for (job.along = 0; job.along < 3 && job.tension > 0.0f; job.along++)
 		_lrg_worker_team_run (self->team, layers, grain, cohere, &job);
+	if (self->clings && job.slip)
+		_lrg_worker_team_run (self->team, layers, grain, rub_edges, &job);
 	_lrg_worker_team_run (self->team, layers, grain, source, &job);
 	for (i = 0; i < self->iterations && !job.exact; i++)
 		for (job.color = 0; job.color < 2; job.color++)
@@ -2159,6 +2431,8 @@ step_cpu (LrgLiquidParticles *self,
 		job.to = i & 1 ? self->spare : self->u;
 		_lrg_worker_team_run (self->team, layers, grain, spread, &job);
 	}
+	if (self->clings)
+		_lrg_worker_team_run (self->team, layers, grain, hold, &job);
 	/* the way there also makes room where it is too tight, which the velocity
 	 * does not keep, or still water would never be still */
 	job.second = TRUE;
@@ -2196,6 +2470,7 @@ drop_gpu (LrgLiquidParticles *self)
 	for (i = 0; i < N_BUFFERS; i++)
 		g_clear_object (&self->buffers[i]);
 	g_clear_object (&self->news);
+	g_clear_object (&self->held);
 	g_queue_clear_full (&self->reports, report_free);
 	g_queue_clear_full (&self->sights, g_object_unref);
 	g_clear_pointer (&self->viscous, _lrg_liquid_viscous_free);
@@ -2424,6 +2699,41 @@ make_parting (LrgLiquidParticles *self)
 	       make_program (self, PROGRAM_GATHER_MIX, "liquid gather and part", gather_glsl, defines, NULL);
 }
 
+static gboolean
+make_clinging (LrgLiquidParticles *self)
+{
+	g_autoptr(GError) problem = NULL;
+
+	if (self->held != NULL)
+		return TRUE;
+	if (self->programs[PROGRAM_CLING] == NULL && !make_program (self, PROGRAM_CLING, "liquid cling", cling_glsl, NULL, &problem))
+	{
+		g_warning ("LrgLiquidParticles: nothing clings on the graphics card: %s", problem->message);
+		return FALSE;
+	}
+	self->held = lrg_gpu_buffer_new (self->compute, sizeof (gfloat) * (gsize) self->nodes, NULL, NULL);
+	if (self->held != NULL)
+		lrg_gpu_buffer_clear (self->held);
+	return self->held != NULL;
+}
+
+/* What the processor does in faces(), rub_edges() and hold(). */
+static void
+cling_gpu (LrgLiquidParticles *self,
+           gint                what,
+           gfloat              dt)
+{
+	LrgGpuProgram *p = self->programs[PROGRAM_CLING];
+	const gfloat   numbers[4] = { self->wall_wets[0], self->wall_wets[1], STIFF * dt / self->dx, 1.0f - expf (-edge_drag (self, dt)) };
+
+	set_parts (self, p);
+	lrg_gpu_program_set_int (p, "what", what);
+	lrg_gpu_program_set_floats (p, "numbers", numbers, 4);
+	lrg_gpu_buffer_bind (self->held, 1);
+	lrg_gpu_buffer_bind (self->buffers[BUFFER_PARTS], 5);
+	run_grid (self, PROGRAM_CLING);
+}
+
 /* The card's programs for what there is by now: to make them takes most of a
  * second, which is to go by while a level loads, not in the first step. */
 static void
@@ -2439,6 +2749,8 @@ get_ready (LrgLiquidParticles *self)
 		make_parting (self);
 	if (self->mix != NULL)
 		_lrg_liquid_mix_get_ready (self->mix);
+	if (self->clings)
+		(void) make_clinging (self);
 }
 
 static void
@@ -2451,6 +2763,7 @@ step_gpu (LrgLiquidParticles *self,
 	guint          gather = PROGRAM_GATHER;
 	Job            job;
 	gboolean       yields = FALSE;     /* some liquid is as thick as it flows */
+	gboolean       clings;
 	guint          i;
 	const guint    rounds = MAX (self->iterations >> self->strain, MIN (self->iterations, LEAST_ROUNDS));
 
@@ -2534,7 +2847,12 @@ step_gpu (LrgLiquidParticles *self,
 	lrg_gpu_program_set_float (self->programs[PROGRAM_TYPES], "raw", job.tension > 0.0f ? 0.0f : 0.9f);
 	run_grid (self, PROGRAM_TYPES);
 	lrg_gpu_program_set_int (self->programs[PROGRAM_TYPES], "late", 0);
+	clings = self->clings && job.tension > 0.0f && make_clinging (self);
+	if (clings)
+		cling_gpu (self, 0, dt);
 	p = self->programs[PROGRAM_COHERE];
+	lrg_gpu_program_set_int (p, "clings", clings ? 1 : 0);
+	lrg_gpu_program_set_int (self->programs[PROGRAM_PROJECT], "clings", clings ? 1 : 0);
 	lrg_gpu_program_set_float (p, "tension", job.tension * PULL / self->dx);
 	lrg_gpu_program_set_floats (p, "pulls", pulls, 4);
 	lrg_gpu_program_set_int (p, "phases", drift != NULL ? 2 : 1);
@@ -2546,6 +2864,10 @@ step_gpu (LrgLiquidParticles *self,
 		lrg_gpu_program_set_int (p, "along", (gint) job.along);
 		run_grid (self, PROGRAM_COHERE);
 	}
+	if (clings && job.slip)
+		cling_gpu (self, 1, dt);
+	if (clings)
+		lrg_gpu_buffer_bind (self->buffers[1], 1);
 	lrg_gpu_program_set_int (self->programs[PROGRAM_PREPARE], "pull", job.tension > 0.0f ? 1 : 0);
 	lrg_gpu_program_set_int (self->programs[PROGRAM_PROJECT], "pull", job.tension > 0.0f ? 1 : 0);
 	p = self->programs[PROGRAM_SOURCE];
@@ -2565,6 +2887,11 @@ step_gpu (LrgLiquidParticles *self,
 	}
 	lrg_gpu_buffer_bind (self->buffers[BUFFER_U], 2);
 	lrg_gpu_buffer_bind (self->buffers[BUFFER_SPARE], 7);
+	if (clings)
+	{
+		cling_gpu (self, 2, dt);
+		lrg_gpu_buffer_bind (self->buffers[1], 1);
+	}
 	lrg_gpu_program_set_int (self->programs[PROGRAM_SOURCE], "second", 1);
 	run_grid (self, PROGRAM_SOURCE);
 	if (!job.exact)
@@ -3578,6 +3905,7 @@ lrg_liquid_particles_finalize (GObject *object)
 	g_free (self->cell);
 	g_free (self->blend);
 	g_free (self->spare);
+	g_free (self->holds);
 	g_free (self->order);
 	g_free (self->columns);
 	g_free (self->work);
@@ -4378,6 +4706,30 @@ lrg_liquid_particles_take_push (LrgLiquidParticles *self,
 	}
 	memset (c->push, 0, sizeof c->push);
 	return any;
+}
+
+void
+lrg_liquid_particles_set_wetting (LrgLiquidParticles *self,
+                                  guint               collider,
+                                  gdouble             advancing,
+                                  gdouble             receding)
+{
+	gfloat wets[2];
+
+	g_return_if_fail (LRG_IS_LIQUID_PARTICLES (self));
+	advancing = isfinite (advancing) ? CLAMP (advancing, 0.0, 180.0) : 90.0;
+	receding = isfinite (receding) ? CLAMP (receding, 0.0, advancing) : advancing;
+	wets[0] = (gfloat) cos (advancing * G_PI / 180.0);
+	wets[1] = (gfloat) cos (receding * G_PI / 180.0);
+	if (collider == G_MAXUINT)
+		memcpy (self->wall_wets, wets, sizeof wets);
+	else if (collider < self->colliders->len)
+		memcpy (((Collider *) g_ptr_array_index (self->colliders, collider))->wets, wets, sizeof wets);
+	else
+		return;
+	self->clings = TRUE;
+	if (self->holds == NULL && self->backend == LRG_AIR_BACKEND_CPU)
+		self->holds = g_new0 (gfloat, self->nodes);
 }
 
 void

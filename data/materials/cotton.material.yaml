@@ -13,7 +13,7 @@ burning-heat: 14.5 MJ/kg
 char-share: 0.066
 emissivity: 0.77
 water-capacity: 1.15
-water-uptake: 0.3 kg/(m2 s^1/2)
+water-uptake: 1.1 kg/(m2 s^1/2)
 water-angle: 36 degrees
 water-angle-spread: 36 degrees
 color: "#e8e4da"
@@ -27,5 +27,6 @@ sources:
   "Nitayaphat, Wongpreedee and Jintakosol, Sustainable water-resistant cotton fabrics coated with a chitosan/wax composite, 35.65 for the bare cloth": water-angle
   "guess: fibres of 1540 kg/m3 leave this much air; full of water": porosity, water-capacity
   "guess: 20 % stronger when wet, as is said of cotton": tensile-strength
-  "guess: it soaks in, nothing runs back": water-angle-spread, water-uptake
+  "intechopen.com/chapters/80660 table 3, scoured woven cotton: water climbs 3.0 cm along the warp in the first 5 minutes; times what it holds in a cubic metre": water-uptake
+  "guess: it soaks in, nothing runs back": water-angle-spread
   guess: strain-at-break, color

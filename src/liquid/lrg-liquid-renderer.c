@@ -25,7 +25,7 @@
 #include "../air/lrg-air-share-private.h"
 #include "../physics/lrg-dynamics-private.h"
 #include "../core/lrg-math3d.h"
-#include "../graphics/lrg-depth-prepass-private.h"
+#include "../graphics/lrg-scene-copy-private.h"
 #include "../graphics/lrg-glsl-private.h"
 #include "../graphics/lrg-light-set-private.h"
 #include "../lighting/lrg-environment-glsl-private.h"
@@ -33,9 +33,7 @@
 #include "../world3d/lrg-world3d.h"
 #include "../world3d/lrg-world3d-renderer.h"
 
-#define GL_COLOR_BIT        (0x00004000)
 #define GL_FRAMEBUFFER_BIND (0x8D40)
-#define GL_TEXTURE_2D_ENUM  (0x0DE1)
 
 static const gchar ball_vs[] =
 	LRG_GLSL_HEADER
@@ -421,11 +419,7 @@ struct _LrgLiquidRenderer
 	Target   sprays;
 	Target   tints;          /* made when there are several colours, */
 	Target   heats;          /* or something is hot */
-	guint    scene_fbo;
-	guint    scene;
-	guint    scene_depth;    /* of scene_fbo, in the format of the picture */
-	guint    depth_format;   /* 0: the driver's choice */
-	gboolean depth_told;     /* logged that there is no depth */
+	SceneCopy scene;
 	gboolean drawn;          /* the targets hold this frame's liquid */
 };
 
@@ -475,11 +469,7 @@ drop_targets (LrgLiquidRenderer *self)
 	target_free (&self->sprays);
 	target_free (&self->tints);
 	target_free (&self->heats);
-	if (self->scene_fbo != 0)
-		rlUnloadFramebuffer (self->scene_fbo);
-	if (self->scene != 0)
-		rlUnloadTexture (self->scene);
-	self->scene_fbo = self->scene = self->scene_depth = 0;
+	_lrg_scene_copy_free (&self->scene);
 	self->w = self->h = 0;
 	self->drawn = FALSE;
 }
@@ -487,12 +477,11 @@ drop_targets (LrgLiquidRenderer *self)
 static gboolean
 ensure_targets (LrgLiquidRenderer *self,
                 gint               w,
-                gint               h,
-                guint              depth_format)
+                gint               h)
 {
 	guint active;
 
-	if (self->w == w && self->h == h && self->depth_format == depth_format)
+	if (self->w == w && self->h == h)
 		return TRUE;
 	drop_targets (self);
 	active = rlGetActiveFramebuffer ();
@@ -505,16 +494,6 @@ ensure_targets (LrgLiquidRenderer *self,
 		rlBindFramebuffer (GL_FRAMEBUFFER_BIND, active);
 		return FALSE;
 	}
-	self->scene_fbo = rlLoadFramebuffer ();
-	self->scene = rlLoadTexture (NULL, w, h, RL_PIXELFORMAT_UNCOMPRESSED_R16G16B16A16, 1);
-	rlTextureParameters (self->scene, RL_TEXTURE_WRAP_S, RL_TEXTURE_WRAP_CLAMP);
-	rlTextureParameters (self->scene, RL_TEXTURE_WRAP_T, RL_TEXTURE_WRAP_CLAMP);
-	rlTextureParameters (self->scene, RL_TEXTURE_MIN_FILTER, RL_TEXTURE_FILTER_LINEAR);
-	rlTextureParameters (self->scene, RL_TEXTURE_MAG_FILTER, RL_TEXTURE_FILTER_LINEAR);
-	rlFramebufferAttach (self->scene_fbo, self->scene, RL_ATTACHMENT_COLOR_CHANNEL0, RL_ATTACHMENT_TEXTURE2D, 0);
-	self->scene_depth = _lrg_depth_texture_new (depth_format, w, h);
-	rlFramebufferAttach (self->scene_fbo, self->scene_depth, RL_ATTACHMENT_DEPTH, RL_ATTACHMENT_TEXTURE2D, 0);
-	self->depth_format = depth_format;
 	rlBindFramebuffer (GL_FRAMEBUFFER_BIND, active);
 	self->w = w;
 	self->h = h;
@@ -566,47 +545,6 @@ set_texture (Shader       shader,
 	rlEnableTexture (texture);
 	rlSetUniform (GetShaderLocation (shader, name), &unit, RL_SHADER_UNIFORM_SAMPLER2D, 1);
 	rlActiveTextureSlot (0);
-}
-
-typedef void (*CopyTexSubImage2DFn) (guint target, gint level, gint xoffset, gint yoffset, gint x, gint y, gint w, gint h);
-typedef guint (*GetErrorFn) (void);
-
-/* The picture so far, colour and depth, from @source.  OpenGL ES can only blit
- * depth, into the same format; a desktop driver may convert what cannot be
- * blitted.  Where both fail nothing is in front of the liquid. */
-static void
-take_scene (LrgLiquidRenderer *self,
-            guint              source)
-{
-	CopyTexSubImage2DFn copy = (CopyTexSubImage2DFn) rlGetProcAddress ("glCopyTexSubImage2D");
-	GetErrorFn          get_error = (GetErrorFn) rlGetProcAddress ("glGetError");
-	gboolean            done;
-	guint               i;
-
-	rlEnableFramebuffer (self->scene_fbo);
-	rlEnableDepthMask ();
-	rlClearScreenBuffers ();
-	rlBindFramebuffer (RL_READ_FRAMEBUFFER, source);
-	rlBindFramebuffer (RL_DRAW_FRAMEBUFFER, self->scene_fbo);
-	rlBlitFramebuffer (0, 0, self->w, self->h, 0, 0, self->w, self->h, GL_COLOR_BIT);
-	done = self->depth_format != 0 && _lrg_depth_blit (source, self->scene_fbo, self->w, self->h);
-	if (!done && copy != NULL && get_error != NULL)
-	{
-		/* errors of earlier calls are not this one's */
-		for (i = 0; i < 16 && get_error () != 0; i++)
-			;
-		rlBindFramebuffer (RL_READ_FRAMEBUFFER, source);
-		rlActiveTextureSlot (0);
-		rlEnableTexture (self->scene_depth);
-		copy (GL_TEXTURE_2D_ENUM, 0, 0, 0, 0, 0, self->w, self->h);
-		rlDisableTexture ();
-		done = get_error () == 0;
-	}
-	if (!done && !self->depth_told)
-	{
-		self->depth_told = TRUE;
-		g_message ("LrgLiquidRenderer: this driver does not copy the depth of the picture (format 0x%x)", self->depth_format);
-	}
 }
 
 /* The particles as vertices, one an instance; their number. */
@@ -767,7 +705,7 @@ draw_balls (LrgLiquidRenderer  *self,
 	SetShaderValue (shader, GetShaderLocation (shader, "shiny"), shiny, SHADER_UNIFORM_VEC4);
 	SetShaderValue (shader, GetShaderLocation (shader, "loaded"), &loaded, SHADER_UNIFORM_INT);
 	rlEnableShader (shader.id);
-	set_texture (shader, "sceneDepth", self->scene_depth, 1);
+	set_texture (shader, "sceneDepth", self->scene.depth, 1);
 	rlEnableVertexArray (self->vao);
 	rlDrawVertexArrayInstanced (0, 6, (gint) n);
 	rlDisableVertexArray ();
@@ -833,8 +771,8 @@ shade (LrgLiquidRenderer  *self,
 	set_texture (shader, "depths", self->balls.color, 1);
 	set_texture (shader, "amounts", self->amounts.color, 2);
 	set_texture (shader, "sprays", self->sprays.color, 3);
-	set_texture (shader, "sceneTex", self->scene, 4);
-	set_texture (shader, "sceneDepth", self->scene_depth, 5);
+	set_texture (shader, "sceneTex", self->scene.color, 4);
+	set_texture (shader, "sceneDepth", self->scene.depth, 5);
 	{
 		const gfloat looks[2] = { self->tints.fbo != 0 && self->colorful ? 1.0f : 0.0f, self->heats.fbo != 0 && self->glowing ? 1.0f : 0.0f };
 
@@ -940,7 +878,6 @@ lrg_liquid_renderer_draw (LrgLiquidRenderer  *self,
 	gfloat       radius;
 	gfloat       scale;
 	guint        source;
-	guint        format;
 	guint        n;
 	gboolean     metal;
 	gint         w;
@@ -956,9 +893,8 @@ lrg_liquid_renderer_draw (LrgLiquidRenderer  *self,
 	w = rlGetFramebufferWidth ();
 	h = rlGetFramebufferHeight ();
 	source = rlGetActiveFramebuffer ();
-	format = _lrg_depth_format_of (source);
 	rlBindFramebuffer (GL_FRAMEBUFFER_BIND, source);
-	if (w <= 0 || h <= 0 || !ensure_targets (self, w, h, format))
+	if (w <= 0 || h <= 0 || !ensure_targets (self, w, h))
 		return FALSE;
 	n = bind_particles (self, particles);
 	if (n == 0)
@@ -968,7 +904,8 @@ lrg_liquid_renderer_draw (LrgLiquidRenderer  *self,
 	/* so that all balls together are as thick as the liquid is */
 	scale = cell * cell * cell / LRG_LIQUID_PARTICLES_PER_CELL / (4.0f / 3.0f * (gfloat) G_PI * radius * radius * radius);
 
-	take_scene (self, source);
+	if (!_lrg_scene_copy_take (&self->scene, source, w, h))
+		return FALSE;
 
 	rlDisableBackfaceCulling ();
 	rlClearColor (0, 0, 0, 0);
@@ -1092,6 +1029,7 @@ struct _LrgLiquidParticlesComponent
 	GHashTable         *jets;       /* LrgLiquidSourceComponent -> number + 1 */
 	GHashTable         *colliders;  /* body id -> number + 1 */
 	LiquidWind          wind;
+	gfloat              angles[2];      /* of walls and bodies; both 0: nothing clings */
 	gboolean            blown;
 	gboolean            open;
 	gfloat              warmth[5];  /* temperature of it, then of the air and what goes there, and of walls */
@@ -1119,6 +1057,8 @@ enum
 	PROP_FOAM,
 	PROP_FILL,
 	PROP_OPEN,
+	PROP_ADVANCING,
+	PROP_RECEDING,
 	PROP_TEMPERATURE,
 	PROP_AIR_TEMPERATURE,
 	PROP_AIR_TRANSFER,
@@ -1164,6 +1104,13 @@ ensure_particles (LrgLiquidParticlesComponent *self,
 }
 
 /* The walls and floors, and falls, of the liquid component around it. */
+static void
+follow_angles (LrgLiquidParticlesComponent *self)
+{
+	if (self->particles != NULL && !self->given && self->angles[0] > 0.0f)
+		lrg_liquid_particles_set_wetting (self->particles, G_MAXUINT, self->angles[0], self->angles[1]);
+}
+
 static void
 follow_flow (LrgLiquidParticlesComponent *self,
              LrgWorld3D                  *world,
@@ -1484,6 +1431,8 @@ follow_bodies (LrgLiquidParticlesComponent *self,
 		if (number == 0)
 		{
 			number = shape != NULL ? lrg_liquid_particles_add_collider (self->particles, shape, m) : G_MAXUINT;
+			if (number != G_MAXUINT && self->angles[0] > 0.0f)
+				lrg_liquid_particles_set_wetting (self->particles, number, self->angles[0], self->angles[1]);
 			/* G_MAXUINT is one the liquid cannot have */
 			g_hash_table_insert (self->colliders, GUINT_TO_POINTER (id),
 			                     GUINT_TO_POINTER (number == G_MAXUINT ? G_MAXUINT : number + 1));
@@ -1598,6 +1547,8 @@ lrg_liquid_particles_component_late_update (LrgComponent *component,
 		return;
 	if (!self->given)
 	{
+		if (!self->filled)
+			follow_angles (self);
 		follow_flow (self, world, &wait);
 		if (wait && !self->filled)
 			return;
@@ -1729,6 +1680,10 @@ lrg_liquid_particles_component_get_property (GObject    *object,
 	case PROP_BODIES: g_value_set_boolean (value, self->bodies); break;
 	case PROP_SMOOTHING: g_value_set_float (value, self->renderer->smoothing); break;
 	case PROP_FOAM: g_value_set_float (value, self->renderer->foam); break;
+	case PROP_ADVANCING:
+	case PROP_RECEDING:
+		g_value_set_float (value, self->angles[prop_id - PROP_ADVANCING]);
+		break;
 	case PROP_FILL: g_value_set_float (value, self->fill); break;
 	case PROP_OPEN: g_value_set_boolean (value, self->open); break;
 	case PROP_TEMPERATURE:
@@ -1779,6 +1734,11 @@ lrg_liquid_particles_component_set_property (GObject      *object,
 	case PROP_BODIES: self->bodies = g_value_get_boolean (value); break;
 	case PROP_SMOOTHING: lrg_liquid_renderer_set_smoothing (self->renderer, g_value_get_float (value)); break;
 	case PROP_FOAM: lrg_liquid_renderer_set_foam (self->renderer, g_value_get_float (value)); break;
+	case PROP_ADVANCING:
+	case PROP_RECEDING:
+		self->angles[prop_id - PROP_ADVANCING] = g_value_get_float (value);
+		follow_angles (self);
+		break;
 	case PROP_FILL: self->fill = g_value_get_float (value); break;
 	case PROP_OPEN: self->open = g_value_get_boolean (value); break;
 	case PROP_TEMPERATURE:
@@ -1920,6 +1880,26 @@ lrg_liquid_particles_component_class_init (LrgLiquidParticlesComponentClass *kla
 	 * Since: 0.36
 	 */
 	props[PROP_FOAM] = g_param_spec_float ("foam", NULL, "How white spray is", 0.0f, 1.0f, 0.5f, rw);
+
+	/**
+	 * LrgLiquidParticlesComponent:advancing-angle:
+	 *
+	 * How the liquid wets walls and bodies: the contact angle in degrees before it
+	 * moves on; 0: nothing clings, and all meets walls at a right angle.
+	 *
+	 * Since: 0.36
+	 */
+	props[PROP_ADVANCING] = g_param_spec_float ("advancing-angle", NULL, "Contact angle before it moves on, 0: does not cling", 0.0f, 180.0f, 0.0f, rw);
+
+	/**
+	 * LrgLiquidParticlesComponent:receding-angle:
+	 *
+	 * The contact angle before it draws back; see
+	 * lrg_liquid_particles_set_wetting().
+	 *
+	 * Since: 0.36
+	 */
+	props[PROP_RECEDING] = g_param_spec_float ("receding-angle", NULL, "Contact angle before it draws back", 0.0f, 180.0f, 0.0f, rw);
 
 	/**
 	 * LrgLiquidParticlesComponent:fill:
