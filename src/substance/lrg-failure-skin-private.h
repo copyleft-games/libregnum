@@ -40,6 +40,10 @@ typedef struct
 	gboolean enters;
 } FailureCrossing;
 
+gfloat _lrg_failure_light_of (gfloat a,
+                              gfloat b,
+                              gfloat c);
+
 G_GNUC_INTERNAL
 GArray * _lrg_failure_mesh_cross (const LrgMeshData *mesh,
                                   const gdouble     *from,

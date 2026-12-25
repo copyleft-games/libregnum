@@ -70,6 +70,7 @@ typedef struct
 	LrgEntity3D           *found;            /* the bullet that was picked up */
 	LrgEntity3D           *splash;           /* lead on what stopped it */
 	LrgEntity3D           *sawn[2];          /* half a panel, and the face the saw left */
+	LrgEntity3D           *slug[3];          /* half a bullet, its jacket and its lead */
 } Range;
 
 /* ==========================================================================
@@ -229,6 +230,8 @@ close_range (Range *range)
 		g_clear_object (&range->rulers[i]);
 		g_clear_object (&range->sawn[i]);
 	}
+	for (i = 0; i < G_N_ELEMENTS (range->slug); i++)
+		g_clear_object (&range->slug[i]);
 	g_clear_object (&range->found);
 	g_clear_object (&range->splash);
 	g_clear_object (&range->assets);
@@ -1259,6 +1262,43 @@ saw_through (Range        *range,
 	lrg_entity3d_set_position (range->sawn[1], place);
 }
 
+/* The bullet that is stuck in it went under the same saw: lead in a thin jacket. */
+static void
+saw_bullet (Range                *range,
+            const LrgFailureMark *mark,
+            const gfloat         *at)
+{
+	const gdouble jacket = 0.0009;
+	guint         i;
+
+	for (i = 0; i < 2; i++)
+	{
+		const gdouble          less = i * jacket;
+		const gdouble          length = MAX (mark->length_out, 0.004);
+		g_autoptr(LrgMeshData) whole = make_bullet (mark->diameter_out - 2.0 * less, length - less);
+		LrgMeshData           *face = NULL;
+		g_autoptr(LrgMeshData) half = saw (whole, 1e-6, &face);
+		g_autoptr(LrgMeshData) cut = face;
+		g_autoptr(LrgMaterial) look = lrg_material_new ();
+		/* the faces stand a hair before that of the panel, the lead before the jacket */
+		const gfloat           place[3] = { at[0] + 0.0002f + 0.0002f * (gfloat) i, at[1], (gfloat) (-mark->depth + less) };
+
+		if (i == 0)
+			lrg_material_set_base_color (look, 0.72f, 0.36f, 0.16f, 1.0f);
+		else
+			lrg_material_set_base_color (look, 0.17f, 0.18f, 0.21f, 1.0f);
+		lrg_material_set_metallic (look, 0.1f);
+		lrg_material_set_roughness (look, 0.5f);
+		if (i == 0)
+		{
+			range->slug[0] = add_thing (range, "Half a bullet", half, look);
+			lrg_entity3d_set_position (range->slug[0], place);
+		}
+		range->slug[1 + i] = add_thing (range, i == 0 ? "Jacket" : "Lead core", cut, look);
+		lrg_entity3d_set_position (range->slug[1 + i], place);
+	}
+}
+
 /* ---- one panel ---- */
 
 static const gchar *const gain_words = "Sound as it is 1.2 m beside the panel, full scale 134 dB; the report of the pistol and the crack of the bullet are left out";
@@ -1486,11 +1526,7 @@ play_after (Film  *film,
 	take_away (range, &range->found);
 	take_away (range, &range->splash);
 	if (mark->stuck)
-	{
-		const gfloat nose[3] = { at[0], at[1], (gfloat) -mark->depth };
-
-		show_bullet (range, nose, mark->diameter_out, mark->length_out);
-	}
+		saw_bullet (range, mark, at);
 	for (k = 0; k < 105; k++)
 	{
 		const gfloat           wide = (gfloat) MAX (0.135, 1.55 * thick + 0.05);
@@ -1507,6 +1543,8 @@ play_after (Film  *film,
 	take_away (range, &range->splash);
 	take_away (range, &range->sawn[0]);
 	take_away (range, &range->sawn[1]);
+	for (k = 0; k < G_N_ELEMENTS (range->slug); k++)
+		take_away (range, &range->slug[k]);
 }
 
 /* The three panels of one material. */

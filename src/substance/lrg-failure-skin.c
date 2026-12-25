@@ -778,7 +778,7 @@ push_down (Work *work)
 				                             : mark->stuck && deep > 1.05 * mark->crater_depth ? mark->radius : mark->crater_radius;
 				const gdouble         t = deep / MAX (0.9 * wide, 1e-6);
 
-				vertex->light = (gfloat) MAX (1.0 / (1.0 + t * t), 0.015);
+				vertex->light = (gfloat) MAX (1.0 / (1.0 + t * t), 0.002);
 			}
 			q[0] -= dent * way[0] / way[2];
 			q[1] -= dent * way[1] / way[2];
@@ -1170,7 +1170,7 @@ _lrg_failure_skin_make_mesh (const FailureSkin *self)
 				g_array_append_vals (uvs, uv, 2);
 				{
 					/* of the wall of a bore, that runs from the day into the dark, the mean */
-					const gfloat light = cbrtf (V (self, t->v[0])->light * V (self, t->v[1])->light * V (self, t->v[2])->light);
+					const gfloat light = _lrg_failure_light_of (V (self, t->v[0])->light, V (self, t->v[1])->light, V (self, t->v[2])->light);
 					const gfloat color[4] = { light, light, light, 1.0f };
 
 					g_array_append_vals (colors, color, 4);

@@ -16,6 +16,7 @@
 #include <string.h>
 
 #include "lrg-failure-sheet-private.h"
+#include "lrg-failure-skin-private.h"
 
 #define TAU          (2.0 * G_PI)
 #define MOST_LEVELS  (12u)
@@ -1583,7 +1584,20 @@ light_in (gdouble deep,
 {
 	const gdouble t = MAX (deep, 0.0) / MAX (0.9 * wide, 1e-6);
 
-	return (gfloat) MAX (1.0 / (1.0 + t * t), 0.015);
+	return (gfloat) MAX (1.0 / (1.0 + t * t), 0.002);
+}
+
+/* What a triangle with so much light at its corners has: that of its middle.  The wall of
+ * a bore is one from the day at its mouth to the dark at its end, and most of it is dark. */
+gfloat
+_lrg_failure_light_of (gfloat a,
+                       gfloat b,
+                       gfloat c)
+{
+	const gfloat t = (sqrtf (MAX (1.0f / MAX (a, 0.002f) - 1.0f, 0.0f)) + sqrtf (MAX (1.0f / MAX (b, 0.002f) - 1.0f, 0.0f)) +
+	                  sqrtf (MAX (1.0f / MAX (c, 0.002f) - 1.0f, 0.0f))) / 3.0f;
+
+	return MAX (1.0f / (1.0f + t * t), 0.015f);
 }
 
 /* the same for what is gone from the face at @up at @point of the net */
@@ -1678,7 +1692,7 @@ build_faces (Net     *net,
 
 				if (slots[i] != slot)
 					continue;
-				out->light = slot == LRG_FAILURE_SHEET_SLOT_SKIN ? 1.0f : cbrtf (light_at (net, c[0], up) * light_at (net, c[1], up) * light_at (net, c[2], up));
+				out->light = slot == LRG_FAILURE_SHEET_SLOT_SKIN ? 1.0f : _lrg_failure_light_of (light_at (net, c[0], up), light_at (net, c[1], up), light_at (net, c[2], up));
 				if (flat)
 				{
 					out_flat (out, slot, p + 3u * c[0], p + 3u * c[1], p + 3u * c[2]);
