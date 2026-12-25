@@ -96,6 +96,20 @@ g_cond_wait (GCond  *cond,
 }
 
 gboolean
+g_cond_wait_until (GCond  *cond,
+                   GMutex *mutex,
+                   gint64  end_time)
+{
+	gboolean woken;
+
+	REAL (gboolean, "g_cond_wait_until", GCond *, GMutex *, gint64);
+	release (mutex);
+	woken = real (cond, mutex, end_time);
+	acquire (mutex);
+	return woken;
+}
+
+gboolean
 (g_once_init_enter) (volatile void *location)
 {
 	REAL (gboolean, "g_once_init_enter", volatile void *);
