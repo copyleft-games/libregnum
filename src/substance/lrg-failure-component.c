@@ -12,6 +12,7 @@
 #include "lrg-failure-component.h"
 #include "lrg-failure-coupling-private.h"
 #include "lrg-failure-pieces-private.h"
+#include "lrg-failure-settings-private.h"
 #include "lrg-substance-bridge.h"
 #include "../air/lrg-air-report-private.h"
 #include "../air/lrg-air-surface-component-private.h"
@@ -25,7 +26,6 @@
 #include "../world3d/components/lrg-particle-component.h"
 #include "../world3d/components/lrg-rigid-body-component.h"
 
-#define BODY_HOLE (0.02)     /* m, the radius from which on things fall through a hole */
 #define DUST_LIFE (4.0)      /* s */
 
 typedef struct
@@ -73,7 +73,11 @@ struct _LrgFailureComponent
 	gdouble              grain;           /* degrees */
 	gdouble              detail;
 	guint                max_pieces;
-	gboolean             dust;
+	LrgFailureSettings  *own;             /* its switches */
+	LrgFailureSettings  *rules;           /* with those of level and project; nullable */
+	gpointer             seen[2];         /* what @rules were made of */
+	guint                serials[3];
+	guint64              luck;            /* of pieces, where nothing is kept that counts */
 	gchar               *inside_color;
 	gchar               *crack_color;
 
@@ -103,14 +107,14 @@ G_DEFINE_FINAL_TYPE (LrgFailureComponent, lrg_failure_component, LRG_TYPE_COMPON
 enum
 {
 	PROP_0,
-	PROP_MADE_OF,
+	PROP_SETTINGS,                        /* and the eight that follow */
+	PROP_MADE_OF = PROP_SETTINGS + N_FAILURE_SETTINGS_PROPS,
 	PROP_NUMBERS,
 	PROP_HELD,
 	PROP_BACKED,
 	PROP_GRAIN,
 	PROP_DETAIL,
 	PROP_MAX_PIECES,
-	PROP_DUST,
 	PROP_INSIDE_COLOR,
 	PROP_CRACK_COLOR,
 	PROP_WAITS,
@@ -181,6 +185,42 @@ ask_component (gpointer     substance,
 	if (value != NULL)
 		return *value;
 	return self->made != NULL ? lrg_substance_ask (self->made, property, temperature, wetness, rate) : NAN;
+}
+
+/* what is switched on for it, by its own word, that of the level and that of the
+ * project; %NULL-safe for all who ask */
+static LrgFailureSettings *
+rules_of (LrgFailureComponent *self)
+{
+	LrgWorld3D         *world = lrg_component_get_world3d (LRG_COMPONENT (self));
+	LrgFailureSettings *level = world != NULL ? lrg_failure_settings_get_level (world) : NULL;
+	LrgFailureSettings *project = world != NULL ? lrg_failure_settings_get_project (world) : NULL;
+	const guint         now[3] = { _lrg_failure_settings_serial (self->own), _lrg_failure_settings_serial (level), _lrg_failure_settings_serial (project) };
+
+	if (self->rules == NULL || self->seen[0] != level || self->seen[1] != project || memcmp (now, self->serials, sizeof now) != 0)
+	{
+		g_clear_object (&self->rules);
+		self->rules = lrg_failure_settings_new_resolved (self->own, level, project);
+		self->seen[0] = level;
+		self->seen[1] = project;
+		memcpy (self->serials, now, sizeof now);
+		if (self->sheet != NULL)
+			lrg_failure_sheet_set_settings (self->sheet, self->rules);
+	}
+	return self->rules;
+}
+
+LrgFailureSettings *
+_lrg_failure_component_get_rules (LrgFailureComponent *self)
+{
+	return rules_of (self);
+}
+
+static gboolean
+is_on (LrgFailureComponent *self,
+       LrgFailurePart       part)
+{
+	return lrg_failure_settings_is_on (self->rules, part);
 }
 
 /* what it is made of and has been through, now */
@@ -334,7 +374,7 @@ puff (LrgFailureComponent *self,
 	/* a gram of dust is a cloud of a hand, 20 g one of half a metre */
 	const gdouble                   size = CLAMP (0.35 * cbrt (mass / 0.02), 0.03, 0.8);
 	const gdouble                   fast = CLAMP (0.35 * speed, 0.3, 6.0);
-	const guint                     n = (guint) CLAMP (30.0 * size / 0.3, 8.0, 60.0);
+	const guint                     n = (guint) CLAMP (90.0 * size / 0.3, 16.0, 150.0);
 	gfloat                          color[4];
 	gchar                           words[8][G_ASCII_DTOSTR_BUF_SIZE];
 	g_autofree gchar               *text = NULL;
@@ -342,7 +382,8 @@ puff (LrgFailureComponent *self,
 	g_autoptr(LrgParticleComponent) cloud = NULL;
 	Dust                           *dust;
 
-	if (!self->dust || !(mass > 1e-5))
+	mass *= _lrg_failure_settings_dust_amount (self->rules);
+	if (!is_on (self, LRG_FAILURE_PART_DUST) || !(mass > 1e-5))
 		return;
 	while (self->clouds.length >= 12)
 	{
@@ -354,18 +395,18 @@ puff (LrgFailureComponent *self,
 	if (self->inside_color != NULL || self->made == NULL || !lrg_substance_get_color (self->made, lrg_substance_property_find ("dust-color"), color))
 		inside_look (self, color);
 #define NUMBER(i, x) g_ascii_formatd (words[i], sizeof words[i], "%.4f", (x))
-	text = g_strdup_printf ("version: 1\nname: Dust\nseed: %u\nloop: false\nduration: %d\nemitters:\n- name: dust\n  max-particles: 64\n"
+	text = g_strdup_printf ("version: 1\nname: Dust\nseed: %u\nloop: false\nduration: %d\nemitters:\n- name: dust\n  max-particles: 160\n"
 	                        "  renderer: {kind: billboard, blend: alpha}\n  modules:\n"
 	                        "  - {type: burst, count: %u}\n"
 	                        "  - {type: shape, shape: sphere, radius: %s}\n"
-	                        "  - {type: velocity, speed: [%s, %s], direction: [%s, %s, %s], spread: 32}\n"
+	                        "  - {type: velocity, speed: [%s, %s], direction: [%s, %s, %s], spread: 62}\n"
 	                        "  - {type: lifetime, lifetime: [0.9, 2.4]}\n  - {type: size, size: [%s, %s]}\n"
 	                        "  - {type: rotation, rotation: [0, 360]}\n  - {type: drag, drag: 3.5}\n  - {type: gravity, gravity: [0, -0.25, 0]}\n"
-	                        "  - {type: size-over-life, curve: '0 0.35; 0.2 1; 1 2.4'}\n"
-	                        "  - {type: color-over-life, gradient: '0 #%02x%02x%02x70; 0.25 #%02x%02x%02x48; 1 #%02x%02x%02x00'}\n",
+	                        "  - {type: size-over-life, curve: '0 0.4; 0.15 1; 1 2.8'}\n"
+	                        "  - {type: color-over-life, gradient: '0 #%02x%02x%02x40; 0.25 #%02x%02x%02x26; 1 #%02x%02x%02x00'}\n",
 	                        (guint) (self->sheet != NULL ? lrg_failure_sheet_get_version (self->sheet) : 1u), (gint) DUST_LIFE, n,
-	                        NUMBER (0, CLAMP (wide, 0.004, 0.5)), NUMBER (1, 0.15 * fast), NUMBER (2, fast), NUMBER (3, way[0]), NUMBER (4, way[1]),
-	                        NUMBER (5, way[2]), NUMBER (6, 0.12 * size), NUMBER (7, 0.3 * size),
+	                        NUMBER (0, CLAMP (wide, 0.004, 0.5)), NUMBER (1, 0.05 * fast), NUMBER (2, fast), NUMBER (3, way[0]), NUMBER (4, way[1]),
+	                        NUMBER (5, way[2]), NUMBER (6, 0.05 * size), NUMBER (7, 0.22 * size),
 	                        (guint) (255.0f * color[0]), (guint) (255.0f * color[1]), (guint) (255.0f * color[2]),
 	                        (guint) (255.0f * color[0]), (guint) (255.0f * color[1]), (guint) (255.0f * color[2]),
 	                        (guint) (255.0f * color[0]), (guint) (255.0f * color[1]), (guint) (255.0f * color[2]));
@@ -447,6 +488,8 @@ throw_piece (LrgFailureComponent *self,
 		v[k] = (gfloat) (frame[k] * velocity[0] + frame[4 + k] * velocity[1] + frame[8 + k] * velocity[2]);
 		w[k] = (gfloat) (spin * (2.0 * failure_unit (luck) - 1.0));
 	}
+	if (!is_on (self, LRG_FAILURE_PART_SPLINTERS))
+		return;
 	_lrg_failure_pieces_add (self->pieces, world, mesh, material, color, matrix, size, mass, v, w, name, self->max_pieces);
 }
 
@@ -708,14 +751,15 @@ on_struck (LrgFailureSheet      *sheet,
 	/* whoever heard of it may have taken the level apart */
 	if (lrg_component_get_world3d (LRG_COMPONENT (self)) != world || self->sheet != sheet)
 		return;
-	luck = (guint64) lrg_failure_sheet_get_version (sheet) * 7919u + 17u;
+	luck = is_on (self, LRG_FAILURE_PART_SCARS) ? (guint64) lrg_failure_sheet_get_version (sheet) * 7919u + 17u : (++self->luck) * 104729u;
 	inside_look (self, color);
 	/* only projectiles have a limit */
 	if (mark->limit > 0.0 && !mark->through && !mark->stuck)
 		drop_bullet (self, world, mark, point, way, frame, &luck);
-	if (mark->way == LRG_FAILURE_WAY_SHATTER && mark->through)
+	/* a pane that stays whole gives no shards */
+	if (mark->way == LRG_FAILURE_WAY_SHATTER && mark->through && is_on (self, LRG_FAILURE_PART_SCARS))
 		fall_apart (self, world, mark, point, frame, &luck);
-	else if (self->max_pieces > 0 && mark->front_mass + mark->back_mass > 0.0)
+	else if (mark->front_mass + mark->back_mass > 0.0)
 	{
 		LrgFailureLayer   layer;
 		g_autoptr(GArray) pieces = NULL;
@@ -728,7 +772,7 @@ on_struck (LrgFailureSheet      *sheet,
 		layer.substance = self;
 		layer.thickness = thick;
 		layer.temperature = 293.15;
-		pieces = lrg_failure_mark_make_pieces (mark, &layer, luck, MIN (self->max_pieces / 3u + 1u, 40u));
+		pieces = lrg_failure_mark_make_pieces (mark, &layer, luck, (guint) CLAMP (MIN (self->max_pieces / 3u + 1u, 40u) * _lrg_failure_settings_splinter_amount (self->rules), 1.0, 4096.0));
 		for (i = 0; i < pieces->len; i++)
 		{
 			const LrgFailurePiece *piece = &g_array_index (pieces, LrgFailurePiece, i);
@@ -758,20 +802,20 @@ on_struck (LrgFailureSheet      *sheet,
 		/* what crumbles makes dust: a twentieth of it hangs in the air */
 		if (mark->way == LRG_FAILURE_WAY_CRATER || mark->way == LRG_FAILURE_WAY_CRACK || mark->way == LRG_FAILURE_WAY_SPLINTER)
 		{
-			const gdouble share = mark->way == LRG_FAILURE_WAY_CRATER ? 0.05 : 0.02;
+			const gdouble share = _lrg_failure_settings_k (self->rules, mark->way == LRG_FAILURE_WAY_CRATER ? FAILURE_K_DUST_CRATER : FAILURE_K_DUST_SPLINTER);
 			gfloat        out[3];
 			gfloat        from[3];
 
 			for (k = 0; k < 3; k++)
 				out[k] = (gfloat) side * frame[8 + k];
-			puff (self, world, at, out, dust[0] + share * mark->front_mass, mark->front_speed, 0.5 * mark->crater_radius);
+			puff (self, world, at, out, dust[0] + share * mark->front_mass, mark->front_speed, 0.9 * mark->crater_radius);
 			for (k = 0; k < 3; k++)
 			{
 				from[k] = at[k] - out[k] * (gfloat) thick;
 				out[k] = -out[k];
 			}
 			if (mark->back_mass > 0.0)
-				puff (self, world, from, out, dust[1] + share * mark->back_mass, mark->back_speed, 0.5 * MAX (mark->scab_radius, mark->exit_radius));
+				puff (self, world, from, out, dust[1] + share * mark->back_mass, mark->back_speed, 0.9 * MAX (mark->scab_radius, mark->exit_radius));
 		}
 	}
 }
@@ -848,6 +892,7 @@ lrg_failure_component_join (LrgFailureComponent  *self,
 	self->shown = self->known = lrg_failure_sheet_get_version (self->sheet);
 	self->n_wide = 0;
 	look_up (self);
+	lrg_failure_sheet_set_settings (self->sheet, rules_of (self));
 	g_signal_connect (self->sheet, "struck", G_CALLBACK (on_struck), self);
 	return TRUE;
 }
@@ -1007,7 +1052,7 @@ open_up (LrgFailureComponent *self)
 		LrgColliderComponent3D *shape = LRG_COLLIDER_COMPONENT3D (collider);
 		LrgComponent           *body = lrg_entity3d_get_component (entity, LRG_TYPE_RIGID_BODY_COMPONENT);
 		const gboolean          moves = body != NULL && lrg_rigid_body_component_get_body_kind (LRG_RIGID_BODY_COMPONENT (body)) != LRG_DYNAMICS_BODY_STATIC;
-		const guint             n_wide = _lrg_failure_sheet_count_holes (self->sheet, BODY_HOLE);
+		const guint             n_wide = _lrg_failure_sheet_count_holes (self->sheet, _lrg_failure_settings_k (self->rules, FAILURE_K_BODY_HOLE));
 
 		if (!self->changed_collider)
 			self->kind = lrg_collider_component3d_get_kind (shape);
@@ -1021,7 +1066,7 @@ open_up (LrgFailureComponent *self)
 			/* a body of triangles does not move: one that does keeps its box */
 			if (n_wide != self->n_wide || !self->changed_collider)
 			{
-				g_autoptr(LrgMeshData) mesh = _lrg_failure_sheet_make_body (self->sheet, BODY_HOLE);
+				g_autoptr(LrgMeshData) mesh = _lrg_failure_sheet_make_body (self->sheet, _lrg_failure_settings_k (self->rules, FAILURE_K_BODY_HOLE));
 				const gfloat          *p;
 				const guint32         *t;
 				gsize                  n_floats = 0;
@@ -1175,7 +1220,7 @@ take_blows (LrgFailureComponent *self,
 		/* whoever heard of it may have taken the level apart */
 		if (lrg_component_get_world3d (LRG_COMPONENT (self)) != world || self->sheet == NULL)
 			break;
-		if (!mark.through || dynamics == NULL)
+		if (!mark.through || dynamics == NULL || !is_on (self, LRG_FAILURE_PART_OUTCOMES) || !is_on (self, LRG_FAILURE_PART_SCARS))
 			continue;
 		push = blow.load.mass * (blow.load.speed - MIN (mark.speed_out, blow.load.speed));
 		push = MAX (blow.impulse - push, 0.0);
@@ -1200,6 +1245,9 @@ lrg_failure_component_fixed_update (LrgComponent *component,
 
 	if (world == NULL)
 		return;
+	/* off: as if it were not there */
+	if (!_lrg_failure_settings_any (rules_of (self)) && self->sheet == NULL)
+		return;
 	if (self->sheet == NULL && !lrg_failure_component_join (self, &error))
 	{
 		g_debug ("failure-panel3d: %s", error->message);
@@ -1217,7 +1265,7 @@ lrg_failure_component_fixed_update (LrgComponent *component,
 	if (id != self->bound)
 		g_array_set_size (self->blows, 0);
 	self->bound = id;
-	listen_to (self, id != G_MAXUINT ? lrg_world3d_ensure_physics (world) : NULL);
+	listen_to (self, id != G_MAXUINT && _lrg_failure_settings_any (self->rules) ? lrg_world3d_ensure_physics (world) : NULL);
 	take_blows (self, world);
 	if (self->sheet == NULL || lrg_component_get_world3d (component) != world)
 		return;
@@ -1316,6 +1364,8 @@ lrg_failure_component_finalize (GObject *object)
 	if (self->destroy != NULL)
 		self->destroy (self->substance);
 	g_clear_object (&self->made);
+	g_clear_object (&self->own);
+	g_clear_object (&self->rules);
 	g_free (self->made_of);
 	g_free (self->known_as);
 	g_free (self->numbers);
@@ -1332,6 +1382,11 @@ lrg_failure_component_get_property (GObject    *object,
 {
 	LrgFailureComponent *self = LRG_FAILURE_COMPONENT (object);
 
+	if (prop_id < PROP_MADE_OF)
+	{
+		g_object_get_property (G_OBJECT (self->own), pspec->name, value);
+		return;
+	}
 	switch (prop_id)
 	{
 	case PROP_MADE_OF:
@@ -1355,9 +1410,6 @@ lrg_failure_component_get_property (GObject    *object,
 	case PROP_MAX_PIECES:
 		g_value_set_uint (value, self->max_pieces);
 		break;
-	case PROP_DUST:
-		g_value_set_boolean (value, self->dust);
-		break;
 	case PROP_INSIDE_COLOR:
 		g_value_set_string (value, self->inside_color);
 		break;
@@ -1380,6 +1432,11 @@ lrg_failure_component_set_property (GObject      *object,
 {
 	LrgFailureComponent *self = LRG_FAILURE_COMPONENT (object);
 
+	if (prop_id < PROP_MADE_OF)
+	{
+		g_object_set_property (G_OBJECT (self->own), pspec->name, value);
+		return;
+	}
 	switch (prop_id)
 	{
 	case PROP_MADE_OF:
@@ -1406,9 +1463,6 @@ lrg_failure_component_set_property (GObject      *object,
 		break;
 	case PROP_MAX_PIECES:
 		self->max_pieces = g_value_get_uint (value);
-		break;
-	case PROP_DUST:
-		self->dust = g_value_get_boolean (value);
 		break;
 	case PROP_INSIDE_COLOR:
 		g_free (self->inside_color);
@@ -1505,14 +1559,6 @@ lrg_failure_component_class_init (LrgFailureComponentClass *klass)
 	 */
 	properties[PROP_MAX_PIECES] = g_param_spec_uint ("max-pieces", NULL, "Most pieces that fly and lie about", 0, 4096, 120, rw);
 	/**
-	 * LrgFailureComponent:dust:
-	 *
-	 * Whether what crumbles makes dust.
-	 *
-	 * Since: 0.36
-	 */
-	properties[PROP_DUST] = g_param_spec_boolean ("dust", NULL, "Whether what crumbles makes dust", TRUE, rw);
-	/**
 	 * LrgFailureComponent:inside-color:
 	 *
 	 * What a break lays open, "#rrggbb"; without it the colour of the panel, lighter.
@@ -1539,7 +1585,16 @@ lrg_failure_component_class_init (LrgFailureComponentClass *klass)
 	 * Since: 0.36
 	 */
 	properties[PROP_WAITS] = g_param_spec_boolean ("waits", NULL, "Whether scars are seen at once", FALSE, rw);
-	g_object_class_install_properties (object_class, N_PROPS, properties);
+	/* The switches "outcomes", "scars", "through", "splinters" and "dust", the factors
+	 * "strength", "splinter-amount" and "dust-amount", and "constants": see
+	 * LrgFailureSettings. */
+	_lrg_failure_settings_install (object_class, PROP_SETTINGS);
+	{
+		guint i;
+
+		for (i = PROP_MADE_OF; i < N_PROPS; i++)
+			g_object_class_install_property (object_class, i, properties[i]);
+	}
 
 	/**
 	 * LrgFailureComponent::struck:
@@ -1562,7 +1617,7 @@ lrg_failure_component_init (LrgFailureComponent *self)
 	self->held = TRUE;
 	self->detail = 1.0;
 	self->max_pieces = 120;
-	self->dust = TRUE;
+	self->own = lrg_failure_settings_new ();
 	self->bound = G_MAXUINT;
 	self->pieces = _lrg_failure_pieces_new ();
 	self->blows = g_array_new (FALSE, FALSE, sizeof (Blow));
@@ -1616,6 +1671,8 @@ lrg_failure_component_strike (LrgFailureComponent *self,
 	g_return_val_if_fail (LRG_IS_FAILURE_COMPONENT (self) && load != NULL && point != NULL && direction != NULL, FALSE);
 	if (mark != NULL)
 		memset (mark, 0, sizeof *mark);
+	if (!_lrg_failure_settings_any (rules_of (self)))
+		return FALSE;
 	if (self->sheet == NULL && !lrg_failure_component_join (self, NULL))
 		return FALSE;
 	look_up (self);

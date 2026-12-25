@@ -707,9 +707,11 @@
 #include "substance/lrg-substance-bridge.h"
 
 /* Substance: what things are made of, and what happens to them */
+#include "substance/lrg-failure-settings.h"
 #include "substance/lrg-failure.h"
 #include "substance/lrg-failure-sheet.h"
 #include "substance/lrg-failure-component.h"
+#include "substance/lrg-failure-level-component.h"
 
 /* Ocean: open water and people in it */
 #include "ocean/lrg-sea.h"

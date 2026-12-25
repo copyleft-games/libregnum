@@ -384,7 +384,13 @@ range_begin (Range *range)
 	range->muzzle = lrg_entity3d_new_with_name ("Muzzle");
 	lrg_entity3d_set_position (range->muzzle, at);
 	range->gun = lrg_air_gun_component_new ("pistol-9mm");
-	g_object_set (range->gun, "materials", TRUE, "spread", 0.0, NULL);
+	g_object_set (range->gun, "spread", 0.0, NULL);
+	{
+		g_autoptr(LrgFailureSettings) on = lrg_failure_settings_new ();
+
+		lrg_failure_settings_set_all (on, LRG_FAILURE_SWITCH_ON);
+		lrg_failure_settings_set_level (range->world, on);
+	}
 	lrg_entity3d_add_component (range->muzzle, LRG_COMPONENT (range->gun));
 	lrg_world3d_add_entity (range->world, range->muzzle);
 }

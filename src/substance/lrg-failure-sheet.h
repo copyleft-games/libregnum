@@ -122,6 +122,20 @@ void lrg_failure_sheet_set_state (LrgFailureSheet *self,
                                   gdouble          wetness);
 
 /**
+ * lrg_failure_sheet_set_settings:
+ * @self: an #LrgFailureSheet
+ * @settings: (nullable): resolved ones; %NULL, as at first, for a sheet that keeps
+ *   its scars and the real constants
+ *
+ * With %LRG_FAILURE_PART_SCARS off a hit is worked out and told, and leaves nothing.
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_failure_sheet_set_settings (LrgFailureSheet    *self,
+                                     LrgFailureSettings *settings);
+
+/**
  * lrg_failure_sheet_set_transform:
  * @self: an #LrgFailureSheet
  * @matrix: (array fixed-size=16): its frame to the world, without scale
@@ -157,7 +171,7 @@ void lrg_failure_sheet_set_material (LrgFailureSheet        *self,
  * Something hits, presses or heats it, and it keeps what that did.  What earlier
  * ones left is counted: a hole lets the next one through, a crater is thinner.
  *
- * Returns: whether it changed
+ * Returns: whether it left a trace, or would have with its scars switched on
  *
  * Since: 0.36
  */

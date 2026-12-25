@@ -226,14 +226,14 @@ _lrg_failure_way_bend (const LrgFailureCase *about,
 		const gdouble first = ratio > 0.0 ? energy / (ratio * ratio) : G_MAXDOUBLE;
 		const gdouble whole = stuff.density * h * about->width * about->height;
 
-		mark->cost = first * (stuff.grain >= 3.0 ? 3.0 : 1.0);
+		mark->cost = first * (stuff.grain >= 3.0 ? K (about, WOOD_BLOW) : 1.0);
 		if (energy < first)
 		{
 			mark->way = LRG_FAILURE_WAY_NOTHING;
 			come_back (about, mark, 0.5);
 			return TRUE;
 		}
-		mark->cracks = _lrg_failure_count_cracks (&stuff, h, load->speed);
+		mark->cracks = _lrg_failure_count_cracks (about, &stuff, h, load->speed);
 		mark->crack_length = 2.0 * half;
 		if (stuff.grain >= 3.0)
 		{
@@ -263,7 +263,7 @@ _lrg_failure_way_bend (const LrgFailureCase *about,
 			mark->way = LRG_FAILURE_WAY_SHATTER;
 			mark->through = TRUE;
 			mark->radius = mark->open_radius = mark->exit_radius = half;
-			mark->fragment_size = stuff.locked > 4e7 ? 0.0079 * pow (1e8 / stuff.locked, 2.0) * MAX (h / 0.006, 0.5)
+			mark->fragment_size = stuff.locked > 4e7 ? K (about, CRUMB_SIZE) * pow (1e8 / stuff.locked, 2.0) * MAX (h / 0.006, 0.5)
 			                                         : 2.0 * half * G_PI / MAX (mark->cracks, 3u);
 			mark->back_mass = whole;
 			mark->piece_size = 0.5 * mark->fragment_size;
@@ -273,7 +273,7 @@ _lrg_failure_way_bend (const LrgFailureCase *about,
 			/* It is slowed by what it takes along, as in a blow of dough.  A shard
 			 * hangs at the edge and swings: pushed at its tip a triangle is a sixth
 			 * as heavy (its inertia about its base is M L^2 / 6). */
-			const gdouble share = mark->way == LRG_FAILURE_WAY_SHATTER ? 1.0 / 6.0 : 1.0;
+			const gdouble share = mark->way == LRG_FAILURE_WAY_SHATTER ? K (about, SHARD_SHARE) : 1.0;
 			const gdouble left = sqrt (2.0 * MAX (energy - mark->cost, 0.0) / MAX (load->mass, 1e-12));
 
 			mark->speed_out = left * load->mass / MAX (load->mass + share * mark->back_mass, 1e-12);
@@ -313,7 +313,7 @@ make_wall (const LrgFailureCase *about,
 		wall->material.yield = stuff->yield;
 		wall->material.ultimate = stuff->tensile;
 		/* a wall tears at its edge long before all of it has stretched so far */
-		wall->material.stretch = MIN (0.35 * stuff->stretch, 0.35);
+		wall->material.stretch = MIN (K (about, TEAR_SHARE) * stuff->stretch, 0.35);
 	}
 }
 
@@ -336,7 +336,7 @@ burst (const LrgFailureCase  *about,
 		mark->way = stuff->grain >= 3.0 ? LRG_FAILURE_WAY_SPLINTER : LRG_FAILURE_WAY_SHATTER;
 		mark->cracks = 6;
 		mark->crack_length = 2.0 * half;
-		mark->fragment_size = stuff->locked > 4e7 ? 0.0079 * pow (1e8 / stuff->locked, 2.0) * MAX (about->layer->thickness / 0.006, 0.5)
+		mark->fragment_size = stuff->locked > 4e7 ? K (about, CRUMB_SIZE) * pow (1e8 / stuff->locked, 2.0) * MAX (about->layer->thickness / 0.006, 0.5)
 		                                          : half * sqrt (strength->burst / MAX (pressure, 1.0));
 		mark->split_length = 2.0 * half;
 		mark->split_width = 0.2 * half;
@@ -439,7 +439,7 @@ _lrg_failure_way_blast (const LrgFailureCase *about,
 	{
 		/* Nurick and Martin 1989, about a hundred tests of thin square plates */
 		const gdouble number = impulse * area / (2.0 * h * h * sqrt (area * stuff.density * stuff.yield));
-		const gdouble w = (0.480 * number + 0.277) * h;
+		const gdouble w = (K (about, BLAST_DENT) * number + K (about, BLAST_DENT_REST)) * h;
 
 		if (like < strength.yield)
 			return TRUE;
@@ -530,7 +530,7 @@ _lrg_failure_way_heat (const LrgFailureCase *about,
 			mark->way = stuff.locked > 4e7 ? LRG_FAILURE_WAY_SHATTER : LRG_FAILURE_WAY_CRACK;
 			mark->cracks = 3;
 			mark->crack_length = 0.7 * b;
-			mark->fragment_size = mark->way == LRG_FAILURE_WAY_SHATTER ? 0.0079 * pow (1e8 / stuff.locked, 2.0) * MAX (h / 0.006, 0.5) : 0.0;
+			mark->fragment_size = mark->way == LRG_FAILURE_WAY_SHATTER ? K (about, CRUMB_SIZE) * pow (1e8 / stuff.locked, 2.0) * MAX (h / 0.006, 0.5) : 0.0;
 			mark->through = mark->way == LRG_FAILURE_WAY_SHATTER;
 			mark->cost = mark->energy_in * (stuff.tensile + stuff.locked) / pull;
 		}
@@ -549,7 +549,7 @@ _lrg_failure_way_heat (const LrgFailureCase *about,
 		/* EN 1995-1-2: 0.65 mm a minute for softwood of 450 kg/m3 in a fire that
 		 * gives some 50 kW/m2; with the root of the flux (Mikkola 1991) */
 		mark->way = LRG_FAILURE_WAY_CHAR;
-		mark->depth = MIN (0.65e-3 / 60.0 * sqrt (load->flux / 5e4) * (450.0 / stuff.density) * load->duration, h);
+		mark->depth = MIN (K (about, CHAR_RATE) * sqrt (load->flux / 5e4) * (450.0 / stuff.density) * load->duration, h);
 		mark->through = mark->depth >= h;
 		return TRUE;
 	}
@@ -594,7 +594,7 @@ _lrg_failure_way_squeeze (const LrgFailureCase *about,
 	stress = about->load.force / h;
 	/* what is held from behind cannot go sideways */
 	buckles = about->backed ? G_MAXDOUBLE
-	                        : (about->held ? 6.97 : 4.0) * G_PI * G_PI * stuff.stiffness / (12.0 * (1.0 - stuff.poisson * stuff.poisson)) * (h / b) * (h / b);
+	                        : (about->held ? K (about, BUCKLE_HELD) : K (about, BUCKLE_FREE)) * G_PI * G_PI * stuff.stiffness / (12.0 * (1.0 - stuff.poisson * stuff.poisson)) * (h / b) * (h / b);
 	if (stress > buckles)
 	{
 		const gdouble w = 2.0 * b / G_PI * sqrt ((stress - buckles) / stuff.stiffness);

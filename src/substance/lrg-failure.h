@@ -18,6 +18,7 @@
 
 #include <glib-object.h>
 #include "../lrg-version.h"
+#include "lrg-failure-settings.h"
 #include "lrg-substance-ask.h"
 
 G_BEGIN_DECLS
@@ -241,6 +242,7 @@ typedef struct _LrgFailureCase LrgFailureCase;
  * @backed: something solid is behind it: ground, a thick wall
  * @path: m through the layer along the flight
  * @index: which layer it is
+ * @settings: (nullable): factors and constants; %NULL for the real ones
  *
  * What a way to fail is asked about.
  *
@@ -256,6 +258,7 @@ struct _LrgFailureCase
 	gboolean               backed;
 	gdouble                path;
 	guint                  index;
+	LrgFailureSettings    *settings;
 };
 
 LRG_AVAILABLE_IN_ALL
@@ -269,7 +272,8 @@ GType lrg_failure_case_get_type (void) G_GNUC_CONST;
  * @rate: of loading, 1/s, 0 for slowly
  * @otherwise: when nobody knows it
  *
- * A number of the layer's material in the state the layer is in.
+ * A number of the layer's material in the state the layer is in.  Strengths, hardness
+ * and toughness come with the "strength" of the settings.
  *
  * Returns: the number
  *
@@ -280,6 +284,19 @@ gdouble lrg_failure_case_ask (const LrgFailureCase *self,
                               const gchar          *property,
                               gdouble               rate,
                               gdouble               otherwise);
+
+/**
+ * lrg_failure_case_get_constant:
+ * @self: an #LrgFailureCase
+ * @name: a constant of the laws
+ *
+ * Returns: its value here, %NAN when there is none of that name
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_failure_case_get_constant (const LrgFailureCase *self,
+                                       const gchar          *name);
 
 /**
  * LRG_FAILURE_NAME_SIZE:
@@ -518,6 +535,17 @@ G_DEFINE_AUTOPTR_CLEANUP_FUNC (LrgFailurePanel, lrg_failure_panel_free)
 LRG_AVAILABLE_IN_ALL
 void lrg_failure_panel_set_backed (LrgFailurePanel *self,
                                    gboolean         backed);
+
+/**
+ * lrg_failure_panel_set_settings:
+ * @self: an #LrgFailurePanel
+ * @settings: (nullable): factors and constants; its switches say nothing here
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_failure_panel_set_settings (LrgFailurePanel    *self,
+                                     LrgFailureSettings *settings);
 
 /**
  * lrg_failure_panel_add_layer:

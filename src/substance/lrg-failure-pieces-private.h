@@ -22,6 +22,9 @@ typedef struct _FailurePieces FailurePieces;
 /* the material of the library it is made of; (transfer none) (nullable) */
 G_GNUC_INTERNAL
 LrgSubstance * _lrg_failure_component_get_substance (LrgFailureComponent *self);
+/* what is switched on for it; (transfer none) */
+G_GNUC_INTERNAL
+LrgFailureSettings * _lrg_failure_component_get_rules (LrgFailureComponent *self);
 
 G_GNUC_INTERNAL
 FailurePieces * _lrg_failure_pieces_new (void);

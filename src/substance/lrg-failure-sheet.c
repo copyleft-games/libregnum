@@ -40,6 +40,7 @@ struct _LrgFailureSheet
 	GArray                 *scars;       /* FailureScar */
 	gboolean                gone;
 	guint                   version;
+	LrgFailureSettings     *settings;    /* nullable */
 };
 
 static void lrg_failure_sheet_destructible_init (LrgDestructibleInterface *iface);
@@ -83,6 +84,7 @@ lrg_failure_sheet_finalize (GObject *object)
 
 	g_free (self->id);
 	g_clear_object (&self->material);
+	g_clear_object (&self->settings);
 	g_array_unref (self->scars);
 	G_OBJECT_CLASS (lrg_failure_sheet_parent_class)->finalize (object);
 }
@@ -161,6 +163,14 @@ lrg_failure_sheet_set_state (LrgFailureSheet *self,
 	self->loss = failure_sane (loss, 0.0, self->thick);
 	self->temperature = temperature > 0.0 && temperature < 1e6 ? temperature : 293.15;
 	self->wetness = failure_sane (wetness, 0.0, 100.0);
+}
+
+void
+lrg_failure_sheet_set_settings (LrgFailureSheet    *self,
+                                LrgFailureSettings *settings)
+{
+	g_return_if_fail (LRG_IS_FAILURE_SHEET (self) && (settings == NULL || LRG_IS_FAILURE_SETTINGS (settings)));
+	g_set_object (&self->settings, settings);
 }
 
 void
@@ -515,6 +525,7 @@ lrg_failure_sheet_strike (LrgFailureSheet *self,
 
 	panel = lrg_failure_panel_new (self->width, self->height, self->held);
 	lrg_failure_panel_set_backed (panel, self->backed);
+	lrg_failure_panel_set_settings (panel, self->settings);
 	layer = lrg_failure_panel_add_layer (panel, self->ask, self->substance, here, 0.0);
 	lrg_failure_panel_set_state (panel, layer, here, self->temperature, self->wetness);
 	marks = lrg_failure_panel_strike (panel, &now);
@@ -537,10 +548,13 @@ lrg_failure_sheet_strike (LrgFailureSheet *self,
 	}
 	if (scar.mark.way == LRG_FAILURE_WAY_NOTHING && !scar.mark.stuck && !scar.mark.through)
 		return FALSE;
-	if (scar.mark.through && (scar.mark.way == LRG_FAILURE_WAY_SHATTER || !spot))
-		self->gone = TRUE;
-	keep_scar (self, &scar);
-	self->version++;
+	if (self->settings == NULL || lrg_failure_settings_is_on (self->settings, LRG_FAILURE_PART_SCARS))
+	{
+		if (scar.mark.through && (scar.mark.way == LRG_FAILURE_WAY_SHATTER || !spot))
+			self->gone = TRUE;
+		keep_scar (self, &scar);
+		self->version++;
+	}
 	{
 		gdouble at[3] = { scar.at[0], scar.at[1], scar.side * 0.5 * self->thick };
 

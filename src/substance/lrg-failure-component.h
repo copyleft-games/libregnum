@@ -27,9 +27,12 @@ G_BEGIN_DECLS
 /**
  * LrgFailureComponent:
  *
+ * Off until switched on: by its own properties, by a `failure3d` in the level or by the
+ * `failure:` block of the project, see #LrgFailureSettings.
+ *
  * A component (`failure-panel3d` in levels) for an entity with a cube mesh renderer:
  * a wall, a door, a pane, a sheet; its thinnest side is the thickness.  Bullets of an
- * `air-gun3d` with #LrgAirGunComponent:materials, and all that reaches the
+ * `air-gun3d` and all that reaches the
  * #LrgDestructionWorld of the level (blasts, blows of bodies, events of the game)
  * leave what they would in life: dents, holes one sees and shoots through, craters,
  * cracks, splinters.  Pieces fly off with weight.  Holes leak air, and sound with it;
@@ -107,7 +110,7 @@ LrgFailureSheet * lrg_failure_component_get_sheet (LrgFailureComponent *self);
  *
  * Something hits it: lrg_failure_sheet_strike() in the world.
  *
- * Returns: whether it changed
+ * Returns: whether it left a trace; %FALSE with everything switched off
  *
  * Since: 0.36
  */

@@ -58,6 +58,7 @@
 #include "../core/lrg-engine.h"
 #include "../core/lrg-registry.h"
 #include "../world3d/components/lrg-terrain-component.h"
+#include "../substance/lrg-failure-settings-private.h"
 #include "../substance/lrg-substance-private.h"
 #include "../cinematic/lrg-cutscene-component.h"
 #include "../world3d/components/lrg-water-component.h"
@@ -2025,6 +2026,25 @@ apply_level_lighting (Instantiate3D *ctx,
 	}
 }
 
+/* The project.ryaml of the level: its own project first, then the game's project root. */
+static gchar *
+find_manifest (Instantiate3D *ctx)
+{
+	g_autofree gchar *path = NULL;
+
+	if (ctx->base_dir != NULL)
+		path = lrg_physics_settings_find_project (ctx->base_dir);
+	if (path == NULL && ctx->assets != NULL && lrg_asset_manager_get_project_root (ctx->assets) != NULL)
+	{
+		g_autofree gchar *candidate = g_build_filename (lrg_asset_manager_get_project_root (ctx->assets),
+		                                                "project.ryaml", NULL);
+
+		if (g_file_test (candidate, G_FILE_TEST_IS_REGULAR))
+			path = g_steal_pointer (&candidate);
+	}
+	return g_steal_pointer (&path);
+}
+
 /*
  * apply_project_physics:
  *
@@ -2046,17 +2066,7 @@ apply_project_physics (Instantiate3D *ctx)
 	if (lrg_world3d_get_physics_settings (ctx->world) != NULL || lrg_world3d_get_physics (ctx->world) != NULL)
 		return;
 
-	/* the level's own project first, then the game's project root */
-	if (ctx->base_dir != NULL)
-		path = lrg_physics_settings_find_project (ctx->base_dir);
-	if (path == NULL && ctx->assets != NULL && lrg_asset_manager_get_project_root (ctx->assets) != NULL)
-	{
-		g_autofree gchar *candidate = g_build_filename (lrg_asset_manager_get_project_root (ctx->assets),
-		                                                "project.ryaml", NULL);
-
-		if (g_file_test (candidate, G_FILE_TEST_IS_REGULAR))
-			path = g_steal_pointer (&candidate);
-	}
+	path = find_manifest (ctx);
 	if (path == NULL)
 		return;
 
@@ -2248,6 +2258,12 @@ instantiate_level (LrgLevel              *level,
 
 	/* the project's physics settings before any body is made */
 	apply_project_physics (&ctx);
+	if (lrg_failure_settings_get_project (world) == NULL)
+	{
+		g_autofree gchar *manifest = find_manifest (&ctx);
+
+		_lrg_failure_settings_load_project (world, manifest);
+	}
 
 	/* The level's implicit root is not an entity: its children are the
 	 * world's top-level entities. */

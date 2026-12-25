@@ -30,6 +30,7 @@
 #include "lrg-air-save-private.h"
 #include "../substance/lrg-failure-component.h"
 #include "../substance/lrg-failure-pieces-private.h"
+#include "../substance/lrg-failure-settings-private.h"
 #include "../substance/lrg-substance-bridge.h"
 
 #define FLASH_TIME  (0.030)     /* s a flash is seen: two frames at 60 Hz */
@@ -236,7 +237,7 @@ thickness_of (LrgDynamicsWorld *physics,
 	return hits != NULL ? 1e-3 : 0.0;
 }
 
-/* The panel @body is part of, when what hits it is to do what it would in life. */
+/* The panel @body is part of, when anything of what happens to it is switched on. */
 static LrgFailureComponent *
 panel_of (LrgAirGunComponent *self,
           LrgWorld3D         *world,
@@ -245,12 +246,19 @@ panel_of (LrgAirGunComponent *self,
 	LrgEntity3D  *entity = self->materials ? lrg_world3d_find_body_entity (world, body) : NULL;
 	LrgComponent *panel = entity != NULL ? lrg_entity3d_get_component (entity, LRG_TYPE_FAILURE_COMPONENT) : NULL;
 
-	return panel != NULL && lrg_component_get_enabled (panel) ? LRG_FAILURE_COMPONENT (panel) : NULL;
+	return panel != NULL && lrg_component_get_enabled (panel)
+	       && _lrg_failure_settings_any (_lrg_failure_component_get_rules (LRG_FAILURE_COMPONENT (panel))) ? LRG_FAILURE_COMPONENT (panel) : NULL;
 }
 
-/* A bullet meets a panel.  Takes and gives what is left of it; returns FALSE when it
- * stays there. */
-static gboolean
+typedef enum
+{
+	MEET_STAYS,          /* the bullet ends there */
+	MEET_GOES_ON,        /* with what is left of it */
+	MEET_AS_EVER         /* the panel has what it is to have; the bullet knows nothing of it */
+} Meet;
+
+/* A bullet meets a panel.  Takes and gives what is left of it. */
+static Meet
 meet_panel (LrgFailureComponent *panel,
             LrgDynamicsWorld    *physics,
             guint                body,
@@ -259,14 +267,19 @@ meet_panel (LrgFailureComponent *panel,
             gfloat              *d,
             const LrgRayHit     *hit)
 {
-	LrgFailureMark mark;
-	gdouble        thick;
-	gdouble        into;
-	guint          k;
+	LrgFailureSettings *rules = _lrg_failure_component_get_rules (panel);
+	const gboolean      fares = lrg_failure_settings_is_on (rules, LRG_FAILURE_PART_OUTCOMES);
+	const gboolean      goes_on = lrg_failure_settings_is_on (rules, LRG_FAILURE_PART_THROUGH);
+	LrgFailureMark      mark;
+	gdouble             thick;
+	gdouble             into;
+	guint               k;
 
 	(void) lrg_failure_component_strike (panel, load, hit->point, d, &mark);
 	if (lrg_failure_component_get_sheet (panel) == NULL)
-		return FALSE;
+		return MEET_STAYS;
+	if (!fares && !(goes_on && mark.through))
+		return MEET_AS_EVER;
 	lrg_failure_sheet_get_size (lrg_failure_component_get_sheet (panel), NULL, NULL, &thick);
 	into = -(d[0] * hit->normal[0] + d[1] * hit->normal[1] + d[2] * hit->normal[2]);
 	if (mark.push > 0.0)
@@ -277,8 +290,8 @@ meet_panel (LrgFailureComponent *panel,
 			push[k] = d[k] * (gfloat) mark.push;
 		(void) lrg_dynamics_world_apply_impulse (physics, body, push, hit->point, NULL);
 	}
-	if (mark.stuck || !(mark.speed_out > SLOWEST) || !(mark.mass_out > 0.0))
-		return FALSE;
+	if (mark.stuck || !(mark.speed_out > SLOWEST) || !(mark.mass_out > 0.0) || (mark.through && !goes_on))
+		return MEET_STAYS;
 	load->mass = mark.mass_out;
 	load->speed = mark.speed_out;
 	load->diameter = mark.diameter_out;
@@ -289,7 +302,7 @@ meet_panel (LrgFailureComponent *panel,
 
 		for (k = 0; k < 3; k++)
 			from[k] = hit->point[k] + d[k] * far;
-		return TRUE;
+		return MEET_GOES_ON;
 	}
 	{
 		/* back from the face, turned towards its normal */
@@ -306,7 +319,7 @@ meet_panel (LrgFailureComponent *panel,
 		for (k = 0; k < 3; k++)
 			from[k] = hit->point[k] + hit->normal[k] * 2e-3f;
 	}
-	return TRUE;
+	return MEET_GOES_ON;
 }
 
 /* one bullet from the muzzle to where it stops; returns how far it flies
@@ -356,6 +369,7 @@ fly (LrgAirGunComponent *self,
 		gdouble   thick;
 		gfloat    out[3];
 		guint     n;
+		gboolean  struck = FALSE;      /* a panel has had its part of it */
 
 		/* until it is too slow: exp (range / reach) has no end otherwise */
 		left = MIN (left, reach * log (v / SLOWEST));
@@ -393,6 +407,7 @@ fly (LrgAirGunComponent *self,
 		if (panel_of (self, world, hit.body) != NULL)
 		{
 			LrgFailureComponent *panel = panel_of (self, world, hit.body);
+			Meet                 meet = MEET_AS_EVER;
 
 			g_signal_emit (self, signals[SIGNAL_HIT], 0, &blow, hit.point, hit.normal, hit.body, time);
 			if (!still_there (self, world, entity) || panel_of (self, world, hit.body) != panel)
@@ -400,13 +415,19 @@ fly (LrgAirGunComponent *self,
 			load.speed = v;
 			load.seed = lrg_dsp_rng_next (&self->rng);
 			/* a guest is told what its host's bullets did */
-			if (_lrg_air_net_is_guest (world) || !meet_panel (panel, physics, hit.body, &load, from, d, &hit))
+			if (!_lrg_air_net_is_guest (world))
+				meet = meet_panel (panel, physics, hit.body, &load, from, d, &hit);
+			else if (lrg_failure_settings_is_on (_lrg_failure_component_get_rules (panel), LRG_FAILURE_PART_OUTCOMES))
 				break;
-			mass = load.mass;
-			v = load.speed;
-			if (!still_there (self, world, entity))
+			if (!still_there (self, world, entity) || meet == MEET_STAYS)
 				break;
-			continue;
+			if (meet == MEET_GOES_ON)
+			{
+				mass = load.mass;
+				v = load.speed;
+				continue;
+			}
+			struck = TRUE;
 		}
 		thick = 0.0;
 		behind = 0.0;
@@ -415,7 +436,8 @@ fly (LrgAirGunComponent *self,
 			thick = thickness_of (physics, &blow, &hit, d);
 			behind = thick > 0.0 ? lrg_impact_get_speed_through (&blow, thick) : 0.0;
 		}
-		g_signal_emit (self, signals[SIGNAL_HIT], 0, &blow, hit.point, hit.normal, hit.body, time);
+		if (!struck)
+			g_signal_emit (self, signals[SIGNAL_HIT], 0, &blow, hit.point, hit.normal, hit.body, time);
 		if (!still_there (self, world, entity))
 			break;
 
@@ -426,7 +448,7 @@ fly (LrgAirGunComponent *self,
 				push[k] = d[k] * (gfloat) (mass * (v - behind));
 			(void) lrg_dynamics_world_apply_impulse (physics, hit.body, push, hit.point, NULL);
 		}
-		if (self->damage > 0.0 && lrg_world3d_has_destruction (world))
+		if (self->damage > 0.0 && !struck && lrg_world3d_has_destruction (world))
 		{
 			gdouble                   origin[3];
 			gdouble                   line[3];
@@ -1120,13 +1142,13 @@ lrg_air_gun_component_class_init (LrgAirGunComponentClass *klass)
 	/**
 	 * LrgAirGunComponent:materials:
 	 *
-	 * Whether what a bullet does to a panel (`failure-panel3d`), and what the panel
-	 * does to it, follows from what both are made of: see #LrgFailurePanel.  All else
-	 * is hit as before.
+	 * Whether its bullets have to do with what is switched on for a panel
+	 * (`failure-panel3d`, #LrgFailureSettings).  Nothing is unless a panel, its level or
+	 * its project says so; %FALSE keeps this gun as ever even then.
 	 *
 	 * Since: 0.36
 	 */
-	properties[PROP_MATERIALS] = g_param_spec_boolean ("materials", NULL, "Whether panels are hit as what they are made of", FALSE,
+	properties[PROP_MATERIALS] = g_param_spec_boolean ("materials", NULL, "Whether its bullets have to do with what is switched on for panels", TRUE,
 	                                                   G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
 
 	/**
@@ -1200,6 +1222,7 @@ lrg_air_gun_component_class_init (LrgAirGunComponentClass *klass)
 static void
 lrg_air_gun_component_init (LrgAirGunComponent *self)
 {
+	self->materials = TRUE;
 	self->preset = g_strdup ("pistol-9mm");
 	self->profile = lrg_shot_profile_new ();
 	self->rounds = (guint) lrg_shot_profile_get (self->profile, "magazine");

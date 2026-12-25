@@ -14,6 +14,7 @@
 #include <string.h>
 
 #include "lrg-failure-private.h"
+#include "lrg-failure-settings-private.h"
 
 #define MAX_LAYERS (64u)
 #define ROOM       (293.15)
@@ -340,7 +341,20 @@ lrg_failure_case_ask (const LrgFailureCase *self,
 	g_return_val_if_fail (self != NULL && property != NULL, otherwise);
 	if (self->layer != NULL && self->layer->ask != NULL)
 		value = self->layer->ask (self->layer->substance, property, self->layer->temperature, self->layer->wetness, rate);
-	return isfinite (value) ? value : otherwise;
+	if (!isfinite (value))
+		return otherwise;
+	if (self->settings != NULL && (g_str_has_suffix (property, "-strength") || strcmp (property, "hardness") == 0
+	                               || strcmp (property, "toughness") == 0 || strcmp (property, "locked-stress") == 0))
+		value *= _lrg_failure_settings_strength (self->settings);
+	return value;
+}
+
+gdouble
+lrg_failure_case_get_constant (const LrgFailureCase *self,
+                               const gchar          *name)
+{
+	g_return_val_if_fail (self != NULL && name != NULL, NAN);
+	return lrg_failure_settings_get_constant (self->settings, name);
 }
 
 /* ==========================================================================
@@ -497,6 +511,7 @@ struct _LrgFailurePanel
 	gboolean held;
 	gboolean backed;
 	GArray  *layers;      /* LrgFailureLayer */
+	LrgFailureSettings *settings;    /* nullable */
 };
 
 LrgFailurePanel *
@@ -522,6 +537,8 @@ lrg_failure_panel_copy (const LrgFailurePanel *self)
 		return NULL;
 	copy = g_memdup2 (self, sizeof *self);
 	copy->layers = g_array_copy (self->layers);
+	if (copy->settings != NULL)
+		g_object_ref (copy->settings);
 	return copy;
 }
 
@@ -531,10 +548,19 @@ lrg_failure_panel_free (LrgFailurePanel *self)
 	if (self == NULL)
 		return;
 	g_array_unref (self->layers);
+	g_clear_object (&self->settings);
 	g_free (self);
 }
 
 G_DEFINE_BOXED_TYPE (LrgFailurePanel, lrg_failure_panel, lrg_failure_panel_copy, lrg_failure_panel_free)
+
+void
+lrg_failure_panel_set_settings (LrgFailurePanel    *self,
+                                LrgFailureSettings *settings)
+{
+	g_return_if_fail (self != NULL && (settings == NULL || LRG_IS_FAILURE_SETTINGS (settings)));
+	g_set_object (&self->settings, settings);
+}
 
 void
 lrg_failure_panel_set_backed (LrgFailurePanel *self,
@@ -621,6 +647,7 @@ lrg_failure_panel_strike (const LrgFailurePanel *self,
 		about.backed = last ? self->backed : layer->gap <= 0.0;
 		about.path = layer->thickness / cos (now.angle);
 		about.index = i;
+		about.settings = self->settings;
 		if (layer->thickness > 0.0)
 			strike_layer (list, &about, &mark);
 		else

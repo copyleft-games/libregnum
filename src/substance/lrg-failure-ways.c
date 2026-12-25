@@ -144,7 +144,7 @@ stop (const LrgFailureCase *about,
 		const gdouble along = load->speed * sin (load->angle);
 		const gdouble into = load->speed * cos (load->angle);
 		/* what flattened does not spring: lead that hits steel drops */
-		const gdouble back = into * MIN (spring, spring * load->diameter / MAX (mark->diameter_out, load->diameter) * exp (-3.0 * (mark->diameter_out / load->diameter - 1.0)));
+		const gdouble back = into * MIN (spring, spring * load->diameter / MAX (mark->diameter_out, load->diameter) * exp (-K (about, FLAT_BOUNCE) * (mark->diameter_out / load->diameter - 1.0)));
 		const gdouble slid = MAX (along - 0.3 * (into + back), 0.0);
 
 		mark->speed_out = sqrt (slid * slid + back * back);
@@ -262,12 +262,13 @@ sheet_work (gdouble flow,
 static gdouble
 sheet_ratio (const LrgLoad *load,
              gdouble        flow,
-             gdouble        thick)
+             gdouble        thick,
+             gdouble        most)
 {
 	const gdouble own = 0.5 * load->diameter;
 	const gdouble bears = MIN (load->strength, front_pressure (load));
 	gdouble       low = 1.0;
-	gdouble       high = 3.0;
+	gdouble       high = most;
 	guint         i;
 
 	if (!(load->strength > 0.0))
@@ -310,7 +311,7 @@ way_hole (const LrgFailureCase *about,
 		return FALSE;
 	cavity = _lrg_failure_get_cavity (&stuff);
 	/* it has the time to spread while it goes through */
-	ratio = 1.0 + 2.0 * softness (load, MIN (front_pressure (load), cavity)) * MIN (about->path / load->diameter, 1.0);
+	ratio = 1.0 + (K (about, FLATTEN_MOST) - 1.0) * softness (load, MIN (front_pressure (load), cavity)) * MIN (about->path / load->diameter, 1.0);
 	mark->cost = cavity * face (load) * ratio * about->path;
 	if (about->backed)
 		mark->cost *= 1.5;       /* nowhere to go */
@@ -320,12 +321,12 @@ way_hole (const LrgFailureCase *about,
 		 * whole one on a plate; what is between is between (a guess: tests say
 		 * nothing about the passage).  Above a thousand a second the heat takes
 		 * back what the haste gives. */
-		const gdouble plate = CLAMP (4.0 * thick / load->diameter - 1.0, 0.0, 1.0);
+		const gdouble plate = CLAMP ((thick / load->diameter - K (about, SHEET_UNTIL)) / MAX (K (about, PLATE_FROM) - K (about, SHEET_UNTIL), 1e-9), 0.0, 1.0);
 
 		if (plate < 1.0)
 		{
-			const gdouble flow = MAX (stuff.tensile, stuff.yield * _lrg_failure_get_rate_factor (about, MIN (load->speed / load->diameter, 1000.0)));
-			const gdouble spread = sheet_ratio (load, flow, about->path);
+			const gdouble flow = MAX (stuff.tensile, stuff.yield * _lrg_failure_get_rate_factor (about, MIN (load->speed / load->diameter, K (about, RATE_MOST))));
+			const gdouble spread = sheet_ratio (load, flow, about->path, K (about, FLATTEN_MOST));
 
 			ratio = spread + plate * (ratio - spread);
 			mushroom (load, spread, mark);
@@ -443,7 +444,7 @@ march (const LrgFailureCase *about,
 	for (i = 0; i < n; i++)
 	{
 		const gdouble pressure = strength + stuff->density * half_square;
-		const gdouble spread = 1.0 + 2.0 * softness (load, pressure) * MIN ((i + 0.5) * step / load->diameter, 1.0);
+		const gdouble spread = 1.0 + (K (about, FLATTEN_MOST) - 1.0) * softness (load, pressure) * MIN ((i + 0.5) * step / load->diameter, 1.0);
 		gdouble       a;
 		gdouble       all;
 		gdouble       after;
@@ -521,7 +522,7 @@ way_soft (const LrgFailureCase *about,
 	mark->depth = path * into;
 	/* what stretches far comes back: a hole of a tenth of the bullet */
 	{
-		const gdouble back = CLAMP (stuff.stretch / (1.0 + stuff.stretch) * 1.1, 0.0, 0.9);
+		const gdouble back = CLAMP (stuff.stretch / (1.0 + stuff.stretch) * K (about, RUBBER_CLOSES), 0.0, 0.9);
 
 		mark->radius = 0.5 * mark->diameter_out * (1.0 - back);
 	}
@@ -538,7 +539,7 @@ way_soft (const LrgFailureCase *about,
 		mark->piece_size = 0.25 * load->diameter;
 		/* the hole closes, the cut stays: a small star, on both sides (a guess) */
 		mark->cracks = 3;
-		mark->crack_length = 0.6 * load->diameter;
+		mark->crack_length = K (about, RUBBER_CUT) * load->diameter;
 		return TRUE;
 	}
 	if (energy <= 0.0 || path < 0.5 * load->diameter)
@@ -578,7 +579,7 @@ way_splinter (const LrgFailureCase *about,
 		return FALSE;
 	/* Koene and Broekhuis: what stops a bullet goes with the Janka hardness; wood is
 	 * half as strong again when it is crushed that fast */
-	strength = 1.5 * stuff.hardness;
+	strength = K (about, WOOD_SPEED_STRENGTH) * stuff.hardness;
 	left = march (about, &stuff, strength, about->path, load->speed, &path, &ratio);
 	mark->limit = march_limit (about, &stuff, strength, about->path);
 	mark->cost = 0.5 * load->mass * mark->limit * mark->limit;
@@ -659,15 +660,15 @@ way_fibre (const LrgFailureCase *about,
 	 * the air in it.  Half the threads lie along a pull and weaving costs a fifth of
 	 * their strength (a guess of the library), so by weight a thread has 2.5 times what
 	 * the cloth has. */
-	fibre = failure_sane (stuff.density / 2.5, 1.0, 1e5);
+	fibre = failure_sane (stuff.density / K (about, THREAD_BY_CLOTH), 1.0, 1e5);
 	energy = lrg_load_get_energy (load);
 	speed = cbrt (stuff.tensile * MAX (stuff.stretch, 1e-4) / (2.0 * fibre) * sqrt (stuff.stiffness / fibre));
 	weight = stuff.density * about->path * face (load) / MAX (load->mass, 1e-12);
 	/* the shape of Cunniff's curve, fitted to 9 mm on aramid: see the page */
-	shape = 1.95 * pow (MAX (weight, 0.01), 0.3) * sqrt (MIN (weight / 0.01, 1.0));
+	shape = K (about, CLOTH_CURVE) * pow (MAX (weight, 0.01), K (about, CLOTH_CURVE_POWER)) * sqrt (MIN (weight / 0.01, 1.0));
 	/* a point slips between the threads */
 	if (load->nose == LRG_LOAD_NOSE_POINTED && softness (load, front_pressure (load)) < 0.5)
-		shape *= 0.7;
+		shape *= K (about, CLOTH_POINT);
 	mark->limit = speed * shape;
 	mark->cost = 0.5 * load->mass * mark->limit * mark->limit;
 	if (energy > mark->cost)
@@ -683,7 +684,7 @@ way_fibre (const LrgFailureCase *about,
 		mark->piece_size = 0.2 * load->diameter;
 		return TRUE;
 	}
-	mushroom (load, 1.0 + 2.0 * softness (load, front_pressure (load)), mark);
+	mushroom (load, 1.0 + (K (about, FLATTEN_MOST) - 1.0) * softness (load, front_pressure (load)), mark);
 	mark->energy_projectile = MIN (mark->energy_projectile, 0.5 * energy);
 	/* a tent whose sides are stretched as far as they go: w^2 = 2 e R^2 */
 	mark->dent_radius = MIN (8.0 * load->diameter, 0.5 * MIN (about->width, about->height));
@@ -717,7 +718,8 @@ cracks_run (const FailureStuff *stuff,
  * V1 = sqrt (G / (E h)) times the speed of sound, G = K^2 / E; c from their 11 cracks
  * at 120 m/s in 1 mm of acrylic. */
 guint
-_lrg_failure_count_cracks (const FailureStuff *stuff,
+_lrg_failure_count_cracks (const LrgFailureCase *about,
+                           const FailureStuff *stuff,
                            gdouble             thick,
                            gdouble             speed)
 {
@@ -727,7 +729,7 @@ _lrg_failure_count_cracks (const FailureStuff *stuff,
 
 	if (!(speed > 0.0) || !(own > 0.0))
 		return 0;
-	return (guint) CLAMP (4.0 * sqrt (speed / own) + 0.5, 3.0, 24.0);
+	return (guint) CLAMP (K (about, CRACK_COUNT) * sqrt (speed / own) + 0.5, MIN (3.0, K (about, CRACK_MOST)), K (about, CRACK_MOST));
 }
 
 /* Glass, tiles, armour of ceramic: a cone is crushed and driven out, cracks run
@@ -750,17 +752,17 @@ way_star (const LrgFailureCase *about,
 	_lrg_failure_get_stuff (about, &stuff);
 	if (!is_brittle (&stuff) || !cracks_run (&stuff, load->diameter))
 		return FALSE;
-	ratio = 1.0 + 2.0 * softness (load, MIN (front_pressure (load), stuff.compressive)) * MIN (about->path / load->diameter, 1.0);
+	ratio = 1.0 + (K (about, FLATTEN_MOST) - 1.0) * softness (load, MIN (front_pressure (load), stuff.compressive)) * MIN (about->path / load->diameter, 1.0);
 	/* broken glass still has to be crushed out of the way: half of what it bears
 	 * whole (Osnes et al. 2021 find 283 J for 11.4 mm of it and a 7.62 mm bullet).  It
 	 * gives way before a soft bullet has flattened: some 20 mm of laminated glass
 	 * stop 9 mm, not a third of that. */
-	mark->cost = 0.5 * stuff.compressive * face (load) * about->path;
+	mark->cost = K (about, GLASS_CRUSHED) * stuff.compressive * face (load) * about->path;
 	mark->limit = sqrt (2.0 * mark->cost / MAX (load->mass, 1e-12));
-	mark->cracks = _lrg_failure_count_cracks (&stuff, thick, load->speed);
+	mark->cracks = _lrg_failure_count_cracks (about, &stuff, thick, load->speed);
 	/* cracks run as long as the plate is still being pushed */
 	{
-		const gdouble run = 0.29 * sqrt (stuff.stiffness / stuff.density);
+		const gdouble run = K (about, CRACK_SPEED) * sqrt (stuff.stiffness / stuff.density);
 		const gdouble pushed = 3.0 * (load->length + thick) / MAX (load->speed, 1e-3);
 
 		mark->crack_length = MIN (run * pushed, 2.0 * half);
@@ -771,7 +773,7 @@ way_star (const LrgFailureCase *about,
 	if (stuff.locked > 4e7)
 	{
 		mark->way = LRG_FAILURE_WAY_SHATTER;
-		mark->fragment_size = 0.0079 * pow (1e8 / stuff.locked, 2.0) * MAX (thick / 0.006, 0.5);
+		mark->fragment_size = K (about, CRUMB_SIZE) * pow (1e8 / stuff.locked, 2.0) * MAX (thick / 0.006, 0.5);
 		mark->crack_length = 2.0 * half;
 	}
 	else if (mark->crack_length >= half && thick < 0.01 * half && !about->backed)
@@ -783,14 +785,14 @@ way_star (const LrgFailureCase *about,
 		mark->way = LRG_FAILURE_WAY_CRACK;
 	if (energy > mark->cost)
 	{
-		const gdouble hole = MIN (a + 1.5 * thick, 2.4 * a);
+		const gdouble hole = MIN (a + K (about, GLASS_CONE) * thick, K (about, GLASS_HOLE) * a);
 
 		mushroom (load, ratio, mark);
 		mark->through = TRUE;
 		mark->speed_out = sqrt (2.0 * (energy - mark->cost) / load->mass);
 		mark->depth = thick;
 		mark->radius = mark->open_radius = MAX (hole, 0.5 * mark->diameter_out);
-		mark->exit_radius = MAX (a + 1.5 * thick, mark->radius);
+		mark->exit_radius = MAX (a + K (about, GLASS_CONE) * thick, mark->radius);
 		if (mark->way == LRG_FAILURE_WAY_SHATTER)
 			mark->back_mass = stuff.density * thick * about->width * about->height;
 		else
@@ -832,7 +834,7 @@ way_star (const LrgFailureCase *about,
 		const gdouble deep = MIN (thick * energy / MAX (mark->cost, 1e-12), 0.5 * thick);
 
 		mark->crater_depth = MIN (0.5 * deep, 0.5 * thick);
-		mark->crater_radius = MIN (a + 1.5 * mark->crater_depth, half);
+		mark->crater_radius = MIN (a + K (about, GLASS_CONE) * mark->crater_depth, half);
 		mark->depth = 0.0;
 	}
 	mark->front_mass = stuff.density * G_PI * mark->crater_radius * mark->crater_radius * mark->crater_depth / 3.0;
@@ -865,20 +867,22 @@ nose_number (LrgLoadNose nose)
 /* How deep a hard projectile @d across gets into thick concrete, in diameters: the
  * rule of the NDRC (1946) in SI units, as Kennedy (1976) and UKAEA print it. */
 static gdouble
-ndrc_depth (gdouble nose,
+ndrc_depth (gdouble rule,
+            gdouble nose,
             gdouble mass,
             gdouble d,
             gdouble speed,
             gdouble strength)
 {
-	const gdouble g = 3.8e-5 * nose * mass * pow (speed, 1.8) / (pow (d, 2.8) * sqrt (strength));
+	const gdouble g = rule * nose * mass * pow (speed, 1.8) / (pow (d, 2.8) * sqrt (strength));
 
 	return g <= 1.0 ? 2.0 * sqrt (g) : g + 1.0;
 }
 
 /* and the speed for a depth */
 static gdouble
-ndrc_speed (gdouble nose,
+ndrc_speed (gdouble rule,
+            gdouble nose,
             gdouble mass,
             gdouble d,
             gdouble depth,
@@ -886,7 +890,7 @@ ndrc_speed (gdouble nose,
 {
 	const gdouble g = depth <= 2.0 ? 0.25 * depth * depth : depth - 1.0;
 
-	return pow (g * pow (d, 2.8) * sqrt (strength) / (3.8e-5 * nose * MAX (mass, 1e-12)), 1.0 / 1.8);
+	return pow (g * pow (d, 2.8) * sqrt (strength) / (rule * nose * MAX (mass, 1e-12)), 1.0 / 1.8);
 }
 
 /* thickness that is just gone through, in diameters */
@@ -921,7 +925,7 @@ way_crater (const LrgFailureCase *about,
 	const LrgLoad *load = &about->load;
 	const gdouble  thick = about->layer->thickness;
 	const gdouble  nose = nose_number (load->nose);
-	const gdouble  slope = sqrt (3.0);      /* sides of the craters, 60 degrees off the axis */
+	const gdouble  slope = K (about, CRATER_SLOPE);      /* sides of the craters, 60 degrees off the axis */
 	const gdouble  into = cos (load->angle);
 	FailureStuff   stuff;
 	gdouble        ratio;
@@ -936,13 +940,13 @@ way_crater (const LrgFailureCase *about,
 	if (!is_brittle (&stuff) || cracks_run (&stuff, load->diameter))
 		return FALSE;
 	/* a body of lead is a flat lump before it is a diameter deep */
-	ratio = 1.0 + 2.0 * softness (load, MIN (front_pressure (load), 5.0 * stuff.compressive + 0.5 * stuff.density * load->speed * load->speed));
+	ratio = 1.0 + (K (about, FLATTEN_MOST) - 1.0) * softness (load, MIN (front_pressure (load), 5.0 * stuff.compressive + 0.5 * stuff.density * load->speed * load->speed));
 	mushroom (load, ratio, mark);
 	d = mark->diameter_out;
-	depth = ndrc_depth (nose, load->mass, d, load->speed * into, stuff.compressive);
+	depth = ndrc_depth (K (about, NDRC), nose, load->mass, d, load->speed * into, stuff.compressive);
 	whole = about->backed ? G_MAXDOUBLE : ndrc_perforation (depth) * d;
-	mark->limit = about->backed ? ndrc_speed (nose, load->mass, d, MAX (thick / d, 0.0), stuff.compressive) / into
-	                            : ndrc_speed (nose, load->mass, d, ndrc_depth_for (thick / d), stuff.compressive) / into;
+	mark->limit = about->backed ? ndrc_speed (K (about, NDRC), nose, load->mass, d, MAX (thick / d, 0.0), stuff.compressive) / into
+	                            : ndrc_speed (K (about, NDRC), nose, load->mass, d, ndrc_depth_for (thick / d), stuff.compressive) / into;
 	mark->cost = 0.5 * load->mass * mark->limit * mark->limit;
 	mark->way = load->speed > 0.0 && depth * d > 1e-4 ? LRG_FAILURE_WAY_CRATER : LRG_FAILURE_WAY_NOTHING;
 	if (mark->way == LRG_FAILURE_WAY_NOTHING)
@@ -953,7 +957,7 @@ way_crater (const LrgFailureCase *about,
 	mark->depth = MIN (depth * d, thick);
 	/* the crater ends where it is held in from all sides, some two diameters deep
 	 * (Forrestal et al. 1994) */
-	mark->crater_depth = MIN (MIN (mark->depth, 2.0 * load->diameter), 0.5 * thick);
+	mark->crater_depth = MIN (MIN (mark->depth, K (about, CRATER_DEPTH) * load->diameter), 0.5 * thick);
 	mark->crater_radius = 0.5 * d + slope * mark->crater_depth;
 	mark->front_mass = stuff.density * G_PI / 3.0 * mark->crater_depth
 	                   * (mark->crater_radius * mark->crater_radius + mark->crater_radius * 0.5 * d + 0.25 * d * d);
@@ -968,7 +972,7 @@ way_crater (const LrgFailureCase *about,
 
 		mark->through = TRUE;
 		/* UFC 4-023-07, equation 5-9 */
-		mark->speed_out = load->speed * pow (1.0 - t, 0.733);
+		mark->speed_out = load->speed * pow (1.0 - t, K (about, CONCRETE_REST));
 		mark->radius = mark->open_radius = 0.5 * d;
 		mark->scab_depth = MAX (thick - mark->crater_depth, 0.3 * thick);
 		mark->scab_depth = MIN (mark->scab_depth, 2.5 * d);
@@ -979,7 +983,7 @@ way_crater (const LrgFailureCase *about,
 		if (!about->backed && thick < ndrc_scabbing (depth) * d)
 			/* a cone breaks off behind; a third of what was left stays (a guess: the
 			 * rules say when, not how deep) */
-			mark->scab_depth = MIN (0.65 * (thick - mark->depth), 2.0 * d);
+			mark->scab_depth = MIN (K (about, SCAB_SHARE) * (thick - mark->depth), 2.0 * d);
 		stop (about, mark, 0.1);
 	}
 	if (mark->scab_depth > 0.0)

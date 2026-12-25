@@ -37,382 +37,387 @@ nodes:
     physics: {body: static, shapes: [{kind: box, half_extents: [15, 1.7, 0.1]}]}
     components:
       - {type: air-surface3d, props: {material: brick}}
-  - name: Contacts
+  - name: What happens
     guid: f1000000-0000-4000-8000-000000000005
+    transform: {location: [0, 0, 0]}
+    components:
+      - {type: failure3d, props: {outcomes: on, scars: on, through: on, splinters: on, dust: on}}
+  - name: Contacts
+    guid: f1000000-0000-4000-8000-000000000006
     transform: {location: [0, 0, 0]}
     components:
       - {type: air-contacts3d}
   - name: Gun
-    guid: f1000000-0000-4000-8000-000000000006
+    guid: f1000000-0000-4000-8000-000000000007
     transform: {location: [0, 1.25, 8]}
     components:
-      - {type: air-gun3d, props: {profile: pistol-9mm, materials: true, spread: 0, damage: 0, flash: false, max-casings: 0, range: 40}}
+      - {type: air-gun3d, props: {profile: pistol-9mm, spread: 0, damage: 0, flash: false, max-casings: 0, range: 40}}
   - name: Panel 01
-    guid: f1000000-0000-4000-8000-000000000007
+    guid: f1000000-0000-4000-8000-000000000008
     transform: {location: [-4.9, 1.25, -0.01]}
     visual: {kind: primitive, primitive: cube, material: ../air/showcase/pine.texture.yaml, params: {size_x: 0.5, size_y: 0.5, size_z: 0.02}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.25, 0.25, 0.01]}]}
     components:
       - {type: failure-panel3d, props: {made-of: pine, waits: true, detail: 1, max-pieces: 90, inside-color: "#d9b683", crack-color: "#5a3d22"}}
   - name: Panel 02
-    guid: f1000000-0000-4000-8000-000000000008
+    guid: f1000000-0000-4000-8000-000000000009
     transform: {location: [-4.2, 1.25, -0.04]}
     visual: {kind: primitive, primitive: cube, material: ../air/showcase/pine.texture.yaml, params: {size_x: 0.5, size_y: 0.5, size_z: 0.08}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.25, 0.25, 0.04]}]}
     components:
       - {type: failure-panel3d, props: {made-of: pine, waits: true, detail: 1, max-pieces: 90, inside-color: "#d9b683", crack-color: "#5a3d22"}}
   - name: Panel 03
-    guid: f1000000-0000-4000-8000-000000000009
+    guid: f1000000-0000-4000-8000-00000000000a
     transform: {location: [-3.5, 1.25, -0.1]}
     visual: {kind: primitive, primitive: cube, material: ../air/showcase/pine.texture.yaml, params: {size_x: 0.5, size_y: 0.5, size_z: 0.2}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.25, 0.25, 0.1]}]}
     components:
       - {type: failure-panel3d, props: {made-of: pine, waits: true, detail: 1, max-pieces: 90, inside-color: "#d9b683", crack-color: "#5a3d22"}}
   - name: Panel 04
-    guid: f1000000-0000-4000-8000-00000000000a
+    guid: f1000000-0000-4000-8000-00000000000b
     transform: {location: [-2.8, 1.25, -0.0005]}
     visual: {kind: primitive, primitive: cube, material: plate.rmat, params: {size_x: 0.5, size_y: 0.5, size_z: 0.001}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.25, 0.25, 0.0005]}]}
     components:
       - {type: failure-panel3d, props: {made-of: mild-steel, waits: true, detail: 1, max-pieces: 90, inside-color: "#b9bcc0"}}
   - name: Panel 05
-    guid: f1000000-0000-4000-8000-00000000000b
+    guid: f1000000-0000-4000-8000-00000000000c
     transform: {location: [-2.1, 1.25, -0.0015]}
     visual: {kind: primitive, primitive: cube, material: plate.rmat, params: {size_x: 0.5, size_y: 0.5, size_z: 0.003}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.25, 0.25, 0.0015]}]}
     components:
       - {type: failure-panel3d, props: {made-of: mild-steel, waits: true, detail: 1, max-pieces: 90, inside-color: "#b9bcc0"}}
   - name: Panel 06
-    guid: f1000000-0000-4000-8000-00000000000c
+    guid: f1000000-0000-4000-8000-00000000000d
     transform: {location: [-1.4, 1.25, -0.003]}
     visual: {kind: primitive, primitive: cube, material: plate.rmat, params: {size_x: 0.5, size_y: 0.5, size_z: 0.006}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.25, 0.25, 0.003]}]}
     components:
       - {type: failure-panel3d, props: {made-of: mild-steel, waits: true, detail: 1, max-pieces: 90, inside-color: "#b9bcc0"}}
   - name: Panel 07
-    guid: f1000000-0000-4000-8000-00000000000d
+    guid: f1000000-0000-4000-8000-00000000000e
     transform: {location: [-0.7, 1.25, -0.0125]}
     visual: {kind: primitive, primitive: cube, material: ../bond/concrete.texture.yaml, params: {size_x: 0.5, size_y: 0.5, size_z: 0.025}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.25, 0.25, 0.0125]}]}
     components:
       - {type: failure-panel3d, props: {made-of: concrete, waits: true, detail: 1, max-pieces: 90, inside-color: "#b4b2aa"}}
   - name: Panel 08
-    guid: f1000000-0000-4000-8000-00000000000e
+    guid: f1000000-0000-4000-8000-00000000000f
     transform: {location: [0, 1.25, -0.0225]}
     visual: {kind: primitive, primitive: cube, material: ../bond/concrete.texture.yaml, params: {size_x: 0.5, size_y: 0.5, size_z: 0.045}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.25, 0.25, 0.0225]}]}
     components:
       - {type: failure-panel3d, props: {made-of: concrete, waits: true, detail: 1, max-pieces: 90, inside-color: "#b4b2aa"}}
   - name: Panel 09
-    guid: f1000000-0000-4000-8000-00000000000f
+    guid: f1000000-0000-4000-8000-000000000010
     transform: {location: [0.7, 1.25, -0.05]}
     visual: {kind: primitive, primitive: cube, material: ../bond/concrete.texture.yaml, params: {size_x: 0.5, size_y: 0.5, size_z: 0.1}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.25, 0.25, 0.05]}]}
     components:
       - {type: failure-panel3d, props: {made-of: concrete, waits: true, detail: 1, max-pieces: 90, inside-color: "#b4b2aa"}}
   - name: Panel 10
-    guid: f1000000-0000-4000-8000-000000000010
+    guid: f1000000-0000-4000-8000-000000000011
     transform: {location: [1.4, 1.25, -0.002]}
     visual: {kind: primitive, primitive: cube, material: pane.rmat, params: {size_x: 0.5, size_y: 0.5, size_z: 0.004}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.25, 0.25, 0.002]}]}
     components:
       - {type: failure-panel3d, props: {made-of: window-glass, waits: true, detail: 1, max-pieces: 90, inside-color: "#e8f2ef", crack-color: "#f4faf8"}}
   - name: Panel 11
-    guid: f1000000-0000-4000-8000-000000000011
+    guid: f1000000-0000-4000-8000-000000000012
     transform: {location: [2.1, 1.25, -0.005]}
     visual: {kind: primitive, primitive: cube, material: pane.rmat, params: {size_x: 0.5, size_y: 0.5, size_z: 0.01}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.25, 0.25, 0.005]}]}
     components:
       - {type: failure-panel3d, props: {made-of: window-glass, waits: true, detail: 1, max-pieces: 90, inside-color: "#e8f2ef", crack-color: "#f4faf8"}}
   - name: Panel 12
-    guid: f1000000-0000-4000-8000-000000000012
+    guid: f1000000-0000-4000-8000-000000000013
     transform: {location: [2.8, 1.25, -0.01]}
     visual: {kind: primitive, primitive: cube, material: pane.rmat, params: {size_x: 0.5, size_y: 0.5, size_z: 0.02}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.25, 0.25, 0.01]}]}
     components:
       - {type: failure-panel3d, props: {made-of: window-glass, waits: true, detail: 1, max-pieces: 90, inside-color: "#e8f2ef", crack-color: "#f4faf8"}}
   - name: Panel 13
-    guid: f1000000-0000-4000-8000-000000000013
+    guid: f1000000-0000-4000-8000-000000000014
     transform: {location: [3.5, 1.25, -0.005]}
     visual: {kind: primitive, primitive: cube, material: rubber.rmat, params: {size_x: 0.5, size_y: 0.5, size_z: 0.01}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.25, 0.25, 0.005]}]}
     components:
       - {type: failure-panel3d, props: {made-of: rubber, waits: true, detail: 1, max-pieces: 90, inside-color: "#2a2a2b", crack-color: "#0a0a0a"}}
   - name: Panel 14
-    guid: f1000000-0000-4000-8000-000000000014
+    guid: f1000000-0000-4000-8000-000000000015
     transform: {location: [4.2, 1.25, -0.025]}
     visual: {kind: primitive, primitive: cube, material: rubber.rmat, params: {size_x: 0.5, size_y: 0.5, size_z: 0.05}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.25, 0.25, 0.025]}]}
     components:
       - {type: failure-panel3d, props: {made-of: rubber, waits: true, detail: 1, max-pieces: 90, inside-color: "#2a2a2b", crack-color: "#0a0a0a"}}
   - name: Panel 15
-    guid: f1000000-0000-4000-8000-000000000015
+    guid: f1000000-0000-4000-8000-000000000016
     transform: {location: [4.9, 1.25, -0.075]}
     visual: {kind: primitive, primitive: cube, material: rubber.rmat, params: {size_x: 0.5, size_y: 0.5, size_z: 0.15}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.25, 0.25, 0.075]}]}
     components:
       - {type: failure-panel3d, props: {made-of: rubber, waits: true, detail: 1, max-pieces: 90, inside-color: "#2a2a2b", crack-color: "#0a0a0a"}}
   - name: Post 00
-    guid: f1000000-0000-4000-8000-000000000016
+    guid: f1000000-0000-4000-8000-000000000017
     transform: {location: [-5.25, 0.8, -0.02]}
     visual: {kind: primitive, primitive: cube, material: rack.rmat, params: {size_x: 0.04, size_y: 1.6, size_z: 0.04}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.02, 0.8, 0.02]}]}
     components:
       - {type: air-surface3d, props: {solid: false}}
   - name: Post 01
-    guid: f1000000-0000-4000-8000-000000000017
+    guid: f1000000-0000-4000-8000-000000000018
     transform: {location: [-4.55, 0.8, -0.02]}
     visual: {kind: primitive, primitive: cube, material: rack.rmat, params: {size_x: 0.04, size_y: 1.6, size_z: 0.04}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.02, 0.8, 0.02]}]}
     components:
       - {type: air-surface3d, props: {solid: false}}
   - name: Post 02
-    guid: f1000000-0000-4000-8000-000000000018
+    guid: f1000000-0000-4000-8000-000000000019
     transform: {location: [-3.85, 0.8, -0.02]}
     visual: {kind: primitive, primitive: cube, material: rack.rmat, params: {size_x: 0.04, size_y: 1.6, size_z: 0.04}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.02, 0.8, 0.02]}]}
     components:
       - {type: air-surface3d, props: {solid: false}}
   - name: Post 03
-    guid: f1000000-0000-4000-8000-000000000019
+    guid: f1000000-0000-4000-8000-00000000001a
     transform: {location: [-3.15, 0.8, -0.02]}
     visual: {kind: primitive, primitive: cube, material: rack.rmat, params: {size_x: 0.04, size_y: 1.6, size_z: 0.04}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.02, 0.8, 0.02]}]}
     components:
       - {type: air-surface3d, props: {solid: false}}
   - name: Post 04
-    guid: f1000000-0000-4000-8000-00000000001a
+    guid: f1000000-0000-4000-8000-00000000001b
     transform: {location: [-2.45, 0.8, -0.02]}
     visual: {kind: primitive, primitive: cube, material: rack.rmat, params: {size_x: 0.04, size_y: 1.6, size_z: 0.04}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.02, 0.8, 0.02]}]}
     components:
       - {type: air-surface3d, props: {solid: false}}
   - name: Post 05
-    guid: f1000000-0000-4000-8000-00000000001b
+    guid: f1000000-0000-4000-8000-00000000001c
     transform: {location: [-1.75, 0.8, -0.02]}
     visual: {kind: primitive, primitive: cube, material: rack.rmat, params: {size_x: 0.04, size_y: 1.6, size_z: 0.04}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.02, 0.8, 0.02]}]}
     components:
       - {type: air-surface3d, props: {solid: false}}
   - name: Post 06
-    guid: f1000000-0000-4000-8000-00000000001c
+    guid: f1000000-0000-4000-8000-00000000001d
     transform: {location: [-1.05, 0.8, -0.02]}
     visual: {kind: primitive, primitive: cube, material: rack.rmat, params: {size_x: 0.04, size_y: 1.6, size_z: 0.04}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.02, 0.8, 0.02]}]}
     components:
       - {type: air-surface3d, props: {solid: false}}
   - name: Post 07
-    guid: f1000000-0000-4000-8000-00000000001d
+    guid: f1000000-0000-4000-8000-00000000001e
     transform: {location: [-0.35, 0.8, -0.02]}
     visual: {kind: primitive, primitive: cube, material: rack.rmat, params: {size_x: 0.04, size_y: 1.6, size_z: 0.04}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.02, 0.8, 0.02]}]}
     components:
       - {type: air-surface3d, props: {solid: false}}
   - name: Post 08
-    guid: f1000000-0000-4000-8000-00000000001e
+    guid: f1000000-0000-4000-8000-00000000001f
     transform: {location: [0.35, 0.8, -0.02]}
     visual: {kind: primitive, primitive: cube, material: rack.rmat, params: {size_x: 0.04, size_y: 1.6, size_z: 0.04}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.02, 0.8, 0.02]}]}
     components:
       - {type: air-surface3d, props: {solid: false}}
   - name: Post 09
-    guid: f1000000-0000-4000-8000-00000000001f
+    guid: f1000000-0000-4000-8000-000000000020
     transform: {location: [1.05, 0.8, -0.02]}
     visual: {kind: primitive, primitive: cube, material: rack.rmat, params: {size_x: 0.04, size_y: 1.6, size_z: 0.04}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.02, 0.8, 0.02]}]}
     components:
       - {type: air-surface3d, props: {solid: false}}
   - name: Post 10
-    guid: f1000000-0000-4000-8000-000000000020
+    guid: f1000000-0000-4000-8000-000000000021
     transform: {location: [1.75, 0.8, -0.02]}
     visual: {kind: primitive, primitive: cube, material: rack.rmat, params: {size_x: 0.04, size_y: 1.6, size_z: 0.04}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.02, 0.8, 0.02]}]}
     components:
       - {type: air-surface3d, props: {solid: false}}
   - name: Post 11
-    guid: f1000000-0000-4000-8000-000000000021
+    guid: f1000000-0000-4000-8000-000000000022
     transform: {location: [2.45, 0.8, -0.02]}
     visual: {kind: primitive, primitive: cube, material: rack.rmat, params: {size_x: 0.04, size_y: 1.6, size_z: 0.04}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.02, 0.8, 0.02]}]}
     components:
       - {type: air-surface3d, props: {solid: false}}
   - name: Post 12
-    guid: f1000000-0000-4000-8000-000000000022
+    guid: f1000000-0000-4000-8000-000000000023
     transform: {location: [3.15, 0.8, -0.02]}
     visual: {kind: primitive, primitive: cube, material: rack.rmat, params: {size_x: 0.04, size_y: 1.6, size_z: 0.04}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.02, 0.8, 0.02]}]}
     components:
       - {type: air-surface3d, props: {solid: false}}
   - name: Post 13
-    guid: f1000000-0000-4000-8000-000000000023
+    guid: f1000000-0000-4000-8000-000000000024
     transform: {location: [3.85, 0.8, -0.02]}
     visual: {kind: primitive, primitive: cube, material: rack.rmat, params: {size_x: 0.04, size_y: 1.6, size_z: 0.04}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.02, 0.8, 0.02]}]}
     components:
       - {type: air-surface3d, props: {solid: false}}
   - name: Post 14
-    guid: f1000000-0000-4000-8000-000000000024
+    guid: f1000000-0000-4000-8000-000000000025
     transform: {location: [4.55, 0.8, -0.02]}
     visual: {kind: primitive, primitive: cube, material: rack.rmat, params: {size_x: 0.04, size_y: 1.6, size_z: 0.04}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.02, 0.8, 0.02]}]}
     components:
       - {type: air-surface3d, props: {solid: false}}
   - name: Post 15
-    guid: f1000000-0000-4000-8000-000000000025
+    guid: f1000000-0000-4000-8000-000000000026
     transform: {location: [5.25, 0.8, -0.02]}
     visual: {kind: primitive, primitive: cube, material: rack.rmat, params: {size_x: 0.04, size_y: 1.6, size_z: 0.04}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.02, 0.8, 0.02]}]}
     components:
       - {type: air-surface3d, props: {solid: false}}
   - name: Rail 0
-    guid: f1000000-0000-4000-8000-000000000026
+    guid: f1000000-0000-4000-8000-000000000027
     transform: {location: [0, 0.98, -0.02]}
     visual: {kind: primitive, primitive: cube, material: rack.rmat, params: {size_x: 10.54, size_y: 0.03, size_z: 0.05}}
     physics: {body: static, shapes: [{kind: box, half_extents: [5.27, 0.015, 0.025]}]}
     components:
       - {type: air-surface3d, props: {solid: false}}
   - name: Rail 1
-    guid: f1000000-0000-4000-8000-000000000027
+    guid: f1000000-0000-4000-8000-000000000028
     transform: {location: [0, 1.52, -0.02]}
     visual: {kind: primitive, primitive: cube, material: rack.rmat, params: {size_x: 10.54, size_y: 0.03, size_z: 0.05}}
     physics: {body: static, shapes: [{kind: box, half_extents: [5.27, 0.015, 0.025]}]}
     components:
       - {type: air-surface3d, props: {solid: false}}
   - name: Wall 1
-    guid: f1000000-0000-4000-8000-000000000028
+    guid: f1000000-0000-4000-8000-000000000029
     transform: {location: [8.5, 1.25, 1.99375]}
     visual: {kind: primitive, primitive: cube, material: {color: [0.88, 0.87, 0.84, 1], roughness: 0.95}, params: {size_x: 0.5, size_y: 0.5, size_z: 0.0125}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.25, 0.25, 0.00625]}]}
     components:
       - {type: failure-panel3d, props: {made-of: gypsum-board, waits: true, max-pieces: 90, inside-color: "#f3f2ee"}}
   - name: Stand 1 left
-    guid: f1000000-0000-4000-8000-000000000029
+    guid: f1000000-0000-4000-8000-00000000002a
     transform: {location: [8.23, 0.8, 1.98]}
     visual: {kind: primitive, primitive: cube, material: rack.rmat, params: {size_x: 0.03, size_y: 1.6, size_z: 0.04}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.015, 0.8, 0.02]}]}
     components:
       - {type: air-surface3d, props: {solid: false}}
   - name: Stand 1 right
-    guid: f1000000-0000-4000-8000-00000000002a
+    guid: f1000000-0000-4000-8000-00000000002b
     transform: {location: [8.77, 0.8, 1.98]}
     visual: {kind: primitive, primitive: cube, material: rack.rmat, params: {size_x: 0.03, size_y: 1.6, size_z: 0.04}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.015, 0.8, 0.02]}]}
     components:
       - {type: air-surface3d, props: {solid: false}}
   - name: Stand 1 foot
-    guid: f1000000-0000-4000-8000-00000000002b
+    guid: f1000000-0000-4000-8000-00000000002c
     transform: {location: [8.5, 0.98, 1.97]}
     visual: {kind: primitive, primitive: cube, material: rack.rmat, params: {size_x: 0.57, size_y: 0.03, size_z: 0.09}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.285, 0.015, 0.045]}]}
     components:
       - {type: air-surface3d, props: {solid: false}}
   - name: Wall 2
-    guid: f1000000-0000-4000-8000-00000000002c
+    guid: f1000000-0000-4000-8000-00000000002d
     transform: {location: [8.5, 1.25, 1.5495]}
     visual: {kind: primitive, primitive: cube, material: plate.rmat, params: {size_x: 0.5, size_y: 0.5, size_z: 0.001}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.25, 0.25, 0.0005]}]}
     components:
       - {type: failure-panel3d, props: {made-of: mild-steel, waits: true, max-pieces: 90, inside-color: "#b9bcc0"}}
   - name: Stand 2 left
-    guid: f1000000-0000-4000-8000-00000000002d
+    guid: f1000000-0000-4000-8000-00000000002e
     transform: {location: [8.23, 0.8, 1.53]}
     visual: {kind: primitive, primitive: cube, material: rack.rmat, params: {size_x: 0.03, size_y: 1.6, size_z: 0.04}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.015, 0.8, 0.02]}]}
     components:
       - {type: air-surface3d, props: {solid: false}}
   - name: Stand 2 right
-    guid: f1000000-0000-4000-8000-00000000002e
+    guid: f1000000-0000-4000-8000-00000000002f
     transform: {location: [8.77, 0.8, 1.53]}
     visual: {kind: primitive, primitive: cube, material: rack.rmat, params: {size_x: 0.03, size_y: 1.6, size_z: 0.04}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.015, 0.8, 0.02]}]}
     components:
       - {type: air-surface3d, props: {solid: false}}
   - name: Stand 2 foot
-    guid: f1000000-0000-4000-8000-00000000002f
+    guid: f1000000-0000-4000-8000-000000000030
     transform: {location: [8.5, 0.98, 1.52]}
     visual: {kind: primitive, primitive: cube, material: rack.rmat, params: {size_x: 0.57, size_y: 0.03, size_z: 0.09}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.285, 0.015, 0.045]}]}
     components:
       - {type: air-surface3d, props: {solid: false}}
   - name: Wall 3
-    guid: f1000000-0000-4000-8000-000000000030
+    guid: f1000000-0000-4000-8000-000000000031
     transform: {location: [8.5, 1.25, 1.09]}
     visual: {kind: primitive, primitive: cube, material: ../air/showcase/pine.texture.yaml, params: {size_x: 0.5, size_y: 0.5, size_z: 0.02}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.25, 0.25, 0.01]}]}
     components:
       - {type: failure-panel3d, props: {made-of: pine, waits: true, max-pieces: 90, inside-color: "#d9b683"}}
   - name: Stand 3 left
-    guid: f1000000-0000-4000-8000-000000000031
+    guid: f1000000-0000-4000-8000-000000000032
     transform: {location: [8.23, 0.8, 1.08]}
     visual: {kind: primitive, primitive: cube, material: rack.rmat, params: {size_x: 0.03, size_y: 1.6, size_z: 0.04}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.015, 0.8, 0.02]}]}
     components:
       - {type: air-surface3d, props: {solid: false}}
   - name: Stand 3 right
-    guid: f1000000-0000-4000-8000-000000000032
+    guid: f1000000-0000-4000-8000-000000000033
     transform: {location: [8.77, 0.8, 1.08]}
     visual: {kind: primitive, primitive: cube, material: rack.rmat, params: {size_x: 0.03, size_y: 1.6, size_z: 0.04}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.015, 0.8, 0.02]}]}
     components:
       - {type: air-surface3d, props: {solid: false}}
   - name: Stand 3 foot
-    guid: f1000000-0000-4000-8000-000000000033
+    guid: f1000000-0000-4000-8000-000000000034
     transform: {location: [8.5, 0.98, 1.07]}
     visual: {kind: primitive, primitive: cube, material: rack.rmat, params: {size_x: 0.57, size_y: 0.03, size_z: 0.09}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.285, 0.015, 0.045]}]}
     components:
       - {type: air-surface3d, props: {solid: false}}
   - name: Wall 4
-    guid: f1000000-0000-4000-8000-000000000034
+    guid: f1000000-0000-4000-8000-000000000035
     transform: {location: [8.5, 1.25, 0.648]}
     visual: {kind: primitive, primitive: cube, material: pane.rmat, params: {size_x: 0.5, size_y: 0.5, size_z: 0.004}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.25, 0.25, 0.002]}]}
     components:
       - {type: failure-panel3d, props: {made-of: window-glass, waits: true, max-pieces: 90, inside-color: "#e8f2ef", crack-color: "#f4faf8"}}
   - name: Stand 4 left
-    guid: f1000000-0000-4000-8000-000000000035
+    guid: f1000000-0000-4000-8000-000000000036
     transform: {location: [8.23, 0.8, 0.63]}
     visual: {kind: primitive, primitive: cube, material: rack.rmat, params: {size_x: 0.03, size_y: 1.6, size_z: 0.04}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.015, 0.8, 0.02]}]}
     components:
       - {type: air-surface3d, props: {solid: false}}
   - name: Stand 4 right
-    guid: f1000000-0000-4000-8000-000000000036
+    guid: f1000000-0000-4000-8000-000000000037
     transform: {location: [8.77, 0.8, 0.63]}
     visual: {kind: primitive, primitive: cube, material: rack.rmat, params: {size_x: 0.03, size_y: 1.6, size_z: 0.04}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.015, 0.8, 0.02]}]}
     components:
       - {type: air-surface3d, props: {solid: false}}
   - name: Stand 4 foot
-    guid: f1000000-0000-4000-8000-000000000037
+    guid: f1000000-0000-4000-8000-000000000038
     transform: {location: [8.5, 0.98, 0.62]}
     visual: {kind: primitive, primitive: cube, material: rack.rmat, params: {size_x: 0.57, size_y: 0.03, size_z: 0.09}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.285, 0.015, 0.045]}]}
     components:
       - {type: air-surface3d, props: {solid: false}}
   - name: Wall 5
-    guid: f1000000-0000-4000-8000-000000000038
+    guid: f1000000-0000-4000-8000-000000000039
     transform: {location: [8.5, 1.25, 0.17]}
     visual: {kind: primitive, primitive: cube, material: ../bond/concrete.texture.yaml, params: {size_x: 0.5, size_y: 0.5, size_z: 0.06}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.25, 0.25, 0.03]}]}
     components:
       - {type: failure-panel3d, props: {made-of: concrete, waits: true, max-pieces: 90, inside-color: "#b4b2aa"}}
   - name: Stand 5 left
-    guid: f1000000-0000-4000-8000-000000000039
+    guid: f1000000-0000-4000-8000-00000000003a
     transform: {location: [8.23, 0.8, 0.18]}
     visual: {kind: primitive, primitive: cube, material: rack.rmat, params: {size_x: 0.03, size_y: 1.6, size_z: 0.04}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.015, 0.8, 0.02]}]}
     components:
       - {type: air-surface3d, props: {solid: false}}
   - name: Stand 5 right
-    guid: f1000000-0000-4000-8000-00000000003a
+    guid: f1000000-0000-4000-8000-00000000003b
     transform: {location: [8.77, 0.8, 0.18]}
     visual: {kind: primitive, primitive: cube, material: rack.rmat, params: {size_x: 0.03, size_y: 1.6, size_z: 0.04}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.015, 0.8, 0.02]}]}
     components:
       - {type: air-surface3d, props: {solid: false}}
   - name: Stand 5 foot
-    guid: f1000000-0000-4000-8000-00000000003b
+    guid: f1000000-0000-4000-8000-00000000003c
     transform: {location: [8.5, 0.98, 0.17]}
     visual: {kind: primitive, primitive: cube, material: rack.rmat, params: {size_x: 0.57, size_y: 0.03, size_z: 0.09}}
     physics: {body: static, shapes: [{kind: box, half_extents: [0.285, 0.015, 0.045]}]}

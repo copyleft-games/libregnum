@@ -8,6 +8,10 @@
 #pragma once
 
 #include "lrg-failure-private.h"
+#include "lrg-failure-settings-private.h"
+
+/* a constant of the laws, as it is set for this case */
+#define K(about, name) _lrg_failure_settings_k ((about)->settings, FAILURE_K_##name)
 
 G_BEGIN_DECLS
 
@@ -46,7 +50,8 @@ gdouble _lrg_failure_get_dish (const FailureStuff *stuff,
                                gdouble             wide,
                                gdouble             energy);
 G_GNUC_INTERNAL
-guint _lrg_failure_count_cracks (const FailureStuff *stuff,
+guint _lrg_failure_count_cracks (const LrgFailureCase *about,
+                                 const FailureStuff *stuff,
                                  gdouble             thick,
                                  gdouble             speed);
 /* the largest stress of a plate that is hit and does not break; @out_force: N */
