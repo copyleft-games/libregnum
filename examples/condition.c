@@ -13,7 +13,8 @@
  *   condition --film cloth.mp4              a film (needs ffmpeg)
  *   condition --rust --film rust.mp4        sixty years of a sheet of steel
  *   condition --picture 6 cloth.png         one moment
- *   condition --compare                     how much the coarser detail differs, by frame
+ *   condition --compare                     how much the coarser detail differs, by frame;
+ *                                           with --picture both pictures at that moment
  *   condition --bench                       what its pictures cost on the graphics card
  */
 
@@ -96,8 +97,20 @@ texture_new (guint side)
 	g_autoptr(GrlImage)  image = grl_image_new_from_pixels ((gint) side, (gint) side, GRL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, pixels);
 	GrlTexture          *texture = grl_texture_new_from_image (image);
 
-	grl_texture_set_filter (texture, GRL_TEXTURE_FILTER_BILINEAR);
+	GenTextureMipmaps (grl_texture_get_handle (texture));
+	grl_texture_set_filter (texture, GRL_TEXTURE_FILTER_TRILINEAR);
 	return texture;
+}
+
+static void
+texture_update (GrlTexture   *texture,
+                const guint8 *pixels)
+{
+	Texture2D *handle = grl_texture_get_handle (texture);
+
+	/* with its smaller versions, or it flickers from afar */
+	UpdateTexture (*handle, pixels);
+	GenTextureMipmaps (handle);
 }
 
 static void
@@ -404,8 +417,8 @@ cloth_paint (Yard  *yard,
 		orm[4 * i + 2] = 0;
 		orm[4 * i + 3] = 255;
 	}
-	UpdateTexture (*(Texture2D *) grl_texture_get_handle (cloth->albedo), color);
-	UpdateTexture (*(Texture2D *) grl_texture_get_handle (cloth->orm), orm);
+	texture_update (cloth->albedo, color);
+	texture_update (cloth->orm, orm);
 }
 
 static Image
@@ -583,6 +596,14 @@ run_cloth (Yard        *yard,
 			yard_read (yard, &other);
 			yard->finest = FALSE;
 			compare_images (&shot, &other, &most, &mean);
+			if (picture != NULL && t >= moment)
+			{
+				g_autofree gchar *beside = g_strconcat (picture, "-finest.png", NULL);
+
+				(void) ExportImage (shot, picture);
+				(void) ExportImage (other, beside);
+				frame = FRAMES_CLOTH;
+			}
 			g_print ("%5.2f s  %6.1f m  %4u spots  fade %.2f  most %3u  mean %.4f of 255\n", t, distance,
 			         lrg_condition_get_detail (lrg_condition_store_look (yard->store, 0)), lrg_condition_store_get_fade (yard->store, 0), most, mean);
 			worst = MAX (worst, most);
@@ -740,8 +761,8 @@ run_rust (Yard        *yard,
 			orm[4 * i + 2] = (guint8) ((1.0f - covered) * (1.0f - shows) * 220.0f);
 			orm[4 * i + 3] = 255;
 		}
-		UpdateTexture (*(Texture2D *) grl_texture_get_handle (sheet.albedo), color);
-		UpdateTexture (*(Texture2D *) grl_texture_get_handle (sheet.orm), orm);
+		texture_update (sheet.albedo, color);
+		texture_update (sheet.orm, orm);
 		for (i = 0; i < lrg_condition_surface_get_n_cells (shape); i++)
 			least = MIN (least, lrg_condition_get_thickness (plate, 3e-4, (gint) i));
 		look_from (yard->world, eye, to);

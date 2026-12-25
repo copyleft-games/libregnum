@@ -1249,6 +1249,34 @@ damp_for (gdouble        w,
 	return wet + s->damp_time * (1.0 - wet / s->duration);
 }
 
+/* What is too much goes from the highest spots to the lowest in one go, and fills
+ * those on its way. */
+static void
+run_down (const LrgConditionLevel *level,
+          gfloat                  *w,
+          gfloat                   capacity)
+{
+	guint32 from = G_MAXUINT32;
+	gfloat  excess = 0.0f;
+	guint   i;
+
+	for (i = 0; i < level->n_down; i++)
+	{
+		const guint32 link = level->down[i];
+		const guint32 a = level->link[2 * link];
+
+		if (a != from)
+		{
+			from = a;
+			excess = MAX (w[a] - capacity, 0.0f);
+			w[a] -= excess;
+			excess *= level->area[a];
+		}
+		if (excess > 0.0f)
+			w[level->link[2 * link + 1]] += excess * level->fall[link] / level->area[level->link[2 * link + 1]];
+	}
+}
+
 /*
  * Small steps over the spots of one detail: it spreads the faster the wetter it is
  * (D = Dmax (W / C)^3, so that a spot has an edge and comes to rest), what is too
@@ -1259,7 +1287,6 @@ soak_steps (const LrgConditionLevel  *level,
             gfloat                   *w,
             const Soaking            *s,
             const LrgConditionTraits *traits,
-            gdouble                   whole,
             guint                     steps,
             gdouble                  *dripped,
             gdouble                  *dried)
@@ -1272,10 +1299,8 @@ soak_steps (const LrgConditionLevel  *level,
 	const gfloat       tail = (gfloat) exp (-s->drying * dt / critical);
 	const gfloat       spread = (gfloat) (traits->spread * dt);
 	const gfloat       fall = (gfloat) (1.0 - exp (-dt / DRIP_TIME));
-	const gdouble      walk = level->n_links > 0 ? level->step[0] / RUN_SPEED : 0.0;
-	/* in a step longer than from one spot to the next it goes on running, all the
-	 * way down and off */
-	const gfloat       drain = (gfloat) (1.0 - exp (-MAX (dt - walk, 0.0) / (0.5 * sqrt (whole) / RUN_SPEED + DRIP_TIME)));
+	/* in a step longer than from one spot to the next it runs all the way */
+	const gboolean     far_down = level->n_links > 0 && dt > 1.01 * level->step[0] / RUN_SPEED;
 	g_autofree gfloat *flow = g_new (gfloat, level->n);
 	g_autofree gfloat *wet = g_new (gfloat, level->n);
 	guint              step;
@@ -1286,6 +1311,8 @@ soak_steps (const LrgConditionLevel  *level,
 		gdouble off = 0.0;
 		gdouble air = 0.0;
 
+		if (far_down)
+			run_down (level, w, capacity);
 		memset (flow, 0, sizeof (gfloat) * level->n);
 		for (i = 0; i < level->n; i++)
 		{
@@ -1304,7 +1331,7 @@ soak_steps (const LrgConditionLevel  *level,
 				continue;
 			/* never more than an eighth of the difference: stable at any step */
 			f = MIN (MAX (wet[a], wet[b]) * level->reach[i], 0.12f * small) * (MIN (w[a], capacity) - MIN (w[b], capacity));
-			if (w[a] > capacity && level->fall[i] > 0.0f)
+			if (!far_down && w[a] > capacity && level->fall[i] > 0.0f)
 				f += (w[a] - capacity) * level->area[a] * level->fall[i] * MIN ((gfloat) (RUN_SPEED * dt) / level->step[i], 0.9f);
 			flow[a] -= f;
 			flow[b] += f;
@@ -1322,9 +1349,9 @@ soak_steps (const LrgConditionLevel  *level,
 				continue;
 			}
 			v += rain;
-			if (v > capacity)
+			if (v > capacity && level->lowest[i])
 			{
-				const gfloat drop = (v - capacity) * (level->lowest[i] ? MAX (fall, drain) : drain);
+				const gfloat drop = (v - capacity) * fall;
 
 				off += (gdouble) drop * level->area[i];
 				v -= drop;
@@ -1470,7 +1497,7 @@ advance_soak (LrgCondition             *self,
 		{
 			soaking_of (sum, traits, shelter, rate, &s);
 			(*damp)[0] = damp_for (slot->mean, &s, capacity, critical);
-			soak_steps (level_of (self), slot->cells, &s, traits, self->area, steps_for (self, coarse, traits, slot->cells, &s), &off, &air);
+			soak_steps (level_of (self), slot->cells, &s, traits, steps_for (self, coarse, traits, slot->cells, &s), &off, &air);
 			slot_measure (self, slot, 0.0);
 		}
 		else
@@ -1493,7 +1520,7 @@ advance_soak (LrgCondition             *self,
 				{
 					const guint n = MIN (steps_for (self, coarse, traits, now, &s), LRG_CONDITION_STEPS - steps);
 
-					soak_steps (level, now, &s, traits, self->area, n, &off, &air);
+					soak_steps (level, now, &s, traits, n, &off, &air);
 					steps += n;
 					continue;
 				}

@@ -17,7 +17,7 @@
 #define MAGIC       "LRGC"
 #define VERSION     1
 #define PIXEL       1e-3      /* rad: 60 degrees over 1080 lines */
-#define KEPT_SPOTS  4096      /* the finest that is remembered */
+#define KEPT_SPOTS  8192      /* the finest that is remembered */
 #define SETTLE      2.0       /* s after the last thing that happened */
 #define QUIET       15.0      /* s after which it is worked out less often */
 #define AWAKE_SHARE 8         /* times the budget may be awake */
@@ -685,7 +685,8 @@ detail_seen (const Thing  *thing,
 		return 1;
 	while (detail * 4 <= spots && detail < LRG_CONDITION_MAX_CELLS)
 		detail *= 4;
-	return detail;
+	/* hardly less than all is all: to change it would only blur it */
+	return 2 * detail > lrg_condition_surface_get_n_cells (thing->surface) ? LRG_CONDITION_MAX_CELLS : detail;
 }
 
 /* What is near moves; what is far, or alike everywhere, changes slowly to the eye. */
