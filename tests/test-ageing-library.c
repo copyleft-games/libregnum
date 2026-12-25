@@ -186,6 +186,66 @@ test_condition (void)
 	g_assert_cmpfloat_with_epsilon (channel (kinds, rotten, "char"), 0.05 - lrg_heating_get_sound_thickness (fire), 1e-6);
 }
 
+/* A painted plate with a scratch: rust is where the numbers say, no more. */
+static void
+test_map (void)
+{
+	const guint           w = 400, h = 200;
+	g_autoptr(LrgClimate) sea = lrg_climate_new ("sea");
+	g_autoptr(LrgAgeing)  plate = lrg_ageing_new_of (get ("mild-steel"), 0.004, 1);
+	g_autoptr(LrgAgeing)  again = lrg_ageing_new_of (get ("mild-steel"), 0.004, 1);
+	g_autoptr(LrgAgeing)  paint = lrg_ageing_new_of (get ("paint"), 2e-4, 1);
+	g_autoptr(LrgAgeing)  other = lrg_ageing_new_of (get ("paint"), 2e-4, 1);
+	g_autofree gfloat    *off = g_new (gfloat, w * h);
+	g_autofree gfloat    *colors = g_new (gfloat, 3 * w * h);
+	g_autofree gfloat    *second = g_new (gfloat, 3 * w * h);
+	g_autofree gfloat    *relief = g_new (gfloat, w * h);
+	g_autofree gfloat    *crust = g_new (gfloat, w * h);
+	g_autofree gchar     *text = NULL;
+	gdouble               before = 0.0;
+	guint                 year;
+	guint                 i;
+
+	/* 0.4 by 0.2 m, a scratch of 1 mm all across the middle */
+	for (i = 0; i < w * h; i++)
+		off[i] = fabsf (((gfloat) (i / w) + 0.5f) * 1e-3f - 0.1f);
+	g_assert_true (lrg_ageing_add_coat (plate, paint));
+	g_assert_true (lrg_ageing_add_coat (again, other));
+	lrg_ageing_set_climate (plate, sea);
+	lrg_ageing_keep_map (plate);
+	lrg_ageing_scratch (plate, 0.4 / 0.08, 1e-3);
+	for (year = 0; year <= 24; year += 4)
+	{
+		guint   rusty = 0;
+		gdouble says;
+
+		lrg_ageing_look (plate, year * LRG_YEAR);
+		lrg_ageing_fill_map (plate, off, 0.4, w, h, 7, colors, relief, crust);
+		for (i = 0; i < w * h; i++)
+		{
+			g_assert_true (colors[3 * i] >= 0.0f && colors[3 * i] <= 1.0f && isfinite (relief[i]) && crust[i] >= 0.0f && crust[i] <= 1.0f);
+			if (crust[i] > 0.7f && off[i] < 0.09f)
+				rusty++;
+		}
+		says = lrg_ageing_get_bare_share (plate);
+		g_test_message ("%2u years: %.2f %% bare, %.2f %% of the picture rusty, %.1f mm under the paint", year, 100.0 * says, 100.0 * rusty / (0.9 * w * h),
+		                1e3 * lrg_ageing_get_creep (plate));
+		g_assert_cmpfloat (rusty, >=, before);
+		before = rusty;
+		if (year >= 4)
+			g_assert_cmpfloat_with_epsilon (rusty / (0.9 * w * h), says, 0.35 * says + 0.003);
+	}
+	/* the same after a save, and the same twice */
+	text = lrg_ageing_save (plate);
+	g_assert_true (lrg_ageing_load (again, text));
+	lrg_ageing_set_climate (again, sea);
+	lrg_ageing_fill_map (again, off, 0.4, w, h, 7, second, NULL, NULL);
+	g_assert_cmpmem (colors, 3 * w * h * sizeof (gfloat), second, 3 * w * h * sizeof (gfloat));
+	/* no scratches told, nothing to draw, no size */
+	lrg_ageing_fill_map (again, NULL, NAN, w, h, 7, second, NULL, NULL);
+	lrg_ageing_fill_map (again, NULL, 0.4, 0, 0, 7, second, NULL, NULL);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -194,5 +254,6 @@ main (int   argc,
 	g_test_add_func ("/ageing-library/all", test_all);
 	g_test_add_func ("/ageing-library/eurocodes", test_eurocodes);
 	g_test_add_func ("/ageing-library/condition", test_condition);
+	g_test_add_func ("/ageing-library/map", test_map);
 	return g_test_run ();
 }

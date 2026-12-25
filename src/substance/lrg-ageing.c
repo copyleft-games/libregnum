@@ -76,6 +76,7 @@ struct _LrgAgeing
 	gdouble              scratches;     /* m/m2 */
 	gdouble              scratch_width;
 	gdouble              creep;
+	gdouble              scratch_dose;  /* that it had when it was scratched */
 
 	LrgAgeing           *partner;       /* weak */
 	gdouble              ratio;
@@ -1020,6 +1021,71 @@ lrg_ageing_get_mass (LrgAgeing *self,
 	return left;
 }
 
+void
+_lrg_ageing_get_shade (LrgAgeing *self,
+                       gdouble    loss,
+                       gdouble   *out_color)
+{
+	static const gchar * const names[] = { "red", "green", "blue" };
+	const gint corrosion = _lrg_ageing_law_get_slot ("corrosion");
+	guint      c;
+	guint      i;
+
+	prepare (self, FALSE);
+	for (c = 0; c < 3; c++)
+	{
+		gdouble value = own_color (self, c);
+
+		for (i = 0; i < self->entries->len; i++)
+		{
+			const Entry  *entry = &g_array_index (self->entries, Entry, i);
+			LrgAgeingLaw *law = _lrg_ageing_law_at (entry->slot);
+			const gdouble amount = entry->slot == corrosion ? loss : entry->amount.deepest;
+
+			if (entry->concerned && law != NULL && amount > 0.0)
+				value = LRG_AGEING_LAW_GET_CLASS (law)->change (law, self, entry->numbers, entry->n_numbers, amount, names[c], value);
+		}
+		out_color[c] = ageing_within (value, 0.0, 1.0);
+	}
+}
+
+void
+_lrg_ageing_get_look (LrgAgeing  *self,
+                      AgeingLook *out)
+{
+	static const gchar * const young[] = { "rust-red", "rust-green", "rust-blue" };
+	const LrgAgeing *top = self->n_coats > 0 ? self->coats[self->n_coats - 1] : NULL;
+	LrgSurroundings  mean;
+	guint            c;
+	guint            k;
+
+	memset (out, 0, sizeof *out);
+	lrg_climate_get_mean (self->climate, &mean);
+	out->thickness = MAX (self->thickness / self->faces, 0.0);
+	out->dose = self->dose;
+	out->loss = self->loss;
+	out->slowing = ageing_within (ageing_or (ask_new (self, "corrosion-slowing"), 0.523), 0.05, 1.0);
+	out->washes = ageing_within (ageing_or (ask_new (self, "rust-washes"), 0.3), 0.0, 1.0) * ageing_ramp (mean.rain * LRG_YEAR, 0.0, 0.3);
+	/* crust is loose: some 2500 kg/m3 with its pores */
+	out->swells = (1.0 - out->washes) * MAX (ageing_or (ask_new (self, "rust-gain"), 1.0), 1.0) * ageing_or (ask_new (self, "density"), 1000.0) / 2500.0;
+	out->n_coats = self->n_coats;
+	out->spread = SPREAD;
+	out->worn = 1.0;
+	for (k = 0; k < self->n_coats; k++)
+	{
+		out->worn *= worn_share (self->coats[k]);
+		out->coat_left += lrg_ageing_get_thickness (self->coats[k]);
+	}
+	out->coat = top != NULL ? top->thickness : 0.0;
+	out->scratched = self->scratches > 0.0;
+	out->scratch_width = self->scratch_width;
+	out->scratch_dose = self->scratch_dose;
+	for (c = 0; c < 3; c++)
+		out->stain[c] = ageing_within (ageing_or (ask_new (self, young[c]), 0.55), 0.0, 1.0);
+	if (top != NULL)
+		_lrg_ageing_get_shade (self->coats[self->n_coats - 1], 0.0, out->color);
+}
+
 /* ==========================================================================
  * Coats and neighbours
  * ========================================================================== */
@@ -1087,6 +1153,8 @@ lrg_ageing_scratch (LrgAgeing *self,
 	width = ageing_within (width, 0.0, 1.0);
 	if (length <= 0.0)
 		return;
+	if (self->scratches <= 0.0)
+		self->scratch_dose = self->dose;
 	self->scratch_width = (self->scratch_width * self->scratches + width * length) / (self->scratches + length);
 	self->scratches = MIN (self->scratches + length, 1e6);
 }
@@ -1146,7 +1214,7 @@ _lrg_ageing_get_marks (LrgAgeing *self,
 static GVariant *
 save (LrgAgeing *self)
 {
-	const gdouble   numbers[] = { self->time, self->taken, self->scratches, self->scratch_width, self->creep, self->dose, self->loss };
+	const gdouble   numbers[] = { self->time, self->taken, self->scratches, self->scratch_width, self->creep, self->dose, self->loss, self->scratch_dose };
 	GVariantBuilder amounts, marks, parts;
 	guint           i;
 
@@ -1214,7 +1282,7 @@ load (LrgAgeing *self,
 		return FALSE;
 	g_variant_get (saved, "(&s@adba(sdd)a(ddddd)@av)", &kind, &numbers, &inside, &amounts, &marks, &parts);
 	x = g_variant_get_fixed_array (numbers, &n, sizeof (gdouble));
-	if (strcmp (kind, "ageing-1") != 0 || n != 7 || inside != (self->inside != NULL) ||
+	if (strcmp (kind, "ageing-1") != 0 || n != 8 || inside != (self->inside != NULL) ||
 	    g_variant_n_children (parts) != self->n_coats + (inside ? 1u : 0u))
 		return FALSE;
 	for (i = 0; i < n; i++)
@@ -1232,6 +1300,7 @@ load (LrgAgeing *self,
 		self->creep = x[4];
 		self->dose = x[5];
 		self->loss = x[6];
+		self->scratch_dose = x[7];
 		self->generation = 0;
 		self->asked = G_MININT64;
 		if (self->marks != NULL)

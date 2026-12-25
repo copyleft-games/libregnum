@@ -100,6 +100,35 @@ void _lrg_ageing_set_state (LrgAgeing *self,
                             gdouble    wetness,
                             gdouble    temperature);
 
+/* what a map of its face needs */
+typedef struct
+{
+	gdouble  thickness;
+	gdouble  dose;            /* as in the marks, now */
+	gdouble  loss;
+	gdouble  slowing;
+	gdouble  washes;          /* share of what corrodes that rain takes */
+	gdouble  swells;          /* m3 of crust that stay for a m3 of metal */
+	guint    n_coats;
+	gdouble  coat;            /* m of the outermost when it was new */
+	gdouble  coat_left;       /* of all, on the mean */
+	gdouble  spread;
+	gdouble  worn;            /* share where they are all through */
+	gboolean scratched;
+	gdouble  scratch_width;
+	gdouble  scratch_dose;    /* when it was scratched */
+	gdouble  color[3];        /* of the outermost coat */
+	gdouble  stain[3];
+} AgeingLook;
+
+G_GNUC_INTERNAL
+void _lrg_ageing_get_look (LrgAgeing  *self,
+                           AgeingLook *out);
+/* the colour of a bare spot of it that has lost so much */
+G_GNUC_INTERNAL
+void _lrg_ageing_get_shade (LrgAgeing *self,
+                            gdouble    loss,
+                            gdouble   *out_color);
 /* m that corrosion took from all its faces, and the share of its strength that rot left */
 G_GNUC_INTERNAL
 gdouble _lrg_ageing_get_corroded (LrgAgeing *self);
