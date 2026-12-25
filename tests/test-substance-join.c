@@ -1076,6 +1076,43 @@ test_rotten (void)
 	g_assert_cmpfloat (lrg_laminate_ask (crossed, "bending-stiffness", NAN, NAN, NAN), <, 0.2 * lrg_laminate_ask (along, "bending-stiffness", NAN, NAN, NAN));
 }
 
+/* A shelf that remembers what it has been through, screwed to a wall: its rot weakens
+ * the screws, once decay is on. */
+static void
+test_remembered (void)
+{
+	gdouble strength[3];
+	guint   i;
+
+	for (i = 0; i < 3; i++)
+	{
+		g_autoptr(LrgWorld3D)            world = lrg_world3d_new ();
+		LrgEntity3D                     *shelf = add_box (world, "shelf", 2.0f, NULL, 0.4f, 0.01f, 0.1f, 0.0f, 0.0f, 0.0f);
+		LrgFasteningComponent           *screws = lrg_fastening_component_new ("screw");
+		g_autoptr(LrgConditionComponent) past = lrg_condition_component_new ("oak", 0.02);
+		guint                            k;
+
+		lrg_substance_parts_set_text (lrg_substance_parts_get_default (), i == 1 ? "joints" : "joints, decay, soaking", NULL);
+		lrg_entity3d_add_component (shelf, LRG_COMPONENT (past));
+		give (shelf, screws);
+		for (k = 0; k < 10; k++)
+			lrg_world3d_step (world, STEP);
+		if (i > 0)
+			(void) lrg_condition_component_happen (past, "rot", NULL, 0.0, 0.6);
+		for (k = 0; k < 120; k++)
+		{
+			lrg_world3d_step (world, STEP);
+			lrg_world3d_update (world, STEP);
+		}
+		strength[i] = lrg_fastened_get_strength (lrg_fastening_component_get_fastened (screws), FALSE);
+	}
+	g_test_message ("screws in oak hold %.0f N, rotten without decay %.0f N, with it %.0f N", strength[0], strength[1], strength[2]);
+	g_assert_cmpfloat_with_epsilon (strength[1], strength[0], 0.02 * strength[0]);
+	g_assert_cmpfloat (strength[2], <, 0.85 * strength[0]);
+	g_assert_cmpfloat (strength[2], >, 0.2 * strength[0]);
+	lrg_substance_parts_set_text (lrg_substance_parts_get_default (), "joints, change", NULL);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -1083,6 +1120,7 @@ main (int   argc,
 	g_test_init (&argc, &argv, NULL);
 	g_assert_true (lrg_substance_parts_set_text (lrg_substance_parts_get_default (), "joints, change", NULL));
 	g_test_add_func ("/substance/join/door", test_door);
+	g_test_add_func ("/substance/join/remembered", test_remembered);
 	g_test_add_func ("/substance/join/odd", test_odd);
 	g_test_add_func ("/substance/join/half-sawn", test_half_sawn);
 	g_test_add_func ("/substance/join/rotten", test_rotten);

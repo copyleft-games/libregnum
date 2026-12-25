@@ -817,7 +817,7 @@ fill_hold (Studio *studio)
 		              "from-x", -0.05f, "from-y", 0.0f, "from-z", 0.0f, "to-x", -0.64f, "to-y", 0.56f * up, "to-z", 0.64f * side, "turn", 90.0f,
 		              "width", 0.050f, "thickness", 0.001125f, "preload", 1200.0f, "frayed", i == 0 ? 0.42f : 0.0f, "frayed-at", 0.45f,
 		              "shaking-low", 25.0f, "shaking-high", 110.0f, "segments", 24u, "sounds", !hold->again, NULL);
-		g_object_set (hold->straps[i], "panel-size", 1.4f, "panel-thickness", 0.004f, "panel-material", "mild-steel", NULL);
+		g_object_set (hold->straps[i], "panel-size", 1.4f, "panel-thickness", 0.0015f, "panel-material", "mild-steel", NULL);
 		g_signal_connect (hold->straps[i], "snapped", G_CALLBACK (on_snapped), studio);
 		add_mesh (drawn, NULL, hold->paints[i]);
 		(void) lrg_entity3d_add_component (drawn, LRG_COMPONENT (hold->straps[i]));
@@ -964,7 +964,7 @@ rumble (Studio *studio)
 
 		hold->rumble[0] = keep * hold->rumble[0] + (chance (hold) - 0.5);
 		hold->rumble[1] = keep * hold->rumble[1] + (1.0 - keep) * hold->rumble[0];
-		force[i] = (gfloat) (0.35 * hold->burn * hold->rumble[1]);
+		force[i] = (gfloat) (0.03 * hold->burn * hold->rumble[1]);
 	}
 	/* pieces of force that end where the next begins: the sum of their sounds is the
 	 * sound of all */
@@ -2935,7 +2935,7 @@ close_blade (Studio *studio)
 }
 
 static const Scene scenes[] = {
-	{ "straps", 33.0, 156.0, open_straps, step_straps, look_straps, write_straps, close_straps },
+	{ "straps", 33.0, 160.0, open_straps, step_straps, look_straps, write_straps, close_straps },
 	{ "planks", 46.0, 114.0, open_planks, step_planks, look_planks, write_planks, close_planks },
 	{ "blade", 51.0, 104.0, open_blade, step_blade, look_blade, write_blade, close_blade }
 };

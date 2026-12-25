@@ -18,7 +18,7 @@ Everything here asks an =LrgStuff= for numbers by the [[file:../../epics/materia
 - =lrg_stuff_new_asking()= takes any function of the shape =LrgSubstanceAskFunc=, such as =lrg_substance_ask= with an =LrgSubstance=
 - =lrg_stuff_new()= and =lrg_stuff_set_number()= make one by hand; a number that is set wins over that of the material
 - =lrg_stuff_set_state()=, =lrg_stuff_set_rot()= and =lrg_stuff_set_condition()= say what it has been through; rot takes its share of all strength
-- joints and straps of a level know what a thing is made of and how warm, wet and rusty it is from the [[file:weight.org][weight3d]] beside it, or from whoever =lrg_stuff_set_condition_reader()= names; they ask once a second
+- joints and straps of a level know what a thing is made of and how warm, wet and rusty it is from the [[file:condition.org][condition3d]] beside it, or its [[file:weight.org][weight3d]], or from whoever =lrg_stuff_set_condition_reader()= names; they ask once a second
 - =lrg_stuff_ask()= gives NaN for what nobody knows, =lrg_stuff_ask_or()= something else instead
 
 Names that are asked for beside those of the table: =grain-stiffness= (stiffness across by that along), =shear-stiffness=, =strength-scatter= (Weibull's modulus of threads), =strength-by-decade= (share of its strength something loses for each ten times longer it is loaded). Without them a guess is taken; the header of each function says which.
