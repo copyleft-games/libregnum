@@ -59,6 +59,7 @@
 #include "lrg-property-grid.h"
 #include "lrg-canvas.h"
 #include "lrg-checkbox.h"
+#include "lrg-clipboard-reader.h"
 #include "lrg-color-picker.h"
 #include "lrg-combo-box.h"
 #include "lrg-curve-edit.h"
@@ -3640,6 +3641,7 @@ lrg_property_grid_paste_value (LrgPropertyGrid *self,
 	LrgPropertyRow *row;
 	g_auto(GValue)  parsed = G_VALUE_INIT;
 	const gchar    *text = clip_text;
+	g_autofree gchar *system_text = NULL;
 	GType           type;
 
 	g_return_val_if_fail (LRG_IS_PROPERTY_GRID (self), FALSE);
@@ -3658,8 +3660,9 @@ lrg_property_grid_paste_value (LrgPropertyGrid *self,
 	}
 
 	/* Otherwise its text (or the system clipboard's), parsed */
-	if (IsWindowReady () && GetClipboardText () != NULL)
-		text = GetClipboardText ();
+	system_text = lrg_clipboard_dup_text ();
+	if (system_text != NULL)
+		text = system_text;
 	if (text == NULL)
 		return FALSE;
 	g_value_init (&parsed, type);

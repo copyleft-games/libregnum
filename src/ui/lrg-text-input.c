@@ -28,6 +28,7 @@
 #define LRG_LOG_DOMAIN LRG_LOG_DOMAIN_UI
 
 #include "lrg-text-input.h"
+#include "lrg-clipboard-reader.h"
 #include "lrg-canvas.h"
 #include "../lrg-log.h"
 #include "../core/lrg-platform.h"
@@ -509,10 +510,11 @@ clipboard_get (void)
 {
     if (IsWindowReady ())
     {
-        const char *sys = GetClipboardText ();
+        gchar *sys = lrg_clipboard_dup_text ();
 
         if (sys != NULL && sys[0] != '\0')
-            return g_strdup (sys);
+            return sys;
+        g_free (sys);
     }
     return g_strdup (fallback_clipboard);
 }

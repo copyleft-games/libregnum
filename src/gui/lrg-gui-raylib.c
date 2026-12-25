@@ -19,6 +19,7 @@
 #include "../paint/lrg-paint-renderer.h"
 #include "../paint/lrg-paint-private.h"
 #include "../paint/lrg-paint-font.h"
+#include "../ui/lrg-clipboard-reader.h"
 /* graylib's O(1)-glyph-lookup forms of DrawTextEx()/MeasureTextEx():
  * header-only, on raylib's public API, same quads and measurements.
  * raylib's own functions scan the glyph table linearly per character.
@@ -456,9 +457,7 @@ measure (const gchar *text,
 static gchar *
 clip_get (gpointer user_data)
 {
-	const gchar *t = GetClipboardText ();
-
-	return (t != NULL) ? g_strdup (t) : NULL;
+	return lrg_clipboard_dup_text ();
 }
 
 static void

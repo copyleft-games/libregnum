@@ -319,6 +319,7 @@
 #include "ui/lrg-text-area.h"
 #include "ui/lrg-input-method.h"
 #include "ui/lrg-clipboard-reader.h"
+#include "ui/lrg-window-frame.h"
 #include "ui/lrg-syntax.h"
 #include "ui/lrg-node-graph.h"
 #include "ui/lrg-timeline-view.h"

@@ -38,6 +38,7 @@ typedef struct
 	gint                rect[4];
 	const gchar        *clipboard;     /* what a picture request gets */
 	gsize               clipboard_size;
+	const gchar        *wants;         /* the type that is to be asked for; NULL: image/png */
 	gboolean            keep_open;     /* the owner never finishes */
 	gint                kept;
 	struct wl_resource *keyboard;
@@ -203,7 +204,7 @@ do_receive (struct wl_client   *client,
 	Server *s = wl_resource_get_user_data (resource);
 
 	(void) client;
-	g_assert_cmpstr (mime_type, ==, "image/png");
+	g_assert_cmpstr (mime_type, ==, s->wants != NULL ? s->wants : "image/png");
 	if (s->keep_open)
 	{
 		s->kept = fd;
@@ -367,6 +368,7 @@ typedef struct
 	LrgInputMethod     *im;
 	LrgClipboardReader *clip;
 	guint               changes;      /* updates that had something to draw */
+	gint                serving;      /* atomic: the server has a thread */
 } World;
 
 static void
@@ -687,6 +689,92 @@ test_clipboard (void)
 	server_offer (&w.server, NULL);
 	turn (&w);
 	g_assert_false (lrg_clipboard_reader_has_type (w.clip, "text/plain"));
+	world_down (&w);
+}
+
+/* The server answers by itself: the client waits meanwhile */
+static gpointer
+serve (gpointer data)
+{
+	World *w = data;
+
+	while (g_atomic_int_get (&w->serving) != 0)
+	{
+		wl_event_loop_dispatch (wl_display_get_event_loop (w->server.display), 5);
+		wl_display_flush_clients (w->server.display);
+	}
+	return NULL;
+}
+
+static gchar *
+read_text (World   *w,
+           gsize    max,
+           guint    timeout,
+           GError **error)
+{
+	GThread *thread;
+	gchar   *got;
+
+	g_atomic_int_set (&w->serving, 1);
+	thread = g_thread_new ("compositor", serve, w);
+	got = lrg_clipboard_reader_read_text (w->clip, max, timeout, error);
+	g_atomic_int_set (&w->serving, 0);
+	g_thread_join (thread);
+	return got;
+}
+
+/* Text, by the best of the names that programs give it, and only as UTF-8;
+ * a program that does not answer is not waited for for ever */
+static void
+test_clipboard_text (void)
+{
+	static const gchar *const plain[] = { "image/png", "text/plain", "UTF8_STRING", "text/plain;charset=utf-8", NULL };
+	static const gchar *const old[] = { "UTF8_STRING", "text/plain", NULL };
+	static const gchar *const none[] = { "image/png", NULL };
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *got = NULL;
+	gint64            began;
+	World             w;
+
+	world_up (&w);
+	server_offer (&w.server, none);
+	turn (&w);
+	g_assert_false (lrg_clipboard_reader_has_text (w.clip));
+	g_assert_null (lrg_clipboard_reader_read_text (w.clip, 100, 100, &error));
+	g_assert_error (error, G_IO_ERROR, G_IO_ERROR_NOT_FOUND);
+	g_clear_error (&error);
+
+	server_offer (&w.server, plain);
+	turn (&w);
+	g_assert_true (lrg_clipboard_reader_has_text (w.clip));
+	w.server.wants = "text/plain;charset=utf-8";
+	w.server.clipboard = "gr\xc3\xbc\xc3\x9f\0";
+	w.server.clipboard_size = 7;
+	got = read_text (&w, 100, 5000, &error);
+	g_assert_no_error (error);
+	g_assert_cmpstr (got, ==, "gr\xc3\xbc\xc3\x9f");
+	g_assert_null (read_text (&w, 6, 5000, &error));
+	g_assert_error (error, G_IO_ERROR, G_IO_ERROR_MESSAGE_TOO_LARGE);
+	g_clear_error (&error);
+
+	/* one that takes the pipe and says nothing */
+	w.server.keep_open = TRUE;
+	began = g_get_monotonic_time ();
+	g_assert_null (read_text (&w, 100, 120, &error));
+	g_assert_error (error, G_IO_ERROR, G_IO_ERROR_TIMED_OUT);
+	g_assert_cmpint (g_get_monotonic_time () - began, >=, 100 * 1000);
+	g_clear_error (&error);
+	close (w.server.kept);
+	w.server.keep_open = FALSE;
+
+	/* another name for it, and bytes that are no text */
+	server_offer (&w.server, old);
+	turn (&w);
+	w.server.wants = "UTF8_STRING";
+	w.server.clipboard = "\xff\xfe";
+	w.server.clipboard_size = 2;
+	g_assert_null (read_text (&w, 100, 5000, &error));
+	g_assert_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA);
 	world_down (&w);
 }
 
@@ -1018,6 +1106,14 @@ test_no_window (void)
 	lrg_clipboard_reader_update (clip);
 	g_assert_false (lrg_input_method_get_available (im));
 	g_assert_false (lrg_clipboard_reader_has_type (clip, "image/png"));
+
+	g_assert_null (lrg_clipboard_dup_text ());
+	/* nobody's frame is ours, and nothing can be asked for */
+	g_assert_false (lrg_window_frame_is_ours ());
+	g_assert_false (lrg_window_frame_start_move ());
+	g_assert_false (lrg_window_frame_start_resize (LRG_WINDOW_EDGE_TOP | LRG_WINDOW_EDGE_LEFT));
+	g_assert_false (lrg_window_frame_start_resize (LRG_WINDOW_EDGE_LEFT | LRG_WINDOW_EDGE_RIGHT));
+	g_assert_false (lrg_window_frame_show_menu (1, 1));
 }
 
 int
@@ -1030,6 +1126,7 @@ main (int   argc,
 	g_test_add_func ("/ui/wayland-input/update-says", test_update_says);
 	g_test_add_func ("/ui/wayland-input/client", test_client);
 	g_test_add_func ("/ui/wayland-input/clipboard", test_clipboard);
+	g_test_add_func ("/ui/wayland-input/clipboard-text", test_clipboard_text);
 	g_test_add_func ("/ui/wayland-input/clipboard-put", test_clipboard_put);
 	g_test_add_func ("/ui/wayland-input/drag-position", test_drag_position);
 	g_test_add_func ("/ui/wayland-input/no-window", test_no_window);
