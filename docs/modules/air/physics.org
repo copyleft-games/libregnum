@@ -76,19 +76,19 @@ runs the tests that have some.  Do not edit between the two marks.
 |-+-+-+-+-+-+-|
 | Doorway of 1 x 2 m, 20 K apart, each way, in layers | Brown and Solvason 1962 | 0.4651 | 0.4653 | +0.00021 | 0.014 | m³/s |
 | Dense gas out of a doorway of 1 x 2 m, 6 % of carbon dioxide | Brown and Solvason 1962 | 0.3155 | 0.3 | -0.016 | 0.019 | m³/s |
-| Its speed through the lower half of that doorway | Benjamin 1968 (0.5 sqrt (g' H)) | 0.388 | 0.3045 | -0.083 | 0.097 | m/s |
+| Its speed through the lower half of that doorway | Benjamin 1968 (0.5 sqrt (g' H)) | 0.388 | 0.3046 | -0.083 | 0.097 | m/s |
 | Oxygen at sea level | partial pressure | 21.2 | 21.22 | +0.024 | 0.2 | kPa |
 | Carbon monoxide of 2000 ppm, a dose in | Purser, SFPE Handbook | 13.74 | 13.14 | -0.6 | 1 | min |
 | How much harder one breathes at 5 % of carbon dioxide | Purser, SFPE Handbook | 2.696 | 2.697 | +0.001 | 0.02 | x |
 | The front of a methane layer under a ceiling after four minutes | Baines and Turner 1969 with the plume of Morton, Taylor and Turner 1956 | 1.664 | 1.585 | -0.079 | 0.6 | m |
-| Room fire of 62.9 kW, door of 0.74 m: air through the door | Steckler 1982, NBSIR 82-2520 | 0.563 | 0.5233 | -0.04 | 0.068 | kg/s |
-| Room fire of 62.9 kW, door of 0.74 m: upper air over the outside | Steckler 1982, NBSIR 82-2520 | 100 | 110.5 | +11 | 16 | K |
-| Room fire of 31.6 kW, door of 0.74 m: air through the door | Steckler 1982, NBSIR 82-2520 | 0.446 | 0.4242 | -0.022 | 0.054 | kg/s |
-| Room fire of 31.6 kW, door of 0.74 m: upper air over the outside | Steckler 1982, NBSIR 82-2520 | 57 | 67.68 | +11 | 17 | K |
-| Room fire of 158 kW, door of 0.74 m: air through the door | Steckler 1982, NBSIR 82-2520 | 0.688 | 0.6729 | -0.015 | 0.083 | kg/s |
-| Room fire of 158 kW, door of 0.74 m: upper air over the outside | Steckler 1982, NBSIR 82-2520 | 207 | 217.9 | +11 | 32 | K |
-| Room fire of 62.9 kW, door of 0.24 m: air through the door | Steckler 1982, NBSIR 82-2520 | 0.251 | 0.2448 | -0.0062 | 0.03 | kg/s |
-| Room fire of 62.9 kW, door of 0.24 m: upper air over the outside | Steckler 1982, NBSIR 82-2520 | 164 | 214.9 | +51 | 97 | K |
+| Room fire of 62.9 kW, door of 0.74 m: air through the door | Steckler 1982, NBSIR 82-2520 | 0.563 | 0.5023 | -0.061 | 0.068 | kg/s |
+| Room fire of 62.9 kW, door of 0.74 m: upper air over the outside | Steckler 1982, NBSIR 82-2520 | 100 | 113.4 | +13 | 16 | K |
+| Room fire of 31.6 kW, door of 0.74 m: air through the door | Steckler 1982, NBSIR 82-2520 | 0.446 | 0.3997 | -0.046 | 0.054 | kg/s |
+| Room fire of 31.6 kW, door of 0.74 m: upper air over the outside | Steckler 1982, NBSIR 82-2520 | 57 | 69.5 | +12 | 17 | K |
+| Room fire of 158 kW, door of 0.74 m: air through the door | Steckler 1982, NBSIR 82-2520 | 0.688 | 0.6589 | -0.029 | 0.083 | kg/s |
+| Room fire of 158 kW, door of 0.74 m: upper air over the outside | Steckler 1982, NBSIR 82-2520 | 207 | 222 | +15 | 32 | K |
+| Room fire of 62.9 kW, door of 0.24 m: air through the door | Steckler 1982, NBSIR 82-2520 | 0.251 | 0.2434 | -0.0076 | 0.03 | kg/s |
+| Room fire of 62.9 kW, door of 0.24 m: upper air over the outside | Steckler 1982, NBSIR 82-2520 | 164 | 214.8 | +51 | 97 | K |
 
 ** Sound
 :PROPERTIES:
@@ -413,7 +413,7 @@ runs the tests that have some.  Do not edit between the two marks.
 | High column falls, front at 1.89, time | Martin and Moyce 1952, measured | 1.61 | 1.612 | +0.0019 | 0.16 |  |
 | High column falls, front at 3.00, time | Martin and Moyce 1952, measured | 2.53 | 2.531 | +0.0012 | 0.25 |  |
 | High column falls, front at 4.11, time | Martin and Moyce 1952, measured | 3.32 | 3.302 | -0.018 | 0.33 |  |
-| 377 ml in a cup, depth | volume over area | 75 | 73.61 | -1.4 | 6 | mm |
+| 377 ml in a cup, depth | volume over area | 75 | 73.69 | -1.3 | 6 | mm |
 | 100 ml of honey after 1 s, radius | Huppert 1982 | 55.4 | 52.78 | -2.6 | 6.6 | mm |
 | 100 ml of honey after 2 s, radius | Huppert 1982 | 60.41 | 58.68 | -1.7 | 7.2 | mm |
 | 100 ml of honey after 3 s, radius | Huppert 1982 | 63.55 | 62.27 | -1.3 | 7.6 | mm |
@@ -490,7 +490,7 @@ runs the tests that have some.  Do not edit between the two marks.
 | Film of 21.3 Pa s down a wall, steps of 50 ms | Shah and London 1978 | 1e+04 | 1.052e+04 | +5.2e+02 | 1e+03 | µm/s |
 | Drop of 24 mm in a pipe of 12 cm, both 1000 Pa s | Haberman and Sayre 1958 | 248.6 | 257 | +8.4 | 30 | µm/s |
 | A lump of 1000 Pa s after 0.3 s of falling | Galilei | 2.943 | 2.939 | -0.0042 | 0.029 | m/s |
-| One thrown up at 1 m/s where 1 m/s2 pulls it down, after 0.3 s | Galilei | 0.7 | 0.6991 | -0.00089 | 0.02 | m/s |
+| One thrown up at 1 m/s where 1 m/s2 pulls it down, after 0.3 s | Galilei | 0.7 | 0.6991 | -0.00093 | 0.02 | m/s |
 | 400 ml of a paste of 30 Pa come to rest, radius | Roussel and Coussot 2005 | 102.6 | 98.95 | -3.6 | 10 | mm |
 | and height in the middle | Roussel and Coussot 2005 | 22.4 | 21.65 | -0.75 | 2.7 | mm |
 
@@ -618,7 +618,7 @@ runs the tests that have some.  Do not edit between the two marks.
 | Wave of a block 1 m long that sinks into 1 m of water at 0.6 m/s | long waves, Stoker 1957 | 89.82 | 87.62 | -2.2 | 10 | mm |
 | What 100 litres push over the rim of a basin with 1 cm to spare | Archimedes | 60 | 60 | +0 | 0.01 | l |
 | What a block of 100 litres makes run over from a tank that is full to its lip | Archimedes | 100 | 100 | -0.0011 | 0.5 | l |
-| A box of particles rises by a block of 4 litres | Archimedes | 25 | 25.02 | +0.024 | 2.5 | mm |
+| A box of particles rises by a block of 4 litres | Archimedes | 25 | 25.27 | +0.27 | 2.5 | mm |
 
 ** Depth
 :PROPERTIES:
@@ -669,7 +669,7 @@ runs the tests that have some.  Do not edit between the two marks.
 | Air pressed together at 100 m without losing heat | Poisson, T V^0.4 | 579.8 | 579.1 | -0.73 | 6 | K |
 | Pump of 10 l/s and 40 bar at 100 m moves | Q sqrt (1 - p / 40 bar) | 8.646 | 8.649 | +0.0032 | 0.03 | l/s |
 | Steel tube of 2 m, 10 mm, frames each 50 cm, folds at | its collapse pressure; cracked welds take 4 % at most | 191.6 | 185.8 | -5.7 | 7.7 | m |
-| Water lost in 1200 odd steps with 12 walls, 7 valves, 7 pumps | the books | 0 | 7.167e-07 | +7.2e-07 | 0.01 | g |
+| Water lost in 1200 odd steps with 12 walls, 7 valves, 7 pumps | the books | 0 | 8.849e-07 | +8.8e-07 | 0.01 | g |
 | Steel tube of 2 m, 10 mm, 15 bar: its radius shrinks | thin tube, p r² (1 - nu / 2) / E t | 0.6189 | 0.6189 | +0 | 0.001 | mm |
 | The same, 3 m long: it gets shorter | thin tube, p r l (1 - 2 nu) / 2 E t | 0.4369 | 0.4369 | +0 | 0.001 | mm |
 | The same: volume and lift it loses | thin tube, V p r (5 - 4 nu) / 2 E t | 13.04 | 13.04 | +0 | 0.01 | l |
