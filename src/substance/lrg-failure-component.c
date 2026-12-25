@@ -119,6 +119,10 @@ struct _LrgFailureComponent
 	LrgDynamicsWorld    *dynamics;        /* ref, nullable: whose contacts it hears */
 	gulong               hears;
 	GArray              *blows;           /* Blow */
+	gboolean             unfolds;
+	gboolean             folding;         /* what is drawn is not the end of it */
+	GArray              *births;          /* gdouble: when each scar was made, by its number */
+	LrgMaterial         *inside;          /* ref, nullable */
 };
 
 G_DEFINE_FINAL_TYPE (LrgFailureComponent, lrg_failure_component, LRG_TYPE_COMPONENT)
@@ -138,6 +142,8 @@ enum
 	PROP_INSIDE_COLOR,
 	PROP_CRACK_COLOR,
 	PROP_WAITS,
+	PROP_UNFOLDS,
+	PROP_INSIDE_MATERIAL,
 	N_PROPS
 };
 
@@ -408,12 +414,13 @@ puff (LrgFailureComponent *self,
       gdouble              speed,
       gdouble              wide)
 {
-	/* a gram of dust is a cloud of a hand, 20 g one of half a metre */
+	/* A gram of dust is a cloud of a hand, 20 g one of half a metre.  It comes out as a jet
+	 * that the air stops within a metre, opens and thins, and what is left of it drifts. */
 	const gdouble                   size = CLAMP (0.35 * cbrt (mass / 0.02), 0.03, 0.8);
-	const gdouble                   fast = CLAMP (0.35 * speed, 0.3, 6.0);
-	const guint                     n = (guint) CLAMP (90.0 * size / 0.3, 16.0, 150.0);
+	const gdouble                   fast = CLAMP (1.2 * speed, 2.0, 16.0) * sqrt (CLAMP (size / 0.3, 0.2, 1.5));
+	const guint                     n = (guint) CLAMP (170.0 * size / 0.3, 40.0, 260.0);
 	gfloat                          color[4];
-	gchar                           words[8][G_ASCII_DTOSTR_BUF_SIZE];
+	gchar                           words[12][G_ASCII_DTOSTR_BUF_SIZE];
 	g_autofree gchar               *text = NULL;
 	g_autoptr(LrgParticleAsset)     asset = NULL;
 	g_autoptr(LrgParticleComponent) cloud = NULL;
@@ -431,23 +438,30 @@ puff (LrgFailureComponent *self,
 	}
 	if (self->inside_color != NULL || made == NULL || !lrg_substance_get_color (made, lrg_substance_property_find ("dust-color"), color))
 		inside_look (self, made, color);
+#define RGB (guint) (255.0f * color[0]), (guint) (255.0f * color[1]), (guint) (255.0f * color[2])
 #define NUMBER(i, x) g_ascii_formatd (words[i], sizeof words[i], "%.4f", (x))
-	text = g_strdup_printf ("version: 1\nname: Dust\nseed: %u\nloop: false\nduration: %d\nemitters:\n- name: dust\n  max-particles: 160\n"
-	                        "  renderer: {kind: billboard, blend: alpha}\n  modules:\n"
-	                        "  - {type: burst, count: %u}\n"
-	                        "  - {type: shape, shape: sphere, radius: %s}\n"
-	                        "  - {type: velocity, speed: [%s, %s], direction: [%s, %s, %s], spread: 62}\n"
-	                        "  - {type: lifetime, lifetime: [0.9, 2.4]}\n  - {type: size, size: [%s, %s]}\n"
-	                        "  - {type: rotation, rotation: [0, 360]}\n  - {type: drag, drag: 3.5}\n  - {type: gravity, gravity: [0, -0.25, 0]}\n"
-	                        "  - {type: size-over-life, curve: '0 0.4; 0.15 1; 1 2.8'}\n"
-	                        "  - {type: color-over-life, gradient: '0 #%02x%02x%02x40; 0.25 #%02x%02x%02x26; 1 #%02x%02x%02x00'}\n",
-	                        (guint) (self->sheet != NULL ? lrg_failure_sheet_get_version (self->sheet) : 1u), (gint) DUST_LIFE, n,
-	                        NUMBER (0, CLAMP (wide, 0.004, 0.5)), NUMBER (1, 0.05 * fast), NUMBER (2, fast), NUMBER (3, way[0]), NUMBER (4, way[1]),
-	                        NUMBER (5, way[2]), NUMBER (6, 0.05 * size), NUMBER (7, 0.22 * size),
-	                        (guint) (255.0f * color[0]), (guint) (255.0f * color[1]), (guint) (255.0f * color[2]),
-	                        (guint) (255.0f * color[0]), (guint) (255.0f * color[1]), (guint) (255.0f * color[2]),
-	                        (guint) (255.0f * color[0]), (guint) (255.0f * color[1]), (guint) (255.0f * color[2]));
+	text = g_strdup_printf ("version: 1\nname: Dust\nseed: %u\nloop: false\nduration: %d\nemitters:\n"
+	                        "- name: jet\n  max-particles: 300\n  renderer: {kind: billboard, blend: alpha}\n  modules:\n"
+	                        "  - {type: burst, count: %u}\n  - {type: shape, shape: sphere, radius: %s}\n"
+	                        "  - {type: velocity, speed: [%s, %s], direction: [%s, %s, %s], spread: 17}\n"
+	                        "  - {type: lifetime, lifetime: [0.25, 1.3]}\n  - {type: size, size: [%s, %s]}\n"
+	                        "  - {type: rotation, rotation: [0, 360]}\n  - {type: drag, drag: 9}\n  - {type: gravity, gravity: [0, -0.5, 0]}\n"
+	                        "  - {type: size-over-life, curve: '0 0.12; 0.1 0.45; 0.4 1; 1 1.7'}\n"
+	                        "  - {type: color-over-life, gradient: '0 #%02x%02x%02x8c; 0.12 #%02x%02x%02x46; 0.5 #%02x%02x%02x16; 1 #%02x%02x%02x00'}\n"
+	                        "- name: haze\n  max-particles: 120\n  renderer: {kind: billboard, blend: alpha}\n  modules:\n"
+	                        "  - {type: burst, count: %u}\n  - {type: shape, shape: sphere, radius: %s}\n"
+	                        "  - {type: velocity, speed: [0.1, %s], direction: [%s, %s, %s], spread: 48}\n"
+	                        "  - {type: lifetime, lifetime: [1.2, 3.8]}\n  - {type: size, size: [%s, %s]}\n"
+	                        "  - {type: rotation, rotation: [0, 360]}\n  - {type: drag, drag: 4}\n  - {type: gravity, gravity: [0.05, -0.12, 0]}\n"
+	                        "  - {type: size-over-life, curve: '0 0.15; 0.25 1; 1 2.6'}\n"
+	                        "  - {type: color-over-life, gradient: '0 #%02x%02x%02x20; 0.3 #%02x%02x%02x12; 1 #%02x%02x%02x00'}\n",
+	                        (guint) (self->sheet != NULL ? lrg_failure_sheet_get_version (self->sheet) : 1u), (gint) DUST_LIFE,
+	                        n, NUMBER (0, CLAMP (0.4 * wide, 0.002, 0.2)), NUMBER (1, 0.04 * fast), NUMBER (2, fast), NUMBER (3, way[0]), NUMBER (4, way[1]),
+	                        NUMBER (5, way[2]), NUMBER (6, 0.06 * size), NUMBER (7, 0.26 * size), RGB, RGB, RGB, RGB,
+	                        n / 4u, NUMBER (8, CLAMP (0.7 * wide, 0.003, 0.4)), NUMBER (9, 0.12 * fast), words[3], words[4], words[5],
+	                        NUMBER (10, 0.2 * size), NUMBER (11, 0.5 * size), RGB, RGB, RGB);
 #undef NUMBER
+#undef RGB
 	asset = lrg_particle_asset_new_from_data (text, -1, NULL, NULL);
 	if (asset == NULL)
 		return;
@@ -975,6 +989,13 @@ on_struck (LrgFailureSheet      *sheet,
 		fly[k] = (gfloat) (frame[k] * way[0] + frame[4 + k] * way[1] + frame[8 + k] * way[2]);
 		self->struck[side_of (self, k)] = (gfloat) point[k];
 	}
+	if (self->unfolds && is_on (self, LRG_FAILURE_PART_SCARS) && !self->is_mesh)
+	{
+		const gdouble now = lrg_world3d_get_fixed_time (world);
+
+		g_array_set_size (self->births, MAX (_lrg_failure_sheet_get_next (layer), 1u));
+		g_array_index (self->births, gdouble, self->births->len - 1u) = now;
+	}
 	if (is_on (self, LRG_FAILURE_PART_SCARS))
 		_lrg_failure_net_tell (world, lrg_component_get_entity (LRG_COMPONENT (self)), layer, index);
 	g_signal_emit (self, signals[SIGNAL_STRUCK], 0, mark, at, fly);
@@ -1355,7 +1376,7 @@ set_slots (LrgFailureComponent      *self,
 		lrg_material_set_base_color (inside, color[0], color[1], color[2], 1.0f);
 		lrg_material_set_roughness (inside, metallic > 0.5f ? 0.35f : 0.95f);
 		lrg_material_set_metallic (inside, metallic);
-		lrg_mesh_renderer_component_set_slot_material (looks, first + 3u * i + LRG_FAILURE_SHEET_SLOT_INSIDE, inside);
+		lrg_mesh_renderer_component_set_slot_material (looks, first + 3u * i + LRG_FAILURE_SHEET_SLOT_INSIDE, i == 0 && self->inside != NULL ? self->inside : inside);
 		/* the face of a layer behind another looks like its material */
 		if (i > 0)
 			lrg_mesh_renderer_component_set_slot_material (looks, 3u * i + LRG_FAILURE_SHEET_SLOT_SKIN, inside);
@@ -1403,6 +1424,87 @@ run_job (gpointer data,
 	job_unref (job);
 }
 
+#define UNFOLDED (0.015)       /* s after which nothing goes on */
+
+/* A scar as it is @age after the bullet touched, in the times such things take. */
+static void
+fold (LrgFailureComponent *self,
+      FailureScar         *scar,
+      const FailureShape  *shape,
+      gdouble              age)
+{
+	LrgFailureMark *mark = &scar->mark;
+	const gdouble   density = CLAMP (ask_component (self, "density", 293.15, 0.0, 0.0), 1.0, 1e5);
+	const gdouble   stiffness = CLAMP (ask_component (self, "stiffness", 293.15, 0.0, 0.0), 1.0, 1e13);
+	const gdouble   stretch = ask_component (self, "strain-at-break", 293.15, 0.0, 0.0);
+	const gdouble   mass = MAX (mark->mass_out, 1e-6);
+	const gdouble   fast = sqrt (2.0 * mark->energy_in / mass);
+	const gdouble   mean = MAX (0.5 * (fast + (mark->through ? mark->speed_out : 0.0)), 1.0);
+	const gdouble   behind = age - shape->thick / mean;                 /* s since its tip came out */
+	const gdouble   out = behind - mark->length_out / MAX (mark->speed_out, 1.0);
+	const gdouble   ease = 1.0 - exp (-MAX (age, 0.0) / MAX (mark->dent_radius / 200.0, 2e-5));
+
+	scar->grown = MAX (_lrg_failure_settings_k (self->rules, FAILURE_K_CRACK_SPEED) * sqrt (stiffness / density) * age, 1e-5);
+	mark->dent_depth *= ease;
+	mark->crater_depth *= CLAMP (age / 6e-5, 0.02, 1.0);
+	mark->scab_depth *= CLAMP (behind / 8e-5, 0.0, 1.0);
+	scar->folded = 1.0 - CLAMP (behind / 1.5e-4, 0.0, 1.0);
+	/* what stretches far is pushed along like a drum, and swings back over some
+	 * thousandths of a second: a spring of 2 E r / (1 - nu^2) under what moves with it */
+	if (stretch > 0.5 && mark->energy_layer > 0.0)
+	{
+		const gdouble r = 0.02;
+		const gdouble spring = 2.7 * stiffness * r;
+		const gdouble moved = density * G_PI * 4.0 * r * r * MIN (shape->thick, 4.0 * r);
+		const gdouble turns = sqrt (spring / moved);
+		const gdouble far = MIN (sqrt (mark->energy_layer / spring), 0.03);
+
+		mark->dent_depth += far * sin (turns * age) * exp (-0.35 * turns * age);
+		mark->dent_radius = MAX (mark->dent_radius, 4.0 * r);
+		/* the hole is as wide as the bullet while that is in it */
+		if (mark->through && out < 1.5e-3)
+			mark->open_radius = MAX (mark->open_radius, 0.5 * mark->diameter_out * exp (-MAX (out, 0.0) / 3e-4));
+	}
+	/* it has not come through yet: a hole without an end */
+	if (mark->through && behind < 0.0)
+	{
+		mark->through = FALSE;
+		mark->stuck = TRUE;
+		mark->radius = MAX (0.5 * mark->diameter_out, 1e-4);
+		mark->depth = CLAMP (mean * age, 1e-4, 0.94 * shape->thick);
+		mark->open_radius = mark->exit_radius = 0.0;
+		mark->petals = 0;
+	}
+	else if (!mark->through)
+		mark->depth = MIN (mark->depth, mean * age);
+	_lrg_failure_scar_prepare (scar, shape);
+}
+
+/* TRUE while one of the scars that are to be drawn is still coming about */
+static gboolean
+fold_plan (LrgFailureComponent *self,
+           FailurePlan         *plan)
+{
+	LrgWorld3D   *world = lrg_component_get_world3d (LRG_COMPONENT (self));
+	const gdouble now = world != NULL ? lrg_world3d_get_fixed_time (world) : 0.0;
+	gboolean      any = FALSE;
+	guint         i;
+
+	if (!self->unfolds || self->is_mesh || plan->n_layers != 1)
+		return FALSE;
+	for (i = 0; i < plan->layers[0].scars->len; i++)
+	{
+		FailureScar  *scar = &g_array_index (plan->layers[0].scars, FailureScar, i);
+		const gdouble age = scar->number < self->births->len ? now - g_array_index (self->births, gdouble, scar->number) : UNFOLDED;
+
+		if (age >= UNFOLDED)
+			continue;
+		fold (self, scar, &plan->layers[0].shape, MAX (age, 1e-7));
+		any = TRUE;
+	}
+	return any;
+}
+
 static void
 start_job (LrgFailureComponent *self)
 {
@@ -1439,6 +1541,10 @@ start_job (LrgFailureComponent *self)
 		g_ptr_array_set_size (self->memos, 0);
 		g_ptr_array_set_free_func (self->memos, (GDestroyNotify) _lrg_failure_memo_free);
 	}
+	self->folding = fold_plan (self, self->job->plan);
+	/* what is another shape each time is not worth keeping */
+	if (self->folding)
+		g_clear_pointer (&self->job->plan->layers[0].memo, _lrg_failure_memo_free);
 	/* on a mesh only what is new is worked in */
 	if (self->skin != NULL && self->skin_epoch == self->job->plan->epoch)
 		self->job->plan->skin = g_steal_pointer (&self->skin);
@@ -1456,7 +1562,7 @@ show (LrgFailureComponent *self)
 	const guint               version = lrg_failure_sheet_get_version (self->sheet);
 	LrgMeshData              *mesh = NULL;
 
-	if (looks == NULL || (version == self->shown && self->job == NULL))
+	if (looks == NULL || (version == self->shown && self->job == NULL && !self->folding))
 		return;
 	/* whole again, or nothing left: at once */
 	if (version != self->shown && (lrg_failure_sheet_is_gone (self->sheet) || lrg_failure_sheet_get_n_scars (self->sheet) == 0))
@@ -1844,6 +1950,8 @@ lrg_failure_component_finalize (GObject *object)
 	g_clear_pointer (&self->original, lrg_mesh_data_free);
 	g_clear_pointer (&self->skin, _lrg_failure_skin_free);
 	g_array_unref (self->coats);
+	g_array_unref (self->births);
+	g_clear_object (&self->inside);
 	g_ptr_array_unref (self->memos);
 	drop_clouds (self, NULL);
 	_lrg_failure_pieces_free (self->pieces);
@@ -1909,6 +2017,12 @@ lrg_failure_component_get_property (GObject    *object,
 	case PROP_WAITS:
 		g_value_set_boolean (value, self->waits);
 		break;
+	case PROP_UNFOLDS:
+		g_value_set_boolean (value, self->unfolds);
+		break;
+	case PROP_INSIDE_MATERIAL:
+		g_value_set_object (value, self->inside);
+		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
@@ -1967,6 +2081,13 @@ lrg_failure_component_set_property (GObject      *object,
 		break;
 	case PROP_WAITS:
 		self->waits = g_value_get_boolean (value);
+		break;
+	case PROP_UNFOLDS:
+		self->unfolds = g_value_get_boolean (value);
+		break;
+	case PROP_INSIDE_MATERIAL:
+		g_set_object (&self->inside, g_value_get_object (value));
+		self->has_slots = FALSE;
 		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -2091,6 +2212,26 @@ lrg_failure_component_class_init (LrgFailureComponentClass *klass)
 	 * Since: 0.36
 	 */
 	properties[PROP_WAITS] = g_param_spec_boolean ("waits", NULL, "Whether scars are seen at once", FALSE, rw);
+	/**
+	 * LrgFailureComponent:unfolds:
+	 *
+	 * Whether a scar comes about in the time it takes: cracks run at their speed, a sheet
+	 * bulges before it opens, rubber swings back.  All of it is over within some
+	 * thousandths of a second, so it is for slow motion alone; what happens is the same,
+	 * and known at once.
+	 *
+	 * Since: 0.36
+	 */
+	properties[PROP_UNFOLDS] = g_param_spec_boolean ("unfolds", NULL, "Whether scars come about in the time they take", FALSE, rw);
+	/**
+	 * LrgFailureComponent:inside-material:
+	 *
+	 * The look of what a break lays open; without one a plain one of its colour.  The
+	 * texture repeats every half metre.
+	 *
+	 * Since: 0.36
+	 */
+	properties[PROP_INSIDE_MATERIAL] = g_param_spec_object ("inside-material", NULL, "Look of what a break lays open", LRG_TYPE_MATERIAL, rw);
 	/* The switches "outcomes", "scars", "through", "splinters" and "dust", the factors
 	 * "strength", "splinter-amount" and "dust-amount", and "constants": see
 	 * LrgFailureSettings. */
@@ -2128,6 +2269,7 @@ lrg_failure_component_init (LrgFailureComponent *self)
 	self->pieces = _lrg_failure_pieces_new ();
 	self->blows = g_array_new (FALSE, FALSE, sizeof (Blow));
 	self->coats = g_array_new (FALSE, TRUE, sizeof (FailureCoat));
+	self->births = g_array_new (FALSE, TRUE, sizeof (gdouble));
 	self->memos = g_ptr_array_new_with_free_func ((GDestroyNotify) _lrg_failure_memo_free);
 	g_array_set_clear_func (self->coats, clear_coat);
 	g_queue_init (&self->clouds);

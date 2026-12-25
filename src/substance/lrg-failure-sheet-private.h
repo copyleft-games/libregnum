@@ -33,6 +33,10 @@ typedef struct
 	gdouble        core;         /* how large cells may be at its hole, 0 without one */
 	gdouble        rim;          /* and at what broke out round it */
 	gdouble        detail;       /* 1, less for one of long ago */
+	/* while it happens: m its cracks have got to, and how far its petals are open; 0 for all
+	 * of it, 1 */
+	gdouble        grown;
+	gdouble        folded;
 } FailureScar;
 
 /* what a panel is made of, as far as its looks go */
@@ -133,6 +137,9 @@ G_GNUC_INTERNAL
 void _lrg_failure_sheet_get_struck_frame (LrgFailureSheet *self,
                                           gdouble         *axes,
                                           gdouble         *deep);
+/* the number the next scar gets */
+G_GNUC_INTERNAL
+guint _lrg_failure_sheet_get_next (LrgFailureSheet *self);
 /* m of the first of several layers of a solid mesh, when another one fills the rest */
 G_GNUC_INTERNAL
 void _lrg_failure_sheet_set_first (LrgFailureSheet *self,

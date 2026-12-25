@@ -300,6 +300,12 @@ _lrg_failure_sheet_get_base (LrgFailureSheet *self)
 	return self->base;
 }
 
+guint
+_lrg_failure_sheet_get_next (LrgFailureSheet *self)
+{
+	return self->next;
+}
+
 void
 _lrg_failure_sheet_set_first (LrgFailureSheet *self,
                               gdouble          thickness)

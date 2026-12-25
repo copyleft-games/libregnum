@@ -327,7 +327,7 @@ scar_dent (const FailureScar *scar,
 	const gdouble dy = y - scar->at[1];
 	const gdouble q = sqrt (dx * dx + dy * dy) / MAX (scar->mark.dent_radius, 1e-9);
 
-	if (!(scar->mark.dent_depth > 0.0) || q >= 1.0)
+	if (scar->mark.dent_depth == 0.0 || q >= 1.0)
 		return 0.0;
 	return scar->mark.dent_depth * (0.4 * pow (1.0 - q * q, 2.0) + 0.6 * pow (1.0 - q, 3.0) * (1.0 + 1.5 * q));
 }
@@ -580,7 +580,7 @@ place_known (const GArray       *scars,
 			/* the sheet bends round a quarter of a circle and goes on straight;
 			 * a petal gets narrower to its tip and so stays as large as it was */
 			const gdouble bend = 0.5 * a;
-			const gdouble most = 1.25 + 0.35 * hash_unit (scar->seed, 5, 5);
+			const gdouble most = (1.25 + 0.35 * hash_unit (scar->seed, 5, 5)) * (1.0 - scar->folded);
 			const gdouble length = PETAL_REACH * a - d;
 			const gdouble first = 0.1 * a;
 			const gdouble turn = CLAMP ((length - first) / bend, 0.0, most);
@@ -1794,14 +1794,25 @@ crack_scar (const Net         *net,
 		gdouble       heading = turn + TAU * (i + 0.55 * (failure_unit (&luck) - 0.5)) / n;
 		gdouble       at[2] = { scar->at[0] + begin * cos (heading), scar->at[1] + begin * sin (heading) };
 
+		gdouble       gone = 0.0;
+
 		ends[2u * i * (steps + 1u)] = at[0];
 		ends[2u * i * (steps + 1u) + 1u] = at[1];
 		for (k = 0; k < steps; k++)
 		{
 			/* short steps near the hole, long ones further out */
-			const gdouble step = (length - begin) * (2.0 * k + 1.0) / (steps * steps);
+			gdouble       step = (length - begin) * (2.0 * k + 1.0) / (steps * steps);
 			gdouble       to[2];
 			gboolean      on;
+			gboolean      last = FALSE;
+
+			/* it has not come further yet */
+			if (scar->grown > 0.0 && gone + step > scar->grown)
+			{
+				step = MAX (scar->grown - gone, 1e-6);
+				last = TRUE;
+			}
+			gone += step;
 
 			heading += (net->shape->rough ? 0.55 : 0.12) * (failure_unit (&luck) - 0.5);
 			to[0] = at[0] + step * cos (heading);
@@ -1810,7 +1821,7 @@ crack_scar (const Net         *net,
 			memcpy (at, to, sizeof at);
 			memcpy (ends + 2u * (i * (steps + 1u) + k + 1u), at, sizeof at);
 			lasts[i] = k + 1u;
-			if (!on)
+			if (!on || last)
 				break;
 		}
 	}
