@@ -16,6 +16,7 @@
 #include <string.h>
 
 #include "lrg-touch.h"
+#include "../core/lrg-detmath-private.h"
 #include "lrg-substance-library.h"
 
 #define ICE_FRICTION (0.05)
@@ -134,7 +135,7 @@ lrg_touch_init (LrgTouch           *self,
 	if (ga + gb > 0.0)
 		self->loss = ((a->damping > 0.0 ? a->damping * ga : 0.0) + (b->damping > 0.0 ? b->damping * gb : 0.0)) / (ga + gb);
 	/* half a swing of something with that loss factor */
-	bounce = isnan (self->modulus) ? 0.0 : exp (-0.5 * G_PI * MIN (self->loss, 100.0));
+	bounce = isnan (self->modulus) ? 0.0 : lrg_det_exp (-0.5 * G_PI * MIN (self->loss, 100.0));
 	self->bounce = bounce;
 	/* a measured one has marks and losses in it, so it is a limit and no factor */
 	self->most = 1.0;
@@ -189,7 +190,7 @@ patch (const LrgTouch *self,
 
 	if (!(self->modulus > 0.0) || !(load > 0.0) || !(radius > 0.0) || !isfinite (load) || !isfinite (radius))
 		return 0.0;
-	a = cbrt (0.75 * load * radius / self->modulus);
+	a = lrg_det_cbrt (0.75 * load * radius / self->modulus);
 	/* it cannot press harder than the softer one bears */
 	if (self->hardness > 0.0)
 		a = MAX (a, sqrt (load / (G_PI * self->hardness)));
@@ -218,7 +219,7 @@ lrg_touch_get_depth (const LrgTouch *self,
 		return 0.0;
 	if (!(self->modulus > 0.0) || !isfinite (load) || !isfinite (radius))
 		return NAN;
-	elastic = cbrt (0.75 * load * radius / self->modulus);
+	elastic = lrg_det_cbrt (0.75 * load * radius / self->modulus);
 	elastic = elastic * elastic / radius;
 	marked = self->hardness > 0.0 ? load / (2.0 * G_PI * self->hardness * radius) : 0.0;
 	return MAX (elastic, marked);
@@ -467,7 +468,7 @@ lrg_touches_set_body (LrgTouches         *self,
 
 				lrg_dynamics_world_get_body_kind (self->world, body, &kind, NULL);
 				if (kind == LRG_DYNAMICS_BODY_DYNAMIC && volume > 0.0)
-					known->radius = cbrt (volume * 0.75 / G_PI);
+					known->radius = lrg_det_cbrt (volume * 0.75 / G_PI);
 			}
 			break;
 		}

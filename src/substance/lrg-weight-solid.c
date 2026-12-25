@@ -22,6 +22,7 @@
 #include <string.h>
 
 #include "lrg-weight-private.h"
+#include "../core/lrg-detmath-private.h"
 
 typedef enum
 {
@@ -570,7 +571,7 @@ find_ways (WeightSolid *self,
 				pq += (p[k] - o[k]) * (q[k] - o[k]);
 			}
 			/* by the angle it has there, so that how a face is cut does not count */
-			angle = acos (CLAMP (pq / sqrt (pp * qq), -1.0, 1.0));
+			angle = lrg_det_acos (CLAMP (pq / sqrt (pp * qq), -1.0, 1.0));
 			for (k = 0; k < 6; k++)
 				a[6u * at + k] += angle * n[pair_a[k]] * n[pair_b[k]];
 			for (k = 0; k < 3; k++)
@@ -1235,16 +1236,16 @@ _lrg_weight_solid_cavity (const WeightSolid *self,
 			const guint   half_ = (j) > RINGS / 2u && self->kind == SOLID_CAPSULE ? (j) - 1u : (j); \
 			const gdouble a_ = G_PI * (gdouble) half_ / RINGS; \
 \
-			at = half_ == 0u || half_ == RINGS ? 0.0 : r * sin (a_); \
-			up = -r * cos (a_) + (self->kind != SOLID_CAPSULE ? 0.0 : (j) <= RINGS / 2u ? -h : h); \
+			at = half_ == 0u || half_ == RINGS ? 0.0 : r * lrg_det_sin (a_); \
+			up = -r * lrg_det_cos (a_) + (self->kind != SOLID_CAPSULE ? 0.0 : (j) <= RINGS / 2u ? -h : h); \
 		} \
 	} G_STMT_END
 
 		for (i = 0; i + 1u < rings; i++)
 			for (k = 0; k < ROUND; k++)
 			{
-				const gdouble c0 = cos (2.0 * G_PI * k / ROUND), s0 = sin (2.0 * G_PI * k / ROUND);
-				const gdouble c1 = cos (2.0 * G_PI * ((k + 1u) % ROUND) / ROUND), s1 = sin (2.0 * G_PI * ((k + 1u) % ROUND) / ROUND);
+				const gdouble c0 = lrg_det_cos (2.0 * G_PI * k / ROUND), s0 = lrg_det_sin (2.0 * G_PI * k / ROUND);
+				const gdouble c1 = lrg_det_cos (2.0 * G_PI * ((k + 1u) % ROUND) / ROUND), s1 = lrg_det_sin (2.0 * G_PI * ((k + 1u) % ROUND) / ROUND);
 				gdouble       r0, y0, r1, y1;
 
 				RING (i, r0, y0);

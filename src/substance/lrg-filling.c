@@ -26,6 +26,7 @@
 #include <string.h>
 
 #include "lrg-filling.h"
+#include "../core/lrg-detmath-private.h"
 #include "lrg-weight-private.h"
 #include "../physics/lrg-dynamics-private.h"
 
@@ -64,6 +65,14 @@ struct _LrgFilling
 
 G_DEFINE_FINAL_TYPE (LrgFilling, lrg_filling, LRG_TYPE_PHYSICS_CONSTRAINT)
 
+static gdouble
+level_tanh (gdouble x)
+{
+	const gdouble e = lrg_det_exp (-2.0 * MIN (x, 50.0));
+
+	return (1.0 - e) / (1.0 + e);
+}
+
 /* tells the world what hangs in the body and where */
 static void
 ride (LrgFilling *self,
@@ -95,7 +104,7 @@ look (LrgFilling *self)
 	memcpy (self->axes, cut.axes, sizeof self->axes);
 	{
 		/* nothing is so narrow that it does not move at all */
-		const gdouble least = 1e-3 * cbrt (volume);
+		const gdouble least = 1e-3 * lrg_det_cbrt (volume);
 
 		self->lever[0] = MAX (cut.second[0] / volume, least);
 		self->lever[1] = MAX (cut.second[1] / volume, least);
@@ -106,7 +115,7 @@ look (LrgFilling *self)
 	{
 		const gdouble area = MAX (cut.area, 1e-12);
 		const gdouble q = G_PI / sqrt (12.0 * self->lever[k] * volume / area);
-		const gdouble wave = q * tanh (q * volume / area);
+		const gdouble wave = q * level_tanh (q * volume / area);
 
 		self->extra[k] = self->kind == LRG_WEIGHT_FILLING_LIQUID ? MAX (1.0 / (self->lever[k] * wave) - 1.0, 0.0) : 0.0;
 		self->swing = MIN (self->swing, wave);
@@ -328,7 +337,7 @@ lrg_filling_post_solve (LrgPhysicsConstraint *constraint,
 		return;
 	turn[0] = (self->lever[1] * u - self->lever[2] * v) / whole;
 	turn[1] = (self->lever[0] * v - self->lever[2] * u) / whole;
-	size = hypot (turn[0], turn[1]);
+	size = sqrt (turn[0] * turn[0] + turn[1] * turn[1]);
 	if (!isfinite (size))
 		return;
 	if (size > 0.3)
@@ -382,7 +391,7 @@ lrg_filling_post_solve (LrgPhysicsConstraint *constraint,
 		if (lrg_dyn_world_view_body (self->world, a->id, &view))
 		{
 			const gdouble g = sqrt (view.gravity[0] * view.gravity[0] + view.gravity[1] * view.gravity[1] + view.gravity[2] * view.gravity[2]);
-			const gfloat  keep = (gfloat) exp (-0.02 * sqrt (g * self->swing) * dt);
+			const gfloat  keep = (gfloat) lrg_det_exp (-0.02 * sqrt (g * self->swing) * dt);
 
 			self->flow[0] *= keep;
 			self->flow[1] *= keep;
@@ -668,7 +677,7 @@ lrg_weight_link_update (LrgWeightLink         *self,
 			others = TRUE;
 		}
 		filling->kind = way;
-		filling->grip = tan (MIN (rest, 89.0) * G_PI / 180.0);
+		filling->grip = lrg_det_sin (MIN (rest, 89.0) * G_PI / 180.0) / lrg_det_cos (MIN (rest, 89.0) * G_PI / 180.0);
 		look (filling);
 		ride (filling, self->body, filling->mass);
 		/* the world does not see it in the mass of the body, so what sleeps has to
