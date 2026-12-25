@@ -16,6 +16,7 @@
 
 #define MOST_CELLS 64u
 #define WATER_HEAT 4186.0               /* J/(kg K) */
+#define FREEZING   334e3                /* J/kg */
 #define VAPOUR     2.26e6               /* J/kg at 373 K; a tenth more at 293 is left out */
 #define SIGMA      5.670374e-8
 #define MOST_STEPS 4000.0               /* in one call */
@@ -30,6 +31,10 @@ typedef struct
 	gdouble stress;
 	gdouble steam;                  /* kg/(m3 s) that boil now */
 	guint32 flaws;                  /* bits */
+	gdouble ice;                    /* kg/kg: the part of its water that is frozen */
+	gdouble inside;                 /* kg/kg of gas it made and holds in its bubbles */
+	gdouble swell;                  /* m3 by m3 it was */
+	gdouble would;                  /* and if all of it were soft still */
 	gdouble from;                   /* m from the middle, of its inner face */
 	gdouble to;
 	gdouble volume;                 /* share of all */
@@ -55,6 +60,10 @@ struct _LrgChanging
 	gdouble          *coldest;              /* K each phase has been at since it was made: cell, phase */
 	gdouble           leaves;               /* kg by kg that dry from the first cell in this step */
 	gdouble           pace;                 /* s of the last little step */
+	gdouble           wider;                /* m by m it was, along the way inwards */
+	gdouble           larger;               /* m2 by m2 of its faces */
+	LrgChangeAround   below;                /* the inner end of a layer */
+	gboolean          has_below;
 	gdouble           vapour;
 	gdouble           gas;
 	gdouble           heat;
@@ -154,7 +163,7 @@ mix_of (LrgChanging *self,
 		if (name == NULL && which == PHASE_SOFTENS)
 			/* what is left of its strength: a line down to where it is soft */
 			x = isfinite (x) ? CLAMP ((x - c->temperature) / MAX (x - 293.15, 1.0), 0.02, 1.0) : 1.0;
-		else if (name == NULL && !isfinite (x) && (which == PHASE_EXPANSION || which == PHASE_SWELLS || which == PHASE_SHRINKS))
+		else if (name == NULL && !isfinite (x) && (which == PHASE_EXPANSION || which == PHASE_SWELLS || which == PHASE_SHRINKS || which == PHASE_SETS))
 			x = 0.0;                /* what says nothing of it does not do it */
 		if (!isfinite (x))
 			continue;
@@ -211,6 +220,7 @@ static void
 lrg_changing_init (LrgChanging *self)
 {
 	self->pace = 1e-3;
+	self->wider = self->larger = 1.0;
 }
 
 LrgChanging *
@@ -246,6 +256,7 @@ lrg_changing_new (LrgChange        *change,
 		c->volume = (pow (c->to, power) - pow (c->from, power)) / pow (reach, power);
 		c->temperature = c->hottest = 293.15;
 		c->water = change->water;
+		c->swell = c->would = 1.0;
 		c->ripeness = change->ripeness;
 		self->shares[i * self->n_phases + change->first] = 1.0;
 	}
@@ -288,7 +299,41 @@ lrg_changing_set_water (LrgChanging *self,
 
 	g_return_if_fail (LRG_IS_CHANGING (self));
 	for (i = 0; i < self->n; i++)
+	{
 		self->cells[i].water = make_within (water, 0.0, 100.0);
+		self->cells[i].ice = 0.0;
+	}
+}
+
+void
+lrg_changing_set_below (LrgChanging           *self,
+                        const LrgChangeAround *below)
+{
+	g_return_if_fail (LRG_IS_CHANGING (self));
+	self->has_below = below != NULL && self->shape == LRG_CHANGING_LAYER;
+	if (self->has_below)
+	{
+		self->below = *below;
+		self->below.temperature = make_within (below->temperature, 1.0, 1e5);
+		self->below.film = make_within (below->film, 0.0, 1e7);
+		self->below.emissivity = make_within (below->emissivity, 0.0, 1.0);
+	}
+}
+
+/* How far something that rises has moved its cells apart. */
+static gdouble
+thick (const LrgChanging *self,
+       guint              cell)
+{
+	const Cell *c = &self->cells[cell];
+
+	return (c->to - c->from) * (self->shape == LRG_CHANGING_PLATE || self->shape == LRG_CHANGING_LAYER ? c->swell : self->wider);
+}
+
+static gdouble
+liquid_share (const Cell *cell)
+{
+	return cell->ice > 0.0 && cell->water > 0.0 ? 1.0 - MIN (cell->ice / cell->water, 1.0) : 1.0;
 }
 
 /* ==== time ==== */
@@ -325,7 +370,7 @@ face_of (const LrgChanging *self,
 	const gdouble reach = self->cells[0].to;
 	const gdouble x = cell == G_MAXUINT ? reach : self->cells[cell].from;
 
-	return power * pow (x / reach, power - 1u) / reach;
+	return self->larger * power * pow (x / reach, power - 1u) / reach;
 }
 
 /* How fast the surface dries, or is dewed, by m3 of the whole. */
@@ -382,7 +427,7 @@ warm (LrgChanging           *self,
 		const gdouble t = outer->temperature;
 		const gdouble ta = around->temperature;
 		const gdouble film = around->film + around->emissivity * SIGMA * (t * t + ta * ta) * (t + ta);
-		const gdouble half = 0.5 * (outer->to - outer->from) / outer->conductivity;
+		const gdouble half = 0.5 * thick (self, 0) / outer->conductivity;
 		const gdouble g = face_of (self, G_MAXUINT) / (1.0 / MAX (film, 1e-12) + half);
 
 		b[0] += g;
@@ -394,11 +439,22 @@ warm (LrgChanging           *self,
 			d[0] += VAPOUR * (steep * t - goes);
 		}
 	}
+	if (self->has_below)
+	{
+		const Cell   *inner = &self->cells[n - 1u];
+		const gdouble t = inner->temperature;
+		const gdouble tb = self->below.temperature;
+		const gdouble film = self->below.film + self->below.emissivity * SIGMA * (t * t + tb * tb) * (t + tb);
+		const gdouble g = 1.0 / self->cells[0].to / (1.0 / MAX (film, 1e-12) + 0.5 * thick (self, n - 1u) / inner->conductivity);
+
+		b[n - 1u] += g;
+		d[n - 1u] += g * tb;
+	}
 	for (i = 0; i + 1u < n; i++)
 	{
 		const Cell   *one = &self->cells[i];
 		const Cell   *two = &self->cells[i + 1u];
-		const gdouble g = face_of (self, i) / (0.5 * (one->to - one->from) / one->conductivity + 0.5 * (two->to - two->from) / two->conductivity);
+		const gdouble g = face_of (self, i) / (0.5 * thick (self, i) / one->conductivity + 0.5 * thick (self, i + 1u) / two->conductivity);
 
 		b[i] += g;
 		c[i] = -g;
@@ -434,6 +490,82 @@ warm (LrgChanging           *self,
 	for (i = 0; i < n; i++)
 		/* what came in is what they have more */
 		self->heat += self->cells[i].volume * self->cells[i].capacity * (self->cells[i].temperature - before[i]);
+}
+
+/* Water in a cell freezes and melts at 273.15 K, held up by the heat of it. */
+static void
+freeze (LrgChanging *self)
+{
+	guint i;
+
+	for (i = 0; i < self->n; i++)
+	{
+		Cell   *cell = &self->cells[i];
+		gdouble more;
+
+		if (cell->ice > cell->water)
+		{
+			/* it went off as vapour */
+			cell->ice = cell->water;
+		}
+		if (cell->water <= 0.0 || (cell->temperature >= 273.15 && cell->ice <= 0.0) || (cell->temperature < 273.15 && cell->ice >= cell->water))
+			continue;
+		more = CLAMP ((273.15 - cell->temperature) * cell->capacity / FREEZING, -cell->ice, cell->water - cell->ice);
+		cell->ice += more;
+		cell->temperature += more * FREEZING / cell->capacity;
+		self->taken -= cell->volume * more * FREEZING;
+	}
+}
+
+/* What has bubbles grows by them while it is soft: the gas in them by its warmth, by the
+ * vapour that joins it, and by what yeast makes.  What has set stays as it is, and lets
+ * the gas out.  Returns the most any part grew. */
+static gdouble
+rise (LrgChanging           *self,
+      const LrgChangeAround *around)
+{
+	const gdouble share = self->change->gas_share;
+	const gdouble dry_air = 101325.0 - 2339.0;      /* at first: 20 degrees, damp */
+	gdouble       all = 0.0;
+	gdouble       most = 0.0;
+	guint         i;
+
+	if (share <= 0.0)
+		return 0.0;
+	for (i = 0; i < self->n; i++)
+	{
+		Cell         *cell = &self->cells[i];
+		const gdouble before = cell->swell;
+		const gdouble set = make_within (mix_of (self, i, PHASE_SETS, NULL, 0.0), 0.0, 1.0);
+		const gdouble vapour = cell->water > 0.0 ? vapour_pressure (cell->temperature) : 0.0;
+		/* mol by mol at first: CO2 has 188.9 J/(kg K) */
+		const gdouble amount = 1.0 + cell->inside * self->density * 188.9 * 293.15 / (dry_air * share);
+		const gdouble room = MAX (around->pressure - vapour, 0.1 * around->pressure);
+		/* walls of bubbles tear when they are stretched too far */
+		const gdouble gas = MIN (amount * cell->temperature / 293.15 * dry_air / room, 5.0);
+		const gdouble kept = cell->inside * (1.0 - set);
+
+		const gdouble would = 1.0 - share + share * gas;
+
+		/* only what comes on top moves the part that is still soft */
+		cell->swell = MAX (cell->swell + (1.0 - set) * (would - cell->would), 0.05);
+		cell->would = would;
+		if (kept < cell->inside && set > 0.0)
+		{
+			self->gas += cell->volume * (cell->inside - kept);
+			cell->inside = kept;
+		}
+		all += cell->volume * cell->swell;
+		most = MAX (most, fabs (cell->swell - before));
+	}
+	if (self->shape == LRG_CHANGING_BAR)
+		self->wider = self->larger = sqrt (all);
+	else if (self->shape == LRG_CHANGING_BALL)
+	{
+		self->wider = cbrt (all);
+		self->larger = self->wider * self->wider;
+	}
+	return most;
 }
 
 /* Water goes to where less is, and from the surface into the air. */
@@ -475,9 +607,9 @@ dry (LrgChanging           *self,
 		}
 		for (i = 0; i + 1u < n; i++)
 		{
-			const gdouble one = MAX (mix_of (self, i, PHASE_DRAWS, NULL, 1e-9), 0.0);
-			const gdouble two = MAX (mix_of (self, i + 1u, PHASE_DRAWS, NULL, 1e-9), 0.0);
-			const gdouble way = 0.5 * (self->cells[i].to - self->cells[i + 1u].from);
+			const gdouble one = liquid_share (&self->cells[i]) * MAX (mix_of (self, i, PHASE_DRAWS, NULL, 1e-9), 0.0);
+			const gdouble two = liquid_share (&self->cells[i + 1u]) * MAX (mix_of (self, i + 1u, PHASE_DRAWS, NULL, 1e-9), 0.0);
+			const gdouble way = 0.5 * (thick (self, i) + thick (self, i + 1u));
 			const gdouble g = face_of (self, i) * (one + two > 0.0 ? 2.0 * one * two / (one + two) : 0.0) / way;
 
 			b[i] += g;
@@ -551,7 +683,7 @@ turn (LrgChanging           *self,
 			what.coldest = coldest[step->from];
 			what.seconds = dt;
 			what.pressure = around->press;
-			what.water = cell->water;
+			what.water = cell->water * liquid_share (cell);
 			what.mixing = around->mixing;
 			what.share = shares[step->from];
 			what.done = shares[step->to];
@@ -582,7 +714,10 @@ turn (LrgChanging           *self,
 					cell->ripeness = (cell->ripeness * old + self->change->ripeness * (made - old)) / made;
 			}
 			cell->water += mass * step->water;
-			self->gas += cell->volume * mass * step->gas;
+			if (self->change->gas_share > 0.0 && step->from == step->to)
+				cell->inside += mass * step->gas;       /* yeast: into its bubbles */
+			else
+				self->gas += cell->volume * mass * step->gas;
 			self->taken += cell->volume * mass * step->heat;
 			cell->temperature = make_within (cell->temperature - mass * step->heat / cell->capacity, 0.1, 1e5);
 		}
@@ -670,6 +805,8 @@ strain (LrgChanging *self,
 		/* a flaw of a twentieth of a millimetre is always there */
 		what.strength = MIN (tension, tough / (1.12 * sqrt (G_PI * 5e-5)));
 		what.steam = cell->steam;
+		what.ice = cell->ice;
+		what.compression = mix_of (self, i, PHASE_COMPRESSION, NULL, 0.0);
 		what.depth = self->cells[0].to - 0.5 * (cell->from + cell->to);
 		what.seconds = dt;
 		for (f = 0; f < self->change->flaws->len; f++)
@@ -713,6 +850,7 @@ lrg_changing_step (LrgChanging           *self,
 		gdouble before[MOST_CELLS];
 		gdouble moved = 0.0;
 		gdouble turned;
+		gdouble wet = self->cells[0].water;
 		gdouble dt = CLAMP (self->pace, seconds / MOST_STEPS, left);
 
 		for (i = 0; i < self->n; i++)
@@ -725,7 +863,7 @@ lrg_changing_step (LrgChanging           *self,
 		{
 			/* a sudden quench: no more than ten kelvin at a time at the surface */
 			const Cell   *outer = &self->cells[0];
-			const gdouble g = face_of (self, G_MAXUINT) / (1.0 / MAX (sane.film, 1e-12) + 0.5 * (outer->to - outer->from) / outer->conductivity);
+			const gdouble g = face_of (self, G_MAXUINT) / (1.0 / MAX (sane.film, 1e-12) + 0.5 * thick (self, 0) / outer->conductivity);
 			const gdouble rate = g * fabs (sane.temperature - outer->temperature) / (outer->capacity * self->density * outer->volume);
 
 			if (rate * dt > 10.0)
@@ -733,7 +871,11 @@ lrg_changing_step (LrgChanging           *self,
 		}
 		warm (self, &sane, dt);
 		dry (self, &sane, dt);
+		freeze (self);
 		turned = turn (self, &sane, dt);
+		turned = MAX (turned, 0.5 * rise (self, &sane));
+		/* a skin that dries is to be seen drying */
+		turned = MAX (turned, 2.0 * fabs (self->cells[0].water - wet));
 		strain (self, dt);
 		for (i = 0; i < self->n; i++)
 			moved = MAX (moved, fabs (self->cells[i].temperature - before[i]));
@@ -877,7 +1019,7 @@ lrg_changing_get_mass (LrgChanging *self)
 
 	g_return_val_if_fail (LRG_IS_CHANGING (self), 0.0);
 	for (i = 0; i < self->n; i++)
-		sum += self->cells[i].volume * (dry_mass (self, i) + self->cells[i].water);
+		sum += self->cells[i].volume * (dry_mass (self, i) + self->cells[i].water + self->cells[i].inside);
 	return sum;
 }
 
@@ -914,6 +1056,69 @@ lrg_changing_get_heat (LrgChanging *self)
 	return sum;
 }
 
+/* A flaw may leave only a part of all that holds: `leaves`. */
+static gdouble
+what_is_left (const LrgChanging *self,
+              guint              cell,
+              const gchar       *property)
+{
+	static const gchar *const holds[] = { "tensile-strength", "compressive-strength", "shear-strength", "bending-strength", "yield-strength", "stiffness", NULL };
+	gdouble                   left = 1.0;
+	guint                     f;
+
+	if (self->cells[cell].flaws == 0 || !g_strv_contains (holds, property))
+		return 1.0;
+	for (f = 0; f < self->change->flaws->len; f++)
+		if (self->cells[cell].flaws & (1u << f))
+			left *= make_within (lrg_change_get_flaw_number (self->change, f, "leaves", 1.0), 0.0, 1.0);
+	return left;
+}
+
+gdouble
+lrg_changing_get_swell (LrgChanging *self,
+                        gdouble      depth)
+{
+	g_return_val_if_fail (LRG_IS_CHANGING (self), 0.0);
+	MEAN_OF (self, depth, self->cells[i].swell);
+}
+
+gdouble
+lrg_changing_get_ice (LrgChanging *self,
+                      gdouble      depth)
+{
+	g_return_val_if_fail (LRG_IS_CHANGING (self), 0.0);
+	MEAN_OF (self, depth, self->cells[i].ice);
+}
+
+gdouble
+lrg_changing_get_depth_of (LrgChanging *self,
+                           const gchar *phase,
+                           gdouble      share)
+{
+	gdouble deep = 0.0;
+	gint    which;
+	guint   i;
+
+	g_return_val_if_fail (LRG_IS_CHANGING (self), 0.0);
+	which = lrg_change_find_phase (self->change, phase);
+	share = make_within (share, 0.0, 1.0);
+	for (i = 0; which >= 0 && i < self->n; i++)
+	{
+		const gdouble here = self->shares[i * self->n_phases + (guint) which] / MAX (dry_mass (self, i), 1e-12);
+
+		if (here >= share)
+			deep += thick (self, i);
+		else
+		{
+			/* the last one of them is not through */
+			if (share > 0.0 && i > 0)
+				deep += thick (self, i) * here / share * 0.5;
+			break;
+		}
+	}
+	return deep;
+}
+
 gdouble
 lrg_changing_ask (LrgChanging *self,
                   const gchar *property,
@@ -927,7 +1132,11 @@ lrg_changing_ask (LrgChanging *self,
 	for (i = 0; i < self->n; i++)
 		if (depth < 0.0 || i == cell_at (self, depth))
 		{
-			const gdouble x = mix_of (self, i, 0, property, NAN);
+			gdouble x = mix_of (self, i, 0, property, NAN) * what_is_left (self, i, property);
+
+			/* what has risen is as much lighter */
+			if (self->cells[i].swell != 1.0 && g_str_equal (property, "density"))
+				x /= self->cells[i].swell;
 
 			if (!isfinite (x))
 				continue;
@@ -1080,7 +1289,7 @@ lrg_changing_polish (LrgChanging *self)
 
 /* ==== saving ==== */
 
-#define CELL_NUMBERS 6u
+#define CELL_NUMBERS 10u
 
 static void
 cell_numbers (Cell    *cell,
@@ -1092,6 +1301,10 @@ cell_numbers (Cell    *cell,
 	out[3] = &cell->hottest;
 	out[4] = &cell->slack;
 	out[5] = &cell->stress;
+	out[6] = &cell->ice;
+	out[7] = &cell->inside;
+	out[8] = &cell->swell;
+	out[9] = &cell->would;
 }
 
 void
@@ -1169,7 +1382,7 @@ lrg_changing_load_state (LrgChanging     *self,
 				*numbers[k] = lrg_state_buffer_read_double (buffer);
 				good = good && isfinite (*numbers[k]);
 			}
-			good = good && cells[i].temperature > 0.0 && cells[i].water >= 0.0;
+			good = good && cells[i].temperature > 0.0 && cells[i].water >= 0.0 && cells[i].ice >= 0.0 && cells[i].inside >= 0.0 && cells[i].swell > 0.0;
 			cells[i].flaws = lrg_state_buffer_read_uint32 (buffer);
 		}
 		for (i = 0; i < self->n * self->n_phases; i++)
@@ -1199,6 +1412,14 @@ lrg_changing_load_state (LrgChanging     *self,
 	self->heat = books[3];
 	self->taken = books[4];
 	memcpy (self->cells, cells, self->n * sizeof (Cell));
+	{
+		gdouble all = 0.0;
+
+		for (i = 0; i < self->n; i++)
+			all += self->cells[i].volume * self->cells[i].swell;
+		self->wider = self->shape == LRG_CHANGING_BAR ? sqrt (all) : self->shape == LRG_CHANGING_BALL ? cbrt (all) : 1.0;
+		self->larger = self->shape == LRG_CHANGING_BALL ? self->wider * self->wider : self->wider;
+	}
 	memcpy (self->shares, shares, self->n * self->n_phases * sizeof (gdouble));
 	memcpy (self->coldest, coldest, self->n * self->n_phases * sizeof (gdouble));
 	memcpy (self->memory, memory, self->n * MAX (self->n_steps, 1u) * sizeof (gdouble));

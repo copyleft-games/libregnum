@@ -516,6 +516,68 @@ test_oven (void)
 }
 
 /* Everything about them can be written into a level and comes out again. */
+/* A loaf in a closed kitchen: its steam is in the air of the kitchen. */
+static void
+test_air (void)
+{
+	gdouble damp[2];
+	gdouble warm[2];
+	guint   on;
+
+	for (on = 0; on < 2; on++)
+	{
+		g_autoptr(LrgWorld3D)  world = lrg_world3d_new ();
+		LrgAirFlowComponent   *air = lrg_air_flow_component_new ();
+		LrgEntity3D           *kitchen = lrg_entity3d_new_with_name ("kitchen");
+		LrgEntity3D           *loaf;
+		LrgChangeComponent    *change = lrg_change_component_new (NULL);
+		LrgAirSample           sample;
+		const gfloat           at[3] = { 0.0f, 1.0f, 0.0f };
+		gdouble                vapour;
+		guint                  i;
+
+		lrg_world3d_ensure_physics (world);
+		/* six walls round 4 x 3 x 4 m */
+		add_box (world, "floor", 0.0f, 2.5f, 0.25f, 2.5f, 0.0f, -0.25f, 0.0f);
+		add_box (world, "ceiling", 0.0f, 2.5f, 0.25f, 2.5f, 0.0f, 3.25f, 0.0f);
+		add_box (world, "west", 0.0f, 0.25f, 2.0f, 2.5f, -2.25f, 1.5f, 0.0f);
+		add_box (world, "east", 0.0f, 0.25f, 2.0f, 2.5f, 2.25f, 1.5f, 0.0f);
+		add_box (world, "north", 0.0f, 2.5f, 2.0f, 0.25f, 0.0f, 1.5f, -2.25f);
+		add_box (world, "south", 0.0f, 2.5f, 2.0f, 0.25f, 0.0f, 1.5f, 2.25f);
+		g_object_set (air, "size-x", 6.0f, "size-y", 5.0f, "size-z", 6.0f, "cell", 0.25f, NULL);
+		give (kitchen, air);
+		lrg_world3d_add_entity (world, kitchen);
+		g_object_unref (kitchen);
+		loaf = lrg_entity3d_new_with_name ("loaf");
+		lrg_entity3d_set_position (loaf, at);
+		g_object_set (change, "rule-path", "../data/changes/bread.change.yaml", "shape", (guint) LRG_CHANGING_LAYER, "size", 0.03f, "cells", 8u, "temperature", 500.0f, "film", 25.0f,
+		              "time-scale", 30.0f, "dry-mass", 2.0f, "to-air", on == 1, "grows", TRUE, "below-temperature", 480.0f, NULL);
+		give (loaf, change);
+		lrg_world3d_add_entity (world, loaf);
+		g_object_unref (loaf);
+		for (i = 0; i < 60 * 60; i++)
+			lrg_world3d_step (world, STEP);
+		g_assert_true (lrg_air_flow_sample (lrg_air_flow_component_get_flow (air), at, &sample));
+		g_assert_false (sample.outside);
+		damp[on] = sample.content[LRG_AIR_WATER_VAPOUR];
+		warm[on] = sample.temperature;
+		lrg_changing_get_given (lrg_change_component_get_changing (change), &vapour, NULL, NULL, NULL);
+		g_test_message ("%s: %.2f kg of steam from the loaf, %.1f g/m3 and %.1f K in the kitchen", on ? "to the air" : "to nobody", 2.0 * vapour, 1e3 * damp[on], warm[on]);
+		if (on == 1)
+			physics_check ("change", "steam of a loaf in a closed kitchen of 48 m3", "what it lost", "kg", 2.0 * vapour, 48.0 * (damp[1] - damp[0]), 0.1 * 2.0 * vapour);
+		{
+			gfloat scale[3];
+
+			lrg_entity3d_get_scale (loaf, scale);
+			g_assert_cmpfloat (scale[1], >, 1.2);
+			g_assert_cmpfloat (scale[0], ==, 1.0);
+		}
+	}
+	/* its oven is not the kitchen: only the steam brings its warmth */
+	g_assert_cmpfloat (warm[1], >, warm[0]);
+	g_assert_cmpfloat (warm[1], <, warm[0] + 10.0);
+}
+
 static void
 test_types (void)
 {
@@ -575,6 +637,7 @@ main (int   argc,
 	g_test_add_func ("/substance/level/saved", test_saved);
 	g_test_add_func ("/substance/level/rust", test_rust);
 	g_test_add_func ("/substance/level/oven", test_oven);
+	g_test_add_func ("/substance/level/air", test_air);
 	g_test_add_func ("/substance/level/types", test_types);
 	return g_test_run ();
 }

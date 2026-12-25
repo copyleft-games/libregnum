@@ -21,6 +21,9 @@
 #include "../world3d/lrg-entity3d.h"
 #include "lrg-change-component.h"
 #include "lrg-make-level-private.h"
+#include "lrg-substance-parts.h"
+#include "lrg-weight-component.h"
+#include "../air/lrg-air-gas-private.h"
 
 struct _LrgChangeComponent
 {
@@ -38,12 +41,20 @@ struct _LrgChangeComponent
 	gfloat        press;
 	gfloat        time_scale;
 	gboolean      colors;
+	gfloat        below_temperature;
+	gfloat        below_film;
+	gboolean      to_air;
+	gfloat        dry_mass;
+	gboolean      grows;
 
 	LrgChange    *rule;             /* given, or read from @path */
 	gboolean      given;
 	LrgChanging  *it;
 	gboolean      failed;
 	MakeSwitch    power;
+	gdouble       told[3];          /* kg/kg of vapour and gas, J/kg: what the air has had of it */
+	gdouble       tall;             /* its scale upwards at first; 0: not known yet */
+	gboolean      warned;
 	gdouble       waits;            /* s that have not been counted yet */
 	const gchar  *was;
 	gfloat        shown[4];
@@ -71,6 +82,12 @@ enum
 	PROP_PRESS,
 	PROP_TIME_SCALE,
 	PROP_COLORS,
+	PROP_BELOW_TEMPERATURE,
+	PROP_BELOW_FILM,
+	PROP_TO_AIR,
+	PROP_DRY_MASS,
+	PROP_GROWS,
+	PROP_SWELL,
 	PROP_SURFACE_TEMPERATURE,
 	PROP_IS_NOW,
 	N_PROPS
@@ -97,6 +114,7 @@ read_past (LrgChangeComponent *self)
 	if (!lrg_changing_load_state (self->it, buffer, &error))
 		lrg_warning (LRG_LOG_DOMAIN_WORLD3D, "a change was saved otherwise: %s", error->message);
 	self->was = lrg_changing_get_name (self->it, -1.0);
+	lrg_changing_get_given (self->it, &self->told[0], &self->told[1], &self->told[2], NULL);
 	g_clear_pointer (&self->past, g_free);
 }
 
@@ -171,6 +189,68 @@ show (LrgChangeComponent *self)
 	lrg_mesh_renderer_component_set_emission (LRG_MESH_RENDERER_COMPONENT (renderer), glow[0], glow[1], glow[2], loud);
 }
 
+/* What it gives off goes into the room it is in.  What warms it comes from there too,
+ * unless its surroundings were said by hand: then it is in an oven of its own. */
+static void
+tell_air (LrgChangeComponent *self,
+          LrgAirFlow         *flow,
+          const LrgAirSample *sample)
+{
+	GObject      *thing = G_OBJECT (lrg_component_get_entity (LRG_COMPONENT (self)));
+	const gdouble share = make_within (lrg_substance_part_get_setting (thing, "change", "warms-air"), 0.0, 1e3);
+	const gdouble surface = lrg_changing_get_temperature (self->it, 0.0);
+	gdouble       species[LRG_AIR_N_SPECIES] = { 0.0 };
+	gdouble       now[3];
+	gdouble       joules;
+	gdouble       kg = self->dry_mass;
+	guint         k;
+
+	lrg_changing_get_given (self->it, &now[0], &now[1], &now[2], NULL);
+	if (kg <= 0.0)
+	{
+		/* what it weighs is with the water that was in it at first */
+		LrgComponent *weight = lrg_entity3d_get_component (LRG_ENTITY3D (thing), LRG_TYPE_WEIGHT_COMPONENT);
+		LrgMass       mass;
+
+		if (weight != NULL && lrg_weight_component_get_weight (LRG_WEIGHT_COMPONENT (weight)) != NULL &&
+		    lrg_weight_get_mass (lrg_weight_component_get_weight (LRG_WEIGHT_COMPONENT (weight)), &mass))
+			kg = mass.mass / (now[0] + now[1] + lrg_changing_get_mass (self->it));
+	}
+	if (kg <= 0.0)
+	{
+		if (!self->warned)
+			lrg_message (LRG_LOG_DOMAIN_WORLD3D, "change3d gives to the air, but nobody says how much there is of it: dry-mass, or a weight3d beside it");
+		self->warned = TRUE;
+	}
+	else
+	{
+		species[LRG_AIR_WATER_VAPOUR] = kg * share * (now[0] - self->told[0]);
+		species[LRG_AIR_CARBON_DIOXIDE] = kg * share * (now[1] - self->told[1]);
+		/* The book of heat is without the warmth water took along; vapour brings into the
+		 * air what it has at that temperature. */
+		joules = self->temperature > 0.0f ? 0.0 : -kg * share * (now[2] - self->told[2] + (now[0] - self->told[0]) * 4186.0 * surface);
+		for (k = 0; k < LRG_AIR_N_SPECIES; k++)
+			if (species[k] != 0.0)
+				joules += species[k] * _lrg_air_species_energy (k, surface);
+		_lrg_air_gas_exchange (lrg_air_flow_get_gas (flow), sample->room, (gdouble) NAN, species, joules);
+	}
+	memcpy (self->told, now, sizeof now);
+}
+
+/* It grows upwards by as much as it has risen. */
+static void
+grow (LrgChangeComponent *self)
+{
+	LrgEntity3D *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	gfloat       scale[3];
+
+	lrg_entity3d_get_scale (entity, scale);
+	if (self->tall <= 0.0)
+		self->tall = scale[1];
+	scale[1] = (gfloat) (self->tall * lrg_changing_get_swell (self->it, -1.0));
+	lrg_entity3d_set_scale (entity, scale);
+}
+
 static void
 lrg_change_component_fixed_update (LrgComponent *component,
                                    gfloat        delta)
@@ -178,6 +258,9 @@ lrg_change_component_fixed_update (LrgComponent *component,
 	LrgChangeComponent *self = LRG_CHANGE_COMPONENT (component);
 	LrgEntity3D        *entity = lrg_component_get_entity (component);
 	LrgChangeAround     around;
+	LrgAirFlow         *flow = NULL;
+	LrgAirSample        sample;
+	gboolean            known = FALSE;
 	const gchar        *now;
 
 	if (entity == NULL)
@@ -196,22 +279,41 @@ lrg_change_component_fixed_update (LrgComponent *component,
 	around.vapour = self->vapour;
 	around.mixing = self->mixing;
 	around.press = self->press;
-	if (self->temperature <= 0.0f)
+	if (self->temperature <= 0.0f || self->to_air)
 	{
 		LrgWorld3D          *world = lrg_entity3d_get_world (entity);
 		LrgAirFlowComponent *air = world != NULL ? lrg_air_flow_component_find (world) : NULL;
-		LrgAirFlow          *flow = air != NULL ? lrg_air_flow_component_get_flow (air) : NULL;
-		LrgAirSample         sample;
 		gfloat               at[3];
 
+		flow = air != NULL ? lrg_air_flow_component_get_flow (air) : NULL;
+
 		lrg_entity3d_get_world_position (entity, at);
-		if (flow != NULL && lrg_air_flow_sample (flow, at, &sample) && sample.temperature > 0.0f)
+		known = flow != NULL && lrg_air_flow_sample (flow, at, &sample);
+		if (known && sample.temperature > 0.0f && self->temperature <= 0.0f)
 		{
 			around.temperature = sample.temperature;
+			/* as damp as that air is: 461.5 J/(kg K) */
+			if (self->vapour >= 0.0f)
+				around.vapour = sample.content[LRG_AIR_WATER_VAPOUR] * 461.5 * sample.temperature;
 			around.pressure = sample.pressure > 0.0f ? sample.pressure : around.pressure;
 		}
 	}
+	if (self->below_temperature > 0.0f)
+	{
+		LrgChangeAround below = around;
+
+		below.temperature = self->below_temperature;
+		below.film = self->below_film;
+		below.emissivity = 0.0;
+		lrg_changing_set_below (self->it, &below);
+	}
+	else
+		lrg_changing_set_below (self->it, NULL);
 	lrg_changing_step (self->it, &around, self->waits);
+	if (self->to_air && known)
+		tell_air (self, flow, &sample);
+	if (self->grows)
+		grow (self);
 	self->waits = 0.0;
 	now = lrg_changing_get_name (self->it, -1.0);
 	if (now != self->was)
@@ -252,6 +354,7 @@ lrg_change_component_restart (LrgChangeComponent *self)
 	self->failed = FALSE;
 	self->waits = 0.0;
 	self->shown[0] = -1.0f;
+	memset (self->told, 0, sizeof self->told);
 }
 
 static const gchar *
@@ -320,6 +423,12 @@ lrg_change_component_get_property (GObject    *object,
 	case PROP_PRESS: g_value_set_float (value, self->press); break;
 	case PROP_TIME_SCALE: g_value_set_float (value, self->time_scale); break;
 	case PROP_COLORS: g_value_set_boolean (value, self->colors); break;
+	case PROP_BELOW_TEMPERATURE: g_value_set_float (value, self->below_temperature); break;
+	case PROP_BELOW_FILM: g_value_set_float (value, self->below_film); break;
+	case PROP_TO_AIR: g_value_set_boolean (value, self->to_air); break;
+	case PROP_DRY_MASS: g_value_set_float (value, self->dry_mass); break;
+	case PROP_GROWS: g_value_set_boolean (value, self->grows); break;
+	case PROP_SWELL: g_value_set_float (value, self->it != NULL ? (gfloat) lrg_changing_get_swell (self->it, -1.0) : 1.0f); break;
 	case PROP_SURFACE_TEMPERATURE: g_value_set_float (value, self->it != NULL ? (gfloat) lrg_changing_get_temperature (self->it, 0.0) : 0.0f); break;
 	case PROP_IS_NOW: g_value_set_string (value, self->it != NULL ? lrg_changing_get_name (self->it, -1.0) : NULL); break;
 	default: G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -350,6 +459,11 @@ lrg_change_component_set_property (GObject      *object,
 	case PROP_PRESS: self->press = g_value_get_float (value); break;
 	case PROP_TIME_SCALE: self->time_scale = g_value_get_float (value); break;
 	case PROP_COLORS: self->colors = g_value_get_boolean (value); break;
+	case PROP_BELOW_TEMPERATURE: self->below_temperature = g_value_get_float (value); break;
+	case PROP_BELOW_FILM: self->below_film = g_value_get_float (value); break;
+	case PROP_TO_AIR: self->to_air = g_value_get_boolean (value); break;
+	case PROP_DRY_MASS: self->dry_mass = g_value_get_float (value); break;
+	case PROP_GROWS: self->grows = g_value_get_boolean (value); break;
 	default: G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec); return;
 	}
 	if (prop_id == PROP_RULE_PATH)
@@ -499,6 +613,62 @@ lrg_change_component_class_init (LrgChangeComponentClass *klass)
 	properties[PROP_COLORS] = g_param_spec_boolean ("colors", NULL, "Shows it", TRUE, flags);
 
 	/**
+	 * LrgChangeComponent:below-temperature:
+	 *
+	 * Kelvin of what a layer lies on: a stone, a pan, an anvil.  0: nothing.
+	 *
+	 * Since: 0.36
+	 */
+	properties[PROP_BELOW_TEMPERATURE] = g_param_spec_float ("below-temperature", NULL, "Kelvin below it, 0: none", 0.0f, 100000.0f, 0.0f, flags);
+
+	/**
+	 * LrgChangeComponent:below-film:
+	 *
+	 * W/(m2 K) from there into it.
+	 *
+	 * Since: 0.36
+	 */
+	properties[PROP_BELOW_FILM] = g_param_spec_float ("below-film", NULL, "W/(m2 K) from below", 0.0f, 10000000.0f, 60.0f, flags);
+
+	/**
+	 * LrgChangeComponent:to-air:
+	 *
+	 * Whether the steam and gas it gives off go into the air of the level, and the heat it
+	 * takes comes from there; the heat only where #LrgChangeComponent:temperature is 0, so
+	 * that it is that air it lies in.  It has to be known how much there is of it.
+	 *
+	 * Since: 0.36
+	 */
+	properties[PROP_TO_AIR] = g_param_spec_boolean ("to-air", NULL, "Shares with the air", FALSE, flags);
+
+	/**
+	 * LrgChangeComponent:dry-mass:
+	 *
+	 * Kilograms of it without its water; 0: by the #LrgWeightComponent beside it.
+	 *
+	 * Since: 0.36
+	 */
+	properties[PROP_DRY_MASS] = g_param_spec_float ("dry-mass", NULL, "Kilograms, 0: by its weight", 0.0f, 1000000000.0f, 0.0f, flags);
+
+	/**
+	 * LrgChangeComponent:grows:
+	 *
+	 * Whether its entity gets higher as it rises.
+	 *
+	 * Since: 0.36
+	 */
+	properties[PROP_GROWS] = g_param_spec_boolean ("grows", NULL, "Gets higher as it rises", FALSE, flags);
+
+	/**
+	 * LrgChangeComponent:swell:
+	 *
+	 * Its volume by what it was at first.
+	 *
+	 * Since: 0.36
+	 */
+	properties[PROP_SWELL] = g_param_spec_float ("swell", NULL, "Volume by that at first", 0.0f, G_MAXFLOAT, 1.0f, G_PARAM_READABLE | G_PARAM_STATIC_STRINGS);
+
+	/**
 	 * LrgChangeComponent:surface-temperature:
 	 *
 	 * Kelvin of its surface.
@@ -533,6 +703,7 @@ lrg_change_component_class_init (LrgChangeComponentClass *klass)
 static void
 lrg_change_component_init (LrgChangeComponent *self)
 {
+	self->below_film = 60.0f;
 	self->size = 0.05f;
 	self->cells = 8;
 	self->film = 10.0f;

@@ -33,6 +33,8 @@ typedef enum
 	PHASE_SHRINKS,                  /* m/m for each kg/kg of water it loses */
 	PHASE_DRAWS,                    /* water-diffusivity */
 	PHASE_HOLDS,                    /* kg/kg of water that is bound */
+	PHASE_COMPRESSION,
+	PHASE_SETS,                     /* 1: it is firm, does not rise any more and lets its gas go */
 	N_PHASE_NUMBERS
 } PhaseNumber;
 
@@ -91,6 +93,7 @@ struct _LrgChange
 	GArray    *flaws;               /* Flaw */
 	guint      first;
 	gdouble    water;
+	gdouble    gas_share;           /* of its volume, at first */
 	gdouble    ripeness;
 	gdouble    reference;           /* K at which nothing is strained */
 	GArray    *tints;               /* gdouble, rows of five: K, red, green, blue, share */

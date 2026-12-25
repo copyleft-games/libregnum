@@ -147,6 +147,8 @@ gchar ** lrg_change_list_laws (void);
  *   something else than the rest
  * @strength: Pa it holds there when pulled
  * @steam: kg/(m3 s) of water that boil there
+ * @ice: kg/kg of its water that are frozen
+ * @compression: Pa it holds there when pressed, 0 when nobody knows
  * @depth: m below the surface
  * @seconds: how long
  *
@@ -163,6 +165,8 @@ typedef struct
 	gdouble    stress;
 	gdouble    strength;
 	gdouble    steam;
+	gdouble    ice;
+	gdouble    compression;
 	gdouble    depth;
 	gdouble    seconds;
 } LrgFlawCase;

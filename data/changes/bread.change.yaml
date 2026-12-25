@@ -1,15 +1,23 @@
 # A loaf of wheat dough, 0.7 kg of water a kg of dry flour, risen.
 #
 # Crumb: starch swells by first order with 2.8e18 a second and 138 kJ/mol (Zanoni,
-# Peri and Bruno 1995).  Browning and burning: energies of the usual size, rates
-# set so that a crust takes a quarter of an hour at 160 C; guesses.
+# Peri and Bruno 1995).  Browning: 66 to 72 kJ/mol and 0.017 to 0.025 a minute at 150 C,
+# measured on pastry (thesis, Massey University, mro.massey.ac.nz/handle/10179/5549).
+# Burning: energy of the usual size, a guess.
+#
+# It rises in the oven: air and CO2 in its bubbles grow by their warmth and by the vapour
+# that joins them, until starch sets (Bloksma: that is over at 70 C).  Yeast makes 0.003
+# of the flour into CO2 in an hour at 30 C, twice as much for ten kelvin more, and dies
+# at 55 C: guesses of the usual size.
 type: change
 name: bread
 starts-as: dough
+# 2.6 cm3/g is where proofed dough still springs in the oven (1.76 to 2.64, US patent 4406911)
 water: 0.7
+gas-share: 0.69                 # well proofed: 385 kg in a m3; kneaded and not risen it has 1250
 phases:
   dough:
-    density: 330                # dry flour in a m3 of risen dough
+    density: 226                # dry flour in a m3 of proofed dough
     heat-capacity: 1500
     conductivity: 0.1
     stiffness: 1.0e4
@@ -19,8 +27,9 @@ phases:
     holds-water: 0.08
     color: [0.72, 0.62, 0.42]
   crumb:
+    sets: 1
     becomes: bread
-    density: 330
+    density: 226
     heat-capacity: 1500
     conductivity: 0.08
     stiffness: 3.0e4
@@ -30,7 +39,8 @@ phases:
     holds-water: 0.08
     color: [0.76, 0.66, 0.44]
   crust:
-    density: 400
+    sets: 1
+    density: 274
     heat-capacity: 1500
     conductivity: 0.07
     stiffness: 2.0e7
@@ -40,8 +50,9 @@ phases:
     holds-water: 0.08
     color: [0.36, 0.14, 0.03]
   char:
+    sets: 1
     becomes: charcoal
-    density: 250
+    density: 171
     heat-capacity: 1000
     conductivity: 0.07
     stiffness: 1.0e7
@@ -49,7 +60,8 @@ phases:
     strain-at-break: 0.004
     color: [0.012, 0.010, 0.009]
 steps:
+  - { from: dough, to: dough, law: arrhenius, rate: 8.3e-7, at: 303, energy: 53000, until: 328, gas: 1 }   # yeast
   - { from: dough, to: crumb, law: arrhenius, factor: 2.8e+18, energy: 138000, needs-water: 0.2, heat: 10000 }
-  - { from: crumb, to: crust, law: arrhenius, rate: 0.0011, at: 433, energy: 64000, most-water: 0.15 }
-  - { from: dough, to: crust, law: arrhenius, rate: 0.0011, at: 433, energy: 64000, most-water: 0.15 }   # a skin that dried first
+  - { from: crumb, to: crust, law: arrhenius, rate: 0.00035, at: 423, energy: 69000, most-water: 0.2 }
+  - { from: dough, to: crust, law: arrhenius, rate: 0.00035, at: 423, energy: 69000, most-water: 0.2 }   # a skin that dried first
   - { from: crust, to: char, law: arrhenius, rate: 0.0011, at: 523, energy: 110000, gas: 0.35, water: 0.2, heat: -200000 }

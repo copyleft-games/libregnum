@@ -35,7 +35,15 @@ rate_at (const LrgChangeCase *what)
 	/* what needs water goes slower with little of it, what needs dryness with much */
 	if (needs > 0.0)
 		rate *= MIN (what->water / needs, 1.0);
-	if (NUMBER (what, "most-water", HUGE_VAL) < what->water)
+	{
+		/* none above, all of it at half of that and below */
+		const gdouble most = NUMBER (what, "most-water", HUGE_VAL);
+
+		if (isfinite (most) && most > 0.0)
+			rate *= CLAMP (2.0 - 2.0 * what->water / most, 0.0, 1.0);
+	}
+	/* what is alive dies when it gets too hot; what is wet stands still in the frost */
+	if (what->temperature > NUMBER (what, "until", HUGE_VAL) || what->temperature < NUMBER (what, "from-kelvin", 0.0))
 		return 0.0;
 	return make_within (rate, 0.0, 1e12);
 }
@@ -206,6 +214,18 @@ flaw_by_steam (const LrgFlawCase *what,
 	return what->strength > 0.0 ? pressure / what->strength : 0.0;
 }
 
+/* Water that freezes in what is not strong yet bursts it: concrete is safe from one
+ * night of frost once it holds `needs`, 3.5 MPa (Powers 1962, ACI 306). */
+static gdouble
+flaw_by_frost (const LrgFlawCase *what,
+               gpointer           user_data)
+{
+	const gdouble needs = MAX (lrg_change_get_flaw_number (what->change, what->flaw, "needs", 3.5e6), 1e-9);
+	const gdouble half = 0.5 * what->water;
+
+	return what->ice > 0.0 && what->compression < needs ? what->ice / MAX (half, 1e-9) : 0.0;
+}
+
 void
 _lrg_change_register_built_in (void)
 {
@@ -224,4 +244,5 @@ _lrg_change_register_built_in (void)
 	lrg_change_register_law ("tempering", ripen_by_tempering, NULL, NULL);
 	lrg_change_register_flaw ("strain", flaw_by_strain, NULL, NULL);
 	lrg_change_register_flaw ("steam", flaw_by_steam, NULL, NULL);
+	lrg_change_register_flaw ("frost", flaw_by_frost, NULL, NULL);
 }

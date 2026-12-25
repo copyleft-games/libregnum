@@ -37,6 +37,7 @@ phases:
     holds-water: 0.02
     color: [0.42, 0.41, 0.39]
 steps:
-  - { from: wet, to: stone, law: arrhenius, order: 2, rate: 2.894e-6, at: 296.15, energy: 40000, waits: 18000, water: -0.037, heat: -56000, needs-water: 0.02 }
+  - { from: wet, to: stone, law: arrhenius, order: 2, rate: 2.894e-6, at: 296.15, energy: 40000, waits: 18000, water: -0.037, heat: -56000, needs-water: 0.02, from-kelvin: 263.15 }     # below -10 C nothing sets (Saul)
 flaws:
   - { name: cracked, law: strain }
+  - { name: frozen, law: frost, needs: 3.5e6, leaves: 0.5 }      # up to half of its strength is lost for good (PCA)

@@ -418,7 +418,7 @@ read_phases (LrgChange    *self,
 {
 	static const gchar *const fast[N_PHASE_NUMBERS] = { "heat-capacity", "conductivity", "density", "stiffness", "poisson-ratio", "expansion", "yield-strength",
 	                                                    "tensile-strength", "strain-at-break", "toughness", "softening-point", "swells", "shrinks",
-	                                                    "water-diffusivity", "holds-water" };
+	                                                    "water-diffusivity", "holds-water", "compressive-strength", "sets" };
 	YamlMapping              *map = lrg_voxel_yaml_mapping (node, "phases", error);
 	guint                     i;
 	guint                     j;
@@ -601,7 +601,7 @@ lrg_change_new_from_data (const gchar  *text,
                           gssize        length,
                           GError      **error)
 {
-	static const gchar *const keys[] = { "type", "name", "starts-as", "water", "ripeness", "strain-free", "phases", "steps", "ripens", "flaws", "tints", NULL };
+	static const gchar *const keys[] = { "type", "name", "starts-as", "water", "gas-share", "ripeness", "strain-free", "phases", "steps", "ripens", "flaws", "tints", NULL };
 	g_autoptr(YamlParser)     parser = yaml_parser_new ();
 	g_autoptr(LrgChange)      self = g_object_new (LRG_TYPE_CHANGE, NULL);
 	YamlMapping              *root;
@@ -628,6 +628,7 @@ lrg_change_new_from_data (const gchar  *text,
 	if (yaml_mapping_get_member (root, "starts-as") != NULL && !find_phase (self, root, "starts-as", &self->first, error))
 		return NULL;
 	if (((node = yaml_mapping_get_member (root, "water")) != NULL && !lrg_voxel_yaml_double (node, "water", 0.0, 100.0, &self->water, error)) ||
+	    ((node = yaml_mapping_get_member (root, "gas-share")) != NULL && !lrg_voxel_yaml_double (node, "gas-share", 0.0, 0.95, &self->gas_share, error)) ||
 	    ((node = yaml_mapping_get_member (root, "ripeness")) != NULL && !lrg_voxel_yaml_double (node, "ripeness", -1e9, 1e9, &self->ripeness, error)) ||
 	    ((node = yaml_mapping_get_member (root, "strain-free")) != NULL && !lrg_voxel_yaml_double (node, "strain-free", 0.0, 1e5, &self->reference, error)))
 		return NULL;

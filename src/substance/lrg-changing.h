@@ -182,6 +182,63 @@ void lrg_changing_set_water (LrgChanging *self,
                              gdouble      water);
 
 /**
+ * lrg_changing_set_below:
+ * @self: an #LrgChanging of a layer
+ * @below: (nullable): what its lower side is on; %NULL: nothing that warms or cools it
+ *
+ * A layer has two sides: a loaf has the hot air of the oven above and the stone below.
+ * Of @below only temperature, film and emissivity count: it does not dry downwards.
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_changing_set_below (LrgChanging           *self,
+                             const LrgChangeAround *below);
+
+/**
+ * lrg_changing_get_swell:
+ * @self: an #LrgChanging
+ * @depth: 0 at the surface, 1 in the middle; below 0: the mean of all
+ *
+ * How far it has risen.  Only a change that says `gas-share` rises.
+ *
+ * Returns: its volume by what it was at first
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_changing_get_swell (LrgChanging *self,
+                                gdouble      depth);
+
+/**
+ * lrg_changing_get_ice:
+ * @self: an #LrgChanging
+ * @depth: 0 at the surface, 1 in the middle; below 0: the mean of all
+ *
+ * Returns: kg of its water that are frozen, by kg of the dry thing
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_changing_get_ice (LrgChanging *self,
+                              gdouble      depth);
+
+/**
+ * lrg_changing_get_depth_of:
+ * @self: an #LrgChanging
+ * @phase: a phase, such as "crust"
+ * @share: how much of it a place must have, 0.5 for most of it
+ *
+ * Returns: m from the surface inwards that are of @phase
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_changing_get_depth_of (LrgChanging *self,
+                                   const gchar *phase,
+                                   gdouble      share);
+
+/**
  * lrg_changing_step:
  * @self: an #LrgChanging
  * @around: what is round it

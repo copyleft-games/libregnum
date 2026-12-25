@@ -142,7 +142,7 @@ test_kept (void)
 				LrgChangeAround around;
 
 				lrg_change_around_init (&around);
-				around.temperature = g_rand_double_range (rand, 280.0, 1500.0);
+				around.temperature = i % 4 == 1 ? g_rand_double_range (rand, 220.0, 275.0) : g_rand_double_range (rand, 280.0, 1500.0);
 				around.film = pow (10.0, g_rand_double_range (rand, 0.0, 3.7));
 				around.vapour = g_rand_double_range (rand, 0.0, 20000.0);
 				around.mixing = g_rand_double_range (rand, 0.0, 20.0);
@@ -235,8 +235,8 @@ test_steel (void)
 		else
 			low = rate;
 	}
-	/* textbooks give some 140 K/s for it (Callister, figure 10.26), read off a
-	 * diagram; the rule of Scheil is known to be on the slow side */
+	/* read off a diagram; the rule of Scheil is known to be on the slow side */
+	physics_check ("change", "slowest quench of it without pearlite", "Callister (1997), princeton.edu/~maelabs/hpt/materials/mater_50.htm: 140", "K/s", 140.0, high, 70.0);
 	g_test_message ("slowest quench without pearlite: %.0f K/s", high);
 	g_assert_cmpfloat (high, >, 70.0);
 	g_assert_cmpfloat (high, <, 280.0);
@@ -651,6 +651,128 @@ test_saved (void)
 }
 
 /* The same bread whatever a picture takes. */
+/* A loaf in the oven: it rises until its starch has set, gets a crust above and one on the
+ * stone below, and somebody forgets it there. */
+static void
+test_loaf (void)
+{
+	g_autoptr(LrgChanging) loaf = thing ("bread", LRG_CHANGING_LAYER, 0.06, 40);
+	g_autoptr(LrgChanging) none = thing ("caramel", LRG_CHANGING_LAYER, 0.01, 4);
+	LrgChangeAround        oven;
+	LrgChangeAround        stone;
+	gdouble                density;
+	gdouble                top;
+	gdouble                heat[2];
+	gdouble                vapour;
+	gdouble                gas;
+	gdouble                taken;
+	gdouble                stored;
+
+	lrg_change_around_init (&oven);
+	oven.temperature = 493.0;
+	oven.film = 20.0;
+	oven.vapour = 4000.0;
+	stone = oven;
+	stone.film = 60.0;
+	stone.emissivity = 0.0;
+	stored = lrg_changing_get_heat (loaf);
+	lrg_changing_set_below (loaf, &stone);
+	lrg_changing_step (loaf, &oven, 300.0);
+	/* not set yet within, and growing */
+	g_assert_cmpfloat (lrg_changing_get_swell (loaf, 0.0), >, 1.05);
+	lrg_changing_step (loaf, &oven, 35.0 * 60.0);
+	density = 226.0 * lrg_changing_get_mass (loaf) / lrg_changing_get_swell (loaf, -1.0);
+	physics_check ("change", "a litre of baked bread, by its weight", "white pan bread 4.0 cm3/g (Food Sci. Technol. Res. 23, 181), 3 to 4 (American Society of Baking)", "cm3/g", 4.0, 1e3 / density, 0.8);
+	top = lrg_changing_get_depth_of (loaf, "crust", 0.3);
+	g_test_message ("swell %.2f, crust %.1f mm above, %.2f of its bottom, middle %.0f K, water within %.2f", lrg_changing_get_swell (loaf, -1.0), 1e3 * top,
+	                lrg_changing_get_share (loaf, "crust", 1.0), lrg_changing_get_temperature (loaf, 0.5), lrg_changing_get_water (loaf, 0.5));
+	g_assert_cmpfloat (top, >, 0.0005);
+	g_assert_cmpfloat (top, <, 0.012);
+	g_assert_cmpfloat (lrg_changing_get_share (loaf, "crust", 1.0), >, 0.15);        /* the stone browns it too */
+	g_assert_cmpfloat (lrg_changing_get_share (loaf, "crumb", 0.5), >, 0.95);
+	g_assert_cmpfloat (lrg_changing_get_share (loaf, "crust", 0.5), <, 0.01);
+	g_assert_cmpfloat (lrg_changing_get_water (loaf, 0.5), >, 0.5);
+	g_assert_cmpfloat (lrg_changing_get_depth_of (loaf, "nonsense", 0.5), ==, 0.0);
+	/* cooled it keeps its size; dough that is taken out early falls in */
+	{
+		const gdouble baked = lrg_changing_get_swell (loaf, 0.5);
+
+		LrgChangeAround kitchen;
+
+		lrg_change_around_init (&kitchen);
+		lrg_changing_set_below (loaf, NULL);
+		lrg_changing_step (loaf, &kitchen, 12.0 * 3600.0);
+		g_assert_cmpfloat (lrg_changing_get_temperature (loaf, 0.5), <, 300.0);
+		g_assert_cmpfloat_with_epsilon (lrg_changing_get_swell (loaf, 0.5), baked, 0.03 * baked);
+		lrg_changing_set_below (loaf, &stone);
+	}
+	/* a night in the oven: coal, and nothing is lost of it from the books */
+	lrg_changing_step (loaf, &oven, 12.0 * 3600.0);
+	oven.temperature = stone.temperature = 573.0;
+	lrg_changing_set_below (loaf, &stone);
+	lrg_changing_step (loaf, &oven, 24.0 * 3600.0);
+	g_assert_cmpfloat (lrg_changing_get_share (loaf, "char", -1.0), >, 0.95);
+	g_assert_cmpstr (lrg_changing_get_name (loaf, -1.0), ==, "charcoal");
+	lrg_changing_get_given (loaf, &vapour, &gas, &heat[0], &taken);
+	g_assert_cmpfloat_with_epsilon (lrg_changing_get_mass (loaf) + vapour + gas, 1.7, 1e-9);
+	heat[1] = lrg_changing_get_heat (loaf) - stored;
+	g_assert_cmpfloat_with_epsilon (heat[1], heat[0] - taken - vapour * 2.26e6, 1e-6 * fabs (heat[0]));
+	/* what does not rise does not */
+	hold (none, 500.0, 600.0);
+	g_assert_cmpfloat (lrg_changing_get_swell (none, -1.0), ==, 1.0);
+}
+
+/* Water in a thing freezes at 273.15 K and holds it there. */
+static void
+test_frost (void)
+{
+	const gdouble          day = 86400.0;
+	g_autoptr(LrgChanging) wet = thing ("concrete", LRG_CHANGING_PLATE, 0.01, 1);
+	g_autoptr(LrgChanging) first = thing ("concrete", LRG_CHANGING_PLATE, 0.15, 6);
+	g_autoptr(LrgChanging) third = thing ("concrete", LRG_CHANGING_PLATE, 0.15, 6);
+	g_autoptr(LrgChanging) never = thing ("concrete", LRG_CHANGING_PLATE, 0.15, 6);
+	LrgChangeAround        night;
+	LrgChangeAround        mild;
+	gdouble                heat;
+	gdouble                strengths[3];
+	gdouble                seconds = 0.0;
+
+	lrg_change_around_init (&night);
+	night.temperature = 253.15;
+	night.film = 20.0;
+	night.emissivity = 0.0;
+	night.vapour = -1.0;
+	lrg_changing_set_temperature (wet, 273.15);
+	while (lrg_changing_get_ice (wet, -1.0) < 0.9999 * lrg_changing_get_water (wet, -1.0) && seconds < 1e5)
+	{
+		lrg_changing_step (wet, &night, 2.0);
+		seconds += 2.0;
+	}
+	/* 5 mm on each side, 2175 kg/m3 with 0.08 of water: L w rho x / dT, through the wind's film and half of it */
+	heat = 334e3 * 0.08 * 2175.0 * 0.005 / 20.0 * (1.0 / 20.0 + 0.0025 / 1.448);
+	physics_check ("change", "10 mm of wet concrete at 0 C freeze in a wind of -20 C after", "heat of freezing by what the wind takes", "s", heat, seconds, 0.03 * heat);
+	g_assert_cmpfloat_with_epsilon (lrg_changing_get_temperature (wet, 0.0), 273.15, 1.5);
+
+	/* the first night outdoors at -12 C, and after three days in the warm */
+	mild = night;
+	mild.temperature = 293.15;
+	night.temperature = 261.0;
+	lrg_changing_step (first, &night, 0.5 * day);
+	lrg_changing_step (third, &mild, 3.0 * day);
+	lrg_changing_step (third, &night, 0.5 * day);
+	lrg_changing_step (first, &mild, 28.0 * day);
+	lrg_changing_step (third, &mild, 25.0 * day);
+	lrg_changing_step (never, &mild, 28.0 * day);
+	strengths[0] = lrg_changing_ask (first, "compressive-strength", -1.0);
+	strengths[1] = lrg_changing_ask (third, "compressive-strength", -1.0);
+	strengths[2] = lrg_changing_ask (never, "compressive-strength", -1.0);
+	g_test_message ("after 28 days: %.1f MPa when it froze on its first night (%.2f of it), %.1f when on its third (%.2f), %.1f", strengths[0] / 1e6, lrg_changing_get_flaw (first, "frozen"),
+	                strengths[1] / 1e6, lrg_changing_get_flaw (third, "frozen"), strengths[2] / 1e6);
+	physics_check ("change", "concrete that froze on its first night by that which did not", "PCA: up to half is lost", "", 0.5, strengths[0] / strengths[2], 0.03);
+	g_assert_cmpfloat (strengths[1], >, 0.97 * strengths[2]);
+	g_assert_cmpfloat (lrg_changing_get_ice (first, -1.0), ==, 0.0);
+}
+
 static void
 test_steps (void)
 {
@@ -741,6 +863,8 @@ main (int   argc,
 	g_test_add_func ("/substance/change/own", test_own);
 	g_test_add_func ("/substance/change/bad-files", test_bad_files);
 	g_test_add_func ("/substance/change/saved", test_saved);
+	g_test_add_func ("/substance/change/loaf", test_loaf);
+	g_test_add_func ("/substance/change/frost", test_frost);
 	g_test_add_func ("/substance/change/steps", test_steps);
 	g_test_add_func ("/substance/change/extremes", test_extremes);
 	return g_test_run ();
