@@ -16,6 +16,19 @@
 
 The annotated git tag is the release. This page is the human notes. =ROADMAP.md= is the same history in milestone order. Nothing here renames or removes a 0.8 symbol.
 
+** 0.35.4
+:PROPERTIES:
+:CUSTOM_ID: changelog-0-35-4
+:END:
+- *Input methods on Wayland* ([[file:modules/ui/input-method.org][page]]): =LrgInputMethod= composes Chinese, Japanese and Korean in the entry with the focus. =LrgTextArea= and =LrgTextInput= show what is being composed (=lrg_text_area_set_preedit()=, =lrg_text_input_set_preedit()=); password entries never take part.
+- *Pictures from the clipboard* on Wayland: =LrgClipboardReader=.
+
+** 0.35.3
+:PROPERTIES:
+:CUSTOM_ID: changelog-0-35-3
+:END:
+- yaml-glib 1.0.5: a list entry keeps the comments around its dash.
+
 ** 0.35.2
 :PROPERTIES:
 :CUSTOM_ID: changelog-0-35-2

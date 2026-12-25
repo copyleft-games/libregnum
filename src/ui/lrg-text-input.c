@@ -64,6 +64,8 @@ struct _LrgTextInput
     gchar     *placeholder;
     guint      max_length;
     gboolean   password_mode;
+    gchar     *preedit;             /* what an input method is composing */
+    gint       preedit_cursor;      /* bytes into it, -1 for no caret */
     gint       cursor_position;
     gint       anchor;          /* other end of the selection (chars) */
     gboolean   focused;
@@ -243,17 +245,18 @@ touch (LrgTextInput *self)
 }
 
 /*
- * ensure_caret_visible:
+ * scroll_to:
  *
- * Adjusts scroll_x so the caret lies inside the inner box and no more
- * text than necessary is scrolled away.
+ * Adjusts scroll_x so character @index of @display lies inside the inner
+ * box and no more text than necessary is scrolled away.
  */
 static void
-ensure_caret_visible (LrgTextInput *self,
-                      const gchar  *display)
+scroll_to (LrgTextInput *self,
+           const gchar  *display,
+           gint          index)
 {
     gfloat inner_w = lrg_widget_get_width (LRG_WIDGET (self)) - eff_padding (self) * 2.0f;
-    gfloat caret = offset_x (self, display, self->cursor_position);
+    gfloat caret = offset_x (self, display, index);
     gfloat full = offset_x (self, display, (gint) g_utf8_strlen (display, -1));
 
     if (inner_w <= 0.0f)
@@ -269,6 +272,14 @@ ensure_caret_visible (LrgTextInput *self,
 
     /* Never leave empty space on the right when the text shrank */
     self->scroll_x = CLAMP (self->scroll_x, 0.0f, MAX (full - inner_w, 0.0f));
+}
+
+/* ensure_caret_visible: scroll_to() the caret */
+static void
+ensure_caret_visible (LrgTextInput *self,
+                      const gchar  *display)
+{
+    scroll_to (self, display, self->cursor_position);
 }
 
 /*
@@ -747,6 +758,9 @@ lrg_text_input_paint (LrgWidget    *widget,
     gfloat            ty;
     gint              s0;
     gint              s1;
+    gint              caret_at;
+    gint              pre_from = 0;
+    gint              pre_to = 0;
 
     /* 1. Focus cross-fade. A spring that has not caught up with a focus
      * change yet (no step since) shows the current look unblended. */
@@ -773,8 +787,22 @@ lrg_text_input_paint (LrgWidget    *widget,
     lrg_paint_list_push_clip (list, x + box.border_width, y + box.border_width,
                               MAX (w - box.border_width * 2.0f, 0.0f),
                               MAX (h - box.border_width * 2.0f, 0.0f));
+    caret_at = self->cursor_position;
+    if (focused && self->preedit != NULL)
+    {
+        /* what is being composed stands at the caret */
+        g_autofree gchar *before = g_utf8_substring (display, 0, self->cursor_position);
+        g_autofree gchar *after = g_strdup (g_utf8_offset_to_pointer (display, self->cursor_position));
+
+        g_free (display);
+        display = g_strconcat (before, self->preedit, after, NULL);
+        pre_from = self->cursor_position;
+        pre_to = pre_from + (gint) g_utf8_strlen (self->preedit, -1);
+        caret_at = self->preedit_cursor < 0 ? -1
+                   : pre_from + (gint) g_utf8_strlen (self->preedit, self->preedit_cursor);
+    }
     if (focused)
-        ensure_caret_visible (self, display);
+        scroll_to (self, display, MAX (caret_at, self->cursor_position));
     else
         self->scroll_x = 0.0f;
 
@@ -809,12 +837,20 @@ lrg_text_input_paint (LrgWidget    *widget,
         }
     }
 
+    if (pre_to > pre_from)
+    {
+        GrlColor line = label.foreground;
+        gfloat   a = offset_x (self, display, pre_from);
+
+        lrg_paint_list_rect (list, tx + a, ty + size + 1.0f, offset_x (self, display, pre_to) - a, 1.0f, 0.0f, &line);
+    }
+
     /* 3c. Caret, fading in and out */
-    if (focused && lrg_widget_get_enabled (widget))
+    if (focused && caret_at >= 0 && lrg_widget_get_enabled (widget))
     {
         LrgPartLook caret;
         GrlColor    c;
-        gfloat      cx = tx + offset_x (self, display, self->cursor_position);
+        gfloat      cx = tx + offset_x (self, display, caret_at);
         gfloat      cw;
 
         lrg_widget_resolve_look (widget, LRG_UI_PART_MARK, &caret);
@@ -1128,6 +1164,7 @@ lrg_text_input_finalize (GObject *object)
     LrgTextInput *self = LRG_TEXT_INPUT (object);
 
     free_text (self, self->text);
+    g_free (self->preedit);
     g_free (self->placeholder);
 
     G_OBJECT_CLASS (lrg_text_input_parent_class)->finalize (object);
@@ -1970,4 +2007,73 @@ lrg_text_input_set_padding (LrgTextInput *self,
 
     self->padding = padding;
     g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_PADDING]);
+}
+
+/**
+ * lrg_text_input_set_preedit:
+ * @self: an #LrgTextInput
+ * @text: (nullable): what an input method is composing, or %NULL for nothing
+ * @cursor: the caret within it in bytes, -1 to hide it
+ *
+ * Shows text that is not entered yet at the caret, underlined. It is no
+ * part of #LrgTextInput:text. A password entry never shows any.
+ *
+ * Since: 0.35.4
+ */
+void
+lrg_text_input_set_preedit (LrgTextInput *self,
+                            const gchar  *text,
+                            gint          cursor)
+{
+    g_return_if_fail (LRG_IS_TEXT_INPUT (self));
+
+    if (self->password_mode || text == NULL || *text == '\0' || !g_utf8_validate (text, -1, NULL))
+        text = NULL;
+    if (g_strcmp0 (text, self->preedit) == 0 && cursor == self->preedit_cursor)
+        return;
+    g_free (self->preedit);
+    self->preedit = g_strdup (text);
+    self->preedit_cursor = cursor;
+    if (text != NULL && cursor >= 0)
+    {
+        gsize at = MIN ((gsize) cursor, strlen (text));
+
+        while (at > 0 && ((guchar) text[at] & 0xC0) == 0x80)
+            at--;
+        self->preedit_cursor = (gint) at;
+    }
+    touch (self);
+}
+
+/**
+ * lrg_text_input_get_cursor_rect:
+ * @self: an #LrgTextInput
+ * @x: (out) (optional): the caret's position on the canvas
+ * @y: (out) (optional): the top of the text
+ * @height: (out) (optional): the height of the text
+ *
+ * Where to place an input method's window.
+ *
+ * Since: 0.35.4
+ */
+void
+lrg_text_input_get_cursor_rect (LrgTextInput *self,
+                                gfloat       *x,
+                                gfloat       *y,
+                                gfloat       *height)
+{
+    g_autofree gchar *display = NULL;
+    gfloat            size;
+
+    g_return_if_fail (LRG_IS_TEXT_INPUT (self));
+
+    display = get_display_text (self);
+    size = eff_font_size (self);
+    if (x != NULL)
+        *x = lrg_widget_get_world_x (LRG_WIDGET (self)) + eff_padding (self) - self->scroll_x +
+             offset_x (self, display, self->cursor_position);
+    if (y != NULL)
+        *y = lrg_widget_get_world_y (LRG_WIDGET (self)) + (lrg_widget_get_height (LRG_WIDGET (self)) - size) * 0.5f;
+    if (height != NULL)
+        *height = size;
 }
