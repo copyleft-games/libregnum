@@ -381,6 +381,14 @@ test_window_again (void)
 	g_autoptr(LrgLiquidParticles)  liquid = NULL;
 	g_autoptr(LrgLiquidRenderer)   renderer = lrg_liquid_renderer_new ();
 	g_autoptr(LrgLiquidRenderer)   dropped = lrg_liquid_renderer_new ();
+	g_autoptr(LrgSurfaceDropsRenderer) lenses = lrg_surface_drops_renderer_new ();
+	g_autoptr(LrgSurfaceDropsRenderer) gone = lrg_surface_drops_renderer_new ();
+	g_autoptr(LrgLightSet)         lights = lrg_light_set_new ();
+	const gfloat                   corners[12] = { 0.0f, 0.0f, 0.1f, 0.2f, 0.0f, 0.1f, 0.2f, 0.2f, 0.1f, 0.0f, 0.2f, 0.1f };
+	const guint32                  sides[6] = { 0, 1, 2, 0, 2, 3 };
+	g_autoptr(LrgMeshData)         pane = lrg_mesh_data_new_from_triangles (corners, 12, sides, 6, NULL);
+	g_autoptr(LrgSurfaceDrops)     drops = NULL;
+	const gfloat                   top[3] = { 0.1f, 0.1f, 0.1f };
 	g_autoptr(GError)              error = NULL;
 	g_autoptr(LrgGpuCompute)       c = NULL;
 	LrgGpuBuffer                  *buffers[N_OF_EACH];
@@ -420,10 +428,17 @@ test_window_again (void)
 	liquid = lrg_liquid_particles_new (NULL, min, size, 0.02f, 9000, LRG_AIR_BACKEND_CPU, NULL, &error);
 	g_assert_no_error (error);
 	lrg_liquid_particles_add_box (liquid, 0, min, size, NULL);
+	/* the window is small, and so are they in it */
+	lrg_surface_drops_renderer_set_smallest (lenses, 0.1f);
+	lrg_surface_drops_renderer_set_smallest (gone, 0.1f);
+	drops = lrg_surface_drops_new (pane, NULL, 0.0f, 100, NULL);
+	g_assert_true (lrg_surface_drops_add (drops, top, 0.05f, 30e-9, NULL, 0.0f));
 	BeginDrawing ();
 	BeginMode3D (camera);
 	g_assert_true (lrg_liquid_renderer_draw (renderer, liquid, NULL));
 	g_assert_true (lrg_liquid_renderer_draw (dropped, liquid, NULL));
+	g_assert_cmpuint (lrg_surface_drops_renderer_draw (lenses, drops, lights), >, 0);
+	g_assert_cmpuint (lrg_surface_drops_renderer_draw (gone, drops, lights), >, 0);
 	EndMode3D ();
 	EndDrawing ();
 	CloseWindow ();
@@ -453,13 +468,16 @@ test_window_again (void)
 		g_object_unref (textures[i]);
 	}
 	g_clear_object (&dropped);
+	g_clear_object (&gone);
 	/* this one is used on, with all of it made anew */
 	BeginDrawing ();
 	BeginMode3D (camera);
 	g_assert_true (lrg_liquid_renderer_draw (renderer, liquid, NULL));
+	g_assert_cmpuint (lrg_surface_drops_renderer_draw (lenses, drops, lights), >, 0);
 	EndMode3D ();
 	EndDrawing ();
 	lrg_liquid_renderer_release_gpu (renderer);
+	lrg_surface_drops_renderer_release_gpu (lenses);
 	for (i = 0; i < G_N_ELEMENTS (new_textures); i++)
 		g_assert_true (is_texture (new_textures[i].id));
 	for (i = 0; i < G_N_ELEMENTS (new_buffers); i++)

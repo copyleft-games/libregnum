@@ -675,6 +675,11 @@ PUBLIC_HEADERS := \
 	src/substance/lrg-heating-join.h \
 	src/substance/lrg-ageing-join.h \
 	src/substance/lrg-ageing-map.h \
+	src/substance/lrg-sessile.h \
+	src/substance/lrg-surface-drops.h \
+	src/substance/lrg-surface-drops-join.h \
+	src/substance/lrg-surface-drops-renderer.h \
+	src/substance/lrg-surface-drops-component.h \
 	src/bond/lrg-volatility.h \
 	src/bond/lrg-bond.h \
 	src/bond/lrg-bond-component.h \
@@ -1868,6 +1873,12 @@ SOURCES := \
 	src/liquid/lrg-liquid-matter.c \
 	src/liquid/lrg-liquid-renderer.c \
 	src/liquid/lrg-liquid-sound.c \
+	src/graphics/lrg-scene-copy.c \
+	src/substance/lrg-sessile.c \
+	src/substance/lrg-surface-drops.c \
+	src/substance/lrg-surface-drops-join.c \
+	src/substance/lrg-surface-drops-renderer.c \
+	src/substance/lrg-surface-drops-component.c \
 	src/liquid/lrg-liquid-bubbles.c \
 	src/liquid/lrg-liquid-bubbles-component.c \
 	src/substance/lrg-climate.c \
@@ -3909,9 +3920,7 @@ DOCS_CHECK_HEADERS := src/scripting/lrg-script-debugger.h src/scripting/lrg-scri
 	$(filter-out %-private.h,$(wildcard src/substance/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/bond/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/depth/*.h)) \
-	$(filter-out %-private.h,$(wildcard src/substance/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/ocean/*.h)) \
-	$(filter-out %-private.h,$(wildcard src/substance/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/pixelart/*.h)) \
 	src/atlas/lrg-sprite-baker.h \
 	$(filter-out %-private.h,$(wildcard src/cinematic/*.h)) \

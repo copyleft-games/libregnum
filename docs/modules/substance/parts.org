@@ -13,7 +13,7 @@ Every part of the material system is off until you switch it on. A game that say
 | =weight= | things weigh what they are made of |
 | =friction= | two that touch rub and bounce by both their materials |
 | =breaking= | what a load does: bend, dent, crack, tear, shatter |
-| =drops= | beads and films of liquid on surfaces |
+| =drops= | [[file:drops.org][beads and films of liquid]]; a thing with =surface-drops3d= has them unless this says =off= |
 | =soaking= | things take up water, drip and dry |
 | =decay= | [[file:ageing.org][what years do]]: rust, rot, brittle plastic, frost, paint |
 | =heat= | [[file:heating.org][warmth goes through things]]; they soften, melt, char, burn |

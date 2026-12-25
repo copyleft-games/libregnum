@@ -174,7 +174,7 @@ EXAMPLES += materials
 EXAMPLES += air-storm
 EXAMPLES += air-layers
 EXAMPLES += air-showcase
-EXAMPLES += liquids liquid-mix
+EXAMPLES += liquids liquid-mix surface-drops
 EXAMPLES += condition
 EXAMPLES += ageing
 EXAMPLES += air-water
@@ -344,6 +344,10 @@ $(EXAMPLES_BUILDDIR)/weight$(EXE_EXT): weight.c | $(EXAMPLES_BUILDDIR)
 	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
 
 $(EXAMPLES_BUILDDIR)/liquid-mix$(EXE_EXT): liquid-mix.c | $(EXAMPLES_BUILDDIR)
+	$(call print_compile,$<)
+	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
+
+$(EXAMPLES_BUILDDIR)/surface-drops$(EXE_EXT): surface-drops.c | $(EXAMPLES_BUILDDIR)
 	$(call print_compile,$<)
 	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
 

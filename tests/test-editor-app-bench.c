@@ -845,6 +845,18 @@ test_counts (EditorAppFixture *f,
 	lrg_editor_select (f->editor, node (f, "Window"), FALSE);
 	g_assert_cmpstr (counts (f), ==, "Off, by the level");
 
+	/* a thing that was given drops has them, unless somebody says off */
+	{
+		g_autoptr(LrgComponentDesc) drops = lrg_component_desc_new ("surface-drops3d");
+
+		lrg_node_add_component (node (f, "Window"), drops);
+		lrg_editor_select (f->editor, node (f, "Crate"), FALSE);
+		(void) counts (f);
+		lrg_editor_select (f->editor, node (f, "Window"), FALSE);
+		(void) counts (f);
+		g_assert_cmpstr (g_object_get_data (G_OBJECT (efx_find (f, "bench-counts-drops")), "bench-words"), ==, "On, by its surface-drops3d");
+	}
+
 	/* who opened the project before that and saves something else keeps the switches */
 	{
 		g_autoptr(GError)     error = NULL;

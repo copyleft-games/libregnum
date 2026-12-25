@@ -716,5 +716,11 @@ editor_bench_decide (LrgEditor    *editor,
 	state = said_by (of_project, part);
 	if (state == LRG_SUBSTANCE_SWITCH_UNSAID)
 		*out_who = "";
+	/* whoever gives a thing drops wants them: only "off" keeps them away */
+	if (state == LRG_SUBSTANCE_SWITCH_UNSAID && strcmp (part, "drops") == 0 && node != NULL && lrg_node_find_component (node, "surface-drops3d") != NULL)
+	{
+		*out_who = "its surface-drops3d";
+		return LRG_SUBSTANCE_SWITCH_ON;
+	}
 	return state;
 }

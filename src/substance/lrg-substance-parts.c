@@ -121,8 +121,6 @@ static const struct
 	{ "bending", "what is bent goes by real laws: rubber stretches in a curve, wood crumples, tempered glass has a pressed skin", "sections laws" }
 };
 
-#define NO_DROPS "nothing yet: this version draws none"
-
 /* What each costs a game, for whoever switches it on: from the tables "Speed" and "Cost"
  * under docs/modules/substance/. */
 static const struct
@@ -137,7 +135,7 @@ static const struct
 	{ "sinking", "a little more for each contact with something soft" },
 	{ "impacts", "a sound for each blow that is loud enough, where air-contacts3d lets blows sound" },
 	{ "breaking", "3 to 10 us for a blow that leaves nothing; a new scar takes 3 to 8 ms, on another thread" },
-	{ "drops", NO_DROPS },
+	{ "drops", "for a wet arm or bottle near by 2 to 3 ms on the processor and 1 to 6 ms on the card; a dry thing nothing" },
 	{ "soaking", "20 to 100 us a step for a thing that is wet and near, next to nothing for others; up to 1.3 kB for each" },
 	{ "decay", "nothing until somebody looks; then some 0.3 ms for a year of a finely kept thing" },
 	{ "heat", "as much as soaking, for things that are not as warm as the air" },
@@ -338,10 +336,6 @@ lrg_substance_part_describe_cost (const gchar *part)
 	g_rec_mutex_lock (&lock);
 	p = find_known (g_quark_try_string (part));
 	text = p != NULL ? g_strdup (p->cost) : NULL;
-	/* As soon as something draws them the line is another one, without a hand here: whoever
-	 * does has settings, or its type is known.  Measured on materials/drops2. */
-	if (g_strcmp0 (text, NO_DROPS) == 0 && (p->settings->len > 0 || g_type_from_name ("LrgSurfaceDropsComponent") != 0))
-		g_set_str (&text, "1 to 2 ms a frame for an arm full of beads from near by, for things that have surface-drops3d");
 	g_rec_mutex_unlock (&lock);
 	return text;
 }

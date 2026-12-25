@@ -632,18 +632,11 @@ test_results (void)
 	{
 		g_autofree gchar *weight = lrg_substance_part_describe_cost ("weight");
 		g_autofree gchar *drops = lrg_substance_part_describe_cost ("drops");
-		g_autofree gchar *later = NULL;
 		g_autofree gchar *mine = NULL;
 
 		g_assert_nonnull (strstr (weight, "us"));
 		g_assert_null (lrg_substance_part_describe_cost ("nobody-has-this"));
-		/* as long as nothing draws drops they cost nothing, and as soon as something has
-		 * settings for them the line is another one by itself */
-		if (g_type_from_name ("LrgSurfaceDropsComponent") == 0)
-			g_assert_nonnull (strstr (drops, "nothing yet"));
-		lrg_substance_part_register_setting ("drops", "bench-test", "1", 1.0, "of this test");
-		later = lrg_substance_part_describe_cost ("drops");
-		g_assert_null (strstr (later, "nothing yet"));
+		g_assert_nonnull (strstr (drops, " ms "));
 		lrg_substance_part_register ("bench-magic", "things float");
 		lrg_substance_part_set_cost ("bench-magic", "a wish");
 		mine = lrg_substance_part_describe_cost ("bench-magic");
