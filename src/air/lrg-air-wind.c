@@ -1452,6 +1452,12 @@ void
 _lrg_air_wind_set_drift (LrgAirWind    *self,
                          const gdouble *drift)
 {
+	guint k;
+
+	/* from a file or from another machine: the gusts look up their cell with it */
+	for (k = 0; k < 3; k++)
+		if (!(fabs (drift[k]) <= 1e13))
+			return;
 	memcpy (self->drift, drift, sizeof self->drift);
 }
 

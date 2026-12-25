@@ -85,7 +85,12 @@ GBytes * lrg_air_net_make_state (LrgAirNet *self,
  * @error: return location for a #GError
  *
  * Takes a message in.  What happened is played #LrgAirNet:delay seconds after it
- * did on the host, by this world's fixed clock.
+ * did on the host, by this world's fixed clock.  A state that comes later than
+ * something newer is left alone, which is no error.
+ *
+ * What is damaged, or has numbers in it that cannot be, is
+ * %G_IO_ERROR_INVALID_DATA; a message of a build that says other things is
+ * %G_IO_ERROR_NOT_SUPPORTED, and one for a level that is gone %G_IO_ERROR_CLOSED.
  *
  * Returns: %FALSE for something that is no message; nothing has changed then
  *
