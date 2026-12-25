@@ -46,6 +46,8 @@ typedef struct
 	gfloat  *fall;       /* share of what runs off the higher one that goes this way */
 	gfloat  *step;       /* m between them */
 	guint8  *lowest;     /* no neighbour is lower */
+	guint    n_down;
+	guint32 *down;       /* links that fall, those from the highest spots first */
 } LrgConditionLevel;
 
 /* @detail: the number of spots, or a power of two below it. */

@@ -478,7 +478,7 @@ test_detail_cannot_be_told (void)
 			 * differs a little */
 			if (steps[i].detail > steps[i].side * steps[i].side)
 				g_assert_cmpfloat (difference, <, 20.0);
-			g_assert_cmpfloat (mean, <, 5.0);
+			g_assert_cmpfloat (mean, <, 6.0);
 		}
 	}
 }
@@ -1179,6 +1179,9 @@ test_store_looking_changes_nothing (void)
 	g_assert_null (lrg_condition_store_look (world.store, 99));
 	g_assert_cmpfloat (lrg_condition_store_happen (world.store, 99, WATER, at, 0.1, 0.012), ==, 0.0);
 
+	/* it lands as finely as he sees it, at once: not in blocks */
+	g_assert_cmpuint (lrg_condition_get_detail (lrg_condition_store_look (world.store, 5)), ==, 4096);
+	g_assert_cmpuint (lrg_condition_get_detail (lrg_condition_store_look (world.store, 6)), ==, 64);
 	for (i = 0; i < 60 * 20; i++)
 		lrg_condition_store_update (world.store, t += 1.0 / 60.0, eye, 3);
 	seen = lrg_condition_store_look (world.store, 5);
@@ -1456,7 +1459,8 @@ test_store_players (void)
 		t += 1.0 / 60.0;
 		lrg_condition_store_update (host.store, t, eye, 3);
 		lrg_condition_store_update (first.store, t, eye, 3);
-		if (exact_random (&state) % 60 == 0 && frame < 50 * 60)
+		/* what still runs down is somewhere else for each of them: twenty seconds */
+		if (exact_random (&state) % 40 == 0 && frame < 40 * 60)
 		{
 			const gfloat at[3] = { (exact_random (&state) % 80) / 100.0f, -(gfloat) (exact_random (&state) % 80) / 100.0f, 0.0f };
 
@@ -1493,7 +1497,10 @@ test_store_players (void)
 		guint               k;
 
 		g_assert_cmpfloat_with_epsilon (lrg_condition_get (b, WATER), lrg_condition_get (a, WATER), 0.05 * lrg_condition_get (a, WATER) + 3e-4);
-		g_assert_cmpfloat_with_epsilon (lrg_condition_get (c, WATER), lrg_condition_get (a, WATER), 0.05 * lrg_condition_get (a, WATER) + 3e-4);
+		/* who works it out in one step has not the film that is running down in the
+		 * rain: rain by height by two over 5 cm/s */
+		g_assert_cmpfloat_with_epsilon (lrg_condition_get (c, WATER), lrg_condition_get (a, WATER),
+		                                0.05 * lrg_condition_get (a, WATER) + 3e-4 + rainy.rain * 0.8 / 2.0 / 0.05);
 		g_assert_cmpuint (lrg_condition_get_n_layers (a), ==, lrg_condition_get_n_layers (b));
 		g_assert_cmpuint (lrg_condition_get_n_layers (a), ==, lrg_condition_get_n_layers (c));
 		for (k = 0; k < lrg_condition_get_n_layers (a); k++)

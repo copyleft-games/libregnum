@@ -56,6 +56,7 @@ level_free (LrgConditionLevel *level)
 	g_free (level->fall);
 	g_free (level->step);
 	g_free (level->lowest);
+	g_free (level->down);
 	g_free (level);
 }
 
@@ -138,6 +139,23 @@ halve (Cell    *cells,
 	halve (cells, n, depth + 1, 2 * k + 1, turn);
 }
 
+/* Highest first, and all links of a spot together. */
+static gint
+by_height (gconstpointer a,
+           gconstpointer b,
+           gpointer      user_data)
+{
+	const LrgConditionLevel *level = user_data;
+	const guint32            x = level->link[2 * *(const guint32 *) a];
+	const guint32            y = level->link[2 * *(const guint32 *) b];
+	const gfloat             hx = level->position[3 * x + 1];
+	const gfloat             hy = level->position[3 * y + 1];
+
+	if (hx != hy)
+		return hx > hy ? -1 : 1;
+	return x < y ? -1 : x > y;
+}
+
 /* Which of two is higher, how steep it is, and which spots have none below. */
 static void
 level_slope (LrgConditionLevel *level)
@@ -168,6 +186,11 @@ level_slope (LrgConditionLevel *level)
 			level->fall[i] /= down[level->link[2 * i]];
 	for (i = 0; i < level->n; i++)
 		level->lowest[i] = down[i] <= 0.0f;
+	level->down = g_new (guint32, MAX (level->n_links, 1));
+	for (i = 0; i < level->n_links; i++)
+		if (level->fall[i] > 0.0f)
+			level->down[level->n_down++] = i;
+	g_sort_array (level->down, level->n_down, sizeof (guint32), by_height, level);
 }
 
 static LrgConditionLevel *
@@ -905,6 +928,6 @@ lrg_condition_surface_get_memory (LrgConditionSurface *self)
 		bytes += sizeof (guint32) * self->width * self->height;
 	for (i = 0; i < G_N_ELEMENTS (self->levels); i++)
 		if (self->levels[i] != NULL)
-			bytes += sizeof (LrgConditionLevel) + 17 * (gsize) self->levels[i]->n + 20 * (gsize) self->levels[i]->n_links;
+			bytes += sizeof (LrgConditionLevel) + 17 * (gsize) self->levels[i]->n + 24 * (gsize) self->levels[i]->n_links;
 	return bytes;
 }
