@@ -25,6 +25,20 @@
 #include <rlgl.h>
 #include <libregnum.h>
 
+static const gchar license_text[] =
+	"ocean - a raft in a growing sea\n"
+	"Copyright (C) 2026  Zach Podbielniak\n\n"
+	"This program is free software: you can redistribute it and/or modify\n"
+	"it under the terms of the GNU Affero General Public License as published by\n"
+	"the Free Software Foundation, either version 3 of the License, or\n"
+	"(at your option) any later version.\n\n"
+	"This program is distributed in the hope that it will be useful,\n"
+	"but WITHOUT ANY WARRANTY; without even the implied warranty of\n"
+	"MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the\n"
+	"GNU Affero General Public License for more details.\n\n"
+	"You should have received a copy of the GNU Affero General Public License\n"
+	"along with this program.  If not, see <https://www.gnu.org/licenses/>.\n";
+
 #define RATE  (48000)
 #define STEP  (1.0f / 60.0f)
 /* one gain for all of the film: a full sample is 100 dB */
@@ -657,6 +671,7 @@ main (int    argc,
 	static gboolean               measure = FALSE;
 	static gchar                 *clock = NULL;
 	static gboolean               tell = FALSE;
+	static gboolean               license = FALSE;
 	static gchar                **rest = NULL;
 	const GOptionEntry            entries[] = {
 		{ "film", 'f', 0, G_OPTION_ARG_FILENAME, &film, "Write a film to FILE (needs ffmpeg)", "FILE" },
@@ -669,6 +684,7 @@ main (int    argc,
 		{ "width", 0, 0, G_OPTION_ARG_INT, &width, "Of films and pictures", "PIXELS" },
 		{ "height", 0, 0, G_OPTION_ARG_INT, &height, "Of films and pictures", "PIXELS" },
 		{ "data", 'd', 0, G_OPTION_ARG_FILENAME, &data, "The examples' data", "DIR" },
+		{ "license", 0, 0, G_OPTION_ARG_NONE, &license, "Show the license and exit", NULL },
 		{ G_OPTION_REMAINING, 0, 0, G_OPTION_ARG_FILENAME_ARRAY, &rest, NULL, "[FILE]" },
 		{ NULL, 0, 0, 0, NULL, NULL, NULL }
 	};
@@ -680,7 +696,17 @@ main (int    argc,
 	int                           status;
 
 	g_option_context_add_main_entries (context, entries, NULL);
-	if (!g_option_context_parse (context, &argc, &argv, &error) || !lrg_engine_startup (lrg_engine_get_default (), &error))
+	if (!g_option_context_parse (context, &argc, &argv, &error))
+	{
+		g_printerr ("ocean: %s\n", error->message);
+		return 2;
+	}
+	if (license)
+	{
+		g_print ("%s", license_text);
+		return 0;
+	}
+	if (!lrg_engine_startup (lrg_engine_get_default (), &error))
 	{
 		g_printerr ("ocean: %s\n", error->message);
 		return 2;

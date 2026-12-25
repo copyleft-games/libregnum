@@ -579,6 +579,7 @@ make_film (const Place    *place,
 	g_autofree guint8       *plan = g_malloc ((gsize) FILM_W * FILM_H * 4u);
 	g_autofree guint8       *solid = g_malloc0 ((gsize) FILM_W * FILM_H);
 	g_autofree gchar        *command = NULL;
+	g_autofree gchar        *quoted = NULL;
 	const gdouble            rate = lrg_air_wave_get_rate (wave);
 	const gint               panel = 190;
 	gfloat                   origin[3];
@@ -649,8 +650,9 @@ make_film (const Place    *place,
 					solid[y * FILM_W + x] = 2;
 		}
 
+	quoted = g_shell_quote (path);
 	command = g_strdup_printf ("ffmpeg -loglevel error -y -f rawvideo -pix_fmt rgba -s %dx%d -r 30 -i - "
-	                           "-c:v libx264 -crf 18 -pix_fmt yuv420p '%s'", FILM_W, FILM_H, path);
+	                           "-c:v libx264 -crf 18 -pix_fmt yuv420p %s", FILM_W, FILM_H, quoted);
 	pipe = popen (command, "w");
 	if (pipe == NULL)
 		return FALSE;
