@@ -766,6 +766,93 @@ test_rope (void)
 	leave (&place);
 }
 
+/* --- what a thing has been through --- */
+
+/* Water over a tin and a cloth: a condition3d beside the weight3d
+ * is enough.  What lies on it counts as much as what is in it, and makes it slippery. */
+static void
+test_splash (void)
+{
+	static const gchar things[] =
+		"  - name: Block\n"
+		"    transform: {location: [0, 0.1, 0]}\n"
+		"    visual: {kind: primitive, primitive: cube, params: {size_x: 0.2, size_y: 0.2, size_z: 0.2}}\n"
+		"    components:\n"
+		"      - {type: rigid-body3d, props: {body-kind: dynamic}}\n"
+		"      - {type: collider3d, props: {kind: box, half-extent-x: 0.1, half-extent-y: 0.1, half-extent-z: 0.1}}\n"
+		"      - {type: weight3d, props: {made-of: mild-steel 0.5 mm}}\n"
+		"      - {type: condition3d, props: {material: mild-steel, thickness: 0.2}}\n"
+		"  - name: Floor\n"
+		"    transform: {location: [0, -0.5, 0]}\n"
+		"    components:\n"
+		"      - {type: rigid-body3d, props: {body-kind: static}}\n"
+		"      - {type: collider3d, props: {kind: box, half-extent-x: 5, half-extent-y: 0.5, half-extent-z: 5}}\n"
+		"      - {type: weight3d, props: {made-of: mild-steel}}\n"
+		"  - name: Flag\n"
+		"    transform: {location: [0, 4, 0]}\n"
+		"    components:\n"
+		"      - {type: cloth3d, props: {width: 1.5, height: 1.0, columns: 16, rows: 11, pin-edges: top}}\n"
+		"      - {type: weight3d, props: {made-of: cotton 0.5 mm}}\n"
+		"      - {type: condition3d, props: {material: cotton, thickness: 0.0005}}\n";
+	/* a tin of half a millimetre */
+	const gdouble steel = ask ("mild-steel", "density") * (0.008 - 0.199 * 0.199 * 0.199);
+	const gdouble cotton = ask ("cotton", "density") * 0.5e-3;
+	guint         way;
+
+	for (way = 0; way < 2; way++)
+	{
+		Place                  place;
+		LrgConditionComponent *block;
+		LrgConditionComponent *flag_was;
+		LrgTouches            *touches;
+		guint                  body;
+		gfloat                 density;
+
+		enter (&place, way == 0 ? "materials: {weight: on, friction: on}\n" : "materials: {weight: on, friction: on, soaking: on}\n", things);
+		run (&place, 0.2);
+		block = part (&place, "Block", LRG_TYPE_CONDITION_COMPONENT);
+		flag_was = part (&place, "Flag", LRG_TYPE_CONDITION_COMPONENT);
+		touches = lrg_touches_get (lrg_world3d_get_physics (place.world));
+		body = lrg_rigid_body_component_get_body_id (part (&place, "Block", LRG_TYPE_RIGID_BODY_COMPONENT));
+		near (mass_of (&place, body), steel, 1e-3);
+		near (lrg_touches_get_body (touches, body)->water, 0.0, 0.0);
+		/* where nothing is remembered, what is said by hand stays */
+		if (way == 0)
+		{
+			g_object_set (part (&place, "Flag", LRG_TYPE_WEIGHT_COMPONENT), "wetness", 0.5, NULL);
+			g_assert_cmpfloat (lrg_condition_component_happen (block, "film", NULL, 0.0, 0.2), ==, 0.0);
+			run (&place, 0.2);
+			near (mass_of (&place, body), steel, 1e-3);
+			g_object_get (lrg_cloth_component_get_cloth (part (&place, "Flag", LRG_TYPE_CLOTH_COMPONENT)), "density", &density, NULL);
+			near (density, 1.5 * cotton, 1e-4);
+			leave (&place);
+			continue;
+		}
+		g_assert_cmpfloat (lrg_condition_component_happen (block, "film", NULL, 0.0, 0.05), >, 0.04);
+		g_assert_cmpfloat (lrg_condition_component_happen (flag_was, "film", NULL, 0.0, 0.3), >, 0.2);
+		run (&place, 1.0);
+		{
+			const LrgCondition *was = lrg_condition_component_get_condition (block);
+			const gdouble       on_it = lrg_condition_get_added_mass (was, 0.0);
+
+			g_assert_cmpfloat (on_it, >, 0.01);
+			/* the weight follows a frame later */
+			run (&place, 2.0 / 60.0);
+			physics_check ("weight", "A tin that water was thrown at gains", "what stands on it (condition3d)", "kg", on_it, mass_of (&place, body) - steel, 0.005 * steel);
+			g_assert_cmpfloat (lrg_touches_get_body (touches, body)->water, >, 0.2);
+		}
+		{
+			const gdouble in_it = lrg_condition_get_added_mass (lrg_condition_component_get_condition (flag_was), 0.0);
+
+			g_assert_cmpfloat (in_it, >, 0.1);
+			run (&place, 2.0 / 60.0);
+			g_object_get (lrg_cloth_component_get_cloth (part (&place, "Flag", LRG_TYPE_CLOTH_COMPONENT)), "density", &density, NULL);
+			physics_check ("weight", "A flag that water was thrown at", "cotton and what is in and on it (condition3d)", "kg/m2", cotton + in_it / 1.5, density, 2e-3);
+		}
+		leave (&place);
+	}
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -780,5 +867,6 @@ main (int   argc,
 	g_test_add_func ("/weight-joined/wall", test_wall);
 	g_test_add_func ("/weight-joined/person", test_person);
 	g_test_add_func ("/weight-joined/rope", test_rope);
+	g_test_add_func ("/weight-joined/splash", test_splash);
 	return g_test_run ();
 }

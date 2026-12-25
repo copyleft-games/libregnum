@@ -47,6 +47,8 @@ struct _LrgWeightComponent
 	gdouble            lost;
 	gdouble            charred;
 	gdouble            load;
+	gdouble            film;          /* kg/m2 of water that lies on it */
+	gdouble            seen[6];       /* of the condition3d beside it, when it was last taken over */
 	gdouble            temperature;
 	gdouble            ice;
 
@@ -387,12 +389,22 @@ wet_outside (LrgWeightComponent *self)
 	gdouble       room;
 	gdouble       area;
 
-	if (self->weight == NULL || lrg_weight_get_n_parts (self->weight) == 0 || !(self->wetness > 0.0))
+	if (self->weight == NULL || lrg_weight_get_n_parts (self->weight) == 0 || !(self->wetness > 0.0 || self->film > 0.0))
 		return 0.0;
 	water = lrg_weight_get_water (self->weight, 0);
 	room = lrg_weight_get_water_capacity (self->weight, 0);
 	area = _lrg_weight_part_get_area (self->weight, 0);
-	return CLAMP (MAX (room > 0.0 ? water / room : 0.0, area > 0.0 ? (water - room) / (area * from) : 0.0), 0.0, 1.0);
+	return CLAMP (MAX (room > 0.0 ? water / room : 0.0, (area > 0.0 ? MAX (water - room, 0.0) / area : 0.0) / from + self->film / from), 0.0, 1.0);
+}
+
+void
+_lrg_weight_component_set_film (LrgWeightComponent *self,
+                                gdouble             film)
+{
+	if (film == self->film)
+		return;
+	self->film = film;
+	self->touch_dirty = TRUE;
 }
 
 static void
@@ -591,6 +603,22 @@ static const LrgPhysicsClientClass weight_client = {
 	NULL,
 	NULL
 };
+
+/* once a frame: what it has been through since */
+static void
+lrg_weight_component_update (LrgComponent *component,
+                             gfloat        delta)
+{
+	LrgWeightComponent *self = LRG_WEIGHT_COMPONENT (component);
+	const WeightRules  *rules;
+
+	(void) delta;
+	if (self->world == NULL)
+		return;
+	rules = rules_of (self);
+	if (rules->weight || rules->touching)
+		_lrg_weight_component_follow (self, entity_of (self), self->seen);
+}
 
 static void
 lrg_weight_component_world_entered (LrgComponent *component,
@@ -943,6 +971,7 @@ lrg_weight_component_class_init (LrgWeightComponentClass *klass)
 	object_class->finalize = lrg_weight_component_finalize;
 	object_class->get_property = lrg_weight_component_get_property;
 	object_class->set_property = lrg_weight_component_set_property;
+	component_class->update = lrg_weight_component_update;
 	component_class->world_entered = lrg_weight_component_world_entered;
 	component_class->world_exited = lrg_weight_component_world_exited;
 

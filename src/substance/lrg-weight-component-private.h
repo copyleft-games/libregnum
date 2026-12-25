@@ -25,4 +25,14 @@ G_GNUC_INTERNAL gdouble              _lrg_weight_component_get_area_mass (LrgWei
 /* What it weighs with the water in it, but without what is filled into it, kg. */
 G_GNUC_INTERNAL gdouble              _lrg_weight_component_get_matter (LrgWeightComponent *self);
 
+/* The film of water that stands on it, kg/m2: what lies on a thing, beside the wetness of
+ * what it is made of. */
+G_GNUC_INTERNAL void                 _lrg_weight_component_set_film  (LrgWeightComponent *self,
+                                                                      gdouble             film);
+/* As a condition3d beside it has it by now; nothing when there is none, or when what it
+ * remembers is switched off. */
+G_GNUC_INTERNAL void                 _lrg_weight_component_follow    (LrgWeightComponent *self,
+                                                                      LrgEntity3D        *entity,
+                                                                      gdouble            *seen);
+
 G_END_DECLS
