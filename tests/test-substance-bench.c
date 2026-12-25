@@ -413,6 +413,14 @@ test_melted (void)
 	g_assert_null (lrg_substance_bench_run (bench, "bend", get ("ice"), &error));
 	g_assert_error (error, LRG_SUBSTANCE_ERROR, LRG_SUBSTANCE_ERROR_RANGE);
 	g_assert_nonnull (strstr (error->message, "melts at 0 C"));
+	/* nor does it stand outside for fifty years; steel does */
+	{
+		g_autoptr(GError)           other = NULL;
+		g_autoptr(LrgSubstanceTest) steel = run (bench, "age", get ("mild-steel"));
+
+		g_assert_null (lrg_substance_bench_run (bench, "age", get ("ice"), &other));
+		g_assert_nonnull (strstr (other->message, "does not stand for long"));
+	}
 }
 
 static void

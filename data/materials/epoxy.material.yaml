@@ -11,12 +11,13 @@ conductivity: 0.19 W/(m K)
 heat-capacity: 1700 J/(kg K)
 expansion: 55e-6 1/K
 softening-point: 100 C
-melting-point: none
 ignition-point: 427 C
 burning-heat: 20.4 MJ/kg
 char-share: 0.04
 water-angle: 76 degrees
 color: "#d9c88e"
+melting-point: none
+melt-viscosity: none
 sources:
   Lyon and Janssens, Polymer Flammability, DOT/FAA/AR-05/14, table A-3, EP: density, conductivity, heat-capacity
   engineeringtoolbox.com/young-modulus-d_417.html, 2 to 3: stiffness
@@ -31,3 +32,4 @@ sources:
   "guess: 60 C when hardened in a room, 150 C and more in an oven": softening-point
   "guess: it never melts, it falls apart": melting-point
   guess: poisson-ratio, color
+  "guess: it is one large molecule and chars before it melts": melt-viscosity

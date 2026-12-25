@@ -14,6 +14,7 @@ friction: 0.01
 friction-wet: 0.003
 conductivity: 0.487 W/(m K)
 heat-capacity: 3568 J/(kg K)
+bound-water: 2.8
 color: "#dfe3e2"
 sources:
   "IT'IS Foundation, database of tissue properties, version 5.0": density, conductivity, heat-capacity
@@ -21,3 +22,4 @@ sources:
   "en.wikipedia.org/wiki/Friction, in its own fluid": friction, friction-wet
   pmc.ncbi.nlm.nih.gov/articles/PMC7449920, table of joint cartilage, pressed 0.24 to 0.85 MPa, pulled 5 to 25 MPa, 0.8 to 25 MPa, pressed 14 to 59 MPa, 80 %: stiffness, stretched-stiffness, tensile-strength, compressive-strength, strain-at-break
   guess: poisson-ratio, hardness, color
+  "guess: 65, 74 and 15 % of skin, cartilage and fat are water in handbooks of physiology": bound-water

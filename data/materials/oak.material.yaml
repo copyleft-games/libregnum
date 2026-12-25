@@ -25,6 +25,8 @@ swelling: 0.11
 rot-rate: 0.04 1/year
 emissivity: 0.89
 color: "#a37c4f"
+rot-delay: 975 day
+chalking-rate: 7e-12 m/s
 sources:
   Wood Handbook FPL-GTR-190 table 5-3a, white oak, weighed with its 12 % of water: density
   Wood Handbook FPL-GTR-190 table 5-3a, white oak at 12 % and green, heat by König, on whom EN 1995-1-2 rests, as drawn in doi.org/10.52202/080513-0572 figure 2d: stiffness
@@ -44,5 +46,7 @@ sources:
   engineeringtoolbox.com/emissivity-coefficients-d_447.html, oak planed: emissivity
   FSRI Materials and Products Database (materials.fsri.org), Oak Flooring, worked out here from the files of the micro calorimeter as its scripts do, 11.1 to 13.4 MJ/kg, 12 to 16 % left without air: burning-heat, char-share
   "guess: 0.41 MPa m^1/2 along the grain (Wood Handbook table 5-10, red oak) by the grain-ratio": toughness
+  "guess: resistant heartwood (EN 350, class 2)": rot-delay
   "guess: resistant heartwood (Wood Handbook table 14-1), a post in the ground some 15 to 20 years": rot-rate
   guess: color
+  "guess: half of what goes of softwood, 6 mm in a century by Browne 1960 as Williams and others of the Forest Products Laboratory have it; by a mean sun of 130 W/m2": chalking-rate

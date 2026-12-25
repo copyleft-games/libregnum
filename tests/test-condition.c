@@ -962,7 +962,7 @@ test_bytes (void)
 			g_autoptr(GBytes) bytes = NULL;
 
 			(void) lrg_condition_add (thing, 3, NULL, 0.0, 0.3e-6);
-			lrg_condition_advance (thing, &(LrgConditionTraits) { 1e-2, 1e3, 0.0, 0.0, 0.05, 0.05, 0.0, 0.0, 0.3, 0.0, 0.5, 1.0 }, NULL, 1.0, i + 1.0, NULL);
+			lrg_condition_advance (thing, &(LrgConditionTraits) { 1e-2, 1e3, 0.0, 0.0, 0.05, 0.05, 0.0, 0.0, 0.3, 0.0, 0.5, 1.0, 1.0 }, NULL, 1.0, i + 1.0, NULL);
 			bytes = lrg_condition_to_bytes (thing);
 			g_clear_pointer (&thing, lrg_condition_free);
 			thing = lrg_condition_new_from_bytes (kinds, NULL, 1.0, bytes, &error);

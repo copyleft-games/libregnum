@@ -16,8 +16,10 @@ friction: 0.8
 heat-capacity: 2800 J/(kg K)
 conductivity: 0.4 W/(m K)
 water-capacity: 0.3
-burning-heat: 9 MJ/kg
+burning-heat: 16 MJ/kg
+bound-water: 0.7
 color: "#ead9b0"
 sources:
   Seruga and others, Thermal conductivity of Mlinci dough, Czech J. Food Sci. 23 (2005) 152, table 3, T-500 with 30 % of water: density
-  guess: porosity, stiffness, poisson-ratio, yield-strength, tensile-strength, strain-at-break, toughness, hardness, damping, bounce, friction, heat-capacity, conductivity, water-capacity, burning-heat, color
+  guess: porosity, stiffness, poisson-ratio, yield-strength, tensile-strength, strain-at-break, toughness, hardness, damping, bounce, friction, heat-capacity, conductivity, water-capacity, color
+  "guess: 60 parts of water to 100 of flour, that has a tenth itself; of its dry matter": bound-water, burning-heat

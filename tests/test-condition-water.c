@@ -594,8 +594,14 @@ test_creep (void)
 			/* rows on both sides, 5 mm each */
 			g_test_message ("%2u steps: %.0f um lost, open %.1f mm to each side, from %.1f", steps, lost * 1e6,
 			                (open[way] / 96.0 - 1.0) * 2.5, (first / 96.0 - 1.0) * 2.5);
-			g_assert_cmpfloat ((open[way] / 96.0 - 1.0) * 2.5e-3, >, 0.5 * 60.0 * lost);
-			g_assert_cmpfloat ((open[way] / 96.0 - 1.0) * 2.5e-3, <, 1.6 * 60.0 * lost);
+			{
+				/* 12 times what bare steel loses in a first year of 4000 damp hours, a year of these;
+				 * it is damp all the time */
+				const gdouble far = 12.0 * steel.corrosion * pow (4000.0 / 8766.0, steel.corrosion_power) * 20.0 * 8766.0 / 4000.0;
+
+				g_assert_cmpfloat ((open[way] / 96.0 - 1.0) * 2.5e-3, >, 0.6 * far);
+				g_assert_cmpfloat ((open[way] / 96.0 - 1.0) * 2.5e-3, <, 1.5 * far);
+			}
 			continue;
 		}
 		{

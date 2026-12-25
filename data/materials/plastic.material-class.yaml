@@ -45,3 +45,9 @@ smoke-color: "#28241f"
 break-pattern: voronoi
 chunk-size: 0.1 m
 sound-family: wood
+melt-viscosity: { value: 1000 Pa s, temperature: { 180 C: 1, 250 C: 0.3, 350 C: 0.02, 430 C: 0.001 } }
+melt-tension: 0.03 N/m
+pyrolysis-heat: 1.2 MJ/kg
+sun-dose: 6 GJ/m2
+sun-energy: 30 kJ/mol
+fade-dose: 15 GJ/m2

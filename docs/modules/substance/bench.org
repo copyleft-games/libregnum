@@ -76,7 +76,7 @@ All have =thickness=, and most =temperature= and =wetness=. What melts below 20 
 
 =laws= of =pull=, =press= and =bend=: =real= is [[file:grain.org::#substance-section-laws][what sections can do]], with rubber in a curve and wood that crumples; =simple= is what plywood, planks and joints of a game go by until its part =bending= is on.
 
-=strike= hears as an ear does, in dB(A): a loaf that swings twice in a second makes no sound for us. =heat= and =age= are there in builds that have heating and ageing; without them they are not listed.
+=strike= hears as an ear does, in dB(A): a loaf that swings twice in a second makes no sound for us. =heat= and =age= go by [[file:heating.org][heating]] and [[file:ageing.org][ageing]]; what melts in the warmth of the place is not left there for years.
 
 ** Changing a value
 :PROPERTIES:

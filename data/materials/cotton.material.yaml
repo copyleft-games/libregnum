@@ -17,6 +17,9 @@ water-capacity: 1.15
 water-uptake: 1.1 kg/(m2 s^1/2)
 water-angle: 36 degrees
 water-angle-spread: 36 degrees
+bound-water: 0.085
+rot-rate: 7 1/year
+rot-delay: 10 day
 color: "#e8e4da"
 sources:
   FSRI Materials and Products Database (materials.fsri.org), Cotton Sheet: density
@@ -32,3 +35,6 @@ sources:
   "guess: it soaks in, nothing runs back": water-angle-spread
   guess: strain-at-break, color
   "guess: some nine tenths of what it is at rest": friction
+  "guess: the usual moisture regain of the trade; the table of ASTM D1909 was not to be had": bound-water
+  "Sular and Devrim 2019, Fibres and Textiles in Eastern Europe 27(1), some 90 % lost after four months in the soil": rot-rate
+  "guess: it is weak after a week or two in the soil": rot-delay

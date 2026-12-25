@@ -92,6 +92,22 @@ test_age (LrgSubstanceBench  *bench,
 	g_autofree gchar            *t_gone = NULL;
 	g_autofree gchar            *t_brittle = NULL;
 
+	{
+		/* the laws of ageing know nothing of melting: ice would stand for fifty years */
+		const gdouble   melts = lrg_substance_ask (s, "melting-point", NAN, NAN, NAN);
+		LrgSurroundings year;
+
+		lrg_climate_get_mean (climate, &year);
+		if (melts < year.temperature)
+		{
+			g_autofree gchar *at = _lrg_substance_say (melts, "K");
+			g_autofree gchar *is = _lrg_substance_say (year.temperature, "K");
+
+			g_set_error (error, LRG_SUBSTANCE_ERROR, LRG_SUBSTANCE_ERROR_RANGE, "%s melts at %s, and the mean of a year is %s there (%s): it does not stand for long",
+			             lrg_substance_get_title (s), at, is, place);
+			return FALSE;
+		}
+	}
 	lrg_ageing_set_settings (ageing, settings);
 	lrg_ageing_set_climate (ageing, climate);
 	lrg_ageing_start (ageing, 0.0);
