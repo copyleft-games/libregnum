@@ -614,6 +614,7 @@ PUBLIC_HEADERS := \
 	src/substance/lrg-substance.h \
 	src/substance/lrg-substance-pair.h \
 	src/substance/lrg-substance-library.h \
+	src/substance/lrg-substance-bridge.h \
 	src/air/lrg-air-material.h \
 	src/air/lrg-air-surface-component.h \
 	src/air/lrg-air-grid.h \
@@ -1738,6 +1739,7 @@ SOURCES := \
 	src/substance/lrg-substance.c \
 	src/substance/lrg-substance-pair.c \
 	src/substance/lrg-substance-library.c \
+	src/substance/lrg-substance-bridge.c \
 	src/air/lrg-air-material.c \
 	src/air/lrg-air-surface-component.c \
 	src/air/lrg-air-snapshot.c \
@@ -2613,6 +2615,7 @@ PUBLIC_HEADERS += \
 	src/editor/ui/lrg-editor-sculpt-panel.h \
 	src/editor/ui/lrg-editor-destruction-panel.h \
 	src/editor/ui/lrg-editor-air-panel.h \
+	src/editor/ui/lrg-editor-materials-panel.h \
 	src/editor/ui/lrg-editor-render-panel.h \
 	src/editor/ui/data/lrg-editor-pixel-editor.h \
 	src/editor/ui/lrg-editor-mixer-panel.h \
@@ -2680,6 +2683,7 @@ SOURCES += \
 	src/editor/ui/lrg-editor-sculpt-panel.c \
 	src/editor/ui/lrg-editor-destruction-panel.c \
 	src/editor/ui/lrg-editor-air-panel.c \
+	src/editor/ui/lrg-editor-materials-panel.c \
 	src/editor/ui/lrg-editor-render-panel.c \
 	src/editor/ui/data/lrg-editor-pixel-editor.c \
 	src/editor/ui/lrg-editor-mixer-panel.c \

@@ -16,6 +16,7 @@
 #include "lrg-substance-private.h"
 #include "../lrg-log.h"
 #include "../lrg-portable-private.h"
+#include "../physics/lrg-physics-layers.h"
 
 #define ENDING_MATERIAL ".material.yaml"
 #define ENDING_CLASS    ".material-class.yaml"
@@ -1395,9 +1396,10 @@ lrg_substance_library_get_liquid_angle (LrgSubstanceLibrary *self,
 
 /* What others told before anybody asked for a material: a few words kept, nothing
  * read. */
-static GMutex               notes_lock;
+static GRecMutex            notes_lock;     /* handlers of "changed" may load a level */
 static gchar               *noted_level;
-static gchar               *noted_project;
+static gchar               *followed_level;     /* that the default library has */
+static gchar               *followed_project;
 static GPtrArray           *noted_mods;
 static LrgSubstanceLibrary *the_default;
 
@@ -1459,6 +1461,54 @@ add_engine_folder (LrgSubstanceLibrary *self)
 #undef FOUND
 }
 
+/* The folders of a project that hold its materials. */
+static void
+use_project (LrgSubstanceLibrary *self,
+             const gchar         *root,
+             gboolean             there)
+{
+	static const gchar *const inside[] = { "assets/materials", "materials" };
+	guint                     i;
+
+	for (i = 0; root != NULL && i < G_N_ELEMENTS (inside); i++)
+	{
+		g_autofree gchar *folder = g_build_filename (root, inside[i], NULL);
+
+		if (there)
+			lrg_substance_library_add_folder (self, folder, LRG_SUBSTANCE_PLACE_PROJECT);
+		else
+			lrg_substance_library_remove_folder (self, folder);
+	}
+}
+
+/* Takes over the level that was noted last.  With notes_lock held. */
+static void
+follow_level (LrgSubstanceLibrary *self)
+{
+	g_autofree gchar *manifest = NULL;
+	g_autofree gchar *project = NULL;
+	g_autofree gchar *old_level = NULL;
+	g_autofree gchar *old_project = NULL;
+
+	if (g_strcmp0 (noted_level, followed_level) == 0)
+		return;
+	manifest = noted_level != NULL ? lrg_physics_settings_find_project (noted_level) : NULL;
+	project = manifest != NULL ? g_path_get_dirname (manifest) : NULL;
+	old_level = g_steal_pointer (&followed_level);
+	followed_level = g_strdup (noted_level);
+	/* first the new ones, so that a material both have is not changed twice */
+	if (noted_level != NULL)
+		lrg_substance_library_add_folder (self, noted_level, LRG_SUBSTANCE_PLACE_LEVEL);
+	if (old_level != NULL)
+		lrg_substance_library_remove_folder (self, old_level);
+	if (g_strcmp0 (project, followed_project) == 0)
+		return;
+	old_project = g_steal_pointer (&followed_project);
+	followed_project = g_steal_pointer (&project);
+	use_project (self, followed_project, TRUE);
+	use_project (self, old_project, FALSE);
+}
+
 LrgSubstanceLibrary *
 lrg_substance_library_get_default (void)
 {
@@ -1466,7 +1516,10 @@ lrg_substance_library_get_default (void)
 	const gchar         *path;
 	guint                i;
 
-	g_mutex_lock (&notes_lock);
+	self = g_atomic_pointer_get (&the_default);
+	if (self != NULL)
+		return self;
+	g_rec_mutex_lock (&notes_lock);
 	if (the_default == NULL)
 	{
 		self = lrg_substance_library_new ();
@@ -1482,79 +1535,43 @@ lrg_substance_library_get_default (void)
 				if (*folders[i - 1] != '\0')
 					lrg_substance_library_add_folder (self, folders[i - 1], LRG_SUBSTANCE_PLACE_ENGINE);
 		}
-		if (noted_project != NULL)
-			lrg_substance_library_add_folder (self, noted_project, LRG_SUBSTANCE_PLACE_PROJECT);
 		for (i = 0; noted_mods != NULL && i < noted_mods->len; i++)
 			lrg_substance_library_add_folder (self, g_ptr_array_index (noted_mods, i), LRG_SUBSTANCE_PLACE_MOD);
-		if (noted_level != NULL)
-			lrg_substance_library_add_folder (self, noted_level, LRG_SUBSTANCE_PLACE_LEVEL);
-		the_default = self;
+		follow_level (self);
+		g_atomic_pointer_set (&the_default, self);
 	}
 	self = the_default;
-	g_mutex_unlock (&notes_lock);
+	g_rec_mutex_unlock (&notes_lock);
 	return self;
-}
-
-/* One folder of a kind: the one before goes. */
-static void
-note_one (gchar             **noted,
-          const gchar        *folder,
-          LrgSubstancePlace   place)
-{
-	g_autofree gchar    *before = NULL;
-	LrgSubstanceLibrary *self;
-
-	g_mutex_lock (&notes_lock);
-	if (g_strcmp0 (*noted, folder) == 0)
-	{
-		g_mutex_unlock (&notes_lock);
-		return;
-	}
-	before = g_steal_pointer (noted);
-	*noted = g_strdup (folder);
-	self = the_default;
-	g_mutex_unlock (&notes_lock);
-	if (self == NULL)
-		return;
-	/* first the new one, so that a material both have is not changed twice */
-	if (folder != NULL)
-		lrg_substance_library_add_folder (self, folder, place);
-	if (before != NULL)
-		lrg_substance_library_remove_folder (self, before);
 }
 
 void
 _lrg_substance_library_note_level (const gchar *folder)
 {
-	note_one (&noted_level, folder, LRG_SUBSTANCE_PLACE_LEVEL);
-}
-
-void
-_lrg_substance_library_note_project (const gchar *folder)
-{
-	note_one (&noted_project, folder, LRG_SUBSTANCE_PLACE_PROJECT);
+	g_rec_mutex_lock (&notes_lock);
+	g_free (noted_level);
+	noted_level = g_canonicalize_filename (folder, NULL);
+	if (the_default != NULL)
+		follow_level (the_default);
+	g_rec_mutex_unlock (&notes_lock);
 }
 
 void
 _lrg_substance_library_note_mod (const gchar *folder,
                                  gboolean     there)
 {
-	LrgSubstanceLibrary *self;
-	guint                i;
+	guint i;
 
-	g_mutex_lock (&notes_lock);
+	g_rec_mutex_lock (&notes_lock);
 	if (noted_mods == NULL)
 		noted_mods = g_ptr_array_new_with_free_func (g_free);
 	if (g_ptr_array_find_with_equal_func (noted_mods, folder, g_str_equal, &i))
 		g_ptr_array_remove_index (noted_mods, i);
 	if (there)
 		g_ptr_array_add (noted_mods, g_strdup (folder));
-	self = the_default;
-	g_mutex_unlock (&notes_lock);
-	if (self == NULL)
-		return;
-	if (there)
-		lrg_substance_library_add_folder (self, folder, LRG_SUBSTANCE_PLACE_MOD);
-	else
-		lrg_substance_library_remove_folder (self, folder);
+	if (the_default != NULL && there)
+		lrg_substance_library_add_folder (the_default, folder, LRG_SUBSTANCE_PLACE_MOD);
+	else if (the_default != NULL)
+		lrg_substance_library_remove_folder (the_default, folder);
+	g_rec_mutex_unlock (&notes_lock);
 }

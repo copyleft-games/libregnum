@@ -268,11 +268,10 @@ SubstanceData * _lrg_substance_library_build (LrgSubstanceLibrary  *self,
 G_GNUC_INTERNAL
 void _lrg_substance_library_renew (LrgSubstanceLibrary *self,
                                    LrgSubstance        *substance);
-/* folders the default library shall know; cheap when nobody has asked for it yet */
+/* What the default library shall know; a word is kept, and nothing read, while
+ * nobody has asked for a material yet.  A level says which project it is in. */
 G_GNUC_INTERNAL
 void _lrg_substance_library_note_level (const gchar *folder);
-G_GNUC_INTERNAL
-void _lrg_substance_library_note_project (const gchar *folder);
 G_GNUC_INTERNAL
 void _lrg_substance_library_note_mod (const gchar *folder,
                                       gboolean     there);
