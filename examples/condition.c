@@ -301,20 +301,25 @@ yard_step (Yard         *yard,
 		cloth->dripped += flows.dripped;
 		cloth->dried += flows.dried;
 		cloth->owed = step < 0.1 ? cloth->owed + flows.dripped : 0.0;
-		/* a drop of 0.1 g: a few of them are drawn as one */
-		while (cloth->owed > 0.0008)
+		/* drops of 0.1 g: four of them are drawn as one */
+		while (cloth->owed > 0.0004)
 		{
-			const guint   column = (guint) (random_unit (yard) * 64.0);
+			guint         column = 0;
+			guint         tries;
 			gfloat        at[3];
 			gfloat        spot[3];
 			const gfloat  still[3] = { 0.0f, -0.1f, 0.0f };
 
-			cloth->owed -= 0.0008;
-			spot[0] = (gfloat) ((column + 0.5) / 64.0 * CLOTH_W);
-			spot[1] = (gfloat) -CLOTH_H;
-			spot[2] = 0.0f;
-			if (lrg_condition_get_at (cloth->finest, yard->water, lrg_condition_surface_find_cell (yard->surface, spot)) < 0.8 * cloth->traits.capacity)
-				continue;
+			cloth->owed -= 0.0004;
+			for (tries = 0; tries < 30; tries++)
+			{
+				column = (guint) (random_unit (yard) * 64.0);
+				spot[0] = (gfloat) ((column + 0.5) / 64.0 * CLOTH_W);
+				spot[1] = (gfloat) -CLOTH_H;
+				spot[2] = 0.0f;
+				if (lrg_condition_get_at (cloth->finest, yard->water, lrg_condition_surface_find_cell (yard->surface, spot)) > 0.9 * cloth->traits.capacity)
+					break;
+			}
 			(void) lrg_cloth_get_position (cloth->cloth, lrg_cloth_get_grid_index (cloth->cloth, column * 25 / 64, 30), at);
 			at[0] += cloth->x;
 			at[1] += 1.9f;
@@ -490,17 +495,21 @@ cloth_caption (Yard    *yard,
  * Cloth
  * ========================================================================== */
 
-#define FRAMES_CLOTH (34 * 60)
+/* The film: from near as fast as the world, away and back in twelve seconds while
+ * it goes twenty times as fast, and near again, ever faster, until they are dry. */
+#define FRAMES_CLOTH (42 * 60)
+#define LEAVES       (17.0)
+#define IS_BACK      (LEAVES + 13.0)
 
 /* Seconds of the world in a frame of the film. */
 static gdouble
 pace_cloth (gdouble t)
 {
-	if (t < 9.0)
+	if (t < LEAVES)
 		return 1.0 / 60.0;
-	if (t < 22.0)
+	if (t < IS_BACK)
 		return 20.0 / 60.0;
-	return MIN (20.0 * pow (10.0, (t - 22.0) / 2.0), 2200.0) / 60.0;
+	return MIN (20.0 * pow (10.0, (t - IS_BACK) / 2.0), 2200.0) / 60.0;
 }
 
 static gdouble
@@ -508,10 +517,10 @@ distance_cloth (gdouble t)
 {
 	gdouble u;
 
-	if (t < 10.0 || t > 22.0)
+	if (t < LEAVES + 1.0 || t > IS_BACK)
 		return 2.6;
 	/* away, to 120 m, and back: even to the eye */
-	u = 0.5 - 0.5 * cos (2.0 * G_PI * (t - 10.0) / 12.0);
+	u = 0.5 - 0.5 * cos (2.0 * G_PI * (t - LEAVES - 1.0) / 12.0);
 	return 2.6 * pow (120.0 / 2.6, u);
 }
 
@@ -581,7 +590,7 @@ run_cloth (Yard        *yard,
 		for (i = 0; i < N_CLOTH; i++)
 			cloth_paint (yard, i);
 		shot = yard_shoot (yard);
-		if (compare && t > 9.0 && t < 23.0 && frame % 4 == 0)
+		if (compare && t > LEAVES && t < IS_BACK + 1.0 && frame % 4 == 0)
 		{
 			/* the same frame, drawn from spots nobody ever made coarser */
 			Image   other;

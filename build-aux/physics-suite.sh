@@ -247,7 +247,8 @@ test-weight-level /weight-level/file
 test-weight-level /weight-level/handling
 test-weight-level /weight-level/shelf
 test-weight-level /weight-level/others
-test-weight-level /weight-level/condition"
+test-weight-level /weight-level/condition
+test-condition /condition/time/rust"
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 

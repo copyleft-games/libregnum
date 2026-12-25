@@ -1669,6 +1669,8 @@ advance_layers (LrgCondition      *self,
 	guint       j;
 	guint       k;
 
+	if (self->n_layers == 0)
+		return;
 	for (i = 0; i < self->n_layers; i++)
 	{
 		if (self->layers[i].amount.cells != NULL)

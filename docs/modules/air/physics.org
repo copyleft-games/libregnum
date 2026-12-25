@@ -779,4 +779,15 @@ runs the tests that have some.  Do not edit between the two marks.
 | How fast one cools in water of 15 degrees | Hayward and others 1975 | 1.65 | 1.567 | -0.083 | 0.45 | K an hour |
 | Nitrogen in a tissue after its half-time at 30 m | Haldane 1908, half way | 194.3 | 194.3 | +0 | 0.1 | kPa |
 
+** Condition
+:PROPERTIES:
+:CUSTOM_ID: checks-condition
+:END:
+
+| What | Source | Expected | Measured | Error | Allowed | Unit |
+|-+-+-+-+-+-+-|
+| Steel that is damp 4000 hours of its first year (C3) loses | ISO 9223, 25 to 50 um | 37.5 | 39.89 | +2.4 | 12 | um |
+| Rust of ten years by that of the first, worked out in one step | ISO 9224, t^0.523 | 3.334 | 3.334 | +0.00026 | 0.01 |  |
+| Rust of twenty years, in ten steps more | the same | 4.791 | 4.791 | +0.00014 | 0.02 |  |
+
 # END physics

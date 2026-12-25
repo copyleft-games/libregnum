@@ -10,6 +10,7 @@
  */
 
 #include "lrg-condition-exact.h"
+#include "lrg-physics-check.h"
 
 #define WATER 1        /* number of the channel */
 #define RUST  2
@@ -513,15 +514,16 @@ test_time_in_one_step (void)
 	{
 		gdouble            worst_water = 0.0;
 		gdouble            worst_rust = 0.0;
+		ExactSpot          exact = { 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 };
 		LrgConditionTraits traits;
+		guint              done = 0;
+		guint              told = 0;
+		g_autoptr(LrgConditionHistory) history = lrg_condition_history_new (0.0);
 
 		g_assert_true (lrg_condition_traits_init (&traits, NULL, (gpointer) stuffs[stuff], stuff == 0 ? 4e-4 : 2e-3));
 		/* looked at ten times, half of them an hour or some after rain */
-		for (k = 0; k < 10; k++)
+		for (k = 9; k < 10; k--)
 		{
-			g_autoptr(LrgConditionHistory) history = lrg_condition_history_new (0.0);
-			ExactSpot                      exact = { 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 };
-
 			end = n - 1 - k * 1000;
 			if (k % 2 == 0)
 			{
@@ -529,8 +531,10 @@ test_time_in_one_step (void)
 					end--;
 				end += 1 + 3 * k;
 			}
-			exact_spot (&exact, &traits, all, drying, 0, end, 5);
-			exact_tell (history, all, 0, end + 1);
+			exact_spot (&exact, &traits, all, drying, done, end, 5);
+			done = end;
+			exact_tell (history, all, told, end + 1);
+			told = end + 1;
 			for (v = 0; v < G_N_ELEMENTS (visits); v++)
 			{
 				g_autoptr(LrgCondition) thing = lrg_condition_new (kinds, 1.0, 0.0);
@@ -581,9 +585,7 @@ test_rust_by_the_standard (void)
 	}
 	lrg_condition_advance (plate, &steel, history, 1.0, EXACT_YEAR, NULL);
 	first = lrg_condition_get (plate, RUST);
-	g_test_message ("steel after a year: %.1f um", first * 1e6);
-	g_assert_cmpfloat (first, >, 25e-6);
-	g_assert_cmpfloat (first, <, 50e-6);
+	physics_check ("condition", "Steel that is damp 4000 hours of its first year (C3) loses", "ISO 9223, 25 to 50 um", "um", 37.5, first * 1e6, 12.5);
 	g_assert_cmpfloat_with_epsilon (lrg_condition_get_thickness (plate, 5e-3, -1), 5e-3 - first, 1e-12);
 
 	/* always the same air from now on: B = 1 at a year, 3.33 at ten, 4.79 at twenty */
@@ -597,10 +599,11 @@ test_rust_by_the_standard (void)
 		lrg_condition_advance (other, &steel, damp, 1.0, EXACT_YEAR, NULL);
 		one = lrg_condition_get (other, RUST);
 		lrg_condition_advance (other, &steel, damp, 1.0, 10.0 * EXACT_YEAR, NULL);
-		g_assert_cmpfloat_with_epsilon (lrg_condition_get (other, RUST) / one, 3.33, 0.01);
+		physics_check ("condition", "Rust of ten years by that of the first, worked out in one step", "ISO 9224, t^0.523", "", 3.334,
+		               lrg_condition_get (other, RUST) / one, 0.01);
 		for (i = 11; i <= 20; i++)
 			lrg_condition_advance (other, &steel, damp, 1.0, i * EXACT_YEAR, NULL);
-		g_assert_cmpfloat_with_epsilon (lrg_condition_get (other, RUST) / one, 4.79, 0.02);
+		physics_check ("condition", "Rust of twenty years, in ten steps more", "the same", "", 4.791, lrg_condition_get (other, RUST) / one, 0.02);
 	}
 
 	/* a thin sheet is gone, and no more than gone */
@@ -1344,6 +1347,9 @@ test_store_saves (void)
 	water = lrg_condition_get (lrg_condition_store_look (world.store, 1000 + 7 * 10), WATER);
 	g_assert_cmpfloat (rust, >, 1e-7);
 
+	g_assert_cmpuint (lrg_condition_history_get_n_spells (lrg_condition_store_get_history (world.store, world.street)), >=, 2);
+	g_assert_null (lrg_condition_store_get_history (world.store, 12345));
+
 	/* a part of the level goes */
 	lrg_condition_store_remove (world.store, 1000 + 7 * 10, FALSE);
 	g_assert_null (lrg_condition_store_look (world.store, 1000 + 7 * 10));
@@ -1737,6 +1743,18 @@ perf_world (const gchar *name,
 	}
 	lrg_condition_store_get_stats (world.store, &stats);
 	g_print ("  a frame with %u awake: %.0f us, worst %.0f us\n", stats.awake, sum / 1200.0, (gdouble) worst);
+	/* the rain makes two thousand of them wet, and all are drawn: asked in each frame */
+	t0 = g_get_monotonic_time ();
+	for (i = 0; i < 300; i++)
+	{
+		guint k;
+
+		t += 1.0 / 60.0;
+		lrg_condition_store_update (world.store, t, eyes, 3 * players);
+		for (k = 0; k < 2000; k++)
+			sum += lrg_condition_get (lrg_condition_store_look (world.store, k), WATER);
+	}
+	g_print ("  a frame that asks for 2000 of them in the rain: %.0f us\n", microseconds (t0, 300));
 	for (i = 0; i < 3 * players; i++)
 		eyes[i] = 1e6f;
 	for (i = 0; i < 200; i++)

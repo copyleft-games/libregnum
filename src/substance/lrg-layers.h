@@ -19,7 +19,7 @@
 
 #include <glib-object.h>
 #include "../lrg-version.h"
-#include "lrg-substance-ask.h"
+#include "lrg-substance.h"
 
 G_BEGIN_DECLS
 
