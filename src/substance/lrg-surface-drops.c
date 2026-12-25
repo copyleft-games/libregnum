@@ -2843,6 +2843,12 @@ settle_dew (LrgSurfaceDrops *self,
 		for (i = 0; i < self->n_points; i++)
 			if (!self->under[i])
 			{
+				/* what a torn film has left is no film any more */
+				if (self->film[i] < 2e-6 * self->area[i])
+				{
+					self->fog[i] = 1.0f;
+					self->torn[i] = 0;
+				}
 				wet (self, i, h * self->area[i], 0.0, 1.0f);
 				self->added += h * self->area[i];
 				self->dewed += h * self->area[i];
@@ -4672,6 +4678,8 @@ _lrg_surface_drops_collect_film (LrgSurfaceDrops *self,
 	g_autofree gfloat *cover = NULL;
 	g_autofree gfloat *bead = NULL;
 	g_autofree gfloat *thick = NULL;
+	g_autofree gfloat *fog = NULL;
+	const gboolean     dewed = self->dewed > 0.0;
 	const guint        before = out->len;
 	guint              i;
 	guint              k;
@@ -4697,24 +4705,34 @@ _lrg_surface_drops_collect_film (LrgSurfaceDrops *self,
 	/* Each point's dew stands for many beads too fine to be kept one by one, and
 	 * is gone at once when they become one: the eye sees their mean. */
 	thick = g_new0 (gfloat, self->n_points);
-	for (i = 0; i < self->n_wets; i++)
+	fog = g_new0 (gfloat, self->n_points);
+	for (i = 0; i < (dewed ? self->n_points : self->n_wets); i++)
 	{
-		const guint p = self->wets[i];
-		gfloat      sum = (gfloat) (self->film[p] / self->area[p]);
-		gfloat      all = 1.0f;
+		const guint    p = dewed ? i : self->wets[i];
+		const gfloat   h = (gfloat) (self->film[p] / self->area[p]);
+		/* where it has just gone the dew round it shows, too */
+		const gboolean mean = dewed && (self->fog[p] > 0.5f || h < 1e-5f);
+		gfloat         sum = h;
+		gfloat         fine = h * self->fog[p];
+		gfloat         all = 1.0f;
 
-		for (k = self->first[p]; k < self->first[p + 1] && self->fog[p] > 0.5f; k++)
+		for (k = self->first[p]; k < self->first[p + 1] && mean; k++)
 		{
 			const guint j = self->near_[k];
 			guint       l;
 
 			for (l = self->first[j]; l < self->first[j + 1]; l++)
 			{
-				sum += (gfloat) (self->film[self->near_[l]] / self->area[self->near_[l]]);
+				const guint  n = self->near_[l];
+				const gfloat there = (gfloat) (self->film[n] / self->area[n]);
+
+				sum += there;
+				fine += there * self->fog[n];
 				all += 1.0f;
 			}
 		}
 		thick[p] = sum / all;
+		fog[p] = sum > 0.0f ? fine / sum : 0.0f;
 	}
 	for (i = 0; i < self->n_tris; i++)
 	{
@@ -4722,6 +4740,7 @@ _lrg_surface_drops_collect_film (LrgSurfaceDrops *self,
 
 		/* a hundredth of a micron is not seen */
 		if (self->film[t[0]] + self->film[t[1]] + self->film[t[2]] < 1e-8 * (self->area[t[0]] + self->area[t[1]] + self->area[t[2]]) &&
+		    (!dewed || thick[t[0]] + thick[t[1]] + thick[t[2]] < 1e-7f) &&
 		    cover[t[0]] + cover[t[1]] + cover[t[2]] <= 0.0f && self->soaked[t[0]] + self->soaked[t[1]] + self->soaked[t[2]] <= 0.0f &&
 		    self->crust[t[0]] + self->crust[t[1]] + self->crust[t[2]] <= 0.0)
 			continue;
@@ -4734,7 +4753,7 @@ _lrg_surface_drops_collect_film (LrgSurfaceDrops *self,
 			memcpy (v.position, q->p, sizeof v.position);
 			memcpy (v.normal, q->n, sizeof v.normal);
 			v.thick = thick[p];
-			v.fog = self->fog[p];
+			v.fog = fog[p];
 			v.stain = (gfloat) ((self->stain[p] + self->crust[p]) / self->area[p]);
 			v.soaked = self->capacity > 0.0 ? MIN (self->soaked[p] / (gfloat) self->capacity, 1.0f) : 0.0f;
 			v.cover = MIN (cover[p], 1.0f);

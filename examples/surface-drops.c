@@ -437,7 +437,7 @@ run_bottle (Stage *stage)
 	g_autoptr(LrgSurfaceDropsComponent) shown = NULL;
 	g_autoptr(LrgSurfaceDropsComponent) pool = NULL;
 	const gfloat                        from[3] = { 0.066f, 0.128f, 0.220f };
-	const gfloat                        to[3] = { 0.003f, 0.070f, 0.0f };
+	const gfloat                        to[3] = { 0.003f, 0.056f, 0.0f };
 	Foot                                foot = { table };
 
 	stage->captions = bottle_captions;
