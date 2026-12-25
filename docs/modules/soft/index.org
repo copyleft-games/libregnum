@@ -16,7 +16,7 @@ What bends springs back, by what it is made of: rods, strands, springs, cushions
 :END:
 | Class | Is | Header |
 |-------+----+--------|
-| =LrgSoftWorld= | steps everything soft, beside an =LrgDynamicsWorld= | =lrg-soft-world.h= |
+| =LrgSoftWorld= | steps everything soft, beside an =LrgDynamicsWorld= | =lrg-soft-world.h=, stable |
 | =LrgSoftThing= | what rods and soft bodies share: points, mass, sleep, detail, saving | =lrg-soft-thing.h=, stable |
 | =LrgSoftRods= | many strands in flat arrays: hair guides, wires, sticks, coils | =lrg-soft-rods.h=, stable |
 | =LrgSoftBody= | a volume with a mesh in it, with or without gas inside | =lrg-soft-body.h= |
@@ -39,6 +39,7 @@ What bends springs back, by what it is made of: rods, strands, springs, cushions
 :CUSTOM_ID: soft-build
 :END:
 - /Hair/: one =LrgSoftRods= for a head, a frame for each bone, =lrg_soft_rods_hold()= with =LRG_SOFT_HOLD_CLAMPED= for each root. Points of all strands lie one after the other in =lrg_soft_thing_get_points()=. Water goes in with =lrg_soft_rods_set_extra_mass()= and =lrg_soft_rods_set_softness()=.
+- /What hair touches/: capsules and other shapes with =lrg_soft_world_add_collider()= and =lrg_soft_world_move_collider()=, bodies with =lrg_soft_world_set_physics()=. Wind with =lrg_soft_world_set_air_func()=, or by the metre with =lrg_soft_rods_set_force()=.
 - /Cushions/: an =LrgSoftBody= from a closed mesh; covers are =LrgCloth= in contact with it.
 
 ** Numbers
