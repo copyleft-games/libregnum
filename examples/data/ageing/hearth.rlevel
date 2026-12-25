@@ -9,7 +9,7 @@ type: level
 name: ageing-hearth
 default_view: 3d
 environment:
-  sky: {source: gradient, zenith: [0.34, 0.32, 0.30], horizon: [1.0, 0.72, 0.48], ground: [0.85, 0.50, 0.24]}
+  sky: {source: gradient, zenith: [0.62, 0.61, 0.60], horizon: [1.25, 1.18, 1.08], ground: [0.80, 0.52, 0.28]}
   ambient: {color: [0.26, 0.28, 0.33], intensity: 1.0}
 nodes:
   - name: Lamp

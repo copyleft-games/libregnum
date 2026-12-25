@@ -1793,7 +1793,7 @@ strip_open (Stage *stage,
 		g_autoptr(LrgEntity3D)                 entity = lrg_entity3d_new ();
 
 		lrg_liquid_renderer_set_foam (lrg_liquid_particles_component_get_renderer (component), 0.0f);
-		lrg_liquid_renderer_set_smoothing (lrg_liquid_particles_component_get_renderer (component), 2.5f);
+		lrg_liquid_renderer_set_smoothing (lrg_liquid_particles_component_get_renderer (component), 0.6f);
 		lrg_entity3d_add_component (entity, LRG_COMPONENT (component));
 		lrg_world3d_add_entity (stage->world, entity);
 	}
