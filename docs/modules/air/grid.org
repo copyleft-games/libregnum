@@ -102,12 +102,18 @@ What each system needs of it:
 :PROPERTIES:
 :CUSTOM_ID: air-grid-changes
 :END:
-Each shape is kept as what it does to each brick, so a door that turns only rasterises itself again. While something moves, =lrg_air_grid_update()= looks again for the borders between rooms near it; the first call after it has come to rest searches the rooms it touched anew and makes one more snapshot. A wall that parts a room therefore makes two rooms of it one call later.
+Each shape is kept as what it does to each brick, so a door that turns only rasterises itself again. While something moves, =lrg_air_grid_update()= looks again for the borders between rooms near it; the first call after it has come to rest finds the rooms anew and makes one more snapshot. A wall that parts a room therefore makes two rooms of it one call later.
 
 Of a terrain only the pieces (chunks) under the grid are read, and after a crater only those it lies in: 0.9 ms instead of 28 for a terrain of 768 x 768 m. What nobody touched is not looked at again: setting a property says so, and what changes without saying (a material that gets another name) is found within 30 calls of =lrg_air_grid_sync_world()=. A material of the game's own (=lrg_air_surface_component_set_custom()=) that got other numbers has to be set again.
 =lrg_air_grid_update()= does all of it at once. =lrg_air_grid_update_in_background()= gives it to a thread of its own, on a quarter of the processors and four at most, and returns; what happens to the shapes meanwhile counts with the update after that. =lrg_air_grid_is_updating()= says whether it is at work. Only an =LrgVoxelWorld= is read by the caller, 2 ms a call. =air3d= works like that (=background=): what a door does is known two steps later on every machine that does it in time, and a level nobody prepared (=lrg_air_component_prepare()=) has no walls until its grid is there. A grid that goes stops its thread.
 
-What is a room there hangs on what was there before. The search after a change floods the rooms it touched and leaves the outside and all others as they are, so that a room keeps its number and its gas. A niche in front of a door can stay a room of its own that a new grid of the same walls counts to the outside, and a room that became part of the outside through a wide opening stays part of it until it is shut off from it, also when new walls would make it a room for a new grid. The cells themselves are the same either way.
+Once things have come to rest the rooms are those that a new grid of the same shapes finds: as many, with the same cells, and the same of them outside, whatever stood there before. A room keeps its number, and with it its gas, by what it shares with the rooms that were there: numbers are given after the search and do not steer it. A room that was opened to the outside and shut again is another one.
+
+Mostly a part of the grid around the change is searched, because what decides about a room is near it: how far walls are counts up to 3 m (or 12 cells of level 1, if that is more), and a border is judged from the cells within 7 of it. The part is made larger until all of the grid would give the same: nothing near the change could have been decided otherwise by what lies beyond its rim, what became another room keeps off the rim, and the rim hangs together at each step of the search as it did before the change. That last is found out by searching the same part as it was before. When it would be more than half of the grid, all of it is searched. =tests/test-air-grid.c= (=like-new=) holds a village against new grids.
+
+This takes longer than following a border, see [[#air-grid-accuracy][the table below]]. On a thread of its own (=lrg_air_grid_update_in_background()=, =air3d=) nobody waits for it: when a shape changes meanwhile the search gives up, the change is done first, and the rooms are looked for once that has come to rest too.
+
+While something still moves it is not exact: the borders near it follow, and rooms that are parted or joined are found when it rests.
 
 Rooms come from flooding a landscape of distances to the walls. Borders then move to the smallest cut of a flow from one basin to the next, which is the plane of the door; where the space behind it does not widen on both sides, as along a corridor, the basins are one room.
 
@@ -137,6 +143,14 @@ A door that is half open is therefore up to a quarter too narrow.
 | Town, 64 x 32 x 64 m, 16 houses | 2.0 s | 71 MiB | 3.4 ms an update |
 | 256 x 32 x 256 m, 256 houses | 26 s | 580 MiB | 15 ms |
 | 512 x 32 x 512 m, 1024 houses, cells of 25 cm | 11 s | 453 MiB | 4.4 ms |
+
+The call after it has come to rest, in ms, as the caller of =lrg_air_grid_update()= waits for it; in the background it costs the caller nothing (two processors of an Intel Panther Lake beside other programs):
+
+| Place | A wall in a house comes or goes | A front door opens or shuts |
+|-------+---------------------------------+-----------------------------|
+| 16 x 16 x 16 m, 1 house, cells of 12.5 cm | 40 to 74 | 41 |
+| 64 x 16 x 64 m, 16 houses, cells of 12.5 cm | 63 to 69 | 126 to 133 |
+| 256 x 32 x 256 m, 256 houses, cells of 25 cm | 154 to 166 | 316 to 327 |
 
 Open air costs next to nothing: 0.7 MiB for 33.5 million cells. Large levels want cells of 25 cm. While it is made the largest grid takes 2.8 GB.
 
