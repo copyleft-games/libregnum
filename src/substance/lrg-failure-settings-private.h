@@ -126,6 +126,9 @@ G_GNUC_INTERNAL
 LrgFailureSettings * _lrg_failure_settings_find (LrgEntity3D        *entity,
                                                  LrgFailureSettings *own,
                                                  LrgFailureSettings *before);
+/* the same for what is no entity; (transfer full) */
+G_GNUC_INTERNAL
+LrgFailureSettings * _lrg_failure_settings_find_world (LrgWorld3D *world);
 G_GNUC_INTERNAL
 void _lrg_failure_settings_load_project (LrgWorld3D  *world,
                                          const gchar *manifest);

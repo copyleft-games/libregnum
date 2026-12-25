@@ -30,6 +30,7 @@
 #include "lrg-air-save-private.h"
 #include "../substance/lrg-failure-component.h"
 #include "../substance/lrg-failure-pieces-private.h"
+#include "../substance/lrg-failure-voxels-private.h"
 #include "../substance/lrg-failure-settings-private.h"
 #include "../substance/lrg-substance-bridge.h"
 
@@ -324,6 +325,46 @@ meet_panel (LrgFailureComponent *panel,
 	return MEET_GOES_ON;
 }
 
+/* The same with a world of blocks that says what they are made of; FALSE when there is
+ * none, or nothing is switched on. */
+static gboolean
+meet_blocks (LrgAirGunComponent *self,
+             LrgWorld3D         *world,
+             LrgLoad            *load,
+             gfloat             *from,
+             const gfloat       *d,
+             const LrgRayHit    *hit,
+             Meet               *meet)
+{
+	LrgFailureVoxels             *blocks = self->materials ? _lrg_failure_voxels_at (world, hit->point, d) : NULL;
+	g_autoptr(LrgFailureSettings) rules = NULL;
+	const gdouble                 at[3] = { hit->point[0], hit->point[1], hit->point[2] };
+	const gdouble                 way[3] = { d[0], d[1], d[2] };
+	gdouble                       out[3];
+	LrgFailureMark                mark;
+	guint                         k;
+
+	if (blocks == NULL)
+		return FALSE;
+	rules = _lrg_failure_settings_find_world (world);
+	if (!_lrg_failure_settings_any (rules))
+		return FALSE;
+	g_object_ref (blocks);
+	(void) lrg_failure_voxels_strike (blocks, load, rules, at, way, &mark, out);
+	g_object_unref (blocks);
+	*meet = MEET_STAYS;
+	if (!mark.through || !(mark.speed_out > SLOWEST) || !lrg_failure_settings_is_on (rules, LRG_FAILURE_PART_THROUGH))
+		return TRUE;
+	load->mass = mark.mass_out;
+	load->speed = mark.speed_out;
+	load->diameter = mark.diameter_out;
+	load->length = mark.length_out;
+	for (k = 0; k < 3; k++)
+		from[k] = (gfloat) out[k] + d[k] * 2e-3f;
+	*meet = MEET_GOES_ON;
+	return TRUE;
+}
+
 /* one bullet from the muzzle to where it stops; returns how far it flies
  * first */
 static gdouble
@@ -430,6 +471,20 @@ fly (LrgAirGunComponent *self,
 				continue;
 			}
 			struck = TRUE;
+		}
+		{
+			Meet meet = MEET_AS_EVER;
+
+			load.speed = v;
+			if (!struck && meet_blocks (self, world, &load, from, d, &hit, &meet))
+			{
+				g_signal_emit (self, signals[SIGNAL_HIT], 0, &blow, hit.point, hit.normal, hit.body, time);
+				if (!still_there (self, world, entity) || meet == MEET_STAYS)
+					break;
+				mass = load.mass;
+				v = load.speed;
+				continue;
+			}
 		}
 		thick = 0.0;
 		behind = 0.0;

@@ -553,6 +553,32 @@ above_free (gpointer data)
 	g_free (data);
 }
 
+static Above *
+above_of (LrgWorld3D *world)
+{
+	Above      *above = g_object_get_data (G_OBJECT (world), "lrg-failure-above");
+	const guint generation = lrg_substance_parts_get_generation ();
+
+	if (above != NULL && above->generation == generation)
+		return above;
+	above = g_new0 (Above, 1);
+	above->generation = generation;
+	above->level = said_at (G_OBJECT (world), NULL, FALSE,
+	                        says_it (lrg_substance_parts_peek (G_OBJECT (world))) || says_it (_lrg_substance_parts_get_of_file (G_OBJECT (world))));
+	above->game = said_at (NULL, NULL, TRUE, FALSE);
+	g_object_set_data_full (G_OBJECT (world), "lrg-failure-above", above, above_free);
+	return above;
+}
+
+LrgFailureSettings *
+_lrg_failure_settings_find_world (LrgWorld3D *world)
+{
+	Above                    *above = above_of (world);
+	LrgFailureSettings *const from[4] = { lrg_failure_settings_get_level (world), above->level, lrg_failure_settings_get_project (world), above->game };
+
+	return resolve (from, 4);
+}
+
 LrgFailureSettings *
 _lrg_failure_settings_find (LrgEntity3D        *entity,
                             LrgFailureSettings *own,
@@ -577,16 +603,7 @@ _lrg_failure_settings_find (LrgEntity3D        *entity,
 	{
 		LrgEntity3D *it;
 
-		above = g_object_get_data (G_OBJECT (world), "lrg-failure-above");
-		if (above == NULL || above->generation != stamp[3])
-		{
-			above = g_new0 (Above, 1);
-			above->generation = stamp[3];
-			above->level = said_at (G_OBJECT (world), NULL, FALSE,
-			                        says_it (lrg_substance_parts_peek (G_OBJECT (world))) || says_it (_lrg_substance_parts_get_of_file (G_OBJECT (world))));
-			above->game = said_at (NULL, NULL, TRUE, FALSE);
-			g_object_set_data_full (G_OBJECT (world), "lrg-failure-above", above, above_free);
-		}
+		above = above_of (world);
 		/* nearly no thing says anything of its own */
 		{
 			gboolean any = FALSE;

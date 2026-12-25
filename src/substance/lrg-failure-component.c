@@ -29,6 +29,9 @@
 #include "../scene/lrg-obj-writer.h"
 #include "../lighting/lrg-trace-private.h"
 #include "../world3d/components/lrg-collider-component3d.h"
+#include "../world3d/components/lrg-deformable-component.h"
+#include "../world3d/components/lrg-destructible-component.h"
+#include "../world3d/components/lrg-destructible-mesh-component.h"
 #include "../world3d/components/lrg-mesh-renderer-component.h"
 #include "../world3d/components/lrg-mesh-renderer-component-private.h"
 #include "../world3d/components/lrg-particle-component.h"
@@ -1018,7 +1021,12 @@ on_struck (LrgFailureSheet      *sheet,
 	if (mark->limit > 0.0 && !mark->through && !mark->stuck)
 		drop_bullet (self, world, mark, point, way, frame, &luck);
 	/* a pane that stays whole gives no shards */
-	if (mark->way == LRG_FAILURE_WAY_SHATTER && mark->through && is_on (self, LRG_FAILURE_PART_SCARS))
+	if (mark->way == LRG_FAILURE_WAY_SHATTER && mark->through && is_on (self, LRG_FAILURE_PART_SCARS)
+	    && lrg_entity3d_get_component (lrg_component_get_entity (LRG_COMPONENT (self)), LRG_TYPE_DESTRUCTIBLE_COMPONENT) != NULL)
+	{
+		/* it has pieces of its own: hand_on() */
+	}
+	else if (mark->way == LRG_FAILURE_WAY_SHATTER && mark->through && is_on (self, LRG_FAILURE_PART_SCARS))
 	{
 		if (self->is_mesh)
 			fly_apart (self, world, mark, thick, (const gdouble[3]) { self->struck[0], self->struck[1], self->struck[2] }, &luck);
@@ -2179,6 +2187,61 @@ lrg_failure_component_get_sheet (LrgFailureComponent *self)
 	return self->sheet;
 }
 
+/* What a bullet left in the thing goes to what else on it can give way: a car body dents,
+ * the chunks of a wall that can fall lose of what holds them.  Blows and blasts reach
+ * those by themselves. */
+static void
+hand_on (LrgFailureComponent  *self,
+         const LrgFailureMark *mark,
+         const gfloat         *point,
+         const gfloat         *direction)
+{
+	LrgEntity3D  *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	LrgComponent *dents = entity != NULL ? lrg_entity3d_get_component (entity, LRG_TYPE_DEFORMABLE_COMPONENT) : NULL;
+	LrgComponent *chunks = entity != NULL ? lrg_entity3d_get_component (entity, LRG_TYPE_DESTRUCTIBLE_MESH_COMPONENT) : NULL;
+	LrgComponent *whole = entity != NULL ? lrg_entity3d_get_component (entity, LRG_TYPE_DESTRUCTIBLE_COMPONENT) : NULL;
+	const gdouble at[3] = { point[0], point[1], point[2] };
+	const gdouble way[3] = { direction[0], direction[1], direction[2] };
+
+	if (!is_on (self, LRG_FAILURE_PART_SCARS))
+		return;
+	if (dents != NULL && mark->dent_depth > 0.0)
+	{
+		LrgDeformableMesh *mesh = lrg_deformable_component_get_deformable (LRG_DEFORMABLE_COMPONENT (dents));
+
+		if (mesh != NULL)
+			(void) lrg_deformable_mesh_dent (mesh, at, way, mark->dent_radius, mark->dent_depth);
+	}
+	if (chunks != NULL && mark->energy_layer > 0.0)
+	{
+		LrgDestructibleMesh *mesh = lrg_destructible_mesh_component_get_destructible (LRG_DESTRUCTIBLE_MESH_COMPONENT (chunks));
+
+		if (mesh != NULL)
+		{
+			/* mass and speed of what has the energy that stayed in it */
+			g_autoptr(LrgDamageEvent) event = lrg_damage_event_new_projectile (at, way, 2.0 * mark->energy_layer / 1e4, 100.0, 0.03, 0.12);
+			LrgDamageResult           result;
+
+			if (event != NULL)
+			{
+				guint k;
+
+				for (k = 0; k < 3; k++)
+					event->position[k] -= 0.05 * way[k];
+				lrg_damage_result_init (&result, lrg_destructible_get_state (LRG_DESTRUCTIBLE (mesh)));
+				(void) lrg_destructible_apply_damage (LRG_DESTRUCTIBLE (mesh), event, &result, NULL);
+			}
+		}
+	}
+	/* glass that bursts by its numbers bursts by its chunks */
+	if (whole != NULL && mark->way == LRG_FAILURE_WAY_SHATTER && mark->through)
+	{
+		const gfloat push[3] = { (gfloat) mark->push * direction[0], (gfloat) mark->push * direction[1], (gfloat) mark->push * direction[2] };
+
+		(void) lrg_destructible_component_fracture (LRG_DESTRUCTIBLE_COMPONENT (whole), point, push, NULL);
+	}
+}
+
 gboolean
 lrg_failure_component_strike (LrgFailureComponent *self,
                               const LrgLoad       *load,
@@ -2205,7 +2268,16 @@ lrg_failure_component_strike (LrgFailureComponent *self,
 		at[k] = frame[4 * k] * (point[0] - frame[12]) + frame[4 * k + 1] * (point[1] - frame[13]) + frame[4 * k + 2] * (point[2] - frame[14]);
 		way[k] = frame[4 * k] * direction[0] + frame[4 * k + 1] * direction[1] + frame[4 * k + 2] * direction[2];
 	}
-	return lrg_failure_sheet_strike (self->sheet, load, at, way, mark);
+	{
+		LrgFailureMark own;
+		gboolean       struck = lrg_failure_sheet_strike (self->sheet, load, at, way, &own);
+
+		if (struck && load->kind == LRG_LOAD_PROJECTILE)
+			hand_on (self, &own, point, direction);
+		if (mark != NULL)
+			*mark = own;
+		return struck;
+	}
 }
 
 guint

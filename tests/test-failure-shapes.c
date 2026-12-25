@@ -738,6 +738,148 @@ test_water (void)
 	g_assert_cmpfloat_with_epsilon (lrg_liquid_flow_get_volume (flow), volume, 0.02 * volume);
 }
 
+/* ------------------------------------------------------------------ */
+
+/* A wall of blocks of 5 cm: concrete, then planks behind it. */
+static void
+test_blocks (void)
+{
+	g_autoptr(LrgVoxelWorld)        world = lrg_voxel_world_new ();
+	LrgVoxelBlockRegistry          *registry = lrg_voxel_world_get_registry (world);
+	const guint16                   stone = lrg_voxel_block_registry_add (registry, "stone", NULL);
+	const guint16                   planks = lrg_voxel_block_registry_add (registry, "planks", NULL);
+	g_autoptr(LrgVoxelDestructible) wall = NULL;
+	g_autoptr(LrgFailureVoxels)     hits = NULL;
+	g_autoptr(GError)               error = NULL;
+	const gdouble                   at[3] = { 0.525, 0.525, 1.0 };
+	const gdouble                   way[3] = { 0.0, 0.0, -1.0 };
+	gdouble                         out[3];
+	gdouble                         damage;
+	LrgFailureMark                  mark;
+	LrgLoad                         load;
+	gint                            x;
+	gint                            y;
+	guint                           shots;
+
+	lrg_voxel_world_set_voxel_size (world, 0.05f);
+	for (y = 0; y < 21; y++)
+		for (x = 0; x < 21; x++)
+		{
+			lrg_voxel_world_set_voxel (world, x, y, 2, stone);
+			lrg_voxel_world_set_voxel (world, x, y, 0, planks);
+		}
+	wall = lrg_voxel_destructible_new ("wall", world, NULL);
+	hits = lrg_failure_voxels_new (wall);
+	g_assert_true (lrg_failure_voxels_set_block (hits, stone, "concrete", &error));
+	g_assert_no_error (error);
+	g_assert_true (lrg_failure_voxels_set_block (hits, planks, "pine", &error));
+	g_assert_false (lrg_failure_voxels_set_block (hits, planks, "no such thing", &error));
+	g_clear_error (&error);
+	/* a pistol bullet stays in 5 cm of concrete and takes a part of a block along */
+	bullet (&load, 360.0);
+	g_assert_true (lrg_failure_voxels_strike (hits, &load, NULL, at, way, &mark, out));
+	g_assert_false (mark.through);
+	damage = lrg_voxel_destructible_get_damage (wall, 10, 10, 2) / lrg_voxel_destructible_get_health (wall, 10, 10, 2);
+	g_test_message ("%.2f of the block is gone after one", damage);
+	g_assert_cmpfloat (damage, >, 0.03);
+	g_assert_cmpfloat (damage, <, 1.0);
+	for (shots = 1; shots < 60 && lrg_voxel_world_get_voxel (world, 10, 10, 2) != 0; shots++)
+		(void) lrg_failure_voxels_strike (hits, &load, NULL, at, way, &mark, out);
+	g_test_message ("and all of it after %u", shots);
+	g_assert_cmpuint (lrg_voxel_world_get_voxel (world, 10, 10, 2), ==, 0);
+	/* the next one goes through the opening and through the planks */
+	g_assert_true (lrg_failure_voxels_strike (hits, &load, NULL, at, way, &mark, out));
+	g_assert_true (mark.through);
+	g_assert_cmpfloat (mark.speed_out, >, 100.0);
+	g_assert_cmpfloat (mark.speed_out, <, 330.0);
+	g_assert_cmpfloat_with_epsilon (out[2], 0.0, 0.01);
+	g_assert_cmpfloat_with_epsilon (mark.energy_layer + mark.energy_projectile + mark.energy_pieces + mark.energy_out, mark.energy_in, 1e-6 * mark.energy_in);
+	/* a rifle goes through both */
+	{
+		const gdouble beside[3] = { 0.225, 0.225, 1.0 };
+
+		lrg_load_init_projectile (&load, LRG_LOAD_NOSE_POINTED, 0.042, 0.0127, 890.0, 1.9e9);
+		g_assert_true (lrg_failure_voxels_strike (hits, &load, NULL, beside, way, &mark, NULL));
+		g_assert_true (mark.through);
+	}
+	/* from a gun in a level: only when it is switched on */
+	{
+		g_autoptr(LrgWorld3D)         level = lrg_world3d_new ();
+		g_autoptr(LrgFailureSettings) off = lrg_failure_settings_new ();
+
+		lrg_failure_voxels_join (hits, level);
+		lrg_failure_voxels_join (hits, NULL);
+		lrg_failure_voxels_join (hits, level);
+		load.seed = 4;
+		damage = lrg_voxel_destructible_get_damage (wall, 15, 15, 2);
+		{
+			const gdouble there[3] = { 0.775, 0.775, 1.0 };
+
+			g_assert_true (lrg_failure_voxels_strike (hits, &load, off, there, way, &mark, NULL));
+			g_assert_cmpfloat (lrg_voxel_destructible_get_damage (wall, 15, 15, 2), ==, damage);
+		}
+	}
+}
+
+/* What can dent dents as deep as the numbers say, and chunks lose what stayed in them. */
+static void
+test_others (void)
+{
+	g_autoptr(LrgWorld3D) world = lrg_world3d_new ();
+	const gfloat          a[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat          b[3] = { 3.0f, 0.0f, 0.0f };
+	const gfloat          sheet[3] = { 1.0f, 1.0f, 0.004f };
+	const gfloat          slab[3] = { 1.0f, 1.0f, 0.1f };
+	const gfloat          way[3] = { 0.0f, 0.0f, -1.0f };
+	const gfloat          at[3] = { 0.02f, 0.02f, 0.002f };
+	const gfloat          there[3] = { 3.02f, 0.02f, 0.05f };
+	LrgEntity3D          *door;
+	LrgEntity3D          *wall;
+	LrgFailureMark        mark;
+	LrgLoad               load;
+	LrgDeformableMesh    *dents;
+	LrgDestructibleMesh  *chunks;
+	guint                 i;
+
+	switch_on (world);
+	(void) lrg_world3d_ensure_physics (world);
+	door = put (world, "Door", LRG_PRIMITIVE_CUBE, a, sheet, "mild-steel");
+	wall = put (world, "Wall", LRG_PRIMITIVE_CUBE, b, slab, "concrete");
+	{
+		g_autoptr(LrgDeformableComponent)       deformable = lrg_deformable_component_new ();
+		g_autoptr(LrgDestructibleMeshComponent) destructible = lrg_destructible_mesh_component_new ();
+
+		g_object_set (deformable, "subdivisions", 40u, NULL);
+		lrg_entity3d_add_component (door, LRG_COMPONENT (deformable));
+		lrg_entity3d_add_component (wall, LRG_COMPONENT (destructible));
+		run (world, 3);
+		dents = lrg_deformable_component_get_deformable (deformable);
+		chunks = lrg_destructible_mesh_component_get_destructible (destructible);
+	}
+	g_assert_nonnull (dents);
+	g_assert_nonnull (chunks);
+	bullet (&load, 360.0);
+	g_assert_true (lrg_failure_component_strike (panel_of (door), &load, at, way, &mark));
+	g_assert_false (mark.through);
+	g_assert_cmpfloat (mark.dent_depth, >, 0.0005);
+	g_test_message ("a dent of %.2f mm, %.2f in the mesh", 1e3 * mark.dent_depth, 1e3 * lrg_deformable_mesh_get_max_displacement (dents));
+	g_assert_cmpfloat (lrg_deformable_mesh_get_max_displacement (dents), >, 0.3 * mark.dent_depth);
+	g_assert_cmpfloat (lrg_deformable_mesh_get_max_displacement (dents), <=, 1.001 * mark.dent_depth);
+	/* a rifle takes the wall down, chunk by chunk */
+	g_assert_cmpint (lrg_destructible_get_state (LRG_DESTRUCTIBLE (chunks)), ==, LRG_DESTRUCTIBLE_STATE_INTACT);
+	for (i = 0; i < 400 && lrg_destructible_get_state (LRG_DESTRUCTIBLE (chunks)) == LRG_DESTRUCTIBLE_STATE_INTACT; i++)
+	{
+		const gfloat place[3] = { there[0] + 0.03f * (gfloat) (i % 5u), there[1] + 0.03f * (gfloat) (i / 5u % 5u), there[2] };
+
+		lrg_load_init_projectile (&load, LRG_LOAD_NOSE_POINTED, 0.042, 0.0127, 890.0, 1.9e9);
+		load.seed = i;
+		(void) lrg_failure_component_strike (panel_of (wall), &load, place, way, &mark);
+	}
+	g_test_message ("a chunk fell after %u of .50", i);
+	g_assert_cmpint (lrg_destructible_get_state (LRG_DESTRUCTIBLE (chunks)), !=, LRG_DESTRUCTIBLE_STATE_INTACT);
+	run (world, 5);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -750,6 +892,8 @@ main (int   argc,
 	g_test_add_func ("/failure-shapes/shapes", test_shapes);
 	g_test_add_func ("/failure-shapes/things", test_things);
 	g_test_add_func ("/failure-shapes/lighter", test_lighter);
+	g_test_add_func ("/failure-shapes/blocks", test_blocks);
+	g_test_add_func ("/failure-shapes/others", test_others);
 	g_test_add_func ("/failure-shapes/sound", test_sound);
 	g_test_add_func ("/failure-shapes/gas", test_gas);
 	g_test_add_func ("/failure-shapes/smoke", test_smoke);
