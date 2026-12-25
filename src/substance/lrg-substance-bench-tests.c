@@ -875,7 +875,9 @@ test_drop (LrgSubstanceBench  *bench,
 		(void) lrg_dynamics_world_get_linear_velocity (world, round, v, NULL);
 		high = MAX (p[1] - BALL, 0.0);
 		g_array_append_val (of_ball, high);
-		lrg_substance_test_add_point (test, 0, i / 240.0, high);
+		/* the world goes on in steps of its own, 1/60 s as in a level: one point for each */
+		if (i == 0 || i == n || high != g_array_index (of_ball, gdouble, i - 1))
+			lrg_substance_test_add_point (test, 0, i / 240.0, high);
 		/* the first time it comes up */
 		if (v[1] > 0.0f && landed >= 0.0)
 			ball_rises = TRUE;
@@ -919,7 +921,7 @@ test_drop (LrgSubstanceBench  *bench,
 		safe = b > 900.0 ? HUGE_VAL : a < 1.1e-3 ? 0.0 : a;
 	}
 	for (i = 0; i <= n; i++)
-		if (!falls_apart || i / 240.0 <= landed)
+		if ((!falls_apart || i / 240.0 <= landed) && (i == 0 || i == n || g_array_index (heights, gdouble, i) != g_array_index (heights, gdouble, i - 1)))
 			lrg_substance_test_add_point (test, 1, i / 240.0, g_array_index (heights, gdouble, i));
 	lrg_substance_test_add_number (test, "bounces", ball_back, "m", "how high a ball of it, 5 cm wide, comes up again");
 	lrg_substance_test_add_number (test, "bounce", sqrt (ball_back / height), NULL, "speed of that ball after the blow by that before");

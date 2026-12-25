@@ -507,54 +507,49 @@ test_files (void)
 /* Every material through every test, thin and thick, cold and hot: each says something,
  * or says why not; no number is endless where a picture is drawn from it. */
 static void
-test_all (void)
+test_all (gconstpointer data)
 {
 	g_auto(GStrv)       names = lrg_substance_library_list (lrg_substance_library_get_default ());
 	g_auto(GStrv)       kinds = lrg_substance_test_list_kinds ();
-	static const gchar *const cases[][2] = { { "10 mm", "20 C" }, { "0.1 mm", "-200 C" }, { "1 m", "1500 C" } };
+	const gchar *const *with = data;
 	const guint         step = g_getenv ("LRG_TEST_MEMCHECK") != NULL ? 25 : 1;
-	guint               c;
 	guint               i;
 	guint               k;
 	guint               refused = 0;
+	g_autoptr(LrgSubstanceBench) bench = lrg_substance_bench_new ();
 
-	for (c = 0; c < G_N_ELEMENTS (cases); c++)
-	{
-		g_autoptr(LrgSubstanceBench) bench = lrg_substance_bench_new ();
+	set (bench, "thickness", with[1]);
+	set (bench, "temperature", with[2]);
+	for (i = 0; names[i] != NULL; i += MIN (step, g_strv_length (names) - i))
+		for (k = 0; kinds[k] != NULL; k++)
+		{
+			g_autoptr(GError)           error = NULL;
+			g_autoptr(LrgSubstanceTest) test = lrg_substance_bench_run (bench, kinds[k], get (names[i]), &error);
+			LrgSubstancePoint           low;
+			LrgSubstancePoint           high;
+			g_autofree gchar           *json = NULL;
 
-		set (bench, "thickness", cases[c][0]);
-		set (bench, "temperature", cases[c][1]);
-		for (i = 0; names[i] != NULL; i += MIN (step, g_strv_length (names) - i))
-			for (k = 0; kinds[k] != NULL; k++)
+			if (test == NULL)
 			{
-				g_autoptr(GError)           error = NULL;
-				g_autoptr(LrgSubstanceTest) test = lrg_substance_bench_run (bench, kinds[k], get (names[i]), &error);
-				LrgSubstancePoint           low;
-				LrgSubstancePoint           high;
-				g_autofree gchar           *json = NULL;
-
-				if (test == NULL)
+				g_assert_nonnull (error);
+				g_assert_nonnull (strstr (error->message, " "));
+				if (*with[0] == 'u')
 				{
-					g_assert_nonnull (error);
-					g_assert_nonnull (strstr (error->message, " "));
-					if (c == 0)
-					{
-						g_test_message ("%s of %s: %s", kinds[k], names[i], error->message);
-						refused++;
-					}
-					continue;
+					g_test_message ("%s of %s: %s", kinds[k], names[i], error->message);
+					refused++;
 				}
-				g_assert_true (lrg_substance_test_get_bounds (test, &low, &high));
-				if (strstr (lrg_substance_test_get_sentence (test), "not known") != NULL)
-					g_error ("%s of %s: %s", kinds[k], names[i], lrg_substance_test_get_sentence (test));
-				g_assert_true (isfinite (high.x - low.x) && high.x > low.x && high.y > low.y);
-				g_assert_null (strstr (lrg_substance_test_get_sentence (test), "nan"));
-				g_assert_null (strstr (lrg_substance_test_get_sentence (test), "(null)"));
-				json = lrg_substance_test_to_json (test, 20);
-				g_assert_null (strstr (json, "nan"));
-				g_assert_null (strstr (json, ": inf"));
+				continue;
 			}
-	}
+			g_assert_true (lrg_substance_test_get_bounds (test, &low, &high));
+			if (strstr (lrg_substance_test_get_sentence (test), "not known") != NULL)
+				g_error ("%s of %s: %s", kinds[k], names[i], lrg_substance_test_get_sentence (test));
+			g_assert_true (isfinite (high.x - low.x) && high.x > low.x && high.y > low.y);
+			g_assert_null (strstr (lrg_substance_test_get_sentence (test), "nan"));
+			g_assert_null (strstr (lrg_substance_test_get_sentence (test), "(null)"));
+			json = lrg_substance_test_to_json (test, 20);
+			g_assert_null (strstr (json, "nan"));
+			g_assert_null (strstr (json, ": inf"));
+		}
 	/* as they are usually tested hardly anything is refused */
 	g_test_message ("%u refused", refused);
 	g_assert_cmpuint (refused, <, 30);
@@ -564,6 +559,9 @@ int
 main (int    argc,
       char **argv)
 {
+	static const gchar *const cases[][3] = { { "usual", "10 mm", "20 C" }, { "thin", "0.1 mm", "-200 C" }, { "thick", "1 m", "1500 C" } };
+	guint                     i;
+
 	g_test_init (&argc, &argv, NULL);
 	g_test_add_func ("/substance-bench/machine", test_machine);
 	g_test_add_func ("/substance-bench/bend", test_bend);
@@ -574,6 +572,12 @@ main (int    argc,
 	g_test_add_func ("/substance-bench/measured", test_measured);
 	g_test_add_func ("/substance-bench/edit", test_edit);
 	g_test_add_func ("/substance-bench/files", test_files);
-	g_test_add_func ("/substance-bench/all", test_all);
+	/* every material in every test */
+	for (i = 0; i < G_N_ELEMENTS (cases); i++)
+	{
+		g_autofree gchar *path = g_strconcat ("/substance-bench/all/", cases[i][0], NULL);
+
+		g_test_add_data_func (path, cases[i], test_all);
+	}
 	return g_test_run ();
 }

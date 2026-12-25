@@ -188,6 +188,7 @@ test_heat (LrgSubstanceBench  *bench,
 	gdouble                      least = HUGE_VAL;
 	gdouble                      cold;
 	gdouble                      molten = 0.0;
+	gdouble                      deep;
 	gboolean                     burnt = FALSE;
 	guint                        i;
 	guint                        k;
@@ -240,7 +241,8 @@ test_heat (LrgSubstanceBench  *bench,
 		most = MAX (most, middle);
 		least = MIN (least, isfinite (bears) ? bears : HUGE_VAL);
 		lrg_substance_test_add_point (test, 0, time, middle);
-		lrg_substance_test_add_point (test, 1, time, bears);
+		if (isfinite (bears))
+			lrg_substance_test_add_point (test, 1, time, bears);
 		charred = 0.5 * MAX (whole - sound, 0.0);
 		/* red from 500 C on, white at 1300 */
 		glow = CLAMP ((lrg_heating_get_face_temperature (heating, 0) - 773.0) / 800.0, 0.0, 1.0);
@@ -264,12 +266,17 @@ test_heat (LrgSubstanceBench  *bench,
 	}
 	lrg_substance_test_add_number (test, "warmest", most, "K", "the warmest its middle gets");
 	lrg_substance_test_add_number (test, "bears-hot", isfinite (least) ? least : NAN, "%", "the least it bears meanwhile by that when cold");
-	lrg_substance_test_add_number (test, "charred", lrg_heating_get_char_depth (heating, 0), "m", "how deep it is charred on each face");
+	/* what has melted or burnt away is not charred, and no plate is deeper than its half */
+	deep = lrg_heating_get_char_depth (heating, 0);
+	deep = isfinite (deep) ? CLAMP (deep, 0.0, 0.5 * thickness) : 0.0;
+	if (molten > 0.01 && !burnt)
+		deep = 0.0;
+	lrg_substance_test_add_number (test, "charred", deep, "m", "how deep it is charred on each face");
 	lrg_substance_test_add_number (test, "molten", 100.0 * molten, "%", "the most of it that was liquid");
 	lrg_substance_test_add_number (test, "left", lrg_heating_get_sound_thickness (heating), "m", "thickness that is still sound afterwards");
 	t_most = _lrg_substance_say (most, "K");
 	t_least = _lrg_substance_say (isfinite (least) ? least : NAN, NULL);
-	t_char = _lrg_substance_say (lrg_heating_get_char_depth (heating, 0), "m");
+	t_char = _lrg_substance_say (deep, "m");
 	{
 		g_autoptr(GString) text = g_string_new (NULL);
 		const gdouble      left = lrg_heating_get_sound_thickness (heating);
@@ -282,13 +289,14 @@ test_heat (LrgSubstanceBench  *bench,
 			g_string_append (text, molten > 0.01 ? ", and it melts away" : ", and nothing sound is left");
 		else
 		{
-			if (lrg_heating_get_char_depth (heating, 0) > 1e-4)
+			if (deep > 1e-4)
 				g_string_append_printf (text, ", and chars it %s deep", t_char);
 			if (molten > 0.01)
 				g_string_append (text, ", and some of it melts");
 			if (cracked)
 				g_string_append (text, ", and the uneven warmth cracks it");
-			g_string_append_printf (text, "; at its weakest it bears %s %% of what it does cold", t_least);
+			if (isfinite (least))
+				g_string_append_printf (text, "; at its weakest it bears %s %% of what it does cold", t_least);
 		}
 		g_string_append_c (text, '.');
 		lrg_substance_test_set_sentence (test, text->str, left > 0.98 * thickness && !cracked && molten < 0.01);

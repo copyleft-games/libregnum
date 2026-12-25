@@ -565,14 +565,17 @@ show_list (LrgEditorBenchPanel *self)
 		lrg_table_select (self->list, (guint) at);
 		lrg_table_scroll_to (self->list, (guint) at, FALSE);
 	}
+	else if (all_there->len > 0)
+		lrg_table_scroll_to (self->list, 0, FALSE);
 	self->syncing = FALSE;
 }
 
 static void
-on_search (LrgTextInput        *input,
-           const gchar         *text,
-           LrgEditorBenchPanel *self)
+on_search (LrgTextInput *input,
+           gpointer      user_data)
 {
+	LrgEditorBenchPanel *self = user_data;
+
 	if (!self->syncing)
 		self->stale_list = TRUE;
 }
@@ -1707,7 +1710,6 @@ write_held (LrgEditorBenchPanel *self)
 
 static void
 on_slider (LrgSlider *slider,
-           gdouble    fraction,
            gpointer   user_data)
 {
 	LrgEditorBenchPanel        *self = user_data;
@@ -1716,6 +1718,7 @@ on_slider (LrgSlider *slider,
 	g_autofree gchar           *text = NULL;
 	gdouble                     low;
 	gdouble                     high;
+	gdouble                     fraction;
 	gboolean                    logs;
 	gdouble                     value;
 
@@ -3129,6 +3132,8 @@ lrg_editor_bench_panel_make_like (LrgEditorBenchPanel  *self,
 	path = editor_bench_make (editor_of (self), self->project, title != NULL ? title : "", like, &name, error);
 	if (path == NULL)
 		return NULL;
+	/* a search for the old one would hide the new one */
+	set_text (self->search, "");
 	/* it goes first, what it is like beside it: that is what one wants to see */
 	{
 		const gchar *const both[3] = { name, like, NULL };

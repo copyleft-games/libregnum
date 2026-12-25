@@ -167,9 +167,25 @@ test_way (EditorAppFixture *f,
 
 	open_room (f);
 	bench = show_bench (f);
-	g_assert_true (lrg_editor_bench_panel_set_materials (bench, glass, &error));
+	g_assert_true (lrg_editor_bench_panel_set_materials (bench, (const gchar *const[]) { "oak", NULL }, &error));
 	g_assert_no_error (error);
 	efx_frames (f, 2);
+
+	/* looked for and clicked: the first line that is left */
+	efx_click_widget (f, efx_find (f, "bench-search"));
+	efx_type (f, "window");
+	efx_frames (f, 2);
+	{
+		gfloat x, y, w, h;
+
+		efx_rect_of (efx_find (f, "bench-list"), &x, &y, &w, &h);
+		efx_click (f, x + 0.4f * w, y + 54.0f);
+	}
+	efx_frames (f, 2);
+	names = lrg_editor_bench_panel_list_materials (bench);
+	g_assert_cmpuint (g_strv_length (names), ==, 1);
+	g_assert_cmpstr (names[0], ==, glass[0]);
+	g_clear_pointer (&names, g_strfreev);
 	undos = lrg_editor_get_undo_count (f->editor);
 
 	/* its name, Enter */
@@ -182,6 +198,8 @@ test_way (EditorAppFixture *f,
 	g_assert_cmpuint (lrg_editor_get_undo_count (f->editor), ==, undos + 1u);
 	names = lrg_editor_bench_panel_list_materials (bench);
 	g_assert_true (g_strv_contains ((const gchar *const *) names, "sea-glass"));
+	/* the search does not hide it */
+	g_assert_cmpstr (lrg_text_input_get_text (LRG_TEXT_INPUT (efx_find (f, "bench-search"))), ==, "");
 
 	/* a value */
 	g_assert_true (lrg_editor_bench_panel_set_value (bench, "roughness-depth", "40 um", "guess", &error));
