@@ -89,6 +89,16 @@ runs the tests that have some.  Do not edit between the two marks.
 | Room fire of 158 kW, door of 0.74 m: upper air over the outside | Steckler 1982, NBSIR 82-2520 | 207 | 217.9 | +11 | 32 | K |
 | Room fire of 62.9 kW, door of 0.24 m: air through the door | Steckler 1982, NBSIR 82-2520 | 0.251 | 0.2448 | -0.0062 | 0.03 | kg/s |
 | Room fire of 62.9 kW, door of 0.24 m: upper air over the outside | Steckler 1982, NBSIR 82-2520 | 164 | 214.9 | +51 | 97 | K |
+| stiffness of 3-ply along its faces | classical lamination theory by hand | 7.485 | 7.485 | +0 | 0.001 | GPa |
+| 3-ply across, by that along | classical lamination theory by hand | 0.5251 | 0.5251 | +0 | 0.0001 |  |
+| stiffness of 3-ply when bent along | faces 26/27 of h3 | 10.63 | 10.63 | +0 | 0.001 | GPa |
+| T300/5208 [0/90]s | Tsai and Hahn (1980): Q 181.8, 10.34, 2.897 | 95.98 | 95.99 | +0.0087 | 0.05 | GPa |
+| its shear stiffness | that of one ply | 7.17 | 7.17 | +0 | 0.01 | GPa |
+| heat through an insulated wall | ISO 6946: resistances in series | 0.2711 | 0.2711 | +0 | 1e-06 | W/(m2 K) |
+| a slab of 200 mm with 12 mm bars each 150 mm | As fy (d - a/2), Eurocode 2 | 61.72 | 64.28 | +2.6 | 5 | kN m |
+| it cracks at | fct b h2 / 6, with the bars | 20.11 | 20.29 | +0.18 | 1.6 | kN m |
+| glass fibre in epoxy, along | rule of mixtures | 41.37 | 41.37 | +0 | 1e-06 | GPa |
+| and across | Halpin and Tsai (1969) by hand | 13.08 | 13.09 | +0.0003 | 0.001 | GPa |
 
 ** Sound
 :PROPERTIES:
@@ -188,6 +198,7 @@ runs the tests that have some.  Do not edit between the two marks.
 | Rumble of 15 m/s in a microphone, 63 Hz | van den Berg 2006 | 88.27 | 87.78 | -0.49 | 2 | dB |
 | Rumble of 15 m/s in a microphone, 200 Hz | van den Berg 2006 | 77.07 | 77.38 | +0.32 | 2 | dB |
 | Rumble of 15 m/s in a microphone, 630 Hz | van den Berg 2006 | 64.07 | 64.43 | +0.37 | 2 | dB |
+| lowest note of a steel plate 1 x 0.8 m, 2 mm | Leissa (1969), held at its edges | 12.6 | 12.6 | +0 | 0.01 | Hz |
 
 ** Wind
 :PROPERTIES:
@@ -779,6 +790,134 @@ runs the tests that have some.  Do not edit between the two marks.
 | How fast one cools in water of 15 degrees | Hayward and others 1975 | 1.65 | 1.567 | -0.083 | 0.45 | K an hour |
 | Nitrogen in a tissue after its half-time at 30 m | Haldane 1908, half way | 194.3 | 194.3 | +0 | 0.1 | kPa |
 
+** Grain
+:PROPERTIES:
+:CUSTOM_ID: checks-grain
+:END:
+
+| What | Source | Expected | Measured | Error | Allowed | Unit |
+|-+-+-+-+-+-+-|
+| strength at 45 degrees of 50 and 5 MPa | Hankinson (1921), by hand | 9.091 | 9.091 | +0 | 1e-06 | MPa |
+| stiffness of T300/5208 at 45 degrees | Tsai and Hahn (1980), eq. 2.24 by hand | 16.74 | 16.74 | +0 | 0.001 | GPa |
+| strength of T300/5208 at 30 degrees | Tsai and Hill, off axis by hand | 112 | 112 | +0 | 0.001 | MPa |
+| a square metre of a door of oak and wool | sum of its layers | 7.856 | 7.856 | +0 | 1e-09 | kg |
+| and how stiff a metre of it is | E (h3 - c3) / 12, the wool counts nothing | 32.01 | 32.01 | +0.0003 | 0.96 | kN m2 |
+| a leaf of 0.8 x 2 m weighs | its square metres | 12.57 | 12.57 | +0 | 0.01 | kg |
+
+** Bending
+:PROPERTIES:
+:CUSTOM_ID: checks-bending
+:END:
+
+| What | Source | Expected | Measured | Error | Allowed | Unit |
+|-+-+-+-+-+-+-|
+| stiffness of 50 x 20 mm steel | b h3 / 12 | 7000 | 7000 | +0 | 7 | N m2 |
+| 50 x 20 mm steel begins to yield | s b h2 / 6 | 783.3 | 783.3 | +0 | 0.78 | N m |
+| 50 x 20 mm steel yields right through | s b h2 / 4 | 1175 | 1178 | +3.4 | 24 | N m |
+| moment at four times the yield curvature | 1.5 M (1 - 1/48) | 1151 | 1149 | -1.3 | 12 | N m |
+| what stays when it is let go | elastic springback | 0.2833 | 0.2832 | -9.7e-05 | 0.0045 | 1/m |
+| a pane of 4 mm, 1 m wide, breaks | 45 MPa b h2 / 6 | 120 | 119.7 | -0.26 | 2.4 | N m |
+
+** Joints
+:PROPERTIES:
+:CUSTOM_ID: checks-joints
+:END:
+
+| What | Source | Expected | Measured | Error | Allowed | Unit |
+|-+-+-+-+-+-+-|
+| a nail of 3.1 mm pulled out of 50 mm of pine | Wood Handbook (2010), eq. 8-1 | 959 | 959 | +0 | 1 | N |
+| a bolt M16 between a steel plate and glulam | Swedish Wood (2022), example 4.3 | 12.9 | 12.88 | -0.02 | 0.1 | kN |
+| a bolt M12 of 8.8 is cut | Eurocode 3, table 3.4: 0.6 fub As | 40.46 | 40.43 | -0.033 | 0.3 | kN |
+| and is torn | Eurocode 3, table 3.4: 0.9 fub As | 60.7 | 60.65 | -0.049 | 0.5 | kN |
+| and tears a sheet of 2 mm | Eurocode 3, table 3.4: 2.5 fu d t | 21.6 | 21.6 | +0 | 1e-06 | kN |
+| a rivet of 10 mm is cut | Eurocode 3, table 3.4: 0.6 fur A0 | 18.85 | 18.85 | +0 | 0.05 | kN |
+| a fillet weld a 4 of 100 mm, S235, along | Eurocode 3-1-8, 4.5.3.3: fu / (root 3 beta) | 103.9 | 103.9 | +0 | 1e-06 | kN |
+| across by along | 4.5.3.2: root (3/2) | 1.225 | 1.225 | +0 | 1e-06 |  |
+| a glued lap of 25 mm: mean by peak stress | Volkersen (1938) | 0.4321 | 0.4321 | +0 | 1e-06 |  |
+| a bed joint under 0.5 MPa slides at | Eurocode 6, 3.6.2: 0.2 + 0.4 x 0.5 | 0.4 | 0.4 | +0 | 1e-09 | MPa |
+| ice on something slick at -10 C | Meuler et al. (2010) | 179.3 | 179.3 | +0 | 0.01 | kPa |
+| a seam of 400 stitches a metre, 0.1 m | Coats, lockstitch: stitches x thread x 1.5 | 4665 | 4665 | +0 | 0.01 | N |
+| the worst of four bolts, loaded off their middle | elastic method, by hand | 0.3696 | 0.3686 | -0.00094 | 0.01 |  |
+| a nailed joint at three quarters of its strength | Gerhards (1977): 6.3 % a decade | 6.445 | 6.445 | +4e-05 | 0.02 | log10 s |
+| three loose planks of 28 mm over 2.4 m sag by | 5 q l4 / 384 (3 E I) | 9.87 | 9.87 | +0 | 0.01 | mm |
+| glued | a ninth of that | 1.097 | 1.096 | -0.0006 | 0.02 | mm |
+| planks held by springs | Eurocode 5, annex B (Moehler) | 3.714 | 3.697 | -0.017 | 0.074 | mm |
+| three loose planks break under | 4 x 3 s b h2 / 6 l | 542.4 | 569 | +27 | 45 | kg |
+| a shelf of 20 kg on four nails uses | m g / strength | 0.04353 | 0.04349 | -3.6e-05 | 0.00087 |  |
+| five nails in a row at 10 d by five at 14 d | Eurocode 5, table 8.1: 5^0.85 / 5 | 0.7855 | 0.7855 | +0 | 1e-06 |  |
+| a beam of 45 x 200 mm splits at a bolt 80 mm from its edge | Eurocode 5, 8.4: 14 b root (h' / (1 - h'/h)) | 7.275 | 7.275 | +0 | 1e-06 | kN |
+| white glue in wet oak by that in dry | EN 204, class D3: 2 by 10 MPa | 0.2 | 0.2 | +0 | 0.03 |  |
+| nails sideways in wet pine by those in dry | Wood Handbook (2010), page 8-8: a quarter less; the law is set by it | 0.75 | 0.7718 | +0.022 | 0.08 |  |
+| nails pulled out of pine that was wet and has dried | Wood Handbook (2010), page 8-3: as low as 25 % | 0.25 | 0.25 | +0 | 0.001 |  |
+| nails pulled apart in 10 ms by in an hour | Gerhards (1977): 1 + 0.063 log10 (time) | 1.293 | 1.248 | -0.045 | 0.05 |  |
+| a block of 40 kg at 1.5 m/s bends the four nails that hold it by | (m v2 / 2 - F2 / 2 k) / F | 8.114 | 8.114 | -2e-05 | 0.2 | mm |
+| and they have taken | its energy less what they give back | 40.93 | 40.93 | +0 | 0.5 | J |
+| at 4 m/s it tears them off and flies on with | what they did not take | 3.495 | 3.492 | -0.0034 | 0.06 | m/s |
+| five hangers of four screws use | m g / strength | 0.35 | 0.35 | +0 | 0.03 |  |
+
+** Straps
+:PROPERTIES:
+:CUSTOM_ID: checks-straps
+:END:
+
+| What | Source | Expected | Measured | Error | Allowed | Unit |
+|-+-+-+-+-+-+-|
+| webbing stretched by 2 % | E A times strain | 6.16 | 6.16 | +0 | 0.001 | kN |
+| a cable of 100.2 m over 100 m pulls with | elastic catenary (Irvine 1981), solved apart | 10.62 | 10.65 | +0.027 | 0.053 | kN |
+| webbing stretched by 2.5 %, as it moves | E A times strain | 7.7 | 7.7 | +0 | 0.02 | kN |
+| it sags by | m g l2 / 8 T | 0.04414 | 0.04425 | +0.00011 | 0.005 | mm |
+| the note it has under 7.7 kN | root (T / m) / 2 l | 82.3 | 82.3 | +0 | 0.2 | Hz |
+| webbing under 6.2 kN swings with | root (T / m) / 2 l | 73.98 | 74.65 | +0.67 | 1 | Hz |
+| webbing pulled slowly tears at | its strength | 30.8 | 31.69 | +0.89 | 0.92 | kN |
+| with 45 % of its strands cut | the rest of its strands | 0.5469 | 0.5565 | +0.0096 | 0.02 |  |
+| threads left when a bundle bears most | Daniels (1945), Weibull 5: exp (-1/5) | 0.8187 | 0.8281 | +0.0094 | 0.06 |  |
+| speed of a torn end | elastic wave: T / root (E A m) | 64.03 | 66.31 | +2.3 | 3.2 | m/s |
+| energy 0.4 ms after it | none is made or lost, but for the torn segment | 265.6 | 263.2 | -2.5 | 8.3 | J |
+| a crate of 2 t in a burn of 3 g, on four | m a / 4 cos | 16.46 | 16.46 | +0.003 | 0.49 | kN |
+| way of a rope over a drum of 0.3 m | two tangents and an arc | 1.186 | 1.185 | -0.0008 | 0.006 | m |
+
+** Change
+:PROPERTIES:
+:CUSTOM_ID: checks-change
+:END:
+
+| What | Source | Expected | Measured | Error | Allowed | Unit |
+|-+-+-+-+-+-+-|
+| middle of a plate of 40 mm after 400 s, Bi 1 | Fourier's series (Heisler 1947) | 343 | 342.9 | -0.015 | 0.5 | K |
+| a wet rag in a wind of 30 C and 40 % | wet bulb, psychrometric chart (ASHRAE) | 293.2 | 293.5 | +0.26 | 0.5 | K |
+| it loses in ten minutes | h (Ta - Twb) / L | 0.3186 | 0.3021 | -0.016 | 0.03 | kg/kg |
+| bread that is baked and burnt, with vapour and gas | mass is kept | 1.7 | 1.7 | +0 | 1e-09 | kg |
+| steel at 1200 F has begun to change after 5 s | NBS Monograph 18, figure 8 | 0.01 | 0.01 | +1.8e-06 | 0.004 |  |
+| and is done after 30 s | NBS Monograph 18, figure 8 | 0.99 | 0.9888 | -0.0012 | 0.01 |  |
+| martensite in steel quenched to 20 C | Koistinen and Marburger (1959), Ms 430 F | 0.8906 | 0.8906 | -1.3e-05 | 0.005 |  |
+| steel tempered for an hour at 478 K: 61 HRC | NBS Monograph 18, figure 15; ASTM E140 | 720 | 707.6 | -12 | 36 | HV |
+| steel tempered for an hour at 700 K: 45 HRC | NBS Monograph 18, figure 15; ASTM E140 | 446 | 447.1 | +1.1 | 22 | HV |
+| steel tempered for an hour at 922 K: 25 HRC | NBS Monograph 18, figure 15; ASTM E140 | 266 | 266.1 | +0.12 | 13 | HV |
+| tempering at 550 K for as long as counts for an hour at 600 K | Hollomon and Jaffe (1945) | 12 | 12 | +0 | 0.01 | 1000 K |
+| slowest quench of it without pearlite | Callister (1997), princeton.edu/~maelabs/hpt/materials/mater_50.htm: 140 | 140 | 105.8 | -34 | 70 | K/s |
+| strength of concrete after 7 days at 23 C, by that in the end | Carino (1984): k (t - t0) / (1 + k (t - t0)) | 0.6294 | 0.6259 | -0.0035 | 0.005 |  |
+| the same age at 40 C | ASTM C1074, 40 kJ/mol: 2.42 times as fast | 0.6294 | 0.6259 | -0.0035 | 0.005 |  |
+| starch in dough after 2 min at 75 C | Zanoni et al. (1995): 2.8e18 / s, 138 kJ/mol | 0.485 | 0.4842 | -0.00079 | 0.005 |  |
+| a sheet of ice of 2 mm in water of 20 C melts for | its heat of melting by the heat that comes | 306.3 | 313.1 | +6.8 | 15 | s |
+| iron from ore with charcoal | Fe2O3 + 3/2 C, 85 % of it | 0.5342 | 0.53 | -0.0042 | 0.006 | kg/kg |
+| steam of a loaf in a closed kitchen of 48 m3 | what it lost | 0.4804 | 0.4803 | -6e-06 | 0.048 | kg |
+| a litre of baked bread, by its weight | white pan bread 4.0 cm3/g (Food Sci. Technol. Res. 23, 181), 3 to 4 (American Society of Baking) | 4 | 4.536 | +0.54 | 0.8 | cm3/g |
+| 10 mm of wet concrete at 0 C freeze in a wind of -20 C after | heat of freezing by what the wind takes | 751.5 | 754 | +2.5 | 23 | s |
+| concrete that froze on its first night by that which did not | PCA: up to half is lost | 0.5 | 0.4997 | -0.00032 | 0.03 |  |
+
+** Loose
+:PROPERTIES:
+:CUSTOM_ID: checks-loose
+:END:
+
+| What | Source | Expected | Measured | Error | Allowed | Unit |
+|-+-+-+-+-+-+-|
+| a tonne of dry sand poured on a spot stands | a cone of 35 degrees: (3 m tan2 / (pi rho))^1/3 | 0.6702 | 0.6985 | +0.028 | 0.04 | m |
+| and is steep | engineeringtoolbox.com, dumping angles, dry sand: 35 | 35 | 36.76 | +1.8 | 2.5 | degrees |
+| what it weighs | what was poured | 1000 | 1000 | +0 | 1e-06 | kg |
+| a cut in damp sand stands | Rankine: 4 c / (rho g) tan (45 + phi/2) | 0.5625 | 0.5625 | +0 | 1e-06 | m |
+| dry sand bears a foot of 10 x 30 cm with | Terzaghi's sum, factors of Reissner (1924) and Meyerhof (1963) | 31.81 | 31.81 | +0 | 1e-06 | kPa |
+
 ** Weight
 :PROPERTIES:
 :CUSTOM_ID: checks-weight
@@ -817,7 +956,7 @@ runs the tests that have some.  Do not edit between the two marks.
 | Water 1.0 m deep swings in a tank of 1 m | Lamb: w2 = g q tanh (q h) | 0.8817 | 0.8819 | +0.00015 | 0.018 | Hz |
 | Water 0.6 m deep swings in a tank of 3 m | Lamb: w2 = g q tanh (q h) | 0.3806 | 0.3805 | -8.5e-05 | 0.0076 | Hz |
 | Water in a tank that stands on a slope of 10 degrees | trapezium: b2 tan a / (12 h) | 29.39 | 29.14 | -0.24 | 0.6 | mm |
-| Momentum of a tumbling tank with water, after 10 s | as before | 809.7 | 809.7 | +0 | 1 | kg m/s |
+| Momentum of a tumbling tank with water, after 10 s | as before | 809.7 | 809.7 | +0.001 | 1 | kg m/s |
 | The same with sand | as before | 1192 | 1192 | +0 | 1 | kg m/s |
 | Slowest blow of a steel ball that marks mild steel | Hertz: work to first yield | 0.1168 | 0.1168 | +2e-06 | 0.001 | m/s |
 | What comes back at a hundred times that speed | Thornton 1997: 1.185 (Vy / V)^1/4 | 0.3747 | 0.3743 | -0.00043 | 0.01 | 1 |
