@@ -131,7 +131,7 @@ First tests that people can judge: one bullet, five materials, three thicknesses
 :PROPERTIES:
 :CUSTOM_ID: materials-status
 :END:
-As of 2026-12-25, all tracks joined on master 0.36.1 (=materials/whole=).
+As of 2026-12-25, all tracks joined on master 0.36.2 (=epic/materials=). What is measured below was held against 0.36.1.
 
 | Phase | State |
 |-------+-------|
@@ -151,7 +151,7 @@ As of 2026-12-25, all tracks joined on master 0.36.1 (=materials/whole=).
 :CUSTOM_ID: materials-off
 :END:
 Held against a build of master 0.36.1, x86-64, the same compiler:
-- *The tests of master*: its own 513 test programs, as built against it, run with the library of this branch: 9133 cases pass, and the one that does not (=test-video-player=) does not on master either.
+- *The tests of master*: its own 513 test programs, as built against it, run with the library of this branch: 9133 cases pass, and the one that does not (=test-video-player=) is only for a build with =FFMPEG=1=: in a build without, the same 13 of its 19 cases fail with either library.
 - *Pictures*: 21 examples of master, frame 40, drawn in software with either library: the same to the last bit, but for seven that show a clock or a frame rate and are not the same twice on master.
 - *Bits*: =tests/test-weight-off.c= and =tests/test-house.c= hold stacks, slopes, hinges, floats, a vehicle, a shot, sounds and the air of a room against sums from before there were materials, also when all things say what they are made of.
 - *Cost*: a level with 500 bodies takes 0.6 % more instructions a frame, which cannot be told from noise in time (1.52 to 1.59 ms for both); to start and load it 0.4 % more; 59 kB more of heap and 1.2 MB more of the library in memory. The editor opens its window's panels in 38 ms where master takes 56.
