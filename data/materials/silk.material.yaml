@@ -9,6 +9,9 @@ friction: 0.22
 friction-at-rest: 0.25
 heat-capacity: 1380 J/(kg K)
 water-capacity: 1.2
+bound-water: 0.11
+rot-rate: 1.5 1/year
+rot-delay: 30 day
 color: "#efe6d2"
 sources:
   "pmc.ncbi.nlm.nih.gov/articles/PMC6947416, table of silks and other fibres, cocoon silk of B. mori": strain-at-break
@@ -18,3 +21,5 @@ sources:
   "guess: cocoon silk has 600 MPa; half of the threads lie along, and a cloth has half of what they bear; weaker when wet": tensile-strength
   guess: color
   "guess: some nine tenths of what it is at rest": friction
+  "guess: the usual moisture regain of the trade; the table of ASTM D1909 was not to be had": bound-water
+  "guess: as wool": rot-rate, rot-delay

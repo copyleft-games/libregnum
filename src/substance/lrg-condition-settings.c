@@ -56,7 +56,7 @@ static const struct
 	NUMBER ("washing-speed", washing_speed, 0.0, 1e6, 1.0, "How much rain washes off, times life"),
 	NUMBER ("warming-speed", warming_speed, 0.0, 1e6, 1.0, "Times as fast as in life"),
 	NUMBER ("rust-speed", rust_speed, 0.0, 1e6, 1.0, "Times as fast as in life"),
-	NUMBER ("rust-creep", rust_creep, 0.0, 1e4, 60.0, "How far rust goes under paint, by what the bare spot beside it lost"),
+	NUMBER ("rust-creep", rust_creep, 0.0, 1e4, 12.0, "How far rust goes under paint in a year, by what bare metal there loses in its first; 4 with a primer of zinc"),
 	NUMBER ("rust-streaks", rust_streaks, 0.0, 1.0, 0.3, "Share of new rust that rain takes along"),
 	NUMBER ("streak-length", streak_length, 0.001, 100.0, 0.35, "Way down on which two thirds of that stay (m)"),
 	NUMBER ("pixel", pixel, 1e-6, 1.0, 1e-3, "Angle that nobody sees two things in (rad)"),

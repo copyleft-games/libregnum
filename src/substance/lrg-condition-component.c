@@ -19,6 +19,9 @@
 #include "../world3d/lrg-entity3d.h"
 #include "../world3d/lrg-world3d.h"
 #include "lrg-condition-component-private.h"
+#include "lrg-ageing-join.h"
+#include "lrg-ageing-private.h"
+#include "lrg-condition-component.h"
 #include "lrg-condition-private.h"
 #include "lrg-substance-parts.h"
 
@@ -439,6 +442,7 @@ struct _LrgConditionComponent
 	LrgConditionSettings *mine;     /* what the parts said then */
 	LrgConditionSurface  *surface;  /* made once */
 	gfloat             at[16];     /* where it was told to be */
+	gdouble            aged[3];    /* corrosion, its power and creep as an ageing3d has them; the first below 0: none */
 };
 
 G_DEFINE_FINAL_TYPE (LrgConditionComponent, lrg_condition_component, LRG_TYPE_COMPONENT)
@@ -521,7 +525,7 @@ join (LrgConditionComponent *self,
 		return;
 	}
 	/* somebody said something, but not of this one */
-	if (self->store != NULL && _lrg_condition_settings_equal (mine, self->mine))
+	if (self->store != NULL && self->mine != NULL && _lrg_condition_settings_equal (mine, self->mine))
 		return;
 	g_set_object (&self->mine, mine);
 	if (self->store == NULL)
@@ -540,10 +544,44 @@ join (LrgConditionComponent *self,
 	thing.shelter = self->shelter;
 	thing.born = self->born;
 	(void) lrg_condition_traits_init (&thing.traits, NULL, self->material, self->thickness);
+	if (self->aged[0] >= 0.0)
+	{
+		thing.traits.corrosion = self->aged[0];
+		thing.traits.corrosion_power = self->aged[1];
+		thing.traits.creep = self->aged[2];
+	}
 	lrg_entity3d_get_world_matrix (entity, self->at);
 	memcpy (thing.position, self->at + 12, sizeof thing.position);
 	lrg_condition_store_add (self->store, self->id, &thing);
 	lrg_condition_store_set_pose (self->store, self->id, self->at, 1, NULL);
+}
+
+void
+_lrg_condition_component_age (LrgConditionComponent *self,
+                              LrgAgeing             *ageing,
+                              gdouble                pace)
+{
+	LrgConditionTraits traits;
+	gdouble            now[3];
+	gboolean           other = self->aged[0] < 0.0;
+	guint              i;
+
+	(void) lrg_condition_traits_init (&traits, NULL, self->material, self->thickness);
+	lrg_ageing_fill_traits (ageing, &traits, NULL, 0.0, 0.0);
+	/* its rust goes with a power of time, and the creep evenly */
+	pace = CLAMP (pace, 0.0, 1e12);
+	now[0] = traits.corrosion * pow (pace, traits.corrosion_power);
+	now[1] = traits.corrosion_power;
+	now[2] = pace > 0.0 ? traits.creep * pow (pace, 1.0 - traits.corrosion_power) : 0.0;
+	/* a store works out all that was before it takes another speed: not for a trifle */
+	for (i = 0; i < 3; i++)
+		other = other || fabs (now[i] - self->aged[i]) > 0.02 * fabs (self->aged[i]);
+	if (!other)
+		return;
+	memcpy (self->aged, now, sizeof now);
+	/* the next frame tells the store */
+	self->asked = FALSE;
+	g_clear_object (&self->mine);
 }
 
 static void
@@ -770,6 +808,7 @@ lrg_condition_component_init (LrgConditionComponent *self)
 	self->thickness = 1e-3;
 	self->spots = 2048;
 	self->born = NAN;
+	self->aged[0] = -1.0;
 	g_signal_connect (self, "notify::enabled", G_CALLBACK (leave), NULL);
 }
 

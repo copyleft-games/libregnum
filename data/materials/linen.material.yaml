@@ -8,6 +8,9 @@ strain-at-break: 0.05
 water-capacity: 1.2
 water-uptake: 0.4 kg/(m2 s^1/2)
 water-angle: 36 degrees
+bound-water: 0.12
+rot-rate: 7 1/year
+rot-delay: 10 day
 color: "#d9cfb8"
 sources:
   "guess: as a sheet of hemp, a like fibre": density
@@ -15,3 +18,5 @@ sources:
   "guess: flax has 840 MPa and stretches 2 % (JOM 64, 2012, table II); a woven cloth a small part of it": tensile-strength, strain-at-break
   "guess: as cotton, and it drinks a little faster": water-angle, water-uptake
   guess: color
+  "guess: the usual moisture regain of the trade; the table of ASTM D1909 was not to be had": bound-water
+  "guess: as cotton": rot-rate, rot-delay

@@ -18,11 +18,24 @@ melting-heat: 206 kJ/kg
 emissivity: 0.5
 friction: 0.36
 friction-at-rest: 0.53
-corrosion-rate: 0.6 um/year
+corrosion-rate: 1.0 um/year
 corrosion-rate-sea: 41 um/year
 electrode-potential: -0.33 V
 resistivity: 1.72e-8 ohm m
 color: "#b87350"
+corrosion-slowing: 0.667
+corrosion-salt-share: 0.332421
+corrosion-sulphur-power: 0.26
+corrosion-sulphur-damp: 0.059
+corrosion-salt-power: 0.27
+corrosion-salt-damp: 0.036
+corrosion-salt-warm: 0.049 1/K
+corrosion-cold: 0.126 1/K
+corrosion-hot: 0.08 1/K
+rust-gain: 1.78
+rust-turns: 6 um
+rust-color: "#4d3021"
+old-rust-color: "#639982"
 sources:
   periodictable.com/Elements/029/data.html: density, poisson-ratio, hardness, heat-capacity, expansion
   engineeringtoolbox.com/young-modulus-d_417.html: stiffness
@@ -33,9 +46,12 @@ sources:
   engineeringtoolbox.com/melting-temperature-metals-d_860.html: melting-point
   engineeringtoolbox.com/fusion-heat-metals-d_1266.html: melting-heat
   engineeringtoolbox.com/friction-coefficients-d_778.html, on steel: friction, friction-at-rest
-  ISO 9223:2012 table 2, border of C2 and C3: corrosion-rate
+  "ISO 9223:2012 equation 3 at 10 C, 75 %, 5 mg/m2 of SO2 and 3 of salt a day; 74 years in the open lost 15 % more than it says (Panchenko and others 2018, AIMS Materials Science 5, 624, tables 1 and 2)": corrosion-rate
   "Reinhart 1969, NCEL N-1023 (archive.org) table 6, 1.5 m deep, 1.4 and 1.8 mil/year in the first half year": corrosion-rate-sea
   "corrosion.com.au, corrosion potentials in flowing sea water against calomel, -0.30 to -0.37": electrode-potential
   en.wikipedia.org/wiki/Electrical_resistivity_and_conductivity, annealed: resistivity
-  "guess: brown from the air; 0.04 polished and 0.78 with thick oxide in engineeringtoolbox.com/emissivity-coefficients-d_447.html": emissivity
+  "guess: brown from the air; 0.04 polished and 0.78 with thick oxide in engineeringtoolbox.com/emissivity-coefficients-d_447.html": emissivity, rust-turns, rust-color, old-rust-color
   guess: color
+  ISO 9223:2012 equations 1 to 4: corrosion-salt-share, corrosion-sulphur-power, corrosion-sulphur-damp, corrosion-salt-power, corrosion-salt-damp, corrosion-salt-warm, corrosion-cold, corrosion-hot
+  ISO 9224:2012 table 2, B1: corrosion-slowing
+  Cu4SO4(OH)6 by Cu, molar masses: rust-gain

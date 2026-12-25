@@ -15,8 +15,8 @@ Every part of the material system is off until you switch it on. A game that say
 | =breaking= | what a load does: bend, dent, crack, tear, shatter |
 | =drops= | beads and films of liquid on surfaces |
 | =soaking= | things take up water, drip and dry |
-| =decay= | rust and rot |
-| =heat= | warmth goes through things; they soften, melt, char |
+| =decay= | [[file:ageing.org][what years do]]: rust, rot, brittle plastic, frost, paint |
+| =heat= | [[file:heating.org][warmth goes through things]]; they soften, melt, char, burn |
 | =joints= | glue, nails, screws, seams and straps hold as much as they can |
 | =change= | one material becomes another: clay brick, dough bread |
 | =loose= | sand, soil and snow slide, bear and keep footprints |

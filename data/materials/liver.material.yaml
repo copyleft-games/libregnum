@@ -11,6 +11,8 @@ toughness: = sqrt(break-energy * stiffness)
 hardness: 3 kPa
 conductivity: 0.519 W/(m K)
 heat-capacity: 3540 J/(kg K)
+bound-water: 2.45
+burning-heat: 22 MJ/kg
 color: "#5a1f1c"
 sources:
   "IT'IS Foundation, database of tissue properties, version 5.0": density, conductivity, heat-capacity
@@ -20,3 +22,5 @@ sources:
   by the law of break-energy: toughness
   guess: hardness, color
   "guess: its strength by how far it stretches": stretched-stiffness
+  "guess: 71 % of it is water, as tables of food have it": bound-water
+  "guess: of its dry matter, as starch, protein and fat burn": burning-heat

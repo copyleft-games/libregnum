@@ -18,11 +18,24 @@ melting-heat: 230 kJ/kg
 emissivity: 0.22
 friction: 0.44
 friction-at-rest: 0.51
-corrosion-rate: 0.6 um/year
+corrosion-rate: 1.0 um/year
 corrosion-rate-sea: 53 um/year
 electrode-potential: -0.35 V
 resistivity: 6.0e-8 ohm m
+corrosion-salt-share: 0.332421
+corrosion-sulphur-power: 0.26
+corrosion-sulphur-damp: 0.059
+corrosion-salt-power: 0.27
+corrosion-salt-damp: 0.036
+corrosion-salt-warm: 0.049 1/K
+corrosion-cold: 0.126 1/K
+corrosion-hot: 0.08 1/K
 color: "#c9a85a"
+corrosion-slowing: 0.667
+rust-gain: 1.78
+rust-turns: 8 um
+rust-color: "#4d3421"
+old-rust-color: "#6a9480"
 sources:
   azom.com/article.aspx?ArticleID=6341, C26000: density, poisson-ratio, conductivity, expansion, melting-point
   azom.com/article.aspx?ArticleID=6954, C26000 H02, 1 mm: yield-strength, tensile-strength, strain-at-break, fatigue-strength
@@ -34,6 +47,7 @@ sources:
   "Reinhart 1969, NCEL N-1023 (archive.org) table 6, yellow brass 1.5 m deep, 2.1 mil/year in the first half year": corrosion-rate-sea
   "corrosion.com.au, corrosion potentials in flowing sea water against calomel, yellow brass, -0.31 to -0.40": electrode-potential
   en.wikipedia.org/wiki/Electrical_resistivity_and_conductivity, 30 % zinc: resistivity
-  "guess: 2.9 times the tensile strength": hardness
+  "guess: 2.9 times the tensile strength": hardness, rust-gain, rust-turns, rust-color, old-rust-color
   "guess: as copper in ISO 9223": corrosion-rate
   guess: color
+  "guess: as copper in ISO 9223 and 9224": corrosion-slowing, corrosion-salt-share, corrosion-sulphur-power, corrosion-sulphur-damp, corrosion-salt-power, corrosion-salt-damp, corrosion-salt-warm, corrosion-cold, corrosion-hot
