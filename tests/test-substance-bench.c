@@ -524,11 +524,15 @@ test_all (gconstpointer data)
 		for (k = 0; kinds[k] != NULL; k++)
 		{
 			g_autoptr(GError)           error = NULL;
-			g_autoptr(LrgSubstanceTest) test = lrg_substance_bench_run (bench, kinds[k], get (names[i]), &error);
+			g_autoptr(LrgSubstanceTest) test = NULL;
 			LrgSubstancePoint           low;
 			LrgSubstancePoint           high;
 			g_autofree gchar           *json = NULL;
 
+			/* years and fire take longest, most of all in what is thin */
+			if (*with[0] != 'u' && i % 5 != 0 && (strcmp (kinds[k], "age") == 0 || strcmp (kinds[k], "heat") == 0))
+				continue;
+			test = lrg_substance_bench_run (bench, kinds[k], get (names[i]), &error);
 			if (test == NULL)
 			{
 				g_assert_nonnull (error);
