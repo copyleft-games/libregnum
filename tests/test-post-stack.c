@@ -716,6 +716,52 @@ test_gpu_passthrough (void)
 	lrg_post_processor_release (proc);
 }
 
+/* On a monitor with a scale raylib draws under a scaling modelview: what is
+ * composited is in the window's pixels already and must not grow again */
+static void
+test_gpu_scaled_window (void)
+{
+	g_autoptr(LrgPostProcessor) proc = NULL;
+	Image                       img = { 0 };
+	Matrix                      view;
+	guint8                     *data;
+
+	if (!gpu_ready)
+	{
+		g_test_skip ("no display");
+		return;
+	}
+	proc = lrg_post_processor_new (GPU_W, GPU_H);
+	BeginDrawing ();
+	ClearBackground (MAGENTA);
+	lrg_post_processor_begin_capture (proc);
+	scene_pattern (GPU_W, GPU_H);
+	lrg_post_processor_end_capture (proc);
+	/* only the composite: a chain sets the modelview anew itself */
+	lrg_post_processor_set_enabled (proc, FALSE);
+	rlScalef (2.0f, 2.0f, 1.0f);
+	lrg_post_processor_render (proc, 1.0f / 60.0f);
+	view = rlGetMatrixModelview ();
+	g_assert_cmpfloat (view.m0, ==, 2.0f);
+	g_assert_cmpfloat (view.m5, ==, 2.0f);
+	data = rlReadScreenPixels (GetRenderWidth (), GetRenderHeight ());
+	EndDrawing ();
+	g_assert_nonnull (data);
+	img.data = data;
+	img.width = GetRenderWidth ();
+	img.height = GetRenderHeight ();
+	img.mipmaps = 1;
+	img.format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
+
+	/* the green square ends where it was drawn, the halves meet in the middle */
+	g_assert_cmpuint (px (img, 6, 6)[1], >, 200);
+	g_assert_cmpuint (px (img, 14, 14)[0], >, 200);
+	g_assert_cmpuint (px (img, GPU_W / 2 - 4, 40)[0], >, 200);
+	g_assert_cmpuint (px (img, GPU_W / 2 + 4, 40)[2], >, 200);
+	g_assert_cmpuint (px (img, GPU_W - 2, GPU_H - 2)[2], >, 200);
+	RL_FREE (data);
+}
+
 static void
 test_gpu_vignette (void)
 {
@@ -1035,6 +1081,7 @@ main (int   argc,
 	g_test_add_func ("/post-stack/tonemap-cpu", test_tonemap_cpu);
 	g_test_add_func ("/post-stack/processor-headless", test_processor_headless);
 	g_test_add_func ("/post-stack/gpu/passthrough", test_gpu_passthrough);
+	g_test_add_func ("/post-stack/gpu/scaled-window", test_gpu_scaled_window);
 	g_test_add_func ("/post-stack/gpu/vignette", test_gpu_vignette);
 	g_test_add_func ("/post-stack/gpu/tonemap", test_gpu_tonemap);
 	g_test_add_func ("/post-stack/gpu/bloom", test_gpu_bloom);
