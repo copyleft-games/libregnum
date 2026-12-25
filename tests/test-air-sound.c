@@ -2366,6 +2366,7 @@ test_level (void)
 	gfloat                     right = 0.0f;
 	gsize                      n;
 	guint                      i;
+	guint                      k;
 
 	g_assert_null (lrg_air_sound_component_find (world));
 	g_assert_true (g_file_set_contents (file, text, -1, NULL));
@@ -2408,19 +2409,21 @@ test_level (void)
 	g_assert_cmpfloat (left, <, 0.15f);
 	lrg_audio_source_component_stop (source);
 	g_assert_false (lrg_audio_source_component_is_playing (source));
-	/* its pitch counts: an octave down is half as many waves */
+	/* its pitch counts: an octave down is half as many waves.  It goes no lower
+	 * than three octaves, as with a device. */
+	for (k = 0; k < 2; k++)
 	{
 		g_autofree gfloat *low = NULL;
 		guint              crossings = 0;
 
-		g_object_set (source, "pitch", 0.5f, NULL);
+		g_object_set (source, "pitch", k == 0 ? 0.5f : 0.01f, NULL);
 		g_assert_cmpuint (lrg_audio_source_component_play (source), >, 0);
 		lrg_world3d_late_update (world, 1.0f / 60.0f);
 		low = lrg_audio_mixer_render (mixer, 48000, &n);
 		for (i = 24001; i < 48000; i++)
 			crossings += low[2u * i - 1u] < 0.0f && low[2u * i + 1u] >= 0.0f;
-		g_test_message ("%u waves in half a second at half the pitch", crossings);
-		g_assert_cmpfloat (fabs ((gdouble) crossings - 750.0), <, 8.0);
+		g_test_message ("%u waves in half a second at %s of the pitch", crossings, k == 0 ? "half" : "a hundredth");
+		g_assert_cmpfloat (fabs ((gdouble) crossings - (k == 0 ? 750.0 : 187.5)), <, 8.0);
 		lrg_audio_source_component_stop (source);
 	}
 	/* another size takes another grid */
@@ -2792,6 +2795,137 @@ test_live_card (void)
 	}
 }
 
+/* A frame of a level, and the loudest that comes out of its mixer meanwhile. */
+static gfloat
+play_frame (LrgWorld3D    *world,
+            LrgAudioMixer *mixer,
+            guint          frames)
+{
+	g_autofree gfloat *out = NULL;
+	gfloat             peak = 0.0f;
+	gsize              n;
+	gsize              i;
+
+	lrg_world3d_late_update (world, 1.0f / 60.0f);
+	out = lrg_audio_mixer_render (mixer, frames, &n);
+	for (i = 0; i < n; i++)
+		peak = MAX (peak, fabsf (out[i]));
+	return peak;
+}
+
+/* Air that is switched off carries nothing, and keeps nothing for later; a source
+ * that loops goes on without it, and comes back to it. */
+static void
+test_switched_off (void)
+{
+	const gfloat                       near[3] = { 0.0f, 0.0f, -1.0f };
+	g_autoptr(LrgWorld3D)              world = lrg_world3d_new ();
+	g_autoptr(LrgAudioMixer)           mixer = lrg_audio_mixer_new (RATE, 2);
+	g_autoptr(LrgEntity3D)             middle = lrg_entity3d_new ();
+	g_autoptr(LrgEntity3D)             radio = lrg_entity3d_new ();
+	g_autoptr(LrgEntity3D)             bell = lrg_entity3d_new ();
+	g_autoptr(LrgAirSoundComponent)    air = lrg_air_sound_component_new ();
+	g_autoptr(LrgAudioSourceComponent) source = lrg_audio_source_component_new ();
+	g_autoptr(LrgAudioSourceComponent) rings = lrg_audio_source_component_new ();
+	g_autoptr(LrgWaveData)             wave = NULL;
+	LrgAirSound                       *sound = lrg_air_sound_component_get_sound (air);
+	gfloat                             tone[4800];
+	guint                              id;
+	guint                              i;
+
+	for (i = 0; i < 4800; i++)
+		tone[i] = (gfloat) sin (2.0 * G_PI * i / 48.0);
+	wave = lrg_wave_data_new_from_samples (RATE, 32, 1, (const guint8 *) tone, sizeof tone);
+	g_object_set (air, "size-x", 8.0f, "size-y", 8.0f, "size-z", 8.0f, "cell", 0.25f, "live-cell", 0.0f, "full-scale", 100.0f, NULL);
+	lrg_air_sound_component_set_mixer (air, mixer);
+	lrg_air_sound_set_offline (sound, TRUE);
+	lrg_entity3d_add_component (middle, LRG_COMPONENT (air));
+	g_object_set (source, "wave", wave, "mixer", mixer, "air-level", 94.0f, "loop", TRUE, NULL);
+	lrg_entity3d_set_position_xyz (radio, 1.0f, 0.0f, 0.0f);
+	lrg_entity3d_add_component (radio, LRG_COMPONENT (source));
+	lrg_world3d_add_entity (world, middle);
+	lrg_world3d_add_entity (world, radio);
+	lrg_world3d_set_audio_listener (world, middle);
+	lrg_air_sound_component_sync (air);
+
+	g_assert_cmpuint (lrg_audio_source_component_play (source), !=, 0);
+	id = lrg_air_sound_play (sound, tone, 4800, TRUE, near);
+	g_assert_cmpuint (lrg_air_sound_get_n_playing (sound), ==, 2);
+	g_assert_cmpfloat (play_frame (world, mixer, 9600), >, 0.1f);
+
+	/* off: nothing plays in it, nothing gets in, and the radio needs no air */
+	lrg_component_set_enabled (LRG_COMPONENT (air), FALSE);
+	g_assert_false (lrg_air_sound_is_playing (sound, id));
+	g_assert_cmpuint (lrg_air_sound_get_n_playing (sound), ==, 0);
+	g_assert_cmpuint (lrg_air_sound_play (sound, tone, 4800, TRUE, near), ==, 0);
+	g_assert_cmpfloat (play_frame (world, mixer, 9600), >, 0.1f);
+	g_assert_true (lrg_audio_source_component_is_playing (source));
+	g_assert_cmpuint (lrg_air_sound_get_n_playing (sound), ==, 0);
+
+	/* on: it is back in the air */
+	lrg_component_set_enabled (LRG_COMPONENT (air), TRUE);
+	(void) play_frame (world, mixer, 9600);
+	g_assert_true (lrg_audio_source_component_is_playing (source));
+	g_assert_cmpuint (lrg_air_sound_get_n_playing (sound), ==, 1);
+
+	/* off and on between two frames */
+	lrg_component_set_enabled (LRG_COMPONENT (air), FALSE);
+	lrg_component_set_enabled (LRG_COMPONENT (air), TRUE);
+	for (i = 0; i < 3; i++)
+		(void) play_frame (world, mixer, 800);
+	g_assert_true (lrg_audio_source_component_is_playing (source));
+	g_assert_cmpuint (lrg_air_sound_get_n_playing (sound), ==, 1);
+
+	/* what played before is not heard when it is on again */
+	(void) lrg_air_sound_play (sound, tone, 4800, TRUE, near);
+	g_assert_cmpfloat (play_frame (world, mixer, 9600), >, 0.1f);
+	lrg_audio_source_component_stop (source);
+	lrg_component_set_enabled (LRG_COMPONENT (air), FALSE);
+	g_assert_cmpfloat (play_frame (world, mixer, 9600), <, 1e-6f);
+	lrg_component_set_enabled (LRG_COMPONENT (air), TRUE);
+	g_assert_cmpfloat (play_frame (world, mixer, 9600), <, 1e-6f);
+	/* and what is new is */
+	g_assert_cmpuint (lrg_air_sound_play (sound, tone, 4800, TRUE, near), !=, 0);
+	g_assert_cmpfloat (play_frame (world, mixer, 9600), >, 0.1f);
+
+	/* one that begins by itself, and is stopped before it did, does not begin */
+	g_object_set (rings, "wave", wave, "mixer", mixer, "air-level", 94.0f, "autoplay", TRUE, NULL);
+	lrg_entity3d_add_component (bell, LRG_COMPONENT (rings));
+	lrg_world3d_add_entity (world, bell);
+	lrg_audio_source_component_stop (rings);
+	(void) play_frame (world, mixer, 800);
+	g_assert_false (lrg_audio_source_component_is_playing (rings));
+}
+
+/* As long as there is no mixer, shots do not wait for one. */
+static void
+test_nobody_listens (void)
+{
+	const gfloat                    at[3] = { 0.0f, 0.0f, -1.0f };
+	const gfloat                    samples[4] = { 1.0f, -1.0f, 0.5f, 0.0f };
+	g_autoptr(LrgWorld3D)           world = lrg_world3d_new ();
+	g_autoptr(LrgAudioMixer)        mixer = lrg_audio_mixer_new (RATE, 2);
+	g_autoptr(LrgEntity3D)          middle = lrg_entity3d_new ();
+	g_autoptr(LrgAirSoundComponent) air = lrg_air_sound_component_new ();
+	g_autoptr(LrgAirPulse)          shot = lrg_air_pulse_new (LRG_AIR_PULSE_OTHER, samples, 4, at, 0.0);
+	LrgAirSound                    *sound = lrg_air_sound_component_get_sound (air);
+	guint                           i;
+
+	g_object_set (air, "size-x", 8.0f, "size-y", 8.0f, "size-z", 8.0f, "cell", 0.25f, "live-cell", 0.0f, NULL);
+	lrg_air_sound_set_offline (sound, TRUE);
+	lrg_entity3d_add_component (middle, LRG_COMPONENT (air));
+	lrg_world3d_add_entity (world, middle);
+	lrg_world3d_set_audio_listener (world, middle);
+	for (i = 0; i < 30; i++)
+		lrg_world3d_late_update (world, 1.0f / 60.0f);
+	lrg_air_sound_bus_emit (lrg_air_sound_bus_get (world), shot);
+	g_assert_cmpuint (lrg_air_sound_get_n_playing (sound), ==, 0);
+	lrg_air_sound_component_set_mixer (air, mixer);
+	(void) play_frame (world, mixer, 800);
+	lrg_air_sound_bus_emit (lrg_air_sound_bus_get (world), shot);
+	g_assert_cmpuint (lrg_air_sound_get_n_playing (sound), ==, 1);
+}
+
 /* A device, on a thread of its own. */
 typedef struct
 {
@@ -3008,6 +3142,8 @@ main (int   argc,
 	g_test_add_func ("/air-sound/live", test_live);
 	g_test_add_func ("/air-sound/live-card", test_live_card);
 	g_test_add_func ("/air-sound/level", test_level);
+	g_test_add_func ("/air-sound/switched-off", test_switched_off);
+	g_test_add_func ("/air-sound/nobody-listens", test_nobody_listens);
 	g_test_add_func ("/air-sound/storm", test_storm);
 	g_test_add_func ("/air-sound/solver-ends", test_solver_ends);
 	return g_test_run ();

@@ -67,7 +67,8 @@ LrgAirSoundComponent * lrg_air_sound_component_find (LrgWorld3D *world);
  * @self: an #LrgAirSoundComponent
  *
  * Its ear is the component's: set #LrgAirSoundComponent:microphone or
- * #LrgAirSoundComponent:full-scale, not lrg_air_sound_set_ear_func().
+ * #LrgAirSoundComponent:full-scale, not lrg_air_sound_set_ear_func().  While
+ * the component is disabled it takes no sounds: playing one gives 0.
  *
  * Returns: (transfer none): the system that plays, for sounds from code
  *

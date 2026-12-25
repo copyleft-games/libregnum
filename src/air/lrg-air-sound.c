@@ -112,7 +112,8 @@ typedef enum
 	MESSAGE_PLAN,
 	MESSAGE_STOP,
 	MESSAGE_RESPONSE,
-	MESSAGE_SLOT
+	MESSAGE_SLOT,
+	MESSAGE_HUSH        /* nothing that came before it is heard any more */
 } MessageKind;
 
 typedef struct
@@ -325,6 +326,8 @@ struct _LrgAirSound
 	guint            solves_for;      /* counts what the waves are for: other cells, another store */
 	gboolean         offline;
 	gboolean         quit;
+	gboolean         off;             /* takes no sounds */
+	gboolean         hush;            /* the audio thread is to drop what it has, before anything new */
 	guint            news;            /* updates the planner has not seen */
 	gint64           when;            /* the moment of the last, us: of the clock, or offline of the samples */
 	guint            when_frames;
@@ -376,6 +379,7 @@ struct _LrgAirSound
 	Slot            *slots;           /* MAX_SLOTS */
 	gfloat           block[2u * AIR_BLOCK];
 	guint            block_left;      /* frames of it not handed out yet */
+	gint             cut;             /* those are not to be heard */
 	gfloat         (*sinc)[TAPS];     /* PHASES + 1 */
 
 	AirImmersion     immersion;       /* before the ear */
@@ -605,6 +609,41 @@ take_plan (LrgAirSound   *self,
 	voice->sends[mine].slope = (message->send_delay - voice->sends[mine].delay) / ramp;
 }
 
+/* Everything ends here and now, and nothing of it rings on. */
+static void
+hush (LrgAirSound *self)
+{
+	guint i;
+
+	for (i = 0; i < self->max_sounds; i++)
+	{
+		Voice *voice = &self->voices[i];
+
+		if (!voice->used)
+			continue;
+		if (give_back (self, GONE_SOUND, i, voice->id, voice->samples, voice->source))
+		{
+			voice->used = FALSE;
+			voice->samples = NULL;
+			voice->source = NULL;
+		}
+		else
+			/* no room: it goes as soon as there is some */
+			voice->stopping = TRUE;
+	}
+	for (i = 0; i < MAX_SLOTS; i++)
+	{
+		Slot         *slot = &self->slots[i];
+		AirConvolver *convolver = g_atomic_pointer_get (&slot->convolver);
+
+		if (convolver == NULL || !slot->loud)
+			continue;
+		_lrg_air_convolver_clear (convolver);
+		memset (slot->early, 0, sizeof slot->early);
+		slot->loud = FALSE;
+	}
+}
+
 static void
 read_messages (LrgAirSound *self)
 {
@@ -638,6 +677,9 @@ read_messages (LrgAirSound *self)
 			/* fall through */
 		case MESSAGE_SLOT:
 			slot->goal = message->first;
+			break;
+		case MESSAGE_HUSH:
+			hush (self);
 			break;
 		default:
 			break;
@@ -1177,6 +1219,8 @@ lrg_air_sound_render_pressure (LrgAirSound *self,
 	g_return_if_fail (LRG_IS_AIR_SOUND (self) && out != NULL);
 	g_return_if_fail (channels == 1 || channels == 2);
 
+	if (g_atomic_int_compare_and_exchange (&self->cut, 1, 0))
+		memset (self->block, 0, sizeof self->block);
 	while (frames > 0)
 	{
 		const gfloat *from;
@@ -2072,8 +2116,21 @@ plan (LrgAirSound *self,
 
 	g_mutex_lock (&self->planning);
 	collect (self);
-	sounds = g_new (Sound, self->max_sounds);
 	g_mutex_lock (&self->lock);
+	if (self->hush)
+	{
+		memset (&message, 0, sizeof message);
+		message.kind = MESSAGE_HUSH;
+		if (!send_message (self, &message))
+		{
+			/* nobody renders: what is new may not go before it */
+			g_mutex_unlock (&self->lock);
+			g_mutex_unlock (&self->planning);
+			return FALSE;
+		}
+		self->hush = FALSE;
+	}
+	sounds = g_new (Sound, self->max_sounds);
 	new_grid = self->new_grid;
 	self->new_grid = FALSE;
 	want_slots = self->want_slots;
@@ -2294,7 +2351,9 @@ plan (LrgAirSound *self,
 				g_free (sound->samples);
 				g_clear_object (&sound->source);
 				g_mutex_lock (&self->lock);
-				self->sounds[i].state = SOUND_FREE;
+				/* another may have its place since everything was dropped */
+				if (self->sounds[i].id == sound->id)
+					self->sounds[i].state = SOUND_FREE;
 				g_mutex_unlock (&self->lock);
 				continue;
 			}
@@ -3049,7 +3108,7 @@ add_sound (LrgAirSound    *self,
 	guint i;
 
 	g_mutex_lock (&self->lock);
-	for (i = 0; i < self->max_sounds && is_place (position) && isfinite (scale); i++)
+	for (i = 0; !self->off && i < self->max_sounds && is_place (position) && isfinite (scale); i++)
 	{
 		Sound *sound = &self->sounds[i];
 
@@ -3154,6 +3213,37 @@ _lrg_air_sound_is_offline (LrgAirSound *self)
 	offline = self->offline;
 	g_mutex_unlock (&self->lock);
 	return offline;
+}
+
+void
+_lrg_air_sound_set_on (LrgAirSound *self,
+                       gboolean     on)
+{
+	guint i;
+
+	g_mutex_lock (&self->lock);
+	self->off = !on;
+	for (i = 0; !on && i < self->max_sounds; i++)
+	{
+		/* those the audio thread has are gone for everybody else: it hears of
+		 * it before of what takes their places */
+		end_sound (&self->sounds[i]);
+		self->sounds[i].state = SOUND_FREE;
+		self->sounds[i].slot = -1;
+	}
+	if (!on)
+	{
+		self->hush = TRUE;
+		g_atomic_int_set (&self->cut, 1);
+		g_atomic_int_set (&self->ends, 0);
+	}
+	g_mutex_unlock (&self->lock);
+}
+
+guint
+_lrg_air_sound_get_handed (LrgAirSound *self)
+{
+	return (guint) g_atomic_int_get (&self->handed);
 }
 
 gboolean
