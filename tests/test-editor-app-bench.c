@@ -13,6 +13,7 @@
 #include "editor-app-fixture.h"
 
 #include <math.h>
+#include <raylib.h>
 
 static const gchar ROOM[] =
 	"name: Room\n"
@@ -608,6 +609,362 @@ test_trouble (EditorAppFixture *f,
 	g_assert_false (is_there ("slab"));
 }
 
+/* ---- a newcomer, by mouse and keys alone ---- */
+
+static const gchar *
+status_of (EditorAppFixture *f)
+{
+	const gchar *text = lrg_editor_view_state_get_status (lrg_editor_app_get_view_state (f->app));
+
+	return text != NULL ? text : "";
+}
+
+static void
+told (EditorAppFixture *f,
+      const gchar      *words)
+{
+	if (strstr (status_of (f), words) == NULL)
+		g_error ("nobody was told of \"%s\", but: \"%s\"", words, status_of (f));
+}
+
+static void
+retype (EditorAppFixture *f,
+        const gchar      *field,
+        const gchar      *text)
+{
+	efx_click_widget (f, efx_find (f, field));
+	efx_key (f, GRL_KEY_A, LRG_INPUT_MODIFIER_CTRL);
+	/* a few letters in each frame, as fast as anybody is */
+	for (; strlen (text) > 8; text += 8)
+	{
+		g_autofree gchar *some = g_strndup (text, 8);
+
+		efx_type (f, some);
+	}
+	efx_type (f, text);
+	efx_key (f, GRL_KEY_ENTER, 0);
+	efx_frames (f, 3);
+}
+
+/* What goes wrong at first is said in words, near by, and nothing is lost by it. */
+static void
+test_newcomer (EditorAppFixture *f,
+               gconstpointer     data)
+{
+	LrgEditorBenchPanel *bench;
+	guint                undos;
+
+	/* no project yet: the name is typed all the same */
+	bench = show_bench (f);
+	retype (f, "bench-title", "Sea glass");
+	told (f, "open a project first (File > New Project");
+	lrg_editor_bench_panel_set_page (bench, LRG_EDITOR_BENCH_PAGE_SWITCHES);
+	look (f);
+	g_assert_false (lrg_widget_get_enabled (efx_find (f, "bench-switch-project-weight")));
+	lrg_editor_bench_panel_set_page (bench, LRG_EDITOR_BENCH_PAGE_TESTS);
+
+	open_room (f);
+	look (f);
+	undos = lrg_editor_get_undo_count (f->editor);
+	/* nothing is selected: the button says what to do, and is not to be pressed */
+	lrg_editor_select (f->editor, NULL, FALSE);
+	efx_frames (f, 2);
+	g_assert_false (lrg_widget_get_enabled (efx_find (f, "bench-give")));
+	retype (f, "bench-title", "Sea glass");
+	g_assert_true (is_there ("sea-glass"));
+	/* the same name again, and none */
+	retype (f, "bench-title", "Sea glass");
+	told (f, "there is a material \"sea-glass\" already");
+	retype (f, "bench-title", "  ");
+	told (f, "type a name for it first");
+	g_assert_cmpuint (lrg_editor_get_undo_count (f->editor), ==, undos + 1u);
+
+	/* an option: a number alone has the unit that stood there, and nonsense leaves it */
+	retype (f, "bench-option-thickness", "4");
+	g_assert_cmpstr (lrg_text_input_get_text (LRG_TEXT_INPUT (efx_find (f, "bench-option-thickness"))), ==, "4 mm");
+	retype (f, "bench-option-thickness", "4 kg");
+	told (f, "does not measure this");
+	g_assert_cmpstr (lrg_text_input_get_text (LRG_TEXT_INPUT (efx_find (f, "bench-option-thickness"))), ==, "4 mm");
+
+	/* a value */
+	efx_click_widget (f, efx_find (f, "bench-page-values"));
+	efx_frames (f, 3);
+	efx_ipc_ok (f, "{'id':2,'method':'substance.show','params':{'property':'tensile-strength'}}");
+	look (f);
+	retype (f, "bench-value", "25");
+	{
+		LrgSubstance *s = lrg_substance_library_get (lrg_substance_library_get_default (), "sea-glass", NULL);
+
+		g_assert_cmpfloat_with_epsilon (lrg_substance_get (s, lrg_substance_property_find ("tensile-strength")), 25e6, 1.0);
+	}
+	/* why it was not taken stands beside the field until something else is typed */
+	{
+		static const struct { const gchar *typed; const gchar *says; } wrong[] = {
+			{ "25 furlong", "there is no unit" }, { "25 mpa", "did you mean \"MPa\"" }, { "25 kg", "does not measure" }, { "-25 MPa", "nothing has" },
+			{ "= 0.6 * hardnes", "did you mean \"hardness\"" }, { "= 2 * tensile-strength", "itself" }
+		};
+		guint i;
+
+		undos = lrg_editor_get_undo_count (f->editor);
+		for (i = 0; i < G_N_ELEMENTS (wrong); i++)
+		{
+			g_autofree gchar *text = NULL;
+
+			retype (f, "bench-value", wrong[i].typed);
+			told (f, wrong[i].says);
+			text = file_of (f, "materials/sea-glass.material.yaml");
+			g_assert_nonnull (strstr (text, "tensile-strength: 25 MPa"));
+			g_assert_cmpfloat (lrg_widget_get_height (efx_find (f, "bench-refusal")), >, 8.0f);
+		}
+		g_assert_cmpuint (lrg_editor_get_undo_count (f->editor), ==, undos);
+		retype (f, "bench-value", "30 MPa");
+		g_assert_cmpfloat (lrg_widget_get_height (efx_find (f, "bench-refusal")), <, 8.0f);
+	}
+
+	/* somebody else changes the file meanwhile: it is seen, and an undo leaves it alone */
+	put (f, "materials/sea-glass.material.yaml", "type: material\ntitle: Sea glass\nbased-on: window-glass\ndensity: 2345\n");
+	lrg_substance_library_refresh (lrg_substance_library_get_default ());
+	look (f);
+	g_assert_cmpfloat (density ("sea-glass"), ==, 2345.0);
+	lrg_editor_undo (f->editor);
+	efx_frames (f, 2);
+	told (f, "sea-glass.material.yaml was changed by somebody else meanwhile");
+	g_assert_cmpfloat (density ("sea-glass"), ==, 2345.0);
+}
+
+/* A pane that only breaks weighs by its glass too once it is given one, in one step; what
+ * a condition remembers goes along. */
+static void
+test_give (EditorAppFixture *f,
+           gconstpointer     data)
+{
+	g_autoptr(GError) error = NULL;
+	LrgNode          *n;
+
+	open_room (f);
+	(void) show_bench (f);
+	n = node (f, "Crate");
+	{
+		g_autoptr(LrgComponentDesc) pane = lrg_component_desc_new ("failure-panel3d");
+		g_autoptr(LrgComponentDesc) past = lrg_component_desc_new ("condition3d");
+
+		lrg_component_desc_set_string (pane, "made-of", "pine 20 mm");
+		lrg_component_desc_set_string (past, "material", "pine");
+		lrg_node_add_component (n, pane);
+		lrg_node_add_component (n, past);
+	}
+	lrg_editor_select (f->editor, n, FALSE);
+	g_assert_true (lrg_editor_bench_panel_set_materials (bench_of (f), (const gchar *const[]) { "oak", NULL }, &error));
+	g_assert_no_error (error);
+	look (f);
+	g_assert_true (lrg_widget_get_enabled (efx_find (f, "bench-give")));
+	efx_click_widget (f, efx_find (f, "bench-give"));
+	efx_frames (f, 2);
+	n = node (f, "Crate");
+	g_assert_cmpstr (g_value_get_string (lrg_component_desc_get_value (lrg_node_find_component (n, "failure-panel3d"), "made-of")), ==, "oak 20 mm");
+	g_assert_cmpstr (g_value_get_string (lrg_component_desc_get_value (lrg_node_find_component (n, "weight3d"), "made-of")), ==, "oak 20 mm");
+	g_assert_cmpstr (g_value_get_string (lrg_component_desc_get_value (lrg_node_find_component (n, "condition3d"), "material")), ==, "oak");
+	lrg_editor_undo (f->editor);
+	n = node (f, "Crate");
+	g_assert_null (lrg_node_find_component (n, "weight3d"));
+	g_assert_cmpstr (g_value_get_string (lrg_component_desc_get_value (lrg_node_find_component (n, "failure-panel3d"), "made-of")), ==, "pine 20 mm");
+}
+
+static const gchar *
+counts (EditorAppFixture *f)
+{
+	efx_frames (f, 3);
+	/* a note has its words from its owner; the panel says them to scripts as well */
+	return g_object_get_data (G_OBJECT (efx_find (f, "bench-counts-weight")), "bench-words");
+}
+
+/* What counts in the end, by whom, and that a project's switch goes back too. */
+static void
+test_counts (EditorAppFixture *f,
+             gconstpointer     data)
+{
+	g_autofree gchar *before = NULL;
+	guint             undos;
+
+	open_room (f);
+	lrg_editor_bench_panel_set_page (show_bench (f), LRG_EDITOR_BENCH_PAGE_SWITCHES);
+	look (f);
+	before = file_of (f, "project.ryaml");
+	undos = lrg_editor_get_undo_count (f->editor);
+	g_assert_cmpstr (counts (f), ==, "Off");
+	efx_click_widget (f, efx_find (f, "bench-switch-project-weight"));
+	g_assert_cmpstr (counts (f), ==, "On, by the project");
+	g_assert_cmpuint (lrg_editor_get_undo_count (f->editor), ==, undos + 1u);
+	efx_click_widget (f, efx_find (f, "bench-switch-level-weight"));
+	efx_frames (f, 2);
+	efx_click_widget (f, efx_find (f, "bench-switch-level-weight"));
+	g_assert_cmpstr (counts (f), ==, "Off, by the level");
+	/* a thing goes by itself, one in it by that */
+	lrg_editor_select (f->editor, node (f, "Crate"), FALSE);
+	efx_frames (f, 2);
+	efx_click_widget (f, efx_find (f, "bench-switch-thing-weight"));
+	g_assert_cmpstr (counts (f), ==, "On, by the thing");
+	lrg_editor_select (f->editor, node (f, "Crate/Lid"), FALSE);
+	g_assert_cmpstr (counts (f), ==, "On, by a thing above it");
+	lrg_editor_select (f->editor, node (f, "Window"), FALSE);
+	g_assert_cmpstr (counts (f), ==, "Off, by the level");
+
+	/* who opened the project before that and saves something else keeps the switches */
+	{
+		g_autoptr(GError)     error = NULL;
+		g_autoptr(LrgProject) old = NULL;
+		g_autofree gchar     *text = NULL;
+
+		put (f, "other/project.ryaml", "project:\n  name: Other\n");
+		{
+			g_autofree gchar *dir = g_build_filename (f->project, "other", NULL);
+			g_autoptr(LrgProject) here = NULL;
+			g_autoptr(LrgProject) there = NULL;
+
+			here = lrg_project_open (dir, &error);
+			g_assert_no_error (error);
+			there = lrg_project_open (dir, &error);
+			g_assert_true (lrg_project_set_material_parts (there, "decay: 10", &error));
+			g_assert_true (lrg_project_save (there, &error));
+			g_assert_true (lrg_project_save (here, &error));
+			g_assert_no_error (error);
+			old = lrg_project_open (dir, &error);
+			text = lrg_project_get_material_parts (old);
+			g_assert_nonnull (strstr (text, "decay"));
+		}
+	}
+
+	/* all of it back, the project's file too */
+	while (lrg_editor_get_undo_count (f->editor) > undos)
+		lrg_editor_undo (f->editor);
+	g_assert_cmpstr (counts (f), ==, "Off");
+	{
+		g_autofree gchar *now = file_of (f, "project.ryaml");
+
+		g_assert_null (strstr (now, "weight"));
+	}
+	while (lrg_editor_get_redo_count (f->editor) > 0)
+		lrg_editor_redo (f->editor);
+	{
+		g_autofree gchar *now = file_of (f, "project.ryaml");
+
+		g_assert_nonnull (strstr (now, "weight"));
+	}
+	lrg_substance_parts_set_text (lrg_substance_parts_get_default (), "", NULL);
+}
+
+static gdouble
+light_of (gdouble v)
+{
+	return v <= 0.04045 ? v / 12.92 : pow ((v + 0.055) / 1.055, 2.4);
+}
+
+static gdouble
+luminance (guint r,
+           guint g,
+           guint b)
+{
+	return 0.2126 * light_of (r / 255.0) + 0.7152 * light_of (g / 255.0) + 0.0722 * light_of (b / 255.0);
+}
+
+/* Every word of the bench on every page, in each theme of the editor: told from the
+ * ground by 4.5 to 1 (WCAG 2.2, AA).  Words of what is switched off need not be. */
+static void
+test_readable (EditorAppFixture *f,
+               gconstpointer     data)
+{
+	static const gchar *const themes[] = { "midnight", "daylight", "catppuccin-mocha", "catppuccin-latte", "high-contrast" };
+	static const gchar *const four[] = { "window-glass", "oak", "brick", "bread", NULL };
+	LrgEditorBenchPanel      *bench;
+	guint                     t;
+	guint                     page;
+	guint                     words = 0;
+	gdouble                   theirs = 21.0;
+
+	/* letters are pictures from an atlas, which needs a card */
+	if (g_getenv ("DISPLAY") == NULL)
+	{
+		g_test_skip ("no display");
+		return;
+	}
+	SetTraceLogLevel (LOG_ERROR);
+	SetConfigFlags (FLAG_WINDOW_HIDDEN);
+	InitWindow (640, 360, "bench");
+	if (!IsWindowReady ())
+	{
+		g_test_skip ("no window");
+		return;
+	}
+	open_room (f);
+	bench = show_bench (f);
+	g_assert_true (lrg_editor_bench_panel_set_materials (bench, four, NULL));
+	for (t = 0; t < G_N_ELEMENTS (themes); t++)
+	{
+		g_object_set (lrg_editor_app_get_settings (f->app), "theme", themes[t], NULL);
+		efx_frames (f, 3);
+		for (page = 0; page < 4; page++)
+		{
+			LrgWidget      *scroll = efx_find (f, "bench-scroll");
+			LrgPaintList   *list;
+			LrgTheme       *theme;
+			const GrlColor *grounds[2];
+			gfloat          x, y, w, h;
+			guint           i;
+			guint           k;
+
+			lrg_editor_bench_panel_set_page (bench, (LrgEditorBenchPage) page);
+			look (f);
+			theme = lrg_widget_get_theme (scroll);
+			grounds[0] = lrg_theme_get_color (theme, LRG_THEME_COLOR_PANEL);
+			grounds[1] = lrg_theme_get_color (theme, LRG_THEME_COLOR_INPUT);
+			efx_rect_of (scroll, &x, &y, &w, &h);
+			list = lrg_canvas_record (lrg_editor_app_get_canvas (f->app));
+			for (i = 0; i < lrg_paint_list_get_n_instances (list); i++)
+			{
+				const LrgPaintInstance *p = lrg_paint_list_get_instance (list, i);
+				gdouble                 best = 21.0;
+
+				if (p->params[2] != (gfloat) LRG_PAINT_PRIM_GLYPH || p->rect[0] < x || p->rect[1] < y || p->rect[0] > x + w || p->rect[1] > y + h)
+					continue;
+				/* disabled words are faint on purpose */
+				{
+					const GrlColor *off = lrg_theme_get_color (theme, LRG_THEME_COLOR_DISABLED);
+
+					if (p->color[0] == off->r && p->color[1] == off->g && p->color[2] == off->b)
+						continue;
+				}
+				for (k = 0; k < 2; k++)
+				{
+					const gdouble a = luminance (p->color[0], p->color[1], p->color[2]);
+					const gdouble b = luminance (grounds[k]->r, grounds[k]->g, grounds[k]->b);
+
+					best = MIN (best, (MAX (a, b) + 0.05) / (MIN (a, b) + 0.05));
+				}
+				words++;
+				{
+					/* heads of tables and what stands in an empty field are drawn by widgets of
+					 * the whole editor, in the plain muted colour of the theme; the bench itself
+					 * never takes that where it is too faint */
+					const GrlColor *muted = lrg_theme_get_color (theme, LRG_THEME_COLOR_TEXT_MUTED);
+
+					if (best < 4.5 && p->color[0] == muted->r && p->color[1] == muted->g && p->color[2] == muted->b)
+					{
+						theirs = MIN (theirs, best);
+						continue;
+					}
+				}
+				if (best < 4.5)
+					g_error ("%s, page %u: a letter at %.0f, %.0f is told from its ground by %.2f only", themes[t], page, p->rect[0], p->rect[1], best);
+			}
+		}
+	}
+	g_test_message ("%u letters; those of the editor's own tables and fields have %.2f at least", words, theirs);
+	g_assert_cmpuint (words, >, 5000);
+	/* what is on the card goes before the window does */
+	g_clear_object (&f->app);
+	CloseWindow ();
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -625,5 +982,9 @@ main (int   argc,
 	ADD ("switches", test_switches);
 	ADD ("requests", test_requests);
 	ADD ("trouble", test_trouble);
+	ADD ("newcomer", test_newcomer);
+	ADD ("give", test_give);
+	ADD ("counts", test_counts);
+	ADD ("readable", test_readable);
 	return g_test_run ();
 }

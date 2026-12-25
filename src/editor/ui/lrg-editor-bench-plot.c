@@ -28,6 +28,73 @@
  * Colours and words
  * ========================================================================== */
 
+gfloat
+editor_bench_text_size (LrgTheme *theme,
+                        gboolean  large)
+{
+	const gfloat body = lrg_theme_get_metric (theme, LRG_THEME_METRIC_FONT_SIZE);
+
+	return large ? body : roundf (0.5f * (body + lrg_theme_get_metric (theme, LRG_THEME_METRIC_FONT_SIZE_SMALL)));
+}
+
+/* relative luminance (WCAG 2.2) */
+static gdouble
+luminance (const GrlColor *color)
+{
+	const guint8 c[3] = { color->r, color->g, color->b };
+	gdouble      sum = 0.0;
+	guint        i;
+
+	for (i = 0; i < 3; i++)
+	{
+		const gdouble v = c[i] / 255.0;
+
+		sum += (i == 0 ? 0.2126 : i == 1 ? 0.7152 : 0.0722) * (v <= 0.04045 ? v / 12.92 : pow ((v + 0.055) / 1.055, 2.4));
+	}
+	return sum;
+}
+
+gdouble
+editor_bench_contrast (const GrlColor *a,
+                       const GrlColor *b)
+{
+	const gdouble x = luminance (a);
+	const gdouble y = luminance (b);
+
+	return (MAX (x, y) + 0.05) / (MIN (x, y) + 0.05);
+}
+
+/* @color goes towards the text until both grounds of the bench tell it apart by @least */
+static void
+make_plain (LrgTheme *theme,
+            GrlColor *color,
+            gdouble   least)
+{
+	const GrlColor *panel = lrg_theme_get_color (theme, LRG_THEME_COLOR_PANEL);
+	const GrlColor *field = lrg_theme_get_color (theme, LRG_THEME_COLOR_INPUT);
+	const GrlColor *text = lrg_theme_get_color (theme, LRG_THEME_COLOR_TEXT);
+	const GrlColor  was = *color;
+	guint           i;
+
+	for (i = 1; i <= 20 && MIN (editor_bench_contrast (color, panel), editor_bench_contrast (color, field)) < least; i++)
+	{
+		const gdouble t = i / 20.0;
+
+		color->r = (guint8) (was.r + (text->r - was.r) * t);
+		color->g = (guint8) (was.g + (text->g - was.g) * t);
+		color->b = (guint8) (was.b + (text->b - was.b) * t);
+	}
+}
+
+void
+editor_bench_ink (LrgTheme      *theme,
+                  LrgThemeColor  role,
+                  GrlColor      *out)
+{
+	*out = *lrg_theme_get_color (theme, role);
+	make_plain (theme, out, 4.6);
+}
+
 void
 editor_bench_color (LrgTheme *theme,
                     guint     slot,
@@ -40,13 +107,14 @@ editor_bench_color (LrgTheme *theme,
 
 	if (slot >= EDITOR_BENCH_MOST)
 	{
-		*out = *lrg_theme_get_color (theme, LRG_THEME_COLOR_TEXT_MUTED);
+		editor_bench_ink (theme, LRG_THEME_COLOR_TEXT_MUTED, out);
 		return;
 	}
 	out->r = is_light ? light[slot][0] : dark[slot][0];
 	out->g = is_light ? light[slot][1] : dark[slot][1];
 	out->b = is_light ? light[slot][2] : dark[slot][2];
 	out->a = 255;
+	make_plain (theme, out, 3.0);
 }
 
 gchar *
@@ -96,6 +164,7 @@ typedef struct
 {
 	gchar        *text;
 	LrgThemeColor role;
+	gboolean      large;
 } Note;
 
 static void
@@ -106,9 +175,10 @@ note_free (gpointer data)
 }
 
 static gfloat
-line_height (LrgTheme *theme)
+line_height (LrgTheme *theme,
+             gboolean  large)
 {
-	return roundf (lrg_theme_get_metric (theme, LRG_THEME_METRIC_FONT_SIZE_SMALL) * 1.35f);
+	return roundf (editor_bench_text_size (theme, large) * 1.35f);
 }
 
 gfloat
@@ -121,8 +191,8 @@ editor_bench_note_height (LrgWidget *note,
 
 	if (self == NULL || *self->text == '\0')
 		return 0.0f;
-	g_free (editor_bench_wrap (lrg_theme_get_ui_font (theme), self->text, lrg_theme_get_metric (theme, LRG_THEME_METRIC_FONT_SIZE_SMALL), MAX (width - 4.0f, 40.0f), &n));
-	return (gfloat) n * line_height (theme) + 2.0f;
+	g_free (editor_bench_wrap (lrg_theme_get_ui_font (theme), self->text, editor_bench_text_size (theme, self->large), MAX (width - 4.0f, 40.0f), &n));
+	return (gfloat) n * line_height (theme, self->large) + 2.0f;
 }
 
 static void
@@ -147,7 +217,8 @@ note_paint (LrgCustomWidget *widget,
 {
 	const Note       *self = user_data;
 	LrgTheme         *theme = lrg_widget_get_theme (LRG_WIDGET (widget));
-	const gfloat      fs = lrg_theme_get_metric (theme, LRG_THEME_METRIC_FONT_SIZE_SMALL);
+	const gfloat      fs = editor_bench_text_size (theme, self->large);
+	GrlColor          ink;
 	g_autofree gchar *broken = NULL;
 	g_auto(GStrv)     lines = NULL;
 	guint             n;
@@ -155,10 +226,11 @@ note_paint (LrgCustomWidget *widget,
 
 	broken = editor_bench_wrap (lrg_theme_get_ui_font (theme), self->text, fs, MAX (width - 4.0f, 40.0f), &n);
 	lines = g_strsplit (broken, "\n", -1);
+	editor_bench_ink (theme, self->role, &ink);
 	lrg_paint_list_push_clip (list, x, y, width, height);
 	for (i = 0; lines[i] != NULL; i++)
-		lrg_paint_list_text (list, lrg_theme_get_ui_font (theme), lines[i], x + 2.0f, roundf (y + 1.0f + (gfloat) i * line_height (theme)), fs, 0.0f,
-		                     lrg_theme_get_color (theme, self->role));
+		lrg_paint_list_text (list, lrg_theme_get_ui_font (theme), lines[i], x + 2.0f, roundf (y + 1.0f + (gfloat) i * line_height (theme, self->large)), fs, 0.0f,
+		                     &ink);
 	lrg_paint_list_pop_clip (list);
 }
 
@@ -190,6 +262,19 @@ editor_bench_note_set (LrgWidget     *note,
 		return;
 	g_set_str (&self->text, text != NULL ? text : "");
 	self->role = role;
+	/* for whoever looks from outside: tests, and what reads the screen aloud one day */
+	g_object_set_data (G_OBJECT (note), "bench-words", self->text);
+	lrg_widget_queue_layout (note);
+}
+
+void
+editor_bench_note_set_large (LrgWidget *note,
+                             gboolean   large)
+{
+	Note *self = g_object_get_data (G_OBJECT (note), NOTE);
+
+	g_return_if_fail (self != NULL);
+	self->large = large;
 	lrg_widget_queue_layout (note);
 }
 
@@ -703,11 +788,14 @@ draw_label (LrgPaintList *list,
             gboolean      strong)
 {
 	GrlColor     ground = *lrg_theme_get_color (theme, LRG_THEME_COLOR_INPUT);
-	const gfloat fs = lrg_theme_get_metric (theme, LRG_THEME_METRIC_FONT_SIZE_SMALL);
+	const gfloat fs = editor_bench_text_size (theme, FALSE);
 
+	GrlColor     ink;
+
+	editor_bench_ink (theme, strong ? LRG_THEME_COLOR_TEXT : LRG_THEME_COLOR_TEXT_MUTED, &ink);
 	ground.a = 225;
 	lrg_paint_list_rect (list, x - 2.0f, y - 1.0f, w + 4.0f, h + 2.0f, 3.0f, &ground);
-	lrg_paint_list_text (list, lrg_theme_get_ui_font (theme), text, x, y, fs, 0.0f, lrg_theme_get_color (theme, strong ? LRG_THEME_COLOR_TEXT : LRG_THEME_COLOR_TEXT_MUTED));
+	lrg_paint_list_text (list, lrg_theme_get_ui_font (theme), text, x, y, fs, 0.0f, &ink);
 }
 
 static void
@@ -717,13 +805,16 @@ paint_grid (EditorPlot   *self,
             gfloat        fs)
 {
 	const GrlRectangle *a = &self->area;
-	const GrlColor     *muted = lrg_theme_get_color (theme, LRG_THEME_COLOR_TEXT_MUTED);
+	GrlColor            ink;
+	const GrlColor     *muted = &ink;
 	GrlFont            *font = lrg_theme_get_ui_font (theme);
-	GrlColor            line = *muted;
+	GrlColor            line;
 	gfloat              last = -1e9f;
 	gdouble             at;
 	guint               guard;
 
+	editor_bench_ink (theme, LRG_THEME_COLOR_TEXT_MUTED, &ink);
+	line = ink;
 	line.a = 45;
 	guard = 0;
 	for (at = ceil (self->x.low / self->x.step - 1e-9) * self->x.step; at <= self->x.high && guard++ < 64; at += self->x.step)
@@ -825,13 +916,15 @@ plot_paint (LrgCustomWidget *widget,
 	EditorPlot        *self = user_data;
 	LrgTheme          *theme = lrg_widget_get_theme (LRG_WIDGET (widget));
 	GrlFont           *font = lrg_theme_get_ui_font (theme);
-	const gfloat       fs = lrg_theme_get_metric (theme, LRG_THEME_METRIC_FONT_SIZE_SMALL);
+	const gfloat       fs = editor_bench_text_size (theme, FALSE);
 	const GrlColor    *text = lrg_theme_get_color (theme, LRG_THEME_COLOR_TEXT);
-	const GrlColor    *muted = lrg_theme_get_color (theme, LRG_THEME_COLOR_TEXT_MUTED);
+	GrlColor           ink;
+	const GrlColor    *muted = &ink;
 	g_autoptr(GArray)  taken = g_array_new (FALSE, FALSE, sizeof (Box));
 	gfloat             left = 0.0f;
 	guint              i;
 
+	editor_bench_ink (theme, LRG_THEME_COLOR_TEXT_MUTED, &ink);
 	paint_ground (list, theme, x, y, width, height);
 	if (width < 90.0f || height < 60.0f)
 		return;
@@ -931,6 +1024,7 @@ plot_paint (LrgCustomWidget *widget,
 	for (i = 0; i < self->marks->len; i++)
 	{
 		const Mark *mark = g_ptr_array_index (self->marks, i);
+		guint       k;
 		gfloat      w = 0.0f;
 		gfloat      h = 0.0f;
 		gfloat      sx;
@@ -946,6 +1040,19 @@ plot_paint (LrgCustomWidget *widget,
 			lrg_paint_list_circle (list, sx, sy, 4.5f, lrg_theme_get_color (theme, LRG_THEME_COLOR_INPUT));
 			lrg_paint_list_circle (list, sx, sy, 3.5f, text);
 		}
+		/* two curves with the same word at the same place need it once */
+		for (k = 0; k < i; k++)
+		{
+			const Mark *other = g_ptr_array_index (self->marks, k);
+			gfloat      ox;
+			gfloat      oy;
+
+			to_screen (self, other->x, other->y, &ox, &oy);
+			if (g_strcmp0 (other->text, mark->text) == 0 && hypotf (ox - sx, oy - sy) < 14.0f)
+				break;
+		}
+		if (k < i)
+			continue;
 		lrg_paint_measure_text (font, mark->text, fs, 0.0f, &w, &h);
 		if (place_label (taken, &self->area, sx, sy, w, h, FALSE, &lx, &ly))
 			draw_label (list, theme, mark->text, lx, ly, w, h, FALSE);
@@ -1280,6 +1387,7 @@ struct _EditorPiece
 	LrgWidget        *widget;      /* it owns us */
 	LrgSubstanceTest *test;
 	GrlColor          color;
+	gchar            *look;        /* the class of its material; nullable */
 	gfloat            time;        /* 0 to SECONDS */
 };
 
@@ -1289,7 +1397,129 @@ piece_free (gpointer data)
 	EditorPiece *self = data;
 
 	g_clear_object (&self->test);
+	g_free (self->look);
 	g_free (self);
+}
+
+/* ---- what one sees on a material ---- */
+
+/* the same number for the same place each time: nothing flickers */
+static gfloat
+chance (guint i,
+        guint k)
+{
+	guint h = (i * 73856093u) ^ (k * 19349663u) ^ 0x9e3779b9u;
+
+	h ^= h >> 13;
+	h *= 0x5bd1e995u;
+	h ^= h >> 15;
+	return (gfloat) (h & 0xffffu) / 65535.0f;
+}
+
+/* A strip along @p with @half to both sides gets what its class has: grain in wood, shine
+ * on metal, streaks of light in glass and ice, grit in stone, threads in cloth, pores in
+ * what is soft.  The colour alone tells little, and to some people nothing. */
+static void
+draw_look (LrgPaintList      *list,
+           const gchar       *look,
+           const GrlColor    *color,
+           const GrlVector2  *p,
+           guint              n,
+           gfloat             half)
+{
+	const gboolean dark = color->r + color->g + color->b < 3 * 110;
+	GrlColor       light = { 0xff, 0xff, 0xff, 0x60 };
+	GrlColor       shade = dark ? (GrlColor) { 0xff, 0xff, 0xff, 0x40 } : (GrlColor) { 0x00, 0x00, 0x00, 0x48 };
+	gfloat         length = 0.0f;
+	gfloat         along = 0.0f;
+	guint          k;
+	guint          i;
+
+	if (look == NULL || n < 2 || half < 1.6f)
+		return;
+	for (k = 0; k + 1 < n; k++)
+		length += hypotf (p[k + 1].x - p[k].x, p[k + 1].y - p[k].y);
+	if (length < 8.0f)
+		return;
+	for (k = 0; k + 1 < n; k++)
+	{
+		const gfloat dx = p[k + 1].x - p[k].x;
+		const gfloat dy = p[k + 1].y - p[k].y;
+		const gfloat step = hypotf (dx, dy);
+		const gfloat ux = dx / MAX (step, 1e-3f);
+		const gfloat uy = dy / MAX (step, 1e-3f);
+
+#define AT_X(t, off) (p[k].x + ux * (t) - uy * (off))
+#define AT_Y(t, off) (p[k].y + uy * (t) + ux * (off))
+		if (step < 0.01f)
+			continue;
+		if (strcmp (look, "wood") == 0)
+		{
+			const guint lines = half > 14.0f ? 5 : half > 5.0f ? 3 : 2;
+
+			for (i = 0; i < lines; i++)
+			{
+				const gfloat off = half * (2.0f * ((gfloat) i + 0.5f + 0.5f * (chance (i, 1) - 0.5f)) / (gfloat) lines - 1.0f);
+				const gfloat bow = 0.10f * half;
+
+				lrg_paint_list_line (list, AT_X (0.0f, off + bow * sinf (along * 0.03f + (gfloat) i)), AT_Y (0.0f, off + bow * sinf (along * 0.03f + (gfloat) i)),
+				                     AT_X (step, off + bow * sinf ((along + step) * 0.03f + (gfloat) i)), AT_Y (step, off + bow * sinf ((along + step) * 0.03f + (gfloat) i)), 1.0f, &shade);
+			}
+		}
+		else if (strcmp (look, "metal") == 0 || strcmp (look, "plastic") == 0 || strcmp (look, "rubber") == 0 || strcmp (look, "composite") == 0)
+		{
+			/* light from above: a broad band on metal, a thin one on what is dull */
+			const gboolean metal = *look == 'm';
+			const gfloat   side = ux >= 0.0f ? -1.0f : 1.0f;
+
+			light.a = metal ? 0x78 : 0x34;
+			lrg_paint_list_line (list, AT_X (0.0f, side * 0.45f * half), AT_Y (0.0f, side * 0.45f * half), AT_X (step, side * 0.45f * half), AT_Y (step, side * 0.45f * half),
+			                     MAX ((metal ? 0.42f : 0.2f) * half, 1.0f), &light);
+		}
+		else if (strcmp (look, "glass") == 0 || strcmp (look, "ice") == 0)
+		{
+			gfloat t;
+
+			/* streaks aslant, in pairs */
+			light.a = 0x9c;
+			for (t = 14.0f - fmodf (along, 46.0f); t < step; t += 46.0f)
+				for (i = 0; i < 2; i++)
+				{
+					const gfloat a = t + (gfloat) i * 6.0f;
+
+					if (a >= 0.0f && a < step)
+						lrg_paint_list_line (list, AT_X (a, 0.7f * half), AT_Y (a, 0.7f * half), AT_X (MIN (a + MIN (half, 16.0f), step), -0.7f * half), AT_Y (MIN (a + MIN (half, 16.0f), step), -0.7f * half),
+						                     i == 0 ? 2.0f : 1.0f, &light);
+				}
+		}
+		else if (strcmp (look, "cloth") == 0 || strcmp (look, "fibre") == 0)
+		{
+			gfloat t;
+
+			shade.a = 0x30;
+			for (t = 4.0f - fmodf (along, 4.0f); t < step; t += 4.0f)
+				lrg_paint_list_line (list, AT_X (t, -half), AT_Y (t, -half), AT_X (t, half), AT_Y (t, half), 1.0f, &shade);
+			for (i = 0; (gfloat) i * 4.0f < 2.0f * half; i++)
+				lrg_paint_list_line (list, AT_X (0.0f, (gfloat) i * 4.0f - half), AT_Y (0.0f, (gfloat) i * 4.0f - half), AT_X (step, (gfloat) i * 4.0f - half), AT_Y (step, (gfloat) i * 4.0f - half), 1.0f, &shade);
+		}
+		else
+		{
+			/* grit of stone and sand, pores of bread and flesh */
+			const gboolean pores = strcmp (look, "food") == 0 || strcmp (look, "tissue") == 0;
+			const guint    grains = MIN ((guint) (step * 2.0f * half / (pores ? 60.0f : 34.0f)) + (chance (k, 9) < fmodf (step * 2.0f * half / 34.0f, 1.0f) ? 1u : 0u), 160u);
+
+			for (i = 0; i < grains; i++)
+			{
+				const gfloat a = step * chance (i, 2 + 7 * k);
+				const gfloat b = half * 0.86f * (2.0f * chance (i, 3 + 7 * k) - 1.0f);
+
+				lrg_paint_list_circle (list, AT_X (a, b), AT_Y (a, b), pores ? 1.0f + chance (i, 4) : 0.8f + 0.7f * chance (i, 5), i % 3 == 0 && !pores ? &light : &shade);
+			}
+		}
+#undef AT_X
+#undef AT_Y
+		along += step;
+	}
 }
 
 static guint
@@ -1369,7 +1599,7 @@ piece_paint (LrgCustomWidget *widget,
 	LrgTheme         *theme = lrg_widget_get_theme (LRG_WIDGET (widget));
 	const GrlColor   *ground = lrg_theme_get_color (theme, LRG_THEME_COLOR_INPUT);
 	const GrlColor   *text = lrg_theme_get_color (theme, LRG_THEME_COLOR_TEXT);
-	const gfloat      fs = lrg_theme_get_metric (theme, LRG_THEME_METRIC_FONT_SIZE_SMALL);
+	const gfloat      fs = editor_bench_text_size (theme, FALSE);
 	const gfloat      pad = 10.0f;
 	GrlColor          edge = mix (ground, text, 0.55f);
 	LrgSubstancePoint low;
@@ -1418,6 +1648,15 @@ piece_paint (LrgCustomWidget *widget,
 				const gfloat h = MAX (fabsf (SY (p[2]) - SY (p[0])), 1.5f);
 
 				lrg_paint_list_rect (list, left, top, w, h, 0.0f, &color);
+				if (role == LRG_SUBSTANCE_ROLE_PIECE)
+				{
+					/* along its longer side, as a board is sawn */
+					const GrlVector2 way[2] = { { w >= h ? left : left + 0.5f * w, w >= h ? top + 0.5f * h : top }, { w >= h ? left + w : left + 0.5f * w, w >= h ? top + 0.5f * h : top + h } };
+
+					lrg_paint_list_push_clip (list, left, top, w, h);
+					draw_look (list, self->look, &color, way, 2, 0.5f * MIN (w, h));
+					lrg_paint_list_pop_clip (list);
+				}
 				/* a white plate on a white ground has an edge */
 				if (role == LRG_SUBSTANCE_ROLE_PIECE && w > 5.0f && h > 5.0f)
 					lrg_paint_list_border (list, left, top, w, h, 0.0f, 1.0f, &edge);
@@ -1432,6 +1671,17 @@ piece_paint (LrgCustomWidget *widget,
 		case LRG_SUBSTANCE_FORM_LINE:
 			for (k = 0; k + 1 < m; k++)
 				lrg_paint_list_line (list, SX (p[k]), SY (p[k]), SX (p[k + 1]), SY (p[k + 1]), MAX (scale * (gfloat) size, 1.5f), &color);
+			if (role == LRG_SUBSTANCE_ROLE_PIECE && m <= 64)
+			{
+				GrlVector2 way[64];
+
+				for (k = 0; k < m; k++)
+				{
+					way[k].x = SX (p[k]);
+					way[k].y = SY (p[k]);
+				}
+				draw_look (list, self->look, &color, way, m, 0.5f * MAX (scale * (gfloat) size, 1.5f));
+			}
 			/* its rim: a thin line along both sides */
 			for (k = 0; role == LRG_SUBSTANCE_ROLE_PIECE && k + 1 < m; k++)
 			{
@@ -1471,14 +1721,29 @@ piece_paint (LrgCustomWidget *widget,
 #undef SX
 #undef SY
 	}
+	if (self->look != NULL && height >= 80.0f && width >= 110.0f)
+	{
+		/* a sample of it in the corner: many a piece is drawn no thicker than a line */
+		const gfloat     size = roundf (1.9f * fs);
+		const GrlVector2 way[2] = { { x + 8.0f, y + 8.0f + 0.5f * size }, { x + 8.0f + 1.3f * size, y + 8.0f + 0.5f * size } };
+
+		lrg_paint_list_push_clip (list, x + 8.0f, y + 8.0f, 1.3f * size, size);
+		lrg_paint_list_rect (list, x + 8.0f, y + 8.0f, 1.3f * size, size, 0.0f, &self->color);
+		draw_look (list, self->look, &self->color, way, 2, 0.5f * size);
+		lrg_paint_list_pop_clip (list);
+		lrg_paint_list_border (list, x + 8.0f, y + 8.0f, 1.3f * size, size, 0.0f, 1.0f, &edge);
+	}
 	if (foot > 0.0f)
 	{
-		gfloat w = 0.0f;
+		gfloat   w = 0.0f;
+		GrlColor ink;
+
+		editor_bench_ink (theme, LRG_THEME_COLOR_TEXT_MUTED, &ink);
 
 		lrg_paint_measure_text (lrg_theme_get_ui_font (theme), note, fs, 0.0f, &w, NULL);
 		if (w <= width - 12.0f)
 			lrg_paint_list_text (list, lrg_theme_get_ui_font (theme), note, roundf (x + 0.5f * (width - w)), roundf (y + height - fs - 6.0f), fs, 0.0f,
-			                     lrg_theme_get_color (theme, LRG_THEME_COLOR_TEXT_MUTED));
+			                     &ink);
 	}
 	lrg_paint_list_pop_clip (list);
 }
@@ -1555,6 +1820,26 @@ editor_piece_set_test (EditorPiece      *self,
 	if (color != NULL)
 		self->color = *color;
 	self->time = play ? 0.0f : SECONDS;
+}
+
+void
+editor_piece_set_look (EditorPiece *self,
+                       const gchar *class_name)
+{
+	g_set_str (&self->look, class_name);
+}
+
+gfloat
+editor_piece_get_height (EditorPiece *self,
+                         gfloat       width)
+{
+	LrgSubstancePoint low;
+	LrgSubstancePoint high;
+	const gfloat      fs = editor_bench_text_size (lrg_widget_get_theme (self->widget), FALSE);
+
+	if (self->test == NULL || !lrg_substance_test_get_bounds (self->test, &low, &high) || !(high.x > low.x))
+		return 0.0f;
+	return MAX (width - 20.0f, 0.0f) * (gfloat) ((high.y - low.y) / (high.x - low.x)) + 20.0f + (lrg_substance_test_get_note (self->test) != NULL ? fs + 4.0f : 0.0f);
 }
 
 gdouble

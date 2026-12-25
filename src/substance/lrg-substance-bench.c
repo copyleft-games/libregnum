@@ -284,10 +284,12 @@ lrg_substance_bench_set (LrgSubstanceBench  *self,
 		}
 		if (!(number >= known->from && number <= known->to))
 		{
+			const gboolean bare = strcmp (known->unit, "1") != 0 && *value != '\0' && g_ascii_isdigit (value[strlen (value) - 1]) && strspn (value, "0123456789.eE+-") == strlen (value);
+
 			from = _lrg_substance_say (known->from, known->unit);
 			to = _lrg_substance_say (known->to, known->unit);
-			g_set_error (error, LRG_SUBSTANCE_ERROR, LRG_SUBSTANCE_ERROR_RANGE, "%s: %s does not work here; it is from %s to %s (%s)", option, value, from, to,
-			             known->meaning);
+			g_set_error (error, LRG_SUBSTANCE_ERROR, LRG_SUBSTANCE_ERROR_RANGE, "%s: %s does not work here; it is from %s to %s (%s)%s%s", option, value, from, to,
+			             known->meaning, bare ? ". A number without a unit is in " : "", bare ? known->unit : "");
 			return FALSE;
 		}
 	}

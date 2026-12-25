@@ -55,6 +55,7 @@
 #include "../../paint/lrg-paint-types.h"
 #include "../../text/lrg-font-manager.h"
 #include <json-glib/json-glib.h>
+#include <math.h>
 #include <raylib.h>
 #include <string.h>
 
@@ -82,6 +83,7 @@ typedef struct
 	LrgThemeColor   tint;
 	gboolean        checked;
 	gboolean        compact;   /* label hidden (icon and badge only) */
+	gboolean        large;
 	EditorChipFunc  func;
 	gpointer        user_data;
 } EditorChip;
@@ -113,6 +115,8 @@ chip_metrics (LrgWidget *widget,
 	LrgTheme *theme = lrg_widget_get_theme (widget);
 
 	*font = lrg_theme_get_metric (theme, LRG_THEME_METRIC_FONT_SIZE_SMALL);
+	if (chip_data (widget)->large)
+		*font = roundf (0.5f * (*font + lrg_theme_get_metric (theme, LRG_THEME_METRIC_FONT_SIZE)));
 	*icon = MAX (*font + 2.0f, 12.0f);
 	*pad = lrg_theme_get_metric (theme, LRG_THEME_METRIC_PADDING_X) * 0.75f;
 	*gap = MAX (4.0f, lrg_theme_get_metric (theme, LRG_THEME_METRIC_SPACING) * 0.75f);
@@ -188,7 +192,7 @@ chip_paint (LrgCustomWidget *widget,
 	lrg_paint_list_border (list, x, y, width, height, radius, 1.0f, &border);
 
 	/* Foreground: tinted icon, text in the normal colour (muted when off) */
-	fg = *lrg_theme_get_color (theme, c->checked || hover > 0.5f ? LRG_THEME_COLOR_TEXT : LRG_THEME_COLOR_TEXT_MUTED);
+	fg = *lrg_theme_get_color (theme, c->checked || c->large || hover > 0.5f ? LRG_THEME_COLOR_TEXT : LRG_THEME_COLOR_TEXT_MUTED);
 	if (!enabled)
 		fg = *lrg_theme_get_color (theme, LRG_THEME_COLOR_DISABLED);
 	cx = x + pad;
@@ -361,6 +365,19 @@ editor_chip_set_compact (LrgWidget *chip,
 	if (c != NULL && c->compact != !!compact)
 	{
 		c->compact = !!compact;
+		lrg_widget_queue_layout (chip);
+	}
+}
+
+void
+editor_chip_set_large (LrgWidget *chip,
+                       gboolean   large)
+{
+	EditorChip *c = chip_data (chip);
+
+	if (c != NULL && c->large != !!large)
+	{
+		c->large = !!large;
 		lrg_widget_queue_layout (chip);
 	}
 }

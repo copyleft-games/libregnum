@@ -47,6 +47,14 @@ typedef void (*EditorPlotPick) (EditorPlot  *plot,
 /* the colour of the material at place @slot, by the theme's lightness */
 G_GNUC_INTERNAL void         editor_bench_color       (LrgTheme *theme, guint slot, GrlColor *out);
 
+/* The text sizes of the bench: what a test says, and what stands beside it.  Captions,
+ * which the rest of the editor has, are too small for sentences. */
+G_GNUC_INTERNAL gfloat       editor_bench_text_size   (LrgTheme *theme, gboolean large);
+/* a colour of the theme, moved towards the text until it is told from the ground: 4.5 for
+ * words, 3 for lines (WCAG 2.2, level AA) */
+G_GNUC_INTERNAL void         editor_bench_ink         (LrgTheme *theme, LrgThemeColor role, GrlColor *out);
+G_GNUC_INTERNAL gdouble      editor_bench_contrast    (const GrlColor *a, const GrlColor *b);
+
 /* ---- a chart ---- */
 
 /* Its widget is made with it and holds it; add it to a box. */
@@ -77,6 +85,10 @@ G_GNUC_INTERNAL void          editor_piece_set_test   (EditorPiece *self, LrgSub
 /* where it is, along the first curve; NaN without a picture */
 G_GNUC_INTERNAL gdouble       editor_piece_get_at     (EditorPiece *self);
 G_GNUC_INTERNAL void          editor_piece_play       (EditorPiece *self);
+/* what is seen on it: the class of its material ("wood": grain); NULL: nothing */
+G_GNUC_INTERNAL void          editor_piece_set_look   (EditorPiece *self, const gchar *class_name);
+/* as high as the picture is when it is so wide: more is empty */
+G_GNUC_INTERNAL gfloat        editor_piece_get_height (EditorPiece *self, gfloat width);
 
 /* ---- words ---- */
 
@@ -85,6 +97,8 @@ G_GNUC_INTERNAL gchar *      editor_bench_wrap        (GrlFont *font, const gcha
 /* a text that is broken into lines, as high as it needs */
 G_GNUC_INTERNAL LrgWidget *  editor_bench_note_new    (const gchar *name, const gchar *text);
 G_GNUC_INTERNAL void         editor_bench_note_set    (LrgWidget *note, const gchar *text, LrgThemeColor role);
+/* a sentence that is to be read first */
+G_GNUC_INTERNAL void         editor_bench_note_set_large (LrgWidget *note, gboolean large);
 G_GNUC_INTERNAL const gchar * editor_bench_note_get   (LrgWidget *note);
 G_GNUC_INTERNAL gfloat       editor_bench_note_height (LrgWidget *note, gfloat width);
 

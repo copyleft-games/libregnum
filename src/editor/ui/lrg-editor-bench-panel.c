@@ -51,7 +51,7 @@
 #define N_PAGES    (4u)
 #define MOST_USERS (6u)
 #define SIDE_FROM  (560.0f)       /* from this width on the list stands beside the page */
-#define TWO_FROM   (820.0f)       /* and from this width of a page it has two columns */
+#define TWO_FROM   (680.0f)       /* and from this width of a page it has two columns */
 #define SETTLE     (0.35)         /* s without a change until a slider's value is written */
 
 static const gchar *const page_names[N_PAGES] = { "tests", "values", "chart", "switches" };
@@ -149,6 +149,7 @@ struct _LrgEditorBenchPanel
 	guint                current;
 	gchar               *kind;            /* of the test */
 	gchar               *kind_of_options; /* whose options are shown */
+	gdouble              tested_at;       /* K, as the field for it says */
 
 	/* what has to be done again */
 	gboolean             stale_list;
@@ -158,6 +159,7 @@ struct _LrgEditorBenchPanel
 	gboolean             play;            /* the pictures, from the beginning */
 	guint                generation;      /* of the parts */
 	gchar               *of_node;         /* GUID the switches are shown of */
+	gchar               *refused;         /* why the value that was typed last is not there; nullable */
 
 	/* values */
 	Show                 show;
@@ -201,6 +203,10 @@ struct _LrgEditorBenchPanel
 	LrgWidget           *columns[2];      /* of tests and values: what holds both */
 	LrgWidget           *second[2];       /* the second column, or what comes below */
 	gboolean             two;
+	gboolean             low;             /* there is little height: only what is needed most */
+	gboolean             more_options;
+	gboolean             narrow;          /* the tests are a list, not a row of chips */
+	gboolean             own;             /* the material that is marked can be changed */
 	gfloat               list_width;      /* the lines of the tables were made for */
 	gfloat               from_width;
 	gfloat               scale;           /* the widths were made for */
@@ -222,6 +228,7 @@ struct _LrgEditorBenchPanel
 	LrgTable            *values;
 	LrgWidget           *about;
 	LrgWidget           *edit_row;
+	LrgWidget           *refusal;
 	LrgSlider           *slider;
 	LrgTextInput        *value;
 	LrgTextInput        *source;
@@ -242,6 +249,8 @@ struct _LrgEditorBenchPanel
 
 	LrgWidget           *switch_notes;
 	GPtrArray           *switch_chips;    /* borrowed: three for each part */
+	GPtrArray           *switch_ends;     /* borrowed: what counts, one for each part */
+	LrgWidget           *switch_heads[4];
 	LrgTextInput        *said[3];
 	LrgWidget           *said_labels[3];
 	LrgWidget           *switch_problem;
@@ -279,6 +288,23 @@ static void on_point (EditorPlot *plot,
 /* ==========================================================================
  * What is on the bench
  * ========================================================================== */
+
+/* "Window glass (float, soda-lime)" is "Window glass" on a button */
+static gchar *
+short_title (const gchar *title)
+{
+	const gchar *end = strpbrk (title, "(,");
+	gchar       *all = g_strchomp (end != NULL && end > title + 2 ? g_strndup (title, (gsize) (end - title)) : g_strdup (title));
+
+	if (g_utf8_strlen (all, -1) > 26)
+	{
+		g_autofree gchar *whole = all;
+		g_autofree gchar *head = g_utf8_substring (whole, 0, 25);
+
+		all = g_strconcat (head, "\342\200\246", NULL);
+	}
+	return all;
+}
 
 static LrgEditor *
 editor_of (LrgEditorBenchPanel *self)
@@ -394,11 +420,37 @@ put_at (LrgEditorBenchPanel *self,
         const gchar         *name)
 {
 	drop_preview (self);
+	g_clear_pointer (&self->refused, g_free);
 	g_set_str (&self->slots[slot].name, name);
 	self->n_slots = MAX (self->n_slots, slot + 1u);
 	self->current = slot;
 	self->stale_tests = self->stale_values = self->stale_chart = TRUE;
 	self->play = TRUE;
+}
+
+static void
+on_told (const gchar *words,
+         gpointer     app)
+{
+	editor_app_notify (LRG_EDITOR_APP (app), EDITOR_NOTIFY_WARNING, "%s", words);
+}
+
+/* Who types 25 over "45 MPa" means 25 MPa, not 25 Pa: a number alone has the unit that
+ * stood there. */
+static gchar *
+with_unit (const gchar *typed,
+           const gchar *before)
+{
+	g_autofree gchar *clean = g_strstrip (g_strdup (typed != NULL ? typed : ""));
+	const gchar      *unit = before != NULL ? strchr (before, ' ') : NULL;
+	gchar            *end = NULL;
+
+	if (unit == NULL || *clean == '\0' || !(g_ascii_isdigit (before[0]) || strchr ("-.", before[0]) != NULL))
+		return g_steal_pointer (&clean);
+	(void) g_ascii_strtod (clean, &end);
+	if (end == clean || *end != '\0' || !g_ascii_isdigit (clean[strlen (clean) - 1]))
+		return g_steal_pointer (&clean);
+	return g_strconcat (clean, unit, NULL);
 }
 
 static void
@@ -431,6 +483,20 @@ new_box (LrgWidget   *box,
 	if (LRG_IS_WRAP_BOX (box))
 		lrg_wrap_box_set_line_spacing (LRG_WRAP_BOX (box), 6.0f);
 	return box;
+}
+
+/* a chip whose words are to be read, not only found */
+static LrgWidget *
+new_chip (const gchar    *name,
+          LrgIcon         icon,
+          const gchar    *label,
+          EditorChipFunc  func,
+          gpointer        user_data)
+{
+	LrgWidget *chip = editor_chip_new (name, icon, label, func, user_data);
+
+	editor_chip_set_large (chip, TRUE);
+	return chip;
 }
 
 static LrgWidget *
@@ -756,7 +822,7 @@ on_give (LrgWidget *chip,
 	on = (level != NULL && lrg_substance_parts_get (level, "weight") == LRG_SUBSTANCE_SWITCH_ON) || (project != NULL && lrg_substance_parts_get (project, "weight") == LRG_SUBSTANCE_SWITCH_ON);
 	if (self->app != NULL)
 		editor_app_notify (self->app, EDITOR_NOTIFY_SUCCESS, "%s is made of %s.%s", lrg_node_get_name (node) != NULL ? lrg_node_get_name (node) : "It", name,
-		                   on ? "" : " It weighs what that weighs once Weight is on: page Switches.");
+		                   on ? "" : " It weighs and breaks like that once the parts Weight and Breaking are on: page Switches.");
 }
 
 static void
@@ -771,13 +837,19 @@ sync_slots (LrgEditorBenchPanel *self)
 		show (self->slots[i].chip, i < self->n_slots);
 		if (i >= self->n_slots)
 			continue;
-		editor_chip_set_label (self->slots[i].chip, s != NULL ? lrg_substance_get_title (s) : self->slots[i].name);
+		{
+			g_autofree gchar *shown = short_title (s != NULL ? lrg_substance_get_title (s) : self->slots[i].name);
+
+			editor_chip_set_label (self->slots[i].chip, shown);
+		}
 		editor_chip_set_checked (self->slots[i].chip, self->n_slots > 1 && i == self->current);
 	}
 	lrg_widget_set_enabled (self->beside_chip, self->n_slots < EDITOR_BENCH_MOST);
 	show (self->remove_chip, self->n_slots > 1);
 	{
 		LrgNode          *node = selected_thing (self);
+		LrgSubstance     *s = substance_at (self, self->current);
+		g_autofree gchar *title = short_title (s != NULL ? lrg_substance_get_title (s) : "This Material");
 		g_autofree gchar *label = NULL;
 
 		if (node != NULL)
@@ -785,15 +857,19 @@ sync_slots (LrgEditorBenchPanel *self)
 			const gchar      *name = lrg_node_get_name (node) != NULL ? lrg_node_get_name (node) : "";
 			g_autofree gchar *shown = g_utf8_strlen (name, -1) > 18 ? g_utf8_substring (name, 0, 17) : NULL;
 
-			label = g_strdup_printf ("Make %s%s of It", *name == '\0' ? "the Thing" : shown != NULL ? shown : name, shown != NULL ? "\342\200\246" : "");
+			/* both are named: what gets it, and what it gets */
+			label = g_strdup_printf ("Make %s%s from %s", *name == '\0' ? "the Selected Thing" : shown != NULL ? shown : name, shown != NULL ? "\342\200\246" : "", title);
 		}
+		else
+			label = g_strdup_printf ("Select a Thing in the Level to Make It from %s", title);
 		if (g_strcmp0 (label, self->give_label) != 0)
 		{
 			g_set_str (&self->give_label, label);
-			if (label != NULL)
-				editor_chip_set_label (self->give_chip, label);
+			editor_chip_set_label (self->give_chip, label);
 		}
-		show (self->give_chip, node != NULL);
+		lrg_widget_set_enabled (self->give_chip, node != NULL);
+		/* where there is no room for a hint only what can be pressed is there */
+		show (self->give_chip, node != NULL || !self->low);
 	}
 }
 
@@ -823,20 +899,21 @@ take_option (LrgEditorBenchPanel *self,
 {
 	g_autoptr(GError)  error = NULL;
 	const gchar       *unit = NULL;
-	gdouble            number = NAN;
+	g_autofree gchar  *meant = NULL;
 
 	(void) lrg_substance_test_describe_option (self->kind, option, &unit, NULL, NULL, NULL);
 	/* what stands there rounded is not what was typed */
 	{
-		g_autofree gchar *now = lrg_substance_bench_get_word (self->bench, self->kind, option);
+		g_autofree gchar *now = strcmp (option, "temperature") == 0 ? _lrg_substance_say (self->tested_at, "K") : lrg_substance_bench_get_word (self->bench, self->kind, option);
 
 		if (g_strcmp0 (now, value) == 0)
 			return;
+		/* the gun's own speed is shown as an empty field */
+		if ((value == NULL || *value == '\0') && unit != NULL && lrg_substance_bench_get_number (self->bench, self->kind, option) == 0.0)
+			return;
+		meant = with_unit (value, now);
 	}
-	if (unit != NULL && value != NULL && *value != '\0' && !lrg_substance_parse_number (value, unit, &number, &error))
-		(void) number;
-	g_clear_error (&error);
-	if (!lrg_editor_bench_panel_set_option (self, option, value != NULL && *value != '\0' ? value : NULL, &error))
+	if (!lrg_editor_bench_panel_set_option (self, option, *meant != '\0' ? meant : NULL, &error))
 		tell (self, error);
 	/* the field says again what holds */
 	g_clear_pointer (&self->kind_of_options, g_free);
@@ -884,20 +961,67 @@ nice_name (const gchar *name)
 }
 
 static void
+on_kind_listed (LrgComboBox *box,
+                gpointer     user_data)
+{
+	LrgEditorBenchPanel *self = user_data;
+	g_auto(GStrv)        kinds = lrg_substance_test_list_kinds ();
+	const gint           at = lrg_combo_box_get_selected (box);
+
+	if (self->syncing || at < 0 || (guint) at >= g_strv_length (kinds) || strcmp (kinds[at], self->kind) == 0)
+		return;
+	(void) lrg_editor_bench_panel_set_test (self, kinds[at], NULL);
+}
+
+static void
+on_more_options (LrgWidget *chip,
+                 gpointer   user_data)
+{
+	LrgEditorBenchPanel *self = user_data;
+
+	self->more_options = !self->more_options;
+	g_clear_pointer (&self->kind_of_options, g_free);
+	self->stale_tests = TRUE;
+}
+
+static void
 build_options (LrgEditorBenchPanel *self)
 {
 	g_auto(GStrv)     names = NULL;
 	g_autoptr(GList)  old = NULL;
 	guint             i;
+	const gdouble     warmth = _lrg_substance_bench_get_warmth (self->bench, self->kind, substance_at (self, self->current), NULL);
 
-	if (g_strcmp0 (self->kind, self->kind_of_options) == 0)
+	const gboolean    few = self->low && !self->more_options;
+	guint             own = 0;
+	guint             hidden = 0;
+
+	if (g_strcmp0 (self->kind, self->kind_of_options) == 0 && (warmth == self->tested_at || isnan (warmth)))
 		return;
+	self->tested_at = warmth;
 	g_set_str (&self->kind_of_options, self->kind);
 	self->syncing = TRUE;
 	lrg_container_remove_all (LRG_CONTAINER (self->options));
+	if (self->narrow)
+	{
+		/* the tests in one line instead of two or three */
+		LrgComboBox   *box = lrg_combo_box_new ();
+		g_auto(GStrv)  kinds = lrg_substance_test_list_kinds ();
+
+		lrg_widget_set_name (LRG_WIDGET (box), "bench-kind-list");
+		for (i = 0; kinds[i] != NULL; i++)
+		{
+			lrg_combo_box_append (box, lrg_substance_test_describe_kind (kinds[i], NULL));
+			if (strcmp (kinds[i], self->kind) == 0)
+				lrg_combo_box_set_selected (box, (gint) i);
+		}
+		g_signal_connect (box, "changed", G_CALLBACK (on_kind_listed), self);
+		add_to (self->options, box);
+	}
 	names = lrg_substance_test_list_options (self->kind);
 	for (i = 0; names[i] != NULL; i++)
 	{
+		const gboolean    common = strcmp (names[i], "temperature") == 0 || strcmp (names[i], "wetness") == 0 || strcmp (names[i], "laws") == 0;
 		const gchar      *unit;
 		const gchar      *choices;
 		g_autofree gchar *value = lrg_substance_bench_get_word (self->bench, self->kind, names[i]);
@@ -905,7 +1029,21 @@ build_options (LrgEditorBenchPanel *self)
 		g_autofree gchar *label = nice_name (names[i]);
 		LrgWidget        *pair = add_to (self->options, new_box (LRG_WIDGET (lrg_hbox_new ()), "bench-pair"));
 
+		/* where it is low: its thickness and the first two that are of this test alone */
+		if (!common && strcmp (names[i], "thickness") != 0)
+			own++;
+		if (few && (common || own > 2))
+		{
+			lrg_widget_set_visible (pair, FALSE);
+			hidden++;
+		}
 		(void) lrg_substance_test_describe_option (self->kind, names[i], &unit, NULL, NULL, &choices);
+		if (strcmp (names[i], "temperature") == 0)
+		{
+			/* ice is tested colder than a room, and the field is to say so */
+			g_free (value);
+			value = _lrg_substance_say (self->tested_at, "K");
+		}
 		add_to (pair, new_label (label));
 		if (unit == NULL && choices != NULL)
 		{
@@ -926,14 +1064,22 @@ build_options (LrgEditorBenchPanel *self)
 		}
 		else
 		{
-			LrgTextInput *input = new_input (widget, unit != NULL ? "a number" : "a material", scale_of (self) * (unit != NULL ? 78.0f : 118.0f));
+			/* a speed of 0 stands for that of the gun */
+			const gboolean own_speed = unit != NULL && strcmp (names[i], "speed") == 0 && lrg_substance_bench_get_number (self->bench, self->kind, names[i]) == 0.0;
+			LrgTextInput  *input = new_input (widget, own_speed ? "as shot" : unit != NULL ? "a number" : "a material", scale_of (self) * (unit != NULL ? 78.0f : 100.0f));
 
-			lrg_text_input_set_text (input, value);
+			lrg_text_input_set_text (input, own_speed ? "" : value);
 			g_object_set_data_full (G_OBJECT (input), "bench-option", g_strdup (names[i]), g_free);
 			g_signal_connect (input, "submitted", G_CALLBACK (on_option_submitted), self);
 			g_signal_connect (input, "notify::focused", G_CALLBACK (on_option_state), self);
 			add_to (pair, input);
 		}
+	}
+	if (hidden > 0 || (self->low && self->more_options))
+	{
+		LrgWidget *chip = add_to (self->options, new_chip ("bench-more-options", hidden > 0 ? LRG_ICON_PLUS : LRG_ICON_MINUS, hidden > 0 ? "More" : "Fewer", on_more_options, self));
+
+		lrg_widget_set_valign (chip, LRG_ALIGN_CENTER);
 	}
 	self->syncing = FALSE;
 }
@@ -983,7 +1129,7 @@ show_curves (LrgEditorBenchPanel *self)
 	{
 		g_autofree gchar *widget = g_strdup_printf ("bench-curve-%u", i);
 		g_autofree gchar *label = nice_name (lrg_substance_test_describe_curve (first, i, NULL, NULL, NULL, NULL));
-		LrgWidget        *chip = editor_chip_new (widget, LRG_ICON_NONE, label, on_curve, self);
+		LrgWidget        *chip = new_chip (widget, LRG_ICON_NONE, label, on_curve, self);
 
 		g_object_set_data (G_OBJECT (chip), "bench-curve", GUINT_TO_POINTER (i));
 		editor_chip_set_checked (chip, i == self->curve);
@@ -1141,10 +1287,12 @@ run_tests (LrgEditorBenchPanel *self)
 			slot->problem = g_strdup (error != NULL ? error->message : "this material is not there any more");
 		piece_color (s, &color);
 		editor_piece_set_test (slot->piece, slot->test, &color, self->play);
+		editor_piece_set_look (slot->piece, s != NULL ? lrg_substance_get_class_name (s) : NULL);
 		{
 			g_autofree gchar *words = NULL;
+			g_autofree gchar *title = short_title (s != NULL ? lrg_substance_get_title (s) : "");
 
-			words = g_strdup_printf ("%s%s%s", self->n_slots > 1 && s != NULL ? lrg_substance_get_title (s) : "", self->n_slots > 1 && s != NULL ? ": " : "",
+			words = g_strdup_printf ("%s%s%s", self->n_slots > 1 && s != NULL ? title : "", self->n_slots > 1 && s != NULL ? ": " : "",
 			                         slot->test != NULL ? lrg_substance_test_get_sentence (slot->test) : slot->problem);
 			editor_bench_note_set (slot->note, words, slot->test != NULL ? LRG_THEME_COLOR_TEXT : LRG_THEME_COLOR_WARNING);
 		}
@@ -1446,7 +1594,7 @@ show_axes (LrgEditorBenchPanel *self,
 
 		if (!lrg_substance_has_curve (s, self->property, (LrgSubstanceAxis) a))
 			continue;
-		chip = editor_chip_new (name, LRG_ICON_NONE, by[a], on_axis, self);
+		chip = new_chip (name, LRG_ICON_NONE, by[a], on_axis, self);
 		g_object_set_data (G_OBJECT (chip), "bench-axis", GUINT_TO_POINTER (a));
 		editor_chip_set_checked (chip, a == (guint) self->axis);
 		add_to (self->axis_row, chip);
@@ -1469,6 +1617,7 @@ show_editor (LrgEditorBenchPanel *self)
 	gboolean                    slides;
 
 	self->syncing = TRUE;
+	self->own = mine != NULL && !foreign;
 	show (self->edit_row, can);
 	slides = can && slider_scale (p, lrg_substance_get (s, self->property), &low, &high, &logs);
 	show (self->slider, slides);
@@ -1487,7 +1636,7 @@ show_editor (LrgEditorBenchPanel *self)
 		words = g_strdup_printf ("%s: %s%s%s%s", p->name, p->meaning != NULL && *p->meaning != '\0' ? p->meaning : "a property of this game", strcmp (p->unit, "1") != 0 ? ", in " : "",
 		                         strcmp (p->unit, "1") != 0 ? p->unit : "",
 		                         p->worked_out ? ". It always follows from the others." :
-		                         foreign       ? ". This material belongs to the engine and stays as it is: type a name at the left and Make One Like It." : "");
+		                         foreign       ? ". This material belongs to the engine and stays as it is: type a name under the list and press Make One Like It." : "");
 		{
 			const LrgSubstanceDoubt *doubt = doubt_about (self, p->name);
 			g_autofree gchar        *from = origin_text (s, self->property);
@@ -1495,6 +1644,7 @@ show_editor (LrgEditorBenchPanel *self)
 			g_autofree gchar        *all = g_strdup_printf ("%s\nNow %s, %s%s.%s", words, text, lrg_substance_is_guess (s, self->property) ? "a guess: " : "", from, why);
 
 			editor_bench_note_set (self->about, all, LRG_THEME_COLOR_TEXT);
+			editor_bench_note_set (self->refusal, self->refused != NULL ? self->refused : "", LRG_THEME_COLOR_WARNING);
 		}
 		show (self->reset_chip, lrg_substance_get_origin (mine, self->property) == LRG_SUBSTANCE_ORIGIN_GIVEN);
 		show_curve_of_value (self, s);
@@ -1502,7 +1652,7 @@ show_editor (LrgEditorBenchPanel *self)
 	}
 	else
 	{
-		editor_bench_note_set (self->about, foreign ? "This material belongs to the engine and stays as it is. To change something, type a name at the left and Make One Like It; then choose a line here."
+		editor_bench_note_set (self->about, foreign ? "This material belongs to the engine and stays as it is. To change something, type a name under the list and press Make One Like It; then choose a line here."
 		                                            : "Choose a line to change it.", LRG_THEME_COLOR_TEXT_MUTED);
 		show (editor_plot_get_widget (self->curve_plot), FALSE);
 		show (self->axis_row, FALSE);
@@ -1585,7 +1735,7 @@ show_users (LrgEditorBenchPanel *self)
 	{
 		const EditorBenchUser *user = g_ptr_array_index (users, i);
 		g_autofree gchar      *name = g_strdup_printf ("bench-user-%u", i);
-		LrgWidget             *chip = editor_chip_new (name, user->guid != NULL ? LRG_ICON_EYE : LRG_ICON_FILE, user->name, on_user, self);
+		LrgWidget             *chip = new_chip (name, user->guid != NULL ? LRG_ICON_EYE : LRG_ICON_FILE, user->name, on_user, self);
 
 		g_object_set_data_full (G_OBJECT (chip), "bench-guid", g_strdup (user->guid), g_free);
 		g_object_set_data_full (G_OBJECT (chip), "bench-name", g_strdup (user->name), g_free);
@@ -1648,6 +1798,7 @@ on_line (LrgWidget *table,
 	if (line == NULL || line->property == self->property)
 		return;
 	drop_preview (self);
+	g_clear_pointer (&self->refused, g_free);
 	self->property = line->property;
 	show_editor (self);
 	lrg_widget_queue_layout (LRG_WIDGET (self));
@@ -1741,7 +1892,7 @@ static void
 take_value (LrgEditorBenchPanel *self)
 {
 	const gchar       *source = lrg_text_input_get_text (self->source);
-	const gchar       *text = lrg_text_input_get_text (self->value);
+	g_autofree gchar  *text = NULL;
 	LrgSubstance      *mine = current_of_library (self);
 	g_autoptr(GError)  error = NULL;
 
@@ -1749,7 +1900,10 @@ take_value (LrgEditorBenchPanel *self)
 		return;
 	{
 		g_autofree gchar *now = value_text (mine, self->property);
-		const gchar      *was = lrg_substance_get_origin (mine, self->property) == LRG_SUBSTANCE_ORIGIN_GIVEN ? lrg_substance_get_source (mine, self->property) : NULL;
+		const gchar      *was;
+
+		text = with_unit (lrg_text_input_get_text (self->value), now);
+		was = lrg_substance_get_origin (mine, self->property) == LRG_SUBSTANCE_ORIGIN_GIVEN ? lrg_substance_get_source (mine, self->property) : NULL;
 
 		if (g_strcmp0 (now, text) == 0 && g_strcmp0 (was != NULL ? was : "", source) == 0)
 			return;
@@ -1758,8 +1912,13 @@ take_value (LrgEditorBenchPanel *self)
 			source = NULL;
 	}
 	drop_preview (self);
+	g_clear_pointer (&self->refused, g_free);
 	if (!lrg_editor_bench_panel_set_value (self, lrg_substance_property_get (self->property)->name, *text != '\0' ? text : NULL, source, &error))
+	{
+		/* beside the field it stays, which a note in the corner does not */
+		self->refused = g_strdup_printf ("\"%s\" was not taken: %s", text, error->message);
 		tell (self, error);
+	}
 	self->stale_values = TRUE;
 }
 
@@ -2051,11 +2210,22 @@ sync_chart (LrgEditorBenchPanel *self)
 
 static const gchar *const whose_labels[3] = { "Project", "Level", "Thing" };
 
+/* A state is a word and a sign, never a colour alone. */
+static void
+show_state (LrgWidget          *chip,
+            LrgSubstanceSwitch  state,
+            const gchar        *unsaid)
+{
+	editor_chip_set_checked (chip, state == LRG_SUBSTANCE_SWITCH_ON);
+	editor_chip_set_icon (chip, state == LRG_SUBSTANCE_SWITCH_ON ? LRG_ICON_CHECK : state == LRG_SUBSTANCE_SWITCH_OFF ? LRG_ICON_CLOSE : LRG_ICON_NONE);
+	editor_chip_set_label (chip, state == LRG_SUBSTANCE_SWITCH_ON ? "On" : state == LRG_SUBSTANCE_SWITCH_OFF ? "Off" : unsaid);
+}
+
 static void
 show_switches (LrgEditorBenchPanel *self)
 {
 	g_auto(GStrv) parts = lrg_substance_part_list ();
-	LrgNode      *node = editor_of (self) != NULL ? lrg_editor_selection_get_primary (lrg_editor_get_selection (editor_of (self))) : NULL;
+	LrgNode      *node = selected_thing (self);
 	guint         w;
 	guint         i;
 
@@ -2066,14 +2236,14 @@ show_switches (LrgEditorBenchPanel *self)
 		g_autoptr(GError)            error = NULL;
 		g_autoptr(LrgSubstanceParts) said = editor_of (self) != NULL ? editor_bench_get_parts (editor_of (self), self->project, (EditorBenchWhose) w, NULL, &error) : NULL;
 		g_autofree gchar            *text = said != NULL ? lrg_substance_parts_get_text (said) : g_strdup ("");
+		const LrgSubstanceSwitch     all = said != NULL ? lrg_substance_parts_get (said, LRG_SUBSTANCE_PARTS_ALL) : LRG_SUBSTANCE_SWITCH_UNSAID;
 
 		for (i = 0; parts[i] != NULL && 3 * i + w < self->switch_chips->len; i++)
 		{
 			LrgWidget               *chip = g_ptr_array_index (self->switch_chips, 3 * i + w);
 			const LrgSubstanceSwitch state = said != NULL ? lrg_substance_parts_get (said, parts[i]) : LRG_SUBSTANCE_SWITCH_UNSAID;
 
-			editor_chip_set_checked (chip, state == LRG_SUBSTANCE_SWITCH_ON);
-			editor_chip_set_badge (chip, state == LRG_SUBSTANCE_SWITCH_ON ? "on" : state == LRG_SUBSTANCE_SWITCH_OFF ? "off" : NULL);
+			show_state (chip, state != LRG_SUBSTANCE_SWITCH_UNSAID ? state : all, said != NULL ? "Not said" : "-");
 			lrg_widget_set_enabled (chip, said != NULL);
 		}
 		if (!lrg_text_input_get_focused (self->said[w]))
@@ -2081,9 +2251,27 @@ show_switches (LrgEditorBenchPanel *self)
 		lrg_text_input_set_placeholder (self->said[w], said != NULL ? "says nothing; weight, decay: 10, heat: off" : error != NULL ? error->message : "");
 		lrg_widget_set_enabled (LRG_WIDGET (self->said[w]), said != NULL);
 	}
+	for (i = 0; parts[i] != NULL && i < self->switch_ends->len; i++)
+	{
+		const gchar             *who = "";
+		const LrgSubstanceSwitch state = editor_of (self) != NULL ? editor_bench_decide (editor_of (self), self->project, node, parts[i], &who) : LRG_SUBSTANCE_SWITCH_UNSAID;
+		g_autofree gchar        *words = NULL;
+
+		words = *who != '\0' ? g_strdup_printf ("%s, by %s", state == LRG_SUBSTANCE_SWITCH_ON ? "On" : "Off", who) : g_strdup ("Off");
+		editor_bench_note_set (g_ptr_array_index (self->switch_ends, i), words, state == LRG_SUBSTANCE_SWITCH_ON ? LRG_THEME_COLOR_SUCCESS : LRG_THEME_COLOR_TEXT_MUTED);
+	}
+	{
+		const gchar      *name = node != NULL ? lrg_node_get_name (node) : NULL;
+		g_autofree gchar *counts = node != NULL ? g_strdup ("Counts for it") : g_strdup ("Counts here");
+		g_autofree gchar *thing = g_strdup (name != NULL ? name : "Thing");
+
+		editor_bench_note_set (self->switch_heads[2], thing, LRG_THEME_COLOR_TEXT_MUTED);
+		editor_bench_note_set (self->switch_heads[3], counts, LRG_THEME_COLOR_TEXT_MUTED);
+	}
 	self->syncing = FALSE;
 	/* reading them is no news */
 	self->generation = lrg_substance_parts_get_generation ();
+	lrg_widget_queue_layout (LRG_WIDGET (self));
 }
 
 static void
@@ -2103,8 +2291,13 @@ on_switch (LrgWidget *chip,
 	{
 		/* round: nothing said, on, off */
 		const LrgSubstanceSwitch now = lrg_substance_parts_get (said, part);
+		const LrgSubstanceSwitch all = lrg_substance_parts_get (said, LRG_SUBSTANCE_PARTS_ALL);
 
-		lrg_substance_parts_set (said, part, now == LRG_SUBSTANCE_SWITCH_UNSAID ? LRG_SUBSTANCE_SWITCH_ON : now == LRG_SUBSTANCE_SWITCH_ON ? LRG_SUBSTANCE_SWITCH_OFF : LRG_SUBSTANCE_SWITCH_UNSAID);
+		/* where all are on it is off that somebody wants first */
+		if (now == LRG_SUBSTANCE_SWITCH_UNSAID && all == LRG_SUBSTANCE_SWITCH_ON)
+			lrg_substance_parts_set (said, part, LRG_SUBSTANCE_SWITCH_OFF);
+		else
+			lrg_substance_parts_set (said, part, now == LRG_SUBSTANCE_SWITCH_UNSAID ? LRG_SUBSTANCE_SWITCH_ON : now == LRG_SUBSTANCE_SWITCH_ON ? LRG_SUBSTANCE_SWITCH_OFF : LRG_SUBSTANCE_SWITCH_UNSAID);
 	}
 	if (said == NULL || !editor_bench_set_parts (editor_of (self), self->project, whose, NULL, said, &error))
 		tell (self, error);
@@ -2220,6 +2413,7 @@ build_tests (LrgEditorBenchPanel *self,
 {
 	g_auto(GStrv) kinds = lrg_substance_test_list_kinds ();
 	LrgWidget    *first;
+	LrgWidget    *says;
 	guint         i;
 
 	self->kinds_row = add_to (page, new_box (LRG_WIDGET (lrg_wrap_box_new ()), "bench-kinds"));
@@ -2227,13 +2421,18 @@ build_tests (LrgEditorBenchPanel *self,
 	for (i = 0; kinds[i] != NULL; i++)
 	{
 		g_autofree gchar *name = g_strdup_printf ("bench-kind-%s", kinds[i]);
-		LrgWidget        *chip = editor_chip_new (name, LRG_ICON_NONE, lrg_substance_test_describe_kind (kinds[i], NULL), on_kind, self);
+		LrgWidget        *chip = new_chip (name, LRG_ICON_NONE, lrg_substance_test_describe_kind (kinds[i], NULL), on_kind, self);
 
 		g_object_set_data_full (G_OBJECT (chip), "bench-kind", g_strdup (kinds[i]), g_free);
 		g_ptr_array_add (self->kind_chips, add_to (self->kinds_row, chip));
 	}
 	self->kind_note = add_to (page, editor_bench_note_new ("bench-kind-note", ""));
+	/* what is set stands before what follows from it, where nothing pushes it away */
+	self->options = add_to (page, new_box (LRG_WIDGET (lrg_wrap_box_new ()), "bench-options"));
+	lrg_container_set_spacing (LRG_CONTAINER (self->options), 12.0f);
 	first = new_columns (self, 0, page);
+	/* what happened comes first, then how it looked */
+	says = add_to (first, new_box (LRG_WIDGET (lrg_vbox_new ()), "bench-says"));
 	self->pieces_row = add_to (first, new_box (LRG_WIDGET (lrg_hbox_new ()), "bench-pieces"));
 	for (i = 0; i < EDITOR_BENCH_MOST; i++)
 	{
@@ -2243,10 +2442,9 @@ build_tests (LrgEditorBenchPanel *self,
 		self->slots[i].piece = editor_piece_new (name);
 		lrg_widget_set_fill_weight (editor_piece_get_widget (self->slots[i].piece), 1.0f);
 		add_to (self->pieces_row, editor_piece_get_widget (self->slots[i].piece));
-		self->slots[i].note = add_to (first, editor_bench_note_new (note, ""));
+		self->slots[i].note = add_to (says, editor_bench_note_new (note, ""));
+		editor_bench_note_set_large (self->slots[i].note, TRUE);
 	}
-	self->options = add_to (first, new_box (LRG_WIDGET (lrg_wrap_box_new ()), "bench-options"));
-	lrg_container_set_spacing (LRG_CONTAINER (self->options), 12.0f);
 	self->curves_row = add_to (self->second[0], new_box (LRG_WIDGET (lrg_wrap_box_new ()), "bench-curves"));
 	self->plot = editor_plot_new ("bench-plot");
 	add_to (self->second[0], editor_plot_get_widget (self->plot));
@@ -2259,7 +2457,7 @@ build_values (LrgEditorBenchPanel *self,
               LrgWidget           *page)
 {
 	static const gchar *const labels[N_SHOWS] = { "All", "Its Own", "Guesses", "Guesses That Matter" };
-	static const gchar *const titles[4] = { "Property", "Value", "Guess?", "Where from" };
+	static const gchar *const titles[4] = { "Property", "Value", "Guess", "Where from" };
 	static const gfloat       widths[4] = { 160.0f, 120.0f, 110.0f, 120.0f };
 	LrgWidget                *first = new_columns (self, 1, page);
 	LrgWidget                *row = add_to (first, new_box (LRG_WIDGET (lrg_wrap_box_new ()), "bench-shows"));
@@ -2269,7 +2467,7 @@ build_values (LrgEditorBenchPanel *self,
 	{
 		g_autofree gchar *name = g_strdup_printf ("bench-show-%u", i);
 
-		self->show_chips[i] = add_to (row, editor_chip_new (name, LRG_ICON_NONE, labels[i], on_show, self));
+		self->show_chips[i] = add_to (row, new_chip (name, LRG_ICON_NONE, labels[i], on_show, self));
 	}
 	self->values = lrg_table_new ();
 	lrg_widget_set_name (LRG_WIDGET (self->values), "bench-values");
@@ -2294,12 +2492,14 @@ build_values (LrgEditorBenchPanel *self,
 	self->source = new_input ("bench-source", "its source, or: guess", 190.0f);
 	g_signal_connect (self->source, "submitted", G_CALLBACK (on_value_submitted), self);
 	add_to (self->edit_row, self->source);
-	self->reset_chip = add_to (self->edit_row, editor_chip_new ("bench-reset", LRG_ICON_REFRESH, "Take Over Again", on_reset, self));
+	self->reset_chip = add_to (self->edit_row, new_chip ("bench-reset", LRG_ICON_REFRESH, "Take Over Again", on_reset, self));
+	self->refusal = add_to (self->second[1], editor_bench_note_new ("bench-refusal", ""));
 	self->axis_row = add_to (self->second[1], new_box (LRG_WIDGET (lrg_wrap_box_new ()), "bench-axes"));
 	self->curve_plot = editor_plot_new ("bench-value-curve");
 	editor_plot_set_drag (self->curve_plot, on_point, self);
 	add_to (self->second[1], editor_plot_get_widget (self->curve_plot));
 	self->follows = add_to (self->second[1], editor_bench_note_new ("bench-follows", ""));
+	editor_bench_note_set_large (self->follows, TRUE);
 	self->file_note = add_to (self->second[1], editor_bench_note_new ("bench-file", ""));
 	self->users_note = add_to (self->second[1], editor_bench_note_new ("bench-users-note", ""));
 	self->users_row = add_to (self->second[1], new_box (LRG_WIDGET (lrg_wrap_box_new ()), "bench-users"));
@@ -2332,7 +2532,7 @@ build_chart (LrgEditorBenchPanel *self,
 	for (i = 0; i < G_N_ELEMENTS (charts); i++)
 	{
 		g_autofree gchar *name = g_strdup_printf ("bench-chart-%u", i);
-		LrgWidget        *chip = editor_chip_new (name, LRG_ICON_NONE, charts[i].label, on_chart_preset, self);
+		LrgWidget        *chip = new_chip (name, LRG_ICON_NONE, charts[i].label, on_chart_preset, self);
 
 		g_object_set_data (G_OBJECT (chip), "bench-chart", GUINT_TO_POINTER (i));
 		add_to (self->charts_row, chip);
@@ -2359,32 +2559,49 @@ build_switches (LrgEditorBenchPanel *self,
 	guint         w;
 
 	add_to (page, editor_bench_note_new ("bench-switches-note",
-	                                     "Every part is off until somebody switches it on. A click goes round: nothing said, on, off. The nearest that says something decides: the selected "
-	                                     "thing, the level, the project."));
+	                                     "Every part is off until somebody switches it on. A click goes round: On, Off, Not said. The nearest that says something counts: the selected thing, "
+	                                     "what it stands in, the level, the project."));
 	self->switch_chips = g_ptr_array_new ();
+	self->switch_ends = g_ptr_array_new ();
+	{
+		LrgWidget *row = add_to (page, new_box (LRG_WIDGET (lrg_hbox_new ()), "bench-part-row"));
+
+		lrg_widget_set_fill_weight (add_to (row, editor_bench_note_new ("bench-switch-head", "Part")), 1.0f);
+		for (w = 0; w < 4; w++)
+			self->switch_heads[w] = add_to (row, editor_bench_note_new ("bench-switch-head", w < 3 ? whose_labels[w] : ""));
+	}
 	for (i = 0; parts[i] != NULL; i++)
 	{
 		g_autofree gchar *does = lrg_substance_part_describe (parts[i], NULL);
 		g_autofree gchar *costs = lrg_substance_part_describe_cost (parts[i]);
 		g_autofree gchar *name = nice_name (parts[i]);
-		g_autofree gchar *words = g_strdup_printf ("%s: %s. Costs %s.", name, does != NULL ? does : "a part of this game", costs != NULL ? costs : "nobody has said what");
+		g_autofree gchar *words = g_strdup_printf ("%s: %s.", name, does != NULL ? does : "a part of this game");
+		g_autofree gchar *costs_words = g_strdup_printf ("Costs %s.", costs != NULL ? costs : "nobody has said what");
 		g_autofree gchar *note = g_strdup_printf ("bench-part-%s", parts[i]);
+		g_autofree gchar *end = g_strdup_printf ("bench-counts-%s", parts[i]);
 		LrgWidget        *row = add_to (page, new_box (LRG_WIDGET (lrg_hbox_new ()), "bench-part-row"));
-		LrgWidget        *text = editor_bench_note_new (note, "");
+		LrgWidget        *text = new_box (LRG_WIDGET (lrg_vbox_new ()), "bench-part-text");
+		LrgWidget        *what;
 
-		for (w = 0; w < 3; w++)
-		{
-			g_autofree gchar *chip_name = g_strdup_printf ("bench-switch-%s-%s", w == 0 ? "project" : w == 1 ? "level" : "thing", parts[i]);
-			LrgWidget        *chip = editor_chip_new (chip_name, LRG_ICON_NONE, whose_labels[w], on_switch, self);
-
-			g_object_set_data_full (G_OBJECT (chip), "bench-part", g_strdup (parts[i]), g_free);
-			g_object_set_data (G_OBJECT (chip), "bench-whose", GUINT_TO_POINTER (w));
-			g_ptr_array_add (self->switch_chips, add_to (row, chip));
-		}
-		editor_bench_note_set (text, words, LRG_THEME_COLOR_TEXT);
+		lrg_container_set_spacing (LRG_CONTAINER (text), 1.0f);
+		what = add_to (text, editor_bench_note_new (note, ""));
+		editor_bench_note_set (what, words, LRG_THEME_COLOR_TEXT);
+		add_to (text, editor_bench_note_new ("bench-part-cost", costs_words));
 		lrg_widget_set_fill_weight (text, 1.0f);
 		lrg_widget_set_valign (text, LRG_ALIGN_CENTER);
 		add_to (row, text);
+		for (w = 0; w < 3; w++)
+		{
+			g_autofree gchar *chip_name = g_strdup_printf ("bench-switch-%s-%s", w == 0 ? "project" : w == 1 ? "level" : "thing", parts[i]);
+			LrgWidget        *chip = new_chip (chip_name, LRG_ICON_NONE, "Not said", on_switch, self);
+
+			g_object_set_data_full (G_OBJECT (chip), "bench-part", g_strdup (parts[i]), g_free);
+			g_object_set_data (G_OBJECT (chip), "bench-whose", GUINT_TO_POINTER (w));
+			lrg_widget_set_valign (chip, LRG_ALIGN_CENTER);
+			g_ptr_array_add (self->switch_chips, add_to (row, chip));
+		}
+		g_ptr_array_add (self->switch_ends, add_to (row, editor_bench_note_new (end, "")));
+		lrg_widget_set_valign (g_ptr_array_index (self->switch_ends, i), LRG_ALIGN_CENTER);
 	}
 	add_to (page, editor_bench_note_new ("bench-said-note", "The same as text, with factors and settings: \"decay: 10\" is on and ten times as fast, \"breaking: { dust: 0 }\" is on without dust. Enter takes it."));
 	for (w = 0; w < 3; w++)
@@ -2416,11 +2633,11 @@ build (LrgEditorBenchPanel *self)
 	{
 		g_autofree gchar *name = g_strdup_printf ("bench-page-%s", page_names[i]);
 
-		self->page_chips[i] = add_to (self->top, editor_chip_new (name, LRG_ICON_NONE, page_labels[i], on_page, self));
+		self->page_chips[i] = add_to (self->top, new_chip (name, LRG_ICON_NONE, page_labels[i], on_page, self));
 	}
-	self->play_chip = add_to (self->top, editor_chip_new ("bench-play", LRG_ICON_PLAY, "Again", on_play, self));
-	self->hear_chip = add_to (self->top, editor_chip_new ("bench-hear", LRG_ICON_INFO, "Hear It", on_hear, self));
-	self->room_chip = add_to (self->top, editor_chip_new ("bench-room", LRG_ICON_PLUS, "More Room", on_room, self));
+	self->play_chip = add_to (self->top, new_chip ("bench-play", LRG_ICON_PLAY, "Again", on_play, self));
+	self->hear_chip = add_to (self->top, new_chip ("bench-hear", LRG_ICON_INFO, "Hear It", on_hear, self));
+	self->room_chip = add_to (self->top, new_chip ("bench-room", LRG_ICON_PLUS, "More Room", on_room, self));
 	add_to (c, self->top);
 
 	self->side = new_box (LRG_WIDGET (lrg_vbox_new ()), "bench-side");
@@ -2443,7 +2660,7 @@ build (LrgEditorBenchPanel *self)
 		LrgWidget *row = add_to (self->side, new_box (LRG_WIDGET (lrg_wrap_box_new ()), "bench-new"));
 
 		add_to (row, self->title);
-		self->make_chip = add_to (row, editor_chip_new ("bench-make", LRG_ICON_PLUS, "Make One Like It", on_make, self));
+		self->make_chip = add_to (row, new_chip ("bench-make", LRG_ICON_PLUS, "Make One Like It", on_make, self));
 	}
 	add_to (c, self->side);
 
@@ -2452,11 +2669,11 @@ build (LrgEditorBenchPanel *self)
 	{
 		g_autofree gchar *name = g_strdup_printf ("bench-slot-%u", i);
 
-		self->slots[i].chip = add_to (self->slots_row, editor_chip_new (name, LRG_ICON_NONE, "", on_slot, self));
+		self->slots[i].chip = add_to (self->slots_row, new_chip (name, LRG_ICON_NONE, "", on_slot, self));
 	}
-	self->beside_chip = add_to (self->slots_row, editor_chip_new ("bench-beside", LRG_ICON_PLUS, "Another Beside It", on_beside, self));
-	self->remove_chip = add_to (self->slots_row, editor_chip_new ("bench-remove", LRG_ICON_MINUS, "Take It Away", on_remove, self));
-	self->give_chip = add_to (self->slots_row, editor_chip_new ("bench-give", LRG_ICON_CHECK, "", on_give, self));
+	self->beside_chip = add_to (self->slots_row, new_chip ("bench-beside", LRG_ICON_PLUS, "Another Beside It", on_beside, self));
+	self->remove_chip = add_to (self->slots_row, new_chip ("bench-remove", LRG_ICON_MINUS, "Take It Away", on_remove, self));
+	self->give_chip = add_to (self->slots_row, new_chip ("bench-give", LRG_ICON_CHECK, "", on_give, self));
 	add_to (c, self->slots_row);
 
 	self->scroll = LRG_WIDGET (lrg_scroll_box_new ());
@@ -2501,7 +2718,11 @@ follow_scale (LrgEditorBenchPanel *self)
 	lrg_widget_set_min_size (LRG_WIDGET (self->y_box), k * 150.0f, 0.0f);
 	lrg_widget_set_min_size (LRG_WIDGET (self->class_box), k * 110.0f, 0.0f);
 	for (i = 0; i < self->switch_chips->len; i++)
-		lrg_widget_set_min_size (g_ptr_array_index (self->switch_chips, i), k * 84.0f, 0.0f);
+		set_width (g_ptr_array_index (self->switch_chips, i), k * 88.0f);
+	for (i = 0; i < self->switch_ends->len; i++)
+		set_width (g_ptr_array_index (self->switch_ends, i), k * 124.0f);
+	for (i = 0; i < 4; i++)
+		set_width (self->switch_heads[i], k * (i < 3 ? 88.0f : 124.0f));
 	for (i = 0; i < 3; i++)
 		lrg_widget_set_min_size (self->said_labels[i], k * 60.0f, 0.0f);
 	/* the options are made anew */
@@ -2543,7 +2764,7 @@ refresh (LrgEditorBenchPanel *self)
 	}
 	if (fabsf (self->from_width - lrg_widget_get_width (LRG_WIDGET (self->values))) > 1.0f)
 	{
-		static const gfloat shares[4] = { 0.33f, 0.24f, 0.21f, 0.22f };
+		static const gfloat shares[4] = { 0.32f, 0.27f, 0.16f, 0.25f };
 		static const gfloat most[4] = { 200.0f, 150.0f, 120.0f, 4000.0f };
 		guint               k;
 
@@ -2575,7 +2796,7 @@ refresh (LrgEditorBenchPanel *self)
 	case LRG_EDITOR_BENCH_PAGE_SWITCHES:
 	default:
 	{
-		LrgNode *node = editor_of (self) != NULL ? lrg_editor_selection_get_primary (lrg_editor_get_selection (editor_of (self))) : NULL;
+		LrgNode *node = selected_thing (self);
 
 		if (self->generation != lrg_substance_parts_get_generation () || self->generation == 0 || g_strcmp0 (self->of_node, node != NULL ? lrg_node_get_guid (node) : NULL) != 0)
 			show_switches (self);
@@ -2644,7 +2865,10 @@ lrg_editor_bench_panel_layout_children (LrgContainer *container)
 	gfloat               room;
 	const gfloat         k = scale_of (self);
 	const gboolean       beside = w >= k * SIDE_FROM;
-	const gboolean       chooses = self->page != LRG_EDITOR_BENCH_PAGE_SWITCHES;
+	/* Where there is little width the numbers of one's own material get all of it.  One of
+	 * the engine keeps the list and the field for a new name, for that is the next step. */
+	const gboolean       narrow = self->page == LRG_EDITOR_BENCH_PAGE_VALUES && w < k * 900.0f && w >= k * TWO_FROM && self->own;
+	const gboolean       chooses = self->page != LRG_EDITOR_BENCH_PAGE_SWITCHES && !narrow;
 
 	if (!self->built)
 		return;
@@ -2680,6 +2904,16 @@ lrg_editor_bench_panel_layout_children (LrgContainer *container)
 		y += ph + gap;
 	}
 	room = MAX (0.0f, h - pad - y);
+	if (self->low != (h < k * 460.0f) || self->narrow != (inner < k * 520.0f && h < k * 460.0f))
+	{
+		self->low = h < k * 460.0f;
+		self->narrow = self->low && inner < k * 520.0f;
+		show (self->kinds_row, !self->narrow);
+		editor_chip_set_compact (self->beside_chip, self->narrow);
+		editor_chip_set_compact (self->remove_chip, self->narrow);
+		g_clear_pointer (&self->kind_of_options, g_free);
+		self->stale_tests = TRUE;
+	}
 	{
 		/* two columns share the width in the same way whatever stands in them */
 		const gfloat both = inner - 16.0f;
@@ -2697,10 +2931,23 @@ lrg_editor_bench_panel_layout_children (LrgContainer *container)
 	switch (self->page)
 	{
 	case LRG_EDITOR_BENCH_PAGE_TESTS:
-		/* above both are the tests and their options, some 120 high */
-		set_height (self->pieces_row, self->two ? CLAMP (room - k * 260.0f, k * 150.0f, k * 420.0f) : CLAMP (0.32f * room, k * 110.0f, k * 300.0f));
+	{
+		/* above both are the tests and their options, some 120 high.  A picture is as high
+		 * as it is when it fills its width: a bar is long and low, and what is empty above
+		 * and below it is worth more to the words. */
+		const gfloat most = self->two ? CLAMP (room - k * 300.0f, k * 150.0f, k * 420.0f) : CLAMP (0.32f * room, k * 96.0f, k * 300.0f);
+		const gfloat each = (lrg_widget_get_width (self->pieces_row) - 6.0f * (gfloat) (self->n_slots - 1u)) / (gfloat) MAX (self->n_slots, 1u);
+		gfloat       wanted = 0.0f;
+		guint        i;
+
+		for (i = 0; i < self->n_slots; i++)
+			wanted = MAX (wanted, editor_piece_get_height (self->slots[i].piece, each));
+		/* where it is low the line that says what the test is gives its place away */
+		show (self->kind_note, !self->low);
+		set_height (self->pieces_row, wanted > 0.0f && each > 40.0f ? CLAMP (wanted, MIN (k * 96.0f, most), most) : most);
 		set_height (editor_plot_get_widget (self->plot), self->two ? CLAMP (room - k * 190.0f, k * 190.0f, k * 560.0f) : CLAMP (0.40f * room, k * 170.0f, k * 420.0f));
 		break;
+	}
 	case LRG_EDITOR_BENCH_PAGE_VALUES:
 		set_height (LRG_WIDGET (self->values), self->two ? MAX (room - k * 46.0f, k * 130.0f) : CLAMP (0.42f * room, k * 130.0f, k * 460.0f));
 		set_height (editor_plot_get_widget (self->curve_plot), CLAMP (0.30f * room, k * 150.0f, k * 260.0f));
@@ -2739,6 +2986,7 @@ lrg_editor_bench_panel_dispose (GObject *object)
 	g_clear_pointer (&self->doubts, g_ptr_array_unref);
 	g_clear_pointer (&self->kind_chips, g_ptr_array_unref);
 	g_clear_pointer (&self->switch_chips, g_ptr_array_unref);
+	g_clear_pointer (&self->switch_ends, g_ptr_array_unref);
 	G_OBJECT_CLASS (lrg_editor_bench_panel_parent_class)->dispose (object);
 }
 
@@ -2757,6 +3005,7 @@ lrg_editor_bench_panel_finalize (GObject *object)
 	g_free (self->kind);
 	g_free (self->kind_of_options);
 	g_free (self->of_node);
+	g_free (self->refused);
 	g_free (self->give_label);
 	g_free (self->doubts_of);
 	g_free (self->held_value);
@@ -2983,6 +3232,7 @@ lrg_editor_bench_panel_new (LrgEditorApp *app)
 	g_set_weak_pointer (&self->app, app);
 	if (panel_of (app) != NULL)
 		return self;
+	editor_bench_set_teller (lrg_editor_app_get_editor (app), on_told, app);
 	/* the one actions and scripts mean is the first */
 	g_object_set_data (G_OBJECT (app), PANEL_KEY, self);
 	actions = lrg_editor_app_get_actions (app);

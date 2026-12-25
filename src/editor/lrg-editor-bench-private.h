@@ -34,11 +34,14 @@ G_GNUC_INTERNAL gchar *               editor_bench_make        (LrgEditor *edito
 /* Changes a line of its file, as a step that can be undone. */
 G_GNUC_INTERNAL gboolean              editor_bench_change      (LrgEditor *editor, LrgSubstance *substance, const gchar *property,
                                                                 const gchar *value, const gchar *source, GError **error);
+/* Who is told in words of what could not be done when a step was undone. */
+typedef void (*EditorBenchTell) (const gchar *words, gpointer user_data);
+G_GNUC_INTERNAL void                  editor_bench_set_teller  (LrgEditor *editor, EditorBenchTell tell, gpointer user_data);
 /* EditorBenchUser */
 G_GNUC_INTERNAL GPtrArray *           editor_bench_find_users  (LrgEditor *editor, const gchar *name);
 
-/* Makes a thing of a material: everything of it that says what it is made of; a weight is
- * added when nothing does.  @node: nullable, then the one that is selected.  With undo. */
+/* Makes a thing of a material: everything of it that says what it is made of, and a
+ * weight3d, which is the line all modules go by, when it has none.  @node: nullable, then the one that is selected.  With undo. */
 G_GNUC_INTERNAL gboolean              editor_bench_give        (LrgEditor *editor, LrgNode *node, const gchar *name, GError **error);
 
 typedef enum
@@ -51,7 +54,12 @@ typedef enum
 /* What is said there; NULL with @error when there is no such place. */
 G_GNUC_INTERNAL LrgSubstanceParts *   editor_bench_get_parts   (LrgEditor *editor, const gchar *project, EditorBenchWhose whose,
                                                                 LrgNode *node, GError **error);
-/* Replaces it; for a level or a thing with undo. */
+/* Whether a part is on for a thing (@node: nullable, then for the level) as the game will
+ * have it: the nearest that says anything decides.  @out_who: the word for that, "" when
+ * nobody says anything. */
+G_GNUC_INTERNAL LrgSubstanceSwitch    editor_bench_decide      (LrgEditor *editor, const gchar *project, LrgNode *node, const gchar *part,
+                                                                const gchar **out_who);
+/* Replaces it, with undo. */
 G_GNUC_INTERNAL gboolean              editor_bench_set_parts   (LrgEditor *editor, const gchar *project, EditorBenchWhose whose,
                                                                 LrgNode *node, LrgSubstanceParts *parts, GError **error);
 

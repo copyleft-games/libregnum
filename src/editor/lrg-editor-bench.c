@@ -25,6 +25,56 @@
 
 #define PARTS_TYPE "material-parts3d"
 #define WEIGHT_TYPE "weight3d"
+#define CONDITION_TYPE "condition3d"
+
+/* ==========================================================================
+ * Telling
+ * ========================================================================== */
+
+typedef struct
+{
+	EditorBenchTell tell;
+	gpointer        user_data;
+} Teller;
+
+#define TELLER "editor-bench-teller"
+
+void
+editor_bench_set_teller (LrgEditor       *editor,
+                         EditorBenchTell  tell,
+                         gpointer         user_data)
+{
+	Teller *teller = tell != NULL ? g_new0 (Teller, 1) : NULL;
+
+	if (teller != NULL)
+	{
+		teller->tell = tell;
+		teller->user_data = user_data;
+	}
+	g_object_set_data_full (G_OBJECT (editor), TELLER, teller, g_free);
+}
+
+static void
+tell_of (LrgEditor   *editor,
+         const gchar *format,
+         ...) G_GNUC_PRINTF (2, 3);
+
+static void
+tell_of (LrgEditor   *editor,
+         const gchar *format,
+         ...)
+{
+	const Teller     *teller = editor != NULL ? g_object_get_data (G_OBJECT (editor), TELLER) : NULL;
+	g_autofree gchar *words = NULL;
+	va_list           args;
+
+	va_start (args, format);
+	words = g_strdup_vprintf (format, args);
+	va_end (args);
+	g_message ("%s", words);
+	if (teller != NULL)
+		teller->tell (words, teller->user_data);
+}
 
 /* ==========================================================================
  * A file as something a command can set
@@ -38,6 +88,7 @@ struct _EditorMaterialFile
 	GObject  parent_instance;
 	gchar   *path;
 	gchar   *text;            /* that was written last; NULL: there was no file */
+	LrgEditor *editor;        /* weak */
 };
 
 G_DEFINE_FINAL_TYPE (EditorMaterialFile, editor_material_file, G_TYPE_OBJECT)
@@ -63,15 +114,17 @@ editor_material_file_set_property (GObject      *object,
 	(void) g_file_get_contents (self->path, &there, NULL, NULL);
 	if (self->text != NULL && g_strcmp0 (there, self->text) != 0)
 	{
-		/* somebody else wrote it meanwhile, in a text editor perhaps: his work stays */
-		g_message ("%s was changed outside of the editor and is left as it is", self->path);
+		/* somebody else wrote it meanwhile, in a text editor perhaps: that work stays */
+		g_autofree gchar *name = g_path_get_basename (self->path);
+
+		tell_of (self->editor, "%s was changed by somebody else meanwhile and stays as it is now", name);
 		return;
 	}
 	if (text != NULL)
 	{
 		if (!g_file_set_contents (self->path, text, -1, &error))
 		{
-			g_message ("%s", error->message);
+			tell_of (self->editor, "%s", error->message);
 			return;
 		}
 	}
@@ -93,6 +146,7 @@ editor_material_file_get_property (GObject    *object,
 static void
 editor_material_file_finalize (GObject *object)
 {
+	g_clear_weak_pointer (&EDITOR_MATERIAL_FILE (object)->editor);
 	g_free (EDITOR_MATERIAL_FILE (object)->path);
 	g_free (EDITOR_MATERIAL_FILE (object)->text);
 	G_OBJECT_CLASS (editor_material_file_parent_class)->finalize (object);
@@ -112,6 +166,94 @@ editor_material_file_init (EditorMaterialFile *self)
 {
 }
 
+/* ==========================================================================
+ * What a project says of the parts, as something a command can set
+ *
+ * Not the text of its file: other panels write that too, and an undo here is not to take
+ * back what they did.
+ * ========================================================================== */
+
+#define EDITOR_TYPE_PROJECT_PARTS (editor_project_parts_get_type ())
+G_DECLARE_FINAL_TYPE (EditorProjectParts, editor_project_parts, EDITOR, PROJECT_PARTS, GObject)
+
+struct _EditorProjectParts
+{
+	GObject    parent_instance;
+	gchar     *folder;
+	LrgEditor *editor;        /* weak */
+	GError    *error;         /* why it could not be written last */
+};
+
+G_DEFINE_FINAL_TYPE (EditorProjectParts, editor_project_parts, G_TYPE_OBJECT)
+
+static void
+editor_project_parts_set_property (GObject      *object,
+                                   guint         prop_id,
+                                   const GValue *value,
+                                   GParamSpec   *pspec)
+{
+	EditorProjectParts   *self = EDITOR_PROJECT_PARTS (object);
+	g_autoptr(LrgProject) file = NULL;
+	g_autofree gchar     *path = NULL;
+
+	g_clear_error (&self->error);
+	file = lrg_project_open (self->folder, &self->error);
+	if (file == NULL || !lrg_project_set_material_parts (file, g_value_get_string (value), &self->error) || !lrg_project_save (file, &self->error))
+	{
+		tell_of (self->editor, "The switches of the project were not written: %s", self->error != NULL ? self->error->message : "nobody knows why");
+		return;
+	}
+	path = g_build_filename (lrg_project_get_root (file), "project.ryaml", NULL);
+	_lrg_substance_parts_read_project (path);
+}
+
+static void
+editor_project_parts_finalize (GObject *object)
+{
+	g_free (EDITOR_PROJECT_PARTS (object)->folder);
+	g_clear_weak_pointer (&EDITOR_PROJECT_PARTS (object)->editor);
+	g_clear_error (&EDITOR_PROJECT_PARTS (object)->error);
+	G_OBJECT_CLASS (editor_project_parts_parent_class)->finalize (object);
+}
+
+static void
+editor_project_parts_class_init (EditorProjectPartsClass *klass)
+{
+	G_OBJECT_CLASS (klass)->set_property = editor_project_parts_set_property;
+	G_OBJECT_CLASS (klass)->finalize = editor_project_parts_finalize;
+	g_object_class_install_property (G_OBJECT_CLASS (klass), PROP_TEXT, g_param_spec_string ("text", NULL, NULL, NULL, G_PARAM_WRITABLE | G_PARAM_STATIC_STRINGS));
+}
+
+static void
+editor_project_parts_init (EditorProjectParts *self)
+{
+}
+
+/* A step in the history that is none of the level. */
+static void
+execute_beside (LrgEditor   *editor,
+                GObject     *object,
+                const gchar *before,
+                const gchar *after,
+                const gchar *label)
+{
+	const gboolean    clean = !lrg_editor_is_dirty (editor);
+	LrgEditorCommand *command;
+	g_auto(GValue)    from = G_VALUE_INIT;
+	g_auto(GValue)    to = G_VALUE_INIT;
+
+	g_value_init (&from, G_TYPE_STRING);
+	g_value_set_string (&from, before);
+	g_value_init (&to, G_TYPE_STRING);
+	g_value_set_string (&to, after);
+	command = lrg_editor_command_new_set_property (object, "text", &from, &to);
+	lrg_editor_command_set_label (command, label);
+	lrg_editor_execute (editor, command);
+	/* the level has not changed by it, and nobody is to be asked to save it */
+	if (clean)
+		lrg_editor_mark_clean (editor);
+}
+
 /* @before and @after: nullable, no file */
 static void
 step (LrgEditor   *editor,
@@ -121,23 +263,11 @@ step (LrgEditor   *editor,
       const gchar *label)
 {
 	g_autoptr(EditorMaterialFile) file = g_object_new (EDITOR_TYPE_MATERIAL_FILE, NULL);
-	g_auto(GValue)                from = G_VALUE_INIT;
-	g_auto(GValue)                to = G_VALUE_INIT;
-	LrgEditorCommand             *command;
-	const gboolean                clean = !lrg_editor_is_dirty (editor);
 
 	file->path = g_strdup (path);
 	file->text = g_strdup (before);
-	g_value_init (&from, G_TYPE_STRING);
-	g_value_set_string (&from, before);
-	g_value_init (&to, G_TYPE_STRING);
-	g_value_set_string (&to, after);
-	command = lrg_editor_command_new_set_property (G_OBJECT (file), "text", &from, &to);
-	lrg_editor_command_set_label (command, label);
-	lrg_editor_execute (editor, command);
-	/* the level has not changed by it, and nobody is to be asked to save it */
-	if (clean)
-		lrg_editor_mark_clean (editor);
+	g_set_weak_pointer (&file->editor, editor);
+	execute_beside (editor, G_OBJECT (file), before, after, label);
 }
 
 LrgSubstanceLibrary *
@@ -347,8 +477,8 @@ editor_bench_give (LrgEditor    *editor,
 	g_autoptr(LrgNode)  before = NULL;
 	g_autoptr(LrgNode)  after = NULL;
 	g_autofree gchar   *label = g_strdup_printf ("Made of %s", name);
+	g_autofree gchar   *words = NULL;
 	GPtrArray          *components;
-	gboolean            found = FALSE;
 	guint               i;
 
 	if (lrg_substance_library_get (lrg_substance_library_get_default (), name, error) == NULL)
@@ -362,21 +492,26 @@ editor_bench_give (LrgEditor    *editor,
 	for (i = 0; components != NULL && i < components->len; i++)
 	{
 		LrgComponentDesc *desc = g_ptr_array_index (components, i);
-		const GValue     *value = lrg_component_desc_get_value (desc, "made-of");
+		/* what a condition remembers is by its material too */
+		const gchar      *key = strcmp (lrg_component_desc_get_type_name (desc), CONDITION_TYPE) == 0 ? "material" : "made-of";
+		const GValue     *value = lrg_component_desc_get_value (desc, key);
 		g_autofree gchar *text = NULL;
 
 		/* a weight that says nothing yet is told as well */
 		if (value == NULL ? strcmp (lrg_component_desc_get_type_name (desc), WEIGHT_TYPE) != 0 : !G_VALUE_HOLDS_STRING (value))
 			continue;
 		text = of_material (value != NULL ? g_value_get_string (value) : NULL, name);
-		lrg_component_desc_set_string (desc, "made-of", text);
-		found = TRUE;
+		lrg_component_desc_set_string (desc, key, text);
+		if (words == NULL)
+			words = g_strdup (text);
 	}
-	if (!found)
+	/* The one line that says it for breaking, burning, sound and all else is that of
+	 * weight3d; a pane that was made of glass before says so there now as well. */
+	if (lrg_node_find_component (after, WEIGHT_TYPE) == NULL)
 	{
 		g_autoptr(LrgComponentDesc) made = lrg_component_desc_new (WEIGHT_TYPE);
 
-		lrg_component_desc_set_string (made, "made-of", name);
+		lrg_component_desc_set_string (made, "made-of", words != NULL ? words : name);
 		lrg_node_add_component (after, made);
 	}
 	lrg_editor_execute (editor, lrg_editor_command_new_node_state (node, before, after, label));
@@ -452,8 +587,9 @@ editor_bench_set_parts (LrgEditor          *editor,
 	{
 	case EDITOR_BENCH_PROJECT:
 	{
-		g_autoptr(LrgProject) file = NULL;
-		g_autofree gchar     *path = NULL;
+		g_autoptr(LrgProject)         file = NULL;
+		g_autoptr(EditorProjectParts) said = NULL;
+		g_autofree gchar             *was = NULL;
 
 		if (project == NULL)
 		{
@@ -461,10 +597,20 @@ editor_bench_set_parts (LrgEditor          *editor,
 			return FALSE;
 		}
 		file = lrg_project_open (project, error);
-		if (file == NULL || !lrg_project_set_material_parts (file, text, error) || !lrg_project_save (file, error))
+		if (file == NULL)
 			return FALSE;
-		path = g_build_filename (lrg_project_get_root (file), "project.ryaml", NULL);
-		_lrg_substance_parts_read_project (path);
+		was = lrg_project_get_material_parts (file);
+		if (g_strcmp0 (was != NULL ? was : "", text) == 0)
+			return TRUE;
+		said = g_object_new (EDITOR_TYPE_PROJECT_PARTS, NULL);
+		said->folder = g_strdup (project);
+		g_set_weak_pointer (&said->editor, editor);
+		execute_beside (editor, G_OBJECT (said), was != NULL ? was : "", text, "Parts of the Material System, Project");
+		if (said->error != NULL)
+		{
+			g_propagate_error (error, g_steal_pointer (&said->error));
+			return FALSE;
+		}
 		return TRUE;
 	}
 	case EDITOR_BENCH_LEVEL:
@@ -528,4 +674,47 @@ editor_bench_set_parts (LrgEditor          *editor,
 		return TRUE;
 	}
 	}
+}
+
+/* what one place says of a part: by its name, or of all */
+static LrgSubstanceSwitch
+said_by (LrgSubstanceParts *parts,
+         const gchar       *part)
+{
+	const LrgSubstanceSwitch state = parts != NULL ? lrg_substance_parts_get (parts, part) : LRG_SUBSTANCE_SWITCH_UNSAID;
+
+	return state != LRG_SUBSTANCE_SWITCH_UNSAID || parts == NULL ? state : lrg_substance_parts_get (parts, LRG_SUBSTANCE_PARTS_ALL);
+}
+
+LrgSubstanceSwitch
+editor_bench_decide (LrgEditor    *editor,
+                     const gchar  *project,
+                     LrgNode      *node,
+                     const gchar  *part,
+                     const gchar **out_who)
+{
+	LrgLevel                     *level = lrg_editor_get_level (editor);
+	LrgNode                      *n;
+	g_autoptr(LrgSubstanceParts)  of_project = NULL;
+	LrgSubstanceSwitch            state;
+
+	for (n = level != NULL && node != lrg_level_get_root (level) ? node : NULL; n != NULL && n != lrg_level_get_root (level); n = lrg_node_get_parent (n))
+	{
+		g_autoptr(LrgSubstanceParts) said = editor_bench_get_parts (editor, project, EDITOR_BENCH_THING, n, NULL);
+
+		state = said_by (said, part);
+		*out_who = n == node ? "the thing" : "a thing above it";
+		if (state != LRG_SUBSTANCE_SWITCH_UNSAID)
+			return state;
+	}
+	*out_who = "the level";
+	state = level != NULL ? said_by (lrg_level_get_material_parts (level), part) : LRG_SUBSTANCE_SWITCH_UNSAID;
+	if (state != LRG_SUBSTANCE_SWITCH_UNSAID)
+		return state;
+	*out_who = "the project";
+	of_project = project != NULL ? editor_bench_get_parts (editor, project, EDITOR_BENCH_PROJECT, NULL, NULL) : NULL;
+	state = said_by (of_project, part);
+	if (state == LRG_SUBSTANCE_SWITCH_UNSAID)
+		*out_who = "";
+	return state;
 }

@@ -460,6 +460,49 @@ says_the_same (LrgSubstance *a,
 	return TRUE;
 }
 
+/* A rule that cannot be worked out is left aside when a file is read, with a word in the
+ * log.  Whoever has just typed it is told at once instead. */
+static gboolean
+rule_works (LrgSubstance  *tried,
+            const gchar   *property,
+            const gchar   *value,
+            GError       **error)
+{
+	g_autoptr(SubstanceRule)  rule = NULL;
+	const guint              *inputs;
+	guint                     n = 0;
+	guint                     i;
+
+	while (g_ascii_isspace (*value))
+		value++;
+	if (*value != '=')
+		return TRUE;
+	rule = _lrg_substance_rule_new (value + 1, error);
+	if (rule == NULL)
+		return FALSE;
+	inputs = _lrg_substance_rule_get_inputs (rule, &n);
+	for (i = 0; i < n; i++)
+	{
+		const LrgSubstanceProperty *p = lrg_substance_property_get (inputs[i]);
+		const gchar                *meant = p != NULL ? lrg_substance_property_suggest (p->name) : NULL;
+
+		if (p != NULL && strcmp (p->name, property) == 0)
+		{
+			g_set_error (error, LRG_SUBSTANCE_ERROR, LRG_SUBSTANCE_ERROR_CIRCLE, "%s: its rule asks for %s itself; type a number, or ask for another property", property, property);
+			return FALSE;
+		}
+		if (p != NULL && isfinite (lrg_substance_get (tried, inputs[i])))
+			continue;
+		g_set_error (error, LRG_SUBSTANCE_ERROR, LRG_SUBSTANCE_ERROR_NOT_FOUND, "%s: its rule asks for \"%s\", and nobody knows that of this material%s%s%s", property, p != NULL ? p->name : "?",
+		             meant != NULL ? "; did you mean \"" : "", meant != NULL ? meant : "", meant != NULL ? "\"?" : "");
+		return FALSE;
+	}
+	if (isfinite (lrg_substance_get (tried, lrg_substance_property_find (property))))
+		return TRUE;
+	g_set_error (error, LRG_SUBSTANCE_ERROR, LRG_SUBSTANCE_ERROR_CIRCLE, "%s: nothing comes out of \"%s\"; does one of these ask for %s in turn?", property, value, property);
+	return FALSE;
+}
+
 gboolean
 _lrg_substance_library_plan (LrgSubstanceLibrary  *self,
                              LrgSubstance         *substance,
@@ -500,7 +543,7 @@ _lrg_substance_library_plan (LrgSubstanceLibrary  *self,
 		return FALSE;
 	/* what makes no sense is refused before it is in the file */
 	tried = lrg_substance_new_from_data (self, name, after, -1, error);
-	if (tried == NULL)
+	if (tried == NULL || (value != NULL && !rule_works (tried, property, value, error)))
 		return FALSE;
 	/* only what differs; a source of its own is worth a line though */
 	if (value != NULL && (source == NULL || *source == '\0') && lrg_substance_property_find (property) != 0)

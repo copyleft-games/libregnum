@@ -307,6 +307,18 @@ do_set (int    argc,
 		g_printerr ("%s\n", error->message);
 		return 2;
 	}
+	/* a game may have properties of its own; a slip of the finger looks just like one */
+	if (lrg_substance_property_find (argv[3]) == 0 || !lrg_substance_property_get (lrg_substance_property_find (argv[3]))->declared)
+	{
+		const gchar *meant = lrg_substance_property_suggest (argv[3]);
+		guint        i;
+
+		for (i = 1; meant == NULL && i <= lrg_substance_property_get_count (); i++)
+			if (lrg_substance_property_get (i)->declared && g_str_has_prefix (lrg_substance_property_get (i)->name, argv[3]))
+				meant = lrg_substance_property_get (i)->name;
+		g_printerr ("It is written, but the engine has no property \"%s\"%s%s%s; it is there for your game to ask for.\n", argv[3], meant != NULL ? " (did you mean \"" : "",
+		            meant != NULL ? meant : "", meant != NULL ? "\"?)" : "");
+	}
 	return 0;
 }
 

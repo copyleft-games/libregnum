@@ -47,9 +47,12 @@ struct _LrgProject
 	GPtrArray *extra_nodes;
 	GPtrArray *extra_root_keys;   /* next to project: */
 	GPtrArray *extra_root_nodes;
+	gboolean   materials_set;     /* materials: was changed here, not only read */
 };
 
 G_DEFINE_FINAL_TYPE (LrgProject, lrg_project, G_TYPE_OBJECT)
+
+static gint find_material_parts (LrgProject *self);
 
 static void
 lrg_project_finalize (GObject *object)
@@ -264,6 +267,34 @@ lrg_project_open (const gchar  *dir,
 	return self;
 }
 
+/* The switches of the material system are written by panels that open the file for
+ * themselves.  Whoever opened it before them and did not touch those must not write the old
+ * ones over them. */
+static void
+follow_materials (LrgProject *self)
+{
+	g_autoptr(LrgProject) now = NULL;
+	gint                  at;
+
+	if (self->materials_set)
+		return;
+	now = lrg_project_open (self->root, NULL);
+	if (now == NULL)
+		return;
+	at = find_material_parts (self);
+	if (at >= 0)
+	{
+		g_ptr_array_remove_index (self->extra_root_keys, (guint) at);
+		g_ptr_array_remove_index (self->extra_root_nodes, (guint) at);
+	}
+	at = find_material_parts (now);
+	if (at >= 0)
+	{
+		g_ptr_array_add (self->extra_root_keys, g_strdup ("materials"));
+		g_ptr_array_add (self->extra_root_nodes, yaml_node_ref (g_ptr_array_index (now->extra_root_nodes, (guint) at)));
+	}
+}
+
 gboolean
 lrg_project_save (LrgProject  *self,
                   GError     **error)
@@ -281,6 +312,7 @@ lrg_project_save (LrgProject  *self,
 	g_return_val_if_fail (LRG_IS_PROJECT (self), FALSE);
 	g_return_val_if_fail (self->root != NULL, FALSE);
 
+	follow_materials (self);
 	root_map = yaml_mapping_new ();
 	proj_map = yaml_mapping_new ();
 	dirs_seq = yaml_sequence_new ();
@@ -615,6 +647,7 @@ lrg_project_set_material_parts (LrgProject   *self,
 	parts = lrg_substance_parts_new ();
 	if (!lrg_substance_parts_set_text (parts, text, error))
 		return FALSE;
+	self->materials_set = TRUE;
 	at = find_material_parts (self);
 	if (at >= 0)
 	{
