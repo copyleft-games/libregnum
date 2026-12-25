@@ -319,10 +319,13 @@ scar_missing (const FailureScar  *scar,
               gdouble            *hit,
               gdouble            *far)
 {
+	/* a bore is as deep as the bullet got: what is left behind it may be as thin as it is wide */
+	const gdouble left = scar->mark.stuck ? MIN (0.12 * shape->thick, 0.5 * scar->mark.radius) : 0.12 * shape->thick;
+
 	scar_missing_raw (scar, shape, x, y, hit, far);
-	if (!scar->mark.through && *hit + *far > 0.88 * shape->thick)
+	if (!scar->mark.through && *hit + *far > shape->thick - left)
 	{
-		const gdouble scale = 0.88 * shape->thick / (*hit + *far);
+		const gdouble scale = (shape->thick - left) / (*hit + *far);
 
 		*hit *= scale;
 		*far *= scale;
@@ -1689,6 +1692,7 @@ build_faces (Net     *net,
 			for (i = 0; i < n_triangles; i++)
 			{
 				const guint32 c[3] = { t[3u * i], t[3u * i + (face == 0 ? 1u : 2u)], t[3u * i + (face == 0 ? 2u : 1u)] };
+				gboolean      dark;
 
 				if (slots[i] != slot)
 					continue;
@@ -1698,20 +1702,27 @@ build_faces (Net     *net,
 					out_flat (out, slot, p + 3u * c[0], p + 3u * c[1], p + 3u * c[2]);
 					continue;
 				}
+				/* one in the dark shares no corner with one in the light */
+				dark = out->light < 0.5f;
 				for (k = 0; k < 3; k++)
 				{
 					const guint at = c[k];
 					guint32     index;
 
-					if (numbers[at] == 0)
+					if (dark || numbers[at] == 0)
 					{
 						const NetPoint *point = &g_array_index (net->points, NetPoint, at);
 
 						make_unit (normals + 3u * at, (gfloat) up);
-						numbers[at] = out_vertex (out, p + 3u * at, normals + 3u * at, (gfloat) (up * point->x / net->shape->width + 0.5),
-						                          (gfloat) (0.5 - point->y / net->shape->height)) + 1u;
+						if (!dark && slot != LRG_FAILURE_SHEET_SLOT_SKIN)
+							out->light = MAX (light_at (net, at, up), 0.015f);
+						index = out_vertex (out, p + 3u * at, normals + 3u * at, (gfloat) (up * point->x / net->shape->width + 0.5),
+						                          (gfloat) (0.5 - point->y / net->shape->height));
+						if (!dark)
+							numbers[at] = index + 1u;
 					}
-					index = numbers[at] - 1u;
+					else
+						index = numbers[at] - 1u;
 					g_array_append_val (out->indices[slot], index);
 				}
 			}

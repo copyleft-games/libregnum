@@ -1777,8 +1777,9 @@ open_up (LrgFailureComponent *self)
 		if (own == NULL)
 		{
 			g_autoptr(LrgAirSurfaceComponent) made = lrg_air_surface_component_new (NULL);
+			g_autoptr(LrgAirMaterial)         material = _lrg_air_material_of_entity (entity, NULL, NULL);
 
-			lrg_air_surface_component_set_custom (made, _lrg_air_material_of_entity (entity, NULL, NULL));
+			lrg_air_surface_component_set_custom (made, material);
 			lrg_entity3d_add_component (entity, LRG_COMPONENT (made));
 			own = LRG_COMPONENT (made);
 		}

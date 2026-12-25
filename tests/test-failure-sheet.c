@@ -666,6 +666,81 @@ test_told (void)
 	}
 }
 
+/* The wall of a bore that ends in the panel is dark, that of a shallow pit is not. */
+static void
+test_dark (void)
+{
+	static const Stuff *const stuffs[2] = { &stuff_pine, &stuff_concrete };
+	guint                     s;
+
+	for (s = 0; s < 2; s++)
+	{
+		g_autoptr(LrgFailureSheet) deep_one = new_sheet (stuffs[s], 0.4);
+		g_autoptr(LrgFailureSheet) sheet = NULL;
+		g_autoptr(LrgMeshData)     mesh = NULL;
+		const gfloat              *p;
+		const gfloat              *colors;
+		const guint32             *t;
+		LrgFailureMark             mark;
+		gdouble                    thick;
+		gdouble                    darkest = 1.0;
+		gdouble                    deepest = 0.0;
+		gsize                      n_colors = 0;
+		guint                      part;
+		guint                      n_deep = 0;
+
+		/* one it all but gets through */
+		g_assert_true (shoot (deep_one, 0.0, 0.0, 360.0, 1, &mark));
+		thick = s == 0 ? 1.07 * mark.depth : 0.2;
+		sheet = new_sheet (stuffs[s], thick);
+		g_assert_true (shoot (sheet, 0.0, 0.0, 360.0, 1, &mark));
+		mesh = lrg_failure_sheet_make_mesh (sheet, 1.0);
+		p = lrg_mesh_data_get_positions (mesh, NULL);
+		colors = lrg_mesh_data_get_colors (mesh, &n_colors);
+		t = lrg_mesh_data_get_indices (mesh, NULL);
+		g_assert_cmpuint (n_colors, ==, 4u * lrg_mesh_data_get_n_vertices (mesh));
+		for (part = 0; part < lrg_mesh_data_get_n_submeshes (mesh); part++)
+		{
+			guint slot = 0;
+			gsize first = 0;
+			gsize count = 0;
+			gsize i;
+			guint k;
+
+			g_assert_true (lrg_mesh_data_get_submesh (mesh, part, NULL, &slot, &first, &count));
+			for (i = first; slot == LRG_FAILURE_SHEET_SLOT_INSIDE && i < first + count; i += 3u)
+			{
+				gdouble deep = 0.0;
+
+				/* m under the face, in the middle of the triangle */
+				for (k = 0; k < 3; k++)
+					deep += (0.5 * thick - p[3u * t[i + k] + 2u]) / 3.0;
+				for (k = 0; k < 3; k++)
+				{
+					if (colors[4u * t[i + k]] < 0.2f && hypot (p[3u * t[i + k]], p[3u * t[i + k] + 1u]) < mark.radius)
+						deepest = MAX (deepest, 0.5 * thick - p[3u * t[i + k] + 2u]);
+					darkest = MIN (darkest, colors[4u * t[i + k]]);
+					if (mark.stuck && deep > 4.0 * mark.radius && deep < 0.6 * thick)
+					{
+						g_assert_cmpfloat (colors[4u * t[i + k]], <, 0.2);
+						n_deep++;
+					}
+				}
+			}
+		}
+		if (s == 0)
+		{
+			g_assert_true (mark.stuck);
+			g_assert_cmpuint (n_deep, >, 0);
+			g_assert_cmpfloat (darkest, <, 0.05);
+			/* one can put a stick in as far as the bullet got */
+			g_assert_cmpfloat_with_epsilon (deepest, mark.depth, 1e-3);
+		}
+		else
+			g_assert_cmpfloat (darkest, >, 0.02);
+	}
+}
+
 static gdouble
 ask_game (gpointer     substance,
           const gchar *property,
@@ -747,5 +822,6 @@ main (int   argc,
 	g_test_add_func ("/failure-sheet/rolled", test_rolled);
 	g_test_add_func ("/failure-sheet/told", test_told);
 	g_test_add_func ("/failure-sheet/own-material", test_own_material);
+	g_test_add_func ("/failure-sheet/dark", test_dark);
 	return g_test_run ();
 }

@@ -1048,11 +1048,14 @@ saw (const LrgMeshData *mesh,
 	const gfloat      *p = lrg_mesh_data_get_positions (mesh, &n_floats);
 	const gfloat      *m = lrg_mesh_data_get_normals (mesh, &n_floats);
 	const gfloat      *uv = lrg_mesh_data_get_uvs (mesh, &n_floats);
+	const gfloat      *light = lrg_mesh_data_get_colors (mesh, &n_floats);
 	const guint32     *t = lrg_mesh_data_get_indices (mesh, &n_floats);
 	g_autoptr(GArray)  edges = g_array_new (FALSE, FALSE, 2 * sizeof (Crossing));
 	g_autoptr(GArray)  positions = g_array_new (FALSE, FALSE, sizeof (gfloat));
 	g_autoptr(GArray)  normals = g_array_new (FALSE, FALSE, sizeof (gfloat));
 	g_autoptr(GArray)  uvs = g_array_new (FALSE, FALSE, sizeof (gfloat));
+	g_autoptr(GArray)  colors = g_array_new (FALSE, FALSE, sizeof (gfloat));
+	g_autoptr(GPtrArray) parts = g_ptr_array_new_with_free_func ((GDestroyNotify) g_array_unref);
 	const guint        rows = 1400;
 	guint              part;
 	guint              i;
@@ -1062,16 +1065,17 @@ saw (const LrgMeshData *mesh,
 		lrg_mesh_data_set_material_slot_name (half, i, i == 0 ? "skin" : i == 1 ? "inside" : "crack");
 	for (part = 0; part < lrg_mesh_data_get_n_submeshes (mesh); part++)
 	{
-		g_autoptr(GArray) indices = g_array_new (FALSE, FALSE, sizeof (guint32));
+		GArray           *indices = g_array_new (FALSE, FALSE, sizeof (guint32));
 		guint             slot = 0;
 		gsize             first = 0;
 		gsize             n = 0;
 		gsize             at;
 
+		g_ptr_array_add (parts, indices);
 		(void) lrg_mesh_data_get_submesh (mesh, part, NULL, &slot, &first, &n);
 		for (at = first; at + 2u < first + n; at += 3u)
 		{
-			gfloat   kept[4][8];
+			gfloat   kept[4][9];
 			guint    n_kept = 0;
 
 			for (k = 0; k < 3; k++)
@@ -1086,6 +1090,7 @@ saw (const LrgMeshData *mesh,
 					memcpy (kept[n_kept], p + 3u * a, 12);
 					memcpy (kept[n_kept] + 3, m + 3u * a, 12);
 					memcpy (kept[n_kept] + 6, uv + 2u * a, 8);
+					kept[n_kept][8] = light != NULL ? light[4u * a] : 1.0f;
 					n_kept++;
 				}
 				if ((da < 0.0) != (db < 0.0))
@@ -1100,6 +1105,7 @@ saw (const LrgMeshData *mesh,
 
 						kept[n_kept][c] = va + s * (vb - va);
 					}
+					kept[n_kept][8] = light != NULL ? light[4u * a] + s * (light[4u * b] - light[4u * a]) : 1.0f;
 					n_kept++;
 				}
 			}
@@ -1112,10 +1118,13 @@ saw (const LrgMeshData *mesh,
 				for (c = 0; c < 3; c++)
 				{
 					const guint32 index = begin + c;
+					const gfloat  l = kept[corner[c]][8];
+					const gfloat  color[4] = { l, l, l, 1.0f };
 
 					g_array_append_vals (positions, kept[corner[c]], 3);
 					g_array_append_vals (normals, kept[corner[c]] + 3, 3);
 					g_array_append_vals (uvs, kept[corner[c]] + 6, 2);
+					g_array_append_vals (colors, color, 4);
 					g_array_append_val (indices, index);
 				}
 			}
@@ -1145,15 +1154,25 @@ saw (const LrgMeshData *mesh,
 					g_array_append_vals (edges, pair, 1);
 			}
 		}
+	}
+	/* the corners first: no triangle may name one that is not there */
+	(void) lrg_mesh_data_add_vertices (half, (const gfloat *) positions->data, positions->len);
+	for (part = 0; part < parts->len; part++)
+	{
+		const GArray *indices = g_ptr_array_index (parts, part);
+		guint         slot = 0;
+
+		(void) lrg_mesh_data_get_submesh (mesh, part, NULL, &slot, NULL, NULL);
 		if (indices->len > 0)
 		{
 			(void) lrg_mesh_data_begin_submesh (half, NULL, slot);
-			(void) lrg_mesh_data_add_indices (half, (const guint32 *) indices->data, indices->len);
+			if (!lrg_mesh_data_add_indices (half, (const guint32 *) indices->data, indices->len))
+				g_error ("the saw lost a part of the panel");
 		}
 	}
-	(void) lrg_mesh_data_add_vertices (half, (const gfloat *) positions->data, positions->len);
 	(void) lrg_mesh_data_set_normals (half, (const gfloat *) normals->data, normals->len);
 	(void) lrg_mesh_data_set_uvs (half, (const gfloat *) uvs->data, uvs->len);
+	(void) lrg_mesh_data_set_colors (half, (const gfloat *) colors->data, colors->len);
 
 	/* the face: row by row, between the first and second crossing, the third and fourth */
 	{
