@@ -1,0 +1,41 @@
+type: material-class
+about: What is usual for a heap of grains. Strengths are those of the heap, not of a grain.
+density: 1600 kg/m3
+porosity: 0.4
+stiffness: 30 MPa
+poisson-ratio: 0.3
+yield-strength: = tensile-strength
+tensile-strength: 1 kPa
+compressive-strength: 200 kPa
+shear-strength: 20 kPa
+bending-strength: 1 kPa
+strain-at-break: 0.01
+toughness: 1 kPa m^1/2
+hardness: 1 MPa
+damping: 0.2
+bounce: 0
+friction: 0.6
+friction-wet: 0.45
+wear: 1e-2
+roughness-depth: 2 mm
+grain-size: 0.5 mm
+rest-angle: 34 degrees
+cohesion: 1 kPa
+conductivity: { value: 0.3 W/(m K), wetness: { 0: 1, 0.25: 6 } }
+heat-capacity: 850 J/(kg K)
+expansion: 1e-5 1/K
+melts-into: none
+emissivity: 0.92
+water-capacity: 0.25
+water-uptake: 0.5 kg/(m2 s^1/2)
+water-angle: 30 degrees
+water-angle-spread: 30 degrees
+surface-energy-apolar: 0.045 J/m2
+resistivity: 100 ohm m
+sound-absorption: { frequency: { 125 Hz: 0.15, 250 Hz: 0.25, 500 Hz: 0.40, 1000 Hz: 0.55, 2000 Hz: 0.60, 4000 Hz: 0.60 } }
+sound-scattering: 0.4
+color: "#8c7350"
+dust-color: "#aa9678"
+break-pattern: voronoi
+chunk-size: 0.3 m
+sound-family: dirt

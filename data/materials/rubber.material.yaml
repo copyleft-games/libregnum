@@ -1,0 +1,31 @@
+type: material
+title: Rubber of tyres (natural, filled, vulcanised)
+class: rubber
+density: 1130 kg/m3
+stiffness: { value: 5 MPa, temperature: { -80 C: 300, -60 C: 60, -45 C: 4, -20 C: 1.4, 20 C: 1, 100 C: 0.7, 200 C: 0.2 } }
+poisson-ratio: 0.499
+tensile-strength: { value: 20 MPa, temperature: { -60 C: 2, 20 C: 1, 100 C: 0.5, 200 C: 0.1 } }
+strain-at-break: 5
+toughness: 0.3 MPa m^1/2
+damping: 0.15
+bounce: 0.75
+friction: 0.8
+friction-wet: 0.5
+friction-at-rest: 0.95
+conductivity: 0.16 W/(m K)
+heat-capacity: 1900 J/(kg K)
+expansion: 220e-6 1/K
+softening-point: 200 C
+ignition-point: 350 C
+burning-heat: 35 MJ/kg
+emissivity: 0.94
+water-angle: 100 degrees
+color: "#262626"
+sources:
+  engineeringtoolbox.com/density-solids-d_1265.html, soft commercial 1100: density
+  engineeringtoolbox.com/poissons-ratio-d_1224.html, 0.48 to 0.5: poisson-ratio
+  engineeringtoolbox.com/friction-coefficients-d_778.html, dry and wet asphalt and concrete: friction, friction-wet, friction-at-rest
+  engineeringtoolbox.com/thermal-conductivity-d_429.html, hard rubber: conductivity
+  engineeringtoolbox.com/emissivity-coefficients-d_447.html, hard glossy: emissivity
+  "guess: 60 Shore A, glassy below -60 C": stiffness
+  guess: tensile-strength, strain-at-break, toughness, damping, bounce, heat-capacity, expansion, softening-point, ignition-point, burning-heat, water-angle, color

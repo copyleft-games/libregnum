@@ -1,0 +1,931 @@
+/* test-substance.c
+ *
+ * Copyright 2026 Ben Doty
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * LrgSubstance: units, rules, files good and bad, where values come from,
+ * curves, pairs, laws, reading again while others read.
+ */
+
+#include <math.h>
+#include <string.h>
+#include <glib/gstdio.h>
+#include <libregnum.h>
+
+#define CLOSE(a, b, share) g_assert_cmpfloat_with_epsilon ((a), (b), fabs ((gdouble) (b)) * (share) + 1e-300)
+
+typedef struct
+{
+	gchar               *folder;
+	LrgSubstanceLibrary *library;
+	guint                changed;
+	guint                problems;
+	gchar               *last;
+} Fixture;
+
+static void
+write_file (const gchar *folder,
+            const gchar *name,
+            const gchar *text)
+{
+	g_autofree gchar  *path = g_build_filename (folder, name, NULL);
+	g_autoptr(GError)  error = NULL;
+
+	g_file_set_contents (path, text, -1, &error);
+	g_assert_no_error (error);
+}
+
+static void
+remove_tree (const gchar *folder)
+{
+	g_autoptr(GDir) dir = g_dir_open (folder, 0, NULL);
+	const gchar    *name;
+
+	while (dir != NULL && (name = g_dir_read_name (dir)) != NULL)
+	{
+		g_autofree gchar *path = g_build_filename (folder, name, NULL);
+
+		if (g_file_test (path, G_FILE_TEST_IS_DIR) && !g_file_test (path, G_FILE_TEST_IS_SYMLINK))
+			remove_tree (path);
+		else
+			g_unlink (path);
+	}
+	g_rmdir (folder);
+}
+
+static void
+on_changed (LrgSubstanceLibrary *library,
+            LrgSubstance        *substance,
+            Fixture             *f)
+{
+	f->changed++;
+}
+
+static void
+on_problem (LrgSubstanceLibrary *library,
+            const gchar         *message,
+            Fixture             *f)
+{
+	f->problems++;
+	g_free (f->last);
+	f->last = g_strdup (message);
+}
+
+static void
+set_up (Fixture       *f,
+        gconstpointer  data)
+{
+	g_autoptr(GError) error = NULL;
+
+	f->folder = g_dir_make_tmp ("lrg-substance-XXXXXX", &error);
+	g_assert_no_error (error);
+	write_file (f->folder, "metal.material-class.yaml",
+	            "type: material-class\ndensity: 7800\nstiffness: 120 GPa\npoisson-ratio: 0.33\n"
+	            "yield-strength: { value: 200 MPa, rule: 0.65 * tensile-strength }\n"
+	            "tensile-strength: { value: 350 MPa, rule: hardness / 2.9 }\nhardness: = 2.9 * tensile-strength\n");
+	write_file (f->folder, "steel.material.yaml",
+	            "type: material\nclass: metal\ndensity: 7.85 g/cm3\n"
+	            "stiffness: { value: 210 GPa, temperature: { 20 C: 1, 400 C: 0.7, 600 C: 0.31 } }\n"
+	            "yield-strength: 235 MPa\ntensile-strength: 360 MPa\n"
+	            "sources:\n  EN 10025-2: yield-strength, tensile-strength\n  guess: density\n");
+	f->library = lrg_substance_library_new ();
+	g_signal_connect (f->library, "changed", G_CALLBACK (on_changed), f);
+	g_signal_connect (f->library, "problem", G_CALLBACK (on_problem), f);
+	lrg_substance_library_add_folder (f->library, f->folder, LRG_SUBSTANCE_PLACE_ENGINE);
+}
+
+static void
+tear_down (Fixture       *f,
+           gconstpointer  data)
+{
+	g_clear_object (&f->library);
+	remove_tree (f->folder);
+	g_free (f->folder);
+	g_free (f->last);
+}
+
+static guint
+handle (const gchar *name)
+{
+	return lrg_substance_property_find (name);
+}
+
+static gdouble
+ask (LrgSubstance *s,
+     const gchar  *name)
+{
+	return lrg_substance_get (s, handle (name));
+}
+
+static LrgSubstance *
+get (Fixture     *f,
+     const gchar *name)
+{
+	g_autoptr(GError)  error = NULL;
+	LrgSubstance      *s = lrg_substance_library_get (f->library, name, &error);
+
+	g_assert_no_error (error);
+	g_assert_nonnull (s);
+	return s;
+}
+
+static LrgSubstance *
+made_of (Fixture     *f,
+         const gchar *text)
+{
+	g_autoptr(GError)  error = NULL;
+	LrgSubstance      *s = lrg_substance_new_from_data (f->library, "test", text, -1, &error);
+
+	g_assert_no_error (error);
+	g_assert_nonnull (s);
+	return s;
+}
+
+/* @text is refused, and the message has @word in it */
+static void
+refused (Fixture     *f,
+         const gchar *text,
+         gint         code,
+         const gchar *word)
+{
+	g_autoptr(GError)       error = NULL;
+	g_autoptr(LrgSubstance) s = lrg_substance_new_from_data (f->library, "bad", text, -1, &error);
+
+	if (s != NULL)
+		g_error ("accepted: %s", text);
+	g_assert_error (error, LRG_SUBSTANCE_ERROR, code);
+	if (strstr (error->message, word) == NULL)
+		g_error ("no \"%s\" in: %s", word, error->message);
+}
+
+/* ---- units ---- */
+
+static void
+test_units (void)
+{
+	static const struct
+	{
+		const gchar *text;
+		const gchar *unit;
+		gdouble      is;
+	} good[] = {
+		{ "7850", "kg/m3", 7850.0 },
+		{ "7.85 g/cm3", "kg/m3", 7850.0 },
+		{ "7.85 g/cm\302\263", "kg/m3", 7850.0 },
+		{ "210 GPa", "Pa", 210e9 },
+		{ "30000 ksi", "Pa", 206.84e9 },
+		{ "120 HB", "Pa", 1.1768e9 },
+		{ "20 C", "K", 293.15 },
+		{ "68 F", "K", 293.15 },
+		{ "20 \302\260C", "K", 293.15 },
+		{ "12e-6 1/K", "1/K", 12e-6 },
+		{ "12e-6 1/C", "1/K", 12e-6 },
+		{ "4 MPa m^1/2", "Pa m^1/2", 4e6 },
+		{ "4 MPa m^0.5", "Pa m^1/2", 4e6 },
+		{ "0.6 W/(m K)", "W/(m K)", 0.6 },
+		{ "0.6 W/m/K", "W/(m K)", 0.6 },
+		{ "0.6 W m^-1 K^-1", "W/(m K)", 0.6 },
+		{ "2 mm/min^1/2", "m/s^1/2", 2e-3 / 7.745967 },
+		{ "25 um/year", "m/s", 25e-6 / 31557600.0 },
+		{ "26 %", "1", 0.26 },
+		{ "1.43e-7 ohm m", "ohm m", 1.43e-7 },
+		{ "-0.65 V", "V", -0.65 },
+		{ "18 MJ/kg", "J/kg", 18e6 },
+		{ "1.5707963 rad", "degrees", 90.0 },
+		{ ".5", "1", 0.5 },
+		{ "  5 mm", "m", 0.005 }
+	};
+	static const struct
+	{
+		const gchar *text;
+		const gchar *unit;
+		gint         code;
+	} bad[] = {
+		{ "heavy", "kg/m3", LRG_SUBSTANCE_ERROR_PARSE },
+		{ "nan", "kg/m3", LRG_SUBSTANCE_ERROR_PARSE },
+		{ "inf", "kg/m3", LRG_SUBSTANCE_ERROR_PARSE },
+		{ "0x10", "kg/m3", LRG_SUBSTANCE_ERROR_PARSE },
+		{ "1e999", "kg/m3", LRG_SUBSTANCE_ERROR_PARSE },
+		{ "7,850", "kg/m3", LRG_SUBSTANCE_ERROR_PARSE },
+		{ "", "kg/m3", LRG_SUBSTANCE_ERROR_PARSE },
+		{ "210 GPa", "kg/m3", LRG_SUBSTANCE_ERROR_UNIT },
+		{ "210 GPq", "Pa", LRG_SUBSTANCE_ERROR_UNIT },
+		{ "5 m^", "m", LRG_SUBSTANCE_ERROR_UNIT },
+		{ "5 m^99", "m", LRG_SUBSTANCE_ERROR_UNIT },
+		{ "5 (m", "m", LRG_SUBSTANCE_ERROR_UNIT },
+		{ "5 m)", "m", LRG_SUBSTANCE_ERROR_UNIT },
+		{ "5 ((((((m))))))", "m", LRG_SUBSTANCE_ERROR_UNIT },
+		{ "5 kg", "1", LRG_SUBSTANCE_ERROR_UNIT }
+	};
+	guint i;
+
+	for (i = 0; i < G_N_ELEMENTS (good); i++)
+	{
+		g_autoptr(GError) error = NULL;
+		gdouble           v;
+
+		lrg_substance_parse_number (good[i].text, good[i].unit, &v, &error);
+		g_assert_no_error (error);
+		CLOSE (v, good[i].is, 1e-4);
+	}
+	for (i = 0; i < G_N_ELEMENTS (bad); i++)
+	{
+		g_autoptr(GError) error = NULL;
+		gdouble           v;
+
+		if (lrg_substance_parse_number (bad[i].text, bad[i].unit, &v, &error))
+			g_error ("\"%s\" was read as %g %s", bad[i].text, v, bad[i].unit);
+		g_assert_error (error, LRG_SUBSTANCE_ERROR, bad[i].code);
+		g_assert_true (isnan (v));
+	}
+	/* what is written is read again */
+	for (i = 1; i <= lrg_substance_property_get_count (); i++)
+	{
+		const LrgSubstanceProperty *p = lrg_substance_property_get (i);
+		static const gdouble        tries[] = { 1.2345e-9, 3.3, 293.15, 7850.0, 2.1e11 };
+		guint                       k;
+
+		for (k = 0; k < G_N_ELEMENTS (tries) && p->kind == LRG_SUBSTANCE_KIND_NUMBER; k++)
+		{
+			g_autofree gchar  *text = lrg_substance_format_number (tries[k], p->unit);
+			g_autoptr(GError)  error = NULL;
+			gdouble            v;
+
+			lrg_substance_parse_number (text, p->unit, &v, &error);
+			g_assert_no_error (error);
+			/* a temperature near absolute zero loses digits in Celsius */
+			g_assert_cmpfloat_with_epsilon (v, tries[k], tries[k] * 1e-5 + (strcmp (p->unit, "K") == 0 ? 1e-4 : 0.0));
+		}
+	}
+}
+
+/* ---- the registry ---- */
+
+static void
+test_registry (void)
+{
+	/* the names all parts of the epic agreed on */
+	static const gchar *const common[][2] = {
+		{ "class", "" }, { "density", "kg/m3" }, { "stiffness", "Pa" }, { "poisson-ratio", "1" }, { "yield-strength", "Pa" },
+		{ "tensile-strength", "Pa" }, { "compressive-strength", "Pa" }, { "shear-strength", "Pa" }, { "strain-at-break", "1" },
+		{ "toughness", "Pa m^1/2" }, { "hardness", "Pa" }, { "damping", "1" }, { "grain-ratio", "1" }, { "conductivity", "W/(m K)" },
+		{ "heat-capacity", "J/(kg K)" }, { "expansion", "1/K" }, { "softening-point", "K" }, { "melting-point", "K" },
+		{ "melting-heat", "J/kg" }, { "melts-into", "" }, { "ignition-point", "K" }, { "burning-heat", "J/kg" }, { "char-share", "1" },
+		{ "ash-share", "1" }, { "water-capacity", "1" }, { "water-uptake", "kg/(m2 s^1/2)" }, { "water-angle", "degrees" },
+		{ "water-angle-spread", "degrees" }, { "swelling", "1" }, { "corrosion-rate", "m/s" }, { "rot-rate", "1/s" }, { "roughness-depth", "m" }
+	};
+	g_autoptr(LrgSubstanceProperty) p = lrg_substance_property_new ("test-magic", "J/kg", "how magic it is");
+	g_autoptr(LrgSubstanceProperty) q = lrg_substance_property_new ("test-magic", "Pa", NULL);
+	g_autoptr(GError)               error = NULL;
+	guint                           made;
+	guint                           i;
+
+	for (i = 0; i < G_N_ELEMENTS (common); i++)
+	{
+		const LrgSubstanceProperty *there = lrg_substance_property_get (handle (common[i][0]));
+
+		g_assert_nonnull (there);
+		g_assert_true (there->declared);
+		g_assert_cmpstr (there->unit, ==, common[i][1]);
+	}
+	g_assert_cmpuint (handle ("test-magic"), ==, 0);
+	made = lrg_substance_property_register (p, &error);
+	g_assert_no_error (error);
+	g_assert_cmpuint (made, !=, 0);
+	g_assert_cmpuint (lrg_substance_property_register (p, &error), ==, made);
+	g_assert_no_error (error);
+	/* the same name for something else */
+	g_assert_cmpuint (lrg_substance_property_register (q, &error), ==, 0);
+	g_assert_error (error, LRG_SUBSTANCE_ERROR, LRG_SUBSTANCE_ERROR_EXISTS);
+	g_clear_error (&error);
+	g_set_str (&q->unit, "furlong");
+	g_set_str (&q->name, "test-other");
+	g_assert_cmpuint (lrg_substance_property_register (q, &error), ==, 0);
+	g_assert_error (error, LRG_SUBSTANCE_ERROR, LRG_SUBSTANCE_ERROR_UNIT);
+	g_clear_error (&error);
+	g_set_str (&q->unit, NULL);
+	q->rule = g_strdup ("stiffness /");
+	g_assert_cmpuint (lrg_substance_property_register (q, &error), ==, 0);
+	g_assert_error (error, LRG_SUBSTANCE_ERROR, LRG_SUBSTANCE_ERROR_PARSE);
+
+	g_assert_cmpstr (lrg_substance_property_suggest ("stifness"), ==, "stiffness");
+	g_assert_cmpstr (lrg_substance_property_suggest ("youngs-modulus"), ==, "stiffness");
+	g_assert_cmpstr (lrg_substance_property_suggest ("Specific Heat"), ==, "heat-capacity");
+	g_assert_null (lrg_substance_property_suggest ("glows-when-struck"));
+	g_assert_null (lrg_substance_property_suggest ("taste"));
+}
+
+/* ---- where values come from ---- */
+
+static void
+test_three_lines (Fixture       *f,
+                  gconstpointer  data)
+{
+	g_autoptr(LrgSubstance)  s = made_of (f, "type: material\nbased-on: steel\ndensity: 3200\n");
+	const gchar * const     *lineage = lrg_substance_get_lineage (s);
+	const guint              tensile = handle ("tensile-strength");
+	g_autofree gchar        *text = NULL;
+
+	g_assert_cmpfloat (ask (s, "density"), ==, 3200.0);
+	g_assert_cmpint (lrg_substance_get_origin (s, handle ("density")), ==, LRG_SUBSTANCE_ORIGIN_GIVEN);
+	CLOSE (lrg_substance_get (s, tensile), 360e6, 1e-9);
+	g_assert_cmpint (lrg_substance_get_origin (s, tensile), ==, LRG_SUBSTANCE_ORIGIN_TAKEN_OVER);
+	g_assert_cmpstr (lrg_substance_get_giver (s, tensile), ==, "steel");
+	g_assert_cmpstr (lrg_substance_get_source (s, tensile), ==, "EN 10025-2");
+	g_assert_false (lrg_substance_is_guess (s, tensile));
+	/* by the rule of its class, though the class has a number too */
+	CLOSE (ask (s, "hardness"), 2.9 * 360e6, 1e-9);
+	g_assert_cmpint (lrg_substance_get_origin (s, handle ("hardness")), ==, LRG_SUBSTANCE_ORIGIN_WORKED_OUT);
+	g_assert_true (lrg_substance_is_guess (s, handle ("hardness")));
+	/* the class */
+	CLOSE (ask (s, "poisson-ratio"), 0.33, 1e-9);
+	g_assert_cmpint (lrg_substance_get_origin (s, handle ("poisson-ratio")), ==, LRG_SUBSTANCE_ORIGIN_GUESSED);
+	/* a law, on numbers of its own */
+	CLOSE (ask (s, "sound-speed"), sqrt (210e9 / 3200.0), 1e-9);
+	CLOSE (ask (s, "shear-stiffness"), 210e9 / 2.66, 1e-9);
+	g_assert_cmpstr (lrg_substance_get_class_name (s), ==, "metal");
+	g_assert_cmpstr (lrg_substance_get_text (s, handle ("class")), ==, "metal");
+	g_assert_cmpuint (g_strv_length ((gchar **) lineage), ==, 3);
+	g_assert_cmpstr (lineage[0], ==, "test");
+	g_assert_cmpstr (lineage[1], ==, "steel");
+	g_assert_cmpstr (lineage[2], ==, "metal");
+	text = lrg_substance_describe (s, tensile);
+	g_assert_cmpstr (text, ==, "360 MPa, taken over from steel (EN 10025-2)");
+	/* nobody knows */
+	g_assert_true (isnan (ask (s, "ignition-point")));
+	g_assert_cmpint (lrg_substance_get_origin (s, handle ("ignition-point")), ==, LRG_SUBSTANCE_ORIGIN_UNKNOWN);
+}
+
+static void
+test_rules (Fixture       *f,
+            gconstpointer  data)
+{
+	g_autoptr(LrgSubstance) hard = made_of (f, "type: material\nclass: metal\nhardness: 500 HB\n");
+	g_autoptr(LrgSubstance) own = made_of (f, "type: material\nclass: metal\nstiffness: = 2 * density * 1e6 ^ 1\ntest-shine: = stiffness ^ 0.5 + min(1, 2) - -3\n");
+	g_autoptr(LrgSubstance) soft = made_of (f, "type: material\nbased-on: steel\nyield-strength: 900 MPa\n");
+	g_autoptr(LrgSubstance) circle = made_of (f, "type: material\nclass: metal\ntest-a: = test-b\ntest-b: = test-a\ntest-c: = test-c + 1\n");
+
+	/* strength from hardness, yield from strength */
+	CLOSE (ask (hard, "tensile-strength"), 500 * 9.80665e6 / 2.9, 1e-9);
+	CLOSE (ask (hard, "yield-strength"), 0.65 * 500 * 9.80665e6 / 2.9, 1e-9);
+	CLOSE (ask (own, "stiffness"), 2 * 7800e6, 1e-9);
+	CLOSE (ask (own, "test-shine"), sqrt (15.6e9) + 4.0, 1e-9);
+	g_assert_true (lrg_substance_is_guess (own, handle ("stiffness")));
+	/* nothing breaks before it bends: what was taken over gives way */
+	CLOSE (ask (soft, "tensile-strength"), 900e6, 1e-9);
+	CLOSE (ask (soft, "shear-strength"), 540e6, 1e-9);
+	g_assert_true (lrg_substance_is_guess (soft, handle ("tensile-strength")));
+	g_assert_true (isnan (ask (circle, "test-a")));
+	g_assert_true (isnan (ask (circle, "test-c")));
+
+	refused (f, "type: material\nclass: metal\nsound-speed: 5000\n", LRG_SUBSTANCE_ERROR_PARSE, "follows from sqrt(stiffness / density)");
+	refused (f, "type: material\nclass: metal\nstiffness: = 2 *\n", LRG_SUBSTANCE_ERROR_PARSE, "ends too early");
+	refused (f, "type: material\nclass: metal\nstiffness: = cos(3)\n", LRG_SUBSTANCE_ERROR_PARSE, "only knows");
+	refused (f, "type: material\nclass: metal\nstiffness: = ((((((((((((((((((((1))))))))))))))))))))\n", LRG_SUBSTANCE_ERROR_PARSE, "deeply");
+	refused (f, "type: material\nclass: metal\nyield-strength: 500 MPa\ntensile-strength: 400 MPa\n", LRG_SUBSTANCE_ERROR_RANGE, "break before");
+}
+
+/* A rule that asks two others, which ask two others, ...: 2^40 steps for one
+ * number, unless somebody counts. */
+static void
+test_endless_rule (Fixture       *f,
+                   gconstpointer  data)
+{
+	g_autoptr(GString)      text = g_string_new ("type: material\nclass: metal\ntest-r0: 1\n");
+	g_autoptr(LrgSubstance) s = NULL;
+	guint                   i;
+
+	for (i = 1; i <= 40; i++)
+		g_string_append_printf (text, "test-r%u: = test-r%u + test-r%u\n", i, i - 1, i - 1);
+	s = made_of (f, text->str);
+	g_assert_cmpfloat (ask (s, "test-r5"), ==, 32.0);
+	g_assert_true (isnan (ask (s, "test-r40")));
+}
+
+static void
+test_curves (Fixture       *f,
+             gconstpointer  data)
+{
+	g_autoptr(LrgSubstance) s = made_of (f,
+	                                     "type: material\nclass: metal\n"
+	                                     "stiffness: { temperature: { 600 C: 50 GPa, 0 C: 200 GPa, 300 C: 150 GPa } }\n"
+	                                     "yield-strength:\n  value: 100 MPa\n"
+	                                     "  temperature: { 20 C: 1, 120 C: 0.5 }\n"
+	                                     "  rate: { 0.001 1/s: 1, 10 1/s: 2 }\n"
+	                                     "  wetness: { 0: 1, 0.5: 0.8 }\n"
+	                                     "sound-absorption: { frequency: { 125 Hz: 0.1, 500 Hz: 0.3 } }\n");
+	g_autoptr(LrgSubstance) child = made_of (f, "type: material\nbased-on: steel\nstiffness: 100 GPa\n");
+	const guint             e = handle ("stiffness");
+	const guint             y = handle ("yield-strength");
+	const guint             a = handle ("sound-absorption");
+	const guint             v = handle ("sound-speed");
+
+	CLOSE (lrg_substance_get (s, e), 200e9 - 20.0 / 300.0 * 50e9, 1e-9);
+	CLOSE (lrg_substance_get_at (s, e, 273.15 + 450, NAN, NAN), 100e9, 1e-9);
+	/* outside the last value holds, also for nonsense */
+	CLOSE (lrg_substance_get_at (s, e, 5000, NAN, NAN), 50e9, 1e-9);
+	CLOSE (lrg_substance_get_at (s, e, -1, NAN, NAN), 200e9, 1e-9);
+	CLOSE (lrg_substance_get_at (s, e, INFINITY, INFINITY, -INFINITY), 50e9, 1e-9);
+	CLOSE (lrg_substance_get_at (s, y, 273.15 + 70, 0.25, NAN), 100e6 * 0.75 * 0.9, 1e-9);
+	/* by its logarithm */
+	CLOSE (lrg_substance_get_at (s, y, NAN, NAN, 0.1), 150e6, 1e-9);
+	CLOSE (lrg_substance_get_along (s, a, LRG_SUBSTANCE_AXIS_FREQUENCY, 250), 0.2, 1e-6);
+	CLOSE (lrg_substance_get (s, a), 0.3, 1e-6);
+	/* what follows from it changes with it */
+	CLOSE (lrg_substance_get_at (s, v, 273.15 + 450, NAN, NAN), sqrt (100e9 / 7800.0), 1e-9);
+	g_assert_true (lrg_substance_has_curve (s, v, LRG_SUBSTANCE_AXIS_TEMPERATURE));
+	g_assert_false (lrg_substance_has_curve (s, v, LRG_SUBSTANCE_AXIS_RATE));
+	/* only a number written: it softens like what it is based on */
+	CLOSE (lrg_substance_get (child, e), 100e9, 1e-9);
+	CLOSE (lrg_substance_get_at (child, e, 673.15, NAN, NAN), 70e9, 1e-9);
+	g_assert_cmpfloat (lrg_substance_ask (child, "stiffness", 673.15, NAN, NAN), ==, lrg_substance_get_at (child, e, 673.15, NAN, NAN));
+	g_assert_true (isnan (lrg_substance_ask (child, "nobody-knows", NAN, NAN, NAN)));
+
+	refused (f, "type: material\nclass: metal\nstiffness: { temperature: { 20 C: 1 GPa } }\n", LRG_SUBSTANCE_ERROR_PARSE, "2 to 64");
+	refused (f, "type: material\nclass: metal\nstiffness: { temperature: { 20 C: 1 GPa, 293.15: 2 GPa } }\n", LRG_SUBSTANCE_ERROR_PARSE, "two values");
+	refused (f, "type: material\nclass: metal\nstiffness: { temperature: { 20 C: 1 GPa, 30 C: 2 kg } }\n", LRG_SUBSTANCE_ERROR_UNIT, "does not measure");
+	refused (f, "type: material\nclass: metal\nstiffness: { temperature: { 20 C: 1 GPa, 30 C: 2 GPa }, wetness: { 0: 1, 1: 2 } }\n", LRG_SUBSTANCE_ERROR_PARSE, "value");
+	refused (f, "type: material\nclass: metal\nstiffness: { rate: { 0: 1 GPa, 1: 2 GPa } }\n", LRG_SUBSTANCE_ERROR_RANGE, "no point");
+	refused (f, "type: material\nclass: metal\nstiffness: { value: 1 GPa, temperature: { 20 C: 1, 30 C: -2 } }\n", LRG_SUBSTANCE_ERROR_RANGE, "nothing has");
+	refused (f, "type: material\nclass: metal\nstiffness: { value: 1 GPa, weather: { 20 C: 1, 30 C: 2 } }\n", LRG_SUBSTANCE_ERROR_PARSE, "weather");
+}
+
+static void
+test_own (Fixture       *f,
+          gconstpointer  data)
+{
+	g_autoptr(LrgSubstance)         s = made_of (f, "type: material\nbased-on: steel\ntest-taste: 0.8\ntest-power: 3 kW\n"
+	                                                "test-tint: \"#ff8000\"\ntest-song: la la\ntest-late: 2 km\n");
+	g_autoptr(LrgSubstanceProperty) late = lrg_substance_property_new ("test-late", "m", "declared after it was read");
+	g_autoptr(LrgSubstanceProperty) all = lrg_substance_property_new ("test-usual", "K", "everything has it");
+	g_autoptr(GError)               error = NULL;
+	g_autofree gchar               *text = NULL;
+	g_autoptr(LrgSubstance)         again = NULL;
+	gfloat                          color[4];
+
+	g_assert_cmpfloat (ask (s, "test-taste"), ==, 0.8);
+	g_assert_cmpfloat (ask (s, "test-power"), ==, 3000.0);
+	g_assert_cmpstr (lrg_substance_get_text (s, handle ("test-song")), ==, "la la");
+	g_assert_true (lrg_substance_get_color (s, handle ("test-tint"), color));
+	g_assert_cmpfloat (color[0], ==, 1.0f);
+	g_assert_cmpfloat_with_epsilon (color[1], 128.0f / 255.0f, 1e-6f);
+	g_assert_cmpfloat (color[3], ==, 1.0f);
+	g_assert_false (lrg_substance_get_color (s, handle ("test-song"), color));
+	/* told what it is only now */
+	lrg_substance_property_register (late, &error);
+	g_assert_no_error (error);
+	all->fallback = 77.0;
+	lrg_substance_property_register (all, &error);
+	g_assert_no_error (error);
+	g_assert_cmpfloat (ask (s, "test-late"), ==, 2000.0);
+	g_assert_cmpfloat (ask (s, "test-usual"), ==, 77.0);
+	g_assert_true (lrg_substance_is_guess (s, handle ("test-usual")));
+	g_assert_cmpfloat (ask (get (f, "steel"), "test-usual"), ==, 77.0);
+	/* saved and read again */
+	text = lrg_substance_to_data (s);
+	again = made_of (f, text);
+	g_assert_cmpfloat (ask (again, "test-taste"), ==, 0.8);
+	g_assert_cmpfloat (ask (again, "test-power"), ==, 3000.0);
+	g_assert_cmpstr (lrg_substance_get_text (again, handle ("test-song")), ==, "la la");
+	g_assert_true (lrg_substance_get_color (again, handle ("test-tint"), color));
+}
+
+/* ---- bad files ---- */
+
+static void
+test_refused (Fixture       *f,
+              gconstpointer  data)
+{
+	g_autoptr(LrgSubstance) light = NULL;
+
+	refused (f, "", LRG_SUBSTANCE_ERROR_PARSE, "bad");
+	refused (f, "{", LRG_SUBSTANCE_ERROR_PARSE, "bad");
+	refused (f, "- a\n- b\n", LRG_SUBSTANCE_ERROR_PARSE, "lines like");
+	refused (f, "density: 3\n", LRG_SUBSTANCE_ERROR_PARSE, "type: material");
+	refused (f, "type: sprite\n", LRG_SUBSTANCE_ERROR_PARSE, "type: material");
+	refused (f, "type: material\ndensity: 3\n", LRG_SUBSTANCE_ERROR_PARSE, "based-on");
+	refused (f, "type: material\nbased-on: stel\n", LRG_SUBSTANCE_ERROR_NOT_FOUND, "did you mean \"steel\"");
+	refused (f, "type: material\nbased-on: ../../etc/passwd\n", LRG_SUBSTANCE_ERROR_PARSE, "no name");
+	refused (f, "type: material\nclass: mettal\n", LRG_SUBSTANCE_ERROR_NOT_FOUND, "there are metal");
+	refused (f, "type: material\nbased-on: bad\n", LRG_SUBSTANCE_ERROR_CIRCLE, "itself");
+	refused (f, "type: material\nclass: metal\n\ndensity: -3\n", LRG_SUBSTANCE_ERROR_RANGE, "bad:4: density: nothing has -3 kg/m3");
+	refused (f, "type: material\nclass: metal\ndensity: 210 GPa\n", LRG_SUBSTANCE_ERROR_UNIT, "the unit is kg/m3");
+	refused (f, "type: material\nclass: metal\ndensity: .nan\n", LRG_SUBSTANCE_ERROR_PARSE, "no number");
+	refused (f, "type: material\nclass: metal\ndensity:\n", LRG_SUBSTANCE_ERROR_PARSE, "no value");
+	refused (f, "type: material\nclass: metal\ndensity: [1, 2]\n", LRG_SUBSTANCE_ERROR_PARSE, "no value");
+	refused (f, "type: material\nclass: metal\npoisson-ratio: 0.7\n", LRG_SUBSTANCE_ERROR_RANGE, "0.5");
+	refused (f, "type: material\nclass: metal\ncolor: brown\n", LRG_SUBSTANCE_ERROR_PARSE, "no colour");
+	refused (f, "type: material\nclass: metal\n\"a b\": 3\n", LRG_SUBSTANCE_ERROR_PARSE, "no name of a property");
+	refused (f, "type: material\nclass: metal\ndensity: 3\nsources:\n  a book: stiffness\n", LRG_SUBSTANCE_ERROR_PARSE, "not in this file");
+	refused (f, "type: material\nclass: metal\ntitle: \"\xff\"\n", LRG_SUBSTANCE_ERROR_PARSE, "UTF-8");
+	/* unusual is allowed: lighter than air */
+	light = made_of (f, "type: material\nclass: metal\ndensity: 0.2\n");
+	g_assert_cmpfloat (ask (light, "density"), ==, 0.2);
+}
+
+static void
+test_hostile (Fixture       *f,
+              gconstpointer  data)
+{
+	static const gchar seed[] = "type: material\nclass: metal\nstiffness: { value: 210 GPa, temperature: { 20 C: 1, 400 C: 0.7 } }\n"
+	                            "hardness: = 2.9 * (tensile-strength + 1)\nsources:\n  a: hardness\n";
+	g_autoptr(GString) big = g_string_new ("type: material\nclass: metal\n");
+	g_autoptr(GString) deep = g_string_new ("type: material\nclass: metal\ndensity: ");
+	g_autoptr(GError)  error = NULL;
+	guint32            random = 12345;
+	guint              i;
+	guint              k;
+
+	while (big->len < 300000)
+		g_string_append_printf (big, "about-%" G_GSIZE_FORMAT ": 1\n", big->len);
+	refused (f, big->str, LRG_SUBSTANCE_ERROR_PARSE, "too many");
+	g_string_assign (big, "type: material\nclass: metal\n");
+	for (i = 0; i < 600; i++)
+		g_string_append_printf (big, "a%u: 1\n", i);
+	refused (f, big->str, LRG_SUBSTANCE_ERROR_PARSE, "too many");
+	for (i = 0; i < 20000; i++)
+		g_string_append_c (deep, '[');
+	refused (f, deep->str, LRG_SUBSTANCE_ERROR_PARSE, "bad");
+	/* aliases of aliases */
+	refused (f, "a: &a [x,x,x,x,x,x,x,x,x]\nb: &b [*a,*a,*a,*a,*a,*a,*a,*a,*a]\nc: &c [*b,*b,*b,*b,*b,*b,*b,*b,*b]\n"
+	            "d: &d [*c,*c,*c,*c,*c,*c,*c,*c,*c]\ne: &e [*d,*d,*d,*d,*d,*d,*d,*d,*d]\nf: &f [*e,*e,*e,*e,*e,*e,*e,*e,*e]\n"
+	            "g: &g [*f,*f,*f,*f,*f,*f,*f,*f,*f]\ndensity: *g\n", LRG_SUBSTANCE_ERROR_PARSE, "");
+	/* a circle over three files, and a chain without end */
+	write_file (f->folder, "a.material.yaml", "type: material\nbased-on: b\n");
+	write_file (f->folder, "b.material.yaml", "type: material\nbased-on: c\n");
+	write_file (f->folder, "c.material.yaml", "type: material\nbased-on: a\n");
+	for (i = 0; i < 60; i++)
+	{
+		g_autofree gchar *name = g_strdup_printf ("link%u.material.yaml", i);
+		g_autofree gchar *text = i < 59 ? g_strdup_printf ("type: material\nbased-on: link%u\n", i + 1) : g_strdup ("type: material\nbased-on: steel\n");
+
+		write_file (f->folder, name, text);
+	}
+	lrg_substance_library_refresh (f->library);
+	g_assert_null (lrg_substance_library_get (f->library, "a", &error));
+	g_assert_error (error, LRG_SUBSTANCE_ERROR, LRG_SUBSTANCE_ERROR_CIRCLE);
+	g_assert_nonnull (strstr (error->message, "a, b, c, a"));
+	g_clear_error (&error);
+	g_assert_null (lrg_substance_library_get (f->library, "link0", &error));
+	g_assert_error (error, LRG_SUBSTANCE_ERROR, LRG_SUBSTANCE_ERROR_CIRCLE);
+	g_clear_error (&error);
+	g_assert_nonnull (get (f, "link40"));
+	/* letters thrown about: anything may come out, but nothing breaks */
+	for (i = 0; i < 4000; i++)
+	{
+		g_autofree gchar       *text = g_strdup (seed);
+		g_autoptr(LrgSubstance) s = NULL;
+
+		for (k = 0; k < 1 + i % 4; k++)
+		{
+			random = random * 1664525u + 1013904223u;
+			text[(random >> 8) % (sizeof seed - 1)] = (gchar) (32 + (random >> 24) % 95);
+		}
+		s = lrg_substance_new_from_data (f->library, "noise", text, -1, NULL);
+		if (s != NULL)
+			lrg_substance_get_at (s, handle ("hardness"), 500, 0.1, 1);
+	}
+}
+
+/* ---- folders that come and go ---- */
+
+static void
+test_places (Fixture       *f,
+             gconstpointer  data)
+{
+	g_autofree gchar  *mod = g_dir_make_tmp ("lrg-substance-mod-XXXXXX", NULL);
+	g_autofree gchar  *level = g_dir_make_tmp ("lrg-substance-level-XXXXXX", NULL);
+	g_autofree gchar  *deep = g_build_filename (mod, "metals", NULL);
+	g_autofree gchar  *path = NULL;
+	g_autoptr(GError)  error = NULL;
+	g_auto(GStrv)      names = NULL;
+	LrgSubstance      *steel = get (f, "steel");
+
+	g_mkdir (deep, 0755);
+	/* the steel of a mod, based on the steel below */
+	write_file (deep, "steel.material.yaml", "type: material\nbased-on: steel\ndensity: 8000\n");
+	write_file (level, "steel.material.yaml", "type: material\nbased-on: steel\nhardness: 300 HB\n");
+	lrg_substance_library_add_folder (f->library, mod, LRG_SUBSTANCE_PLACE_MOD);
+	g_assert_cmpuint (f->changed, ==, 1);
+	g_assert_true (steel == get (f, "steel"));
+	g_assert_cmpfloat (ask (steel, "density"), ==, 8000.0);
+	/* three on top of each other */
+	lrg_substance_library_add_folder (f->library, level, LRG_SUBSTANCE_PLACE_LEVEL);
+	g_assert_cmpfloat (ask (steel, "density"), ==, 8000.0);
+	CLOSE (ask (steel, "hardness"), 300 * 9.80665e6, 1e-9);
+	CLOSE (ask (steel, "yield-strength"), 235e6, 1e-9);
+	path = lrg_substance_get_path (steel);
+	g_assert_true (g_str_has_prefix (path, level));
+	/* the mod goes, then the level */
+	lrg_substance_library_remove_folder (f->library, mod);
+	CLOSE (ask (steel, "density"), 7850.0, 1e-9);
+	CLOSE (ask (steel, "hardness"), 300 * 9.80665e6, 1e-9);
+	lrg_substance_library_remove_folder (f->library, level);
+	CLOSE (ask (steel, "hardness"), 2.9 * 360e6, 1e-9);
+	/* everything goes: who holds it keeps the last values, nobody new gets it */
+	lrg_substance_library_remove_folder (f->library, f->folder);
+	CLOSE (ask (steel, "density"), 7850.0, 1e-9);
+	g_assert_null (lrg_substance_library_get (f->library, "steel", &error));
+	g_assert_error (error, LRG_SUBSTANCE_ERROR, LRG_SUBSTANCE_ERROR_NOT_FOUND);
+	lrg_substance_library_add_folder (f->library, f->folder, LRG_SUBSTANCE_PLACE_PROJECT);
+	g_assert_true (steel == get (f, "steel"));
+	names = lrg_substance_library_list (f->library);
+	g_assert_cmpuint (g_strv_length (names), ==, 1);
+	remove_tree (mod);
+	remove_tree (level);
+}
+
+static void
+test_reload (Fixture       *f,
+             gconstpointer  data)
+{
+	LrgSubstance      *steel = get (f, "steel");
+	LrgSubstance      *blade;
+	g_autoptr(GError)  error = NULL;
+	g_auto(GStrv)      problems = NULL;
+	g_auto(GStrv)      none = NULL;
+	const gchar       *source;
+	guint              before;
+
+	write_file (f->folder, "blade.material.yaml", "type: material\nbased-on: steel\nhardness: 550 HB\n");
+	lrg_substance_library_refresh (f->library);
+	blade = get (f, "blade");
+	source = lrg_substance_get_source (steel, handle ("yield-strength"));
+	g_assert_cmpuint (lrg_substance_library_refresh (f->library), ==, 0);
+	/* what is based on it changes along */
+	write_file (f->folder, "steel.material.yaml", "type: material\nclass: metal\ndensity: 7900\n");
+	g_assert_cmpuint (lrg_substance_library_refresh (f->library), ==, 2);
+	g_assert_cmpuint (f->changed, ==, 2);
+	g_assert_cmpfloat (ask (steel, "density"), ==, 7900.0);
+	g_assert_cmpfloat (ask (blade, "density"), ==, 7900.0);
+	/* a text somebody still holds */
+	g_assert_cmpstr (source, ==, "EN 10025-2");
+	/* broken: the old values stay, and somebody says so, once */
+	write_file (f->folder, "steel.material.yaml", "type: material\nclass: metal\ndensity: heavy\n");
+	g_assert_cmpuint (lrg_substance_library_refresh (f->library), ==, 0);
+	g_assert_cmpuint (f->problems, >=, 1);
+	g_assert_nonnull (strstr (f->last, "steel.material.yaml:3: density: \"heavy\" is no number"));
+	before = f->problems;
+	lrg_substance_library_refresh (f->library);
+	g_assert_cmpuint (f->problems, ==, before);
+	g_assert_cmpfloat (ask (steel, "density"), ==, 7900.0);
+	problems = lrg_substance_library_get_problems (f->library);
+	g_assert_cmpuint (g_strv_length (problems), >=, 1);
+	/* healed */
+	write_file (f->folder, "steel.material.yaml", "type: material\nclass: metal\ndensity: 7000\n");
+	g_assert_cmpuint (lrg_substance_library_refresh (f->library), ==, 2);
+	none = lrg_substance_library_get_problems (f->library);
+	g_assert_cmpuint (g_strv_length (none), ==, 0);
+	/* changed in the game: stays until the file says something new */
+	g_assert_true (lrg_substance_set (steel, "density", "7.1 g/cm3", "guess", &error));
+	g_assert_no_error (error);
+	CLOSE (ask (steel, "density"), 7100.0, 1e-9);
+	lrg_substance_library_refresh (f->library);
+	CLOSE (ask (steel, "density"), 7100.0, 1e-9);
+	g_assert_false (lrg_substance_set (steel, "density", "-1", NULL, &error));
+	g_assert_error (error, LRG_SUBSTANCE_ERROR, LRG_SUBSTANCE_ERROR_RANGE);
+	CLOSE (ask (steel, "density"), 7100.0, 1e-9);
+	g_assert_true (lrg_substance_set (steel, "density", NULL, NULL, NULL));
+	CLOSE (ask (steel, "density"), 7800.0, 1e-9);
+}
+
+static gboolean
+on_too_late (gpointer data)
+{
+	g_error ("the file was not read again");
+	return G_SOURCE_REMOVE;
+}
+
+static void
+test_watching (Fixture       *f,
+               gconstpointer  data)
+{
+	LrgSubstance *steel = get (f, "steel");
+	const guint   guard = g_timeout_add_seconds (15, on_too_late, NULL);
+
+	lrg_substance_library_set_watching (f->library, TRUE);
+	write_file (f->folder, "steel.material.yaml", "type: material\nclass: metal\ndensity: 7777\n");
+	while (ask (steel, "density") != 7777.0)
+		g_main_context_iteration (NULL, TRUE);
+	/* and once more, for the watching goes on */
+	write_file (f->folder, "steel.material.yaml", "type: material\nclass: metal\ndensity: 7778\n");
+	while (ask (steel, "density") != 7778.0)
+		g_main_context_iteration (NULL, TRUE);
+	lrg_substance_library_set_watching (f->library, FALSE);
+	g_source_remove (guard);
+}
+
+/* ---- threads ---- */
+
+typedef struct
+{
+	LrgSubstance *substance;
+	gint          stop;
+	gint          asked;
+} Shared;
+
+static gpointer
+read_on (gpointer data)
+{
+	Shared      *shared = data;
+	const guint  density = handle ("density");
+	const guint  yield = handle ("yield-strength");
+	const guint  class_name = handle ("class");
+	const guint  speed = handle ("sound-speed");
+
+	while (!g_atomic_int_get (&shared->stop))
+	{
+		const gdouble v = lrg_substance_get (shared->substance, density);
+		const gchar  *source;
+
+		g_assert_true (v == 7000.0 || v == 7001.0 || fabs (v - 7850.0) < 1e-6);
+		g_assert_cmpstr (lrg_substance_get_text (shared->substance, class_name), ==, "metal");
+		g_assert_true (lrg_substance_get_at (shared->substance, speed, 700, 0, 1) > 1000.0);
+		source = lrg_substance_get_source (shared->substance, yield);
+		g_assert_true (source == NULL || strlen (source) > 3);
+		g_atomic_int_inc (&shared->asked);
+	}
+	return NULL;
+}
+
+static void
+test_threads (Fixture       *f,
+              gconstpointer  data)
+{
+	Shared   shared = { get (f, "steel"), 0, 0 };
+	GThread *threads[4];
+	guint    i;
+
+	for (i = 0; i < 4; i++)
+		threads[i] = g_thread_new ("reader", read_on, &shared);
+	for (i = 0; i < 200; i++)
+	{
+		write_file (f->folder, "steel.material.yaml",
+		            i % 2 ? "type: material\nclass: metal\ndensity: 7000\nyield-strength: 100 MPa\nsources: { \"a book\": yield-strength }\n"
+		                  : "type: material\nclass: metal\ndensity: 7001\nstiffness: 200 GPa\n");
+		lrg_substance_library_refresh (f->library);
+		if (i % 40 == 0)
+		{
+			g_autofree gchar               *name = g_strdup_printf ("test-thread-%u", i);
+			g_autoptr(LrgSubstanceProperty) p = lrg_substance_property_new (name, NULL, NULL);
+
+			p->fallback = 1.0;
+			lrg_substance_property_register (p, NULL);
+		}
+	}
+	while (g_atomic_int_get (&shared.asked) < 100)
+		g_thread_yield ();
+	g_atomic_int_set (&shared.stop, 1);
+	for (i = 0; i < 4; i++)
+		g_thread_join (threads[i]);
+}
+
+/* ---- pairs ---- */
+
+static void
+test_pairs (Fixture       *f,
+            gconstpointer  data)
+{
+	g_autoptr(LrgSubstancePair) known = NULL;
+	g_autoptr(LrgSubstancePair) other = NULL;
+	g_autoptr(LrgSubstancePair) family = NULL;
+	g_autoptr(LrgSubstance)     brass = made_of (f, "type: material\nbased-on: steel\nfriction: 0.3\nhardness: 100 HB\nwear: 1e-4\n"
+	                                                "electrode-potential: -0.3 V\nresistivity: 6e-8\nwater-angle: 60\nsurface-energy-apolar: 0.035\n");
+	g_autoptr(LrgSubstance)     iron = made_of (f, "type: material\nclass: metal\nfriction: 0.5\nfriction-wet: 0.1\nhardness: 200 HB\nwear: 1e-4\n"
+	                                               "electrode-potential: -0.65 V\nresistivity: 1e-7\nwater-angle: 60\nsurface-energy-apolar: 0.035\n");
+
+	other = lrg_substance_library_get_pair (f->library, brass, iron);
+	/* worked out: the lower one, in the wet as well */
+	CLOSE (lrg_substance_pair_get_friction (other, 0, NAN), 0.3, 1e-6);
+	CLOSE (lrg_substance_pair_get_friction (other, 1, NAN), 0.1, 1e-6);
+	CLOSE (lrg_substance_pair_get_friction (other, 0.5, NAN), 0.2, 1e-6);
+	CLOSE (lrg_substance_pair_get_friction_at_rest (other, 0, NAN), 0.36, 1e-6);
+	g_assert_null (lrg_substance_pair_get_source (other));
+	/* the soft one loses twice as much by its hardness, and the hard one is
+	 * spared twice more */
+	CLOSE (lrg_substance_pair_get_wear (other, FALSE), 1e-4 / (100 * 9.80665e6), 1e-6);
+	CLOSE (lrg_substance_pair_get_wear (other, TRUE), 1e-4 / (200 * 9.80665e6) / 2, 1e-6);
+	/* iron is eaten beside brass */
+	CLOSE (lrg_substance_pair_get_galvanic (other), -0.35, 1e-6);
+	CLOSE (lrg_substance_pair_get_sticking (other), 2 * (0.035 + pow ((0.0364 * 1.5 - sqrt (0.035 * 0.0218)) / sqrt (0.051), 2)), 1e-6);
+
+	write_file (f->folder, "a.material-pairs.yaml",
+	            "type: material-pairs\nsteel on metal: { friction: 0.7, friction-wet: 0.2, source: a book }\n"
+	            "metal on metal: { friction: 0.6, test-squeal: 440 Hz }\n");
+	lrg_substance_library_refresh (f->library);
+	known = lrg_substance_library_get_pair (f->library, iron, brass);
+	CLOSE (lrg_substance_pair_get_friction (known, 0, NAN), 0.7, 1e-6);
+	CLOSE (lrg_substance_pair_get_friction (known, 1, NAN), 0.2, 1e-6);
+	g_assert_cmpstr (lrg_substance_pair_get_source (known), ==, "a book");
+	/* its own property, from further up the families */
+	g_assert_cmpfloat (lrg_substance_pair_get (known, handle ("test-squeal")), ==, 440.0);
+	g_assert_true (isnan (lrg_substance_pair_get (known, handle ("density"))));
+	family = lrg_substance_library_get_pair (f->library, iron, iron);
+	CLOSE (lrg_substance_pair_get_friction (family, 0, NAN), 0.6, 1e-6);
+	/* the old pair goes on with what it was made of */
+	CLOSE (lrg_substance_pair_get_friction (other, 0, NAN), 0.3, 1e-6);
+
+	/* a line that makes no sense is left out, the others count */
+	write_file (f->folder, "a.material-pairs.yaml", "type: material-pairs\nsteel on metal: { friction: -1 }\nmetal on metal: { friction: 0.65 }\n");
+	lrg_substance_library_refresh (f->library);
+	g_clear_pointer (&known, lrg_substance_pair_unref);
+	known = lrg_substance_library_get_pair (f->library, iron, brass);
+	CLOSE (lrg_substance_pair_get_friction (known, 0, NAN), 0.65, 1e-6);
+	g_assert_nonnull (strstr (f->last, "friction: nothing has -1"));
+}
+
+/* ---- laws ---- */
+
+static void
+test_laws (Fixture       *f,
+           gconstpointer  data)
+{
+	g_autoptr(LrgSubstance) bar = made_of (f, "type: material\nclass: metal\ndensity: 7850\nstiffness: 210 GPa\npoisson-ratio: 0.3\n"
+	                                          "conductivity: 50\nheat-capacity: 460\n");
+	g_autoptr(LrgSubstance) trunk = made_of (f, "type: material\nclass: metal\ndensity: 600\nwater-capacity: 1\nswelling: 0.1\n");
+	g_autoptr(LrgSubstance) ptfe = made_of (f, "type: material\nclass: metal\nwater-angle: 108\nsurface-energy-apolar: 0.0186\n");
+	g_autoptr(LrgLiquid)    mercury = lrg_liquid_new_preset ("mercury");
+	g_autoptr(LrgLiquid)    oil = lrg_liquid_new_preset ("oil");
+
+	/* 5170 m/s along a bar, 5940 m/s in a block (CRC Handbook) */
+	CLOSE (lrg_substance_get_sound_speed (bar, FALSE), 5172, 0.002);
+	CLOSE (lrg_substance_get_sound_speed (bar, TRUE), 5960, 0.01);
+	CLOSE (ask (bar, "heat-diffusivity"), 50.0 / 7850 / 460, 1e-9);
+	/* a free bar of 0.3 m, 10 mm thick: 1.028 h c / l2 */
+	CLOSE (lrg_substance_get_bar_note (bar, 0.3, 0.01), 590.7, 0.002);
+	/* 1 m2, 5 mm of steel resting on its edges: 19.74 sqrt (D / m) / 2 pi */
+	CLOSE (lrg_substance_get_plate_note (bar, 1, 1, 0.005), 24.58, 0.005);
+	/* 10 kg/m2 at 1 kHz: 33 dB */
+	CLOSE (lrg_substance_get_sound_loss (bar, 10.0 / 7850, 1000), 33.0, 0.001);
+	g_assert_cmpfloat (lrg_substance_get_sound_loss (bar, 1e-6, 100), ==, 0.0);
+	CLOSE (lrg_substance_get_wall_mass (trunk, 0.1, 0.5), 90, 1e-9);
+	CLOSE (lrg_substance_get_water_mark (trunk, NULL, 0), 600 / 998.2, 1e-6);
+	CLOSE (lrg_substance_get_lift (trunk, NULL, 0), 398.2, 1e-6);
+	/* full of water it sinks */
+	CLOSE (lrg_substance_get_wet_density (trunk, 1), 1200 / 1.1, 1e-6);
+	g_assert_cmpfloat (lrg_substance_get_water_mark (trunk, NULL, 1), ==, 1.0);
+	/* steel swims on mercury */
+	CLOSE (lrg_substance_get_water_mark (bar, mercury, 0), 7850.0 / 13546, 1e-5);
+	g_assert_cmpfloat (lrg_substance_get_liquid_angle (ptfe, NULL), ==, 108.0);
+	/* oil on PTFE lies, but does not spread; mercury is a ball */
+	g_assert_cmpfloat (lrg_substance_get_liquid_angle (ptfe, oil), >, 30.0);
+	g_assert_cmpfloat (lrg_substance_get_liquid_angle (ptfe, oil), <, 75.0);
+	g_assert_cmpfloat (lrg_substance_get_liquid_angle (ptfe, mercury), >, 110.0);
+	g_assert_true (isnan (lrg_substance_get_bar_note (bar, 0, 1)));
+	g_assert_true (isnan (lrg_substance_get_bar_note (bar, NAN, 1)));
+}
+
+static void
+test_make_like (Fixture       *f,
+                gconstpointer  data)
+{
+	g_autoptr(GError)  error = NULL;
+	g_autofree gchar  *folder = g_build_filename (f->folder, "new", NULL);
+	g_autofree gchar  *path = lrg_substance_library_make_like (f->library, "my-steel", "steel", folder, &error);
+	LrgSubstance      *mine;
+
+	g_assert_no_error (error);
+	g_assert_nonnull (path);
+	mine = get (f, "my-steel");
+	CLOSE (ask (mine, "density"), 7850.0, 1e-9);
+	g_assert_null (lrg_substance_library_make_like (f->library, "my-steel", "steel", folder, &error));
+	g_assert_error (error, LRG_SUBSTANCE_ERROR, LRG_SUBSTANCE_ERROR_EXISTS);
+	g_clear_error (&error);
+	g_assert_null (lrg_substance_library_make_like (f->library, "../x", "steel", folder, &error));
+	g_assert_error (error, LRG_SUBSTANCE_ERROR, LRG_SUBSTANCE_ERROR_PARSE);
+	g_clear_error (&error);
+	/* saved to a file and read from it */
+	g_assert_true (lrg_substance_set (mine, "stiffness", "190 GPa", "a: \"book\" # 3", &error));
+	g_assert_no_error (error);
+	g_assert_true (lrg_substance_save (mine, path, &error));
+	g_assert_no_error (error);
+	lrg_substance_library_refresh (f->library);
+	CLOSE (ask (mine, "stiffness"), 190e9, 1e-9);
+	g_assert_cmpstr (lrg_substance_get_source (mine, handle ("stiffness")), ==, "a: \"book\" # 3");
+}
+
+int
+main (int   argc,
+      char *argv[])
+{
+	g_test_init (&argc, &argv, NULL);
+
+	g_test_add_func ("/substance/units", test_units);
+	g_test_add_func ("/substance/registry", test_registry);
+#define ADD(path, function) g_test_add ("/substance/" path, Fixture, NULL, set_up, function, tear_down)
+	ADD ("three-lines", test_three_lines);
+	ADD ("rules", test_rules);
+	ADD ("endless-rule", test_endless_rule);
+	ADD ("curves", test_curves);
+	ADD ("own", test_own);
+	ADD ("refused", test_refused);
+	ADD ("hostile", test_hostile);
+	ADD ("places", test_places);
+	ADD ("reload", test_reload);
+	ADD ("watching", test_watching);
+	ADD ("threads", test_threads);
+	ADD ("pairs", test_pairs);
+	ADD ("laws", test_laws);
+	ADD ("make-like", test_make_like);
+	return g_test_run ();
+}

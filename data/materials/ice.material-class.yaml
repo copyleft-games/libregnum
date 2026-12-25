@@ -1,0 +1,40 @@
+type: material-class
+about: What is usual for ice and snow, at -10 C. They melt at 0 C, so above that they are asked at 0 C.
+density: 917 kg/m3
+porosity: = 1 - density / 917
+stiffness: 9 GPa
+poisson-ratio: 0.33
+yield-strength: = tensile-strength
+tensile-strength: 1.4 MPa
+compressive-strength: 5 MPa
+bending-strength: = tensile-strength
+shear-strength: = tensile-strength
+strain-at-break: 0.0005
+toughness: 0.1 MPa m^1/2
+hardness: 20 MPa
+damping: 0.02
+bounce: 0.4
+friction: 0.03
+friction-wet: 0.02
+wear: 1e-2
+roughness-depth: 0.1 mm
+refraction: 1.31
+conductivity: 2.2 W/(m K)
+heat-capacity: 2050 J/(kg K)
+expansion: 51e-6 1/K
+softening-point: 0 C
+melting-point: 0 C
+melting-heat: 334 kJ/kg
+melts-into: water
+emissivity: 0.97
+water-angle: 5 degrees
+water-angle-spread: 5 degrees
+surface-energy-apolar: 0.03 J/m2
+resistivity: 1e6 ohm m
+sound-absorption: 0.02
+sound-scattering: 0.1
+color: "#bedcf0"
+dust-color: "#e6f0fa"
+break-pattern: voronoi
+chunk-size: 0.2 m
+sound-family: glass
