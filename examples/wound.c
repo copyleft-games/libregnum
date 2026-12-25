@@ -889,6 +889,9 @@ play_case (Film        *film,
 	}
 	for (i = 0; i < (short_one ? G_N_ELEMENTS (brief) : G_N_ELEMENTS (later)); i++)
 	{
+		/* where nothing bleeds nothing more happens */
+		if (i > 0 && scene.track.outcome == LRG_WOUND_OUTCOME_STOPPED)
+			break;
 		const guint      frames = short_one ? brief[i].frames : later[i].frames;
 		const gdouble    times = short_one ? brief[i].times : later[i].times;
 		const guint      view = short_one ? brief[i].view : later[i].view;
