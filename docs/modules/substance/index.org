@@ -53,7 +53,7 @@ glows-when-struck: 0.8     # a property of this game
 
 - Write units or leave them out: a bare number is in the unit of [[file:properties.org][the table]] (kg/m3, Pa, K, ...).
 - What you do not write is taken over from =based-on=, else worked out by a rule, else guessed from the class.
-- A name the engine does not know is kept, can be asked for and is saved. When it looks like a misspelling, the log says so.
+- A name the engine does not know is kept, can be asked for and is saved. [[file:files.org::#substance-property-files][A second small file]] gives it a unit, a range and a value for all other materials. When it looks like a misspelling, the log says so.
 - Nonsense is refused: =my-crystal.material.yaml:4: density: nothing has -3 kg/m3; it is from 0.001 kg/m3 to 1e+06 kg/m3 (dry, with its pores)=. Lighter than air is unusual, but allowed.
 
 In the editor: panel *Materials*, choose what it is like, type a name, *Make one like this*.

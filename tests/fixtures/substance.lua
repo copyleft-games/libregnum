@@ -6,7 +6,7 @@
 -- roll (change3d) and pit (heap3d).
 
 -- nothing of it is on until somebody says so
-rules.parts = "joints, straps: 2, change: { factor: 30 }, loose"
+rules.parts = "joints: 2, change: { factor: 30 }"
 
 screws.quality = 0.8                 -- somebody was in a hurry
 rope.length = 1.9                    -- wound in

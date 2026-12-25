@@ -860,7 +860,7 @@ test_switches (void)
 {
 	static const struct { const gchar *game; const gchar *level; const gchar *thing; gboolean holds; } cases[] = {
 		{ "", "", "", FALSE }, { "", "joints", "", TRUE }, { "joints", "", "", TRUE }, { "joints", "joints: off", "", FALSE }, { "", "", "joints", TRUE },
-		{ "joints", "", "joints: off", FALSE }, { "straps, change, loose", "", "", FALSE }
+		{ "joints", "", "joints: off", FALSE }, { "change", "", "", FALSE }
 	};
 	guint i;
 	guint k;
@@ -916,7 +916,7 @@ test_switches (void)
 			g_assert_cmpfloat (at[1], <, -4.0);
 		}
 	}
-	lrg_substance_parts_set_text (lrg_substance_parts_get_default (), "joints, straps, change, loose", NULL);
+	lrg_substance_parts_set_text (lrg_substance_parts_get_default (), "joints, change", NULL);
 }
 
 int
@@ -924,7 +924,7 @@ main (int   argc,
       char *argv[])
 {
 	g_test_init (&argc, &argv, NULL);
-	g_assert_true (lrg_substance_parts_set_text (lrg_substance_parts_get_default (), "joints, straps, change, loose", NULL));
+	g_assert_true (lrg_substance_parts_set_text (lrg_substance_parts_get_default (), "joints, change", NULL));
 	g_test_add_func ("/substance/join/door", test_door);
 	g_test_add_func ("/substance/join/file", test_file);
 	g_test_add_func ("/substance/join/row", test_row);

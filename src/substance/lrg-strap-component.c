@@ -428,7 +428,7 @@ make_strap (LrgStrapComponent *self,
 	gdouble             length = self->length;
 
 	GObject            *thing = G_OBJECT (lrg_component_get_entity (LRG_COMPONENT (self)));
-	const gdouble       stretch = MAX (lrg_substance_part_get_setting (thing, "straps", "stretch"), 1e-6);
+	const gdouble       stretch = MAX (lrg_substance_part_get_setting (thing, "joints", "strap-stretch"), 1e-6);
 	const gdouble       stiffness = self->make[0] / stretch;
 
 	if (stuff == NULL)
@@ -437,10 +437,10 @@ make_strap (LrgStrapComponent *self,
 		stuff = lrg_stuff_new ();
 	self->strap = lrg_strap_new (stuff, MAX (distance, 1e-3), self->width, self->thickness);
 	lrg_strap_set_make (self->strap, stiffness, self->make[1] * self->power.factor, self->make[2]);
-	lrg_strap_set_pace (self->strap, lrg_substance_part_get_setting (thing, "straps", "damping"), lrg_substance_part_get_setting (thing, "straps", "ageing"),
-	                    lrg_substance_part_get_setting (thing, "straps", "sawing"));
-	lrg_strap_set_creaks (self->strap, lrg_substance_part_get_setting (thing, "straps", "creaks"));
-	self->loudness = lrg_substance_part_get_setting (thing, "straps", "loudness");
+	lrg_strap_set_pace (self->strap, lrg_substance_part_get_setting (thing, "joints", "strap-damping"), lrg_substance_part_get_setting (thing, "joints", "strap-ageing"),
+	                    lrg_substance_part_get_setting (thing, "joints", "strap-sawing"));
+	lrg_strap_set_creaks (self->strap, lrg_substance_part_get_setting (thing, "joints", "strap-creaks"));
+	self->loudness = lrg_substance_part_get_setting (thing, "joints", "strap-loudness");
 	if (length <= 0.0)
 	{
 		/* as long as it takes to pull with the preload there */
@@ -733,7 +733,7 @@ client_pre_step (GObject          *client,
 
 	(void) dt;
 	self->bodies.physics = physics;
-	if (_lrg_make_switch_changed (&self->power, G_OBJECT (lrg_component_get_entity (LRG_COMPONENT (self))), "straps") && self->power.on && self->strap != NULL)
+	if (_lrg_make_switch_changed (&self->power, G_OBJECT (lrg_component_get_entity (LRG_COMPONENT (self))), "joints") && self->power.on && self->strap != NULL)
 	{
 		write_past (self);
 		g_clear_object (&self->strap);

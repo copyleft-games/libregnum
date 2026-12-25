@@ -280,7 +280,7 @@ test_level (void)
 		LrgHeap                     *heap;
 		guint                        i;
 
-		lrg_substance_parts_set_text (lrg_substance_parts_get_default (), on ? "loose" : "", NULL);
+		lrg_substance_parts_set_text (lrg_substance_parts_get_default (), on ? "change" : "", NULL);
 		lrg_world3d_ensure_physics (world);
 		g_object_set (sand, "size-x", 3.0f, "size-z", 3.0f, "cell", 0.05f, "depth", 0.4f, "walls", TRUE, NULL);
 		lrg_entity3d_add_component (pit, LRG_COMPONENT (sand));

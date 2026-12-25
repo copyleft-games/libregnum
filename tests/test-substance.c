@@ -497,6 +497,101 @@ test_own (Fixture       *f,
 
 /* ---- bad files ---- */
 
+/* Thousands of files, a tenth of them nonsense, in chains and circles. */
+static void
+test_thousands (Fixture       *f,
+                gconstpointer  data)
+{
+	const guint   n = 3000;
+	const gint64  start = g_get_monotonic_time ();
+	gint64        read;
+	g_auto(GStrv) names = NULL;
+	guint         good = 0;
+	guint         i;
+
+	for (i = 0; i < n; i++)
+	{
+		g_autofree gchar *name = g_strdup_printf ("m%u.material.yaml", i);
+		g_autofree gchar *text = NULL;
+
+		if (i % 10 == 9)
+			/* these end in a circle */
+			text = g_strdup_printf ("type: material\nbased-on: m%u\n", i % 100 == 99 ? i - 10 : i + 10);
+		else if (i % 10 == 0)
+			text = g_strdup_printf ("type: material\nbased-on: steel\ndensity: %u\n", 1000 + i);
+		else
+			text = g_strdup_printf ("type: material\nbased-on: m%u\nhardness: %u MPa\n", i - 1, 100 + i);
+		write_file (f->folder, name, text);
+	}
+	read = g_get_monotonic_time ();
+	names = lrg_substance_library_list (f->library);
+	g_assert_cmpuint (g_strv_length (names), ==, n + 1);
+	for (i = 0; names[i] != NULL; i++)
+		good += lrg_substance_library_get (f->library, names[i], NULL) != NULL ? 1 : 0;
+	g_assert_cmpuint (good, ==, n - n / 10 + 1);
+	g_test_message ("%u files written in %.2f s, read in %.2f s", n, 1e-6 * (gdouble) (read - start), 1e-6 * (gdouble) (g_get_monotonic_time () - read));
+	read = g_get_monotonic_time ();
+	g_assert_cmpuint (lrg_substance_library_refresh (f->library), ==, 0);
+	g_test_message ("looked at again in %.2f s", 1e-6 * (gdouble) (g_get_monotonic_time () - read));
+}
+
+/* Properties of a game from a file: unit, range, rule, and what others have. */
+static void
+test_own_file (Fixture       *f,
+               gconstpointer  data)
+{
+	g_autoptr(GError)           error = NULL;
+	g_autoptr(LrgSubstance)     wand = NULL;
+	const LrgSubstanceProperty *p;
+	guint                       magic;
+
+	write_file (f->folder, "game.material-properties.yaml",
+	            "type: material-properties\nabout: What this game adds.\n"
+	            "file-magic: { unit: J/kg, from: 0, to: 1 MJ/kg, usual-to: 10 kJ/kg, otherwise: 5, meaning: how much magic is in it, also: sorcery mana }\n"
+	            "file-luck: { from: 0, to: 1, rule: = 1 / (1 + file-magic), always: true }\n"
+	            "file-aura: { kind: color }\nfile-depth: mm\n");
+	/* the unit counts for materials read before and after */
+	g_assert_cmpfloat (ask (get (f, "steel"), "file-magic"), ==, 5.0);
+	g_assert_cmpfloat_with_epsilon (ask (get (f, "steel"), "file-luck"), 1.0 / 6.0, 1e-9);
+	magic = handle ("file-magic");
+	p = lrg_substance_property_get (magic);
+	g_assert_true (p->declared && p->maximum == 1e6 && p->usual_maximum == 1e4);
+	g_assert_cmpstr (p->meaning, ==, "how much magic is in it");
+	g_assert_cmpstr (lrg_substance_property_suggest ("mana"), ==, "file-magic");
+	wand = made_of (f, "type: material\nbased-on: steel\nfile-magic: 3 kJ/kg\nfile-aura: \"#ff00ff\"\nfile-depth: 2 cm\n");
+	g_assert_cmpfloat (lrg_substance_get (wand, magic), ==, 3000.0);
+	g_assert_cmpfloat (ask (wand, "file-depth"), ==, 20.0);
+	refused (f, "type: material\nbased-on: steel\nfile-magic: -1\n", LRG_SUBSTANCE_ERROR_RANGE, "how much magic");
+	refused (f, "type: material\nbased-on: steel\nfile-magic: 3 kg\n", LRG_SUBSTANCE_ERROR_UNIT, "J/kg");
+	refused (f, "type: material\nbased-on: steel\nfile-luck: 1\n", LRG_SUBSTANCE_ERROR_PARSE, "never written");
+	/* another range while the game runs */
+	write_file (f->folder, "game.material-properties.yaml",
+	            "type: material-properties\nfile-magic: { unit: J/kg, from: 0, to: 2 MJ/kg, otherwise: 7, meaning: more of it }\n");
+	lrg_substance_library_refresh (f->library);
+	g_assert_cmpfloat (ask (get (f, "steel"), "file-magic"), ==, 7.0);
+	g_assert_cmpfloat (lrg_substance_property_get (magic)->maximum, ==, 2e6);
+	g_assert_cmpuint (f->problems, ==, 0);
+	/* the engine's stay as they are, and nonsense says where it is */
+	write_file (f->folder, "game.material-properties.yaml", "type: material-properties\ndensity: { unit: J/kg }\n");
+	lrg_substance_library_refresh (f->library);
+	g_assert_cmpuint (f->problems, ==, 1);
+	g_assert_nonnull (strstr (f->last, "game.material-properties.yaml:2: there is a property density already"));
+	g_assert_cmpstr (lrg_substance_property_get (handle ("density"))->unit, ==, "kg/m3");
+	write_file (f->folder, "game.material-properties.yaml", "type: material-properties\nfile-magic: { unit: J/kg, form: 0 }\n");
+	lrg_substance_library_refresh (f->library);
+	g_assert_nonnull (strstr (f->last, "game.material-properties.yaml:2: file-magic: \"form\" is not understood here; there are unit"));
+	write_file (f->folder, "game.material-properties.yaml", "type: material-properties\nfile-magic: { unit: J/kg, from: 1 kg }\n");
+	lrg_substance_library_refresh (f->library);
+	g_assert_nonnull (strstr (f->last, ":2: file-magic: from: "));
+	/* code that knows it already agrees, or is told */
+	{
+		g_autoptr(LrgSubstanceProperty) other = lrg_substance_property_new ("file-magic", "kg", NULL);
+
+		g_assert_cmpuint (lrg_substance_property_register (other, &error), ==, 0);
+		g_assert_error (error, LRG_SUBSTANCE_ERROR, LRG_SUBSTANCE_ERROR_EXISTS);
+	}
+}
+
 static void
 test_refused (Fixture       *f,
               gconstpointer  data)
@@ -537,6 +632,22 @@ test_refused (Fixture       *f,
 	/* unusual is allowed: lighter than air */
 	light = made_of (f, "type: material\nclass: metal\ndensity: 0.2\n");
 	g_assert_cmpfloat (ask (light, "density"), ==, 0.2);
+	/* what people write by mistake is told how it is written */
+	refused (f, "type: material\nbased-on: steel\ndensity: 3,2 g/cm3\n", LRG_SUBSTANCE_ERROR_PARSE, "3.2");
+	refused (f, "type: material\nbased-on: steel\nstiffness: 11 gpa\n", LRG_SUBSTANCE_ERROR_UNIT, "did you mean \"GPa\"");
+	refused (f, "type: material\nbased-on: steel\ndensity 3\n", LRG_SUBSTANCE_ERROR_PARSE, "name: value");
+	refused (f, "based-on: steel\n", LRG_SUBSTANCE_ERROR_PARSE, "missing");
+	refused (f, "type: material\nbased-on: steel\nstiffness: { 20: 5 GPa, 60: 1 GPa }\n", LRG_SUBSTANCE_ERROR_PARSE, "temperature: {");
+	refused (f, "type: material\nclass: plasma\n", LRG_SUBSTANCE_ERROR_NOT_FOUND, "plasma.material-class.yaml");
+	/* a curve may leave out what it goes by when its units say it */
+	{
+		g_autoptr(LrgSubstance) hot = made_of (f, "type: material\nbased-on: steel\nstiffness: { 20 C: 200 GPa, 120 C: 100 GPa }\n"
+		                                          "yield-strength: { 0.001 1/s: 100 MPa, 10 1/s: 200 MPa }\nsound-absorption: { 125 Hz: 0.1, 2 kHz: 0.3 }\n");
+
+		CLOSE (lrg_substance_get_at (hot, handle ("stiffness"), 343.15, NAN, NAN), 150e9, 1e-9);
+		CLOSE (lrg_substance_get_at (hot, handle ("yield-strength"), NAN, NAN, 0.1), 150e6, 1e-9);
+		CLOSE (lrg_substance_get_along (hot, handle ("sound-absorption"), LRG_SUBSTANCE_AXIS_FREQUENCY, 500.0), 0.2, 1e-9);
+	}
 }
 
 static void
@@ -807,6 +918,79 @@ test_threads (Fixture       *f,
 
 /* ---- pairs ---- */
 
+static gpointer
+read_words (gpointer data)
+{
+	LrgSubstance *s = data;
+	const gint   *stop = g_object_get_data (G_OBJECT (s), "stop");
+	const guint   density = handle ("density");
+	const guint   speed = handle ("sound-speed");
+
+	while (!g_atomic_int_get (stop))
+	{
+		g_autofree gchar *told = lrg_substance_describe (s, density);
+		const gdouble     v = lrg_substance_get_at (s, speed, 500.0, NAN, NAN);
+
+		g_assert_true (v > 1000.0 && v < 10000.0);
+		g_assert_nonnull (strstr (told, "kg/m3"));
+		g_assert_cmpstr (lrg_substance_get_class_name (s), ==, "metal");
+		g_assert_nonnull (lrg_substance_get_title (s));
+		g_assert_true (lrg_substance_has_curve (s, speed, LRG_SUBSTANCE_AXIS_TEMPERATURE));
+	}
+	return NULL;
+}
+
+/* Megabytes this process has. */
+static gdouble
+memory (void)
+{
+	g_autofree gchar *text = NULL;
+	gulong            all = 0;
+	gulong            here = 0;
+
+	if (!g_file_get_contents ("/proc/self/statm", &text, NULL, NULL) || sscanf (text, "%lu %lu", &all, &here) != 2)
+		return NAN;
+	return (gdouble) here * 4096.0 / 1e6;
+}
+
+/* A game that changes a material thousands of times while others read it: what is
+ * replaced is freed, and the words handed out stay. */
+static void
+test_many_changes (Fixture       *f,
+                   gconstpointer  data)
+{
+	const guint          n = 6000;
+	LrgSubstance        *steel = get (f, "steel");
+	const gchar * const *lineage = lrg_substance_get_lineage (steel);
+	const gchar         *source = lrg_substance_get_source (steel, handle ("yield-strength"));
+	GThread             *threads[3];
+	gdouble              before = NAN;
+	gint                 stop = FALSE;
+	guint                i;
+
+	g_object_set_data (G_OBJECT (steel), "stop", &stop);
+	for (i = 0; i < G_N_ELEMENTS (threads); i++)
+		threads[i] = g_thread_new ("reader", read_words, steel);
+	for (i = 0; i < n; i++)
+	{
+		g_autofree gchar *value = g_strdup_printf ("%u kg/m3", 7000 + i % 1000);
+
+		g_assert_true (lrg_substance_set (steel, "density", value, "weighed", NULL));
+		/* what is there once has been made by then */
+		if (i == n / 6)
+			before = memory ();
+	}
+	g_atomic_int_set (&stop, TRUE);
+	for (i = 0; i < G_N_ELEMENTS (threads); i++)
+		g_thread_join (threads[i]);
+	/* 5000 tables of 20 KB would be 100 MB */
+	if (!isnan (before) && g_getenv ("LRG_TEST_ANY_MEMORY") == NULL)
+		g_assert_cmpfloat (memory () - before, <, 30.0);
+	g_assert_cmpstr (lineage[0], ==, "steel");
+	g_assert_cmpstr (source, ==, "EN 10025-2");
+	CLOSE (ask (steel, "density"), 7000.0 + (n - 1) % 1000, 1e-9);
+}
+
 static void
 test_pairs (Fixture       *f,
             gconstpointer  data)
@@ -943,12 +1127,15 @@ main (int   argc,
 	ADD ("endless-rule", test_endless_rule);
 	ADD ("curves", test_curves);
 	ADD ("own", test_own);
+	ADD ("thousands", test_thousands);
+	ADD ("own-file", test_own_file);
 	ADD ("refused", test_refused);
 	ADD ("hostile", test_hostile);
 	ADD ("places", test_places);
 	ADD ("reload", test_reload);
 	ADD ("watching", test_watching);
 	ADD ("threads", test_threads);
+	ADD ("many-changes", test_many_changes);
 	ADD ("pairs", test_pairs);
 	ADD ("laws", test_laws);
 	ADD ("make-like", test_make_like);

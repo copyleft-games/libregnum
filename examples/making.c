@@ -2971,7 +2971,7 @@ open_studio (Studio      *studio,
 	{
 		g_autoptr(GError) error = NULL;
 
-		if (!lrg_substance_parts_set_text (lrg_substance_parts_get_default (), "joints: on, straps: on, change: on", &error))
+		if (!lrg_substance_parts_set_text (lrg_substance_parts_get_default (), "joints: on, change: on", &error))
 			g_error ("%s", error->message);
 	}
 	studio->world = lrg_world3d_new ();

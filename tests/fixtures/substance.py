@@ -64,8 +64,8 @@ substance_done = True
 # the switches, for the game, and a list of layers with all that follows from it
 parts = Lrg.SubstanceParts.get_default()
 assert not Lrg.Substance.part_is_on(None, "joints")
-assert parts.set_text("joints, loose: { angle: 0.9 }")
-assert Lrg.Substance.part_is_on(None, "joints") and not Lrg.Substance.part_is_on(None, "straps")
+assert parts.set_text("joints: { strap-stretch: 0.9 }")
+assert Lrg.Substance.part_is_on(None, "joints") and not Lrg.Substance.part_is_on(None, "change")
 door = Lrg.Stuff.find("oak 4 mm, mineral-wool 32 mm, oak 4 mm")
 assert 100.0 < door.ask("density") < 250.0
 

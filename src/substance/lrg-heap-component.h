@@ -27,7 +27,7 @@ G_BEGIN_DECLS
  *
  * `heap3d` in levels: an #LrgHeap on the floor its entity is at.  Bodies lie on it, sink
  * in by their weight and leave prints; a mesh renderer beside it shows it.  It does
- * nothing until the part "loose" is switched on (#LrgSubstanceParts).
+ * nothing until the part "change" is switched on (#LrgSubstanceParts).
  *
  * Since: 0.36
  */

@@ -222,7 +222,7 @@ client_pre_step (GObject          *client,
 	gboolean          news;
 
 	self->physics = physics;
-	news = _lrg_make_switch_changed (&self->power, G_OBJECT (entity), "loose");
+	news = _lrg_make_switch_changed (&self->power, G_OBJECT (entity), "change");
 	if (!self->power.on || !lrg_component_get_enabled (LRG_COMPONENT (self)) || !lrg_entity3d_is_active_in_hierarchy (entity))
 	{
 		drop_body (self);
@@ -236,8 +236,8 @@ client_pre_step (GObject          *client,
 	{
 		LrgPhysicsSettings settings;
 
-		lrg_heap_set_scales (self->heap, lrg_substance_part_get_setting (G_OBJECT (entity), "loose", "angle"),
-		                     self->power.factor * lrg_substance_part_get_setting (G_OBJECT (entity), "loose", "bearing"));
+		lrg_heap_set_scales (self->heap, lrg_substance_part_get_setting (G_OBJECT (entity), "change", "heap-angle"),
+		                     lrg_substance_part_get_setting (G_OBJECT (entity), "change", "heap-bearing"));
 		lrg_dynamics_world_get_settings (physics, &settings);
 		lrg_heap_set_gravity (self->heap, sqrt ((gdouble) settings.gravity[0] * settings.gravity[0] + settings.gravity[1] * settings.gravity[1] + settings.gravity[2] * settings.gravity[2]));
 	}

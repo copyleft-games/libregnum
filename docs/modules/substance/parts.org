@@ -17,10 +17,8 @@ Every part of the material system is off until you switch it on. A game that say
 | =soaking= | things take up water, drip and dry |
 | =decay= | rust and rot |
 | =heat= | warmth goes through things; they soften, melt, char |
-| =joints= | glue, nails, screws and seams hold as much as they can |
-| =change= | one material becomes another: clay brick, dough bread |
-| =straps= | straps, ropes and cables stretch, hum, fray and snap |
-| =loose= | sand, soil and snow lie in heaps, slide, and keep footprints |
+| =joints= | glue, nails, screws, seams and straps hold as much as they can |
+| =change= | one material becomes another: clay brick, dough bread; sand and snow slide and keep footprints |
 
 A switch does something as soon as the engine has the part; those of [[file:../../epics/materials.org][the epic]] arrive one after the other.
 
@@ -50,17 +48,23 @@ nodes:
 - =materials: on= is all of them; =all= stands for those not named beside it: ={ all: on, decay: off }=.
 - A name nobody knows is kept, and the log says which there are.
 
+** In the editor
+:PROPERTIES:
+:CUSTOM_ID: substance-parts-editor
+:END:
+The line *On in this level* at the foot of the panel *Materials* (when it is high enough for it) holds the same text for the level that is open; Enter takes it, and it can be undone (=lrg_editor_materials_panel_set_level_parts()=). A thing gets the component =material-parts3d= in the inspector.
+
 ** Who decides
 :PROPERTIES:
 :CUSTOM_ID: substance-parts-order
 :END:
 The nearest that says anything: the thing, the entities above it, the level, the game's code, the project file. On each step what code says goes before what a file says. Switch, factor and settings are looked for apart, so a project may say how fast things rust and one level that they do.
 
-** Joints, straps, change, loose stuff
+** Joints and change
 :PROPERTIES:
 :CUSTOM_ID: substance-parts-make
 :END:
-The factor of =joints= and =straps= is how strong they are, that of =change= how fast it goes, that of =loose= how hard it is to press in. Their settings, all 1 where nothing else is said:
+The factor of =joints= is how strong they are, straps with them; that of =change= how fast it goes, which says nothing about heaps. Their settings, all 1 where nothing else is said:
 
 | Part | Setting | |
 |------+---------+-|
@@ -69,9 +73,9 @@ The factor of =joints= and =straps= is how strong they are, that of =change= how
 | | =shrinks= (0.75) | share of its pull a nail loses when the wood was wet and is dry again |
 | | =bearing= (0.082), =bending= (0.3), =splitting= (14) | the constants of Eurocode 5, 8.15, 8.14 and 8.4 |
 | | =loudness= | |
-| =straps= | =stretch=, =damping=, =ageing=, =sawing=, =creaks=, =loudness= | |
+| | =strap-stretch=, =strap-damping=, =strap-ageing=, =strap-sawing=, =strap-creaks= (0.01), =strap-loudness= | the same for =strap3d= |
 | =change= | =warms-air= | share of its steam, gas and heat that goes into the air |
-| =loose= | =angle=, =bearing= | how steep it stands, how hard it is to press in |
+| | =heap-angle=, =heap-bearing= | of =heap3d=: how steep it stands, how hard it is to press in |
 
 =fastening3d=, =strap3d=, =change3d= and =heap3d= do nothing while their part is off: what they would hold falls. The classes behind them (=LrgFastened=, =LrgStrap=, =LrgChanging=, =LrgHeap=) are for code that calls them, and need no switch.
 

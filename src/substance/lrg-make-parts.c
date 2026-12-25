@@ -32,20 +32,18 @@ _lrg_make_know_parts (void)
 		{ "joints", "bending", "1", 0.3, "Eurocode 5, 8.14: what bending a nail takes" },
 		{ "joints", "splitting", "1", 14.0, "Eurocode 5, 8.4: when a beam splits along its grain" },
 		{ "joints", "loudness", "1", 1.0, "how loud they creak and crack" },
-		{ "straps", "stretch", "1", 1.0, "how far they stretch" },
-		{ "straps", "damping", "1", 1.0, "how fast their swinging dies away" },
-		{ "straps", "ageing", "1", 1.0, "how fast loads that stay wear them out" },
-		{ "straps", "sawing", "1", 1.0, "how fast an edge saws through them" },
-		{ "straps", "creaks", "1", 0.01, "by what share its pull changes before it slips in its buckle; 0: no creaking" },
-		{ "straps", "loudness", "1", 1.0, "how loud they hum, creak and snap" },
+		{ "joints", "strap-stretch", "1", 1.0, "how far straps stretch" },
+		{ "joints", "strap-damping", "1", 1.0, "how fast the swinging of straps dies away" },
+		{ "joints", "strap-ageing", "1", 1.0, "how fast loads that stay wear straps out" },
+		{ "joints", "strap-sawing", "1", 1.0, "how fast an edge saws through straps" },
+		{ "joints", "strap-creaks", "1", 0.01, "by what share the pull of a strap changes before it slips in its buckle; 0: no creaking" },
+		{ "joints", "strap-loudness", "1", 1.0, "how loud straps hum, creak and snap" },
 		{ "change", "warms-air", "1", 1.0, "share of its heat, steam and gas that goes into the air of the level" },
-		{ "loose", "angle", "1", 1.0, "how steep it stands, by what its material says" },
-		{ "loose", "bearing", "1", 1.0, "how hard it is to press in" }
+		{ "change", "heap-angle", "1", 1.0, "how steep sand and snow stand, by what their material says" },
+		{ "change", "heap-bearing", "1", 1.0, "how hard sand and snow are to press in" }
 	};
 	guint i;
 
-	lrg_substance_part_register ("straps", "straps, ropes and cables stretch, hum, fray and snap");
-	lrg_substance_part_register ("loose", "sand, soil and snow lie in heaps, slide, and keep footprints");
 	for (i = 0; i < G_N_ELEMENTS (settings); i++)
 		lrg_substance_part_register_setting (settings[i].part, settings[i].setting, settings[i].unit, settings[i].real, settings[i].meaning);
 }

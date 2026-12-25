@@ -628,7 +628,7 @@ main (int   argc,
 {
 	g_test_init (&argc, &argv, NULL);
 	/* all of it is off until somebody switches it on */
-	g_assert_true (lrg_substance_parts_set_text (lrg_substance_parts_get_default (), "joints, straps, change", NULL));
+	g_assert_true (lrg_substance_parts_set_text (lrg_substance_parts_get_default (), "joints, change", NULL));
 	g_test_add_func ("/substance/level/crate-holds", test_crate_holds);
 	g_test_add_func ("/substance/level/crate-goes", test_crate_goes);
 	g_test_add_func ("/substance/level/crate-steps", test_crate_steps);

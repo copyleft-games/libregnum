@@ -279,6 +279,9 @@ lrg_substance_pair_get_friction_at_rest (LrgSubstancePair *self,
 
 		more = dry > 0.0 ? exception_at (self->friction_at_rest, temperature) / dry : 1.0;
 	}
+	else if (self->friction != NULL)
+		/* what a file says of this pair, and nothing of rest: as for anything */
+		more = 1.2;
 	else
 	{
 		softer = of (self, 0, FRICTION, temperature) <= of (self, 1, FRICTION, temperature) ? 0 : 1;
