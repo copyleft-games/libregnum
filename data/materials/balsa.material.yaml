@@ -10,7 +10,7 @@ compressive-strength: { value: 14.9 MPa, temperature: { 20 C: 1, 100 C: 0.25, 30
 shear-strength: { value: 2.1 MPa, temperature: { 20 C: 1, 100 C: 0.4, 300 C: 0 } }
 toughness: 0.9 MPa m^1/2
 hardness: 4.2 MPa
-grain-stiffness-ratio: 0.015
+grain-stiffness: 0.015
 conductivity: 0.055 W/(m K)
 expansion: 4e-6 1/K
 burning-rate: 0.004 kg/(m2 s)
@@ -25,7 +25,7 @@ sources:
   Wood Handbook FPL-GTR-190 table 5-5a, balsa at 12 %, modulus of rupture, heat by EN 1995-1-2 as drawn in doi.org/10.52202/080513-0572 figure 1: tensile-strength
   Wood Handbook FPL-GTR-190 table 5-5a, balsa at 12 %, heat by EN 1995-1-2 as drawn in doi.org/10.52202/080513-0572 figure 1: compressive-strength, shear-strength
   en.wikipedia.org/wiki/Ochroma, Janka's force of 98 to 743 N over the 1 cm2 of the ball: hardness
-  Wood Handbook FPL-GTR-190 table 5-1, balsa: grain-stiffness-ratio
+  Wood Handbook FPL-GTR-190 table 5-1, balsa: grain-stiffness
   engineeringtoolbox.com/thermal-conductivity-d_429.html, balsa across the grain: conductivity
   Wood Handbook FPL-GTR-190 chapter 4, 3.1 to 4.5: expansion
   Wood Handbook FPL-GTR-190 equation 4-3, all pores full, less 12 %: water-capacity

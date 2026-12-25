@@ -11,7 +11,7 @@ shear-strength: { value: 13.8 MPa, temperature: { 20 C: 1, 100 C: 0.4, 300 C: 0 
 toughness: 7.8 MPa m^1/2
 hardness: { value: 60 MPa, wetness: { 0: 1, 0.16: 0.78 } }
 grain-ratio: 0.052
-grain-stiffness-ratio: 0.072
+grain-stiffness: 0.072
 friction: 0.48
 friction-at-rest: 0.62
 conductivity: { value: 0.19 W/(m K), wetness: { 0: 1, 0.16: 1.27 } }
@@ -30,7 +30,7 @@ sources:
   Wood Handbook FPL-GTR-190 table 5-3a, white oak at 12 % and green, heat by EN 1995-1-2 as drawn in doi.org/10.52202/080513-0572 figure 1: compressive-strength, shear-strength
   Wood Handbook FPL-GTR-190 table 5-3a, Janka's force over the 1 cm2 of the ball: hardness
   Wood Handbook FPL-GTR-190 table 5-3a, pulled across by modulus of rupture: grain-ratio
-  Wood Handbook FPL-GTR-190 table 5-1, white oak: grain-stiffness-ratio
+  Wood Handbook FPL-GTR-190 table 5-1, white oak: grain-stiffness
   Wood Handbook FPL-GTR-190 table 5-2, white oak: poisson-ratio
   Wood Handbook FPL-GTR-190 table 4-7, white oak, wetness by equation 4-15: conductivity
   Wood Handbook FPL-GTR-190 equations 4-16 to 4-18, above 30 % by mixture: heat-capacity

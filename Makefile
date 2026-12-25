@@ -611,6 +611,7 @@ PUBLIC_HEADERS := \
 	src/person/lrg-person.h \
 	src/person/lrg-person-component.h \
 	src/substance/lrg-substance-property.h \
+	src/substance/lrg-substance-ask.h \
 	src/substance/lrg-substance.h \
 	src/substance/lrg-substance-pair.h \
 	src/substance/lrg-substance-library.h \
