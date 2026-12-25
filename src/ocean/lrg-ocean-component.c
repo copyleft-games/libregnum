@@ -603,7 +603,11 @@ prepare (LrgOceanComponent *self,
 	}
 	if (self->saved != NULL)
 	{
-		(void) _lrg_ocean_from_text (self->ocean, self->saved);
+		/* the wind over the sea is that of the save, and goes on from there */
+		if (_lrg_ocean_from_text (self->ocean, self->saved))
+			lrg_sea_get_wind (lrg_ocean_get_sea (self->ocean), &self->blown[0], &self->blown[1]);
+		else
+			g_warning ("LrgOceanComponent: the saved sea cannot be read, so it begins anew");
 		g_clear_pointer (&self->saved, g_free);
 	}
 	/* a step or two later the things of the level are in its physics */
@@ -1366,6 +1370,37 @@ lrg_ocean_component_set_focus (LrgOceanComponent *self,
 /* ==========================================================================
  * LrgSaveable
  * ========================================================================== */
+
+void
+_lrg_ocean_write_speed (LrgSaveContext *context,
+                        const gchar    *name,
+                        const gfloat   *speed)
+{
+	guint k;
+
+	for (k = 0; k < 3; k++)
+	{
+		g_autofree gchar *key = g_strdup_printf ("%s-%c", name, (gchar) ('x' + k));
+
+		lrg_save_context_write_double (context, key, speed[k]);
+	}
+}
+
+void
+_lrg_ocean_read_speed (LrgSaveContext *context,
+                       const gchar    *name,
+                       gfloat         *out_speed)
+{
+	guint k;
+
+	for (k = 0; k < 3; k++)
+	{
+		g_autofree gchar *key = g_strdup_printf ("%s-%c", name, (gchar) ('x' + k));
+		const gdouble     v = lrg_save_context_read_double (context, key, 0.0);
+
+		out_speed[k] = isfinite (v) ? (gfloat) CLAMP (v, -100.0, 100.0) : 0.0f;
+	}
+}
 
 static const gchar *
 lrg_ocean_component_get_save_id (LrgSaveable *saveable)

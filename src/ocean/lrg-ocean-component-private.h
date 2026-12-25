@@ -37,4 +37,12 @@ G_GNUC_INTERNAL void _lrg_ocean_component_splash  (LrgWorld3D        *world,
                                                    gfloat             mass,
                                                    const gfloat      *velocity);
 
+/* How a body moves, in a save: three numbers, of which none is absurd. */
+G_GNUC_INTERNAL void _lrg_ocean_write_speed       (LrgSaveContext    *context,
+                                                   const gchar       *name,
+                                                   const gfloat      *speed);
+G_GNUC_INTERNAL void _lrg_ocean_read_speed        (LrgSaveContext    *context,
+                                                   const gchar       *name,
+                                                   gfloat            *out_speed);
+
 G_END_DECLS

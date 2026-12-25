@@ -65,7 +65,7 @@ Any body of the level's physics floats in the ocean, together with those in a =l
 | =quality= | 0.6 | how fine the surface is drawn; below 0.4 it does not reflect what stands on it |
 | =floating=, =lens-drops= | yes | |
 
-Wakes, surf and foam are worked out around the camera, or where =lrg_ocean_component_set_focus()= says. =lrg_ocean_component_get_ocean()=, =lrg_ocean_component_get_surface()= and =lrg_ocean_component_get_buoyancy()= give what it is made of. Waves, tide and time are saved with a game (=LrgSaveable=).
+Wakes, surf and foam are worked out around the camera, or where =lrg_ocean_component_set_focus()= says. =lrg_ocean_component_get_ocean()=, =lrg_ocean_component_get_surface()= and =lrg_ocean_component_get_buoyancy()= give what it is made of. Waves, the wind over them, tide and time are saved with a game (=LrgSaveable=); a save that cannot be read, or that has another number of waves, is reported as a warning and the sea begins anew.
 
 ** What it costs
 :PROPERTIES:

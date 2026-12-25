@@ -116,6 +116,26 @@ test_file (void)
 
 /* A game that is saved and read goes on in the same waves. */
 static void
+hand_over (LrgWorld3D  *from,
+           LrgWorld3D  *to,
+           const gchar *name,
+           GType        type)
+{
+	g_autoptr(LrgSaveContext) out = lrg_save_context_new_for_save ();
+	g_autoptr(LrgSaveContext) in = NULL;
+	g_autofree gchar         *saved = NULL;
+	g_autoptr(GError)         error = NULL;
+
+	g_assert_true (lrg_saveable_save (LRG_SAVEABLE (component (from, name, type)), out, &error));
+	saved = lrg_save_context_to_string (out, &error);
+	g_assert_no_error (error);
+	in = lrg_save_context_new_for_load (saved, &error);
+	g_assert_no_error (error);
+	g_assert_true (lrg_saveable_load (LRG_SAVEABLE (component (to, name, type)), in, &error));
+	g_assert_no_error (error);
+}
+
+static void
 test_save (void)
 {
 	const GType           types[] = { LRG_TYPE_OCEAN_COMPONENT, LRG_TYPE_RAFT_COMPONENT, LRG_TYPE_SWIMMER_COMPONENT };
@@ -130,19 +150,7 @@ test_save (void)
 	run (first, 200);
 	lrg_deck_water_add (lrg_raft_component_get_water (LRG_RAFT_COMPONENT (component (first, "Raft", LRG_TYPE_RAFT_COMPONENT))), 0.1);
 	for (i = 0; i < 3; i++)
-	{
-		g_autoptr(LrgSaveContext) out = lrg_save_context_new_for_save ();
-		g_autoptr(LrgSaveContext) in = NULL;
-		g_autofree gchar         *saved = NULL;
-		g_autoptr(GError)         error = NULL;
-
-		g_assert_true (lrg_saveable_save (LRG_SAVEABLE (component (first, names[i], types[i])), out, &error));
-		saved = lrg_save_context_to_string (out, &error);
-		g_assert_no_error (error);
-		in = lrg_save_context_new_for_load (saved, &error);
-		g_assert_no_error (error);
-		g_assert_true (lrg_saveable_load (LRG_SAVEABLE (component (second, names[i], types[i])), in, &error));
-	}
+		hand_over (first, second, names[i], types[i]);
 	/* one step on both sides: loading waits for one */
 	run (first, 1);
 	run (second, 1);
@@ -152,6 +160,130 @@ test_save (void)
 	g_assert_cmpfloat_with_epsilon (lrg_deck_water_get_volume (lrg_raft_component_get_water (LRG_RAFT_COMPONENT (component (second, "Raft", LRG_TYPE_RAFT_COMPONENT)))),
 	                                0.1, 0.02);
 	run (second, 60);
+}
+
+/* After a gale, while the wind falls and in the calm, the sea that is read is the
+ * one that was saved, and it dies away as that does. */
+static void
+test_calm (void)
+{
+	g_autoptr(LrgWorld3D) first = NULL;
+	g_autoptr(LrgLevel)   a = load (&first);
+	LrgOceanComponent    *ocean = lrg_ocean_component_find (first);
+	guint                 round;
+
+	g_object_set (ocean, "wind-speed", 24.0, "near-cells", 0u, "surf-cells", 0u, NULL);
+	run (first, 10);
+	g_object_set (ocean, "wind-speed", 0.0, NULL);
+	for (round = 0; round < 2; round++)
+	{
+		g_autoptr(LrgWorld3D) second = NULL;
+		g_autoptr(LrgLevel)   b = load (&second);
+		LrgSea               *sea[2];
+		guint                 i;
+
+		g_object_set (lrg_ocean_component_find (second), "wind-speed", 0.0, "near-cells", 0u, "surf-cells", 0u, NULL);
+		run (first, round == 0 ? 60 * 20 : 60 * 100);
+		hand_over (first, second, "Ocean", LRG_TYPE_OCEAN_COMPONENT);
+		sea[0] = lrg_ocean_get_sea (lrg_ocean_component_get_ocean (ocean));
+		sea[1] = lrg_ocean_get_sea (lrg_ocean_component_get_ocean (lrg_ocean_component_find (second)));
+		for (i = 0; i < 2; i++)
+		{
+			run (first, i == 0 ? 1 : 300);
+			run (second, i == 0 ? 1 : 300);
+			g_test_message ("%.3f and %.3f m", lrg_sea_get_significant_height (sea[0]), lrg_sea_get_significant_height (sea[1]));
+			g_assert_cmpfloat (lrg_sea_get_significant_height (sea[0]), >, 1.0f);
+			g_assert_cmpfloat_with_epsilon (lrg_sea_get_significant_height (sea[0]), lrg_sea_get_significant_height (sea[1]), 0.02f);
+			g_assert_cmpfloat_with_epsilon (lrg_sea_get_height (sea[0], 3.0f, 4.0f), lrg_sea_get_height (sea[1], 3.0f, 4.0f), 0.05f);
+		}
+	}
+}
+
+/* What cannot be read is said. */
+static void
+test_refused (void)
+{
+	const GType           types[] = { LRG_TYPE_OCEAN_COMPONENT, LRG_TYPE_SWIMMER_COMPONENT };
+	const gchar *const    names[] = { "Ocean", "Swimmer" };
+	const gchar *const    keys[] = { "waves", "body" };
+	const gchar *const    said[] = { "*saved sea cannot be read*", "*saved body cannot be read*" };
+	g_autoptr(LrgWorld3D) world = NULL;
+	g_autoptr(LrgLevel)   level = load (&world);
+	guint                 i;
+
+	run (world, 5);
+	for (i = 0; i < G_N_ELEMENTS (types); i++)
+	{
+		g_autoptr(LrgSaveContext) out = lrg_save_context_new_for_save ();
+		g_autoptr(LrgSaveContext) in = NULL;
+		g_autofree gchar         *saved = NULL;
+		LrgSaveable              *it = LRG_SAVEABLE (component (world, names[i], types[i]));
+
+		lrg_save_context_write_string (out, keys[i], "ocean1 0 0 0 0|sea1 1 2 3");
+		saved = lrg_save_context_to_string (out, NULL);
+		in = lrg_save_context_new_for_load (saved, NULL);
+		g_assert_true (lrg_saveable_load (it, in, NULL));
+		g_test_expect_message (NULL, G_LOG_LEVEL_WARNING, said[i]);
+		run (world, 1);
+		g_test_assert_expected_messages ();
+	}
+}
+
+/* A swimmer lies in the water, and a diver has the head below the feet: read, the
+ * body is where it was, heads where it did and goes on. */
+static void
+test_diver (void)
+{
+	const gfloat down[] = { 0.0f, -0.1f, -1.0f, 0.5f };
+	guint        i, k;
+
+	for (i = 0; i < G_N_ELEMENTS (down); i++)
+	{
+		g_autoptr(LrgWorld3D) first = NULL;
+		g_autoptr(LrgWorld3D) second = NULL;
+		g_autoptr(LrgLevel)   a = load (&first);
+		g_autoptr(LrgLevel)   b = load (&second);
+		LrgWorld3D           *world[2] = { first, second };
+		const gfloat          way[3] = { 0.6f, down[i], 0.8f };
+		const gfloat          from[3] = { 5.0f, -1.5f, 0.0f };
+		LrgSwimmerComponent  *who[2];
+		LrgEntity3D          *entity[2];
+		gfloat                at[2][3], speed[2][3], m[2][16], p[3], q[4];
+
+		for (k = 0; k < 2; k++)
+		{
+			entity[k] = lrg_world3d_find_by_name (world[k], "Swimmer");
+			who[k] = LRG_SWIMMER_COMPONENT (component (world[k], "Swimmer", LRG_TYPE_SWIMMER_COMPONENT));
+			lrg_entity3d_set_world_position (entity[k], from);
+			g_object_set (who[k], "hold-breath", TRUE, NULL);
+		}
+		lrg_swimmer_component_steer (who[0], way, 1.0f);
+		run (world[0], 100);
+		lrg_entity3d_get_world_position (entity[0], p);
+		lrg_entity3d_get_world_rotation (entity[0], q);
+		run (world[1], 1);
+		lrg_entity3d_set_world_position (entity[1], p);
+		lrg_entity3d_set_world_rotation (entity[1], q);
+		hand_over (world[0], world[1], "Ocean", LRG_TYPE_OCEAN_COMPONENT);
+		hand_over (world[0], world[1], "Swimmer", LRG_TYPE_SWIMMER_COMPONENT);
+		lrg_swimmer_component_steer (who[1], way, 1.0f);
+		for (k = 0; k < 2; k++)
+		{
+			run (world[k], 1);
+			g_assert_true (lrg_dynamics_world_get_position (lrg_world3d_get_physics (world[k]), lrg_swimmer_component_get_body_id (who[k]), at[k], NULL));
+			g_assert_true (lrg_dynamics_world_get_linear_velocity (lrg_world3d_get_physics (world[k]), lrg_swimmer_component_get_body_id (who[k]), speed[k], NULL));
+			lrg_entity3d_get_world_matrix (entity[k], m[k]);
+		}
+		g_test_message ("down %g: %.2f %.2f %.2f and %.2f %.2f %.2f", down[i], at[0][0], at[0][1], at[0][2], at[1][0], at[1][1], at[1][2]);
+		for (k = 0; k < 3; k++)
+		{
+			g_assert_cmpfloat_with_epsilon (at[0][k], at[1][k], 0.05f);
+			g_assert_cmpfloat_with_epsilon (speed[0][k], speed[1][k], 0.1f);
+			/* along the body, and across */
+			g_assert_cmpfloat_with_epsilon (m[0][4 + k], m[1][4 + k], 0.1f);
+			g_assert_cmpfloat_with_epsilon (m[0][8 + k], m[1][8 + k], 0.1f);
+		}
+	}
 }
 
 static Image
@@ -251,6 +383,109 @@ test_drawn (void)
 	UnloadImage (shot);
 	g_test_message ("window %.0f %.0f %.0f", window_light[0], window_light[1], window_light[2]);
 	g_assert_cmpfloat (window_light[2], >, 1.3 * far[2]);
+}
+
+static gfloat
+bank (gfloat   x,
+      gfloat   z,
+      gpointer data)
+{
+	(void) z;
+	return *(const gfloat *) data - 0.4f + 0.06f * x;
+}
+
+/* A lake in the mountains is drawn as the sea is: heights that count from sea
+ * level were half a metre apart up there. */
+static void
+test_high (void)
+{
+	guint8 *shots[2];
+	gfloat  level[2] = { 0.0f, 640.0f };
+	guint   i, k;
+	gdouble apart = 0.0;
+
+	if (window == NULL)
+	{
+		g_test_skip ("no window");
+		return;
+	}
+	for (i = 0; i < 2; i++)
+	{
+		g_autoptr(LrgOcean)         ocean = lrg_ocean_new (NULL);
+		g_autoptr(LrgWaterSurface)  surface = lrg_water_surface_new ();
+		g_autoptr(GrlRenderTexture) to = grl_render_texture_new (W, H);
+		const gfloat                eye[3] = { -14.0f, level[i] + 4.0f, 0.0f };
+		const Camera3D              camera = { { eye[0], eye[1], eye[2] }, { 0.0f, level[i], 0.0f }, { 0.0f, 1.0f, 0.0f }, 60.0f, CAMERA_PERSPECTIVE };
+
+		lrg_ocean_set_level (ocean, level[i]);
+		lrg_sea_set_wind (lrg_ocean_get_sea (ocean), 10.0f, 2.0f);
+		lrg_sea_settle (lrg_ocean_get_sea (ocean), -1.0f);
+		lrg_ocean_set_ground (ocean, bank, &level[i], NULL);
+		lrg_ocean_update_surface (ocean, surface, eye, 0.5f);
+		BeginDrawing ();
+		grl_render_texture_begin (to);
+		ClearBackground (BLACK);
+		BeginMode3D (camera);
+		g_assert_true (lrg_water_surface_draw (surface, eye, 0.0f));
+		EndMode3D ();
+		shots[i] = rlReadScreenPixels (W, H);
+		grl_render_texture_end (to);
+		EndDrawing ();
+	}
+	for (k = 0; k < W * H * 4; k++)
+		apart += abs (shots[0][k] - shots[1][k]) / (gdouble) (W * H * 4);
+	g_test_message ("%.3f of 255 apart", apart);
+	g_assert_cmpfloat (apart, <, 0.6);
+	MemFree (shots[0]);
+	MemFree (shots[1]);
+}
+
+/* In shallows waves are lower than out at sea.  An eye that the waves out there
+ * would go over, but not those that are drawn here, is not in the water. */
+static void
+test_shallows (void)
+{
+	g_autoptr(LrgWorld3D) world = NULL;
+	g_autoptr(LrgLevel)   level = NULL;
+	LrgOcean             *ocean;
+	gfloat                eye[3] = { 0.0f, 0.0f, 0.0f };
+	gfloat                target[3];
+	gdouble               sky[3];
+	Image                 shot;
+	guint                 i;
+
+	if (window == NULL)
+	{
+		g_test_skip ("no window");
+		return;
+	}
+	level = load (&world);
+	/* the sand goes up to 30 cm below the water */
+	lrg_entity3d_set_position_xyz (lrg_world3d_find_by_name (world, "Sand"), 0.0f, 1.2f, 0.0f);
+	g_object_set (lrg_ocean_component_find (world), "wind-speed", 18.0, "surf-cells", 0u, "near-cells", 0u, "lens-drops", FALSE, NULL);
+	run (world, 30);
+	ocean = lrg_ocean_component_get_ocean (lrg_ocean_component_find (world));
+	for (i = 0; i < 4000 && !(eye[1] > 0.0f); i++)
+	{
+		const gfloat x = -60.0f + 0.03f * i;
+		const gfloat here = lrg_ocean_get_height (ocean, x, 0.0f);
+
+		if (lrg_sea_get_height (lrg_ocean_get_sea (ocean), x, 0.0f) > here + 1.5f)
+		{
+			eye[0] = x;
+			eye[1] = here + 0.7f;
+		}
+	}
+	g_assert_cmpfloat (eye[1], >, 0.0f);
+	target[0] = eye[0] + 10.0f;
+	target[1] = eye[1] + 8.0f;
+	target[2] = 0.0f;
+	shot = shoot (world, eye, target);
+	mean (&shot, 0, 25, sky);
+	UnloadImage (shot);
+	g_test_message ("the sky is %.0f %.0f %.0f", sky[0], sky[1], sky[2]);
+	/* the water would take the red */
+	g_assert_cmpfloat (sky[0], >, 0.35 * sky[2]);
 }
 
 /* What is built on the ground is ground some seconds later, also where the surf
@@ -387,7 +622,12 @@ main (int    argc,
 	}
 	g_test_add_func ("/ocean/level/file", test_file);
 	g_test_add_func ("/ocean/level/save", test_save);
+	g_test_add_func ("/ocean/level/calm", test_calm);
+	g_test_add_func ("/ocean/level/refused", test_refused);
+	g_test_add_func ("/ocean/level/diver", test_diver);
 	g_test_add_func ("/ocean/level/drawn", test_drawn);
+	g_test_add_func ("/ocean/level/high", test_high);
+	g_test_add_func ("/ocean/level/shallows", test_shallows);
 	g_test_add_func ("/ocean/level/travels", test_travels);
 	g_test_add_func ("/ocean/level/built", test_built);
 	g_test_add_func ("/ocean/level/release", test_release);
