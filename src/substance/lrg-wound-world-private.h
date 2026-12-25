@@ -49,6 +49,34 @@ void        _lrg_wound_world_set_ground (WoundWorld       *self,
                                          gfloat            height,
                                          const gfloat     *joints,
                                          gfloat            joint_width);
+/* m/s2 of the physics of the level. */
+G_GNUC_INTERNAL
+const gfloat *_lrg_wound_world_get_gravity (WoundWorld     *self);
+G_GNUC_INTERNAL
+gboolean    _lrg_wound_world_is_weightless (WoundWorld     *self);
+/* kg/(m2 s) that a wet face loses to the air of the level, by its warmth, damp and wind
+ * (the weather of conditions3d); without it a still room of 22 degrees. */
+G_GNUC_INTERNAL
+gdouble     _lrg_wound_world_get_drying (WoundWorld       *self);
+/* m/s of rain, 0 for none. */
+G_GNUC_INTERNAL
+gdouble     _lrg_wound_world_get_rain   (WoundWorld       *self);
+/* Whether something is over a place that keeps the rain off. */
+G_GNUC_INTERNAL
+gboolean    _lrg_wound_world_is_sheltered (WoundWorld     *self,
+                                           const gfloat   *at);
+/* All who use it: people and the level. */
+G_GNUC_INTERNAL
+gpointer const *_lrg_wound_world_get_users (WoundWorld     *self,
+                                            guint          *out_n);
+/* Blood of @mass kg that stands on a wound because nothing pulls it down. */
+G_GNUC_INTERNAL
+void        _lrg_wound_world_collect_dome (WoundWorld       *self,
+                                           const gfloat     *at,
+                                           const gfloat     *normal,
+                                           gdouble           mass,
+                                           LrgComponent     *component,
+                                           LrgRenderList    *list);
 G_GNUC_INTERNAL
 guint       _lrg_wound_world_get_n_users (WoundWorld       *self);
 /* How many tiles of its picture a garment may paint in this frame, so that all of a level

@@ -86,6 +86,43 @@ void lrg_wound_component_add_track (LrgWoundComponent   *self,
                                     guint32              seed);
 
 /**
+ * lrg_wound_component_hold:
+ * @self: an #LrgWoundComponent
+ * @hand: a hand of the rig: "hand.L" or "hand.R"
+ * @wound: the number of the wound it is pressed on, -1 to let go
+ * @pressure: Pa: a hand some 10000 to 20000
+ *
+ * Sends the hand of the person there.  From when it is there it holds against the blood,
+ * as lrg_bleeding_press() does, weaker as strength goes; and what comes onto the palm
+ * leaves a print on the next wall, table or floor that it touches.
+ *
+ * Returns: %FALSE when there is no such hand or wound
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_wound_component_hold (LrgWoundComponent *self,
+                                   const gchar       *hand,
+                                   gint               wound,
+                                   gdouble            pressure);
+
+/**
+ * lrg_wound_component_wet:
+ * @self: an #LrgWoundComponent
+ * @garment: a number of the outfit
+ * @share: how full of water it is, 0 to 1
+ *
+ * For clothes that are wet before anybody is hit: blood finds less room in them, goes
+ * further and drips sooner.  They dry by the air of the level.  Rain wets them by itself.
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_wound_component_wet (LrgWoundComponent *self,
+                              guint              garment,
+                              gdouble            share);
+
+/**
  * lrg_wound_component_get_bleeding:
  * @self: an #LrgWoundComponent
  *

@@ -828,10 +828,6 @@ lrg_blood_floor_press (LrgBloodFloor *self,
 	*carried = have - leaves + taken;
 }
 
-/* ==========================================================================
- * Time
- * ========================================================================== */
-
 /* How far blood has set, 0 .. 1. */
 static gfloat
 set_by (gfloat age,
@@ -841,6 +837,96 @@ set_by (gfloat age,
 
 	return t <= 0.0f ? 0.0f : t * t * t * t / (1.0f + t * t * t * t);
 }
+
+/* How much of what lies there @depth m of rain take away: fresh blood goes with the first
+ * millimetres, what has set with some more, a dry stain last (guesses). */
+static gfloat
+washed (gfloat depth,
+        gfloat set,
+        gfloat wet)
+{
+	const gfloat deep = 0.0012f + 0.006f * set + 0.012f * set * (1.0f - CLAMP (wet, 0.0f, 1.0f));
+
+	return -expm1f (-depth / deep);
+}
+
+void
+lrg_blood_floor_rain (LrgBloodFloor *self,
+                      const gfloat  *position,
+                      gdouble        radius,
+                      gdouble        depth)
+{
+	const gfloat gel = (gfloat) _lrg_wound_settings_k (self->settings, WOUND_K_GEL_TIME);
+	gfloat       u;
+	gfloat       v;
+	gfloat       deep;
+	gint         x;
+	gint         y;
+	guint        i;
+
+	g_return_if_fail (LRG_IS_BLOOD_FLOOR (self) && position != NULL);
+
+	if (!(depth > 0.0) || !isfinite (depth) || !(radius > 0.0) || !isfinite (radius) || !isfinite (position[0] + position[1] + position[2]))
+		return;
+	deep = (gfloat) MIN (depth, 1.0);
+	radius = MIN (radius, 1e4);
+	onto_plane (self, position, &u, &v);
+	for (i = 0; i < self->tiles->len; i++)
+	{
+		Tile    *tile = g_ptr_array_index (self->tiles, i);
+		gboolean any = FALSE;
+
+		if (hypotf (((gfloat) tile->ix + 0.5f) * (gfloat) LRG_BLOOD_TILE - u, ((gfloat) tile->iz + 0.5f) * (gfloat) LRG_BLOOD_TILE - v)
+		    > (gfloat) radius + 0.71f * (gfloat) LRG_BLOOD_TILE)
+			continue;
+		for (y = 0; y < N; y++)
+			for (x = 0; tile->row[y] != 0 && x < N; x++)
+			{
+				const guint  c = (guint) (y * N + x);
+				const gfloat all = tile->water[c] + tile->solid[c];
+				const gfloat sunk = tile->sunk_water[c] + tile->sunk_solid[c];
+				const gfloat du = ((gfloat) (tile->ix * N + x) + 0.5f) * CELL - u;
+				const gfloat dv = ((gfloat) (tile->iz * N + y) + 0.5f) * CELL - v;
+				gfloat       goes;
+
+				if (all + sunk <= 0.0f || du * du + dv * dv > (gfloat) (radius * radius))
+					continue;
+				any = TRUE;
+				goes = washed (deep, set_by (tile->age[c], gel), all > 0.0f ? tile->water[c] / all : 0.0f);
+				self->totals.taken += goes * all * CELL_AREA;
+				tile->water[c] *= 1.0f - goes;
+				tile->solid[c] *= 1.0f - goes;
+				/* what is in the floor goes a fifth as fast */
+				goes = washed (0.2f * deep, 1.0f, 0.5f);
+				self->totals.taken += goes * sunk * CELL_AREA;
+				tile->sunk_water[c] *= 1.0f - goes;
+				tile->sunk_solid[c] *= 1.0f - goes;
+			}
+		if (any)
+		{
+			tile->version++;
+			tile->shown_for = 0.0;
+		}
+	}
+	for (i = 0; i < self->stains->len; i++)
+	{
+		Stain       *stain = &g_array_index (self->stains, Stain, i);
+		const gfloat all = stain->water + stain->solid;
+		gfloat       goes;
+
+		if (all <= 0.0f || hypotf (stain->u - u, stain->v - v) > (gfloat) radius)
+			continue;
+		goes = washed (deep, set_by ((gfloat) (self->clock - stain->born), gel), stain->water / all);
+		self->totals.taken += goes * all;
+		stain->water *= 1.0f - goes;
+		stain->solid *= 1.0f - goes;
+		touch_around (self, stain, FALSE);
+	}
+}
+
+/* ==========================================================================
+ * Time
+ * ========================================================================== */
 
 typedef struct
 {
@@ -1792,7 +1878,8 @@ lrg_blood_floor_draw_tile (LrgBloodFloor *self,
 				color[at + k] = byte_of (to_screen (rgb[k] * (1.0f - 0.45f * p->sunk)));
 			color[at + 3] = byte_of (covers * (1.0f - 0.20f * p->sunk));
 			n[0] = -(right - left) / (2.0f * pixel);
-			n[1] = -(next[x].lift - was[x].lift) / (2.0f * pixel);
+			/* green points to the top of the picture, against the rows */
+			n[1] = (next[x].lift - was[x].lift) / (2.0f * pixel);
 			n[2] = 1.0f;
 			/* what is thick cracks into flakes as it dries: between them the floor is seen,
 			 * and their edges curl up (how large they are: by eye) */
@@ -1809,7 +1896,7 @@ lrg_blood_floor_draw_tile (LrgBloodFloor *self,
 				const gfloat curl = 0.35f * dry * expf (-far / (0.18f * size));
 
 				n[0] -= curl * away[0];
-				n[1] -= curl * away[1];
+				n[1] += curl * away[1];
 				for (k = 0; k < 3; k++)
 					color[at + k] = (guint8) ((gfloat) color[at + k] * (1.0f - 0.55f * gap));
 				color[at + 3] = (guint8) ((gfloat) color[at + 3] * (1.0f - 0.35f * gap));

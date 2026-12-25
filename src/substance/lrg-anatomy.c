@@ -1068,6 +1068,28 @@ lrg_anatomy_fit (LrgAnatomy *self,
 	g_return_val_if_fail (LRG_IS_ANATOMY (self) && LRG_IS_RIG (rig), 0);
 
 	bones = _lrg_rig_get_bones (rig, &n_bones);
+	{
+		/* somebody whose bones are longer is taller, and by the cube of that heavier:
+		 * who is stout or thin says so (`body-mass` of wound3d) */
+		gdouble were = 0.0;
+		gdouble are = 0.0;
+
+		for (i = 0; i < self->joints->len; i++)
+		{
+			const Joint *joint = g_ptr_array_index (self->joints, i);
+			const gint   at = lrg_rig_find_bone (rig, joint->name);
+
+			if (at < 0 || (guint) at >= n_bones)
+				continue;
+			were += sqrt (pow (joint->ends[3] - joint->ends[0], 2.0) + pow (joint->ends[4] - joint->ends[1], 2.0) + pow (joint->ends[5] - joint->ends[2], 2.0));
+			are += sqrt (pow (bones[at].to[0] - bones[at].at[0], 2.0) + pow (bones[at].to[1] - bones[at].at[1], 2.0) + pow (bones[at].to[2] - bones[at].at[2], 2.0));
+		}
+		if (were > 1e-3 && are > 1e-3 && fabs (are / were - 1.0) > 1e-4)
+		{
+			self->height *= (gfloat) (are / were);
+			self->mass *= (gfloat) pow (are / were, 3.0);
+		}
+	}
 	for (i = self->volumes->len; i-- > 0;)
 	{
 		Volume      *volume = g_ptr_array_index (self->volumes, i);
@@ -1487,6 +1509,74 @@ _lrg_anatomy_get_outward (LrgAnatomy   *self,
 	}
 }
 
+/* Which region a place at the skin belongs to, NULL for nobody's. */
+const gchar *
+_lrg_anatomy_find_region (LrgAnatomy   *self,
+                          const gfloat *rest)
+{
+	const gchar *name = NULL;
+	gfloat       least = G_MAXFLOAT;
+	guint        i;
+
+	for (i = 0; i < self->volumes->len; i++)
+	{
+		const Volume *volume = g_ptr_array_index (self->volumes, i);
+		const gfloat  far = volume->kind == VOLUME_REGION ? outside (volume, rest, NULL) : G_MAXFLOAT;
+
+		if (far < least)
+		{
+			least = far;
+			name = volume->name;
+		}
+	}
+	return name;
+}
+
+/* A ball round all of it, as it stands or lies. */
+void
+_lrg_anatomy_get_ball (LrgAnatomy   *self,
+                       const gfloat *palette,
+                       guint         n_bones,
+                       gfloat       *middle,
+                       gfloat       *radius)
+{
+	gfloat low[3] = { G_MAXFLOAT, G_MAXFLOAT, G_MAXFLOAT };
+	gfloat high[3] = { -G_MAXFLOAT, -G_MAXFLOAT, -G_MAXFLOAT };
+	gfloat sum = 0.0f;
+	guint  i;
+	guint  j;
+	guint  k;
+
+	for (i = 0; i < self->volumes->len; i++)
+	{
+		const Volume *volume = g_ptr_array_index (self->volumes, i);
+		const gfloat *m = palette != NULL && volume->at_bone >= 0 && (guint) volume->at_bone < n_bones ? palette + 16 * volume->at_bone : palette;
+		const gfloat  scale = m != NULL ? sqrtf (dot (m, m)) : 1.0f;
+		const gfloat  r = scale * MAX (volume->radii[0], volume->radii[1]) * MAX (volume->flat, 1.0f);
+
+		if (volume->kind != VOLUME_REGION)
+			continue;
+		for (j = 0; j < 2; j++)
+		{
+			const gfloat *p = j == 0 ? volume->from : volume->to;
+
+			for (k = 0; k < 3; k++)
+			{
+				const gfloat q = m != NULL ? m[k] * p[0] + m[4 + k] * p[1] + m[8 + k] * p[2] + m[12 + k] : p[k];
+
+				low[k] = MIN (low[k], q - r);
+				high[k] = MAX (high[k], q + r);
+			}
+		}
+	}
+	for (k = 0; k < 3; k++)
+	{
+		middle[k] = low[k] <= high[k] ? 0.5f * (low[k] + high[k]) : 0.0f;
+		sum += low[k] <= high[k] ? (high[k] - low[k]) * (high[k] - low[k]) : 0.0f;
+	}
+	*radius = 0.5f * sqrtf (sum);
+}
+
 gint
 _lrg_anatomy_find_bone (LrgAnatomy   *self,
                         const gfloat *rest)
@@ -1817,6 +1907,21 @@ lrg_anatomy_shoot (LrgAnatomy       *self,
                    const gfloat     *direction,
                    const LrgLoad    *load)
 {
+	return _lrg_anatomy_shoot_within (self, outfit, settings, palette, n_bones, from, direction, G_MAXDOUBLE, load);
+}
+
+/* The same, for a bullet that meets something else after @within metres. */
+GArray *
+_lrg_anatomy_shoot_within (LrgAnatomy       *self,
+                           LrgOutfit        *outfit,
+                           LrgWoundSettings *settings,
+                           const gfloat     *palette,
+                           guint             n_bones,
+                           const gfloat     *from,
+                           const gfloat     *direction,
+                           gdouble           within,
+                           const LrgLoad    *load)
+{
 	GArray         *tracks = g_array_new (FALSE, FALSE, sizeof (LrgWoundTrack));
 	g_autofree Ray *rays = NULL;
 	Stuff           stuff[LRG_N_TISSUES];
@@ -1875,6 +1980,7 @@ lrg_anatomy_shoot (LrgAnatomy       *self,
 		end = MAX (end, (gdouble) (dot (q, ray->way) + big));
 	}
 	stuff_init (stuff, settings);
+	end = MIN (end, within);
 	for (turn = 0; turn < 100000 && s < end && bullet.speed > 0.0; turn++)
 	{
 		gfloat        far = 0.0f;

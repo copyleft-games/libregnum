@@ -30,7 +30,9 @@
 #define MOST_SKINS   (4u)
 #define LONGEST      (0.5)            /* s: a step of drops on skin */
 #define NEAR_SKIN    (0.035f)         /* m from a hem to the skin below it */
-#define SAVE_FORMAT  "(yaya(u(ydayay))a(u(ydayay)))"
+#define SAVE_DROP    "((ddd)(ddd)d)"
+#define SAVE_CLOTH   "(ydddayay)"
+#define SAVE_FORMAT  "(yayddduada(dd(ddd)u)a(ud(ddd)i)a(u" SAVE_CLOTH ")a(udd" SAVE_CLOTH "a" SAVE_DROP "))"
 
 /* Blood that gathers at a place until it is a drop. */
 typedef struct
@@ -74,6 +76,15 @@ typedef struct
 	guint    turn;        /* drops that came out of it */
 } Mouth;
 
+/* A drop of a save, until the body it runs on stands there again. */
+typedef struct
+{
+	guint  skin;
+	gfloat at[3];         /* from the entity, turned with it */
+	gfloat way[3];
+	gfloat volume;
+} Waiting;
+
 typedef struct
 {
 	gint     bone;
@@ -82,6 +93,21 @@ typedef struct
 	gboolean has_last;
 	gdouble  carried;
 } Sole;
+
+/* A hand that is held on a wound. */
+typedef struct
+{
+	gint    wound;        /* -1: on none */
+	gdouble pressure;
+	gdouble there;        /* s until it is there */
+	gdouble on_it;        /* kg of blood on the palm */
+	gfloat  last[3];
+	gfloat  since_print;  /* m it went since */
+	gboolean touches;
+} Hand;
+
+#define N_BODY     (6)
+#define HAND_THERE (0.7)      /* s until a hand is where it was sent */
 
 struct _LrgWoundComponent
 {
@@ -94,6 +120,9 @@ struct _LrgWoundComponent
 	gchar            *anatomy_path;
 	gchar            *outfit_path;
 	gfloat            flinch;
+	gfloat            body_mass;      /* kg; 0: as the anatomy has it */
+	gboolean          falls;
+	gfloat            strength;       /* as the person has it, eased */
 	LrgAnatomy       *anatomy;
 	LrgOutfit        *outfit;
 	LrgBleeding      *bleeding;
@@ -109,7 +138,9 @@ struct _LrgWoundComponent
 	gboolean          looked_for_skin;
 	GArray           *mouths;
 	Sole              soles[2];
-	Sole              body[3];        /* hips and hands */
+	Sole              body[N_BODY];   /* hips, hands, back and knees */
+	Hand              hands[2];
+	GArray           *waiting;        /* Waiting: drops of a save that have no skin yet */
 	gdouble           hit_at;         /* s of the last hit, on our clock */
 	gdouble           clock;
 
@@ -124,6 +155,8 @@ enum
 	PROP_ANATOMY = N_WOUND_SETTINGS_PROPS + 1,
 	PROP_OUTFIT,
 	PROP_FLINCH,
+	PROP_MASS,
+	PROP_FALLS,
 	N_PROPS
 };
 
@@ -177,7 +210,8 @@ get_look (LrgWoundComponent *self)
 	return self->person != NULL ? lrg_person_component_get_person (self->person) : NULL;
 }
 
-/* From the body as it was made to the world, by bone.  Free it. */
+/* From the body as it was made to the world, by bone.  Free it.  A body without a person
+ * stands as the entity does: one matrix, and @out_n is 0. */
 static gfloat *
 make_pose (LrgWoundComponent *self,
            guint             *out_n)
@@ -191,6 +225,11 @@ make_pose (LrgWoundComponent *self,
 	guint         c;
 	guint         k;
 
+	if (self->person == NULL)
+	{
+		*out_n = 0;
+		return g_memdup2 (m, 16 * sizeof (gfloat));
+	}
 	if (palette == NULL)
 		return NULL;
 	out = g_new (gfloat, 16 * *out_n);
@@ -215,7 +254,7 @@ to_world (const gfloat *pose,
           gboolean      is_way,
           gfloat       *out)
 {
-	const gfloat *m = pose != NULL && bone >= 0 && (guint) bone < n ? pose + 16 * bone : NULL;
+	const gfloat *m = pose != NULL && bone >= 0 && (guint) bone < n ? pose + 16 * bone : pose;
 	guint         r;
 
 	for (r = 0; r < 3; r++)
@@ -266,6 +305,7 @@ get_anatomy (LrgWoundComponent *self)
 		(void) lrg_anatomy_fit (self->anatomy, lrg_person_get_rig (get_look (self)));
 		self->fitted = TRUE;
 	}
+	_lrg_bleeding_set_mass (self->bleeding, self->body_mass > 0.0f ? self->body_mass : lrg_anatomy_get_mass (self->anatomy));
 	return self->anatomy;
 }
 
@@ -506,6 +546,30 @@ let_go (LrgWoundComponent *self,
 	if (!(gather->mass > 0.2 * drop))
 		return;
 	to_world (pose, n, gather->bone, gather->at, FALSE, at);
+	if (_lrg_wound_world_is_weightless (self->world))
+	{
+		/* nothing pulls at it: it stays on the wound as a dome, and lets go when it is so
+		 * large that the least movement of the body leaves it behind (how large: a guess) */
+		LrgBloodDrop ball;
+		gfloat       out[3];
+		gfloat       way[3];
+		guint        k;
+
+		if (gather->mass < 6e-6 * DENSITY || !lrg_wound_settings_is_shown (self->rules, LRG_WOUND_PART_DROPS))
+			return;
+		_lrg_anatomy_get_outward (self->anatomy, gather->at, out);
+		to_world (pose, n, gather->bone, out, TRUE, way);
+		for (k = 0; k < 3; k++)
+		{
+			self->seed = self->seed * 1664525u + 1013904223u;
+			ball.position[k] = at[k] + 0.016f * way[k];
+			ball.velocity[k] = 0.05f * way[k] + 0.02f * ((gfloat) (self->seed >> 24) / 255.0f - 0.5f);
+		}
+		ball.volume = (gfloat) (gather->mass / DENSITY);
+		_lrg_wound_world_add_drop (self->world, &ball);
+		gather->mass = 0.0;
+		return;
+	}
 	memcpy (below, at, sizeof below);
 	below[1] -= 0.05f;
 	at[1] += 0.02f;
@@ -559,6 +623,16 @@ come_out (LrgWoundComponent *self,
 	const guint n_garments = lrg_outfit_get_n (get_outfit (self));
 	guint       i;
 
+	/* a palm that is pressed on it gets its share first, some 2 g of it at most (guesses) */
+	for (i = 0; i < 2; i++)
+		if (self->hands[i].wound == (gint) mouth->wound && self->hands[i].there > HAND_THERE)
+		{
+			const gdouble takes = MIN (0.3 * mass, MAX (2e-3 - self->hands[i].on_it, 0.0));
+
+			self->hands[i].on_it += takes;
+			mass -= takes;
+		}
+
 	if (!lrg_wound_settings_is_shown (self->rules, LRG_WOUND_PART_SOAKING))
 	{
 		mouth->gather.mass += mass;
@@ -574,10 +648,14 @@ come_out (LrgWoundComponent *self,
 		cloth = get_cloth (self, i);
 		if (cloth == NULL || !_lrg_wound_cloth_drinks (cloth))
 			continue;
+		/* without weight what is full does not hand it down */
+		if (_lrg_wound_world_is_weightless (self->world) && _lrg_wound_cloth_get_at (cloth, mouth->at) > 0.9 * _lrg_wound_cloth_get_hold (cloth))
+			continue;
 		/* it is a film between cloth and skin that grows with what there is: some a
-		 * third of what it will wet, no more than a hand wide (guesses) */
+		 * third of what it will wet, no further than the cloth lies on (guesses): so it goes
+		 * round an arm */
 		mouth->came += mass;
-		mass -= _lrg_wound_cloth_add (cloth, mouth->at, CLAMP (0.6 * sqrt (mouth->came / (G_PI * _lrg_wound_cloth_get_hold (cloth))), 0.006, 0.045), mass);
+		mass -= _lrg_wound_cloth_add (cloth, mouth->at, CLAMP (0.6 * sqrt (mouth->came / (G_PI * _lrg_wound_cloth_get_hold (cloth))), 0.006, 0.080), mass);
 		if (mass <= 0.0)
 			return;
 	}
@@ -595,6 +673,43 @@ come_out (LrgWoundComponent *self,
 	}
 }
 
+/* kg/m2 of rain on clothes that stand upright, since the last time. */
+static gdouble
+get_rain (LrgWoundComponent *self,
+          gdouble            dt,
+          const gfloat      *pose,
+          guint              n)
+{
+	const gdouble rain = _lrg_wound_world_get_rain (self->world);
+	gfloat        middle[3];
+	gfloat        radius = 0.0f;
+
+	if (!(rain > 0.0))
+		return 0.0;
+	_lrg_anatomy_get_ball (self->anatomy, pose, n, middle, &radius);
+	middle[1] += 0.5f * radius;
+	/* what falls straight down hits a wall of cloth by a third (a guess) */
+	return _lrg_wound_world_is_sheltered (self->world, middle) ? 0.0 : 1000.0 * rain * dt / 3.0;
+}
+
+/* Whether garment @over lies over garment @i somewhere that both are. */
+static gboolean
+lies_over (LrgWoundComponent *self,
+           guint              over,
+           guint              i)
+{
+	guint k;
+
+	for (k = 0; k < self->mouths->len; k++)
+	{
+		const gchar *region = g_array_index (self->mouths, Mouth, k).region;
+
+		if (lrg_outfit_covers (self->outfit, i, region) && lrg_outfit_covers (self->outfit, over, region))
+			return TRUE;
+	}
+	return FALSE;
+}
+
 static void
 soak_on (LrgWoundComponent *self,
          gdouble            dt,
@@ -603,7 +718,9 @@ soak_on (LrgWoundComponent *self,
 {
 	/* many who bleed are worked out less often */
 	const gdouble each = CLAMP (0.05 * _lrg_wound_world_get_n_users (self->world) / 4.0, 0.05, 0.6);
-	const gdouble drying = 2.9e-5 * _lrg_wound_settings_k (self->rules, WOUND_K_POOL_DRYING);
+	const gdouble drying = _lrg_wound_world_get_drying (self->world) * _lrg_wound_settings_k (self->rules, WOUND_K_POOL_DRYING);
+	const gdouble rain = get_rain (self, dt, pose, n);
+	const gfloat *gravity = _lrg_wound_world_get_gravity (self->world);
 	guint         i;
 	guint         k;
 
@@ -616,7 +733,14 @@ soak_on (LrgWoundComponent *self,
 		if (garment->cloth == NULL)
 			continue;
 		_lrg_wound_cloth_set_pace (garment->cloth, each);
-		_lrg_wound_cloth_set_pose (garment->cloth, pose, n);
+		_lrg_wound_cloth_set_gravity (garment->cloth, gravity);
+		if (n > 0)
+			_lrg_wound_cloth_set_pose (garment->cloth, pose, n);
+		/* it rains on what is outside */
+		for (k = i + 1; rain > 0.0 && k < self->garments->len && !lies_over (self, k, i); k++)
+			;
+		if (rain > 0.0 && k == self->garments->len)
+			self->unseen += _lrg_wound_cloth_rain (garment->cloth, rain);
 		_lrg_wound_cloth_advance (garment->cloth, dt, drying, &off, at);
 		/* into what lies over it */
 		for (k = i + 1; k < self->garments->len; k++)
@@ -647,6 +771,8 @@ soak_on (LrgWoundComponent *self,
 		gdouble left = MIN (dt, 6.0 * LONGEST);
 
 		_lrg_wound_cloth_set_pace (skin->stain, each);
+		if (rain > 0.0)
+			self->unseen += _lrg_wound_cloth_rain (skin->stain, rain);
 		_lrg_wound_cloth_advance (skin->stain, dt, drying, &off, at);
 		self->unseen += off;
 		if (skin->drops == NULL)
@@ -655,6 +781,7 @@ soak_on (LrgWoundComponent *self,
 		/* what stands still sets */
 		lrg_surface_drops_set_soaking (skin->drops, 0.010 * (1.0 + pow (skin->idle / 60.0, 2.0)), 0.45);
 		pose_drops (self, skin);
+		lrg_surface_drops_set_gravity (skin->drops, gravity);
 		while (left > 1e-6)
 		{
 			lrg_surface_drops_advance (skin->drops, MIN (left, LONGEST));
@@ -726,8 +853,14 @@ touch_floor (LrgWoundComponent *self,
 	moved = sqrtf (moved);
 	if (print == LRG_BLOOD_PRINT_SOLE)
 	{
-		const gboolean rests = moved < 0.25f * (gfloat) MAX (real_dt, 1e-4) && _lrg_wound_world_land (self->world, at, below, still, 0.0, hit, &floor);
+		const gboolean quiet = moved < 0.25f * (gfloat) MAX (real_dt, 1e-4);
+		gboolean       rests;
 		static const gfloat size[2] = { 0.285f, 0.105f };
+
+		/* one that stands goes on standing; one that lies on its side is no sole */
+		if (quiet && sole->down)
+			return;
+		rests = quiet && at[1] > tip[1] - 0.01f && _lrg_wound_world_land (self->world, at, below, still, 0.0, hit, &floor);
 
 		if (rests && !sole->down && floor != NULL)
 		{
@@ -763,22 +896,177 @@ smear_on (LrgWoundComponent *self,
           const gfloat      *pose,
           guint              n)
 {
-	static const gchar *const names[5] = { "foot.L", "foot.R", "hips", "hand.L", "hand.R" };
+	static const gchar *const names[2 + N_BODY] = { "foot.L", "foot.R", "hips", "hand.L", "hand.R", "chest", "lower_leg.L", "lower_leg.R" };
 	const LrgRigBone         *bones;
 	guint                     n_bones = 0;
 	guint                     i;
 
-	if (!lrg_wound_settings_is_shown (self->rules, LRG_WOUND_PART_SMEARS) || pose == NULL || _lrg_wound_world_get_n_floors (self->world) == 0)
+	if (!lrg_wound_settings_is_shown (self->rules, LRG_WOUND_PART_SMEARS) || pose == NULL || get_look (self) == NULL
+	    || _lrg_wound_world_get_n_floors (self->world) == 0)
 		return;
 	bones = _lrg_rig_get_bones (lrg_person_get_rig (get_look (self)), &n_bones);
-	for (i = 0; i < 5; i++)
+	for (i = 0; i < 2 + N_BODY; i++)
 	{
 		Sole *sole = i < 2 ? &self->soles[i] : &self->body[i - 2];
 
 		if (sole->bone == -2)
 			sole->bone = lrg_rig_find_bone (lrg_person_get_rig (get_look (self)), names[i]);
+		/* knees, back and hips of somebody who stands touch no floor */
+		if (i >= 2 && self->strength >= 1.0f && sole->carried <= 0.0)
+			continue;
 		touch_floor (self, sole, i < 2 ? LRG_BLOOD_PRINT_SOLE : LRG_BLOOD_PRINT_SMEAR, pose, MIN (n, n_bones), bones, real_dt);
 	}
+}
+
+/* ==========================================================================
+ * Hands on a wound
+ * ========================================================================== */
+
+static const gchar *const hand_names[2] = { "hand.L", "hand.R" };
+
+static const Mouth *
+mouth_of (LrgWoundComponent *self,
+          gint               wound)
+{
+	guint i;
+
+	for (i = 0; wound >= 0 && i < self->mouths->len; i++)
+		if (g_array_index (self->mouths, Mouth, i).wound == (guint) wound)
+			return &g_array_index (self->mouths, Mouth, i);
+	return NULL;
+}
+
+gboolean
+lrg_wound_component_hold (LrgWoundComponent *self,
+                          const gchar       *hand,
+                          gint               wound,
+                          gdouble            pressure)
+{
+	guint h;
+
+	g_return_val_if_fail (LRG_IS_WOUND_COMPONENT (self) && hand != NULL, FALSE);
+
+	for (h = 0; h < 2 && !g_str_equal (hand, hand_names[h]); h++)
+		;
+	if (h == 2 || !isfinite (pressure) || (wound >= 0 && mouth_of (self, wound) == NULL))
+		return FALSE;
+	if (self->hands[h].wound >= 0)
+		lrg_bleeding_press (self->bleeding, (guint) self->hands[h].wound, 0.0);
+	self->hands[h].wound = MAX (wound, -1);
+	self->hands[h].pressure = MAX (pressure, 0.0);
+	self->hands[h].there = 0.0;
+	if (wound < 0 && get_person (self) != NULL)
+		(void) lrg_person_component_reach (self->person, hand_names[h], NULL, 0.8f);
+	return TRUE;
+}
+
+/* A palm with blood on it that meets something leaves a print there, and a smear when it
+ * goes on along it. */
+static void
+print_hand (LrgWoundComponent *self,
+            Hand              *hand,
+            gint               bone,
+            const LrgRigBone  *bones,
+            const gfloat      *pose,
+            guint              n)
+{
+	static const gfloat still[3] = { 0.0f, 0.0f, 0.0f };
+	LrgBloodFloor *floor = NULL;
+	gfloat         at[3];
+	gfloat         tip[3];
+	gfloat         hit[3];
+	gfloat         way[3];
+	gfloat         moved = 0.0f;
+	gboolean       touches;
+	guint          k;
+
+	if (bone < 0 || (guint) bone >= n || !(hand->on_it > 1e-6))
+		return;
+	to_world (pose, n, bone, bones[bone].at, FALSE, at);
+	to_world (pose, n, bone, bones[bone].to, FALSE, tip);
+	for (k = 0; k < 3; k++)
+	{
+		way[k] = tip[k] - at[k];
+		moved += (tip[k] - hand->last[k]) * (tip[k] - hand->last[k]);
+		/* fingers go on for as long again */
+		tip[k] += 1.1f * way[k];
+	}
+	moved = sqrtf (moved);
+	if (hand->touches && moved < 0.05f)
+		return;
+	touches = _lrg_wound_world_land (self->world, at, tip, still, 0.0, hit, &floor) && floor != NULL;
+	if (touches)
+	{
+		const gfloat size[2] = { hand->touches ? 1.3f * moved : 0.185f, 0.095f };
+
+		for (k = 0; k < 3 && hand->touches; k++)
+			way[k] = (at[k] + (tip[k] - at[k]) / 2.1f) - hand->last[k];
+		if (!hand->touches && fabsf (way[1]) < 0.8f * hypotf (way[0], way[2]))
+		{
+			/* an arm held out to a wall: fingers point up on it */
+			way[0] = way[2] = 0.0f;
+			way[1] = 1.0f;
+		}
+		lrg_blood_floor_press (floor, hand->touches ? LRG_BLOOD_PRINT_SMEAR : LRG_BLOOD_PRINT_HAND, hit, way, size, &hand->on_it);
+	}
+	hand->touches = touches;
+	for (k = 0; k < 3; k++)
+		hand->last[k] = at[k] + (tip[k] - at[k]) / 2.1f;
+}
+
+static void
+use_hands (LrgWoundComponent *self,
+           gdouble            real_dt,
+           const gfloat      *pose,
+           guint              n)
+{
+	const LrgRigBone *bones = NULL;
+	guint             n_bones = 0;
+	guint             h;
+	guint             k;
+
+	if (self->person == NULL || get_look (self) == NULL || pose == NULL)
+		return;
+	for (h = 0; h < 2; h++)
+	{
+		Hand        *hand = &self->hands[h];
+		const Mouth *mouth = mouth_of (self, hand->wound);
+		gfloat       at[3];
+		gfloat       out[3];
+
+		if (mouth == NULL)
+		{
+			if (hand->on_it > 0.0 && lrg_wound_settings_is_shown (self->rules, LRG_WOUND_PART_SMEARS))
+			{
+				if (bones == NULL)
+					bones = _lrg_rig_get_bones (lrg_person_get_rig (get_look (self)), &n_bones);
+				print_hand (self, hand, lrg_rig_find_bone (lrg_person_get_rig (get_look (self)), hand_names[h]), bones, pose, MIN (n, n_bones));
+			}
+			continue;
+		}
+		to_world (pose, n, mouth->bone, mouth->at, FALSE, at);
+		to_world (pose, n, mouth->bone, mouth->normal, TRUE, out);
+		for (k = 0; k < 3; k++)
+			at[k] += 0.02f * out[k];
+		(void) lrg_person_component_reach (self->person, hand_names[h], at, 0.8f);
+		hand->there += real_dt;
+		if (hand->there > HAND_THERE)
+			lrg_bleeding_press (self->bleeding, (guint) hand->wound, hand->pressure * self->strength);
+	}
+}
+
+/* Who has lost much sinks down: no faster than somebody whose legs give way, whatever the
+ * speed of the blood is.  Nobody gets up by themselves. */
+static void
+sink_down (LrgWoundComponent *self,
+           gdouble            real_dt)
+{
+	const gfloat left = (gfloat) lrg_bleeding_get_strength (self->bleeding);
+
+	if (!self->falls || self->person == NULL || left >= self->strength)
+		return;
+	self->strength = MAX (left, self->strength - 0.30f * (gfloat) real_dt);
+	g_object_set (self->person, "strength", self->strength, "body-mass", MAX (1.0f, self->body_mass > 0.0f ? self->body_mass : (gfloat) lrg_anatomy_get_mass (get_anatomy (self))), NULL);
 }
 
 /* ==========================================================================
@@ -799,7 +1087,12 @@ add_mouth (LrgWoundComponent   *self,
 	mouth.bone = back ? track->bone_out : track->bone_in;
 	memcpy (mouth.at, back ? track->exit_rest : track->entry_rest, sizeof mouth.at);
 	memcpy (mouth.normal, back ? track->exit_normal : track->entry_normal, sizeof mouth.normal);
-	g_strlcpy (mouth.region, track->region, sizeof mouth.region);
+	{
+		/* it may come out of another part than it went into */
+		const gchar *region = back ? _lrg_anatomy_find_region (get_anatomy (self), track->exit_rest) : NULL;
+
+		g_strlcpy (mouth.region, region != NULL ? region : track->region, sizeof mouth.region);
+	}
 	if (track->outcome == LRG_WOUND_OUTCOME_GRAZE)
 	{
 		guint k;
@@ -819,22 +1112,28 @@ make_holes (LrgWoundComponent   *self,
             gboolean             back,
             guint32              seed)
 {
-	const guint n = lrg_outfit_get_n (get_outfit (self));
-	guint       i;
+	const guint  n = lrg_outfit_get_n (get_outfit (self));
+	const gchar *other = back ? _lrg_anatomy_find_region (get_anatomy (self), track->exit_rest) : NULL;
+	const gchar *region = other != NULL ? other : track->region;
+	guint        i;
 
 	for (i = 0; i < n; i++)
 	{
 		WoundCloth *cloth;
 
-		if (!lrg_outfit_covers (self->outfit, i, track->region) || (track->stopped_by >= 0 && (gint) i < track->stopped_by))
+		if (!lrg_outfit_covers (self->outfit, i, region) || (track->stopped_by >= 0 && (gint) i < track->stopped_by))
 			continue;
 		cloth = get_cloth (self, i);
-		if (cloth != NULL)
-			_lrg_wound_cloth_add_hole (cloth, back ? track->exit_rest : track->entry_rest,
-			                           back ? 0.8 * track->hole_out : track->hole_in > 0.0 ? track->hole_in : 0.0042, back, seed + i);
+		if (cloth == NULL)
+			continue;
+		_lrg_wound_cloth_add_hole (cloth, back ? track->exit_rest : track->entry_rest,
+		                           back ? 0.8 * track->hole_out : track->hole_in > 0.0 ? track->hole_in : 0.0042, back, seed + i);
+		/* what held is pressed in, three times as wide as deep (by eye) */
+		if ((gint) i == track->stopped_by && !back)
+			_lrg_wound_cloth_add_dent (cloth, track->dent, 3.0 * track->dent + 0.008);
 	}
 	for (i = 0; i < n; i++)
-		if (lrg_outfit_covers (self->outfit, i, track->region))
+		if (lrg_outfit_covers (self->outfit, i, region))
 			return;
 	/* bare skin; a graze is one furrow, made when it goes in */
 	find_skins (self);
@@ -885,6 +1184,18 @@ give_way (LrgWoundComponent   *self,
 	}
 }
 
+static gboolean
+is_covered (LrgWoundComponent *self,
+            const gchar       *region)
+{
+	guint i;
+
+	for (i = 0; i < lrg_outfit_get_n (self->outfit); i++)
+		if (lrg_outfit_covers (self->outfit, i, region))
+			return TRUE;
+	return FALSE;
+}
+
 void
 lrg_wound_component_add_track (LrgWoundComponent   *self,
                                const LrgWoundTrack *track,
@@ -932,7 +1243,7 @@ lrg_wound_component_add_track (LrgWoundComponent   *self,
 		{
 			g_autoptr(GArray) drops = lrg_blood_make_spatter (self->rules, track, in, out, seed, 60);
 			/* what is worn keeps all but the finest */
-			const gboolean    covered = lrg_outfit_get_n (self->outfit) > 0 && lrg_outfit_covers (self->outfit, 0, track->region);
+			const gboolean    covered = is_covered (self, track->region);
 			guint             i;
 
 			for (i = 0; i < drops->len; i++)
@@ -944,45 +1255,56 @@ lrg_wound_component_add_track (LrgWoundComponent   *self,
 	g_signal_emit (self, signals[SIGNAL_HIT], 0, track, seed);
 }
 
-guint
-lrg_wound_component_strike (LrgWoundComponent *self,
-                            const gfloat      *from,
-                            const gfloat      *direction,
-                            LrgLoad           *load)
+static guint
+strike_within (LrgWoundComponent *self,
+               const gfloat      *from,
+               const gfloat      *direction,
+               gdouble            within,
+               LrgLoad           *load)
 {
 	g_autoptr(GArray)  tracks = NULL;
 	g_autofree gfloat *pose = NULL;
 	LrgEntity3D       *entity = lrg_component_get_entity (LRG_COMPONENT (self));
 	guint              n = 0;
 	guint              i;
-
-	g_return_val_if_fail (LRG_IS_WOUND_COMPONENT (self) && from != NULL && direction != NULL && load != NULL, 0);
+	guint              k;
 
 	if (entity == NULL || self->world == NULL || !_lrg_wound_settings_wounds (get_rules (self)))
 		return 0;
 	(void) get_anatomy (self);
 	pose = make_pose (self, &n);
-	if (pose == NULL && self->person != NULL)
-		return 0;
 	if (pose == NULL)
+		return 0;
+	if (n == 0)
 	{
-		/* a body without a person: it stands where the entity does */
-		const gfloat *m = lrg_entity3d_peek_world_matrix (entity);
-		gfloat        p[3];
-		gfloat        d[3];
-		guint         k;
+		/* a body without a person: into its own space, which may be larger, and out */
+		gfloat  p[3];
+		gfloat  d[3];
+		gfloat  length = 0.0f;
+		gfloat  whole = 0.0f;
 
 		for (k = 0; k < 3; k++)
 		{
-			const gfloat q[3] = { from[0] - m[12], from[1] - m[13], from[2] - m[14] };
+			const gfloat *axis = pose + 4 * k;
+			const gfloat  square = MAX (axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2], 1e-12f);
 
-			p[k] = m[4 * k] * q[0] + m[4 * k + 1] * q[1] + m[4 * k + 2] * q[2];
-			d[k] = m[4 * k] * direction[0] + m[4 * k + 1] * direction[1] + m[4 * k + 2] * direction[2];
+			p[k] = (axis[0] * (from[0] - pose[12]) + axis[1] * (from[1] - pose[13]) + axis[2] * (from[2] - pose[14])) / square;
+			d[k] = (axis[0] * direction[0] + axis[1] * direction[1] + axis[2] * direction[2]) / square;
+			length += d[k] * d[k];
+			whole += direction[k] * direction[k];
 		}
-		tracks = lrg_anatomy_shoot (self->anatomy, get_outfit (self), self->rules, NULL, 0, p, d, load);
+		tracks = _lrg_anatomy_shoot_within (self->anatomy, get_outfit (self), self->rules, NULL, 0, p, d,
+		                                    whole > 0.0f ? within * sqrt (length / whole) : within, load);
+		for (i = 0; i < tracks->len; i++)
+		{
+			LrgWoundTrack *track = &g_array_index (tracks, LrgWoundTrack, i);
+
+			to_world (pose, 0, -1, track->entry_rest, FALSE, track->entry);
+			to_world (pose, 0, -1, track->exit_rest, FALSE, track->exit);
+		}
 	}
 	else
-		tracks = lrg_anatomy_shoot (self->anatomy, get_outfit (self), self->rules, pose, n, from, direction, load);
+		tracks = _lrg_anatomy_shoot_within (self->anatomy, get_outfit (self), self->rules, pose, n, from, direction, within, load);
 	for (i = 0; i < tracks->len; i++)
 	{
 		const LrgWoundTrack *track = &g_array_index (tracks, LrgWoundTrack, i);
@@ -990,9 +1312,25 @@ lrg_wound_component_strike (LrgWoundComponent *self,
 		self->seed = self->seed * 1664525u + 1013904223u;
 		lrg_wound_component_add_track (self, track, self->seed);
 		load->speed = track->speed_out;
+		if (track->broke && load->mass > 0.0)
+		{
+			/* a piece of it goes on, without a nose */
+			load->length *= track->mass_out / load->mass;
+			load->nose = LRG_LOAD_NOSE_FLAT;
+		}
 		load->mass = track->mass_out;
 	}
 	return tracks->len;
+}
+
+guint
+lrg_wound_component_strike (LrgWoundComponent *self,
+                            const gfloat      *from,
+                            const gfloat      *direction,
+                            LrgLoad           *load)
+{
+	g_return_val_if_fail (LRG_IS_WOUND_COMPONENT (self) && from != NULL && direction != NULL && load != NULL, 0);
+	return strike_within (self, from, direction, G_MAXDOUBLE, load);
 }
 
 gboolean
@@ -1004,6 +1342,19 @@ _lrg_wound_is_somebody (LrgEntity3D *entity)
 	       && _lrg_wound_settings_wounds (get_rules (LRG_WOUND_COMPONENT (wounds)));
 }
 
+/* Somebody a bullet comes by. */
+typedef struct
+{
+	LrgWoundComponent *who;
+	gdouble            along;     /* m */
+} Met;
+
+static void
+met_clear (gpointer data)
+{
+	g_object_unref (((Met *) data)->who);
+}
+
 gboolean
 _lrg_wound_meet (LrgWorld3D   *world,
                  const gfloat *from,
@@ -1013,48 +1364,51 @@ _lrg_wound_meet (LrgWorld3D   *world,
                  LrgLoad      *load)
 {
 	g_autoptr(GPtrArray)  all = NULL;
-	g_autoptr(GPtrArray)  met = g_ptr_array_new_with_free_func (g_object_unref);
+	g_autoptr(GArray)     met = g_array_new (FALSE, FALSE, sizeof (Met));
 	guint                 i;
 
+	g_array_set_clear_func (met, met_clear);
 	/* nobody in this level can be wounded */
 	if (_lrg_wound_world_peek (world) == NULL)
 		return FALSE;
 	all = lrg_world3d_get_components_of_type (world, LRG_TYPE_WOUND_COMPONENT);
-	/* those the way comes near, the first one first */
+	/* those the way goes through a ball of, the first one first */
 	for (i = 0; i < all->len; i++)
 	{
 		LrgWoundComponent *self = g_ptr_array_index (all, i);
-		LrgEntity3D       *entity = lrg_component_get_entity (LRG_COMPONENT (self));
-		const gfloat      *m;
-		gdouble            along = 0.0;
+		g_autofree gfloat *pose = NULL;
+		Met                one = { NULL, 0.0 };
+		gfloat             middle[3];
+		gfloat             radius = 0.0f;
 		gdouble            far = 0.0;
+		guint              n = 0;
 		guint              k;
 
-		if (!_lrg_wound_is_somebody (entity))
+		if (!_lrg_wound_is_somebody (lrg_component_get_entity (LRG_COMPONENT (self))))
 			continue;
-		m = lrg_entity3d_peek_world_matrix (entity);
-		for (k = 0; k < 3; k++)
-			along += (m[12 + k] + (k == 1 ? 0.9f : 0.0f) - from[k]) * way[k];
-		for (k = 0; k < 3; k++)
-		{
-			const gdouble d = m[12 + k] + (k == 1 ? 0.9f : 0.0f) - from[k] - along * way[k];
-
-			far += d * d;
-		}
-		if (far > 2.0 || along < -1.5 || along > length + 1.5)
+		(void) get_anatomy (self);
+		pose = make_pose (self, &n);
+		if (pose == NULL)
 			continue;
-		g_object_set_data (G_OBJECT (self), "lrg-wound-along", GINT_TO_POINTER ((gint) (along * 1000.0)));
-		for (k = 0; k < met->len && GPOINTER_TO_INT (g_object_get_data (g_ptr_array_index (met, k), "lrg-wound-along")) < (gint) (along * 1000.0); k++)
+		_lrg_anatomy_get_ball (self->anatomy, pose, n, middle, &radius);
+		for (k = 0; k < 3; k++)
+			one.along += (middle[k] - from[k]) * way[k];
+		for (k = 0; k < 3; k++)
+			far += pow (middle[k] - from[k] - one.along * way[k], 2.0);
+		if (far > radius * radius || one.along < -radius || one.along > length + radius)
+			continue;
+		one.who = g_object_ref (self);
+		for (k = 0; k < met->len && g_array_index (met, Met, k).along < one.along; k++)
 			;
-		g_ptr_array_insert (met, (gint) k, g_object_ref (self));
+		g_array_insert_val (met, k, one);
 	}
 	for (i = 0; i < met->len; i++)
 	{
-		const gdouble along = MAX (GPOINTER_TO_INT (g_object_get_data (g_ptr_array_index (met, i), "lrg-wound-along")) / 1000.0, 0.0);
-		const gdouble left = reach > 0.0 ? exp (-along / reach) : 1.0;
+		const Met    *one = &g_array_index (met, Met, i);
+		const gdouble left = reach > 0.0 ? exp (-MAX (one->along, 0.0) / reach) : 1.0;
 
 		load->speed *= left;
-		if (lrg_wound_component_strike (g_ptr_array_index (met, i), from, way, load) > 0 && !(load->speed > 1.0 && load->mass > 0.0))
+		if (strike_within (one->who, from, way, length, load) > 0 && !(load->speed > 1.0 && load->mass > 0.0))
 			return TRUE;
 		load->speed /= left;
 	}
@@ -1089,7 +1443,8 @@ clear_all (LrgWoundComponent *self)
 	g_ptr_array_set_size (self->skins, 0);
 	self->looked_for_skin = FALSE;
 	g_array_set_size (self->mouths, 0);
-	self->fitted = FALSE;
+	g_array_set_size (self->waiting, 0);
+	self->hands[0].wound = self->hands[1].wound = -1;
 }
 
 static void
@@ -1113,6 +1468,46 @@ lrg_wound_component_world_exited (LrgComponent *component,
 		_lrg_wound_world_leave (self->world, self);
 	self->world = NULL;
 	self->home = NULL;
+}
+
+/* The drops of a save, onto the skin they ran on. */
+static void
+put_back (LrgWoundComponent *self,
+          const gfloat      *pose,
+          guint              n)
+{
+	const gfloat *m = lrg_entity3d_peek_world_matrix (lrg_component_get_entity (LRG_COMPONENT (self)));
+	guint         i;
+	guint         r;
+
+	for (i = 0; i < self->waiting->len; i++)
+	{
+		const Waiting *drop = &g_array_index (self->waiting, Waiting, i);
+		Skin          *skin = drop->skin < self->skins->len ? g_ptr_array_index (self->skins, drop->skin) : NULL;
+		const gboolean fresh = skin != NULL && skin->drops == NULL;
+		gfloat         at[3];
+		gfloat         way[3];
+
+		if (skin == NULL || !start_drops (self, skin))
+		{
+			self->unseen += drop->volume * DENSITY;
+			continue;
+		}
+		if (fresh)
+		{
+			pose_drops (self, skin);
+			lrg_surface_drops_jump (skin->drops);
+			lrg_surface_drops_advance (skin->drops, 1e-4);
+		}
+		for (r = 0; r < 3; r++)
+		{
+			at[r] = m[r] * drop->at[0] + m[4 + r] * drop->at[1] + m[8 + r] * drop->at[2] + m[12 + r];
+			way[r] = m[r] * drop->way[0] + m[4 + r] * drop->way[1] + m[8 + r] * drop->way[2];
+		}
+		if (!lrg_surface_drops_add (skin->drops, at, 0.15f, drop->volume, way, 0.0f))
+			self->unseen += drop->volume * DENSITY;
+	}
+	g_array_set_size (self->waiting, 0);
 }
 
 static void
@@ -1145,8 +1540,11 @@ lrg_wound_component_late_update (LrgComponent *component,
 	}
 	(void) get_anatomy (self);
 	(void) get_outfit (self);
-	if (get_look (self) != NULL)
-		pose = make_pose (self, &n);
+	pose = make_pose (self, &n);
+	/* a person whose body is still being made */
+	if (pose == NULL)
+		return;
+	put_back (self, pose, n);
 	{
 		/* a long step in parts: what comes out has to be able to spread */
 		const guint parts = (guint) CLAMP (ceil (dt / 1.0), 1.0, 30.0);
@@ -1158,8 +1556,9 @@ lrg_wound_component_late_update (LrgComponent *component,
 			soak_on (self, dt / parts, pose, n);
 		}
 	}
-	if (get_look (self) != NULL)
-		smear_on (self, delta, pose, n);
+	smear_on (self, delta, pose, n);
+	use_hands (self, delta, pose, n);
+	sink_down (self, delta);
 }
 
 static void
@@ -1183,15 +1582,17 @@ draw_drops (const LrgRenderItem *item,
 static guint
 hit_after (LrgWoundComponent *self)
 {
-	g_autoptr(GPtrArray) all = lrg_world3d_get_components_of_type (self->home, LRG_TYPE_WOUND_COMPONENT);
-	guint                n = 0;
-	guint                i;
+	gpointer const *users;
+	guint           n_users = 0;
+	guint           n = 0;
+	guint           i;
 
-	for (i = 0; i < all->len; i++)
+	users = _lrg_wound_world_get_users (self->world, &n_users);
+	for (i = 0; i < n_users; i++)
 	{
-		const LrgWoundComponent *other = g_ptr_array_index (all, i);
+		const LrgWoundComponent *other = LRG_IS_WOUND_COMPONENT (users[i]) ? users[i] : NULL;
 
-		n += other != self && other->mouths->len > 0 && other->clock - other->hit_at < self->clock - self->hit_at;
+		n += other != NULL && other != self && other->mouths->len > 0 && other->clock - other->hit_at < self->clock - self->hit_at;
 	}
 	return n;
 }
@@ -1209,6 +1610,24 @@ lrg_wound_component_collect_render (LrgComponent  *component,
 		return;
 	if (_lrg_wound_world_is_led_by (self->world, self))
 		_lrg_wound_world_collect (self->world, component, list);
+	if (_lrg_wound_world_is_weightless (self->world) && self->anatomy != NULL && self->mouths->len > 0)
+	{
+		guint              n = 0;
+		g_autofree gfloat *pose = NULL;
+
+		(void) get_person (self);
+		pose = make_pose (self, &n);
+		for (i = 0; pose != NULL && i < self->mouths->len; i++)
+		{
+			const Mouth *mouth = &g_array_index (self->mouths, Mouth, i);
+			gfloat       at[3];
+			gfloat       out[3];
+
+			to_world (pose, n, mouth->gather.bone, mouth->gather.at, FALSE, at);
+			to_world (pose, n, mouth->gather.bone, mouth->normal, TRUE, out);
+			_lrg_wound_world_collect_dome (self->world, at, out, mouth->gather.mass, component, list);
+		}
+	}
 	if (get_person (self) == NULL || get_look (self) == NULL)
 		return;
 	side = 0;
@@ -1271,6 +1690,12 @@ lrg_wound_component_get_property (GObject    *object,
 	case PROP_FLINCH:
 		g_value_set_float (value, self->flinch);
 		break;
+	case PROP_MASS:
+		g_value_set_float (value, self->body_mass);
+		break;
+	case PROP_FALLS:
+		g_value_set_boolean (value, self->falls);
+		break;
 	default:
 		g_object_get_property (G_OBJECT (self->own), pspec->name, value);
 		break;
@@ -1301,6 +1726,13 @@ lrg_wound_component_set_property (GObject      *object,
 	case PROP_FLINCH:
 		self->flinch = g_value_get_float (value);
 		break;
+	case PROP_MASS:
+		self->body_mass = g_value_get_float (value);
+		break;
+	case PROP_FALLS:
+		self->falls = g_value_get_boolean (value);
+		self->strength = 1.0f;
+		break;
 	default:
 		g_object_set_property (G_OBJECT (self->own), pspec->name, value);
 		break;
@@ -1318,6 +1750,7 @@ lrg_wound_component_finalize (GObject *object)
 	g_array_unref (self->garments);
 	g_ptr_array_unref (self->skins);
 	g_array_unref (self->mouths);
+	g_array_unref (self->waiting);
 	g_clear_object (&self->own);
 	g_clear_object (&self->rules);
 	g_clear_object (&self->anatomy);
@@ -1371,6 +1804,25 @@ lrg_wound_component_class_init (LrgWoundComponentClass *klass)
 	 */
 	g_object_class_install_property (object_class, PROP_FLINCH, g_param_spec_float ("flinch", NULL, "How much the body gives way at a hit", 0.0f, 10.0f, 1.0f, rw));
 	/**
+	 * LrgWoundComponent:body-mass:
+	 *
+	 * Kilograms; 7 % of them are blood.  0: as the anatomy has it, for somebody larger or
+	 * smaller by the cube of their size.
+	 *
+	 * Since: 0.36
+	 */
+	g_object_class_install_property (object_class, PROP_MASS, g_param_spec_float ("body-mass", NULL, "Kilograms; 0: as the anatomy has it", 0.0f, 1e5f, 0.0f, rw));
+	/**
+	 * LrgWoundComponent:falls:
+	 *
+	 * Whether somebody who has lost much blood sinks down: by lrg_bleeding_get_strength(),
+	 * with #LrgPersonComponent:strength of the person beside it.  Setting it begins with all
+	 * of the strength.
+	 *
+	 * Since: 0.36
+	 */
+	g_object_class_install_property (object_class, PROP_FALLS, g_param_spec_boolean ("falls", NULL, "Who has lost much blood sinks down", FALSE, rw));
+	/**
 	 * LrgWoundComponent::hit:
 	 * @self: an #LrgWoundComponent
 	 * @track: the way of the bullet
@@ -1395,10 +1847,13 @@ lrg_wound_component_init (LrgWoundComponent *self)
 	self->skins = g_ptr_array_new_with_free_func (skin_free);
 	self->mouths = g_array_new (FALSE, TRUE, sizeof (Mouth));
 	self->flinch = 1.0f;
+	self->strength = 1.0f;
+	self->waiting = g_array_new (FALSE, FALSE, sizeof (Waiting));
+	self->hands[0].wound = self->hands[1].wound = -1;
 	self->seed = 20261225u;
 	for (i = 0; i < 2; i++)
 		self->soles[i].bone = -2;
-	for (i = 0; i < 3; i++)
+	for (i = 0; i < N_BODY; i++)
 		self->body[i].bone = -2;
 }
 
@@ -1406,6 +1861,24 @@ LrgWoundComponent *
 lrg_wound_component_new (void)
 {
 	return g_object_new (LRG_TYPE_WOUND_COMPONENT, NULL);
+}
+
+void
+lrg_wound_component_wet (LrgWoundComponent *self,
+                         guint              garment,
+                         gdouble            share)
+{
+	WoundCloth *cloth;
+
+	g_return_if_fail (LRG_IS_WOUND_COMPONENT (self));
+
+	(void) get_rules (self);
+	(void) get_person (self);
+	if (!isfinite (share) || !_lrg_wound_settings_wounds (self->rules) || garment >= lrg_outfit_get_n (get_outfit (self)))
+		return;
+	cloth = get_cloth (self, garment);
+	if (cloth != NULL)
+		_lrg_wound_cloth_wet (cloth, CLAMP (share, 0.0, 1.0) * _lrg_wound_cloth_get_hold (cloth) - _lrg_wound_cloth_get_damp (cloth));
 }
 
 LrgBleeding *
@@ -1504,6 +1977,10 @@ lrg_wound_component_get_ledger (LrgWoundComponent *self,
 	}
 	for (i = 0; i < self->mouths->len; i++)
 		ledger->skin += g_array_index (self->mouths, Mouth, i).gather.mass;
+	for (i = 0; i < 2; i++)
+		ledger->skin += self->hands[i].on_it;
+	for (i = 0; i < self->waiting->len; i++)
+		ledger->skin += g_array_index (self->waiting, Waiting, i).volume * DENSITY;
 	if (self->world != NULL)
 	{
 		gdouble air;
@@ -1524,11 +2001,50 @@ lrg_wound_component_get_ledger (LrgWoundComponent *self,
  * Saves
  * ========================================================================== */
 
+/* The running drops of a skin; what is a film or falls off it goes along with them. */
+static void
+save_drops (LrgWoundComponent *self,
+            const Skin        *skin,
+            GVariantBuilder   *out)
+{
+	const gfloat         *m = lrg_entity3d_peek_world_matrix (lrg_component_get_entity (LRG_COMPONENT (self)));
+	LrgSurfaceDropsTotals t;
+	const LrgSurfaceDrop *drops;
+	gdouble               by;
+	guint                 n = 0;
+	guint                 i;
+	guint                 k;
+
+	if (skin->drops == NULL)
+		return;
+	lrg_surface_drops_get_totals (skin->drops, &t);
+	drops = lrg_surface_drops_get_drops (skin->drops, &n);
+	by = t.drops > 0.0 ? (t.drops + t.film + t.falling) / t.drops : 0.0;
+	for (i = 0; i < n; i++)
+	{
+		gdouble at[3];
+		gdouble way[3];
+
+		for (k = 0; k < 3; k++)
+		{
+			const gfloat *axis = m + 4 * k;
+			const gfloat  square = MAX (axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2], 1e-12f);
+
+			at[k] = (axis[0] * (drops[i].position[0] - m[12]) + axis[1] * (drops[i].position[1] - m[13]) + axis[2] * (drops[i].position[2] - m[14])) / square;
+			way[k] = (axis[0] * drops[i].velocity[0] + axis[1] * drops[i].velocity[1] + axis[2] * drops[i].velocity[2]) / square;
+		}
+		g_variant_builder_add (out, SAVE_DROP, at[0], at[1], at[2], way[0], way[1], way[2], drops[i].volume * by);
+	}
+}
+
 GBytes *
 lrg_wound_component_save (LrgWoundComponent *self)
 {
 	g_autoptr(GBytes)   blood = NULL;
 	g_autoptr(GVariant) all = NULL;
+	GVariantBuilder     carried;
+	GVariantBuilder     mouths;
+	GVariantBuilder     hems;
 	GVariantBuilder     clothes;
 	GVariantBuilder     skins;
 	gconstpointer       data;
@@ -1539,15 +2055,60 @@ lrg_wound_component_save (LrgWoundComponent *self)
 
 	blood = lrg_bleeding_save (self->bleeding);
 	data = g_bytes_get_data (blood, &n);
-	g_variant_builder_init (&clothes, G_VARIANT_TYPE ("a(u(ydayay))"));
+	g_variant_builder_init (&carried, G_VARIANT_TYPE ("ad"));
+	for (i = 0; i < 2; i++)
+		g_variant_builder_add (&carried, "d", self->soles[i].carried);
+	for (i = 0; i < N_BODY; i++)
+		g_variant_builder_add (&carried, "d", self->body[i].carried);
+	for (i = 0; i < 2; i++)
+		g_variant_builder_add (&carried, "d", self->hands[i].on_it);
+	g_variant_builder_init (&mouths, G_VARIANT_TYPE ("a(dd(ddd)u)"));
+	for (i = 0; i < self->mouths->len; i++)
+	{
+		const Mouth *m = &g_array_index (self->mouths, Mouth, i);
+
+		g_variant_builder_add (&mouths, "(dd(ddd)u)", m->gather.mass, m->came, (gdouble) m->gather.at[0], (gdouble) m->gather.at[1], (gdouble) m->gather.at[2],
+		                       m->turn);
+	}
+	g_variant_builder_init (&hems, G_VARIANT_TYPE ("a(ud(ddd)i)"));
+	g_variant_builder_init (&clothes, G_VARIANT_TYPE ("a(u" SAVE_CLOTH ")"));
 	for (i = 0; i < self->garments->len; i++)
-		if (g_array_index (self->garments, Garment, i).cloth != NULL)
-			g_variant_builder_add (&clothes, "(u@(ydayay))", i, _lrg_wound_cloth_save (g_array_index (self->garments, Garment, i).cloth));
-	g_variant_builder_init (&skins, G_VARIANT_TYPE ("a(u(ydayay))"));
+	{
+		const Garment *g = &g_array_index (self->garments, Garment, i);
+
+		if (g->cloth == NULL)
+			continue;
+		g_variant_builder_add (&clothes, "(u@" SAVE_CLOTH ")", i, _lrg_wound_cloth_save (g->cloth));
+		g_variant_builder_add (&hems, "(ud(ddd)i)", i, g->hem.mass, (gdouble) g->hem.at[0], (gdouble) g->hem.at[1], (gdouble) g->hem.at[2], g->hem.bone);
+	}
+	g_variant_builder_init (&skins, G_VARIANT_TYPE ("a(udd" SAVE_CLOTH "a" SAVE_DROP ")"));
 	for (i = 0; i < self->skins->len; i++)
-		g_variant_builder_add (&skins, "(u@(ydayay))", i, _lrg_wound_cloth_save (((Skin *) g_ptr_array_index (self->skins, i))->stain));
-	all = g_variant_ref_sink (g_variant_new ("(y@aya(u(ydayay))a(u(ydayay)))", (guchar) 1, g_variant_new_fixed_array (G_VARIANT_TYPE_BYTE, data, n, 1), &clothes, &skins));
+	{
+		const Skin     *skin = g_ptr_array_index (self->skins, i);
+		GVariantBuilder drops;
+
+		g_variant_builder_init (&drops, G_VARIANT_TYPE ("a" SAVE_DROP));
+		save_drops (self, skin, &drops);
+		g_variant_builder_add (&skins, "(udd@" SAVE_CLOTH "a" SAVE_DROP ")", i, skin->given, skin->idle, _lrg_wound_cloth_save (skin->stain), &drops);
+	}
+	all = g_variant_ref_sink (g_variant_new ("(y@ayddduada(dd(ddd)u)a(ud(ddd)i)a(u" SAVE_CLOTH ")a(udd" SAVE_CLOTH "a" SAVE_DROP "))", (guchar) 1,
+	                                         g_variant_new_fixed_array (G_VARIANT_TYPE_BYTE, data, n, 1), self->clock, self->hit_at, self->unseen,
+	                                         self->seed, &carried, &mouths, &hems, &clothes, &skins));
 	return g_variant_get_data_as_bytes (all);
+}
+
+/* Numbers of a save: whether each is one that can be. */
+static gboolean
+all_sane (const gdouble *v,
+          guint          n,
+          gdouble        most)
+{
+	guint i;
+
+	for (i = 0; i < n; i++)
+		if (!isfinite (v[i]) || fabs (v[i]) > most)
+			return FALSE;
+	return TRUE;
 }
 
 gboolean
@@ -1557,12 +2118,24 @@ lrg_wound_component_load (LrgWoundComponent  *self,
 {
 	g_autoptr(GVariant)     all = NULL;
 	g_autoptr(GVariant)     blood = NULL;
+	g_autoptr(GVariantIter) carried = NULL;
+	g_autoptr(GVariantIter) mouths = NULL;
+	g_autoptr(GVariantIter) hems = NULL;
 	g_autoptr(GVariantIter) clothes = NULL;
 	g_autoptr(GVariantIter) skins = NULL;
 	g_autoptr(GBytes)       inner = NULL;
 	GVariant               *one;
+	GVariantIter           *drops;
+	gdouble                 v[7];
+	gdouble                 clock = 0.0;
+	gdouble                 hit_at = 0.0;
+	gdouble                 unseen = 0.0;
+	guint32                 seed = 0;
+	guint32                 turn = 0;
+	gint                    bone = -1;
 	guchar                  version = 0;
 	guint                   i;
+	guint                   k;
 	gboolean                good;
 
 	g_return_val_if_fail (LRG_IS_WOUND_COMPONENT (self) && bytes != NULL, FALSE);
@@ -1571,10 +2144,11 @@ lrg_wound_component_load (LrgWoundComponent  *self,
 	good = g_variant_is_normal_form (all);
 	if (good)
 	{
-		g_variant_get (all, "(y@aya(u(ydayay))a(u(ydayay)))", &version, &blood, &clothes, &skins);
+		g_variant_get (all, "(y@ayddduada(dd(ddd)u)a(ud(ddd)i)a(u" SAVE_CLOTH ")a(udd" SAVE_CLOTH "a" SAVE_DROP "))", &version, &blood, &clock, &hit_at, &unseen, &seed,
+		               &carried, &mouths, &hems, &clothes, &skins);
 		inner = g_variant_get_data_as_bytes (blood);
 	}
-	if (!good || version != 1)
+	if (!good || version != 1 || !isfinite (clock) || !isfinite (hit_at) || !isfinite (unseen) || unseen < 0.0)
 	{
 		g_set_error_literal (error, LRG_ANATOMY_ERROR, LRG_ANATOMY_ERROR_PARSE, "these are no wounds");
 		return FALSE;
@@ -1584,9 +2158,23 @@ lrg_wound_component_load (LrgWoundComponent  *self,
 	(void) get_rules (self);
 	(void) get_person (self);
 	clear_all (self);
-	g_clear_object (&self->outfit);
 	(void) get_anatomy (self);
-	(void) get_outfit (self);
+	g_array_set_size (self->garments, 0);
+	g_array_set_size (self->garments, lrg_outfit_get_n (get_outfit (self)));
+	self->clock = clock;
+	self->hit_at = hit_at;
+	self->unseen = unseen;
+	self->seed = seed;
+	for (i = 0; g_variant_iter_next (carried, "d", &v[0]); i++)
+	{
+		v[0] = isfinite (v[0]) ? CLAMP (v[0], 0.0, 10.0) : 0.0;
+		if (i < 2)
+			self->soles[i].carried = v[0];
+		else if (i < 2 + N_BODY)
+			self->body[i - 2].carried = v[0];
+		else if (i < 4 + N_BODY)
+			self->hands[i - 2 - N_BODY].on_it = v[0];
+	}
 	for (i = 0; i < lrg_bleeding_get_n_wounds (self->bleeding); i++)
 	{
 		const LrgWoundTrack *track = lrg_bleeding_get_track (self->bleeding, i);
@@ -1595,7 +2183,19 @@ lrg_wound_component_load (LrgWoundComponent  *self,
 		if (track->hole_out > 0.0)
 			add_mouth (self, track, i, TRUE);
 	}
-	while (g_variant_iter_next (clothes, "(u@(ydayay))", &i, &one))
+	for (i = 0; g_variant_iter_next (mouths, "(dd(ddd)u)", &v[0], &v[1], &v[2], &v[3], &v[4], &turn); i++)
+	{
+		Mouth *m = i < self->mouths->len ? &g_array_index (self->mouths, Mouth, i) : NULL;
+
+		if (m == NULL || !all_sane (v, 5, 1e4) || v[0] < 0.0 || v[1] < 0.0)
+			continue;
+		m->gather.mass = v[0];
+		m->came = v[1];
+		for (k = 0; k < 3; k++)
+			m->gather.at[k] = (gfloat) v[2 + k];
+		m->turn = turn;
+	}
+	while (g_variant_iter_next (clothes, "(u@" SAVE_CLOTH ")", &i, &one))
 	{
 		WoundCloth *cloth = i < self->garments->len ? get_cloth (self, i) : NULL;
 
@@ -1604,11 +2204,42 @@ lrg_wound_component_load (LrgWoundComponent  *self,
 			g_warning ("wound3d: the stains of %s could not be read", lrg_outfit_get_name (self->outfit, i));
 		g_variant_unref (one);
 	}
-	find_skins (self);
-	while (g_variant_iter_next (skins, "(u@(ydayay))", &i, &one))
+	while (g_variant_iter_next (hems, "(ud(ddd)i)", &i, &v[0], &v[1], &v[2], &v[3], &bone))
 	{
-		if (i < self->skins->len)
-			(void) _lrg_wound_cloth_load (((Skin *) g_ptr_array_index (self->skins, i))->stain, one);
+		Garment *g = i < self->garments->len ? &g_array_index (self->garments, Garment, i) : NULL;
+
+		if (g == NULL || g->cloth == NULL || !all_sane (v, 4, 1e4) || v[0] < 0.0)
+			continue;
+		g->hem.mass = v[0];
+		for (k = 0; k < 3; k++)
+			g->hem.at[k] = (gfloat) v[1 + k];
+		g->hem.bone = bone;
+	}
+	find_skins (self);
+	while (g_variant_iter_next (skins, "(udd@" SAVE_CLOTH "a" SAVE_DROP ")", &i, &v[0], &v[1], &one, &drops))
+	{
+		Skin   *skin = i < self->skins->len ? g_ptr_array_index (self->skins, i) : NULL;
+		Waiting drop;
+
+		if (skin != NULL && all_sane (v, 2, 1e9))
+		{
+			(void) _lrg_wound_cloth_load (skin->stain, one);
+			skin->given = MAX (v[0], 0.0);
+			skin->idle = MAX (v[1], 0.0);
+		}
+		while (g_variant_iter_next (drops, SAVE_DROP, &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6]))
+			if (all_sane (v, 7, 1e4) && v[6] > 0.0 && v[6] < 0.01 && self->waiting->len < 4096)
+			{
+				drop.skin = i;
+				for (k = 0; k < 3; k++)
+				{
+					drop.at[k] = (gfloat) v[k];
+					drop.way[k] = (gfloat) v[3 + k];
+				}
+				drop.volume = (gfloat) v[6];
+				g_array_append_val (self->waiting, drop);
+			}
+		g_variant_iter_free (drops);
 		g_variant_unref (one);
 	}
 	return TRUE;

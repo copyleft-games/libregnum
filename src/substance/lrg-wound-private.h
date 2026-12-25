@@ -10,6 +10,7 @@
 #pragma once
 
 #include "lrg-anatomy.h"
+#include "lrg-bleeding.h"
 
 G_BEGIN_DECLS
 
@@ -25,6 +26,36 @@ gboolean  _lrg_wound_track_from_variant (LrgWoundTrack       *track,
 G_GNUC_INTERNAL
 gint      _lrg_anatomy_find_bone        (LrgAnatomy          *self,
                                          const gfloat        *rest);
+
+/* The region a place at the skin belongs to; NULL for nobody's. */
+G_GNUC_INTERNAL
+const gchar *_lrg_anatomy_find_region   (LrgAnatomy          *self,
+                                         const gfloat        *rest);
+
+/* A ball round all of the body, as @palette has it; one matrix with @n_bones 0 is for all. */
+G_GNUC_INTERNAL
+void      _lrg_anatomy_get_ball         (LrgAnatomy          *self,
+                                         const gfloat        *palette,
+                                         guint                n_bones,
+                                         gfloat              *middle,
+                                         gfloat              *radius);
+
+/* lrg_anatomy_shoot() of a bullet that meets something else after @within metres. */
+G_GNUC_INTERNAL
+GArray   *_lrg_anatomy_shoot_within     (LrgAnatomy          *self,
+                                         LrgOutfit           *outfit,
+                                         LrgWoundSettings    *settings,
+                                         const gfloat        *palette,
+                                         guint                n_bones,
+                                         const gfloat        *from,
+                                         const gfloat        *direction,
+                                         gdouble              within,
+                                         const LrgLoad       *load);
+
+/* How much blood somebody of @mass kg has; what is lost stays lost, by its share. */
+G_GNUC_INTERNAL
+void      _lrg_bleeding_set_mass        (LrgBleeding         *self,
+                                         gdouble              mass);
 
 /* Which way is out of the body next to a place of it. */
 G_GNUC_INTERNAL

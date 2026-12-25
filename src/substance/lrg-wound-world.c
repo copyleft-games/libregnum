@@ -14,10 +14,14 @@
 
 #include "../graphics/lrg-hash-noise-private.h"
 #include "../graphics/lrg-material.h"
+#include "../person/lrg-person-component.h"
 #include "../physics/lrg-dynamics.h"
+#include "../physics/lrg-physics-layers.h"
 #include "../scene/lrg-mesh-data.h"
 #include "../world3d/lrg-entity3d.h"
 #include "lrg-anatomy.h"
+#include "lrg-condition-component.h"
+#include "lrg-condition-private.h"
 #include "lrg-layers.h"
 #include "lrg-weight-component.h"
 #include "lrg-wound-component.h"
@@ -31,7 +35,10 @@
 #define MOST_FLOORS (64u)
 #define MOST_DUST   (64u)
 #define FALLS_FOR   (6.0f)       /* s until a drop that meets nothing is gone */
-#define SAVE_FORMAT "(ya((ddd)(ddd)say))"
+#define FLOATS_FOR  (600.0f)     /* the same without weight */
+#define LOOKS_AGAIN (1.0)        /* s between two looks at the weather */
+#define SAVE_DROP   "((ddd)(ddd)dd)"
+#define SAVE_FORMAT "(yda((ddd)(ddd)say)a" SAVE_DROP ")"
 
 typedef struct
 {
@@ -84,6 +91,13 @@ struct _WoundWorld
 	GArray           *dust;
 	GPtrArray        *floors;
 	gdouble           gone;       /* kg */
+
+	gfloat            gravity[3];
+	gdouble           drying;     /* kg/(m2 s) */
+	gdouble           rain;       /* m/s */
+	gdouble           looked;     /* s of our clock when the weather was asked */
+	gdouble           clock;
+	gdouble           rained;     /* m that the floors have not been told of */
 
 	WoundLandedFunc   landed;
 	gpointer          landed_data;
@@ -144,10 +158,117 @@ world_free (gpointer data)
 	g_free (self);
 }
 
+/* The body somebody has in physics, upright or fallen, is no floor. */
+static gboolean
+is_somebodys (WoundWorld  *self,
+              guint        body,
+              LrgEntity3D *entity)
+{
+	guint i;
+
+	if (entity != NULL)
+		return lrg_entity3d_get_component (entity, LRG_TYPE_WOUND_COMPONENT) != NULL;
+	for (i = 0; i < self->users->len; i++)
+	{
+		LrgComponent *user = g_ptr_array_index (self->users, i);
+		LrgEntity3D  *who = LRG_IS_WOUND_COMPONENT (user) ? lrg_component_get_entity (user) : NULL;
+		LrgComponent *person = who != NULL ? lrg_entity3d_get_component (who, LRG_TYPE_PERSON_COMPONENT) : NULL;
+		LrgRagdoll   *fallen = person != NULL ? lrg_person_component_get_ragdoll (LRG_PERSON_COMPONENT (person)) : NULL;
+		guint         k;
+
+		for (k = 0; fallen != NULL && k < lrg_ragdoll_get_part_count (fallen); k++)
+			if (lrg_ragdoll_get_body (fallen, k) == body)
+				return TRUE;
+	}
+	return FALSE;
+}
+
 WoundWorld *
 _lrg_wound_world_peek (LrgWorld3D *world)
 {
 	return g_object_get_data (G_OBJECT (world), "lrg-wound-world");
+}
+
+/* What the level says of its weight and its weather. */
+static void
+look_at_world (WoundWorld *self)
+{
+	const LrgPhysicsSettings *physics = lrg_world3d_get_physics_settings (self->world);
+	g_autoptr(GPtrArray)      said = NULL;
+	LrgConditionWeather       weather;
+	gdouble                   drying = 2.9e-5;      /* 22 degrees, half as damp as it can be, a still room */
+	guint                     i;
+
+	self->gravity[0] = physics != NULL ? physics->gravity[0] : 0.0f;
+	self->gravity[1] = physics != NULL ? physics->gravity[1] : -9.81f;
+	self->gravity[2] = physics != NULL ? physics->gravity[2] : 0.0f;
+	if (self->clock - self->looked < LOOKS_AGAIN)
+		return;
+	self->looked = self->clock;
+	self->rain = 0.0;
+	said = lrg_world3d_get_components_of_type (self->world, LRG_TYPE_CONDITION_WORLD_COMPONENT);
+	if (said->len > 0)
+	{
+		gdouble warm = 0.0;
+		gdouble rain = 0.0;
+
+		lrg_condition_weather_init (&weather);
+		g_object_get (g_ptr_array_index (said, 0), "temperature", &warm, "humidity", &weather.humidity, "wind", &weather.wind, "rain", &rain, NULL);
+		weather.temperature = warm + 273.15;
+		self->rain = MAX (rain, 0.0) / 3.6e6;
+		drying = _lrg_condition_drying_of (&weather, 0.3);
+	}
+	if (drying != self->drying)
+	{
+		self->drying = drying;
+		for (i = 0; i < self->floors->len; i++)
+			lrg_blood_floor_set_air (((Floor *) g_ptr_array_index (self->floors, i))->floor, drying, 1.0);
+	}
+}
+
+const gfloat *
+_lrg_wound_world_get_gravity (WoundWorld *self)
+{
+	return self->gravity;
+}
+
+gboolean
+_lrg_wound_world_is_weightless (WoundWorld *self)
+{
+	const gfloat *g = self->gravity;
+
+	return g[0] * g[0] + g[1] * g[1] + g[2] * g[2] < 0.09f;
+}
+
+gdouble
+_lrg_wound_world_get_drying (WoundWorld *self)
+{
+	return self->drying;
+}
+
+gdouble
+_lrg_wound_world_get_rain (WoundWorld *self)
+{
+	return self->rain;
+}
+
+gboolean
+_lrg_wound_world_is_sheltered (WoundWorld   *self,
+                               const gfloat *at)
+{
+	LrgDynamicsWorld *physics = lrg_world3d_get_physics (self->world);
+	const gfloat      way[3] = { 0.0f, 40.0f, 0.0f };
+	guint             i;
+	g_autoptr(GArray) hits = physics != NULL ? lrg_dynamics_world_raycast_all (physics, at, way, 1.0f, G_MAXUINT32, G_MAXUINT) : NULL;
+
+	for (i = 0; hits != NULL && i < hits->len; i++)
+	{
+		LrgEntity3D *entity = lrg_world3d_find_body_entity (self->world, g_array_index (hits, LrgRayHit, i).body);
+
+		if (!is_somebodys (self, g_array_index (hits, LrgRayHit, i).body, entity))
+			return TRUE;
+	}
+	return FALSE;
 }
 
 WoundWorld *
@@ -165,6 +286,8 @@ _lrg_wound_world_join (LrgWorld3D *world,
 		self->falling = g_array_new (FALSE, FALSE, sizeof (Falling));
 		self->dust = g_array_new (FALSE, FALSE, sizeof (Dust));
 		self->ground = g_strdup ("concrete");
+		self->looked = -1e9;
+		look_at_world (self);
 		g_object_set_data_full (G_OBJECT (world), "lrg-wound-world", self, world_free);
 	}
 	if (!g_ptr_array_find (self->users, user, NULL))
@@ -233,6 +356,14 @@ _lrg_wound_world_get_tiles (WoundWorld *self,
 		return TILES_A_TIME / cloths;
 	/* more of them than tiles: by turns */
 	return (self->frame + who) % (cloths / TILES_A_TIME + 1) == 0 ? 1 : 0;
+}
+
+gpointer const *
+_lrg_wound_world_get_users (WoundWorld *self,
+                            guint      *out_n)
+{
+	*out_n = self->users->len;
+	return (gpointer const *) self->users->pdata;
 }
 
 guint
@@ -318,6 +449,7 @@ floor_at (WoundWorld   *self,
 	floor->views = g_ptr_array_new_with_free_func (view_free);
 	lrg_blood_floor_set_settings (floor->floor, self->settings);
 	(void) lrg_blood_floor_set_material (floor->floor, material);
+	lrg_blood_floor_set_air (floor->floor, self->drying, 1.0);
 	if (normal[1] > 0.9f && (self->joints[0] > 0.0f || self->joints[1] > 0.0f) && strcmp (material, self->ground) == 0)
 		lrg_blood_floor_set_joints (floor->floor, self->joints, self->joint_width, 2e-3);
 	g_ptr_array_add (self->floors, floor);
@@ -353,7 +485,7 @@ _lrg_wound_world_land (WoundWorld     *self,
 			const LrgRayHit *hit = &g_array_index (hits, LrgRayHit, i);
 			LrgEntity3D     *entity = lrg_world3d_find_body_entity (self->world, hit->body);
 
-			if (entity != NULL && lrg_entity3d_get_component (entity, LRG_TYPE_WOUND_COMPONENT) != NULL)
+			if (is_somebodys (self, hit->body, entity))
 				continue;
 			for (k = 0; k < 3; k++)
 				at[k] = from[k] + hit->fraction * way[k];
@@ -440,6 +572,36 @@ _lrg_wound_world_add_dust (WoundWorld   *self,
 	}
 }
 
+static void
+rain_on (WoundWorld *self,
+         Floor      *floor,
+         gdouble     depth)
+{
+	const gfloat half = 0.5f * (gfloat) LRG_BLOOD_TILE;
+	const guint  n = lrg_blood_floor_get_n_tiles (floor->floor);
+	guint        i;
+	guint        k;
+
+	/* how much of it falls on a wall is a matter of the wind: a tenth */
+	depth *= MAX (floor->normal[1], 0.1f);
+	for (i = 0; i < n; i++)
+	{
+		gfloat at[3];
+		gfloat along[3];
+		gfloat across[3];
+
+		if (!lrg_blood_floor_get_tile (floor->floor, i, at, along, NULL))
+			break;
+		across[0] = along[1] * floor->normal[2] - along[2] * floor->normal[1];
+		across[1] = along[2] * floor->normal[0] - along[0] * floor->normal[2];
+		across[2] = along[0] * floor->normal[1] - along[1] * floor->normal[0];
+		for (k = 0; k < 3; k++)
+			at[k] += half * (along[k] + across[k]) + 0.03f * floor->normal[k];
+		if (!_lrg_wound_world_is_sheltered (self, at))
+			lrg_blood_floor_rain (floor->floor, at, half, depth);
+	}
+}
+
 void
 _lrg_wound_world_advance (WoundWorld *self,
                           gdouble     dt,
@@ -451,9 +613,12 @@ _lrg_wound_world_advance (WoundWorld *self,
 	if (!(dt > 0.0))
 		return;
 	self->frame++;
+	self->clock += real_dt;
+	look_at_world (self);
 	for (i = self->falling->len; i-- > 0;)
 	{
 		Falling *f = &g_array_index (self->falling, Falling, i);
+		const gfloat lasts = _lrg_wound_world_is_weightless (self) ? FLOATS_FOR : FALLS_FOR;
 		gdouble  left = MIN (dt, FALLS_FOR);
 		gboolean done = FALSE;
 
@@ -462,12 +627,12 @@ _lrg_wound_world_advance (WoundWorld *self,
 			const gdouble step = MIN (left, 1.0 / 60.0);
 			LrgBloodDrop  next = f->drop;
 
-			lrg_blood_drop_advance (&next, NULL, step);
+			lrg_blood_drop_advance (&next, self->gravity, step);
 			done = _lrg_wound_world_land (self, f->drop.position, next.position, next.velocity, f->drop.volume, NULL, NULL);
 			f->drop = next;
 			f->age += (gfloat) step;
 			left -= step;
-			if (!done && f->age > FALLS_FOR)
+			if (!done && f->age > lasts)
 			{
 				self->gone += f->drop.volume * DENSITY;
 				done = TRUE;
@@ -493,6 +658,14 @@ _lrg_wound_world_advance (WoundWorld *self,
 	}
 	for (i = 0; i < self->floors->len; i++)
 		lrg_blood_floor_advance (((Floor *) g_ptr_array_index (self->floors, i))->floor, dt);
+	/* rain comes to them now and then, a tile at a time as far as no roof is over it */
+	self->rained += self->rain * dt;
+	if (self->rained > 2e-5)
+	{
+		for (i = 0; i < self->floors->len; i++)
+			rain_on (self, g_ptr_array_index (self->floors, i), self->rained);
+		self->rained = 0.0;
+	}
 }
 
 void
@@ -769,6 +942,50 @@ make_puff (void)
 	}
 }
 
+static void
+make_drop_look (WoundWorld *self)
+{
+	static const gfloat dark[3] = { 0.02f, 0.02f, 0.02f };
+	gfloat             *rgb = self->drop_color;
+	guint               k;
+
+	self->drop_look = lrg_material_new ();
+	/* a drop is some millimetres thick */
+	lrg_blood_get_color (self->settings, 0.6, 1.0, 0.0, dark, rgb);
+	for (k = 0; k < 3; k++)
+		rgb[k] = rgb[k] <= 0.0031308f ? 12.92f * rgb[k] : 1.055f * powf (rgb[k], 1.0f / 2.4f) - 0.055f;
+	/* a plain shape has the colour of its item, times that of the material */
+	lrg_material_set_base_color (self->drop_look, 1.0f, 1.0f, 1.0f, 1.0f);
+	lrg_material_set_metallic (self->drop_look, 0.0f);
+	/* smoother it would be, but the sun in a ball of three pixels is a white dot */
+	lrg_material_set_roughness (self->drop_look, 0.60f);
+}
+
+void
+_lrg_wound_world_collect_dome (WoundWorld    *self,
+                               const gfloat  *at,
+                               const gfloat  *normal,
+                               gdouble        mass,
+                               LrgComponent  *component,
+                               LrgRenderList *list)
+{
+	Falling still;
+	gfloat  r;
+	guint   k;
+
+	if (!IsWindowReady () || !(mass > 2e-6))
+		return;
+	if (self->drop_look == NULL)
+		make_drop_look (self);
+	memset (&still, 0, sizeof still);
+	still.drop.volume = (gfloat) (mass / DENSITY);
+	r = 0.5f * cbrtf (6.0f * still.drop.volume / (gfloat) G_PI);
+	/* most of a ball stands out of the wound */
+	for (k = 0; k < 3; k++)
+		still.drop.position[k] = at[k] + 0.55f * r * normal[k];
+	collect_drop (self, &still, component, list);
+}
+
 void
 _lrg_wound_world_collect (WoundWorld    *self,
                           LrgComponent  *component,
@@ -784,21 +1001,7 @@ _lrg_wound_world_collect (WoundWorld    *self,
 	for (i = 0; i < self->floors->len && self->square != NULL; i++)
 		collect_floor (self, g_ptr_array_index (self->floors, i), i, component, list);
 	if (self->falling->len > 0 && self->drop_look == NULL)
-	{
-		static const gfloat dark[3] = { 0.02f, 0.02f, 0.02f };
-		gfloat             *rgb = self->drop_color;
-
-		self->drop_look = lrg_material_new ();
-		/* a drop is some millimetres thick */
-		lrg_blood_get_color (self->settings, 0.6, 1.0, 0.0, dark, rgb);
-		for (k = 0; k < 3; k++)
-			rgb[k] = rgb[k] <= 0.0031308f ? 12.92f * rgb[k] : 1.055f * powf (rgb[k], 1.0f / 2.4f) - 0.055f;
-		/* a plain shape has the colour of its item, times that of the material */
-		lrg_material_set_base_color (self->drop_look, 1.0f, 1.0f, 1.0f, 1.0f);
-		lrg_material_set_metallic (self->drop_look, 0.0f);
-		/* smoother it would be, but the sun in a ball of three pixels is a white dot */
-		lrg_material_set_roughness (self->drop_look, 0.60f);
-	}
+		make_drop_look (self);
 	for (i = 0; i < self->falling->len; i++)
 		collect_drop (self, &g_array_index (self->falling, Falling, i), component, list);
 	if (self->dust->len > 0 && self->puff == NULL)
@@ -838,6 +1041,7 @@ GBytes *
 _lrg_wound_world_save (WoundWorld *self)
 {
 	GVariantBuilder     floors;
+	GVariantBuilder     drops;
 	g_autoptr(GVariant) all = NULL;
 	guint               i;
 
@@ -852,7 +1056,16 @@ _lrg_wound_world_save (WoundWorld *self)
 		g_variant_builder_add (&floors, "((ddd)(ddd)s@ay)", (gdouble) f->point[0], (gdouble) f->point[1], (gdouble) f->point[2], (gdouble) f->normal[0],
 		                       (gdouble) f->normal[1], (gdouble) f->normal[2], f->material, g_variant_new_fixed_array (G_VARIANT_TYPE_BYTE, data, n, 1));
 	}
-	all = g_variant_ref_sink (g_variant_new (SAVE_FORMAT, (guchar) 1, &floors));
+	g_variant_builder_init (&drops, G_VARIANT_TYPE ("a" SAVE_DROP));
+	for (i = 0; self != NULL && i < self->falling->len; i++)
+	{
+		const Falling *f = &g_array_index (self->falling, Falling, i);
+
+		g_variant_builder_add (&drops, SAVE_DROP, (gdouble) f->drop.position[0], (gdouble) f->drop.position[1], (gdouble) f->drop.position[2],
+		                       (gdouble) f->drop.velocity[0], (gdouble) f->drop.velocity[1], (gdouble) f->drop.velocity[2], (gdouble) f->drop.volume,
+		                       (gdouble) f->age);
+	}
+	all = g_variant_ref_sink (g_variant_new (SAVE_FORMAT, (guchar) 1, self != NULL ? self->gone : 0.0, &floors, &drops));
 	return g_variant_get_data_as_bytes (all);
 }
 
@@ -863,17 +1076,20 @@ _lrg_wound_world_load (WoundWorld *self,
 {
 	g_autoptr(GVariant)     all = g_variant_ref_sink (g_variant_new_from_bytes (G_VARIANT_TYPE (SAVE_FORMAT), bytes, FALSE));
 	g_autoptr(GVariantIter) iter = NULL;
+	g_autoptr(GVariantIter) drops = NULL;
+	g_autoptr(GArray)       falling = g_array_new (FALSE, FALSE, sizeof (Falling));
 	g_autoptr(GPtrArray)    before = NULL;
 	GVariant               *data;
 	const gchar            *material;
-	gdouble                 v[6];
+	gdouble                 v[8];
+	gdouble                 gone = 0.0;
 	guchar                  version = 0;
 	gboolean                good = g_variant_is_normal_form (all);
 	guint                   i;
 
 	if (good)
-		g_variant_get (all, SAVE_FORMAT, &version, &iter);
-	good = good && version == 1;
+		g_variant_get (all, SAVE_FORMAT, &version, &gone, &iter, &drops);
+	good = good && version == 1 && isfinite (gone) && gone >= 0.0;
 	before = self->floors;
 	self->floors = g_ptr_array_new_with_free_func (floor_free);
 	while (good && g_variant_iter_next (iter, "((ddd)(ddd)&s@ay)", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &material, &data))
@@ -894,6 +1110,22 @@ _lrg_wound_world_load (WoundWorld *self,
 		good = floor != NULL && lrg_blood_floor_load (floor->floor, one, error);
 		g_variant_unref (data);
 	}
+	while (good && g_variant_iter_next (drops, SAVE_DROP, &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7]))
+	{
+		Falling f;
+
+		for (i = 0; i < 8; i++)
+			good = good && isfinite (v[i]) && fabs (v[i]) < 1e6;
+		good = good && v[6] > 0.0 && v[6] < 1.0 && falling->len < 65536;
+		for (i = 0; i < 3; i++)
+		{
+			f.drop.position[i] = (gfloat) v[i];
+			f.drop.velocity[i] = (gfloat) v[3 + i];
+		}
+		f.drop.volume = (gfloat) v[6];
+		f.age = (gfloat) v[7];
+		g_array_append_val (falling, f);
+	}
 	if (!good)
 	{
 		GPtrArray *made = self->floors;
@@ -904,5 +1136,8 @@ _lrg_wound_world_load (WoundWorld *self,
 			g_set_error_literal (error, LRG_ANATOMY_ERROR, LRG_ANATOMY_ERROR_PARSE, "these are no floors with blood on them");
 		return FALSE;
 	}
+	g_array_unref (self->falling);
+	self->falling = g_steal_pointer (&falling);
+	self->gone = gone;
 	return TRUE;
 }

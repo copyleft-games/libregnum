@@ -77,6 +77,21 @@ G_GNUC_INTERNAL
 void        _lrg_wound_cloth_set_pose   (WoundCloth       *self,
                                          const gfloat     *pose,
                                          guint             n);
+/* m/s2; without weight blood stays where it is. */
+G_GNUC_INTERNAL
+void        _lrg_wound_cloth_set_gravity (WoundCloth      *self,
+                                          const gfloat    *gravity);
+/* kg/m2 of water that come into it, all over: it takes the room of blood, and dries. */
+G_GNUC_INTERNAL
+void        _lrg_wound_cloth_wet        (WoundCloth       *self,
+                                         gdouble           water);
+G_GNUC_INTERNAL
+gdouble     _lrg_wound_cloth_get_damp   (WoundCloth       *self);
+/* @water kg/m2 of rain on it: what it has no room for takes blood along.  Returns kg of
+ * that. */
+G_GNUC_INTERNAL
+gdouble     _lrg_wound_cloth_rain       (WoundCloth       *self,
+                                         gdouble           water);
 /* How often it is worked out: s, 0.05 at first. */
 G_GNUC_INTERNAL
 void        _lrg_wound_cloth_set_pace   (WoundCloth       *self,
@@ -101,6 +116,11 @@ void        _lrg_wound_cloth_add_hole   (WoundCloth       *self,
                                          gdouble           radius,
                                          gboolean          out,
                                          guint32           seed);
+/* Presses the cloth in round the last hole: @depth and @radius in m. */
+G_GNUC_INTERNAL
+void        _lrg_wound_cloth_add_dent   (WoundCloth       *self,
+                                         gdouble           depth,
+                                         gdouble           radius);
 /* The furrow of a graze. */
 G_GNUC_INTERNAL
 void        _lrg_wound_cloth_add_graze  (WoundCloth       *self,

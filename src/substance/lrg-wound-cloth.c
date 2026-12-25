@@ -61,6 +61,8 @@ typedef struct
 	gfloat   radius;
 	gfloat   on[2][3];          /* a graze: a furrow from there over here to there; else the same place */
 	gfloat   length;            /* of the furrow */
+	gfloat   dent;              /* m it is pressed in round it; 0: nothing held there */
+	gfloat   wide;              /* m, radius of that */
 	gboolean out;
 	gboolean graze;
 	guint32  seed;
@@ -88,6 +90,8 @@ struct _WoundCloth
 	guint               solid;
 	guint               age;
 	gfloat              hold;       /* kg/m2 of blood that stay in the threads */
+	gdouble             damp;       /* kg/m2 of rain or a bath that are in it, all over */
+	gfloat              gravity[3];
 	gboolean            skin;
 	gboolean            tight;      /* nothing goes in */
 	gdouble             time;
@@ -115,6 +119,8 @@ struct _WoundCloth
 	guint               turn;       /* the tile that is looked at next */
 	GrlTexture         *color;
 	GrlTexture         *orm;
+	GrlTexture         *normal;     /* nullable: with what is pressed in */
+	gfloat             *mean;       /* 3 a tile of the picture: light of its threads, or < 0 */
 	LrgMaterial        *material;
 };
 
@@ -442,6 +448,16 @@ read_layers (WoundCloth *self,
 	self->traits.film = self->traits.puddle = 0.01;
 }
 
+/* A film of blood runs as much slower than water as it is thicker. */
+static void
+run_slowly (LrgCondition *condition)
+{
+	g_autoptr(LrgConditionSettings) slow = lrg_condition_settings_new ();
+
+	g_object_set (slow, "running-speed", 1.0 / 5.8, "fastest-run", 0.12, NULL);
+	lrg_condition_set_settings (condition, slow);
+}
+
 static WoundCloth *
 cloth_new (Shape            *shape,
            LrgLayers        *layers,
@@ -457,6 +473,7 @@ cloth_new (Shape            *shape,
 
 	self->shape = shape;
 	self->settings = settings != NULL ? g_object_ref (settings) : NULL;
+	self->gravity[1] = -9.81f;
 	self->kinds = lrg_condition_kinds_new ();
 	for (i = 0; i < 4; i++)
 	{
@@ -478,13 +495,7 @@ cloth_new (Shape            *shape,
 	self->solid = at[2];
 	self->age = at[3];
 	self->condition = lrg_condition_new_on (self->kinds, shape->surface, 0.0);
-	{
-		/* a film of blood runs as much slower than water as it is thicker */
-		g_autoptr(LrgConditionSettings) slow = lrg_condition_settings_new ();
-
-		g_object_set (slow, "running-speed", 1.0 / 5.8, "fastest-run", 0.12, NULL);
-		lrg_condition_set_settings (self->condition, slow);
-	}
+	run_slowly (self->condition);
 	read_layers (self, layers);
 	self->all_dirty = TRUE;
 	return self;
@@ -520,8 +531,10 @@ drop_picture (WoundCloth *self)
 {
 	g_clear_object (&self->color);
 	g_clear_object (&self->orm);
+	g_clear_object (&self->normal);
 	g_clear_object (&self->material);
 	g_clear_pointer (&self->dirty, g_free);
+	g_clear_pointer (&self->mean, g_free);
 	self->side = 0;
 }
 
@@ -729,6 +742,93 @@ height_of (const WoundCloth *self,
 	return row[0] * p[0] + row[1] * p[1] + row[2] * p[2] + row[3];
 }
 
+/* The share of its room that water has. */
+static gfloat
+damp_share (const WoundCloth *self)
+{
+	const gdouble room = self->hold + self->traits.capacity;
+
+	return room > 0.0 && !self->skin ? (gfloat) CLAMP (self->damp / room, 0.0, 1.0) : 0.0f;
+}
+
+void
+_lrg_wound_cloth_wet (WoundCloth *self,
+                      gdouble     water)
+{
+	const gdouble room = self->hold + self->traits.capacity;
+
+	if (isfinite (water) && !self->skin && !self->tight)
+		self->damp = CLAMP (self->damp + water, 0.0, room);
+}
+
+gdouble
+_lrg_wound_cloth_get_damp (WoundCloth *self)
+{
+	return self->damp;
+}
+
+gdouble
+_lrg_wound_cloth_rain (WoundCloth *self,
+                       gdouble     water)
+{
+	const guint  n = self->shape->level->n;
+	const gfloat gel = (gfloat) _lrg_wound_settings_k (self->settings, WOUND_K_GEL_TIME);
+	gfloat      *runs;
+	gfloat      *wet;
+	gfloat      *solid;
+	gfloat      *age;
+	gdouble      washed = 0.0;
+	guint        i;
+
+	if (!(water > 0.0) || !isfinite (water))
+		return 0.0;
+	/* what it has room for stays; what is more runs down over it and takes blood along */
+	if (!self->skin && !self->tight)
+	{
+		const gdouble room = MAX (self->hold + self->traits.capacity - self->damp, 0.0);
+		const gdouble stays = MIN (water, room);
+
+		self->damp += stays;
+		water -= stays;
+	}
+	if (!(water > 0.0) || lrg_condition_get (self->condition, self->runs) + lrg_condition_get (self->condition, self->solid) <= 0.0)
+		return 0.0;
+	if (self->any_waits)
+		take_in (self);
+	runs = _lrg_condition_edit (self->condition, self->runs);
+	wet = _lrg_condition_edit (self->condition, self->water);
+	solid = _lrg_condition_edit (self->condition, self->solid);
+	age = _lrg_condition_edit (self->condition, self->age);
+	if (runs == NULL || wet == NULL || solid == NULL || age == NULL)
+		return 0.0;
+	for (i = 0; i < n; i++)
+	{
+		const gfloat old = MIN (age[i] / gel, 4.0f);
+		/* kg/m2 of water that take 1 - 1/e of it: fresh blood on skin 1, in cloth 4, and
+		 * five times that when it has set (guesses) */
+		const gfloat needs = (self->skin ? 1.0f : 4.0f) * (1.0f + old);
+		const gfloat goes = -expm1f (-(gfloat) water / needs);
+
+		if (runs[i] <= 0.0f && solid[i] <= 0.0f)
+			continue;
+		washed += goes * (runs[i] + wet[i] + solid[i]) * self->shape->level->area[i];
+		runs[i] *= 1.0f - goes;
+		wet[i] *= 1.0f - goes;
+		solid[i] *= 1.0f - goes;
+	}
+	_lrg_condition_edited (self->condition, self->runs);
+	_lrg_condition_edited (self->condition, self->water);
+	_lrg_condition_edited (self->condition, self->solid);
+	return washed;
+}
+
+void
+_lrg_wound_cloth_set_gravity (WoundCloth   *self,
+                              const gfloat *gravity)
+{
+	memcpy (self->gravity, gravity, sizeof self->gravity);
+}
+
 void
 _lrg_wound_cloth_set_pose (WoundCloth   *self,
                            const gfloat *pose,
@@ -748,7 +848,7 @@ _lrg_wound_cloth_set_pose (WoundCloth   *self,
 	for (i = 0; i < n; i++)
 		for (k = 0; k < 4; k++)
 			self->rows[4 * i + k] = pose[16 * i + 4 * k + 1];
-	lrg_condition_set_pose (self->condition, pose, n, NULL);
+	lrg_condition_set_pose (self->condition, pose, n, self->gravity);
 }
 
 void
@@ -762,6 +862,8 @@ _lrg_wound_cloth_advance (WoundCloth *self,
 	const guint       n = self->shape->level->n;
 	const gfloat      solids = (gfloat) _lrg_wound_settings_k (self->settings, WOUND_K_SOLIDS);
 	const gfloat      gel = (gfloat) _lrg_wound_settings_k (self->settings, WOUND_K_GEL_TIME);
+	LrgConditionTraits traits;
+	gfloat            hold;
 	gfloat            off;               /* outwards: the other side lies on somebody */
 	const gfloat      critical = MAX (0.25f * self->hold, 5e-3f);
 	const gfloat      uptake2 = (gfloat) (self->traits.uptake * self->traits.uptake);
@@ -783,6 +885,16 @@ _lrg_wound_cloth_advance (WoundCloth *self,
 	dt = self->owed;
 	self->owed = 0.0;
 	off = (gfloat) (drying * dt);
+	/* the water in it takes the room of blood, which goes further, and it dries as well */
+	traits = self->traits;
+	{
+		const gfloat damp = damp_share (self);
+
+		hold = self->hold * (1.0f - 0.75f * damp);
+		traits.capacity = MAX (traits.capacity * (1.0f - 0.75f * damp), 1e-3);
+		traits.spread *= 1.0 + 3.0 * damp;
+		self->damp = MAX (self->damp - drying * dt, 0.0);
+	}
 	if (self->any_waits)
 		take_in (self);
 	if (!(dt > 0.0) || lrg_condition_get (self->condition, self->runs) + lrg_condition_get (self->condition, self->solid) <= 0.0)
@@ -791,7 +903,7 @@ _lrg_wound_cloth_advance (WoundCloth *self,
 	memset (&flows, 0, sizeof flows);
 	/* a trace that has nowhere to go has not to be asked about */
 	if (lrg_condition_get (self->condition, self->runs) * lrg_condition_get_area (self->condition) > 1e-7)
-		lrg_condition_advance (self->condition, &self->traits, NULL, 1.0, self->time, &flows);
+		lrg_condition_advance (self->condition, &traits, NULL, 1.0, self->time, &flows);
 	runs = _lrg_condition_edit (self->condition, self->runs);
 	water = _lrg_condition_edit (self->condition, self->water);
 	solid = _lrg_condition_edit (self->condition, self->solid);
@@ -807,7 +919,7 @@ _lrg_wound_cloth_advance (WoundCloth *self,
 
 		if (runs[i] <= 0.0f && solid[i] <= 0.0f)
 			continue;
-		if (flows.dripped > 0.0 && runs[i] > 0.2f * (gfloat) self->traits.capacity)
+		if (flows.dripped > 0.0 && runs[i] > 0.2f * (gfloat) traits.capacity)
 			lowest = MIN (lowest, height_of (self, i));
 		if (had <= 0.0f)
 			age[i] = 0.0f;
@@ -815,7 +927,7 @@ _lrg_wound_cloth_advance (WoundCloth *self,
 		held = solid[i] / solids;
 		if (runs[i] > 0.0f)
 		{
-			const gfloat room = MAX (self->hold - held, 0.0f);
+			const gfloat room = MAX (hold - held, 0.0f);
 			const gfloat set = age[i] > 0.3f * gel ? 1.0f - expf (-(gfloat) dt * 3.0f * age[i] / (gel * gel)) : 0.0f;
 			/* no faster than it drinks */
 			const gfloat sip = sqrtf (held * held + uptake2 * (gfloat) dt) - held;
@@ -1007,6 +1119,21 @@ _lrg_wound_cloth_add_hole (WoundCloth   *self,
 	self->all_dirty = TRUE;
 }
 
+/* It lasts as long as nobody pulls it straight. */
+void
+_lrg_wound_cloth_add_dent (WoundCloth *self,
+                           gdouble     depth,
+                           gdouble     radius)
+{
+	Hole *hole = self->n_holes > 0 ? &self->holes[self->n_holes - 1] : NULL;
+
+	if (hole == NULL || !(depth > 0.0) || !(radius > 0.0))
+		return;
+	hole->dent = (gfloat) MIN (depth, 0.08);
+	hole->wide = (gfloat) CLAMP (radius, 0.005, 0.2);
+	self->all_dirty = TRUE;
+}
+
 void
 _lrg_wound_cloth_get_totals (WoundCloth       *self,
                              WoundClothTotals *totals)
@@ -1179,7 +1306,7 @@ look (WoundCloth *self,
 			{
 				const gfloat *box = map->box + 6 * t;
 				const gfloat *q = self->holes[i].on[0]; /* the middle; no furrow is longer than some hand widths */
-				const gfloat  far = 0.03f + (self->holes[i].graze ? self->holes[i].length : 0.0f);
+				const gfloat  far = 0.03f + (self->holes[i].graze ? self->holes[i].length : 0.0f) + self->holes[i].wide;
 
 				if (q[0] > box[0] - far && q[0] < box[3] + far && q[1] > box[1] - far && q[1] < box[4] + far && q[2] > box[2] - far
 				    && q[2] < box[5] + far)
@@ -1249,7 +1376,11 @@ blood_at (WoundCloth   *self,
 	/* blood in cloth has an edge: threads are full of it or have none */
 	{
 		const gfloat edge = self->skin ? 0.03f : 0.30f * self->hold;
-		const gfloat t = CLAMP ((out[0] - 0.45f * edge) / (1.1f * edge), 0.0f, 1.0f);
+		/* thick threads are full here and empty there: a ragged border some
+		 * millimetres wide, where thin cotton has a line */
+		const gfloat soft = self->skin ? 1.1f : 1.1f + 1.6f * CLAMP ((gfloat) self->traits.thickness / 7e-4f - 0.3f, 0.0f, 1.0f);
+		const gfloat fray = self->skin ? 0.0f : 0.35f * small[0] * edge * (soft - 1.1f);
+		const gfloat t = CLAMP ((out[0] + fray - 0.45f * edge) / (soft * edge), 0.0f, 1.0f);
 
 		out[0] *= t * t * (3.0f - 2.0f * t);
 	}
@@ -1336,6 +1467,155 @@ hole_at (const WoundCloth *self,
 	return most;
 }
 
+/* How deep it is pressed in at a place, m: a tent of cloth, with folds that run from its
+ * tip (their number and depth: by eye beside photographs of vests that held). */
+static gfloat
+dent_at (const WoundCloth *self,
+         const gfloat     *p)
+{
+	gfloat deep = 0.0f;
+	guint  i;
+	guint  k;
+
+	for (i = 0; i < self->n_holes; i++)
+	{
+		const Hole *hole = &self->holes[i];
+		gfloat      d[3];
+		gfloat      far = 0.0f;
+		gfloat      t;
+
+		if (hole->dent <= 0.0f)
+			continue;
+		for (k = 0; k < 3; k++)
+		{
+			d[k] = p[k] - hole->at[k];
+			far += d[k] * d[k];
+		}
+		far = sqrtf (far);
+		t = far / hole->wide;
+		if (t >= 1.0f)
+			continue;
+		{
+			const gfloat turn = atan2f (d[1], fabsf (d[0]) > fabsf (d[2]) ? d[0] : d[2]);
+			const gfloat fold = 0.10f * sinf (7.0f * turn + (gfloat) (hole->seed & 63)) * MIN (t * 4.0f, 1.0f) * (1.0f - t);
+			const gfloat s = sqrtf (t * t + 0.004f);
+
+			deep = MAX (deep, hole->dent * MAX ((1.0f - s) * (1.0f - s) * (1.0f + 0.5f * s) + fold, 0.0f));
+		}
+	}
+	return deep;
+}
+
+/* The mean light of the threads of a tile: what is darker and lighter than it is weave. */
+static const gfloat *
+mean_of (WoundCloth  *self,
+         const Image *from,
+         guint        side,
+         guint        tx,
+         guint        ty)
+{
+	const guint tiles = side / TILE;
+	gfloat     *mean;
+	guint       x;
+	guint       y;
+	guint       k;
+
+	if (self->mean == NULL)
+	{
+		self->mean = g_new (gfloat, 3 * tiles * tiles);
+		for (k = 0; k < 3 * tiles * tiles; k++)
+			self->mean[k] = -1.0f;
+	}
+	mean = self->mean + 3 * (ty * tiles + tx);
+	if (mean[0] >= 0.0f)
+		return mean;
+	mean[0] = mean[1] = mean[2] = 0.0f;
+	for (y = 0; y < TILE; y += 2)
+		for (x = 0; x < TILE; x += 2)
+		{
+			const guint8 *b = (const guint8 *) from->data
+			                  + 4 * ((gsize) ((ty * TILE + y) * (guint) from->height / side) * from->width + (tx * TILE + x) * (guint) from->width / side);
+
+			for (k = 0; k < 3; k++)
+				mean[k] += (gfloat) b[k] / (255.0f * 0.25f * TILE * TILE);
+		}
+	return mean;
+}
+
+/* The normals of a tile, with what is pressed in: the slope of it along both ways of the
+ * picture, whose green points against its rows. */
+static void
+paint_normals (WoundCloth  *self,
+               const Map   *map,
+               GrlImage    *base_normal,
+               guint        side,
+               guint        tx,
+               guint        ty,
+               guint8      *normal)
+{
+	const Image *from = base_normal != NULL ? grl_image_get_handle (base_normal) : NULL;
+	const gint   scale = (gint) (map->side / side);
+	guint        x;
+	guint        y;
+	guint        k;
+	guint        turn;
+
+	for (y = 0; y < TILE; y++)
+		for (x = 0; x < TILE; x++)
+		{
+			const gint px = (gint) (tx * TILE + x) * scale + scale / 2;
+			const gint py = (gint) (ty * TILE + y) * scale + scale / 2;
+			guint8    *out = normal + 4 * (y * TILE + x);
+			gfloat     n[3] = { 0.0f, 0.0f, 1.0f };
+			gfloat     length;
+
+			if (from != NULL && from->format == PIXELFORMAT_UNCOMPRESSED_R8G8B8A8)
+			{
+				const guint8 *b = (const guint8 *) from->data
+				                  + 4 * ((gsize) ((guint) py * (guint) from->height / map->side) * from->width + (guint) px * (guint) from->width / map->side);
+
+				for (k = 0; k < 3; k++)
+					n[k] = (gfloat) b[k] / 127.5f - 1.0f;
+				n[2] = MAX (n[2], 0.05f);
+			}
+			for (turn = 0; turn < 2; turn++)
+			{
+				const gint     dx = turn == 0 ? scale : 0;
+				const gint     dy = turn == 1 ? scale : 0;
+				const guint16 *a;
+				const guint16 *b;
+				gfloat         p[3];
+				gfloat         q[3];
+				gfloat         far = 0.0f;
+
+				if (px < dx || py < dy || px + dx >= (gint) map->side || py + dy >= (gint) map->side)
+					continue;
+				a = map->place + 3 * ((gsize) (py - dy) * map->side + (guint) (px - dx));
+				b = map->place + 3 * ((gsize) (py + dy) * map->side + (guint) (px + dx));
+				if (a[0] == 0xffff || b[0] == 0xffff)
+					continue;
+				for (k = 0; k < 3; k++)
+				{
+					p[k] = map->low[k] + (gfloat) a[k] / 65534.0f * map->size[k];
+					q[k] = map->low[k] + (gfloat) b[k] / 65534.0f * map->size[k];
+					far += (q[k] - p[k]) * (q[k] - p[k]);
+				}
+				far = sqrtf (far);
+				if (far > 1e-5f && far < 0.02f)
+				{
+					/* its height falls by how deep it is */
+					const gfloat slope = CLAMP ((dent_at (self, p) - dent_at (self, q)) / far, -2.0f, 2.0f);
+
+					n[turn] += (turn == 0 ? -slope : slope) * n[2];
+				}
+			}
+			length = sqrtf (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+			for (k = 0; k < 3; k++)
+				out[k] = (guint8) (CLAMP (0.5f + 0.5f * n[k] / length, 0.0f, 1.0f) * 255.0f + 0.5f);
+			out[3] = 255;
+		}
+}
+
 /* A tile of the picture; @orm: a quarter as many, if any. */
 static void
 paint_tile (WoundCloth  *self,
@@ -1351,11 +1631,16 @@ paint_tile (WoundCloth  *self,
 	const Image *from = grl_image_get_handle (base);
 	const Image *rough = base_orm != NULL ? grl_image_get_handle (base_orm) : NULL;
 	const guint  scale = map->side / side;
-	LrgBloodLook look_;
-	guint        x;
-	guint        y;
-	guint        k;
+	const gfloat *mean = mean_of (self, from, side, tx, ty);
+	const gfloat  light = MAX ((mean[0] + mean[1] + mean[2]) / 3.0f, 0.02f);
+	LrgBloodLook  look_;
+	gboolean      dents = FALSE;
+	guint         x;
+	guint         y;
+	guint         k;
 
+	for (k = 0; k < self->n_holes; k++)
+		dents |= self->holes[k].dent > 0.0f;
 	_lrg_blood_look_init (&look_, self->settings);
 	for (y = 0; y < TILE; y++)
 		for (x = 0; x < TILE; x++)
@@ -1371,6 +1656,7 @@ paint_tile (WoundCloth  *self,
 			gfloat         rgb[3];
 			gfloat         hole = 0.0f;
 			gfloat         close = 0.0f;
+			gfloat         deep = 0.0f;
 			gboolean       graze = FALSE;
 
 			memcpy (c, b, 4);
@@ -1381,8 +1667,11 @@ paint_tile (WoundCloth  *self,
 				if (self->shown != NULL)
 					blood_at (self, p, blood);
 				hole = hole_at (self, p, &close, &graze);
+				/* less light gets to where it is pressed in */
+				if (dents)
+					deep = MIN (dent_at (self, p) / 0.02f, 1.0f);
 			}
-			if (blood[0] > SEEN || close > 0.0f)
+			if (blood[0] > SEEN || close > 0.0f || deep > 0.0f)
 			{
 				for (k = 0; k < 3; k++)
 				{
@@ -1391,15 +1680,21 @@ paint_tile (WoundCloth  *self,
 					under[k] = v <= 0.04045f ? v / 12.92f : powf ((v + 0.055f) / 1.055f, 2.4f);
 				}
 				_lrg_blood_look_color (&look_, blood[0], blood[1], blood[2], under, rgb);
-				/* dyed threads stand in the blood, not under it: however much it is,
-				 * they swallow their share of the light (guessed) */
 				if (!self->skin && blood[0] > SEEN)
 				{
+					/* dyed threads stand in the blood, not under it: however much it is,
+					 * they swallow their share of the light, and their weave stays to be
+					 * seen (how much of both: guessed) */
 					const gfloat dyed = MAX (0.7f - (under[0] + under[1] + under[2]) / 0.9f, 0.0f);
+					const gfloat here = ((gfloat) b[0] + (gfloat) b[1] + (gfloat) b[2]) / (3.0f * 255.0f) / light;
+					const gfloat weave = CLAMP (here * here, 0.45f, 2.2f);
 
 					for (k = 0; k < 3; k++)
-						rgb[k] *= 1.0f - 0.85f * dyed;
+						rgb[k] *= (1.0f - 0.80f * dyed) * (1.0f + (0.25f + 0.75f * MIN (dyed, 1.0f)) * (weave - 1.0f));
 				}
+				if (deep > 0.0f)
+					for (k = 0; k < 3; k++)
+						rgb[k] *= 1.0f - 0.45f * deep;
 				for (k = 0; k < 3; k++)
 				{
 					/* a grey ring is wiped off the bullet onto cloth, skin is raw there;
@@ -1521,6 +1816,7 @@ _lrg_wound_cloth_draw (WoundCloth *self,
 {
 	const Map *map;
 	GrlImage  *base;
+	GrlImage  *bump;
 	GrlImage  *orm;
 	guint      fine;
 	guint      tiles;
@@ -1529,6 +1825,7 @@ _lrg_wound_cloth_draw (WoundCloth *self,
 	guint      left = most;
 	gboolean   whole = FALSE;
 	gboolean   any = FALSE;
+	gboolean   dents = FALSE;
 
 	if (!IsWindowReady () || !is_stained (self))
 		return NULL;
@@ -1536,7 +1833,10 @@ _lrg_wound_cloth_draw (WoundCloth *self,
 	if (map == NULL)
 		return NULL;
 	base = _lrg_person_get_part_image (self->person, self->part, 0);
+	bump = _lrg_person_get_part_image (self->person, self->part, 1);
 	orm = _lrg_person_get_part_image (self->person, self->part, 2);
+	for (i = 0; i < self->n_holes; i++)
+		dents |= self->holes[i].dent > 0.0f;
 	side = fitting_side (map, MAX (side, TILE));
 	fine = map->side / TILE;
 	tiles = side / TILE;
@@ -1556,6 +1856,20 @@ _lrg_wound_cloth_draw (WoundCloth *self,
 		self->side = side;
 		self->turn = 0;
 		whole = TRUE;
+	}
+	if (dents && self->normal == NULL)
+	{
+		g_autofree guint8  *pixels = bump == NULL ? g_malloc (4 * (gsize) side * side) : NULL;
+		g_autoptr(GrlImage) flat = NULL;
+
+		for (i = 0; pixels != NULL && i < side * side; i++)
+			memcpy (pixels + 4 * (gsize) i, "\x80\x80\xff\xff", 4);
+		if (pixels != NULL)
+			flat = grl_image_new_from_pixels ((gint) side, (gint) side, GRL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, pixels);
+		self->normal = texture_from (bump != NULL ? bump : flat, side);
+		if (self->normal != NULL)
+			lrg_material_set_texture (self->material, LRG_MATERIAL_SLOT_NORMAL, self->normal);
+		self->all_dirty = TRUE;
 	}
 	/* a new picture is made whole, or the stain would be gone for a moment */
 	if (whole)
@@ -1587,6 +1901,14 @@ _lrg_wound_cloth_draw (WoundCloth *self,
 		if (self->orm != NULL)
 			rlUpdateTexture (((Texture2D *) grl_texture_get_handle (self->orm))->id, (gint) (t % tiles * TILE / 2), (gint) (t / tiles * TILE / 2), TILE / 2,
 			                 TILE / 2, RL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, small);
+		if (self->normal != NULL)
+		{
+			guint8 slopes[4 * TILE * TILE];
+
+			paint_normals (self, map, bump, side, t % tiles, t / tiles, slopes);
+			rlUpdateTexture (((Texture2D *) grl_texture_get_handle (self->normal))->id, (gint) (t % tiles * TILE), (gint) (t / tiles * TILE), TILE, TILE,
+			                 RL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, slopes);
+		}
 		any = TRUE;
 		left--;
 	}
@@ -1596,6 +1918,8 @@ _lrg_wound_cloth_draw (WoundCloth *self,
 		grl_texture_gen_mipmaps (self->color);
 		if (self->orm != NULL)
 			grl_texture_gen_mipmaps (self->orm);
+		if (self->normal != NULL)
+			grl_texture_gen_mipmaps (self->normal);
 	}
 	return self->material;
 }
@@ -1615,7 +1939,7 @@ _lrg_wound_cloth_save (WoundCloth *self)
 		take_in (self);
 	bytes = lrg_condition_to_bytes (self->condition);
 	data = g_bytes_get_data (bytes, &n);
-	return g_variant_new ("(yd@ay@ay)", (guchar) 1, self->dried, g_variant_new_fixed_array (G_VARIANT_TYPE_BYTE, data, n, 1),
+	return g_variant_new ("(yddd@ay@ay)", (guchar) 1, self->dried, self->damp, self->owed, g_variant_new_fixed_array (G_VARIANT_TYPE_BYTE, data, n, 1),
 	                      g_variant_new_fixed_array (G_VARIANT_TYPE_BYTE, self->holes, self->n_holes * sizeof (Hole), 1));
 }
 
@@ -1631,17 +1955,19 @@ _lrg_wound_cloth_load (WoundCloth *self,
 	gconstpointer       raw;
 	guchar              version = 0;
 	gdouble             dried = 0.0;
+	gdouble             damp = 0.0;
+	gdouble             owed = 0.0;
 	gsize               n = 0;
 	gsize               i;
 	guint               k;
 
-	g_variant_get (variant, "(yd@ay@ay)", &version, &dried, &data, &holes);
+	g_variant_get (variant, "(yddd@ay@ay)", &version, &dried, &damp, &owed, &data, &holes);
 	raw = g_variant_get_fixed_array (holes, &n, 1);
-	if (version != 1 || !isfinite (dried) || dried < 0.0 || n % sizeof (Hole) != 0 || n / sizeof (Hole) > MOST_HOLES)
+	if (version != 1 || !isfinite (dried) || dried < 0.0 || !isfinite (damp) || damp < 0.0 || !isfinite (owed) || owed < 0.0 || owed > 1e7 || n % sizeof (Hole) != 0 || n / sizeof (Hole) > MOST_HOLES)
 		return FALSE;
 	hole = raw;
 	for (i = 0; i < n / sizeof (Hole); i++)
-		for (k = 0; k < 11; k++)
+		for (k = 0; k < G_STRUCT_OFFSET (Hole, out) / sizeof (gfloat); k++)
 		{
 			gfloat v;
 
@@ -1653,10 +1979,13 @@ _lrg_wound_cloth_load (WoundCloth *self,
 	condition = lrg_condition_new_from_bytes (self->kinds, self->shape->surface, 0.0, bytes, NULL);
 	if (condition == NULL)
 		return FALSE;
+	run_slowly (condition);
 	lrg_condition_free (self->condition);
 	self->condition = condition;
 	self->time = lrg_condition_get_time (condition);
 	self->dried = dried;
+	self->damp = damp;
+	self->owed = owed;
 	if (n > 0)
 		memcpy (self->holes, raw, n);
 	self->n_holes = (guint) (n / sizeof (Hole));

@@ -379,6 +379,23 @@ void lrg_blood_floor_press (LrgBloodFloor *self,
                             gdouble       *carried);
 
 /**
+ * lrg_blood_floor_rain:
+ * @self: an #LrgBloodFloor
+ * @position: (array fixed-size=3): the middle of where it rains
+ * @radius: how far round it, m
+ * @depth: how much rain has fallen there since the last time, m
+ *
+ * Rain takes blood away, fresh blood first; it counts as taken in #LrgBloodTotals.
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_blood_floor_rain (LrgBloodFloor *self,
+                           const gfloat  *position,
+                           gdouble        radius,
+                           gdouble        depth);
+
+/**
  * lrg_blood_floor_advance:
  * @self: an #LrgBloodFloor
  * @dt: s, a frame or an hour

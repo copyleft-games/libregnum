@@ -179,6 +179,26 @@ lrg_bleeding_new (gdouble mass)
 }
 
 void
+_lrg_bleeding_set_mass (LrgBleeding *self,
+                        gdouble      mass)
+{
+	const gdouble normal = 0.07 * CLAMP (mass, 1e-3, 1e6) * 1e-3;
+
+	if (!isfinite (mass) || !(mass > 0.0) || normal == self->normal || self->wounds->len > 0)
+		return;
+	self->volume *= normal / self->normal;
+	self->normal = normal;
+}
+
+/* What somebody can still do; how fast it goes between the two ends is a guess. */
+gdouble
+lrg_bleeding_get_strength (LrgBleeding *self)
+{
+	g_return_val_if_fail (LRG_IS_BLEEDING (self), 1.0);
+	return CLAMP ((0.50 - lrg_bleeding_get_loss (self)) / 0.10, 0.0, 1.0);
+}
+
+void
 lrg_bleeding_set_settings (LrgBleeding      *self,
                            LrgWoundSettings *settings)
 {

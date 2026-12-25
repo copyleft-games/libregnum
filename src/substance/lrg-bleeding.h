@@ -250,6 +250,21 @@ LRG_AVAILABLE_IN_ALL
 guint lrg_bleeding_get_stage (LrgBleeding *self);
 
 /**
+ * lrg_bleeding_get_strength:
+ * @self: an #LrgBleeding
+ *
+ * What is left of somebody's strength: all of it up to a loss of 40 %, where trauma
+ * courses begin the fourth stage, in which people are lethargic and then faint; none
+ * from 50 % on.
+ *
+ * Returns: 1 to 0
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_bleeding_get_strength (LrgBleeding *self);
+
+/**
  * lrg_bleeding_save:
  * @self: an #LrgBleeding
  *

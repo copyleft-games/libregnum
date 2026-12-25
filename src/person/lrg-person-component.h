@@ -21,6 +21,7 @@
 #include "../lrg-types.h"
 #include "../animation/lrg-anim-graph.h"
 #include "../ecs/lrg-component.h"
+#include "../physics/lrg-ragdoll.h"
 #include "lrg-person.h"
 
 G_BEGIN_DECLS
@@ -213,5 +214,37 @@ void lrg_person_component_set_swim (LrgPersonComponent *self,
                                     LrgPersonSwim       style,
                                     gfloat              phase,
                                     gfloat              share);
+
+/**
+ * lrg_person_component_reach:
+ * @self: an #LrgPersonComponent
+ * @limb: a limb of the rig: "hand.L"
+ * @position: (nullable) (array fixed-size=3): where the palm goes, in the world; %NULL
+ *   lets it go back to what the animation has for it
+ * @seconds: how long it takes to get there, or back
+ *
+ * Sends a hand somewhere, as far as the arm is long.  Say it again when the place moves.
+ *
+ * Returns: %FALSE when there is no such limb, or no body yet
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_person_component_reach (LrgPersonComponent *self,
+                                     const gchar        *limb,
+                                     const gfloat       *position,
+                                     gfloat              seconds);
+
+/**
+ * lrg_person_component_get_ragdoll:
+ * @self: an #LrgPersonComponent
+ *
+ * Returns: (transfer none) (nullable): the body in physics, while
+ *   #LrgPersonComponent:strength is below 1
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+LrgRagdoll * lrg_person_component_get_ragdoll (LrgPersonComponent *self);
 
 G_END_DECLS

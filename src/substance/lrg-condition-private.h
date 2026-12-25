@@ -332,4 +332,8 @@ void    _lrg_condition_soak_steps      (const LrgConditionLevel   *level,
 /* what @self was made with */
 LrgConditionKinds         *_lrg_condition_get_kinds        (const LrgCondition   *self);
 
+/* kg/(m2 s) that a wet upright face of @width metres loses in @weather. */
+G_GNUC_INTERNAL gdouble _lrg_condition_drying_of (const LrgConditionWeather *weather,
+                                                  gdouble                    width);
+
 G_END_DECLS
