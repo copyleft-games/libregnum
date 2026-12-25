@@ -16,6 +16,12 @@
 
 The annotated git tag is the release. This page is the human notes. =ROADMAP.md= is the same history in milestone order. Nothing here renames or removes a 0.8 symbol.
 
+** 0.37.2
+:PROPERTIES:
+:CUSTOM_ID: changelog-0-37-2
+:END:
+- *A window says whose it is* ([[file:modules/ui/window-frame.org::#window-app-id][page]]): =lrg_window_frame_set_app_id()=, so that a dock shows it with the program's name and icon on Wayland.
+
 ** 0.37.1
 :PROPERTIES:
 :CUSTOM_ID: changelog-0-37-1
