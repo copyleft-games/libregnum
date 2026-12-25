@@ -1016,9 +1016,17 @@ _lrg_buoyancy_sample (LrgBuoyancy     *self,
 gboolean
 _lrg_buoyancy_sample_sea (LrgBuoyancy     *self,
                           const gfloat    *point,
-                          LrgLiquidSample *out)
+                          LrgLiquidSample *out,
+                          gboolean        *out_full)
 {
-	return self->world != NULL && sample_fields (self, G_MAXUINT64, point, out, NULL);
+	LrgLiquidField *field = NULL;
+	gfloat          head;
+
+	*out_full = FALSE;
+	if (self->world == NULL || !sample_fields (self, G_MAXUINT64, point, out, &field))
+		return FALSE;
+	*out_full = LRG_IS_LIQUID_FLOW (field) && _lrg_liquid_flow_is_full (LRG_LIQUID_FLOW (field), point, &head);
+	return TRUE;
 }
 
 /* The liquid @body was in gets its room back. */

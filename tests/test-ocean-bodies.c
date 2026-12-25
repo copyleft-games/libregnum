@@ -317,6 +317,34 @@ test_storm (void)
 	stage_close (&stage);
 }
 
+/* A ship that goes down leaves no hole in the sea. */
+static void
+test_sinks (void)
+{
+	g_autoptr(LrgPhysicsShape) box = lrg_physics_shape_new_box (1.5f, 0.5f, 1.2f);
+	const gfloat               none[3] = { 0.0f, 0.0f, 0.0f };
+	Stage                      stage;
+	gfloat                     p[3];
+	guint                      id;
+
+	stage_open (&stage, 128);
+	/* 7.2 m3: afloat with half of it */
+	id = add (&stage, box, 3600.0f, 0.0f, 0.0f, 0.0f);
+	stage_step (&stage, 600);
+	lrg_dynamics_world_get_position (stage.world, id, p, NULL);
+	g_test_message ("afloat it presses the sea %.2f m", (gdouble) lrg_ocean_get_height (stage.ocean, p[0], p[2]));
+	g_assert_cmpfloat (lrg_ocean_get_height (stage.ocean, p[0], p[2]), <, -0.3f);
+	g_assert_true (lrg_dynamics_world_remove_body (stage.world, id, NULL));
+	id = add (&stage, box, 9000.0f, 0.0f, 0.0f, 0.0f);
+	stage_step (&stage, 60 * 30);
+	lrg_dynamics_world_get_position (stage.world, id, p, NULL);
+	g_test_message ("at %.1f m it is %.4f m", (gdouble) p[1], (gdouble) lrg_ocean_get_height (stage.ocean, p[0], p[2]));
+	g_assert_cmpfloat (p[1], <, -15.0f);
+	g_assert_cmpfloat (fabsf (lrg_ocean_get_height (stage.ocean, p[0], p[2])), <, 0.05f);
+	g_assert_cmpfloat (fabsf (lrg_ocean_get_height (stage.ocean, none[0], none[2])), <, 0.05f);
+	stage_close (&stage);
+}
+
 int
 main (int    argc,
       char **argv)
@@ -327,5 +355,6 @@ main (int    argc,
 	g_test_add_func ("/ocean/bodies/raft", test_raft);
 	g_test_add_func ("/ocean/bodies/rides", test_rides);
 	g_test_add_func ("/ocean/bodies/storm", test_storm);
+	g_test_add_func ("/ocean/bodies/sinks", test_sinks);
 	return g_test_run ();
 }

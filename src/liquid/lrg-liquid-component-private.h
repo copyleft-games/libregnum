@@ -86,13 +86,16 @@ G_GNUC_INTERNAL void                _lrg_buoyancy_tell_room    (LrgBuoyancy  *bu
                                                                 gfloat        radius,
                                                                 gdouble       volume);
 /* The highest liquid at a point, of all fields that are there; that of a ship for a
- * point in one.  And without looking for ships. */
+ * point in one.  And without looking for ships: @out_full says whether it stands up to a
+ * ceiling there; then its surface is as high as what presses on it would lift it in a pipe
+ * to the open, with the air that is shut in over it. */
 G_GNUC_INTERNAL gboolean            _lrg_buoyancy_sample       (LrgBuoyancy     *buoyancy,
                                                                 const gfloat    *point,
                                                                 LrgLiquidSample *out);
 G_GNUC_INTERNAL gboolean            _lrg_buoyancy_sample_sea   (LrgBuoyancy     *buoyancy,
                                                                 const gfloat    *point,
-                                                                LrgLiquidSample *out);
+                                                                LrgLiquidSample *out,
+                                                                gboolean        *out_full);
 G_GNUC_INTERNAL void                _lrg_liquid_basin_set_depth (LrgLiquidBasin *basin,
                                                                  gfloat          depth);
 

@@ -199,6 +199,8 @@ struct _LrgAirGas
 	guint               next_id;
 	gdouble             lost_mass[LRG_AIR_N_SPECIES];
 	gdouble             lost_energy;
+	gdouble             burnt_mass[LRG_AIR_N_SPECIES];     /* what fire made less what it took */
+	gdouble             burnt_heat;
 	gdouble             wall_time;
 	gdouble             opening;       /* coefficient of openings */
 	gdouble             gravity;
@@ -592,6 +594,19 @@ note_given (Zone          *zone,
 /* Puts @mass kg of @species with @energy joules into a zone, as far as it holds
  * them.  @height: where it comes in, or a number that is none.  Returns the kg
  * that came in. */
+/* Fire has changed @zone since @before. */
+static void
+note_burnt (LrgAirGas     *self,
+            const Zone    *zone,
+            const ZoneSum *before)
+{
+	guint s;
+
+	for (s = 0; s < LRG_AIR_N_SPECIES; s++)
+		self->burnt_mass[s] += zone->mass[s] - before->mass[s];
+	self->burnt_heat += zone->energy - before->energy;
+}
+
 static gdouble
 put (Zone   *zone,
      guint   species,
@@ -1568,6 +1583,7 @@ apply_things (LrgAirGas *self,
 			z->energy += burnt * heat_of (s);
 		}
 		z->flame = part >= 1.0 || fuel < 1e-9 * z->total ? -1.0 : radius;
+		note_burnt (self, z, &before);
 		settle (z);
 		note_given (z, &before, (gdouble) NAN);
 	}
@@ -2668,6 +2684,7 @@ lrg_air_gas_burn (LrgAirGas *self,
 	z = zone_at (self, number);
 	zone_sum (z, &burnt_before);
 	joules = _lrg_air_burn_solid (z->mass, &z->energy, joules, soot);
+	note_burnt (self, z, &burnt_before);
 	settle (z);
 	note_given (z, &burnt_before, (gdouble) NAN);
 	return joules;
@@ -3114,6 +3131,33 @@ _lrg_air_gas_set_room_state (LrgAirGas     *self,
 	self->lost_energy += zone->energy - energy;
 	zone->energy = energy;
 	settle (zone);
+}
+
+void
+_lrg_air_gas_get_burnt (LrgAirGas *self,
+                        gdouble   *out_mass,
+                        gdouble   *out_heat)
+{
+	memcpy (out_mass, self->burnt_mass, sizeof self->burnt_mass);
+	*out_heat = self->burnt_heat;
+}
+
+void
+_lrg_air_gas_burnt_in (LrgAirGas     *self,
+                       const gdouble *mass,
+                       gdouble        energy,
+                       const gdouble *now_mass,
+                       gdouble        now_energy)
+{
+	guint s;
+
+	for (s = 0; s < LRG_AIR_N_SPECIES; s++)
+	{
+		self->burnt_mass[s] += now_mass[s] - mass[s];
+		self->lost_mass[s] += now_mass[s] - mass[s];
+	}
+	self->burnt_heat += now_energy - energy;
+	self->lost_energy += now_energy - energy;
 }
 
 guint

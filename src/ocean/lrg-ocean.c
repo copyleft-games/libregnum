@@ -346,6 +346,7 @@ lrg_ocean_hold (LrgLiquidField         *field,
 	gfloat           cell;
 	LrgSeaPoint      sea;
 	LrgLiquidFloater there;
+	gfloat           felt = 1.0f;
 
 	if (self->patch == NULL)
 		return FALSE;
@@ -360,8 +361,19 @@ lrg_ocean_hold (LrgLiquidField         *field,
 		const gfloat at[3] = { (gfloat) (floater->point[0] - self->shift[0]), 1e6f, (gfloat) (floater->point[2] - self->shift[1]) };
 
 		_lrg_sea_sample_rest (self->sea, at, &sea, p);
+		/* What is under water altogether presses on nothing: the water has closed over it.
+		 * While it goes down the surface feels it less and less, as waves as long as it is
+		 * wide are felt less with depth. */
+		if (floater->waterplane < 1e-3f * floater->half[0] * floater->half[1] && floater->volume > 0.0f)
+		{
+			const gfloat wide = MAX (MIN (floater->half[0], floater->half[1]), 0.1f);
+			const gfloat high = floater->volume / (4.0f * MAX (floater->half[0], 0.1f) * wide);
+			const gfloat over = sea.surface - floater->point[1] - 0.5f * high;
+
+			felt = expf (-MAX (over, 0.0f) / wide);
+		}
 	}
-	if (floater == NULL || !(floater->volume > 0.0f) || MIN (floater->half[0], floater->half[1]) < cell || p[0] < corner[0] + edge ||
+	if (floater == NULL || !(floater->volume > 0.0f) || felt < 0.01f || MIN (floater->half[0], floater->half[1]) < cell || p[0] < corner[0] + edge ||
 	    p[0] > corner[0] + side - edge || p[1] < corner[1] + edge || p[1] > corner[1] + side - edge)
 	{
 		lrg_sea_patch_hold (self->patch, key, 0.0, 0.0, 0.0f, 0.0f, 0.0f, 0.0f);
@@ -369,6 +381,7 @@ lrg_ocean_hold (LrgLiquidField         *field,
 	}
 	/* first what the last step gave, then where it is for the next */
 	there = *floater;
+	there.volume *= felt;
 	{
 		/* on a slope of the sea a deck that lies with it is level */
 		guint k;
@@ -386,7 +399,7 @@ lrg_ocean_hold (LrgLiquidField         *field,
 		if (_lrg_sea_patch_where (self->patch, key, last))
 			churn (self, floater, p, last);
 	}
-	lrg_sea_patch_hold (self->patch, key, p[0], p[1], floater->half[0], floater->half[1], floater->heading, floater->next_volume);
+	lrg_sea_patch_hold (self->patch, key, p[0], p[1], floater->half[0], floater->half[1], floater->heading, felt * floater->next_volume);
 	_lrg_sea_patch_tilt (self->patch, key, there.next_tilt, floater->waterplane);
 	return TRUE;
 }

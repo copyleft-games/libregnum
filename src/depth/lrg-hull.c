@@ -295,6 +295,101 @@ lrg_hull_set_pose (LrgHull      *self,
 }
 
 void
+_lrg_hull_set_outside (LrgHull            *self,
+                       const LrgAirSample *air)
+{
+	if (air == NULL || !(air->density > 0.0f) || !(air->temperature > 0.0f) || !(air->pressure >= 0.0))
+	{
+		memset (&self->outside, 0, sizeof self->outside);
+		self->over = 0.0;
+		return;
+	}
+	self->outside = *air;
+	self->over = air->pressure - lrg_sea_column_get_pressure (self->sea, 0.0);
+}
+
+gdouble
+_lrg_hull_pass (LrgHull       *self,
+                guint          room,
+                gdouble        water,
+                const gdouble *mass,
+                gdouble        energy,
+                gboolean       takes)
+{
+	HullRoom     *r = room_at (self, room);
+	const gdouble sign = takes ? -1.0 : 1.0;
+	gdouble       part = 1.0;
+	guint         k;
+
+	if (r == NULL || r->shape == NULL)
+		return 0.0;
+	if (mass != NULL)
+	{
+		for (k = 0; k < LRG_AIR_N_SPECIES && takes; k++)
+			if (mass[k] > 0.0)
+				part = MIN (part, 0.5 * r->mass[k] / mass[k]);
+		if (takes)
+		{
+			/* as warm as it is there */
+			gfloat  content[LRG_AIR_N_SPECIES];
+			gdouble gas;
+			gdouble cv;
+
+			for (k = 0; k < LRG_AIR_N_SPECIES; k++)
+				content[k] = (gfloat) mass[k];
+			_lrg_air_heat_capacity (content, 300.0, &gas, &cv);
+			energy = (cv + gas) * r->temperature;
+			if (energy > 0.0)
+				part = MIN (part, 0.6 * r->energy / energy);
+		}
+		for (k = 0; k < LRG_AIR_N_SPECIES; k++)
+		{
+			r->mass[k] += sign * part * mass[k];
+			self->sea_gas[k] -= sign * part * mass[k];
+		}
+		r->energy += sign * part * energy;
+		self->given -= sign * part * energy;
+		_lrg_hull_room_settle (self, r, FALSE);
+	}
+	if (water > 0.0)
+	{
+		const gdouble space = r->space;
+		const gdouble had = r->energy;
+		gdouble       most = takes ? r->water : 0.5 * r->space * self->density;
+
+		part = MIN (part, most / water);
+		r->water += sign * part * water;
+		self->sea_water += sign * part * water;
+		/* its air is pressed together, or grows */
+		_lrg_hull_room_settle (self, r, FALSE);
+		if (r->cv > 0.0 && r->space > 0.0)
+			r->energy *= pow (space / r->space, MIN (r->r / r->cv, 0.7));
+		self->given += had - r->energy;
+		_lrg_hull_room_settle (self, r, TRUE);
+	}
+	return part;
+}
+
+void
+_lrg_hull_find_mouth (LrgHull *self,
+                      gfloat  *out)
+{
+	gdouble best = -G_MAXDOUBLE;
+	guint   i;
+
+	memcpy (out, self->pose + 12, 3 * sizeof (gfloat));
+	for (i = 0; i < self->links->len; i++)
+	{
+		const HullLink *l = &g_array_index (self->links, HullLink, i);
+
+		if ((l->a >= 0 && l->b >= 0) || l->y <= best)
+			continue;
+		best = l->y;
+		_lrg_hull_to_world (self, l->at, out);
+	}
+}
+
+void
 _lrg_hull_to_world (LrgHull      *self,
                     const gfloat *point,
                     gfloat       *out)
@@ -1319,7 +1414,11 @@ lrg_hull_sample (LrgHull      *self,
 		LrgSeaState sea;
 
 		lrg_sea_column_sample (self->sea, MAX (self->surface - point[1], 0.0), &sea);
-		lrg_air_sample_init_standard (out_air, sea.pressure, sea.temperature, 0.5);
+		if (self->outside.density > 0.0f && point[1] >= self->surface)
+			*out_air = self->outside;
+		else
+			lrg_air_sample_init_standard (out_air, sea.pressure + self->over, sea.temperature, 0.5);
+		out_air->room = 0;
 		out_air->outside = TRUE;
 	}
 	if (out_under != NULL)
@@ -1612,6 +1711,7 @@ _lrg_hull_load (LrgHull *self,
 				return FALSE;
 	}
 	self->warned = v[6];
+	memset (self->breaths, 0, sizeof self->breaths);
 	scale = self->density / v[5];
 	at = v + HEAD;
 	for (i = 0; i < self->rooms->len; i++, at += ROOM_NUMBERS)

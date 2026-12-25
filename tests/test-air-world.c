@@ -606,11 +606,24 @@ test_sea (void)
 	g_test_message ("%.0f kg in the hull when it was saved, %.0f loaded", kg, room.water);
 	g_assert_cmpfloat_with_epsilon (room.water, kg, 0.1 * kg + 20.0);
 	was = books_of (world);
-	/* its air comes up through the sea */
-	run (world, 12.0);
-	(void) lrg_bond_get_bubbles (bond_of (world), &i);
-	g_assert_cmpuint (i, >, 0);
-	run (world, 40.0);
+	/* its air leaves through the lid: into the sky while that is dry, and up through the sea
+	 * once it is not */
+	{
+		gboolean bubbles = FALSE;
+		guint    turn;
+
+		for (turn = 0; turn < 104; turn++)
+		{
+			guint n;
+
+			run (world, 0.5);
+			lrg_entity3d_get_world_position (lrg_world3d_find_by_name (world, "Lid"), at);
+			(void) lrg_bond_get_bubbles (bond_of (world), &n);
+			if (at[1] < lrg_sea_get_height (lrg_ocean_get_sea (ocean), at[0], at[2]) - 1.0f)
+				bubbles = bubbles || n > 0;
+		}
+		g_assert_true (bubbles);
+	}
 	now = books_of (world);
 	g_assert_cmpfloat (fabs (now.liquid - was.liquid), <, 1.0);
 	g_assert_cmpfloat (fabs (now.gas - was.gas), <, 0.02 + 1e-6 * was.air);
@@ -624,6 +637,310 @@ test_sea (void)
 	g_assert_cmpfloat (fabsf (raft[1] - lrg_ocean_get_height (ocean, raft[0], raft[2])), <, 1.0f);
 	lrg_swimmer_get_state (lrg_swimmer_component_get_swimmer (part (world, "Swimmer", LRG_TYPE_SWIMMER_COMPONENT)), &state);
 	g_assert_true (isfinite (state.oxygen) && isfinite (state.core));
+}
+
+/* Who opens the hatch of a boat in a hall has the air of the hall in the boat: as much of it,
+ * and what is in it. */
+static void
+test_hatch (gconstpointer data)
+{
+	const gboolean        joined = data != NULL;
+	g_autoptr(GString)    text = g_string_new (basin_text);
+	g_autoptr(LrgWorld3D) world = NULL;
+	const gfloat          over[3] = { -2.0f, 3.2f, 2.0f };
+	LrgHull              *hull;
+	LrgHullRoomState      room;
+	LrgAirSample          hall;
+	LrgBondLedger         l;
+	Books                 was;
+	Books                 now;
+	gdouble               left = 0.0;
+
+	memset (&was, 0, sizeof was);
+	if (!joined)
+		g_assert_cmpuint (g_string_replace (text, "      - {type: bond3d}\n", "      - {type: air-surface3d}\n", 1), ==, 1);
+	world = load (text->str);
+	lrg_world3d_step (world, STEP);
+	(void) lrg_liquid_component_prepare (part (world, "Pond", LRG_TYPE_LIQUID_COMPONENT));
+	lrg_world3d_step (world, STEP);
+	(void) lrg_hull_component_prepare (part (world, "House", LRG_TYPE_HULL_COMPONENT));
+	run (world, 2.0);
+	hull = lrg_hull_component_get_hull (part (world, "House", LRG_TYPE_HULL_COMPONENT));
+	/* a fire has used the air of the hall, and more has been let in */
+	g_assert_true (lrg_air_flow_sample (flow_of (world), over, &hall));
+	(void) lrg_air_gas_release (lrg_air_flow_get_gas (flow_of (world)), hall.room, LRG_AIR_CARBON_DIOXIDE, 60.0, 290.0);
+	run (world, 1.0);
+	g_assert_true (lrg_hull_get_room (hull, 1, &room));
+	g_assert_cmpfloat (room.air.content[LRG_AIR_CARBON_DIOXIDE], <, 0.002);
+	if (joined)
+	{
+		was = books_of (world);
+		lrg_bond_get_ledger (bond_of (world), &l);
+		left = l.gas_left[LRG_AIR_NITROGEN];
+	}
+	lrg_hull_set_door (hull, lrg_hull_find_part (hull, "Lid"), 1.0);
+	run (world, 60.0);
+	g_assert_true (lrg_air_flow_sample (flow_of (world), over, &hall));
+	g_assert_true (lrg_hull_get_room (hull, 1, &room));
+	g_test_message ("hall %.0f Pa, %.4f kg/m3 of CO2; boat %.0f Pa, %.4f", hall.pressure, hall.content[LRG_AIR_CARBON_DIOXIDE], room.air.pressure,
+	                room.air.content[LRG_AIR_CARBON_DIOXIDE]);
+	g_assert_cmpfloat (hall.pressure, >, 1.1e5);
+	g_assert_cmpfloat (fabs (room.air.pressure - hall.pressure), <, 500.0);
+	g_assert_cmpfloat (room.air.content[LRG_AIR_CARBON_DIOXIDE], >, 0.02);
+	if (!joined)
+		return;
+	/* none of it came from outside the hall */
+	now = books_of (world);
+	lrg_bond_get_ledger (bond_of (world), &l);
+	g_assert_cmpfloat (fabs (l.gas_left[LRG_AIR_NITROGEN] - left), <, 1e-6);
+	g_assert_cmpfloat (fabs (now.gas - was.gas), <, 1e-6);
+}
+
+static guint64
+serial_of (LrgWorld3D *world)
+{
+	g_autoptr(LrgAirSnapshot) place = lrg_air_grid_ref_snapshot (lrg_air_flow_get_grid (flow_of (world)));
+
+	return lrg_air_snapshot_get_serial (place);
+}
+
+/* A box with a hole in its side stands in a closed hall that fills: half way, and up to its
+ * roof, the air in it is pressed as the water at the hole is. */
+static void
+test_drowned (void)
+{
+	const gfloat          hole[3] = { 0.0f, -0.3f, 0.78f };       /* in the hull, which is at 1.3 */
+	const gfloat          middle[3] = { 0.0f, 0.3f, 0.0f };
+	const gfloat          beside[3] = { 0.0f, 1.0f, 1.6f };
+	g_autoptr(GString)    text = g_string_new (basin_text);
+	g_autoptr(LrgWorld3D) world = NULL;
+	LrgHull              *hull;
+	LrgHullRoomState      room;
+	guint                 turn;
+
+	g_assert_cmpuint (g_string_replace (text, "location: [0, 2.4, 0]", "location: [0, 1.3, 0]", 1), ==, 1);
+	g_assert_cmpuint (g_string_replace (text, "body-kind: dynamic", "body-kind: kinematic", 1), ==, 1);
+	world = load (text->str);
+	lrg_world3d_step (world, STEP);
+	(void) lrg_liquid_component_prepare (part (world, "Pond", LRG_TYPE_LIQUID_COMPONENT));
+	lrg_world3d_step (world, STEP);
+	(void) lrg_hull_component_prepare (part (world, "House", LRG_TYPE_HULL_COMPONENT));
+	hull = lrg_hull_component_get_hull (part (world, "House", LRG_TYPE_HULL_COMPONENT));
+	lrg_hull_pierce (hull, lrg_hull_find_part (hull, "Side"), hole, 0.03);
+	for (turn = 0; turn < 3; turn++)
+	{
+		gdouble outside;
+
+		run (world, 25.0);
+		g_assert_true (lrg_hull_get_room (hull, 1, &room));
+		outside = lrg_bond_get_pressure (bond_of (world), beside, NULL);
+		g_test_message ("%.1f m3 of water: %.0f Pa at the hole, %.0f in the box over %.0f kg", lrg_liquid_flow_get_volume (water_of (world)), outside,
+		                room.air.pressure, room.water);
+		/* and the water in it has risen to over the hole */
+		g_assert_cmpfloat (fabs (room.air.pressure + 1000.0 * 9.81 * MAX (room.level - 1.0, 0.0) - outside), <, 0.02 * outside);
+		if (turn < 2)
+			(void) lrg_liquid_flow_add_volume (water_of (world), middle, 20.0f, turn == 0 ? 80.0f : 72.0f, NULL);
+	}
+	g_assert_cmpfloat (room.air.pressure, >, 3e5);
+	/* What is drawn of its leak is no wall that makes the place anew in every frame.  And when
+	 * something does move, outside of the hall, the last of the air in there stays as it is. */
+	{
+		const gfloat              high[3] = { -2.0f, 4.95f, 2.0f };
+		g_autoptr(LrgEntity3D)    moth = lrg_entity3d_new_with_name ("Moth");
+		g_autoptr(LrgMeshRendererComponent) cube = lrg_mesh_renderer_component_new_primitive (LRG_PRIMITIVE_CUBE);
+		guint64                   serial;
+		guint                     i;
+		LrgAirSample              was;
+		LrgAirSample              now;
+
+		serial = serial_of (world);
+		run (world, 1.0);
+		g_assert_cmpuint (serial_of (world), ==, serial);
+		lrg_entity3d_add_component (moth, LRG_COMPONENT (cube));
+		lrg_world3d_add_entity (world, moth);
+		g_assert_true (lrg_air_flow_sample (flow_of (world), high, &was));
+		for (i = 0; i < 40; i++)
+		{
+			lrg_entity3d_set_position_xyz (moth, 6.0f, 0.5f + 0.5f * (gfloat) (i % 4u), 6.0f);
+			lrg_world3d_step (world, STEP);
+			g_assert_true (lrg_air_flow_sample (flow_of (world), high, &now));
+			g_assert_cmpfloat (fabs (now.pressure - was.pressure), <, 0.02 * was.pressure);
+			was = now;
+		}
+		g_assert_cmpuint (serial_of (world), >, serial + 5u);
+	}
+}
+
+/* A strongbox in the cabin of a wreck: the sea is not around it until the cabin is full. */
+static void
+test_hold (void)
+{
+	static const gchar text[] =
+		"type: level\n"
+		"name: hold\n"
+		"nodes:\n"
+		"  - name: Sea\n    components:\n      - {type: sea-column3d, props: {size: 4000, depth: 1000}}\n"
+		"  - name: Bond\n    components:\n      - {type: bond3d}\n"
+		"  - name: Small\n    transform: {location: [0, -31.3, 0]}\n    components:\n      - {type: hull3d, props: {sound: false, creep: 0}}\n"
+		"    children:\n"
+		"      - name: Box\n        components:\n          - {type: hull-room3d, props: {size-x: 1, size-y: 1, size-z: 1}}\n"
+		"      - name: Small Side\n        transform: {location: [0, 0, 0.52]}\n        components:\n"
+		"          - {type: hull-part3d, props: {size-x: 0.5, size-y: 0.5, size-z: 0.03, thickness: 0.03}}\n"
+		"  - name: Big\n    transform: {location: [0, -30, 0]}\n    components:\n      - {type: hull3d, props: {sound: false, creep: 0}}\n"
+		"    children:\n"
+		"      - name: Cabin\n        components:\n          - {type: hull-room3d, props: {size-x: 6, size-y: 4, size-z: 6}}\n"
+		"      - name: Big Side\n        transform: {location: [0, 0, 3.05]}\n        components:\n"
+		"          - {type: hull-part3d, props: {size-x: 1, size-y: 1, size-z: 0.05, thickness: 0.05}}\n";
+	g_autoptr(LrgWorld3D) world = load (text);
+	const gfloat          in_box[3] = { 0.0f, -31.3f, 0.0f };
+	LrgHull              *big;
+	LrgHull              *small;
+	LrgHullRoomState      cabin;
+	LrgHullRoomState      box;
+	Books                 was;
+	Books                 now;
+
+	lrg_world3d_step (world, STEP);
+	big = lrg_hull_component_get_hull (part (world, "Big", LRG_TYPE_HULL_COMPONENT));
+	small = lrg_hull_component_get_hull (part (world, "Small", LRG_TYPE_HULL_COMPONENT));
+	lrg_hull_pierce (small, 1, NULL, 0.05);
+	was = books_of (world);
+	run (world, 10.0);
+	g_assert_true (lrg_hull_get_room (big, 1, &cabin));
+	g_assert_true (lrg_hull_get_room (small, 1, &box));
+	g_test_message ("dry: cabin %.0f Pa, box %.0f Pa and %.1f kg", cabin.air.pressure, box.air.pressure, box.water);
+	g_assert_cmpfloat (box.water, ==, 0.0);
+	g_assert_cmpfloat (fabs (box.air.pressure - cabin.air.pressure), <, 50.0);
+	/* and who asks what is breathed in the box is told of the box */
+	g_assert_true (lrg_hull_component_find (world, in_box) == part (world, "Small", LRG_TYPE_HULL_COMPONENT));
+	lrg_hull_pierce (big, 1, NULL, 0.2);
+	run (world, 40.0);
+	g_assert_true (lrg_hull_get_room (big, 1, &cabin));
+	g_assert_true (lrg_hull_get_room (small, 1, &box));
+	now = books_of (world);
+	g_test_message ("flooded: cabin %.0f kg, box %.1f kg", cabin.water, box.water);
+	g_assert_cmpfloat (box.water, >, 500.0);
+	g_assert_cmpfloat (fabs (now.liquid - was.liquid), <, 1e-6);
+	g_assert_cmpfloat (fabs (now.gas - was.gas), <, 1e-6);
+	g_assert_cmpfloat (fabs (now.energy - was.energy), <, 1e-6 * fabs (was.energy) + 1.0);
+}
+
+/* The last state of a leaking hull is loaded again in the same level: the water around it is
+ * the game's to restore, and has not to pay for it twice.  And what is pumped out lands on the
+ * floor when nothing else is there. */
+static void
+test_reload (void)
+{
+	g_autoptr(LrgWorld3D) world = load (basin_text);
+	g_autoptr(GBytes)     state = NULL;
+	LrgHullComponent     *house;
+	LrgHull              *hull;
+	LrgHullRoomState      room;
+	gdouble               volume;
+	guint                 pump;
+	const gfloat          low[3] = { 0.0f, -0.5f, 0.0f };
+
+	lrg_world3d_step (world, STEP);
+	(void) lrg_liquid_component_prepare (part (world, "Pond", LRG_TYPE_LIQUID_COMPONENT));
+	lrg_world3d_step (world, STEP);
+	house = part (world, "House", LRG_TYPE_HULL_COMPONENT);
+	(void) lrg_hull_component_prepare (house);
+	run (world, 1.0);
+	hull = lrg_hull_component_get_hull (house);
+	state = lrg_hull_component_make_state (house);
+	pierce (hull);
+	run (world, 15.0);
+	g_assert_true (lrg_hull_get_room (hull, 1, &room));
+	g_assert_cmpfloat (room.water, >, 300.0);
+	volume = lrg_liquid_flow_get_volume (water_of (world));
+	g_assert_true (lrg_hull_component_apply_state (house, state));
+	run (world, 0.2);
+	g_test_message ("%.0f kg were in it; the basin has %+.1f l", room.water, 1e3 * (lrg_liquid_flow_get_volume (water_of (world)) - volume));
+	g_assert_cmpfloat (fabs (lrg_liquid_flow_get_volume (water_of (world)) - volume), <, 0.005);
+	/* the basin runs dry, and then the boat is pumped out */
+	lrg_hull_set_water (hull, 1, 0.3);
+	run (world, 0.2);
+	{
+		const gfloat middle[3] = { 0.0f, 0.3f, 0.0f };
+
+		(void) lrg_liquid_flow_add_volume (water_of (world), middle, 20.0f, -1000.0f, NULL);
+	}
+	g_assert_cmpfloat (lrg_liquid_flow_get_volume (water_of (world)), <, 0.01);
+	run (world, 0.2);
+	volume = lrg_liquid_flow_get_volume (water_of (world));
+	g_assert_true (lrg_hull_get_room (hull, 1, &room));
+	pump = lrg_hull_add_pump (hull, "bilge", 1, LRG_HULL_SEA, low, 0.05, 1e5, FALSE);
+	lrg_hull_set_pump (hull, pump, 1.0);
+	run (world, 10.0);
+	{
+		LrgHullRoomState after;
+
+		g_assert_true (lrg_hull_get_room (hull, 1, &after));
+		g_test_message ("%.0f kg pumped onto the floor, which has %.0f", room.water - after.water, 998.2 * (lrg_liquid_flow_get_volume (water_of (world)) - volume));
+		g_assert_cmpfloat (room.water - after.water, >, 200.0);
+		g_assert_cmpfloat (fabs (998.2 * (lrg_liquid_flow_get_volume (water_of (world)) - volume) - (room.water - after.water)), <, 2.0);
+	}
+}
+
+/* A crate that is let down into the water of a closed room had its place in the room before:
+ * the water rises, and the air is pressed no more than it was.  And who drains the room gets
+ * the water in it, not that and the crate. */
+static void
+test_crate (void)
+{
+	static const gchar text[] =
+		"type: level\n"
+		"name: crate\n"
+		"nodes:\n"
+		WALL ("Floor", 0, -0.25, 0, 5, 0.5, 5)
+		WALL ("Wall 1", 2.25, 1.25, 0, 0.5, 2.5, 5)
+		WALL ("Wall 2", -2.25, 1.25, 0, 0.5, 2.5, 5)
+		WALL ("Wall 3", 0, 1.25, 2.25, 5, 2.5, 0.5)
+		WALL ("Wall 4", 0, 1.25, -2.25, 5, 2.5, 0.5)
+		WALL ("Roof", 0, 2.75, 0, 5, 0.5, 5)
+		"  - name: Air\n    transform: {location: [0, -1, 0]}\n    components:\n"
+		"      - {type: air-flow3d, props: {size-x: 8, size-y: 6, size-z: 8}}\n"
+		"  - name: Pond\n    transform: {location: [0, 1.25, 0]}\n    components:\n"
+		"      - {type: liquid3d, props: {size-x: 4.5, size-y: 3.4, size-z: 4.5, cell: 0.25}}\n"
+		"  - name: Spring\n    transform: {location: [0, 0.05, 0]}\n    components:\n"
+		"      - {type: liquid-source3d, props: {fill: 1.2, radius: 0.3}}\n"
+		"  - name: Bond\n    components:\n      - {type: bond3d}\n"
+		"  - name: Crate\n    transform: {location: [0, 2, 0]}\n    components:\n"
+		"      - {type: rigid-body3d, props: {body-kind: kinematic, mass: 3000}}\n"
+		"      - {type: collider3d, props: {kind: box, half-extent-x: 0.7, half-extent-y: 0.4, half-extent-z: 0.7}}\n";
+	g_autoptr(LrgWorld3D) world = load (text);
+	const gfloat          high[3] = { -1.3f, 2.3f, -1.3f };
+	const gfloat          beside[3] = { 1.4f, 0.5f, 1.4f };
+	const gfloat          middle[3] = { 0.0f, 0.3f, 0.0f };
+	LrgLiquidSample       water;
+	LrgAirSample          air;
+	gdouble               pressure;
+	gdouble               volume;
+	gfloat                surface;
+	guint                 i;
+
+	lrg_world3d_step (world, STEP);
+	(void) lrg_liquid_component_prepare (part (world, "Pond", LRG_TYPE_LIQUID_COMPONENT));
+	run (world, 1.0);
+	g_assert_true (lrg_air_flow_sample (flow_of (world), high, &air));
+	g_assert_true (lrg_liquid_field_sample (LRG_LIQUID_FIELD (water_of (world)), beside, &water));
+	pressure = air.pressure;
+	surface = water.surface;
+	for (i = 0; i < 360; i++)
+	{
+		lrg_entity3d_set_position_xyz (lrg_world3d_find_by_name (world, "Crate"), 0.0f, 2.0f - 1.55f * (gfloat) (i + 1u) / 360.0f, 0.0f);
+		lrg_world3d_step (world, STEP);
+		g_assert_true (lrg_air_flow_sample (flow_of (world), high, &air));
+		g_assert_cmpfloat (fabs (air.pressure - pressure), <, 60.0);
+	}
+	run (world, 4.0);
+	g_assert_true (lrg_liquid_field_sample (LRG_LIQUID_FIELD (water_of (world)), beside, &water));
+	/* 1.568 m3 on 16 m2 */
+	g_test_message ("%.0f Pa, %.0f before; the water %+.3f m", air.pressure, pressure, (gdouble) (water.surface - surface));
+	g_assert_cmpfloat_with_epsilon (water.surface - surface, 1.568f / 16.0f, 0.01f);
+	volume = lrg_liquid_flow_get_volume (water_of (world));
+	g_assert_cmpfloat (-lrg_liquid_flow_add_volume (water_of (world), middle, 20.0f, -1000.0f, NULL), <=, volume + 1e-3);
+	g_assert_cmpfloat (lrg_liquid_flow_get_volume (water_of (world)), >, -1e-6);
 }
 
 /* All of it comes and goes in any order. */
@@ -669,6 +986,12 @@ main (int   argc,
 	g_test_add_func ("/air/world/basin", test_basin);
 	g_test_add_func ("/air/world/swimmer", test_swimmer);
 	g_test_add_func ("/air/world/sea", test_sea);
+	g_test_add_data_func ("/air/world/hatch/joined", "", test_hatch);
+	g_test_add_data_func ("/air/world/hatch/alone", NULL, test_hatch);
+	g_test_add_func ("/air/world/hold", test_hold);
+	g_test_add_func ("/air/world/drowned", test_drowned);
+	g_test_add_func ("/air/world/reload", test_reload);
+	g_test_add_func ("/air/world/crate", test_crate);
 	g_test_add_func ("/air/world/comes-and-goes", test_comes_and_goes);
 	return g_test_run ();
 }

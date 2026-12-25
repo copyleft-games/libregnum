@@ -3028,6 +3028,7 @@ change_volume (LrgLiquidFlow *self,
 	const gdouble     cell = self->dx * self->dx;
 	gdouble           area = 0.0;
 	gdouble           have = 0.0;
+	gdouble           sunk = 0.0;
 	guint             i;
 
 	spans_under (self, point, radius, under);
@@ -3039,9 +3040,13 @@ change_volume (LrgLiquidFlow *self,
 
 		area += SPAN (self, s)->area * cell;
 		have += self->h[s] * SPAN (self, s)->area * cell;
+		sunk += self->pushed[s];
 	}
+	/* the room that bodies take in it is no liquid that could be had */
 	if (volume < 0.0)
-		volume = MAX (volume, -have);
+		volume = MIN (MAX (volume, -MIN (have - MAX (sunk, 0.0), lrg_liquid_flow_get_volume (self))), 0.0);
+	if (volume == 0.0)
+		return 0.0;
 	for (i = 0; i < under->len; i++)
 	{
 		guint32 s = g_array_index (under, guint32, i);
@@ -3750,6 +3755,7 @@ column_of (LrgLiquidFlow *self,
 	out->floor = sp->floor;
 	out->area = sp->area * self->dx * self->dx;
 	out->volume = h * out->area;
+	out->sunk = self->pushed[s];
 	out->full = h >= sp->room;
 	out->room = sp->room;
 	out->mark = &self->mark[s];

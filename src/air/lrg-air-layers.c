@@ -1851,13 +1851,18 @@ burn_room (LrgAirLayers *self,
 		Layer        *layer = layer_of (self, room, i);
 		const gdouble before = ball_in_slab (room->flame, room->flame_at, layer->low, layer->high);
 		const gdouble now = ball_in_slab (radius, room->flame_at, layer->low, layer->high);
+		gdouble       mass[LRG_AIR_N_SPECIES];
+		gdouble       energy;
 		gdouble       part;
 
 		if (layer->volume <= 0.0 || !(now > before))
 			continue;
 		/* of what the ball has not reached yet */
 		part = (now - before) / MAX (layer->volume - MIN (before, layer->volume), SMALL);
+		memcpy (mass, layer->mass, sizeof mass);
+		energy = layer->energy;
 		burnt += _lrg_air_burn_mixture (layer->mass, &layer->energy, CLAMP (part, 0.0, 1.0));
+		_lrg_air_gas_burnt_in (self->gas, mass, energy, layer->mass, layer->energy);
 		settle_layer (layer, room->pressure);
 	}
 	room->burn_low = layer_of (self, room, room->burn_from)->low;
@@ -2295,6 +2300,7 @@ lrg_air_layers_burn (LrgAirLayers *self,
 {
 	Room   *found;
 	Layer  *layer;
+	gdouble mass[LRG_AIR_N_SPECIES];
 	gdouble made[LRG_AIR_N_SPECIES];
 	gdouble energy;
 	guint   s;
@@ -2305,11 +2311,13 @@ lrg_air_layers_burn (LrgAirLayers *self,
 	if (found == NULL || found->n == 0)
 		return joules;              /* no room of ours: there is air enough */
 	layer = layer_of (self, found, layer_at (self, found, height));
-	memcpy (made, layer->mass, sizeof made);
+	memcpy (mass, layer->mass, sizeof mass);
 	energy = layer->energy;
 	joules = _lrg_air_burn_solid (layer->mass, &layer->energy, joules, soot);
+	/* into the books before it leaves the layer */
+	_lrg_air_gas_burnt_in (self->gas, mass, energy, layer->mass, layer->energy);
 	for (s = 0; s < LRG_AIR_N_SPECIES; s++)
-		made[s] = layer->mass[s] - made[s];
+		made[s] = layer->mass[s] - mass[s];
 	if (joules > 0.0)
 		let_rise (found, height, made, layer->energy - energy);
 	settle_layer (layer, found->pressure);

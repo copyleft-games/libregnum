@@ -94,6 +94,7 @@ main (void)
 :CUSTOM_ID: bond-rooms
 :END:
 - Liquid in a room leaves less room for its air: a flood presses the air together, or pushes it out through what is open, and that is heard as any draught ([[file:../air/sound.org][openings that rush]]).
+- A body that falls into the water of a room does not press its air: it had its place in the room before. As the room gets full, from two fifths of air down to a tenth, what bodies take comes to count.
 - The air of a closed room presses on the liquid in it. In =LrgLiquidFlow= the pressure works wherever liquid passes from under one air to another: under a wall, through a hatch, through a door that is under water. While it flows the pressure follows (p V^{\gamma}), found for the end of each step together with the inertia of the liquid: the last litre of air in a cabin is as calm as forty cubic metres.
 - An opening that is under water is a seal. Air gets through only when it has pushed the liquid down on its side, and against the liquid on the other: then it bubbles out.
 - A room can become full: a vent takes its last air but for a film under the ceiling. Then the liquid is pressed against that, and gives as little as water does.
@@ -113,7 +114,7 @@ The gas and the floors stay what they were: =LrgBond= goes through a handful of 
 
 =impulse= is what jets gave to where they went.
 
-The tests hold vessels to 10^{-9} of the mass over hours of steps from 1 ms to 0.5 s, and rooms with a flood, a boiling pot, a leak under water and a fire to 10^{-7}. The heat of a fire is entered with the fire, so there the balance proves only that nothing else is lost.
+The tests hold vessels to 10^{-9} of the mass over hours of steps from 1 ms to 0.5 s, and rooms with a flood, a boiling pot, a leak under water and a fire to 10^{-7}. The heat of a fire is entered with the fire, that of leaked gas that is lit and of wood in a room too, so there the balance proves only that nothing else is lost. What wood adds to the gas counts as come from outside.
 
 A [[file:../depth/hull.org][hull]] keeps books of its own, for its rooms tilt and its cracks come and go within a step, but what flows through its holes follows the same laws, and =lrg_bond_get_ledger()= counts it: what leaks in is missing outside once, and air that is pressed out comes up in bubbles and is in the room above, or gone. In a basin with a hull that fills, a house that burns, floods, boils and is pumped out, and a ship that sinks in waves the ledger is closed (=tests/test-air-world.c=).
 

@@ -516,6 +516,96 @@ test_long (void)
 	place_end (&p);
 }
 
+/* Gas that leaks into a closed room and is lit, and a fire of wood: the ledger has what
+ * they made, with layers and without. */
+static void
+test_burns (gconstpointer data)
+{
+	Place         p;
+	const gfloat  min[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat  size[3] = { 4.5f, 3.0f, 4.5f };
+	const gfloat  in[3] = { 2.0f, 1.0f, 2.0f };
+	g_autoptr(LrgAirLayers) layers = NULL;
+	LrgBondLedger l;
+	Books         a;
+	Books         b;
+	guint         room;
+	guint         i;
+
+	place_begin (&p, min, size, LRG_AIR_SIDE_NONE);
+	box (p.grid, 0.0f, 0.0f, 0.0f, 4.5f, 0.25f, 4.5f);
+	box (p.grid, 0.0f, 2.75f, 0.0f, 4.5f, 3.0f, 4.5f);
+	box (p.grid, 0.0f, 0.0f, 0.0f, 0.25f, 3.0f, 4.5f);
+	box (p.grid, 4.25f, 0.0f, 0.0f, 4.5f, 3.0f, 4.5f);
+	box (p.grid, 0.0f, 0.0f, 0.0f, 4.5f, 3.0f, 0.25f);
+	box (p.grid, 0.0f, 0.0f, 4.25f, 4.5f, 3.0f, 4.5f);
+	place_finish (&p);
+	if (data != NULL)
+	{
+		layers = lrg_air_layers_new (p.gas);
+		lrg_air_layers_set_snapshot (layers, p.snap);
+	}
+	place_step (&p, 1.0 / 60.0);
+	room = lrg_air_snapshot_get_room_at (p.snap, in);
+	g_assert_cmpfloat (lrg_air_gas_release (p.gas, room, LRG_AIR_PROPANE, 3.0, 293.15), >, 2.9);
+	if (layers != NULL)
+		lrg_air_layers_stir (layers, room, 1.0);
+	for (i = 0; i < 60; i++)
+	{
+		place_step (&p, 1.0 / 60.0);
+		if (layers != NULL)
+			lrg_air_layers_step (layers, 1.0 / 60.0);
+	}
+	read_books (&p, &a);
+	if (layers != NULL)
+	{
+		gboolean lit = FALSE;
+
+		/* it has begun to part: where it is neither too thin nor too rich */
+		for (i = 0; i < 25 && !lit; i++)
+			lit = lrg_air_layers_ignite (layers, room, 0.3 + 0.1 * i);
+		g_assert_true (lit);
+	}
+	else
+		g_assert_true (lrg_air_gas_ignite (p.gas, room));
+	for (i = 0; i < 120; i++)
+	{
+		place_step (&p, 1.0 / 60.0);
+		if (layers != NULL)
+			lrg_air_layers_step (layers, 1.0 / 60.0);
+	}
+	lrg_bond_get_ledger (p.bond, &l);
+	g_test_message ("%.2f kg of propane burnt, %.3g J", -l.gas_made[LRG_AIR_PROPANE], l.heat);
+	g_assert_cmpfloat (l.gas_made[LRG_AIR_PROPANE], <, -0.5);
+	g_assert_cmpfloat (l.gas_made[LRG_AIR_CARBON_DIOXIDE], >, 1.5);
+	g_assert_cmpfloat (l.heat, >, 2e7);
+	read_books (&p, &b);
+	compare_books (&a, &b, 1e-7);
+	/* wood brings something of its own */
+	if (layers == NULL)
+	{
+		LrgAirSample fresh;
+
+		lrg_air_sample_init_standard (&fresh, 101325.0, 293.15, 0.5);
+		(void) lrg_air_gas_fill (p.gas, room, &fresh);
+		read_books (&p, &a);
+		g_assert_cmpfloat (lrg_air_gas_burn (p.gas, room, 1e7, 0.02), >, 9e6);
+		read_books (&p, &b);
+		compare_books (&a, &b, 1e-7);
+	}
+	lrg_bond_get_ledger (p.bond, &l);
+	{
+		gdouble made = 0.0;
+
+		for (i = 0; i < LRG_BOND_MAX_LIQUIDS; i++)
+			made += l.liquid_made[i];
+		for (i = 0; i < LRG_AIR_N_SPECIES; i++)
+			made += l.gas_made[i];
+		g_assert_cmpfloat (fabs (made), <, 1e-9);
+	}
+	place_end (&p);
+}
+
 int
 main (int    argc,
       char **argv)
@@ -527,5 +617,7 @@ main (int    argc,
 	g_test_add_func ("/bond/rooms/steam", test_steam);
 	g_test_add_func ("/bond/rooms/half-full", test_half_full);
 	g_test_add_func ("/bond/rooms/long", test_long);
+	g_test_add_data_func ("/bond/rooms/burns/even", NULL, test_burns);
+	g_test_add_data_func ("/bond/rooms/burns/layers", "", test_burns);
 	return g_test_run ();
 }

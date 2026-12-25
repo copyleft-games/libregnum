@@ -174,7 +174,7 @@ _lrg_hull_side_pressure (LrgHull *self,
 		above = self->surface - y;
 		if (out_wet != NULL)
 			*out_wet = CLAMP (above / MAX (smooth, 1e-3) + 0.5, 0.0, 1.0);
-		return lrg_sea_column_get_pressure (self->sea, MAX (above, 0.0));
+		return MAX (lrg_sea_column_get_pressure (self->sea, MAX (above, 0.0)) + self->over, 0.0);
 	}
 	room = g_ptr_array_index (self->rooms, index);
 	/* what is held up to a room that is dry is not in its water */
@@ -257,7 +257,19 @@ gas_of (LrgHull *self,
 	out->cv = 718.0;
 	out->t = 283.15;
 	if (room == NULL)
+	{
+		gdouble r;
+		gdouble cv;
+
+		if (!(self->outside.density > 0.0f))
+			return;
+		_lrg_air_heat_capacity (self->outside.content, 300.0, &r, &cv);
+		out->t = self->outside.temperature;
+		out->rt = r * out->t / self->outside.density;
+		out->gamma = 1.0 + r / cv;
+		out->cv = cv / self->outside.density;
 		return;
+	}
 	for (i = 0; i < LRG_AIR_N_SPECIES; i++)
 		mass += room->mass[i];
 	if (!(mass > 1e-12) || !(room->cv > 0.0))
@@ -520,6 +532,122 @@ change_places (LrgHull *self,
 	}
 }
 
+/* Heavy air and light air change places through one opening, as they do between the rooms of
+ * LrgAirGas: through a door that stands upright by Bernoulli on both sides of the height at
+ * which the pressures are even, and through a hatch by Epstein's measurements (1988) while the
+ * heavy air lies over the light. */
+static void
+mingle (LrgHull *self,
+        gdouble  dt)
+{
+	guint i;
+	guint k;
+
+	for (i = 0; i < self->links->len; i++)
+	{
+		HullLink     *l = &g_array_index (self->links, HullLink, i);
+		const guint   slices = l->extent > 0.05 ? SLICES : 1u;
+		const gint    side[2] = { l->a, l->b };
+		gdouble       dry = 0.0;
+		gdouble       p[2];
+		gdouble       rho[2];
+		gdouble       less;
+		gdouble       middle;
+		gdouble       area;
+		gdouble       scale;
+		gdouble       q;
+		Gas           gas[2];
+
+		/* cracks and pinholes are too narrow for two ways */
+		if (l->one_way || l->thick > 0.0 || l->area < 1e-3)
+			continue;
+		for (k = 0; k < slices; k++)
+		{
+			const gdouble y = l->y + l->extent * ((k + 0.5) / slices - 0.5);
+			gdouble       wet[2];
+
+			p[0] = _lrg_hull_side_pressure (self, l->a, y, 0.02, &wet[0]);
+			p[1] = _lrg_hull_side_pressure (self, l->b, y, 0.02, &wet[1]);
+			dry += (1.0 - MAX (wet[0], wet[1])) / slices;
+		}
+		if (!(dry > 0.05))
+			continue;
+		for (k = 0; k < 2; k++)
+		{
+			gas_of (self, side[k], &gas[k]);
+			p[k] = _lrg_hull_side_pressure (self, side[k], l->y + 0.5 * l->extent, 0.02, NULL);
+			rho[k] = gas[k].rt > 0.0 ? p[k] / gas[k].rt : 0.0;
+		}
+		if (!(rho[0] > 0.0) || !(rho[1] > 0.0))
+			continue;
+		less = fabs (rho[0] - rho[1]);
+		middle = 0.5 * (rho[0] + rho[1]);
+		area = l->area * dry;
+		if (l->up != 0.0)
+		{
+			/* b over a, or a over b */
+			const gdouble wide = sqrt (4.0 * area / G_PI);
+
+			if ((l->up > 0.0 ? rho[1] - rho[0] : rho[0] - rho[1]) <= 0.0)
+				continue;
+			scale = 0.754 * 0.754 * self->gravity * less * pow (wide, 5.0) / (2.0 * area * area);
+			q = 0.055 * sqrt (self->gravity * less / middle * pow (wide, 5.0));
+		}
+		else
+		{
+			const gdouble tall = l->extent > 0.05 ? l->extent * dry : sqrt (area);
+
+			scale = 0.5 * self->gravity * less * tall;
+			q = self->discharge / 3.0 * area * sqrt (self->gravity * less / middle * tall);
+		}
+		/* what streams one way leaves no room for the other */
+		q *= MAX (1.0 - fabs (p[0] - p[1]) / MAX (scale, 1e-9), 0.0) * dt;
+		for (k = 0; k < 2; k++)
+			if (side[k] >= 0)
+				q = MIN (q, 0.1 * ((HullRoom *) g_ptr_array_index (self->rooms, side[k]))->space);
+		for (k = 0; k < 2; k++)
+			l->gas[k] += q * rho[k];
+	}
+}
+
+/* What came through the hole at @at in the hull, for the rooms around it. */
+static void
+breathe (LrgHull        *self,
+         HullBreathKind  kind,
+         const gfloat   *at,
+         const gdouble  *mass,
+         gdouble         energy)
+{
+	HullBreath *breath = &self->breaths[kind];
+	gdouble     sum = 0.0;
+	guint       k;
+
+	for (k = 0; k < LRG_AIR_N_SPECIES; k++)
+	{
+		breath->mass[k] += mass[k];
+		sum += mass[k];
+	}
+	breath->energy += energy;
+	if (sum <= breath->most)
+		return;
+	breath->most = sum;
+	_lrg_hull_to_world (self, at, breath->at);
+}
+
+/* A kilogram of the air over the sea. */
+static void
+air_outside (LrgHull *self,
+             gdouble *out_share)
+{
+	LrgAirSample air = self->outside;
+	guint        k;
+
+	if (!(air.density > 0.0f))
+		lrg_air_sample_init_standard (&air, HULL_AIR, 283.15, 0.5);
+	for (k = 0; k < LRG_AIR_N_SPECIES; k++)
+		out_share[k] = air.content[k] / air.density;
+}
+
 /* What pumps take in this step; kg, and the room it goes to gets the same. */
 static void
 run_pumps (LrgHull *self,
@@ -574,7 +702,7 @@ run_pumps (LrgHull *self,
 		{
 			HullRoom    *source = from >= 0 ? g_ptr_array_index (self->rooms, from) : NULL;
 			HullRoom    *goal = to >= 0 ? g_ptr_array_index (self->rooms, to) : NULL;
-			LrgAirSample air;
+			gdouble      moved[LRG_AIR_N_SPECIES] = { 0.0 };
 			gdouble      share;
 			Gas          gas;
 
@@ -584,29 +712,37 @@ run_pumps (LrgHull *self,
 			gas_of (self, from, &gas);
 			if (source != NULL)
 			{
+				const gdouble heat = (source->cv + source->r) * source->temperature;
+
 				share = source->space > 0.0 ? MIN (q * dt / source->space, 0.5) : 0.0;
 				q = share * source->space / dt;
 				for (k = 0; k < LRG_AIR_N_SPECIES; k++)
 				{
-					const gdouble m = share * source->mass[k];
-
-					source->mass[k] -= m;
+					moved[k] = share * source->mass[k];
+					source->mass[k] -= moved[k];
 					if (goal != NULL)
-						goal->mass[k] += m;
+						goal->mass[k] += moved[k];
 					else
-						self->sea_gas[k] += m;
+						self->sea_gas[k] += moved[k];
 				}
+				if (goal == NULL)
+					breathe (self, at[1] < self->surface ? HULL_BREATH_BUBBLES : HULL_BREATH_OUT, pump->at, moved, share * heat);
 				self->given += share * source->energy;
 				source->energy -= share * source->energy;
 			}
 			else
 			{
-				lrg_air_sample_init_standard (&air, p, gas.t, 0.5);
-				for (k = 0; k < LRG_AIR_N_SPECIES && goal != NULL; k++)
+				const gdouble kg = gas.rt > 0.0 ? q * dt * p / gas.rt : 0.0;
+
+				air_outside (self, moved);
+				for (k = 0; k < LRG_AIR_N_SPECIES; k++)
 				{
-					goal->mass[k] += q * dt * air.content[k];
-					self->sea_gas[k] -= q * dt * air.content[k];
+					moved[k] = goal != NULL ? moved[k] * kg : 0.0;
+					if (goal != NULL)
+						goal->mass[k] += moved[k];
+					self->sea_gas[k] -= moved[k];
 				}
+				breathe (self, HULL_BREATH_IN, pump->at, moved, 0.0);
 			}
 			if (goal != NULL)
 			{
@@ -709,26 +845,32 @@ apply (LrgHull      *self,
 			}
 			if (l->gas[e] > 0.0)
 			{
-				LrgAirSample air;
-				gdouble      joules;
+				gdouble moved[LRG_AIR_N_SPECIES] = { 0.0 };
+				gdouble joules;
+				Gas     sea;
 
 				if (from == NULL)
-					lrg_air_sample_init_standard (&air, HULL_AIR, 283.15, 0.5);
+				{
+					gas_of (self, -1, &sea);
+					air_outside (self, moved);
+				}
 				for (k = 0; k < LRG_AIR_N_SPECIES; k++)
 				{
-					const gdouble m = l->gas[e] * (from != NULL ? old[donor * LRG_AIR_N_SPECIES + k] / total[donor]
-					                                            : air.content[k] / air.density);
-
+					moved[k] = l->gas[e] * (from != NULL ? old[donor * LRG_AIR_N_SPECIES + k] / total[donor] : moved[k]);
 					if (from != NULL)
-						from->mass[k] = MAX (from->mass[k] - m, 0.0);
+						from->mass[k] = MAX (from->mass[k] - moved[k], 0.0);
 					else
-						self->sea_gas[k] -= m;
+						self->sea_gas[k] -= moved[k];
 					if (to != NULL)
-						to->mass[k] += m;
+						to->mass[k] += moved[k];
 					else
-						self->sea_gas[k] += m;
+						self->sea_gas[k] += moved[k];
 				}
-				joules = l->gas[e] * (from != NULL ? heat[donor] : 1005.0 * 283.15);
+				joules = l->gas[e] * (from != NULL ? heat[donor] : sea.cv * sea.t + sea.rt);
+				if (from == NULL)
+					breathe (self, HULL_BREATH_IN, l->at, moved, 0.0);
+				else if (to == NULL)
+					breathe (self, l->y < self->surface ? HULL_BREATH_BUBBLES : HULL_BREATH_OUT, l->at, moved, joules);
 				if (from != NULL)
 					from->energy -= joules;
 				else
@@ -888,6 +1030,7 @@ _lrg_hull_flow (LrgHull *self,
 			worst = find_flows (self, &s, h);
 		}
 		change_places (self, h);
+		mingle (self, h);
 		memset (water, 0, n * sizeof (gdouble));
 		run_pumps (self, h, water);
 		apply (self, &s, water, h);
