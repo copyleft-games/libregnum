@@ -278,6 +278,119 @@ test_floors (void)
 	}
 }
 
+/* What is dark round a place, as a picture of 2 mm to a pixel: how far it reaches to the
+ * four sides, m, and its outline by that of a circle as large.  LRG_TEST_BLOOD_ROUND names
+ * a file for the eye. */
+static gdouble
+outline_of (LrgBloodFloor *blood,
+            const gfloat  *at,
+            guint          number,
+            gdouble       *far)
+{
+	const guint        side = 512;
+	const guint        all = 640;
+	const gdouble      pixel = LRG_BLOOD_TILE / side;
+	g_autofree guint8 *dark = g_malloc0 (all * all);
+	g_autofree guint8 *rgb = g_malloc (3 * all * all);
+	guint              area = 0;
+	guint              edge = 0;
+	guint              t;
+	gint               x;
+	gint               y;
+
+	memset (rgb, 205, 3 * all * all);
+	memset (far, 0, 4 * sizeof (gdouble));
+	for (t = 0; t < lrg_blood_floor_get_n_tiles (blood); t++)
+	{
+		g_autofree guint8 *color = g_malloc0 (4 * side * side);
+		gfloat             corner[3];
+
+		lrg_blood_floor_get_tile (blood, t, corner, NULL, NULL);
+		lrg_blood_floor_draw_tile (blood, t, side, 0, side, color, NULL, NULL);
+		for (y = 0; y < (gint) side; y++)
+			for (x = 0; x < (gint) side; x++)
+			{
+				const guint8 *c = color + 4 * (y * side + x);
+				const gint    px = (gint) floor ((corner[0] - at[0]) / pixel) + x + (gint) all / 2;
+				const gint    py = (gint) floor ((corner[2] - at[2]) / pixel) + y + (gint) all / 2;
+				guint         k;
+
+				if (px < 0 || py < 0 || px >= (gint) all || py >= (gint) all)
+					continue;
+				for (k = 0; k < 3; k++)
+					rgb[3 * (py * all + px) + k] = (guint8) ((c[3] * c[k] + (255 - c[3]) * 205) / 255);
+				dark[py * all + px] = c[3] > 100;
+			}
+	}
+	for (y = 1; y < (gint) all - 1; y++)
+		for (x = 1; x < (gint) all - 1; x++)
+		{
+			const guint8 *d = dark + y * all + x;
+
+			if (!*d)
+				continue;
+			area++;
+			edge += (d[1] == 0) + (d[-1] == 0) + (d[all] == 0) + (d[-(gint) all] == 0);
+			far[0] = MAX (far[0], (x - (gint) all / 2) * pixel);
+			far[1] = MAX (far[1], ((gint) all / 2 - x) * pixel);
+			far[2] = MAX (far[2], (y - (gint) all / 2) * pixel);
+			far[3] = MAX (far[3], ((gint) all / 2 - y) * pixel);
+		}
+	if (g_getenv ("LRG_TEST_BLOOD_ROUND") != NULL)
+	{
+		g_autofree gchar *path = g_strdup_printf ("%s-%u.ppm", g_getenv ("LRG_TEST_BLOOD_ROUND"), number);
+		FILE             *file = fopen (path, "wb");
+
+		g_assert_nonnull (file);
+		fprintf (file, "P6 %u %u 255\n", all, all);
+		fwrite (rgb, 3, all * all, file);
+		fclose (file);
+	}
+	/* stairs along a circle are 8 r long */
+	return area > 0 ? edge / (8.0 * sqrt (area / G_PI)) : 0.0;
+}
+
+/* Blood goes to all sides alike, also over the border of two tiles of ours; and a pool on
+ * tiles with joints is round and no star. */
+static void
+test_round (void)
+{
+	static const struct { const gchar *material; gfloat x; gfloat joint; gdouble volume; } floors[] = {
+		{ "tile", 0.32f, 0.0f, 60e-6 }, { "carpet", 0.64f, 0.0f, 60e-6 }, { "tile", 0.64f, 0.0f, 300e-6 }, { "tile", 0.70f, 0.2f, 300e-6 }
+	};
+	gboolean good = TRUE;
+	guint    i;
+	guint    k;
+
+	for (i = 0; i < G_N_ELEMENTS (floors); i++)
+	{
+		g_autoptr(LrgBloodFloor) floor = lrg_blood_floor_new (origin, up);
+		const gfloat             at[3] = { floors[i].x, 0.0f, 0.30f };
+		const gfloat             joints[2] = { floors[i].joint, floors[i].joint };
+		gdouble                  far[4];
+		gdouble                  outline;
+
+		lrg_blood_floor_set_material (floor, floors[i].material);
+		if (floors[i].joint > 0.0f)
+			lrg_blood_floor_set_joints (floor, joints, 0.004, 0.002);
+		for (k = 0; k < 600; k++)
+		{
+			lrg_blood_floor_pour (floor, at, 0.02, floors[i].volume / 600.0);
+			lrg_blood_floor_advance (floor, 0.1);
+		}
+		lrg_blood_floor_advance (floor, 60.0);
+		outline = outline_of (floor, at, i, far);
+		g_test_message ("%s, joints %.1f: %.0f, %.0f, %.0f, %.0f mm, outline %.2f", floors[i].material, floors[i].joint, 1e3 * far[0], 1e3 * far[1], 1e3 * far[2],
+		                1e3 * far[3], outline);
+		/* no floor is level, so it may be longer than wide; but not longer to one side */
+		for (k = 0; k < 4; k += 2)
+			good = good && MAX (far[k], far[k + 1]) < 1.7 * MIN (far[k], far[k + 1]);
+		good = good && outline < 1.25;
+		check_sum (floor);
+	}
+	g_assert_true (good);
+}
+
 static void
 test_marks (void)
 {
@@ -507,6 +620,7 @@ main (int    argc,
 	g_test_add_func ("/blood/pool", test_pool);
 	g_test_add_func ("/blood/drying", test_drying);
 	g_test_add_func ("/blood/floors", test_floors);
+	g_test_add_func ("/blood/round", test_round);
 	g_test_add_func ("/blood/marks", test_marks);
 	g_test_add_func ("/blood/steps", test_steps);
 	g_test_add_func ("/blood/odd", test_odd);

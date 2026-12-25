@@ -131,7 +131,7 @@ _lrg_blood_look_color (const LrgBloodLook *look,
                        gfloat             *color)
 {
 	static const gfloat fresh[3] = { 10.0f, 60.0f, 52.0f };
-	static const gfloat old[3] = { 14.0f, 36.0f, 60.0f };
+	static const gfloat old[3] = { 27.0f, 44.0f, 62.0f };
 	static const gfloat deep_fresh[3] = { 0.056f, 0.0036f, 0.0032f };
 	static const gfloat deep_old[3] = { 0.030f, 0.0105f, 0.0060f };
 	/* what little light a thin layer throws back dark threads between it swallow */
@@ -139,8 +139,9 @@ _lrg_blood_look_color (const LrgBloodLook *look,
 	const gfloat        back = 1.0f - (1.0f - pale) * expf (-2.0f * mass);
 	guint               k;
 
-	/* drying alone darkens: half of what looks like age in the first hour */
-	fade = CLAMP (fade + 0.30f * (1.0f - wet) * (1.0f - fade), 0.0f, 1.0f);
+	/* drying alone darkens: most of what looks like age in the first hour, for what let the
+	 * red through is a third as thick then (by eye) */
+	fade = CLAMP (fade + 0.60f * (1.0f - wet) * (1.0f - fade), 0.0f, 1.0f);
 	for (k = 0; k < 3; k++)
 	{
 		gfloat eats = fresh[k] + fade * (old[k] - fresh[k]);

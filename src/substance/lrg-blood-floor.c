@@ -327,6 +327,27 @@ lrg_blood_floor_set_air (LrgBloodFloor *self,
  * Tiles
  * ========================================================================== */
 
+/* How much lower than the floor beside it a joint is there, m. */
+static gfloat
+joint_at (LrgBloodFloor *self,
+          gint           x,
+          gint           y)
+{
+	const gfloat at[2] = { ((gfloat) x + 0.5f) * CELL, ((gfloat) y + 0.5f) * CELL };
+	gfloat       deep = 0.0f;
+	guint        k;
+
+	for (k = 0; k < 2; k++)
+		if (self->joints[k] > 0.0f)
+		{
+			const gfloat far = fabsf (at[k] - self->joints[k] * roundf (at[k] / self->joints[k]));
+
+			if (far < 0.5f * MAX (self->joint_width, CELL))
+				deep = MAX (deep, MIN (self->joint_depth, 1e-3f) * MIN (1.0f, self->joint_width / CELL + 0.3f));
+		}
+	return deep;
+}
+
 /* How high the floor is there, m: no floor is level, and joints are low. */
 static gfloat
 height_at (LrgBloodFloor *self,
@@ -335,20 +356,9 @@ height_at (LrgBloodFloor *self,
 {
 	const gfloat u = ((gfloat) x + 0.5f) * CELL;
 	const gfloat v = ((gfloat) y + 0.5f) * CELL;
-	gfloat       z = 4.5e-4f * noise (u / 0.31f, v / 0.31f, 11) + 1.6e-4f * noise (u / 0.083f, v / 0.083f, 12)
-	                 + 3e-4f * self->rough * noise (u / 0.02f, v / 0.02f, 13);
-	guint        k;
 
-	for (k = 0; k < 2; k++)
-		if (self->joints[k] > 0.0f)
-		{
-			const gfloat w = k == 0 ? u : v;
-			const gfloat far = fabsf (w - self->joints[k] * roundf (w / self->joints[k]));
-
-			if (far < 0.5f * MAX (self->joint_width, CELL))
-				z -= MIN (self->joint_depth, 1e-3f) * MIN (1.0f, self->joint_width / CELL + 0.3f);
-		}
-	return z;
+	return 4.5e-4f * noise (u / 0.31f, v / 0.31f, 11) + 1.6e-4f * noise (u / 0.083f, v / 0.083f, 12)
+	       + 3e-4f * self->rough * noise (u / 0.02f, v / 0.02f, 13) - joint_at (self, x, y);
 }
 
 static gfloat
@@ -356,8 +366,10 @@ hold_at (LrgBloodFloor *self,
          gint           x,
          gint           y)
 {
-	/* an edge sticks more here than there */
-	return self->hold * (1.0f + (0.14f + 0.3f * self->rough) * noise ((gfloat) x * 0.23f, (gfloat) y * 0.23f, 21)
+	/* an edge sticks more here than there.  A joint fills, and leads some of it on; but the
+	 * edge of a pool pulls itself round over it, so that what stands in a joint alone runs
+	 * hardly further than what is beside it (how much: a guess) */
+	return 0.85f * DENSITY * joint_at (self, x, y) + self->hold * (1.0f + (0.14f + 0.3f * self->rough) * noise ((gfloat) x * 0.23f, (gfloat) y * 0.23f, 21)
 	                     + 0.20f * noise ((gfloat) x * 0.09f, (gfloat) y * 0.09f, 22));
 }
 
@@ -868,9 +880,9 @@ wet_around (LrgBloodFloor *self,
 	gint       i;
 	gint       j;
 
-	for (j = -3; j <= 3; j++)
-		for (i = -3; i <= 3; i++)
-			if ((i != 0 || j != 0) && i * i + j * j < 11)
+	for (j = -5; j <= 5; j++)
+		for (i = -5; i <= 5; i++)
+			if ((i != 0 || j != 0) && i * i + j * j < 27)
 			{
 				if (x + i >= 0 && x + i < N && y + j >= 0 && y + j < N)
 					n += tile->water[(y + j) * N + x + i] > WET;
@@ -882,8 +894,13 @@ wet_around (LrgBloodFloor *self,
 					n += other != NULL && other->water[c] > WET;
 				}
 			}
-	return (gfloat) n / 36.0f;
+	return (gfloat) n / 88.0f;
 }
+
+/* What an edge holds, by what a straight one does: a tongue holds more, a bay less. */
+#define EDGE_LEAST (0.47f)
+#define EDGE_MOST  (2.10f)
+#define EDGE_ROUND (2.20f)
 
 /* One small step of all pools: from the higher to the lower of each pair of spots. */
 static gboolean
@@ -989,8 +1006,9 @@ flow_step (LrgBloodFloor *self,
 					 * has 0.42 around it; that it finds the weak places first is made up
 					 * for, so that pools are as deep as their angle says */
 					if (other < WET && to->sunk_water[ct] < 0.3f * self->capacity
-					    && (m < 0.47f * to->hold[ct]
-					        || (m < 1.62f * to->hold[ct] && m < to->hold[ct] * (1.62f - 1.15f * wet_around (self, to, ct)))))
+					    && (m < EDGE_LEAST * to->hold[ct]
+					        || (m < EDGE_MOST * to->hold[ct]
+					            && m < to->hold[ct] * MAX (EDGE_MOST - EDGE_ROUND * wet_around (self, to, ct), EDGE_LEAST))))
 						continue;
 					set = set_by (from->age[cf], gel);
 					if (from->water[cf] < 0.45f * m || set > 0.93f)
@@ -1037,7 +1055,6 @@ sink_and_dry (LrgBloodFloor *self,
 	const gdouble drying = self->drying * _lrg_wound_settings_k (self->settings, WOUND_K_POOL_DRYING);
 	const gfloat  gel = (gfloat) _lrg_wound_settings_k (self->settings, WOUND_K_GEL_TIME);
 	const gfloat  uptake2 = self->uptake * self->uptake;
-	const gfloat  along = MIN (self->spread * (gfloat) dt / CELL_AREA, 0.2f);
 	guint         y;
 	guint         x;
 
@@ -1094,31 +1111,132 @@ sink_and_dry (LrgBloodFloor *self,
 			}
 			tile->water[c] = w;
 			tile->solid[c] = s;
-			/* threads and pores carry it on */
-			if (along > 1e-5f && tile->sunk_water[c] > 0.12f * self->capacity && x < N - 1 && y < N - 1)
+		}
+		if (!any)
+			tile->row[y] = 0;
+	}
+}
+
+/* What is sunk in goes from the fuller to the other of two spots of two tiles. */
+static void
+pass_on (Tile   *a,
+         guint   ca,
+         Tile   *b,
+         guint   cb,
+         gfloat  from,
+         gfloat  share)
+{
+	gfloat dw;
+	gfloat ds;
+
+	if (a->sunk_water[ca] < b->sunk_water[cb])
+	{
+		Tile       *tile = a;
+		const guint c = ca;
+
+		a = b;
+		ca = cb;
+		b = tile;
+		cb = c;
+	}
+	if (a->sunk_water[ca] <= from)
+		return;
+	dw = share * MIN (a->sunk_water[ca] - b->sunk_water[cb], a->sunk_water[ca] - from);
+	ds = a->sunk_solid[ca] * dw / a->sunk_water[ca];
+	a->sunk_water[ca] -= dw;
+	a->sunk_solid[ca] -= ds;
+	b->sunk_water[cb] += dw;
+	b->sunk_solid[cb] += ds;
+	b->row[cb / N] = 1;
+}
+
+/* Threads and pores carry it on, to every side: from the fuller of each pair of spots,
+ * once it has more than what clings where it is. */
+static void
+creep_on (LrgBloodFloor *self,
+          Tile          *tile,
+          gdouble        dt)
+{
+	const gfloat           along = self->spread * (gfloat) dt / CELL_AREA;
+	const gfloat           from = 0.12f * self->capacity;
+	const guint            turns = (guint) CLAMP (ceilf (along / 0.2f), 1.0f, 20.0f);
+	const gfloat           share = MIN (along / (gfloat) turns, 0.2f);
+	g_autofree gfloat     *water = NULL;
+	g_autofree gfloat     *solid = NULL;
+	gboolean               any = FALSE;
+	guint                  i;
+	guint                  turn;
+
+	for (i = 0; i < N * N && !any; i++)
+		any = tile->sunk_water[i] > from;
+	if (!any || share * (gfloat) turns < 1e-5f)
+		return;
+	water = g_new (gfloat, N * N);
+	solid = g_new (gfloat, N * N);
+	for (turn = 0; turn < turns; turn++)
+	{
+		guint x;
+		guint y;
+
+		/* from what was there before the step, or it would run on with our loops */
+		memcpy (water, tile->sunk_water, sizeof (gfloat) * N * N);
+		memcpy (solid, tile->sunk_solid, sizeof (gfloat) * N * N);
+		for (y = 0; y < N; y++)
+			for (x = 0; x < N; x++)
 			{
-				const guint to[2] = { c + 1, c + N };
+				const guint c = y * N + x;
 				guint       k;
 
 				for (k = 0; k < 2; k++)
 				{
-					const gfloat dw = along * (tile->sunk_water[c] - tile->sunk_water[to[k]]);
+					guint  a = c;
+					guint  b = k == 0 ? c + 1 : c + N;
+					gfloat dw;
+					gfloat ds;
 
-					if (dw > 0.0f)
+					if ((k == 0 && x == N - 1) || (k == 1 && y == N - 1))
+						continue;
+					if (water[a] < water[b])
 					{
-						const gfloat ds = tile->sunk_solid[c] * dw / tile->sunk_water[c];
-
-						tile->sunk_water[c] -= dw;
-						tile->sunk_solid[c] -= ds;
-						tile->sunk_water[to[k]] += dw;
-						tile->sunk_solid[to[k]] += ds;
-						tile->row[to[k] / N] = 1;
+						a = b;
+						b = c;
 					}
+					if (water[a] <= from)
+						continue;
+					dw = share * MIN (water[a] - water[b], water[a] - from);
+					ds = solid[a] * dw / water[a];
+					tile->sunk_water[a] -= dw;
+					tile->sunk_solid[a] -= ds;
+					tile->sunk_water[b] += dw;
+					tile->sunk_solid[b] += ds;
+					tile->row[b / N] = 1;
 				}
 			}
+	}
+	/* and over the borders of the tile */
+	for (turn = 0; turn < 2; turn++)
+	{
+		Tile *other = NULL;
+
+		for (i = 0; i < N; i++)
+		{
+			const guint c = turn == 0 ? i * N + N - 1 : (N - 1) * N + i;
+			const guint e = turn == 0 ? i * N : i;
+
+			any = tile->sunk_water[c] > from;
+			if (other == NULL)
+				other = tile_at (self, tile->ix + (turn == 0), tile->iz + (turn == 1), any);
+			if (other != NULL)
+				pass_on (tile, c, other, e, from, share);
 		}
-		if (!any)
-			tile->row[y] = 0;
+	}
+	/* to the left and up there may be no tile yet */
+	for (i = 0; i < N; i++)
+	{
+		if (tile->sunk_water[i * N] > from && tile_at (self, tile->ix - 1, tile->iz, TRUE) == NULL)
+			break;
+		if (tile->sunk_water[i] > from && tile_at (self, tile->ix, tile->iz - 1, TRUE) == NULL)
+			break;
 	}
 }
 
@@ -1206,7 +1324,10 @@ lrg_blood_floor_advance (LrgBloodFloor *self,
 			guint       k;
 
 			for (k = 0; k < parts; k++)
+			{
 				sink_and_dry (self, tile, tile->owed / parts);
+				creep_on (self, tile, tile->owed / parts);
+			}
 			tile->owed = 0.0;
 		}
 		tile->quiet += dt;
@@ -1454,6 +1575,49 @@ stain_row (LrgBloodFloor *self,
 	}
 }
 
+/* How far a place is from the next crack, by the size of a flake; and which way that
+ * is not. */
+static gfloat
+crack_at (gfloat  x,
+          gfloat  y,
+          gfloat *away)
+{
+	const gint ix = (gint) floorf (x);
+	const gint iy = (gint) floorf (y);
+	gfloat     best[2] = { G_MAXFLOAT, G_MAXFLOAT };
+	gfloat     to[2][2] = { { 0.0f, 0.0f }, { 0.0f, 0.0f } };
+	gfloat     length;
+	gint       i;
+	gint       j;
+
+	for (j = -1; j <= 1; j++)
+		for (i = -1; i <= 1; i++)
+		{
+			const gfloat dx = (gfloat) (ix + i) + 0.1f + 0.8f * chance (ix + i, iy + j, 51) - x;
+			const gfloat dy = (gfloat) (iy + j) + 0.1f + 0.8f * chance (ix + i, iy + j, 52) - y;
+			const gfloat d = dx * dx + dy * dy;
+			const guint  at = d < best[0] ? 0 : 1;
+
+			if (d >= best[1])
+				continue;
+			if (at == 0)
+			{
+				best[1] = best[0];
+				memcpy (to[1], to[0], sizeof to[0]);
+			}
+			best[at] = d;
+			to[at][0] = dx;
+			to[at][1] = dy;
+		}
+	away[0] = to[0][0] - to[1][0];
+	away[1] = to[0][1] - to[1][1];
+	length = MAX (sqrtf (away[0] * away[0] + away[1] * away[1]), 1e-4f);
+	away[0] /= length;
+	away[1] /= length;
+	/* half way between the middles of two flakes */
+	return 0.5f * (best[1] - best[0]) / length;
+}
+
 /* One row of pixels, the pool first. */
 static void
 look_row (LrgBloodFloor *self,
@@ -1630,11 +1794,25 @@ lrg_blood_floor_draw_tile (LrgBloodFloor *self,
 			n[0] = -(right - left) / (2.0f * pixel);
 			n[1] = -(next[x].lift - was[x].lift) / (2.0f * pixel);
 			n[2] = 1.0f;
-			/* dried pools crack into flakes */
-			if (p->wet < 0.25f && p->mass > 0.6f)
+			/* what is thick cracks into flakes as it dries: between them the floor is seen,
+			 * and their edges curl up (how large they are: by eye) */
+			if (p->wet < 0.35f && p->mass > 0.45f && p->sunk < 0.5f)
 			{
-				n[0] += 0.30f * (0.25f - p->wet) * 4.0f * noise ((gfloat) x * pixel / 0.0024f, (gfloat) y * pixel / 0.0024f, 41);
-				n[1] += 0.30f * (0.25f - p->wet) * 4.0f * noise ((gfloat) x * pixel / 0.0024f, (gfloat) y * pixel / 0.0024f, 42);
+				gfloat       away[2];
+				const gfloat dry = CLAMP ((0.35f - p->wet) / 0.25f, 0.0f, 1.0f) * CLAMP ((p->mass - 0.45f) / 0.3f, 0.0f, 1.0f);
+				const gfloat u = (gfloat) it->ix * (gfloat) LRG_BLOOD_TILE + ((gfloat) x + 0.5f) * pixel;
+				const gfloat v = (gfloat) it->iz * (gfloat) LRG_BLOOD_TILE + ((gfloat) y + 0.5f) * pixel;
+				const gfloat size = 0.0055f + 0.004f * MIN (p->mass, 2.0f);
+				const gfloat far = size * crack_at (u / size, v / size, away);
+				const gfloat open = 0.00035f * dry;
+				const gfloat gap = CLAMP ((open - far) / pixel + 0.5f, 0.0f, 1.0f) * MIN (2.0f * open / pixel, 1.0f);
+				const gfloat curl = 0.35f * dry * expf (-far / (0.18f * size));
+
+				n[0] -= curl * away[0];
+				n[1] -= curl * away[1];
+				for (k = 0; k < 3; k++)
+					color[at + k] = (guint8) ((gfloat) color[at + k] * (1.0f - 0.55f * gap));
+				color[at + 3] = (guint8) ((gfloat) color[at + 3] * (1.0f - 0.35f * gap));
 			}
 			length = sqrtf (n[0] * n[0] + n[1] * n[1] + 1.0f);
 			if (normal != NULL)
