@@ -135,7 +135,7 @@ made_of (LrgEntity3D            *entity,
 	{
 		g_autoptr(LrgAirMaterial) said = lrg_air_surface_component_ref_material (surface);
 
-		if (said != NULL)
+		if (said != NULL && !_lrg_air_surface_component_is_made (surface))
 			return NULL;
 	}
 	*out_sound = lrg_substance_part_is_on (G_OBJECT (entity), "sound");

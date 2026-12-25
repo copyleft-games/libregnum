@@ -14,7 +14,7 @@
 #include <string.h>
 
 #include "lrg-contact-sounds-private.h"
-#include "lrg-air-surface-component.h"
+#include "lrg-air-surface-component-private.h"
 #include "lrg-impact-private.h"
 #include "../destruction/lrg-destruction-material.h"
 #include "../destruction/lrg-destruction-world.h"
@@ -97,7 +97,7 @@ _lrg_air_surface_is_said (LrgEntity3D *entity)
 		LrgComponent             *surface = lrg_entity3d_get_component (entity, LRG_TYPE_AIR_SURFACE_COMPONENT);
 		g_autoptr(LrgAirMaterial) said = surface != NULL ? lrg_air_surface_component_ref_material (LRG_AIR_SURFACE_COMPONENT (surface)) : NULL;
 
-		if (said != NULL)
+		if (said != NULL && !_lrg_air_surface_component_is_made (LRG_AIR_SURFACE_COMPONENT (surface)))
 			return TRUE;
 	}
 	return FALSE;
@@ -109,6 +109,7 @@ _lrg_air_body_material (LrgWorld3D *world,
 {
 	LrgEntity3D *entity = lrg_world3d_find_body_entity (world, body);
 	LrgEntity3D *up;
+	g_autoptr(LrgMadeOf) made = entity != NULL ? lrg_made_of_find_for (entity, "impacts") : NULL;
 
 	for (up = entity; up != NULL; up = lrg_entity3d_get_parent (up))
 	{
@@ -118,17 +119,12 @@ _lrg_air_body_material (LrgWorld3D *world,
 		{
 			g_autoptr(LrgAirMaterial) m = lrg_air_surface_component_ref_material (LRG_AIR_SURFACE_COMPONENT (surface));
 
-			if (m != NULL)
+			if (m != NULL && (made == NULL || !_lrg_air_surface_component_is_made (LRG_AIR_SURFACE_COMPONENT (surface))))
 				return lrg_impact_material_from_name (lrg_air_material_get_name (m));
 		}
 	}
-	if (entity != NULL)
-	{
-		g_autoptr(LrgMadeOf) made = lrg_made_of_find_for (entity, "impacts");
-
-		if (made != NULL)
-			return lrg_substance_get_impact_material (lrg_made_of_get_outside (made));
-	}
+	if (made != NULL)
+		return lrg_substance_get_impact_material (lrg_made_of_get_outside (made));
 	if (lrg_world3d_has_destruction (world))
 	{
 		LrgDestructible *owner = lrg_destruction_world_get_body_owner (lrg_world3d_get_destruction (world), body);

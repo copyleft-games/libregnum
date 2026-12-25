@@ -1,0 +1,27 @@
+# door.texture.yaml - examples/house.c
+#
+# Copyright 2026 Ben Doty
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A door of upright pine boards, varnished.
+version: 1
+name: house-door
+seed: 27
+plane_size: 1
+height_scale: 0.0012
+tileable: true
+nodes:
+  - {id: here, type: position}
+  - {id: board, type: bricks, params: {offset: 0.0}, inputs: {columns: 6, rows: 1, mortar: 0.004, bevel: 0.01}}
+  - {id: soft, type: transform, inputs: {position: here.position, scale: [7, 0.35, 7]}}
+  - {id: ring, type: fbm, params: {octaves: 4, seed: 6}, inputs: {position: soft.out, scale: 2}}
+  - {id: lines, type: stripes, inputs: {in: ring.out, scale: 13, width: 0.35}}
+  - {id: long, type: transform, inputs: {position: here.position, scale: [150, 3, 150]}}
+  - {id: fibre, type: fbm, params: {octaves: 4, seed: 3}, inputs: {position: long.out, scale: 2}}
+  - {id: early, type: blend, inputs: {a: "#b98547", b: "#cd9c5e", t: fibre.out}}
+  - {id: grain, type: blend, inputs: {a: early.out, b: "#8d5a2b", t: lines.height}}
+  - {id: half, type: blend, inputs: {a: early.out, b: grain.out, t: 0.6}}
+  - {id: tone, type: lerp, inputs: {a: 0.88, b: 1.06, t: board.id}}
+  - {id: dyed, type: mul, inputs: {a: half.out, b: tone.out}}
+  - {id: skin, type: blend, inputs: {a: "#3a2714", b: dyed.out, t: board.out}}
+  - {id: out, type: pbr_output, inputs: {albedo: skin.out, roughness: 0.42, height: board.height}}

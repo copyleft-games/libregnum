@@ -245,9 +245,10 @@ void lrg_made_of_get_state (LrgMadeOf *self,
  * How much quieter it is behind a wall of it.  Below half the pitch at which waves in the
  * wall run as fast as sound in air it goes by mass, above that pitch by stiffness and
  * loss too, and between them along a line (Sharp's method, in Bies, Hansen and Howard,
- * Engineering Noise Control, 7.2.4).  Two leaves with air or wool between them are one
- * below their resonance and add up above it (there, 7.2.6); studs and ties that join
- * them are not known here, and neither is what leaks round the edges.
+ * Engineering Noise Control, 7.2.4).  Two leaves with wool between them are one below
+ * their resonance and add up above it (there, 7.2.6); with nothing but air between them,
+ * as in a box, they count as if they lay on each other.  Studs and ties that join them are
+ * not known here, and neither is what leaks round the edges.
  *
  * Returns: dB, 0 or more
  *

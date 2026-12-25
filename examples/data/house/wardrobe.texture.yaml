@@ -1,0 +1,27 @@
+# wardrobe.texture.yaml - examples/house.c
+#
+# Copyright 2026 Ben Doty
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Pine, stained dark.
+version: 1
+name: house-wardrobe
+seed: 27
+plane_size: 1
+height_scale: 0.0012
+tileable: true
+nodes:
+  - {id: here, type: position}
+  - {id: board, type: bricks, params: {offset: 0.0}, inputs: {columns: 1, rows: 3, mortar: 0.03, bevel: 0.05}}
+  - {id: soft, type: transform, inputs: {position: here.position, scale: [0.35, 7, 7]}}
+  - {id: ring, type: fbm, params: {octaves: 4, seed: 6}, inputs: {position: soft.out, scale: 2}}
+  - {id: lines, type: stripes, inputs: {in: ring.out, scale: 13, width: 0.35}}
+  - {id: long, type: transform, inputs: {position: here.position, scale: [3, 150, 150]}}
+  - {id: fibre, type: fbm, params: {octaves: 4, seed: 3}, inputs: {position: long.out, scale: 2}}
+  - {id: early, type: blend, inputs: {a: "#6d4526", b: "#865a36", t: fibre.out}}
+  - {id: grain, type: blend, inputs: {a: early.out, b: "#4b2c16", t: lines.height}}
+  - {id: half, type: blend, inputs: {a: early.out, b: grain.out, t: 0.6}}
+  - {id: tone, type: lerp, inputs: {a: 0.88, b: 1.06, t: board.id}}
+  - {id: dyed, type: mul, inputs: {a: half.out, b: tone.out}}
+  - {id: skin, type: blend, inputs: {a: "#3a2714", b: dyed.out, t: board.out}}
+  - {id: out, type: pbr_output, inputs: {albedo: skin.out, roughness: 0.38, height: board.height}}

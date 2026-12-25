@@ -171,6 +171,7 @@ EXAMPLES += air-sound
 EXAMPLES += air-range
 EXAMPLES += one-bullet
 EXAMPLES += materials
+EXAMPLES += house
 EXAMPLES += air-storm
 EXAMPLES += air-layers
 EXAMPLES += air-showcase
@@ -315,6 +316,10 @@ $(EXAMPLES_BUILDDIR)/air-range$(EXE_EXT): air-range.c | $(EXAMPLES_BUILDDIR)
 	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
 
 $(EXAMPLES_BUILDDIR)/one-bullet$(EXE_EXT): one-bullet.c | $(EXAMPLES_BUILDDIR)
+	$(call print_compile,$<)
+	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
+
+$(EXAMPLES_BUILDDIR)/house$(EXE_EXT): house.c | $(EXAMPLES_BUILDDIR)
 	$(call print_compile,$<)
 	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
 

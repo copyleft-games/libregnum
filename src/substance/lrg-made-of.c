@@ -472,6 +472,7 @@ typedef struct
 	gdouble bends;               /* N m */
 	gdouble loss;
 	gdouble gap;                 /* m of air or wool before it */
+	gboolean filled;             /* there is wool in it */
 } Leaf;
 
 static guint
@@ -479,9 +480,10 @@ find_leaves (LrgMadeOf *self,
              Leaf      *leaves,
              guint      most)
 {
-	guint   n = 0;
-	gdouble gap = 0.0;
-	guint   i = 0;
+	guint    n = 0;
+	gdouble  gap = 0.0;
+	gboolean filled = FALSE;
+	guint    i = 0;
 
 	while (i < self->coats->len && n < most)
 	{
@@ -498,6 +500,7 @@ find_leaves (LrgMadeOf *self,
 		    ask (self, coat_of (self, i)->substance, "density", 1e3) < LIGHT)
 		{
 			gap += coat_of (self, i)->gap + left_of (self, i);
+			filled = TRUE;
 			i++;
 			continue;
 		}
@@ -506,7 +509,9 @@ find_leaves (LrgMadeOf *self,
 		leaf = &leaves[n];
 		memset (leaf, 0, sizeof *leaf);
 		leaf->gap = gap;
+		leaf->filled = filled;
 		gap = 0.0;
+		filled = FALSE;
 		/* the plane in the middle that neither stretches nor shortens */
 		for (end = from; end < self->coats->len; end++)
 		{
@@ -613,7 +618,11 @@ lrg_made_of_get_sound_loss (LrgMadeOf *self,
 		const gdouble fits = AIR_SPEED / (2.0 * G_PI * gap);
 
 		mass += leaf->mass;
-		if (frequency <= swings)
+		/* an empty box: nothing in there swallows what goes to and fro, and the walls are
+		 * joined at their edges: as if both lay on each other */
+		if (!leaf->filled)
+			sum = MAX (sum, leaf_loss (leaf, frequency)) + 20.0 * log10 (mass / MAX (last, leaf->mass));
+		else if (frequency <= swings)
 			sum = by_mass (mass, frequency);
 		else
 			sum = MAX (sum + leaf_loss (leaf, frequency) + 20.0 * log10 (2.0 * MIN (frequency / fits, 1.0)), by_mass (mass, swings));

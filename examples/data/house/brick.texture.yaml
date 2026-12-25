@@ -1,0 +1,21 @@
+# brick.texture.yaml - examples/house.c
+#
+# Copyright 2026 Ben Doty
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A wall of brick, 8 x 2.6 m.
+version: 1
+name: house-brick
+seed: 9
+plane_size: 4
+height_scale: 0.006
+tileable: true
+nodes:
+  - {id: here, type: position}
+  - {id: wall, type: bricks, params: {offset: 0.5}, inputs: {columns: 32, rows: 35, mortar: 0.12, bevel: 0.1}}
+  - {id: grain, type: fbm, params: {octaves: 6, seed: 2}, inputs: {position: here.position, scale: 14}}
+  - {id: tone, type: ramp, params: {stops: [{at: 0, color: "#7a3b2a"}, {at: 0.4, color: "#96503a"}, {at: 0.75, color: "#a9654a"}, {at: 1, color: "#84483a"}]}, inputs: {t: wall.id}}
+  - {id: clay, type: blend, params: {mode: overlay}, inputs: {a: tone.rgb, b: grain.out, t: 0.45}}
+  - {id: laid, type: blend, inputs: {a: "#a39d90", b: clay.out, t: wall.out}}
+  - {id: bump, type: lerp, inputs: {a: wall.height, b: grain.out, t: 0.25}}
+  - {id: out, type: pbr_output, inputs: {albedo: laid.out, roughness: 0.9, height: bump.out}}

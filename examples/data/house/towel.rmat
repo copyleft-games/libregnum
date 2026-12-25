@@ -1,0 +1,13 @@
+# towel.rmat - examples/house.c
+#
+# Copyright 2026 Ben Doty
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Cotton, blue.
+version: 1
+name: house-towel
+base_color: [0.30, 0.42, 0.60, 1]
+metallic: 0
+roughness: 0.95
+sheen: 0.4
+double_sided: true

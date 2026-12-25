@@ -754,7 +754,7 @@ add_notes (const gfloat *force,
  * and rubs in joints.  A guess, so that a light box is at the upper end of what machines
  * send out of a blow, 1e-8 to 1e-3 of its energy (Cuschieri and Richards, On the
  * prediction of impact noise IV, J. Sound Vib. 86, 1983). */
-#define INTO_BOARDS (0.01)
+#define INTO_BOARDS (0.004)
 
 /* The boards of a box, held at their edges: their lowest notes up to @highest Hz
  * (Leissa 1969), each as loud as Wallace (1972) has it.  They are driven through the
@@ -865,6 +865,7 @@ add_contact (const Blow *self,
 	 * chips are too small for either */
 	guint           n_fine = n_stop + LRG_SYNTH_FINE / (self->mass < 1e-3 ? 2000 : 250);
 	g_autofree gdouble *force = NULL;
+	g_autofree gdouble *late = NULL;      /* that of what is behind the edge of a box */
 	g_autofree gdouble *p = NULL;
 	g_autofree gfloat  *slow = NULL;
 	guint               n_out;
@@ -889,6 +890,16 @@ add_contact (const Blow *self,
 
 		force[i] = peak * x * sqrt (x);
 	}
+	if (n_stop > n_touch)
+	{
+		late = g_new0 (gdouble, n_fine);
+		for (i = 0; i < n_stop; i++)
+		{
+			const gdouble x = sin (G_PI * (i + 0.5) / n_stop);
+
+			late[i] = peak * n_touch / n_stop * x * sqrt (x);
+		}
+	}
 
 	/* the body, as a sphere of its volume (a hollow one: of its outside) */
 	radius = self->body == LRG_IMPACT_BODY_CASING ? cbrt (3.0 / 16.0 * self->size * self->size * self->length)
@@ -911,17 +922,7 @@ add_contact (const Blow *self,
 		c.a1 = (4.0 - 2.0 * g * g * t * t) / a0;
 		c.a2 = (2.0 - 2.0 * g * t + g * g * t * t) / a0;
 		for (i = 0; i < n_fine; i++)
-		{
-			gdouble f = force[i];
-
-			if (n_stop > n_touch)
-			{
-				const gdouble x = i < n_stop ? sin (G_PI * (i + 0.5) / n_stop) : 0.0;
-
-				f = peak * n_touch / n_stop * x * sqrt (x);
-			}
-			p[i] += lrg_dsp_biquad_tick (&c, &z, f);
-		}
+			p[i] += lrg_dsp_biquad_tick (&c, &z, late != NULL ? late[i] : force[i]);
 	}
 	/* The surface around the point that is hit: rho F / (2 pi m''), without
 	 * what is below rho c / m''.  A panel is held at its edges: pushed more
@@ -934,10 +935,13 @@ add_contact (const Blow *self,
 
 		for (i = 0; i < n_fine; i++)
 		{
-			gdouble x;
+			/* the boards that stand on edge stop at once, those that lie bend first: half of
+			 * it each (a guess) */
+			const gdouble f = late != NULL ? 0.5 * (force[i] + late[i]) : force[i];
+			gdouble       x;
 
-			low += (force[i] - low) * step;
-			x = force[i] - low;
+			low += (f - low) * step;
+			x = f - low;
 			if (b->panel > 0.0)
 			{
 				lower += (x - lower) * step;

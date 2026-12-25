@@ -18,6 +18,7 @@
 #include "lrg-failure-settings-private.h"
 #include "lrg-mass.h"
 #include "lrg-substance-bridge.h"
+#include "lrg-substance-parts.h"
 #include "lrg-weight-component.h"
 #include "lrg-weight-component-private.h"
 #include "../air/lrg-air-report-private.h"
@@ -1529,14 +1530,17 @@ lrg_failure_component_join (LrgFailureComponent  *self,
 		if (self->coats->len > 0)
 			g_set_object (&self->made, g_array_index (self->coats, FailureCoat, 0).substance);
 	}
-	if (self->made != NULL && lrg_entity3d_get_component (entity, LRG_TYPE_AIR_SURFACE_COMPONENT) == NULL)
+	if (self->made != NULL && lrg_entity3d_get_component (entity, LRG_TYPE_AIR_SURFACE_COMPONENT) == NULL &&
+	    lrg_substance_part_get_state (G_OBJECT (entity), "sound") == LRG_SUBSTANCE_SWITCH_UNSAID &&
+	    lrg_substance_part_get_state (G_OBJECT (entity), "heat") == LRG_SUBSTANCE_SWITCH_UNSAID)
 	{
-		/* sound and warmth find it made of the same */
+		/* nobody decided on those: sound and warmth find it made of the same */
 		g_autoptr(LrgAirSurfaceComponent) surface = lrg_air_surface_component_new (NULL);
 		LrgSubstance                     *most = _lrg_failure_coupling_find (entity, self->made_of, &self->known_as, self->made);
 		g_autoptr(LrgAirMaterial)         air = lrg_substance_make_air_material (most != NULL ? most : self->made, cube ? all[self->axis] : 0.05);
 
 		lrg_air_surface_component_set_custom (surface, air);
+		_lrg_air_surface_component_set_made (surface);
 		lrg_entity3d_add_component (entity, LRG_COMPONENT (surface));
 	}
 	if (cube)
@@ -1944,6 +1948,7 @@ open_up (LrgFailureComponent *self)
 			g_autoptr(LrgAirMaterial)         material = _lrg_air_material_of_entity (entity, NULL, NULL);
 
 			lrg_air_surface_component_set_custom (made, material);
+			_lrg_air_surface_component_set_made (made);
 			lrg_entity3d_add_component (entity, LRG_COMPONENT (made));
 			own = LRG_COMPONENT (made);
 		}
