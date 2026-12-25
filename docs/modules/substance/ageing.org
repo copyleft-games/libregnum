@@ -53,6 +53,15 @@ rust_only (void)
 }
 #+end_src
 
+The same from Python:
+
+#+begin_src python
+settings = Libregnum.AgeingSettings.get_default()
+settings.set("corrosion", 10.0)
+plate = Libregnum.Ageing.new_of(Libregnum.SubstanceLibrary.get_default().get("mild-steel"), 0.004, 2)
+plate.look(5 * Libregnum.YEAR)
+#+end_src
+
 =lrg_ageing_settings_set_all()= switches all on or off, =lrg_ageing_settings_unset()= goes back to the parent, =lrg_ageing_settings_is_set()= and =lrg_ageing_settings_get()= ask. =lrg_ageing_settings_load_file()=, =lrg_ageing_settings_load_data()= and =lrg_ageing_settings_to_data()= read and write the block. =lrg_ageing_settings_list_parts()=, =lrg_ageing_settings_list_numbers()= and =lrg_ageing_settings_describe()= list everything with a sentence and a unit. =lrg_ageing_settings_get_for_world()= is what counts in a level. =lrg_ageing_set_settings()= and =lrg_heating_set_settings()= give a thing its own. Switching a part off keeps what it has done.
 
 The parts that go by years: =corrosion=, =pitting=, =rot=, =sun=, =warmth=, =fading=, =chalking=, =rain=, =frost=, =carbonation=, =salting=, =rubbing=, =coats=, =creep=, =galvanic=. A law of your own is a part by its name.

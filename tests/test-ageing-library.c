@@ -180,6 +180,16 @@ test_condition (void)
 	g_assert_cmpfloat (channel (kinds, rotten, "rot"), >, 0.3);
 	g_assert_cmpfloat (channel (kinds, rotten, "rot"), <=, 1.0);
 
+	/* a place in a store has the weather that a climate can be made from */
+	{
+		g_autoptr(LrgConditionStore) store = lrg_condition_store_new (kinds, 0.0);
+		LrgConditionWeather          weather;
+
+		lrg_condition_weather_init (&weather);
+		lrg_condition_store_set_weather (store, 0, &weather);
+		g_assert_nonnull (lrg_condition_store_get_history (store, 0));
+	}
+
 	lrg_heat_face_init (&f, 1150.0, 25.0);
 	f.flame = TRUE;
 	lrg_heating_set_face (fire, 0, &f);
