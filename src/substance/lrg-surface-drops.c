@@ -4679,6 +4679,7 @@ _lrg_surface_drops_collect_film (LrgSurfaceDrops *self,
 	g_autofree gfloat *bead = NULL;
 	g_autofree gfloat *thick = NULL;
 	g_autofree gfloat *fog = NULL;
+	g_autofree gfloat *shine = NULL;       /* cover and bead, their mean round it */
 	const gboolean     dewed = self->dewed > 0.0;
 	const guint        before = out->len;
 	guint              i;
@@ -4706,6 +4707,12 @@ _lrg_surface_drops_collect_film (LrgSurfaceDrops *self,
 	 * is gone at once when they become one: the eye sees their mean. */
 	thick = g_new0 (gfloat, self->n_points);
 	fog = g_new0 (gfloat, self->n_points);
+	shine = g_new0 (gfloat, self->n_points * 2);
+	for (i = 0; i < self->n_points; i++)
+	{
+		shine[i * 2] = cover[i];
+		shine[i * 2 + 1] = bead[i];
+	}
 	for (i = 0; i < (dewed ? self->n_points : self->n_wets); i++)
 	{
 		const guint    p = dewed ? i : self->wets[i];
@@ -4715,6 +4722,8 @@ _lrg_surface_drops_collect_film (LrgSurfaceDrops *self,
 		gfloat         sum = h;
 		gfloat         fine = h * self->fog[p];
 		gfloat         all = 1.0f;
+		gfloat         under = cover[p];
+		gfloat         size = bead[p];
 
 		for (k = self->first[p]; k < self->first[p + 1] && mean; k++)
 		{
@@ -4728,11 +4737,15 @@ _lrg_surface_drops_collect_film (LrgSurfaceDrops *self,
 
 				sum += there;
 				fine += there * self->fog[n];
+				under += cover[n];
+				size += bead[n];
 				all += 1.0f;
 			}
 		}
 		thick[p] = sum / all;
 		fog[p] = sum > 0.0f ? fine / sum : 0.0f;
+		shine[p * 2] = under / all;
+		shine[p * 2 + 1] = size / all;
 	}
 	for (i = 0; i < self->n_tris; i++)
 	{
@@ -4741,7 +4754,7 @@ _lrg_surface_drops_collect_film (LrgSurfaceDrops *self,
 		/* a hundredth of a micron is not seen */
 		if (self->film[t[0]] + self->film[t[1]] + self->film[t[2]] < 1e-8 * (self->area[t[0]] + self->area[t[1]] + self->area[t[2]]) &&
 		    (!dewed || thick[t[0]] + thick[t[1]] + thick[t[2]] < 1e-7f) &&
-		    cover[t[0]] + cover[t[1]] + cover[t[2]] <= 0.0f && self->soaked[t[0]] + self->soaked[t[1]] + self->soaked[t[2]] <= 0.0f &&
+		    shine[t[0] * 2] + shine[t[1] * 2] + shine[t[2] * 2] <= 0.0f && self->soaked[t[0]] + self->soaked[t[1]] + self->soaked[t[2]] <= 0.0f &&
 		    self->crust[t[0]] + self->crust[t[1]] + self->crust[t[2]] <= 0.0)
 			continue;
 		for (k = 0; k < 3; k++)
@@ -4756,8 +4769,8 @@ _lrg_surface_drops_collect_film (LrgSurfaceDrops *self,
 			v.fog = fog[p];
 			v.stain = (gfloat) ((self->stain[p] + self->crust[p]) / self->area[p]);
 			v.soaked = self->capacity > 0.0 ? MIN (self->soaked[p] / (gfloat) self->capacity, 1.0f) : 0.0f;
-			v.cover = MIN (cover[p], 1.0f);
-			v.bead = cover[p] > 0.0f ? bead[p] / cover[p] : 0.0f;
+			v.cover = MIN (shine[p * 2], 1.0f);
+			v.bead = shine[p * 2] > 0.0f ? shine[p * 2 + 1] / shine[p * 2] : 0.0f;
 			g_array_append_val (out, v);
 		}
 	}

@@ -391,7 +391,7 @@ static const gchar film_fs[] =
 	/* the colour of what takes most of the light */
 	"    float dry = dot(stainAbsorb, vec3(1.0)) * film.z;\n"
 	"    vec3 body = mix(deep, stainDeep, dry / (dry + dot(absorb, vec3(1.0)) * thick + 1e-6)) * (vec3(1.0) - lost) + vec3(0.8) * white;\n"
-	"    float cover = max(max(wet, white), max(body.r, max(body.g, body.b)) > 0.004 ? 1.0 : 0.0);\n"
+	"    float cover = max(max(wet, white), smoothstep(0.0, 0.004, max(body.r, max(body.g, body.b))));\n"
 	"    float edge = 0.02 + 0.98 * pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 5.0);\n"
 	/* what is dry does not mirror */
 	/* threads stand out of what is thinner than they are: wet cloth has a sheen and
