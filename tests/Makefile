@@ -207,6 +207,7 @@ TEST_SOURCES := \
 	test-liquid-life.c \
 	test-substance.c \
 	test-substance-library.c \
+	test-substance-parts.c \
 	test-substance-use.c \
 	test-bond.c \
 	test-bond-rooms.c \

@@ -57,6 +57,7 @@ All parts of the epic use these names and SI units. A module that needs one that
 |----------+------+---------|
 | =shear-stiffness=, =bulk-stiffness= | Pa | by law from stiffness and Poisson's ratio when not given |
 | =bending-strength=, =fatigue-strength= | Pa | |
+| =stretched-stiffness= | Pa | just before it tears: skin, flesh; =stiffness= is for small strains; =stiffness= when not given |
 | =break-energy= | J/m2 | by law, toughness squared by stiffness |
 | =grain-stiffness= | 1 | stiffness across the grain by that along it; =grain-ratio= when it is not known |
 | =porosity=, =layers=, =grain-size= | 1, 1, m | |
@@ -66,6 +67,16 @@ All parts of the epic use these names and SI units. A module that needs one that
 | =emissivity=, =burning-rate= | 1, kg/(m2 s) | |
 | =corrosion-rate-sea=, =electrode-potential= | m/s, V | in sea water; against calomel |
 | =sound-absorption=, =sound-scattering= | 1 | curves by frequency |
+| =bound-water= | 1 | kg of water by kg of dry stuff that is in it at wetness 0 and counted in its density: 0.12 in wood |
+| =pyrolysis-heat=, =pyrolysis-energy= | J/kg, J/mol | to take a hot kilogram apart into gas and char; Arrhenius' energy of that |
+| =oxide-growth=, =oxide-refraction=, =oxide-absorption= | m2/s, 1, 1 | of the oxide that heat makes on metal |
+| =corrosion-slowing=, =corrosion-salt-share= and others | 1, 1/K | how rust depends on time, salt, sulphur, damp and warmth (ISO 9223, 9224) |
+| =pitting-rate=, =pitting-point= | m/s, K | deepest pit after a year in the warm sea; colder than this none |
+| =rust-gain=, =rust-washes=, =rust-turns= | 1, 1, m | kg of rust by kg of metal; share that rain takes; metal lost until it has the old colour |
+| =rust-color=, =old-rust-color=, =faded-color= | colours | |
+| =rot-delay=, =sun-dose=, =sun-energy=, =ageing-life=, =ageing-energy= | s, J/m2, J/mol, s, J/mol | until rot shows; until sun or air have made it stretch half as far |
+| =fade-dose=, =chalking-rate=, =creep-rate= | J/m2, m/s, m/s | sun until it is pale; what sun takes off paint; how fast rust goes under a coat |
+| =rain-loss=, =frost-loss=, =carbonation-rate=, =chloride-diffusivity= | 1, m, m, m2/s | stone and concrete outdoors |
 | =resistivity=, =magnetic-permeability= | ohm m, 1 | |
 | =rest-angle=, =cohesion= | degrees, Pa | of loose stuff |
 | =color=, =dust-color=, =flame-color=, =smoke-color=, =look=, =refraction= | colours, name, 1 | |
@@ -114,7 +125,7 @@ First tests that people can judge: one bullet, five materials, three thicknesses
 | Phase | State |
 |-------+-------|
 | 0 Memory | Started 2026-12-24 |
-| 1 Description and library | Done on =materials/library= 2026-12-24: 128 materials, pairs, bridge, panel; gaps [[#materials-phase-1][below]] |
+| 1 Description and library | Done on =materials/library= 2026-12-24: some 130 materials, pairs, bridge, panel, switches for all parts; gaps [[#materials-phase-1][below]] |
 | 1 Description and library | Started 2026-12-24 |
 | 1b Weight | Started 2026-12-24 (=materials/weight=) |
 | 2 What happens | Started 2026-12-24 (=materials/fail=) |
@@ -127,12 +138,10 @@ First tests that people can judge: one bullet, five materials, three thicknesses
 :PROPERTIES:
 :CUSTOM_ID: materials-phase-1
 :END:
-[[file:../modules/substance/index.org][The module]]: =LrgSubstance=, =LrgSubstanceLibrary=, =LrgSubstancePair=, a registry of properties, [[file:../modules/substance/library.org][128 materials]] (1217 numbers with a source, 779 guesses), [[file:../modules/substance/pairs.org][pairs]], a bridge to the older descriptions with [[file:../modules/substance/differences.org][a table of how far they are apart]], a panel in the editor.
+[[file:../modules/substance/index.org][The module]]: =LrgSubstance=, =LrgSubstanceLibrary=, =LrgSubstancePair=, a registry of properties, [[file:../modules/substance/library.org][some 130 materials]] (three numbers in five with a source, the others marked as guesses), [[file:../modules/substance/pairs.org][pairs]], a bridge to the older descriptions with [[file:../modules/substance/differences.org][a table of how far they are apart]], a panel in the editor.
 
 Left open, on purpose:
 - No module reads a substance by itself; no level names one for a body, a wall or a pane yet (phase 3). The solver of bodies still combines two numbers instead of asking a pair.
 - Energies of =LrgDestructionMaterial= from the bridge want a look in play before anything goes over.
-- Materials in asset packs are not found, and an exported game does not take =data/materials= along by itself.
-- A game's own property gets its unit and range from code or a script, not from a file.
 - The panel shows and copies; sliders and the test bench are phase 7.
 - Layers of different stuff in one wall (padded cloth, plaster on brick) and what they weigh together are the thing's, not the material's: phases 4 and 6.

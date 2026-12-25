@@ -99,4 +99,22 @@ gchar * lrg_editor_materials_panel_make_like (LrgEditorMaterialsPanel  *self,
                                               const gchar              *name,
                                               GError                  **error);
 
+/**
+ * lrg_editor_materials_panel_set_level_parts:
+ * @self: an #LrgEditorMaterialsPanel
+ * @text: (nullable): as in lrg_substance_parts_set_text()
+ * @error: return location for a #GError
+ *
+ * Says which parts of the material system are on in the level that is open, as its
+ * line "On in this level" does.  It can be undone, and is saved with the level.
+ *
+ * Returns: %FALSE when no level is open or @text makes no sense
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_editor_materials_panel_set_level_parts (LrgEditorMaterialsPanel  *self,
+                                                     const gchar              *text,
+                                                     GError                  **error);
+
 G_END_DECLS

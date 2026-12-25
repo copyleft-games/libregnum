@@ -5,7 +5,8 @@ density: 556 kg/m3
 porosity: 0.64
 tensile-strength: { value: 40 MPa, wetness: { 0: 1, 0.2: 1.2 } }
 strain-at-break: 0.15
-friction: 0.3
+friction: 0.27
+friction-at-rest: 0.3
 conductivity: { value: 0.04 W/(m K), wetness: { 0: 1, 1: 8 } }
 heat-capacity: 1340 J/(kg K)
 ignition-point: 305 C
@@ -22,11 +23,12 @@ sources:
   "FSRI Materials and Products Database, Cotton Sheet, micro calorimeter: gives burning gas from 305 C (CSIRO in Wool Facts has 255), 14.2 to 14.7 MJ/kg, 6.6 % is left without air": ignition-point, burning-heat, char-share
   engineeringtoolbox.com/thermal-conductivity-d_429.html; wet a guess: conductivity
   engineeringtoolbox.com/specific-heat-solids-d_154.html: heat-capacity
-  engineeringtoolbox.com/friction-coefficients-d_778.html, threads: friction
   engineeringtoolbox.com/emissivity-coefficients-d_447.html, cotton cloth: emissivity
   "Nitayaphat, Wongpreedee and Jintakosol, Sustainable water-resistant cotton fabrics coated with a chitosan/wax composite, 35.65 for the bare cloth": water-angle
+  engineeringtoolbox.com/friction-coefficients-d_778.html, threads, at rest: friction-at-rest
   "guess: fibres of 1540 kg/m3 leave this much air; full of water": porosity, water-capacity
   "guess: 20 % stronger when wet, as is said of cotton": tensile-strength
   "intechopen.com/chapters/80660 table 3, scoured woven cotton: water climbs 3.0 cm along the warp in the first 5 minutes; times what it holds in a cubic metre": water-uptake
   "guess: it soaks in, nothing runs back": water-angle-spread
   guess: strain-at-break, color
+  "guess: some nine tenths of what it is at rest": friction

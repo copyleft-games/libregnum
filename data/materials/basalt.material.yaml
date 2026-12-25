@@ -27,8 +27,8 @@ sources:
   TU Freiberg, Konietzky, Useful numbers for geotechnical engineers 2022, 1.5 to 3: toughness
   engineeringtoolbox.com/thermal-conductivity-d_429.html: conductivity
   engineeringtoolbox.com/specific-heat-solids-d_154.html: heat-capacity
-  TU Freiberg, Konietzky, Useful numbers for geotechnical engineers 2022, 4 to 6: expansion
   engineeringtoolbox.com/emissivity-coefficients-d_447.html: emissivity
+  TU Freiberg, Konietzky, Useful numbers for geotechnical engineers 2022, 4 to 6; called volumetric there, but of the size of a length: expansion
   "guess: its pores full of water": water-capacity
   "guess: hardly drinks, far less than sandstone": water-uptake
   guess: grain-size, color, dust-color
