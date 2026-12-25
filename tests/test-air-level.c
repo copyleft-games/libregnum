@@ -1064,6 +1064,7 @@ test_unseen_smoke (void)
 		g_autoptr(LrgWorld3D) world = make_room ();
 		LrgAirComponent      *air = add_air (world, "Air", small, i == 0 ? LRG_AIR_QUALITY_LOW : LRG_AIR_QUALITY_MEDIUM);
 		const gfloat          at[3] = { 1.0f, 1.2f, 3.0f };
+		g_autoptr(LrgAirSnapshot) snap = NULL;
 		LrgAirSample          sample;
 
 		g_object_set (air, "sound", FALSE, "smoke", i != 1, NULL);
@@ -1071,9 +1072,10 @@ test_unseen_smoke (void)
 		add_smoke (world, "Fire", 2.0f, -0.05f, 2.0f);
 		g_assert_true (lrg_air_component_prepare (air));
 		run (world, 300);
+		snap = snapshot_of (air);
 		/* of the room, not of the box of smoke */
 		g_assert_true (lrg_air_gas_get_room (lrg_air_flow_get_gas (flow_of (air)),
-		                                     lrg_air_snapshot_get_room_at (snapshot_of (air), at), &sample));
+		                                     lrg_air_snapshot_get_room_at (snap, at), &sample));
 		warm[i] = sample.temperature - 293.15;
 		soot[i] = sample.content[LRG_AIR_SOOT] * 40.0;
 		g_test_message ("%s: %.2f K warmer, %.4f g of soot", i == 0 ? "low" : i == 1 ? "no smoke" : "smoke", warm[i], soot[i] * 1e3);
