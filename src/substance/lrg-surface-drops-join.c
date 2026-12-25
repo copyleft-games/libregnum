@@ -19,6 +19,8 @@
 #include "lrg-substance-library.h"
 
 #define EVERY    (0.5)       /* s between two talks with the condition: who listens over the net hears each */
+#define SHEEN    (0.002)     /* kg/m2, on all of it, and ... */
+#define SPOT     (0.02)      /* ... where it is, below which a film stays there: nobody sees beads in that */
 #define PATCHES  (48)        /* most in one of them */
 #define SLICES   (8)         /* so many advances until every point was compared with what is under it */
 #define THIRSTY  (0.005)     /* kg/(m2 s^1/2): of what drinks faster the film on it is the condition's, too */
@@ -404,22 +406,29 @@ follow_condition (LrgSurfaceDrops *self,
                   gdouble          dt,
                   gpointer         data)
 {
-	Joint *j = data;
+	Joint              *j = data;
+	const LrgCondition *c;
+	SurfacePoints       p;
+	gdouble             mean;
+	gboolean            ours;
 
 	j->since += dt;
-	if (j->since < EVERY)
-		return;
-	j->since = 0.0;
-	give_water (self, j);
+	_lrg_surface_drops_get_points (self, &p);
+	ours = p.uptake < THIRSTY || j->film < 0 || j->film == j->water;
+	if (j->since >= EVERY)
 	{
-		SurfacePoints p;
-
-		_lrg_surface_drops_get_points (self, &p);
-		if (p.uptake >= THIRSTY && j->film >= 0 && j->film != j->water)
+		j->since = 0.0;
+		give_water (self, j);
+		if (!ours)
 			(void) give_film (self, j);
-		else
-			(void) take_film (self, j);
 	}
+	/* at once, in the same moment of the store: a moment later much of it would have
+	 * run off there */
+	if (!ours || j->film < 0 || (c = lrg_condition_store_look (j->store, j->id)) == NULL)
+		return;
+	mean = lrg_condition_get (c, (guint) j->film);
+	if (mean > SHEEN || mean > SPOT * lrg_condition_get_cover (c, (guint) j->film))
+		(void) take_film (self, j);
 }
 
 void
