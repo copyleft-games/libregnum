@@ -332,6 +332,37 @@ scar_dent (const FailureScar *scar,
 }
 
 gdouble
+_lrg_failure_scar_open (const FailureScar  *scar,
+                        const FailureShape *shape,
+                        gdouble             x,
+                        gdouble             y)
+{
+	/* on a mesh there are no petals to stand up: the hole is round */
+	if (has_petals (scar))
+		return hypot (x - scar->at[0], y - scar->at[1]) - scar->mark.open_radius * ragged (scar->seed, x - scar->at[0], y - scar->at[1], 0.1);
+	return scar_open (scar, shape, x, y);
+}
+
+void
+_lrg_failure_scar_missing (const FailureScar  *scar,
+                           const FailureShape *shape,
+                           gdouble             x,
+                           gdouble             y,
+                           gdouble            *hit,
+                           gdouble            *far)
+{
+	scar_missing (scar, shape, x, y, hit, far);
+}
+
+gdouble
+_lrg_failure_scar_dent (const FailureScar *scar,
+                        gdouble            x,
+                        gdouble            y)
+{
+	return scar_dent (scar, x, y);
+}
+
+gdouble
 _lrg_failure_scars_open (const GArray       *scars,
                          const FailureShape *shape,
                          gdouble             x,

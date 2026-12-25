@@ -31,6 +31,24 @@ LrgSubstance * _lrg_failure_coupling_find (LrgEntity3D  *entity,
                                            const gchar  *name,
                                            gchar       **known,
                                            LrgSubstance *before);
+typedef struct
+{
+	LrgSubstance *substance;     /* ref */
+	gdouble       thickness;     /* m; 0 fills the rest of what is solid */
+	gdouble       gap;           /* m of air before it */
+} FailureCoat;
+
+/* All layers, from the face at the front to the back.  @name lists them so ("plaster
+ * 12 mm, brick, air 40 mm, wool 60 mm"); those of `weight3d` go from the outside in, so
+ * they come on both sides.  @thick: m of a panel, 0 for another shape; there
+ * @hollow says whether they are a wall with nothing in it.  An array of FailureCoat,
+ * empty when nothing is known. */
+G_GNUC_INTERNAL
+GArray * _lrg_failure_coupling_coats (LrgEntity3D *entity,
+                                      const gchar *name,
+                                      gdouble      thick,
+                                      gboolean    *hollow);
+
 /* what `weight3d` says, which an #LrgCondition is handed to; dry and warm without */
 G_GNUC_INTERNAL
 void _lrg_failure_coupling_read (LrgEntity3D  *entity,

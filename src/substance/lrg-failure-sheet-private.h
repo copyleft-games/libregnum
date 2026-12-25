@@ -20,6 +20,12 @@ typedef struct
 	gdouble        way[3];       /* unit, the flight */
 	gdouble        side;         /* +1: hit on the face at +z, -1: on the other */
 	guint64        seed;
+	/* on a mesh: where it was hit, the way along the grain, the way across it and the way
+	 * out, unit vectors one after the other, and how thick it is there */
+	gdouble        origin[3];
+	gdouble        axes[9];
+	gdouble        deep;
+	gboolean       inside_out;   /* a hollow thing, hit from the inside */
 	/* from here on worked out */
 	gdouble        reach;        /* nothing of it is further away */
 	gdouble        core;         /* how large cells may be at its hole, 0 without one */
@@ -39,6 +45,24 @@ typedef struct
 G_GNUC_INTERNAL
 void _lrg_failure_scar_prepare (FailureScar        *scar,
                                 const FailureShape *shape);
+/* one alone: m to the edge of its hole, G_MAXDOUBLE without one; what is missing at the
+ * face that was hit and at the other; how far a dent went */
+G_GNUC_INTERNAL
+gdouble _lrg_failure_scar_open (const FailureScar  *scar,
+                                const FailureShape *shape,
+                                gdouble             x,
+                                gdouble             y);
+G_GNUC_INTERNAL
+void _lrg_failure_scar_missing (const FailureScar  *scar,
+                                const FailureShape *shape,
+                                gdouble             x,
+                                gdouble             y,
+                                gdouble            *hit,
+                                gdouble            *far);
+G_GNUC_INTERNAL
+gdouble _lrg_failure_scar_dent (const FailureScar *scar,
+                                gdouble            x,
+                                gdouble            y);
 /* below 0 in a hole; m to its edge, roughly */
 G_GNUC_INTERNAL
 gdouble _lrg_failure_scars_open (const GArray       *scars,
@@ -58,10 +82,53 @@ LrgMeshData * _lrg_failure_scars_make_mesh (const GArray       *scars,
                                             const FailureShape *shape,
                                             gdouble             detail);
 
-/* what a mesh is made from, to do that elsewhere; free the array */
+/* what a mesh is made from, to be taken along to a thread */
+typedef struct
+{
+	FailureShape shape;
+	gdouble      offset;         /* z of its middle */
+	gboolean     gone;
+	GArray      *scars;
+} FailurePlanLayer;
+
+typedef struct
+{
+	gdouble           detail;
+	guint             n_layers;
+	FailurePlanLayer *layers;
+	LrgMeshData      *base;      /* nullable */
+	gdouble           wall;
+	guint             epoch;
+	struct _FailureSkin *skin;   /* that of an earlier plan of the same epoch, or NULL */
+} FailurePlan;
+
 G_GNUC_INTERNAL
-GArray * _lrg_failure_sheet_copy_scars (LrgFailureSheet *self,
-                                        FailureShape    *shape);
+FailurePlan * _lrg_failure_sheet_plan (LrgFailureSheet *self,
+                                       gdouble          detail);
+G_GNUC_INTERNAL
+void _lrg_failure_plan_free (FailurePlan *plan);
+G_GNUC_INTERNAL
+LrgMeshData * _lrg_failure_plan_make_mesh (FailurePlan *plan);
+
+/* while "struck" is told: the layer it is about, with its own size */
+G_GNUC_INTERNAL
+LrgFailureSheet * _lrg_failure_sheet_get_struck (LrgFailureSheet *self,
+                                                 guint           *index);
+/* the same on a mesh: along the grain, across it, out of the face; how thick it is there */
+G_GNUC_INTERNAL
+void _lrg_failure_sheet_get_struck_frame (LrgFailureSheet *self,
+                                          gdouble         *axes,
+                                          gdouble         *deep);
+/* m of the first of several layers of a solid mesh, when another one fills the rest */
+G_GNUC_INTERNAL
+void _lrg_failure_sheet_set_first (LrgFailureSheet *self,
+                                   gdouble          thickness);
+G_GNUC_INTERNAL
+const LrgMeshData * _lrg_failure_sheet_get_base (LrgFailureSheet *self);
+/* m from where a bullet hit a mesh to where it left it for good */
+G_GNUC_INTERNAL
+gdouble _lrg_failure_sheet_get_way_out (LrgFailureSheet *self);
+
 /* holes of at least @radius; a coarse mesh with those alone, for bodies */
 G_GNUC_INTERNAL
 guint _lrg_failure_sheet_count_holes (LrgFailureSheet *self,

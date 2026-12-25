@@ -298,7 +298,9 @@ meet_panel (LrgFailureComponent *panel,
 	load->length = mark.length_out;
 	if (mark.through)
 	{
-		const gfloat far = (gfloat) (thick / MAX (into, 0.02) + 1e-3);
+		/* a shape of its own knows where it came out */
+		const gdouble way = _lrg_failure_sheet_get_way_out (lrg_failure_component_get_sheet (panel));
+		const gfloat  far = (gfloat) ((way > 0.0 ? way : thick / MAX (into, 0.02)) + 1e-3);
 
 		for (k = 0; k < 3; k++)
 			from[k] = hit->point[k] + d[k] * far;

@@ -1860,6 +1860,7 @@ SOURCES := \
 	src/substance/lrg-failure-loads.c \
 	src/substance/lrg-failure-sheet-mesh.c \
 	src/substance/lrg-failure-sheet.c \
+	src/substance/lrg-failure-skin.c \
 	src/substance/lrg-failure-pieces.c \
 	src/substance/lrg-failure-component.c \
 	src/substance/lrg-failure-coupling.c \
