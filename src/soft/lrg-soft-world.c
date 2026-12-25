@@ -22,12 +22,13 @@
 
 #define QUIET_FRAMES  (30u)
 #define QUIET_SPEED   (0.012)       /* m/s */
-#define QUIET_WAY     (1e-4)        /* m, in all of those frames */
-#define FIRM          (10.0)        /* a touch is so much stiffer than what touches */
+#define QUIET_WAY     (3e-4)        /* m, in all of those frames */
+#define FIRM          (30.0)        /* a touch is so much stiffer than what touches */
 #define DEEP_SPEED    (1.5)         /* m/s at which what starts inside comes out */
 #define ENOUGH        (1e-5)        /* of the square of what is left over */
 #define HIT_SPEED     (0.3)         /* m/s: slower ones are no blow */
 #define MOST_IN_HIT   (24u)         /* substeps of a frame with a blow */
+#define QUIET_ERROR   (2e-3)        /* m/s that a point may be off */
 #define MOST_DENSE    (24u)         /* bodies that are solved at once */
 #define AIR_THICKNESS (1.8e-5)      /* Pa s: known */
 
@@ -463,7 +464,8 @@ add_to_block (const SoftSide *side,
 	}
 }
 
-/* how stiff it is by itself, N/m: G_MAXDOUBLE for what does not move */
+/* how stiff it is by itself, N/m: G_MAXDOUBLE for what does not move.  It must not hang on
+ * how it moves: a touch that gets stiffer while it is pressed makes energy. */
 static gdouble
 find_firmness (const SoftSide *side,
                gdouble         b)
@@ -489,7 +491,7 @@ find_firmness (const SoftSide *side,
 
 		for (c = 0; c < 8; c++)
 			mass += 0.125 * body->mass[corners[c]];
-		return mass / (b * b) + body->numbers.stiffness * body->size * MAX (body->fill[side->on.cell.cell], 0.05f) * (1.0 + body->slow);
+		return mass / (b * b) + body->numbers.stiffness * body->size * MAX (body->fill[side->on.cell.cell], 0.05f);
 	}
 	case SOFT_SIDE_BODY:
 		return side->on.body.guest->moves ? side->on.body.guest->mass / (b * b) : G_MAXDOUBLE;
@@ -712,7 +714,7 @@ predict_guest (SoftGuest      *guest,
                gdouble         dt)
 {
 	const gdouble third = (guest->h > 0.0 ? step->h / guest->h : 1.0) / 3.0;
-	gdouble       turn[3];
+	gdouble       turn[3], more[3], more_w[3];
 	guint         k;
 
 	guest->h = step->h;
@@ -739,14 +741,20 @@ predict_guest (SoftGuest      *guest,
 	}
 	memcpy (guest->qs, guest->q, sizeof guest->q);
 	soft_quat_turn (guest->qs, turn);
+	/* the first guess: it gets faster as it did */
+	for (k = 0; k < 3; k++)
+	{
+		more[k] = step->first ? guest->gravity[k] + guest->outer[k] : 3.0 * third * (guest->v[k] - guest->v1[k]) / step->h;
+		more_w[k] = step->first ? guest->outer_w[k] : 3.0 * third * (guest->w[k] - guest->w1[k]) / step->h;
+	}
 	memcpy (guest->x1, guest->x, sizeof guest->x);
 	memcpy (guest->q1, guest->q, sizeof guest->q);
 	memcpy (guest->v1, guest->v, sizeof guest->v);
 	memcpy (guest->w1, guest->w, sizeof guest->w);
 	for (k = 0; k < 3; k++)
 	{
-		guest->x[k] = guest->xs[k] + step->b * (guest->vh[k] + step->b * (guest->gravity[k] + guest->outer[k]));
-		turn[k] = step->b * (guest->wh[k] + step->b * guest->outer_w[k]);
+		guest->x[k] = guest->xs[k] + step->b * (guest->vh[k] + step->b * more[k]);
+		turn[k] = step->b * (guest->wh[k] + step->b * more_w[k]);
 	}
 	memcpy (guest->q, guest->qs, sizeof guest->q);
 	soft_quat_turn (guest->q, turn);
@@ -1005,10 +1013,29 @@ sum_products (const gdouble *a,
 	return sum;
 }
 
+/* Whether no point is off by more than a small part of its way, or than QUIET_ERROR lets it
+ * move.  The sum over all is not enough: beside a crate the push that is left over for the
+ * light skin around it is nothing, and shakes that skin. */
+static gboolean
+is_enough (const System *sys,
+           gdouble       b)
+{
+	gdouble off = 0.0, way = 0.0;
+	guint   i;
+
+	for (i = 0; i < sys->n; i++)
+	{
+		off = MAX (off, fabs (sys->z[i]));
+		way = MAX (way, fabs (sys->x[i]));
+	}
+	return off < MAX (QUIET_ERROR * b, 3e-3 * way);
+}
+
 /* x = - A^-1 g */
 static void
 solve (System *sys,
-       guint   most)
+       guint   most,
+       gdouble b)
 {
 	gdouble first, now;
 	guint   i, round;
@@ -1029,7 +1056,7 @@ solve (System *sys,
 	first = now = sum_products (sys->r, sys->z, sys->n);
 	/* a second look has less to do: it need not be better than the first */
 	first = sys->aim = MAX (first, sys->aim);
-	for (round = 0; round < most && now > ENOUGH * first && now > 0.0; round++)
+	for (round = 0; round < most && now > 0.0 && (now > ENOUGH * first || !is_enough (sys, b)); round++)
 	{
 		gdouble by, next;
 
@@ -1055,53 +1082,131 @@ solve (System *sys,
 		sys->island->error = MAX (sys->island->error, sqrt (MAX (now, 0.0) / first));
 }
 
+/* a strand, a soft body or a body of an island: what weighs, and where */
+typedef struct
+{
+	guint          n;
+	guint          wide;         /* unknowns of each */
+	guint          at;
+	const gdouble *x;
+	const gdouble *mass;
+	const gdouble *inertia;      /* NULL: points */
+} Weights;
+
+static void
+find_weights (const System *sys,
+              guint         index,
+              Weights      *out)
+{
+	out->inertia = NULL;
+	out->wide = 6;
+	if (index >= sys->island->units->len)
+	{
+		const SoftGuest *guest = g_array_index (sys->island->guests, SoftGuest *, index - sys->island->units->len);
+
+		out->n = 1;
+		out->at = guest->at;
+		out->x = guest->x;
+		out->mass = &guest->mass;
+		out->inertia = guest->inertia;
+	}
+	else
+	{
+		const Unit *unit = &sys->units[g_array_index (sys->island->units, guint, index)];
+
+		if (unit->strand != NULL)
+		{
+			out->n = unit->strand->n;
+			out->at = unit->strand->at;
+			out->x = unit->rods->x + 3 * unit->strand->first;
+			out->mass = unit->rods->mass + unit->strand->first;
+		}
+		else
+		{
+			out->n = unit->body->n;
+			out->wide = 3;
+			out->at = unit->body->at;
+			out->x = unit->body->x;
+			out->mass = unit->body->mass;
+		}
+	}
+}
+
 /* The rounds stop before all is done, and what is left over would be a push from nowhere.
- * For what hangs on nothing it is given back: all of it goes along by as much. */
+ * For what hangs on nothing it is given back: all of it goes along, and turns, by as much. */
 static void
 keep_momentum (System         *sys,
                const SoftStep *step)
 {
-	gdouble left[3] = { 0.0, 0.0, 0.0 }, mass = 0.0;
-	guint   i, j, k;
+	const guint n = sys->island->units->len + sys->island->guests->len;
+	gdouble     left[3] = { 0.0, 0.0, 0.0 }, middle[3] = { 0.0, 0.0, 0.0 }, spin[3] = { 0.0, 0.0, 0.0 };
+	gdouble     turns[9] = { 0.0 }, l[9];
+	gdouble     mass = 0.0;
+	guint       pass, i, j, k, c;
 
 	if (sys->direct || !sys->floats)
 		return;
-	for (i = 0; i < sys->island->units->len; i++)
+	for (pass = 0; pass < 3; pass++)
 	{
-		const Unit   *unit = &sys->units[g_array_index (sys->island->units, guint, i)];
-		const guint   n = unit->strand != NULL ? unit->strand->n : unit->body->n, wide = unit->strand != NULL ? 6u : 3u;
-		const gdouble *r = sys->r + (unit->strand != NULL ? unit->strand->at : unit->body->at);
-
-		for (j = 0; j < n; j++)
+		for (i = 0; i < n; i++)
 		{
-			mass += unit->strand != NULL ? unit->rods->mass[unit->strand->first + j] : unit->body->mass[j];
+			Weights w;
+
+			find_weights (sys, i, &w);
+			for (j = 0; j < w.n; j++)
+			{
+				const gdouble *r = sys->r + w.at + w.wide * j;
+				gdouble       *to = sys->x + w.at + w.wide * j;
+				gdouble        arm[3], t[3];
+
+				if (pass == 0)
+				{
+					mass += w.mass[j];
+					for (k = 0; k < 3; k++)
+					{
+						left[k] += r[k];
+						middle[k] += w.mass[j] * w.x[3 * j + k];
+					}
+					continue;
+				}
+				for (k = 0; k < 3; k++)
+					arm[k] = w.x[3 * j + k] - middle[k];
+				if (pass == 1)
+				{
+					soft_cross (arm, r, t);
+					for (k = 0; k < 3; k++)
+					{
+						spin[k] += t[k] + (w.wide == 6u ? r[3 + k] : 0.0);
+						for (c = 0; c < 3; c++)
+							turns[3 * k + c] += w.mass[j] * ((k == c ? soft_dot (arm, arm) : 0.0) - arm[k] * arm[c]) + (w.inertia != NULL ? w.inertia[3 * k + c] : 0.0);
+					}
+					continue;
+				}
+				soft_cross (spin, arm, t);
+				for (k = 0; k < 3; k++)
+				{
+					to[k] += left[k] + t[k];
+					if (w.wide == 6u)
+						to[3 + k] += spin[k];
+				}
+			}
+		}
+		if (pass == 0)
 			for (k = 0; k < 3; k++)
-				left[k] += r[wide * j + k];
+			{
+				left[k] *= step->b * step->b / mass;
+				middle[k] /= mass;
+			}
+		else if (pass == 1)
+		{
+			if (_lrg_soft_factor (turns, l, 3))
+				_lrg_soft_solve (l, 3, spin, 1);
+			else
+				spin[0] = spin[1] = spin[2] = 0.0;
+			for (k = 0; k < 3; k++)
+				spin[k] *= step->b * step->b;
 		}
 	}
-	for (i = 0; i < sys->island->guests->len; i++)
-	{
-		const SoftGuest *guest = g_array_index (sys->island->guests, SoftGuest *, i);
-
-		mass += guest->mass;
-		for (k = 0; k < 3; k++)
-			left[k] += sys->r[guest->at + k];
-	}
-	for (k = 0; k < 3; k++)
-		left[k] *= step->b * step->b / mass;
-	for (i = 0; i < sys->island->units->len; i++)
-	{
-		const Unit *unit = &sys->units[g_array_index (sys->island->units, guint, i)];
-		const guint n = unit->strand != NULL ? unit->strand->n : unit->body->n, wide = unit->strand != NULL ? 6u : 3u;
-		gdouble    *x = sys->x + (unit->strand != NULL ? unit->strand->at : unit->body->at);
-
-		for (j = 0; j < n; j++)
-			for (k = 0; k < 3; k++)
-				x[wide * j + k] += left[k];
-	}
-	for (i = 0; i < sys->island->guests->len; i++)
-		for (k = 0; k < 3; k++)
-			sys->x[g_array_index (sys->island->guests, SoftGuest *, i)->at + k] += left[k];
 }
 
 static gdouble
@@ -1195,6 +1300,8 @@ do_substep (System         *sys,
 		for (k = 0; k < n; k++)
 			sys->aim += (unit->strand != NULL ? unit->rods->mass[unit->strand->first + k] : unit->body->mass[k]) * step->b * step->b * 96.0;
 	}
+	for (i = 0; i < island->guests->len; i++)
+		sys->aim += g_array_index (island->guests, SoftGuest *, i)->mass * step->b * step->b * 96.0;
 	for (look = 0; look < looks; look++)
 	{
 		gdouble by;
@@ -1256,7 +1363,7 @@ do_substep (System         *sys,
 		}
 		if (!factor (sys))
 			return FALSE;
-		solve (sys, run->world->rounds);
+		solve (sys, run->world->rounds, step->b);
 		keep_momentum (sys, step);
 		by = move_all (sys, step);
 		if (by < 1e-5)
@@ -1509,7 +1616,9 @@ run_island (gpointer data,
 /* ==== finding what touches ==== */
 
 /* a round place of radius @r against a shape: how deep it is in it (below 0: how far away)
- * and the way out; FALSE beyond @reach */
+ * and the way out; FALSE beyond @reach.  @looks: which way what is there looks, or NULL: it
+ * is only stopped by what it looks at.  Without that the skin beside the edge of a crate that
+ * sinks in would be pushed aside and down by turns, and tremble. */
 static gboolean
 probe_shape (LrgPhysicsShape *shape,
              const gdouble   *place,
@@ -1517,6 +1626,7 @@ probe_shape (LrgPhysicsShape *shape,
              const gdouble   *p,
              gdouble          r,
              gdouble          reach,
+             const gdouble   *looks,
              gdouble         *out_depth,
              gdouble         *out_normal)
 {
@@ -1541,14 +1651,19 @@ probe_shape (LrgPhysicsShape *shape,
 		else if (kind == LRG_PHYSICS_SHAPE_KIND_BOX)
 		{
 			gfloat  half[3];
-			gdouble in[3];
+			gdouble in[3], own[3] = { 0.0, 0.0, 0.0 };
 			guint   best = 0;
 
 			lrg_physics_shape_get_half_extents (shape, half);
+			if (looks != NULL)
+				soft_quat_apply_back (turn, looks, own);
 			for (k = 0; k < 3; k++)
 			{
 				in[k] = half[k] - fabs (at[k]);
 				n[k] = at[k] - CLAMP (at[k], -(gdouble) half[k], (gdouble) half[k]);
+				/* a face it does not look at is no way out */
+				if (looks != NULL && in[k] >= 0.0 && (at[k] < 0.0 ? -own[k] : own[k]) > -0.35)
+					in[k] += 1e3;
 				if (in[k] < in[best])
 					best = k;
 			}
@@ -1561,6 +1676,8 @@ probe_shape (LrgPhysicsShape *shape,
 			}
 			else
 			{
+				if (in[best] >= 1e3)
+					return FALSE;
 				depth = r + in[best];
 				for (k = 0; k < 3; k++)
 					n[k] = k == best ? (at[k] < 0.0 ? -1.0 : 1.0) : 0.0;
@@ -1580,7 +1697,7 @@ probe_shape (LrgPhysicsShape *shape,
 			return FALSE;
 		soft_quat_apply (turn, n, out_normal);
 		*out_depth = depth;
-		return TRUE;
+		return looks == NULL || soft_dot (looks, out_normal) < -0.2;
 	}
 	else
 	{
@@ -1618,7 +1735,7 @@ probe_shape (LrgPhysicsShape *shape,
 				}
 		}
 		*out_depth -= MAX (r, 1e-3) - r;
-		return found && *out_depth >= -reach;
+		return found && *out_depth >= -reach && (looks == NULL || soft_dot (looks, out_normal) < -0.2);
 	}
 }
 
@@ -1726,7 +1843,7 @@ detect (gpointer data,
 				}
 				for (k = 0; k < 3; k++)
 					p[k] = (i & 1u) != 0 ? 0.5 * (x[k] + x[3 + k]) : x[k];
-				if (!probe_shape (partner->guest->shape, partner->guest->place, partner->guest->turn, p, r, reach, &depth, normal))
+				if (!probe_shape (partner->guest->shape, partner->guest->place, partner->guest->turn, p, r, reach, NULL, &depth, normal))
 					continue;
 				touch.a.kind = SOFT_SIDE_STRAND;
 				touch.a.on.strand.rods = rods;
@@ -1745,14 +1862,17 @@ detect (gpointer data,
 			for (i = 0; i < body->n_skin; i++)
 			{
 				SoftTouch touch = { 0 };
-				gdouble   p[3], normal[3], depth;
+				gdouble   p[3], normal[3], looks[3], depth;
+				const gfloat *m = body->matrix + 9 * body->skin_cell[i], *w = body->skin_way + 3 * i;
 
 				touch.a.kind = SOFT_SIDE_CELL;
 				touch.a.on.cell.body = body;
 				touch.a.on.cell.cell = body->skin_cell[i];
 				touch.a.on.cell.shares = body->skin_shares + 8 * i;
 				find_place (&touch.a, p);
-				if (probe_shape (partner->guest->shape, partner->guest->place, partner->guest->turn, p, 0.0, reach, &depth, normal))
+				for (k = 0; k < 3; k++)
+					looks[k] = m[3 * k] * w[0] + m[3 * k + 1] * w[1] + m[3 * k + 2] * w[2];
+				if (probe_shape (partner->guest->shape, partner->guest->place, partner->guest->turn, p, 0.0, reach, looks, &depth, normal))
 					add_body_touch (touches, unit->before, &touch, partner, i, p, 0.0, depth, normal);
 			}
 			/* and what sticks out of the body, for it may fit between those */

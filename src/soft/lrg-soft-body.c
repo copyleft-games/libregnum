@@ -594,6 +594,16 @@ lrg_soft_body_new (const LrgStuff *stuff,
 	}
 	spread_skin (self, &mesh, self->low_rest, high);
 	make_inside (self, &mesh, self->low_rest);
+	self->skin_way = g_new (gfloat, 3 * self->n_skin);
+	for (i = 0; i < self->n_skin; i++)
+	{
+		gdouble p[3] = { 0.0, 0.0, 0.0 };
+
+		for (c = 0; c < 8; c++)
+			for (k = 0; k < 3; k++)
+				p[k] += self->skin_shares[8 * i + c] * self->rest[3 * self->cells[8 * self->skin_cell[i] + c] + k];
+		_lrg_soft_body_find_way_out (self, p, self->skin_way + 3 * i);
+	}
 	self->volume = _lrg_soft_body_measure_volume (self);
 	self->gas = 1.0;
 	_lrg_soft_thing_look (LRG_SOFT_THING (self))->stuff = lrg_stuff_copy (stuff);
@@ -1342,6 +1352,7 @@ lrg_soft_body_finalize (GObject *object)
 	g_free (self->out_n);
 	g_free (self->skin_cell);
 	g_free (self->skin_shares);
+	g_free (self->skin_way);
 	g_free (self->inside);
 	g_free (self->cell_at);
 	g_free (self->gas_way);

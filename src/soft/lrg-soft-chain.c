@@ -324,7 +324,7 @@ _lrg_soft_strand_predict (LrgSoftRods    *self,
 		gdouble *x = self->x + 3 * i, *q = self->q + 4 * i, *v = self->v + 3 * i, *w = self->w + 3 * i;
 		gdouble *x1 = self->x1 + 3 * i, *q1 = self->q1 + 4 * i, *v1 = self->v1 + 3 * i, *w1 = self->w1 + 3 * i;
 		gdouble *xs = self->xs + 3 * i, *qs = self->qs + 4 * i, *vh = self->vh + 3 * i, *wh = self->wh + 3 * i;
-		gdouble  turn[3];
+		gdouble  turn[3], more[3], more_w[3];
 
 		if (step->first)
 		{
@@ -346,15 +346,20 @@ _lrg_soft_strand_predict (LrgSoftRods    *self,
 			memcpy (qs, q, 4 * sizeof *qs);
 			soft_quat_turn (qs, turn);
 		}
+		/* the first guess: it gets faster as it did, which is right at rest and in the air */
+		for (k = 0; k < 3; k++)
+		{
+			more[k] = step->first ? step->gravity[k] : (v[k] - v1[k]) * other / step->h;
+			more_w[k] = step->first ? 0.0 : (w[k] - w1[k]) * other / step->h;
+		}
 		memcpy (x1, x, 3 * sizeof *x1);
 		memcpy (q1, q, 4 * sizeof *q1);
 		memcpy (v1, v, 3 * sizeof *v1);
 		memcpy (w1, w, 3 * sizeof *w1);
-		/* the first guess: it flies on */
 		for (k = 0; k < 3; k++)
 		{
-			x[k] = xs[k] + b * (vh[k] + b * step->gravity[k]);
-			turn[k] = b * wh[k];
+			x[k] = xs[k] + b * (vh[k] + b * more[k]);
+			turn[k] = b * (wh[k] + b * more_w[k]);
 		}
 		memcpy (q, qs, 4 * sizeof *q);
 		soft_quat_turn (q, turn);
@@ -1222,15 +1227,7 @@ _lrg_soft_strand_finish (LrgSoftRods    *self,
 		}
 		memcpy (self->strain + 6 * i, p.strain, sizeof p.strain);
 	}
-	/* Rayleigh's quotient: the pace of the swing it is in, whatever hangs on it; for a loss
-	 * factor says what is lost in a swing, however fast that is */
-	if (moving > 0.0)
-	{
-		const gdouble low = strand->lowest * strand->lowest;
-		const gdouble now = CLAMP (strained / moving, 1e-4 * low, 1e6 * low);
-
-		strand->pace += 0.2 * (now - strand->pace);
-	}
+	strand->pace = soft_find_pace (strand->swing, strained, moving, strand->lowest);
 	strand->fresh = FALSE;
 	return TRUE;
 }

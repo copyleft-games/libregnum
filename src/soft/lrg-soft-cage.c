@@ -350,6 +350,7 @@ _lrg_soft_body_predict (LrgSoftBody    *self,
                         const SoftStep *step)
 {
 	const gdouble third = (self->h > 0.0 ? step->h / self->h : 1.0) / 3.0;
+	gdouble       more;
 	guint         i, k;
 
 	self->h = step->h;
@@ -358,9 +359,11 @@ _lrg_soft_body_predict (LrgSoftBody    *self,
 	{
 		self->xs[i] = step->first ? self->x[i] : self->x[i] + (self->x[i] - self->x1[i]) * third;
 		self->vh[i] = step->first ? self->v[i] : self->v[i] + (self->v[i] - self->v1[i]) * third;
+		/* the first guess: it gets faster as it did */
+		more = step->first ? step->gravity[i % 3u] : 3.0 * third * (self->v[i] - self->v1[i]) / step->h;
 		self->x1[i] = self->x[i];
 		self->v1[i] = self->v[i];
-		self->x[i] = self->xs[i] + step->b * (self->vh[i] + step->b * step->gravity[i % 3u]);
+		self->x[i] = self->xs[i] + step->b * (self->vh[i] + step->b * more);
 	}
 	for (i = 0; i < 24 * self->n_cells; i++)
 	{
@@ -838,13 +841,16 @@ _lrg_soft_body_finish (LrgSoftBody    *self,
 		let_yield (self, step, c);
 	}
 	strained *= self->numbers.stiffness * self->size;
-	if (moving > 0.0)
+	/* something begins to hold it: all of its motion counts from now on, and nothing is
+	 * strained yet.  It starts with the pace of a body that stands on a small part of itself,
+	 * 0.4 of its lowest note (between a ball, 0.33, and a block, 0.5), less for what lies on it. */
+	if (self->leans && !self->leant)
 	{
-		const gdouble low = self->lowest * self->lowest;
-		const gdouble now = CLAMP (strained / moving, 1e-4 * low, 1e4 * low);
-
-		self->pace += 0.6 * (now - self->pace);
+		self->swing[1] = moving;
+		self->swing[0] = 0.16 * self->lowest * self->lowest * moving * (moving - self->ridden) / MAX (moving, 1e-300);
 	}
+	self->leant = self->leans;
+	self->pace = soft_find_pace (self->swing, strained, moving, self->lowest);
 	if (self->shell > 0.0 && self->leak > 0.0)
 		self->gas *= exp (-self->leak * step->h * CLAMP (self->press / MAX (self->pressure, 1.0), 0.0, 10.0));
 	self->fresh = FALSE;
@@ -951,6 +957,20 @@ sample_inside (const LrgSoftBody *self,
 			out_way[k] -= ((c >> k & 1u) != 0 ? 1.0 : -1.0) * w[(k + 1u) % 3u] * w[(k + 2u) % 3u] * v;
 	}
 	return value;
+}
+
+void
+_lrg_soft_body_find_way_out (const LrgSoftBody *self,
+                             const gdouble     *rest,
+                             gfloat            *out)
+{
+	gdouble way[3], size;
+	guint   k;
+
+	(void) sample_inside (self, rest, way);
+	size = soft_length (way);
+	for (k = 0; k < 3; k++)
+		out[k] = size > 1e-9 ? (gfloat) (way[k] / size) : 0.0f;
 }
 
 gboolean
