@@ -16,7 +16,7 @@ Below the raft (=examples/ocean=).
 :PROPERTIES:
 :CUSTOM_ID: ocean-look-surface
 :END:
-Rings of cells around the camera, each twice as coarse as the one inside, out to 6 km. The graphics card moves them by the very waves that bodies ride on; near water, surf, ground and foam lie on them as textures. Waves too small for a ring still tilt the light, and those too small for a pixel make it rough, so that far water does not sparkle; ripples make up what the wind's slope (Cox and Munk 1954) has more than the waves.
+Rings of cells around the camera, each twice as coarse as the one inside, out to 6 km. The graphics card moves them by the very waves that bodies ride on; near water, surf, ground and foam lie on them as textures, and the waves themselves come as one, for as uniforms they would take more than OpenGL 3.3 promises. Waves too small for a ring still tilt the light, and those too small for a pixel make it rough, so that far water does not sparkle; ripples make up what the wind's slope (Cox and Munk 1954) has more than the waves.
 
 - *Above*: Fresnel's reflection of the environment and of what stands on the water, light that comes back from the ground through the water, the water's own colour, crests that let light through, whitecaps where the surface folds, as much as Monahan and O'Muircheartaigh (1980) counted, and foam that lasts four seconds near the player.
 - *Below*: Snell's window: within 48 degrees of straight up one sees the sky, bent; beyond that the water mirrors what is under it.

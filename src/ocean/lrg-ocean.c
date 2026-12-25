@@ -1109,6 +1109,12 @@ lrg_ocean_update_surface (LrgOcean        *self,
 	in->caustics = 1.0f;
 	in->lens = self->lens;
 	in->time = self->time;
+	/* as far to each side as a face is wide */
+	in->eye[0] = eye[0];
+	in->eye[1] = eye[2];
+	in->eye_plane[0] = (lrg_ocean_get_height (self, eye[0] + 0.25f, eye[2]) - lrg_ocean_get_height (self, eye[0] - 0.25f, eye[2])) / 0.5f;
+	in->eye_plane[1] = (lrg_ocean_get_height (self, eye[0], eye[2] + 0.25f) - lrg_ocean_get_height (self, eye[0], eye[2] - 0.25f)) / 0.5f;
+	in->eye_plane[2] = lrg_ocean_get_height (self, eye[0], eye[2]);
 	_lrg_water_surface_set_sea (surface, in);
 }
 
