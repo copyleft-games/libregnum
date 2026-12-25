@@ -419,6 +419,7 @@ test-heating-cases /heating-cases/boards
 test-condition-water /condition-water/drying
 test-condition-water /condition-water/soaking
 test-condition-water /condition-water/running
+test-condition-water /condition-water/film-all-over
 test-made-of /made-of/sound-loss
 test-made-of /made-of/damp
 test-made-of /made-of/dries
@@ -468,7 +469,9 @@ fi
 org () {
 	LC_ALL=C.UTF-8 awk -F'\t' '
 	!($1 in rows) { area[++n] = $1 }
-	{ rows[$1] = rows[$1] sprintf ("| %s | %s | %.4g | %.4g | %+.2g | %.2g | %s |\n", $2, $3, $5, $6, $6 - $5, $7, $4) }
+	# to a thousandth, and no experiment: the engine has this very rule
+	function same () { d = $6 - $5; if (d < 0) d = -d; e = $5 < 0 ? -$5 : $5; return d <= 1e-3 * e && $7 <= 0.02 * e && $3 !~ /measured|fitted/ }
+	{ rows[$1] = rows[$1] sprintf ("| %s | " (same () ? "= " : "") "%s | %.4g | %.4g | %+.2g | %.2g | %s |\n", $2, $3, $5, $6, $6 - $5, $7, $4) }
 	END {
 		for (i = 1; i <= n; i++) {
 			id = area[i]; gsub (/ /, "-", id)
@@ -491,6 +494,7 @@ case $mode in
 	# may be off the page by a tenth of what is allowed
 	LC_ALL=C.UTF-8 awk -F' *[|] *' '
 	/^[|]/ && $2 != "What" && NF >= 8 {
+		sub (/^= /, "", $3)
 		key = $2 "|" $3 "|" $4 "|" $7 "|" $8
 		if (FNR == NR) { page[key] = page[key] " " $5; next }
 		count[key]++

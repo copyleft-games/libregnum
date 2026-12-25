@@ -134,13 +134,14 @@ How much of each hides what is below is a guess.
 
 | Panel | Mean of 125 Hz to 4 kHz, here | Measured |
 |-------+-------------------------------+----------|
-| plywood | 25.4 dB | 24.3 |
+| plywood | 24.5 dB | 24.3 |
 | steel sheet | 31.9 | 29.2 |
-| gypsum board | 25.9 | 24.7 |
-| glass | 28.4 | 25.7 |
-| acrylic | 27.1 | 24.5 |
+| gypsum board | 25.1 | 24.7 |
+| glass | 26.3 | 25.7 |
+| acrylic | 27.0 | 24.5 |
+| brick, 95 mm | 49.2 | 44.8 |
 
-So it is one to three decibels too good.
+So it is up to three decibels too good for boards and four for walls, more so at high pitch: thick walls shear, which is not reckoned.
 
 ** Blocks
 :PROPERTIES:
@@ -231,7 +232,7 @@ In the editor: =build/release/lrgeditor -l examples/data/house/house.rlevel=, th
 :CUSTOM_ID: takes-limits
 :END:
 - /Guessed/: how much of a blow goes into the boards of a box (0.4 % of its energy, set by ear: =into-boards= of =impacts=; no measurement was found), the loss at the edges of a wall, a thickness of 10 cm where no size is known, the look.
-- Walls are one to three decibels too good; the lines for them in [[file:../air/physics.org][the table]] allow 5 and 3 dB, and that for brick is no proof: it is 2.4 off.
+- Walls are up to four decibels too good ([[#takes-walls][walls]]); the lines for them in [[file:../air/physics.org][the table]] allow 5 and 3 dB.
 - A marble on concrete comes back somewhat too high (0.72 for 0.66), [[file:weight.org::#weight-limits][as said there]].
 - A hull asks when it is built, not when it gets wet or rusts later.
 - A thing in a fire is as warm as its face; a single board that burns on one side goes on, where a real one often goes out once its flame is alone; flames of different size are not told apart. What stands behind 12 mm of plaster never burns, where it is safe for some twenty minutes in life.

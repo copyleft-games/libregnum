@@ -290,6 +290,14 @@ What does not fit into an update is late, not wrong: a condition knows its time.
 | save | 0.31 MB in 7 ms | 0.18 MB in 6 ms | 2.9 MB in 77 ms |
 | save on another thread: until the game goes on, ms | 0.6 | 0.7 | 3.4 |
 
+Those are for things that nobody sees wet. One that is drawn so (=shows=) has its skin made anew when it changes, on the processor. By thing and step, twenty crates of 50 cm with 50 g of water thrown at each, on one core:
+
+| Spots (=spots=) | Dry | Wet, near, not shown | Wet, near, shown | Wet, 400 m away |
+|-----------------+-----+----------------------+------------------+-----------------|
+| 512 | 1 us | 3 | 3 | 4 |
+| 2048 | 1 | 14 | 17 | 18 |
+| 8192 | 1 | 19 | 80 | 68, until it is let sleep |
+
 Nothing of it needs the graphics card but the pictures. A solver there was not built: it could save at most the 90 us of a step and would cost reading back what other systems ask for.
 
 ** Saves

@@ -19,6 +19,12 @@ make physics-write    # and write this page
 - Everything here runs on the processor.  That a graphics card does the same is
   tested apart: =test-air-wave=, =test-air-smoke= and =test-liquid-particles=
   compare the two where there is a card.
+- *= before a source*: the engine works by this very rule, or the test worked the same
+  sum out.  Such a line shows that it is put in right and holds in all steps and
+  joins; it says nothing about how near to life the rule is.  Those without it do.
+- *An error of four fifths of what is allowed, or more*: that limit was most likely set
+  when the result was known.  Such a line keeps the engine where it is; it does not
+  say that it is right.
 - "Geometry", "mass is kept" and the like are worked out in the test and prove
   only that the engine agrees with itself and with a formula.  "Measured" means an
   experiment.
