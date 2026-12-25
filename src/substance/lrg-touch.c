@@ -18,6 +18,7 @@
 #include "lrg-touch.h"
 #include "../core/lrg-detmath-private.h"
 #include "lrg-substance-library.h"
+#include "lrg-weight-settings-private.h"
 
 #define ICE_FRICTION (0.05)
 
@@ -275,6 +276,10 @@ struct _LrgTouches
 	GHashTable       *bodies;    /* id -> Known */
 	GHashTable       *pairs;     /* two ids -> Pair */
 	guint             version;
+	LrgWeightSettings *settings;
+	LrgTouchFunc      law;
+	gpointer          law_data;
+	GDestroyNotify    law_destroy;
 };
 
 G_DEFINE_FINAL_TYPE (LrgTouches, lrg_touches, G_TYPE_OBJECT)
@@ -293,6 +298,9 @@ lrg_touches_finalize (GObject *object)
 
 	g_hash_table_unref (self->bodies);
 	g_hash_table_unref (self->pairs);
+	g_clear_object (&self->settings);
+	if (self->law_destroy != NULL)
+		self->law_destroy (self->law_data);
 	G_OBJECT_CLASS (lrg_touches_parent_class)->finalize (object);
 }
 
@@ -382,6 +390,8 @@ find_pair (LrgTouches *self,
 			pair->touch.friction_at_rest = holds >= slides && isfinite (holds) ? holds : slides;
 		}
 	}
+	if (self->law != NULL)
+		self->law (&ka->side, &kb->side, &pair->touch, self->law_data);
 	curve = (ka->radius > 0.0 ? 1.0 / ka->radius : 0.0) + (kb->radius > 0.0 ? 1.0 / kb->radius : 0.0);
 	pair->radius = curve > 0.0 ? 1.0 / curve : 0.0;
 	pair->rolls = ka->round ? ka->radius : 0.0;
@@ -399,14 +409,15 @@ say_pair (LrgDynamicsWorld *world,
           LrgDynamicsPair  *pair,
           gpointer          user_data)
 {
-	const Pair *p = find_pair (user_data, pair->body_a, pair->body_b);
+	const Pair        *p = find_pair (user_data, pair->body_a, pair->body_b);
+	const WeightRules *rules = _lrg_weight_settings_get_rules (LRG_TOUCHES (user_data)->settings);
 
 	if (p == NULL || isnan (p->touch.friction))
 		return FALSE;
-	pair->friction = (gfloat) p->touch.friction;
-	pair->friction_at_rest = (gfloat) p->touch.friction_at_rest;
+	pair->friction = (gfloat) (p->touch.friction * rules->friction_scale);
+	pair->friction_at_rest = (gfloat) (p->touch.friction_at_rest * rules->friction_scale);
 	/* slower blows are left to come to rest by the solver */
-	if (pair->closing_speed > 0.5f)
+	if (pair->closing_speed > rules->bounce_from)
 	{
 		LrgDynamicsBodyKind kind;
 		gdouble             ma = 0.0;
@@ -416,10 +427,10 @@ say_pair (LrgDynamicsWorld *world,
 			ma = lrg_dynamics_world_get_mass (world, pair->body_a);
 		if (lrg_dynamics_world_get_body_kind (world, pair->body_b, &kind, NULL) && kind == LRG_DYNAMICS_BODY_DYNAMIC)
 			mb = lrg_dynamics_world_get_mass (world, pair->body_b);
-		pair->restitution = (gfloat) lrg_touch_get_restitution (&p->touch, pair->closing_speed, ma > 0.0 && mb > 0.0 ? ma * mb / (ma + mb) : MAX (ma, mb), p->radius);
+		pair->restitution = (gfloat) lrg_touch_get_restitution (&p->touch, pair->closing_speed, ma > 0.0 && mb > 0.0 ? ma * mb / (ma + mb) : MAX (ma, mb), p->radius) * (gfloat) rules->bounce_scale;
 	}
 	if (p->rolls > 0.0 && pair->load > 0.0f)
-		pair->rolling = (gfloat) lrg_touch_get_rolling (&p->touch, pair->load, p->radius);
+		pair->rolling = (gfloat) (lrg_touch_get_rolling (&p->touch, pair->load, p->radius) * rules->rolling_scale);
 	return TRUE;
 }
 
@@ -440,6 +451,30 @@ lrg_touches_get (LrgDynamicsWorld *world)
 	g_object_set_qdata_full (G_OBJECT (world), quark, self, g_object_unref);
 	lrg_dynamics_world_set_pair_func (world, say_pair, self, NULL);
 	return self;
+}
+
+void
+lrg_touches_set_law (LrgTouches     *self,
+                     LrgTouchFunc    law,
+                     gpointer        user_data,
+                     GDestroyNotify  destroy)
+{
+	g_return_if_fail (LRG_IS_TOUCHES (self));
+	if (self->law_destroy != NULL)
+		self->law_destroy (self->law_data);
+	self->law = law;
+	self->law_data = user_data;
+	self->law_destroy = destroy;
+	g_hash_table_remove_all (self->pairs);
+}
+
+void
+lrg_touches_set_settings (LrgTouches        *self,
+                          LrgWeightSettings *settings)
+{
+	g_return_if_fail (LRG_IS_TOUCHES (self));
+	g_return_if_fail (settings == NULL || LRG_IS_WEIGHT_SETTINGS (settings));
+	g_set_object (&self->settings, settings);
 }
 
 static gboolean

@@ -700,6 +700,8 @@ PUBLIC_HEADERS := \
 	src/substance/lrg-filling.h \
 	src/substance/lrg-handling.h \
 	src/substance/lrg-weight-component.h \
+	src/substance/lrg-weight-settings.h \
+	src/substance/lrg-pusher-component.h \
 	src/substance/lrg-weight-condition.h \
 	src/groom/lrg-groom-shape.h \
 	src/groom/lrg-instance-set.h \
@@ -1867,6 +1869,8 @@ SOURCES := \
 	src/substance/lrg-filling.c \
 	src/substance/lrg-handling.c \
 	src/substance/lrg-weight-component.c \
+	src/substance/lrg-weight-settings.c \
+	src/substance/lrg-pusher-component.c \
 	src/substance/lrg-weight-condition.c \
 	src/groom/lrg-groom-util.c \
 	src/groom/lrg-groom-shape.c \

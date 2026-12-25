@@ -726,6 +726,8 @@
 #include "substance/lrg-filling.h"
 #include "substance/lrg-handling.h"
 #include "substance/lrg-weight-component.h"
+#include "substance/lrg-weight-settings.h"
+#include "substance/lrg-pusher-component.h"
 #include "substance/lrg-weight-condition.h"
 #include "groom/lrg-groom-shape.h"
 #include "groom/lrg-instance-set.h"

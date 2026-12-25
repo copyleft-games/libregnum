@@ -224,6 +224,7 @@ TEST_SOURCES := \
 	test-weight.c \
 	test-weight-bodies.c \
 	test-weight-level.c \
+	test-weight-off.c \
 	test-asset-generation.c \
 	test-studio.c \
 	test-studio-api.c \

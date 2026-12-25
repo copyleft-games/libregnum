@@ -14,6 +14,10 @@ environment:
   ambient: {color: [0.50, 0.51, 0.54], intensity: 1.0}
   render_quality: {level: high, exposure_compensation: 0.0, dynamic_resolution: false}
 nodes:
+  - name: Rules
+    guid: f1000000-0000-4000-8000-000000000000
+    components:
+      - {type: weight-settings3d, props: {weight: true, touching: true, moving: true, impacts: true}}
   - name: Sun
     guid: f1000000-0000-4000-8000-000000000001
     transform: {rotation: [-0.95, 0.55, 0]}

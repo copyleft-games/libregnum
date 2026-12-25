@@ -598,7 +598,7 @@ _lrg_weight_part_moves (LrgWeight        *self,
 		return FALSE;
 	angle = p->kind == LRG_WEIGHT_FILLING_LOOSE ? lrg_layers_ask (p->filling, 0, "rest-angle", USUAL_TEMPERATURE, 0.0, 0.0) : 0.0;
 	*out_kind = p->kind;
-	*out_rest_angle = isfinite (angle) ? CLAMP (angle, 0.0, 90.0) : REST_ANGLE;
+	*out_rest_angle = isfinite (angle) ? CLAMP (angle, 0.0, 90.0) : NAN;
 	return TRUE;
 }
 
@@ -976,7 +976,7 @@ lrg_weight_set_down (LrgWeight     *self,
 		{
 			/* it slides until it is no steeper than it stays */
 			const gdouble angle = lrg_det_acos (CLAMP (dot, -1.0, 1.0));
-			const gdouble keep = rest * G_PI / 180.0;
+			const gdouble keep = (isnan (rest) ? REST_ANGLE : rest) * G_PI / 180.0;
 			const gdouble s = lrg_det_sin (angle);
 			gdouble       n = 0.0;
 

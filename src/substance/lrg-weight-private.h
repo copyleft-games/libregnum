@@ -85,6 +85,13 @@ G_GNUC_INTERNAL gdouble _lrg_weight_fill (const gdouble *corners,
                                           gdouble        first,
                                           WeightCut     *out);
 
+/* Whether the filling of a part moves, how, and its angle of rest in degrees: NaN when
+ * its material does not say. */
+G_GNUC_INTERNAL gboolean _lrg_weight_part_moves (LrgWeight        *self,
+                                                 guint             part,
+                                                 LrgWeightFilling *out_kind,
+                                                 gdouble          *out_rest_angle);
+
 /* The filling of a part when down is @down (a unit vector in the coordinates of the
  * thing): its mass and its cut.  FALSE when it is empty or has no room to move. */
 G_GNUC_INTERNAL gboolean _lrg_weight_settle (LrgWeight     *self,
@@ -93,9 +100,5 @@ G_GNUC_INTERNAL gboolean _lrg_weight_settle (LrgWeight     *self,
                                              gdouble       *height,
                                              LrgMass       *mass,
                                              WeightCut     *cut);
-G_GNUC_INTERNAL gboolean _lrg_weight_part_moves (LrgWeight        *self,
-                                                 guint             part,
-                                                 LrgWeightFilling *out_kind,
-                                                 gdouble          *out_rest_angle);
 
 G_END_DECLS
