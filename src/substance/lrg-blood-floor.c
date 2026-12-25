@@ -27,6 +27,7 @@
 #define CELL_AREA (CELL * CELL)
 #define DENSITY   (1060.0f)
 #define FLOW      (3.6e5f)                       /* g / 3 nu, 1/(m s), at 9 mPa s: slow blood is thicker */
+#define STILL     (12u)
 #define WET       (0.02f)                        /* kg/m2: less is not a pool */
 #define MOST_TILES (256u)
 #define SAVE_FORMAT "(yddddda(iiayayayayay)a(dddddddddyyu))"
@@ -46,6 +47,8 @@ typedef struct
 	guint   version;
 	gdouble shown_for;        /* s since the version changed */
 	gdouble quiet;            /* s nothing came or moved */
+	guint   awake;            /* small steps it is looked at still: 0 when all of it holds */
+	gdouble owed;             /* s of drying not worked out yet */
 	gboolean flat;            /* over the limit: it dries, and flows no more */
 	guint64 born;
 } Tile;
@@ -398,6 +401,7 @@ tile_at (LrgBloodFloor *self,
 	tile->iz = iz;
 	tile->born = ++self->last;
 	tile->version = 1;
+	tile->owed = 0.02 * (gdouble) (tile->born % 5);
 	lay_floor (self, tile);
 	g_ptr_array_add (self->tiles, tile);
 	g_hash_table_insert (self->index, g_memdup2 (&key, sizeof key), tile);
@@ -452,6 +456,7 @@ add_to_spot (LrgBloodFloor *self,
 	tile->solid[cell] += solid;
 	tile->row[cell / N] = 1;
 	tile->quiet = 0.0;
+	tile->awake = STILL;
 }
 
 /* Puts kg in a disc of the grid; what finds no tile is counted as taken away. */
@@ -896,8 +901,9 @@ flow_step (LrgBloodFloor *self,
 		gint   y;
 
 		a.tile = g_ptr_array_index (self->tiles, t);
-		if (a.tile->flat || a.tile->quiet > 20.0)
+		if (a.tile->flat || a.tile->awake == 0)
 			continue;
+		a.tile->awake--;
 		{
 			gboolean near_right = FALSE;
 			gboolean near_low = FALSE;
@@ -975,7 +981,8 @@ flow_step (LrgBloodFloor *self,
 					 * has 0.42 around it; that it finds the weak places first is made up
 					 * for, so that pools are as deep as their angle says */
 					if (other < WET && to->sunk_water[ct] < 0.3f * self->capacity
-					    && m < to->hold[ct] * MAX (1.62f - 1.15f * wet_around (self, to, ct), 0.25f))
+					    && (m < 0.47f * to->hold[ct]
+					        || (m < 1.62f * to->hold[ct] && m < to->hold[ct] * (1.62f - 1.15f * wet_around (self, to, ct)))))
 						continue;
 					set = set_by (from->age[cf], gel);
 					if (from->water[cf] < 0.45f * m || set > 0.93f)
@@ -998,9 +1005,12 @@ flow_step (LrgBloodFloor *self,
 						to->water[ct] += w;
 						to->solid[ct] += s;
 						to->row[ct / N] = 1;
-						to->quiet = 0.0;
-						from->quiet = 0.0;
-						moved |= q > 1e-4f;
+						if (q > 2e-5f)
+						{
+							to->awake = from->awake = STILL;
+							to->quiet = from->quiet = 0.0;
+							moved = TRUE;
+						}
 					}
 				}
 			}
@@ -1178,11 +1188,18 @@ lrg_blood_floor_advance (LrgBloodFloor *self,
 	for (i = 0; i < self->tiles->len; i++)
 	{
 		Tile *tile = g_ptr_array_index (self->tiles, i);
-		guint parts = (guint) CLAMP (ceil (dt / 60.0), 1.0, 60.0);
-		guint k;
 
-		for (k = 0; k < parts; k++)
-			sink_and_dry (self, tile, dt / parts);
+		/* a few times a second, the tiles in turn */
+		tile->owed += dt;
+		if (tile->owed >= (tile->quiet < 1.0 ? 0.1 : 0.5))
+		{
+			const guint parts = (guint) CLAMP (ceil (tile->owed / 60.0), 1.0, 60.0);
+			guint       k;
+
+			for (k = 0; k < parts; k++)
+				sink_and_dry (self, tile, tile->owed / parts);
+			tile->owed = 0.0;
+		}
 		tile->quiet += dt;
 		tile->shown_for += dt;
 		/* moving: at once; drying: now and then */
@@ -1833,6 +1850,7 @@ lrg_blood_floor_load (LrgBloodFloor  *self,
 		const gint64 key = ((gint64) tile->ix << 32) | (guint32) tile->iz;
 
 		tile->born = ++self->last;
+		tile->awake = STILL;
 		g_ptr_array_add (self->tiles, tile);
 		g_hash_table_insert (self->index, g_memdup2 (&key, sizeof key), tile);
 	}

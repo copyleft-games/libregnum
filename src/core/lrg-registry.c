@@ -86,6 +86,7 @@
 #include "../substance/lrg-failure-component.h"
 #include "../substance/lrg-failure-level-component.h"
 #include "../substance/lrg-wound-component.h"
+#include "../substance/lrg-wound-settings-private.h"
 #include "../air/lrg-air-devices.h"
 #include "../liquid/lrg-liquid-component.h"
 #include "../liquid/lrg-liquid-renderer.h"
@@ -769,6 +770,9 @@ lrg_registry_register_builtin (LrgRegistry *self)
                                builtin_catalog[i].get_type ());
         added++;
     }
+
+    /* files may set the constants of a part before anything of it is made */
+    _lrg_wound_settings_register ();
 
     lrg_debug (LRG_LOG_DOMAIN_CORE,
                "Built-in types registered (added: %u, total: %u)",

@@ -1,0 +1,28 @@
+# vest.shape.yaml - examples/wound.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A soft vest of aramid cloth in a cover, over the shirt.
+version: 1
+shape:
+  type: subtract
+  smooth: 0.006
+  color: [0.23, 0.24, 0.19]
+  children:
+    - type: union
+      smooth: 0.004
+      children:
+        - type: union
+          smooth: 0.030
+          children:
+            - {type: box, name: panels, size: [0.312, 0.330, 0.400], round: 0.120, location: [-0.006, 1.215, 0]}
+            - {type: ellipsoid, name: belly, radii: [0.128, 0.120, 0.170], location: [0.030, 1.110, 0]}
+            - type: mirror
+              axis: z
+              children:
+                - {type: capsule, name: strap, from: [0.060, 1.380, 0.098], to: [-0.095, 1.390, 0.098], radius: 0.040}
+        - {type: box, name: flap, size: [0.030, 0.090, 0.200], round: 0.008, location: [0.148, 1.115, 0], rotation: [0, 0, 0.05]}
+        - {type: box, name: band, size: [0.320, 0.045, 0.408], round: 0.120, location: [-0.006, 1.155, 0]}
+    - {type: ellipsoid, name: neck, radii: [0.130, 0.085, 0.078], location: [-0.010, 1.435, 0]}
+    - {type: box, name: below, size: [0.5, 0.10, 0.5], location: [0, 1.000, 0]}

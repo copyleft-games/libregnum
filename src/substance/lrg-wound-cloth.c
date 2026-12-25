@@ -79,12 +79,16 @@ struct _WoundCloth
 	gboolean            skin;
 	gboolean            tight;      /* nothing goes in */
 	gdouble             time;
+	gdouble             owed;       /* s not worked out yet */
 	gdouble             dried;
 	gfloat             *rows;       /* 4 a bone: how high a place of it is; nullable */
 	guint               n_rows;
 
 	Hole                holes[MOST_HOLES];
 	guint               n_holes;
+
+	const Shape        *over;       /* what was asked about last; only compared */
+	gint32             *over_spot;  /* a spot: the one over it, -1 none, -2 not looked for */
 
 	/* what the picture shows */
 	guint               side;
@@ -511,6 +515,7 @@ _lrg_wound_cloth_free (WoundCloth *self)
 	drop_picture (self);
 	g_free (self->shown);
 	g_free (self->rows);
+	g_free (self->over_spot);
 	lrg_condition_free (self->condition);
 	g_object_unref (self->kinds);
 	g_clear_object (&self->settings);
@@ -563,19 +568,25 @@ _lrg_wound_cloth_drinks (WoundCloth *self)
  * Blood
  * ========================================================================== */
 
+/* The spot next to a place, -1 when none is within @within. */
 static gint
-nearest (const Shape  *shape,
-         const gfloat *p)
+near_by (const Shape  *shape,
+         const gfloat *p,
+         gfloat        within)
 {
 	gint   b[3];
 	gint   best = -1;
-	gfloat least = G_MAXFLOAT;
+	gfloat least = within * within;
 	gint   reach;
 	gint   x, y, z;
 	guint  k;
 
 	for (k = 0; k < 3; k++)
 		b[k] = bucket_of (shape, (gint) k, p[k]);
+	/* the box of the spots is no place of its own */
+	for (k = 0; k < 3; k++)
+		if (p[k] < shape->low[k] - within || p[k] > shape->low[k] + 2.0f * shape->spacing * (gfloat) shape->n[k] + within)
+			return -1;
 	for (reach = 1; reach <= 4 && best < 0; reach++)
 		for (x = MAX (b[0] - reach, 0); x <= MIN (b[0] + reach, shape->n[0] - 1); x++)
 			for (y = MAX (b[1] - reach, 0); y <= MIN (b[1] + reach, shape->n[1] - 1); y++)
@@ -595,7 +606,24 @@ nearest (const Shape  *shape,
 						}
 					}
 				}
-	return best >= 0 ? best : (gint) lrg_condition_surface_find_cell (shape->surface, p);
+	return best;
+}
+
+static gint
+nearest (const Shape  *shape,
+         const gfloat *p)
+{
+	const gint near_one = near_by (shape, p, 0.05f);
+
+	return near_one >= 0 ? near_one : (gint) lrg_condition_surface_find_cell (shape->surface, p);
+}
+
+gboolean
+_lrg_wound_cloth_is_near (WoundCloth   *self,
+                          const gfloat *rest,
+                          gfloat        within)
+{
+	return near_by (self->shape, rest, within) >= 0;
 }
 
 gdouble
@@ -672,7 +700,7 @@ _lrg_wound_cloth_advance (WoundCloth *self,
 	const guint       n = self->shape->level->n;
 	const gfloat      solids = (gfloat) _lrg_wound_settings_k (self->settings, WOUND_K_SOLIDS);
 	const gfloat      gel = (gfloat) _lrg_wound_settings_k (self->settings, WOUND_K_GEL_TIME);
-	const gfloat      off = (gfloat) (drying * dt);      /* outwards: the other side lies on somebody */
+	gfloat            off;               /* outwards: the other side lies on somebody */
 	const gfloat      critical = MAX (0.25f * self->hold, 5e-3f);
 	LrgConditionFlows flows;
 	gfloat           *runs;
@@ -685,6 +713,13 @@ _lrg_wound_cloth_advance (WoundCloth *self,
 	guint             i;
 
 	*out_dripped = 0.0;
+	/* cloth is worked out twenty times a second */
+	self->owed += dt > 0.0 ? dt : 0.0;
+	if (self->owed < 0.0499)
+		return;
+	dt = self->owed;
+	self->owed = 0.0;
+	off = (gfloat) (drying * dt);
 	if (!(dt > 0.0) || lrg_condition_get (self->condition, self->runs) + lrg_condition_get (self->condition, self->solid) <= 0.0)
 		return;
 	self->time += dt;
@@ -756,7 +791,7 @@ _lrg_wound_cloth_advance (WoundCloth *self,
 	_lrg_condition_edited (self->condition, self->water);
 	_lrg_condition_edited (self->condition, self->solid);
 	_lrg_condition_edited (self->condition, self->age);
-	self->dried += dried + flows.dried * (1.0 - solids);
+	self->dried += dried + MAX (flows.dried, 0.0) * (1.0 - solids);
 	*out_dripped = flows.dripped;
 	/* it drips where most comes down, near the lowest edge */
 	for (i = 0; i < n && *out_dripped > 0.0 && lowest < G_MAXFLOAT; i++)
@@ -795,6 +830,16 @@ _lrg_wound_cloth_pass (WoundCloth *self,
 
 	if (rate <= 0.0f || lrg_condition_get (self->condition, self->runs) <= 0.0)
 		return;
+	if (self->over != over->shape)
+	{
+		/* which spots lie on which, looked for once */
+		guint32 k;
+
+		self->over = over->shape;
+		self->over_spot = g_renew (gint32, self->over_spot, self->shape->level->n);
+		for (k = 0; k < self->shape->level->n; k++)
+			self->over_spot[k] = -2;
+	}
 	to = _lrg_condition_edit (over->condition, over->runs);
 	runs = _lrg_condition_edit (self->condition, self->runs);
 	if (runs == NULL || to == NULL)
@@ -807,7 +852,11 @@ _lrg_wound_cloth_pass (WoundCloth *self,
 
 		if (runs[i] <= threshold)
 			continue;
-		j = nearest (over->shape, position + 3 * i);
+		j = self->over_spot[i];
+		if (j == -2)
+			j = self->over_spot[i] = self->shape == over->shape ? (gint) i : near_by (over->shape, position + 3 * i, 0.025f);
+		if (j < 0)
+			continue;
 		goes = (runs[i] - threshold) * rate * CLAMP (1.0f - to[j] / (gfloat) over->traits.capacity, 0.0f, 1.0f);
 		if (!(goes > 0.0f))
 			continue;

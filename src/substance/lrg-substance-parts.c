@@ -113,7 +113,9 @@ static const struct
 	{ "decay", "rust and rot", "ageing aging rust rot corrosion" },
 	{ "heat", "warmth goes through things; they soften, melt, char", "melting temperature" },
 	{ "joints", "glue, nails, screws and seams hold as much as they can", "fastening fastenings glue" },
-	{ "change", "one material becomes another: clay brick, dough bread", "changing" }
+	{ "change", "one material becomes another: clay brick, dough bread", "changing" },
+	{ "wounds", "a bullet goes through clothes and body layer by layer", "wound wounded" },
+	{ "bleeding", "wounds bleed: clothes soak, floors get pools", "blood bleed gore" }
 };
 
 static KnownPart *

@@ -415,9 +415,11 @@ pose_drops (LrgWoundComponent *self,
 	lrg_surface_drops_set_matrix (skin->drops, lrg_entity3d_peek_world_matrix (lrg_component_get_entity (LRG_COMPONENT (self))));
 }
 
-/* A drop onto the skin within @reach of a place in the world. */
+/* A drop onto the skin within @reach of a place in the world, which is @rest on the body
+ * as it was made. */
 static gboolean
 onto_skin (LrgWoundComponent *self,
+           const gfloat      *rest,
            const gfloat      *at,
            gfloat             reach,
            gdouble            mass)
@@ -432,7 +434,7 @@ onto_skin (LrgWoundComponent *self,
 		Skin    *skin = g_ptr_array_index (self->skins, i);
 		gboolean fresh = skin->drops == NULL;
 
-		if (!start_drops (self, skin))
+		if (!_lrg_wound_cloth_is_near (skin->stain, rest, reach) || !start_drops (self, skin))
 			continue;
 		if (fresh)
 		{
@@ -487,7 +489,7 @@ let_go (LrgWoundComponent *self,
 		return;
 	}
 	at[1] -= 0.02f;
-	if (try_skin && onto_skin (self, at, NEAR_SKIN, MIN (gather->mass, 2.0 * drop)))
+	if (try_skin && onto_skin (self, gather->at, at, NEAR_SKIN, MIN (gather->mass, 2.0 * drop)))
 	{
 		gather->mass -= MIN (gather->mass, 2.0 * drop);
 		return;
@@ -582,7 +584,9 @@ soak_on (LrgWoundComponent *self,
 			if (over == NULL)
 				continue;
 			_lrg_wound_cloth_pass (garment->cloth, over, dt);
-			break;
+			/* through wax nothing goes on */
+			if (!_lrg_wound_cloth_drinks (over))
+				break;
 		}
 		if (off > 0.0)
 		{
