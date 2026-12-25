@@ -1,0 +1,40 @@
+type: material
+title: Spruce, Sitka, dry as in a room
+class: wood
+about: Clear wood without knots, with 12 % of water in it; wetness counts from there.
+density: 448 kg/m3
+stiffness: { value: 10.8 GPa, temperature: { 20 C: 1, 100 C: 0.5, 300 C: 0 }, wetness: { 0: 1, 0.16: 0.79 } }
+poisson-ratio: 0.37
+tensile-strength: { value: 70 MPa, temperature: { 20 C: 1, 100 C: 0.65, 300 C: 0 }, wetness: { 0: 1, 0.16: 0.56 } }
+compressive-strength: { value: 38.7 MPa, temperature: { 20 C: 1, 100 C: 0.25, 300 C: 0 }, wetness: { 0: 1, 0.16: 0.48 } }
+shear-strength: { value: 7.9 MPa, temperature: { 20 C: 1, 100 C: 0.4, 300 C: 0 }, wetness: { 0: 1, 0.16: 0.66 } }
+hardness: { value: 23 MPa, wetness: { 0: 1, 0.16: 0.70 } }
+grain-ratio: 0.037
+grain-stiffness: 0.043
+conductivity: { value: 0.12 W/(m K), wetness: { 0: 1, 0.16: 1.25 } }
+heat-capacity: { value: 1630 J/(kg K), wetness: { 0: 1, 0.16: 1.25, 1.73: 2.00 } }
+expansion: 4e-6 1/K
+ignition-point: 348 C
+burning-rate: 0.0049 kg/(m2 s)
+water-capacity: 1.73
+swelling: 0.074
+rot-rate: 0.13 1/year
+color: "#dcc096"
+sources:
+  Wood Handbook FPL-GTR-190 table 5-3a, Sitka spruce, weighed with its 12 % of water: density
+  Wood Handbook FPL-GTR-190 table 5-3a, Sitka spruce at 12 % and green, heat by König, on whom EN 1995-1-2 rests, as drawn in doi.org/10.52202/080513-0572 figure 2d: stiffness
+  Wood Handbook FPL-GTR-190 table 5-3a, Sitka spruce, modulus of rupture at 12 % and green, heat by EN 1995-1-2 as drawn in doi.org/10.52202/080513-0572 figure 1: tensile-strength
+  Wood Handbook FPL-GTR-190 table 5-3a, Sitka spruce at 12 % and green, heat by EN 1995-1-2 as drawn in doi.org/10.52202/080513-0572 figure 1: compressive-strength, shear-strength
+  Wood Handbook FPL-GTR-190 table 5-3a, Janka's force over the 1 cm2 of the ball: hardness
+  Wood Handbook FPL-GTR-190 table 5-3a, pulled across by modulus of rupture: grain-ratio
+  Wood Handbook FPL-GTR-190 table 5-1, Sitka spruce: grain-stiffness
+  Wood Handbook FPL-GTR-190 table 5-2, Sitka spruce: poisson-ratio
+  Wood Handbook FPL-GTR-190 table 4-7, Sitka spruce, wetness by equation 4-15: conductivity
+  Wood Handbook FPL-GTR-190 equations 4-16 to 4-18, above 30 % by mixture: heat-capacity
+  Wood Handbook FPL-GTR-190 chapter 4, 3.1 to 4.5: expansion
+  Wood Handbook FPL-GTR-190 equation 4-3, all pores full, less 12 %: water-capacity
+  Wood Handbook FPL-GTR-190 table 4-3, Sitka spruce, 11.5 % from green to bone dry, by equation 4-7 above 12 %: swelling
+  "Blass and Sandhaas, Timber Engineering 2017, table G1-2 (EN 1995-1-2), 0.65 mm charred by the minute, by the density": burning-rate
+  Wood Handbook FPL-GTR-190 table 18-2, white spruce: ignition-point
+  "guess: little resistant (Wood Handbook table 14-1), a post in the ground 5 to 10 years": rot-rate
+  guess: color

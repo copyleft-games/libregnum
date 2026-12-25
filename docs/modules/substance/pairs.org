@@ -1,0 +1,58 @@
+* Two that touch
+:PROPERTIES:
+:CUSTOM_ID: substance-pairs
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Substance]]* > Pairs
+#+end_quote
+
+Friction belongs to two materials, not to one. =lrg_substance_library_get_pair()= gives an =LrgSubstancePair=; keep it (=lrg_substance_pair_ref()=, =lrg_substance_pair_unref()=) and ask it each frame.
+
+#+begin_src c
+static gdouble
+grip_in_the_rain (LrgSubstance *tyre,
+                  LrgSubstance *road)
+{
+	g_autoptr(LrgSubstancePair) pair = lrg_substance_library_get_pair (lrg_substance_library_get_default (), tyre, road);
+
+	return lrg_substance_pair_get_friction (pair, 1.0, 278.0);     /* wet, at 5 C */
+}
+#+end_src
+
+| What | Function | Without a file |
+|------+----------+----------------|
+| friction, sliding | =lrg_substance_pair_get_friction()= | the smaller of the two: what gives way first decides |
+| friction, until it slides | =lrg_substance_pair_get_friction_at_rest()= | by =friction-at-rest= of the one with the smaller friction |
+| wear of each | =lrg_substance_pair_get_wear()= | Archard 1953, volume by load, way and hardness |
+| sticking | =lrg_substance_pair_get_sticking()= | work to part clean faces, Owens and Wendt 1969 |
+| which metal is eaten | =lrg_substance_pair_get_galvanic()= | volts between them in sea water |
+| where the friction is from | =lrg_substance_pair_get_source()= | nothing: it is worked out |
+| anything else a file says | =lrg_substance_pair_get()= | not known |
+| the angle of a liquid | =lrg_substance_library_get_liquid_angle()= | from =water-angle= and =surface-energy-apolar=, Owens and Wendt |
+
+** What is known of a pair
+:PROPERTIES:
+:CUSTOM_ID: substance-pairs-file
+:END:
+Any file =NAME.material-pairs.yaml= in the [[file:files.org::#substance-places][usual folders]]:
+
+#+begin_src yaml
+type: material-pairs
+rubber on ice: { friction: { temperature: { -20 C: 0.2, 0 C: 0.05 } }, source: "guess: tyres" }
+metal on ice: { friction: 0.02, friction-at-rest: 0.03, source: a handbook }
+my-crystal on my-crystal: { friction: 0.1, squeals: 440 Hz }
+honey on beeswax: { water-angle: 95 degrees }
+#+end_src
+
+- The order does not matter: ice on metal is metal on ice.
+- Names of materials, of what they are based on, and of classes. The nearest counts: "oak on ice" before "wood on ice".
+- Values are written as in a material, with units, curves and sources, but without rules. A line that makes no sense is left out and reported.
+- =friction-wet= is that with a film of water; between dry and wet it goes straight.
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: substance-pairs-limits
+:END:
+- A pair does not change when a file does: ask for it again after =pairs-changed= of the library.
+- =LrgDynamicsWorld= still takes the root of the product of what its two bodies have. With =lrg_substance_apply_to_body()= two of a kind rub as they should, rubber on ice does not. The solver is to ask pairs in phase 3.
+- Friction does not know speed, load or how rough a face is. Wear is right within a factor of ten.

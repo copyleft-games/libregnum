@@ -1,6 +1,6 @@
 /* lrg-substance-ask.h
  *
- * Copyright 2026 Zach Podbielniak
+ * Copyright 2026 Ben Doty
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
@@ -21,15 +21,15 @@ G_BEGIN_DECLS
 
 /**
  * LrgSubstanceAskFunc:
- * @substance: (nullable): what the function belongs to
- * @property: a common name: "density", "yield-strength", "melting-point"
- * @temperature: in kelvin
- * @wetness: kg of water by kg of dry material
- * @rate: of loading, 1/s
+ * @substance: whom to ask
+ * @property: a name of the registry
+ * @temperature: kelvin, %NAN for the usual one
+ * @wetness: kg of water by kg of dry material, %NAN for dry
+ * @rate: strain by second, %NAN or 0 for slow
  *
- * Tells a number of a material in some state, in SI units.
+ * How the modules ask for a number; lrg_substance_ask() is one.
  *
- * Returns: the number, %NAN when it is not known
+ * Returns: the number in the unit of the registry, %NAN when it is not known
  *
  * Since: 0.36
  */

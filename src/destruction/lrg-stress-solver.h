@@ -131,6 +131,37 @@ void lrg_stress_solver_set_node_position (LrgStressSolver *self,
                                           const gdouble   *position);
 
 /**
+ * lrg_stress_solver_set_node_mass:
+ * @self: an #LrgStressSolver
+ * @node: a node index
+ * @mass: kg, > 0
+ *
+ * The node weighs something else now: it is soaked, rusted, burnt, or something
+ * stands on it for good.  Its inertia goes with it.  The next
+ * lrg_stress_solver_solve() finds what that does to the structure; the mass is not
+ * part of a saved state.
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_stress_solver_set_node_mass (LrgStressSolver *self,
+                                      guint            node,
+                                      gdouble          mass);
+
+/**
+ * lrg_stress_solver_get_node_mass:
+ * @self: an #LrgStressSolver
+ * @node: a node index
+ *
+ * Returns: kg, 0 for a node that does not exist
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_stress_solver_get_node_mass (LrgStressSolver *self,
+                                         guint            node);
+
+/**
  * lrg_stress_solver_set_node_anchored:
  * @self: an #LrgStressSolver
  * @node: a node index

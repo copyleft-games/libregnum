@@ -1,0 +1,39 @@
+type: material
+title: Wrought iron
+class: metal
+density: 7750 kg/m3
+stiffness: 193 GPa
+poisson-ratio: 0.278
+yield-strength: { value: 190 MPa, temperature: { 20 C: 1, 100 C: 1.04, 200 C: 1.11, 280 C: 1.17, 400 C: 0.96, 500 C: 0.76, 600 C: 0.41, 700 C: 0.26, 800 C: 0.15, 1500 C: 0 } }
+tensile-strength: { value: 303 MPa, temperature: { 20 C: 1, 100 C: 1.04, 200 C: 1.11, 280 C: 1.17, 400 C: 0.96, 500 C: 0.76, 600 C: 0.41, 700 C: 0.26, 800 C: 0.15, 1500 C: 0 } }
+strain-at-break: 0.25
+toughness: 100 MPa m^1/2
+hardness: 100 HB
+conductivity: 59 W/(m K)
+heat-capacity: 500 J/(kg K)
+expansion: 11.3e-6 1/K
+melting-point: 1540 C
+melting-heat: 247 kJ/kg
+emissivity: 0.94
+corrosion-rate: 25 um/year
+corrosion-rate-sea: 0.135 mm/year
+electrode-potential: -0.66 V
+resistivity: 1.4e-7 ohm m
+magnetic-permeability: 1000
+color: "#5c5a58"
+sources:
+  EN 1991-1-1 table A.4, 76 kN/m3: density
+  en.wikipedia.org/wiki/Wrought_iron, table 2: stiffness, melting-point
+  "en.wikipedia.org/wiki/Wrought_iron, table 2, 159 to 221 and 234 to 372 MPa, by heat read off the diagram of engineeringtoolbox.com/metal-temperature-strength-d_1353.html (it is for the tensile strength)": yield-strength, tensile-strength
+  engineeringtoolbox.com/poissons-ratio-d_1224.html: poisson-ratio
+  engineeringtoolbox.com/thermal-conductivity-metals-d_858.html: conductivity
+  engineeringtoolbox.com/specific-heat-metals-d_152.html: heat-capacity
+  engineeringtoolbox.com/linear-expansion-coefficients-d_95.html, forged: expansion
+  engineeringtoolbox.com/fusion-heat-metals-d_1266.html, iron: melting-heat
+  engineeringtoolbox.com/emissivity-coefficients-d_447.html: emissivity
+  "Reinhart 1969, NCEL N-1023 (archive.org) table 12, wrought iron 1.5 m deep, 5.3 mil/year in the first half year": corrosion-rate-sea
+  myelectrical.com/notes/entryid/177/material-properties: resistivity
+  "guess: that of carbon steel in ISO 9223": corrosion-rate
+  "guess: between cast iron and mild steel, as in the order of engineeringtoolbox.com/metals-galvanic-series-seawater-d_1495.html": electrode-potential
+  "guess: pure iron has 120 to 150, slag makes it less": toughness
+  guess: strain-at-break, hardness, magnetic-permeability, color

@@ -253,7 +253,30 @@ test-substance-change /substance/change/kept
 test-substance-change /substance/change/steel
 test-substance-change /substance/change/concrete
 test-substance-change /substance/change/bread
-test-substance-change /substance/change/melts"
+test-substance-change /substance/change/melts
+test-weight /weight/shapes
+test-weight /weight/meshes
+test-weight /weight/sums
+test-weight /weight/layers
+test-weight /weight/condition
+test-weight /weight/fillings
+test-weight-bodies /weight-bodies/changes
+test-weight-bodies /weight-bodies/bucket
+test-weight-bodies /weight-bodies/slosh
+test-weight-bodies /weight-bodies/leaning
+test-weight-bodies /weight-bodies/tumble
+test-weight-bodies /weight-bodies/bounce
+test-weight-bodies /weight-bodies/slope
+test-weight-bodies /weight-bodies/balls
+test-weight-bodies /weight-bodies/depth
+test-weight-bodies /weight-bodies/elsewhere
+test-weight-level /weight-level/file
+test-weight-level /weight-level/handling
+test-weight-level /weight-level/shelf
+test-weight-level /weight-level/others
+test-weight-level /weight-level/condition
+test-weight-level /weight-level/library
+test-condition /condition/time/rust"
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 

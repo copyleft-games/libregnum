@@ -1,0 +1,21 @@
+type: material
+title: Apple, the flesh
+class: food
+density: 840 kg/m3
+porosity: 0.2
+stiffness: 3 MPa
+tensile-strength: 250 kPa
+strain-at-break: 0.12
+toughness: 15 kPa m^1/2
+hardness: 500 kPa
+heat-capacity: 3640 J/(kg K)
+conductivity: 0.39 W/(m K)
+water-capacity: 0.05
+rot-rate: 5 1/year
+burning-heat: 2 MJ/kg
+color: "#efe3b5"
+sources:
+  engineeringtoolbox.com/specific-heat-capacity-food-d_295.html: heat-capacity
+  engineeringtoolbox.com/thermal-conductivity-d_429.html, with 85.6 % of water: conductivity
+  "guess: it floats, with a fifth of air in it": density, porosity
+  guess: stiffness, tensile-strength, strain-at-break, toughness, hardness, water-capacity, rot-rate, burning-heat, color

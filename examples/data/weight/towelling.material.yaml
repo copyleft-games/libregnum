@@ -1,0 +1,6 @@
+type: material
+title: Terry towelling
+based-on: cotton
+density: { value: 220 kg/m3, source: "guess: 0.5 kg/m2 at 2.3 mm" }
+water-capacity: { value: 3.2, source: "guess: most of its pores" }
+color: "#e9e3d6"

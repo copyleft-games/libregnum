@@ -196,6 +196,12 @@ CPU shading maths as pure functions: 2D and 3D signed distance primitives (exact
 :END:
 =LrgPerson= (=.person.yaml=) makes a skinned body with clothes and hair in three levels of detail from shapes, textures and grooms; =LrgPersonComponent= lets it walk with its entity, sit, hold a wheel, look, blink, speak and gesture.
 
+*** [[file:substance/index.org][Substance Module]] - What things are made of: materials as small text files
+:PROPERTIES:
+:CUSTOM_ID: substance-module
+:END:
+=LrgSubstance= has weight, strength, warmth, water and sound of a material by heat, wetness and speed, each number with its source or marked as a guess ([[file:substance/files.org][files.org]], [[file:substance/properties.org][properties.org]]). =LrgSubstancePair= has friction, wear and sticking of two ([[file:substance/pairs.org][pairs.org]]). Anybody adds materials and properties in three lines ([[file:substance/index.org][index.org]]).
+
 *** [[file:air/index.org][Air Module]] - One grid of solid and open space for sound, pressure, gas and liquids
 :PROPERTIES:
 :CUSTOM_ID: air-module
@@ -219,6 +225,12 @@ CPU shading maths as pure functions: 2D and 3D signed distance primitives (exact
 :CUSTOM_ID: bond-module
 :END:
 =LrgBond= is the one exchange between air and liquid, with books of every gram and joule: vessels, pipes, siphons and pumps, rooms that flood ([[file:bond/index.org][index.org]]); evaporation, boiling, dew, bubbles, solution and fire ([[file:bond/life.org][life.org]]); =bond3d= and its parts in levels ([[file:bond/level.org][level.org]]).
+
+*** [[file:substance/condition.org][What Things Have Been Through]] - Wet, dirty, bloody, rusty: remembered finely near, in a few bytes far
+:PROPERTIES:
+:CUSTOM_ID: condition-module
+:END:
+=LrgCondition= is the state of a thing in channels and layers, as one record or spot by spot; time passes in one step from what its place was like. =LrgConditionStore= keeps the things of a world within a budget, saves them and tells other players ([[file:substance/condition.org][condition.org]]).
 
 *** [[file:depth/index.org][Depth Module]] - Pressure under water, hulls that give way, ships
 :PROPERTIES:

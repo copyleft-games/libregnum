@@ -1,0 +1,26 @@
+type: material
+title: Soil, loam, loose
+class: loose
+density: 1280 kg/m3
+porosity: 0.52
+stiffness: 10 MPa
+grain-size: 0.05 mm
+rest-angle: { wetness: { 0: 28 degrees, 0.15: 40 degrees, 0.4: 20 degrees } }
+cohesion: { wetness: { 0: 1 kPa, 0.15: 5 kPa, 0.4: 1 kPa } }
+conductivity: { wetness: { 0: 0.33 W/(m K), 0.05: 0.5 W/(m K), 0.15: 1.0 W/(m K), 0.3: 1.4 W/(m K) } }
+heat-capacity: { wetness: { 0: 800 J/(kg K), 0.25: 1480 J/(kg K) } }
+emissivity: 0.92
+water-capacity: 0.4
+water-uptake: 0.2 kg/(m2 s^1/2)
+resistivity: 100 ohm m
+color: "#5e4630"
+dust-color: "#8d7354"
+sources:
+  engineeringtoolbox.com/dirt-mud-densities-d_1727.html, loam: density
+  engineeringtoolbox.com/thermal-conductivity-d_429.html, ground from very dry to very moist; how much water that is, is a guess: conductivity
+  engineeringtoolbox.com/specific-heat-solids-d_154.html, dry and wet; how much water that is, is a guess: heat-capacity
+  engineeringtoolbox.com/emissivity-coefficients-d_447.html, 0.90 to 0.95: emissivity
+  engineeringtoolbox.com/dumping-angles-d_1531.html, loose earth; moist and wet a guess: rest-angle
+  "guess: pores left when its grains weigh 2650 kg/m3, full of water": porosity, water-capacity
+  "guess: holds best when moist": cohesion
+  guess: stiffness, grain-size, water-uptake, resistivity, color, dust-color

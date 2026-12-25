@@ -610,6 +610,12 @@ PUBLIC_HEADERS := \
 	src/animation/lrg-motion.h \
 	src/person/lrg-person.h \
 	src/person/lrg-person-component.h \
+	src/substance/lrg-substance-property.h \
+	src/substance/lrg-substance-ask.h \
+	src/substance/lrg-substance.h \
+	src/substance/lrg-substance-pair.h \
+	src/substance/lrg-substance-library.h \
+	src/substance/lrg-substance-bridge.h \
 	src/air/lrg-air-material.h \
 	src/air/lrg-air-surface-component.h \
 	src/air/lrg-air-grid.h \
@@ -659,6 +665,12 @@ PUBLIC_HEADERS := \
 	src/bond/lrg-volatility.h \
 	src/bond/lrg-bond.h \
 	src/bond/lrg-bond-component.h \
+	src/substance/lrg-condition-kinds.h \
+	src/substance/lrg-condition-history.h \
+	src/substance/lrg-condition-surface.h \
+	src/substance/lrg-condition-traits.h \
+	src/substance/lrg-condition.h \
+	src/substance/lrg-condition-store.h \
 	src/depth/lrg-sea-column.h \
 	src/depth/lrg-depth-ears.h \
 	src/depth/lrg-hull-wall.h \
@@ -695,6 +707,17 @@ PUBLIC_HEADERS := \
 	src/ocean/lrg-swimmer-component.h \
 	src/ocean/lrg-deck-water.h \
 	src/ocean/lrg-raft-component.h \
+	src/substance/lrg-substance-ask.h \
+	src/substance/lrg-layers.h \
+	src/substance/lrg-mass.h \
+	src/substance/lrg-weight.h \
+	src/substance/lrg-touch.h \
+	src/substance/lrg-filling.h \
+	src/substance/lrg-handling.h \
+	src/substance/lrg-weight-component.h \
+	src/substance/lrg-weight-settings.h \
+	src/substance/lrg-pusher-component.h \
+	src/substance/lrg-weight-condition.h \
 	src/groom/lrg-groom-shape.h \
 	src/groom/lrg-instance-set.h \
 	src/groom/lrg-scatter.h \
@@ -1741,6 +1764,15 @@ SOURCES := \
 	src/animation/lrg-motion.c \
 	src/person/lrg-person.c \
 	src/person/lrg-person-component.c \
+	src/substance/lrg-substance-unit.c \
+	src/substance/lrg-substance-rule.c \
+	src/substance/lrg-substance-property.c \
+	src/substance/lrg-substance-file.c \
+	src/substance/lrg-substance-value.c \
+	src/substance/lrg-substance.c \
+	src/substance/lrg-substance-pair.c \
+	src/substance/lrg-substance-library.c \
+	src/substance/lrg-substance-bridge.c \
 	src/air/lrg-air-material.c \
 	src/air/lrg-air-surface-component.c \
 	src/air/lrg-air-snapshot.c \
@@ -1809,6 +1841,12 @@ SOURCES := \
 	src/bond/lrg-bond-life.c \
 	src/bond/lrg-bond-tanks.c \
 	src/bond/lrg-bond-component.c \
+	src/substance/lrg-condition-kinds.c \
+	src/substance/lrg-condition-history.c \
+	src/substance/lrg-condition-surface.c \
+	src/substance/lrg-condition-traits.c \
+	src/substance/lrg-condition.c \
+	src/substance/lrg-condition-store.c \
 	src/depth/lrg-sea-column.c \
 	src/depth/lrg-depth-ears.c \
 	src/depth/lrg-hull-wall.c \
@@ -1856,6 +1894,17 @@ SOURCES := \
 	src/ocean/lrg-swimmer-component.c \
 	src/ocean/lrg-deck-water.c \
 	src/ocean/lrg-raft-component.c \
+	src/substance/lrg-layers.c \
+	src/substance/lrg-mass.c \
+	src/substance/lrg-weight-solid.c \
+	src/substance/lrg-weight.c \
+	src/substance/lrg-touch.c \
+	src/substance/lrg-filling.c \
+	src/substance/lrg-handling.c \
+	src/substance/lrg-weight-component.c \
+	src/substance/lrg-weight-settings.c \
+	src/substance/lrg-pusher-component.c \
+	src/substance/lrg-weight-condition.c \
 	src/groom/lrg-groom-util.c \
 	src/groom/lrg-groom-shape.c \
 	src/groom/lrg-instance-set.c \
@@ -2634,6 +2683,7 @@ PUBLIC_HEADERS += \
 	src/editor/ui/lrg-editor-sculpt-panel.h \
 	src/editor/ui/lrg-editor-destruction-panel.h \
 	src/editor/ui/lrg-editor-air-panel.h \
+	src/editor/ui/lrg-editor-materials-panel.h \
 	src/editor/ui/lrg-editor-render-panel.h \
 	src/editor/ui/data/lrg-editor-pixel-editor.h \
 	src/editor/ui/lrg-editor-mixer-panel.h \
@@ -2701,6 +2751,7 @@ SOURCES += \
 	src/editor/ui/lrg-editor-sculpt-panel.c \
 	src/editor/ui/lrg-editor-destruction-panel.c \
 	src/editor/ui/lrg-editor-air-panel.c \
+	src/editor/ui/lrg-editor-materials-panel.c \
 	src/editor/ui/lrg-editor-render-panel.c \
 	src/editor/ui/data/lrg-editor-pixel-editor.c \
 	src/editor/ui/lrg-editor-mixer-panel.c \
@@ -3763,7 +3814,9 @@ DOCS_CHECK_HEADERS := src/scripting/lrg-script-debugger.h src/scripting/lrg-scri
 	$(filter-out %-private.h,$(filter-out %-glsl.h,$(wildcard src/liquid/*.h))) \
 	$(filter-out %-private.h,$(wildcard src/bond/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/depth/*.h)) \
+	$(filter-out %-private.h,$(wildcard src/substance/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/ocean/*.h)) \
+	$(filter-out %-private.h,$(wildcard src/substance/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/pixelart/*.h)) \
 	src/atlas/lrg-sprite-baker.h \
 	$(filter-out %-private.h,$(wildcard src/cinematic/*.h)) \
@@ -3838,6 +3891,9 @@ ifeq ($(BUILD_EDITOR_UI),1)
 	$(INSTALL_DATA) data/editor/themes/catppuccin-macchiato.yaml data/editor/themes/catppuccin-frappe.yaml $(DESTDIR)$(DATADIR)/libregnum/editor/themes/
 endif
 endif
+	# The materials of the engine: text files that games and mods may build on
+	@$(MKDIR_P) $(DESTDIR)$(DATADIR)/libregnum/materials
+	$(INSTALL_DATA) data/materials/*.yaml $(DESTDIR)$(DATADIR)/libregnum/materials/
 ifeq ($(BUILD_EDITOR),1)
 	@$(MAKE) --no-print-directory lrgeditorctl
 	@$(MKDIR_P) $(DESTDIR)$(BINDIR)
@@ -3884,6 +3940,7 @@ uninstall:
 	$(RM) $(DESTDIR)$(BINDIR)/lrgpack$(EXE_EXT)
 	$(RM) $(DESTDIR)$(BINDIR)/lrgeditor$(EXE_EXT)
 	$(RM) $(DESTDIR)$(DATADIR)/emacs/site-lisp/libregnum.el
+	$(RM) -r $(DESTDIR)$(DATADIR)/libregnum/materials
 	$(RM) $(DESTDIR)$(DATADIR)/libregnum/editor/themes/catppuccin-macchiato.yaml $(DESTDIR)$(DATADIR)/libregnum/editor/themes/catppuccin-frappe.yaml
 	$(RM) $(DESTDIR)$(BINDIR)/lrgeditorctl$(EXE_EXT)
 	$(RM) $(DESTDIR)$(DATADIR)/bash-completion/completions/lrgeditorctl

@@ -1,0 +1,173 @@
+* The library of materials
+:PROPERTIES:
+:CUSTOM_ID: substance-library
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Substance]]* > Library
+#+end_quote
+
+128 materials, one file each in =data/materials/=, made like any other: copy, change or replace them. All numbers are at 20 C (ice and snow: as cold as they are), dry as in a room and loaded slowly. Each number of a file names where it was seen, or says that it is a guess; =examples/materials show NAME= prints it. Liquids are [[file:../liquid/liquids.org][LrgLiquid]].
+
+Of 1996 numbers in the files 1217 have a source and 779 are guesses. What a file leaves out comes from its class and is a guess too. Guesses are thickest where handbooks are thin: toughness of plastics, foams and tissue, everything about cloth but its weight and fire, food, the angle of water on whatever is not a plastic, colours, rot.
+
+=make test= reads every file, asks whether the numbers of a material fit each other (nothing breaks before it can stretch that far, or yields above where it breaks), and holds materials against each other in a dozen orders, as in Ashby's charts.
+
+| Material | kg/m3 | stiffness GPa | breaks at MPa | toughness MPa m^1/2 | W/(m K) |
+|-
+| /metal/ | | | | | |
+| =aluminium= | 2700 | 69 | 310 | 29 | 167 |
+| =armour-steel= | 7850 | 210 | 1.17e+03 | 120 | 53.3 |
+| =brass= | 8530 | 113 | 427 | 58 | 120 |
+| =bronze= | 8770 | 108 | 305 | 57 | 71 |
+| =cast-iron= | 7200 | 110 | 250 | 17 | 52 |
+| =copper= | 8960 | 117 | 290 | 70 | 390 |
+| =gold= | 1.93e+04 | 78 | 160 | 65 | 318 |
+| =hard-steel= | 7810 | 193 | 2.2e+03 | 20 | 43 |
+| =high-tensile-steel= | 7850 | 210 | 490 | 120 | 53.3 |
+| =hy-100= | 7870 | 210 | 850 | 190 | 36 |
+| =hy-80= | 7870 | 210 | 735 | 200 | 36 |
+| =iron= | 7750 | 193 | 303 | 100 | 59 |
+| =lead= | 1.134e+04 | 14 | 18 | 10 | 35 |
+| =magnesium= | 1738 | 45 | 205 | 15 | 156 |
+| =mild-steel= | 7850 | 210 | 360 | 140 | 53.3 |
+| =nickel= | 8890 | 200 | 462 | 125 | 70 |
+| =pure-aluminium= | 2710 | 71 | 125 | 35 | 222 |
+| =silver= | 1.049e+04 | 72 | 225 | 72 | 430 |
+| =stainless-steel= | 8000 | 193 | 565 | 170 | 14.9 |
+| =tin= | 7310 | 47 | 14.5 | 22 | 67 |
+| =titanium= | 4420 | 114 | 1e+03 | 95 | 7.2 |
+| =tungsten= | 1.925e+04 | 410 | 1.3e+03 | 15 | 179 |
+| =zinc= | 7140 | 100 | 145 | 77 | 120 |
+|-
+| /wood/ | | | | | |
+| =balsa= | 180 | 3.4 | 21.6 | 0.9 | 0.055 |
+| =bamboo= | 680 | 10.9 | 150 | 16 | 0.15 |
+| =beech= | 717 | 11.9 | 103 | 7 | 0.18 |
+| =birch= | 694 | 13.9 | 114 | 7 | 0.18 |
+| =charcoal= | 360 | 0.49 | 3 | 0.1 | 0.084 |
+| =chipboard= | 750 | 3.3 | 8 | 1 | 0.14 |
+| =cork= | 180 | 0.014 | 1.05 | 0.1 | 0.045 |
+| =green-oak= | 984 | 8.6 | 57 | 7.8 | 0.27 |
+| =mdf= | 810 | 3.7 | 20 | 1.8 | 0.14 |
+| =oak= | 762 | 12.3 | 105 | 7.8 | 0.19 |
+| =pine= | 448 | 8.9 | 65 | 6.4 | 0.12 |
+| =plywood= | 590 | 7.45 | 41 | 7 | 0.13 |
+| =spruce= | 448 | 10.8 | 70 | 7 | 0.12 |
+| =white-ash= | 672 | 12 | 103 | 7 | 0.17 |
+|-
+| /stone/ | | | | | |
+| =asphalt= | 2360 | 4.5 | 1 | 0.4 | 0.75 |
+| =basalt= | 2900 | 60 | 18 | 2.3 | 1.7 |
+| =brick= | 1900 | 14 | 2 | 0.6 | 0.77 |
+| =concrete= | 2400 | 31 | 2.6 | 1 | 1.95 |
+| =concrete-block= | 2000 | 14 | 1.4 | 0.5 | 1.1 |
+| =granite= | 2700 | 50 | 10 | 2 | 2.8 |
+| =gypsum-board= | 650 | 2 | 1.5 | 0.2 | 0.17 |
+| =limestone= | 2560 | 40 | 6 | 1 | 1.3 |
+| =marble= | 2700 | 50 | 7.5 | 1.6 | 2.5 |
+| =mortar= | 1970 | 14 | 1.2 | 0.4 | 1 |
+| =plaster= | 1200 | 4 | 1 | 0.15 | 0.45 |
+| =reinforced-concrete= | 2450 | 33 | 5 | 10 | 1.95 |
+| =sandstone= | 2200 | 18 | 4.5 | 1.1 | 1.7 |
+| =slate= | 2800 | 60 | 12 | 1.2 | 2 |
+|-
+| /loose/ | | | | | |
+| =ash= | 650 | 0.002 | 0.0001 | 0.001 | 0.12 |
+| =clay= | 1600 | 0.1 | 0.15 | 0.05 | 0.4 |
+| =gravel= | 1680 | 0.1 | 0.0001 | 0.001 | 0.7 |
+| =mud= | 1200 | 0.02 | 0.02 | 0.001 | 0.3 |
+| =sand= | 1555 | 0.02 | 0.0001 | 0.001 | 0.2 |
+| =soil= | 1280 | 0.01 | 0.001 | 0.001 | 0.33 |
+|-
+| /glass/ | | | | | |
+| =bottle-glass= | 2500 | 70 | 35 | 0.75 | 1 |
+| =laminated-glass= | 2380 | 64 | 45 | 0.75 | 0.74 |
+| =quartz-glass= | 2200 | 72 | 48 | 0.75 | 1.4 |
+| =tempered-glass= | 2500 | 70 | 165 | 0.75 | 1 |
+| =window-glass= | 2500 | 70 | 45 | 0.75 | 1 |
+|-
+| /ceramic/ | | | | | |
+| =alumina= | 3984 | 416 | 267 | 3.5 | 33 |
+| =boron-carbide= | 2500 | 440 | 300 | 3.1 | 90 |
+| =porcelain= | 2400 | 59 | 17 | 1.2 | 1.5 |
+| =tile= | 2380 | 67 | 23 | 1.2 | 1.5 |
+|-
+| /plastic/ | | | | | |
+| =abs= | 1060 | 2.28 | 43 | 3 | 0.26 |
+| =acrylic= | 1190 | 3 | 74 | 1.2 | 0.2 |
+| =epoxy= | 1200 | 2.5 | 55 | 0.7 | 0.19 |
+| =ld-polyethylene= | 925 | 0.2 | 20 | 1.5 | 0.38 |
+| =nylon= | 1140 | 2.4 | 60 | 3 | 0.23 |
+| =polycarbonate= | 1210 | 2.2 | 65 | 3.5 | 0.2 |
+| =polyethylene= | 959 | 1.1 | 26 | 2 | 0.43 |
+| =polypropylene= | 905 | 1.3 | 34 | 3 | 0.19 |
+| =polystyrene= | 1045 | 3.3 | 50 | 0.9 | 0.14 |
+| =polystyrene-foam= | 20 | 0.006 | 0.25 | 0.05 | 0.036 |
+| =polyurethane-foam= | 40 | 0.0075 | 0.255 | 0.03 | 0.027 |
+| =ptfe= | 2200 | 0.5 | 23 | 1.5 | 0.25 |
+| =pvc= | 1415 | 3 | 56 | 2.5 | 0.19 |
+|-
+| /rubber/ | | | | | |
+| =hard-rubber= | 1150 | 2.5 | 39 | 1 | 0.17 |
+| =rubber= | 1100 | 0.005 | 20 | 0.3 | 0.17 |
+| =rubber-foam= | 122 | 0.00025 | 0.5 | 0.02 | 0.045 |
+| =silicone= | 1150 | 0.0025 | 8 | 0.12 | 0.23 |
+| =soft-rubber= | 920 | 0.0018 | 20 | 0.13 | 0.13 |
+|-
+| /composite/ | | | | | |
+| =carbon-fibre= | 1600 | 70 | 600 | 25 | 0.8 |
+| =glass-fibre= | 1600 | 17.2 | 250 | 25 | 0.42 |
+| =kevlar= | 1400 | 30 | 480 | 35 | 0.25 |
+|-
+| /cloth/ | | | | | |
+| =aramid-cloth= | 800 | 18.1 | 650 | 10 | 0.05 |
+| =canvas= | 620 | 0.333 | 50 | 1 | 0.04 |
+| =carpet= | 214 | 0.01 | 3 | 1 | 0.055 |
+| =cotton= | 556 | 0.267 | 40 | 1 | 0.04 |
+| =denim= | 595 | 0.3 | 45 | 1 | 0.04 |
+| =felt= | 220 | 0.0075 | 3 | 1 | 0.07 |
+| =hemp-cloth= | 529 | 0.9 | 45 | 1 | 0.03 |
+| =linen= | 530 | 1.2 | 60 | 1 | 0.05 |
+| =polyester-cloth= | 457 | 0.24 | 60 | 1 | 0.05 |
+| =silk= | 500 | 0.333 | 60 | 1 | 0.05 |
+| =waxed-cotton= | 800 | 0.267 | 40 | 1 | 0.04 |
+| =wool= | 330 | 0.0429 | 15 | 1 | 0.052 |
+|-
+| /fibre/ | | | | | |
+| =cardboard= | 161 | 0.3 | 6 | 0.5 | 0.06 |
+| =down= | 10 | 1e-06 | 0.0005 | 0.0001 | 0.034 |
+| =fur= | 50 | 1e-05 | 0.005 | 0.001 | 0.045 |
+| =hair= | 1320 | 4 | 225 | 5 | 0.2 |
+| =hemp-rope= | 820 | 1.06 | 85 | 10 | 0.05 |
+| =leather= | 860 | 0.1 | 45 | 3 | 0.14 |
+| =mineral-wool= | 55 | 0.0001 | 0.01 | 0.001 | 0.0338 |
+| =paper= | 800 | 4 | 50 | 3 | 0.05 |
+| =straw= | 43 | 0.0001 | 0.005 | 0.001 | 0.06 |
+|-
+| /tissue/ | | | | | |
+| =bone= | 1908 | 18 | 130 | 5 | 0.32 |
+| =cartilage= | 1100 | 0.015 | 13 | 0.058 | 0.487 |
+| =fat= | 911 | 1e-05 | 0.005 | 0.0005 | 0.211 |
+| =horn= | 1300 | 6.1 | 137 | 4 | 0.25 |
+| =liver= | 1079 | 0.00013 | 0.0402 | 0.003 | 0.519 |
+| =muscle= | 1090 | 0.00045 | 0.16 | 0.01 | 0.495 |
+| =skin= | 1109 | 0.083 | 21.6 | 0.02 | 0.372 |
+|-
+| /food/ | | | | | |
+| =apple= | 840 | 0.003 | 0.25 | 0.015 | 0.39 |
+| =beeswax= | 960 | 0.2 | 1 | 0.1 | 0.25 |
+| =bread= | 250 | 2e-05 | 0.005 | 0.0005 | 0.1 |
+| =cheese= | 1080 | 0.0003 | 0.04 | 0.002 | 0.32 |
+| =chocolate-bar= | 1290 | 1 | 1.5 | 0.1 | 0.2 |
+| =dough= | 1150 | 1e-05 | 0.005 | 0.0002 | 0.4 |
+| =potato= | 1080 | 0.0035 | 0.6 | 0.025 | 0.55 |
+| =tallow= | 950 | 0.05 | 0.2 | 0.1 | 0.2 |
+| =wax= | 900 | 0.5 | 1 | 0.1 | 0.25 |
+|-
+| /ice/ | | | | | |
+| =fresh-snow= | 60 | 0.0001 | 0.0005 | 0.0001 | 0.05 |
+| =ice= | 917 | 9.1 | 1.4 | 0.12 | 2.22 |
+| =packed-snow= | 400 | 0.025 | 0.1 | 0.0035 | 0.4 |
+| =sea-ice= | 910 | 4.6 | 0.15 | 0.1 | 2.2 |
+
+Made by =examples/materials list=.

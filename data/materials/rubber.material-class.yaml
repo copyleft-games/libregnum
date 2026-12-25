@@ -1,0 +1,44 @@
+type: material-class
+about: What is usual for a rubber.
+density: 1100 kg/m3
+porosity: 0
+stiffness: 3 MPa
+poisson-ratio: 0.499
+yield-strength: = tensile-strength
+tensile-strength: 15 MPa
+compressive-strength: = 2 * tensile-strength
+strain-at-break: 4
+toughness: 0.2 MPa m^1/2
+hardness: = 0.5 * stiffness
+fatigue-strength: = 0.2 * tensile-strength
+damping: 0.15
+bounce: 0.75
+friction: 0.9
+friction-wet: 0.5
+wear: 1e-3
+roughness-depth: 20 um
+conductivity: 0.16 W/(m K)
+heat-capacity: 1900 J/(kg K)
+expansion: 200e-6 1/K
+softening-point: 200 C
+melts-into: none
+ignition-point: 350 C
+burning-heat: 35 MJ/kg
+burning-rate: 0.02 kg/(m2 s)
+char-share: 0.3
+ash-share: 0.05
+emissivity: 0.92
+water-capacity: 0.02
+water-angle: 100 degrees
+water-angle-spread: 40 degrees
+surface-energy-apolar: 0.03 J/m2
+resistivity: 1e12 ohm m
+sound-absorption: { frequency: { 125 Hz: 0.02, 1000 Hz: 0.03, 4000 Hz: 0.02 } }
+sound-scattering: 0.05
+color: "#2d2d2d"
+dust-color: "#3c3c3c"
+flame-color: "#ff9632"
+smoke-color: "#14120f"
+break-pattern: slice
+chunk-size: 0.1 m
+sound-family: none
