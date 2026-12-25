@@ -11,6 +11,7 @@
 #include <string.h>
 
 #include "lrg-layers.h"
+#include "lrg-make-private.h"
 #include "lrg-substance-private.h"
 #include "lrg-substance-library.h"
 #include "../liquid/lrg-liquid.h"
@@ -24,6 +25,7 @@ typedef struct
 	gchar               *name;
 	gdouble              thickness;     /* infinite: the rest */
 	gdouble              share;
+	gdouble              angle;         /* of its grain, in radians */
 	LrgSubstanceAskFunc  ask;
 	gpointer             substance;
 	GDestroyNotify       destroy;
@@ -87,6 +89,32 @@ ask_liquid (gpointer     substance,
 	return NAN;
 }
 
+gpointer
+_lrg_layers_find (const gchar         *name,
+                  LrgSubstanceAskFunc *out_ask,
+                  GDestroyNotify      *out_release)
+{
+	LrgSubstance *substance;
+
+	if (finder.find != NULL)
+	{
+		gpointer found = finder.find (name, finder.user_data);
+
+		if (found != NULL)
+		{
+			*out_ask = finder.ask;
+			*out_release = finder.release;
+			return found;
+		}
+	}
+	substance = lrg_substance_library_get (lrg_substance_library_get_default (), name, NULL);
+	if (substance == NULL)
+		return NULL;
+	*out_ask = lrg_substance_ask;
+	*out_release = g_object_unref;
+	return g_object_ref (substance);
+}
+
 static void
 look_up (Layer *layer)
 {
@@ -97,31 +125,12 @@ look_up (Layer *layer)
 	if (layer->destroy != NULL)
 		layer->destroy (layer->substance);
 	layer->ask = NULL;
-	layer->substance = NULL;
 	layer->destroy = NULL;
 	layer->generation = finder.generation;
 	layer->changes = _lrg_substance_get_changes ();
-	if (finder.find != NULL)
-	{
-		layer->substance = finder.find (layer->name, finder.user_data);
-		if (layer->substance != NULL)
-		{
-			layer->ask = finder.ask;
-			layer->destroy = finder.release;
-			return;
-		}
-	}
-	{
-		LrgSubstance *substance = lrg_substance_library_get (lrg_substance_library_get_default (), layer->name, NULL);
-
-		if (substance != NULL)
-		{
-			layer->substance = g_object_ref (substance);
-			layer->ask = lrg_substance_ask;
-			layer->destroy = g_object_unref;
-			return;
-		}
-	}
+	layer->substance = _lrg_layers_find (layer->name, &layer->ask, &layer->destroy);
+	if (layer->substance != NULL)
+		return;
 	for (i = 0; lrg_liquid_list_presets () != NULL && lrg_liquid_list_presets ()[i] != NULL; i++)
 		if (g_str_equal (lrg_liquid_list_presets ()[i], layer->name))
 		{
@@ -215,6 +224,30 @@ lrg_layers_add (LrgLayers   *self,
 	lrg_layers_add_asking (self, name, thickness, share, NULL, NULL, NULL);
 }
 
+void
+lrg_layers_set_angle (LrgLayers *self,
+                      guint      layer,
+                      gdouble    angle)
+{
+	Layer *l;
+
+	g_return_if_fail (self != NULL);
+	l = get_layer (self, layer);
+	if (l != NULL && isfinite (angle))
+		l->angle = angle;
+}
+
+gdouble
+lrg_layers_get_angle (LrgLayers *self,
+                      guint      layer)
+{
+	const Layer *l;
+
+	g_return_val_if_fail (self != NULL, 0.0);
+	l = get_layer (self, layer);
+	return l != NULL ? l->angle : 0.0;
+}
+
 /* ==========================================================================
  * As text
  * ========================================================================== */
@@ -246,6 +279,7 @@ lrg_layers_new_from_text (const gchar  *text,
 		g_autofree gchar *name = g_strndup (p, length);
 		gdouble      thickness = LRG_LAYERS_REST;
 		gdouble      share = 1.0;
+		gdouble      angle = 0.0;
 
 		if (length == 0 || g_ascii_isdigit (*name))
 		{
@@ -257,15 +291,23 @@ lrg_layers_new_from_text (const gchar  *text,
 		{
 			gchar  *end;
 			gdouble value = g_ascii_strtod (p, &end);
+			gboolean turned;
 
-			if (end == p || !isfinite (value) || value < 0.0)
+			if (end == p || !isfinite (value))
 			{
 				g_set_error (error, LRG_LAYERS_ERROR, LRG_LAYERS_ERROR_PARSE,
-				             "\"%s\": after \"%s\" there may be a thickness, \"20 mm\", and how full it is, \"5 %%\"", p, name);
+				             "\"%s\": after \"%s\" there may be a thickness, \"20 mm\", how full it is, \"5 %%\", and which way its grain runs, \"90 deg\"", p, name);
 				return NULL;
 			}
 			p = end + strspn (end, " \t\n");
 			length = strcspn (p, " \t\n0123456789");
+			turned = length == 3 && strncmp (p, "deg", 3) == 0;
+			if (turned)
+			{
+				angle = value * G_PI / 180.0;
+				p += length;
+				continue;
+			}
 			if (length == 1 && *p == '%')
 				share = value / 100.0;
 			else if (length == 2 && strncmp (p, "mm", 2) == 0)
@@ -290,6 +332,7 @@ lrg_layers_new_from_text (const gchar  *text,
 			}
 		}
 		lrg_layers_add (self, name, thickness, share);
+		lrg_layers_set_angle (self, i, angle);
 	}
 	return g_steal_pointer (&self);
 }
@@ -313,6 +356,8 @@ lrg_layers_to_text (LrgLayers *self)
 			g_string_append_printf (text, " %s mm", g_ascii_formatd (number, sizeof number, "%.9g", layer->thickness * 1e3));
 		if (layer->share < 1.0)
 			g_string_append_printf (text, " %s %%", g_ascii_formatd (number, sizeof number, "%.9g", layer->share * 100.0));
+		if (layer->angle != 0.0)
+			g_string_append_printf (text, " %s deg", g_ascii_formatd (number, sizeof number, "%.9g", layer->angle * 180.0 / G_PI));
 	}
 	return g_string_free (text, FALSE);
 }

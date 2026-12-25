@@ -14,6 +14,7 @@
 #include <string.h>
 
 #include "lrg-substance-parts.h"
+#include "lrg-make-level-private.h"
 #include "lrg-substance-private.h"
 #include "lrg-weight-settings-private.h"
 #include "../lrg-log.h"
@@ -114,7 +115,8 @@ static const struct
 	{ "decay", "rust and rot", "ageing aging rust rot corrosion" },
 	{ "heat", "warmth goes through things; they soften, melt, char", "melting temperature" },
 	{ "joints", "glue, nails, screws and seams hold as much as they can", "fastening fastenings glue" },
-	{ "change", "one material becomes another: clay brick, dough bread", "changing" }
+	{ "change", "one material becomes another: clay brick, dough bread", "changing" },
+	{ "loose", "sand, soil and snow slide, bear and keep footprints", "heap heaps sand" }
 };
 
 static KnownPart *
@@ -147,6 +149,7 @@ ensure_known (void)
 	known = g_ptr_array_new ();
 	for (i = 0; i < G_N_ELEMENTS (engine_parts); i++)
 		know (g_quark_from_static_string (engine_parts[i].name))->meaning = g_strdup (engine_parts[i].meaning);
+	_lrg_make_know_parts ();
 	/* a file may name them before anything has a weight */
 	_lrg_weight_settings_register_parts ();
 }

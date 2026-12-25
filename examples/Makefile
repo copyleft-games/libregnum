@@ -178,6 +178,7 @@ EXAMPLES += liquids liquid-mix
 EXAMPLES += condition
 EXAMPLES += air-water
 EXAMPLES += submarine
+EXAMPLES += making
 EXAMPLES += ocean
 EXAMPLES += weight
 EXAMPLES += cutscene-demo photoreal-game
@@ -350,6 +351,10 @@ $(EXAMPLES_BUILDDIR)/air-water$(EXE_EXT): air-water.c | $(EXAMPLES_BUILDDIR)
 	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
 
 $(EXAMPLES_BUILDDIR)/submarine$(EXE_EXT): submarine.c | $(EXAMPLES_BUILDDIR)
+	$(call print_compile,$<)
+	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
+
+$(EXAMPLES_BUILDDIR)/making$(EXE_EXT): making.c | $(EXAMPLES_BUILDDIR)
 	$(call print_compile,$<)
 	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
 

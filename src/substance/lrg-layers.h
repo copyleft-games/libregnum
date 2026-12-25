@@ -111,7 +111,8 @@ LrgLayers * lrg_layers_new (void);
  *
  * Reads layers from the outside in, with commas between.  Each is a name, a
  * thickness in m, cm, mm or um if it does not fill the rest, and if need be how much
- * of its room it fills in per cent, the rest being air.
+ * of its room it fills in per cent, the rest being air, and the way its grain runs in
+ * degrees: "birch 3 mm, birch 3 mm 90 deg, birch 3 mm".
  *
  * Returns: (transfer full): the layers, %NULL with @error set when it cannot be read
  *
@@ -195,6 +196,34 @@ void lrg_layers_add_asking (LrgLayers           *self,
                             LrgSubstanceAskFunc  ask,
                             gpointer             substance,
                             GDestroyNotify       destroy);
+
+/**
+ * lrg_layers_set_angle:
+ * @self: an #LrgLayers that nothing uses yet
+ * @layer: 0 is the outermost
+ * @angle: of its grain against that of the whole, in radians
+ *
+ * Counts for stiffness and strength (#LrgLaminate), not for weight.
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_layers_set_angle (LrgLayers *self,
+                           guint      layer,
+                           gdouble    angle);
+
+/**
+ * lrg_layers_get_angle:
+ * @self: an #LrgLayers
+ * @layer: 0 is the outermost
+ *
+ * Returns: the angle of its grain in radians, 0 past the last
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_layers_get_angle (LrgLayers *self,
+                              guint      layer);
 
 /**
  * lrg_layers_get_n:

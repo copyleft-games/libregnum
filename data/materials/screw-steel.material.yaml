@@ -1,0 +1,10 @@
+type: material
+title: Steel of wood screws, hardened
+based-on: hard-steel
+about: Carbon steel, case hardened after the thread is rolled.
+yield-strength: 720 MPa
+tensile-strength: 800 MPa
+shear-strength: 462 MPa
+strain-at-break: 0.05
+sources:
+  "guess: between the 600 MPa of nails and the 1000 of construction screws; shear by root 3": yield-strength, tensile-strength, shear-strength, strain-at-break

@@ -92,6 +92,10 @@
 #include "../bond/lrg-bond-component.h"
 #include "../depth/lrg-hull-component.h"
 #include "../depth/lrg-hull-mount-component.h"
+#include "../substance/lrg-change-component.h"
+#include "../substance/lrg-heap-component.h"
+#include "../substance/lrg-fastening-component.h"
+#include "../substance/lrg-strap-component.h"
 #include "../depth/lrg-sea-column-component.h"
 #include "../depth/lrg-ship-component.h"
 #include "../ocean/lrg-ocean-component.h"
@@ -624,6 +628,10 @@ static const LrgRegistryBuiltin builtin_catalog[] = {
     { "hull-room3d",               lrg_hull_room_component_get_type },
     { "hull-part3d",               lrg_hull_part_component_get_type },
     { "hull-mount3d",              lrg_hull_mount_component_get_type },
+    { "fastening3d",               lrg_fastening_component_get_type },
+    { "strap3d",                   lrg_strap_component_get_type },
+    { "heap3d",                    lrg_heap_component_get_type },
+    { "change3d",                  lrg_change_component_get_type },
     { "ocean3d",                   lrg_ocean_component_get_type },
     { "swimmer3d",                 lrg_swimmer_component_get_type },
     { "raft3d",                    lrg_raft_component_get_type },

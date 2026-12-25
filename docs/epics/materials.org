@@ -133,7 +133,7 @@ First tests that people can judge: one bullet, five materials, three thicknesses
 | 2 What happens | Started 2026-12-24 (=materials/fail=) |
 | 4 Condition | Soaking, running, standing, spreading, sinking and drying, poses, rust under paint and its streaks, by the parts =soaking= and =decay=, done on =materials/state= 2026-12-25; the components draw nothing yet. Beads and liquids that cling started (=materials/drops=) |
 | 5 Time and heat | Started (=materials/time=) |
-| 6 Direction, joints, change | Started (=materials/make=); loose stuff later |
+| 6 Direction, joints, change | [[file:../modules/substance/grain.org][Grain and layers]], [[file:../modules/substance/joints.org][joints]], [[file:../modules/substance/straps.org][straps]], [[file:../modules/substance/change.org][change]], [[file:../modules/substance/loose.org][loose stuff]]: a first piece (=materials/make2=); joined with the library, with weight and with conditions |
 | Wounds and blood | Started 2026-12-25 (=materials/wound=) |
 | 3, 7 | Not begun |
 
