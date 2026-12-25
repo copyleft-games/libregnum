@@ -293,6 +293,38 @@ test_beach (void)
 	g_assert_cmpfloat (broke, <, 1e6);
 }
 
+/* Moved by nearly all of it, any way, it knows the same ground as one that was
+ * there from the start.  (Memory checks see what is written beside it.) */
+static void
+test_moves (void)
+{
+	const gdouble cell = 0.75;
+	gint          by, way, x, z;
+
+	for (by = 30; by <= 33; by++)
+		for (way = 0; way < 4; way++)
+		{
+			g_autoptr(LrgSurf) moved = lrg_surf_new (32, (gfloat) cell);
+			g_autoptr(LrgSurf) there = lrg_surf_new (32, (gfloat) cell);
+			const gdouble      to[2] = { way == 0 ? by * cell : way == 1 ? -by * cell : 0.0, way == 2 ? by * cell : way == 3 ? -by * cell : 0.0 };
+
+			lrg_surf_set_ground (moved, rough_ground, NULL, NULL);
+			lrg_surf_set_ground (there, rough_ground, NULL, NULL);
+			lrg_surf_move_to (moved, 0.0, 0.0);
+			lrg_surf_move_to (moved, to[0], to[1]);
+			lrg_surf_move_to (there, to[0], to[1]);
+			for (z = -14; z <= 14; z++)
+				for (x = -14; x <= 14; x++)
+				{
+					gfloat y, h[2];
+
+					(void) lrg_surf_sample (moved, to[0] + x * cell, to[1] + z * cell, &y, &h[0], NULL);
+					(void) lrg_surf_sample (there, to[0] + x * cell, to[1] + z * cell, &y, &h[1], NULL);
+					g_assert_cmpfloat_with_epsilon (h[0], h[1], 1e-3f);
+				}
+		}
+}
+
 static void
 test_nonsense (void)
 {
@@ -333,6 +365,7 @@ main (int    argc,
 	g_test_add_func ("/ocean/surf/volume", test_volume);
 	g_test_add_func ("/ocean/surf/edge", test_edge);
 	g_test_add_func ("/ocean/surf/beach", test_beach);
+	g_test_add_func ("/ocean/surf/moves", test_moves);
 	g_test_add_func ("/ocean/surf/nonsense", test_nonsense);
 	return g_test_run ();
 }
