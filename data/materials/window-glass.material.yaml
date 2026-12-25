@@ -13,21 +13,21 @@ conductivity: 1.0 W/(m K)
 heat-capacity: 720 J/(kg K)
 expansion: 9e-6 1/K
 softening-point: 560 C
-melting-point: 1000 C
+melting-point: 1030 C
 emissivity: 0.84
 friction: 0.4
 friction-at-rest: 0.95
 color: "#c8e1eb"
 sources:
-  EN 572-1: density, poisson-ratio, conductivity, heat-capacity, expansion
-  EN 572-1, falling where it softens (a guess): stiffness
-  EN 572-1, bending; the longer the load, the less (exponent 16, Wiederhorn 1967): tensile-strength
-  EN 572-1, 6 GPa of Knoop: hardness
-  Saint-Gobain, physical properties of glass: compressive-strength
+  AGC, data sheet Planibel 01/2023 (EN 572-1): density, heat-capacity, expansion
+  AGC, data sheet Planibel 01/2023 (EN 572-1), falling where it softens (a guess): stiffness
+  AGC, data sheet Planibel 01/2023 (EN 572-1), characteristic when bent; longer or shorter loads a guess: tensile-strength
+  Pilkington ATS-129 (2025): poisson-ratio, emissivity, refraction
+  National Glass Association FM05-12 (2023), 0.9 to 1.0: conductivity
+  National Glass Association FM05-12 (2023), 470 to 605 kg/mm2 of Knoop: hardness
+  TU Freiberg, Konietzky, Useful numbers for geotechnical engineers 2022: compressive-strength
   en.wikipedia.org/wiki/Fracture_toughness, 0.7 to 0.8: toughness
-  EN 410: refraction
-  EN 673, 0.837: emissivity
   engineeringtoolbox.com/friction-coefficients-d_778.html, glass on glass: friction, friction-at-rest
-  "guess: strain point 520, softens under its own weight at 720": softening-point
-  "guess: worked at 1000 C, no real melting point": melting-point
+  AGC, data sheet Planibel 01/2023 (EN 572-1), worked there, no real melting point: melting-point
+  "guess: just above the annealing point of 548 C; under its own weight it sinks at 715 (Pilkington ATS-129)": softening-point
   guess: color

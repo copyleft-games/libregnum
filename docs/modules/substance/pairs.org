@@ -9,8 +9,14 @@
 Friction belongs to two materials, not to one. =lrg_substance_library_get_pair()= gives an =LrgSubstancePair=; keep it and ask it each frame.
 
 #+begin_src c
-LrgSubstancePair *pair = lrg_substance_library_get_pair (library, tyre, road);
-gdouble grip = lrg_substance_pair_get_friction (pair, 1.0, 278.0);     /* wet, at 5 C */
+static gdouble
+grip_in_the_rain (LrgSubstance *tyre,
+                  LrgSubstance *road)
+{
+	g_autoptr(LrgSubstancePair) pair = lrg_substance_library_get_pair (lrg_substance_library_get_default (), tyre, road);
+
+	return lrg_substance_pair_get_friction (pair, 1.0, 278.0);     /* wet, at 5 C */
+}
 #+end_src
 
 | What | Function | Without a file |

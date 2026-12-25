@@ -1,0 +1,29 @@
+type: material
+title: Alumina, 99.5 %, for armour
+class: ceramic
+density: 3984 kg/m3
+porosity: 0
+stiffness: { temperature: { 20 C: 416 GPa, 500 C: 390 GPa, 1000 C: 364 GPa, 1500 C: 338 GPa } }
+poisson-ratio: 0.231
+tensile-strength: { temperature: { 20 C: 267 MPa, 500 C: 267 MPa, 1000 C: 243 MPa, 1200 C: 140 MPa, 1400 C: 22 MPa, 1500 C: 13 MPa } }
+compressive-strength: { temperature: { 20 C: 3.0 GPa, 500 C: 1.6 GPa, 1000 C: 0.7 GPa, 1500 C: 0.28 GPa } }
+bending-strength: { temperature: { 20 C: 380 MPa, 500 C: 375 MPa, 1000 C: 345 MPa, 1200 C: 300 MPa, 1500 C: 130 MPa } }
+toughness: { temperature: { 20 C: 3.5 MPa m^1/2, 500 C: 3.0 MPa m^1/2, 1000 C: 2.7 MPa m^1/2, 1500 C: 2.5 MPa m^1/2 } }
+hardness: { temperature: { 20 C: 15 GPa, 500 C: 8.5 GPa, 1000 C: 4.6 GPa, 1500 C: 2.5 GPa } }
+friction: 0.4
+conductivity: { temperature: { 20 C: 33 W/(m K), 500 C: 11.4 W/(m K), 1000 C: 7.22 W/(m K), 1500 C: 6.23 W/(m K) } }
+heat-capacity: { temperature: { 20 C: 755 J/(kg K), 500 C: 1165 J/(kg K), 1000 C: 1255 J/(kg K), 1500 C: 1330 J/(kg K) } }
+expansion: { temperature: { 20 C: 4.6e-6 1/K, 500 C: 7.1e-6 1/K, 1000 C: 8.1e-6 1/K, 1500 C: 8.6e-6 1/K } }
+softening-point: 1400 C
+melting-point: 2050 C
+emissivity: 0.8
+resistivity: 1e12 ohm m
+color: "#f1efe9"
+dust-color: "#f4f3ef"
+sources:
+  NIST SRD 150, sintered alumina (Munro 1997): density, stiffness, poisson-ratio, tensile-strength, compressive-strength, bending-strength, toughness, hardness, friction, conductivity, heat-capacity, expansion, melting-point
+  NIST SRD 150, tensile strength down to 22 MPa: softening-point
+  Morgan AL995 data sheet, more than 1e14 ohm cm: resistivity
+  Morgan AL995 data sheet, fully dense: porosity
+  engineeringtoolbox.com/emissivity-coefficients-d_447.html, flame sprayed: emissivity
+  guess: color, dust-color

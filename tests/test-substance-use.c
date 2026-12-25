@@ -235,6 +235,7 @@ test_panel (EditorAppFixture *f,
 	LrgDockArea             *dock = lrg_editor_app_get_dock (f->app);
 	LrgDockPanel            *panel = lrg_dock_area_get_panel (dock, LRG_EDITOR_MATERIALS_PANEL_ID);
 	LrgEditorMaterialsPanel *materials;
+	g_autoptr(LrgEditorMaterialsPanel) fresh = NULL;
 	LrgTable                *values;
 	g_autoptr(GError)        error = NULL;
 	g_autofree gchar        *path = NULL;
@@ -243,6 +244,9 @@ test_panel (EditorAppFixture *f,
 	g_assert_nonnull (panel);
 	lrg_dock_area_present_panel (dock, panel);
 	efx_frames (f, 3);
+	/* another one beside it, which has read nothing yet */
+	fresh = lrg_editor_materials_panel_new (f->app);
+	g_assert_null (lrg_editor_materials_panel_get_selected (fresh));
 	materials = LRG_EDITOR_MATERIALS_PANEL (lrg_dock_panel_get_child (panel));
 	values = LRG_TABLE (efx_find (f, "materials-values"));
 	all = lrg_editor_materials_panel_set_search (materials, NULL);

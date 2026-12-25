@@ -1,0 +1,32 @@
+type: material
+title: Plaster, gypsum, on a wall
+class: stone
+density: 1200 kg/m3
+porosity: 0.48
+stiffness: 4 GPa
+tensile-strength: { value: 1 MPa, wetness: { 0: 1, 0.05: 0.5, 0.3: 0.3 } }
+compressive-strength: { value: 6 MPa, wetness: { 0: 1, 0.05: 0.5, 0.3: 0.3 } }
+toughness: 0.15 MPa m^1/2
+conductivity: 0.45 W/(m K)
+heat-capacity: 1000 J/(kg K)
+expansion: 17e-6 1/K
+softening-point: 150 C
+melts-into: none
+emissivity: 0.91
+water-capacity: 0.40
+water-uptake: 0.2 kg/(m2 s^1/2)
+sound-absorption: { frequency: { 125 Hz: 0.013, 250 Hz: 0.015, 500 Hz: 0.02, 1000 Hz: 0.03, 2000 Hz: 0.04, 4000 Hz: 0.05 } }
+color: "#ece8df"
+dust-color: "#f4f2ec"
+chunk-size: 0.05 m
+sources:
+  engineeringtoolbox.com/thermal-conductivity-d_429.html, between light 0.2 and with sand 0.71: conductivity
+  engineeringtoolbox.com/specific-heat-solids-d_154.html, light: heat-capacity
+  engineeringtoolbox.com/linear-expansion-coefficients-d_95.html: expansion
+  engineeringtoolbox.com/emissivity-coefficients-d_447.html, rough: emissivity
+  sengpielaudio.com/calculator-RT60Coeff.htm, smooth on brick: sound-absorption
+  "guess: pores left when solid gypsum weighs 2300 kg/m3, full of water": porosity, water-capacity
+  "guess: weak when wet, as gypsum board loses 70 to 80 % (PMC7288319)": tensile-strength, compressive-strength
+  "guess: gypsum loses its water between 100 and 150 C": softening-point
+  "guess: drinks like brick": water-uptake
+  guess: density, stiffness, toughness, melts-into, color, dust-color, chunk-size

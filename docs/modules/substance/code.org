@@ -11,12 +11,16 @@
 :CUSTOM_ID: substance-ask
 :END:
 #+begin_src c
-LrgSubstanceLibrary *library = lrg_substance_library_get_default ();
-LrgSubstance        *oak = lrg_substance_library_get (library, "oak", &error);     /* keep it */
-guint                strength = lrg_substance_property_find ("tensile-strength");  /* and that */
+static gdouble
+hot_and_wet (void)
+{
+	LrgSubstanceLibrary *library = lrg_substance_library_get_default ();
+	LrgSubstance        *oak = lrg_substance_library_get (library, "oak", NULL);        /* keep it */
+	guint                strength = lrg_substance_property_find ("tensile-strength");  /* and that */
+	gdouble              dry = lrg_substance_get (oak, strength);
 
-gdouble dry = lrg_substance_get (oak, strength);
-gdouble hot_and_wet = lrg_substance_get_at (oak, strength, 373.15, 0.18, NAN);
+	return lrg_substance_get_at (oak, strength, 373.15, 0.18, LRG_SUBSTANCE_USUAL_RATE) / dry;
+}
 #+end_src
 
 =lrg_substance_get()= is a look into a table: no lock, no allocation, from any thread, also while its file is read again. What is not known is =NAN=. The state of a thing (wet, hot, worn) is not in the material: it is what you ask with. =lrg_substance_ask()= does the same by name and has the shape of an =LrgSubstanceAskFunc=, which modules take.
@@ -60,12 +64,16 @@ gdouble hot_and_wet = lrg_substance_get_at (oak, strength, 373.15, 0.18, NAN);
 A name in a file is enough. Say what it is when files should be checked against it and when materials without it should have a value too:
 
 #+begin_src c
-LrgSubstanceProperty *magic = lrg_substance_property_new ("magic", "J/kg", "how much magic is in it");
+static guint
+register_magic (GError **error)
+{
+	g_autoptr(LrgSubstanceProperty) magic = lrg_substance_property_new ("magic", "J/kg", "how much magic is in it");
 
-magic->minimum = 0.0;
-magic->fallback = 0.0;
-magic->rule = g_strdup ("1e6 / density");      /* light things have more */
-lrg_substance_property_register (magic, &error);
+	magic->minimum = 0.0;
+	magic->fallback = 0.0;
+	magic->rule = g_strdup ("1e6 / density");      /* light things have more */
+	return lrg_substance_property_register (magic, error);
+}
 #+end_src
 
 The same from Python, through GObject introspection:
@@ -83,9 +91,16 @@ Files that were read before learn of it by themselves. The engine registers its 
 :CUSTOM_ID: substance-change
 :END:
 #+begin_src c
-lrg_substance_set (oak, "density", "800 kg/m3", "weighed", &error);      /* for everybody, now */
-lrg_substance_save (oak, "materials/oak.material.yaml", &error);
-lrg_substance_library_make_like (library, "my-oak", "oak", "materials", &error);
+static gboolean
+heavier (LrgSubstanceLibrary *library,
+         LrgSubstance        *oak)
+{
+	g_autofree gchar *path = lrg_substance_library_make_like (library, "my-oak", "oak", "materials", NULL);
+
+	/* for everybody, now; and into a file */
+	return path != NULL && lrg_substance_set (oak, "density", "800 kg/m3", "weighed", NULL) &&
+	       lrg_substance_save (oak, "materials/oak.material.yaml", NULL);
+}
 #+end_src
 
 =lrg_substance_new_from_data()= makes one without a file, =lrg_substance_to_data()= gives the text of one. What =lrg_substance_set()= changed holds until the file itself changes; materials based on it go by its file.

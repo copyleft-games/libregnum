@@ -1,0 +1,33 @@
+type: material
+title: Epoxy resin, cast
+class: plastic
+density: 1200 kg/m3
+stiffness: 2.5 GPa
+poisson-ratio: 0.38
+tensile-strength: 55 MPa
+strain-at-break: 0.045
+toughness: 0.7 MPa m^1/2
+conductivity: 0.19 W/(m K)
+heat-capacity: 1700 J/(kg K)
+expansion: 55e-6 1/K
+softening-point: 100 C
+melting-point: 427 C
+ignition-point: 427 C
+burning-heat: 20.4 MJ/kg
+char-share: 0.04
+water-angle: 76 degrees
+color: "#d9c88e"
+sources:
+  Lyon and Janssens, Polymer Flammability, DOT/FAA/AR-05/14, table A-3, EP: density, conductivity, heat-capacity
+  engineeringtoolbox.com/young-modulus-d_417.html, 2 to 3: stiffness
+  engineeringtoolbox.com/young-modulus-d_417.html, 26 to 85: tensile-strength
+  engineeringtoolbox.com/physical-properties-thermoplastics-d_808.html: strain-at-break
+  engineeringtoolbox.com/linear-expansion-coefficients-d_95.html, 45 to 65: expansion
+  Lyon and Janssens, Polymer Flammability, DOT/FAA/AR-05/14, table A-1, epoxy: ignition-point
+  Lyon and Janssens, Polymer Flammability, DOT/FAA/AR-05/14, table A-5, EP, as it burns in a flame: burning-heat
+  Lyon and Janssens, Polymer Flammability, DOT/FAA/AR-05/14, table A-2, EP: char-share
+  accudynetest.com/polytable_03.html, epoxies: water-angle
+  "guess: without rubber in it": toughness
+  "guess: 60 C when hardened in a room, 150 C and more in an oven": softening-point
+  "guess: it never melts; here it falls apart (Lyon and Janssens table A-1)": melting-point
+  guess: poisson-ratio, color

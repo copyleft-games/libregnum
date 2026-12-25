@@ -140,8 +140,8 @@ lrg_substance_make_fire_profile (LrgSubstance *self)
 		out->ignition_temperature = CLAMP (ignition, 0.0, 5000.0);
 		out->flammability = CLAMP (1.0 - (ignition - LRG_SUBSTANCE_USUAL_TEMPERATURE) / 1400.0, 0.05, 1.0);
 		out->fuel_density = density * heat * (1.0 - ask (self, "char-share", 0.0)) / 100.0;
-		/* by how fast the fire eats into it, wood's 1 mm a minute as 0.05 */
-		out->burn_rate = CLAMP (0.05 * ask (self, "burning-rate", 0.011) / density / 1.8e-5, 0.001, 10.0);
+		/* by how fast the fire eats into it, softwood's 0.65 mm a minute as 0.05 */
+		out->burn_rate = CLAMP (0.05 * ask (self, "burning-rate", 0.0065) / density / 1.1e-5, 0.001, 10.0);
 		out->heat_release = 0.3;
 		/* from cell to cell the flames carry it, not the solid */
 		out->conductivity += 1.2 * out->flammability;

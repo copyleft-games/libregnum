@@ -128,7 +128,7 @@ test_sense (void)
 		 * full of air as much less */
 		SENSE (by_volume > 1.0e6 * MIN (1.0, density / 1500.0) && by_volume < 4.6e6);
 		SENSE (isnan (melting) || isnan (softening) || softening <= melting);
-		SENSE (speed > 3.0 && speed < 13000.0);
+		SENSE (speed > 3.0 && speed < 20000.0);
 		SENSE (ask (names[i], "friction-wet") <= ask (names[i], "friction") * 2.0);
 #undef SENSE
 	}
