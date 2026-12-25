@@ -92,6 +92,21 @@ void lrg_strap_set_pace (LrgStrap *self,
                          gdouble   sawing);
 
 /**
+ * lrg_strap_set_creaks:
+ * @self: an #LrgStrap
+ * @share: of what it pulls with; 0: it is quiet
+ *
+ * A strap sticks in what it is threaded through, until its pull has changed by so
+ * much, and then slips on with a knock.  Many of those one after the other are a
+ * creak.  It is only heard: what the strap does is the same.  0 at first.
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_strap_set_creaks (LrgStrap *self,
+                           gdouble   share);
+
+/**
  * LRG_STRAP_MOST_BENDS:
  *
  * The most places at which one strap goes round something.

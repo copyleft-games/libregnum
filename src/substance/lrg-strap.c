@@ -44,6 +44,7 @@ typedef struct
 	gdouble    base;                /* N when it began to be heard */
 	gboolean   begun;
 	gdouble    slap;                /* N that is dying away */
+	gdouble    stuck;               /* N it had when it slipped last; 0: not known */
 	gdouble    normal[3];           /* of the plate; 0: not known */
 } Ear;
 
@@ -63,6 +64,7 @@ struct _LrgStrap
 	gdouble    shake_high;
 	Box        boxes[BOXES];
 	guint      n;                   /* segments */
+	gdouble    creaks;              /* share of its pull it sticks by */
 	gdouble    pace[3];             /* damping, ageing, sawing: times those of nature */
 	gdouble    edge_radius;
 	gdouble    edge_hardness;       /* Pa; 0: soft, it saws nothing */
@@ -214,6 +216,14 @@ lrg_strap_set_pace (LrgStrap *self,
 	self->pace[1] = make_within (ageing, 0.0, 1e12);
 	self->pace[2] = make_within (sawing, 0.0, 1e12);
 	work_out (self);
+}
+
+void
+lrg_strap_set_creaks (LrgStrap *self,
+                      gdouble   share)
+{
+	g_return_if_fail (LRG_IS_STRAP (self));
+	self->creaks = make_within (share, 0.0, 10.0);
 }
 
 void
@@ -985,6 +995,16 @@ hear (LrgStrap *self,
 	}
 	/* a slap lasts for about half a millisecond */
 	ear->slap *= exp (-seconds / 0.0005);
+	if (self->creaks > 0.0 && !self->snapped)
+	{
+		if (ear->stuck == 0.0)
+			ear->stuck = force;
+		if (fabs (force - ear->stuck) > self->creaks * fabs (ear->stuck) + 0.01)
+		{
+			ear->slap += force - ear->stuck;
+			ear->stuck = force;
+		}
+	}
 	force += ear->slap - ear->base;
 	while (over + seconds >= sample)
 	{

@@ -229,6 +229,7 @@ struct _LrgStrapComponent
 	gboolean      sounds;
 	gfloat        panel_size;
 	gfloat        panel_thickness;
+	gfloat        turn;                 /* radians, about its line; only seen */
 	gchar        *panel;
 
 	MakeBodies    bodies;
@@ -268,6 +269,7 @@ enum
 	PROP_TO_Z,
 	PROP_WIDTH,
 	PROP_THICKNESS,
+	PROP_TURN,
 	PROP_STIFFNESS_SHARE,
 	PROP_STRENGTH_SHARE,
 	PROP_MASS_SHARE,
@@ -434,6 +436,7 @@ make_strap (LrgStrapComponent *self,
 	lrg_strap_set_make (self->strap, stiffness, self->make[1] * self->power.factor, self->make[2]);
 	lrg_strap_set_pace (self->strap, lrg_substance_part_get_setting (thing, "straps", "damping"), lrg_substance_part_get_setting (thing, "straps", "ageing"),
 	                    lrg_substance_part_get_setting (thing, "straps", "sawing"));
+	lrg_strap_set_creaks (self->strap, lrg_substance_part_get_setting (thing, "straps", "creaks"));
 	self->loudness = lrg_substance_part_get_setting (thing, "straps", "loudness");
 	if (length <= 0.0)
 	{
@@ -850,6 +853,7 @@ static const LrgPhysicsClientClass client_class = {
 /* A band, or a round bar, along points in the space of the entity. */
 static void
 add_band (LrgMeshData *mesh,
+          GArray      *uvs,            /* across, and along: both in widths */
           gfloat       (*p)[3],
           guint        n,
           gfloat       width,
@@ -860,6 +864,7 @@ add_band (LrgMeshData *mesh,
 {
 	const guint round = width == thickness ? 8u : 4u;
 	gfloat      side[3] = { flat[0], flat[1], flat[2] };
+	gfloat      gone = 0.0f;
 	guint       i;
 	guint       j;
 	guint       k;
@@ -899,6 +904,8 @@ add_band (LrgMeshData *mesh,
 		up[0] = way[1] * side[2] - way[2] * side[1];
 		up[1] = way[2] * side[0] - way[0] * side[2];
 		up[2] = way[0] * side[1] - way[1] * side[0];
+		if (i > 0)
+			gone += sqrtf ((p[i][0] - p[i - 1u][0]) * (p[i][0] - p[i - 1u][0]) + (p[i][1] - p[i - 1u][1]) * (p[i][1] - p[i - 1u][1]) + (p[i][2] - p[i - 1u][2]) * (p[i][2] - p[i - 1u][2]));
 		for (j = 0; j < round * 2u; j++)
 		{
 			/* every corner twice, for edges that are sharp */
@@ -907,7 +914,9 @@ add_band (LrgMeshData *mesh,
 			const gfloat x = round == 4u ? (cosf (turn) > 0.0f ? 0.5f : -0.5f) * width * part : 0.5f * width * part * cosf (turn);
 			const gfloat y = round == 4u ? (sinf (turn) > 0.0f ? 0.5f : -0.5f) * thickness : 0.5f * thickness * part * sinf (turn);
 			const guint  vertex = lrg_mesh_data_add_vertex (mesh, p[i][0] + x * side[0] + y * up[0], p[i][1] + x * side[1] + y * up[1], p[i][2] + x * side[2] + y * up[2]);
+			const gfloat uv[2] = { round == 4u ? x / width + 0.5f : (gfloat) ((j + 1u) / 2u) / (gfloat) round, gone / MAX (width, 1e-5f) };
 
+			g_array_append_vals (uvs, uv, 2);
 			if (i > 0 && j % 2u == 1u)
 				lrg_mesh_data_add_quad (mesh, vertex - 2u * round - 1u, vertex - 2u * round, vertex, vertex - 1u);
 		}
@@ -918,6 +927,7 @@ add_band (LrgMeshData *mesh,
 static void
 add_threads (LrgStrapComponent *self,
              LrgMeshData       *mesh,
+             GArray            *uvs,
              const gfloat      *at,
              const gfloat      *way,
              const gfloat      *flat,
@@ -945,7 +955,7 @@ add_threads (LrgStrapComponent *self,
 			for (k = 0; k < 3; k++)
 				p[j][k] = at[k] + off * flat[k] + length * s * (way[k] + aside * s * flat[k] + 0.5f * s * s * down[k] + out * s * (way[(k + 1u) % 3u] * flat[(k + 2u) % 3u] - way[(k + 2u) % 3u] * flat[(k + 1u) % 3u]));
 		}
-		add_band (mesh, p, 4, 0.03f * self->width, 0.03f * self->width, 1.0f, 0.5f, flat);
+		add_band (mesh, uvs, p, 4, 0.03f * self->width, 0.03f * self->width, 1.0f, 0.5f, flat);
 	}
 }
 
@@ -957,6 +967,7 @@ lrg_strap_component_late_update (LrgComponent *component,
 	LrgEntity3D       *entity = lrg_component_get_entity (component);
 	LrgComponent      *renderer = entity != NULL ? lrg_entity3d_get_component (entity, LRG_TYPE_MESH_RENDERER_COMPONENT) : NULL;
 	LrgMeshData       *mesh;
+	g_autoptr(GArray)  uvs = NULL;
 	gfloat             p[129][3];
 	gfloat             flat[3];
 	gfloat             down[3];
@@ -1007,14 +1018,26 @@ lrg_strap_component_late_update (LrgComponent *component,
 	length = sqrtf (flat[0] * flat[0] + flat[1] * flat[1] + flat[2] * flat[2]);
 	for (k = 0; k < 3; k++)
 		flat[k] = length > 1e-5f ? flat[k] / length : (k == 0 ? 1.0f : 0.0f);
+	if (self->turn != 0.0f)
+	{
+		gfloat other[3];
+
+		length = MAX (sqrtf (way[0] * way[0] + way[1] * way[1] + way[2] * way[2]), 1e-9f);
+		other[0] = (way[1] * flat[2] - way[2] * flat[1]) / length;
+		other[1] = (way[2] * flat[0] - way[0] * flat[2]) / length;
+		other[2] = (way[0] * flat[1] - way[1] * flat[0]) / length;
+		for (k = 0; k < 3; k++)
+			flat[k] = flat[k] * cosf (self->turn) + other[k] * sinf (self->turn);
+	}
 	mesh = lrg_mesh_data_new ();
+	uvs = g_array_new (FALSE, FALSE, sizeof (gfloat));
 	whole = (gfloat) lrg_strap_get_whole (self->strap);
 	if (self->snapped)
 	{
 		if (cut > 0)
-			add_band (mesh, p, cut + 1u, self->width, self->thickness, 1.0f, 1.0f, flat);
+			add_band (mesh, uvs, p, cut + 1u, self->width, self->thickness, 1.0f, 1.0f, flat);
 		if (cut + 2u < n)
-			add_band (mesh, p + cut + 1u, n - cut - 1u, self->width, self->thickness, 1.0f, 1.0f, flat);
+			add_band (mesh, uvs, p + cut + 1u, n - cut - 1u, self->width, self->thickness, 1.0f, 1.0f, flat);
 		for (i = 0; i < 2; i++)
 		{
 			const guint at = i == 0 ? cut : cut + 1u;
@@ -1029,11 +1052,11 @@ lrg_strap_component_late_update (LrgComponent *component,
 			for (k = 0; k < 3; k++)
 				way[k] /= MAX (sqrtf (length), 1e-6f);
 			if (length > 0.0f)
-				add_threads (self, mesh, p[at], way, flat, down, 1.0f, 11u + i);
+				add_threads (self, mesh, uvs, p[at], way, flat, down, 1.0f, 11u + i);
 		}
 	}
 	else if (whole >= 0.999f)
-		add_band (mesh, p, n, self->width, self->thickness, 1.0f, 1.0f, flat);
+		add_band (mesh, uvs, p, n, self->width, self->thickness, 1.0f, 1.0f, flat);
 	else
 	{
 		/* the middle of the weak segment is narrower, with loose threads */
@@ -1046,18 +1069,19 @@ lrg_strap_component_late_update (LrgComponent *component,
 			waist[2][k] = p[cut + 1u][k];
 			way[k] = p[cut + 1u][k] - p[cut][k];
 		}
-		add_band (mesh, p, cut + 1u, self->width, self->thickness, 1.0f, 1.0f, flat);
-		add_band (mesh, waist, 2, self->width, self->thickness, 1.0f, whole, flat);
-		add_band (mesh, waist + 1, 2, self->width, self->thickness, whole, 1.0f, flat);
-		add_band (mesh, p + cut + 1u, n - cut - 1u, self->width, self->thickness, 1.0f, 1.0f, flat);
+		add_band (mesh, uvs, p, cut + 1u, self->width, self->thickness, 1.0f, 1.0f, flat);
+		add_band (mesh, uvs, waist, 2, self->width, self->thickness, 1.0f, whole, flat);
+		add_band (mesh, uvs, waist + 1, 2, self->width, self->thickness, whole, 1.0f, flat);
+		add_band (mesh, uvs, p + cut + 1u, n - cut - 1u, self->width, self->thickness, 1.0f, 1.0f, flat);
 		length = MAX (sqrtf (way[0] * way[0] + way[1] * way[1] + way[2] * way[2]), 1e-6f);
 		for (i = 0; i < 2; i++)
 		{
 			for (k = 0; k < 3; k++)
 				way[k] = (p[cut + 1u][k] - p[cut][k]) / length * (i == 0 ? 0.6f : -0.6f);
-			add_threads (self, mesh, waist[1], way, flat, down, 1.0f - whole, 11u + i);
+			add_threads (self, mesh, uvs, waist[1], way, flat, down, 1.0f - whole, 11u + i);
 		}
 	}
+	(void) lrg_mesh_data_set_uvs (mesh, (const gfloat *) (gpointer) uvs->data, uvs->len);
 	lrg_mesh_renderer_component_set_mesh_data (LRG_MESH_RENDERER_COMPONENT (renderer), mesh);
 	lrg_mesh_data_free (mesh);
 }
@@ -1187,6 +1211,7 @@ lrg_strap_component_get_property (GObject    *object,
 	case PROP_TO_Z: g_value_set_float (value, self->to[2]); break;
 	case PROP_WIDTH: g_value_set_float (value, self->width); break;
 	case PROP_THICKNESS: g_value_set_float (value, self->thickness); break;
+	case PROP_TURN: g_value_set_float (value, self->turn * 180.0f / (gfloat) G_PI); break;
 	case PROP_STIFFNESS_SHARE: g_value_set_float (value, self->make[0]); break;
 	case PROP_STRENGTH_SHARE: g_value_set_float (value, self->make[1]); break;
 	case PROP_MASS_SHARE: g_value_set_float (value, self->make[2]); break;
@@ -1234,6 +1259,7 @@ lrg_strap_component_set_property (GObject      *object,
 	case PROP_TO_Z: self->to[2] = g_value_get_float (value); break;
 	case PROP_WIDTH: self->width = g_value_get_float (value); break;
 	case PROP_THICKNESS: self->thickness = g_value_get_float (value); break;
+	case PROP_TURN: self->turn = g_value_get_float (value) * (gfloat) G_PI / 180.0f; self->drawn = FALSE; break;
 	case PROP_STIFFNESS_SHARE: self->make[0] = g_value_get_float (value); break;
 	case PROP_STRENGTH_SHARE: self->make[1] = g_value_get_float (value); break;
 	case PROP_MASS_SHARE: self->make[2] = g_value_get_float (value); break;
@@ -1407,6 +1433,16 @@ lrg_strap_component_class_init (LrgStrapComponentClass *klass)
 	 * Since: 0.36
 	 */
 	properties[PROP_THICKNESS] = g_param_spec_float ("thickness", NULL, "Metres", 0.0001f, 10.0f, 0.0025f, flags);
+
+	/**
+	 * LrgStrapComponent:turn:
+	 *
+	 * How far its flat side is turned about its own line, in degrees; at 0 it lies
+	 * flat.  Only the looks change.
+	 *
+	 * Since: 0.36
+	 */
+	properties[PROP_TURN] = g_param_spec_float ("turn", NULL, "Degrees about its line", -180.0f, 180.0f, 0.0f, flags);
 
 	/**
 	 * LrgStrapComponent:stiffness-share:

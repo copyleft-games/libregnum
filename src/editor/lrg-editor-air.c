@@ -771,6 +771,7 @@ static const EditorAirField fields[] = {
 	{ "strap3d", "material", "Material (empty: polyester)", "Strap", SUBSTANCES },
 	{ "strap3d", "width", "Width (m)", "Strap", "range:0.000001,10,0.005" },
 	{ "strap3d", "thickness", "Thickness (m; as wide: round)", "Strap", "range:0.000001,10,0.0005" },
+	{ "strap3d", "turn", "Turned about its line (degrees)", "Strap", "range:-180,180,5" },
 	{ "strap3d", "stiffness-share", "Stiffness by that of its threads", "Strap", "range:0.000001,10,0.05" },
 	{ "strap3d", "strength-share", "Strength by that of its threads", "Strap", "range:0.000001,10,0.05" },
 	{ "strap3d", "mass-share", "Mass by that of its threads", "Strap", "range:0.000001,10,0.05" },

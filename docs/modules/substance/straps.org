@@ -60,10 +60,13 @@ main (void)
 | =length=, =preload= | 0, 0 | 0: wound in until it pulls with the preload |
 | =frayed=, =frayed-at= | 0, 0.5 | share of its strands, place |
 | =shaking=, =shaking-low=, =shaking-high= | 0, 20, 90 | an engine under the deck, m/s^2 and Hz |
+| =turn= | 0 | degrees its flat side is turned about its line, for the eye only |
 | =lively= | yes | no: it only pulls, for those far away |
 | =collides= | yes | lies on the box colliders of its two bodies |
 | =sounds=, =panel-size=, =panel-thickness=, =panel-material= | | the wall it is heard by; size 0: the face of its box |
 | =tension=, =whole= | | to be read |
+
+It hums with its note, which rises with its load, where something shakes it or strikes it; and it creaks: it sticks in its buckle until its pull has changed by a hundredth (setting =creaks=, a guess; =lrg_strap_set_creaks()=) and slips on with a knock. Its mesh has texture coordinates, in widths across and along, for a woven look.
 
 Signal: =snapped=. It is saved. =examples/making --scene straps= is a crate of two tonnes on four of them.
 

@@ -36,6 +36,7 @@ _lrg_make_know_parts (void)
 		{ "straps", "damping", "1", 1.0, "how fast their swinging dies away" },
 		{ "straps", "ageing", "1", 1.0, "how fast loads that stay wear them out" },
 		{ "straps", "sawing", "1", 1.0, "how fast an edge saws through them" },
+		{ "straps", "creaks", "1", 0.01, "by what share its pull changes before it slips in its buckle; 0: no creaking" },
 		{ "straps", "loudness", "1", 1.0, "how loud they hum, creak and snap" },
 		{ "change", "warms-air", "1", 1.0, "share of its heat, steam and gas that goes into the air of the level" },
 		{ "loose", "angle", "1", 1.0, "how steep it stands, by what its material says" },

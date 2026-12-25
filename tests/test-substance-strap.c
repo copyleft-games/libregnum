@@ -514,6 +514,61 @@ test_extremes (void)
 	}
 }
 
+/* Drawn tight, it creaks: a knock each time its pull has grown by a hundredth.  What
+ * it does is the same. */
+static gdouble
+draw_tight (gdouble  creaks,
+            gdouble *tension)
+{
+	g_autoptr(LrgStrap) strap = make_strap ();
+	g_autoptr(LrgStuff) steel = test_stuff ("steel", NULL);
+	LrgSoundingPlate    plate;
+	gdouble             sum = 0.0;
+	guint               i;
+
+	lrg_sounding_plate_init (&plate, steel, 1.2, 0.8, 0.004);
+	lrg_strap_set_creaks (strap, creaks);
+	lrg_strap_set_gravity (strap, weightless);
+	lrg_strap_set_plate (strap, 1, &plate);
+	for (i = 0; i <= 120; i++)
+	{
+		LrgAirPulse *sound;
+
+		set_span (strap, 2.004 + 0.036 * i / 120.0);
+		g_assert_false (lrg_strap_step (strap, 1.0 / 60.0));
+		sound = lrg_strap_make_sound (strap, 1, i / 60.0);
+		if (sound != NULL && i >= 30)
+		{
+			const gfloat *s;
+			guint         n;
+			guint         j;
+
+			s = lrg_air_pulse_get_samples (sound, &n);
+			/* what is above the slow pull: from sample to sample */
+			for (j = 1; j < n; j++)
+				sum += (s[j] - s[j - 1u]) * (s[j] - s[j - 1u]);
+		}
+		g_clear_pointer (&sound, lrg_air_pulse_unref);
+	}
+	*tension = lrg_strap_get_tension (strap);
+	return sum;
+}
+
+static void
+test_creaks (void)
+{
+	gdouble       tension[3];
+	const gdouble quiet = draw_tight (0.0, &tension[0]);
+	const gdouble loud = draw_tight (0.02, &tension[1]);
+	const gdouble odd = draw_tight (NAN, &tension[2]);
+
+	g_test_message ("drawn tight: %g without creaking, %g with it", quiet, loud);
+	g_assert_cmpfloat (tension[0], ==, tension[1]);
+	g_assert_cmpfloat (tension[0], ==, tension[2]);
+	g_assert_cmpfloat (loud, >, 10.0 * quiet);
+	g_assert_cmpfloat (odd, ==, quiet);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -522,6 +577,7 @@ main (int   argc,
 	g_test_add_func ("/substance/strap/pull", test_pull);
 	g_test_add_func ("/substance/strap/rest", test_rest);
 	g_test_add_func ("/substance/strap/note", test_note);
+	g_test_add_func ("/substance/strap/creaks", test_creaks);
 	g_test_add_func ("/substance/strap/strength", test_strength);
 	g_test_add_func ("/substance/strap/bundle", test_bundle);
 	g_test_add_func ("/substance/strap/snap", test_snap);

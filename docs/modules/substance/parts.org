@@ -69,7 +69,7 @@ The factor of =joints= and =straps= is how strong they are, that of =change= how
 | | =shrinks= (0.75) | share of its pull a nail loses when the wood was wet and is dry again |
 | | =bearing= (0.082), =bending= (0.3), =splitting= (14) | the constants of Eurocode 5, 8.15, 8.14 and 8.4 |
 | | =loudness= | |
-| =straps= | =stretch=, =damping=, =ageing=, =sawing=, =loudness= | |
+| =straps= | =stretch=, =damping=, =ageing=, =sawing=, =creaks=, =loudness= | |
 | =change= | =warms-air= | share of its steam, gas and heat that goes into the air |
 | =loose= | =angle=, =bearing= | how steep it stands, how hard it is to press in |
 
