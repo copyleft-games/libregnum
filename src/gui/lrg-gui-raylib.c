@@ -15,6 +15,7 @@
 #include <graylib.h>
 #include "lrg-gui-raylib-private.h"
 #include "../core/lrg-platform.h"
+#include "../graphics/lrg-gpu-thread-private.h"
 #include "../paint/lrg-paint-renderer.h"
 #include "../paint/lrg-paint-private.h"
 #include "../paint/lrg-paint-font.h"
@@ -100,6 +101,7 @@ typedef struct
 } LatchedKey;
 
 static GLFWwindow         *latch_window = NULL;
+static gconstpointer       latch_mark = NULL;     /* _lrg_gpu_window_context() of it */
 static GLFWmousebuttonfun  latch_chain = NULL;
 static GLFWkeyfun          latch_key_chain = NULL;
 static guint               latch_presses[LRG_GUI_MOUSE_BUTTON_COUNT];
@@ -151,13 +153,18 @@ latch_install (void)
 {
 	GLFWwindow *window;
 
-	if (latch_window != NULL || !IsWindowReady ())
+	if (!IsWindowReady ())
+		return;
+	/* a window that was closed took its callbacks along, and the next one
+	 * often has its address */
+	if (latch_window != NULL && latch_mark == _lrg_gpu_window_context ())
 		return;
 	window = glfwGetCurrentContext ();
 	if (window == NULL)
 		return;
 
 	latch_window = window;
+	latch_mark = _lrg_gpu_window_context ();
 	latch_chain = glfwSetMouseButtonCallback (window, latch_mouse_button);
 	latch_key_chain = glfwSetKeyCallback (window, latch_key);
 	memset (latch_presses, 0, sizeof latch_presses);
@@ -169,12 +176,13 @@ latch_uninstall (void)
 {
 	if (latch_window == NULL)
 		return;
-	if (IsWindowReady () && glfwGetCurrentContext () == latch_window)
+	if (IsWindowReady () && _lrg_gpu_window_context () == latch_mark)
 	{
 		glfwSetMouseButtonCallback (latch_window, latch_chain);
 		glfwSetKeyCallback (latch_window, latch_key_chain);
 	}
 	latch_window = NULL;
+	latch_mark = NULL;
 	latch_chain = NULL;
 	latch_key_chain = NULL;
 	latch_n_keys = 0;
