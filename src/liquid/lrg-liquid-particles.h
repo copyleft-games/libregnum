@@ -457,7 +457,8 @@ guint lrg_liquid_particles_add_ball (LrgLiquidParticles *self,
  * @velocity: (array fixed-size=3): m/s
  * @radius: of the mouth
  *
- * A tap, a hose, the lip of a jug.  It gives pi radius2 speed m3/s.
+ * A tap, a hose, the lip of a jug.  It gives pi radius2 speed m3/s, until the
+ * box is full to the last cell with all its sides closed.
  *
  * Returns: the number of the jet
  *
