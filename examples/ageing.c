@@ -515,7 +515,7 @@ stage_end (Stage *stage)
  * Fifty years at the sea
  * ========================================================================== */
 
-#define PLATE     (0.003)      /* m of steel */
+#define PLATE     (0.0025)     /* m of steel */
 #define BEAM      (0.0365)       /* and of the plank of oak */
 #define PLANK     (1.5)
 #define PLANK_Z   (0.20)
@@ -1112,7 +1112,7 @@ run_years (Stage *stage)
 		DrawRectangle (0, HEIGHT - 116, WIDTH, 116, (Color) { 0, 0, 0, 120 });
 		g_snprintf (a, sizeof a, "%.*f years at the sea", years < 3.0 ? 1 : 0, years);
 		say (a, 24, 18, 32);
-		g_snprintf (a, sizeof a, "%.2f mm of 3.00 left", 1e3 * lrg_ageing_get_thickness (shore.plate));
+		g_snprintf (a, sizeof a, "%.2f mm of %.2f left", 1e3 * lrg_ageing_get_thickness (shore.plate), 1e3 * PLATE);
 		{
 			gdouble crust;
 
