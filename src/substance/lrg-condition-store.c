@@ -86,6 +86,7 @@ struct _LrgConditionStore
 	GHashTable        *memos;        /* id: Memo */
 	GPtrArray         *places;       /* LrgConditionHistory */
 	GArray            *traits;       /* LrgConditionTraits, each once */
+	GArray            *eyes;         /* gfloat, those of the last update */
 	GQueue             news;         /* News */
 	guint64            serial;
 	gsize              memory;
@@ -139,6 +140,7 @@ lrg_condition_store_finalize (GObject *object)
 	g_hash_table_unref (self->memos);
 	g_ptr_array_unref (self->places);
 	g_array_unref (self->traits);
+	g_array_unref (self->eyes);
 	g_queue_clear_full (&self->news, news_free);
 	g_clear_object (&self->kinds);
 	G_OBJECT_CLASS (lrg_condition_store_parent_class)->finalize (object);
@@ -159,6 +161,7 @@ lrg_condition_store_init (LrgConditionStore *self)
 	self->memos = g_hash_table_new_full (g_direct_hash, g_direct_equal, NULL, g_free);
 	self->places = g_ptr_array_new_with_free_func (g_object_unref);
 	self->traits = g_array_new (FALSE, FALSE, sizeof (LrgConditionTraits));
+	self->eyes = g_array_new (FALSE, FALSE, sizeof (gfloat));
 	g_queue_init (&self->news);
 	self->budget = 4u << 20;
 	self->spots_most = 65536;
@@ -960,6 +963,9 @@ lrg_condition_store_update (LrgConditionStore *self,
 	if (isfinite (time) && time > self->now)
 		self->now = MIN (time, 1e12);
 	self->spots = 0;
+	g_array_set_size (self->eyes, 0);
+	if (n_eyes > 0)
+		g_array_append_vals (self->eyes, eyes, (guint) (3 * n_eyes));
 
 	/* those awake, as many as there is time for; the next update begins with the rest */
 	n = MIN (self->awake->len, MAX (self->awake->len / 6, 128));
@@ -1040,14 +1046,17 @@ thing_to_change (LrgConditionStore *self,
 {
 	Thing       *thing = thing_of (self, id);
 	const Memo  *memo;
-	guint        most;
 	guint        fine;
+	guint        sees = 0;
 
 	if (thing == NULL)
 		return NULL;
-	most = thing->surface != NULL ? lrg_condition_surface_get_n_cells (thing->surface) : 1;
 	memo = memo_of (self, id);
-	fine = MIN (most, MAX (LRG_CONDITION_COARSE, memo != NULL ? MIN (memo->best, KEPT_SPOTS) : 1));
+	/* who stands before it sees where it lands */
+	if (self->eyes->len > 0)
+		sees = detail_seen (thing, (const gfloat *) (gconstpointer) self->eyes->data, self->eyes->len / 3, self->blur);
+	fine = MAX (LRG_CONDITION_COARSE, MAX (sees, memo != NULL ? MIN (memo->best, KEPT_SPOTS) : 1));
+	fine = thing->surface != NULL ? _lrg_condition_surface_detail (thing->surface, fine) : 1;
 	if (thing->awake == NULL)
 	{
 		thing_wake (self, thing, 1);
@@ -1070,6 +1079,7 @@ thing_to_change (LrgConditionStore *self,
 		}
 		lrg_condition_set_detail (thing->awake->condition, fine);
 	}
+	thing->awake->want = MAX (thing->awake->want, MIN (sees, fine));
 	thing->awake->touched = TRUE;
 	thing->awake->changed = self->now;
 	return thing;

@@ -1179,6 +1179,9 @@ test_store_looking_changes_nothing (void)
 	g_assert_null (lrg_condition_store_look (world.store, 99));
 	g_assert_cmpfloat (lrg_condition_store_happen (world.store, 99, WATER, at, 0.1, 0.012), ==, 0.0);
 
+	/* it lands as finely as he sees it, at once: not in blocks */
+	g_assert_cmpuint (lrg_condition_get_detail (lrg_condition_store_look (world.store, 5)), ==, 4096);
+	g_assert_cmpuint (lrg_condition_get_detail (lrg_condition_store_look (world.store, 6)), ==, 64);
 	for (i = 0; i < 60 * 20; i++)
 		lrg_condition_store_update (world.store, t += 1.0 / 60.0, eye, 3);
 	seen = lrg_condition_store_look (world.store, 5);
