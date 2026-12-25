@@ -132,7 +132,7 @@ _lrg_blood_look_color (const LrgBloodLook *look,
 {
 	static const gfloat fresh[3] = { 10.0f, 60.0f, 52.0f };
 	static const gfloat old[3] = { 14.0f, 36.0f, 60.0f };
-	static const gfloat deep_fresh[3] = { 0.070f, 0.0040f, 0.0045f };
+	static const gfloat deep_fresh[3] = { 0.056f, 0.0036f, 0.0032f };
 	static const gfloat deep_old[3] = { 0.030f, 0.0105f, 0.0060f };
 	/* what little light a thin layer throws back dark threads between it swallow */
 	const gfloat        pale = MIN (0.25f + (under[0] + under[1] + under[2]) / 0.9f, 1.0f);

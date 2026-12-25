@@ -550,6 +550,7 @@ runs the tests that have some.  Do not edit between the two marks.
 | Share that dew covers, 60 degrees | 1 - theta / 200, Zhao and Beysens 1995 | 0.7 | 0.642 | -0.058 | 0.08 | 1 |
 | Vapour that air of 20 degrees lacks at half of what it can hold | CRC handbook | 8.65 | 8.624 | -0.026 | 0.1 | g/m3 |
 | Time a drop of 1 ul needs to dry, half a ball | Maxwell 1877: rho r2 / 2 D dc | 1414 | 1402 | -13 | 1.1e+02 | s |
+| Film a level leaves on a wall that goes down 2 cm/s | Landau and Levich 1942 | 10.89 | 10.93 | +0.039 | 1 | um |
 
 ** Mixing
 :PROPERTIES:
@@ -945,6 +946,60 @@ runs the tests that have some.  Do not edit between the two marks.
 | From 5 cm | Zener 1941, integrated | 0.9937 | 0.9937 | +3.7e-05 | 0.012 |  |
 | A block of pine of 20 cm sinks into 20 cm of soft foam by | pressure by stiffness, x / (1 + x) | 7.066 | 7.071 | +0.0051 | 1.4 | mm |
 
+** Bullets
+:PROPERTIES:
+:CUSTOM_ID: checks-bullets
+:END:
+
+| What | Source | Expected | Measured | Error | Allowed | Unit |
+|-+-+-+-+-+-+-|
+| Limit of a pointed rod of 197 g, 20 mm, on 12 mm of Weldox 460 E | Børvik et al. 2002, measured | 290.6 | 292.2 | +1.6 | 15 | m/s |
+| Limit of the same rod with a flat nose | Børvik et al. 2001, measured | 184.5 | 186.8 | +2.3 | 10 | m/s |
+| Speed of rod and plug after 350 m/s | Recht and Ipson 1963 | 257.3 | 257.3 | +0 | 1 | m/s |
+| 9 mm at 370 m/s behind 2 mm of steel | J. Eng. Sust. Dev. 29 (2025), measured | 253 | 217 | -36 | 38 | m/s |
+| 9 mm at 390 m/s behind 1.2 mm of 2024-T3 | Hub et al. 2012, measured | 375 | 375.6 | +0.64 | 10 | m/s |
+| Limit of the same | Hub et al. 2012, worked out there | 95 | 83.52 | -11 | 15 | m/s |
+| The same at 159 m/s | Hub et al. 2012, measured | 117 | 133.4 | +16 | 20 | m/s |
+| The same at 101 m/s | Hub et al. 2012, measured | 40 | 56 | +16 | 25 | m/s |
+| Mild steel that stops .308 ball at 838 m/s | UFC 4-023-07, table 5-3: 14 mm | 14 | 15.94 | +1.9 | 2.5 | mm |
+| 9 mm at 312 m/s into spruce | cross-laminated panels, 120 to 160 mm, BioResources | 140 | 140.2 | +0.24 | 20 | mm |
+| .308 at 828 m/s into spruce | 387 ± 45 mm, BioResources | 387 | 397.4 | +10 | 45 | mm |
+| .223 at 971 m/s into spruce | 317 ± 59 mm, BioResources | 317 | 242.9 | -74 | 85 | mm |
+| 100 kg of steel, 20 cm across, at 100 m/s into 1 m of concrete | NDRC | 164 | 164 | +0 | 1 | mm |
+| 7.62 mm AP at 520 m/s behind 11.4 mm of glass | Osnes et al. 2021, laminated, measured | 412.8 | 469.8 | +57 | 60 | m/s |
+| Limit of the same | Osnes et al. 2021, estimated there | 232.2 | 221.9 | -10 | 35 | m/s |
+| Hole of an 8 mm bullet in 3.8 mm of glass | Waghmare et al. 2004, measured | 19.5 | 19.2 | -0.3 | 3 | mm |
+| Hole of an 8 mm bullet in 5.2 mm of glass | Waghmare et al. 2004, measured | 18.9 | 19.2 | +0.3 | 3 | mm |
+| Cracks in 1 mm of acrylic at 120 m/s | Vandenberghe et al. 2013, measured | 11 | 11 | +0 | 2 |  |
+| The same at 204 km/h | Vandenberghe et al. 2013, measured | 8 | 7 | -1 | 1 |  |
+| Side of a crumb of tempered glass | EN 12150-1: 40 in 5 x 5 cm | 7.9 | 7.9 | +0 | 0.5 | mm |
+| 9 mm on 4.88 kg/m² of aramid, half get through | US patent 7968475, measured (fitted to it) | 483 | 475.6 | -7.4 | 25 | m/s |
+| The same, 5.23 kg/m² | US patent 7968475, measured (fitted to it) | 488 | 485.6 | -2.4 | 25 | m/s |
+| Limit with thread twice as strong, times | Cunniff 1999 | 1.26 | 1.26 | +0 | 0.001 |  |
+| 9 mm at 331 m/s into oak | 33rd DAAAM Symposium (2022), measured | 68.5 | 51.53 | -17 | 20 | mm |
+| 9 mm at 312 m/s into spruce of the library | cross-laminated panels, 120 to 160 mm, BioResources | 140 | 137.5 | -2.5 | 30 | mm |
+| 9 mm at 370 m/s behind 2 mm of S235 of the library | J. Eng. Sust. Dev. 29 (2025), measured | 253 | 257.6 | +4.6 | 25 | m/s |
+| Limit of 9 mm on 2 mm of S235 | UFC 4-023-07, equation 5-4 | 216 | 223.2 | +7.2 | 26 | m/s |
+| Limit of 9 mm on 3 mm of S235 | UFC 4-023-07, equation 5-4 | 298.8 | 314.4 | +16 | 36 | m/s |
+| Limit of 9 mm on 4 mm of S235 | UFC 4-023-07, equation 5-4 | 376.1 | 400.8 | +25 | 45 | m/s |
+| Limit of 9 mm on 6 mm of S235 | UFC 4-023-07, equation 5-4 | 520.2 | 561.8 | +42 | 62 | m/s |
+| Concrete that stops 9 mm at 360 m/s | UFC 4-023-07, equation 5-7 | 37.97 | 35.78 | -2.2 | 6 | mm |
+| Concrete that does not break off behind | UFC 4-023-07, equation 5-8 | 48.83 | 52.19 | +3.4 | 9 | mm |
+| 9 mm on 4.88 kg/m² of aramid cloth of the library, half get through | US patent 7968475, measured | 483 | 477.5 | -5.5 | 30 | m/s |
+
+** Blows
+:PROPERTIES:
+:CUSTOM_ID: checks-blows
+:END:
+
+| What | Source | Expected | Measured | Error | Allowed | Unit |
+|-+-+-+-+-+-+-|
+| Ball of 1 kg that breaks 0.5 x 0.5 m of 4 mm glass | Timoshenko and Roark, plates | 0.7882 | 0.7999 | +0.012 | 0.044 | m/s |
+| Pressure that breaks 0.5 x 0.5 m of 4 mm glass, held | Timoshenko, table 35 | 9.357 | 9.357 | +0 | 0.094 | kPa |
+| Dent of a blast of 1 kPa s in 0.5 x 0.5 m of 3 mm steel | Nurick and Martin 1989, fit to tests | 29.38 | 29.38 | +0 | 0.1 | mm |
+| Middle over edge at which a pane of 45 MPa cracks | E a dT = strength | 71.43 | 71.43 | +0 | 2 | K |
+| Char on pine after 10 minutes of 50 kW/m² | EN 1995-1-2: 0.65 mm a minute at 450 kg/m³ | 6.5 | 6.094 | -0.41 | 0.5 | mm |
+
 ** Condition
 :PROPERTIES:
 :CUSTOM_ID: checks-condition
@@ -963,5 +1018,37 @@ runs the tests that have some.  Do not edit between the two marks.
 | A brick wall under water drinks in an hour | S t^1/2, S = 0.2 of the library | 12 | 12 | +0 | 0.01 | kg/m2 |
 | Film on a steel plate in 50 mm/h, 0.71 m below its top | Nusselt 1916, (3 nu q / g)^1/3, and what clings | 0.1653 | 0.1527 | -0.013 | 0.02 | mm |
 | Water that stands on a level steel plate | de Gennes, 2 lc sin (angle / 2) | 2.934 | 3.132 | +0.2 | 0.5 | mm |
+
+** Wounds
+:PROPERTIES:
+:CUSTOM_ID: checks-wounds
+:END:
+
+| What | Source | Expected | Measured | Error | Allowed | Unit |
+|-+-+-+-+-+-+-|
+| 4.5 mm steel ball at 180 m/s in 10 % gelatine | Fackler's calibration 85 +- 5 mm; the law is fitted to it | 85 | 84.95 | -0.051 | 5 | mm |
+| the same ball at 100 m/s | regression DoP = 0.584 v - 20.12 (BMJ Military Health 168, 124) | 38.3 | 38.03 | -0.27 | 4 | mm |
+| 4.8 mm steel ball at 728 m/s, which just stops in a block of 330 mm | Wen et al. 2013, table 1 | 330 | 279 | -51 | 60 | mm |
+| energy 9 mm NATO leaves in the first 15 cm of gelatine | Gaylord et al. 2013: 172 foot pounds | 233.2 | 212.9 | -20 | 60 | J |
+| blood pigs of 37 kg lose in 45 s through 6 mm in the thigh's artery | 18.8 +- 5.2 % (PubMed 19741385); the opening is fitted to it | 18.8 | 18.78 | -0.015 | 2 | % |
+| minutes until small vessels are shut (less than a twentieth is left) | bleeding time after Ivy, 2 to 9 | 5.5 | 8 | +2.5 | 3.5 | min |
+| heart beats a minute at 10 % of the blood lost | stages of ATLS | 80 | 90.68 | +11 | 20 | 1/min |
+| heart beats a minute at 25 % of the blood lost | stages of ATLS | 110 | 113.4 | +3.4 | 10 | 1/min |
+| heart beats a minute at 35 % of the blood lost | stages of ATLS | 130 | 130 | +0.044 | 10 | 1/min |
+| heart beats a minute at 45 % of the blood lost | stages of ATLS | 170 | 145 | -25 | 30 | 1/min |
+| stain of a drop of 0.05 ml that fell 1 feet on something smooth | MacDonell and Bialousz 1971, figure 3; law of Pasandideh-Fard et al. 1996 | 13.8 | 15.02 | +1.2 | 1.4 | mm |
+| stain of a drop of 0.05 ml that fell 2 feet on something smooth | MacDonell and Bialousz 1971, figure 3; law of Pasandideh-Fard et al. 1996 | 15.6 | 16.39 | +0.79 | 1.6 | mm |
+| stain of a drop of 0.05 ml that fell 4 feet on something smooth | MacDonell and Bialousz 1971, figure 3; law of Pasandideh-Fard et al. 1996 | 17 | 17.74 | +0.74 | 1.7 | mm |
+| stain of a drop of 0.05 ml that fell 8 feet on something smooth | MacDonell and Bialousz 1971, figure 3; law of Pasandideh-Fard et al. 1996 | 18.1 | 18.96 | +0.86 | 1.8 | mm |
+| stain of a drop of 0.05 ml that fell 20 feet on something smooth | MacDonell and Bialousz 1971, figure 3; law of Pasandideh-Fard et al. 1996 | 19.2 | 20.08 | +0.88 | 1.9 | mm |
+| a drop of 0.05 ml falls no faster than | MacDonell and Bialousz 1971: 25.1 +- 0.5 feet per second | 7.65 | 7.65 | +0 | 0.15 | m/s |
+| volume of a drop that falls from a tube of 4 mm, by Tate and Harkins | 2 pi r sigma 0.6 / (rho g), sigma 56.8 mN/m | 41.2 | 41.18 | -0.015 | 0.5 | ul |
+| width by length of a stain that came in at 30 degrees | sine of the angle, the rule of bloodstain work | 0.5 | 0.5 | +0 | 0.001 | 1 |
+| depth of a pool of 50 ml on a smooth floor | Smith, Nicloux and Brutin 2020: 1.44 +- 0.19 mm, 30 pools | 1.44 | 1.452 | +0.012 | 0.25 | mm |
+| hours until a pool on a smooth floor is dry, 23 degrees, 20 % damp | Smith, Nicloux and Brutin 2020: 8 h 37 min | 8.6 | 7.15 | -1.4 | 2.6 | h |
+| what is left of blood that has dried | Smith, Nicloux and Brutin 2020: 23 % | 23 | 23 | -0.0001 | 1 | % |
+| stain of 0.03 ml of blood on woven cotton of 120 g/m2 | Michielsen et al. 2015 (NIJ 248671), figure III.58: 2.3 cm2 when placed, 1.2 when fallen | 2.3 | 2.92 | +0.62 | 0.8 | cm2 |
+| seconds until three quarters of it are there | the same figure | 1.5 | 2.55 | +1 | 1.5 | s |
+| seconds until 0.08 ml of blood on cotton is dry | Michielsen et al. 2015, 3500 to 4500 s | 4000 | 3510 | -4.9e+02 | 1.5e+03 | s |
 
 # END physics

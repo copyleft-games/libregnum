@@ -1620,8 +1620,9 @@ lrg_blood_floor_draw_tile (LrgBloodFloor *self,
 			/* a thin edge covers little; the picture under it does the rest */
 			covers = 1.0f - expf (-50.0f * p->mass);
 			for (k = 0; k < 3; k++)
-				color[at + k] = byte_of (to_screen (rgb[k]));
-			color[at + 3] = byte_of (covers);
+				/* between grains and fibres light is lost, and some of them stay to be seen (guessed) */
+				color[at + k] = byte_of (to_screen (rgb[k] * (1.0f - 0.45f * p->sunk)));
+			color[at + 3] = byte_of (covers * (1.0f - 0.20f * p->sunk));
 			n[0] = -(right - left) / (2.0f * pixel);
 			n[1] = -(next[x].lift - was[x].lift) / (2.0f * pixel);
 			n[2] = 1.0f;
