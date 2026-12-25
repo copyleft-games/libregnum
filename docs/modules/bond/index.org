@@ -166,6 +166,7 @@ What hangs together is solved in one piece, which grows with the cube of the num
 - What is dissolved stays in its vessel when the liquid runs out through a pipe.
 - The liquid on all floors of one =LrgLiquidFlow= has one temperature here. A flood that [[file:../liquid/mixing.org::#liquid-cargo][carries heat]] has one in every place, and the two do not know of each other: what evaporates takes its share of the water's own warmth out of the flood, but cools only the temperature that the bond has.
 - Nothing breaks: a room whose last air is shut in by moving water may see some bars for a moment.
+- A =liquid-source3d= gives its =rate= whatever presses against it. In a room that is shut and full it goes on, and the pressure rises to thousands of bars, which no tap does: use a =pipe3d= with =pump-pressure= from a tank or a pool, which stops when the room presses as hard, or leave the room a gap.
 - For what floats in it, a vessel is a square around its middle.
 - A =sea-column3d= with a size is no open water to it; =water3d=, =liquid3d= and =ocean3d= are.
 - Smoke and the wind near the ground use the grid of the gas, and there deep water is no floor to them while a =bond3d= is in the level.

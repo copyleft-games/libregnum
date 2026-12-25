@@ -176,6 +176,8 @@ lrg_liquid_source_component_class_init (LrgLiquidSourceComponentClass *klass)
 	 * LrgLiquidSourceComponent:rate:
 	 *
 	 * What comes in, m3/s; negative for a drain.  Change it to open or close.
+	 * It comes whatever presses against it: into a room that is shut and full
+	 * too, where a #LrgPipeComponent with a pressure would stop.
 	 *
 	 * Since: 0.36
 	 */
