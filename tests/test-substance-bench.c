@@ -205,6 +205,216 @@ test_others (void)
 	}
 }
 
+static LrgLayers *
+all_of (LrgSubstance *s)
+{
+	LrgLayers *layers = lrg_layers_new ();
+
+	lrg_layers_add_asking (layers, lrg_substance_get_name (s), 0.0, 1.0, lrg_substance_ask, s, NULL);
+	return layers;
+}
+
+/* Ten materials nobody had tried: each test beside a direct call of the module that does
+ * the same in a level, set up here a second time, so that no formula of the bench's own
+ * can hide in between. */
+static void
+test_ten (void)
+{
+	static const gchar *const ten[] = { "bread", "gold", "leather", "ice", "packed-snow", "bone", "soft-foam", "cardboard", "lead", "tempered-glass" };
+	guint i;
+
+	for (i = 0; i < G_N_ELEMENTS (ten); i++)
+	{
+		g_autoptr(LrgSubstanceBench) bench = lrg_substance_bench_new ();
+		LrgSubstance                *s = get (ten[i]);
+		const gboolean               cold = i == 3 || i == 4;
+		const gdouble                warm = cold ? 268.15 : 293.15;      /* ice is no ice in a room */
+		g_autoptr(LrgStuff)          stuff = lrg_stuff_new_asking (lrg_substance_ask, s, NULL);
+		g_autoptr(LrgLayers)         ours = all_of (s);
+		g_autoptr(LrgLayers)         steel = all_of (get ("hard-steel"));
+		g_autoptr(LrgLayers)         ground = all_of (get ("concrete"));
+		LrgTouchSide                 a;
+		LrgTouchSide                 b;
+		LrgTouch                     touch;
+		const gdouble                density = lrg_substance_ask (s, "density", NAN, NAN, NAN);
+
+		lrg_stuff_set_state (stuff, warm, 0.0, 0.0);
+		{
+			/* as strong and as steep as its file says, and no longer than that */
+			g_autoptr(LrgSubstanceTest) pull = run (bench, "pull", s);
+			g_autoptr(LrgSubstanceTest) press = run (bench, "press", s);
+			g_autoptr(LrgSection)       strip = lrg_section_new ();
+			const gdouble               stiff = lrg_stuff_ask (stuff, "stiffness");
+			const gdouble               breaks = lrg_stuff_ask (stuff, "strain-at-break");
+			gdouble                     broken = 0.0;
+
+			lrg_section_set_laws (strip, LRG_SECTION_LAWS_REAL);
+			lrg_section_add_layer (strip, stuff, 0.01, 0.02, 0.0);
+			near (lrg_substance_test_get_number (pull, "stiffness"), stiff, 1e-6);
+			(void) lrg_section_stretch (strip, 0.999 * lrg_substance_test_get_number (pull, "breaks-at") / 100.0, &broken);
+			g_assert_cmpfloat (broken, ==, 0.0);
+			(void) lrg_section_stretch (strip, 1.002 * lrg_substance_test_get_number (pull, "breaks-at") / 100.0, &broken);
+			g_assert_cmpfloat (broken, >, 0.5);
+			if (breaks >= 0.1)
+				near (lrg_substance_test_get_number (pull, "breaks-at"), 100.0 * breaks, 0.01);
+			/* nothing is pressed to less than nothing */
+			{
+				guint                    n;
+				const LrgSubstancePoint *p = lrg_substance_test_get_curve (press, 0, &n);
+
+				g_assert_cmpfloat (p[n - 1].x, <=, 60.1);
+			}
+		}
+		{
+			/* F L3 / (48 E I) for a load a tenth of what it bears */
+			g_autoptr(LrgSubstanceTest) usual = run (bench, "bend", s);
+			g_autoptr(LrgSubstanceTest) light = NULL;
+			const gdouble               load = 0.1 * lrg_substance_test_get_number (usual, "springs-until");
+			g_autofree gchar           *text = g_strdup_printf ("%.9f kg", MAX (load, 0.0011));
+
+			set (bench, "load", text);
+			light = run (bench, "bend", s);
+			if (load > 0.0011 && isfinite (lrg_substance_test_get_number (light, "sag")))
+				near (lrg_substance_test_get_number (light, "sag"), load * G * 0.125 / (48.0 * lrg_stuff_ask (stuff, "stiffness") * 0.1 * 1e-6 / 12.0), 0.03);
+			set (bench, "load", NULL);
+		}
+		(void) lrg_touch_side_init (&a, ours, warm, 0.0, 0.0);
+		(void) lrg_touch_side_init (&b, ground, 293.15, 0.0, 0.0);
+		lrg_touch_init (&touch, &a, &b);
+		{
+			/* the ball comes back as the law of touching has it, but for the pull of the
+			 * earth in the step in which it touches */
+			g_autoptr(LrgSubstanceTest) drop = run (bench, "drop", s);
+			const gdouble               back = lrg_touch_get_restitution (&touch, sqrt (2.0 * G), density * 4.0 / 3.0 * G_PI * pow (0.025, 3.0), 0.025);
+
+			g_test_message ("%s: comes back with %.3f of its speed, by the law %.3f", ten[i], lrg_substance_test_get_number (drop, "bounce"), back);
+			g_assert_cmpfloat_with_epsilon (lrg_substance_test_get_number (drop, "bounce"), back, 0.03);
+			near (lrg_substance_test_get_number (drop, "bounces"), pow (lrg_substance_test_get_number (drop, "bounce"), 2.0), 1e-6);
+			near (lrg_substance_test_get_number (drop, "mass"), density * 0.0009, 1e-6);
+			{
+				g_autoptr(LrgFailurePanel) panel = lrg_failure_panel_new (0.3, 0.3, FALSE);
+				g_autoptr(GArray)          marks = NULL;
+				LrgLoad                    load;
+				const gdouble              dent = lrg_substance_test_get_number (drop, "dent");
+
+				(void) lrg_failure_panel_add_layer (panel, lrg_substance_ask, s, 0.01, 0.0);
+				lrg_failure_panel_set_state (panel, 0, 0.01, warm, 0.0);
+				lrg_load_init (&load, LRG_LOAD_BLOW);
+				load.mass = density * 0.0009;
+				load.diameter = 0.02;
+				load.speed = sqrt (2.0 * G);
+				load.seed = 7;
+				marks = lrg_failure_panel_strike (panel, &load);
+				if (isfinite (dent))
+					near (g_array_index (marks, LrgFailureMark, 0).dent_depth, dent, 1e-6);
+				if (lrg_substance_test_get_held (drop))
+					g_assert_cmpfloat (g_array_index (marks, LrgFailureMark, 0).dent_depth, <, 5e-5);
+			}
+		}
+		{
+			g_autoptr(LrgSubstanceTest) shot = run (bench, "shoot", s);
+			g_autoptr(LrgFailurePanel)  panel = lrg_failure_panel_new (1.0, 1.0, TRUE);
+			g_autoptr(GArray)           marks = NULL;
+			LrgLoad                     load;
+
+			(void) lrg_failure_panel_add_layer (panel, lrg_substance_ask, s, 0.01, 0.0);
+			lrg_failure_panel_set_state (panel, 0, 0.01, warm, 0.0);
+			lrg_load_init_projectile (&load, LRG_LOAD_NOSE_ROUND, 0.008, 0.009, 360.0, 1e8);
+			load.seed = 7;
+			marks = lrg_failure_panel_strike (panel, &load);
+			g_assert_cmpfloat_with_epsilon (g_array_index (marks, LrgFailureMark, 0).through ? g_array_index (marks, LrgFailureMark, 0).speed_out : 0.0,
+			                                lrg_substance_test_get_number (shot, "speed-behind"), 1e-3);
+		}
+		{
+			/* its lowest note is that of a plate, and it cannot be heard longer than it swings */
+			g_autoptr(LrgSubstanceTest) blow = run (bench, "strike", s);
+			LrgSoundingPlate            plate;
+
+			lrg_sounding_plate_init (&plate, stuff, 0.4, 0.28, 0.01);
+			near (lrg_substance_test_get_number (blow, "note"), lrg_sounding_plate_get_note (&plate, 1, 1), 1e-6);
+			g_assert_cmpfloat (lrg_substance_test_get_number (blow, "rings"), <, 3.0);
+		}
+		if (!cold)
+		{
+			/* S t^1/2, and no more than there is room for */
+			g_autoptr(LrgSubstanceTest) soak = run (bench, "soak", s);
+			const gdouble               drinks = lrg_substance_ask (s, "water-uptake", NAN, NAN, NAN);
+			const gdouble               room = lrg_substance_ask (s, "water-capacity", NAN, NAN, NAN) * density * 0.01;
+
+			g_test_message ("%s: takes up %.4g kg/m2, S t^1/2 %.4g, room for %.4g", ten[i], lrg_substance_test_get_number (soak, "takes-up"), 60.0 * drinks, room);
+			g_assert_cmpfloat_with_epsilon (lrg_substance_test_get_number (soak, "takes-up"), MIN (60.0 * drinks, room), 0.02 * MIN (60.0 * drinks, room) + 1e-3);
+		}
+		else
+		{
+			g_autoptr(GError)           error = NULL;
+			g_autoptr(LrgSubstanceTest) none = lrg_substance_bench_run (bench, "soak", s, &error);
+
+			g_assert_null (none);
+			g_assert_nonnull (strstr (error->message, "melts at 0 C"));
+		}
+		{
+			g_autoptr(LrgSubstanceTest)  scratch = run (bench, "scratch", s);
+			g_autoptr(LrgSubstancePair)  pair = lrg_substance_library_get_pair (lrg_substance_library_get_default (), s, get ("hard-steel"));
+			LrgTouchSide                 point;
+			LrgTouch                     cut;
+
+			(void) lrg_touch_side_init (&point, steel, 293.15, 0.0, 0.0);
+			lrg_touch_init (&cut, &a, &point);
+			near (lrg_substance_test_get_number (scratch, "friction"), lrg_substance_pair_get_friction (pair, 0.0, warm), 1e-6);
+			near (lrg_substance_test_get_number (scratch, "worn"), lrg_substance_pair_get_wear (pair, FALSE) * 10.0 * 1000.0 / 1e-4, 1e-6);
+			g_assert_cmpfloat (lrg_substance_test_get_number (scratch, "scratched"), <=, lrg_touch_get_depth (&cut, 10.0, 1e-4) * (1.0 + 1e-6));
+			/* a loaf is no hundred metres thick */
+			g_assert_null (strstr (lrg_substance_test_get_sentence (scratch), "loses 100 m"));
+		}
+	}
+}
+
+/* Against what others have measured, with numbers no file here was made with. */
+static void
+test_published (void)
+{
+	g_autoptr(LrgSubstanceBench) bench = lrg_substance_bench_new ();
+	g_autoptr(LrgSubstanceTest)  ice = run (bench, "bend", get ("ice"));
+	g_autoptr(LrgSubstanceTest)  tempered = run (bench, "bend", get ("tempered-glass"));
+	g_autoptr(LrgSubstanceTest)  oak = run (bench, "bend", get ("oak"));
+	g_autoptr(LrgSubstanceTest)  oak_pressed = run (bench, "press", get ("oak"));
+	g_autoptr(LrgSubstanceTest)  board = NULL;
+	const gdouble                by_kg = G * 0.5 / 4.0 * 6.0 / (0.1 * 1e-4);      /* Pa in the lowest fibre by kg */
+
+	/* Timco and O'Brien 1994: ice of fresh water bends 1.76 MPa, less with brine */
+	near (by_kg * lrg_substance_test_get_number (ice, "holds"), 1.76e6, 0.25);
+	/* Pilkington ATS-129: tempered glass 165 MPa on the mean */
+	near (by_kg * lrg_substance_test_get_number (tempered, "holds"), 165e6, 0.10);
+	/* Wood Handbook table 5-3a, white oak: bent 105 MPa, pressed 51.3 MPa */
+	near (by_kg * lrg_substance_test_get_number (oak, "holds"), 105e6, 0.02);
+	near (lrg_substance_test_get_number (oak_pressed, "strength"), 51.3e6, 0.01);
+	/* and 102 kJ/m3 until it breaks: 84 here */
+	near (lrg_substance_test_get_number (oak, "work"), 102e3, 0.25);
+	/* in a game that has these laws off it bends as plywood and planks do there */
+	set (bench, "laws", "simple");
+	board = run (bench, "bend", get ("oak"));
+	g_assert_cmpfloat (by_kg * lrg_substance_test_get_number (board, "holds"), >, 1.1 * 105e6);
+}
+
+/* Ice and snow are tested frozen; said otherwise they are gone. */
+static void
+test_melted (void)
+{
+	g_autoptr(LrgSubstanceBench) bench = lrg_substance_bench_new ();
+	g_autoptr(LrgSubstanceTest)  usual = run (bench, "bend", get ("ice"));
+	g_autoptr(LrgSubstanceTest)  just = NULL;
+	g_autoptr(GError)            error = NULL;
+
+	g_assert_nonnull (strstr (lrg_substance_test_get_sentence (usual), "At -5 C, for it melts at 0 C"));
+	set (bench, "temperature", "0 C");
+	just = run (bench, "bend", get ("ice"));
+	g_assert_null (strstr (lrg_substance_test_get_sentence (just), "melts"));
+	set (bench, "temperature", "1 C");
+	g_assert_null (lrg_substance_bench_run (bench, "bend", get ("ice"), &error));
+	g_assert_error (error, LRG_SUBSTANCE_ERROR, LRG_SUBSTANCE_ERROR_RANGE);
+	g_assert_nonnull (strstr (error->message, "melts at 0 C"));
+}
+
 static void
 test_options (void)
 {
@@ -337,7 +547,7 @@ test_measured (void)
 {
 	g_autoptr(LrgSubstanceBench) bench = lrg_substance_bench_new ();
 	static const struct { const gchar *material; const gchar *kind; gdouble most; } there[] = {
-		{ "mild-steel", "pull", 0.1 }, { "concrete", "press", 0.25 }, { "spruce", "bend", 0.35 }, { "window-glass", "pull", 0.12 }, { "rubber", "pull", 2.0 }
+		{ "mild-steel", "pull", 0.1 }, { "concrete", "press", 0.25 }, { "spruce", "bend", 0.35 }, { "window-glass", "pull", 0.12 }, { "gum-rubber", "pull", 0.05 }
 	};
 	static const gchar *const    wrong[] = {
 		"",
@@ -563,13 +773,16 @@ int
 main (int    argc,
       char **argv)
 {
-	static const gchar *const cases[][3] = { { "usual", "10 mm", "20 C" }, { "thin", "0.1 mm", "-200 C" }, { "thick", "1 m", "1500 C" } };
+	static const gchar *const cases[][3] = { { "usual", "10 mm", NULL }, { "thin", "0.1 mm", "-200 C" }, { "thick", "1 m", "1500 C" } };
 	guint                     i;
 
 	g_test_init (&argc, &argv, NULL);
 	g_test_add_func ("/substance-bench/machine", test_machine);
 	g_test_add_func ("/substance-bench/bend", test_bend);
 	g_test_add_func ("/substance-bench/others", test_others);
+	g_test_add_func ("/substance-bench/ten", test_ten);
+	g_test_add_func ("/substance-bench/published", test_published);
+	g_test_add_func ("/substance-bench/melted", test_melted);
 	g_test_add_func ("/substance-bench/options", test_options);
 	g_test_add_func ("/substance-bench/own", test_own);
 	g_test_add_func ("/substance-bench/doubts", test_doubts);

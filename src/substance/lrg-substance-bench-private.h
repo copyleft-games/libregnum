@@ -55,6 +55,15 @@ gdouble _lrg_substance_points_read (const LrgSubstancePoint *points,
                                     guint                    n,
                                     gdouble                  x);
 
+/* How warm @substance is tested: as somebody said, or as warm as a room, or 5 K colder than
+ * it melts when a room is too warm for it.  @out_melts: (optional): where that is, NaN when
+ * it does not matter; it is above the answer unless somebody said otherwise. */
+G_GNUC_INTERNAL
+gdouble _lrg_substance_bench_get_warmth (LrgSubstanceBench *bench,
+                                         const gchar       *kind,
+                                         LrgSubstance      *substance,
+                                         gdouble           *out_melts);
+
 /* a number for people, to three digits: "235 MPa", "2.4 mm", "3 days" */
 G_GNUC_INTERNAL
 gchar * _lrg_substance_say (gdouble      value,

@@ -335,6 +335,24 @@ lrg_substance_bench_get_number (LrgSubstanceBench *self,
 	return known->value;
 }
 
+gdouble
+_lrg_substance_bench_get_warmth (LrgSubstanceBench *self,
+                                 const gchar       *kind,
+                                 LrgSubstance      *substance,
+                                 gdouble           *out_melts)
+{
+	const gdouble number = lrg_substance_bench_get_number (self, kind, "temperature");
+	const gdouble melts = substance != NULL ? lrg_substance_ask (substance, "melting-point", NAN, NAN, NAN) : NAN;
+
+	if (out_melts != NULL)
+		*out_melts = NAN;
+	if (!isfinite (number) || !isfinite (melts) || number <= melts + 1e-6)
+		return number;
+	if (out_melts != NULL)
+		*out_melts = melts;
+	return what_was_said (self, kind, "temperature") != NULL ? number : melts - 5.0;
+}
+
 gchar *
 lrg_substance_bench_get_word (LrgSubstanceBench *self,
                               const gchar       *kind,
@@ -363,6 +381,8 @@ lrg_substance_bench_run (LrgSubstanceBench  *self,
 	const SubstanceTestKind     *known;
 	g_autoptr(LrgSubstanceTest)  test = NULL;
 	g_autoptr(GError)            local = NULL;
+	gdouble                      melts = NAN;
+	gdouble                      warmth;
 
 	g_return_val_if_fail (LRG_IS_SUBSTANCE_BENCH (self), NULL);
 	g_return_val_if_fail (kind != NULL && LRG_IS_SUBSTANCE (substance), NULL);
@@ -376,6 +396,17 @@ lrg_substance_bench_run (LrgSubstanceBench  *self,
 		g_set_error (error, LRG_SUBSTANCE_ERROR, LRG_SUBSTANCE_ERROR_NOT_FOUND, "there is no test \"%s\"; there are %s", kind, names);
 		return NULL;
 	}
+	/* ice is no ice in a warm room; in flames and through the years it may melt */
+	warmth = strcmp (kind, "heat") != 0 && strcmp (kind, "age") != 0 ? _lrg_substance_bench_get_warmth (self, kind, substance, &melts) : NAN;
+	if (warmth > melts || (isfinite (melts) && strcmp (kind, "soak") == 0))
+	{
+		g_autofree gchar *at = _lrg_substance_say (melts, "K");
+		g_autofree gchar *is = _lrg_substance_say (lrg_substance_bench_get_number (self, kind, "temperature"), "K");
+
+		g_set_error (error, LRG_SUBSTANCE_ERROR, LRG_SUBSTANCE_ERROR_RANGE, "%s melts at %s: at %s there is nothing left to test. Say a lower temperature.",
+		             lrg_substance_get_title (substance), at, is);
+		return NULL;
+	}
 	test = lrg_substance_test_new (kind, substance);
 	if (!known->func (self, substance, test, known->user_data, &local))
 	{
@@ -384,6 +415,14 @@ lrg_substance_bench_run (LrgSubstanceBench  *self,
 		else
 			g_propagate_error (error, g_steal_pointer (&local));
 		return NULL;
+	}
+	if (isfinite (melts) && lrg_substance_test_get_sentence (test) != NULL)
+	{
+		g_autofree gchar *at = _lrg_substance_say (melts, "K");
+		g_autofree gchar *is = _lrg_substance_say (warmth, "K");
+		g_autofree gchar *all = g_strdup_printf ("%s (At %s, for it melts at %s.)", lrg_substance_test_get_sentence (test), is, at);
+
+		lrg_substance_test_set_sentence (test, all, lrg_substance_test_get_held (test));
 	}
 	return g_steal_pointer (&test);
 }

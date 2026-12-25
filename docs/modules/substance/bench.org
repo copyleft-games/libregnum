@@ -70,7 +70,11 @@ Every step can be undone with Ctrl+Z, files included.
 | =heat= | a plate hangs in flames and cools | =LrgHeating= | =fire=, =time= |
 | =age= | a plate stands for fifty years | =LrgAgeing= | =place=, =time= |
 
-All have =thickness=, and most =temperature= and =wetness=. =heat= and =age= are there in builds that have heating and ageing; without them they are not listed.
+All have =thickness=, and most =temperature= and =wetness=. What melts below 20 C, such as ice and snow, is tested 5 C colder than it melts unless you say how warm it is, and the sentence says so.
+
+=laws= of =pull=, =press= and =bend=: =real= is [[file:grain.org::#substance-section-laws][what sections can do]], with rubber in a curve and wood that crumples; =simple= is what plywood, planks and joints of a game go by until its part =bending= is on.
+
+=strike= hears as an ear does, in dB(A): a loaf that swings twice in a second makes no sound for us. =heat= and =age= are there in builds that have heating and ageing; without them they are not listed.
 
 ** Changing a value
 :PROPERTIES:
@@ -110,11 +114,11 @@ A file without =source= is refused. It is shown with a curve that has the same n
 |------+-------------+-----------------------------------|
 | =mild-steel-yield-hot= | Holt 1964, in NIST TN 1714 | 5 % |
 | =concrete-pressed= | Wang, Shah and Naaman 1977 | 15 % |
-| =spruce-bent-wet= | Tiemann 1906 | 24 % |
+| =spruce-bent-wet= | Tiemann 1906 | 3 % |
 | =window-glass-stiffness-hot= | Malewski 2023; two points only | 7 % |
-| =rubber-pulled= | Treloar 1944 | 115 % |
+| =rubber-pulled= | Treloar 1944; it belongs to =gum-rubber=, not to the filled rubber of tyres | 4 % |
 
-Rubber is far off: the engine stretches it along a straight line up to its strength, and rubber does not go straight.
+The stiffness and strength of =gum-rubber= are the first and the last point of its curve; what is checked is the way between them. The other four were not used for their materials.
 
 ** On the command line
 :PROPERTIES:
@@ -240,7 +244,8 @@ A test may also give curves (=lrg_substance_test_add_curve()=, =lrg_substance_te
 :CUSTOM_ID: bench-limits
 :END:
 - A test is as good as the part of the engine that does it. The table of [[#bench-measured][measured curves]] says how good that is for five of them; the rest has not been held against measurements here.
-- Wood is bent as if it bore as much when pressed as when pulled.
+- Wood takes in a fifth to a half less energy than measured before it breaks: it does not slide along its grain here, and crumples without getting weaker.
+- =shoot= stops bullets in too little bone: 7.5 mm for a 9 mm bullet, for the way things fail takes bone for a metal that dents. In life such a bullet goes through.
 - Rubber and cloth bend so far that the bar "hangs through"; how far is not said.
 - In =drop= the floor counts for how a ball comes back, not for whether the plate breaks. How far things bounce is too little for most materials ([[file:weight.org::#weight-limits][weight]]).
 - Thicknesses that "would do" come from trying thicker pieces, not from a rule of a building code. Do not build a real shelf by them.

@@ -142,14 +142,14 @@ lrg_section_free (LrgSection *self)
  * 2 (l - 1/l2) (c1 / (1 - J / limit) + c2 / l), J = l2 + 2/l - 3 (Mooney 1940, Rivlin 1948,
  * the limit by Gent 1996).  Pressed the second constant does not get smaller: measured
  * curves go on there as if there were the first one alone (L. A. Wood, J. Res. NBS 82
- * (1977) 57). */
+ * (1977) 57), and the limit is one of pulling. */
 static gdouble
 rubber_stress (const Fibre *f,
                gdouble      strain)
 {
 	const gdouble l = MAX (1.0 + strain, 0.05);
 	const gdouble far = l * l + 2.0 / l - 3.0;
-	const gdouble near_end = isfinite (f->limit) ? 1.0 / (1.0 - MIN (far / f->limit, 0.999)) : 1.0;
+	const gdouble near_end = l > 1.0 && isfinite (f->limit) ? 1.0 / (1.0 - MIN (far / f->limit, 1.0 - 1e-9)) : 1.0;
 
 	return 2.0 * (l - 1.0 / (l * l)) * (f->rubber[0] * near_end + f->rubber[1] / MAX (l, 1.0));
 }
@@ -299,6 +299,7 @@ lrg_section_add_layer (LrgSection     *self,
 	const guint n = self != NULL && self->n_layers >= 6u ? 6u : self != NULL && self->n_layers > 0 ? 12u : PER_LAYER;
 	Fibre       f = { 0 };
 	gdouble     locked = 0.0;
+	gdouble     tears;
 	guint       i;
 
 	g_return_if_fail (self != NULL && stuff != NULL);
@@ -307,6 +308,7 @@ lrg_section_add_layer (LrgSection     *self,
 	read_fibre (&f, stuff, isfinite (angle) ? angle : 0.0, self->laws);
 	if ((self->laws & LRG_SECTION_LAWS_LOCKED) != 0 && isfinite (f.tears))
 		locked = make_within (lrg_stuff_ask_or (stuff, "locked-stress", 0.0), 0.0, 0.95 * f.tears);
+	tears = f.tears;
 	f.high = thickness / n;
 	f.area = f.high * width;
 	f.layer = self->n_layers++;
@@ -325,6 +327,9 @@ lrg_section_add_layer (LrgSection     *self,
 			f.plastic = -mean / f.stiffness;
 			f.skin = mean;
 			f.edge = i == 0 || i + 1 == n ? locked + mean : 0.0;
+			/* what the whole bears was measured at its skin; the inside bears that beside
+			 * what is locked in it */
+			f.tears = tears + MAX (mean, 0.0);
 			f.flaw = i == 0 || i + 1 == n ? make_within (lrg_stuff_ask_or (stuff, "roughness-depth", 5e-5), 5e-5, 0.01) : 0.0;
 		}
 		g_array_append_val (self->fibres, f);

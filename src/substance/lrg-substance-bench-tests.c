@@ -52,7 +52,20 @@ say_number (LrgSubstanceBench *bench,
             LrgSubstanceTest  *test,
             const gchar       *option)
 {
+	if (strcmp (option, "temperature") == 0)
+		return _lrg_substance_bench_get_warmth (bench, lrg_substance_test_get_kind (test), lrg_substance_test_get_substance (test), NULL);
 	return lrg_substance_bench_get_number (bench, lrg_substance_test_get_kind (test), option);
+}
+
+/* the laws a section goes by: those nearest to life, or those of a game that has the part
+ * "bending" off */
+static LrgSectionLaws
+laws_of (LrgSubstanceBench *bench,
+         LrgSubstanceTest  *test)
+{
+	g_autofree gchar *word = lrg_substance_bench_get_word (bench, lrg_substance_test_get_kind (test), "laws");
+
+	return g_strcmp0 (word, "simple") == 0 ? LRG_SECTION_LAWS_SIMPLE : LRG_SECTION_LAWS_REAL;
 }
 
 /* the material as warm and wet as the bench has it */
@@ -161,6 +174,12 @@ common_options (const gchar *kind,
 	lrg_substance_test_register_option (kind, "wetness", "1", 0.0, 0.0, 10.0, "kg of water in it by kg of dry material");
 }
 
+static void
+laws_option (const gchar *kind)
+{
+	lrg_substance_test_register_word (kind, "laws", "real", "real simple", "real: rubber stretches in a curve, wood crumples when pressed; simple: as in a game that has the part \"bending\" off");
+}
+
 /* ==========================================================================
  * Pull and press
  * ========================================================================== */
@@ -175,6 +194,7 @@ typedef struct
 	gdouble most_at;
 	gdouble broke;               /* strain, NaN: never */
 	gdouble work;                /* J/m3 until then */
+	gboolean springs;            /* let go just before, it is as long as it was */
 	guint   n;
 } Pulled;
 
@@ -186,12 +206,14 @@ pull_strip (LrgSubstanceTest *test,
             gdouble           width,
             gint              way,
             gdouble           last,
+            LrgSectionLaws    laws,
             Pulled           *out)
 {
 	const gdouble         stiffness = lrg_stuff_ask (stuff, "stiffness");
 	const gdouble         strength = lrg_stuff_ask_or (stuff, way > 0 ? "tensile-strength" : "compressive-strength", 1e6);
 	const gdouble         yields = lrg_stuff_ask_or (stuff, "yield-strength", strength);
 	g_autoptr(LrgSection) strip = lrg_section_new ();
+	g_autoptr(LrgSection) let_go = NULL;
 	gdouble               elastic = MIN (yields, strength) / stiffness;
 	gdouble               strain = 0.0;
 	gdouble               before = 0.0;
@@ -200,7 +222,9 @@ pull_strip (LrgSubstanceTest *test,
 	memset (out, 0, sizeof *out);
 	out->first = out->broke = NAN;
 	out->area = thickness * width;
+	lrg_section_set_laws (strip, laws);
 	lrg_section_add_layer (strip, stuff, thickness, width, 0.0);
+	let_go = lrg_section_copy (strip);
 	lrg_substance_test_add_point (test, 0, 0.0, 0.0);
 	elastic = CLAMP (elastic, 1e-9, 0.5 * last);
 	/* fine steps while it is a spring, then wider ones up to where it tears */
@@ -209,15 +233,47 @@ pull_strip (LrgSubstanceTest *test,
 		const gdouble next = i <= 100 ? elastic * i * 0.02 : 2.0 * elastic * pow (MAX (last / (2.0 * elastic), 1.0 + 1e-9), (i - 100) / 160.0);
 		gdouble       broken = 0.0;
 		gdouble       force;
+		g_autoptr(LrgSection) before_it = NULL;
 
 		if (next <= strain)
 			break;
+		before_it = lrg_section_copy (strip);
 		force = way * lrg_section_stretch (strip, way * next, &broken);
 		if (broken > 0.5)
 		{
-			/* between two steps: at the last one it held */
-			out->broke = next;
-			lrg_substance_test_add_point (test, 0, 100.0 * next, 0.0);
+			/* between two steps: how far it held there */
+			gdouble low = strain;
+			gdouble high = next;
+			guint   k;
+
+			for (k = 0; k < 16; k++)
+			{
+				g_autoptr(LrgSection) tried = lrg_section_copy (before_it);
+				const gdouble         middle = 0.5 * (low + high);
+
+				force = way * lrg_section_stretch (tried, way * middle, &broken);
+				if (broken > 0.5)
+				{
+					high = middle;
+					continue;
+				}
+				low = middle;
+				out->force = force;
+			}
+			if (low > strain)
+			{
+				out->work += 0.5 * (before + out->force) / out->area * (low - strain);
+				out->strain = low;
+				out->n++;
+				if (out->force >= out->most)
+				{
+					out->most = out->force;
+					out->most_at = low;
+				}
+				lrg_substance_test_add_point (test, 0, 100.0 * low, out->force / out->area);
+			}
+			out->broke = high;
+			lrg_substance_test_add_point (test, 0, 100.0 * high, 0.0);
 			break;
 		}
 		out->work += 0.5 * (before + force) / out->area * (next - strain);
@@ -236,6 +292,9 @@ pull_strip (LrgSubstanceTest *test,
 		}
 		lrg_substance_test_add_point (test, 0, 100.0 * strain, force / out->area);
 	}
+	/* a second one, stretched nearly as far and let go: what stayed longer pushes now */
+	(void) lrg_section_stretch (let_go, way * 0.98 * out->strain, NULL);
+	out->springs = fabs (lrg_section_stretch (let_go, 0.0, NULL)) < 0.01 * out->most && lrg_section_get_broken (let_go) <= 0.0;
 }
 
 /* The piece between two jaws, as it goes along the curve. */
@@ -347,8 +406,7 @@ test_pull (LrgSubstanceBench  *bench,
 	g_autofree gchar   *t_mass = NULL;
 	g_autofree gchar   *t_strain = NULL;
 	gdouble             last;
-	/* what bears a twentieth of its stiffness is rubber: it comes back from anything */
-	const gboolean      springs = strength > 0.05 * stiffness;
+	gboolean            springs;
 	Pulled              pulled;
 
 	if (!needs (s, "stiffness", error) || !needs (s, way > 0 ? "tensile-strength" : "compressive-strength", error))
@@ -361,11 +419,15 @@ test_pull (LrgSubstanceBench  *bench,
 	}
 	/* a machine presses until half is left */
 	last = way > 0 ? MAX (1.3 * tears, 3.0 * strength / stiffness) : MIN (MAX (4.0 * strength / stiffness, 0.5), 0.6);
-	/* the law of a section knows a thing as far as it stretches, not beyond */
+	if (way > 0 && tears >= 0.1 && laws_of (bench, test) != LRG_SECTION_LAWS_SIMPLE)
+		last = 1.3 * tears;
+	/* the law of a section knows a thing as far as it stretches, not beyond; and nothing
+	 * gets shorter than it is */
 	if (way < 0 && tears < 0.5)
-		last = MAX (4.0 * strength / stiffness, tears >= 0.01 ? tears : 0.0);
+		last = MIN (MAX (4.0 * strength / stiffness, tears >= 0.01 ? tears : 0.0), 0.6);
 	(void) lrg_substance_test_add_curve (test, way > 0 ? "pull by stretch" : "pressure by squash", way > 0 ? "strain" : "squash", "%", "stress", "Pa");
-	pull_strip (test, stuff, thickness, width, way, last, &pulled);
+	pull_strip (test, stuff, thickness, width, way, last, laws_of (bench, test), &pulled);
+	springs = pulled.springs && pulled.strain > 0.05;
 	if (pulled.n == 0 || !(pulled.most > 0.0))
 	{
 		g_set_error (error, LRG_SUBSTANCE_ERROR, LRG_SUBSTANCE_ERROR_RANGE, "%s cannot be %s: its stiffness and strength do not go together",
@@ -408,10 +470,12 @@ test_pull (LrgSubstanceBench  *bench,
 	}
 	else if (isfinite (pulled.broke))
 		say (test, FALSE, "Crushed at %s, a weight of %s on this piece.", t_most, t_mass);
+	else if (springs && pulled.most / pulled.area < 1.05 * strength && strength < 0.5 * stiffness * pulled.strain)
+		say (test, TRUE, "Gives way at %s and can be pressed together by %s %%; it comes back.", t_most, t_strain);
 	else if (isfinite (lrg_substance_test_get_number (test, "gives-at")))
 		say (test, FALSE, "Gives for good from %s on; at %s %% shorter it bears %s and has not come apart.", t_first, t_strain, t_most);
 	else
-		say (test, TRUE, "Can be pressed to %s %% less than it was, and comes back.", t_strain);
+		say (test, TRUE, "Can be pressed together by %s %% with %s, and comes back.", t_strain, t_most);
 	draw_pulled (test, &pulled, lrg_stuff_ask_or (stuff, "poisson-ratio", 0.3), way);
 	if (way > 0)
 	{
@@ -439,10 +503,12 @@ typedef struct
 static LrgSection *
 new_strip (const LrgStuff *stuff,
            gdouble         thickness,
-           gdouble         width)
+           gdouble         width,
+           LrgSectionLaws  laws)
 {
 	LrgSection *strip = lrg_section_new ();
 
+	lrg_section_set_laws (strip, laws);
 	lrg_section_add_layer (strip, stuff, thickness, width, 0.0);
 	return strip;
 }
@@ -451,9 +517,10 @@ static gboolean
 bend_strip (const LrgStuff *stuff,
             gdouble         thickness,
             gdouble         width,
+            LrgSectionLaws  laws,
             Bent           *out)
 {
-	g_autoptr(LrgSection) strip = new_strip (stuff, thickness, width);
+	g_autoptr(LrgSection) strip = new_strip (stuff, thickness, width, laws);
 	LrgSubstancePoint     at = { 0.0, 0.0 };
 	gdouble               bend;
 	guint                 i;
@@ -471,10 +538,20 @@ bend_strip (const LrgStuff *stuff,
 	g_array_append_val (out->path, at);
 	at.x = 0.999 * out->first;
 	at.y = at.x / out->rigid;
+	{
+		g_autoptr(LrgSection) tried = lrg_section_copy (strip);
+
+		/* what is no straight line, as rubber, is walked along from the beginning */
+		if (fabs (lrg_section_bend (tried, at.y, 0.0, NULL) - at.x) > 0.01 * at.x)
+		{
+			at.y *= 0.02;
+			at.x = lrg_section_bend (strip, at.y, 0.0, NULL);
+		}
+	}
 	g_array_append_val (out->path, at);
 	out->most = at.x;
 	bend = at.y;
-	for (i = 0; i < 240 && bend * thickness < 1.5; i++)
+	for (i = 0; i < 400 && bend * thickness < 1.5; i++)
 	{
 		gdouble moment;
 
@@ -623,6 +700,11 @@ test_bend (LrgSubstanceBench  *bench,
 	gdouble             stays = 0.0;
 	gdouble             needed;
 	gdouble             stress;
+	gdouble             work = 0.0;
+	const LrgSectionLaws laws = laws_of (bench, test);
+	/* the side that gives way first: what is crushed sooner than torn gives above */
+	const gboolean      above = lrg_stuff_ask_or (stuff, "compressive-strength", HUGE_VAL) < 0.95 * MIN (lrg_stuff_ask_or (stuff, "tensile-strength", 0.0), lrg_stuff_ask_or (stuff, "yield-strength", HUGE_VAL));
+	const gchar        *fibre = above ? "upper" : "lowest";
 	gboolean            breaks;
 	gboolean            hangs;
 	guint               i;
@@ -635,7 +717,7 @@ test_bend (LrgSubstanceBench  *bench,
 
 	if (!needs (s, "stiffness", error) || !needs (s, "tensile-strength", error))
 		return FALSE;
-	if (!bend_strip (stuff, thickness, width, &bent))
+	if (!bend_strip (stuff, thickness, width, laws, &bent))
 	{
 		g_clear_pointer (&bent.path, g_array_unref);
 		g_set_error (error, LRG_SUBSTANCE_ERROR, LRG_SUBSTANCE_ERROR_RANGE, "%s has no strength any more as warm and wet as this: there is nothing to bend",
@@ -649,6 +731,15 @@ test_bend (LrgSubstanceBench  *bench,
 
 		lrg_substance_test_add_point (test, 0, sag_of (&bent, span, p.x, 1.0, FALSE), 4.0 * p.x / span);
 	}
+	{
+		const LrgSubstancePoint *p;
+		guint                    n;
+
+		/* what is under that curve, by the piece between the supports */
+		p = lrg_substance_test_get_curve (test, 0, &n);
+		for (i = 1; i < n; i++)
+			work += 0.5 * (p[i].y + p[i - 1].y) * (p[i].x - p[i - 1].x) / (span * width * thickness);
+	}
 	breaks = moment > bent.most;
 	/* bent as far as that it slips from its supports, and the rule for a bar is no more */
 	hangs = sag_of (&bent, span, MIN (moment, bent.most), 1.0, FALSE) > 0.25 * span;
@@ -659,7 +750,7 @@ test_bend (LrgSubstanceBench  *bench,
 	needed = thickness * sqrt (moment / bent.first);
 	for (i = 0; i < 8 && needed < 5.0; i++)
 	{
-		g_autoptr(LrgSection) strip = new_strip (stuff, needed, width);
+		g_autoptr(LrgSection) strip = new_strip (stuff, needed, width, laws);
 		gdouble               first = 0.0;
 
 		(void) lrg_section_get_strength (strip, &first);
@@ -676,8 +767,9 @@ test_bend (LrgSubstanceBench  *bench,
 	lrg_substance_test_add_number (test, "stays-bent", breaks || hangs ? NAN : stays, "m", "how far it still hangs without it");
 	lrg_substance_test_add_number (test, "holds", 4.0 * bent.most / span / G, "kg", "the weight that breaks or folds it");
 	lrg_substance_test_add_number (test, "springs-until", 4.0 * bent.first / span / G, "kg", "the heaviest it comes back from");
-	lrg_substance_test_add_number (test, "gives-at", stress, "Pa", "the pull in its lowest fibre then");
+	lrg_substance_test_add_number (test, "gives-at", stress, "Pa", above ? "how hard its upper side is pressed then" : "the pull in its lowest fibre then");
 	lrg_substance_test_add_number (test, "needs", needed, "m", "thickness that comes back from this weight");
+	lrg_substance_test_add_number (test, "work", work, "J/m3", "what it takes in until it breaks, by its size");
 	if (bent.most > 1.02 * bent.first)
 		lrg_substance_test_add_mark (test, 0, sag_of (&bent, span, bent.first, 1.0, FALSE), 4.0 * bent.first / span, "bends for good");
 	lrg_substance_test_add_mark (test, 0, sag_of (&bent, span, bent.most, 1.0, FALSE), 4.0 * bent.most / span, bent.snaps ? "breaks" : "folds");
@@ -692,10 +784,10 @@ test_bend (LrgSubstanceBench  *bench,
 	if (hangs && !(breaks && bent.snaps))
 		say (test, FALSE, "Too soft to lie on two supports: under %s it hangs through and slips off. %s would carry it.", t_mass, t_needed);
 	else if (breaks)
-		say (test, FALSE, "%s under %s: it bears %s, for its lowest fibre %s at %s. %s would hold.", bent.snaps ? "Breaks" : "Folds up", t_mass, t_most,
-		     bent.snaps ? "tears" : "gives", t_stress, t_needed);
+		say (test, FALSE, "%s under %s: it bears %s, for its %s %s at %s. %s would hold.", bent.snaps ? "Breaks" : "Folds up", t_mass, t_most,
+		     above ? "upper side" : "lowest fibre", above ? "is crushed" : bent.snaps ? "tears" : "gives", t_stress, t_needed);
 	else if (stays > 0.002 * sag)
-		say (test, FALSE, "Bent for good, by %s: its lowest fibre gives at %s. %s would have held.", t_stays, t_stress, t_needed);
+		say (test, FALSE, "Bent for good, by %s: its %s %s gives at %s. %s would have held.", t_stays, fibre, above ? "side" : "fibre", t_stress, t_needed);
 	else
 		say (test, TRUE, "Sags by %s under %s and springs back; it bears %s before it %s.", t_sag, t_mass, t_most, bent.snaps ? "breaks" : "folds up");
 	draw_bent (test, &bent, span, thickness, MIN (moment, bent.most), sag, stays, breaks || hangs);
@@ -710,7 +802,7 @@ test_bend (LrgSubstanceBench  *bench,
 			g_autoptr(LrgSection) wet = NULL;
 
 			lrg_stuff_set_state (stuff, say_number (bench, test, "temperature"), 0.04 * i, 0.0);
-			wet = new_strip (stuff, thickness, width);
+			wet = new_strip (stuff, thickness, width, laws);
 			lrg_substance_test_add_point (test, curve, 4.0 * i, 6.0 * lrg_section_get_strength (wet, NULL) / (width * thickness * thickness));
 		}
 	}
@@ -813,6 +905,8 @@ test_drop (LrgSubstanceBench  *bench,
 	g_autoptr(GArray)            of_ball = NULL;
 	const gfloat                 beside[3] = { (gfloat) (0.5 * size + 0.2), (gfloat) (height + BALL), 0.0f };
 	gdouble                      ball_back = 0.0;
+	gdouble                      ball_before = 0.0;   /* m/s down, the fastest there was */
+	gdouble                      ball_after = 0.0;    /* m/s up, when it came off */
 	gboolean                     ball_rises = FALSE;
 	gboolean                     ball_done = FALSE;
 	guint                        round = 0;
@@ -878,16 +972,22 @@ test_drop (LrgSubstanceBench  *bench,
 		/* the world goes on in steps of its own, 1/60 s as in a level: one point for each */
 		if (i == 0 || i == n || high != g_array_index (of_ball, gdouble, i - 1))
 			lrg_substance_test_add_point (test, 0, i / 240.0, high);
+		if (!ball_rises)
+			ball_before = MAX (ball_before, -v[1]);
 		/* the first time it comes up */
 		if (v[1] > 0.0f && landed >= 0.0)
 			ball_rises = TRUE;
 		if (ball_rises && !ball_done)
 		{
-			ball_back = MAX (ball_back, high);
+			ball_after = MAX (ball_after, v[1]);
 			ball_done = v[1] <= 0.0f;
 		}
 		(void) lrg_dynamics_world_step (world, 1.0f / 240.0f, NULL, NULL);
 	}
+	/* How high is told by its speeds.  In a step of 1/60 s it sinks into the floor by some
+	 * centimetres, and what comes back slowly has not come out again when it falls. */
+	if (ball_before > 0.0)
+		ball_back = height * ball_after / ball_before * ball_after / ball_before;
 	/* and what that does to it: its own weight, stopped by what sticks out of the floor */
 	panel = new_panel (bench, test, s, size, thickness, FALSE);
 	lrg_load_init (&load, LRG_LOAD_BLOW);
@@ -1003,6 +1103,42 @@ test_drop (LrgSubstanceBench  *bench,
 
 #define WINDOW (240u)            /* samples of a level: 5 ms */
 
+/* As loud as an ear finds it: weighting A of IEC 61672-1, whose four corners are here a
+ * chain of simple filters.  A plate of bread that swings twice in a second is not heard. */
+static gfloat *
+weigh_a (const gfloat *samples,
+         guint         n)
+{
+	static const struct { gdouble corner; gboolean high; } corners[6] = {
+		{ 20.598997, TRUE }, { 20.598997, TRUE }, { 107.65265, TRUE }, { 737.86223, TRUE }, { 12194.217, FALSE }, { 12194.217, FALSE }
+	};
+	gfloat  *out = g_memdup2 (samples, n * sizeof (gfloat));
+	guint    c;
+	guint    i;
+
+	for (c = 0; c < G_N_ELEMENTS (corners); c++)
+	{
+		const gdouble k = tan (G_PI * corners[c].corner / LRG_AIR_PULSE_RATE);
+		const gdouble back = (k - 1.0) / (k + 1.0);
+		const gdouble gain = corners[c].high ? 1.0 / (k + 1.0) : k / (k + 1.0);
+		gdouble       in = 0.0;
+		gdouble       y = 0.0;
+
+		for (i = 0; i < n; i++)
+		{
+			const gdouble x = out[i];
+
+			y = gain * (corners[c].high ? x - in : x + in) - back * y;
+			in = x;
+			out[i] = (gfloat) y;
+		}
+	}
+	/* 0 dB at 1 kHz */
+	for (i = 0; i < n; i++)
+		out[i] = (gfloat) (out[i] * 1.2589254);
+	return out;
+}
+
 static gboolean
 test_strike (LrgSubstanceBench  *bench,
              LrgSubstance       *s,
@@ -1025,6 +1161,7 @@ test_strike (LrgSubstanceBench  *bench,
 	g_autoptr(LrgAirPulse) sound = NULL;
 	g_autofree gfloat    *force = NULL;
 	g_autofree gdouble   *level = NULL;
+	g_autofree gfloat    *heard = NULL;
 	const gfloat         *samples;
 	LrgSoundingPlate      plate;
 	LrgTouchSide          a;
@@ -1083,15 +1220,16 @@ test_strike (LrgSubstanceBench  *bench,
 	note = lrg_sounding_plate_get_note (&plate, 1, 1);
 
 	samples = lrg_air_pulse_get_samples (sound, &n);
+	heard = weigh_a (samples, n);
 	n_levels = MAX (n / WINDOW, 1u);
 	level = g_new0 (gdouble, n_levels);
-	(void) lrg_substance_test_add_curve (test, "how loud by time", "time", "s", "level at 1 m", "dB");
+	(void) lrg_substance_test_add_curve (test, "how loud by time", "time", "s", "level at 1 m", "dB(A)");
 	for (i = 0; i < n_levels; i++)
 	{
 		gdouble square = 0.0;
 
 		for (k = 0; k < WINDOW && i * WINDOW + k < n; k++)
-			square += (gdouble) samples[i * WINDOW + k] * samples[i * WINDOW + k];
+			square += (gdouble) heard[i * WINDOW + k] * heard[i * WINDOW + k];
 		level[i] = 10.0 * log10 (MAX (square / WINDOW, 1e-14) / 4e-10);
 		if (level[i] > loudest)
 		{
@@ -1128,17 +1266,17 @@ test_strike (LrgSubstanceBench  *bench,
 		lrg_substance_test_add_point (test, 1, (gdouble) i / LRG_AIR_PULSE_RATE, samples[i]);
 	lrg_substance_test_add_number (test, "note", note, "Hz", "its lowest note");
 	lrg_substance_test_add_number (test, "rings", rings, "s", "until it is a thousandth as loud (60 dB)");
-	lrg_substance_test_add_number (test, "loudness", loudest, "dB", "at its loudest, 1 m away");
+	lrg_substance_test_add_number (test, "loudness", loudest, "dB(A)", "at its loudest, 1 m away, as an ear has it");
 	lrg_substance_test_add_number (test, "touches", time, "s", "how long the hammer is on it");
 	t_note = _lrg_substance_say (note, "Hz");
 	t_rings = _lrg_substance_say (rings, "s");
 	t_loud = _lrg_substance_say (loudest, NULL);
 	{
 		/* how often it swings until it is gone: a bell does so a thousand times */
-		const gdouble swings = note * rings;
+		const gdouble swings = MAX (note, 60.0) == note ? note * rings : 0.0;
 
-		say (test, TRUE, "%s Its lowest note is %s%s, it is gone after %s, and at its loudest it has %s dB a metre away.",
-		     swings > 250.0 && rings > 0.3 ? "Rings like a bell." : swings > 80.0 ? "Clinks." : "A dull knock.", t_note, note < 20.0 ? ", too low to be heard" : "", t_rings, t_loud);
+		say (test, TRUE, "%s Its lowest note is %s%s, it is gone after %s, and at its loudest it has %s dB(A) a metre away.",
+		     loudest < 25.0 ? "Hardly to be heard." : swings > 250.0 && rings > 0.3 ? "Rings like a bell." : swings > 80.0 ? "Clinks." : "A dull knock.", t_note, note < 20.0 ? ", too low to be heard" : "", t_rings, t_loud);
 	}
 	for (i = 0; i <= N_FRAMES; i++)
 	{
@@ -1539,6 +1677,19 @@ groove (const LrgTouch *touch,
 	return isfinite (deep) ? MAX (deep - lrg_touch_get_depth (&soft, load, radius), 0.0) : NAN;
 }
 
+/* what rubbing takes off; a thing is no hundred metres thick, so when it is much the way
+ * to a millimetre is said */
+static gchar *
+rubbed_words (gdouble worn,
+              gdouble way)
+{
+	g_autofree gchar *t_worn = _lrg_substance_say (worn, "m");
+	g_autofree gchar *t_way = _lrg_substance_say (way, "m");
+	g_autofree gchar *t_short = _lrg_substance_say (1e-3 * way / MAX (worn, 1e-30), "m");
+
+	return worn > 0.01 ? g_strdup_printf (" Rubbed, it loses a millimetre in every %s.", t_short) : g_strdup_printf (" Rubbed over %s it loses %s.", t_way, t_worn);
+}
+
 static gboolean
 test_scratch (LrgSubstanceBench  *bench,
               LrgSubstance       *s,
@@ -1568,8 +1719,6 @@ test_scratch (LrgSubstanceBench  *bench,
 	g_autofree gchar           *t_load = _lrg_substance_say (load, "N");
 	g_autofree gchar           *t_deep = NULL;
 	g_autofree gchar           *t_ratio = NULL;
-	g_autofree gchar           *t_worn = NULL;
-	g_autofree gchar           *t_way = _lrg_substance_say (way, "m");
 	g_autofree gchar           *t_friction = NULL;
 
 	if (other == NULL || !needs (s, "hardness", error) || !needs (other, "hardness", error))
@@ -1611,7 +1760,6 @@ test_scratch (LrgSubstanceBench  *bench,
 	lrg_substance_test_add_number (test, "friction-at-rest", lrg_substance_pair_get_friction_at_rest (pair, 0.0, say_number (bench, test, "temperature")), NULL, "until it slides");
 	t_deep = _lrg_substance_say (deep, "m");
 	t_ratio = _lrg_substance_say (ratio < 1.0 ? 1.0 / ratio : ratio, NULL);
-	t_worn = _lrg_substance_say (worn[0], "m");
 	{
 		g_autofree gchar *number = _lrg_substance_say (friction, NULL);
 
@@ -1620,7 +1768,7 @@ test_scratch (LrgSubstanceBench  *bench,
 	{
 		const gboolean   marks = deep > 1e-7;
 		g_autofree gchar *title = g_strdup (lrg_substance_get_title (other));
-		g_autofree gchar *rub = isfinite (worn[0]) ? g_strdup_printf (" Rubbed over %s it loses %s.", t_way, t_worn) : g_strdup ("");
+		g_autofree gchar *rub = isfinite (worn[0]) ? rubbed_words (worn[0], way) : g_strdup ("");
 
 		if (threads || gives)
 		{
@@ -1631,7 +1779,7 @@ test_scratch (LrgSubstanceBench  *bench,
 		else if (fabs (ratio - 1.0) < 0.05)
 			say (test, !marks, "As hard as %s: they scratch each other, %s deep with %s.%s%s", title, t_deep, t_load, rub, t_friction);
 		else if (ratio < 1.0)
-			say (test, !marks, "%s, %s times as hard, %s with %s.%s%s", title, t_ratio, marks ? "scratches it" : "leaves no mark on it", t_load, rub, t_friction);
+			say (test, !marks, "%s, %s times as hard, %s with %s.%s%s", title, t_ratio, deep > 5e-3 ? "sinks into it" : marks ? "scratches it" : "leaves no mark on it", t_load, rub, t_friction);
 		else
 			say (test, TRUE, "Is %s times as hard as %s and %s with %s.%s%s", t_ratio, title, marks ? "scratches it" : "leaves no mark on it", t_load, rub, t_friction);
 	}
@@ -1671,16 +1819,19 @@ _lrg_substance_bench_register_tests (void)
 	lrg_substance_test_register ("pull", "Pull", "A strip is stretched in a machine until it tears.", test_pull, GINT_TO_POINTER (1), NULL);
 	common_options ("pull", TRUE);
 	lrg_substance_test_register_option ("pull", "width", "m", 0.02, 1e-4, 1.0, "how wide the strip is");
+	laws_option ("pull");
 
 	lrg_substance_test_register ("press", "Press", "A block is squashed in a machine until it breaks or is half as high.", test_pull, GINT_TO_POINTER (-1), NULL);
 	common_options ("press", TRUE);
 	lrg_substance_test_register_option ("press", "width", "m", 0.02, 1e-4, 1.0, "how wide the block is");
+	laws_option ("press");
 
 	lrg_substance_test_register ("bend", "Bend", "A bar lies on two supports, a weight is set on its middle and taken off again.", test_bend, NULL, NULL);
 	common_options ("bend", TRUE);
 	lrg_substance_test_register_option ("bend", "load", "kg", 20.0, 0.001, 1e6, "the weight");
 	lrg_substance_test_register_option ("bend", "span", "m", 0.5, 0.01, 50.0, "from support to support");
 	lrg_substance_test_register_option ("bend", "width", "m", 0.1, 1e-3, 10.0, "how wide the bar is");
+	laws_option ("bend");
 
 	lrg_substance_test_register ("drop", "Drop", "A square plate falls flat on a floor, on which something small sticks out; a ball of 5 cm falls beside it.", test_drop, NULL, NULL);
 	common_options ("drop", TRUE);
