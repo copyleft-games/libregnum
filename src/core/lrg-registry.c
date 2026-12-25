@@ -94,6 +94,7 @@
 #include "../ocean/lrg-ocean-component.h"
 #include "../ocean/lrg-swimmer-component.h"
 #include "../ocean/lrg-raft-component.h"
+#include "../substance/lrg-condition-component.h"
 #include "../world3d/components/lrg-lamp-component.h"
 #include "../groom/lrg-groom-component.h"
 #include "../landscape/lrg-landscape-component.h"
@@ -615,6 +616,8 @@ static const LrgRegistryBuiltin builtin_catalog[] = {
     { "swimmer3d",                 lrg_swimmer_component_get_type },
     { "raft3d",                    lrg_raft_component_get_type },
     { "raft-part3d",               lrg_raft_part_component_get_type },
+    { "condition-world3d",         lrg_condition_world_component_get_type },
+    { "condition3d",               lrg_condition_component_get_type },
     { "lamp3d",                    lrg_lamp_component_get_type },
     { "person3d",                  lrg_person_component_get_type },
     { "landscape3d",               lrg_landscape_component_get_type },

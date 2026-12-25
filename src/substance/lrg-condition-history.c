@@ -29,7 +29,8 @@ struct _LrgConditionHistory
 	gdouble             start;
 	gdouble             last;         /* when @now was set */
 	LrgConditionWeather now;
-	gdouble             drying;       /* kg/(m2 s) in it */
+	gdouble             drying;       /* kg/(m2 s) in it, 0.5 m wide */
+	gdouble             drying_small; /* and 5 cm */
 	gboolean            fresh;        /* it began to rain with it */
 };
 
@@ -73,37 +74,65 @@ sane (gdouble value,
 }
 
 /*
+ * How fast vapour leaves an upright face of that width, m/s: rising by itself as by a
+ * plate (Churchill and Chu 1975), blown as by a flat plate (Pohlhausen: 0.664 Re^1/2
+ * Sc^1/3), and outdoors, where the wind is never even, as Mackay and Matsugu (1973)
+ * measured it.
+ */
+static gdouble
+transfer_of (gdouble film,
+             gdouble lift,
+             gdouble wind,
+             gdouble width)
+{
+	const gdouble spread = 2.49e-5 * pow (film / 298.15, 1.75);
+	const gdouble nu = 1.56e-5 * pow (film / 298.15, 1.7);
+	const gdouble schmidt = nu / spread;
+	const gdouble rayleigh = 9.81 * fabs (lift) * width * width * width / (nu * spread);
+	const gdouble still = (0.68 + 0.67 * pow (rayleigh, 0.25) / pow (1.0 + pow (0.492 / schmidt, 9.0 / 16.0), 4.0 / 9.0)) * spread / width;
+	const gdouble even = 0.664 * sqrt (wind * width / nu) * cbrt (schmidt) * spread / width;
+	const gdouble gusty = 0.0048 * pow (wind, 7.0 / 9.0) * pow (width, -1.0 / 9.0) * pow (schmidt, -2.0 / 3.0);
+	const gdouble blown = MAX (even, gusty);
+
+	return cbrt (still * still * still + blown * blown * blown);
+}
+
+/*
  * What a wet surface loses.  It cools until the air and the walls give it the heat
  * that the vapour takes: found by halving.  Heat comes as vapour goes (Lewis), and
  * 5.5 W/(m2 K) by radiation.
  */
 static gdouble
-drying_of (const LrgConditionWeather *weather)
+drying_of (const LrgConditionWeather *weather,
+           gdouble                    width)
 {
 	g_autoptr(LrgVolatility) water = lrg_volatility_new_preset ("water");
-	LrgAirSample             air;
-	gdouble                  vapour;
+	const gdouble            vapour = weather->humidity * lrg_volatility_get_pressure (water, weather->temperature);
 	gdouble                  low = MAX (weather->temperature - 60.0, 150.0);
 	gdouble                  high = weather->temperature;
 	gdouble                  rate = 0.0;
 	guint                    i;
 
-	lrg_air_sample_init_standard (&air, 101325.0, weather->temperature, weather->humidity);
-	vapour = weather->humidity * lrg_volatility_get_pressure (water, weather->temperature);
 	for (i = 0; i < 30; i++)
 	{
 		const gdouble t = 0.5 * (low + high);
-		const gdouble more = (lrg_volatility_get_pressure (water, t) - vapour) * 18.015e-3 / (8.314 * t);
-		gdouble       heat;
+		const gdouble there = MIN (lrg_volatility_get_pressure (water, t), 0.98 * 101325.0);
+		const gdouble more = (there - vapour) * 18.015e-3 / (8.314 * t);
+		gdouble       lift;
+		gdouble       speed;
 
 		if (more <= 0.0)
 		{
 			low = t;
+			rate = 0.0;
 			continue;
 		}
-		rate = MAX (lrg_volatility_get_evaporation (water, t, &air, weather->wind, 0.5), 0.0);
-		heat = (0.9 * 1.2 * 1006.0 * rate / more + 5.5) * (weather->temperature - t);
-		if (heat > rate * lrg_volatility_get_latent_heat (water, t))
+		/* cold air sinks, moist air rises */
+		lift = 1.0 - (1.0 - 0.378 * there / 101325.0) / (1.0 - 0.378 * vapour / 101325.0) * weather->temperature / t;
+		speed = transfer_of (0.5 * (t + weather->temperature), lift, MIN (weather->wind, 100.0), width);
+		/* near boiling the vapour makes its own wind (Stefan) */
+		rate = more * speed * (there > 0.05 * 101325.0 ? -log1p (-there / 101325.0) / (there / 101325.0) : 1.0);
+		if ((0.9 * 1.2 * 1006.0 * speed + 5.5) * (weather->temperature - t) > rate * lrg_volatility_get_latent_heat (water, t))
 			low = t;
 		else
 			high = t;
@@ -131,7 +160,8 @@ lrg_condition_history_init (LrgConditionHistory *self)
 {
 	self->pieces = g_array_new (FALSE, FALSE, sizeof (Piece));
 	lrg_condition_weather_init (&self->now);
-	self->drying = drying_of (&self->now);
+	self->drying = drying_of (&self->now, 0.5);
+	self->drying_small = drying_of (&self->now, 0.05);
 }
 
 LrgConditionHistory *
@@ -154,6 +184,7 @@ _lrg_condition_spell_add (LrgConditionSpell       *sum,
 		sum->temperature = (gfloat) ((sum->temperature * sum->duration + more->temperature * more->duration) / all);
 	sum->duration = all;
 	sum->drying += more->drying;
+	sum->drying_small += more->drying_small;
 	sum->rain += more->rain;
 	sum->rain_time += more->rain_time;
 	sum->showers += more->showers;
@@ -169,17 +200,20 @@ spell_of_now (LrgConditionHistory *self,
               gboolean             fresh,
               LrgConditionSpell   *spell)
 {
-	const gboolean rains = self->now.rain > 0.0;
+	/* below freezing nothing is damp (ISO 9223): what falls lies there until it thaws */
+	const gboolean thawed = self->now.temperature > 273.15;
+	const gboolean rains = self->now.rain > 0.0 && thawed;
 	guint          i;
 
 	memset (spell, 0, sizeof *spell);
 	spell->duration = duration;
 	spell->temperature = (gfloat) self->now.temperature;
 	spell->drying = (gfloat) (self->drying * duration);
+	spell->drying_small = (gfloat) (self->drying_small * duration);
 	spell->rain = (gfloat) (self->now.rain * duration);
 	spell->rain_time = rains ? (gfloat) duration : 0.0f;
 	spell->showers = rains && fresh ? 1.0f : 0.0f;
-	if (rains || (self->now.humidity > 0.8 && self->now.temperature > 273.15))
+	if (rains || (self->now.humidity > 0.8 && thawed))
 		spell->damp_time = (gfloat) duration;
 	for (i = 0; i < LRG_CONDITION_N_EXTRA; i++)
 		spell->extra[i] = (gfloat) (self->now.extra[i] * duration);
@@ -193,6 +227,7 @@ spell_cut (LrgConditionSpell *spell,
 
 	spell->duration *= share;
 	spell->drying = (gfloat) (spell->drying * share);
+	spell->drying_small = (gfloat) (spell->drying_small * share);
 	spell->rain = (gfloat) (spell->rain * share);
 	spell->rain_time = (gfloat) (spell->rain_time * share);
 	spell->showers = (gfloat) (spell->showers * share);
@@ -281,7 +316,8 @@ lrg_condition_history_set (LrgConditionHistory       *self,
 	self->now.rain = sane (weather->rain, 0.0, 1.0, 0.0);
 	for (i = 0; i < LRG_CONDITION_N_EXTRA; i++)
 		self->now.extra[i] = sane (weather->extra[i], -1e12, 1e12, 0.0);
-	self->drying = drying_of (&self->now);
+	self->drying = drying_of (&self->now, 0.5);
+	self->drying_small = drying_of (&self->now, 0.05);
 	if (self->now.rain > 0.0 && !rained)
 		self->fresh = TRUE;
 	else if (!(self->now.rain > 0.0))
@@ -499,6 +535,7 @@ put_spell (GByteArray              *out,
 	g_byte_array_append (out, &flags, 1);
 	_lrg_condition_put_float (out, s->temperature);
 	_lrg_condition_put_float (out, s->drying);
+	_lrg_condition_put_float (out, s->drying_small);
 	if ((flags & 1) != 0)
 	{
 		_lrg_condition_put_float (out, s->rain);
@@ -518,13 +555,15 @@ get_spell (const guint8     **data,
            LrgConditionSpell *s)
 {
 	gdouble v[5 + LRG_CONDITION_N_EXTRA + 1] = { 0 };
+	gdouble small;
 	guint8  flags;
 	guint   i;
 
 	if (*data >= end)
 		return FALSE;
 	flags = *(*data)++;
-	if (!_lrg_condition_get_float (data, end, &v[0]) || !_lrg_condition_get_float (data, end, &v[1]))
+	if (!_lrg_condition_get_float (data, end, &v[0]) || !_lrg_condition_get_float (data, end, &v[1])
+	    || !_lrg_condition_get_float (data, end, &small) || small < 0.0)
 		return FALSE;
 	if ((flags & 1) != 0
 	    && (!_lrg_condition_get_float (data, end, &v[2]) || !_lrg_condition_get_float (data, end, &v[3])
@@ -540,6 +579,7 @@ get_spell (const guint8     **data,
 			return FALSE;
 	s->temperature = (gfloat) v[0];
 	s->drying = (gfloat) v[1];
+	s->drying_small = (gfloat) small;
 	s->rain = (gfloat) v[2];
 	s->rain_time = (gfloat) v[3];
 	s->showers = (gfloat) v[4];

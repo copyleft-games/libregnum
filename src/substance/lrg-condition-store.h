@@ -15,6 +15,7 @@
 #error "Only <libregnum.h> can be included directly."
 #endif
 
+#include <gio/gio.h>
 #include <glib-object.h>
 #include "../lrg-version.h"
 #include "lrg-condition.h"
@@ -32,6 +33,8 @@ typedef struct _LrgConditionThing LrgConditionThing;
  * @shelter: share of the rain that is kept off it, 0 .. 1
  * @position: (array fixed-size=3): in the world, m
  * @born: since when it is there, s: it was new then
+ * @settings: (nullable): its own, when it is remembered another way than the rest: it can
+ *   be switched on where the store is off, and the other way round
  *
  * What a level tells of a thing.  It is not saved: the level knows it.
  *
@@ -46,6 +49,7 @@ struct _LrgConditionThing
 	gdouble              shelter;
 	gfloat               position[3];
 	gdouble              born;
+	LrgConditionSettings *settings;
 };
 
 typedef struct _LrgConditionStats LrgConditionStats;
@@ -101,6 +105,44 @@ G_DECLARE_FINAL_TYPE (LrgConditionStore, lrg_condition_store, LRG, CONDITION_STO
 LRG_AVAILABLE_IN_ALL
 LrgConditionStore * lrg_condition_store_new (LrgConditionKinds *kinds,
                                              gdouble            time);
+
+/**
+ * lrg_condition_store_get_kinds:
+ * @self: an #LrgConditionStore
+ *
+ * Returns: (transfer none): the kinds it was made with
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+LrgConditionKinds * lrg_condition_store_get_kinds (LrgConditionStore *self);
+
+/**
+ * lrg_condition_store_set_settings:
+ * @self: an #LrgConditionStore
+ * @settings: (nullable): what is remembered and how, for example those of the project
+ *
+ * While @settings are off, lrg_condition_store_add() takes only things that have
+ * settings of their own and are switched on by them.  Without any, a store remembers
+ * all kinds of every thing it is given: who makes a store and adds a thing has asked
+ * for it.  Set them before things are added; what is switched off later stays as it is.
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_condition_store_set_settings (LrgConditionStore    *self,
+                                       LrgConditionSettings *settings);
+
+/**
+ * lrg_condition_store_get_settings:
+ * @self: an #LrgConditionStore
+ *
+ * Returns: (transfer none) (nullable): what was set
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+LrgConditionSettings * lrg_condition_store_get_settings (LrgConditionStore *self);
 
 /**
  * lrg_condition_store_set_budget:
@@ -173,6 +215,45 @@ LRG_AVAILABLE_IN_ALL
 void lrg_condition_store_add (LrgConditionStore       *self,
                               guint32                  id,
                               const LrgConditionThing *thing);
+
+/**
+ * lrg_condition_store_move:
+ * @self: an #LrgConditionStore
+ * @id: its number
+ * @position: (array fixed-size=3): where it is now, in the world
+ *
+ * For things that move about in one place: only where the players are nearest to.  When
+ * it comes to another place call lrg_condition_store_add().
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_condition_store_move (LrgConditionStore *self,
+                               guint32            id,
+                               const gfloat      *position);
+
+/**
+ * lrg_condition_store_set_pose:
+ * @self: an #LrgConditionStore
+ * @id: its number
+ * @matrices: (nullable) (array): sixteen numbers for each part, see
+ *   lrg_condition_set_pose()
+ * @n_parts: how many parts
+ * @gravity: (nullable) (array fixed-size=3): m/s2, (0, -9.81, 0) without
+ *
+ * Says how a thing is held, so that water on it finds its way down.  Things nobody says
+ * this of are as they were made.  Call it as often as you like: it costs a copy, and
+ * something only when there is water on it.  A pose is not saved and not sent: each
+ * player knows where things are.
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_condition_store_set_pose (LrgConditionStore *self,
+                                   guint32            id,
+                                   const gfloat      *matrices,
+                                   guint              n_parts,
+                                   const gfloat      *gravity);
 
 /**
  * lrg_condition_store_remove:
@@ -335,6 +416,39 @@ gdouble lrg_condition_store_wipe (LrgConditionStore *self,
  */
 LRG_AVAILABLE_IN_ALL
 GBytes * lrg_condition_store_save (LrgConditionStore *self);
+
+/**
+ * lrg_condition_store_save_async:
+ * @self: an #LrgConditionStore
+ * @cancellable: (nullable): to stop it
+ * @callback: (nullable) (scope async) (closure user_data): called when it is done
+ * @user_data: for @callback
+ *
+ * As lrg_condition_store_save(), but the long part of it, squeezing, is done on another
+ * thread.  What is saved is the world as it is now; it can go on at once.
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_condition_store_save_async (LrgConditionStore   *self,
+                                     GCancellable        *cancellable,
+                                     GAsyncReadyCallback  callback,
+                                     gpointer             user_data);
+
+/**
+ * lrg_condition_store_save_finish:
+ * @self: an #LrgConditionStore
+ * @result: what the callback got
+ * @error: return location for a #GError
+ *
+ * Returns: (transfer full) (nullable): the same bytes lrg_condition_store_save() gives
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+GBytes * lrg_condition_store_save_finish (LrgConditionStore  *self,
+                                          GAsyncResult       *result,
+                                          GError            **error);
 
 /**
  * lrg_condition_store_load:

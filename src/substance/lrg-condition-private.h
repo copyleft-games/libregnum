@@ -11,14 +11,12 @@
 
 #include <glib-object.h>
 #include "lrg-condition.h"
+#include "lrg-condition-settings.h"
 
 G_BEGIN_DECLS
 
 /* Spots an unseen thing is worked out with, whatever it is kept in. */
 #define LRG_CONDITION_COARSE (64)
-/* Most small steps in one lrg_condition_advance(). */
-#define LRG_CONDITION_STEPS  (64)
-
 typedef struct
 {
 	LrgConditionChannel def;
@@ -34,25 +32,102 @@ guint                          _lrg_condition_kinds_n_layers   (LrgConditionKind
 /* Without the built-in ones. */
 LrgConditionKinds             *_lrg_condition_kinds_new_empty  (void);
 
-/* The spots of a surface at one detail. */
+/* The numbers of LrgConditionSettings; the table in its file says what each is. */
 typedef struct
 {
+	gdouble drying_speed;
+	gdouble soaking_speed;
+	gdouble wicking_speed;
+	gdouble running_speed;
+	gdouble fastest_run;
+	gdouble drip_time;
+	gdouble washing_speed;
+	gdouble warming_speed;
+	gdouble rust_speed;
+	gdouble rust_creep;
+	gdouble rust_streaks;
+	gdouble streak_length;
+	gdouble pixel;
+	gdouble spots_by_pixel;
+	gdouble finest;
+	gdouble finest_kept;
+	gdouble most_steps;
+	gdouble settle_time;
+	gdouble quiet_time;
+	gdouble near_step;
+	gdouble quiet_step;
+	gdouble far_step;
+	gdouble fade_time;
+	gdouble budget_bytes;
+	gdouble budget_spots;
+	gdouble budget_waking;
+	gdouble awake_share;
+} LrgConditionNumbers;
+
+/* @settings: %NULL for things of a game that made them itself: all of it, as in life. */
+const LrgConditionNumbers *_lrg_condition_numbers          (LrgConditionSettings *settings);
+gboolean                   _lrg_condition_settings_channel (LrgConditionSettings *settings,
+                                                            LrgConditionKinds    *kinds,
+                                                            guint                 channel);
+gboolean                   _lrg_condition_settings_layer   (LrgConditionSettings *settings,
+                                                            LrgConditionKinds    *kinds,
+                                                            guint                 layer);
+gboolean                   _lrg_condition_settings_on      (LrgConditionSettings *settings);
+/* Another one for each change of any kinds. */
+guint64                    _lrg_condition_kinds_stamp      (LrgConditionKinds    *kinds);
+
+typedef struct _LrgConditionLevel LrgConditionLevel;
+typedef struct _LrgConditionSlope LrgConditionSlope;
+
+/* Which way water goes over the spots of a detail, for a pose. */
+struct _LrgConditionSlope
+{
 	guint    n;
+	gboolean still;      /* nothing falls */
+	gfloat  *height;     /* m */
+	gfloat  *flat;       /* how much of a puddle stands on it, 0 .. 1 */
+	gfloat  *pond;       /* m of water until it runs over */
+	guint8  *hem;        /* what comes here drips */
+	gfloat  *fall;       /* by link: share of what runs off the higher one that goes this
+	                      * way; below 0 from the second to the first */
+	gfloat  *steep;      /* by link: metres down by metre, from the first to the second */
+	guint32 *order;      /* each spot before those it runs to */
+	guint32 *first;      /* n + 1: where those begin in @to */
+	guint32 *to;
+	gfloat  *share;
+	guint32 *pool;       /* number of the level piece or pond it is part of, or G_MAXUINT32 */
+	guint    n_pools;
+	guint32 *pool_first; /* n_pools + 1: where those of each begin in @pool_cell */
+	guint32 *pool_cell;
+	gdouble  mean_flat;
+	gdouble  mean_pond;
+};
+
+/* The spots of a surface at one detail. */
+struct _LrgConditionLevel
+{
+	guint    n;
+	gfloat   spacing;    /* m, the root of the mean area */
 	gfloat  *area;       /* m2 */
 	gfloat  *position;   /* 3 n */
+	gfloat  *normal;     /* 3 n */
+	gfloat  *way;        /* -0.5 .. 0.5: where water finds its way more easily */
+	guint8  *part;       /* that it moves with */
+	guint8  *rim;        /* the surface ends here */
 	guint    n_links;
-	guint32 *link;       /* 2 n_links: the higher one, the lower one */
+	guint32 *link;       /* 2 n_links */
 	gfloat  *reach;      /* width of the border by the distance */
-	gfloat  *fall;       /* share of what runs off the higher one that goes this way */
 	gfloat  *step;       /* m between them */
-	guint8  *lowest;     /* no neighbour is lower */
-	guint    n_down;
-	guint32 *down;       /* links that fall, those from the highest spots first */
-} LrgConditionLevel;
+	const LrgConditionLevel *finest;   /* of the same shape */
+	LrgConditionSlope *rest;   /* as it was made, with -y down */
+};
 
 /* @detail: the number of spots, or a power of two below it. */
 const LrgConditionLevel *_lrg_condition_surface_level  (LrgConditionSurface *self,
                                                         guint                detail);
+gfloat _lrg_condition_noise (const gfloat *p,
+                             gfloat        scale,
+                             guint32       seed);
 /* The picture its spots lie in; NULL when they lie in none. */
 const guint32           *_lrg_condition_surface_texels (LrgConditionSurface *self,
                                                         guint               *width,
@@ -124,6 +199,17 @@ _lrg_condition_unzigzag (guint64 v)
 	return (gint64) (v >> 1) ^ -(gint64) (v & 1);
 }
 
+/* The rows of heights of a pose, 4 floats by part. */
+gfloat  *_lrg_condition_rows_new (const gfloat *matrices,
+                                  guint         n_parts,
+                                  const gfloat *gravity);
+void     _lrg_condition_set_rows (LrgCondition *self,
+                                  const gfloat *rows,
+                                  guint         n_parts);
+
+/* How many spots were worked out since it was asked last, times the steps. */
+guint    _lrg_condition_take_work (LrgCondition *self);
+
 /* Whether anything of it is kept by spot. */
 gboolean _lrg_condition_has_spots (const LrgCondition *self);
 
@@ -141,5 +227,87 @@ GBytes  *_lrg_condition_translate (GBytes            *bytes,
                                    LrgConditionKinds *to,
                                    const guint       *channels,
                                    const guint       *layers);
+
+/* ---- lrg-condition-flow.c ---- */
+
+/* What the laws of water need, worked out once. */
+typedef struct
+{
+	gdouble capacity;    /* kg/m2 in it */
+	gdouble uptake2;     /* kg2/(m4 s) */
+	gdouble film;        /* kg/m2 that stay on what is steep */
+	gdouble puddle;      /* and on what is level */
+	gdouble critical;    /* kg/m2 in and on it, below which it dries slower */
+	gdouble spread;      /* m2/s */
+	gdouble climb;       /* m */
+	gdouble run;         /* strength of running */
+	gdouble fastest;     /* m/s */
+	gdouble drip_time;   /* s */
+} LrgConditionSoil;
+
+/* What a spell does to something that soaks, by second. */
+typedef struct
+{
+	gdouble duration;
+	gdouble rain;       /* kg/(m2 s) that go on it */
+	gdouble drying;     /* kg/(m2 s) from a full spot */
+	gdouble rain_time;
+	gdouble showers;
+	gdouble damp_time;
+} LrgConditionSoaking;
+
+/* @rows: 4 floats for each part, with which a point of it has its height, and as long
+ * as gravity is strong; NULL for the rest pose. */
+LrgConditionSlope *_lrg_condition_slope_new  (const LrgConditionLevel *level,
+                                              const gfloat            *rows,
+                                              guint                    n_parts);
+void               _lrg_condition_slope_free (LrgConditionSlope       *slope);
+
+void    _lrg_condition_soil_init       (LrgConditionSoil          *soil,
+                                        const LrgConditionTraits  *traits,
+                                        const LrgConditionNumbers *numbers);
+gdouble _lrg_condition_hold            (const LrgConditionSoil    *soil,
+                                        gdouble                    flat,
+                                        gdouble                    pond);
+gdouble _lrg_condition_sip             (const LrgConditionSoil    *soil,
+                                        gdouble                    in,
+                                        gdouble                    seconds);
+void    _lrg_condition_soak_spot       (gdouble                   *in,
+                                        gdouble                   *on,
+                                        const LrgConditionSoaking *s,
+                                        const LrgConditionSoil    *soil,
+                                        gdouble                    hold,
+                                        gdouble                   *dripped,
+                                        gdouble                   *dried);
+gdouble _lrg_condition_damp_for        (gdouble                    in,
+                                        gdouble                    on,
+                                        const LrgConditionSoaking *s,
+                                        const LrgConditionSoil    *soil,
+                                        gdouble                    hold);
+gdouble _lrg_condition_soak_longest    (const LrgConditionSoil    *soil,
+                                        gdouble                    spot,
+                                        guint                      most);
+gboolean _lrg_condition_soak_runs      (const LrgConditionLevel   *level,
+                                        const LrgConditionSlope   *slope,
+                                        const LrgConditionSoil    *soil,
+                                        const gfloat              *in,
+                                        const gfloat              *on);
+guint   _lrg_condition_soak_steps_for  (const LrgConditionLevel   *level,
+                                        const LrgConditionSlope   *slope,
+                                        const LrgConditionSoil    *soil,
+                                        const gfloat              *in,
+                                        const gfloat              *on,
+                                        gdouble                    area,
+                                        gdouble                    seconds,
+                                        guint                      most);
+void    _lrg_condition_soak_steps      (const LrgConditionLevel   *level,
+                                        const LrgConditionSlope   *slope,
+                                        const LrgConditionSoil    *soil,
+                                        const LrgConditionSoaking *s,
+                                        gfloat                    *in,
+                                        gfloat                    *on,
+                                        guint                      steps,
+                                        gdouble                   *dripped,
+                                        gdouble                   *dried);
 
 G_END_DECLS
