@@ -13,6 +13,7 @@
 #include <math.h>
 #include <string.h>
 
+#include "lrg-ballistics-private.h"
 #include "lrg-substance-parts.h"
 #include "lrg-make-level-private.h"
 #include "lrg-substance-private.h"
@@ -136,7 +137,8 @@ static const struct
 	{ "sound", "walls swallow, throw back and let through sound by what they are made of", "acoustics muffling hearing" },
 	{ "wounds", "a bullet goes through clothes and body layer by layer", "wound wounded" },
 	{ "bleeding", "wounds bleed: clothes soak, floors get pools", "blood bleed gore" },
-	{ "bending", "what is bent goes by real laws: rubber stretches in a curve, wood crumples, tempered glass has a pressed skin", "sections laws" }
+	{ "bending", "what is bent goes by real laws: rubber stretches in a curve, wood crumples, tempered glass has a pressed skin", "sections laws" },
+	{ "ballistics", "what flies keeps its balance or turns over, and glances off what it meets at a slant", "ricochet ricochets glancing yaw keyholing bullets" }
 };
 
 /* What each costs a game, for whoever switches it on: from the tables "Speed" and "Cost"
@@ -163,7 +165,8 @@ static const struct
 	{ "sound", "7 to 14 us once for each wall, when the air of a level is made and when what it is made of changes; then nothing" },
 	{ "wounds", "0.2 to 0.6 ms for a bullet through somebody; without one nothing" },
 	{ "bleeding", "for a person who bleeds near by 25 us a step of the level, their cloth on a thread, and some 0.2 ms of the processor to draw what is stained and the floor" },
-	{ "bending", "nothing in a level that runs; a plate or a beam that is worked out takes up to twice as long" }
+	{ "bending", "nothing in a level that runs; a plate or a beam that is worked out takes up to twice as long" },
+	{ "ballistics", "@COST@" }
 };
 
 static KnownPart *
@@ -197,6 +200,7 @@ ensure_known (void)
 	for (i = 0; i < G_N_ELEMENTS (engine_parts); i++)
 		know (g_quark_from_static_string (engine_parts[i].name))->meaning = g_strdup (engine_parts[i].meaning);
 	_lrg_make_know_parts ();
+	_lrg_ballistics_know ();
 	/* a file may name them before anything has a weight */
 	_lrg_weight_settings_register_parts ();
 	for (i = 0; i < G_N_ELEMENTS (engine_costs); i++)

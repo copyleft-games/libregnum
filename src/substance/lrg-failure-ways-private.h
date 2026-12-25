@@ -43,6 +43,15 @@ gdouble _lrg_failure_get_rate_factor (const LrgFailureCase *about,
                                       gdouble               rate);
 G_GNUC_INTERNAL
 gdouble _lrg_failure_get_cavity (const FailureStuff *stuff);
+/* What it bears, Pa, of something small and fast that pushes or ploughs through it: for each
+ * kind of material the law its hole goes by.  Stone: @stone (fc / MPa)^@power fc.
+ * @out_crushes: it is crushed into its own pores or pushed aside whatever comes: wood,
+ * sand, foam, not metal, stone and glass, on which what is softer flattens. */
+G_GNUC_INTERNAL
+gdouble _lrg_failure_get_bearing (const LrgFailureCase *about,
+                                  gdouble               stone,
+                                  gdouble               power,
+                                  gboolean             *out_crushes);
 G_GNUC_INTERNAL
 gdouble _lrg_failure_get_dish (const FailureStuff *stuff,
                                gdouble             flow,

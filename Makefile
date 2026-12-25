@@ -707,6 +707,9 @@ PUBLIC_HEADERS := \
 	src/substance/lrg-failure-settings.h \
 	src/substance/lrg-failure.h \
 	src/substance/lrg-failure-level-component.h \
+	src/substance/lrg-ballistics.h \
+	src/substance/lrg-flight.h \
+	src/substance/lrg-glance.h \
 	src/substance/lrg-wound-settings.h \
 	src/substance/lrg-anatomy.h \
 	src/substance/lrg-bleeding.h \
@@ -1969,6 +1972,9 @@ SOURCES := \
 	src/depth/lrg-hull-spray.c \
 	src/substance/lrg-failure-settings.c \
 	src/substance/lrg-failure-level-component.c \
+	src/substance/lrg-ballistics.c \
+	src/substance/lrg-flight.c \
+	src/substance/lrg-glance.c \
 	src/substance/lrg-wound-settings.c \
 	src/substance/lrg-anatomy.c \
 	src/substance/lrg-bleeding.c \
