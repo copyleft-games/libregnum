@@ -1,0 +1,51 @@
+#+title: Epic: Materials
+#+description: Plan and contract of the Materials epic: one description of what things are made of, read by every module, and what the world remembers of each thing
+#+authors: Ben Doty
+#+categories: libregnum epic
+#+created: 2026-12-24T22:25:00-05:00
+
+* Goal
+One honest description of what a thing is made of. From it, its shape and its load follows what happens: wood gets a hole with splinters, thick steel a dent, concrete a crater, a shirt a dark wet spot that dries. The same numbers count for bullets, pressure, heat, water, air and sound. No rule says "bullet against wood".
+
+* Why
+Today the same material is described apart, with numbers of its own, by =LrgMaterial= (looks), =LrgDestructionMaterial=, =LrgFireProfile=, =LrgAirMaterial=, =LrgImpact=, =LrgHullMaterial=, panes, voxel types and the friction of bodies. "Glass" weighs, breaks and rings differently depending on who asks. Liquids have one good description (=LrgLiquid=, by temperature); solids get the same.
+
+* Principles
+- *Open to everybody.* A material is a small text file; =based-on= names what it resembles and only what differs is written. The built-in ones are such files too, with no special place in the code. Somebody new makes a working material in two minutes with three lines.
+- *Any property.* Games and mods add their own properties, ways to fail, decay and react, which are saved, edited and sent like the built-in ones.
+- *Any number* may be a constant or a curve (by temperature, wetness, rate).
+- *Guesses are marked.* What is not given is taken from what it is based on or from its class, and says so. Every number of the library names its source or is marked as a guess.
+- *Worked out, never typed in*: weight, buoyancy, stopping power, the note when struck, muffling by mass.
+- *A thing has a state* apart from its material: temperature, wetness, wear, what lies on it. What it is, and what it has been through.
+- Nothing that is there changes: old files, defaults and results stay; modules read the new description only when asked to.
+- Pay for what is used: a game without materials pays nothing; far and unseen things cost next to nothing.
+
+* Rules
+- New code only adds API. No new required dependency. Processor paths are tested without a display.
+- Physics is tested against published results, in =make physics=.
+- Every public type is in =libregnum.h=, has GIR annotations, =Since= tags and a page under =docs/modules/=.
+- The branch does not bump the version. It is built on the Air epic (=epic/air=) and merges after it.
+
+* Names
+=LrgMaterial= is how a thing looks and stays so. What a thing is made of is an =LrgSubstance= (=src/substance/=), in files =*.material.yaml= with =type: material=, for that is what people call it. What a thing has been through is an =LrgCondition=.
+
+* Phases
+| Phase | Delivers |
+|-------+----------|
+| 0 Memory (go or no-go) | How much state a spot, a thing, a level and a city can keep, near and far, saved and sent, in bytes and microseconds |
+| 1 Description and library | =LrgSubstance=, files, =based-on=, curves, guesses, own properties, pairs of materials; about 120 materials with sources |
+| 2 What happens | From material, thickness and load to bend, dent, crack, shatter, chip, tear, buckle, melt or char: one answer for bullets, pressure, blasts, blows and heat |
+| 3 Everybody reads it | Destruction, fire, sound, impacts, hulls, panes, bodies, voxels: old descriptions filled from the new one on request |
+| 4 Condition | Soaking, dripping, drying, stains; layers of dirt, blood, paint; beads that roll; liquids that cling |
+| 5 Time and heat | Rust, rot, brittle plastic, frost; melting, charring, ash and slag; paint and oil that protect |
+| 6 Direction, joints, change | Grain and layers; glue, welds, seams; dough to bread, clay to brick, steel by tempering; loose stuff (sand, snow) |
+| 7 Tools and proof | Test bench in the editor (pull, bend, drop, soak, heat, strike) beside measured curves; scripting; network rules; showcase |
+
+First tests that people can judge: one bullet, five materials, three thicknesses; a glass of water over a cotton, a wool and a waxed jacket; a face with dust, then sweat, then rain.
+
+* Status
+| Phase | State |
+|-------+-------|
+| 0 Memory | Started 2026-12-24 |
+| 1 Description and library | Started 2026-12-24 |
+| 2 to 7 | Not begun |
