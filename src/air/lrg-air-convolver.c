@@ -140,12 +140,12 @@ transform (const AirFft *fft,
 	}
 }
 
-AIR_HOT void
-_lrg_air_fft_forward (const AirFft *fft,
-                      const gfloat *in,
-                      gfloat       *re,
-                      gfloat       *im,
-                      gfloat       *work)
+static AIR_HOT void
+forward (const AirFft *fft,
+         const gfloat *in,
+         gfloat       *re,
+         gfloat       *im,
+         gfloat       *work)
 {
 	const guint n = fft->half;
 	guint       i;
@@ -178,12 +178,12 @@ _lrg_air_fft_forward (const AirFft *fft,
 	}
 }
 
-AIR_HOT void
-_lrg_air_fft_inverse (const AirFft *fft,
-                      const gfloat *re,
-                      const gfloat *im,
-                      gfloat       *out,
-                      gfloat       *work)
+static AIR_HOT void
+inverse (const AirFft *fft,
+         const gfloat *re,
+         const gfloat *im,
+         gfloat       *out,
+         gfloat       *work)
 {
 	const guint  n = fft->half;
 	const gfloat scale = 1.0f / (gfloat) n;
@@ -212,6 +212,28 @@ _lrg_air_fft_inverse (const AirFft *fft,
 		out[2u * i] = x[i] * scale;
 		out[2u * i + 1u] = y[i] * scale;
 	}
+}
+
+/* The clones are of static functions: that which picks one of them is seen from
+ * outside the library otherwise, whatever the visibility says. */
+void
+_lrg_air_fft_forward (const AirFft *fft,
+                      const gfloat *in,
+                      gfloat       *re,
+                      gfloat       *im,
+                      gfloat       *work)
+{
+	forward (fft, in, re, im, work);
+}
+
+void
+_lrg_air_fft_inverse (const AirFft *fft,
+                      const gfloat *re,
+                      const gfloat *im,
+                      gfloat       *out,
+                      gfloat       *work)
+{
+	inverse (fft, re, im, out, work);
 }
 
 /* ==========================================================================

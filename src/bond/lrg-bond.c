@@ -2671,7 +2671,7 @@ static gboolean
 is_way (LrgBond          *self,
         const LrgBondWay *w)
 {
-	return liquid_is_finite3 (w->from_point) && liquid_is_finite3 (w->to_point) && w->area >= 0.0f && w->area < 1e6f && w->tall >= 0.0f
+	return liquid_is_finite3 (w->from_point) && liquid_is_finite3 (w->to_point) && w->area >= 0.0f && w->area <= 1e6f && w->tall >= 0.0f
 	       && w->tall < 1e4f && w->length >= 0.0f && w->length < 1e7f && w->roughness >= 0.0f && isfinite (w->roughness) && w->loss >= 0.0f
 	       && isfinite (w->loss) && isfinite (w->crest) && isfinite (w->open) && w->pump_pressure >= 0.0f && isfinite (w->pump_pressure)
 	       && w->pump_flow >= 0.0f && isfinite (w->pump_flow) && liquid_is_finite3 (w->direction)
