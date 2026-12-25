@@ -432,7 +432,7 @@ static const gchar quad_fs[] =
 	"    if (r2 > 1.0) discard;\n"
 	"    vec3 n = vec3(corner, sqrt(1.0 - r2));\n"
 	"    vec3 wn = normalize(mat3(toWorld) * n);\n"
-	"    vec3 light = mix(vec3(0.36, 0.38, 0.42), vec3(0.75, 0.80, 0.85), wn.y * 0.5 + 0.5);\n"
+	"    vec3 light = mix(vec3(0.35, 0.38, 0.42), vec3(0.75, 0.80, 0.85), wn.y * 0.5 + 0.5);\n"
 	"    if (lrg_env_active()) {\n"
 	"        lrg_env_set_point((toWorld * vec4(middle, 1.0)).xyz);\n"
 	"        light = lrg_env_diffuse(wn) + 0.05;\n"

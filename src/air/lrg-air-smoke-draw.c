@@ -132,7 +132,7 @@ static const gchar *march_body =
 	"        if (sigma < 1e-4) continue;\n"
 	"        float st = exp(-sigma * dt);\n"
 	"        float vis = m.b > 0.01 ? lrg_sun_shadow_f(p, vec3(0.0), 0) * m.b : 0.0;\n"
-	"        vec3 l = tint * (sunColor * (ph * vis) + ambient * (0.36 + 0.65 * m.a));\n"
+	"        vec3 l = tint * (sunColor * (ph * vis) + ambient * (0.35 + 0.65 * m.a));\n"
 	/* a black body of m.g kelvin over 293, as far as eyes see it */
 	"        float hot = clamp((m.g - 480.0) / 900.0, 0.0, 1.5);\n"
 	"        l += vec3(4.0, 1.3, 0.25) * hot * hot * hot;\n"
