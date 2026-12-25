@@ -420,7 +420,8 @@ test-condition-water /condition-water/running
 test-made-of /made-of/sound-loss
 test-made-of /made-of/damp
 test-made-of /made-of/dries
-test-made-of /made-of/bounce"
+test-made-of /made-of/bounce
+test-made-of-fire /made-of-fire/creep"
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 
