@@ -8,6 +8,7 @@
  */
 
 #include "lrg-project.h"
+#include "../substance/lrg-substance-parts.h"
 #include "lrg-asset-database.h"
 #include "../lrg-enums.h"
 #include "../physics/lrg-physics-layers.h"
@@ -573,4 +574,58 @@ lrg_project_set_audio_mixer (LrgProject  *self,
 		path = NULL;
 	g_free (self->audio_mixer);
 	self->audio_mixer = g_strdup (path);
+}
+
+/* the place of "materials" among what stands beside project:, or -1 */
+static gint
+find_material_parts (LrgProject *self)
+{
+	guint i;
+
+	for (i = 0; i < self->extra_root_keys->len; i++)
+		if (g_str_equal (g_ptr_array_index (self->extra_root_keys, i), "materials"))
+			return (gint) i;
+	return -1;
+}
+
+gchar *
+lrg_project_get_material_parts (LrgProject *self)
+{
+	g_autoptr(LrgSubstanceParts) parts = NULL;
+	gint                         at;
+
+	g_return_val_if_fail (LRG_IS_PROJECT (self), NULL);
+	at = find_material_parts (self);
+	parts = lrg_substance_parts_new ();
+	if (at < 0 || !lrg_substance_parts_load_yaml (parts, g_ptr_array_index (self->extra_root_nodes, (guint) at), NULL))
+		return g_strdup ("");
+	return lrg_substance_parts_get_text (parts);
+}
+
+gboolean
+lrg_project_set_material_parts (LrgProject   *self,
+                                const gchar  *text,
+                                GError      **error)
+{
+	g_autoptr(LrgSubstanceParts) parts = NULL;
+	g_autoptr(YamlMapping)       block = NULL;
+	gint                         at;
+
+	g_return_val_if_fail (LRG_IS_PROJECT (self), FALSE);
+	parts = lrg_substance_parts_new ();
+	if (!lrg_substance_parts_set_text (parts, text, error))
+		return FALSE;
+	at = find_material_parts (self);
+	if (at >= 0)
+	{
+		g_ptr_array_remove_index (self->extra_root_keys, (guint) at);
+		g_ptr_array_remove_index (self->extra_root_nodes, (guint) at);
+	}
+	block = lrg_substance_parts_to_yaml (parts);
+	if (block != NULL)
+	{
+		g_ptr_array_add (self->extra_root_keys, g_strdup ("materials"));
+		g_ptr_array_add (self->extra_root_nodes, yaml_node_new_mapping (block));
+	}
+	return TRUE;
 }

@@ -1378,10 +1378,12 @@ lrg_dyn_manifold_setup (LrgDynManifold                 *m,
 		 * with the restitution. Penetration is left to the position
 		 * pass (no velocity bias, so no energy is added). */
 		vn = cs_row_velocity (a, b, m->normal, &p->normal_row);
-		p->target_velocity = (p->depth < 0.0f) ? p->depth / dt : 0.0f;
+		p->target_velocity = (p->depth - m->sink < 0.0f) ? (p->depth - m->sink) / dt : 0.0f;
 		if (m->restitution > 0.0f && vn < -settings->restitution_threshold &&
 		    (p->depth >= 0.0f || -vn * dt > -p->depth))
 			p->target_velocity = MAX (p->target_velocity, -m->restitution * vn);
+		if (p->bounce > 0.0f)
+			p->target_velocity = MAX (p->target_velocity, p->bounce);
 	}
 
 	/* Friction centre per body, and each point's distance to it in the
@@ -1537,6 +1539,57 @@ lrg_dyn_manifold_solve_velocity (LrgDynManifold *m,
 		}
 	}
 
+	/* Rolling resistance: it takes up to rolling * normal force to turn
+	 * one on the other. */
+	if (m->rolling > 0.0f)
+	{
+		gfloat w[3];
+		gfloat ia[3];
+		gfloat ib[3];
+		gfloat next[3];
+		gfloat along;
+		gfloat size;
+		gfloat k_inv;
+		gfloat limit;
+		guint k;
+
+		for (k = 0; k < 3u; k++)
+			w[k] = b->angular_velocity[k] - a->angular_velocity[k];
+		along = cs_dot (w, m->normal);
+		for (k = 0; k < 3u; k++)
+			w[k] -= along * m->normal[k];
+		size = sqrtf (cs_dot (w, w));
+		limit = 0.0f;
+		for (i = 0; i < m->n_points; i++)
+			limit += m->points[i].normal_impulse;
+		limit *= m->rolling;
+		if (size > 1.0e-9f)
+		{
+			lrg_solver_body_mul_inv_inertia (a, w, ia);
+			lrg_solver_body_mul_inv_inertia (b, w, ib);
+			k_inv = ((a->inv_mass > 0.0f ? cs_dot (w, ia) : 0.0f) + (b->inv_mass > 0.0f ? cs_dot (w, ib) : 0.0f)) / (size * size);
+			if (k_inv > 0.0f)
+			{
+				for (k = 0; k < 3u; k++)
+					next[k] = m->roll_impulse[k] - w[k] / k_inv;
+				size = sqrtf (cs_dot (next, next));
+				if (size > limit)
+					for (k = 0; k < 3u; k++)
+						next[k] *= limit / size;
+				for (k = 0; k < 3u; k++)
+				{
+					w[k] = next[k] - m->roll_impulse[k];
+					m->roll_impulse[k] = next[k];
+				}
+				lrg_solver_body_apply_angular_impulse (b, w);
+				for (k = 0; k < 3u; k++)
+					w[k] = -w[k];
+				lrg_solver_body_apply_angular_impulse (a, w);
+				applied = TRUE;
+			}
+		}
+	}
+
 	/* Then every normal row: vn >= target, accumulated impulse >= 0.
 	 * Alternate iterations walk the points in opposite orders, so the
 	 * Gauss-Seidel order bias (the first point taking the most) does not
@@ -1561,6 +1614,15 @@ lrg_dyn_manifold_solve_velocity (LrgDynManifold *m,
 		}
 	}
 	return applied;
+}
+
+gfloat
+lrg_dyn_manifold_sliding_speed (const LrgDynManifold *m)
+{
+	const gfloat u = cs_row_velocity (m->body_a, m->body_b, m->tangent[0], &m->tangent_row[0]);
+	const gfloat v = cs_row_velocity (m->body_a, m->body_b, m->tangent[1], &m->tangent_row[1]);
+
+	return sqrtf (u * u + v * v);
 }
 
 gboolean
@@ -1603,7 +1665,8 @@ lrg_dyn_manifold_solve_position (LrgDynManifold                 *m,
 		/* Positive separation is a gap; allow slop of penetration. */
 		separation = (pb[0] - pa[0]) * m->normal[0] +
 		             (pb[1] - pa[1]) * m->normal[1] +
-		             (pb[2] - pa[2]) * m->normal[2] + settings->penetration_slop;
+		             (pb[2] - pa[2]) * m->normal[2] +
+		             (m->sink > 0.0f ? m->sink + 0.001f : settings->penetration_slop);
 		if (separation >= 0.0f)
 			continue;
 		k = cs_row_mass (a, b, ra, rb, m->normal);
@@ -1678,6 +1741,8 @@ lrg_dyn_manifold_match (LrgDynManifold       *m,
 			continue;
 		used[best] = TRUE;
 		p->normal_impulse = old->points[best].normal_impulse;
+		p->due = old->points[best].due;
+		p->usual = old->points[best].usual;
 		matched++;
 	}
 	/* The manifold friction carries over once the manifold matched. */
@@ -1686,6 +1751,9 @@ lrg_dyn_manifold_match (LrgDynManifold       *m,
 		m->tangent_impulse[0] = old->tangent_impulse[0];
 		m->tangent_impulse[1] = old->tangent_impulse[1];
 		m->twist_impulse = old->twist_impulse;
+		m->flags |= old->flags & LRG_DYN_MANIFOLD_SLIDING;
+		m->sink = old->sink;
+		m->carried = old->carried;
 	}
 	return matched;
 }

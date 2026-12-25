@@ -25,6 +25,7 @@
 #include "../ecs/lrg-component.h"
 #include "../world3d/lrg-entity3d.h"
 #include "../world3d/lrg-world3d.h"
+#include "../world3d/components/lrg-ragdoll-component.h"
 #include "../world3d/components/lrg-mesh-renderer-component.h"
 #include "../world3d/components/lrg-mesh-renderer-component-private.h"
 #include "../world3d/components/lrg-light-component.h"
@@ -59,6 +60,7 @@
 #include "../core/lrg-registry.h"
 #include "../world3d/components/lrg-terrain-component.h"
 #include "../substance/lrg-substance-private.h"
+#include "../substance/lrg-weight-settings-private.h"
 #include "../cinematic/lrg-cutscene-component.h"
 #include "../world3d/components/lrg-water-component.h"
 #include "../voxel/lrg-voxel-components.h"
@@ -446,12 +448,23 @@ resolve_component_files (Instantiate3D *ctx,
 	                              LRG_IS_LANDSCAPE_COMPONENT (comp) ? "landscape-path" :
 	                              LRG_IS_AIR_SOUND_COMPONENT (comp) || LRG_IS_AIR_COMPONENT (comp) ? "responses-path" :
 	                              LRG_IS_PERSON_COMPONENT (comp) ? "person-path" :
+	                              LRG_IS_RAGDOLL_COMPONENT (comp) ? "asset-path" :
 	                              LRG_IS_AIR_GUN_COMPONENT (comp) ? "profile-path" : NULL;
 	g_autofree gchar *ref = NULL;
 	g_autofree gchar *path = NULL;
 
 	if (property == NULL)
 		return;
+	if (LRG_IS_RAGDOLL_COMPONENT (comp))
+	{
+		g_autofree gchar *file = NULL;
+		g_autofree gchar *found = NULL;
+
+		g_object_get (comp, "skeleton-path", &file, NULL);
+		found = file != NULL ? resolve_asset_ref (ctx->assets, ctx->base_dir, file) : NULL;
+		if (found != NULL)
+			g_object_set (comp, "skeleton-path", found, NULL);
+	}
 	g_object_get (comp, property, &ref, NULL);
 	path = ref != NULL ? resolve_asset_ref (ctx->assets, ctx->base_dir, ref) : NULL;
 	if (path != NULL)
@@ -2026,6 +2039,28 @@ apply_level_lighting (Instantiate3D *ctx,
 }
 
 /*
+ * apply_project_weight:
+ *
+ * What of weight the project of the level switches on (its weight: block), if
+ * anything.
+ */
+static void
+apply_project_weight (Instantiate3D *ctx)
+{
+	g_autofree gchar *path = ctx->base_dir != NULL ? lrg_physics_settings_find_project (ctx->base_dir) : NULL;
+	g_autoptr(GError) error = NULL;
+
+	if (path == NULL && ctx->assets != NULL && lrg_asset_manager_get_project_root (ctx->assets) != NULL)
+	{
+		path = g_build_filename (lrg_asset_manager_get_project_root (ctx->assets), "project.ryaml", NULL);
+		if (!g_file_test (path, G_FILE_TEST_IS_REGULAR))
+			return;
+	}
+	if (path != NULL && !_lrg_weight_settings_enter_project (path, &error))
+		g_warning ("lrg_level_instantiate_3d: %s: weight block ignored: %s", path, error->message);
+}
+
+/*
  * apply_project_physics:
  *
  * Gives the world its project's physics: block (layers, gravity, step
@@ -2270,6 +2305,7 @@ instantiate_level (LrgLevel              *level,
 
 	/* the project's physics settings before any body is made */
 	apply_project_physics (&ctx);
+	apply_project_weight (&ctx);
 	apply_material_parts (&ctx, level);
 
 	/* The level's implicit root is not an entity: its children are the

@@ -89,6 +89,20 @@ void lrg_rigid_body_component_set_mass (LrgRigidBodyComponent *self,
                                         gfloat                 mass);
 
 /**
+ * lrg_rigid_body_component_get_mass_given:
+ * @self: an #LrgRigidBodyComponent
+ *
+ * Whether somebody has set #LrgRigidBodyComponent:mass, be it to its default.  A
+ * mass that was given wins over the one an #LrgWeightComponent works out.
+ *
+ * Returns: %TRUE when it was set
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_rigid_body_component_get_mass_given (LrgRigidBodyComponent *self);
+
+/**
  * lrg_rigid_body_component_get_friction:
  * @self: an #LrgRigidBodyComponent
  *
