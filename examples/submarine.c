@@ -657,11 +657,18 @@ dim (Boat    *boat,
 
 		if (!boat->day && environment != NULL)
 		{
-			LrgEntity3D *ahead = lrg_world3d_find_by_name (boat->world, "Headlight");
+			static const gchar *const lamps[] = { "Headlight", "Light aft", "Light fore" };
+			guint                     i;
 
-			/* in the sun it is nothing */
-			if (ahead != NULL)
-				lrg_entity3d_set_active (ahead, FALSE);
+			/* in the sun they are nothing, and the water knows of no walls round them */
+			for (i = 0; i < G_N_ELEMENTS (lamps); i++)
+			{
+				LrgEntity3D  *lamp = lrg_world3d_find_by_name (boat->world, lamps[i]);
+				LrgComponent *shines = lamp != NULL ? lrg_entity3d_get_component (lamp, LRG_TYPE_LIGHT_COMPONENT) : NULL;
+
+				if (shines != NULL)
+					g_object_set (shines, "intensity", 0.0f, NULL);
+			}
 			lrg_environment_set_fog (environment, TRUE, LRG_FOG_TYPE_EXPONENTIAL, haze, 0.004f, 0.0f, 100.0f);
 			lrg_environment_set_gradient (environment, zenith, haze, ground);
 		}
@@ -767,6 +774,7 @@ light_scene (Boat         *boat,
 			turn[0] = atan2f (way[1], hypotf (way[0], way[2]));
 			turn[1] = atan2f (-way[0], -way[2]);
 		}
+		lrg_entity3d_set_active (boat->lamps[i], !scene->inside && !scene->above);
 		lrg_entity3d_set_position (boat->lamps[i], p);
 		lrg_entity3d_set_rotation_euler (boat->lamps[i], turn);
 		g_object_set (light, "intensity", scene->inside || scene->above ? 0.0f : (gfloat) ((i == 0 ? 2.1 : 0.8) * CLAMP ((depth - 15.0) / 60.0, 0.0, 1.0)), NULL);
