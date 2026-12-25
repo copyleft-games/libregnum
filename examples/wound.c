@@ -962,8 +962,10 @@ play_fall (Film        *film,
 			{
 				/* how much and in what time is of this run */
 				LrgBleeding      *bleeding = lrg_wound_component_get_bleeding (scene.wounds);
-				g_autofree gchar *how = g_strdup_printf ("%s.  %.1f of %.1f l lost, strength %.0f %%", parts[i].how, lrg_bleeding_get_loss (bleeding) * lrg_bleeding_get_volume (bleeding) * 1e3,
-				                                         lrg_bleeding_get_volume (bleeding) * 1e3, 100.0 * lrg_bleeding_get_strength (bleeding));
+				const gdouble     share = lrg_bleeding_get_loss (bleeding);
+				const gdouble     left = 1e3 * lrg_bleeding_get_volume (bleeding);
+				const gdouble     had = left / MAX (1.0 - share, 0.01);
+				g_autofree gchar *how = g_strdup_printf ("%s.  %.1f of %.1f l lost, strength %.0f %%", parts[i].how, had - left, had, 100.0 * lrg_bleeding_get_strength (bleeding));
 
 				shoot_frame (film, &scene, camera, 1.0 / 60.0, parts[i].times, pace, how, k == 0);
 			}
