@@ -31,6 +31,7 @@
 #include "lrg-ageing-map.h"
 #include "lrg-ageing-private.h"
 #include "lrg-condition-component.h"
+#include "lrg-surface-drops-private.h"
 #include "lrg-condition-private.h"
 #include "lrg-made-of.h"
 #include "lrg-substance-parts.h"
@@ -853,6 +854,18 @@ show (LrgConditionComponent *self,
 	self->look_of = NULL;
 }
 
+LrgConditionShows
+_lrg_condition_component_get_shows (LrgConditionComponent *self)
+{
+	LrgEntity3D *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	gfloat       strength;
+
+	/* it can be seen on a mesh that stays as it is and on cloth, not on a body that bends */
+	if (entity != NULL && lrg_entity3d_get_component (entity, LRG_TYPE_MESH_RENDERER_COMPONENT) == NULL && lrg_entity3d_get_component (entity, LRG_TYPE_CLOTH_COMPONENT) == NULL)
+		return LRG_CONDITION_SHOWS_NOTHING;
+	return self->store != NULL && entity != NULL ? _lrg_condition_shows_of (entity, self->shows, &strength) : LRG_CONDITION_SHOWS_NOTHING;
+}
+
 void
 lrg_condition_component_set_painter (LrgConditionComponent *self,
                                      LrgConditionPaintFunc  paint,
@@ -997,6 +1010,14 @@ lrg_condition_component_get_condition (LrgConditionComponent *self)
 {
 	g_return_val_if_fail (LRG_IS_CONDITION_COMPONENT (self), NULL);
 	return self->store != NULL ? lrg_condition_store_look (self->store, self->id) : NULL;
+}
+
+LrgConditionStore *
+_lrg_condition_component_get_place (LrgConditionComponent  *self,
+                                    LrgConditionSurface   **out_surface)
+{
+	*out_surface = self->surface;
+	return self->store;
 }
 
 guint32

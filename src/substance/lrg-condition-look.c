@@ -22,6 +22,7 @@
 #include "lrg-condition-private.h"
 #include "lrg-substance-library.h"
 #include "lrg-substance-parts.h"
+#include "../graphics/lrg-gpu-thread-private.h"
 #include "../graphics/lrg-material.h"
 #include "../graphics/lrg-uv-unwrap.h"
 #include "../world3d/components/lrg-mesh-renderer-component.h"
@@ -41,6 +42,7 @@ lrg_condition_shows_get_type (void)
 			{ LRG_CONDITION_SHOWS_LAYERS, "LRG_CONDITION_SHOWS_LAYERS", "layers" },
 			{ LRG_CONDITION_SHOWS_RUST, "LRG_CONDITION_SHOWS_RUST", "rust" },
 			{ LRG_CONDITION_SHOWS_CHAR, "LRG_CONDITION_SHOWS_CHAR", "char" },
+			{ LRG_CONDITION_SHOWS_FILM, "LRG_CONDITION_SHOWS_FILM", "film" },
 			{ LRG_CONDITION_SHOWS_ALL, "LRG_CONDITION_SHOWS_ALL", "all" },
 			{ 0, NULL, NULL }
 		};
@@ -212,7 +214,7 @@ lrg_condition_look_init (LrgConditionLook   *self,
 			lrg_condition_look_put (self, color, coats[k].most * (1.0 - exp (-v / coats[k].covers)), coats[k].rough + (0.2 - coats[k].rough) * wet);
 		}
 	}
-	if (shows & LRG_CONDITION_SHOWS_WATER)
+	if (shows & LRG_CONDITION_SHOWS_FILM)
 	{
 		/* a film that stands on it shines, and darkens what it lies on a little */
 		v = amount_at (condition, kinds, LRG_CONDITION_FILM, cell, &cover);
@@ -233,14 +235,15 @@ _lrg_condition_shows_of (LrgEntity3D *entity,
 	{
 		const gchar       *part;
 		LrgConditionShows  what;
-	} parts[] = { { "soaking", LRG_CONDITION_SHOWS_WATER | LRG_CONDITION_SHOWS_LAYERS }, { "decay", LRG_CONDITION_SHOWS_RUST }, { "heat", LRG_CONDITION_SHOWS_CHAR } };
-	/* who draws a part of it by itself: drops on surfaces, things that age, wounds */
+	} parts[] = { { "soaking", LRG_CONDITION_SHOWS_WATER | LRG_CONDITION_SHOWS_FILM | LRG_CONDITION_SHOWS_LAYERS }, { "decay", LRG_CONDITION_SHOWS_RUST }, { "heat", LRG_CONDITION_SHOWS_CHAR } };
+	/* Who draws a part of it by itself: films and beads near the player are the drops', what
+	 * is in the material and what has dried on it is not; things that age; wounds. */
 	static const struct
 	{
 		const gchar       *type;
 		LrgConditionShows  what;
-	} others[] = { { "LrgSurfaceDropsComponent", LRG_CONDITION_SHOWS_WATER }, { "LrgAgeingComponent", LRG_CONDITION_SHOWS_RUST | LRG_CONDITION_SHOWS_CHAR },
-		           { "LrgWoundComponent", LRG_CONDITION_SHOWS_WATER | LRG_CONDITION_SHOWS_LAYERS } };
+	} others[] = { { "LrgSurfaceDropsComponent", LRG_CONDITION_SHOWS_FILM }, { "LrgAgeingComponent", LRG_CONDITION_SHOWS_RUST | LRG_CONDITION_SHOWS_CHAR },
+		           { "LrgWoundComponent", LRG_CONDITION_SHOWS_WATER | LRG_CONDITION_SHOWS_FILM | LRG_CONDITION_SHOWS_LAYERS } };
 	LrgConditionShows out = LRG_CONDITION_SHOWS_NOTHING;
 	guint             i;
 
@@ -340,6 +343,7 @@ struct _ConditionSkin
 	guint8        *pixels[2];
 	gdouble        next;
 	gboolean       seen;
+	gconstpointer  window;       /* whose context its pictures are in */
 };
 
 static gint n_coats;             /* that there are */
@@ -365,6 +369,16 @@ _lrg_condition_is_coat (GObject *material)
 static void
 skin_undo (ConditionSkin *self)
 {
+	/* those of a window that was closed went with it, and their names are others' now */
+	if (self->window != _lrg_gpu_window_context ())
+	{
+		GrlTexture *mine[2] = { self->color, self->rough };
+		guint       i;
+
+		for (i = 0; i < 2; i++)
+			if (mine[i] != NULL)
+				((Texture2D *) grl_texture_get_handle (mine[i]))->id = 0;
+	}
 	if (self->material != NULL)
 		(void) g_atomic_int_add (&n_coats, -1);
 	if (self->entity != NULL)
@@ -546,6 +560,7 @@ skin_make (ConditionSkin       *self,
 	self->was = g_malloc0 (4 * (gsize) self->size * self->size);
 	self->pixels[0] = g_malloc0 (4 * (gsize) self->size * self->size);
 	self->pixels[1] = g_malloc0 (4 * (gsize) self->size * self->size);
+	self->window = _lrg_gpu_window_context ();
 	self->color = make_picture (self->size, self->pixels[0]);
 	self->rough = make_picture (self->size, self->pixels[1]);
 	if (self->color == NULL || self->rough == NULL)
@@ -608,8 +623,8 @@ _lrg_condition_skin_update (ConditionSkin       **slot,
 	guint                         n;
 	gsize                         i;
 
-	/* pictures need a card */
-	if (condition == NULL || !IsWindowReady ())
+	/* pictures need a card, and the one they were made for */
+	if (condition == NULL || _lrg_gpu_window_context () == NULL || (self != NULL && self->entity != NULL && self->window != _lrg_gpu_window_context ()))
 	{
 		if (self != NULL)
 			_lrg_condition_skin_free (self);

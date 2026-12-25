@@ -9,6 +9,9 @@
  * says of that: data/house/house.rlevel says "made-of: pine 15 mm" and no more.
  *
  *   house                           what every module takes from each thing, as text
+ *   house --play                    walk through it: WASD and the mouse; left button shoots,
+ *                                   right button throws water, F holds a torch, M switches
+ *                                   all of it off and on
  *   house --film FILE.mp4           the film, with its sound
  *   house --film FILE.mp4 --scene N one of its eight scenes
  *   house --sound FILE.wav          only that
@@ -1441,6 +1444,145 @@ show (const gchar *film,
 }
 
 /* ==========================================================================
+ * To be walked through
+ * ========================================================================== */
+
+/* @frames: 0 for as long as somebody likes; else so many, in which nobody has to press
+ * anything: a shot, water, a torch and the switch, one after the other */
+static int
+play (gint width,
+      gint height,
+      guint frames)
+{
+	g_autoptr(LrgCharacterController) walker = lrg_character_controller_new (0.25f, 1.75f);
+	g_autoptr(GError)                 error = NULL;
+	House                             house;
+	gfloat                            at[3] = { 1.9f, 0.02f, 2.0f }, turned[2] = { 0.65f, -0.12f }, falls = 0.0f;
+	gboolean                          on = TRUE;
+	guint                             count = 0;
+
+	memset (&house, 0, sizeof house);
+	house.width = width;
+	house.height = height;
+	SetTraceLogLevel (LOG_WARNING);
+	SetConfigFlags (frames > 0 ? FLAG_WINDOW_HIDDEN : FLAG_VSYNC_HINT);
+	house.window = grl_window_new (width, height, "house");
+	if (!IsWindowReady ())
+	{
+		g_printerr ("house: no window\n");
+		return 1;
+	}
+	house.small = load_font (height * 21 / 720);
+	house.large = load_font (height * 32 / 720);
+	house.renderers[0] = lrg_world3d_renderer_new ();
+	lrg_world3d_renderer_set_base_dir (house.renderers[0], "data/house");
+	if (!open_house (&house, FALSE, &error))
+	{
+		g_printerr ("house: %s\n", error->message);
+		return 1;
+	}
+	lrg_character_controller_set_physics (walker, lrg_world3d_get_physics (house.world), G_MAXUINT32);
+	(void) make_fire (&house);
+	house.water = lrg_liquid_particles_component_get_particles (LRG_LIQUID_PARTICLES_COMPONENT (part_of (&house, "Water", LRG_TYPE_LIQUID_PARTICLES_COMPONENT)));
+	hold_water (&house);
+	if (frames == 0)
+		DisableCursor ();
+	while (frames > 0 ? count < frames : !WindowShouldClose ())
+	{
+		const gfloat  dt = frames > 0 ? 1.0f / 60.0f : MIN (GetFrameTime (), 0.05f);
+		const Vector2 mouse = frames > 0 ? (Vector2) { 0.0f, 0.0f } : GetMouseDelta ();
+		const gfloat  side = (gfloat) (IsKeyDown (KEY_D) - IsKeyDown (KEY_A)), ahead = (gfloat) (IsKeyDown (KEY_W) - IsKeyDown (KEY_S)) + (frames > 0 && count < 40 ? 1.0f : 0.0f);
+		const gfloat  fast = IsKeyDown (KEY_LEFT_SHIFT) ? 3.2f : 1.6f;
+		gfloat        way[3], eye[3], look_at[3], move[3];
+		LrgRayHit     hit;
+		LrgEntity3D  *before = NULL;
+		LrgCharacterMove moved;
+		guint         k;
+
+		memset (&moved, 0, sizeof moved);
+		turned[0] -= 0.0025f * mouse.x;
+		turned[1] = CLAMP (turned[1] - 0.0025f * mouse.y, -1.45f, 1.45f);
+		way[0] = -sinf (turned[0]) * cosf (turned[1]);
+		way[1] = sinf (turned[1]);
+		way[2] = -cosf (turned[0]) * cosf (turned[1]);
+		falls = MAX (falls - 9.81f * dt, -20.0f);
+		move[0] = (-sinf (turned[0]) * ahead + cosf (turned[0]) * side) * fast * dt;
+		move[1] = falls * dt;
+		move[2] = (-cosf (turned[0]) * ahead - sinf (turned[0]) * side) * fast * dt;
+		if (lrg_character_controller_move (walker, at, move, TRUE, &moved))
+			memcpy (at, moved.position, sizeof at);
+		if (moved.grounded)
+			falls = 0.0f;
+		for (k = 0; k < 3; k++)
+		{
+			eye[k] = at[k] + (k == 1 ? 1.62f : 0.0f);
+			look_at[k] = eye[k] + way[k];
+		}
+		/* what is before one, and what it is made of */
+		if (lrg_dynamics_world_raycast (lrg_world3d_get_physics (house.world), eye, way, 8.0f, G_MAXUINT32, LRG_PHYSICS_NO_BODY, &hit))
+			before = lrg_world3d_find_body_entity (house.world, hit.body);
+		if (IsMouseButtonPressed (MOUSE_BUTTON_LEFT) || (frames > 0 && count == 20))
+			shoot (&house, eye, look_at);
+		if (house.water != NULL && (IsMouseButtonPressed (MOUSE_BUTTON_RIGHT) || (frames > 0 && count == 30)))
+		{
+			const gfloat out[3] = { eye[0] + 0.5f * way[0], eye[1] + 0.5f * way[1], eye[2] + 0.5f * way[2] }, speed[3] = { 5.0f * way[0], 5.0f * way[1] + 0.8f, 5.0f * way[2] };
+
+			(void) lrg_liquid_particles_add_ball (house.water, 0, out, 0.08f, speed);
+			if (before != NULL && lrg_entity3d_get_component (before, LRG_TYPE_CONDITION_COMPONENT) != NULL)
+				(void) lrg_condition_component_happen (LRG_CONDITION_COMPONENT (lrg_entity3d_get_component (before, LRG_TYPE_CONDITION_COMPONENT)), LRG_CONDITION_WATER, hit.point, 0.2, 0.5);
+		}
+		if ((IsKeyDown (KEY_F) || (frames > 0 && count >= 40 && count < 60)) && before != NULL)
+		{
+			const gdouble torch[3] = { hit.point[0], hit.point[1], hit.point[2] };
+
+			(void) lrg_fire_system_ignite (house.fire, torch, 0.2, 1000.0);
+		}
+		if (IsKeyPressed (KEY_M) || (frames > 0 && (count == 80 || count == 90)))
+		{
+			on = !on;
+			if (on)
+				lrg_substance_parts_set (lrg_substance_parts_ensure (G_OBJECT (house.world)), LRG_SUBSTANCE_PARTS_ALL, LRG_SUBSTANCE_SWITCH_UNSAID);
+			else
+				lrg_substance_parts_set (lrg_substance_parts_ensure (G_OBJECT (house.world)), LRG_SUBSTANCE_PARTS_ALL, LRG_SUBSTANCE_SWITCH_OFF);
+		}
+		house.time = (gdouble) count / 60.0;
+		burn_on (&house);
+		look (&house, eye[0], eye[1], eye[2], look_at[0], look_at[1], look_at[2], 65.0f);
+		{
+			const gfloat ears[3] = { turned[1], turned[0], 0.0f };
+
+			lrg_entity3d_set_position (house.ear, eye);
+			lrg_entity3d_set_rotation_euler (house.ear, ears);
+		}
+		lrg_world3d_step (house.world, dt);
+		grl_window_begin_drawing (house.window);
+		{
+			g_autoptr(LrgCamera3D) camera = lrg_camera3d_new ();
+			g_autofree gchar      *words = NULL;
+
+			lrg_camera3d_set_position_xyz (camera, eye[0], eye[1], eye[2]);
+			lrg_camera3d_set_target_xyz (camera, look_at[0], look_at[1], look_at[2]);
+			lrg_camera3d_set_fovy (camera, 65.0f);
+			lrg_world3d_renderer_render (house.renderers[0], house.world, camera, NULL, width, height);
+			DrawCircle (width / 2, height / 2, 2.0f, (Color) { 250, 248, 242, 200 });
+			if (before != NULL && lrg_entity3d_get_component (before, LRG_TYPE_WEIGHT_COMPONENT) != NULL)
+				g_object_get (lrg_entity3d_get_component (before, LRG_TYPE_WEIGHT_COMPONENT), "made-of", &words, NULL);
+			if (words != NULL)
+				write_line (&house, TextFormat ("%s: %s", lrg_entity3d_get_name (before), words), 24, (gfloat) height - 64.0f, TRUE);
+			write_line (&house, on ? "Materials: on (M).  Left: a shot, right: water, F: a torch" : "Materials: off (M): as it was before there were any", 24, 14, FALSE);
+		}
+		grl_window_end_drawing (house.window);
+		count++;
+	}
+	g_print ("walked %u frames, to %.2f %.2f %.2f\n", count, at[0], at[1], at[2]);
+	close_house (&house);
+	lrg_world3d_renderer_release (house.renderers[0]);
+	g_clear_object (&house.renderers[0]);
+	g_clear_object (&house.window);
+	return 0;
+}
+
+/* ==========================================================================
  * As text
  * ========================================================================== */
 
@@ -1486,10 +1628,14 @@ main (int    argc,
 	gint                      scene = 0;
 	gint                      width = 1280;
 	gint                      height = 720;
+	gint                      frames = 0;
 	gboolean                  picture = FALSE;
+	gboolean                  walk = FALSE;
 	gboolean                  license = FALSE;
 	g_auto(GStrv)             rest = NULL;
 	const GOptionEntry        entries[] = {
+		{ "play", 0, 0, G_OPTION_ARG_NONE, &walk, "Walk through it", NULL },
+		{ "frames", 0, 0, G_OPTION_ARG_INT, &frames, "With --play: so many, by themselves and without a window", "N" },
 		{ "film", 'f', 0, G_OPTION_ARG_FILENAME, &film, "Write the film", "FILE" },
 		{ "sound", 0, 0, G_OPTION_ARG_FILENAME, &sound, "Where its sound goes; alone: only the sound", "FILE" },
 		{ "scene", 's', 0, G_OPTION_ARG_INT, &scene, "Only one of its scenes, from 1", "N" },
@@ -1525,6 +1671,8 @@ main (int    argc,
 		g_printerr ("house: %s\n", error->message);
 		return 1;
 	}
+	if (walk)
+		return play (width, height, (guint) MAX (frames, 0));
 	if (picture)
 		return show (NULL, NULL, (gint) g_ascii_strtoll (rest[0], NULL, 10), g_ascii_strtod (rest[1], NULL), rest[2], width, height);
 	if (film != NULL && sound == NULL)

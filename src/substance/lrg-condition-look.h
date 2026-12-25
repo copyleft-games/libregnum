@@ -30,10 +30,11 @@ GType lrg_condition_look_get_type (void) G_GNUC_CONST;
 /**
  * LrgConditionShows:
  * @LRG_CONDITION_SHOWS_NOTHING: nothing
- * @LRG_CONDITION_SHOWS_WATER: what is in it and on it
+ * @LRG_CONDITION_SHOWS_WATER: what is in it
  * @LRG_CONDITION_SHOWS_LAYERS: what lies on it: dust, mud, blood, oil, soot, salt
  * @LRG_CONDITION_SHOWS_RUST: rust, and its streaks
  * @LRG_CONDITION_SHOWS_CHAR: char
+ * @LRG_CONDITION_SHOWS_FILM: water that stands on it
  * @LRG_CONDITION_SHOWS_ALL: all of these
  *
  * Which part of a condition is to be seen.
@@ -47,7 +48,8 @@ typedef enum
 	LRG_CONDITION_SHOWS_LAYERS  = 1 << 1,
 	LRG_CONDITION_SHOWS_RUST    = 1 << 2,
 	LRG_CONDITION_SHOWS_CHAR    = 1 << 3,
-	LRG_CONDITION_SHOWS_ALL     = 15
+	LRG_CONDITION_SHOWS_FILM    = 1 << 4,
+	LRG_CONDITION_SHOWS_ALL     = 31
 } LrgConditionShows;
 
 LRG_AVAILABLE_IN_ALL

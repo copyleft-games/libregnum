@@ -40,6 +40,10 @@ nodes:
     transform: {location: [0, 0, 0]}
     components:
       - {type: air-contacts3d}
+  - name: Camera
+    guid: ab000000-0000-4000-8000-000000000029
+    transform: {location: [2.35, 1.65, 2.25], rotation: [-0.165, 0.645, 0]}
+    visual: {kind: camera, params: {fov: 62}}
   # --- the house
   - name: Floor
     guid: ab000000-0000-4000-8000-000000000006

@@ -185,6 +185,38 @@ test_cloth (void)
 	near (lrg_cloth_get_total_mass (lrg_cloth_component_get_cloth (cloth)), dry + 0.06, 0.01);
 }
 
+/* beads and films are the drops' to draw, what is in the material and dried mud are not */
+static void
+test_drops (void)
+{
+	g_autofree gchar     *board = box ("Board", 0, 1, 0, 0.6, 0.6, 0.02, "static", "pine", "{type: surface-drops3d}");
+	g_autofree gchar     *plain = box ("Plain", 2, 1, 0, 0.6, 0.6, 0.02, "static", "pine", NULL);
+	g_autofree gchar     *nodes = g_strconcat (board, plain, NULL);
+	g_autoptr(LrgWorld3D) world = open_level ("materials: {drops: on, soaking: {on: on, shows: 1}}", nodes);
+	static const gchar *const names[2] = { "Board", "Plain" };
+	LrgConditionLook      look;
+	guint                 i;
+
+	run (world, 0.1);
+	for (i = 0; i < 2; i++)
+	{
+		const gfloat x = 2.0f * i, at[3] = { x, 1.0f, 0.01f };
+
+		(void) lrg_condition_component_happen (condition_of (world, names[i]), "mud", at, 0.05, 0.01);
+		g_assert_cmpfloat (hides (world, names[i], x, 1, 0.01, &look), >, 0.5);
+		(void) lrg_condition_component_happen (condition_of (world, names[i]), LRG_CONDITION_WATER, NULL, 0.0, 0.1);
+		g_assert_cmpfloat (hides (world, names[i], x + 0.2, 1.2, 0.01, &look), >, 0.2);
+		/* a film: where drops are, it is not here */
+		(void) lrg_condition_component_happen (condition_of (world, names[i]), LRG_CONDITION_FILM, NULL, 0.0, 0.05);
+		(void) hides (world, names[i], x + 0.2, 1.2, 0.01, &look);
+		g_test_message ("%s: roughness %.2f under a film", names[i], look.roughness);
+		if (i == 0)
+			g_assert_cmpfloat (look.roughness, >, 0.5);
+		else
+			g_assert_cmpfloat (look.roughness, <, 0.5);
+	}
+}
+
 static void
 test_off (void)
 {
@@ -375,6 +407,44 @@ test_drawn (void)
 	near (seen[1][1], seen[0][1], 2.0);
 	near (seen[2][0], seen[0][0], 0.0);
 	near (seen[2][1], seen[0][1], 0.0);
+	{
+		/* the window is closed and another one opened while the level goes on */
+		g_autoptr(LrgWorld3D) world = open_level ("materials: {soaking: {on: on, shows: 1}}", shirt);
+		const gfloat          at[3] = { 0.2f, 1.0f, 0.01f };
+		gdouble               again[2];
+		guint                 i;
+
+		run (world, 0.1);
+		(void) lrg_condition_component_happen (condition_of (world, "Shirt"), LRG_CONDITION_WATER, at, 0.12, 0.05);
+		for (round = 0; round < 2; round++)
+		{
+			for (i = 0; i < 4; i++)
+			{
+				run (world, 0.25);
+				grl_window_begin_drawing (window);
+				g_assert_true (lrg_world3d_renderer_render (renderer, world, camera, canvas, 0, 0));
+				grl_window_end_drawing (window);
+			}
+			{
+				g_autoptr(GrlTexture) texture = grl_render_texture_get_texture (canvas);
+				g_autoptr(GrlImage)   image = grl_texture_to_image (texture);
+
+				again[round] = bright (image, 100 + 35, 100);
+			}
+			if (round == 1)
+				break;
+			lrg_world3d_renderer_release (renderer);
+			g_clear_object (&renderer);
+			g_clear_object (&canvas);
+			g_clear_object (&window);
+			run (world, 0.25);
+			window = grl_window_new (200, 200, "look");
+			renderer = lrg_world3d_renderer_new ();
+			canvas = grl_render_texture_new (200, 200);
+		}
+		g_test_message ("wet %.0f, in another window %.0f", again[0], again[1]);
+		near (again[1], again[0], 3.0);
+	}
 	lrg_world3d_renderer_release (renderer);
 }
 
@@ -386,6 +456,7 @@ main (int    argc,
 	g_assert_true (lrg_engine_startup (lrg_engine_get_default (), NULL));
 	g_test_add_func ("/condition-look/spots", test_spots);
 	g_test_add_func ("/condition-look/cloth", test_cloth);
+	g_test_add_func ("/condition-look/drops", test_drops);
 	g_test_add_func ("/condition-look/off", test_off);
 	g_test_add_func ("/condition-look/far", test_far);
 	g_test_add_func ("/condition-look/painter", test_painter);

@@ -49,6 +49,7 @@ The size counts as well: a wall muffles by its thickness, a wardrobe rings by it
 | | =air3d= | how warm it stays and what warmth it lets through |
 | =sound= | =air3d=, =air-sound3d= | what a wall swallows, scatters and lets through, in octaves |
 | =impacts= | =air-contacts3d= | how a blow sounds: a solid block, a plate, a box of boards |
+| =drops= | =surface-drops3d= | how water stands and runs on it, how much it drinks, when it has no =material= of its own |
 | =soaking=, =decay= | conditions | it takes up water, dries and rusts without a =condition3d= |
 
 =sound= is a part of its own because nothing else fitted: =impacts= is about what is heard when two things meet, and one may well want that in a level whose rooms were tuned by hand. Fire has none: it goes with =heat=.
@@ -106,7 +107,7 @@ materials: {soaking: {on: on, shows: 1}, heat: {on: on, shows: 0.8}}
 #+end_src
 A skin lies a hair over the mesh, with the colour and roughness of what is there: spot by spot from near, one mean for all of it from afar, nothing at all while nothing is to be seen. Its own materials are not touched, and scars go through it. Cloth takes the colours by its corners. =spots= of =condition3d= says how fine: 2048 are 3 cm on a crate.
 
-Who draws a part of it by itself does that alone: drops on surfaces, wounds, an =ageing3d= with =tints=. An =ageing3d= without gives the colours of its rust and patina by spot (=lrg_ageing_fill_map()=), where the mesh has texture coordinates that are a map.
+Who draws a part of it by itself does that alone: beads and films that run are the [[file:drops.org][drops']], and what is in the material and dried layers are not, even when a =surface-drops3d= is beside it; wounds, and an =ageing3d= with =tints=, draw all of theirs. An =ageing3d= without gives the colours of its rust and patina by spot (=lrg_ageing_fill_map()=), where the mesh has texture coordinates that are a map.
 
 =lrg_condition_look_init()= gives an =LrgConditionLook= for a spot without a picture (=lrg_condition_look_put()= lays one more coat on it, =lrg_condition_look_copy()=, =lrg_condition_look_free()=, =LrgConditionShows=), =lrg_condition_component_look_at()= that of a place in the world, and =lrg_condition_component_set_painter()= lets a game have the last word:
 #+begin_src c

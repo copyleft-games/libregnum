@@ -22,6 +22,9 @@ G_GNUC_INTERNAL LrgConditionShows _lrg_condition_shows_of (LrgEntity3D *entity,
                                                            gboolean     shows,
                                                            gfloat      *strength);
 
+/* What of it is shown of the thing of a condition3d; for the drops beside it. */
+G_GNUC_INTERNAL LrgConditionShows _lrg_condition_component_get_shows (LrgConditionComponent *self);
+
 /* A skin over the mesh of an entity, that has the colours of its condition. */
 typedef struct _ConditionSkin ConditionSkin;
 

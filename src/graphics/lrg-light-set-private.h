@@ -453,6 +453,15 @@ gint
 lrg_light_set_hook_unit_first (void);
 
 /*
+ * lrg_light_set_get_next_unit_private:
+ * The first texture unit that the last lrg_light_set_bind_shader() left free,
+ * for the samplers a program has besides those of the library.
+ */
+G_GNUC_INTERNAL
+gint
+lrg_light_set_get_next_unit_private (LrgLightSet *self);
+
+/*
  * lrg_light_set_has_all_units_private:
  * Whether the driver has a texture unit for each of the samplers of the lit
  * programs.  Without, they are built with 16 of them.  TRUE without a
