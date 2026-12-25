@@ -246,6 +246,9 @@ struct _LrgStrapComponent
 	gdouble       heard;            /* s since its sound was handed on */
 	gboolean      drawn;            /* as it is now */
 	gboolean      snapped;
+	gdouble       last_far[3];          /* where its other end was */
+	gboolean      placed;               /* that is known */
+	gboolean      lost;                 /* what that hung on is gone, and that half with it */
 	gfloat        normal[3];        /* of the wall it pulls at, in the space of its body */
 	gchar        *past;
 	gchar        *save_id;
@@ -794,7 +797,27 @@ client_post_step (GObject          *client,
 	gdouble             bends[3u * LRG_STRAP_MOST_BENDS];
 	guint               k;
 
-	if (!self->power.on || self->strap == NULL || !find_ends (self, ends) || !find_over (self))
+	if (!self->power.on || self->strap == NULL)
+		return;
+	if (find_ends (self, ends))
+	{
+		memcpy (self->last_far, ends[1], sizeof self->last_far);
+		self->placed = TRUE;
+		self->lost = FALSE;
+	}
+	else if (self->snapped && self->placed && self->bodies.target == NULL && holder_of (self) != NULL)
+	{
+		/* its near half still hangs there */
+		self->bodies.near = _lrg_make_body_of (holder_of (self));
+		if (self->bodies.near == LRG_PHYSICS_NO_BODY)
+			return;
+		_lrg_make_body_point (&self->bodies, self->bodies.near, self->from, ends[0]);
+		memcpy (ends[1], self->last_far, sizeof self->last_far);
+		self->lost = TRUE;
+	}
+	else
+		return;
+	if (!find_over (self))
 		return;
 	lrg_dynamics_world_get_settings (physics, &settings);
 	for (k = 0; k < 3; k++)
@@ -1034,7 +1057,7 @@ lrg_strap_component_late_update (LrgComponent *component,
 	whole = (gfloat) lrg_strap_get_whole (self->strap);
 	if (self->snapped)
 	{
-		if (cut > 0)
+		if (cut > 0 && !self->lost)
 			add_band (mesh, uvs, p, cut + 1u, self->width, self->thickness, 1.0f, 1.0f, flat);
 		if (cut + 2u < n)
 			add_band (mesh, uvs, p + cut + 1u, n - cut - 1u, self->width, self->thickness, 1.0f, 1.0f, flat);
@@ -1043,6 +1066,8 @@ lrg_strap_component_late_update (LrgComponent *component,
 			const guint at = i == 0 ? cut : cut + 1u;
 			const guint from = i == 0 ? (cut > 0 ? cut - 1u : 0) : MIN (cut + 2u, n - 1u);
 
+			if (i == 0 && self->lost)
+				continue;
 			length = 0.0f;
 			for (k = 0; k < 3; k++)
 			{

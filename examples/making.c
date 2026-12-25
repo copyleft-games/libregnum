@@ -65,6 +65,8 @@ struct _Studio
 	LrgWorld3D      *world;
 	LrgAirComponent *air;
 	LrgEntity3D     *ear;
+	LrgAirContactsComponent *contacts;
+	const gchar     *maps;             /* directory of what is made for this run */
 	LrgAudioMixer   *mixer;
 	gdouble          time;             /* s of the film */
 	LrgMaterial     *wood;
@@ -324,6 +326,19 @@ write_line (Studio      *studio,
 	write_text (studio, big, x, y, color, text);
 }
 
+/* Something dark for words to stand on. */
+static void
+draw_ground (Studio *studio,
+             gfloat  x,
+             gfloat  y,
+             gfloat  width,
+             gfloat  height)
+{
+	const gfloat unit = (gfloat) studio->height / 1080.0f;
+
+	DrawRectangleRec ((Rectangle) { x * unit, y * unit, width * unit, height * unit }, (Color) { 8, 10, 12, 120 });
+}
+
 static void
 draw_bar (Studio *studio,
           gfloat  x,
@@ -343,39 +358,77 @@ draw_bar (Studio *studio,
  * Four straps
  * ========================================================================== */
 
-#define SLOW_FROM 15.0         /* s: from here on once more, slowly */
+#define BURNS     3.0          /* s: the engine starts */
+#define FULL      8.0          /* s: and gives 3 g */
+#define SLOW_FROM 16.0         /* s: from here on once more, slowly */
+#define WALL_FROM 24.5         /* s: and the wall */
 #define SLOWER    24.0
 #define SLOWEST   160.0        /* while the first whips back */
+#define AFT       -5.0         /* m: the face of the wall behind the crate */
+#define AFT_THICK 0.010        /* m of steel */
+#define BOARDS    54u
+#define PIECES    160u
+#define INGOTS    6u
+
+/* A board of the crate, in its place. */
+typedef struct
+{
+	gfloat       at[3];
+	gfloat       turn[3];
+	gfloat       size[3];            /* its grain runs along the first */
+	guint        shade;
+	LrgEntity3D *seen;
+} Board;
+
+/* What a strap ends with. */
+typedef struct
+{
+	LrgEntity3D *hook;
+	LrgEntity3D *ratchet;
+} Fitting;
 
 typedef struct
 {
 	LrgEntity3D       *crate;
+	LrgEntity3D       *rings[4];
 	LrgStrapComponent *straps[4];
+	Fitting            fittings[4];
 	LrgMaterial       *paints[4];
+	LrgMaterial       *iron;
+	LrgMaterial       *dark;
+	Board              boards[BOARDS];
+	LrgEntity3D       *pieces[PIECES];   /* what is left of it */
+	guint              n_pieces;
+	gfloat             goes[PIECES][3];  /* m/s they begin with */
+	gboolean           off;              /* they have it */
 	gdouble            burn;             /* g */
 	gdouble            ship;             /* s of its own clock */
 	guint              snapped;
 	guint              order[4];
 	gdouble            when[4];
 	gdouble            seconds;          /* of the ship in the last step */
-	gboolean           again;
+	guint              again;            /* 1: the straps, 2: the wall */
 	guint64            random;
 	gdouble            rumble[3];
 	guint              pictures;
-	LrgLightComponent *warning;
+	/* the wall */
+	LrgDeformableMesh       *wall;
+	LrgMeshRendererComponent *wall_seen;
+	LrgEntity3D             *wall_bodies[5];
+	gboolean           burst;
+	gdouble            hit;              /* s of the ship */
+	gdouble            speed;            /* m/s it came with */
+	gfloat             where[3];
+	gdouble            dent;             /* m, in the end */
+	gdouble            nails;            /* J they took */
+	guint              broken;           /* boards */
 } Hold;
 
-static LrgStuff *
-yarn (void)
+static gdouble
+chance (Hold *hold)
 {
-	LrgStuff *stuff = lrg_stuff_new ();
-
-	/* polyester of high tenacity (Morton and Hearle) */
-	lrg_stuff_set_number (stuff, "density", 1380.0);
-	lrg_stuff_set_number (stuff, "stiffness", 11e9);
-	lrg_stuff_set_number (stuff, "tensile-strength", 1.1e9);
-	lrg_stuff_set_number (stuff, "damping", 0.05);
-	return stuff;
+	hold->random = hold->random * G_GUINT64_CONSTANT (6364136223846793005) + G_GUINT64_CONSTANT (1442695040888963407);
+	return (gdouble) (hold->random >> 40) / 16777216.0;
 }
 
 static void
@@ -394,13 +447,330 @@ on_snapped (LrgStrapComponent *strap,
 		}
 }
 
+/* A round bar along points. */
+static LrgMeshData *
+make_bar (const gfloat (*p)[3],
+          guint          n,
+          gfloat         radius)
+{
+	LrgMeshData *mesh = lrg_mesh_data_new ();
+	const guint  round = 10u;
+	guint        i;
+	guint        j;
+	guint        k;
+
+	for (i = 0; i < n; i++)
+	{
+		const gfloat *a = p[i > 0 ? i - 1u : 0];
+		const gfloat *b = p[i + 1u < n ? i + 1u : i];
+		gfloat        way[3] = { b[0] - a[0], b[1] - a[1], b[2] - a[2] };
+		gfloat        side[3];
+		gfloat        up[3];
+		const gfloat  length = MAX (sqrtf (way[0] * way[0] + way[1] * way[1] + way[2] * way[2]), 1e-6f);
+		const gfloat  other[3] = { 0.0f, 0.0f, 1.0f };
+		const guint   least = fabsf (way[2]) < 0.9f * length ? 2u : 0u;
+		gfloat        wide;
+
+		for (k = 0; k < 3; k++)
+			way[k] /= length;
+		side[0] = way[1] * (least == 2 ? other[2] : 0.0f);
+		side[1] = -way[0] * (least == 2 ? other[2] : 0.0f) + (least == 0 ? way[2] : 0.0f);
+		side[2] = least == 0 ? -way[1] : 0.0f;
+		wide = MAX (sqrtf (side[0] * side[0] + side[1] * side[1] + side[2] * side[2]), 1e-6f);
+		for (k = 0; k < 3; k++)
+			side[k] /= wide;
+		up[0] = way[1] * side[2] - way[2] * side[1];
+		up[1] = way[2] * side[0] - way[0] * side[2];
+		up[2] = way[0] * side[1] - way[1] * side[0];
+		for (j = 0; j < round; j++)
+		{
+			const gfloat turn = 2.0f * (gfloat) G_PI * (gfloat) j / (gfloat) round;
+
+			(void) lrg_mesh_data_add_vertex (mesh, p[i][0] + radius * (cosf (turn) * side[0] + sinf (turn) * up[0]), p[i][1] + radius * (cosf (turn) * side[1] + sinf (turn) * up[1]),
+			                                 p[i][2] + radius * (cosf (turn) * side[2] + sinf (turn) * up[2]));
+		}
+		for (j = 0; j < round && i > 0; j++)
+			lrg_mesh_data_add_quad (mesh, (i - 1u) * round + j, (i - 1u) * round + (j + 1u) % round, i * round + (j + 1u) % round, i * round + j);
+	}
+	lrg_mesh_data_compute_normals (mesh, 40.0f);
+	return mesh;
+}
+
+/* A part of a crate or a buckle: seen only. */
+static LrgEntity3D *
+add_block (Studio      *studio,
+           LrgEntity3D *parent,
+           LrgMaterial *material,
+           gfloat       sx,
+           gfloat       sy,
+           gfloat       sz,
+           gfloat       x,
+           gfloat       y,
+           gfloat       z)
+{
+	LrgEntity3D *entity = add_entity (studio, parent, "Part", x, y, z);
+
+	add_mesh (entity, make_box (sx, sy, sz, 1, x + y, NULL, NULL), material);
+	return entity;
+}
+
+/* A flat hook, and a ratchet that has wound in what was slack; x is the way of the
+ * strap, z what its flat side looks to. */
+static void
+make_fitting (Studio  *studio,
+              Fitting *fitting,
+              guint    which)
+{
+	Hold  *hold = studio->own;
+	gfloat bend[15][3];
+	gfloat drum[2][3] = { { 0.0f, -0.034f, 0.004f }, { 0.0f, 0.034f, 0.004f } };
+	gfloat loop[2][3] = { { 0.075f, -0.029f, 0.0f }, { 0.075f, 0.029f, 0.0f } };
+	guint  i;
+	guint  j;
+
+	fitting->hook = add_entity (studio, NULL, "Hook", 0.0f, 0.0f, 0.0f);
+	for (j = 0; j < 2; j++)
+	{
+		/* two prongs round the bar of the ring */
+		for (i = 0; i < 15; i++)
+		{
+			const gfloat turn = (gfloat) G_PI * (gfloat) (i < 3 ? 0 : i - 3) / 9.0f;
+
+			bend[i][0] = i < 3 ? 0.075f - 0.030f * (gfloat) i : -0.018f * sinf (MIN (turn, (gfloat) G_PI)) + (i > 12 ? 0.014f * (gfloat) (i - 12u) : 0.0f) + 0.008f;
+			bend[i][1] = (j == 0 ? -0.016f : 0.016f) + (i == 0 ? (j == 0 ? -0.013f : 0.013f) : 0.0f);
+			bend[i][2] = i < 3 ? 0.014f * (gfloat) i / 2.0f : 0.014f * cosf (MIN (turn, (gfloat) G_PI));
+		}
+		add_mesh (add_entity (studio, fitting->hook, "Prong", 0.0f, 0.0f, 0.0f), make_bar ((const gfloat (*)[3]) bend, 15, 0.0048f), hold->iron);
+	}
+	add_mesh (add_entity (studio, fitting->hook, "Loop", 0.0f, 0.0f, 0.0f), make_bar ((const gfloat (*)[3]) loop, 2, 0.0055f), hold->iron);
+	fitting->ratchet = add_entity (studio, NULL, "Ratchet", 0.0f, 0.0f, 0.0f);
+	for (j = 0; j < 2; j++)
+	{
+		const gfloat side = j == 0 ? -0.0285f : 0.0285f;
+		LrgEntity3D *grip = add_block (studio, fitting->ratchet, hold->iron, 0.12f, 0.0035f, 0.022f, 0.045f, side, 0.026f);
+		const gfloat up[3] = { 0.0f, -0.16f, 0.0f };
+
+		(void) add_block (studio, fitting->ratchet, hold->iron, 0.125f, 0.004f, 0.032f, -0.02f, side, 0.006f);
+		lrg_entity3d_set_rotation_euler (grip, up);
+	}
+	(void) add_block (studio, fitting->ratchet, hold->dark, 0.035f, 0.062f, 0.016f, 0.10f, 0.0f, 0.036f);
+	add_mesh (add_entity (studio, fitting->ratchet, "Drum", 0.0f, 0.0f, 0.0f), make_bar ((const gfloat (*)[3]) drum, 2, 0.010f), hold->iron);
+	drum[0][1] = -0.0245f;
+	drum[1][1] = 0.0245f;
+	add_mesh (add_entity (studio, fitting->ratchet, "Wound", 0.0f, 0.0f, 0.0f), make_bar ((const gfloat (*)[3]) drum, 2, 0.019f), hold->paints[which]);
+}
+
+/* Hooks and ratchets go where their straps are. */
+static void
+lay_fittings (Hold *hold)
+{
+	guint i;
+	guint k;
+
+	for (i = 0; i < 4; i++)
+	{
+		LrgStrap *strap = lrg_strap_component_get_strap (hold->straps[i]);
+		guint     part;
+		guint     n;
+
+		if (strap == NULL)
+			continue;
+		n = lrg_strap_get_n_points (strap);
+		for (part = 0; part < 2; part++)
+		{
+			/* its last point is at the ring */
+			const guint at = part == 0 ? n - 1u : n - 7u;
+			const guint next = part == 0 ? n - 3u : n - 9u;
+			gdouble     a[3];
+			gdouble     b[3];
+			gfloat      m[16] = { 0.0f };
+			gfloat      way[3];
+			gfloat      across[3];
+			gfloat      length = 0.0f;
+
+			lrg_strap_get_point (strap, at, a, NULL);
+			lrg_strap_get_point (strap, next, b, NULL);
+			for (k = 0; k < 3; k++)
+			{
+				way[k] = (gfloat) (b[k] - a[k]);
+				length += way[k] * way[k];
+			}
+			length = MAX (sqrtf (length), 1e-6f);
+			for (k = 0; k < 3; k++)
+				way[k] /= length;
+			/* its breadth is upright */
+			length = MAX (sqrtf (way[0] * way[0] + way[2] * way[2]), 1e-6f);
+			across[0] = -way[1] * way[0] / length;
+			across[1] = length;
+			across[2] = -way[1] * way[2] / length;
+			for (k = 0; k < 3; k++)
+			{
+				m[k] = way[k];
+				m[4 + k] = across[k];
+				m[12 + k] = (gfloat) a[k];
+			}
+			m[8] = way[1] * across[2] - way[2] * across[1];
+			m[9] = way[2] * across[0] - way[0] * across[2];
+			m[10] = way[0] * across[1] - way[1] * across[0];
+			if (m[10] < 0.0f)
+			{
+				/* its handle is on the side it is seen from */
+				for (k = 0; k < 3; k++)
+				{
+					m[4 + k] = -m[4 + k];
+					m[8 + k] = -m[8 + k];
+				}
+			}
+			m[15] = 1.0f;
+			lrg_entity3d_set_world_matrix (part == 0 ? hold->fittings[i].hook : hold->fittings[i].ratchet, m);
+		}
+	}
+}
+
+static void
+plan_boards (Hold *hold)
+{
+	guint n = 0;
+	guint i;
+
+	memset (hold->boards, 0, sizeof hold->boards);
+	for (i = 0; i < 28; i++, n++)
+	{
+		/* on its four long sides, a finger apart */
+		const guint  face = i / 7u;
+		const gfloat off = ((gfloat) (i % 7u) - 3.0f) * 0.1714f;
+		const gfloat sign = face % 2u == 0 ? 1.0f : -1.0f;
+		Board       *b = &hold->boards[n];
+
+		b->size[0] = 1.4f;
+		b->size[1] = 0.160f;
+		b->size[2] = 0.02f;
+		b->at[1] = face < 2 ? off : sign * 0.59f;
+		b->at[2] = face < 2 ? sign * 0.59f : off;
+		b->turn[0] = face < 2 ? 0.0f : 0.5f * (gfloat) G_PI;
+		b->shade = (i * 5u + i / 3u) % 3u;
+	}
+	for (i = 0; i < 14; i++, n++)
+	{
+		/* and its two ends */
+		Board *b = &hold->boards[n];
+
+		b->size[0] = 1.18f;
+		b->size[1] = 0.160f;
+		b->size[2] = 0.02f;
+		b->at[0] = i < 7 ? 0.69f : -0.69f;
+		b->at[1] = ((gfloat) (i % 7u) - 3.0f) * 0.1714f;
+		b->turn[1] = 0.5f * (gfloat) G_PI;
+		b->shade = (i * 7u + 1u) % 3u;
+	}
+	for (i = 0; i < 12; i++, n++)
+	{
+		/* battens round its edges */
+		const guint  axis = i / 4u;
+		const gfloat a = i % 2u == 0 ? 1.0f : -1.0f;
+		const gfloat s = (i / 2u) % 2u == 0 ? 1.0f : -1.0f;
+		Board       *b = &hold->boards[n];
+
+		b->size[0] = axis == 0 ? 1.44f : 1.25f;
+		b->size[1] = b->size[2] = 0.10f;
+		b->at[0] = axis == 0 ? 0.0f : a * 0.665f;
+		b->at[1] = axis == 1 ? 0.0f : axis == 0 ? a * 0.575f : s * 0.575f;
+		b->at[2] = axis == 2 ? 0.0f : s * 0.575f;
+		b->turn[1] = axis == 2 ? 0.5f * (gfloat) G_PI : 0.0f;
+		b->turn[2] = axis == 1 ? 0.5f * (gfloat) G_PI : 0.0f;
+		b->shade = 2;
+	}
+}
+
+/* The wall as it was made: whole, and even. */
+static void
+mend_wall (Studio *studio)
+{
+	Hold                *hold = studio->own;
+	g_autoptr(GArray)    points = g_array_new (FALSE, FALSE, sizeof (gfloat));
+	g_autoptr(GArray)    corners = g_array_new (FALSE, FALSE, sizeof (guint32));
+	const guint          across = 110u;
+	const guint          up = 64u;
+	guint                i;
+	guint                j;
+
+	for (i = 0; i < 5; i++)
+		if (hold->wall_bodies[i] != NULL)
+			lrg_world3d_remove_entity (studio->world, hold->wall_bodies[i]);
+	memset (hold->wall_bodies, 0, sizeof hold->wall_bodies);
+	hold->wall_bodies[0] = add_box (studio, "Aft wall", NULL, "metal", 0.0f, 0.4f, 3.9f, 6.6f, (gfloat) AFT - 0.2f, 1.75f, 0.6f);
+	for (j = 0; j <= up; j++)
+		for (i = 0; i <= across; i++)
+		{
+			const gfloat p[3] = { (gfloat) AFT, -0.2f + 3.9f * (gfloat) j / (gfloat) up, -2.7f + 6.6f * (gfloat) i / (gfloat) across };
+
+			g_array_append_vals (points, p, 3);
+			if (i > 0 && j > 0)
+			{
+				const guint32 d = j * (across + 1u) + i;
+				const guint32 quad[6] = { d - across - 2u, d, d - across - 1u, d - across - 2u, d - 1u, d };
+
+				g_array_append_vals (corners, quad, 6);
+			}
+		}
+	(void) lrg_deformable_mesh_set_mesh (hold->wall, points->len / 3u, (const gfloat *) (gpointer) points->data, corners->len, (const guint32 *) (gpointer) corners->data, NULL);
+	hold->dent = 0.0;
+}
+
+static void
+draw_wall (Hold *hold)
+{
+	LrgMeshData      *mesh = lrg_mesh_data_new ();
+	g_autoptr(GArray) uvs = g_array_new (FALSE, FALSE, sizeof (gfloat));
+	const gfloat     *p;
+	const guint32    *t;
+	guint          n;
+	guint          i;
+
+	p = lrg_deformable_mesh_get_positions (hold->wall, &n);
+	for (i = 0; i + 2u < n; i += 3)
+	{
+		const gfloat uv[2] = { 2.0f * p[i + 2u], 2.0f * p[i + 1u] };
+
+		(void) lrg_mesh_data_add_vertex (mesh, p[i], p[i + 1u], p[i + 2u]);
+		g_array_append_vals (uvs, uv, 2);
+	}
+	(void) lrg_mesh_data_set_uvs (mesh, (const gfloat *) (gpointer) uvs->data, uvs->len);
+	t = lrg_deformable_mesh_get_indices (hold->wall, &n);
+	for (i = 0; i + 2u < n; i += 3)
+		lrg_mesh_data_add_triangle (mesh, t[i], t[i + 1u], t[i + 2u]);
+	lrg_mesh_data_compute_normals (mesh, 60.0f);
+	lrg_mesh_renderer_component_set_mesh_data (hold->wall_seen, mesh);
+	lrg_mesh_data_free (mesh);
+}
+
 static void
 fill_hold (Studio *studio)
 {
-	Hold               *hold = studio->own;
-	g_autoptr(LrgStuff) stuff = yarn ();
-	guint               i;
+	Hold *hold = studio->own;
+	guint i;
 
+	for (i = 0; i < hold->n_pieces; i++)
+		lrg_world3d_remove_entity (studio->world, hold->pieces[i]);
+	hold->n_pieces = 0;
+	for (i = 0; i < 4; i++)
+	{
+		if (hold->rings[i] != NULL)
+			lrg_world3d_remove_entity (studio->world, hold->rings[i]);
+		if (hold->fittings[i].hook != NULL)
+			lrg_world3d_remove_entity (studio->world, hold->fittings[i].hook);
+		if (hold->fittings[i].ratchet != NULL)
+			lrg_world3d_remove_entity (studio->world, hold->fittings[i].ratchet);
+	}
+	if (hold->crate != NULL)
+		lrg_world3d_remove_entity (studio->world, hold->crate);
+	hold->burst = hold->off = FALSE;
+	hold->broken = 0;
+	hold->snapped = 0;
+	hold->ship = 0.0;
+	hold->random = 77;
+	mend_wall (studio);
+	draw_wall (hold);
 	/* the crate stands with its face against stops on the bulkhead */
 	hold->crate = add_box (studio, "Crate", NULL, "wood", 2000.0f, 1.4f, 1.2f, 1.2f, 0.0f, 1.75f, 0.0f);
 	{
@@ -408,64 +778,104 @@ fill_hold (Studio *studio)
 
 		add_mesh (add_entity (studio, hold->crate, "Inside", 0.0f, 0.0f, 0.0f), make_box (1.36f, 1.16f, 1.16f, 1, 0.0f, NULL, NULL), inside);
 	}
-	for (i = 0; i < 28; i++)
+	for (i = 0; i < BOARDS; i++)
 	{
-		/* boards on its four long sides and two ends, a finger apart */
-		const guint  face = i / 7u;
-		const gfloat off = ((gfloat) (i % 7u) - 3.0f) * 0.1714f;
-		const gfloat sign = face % 2u == 0 ? 1.0f : -1.0f;
-		LrgEntity3D *board = add_entity (studio, hold->crate, "Board", 0.0f, face < 2 ? off : sign * 0.59f, face < 2 ? sign * 0.59f : off);
+		Board *b = &hold->boards[i];
 
-		add_mesh (board, face < 2 ? make_box (1.4f, 0.160f, 0.02f, 1, 0.23f * (gfloat) i, NULL, NULL) : make_box (1.4f, 0.02f, 0.160f, 1, 0.23f * (gfloat) i, NULL, NULL),
-		          studio->woods[(i * 5u + i / 3u) % 3u]);
-	}
-	for (i = 0; i < 14; i++)
-	{
-		const gfloat off = ((gfloat) (i % 7u) - 3.0f) * 0.1714f;
-		LrgEntity3D *board = add_entity (studio, hold->crate, "Board", i < 7 ? 0.69f : -0.69f, off, 0.0f);
-		const gfloat turn[3] = { 0.0f, 0.5f * (gfloat) G_PI, 0.0f };
-
-		lrg_entity3d_set_rotation_euler (board, turn);
-		add_mesh (board, make_box (1.18f, 0.160f, 0.02f, 1, 0.31f * (gfloat) i, NULL, NULL), studio->woods[(i * 7u + 1u) % 3u]);
-	}
-	for (i = 0; i < 12; i++)
-	{
-		/* battens round its edges */
-		const guint  axis = i / 4u;
-		const gfloat a = i % 2u == 0 ? 1.0f : -1.0f;
-		const gfloat b = (i / 2u) % 2u == 0 ? 1.0f : -1.0f;
-		const gfloat x = axis == 0 ? 0.0f : a * 0.665f;
-		const gfloat y = axis == 1 ? 0.0f : axis == 0 ? a * 0.575f : b * 0.575f;
-		const gfloat z = axis == 2 ? 0.0f : b * 0.575f;
-		LrgEntity3D *batten = add_entity (studio, hold->crate, "Batten", x, y, z);
-		LrgMeshData *mesh = make_box (axis == 0 ? 1.44f : 1.25f, 0.10f, 0.10f, 1, 0.21f * (gfloat) i, NULL, NULL);
-
-		add_mesh (batten, mesh, studio->woods[2]);
-		if (axis > 0)
-		{
-			const gfloat turn[3] = { 0.0f, axis == 2 ? 0.5f * (gfloat) G_PI : 0.0f, axis == 1 ? 0.5f * (gfloat) G_PI : 0.0f };
-
-			lrg_entity3d_set_rotation_euler (batten, turn);
-		}
+		b->seen = add_entity (studio, hold->crate, "Board", b->at[0], b->at[1], b->at[2]);
+		lrg_entity3d_set_rotation_euler (b->seen, b->turn);
+		add_mesh (b->seen, make_box (b->size[0], b->size[1], b->size[2], 1, 0.23f * (gfloat) i, NULL, NULL), studio->woods[b->shade]);
 	}
 	for (i = 0; i < 4; i++)
 	{
 		const gfloat up = i < 2 ? 1.0f : -1.0f;
 		const gfloat side = i % 2u == 0 ? 1.0f : -1.0f;
-		LrgEntity3D *drawn = add_entity (studio, hold->crate, "Strap", 0.0f, 0.0f, 0.0f);
+		LrgEntity3D *drawn;
 
-		/* from the corners of its far face forward to rings in the bulkhead */
+		/* from rings in the bulkhead back to the corners of its far face */
+		hold->rings[i] = add_box (studio, "Ring", NULL, "metal", 0.0f, 0.04f, 0.11f, 0.11f, 0.90f, 1.75f + 0.85f * up, 1.36f * side);
+		add_mesh (add_entity (studio, hold->rings[i], "Plate", 0.012f, 0.0f, 0.0f), make_box (0.014f, 0.13f, 0.11f, 1, 0.0f, NULL, NULL), hold->dark);
+		{
+			gfloat arc[11][3];
+			guint  k;
+
+			for (k = 0; k < 11; k++)
+			{
+				const gfloat turn = (gfloat) G_PI * ((gfloat) k / 10.0f - 0.5f);
+
+				arc[k][0] = 0.008f - 0.055f * cosf (turn);
+				arc[k][1] = 0.042f * sinf (turn);
+				arc[k][2] = 0.0f;
+			}
+			add_mesh (add_entity (studio, hold->rings[i], "Bow", 0.0f, 0.0f, 0.0f), make_bar ((const gfloat (*)[3]) arc, 11, 0.007f), hold->iron);
+		}
+		drawn = add_entity (studio, hold->rings[i], "Strap", 0.0f, 0.0f, 0.0f);
 		hold->straps[i] = lrg_strap_component_new ();
-		lrg_strap_component_set_stuff (hold->straps[i], stuff);
-		g_object_set (hold->straps[i], "from-x", -0.64f, "from-y", 0.56f * up, "from-z", 0.64f * side,
-		              "to-x", 0.92f, "to-y", 1.75f + 0.85f * up, "to-z", 1.36f * side,
-		              "width", 0.045f, "thickness", 0.00125f, "preload", 1200.0f, "frayed", i == 0 ? 0.42f : 0.0f, "frayed-at", 0.55f,
-		              "shaking-low", 25.0f, "shaking-high", 110.0f, "panel-thickness", 0.022f, "segments", 24u, "sounds", !hold->again, NULL);
+		g_object_set (hold->straps[i], "material", "polyester-yarn", "target-guid", lrg_entity3d_ensure_guid (hold->crate),
+		              "from-x", -0.05f, "from-y", 0.0f, "from-z", 0.0f, "to-x", -0.64f, "to-y", 0.56f * up, "to-z", 0.64f * side, "turn", 90.0f,
+		              "width", 0.050f, "thickness", 0.001125f, "preload", 1200.0f, "frayed", i == 0 ? 0.42f : 0.0f, "frayed-at", 0.45f,
+		              "shaking-low", 25.0f, "shaking-high", 110.0f, "segments", 24u, "sounds", !hold->again, NULL);
+		g_object_set (hold->straps[i], "panel-size", 1.4f, "panel-thickness", 0.004f, "panel-material", "mild-steel", NULL);
 		g_signal_connect (hold->straps[i], "snapped", G_CALLBACK (on_snapped), studio);
 		add_mesh (drawn, NULL, hold->paints[i]);
 		(void) lrg_entity3d_add_component (drawn, LRG_COMPONENT (hold->straps[i]));
 		g_object_unref (hold->straps[i]);
+		make_fitting (studio, &hold->fittings[i], i);
 	}
+}
+
+/* A weave: threads over and under each other, and a dark line along both edges. */
+static LrgMaterial *
+make_webbing (const gchar *directory)
+{
+	const gint        size = 256;
+	Image             image = GenImageColor (size, size, WHITE);
+	LrgMaterial      *material = paint (0.42f, 0.055f, 0.004f, 0.95f, 0.0f);
+	g_autofree gchar *path = g_build_filename (directory, "webbing.png", NULL);
+	gint              x;
+	gint              y;
+
+	for (y = 0; y < size; y++)
+		for (x = 0; x < size; x++)
+		{
+			const gdouble u = (gdouble) x / size;
+			const gdouble v = (gdouble) y / size;
+			const gdouble a = u * 22.0;
+			const gdouble b = v * 16.0;
+			const gboolean over = ((gint) floor (a) + (gint) floor (b)) % 2 == 0;
+			const gdouble across = fabs (sin (G_PI * a));
+			const gdouble along = fabs (sin (G_PI * b));
+			gdouble       light = over ? 0.45 + 0.55 * across * (0.6 + 0.4 * along) : 0.30 + 0.45 * along * across;
+			guchar        c;
+
+			if (fabs (u - 0.12) < 0.03 || fabs (u - 0.88) < 0.03)
+				light *= 0.25;
+			c = (guchar) CLAMP (255.0 * light, 0.0, 255.0);
+			ImageDrawPixel (&image, x, y, (Color) { c, c, c, 255 });
+		}
+	ExportImage (image, path);
+	UnloadImage (image);
+	lrg_material_set_texture_ref (material, LRG_MATERIAL_SLOT_ALBEDO, path);
+	return material;
+}
+
+/* Plates of half a metre, each with a seam and a line painted across it. */
+static LrgMaterial *
+make_plates (const gchar *directory)
+{
+	const gint        size = 512;
+	Image             image = GenImageColor (size, size, (Color) { 205, 208, 210, 255 });
+	LrgMaterial      *material = paint (0.17f, 0.18f, 0.19f, 0.5f, 0.2f);
+	g_autofree gchar *path = g_build_filename (directory, "plates.png", NULL);
+
+	ImageDrawRectangle (&image, 0, 0, size, 14, (Color) { 40, 42, 44, 255 });
+	ImageDrawRectangle (&image, 0, 0, 14, size, (Color) { 40, 42, 44, 255 });
+	ImageDrawRectangle (&image, 0, size / 2, size, 8, (Color) { 120, 122, 124, 255 });
+	ImageDrawRectangle (&image, size / 2, 0, 8, size, (Color) { 120, 122, 124, 255 });
+	ExportImage (image, path);
+	UnloadImage (image);
+	lrg_material_set_texture_ref (material, LRG_MATERIAL_SLOT_ALBEDO, path);
+	return material;
 }
 
 static void
@@ -475,76 +885,255 @@ open_straps (Studio *studio)
 	g_autoptr(LrgMaterial) dark = paint (0.20f, 0.22f, 0.24f, 0.55f, 0.3f);
 	g_autoptr(LrgMaterial) deck = paint (0.13f, 0.14f, 0.15f, 0.75f, 0.2f);
 	g_autoptr(LrgMaterial) ring = paint (0.42f, 0.27f, 0.03f, 0.5f, 0.1f);
+	g_autoptr(LrgMaterial) aft = make_plates (studio->maps);
 	const gfloat           at[3] = { 0.0f, 1.6f, 0.0f };
+	const gfloat           back[3] = { (gfloat) AFT, 1.5f, 0.0f };
 	guint                  i;
 
 	studio->own = hold;
-	hold->random = 77;
+	hold->iron = paint (0.36f, 0.37f, 0.38f, 0.35f, 0.75f);
+	hold->dark = paint (0.03f, 0.03f, 0.035f, 0.6f, 0.1f);
 	for (i = 0; i < 4; i++)
-		hold->paints[i] = paint (0.75f, 0.16f, 0.02f, 0.85f, 0.0f);
-	/* a bay of 9 x 3.5 x 6 m, lined with padded panels but for deck and bulkhead */
-	add_box (studio, "Deck", deck, "metal", 0.0f, 9.4f, 0.2f, 6.6f, -3.2f, -0.1f, 0.6f);
-	add_box (studio, "Ceiling", dark, "carpet", 0.0f, 9.4f, 0.2f, 6.6f, -3.2f, 3.6f, 0.6f);
+		hold->paints[i] = make_webbing (studio->maps);
+	plan_boards (hold);
+	{
+		g_autoptr(LrgDestructionMaterial) steel = lrg_destruction_material_new_preset ("metal", NULL);
+
+		g_object_set (steel, "max-deformation", 1.0, NULL);
+		hold->wall = lrg_deformable_mesh_new ("aft", steel);
+		hold->wall_seen = add_mesh (add_entity (studio, NULL, "Aft", 0.0f, 0.0f, 0.0f), NULL, aft);
+	}
+	/* a bay of 6 x 3.5 x 6 m, lined with padded panels but for deck and both ends */
+	add_box (studio, "Deck", deck, "metal", 0.0f, 6.4f, 0.2f, 6.6f, -2.1f, -0.1f, 0.6f);
+	add_box (studio, "Ceiling", dark, "carpet", 0.0f, 6.4f, 0.2f, 6.6f, -2.1f, 3.6f, 0.6f);
 	add_box (studio, "Bulkhead", dark, "metal", 0.0f, 0.2f, 3.9f, 6.6f, 1.02f, 1.75f, 0.6f);
-	add_box (studio, "Aft wall", dark, "carpet", 0.0f, 0.2f, 3.9f, 6.6f, -8.0f, 1.75f, 0.6f);
-	add_box (studio, "Port", dark, "carpet", 0.0f, 9.4f, 3.9f, 0.2f, -3.2f, 1.75f, -2.7f);
-	add_box (studio, "Starboard", NULL, "carpet", 0.0f, 9.4f, 3.9f, 0.2f, -3.2f, 1.75f, 3.9f);
+	add_box (studio, "Port", dark, "carpet", 0.0f, 6.4f, 3.9f, 0.2f, -2.1f, 1.75f, -2.7f);
+	add_box (studio, "Starboard", NULL, "carpet", 0.0f, 6.4f, 3.9f, 0.2f, -2.1f, 1.75f, 3.9f);
 	for (i = 0; i < 4; i++)
 	{
-		/* stops the crate leans on, and the rings */
+		/* stops the crate leans on */
 		const gfloat up = i < 2 ? 1.0f : -1.0f;
 		const gfloat side = i % 2u == 0 ? 1.0f : -1.0f;
 
 		add_box (studio, "Stop", ring, "metal", 0.0f, 0.215f, 0.12f, 0.12f, 0.8125f, 1.75f + 0.4f * up, 0.4f * side);
-		add_mesh (add_entity (studio, NULL, "Ring", 0.91f, 1.75f + 0.85f * up, 1.36f * side), make_box (0.05f, 0.12f, 0.09f, 1, 0.0f, NULL, NULL), ring);
 	}
-	for (i = 0; i < 6; i++)
+	for (i = 0; i < 4; i++)
 	{
 		/* ribs on the wall behind, and marks on the deck: something to see speed by */
 		add_mesh (add_entity (studio, NULL, "Rib", 0.2f - 1.5f * (gfloat) i, 1.75f, -2.55f), make_box (0.12f, 3.5f, 0.12f, 1, 0.0f, NULL, NULL), dark);
 		add_mesh (add_entity (studio, NULL, "Mark", 0.2f - 1.5f * (gfloat) i, 0.004f, 0.0f), make_box (0.08f, 0.008f, 3.6f, 1, 0.0f, NULL, NULL), ring);
 	}
-	add_lamp (studio, LRG_LIGHT3D_SPOT, -1.6f, 3.35f, 1.6f, at, 3.6f, 12.0f, TRUE);
-	add_lamp (studio, LRG_LIGHT3D_POINT, -5.5f, 3.1f, 0.3f, NULL, 1.0f, 9.0f, FALSE);
-	add_lamp (studio, LRG_LIGHT3D_POINT, -0.6f, 2.6f, 2.45f, NULL, 0.7f, 6.0f, FALSE);
+	add_lamp (studio, LRG_LIGHT3D_SPOT, -1.6f, 3.35f, 1.6f, at, 2.4f, 12.0f, TRUE);
+	add_lamp (studio, LRG_LIGHT3D_SPOT, -2.6f, 3.35f, 2.0f, back, 1.7f, 12.0f, TRUE);
+	add_lamp (studio, LRG_LIGHT3D_POINT, -3.4f, 3.0f, 0.3f, NULL, 1.0f, 7.0f, FALSE);
+	add_lamp (studio, LRG_LIGHT3D_POINT, -0.9f, 2.4f, 2.6f, NULL, 0.7f, 6.0f, FALSE);
 	fill_hold (studio);
 }
 
 /* What the engine does to the deck, as somebody in the bay hears it: noise that gets
- * weaker above 90 Hz, on a plate of 8 mm, a quarter of a second at a time. */
+ * weaker above 60 Hz, on a plate of 8 mm, a quarter of a second at a time. */
 static void
 rumble (Studio *studio)
 {
-	Hold            *hold = studio->own;
-	LrgStuff        *steel = lrg_stuff_new ();
-	LrgSoundingPlate deck;
-	const gfloat     at[3] = { 0.9f, 1.0f, 0.0f };
-	gfloat           force[RATE / 4u];
-	guint            i;
+	Hold                *hold = studio->own;
+	g_autoptr(LrgStuff)  steel = lrg_stuff_find ("mild-steel");
+	LrgSoundingPlate     deck;
+	const gfloat         at[3] = { 0.9f, 1.0f, 0.0f };
+	gfloat               force[RATE / 4u];
+	gfloat               ends[RATE / 4u];
+	guint                i;
 
-	lrg_stuff_set_number (steel, "density", 7850.0);
-	lrg_stuff_set_number (steel, "stiffness", 2.1e11);
-	lrg_stuff_set_number (steel, "damping", 0.08);
 	lrg_sounding_plate_init (&deck, steel, 2.4, 1.7, 0.008);
-	lrg_stuff_free (steel);
+	deck.damping = 0.08;
 	for (i = 0; i < G_N_ELEMENTS (force); i++)
 	{
-		const gdouble keep = exp (-2.0 * G_PI * 90.0 / RATE);
+		const gdouble keep = exp (-2.0 * G_PI * 60.0 / RATE);
 
-		hold->random = hold->random * G_GUINT64_CONSTANT (6364136223846793005) + G_GUINT64_CONSTANT (1442695040888963407);
-		hold->rumble[0] = keep * hold->rumble[0] + ((gdouble) (hold->random >> 40) / 16777216.0 - 0.5);
+		hold->rumble[0] = keep * hold->rumble[0] + (chance (hold) - 0.5);
 		hold->rumble[1] = keep * hold->rumble[1] + (1.0 - keep) * hold->rumble[0];
-		force[i] = (gfloat) (3.0 * hold->burn * hold->rumble[1]);
+		force[i] = (gfloat) (0.35 * hold->burn * hold->rumble[1]);
 	}
 	/* pieces of force that end where the next begins: the sum of their sounds is the
 	 * sound of all */
-	{
-		gfloat ends[RATE / 4u];
+	for (i = 0; i < G_N_ELEMENTS (force); i++)
+		ends[i] = force[i] - (gfloat) hold->rumble[2];
+	hold->rumble[2] = force[G_N_ELEMENTS (force) - 1u];
+	emit (studio, lrg_sounding_plate_strike (&deck, ends, G_N_ELEMENTS (force), at, lrg_world3d_get_fixed_time (studio->world)));
+}
 
-		for (i = 0; i < G_N_ELEMENTS (force); i++)
-			ends[i] = force[i] - (gfloat) hold->rumble[2];
-		hold->rumble[2] = force[G_N_ELEMENTS (force) - 1u];
-		emit (studio, lrg_sounding_plate_strike (&deck, ends, G_N_ELEMENTS (force), at, lrg_world3d_get_fixed_time (studio->world)));
+/* A piece of what was the crate: @matrix says where its middle is. */
+static void
+add_piece (Studio       *studio,
+           const gfloat *matrix,
+           const gfloat *size,
+           gfloat        off,          /* along its first axis */
+           gfloat        mass,
+           LrgMaterial  *material,
+           const gchar  *sounds_like,
+           const gfloat *speed)
+{
+	Hold                             *hold = studio->own;
+	g_autoptr(LrgColliderComponent3D) collider = lrg_collider_component3d_new_box (0.5f * size[0], 0.5f * size[1], 0.5f * size[2]);
+	g_autoptr(LrgRigidBodyComponent)  body = lrg_rigid_body_component_new (LRG_DYNAMICS_BODY_DYNAMIC);
+	g_autoptr(LrgAirSurfaceComponent) surface = lrg_air_surface_component_new (sounds_like);
+	LrgEntity3D                      *piece;
+	gfloat             m[16];
+	gfloat             goes[3];
+	guint              k;
+
+	if (hold->n_pieces >= PIECES)
+		return;
+	memcpy (m, matrix, sizeof m);
+	for (k = 0; k < 3; k++)
+		m[12 + k] += off * m[k];
+	piece = add_entity (studio, NULL, "Piece", m[12], m[13], m[14]);
+	lrg_entity3d_set_world_matrix (piece, m);
+	add_mesh (piece, make_box (size[0], size[1], size[2], 1, off + 0.37f * m[13], NULL, NULL), material);
+	(void) lrg_entity3d_add_component (piece, LRG_COMPONENT (collider));
+	(void) lrg_entity3d_add_component (piece, LRG_COMPONENT (surface));
+	g_object_set (body, "mass", mass, "ccd", TRUE, "restitution", 0.15f, "friction", 0.45f, NULL);
+	(void) lrg_entity3d_add_component (piece, LRG_COMPONENT (body));
+	for (k = 0; k < 3; k++)
+		goes[k] = speed[k] + (gfloat) (0.10 * hold->speed * (chance (hold) - 0.5));
+	/* set once the level has made its body */
+	memcpy (hold->goes[hold->n_pieces], goes, sizeof goes);
+	hold->pieces[hold->n_pieces++] = piece;
+}
+
+/* What a nail of 60 mm takes with it when it is pulled: its hold gets less as it
+ * comes out. */
+static gdouble
+work_of_nail (const LrgStuff *wood)
+{
+	g_autoptr(LrgFastening) nail = lrg_fastening_new ("nail");
+	g_autoptr(LrgFastened)  one = NULL;
+	gdouble                 pull = 0.0;
+
+	lrg_fastening_set_number (nail, "length", 0.06);
+	one = lrg_fastened_new (nail, wood, 0.02, wood, 0.10);
+	lrg_fastened_get_limits (one, NULL, &pull, NULL, NULL, NULL);
+	return 0.5 * pull * 0.04;
+}
+
+/* It has come to the wall.  What each board gets there is the wave that goes through
+ * it, density times the speed of sound in it times its own speed; that breaks those
+ * it is too much for.  No nail of it holds; what those take is a share of nothing.
+ * The rest goes into the wall, which yields as a thin plate does. */
+static void
+burst (Studio       *studio,
+       const gfloat *speed)
+{
+	Hold                *hold = studio->own;
+	g_autoptr(LrgStuff)  wood = lrg_stuff_find ("pine");
+	g_autoptr(LrgStuff)  steel = lrg_stuff_find ("mild-steel");
+	const gdouble        density = lrg_stuff_ask_or (wood, "density", 450.0);
+	const gdouble        wave = density * sqrt (lrg_stuff_ask_or (wood, "stiffness", 9e9) / density);
+	const gdouble        bears = lrg_stuff_ask_or (wood, "compressive-strength", 36e6);
+	const gdouble        yields = lrg_stuff_ask_or (steel, "yield-strength", 250e6);
+	gdouble              boards = 0.0;
+	gdouble              energy;
+	guint                i;
+	guint                k;
+
+	hold->burst = TRUE;
+	hold->hit = hold->ship;
+	hold->speed = sqrt (speed[0] * speed[0] + speed[1] * speed[1] + speed[2] * speed[2]);
+	lrg_entity3d_get_world_position (hold->crate, hold->where);
+	energy = 0.5 * 2000.0 * hold->speed * hold->speed;
+	hold->nails = 4.0 * 42.0 * work_of_nail (wood);
+	for (i = 0; i < BOARDS; i++)
+	{
+		Board         *b = &hold->boards[i];
+		const gdouble  mass = density * b->size[0] * b->size[1] * b->size[2];
+		const gdouble  strikes = wave * hold->speed;
+		/* one board is not like another: a fifth more or less */
+		const gdouble  own = bears * (0.75 + 0.5 * chance (hold));
+		const gboolean first = i >= 35 && i < 42;       /* between the iron and the wall */
+		gfloat         m[16];
+		gfloat         size[3] = { b->size[0], b->size[1], b->size[2] };
+
+		lrg_entity3d_get_world_matrix (b->seen, m);
+		boards += mass;
+		if (first || strikes > own)
+		{
+			const gfloat at = 0.3f + 0.4f * (gfloat) chance (hold);
+
+			hold->broken++;
+			size[0] = at * b->size[0];
+			add_piece (studio, m, size, 0.5f * (size[0] - b->size[0]), (gfloat) mass * at, studio->woods[b->shade], "wood", speed);
+			size[0] = (1.0f - at) * b->size[0];
+			add_piece (studio, m, size, 0.5f * (b->size[0] - size[0]), (gfloat) mass * (1.0f - at), studio->woods[b->shade], "wood", speed);
+			if (studio->mixer != NULL && !hold->again)
+			{
+				/* what it held lets go */
+				LrgSoundingPlate  plate;
+				gfloat            force[96];
+				const gdouble     held = lrg_stuff_ask_or (wood, "tensile-strength", 60e6) * b->size[1] * b->size[2] * b->size[2] / 6.0 / (0.25 * b->size[0]);
+
+				lrg_sounding_plate_init (&plate, wood, b->size[0], b->size[1], b->size[2]);
+				for (k = 0; k < 96; k++)
+					force[k] = (gfloat) (-held * (1.0 - exp (-(gdouble) k / 4.0)));
+				emit (studio, lrg_sounding_plate_strike (&plate, force, 96, m + 12, lrg_world3d_get_fixed_time (studio->world) + 0.02 * chance (hold)));
+			}
+		}
+		else
+			add_piece (studio, m, size, 0.0f, (gfloat) mass, studio->woods[b->shade], "wood", speed);
+	}
+	for (i = 0; i < INGOTS; i++)
+	{
+		/* what was in it: iron */
+		const gfloat place[3] = { 0.0f, ((gfloat) (i / 2u) - 1.0f) * 0.30f, (i % 2u == 0 ? -0.22f : 0.22f) };
+		const gfloat size[3] = { 0.92f, 0.22f, 0.20f };
+		gfloat       m[16];
+
+		lrg_entity3d_get_world_matrix (hold->crate, m);
+		for (k = 0; k < 3; k++)
+			m[12 + k] += place[0] * m[k] + place[1] * m[4 + k] + place[2] * m[8 + k];
+		add_piece (studio, m, size, 0.0f, (gfloat) ((2000.0 - boards) / INGOTS), hold->iron, "metal", speed);
+	}
+	/* Boards crushed across their grain take what their strength there times their
+	 * volume is; a plate that is pressed in stretches: E = pi t yield depth2 */
+	{
+		const gdouble crushed = 0.12 * bears * INGOTS * 0.22 * 0.20 * 0.7 * 0.02;
+		const gdouble left = MAX (energy - hold->nails - crushed, 0.0);
+
+		hold->dent = sqrt (left / (G_PI * AFT_THICK * yields));
+		g_print ("%.2f s: %.1f m/s, %.0f kJ; nails take %.1f, crushed wood %.1f, the wall gives way by %.0f mm; %u boards break\n", hold->ship, hold->speed, 1e-3 * energy,
+		         1e-3 * hold->nails, 1e-3 * crushed, 1e3 * hold->dent, hold->broken);
+	}
+	lrg_world3d_remove_entity (studio->world, hold->crate);
+	hold->crate = NULL;
+	/* the wall that is met is hollow there from now on */
+	{
+		const gfloat y = hold->where[1];
+		const gfloat z = hold->where[2];
+		const gfloat r = 0.62f;
+		const gfloat deep = (gfloat) (0.75 * hold->dent);
+		const gfloat x = (gfloat) AFT - 0.2f;
+
+		lrg_world3d_remove_entity (studio->world, hold->wall_bodies[0]);
+		hold->wall_bodies[0] = add_box (studio, "Aft wall", NULL, "metal", 0.0f, 0.4f, 4.0f, 4.0f, x, 1.75f, z + r + 2.0f);
+		hold->wall_bodies[1] = add_box (studio, "Aft wall", NULL, "metal", 0.0f, 0.4f, 4.0f, 4.0f, x, 1.75f, z - r - 2.0f);
+		hold->wall_bodies[2] = add_box (studio, "Aft wall", NULL, "metal", 0.0f, 0.4f, 2.0f, 2.0f * r, x, y + r + 1.0f, z);
+		hold->wall_bodies[3] = add_box (studio, "Aft wall", NULL, "metal", 0.0f, 0.4f, 2.0f, 2.0f * r, x, y - r - 1.0f, z);
+		hold->wall_bodies[4] = add_box (studio, "Aft wall", NULL, "metal", 0.0f, 0.4f, 2.0f * r, 2.0f * r, x - deep, y, z);
+	}
+	if (studio->mixer != NULL && !hold->again)
+	{
+		/* the whole push of two tonnes, on the time the wall gives way in */
+		const gdouble     lasts = 2.0 * hold->dent / MAX (hold->speed, 0.1);
+		const guint       n = (guint) CLAMP (lasts * RATE, 16.0, 0.2 * RATE);
+		g_autofree gfloat *force = g_new (gfloat, n);
+		LrgSoundingPlate  plate;
+		const gfloat      at[3] = { (gfloat) AFT, hold->where[1], hold->where[2] };
+
+		for (i = 0; i < n; i++)
+			force[i] = (gfloat) (2000.0 * hold->speed / lasts * 0.5 * G_PI * sin (G_PI * i / n));
+		lrg_sounding_plate_init (&plate, steel, 6.4, 3.5, AFT_THICK);
+		plate.damping = 0.06;
+		plate.at_x = 0.42;
+		plate.at_y = 0.47;
+		emit (studio, lrg_sounding_plate_strike (&plate, force, n, at, lrg_world3d_get_fixed_time (studio->world)));
 	}
 }
 
@@ -555,21 +1144,95 @@ sail (Studio *studio,
 {
 	Hold             *hold = studio->own;
 	LrgDynamicsWorld *physics = lrg_world3d_ensure_physics (studio->world);
-	LrgComponent     *body = lrg_entity3d_get_component (hold->crate, LRG_TYPE_RIGID_BODY_COMPONENT);
-	const guint       id = lrg_rigid_body_component_get_body_id (LRG_RIGID_BODY_COMPONENT (body));
 	gfloat            gravity[3] = { 0.0f, 0.0f, 0.0f };
+	guint             parts = 1;
 	guint             i;
 
-	hold->burn = 3.0 * CLAMP ((hold->ship - 3.0) / 1.5, 0.0, 1.0);
+	hold->burn = 3.0 * CLAMP ((hold->ship - BURNS) / (FULL - BURNS), 0.0, 1.0);
+	if (hold->burst)
+		hold->burn *= CLAMP (1.0 - (hold->ship - hold->hit - 2.2) / 0.8, 0.0, 1.0);
 	gravity[0] = (gfloat) (-9.80665 * hold->burn);
 	(void) lrg_dynamics_world_set_gravity (physics, gravity, NULL);
 	for (i = 0; i < 4; i++)
-		g_object_set (hold->straps[i], "shaking", (gfloat) (1.6 * hold->burn), NULL);
-	if (id != LRG_PHYSICS_NO_BODY)
-		(void) lrg_dynamics_world_wake_body (physics, id, NULL);
-	lrg_world3d_set_fixed_step (studio->world, (gfloat) seconds);
-	lrg_world3d_step (studio->world, (gfloat) seconds);
+		g_object_set (hold->straps[i], "shaking", (gfloat) (3.0 * hold->burn), NULL);
+	if (!hold->burst)
+	{
+		LrgComponent *body = lrg_entity3d_get_component (hold->crate, LRG_TYPE_RIGID_BODY_COMPONENT);
+		const guint   id = lrg_rigid_body_component_get_body_id (LRG_RIGID_BODY_COMPONENT (body));
+		gfloat        speed[3];
+
+		if (id != LRG_PHYSICS_NO_BODY)
+		{
+			(void) lrg_dynamics_world_wake_body (physics, id, NULL);
+			if (hold->snapped == 4 && lrg_dynamics_world_get_linear_velocity (physics, id, speed, NULL))
+			{
+				gfloat low = G_MAXFLOAT;
+
+				for (i = 0; i < 8; i++)
+				{
+					const gfloat corner[3] = { i & 1u ? 0.7f : -0.7f, i & 2u ? 0.6f : -0.6f, i & 4u ? 0.6f : -0.6f };
+					gfloat       at[3];
+
+					lrg_entity3d_transform_point (hold->crate, corner, at);
+					low = MIN (low, at[0]);
+				}
+				if (low + speed[0] * (gfloat) seconds < (gfloat) AFT + 0.01f)
+					burst (studio, speed);
+			}
+		}
+	}
+	else if (hold->ship < hold->hit + 1.0)
+		parts = 1u + (guint) (seconds / 0.005);
+	if (hold->burst && !hold->off)
+	{
+		hold->off = TRUE;
+		for (i = 0; i < hold->n_pieces; i++)
+			lrg_rigid_body_component_set_linear_velocity (LRG_RIGID_BODY_COMPONENT (lrg_entity3d_get_component (hold->pieces[i], LRG_TYPE_RIGID_BODY_COMPONENT)), hold->goes[i]);
+	}
+	lrg_world3d_set_fixed_step (studio->world, (gfloat) (seconds / parts));
+	for (i = 0; i < parts; i++)
+		lrg_world3d_step (studio->world, (gfloat) (seconds / parts));
 	hold->ship += seconds;
+	if (hold->burst && hold->ship < hold->hit + 0.3)
+	{
+		/* what stops the crate gives way, and does so more and more slowly */
+		const gdouble part = CLAMP ((hold->ship - hold->hit) / (2.0 * hold->dent / MAX (hold->speed, 0.1)), 0.0, 1.0);
+		const gdouble point[3] = { AFT, hold->where[1], hold->where[2] };
+		const gdouble way[3] = { -1.0, 0.0, 0.0 };
+		const gdouble now = lrg_deformable_mesh_get_max_displacement (hold->wall);
+		const gdouble goal = hold->dent * part * (2.0 - part);
+
+		if (goal > now + 1e-4)
+		{
+			(void) lrg_deformable_mesh_dent (hold->wall, point, way, 1.5, goal - now);
+			draw_wall (hold);
+		}
+	}
+	lay_fittings (hold);
+}
+
+static void
+begin_again (Studio *studio,
+             guint   which)
+{
+	Hold *hold = studio->own;
+
+	/* the same once more: another crate in the same place; up to there nobody has to
+	 * look */
+	hold->again = which;
+	if (studio->contacts != NULL)
+		lrg_component_set_enabled (LRG_COMPONENT (studio->contacts), FALSE);
+	fill_hold (studio);
+	if (which == 1)
+		while (hold->snapped == 0 && hold->ship < hold->when[0] - 0.006)
+			sail (studio, STEP);
+	else
+	{
+		const gdouble hit = hold->hit;
+
+		while (!hold->burst && hold->ship < hit - 0.030)
+			sail (studio, STEP);
+	}
 }
 
 static void
@@ -577,21 +1240,15 @@ step_straps (Studio *studio)
 {
 	Hold *hold = studio->own;
 
-	if (!hold->again && studio->time >= SLOW_FROM)
-	{
-		/* the same once more: another crate in the same place */
-		hold->again = TRUE;
-		lrg_world3d_remove_entity (studio->world, hold->crate);
-		hold->snapped = 0;
-		hold->ship = 0.0;
-		fill_hold (studio);
-		/* up to there nobody has to look */
-		while (hold->snapped == 0 && hold->ship < hold->when[0] - 0.006)
-			sail (studio, STEP);
-	}
+	if (hold->again < 1 && studio->time >= SLOW_FROM)
+		begin_again (studio, 1);
+	if (hold->again < 2 && studio->time >= WALL_FROM)
+		begin_again (studio, 2);
 	hold->seconds = STEP;
-	if (hold->again)
+	if (hold->again == 1)
 		hold->seconds = STEP / (hold->snapped > 0 && hold->ship > hold->when[0] + 0.030 ? SLOWER : SLOWEST);
+	else if (hold->again == 2)
+		hold->seconds = STEP / SLOWER;
 	sail (studio, hold->seconds);
 	if (!hold->again && hold->burn > 0.0 && studio->mixer != NULL && hold->pictures++ % 15u == 0)
 		rumble (studio);
@@ -607,9 +1264,8 @@ look_straps (Studio *studio,
 	const gdouble t = studio->time;
 	const gfloat  near = (gfloat) CLAMP ((t - 1.0) / 6.0, 0.0, 1.0);
 	const gfloat  slow = near * near * (3.0f - 2.0f * near);
-	gfloat        at[3];
 
-	if (hold->again)
+	if (hold->again == 1)
 	{
 		eye[0] = -0.75f;
 		eye[1] = 2.95f;
@@ -620,7 +1276,17 @@ look_straps (Studio *studio,
 		*fov = 62.0f;
 		return;
 	}
-	lrg_entity3d_get_world_position (hold->crate, at);
+	if (hold->again == 2)
+	{
+		eye[0] = -2.3f;
+		eye[1] = 2.35f;
+		eye[2] = 2.7f;
+		target[0] = -4.35f;
+		target[1] = 1.65f;
+		target[2] = 0.05f;
+		*fov = 58.0f;
+		return;
+	}
 	eye[0] = -1.75f + 0.55f * slow;
 	eye[1] = 2.72f - 0.1f * slow;
 	eye[2] = 2.5f;
@@ -630,10 +1296,12 @@ look_straps (Studio *studio,
 	/* the camera looks after it */
 	if (hold->snapped == 4)
 	{
-		const gfloat after = (gfloat) CLAMP ((hold->ship - hold->when[3]) / 0.6, 0.0, 1.0);
+		const gfloat after = (gfloat) CLAMP ((hold->ship - hold->when[3]) / 0.45, 0.0, 1.0);
+		const gfloat s = after * after * (3.0f - 2.0f * after);
 
-		target[0] += after * CLAMP (at[0], -6.0f, 0.0f);
-		target[1] += after * (CLAMP (at[1], 0.5f, 3.0f) - target[1]);
+		target[0] += s * ((gfloat) AFT + 0.35f - target[0]);
+		target[1] += s * (1.55f - target[1]);
+		target[2] += s * (0.15f - target[2]);
 	}
 	*fov = 60.0f;
 }
@@ -644,18 +1312,28 @@ write_straps (Studio *studio)
 	Hold *hold = studio->own;
 	guint i;
 
+	draw_ground (studio, 50.0f, 46.0f, 1820.0f, hold->again || hold->burst ? 134.0f : 88.0f);
+	if (hold->again < 2 && !hold->burst)
+		draw_ground (studio, 50.0f, 852.0f, 1150.0f, 200.0f);
 	if (hold->again)
 	{
 		write_line (studio, TRUE, 80.0f, 64.0f, white, "Once more, %.0f times slower", STEP / hold->seconds);
-		if (hold->snapped > 0)
+		if (hold->again == 1 && hold->snapped > 0)
 			write_line (studio, FALSE, 80.0f, 132.0f, grey, "%.0f ms after the first gave way", 1e3 * (hold->ship - hold->when[0]));
+		if (hold->again == 2 && hold->burst)
+			write_line (studio, FALSE, 80.0f, 132.0f, grey, "%.0f ms after it came to the wall", 1e3 * (hold->ship - hold->hit));
+	}
+	else if (hold->burst)
+	{
+		write_line (studio, TRUE, 80.0f, 64.0f, white, "Two tonnes at %.0f km/h", 3.6 * hold->speed);
+		write_line (studio, FALSE, 80.0f, 132.0f, grey, "%.0f kJ: %u boards break, no nail holds, 10 mm of steel are dented by %.0f cm", 1.0 * hold->speed * hold->speed, hold->broken, 100.0 * hold->dent);
 	}
 	else if (hold->snapped == 0)
-		write_text (studio, TRUE, 80.0f, 64.0f, white, hold->burn <= 0.0 ? "Two tonnes on four straps, weightless.  One is frayed" : "A hard burn: the crate weighs six");
+		write_text (studio, TRUE, 80.0f, 64.0f, white, hold->burn <= 0.0 ? "Two tonnes on four straps, weightless.  One is frayed" : "The engine burns: the crate gets heavy");
 	else
 		write_line (studio, TRUE, 80.0f, 64.0f, white, hold->snapped == 4 ? "The rest followed within %.2f s" : "It snaps", hold->when[3] - hold->when[0]);
-	write_line (studio, FALSE, 1500.0f, 74.0f, hold->burn > 0.0 ? amber : grey, "%.1f g", hold->burn);
-	for (i = 0; i < 4; i++)
+	write_line (studio, FALSE, 1700.0f, 74.0f, hold->burn > 0.0 ? amber : grey, "%.1f g", hold->burn);
+	for (i = 0; i < 4 && hold->again < 2 && !hold->burst; i++)
 	{
 		static const gchar *const names[] = { "near, above (frayed)", "far, above", "near, below", "far, below" };
 		LrgStrap                 *strap = lrg_strap_component_get_strap (hold->straps[i]);
@@ -673,16 +1351,24 @@ write_straps (Studio *studio)
 		{
 			write_line (studio, FALSE, 80.0f, y, white, "%s", names[i]);
 			draw_bar (studio, 400.0f, y + 6.0f, 360.0f, 20.0f, tension / strength, tension > 0.85 * strength ? red : amber);
-			write_line (studio, FALSE, 780.0f, y, white, "%4.1f of %4.1f kN", 1e-3 * tension, 1e-3 * strength);
+			write_line (studio, FALSE, 780.0f, y, white, "%4.1f of %4.1f kN, hums at %.0f Hz", 1e-3 * tension, 1e-3 * strength, lrg_strap_get_note (strap, 1));
 		}
 	}
-	write_line (studio, FALSE, 1330.0f, 1000.0f, grey, hold->again ? "Without sound" : "%.0f dB is full volume", studio->scene->loud);
+	write_line (studio, FALSE, 1530.0f, 1000.0f, grey, hold->again ? "Without sound" : "%.0f dB is full volume", studio->scene->loud);
 }
 
 static void
-close_own (Studio *studio)
+close_straps (Studio *studio)
 {
-	g_free (studio->own);
+	Hold *hold = studio->own;
+	guint i;
+
+	for (i = 0; i < 4; i++)
+		g_clear_object (&hold->paints[i]);
+	g_clear_object (&hold->iron);
+	g_clear_object (&hold->dark);
+	g_clear_object (&hold->wall);
+	g_free (hold);
 }
 
 /* ==========================================================================
@@ -720,22 +1406,6 @@ typedef struct
 	Stack   stacks[3];
 	gdouble load;                  /* N of each press */
 } Shop;
-
-static LrgStuff *
-pine (void)
-{
-	LrgStuff *stuff = lrg_stuff_new ();
-
-	/* structural softwood: EN 338, C24; clear pieces (Wood Handbook) */
-	lrg_stuff_set_number (stuff, "density", 420.0);
-	lrg_stuff_set_number (stuff, "stiffness", 11e9);
-	lrg_stuff_set_number (stuff, "tensile-strength", 50e6);
-	lrg_stuff_set_number (stuff, "compressive-strength", 35e6);
-	lrg_stuff_set_number (stuff, "shear-strength", 6e6);
-	lrg_stuff_set_number (stuff, "grain-ratio", 0.05);
-	lrg_stuff_set_number (stuff, "damping", 0.02);
-	return stuff;
-}
 
 /* How far down a plank is at x, from its middle; the beam does not know what sticks
  * out, so that goes on straight. */
@@ -955,7 +1625,7 @@ open_planks (Studio *studio)
 {
 	static const gchar *const laws[] = { "nail", "screw", "glue" };
 	Shop                     *shop = g_new0 (Shop, 1);
-	g_autoptr(LrgStuff)       wood = pine ();
+	g_autoptr(LrgStuff)       wood = lrg_stuff_find ("pine");
 	g_autoptr(LrgMaterial)    wall = paint (0.33f, 0.34f, 0.33f, 0.95f, 0.0f);
 	g_autoptr(LrgMaterial)    frame = paint (0.05f, 0.11f, 0.17f, 0.5f, 0.2f);
 	g_autoptr(LrgMaterial)    rod = paint (0.42f, 0.43f, 0.45f, 0.35f, 0.4f);
@@ -1179,6 +1849,20 @@ typedef struct
 	gfloat                    angle;
 } Blade;
 
+#define PUFFS 60u
+#define OIL   -0.140f                  /* m: its surface */
+
+typedef struct
+{
+	LrgEntity3D *entity;
+	LrgMaterial *look;
+	gfloat       at[3];
+	gfloat       goes[3];
+	gfloat       turn;
+	gfloat       age;
+	gboolean     lives;
+} Puff;
+
 typedef struct
 {
 	Blade              blades[3];            /* cooled in air, quenched, quenched and tempered */
@@ -1193,8 +1877,22 @@ typedef struct
 	LrgMaterial       *embers[3];
 	LrgLightComponent *lamps[2];
 	gdouble            front;                /* 0 to 1: how much of them is bent */
-	gdouble            hottest;
+	LrgEntity3D       *tongs;
+	LrgLiquidSound    *hiss;
+	LrgMeshRendererComponent *foam;
+	Puff               puffs[PUFFS];
+	guint              next_puff;
+	gdouble            smokes;               /* puffs that are due */
+	gdouble            boils;                /* m3/s of vapour */
+	guint64            random;
+	gdouble            noise[2];
+	gdouble            slipped;              /* m the plate has moved on its feet */
+	gdouble            next_slip;
+	guint              pictures;
+	guint              sounded;
 } Smithy;
+
+static void look_blade (Studio *studio, gfloat *eye, gfloat *target, gfloat *fov);
 
 /* The strip as a line of short pieces, each with its curve. */
 static void
@@ -1330,6 +2028,299 @@ color_blade (Blade *blade)
 	lrg_material_set_emission_strength (blade->bright, bright);
 }
 
+/* ---- what boils, smokes and is heard ---- */
+
+static gdouble
+toss (Smithy *smithy)
+{
+	smithy->random = smithy->random * G_GUINT64_CONSTANT (6364136223846793005) + G_GUINT64_CONSTANT (1442695040888963407);
+	return (gdouble) (smithy->random >> 40) / 16777216.0;
+}
+
+/* Noise between two notes: what flames and breath sound like.  Pieces of a tenth of a
+ * second that follow each other. */
+static void
+breathe (Studio  *studio,
+         gdouble  low,
+         gdouble  high,
+         gdouble  pascal,
+         gfloat   x,
+         gfloat   y)
+{
+	Smithy       *smithy = studio->own;
+	const gdouble keep[2] = { exp (-2.0 * G_PI * low / RATE), exp (-2.0 * G_PI * high / RATE) };
+	const gdouble scale = pascal * sqrt (12.0 * RATE / (G_PI * 2.0 * (high - low)));
+	const gfloat  at[3] = { x, y, 0.0f };
+	gfloat        s[RATE / 10u];
+	guint         i;
+
+	for (i = 0; i < G_N_ELEMENTS (s); i++)
+	{
+		smithy->noise[0] += (1.0 - keep[1]) * (toss (smithy) - 0.5 - smithy->noise[0]);
+		smithy->noise[1] += (1.0 - keep[0]) * (smithy->noise[0] - smithy->noise[1]);
+		s[i] = (gfloat) (scale * (smithy->noise[0] - smithy->noise[1]));
+	}
+	emit (studio, lrg_air_pulse_new (LRG_AIR_PULSE_CONTACT, s, G_N_ELEMENTS (s), at, lrg_world3d_get_fixed_time (studio->world)));
+}
+
+/* Coal that cracks: gas gets out at once, some small, a few loud. */
+static void
+crackle (Studio *studio)
+{
+	Smithy *smithy = studio->own;
+
+	while (toss (smithy) < 0.12)
+	{
+		const gfloat  at[3] = { (gfloat) (-0.42 + 0.5 * (toss (smithy) - 0.5)), -0.03f, (gfloat) (0.4 * (toss (smithy) - 0.5)) };
+		const gdouble loud = 0.02 * pow (1.0 - toss (smithy), -0.8);
+		const gdouble lasts = 0.0002 + 0.0015 * toss (smithy) * toss (smithy);
+		gfloat        s[720];
+		guint         i;
+
+		for (i = 0; i < G_N_ELEMENTS (s); i++)
+			s[i] = (gfloat) (MIN (loud, 0.5) * 2.0 * (toss (smithy) - 0.5) * exp (-(gdouble) i / (RATE * lasts)) * MIN (i / 4.0, 1.0));
+		emit (studio, lrg_air_pulse_new (LRG_AIR_PULSE_CONTACT, s, G_N_ELEMENTS (s), at, lrg_world3d_get_fixed_time (studio->world) + STEP * toss (smithy)));
+	}
+}
+
+/* The plate gets longer on what it lies on, and sticks until it slips. */
+static void
+tick (Studio *studio,
+      gdouble kelvin)
+{
+	Smithy             *smithy = studio->own;
+	g_autoptr(LrgStuff) steel = lrg_stuff_find ("mild-steel");
+	const gdouble       longer = 0.46 * lrg_stuff_ask_or (steel, "expansion", 12e-6) * (kelvin - 293.15);
+
+	while (longer - smithy->slipped > smithy->next_slip)
+	{
+		const gfloat     at[3] = { (gfloat) (0.4 * (toss (smithy) - 0.5)), -0.13f, 0.08f };
+		LrgSoundingPlate plate;
+		gfloat           force[96];
+		guint            k;
+
+		lrg_sounding_plate_init (&plate, steel, 0.46, 0.20, 0.012);
+		plate.damping = 0.004;
+		plate.at_x = 0.1 + 0.3 * toss (smithy);
+		plate.at_y = 0.1;
+		for (k = 0; k < G_N_ELEMENTS (force); k++)
+			/* it holds with a third of its weight on that foot until it lets go */
+			force[k] = (gfloat) (-0.3 * 45.0 * (1.0 - exp (-(gdouble) k / 5.0)));
+		emit (studio, lrg_sounding_plate_strike (&plate, force, G_N_ELEMENTS (force), at, lrg_world3d_get_fixed_time (studio->world) + STEP * toss (smithy)));
+		smithy->slipped += smithy->next_slip;
+		smithy->next_slip = 20e-6 + 60e-6 * toss (smithy);
+	}
+}
+
+/* Oil that boils on the blade, by the heat that the blade gave in this step. */
+static void
+boil (Studio *studio,
+      gdouble joule)
+{
+	Smithy             *smithy = studio->own;
+	g_autoptr(LrgLiquid) oil = lrg_liquid_new_preset ("oil");
+	/* a third of it makes vapour; the rest warms the oil */
+	const gdouble       gas = 0.33 * MAX (joule, 0.0) / (MAX (oil->latent_heat, 1e4) * MAX (oil->vapour_density, 0.1));
+	const gdouble       wide = 0.0012;
+	const gdouble       many = gas / (4.19 * wide * wide * wide);
+	const guint         n = (guint) MIN (many, 45.0);
+	guint               i;
+
+	smithy->boils = gas / STEP;
+	for (i = 0; i < n; i++)
+	{
+		const gdouble r = wide * (0.25 + 1.5 * toss (smithy) * toss (smithy));
+
+		(void) lrg_liquid_sound_add_bubble (smithy->hiss, (gfloat) r, (gfloat) (0.02 * sqrt (MAX (many / n, 1.0))), (gfloat) (STEP * toss (smithy)));
+	}
+	/* what is seen of it: smoke, as much as there is vapour */
+	smithy->smokes += gas * 3000.0;
+	while (smithy->smokes > 1.0)
+	{
+		Puff *puff = &smithy->puffs[smithy->next_puff++ % PUFFS];
+
+		smithy->smokes -= 1.0;
+		puff->at[0] = (gfloat) (0.36 + 0.28 * toss (smithy));
+		puff->at[1] = -0.13f;
+		puff->at[2] = (gfloat) (0.03 * (toss (smithy) - 0.5));
+		puff->goes[0] = (gfloat) (0.10 * (toss (smithy) - 0.5));
+		puff->goes[1] = (gfloat) (0.30 + 0.20 * toss (smithy));
+		puff->goes[2] = (gfloat) (0.10 * (toss (smithy) - 0.5));
+		puff->turn = (gfloat) (6.28 * toss (smithy));
+		puff->age = 0.0f;
+		puff->lives = TRUE;
+	}
+}
+
+/* Bubbles that come up along the blade, and the smoke, turned to the eye. */
+static void
+draw_boiling (Studio *studio)
+{
+	Smithy      *smithy = studio->own;
+	const guint  n = (guint) MIN (4e4 * smithy->boils, 90.0);
+	gfloat       eye[3];
+	gfloat       target[3];
+	gfloat       fov;
+	gfloat       to[3];
+	gfloat       side[3];
+	gfloat       up[3];
+	gfloat       length;
+	guint        i;
+	guint        k;
+
+	if (smithy->part == QUENCH && smithy->pictures++ % 3u == 0)
+	{
+		LrgMeshData *mesh = lrg_mesh_data_new ();
+
+		for (i = 0; i < n; i++)
+		{
+			const gfloat r = (gfloat) (0.0015 + 0.0045 * toss (smithy) * toss (smithy));
+			const gfloat x = (gfloat) (0.35 + 0.30 * toss (smithy));
+			const gfloat z = (gfloat) (0.05 * (toss (smithy) + toss (smithy) - 1.0));
+			const guint  first = lrg_mesh_data_get_n_vertices (mesh);
+			guint        a;
+			guint        b;
+
+			for (a = 0; a <= 4; a++)
+				for (b = 0; b < 8; b++)
+				{
+					const gfloat th = 0.5f * (gfloat) G_PI * (gfloat) a / 4.0f;
+					const gfloat ph = 2.0f * (gfloat) G_PI * (gfloat) b / 8.0f;
+
+					(void) lrg_mesh_data_add_vertex (mesh, x + r * sinf (th) * cosf (ph), OIL + r * cosf (th), z + r * sinf (th) * sinf (ph));
+				}
+			for (a = 0; a < 4; a++)
+				for (b = 0; b < 8; b++)
+					lrg_mesh_data_add_quad (mesh, first + a * 8u + b, first + a * 8u + (b + 1u) % 8u, first + (a + 1u) * 8u + (b + 1u) % 8u, first + (a + 1u) * 8u + b);
+		}
+		if (n == 0)
+			(void) lrg_mesh_data_add_vertex (mesh, 0.5f, OIL, 0.0f);
+		lrg_mesh_data_compute_normals (mesh, 60.0f);
+		lrg_mesh_renderer_component_set_mesh_data (smithy->foam, mesh);
+		lrg_mesh_data_free (mesh);
+	}
+	look_blade (studio, eye, target, &fov);
+	length = 0.0f;
+	for (k = 0; k < 3; k++)
+	{
+		to[k] = eye[k] - target[k];
+		length += to[k] * to[k];
+	}
+	length = MAX (sqrtf (length), 1e-6f);
+	for (k = 0; k < 3; k++)
+		to[k] /= length;
+	length = MAX (hypotf (to[0], to[2]), 1e-6f);
+	side[0] = to[2] / length;
+	side[1] = 0.0f;
+	side[2] = -to[0] / length;
+	up[0] = to[1] * side[2];
+	up[1] = to[2] * side[0] - to[0] * side[2];
+	up[2] = -to[1] * side[0];
+	for (i = 0; i < PUFFS; i++)
+	{
+		Puff *puff = &smithy->puffs[i];
+		gfloat m[16] = { 0.0f };
+		gfloat r;
+
+		if (!puff->lives)
+			continue;
+		/* it rises, gets wider with the air it takes in, and thinner by that */
+		puff->age += (gfloat) STEP;
+		for (k = 0; k < 3; k++)
+			puff->at[k] += puff->goes[k] * (gfloat) STEP;
+		puff->goes[1] *= 1.0f - 0.25f * (gfloat) STEP;
+		r = 0.018f + 0.10f * puff->age;
+		if (puff->age > 3.0f)
+		{
+			puff->lives = FALSE;
+			lrg_entity3d_set_active (puff->entity, FALSE);
+			continue;
+		}
+		lrg_entity3d_set_active (puff->entity, TRUE);
+		for (k = 0; k < 3; k++)
+		{
+			m[k] = 2.0f * r * (cosf (puff->turn) * side[k] + sinf (puff->turn) * up[k]);
+			m[4 + k] = 2.0f * r * (cosf (puff->turn) * up[k] - sinf (puff->turn) * side[k]);
+			m[8 + k] = to[k];
+			m[12 + k] = puff->at[k];
+		}
+		m[15] = 1.0f;
+		lrg_entity3d_set_world_matrix (puff->entity, m);
+		lrg_material_set_base_color (puff->look, 0.62f, 0.61f, 0.58f, MIN (puff->age / 0.1f, 1.0f) * 0.30f * powf (0.018f / r, 0.75f) * (1.0f - puff->age / 3.0f));
+	}
+}
+
+static void
+make_smoke (Studio *studio)
+{
+	Smithy           *smithy = studio->own;
+	const gint        size = 128;
+	Image             image = GenImageColor (size, size, BLANK);
+	g_autofree gchar *path = g_build_filename (studio->maps, "smoke.png", NULL);
+	gint              x;
+	gint              y;
+	guint             i;
+
+	for (y = 0; y < size; y++)
+		for (x = 0; x < size; x++)
+		{
+			const gfloat u = 2.0f * (gfloat) x / (gfloat) size - 1.0f;
+			const gfloat v = 2.0f * (gfloat) y / (gfloat) size - 1.0f;
+			const gfloat away = u * u + v * v;
+			const gfloat curl = 0.5f + 0.5f * lrg_noise_fbm2 (2.2f * u + 5.0f, 2.2f * v + 3.0f, 4, 2.0f, 0.5f, 0.0f, 7);
+			const gfloat thick = MAX (1.0f - away, 0.0f) * MAX (1.0f - away, 0.0f) * CLAMP (1.6f * curl - 0.15f, 0.0f, 1.0f);
+
+			ImageDrawPixel (&image, x, y, (Color) { 255, 255, 255, (guchar) (255.0f * thick) });
+		}
+	ExportImage (image, path);
+	UnloadImage (image);
+	for (i = 0; i < PUFFS; i++)
+	{
+		Puff *puff = &smithy->puffs[i];
+
+		puff->entity = add_entity (studio, NULL, "Smoke", 0.0f, 0.0f, 0.0f);
+		puff->look = paint (0.6f, 0.6f, 0.6f, 1.0f, 0.0f);
+		lrg_material_set_texture_ref (puff->look, LRG_MATERIAL_SLOT_ALBEDO, path);
+		lrg_material_set_blend_mode (puff->look, LRG_MATERIAL_BLEND_ALPHA);
+		lrg_material_set_depth_write (puff->look, FALSE);
+		lrg_material_set_double_sided (puff->look, TRUE);
+		{
+			LrgMeshData *mesh = lrg_mesh_data_new ();
+			const gfloat uvs[8] = { 0.0f, 0.0f, 1.0f, 0.0f, 1.0f, 1.0f, 0.0f, 1.0f };
+
+			(void) lrg_mesh_data_add_vertex (mesh, -0.5f, -0.5f, 0.0f);
+			(void) lrg_mesh_data_add_vertex (mesh, 0.5f, -0.5f, 0.0f);
+			(void) lrg_mesh_data_add_vertex (mesh, 0.5f, 0.5f, 0.0f);
+			(void) lrg_mesh_data_add_vertex (mesh, -0.5f, 0.5f, 0.0f);
+			lrg_mesh_data_add_quad (mesh, 0, 1, 2, 3);
+			(void) lrg_mesh_data_set_uvs (mesh, uvs, 8);
+			lrg_mesh_data_compute_normals (mesh, 30.0f);
+			g_object_set (add_mesh (puff->entity, mesh, puff->look), "cast-shadows", FALSE, NULL);
+		}
+		lrg_entity3d_set_active (puff->entity, FALSE);
+	}
+}
+
+/* Tongs that hold the blade by its end; x is the way the blade points. */
+static LrgEntity3D *
+make_tongs (Studio      *studio,
+            LrgEntity3D *blade,
+            LrgMaterial *iron)
+{
+	LrgEntity3D *tongs = add_entity (studio, blade, "Tongs", 0.0f, 0.0f, 0.0f);
+	guint        i;
+
+	for (i = 0; i < 2; i++)
+	{
+		const gfloat s = i == 0 ? 1.0f : -1.0f;
+		const gfloat p[7][3] = { { 0.035f, 0.004f, 0.0055f * s }, { 0.0f, 0.006f, 0.0065f * s }, { -0.03f, 0.014f, 0.013f * s }, { -0.07f, 0.030f, 0.0f },
+			                     { -0.11f, 0.052f, -0.016f * s }, { -0.30f, 0.160f, -0.028f * s }, { -0.62f, 0.350f, -0.034f * s } };
+
+		add_mesh (add_entity (studio, tongs, "Jaw", 0.0f, 0.0f, 0.0f), make_bar (p, 7, 0.005f), iron);
+	}
+	return tongs;
+}
+
 static void
 treat (LrgChanging *steel,
        gdouble      temperature,
@@ -1356,9 +2347,10 @@ set_part (Studio *studio,
 	lrg_entity3d_set_active (smithy->forge, part == HEAT || part == QUENCH);
 	lrg_entity3d_set_active (smithy->plate, part == TEMPER);
 	lrg_entity3d_set_active (smithy->bench, part == BEND);
-	g_object_set (smithy->fire, "intensity", part <= QUENCH ? 1.1f : 0.0f, NULL);
-	g_object_set (smithy->lamps[0], "intensity", part <= QUENCH ? 0.9f : 2.6f, NULL);
-	g_object_set (smithy->lamps[1], "intensity", part <= QUENCH ? 0.25f : 0.7f, NULL);
+	g_object_set (smithy->fire, "intensity", part <= QUENCH ? 0.6f : 0.0f, NULL);
+	lrg_entity3d_set_active (smithy->tongs, part <= QUENCH);
+	g_object_set (smithy->lamps[0], "intensity", part <= QUENCH ? 1.7f : 2.6f, NULL);
+	g_object_set (smithy->lamps[1], "intensity", part <= QUENCH ? 0.8f : 0.7f, NULL);
 	for (i = 0; i < 3; i++)
 		lrg_entity3d_set_active (smithy->blades[i].entity, i == 2 || part == BEND);
 	if (part == TEMPER)
@@ -1397,7 +2389,11 @@ open_blade (Studio *studio)
 	g_autoptr(LrgMaterial) bench = paint (0.16f, 0.10f, 0.06f, 0.8f, 0.0f);
 	g_autoptr(LrgMaterial) oak = paint (0.30f, 0.18f, 0.09f, 0.7f, 0.0f);
 	g_autoptr(LrgMaterial) iron = paint (0.055f, 0.055f, 0.06f, 0.6f, 0.2f);
-	g_autoptr(LrgMaterial) oil = paint (0.05f, 0.032f, 0.012f, 0.06f, 0.0f);
+	g_autoptr(LrgMaterial) oil = paint (0.16f, 0.075f, 0.012f, 0.08f, 0.0f);
+	g_autoptr(LrgMaterial) flame = paint (0.0f, 0.0f, 0.0f, 1.0f, 0.0f);
+	g_autoptr(LrgMaterial) brown = paint (0.035f, 0.018f, 0.006f, 0.6f, 0.0f);
+	g_autoptr(LrgMaterial) froth = paint (0.45f, 0.30f, 0.12f, 0.12f, 0.0f);
+	g_autoptr(LrgMaterial) tin = paint (0.16f, 0.165f, 0.17f, 0.5f, 0.4f);
 	g_autoptr(LrgMaterial) wall = paint (0.20f, 0.18f, 0.16f, 0.95f, 0.0f);
 	const gfloat           at[3] = { 0.0f, 0.1f, 0.0f };
 	guint                  i;
@@ -1459,15 +2455,31 @@ open_blade (Studio *studio)
 		}
 		g_rand_free (rand);
 	}
-	add_mesh (add_entity (studio, smithy->forge, "Trough", 0.50f, -0.30f, 0.17f), make_box (0.52f, 0.40f, 0.02f, 1, 0.0f, NULL, NULL), iron);
-	add_mesh (add_entity (studio, smithy->forge, "Trough", 0.50f, -0.30f, -0.17f), make_box (0.52f, 0.40f, 0.02f, 1, 0.0f, NULL, NULL), iron);
-	add_mesh (add_entity (studio, smithy->forge, "Trough", 0.25f, -0.30f, 0.0f), make_box (0.02f, 0.40f, 0.36f, 1, 0.0f, NULL, NULL), iron);
-	add_mesh (add_entity (studio, smithy->forge, "Trough", 0.75f, -0.30f, 0.0f), make_box (0.02f, 0.40f, 0.36f, 1, 0.0f, NULL, NULL), iron);
-	add_mesh (add_entity (studio, smithy->forge, "Oil", 0.50f, -0.34f, 0.0f), make_box (0.48f, 0.40f, 0.32f, 1, 0.0f, NULL, NULL), oil);
+	add_mesh (add_entity (studio, smithy->forge, "Trough", 0.50f, -0.30f, 0.17f), make_box (0.52f, 0.40f, 0.02f, 1, 0.0f, NULL, NULL), tin);
+	add_mesh (add_entity (studio, smithy->forge, "Trough", 0.50f, -0.30f, -0.17f), make_box (0.52f, 0.40f, 0.02f, 1, 0.0f, NULL, NULL), tin);
+	add_mesh (add_entity (studio, smithy->forge, "Trough", 0.25f, -0.30f, 0.0f), make_box (0.02f, 0.40f, 0.36f, 1, 0.0f, NULL, NULL), tin);
+	add_mesh (add_entity (studio, smithy->forge, "Trough", 0.75f, -0.30f, 0.0f), make_box (0.02f, 0.40f, 0.36f, 1, 0.0f, NULL, NULL), tin);
+	/* oil is clear for as deep as the blade goes, and dark below */
+	lrg_material_set_blend_mode (oil, LRG_MATERIAL_BLEND_ALPHA);
+	lrg_material_set_base_color (oil, 0.16f, 0.075f, 0.012f, 0.42f);
+	add_mesh (add_entity (studio, smithy->forge, "Bottom", 0.50f, -0.40f, 0.0f), make_box (0.48f, 0.40f, 0.32f, 1, 0.0f, NULL, NULL), brown);
+	g_object_set (add_mesh (add_entity (studio, smithy->forge, "Oil", 0.50f, OIL - 0.001f, 0.0f), make_box (0.48f, 0.002f, 0.32f, 1, 0.0f, NULL, NULL), oil), "cast-shadows", FALSE, NULL);
+	smithy->foam = add_mesh (add_entity (studio, smithy->forge, "Froth", 0.0f, 0.0f, 0.0f), NULL, froth);
 	/* a hot plate */
 	smithy->plate = add_entity (studio, NULL, "Plate", 0.0f, 0.0f, 0.0f);
 	add_mesh (add_entity (studio, smithy->plate, "Plate", 0.0f, -0.13f, 0.0f), make_box (0.46f, 0.025f, 0.20f, 1, 0.0f, NULL, NULL), iron);
-	add_mesh (add_entity (studio, smithy->plate, "Table", 0.0f, -0.46f, 0.0f), make_box (1.2f, 0.60f, 0.7f, 1, 0.4f, NULL, NULL), brick);
+	add_mesh (add_entity (studio, smithy->plate, "Table", 0.0f, -0.53f, 0.0f), make_box (1.2f, 0.60f, 0.7f, 1, 0.4f, NULL, NULL), brick);
+	for (i = 0; i < 4; i++)
+		add_mesh (add_entity (studio, smithy->plate, "Foot", i % 2u == 0 ? -0.20f : 0.20f, -0.186f, i < 2 ? -0.08f : 0.08f), make_box (0.02f, 0.09f, 0.02f, 1, 0.0f, NULL, NULL), iron);
+	add_mesh (add_entity (studio, smithy->plate, "Burner", 0.0f, -0.215f, 0.0f), make_box (0.34f, 0.02f, 0.05f, 1, 0.0f, NULL, NULL), tin);
+	lrg_material_set_emission_color (flame, 0.10f, 0.32f, 1.0f);
+	lrg_material_set_emission_strength (flame, 1.6f);
+	for (i = 0; i < 28; i++)
+	{
+		const gfloat tongue[3][3] = { { 0.0f, 0.0f, 0.0f }, { 0.0f, 0.016f, 0.002f }, { 0.0f, 0.030f, 0.004f } };
+
+		g_object_set (add_mesh (add_entity (studio, smithy->plate, "Flame", -0.155f + 0.0239f * (gfloat) (i % 14u), -0.205f, i < 14 ? 0.022f : -0.022f), make_bar (tongue, 3, 0.0035f), flame), "cast-shadows", FALSE, NULL);
+	}
 	/* a bench with the round block, and clamps */
 	smithy->bench = add_entity (studio, NULL, "Bench", 0.0f, 0.0f, 0.0f);
 	add_mesh (add_entity (studio, smithy->bench, "Table", 0.05f, -0.10f, 0.0f), make_box (1.3f, 0.08f, 1.0f, 1, 0.4f, NULL, NULL), bench);
@@ -1517,6 +2529,15 @@ open_blade (Studio *studio)
 		else
 			treat (smithy->blades[i].steel, 320.0, 1500.0, 60.0);
 	}
+	smithy->tongs = make_tongs (studio, smithy->blades[2].entity, iron);
+	make_smoke (studio);
+	smithy->random = 11;
+	smithy->next_slip = 3e-5;
+	{
+		g_autoptr(LrgLiquid) quench = lrg_liquid_new_preset ("oil");
+
+		smithy->hiss = lrg_liquid_sound_new (quench, RATE, 5);
+	}
 	smithy->fire = add_lamp (studio, LRG_LIGHT3D_POINT, -0.42f, 0.10f, 0.0f, NULL, 5.0f, 2.6f, FALSE);
 	g_object_set (smithy->fire, "color-r", 1.0f, "color-g", 0.36f, "color-b", 0.09f, NULL);
 	smithy->glow = add_lamp (studio, LRG_LIGHT3D_POINT, 0.0f, 0.1f, 0.05f, NULL, 0.0f, 1.2f, FALSE);
@@ -1545,7 +2566,7 @@ carry (Smithy *smithy)
 		const gfloat out = (gfloat) CLAMP ((t - 7.0) / 1.2, 0.0, 1.0);
 
 		at[0] = -0.57f + s * 0.92f;
-		at[1] = -0.040f + 0.22f * sinf ((gfloat) G_PI * 0.5f * s) - 0.37f * down * (1.0f - out);
+		at[1] = -0.040f + 0.22f * sinf ((gfloat) G_PI * 0.5f * s) - 0.355f * down * (1.0f - out);
 	}
 	else if (smithy->part == TEMPER)
 	{
@@ -1684,7 +2705,13 @@ step_blade (Studio *studio)
 		if (smithy->in_part < 1.1)
 			treat (blade->steel, 293.15, 20.0, STEP);
 		else
+		{
+			const gdouble before = lrg_changing_get_heat (blade->steel);
+
 			treat (blade->steel, 320.0, 1500.0, STEP);
+			/* oil boils on what is hotter than some 350 degrees Celsius */
+			boil (studio, lrg_changing_get_temperature (blade->steel, 0.0) > 620.0 ? BLADE_LONG * BLADE_WIDE * BLADE_THICK * 7800.0 * (before - lrg_changing_get_heat (blade->steel)) : 0.0);
+		}
 		break;
 	case TEMPER:
 		/* on a plate that is slowly made hotter, up to 320 degrees Celsius */
@@ -1698,6 +2725,28 @@ step_blade (Studio *studio)
 	}
 	if (smithy->part != BEND)
 		carry (smithy);
+	draw_boiling (studio);
+	if (studio->mixer != NULL)
+	{
+		const gfloat trough[3] = { 0.5f, OIL, 0.0f };
+		const guint  picture = smithy->sounded++;
+
+		if (smithy->part <= QUENCH)
+			crackle (studio);
+		if (smithy->part <= QUENCH && picture % 6u == 0)
+			breathe (studio, 80.0, 500.0, 0.012, -0.42f, 0.0f);
+		if (smithy->part == TEMPER)
+			tick (studio, 293.15 + 300.0 * CLAMP (smithy->in_part / 10.0, 0.0, 1.0));
+		if (smithy->part == TEMPER && picture % 6u == 0)
+			breathe (studio, 700.0, 4000.0, 0.004, 0.0f, -0.2f);
+		if (smithy->part == QUENCH && picture % 6u == 0)
+		{
+			gfloat s[RATE / 10u];
+
+			lrg_liquid_sound_render (smithy->hiss, FALSE, s, G_N_ELEMENTS (s));
+			emit (studio, lrg_air_pulse_new (LRG_AIR_PULSE_CONTACT, s, G_N_ELEMENTS (s), trough, lrg_world3d_get_fixed_time (studio->world)));
+		}
+	}
 	{
 		guint i;
 
@@ -1715,11 +2764,11 @@ step_blade (Studio *studio)
 		const gfloat flicker = 1.0f + 0.06f * sinf (17.0f * (gfloat) studio->time) + 0.05f * sinf (29.3f * (gfloat) studio->time);
 
 		if (smithy->part <= QUENCH)
-			g_object_set (smithy->fire, "intensity", 1.1f * flicker, NULL);
-		lrg_material_set_emission_color (smithy->embers[0], 1.0f, 0.30f, 0.05f);
-		lrg_material_set_emission_strength (smithy->embers[0], 0.95f * flicker);
-		lrg_material_set_emission_color (smithy->embers[1], 1.0f, 0.10f, 0.012f);
-		lrg_material_set_emission_strength (smithy->embers[1], 0.40f * (2.0f - flicker));
+			g_object_set (smithy->fire, "intensity", 0.6f * flicker, NULL);
+		lrg_material_set_emission_color (smithy->embers[0], 1.0f, 0.13f, 0.015f);
+		lrg_material_set_emission_strength (smithy->embers[0], 0.24f * flicker);
+		lrg_material_set_emission_color (smithy->embers[1], 1.0f, 0.07f, 0.008f);
+		lrg_material_set_emission_strength (smithy->embers[1], 0.08f * (2.0f - flicker));
 	}
 	smithy->in_part += STEP;
 	lrg_world3d_step (studio->world, (gfloat) STEP);
@@ -1739,14 +2788,14 @@ look_blade (Studio *studio,
 	case HEAT:
 	case QUENCH:
 	{
-		const gfloat over = smithy->part == QUENCH ? (gfloat) CLAMP (smithy->in_part / 1.0, 0.0, 1.0) : 0.0f;
+		const gfloat over = smithy->part == QUENCH ? (gfloat) CLAMP (smithy->in_part / 0.9, 0.0, 1.0) : 0.0f;
 		const gfloat f = over * over * (3.0f - 2.0f * over);
 
-		eye[0] = -0.40f + 0.60f * f;
-		eye[1] = 0.36f + 0.06f * f;
-		eye[2] = 0.70f + 0.12f * f;
-		target[0] = -0.40f + 0.82f * f;
-		target[1] = -0.06f;
+		eye[0] = -0.40f + 0.84f * f;
+		eye[1] = 0.33f - 0.06f * f;
+		eye[2] = 0.58f;
+		target[0] = -0.42f + 0.90f * f;
+		target[1] = -0.05f - 0.03f * f;
 		target[2] = 0.0f;
 		*fov = 42.0f;
 		break;
@@ -1853,11 +2902,14 @@ close_blade (Studio *studio)
 		for (j = 0; j < JOINTS; j++)
 			lrg_section_free (smithy->blades[i].strips[j]);
 	}
+	for (i = 0; i < PUFFS; i++)
+		g_clear_object (&smithy->puffs[i].look);
+	g_clear_object (&smithy->hiss);
 	g_free (smithy);
 }
 
 static const Scene scenes[] = {
-	{ "straps", 31.0, 132.0, open_straps, step_straps, look_straps, write_straps, close_own },
+	{ "straps", 33.0, 132.0, open_straps, step_straps, look_straps, write_straps, close_straps },
 	{ "planks", 46.0, 114.0, open_planks, step_planks, look_planks, write_planks, close_planks },
 	{ "blade", 48.0, 104.0, open_blade, step_blade, look_blade, write_blade, close_blade }
 };
@@ -1914,6 +2966,14 @@ open_studio (Studio      *studio,
 	g_autoptr(LrgAirContactsComponent) contacts = lrg_air_contacts_component_new ();
 	const gfloat                       none[3] = { 0.0f, 0.0f, 0.0f };
 
+	studio->maps = maps;
+	/* nothing of this happens in a level that does not ask for it */
+	{
+		g_autoptr(GError) error = NULL;
+
+		if (!lrg_substance_parts_set_text (lrg_substance_parts_get_default (), "joints: on, straps: on, change: on", &error))
+			g_error ("%s", error->message);
+	}
 	studio->world = lrg_world3d_new ();
 	(void) lrg_dynamics_world_set_gravity (lrg_world3d_ensure_physics (studio->world), none, NULL);
 	studio->wood = load_material (LRG_PROCEDURAL_PRESET_WOOD, maps);
@@ -1940,6 +3000,7 @@ open_studio (Studio      *studio,
 	/* the rooms are heard, too: walls send back what they are made of */
 	g_object_set (air, "flow", FALSE, "smoke", FALSE, NULL);
 	studio->air = air;
+	studio->contacts = contacts;
 	lrg_entity3d_add_component (add_entity (studio, NULL, "Air", 0.0f, 0.0f, 0.0f), LRG_COMPONENT (air));
 	lrg_entity3d_add_component (add_entity (studio, NULL, "Contacts", 0.0f, 0.0f, 0.0f), LRG_COMPONENT (contacts));
 	lrg_air_component_set_offline (air, TRUE);
@@ -2197,7 +3258,7 @@ run (Studio      *studio,
 	{
 		/* the maps were for this run only */
 		static const gchar *const files[] = { "wood-albedo.png", "wood-normal.png", "wood-orm.png", "metal-albedo.png", "metal-normal.png", "metal-orm.png",
-		                                      "stone-albedo.png", "stone-normal.png", "stone-orm.png" };
+		                                      "stone-albedo.png", "stone-normal.png", "stone-orm.png", "webbing.png", "plates.png", "smoke.png" };
 		guint                     i;
 
 		for (i = 0; i < G_N_ELEMENTS (files); i++)
