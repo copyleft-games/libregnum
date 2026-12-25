@@ -1,0 +1,42 @@
+#+title: The window's frame
+#+description: Who draws a window's title bar, and moving and resizing a window that draws its own
+#+authors: Zach Podbielniak
+#+categories: libregnum ui wayland
+#+created: 2026-12-25T17:00:00-05:00
+#+updated: 2026-12-25T17:00:00-05:00
+#+version: 0.1
+
+* The window's frame
+:PROPERTIES:
+:CUSTOM_ID: window-frame
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > [[file:index.org][UI]] > The window's frame
+#+end_quote
+
+Since 0.37.1. On X11, Windows, macOS and many Wayland compositors the desktop draws the frame of a window. GNOME does not: there a program draws its own. The window library then puts a bare grey box around the window, or uses libdecor, whose usual plugin loads GTK 3 into the process and so cannot be used by a program that is linked with GTK 4.
+
+A program that would rather draw a title bar with its own widgets opens the window undecorated, and asks who draws the frame once it is there:
+
+#+begin_src c :snippet no
+SetConfigFlags (FLAG_WINDOW_RESIZABLE | FLAG_WINDOW_UNDECORATED);
+InitWindow (1280, 800, "Game");
+if (lrg_window_frame_is_ours ())
+	show_my_title_bar ();
+else
+	ClearWindowState (FLAG_WINDOW_UNDECORATED);   /* the desktop's */
+#+end_src
+
+What only the compositor can do is asked of it, while the mouse button is down:
+
+| Function | What |
+|----------+------|
+| =lrg_window_frame_start_move()= | the pointer carries the window |
+| =lrg_window_frame_start_resize(edges)= | an edge, or the corner of two (=LrgWindowEdges=), goes with the pointer; opposite edges are refused |
+| =lrg_window_frame_show_menu(x, y)= | the desktop's menu for the window, on a right click |
+
+From then on the compositor has the pointer. The window does not hear the button being let go, so it counts as released at once, and no widget keeps it. Start the move when the pointer has gone a few pixels, not at the press, or a double click can never maximize. All of them return =FALSE= where they do not apply (not on Wayland, no window, no button down).
+
+Under a tiling window manager a title bar is in the way; whether there is one is for the program to find out.
+
+The requests need the window library's own objects, which it does not give out. =src/ui/lrg-window-frame.c= is the one file that includes its internal header, from the raylib that is built with it, and compares what it reads with the public functions before it uses any of it.

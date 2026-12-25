@@ -38,6 +38,7 @@ typedef struct
 	gint                rect[4];
 	const gchar        *clipboard;     /* what a picture request gets */
 	gsize               clipboard_size;
+	const gchar        *wants;         /* the type that is to be asked for; NULL: image/png */
 	gboolean            keep_open;     /* the owner never finishes */
 	gint                kept;
 	struct wl_resource *keyboard;
@@ -203,7 +204,7 @@ do_receive (struct wl_client   *client,
 	Server *s = wl_resource_get_user_data (resource);
 
 	(void) client;
-	g_assert_cmpstr (mime_type, ==, "image/png");
+	g_assert_cmpstr (mime_type, ==, s->wants != NULL ? s->wants : "image/png");
 	if (s->keep_open)
 	{
 		s->kept = fd;
@@ -690,6 +691,59 @@ test_clipboard (void)
 	world_down (&w);
 }
 
+/* Text, by the best of the names that programs give it, and only as UTF-8 */
+static void
+test_clipboard_text (void)
+{
+	static const gchar *const plain[] = { "image/png", "text/plain", "UTF8_STRING", "text/plain;charset=utf-8", NULL };
+	static const gchar *const old[] = { "UTF8_STRING", "text/plain", NULL };
+	static const gchar *const none[] = { "image/png", NULL };
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *got = NULL;
+	GAsyncResult     *result = NULL;
+	World             w;
+
+	world_up (&w);
+	server_offer (&w.server, none);
+	turn (&w);
+	g_assert_false (lrg_clipboard_reader_has_text (w.clip));
+	lrg_clipboard_reader_read_text_async (w.clip, 100, NULL, on_read, &result);
+	while (result == NULL)
+		turn (&w);
+	g_assert_null (lrg_clipboard_reader_read_text_finish (w.clip, result, &error));
+	g_assert_error (error, G_IO_ERROR, G_IO_ERROR_NOT_FOUND);
+	g_clear_error (&error);
+	g_clear_object (&result);
+
+	server_offer (&w.server, plain);
+	turn (&w);
+	g_assert_true (lrg_clipboard_reader_has_text (w.clip));
+	w.server.wants = "text/plain;charset=utf-8";
+	w.server.clipboard = "gr\xc3\xbc\xc3\x9f\0";
+	w.server.clipboard_size = 7;
+	lrg_clipboard_reader_read_text_async (w.clip, 100, NULL, on_read, &result);
+	while (result == NULL)
+		turn (&w);
+	got = lrg_clipboard_reader_read_text_finish (w.clip, result, &error);
+	g_assert_no_error (error);
+	g_assert_cmpstr (got, ==, "gr\xc3\xbc\xc3\x9f");
+	g_clear_object (&result);
+
+	/* another name for it, and bytes that are no text */
+	server_offer (&w.server, old);
+	turn (&w);
+	w.server.wants = "UTF8_STRING";
+	w.server.clipboard = "\xff\xfe";
+	w.server.clipboard_size = 2;
+	lrg_clipboard_reader_read_text_async (w.clip, 100, NULL, on_read, &result);
+	while (result == NULL)
+		turn (&w);
+	g_assert_null (lrg_clipboard_reader_read_text_finish (w.clip, result, &error));
+	g_assert_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA);
+	g_clear_object (&result);
+	world_down (&w);
+}
+
 /* Without a window there is neither, and nothing breaks */
 /* What we put there: whole for a slow reader, harmless for one that leaves,
  * and forgotten once somebody else has the clipboard */
@@ -997,6 +1051,13 @@ test_no_window (void)
 	lrg_clipboard_reader_update (clip);
 	g_assert_false (lrg_input_method_get_available (im));
 	g_assert_false (lrg_clipboard_reader_has_type (clip, "image/png"));
+
+	/* nobody's frame is ours, and nothing can be asked for */
+	g_assert_false (lrg_window_frame_is_ours ());
+	g_assert_false (lrg_window_frame_start_move ());
+	g_assert_false (lrg_window_frame_start_resize (LRG_WINDOW_EDGE_TOP | LRG_WINDOW_EDGE_LEFT));
+	g_assert_false (lrg_window_frame_start_resize (LRG_WINDOW_EDGE_LEFT | LRG_WINDOW_EDGE_RIGHT));
+	g_assert_false (lrg_window_frame_show_menu (1, 1));
 }
 
 int
@@ -1009,6 +1070,7 @@ main (int   argc,
 	g_test_add_func ("/ui/wayland-input/update-says", test_update_says);
 	g_test_add_func ("/ui/wayland-input/client", test_client);
 	g_test_add_func ("/ui/wayland-input/clipboard", test_clipboard);
+	g_test_add_func ("/ui/wayland-input/clipboard-text", test_clipboard_text);
 	g_test_add_func ("/ui/wayland-input/clipboard-put", test_clipboard_put);
 	g_test_add_func ("/ui/wayland-input/drag-position", test_drag_position);
 	g_test_add_func ("/ui/wayland-input/no-window", test_no_window);

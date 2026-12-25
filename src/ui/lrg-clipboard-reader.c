@@ -601,12 +601,17 @@ lrg_clipboard_reader_init (LrgClipboardReader *self)
 #endif
 }
 
+/* The one of the window, which the text widgets paste through */
+static LrgClipboardReader *window_reader = NULL;
+
 /**
  * lrg_clipboard_reader_new:
  *
  * Reads the clipboard of the window that is open. Make it after the window
- * and drop it before the window closes. Text is easier had with raylib's
- * GetClipboardText().
+ * and drop it before the window closes. The text widgets paste through it
+ * from then on: some compositors (GNOME's) tell a program with two listeners
+ * for the clipboard only through one of them, which leaves raylib's
+ * GetClipboardText() without an answer.
  *
  * It works on Wayland; elsewhere lrg_clipboard_reader_has_type() says no to
  * everything.
@@ -622,6 +627,7 @@ lrg_clipboard_reader_new (void)
 
 #ifdef LRG_HAS_WAYLAND_INPUT
 	self->of_window = TRUE;
+	g_set_weak_pointer (&window_reader, self);
 	connect_to (self, _lrg_wayland_window_display ());
 #endif
 	return self;
@@ -854,4 +860,164 @@ lrg_clipboard_reader_read_finish (LrgClipboardReader  *self,
 	g_return_val_if_fail (g_task_is_valid (result, self), NULL);
 
 	return g_task_propagate_pointer (G_TASK (result), error);
+}
+
+/* ==========================================================================
+ * Text
+ * ========================================================================== */
+
+/* The most a text widget pastes */
+#define PASTE_MAX (16u * 1024u * 1024u)
+
+/* The best of what programs call text, or NULL */
+static const gchar *
+text_type (LrgClipboardReader *self)
+{
+	static const gchar *const types[] = { "text/plain;charset=utf-8", "UTF8_STRING", "text/plain" };
+	guint i;
+
+	for (i = 0; i < G_N_ELEMENTS (types); i++)
+		if (lrg_clipboard_reader_has_type (self, types[i]))
+			return types[i];
+	return NULL;
+}
+
+/**
+ * lrg_clipboard_reader_has_text:
+ * @self: an #LrgClipboardReader
+ *
+ * Returns: whether there is text on the clipboard, as far as the reader
+ *   knows: where it does not work this is %FALSE, and GetClipboardText() the
+ *   way
+ *
+ * Since: 0.37.1
+ */
+gboolean
+lrg_clipboard_reader_has_text (LrgClipboardReader *self)
+{
+	g_return_val_if_fail (LRG_IS_CLIPBOARD_READER (self), FALSE);
+	return text_type (self) != NULL;
+}
+
+static void
+on_text_read (GObject      *source,
+              GAsyncResult *result,
+              gpointer      user_data)
+{
+	g_autoptr(GTask)  task = user_data;
+	g_autoptr(GBytes) bytes = NULL;
+	GError           *error = NULL;
+	const gchar      *data;
+	gsize             size;
+
+	bytes = lrg_clipboard_reader_read_finish (LRG_CLIPBOARD_READER (source), result, &error);
+	if (bytes == NULL)
+	{
+		g_task_return_error (task, error);
+		return;
+	}
+	data = g_bytes_get_data (bytes, &size);
+	/* some programs send the terminating zero as well */
+	while (size > 0 && data[size - 1] == '\0')
+		size--;
+	if (!g_utf8_validate (data, (gssize) size, NULL))
+	{
+		g_task_return_new_error (task, G_IO_ERROR, G_IO_ERROR_INVALID_DATA, "the clipboard's text is not UTF-8");
+		return;
+	}
+	g_task_return_pointer (task, g_strndup (data, size), g_free);
+}
+
+/**
+ * lrg_clipboard_reader_read_text_async:
+ * @self: an #LrgClipboardReader
+ * @max_bytes: the most to read; more is an error
+ * @cancellable: (nullable): a #GCancellable
+ * @callback: (scope async): called when done
+ * @user_data: user data for @callback
+ *
+ * As lrg_clipboard_reader_read_async(), for the text, whatever the program
+ * that has it calls it. The main loop goes on meanwhile: the program may be
+ * this one.
+ *
+ * Since: 0.37.1
+ */
+void
+lrg_clipboard_reader_read_text_async (LrgClipboardReader  *self,
+                                      gsize                max_bytes,
+                                      GCancellable        *cancellable,
+                                      GAsyncReadyCallback  callback,
+                                      gpointer             user_data)
+{
+	const gchar *type;
+	GTask       *task;
+
+	g_return_if_fail (LRG_IS_CLIPBOARD_READER (self));
+
+	task = g_task_new (self, cancellable, callback, user_data);
+	g_task_set_source_tag (task, lrg_clipboard_reader_read_text_async);
+	type = text_type (self);
+	lrg_clipboard_reader_read_async (self, type != NULL ? type : "text/plain", max_bytes, cancellable, on_text_read, task);
+}
+
+/**
+ * lrg_clipboard_reader_read_text_finish:
+ * @self: an #LrgClipboardReader
+ * @result: the result
+ * @error: return location for a #GError
+ *
+ * Returns: (transfer full) (nullable): the text, valid UTF-8, or %NULL with
+ *   the errors of lrg_clipboard_reader_read_finish() or
+ *   %G_IO_ERROR_INVALID_DATA
+ *
+ * Since: 0.37.1
+ */
+gchar *
+lrg_clipboard_reader_read_text_finish (LrgClipboardReader  *self,
+                                       GAsyncResult        *result,
+                                       GError             **error)
+{
+	g_return_val_if_fail (g_task_is_valid (result, self), NULL);
+
+	return g_task_propagate_pointer (G_TASK (result), error);
+}
+
+typedef struct
+{
+	GWeakRef             widget;
+	LrgClipboardTextFunc func;
+} TextRequest;
+
+static void
+on_text_for_widget (GObject      *source,
+                    GAsyncResult *result,
+                    gpointer      user_data)
+{
+	TextRequest       *request = user_data;
+	g_autoptr(GObject) widget = g_weak_ref_get (&request->widget);
+	g_autoptr(GError)  error = NULL;
+	g_autofree gchar  *text = NULL;
+
+	text = lrg_clipboard_reader_read_text_finish (LRG_CLIPBOARD_READER (source), result, &error);
+	if (text == NULL)
+		g_debug ("nothing pasted: %s", error->message);
+	else if (widget != NULL && text[0] != '\0')
+		request->func (widget, text);
+	g_weak_ref_clear (&request->widget);
+	g_free (request);
+}
+
+gboolean
+_lrg_clipboard_request_text (GObject              *widget,
+                             LrgClipboardTextFunc  func)
+{
+	TextRequest *request;
+
+	if (window_reader == NULL || !lrg_clipboard_reader_has_text (window_reader))
+		return FALSE;
+	request = g_new0 (TextRequest, 1);
+	g_weak_ref_init (&request->widget, widget);
+	request->func = func;
+	lrg_clipboard_reader_read_text_async (window_reader, PASTE_MAX, NULL, on_text_for_widget, request);
+	return TRUE;
 }

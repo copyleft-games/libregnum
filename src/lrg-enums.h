@@ -6420,6 +6420,31 @@ GType lrg_nav_direction_get_type (void) G_GNUC_CONST;
 #define LRG_TYPE_NAV_DIRECTION (lrg_nav_direction_get_type ())
 
 /**
+ * LrgWindowEdges:
+ * @LRG_WINDOW_EDGE_NONE: no edge
+ * @LRG_WINDOW_EDGE_TOP: the top edge
+ * @LRG_WINDOW_EDGE_BOTTOM: the bottom edge
+ * @LRG_WINDOW_EDGE_LEFT: the left edge
+ * @LRG_WINDOW_EDGE_RIGHT: the right edge
+ *
+ * Edges of a window; two that meet are their corner.
+ *
+ * Since: 0.37.1
+ */
+typedef enum /*< flags >*/
+{
+    LRG_WINDOW_EDGE_NONE   = 0,
+    LRG_WINDOW_EDGE_TOP    = 1 << 0,
+    LRG_WINDOW_EDGE_BOTTOM = 1 << 1,
+    LRG_WINDOW_EDGE_LEFT   = 1 << 2,
+    LRG_WINDOW_EDGE_RIGHT  = 1 << 3
+} LrgWindowEdges;
+
+LRG_AVAILABLE_IN_ALL
+GType lrg_window_edges_get_type (void) G_GNUC_CONST;
+#define LRG_TYPE_WINDOW_EDGES (lrg_window_edges_get_type ())
+
+/**
  * LrgMotion:
  * @LRG_MOTION_NONE: no animation, values jump to their target
  * @LRG_MOTION_SNAPPY: quick and nearly critically damped (0.16 s, 0.90)

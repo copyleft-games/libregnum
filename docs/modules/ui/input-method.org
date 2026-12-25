@@ -89,6 +89,14 @@ if (!lrg_clipboard_reader_put (clip, "image/png", png))
 
 The content stays until another program, or a copied text, takes the clipboard. Whoever pastes gets it through a pipe that is written without waiting. The compositor wants the number of the user's last key or click with it, so =LrgClipboardReader= listens to the seat for those numbers; which key it was is not looked at. A program that writes into pipes has to survive a reader that leaves: when =SIGPIPE= still has its default, the first call sets it to be ignored, as =GSocket= does.
 
+** Text
+:PROPERTIES:
+:CUSTOM_ID: clipboard-text
+:END:
+Since 0.37.1 the text widgets paste through the reader when there is one. GNOME's compositor tells a program with two listeners for the clipboard only through one of them, so with a reader raylib's =GetClipboardText()= has no answer there. Elsewhere, and where the reader knows of no text, the widgets go on using it. The text comes a moment later, from the main loop.
+
+An application that pastes by itself does the same: =lrg_clipboard_reader_has_text()=, then =lrg_clipboard_reader_read_text_async()=, else =GetClipboardText()=. The text is valid UTF-8 or an error.
+
 ** Where files were dropped
 
 raylib's =LoadDroppedFiles()= has the files, but on Wayland its pointer stays where it was before the drag came in. =lrg_clipboard_reader_get_drag_position()= (since 0.36.1) says where it was let go; where it answers =FALSE= (X11) the pointer is right.

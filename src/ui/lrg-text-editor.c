@@ -50,6 +50,7 @@
 #include <raylib.h>
 
 #include "lrg-text-editor.h"
+#include "lrg-wayland-private.h"
 #include "lrg-scrollbar-private.h"
 #include "../text/lrg-font-manager.h"
 #include "../lrg-log.h"
@@ -4642,22 +4643,32 @@ lrg_text_editor_cut_clipboard (LrgTextEditor *self)
 		lrg_text_editor_delete_selection (self);
 }
 
-void
-lrg_text_editor_paste_clipboard (LrgTextEditor *self)
+static void
+on_pasted (GObject     *widget,
+           const gchar *text)
 {
-	g_autofree gchar *text = NULL;
+	LrgTextEditor    *self = LRG_TEXT_EDITOR (widget);
 	g_autofree gchar *norm = NULL;
 
-	g_return_if_fail (LRG_IS_TEXT_EDITOR (self));
-
 	if (!user_can_edit (self))
-		return;
-	text = clipboard_get ();
-	if (text == NULL || text[0] == '\0')
 		return;
 	norm = normalize_text (text);
 	self->break_coalesce = TRUE;
 	replace_selection (self, STEP_OTHER, norm);
+}
+
+void
+lrg_text_editor_paste_clipboard (LrgTextEditor *self)
+{
+	g_autofree gchar *text = NULL;
+
+	g_return_if_fail (LRG_IS_TEXT_EDITOR (self));
+
+	if (!user_can_edit (self) || _lrg_clipboard_request_text (G_OBJECT (self), on_pasted))
+		return;
+	text = clipboard_get ();
+	if (text != NULL && text[0] != '\0')
+		on_pasted (G_OBJECT (self), text);
 }
 
 /* ==========================================================================
