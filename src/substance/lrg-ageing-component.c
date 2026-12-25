@@ -132,12 +132,8 @@ make (LrgAgeingComponent *self)
 	LrgAgeingSettings *settings = lrg_ageing_settings_component_get_settings (LRG_AGEING_SETTINGS_COMPONENT (self));
 	const gdouble     *on = _lrg_ageing_settings_get_values (settings);
 	LrgSubstance      *stuff;
-	gboolean           ages = FALSE;
-	guint              i;
+	const gboolean     ages = _lrg_ageing_settings_ages (settings);
 
-	for (i = 0; i <= SET_RUBBING; i++)
-		ages = ages || on[i] > 0.0;
-	ages = ages || _lrg_ageing_settings_has_others (settings);
 	if (isnan (self->time))
 		self->time = self->years;
 	if (!ages && self->ageing != NULL && self->heating == NULL)

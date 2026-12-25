@@ -204,6 +204,7 @@ TEST_SOURCES := \
 	test-heating.c \
 	test-heating-join.c \
 	test-ageing-library.c \
+	test-ageing-settings.c \
 	test-substance.c \
 	test-substance-library.c \
 	test-substance-use.c \

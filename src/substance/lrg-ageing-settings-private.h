@@ -38,9 +38,9 @@ const gdouble * _lrg_ageing_settings_get_values (LrgAgeingSettings *self);
 G_GNUC_INTERNAL
 guint _lrg_ageing_settings_get_stamp (void);
 
-/* whether a law of a game's own is switched on */
+/* whether any law is switched on, or rubbing */
 G_GNUC_INTERNAL
-gboolean _lrg_ageing_settings_has_others (LrgAgeingSettings *self);
+gboolean _lrg_ageing_settings_ages (LrgAgeingSettings *self);
 
 /* what the project of a level says, from its project.ryaml */
 G_GNUC_INTERNAL

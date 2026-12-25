@@ -740,6 +740,21 @@ moments (LrgAgeing       *self,
 	return own;
 }
 
+/* whether anything happens to it, or to what is on and in it */
+static gboolean
+ages (LrgAgeing *self,
+      guint      depth)
+{
+	guint k;
+
+	if (_lrg_ageing_settings_ages (self->settings))
+		return TRUE;
+	for (k = 0; k < self->n_coats && depth < DEEPEST; k++)
+		if (ages (self->coats[k], depth + 1))
+			return TRUE;
+	return self->inside != NULL && depth < DEEPEST && ages (self->inside, depth + 1);
+}
+
 void
 lrg_ageing_look (LrgAgeing *self,
                  gdouble    time)
@@ -753,6 +768,11 @@ lrg_ageing_look (LrgAgeing *self,
 	/* no number, or the past */
 	if (!(time > self->time) || time > 1e15)
 		return;
+	if (!ages (self, 0))
+	{
+		lrg_ageing_start (self, time);
+		return;
+	}
 	month = (gint64) floor (self->time / AGEING_MONTH);
 	prepare (self, month != self->asked || time >= (month + 1) * AGEING_MONTH);
 	for (i = 0; i < self->n_coats; i++)

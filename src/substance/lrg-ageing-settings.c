@@ -92,6 +92,7 @@ struct _LrgAgeingSettings
 	LrgAgeingSettings *parent;
 	GHashTable        *own;             /* name: gdouble */
 	gdouble            values[SET_N];
+	gboolean           ages;            /* whether any law is on */
 	guint              stamp;           /* that @values are for */
 };
 
@@ -224,22 +225,9 @@ lrg_ageing_settings_get (LrgAgeingSettings *self,
 	return known >= 0 ? table[known].fallback : 0.0;
 }
 
-const gdouble *
-_lrg_ageing_settings_get_values (LrgAgeingSettings *self)
-{
-	const guint now = _lrg_ageing_settings_get_stamp ();
-	guint       i;
-
-	if (self->stamp == now)
-		return self->values;
-	for (i = 0; i < SET_N; i++)
-		self->values[i] = lrg_ageing_settings_get (self, table[i].name);
-	self->stamp = now;
-	return self->values;
-}
-
-gboolean
-_lrg_ageing_settings_has_others (LrgAgeingSettings *self)
+/* a law of a game's own that is switched on */
+static gboolean
+has_others (LrgAgeingSettings *self)
 {
 	for (; self != NULL; self = self->parent)
 	{
@@ -252,6 +240,30 @@ _lrg_ageing_settings_has_others (LrgAgeingSettings *self)
 				return TRUE;
 	}
 	return FALSE;
+}
+
+const gdouble *
+_lrg_ageing_settings_get_values (LrgAgeingSettings *self)
+{
+	const guint now = _lrg_ageing_settings_get_stamp ();
+	guint       i;
+
+	if (self->stamp == now)
+		return self->values;
+	for (i = 0; i < SET_N; i++)
+		self->values[i] = lrg_ageing_settings_get (self, table[i].name);
+	self->ages = has_others (self);
+	for (i = 0; i <= SET_RUBBING; i++)
+		self->ages = self->ages || self->values[i] > 0.0;
+	self->stamp = now;
+	return self->values;
+}
+
+gboolean
+_lrg_ageing_settings_ages (LrgAgeingSettings *self)
+{
+	(void) _lrg_ageing_settings_get_values (self);
+	return self->ages;
 }
 
 void
