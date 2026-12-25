@@ -42,6 +42,7 @@
 #include "effects/lrg-palettize.h"
 #include "effects/lrg-screen-shake.h"
 #include "effects/lrg-sharpen.h"
+#include "effects/lrg-auto-exposure.h"
 #include "effects/lrg-tonemap.h"
 #include "effects/lrg-vignette.h"
 #include "lrg-color-lut.h"
@@ -226,6 +227,7 @@ ensure_registry_locked (void)
 		return;
 	registry = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
 #define REG(n, t) g_hash_table_insert (registry, g_strdup (n), GSIZE_TO_POINTER ((gsize) (t)))
+	REG ("auto-exposure", LRG_TYPE_AUTO_EXPOSURE);
 	REG ("bloom", LRG_TYPE_BLOOM);
 	REG ("blur", LRG_TYPE_BLUR);
 	REG ("color-grade", LRG_TYPE_COLOR_GRADE);

@@ -86,6 +86,14 @@ typedef struct
 	guint            outer_w;
 	guint            outer_h;
 	guint            pass_count;
+
+	/* 0.36: the scene drawn with several samples a pixel, resolved into
+	 * targets[0] at the end of the capture */
+	guint            samples;          /* requested; 0 and 1: none */
+	guint            ms_samples;       /* what ms_fbo has, 0 without one */
+	guint            ms_fbo;
+	guint            ms_buffers[2];    /* colour, depth */
+	gboolean         ms_failed;        /* this size and count do not work here */
 } LrgPostProcessorPrivate;
 
 G_DEFINE_TYPE_WITH_PRIVATE (LrgPostProcessor, lrg_post_processor, G_TYPE_OBJECT)
@@ -100,6 +108,7 @@ enum
 	PROP_HDR,
 	PROP_QUALITY,
 	PROP_AUTO_RESIZE,
+	PROP_SAMPLES,
 	N_PROPS
 };
 
@@ -145,10 +154,141 @@ bound_target_size (guint  fbo,
 	*h = (guint) MAX (th, 1);
 }
 
+/*
+ * Several samples a pixel (0.36).  rlgl has no multisampled buffers, so the
+ * few entry points are looked up here, as the voxel renderer does for its
+ * texture arrays.
+ */
+#define PP_GL_RENDERBUFFER         (0x8D41)
+#define PP_GL_FRAMEBUFFER          (0x8D40)
+#define PP_GL_READ_FRAMEBUFFER     (0x8CA8)
+#define PP_GL_DRAW_FRAMEBUFFER     (0x8CA9)
+#define PP_GL_COLOR_ATTACHMENT0    (0x8CE0)
+#define PP_GL_DEPTH_ATTACHMENT     (0x8D00)
+#define PP_GL_FRAMEBUFFER_COMPLETE (0x8CD5)
+#define PP_GL_RGBA16F              (0x881A)
+#define PP_GL_RGBA8                (0x8058)
+#define PP_GL_DEPTH_COMPONENT24    (0x81A6)
+#define PP_GL_COLOR_BUFFER_BIT     (0x4000)
+#define PP_GL_NEAREST              (0x2600)
+#define PP_GL_MAX_SAMPLES          (0x8D57)
+
+typedef struct
+{
+	gboolean resolved;
+	void   (*get_integerv)      (guint name, gint *value);
+	void   (*gen_buffers)       (gint n, guint *ids);
+	void   (*delete_buffers)    (gint n, const guint *ids);
+	void   (*bind_buffer)       (guint target, guint id);
+	void   (*buffer_storage)    (guint target, gint samples, guint format, gint w, gint h);
+	void   (*gen_framebuffers)  (gint n, guint *ids);
+	void   (*delete_framebuffers) (gint n, const guint *ids);
+	void   (*bind_framebuffer)  (guint target, guint id);
+	void   (*attach_buffer)     (guint target, guint attachment, guint buffer_target, guint id);
+	guint  (*check_framebuffer) (guint target);
+	void   (*blit)              (gint sx0, gint sy0, gint sx1, gint sy1, gint dx0, gint dy0, gint dx1, gint dy1,
+	                             guint mask, guint filter);
+} MsGl;
+
+static MsGl ms_gl;
+
+/* FALSE when an entry point is missing. */
+static gboolean
+ms_gl_resolve (void)
+{
+	if (!ms_gl.resolved)
+	{
+		*(void **) &ms_gl.get_integerv = rlGetProcAddress ("glGetIntegerv");
+		*(void **) &ms_gl.gen_buffers = rlGetProcAddress ("glGenRenderbuffers");
+		*(void **) &ms_gl.delete_buffers = rlGetProcAddress ("glDeleteRenderbuffers");
+		*(void **) &ms_gl.bind_buffer = rlGetProcAddress ("glBindRenderbuffer");
+		*(void **) &ms_gl.buffer_storage = rlGetProcAddress ("glRenderbufferStorageMultisample");
+		*(void **) &ms_gl.gen_framebuffers = rlGetProcAddress ("glGenFramebuffers");
+		*(void **) &ms_gl.delete_framebuffers = rlGetProcAddress ("glDeleteFramebuffers");
+		*(void **) &ms_gl.bind_framebuffer = rlGetProcAddress ("glBindFramebuffer");
+		*(void **) &ms_gl.attach_buffer = rlGetProcAddress ("glFramebufferRenderbuffer");
+		*(void **) &ms_gl.check_framebuffer = rlGetProcAddress ("glCheckFramebufferStatus");
+		*(void **) &ms_gl.blit = rlGetProcAddress ("glBlitFramebuffer");
+		ms_gl.resolved = TRUE;
+	}
+	return ms_gl.get_integerv != NULL && ms_gl.gen_buffers != NULL && ms_gl.delete_buffers != NULL &&
+	       ms_gl.bind_buffer != NULL && ms_gl.buffer_storage != NULL && ms_gl.gen_framebuffers != NULL &&
+	       ms_gl.delete_framebuffers != NULL && ms_gl.bind_framebuffer != NULL && ms_gl.attach_buffer != NULL &&
+	       ms_gl.check_framebuffer != NULL && ms_gl.blit != NULL;
+}
+
+static void
+unload_multisampled (LrgPostProcessorPrivate *priv)
+{
+	if (priv->ms_fbo != 0 && IsWindowReady ())
+	{
+		ms_gl.delete_framebuffers (1, &priv->ms_fbo);
+		ms_gl.delete_buffers (2, priv->ms_buffers);
+	}
+	priv->ms_fbo = 0;
+	priv->ms_samples = 0;
+	memset (priv->ms_buffers, 0, sizeof priv->ms_buffers);
+}
+
+/*
+ * The multisampled target of the live targets' size and kind.  Leaves some
+ * framebuffer bound: the caller binds its own.  FALSE: the scene is drawn
+ * with one sample, which is said once.
+ */
+static gboolean
+ensure_multisampled (LrgPostProcessorPrivate *priv)
+{
+	gint     most = 0;
+	guint    samples;
+	gboolean ok;
+
+	if (priv->samples < 2 || priv->ms_failed)
+		return FALSE;
+	if (priv->ms_fbo != 0)
+		return TRUE;
+	if (!ms_gl_resolve ())
+	{
+		priv->ms_failed = TRUE;
+		g_message ("post processor: this driver has no multisampled targets");
+		return FALSE;
+	}
+	ms_gl.get_integerv (PP_GL_MAX_SAMPLES, &most);
+	samples = MIN (priv->samples, (guint) MAX (most, 0));
+	if (samples < 2)
+	{
+		priv->ms_failed = TRUE;
+		return FALSE;
+	}
+	ms_gl.gen_buffers (2, priv->ms_buffers);
+	ms_gl.bind_buffer (PP_GL_RENDERBUFFER, priv->ms_buffers[0]);
+	ms_gl.buffer_storage (PP_GL_RENDERBUFFER, (gint) samples, priv->hdr_active ? PP_GL_RGBA16F : PP_GL_RGBA8,
+	                      (gint) priv->target_w, (gint) priv->target_h);
+	ms_gl.bind_buffer (PP_GL_RENDERBUFFER, priv->ms_buffers[1]);
+	ms_gl.buffer_storage (PP_GL_RENDERBUFFER, (gint) samples, PP_GL_DEPTH_COMPONENT24,
+	                      (gint) priv->target_w, (gint) priv->target_h);
+	ms_gl.bind_buffer (PP_GL_RENDERBUFFER, 0);
+	ms_gl.gen_framebuffers (1, &priv->ms_fbo);
+	ms_gl.bind_framebuffer (PP_GL_FRAMEBUFFER, priv->ms_fbo);
+	ms_gl.attach_buffer (PP_GL_FRAMEBUFFER, PP_GL_COLOR_ATTACHMENT0, PP_GL_RENDERBUFFER, priv->ms_buffers[0]);
+	ms_gl.attach_buffer (PP_GL_FRAMEBUFFER, PP_GL_DEPTH_ATTACHMENT, PP_GL_RENDERBUFFER, priv->ms_buffers[1]);
+	ok = ms_gl.check_framebuffer (PP_GL_FRAMEBUFFER) == PP_GL_FRAMEBUFFER_COMPLETE;
+	priv->ms_samples = samples;
+	if (!ok)
+	{
+		unload_multisampled (priv);
+		priv->ms_failed = TRUE;
+		g_message ("post processor: no target with %u samples here", samples);
+	}
+	return ok;
+}
+
 static void
 unload_targets (LrgPostProcessorPrivate *priv)
 {
 	gint i;
+
+	unload_multisampled (priv);
+	priv->ms_failed = FALSE;
 
 	for (i = 0; i < 2; i++)
 	{
@@ -272,7 +412,15 @@ lrg_post_processor_real_begin_capture (LrgPostProcessor *self)
 		return;
 	}
 
-	lrg_post_effect_bind_framebuffer (priv->targets[0].id, priv->target_w, priv->target_h);
+	/* an effect that reads the scene's depth needs the one of target 0, and
+	 * depth does not resolve: such a chain draws with one sample */
+	if (!lrg_post_processor_wants_depth (self) && ensure_multisampled (priv))
+		lrg_post_effect_bind_framebuffer (priv->ms_fbo, priv->target_w, priv->target_h);
+	else
+	{
+		unload_multisampled (priv);
+		lrg_post_effect_bind_framebuffer (priv->targets[0].id, priv->target_w, priv->target_h);
+	}
 	ClearBackground (BLANK);
 	priv->has_capture = TRUE;
 }
@@ -286,7 +434,17 @@ lrg_post_processor_real_end_capture (LrgPostProcessor *self)
 		return;
 	priv->capturing = FALSE;
 	if (priv->has_capture)
+	{
+		if (priv->ms_fbo != 0)
+		{
+			rlDrawRenderBatchActive ();
+			ms_gl.bind_framebuffer (PP_GL_READ_FRAMEBUFFER, priv->ms_fbo);
+			ms_gl.bind_framebuffer (PP_GL_DRAW_FRAMEBUFFER, priv->targets[0].id);
+			ms_gl.blit (0, 0, (gint) priv->target_w, (gint) priv->target_h, 0, 0, (gint) priv->target_w,
+			            (gint) priv->target_h, PP_GL_COLOR_BUFFER_BIT, PP_GL_NEAREST);
+		}
 		lrg_post_effect_bind_framebuffer (priv->outer_fbo, priv->outer_w, priv->outer_h);
+	}
 }
 
 static void
@@ -387,6 +545,9 @@ lrg_post_processor_get_property (GObject    *object,
 	case PROP_AUTO_RESIZE:
 		g_value_set_boolean (value, priv->auto_resize);
 		break;
+	case PROP_SAMPLES:
+		g_value_set_uint (value, priv->samples);
+		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
@@ -420,6 +581,9 @@ lrg_post_processor_set_property (GObject      *object,
 		break;
 	case PROP_AUTO_RESIZE:
 		lrg_post_processor_set_auto_resize (self, g_value_get_boolean (value));
+		break;
+	case PROP_SAMPLES:
+		lrg_post_processor_set_samples (self, g_value_get_uint (value));
 		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -525,6 +689,22 @@ lrg_post_processor_class_init (LrgPostProcessorClass *klass)
 		g_param_spec_boolean ("auto-resize", "Auto Resize", "Follow the bound target's size",
 		                      FALSE,
 		                      G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS | G_PARAM_EXPLICIT_NOTIFY);
+
+	/**
+	 * LrgPostProcessor:samples:
+	 *
+	 * Samples a pixel the scene is captured with, for smooth edges: a
+	 * window's own multisampling does not reach what is drawn into a
+	 * target.  0 and 1 mean one.  More than the driver has are brought
+	 * down to what it has, and a chain with an effect that reads the
+	 * depth of the scene draws with one.
+	 *
+	 * Since: 0.36
+	 */
+	properties[PROP_SAMPLES] =
+		g_param_spec_uint ("samples", "Samples", "Samples a pixel of the capture",
+		                   0, 16, 0,
+		                   G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS | G_PARAM_EXPLICIT_NOTIFY);
 
 	g_object_class_install_properties (object_class, N_PROPS, properties);
 }
@@ -1141,4 +1321,45 @@ lrg_post_processor_apply_to_image (LrgPostProcessor  *self,
 	for (i = 0; i < n * 4; i++)
 		bytes[i] = channel_to_byte (buffer[i]);
 	return TRUE;
+}
+
+void
+lrg_post_processor_set_samples (LrgPostProcessor *self,
+                                guint             samples)
+{
+	LrgPostProcessorPrivate *priv;
+
+	g_return_if_fail (LRG_IS_POST_PROCESSOR (self));
+
+	priv = lrg_post_processor_get_instance_private (self);
+	samples = MIN (samples, 16u);
+	if (priv->samples == samples)
+		return;
+	priv->samples = samples;
+	/* made again by the next capture */
+	unload_multisampled (priv);
+	priv->ms_failed = FALSE;
+	g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_SAMPLES]);
+}
+
+guint
+lrg_post_processor_get_samples (LrgPostProcessor *self)
+{
+	LrgPostProcessorPrivate *priv;
+
+	g_return_val_if_fail (LRG_IS_POST_PROCESSOR (self), 0);
+
+	priv = lrg_post_processor_get_instance_private (self);
+	return priv->samples;
+}
+
+guint
+lrg_post_processor_get_active_samples (LrgPostProcessor *self)
+{
+	LrgPostProcessorPrivate *priv;
+
+	g_return_val_if_fail (LRG_IS_POST_PROCESSOR (self), 1);
+
+	priv = lrg_post_processor_get_instance_private (self);
+	return MAX (priv->ms_samples, 1u);
 }

@@ -40,9 +40,12 @@
 #include "lrg-voxel-volume.h"
 #include "lrg-voxel-streamer.h"
 #include "lrg-voxel-private.h"
+#include "lrg-voxel-wetness-private.h"
+#include "lrg-voxel-surface-glsl-private.h"
 #include "lrg-voxel-grid-private.h"
 #include "../graphics/lrg-glsl-private.h"
 #include "../graphics/lrg-light-set.h"
+#include "../graphics/lrg-light-set-private.h"
 #include "../core/lrg-prewarmable.h"
 #include "../core/lrg-prewarm.h"
 #include "../debug/lrg-profiler.h"
@@ -72,6 +75,7 @@ typedef struct
 	gboolean face_shading;
 	gfloat   min_light;
 	gboolean texture_array;
+	gboolean glow;
 } MesherSettings;
 
 /* one chunk meshed off the world's thread */
@@ -90,6 +94,19 @@ typedef struct
 	LrgVoxelMeshData *transparent;
 	GAsyncQueue      *results;      /* (owned ref) */
 } MeshJob;
+
+/* the uniforms of LRG_VOXEL_SURFACE_GLSL */
+enum
+{
+	SURFACE_ON,
+	SURFACE_MAP,
+	SURFACE_STATE,
+	SURFACE_PLACE,
+	SURFACE_SIZE,
+	SURFACE_ZENITH,
+	SURFACE_HORIZON,
+	SURFACE_N_LOCS
+};
 
 struct _LrgVoxelRenderer
 {
@@ -127,6 +144,12 @@ struct _LrgVoxelRenderer
 	gfloat            alpha_cutoff;     /* 0.30: the opaque pass discards texels below this */
 	guint             cutoff_shader;    /* the shader cutoff_loc was looked up in (0: none yet) */
 	gint              cutoff_loc;       /* its alphaCutoff uniform, -1: it has none */
+
+	/* 0.36: blocks that shine and surfaces in the rain */
+	gfloat            glow;             /* 0: off */
+	LrgVoxelWetness  *wetness;          /* (owned ref) (nullable) */
+	guint             surface_shader;   /* the shader surface_locs were looked up in */
+	gint              surface_locs[SURFACE_N_LOCS];
 
 	/* async meshing (0.21): snapshots meshed on a pool, applied in update */
 	guint             workers;          /* 0: mesh inside update */
@@ -660,6 +683,7 @@ settings_of (LrgVoxelMesher *mesher,
 	out->face_shading = lrg_voxel_mesher_get_face_shading (mesher);
 	out->min_light = lrg_voxel_mesher_get_min_light (mesher);
 	out->texture_array = lrg_voxel_mesher_get_texture_array (mesher);
+	out->glow = lrg_voxel_mesher_get_glow (mesher);
 }
 
 /* ensure_worker_mesher:
@@ -691,6 +715,7 @@ ensure_worker_mesher (LrgVoxelRenderer *self)
 	lrg_voxel_mesher_set_face_shading (self->worker_mesher, now.face_shading);
 	lrg_voxel_mesher_set_min_light (self->worker_mesher, now.min_light);
 	lrg_voxel_mesher_set_texture_array (self->worker_mesher, now.texture_array);
+	lrg_voxel_mesher_set_glow (self->worker_mesher, now.glow);
 	self->worker_settings = now;
 	self->worker_registry_source = reg;
 	self->worker_registry_revision = lrg_voxel_block_registry_get_revision (reg);
@@ -946,7 +971,8 @@ static const gchar array_fs[] =
 	"uniform float alphaCutoff;\n"
 	"out vec4 finalColor;\n"
 	"void main() {\n"
-	"    finalColor = texture(albedoArray, vec3(fragTexCoord, floor(fragLayer + 0.5)))\n"
+	/* (0.36: a layer above 65536 marks a block that shines) */
+	"    finalColor = texture(albedoArray, vec3(fragTexCoord, mod(floor(fragLayer + 0.5), 65536.0)))\n"
 	"                 * colDiffuse * fragColor;\n"
 	"    if (finalColor.a < alphaCutoff) discard;\n"
 	"}\n";
@@ -1172,6 +1198,97 @@ array_end (LrgVoxelRenderer *self,
 	rlDrawRenderBatchActive ();
 	if (loc_on >= 0)
 		SetShaderValue (shader, loc_on, &off, SHADER_UNIFORM_INT);
+}
+
+/* surface_begin:
+ * Turns on what LRG_VOXEL_SURFACE_GLSL adds, for this draw: the glow of
+ * blocks that emit light and, when @wet, the rain on the others.  Returns
+ * whether it did, for surface_end().  A shader without the uniforms (one of
+ * the game's own, the unlit ones) is left alone, and so is every shader
+ * while there is nothing to show. */
+static gboolean
+surface_begin (LrgVoxelRenderer *self,
+               Shader            shader,
+               gboolean          wet)
+{
+	static const gchar *const names[SURFACE_N_LOCS] = {
+		"lrgVoxOn", "lrgVoxMap", "lrgVoxState", "lrgVoxPlace", "lrgVoxSize", "lrgVoxZenith", "lrgVoxHorizon"
+	};
+	LrgVoxelWetnessView view;
+	const gint *loc = self->surface_locs;
+	gfloat      state[4];
+	gint        on = 0;
+	guint       i;
+
+	memset (&view, 0, sizeof (view));
+	/* the marks and the layers are in texture-array meshes only */
+	if (shader.id == 0 || !array_active (self))
+		return FALSE;
+	wet = wet && self->wetness != NULL && lrg_light_set_has_all_units_private () &&
+	      _lrg_voxel_wetness_get_view (self->wetness, &view);
+	if (!wet && self->glow <= 0.0f)
+		return FALSE;
+	if (self->surface_shader != shader.id)
+	{
+		for (i = 0; i < SURFACE_N_LOCS; i++)
+			self->surface_locs[i] = rlGetLocationUniform (shader.id, names[i]);
+		self->surface_shader = shader.id;
+	}
+	if (loc[SURFACE_ON] < 0)
+		return FALSE;
+
+	rlDrawRenderBatchActive ();
+	if (self->glow > 0.0f)
+		on |= LRG_VOXEL_SURFACE_GLOW;
+	state[0] = self->glow;
+	state[1] = view.wetness;
+	state[2] = view.puddles;
+	state[3] = view.rain;
+	SetShaderValue (shader, loc[SURFACE_STATE], state, SHADER_UNIFORM_VEC4);
+	if (wet)
+	{
+		gdouble per = 1.0 / (gdouble) lrg_voxel_world_get_voxel_size (self->world);
+		gfloat  place[4];
+		gfloat  size[4];
+		gint    unit = LRG_VOXEL_SURFACE_UNIT;
+
+		on |= (gint) view.on;
+		/* the voxel at the render origin; x and z folded where the map and
+		 * the noise repeat, so they keep their fractions far out */
+		place[0] = (gfloat) (self->origin[0] * per - 1024.0 * floor (self->origin[0] * per / 1024.0));
+		place[1] = (gfloat) (self->origin[1] * per);
+		place[2] = (gfloat) (self->origin[2] * per - 1024.0 * floor (self->origin[2] * per / 1024.0));
+		place[3] = (gfloat) per;
+		size[0] = view.side;
+		size[1] = view.reach;
+		size[2] = view.seconds;
+		size[3] = 0.9f;
+		SetShaderValue (shader, loc[SURFACE_PLACE], place, SHADER_UNIFORM_VEC4);
+		SetShaderValue (shader, loc[SURFACE_SIZE], size, SHADER_UNIFORM_VEC4);
+		SetShaderValue (shader, loc[SURFACE_ZENITH], view.zenith, SHADER_UNIFORM_VEC3);
+		SetShaderValue (shader, loc[SURFACE_HORIZON], view.horizon, SHADER_UNIFORM_VEC3);
+		SetShaderValue (shader, loc[SURFACE_MAP], &unit, SHADER_UNIFORM_INT);
+		rlActiveTextureSlot (LRG_VOXEL_SURFACE_UNIT);
+		rlEnableTexture (view.texture);
+		rlActiveTextureSlot (0);
+	}
+	SetShaderValue (shader, loc[SURFACE_ON], &on, SHADER_UNIFORM_INT);
+	return TRUE;
+}
+
+/* surface_end:
+ * Nothing else drawn with @shader shines or gets wet. */
+static void
+surface_end (LrgVoxelRenderer *self,
+             Shader            shader)
+{
+	gint off = 0;
+
+	rlDrawRenderBatchActive ();
+	SetShaderValue (shader, self->surface_locs[SURFACE_ON], &off, SHADER_UNIFORM_INT);
+	rlActiveTextureSlot (LRG_VOXEL_SURFACE_UNIT);
+	rlDisableTexture ();
+	rlActiveTextureSlot (0);
 }
 
 /* upload_parts:
@@ -1641,6 +1758,7 @@ lrg_voxel_renderer_dispose (GObject *object)
 	g_clear_object (&self->mesher);
 	g_clear_object (&self->worker_mesher);
 	g_clear_object (&self->shader);
+	g_clear_object (&self->wetness);
 
 	G_OBJECT_CLASS (lrg_voxel_renderer_parent_class)->dispose (object);
 }
@@ -1970,6 +2088,48 @@ lrg_voxel_renderer_set_texture_array (LrgVoxelRenderer *self,
 	/* the meshes change shape (UV units, layers, merging): mesh again */
 	lrg_voxel_mesher_set_texture_array (self->mesher, texture_array);
 	lrg_voxel_renderer_remesh_all (self);
+}
+
+void
+lrg_voxel_renderer_set_glow (LrgVoxelRenderer *self,
+                             gfloat            glow)
+{
+	g_return_if_fail (LRG_IS_VOXEL_RENDERER (self));
+
+	self->glow = isfinite (glow) ? CLAMP (glow, 0.0f, 64.0f) : 0.0f;
+	/* the marks are in the meshes: mesh again when they come, not to be rid
+	 * of them (without a glow the shaders pass over them) */
+	if (self->glow <= 0.0f || lrg_voxel_mesher_get_glow (self->mesher))
+		return;
+	lrg_voxel_mesher_set_glow (self->mesher, TRUE);
+	if (self->texture_array)
+		lrg_voxel_renderer_remesh_all (self);
+}
+
+gfloat
+lrg_voxel_renderer_get_glow (LrgVoxelRenderer *self)
+{
+	g_return_val_if_fail (LRG_IS_VOXEL_RENDERER (self), 0.0f);
+
+	return self->glow;
+}
+
+void
+lrg_voxel_renderer_set_wetness (LrgVoxelRenderer *self,
+                                LrgVoxelWetness  *wetness)
+{
+	g_return_if_fail (LRG_IS_VOXEL_RENDERER (self));
+	g_return_if_fail (wetness == NULL || LRG_IS_VOXEL_WETNESS (wetness));
+
+	g_set_object (&self->wetness, wetness);
+}
+
+LrgVoxelWetness *
+lrg_voxel_renderer_get_wetness (LrgVoxelRenderer *self)
+{
+	g_return_val_if_fail (LRG_IS_VOXEL_RENDERER (self), NULL);
+
+	return self->wetness;
 }
 
 gboolean
@@ -2436,6 +2596,7 @@ lrg_voxel_renderer_draw_opaque (LrgVoxelRenderer *self)
 	g_autoptr(GPtrArray) list = NULL;
 	View  v;
 	guint i;
+	gboolean surface;
 
 	g_return_if_fail (LRG_IS_VOXEL_RENDERER (self));
 
@@ -2453,6 +2614,7 @@ lrg_voxel_renderer_draw_opaque (LrgVoxelRenderer *self)
 	/* cutout blocks (leaves, plants) draw here: their clear texels must
 	 * not write depth, or whatever is drawn later behind them is hidden */
 	set_cutoff (self, self->material.shader, self->alpha_cutoff);
+	surface = surface_begin (self, self->material.shader, TRUE);
 	for (i = 0; i < list->len; i++)
 	{
 		ChunkEntry *e = g_ptr_array_index (list, i);
@@ -2460,6 +2622,8 @@ lrg_voxel_renderer_draw_opaque (LrgVoxelRenderer *self)
 		ensure_uploaded (e);
 		draw_parts (self, e, e->gpu_opaque);
 	}
+	if (surface)
+		surface_end (self, self->material.shader);
 	set_cutoff (self, self->material.shader, 0.0f);
 	if (array_active (self))
 		array_end (self, self->material.shader);
@@ -2471,6 +2635,7 @@ lrg_voxel_renderer_draw_transparent (LrgVoxelRenderer *self)
 	g_autoptr(GPtrArray) list = NULL;
 	View  v;
 	guint i;
+	gboolean surface;
 
 	g_return_if_fail (LRG_IS_VOXEL_RENDERER (self));
 
@@ -2506,6 +2671,9 @@ lrg_voxel_renderer_draw_transparent (LrgVoxelRenderer *self)
 	if (array_active (self))
 		array_begin (self, self->material.shader);
 
+	/* glass and water do not get wet; lava shines */
+	surface = surface_begin (self, self->material.shader, FALSE);
+
 	/* blended, depth tested but not written */
 	rlDrawRenderBatchActive ();
 	rlDisableDepthMask ();
@@ -2518,6 +2686,8 @@ lrg_voxel_renderer_draw_transparent (LrgVoxelRenderer *self)
 	}
 	rlDrawRenderBatchActive ();
 	rlEnableDepthMask ();
+	if (surface)
+		surface_end (self, self->material.shader);
 	if (array_active (self))
 		array_end (self, self->material.shader);
 }
@@ -2589,6 +2759,8 @@ lrg_voxel_renderer_release_gpu (LrgVoxelRenderer *self)
 	g_clear_object (&self->atlas);
 	g_clear_pointer (&self->atlas_path, g_free);
 	release_array (self);
+	if (self->wetness != NULL)
+		_lrg_voxel_wetness_release_gpu (self->wetness);
 	if (self->material_ready)
 	{
 		/* the maps array only: the shader and textures are borrowed */
@@ -2726,6 +2898,7 @@ lrg_voxel_renderer_draw_grid (LrgVoxelRenderer *self,
 {
 	LrgVoxelGridGpu *gpu;
 	GPtrArray *parts;
+	gboolean   surface;
 	gfloat     f[16];
 	Matrix     m;
 	guint      i;
@@ -2761,6 +2934,9 @@ lrg_voxel_renderer_draw_grid (LrgVoxelRenderer *self,
 	}
 	else
 		set_cutoff (self, self->material.shader, self->alpha_cutoff);
+	/* a grid's lamps shine; the map of open columns does not know grids, so
+	 * they stay dry */
+	surface = surface_begin (self, self->material.shader, FALSE);
 	for (i = 0; i < parts->len; i++)
 	{
 		Mesh *mesh = (Mesh *) grl_mesh_get_handle (g_ptr_array_index (parts, i));
@@ -2768,6 +2944,8 @@ lrg_voxel_renderer_draw_grid (LrgVoxelRenderer *self,
 		DrawMesh (*mesh, self->material, m);
 		self->drawn_triangles += (guint64) mesh->triangleCount;
 	}
+	if (surface)
+		surface_end (self, self->material.shader);
 	if (transparent)
 	{
 		rlDrawRenderBatchActive ();

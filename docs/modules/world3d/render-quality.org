@@ -244,7 +244,7 @@ The passes, their order and their cost are in [[file:../../guides/rendering-pipe
 - Particles have no velocity; the average takes the pixels they change as they are, so thin rain shows and leaves no trail, but its edges are not smoothed over the frames.
 - Transparent surfaces, billboards, swaying foliage, water and items with their own draw function have no velocity of their own: they take that of what is behind them. Fast ones can smear a little and are blurred by the camera's movement only.
 - Shadows have no velocity either: under temporal antialiasing the edge of a fast shadow lags a pixel or two behind its caster. Fast edges are also a little stepped, more so with a small =render-scale=.
-- A driver with fewer than 28 texture units (16 are guaranteed) has none left for occlusion, contact shadows, bounced light and reflections from the screen: they switch themselves off, and =lrg_world3d_renderer_get_feature()= says so.
+- A driver with fewer than 29 texture units (16 are guaranteed) has none left for occlusion, contact shadows, bounced light and reflections from the screen: they switch themselves off, and =lrg_world3d_renderer_get_feature()= says so.
 - Reflections without rays show moving things where they were a frame ago.
 - Depth of field ignores the anamorphic squeeze.
 - A game that changes the shadow renderer's sun, filter or strength while a quality is in force loses the change: the quality sets them. Override =shadow-distance= and its neighbours instead.
