@@ -65,6 +65,15 @@ G_GNUC_INTERNAL void     _lrg_air_flow_blast      (LrgAirFlow   *self,
                                                    gfloat        speed,
                                                    gfloat        duration);
 
+/* Whoever has places with air of their own (hulls) says what is at a point in one:
+ * lrg_air_flow_sample() asks first, in the thread of the level. */
+typedef gboolean (*AirInsideFunc) (const gfloat *point,
+                                   LrgAirSample *out,
+                                   gpointer      data);
+G_GNUC_INTERNAL void     _lrg_air_flow_set_inside_func (LrgAirFlow    *self,
+                                                        AirInsideFunc  func,
+                                                        gpointer       data);
+
 /* What wind adds on a facade now, 0 in the calm. */
 G_GNUC_INTERNAL gdouble  _lrg_air_flow_get_facade (LrgAirFlow   *self,
                                                    const gfloat *point,

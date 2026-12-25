@@ -7,6 +7,8 @@
 
 #include "config.h"
 
+#include "../bond/lrg-bond-component.h"
+#include "../depth/lrg-hull-component.h"
 #include "../liquid/lrg-liquid-component.h"
 #include "../world3d/lrg-entity3d.h"
 #include "lrg-air-charge-component.h"
@@ -23,7 +25,9 @@ _lrg_air_names_new (LrgWorld3D *world)
 		                                     lrg_air_charge_component_get_type, lrg_air_gun_component_get_type,
 		                                     lrg_air_vent_component_get_type, lrg_air_source_component_get_type,
 		                                     lrg_liquid_component_get_type, lrg_liquid_source_component_get_type,
-		                                     lrg_air_component_get_type };
+		                                     lrg_air_component_get_type, lrg_hull_component_get_type,
+		                                     lrg_vessel_component_get_type, lrg_pipe_component_get_type,
+		                                     lrg_bond_source_component_get_type };
 	AirNames             *self = g_new0 (AirNames, 1);
 	g_autoptr(GHashTable) seen = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
 	guint                 t;

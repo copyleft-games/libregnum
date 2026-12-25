@@ -669,7 +669,7 @@ fire_air (LrgFireSystem *fire,
 		memcpy (near, at, sizeof near);
 		if (k > 0)
 			near[(k - 1u) / 2u] += k & 1u ? 0.6f : -0.6f;
-		if (lrg_air_flow_sample (flow, near, &sample) && !sample.outside)
+		if (lrg_air_flow_sample (flow, near, &sample) && !sample.outside && sample.room != 0)
 			break;
 	}
 	if (k == 7)

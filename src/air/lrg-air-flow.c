@@ -91,6 +91,8 @@ struct _LrgAirFlow
 
 	GMutex        lock;           /* of the state */
 	LrgAirState  *state;
+	AirInsideFunc inside;         /* ships have air of their own */
+	gpointer      inside_data;
 };
 
 G_DEFINE_FINAL_TYPE (LrgAirFlow, lrg_air_flow, G_TYPE_OBJECT)
@@ -555,6 +557,15 @@ lrg_air_flow_ref_state (LrgAirFlow *self)
 	return state;
 }
 
+void
+_lrg_air_flow_set_inside_func (LrgAirFlow    *self,
+                               AirInsideFunc  func,
+                               gpointer       data)
+{
+	self->inside = func;
+	self->inside_data = data;
+}
+
 gboolean
 lrg_air_flow_sample (LrgAirFlow   *self,
                      const gfloat *point,
@@ -563,6 +574,8 @@ lrg_air_flow_sample (LrgAirFlow   *self,
 	g_autoptr(LrgAirState) state = NULL;
 
 	g_return_val_if_fail (LRG_IS_AIR_FLOW (self) && point != NULL && out != NULL, FALSE);
+	if (self->inside != NULL && self->inside (point, out, self->inside_data))
+		return TRUE;
 	state = lrg_air_flow_ref_state (self);
 	return lrg_air_state_sample (state, point, out);
 }

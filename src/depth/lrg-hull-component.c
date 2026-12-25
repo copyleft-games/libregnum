@@ -19,6 +19,10 @@
 #include "../air/lrg-air-sound-private.h"
 #include "../air/lrg-air-sound-component.h"
 #include "../air/lrg-air-synth-private.h"
+#include "../air/lrg-air-flow-component-private.h"
+#include "../air/lrg-air-flow-private.h"
+#include "../bond/lrg-bond-component.h"
+#include "../bond/lrg-bond-private.h"
 #include "../core/lrg-math3d.h"
 #include "../liquid/lrg-liquid-component.h"
 #include "../liquid/lrg-liquid-flow.h"
@@ -132,6 +136,11 @@ struct _LrgHullComponent
 	gdouble            wave;           /* s since the water moved */
 	guint              turn;           /* the wall that may be drawn anew first */
 	gdouble            taken;          /* kg from the sea that is outside */
+	gdouble            passed[LRG_AIR_N_SPECIES];  /* kg of gas that the outside had */
+	LrgBond           *bond;           /* whose ledger counts it, or NULL */
+	GWeakRef           air;            /* LrgAirFlowComponent */
+	guint              air_wait;
+	guint              bond_wait;
 	GArray            *clouds;         /* Cloud: hollows whose walls have not met yet */
 
 	Shelf             *shelf;
@@ -259,6 +268,116 @@ join_sea (LrgHullComponent *self,
 	}
 }
 
+/* The same for the air of the level: what is breathed, and moves a fire, in a ship
+ * is what its room has. */
+static gboolean
+air_inside (const gfloat *point,
+            LrgAirSample *out,
+            gpointer      data)
+{
+	GPtrArray *all = hulls_of (data);
+	guint      i;
+
+	for (i = 0; i < all->len; i++)
+	{
+		LrgHullComponent *self = g_ptr_array_index (all, i);
+
+		if (self->hull == NULL || lrg_hull_sample (self->hull, point, out, NULL) == 0)
+			continue;
+		/* its number means nothing to the rooms of the level */
+		out->room = 0;
+		out->outside = FALSE;
+		if (own_body (self) != G_MAXUINT && lrg_world3d_get_physics (data) != NULL)
+			(void) lrg_dynamics_world_get_linear_velocity (lrg_world3d_get_physics (data), own_body (self), out->velocity, NULL);
+		return TRUE;
+	}
+	return FALSE;
+}
+
+/* What the hull has, for the ledger of the level. */
+static void
+add_books (BondBooks *books,
+           gpointer   data)
+{
+	const LrgHullComponent *self = data;
+	const LrgHull          *hull = self->hull;
+	guint                   i;
+	guint                   k;
+
+	if (hull == NULL)
+		return;
+	books->water_left -= hull->sea_water;
+	books->energy_left += hull->given;
+	for (k = 0; k < LRG_AIR_N_SPECIES; k++)
+		books->gas_left[k] += hull->sea_gas[k];
+	for (i = 0; i < hull->rooms->len; i++)
+	{
+		const HullRoom *room = g_ptr_array_index (hull->rooms, i);
+
+		books->water += room->water;
+		books->energy += room->energy;
+		for (k = 0; k < LRG_AIR_N_SPECIES; k++)
+			books->gas[k] += room->mass[k];
+	}
+}
+
+static void
+leave_books (LrgHullComponent *self)
+{
+	if (self->bond != NULL)
+		_lrg_bond_set_books (self->bond, self, NULL);
+	g_clear_object (&self->bond);
+}
+
+/* Joins the air and the ledger of the level, and gives them the air that has left
+ * the ship, or takes what it drew. */
+static void
+join_air (LrgHullComponent *self,
+          LrgWorld3D       *world)
+{
+	LrgAirFlowComponent *air = _lrg_air_flow_component_seek (&self->air, &self->air_wait, world);
+	LrgBondComponent    *home;
+	gdouble              mass[LRG_AIR_N_SPECIES];
+	gdouble              all = 0.0;
+	guint                k;
+
+	if (air != NULL && lrg_air_flow_component_get_flow (air) != NULL)
+		_lrg_air_flow_set_inside_func (lrg_air_flow_component_get_flow (air), air_inside, world);
+	/* it is looked for twice a second */
+	if (self->bond_wait > 0)
+		self->bond_wait--;
+	else
+	{
+		LrgBond *bond;
+
+		self->bond_wait = 30;
+		home = lrg_bond_component_find (world);
+		bond = home != NULL ? lrg_bond_component_get_bond (home) : NULL;
+		if (bond != self->bond)
+		{
+			leave_books (self);
+			if (bond != NULL)
+			{
+				self->bond = g_object_ref (bond);
+				_lrg_bond_set_books (bond, self, add_books);
+			}
+			memcpy (self->passed, self->hull->sea_gas, sizeof self->passed);
+		}
+	}
+	if (self->bond == NULL)
+		return;
+	for (k = 0; k < LRG_AIR_N_SPECIES; k++)
+	{
+		mass[k] = self->hull->sea_gas[k] - self->passed[k];
+		all += fabs (mass[k]);
+	}
+	/* ten grams at a time */
+	if (all < 0.01)
+		return;
+	memcpy (self->passed, self->hull->sea_gas, sizeof self->passed);
+	_lrg_bond_pass_gas (self->bond, self->hull->pose + 12, mass, 283.15);
+}
+
 static void
 leave_sea (LrgHullComponent *self,
            LrgWorld3D       *world)
@@ -270,7 +389,15 @@ leave_sea (LrgHullComponent *self,
 		(void) g_ptr_array_remove (all, self);
 		if (all->len == 0 && self->floats != NULL)
 			_lrg_buoyancy_set_inside_func (self->floats->buoyancy, NULL, NULL);
+		if (all->len == 0)
+		{
+			g_autoptr(LrgAirFlowComponent) air = g_weak_ref_get (&self->air);
+
+			if (air != NULL && lrg_air_flow_component_get_flow (air) != NULL)
+				_lrg_air_flow_set_inside_func (lrg_air_flow_component_get_flow (air), NULL, NULL);
+		}
 	}
+	leave_books (self);
 	g_clear_pointer (&self->floats, _lrg_liquid_floating_leave);
 }
 
@@ -681,6 +808,7 @@ build (LrgHullComponent *self)
 	if (old != NULL)
 		inherit (old, self->hull);
 	self->taken = self->hull->sea_water;
+	memcpy (self->passed, self->hull->sea_gas, sizeof self->passed);
 	self->told = g_signal_connect (self->hull, "event", G_CALLBACK (on_event), self);
 	_lrg_hull_set_told (self->hull, _lrg_air_net_is_guest (world));
 	if (self->saved != NULL)
@@ -1644,6 +1772,7 @@ lrg_hull_component_fixed_update (LrgComponent *component,
 		take_sounds (self);
 		hiss (self, world);
 		take_from_sea (self, world);
+		join_air (self, world);
 		show (self);
 		if (self->decided && !guest)
 		{
@@ -1869,6 +1998,7 @@ lrg_hull_component_finalize (GObject *object)
 	g_array_unref (self->clouds);
 	_lrg_hull_spray_free (self->spray);
 	g_free (self->material);
+	g_weak_ref_clear (&LRG_HULL_COMPONENT (object)->air);
 	G_OBJECT_CLASS (lrg_hull_component_parent_class)->finalize (object);
 }
 
@@ -2145,6 +2275,7 @@ lrg_hull_component_class_init (LrgHullComponentClass *klass)
 static void
 lrg_hull_component_init (LrgHullComponent *self)
 {
+	g_weak_ref_init (&self->air, NULL);
 	self->material = g_strdup ("mild-steel");
 	self->thickness = 0.01f;
 	self->spacing = 0.5f;

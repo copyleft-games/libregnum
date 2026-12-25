@@ -17,6 +17,8 @@
 #include "lrg-swimmer-component.h"
 #include "lrg-swimmer-private.h"
 #include "lrg-ocean-component-private.h"
+#include "../air/lrg-air-flow-component-private.h"
+#include "../air/lrg-air-gas-private.h"
 #include "../liquid/lrg-liquid-component-private.h"
 #include "../person/lrg-person-component.h"
 #include "../save/lrg-saveable.h"
@@ -79,6 +81,10 @@ struct _LrgSwimmerComponent
 	OceanVoice         breath;
 	gfloat             was_under;
 	gfloat             due;            /* bubbles */
+
+	GWeakRef           air;            /* LrgAirFlowComponent */
+	guint              air_wait;
+	gboolean           elsewhere;      /* breathes what a room has */
 };
 
 static void lrg_swimmer_component_saveable_init (LrgSaveableInterface *iface);
@@ -591,6 +597,39 @@ show_breath (LrgSwimmerComponent   *self,
 	}
 }
 
+/* The air over the water is that of the room, the ship or the sky: a flooded cellar
+ * full of gas is no place to come up in. */
+static void
+breathe (LrgSwimmerComponent *self,
+         LrgWorld3D          *world)
+{
+	LrgAirFlowComponent *home = _lrg_air_flow_component_seek (&self->air, &self->air_wait, world);
+	LrgAirFlow          *flow = home != NULL ? lrg_air_flow_component_get_flow (home) : NULL;
+	const gfloat         mouth[3] = { self->center[0], self->center[1] + 0.45f * lrg_swimmer_get_height (self->swimmer), self->center[2] };
+	LrgAirSample         air;
+	gdouble              all = 0.0;
+	guint                i;
+
+	if (flow == NULL || !lrg_air_flow_sample (flow, mouth, &air) || !(air.density > 0.0f))
+	{
+		/* without rooms it is that of apply() */
+		if (self->elsewhere)
+			lrg_swimmer_set_surroundings (self->swimmer, 101325.0f, 0.2095f, self->water_temperature);
+		self->elsewhere = FALSE;
+		return;
+	}
+	self->elsewhere = TRUE;
+	for (i = 0; i < LRG_AIR_N_SPECIES; i++)
+	{
+		const gdouble molar = _lrg_air_species_molar (i);
+
+		all += molar > 0.0 ? air.content[i] / molar : 0.0;
+	}
+	lrg_swimmer_set_surroundings (self->swimmer, (gfloat) air.pressure,
+	                              all > 0.0 ? (gfloat) (air.content[LRG_AIR_OXYGEN] / _lrg_air_species_molar (LRG_AIR_OXYGEN) / all) : 0.2095f,
+	                              self->water_temperature);
+}
+
 static void
 lrg_swimmer_component_fixed_update (LrgComponent *component,
                                     gfloat        step)
@@ -624,10 +663,20 @@ lrg_swimmer_component_fixed_update (LrgComponent *component,
 	if (!has && !_lrg_buoyancy_sample (self->floats->buoyancy, self->center, &water))
 		water.surface = -G_MAXFLOAT;
 	lrg_swimmer_steer (self->swimmer, self->climbs ? none : self->way, self->climbs ? 0.0f : self->effort, self->hold_breath);
+	breathe (self, world);
 	lrg_swimmer_advance (self->swimmer, has ? &water : NULL, self->center, velocity, 9.81f, step, force);
 	lrg_swimmer_get_state (self->swimmer, &state);
 	if (has)
+	{
+		/* lift is the weight of the water in the way, less that of the body */
+		const gdouble volume = (state.lift / 9.81 + lrg_swimmer_get_mass (self->swimmer)) / MAX (water.density, 1.0f);
+
 		lrg_dynamics_world_apply_force (self->physics, self->body, force, NULL);
+		_lrg_buoyancy_tell_room (self->floats->buoyancy, self->body, self->center, 0.25f * lrg_swimmer_get_height (self->swimmer),
+		                         MAX (volume, 0.0) * CLAMP (state.submerged, 0.0f, 1.0f));
+	}
+	else
+		_lrg_buoyancy_tell_room (self->floats->buoyancy, self->body, self->center, 0.0f, 0.0);
 	if (self->climbs && !climb (self, velocity, step))
 		stop_climbing (self);
 	self->standing = !self->climbs && state.conscious && state.submerged < 0.75f && walk (self, velocity, state.submerged);
@@ -737,6 +786,7 @@ lrg_swimmer_component_dispose (GObject *object)
 static void
 lrg_swimmer_component_finalize (GObject *object)
 {
+	g_weak_ref_clear (&LRG_SWIMMER_COMPONENT (object)->air);
 	g_free (LRG_SWIMMER_COMPONENT (object)->save_id);
 	g_free (LRG_SWIMMER_COMPONENT (object)->saved);
 	G_OBJECT_CLASS (lrg_swimmer_component_parent_class)->finalize (object);
@@ -897,6 +947,7 @@ lrg_swimmer_component_class_init (LrgSwimmerComponentClass *klass)
 static void
 lrg_swimmer_component_init (LrgSwimmerComponent *self)
 {
+	g_weak_ref_init (&self->air, NULL);
 	self->mass = 75.0f;
 	self->height = 1.78f;
 	self->fat = 0.18f;

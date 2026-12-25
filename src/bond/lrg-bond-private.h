@@ -216,6 +216,7 @@ struct _LrgBond
 	GArray         *bursts;         /* BondBurst */
 	GArray         *shown;          /* gfloat, for lrg_bond_get_bubbles() */
 	GArray         *listed;         /* LrgBondSlick */
+	GHashTable     *books;          /* data -> BondBooksFunc, or NULL */
 };
 
 /* A place at the end of a way, or anywhere. */
@@ -330,5 +331,45 @@ bond_density (LrgBond *self,
 {
 	return self->liquids[liquid].liquid->density;
 }
+
+/* ----- What goes through holes, for hulls as well (src/depth) ----- */
+
+/* x of a x |x| + b x = c: what a pressure drives against a square and a linear
+ * resistance; @out_slope: how it grows with c. */
+G_GNUC_INTERNAL gdouble _lrg_bond_root      (gdouble  a,
+                                             gdouble  b,
+                                             gdouble  c,
+                                             gdouble *out_slope);
+/* kg/(s m2) of gas in a nozzle from @p to @p - @drop, no faster than sound. */
+G_GNUC_INTERNAL gdouble _lrg_bond_nozzle    (gdouble  p,
+                                             gdouble  rho,
+                                             gdouble  gamma,
+                                             gdouble  drop);
+
+/* ----- Rooms that keep their own books, such as those of a hull ----- */
+
+typedef struct
+{
+	gdouble water;                  /* kg there */
+	gdouble water_left;
+	gdouble gas[BOND_N];
+	gdouble gas_left[BOND_N];
+	gdouble energy;                 /* of the gas, J */
+	gdouble energy_left;
+} BondBooks;
+
+/* Adds what it has to @books. */
+typedef void (*BondBooksFunc) (BondBooks *books,
+                               gpointer   data);
+/* lrg_bond_get_ledger() counts them too, until @func is NULL. */
+G_GNUC_INTERNAL void    _lrg_bond_set_books (LrgBond       *self,
+                                             gpointer       data,
+                                             BondBooksFunc  func);
+/* Gas that comes from there into the place at @point, in bubbles where that is
+ * under water, or goes there from it (below 0); in kg. */
+G_GNUC_INTERNAL void    _lrg_bond_pass_gas  (LrgBond       *self,
+                                             const gfloat  *point,
+                                             const gdouble *mass,
+                                             gdouble        temperature);
 
 G_END_DECLS

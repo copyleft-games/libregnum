@@ -78,6 +78,13 @@ typedef gboolean (*LrgBuoyancyInsideFunc) (guint            body,
 G_GNUC_INTERNAL void                _lrg_buoyancy_set_inside_func (LrgBuoyancy           *buoyancy,
                                                                    LrgBuoyancyInsideFunc  func,
                                                                    gpointer               data);
+/* Room that a body takes whose lift somebody else works out (a swimmer), m3 at @at:
+ * the liquid makes way for it as for any other. */
+G_GNUC_INTERNAL void                _lrg_buoyancy_tell_room    (LrgBuoyancy  *buoyancy,
+                                                                guint         body,
+                                                                const gfloat *at,
+                                                                gfloat        radius,
+                                                                gdouble       volume);
 /* The highest liquid at a point, of all fields that are there; that of a ship for a
  * point in one.  And without looking for ships. */
 G_GNUC_INTERNAL gboolean            _lrg_buoyancy_sample       (LrgBuoyancy     *buoyancy,

@@ -25,6 +25,7 @@
 #include "../liquid/lrg-liquid-component-private.h"
 #include "../liquid/lrg-liquid-private.h"
 #include "../liquid/lrg-liquid-sound.h"
+#include "../ocean/lrg-ocean-component.h"
 #include "../save/lrg-save-context.h"
 #include "../save/lrg-saveable.h"
 #include "../scene/lrg-material3d.h"
@@ -1304,7 +1305,7 @@ struct _LrgBondComponent
 	GWeakRef        air;
 	guint           wait;
 	LrgWorld3D     *home;         /* weak: whose air is joined */
-	GHashTable     *basins;       /* LrgWaterComponent -> LrgLiquidBasin */
+	GHashTable     *basins;       /* LrgWaterComponent -> LrgLiquidBasin, LrgOceanComponent -> LrgOcean */
 	gchar          *save_id;
 	gchar          *saved;        /* waits for the parts to be there */
 	LrgAirSound    *plays_in;
@@ -1363,6 +1364,8 @@ join_level (LrgBondComponent *self,
 	g_autoptr(GPtrArray) liquids = lrg_world3d_get_components_of_type (world, LRG_TYPE_LIQUID_COMPONENT);
 	g_autoptr(GPtrArray) waters = lrg_world3d_get_components_of_type (world, LRG_TYPE_WATER_COMPONENT);
 	LrgLiquidFlow       *floors = NULL;
+	LrgOceanComponent   *sea;
+	LrgOcean            *ocean;
 	GHashTableIter       iter;
 	gpointer             key;
 	gpointer             value;
@@ -1391,9 +1394,14 @@ join_level (LrgBondComponent *self,
 	if (name != NULL && lrg_bond_find_liquid (self->bond, name) < 0)
 		g_clear_pointer (&name, g_free);
 	lrg_bond_set_flow (self->bond, floors, name);
+	/* the sea is one too */
+	sea = lrg_ocean_component_find (world);
+	ocean = sea != NULL ? lrg_ocean_component_get_ocean (sea) : NULL;
+	if (ocean != NULL)
+		g_ptr_array_add (waters, sea);
 	g_hash_table_iter_init (&iter, self->basins);
 	while (g_hash_table_iter_next (&iter, &key, &value))
-		if (!g_ptr_array_find (waters, key, NULL) || !is_on (key))
+		if (!g_ptr_array_find (waters, key, NULL) || !is_on (key) || (key == (gpointer) sea && value != (gpointer) ocean))
 		{
 			lrg_bond_remove_water (self->bond, LRG_LIQUID_FIELD (value));
 			g_hash_table_iter_remove (&iter);
@@ -1404,6 +1412,12 @@ join_level (LrgBondComponent *self,
 
 		if (!is_on (g_ptr_array_index (waters, i)) || g_hash_table_contains (self->basins, g_ptr_array_index (waters, i)))
 			continue;
+		if (g_ptr_array_index (waters, i) == (gpointer) sea)
+		{
+			lrg_bond_add_water (self->bond, LRG_LIQUID_FIELD (ocean), "sea-water");
+			g_hash_table_insert (self->basins, sea, g_object_ref (ocean));
+			continue;
+		}
 		basin = lrg_liquid_basin_new_from_water (NULL, g_ptr_array_index (waters, i), deep);
 		lrg_bond_add_water (self->bond, LRG_LIQUID_FIELD (basin), NULL);
 		g_hash_table_insert (self->basins, g_ptr_array_index (waters, i), basin);

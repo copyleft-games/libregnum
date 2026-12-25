@@ -13,8 +13,9 @@
  * swing.  What leaves one side comes in on the other as the same number,
  * whatever the search has found.
  *
- * Once the parts of the epic are joined, water_through() and gas_through() are
- * what the exchange of air and liquid ("bond") has to take over.
+ * The laws of the holes are those of LrgBond, and its ledger counts these rooms
+ * (lrg-hull-component.c).  They are not vessels of it, for they tilt, and a crack
+ * makes and unmakes ways in the middle of a step.
  */
 
 #include "config.h"
@@ -23,6 +24,7 @@
 #include <string.h>
 
 #include "../air/lrg-air-gas-private.h"
+#include "../bond/lrg-bond-private.h"
 #include "../liquid/lrg-buoyancy.h"
 #include "lrg-hull-private.h"
 
@@ -197,15 +199,11 @@ water_through (LrgHull *self,
                gdouble *out_slope)
 {
 	const gdouble k = self->density / (2.0 * self->discharge * self->discharge * area * area);
-	const gdouble r = thick + sqrt (k * CALM);
-	const gdouble q = 2.0 * drop / (r + sqrt (r * r + 4.0 * k * drop));
 
-	*out_slope = 1.0 / (r + 2.0 * k * q);
-	return q;
+	return _lrg_bond_root (k, thick + sqrt (k * CALM), drop, out_slope);
 }
 
-/* kg/s of gas from @p at @rt = R T for a kg, to @to: a nozzle, no faster than
- * sound. */
+/* kg/s of gas from @p at @rt = R T for a kg, to @to. */
 static gdouble
 gas_through (LrgHull *self,
              gdouble  area,
@@ -216,9 +214,8 @@ gas_through (LrgHull *self,
              gdouble  gamma,
              gdouble *out_slope)
 {
-	const gdouble drop = p - to;
+	const gdouble drop = MAX (p - to, 0.0);
 	gdouble       flow;
-	gdouble       r;
 
 	*out_slope = 0.0;
 	if (!(p > 0.0) || !(rt > 0.0))
@@ -226,22 +223,14 @@ gas_through (LrgHull *self,
 	/* a crack lets air through some fifty times as easily as water */
 	if (thick > 0.0)
 		area = MIN (area, 50.0 * area / (1.0 + thick * area / 10.0));
-	r = to / p;
-	if (r > 0.99)
+	if (!(drop > 0.0))
 	{
-		const gdouble c = self->discharge * area * sqrt (2.0 * p / rt);
-
-		*out_slope = c * (drop + 2.0 * CALM) / (2.0 * pow (drop + CALM, 1.5));
-		return c * drop / sqrt (drop + CALM);
+		*out_slope = self->discharge * area * sqrt (2.0 * p / (rt * CALM));
+		return 0.0;
 	}
-	{
-		const gdouble choked = pow (2.0 / (gamma + 1.0), gamma / (gamma - 1.0));
-		const gdouble s = MAX (r, choked);
-
-		flow = self->discharge * area * p
-		       * sqrt (MAX (2.0 * gamma / ((gamma - 1.0) * rt) * (pow (s, 2.0 / gamma) - pow (s, (gamma + 1.0) / gamma)), 0.0));
-		*out_slope = r > choked ? flow / (2.0 * drop) : flow / p;
-	}
+	flow = self->discharge * area * _lrg_bond_nozzle (p, p / rt, gamma, drop) * sqrt (drop / (drop + CALM));
+	*out_slope = to / p > pow (2.0 / (gamma + 1.0), gamma / (gamma - 1.0))
+	             ? flow * (drop + 2.0 * CALM) / (2.0 * drop * (drop + CALM)) : flow / p;
 	return flow;
 }
 

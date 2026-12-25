@@ -186,6 +186,7 @@ TEST_SOURCES := \
 	test-air-level.c \
 	test-air-tools.c \
 	test-air-types.c \
+	test-air-world.c \
 	test-liquid-body.c \
 	test-liquid-laws.c \
 	test-liquid-mix.c \

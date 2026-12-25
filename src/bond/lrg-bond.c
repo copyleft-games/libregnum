@@ -780,6 +780,34 @@ friction (gdouble reynolds,
 	return 64.0 / 2300.0 + (turbulent - 64.0 / 2300.0) * (reynolds - 2300.0) / 1700.0;
 }
 
+gdouble
+_lrg_bond_root (gdouble  a,
+                gdouble  b,
+                gdouble  c,
+                gdouble *out_slope)
+{
+	const gdouble x = 2.0 * c / (b + sqrt (b * b + 4.0 * a * fabs (c)));
+
+	*out_slope = 1.0 / (b + 2.0 * a * fabs (x));
+	return x;
+}
+
+gdouble
+_lrg_bond_nozzle (gdouble p,
+                  gdouble rho,
+                  gdouble gamma,
+                  gdouble drop)
+{
+	const gdouble choked = pow (2.0 / (gamma + 1.0), gamma / (gamma - 1.0));
+	const gdouble part = drop / p;
+	const gdouble r = MAX (1.0 - part, choked);
+
+	/* the difference of two powers has no digits there */
+	if (part < 1e-5)
+		return sqrt (2.0 * rho * drop * (1.0 - 1.5 * part / gamma));
+	return sqrt (2.0 * gamma / (gamma - 1.0) * p * rho * (pow (r, 2.0 / gamma) - pow (r, (gamma + 1.0) / gamma)));
+}
+
 /* kg/s of liquid when the pressures at the ends are @drop apart, and its slope. */
 static gdouble
 liquid_law (const Stream   *s,
@@ -812,12 +840,11 @@ liquid_law (const Stream   *s,
 			a += pump / (s->rho * pipe->w.pump_flow * s->rho * pipe->w.pump_flow);
 		b = MAX (b, 2.0 * sqrt (a * SOFT));
 		c = drop + s->inertia / dt * s->had;
-		x = 2.0 * c / (b + sqrt (b * b + 4.0 * a * fabs (c)));
+		x = _lrg_bond_root (a, b, c, out_slope);
 		if (s->length <= 0.0 || fabs (x - guess) < 1e-7 * fabs (x) + 1e-15)
 			break;
 		guess = turn < 4 ? x : 0.5 * (x + guess);
 	}
-	*out_slope = 1.0 / (b + 2.0 * a * fabs (x));
 	if (x < s->low || x > s->high)
 	{
 		*out_slope = 0.0;
@@ -841,15 +868,7 @@ gas_flow (const Stream   *s,
 	if (p <= 0.0 || drop <= 0.0)
 		return 0.0;
 	if (s->length <= 0.0)
-	{
-		/* a nozzle: isentropic, no faster than sound */
-		const gdouble g = s->gamma;
-		const gdouble choked = pow (2.0 / (g + 1.0), g / (g - 1.0));
-		const gdouble r = MAX (1.0 - drop / p, choked);
-
-		return soft * s->area / sqrt (loss)
-		       * sqrt (2.0 * g / (g - 1.0) * p * s->rho * (pow (r, 2.0 / g) - pow (r, (g + 1.0) / g)));
-	}
+		return soft * s->area / sqrt (loss) * _lrg_bond_nozzle (p, s->rho, s->gamma, drop);
 	/* a pipe as warm as its surroundings:
 	 * p1^2 - p2^2 = G^2 p1 / rho1 (f L / D + K + 2 ln (p1 / p2)) */
 	flux = sqrt (2.0 * s->rho * drop / (loss + 0.02 * s->length / pipe->diameter));
@@ -897,8 +916,7 @@ gas_law (const Stream   *s,
 		const gdouble b = pipe->w.pump_pressure / (s->rho * pipe->w.pump_flow);
 		const gdouble c = drop + pipe->w.pump_pressure;
 
-		x = 2.0 * c / (b + sqrt (b * b + 4.0 * a * fabs (c)));
-		*out_slope = 1.0 / (b + 2.0 * a * fabs (x));
+		x = _lrg_bond_root (a, b, c, out_slope);
 	}
 	else
 	{
@@ -2876,6 +2894,19 @@ lrg_bond_get_load (LrgBond      *self,
 }
 
 void
+_lrg_bond_set_books (LrgBond       *self,
+                     gpointer       data,
+                     BondBooksFunc  func)
+{
+	if (self->books == NULL)
+		self->books = g_hash_table_new (NULL, NULL);
+	if (func != NULL)
+		g_hash_table_insert (self->books, data, func);
+	else
+		(void) g_hash_table_remove (self->books, data);
+}
+
+void
 lrg_bond_get_ledger (LrgBond       *self,
                      LrgBondLedger *out)
 {
@@ -2968,6 +2999,27 @@ lrg_bond_get_ledger (LrgBond       *self,
 		out->liquid_left[self->flow_liquid] += own;
 		out->energy += mass * _lrg_bond_enthalpy (self, (guint) self->flow_liquid, self->flow_temperature);
 		out->energy_left += (own - self->flow_strayed) * _lrg_bond_enthalpy (self, (guint) self->flow_liquid, self->flow_temperature);
+	}
+	if (self->books != NULL)
+	{
+		gpointer  data;
+		BondBooks books;
+
+		memset (&books, 0, sizeof books);
+		g_hash_table_iter_init (&iter, self->books);
+		while (g_hash_table_iter_next (&iter, &data, &value))
+			((BondBooksFunc) value) (&books, data);
+		/* it is the water of the floors, where there are any */
+		k = self->flow != NULL ? (guint) self->flow_liquid : 0u;
+		out->liquid[k] += books.water;
+		out->liquid_left[k] += books.water_left;
+		for (k = 0; k < BOND_N; k++)
+		{
+			out->gas[k] += books.gas[k];
+			out->gas_left[k] += books.gas_left[k];
+		}
+		out->energy += books.energy;
+		out->energy_left += books.energy_left;
 	}
 	if (self->gas != NULL)
 	{
@@ -3339,6 +3391,7 @@ lrg_bond_finalize (GObject *object)
 	g_array_unref (self->rooms);
 	g_array_unref (self->shown);
 	g_array_unref (self->bursts);
+	g_clear_pointer (&self->books, g_hash_table_unref);
 	g_array_unref (self->listed);
 	g_hash_table_unref (self->room_index);
 	g_hash_table_unref (self->ties);

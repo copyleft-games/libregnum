@@ -592,6 +592,60 @@ lrg_bond_release (LrgBond       *self,
 		_lrg_bond_give_gas (self, &end, gas, energy);
 }
 
+void
+_lrg_bond_pass_gas (LrgBond       *self,
+                    const gfloat  *point,
+                    const gdouble *mass,
+                    gdouble        temperature)
+{
+	gdouble comes[BOND_N] = { 0.0 };
+	gdouble goes[BOND_N] = { 0.0 };
+	gdouble with = 0.0;
+	gdouble without = 0.0;
+	gdouble kg = 0.0;
+	gdouble taken = 0.0;
+	BondEnd end;
+	guint   i;
+
+	_lrg_bond_find_end (self, 0, point, &end);
+	for (i = 0; i < BOND_N; i++)
+	{
+		comes[i] = MAX (mass[i], 0.0);
+		goes[i] = MIN (mass[i], 0.0);
+		kg += comes[i];
+		taken -= goes[i];
+	}
+	/* there is no gas to take under water, and no more than there is in a room */
+	if (point[1] < end.surface)
+		taken = 0.0;
+	else if (end.finite && taken > 0.3 * end.mix.total)
+	{
+		for (i = 0; i < BOND_N; i++)
+			goes[i] *= 0.3 * end.mix.total / taken;
+	}
+	for (i = 0; i < BOND_N; i++)
+	{
+		with += comes[i] * _lrg_air_species_enthalpy (i, temperature);
+		without += goes[i] * _lrg_air_species_enthalpy (i, end.mix.temperature);
+	}
+	if (taken > 0.0)
+	{
+		_lrg_bond_give_gas (self, &end, goes, without);
+		for (i = 0; i < BOND_N; i++)
+			self->gas_left[i] -= goes[i];
+		self->energy_left -= without;
+	}
+	if (kg <= 0.0)
+		return;
+	for (i = 0; i < BOND_N; i++)
+		self->gas_left[i] -= comes[i];
+	self->energy_left -= with;
+	if (point[1] < end.surface)
+		_lrg_bond_add_cloud (self, &end, comes, with, 0.0);
+	else
+		_lrg_bond_give_gas (self, &end, comes, with);
+}
+
 const gfloat *
 lrg_bond_get_bubbles (LrgBond *self,
                       guint   *out_n)

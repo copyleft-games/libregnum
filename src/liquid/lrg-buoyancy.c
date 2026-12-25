@@ -1045,6 +1045,28 @@ _lrg_buoyancy_set_inside_func (LrgBuoyancy           *self,
 	self->inside_data = data;
 }
 
+void
+_lrg_buoyancy_tell_room (LrgBuoyancy  *self,
+                         guint         id,
+                         const gfloat *at,
+                         gfloat        radius,
+                         gdouble       volume)
+{
+	LrgLiquidField *field = NULL;
+	LrgLiquidSample s;
+	Body           *body = get_body (self, id);
+
+	if (self->world == NULL || !(volume > 0.0) || (self->inside != NULL && self->inside (id, at, &s, self->inside_data)) ||
+	    !sample_fields (self, G_MAXUINT64, at, &s, &field))
+	{
+		leave_field (body, id);
+		body->wet = FALSE;
+		return;
+	}
+	_lrg_liquid_room_tell (&body->room, field, at, radius, NULL, volume);
+	body->wet = TRUE;
+}
+
 /* The body has left the liquid it was in. */
 static void
 body_dry (Body  *body,
