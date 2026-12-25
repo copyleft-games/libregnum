@@ -424,6 +424,99 @@ test_places (void)
 	}
 }
 
+/* The deepest pits, against depths that were measured in the sea and beside it. */
+static void
+test_pits (void)
+{
+	static const struct { const gchar *of; const gchar *where; gdouble days, deepest, allowed; const gchar *what, *source; } pits[] = {
+		{ "stainless-steel", "under-sea", 320.0, 0.56, 0.35, "Pits of stainless 304 after 320 days in the sea", "Nickel Institute 1259: 0.89 at most, 0.56 the mean" },
+		{ "aluminium", "sea", 7.0 * 365.25, 0.132, 0.06, "Pits of aluminium 6061 after 7 years by the sea", "Kure Beach and Corpus Christi, 5.2 mil" }
+	};
+	guint i;
+
+	for (i = 0; i < G_N_ELEMENTS (pits); i++)
+	{
+		g_autoptr(LrgAgeing)  plate = lrg_ageing_new_of (get (pits[i].of), 0.01, 1);
+		g_autoptr(LrgClimate) place = lrg_climate_new (pits[i].where);
+
+		lrg_ageing_set_climate (plate, place);
+		lrg_ageing_look (plate, pits[i].days * 86400.0);
+		physics_check ("ageing", pits[i].what, pits[i].source, "mm", pits[i].deepest, 1e3 * lrg_ageing_ask (plate, "pit-depth", 293.15, 0.0, 0.0), pits[i].allowed);
+	}
+}
+
+/* Wood and cloth where nobody looked: in the earth, under a roof, in the desert, in the sea
+ * and at the bottom of it. */
+static void
+test_places_of_rot (void)
+{
+	static const struct { const gchar *name; gdouble celsius, humidity, wetness, oxygen, immersion, salinity; } places[] = {
+		{ "in the earth", 12, 0.99, 0.6, 1.0, 0, 0 }, { "under a roof", 10, 0.80, NAN, 1.0, 0, 0 }, { "in the desert", 26, 0.20, NAN, 1.0, 0, 0 },
+		{ "in the Black Sea", 15.2, 1.0, 1.0, 1.0, 1, 0.018 }, { "in the Baltic", 9, 1.0, 1.0, 1.0, 1, 0.006 }, { "in the deep", 4, 1.0, 1.0, 0.02, 1, 0.035 }
+	};
+	static const gchar * const things[] = { "pine", "oak", "cotton" };
+	gdouble                    left[3][6];
+	guint                      i, k;
+
+	for (k = 0; k < 6; k++)
+	{
+		g_autoptr(LrgClimate) place = lrg_climate_new ("country");
+		LrgSurroundings       s;
+
+		lrg_surroundings_init (&s);
+		s.temperature = 273.15 + places[k].celsius;
+		s.humidity = places[k].humidity;
+		s.wetness = places[k].wetness;
+		s.oxygen = places[k].oxygen;
+		s.immersion = places[k].immersion;
+		s.salinity = places[k].salinity;
+		s.rain = 0.0;
+		lrg_climate_set_mean (place, &s, 0.0);
+		lrg_climate_set_temperature (place, s.temperature, k < 3 ? 7.0 : 0.0, 0.0);
+		for (i = 0; i < 3; i++)
+		{
+			g_autoptr(LrgAgeing) thing = lrg_ageing_new_of (get (things[i]), i == 2 ? 5e-4 : 0.1, 2);
+			const gdouble        was = lrg_ageing_ask (thing, "density", 293.15, 0.0, 0.0);
+
+			lrg_ageing_set_climate (thing, place);
+			lrg_ageing_look (thing, (k == 3 ? 7.0 / 12.0 : i == 2 && k == 0 ? 4.0 / 12.0 : 15.0) * LRG_YEAR);
+			left[i][k] = 100.0 * lrg_ageing_ask (thing, "density", 293.15, 0.0, 0.0) / was;
+		}
+		g_test_message ("%-16s pine %.0f %%, oak %.0f %%, cotton %.0f %% of the mass is left", places[k].name, left[0][k], left[1][k], left[2][k]);
+	}
+	physics_check ("ageing", "Pine after 7 months in the Black Sea, lost to shipworms", "Can and Sivrikaya 2020: more than half", "%", 53.0, 100.0 - left[0][3], 5.0);
+	/* four months began in January: at 5 degrees it hardly rots */
+	g_assert_cmpfloat (left[2][0], <, 90.0);
+	/* sapwood of pine is class 5 of EN 350, less than five years in the ground until a post
+	 * is useless, and oak class 2, 15 to 25 */
+	g_assert_cmpfloat (left[0][0], <, 60.0);
+	g_assert_cmpfloat (left[1][0], >, 70.0);
+	/* dry it keeps for centuries, and so do ships in the Baltic and in the deep */
+	for (k = 1; k < 3; k++)
+		for (i = 0; i < 3; i++)
+			g_assert_cmpfloat (left[i][k], >, 99.9);
+	for (k = 4; k < 6; k++)
+		for (i = 0; i < 2; i++)
+			g_assert_cmpfloat (left[i][k], >, 97.0);
+	/* cotton in warm earth, as it was buried in summer */
+	{
+		g_autoptr(LrgClimate) earth = lrg_climate_new ("country");
+		g_autoptr(LrgAgeing)  shirt = lrg_ageing_new_of (get ("cotton"), 5e-4, 2);
+		const gdouble         was = lrg_ageing_ask (shirt, "density", 293.15, 0.0, 0.0);
+		LrgSurroundings       s;
+
+		lrg_surroundings_init (&s);
+		s.humidity = 0.99;
+		s.wetness = 0.6;
+		lrg_climate_set_mean (earth, &s, 0.0);
+		lrg_climate_set_temperature (earth, 293.15, 0.0, 0.0);
+		lrg_ageing_set_climate (shirt, earth);
+		lrg_ageing_look (shirt, LRG_YEAR / 3.0);
+		physics_check ("ageing", "A cotton shirt four months in the earth has lost", "Sular and Devrim 2019: close to 90", "%", 90.0,
+		               100.0 * (1.0 - lrg_ageing_ask (shirt, "density", 293.15, 0.0, 0.0) / was), 5.0);
+	}
+}
+
 /* A painted plate with a scratch: rust is where the numbers say, no more. */
 static void
 test_map (void)
@@ -497,6 +590,8 @@ main (int   argc,
 	g_test_add_func ("/ageing-library/creep", test_creep);
 	g_test_add_func ("/ageing-library/creep-elsewhere", test_creep_elsewhere);
 	g_test_add_func ("/ageing-library/places", test_places);
+	g_test_add_func ("/ageing-library/pits", test_pits);
+	g_test_add_func ("/ageing-library/places-of-rot", test_places_of_rot);
 	g_test_add_func ("/ageing-library/map", test_map);
 	return g_test_run ();
 }

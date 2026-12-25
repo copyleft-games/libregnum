@@ -93,6 +93,7 @@
 #include "../depth/lrg-sea-column-component.h"
 #include "../depth/lrg-ship-component.h"
 #include "../substance/lrg-ageing-component.h"
+#include "../destruction/lrg-fire-component.h"
 #include "../substance/lrg-ageing-settings-private.h"
 #include "../ocean/lrg-ocean-component.h"
 #include "../ocean/lrg-swimmer-component.h"
@@ -618,6 +619,7 @@ static const LrgRegistryBuiltin builtin_catalog[] = {
     { "bond-source3d",             lrg_bond_source_component_get_type },
     { "sea-column3d",              lrg_sea_column_component_get_type },
     { "ageing3d",                  lrg_ageing_component_get_type },
+    { "fire3d",                    lrg_fire_component_get_type },
     { "ship3d",                    lrg_ship_component_get_type },
     { "hull3d",                    lrg_hull_component_get_type },
     { "hull-room3d",               lrg_hull_room_component_get_type },

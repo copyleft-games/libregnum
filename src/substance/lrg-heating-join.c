@@ -108,6 +108,8 @@ lrg_heating_join_air (LrgHeating *self,
 	species[LRG_AIR_CARBON_MONOXIDE] = now.carbon_monoxide - was->carbon_monoxide;
 	species[LRG_AIR_WATER_VAPOUR] = now.vapour - was->vapour + now.steam - was->steam;
 	species[LRG_AIR_SOOT] = now.soot - was->soot;
+	/* oxide of metal is white and burns no more: no soot */
+	species[LRG_AIR_TRACER] = now.oxide_smoke - was->oxide_smoke;
 	for (k = 0; k < LRG_AIR_N_SPECIES; k++)
 		species[k] = area * (species[k] + smoke[k] * (now.smoke - was->smoke));
 	/* the heat of the flames, and what went off with gas and steam, less what went from

@@ -605,6 +605,7 @@ static const struct
 	} },
 	{ "years", {
 		{ "rot-delay", "s", 0, 1e12, 0, 1e10, NAN, NULL, "damp and warm for so long before rot shows", NULL },
+		{ "borer-rate", "1/s", 0, 1, 0, 1e-6, NAN, NULL, "share of it that shipworms eat in the warm sea", NULL },
 		{ "sun-dose", "J/m2", 1, 1e15, 1e7, 1e12, NAN, NULL, "sunlight until it stretches half as far", NULL },
 		{ "sun-energy", "J/mol", 0, 1e7, 0, 3e5, NAN, NULL, "Arrhenius' energy of that", NULL },
 		{ "ageing-life", "s", 1, 1e15, 1e6, 1e12, NAN, NULL, "at 23 C in the air until it stretches half as far", "shelf-life" },

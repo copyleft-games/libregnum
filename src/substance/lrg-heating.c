@@ -36,6 +36,7 @@
 #define COAL_HEAT    (32.8e6)         /* J/kg, of carbon */
 #define COAL_AIR     (2.667)          /* kg of oxygen for a kg of it */
 #define AIR_OXYGEN   (0.233)          /* kg/kg */
+#define FLARE_DRAWS  (25.0)           /* W/(m2 K): so hot a flame draws its own air; a guess */
 
 typedef struct
 {
@@ -1189,7 +1190,7 @@ flare (LrgHeating   *self,
 		                   self->skin[k] >= self->flares - (self->flaming[k] ? 80.0 : 0.0);
 		if (!self->flaming[k])
 			continue;
-		brings = MAX (f->transfer, 5.0) / GAS_WARMTH * log1p (AIR_OXYGEN * MIN (f->oxygen, 4.0) / wants);
+		brings = MAX (f->transfer, FLARE_DRAWS) / GAS_WARMTH * log1p (AIR_OXYGEN * MIN (f->oxygen, 4.0) / wants);
 		brings += self->boiled[k] * 0.8881 / wants;
 		left = brings * area * dt;
 		for (i = 0; i < self->n && left > 0.0; i++)
@@ -1626,6 +1627,38 @@ outermost (LrgHeating *self,
 	return c->temperature;
 }
 
+/* Heat goes from one thing to another over @conducts W/K for @dt: @area of a face of
+ * @self is as much as is there for each square metre that it is reckoned for, and so of
+ * @other.  Returns the J that went to @self. */
+gdouble
+_lrg_heating_exchange (LrgHeating *self,
+                       guint       face,
+                       gdouble     area,
+                       LrgHeating *other,
+                       guint       other_face,
+                       gdouble     other_area,
+                       gdouble     conducts,
+                       gdouble     dt)
+{
+	gdouble own, its, half[2], holds[2], both, over;
+
+	attend (self);
+	attend (other);
+	if (!(self->set[SET_HEAT] > 0.0) || !(other->set[SET_HEAT] > 0.0))
+		return 0.0;
+	if (!(dt > 0.0) || !isfinite (dt) || !(conducts > 0.0) || !(area > 0.0) || !(other_area > 0.0) || self == other || self->n == 0 || other->n == 0 ||
+	    face >= n_faces (self) || other_face >= n_faces (other))
+		return 0.0;
+	/* two layers that come to one temperature: they cannot pass each other */
+	own = outermost (self, face, dt, &half[0], &holds[0]);
+	its = outermost (other, other_face, dt, &half[1], &holds[1]);
+	both = 1.0 / (holds[0] * area) + 1.0 / (holds[1] * other_area);
+	over = (its - own) / both * -expm1 (-dt * both / (1.0 / conducts + half[0] / area + half[1] / other_area));
+	self->pending[face] += over / area;
+	other->pending[other_face] -= over / other_area;
+	return over;
+}
+
 gdouble
 lrg_heating_touch (LrgHeating *self,
                    guint       face,
@@ -1634,25 +1667,162 @@ lrg_heating_touch (LrgHeating *self,
                    gdouble     touch,
                    gdouble     dt)
 {
-	gdouble own, its, half[2], holds[2], both, over;
-
 	g_return_val_if_fail (LRG_IS_HEATING (self) && LRG_IS_HEATING (other), 0.0);
-	touch = ageing_within (touch, 0.0, 1e12);
+	return _lrg_heating_exchange (self, face, 1.0, other, other_face, 1.0, ageing_within (touch, 0.0, 1e12), dt);
+}
+
+/* For as long as @self is there. */
+LrgHeating *
+_lrg_heating_new_like (LrgHeating *self)
+{
+	LrgHeating *like = lrg_heating_new (self->ask, self->substance, NULL, self->shape, self->thickness, 0.0, ROOM, self->n_begun);
+
+	lrg_heating_set_settings (like, self->settings);
+	return like;
+}
+
+/* The flames of @self shine at @other: @joules that the air of its room does not get. */
+void
+_lrg_heating_shine_at (LrgHeating *self,
+                       gdouble     area,
+                       LrgHeating *other,
+                       guint       other_face,
+                       gdouble     other_area,
+                       gdouble     joules)
+{
+	if (!(area > 0.0) || !(other_area > 0.0) || !(joules > 0.0) || !isfinite (joules) || other_face >= n_faces (other) || other->n == 0)
+		return;
+	other->pending[other_face] += joules / other_area;
+	self->given.heat_flame += joules / area;
+}
+
+/* As many layers as in the beginning, each as thick as the others, with what was there. */
+static void
+layer_anew (LrgHeating *self)
+{
+	g_autofree Cell *now = g_new0 (Cell, self->n_begun);
+	gdouble          all = 0.0;
+	gdouble          each, full = 0.0;
+	guint            i;
+	guint            j = 0;
+
+	for (i = 0; i < self->n; i++)
+		all += volume (self, &self->cells[i]);
+	each = all / self->n_begun;
+	if (!(each > 0.0))
+		return;
+	for (i = 0; i < self->n; i++)
+	{
+		const Cell   *from = &self->cells[i];
+		const gdouble has = volume (self, from);
+		gdouble       left = has;
+
+		while (left > 0.0)
+		{
+			const gboolean last = j + 1 == self->n_begun;
+			const gdouble  takes = last ? left : MIN (left, each - full);
+			const gdouble  share = takes / has;
+			Cell          *to = &now[j];
+
+			to->heat += from->heat * share;
+			to->dry += from->dry * share;
+			to->coal += from->coal * share;
+			to->ash += from->ash * share;
+			to->water += from->water * share;
+			to->temperature = from->temperature;
+			left -= takes;
+			full += takes;
+			if (!last && full >= each * (1.0 - 1e-12))
+			{
+				j++;
+				full = 0.0;
+			}
+			if (left <= 1e-12 * has)
+				break;
+		}
+	}
+	self->n = 0;
+	for (i = 0; i < self->n_begun; i++)
+		if (now[i].dry + now[i].coal > 0.0)
+		{
+			now[i].temperature = state (self, &now[i], now[i].heat, now[i].temperature, NULL, NULL, NULL);
+			self->cells[self->n++] = now[i];
+		}
+}
+
+void
+lrg_heating_add (LrgHeating *self,
+                 guint       face,
+                 gdouble     mass,
+                 gdouble     temperature)
+{
+	Cell    more = { 0 };
+	Cell   *to;
+	gdouble all = 0.0;
+	guint   i;
+
+	g_return_if_fail (LRG_IS_HEATING (self));
+	mass = ageing_within (mass, 0.0, 1e9);
+	if (!(mass > 0.0) || self->shape != LRG_HEAT_PLATE || face > 1)
+		return;
 	attend (self);
-	attend (other);
-	if (!(self->set[SET_HEAT] > 0.0) || !(other->set[SET_HEAT] > 0.0))
-		return 0.0;
-	if (!(dt > 0.0) || !isfinite (dt) || touch <= 0.0 || self == other || self->n == 0 || other->n == 0 || face >= n_faces (self) ||
-	    other_face >= n_faces (other))
-		return 0.0;
-	/* two layers that come to one temperature: they cannot pass each other */
-	own = outermost (self, face, dt, &half[0], &holds[0]);
-	its = outermost (other, other_face, dt, &half[1], &holds[1]);
-	both = 1.0 / holds[0] + 1.0 / holds[1];
-	over = (its - own) / both * -expm1 (-dt * both / (1.0 / touch + half[0] + half[1]));
-	self->pending[face] += over;
-	other->pending[other_face] -= over;
-	return over;
+	temperature = ageing_within (ageing_or (temperature, ROOM), 1.0, 5000.0);
+	self->thickness = MIN (self->thickness + mass / self->density, 1e3);
+	more.dry = mass;
+	more.temperature = temperature;
+	more.heat = mass * look_up (self->warmth, temperature, NULL) + (temperature >= self->melts ? mass * self->melting_heat : 0.0);
+	if (self->n == 0)
+	{
+		self->cells[0] = more;
+		self->n = 1;
+		self->skin[0] = self->skin[1] = temperature;
+		layer_anew (self);
+		return;
+	}
+	to = &self->cells[face == 0 ? 0 : self->n - 1];
+	to->heat += more.heat;
+	to->dry += more.dry;
+	to->temperature = state (self, to, to->heat, to->temperature, NULL, NULL, NULL);
+	for (i = 0; i < self->n; i++)
+		all += volume (self, &self->cells[i]);
+	if (volume (self, to) > 2.5 * all / self->n || self->n < self->n_begun / 2)
+		layer_anew (self);
+}
+
+/* It covers @by times as much ground, and is as much thinner.  What it is told by the square
+ * metre goes along, so that the area by that stays what it was. */
+void
+_lrg_heating_spread (LrgHeating *self,
+                     gdouble     by)
+{
+	gdouble *book = (gdouble *) &self->books;
+	gdouble *given = (gdouble *) &self->given;
+	guint    i;
+
+	if (!(by > 0.0) || !isfinite (by) || self->shape != LRG_HEAT_PLATE)
+		return;
+	for (i = 0; i < self->n; i++)
+	{
+		self->cells[i].heat /= by;
+		self->cells[i].dry /= by;
+		self->cells[i].coal /= by;
+		self->cells[i].ash /= by;
+		self->cells[i].water /= by;
+	}
+	for (i = 0; i < sizeof self->books / sizeof (gdouble); i++)
+	{
+		book[i] /= by;
+		given[i] /= by;
+	}
+	for (i = 0; i < 2; i++)
+	{
+		self->pending[i] /= by;
+		self->gone[i] /= by;
+		self->ready[i] /= by;
+		self->film[i] /= by;
+		self->film_heat[i] /= by;
+	}
+	self->thickness /= by;
 }
 
 /* ==========================================================================

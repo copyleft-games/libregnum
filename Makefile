@@ -160,6 +160,7 @@ PUBLIC_HEADERS := \
 	src/destruction/lrg-debris-manager.h \
 	src/destruction/lrg-fire-profile.h \
 	src/destruction/lrg-fire-system.h \
+	src/destruction/lrg-fire-component.h \
 	src/destruction/lrg-destruction-world.h \
 	src/destruction/lrg-destruction-effects.h \
 	src/destruction/lrg-stress-solver.h \
@@ -667,6 +668,7 @@ PUBLIC_HEADERS := \
 	src/substance/lrg-climate.h \
 	src/substance/lrg-ageing-settings.h \
 	src/substance/lrg-ageing-component.h \
+	src/substance/lrg-melt-pool.h \
 	src/substance/lrg-ageing-law.h \
 	src/substance/lrg-ageing.h \
 	src/substance/lrg-heating.h \
@@ -1283,6 +1285,7 @@ SOURCES := \
 	src/destruction/lrg-debris-manager.c \
 	src/destruction/lrg-fire-profile.c \
 	src/destruction/lrg-fire-system.c \
+	src/destruction/lrg-fire-component.c \
 	src/destruction/lrg-destruction-world.c \
 	src/destruction/lrg-destruction-effects.c \
 	src/destruction/lrg-stress-solver.c \
@@ -1842,6 +1845,8 @@ SOURCES := \
 	src/substance/lrg-climate.c \
 	src/substance/lrg-ageing-settings.c \
 	src/substance/lrg-ageing-component.c \
+	src/substance/lrg-melt-pool.c \
+	src/substance/lrg-ageing-level.c \
 	src/substance/lrg-ageing-law.c \
 	src/substance/lrg-ageing-laws.c \
 	src/substance/lrg-ageing.c \

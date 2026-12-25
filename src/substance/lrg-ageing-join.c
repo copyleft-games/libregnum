@@ -88,6 +88,15 @@ lrg_heating_new_of (LrgSubstance *substance,
 	                        temperature, 0);
 }
 
+LrgHeating *
+_lrg_heating_new_molten (gpointer substance,
+                         gdouble  thickness,
+                         gdouble  temperature,
+                         guint    cells)
+{
+	return lrg_heating_new (ask_dry, g_object_ref (substance), g_object_unref, LRG_HEAT_PLATE, thickness, 0.0, temperature, cells);
+}
+
 /* the channel @name goes from its mean to @value, its spots as they are */
 static void
 tell (LrgCondition      *condition,

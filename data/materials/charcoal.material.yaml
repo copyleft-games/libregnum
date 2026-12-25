@@ -24,6 +24,7 @@ break-pattern: voronoi
 chunk-size: 0.05 m
 dust-color: "#1a1a1a"
 bound-water: 0.05
+borer-rate: 0 1/year
 color: "#1e1d1c"
 sources:
   Moutinho et al. 2017, Ciencia Florestal 27(3) table 2, eucalyptus, 300 to 480: density
@@ -39,3 +40,4 @@ sources:
   guess: tensile-strength, strain-at-break, toughness, hardness, grain-ratio, grain-stiffness, ash-share, swelling, break-pattern, chunk-size, dust-color, color
   "guess: 75 to 85 % of good charcoal is fixed carbon, the rest goes off as gas": char-share
   "guess: 3 to 8 % in a room": bound-water
+  "guess: nothing to eat in it": borer-rate

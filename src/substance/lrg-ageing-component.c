@@ -3,51 +3,32 @@
  * Copyright 2026 Zach Podbielniak
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
- *
- * LrgAgeingComponent: made when something is switched on, and not before.
  */
 
 #include "config.h"
 
 #include <math.h>
+#include <string.h>
 
-#include "../air/lrg-air-flow-component.h"
+#include "lrg-ageing-component-private.h"
+#include "lrg-ageing-join.h"
+#include "lrg-ageing-private.h"
+#include "lrg-heating-join.h"
+#include "lrg-substance-library.h"
+#include "../air/lrg-air-component-private.h"
+#include "../air/lrg-air-flow-component-private.h"
 #include "../air/lrg-air-gas-private.h"
 #include "../graphics/lrg-material.h"
+#include "../save/lrg-save-context.h"
+#include "../save/lrg-saveable.h"
 #include "../world3d/components/lrg-mesh-renderer-component.h"
 #include "../world3d/lrg-entity3d.h"
 #include "../world3d/lrg-world3d.h"
-#include "lrg-ageing-component.h"
-#include "lrg-ageing-join.h"
-#include "lrg-ageing-settings-private.h"
-#include "lrg-heating-join.h"
-#include "lrg-substance-library.h"
 
-struct _LrgAgeingComponent
-{
-	LrgComponent       parent_instance;
+static void lrg_ageing_component_saveable_init (LrgSaveableInterface *iface);
 
-	LrgAgeingSettings *settings;     /* of its entity */
-
-	gchar       *material;
-	gchar       *climate;
-	gchar       *coat;
-	gdouble      thickness;
-	gdouble      coat_thickness;
-	gdouble      area;
-	gdouble      years;            /* at the start */
-	gdouble      pace;             /* years by second */
-	guint        faces;
-	gboolean     tints;
-
-	gdouble      time;             /* years now; NaN until it starts */
-	LrgAgeing   *ageing;
-	LrgHeating  *heating;
-	LrgMaterial *before;           /* what was drawn with before it was tinted */
-	LrgMaterial *tinted;
-};
-
-G_DEFINE_FINAL_TYPE (LrgAgeingComponent, lrg_ageing_component, LRG_TYPE_COMPONENT)
+G_DEFINE_FINAL_TYPE_WITH_CODE (LrgAgeingComponent, lrg_ageing_component, LRG_TYPE_COMPONENT,
+                               G_IMPLEMENT_INTERFACE (LRG_TYPE_SAVEABLE, lrg_ageing_component_saveable_init))
 
 enum
 {
@@ -61,7 +42,8 @@ enum
 	PROP_YEARS_PER_SECOND,
 	PROP_COAT,
 	PROP_COAT_THICKNESS,
-	PROP_TINTS
+	PROP_TINTS,
+	PROP_FALL
 };
 
 static LrgSubstance *
@@ -93,6 +75,7 @@ static void
 forget (LrgAgeingComponent *self)
 {
 	untint (self);
+	_lrg_ageing_level_leave (self);
 	g_clear_object (&self->ageing);
 	g_clear_object (&self->heating);
 	g_clear_object (&self->settings);
@@ -150,6 +133,7 @@ make (LrgAgeingComponent *self)
 	if (!(on[SET_HEAT] > 0.0) && self->heating != NULL)
 	{
 		untint (self);
+		_lrg_ageing_level_leave (self);
 		g_clear_object (&self->heating);
 	}
 	if (!ages)
@@ -182,6 +166,7 @@ make (LrgAgeingComponent *self)
 	{
 		self->heating = lrg_heating_new_of (stuff, LRG_HEAT_PLATE, self->ageing != NULL ? lrg_ageing_get_thickness (self->ageing) : self->thickness, 0.0, 293.15);
 		lrg_heating_set_settings (self->heating, settings);
+		self->cold_moment = NAN;
 	}
 }
 
@@ -214,17 +199,18 @@ lrg_ageing_component_fixed_update (LrgComponent *component,
 	/* a day is soon enough for rust */
 	if (self->ageing != NULL && self->time * LRG_YEAR - lrg_ageing_get_time (self->ageing) >= 86400.0)
 	{
-		lrg_ageing_look (self->ageing, self->time * LRG_YEAR);
+		_lrg_ageing_level_look (self, self->time * LRG_YEAR);
 		tint (self);
 	}
 	if (self->heating != NULL)
 	{
 		LrgWorld3D          *world = lrg_component_get_world3d (component);
-		LrgAirFlowComponent *air = world != NULL ? lrg_air_flow_component_find (world) : NULL;
+		LrgAirFlowComponent *air = world != NULL ? _lrg_air_flow_component_seek (&self->air, &self->air_wait, world) : NULL;
 		LrgAirFlow          *flow = air != NULL ? lrg_air_flow_component_get_flow (air) : NULL;
 		LrgAirGas           *gas = flow != NULL ? lrg_air_flow_get_gas (flow) : NULL;
+		guint                room = 0;
+		gboolean             roomy = FALSE;
 
-		lrg_heating_advance (self->heating, step);
 		if (gas != NULL)
 		{
 			g_autoptr(LrgAirSnapshot) snap = _lrg_air_gas_ref_snapshot (gas);
@@ -232,10 +218,19 @@ lrg_ageing_component_fixed_update (LrgComponent *component,
 
 			lrg_entity3d_get_world_position (lrg_component_get_entity (component), at);
 			if (snap != NULL)
-				(void) lrg_heating_join_air (self->heating, gas, lrg_air_snapshot_get_room_at (snap, at), self->area);
+			{
+				room = lrg_air_snapshot_get_room_at (snap, at);
+				roomy = TRUE;
+			}
 		}
+		_lrg_ageing_level_before (self, world, step);
+		lrg_heating_advance (self->heating, step);
+		if (roomy)
+			(void) lrg_heating_join_air (self->heating, gas, room, _lrg_ageing_level_get_area (self));
+		_lrg_ageing_level_after (self, world, roomy ? gas : NULL, room, step);
 		tint (self);
 	}
+	_lrg_ageing_level_weigh (self);
 }
 
 /* another entity may have other parts on */
@@ -251,6 +246,7 @@ lrg_ageing_component_world_exited (LrgComponent *component,
                                    LrgWorld3D   *world)
 {
 	untint (LRG_AGEING_COMPONENT (component));
+	_lrg_ageing_level_leave (LRG_AGEING_COMPONENT (component));
 }
 
 static void
@@ -268,6 +264,9 @@ lrg_ageing_component_finalize (GObject *object)
 	g_free (self->material);
 	g_free (self->climate);
 	g_free (self->coat);
+	g_free (self->save_id);
+	g_weak_ref_clear (&self->air);
+	g_weak_ref_clear (&self->liquid);
 	G_OBJECT_CLASS (lrg_ageing_component_parent_class)->finalize (object);
 }
 
@@ -291,6 +290,7 @@ lrg_ageing_component_get_property (GObject    *object,
 	case PROP_COAT:             g_value_set_string (value, self->coat); break;
 	case PROP_COAT_THICKNESS:   g_value_set_double (value, self->coat_thickness); break;
 	case PROP_TINTS:            g_value_set_boolean (value, self->tints); break;
+	case PROP_FALL:             g_value_set_double (value, self->fall); break;
 	default: G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
 }
@@ -308,6 +308,7 @@ lrg_ageing_component_set_property (GObject      *object,
 	case PROP_YEARS_PER_SECOND: self->pace = g_value_get_double (value); return;
 	case PROP_TINTS:            self->tints = g_value_get_boolean (value); return;
 	case PROP_AREA:             self->area = g_value_get_double (value); return;
+	case PROP_FALL:             self->fall = g_value_get_double (value); return;
 	case PROP_MATERIAL:         g_free (self->material); self->material = g_value_dup_string (value); break;
 	case PROP_THICKNESS:        self->thickness = g_value_get_double (value); break;
 	case PROP_FACES:            self->faces = g_value_get_uint (value); break;
@@ -363,11 +364,12 @@ lrg_ageing_component_class_init (LrgAgeingComponentClass *klass)
 	/**
 	 * LrgAgeingComponent:area:
 	 *
-	 * Square metres that give their smoke and heat to the air.
+	 * Square metres that give their smoke and heat to the air and to what is near; 0 for
+	 * the largest side of what is drawn or stands there, a square metre without that.
 	 *
 	 * Since: 0.36
 	 */
-	g_object_class_install_property (object_class, PROP_AREA, g_param_spec_double ("area", NULL, "Square metres", 0.0, 1e6, 1.0, flags));
+	g_object_class_install_property (object_class, PROP_AREA, g_param_spec_double ("area", NULL, "Square metres", 0.0, 1e6, 0.0, flags));
 	/**
 	 * LrgAgeingComponent:climate:
 	 *
@@ -416,6 +418,15 @@ lrg_ageing_component_class_init (LrgAgeingComponentClass *klass)
 	 * Since: 0.36
 	 */
 	g_object_class_install_property (object_class, PROP_TINTS, g_param_spec_boolean ("tints", NULL, "Colours what is drawn", FALSE, flags));
+	/**
+	 * LrgAgeingComponent:fall:
+	 *
+	 * How far what melts has to run until it is off it, metres: half the width of a board
+	 * that lies, the height of a sheet that stands.  0: it stays, as in a pan.
+	 *
+	 * Since: 0.36
+	 */
+	g_object_class_install_property (object_class, PROP_FALL, g_param_spec_double ("fall", NULL, "Metres until melt runs off", 0.0, 1000.0, 0.0, flags));
 }
 
 static void
@@ -425,10 +436,108 @@ lrg_ageing_component_init (LrgAgeingComponent *self)
 	self->climate = g_strdup ("country");
 	self->thickness = 0.005;
 	self->coat_thickness = 1.6e-4;
-	self->area = 1.0;
 	self->faces = 2;
 	self->pace = 1.0 / LRG_YEAR;
 	self->time = NAN;
+	self->cold_moment = NAN;
+	g_weak_ref_init (&self->air, NULL);
+	g_weak_ref_init (&self->liquid, NULL);
+}
+
+/* ==========================================================================
+ * Saving
+ * ========================================================================== */
+
+static const gchar *
+lrg_ageing_component_get_save_id (LrgSaveable *saveable)
+{
+	LrgAgeingComponent *self = LRG_AGEING_COMPONENT (saveable);
+	LrgEntity3D        *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+
+	if (entity == NULL)
+		return "ageing";
+	g_free (self->save_id);
+	self->save_id = g_strconcat ("ageing-", lrg_entity3d_ensure_guid (entity), NULL);
+	return self->save_id;
+}
+
+static gboolean
+lrg_ageing_component_save (LrgSaveable     *saveable,
+                           LrgSaveContext  *context,
+                           GError         **error)
+{
+	LrgAgeingComponent *self = LRG_AGEING_COMPONENT (saveable);
+	gchar               number[G_ASCII_DTOSTR_BUF_SIZE];
+
+	(void) error;
+	/* what is off has nothing to tell */
+	if (self->ageing == NULL && self->heating == NULL)
+		return TRUE;
+	lrg_save_context_write_string (context, "time", g_ascii_dtostr (number, sizeof number, self->time));
+	if (self->ageing != NULL)
+	{
+		g_autofree gchar *text = lrg_ageing_save (self->ageing);
+
+		lrg_save_context_write_string (context, "ageing", text);
+	}
+	if (self->heating != NULL)
+	{
+		g_autofree gchar *text = lrg_heating_save (self->heating);
+
+		lrg_save_context_write_string (context, "heating", text);
+		/* what of it the thing that ages knows already */
+		lrg_save_context_write_string (context, "fire-took", g_ascii_dtostr (number, sizeof number, self->fire_took));
+	}
+	if (self->pool != NULL)
+	{
+		g_autofree gchar *text = lrg_melt_pool_save (self->pool);
+
+		lrg_save_context_write_string (context, "pool", text);
+	}
+	return TRUE;
+}
+
+static gboolean
+lrg_ageing_component_load (LrgSaveable     *saveable,
+                           LrgSaveContext  *context,
+                           GError         **error)
+{
+	LrgAgeingComponent *self = LRG_AGEING_COMPONENT (saveable);
+	const gchar        *time = lrg_save_context_read_string (context, "time", NULL);
+	const gchar        *ageing = lrg_save_context_read_string (context, "ageing", NULL);
+	const gchar        *heating = lrg_save_context_read_string (context, "heating", NULL);
+	const gchar        *pool = lrg_save_context_read_string (context, "pool", NULL);
+	const gchar        *took = lrg_save_context_read_string (context, "fire-took", NULL);
+
+	(void) error;
+	/* as it was made, then what it has been through */
+	forget (self);
+	self->time = NAN;
+	if (time == NULL)
+		return TRUE;
+	make (self);
+	self->time = ageing_within (g_ascii_strtod (time, NULL), 0.0, 1e9);
+	if (self->ageing != NULL && ageing != NULL && !lrg_ageing_load (self->ageing, ageing))
+		g_warning ("ageing3d: what was saved is of another thing");
+	if (self->heating != NULL && heating != NULL)
+	{
+		/* its layers are as many as the thickness it had when it was made */
+		if (!lrg_heating_load (self->heating, heating))
+			g_warning ("ageing3d: what was saved of its heat is of another thing");
+	}
+	if (took != NULL)
+		self->fire_took = self->told[1] = ageing_within (g_ascii_strtod (took, NULL), 0.0, 1e3);
+	_lrg_ageing_level_load_pool (self, pool);
+	tint (self);
+	return TRUE;
+}
+
+static void
+lrg_ageing_component_saveable_init (LrgSaveableInterface *iface)
+{
+	iface->get_save_id = lrg_ageing_component_get_save_id;
+	iface->save = lrg_ageing_component_save;
+	iface->load = lrg_ageing_component_load;
 }
 
 LrgAgeingComponent *

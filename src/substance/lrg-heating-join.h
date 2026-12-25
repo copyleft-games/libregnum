@@ -61,7 +61,7 @@ gdouble lrg_heating_join_fire (LrgHeating    *self,
  * thing took; and the thing has the air of the room at its faces.  The room gains to
  * the gram what the thing lost.  Tar and gas that did not burn are entered as soot,
  * methane, carbon monoxide and dioxide and water, by the elements in them, and can burn
- * there.  What shines on the thing or is shone away by it is not the heat of the air:
+ * there.  The white smoke of a metal is %LRG_AIR_TRACER.  What shines on the thing or is shone away by it is not the heat of the air:
  * it is in #LrgHeatBooks.heat_shone.
  *
  * Returns: how much of the oxygen it took was there, 0 to 1

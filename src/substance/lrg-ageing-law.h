@@ -67,8 +67,10 @@
  *   pitting-rate            m/s    depth of the deepest pit after a year in the warm sea, by
  *                                  that year (law "pitting")
  *   pitting-point           K      colder than this it has none
+ *   pitting-air-share       1      how much of that there is in salty air.  Not known: 0.5
  *
  * Years (each has the law of its name or stands beside it)
+ *   borer-rate              1/s    share of wood that shipworms eat in the warm sea (law "borers")
  *   rot-rate                1/s    share of its mass lost by a post in the earth, some 20 C and
  *                                  wet through (setting "rot-reference")
  *   rot-delay               s      so long in these conditions before it shows

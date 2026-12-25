@@ -21,6 +21,7 @@
 #include <math.h>
 #include <string.h>
 
+#include "lrg-ageing-component-private.h"
 #include "lrg-shelf-component.h"
 #include "lrg-substance-parts.h"
 #include "lrg-weight-component-private.h"
@@ -735,6 +736,9 @@ lrg_shelf_component_fixed_update (LrgComponent *component,
 	gdouble                charred;
 	gdouble                wetness;
 	gdouble                temperature;
+	gdouble                left_stiff;
+	gdouble                left_moment;
+	gboolean               weaker;
 	guint                  id;
 	guint                  i;
 
@@ -765,8 +769,29 @@ lrg_shelf_component_fixed_update (LrgComponent *component,
 	}
 	length = 2.0 * self->half[self->along];
 	g_object_get (weight, "lost", &lost, "charred", &charred, "wetness", &wetness, "temperature", &temperature, NULL);
+	/* an ageing3d beside it knows better than a thickness that is gone all round: how rotten
+	 * it is, how warm in each layer, how far charred */
+	weaker = _lrg_ageing_level_get_left (entity, &left_stiff, &left_moment);
+	if (weaker)
+	{
+		lost = charred = 0.0;
+		temperature = 293.15;
+	}
 	stiff = stiffness_of (layers, 2.0 * self->half[self->across], 2.0 * self->half[self->up], lost + charred, wetness, temperature, &frailty) /
 	        MAX (self->bend_scale, 1e-6);
+	if (weaker && stiff > 0.0)
+	{
+		if (!(left_moment > 1e-6) || !(left_stiff > 1e-6))
+		{
+			/* nothing holds it together any more */
+			if (self->breaks)
+				(void) lrg_shelf_component_break (self, 0.5);
+			return;
+		}
+		/* stress by moment is @frailty by @stiff, and it bears so much less */
+		stiff *= left_stiff;
+		frailty *= left_stiff / left_moment;
+	}
 	if (!(stiff > 0.0) || !isfinite (stiff))
 		return;
 

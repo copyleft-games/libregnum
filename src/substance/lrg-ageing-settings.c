@@ -38,6 +38,7 @@ static const struct
 	{ "decay", "frost", "1", 1.0, "frost flakes stone and concrete that is full of water" },
 	{ "decay", "carbonation", "1", 1.0, "air takes from concrete what keeps steel in it from rusting" },
 	{ "decay", "salting", "1", 1.0, "salt goes into concrete and lets that steel rust" },
+	{ "decay", "borers", "1", 1.0, "shipworms eat wood in the warm sea" },
 	{ "decay", "rubbing", "1", 1.0, "what rubs on a thing wears it (lrg_ageing_rub())" },
 	{ "decay", "coats", "1", 1.0, "paint, zinc and grease keep off what is under them; not a speed: on or off" },
 	{ "decay", "creep", "1", 1.0, "rust goes under paint from a scratch" },
@@ -53,6 +54,13 @@ static const struct
 	{ "heat", "heat-to-air", "1", 1.0, "lrg_heating_join_air(): the air of a room gets heat, smoke and gas and gives oxygen; on or off" },
 	{ "heat", "heat-to-liquid", "1", 1.0, "lrg_heating_pour(): what melts becomes a liquid that runs; on or off" },
 	{ "decay", "to-condition", "1", 1.0, "an LrgCondition is told what became of its thing; on or off" },
+	{ "decay", "weakens", "1", 0.0, "a shelf3d beside an ageing3d bears and bends by what years have left of it, a weight3d weighs that; off until it is said; the power by which it does" },
+	{ "decay", "own-condition", "1", 0.0, "an ageing3d goes by how wet and warm the condition3d beside it is, and that rusts as fast as it; on or off, off until it is said" },
+	{ "heat", "heat-weakens", "1", 0.0, "the same by what heat has left: hot steel gives, a charred beam breaks; off until it is said" },
+	{ "heat", "fires", "1", 0.0, "the fire of a level (fire3d) heats an ageing3d, and that lights it; on or off, off until it is said" },
+	{ "heat", "neighbours", "1", 0.0, "ageing3d that touch or stand close warm each other; how much, off until it is said" },
+	{ "heat", "melt-runs", "1", 0.0, "what melts off an ageing3d runs into the liquid-particles3d below it; on or off, off until it is said" },
+	{ "heat", "pools", "1", 0.0, "what melts off lies below in a pool that burns on or sets, where no liquid takes it; on or off, off until it is said" },
 	{ "decay", "water-warm", "1/K", 0.0231, "rust under water by each degree: doubles in 30 (Uhlig)" },
 	{ "decay", "water-splash", "1", 4.2, "so much more rust where it is wet and dry by turns" },
 	{ "decay", "water-flow", "1", 0.7, "more rust in moving water, by the root of its speed" },
@@ -88,6 +96,9 @@ static const struct
 	{ "heat", "glow-energy", "K", 15000.0, "and the energy in that, by the gas constant" },
 	{ "heat", "melt-film", "m", 4e-05, "melt that stays on a face" },
 	{ "heat", "fire-transfer", "W/(m2 K)", 25.0, "between a thing and the gas of a fire (EN 1991-1-2)" },
+	{ "heat", "touching", "W/(m2 K)", 300.0, "between two neighbours that touch: 200 to 5000 for metal on metal, less for what is rough" },
+	{ "heat", "reach", "m", 1.0, "how far neighbours shine at each other" },
+	{ "heat", "flame-share", "1", 0.3, "share of the heat of flames that shines away (SFPE handbook: 0.2 to 0.4)" },
 	{ "heat", "flame-hot", "K", 1100.0, "flames of a thing that light a fire system" }
 };
 

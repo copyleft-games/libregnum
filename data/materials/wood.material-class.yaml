@@ -52,6 +52,7 @@ chunk-size: 0.15 m
 sound-family: wood
 bound-water: 0.12
 rot-delay: 325 day
+borer-rate: 1.3 1/year
 soot-share: 0.015
 fade-dose: 5 GJ/m2
 faded-color: "#8c8c87"

@@ -599,6 +599,7 @@
 #include "destruction/lrg-destruction-world.h"
 #include "destruction/lrg-fire-profile.h"
 #include "destruction/lrg-fire-system.h"
+#include "destruction/lrg-fire-component.h"
 #include "mmo/lrg-mmo-destruction-replicator.h"
 #include "mmo/lrg-mmo-destruction-replica.h"
 #include "destruction/lrg-destruction-effects.h"
@@ -720,6 +721,7 @@
 #include "substance/lrg-ageing-join.h"
 #include "substance/lrg-ageing-map.h"
 #include "substance/lrg-ageing-component.h"
+#include "substance/lrg-melt-pool.h"
 
 /* Ocean: open water and people in it */
 #include "ocean/lrg-sea.h"

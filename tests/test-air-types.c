@@ -180,7 +180,7 @@ static const gchar *const parts[] = {
 	"air-surface3d", "air3d", "air-sound3d", "air-contacts3d", "air-gun3d", "air-charge3d", "air-flow3d", "air-follow3d", "air-smoke3d",
 	"air-pane3d", "air-vent3d", "air-tank3d", "air-source3d", "liquid3d", "liquid-source3d", "liquid-particles3d", "liquid-bubbles3d",
 	"bond3d", "vessel3d", "pipe3d", "hatch3d", "dew3d", "bond-source3d", "sea-column3d", "ship3d", "hull3d", "hull-room3d", "hull-part3d",
-	"hull-mount3d", "ocean3d", "raft3d", "raft-part3d", "swimmer3d"
+	"hull-mount3d", "ocean3d", "raft3d", "raft-part3d", "swimmer3d", "ageing3d", "fire3d"
 };
 
 static GType

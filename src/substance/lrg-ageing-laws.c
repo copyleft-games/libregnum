@@ -550,6 +550,46 @@ salting_rate (LrgAgeing             *thing,
 }
 
 /* ==========================================================================
+ * Shipworms and gribble, in seconds of the best conditions for them
+ *
+ * Wood in the warm sea is not rotted but eaten: "borer-rate" is the share of what is there
+ * that goes in a second.  Panels of pine in the Black Sea were bored through more than half
+ * after seven months at three places (Can and Sivrikaya 2020, BioResources 15, 4271).  Below 8
+ * parts of salt in a thousand there are none, which is why there are old ships in the Baltic
+ * (Lippert and others 2017), and none in the cold or without oxygen; from there up to full
+ * speed at 15 parts and 15 degrees it is a guess.  It is a law of its own as nothing of that
+ * is so in the earth.
+ * ========================================================================== */
+
+static const gchar * const borer_numbers[] = { "borer-rate", NULL };
+
+static void
+borer_rate (LrgAgeing             *thing,
+            const gdouble         *n,
+            const LrgSurroundings *a,
+            LrgAgeingRate         *out)
+{
+	out->first = LRG_YEAR * ageing_ramp (a->immersion, 0.0, 0.5) * ageing_ramp (a->salinity, 0.008, 0.015) * ageing_ramp (a->temperature - AGEING_ICE, 5.0, 15.0) *
+	             ageing_ramp (a->oxygen, 0.05, 0.4);
+}
+
+static gdouble
+borer_change (LrgAgeing     *thing,
+              const gdouble *n,
+              gdouble        amount,
+              const gchar   *property,
+              gdouble        value)
+{
+	const gdouble left = exp (-n[0] * amount);
+
+	/* tunnels: less wood in each section, and what is left is sound */
+	if (strcmp (property, "density") == 0 || g_str_has_suffix (property, "-strength") || strcmp (property, "stiffness") == 0 || strcmp (property, "hardness") == 0 ||
+	    strcmp (property, "toughness") == 0)
+		return value * left;
+	return value;
+}
+
+/* ==========================================================================
  * All of them
  * ========================================================================== */
 
@@ -571,7 +611,8 @@ static const struct
 	{ "rain", "m", rain_numbers, rain_rate, thinner },
 	{ "frost", "m", frost_numbers, frost_rate, thinner },
 	{ "carbonation", "m", carbonation_numbers, carbonation_rate, deeper },
-	{ "salting", "m", salting_numbers, salting_rate, deeper }
+	{ "salting", "m", salting_numbers, salting_rate, deeper },
+	{ "borers", "s", borer_numbers, borer_rate, borer_change }
 };
 
 void

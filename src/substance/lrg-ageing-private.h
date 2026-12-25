@@ -14,6 +14,7 @@
 #include "lrg-ageing.h"
 #include "lrg-heating.h"
 #include "lrg-ageing-settings-private.h"
+#include "lrg-condition-component.h"
 
 G_BEGIN_DECLS
 
@@ -64,6 +65,42 @@ guint _lrg_climate_get_stamp (LrgClimate *self);
 
 G_GNUC_INTERNAL
 void _lrg_ageing_register_builtins (void);
+
+/* Between things of one level, see lrg-heating.c. */
+G_GNUC_INTERNAL
+gdouble _lrg_heating_exchange (LrgHeating *self,
+                               guint       face,
+                               gdouble     area,
+                               LrgHeating *other,
+                               guint       other_face,
+                               gdouble     other_area,
+                               gdouble     conducts,
+                               gdouble     dt);
+G_GNUC_INTERNAL
+void _lrg_heating_shine_at (LrgHeating *self,
+                            gdouble     area,
+                            LrgHeating *other,
+                            guint       other_face,
+                            gdouble     other_area,
+                            gdouble     joules);
+/* a plate of melt, without the water of the solid, in @cells layers */
+G_GNUC_INTERNAL
+LrgHeating * _lrg_heating_new_molten (gpointer substance,
+                                      gdouble  thickness,
+                                      gdouble  temperature,
+                                      guint    cells);
+/* Lets the rust that a condition3d remembers go as fast as @ageing, by as many of its years
+ * as go by in a year of the game; see lrg-condition-component.c. */
+G_GNUC_INTERNAL
+void _lrg_condition_component_age (LrgConditionComponent *self,
+                                   LrgAgeing             *ageing,
+                                   gdouble                pace);
+/* a new one of the same material, thickness and settings, at room temperature */
+G_GNUC_INTERNAL
+LrgHeating * _lrg_heating_new_like (LrgHeating *self);
+G_GNUC_INTERNAL
+void _lrg_heating_spread (LrgHeating *self,
+                          gdouble     by);
 
 /* the numbers of its settings, by AgeingSetting */
 G_GNUC_INTERNAL

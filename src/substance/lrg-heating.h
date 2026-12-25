@@ -337,6 +337,24 @@ void lrg_heating_give_heat (LrgHeating *self,
                             gdouble     joules);
 
 /**
+ * lrg_heating_add:
+ * @self: an #LrgHeating of a plate
+ * @face: 0, or 1 for the back
+ * @mass: kg more of the same material for a square metre
+ * @temperature: of that, in kelvin; molten when it is above the melting point
+ *
+ * Puts more on it: drops that fall into a pool, a log on another.  It is entered into the
+ * books as if it had been there.
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_heating_add (LrgHeating *self,
+                      guint       face,
+                      gdouble     mass,
+                      gdouble     temperature);
+
+/**
  * lrg_heating_wet:
  * @self: an #LrgHeating
  * @wetness: kg of water by kg of dry material, evenly in all that is not char

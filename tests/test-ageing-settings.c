@@ -138,7 +138,8 @@ test_laws_alone (void)
 	static const struct { const gchar *law, *stuff, *climate; } of[] = {
 		{ "corrosion", "mild-steel", "sea" }, { "pitting", "aluminium", "sea" }, { "rot", "pine", "jungle" }, { "sun", "polypropylene", "desert" },
 		{ "warmth", "rubber", "indoors" }, { "fading", "oak", "country" }, { "chalking", "paint", "country" }, { "rain", "marble", "town" },
-		{ "frost", "concrete", "country" }, { "carbonation", "concrete", "town" }, { "salting", "concrete", "sea" }
+		{ "frost", "concrete", "country" }, { "carbonation", "concrete", "town" }, { "salting", "concrete", "sea" },
+		{ "borers", "pine", "under-sea" }
 	};
 	guint i, k;
 
@@ -317,7 +318,11 @@ test_numbers (void)
 			g_autofree gchar *meaning = lrg_substance_part_describe (part, names[k]);
 
 			g_assert_nonnull (meaning);
-			g_assert_cmpfloat (lrg_substance_part_get_setting (NULL, part, names[k]), >, 0.0);
+			/* what things of a level do to each other has to be asked for, and says so */
+			if (strstr (meaning, "off until it is said") != NULL)
+				g_assert_cmpfloat (lrg_substance_part_get_setting (NULL, part, names[k]), ==, 0.0);
+			else
+				g_assert_cmpfloat (lrg_substance_part_get_setting (NULL, part, names[k]), >, 0.0);
 			g_assert_cmpfloat (lrg_ageing_settings_get (lrg_ageing_settings_get_default (), names[k]), ==, lrg_substance_part_get_setting (NULL, part, names[k]));
 		}
 	}
