@@ -760,12 +760,17 @@ run_blood (Stage *stage)
 	for (i = 0; i < G_N_ELEMENTS (balls); i++)
 		lrg_liquid_particles_add_ball (p, 0, balls[i], balls[i][3], balls[i] + 4);
 	{
-		g_autoptr(LrgMeshRendererComponent) ball = lrg_mesh_renderer_component_new_primitive (LRG_PRIMITIVE_UV_SPHERE);
+		g_autoptr(LrgMeshProfile)           arc = lrg_mesh_profile_new (FALSE);
+		g_autoptr(LrgMeshData)              round = NULL;
+		g_autoptr(LrgMeshRendererComponent) ball = NULL;
 		g_autoptr(LrgMaterial)              gold = lrg_material_new ();
 		g_autoptr(LrgEntity3D)              helmet = lrg_entity3d_new ();
 		const gfloat                        at[3] = { 0.22f, -0.02f, 0.0f };
 
-		g_object_set (ball, "radius", 0.12f, NULL);
+		for (i = 0; i <= 64; i++)
+			lrg_mesh_profile_add_point (arc, 0.12f * sinf ((gfloat) G_PI * (gfloat) i / 64.0f), -0.12f * cosf ((gfloat) G_PI * (gfloat) i / 64.0f), TRUE);
+		round = lrg_mesh_data_new_lathe (arc, 128, 0.0f, (gfloat) (2.0 * G_PI), FALSE, NULL);
+		ball = lrg_mesh_renderer_component_new_mesh_data (round);
 		lrg_material_set_base_color (gold, 0.85f, 0.62f, 0.20f, 1.0f);
 		lrg_material_set_metallic (gold, 0.9f);
 		lrg_material_set_roughness (gold, 0.12f);
@@ -776,7 +781,7 @@ run_blood (Stage *stage)
 	}
 	shown = lrg_liquid_particles_component_new (p);
 	lrg_liquid_renderer_set_foam (lrg_liquid_particles_component_get_renderer (shown), 0.0f);
-	lrg_liquid_renderer_set_smoothing (lrg_liquid_particles_component_get_renderer (shown), 7.0f);
+	lrg_liquid_renderer_set_smoothing (lrg_liquid_particles_component_get_renderer (shown), 11.0f);
 	lrg_entity3d_add_component (entity, LRG_COMPONENT (shown));
 	lrg_world3d_add_entity (stage->world, entity);
 	do

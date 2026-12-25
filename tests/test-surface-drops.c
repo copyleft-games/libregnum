@@ -899,6 +899,33 @@ test_wild (void)
 	}
 }
 
+/* From petrol to honey and lava: nothing blows up, nothing is lost. */
+static void
+test_liquids (void)
+{
+	const gchar *const        *names = lrg_liquid_list_presets ();
+	g_autoptr(LrgMeshData)     mesh = new_finger (0.02f, 0.1f, 24);
+	guint                      k;
+
+	for (k = 0; names[k] != NULL; k++)
+	{
+		g_autoptr(LrgLiquid)       liquid = lrg_liquid_new_preset (names[k]);
+		g_autoptr(LrgSurfaceDrops) d = lrg_surface_drops_new (mesh, liquid, 0.0f, 3000, NULL);
+		const gdouble              angle = lrg_sessile_get_angle_of (liquid, 80.0);
+		const LrgSurfaceDrop      *o;
+		guint                      n;
+		guint                      i;
+
+		lrg_surface_drops_set_angles (d, 1.15 * angle, 0.7 * angle);
+		for (i = 0; i < 100; i++)
+			wild (d, i);
+		check_sum (d);
+		o = lrg_surface_drops_get_drops (d, &n);
+		for (i = 0; i < n; i++)
+			g_assert_true (isfinite (o[i].position[0]) && isfinite (o[i].velocity[1]) && o[i].radius < 0.1f && fabsf (o[i].position[0]) < 0.3f);
+	}
+}
+
 static void
 test_nonsense (void)
 {
@@ -990,6 +1017,7 @@ main (int    argc,
 	g_test_add_func ("/surface-drops/places", test_places);
 	g_test_add_func ("/surface-drops/save", test_save);
 	g_test_add_func ("/surface-drops/wild", test_wild);
+	g_test_add_func ("/surface-drops/liquids", test_liquids);
 	g_test_add_func ("/surface-drops/nonsense", test_nonsense);
 	g_test_add_func ("/surface-drops/speed", test_speed);
 	return g_test_run ();
