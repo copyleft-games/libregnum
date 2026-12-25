@@ -1347,7 +1347,7 @@ look_at (LrgBloodFloor *self,
 
 	if (tile == NULL)
 	{
-		memset (out, 0, 5 * sizeof (gfloat));
+		memset (out, 0, 6 * sizeof (gfloat));
 		return;
 	}
 	out[0] = tile->water[c];
@@ -1355,6 +1355,7 @@ look_at (LrgBloodFloor *self,
 	out[2] = tile->sunk_water[c];
 	out[3] = tile->sunk_solid[c];
 	out[4] = tile->age[c];
+	out[5] = tile->height[c];
 }
 
 static void
@@ -1490,6 +1491,7 @@ look_row (LrgBloodFloor *self,
 		gfloat       sum[4] = { 0, 0, 0, 0 };
 		gfloat       ages = 0.0f;
 		gfloat       weight = 0.0f;
+		gfloat       low = 0.0f;
 		gfloat       on;
 		gfloat       sunk;
 		gint         i;
@@ -1508,7 +1510,7 @@ look_row (LrgBloodFloor *self,
 			for (i = 0; i < 4; i++)
 			{
 				const gfloat w = wa[i] * wb[j];
-				gfloat       it[5];
+				gfloat       it[6];
 				gfloat       m;
 
 				look_at (self, ia - 1 + i, ib - 1 + j, it);
@@ -1518,6 +1520,7 @@ look_row (LrgBloodFloor *self,
 				sum[2] += w * it[2];
 				sum[3] += w * it[3];
 				ages += w * m * it[4];
+				low += w * it[5];
 				weight += w * m;
 			}
 		if (weight < 1e-4f)
@@ -1543,8 +1546,8 @@ look_row (LrgBloodFloor *self,
 			row[x].fade = (gfloat) lrg_blood_get_fade (self->settings, ages / weight);
 			/* what is under a pool is not seen */
 			row[x].sunk = inside / all * (1.0f - edge);
-			/* its edge is a quarter of a circle */
-			row[x].lift = edge * sqrtf (MAX (t * (2.0f - t), 0.0f)) * (sum[0] + sum[1]) / DENSITY;
+			/* its edge is a quarter of a circle; over a joint it is deeper, and level all the same */
+			row[x].lift = edge * (sqrtf (MAX (t * (2.0f - t), 0.0f)) * (sum[0] + sum[1]) / DENSITY + low);
 		}
 	}
 	for (x = 0; x < self->stains->len; x++)

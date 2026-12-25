@@ -13,7 +13,7 @@ environment:
   sky: {source: equirect, path: ../liquid/day.backdrop.yaml}
   ibl: {enabled: true, resolution: 256}
   ambient: {color: [0.40, 0.42, 0.45], intensity: 0.45}
-  render_quality: {level: photoreal, exposure_compensation: -0.15, dynamic_resolution: false}
+  render_quality: {level: photoreal, auto_exposure: false, exposure_compensation: -0.15, dynamic_resolution: false}
 nodes:
   - name: Sun
     guid: f2000000-0000-4000-8000-000000000001
