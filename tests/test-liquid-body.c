@@ -611,6 +611,48 @@ test_liquid (void)
 	g_assert_cmpfloat (hearing.ear_gain[4], ==, 1.0f);
 }
 
+/* A hull that lists rights itself, from a toy to a tanker, and so does a boom as
+ * long as a harbour. */
+static void
+test_sizes (void)
+{
+	const gdouble lengths[] = { 0.02, 0.2, 5.0, 125.0, 200.0, 400.0, 900.0 };
+	guint         i;
+
+	for (i = 0; i < G_N_ELEMENTS (lengths); i++)
+	{
+		const gfloat                k = (gfloat) lengths[i];
+		const gfloat                wide = lengths[i] > 500.0 ? 0.05f * k : k;
+		/* waves and swings take longer with the root of the size */
+		const gfloat                dt = (gfloat) MIN (0.002 * sqrt (lengths[i]), 1.0 / 60.0);
+		g_autoptr(LrgDynamicsWorld) world = new_world (dt);
+		g_autoptr(LrgBuoyancy)      sea = new_sea (world, "water");
+		g_autoptr(LrgPhysicsShape)  hull = lrg_physics_shape_new_box (0.5f * k, 0.04f * wide, 0.1f * wide);
+		gfloat                      q[4];
+		gdouble                     tilt;
+
+		lrg_math3d_quat_from_axis_angle ((const gfloat[3]) { 1, 0, 0 }, (gfloat) (G_PI / 9.0), q);
+		add_body (world, hull, 0.5 * RHO, 0.0f, q);
+		run (world, 6.0 * sqrt (lengths[i]), dt);
+		g_assert_true (lrg_dynamics_world_get_orientation (world, the_body, q, NULL));
+		tilt = 2.0 * asin (MIN (hypot (q[0], q[2]), 1.0)) * 180.0 / G_PI;
+		g_test_message ("hull of %g m: lists %.2f degrees, from 20", lengths[i], tilt);
+		g_assert_cmpfloat (tilt, <, 5.0);
+	}
+}
+
+/* Disposed of, it takes orders and does nothing. */
+static void
+test_after (void)
+{
+	g_autoptr(LrgDynamicsWorld) world = new_world (1.0f / 60.0f);
+	g_autoptr(LrgBuoyancy)      sea = new_sea (world, "water");
+
+	g_object_run_dispose (G_OBJECT (sea));
+	lrg_buoyancy_set_body_displaces (sea, 1, TRUE);
+	lrg_buoyancy_set_body_enabled (sea, 1, FALSE);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -618,6 +660,8 @@ main (int   argc,
 	g_test_init (&argc, &argv, NULL);
 	g_test_add_func ("/liquid/laws", test_liquid);
 	g_test_add_func ("/liquid/body/volumes", test_volumes);
+	g_test_add_func ("/liquid/body/sizes", test_sizes);
+	g_test_add_func ("/liquid/body/after", test_after);
 	g_test_add_func ("/liquid/body/draft", test_draft);
 	g_test_add_func ("/liquid/body/terminal", test_terminal);
 	g_test_add_func ("/liquid/body/added-mass", test_added_mass);
