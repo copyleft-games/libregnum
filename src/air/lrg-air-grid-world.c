@@ -24,6 +24,8 @@
 #include "../graphics/lrg-terrain-asset-private.h"
 #include "../graphics/lrg-uv-unwrap.h"
 #include "lrg-air-surface-component-private.h"
+#include "../substance/lrg-made-of-private.h"
+#include "../substance/lrg-substance-parts.h"
 #include "../landscape/lrg-landscape-component.h"
 #include "../lighting/lrg-trace-private.h"
 #include "../physics/lrg-dynamics.h"
@@ -58,6 +60,7 @@ typedef struct
 	gconstpointer surface;       /* the LrgAirSurfaceComponent it had, only to compare */
 	guint         surface_version;
 	guint         looks;         /* since it was looked at closely */
+	guint         said;          /* of the parts of materials, when it was */
 } Part;
 
 /* Looks between two close ones at a component that told of no change. */
@@ -117,6 +120,29 @@ surface_of (LrgEntity3D *entity)
 	return NULL;
 }
 
+/* What it is made of, for whom sound or heat is on; NULL when neither is, when nobody says
+ * it, or when somebody said what the air should take it for. */
+static LrgMadeOf *
+made_of (LrgEntity3D            *entity,
+         LrgAirSurfaceComponent *surface,
+         gboolean               *out_sound,
+         gboolean               *out_warmth)
+{
+	*out_sound = *out_warmth = FALSE;
+	if (lrg_substance_parts_get_generation () == 0)
+		return NULL;
+	if (surface != NULL)
+	{
+		g_autoptr(LrgAirMaterial) said = lrg_air_surface_component_ref_material (surface);
+
+		if (said != NULL)
+			return NULL;
+	}
+	*out_sound = lrg_substance_part_is_on (G_OBJECT (entity), "sound");
+	*out_warmth = lrg_substance_part_is_on (G_OBJECT (entity), "heat");
+	return *out_sound || *out_warmth ? lrg_made_of_find (entity) : NULL;
+}
+
 LrgAirMaterial *
 _lrg_air_material_of_entity (LrgEntity3D    *entity,
                              const gchar    *more,
@@ -126,6 +152,9 @@ _lrg_air_material_of_entity (LrgEntity3D    *entity,
 	g_autoptr(LrgAirMaterial) material = surface != NULL ? lrg_air_surface_component_ref_material (surface) : NULL;
 	const gchar              *name = lrg_entity3d_get_name (entity);
 	LrgAirGuessKind           kind = LRG_AIR_GUESS_SAID;
+	g_autoptr(LrgMadeOf)      made = NULL;
+	gboolean                  sound;
+	gboolean                  warmth;
 
 	if (material == NULL)
 	{
@@ -143,6 +172,14 @@ _lrg_air_material_of_entity (LrgEntity3D    *entity,
 	}
 	else if (out_kind != NULL && !_lrg_air_surface_component_is_known (surface))
 		kind = LRG_AIR_GUESS_NOTHING;          /* a word that means nothing here */
+	made = made_of (entity, surface, &sound, &warmth);
+	if (made != NULL)
+	{
+		g_autoptr(LrgAirMaterial) guess = g_steal_pointer (&material);
+
+		material = lrg_made_of_make_air_material (made, guess, sound, warmth);
+		kind = LRG_AIR_GUESS_SAID;
+	}
 	if (out_kind != NULL)
 		*out_kind = kind;
 	return g_steal_pointer (&material);
@@ -244,8 +281,9 @@ same_part (Sync         *sync,
 	surface = surface_of (lrg_component_get_entity (component));
 	if (part->stale || surface != part->surface
 	    || (surface != NULL && _lrg_air_surface_component_get_version (surface) != part->surface_version)
-	    || ++part->looks >= CLOSE_LOOK)
+	    || part->said != lrg_substance_parts_get_generation () || ++part->looks >= CLOSE_LOOK)
 	{
+		part->said = lrg_substance_parts_get_generation ();
 		part->looks = 0;
 		part->surface = surface;
 		part->surface_version = surface != NULL ? _lrg_air_surface_component_get_version (surface) : 0;
@@ -277,6 +315,7 @@ part_of (Sync         *sync,
 		g_hash_table_insert (sync->known, component, part);
 	}
 	part->generation = sync->generation;
+	part->said = lrg_substance_parts_get_generation ();
 	part->stale = FALSE;
 	*out_new = g_strcmp0 (part->mark, mark) != 0;
 	if (*out_new)
@@ -346,7 +385,17 @@ surface_mark (LrgEntity3D *entity)
 {
 	LrgAirSurfaceComponent   *surface = surface_of (entity);
 	g_autoptr(LrgAirMaterial) material = surface != NULL ? lrg_air_surface_component_ref_material (surface) : NULL;
+	g_autoptr(LrgMadeOf)      made = NULL;
+	gboolean                  sound;
+	gboolean                  warmth;
 
+	made = made_of (entity, surface, &sound, &warmth);
+	if (made != NULL)
+	{
+		g_autofree gchar *mark = _lrg_made_of_mark (made);
+
+		return g_strdup_printf ("made:%d%d:%s", sound, warmth, mark);
+	}
 	/* one of the same name can have other numbers: whose it is and how often it
 	 * was set says so */
 	return material != NULL ? g_strdup_printf ("%s:%" G_GUINT64_FORMAT ":%u", lrg_air_material_get_name (material), number_of (surface),
@@ -980,7 +1029,9 @@ sync_pieces (Sync         *sync,
 	Part                     *part;
 	guint                     i;
 
-	part = part_of (sync, component, g_strdup ("pieces"), &fresh);
+	name = lrg_substance_parts_get_generation () != 0 ? surface_mark (entity) : NULL;
+	part = part_of (sync, component, name != NULL && g_str_has_prefix (name, "made:") ? g_strdup_printf ("pieces:%s", name) : g_strdup ("pieces"), &fresh);
+	g_clear_pointer (&name, g_free);
 	if (g_object_class_find_property (G_OBJECT_GET_CLASS (component), "material") != NULL)
 		g_object_get (component, "material", &name, NULL);
 	material = material_of (sync, entity, name);

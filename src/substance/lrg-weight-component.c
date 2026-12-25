@@ -21,8 +21,9 @@
 #include "lrg-weight-settings-private.h"
 #include "lrg-substance-private.h"
 #include "lrg-weight-component-private.h"
+#include "lrg-made-of-private.h"
 #include "lrg-weight-private.h"
-#include "../air/lrg-contact-sounds.h"
+#include "../air/lrg-contact-sounds-private.h"
 #include "../core/lrg-math3d.h"
 #include "../lrg-log.h"
 #include "../physics/lrg-dynamics-private.h"
@@ -441,29 +442,23 @@ tell_touch (LrgWeightComponent *self,
 static void
 tell_sound (LrgWeightComponent *self)
 {
-	LrgLayers       *layers = lrg_weight_get_layers (self->weight, 0);
-	LrgSubstance    *substance = layers != NULL ? lrg_layers_get_substance (layers, 0) : NULL;
-	LrgContactSounds *sounds;
-	LrgImpact        impact;
-	LrgPhysicsShape *shape;
-	gdouble          volume;
-	gdouble          wall;
+	LrgContactSounds    *sounds;
+	g_autoptr(LrgMadeOf) made = NULL;
+	ImpactStuff          stuff;
+	LrgImpact            impact;
 
 	/* only a world that makes sounds of blows has them */
 	sounds = self->world != NULL ? g_object_get_data (G_OBJECT (self->world), "lrg-contact-sounds") : NULL;
-	if (sounds == NULL || substance == NULL)
+	if (sounds == NULL)
 		return;
-	shape = lrg_dynamics_world_get_shape (lrg_world3d_get_physics (self->world), self->body);
-	if (shape == NULL)
+	made = lrg_made_of_find (entity_of (self));
+	if (made == NULL)
 		return;
-	lrg_impact_init (&impact, LRG_IMPACT_BODY_BLOCK, lrg_substance_get_impact_material (substance), LRG_IMPACT_MATERIAL_CONCRETE);
-	volume = lrg_physics_shape_get_volume (shape);
+	_lrg_made_of_fill_impact (made, &stuff);
+	lrg_impact_init (&impact, LRG_IMPACT_BODY_BLOCK, stuff.nearest, LRG_IMPACT_MATERIAL_CONCRETE);
 	impact.mass = MAX (lrg_dynamics_world_get_mass (lrg_world3d_get_physics (self->world), self->body), 0.0f);
-	if (volume > 0.0)
-		impact.size = MAX (cbrt (volume), 1e-3);
-	wall = lrg_layers_get_wall (layers);
-	impact.wall = isfinite (wall) ? wall : impact.size;
-	lrg_contact_sounds_set_body (sounds, self->body, &impact);
+	_lrg_impact_shape (&impact, &stuff);
+	_lrg_contact_sounds_set_stuff (sounds, self->body, &impact, &stuff);
 	self->sounding = TRUE;
 }
 

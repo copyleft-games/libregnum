@@ -8,6 +8,7 @@
 #pragma once
 
 #include "lrg-contact-sounds.h"
+#include "lrg-impact-private.h"
 
 G_BEGIN_DECLS
 
@@ -15,6 +16,12 @@ G_BEGIN_DECLS
  * the material of what it is a piece of, the name of its entity. */
 G_GNUC_INTERNAL LrgImpactMaterial _lrg_air_body_material (LrgWorld3D *world,
                                                           guint       body);
+
+/* lrg_contact_sounds_set_body() with what it is made of and its sizes. */
+G_GNUC_INTERNAL void _lrg_contact_sounds_set_stuff (LrgContactSounds  *self,
+                                                    guint              body_id,
+                                                    const LrgImpact   *as,
+                                                    const ImpactStuff *stuff);
 
 /* The walls of a box of @size with @mass in all; 0 when it must be solid. */
 G_GNUC_INTERNAL gdouble _lrg_impact_find_wall (LrgImpactMaterial material,

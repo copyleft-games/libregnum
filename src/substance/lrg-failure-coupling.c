@@ -99,12 +99,29 @@ _lrg_failure_coupling_coats (LrgEntity3D *entity,
                              gdouble      thick,
                              gboolean    *hollow)
 {
+	const gboolean    own = name != NULL && *name != '\0';
+	g_autofree gchar *words = NULL;
+
+	if (!own && entity != NULL)
+	{
+		LrgComponent *weight = lrg_entity3d_get_component (entity, LRG_TYPE_WEIGHT_COMPONENT);
+
+		if (weight != NULL)
+			g_object_get (weight, "made-of", &words, NULL);
+	}
+	return _lrg_failure_coupling_coats_of (own ? name : words, own, thick, hollow);
+}
+
+GArray *
+_lrg_failure_coupling_coats_of (const gchar *words,
+                                gboolean     own,
+                                gdouble      thick,
+                                gboolean    *hollow)
+{
 	GArray               *out = g_array_new (FALSE, TRUE, sizeof (FailureCoat));
 	g_autoptr(GArray)     read = g_array_new (FALSE, TRUE, sizeof (FailureCoat));
-	g_autofree gchar     *words = NULL;
 	g_autofree gchar     *first = NULL;
 	g_autoptr(LrgLayers)  layers = NULL;
-	const gboolean        own = name != NULL && *name != '\0';
 	gdouble               sum = 0.0;
 	gdouble               gap = 0.0;
 	guint                 n_rest = 0;
@@ -113,15 +130,6 @@ _lrg_failure_coupling_coats (LrgEntity3D *entity,
 	*hollow = FALSE;
 	g_array_set_clear_func (out, clear_coat);
 	g_array_set_clear_func (read, clear_coat);
-	if (own)
-		words = g_strdup (name);
-	else if (entity != NULL)
-	{
-		LrgComponent *weight = lrg_entity3d_get_component (entity, LRG_TYPE_WEIGHT_COMPONENT);
-
-		if (weight != NULL)
-			g_object_get (weight, "made-of", &words, NULL);
-	}
 	if (words == NULL || *words == '\0')
 		return out;
 	first = g_strndup (words, strcspn (words, ";"));

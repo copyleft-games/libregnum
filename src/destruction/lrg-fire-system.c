@@ -51,6 +51,7 @@
 #include "../replay/lrg-sim-stateful.h"
 #include "../replay/lrg-state-buffer.h"
 #include "../lrg-log.h"
+#include "../substance/lrg-made-of-private.h"
 
 /* ==========================================================================
  * Constants
@@ -439,7 +440,19 @@ resolve_profile (LrgFireSystem  *self,
 {
 	const LrgFireProfile *over = name != NULL ? g_hash_table_lookup (self->overrides, name) : NULL;
 	g_autoptr(LrgFireProfile) preset = NULL;
+	g_autoptr(LrgMadeOf)      made = NULL;
 
+	if (over == NULL && (made = _lrg_made_of_new_from_name (name)) != NULL)
+	{
+		/* a level says what it is made of; what the game said of that material counts */
+		over = g_hash_table_lookup (self->overrides, lrg_substance_get_name (lrg_made_of_get_main (made)));
+		if (over == NULL)
+		{
+			preset = lrg_made_of_make_fire_profile (made);
+			*out = *preset;
+			return FALSE;
+		}
+	}
 	if (over != NULL)
 	{
 		*out = *over;
@@ -523,6 +536,17 @@ matter_add (Matter      *m,
 		m->best_solid_volume = volume;
 		m->best_solid_name = name;
 	}
+}
+
+/* name_of:
+ * What a material burns as: what its entity is made of when a level says
+ * so and heat is on there, else its own name. */
+static const gchar *
+name_of (LrgDestructionMaterial *material)
+{
+	const gchar *made = _lrg_made_of_burns_as (G_OBJECT (material));
+
+	return made != NULL ? made : lrg_destruction_material_get_name (material);
 }
 
 /* box_overlap:
@@ -637,7 +661,7 @@ matter_from_mesh (Matter              *m,
 			}
 			volume += shared;
 		}
-		matter_add (m, lrg_destruction_material_get_name (material), owner, volume);
+		matter_add (m, name_of (material), owner, volume);
 	}
 }
 
@@ -662,8 +686,26 @@ matter_from_occupancy (Matter          *m,
 
 	if (material == NULL)
 		return;
-	matter_add (m, lrg_destruction_material_get_name (material), owner,
+	matter_add (m, name_of (material), owner,
 	            fraction * (hi[0] - lo[0]) * (hi[1] - lo[1]) * (hi[2] - lo[2]));
+}
+
+/* matter_from_things:
+ * What a level says is made of something and is no destructible. */
+static void
+matter_from_things (Matter        *m,
+                    const gdouble *lo,
+                    const gdouble *hi)
+{
+	const GArray *things = _lrg_made_of_get_things (G_OBJECT (m->self->world));
+	guint         i;
+
+	for (i = 0; things != NULL && i < things->len; i++)
+	{
+		const MadeOfThing *thing = &g_array_index (things, MadeOfThing, i);
+
+		matter_add (m, thing->name, thing->owner, thing->fills * box_overlap (thing->low, thing->high, lo, hi));
+	}
 }
 
 /* discover:
@@ -729,6 +771,7 @@ discover (LrgFireSystem *self,
 				else
 					matter_from_occupancy (&m, d, id, lo, hi);
 			}
+			matter_from_things (&m, lo, hi);
 		}
 	}
 

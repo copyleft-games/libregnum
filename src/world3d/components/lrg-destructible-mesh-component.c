@@ -55,6 +55,8 @@
 #include "../../destruction/lrg-destructible-structure.h"
 #include "../../destruction/lrg-destructible-private.h"
 #include "../../graphics/lrg-gpu-thread-private.h"
+#include "../../substance/lrg-made-of-private.h"
+#include "../../substance/lrg-substance-parts.h"
 #include "../../substance/lrg-weight-component-private.h"
 
 #define STRUCTURES_KEY "lrg-destruction-structures"
@@ -81,6 +83,8 @@ struct _LrgDestructibleMeshComponent
 	gchar               *member;          /* its member name in the structure */
 	LrgDestructibleStructure *watched;    /* owned ref: the structure state_handler is on */
 	gulong               state_handler;   /* its member-state-changed handler, 0 = none */
+	gboolean             by_made;         /* its material is what the entity is made of */
+	guint                generation;      /* what was said of the parts when that was asked */
 	gboolean             join_failed;     /* latched until a property changes */
 	LrgWorld3D          *world;           /* weak pointer */
 	GPtrArray           *gpu;             /* GrlMesh per chunk of the part */
@@ -415,8 +419,17 @@ lrg_destructible_mesh_component_join (LrgDestructibleMeshComponent  *self,
 		                     "destructible-mesh3d joins once its entity is in a world");
 		return FALSE;
 	}
-	if ((material = load_material (self->material, error)) == NULL ||
-	    (fracture = build_fracture (self, entity, material, error)) == NULL)
+	/* a material given by hand counts, then what the entity is made of */
+	if (self->material == NULL)
+		material = _lrg_made_of_breaks_as (entity);
+	self->by_made = material != NULL;
+	self->generation = lrg_substance_parts_get_generation ();
+	if (material == NULL)
+		material = load_material (self->material, error);
+	if (material == NULL)
+		return FALSE;
+	_lrg_made_of_note_entity (G_OBJECT (material), entity);
+	if ((fracture = build_fracture (self, entity, material, error)) == NULL)
 		return FALSE;
 	rigid_matrix (entity, rigid, scale);
 	dw = lrg_world3d_get_destruction (world);
@@ -543,6 +556,9 @@ release (LrgDestructibleMeshComponent *self)
 	self->world = NULL;
 }
 
+static void leave (LrgDestructibleMeshComponent *self,
+                   LrgWorld3D                   *world);
+
 static void
 lrg_destructible_mesh_component_fixed_update (LrgComponent *component,
                                               gfloat        delta)
@@ -560,6 +576,21 @@ lrg_destructible_mesh_component_fixed_update (LrgComponent *component,
 			g_debug ("destructible-mesh3d: %s", error->message);
 		}
 		return;
+	}
+	if (self->material == NULL && self->generation != lrg_substance_parts_get_generation ())
+	{
+		LrgEntity3D         *entity = lrg_component_get_entity (component);
+		g_autoptr(LrgMadeOf) made = lrg_made_of_find_for (entity, "breaking");
+
+		/* switched while nothing has happened to it: begin anew.  Members of a structure
+		 * stand as they stood when it was built. */
+		self->generation = lrg_substance_parts_get_generation ();
+		if ((made != NULL) != self->by_made && !self->in_structure &&
+		    lrg_destructible_get_state (LRG_DESTRUCTIBLE (self->mesh)) == LRG_DESTRUCTIBLE_STATE_INTACT)
+		{
+			leave (self, self->world);
+			return;
+		}
 	}
 	weigh (self, delta);
 	if (self->in_structure && self->world != NULL)

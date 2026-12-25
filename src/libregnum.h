@@ -726,6 +726,7 @@
 #include "substance/lrg-change-component.h"
 #include "substance/lrg-heap-component.h"
 #include "substance/lrg-substance-bridge.h"
+#include "substance/lrg-made-of.h"
 
 /* Substance: what things are made of, and what happens to them */
 #include "substance/lrg-failure-settings.h"

@@ -116,7 +116,8 @@ static const struct
 	{ "heat", "warmth goes through things; they soften, melt, char", "melting temperature" },
 	{ "joints", "glue, nails, screws and seams hold as much as they can", "fastening fastenings glue" },
 	{ "change", "one material becomes another: clay brick, dough bread", "changing" },
-	{ "loose", "sand, soil and snow slide, bear and keep footprints", "heap heaps sand" }
+	{ "loose", "sand, soil and snow slide, bear and keep footprints", "heap heaps sand" },
+	{ "sound", "walls swallow, throw back and let through sound by what they are made of", "acoustics muffling hearing" }
 };
 
 static KnownPart *

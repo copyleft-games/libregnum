@@ -104,6 +104,8 @@ struct _LrgHullComponent
 	/* for walls that say nothing themselves */
 	gchar             *material;
 	gfloat             thickness;
+	gboolean           material_given;    /* somebody said it */
+	gboolean           thickness_given;
 	gfloat             spacing;
 	gfloat             rib_height;
 	gfloat             rib_thickness;
@@ -921,10 +923,13 @@ build (LrgHullComponent *self)
 
 		if (!_lrg_hull_part_component_plan (part, &plan) || !_lrg_hull_part_component_place (part, entity, m))
 			continue;
-		if (!plan.own_material && !lrg_hull_material_init_preset (&plan.wall.material, self->material))
+		/* by hand first, the part's and the hull's, then what it is made of */
+		if (self->material_given)
+			plan.made = FALSE;
+		if (!plan.own_material && !plan.made && !lrg_hull_material_init_preset (&plan.wall.material, self->material))
 			g_warning ("hull3d: there is no material \"%s\"; it is mild steel now", self->material);
 		if (!plan.own_thickness)
-			plan.wall.thickness = self->thickness;
+			plan.wall.thickness = plan.made && plan.made_thickness > 0.0 && !self->thickness_given ? plan.made_thickness : self->thickness;
 		if (!plan.own_ribs)
 			_lrg_hull_component_get_ribs (self, &plan.wall);
 		if (plan.wall.shape == LRG_HULL_PLATE || plan.wall.shape == LRG_HULL_DISC)
@@ -2248,8 +2253,12 @@ lrg_hull_component_set_property (GObject      *object,
 	case PROP_MATERIAL:
 		g_free (self->material);
 		self->material = g_value_dup_string (value);
+		self->material_given = self->material != NULL && *self->material != '\0';
 		break;
-	case PROP_THICKNESS:     self->thickness = g_value_get_float (value); break;
+	case PROP_THICKNESS:
+		self->thickness = g_value_get_float (value);
+		self->thickness_given = TRUE;
+		break;
 	case PROP_SPACING:       self->spacing = g_value_get_float (value); break;
 	case PROP_RIB_HEIGHT:    self->rib_height = g_value_get_float (value); break;
 	case PROP_RIB_THICKNESS: self->rib_thickness = g_value_get_float (value); break;

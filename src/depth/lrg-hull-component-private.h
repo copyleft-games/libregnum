@@ -38,6 +38,8 @@ typedef struct
 	gboolean    own_thickness;
 	gboolean    own_ribs;
 	gboolean    own_material;
+	gboolean    made;            /* the material is what a level says it is made of */
+	gdouble     made_thickness;  /* m of that, 0 when it is not said */
 	gboolean    half;
 	gdouble     holds;
 	gdouble     open;

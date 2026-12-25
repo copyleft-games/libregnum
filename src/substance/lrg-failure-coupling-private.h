@@ -49,6 +49,14 @@ GArray * _lrg_failure_coupling_coats (LrgEntity3D *entity,
                                       gdouble      thick,
                                       gboolean    *hollow);
 
+/* The same of @words that are known already; @from_front: they go from the front to the back
+ * and not from the outside in. */
+G_GNUC_INTERNAL
+GArray * _lrg_failure_coupling_coats_of (const gchar *words,
+                                         gboolean     from_front,
+                                         gdouble      thick,
+                                         gboolean    *hollow);
+
 /* what `weight3d` says, which an #LrgCondition is handed to; dry and warm without */
 G_GNUC_INTERNAL
 void _lrg_failure_coupling_read (LrgEntity3D  *entity,
