@@ -1,0 +1,39 @@
+#+title: Soft: springs, soft things, hair and living bodies
+#+description: The plan of the epic after Materials: one solver for what bends and springs back, hair that moves, bodies that brace
+
+* Goal
+What bends springs back by what it is made of: a mattress, a rubber ball, a coil spring, a ponytail, a belly. And somebody who is pushed tries to stay up.
+
+* Why
+There is cloth, rope, straps, sections that bend, hair that sways by a formula and ragdolls that are limp or follow an animation. Each has a law of its own, hair passes through the body, and nothing that is thick is soft.
+
+* Principles
+- One solver for rods, springs and soft bodies. Cloth and rope stay as they are and the same to the bit; they meet the new things in contact.
+- Numbers come from the material (=LrgSubstance=): stiffness, density, damping, wetness, heat. No second table.
+- Off until switched on, by the one switch system of Materials (=materials:=); off means the same to the bit.
+- Checked against known results before it is shown: a bending beam, the frequency of a spring, a twisted rod, a ball that is pressed.
+- Near is worked out, far is cheap, asleep is free. Every part says what it costs.
+- What is guessed is called a guess. Shortcuts are named.
+
+* Phases
+| Phase | What | Needs |
+|-------+------+-------|
+| 1 Solver | rods that bend and twist, springs (coil, leaf, torsion) that sag and snap, soft bodies; contact with bodies, cloth and each other; threads | - |
+| 2 Bodies that live | ragdolls with muscles of limited strength: they brace, stagger, catch themselves, shield the head, get up; tired or hurt ones do it worse | - |
+| 3 Hair | guide strands by the solver, the others follow; off the body, in the wind of Air, wet and heavy; fur, manes, tails, feathers; the sway of today far away | 1 |
+| 4 Soft things | cushions, mattresses, foam, rubber, inflatables; covers with a filling that comes out; dents that recover slowly | 1 |
+| 5 Flesh | belly, cheeks and muscle that move and are pressed; soft landings | 1, 2 |
+| 6 Tools and proof | panel, test bench, scripting, network rules, saving; the showcase | all |
+
+* The scene that ties it together
+A bed. Somebody stumbles, falls on it, the mattress gives and pushes back, the pillow dents, the blanket folds, hair spreads out; they get up and the shape stays for a while.
+
+* Not in this epic
+Suspension and tyres; hair that grows, is cut and becomes yarn, rope and cloth; full anatomy. They come after it and build on it, so nothing here may stand in their way: a strand has to be cuttable at any point.
+
+* Status
+| Phase | State |
+|-------+-------|
+| 1 | started 2026-12-25 |
+| 2 | started 2026-12-25 |
+| 3 to 6 | wait for 1 and 2 |
