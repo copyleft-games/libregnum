@@ -669,6 +669,8 @@ PUBLIC_HEADERS := \
 	src/depth/lrg-hull-component.h \
 	src/depth/lrg-hull-mount-component.h \
 	src/depth/lrg-ship-component.h \
+	src/substance/lrg-substance-ask.h \
+	src/substance/lrg-failure.h \
 	src/ocean/lrg-sea.h \
 	src/ocean/lrg-sea-patch.h \
 	src/ocean/lrg-surf.h \
@@ -1811,6 +1813,9 @@ SOURCES := \
 	src/depth/lrg-hull-shape.c \
 	src/depth/lrg-hull-look.c \
 	src/depth/lrg-hull-spray.c \
+	src/substance/lrg-failure.c \
+	src/substance/lrg-failure-ways.c \
+	src/substance/lrg-failure-loads.c \
 	src/ocean/lrg-sea.c \
 	src/ocean/lrg-sea-patch.c \
 	src/ocean/lrg-surf.c \

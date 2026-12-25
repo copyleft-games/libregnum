@@ -694,6 +694,10 @@
 #include "depth/lrg-hull-mount-component.h"
 #include "depth/lrg-ship-component.h"
 
+/* Substance: what things are made of, and what happens to them */
+#include "substance/lrg-substance-ask.h"
+#include "substance/lrg-failure.h"
+
 /* Ocean: open water and people in it */
 #include "ocean/lrg-sea.h"
 #include "ocean/lrg-sea-patch.h"
