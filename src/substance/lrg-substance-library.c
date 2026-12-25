@@ -18,9 +18,10 @@
 #include "../lrg-portable-private.h"
 #include "../physics/lrg-physics-layers.h"
 
-#define ENDING_MATERIAL ".material.yaml"
-#define ENDING_CLASS    ".material-class.yaml"
-#define ENDING_PAIRS    ".material-pairs.yaml"
+#define ENDING_MATERIAL   ".material.yaml"
+#define ENDING_CLASS      ".material-class.yaml"
+#define ENDING_PAIRS      ".material-pairs.yaml"
+#define ENDING_PROPERTIES ".material-properties.yaml"
 
 #define MAX_DEPTH    (8u)
 #define MAX_VISITED  (100000u)
@@ -32,6 +33,7 @@ typedef struct
 	gchar             *path;
 	LrgSubstancePlace  place;
 	guint              order;
+	GHashTable        *packed;       /* of a pack: name -> GBytes; nullable */
 } Folder;
 
 /* A file, and what was in it when it last made sense. */
@@ -61,6 +63,8 @@ struct _LrgSubstanceLibrary
 	gboolean             scanned;
 	GHashTable          *found;         /* "oak", "class/wood" -> GPtrArray of paths, best first */
 	GPtrArray           *pair_paths;
+	GPtrArray           *property_paths;
+	GPtrArray           *property_problems;
 	GPtrArray           *seen_folders;  /* to be watched */
 	GHashTable          *files;         /* path -> File */
 	GHashTable          *loaded;        /* name -> Loaded */
@@ -115,6 +119,7 @@ free_folder (gpointer data)
 	Folder *self = data;
 
 	g_free (self->path);
+	g_clear_pointer (&self->packed, g_hash_table_unref);
 	g_free (self);
 }
 
@@ -181,6 +186,8 @@ lrg_substance_library_finalize (GObject *object)
 	g_ptr_array_unref (self->folders);
 	g_hash_table_unref (self->found);
 	g_ptr_array_unref (self->pair_paths);
+	g_ptr_array_unref (self->property_paths);
+	g_ptr_array_unref (self->property_problems);
 	g_ptr_array_unref (self->seen_folders);
 	g_hash_table_unref (self->files);
 	g_hash_table_unref (self->loaded);
@@ -239,6 +246,8 @@ lrg_substance_library_init (LrgSubstanceLibrary *self)
 	self->folders = g_ptr_array_new_with_free_func (free_folder);
 	self->found = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, (GDestroyNotify) g_ptr_array_unref);
 	self->pair_paths = g_ptr_array_new_with_free_func (g_free);
+	self->property_paths = g_ptr_array_new_with_free_func (g_free);
+	self->property_problems = g_ptr_array_new_with_free_func (g_free);
 	self->seen_folders = g_ptr_array_new_with_free_func (g_free);
 	self->files = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, free_file);
 	self->loaded = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, free_loaded);
@@ -282,6 +291,29 @@ add_found (LrgSubstanceLibrary *self,
 	g_ptr_array_add (paths, g_strdup (path));
 }
 
+/* Takes note of @path when its name is that of a file of materials. */
+static gboolean
+note_file (LrgSubstanceLibrary *self,
+           const gchar         *name,
+           const gchar         *path)
+{
+	if (g_str_has_suffix (name, ENDING_MATERIAL))
+		add_found (self, g_strndup (name, strlen (name) - strlen (ENDING_MATERIAL)), path);
+	else if (g_str_has_suffix (name, ENDING_CLASS))
+	{
+		g_autofree gchar *plain = g_strndup (name, strlen (name) - strlen (ENDING_CLASS));
+
+		add_found (self, g_strconcat ("class/", plain, NULL), path);
+	}
+	else if (g_str_has_suffix (name, ENDING_PAIRS))
+		g_ptr_array_add (self->pair_paths, g_strdup (path));
+	else if (g_str_has_suffix (name, ENDING_PROPERTIES))
+		g_ptr_array_add (self->property_paths, g_strdup (path));
+	else
+		return FALSE;
+	return TRUE;
+}
+
 static void
 scan_folder (LrgSubstanceLibrary *self,
              const gchar         *folder,
@@ -309,17 +341,7 @@ scan_folder (LrgSubstanceLibrary *self,
 
 		name = g_ptr_array_index (names, i);
 		path = g_build_filename (folder, name, NULL);
-		if (g_str_has_suffix (name, ENDING_MATERIAL))
-			add_found (self, g_strndup (name, strlen (name) - strlen (ENDING_MATERIAL)), path);
-		else if (g_str_has_suffix (name, ENDING_CLASS))
-		{
-			g_autofree gchar *plain = g_strndup (name, strlen (name) - strlen (ENDING_CLASS));
-
-			add_found (self, g_strconcat ("class/", plain, NULL), path);
-		}
-		else if (g_str_has_suffix (name, ENDING_PAIRS))
-			g_ptr_array_add (self->pair_paths, g_strdup (path));
-		else if (deep && depth < MAX_DEPTH && strchr (name, '.') == NULL && !g_file_test (path, G_FILE_TEST_IS_SYMLINK) &&
+		if (!note_file (self, name, path) && deep && depth < MAX_DEPTH && strchr (name, '.') == NULL && !g_file_test (path, G_FILE_TEST_IS_SYMLINK) &&
 		         g_file_test (path, G_FILE_TEST_IS_DIR))
 			scan_folder (self, path, TRUE, depth + 1, visited);
 	}
@@ -333,11 +355,27 @@ scan (LrgSubstanceLibrary *self)
 
 	g_hash_table_remove_all (self->found);
 	g_ptr_array_set_size (self->pair_paths, 0);
+	g_ptr_array_set_size (self->property_paths, 0);
 	g_ptr_array_set_size (self->seen_folders, 0);
 	for (i = 0; i < self->folders->len; i++)
 	{
 		const Folder *folder = g_ptr_array_index (self->folders, i);
 
+		if (folder->packed != NULL)
+		{
+			g_autoptr(GPtrArray) names = g_hash_table_get_keys_as_ptr_array (folder->packed);
+			guint                k;
+
+			g_ptr_array_sort (names, by_name);
+			for (k = 0; k < names->len; k++)
+			{
+				g_autofree gchar *path = g_strconcat (folder->path, "/", g_ptr_array_index (names, k), NULL);
+				g_autofree gchar *base = g_path_get_basename (path);
+
+				note_file (self, base, path);
+			}
+			continue;
+		}
 		scan_folder (self, folder->path, folder->place != LRG_SUBSTANCE_PLACE_LEVEL, 0, &visited);
 	}
 	if (visited > MAX_VISITED)
@@ -345,11 +383,48 @@ scan (LrgSubstanceLibrary *self)
 	self->scanned = TRUE;
 }
 
+static File * file_of (LrgSubstanceLibrary *self,
+                       const gchar         *name,
+                       const gchar         *path,
+                       gboolean             again,
+                       gboolean            *out_changed);
+
+/* Tells the registry what files say of properties, before a material is read: of two
+ * that say something of the same name the first in the search counts. */
+static void
+declare_properties (LrgSubstanceLibrary *self,
+                    gboolean             again)
+{
+	g_autoptr(GHashTable) done = g_hash_table_new (g_str_hash, g_str_equal);
+	guint                 i;
+	guint                 k;
+
+	g_ptr_array_set_size (self->property_problems, 0);
+	for (i = 0; i < self->property_paths->len; i++)
+	{
+		const gchar *path = g_ptr_array_index (self->property_paths, i);
+		const File  *file = file_of (self, "properties", path, again, NULL);
+
+		if (file->problem != NULL)
+			g_ptr_array_add (self->property_problems, g_strdup (file->problem));
+		for (k = 0; file->doc != NULL && k < file->doc->properties->len; k++)
+		{
+			const SubstancePropertyDoc *doc = g_ptr_array_index (file->doc->properties, k);
+			g_autoptr(GError)           error = NULL;
+
+			if (g_hash_table_add (done, doc->property->name) && _lrg_substance_property_declare_of_file (doc->property, &error) == 0)
+				g_ptr_array_add (self->property_problems, g_strdup_printf ("%s:%u: %s", path, doc->line, error->message));
+		}
+	}
+}
+
 static void
 ensure_scanned (LrgSubstanceLibrary *self)
 {
-	if (!self->scanned)
-		scan (self);
+	if (self->scanned)
+		return;
+	scan (self);
+	declare_properties (self, FALSE);
 }
 
 static gint
@@ -393,16 +468,17 @@ folders_changed (LrgSubstanceLibrary *self)
 		lrg_substance_library_refresh (self);
 }
 
-void
-lrg_substance_library_add_folder (LrgSubstanceLibrary *self,
-                                  const gchar         *folder,
-                                  LrgSubstancePlace    place)
+/* Takes @path and @packed. */
+static void
+add_place (LrgSubstanceLibrary *self,
+           gchar               *path,
+           GHashTable          *packed,
+           LrgSubstancePlace    place)
 {
-	Folder *new_one;
+	Folder *new_one = g_new0 (Folder, 1);
 
-	g_return_if_fail (LRG_IS_SUBSTANCE_LIBRARY (self) && folder != NULL && *folder != '\0');
-	new_one = g_new0 (Folder, 1);
-	new_one->path = g_canonicalize_filename (folder, NULL);
+	new_one->path = path;
+	new_one->packed = packed;
 	new_one->place = place;
 	g_rec_mutex_lock (&self->lock);
 	new_one->order = ++self->n_added;
@@ -411,6 +487,107 @@ lrg_substance_library_add_folder (LrgSubstanceLibrary *self,
 	g_ptr_array_sort (self->folders, by_place);
 	g_rec_mutex_unlock (&self->lock);
 	folders_changed (self);
+}
+
+void
+lrg_substance_library_add_folder (LrgSubstanceLibrary *self,
+                                  const gchar         *folder,
+                                  LrgSubstancePlace    place)
+{
+	g_return_if_fail (LRG_IS_SUBSTANCE_LIBRARY (self) && folder != NULL && *folder != '\0');
+	add_place (self, g_canonicalize_filename (folder, NULL), NULL, place);
+}
+
+/* "/games/pack.rres" as a folder; @engine: for what the exporter took along */
+static gchar *
+folder_of_pack (const gchar *filename,
+                gboolean     engine)
+{
+	g_autofree gchar *path = g_canonicalize_filename (filename, NULL);
+
+	return g_strconcat (path, engine ? "!engine" : "!", NULL);
+}
+
+guint
+lrg_substance_library_add_pack (LrgSubstanceLibrary *self,
+                                LrgAssetPack        *pack,
+                                LrgSubstancePlace    place)
+{
+	/* as in the folder of a project, and at the root for a pack of nothing else */
+	static const gchar *const inside[] = { "materials/", "assets/materials/" };
+	GHashTable               *own;
+	GHashTable               *engine;
+	GList                    *names;
+	GList                    *l;
+	const guint               prefix = (guint) strlen (SUBSTANCE_PACK_PREFIX);
+	guint                     n;
+	guint                     i;
+
+	g_return_val_if_fail (LRG_IS_SUBSTANCE_LIBRARY (self) && LRG_IS_ASSET_PACK (pack), 0);
+	own = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, (GDestroyNotify) g_bytes_unref);
+	engine = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, (GDestroyNotify) g_bytes_unref);
+	names = lrg_asset_pack_list_resources (pack);
+	for (l = names; l != NULL; l = l->next)
+	{
+		const gchar       *name = l->data;
+		const gboolean     of_engine = g_str_has_prefix (name, SUBSTANCE_PACK_PREFIX);
+		gboolean           here = of_engine || strchr (name, '/') == NULL;
+		g_autoptr(GError)  error = NULL;
+		guint8            *data;
+		gsize              size = 0;
+
+		if (!_lrg_substance_is_file_name (name))
+			continue;
+		for (i = 0; i < G_N_ELEMENTS (inside); i++)
+			here = here || g_str_has_prefix (name, inside[i]);
+		if (!here)
+			continue;
+		data = lrg_asset_pack_load_raw (pack, name, &size, &error);
+		if (data == NULL)
+		{
+			lrg_message (LRG_LOG_DOMAIN_CORE, "Materials: %s!/%s: %s", lrg_asset_pack_get_filename (pack), name, error->message);
+			continue;
+		}
+		g_hash_table_replace (of_engine ? engine : own, g_strdup (of_engine ? name + prefix : name), g_bytes_new_take (data, size));
+	}
+	g_list_free_full (names, g_free);
+	n = g_hash_table_size (own) + g_hash_table_size (engine);
+	if (g_hash_table_size (engine) > 0)
+		add_place (self, folder_of_pack (lrg_asset_pack_get_filename (pack), TRUE), engine, LRG_SUBSTANCE_PLACE_ENGINE);
+	else
+		g_hash_table_unref (engine);
+	if (g_hash_table_size (own) > 0)
+		add_place (self, folder_of_pack (lrg_asset_pack_get_filename (pack), FALSE), own, place);
+	else
+		g_hash_table_unref (own);
+	return n;
+}
+
+void
+lrg_substance_library_remove_pack (LrgSubstanceLibrary *self,
+                                   const gchar         *filename)
+{
+	guint gone = 0;
+	guint i;
+
+	g_return_if_fail (LRG_IS_SUBSTANCE_LIBRARY (self) && filename != NULL);
+	for (i = 0; i < 2; i++)
+	{
+		g_autofree gchar *path = folder_of_pack (filename, i == 1);
+
+		g_rec_mutex_lock (&self->lock);
+		gone += drop_folder (self, path) ? 1 : 0;
+		g_rec_mutex_unlock (&self->lock);
+	}
+	if (gone > 0)
+		folders_changed (self);
+}
+
+gboolean
+_lrg_substance_is_file_name (const gchar *name)
+{
+	return g_str_has_suffix (name, ENDING_MATERIAL) || g_str_has_suffix (name, ENDING_CLASS) || g_str_has_suffix (name, ENDING_PAIRS) ||
+	       g_str_has_suffix (name, ENDING_PROPERTIES);
 }
 
 void
@@ -448,6 +625,37 @@ lrg_substance_library_get_folders (LrgSubstanceLibrary *self)
  * Files
  * ========================================================================== */
 
+/* A rule that asks for something nobody has is never used. */
+static void
+hint_rule (const SubstanceDoc   *doc,
+           const SubstanceEntry *entry)
+{
+	g_autoptr(SubstanceRule)  rule = _lrg_substance_rule_new (entry->rule, NULL);
+	const guint              *inputs;
+	guint                     n = 0;
+	guint                     i;
+	guint                     k;
+
+	inputs = rule != NULL ? _lrg_substance_rule_get_inputs (rule, &n) : NULL;
+	for (i = 0; i < n; i++)
+	{
+		const LrgSubstanceProperty *p = lrg_substance_property_get (inputs[i]);
+		const gchar                *meant;
+
+		if (p == NULL || p->declared)
+			continue;
+		for (k = 0; k < doc->entries->len; k++)
+			if (strcmp (((SubstanceEntry *) g_ptr_array_index (doc->entries, k))->name, p->name) == 0)
+				break;
+		if (k < doc->entries->len)
+			continue;
+		meant = lrg_substance_property_suggest (p->name);
+		lrg_message (LRG_LOG_DOMAIN_CORE, "%s:%u: %s: its rule asks for \"%s\", which this file does not say%s%s%s; without it the rule is not used",
+		             doc->path, entry->line, entry->name, p->name, meant != NULL ? "; did you mean \"" : "", meant != NULL ? meant : "",
+		             meant != NULL ? "\"?" : "");
+	}
+}
+
 /* What people will want to know though nothing is refused. */
 static void
 hint (const SubstanceDoc *doc)
@@ -470,12 +678,39 @@ hint (const SubstanceDoc *doc)
 				             entry->name, meant);
 			continue;
 		}
+		if (entry->rule != NULL)
+			hint_rule (doc, entry);
 		if (p->kind != LRG_SUBSTANCE_KIND_NUMBER || entry->value == NULL || !lrg_substance_parse_number (entry->value, p->unit, &v, NULL))
 			continue;
-		if (v < p->usual_minimum || v > p->usual_maximum)
-			lrg_message (LRG_LOG_DOMAIN_CORE, "%s:%u: %s: %s is taken, but unusual; the unit is %s", doc->path, entry->line, entry->name,
-			             entry->value, p->unit);
+		/* what is impossible is refused, and that says enough */
+		if ((v < p->usual_minimum || v > p->usual_maximum) && v >= p->minimum && v <= p->maximum)
+		{
+			g_autofree gchar *least = lrg_substance_format_number (p->usual_minimum, p->unit);
+			g_autofree gchar *most = lrg_substance_format_number (p->usual_maximum, p->unit);
+			const gboolean    bare = entry->value[strspn (entry->value, "+-.0123456789eE ")] == '\0' && strcmp (p->unit, "1") != 0;
+
+			lrg_message (LRG_LOG_DOMAIN_CORE, "%s:%u: %s: %s is taken, but unusual: most have %s to %s%s%s", doc->path, entry->line, entry->name,
+			             entry->value, least, most, bare ? "; without a unit it is " : "", bare ? p->unit : "");
+		}
 	}
+}
+
+/* What @path is in a pack, NULL for a file on its own. */
+static GBytes *
+find_packed (LrgSubstanceLibrary *self,
+             const gchar         *path)
+{
+	guint i;
+
+	for (i = 0; i < self->folders->len; i++)
+	{
+		const Folder *folder = g_ptr_array_index (self->folders, i);
+		const gsize   n = strlen (folder->path);
+
+		if (folder->packed != NULL && strncmp (path, folder->path, n) == 0 && path[n] == '/')
+			return g_hash_table_lookup (folder->packed, path + n + 1);
+	}
+	return NULL;
 }
 
 /* The file, read when it is not or is another now (@again).  @out_changed is
@@ -492,15 +727,25 @@ file_of (LrgSubstanceLibrary *self,
 	SubstanceDoc *doc;
 	GError       *error = NULL;
 	gint64        when = 0;
+	GBytes       *packed;
 
 	if (file != NULL && !again)
 		return file;
-	if (g_stat (path, &now) != 0)
+	packed = find_packed (self, path);
+	if (packed != NULL)
+	{
+		/* its bytes are kept, so another pack of that name has others */
 		memset (&now, 0, sizeof now);
+		now.st_size = (gssize) g_bytes_get_size (packed);
+		when = (gint64) g_bytes_hash (packed);
+	}
+	else if (g_stat (path, &now) != 0)
+		memset (&now, 0, sizeof now);
+	if (packed == NULL)
 #ifdef __linux__
-	when = (gint64) now.st_mtim.tv_sec * G_GINT64_CONSTANT (1000000000) + now.st_mtim.tv_nsec;
+		when = (gint64) now.st_mtim.tv_sec * G_GINT64_CONSTANT (1000000000) + now.st_mtim.tv_nsec;
 #else
-	when = (gint64) now.st_mtime;
+		when = (gint64) now.st_mtime;
 #endif
 	if (file != NULL && file->time == when && file->size == (gint64) now.st_size && file->node == (guint64) now.st_ino)
 		return file;
@@ -513,7 +758,8 @@ file_of (LrgSubstanceLibrary *self,
 	file->size = (gint64) now.st_size;
 	file->node = (guint64) now.st_ino;
 	g_clear_pointer (&file->problem, g_free);
-	doc = _lrg_substance_doc_new_from_file (name, path, &error);
+	doc = packed != NULL ? _lrg_substance_doc_new_from_data (name, path, g_bytes_get_data (packed, NULL), g_bytes_get_size (packed), &error)
+	                     : _lrg_substance_doc_new_from_file (name, path, &error);
 	if (doc == NULL)
 	{
 		/* what it said when it last made sense goes on */
@@ -695,8 +941,8 @@ _lrg_substance_library_build (LrgSubstanceLibrary  *self,
 
 			if (all != NULL && *all != NULL)
 			{
-				g_set_error (error, LRG_SUBSTANCE_ERROR, LRG_SUBSTANCE_ERROR_NOT_FOUND, "%s: class: there is no \"%s\"; there are %s",
-				             doc->path != NULL ? doc->path : doc->name, class_name, names);
+				g_set_error (error, LRG_SUBSTANCE_ERROR, LRG_SUBSTANCE_ERROR_NOT_FOUND, "%s: class: there is no \"%s\"; there are %s; or write %s%s",
+				             doc->path != NULL ? doc->path : doc->name, class_name, names, class_name, ENDING_CLASS);
 				return NULL;
 			}
 			/* a game that left the engine's files behind: only what is given counts */
@@ -728,6 +974,27 @@ tell (LrgSubstanceLibrary *self,
 	g_signal_emit (self, signals[SIGNAL_PROBLEM], 0, problem);
 }
 
+/* Looks into the folders when nobody has yet, and tells what is wrong with files of
+ * properties. */
+static void
+tell_of_properties (LrgSubstanceLibrary *self)
+{
+	g_autoptr(GPtrArray) news = NULL;
+	guint                i;
+
+	g_rec_mutex_lock (&self->lock);
+	if (!self->scanned)
+	{
+		ensure_scanned (self);
+		news = g_ptr_array_new_with_free_func (g_free);
+		for (i = 0; i < self->property_problems->len; i++)
+			g_ptr_array_add (news, g_strdup (g_ptr_array_index (self->property_problems, i)));
+	}
+	g_rec_mutex_unlock (&self->lock);
+	for (i = 0; news != NULL && i < news->len; i++)
+		tell (self, g_ptr_array_index (news, i));
+}
+
 LrgSubstance *
 lrg_substance_library_get (LrgSubstanceLibrary  *self,
                            const gchar          *name,
@@ -741,6 +1008,7 @@ lrg_substance_library_get (LrgSubstanceLibrary  *self,
 	g_return_val_if_fail (LRG_IS_SUBSTANCE_LIBRARY (self), NULL);
 	g_return_val_if_fail (name != NULL, NULL);
 	g_return_val_if_fail (error == NULL || *error == NULL, NULL);
+	tell_of_properties (self);
 	g_rec_mutex_lock (&self->lock);
 	ensure_scanned (self);
 	loaded = g_hash_table_lookup (self->loaded, name);
@@ -973,6 +1241,8 @@ is_found (LrgSubstanceLibrary *self,
 
 	if (g_str_has_suffix (base, ENDING_PAIRS))
 		paths = self->pair_paths;
+	else if (g_str_has_suffix (base, ENDING_PROPERTIES))
+		paths = self->property_paths;
 	else
 	{
 		if (g_str_has_suffix (base, ENDING_CLASS))
@@ -1035,6 +1305,8 @@ lrg_substance_library_refresh (LrgSubstanceLibrary *self)
 	while (g_hash_table_iter_next (&iter, &key, NULL))
 		if (!is_found (self, key))
 			g_hash_table_iter_remove (&iter);
+	/* what they are measured in comes before the materials */
+	declare_properties (self, TRUE);
 	{
 		g_autoptr(GPtrArray) paths = g_hash_table_get_keys_as_ptr_array (self->files);
 
@@ -1045,7 +1317,7 @@ lrg_substance_library_refresh (LrgSubstanceLibrary *self)
 			gboolean          read = FALSE;
 			const File       *file = file_of (self, name, path, TRUE, &read);
 
-			if (file->problem != NULL)
+			if (file->problem != NULL && !g_str_has_suffix (path, ENDING_PROPERTIES))
 				g_ptr_array_add (problems, g_strdup (file->problem));
 			pairs = pairs || (read && g_str_has_suffix (path, ENDING_PAIRS));
 		}
@@ -1099,6 +1371,8 @@ lrg_substance_library_refresh (LrgSubstanceLibrary *self)
 		g_clear_pointer (&self->exceptions, _lrg_substance_exceptions_unref);
 		g_ptr_array_set_size (self->pair_problems, 0);
 	}
+	for (i = 0; i < self->property_problems->len; i++)
+		g_ptr_array_add (problems, g_strdup (g_ptr_array_index (self->property_problems, i)));
 	/* a problem that is cured is news when it comes back */
 	g_hash_table_iter_init (&iter, self->told);
 	while (g_hash_table_iter_next (&iter, &key, NULL))
@@ -1144,6 +1418,9 @@ lrg_substance_library_get_problems (LrgSubstanceLibrary *self)
 	}
 	for (i = 0; i < self->pair_problems->len; i++)
 		g_ptr_array_add (lines, g_strdup (g_ptr_array_index (self->pair_problems, i)));
+	for (i = 0; i < self->property_problems->len; i++)
+		if (!g_ptr_array_find_with_equal_func (lines, g_ptr_array_index (self->property_problems, i), g_str_equal, NULL))
+			g_ptr_array_add (lines, g_strdup (g_ptr_array_index (self->property_problems, i)));
 	g_rec_mutex_unlock (&self->lock);
 	g_ptr_array_sort (lines, by_name);
 	g_ptr_array_add (lines, NULL);
@@ -1197,7 +1474,7 @@ watch_again (LrgSubstanceLibrary *self)
 	{
 		const gchar *path = ((Folder *) g_ptr_array_index (self->folders, i))->path;
 
-		if (!g_file_test (path, G_FILE_TEST_IS_DIR))
+		if (((Folder *) g_ptr_array_index (self->folders, i))->packed == NULL && !g_file_test (path, G_FILE_TEST_IS_DIR))
 			g_ptr_array_add (folders, g_strdup (path));
 	}
 	g_rec_mutex_unlock (&self->lock);
@@ -1257,6 +1534,7 @@ lrg_substance_library_make_like (LrgSubstanceLibrary  *self,
 	g_autoptr(GFileOutputStream) stream = NULL;
 	g_autofree gchar         *file = NULL;
 	g_autofree gchar         *path = NULL;
+	gpointer                  reader;
 	guint                     i;
 
 	g_return_val_if_fail (LRG_IS_SUBSTANCE_LIBRARY (self), NULL);
@@ -1273,6 +1551,7 @@ lrg_substance_library_make_like (LrgSubstanceLibrary  *self,
 		return NULL;
 	text = g_string_new (NULL);
 	g_string_append_printf (text, "type: material\nbased-on: %s\n# take the # away from what differs\n", like);
+	reader = _lrg_substance_enter ();
 	for (i = 0; i < G_N_ELEMENTS (first); i++)
 	{
 		const guint                 property = lrg_substance_property_find (first[i]);
@@ -1290,6 +1569,7 @@ lrg_substance_library_make_like (LrgSubstanceLibrary  *self,
 		number = lrg_substance_format_number (v->plain, lrg_substance_property_get (property)->unit);
 		g_string_append_printf (text, "#%s: %s\n", first[i], number);
 	}
+	_lrg_substance_leave (reader);
 	file = g_strconcat (name, ENDING_MATERIAL, NULL);
 	path = g_build_filename (folder, file, NULL);
 	g_mkdir_with_parents (folder, 0755);
@@ -1401,64 +1681,138 @@ static gchar               *noted_level;
 static gchar               *followed_level;     /* that the default library has */
 static gchar               *followed_project;
 static GPtrArray           *noted_mods;
+static GPtrArray           *noted_packs;       /* NotedPack */
 static LrgSubstanceLibrary *the_default;
 
-static void
-add_if_there (LrgSubstanceLibrary *self,
-              const gchar         *start,
-              LrgSubstancePlace    place)
+/* START/libregnum/materials when it is there. */
+static gchar *
+if_there (const gchar *start)
 {
-	g_autofree gchar *folder = g_build_filename (start, "libregnum", "materials", NULL);
+	gchar *folder = g_build_filename (start, "libregnum", "materials", NULL);
 
 	if (g_file_test (folder, G_FILE_TEST_IS_DIR))
-		lrg_substance_library_add_folder (self, folder, place);
+		return folder;
+	g_free (folder);
+	return NULL;
 }
 
 /* The engine's own files: where it is installed, or data/materials of the tree
  * it was built in.  What is found first is taken, for the same files may be in
  * several places. */
-static void
-add_engine_folder (LrgSubstanceLibrary *self)
+gchar *
+_lrg_substance_library_find_engine_folder (void)
 {
 	const gchar * const *system = g_get_system_data_dirs ();
 	g_autofree gchar    *exe = lrg_portable_exe_path ();
+	gchar               *found = NULL;
 	guint                i;
 
-#define FOUND (self->folders->len > 0)
 	if (exe != NULL)
 	{
 		g_autofree gchar *here = g_path_get_dirname (exe);
-		g_autofree gchar *beside = g_build_filename (here, "materials", NULL);
 
 		/* a game that was handed out: its files lie beside it */
-		if (g_file_test (beside, G_FILE_TEST_IS_DIR))
-			lrg_substance_library_add_folder (self, beside, LRG_SUBSTANCE_PLACE_ENGINE);
+		found = g_build_filename (here, "materials", NULL);
+		if (g_file_test (found, G_FILE_TEST_IS_DIR))
+			return found;
+		g_clear_pointer (&found, g_free);
 		/* a build tree: the program is somewhere under build/ or tests/ */
-		for (i = 0; i < 5 && !FOUND; i++)
+		for (i = 0; i < 5 && found == NULL; i++)
 		{
 			g_autofree gchar *up = g_path_get_dirname (here);
 			g_autofree gchar *data = g_build_filename (here, "data", "materials", "metal.material-class.yaml", NULL);
 			g_autofree gchar *shared = g_build_filename (here, "share", NULL);
 
-			if (g_file_test (data, G_FILE_TEST_EXISTS))
-			{
-				g_autofree gchar *folder = g_path_get_dirname (data);
-
-				lrg_substance_library_add_folder (self, folder, LRG_SUBSTANCE_PLACE_ENGINE);
-			}
-			else
-				add_if_there (self, shared, LRG_SUBSTANCE_PLACE_ENGINE);
+			found = g_file_test (data, G_FILE_TEST_EXISTS) ? g_path_get_dirname (data) : if_there (shared);
 			g_free (here);
 			here = g_steal_pointer (&up);
 		}
 	}
 #ifdef LRG_DATADIR
-	if (!FOUND)
-		add_if_there (self, LRG_DATADIR, LRG_SUBSTANCE_PLACE_ENGINE);
+	if (found == NULL)
+		found = if_there (LRG_DATADIR);
 #endif
-	for (i = 0; !FOUND && system != NULL && system[i] != NULL; i++)
-		add_if_there (self, system[i], LRG_SUBSTANCE_PLACE_ENGINE);
-#undef FOUND
+	for (i = 0; found == NULL && system != NULL && system[i] != NULL; i++)
+		found = if_there (system[i]);
+	return found;
+}
+
+/* A pack that was opened: it is opened again when somebody asks for a material, for
+ * the game may have closed it by then. */
+typedef struct
+{
+	gchar *filename;
+	gchar *password;       /* nullable */
+} NotedPack;
+
+static LrgAssetPack *
+open_noted (const NotedPack *noted)
+{
+	/* one that is gone or broken has told so when the game opened it */
+	return noted->password != NULL ? lrg_asset_pack_new_encrypted (noted->filename, noted->password, NULL)
+	                               : lrg_asset_pack_new (noted->filename, NULL);
+}
+
+static void
+add_noted_pack (LrgSubstanceLibrary *self,
+                const NotedPack     *noted)
+{
+	g_autoptr(LrgAssetPack) pack = open_noted (noted);
+
+	if (pack != NULL)
+		lrg_substance_library_add_pack (self, pack, LRG_SUBSTANCE_PLACE_PROJECT);
+}
+
+void
+_lrg_substance_library_note_pack (const gchar *filename,
+                                  const gchar *password)
+{
+	g_autofree gchar *path = g_canonicalize_filename (filename, NULL);
+	NotedPack        *noted = NULL;
+	guint             i;
+
+	g_rec_mutex_lock (&notes_lock);
+	if (noted_packs == NULL)
+		noted_packs = g_ptr_array_new ();
+	for (i = 0; i < noted_packs->len && noted == NULL; i++)
+		if (strcmp (((NotedPack *) g_ptr_array_index (noted_packs, i))->filename, path) == 0)
+			noted = g_ptr_array_index (noted_packs, i);
+	if (noted == NULL || (password != NULL && g_strcmp0 (noted->password, password) != 0))
+	{
+		if (noted == NULL)
+		{
+			noted = g_new0 (NotedPack, 1);
+			noted->filename = g_steal_pointer (&path);
+			g_ptr_array_add (noted_packs, noted);
+		}
+		g_set_str (&noted->password, password);
+		if (the_default != NULL)
+			add_noted_pack (the_default, noted);
+	}
+	g_rec_mutex_unlock (&notes_lock);
+}
+
+gchar *
+_lrg_substance_library_read_packed (const gchar *name)
+{
+	gchar *text = NULL;
+	guint  i;
+
+	g_rec_mutex_lock (&notes_lock);
+	for (i = noted_packs != NULL ? noted_packs->len : 0; i > 0 && text == NULL; i--)
+	{
+		g_autoptr(LrgAssetPack)  pack = open_noted (g_ptr_array_index (noted_packs, i - 1));
+		g_autofree guint8       *data = NULL;
+		gsize                    size = 0;
+
+		if (pack == NULL || !lrg_asset_pack_contains (pack, name))
+			continue;
+		data = lrg_asset_pack_load_raw (pack, name, &size, NULL);
+		if (data != NULL && g_utf8_validate ((const gchar *) data, (gssize) size, NULL))
+			text = g_strndup ((const gchar *) data, size);
+	}
+	g_rec_mutex_unlock (&notes_lock);
+	return text;
 }
 
 /* The folders of a project that hold its materials. */
@@ -1522,9 +1876,17 @@ lrg_substance_library_get_default (void)
 	g_rec_mutex_lock (&notes_lock);
 	if (the_default == NULL)
 	{
+		g_autofree gchar *engine = _lrg_substance_library_find_engine_folder ();
+		g_autofree gchar *user = if_there (g_get_user_data_dir ());
+
 		self = lrg_substance_library_new ();
-		add_engine_folder (self);
-		add_if_there (self, g_get_user_data_dir (), LRG_SUBSTANCE_PLACE_ENGINE);
+		if (engine != NULL)
+			lrg_substance_library_add_folder (self, engine, LRG_SUBSTANCE_PLACE_ENGINE);
+		/* a game takes along what it was made with, and that counts */
+		for (i = 0; noted_packs != NULL && i < noted_packs->len; i++)
+			add_noted_pack (self, g_ptr_array_index (noted_packs, i));
+		if (user != NULL)
+			lrg_substance_library_add_folder (self, user, LRG_SUBSTANCE_PLACE_ENGINE);
 		path = g_getenv ("LRG_MATERIAL_PATH");
 		if (path != NULL && *path != '\0')
 		{

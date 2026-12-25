@@ -12,6 +12,7 @@
 #include "lrg-data-loader.h"
 #include "../audio/lrg-wave-data.h"
 #include "../lrg-log.h"
+#include "../substance/lrg-substance-private.h"
 
 /* Private structure */
 struct _LrgAssetPack
@@ -196,6 +197,8 @@ lrg_asset_pack_new (const gchar  *path,
     lrg_log_debug ("Opened asset pack '%s' with %u resources",
                   path,
                   lrg_asset_pack_get_resource_count (self));
+    /* its materials, should anybody ask for one */
+    _lrg_substance_library_note_pack (path, NULL);
 
     return self;
 }
@@ -227,6 +230,7 @@ lrg_asset_pack_new_encrypted (const gchar  *path,
 
     /* Set the cipher password for subsequent resource loads */
     grl_resource_pack_set_cipher_password (self->pack, password);
+    _lrg_substance_library_note_pack (path, password);
 
     return self;
 }

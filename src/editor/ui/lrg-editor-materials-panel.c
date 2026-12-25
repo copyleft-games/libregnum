@@ -11,6 +11,7 @@
  *   | Mild steel       metal    |  density    7850 ..     EN 1991-1-1   |
  *   | Oak, white ..    wood     |  damping    0.002    ?  metal         |
  *   +---------------------------+--------------------------------------+
+ *   | On in this level  [weight, decay: 10..........................]  |
  *   | 118 materials; /.../mild-steel.material.yaml                      |
  *   +------------------------------------------------------------------+
  */
@@ -31,6 +32,7 @@
 
 /* Below this width the values go under the list */
 #define SIDE_BY_SIDE_W (520.0f)
+#define MIN_TABLE_H    (110.0f)
 
 /* A line of the table of values. */
 #define TYPE_VALUE_LINE (value_line_get_type ())
@@ -83,8 +85,12 @@ struct _LrgEditorMaterialsPanel
 	gboolean             stale;         /* a file has changed */
 	gboolean             syncing;
 	guint                n_all;
+	LrgLevel            *level;         /* weak: whose parts are shown */
+	guint                generation;    /* of what is said of parts */
 
 	LrgWidget           *row;
+	LrgWidget           *parts_row;
+	LrgTextInput        *parts_input;
 	LrgTextInput        *search_input;
 	LrgTextInput        *name_input;
 	LrgWidget           *make_chip;
@@ -259,9 +265,73 @@ follow (LrgEditorMaterialsPanel *self)
 		show_all (self);
 }
 
+/* What the level that is open says of the parts of the material system. */
+static void
+follow_level (LrgEditorMaterialsPanel *self)
+{
+	LrgEditor        *editor = self->app != NULL ? lrg_editor_app_get_editor (self->app) : NULL;
+	LrgLevel         *level = editor != NULL ? lrg_editor_get_level (editor) : NULL;
+	const guint       generation = lrg_substance_parts_get_generation ();
+	g_autofree gchar *text = NULL;
+
+	if (level == self->level && generation == self->generation)
+		return;
+	g_set_weak_pointer (&self->level, level);
+	self->generation = generation;
+	text = level != NULL ? lrg_substance_parts_get_text (lrg_level_get_material_parts (level)) : g_strdup ("");
+	lrg_text_input_set_text (self->parts_input, text);
+	lrg_widget_set_enabled (LRG_WIDGET (self->parts_input), level != NULL);
+}
+
 /* ==========================================================================
  * Widgets -> model
  * ========================================================================== */
+
+gboolean
+lrg_editor_materials_panel_set_level_parts (LrgEditorMaterialsPanel  *self,
+                                            const gchar              *text,
+                                            GError                  **error)
+{
+	g_autoptr(LrgSubstanceParts) tried = lrg_substance_parts_new ();
+	LrgSubstanceParts           *parts;
+	LrgEditor                   *editor;
+	LrgEditorCommand            *command;
+	g_auto(GValue)               before = G_VALUE_INIT;
+	g_auto(GValue)               after = G_VALUE_INIT;
+
+	g_return_val_if_fail (LRG_IS_EDITOR_MATERIALS_PANEL (self), FALSE);
+	g_return_val_if_fail (error == NULL || *error == NULL, FALSE);
+	editor = self->app != NULL ? lrg_editor_app_get_editor (self->app) : NULL;
+	if (editor == NULL || lrg_editor_get_level (editor) == NULL)
+	{
+		g_set_error_literal (error, LRG_SUBSTANCE_ERROR, LRG_SUBSTANCE_ERROR_NOT_FOUND, "open a level first, it is written there");
+		return FALSE;
+	}
+	if (!lrg_substance_parts_set_text (tried, text, error))
+		return FALSE;
+	parts = lrg_level_get_material_parts (lrg_editor_get_level (editor));
+	g_value_init (&before, G_TYPE_STRING);
+	g_value_take_string (&before, lrg_substance_parts_get_text (parts));
+	g_value_init (&after, G_TYPE_STRING);
+	g_value_take_string (&after, lrg_substance_parts_get_text (tried));
+	if (strcmp (g_value_get_string (&before), g_value_get_string (&after)) == 0)
+		return TRUE;
+	command = lrg_editor_command_new_set_property (G_OBJECT (parts), "text", &before, &after);
+	lrg_editor_command_set_label (command, "Parts of the material system");
+	lrg_editor_execute (editor, command);
+	return TRUE;
+}
+
+static void
+on_parts (LrgTextInput *input,
+          gpointer      user_data)
+{
+	LrgEditorMaterialsPanel *self = user_data;
+	g_autoptr(GError)        error = NULL;
+
+	if (!lrg_editor_materials_panel_set_level_parts (self, lrg_text_input_get_text (input), &error) && self->app != NULL)
+		editor_app_notify (self->app, EDITOR_NOTIFY_ERROR, "%s", error->message);
+}
 
 static void
 on_search_changed (LrgTextInput *input,
@@ -381,7 +451,10 @@ lrg_editor_materials_panel_step (LrgWidget *widget,
 	LrgEditorMaterialsPanel *self = LRG_EDITOR_MATERIALS_PANEL (widget);
 
 	if (lrg_widget_get_width (widget) > 0.0f && lrg_widget_get_height (widget) > 0.0f)
+	{
 		follow (self);
+		follow_level (self);
+	}
 	return FALSE;
 }
 
@@ -408,6 +481,17 @@ lrg_editor_materials_panel_layout_children (LrgContainer *container)
 	lrg_widget_get_preferred_size (LRG_WIDGET (self->footer), &pw, &ph);
 	lrg_widget_place_in_slot (LRG_WIDGET (self->footer), pad, MAX (y, bottom - ph), inner, ph);
 	bottom = MAX (y, bottom - ph - gap);
+	lrg_widget_get_preferred_size (self->parts_row, &pw, &ph);
+	/* in a low panel the tables come first */
+	if (bottom - y - ph - gap < MIN_TABLE_H)
+		ph = 0.0f;
+	if (lrg_widget_get_visible (self->parts_row) != (ph > 0.0f))
+		lrg_widget_set_visible (self->parts_row, ph > 0.0f);
+	if (ph > 0.0f)
+	{
+		lrg_widget_place_in_slot (self->parts_row, pad, bottom - ph, inner, ph);
+		bottom -= ph + gap;
+	}
 	room = bottom - y;
 	if (w >= SIDE_BY_SIDE_W)
 	{
@@ -431,6 +515,7 @@ lrg_editor_materials_panel_dispose (GObject *object)
 	LrgEditorMaterialsPanel *self = LRG_EDITOR_MATERIALS_PANEL (object);
 
 	g_clear_weak_pointer (&self->app);
+	g_clear_weak_pointer (&self->level);
 	g_clear_object (&self->library);
 	g_clear_object (&self->materials);
 	g_clear_object (&self->values);
@@ -511,6 +596,17 @@ lrg_editor_materials_panel_init (LrgEditorMaterialsPanel *self)
 	lrg_table_set_model (self->table, G_LIST_MODEL (self->values));
 	add_to (c, LRG_WIDGET (self->table));
 
+	self->parts_row = LRG_WIDGET (lrg_hbox_new ());
+	lrg_widget_set_name (self->parts_row, "materials-parts-row");
+	lrg_container_set_spacing (LRG_CONTAINER (self->parts_row), 6.0f);
+	add_to (LRG_CONTAINER (self->parts_row), LRG_WIDGET (lrg_label_new ("On in this level")));
+	self->parts_input = lrg_text_input_new_with_placeholder ("nothing; weight, decay: 10, heat: off, or on for all");
+	lrg_widget_set_name (LRG_WIDGET (self->parts_input), "materials-parts");
+	lrg_widget_set_fill_weight (LRG_WIDGET (self->parts_input), 1.0f);
+	g_signal_connect (self->parts_input, "submitted", G_CALLBACK (on_parts), self);
+	add_to (LRG_CONTAINER (self->parts_row), LRG_WIDGET (self->parts_input));
+	add_to (c, self->parts_row);
+
 	footer = lrg_label_new ("");
 	lrg_widget_set_name (LRG_WIDGET (footer), "materials-footer");
 	lrg_widget_add_class (LRG_WIDGET (footer), "dim-label");
@@ -522,6 +618,12 @@ lrg_editor_materials_panel_init (LrgEditorMaterialsPanel *self)
  * Public API
  * ========================================================================== */
 
+static void
+a_show (gpointer data)
+{
+	editor_app_show_panel (LRG_EDITOR_APP (data), LRG_EDITOR_MATERIALS_PANEL_ID);
+}
+
 LrgEditorMaterialsPanel *
 lrg_editor_materials_panel_new (LrgEditorApp *app)
 {
@@ -530,6 +632,8 @@ lrg_editor_materials_panel_new (LrgEditorApp *app)
 	g_return_val_if_fail (LRG_IS_EDITOR_APP (app), NULL);
 	self = g_object_new (LRG_TYPE_EDITOR_MATERIALS_PANEL, NULL);
 	g_set_weak_pointer (&self->app, app);
+	lrg_editor_actions_add (lrg_editor_app_get_actions (app), "materials.show-panel", "Materials Panel", "Materials", NULL, a_show, NULL,
+	                        NULL, app);
 	return self;
 }
 

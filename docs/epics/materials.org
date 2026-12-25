@@ -143,7 +143,5 @@ First tests that people can judge: one bullet, five materials, three thicknesses
 Left open, on purpose:
 - No module reads a substance by itself; no level names one for a body, a wall or a pane yet (phase 3). The solver of bodies still combines two numbers instead of asking a pair.
 - Energies of =LrgDestructionMaterial= from the bridge want a look in play before anything goes over.
-- Materials in asset packs are not found, and an exported game does not take =data/materials= along by itself.
-- A game's own property gets its unit and range from code or a script, not from a file.
 - The panel shows and copies; sliders and the test bench are phase 7.
 - Layers of different stuff in one wall (padded cloth, plaster on brick) and what they weigh together are the thing's, not the material's: phases 4 and 6.

@@ -27,11 +27,11 @@ hot_and_wet (void)
 
 | One core of an Intel Core Ultra X9 388H | |
 |-------------------------------------------+---|
-| =lrg_substance_get()= | 4 ns |
-| =lrg_substance_get_at()= with a curve | 8 ns |
-| the same of what follows from others | 18 ns |
-| =lrg_substance_ask()= | 23 ns |
-| =lrg_substance_pair_get_friction()= | 39 ns |
+| =lrg_substance_get()= | 10 ns |
+| =lrg_substance_get_at()= with a curve | 13 ns |
+| the same of what follows from others | 28 ns |
+| =lrg_substance_ask()= | 38 ns |
+| =lrg_substance_pair_get_friction()= | 65 ns |
 
 - Words and colours: =lrg_substance_get_text()=, =lrg_substance_get_color()=.
 - By frequency, or along one axis: =lrg_substance_get_along()=; whether there is a curve: =lrg_substance_has_curve()=.
@@ -63,7 +63,7 @@ The law of mass holds for light walls. Heavy ones (brick, concrete) let through 
 :PROPERTIES:
 :CUSTOM_ID: substance-register
 :END:
-A name in a file is enough. Say what it is when files should be checked against it and when materials without it should have a value too:
+A name in a file is enough, and [[file:files.org::#substance-property-files][a file]] can say its unit, range and rule. The same from code:
 
 #+begin_src c
 static guint

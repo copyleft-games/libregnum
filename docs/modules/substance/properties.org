@@ -6,7 +6,7 @@
 *[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Substance]]* > Properties
 #+end_quote
 
-A bare number in a file is in the unit of this table. "From" and "to" are what is usual; the log says a word about what lies outside, and far outside it is refused. What nobody gives follows by law, by a rule of thumb, from the class, or is not known. Your own: [[file:code.org::#substance-register][from code]] or by [[file:index.org::#substance-start][writing the name]].
+A bare number in a file is in the unit of this table. "From" and "to" are what is usual; the log says a word about what lies outside, and far outside it is refused. What nobody gives follows by law, by a rule of thumb, from the class, or is not known. Your own: [[file:files.org::#substance-property-files][from a file]], [[file:code.org::#substance-register][from code]] or by [[file:index.org::#substance-start][writing the name]].
 
 | Property | Unit | From | To | Meaning |
 |--+--+--+--+--|
