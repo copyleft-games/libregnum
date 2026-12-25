@@ -1175,7 +1175,7 @@ blood_at (WoundCloth   *self,
 	out[0] /= sum;
 	/* blood in cloth has an edge: threads are full of it or have none */
 	{
-		const gfloat edge = 0.30f * self->hold;
+		const gfloat edge = self->skin ? 0.03f : 0.30f * self->hold;
 		const gfloat t = CLAMP ((out[0] - 0.45f * edge) / (1.1f * edge), 0.0f, 1.0f);
 
 		out[0] *= t * t * (3.0f - 2.0f * t);
@@ -1281,7 +1281,7 @@ paint_tile (WoundCloth  *self,
 				                  + 4 * ((gsize) (py * (guint) rough->height / map->side) * rough->width + px * (guint) rough->width / map->side);
 				guint8       *o = orm + 4 * (y / 2 * TILE / 2 + x / 2);
 				/* threads that are full shine; on skin it is a film */
-				const gfloat  full = CLAMP (blood[0] / self->hold - 0.35f, 0.0f, 1.0f) * CLAMP (blood[1] * 1.4f - 0.4f, 0.0f, 1.0f);
+				const gfloat  full = CLAMP (blood[0] / (self->skin ? 0.05f : self->hold) - 0.35f, 0.0f, 1.0f) * CLAMP (blood[1] * 1.4f - 0.4f, 0.0f, 1.0f);
 				const gfloat  smooth = self->skin ? 0.16f : 0.42f;
 
 				memcpy (o, r, 4);

@@ -8,6 +8,7 @@
  */
 
 #include <libregnum.h>
+#include <glib/gstdio.h>
 #include <string.h>
 
 #include "lrg-physics-check.h"
@@ -616,6 +617,77 @@ test_settings (void)
 	g_assert_null (lrg_wound_settings_describe_constant ("colour", NULL));
 }
 
+/* What is only asked for: files, names, one's own rules. */
+static void
+test_rest (void)
+{
+	g_autoptr(LrgAnatomy)       body = NULL;
+	g_autoptr(LrgOutfit)        outfit = NULL;
+	g_autoptr(LrgBleeding)      person = lrg_bleeding_new (75.0);
+	g_autoptr(LrgWoundSettings) mine = lrg_wound_settings_new ();
+	g_autoptr(LrgWoundSettings) read = lrg_wound_settings_new ();
+	g_autoptr(LrgWorld3D)       world = lrg_world3d_new ();
+	g_autoptr(GError)           error = NULL;
+	g_autofree gchar           *path = NULL;
+	const LrgWoundTrack         track = arm_track ();
+	LrgWoundTrack              *copy = lrg_wound_track_copy (&track);
+	LrgBleedingFlow             slow;
+	LrgBleedingFlow             fast;
+	gint                        file = g_file_open_tmp ("lrg-wound-XXXXXX.yaml", &path, &error);
+
+	g_assert_no_error (error);
+	g_close (file, NULL);
+	g_assert_cmpfloat (copy->hole_out, ==, track.hole_out);
+	lrg_wound_track_free (copy);
+	g_assert_cmpstr (g_quark_to_string (lrg_anatomy_error_quark ()), ==, "lrg-anatomy-error-quark");
+
+	g_assert_true (g_file_set_contents (path, lrg_anatomy_get_default_data (), -1, &error));
+	body = lrg_anatomy_new_from_file (path, &error);
+	g_assert_no_error (error);
+	g_assert_cmpfloat (lrg_anatomy_get_mass (body), ==, 75.0);
+	g_assert_cmpfloat (fabs (lrg_anatomy_get_height (body) - 1.76), <, 1e-6);
+
+	g_assert_true (g_file_set_contents (path, "worn:\n  - {name: coat, layers: wool 4 mm, covers: chest}\n", -1, &error));
+	outfit = lrg_outfit_new_from_file (path, &error);
+	g_assert_no_error (error);
+	g_assert_cmpstr (lrg_outfit_get_name (outfit, 0), ==, "coat");
+	g_assert_null (lrg_outfit_get_name (outfit, 1));
+	g_assert_cmpfloat (fabs (lrg_layers_get_wall (lrg_outfit_get_layers (outfit, 0)) - 0.004), <, 1e-6);
+
+	/* twice as much seeps when somebody says so */
+	lrg_bleeding_add_wound (person, &track);
+	g_assert_cmpuint (lrg_bleeding_get_n_wounds (person), ==, 1);
+	lrg_bleeding_advance (person, 0.01);
+	lrg_bleeding_get_flow (person, 0, &slow);
+	g_assert_true (lrg_wound_settings_set_constant (mine, "seep", 1.6e-4));
+	g_assert_false (lrg_wound_settings_set_constant (mine, "seep", -1.0));
+	g_assert_false (lrg_wound_settings_set_constant (mine, "nothing", 1.0));
+	lrg_bleeding_set_settings (person, mine);
+	lrg_bleeding_advance (person, 0.01);
+	lrg_bleeding_get_flow (person, 0, &fast);
+	g_assert_cmpfloat (fabs (fast.rate / slow.rate - 2.0), <, 0.01);
+	g_assert_cmpuint (lrg_bleeding_get_stage (person), ==, 1);
+	g_assert_cmpfloat (fabs (lrg_bleeding_get_pressure (person, TRUE) - 12400.0), <, 50.0);
+
+	g_assert_true (lrg_wound_settings_set_color (mine, "dust"));
+	g_assert_false (lrg_wound_settings_set_color (mine, "#12345"));
+	g_assert_cmpstr (lrg_wound_settings_get_color (mine), ==, "dust");
+	lrg_wound_settings_set_all (mine, LRG_WOUND_SWITCH_OFF);
+	g_assert_cmpint (lrg_wound_settings_get_switch (mine, LRG_WOUND_PART_POOLS), ==, LRG_WOUND_SWITCH_OFF);
+	{
+		g_autofree gchar *text = lrg_wound_settings_to_data (mine);
+
+		g_assert_true (g_file_set_contents (path, text, -1, &error));
+		g_assert_true (lrg_wound_settings_load_from_file (read, path, &error));
+		g_assert_cmpint (lrg_wound_settings_get_switch (read, LRG_WOUND_PART_SMEARS), ==, LRG_WOUND_SWITCH_OFF);
+	}
+	lrg_wound_settings_set_project_of (world, mine);
+	lrg_wound_settings_set_level_of (world, read);
+	g_assert_true (lrg_wound_settings_get_project_of (world) == mine);
+	g_assert_true (lrg_wound_settings_get_level_of (world) == read);
+	g_unlink (path);
+}
+
 int
 main (int    argc,
       char **argv)
@@ -632,5 +704,6 @@ main (int    argc,
 	g_test_add_func ("/wound/steps", test_steps);
 	g_test_add_func ("/wound/save", test_save);
 	g_test_add_func ("/wound/settings", test_settings);
+	g_test_add_func ("/wound/rest", test_rest);
 	return g_test_run ();
 }

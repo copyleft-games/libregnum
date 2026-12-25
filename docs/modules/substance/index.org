@@ -15,6 +15,7 @@ What things are made of, in one place: weight, strength, warmth, water, sound. A
 - [[file:weight.org][Weight]]: things weigh what they are made of, layer by layer; friction and bounce of two; what people can push
 - [[file:code.org][From code and scripts]]: asking fast, laws, changing, the older descriptions
 - [[file:failure.org][What happens under a load]]: bullets, blows, blasts, heat; off until switched on
+- [[file:wounds.org][Wounds and blood]]: a bullet through somebody, what bleeds, clothes, floors; off until switched on
 - [[file:library.org][The library]]: some 130 materials
 - [[file:differences.org][How far the numbers of today are from the library]]
 

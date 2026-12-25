@@ -207,6 +207,17 @@ test_off (void)
 	lrg_substance_parts_set (lrg_substance_parts_ensure (G_OBJECT (lrg_component_get_entity (LRG_COMPONENT (street.who[0])))), "wounds", LRG_SUBSTANCE_SWITCH_ON);
 	g_assert_cmpuint (shoot (&street, 0), ==, 1);
 	let_go_on (&street, 0.5, 1.0 / 60.0);
+	g_assert_nonnull (lrg_wound_component_get_anatomy (street.who[0]));
+	g_assert_cmpuint (lrg_outfit_get_n (lrg_wound_component_get_outfit (street.who[0])), ==, 1);
+	g_assert_nonnull (lrg_wound_component_get_settings (street.who[0]));
+	g_assert_nonnull (lrg_wound_level_component_get_settings (street.rules));
+	g_assert_null (lrg_wound_level_component_get_floor (street.rules, 0));
+	{
+		g_autoptr(LrgOutfit) nothing = lrg_outfit_new ();
+
+		lrg_wound_component_set_outfit (street.who[0], nothing);
+		g_assert_cmpuint (lrg_outfit_get_n (lrg_wound_component_get_outfit (street.who[0])), ==, 0);
+	}
 	/* wounds without bleeding */
 	g_assert_cmpfloat (lrg_bleeding_get_loss (lrg_wound_component_get_bleeding (street.who[0])), ==, 0.0);
 	close_street (&street);

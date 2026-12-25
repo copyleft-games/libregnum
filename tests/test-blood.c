@@ -239,6 +239,37 @@ test_floors (void)
 	g_assert_cmpfloat (sunk[2], >, 0.3);
 	g_assert_cmpfloat (sunk[3], >, 0.3);
 	{
+		/* boards: it runs along their joints; a wall has stains and no pools */
+		g_autoptr(LrgBloodFloor) boards = lrg_blood_floor_new (origin, up);
+		g_autoptr(LrgBloodFloor) wall = lrg_blood_floor_new (origin, (const gfloat[3]) { 0.0f, 0.0f, 1.0f });
+		const gfloat             at[3] = { 0.30f, 0.0f, 0.30f };
+		const gfloat             fast[3] = { 1.0f, 0.0f, -6.0f };
+		const gfloat             spacing[2] = { 0.0f, 0.0625f };
+		LrgSubstance            *oak = lrg_substance_library_get (lrg_substance_library_get_default (), "oak", NULL);
+		gfloat                   corner[3];
+		gfloat                   along[3];
+		guint                    version = 0;
+		gdouble                  pool = 1.0;
+
+		lrg_blood_floor_set_substance (boards, lrg_substance_ask, oak);
+		lrg_blood_floor_set_joints (boards, spacing, 0.002, 0.002);
+		lrg_blood_floor_pour (boards, at, 0.02, 10e-6);
+		lrg_blood_floor_advance (boards, 5.0);
+		check_sum (boards);
+		g_assert_cmpuint (lrg_blood_floor_get_n_tiles (boards), >=, 1);
+		g_assert_true (lrg_blood_floor_get_tile (boards, 0, corner, along, &version));
+		g_assert_cmpuint (version, >, 0);
+		g_assert_cmpfloat (along[0], ==, 1.0f);
+		g_assert_false (lrg_blood_floor_get_tile (boards, 1000, NULL, NULL, NULL));
+		for (k = 0; k < 10; k++)
+			lrg_blood_floor_add_drop (wall, at, fast, 40e-9);
+		lrg_blood_floor_advance (wall, 5.0);
+		lrg_blood_floor_get_pool (wall, &pool, NULL);
+		g_assert_cmpfloat (pool, ==, 0.0);
+		g_assert_cmpuint (lrg_blood_floor_get_n_stains (wall), ==, 10);
+		check_sum (wall);
+	}
+	{
 		g_autoptr(LrgBloodFloor) floor = lrg_blood_floor_new (origin, up);
 
 		g_assert_false (lrg_blood_floor_set_material (floor, "cheese of the moon"));
