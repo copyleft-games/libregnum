@@ -12,6 +12,7 @@
 #include <math.h>
 #include <string.h>
 
+#include "../lrg-log.h"
 #include "lrg-failure-component.h"
 #include "lrg-failure-coupling-private.h"
 #include "lrg-layers.h"
@@ -242,7 +243,21 @@ lrg_made_of_find (LrgEntity3D *entity)
 	known = size_of (entity, size, &solid);
 	self = made_of_words (words, from_front, known && solid ? MIN (MIN (size[0], size[1]), size[2]) : 0.0);
 	if (self == NULL)
+	{
+		static GMutex      lock;
+		static GHashTable *told;
+		gboolean           news;
+
+		/* once for each of them, or a game with a slip of the pen wonders for long */
+		g_mutex_lock (&lock);
+		if (told == NULL)
+			told = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+		news = g_hash_table_size (told) < 1000u && g_hash_table_add (told, g_strdup (words));
+		g_mutex_unlock (&lock);
+		if (news)
+			lrg_message (LRG_LOG_DOMAIN_CORE, "made-of: \"%s\" of \"%s\" is no material of the library", words, lrg_entity3d_get_name (entity) != NULL ? lrg_entity3d_get_name (entity) : "?");
 		return NULL;
+	}
 	if (known)
 		memcpy (self->size, size, sizeof size);
 	if (_lrg_make_read_condition (entity, &state[0], &state[1], &state[2], &state[3]))
@@ -821,6 +836,19 @@ lrg_made_of_make_destruction_material (LrgMadeOf *self)
 			sum += isfinite (density) ? density * volume_of (self, i, FALSE) : 0.0;
 		}
 		g_object_set (out, "density", CLAMP (sum, 1.0, 1e5), NULL);
+	}
+	if (self->size[0] > 0.0f && self->size[1] > 0.0f && self->size[2] > 0.0f)
+	{
+		/* That number is metres, and a material has only a stretch.  A sheet that is pushed in
+		 * by w over a patch of radius a is stretched by 2/3 (w / a)^2; a dent is taken to be
+		 * half as wide as the thing (a guess). */
+		const gdouble low = MIN (self->size[0], MIN (self->size[1], self->size[2]));
+		const gdouble high = MAX (self->size[0], MAX (self->size[1], self->size[2]));
+		const gdouble across = (gdouble) self->size[0] + self->size[1] + self->size[2] - low - high;
+		gdouble       deep;
+
+		g_object_get (out, "max-deformation", &deep, NULL);
+		g_object_set (out, "max-deformation", MIN (deep, 0.25 * across * sqrt (1.5 * deep)), NULL);
 	}
 	/* what is one with it, a coat of plaster, does not count for what it bears */
 	share = 0.0;
