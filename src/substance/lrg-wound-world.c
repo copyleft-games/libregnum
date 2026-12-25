@@ -776,7 +776,8 @@ _lrg_wound_world_collect (WoundWorld    *self,
 			rgb[k] = rgb[k] <= 0.0031308f ? 12.92f * rgb[k] : 1.055f * powf (rgb[k], 1.0f / 2.4f) - 0.055f;
 		lrg_material_set_base_color (self->drop_look, rgb[0], rgb[1], rgb[2], 1.0f);
 		lrg_material_set_metallic (self->drop_look, 0.0f);
-		lrg_material_set_roughness (self->drop_look, 0.08f);
+		/* smoother it would be, but the sun in a ball of three pixels is a white dot */
+		lrg_material_set_roughness (self->drop_look, 0.60f);
 	}
 	for (i = 0; i < self->falling->len; i++)
 		collect_drop (self, &g_array_index (self->falling, Falling, i), component, list);

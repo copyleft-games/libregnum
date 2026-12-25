@@ -1188,7 +1188,7 @@ lrg_blood_floor_advance (LrgBloodFloor *self,
 	{
 		/* a pool is where it will be within seconds: more small steps than these change
 		 * nothing in a long one */
-		steps = (guint) CLAMP (ceil (dt / 0.01), 1.0, 8.0);
+		steps = (guint) CLAMP (ceil (dt / 0.01), 1.0, MIN (8.0 + 6.0 * dt, 40.0));
 		for (i = 0; i < steps; i++)
 			if (!flow_step (self, (gfloat) MIN (dt / steps, 0.05)))
 				break;
