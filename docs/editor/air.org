@@ -180,7 +180,10 @@ All verbs: [[file:lrgeditorctl.org::#verbs-air][lrgeditorctl]]; methods: [[file:
 - What the panel says of a level at rest comes from a copy of it without its scripts: a door that a script opens counts as it stands in the level.
 - *Sounds* gives the shortest way only. A room can bring a sound louder than its way does.
 - Whether a level is too large is judged by the memory a bake needs, not by your graphics card.
-- The methods for programs (=air.info=, =air.sounds=, =air.bake=) answer when the look is done, and the editor waits with them: 7 s for a level of 2 km with 200 walls. =air.breathe= and =air.materials= need no cells and only wait for the reading.
+- The methods =air.info=, =air.sounds=, =air.bake= and =air.show= answer when the look is done: about 4 s for a level of 2 km with 200 walls, and 20 s for the furnished flat of =air-showcase= the very first time, when its meshes and pictures are not in the asset cache yet. The editor goes on drawing and answering others meanwhile. What they say is how the level was when they were asked, even if it is changed or closed before the answer comes.
+- Making the copy of the level and entering its things stays with the frame, for only one thread may do that: 20 to 50 ms once for that flat, a few for a small level.
+- =air.breathe= and =air.materials= need no cells and answer as soon as the level is read, meshes included; the editor goes on meanwhile here too, and so it does for every button of the panel. =air.breathe= then changes the level that is open: a material that was given to a thing meanwhile stays, things that are gone are left out, and when another level was opened it changes nothing and says so.
+- Who wants the answer from the call itself waits for it, and the editor stands still that long: a script with =editor:call= ([[file:tool-scripts.org::#notify][=editor:call_later=]] does not), and in C =lrg_editor_server_dispatch()= (=lrg_editor_server_dispatch_async()= does not), =lrg_editor_air_panel_breathe()=, =lrg_editor_air_panel_check()= and =lrg_editor_air_panel_bake()= of a level that has changed.
 - In slices of the wind, cells that hold more wall than air can show 2 to 4 m/s where the room has a tenth of it.
 - There are no slices of sound.
 

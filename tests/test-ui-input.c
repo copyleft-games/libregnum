@@ -12,6 +12,7 @@
 
 #include <glib.h>
 #include <string.h>
+#include <raylib.h>
 #include <libregnum.h>
 
 /* ==========================================================================
@@ -1177,11 +1178,69 @@ test_popup_stack_dismiss (CanvasFixture *fixture,
  * Main
  * ========================================================================== */
 
+/* ==========================================================================
+ * Input: a window after another
+ * ========================================================================== */
+
+/* raylib's GLFW, which libregnum exports */
+extern void *glfwGetCurrentContext (void);
+extern void *glfwSetMouseButtonCallback (void *window,
+                                         void *callback);
+
+/* What the window calls for a button now. */
+static gpointer
+button_callback (void)
+{
+	gpointer now = glfwSetMouseButtonCallback (glfwGetCurrentContext (), NULL);
+
+	glfwSetMouseButtonCallback (glfwGetCurrentContext (), now);
+	return now;
+}
+
+/* The next window often gets the address of the one that was closed: short
+ * clicks are caught in it all the same. */
+static void
+test_input_reopened_window (void)
+{
+	gpointer last = NULL;
+	guint    again = 0;
+	guint    i;
+
+	if (g_getenv ("DISPLAY") == NULL)
+	{
+		g_test_skip ("no display");
+		return;
+	}
+	SetTraceLogLevel (LOG_WARNING);
+	for (i = 0; i < 12; i++)
+	{
+		LrgCanvasInput input;
+		gpointer       plain;
+
+		SetConfigFlags (FLAG_WINDOW_HIDDEN);
+		InitWindow (64, 64, "input");
+		if (!IsWindowReady ())
+		{
+			g_test_skip ("no window");
+			return;
+		}
+		again += last == glfwGetCurrentContext ();
+		last = glfwGetCurrentContext ();
+		plain = button_callback ();
+		lrg_canvas_input_init (&input);
+		lrg_canvas_input_poll (&input, 0.016f);
+		g_assert_true (button_callback () != plain);
+		CloseWindow ();
+	}
+	g_test_message ("%u of 11 windows had the address of the one before", again);
+}
+
 int
 main (int   argc,
       char *argv[])
 {
     g_test_init (&argc, &argv, NULL);
+	g_test_add_func ("/ui/input/reopened-window", test_input_reopened_window);
 
     g_test_add_func ("/ui/input/frame/init", test_input_frame_init);
     g_test_add_func ("/ui/input/frame/add-text", test_input_frame_add_text);

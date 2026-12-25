@@ -1509,9 +1509,45 @@ test_notify_replace (NotifyFixture *f,
 	g_assert_cmpuint (replaces, ==, 1);
 	g_assert_cmpuint (f->srv.next_id, ==, 2);
 
+	/* The last answer may still be under way: each is closed once all the same */
 	lrg_notification_withdraw (n);
 	lrg_notification_withdraw (other);
-	WAIT_FOR (f->srv.n_close == 2);
+	WAIT_FOR (f->srv.n_close >= 2);
+	g_assert_true (show_and_wait (other, f->anchor, NULL));
+	g_assert_cmpuint (f->srv.n_close, ==, 2);
+	lrg_notification_withdraw (other);
+	WAIT_FOR (f->srv.n_close >= 3);
+}
+
+/* Withdrawn with one update under way and one behind it: neither brings it back */
+static void
+test_notify_withdraw_queued (NotifyFixture *f,
+                             gconstpointer  data)
+{
+	g_autoptr(LrgNotification) n = notification_for (f);
+	g_autoptr(LrgNotification) other = lrg_notification_new ("Other");
+
+	fake_start (&f->srv, f->bus);
+	g_assert_true (show_and_wait (n, f->anchor, NULL));
+	g_assert_true (lrg_notification_show (n, f->anchor, NULL));
+	g_assert_true (lrg_notification_show (n, f->anchor, NULL));
+	lrg_notification_withdraw (n);
+	WAIT_FOR (f->srv.n_close >= 1);
+
+	/* Two round trips: whatever else was sent has arrived by then */
+	g_assert_true (show_and_wait (other, f->anchor, NULL));
+	g_assert_true (show_and_wait (other, f->anchor, NULL));
+	g_assert_cmpuint (f->srv.n_notify, ==, 4);
+	g_assert_cmpuint (f->srv.n_close, ==, 1);
+	g_assert_cmpuint (lrg_notification_get_id (n), ==, 0);
+	g_assert_cmpint (lrg_notification_get_backend (n), ==, LRG_NOTIFICATION_BACKEND_NONE);
+
+	/* And it can be shown again */
+	g_assert_true (show_and_wait (n, f->anchor, NULL));
+	g_assert_cmpuint (lrg_notification_get_id (n), !=, 0);
+	lrg_notification_withdraw (n);
+	lrg_notification_withdraw (other);
+	WAIT_FOR (f->srv.n_close >= 3);
 }
 
 static void
@@ -2151,6 +2187,7 @@ main (int   argc,
 	g_test_add_func ("/ui/notification/properties", test_notify_properties);
 	NOTIFY_ADD ("/ui/notification/args", test_notify_args);
 	NOTIFY_ADD ("/ui/notification/replace", test_notify_replace);
+	NOTIFY_ADD ("/ui/notification/withdraw-queued", test_notify_withdraw_queued);
 	NOTIFY_ADD ("/ui/notification/actions", test_notify_actions);
 	NOTIFY_ADD ("/ui/notification/closed-reasons", test_notify_closed_reasons);
 	NOTIFY_ADD ("/ui/notification/fallback-toast", test_notify_fallback_toast);

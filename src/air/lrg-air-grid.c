@@ -150,9 +150,11 @@ struct _LrgAirGrid
 	gboolean        busy;           /* with the lock */
 	gboolean        quit;
 	gint            stop;           /* the grid goes: whatever is done is for nothing */
+	gint            hurry;          /* something was asked for since begin(), or it goes: rooms can wait */
 
 	GMutex          lock;           /* for the pointer to the snapshot, and for busy */
 	LrgAirSnapshot *snapshot;
+	LrgAirSnapshot *settled;        /* the last whose rooms were all looked for; of whoever updates */
 	LrgAirSnapshot *ready;          /* the next one, until the caller takes it; with the lock */
 	gboolean           skip_movers;  /* dynamic bodies are no walls */
 	gboolean           only_cells;   /* nobody asks for rooms: those of the first look stay */
@@ -250,6 +252,7 @@ shape_new (LrgAirGrid *self,
 	shape->kind = kind;
 	shape->enabled = TRUE;
 	shape->stale = TRUE;
+	g_atomic_int_set (&self->hurry, 1);
 	shape->material = 1;
 	shape->parts = g_hash_table_new_full (NULL, NULL, NULL, shape_part_free);
 	lrg_math3d_identity (shape->matrix);
@@ -711,6 +714,7 @@ touch_voxels (LrgAirGrid *self,
 		for (b[1] = from[1]; b[1] <= to[1]; b[1]++)
 			for (b[0] = from[0]; b[0] <= to[0]; b[0]++)
 				g_hash_table_add (shape->touched, GSIZE_TO_POINTER (air_brick_index (snap->n, b[0], b[1], b[2])));
+	g_atomic_int_set (&self->hurry, 1);
 }
 
 /* The grid and a voxel world it follows. */
@@ -1328,6 +1332,7 @@ begin (LrgAirGrid *self,
 	gboolean       all = TRUE;
 	guint          i;
 
+	g_atomic_int_set (&self->hurry, 0);
 	for (i = 0; i < self->doomed->len; i++)
 	{
 		leave_all (self, g_ptr_array_index (self->doomed, i));
@@ -1451,7 +1456,9 @@ mark_changed (LrgAirSnapshot *snap,
 	page->changed[brick % AIR_PAGE] = page->newest = snap->serial;
 }
 
-/* Finds the rooms again where things have come to rest. */
+/* Finds the rooms again where things have come to rest.  That can take longer
+ * than a door may wait: when something is asked for meanwhile it gives up, and
+ * begins again once that has come to rest too. */
 static gboolean
 settle (LrgAirGrid *self)
 {
@@ -1467,11 +1474,15 @@ settle (LrgAirGrid *self)
 	snap = next_snapshot (self);
 	for (i = 0; i < n; i++)
 		mark_changed (snap, bricks[i]);
-	if (!_lrg_air_rooms_update (snap, self->snapshot, bricks, n, TRUE, self->quiet ? QUIET_THREADS : 0, &self->stop, &self->next_room))
+	if (!_lrg_air_rooms_update (snap, self->snapshot, bricks, n, self->settled, self->quiet ? QUIET_THREADS : 0, &self->hurry, &self->next_room))
 	{
+		for (i = 0; i < n; i++)
+			g_hash_table_add (self->unsettled, GUINT_TO_POINTER (bricks[i]));
 		lrg_air_snapshot_unref (snap);
 		return FALSE;
 	}
+	g_clear_pointer (&self->settled, lrg_air_snapshot_unref);
+	self->settled = lrg_air_snapshot_ref (snap);
 	publish (self, snap);
 	return TRUE;
 }
@@ -1599,11 +1610,16 @@ work (LrgAirGrid *self)
 	if (anew || self->only_cells)
 		g_hash_table_remove_all (self->unsettled);
 	if ((anew || !self->only_cells)
-	    && !_lrg_air_rooms_update (snap, anew ? NULL : before, around, n_around, FALSE, self->quiet ? QUIET_THREADS : 0, &self->stop,
+	    && !_lrg_air_rooms_update (snap, anew ? NULL : before, around, n_around, NULL, self->quiet ? QUIET_THREADS : 0, &self->stop,
 	                               &self->next_room))
 	{
 		lrg_air_snapshot_unref (snap);
 		return FALSE;
+	}
+	if (anew && !self->only_cells)
+	{
+		g_clear_pointer (&self->settled, lrg_air_snapshot_unref);
+		self->settled = lrg_air_snapshot_ref (snap);
 	}
 	if (!anew && self->only_cells)
 	{
@@ -1694,7 +1710,8 @@ gboolean
 lrg_air_grid_update_in_background (LrgAirGrid *self,
                                    guint       wait_ms)
 {
-	gboolean any = FALSE;
+	const gint64 end = g_get_monotonic_time () + (gint64) wait_ms * 1000;
+	gboolean     any = FALSE;
 
 	g_return_val_if_fail (LRG_IS_AIR_GRID (self), FALSE);
 	g_return_val_if_fail (self->snapshot != NULL, FALSE);
@@ -1704,8 +1721,17 @@ lrg_air_grid_update_in_background (LrgAirGrid *self,
 		any = take (self);
 		launch (self);
 	}
-	if (wait_ms > 0 && wait_for_worker (self, g_get_monotonic_time () + (gint64) wait_ms * 1000))
+	if (wait_ms > 0 && wait_for_worker (self, end))
+	{
 		any = take (self) || any;
+		/* it gave up looking for rooms for what was asked for since */
+		if (!any && g_atomic_int_get (&self->hurry) != 0)
+		{
+			launch (self);
+			if (wait_for_worker (self, end))
+				any = take (self);
+		}
+	}
 	return any;
 }
 
@@ -1798,6 +1824,7 @@ lrg_air_grid_finalize (GObject *object)
 	{
 		/* it looks at this often */
 		g_atomic_int_set (&self->stop, 1);
+		g_atomic_int_set (&self->hurry, 1);
 		g_mutex_lock (&self->lock);
 		self->quit = TRUE;
 		g_cond_broadcast (&self->wake);
@@ -1823,6 +1850,7 @@ lrg_air_grid_finalize (GObject *object)
 				g_ptr_array_unref (self->lists[i]);
 		lrg_air_snapshot_unref (self->snapshot);
 		g_clear_pointer (&self->ready, lrg_air_snapshot_unref);
+		g_clear_pointer (&self->settled, lrg_air_snapshot_unref);
 	}
 	g_free (self->lists);
 	g_hash_table_unref (self->dirty);
@@ -2071,6 +2099,7 @@ lrg_air_grid_set_shape_matrix (LrgAirGrid   *self,
 		return;
 	memcpy (s->matrix, matrix, sizeof s->matrix);
 	s->stale = TRUE;
+	g_atomic_int_set (&self->hurry, 1);
 }
 
 void
@@ -2088,6 +2117,7 @@ lrg_air_grid_set_shape_enabled (LrgAirGrid *self,
 		return;
 	s->enabled = !!enabled;
 	s->stale = TRUE;
+	g_atomic_int_set (&self->hurry, 1);
 }
 
 void
@@ -2103,6 +2133,7 @@ lrg_air_grid_remove_shape (LrgAirGrid *self,
 	/* the thread may be at it: it goes with the next update */
 	g_hash_table_steal (self->shapes, GUINT_TO_POINTER (shape));
 	g_ptr_array_add (self->doomed, s);
+	g_atomic_int_set (&self->hurry, 1);
 }
 
 void

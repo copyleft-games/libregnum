@@ -145,6 +145,7 @@ typedef struct
 	gdouble  share;               /* of the height that goes from a to b */
 	gdouble  drop[2];             /* Pa at low and high */
 	gdouble  moved;               /* kg from a to b in all parts of the last call */
+	gdouble  moved_heat;          /* and J of enthalpy with it */
 } Link;
 
 typedef struct
@@ -1684,15 +1685,25 @@ advance (LrgAirGas *self,
 		self->parts--;
 		dt *= MAX (0.9 * MOST_OUT / most, 0.1);
 	}
-	/* a room with next to nothing in it gives no more than it has */
+	/* A room with next to nothing in it gives no more than it has.  One that a storm
+	 * goes through in a step too long to follow it gives less, and gets less as well:
+	 * only the one or the other would fill it up. */
+	for (i = 0; i < n; i++)
+	{
+		const Zone *z = &g_array_index (self->zones, Zone, i);
+
+		work[i] = z->leaving > 0.6 * z->total ? 0.6 * z->total / z->leaving : 1.0;
+	}
 	for (i = 0; i < self->links->len; i++)
 	{
-		Link *link = &g_array_index (self->links, Link, i);
+		Link         *link = &g_array_index (self->links, Link, i);
+		const gdouble a = link->a != OUTSIDE ? work[link->a] : 1.0;
+		const gdouble b = link->b != OUTSIDE ? work[link->b] : 1.0;
+		const gdouble through = MIN (link->a != OUTSIDE && zone_at (self, link->a)->pressure > 1.0 ? a : 1.0,
+		                             link->b != OUTSIDE && zone_at (self, link->b)->pressure > 1.0 ? b : 1.0);
 
-		if (link->a != OUTSIDE && zone_at (self, link->a)->leaving > 0.6 * zone_at (self, link->a)->total)
-			link->ab *= 0.6 * zone_at (self, link->a)->total / zone_at (self, link->a)->leaving;
-		if (link->b != OUTSIDE && zone_at (self, link->b)->leaving > 0.6 * zone_at (self, link->b)->total)
-			link->ba *= 0.6 * zone_at (self, link->b)->total / zone_at (self, link->b)->leaving;
+		link->ab *= MIN (a, through);
+		link->ba *= MIN (b, through);
 	}
 
 	/* move it: all of it leaves with what the zones held before */
@@ -1705,6 +1716,7 @@ advance (LrgAirGas *self,
 			guint  way;
 
 			link->moved += dt * (link->ab - link->ba);
+			link->moved_heat += dt * (link->ab * zone_at (self, link->a)->enthalpy - link->ba * zone_at (self, link->b)->enthalpy);
 			for (way = 0; way < 2; way++)
 			{
 				gint        from = way == 0 ? link->a : link->b;
@@ -1868,7 +1880,7 @@ lrg_air_gas_step (LrgAirGas *self,
 
 	self->stepped = dt;
 	for (i = 0; i < self->links->len; i++)
-		g_array_index (self->links, Link, i).moved = 0.0;
+		g_array_index (self->links, Link, i).moved = g_array_index (self->links, Link, i).moved_heat = 0.0;
 
 	/* in a town the wind at an opening is that of up to three steps before */
 	stride = self->wind_new ? 1u : CLAMP (self->links->len / 400u, 1u, 4u);
@@ -3191,6 +3203,7 @@ _lrg_air_gas_get_ways (LrgAirGas *self,
 		way.area = link->area;
 		/* not that of the last part: what the layers move has to be what moved here */
 		way.net = self->stepped > 0.0 ? link->moved / self->stepped : link->ab - link->ba;
+		way.heat = self->stepped > 0.0 ? link->moved_heat / self->stepped : 0.0;
 		/* liquid that stands in it leaves less of it; once it is over it, air comes
 		 * through only as bubbles, at the height where they come up */
 		if (link->weight > 0.0 && (link->kind == LINK_OPENING || link->kind == LINK_CRACK))

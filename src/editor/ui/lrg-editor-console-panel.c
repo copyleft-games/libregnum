@@ -44,6 +44,7 @@
 #define LRG_EDITOR_PANEL_INTERNAL
 #include "lrg-editor-console-panel.h"
 #include "lrg-editor-app-private.h"
+#include "../lrg-editor-server-private.h"
 #include "../../ui/lrg-label.h"
 #include "../../ui/lrg-hbox.h"
 #include "../../ui/lrg-list-view.h"
@@ -1302,6 +1303,19 @@ params_from_words (gchar **words)
 	return json_generator_to_data (gen, NULL);
 }
 
+/* What an IPC method answered; takes @user_data, the log. */
+static void
+on_ipc_reply (const gchar  *line,
+              const GError *stopped,
+              gpointer      user_data)
+{
+	g_autoptr(LrgEditorLog) log = user_data;
+
+	/* a server that was stopped says nothing: the editor closes */
+	if (line != NULL)
+		lrg_editor_log_append (log, strstr (line, "\"error\"") != NULL ? G_LOG_LEVEL_WARNING : G_LOG_LEVEL_MESSAGE, "console", line);
+}
+
 static void
 console_execute (LrgEditorConsolePanel *self,
                  const gchar           *line)
@@ -1370,7 +1384,6 @@ console_execute (LrgEditorConsolePanel *self,
 	/* An IPC request, raw or in the short form */
 	{
 		g_autofree gchar *request = NULL;
-		g_autofree gchar *response = NULL;
 
 		if (trimmed[0] == '{')
 			request = g_strdup (trimmed);
@@ -1389,11 +1402,15 @@ console_execute (LrgEditorConsolePanel *self,
 			request = g_strdup_printf ("{\"id\":0,\"method\":\"%s\",\"params\":%s}", words[0], params);
 		}
 
-		response = lrg_editor_server_dispatch (app->server, request);
-		if (response != NULL)
-			lrg_editor_log_append (self->log,
-			                       strstr (response, "\"error\"") != NULL ? G_LOG_LEVEL_WARNING : G_LOG_LEVEL_MESSAGE,
-			                       "console", response);
+		/* an answer that takes long comes when it is there */
+		{
+			LrgEditorLog     *log = g_object_ref (self->log);
+			gboolean          deferred;
+			g_autofree gchar *response = editor_server_dispatch_later (app->server, request, on_ipc_reply, log, &deferred);
+
+			if (!deferred)
+				on_ipc_reply (response, NULL, log);
+		}
 	}
 }
 

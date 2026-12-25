@@ -906,6 +906,15 @@ check 'missing node exits 1' "status=${status}" 'status=1'
 "${ctl}" frobnicate >/dev/null 2>&1 && status=0 || status=$?
 check 'usage error exits 2' "status=${status}" 'status=2'
 
+# Air: the methods that work beside the editor answer once, when done.
+check 'air info' "$(ctl air info -o json)" '"level_min"'
+check 'air materials' "$(ctl air materials -o json)" '"said_by"'
+check 'air breathe' "$(ctl air breathe low -o json)" '"materials"'
+check 'air breathe is one undo step' "$(ctl undo && ctl get nodes -o name)" 'node/Ground'
+check 'air sounds' "$(ctl air sounds -o json)" '"listener"'
+check 'air show' "$(ctl air show rooms -o json)" '"page" : "rooms"'
+check 'air bake' "$(ctl air bake air/smoke.rair level=0 seconds=0.1 -o json)" '"kind" : "air.bake"'
+
 # Logs and events.
 check 'logs' "$(ctl logs --tail 50)" 'editor'
 ( "${ctl}" events changed >"${work}/events.out" 2>&1 & echo $! >"${work}/events.pid" )
@@ -925,7 +934,8 @@ else
 {"jsonrpc":"2.0","id":2,"method":"tools/list"}
 {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"create_node","arguments":{"name":"AIBox","primitive":"torus","location":[0,1,0]}}}
 {"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"get_node","arguments":{"node":"nope"}}}
-{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"data_list","arguments":{}}}'
+{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"data_list","arguments":{}}}
+{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"air_info","arguments":{}}}'
 	# Keep stdin open briefly, as real MCP clients do, so every reply is
 	# written before the session ends.
 	out="$({ printf '%s\n' "${mcp_in}"; sleep 2; } | timeout 20 "${ctl}" mcp 2>&1)"
@@ -999,6 +1009,7 @@ else
 		'"properties":{}},"annotations":{"readOnlyHint":true'
 	check 'mcp data_list' "${out}" '"id":5,"result":{"content":[{"type":"text","text":"[]"}]}'
 	check 'mcp create_node' "$(ctl get nodes -o name)" 'node/AIBox'
+	check 'mcp air_info' "$(grep -F '"id":6,' <<<"${out}")" 'level_min'
 	check 'mcp tool error' "${out}" '"isError":true'
 fi
 
@@ -1012,9 +1023,13 @@ then
 	out="$({ printf '%s\n' \
 		'{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"smoke","version":"1"}}}' \
 		'{"jsonrpc":"2.0","method":"notifications/initialized"}' \
-		'{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"editor_info","arguments":{}}}'; sleep 2; } \
+		'{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"editor_info","arguments":{}}}' \
+		'{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"air_info","arguments":{}}}' \
+		'{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"air_show","arguments":{"page":"nowhere"}}}'; sleep 2; } \
 		| timeout 30 "${editor}" --mcp --settings "${work}/editor.yaml" "${work}/game" 2>/dev/null)"
 	check 'lrgeditor --mcp answers' "${out}" 'game/levels/main.rlevel'
+	check 'lrgeditor --mcp air_info' "$(grep -F '"id":3,' <<<"${out}")" 'findings'
+	check 'lrgeditor --mcp error of a long tool' "$(grep -F '"id":4,' <<<"${out}")" '"isError":true'
 	check 'lrgeditor --mcp stdout is only JSON' "$(grep -cv '^{' <<<"${out}" || true)" '0'
 fi
 

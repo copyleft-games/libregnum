@@ -200,6 +200,10 @@ void lrg_editor_air_panel_set_slice (LrgEditorAirPanel *self,
  * each thing the material its names say.  One undo step.  The page of the
  * materials then shows what was guessed.
  *
+ * The editor stands still until the level is read; the first time its meshes are
+ * made for that, which can take many seconds.  The panel's own button and the IPC
+ * method air.breathe do not stop it.
+ *
  * Returns: whether anything changed
  *
  * Since: 0.36
@@ -212,8 +216,9 @@ gboolean lrg_editor_air_panel_breathe (LrgEditorAirPanel  *self,
  * lrg_editor_air_panel_check:
  * @self: an #LrgEditorAirPanel
  *
- * Looks at the level again if it changed, and waits for it, which takes seconds
- * in a large level.  The panel's own buttons do not wait.
+ * Looks at the level again if it changed, and waits for it: the editor stands
+ * still for seconds in a large level, and longer the first time, when its meshes
+ * are made.  The panel's own button and the IPC method air.info do not stop it.
  *
  * Returns: how much is to be said about it
  *
@@ -228,6 +233,10 @@ guint lrg_editor_air_panel_check (LrgEditorAirPanel *self);
  * @error: return location for a #GError
  *
  * Starts a bake with what the panel says, as a job.
+ *
+ * The bake goes on beside the editor, but if the level has changed since it was
+ * looked at, the editor first stands still until that is done, for seconds in a
+ * large level.  The panel's own button and the IPC method air.bake do not stop it.
  *
  * Returns: (transfer none) (nullable): the job
  *

@@ -117,6 +117,7 @@ typedef struct
 	gdouble    end[2];         /* of a fan or a tank: the height at each side */
 	gdouble    area;           /* m2 */
 	gdouble    net;            /* kg/s from side 0 to side 1, the mean of the last step */
+	gdouble    heat;           /* and W of enthalpy that went with it */
 } AirGasWay;
 
 /* Fills @out (AirGasWay) with all of them; returns how many. */

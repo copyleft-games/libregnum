@@ -49,6 +49,7 @@
 
 #define MAX_LINE_BYTES   (16 * 1024 * 1024)
 #define MAX_QUEUED_BYTES (32 * 1024 * 1024)
+#define LATER_MS         (5)      /* between two looks at work that is under way */
 
 /* ==========================================================================
  * 1. Errors and JSON helpers
@@ -556,6 +557,19 @@ method_entry_free (gpointer data)
 
 typedef struct _Client Client;
 
+/* A request whose answer comes later. */
+typedef struct
+{
+	LrgEditorServer  *server;
+	EditorServerTurn  turn;
+	gpointer          data;
+	GDestroyNotify    destroy;
+	JsonNode         *id;          /* NULL for a notification */
+	EditorServerReply reply;
+	gpointer          reply_data;
+	guint             source;
+} Later;
+
 struct _LrgEditorServer
 {
 	GObject parent_instance;
@@ -573,6 +587,13 @@ struct _LrgEditorServer
 	GList             *clients;    /* Client* (owned ref) */
 	guint              next_client_id;
 	Client            *current;    /* client being served, or NULL */
+
+	/* of the request being served: NULL when its caller waits */
+	EditorServerReply  reply;
+	gpointer           reply_data;
+	JsonNode          *reply_id;
+	gboolean           deferred;   /* it is answered later */
+	GList             *laters;     /* Later* */
 
 	guint              changed_idle;
 	gulong             editor_ids[6];
@@ -758,7 +779,34 @@ client_wants (Client      *c,
 	       g_hash_table_contains (c->subscriptions, event);
 }
 
-static gchar *dispatch_line (LrgEditorServer *self, Client *client, const gchar *line);
+static gchar *dispatch_line (LrgEditorServer *self, Client *client, const gchar *line,
+                             EditorServerReply reply, gpointer reply_data, gboolean *deferred);
+
+static void on_line_read (GObject *source, GAsyncResult *result, gpointer user_data);
+
+/* Gives the reference to the next read, or up when the client is gone. */
+static void
+client_read_on (Client *c)
+{
+	if (!c->closed)
+		g_data_input_stream_read_line_async (c->input, G_PRIORITY_DEFAULT,
+		                                     c->cancellable, on_line_read, c);
+	else
+		client_unref (c);
+}
+
+/* The late answer to a client that may have hung up meanwhile. */
+static void
+on_client_reply (const gchar  *line,
+                 const GError *stopped,
+                 gpointer      user_data)
+{
+	Client *c = user_data;
+
+	if (line != NULL)
+		client_send (c, line);
+	client_read_on (c);
+}
 
 static void
 on_line_read (GObject      *source,
@@ -807,18 +855,20 @@ on_line_read (GObject      *source,
 	c->last_active = g_get_monotonic_time ();
 	if (*g_strstrip (line) != '\0' && c->server != NULL)
 	{
-		g_autofree gchar *response = dispatch_line (c->server, c, line);
+		gboolean          deferred = FALSE;
+		g_autofree gchar *response = dispatch_line (c->server, c, line, on_client_reply, c, &deferred);
 
+		/* What comes after it waits: a client that sends two requests in a
+		 * row counts on the first one being done.  on_client_reply() has the
+		 * reference now. */
+		if (deferred)
+			return;
 		if (response != NULL)
 			client_send (c, response);
 	}
 
 	/* Keep reading (the pending read holds our reference). */
-	if (!c->closed)
-		g_data_input_stream_read_line_async (c->input, G_PRIORITY_DEFAULT,
-		                                     c->cancellable, on_line_read, c);
-	else
-		client_unref (c);
+	client_read_on (c);
 }
 
 static gboolean
@@ -887,10 +937,114 @@ error_response (JsonNode     *id,
 	return node_to_line (root);
 }
 
+/* The line that answers a request; @result is taken.  NULL for one without an id. */
 static gchar *
-dispatch_line (LrgEditorServer *self,
-               Client          *client,
-               const gchar     *line)
+answer_line (JsonNode     *id,
+             JsonNode     *result,
+             const GError *error)
+{
+	g_autoptr(JsonNode) resp = NULL;
+	JsonObject         *obj;
+
+	if (id == NULL || error != NULL)
+	{
+		if (result != NULL)
+			json_node_unref (result);
+		return id != NULL ? error_response (id, error) : NULL;
+	}
+	obj = json_object_new ();
+	json_object_set_member (obj, "id", json_node_copy (id));
+	json_object_set_member (obj, "result", result != NULL ? result : json_node_new (JSON_NODE_NULL));
+	resp = json_object_node (obj);
+	return node_to_line (resp);
+}
+
+static void
+later_free (Later *later)
+{
+	g_clear_handle_id (&later->source, g_source_remove);
+	if (later->destroy != NULL)
+		later->destroy (later->data);
+	g_clear_pointer (&later->id, json_node_unref);
+	g_free (later);
+}
+
+static gboolean
+later_turn (gpointer user_data)
+{
+	Later                      *later = user_data;
+	g_autoptr(LrgEditorServer)  server = g_object_ref (later->server);
+	g_autoptr(GError)           error = NULL;
+	g_autofree gchar           *line = NULL;
+	JsonNode                   *result = NULL;
+
+	if (!later->turn (server, later->data, FALSE, &result, &error))
+		return G_SOURCE_CONTINUE;
+	line = answer_line (later->id, result, error);
+	/* out of the list first: whoever gets the answer may stop the server */
+	server->laters = g_list_remove (server->laters, later);
+	later->source = 0;
+	later->reply (line, NULL, later->reply_data);
+	later_free (later);
+	return G_SOURCE_REMOVE;
+}
+
+/* Nobody asks any more: what is under way ends without an answer. */
+static void
+stop_laters (LrgEditorServer *self)
+{
+	g_autoptr(GError) error = g_error_new_literal (LRG_EDITOR_SERVER_ERROR, LRG_EDITOR_SERVER_ERROR_FAILED,
+	                                               "The editor's server was stopped");
+
+	while (self->laters != NULL)
+	{
+		Later *later = self->laters->data;
+
+		self->laters = g_list_delete_link (self->laters, self->laters);
+		later->reply (NULL, error, later->reply_data);
+		later_free (later);
+	}
+}
+
+JsonNode *
+editor_server_later (LrgEditorServer   *self,
+                     EditorServerTurn   turn,
+                     gpointer           data,
+                     GDestroyNotify     destroy,
+                     GError           **error)
+{
+	JsonNode *result = NULL;
+	Later    *later;
+
+	if (turn (self, data, self->reply == NULL, &result, error))
+	{
+		if (destroy != NULL)
+			destroy (data);
+		return result;
+	}
+	later = g_new0 (Later, 1);
+	later->server = self;
+	later->turn = turn;
+	later->data = data;
+	later->destroy = destroy;
+	later->id = self->reply_id != NULL ? json_node_copy (self->reply_id) : NULL;
+	later->reply = self->reply;
+	later->reply_data = self->reply_data;
+	later->source = g_timeout_add (LATER_MS, later_turn, later);
+	self->laters = g_list_append (self->laters, later);
+	self->deferred = TRUE;
+	return NULL;
+}
+
+/* With @reply the answer may come later: then @deferred is set, NULL is returned
+ * and @reply is called once.  Without it this waits. */
+static gchar *
+dispatch_line (LrgEditorServer   *self,
+               Client            *client,
+               const gchar       *line,
+               EditorServerReply  reply,
+               gpointer           reply_data,
+               gboolean          *deferred)
 {
 	g_autoptr(JsonParser) parser = json_parser_new ();
 	g_autoptr(GError)     error = NULL;
@@ -956,33 +1110,33 @@ dispatch_line (LrgEditorServer *self,
 	}
 
 	/* Run the handler with the calling client available to "hello". */
-	self->current = client;
-	result = entry->func (self, params, entry->user_data, &error);
-	self->current = NULL;
-
-	if (error != NULL)
 	{
-		if (result != NULL)
-			json_node_unref (result);
-		return (id != NULL) ? error_response (id, error) : NULL;
-	}
+		/* a method may dispatch others in turn, script.run for one */
+		const EditorServerReply outer_reply = self->reply;
+		const gpointer          outer_data = self->reply_data;
+		JsonNode               *outer_id = self->reply_id;
+		const gboolean          outer_deferred = self->deferred;
+		gboolean                later;
 
-	if (id == NULL)
-	{
-		if (result != NULL)
-			json_node_unref (result);
-		return NULL;   /* notification: no response */
+		self->reply = reply;
+		self->reply_data = reply_data;
+		self->reply_id = id;
+		self->deferred = FALSE;
+		self->current = client;
+		result = entry->func (self, params, entry->user_data, &error);
+		self->current = NULL;
+		later = self->deferred;
+		self->reply = outer_reply;
+		self->reply_data = outer_data;
+		self->reply_id = outer_id;
+		self->deferred = outer_deferred;
+		if (later)
+		{
+			*deferred = TRUE;
+			return NULL;
+		}
 	}
-
-	{
-		g_autoptr(JsonNode) resp = NULL;
-		JsonObject         *obj = json_object_new ();
-
-		json_object_set_member (obj, "id", json_node_copy (id));
-		json_object_set_member (obj, "result", result != NULL ? result : json_node_new (JSON_NODE_NULL));
-		resp = json_object_node (obj);
-		return node_to_line (resp);
-	}
+	return answer_line (id, result, error);
 }
 
 gchar *
@@ -992,7 +1146,65 @@ lrg_editor_server_dispatch (LrgEditorServer *self,
 	g_return_val_if_fail (LRG_IS_EDITOR_SERVER (self), NULL);
 	g_return_val_if_fail (line != NULL, NULL);
 
-	return dispatch_line (self, NULL, line);
+	return dispatch_line (self, NULL, line, NULL, NULL, NULL);
+}
+
+gchar *
+editor_server_dispatch_later (LrgEditorServer   *self,
+                              const gchar       *line,
+                              EditorServerReply  reply,
+                              gpointer           reply_data,
+                              gboolean          *deferred)
+{
+	*deferred = FALSE;
+	return dispatch_line (self, NULL, line, reply, reply_data, deferred);
+}
+
+static void
+on_task_reply (const gchar  *line,
+               const GError *stopped,
+               gpointer      user_data)
+{
+	g_autoptr(GTask) task = user_data;
+
+	if (stopped != NULL)
+		g_task_return_error (task, g_error_copy (stopped));
+	else
+		g_task_return_pointer (task, g_strdup (line), g_free);
+}
+
+void
+lrg_editor_server_dispatch_async (LrgEditorServer     *self,
+                                  const gchar         *line,
+                                  GCancellable        *cancellable,
+                                  GAsyncReadyCallback  callback,
+                                  gpointer             user_data)
+{
+	GTask            *task;
+	gboolean          deferred = FALSE;
+	g_autofree gchar *reply = NULL;
+
+	g_return_if_fail (LRG_IS_EDITOR_SERVER (self));
+	g_return_if_fail (line != NULL);
+	g_return_if_fail (cancellable == NULL || G_IS_CANCELLABLE (cancellable));
+
+	task = g_task_new (self, cancellable, callback, user_data);
+	g_task_set_source_tag (task, lrg_editor_server_dispatch_async);
+	reply = dispatch_line (self, NULL, line, on_task_reply, task, &deferred);
+	if (!deferred)
+		on_task_reply (reply, NULL, task);
+}
+
+gchar *
+lrg_editor_server_dispatch_finish (LrgEditorServer  *self,
+                                   GAsyncResult     *result,
+                                   GError          **error)
+{
+	g_return_val_if_fail (LRG_IS_EDITOR_SERVER (self), NULL);
+	g_return_val_if_fail (g_task_is_valid (result, self), NULL);
+	g_return_val_if_fail (error == NULL || *error == NULL, NULL);
+
+	return g_task_propagate_pointer (G_TASK (result), error);
 }
 
 /* ==========================================================================
@@ -2789,6 +3001,7 @@ lrg_editor_server_stop (LrgEditorServer *self)
 
 	while (self->clients != NULL)
 		client_close (self->clients->data);
+	stop_laters (self);
 
 	if (self->service != NULL)
 	{

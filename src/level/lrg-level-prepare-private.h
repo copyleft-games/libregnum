@@ -30,4 +30,29 @@ G_GNUC_INTERNAL gboolean _lrg_level_prepare (LrgLevel             *level,
                                              LrgLevelProgressFunc  func,
                                              gpointer              user_data);
 
+/* The same beside a program that goes on.  Start finds what is to be made, on the
+ * thread of the level; the level is not touched after that.  End frees it: with
+ * @wait when all is made, else at once, and what has not begun is left out. */
+typedef struct _LrgLevelPrepare LrgLevelPrepare;
+
+G_GNUC_INTERNAL LrgLevelPrepare * _lrg_level_prepare_start   (LrgLevel            *level,
+                                                              LrgAssetManager     *manager,
+                                                              const gchar         *base_dir,
+                                                              LrgLevelResolveFunc  resolve);
+G_GNUC_INTERNAL gboolean          _lrg_level_prepare_is_done (LrgLevelPrepare     *self);
+G_GNUC_INTERNAL void              _lrg_level_prepare_end     (LrgLevelPrepare     *self,
+                                                              gboolean             wait);
+
+/* lrg-level-instantiate.c: lrg_level_instantiate_3d_with_base_dir() in two halves,
+ * with the default engine.  The first starts the slow part, the second makes the
+ * entities, for which it waits when it is not done.  Between them the caller holds
+ * the asset cache (lrg_asset_cache_hold()). */
+G_GNUC_INTERNAL LrgLevelPrepare * _lrg_level_prepare_3d              (LrgLevel        *level,
+                                                                      const gchar     *base_dir);
+G_GNUC_INTERNAL gboolean          _lrg_level_instantiate_3d_prepared (LrgLevel        *level,
+                                                                      LrgWorld3D      *world,
+                                                                      const gchar     *base_dir,
+                                                                      LrgLevelPrepare *prepare,
+                                                                      GError         **error);
+
 G_END_DECLS

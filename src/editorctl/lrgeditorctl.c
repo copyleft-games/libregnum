@@ -34,7 +34,7 @@
 
 static gchar    *opt_session  = NULL;
 static gchar    *opt_output   = NULL;
-static gint      opt_timeout  = 10;
+static gint      opt_timeout  = 0;      /* 0: by the method */
 static gchar    *opt_parent   = NULL;
 static gchar    *opt_kind     = NULL;
 static gchar    *opt_primitive = NULL;
@@ -64,7 +64,7 @@ static const GOptionEntry entries[] = {
 	  "Editor to talk to: socket path, PID, or part of the project/level path (default: $LRG_EDITOR_SOCKET, else the newest)", "SESSION" },
 	{ "output", 'o', 0, G_OPTION_ARG_STRING, &opt_output,
 	  "Output format: yaml, json, table, wide, name", "FORMAT" },
-	{ "timeout", 0, 0, G_OPTION_ARG_INT, &opt_timeout, "Seconds to wait for a reply (default 10)", "SEC" },
+	{ "timeout", 0, 0, G_OPTION_ARG_INT, &opt_timeout, "Seconds to wait for a reply (default 10; 300 for air info, materials, breathe, sounds, bake and show)", "SEC" },
 	{ "parent", 'p', 0, G_OPTION_ARG_STRING, &opt_parent, "Parent node (create, move)", "NODE" },
 	{ "kind", 'k', 0, G_OPTION_ARG_STRING, &opt_kind,
 	  "Visual kind for create: none, primitive, mesh-asset, sprite, tilemap, light, camera, audio-emitter", "KIND" },
@@ -390,7 +390,7 @@ call (const gchar  *method,
 		if (session_socket == NULL)
 			return NULL;
 	}
-	return lrg_ctl_call (session_socket, method, params, (guint) MAX (opt_timeout, 1) * 1000, error);
+	return lrg_ctl_call (session_socket, method, params, (guint) MAX (opt_timeout, 0) * 1000, error);
 }
 
 /* A call whose result only matters for errors. */
@@ -4534,7 +4534,7 @@ cmd_mcp (GError **error)
 
 	/* Each tool call resolves the session again, so the bridge survives
 	 * editor restarts and can start before any editor is running. */
-	server = lrg_ctl_mcp_server_new (lrg_ctl_call_selected, opt_session);
+	server = lrg_ctl_mcp_server_new (lrg_ctl_call_selected, NULL, opt_session);
 	transport = mcp_stdio_transport_new ();
 	mcp_server_set_transport (server, MCP_TRANSPORT (transport));
 	if (mcp_server_run (server, error))

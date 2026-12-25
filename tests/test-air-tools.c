@@ -1097,6 +1097,47 @@ test_saved_walls (void)
 	}
 }
 
+/* Somebody who joins a game gets walls as warm as those of the host. */
+static void
+test_guest_walls (void)
+{
+	g_autoptr(LrgWorld3D) host = make_oven ();
+	g_autoptr(LrgWorld3D) guest = make_oven ();
+	g_autoptr(LrgAirNet)  from = lrg_air_net_new (host, TRUE);
+	g_autoptr(LrgAirNet)  to = lrg_air_net_new (guest, FALSE);
+	g_autoptr(GBytes)     state = NULL;
+	g_autoptr(GError)     error = NULL;
+	g_autofree gchar     *warm = NULL;
+	g_autofree gchar     *cold = NULL;
+	g_autofree gchar     *same = NULL;
+	const gfloat          at[3] = { 1.0f, 1.2f, 1.0f };
+	LrgAirSample          sample;
+	guint                 i;
+
+	(void) flow_of (host);
+	(void) flow_of (guest);
+	run (host, 2);
+	run (guest, 2);
+	g_assert_true (lrg_air_flow_sample (flow_of (host), at, &sample));
+	for (i = 0; i < 300; i++)
+	{
+		(void) lrg_air_gas_heat (lrg_air_flow_get_gas (flow_of (host)), sample.room, 2e5 / 60.0);
+		run (host, 1);
+	}
+	warm = walls_of (host);
+	cold = walls_of (guest);
+	g_assert_cmpstr (warm, !=, "");
+	g_assert_cmpstr (warm, !=, cold);
+	state = lrg_air_net_make_state (from, TRUE);
+	g_assert_true (lrg_air_net_apply (to, state, &error));
+	g_assert_no_error (error);
+	same = walls_of (guest);
+	g_assert_cmpstr (warm, ==, same);
+	run (host, 600);
+	run (guest, 600);
+	g_assert_cmpfloat (fabs (kelvin_in (host) - kelvin_in (guest)), <, 0.1);
+}
+
 /* A charge that was put out stays out in the saved game, and one that burns goes on:
  * also in a level that has not taken a step. */
 static void
@@ -1975,6 +2016,7 @@ main (int   argc,
 	g_test_add_func ("/air-tools/saved", test_saved);
 	g_test_add_func ("/air-tools/saved-layers", test_saved_layers);
 	g_test_add_func ("/air-tools/saved-walls", test_saved_walls);
+	g_test_add_func ("/air-tools/guest-walls", test_guest_walls);
 	g_test_add_func ("/air-tools/saved-charges", test_saved_charges);
 	g_test_add_func ("/air-tools/lit-first", test_lit_first);
 	g_test_add_func ("/air-tools/saved-otherwise", test_saved_otherwise);

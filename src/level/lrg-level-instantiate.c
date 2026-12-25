@@ -2232,6 +2232,7 @@ instantiate_level (LrgLevel              *level,
                    LrgWorld3D            *world,
                    LrgEngine             *engine,
                    const gchar           *base_dir,
+                   LrgLevelPrepare       *prepare,
                    LrgLevelProgressFunc   func,
                    gpointer               user_data,
                    GError               **error)
@@ -2249,7 +2250,9 @@ instantiate_level (LrgLevel              *level,
 
 	/* what takes time, on all processors; the nodes then find it made */
 	lrg_asset_cache_hold (cache);
-	if (!_lrg_level_prepare (level, ctx.assets, base_dir, resolve_asset_ref, func, user_data))
+	if (prepare != NULL)
+		_lrg_level_prepare_end (prepare, TRUE);
+	else if (!_lrg_level_prepare (level, ctx.assets, base_dir, resolve_asset_ref, func, user_data))
 	{
 		lrg_asset_cache_release (cache);
 		g_hash_table_unref (ctx.used_guids);
@@ -2312,7 +2315,26 @@ lrg_level_instantiate_3d_with_base_dir (LrgLevel     *level,
 	g_return_val_if_fail (engine == NULL || LRG_IS_ENGINE (engine), FALSE);
 	g_return_val_if_fail (error == NULL || *error == NULL, FALSE);
 
-	return instantiate_level (level, world, engine, base_dir, NULL, NULL, error);
+	return instantiate_level (level, world, engine, base_dir, NULL, NULL, NULL, error);
+}
+
+LrgLevelPrepare *
+_lrg_level_prepare_3d (LrgLevel    *level,
+                       const gchar *base_dir)
+{
+	LrgEngine *engine = lrg_engine_get_default ();
+
+	return _lrg_level_prepare_start (level, engine != NULL ? lrg_engine_get_asset_manager (engine) : NULL, base_dir, resolve_asset_ref);
+}
+
+gboolean
+_lrg_level_instantiate_3d_prepared (LrgLevel         *level,
+                                    LrgWorld3D       *world,
+                                    const gchar      *base_dir,
+                                    LrgLevelPrepare  *prepare,
+                                    GError          **error)
+{
+	return instantiate_level (level, world, NULL, base_dir, prepare, NULL, NULL, error);
 }
 
 /*
@@ -2383,7 +2405,7 @@ lrg_level_load_world3d_with_progress (const gchar           *path,
 	if (level == NULL)
 		return NULL;
 	dir = g_path_get_dirname (path);
-	if (!instantiate_level (level, world, NULL, dir, func, user_data, error))
+	if (!instantiate_level (level, world, NULL, dir, NULL, func, user_data, error))
 		return NULL;
 	return g_steal_pointer (&level);
 }

@@ -54,6 +54,7 @@
 #include "lrg-paint-emoji-private.h"
 #include "lrg-paint-private.h"
 #include "../lrg-log.h"
+#include "../graphics/lrg-gpu-thread-private.h"
 
 /* Line advance as a multiple of the font size; the same factor the
  * bitmap path in lrg-paint-list.c uses */
@@ -103,7 +104,11 @@ GLFWwindow * glfwGetCurrentContext (void);
 static gpointer
 current_gl_context (void)
 {
-	return (gpointer) glfwGetCurrentContext ();
+	/* the next window often gets the address of the last one, so the mark of
+	 * the window says whose the textures are, where there is one */
+	gconstpointer mark = _lrg_gpu_window_context ();
+
+	return mark != NULL ? (gpointer) mark : (gpointer) glfwGetCurrentContext ();
 }
 #endif
 

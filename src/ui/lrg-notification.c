@@ -97,6 +97,7 @@ struct _LrgNotification
 	gboolean                in_flight;        /* a Notify call is pending */
 	GQueue                  waiting;          /* GTask, show requests behind it */
 	gboolean                withdraw_pending; /* withdrawn while in flight */
+	guint                   withdrawn_id;     /* closed by that already, or 0 */
 
 	/* Toast fallback */
 	LrgToast               *toast;
@@ -702,6 +703,35 @@ next_waiting (LrgNotification *self)
 }
 
 /*
+ * withdraw_in_flight:
+ *
+ * A Notify is under way: it is taken down when the server answers, and
+ * the show requests behind it are not sent at all.  They are done, like
+ * the one under way: shown and withdrawn.
+ */
+static void
+withdraw_in_flight (LrgNotification *self,
+                    guint            closed_id)
+{
+	GQueue waiting;
+	GTask *task;
+
+	if (!self->in_flight)
+		return;
+	self->withdraw_pending = TRUE;
+	self->withdrawn_id = closed_id;
+
+	/* A callback may show it again: that request is a new one */
+	waiting = self->waiting;
+	g_queue_init (&self->waiting);
+	while ((task = g_queue_pop_head (&waiting)) != NULL)
+	{
+		g_task_return_boolean (task, TRUE);
+		g_object_unref (task);
+	}
+}
+
+/*
  * on_notify_reply:
  *
  * Notify returned the id (or failed). Store the id, subscribe, and
@@ -738,7 +768,9 @@ on_notify_reply (GObject      *source,
 		self->withdraw_pending = FALSE;
 		if (self->backend != LRG_NOTIFICATION_BACKEND_DBUS)
 			unsubscribe (self);
-		close_on_server (G_DBUS_CONNECTION (source), id);
+		/* An update kept the id, and the close went out after it */
+		if (id != self->withdrawn_id)
+			close_on_server (G_DBUS_CONNECTION (source), id);
 		g_task_return_boolean (task, TRUE);
 		next_waiting (self);
 		return;
@@ -1478,8 +1510,7 @@ lrg_notification_withdraw (LrgNotification *self)
 		if (self->conn != NULL && self->id != 0)
 			close_on_server (self->conn, self->id);
 		/* An update still in flight must not bring it back */
-		if (self->in_flight)
-			self->withdraw_pending = TRUE;
+		withdraw_in_flight (self, self->id);
 		finish_closed (self, LRG_NOTIFICATION_CLOSE_REASON_CLOSED);
 		break;
 
@@ -1494,8 +1525,7 @@ lrg_notification_withdraw (LrgNotification *self)
 	case LRG_NOTIFICATION_BACKEND_NONE:
 	default:
 		/* Not up yet: close it as soon as the server answers */
-		if (self->in_flight)
-			self->withdraw_pending = TRUE;
+		withdraw_in_flight (self, 0);
 		break;
 	}
 }
