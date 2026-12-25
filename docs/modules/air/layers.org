@@ -77,7 +77,7 @@ main (void)
 |------+-|
 | =lrg_air_layers_new()= | for an =LrgAirGas= (the property =gas=, for scripts); every room begins with the mixture that the gas has for it |
 | =lrg_air_layers_set_snapshot()= | after =lrg_air_gas_set_snapshot()=: doors that open, walls that break |
-| =lrg_air_layers_step()= | after =lrg_air_gas_step()=, with the same step, of a second or less |
+| =lrg_air_layers_step()= | after =lrg_air_gas_step()=, with the same step |
 | =lrg_air_layers_get_n_layers()=, =lrg_air_layers_get_layer()= | a room layer by layer, with its heights and the volume the room has there |
 | =lrg_air_layers_get_at()=, =lrg_air_layers_sample()= | the air at a height, between the middles of the layers above and below it |
 | =lrg_air_layers_release()= | something at a height: a bottle on the floor, a flare at the ceiling. It rises or sinks from there to where it belongs; a negative mass takes it away again |
@@ -203,12 +203,12 @@ With layers the air of the head is not the mean of the room: in the test a child
 | Methane under a ceiling: the room as a whole | 0.34 of the limit of flames | | Zabetakis |
 | the layer under the ceiling | 1.87 of it, and it catches | | |
 | A fire of 60 kW for two minutes on a floor | 7.20 MJ, 20.3 % of oxygen at it and 19.3 % under the ceiling | 7.2 MJ | 13.1 MJ a kg of oxygen, Huggett 1980 |
-| Heat put in by the floor of a room 3 m high, half a minute later | 61 K by the floor, 138 K under the ceiling | the ceiling the hotter one | |
-| Room fire of 62.9 kW, door of 0.74 x 1.83 m: air through the door | 0.523 kg/s | 0.563 | Steckler, Quintiere and Rinkinen 1982 |
-| the same: how much hotter the upper and the lower air are than outside | 111 and 21 K | 100 and 19 | |
-| the same with 31.6 kW | 0.424 kg/s, 68 and 11 K | 0.446, 57 and 12 | |
-| the same with 158 kW | 0.673 kg/s, 218 and 60 K | 0.688, 207 and 45 | |
-| 62.9 kW, door of 0.24 m | 0.245 kg/s, 215 and 45 K | 0.251, 164 and 46 | |
+| Heat put in by the floor of a room 3 m high, half a minute later | 28 K by the floor, 202 K under the ceiling | the ceiling the hotter one | |
+| Room fire of 62.9 kW, door of 0.74 x 1.83 m: air through the door | 0.502 kg/s | 0.563 | Steckler, Quintiere and Rinkinen 1982 |
+| the same: how much hotter the upper and the lower air are than outside | 113 and 16 K | 100 and 19 | |
+| the same with 31.6 kW | 0.400 kg/s, 69 and 8 K | 0.446, 57 and 12 | |
+| the same with 158 kW | 0.659 kg/s, 222 and 50 K | 0.688, 207 and 45 | |
+| 62.9 kW, door of 0.24 m | 0.243 kg/s, 215 and 41 K | 0.251, 164 and 46 | |
 | A leak of 20 g/s at 1.1 m: methane under the ceiling against at the valve | 27.5 % against 5.5 % | | it hangs at the valve without the plume |
 | the front of that layer after four minutes | 1.58 m | 1.66 | Baines and Turner 1969 with the plume of MTT 1956 |
 | A vent at 2.8 m over two kilograms lying on the floor, asked for 1 kg | 1.0000 kg | 1 | |
@@ -220,7 +220,7 @@ With layers the air of the head is not the mean of the room: in the test a child
 
 61 rooms with 160 openings and 5 layers each take 0.26 to 0.40 ms a frame beside the 0.13 to 0.20 ms of the gas itself, on a quiet core of an Intel Panther Lake. Beside other programs both grow together, so the test holds the two against each other instead: with layers a step is about three times the gas's own. Of what they add the ways take 51 microseconds, the balance of the columns 45 and the mixing 16; the rest is what the gas does more because its rooms are no longer even.
 
-The room fires are those of table A-1 of NBSIR 82-2520: a gas burner in the middle of the floor of a room of 2.8 x 2.8 x 2.18 m. Here nothing goes into the walls and no flame shines, so the upper air has to be hotter than theirs and no hotter than all of the heat makes it (111, 70, 227 and 248 K); behind the narrow door, where a third of their heat went into the walls, that shows. The table is with layers of 0.25 m. With 0.6 m the flow stays within 6 % and the lower air is some 5 to 30 K warmer, for a layer that is half in the hot air has the mean of both.
+The room fires are those of table A-1 of NBSIR 82-2520: a gas burner in the middle of the floor of a room of 2.8 x 2.8 x 2.18 m. Here nothing goes into the walls and no flame shines, so the upper air has to be hotter than theirs and no hotter than all of the heat makes it (111, 70, 227 and 248 K); behind the narrow door, where a third of their heat went into the walls, that shows. The table is with layers of 0.25 m. With 0.6 m the flow stays within 6 % and the lower air is some 5 to 30 K warmer, for a layer that is half in the hot air has the mean of both. Steps of 0.1 s give the flows that steps of 0.004 s give, within 0.3 %.
 
 ** Where it stops being right
 :PROPERTIES:
@@ -234,7 +234,7 @@ The room fires are those of table A-1 of NBSIR 82-2520: a gas burner in the midd
 - The exchange through an opening is that of a steady flow: a doorway that is opened does not swing.
 - A flame runs through the layers that can burn, but what it does to the pressure is only its heat; detonations are not this.
 - A saved game keeps the layers of each room, a host sends only what a room holds: at a guest the masses are those of the host and the shape of the profile is the one its own layers had (=lrg_air_layers_take_from_gas()=), which for a level that has just begun is an even room. When a game chooses another quality of =air3d= while it runs, rooms are even afterwards too.
-- Steps of many seconds are for calm places: in a room that the wind blows through, layers go wrong in them. A draught that changes the air of a small room more than once in a few seconds warms it by some kelvin, more with long steps: 1.5 K with 60 Pa of wind through a room of 3 x 3 x 6 m with a gate at each end at 60 steps a second, 13 K at 10.
+- A step may be as long as the gas's, up to an hour: it is cut into parts of a tenth of a second, up to two seconds in a step of many minutes, and shorter ones where air rushes through a small room, at most some 2000. What a room was given since the last step comes evenly over all of it. A room of 3 x 3 x 6 m with a gate at each end stays within 0.02 K of the air outside in a wind of 60 or 400 Pa, and with a heater of 20 kW in it steps of 1, 10 and 60 s end within 2 % of the temperatures that steps of 0.1 s give. A long step costs what its parts cost: a minute of such a room about 2 ms. A room whose air changes more than about 400 times in one step (an hour of storm through a small one) is taken to be even afterwards. Heat that a game puts in once for a long step leaves the pressure up to some hundred pascal under that of small steps until the next one.
 - The box of detailed air ([[file:smoke.org][LrgAirSmoke]]) carries heat and soot, not the other gases: it takes the air of the layers at its ring and gives its soot and heat back at the height they came out at, but propane that reaches the box is only in the layers, not in its cells.
 - Gas that pours into a room through a flat opening arrives at its neutral level in one step. With layers of 0.6 m that is near enough for a cellar, but a room cannot show a front that creeps down over it.
 
