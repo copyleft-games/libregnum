@@ -42,6 +42,7 @@ _lrg_make_know_parts (void)
 		{ "soaking", "wets-air", "1", 1.0, "share of what dries, and of what dripped and dries, that is in the air of the room from then on" },
 		{ "soaking", "everything", "1", 1.0, "above 0: things take up water also without a condition3d, when they say what they are made of" },
 		{ "decay", "everything", "1", 1.0, "above 0: things rust and rot also without a condition3d, when they say what they are made of" },
+		{ "heat", "spreads", "1", 1.0, "how fast flames creep over what a level says is made of something, by how fast they do" },
 		{ "loose", "angle", "1", 1.0, "how steep sand and snow stand, by what their material says" },
 		{ "loose", "bearing", "1", 1.0, "how hard sand and snow are to press in" }
 	};

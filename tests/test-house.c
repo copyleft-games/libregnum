@@ -296,6 +296,28 @@ test_fall (void)
 	g_assert_cmpfloat (top[0], >, top[1] + 0.2);
 }
 
+/* the hottest there is in the upper half of a crate at @at */
+typedef struct
+{
+	gfloat  at[3];
+	gdouble hottest;
+} Upper;
+
+static void
+look_up (const gdouble *position,
+         gdouble        temperature,
+         gdouble        fuel,
+         gboolean       burning,
+         gpointer       user_data)
+{
+	Upper *upper = user_data;
+
+	(void) fuel;
+	(void) burning;
+	if (position[1] > 0.25 && position[1] < 0.5 && fabs (position[0] - upper->at[0]) < 0.25 && fabs (position[2] - upper->at[2]) < 0.25)
+		upper->hottest = MAX (upper->hottest, temperature);
+}
+
 static void
 test_splash_and_fire (void)
 {
@@ -319,6 +341,8 @@ test_splash_and_fire (void)
 		g_test_message ("%.2f kg of water by kg of wood", wetness);
 		g_assert_cmpfloat (wetness, >, 0.1);
 	}
+	/* minutes in seconds */
+	lrg_substance_parts_set_factor (lrg_substance_parts_ensure (G_OBJECT (world)), "heat", 30.0);
 	fire = lrg_fire_system_new (lrg_world3d_get_destruction (world));
 	g_object_set (fire, "cell-size", 0.25, NULL);
 	for (i = 0; i < 300; i++)
@@ -338,14 +362,12 @@ test_splash_and_fire (void)
 		run (world, STEP);
 		for (k = 0; k < 3; k++)
 		{
-			gfloat  at[3];
-			gdouble middle[3];
+			Upper upper;
 
-			lrg_entity3d_get_world_position (thing_of (world, names[k]), at);
-			middle[0] = at[0];
-			middle[1] = 0.4;
-			middle[2] = at[2];
-			if (lrg_fire_system_sample_temperature (fire, middle) > 800.0)
+			upper.hottest = 0.0;
+			lrg_entity3d_get_world_position (thing_of (world, names[k]), upper.at);
+			lrg_fire_system_foreach_cell (fire, look_up, &upper);
+			if (upper.hottest > 800.0)
 				burnt[k]++;
 		}
 	}

@@ -38,10 +38,35 @@ G_GNUC_INTERNAL LrgDestructionMaterial * _lrg_made_of_breaks_as (LrgEntity3D *en
 G_GNUC_INTERNAL gdouble        _lrg_made_of_find_threshold (LrgDestructionMaterial *material,
                                                             gdouble                 volume);
 
-/* A name that says all of it: what a fire remembers and saves.  NULL for a name of
- * another kind. */
-G_GNUC_INTERNAL gchar *        _lrg_made_of_to_name       (LrgMadeOf   *self);
-G_GNUC_INTERNAL LrgMadeOf *    _lrg_made_of_new_from_name (const gchar *name);
+/* How a thing takes heat and burns, in the numbers of nature and at their pace. */
+typedef struct
+{
+	gdouble inertia;             /* k rho c, J2/(m4 K2 s): of its face, on its way to burning */
+	gdouble holds;               /* rho c d, J/(m2 K): of all of its thickness */
+	gdouble eaten;               /* m/s that the fire goes into it */
+	gdouble sides;               /* on how many */
+	gdouble burns;               /* 1/s: share of it that is burnt */
+	gdouble fuel;                /* J/m3, as LrgFireProfile has it */
+	gdouble speed;               /* how much faster than in nature: the factor of "heat" */
+	gdouble creep;               /* how much faster flames creep over it: "spreads" */
+} MadeOfSolid;
+
+/* A name that says all of it, with what the part "heat" says for @thing: what a fire
+ * remembers and saves.  NULL (FALSE) for a name of another kind. */
+G_GNUC_INTERNAL gchar *        _lrg_made_of_to_name       (LrgMadeOf   *self,
+                                                           GObject     *thing);
+G_GNUC_INTERNAL LrgMadeOf *    _lrg_made_of_new_from_name (const gchar *name,
+                                                           gdouble     *out_speed,
+                                                           gdouble     *out_creep);
+/* @speed and @creep are not touched */
+G_GNUC_INTERNAL gboolean       _lrg_made_of_fill_solid    (LrgMadeOf   *self,
+                                                           MadeOfSolid *out);
+/* @volume (m3 of solid) of the thing with that guid is burnt, at a place */
+G_GNUC_INTERNAL void           _lrg_made_of_burn          (GObject       *destruction,
+                                                           const gchar   *owner,
+                                                           const gdouble *position,
+                                                           gdouble        radius,
+                                                           gdouble        volume);
 
 /* m3 of solid by m3 of the thing: a crate is mostly air. */
 G_GNUC_INTERNAL gdouble        _lrg_made_of_get_solid_share (LrgMadeOf *self);

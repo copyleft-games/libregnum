@@ -42,6 +42,7 @@ struct _LrgMadeOf
 	GArray         *coats;       /* FailureCoat, from the front to the back; at least one */
 	gdouble         through;     /* m of the whole thing with the air in it; 0: not known */
 	gfloat          size[3];     /* m of the thing, 0 when it is not known */
+	gboolean        all_round;   /* the layers lie round it, as weight has them, not only one behind the other */
 	gdouble         temperature;
 	gdouble         wetness;
 	gdouble         lost;
@@ -88,6 +89,7 @@ made_of_words (const gchar *words,
 	self->text = g_strdup (words);
 	self->coats = coats;
 	self->through = through;
+	self->all_round = !from_front;
 	self->temperature = LRG_SUBSTANCE_USUAL_TEMPERATURE;
 	return self;
 }
@@ -751,11 +753,46 @@ _lrg_made_of_fill_impact (LrgMadeOf   *self,
 			out->wall += left_of (self, i);
 }
 
+/* m3 of a layer by m3 of the whole thing: a box of boards has six walls.  With @section
+ * m2 by m2 where it is cut across its longest side, which is what bears a load. */
 static gdouble
-share_of (LrgMadeOf *self,
-          gdouble    thick)
+volume_of (LrgMadeOf *self,
+           guint      index,
+           gboolean   section)
 {
-	return self->through > 0.0 ? CLAMP (thick / self->through, 1e-3, 1.0) : 1.0;
+	const gdouble thick = left_of (self, index);
+	gdouble       before = 0.0;
+	gdouble       after = 0.0;
+	gdouble       a;
+	gdouble       b;
+	gdouble       outer = 1.0;
+	gdouble       inner = 1.0;
+	guint         longest = self->size[0] >= self->size[1] && self->size[0] >= self->size[2] ? 0u : self->size[1] >= self->size[2] ? 1u : 2u;
+	guint         i;
+
+	if (!(self->through > 0.0))
+		return 1.0 / self->coats->len;
+	if (!self->all_round || !(self->size[0] > 0.0f && self->size[1] > 0.0f && self->size[2] > 0.0f))
+		return CLAMP (thick / self->through, 0.0, 1.0);
+	for (i = 0; i < self->coats->len; i++)
+		if (i < index)
+			before += coat_of (self, i)->thickness + coat_of (self, i)->gap;
+		else if (i > index)
+			after += coat_of (self, i)->thickness + coat_of (self, i)->gap;
+	before += coat_of (self, index)->gap;
+	/* what is lost is gone from its outer face */
+	a = MIN (before, after);
+	b = i == 1 || fabs (before - after) < 1e-9 * self->through ? 0.5 * self->through : a + coat_of (self, index)->thickness;
+	a = MIN (b, a + MAX (coat_of (self, index)->thickness - thick, 0.0) * (b < 0.5 * self->through ? 1.0 : 0.5));
+	for (i = 0; i < 3; i++)
+	{
+		if (section && i == longest)
+			continue;
+		outer *= MAX (1.0 - 2.0 * a / self->size[i], 0.0);
+		inner *= MAX (1.0 - 2.0 * b / self->size[i], 0.0);
+	}
+	/* those on both sides are one, which counts twice in the list */
+	return (outer - inner) * (b < 0.5 * self->through * (1.0 - 1e-9) ? 0.5 : 1.0);
 }
 
 LrgDestructionMaterial *
@@ -774,12 +811,23 @@ lrg_made_of_make_destruction_material (LrgMadeOf *self)
 	state.wetness = self->wetness;
 	out = _lrg_substance_make_destruction_material_in (coat_of (self, main)->substance, &state);
 	if (self->through > 0.0)
-		g_object_set (out, "density", CLAMP (lrg_made_of_get_area_mass (self) / self->through, 1.0, 1e5), NULL);
+	{
+		gdouble sum = 0.0;
+
+		for (i = 0; i < self->coats->len; i++)
+		{
+			const gdouble density = lrg_substance_get_wet_density (coat_of (self, i)->substance, self->wetness);
+
+			sum += isfinite (density) ? density * volume_of (self, i, FALSE) : 0.0;
+		}
+		g_object_set (out, "density", CLAMP (sum, 1.0, 1e5), NULL);
+	}
 	/* what is one with it, a coat of plaster, does not count for what it bears */
-	share = share_of (self, left_of (self, main));
+	share = 0.0;
 	for (i = 0; i < self->coats->len; i++)
-		if (i != main && coat_of (self, i)->substance == coat_of (self, main)->substance)
-			share = MIN (share + share_of (self, left_of (self, i)), 1.0);
+		if (coat_of (self, i)->substance == coat_of (self, main)->substance)
+			share += volume_of (self, i, TRUE);
+	share = self->through > 0.0 ? CLAMP (share, 1e-3, 1.0) : 1.0;
 	for (i = 0; i < G_N_ELEMENTS (bears) && share < 0.999; i++)
 	{
 		gdouble value;
@@ -807,8 +855,9 @@ _lrg_made_of_find_threshold (LrgDestructionMaterial *material,
 }
 
 /* Whether what does not burn lies before what does, on both sides, and keeps the heat from
- * it for a minute: x^2 / (4 a), longer than a fire here stands at one place.  Behind 12.5 mm
- * of gypsum board wood begins to char after 21 minutes (EN 1995-1-2, 3.4.3.3). */
+ * it: x^2 / (4 a) of a minute.  12.5 mm of gypsum board have two and a half by that, and
+ * behind them wood begins to char after 21 minutes (EN 1995-1-2, 3.4.3.3): what is let
+ * off here is covered for some eight, and then for good. */
 static gboolean
 is_covered (LrgMadeOf *self)
 {
@@ -836,22 +885,22 @@ is_covered (LrgMadeOf *self)
 	return TRUE;
 }
 
-LrgFireProfile *
-lrg_made_of_make_fire_profile (LrgMadeOf *self)
+/* The layer that feeds a fire: the one with most to burn that the heat gets to. */
+static guint
+burning_layer (LrgMadeOf       *self,
+               LrgFireProfile **out_profile)
 {
 	BridgeState     state;
 	LrgFireProfile *out;
 	gdouble         fuel;
+	guint           best = 0;
 	guint           i;
 
-	g_return_val_if_fail (self != NULL, NULL);
 	state.temperature = self->temperature;
 	state.wetness = self->wetness;
 	out = _lrg_substance_make_fire_profile_in (coat_of (self, 0)->substance, &state);
 	fuel = out->fuel_density * left_of (self, 0);
-	if (is_covered (self))
-		return out;
-	for (i = 1; i < self->coats->len; i++)
+	for (i = 1; i < self->coats->len && !is_covered (self); i++)
 	{
 		g_autoptr(LrgFireProfile) one = _lrg_substance_make_fire_profile_in (coat_of (self, i)->substance, &state);
 		const gdouble             holds = one->fuel_density * left_of (self, i);
@@ -861,15 +910,82 @@ lrg_made_of_make_fire_profile (LrgMadeOf *self)
 		lrg_fire_profile_free (out);
 		fuel = holds;
 		out = g_steal_pointer (&one);
+		best = i;
 	}
+	*out_profile = out;
+	return best;
+}
+
+LrgFireProfile *
+lrg_made_of_make_fire_profile (LrgMadeOf *self)
+{
+	LrgFireProfile *out;
+
+	g_return_val_if_fail (self != NULL, NULL);
+	(void) burning_layer (self, &out);
 	return out;
+}
+
+/* What Quintiere and Harkleroad (NBSIR 84-2943, 1984, table 2) measured of boards, by
+ * k rho c of the same boards at rest: k and c rise with heat, and what is on its way to
+ * burning takes heat too.  Fitted to their plywood of 6 and 13 mm, 0.46 and 0.54
+ * (kW/(m2 K))^2 s, with the water of the wood counted apart. */
+#define INERTIA_HOT 2.6
+/* J/kg: warming water to its boiling point, and boiling it */
+#define BOILS       2.59e6
+
+gboolean
+_lrg_made_of_fill_solid (LrgMadeOf   *self,
+                         MadeOfSolid *out)
+{
+	g_autoptr(LrgFireProfile) profile = NULL;
+	LrgSubstance             *of;
+	gdouble                   thick;
+	gdouble                   density;
+	gdouble                   heat;
+	gdouble                   rise;
+	guint                     at;
+
+	memset (out, 0, sizeof *out);
+	at = burning_layer (self, &profile);
+	of = coat_of (self, at)->substance;
+	thick = MAX (left_of (self, at), 1e-5);
+	/* the wet weight; the water is counted by itself below */
+	density = MAX (ask (self, of, "density", 1000.0), 1.0);
+	heat = MAX (lrg_substance_get (of, lrg_substance_property_find ("heat-capacity")), 100.0);
+	if (!isfinite (heat))
+		heat = 1000.0;
+	out->inertia = 1.0;
+	if (lrg_fire_profile_burns (profile))
+	{
+		const gdouble water = CLAMP (ask (self, of, "bound-water", 0.0), 0.0, 1.0) + self->wetness;
+
+		/* water has to boil away before it is hot enough to burn */
+		rise = MAX (profile->ignition_temperature - LRG_SUBSTANCE_USUAL_TEMPERATURE, 50.0);
+		heat += water * BOILS / rise;
+		out->inertia = INERTIA_HOT;
+		/* the speed at which it is eaten, m/s: softwood's 0.65 mm a minute stand for 0.05 in
+		 * a profile.  A sheet that stands free burns from both sides. */
+		out->eaten = profile->burn_rate / 0.05 * 1.1e-5;
+		out->sides = self->coats->len == 1 && self->through > 0.0 && !(coat_of (self, 0)->thickness < 0.99 * self->through) ? 2.0 : 1.0;
+		out->burns = out->sides * out->eaten / thick;
+		out->fuel = profile->fuel_density;
+	}
+	out->inertia *= MAX (ask (self, of, "conductivity", 1.0), 1e-3) * density * heat;
+	out->holds = density * heat * thick;
+	return TRUE;
 }
 
 gdouble
 _lrg_made_of_get_solid_share (LrgMadeOf *self)
 {
+	gdouble sum = 0.0;
+	guint   i;
+
 	g_return_val_if_fail (self != NULL, 1.0);
-	return share_of (self, lrg_made_of_get_thickness (self));
+	for (i = 0; i < self->coats->len && self->through > 0.0; i++)
+		sum += volume_of (self, i, FALSE);
+	return self->through > 0.0 ? CLAMP (sum, 1e-3, 1.0) : 1.0;
 }
 
 gboolean

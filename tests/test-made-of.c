@@ -360,9 +360,12 @@ test_breaking (void)
 		g_autoptr(LrgWorld3D)   world = open_level ("materials: {breaking: on}", hollow);
 		LrgDestructionMaterial *it = broken_as (world);
 
-		/* a fifth of it is there: 2 x 30 mm of 300 */
-		near (lrg_destruction_material_get_density (it), 762.0 * 0.2, 0.01);
-		near (lrg_destruction_material_get_tensile_strength (it), 105e6 * 0.2, 1e3);
+		LrgWeightComponent *weight = LRG_WEIGHT_COMPONENT (lrg_entity3d_get_component (thing_of (world, "Post"), LRG_TYPE_WEIGHT_COMPONENT));
+
+		/* a box of boards has six walls: its weight by its volume, as weight3d has it; and
+		 * what bears is its section, a frame of 30 mm in a square of 300 */
+		near (lrg_destruction_material_get_density (it), lrg_weight_component_get_mass (weight) / (0.3 * 2.0 * 0.3), 0.01);
+		near (lrg_destruction_material_get_tensile_strength (it), 105e6 * (1.0 - 0.8 * 0.8), 1e3);
 	}
 	{
 		g_autoptr(LrgWorld3D) world = open_level ("materials: {breaking: on}", by_hand);

@@ -13,6 +13,7 @@
 #include <math.h>
 #include <string.h>
 
+#include "lrg-condition-component.h"
 #include "lrg-made-of-private.h"
 #include "lrg-substance-parts.h"
 #include "lrg-weight-component.h"
@@ -26,8 +27,12 @@
 #define PREFIX "made-of:"
 
 gchar *
-_lrg_made_of_to_name (LrgMadeOf *self)
+_lrg_made_of_to_name (LrgMadeOf *self,
+                      GObject   *thing)
 {
+	const gdouble speed = CLAMP (lrg_substance_part_get_factor (thing, "heat"), 0.0, 1e6);
+	const gdouble creep = CLAMP (lrg_substance_part_get_setting (thing, "heat", "spreads"), 0.0, 1e6);
+	gchar         paces[2][G_ASCII_DTOSTR_BUF_SIZE];
 	const gfloat *size = _lrg_made_of_get_size (self);
 	gchar         numbers[4][G_ASCII_DTOSTR_BUF_SIZE];
 	gdouble       temperature;
@@ -40,20 +45,30 @@ _lrg_made_of_to_name (LrgMadeOf *self)
 	g_ascii_formatd (numbers[1], sizeof numbers[1], "%.0f", 50.0 * floor (MIN (temperature, 1e4) / 50.0 + 0.5));
 	g_ascii_formatd (numbers[2], sizeof numbers[2], "%.2f", MIN (wetness, 100.0));
 	g_ascii_formatd (numbers[3], sizeof numbers[3], "%.4f", MIN (lost, 1e3));
-	return g_strdup_printf (PREFIX "%s|%s|%s|%s|%s", lrg_made_of_get_text (self), numbers[0], numbers[1], numbers[2], numbers[3]);
+	if (speed == 1.0 && creep == 1.0)
+		return g_strdup_printf (PREFIX "%s|%s|%s|%s|%s", lrg_made_of_get_text (self), numbers[0], numbers[1], numbers[2], numbers[3]);
+	g_ascii_formatd (paces[0], sizeof paces[0], "%.6g", speed);
+	g_ascii_formatd (paces[1], sizeof paces[1], "%.6g", creep);
+	return g_strdup_printf (PREFIX "%s|%s|%s|%s|%s|%s|%s", lrg_made_of_get_text (self), numbers[0], numbers[1], numbers[2], numbers[3], paces[0], paces[1]);
 }
 
 LrgMadeOf *
-_lrg_made_of_new_from_name (const gchar *name)
+_lrg_made_of_new_from_name (const gchar *name,
+                            gdouble     *out_speed,
+                            gdouble     *out_creep)
 {
 	g_auto(GStrv)  words = NULL;
 	LrgMadeOf     *self;
+	guint          n;
 
 	if (name == NULL || !g_str_has_prefix (name, PREFIX))
 		return NULL;
 	words = g_strsplit (name + strlen (PREFIX), "|", -1);
-	if (g_strv_length (words) != 5)
+	n = g_strv_length (words);
+	if (n != 5 && n != 7)
 		return NULL;
+	*out_speed = n == 7 ? CLAMP (g_ascii_strtod (words[5], NULL), 0.0, 1e6) : 1.0;
+	*out_creep = n == 7 ? CLAMP (g_ascii_strtod (words[6], NULL), 0.0, 1e6) : 1.0;
 	self = lrg_made_of_new (words[0], g_ascii_strtod (words[1], NULL), NULL);
 	if (self != NULL)
 		lrg_made_of_set_state (self, g_ascii_strtod (words[2], NULL), g_ascii_strtod (words[3], NULL), g_ascii_strtod (words[4], NULL));
@@ -121,7 +136,7 @@ _lrg_made_of_burns_as (GObject *material,
 		g_autoptr(LrgMadeOf) made = lrg_made_of_find_for (entity, "heat");
 
 		g_free (note->name);
-		note->name = made != NULL ? _lrg_made_of_to_name (made) : NULL;
+		note->name = made != NULL ? _lrg_made_of_to_name (made, G_OBJECT (entity)) : NULL;
 		note->share = made != NULL ? _lrg_made_of_get_solid_share (made) : 1.0;
 		note->time = now;
 		note->generation = lrg_substance_parts_get_generation ();
@@ -170,11 +185,13 @@ _lrg_made_of_make_block (LrgVoxelWorld          *blocks,
 	out = breaks != NULL ? lrg_made_of_make_destruction_material (breaks) : lrg_destruction_material_copy (otherwise);
 	if (burns != NULL)
 	{
-		Note *note = g_new0 (Note, 1);
+		Note                  *note = g_new0 (Note, 1);
+		Note                  *shown = g_object_get_qdata (G_OBJECT (blocks), note_quark ());
+		g_autoptr(LrgEntity3D) entity = shown != NULL ? g_weak_ref_get (&shown->entity) : NULL;
 
 		g_weak_ref_init (&note->entity, NULL);
 		note->block = TRUE;
-		note->name = _lrg_made_of_to_name (burns);
+		note->name = _lrg_made_of_to_name (burns, G_OBJECT (entity));
 		note->share = _lrg_made_of_get_solid_share (burns);
 		g_object_set_qdata_full (G_OBJECT (out), note_quark (), note, note_free);
 	}
@@ -189,6 +206,7 @@ typedef struct
 {
 	LrgWorld3D *world;           /* it owns whom this hangs on, and says when it goes */
 	GArray     *things;          /* MadeOfThing */
+	GHashTable *burnt;           /* guid: gdouble, m that fires took from it in the mean */
 	gdouble     time;
 	guint       generation;
 	gboolean    asked;
@@ -208,6 +226,7 @@ level_free (gpointer data)
 
 	g_clear_weak_pointer (&level->world);
 	g_array_unref (level->things);
+	g_clear_pointer (&level->burnt, g_hash_table_unref);
 	g_free (level);
 }
 
@@ -293,10 +312,77 @@ find_things (Level *level)
 		memset (&thing, 0, sizeof thing);
 		if (made == NULL || !find_box (entity, made, &thing))
 			continue;
+		if (level->burnt != NULL && lrg_entity3d_get_guid (entity) != NULL)
+		{
+			const gdouble *gone = g_hash_table_lookup (level->burnt, lrg_entity3d_get_guid (entity));
+
+			/* a fire remembers by itself which spots it has burnt: what it took is not
+			 * gone from the others too */
+			if (gone != NULL)
+			{
+				gdouble lost;
+
+				lrg_made_of_get_state (made, NULL, NULL, &lost);
+				lrg_made_of_set_state (made, NAN, NAN, MAX (lost - *gone, 0.0));
+			}
+		}
 		thing.fills *= _lrg_made_of_get_solid_share (made);
-		thing.name = _lrg_made_of_to_name (made);
+		thing.name = _lrg_made_of_to_name (made, G_OBJECT (entity));
 		thing.owner = g_strdup (lrg_entity3d_get_guid (entity));
 		g_array_append_val (level->things, thing);
+	}
+}
+
+void
+_lrg_made_of_burn (GObject       *destruction,
+                   const gchar   *owner,
+                   const gdouble *position,
+                   gdouble        radius,
+                   gdouble        volume)
+{
+	Level               *level = lrg_substance_parts_get_generation () != 0 ? g_object_get_data (destruction, "lrg-made-of-level") : NULL;
+	LrgEntity3D         *entity;
+	LrgComponent        *weight;
+	LrgComponent        *condition;
+	g_autoptr(LrgMadeOf) made = NULL;
+	const gfloat        *size;
+	const gfloat         at[3] = { (gfloat) position[0], (gfloat) position[1], (gfloat) position[2] };
+	gdouble             *gone;
+	gdouble              area;
+	gdouble              deep;
+
+	if (level == NULL || level->world == NULL || !(volume > 0.0) || !isfinite (volume))
+		return;
+	/* destructibles fall apart by the damage a fire does to them */
+	entity = lrg_world3d_find_by_guid (level->world, owner);
+	made = entity != NULL ? lrg_made_of_find_for (entity, "heat") : NULL;
+	if (made == NULL)
+		return;
+	size = _lrg_made_of_get_size (made);
+	area = 2.0 * ((gdouble) size[0] * size[1] + (gdouble) size[1] * size[2] + (gdouble) size[0] * size[2]);
+	if (!(area > 0.0))
+		return;
+	deep = volume / area;
+	if (level->burnt == NULL)
+		level->burnt = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, g_free);
+	gone = g_hash_table_lookup (level->burnt, owner);
+	if (gone == NULL)
+	{
+		gone = g_new0 (gdouble, 1);
+		g_hash_table_insert (level->burnt, g_strdup (owner), gone);
+	}
+	*gone += deep;
+	condition = lrg_entity3d_get_component (entity, LRG_TYPE_CONDITION_COMPONENT);
+	if (condition != NULL && lrg_condition_component_happen (LRG_CONDITION_COMPONENT (condition), LRG_CONDITION_CHAR, at, radius, volume) > 0.0)
+		return;
+	/* nothing remembers where: it is thinner all over */
+	weight = lrg_entity3d_get_component (entity, LRG_TYPE_WEIGHT_COMPONENT);
+	if (weight != NULL)
+	{
+		gdouble charred;
+
+		g_object_get (weight, "charred", &charred, NULL);
+		g_object_set (weight, "charred", MIN (charred + deep, 100.0), NULL);
 	}
 }
 
