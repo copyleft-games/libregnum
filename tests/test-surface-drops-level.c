@@ -14,6 +14,7 @@
 #include <raylib.h>
 #include <rlgl.h>
 #include <libregnum.h>
+#include "lrg-physics-check.h"
 
 #define W (400)
 #define H (250)
@@ -361,6 +362,75 @@ test_condition (void)
 	g_assert_cmpfloat (t.drops + t.film, <, 1e-10);
 }
 
+static const gchar scales[] =
+	"type: level\n"
+	"name: scales\n"
+	"materials: {weight: on, soaking: on}\n"
+	"nodes:\n"
+	"  - name: Floor\n"
+	"    transform: {location: [0, 0.49, 0]}\n"
+	"    components:\n"
+	"      - {type: rigid-body3d, props: {body-kind: static}}\n"
+	"      - {type: collider3d, props: {kind: box, half-extent-x: 2, half-extent-y: 0.5, half-extent-z: 2}}\n"
+	"  - name: Lid\n"
+	"    transform: {location: [0, 1.0, 0]}\n"
+	"    components:\n"
+	"      - {type: rigid-body3d, props: {body-kind: dynamic}}\n"
+	"      - {type: collider3d, props: {kind: box, half-extent-x: 0.2, half-extent-y: 0.01, half-extent-z: 0.2}}\n"
+	"      - {type: weight3d, props: {made-of: waxed-cotton 20 mm}}\n"
+	"      - {type: condition3d, props: {material: waxed-cotton, thickness: 0.02}}\n"
+	"      - {type: surface-drops3d, props: {sleeps: false, max-drops: 3000}}\n";
+
+/* Water weighs on a thing once, whoever keeps it: the condition, or the drops that
+ * take it over. */
+static void
+test_weight (void)
+{
+	g_autoptr(LrgWorld3D)     world = lrg_world3d_new ();
+	g_autoptr(GError)         error = NULL;
+	g_autoptr(LrgLevel)       level = NULL;
+	g_autofree gchar         *dir = g_dir_make_tmp ("drops-XXXXXX", NULL);
+	g_autofree gchar         *path = g_build_filename (dir, "scales.rlevel", NULL);
+	const gfloat              at[3] = { 0.0f, 1.01f, 0.0f };
+	LrgEntity3D              *lid;
+	LrgWeightComponent       *w;
+	LrgSurfaceDropsComponent *c;
+	LrgSurfaceDropsTotals     t;
+	gdouble                   dry;
+	gdouble                   wet;
+	guint                     i;
+
+	g_assert_true (g_file_set_contents (path, scales, -1, &error));
+	level = lrg_level_load_world3d (path, world, &error);
+	g_assert_no_error (error);
+	(void) g_remove (path);
+	(void) g_rmdir (dir);
+	lid = lrg_world3d_find_by_name (world, "Lid");
+	{
+		const gfloat                        p[12] = { -0.2f, 0.01f, -0.2f, -0.2f, 0.01f, 0.2f, 0.2f, 0.01f, 0.2f, 0.2f, 0.01f, -0.2f };
+		const guint32                       tris[6] = { 0, 1, 2, 0, 2, 3 };
+		g_autoptr(LrgMeshData)              top = lrg_mesh_data_new_from_triangles (p, 12, tris, 6, NULL);
+		g_autoptr(LrgMeshRendererComponent) drawn = lrg_mesh_renderer_component_new_mesh_data (top);
+
+		lrg_entity3d_add_component (lid, LRG_COMPONENT (drawn));
+	}
+	w = LRG_WEIGHT_COMPONENT (lrg_entity3d_get_component (lid, LRG_TYPE_WEIGHT_COMPONENT));
+	c = LRG_SURFACE_DROPS_COMPONENT (lrg_entity3d_get_component (lid, LRG_TYPE_SURFACE_DROPS_COMPONENT));
+	for (i = 0; i < 30; i++)
+		lrg_world3d_step (world, 1.0f / 60.0f);
+	dry = lrg_weight_component_get_mass (w);
+	g_assert_cmpfloat (dry, >, 1.0);
+	/* 40 g on top of it, where they stay */
+	g_assert_cmpfloat (lrg_condition_component_happen (LRG_CONDITION_COMPONENT (lrg_entity3d_get_component (lid, LRG_TYPE_CONDITION_COMPONENT)), "film", at, 0.12, 0.040), >, 0.0399);
+	for (i = 0; i < 60; i++)
+		lrg_world3d_step (world, 1.0f / 60.0f);
+	wet = lrg_weight_component_get_mass (w);
+	lrg_surface_drops_get_totals (lrg_surface_drops_component_get_drops (c), &t);
+	g_test_message ("%.4f kg dry, %.1f g more with water, %.1f g of it as drops and film, %.1f g fell", dry, (wet - dry) * 1e3, (t.drops + t.film) * 998.2e3, t.left * 998.2e3);
+	g_assert_cmpfloat (t.drops + t.film, >, 10e-6);
+	physics_check ("drops", "What a waxed lid weighs more with 40 g of water thrown on it", "sum, less what fell", "g", 40.0 - (t.left + t.falling) * 998.2e3, (wet - dry) * 1e3, 1.5);
+}
+
 static void
 test_props (void)
 {
@@ -532,6 +602,7 @@ main (int    argc,
 	g_test_add_func ("/surface-drops/level/save", test_save);
 	g_test_add_func ("/surface-drops/level/splashes", test_splashes);
 	g_test_add_func ("/surface-drops/level/condition", test_condition);
+	g_test_add_func ("/surface-drops/level/weight", test_weight);
 	g_test_add_func ("/surface-drops/level/lens", test_lens);
 	result = g_test_run ();
 	g_clear_object (&window);

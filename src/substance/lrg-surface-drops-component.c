@@ -21,6 +21,7 @@
 #include "../liquid/lrg-liquid-air-private.h"
 #include "../liquid/lrg-liquid-component.h"
 #include "../liquid/lrg-liquid-component-private.h"
+#include "../liquid/lrg-liquid-matter.h"
 #include "../liquid/lrg-liquid-renderer.h"
 #include "../physics/lrg-dynamics.h"
 #include "../replay/lrg-sim-stateful.h"
@@ -70,6 +71,8 @@ struct _LrgSurfaceDropsComponent
 	gchar                   *material;    /* of the library */
 	gfloat                   thickness;   /* m */
 	gfloat                   solids;      /* kg/m3 */
+	gfloat                   patches;
+	gfloat                   patch_size;
 	gboolean                 typed[2];    /* angles, drinking: they go before the material's */
 	gboolean                 splashes;
 	gboolean                 shelter;
@@ -127,6 +130,9 @@ enum
 	PROP_SOLIDS,
 	PROP_SPLASHES,
 	PROP_SHELTER,
+	PROP_QUALITY,
+	PROP_PATCHES,
+	PROP_PATCH_SIZE,
 	N_PROPS
 };
 
@@ -233,7 +239,21 @@ apply (LrgSurfaceDropsComponent *self)
 	if (!known || self->typed[1])
 		lrg_surface_drops_set_soaking (self->drops, self->uptake, self->capacity);
 	lrg_surface_drops_set_unevenness (self->drops, self->unevenness);
+	lrg_surface_drops_set_patches (self->drops, self->patch_size, self->patches);
 	lrg_surface_drops_set_solids (self->drops, self->solids);
+	if (self->solids > 0.0f)
+	{
+		/* what stays is of its own colour */
+		const LrgLiquid           *l = lrg_surface_drops_get_liquid (self->drops);
+		g_autoptr(LrgLiquidMatter) own = lrg_liquid_matter_new_preset ("mud");
+
+		for (i = 0; i < 3; i++)
+		{
+			own->absorption[i] = l->absorption[i] / self->solids;
+			own->color[i] = l->color[i];
+		}
+		lrg_surface_drops_renderer_set_stain (self->renderer, own);
+	}
 	laws = _lrg_surface_drops_list_laws (&n);
 	for (i = 0; i < n; i++)
 	{
@@ -826,6 +846,8 @@ place_of (LrgSurfaceDropsComponent *self,
 	case PROP_SMALLEST: return &self->smallest;
 	case PROP_THICKNESS: return &self->thickness;
 	case PROP_SOLIDS: return &self->solids;
+	case PROP_PATCHES: return &self->patches;
+	case PROP_PATCH_SIZE: return &self->patch_size;
 	default: return NULL;
 	}
 }
@@ -855,6 +877,8 @@ lrg_surface_drops_component_get_property (GObject    *object,
 		g_value_set_boolean (value, self->splashes);
 	else if (id == PROP_SHELTER)
 		g_value_set_boolean (value, self->shelter);
+	else if (id == PROP_QUALITY)
+		g_value_set_enum (value, lrg_surface_drops_renderer_get_quality (self->renderer));
 	else
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, id, pspec);
 }
@@ -890,6 +914,8 @@ lrg_surface_drops_component_set_property (GObject      *object,
 		self->splashes = g_value_get_boolean (value);
 	else if (id == PROP_SHELTER)
 		self->shelter = g_value_get_boolean (value);
+	else if (id == PROP_QUALITY)
+		lrg_surface_drops_renderer_set_quality (self->renderer, g_value_get_enum (value));
 	else
 	{
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, id, pspec);
@@ -904,7 +930,7 @@ lrg_surface_drops_component_set_property (GObject      *object,
 		self->failed = FALSE;
 	}
 	else if (id == PROP_ADVANCING || id == PROP_RECEDING || id == PROP_UNEVENNESS || id == PROP_UPTAKE || id == PROP_CAPACITY ||
-	         id == PROP_MATERIAL || id == PROP_THICKNESS || id == PROP_SOLIDS)
+	         id == PROP_MATERIAL || id == PROP_THICKNESS || id == PROP_SOLIDS || id == PROP_PATCHES || id == PROP_PATCH_SIZE)
 	{
 		if (id == PROP_ADVANCING || id == PROP_RECEDING)
 			self->typed[0] = TRUE;
@@ -1170,6 +1196,34 @@ lrg_surface_drops_component_class_init (LrgSurfaceDropsComponentClass *klass)
 	 */
 	props[PROP_SHELTER] = g_param_spec_boolean ("shelter", NULL, "Roofs keep rain off", TRUE, rw);
 
+	/**
+	 * LrgSurfaceDropsComponent:patches:
+	 *
+	 * lrg_surface_drops_set_patches(): how much cleaner some places are.
+	 *
+	 * Since: 0.36
+	 */
+	props[PROP_PATCHES] = g_param_spec_float ("patches", NULL, "How much the angles differ from patch to patch", 0.0f, 1.0f, 0.0f, rw);
+
+	/**
+	 * LrgSurfaceDropsComponent:patch-size:
+	 *
+	 * In metres.
+	 *
+	 * Since: 0.36
+	 */
+	props[PROP_PATCH_SIZE] = g_param_spec_float ("patch-size", NULL, "How large patches are, m", 1e-4f, 1000.0f, 0.02f, rw);
+
+	/**
+	 * LrgSurfaceDropsComponent:quality:
+	 *
+	 * lrg_surface_drops_renderer_set_quality(): low, high or full.
+	 *
+	 * Since: 0.36
+	 */
+	props[PROP_QUALITY] = g_param_spec_enum ("quality", NULL, "How they are drawn", LRG_TYPE_SURFACE_DROPS_QUALITY,
+	                                         LRG_SURFACE_DROPS_QUALITY_HIGH, rw);
+
 	g_object_class_install_properties (object_class, N_PROPS, props);
 	{
 		/* what the laws have as constants, for files and the editor */
@@ -1215,6 +1269,7 @@ lrg_surface_drops_component_init (LrgSurfaceDropsComponent *self)
 	self->sleeps = TRUE;
 	self->thickness = 0.001f;
 	self->shelter = TRUE;
+	self->patch_size = 0.02f;
 	_lrg_liquid_wind_init (&self->wind);
 }
 
@@ -1244,6 +1299,20 @@ lrg_surface_drops_component_get_renderer (LrgSurfaceDropsComponent *self)
 {
 	g_return_val_if_fail (LRG_IS_SURFACE_DROPS_COMPONENT (self), NULL);
 	return self->renderer;
+}
+
+gdouble
+_lrg_surface_drops_component_get_load (LrgEntity3D *entity,
+                                       gdouble     *out_area)
+{
+	LrgComponent             *c = lrg_entity3d_get_component (entity, LRG_TYPE_SURFACE_DROPS_COMPONENT);
+	LrgSurfaceDropsComponent *self = c != NULL ? LRG_SURFACE_DROPS_COMPONENT (c) : NULL;
+
+	*out_area = 1.0;
+	if (self == NULL || self->drops == NULL || self->off || !lrg_component_get_enabled (c))
+		return 0.0;
+	*out_area = MAX (lrg_surface_drops_get_area (self->drops), 1e-9);
+	return _lrg_surface_drops_get_mass (self->drops);
 }
 
 void

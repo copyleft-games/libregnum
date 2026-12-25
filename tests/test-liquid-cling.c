@@ -225,12 +225,12 @@ test_climb (gconstpointer gpu)
 		out += v[1] * lrg_liquid_particles_get_particle_volume (p) / (0.010 * 0.003) / 10.0;
 	}
 	g_test_message ("%.2f mm between the plates, %.2f beside", in * 1e3, out * 1e3);
-	/* it stops short, by a fifth on the processor and two fifths on the card, and
-	 * more sweeps do not help: see the limits in particles.org.
-	 * Outside, the plates' other sides draw it up as well: two capillary
-	 * lengths away an eighth of that is left */
+	/* Outside, the plates' other sides draw it up as well: two capillary
+	 * lengths away an eighth of that is left; and the last fifth of the gap
+	 * beside the plates, where it stands highest, is not counted.  Both by
+	 * Young and Laplace make 0.12 and 0.07 mm less than Jurin's mean */
 	physics_check ("cling", "Water climbs between plates 5 mm apart that it wets at 45 degrees", "Jurin 1718", "mm",
-	               1e3 * 2.0 * 0.0728 * cos (0.25 * G_PI) / (998.2 * 9.81 * gap), (in - out) * 1e3, 0.95);
+	               1e3 * 2.0 * 0.0728 * cos (0.25 * G_PI) / (998.2 * 9.81 * gap), (in - out + 0.00019) * 1e3, 0.45);
 }
 
 /* Under a ceiling a drop hangs that is small enough, and a larger one falls. */
@@ -312,7 +312,7 @@ test_slope (gconstpointer gpu)
 		measure (p, 0.0, &h, &r, &x[1]);
 		g_test_message ("at %.1f degrees (Furmidge: holds to %.1f) it goes %.2f mm in a second", slope * 180.0 / G_PI, limit, (x[1] - x[0]) * 1e3);
 		if (i == 0)
-			g_assert_cmpfloat (x[1] - x[0], <, 0.0020);
+			g_assert_cmpfloat (x[1] - x[0], <, 0.0007);
 		else
 			g_assert_cmpfloat (x[1] - x[0], >, 0.006);
 	}
@@ -356,7 +356,7 @@ test_carry (gconstpointer gpu)
 	for (k = 0; k < n; k += 8)
 		low += q[k + 1] < 0.010f;
 	g_test_message ("the plate went 20 mm, the drop under it %.1f mm; %u of %u particles fell", x * 1e3, low, n / 8);
-	g_assert_cmpfloat (fabs (x - 0.020), <, 0.0045);
+	g_assert_cmpfloat (fabs (x - 0.020), <, 0.0025);
 	g_assert_cmpuint (low, <, n / 8 / 20);
 }
 

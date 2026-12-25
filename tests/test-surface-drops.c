@@ -278,6 +278,86 @@ blow_until (gdouble volume,
 	return wind[0];
 }
 
+/* How fast they run: the friction of 30 ul on two steep slopes, per width, viscosity
+ * and speed, against what was filmed. */
+static void
+test_run (void)
+{
+	/* Li and others, Nature Communications 14, 4571 (2023), table 1: mass, tension,
+	 * viscosity, advancing and receding angle, and beta with its spread */
+	static const struct
+	{
+		const gchar *name;
+		gdouble      mass;
+		gdouble      tension;
+		gdouble      viscosity;
+		gdouble      angles[2];
+		gdouble      beta;
+		gdouble      spread;
+	} known[] = {
+		{ "water on ITO glass", 30, 72, 0.92, { 111, 83 }, 82, 9 },
+		{ "water on polystyrene", 30, 72, 0.92, { 95, 78 }, 104, 7 },
+		{ "water on Teflon", 30, 72, 0.92, { 122, 110 }, 63, 1 },
+		{ "glycerol 50 % on Teflon", 30, 68, 6.9, { 109, 100 }, 29, 1 },
+		{ "glycerol 80 % on Teflon", 30, 66, 75.9, { 112, 102 }, 17, 7 },
+		{ "glycerol 99 % on Teflon", 30, 64, 943, { 111, 98 }, 22, 1 },
+		{ "ethylene glycol on Teflon", 21, 48, 16, { 98, 88 }, 38, 1 },
+		{ "formamide on Teflon", 32, 58, 4.6, { 105, 94 }, 40, 10 },
+		{ "silicone oil 10 cSt on Teflon", 11, 21, 10, { 56, 49 }, 84, 1 },
+		{ "silicone oil 50 cSt on Teflon", 12, 21, 50, { 58, 47 }, 71, 2 }
+	};
+	/* long, for water takes half a metre */
+	g_autoptr(LrgMeshData) mesh = new_plate (40.0f, 0.4f);
+	guint                  i;
+
+	for (i = 0; i < G_N_ELEMENTS (known); i++)
+	{
+		g_autoptr(LrgLiquid) liquid = lrg_liquid_new_preset ("water");
+		gdouble              pull[2];
+		gdouble              speed[2];
+		gdouble              wide = 0.0;
+		gdouble              beta;
+		guint                k;
+
+		liquid->surface_tension = (gfloat) (known[i].tension * 1e-3);
+		liquid->viscosity = (gfloat) (known[i].viscosity * 1e-3);
+		for (k = 0; k < 2; k++)
+		{
+			g_autoptr(LrgSurfaceDrops) d = lrg_surface_drops_new (mesh, liquid, 0.0f, 100, NULL);
+			/* oil that ran faster would leave a trail and shrink */
+			const gdouble              tilt = known[i].tension < 30.0 ? (k == 0 ? 10.0 : 18.0) : k == 0 ? 40.0 : 60.0;
+			const gfloat               at[3] = { -19.0f * (gfloat) cos (tilt * G_PI / 180.0), 19.0f * (gfloat) sin (tilt * G_PI / 180.0), 0.0f };
+			const LrgSurfaceDrop      *o;
+			gfloat                     m[16];
+			gfloat                     was[3];
+			guint                      n;
+			guint                      j;
+
+			lrg_surface_drops_set_angles (d, known[i].angles[0], known[i].angles[1]);
+			lrg_surface_drops_set_unevenness (d, 0.0);
+			tilted (tilt, m);
+			lrg_surface_drops_set_matrix (d, m);
+			lrg_surface_drops_jump (d);
+			g_assert_true (lrg_surface_drops_add (d, at, 0.1f, known[i].mass * 1e-6 / 998.2, NULL, 0.0f));
+			for (j = 0; j < 240; j++)
+				lrg_surface_drops_advance (d, 1.0 / 60.0);
+			o = lrg_surface_drops_get_drops (d, &n);
+			g_assert_cmpuint (n, >=, 1);
+			memcpy (was, o->position, sizeof was);
+			for (j = 0; j < 60; j++)
+				lrg_surface_drops_advance (d, 1.0 / 60.0);
+			o = lrg_surface_drops_get_drops (d, &n);
+			speed[k] = hypot (o->position[0] - was[0], o->position[1] - was[1]);
+			pull[k] = known[i].mass * 1e-6 * 9.81 * sin (tilt * G_PI / 180.0);
+			wide += o->radius;
+		}
+		beta = (pull[1] - pull[0]) / (wide * known[i].viscosity * 1e-3 * (speed[1] - speed[0]));
+		g_test_message ("%s: %.3f and %.3f m/s on the two slopes", known[i].name, speed[0], speed[1]);
+		physics_check ("drops", physics_words ("Friction of a running drop, %s", known[i].name), "Li and others 2023, measured", "1", known[i].beta, beta,
+		               0.35 * known[i].beta + known[i].spread);
+	}
+}
+
 static void
 test_wind (void)
 {
@@ -336,22 +416,38 @@ test_dew (void)
 		g_autoptr(LrgSurfaceDrops) d = new_drops (mesh, 0.0012f, angles[i], angles[i] - 5.0);
 		const LrgSurfaceDrop      *o;
 		gdouble                    cover = 0.0;
+		gdouble                    size[2] = { 0.0, 0.0 };
+		gdouble                    share = 0.0;
 		guint                      n;
 		guint                      k;
 		guint                      round;
 
 		lrg_surface_drops_set_air (d, -0.04, 0.02);
-		for (round = 0; round < 6; round++)
+		for (round = 0; round < 12; round++)
 		{
+			gdouble sum[2];
+
 			for (k = 0; k < 100; k++)
 				lrg_surface_drops_advance (d, 0.5);
 			o = lrg_surface_drops_get_drops (d, &n);
-			for (cover = 0.0, k = 0; k < n; k++)
+			for (cover = sum[0] = sum[1] = 0.0, k = 0; k < n; k++)
+			{
 				cover += G_PI * o[k].radius * o[k].radius / (0.045 * 0.045);
+				sum[0] += pow (o[k].radius, 4.0);
+				sum[1] += pow (o[k].radius, 3.0);
+			}
+			/* the radius of those that hold most of the water */
+			if (round == 3 || round == 11)
+				size[round == 11] = sum[0] / sum[1];
+			if (round >= 5)
+				share += cover / 7.0;
 			g_test_message ("%.0f degrees, %u s: %u drops cover %.3f", angles[i], (round + 1) * 50, n, cover);
 		}
 		physics_check ("drops", physics_words ("Share that dew covers, %.0f degrees", angles[i]), "1 - theta / 200, Zhao and Beysens 1995", "1",
-		               1.0 - angles[i] / 200.0, cover, 0.08);
+		               1.0 - angles[i] / 200.0, share, 0.08);
+		/* once drops join as fast as they grow, 200 to 600 s */
+		physics_check ("drops", physics_words ("Exponent by which the drops of dew grow, %.0f degrees", angles[i]),
+		               "Stricker and others 2022, measured; Beysens and Knobler 1986", "1", 1.0, log (size[1] / size[0]) / log (3.0), 0.25);
 		check_sum (d);
 	}
 }
@@ -372,6 +468,49 @@ land (const gfloat *from,
 	sum[1] = MAX (sum[1], hypot (to[0], to[2]));
 	sum[2] += 1.0;
 	return TRUE;
+}
+
+/* Dew on an upright pane of acrylic: how large a drop is that begins to run. */
+static void
+test_pane (void)
+{
+	g_autoptr(LrgMeshData)     mesh = new_plate (0.06f, 0.06f);
+	g_autoptr(LrgSurfaceDrops) d = new_drops (mesh, 0.0015f, 78.0, 48.0);
+	gfloat                     m[16];
+	gfloat                     sum = 0.0f;
+	guint                      ran = 0;
+	guint                      round;
+
+	tilted (90.0, m);
+	lrg_surface_drops_set_matrix (d, m);
+	lrg_surface_drops_jump (d);
+	lrg_surface_drops_set_unevenness (d, 0.25);
+	lrg_surface_drops_set_air (d, -0.04, 0.03);
+	for (round = 0; round < 60 * 400 && ran < 12; round++)
+	{
+		const LrgSurfaceDrop *o;
+		guint                 n;
+		guint                 k;
+
+		lrg_surface_drops_advance (d, 1.0 / 30.0);
+		o = lrg_surface_drops_get_drops (d, &n);
+		for (k = 0; k < n && ran < 12; k++)
+			if (o[k].velocity[1] < -0.02f && o[k].velocity[1] > -0.08f && o[k].radius > 5e-4f)
+			{
+				/* just begun: the slowest that is seen of it */
+				sum += o[k].radius;
+				ran++;
+				(void) lrg_surface_drops_wipe (d, o[k].position, 0.004f);
+				break;
+			}
+	}
+	g_assert_cmpuint (ran, ==, 12);
+	/* Furmidge has 2.5 mm for a drop that is put there; on real panes 1.0 to 1.8 were
+	 * seen (arXiv 2509.12736): this one is told, not held, for it does not agree */
+	g_test_message ("drops of %.2f mm begin to run", sum / 12.0 * 1e3);
+	g_assert_cmpfloat (sum / 12.0, >, 1e-3);
+	g_assert_cmpfloat (sum / 12.0, <, 3.5e-3);
+	check_sum (d);
 }
 
 static void
@@ -502,25 +641,6 @@ test_trail (void)
 	}
 }
 
-/* Cloth drinks until it is full. */
-static gdouble
-ask_cotton (gpointer     substance,
-            const gchar *property,
-            gdouble      temperature,
-            gdouble      wetness,
-            gdouble      rate)
-{
-	if (g_str_equal (property, "water-angle"))
-		return 40.0;
-	if (g_str_equal (property, "water-uptake"))
-		return 0.2;
-	if (g_str_equal (property, "water-capacity"))
-		return 2.0;
-	if (g_str_equal (property, "density"))
-		return 500.0;
-	return NAN;
-}
-
 static void
 test_drink (void)
 {
@@ -529,26 +649,108 @@ test_drink (void)
 	const gfloat               at[3] = { 0.0f, 0.0f, 0.0f };
 	const gfloat               beside[3] = { -0.003f, 0.0f, -0.003f };
 	LrgSurfaceDropsTotals      t;
+	LrgSubstance              *cotton = lrg_substance_library_get (lrg_substance_library_get_default (), "cotton", NULL);
+	gdouble                    holds;
 	gdouble                    soaked;
 	guint                      i;
 
-	lrg_surface_drops_set_substance (d, ask_cotton, NULL, 0.0005);
+	/* 1.1 kg/(m2 s^1/2), from how water climbed in scoured cotton, and what it holds */
+	lrg_surface_drops_set_substance (d, lrg_substance_ask, cotton, 0.0005);
+	holds = lrg_substance_ask (cotton, "water-capacity", NAN, 0.0, 0.0) * lrg_substance_ask (cotton, "density", NAN, 0.0, 0.0) * 0.0005;
 	g_assert_true (lrg_surface_drops_add (d, at, 0.01f, 30e-9, NULL, 0.0f));
 	for (i = 0; i < 600; i++)
 		lrg_surface_drops_advance (d, 1.0 / 60.0);
 	lrg_surface_drops_get_totals (d, &t);
 	(void) lrg_surface_drops_get_film_at (d, beside, &soaked);
 	g_test_message ("%.1f of 30 ul drunk, %.3f kg/m2 there", t.drunk * 1e9, soaked);
-	g_assert_cmpfloat (t.drunk, >, 20e-9);
-	g_assert_cmpfloat (soaked, >, 0.05);
-	g_assert_cmpfloat (soaked, <=, 0.5001);
+	/* it is full under the drop, and the rest stands on it */
+	g_assert_cmpfloat (t.drunk, >, 10e-9);
+	g_assert_cmpfloat (soaked, >, 0.9 * holds);
+	g_assert_cmpfloat (soaked, <=, 1.0001 * holds);
 	check_sum (d);
 	/* a litre is too much for it */
 	lrg_surface_drops_add_film (d, NULL, 0.0f, 0.002, 0.0f);
 	for (i = 0; i < 1200; i++)
 		lrg_surface_drops_advance (d, 1.0 / 60.0);
 	lrg_surface_drops_get_totals (d, &t);
-	g_assert_cmpfloat (t.drunk, <=, 0.5001 * 0.01 / 998.0);
+	g_assert_cmpfloat (t.drunk, <=, 1.0001 * holds * 0.01 / 998.0);
+	g_assert_cmpfloat (t.drunk, >=, 0.85 * holds * 0.01 / 998.0);
+	check_sum (d);
+}
+
+/* With no room for another drop two small ones become one: a surface that water does
+ * not wet has no film on it, however hard it rains. */
+static void
+test_crowd (void)
+{
+	g_autoptr(LrgMeshData)     mesh = new_plate (0.1f, 0.1f);
+	g_autoptr(LrgSurfaceDrops) d = lrg_surface_drops_new (mesh, NULL, 0.008f, 300, NULL);
+	const gfloat               down[3] = { 0.0f, -6.0f, 0.0f };
+	LrgSurfaceDropsTotals      t;
+	guint                      n;
+	guint                      i;
+
+	lrg_surface_drops_set_angles (d, 120.0, 90.0);
+	for (i = 0; i < 60 * 8; i++)
+	{
+		(void) lrg_surface_drops_add_rain (d, down, 50.0 / 3600.0, 1.0 / 60.0);
+		lrg_surface_drops_advance (d, 1.0 / 60.0);
+	}
+	lrg_surface_drops_get_totals (d, &t);
+	(void) lrg_surface_drops_get_drops (d, &n);
+	g_test_message ("%u drops with %.3f ml, %.3f ml of film", n, t.drops * 1e6, t.film * 1e6);
+	g_assert_cmpuint (n, >, 250);
+	g_assert_cmpfloat (t.film, <, 0.02 * t.drops);
+	check_sum (d);
+}
+
+/* Cloth that is full is wetted: what lies on it is a film and not a drop as wide as a
+ * plate; and where it hangs that gathers and drips. */
+static void
+test_full (void)
+{
+	g_autoptr(LrgMeshData)     mesh = new_plate (0.05f, 0.05f);
+	g_autoptr(LrgSurfaceDrops) d = new_drops (mesh, 0.006f, 36.0, 0.0);
+	const gfloat               at[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat               up[3] = { 0.5f, 9.8f, 0.0f };
+	const LrgSurfaceDrop      *o;
+	LrgSurfaceDropsTotals      t;
+	guint                      n;
+	guint                      i;
+	guint                      k;
+
+	lrg_surface_drops_set_soaking (d, 1.1, 0.3);
+	lrg_surface_drops_add_film (d, NULL, 0.0f, 0.0004, 0.0f);
+	for (i = 0; i < 180; i++)
+	{
+		g_assert_true (i % 4 != 0 || lrg_surface_drops_add (d, at, 0.01f, 60e-9, NULL, 0.0f));
+		lrg_surface_drops_advance (d, 1.0 / 60.0);
+		o = lrg_surface_drops_get_drops (d, &n);
+		for (k = 0; k < n; k++)
+			g_assert_cmpfloat (o[k].radius, <, 0.02f);
+	}
+	lrg_surface_drops_get_totals (d, &t);
+	g_assert_cmpfloat (t.film, >, 0.9 * (t.film + t.drops));
+	/* turned over: a film a fifth of a millimetre thick does not all stay */
+	lrg_surface_drops_add_film (d, NULL, 0.0f, 0.0006, 0.0f);
+	lrg_surface_drops_set_gravity (d, up);
+	for (i = 0; i < 60 * 20; i++)
+	{
+		lrg_surface_drops_advance (d, 1.0 / 60.0);
+		o = lrg_surface_drops_get_falling (d, &n);
+		/* from an edge as Tate has it, 0.6 of 2 pi a^3; none larger than the largest
+		 * that hangs under a wetted ceiling at all, 19 a^3 (Padday and Pitt 1973) */
+		for (k = 0; k < n; k++)
+		{
+			const gdouble a3 = pow (0.0728 / (998.2 * 9.81), 1.5);
+
+			g_assert_cmpfloat (o[k].volume, >, 0.99 * 0.6 * 2.0 * G_PI * a3 * 0.99);
+			g_assert_cmpfloat (o[k].volume, <, 19.0 * a3);
+		}
+	}
+	lrg_surface_drops_get_totals (d, &t);
+	g_test_message ("%.2f ml dripped, %.2f ml are left on it", (t.left + t.falling) * 1e6, (t.film + t.drops) * 1e6);
+	g_assert_cmpfloat (t.left + t.falling, >, 1e-6);
 	check_sum (d);
 }
 
@@ -1004,13 +1206,17 @@ main (int    argc,
 	g_test_add_func ("/surface-drops/shape", test_shape);
 	g_test_add_func ("/surface-drops/angles", test_angles);
 	g_test_add_func ("/surface-drops/tilt", test_tilt);
+	g_test_add_func ("/surface-drops/run", test_run);
 	g_test_add_func ("/surface-drops/wind", test_wind);
 	g_test_add_func ("/surface-drops/drain", test_drain);
 	g_test_add_func ("/surface-drops/dew", test_dew);
+	g_test_add_func ("/surface-drops/pane", test_pane);
 	g_test_add_func ("/surface-drops/finger", test_finger);
 	g_test_add_func ("/surface-drops/shake", test_shake);
 	g_test_add_func ("/surface-drops/trail", test_trail);
 	g_test_add_func ("/surface-drops/drink", test_drink);
+	g_test_add_func ("/surface-drops/crowd", test_crowd);
+	g_test_add_func ("/surface-drops/full", test_full);
 	g_test_add_func ("/surface-drops/dry", test_dry);
 	g_test_add_func ("/surface-drops/rules", test_rules);
 	g_test_add_func ("/surface-drops/skin", test_skin);

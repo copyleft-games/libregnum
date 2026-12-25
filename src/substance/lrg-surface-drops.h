@@ -150,6 +150,55 @@ typedef gdouble (*LrgSurfaceDropsRuleFunc) (LrgSurfaceDrops      *self,
                                             gfloat               *drag,
                                             gpointer              user_data);
 
+typedef struct _LrgSurfaceDropsPull LrgSurfaceDropsPull;
+
+/**
+ * LrgSurfaceDropsPull:
+ * @x: what pulls at a drop, N
+ * @y: N
+ * @z: N
+ * @grip: the force it holds against, N
+ * @drag: what slows it down, N s/m
+ * @drunk: m3 that go away from it now, into the material: 0 at first
+ *
+ * What acts on a drop so far; a #LrgSurfaceDropsPullFunc changes it.
+ *
+ * Since: 0.36
+ */
+struct _LrgSurfaceDropsPull
+{
+	gfloat  x;
+	gfloat  y;
+	gfloat  z;
+	gfloat  grip;
+	gfloat  drag;
+	gdouble drunk;
+};
+
+/**
+ * LrgSurfaceDropsPullFunc:
+ * @self: an #LrgSurfaceDrops
+ * @drop: a drop
+ * @rest_x: where on the thing it is, in its rest pose
+ * @rest_y: the same
+ * @rest_z: the same
+ * @dt: seconds
+ * @pull: what acts on it, to be changed
+ * @user_data: what was given with the function
+ *
+ * #LrgSurfaceDropsRuleFunc for scripts.
+ *
+ * Since: 0.36
+ */
+typedef void (*LrgSurfaceDropsPullFunc) (LrgSurfaceDrops      *self,
+                                         const LrgSurfaceDrop *drop,
+                                         gfloat                rest_x,
+                                         gfloat                rest_y,
+                                         gfloat                rest_z,
+                                         gdouble               dt,
+                                         LrgSurfaceDropsPull  *pull,
+                                         gpointer              user_data);
+
 /**
  * LrgSurfaceDropsDrinkFunc:
  * @rest: (array fixed-size=3): where on the thing, in its rest pose
@@ -338,6 +387,23 @@ void lrg_surface_drops_set_angles_at (LrgSurfaceDrops *self,
                                       gdouble          receding);
 
 /**
+ * lrg_surface_drops_set_patches:
+ * @self: an #LrgSurfaceDrops
+ * @size: how large patches are, in metres: 0.02 on skin
+ * @spread: 0 for the same everywhere, as at first; 1: clean places are wetted whole
+ *
+ * No skin is as greasy here as there, no window as dirty.  In some patches angles are
+ * smaller than lrg_surface_drops_set_angles() says, by up to @spread, and a film stays
+ * there wet and shining while beside it there are beads.
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_surface_drops_set_patches (LrgSurfaceDrops *self,
+                                    gdouble          size,
+                                    gdouble          spread);
+
+/**
  * lrg_surface_drops_set_unevenness:
  * @self: an #LrgSurfaceDrops
  * @unevenness: 0 for a perfect surface, 0.25 at first: by how much of itself the
@@ -434,7 +500,7 @@ gdouble lrg_surface_drops_get_solids (LrgSurfaceDrops *self);
 /**
  * lrg_surface_drops_set_constant:
  * @self: an #LrgSurfaceDrops
- * @name: "run-speed", "grip", "slip", "tear", "holes", "wind-drag", "wind-grip",
+ * @name: "run-speed", "grip", "moving-grip", "slip", "edge-friction", "tear", "holes", "wind-drag", "wind-grip",
  *   "splash" or "wash"
  * @value: %NAN for the real one
  *
@@ -520,6 +586,26 @@ LRG_AVAILABLE_IN_ALL
 void lrg_surface_drops_add_rule (LrgSurfaceDrops         *self,
                                  const gchar             *name,
                                  LrgSurfaceDropsRuleFunc  func,
+                                 gpointer                 user_data,
+                                 GDestroyNotify           destroy);
+
+/**
+ * lrg_surface_drops_add_pull:
+ * @self: an #LrgSurfaceDrops
+ * @name: as in lrg_surface_drops_add_rule()
+ * @func: (scope notified) (closure user_data) (destroy destroy): what it does
+ * @user_data: data for @func
+ * @destroy: (nullable): frees @user_data
+ *
+ * lrg_surface_drops_add_rule() in a form that Python, JavaScript and others can give
+ * a function to.
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_surface_drops_add_pull (LrgSurfaceDrops         *self,
+                                 const gchar             *name,
+                                 LrgSurfaceDropsPullFunc  func,
                                  gpointer                 user_data,
                                  GDestroyNotify           destroy);
 
@@ -667,6 +753,26 @@ gboolean lrg_surface_drops_add_shot (LrgSurfaceDrops *self,
                                      gdouble          volume,
                                      const gfloat    *velocity,
                                      gfloat           stain);
+
+/**
+ * lrg_surface_drops_add_falling:
+ * @self: an #LrgSurfaceDrops
+ * @position: (array fixed-size=3): in the world
+ * @velocity: (array fixed-size=3) (nullable): m/s
+ * @volume: m3
+ * @stain: kg/m3 of what is in it
+ *
+ * Lets a drop fall: from a tap, a branch, a cloth that is wrung.  It is drawn as it
+ * falls, may land on the surface, and else goes to lrg_surface_drops_set_land().
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_surface_drops_add_falling (LrgSurfaceDrops *self,
+                                    const gfloat    *position,
+                                    const gfloat    *velocity,
+                                    gdouble          volume,
+                                    gfloat           stain);
 
 /**
  * lrg_surface_drops_add_film:

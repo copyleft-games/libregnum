@@ -12,6 +12,7 @@
 #include "lrg-surface-drops.h"
 #include "lrg-surface-drops-renderer.h"
 #include "lrg-condition-component.h"
+#include "../world3d/lrg-entity3d.h"
 
 G_BEGIN_DECLS
 
@@ -22,7 +23,7 @@ typedef struct
 	gfloat thick;                /* m */
 	gfloat normal[3];
 	gfloat fog;                  /* 0 clear .. 1 fine dew */
-	gfloat stain;                /* kg/m3 */
+	gfloat stain;                /* kg/m2, in it and dry below it */
 	gfloat soaked;               /* 0 dry .. 1 full */
 	gfloat cover;                /* share of it that is under drops */
 	gfloat bead;                 /* m, their mean radius */
@@ -37,8 +38,17 @@ G_GNUC_INTERNAL guint _lrg_surface_drops_collect_film (LrgSurfaceDrops *self,
 G_GNUC_INTERNAL LrgConditionStore *_lrg_condition_component_get_place (LrgConditionComponent  *self,
                                                                        LrgConditionSurface   **out_surface);
 
+/* kg that lie on a thing and in it by its surface-drops3d and are not in its condition,
+ * 0 without one; and m2 of its surface. */
+G_GNUC_INTERNAL gdouble _lrg_surface_drops_component_get_load (LrgEntity3D *entity,
+                                                               gdouble     *out_area);
+G_GNUC_INTERNAL gdouble _lrg_surface_drops_get_mass           (LrgSurfaceDrops *self);
+
 /* Counts up whenever something may have changed. */
 G_GNUC_INTERNAL guint _lrg_surface_drops_get_serial   (LrgSurfaceDrops *self);
+
+/* lrg_surface_drops_get_drops() for who does not ask how fast they are. */
+G_GNUC_INTERNAL const LrgSurfaceDrop *_lrg_surface_drops_get_shapes (LrgSurfaceDrops *self, guint *out_n);
 
 /* A box around all that is there, in the world; FALSE when that is nothing. */
 G_GNUC_INTERNAL gboolean _lrg_surface_drops_get_bounds (LrgSurfaceDrops *self,

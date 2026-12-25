@@ -24,6 +24,29 @@
 
 G_BEGIN_DECLS
 
+/**
+ * LrgSurfaceDropsQuality:
+ * @LRG_SURFACE_DROPS_QUALITY_LOW: they glitter and take colour; what is behind them is
+ *   not bent, and they gather no light
+ * @LRG_SURFACE_DROPS_QUALITY_HIGH: lenses with the point of the sun and of four lamps,
+ *   what they mirror, and the light the larger ones gather
+ * @LRG_SURFACE_DROPS_QUALITY_FULL: every pixel under all lamps and shadows
+ *
+ * How drops are drawn.
+ *
+ * Since: 0.36
+ */
+typedef enum
+{
+	LRG_SURFACE_DROPS_QUALITY_LOW,
+	LRG_SURFACE_DROPS_QUALITY_HIGH,
+	LRG_SURFACE_DROPS_QUALITY_FULL
+} LrgSurfaceDropsQuality;
+
+LRG_AVAILABLE_IN_ALL
+GType lrg_surface_drops_quality_get_type (void) G_GNUC_CONST;
+#define LRG_TYPE_SURFACE_DROPS_QUALITY (lrg_surface_drops_quality_get_type ())
+
 #define LRG_TYPE_SURFACE_DROPS_RENDERER (lrg_surface_drops_renderer_get_type ())
 
 LRG_AVAILABLE_IN_ALL
@@ -94,5 +117,27 @@ guint lrg_surface_drops_renderer_draw (LrgSurfaceDropsRenderer *self,
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_surface_drops_renderer_release_gpu (LrgSurfaceDropsRenderer *self);
+
+/**
+ * lrg_surface_drops_renderer_set_quality:
+ * @self: an #LrgSurfaceDropsRenderer
+ * @quality: %LRG_SURFACE_DROPS_QUALITY_HIGH at first
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_surface_drops_renderer_set_quality (LrgSurfaceDropsRenderer *self,
+                                             LrgSurfaceDropsQuality   quality);
+
+/**
+ * lrg_surface_drops_renderer_get_quality:
+ * @self: an #LrgSurfaceDropsRenderer
+ *
+ * Returns: how it draws
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+LrgSurfaceDropsQuality lrg_surface_drops_renderer_get_quality (LrgSurfaceDropsRenderer *self);
 
 G_END_DECLS

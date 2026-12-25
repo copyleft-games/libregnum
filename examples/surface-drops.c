@@ -5,7 +5,7 @@
  *
  * Build: make -C examples run-surface-drops
  *
- *   surface-drops bottle|window|arm|blood [--film FILE] [--picture FILE SECOND] [--from S] [--to S]
+ *   surface-drops bottle|window|arm|sleeve|jackets|people|blood [--film FILE] [--picture FILE SECOND] [--from S] [--to S]
  *                 [--fast N] [--bench] [--warm FILE SECONDS]
  *
  * --warm: lets that much time pass without a picture and saves the drops; with a
@@ -14,6 +14,9 @@
  * bottle: one out of the refrigerator sweats, the beads join and run down.
  * window: rain on a pane, seen from inside.
  * arm: comes out of a bath, is held up, turned, hangs and is shaken.
+ * sleeve: cotton that gets wet, and clings.
+ * jackets: rain on waxed cotton beside wool.
+ * people: what twenty of them in the rain cost.
  * blood: floats without weight, meets a wall and a visor, and clings.
  */
 
@@ -222,6 +225,7 @@ say (LrgSurfaceDrops *drops)
 	(void) lrg_surface_drops_get_falling (drops, &m);
 	g_print ("%u drops, %u fall; of %.2f ml: %.2f in drops, %.2f film, %.3f falling, %.2f dried, %.2f drunk, %.2f left\n", n, m, t.added * 1e6,
 	         t.drops * 1e6, t.film * 1e6, t.falling * 1e6, t.dried * 1e6, t.drunk * 1e6, t.left * 1e6);
+	{ const LrgSurfaceDrop *d = lrg_surface_drops_get_drops (drops, &n); guint i, h[12] = {0}; for (i = 0; i < n; i++) { h[MIN ((int) (d[i].radius * 1000), 11)]++; if (d[i].radius > 0.005f) g_print ("R r %.1f h %.2f V %.1f ang %.0f str %.2f ny %.2f v %.3f\n", d[i].radius*1e3, d[i].height*1e3, d[i].volume*1e9, d[i].angle, d[i].stretch, d[i].normal[1], hypotf(d[i].velocity[1], d[i].velocity[0])); } g_print ("H"); for (i = 0; i < 12; i++) g_print (" %u", h[i]); g_print ("\n"); }
 }
 
 /* Drops as they are after a while: from the file, or worked out and put there. */
@@ -341,47 +345,84 @@ new_bottle (void)
 	return lrg_mesh_data_new_lathe (p, 112, 0.0f, (gfloat) (2.0 * G_PI), FALSE, NULL);
 }
 
+typedef struct
+{
+	LrgSurfaceDrops *table;
+} Foot;
+
+/* What runs off the bottle stands round its foot. */
+static gboolean
+on_table (const gfloat *from,
+          const gfloat *to,
+          gdouble       volume,
+          const gfloat *velocity,
+          gpointer      data)
+{
+	Foot        *foot = data;
+	const gfloat r = MAX (hypotf (from[0], from[2]), 1e-4f);
+	const gfloat at[3] = { from[0] * MAX (0.037f / r, 1.0f), 0.0f, from[2] * MAX (0.037f / r, 1.0f) };
+
+	return to[1] < 0.0008f && lrg_surface_drops_add (foot->table, at, 0.01f, volume, NULL, 0.0f);
+}
+
 static int
 run_bottle (Stage *stage)
 {
+	static const gfloat                 top[12] = { -0.20f, 0.0f, -0.20f, -0.20f, 0.0f, 0.20f, 0.20f, 0.0f, 0.20f, 0.20f, 0.0f, -0.20f };
+	static const guint32                two[6] = { 0, 1, 2, 0, 2, 3 };
 	g_autoptr(LrgMeshData)              mesh = new_bottle ();
+	g_autoptr(LrgMeshData)              flat = lrg_mesh_data_new_from_triangles (top, 12, two, 6, NULL);
 	g_autoptr(LrgMeshRendererComponent) drawn = NULL;
 	g_autoptr(LrgMaterial)              glass = lrg_material_new ();
 	g_autoptr(LrgEntity3D)              bottle = lrg_entity3d_new ();
+	g_autoptr(LrgEntity3D)              wet = lrg_entity3d_new ();
 	g_autoptr(LrgSurfaceDrops)          drops = NULL;
+	g_autoptr(LrgSurfaceDrops)          table = lrg_surface_drops_new (flat, NULL, 0.01f, 2000, NULL);
 	g_autoptr(LrgSurfaceDropsComponent) shown = NULL;
-	const gfloat                        from[3] = { 0.045f, 0.135f, 0.17f };
-	const gfloat                        to[3] = { 0.004f, 0.110f, 0.0f };
+	g_autoptr(LrgSurfaceDropsComponent) pool = NULL;
+	const gfloat                        from[3] = { 0.085f, 0.150f, 0.275f };
+	const gfloat                        to[3] = { 0.004f, 0.078f, 0.0f };
+	Foot                                foot = { table };
 
 	stage->captions = bottle_captions;
 	stage->n_captions = G_N_ELEMENTS (bottle_captions);
-	drops = lrg_surface_drops_new (mesh, NULL, 0.0028f, 20000, NULL);
-	lrg_surface_drops_set_angles (drops, 65.0, 28.0);
+	drops = lrg_surface_drops_new (mesh, NULL, 0.0022f, 30000, NULL);
+	lrg_surface_drops_set_angles (drops, 62.0, 22.0);
+	lrg_surface_drops_set_patches (drops, 0.03, 0.35);
+	/* Dew lets go of real panes when its drops are 1 to 1.8 mm wide at the foot
+	 * (arXiv 2509.12736), for each that joins another shakes it loose; without that
+	 * they would grow to 3 */
+	(void) lrg_surface_drops_set_constant (drops, "grip", 0.35);
 	/* ten times life */
 	lrg_surface_drops_set_air (drops, 10.0 * lrg_surface_drops_get_vapour_difference (277.0, 299.0, 0.7), 0.005);
+	/* varnished wood */
+	lrg_surface_drops_set_angles (table, 62.0, 12.0);
+	lrg_surface_drops_set_land (drops, on_table, &foot, NULL);
 	if (!warmed (stage, drops, NULL, NULL))
 		return 0;
 	if (!stage_open (stage, "a cold bottle", "kitchen.rlevel"))
 		return 1;
 	stage_look (stage, from, to);
-	/* brown glass full of beer: nearly black from the outside */
-	lrg_material_set_base_color (glass, 0.16f, 0.055f, 0.015f, 1.0f);
-	lrg_material_set_roughness (glass, 0.06f);
+	/* green glass with beer in it */
+	lrg_material_set_base_color (glass, 0.035f, 0.115f, 0.030f, 1.0f);
+	lrg_material_set_roughness (glass, 0.05f);
 	drawn = lrg_mesh_renderer_component_new_mesh_data (mesh);
 	lrg_mesh_renderer_component_set_material (drawn, G_OBJECT (glass));
 	lrg_entity3d_add_component (bottle, LRG_COMPONENT (drawn));
 	shown = lrg_surface_drops_component_new (drops);
 	lrg_entity3d_add_component (bottle, LRG_COMPONENT (shown));
 	lrg_world3d_add_entity (stage->world, bottle);
+	pool = lrg_surface_drops_component_new (table);
+	lrg_entity3d_add_component (wet, LRG_COMPONENT (pool));
+	lrg_world3d_add_entity (stage->world, wet);
 	if (stage->bench)
-	{
 		bench (stage, drops, stage_time (stage) + 1.0);
-		say (drops);
-		return 0;
-	}
-	while (stage_step (stage))
-		;
+	else
+		while (stage_step (stage))
+			;
 	say (drops);
+	say (table);
+	lrg_surface_drops_set_land (drops, NULL, NULL, NULL);
 	return 0;
 }
 
@@ -474,9 +515,9 @@ static const ArmKey arm_keys[] = {
 	{ 1.6f, { -0.62f, 0.38f, 0.0f }, -14.0f, 0.0f, 8.0f, 0.0f, 1.7f, { 0.05f, 0.70f, 0.40f } },
 	{ 3.0f, { -0.38f, 0.56f, 0.0f }, 20.0f, 0.0f, 52.0f, 6.0f, 1.35f, { 0.14f, 0.05f, 0.42f } },
 	{ 6.6f, { -0.38f, 0.57f, 0.0f }, 22.0f, 0.0f, 54.0f, 8.0f, 1.10f, { 0.12f, 0.02f, 0.30f } },
-	{ 7.8f, { -0.42f, 0.78f, 0.0f }, 2.0f, 60.0f, 10.0f, 0.0f, 1.50f, { 0.06f, 0.06f, 0.36f } },
-	{ 9.6f, { -0.42f, 0.78f, 0.0f }, 0.0f, 200.0f, 8.0f, 0.0f, 1.50f, { 0.06f, 0.05f, 0.36f } },
-	{ 10.8f, { -0.42f, 0.78f, 0.0f }, 0.0f, 200.0f, 8.0f, 0.0f, 1.45f, { 0.04f, 0.03f, 0.33f } },
+	{ 7.8f, { -0.42f, 0.78f, 0.0f }, 2.0f, 60.0f, 10.0f, 0.0f, 1.45f, { 0.05f, 0.05f, 0.27f } },
+	{ 9.6f, { -0.42f, 0.78f, 0.0f }, 0.0f, 200.0f, 8.0f, 0.0f, 1.45f, { 0.05f, 0.03f, 0.24f } },
+	{ 10.8f, { -0.42f, 0.78f, 0.0f }, 0.0f, 200.0f, 8.0f, 0.0f, 1.42f, { 0.04f, 0.00f, 0.23f } },
 	{ 12.0f, { -0.16f, 1.40f, 0.0f }, -72.0f, 200.0f, 14.0f, 0.0f, 2.70f, { 0.10f, 0.04f, 0.36f } },
 	{ 14.6f, { -0.16f, 1.40f, 0.0f }, -72.0f, 200.0f, 14.0f, 0.0f, 2.75f, { 0.08f, 0.03f, 0.31f } },
 	{ 15.4f, { -0.16f, 1.40f, 0.0f }, -72.0f, 200.0f, 14.0f, 0.0f, 2.40f, { 0.12f, 0.08f, 0.62f } },
@@ -637,6 +678,31 @@ pose_arm (Stage   *stage,
 	lrg_entity3d_set_local_matrix (arm->entity, m);
 }
 
+/* The hairs of a forearm lie towards the wrist and over to the side of the little
+ * finger; water follows them more easily than it crosses them. */
+static void
+comb_arm (LrgSurfaceDrops *drops,
+          GrlModel        *model)
+{
+	g_autoptr(LrgMeshData) mesh = lrg_mesh_data_new_from_model (model, NULL);
+	const guint            n = lrg_mesh_data_get_n_vertices (mesh);
+	const gfloat          *p = lrg_mesh_data_get_positions (mesh, NULL);
+	g_autofree gfloat     *guides = g_new0 (gfloat, n * 4);
+	guint                  i;
+
+	for (i = 0; i < n; i++)
+	{
+		/* how far down the arm: 0 the shoulder, 0.28 the elbow, 0.51 the wrist */
+		const gfloat down = (1.405f - p[i * 3 + 1]) * 0.8192f + (-0.180f - p[i * 3 + 2]) * 0.5736f;
+
+		guides[i * 4] = -0.35f;
+		guides[i * 4 + 1] = -0.77f;
+		guides[i * 4 + 2] = -0.54f;
+		guides[i * 4 + 3] = down > 0.28f && down < 0.52f ? 0.35f : 0.08f;
+	}
+	(void) lrg_surface_drops_set_guides (drops, guides, n);
+}
+
 static int
 run_arm (Stage *stage)
 {
@@ -652,6 +718,7 @@ run_arm (Stage *stage)
 	g_autoptr(LrgSkeleton)              skeleton = NULL;
 	g_autofree gfloat                  *palette = NULL;
 	Arm                                 arm;
+	gboolean                            haired = FALSE;
 
 	stage->captions = arm_captions;
 	stage->n_captions = G_N_ELEMENTS (arm_captions);
@@ -679,7 +746,8 @@ run_arm (Stage *stage)
 	lrg_entity3d_add_component (entity, LRG_COMPONENT (drawn));
 	/* skin out of a bath: water stands at 60 to 80 degrees before it goes on
 	 * and lets go at 30 */
-	g_object_set (wet, "advancing-angle", 72.0f, "receding-angle", 32.0f, "unevenness", 0.3f, "spacing", 0.006f, "sleeps", FALSE, NULL);
+	g_object_set (wet, "advancing-angle", 78.0f, "receding-angle", 34.0f, "unevenness", 0.35f, "patches", 0.75f, "patch-size", 0.035f,
+	              "spacing", 0.0045f, "max-drops", 6000, "sleeps", FALSE, NULL);
 	lrg_entity3d_add_component (entity, LRG_COMPONENT (wet));
 	pose_arm (stage, &arm, stage_time (stage));
 	lrg_world3d_add_entity (stage->world, entity);
@@ -688,10 +756,507 @@ run_arm (Stage *stage)
 		pose_arm (stage, &arm, stage_time (stage) + 1.0 / 60.0);
 		if (stage->frame % 60 == 0 && lrg_surface_drops_component_get_drops (wet) != NULL)
 			say (lrg_surface_drops_component_get_drops (wet));
+		if (!haired && lrg_surface_drops_component_get_drops (wet) != NULL)
+		{
+			comb_arm (lrg_surface_drops_component_get_drops (wet), model);
+			haired = TRUE;
+		}
 	}
 	while (stage_step (stage));
 	if (stage->bench)
 		bench (stage, lrg_surface_drops_component_get_drops (wet), 5.0);
+	return 0;
+}
+
+/* ==========================================================================
+ * A sleeve
+ * ========================================================================== */
+
+static const Caption sleeve_captions[] = {
+	{ 0.0, 1.6, "A cotton sleeve, dry and loose" },
+	{ 1.6, 6.5, "Water runs over it: the cloth drinks, darkens, gets heavy and is drawn to the skin" },
+	{ 6.5, 100.0, "Full it wets the arm below, and gives off what is too much at its lowest places" }
+};
+
+typedef struct
+{
+	LrgMeshData     *mesh;         /* of the sleeve */
+	LrgSurfaceDrops *drops;
+	LrgSurfaceDrops *skin;
+	guint            n;
+	guint32         *of;           /* the corner of the arm below each */
+	gfloat          *arm;          /* where that is, and its normal: 6 each */
+	gfloat          *fold;
+	gfloat          *wet;          /* 0 .. 1, a moment late */
+	gfloat          *at;
+	gfloat          *sum;          /* 2 each */
+	const guint32   *corners;
+	guint            n_corners;
+} Sleeve;
+
+static gfloat
+wave (const gfloat *p,
+      gfloat        down)
+{
+	/* folds go round the arm, and slant */
+	const gfloat a = atan2f (p[2], p[0] + 0.02f);
+
+	return 0.5f + 0.25f * sinf (down * 165.0f + 1.7f * sinf (a + down * 9.0f)) + 0.25f * sinf (down * 92.0f - 2.0f * a + 1.3f * sinf (2.0f * a));
+}
+
+/* Loose where it is dry; where it is wet, nothing but water is under it, and that
+ * holds it at the skin as it holds two panes of glass.  Cloth is stiff: a place
+ * goes with what is round it. */
+static void
+lay_sleeve (Sleeve *s,
+            gfloat  dt)
+{
+	guint i;
+	guint k;
+	guint turn;
+
+	for (i = 0; i < s->n && dt > 0.0f; i++)
+	{
+		gdouble soaked = 0.0;
+
+		(void) lrg_surface_drops_get_film_at (s->drops, &lrg_mesh_data_get_positions (s->mesh, NULL)[i * 3], &soaked);
+		s->wet[i] += ((gfloat) MIN (soaked / 0.25, 1.0) - s->wet[i]) * MIN (dt * 3.0f, 1.0f);
+	}
+	for (turn = 0; turn < 2 && dt > 0.0f; turn++)
+	{
+		memset (s->sum, 0, sizeof (gfloat) * s->n * 2);
+		for (i = 0; i + 2 < s->n_corners; i += 3)
+		{
+			const guint32 *t = &s->corners[i];
+			const gfloat   mean = (s->wet[t[0]] + s->wet[t[1]] + s->wet[t[2]]) / 3.0f;
+
+			for (k = 0; k < 3; k++)
+			{
+				s->sum[t[k] * 2] += mean;
+				s->sum[t[k] * 2 + 1] += 1.0f;
+			}
+		}
+		for (i = 0; i < s->n; i++)
+			if (s->sum[i * 2 + 1] > 0.0f)
+				s->wet[i] = s->sum[i * 2] / s->sum[i * 2 + 1];
+	}
+	for (i = 0; i < s->n; i++)
+	{
+		const gfloat *a = &s->arm[i * 6];
+		const gfloat  hang = MAX (-a[4], 0.0f);
+		const gfloat  dry = 0.0030f + 0.0090f * s->fold[i] + 0.020f * hang;
+		const gfloat  clings = 0.0010f + 0.0036f * powf (s->fold[i], 3.0f);
+		const gfloat  gap = dry + (clings - dry) * s->wet[i] * s->wet[i] * (3.0f - 2.0f * s->wet[i]);
+
+		for (k = 0; k < 3; k++)
+			s->at[i * 3 + k] = a[k] + gap * a[3 + k];
+	}
+}
+
+/* Water from above, first on the sleeve, then on what is bare. */
+static gboolean
+on_sleeve (const gfloat *from,
+           const gfloat *to,
+           gdouble       volume,
+           const gfloat *velocity,
+           gpointer      data)
+{
+	Sleeve *s = data;
+
+	/* it has asked the sleeve itself */
+	return lrg_surface_drops_add_shot (s->skin, from, to, volume, velocity, 0.0f) || to[1] < 0.1f;
+}
+
+static int
+run_sleeve (Stage *stage)
+{
+	g_autofree gchar                   *path = g_build_filename (stage->data, "surface-drops", "bather.person.yaml", NULL);
+	g_autoptr(GError)                   error = NULL;
+	g_autoptr(LrgPerson)                person = NULL;
+	g_autoptr(GrlModel)                 model = NULL;
+	g_autoptr(GPtrArray)                none = g_ptr_array_new ();
+	g_autoptr(LrgModelAnimator)         animator = NULL;
+	g_autoptr(LrgSkinnedModelComponent) drawn = lrg_skinned_model_component_new ();
+	g_autoptr(LrgSurfaceDropsComponent) wet = lrg_surface_drops_component_new (NULL);
+	g_autoptr(LrgSurfaceDropsComponent) cloth = NULL;
+	g_autoptr(LrgMeshRendererComponent) shown = NULL;
+	g_autoptr(LrgMaterial)              cotton = lrg_material_new ();
+	g_autoptr(LrgEntity3D)              entity = lrg_entity3d_new ();
+	g_autoptr(LrgEntity3D)              shirt = lrg_entity3d_new ();
+	g_autoptr(LrgSkeleton)              skeleton = NULL;
+	g_autoptr(LrgMeshData)              arm_mesh = NULL;
+	g_autofree gfloat                  *palette = NULL;
+	g_autoptr(GArray)                   points = g_array_new (FALSE, FALSE, sizeof (gfloat));
+	g_autoptr(GArray)                   corners = g_array_new (FALSE, FALSE, sizeof (guint32));
+	g_autoptr(GArray)                   uvs = g_array_new (FALSE, FALSE, sizeof (gfloat));
+	g_autofree gint                    *new_of = NULL;
+	const gfloat                        from[3] = { -0.02f, 0.86f, 0.50f };
+	const gfloat                        to[3] = { -0.130f, 0.765f, 0.0f };
+	const gfloat                       *normals;
+	const gfloat                       *positions;
+	const guint32                      *indices;
+	const guint16                      *joints;
+	const gfloat                       *weights;
+	gfloat                              m[16];
+	Arm                                 arm;
+	Sleeve                              s;
+	g_autoptr(GRand)                    dice = g_rand_new_with_seed (5);
+	gdouble                             poured = 0.0;
+	guint                               n;
+	guint                               i;
+	guint                               k;
+	guint                               j;
+
+	memset (&s, 0, sizeof s);
+	stage->captions = sleeve_captions;
+	stage->n_captions = G_N_ELEMENTS (sleeve_captions);
+	person = lrg_person_new_from_file (path, &error);
+	if (person == NULL || !lrg_person_build (person, &error))
+	{
+		g_printerr ("surface-drops: %s\n", error->message);
+		return 1;
+	}
+	if (!stage_open (stage, "a wet sleeve", "bath.rlevel"))
+		return 1;
+	model = lrg_person_create_model (person, 0, NULL, &error);
+	animator = lrg_model_animator_new (model, none);
+	skeleton = lrg_rig_create_skeleton (lrg_person_get_rig (person));
+	lrg_skeleton_compute_inverse_bind_matrices (skeleton);
+	arm.model = drawn;
+	arm.entity = entity;
+	arm.skeleton = skeleton;
+	arm.rig = lrg_person_get_rig (person);
+	arm.n = lrg_rig_get_n_bones (arm.rig);
+	arm.palette = palette = g_new0 (gfloat, arm.n * 16);
+	lrg_skinned_model_component_set_animator (drawn, animator);
+	lrg_skinned_model_component_set_submesh_material (drawn, 0, lrg_person_get_part_material (person, 0));
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (drawn));
+	g_object_set (wet, "advancing-angle", 78.0f, "receding-angle", 34.0f, "patches", 0.75f, "patch-size", 0.035f, "spacing", 0.006f, "sleeps", FALSE, NULL);
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (wet));
+	/* held out over the bath, a little down */
+	pose_arm (stage, &arm, 7.75);
+	lrg_world3d_add_entity (stage->world, entity);
+	stage_look (stage, from, to);
+
+	/* the sleeve: the skin from the shoulder to below the elbow, a little off it */
+	arm_mesh = lrg_mesh_data_new_from_model (model, NULL);
+	n = lrg_mesh_data_get_n_vertices (arm_mesh);
+	positions = lrg_mesh_data_get_positions (arm_mesh, NULL);
+	normals = lrg_mesh_data_get_normals (arm_mesh, NULL);
+	indices = lrg_mesh_data_get_indices (arm_mesh, NULL);
+	joints = lrg_mesh_data_get_joints (arm_mesh, NULL);
+	weights = lrg_mesh_data_get_weights (arm_mesh, NULL);
+	new_of = g_new (gint, n);
+	memcpy (m, lrg_entity3d_peek_world_matrix (entity), sizeof m);
+	s.arm = g_new0 (gfloat, n * 6);
+	s.fold = g_new0 (gfloat, n);
+	s.wet = g_new0 (gfloat, n);
+	s.at = g_new0 (gfloat, n * 3);
+	s.sum = g_new0 (gfloat, n * 2);
+	for (i = 0; i < n; i++)
+	{
+		const gfloat *p = &positions[i * 3];
+		const gfloat  down = (1.405f - p[1]) * 0.8192f + (-0.180f - p[2]) * 0.5736f;
+		gfloat        q[3] = { 0.0f, 0.0f, 0.0f };
+		gfloat        d[3] = { 0.0f, 0.0f, 0.0f };
+		gfloat        far[3] = { 0.0f, 0.0f, 0.0f };      /* the way down the arm there */
+
+		new_of[i] = -1;
+		if (down > 0.435f)
+			continue;
+		for (j = 0; j < 4; j++)
+			for (k = 0; k < 3 && joints != NULL && joints[i * 4 + j] < arm.n; k++)
+			{
+				const gfloat *b = &palette[joints[i * 4 + j] * 16];
+
+				q[k] += weights[i * 4 + j] * (b[k] * p[0] + b[4 + k] * p[1] + b[8 + k] * p[2] + b[12 + k]);
+				d[k] += weights[i * 4 + j] * (b[k] * normals[i * 3] + b[4 + k] * normals[i * 3 + 1] + b[8 + k] * normals[i * 3 + 2]);
+				far[k] += weights[i * 4 + j] * (b[4 + k] * -0.8192f + b[8 + k] * -0.5736f);
+			}
+		/* what is beyond the hem comes back to it: an even one */
+		for (k = 0; k < 3 && down > 0.40f; k++)
+			q[k] -= far[k] * (down - 0.40f);
+		for (k = 0; k < 3; k++)
+		{
+			s.arm[s.n * 6 + k] = m[k] * q[0] + m[4 + k] * q[1] + m[8 + k] * q[2] + m[12 + k];
+			s.arm[s.n * 6 + 3 + k] = m[k] * d[0] + m[4 + k] * d[1] + m[8 + k] * d[2];
+		}
+		/* one of the two sides of a seam of the texture */
+		for (k = 0; k < s.n && new_of[i] < 0; k++)
+			if (fabsf (s.arm[k * 6] - s.arm[s.n * 6]) + fabsf (s.arm[k * 6 + 1] - s.arm[s.n * 6 + 1]) + fabsf (s.arm[k * 6 + 2] - s.arm[s.n * 6 + 2]) < 1e-5f)
+				new_of[i] = (gint) k;
+		if (new_of[i] >= 0)
+			continue;
+		s.fold[s.n] = wave (p, down);
+		new_of[i] = (gint) s.n++;
+		{
+			const gfloat uv[2] = { atan2f (p[2], p[0]) * 0.5f, down * 8.0f };
+
+			g_array_append_vals (uvs, uv, 2);
+		}
+	}
+	for (i = 0; i < lrg_mesh_data_get_n_triangles (arm_mesh); i++)
+	{
+		const guint32 *t = &indices[i * 3];
+
+		if (new_of[t[0]] >= 0 && new_of[t[1]] >= 0 && new_of[t[2]] >= 0)
+			for (k = 0; k < 3; k++)
+			{
+				const guint32 c = (guint32) new_of[t[k]];
+
+				g_array_append_val (corners, c);
+			}
+	}
+	for (i = 0; i < s.n; i++)
+		g_array_append_vals (points, &s.arm[i * 6], 3);
+	s.mesh = lrg_mesh_data_new_from_triangles ((const gfloat *) (gpointer) points->data, points->len, (const guint32 *) (gpointer) corners->data, corners->len, &error);
+	if (s.mesh == NULL)
+	{
+		g_printerr ("surface-drops: %s\n", error->message);
+		return 1;
+	}
+	s.corners = (const guint32 *) (gpointer) corners->data;
+	s.n_corners = corners->len;
+	lay_sleeve (&s, 0.0f);
+	s.drops = lrg_surface_drops_new (s.mesh, NULL, 0.006f, 4000, NULL);
+	(void) lrg_surface_drops_set_material (s.drops, "cotton", NULL, 0.0004);
+	(void) lrg_surface_drops_set_positions (s.drops, s.at, s.n);
+	lrg_surface_drops_jump (s.drops);
+	lrg_material_set_base_color (cotton, 0.42f, 0.53f, 0.66f, 1.0f);
+	lrg_material_set_roughness (cotton, 0.9f);
+	shown = lrg_mesh_renderer_component_new_mesh_data (s.mesh);
+	lrg_mesh_renderer_component_set_material (shown, G_OBJECT (cotton));
+	lrg_entity3d_add_component (shirt, LRG_COMPONENT (shown));
+	cloth = lrg_surface_drops_component_new (s.drops);
+	lrg_entity3d_add_component (shirt, LRG_COMPONENT (cloth));
+	lrg_world3d_add_entity (stage->world, shirt);
+	lrg_surface_drops_set_land (s.drops, on_sleeve, &s, NULL);
+	do
+	{
+		const gdouble time = stage_time (stage);
+
+		if (s.skin == NULL && lrg_surface_drops_component_get_drops (wet) != NULL)
+		{
+			s.skin = lrg_surface_drops_component_get_drops (wet);
+			lrg_surface_drops_set_under (s.drops, s.skin, 0.0022);
+		}
+		if (time > 1.6 && time < 7.0 && s.skin != NULL)
+			for (i = 0; i < 3; i++)
+			{
+				/* a shower from above: over all of it, and a little beside */
+				const gfloat at[3] = { -0.19f + 0.24f * (gfloat) g_rand_double_range (dice, -1.0, 1.0), 1.02f + 0.03f * (gfloat) i,
+					                   0.06f * (gfloat) g_rand_double_range (dice, -1.0, 1.0) };
+				const gfloat down[3] = { 0.0f, -1.5f, 0.0f };
+
+				lrg_surface_drops_add_falling (s.drops, at, down, 80e-9, 0.0f);
+				poured += 80e-9;
+			}
+		if (s.skin != NULL)
+		{
+			lay_sleeve (&s, 1.0f / 60.0f);
+			(void) lrg_surface_drops_set_positions (s.drops, s.at, s.n);
+			if (stage->frame % 3 == 0 || stage->frame % MAX (stage->fast, 1) == 0)
+			{
+				g_autoptr(LrgMeshData) now = lrg_mesh_data_new_from_triangles (s.at, s.n * 3, (const guint32 *) (gpointer) corners->data, corners->len, NULL);
+
+				lrg_mesh_data_compute_normals (now, 180.0f);
+				lrg_mesh_renderer_component_set_mesh_data (shown, now);
+			}
+		}
+	}
+	while (stage_step (stage));
+	g_print ("%.1f ml poured, it touches the skin by %.2f\n", poured * 1e6, lrg_surface_drops_get_touching (s.drops));
+	say (s.drops);
+	if (s.skin != NULL)
+		say (s.skin);
+	g_object_unref (s.drops);
+	lrg_mesh_data_free (s.mesh);
+	g_free (s.arm);
+	g_free (s.fold);
+	g_free (s.wet);
+	g_free (s.at);
+	g_free (s.sum);
+	return 0;
+}
+
+/* ==========================================================================
+ * Two jackets in the rain; and twenty people
+ * ========================================================================== */
+
+static const Caption jacket_captions[] = {
+	{ 0.0, 5.0, "Rain on a jacket of waxed cotton, and on a coat of wool" },
+	{ 5.0, 12.0, "A minute later: on wax it stands as beads until they are too heavy, and runs off" },
+	{ 12.0, 100.0, "Wool holds the drops for a while, then drinks them: it darkens and gets heavy" }
+};
+
+/* Somebody of the photoreal game, standing; their drops lie on one part of them. */
+static LrgSurfaceDropsComponent *
+stand (Stage        *stage,
+       const gchar  *name,
+       const gchar  *part,
+       const gchar  *material,
+       gfloat        thickness,
+       const gfloat *at,
+       gfloat        turn,
+       gboolean      simple)
+{
+	g_autofree gchar                   *path = g_build_filename (stage->data, "photoreal-game", "people", name, NULL);
+	g_autoptr(GError)                   error = NULL;
+	g_autoptr(LrgPerson)                person = lrg_person_new_from_file (path, &error);
+	g_autoptr(GrlModel)                 model = NULL;
+	g_autoptr(GPtrArray)                none = g_ptr_array_new ();
+	g_autoptr(LrgModelAnimator)         animator = NULL;
+	g_autoptr(LrgSkinnedModelComponent) drawn = lrg_skinned_model_component_new ();
+	g_autoptr(LrgSurfaceDropsComponent) wet = lrg_surface_drops_component_new (NULL);
+	g_autoptr(LrgEntity3D)              entity = lrg_entity3d_new ();
+	const gfloat                        up[3] = { 0.0f, 1.0f, 0.0f };
+	const gfloat                        one[3] = { 1.0f, 1.0f, 1.0f };
+	gfloat                              q[4];
+	gfloat                              m[16];
+	guint                               used = 0;
+	guint                               i;
+
+	if (person == NULL || !lrg_person_build (person, &error) || (model = lrg_person_create_model (person, simple ? 1 : 0, NULL, &error)) == NULL)
+	{
+		g_printerr ("surface-drops: %s\n", error->message);
+		return NULL;
+	}
+	animator = lrg_model_animator_new (model, none);
+	lrg_skinned_model_component_set_animator (drawn, animator);
+	for (i = 0; i < lrg_person_get_n_parts (person); i++)
+	{
+		/* hair is no mesh of the model */
+		if (lrg_person_get_part_mesh (person, i, simple ? 1 : 0) == NULL)
+			continue;
+		lrg_skinned_model_component_set_submesh_material (drawn, used, lrg_person_get_part_material (person, i));
+		if (g_strcmp0 (lrg_person_get_part_name (person, i), part) == 0)
+			g_object_set (wet, "submesh", (gint) used, NULL);
+		used++;
+	}
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (drawn));
+	g_object_set (wet, "material", material, "thickness", thickness, "spacing", simple ? 0.03f : 0.008f, "max-drops", simple ? 400 : 8000,
+	              "rain", 50.0f, "sleeps", simple, "unevenness", 0.35f, NULL);
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (wet));
+	lrg_math3d_quat_from_axis_angle (up, turn * (gfloat) G_PI / 180.0f, q);
+	lrg_math3d_compose_quat (at, q, one, m);
+	lrg_entity3d_set_local_matrix (entity, m);
+	lrg_world3d_add_entity (stage->world, entity);
+	return wet;
+}
+
+/* Where the street is, a drop is gone. */
+static gboolean
+on_floor (const gfloat *from,
+          const gfloat *to,
+          gdouble       volume,
+          const gfloat *velocity,
+          gpointer      data)
+{
+	return to[1] < 0.0f;
+}
+
+static int
+run_jackets (Stage *stage)
+{
+	const gfloat              left[3] = { -0.215f, 0.0f, 0.0f };
+	const gfloat              right[3] = { 0.215f, 0.0f, 0.0f };
+	const gfloat              from[3] = { 0.0f, 1.545f, 0.30f };
+	const gfloat              to[3] = { 0.0f, 1.375f, 0.02f };
+	LrgSurfaceDropsComponent *wax;
+	LrgSurfaceDropsComponent *wool;
+
+	stage->captions = jacket_captions;
+	stage->n_captions = G_N_ELEMENTS (jacket_captions);
+	if (!stage_open (stage, "two jackets", "street.rlevel"))
+		return 1;
+	wax = stand (stage, "sam.person.yaml", "jacket", "waxed-cotton", 0.0008f, left, -80.0f, FALSE);
+	wool = stand (stage, "alex.person.yaml", "coat", "wool", 0.003f, right, -100.0f, FALSE);
+	if (wax == NULL || wool == NULL)
+		return 1;
+	stage_look (stage, from, to);
+	while (stage_step (stage))
+	{
+		if (stage->frame == 5 * 60)
+		{
+			guint i;
+
+			for (i = 0; i < 60 * 60; i++)
+				lrg_world3d_step (stage->world, 1.0f / 60.0f);
+		}
+		if (stage->frame > 1)
+			continue;
+		lrg_surface_drops_set_land (lrg_surface_drops_component_get_drops (wax), on_floor, NULL, NULL);
+		lrg_surface_drops_set_land (lrg_surface_drops_component_get_drops (wool), on_floor, NULL, NULL);
+	}
+	say (lrg_surface_drops_component_get_drops (wax));
+	say (lrg_surface_drops_component_get_drops (wool));
+	return 0;
+}
+
+/* What twenty people in the rain cost, and one far away. */
+static int
+run_people (Stage *stage)
+{
+	const gfloat              from[3] = { 0.0f, 1.65f, 3.2f };
+	const gfloat              to[3] = { 0.0f, 1.2f, -2.0f };
+	LrgSurfaceDropsComponent *all[20];
+	guint                     quality;
+	guint                     i;
+
+	stage->bench = TRUE;
+	if (!stage_open (stage, "twenty people", "street.rlevel"))
+		return 1;
+	for (i = 0; i < G_N_ELEMENTS (all); i++)
+	{
+		const gfloat at[3] = { ((gfloat) (i % 5) - 2.0f) * 0.9f + 0.3f * (gfloat) (i / 5 % 2), 0.0f, 1.0f - 1.6f * (gfloat) (i / 5) };
+
+		all[i] = stand (stage, i % 2 ? "alex.person.yaml" : "sam.person.yaml", i % 2 ? "coat" : "jacket", i % 2 ? "wool" : "waxed-cotton",
+		                i % 2 ? 0.003f : 0.0008f, at, -90.0f + 13.0f * (gfloat) (i % 7) - 39.0f, TRUE);
+		if (all[i] == NULL)
+			return 1;
+	}
+	stage_look (stage, from, to);
+	for (quality = 0; quality < 4; quality++)
+	{
+		gint64  start;
+		gdouble thread;
+		guint   drops = 0;
+		guint   n;
+
+		for (i = 0; i < G_N_ELEMENTS (all); i++)
+		{
+			if (quality < 3)
+				g_object_set (all[i], "quality", quality, NULL);
+			lrg_component_set_enabled (LRG_COMPONENT (all[i]), quality < 3);
+		}
+		for (i = 0; i < (quality == 0 ? 600 : 30); i++)
+		{
+			lrg_world3d_step (stage->world, 1.0f / 60.0f);
+			if (i % 10 == 0 || quality > 0)
+				lrg_world3d_renderer_render (stage->renderer, stage->world, NULL, stage->target, WIDTH, HEIGHT);
+			rlDrawRenderBatchActive ();
+		}
+		UnloadImage (LoadImageFromTexture (*(Texture2D *) grl_texture_get_handle (grl_render_texture_get_texture (stage->target))));
+		start = g_get_monotonic_time ();
+		for (i = 0; i < 120; i++)
+			lrg_world3d_step (stage->world, 1.0f / 60.0f);
+		thread = (gdouble) (g_get_monotonic_time () - start) / 120e3;
+		start = g_get_monotonic_time ();
+		for (i = 0; i < 120; i++)
+		{
+			lrg_world3d_renderer_render (stage->renderer, stage->world, NULL, stage->target, WIDTH, HEIGHT);
+			rlDrawRenderBatchActive ();
+		}
+		UnloadImage (LoadImageFromTexture (*(Texture2D *) grl_texture_get_handle (grl_render_texture_get_texture (stage->target))));
+		for (i = 0; i < G_N_ELEMENTS (all); i++)
+			if (lrg_surface_drops_component_get_drops (all[i]) != NULL)
+			{
+				(void) lrg_surface_drops_get_drops (lrg_surface_drops_component_get_drops (all[i]), &n);
+				drops += n;
+			}
+		g_print ("%s: %u drops; a step of the world %.2f ms, a picture %.2f ms\n", quality == 0 ? "low" : quality == 1 ? "high" : quality == 2 ? "full" : "without them", drops,
+		         thread, (gdouble) (g_get_monotonic_time () - start) / 120e3);
+	}
 	return 0;
 }
 
@@ -844,8 +1409,14 @@ main (int    argc,
 		result = run_blood (&stage);
 	else if (g_str_equal (what, "arm"))
 		result = run_arm (&stage);
+	else if (g_str_equal (what, "sleeve"))
+		result = run_sleeve (&stage);
+	else if (g_str_equal (what, "jackets"))
+		result = run_jackets (&stage);
+	else if (g_str_equal (what, "people"))
+		result = run_people (&stage);
 	else
-		g_printerr ("surface-drops bottle|window|arm|blood [--film FILE] [--picture FILE SECOND]\n");
+		g_printerr ("surface-drops bottle|window|arm|sleeve|jackets|people|blood [--film FILE] [--picture FILE SECOND]\n");
 	stage_close (&stage);
 	return result;
 }
