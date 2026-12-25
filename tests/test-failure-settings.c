@@ -430,6 +430,12 @@ test_parts (void)
 	g_assert_cmpuint (scars_on (&range, "Front"), ==, 0);
 	g_assert_cmpuint (scars_on (&range, "Back"), ==, 1);
 	range_end (&range);
+	/* a level in its own file, as the panel Materials of the editor writes it */
+	range_begin (&range, PINE, STONE, "materials: {breaking: {splinters: 0}}\n", NULL);
+	range_shoot (&range, 1);
+	g_assert_cmpuint (scars_on (&range, "Front"), ==, 1);
+	g_assert_cmpuint (lrg_failure_component_get_n_pieces (panel_of (&range, "Front")), ==, 0);
+	range_end (&range);
 	/* and nobody: as before */
 	range_begin (&range, PINE, STONE, "", "name: game\n");
 	range_shoot (&range, 1);
