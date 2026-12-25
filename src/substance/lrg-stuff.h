@@ -50,6 +50,26 @@ typedef LrgStuff * (*LrgStuffFindFunc) (const gchar *name,
                                         gpointer     user_data);
 
 /**
+ * LrgStuffConditionFunc:
+ * @entity: an #LrgEntity3D
+ * @out_temperature: (out): kelvin
+ * @out_wetness: (out): kg of water by kg of dry material
+ * @out_loss: (out): m that are gone from its surface
+ * @user_data: data
+ *
+ * Tells what a thing in a level has been through; what is not known stays NaN.
+ *
+ * Returns: %FALSE when nothing is known of it
+ *
+ * Since: 0.36
+ */
+typedef gboolean (*LrgStuffConditionFunc) (GObject  *entity,
+                                           gdouble  *out_temperature,
+                                           gdouble  *out_wetness,
+                                           gdouble  *out_loss,
+                                           gpointer  user_data);
+
+/**
  * lrg_stuff_new:
  *
  * Something of which nothing is known until lrg_stuff_set_number() says it, at
@@ -208,6 +228,23 @@ LRG_AVAILABLE_IN_ALL
 void lrg_stuff_set_finder (LrgStuffFindFunc find,
                            gpointer         user_data,
                            GDestroyNotify   destroy);
+
+/**
+ * lrg_stuff_set_condition_reader:
+ * @read: (nullable) (scope notified) (closure user_data) (destroy destroy):
+ *   tells the state of an entity
+ * @user_data: given to @read
+ * @destroy: (nullable): frees @user_data
+ *
+ * Says who knows how warm, wet and rusty the things of a level are.  Joints and
+ * straps ask about once a second.  Main thread only.
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_stuff_set_condition_reader (LrgStuffConditionFunc read,
+                                     gpointer              user_data,
+                                     GDestroyNotify        destroy);
 
 /**
  * lrg_stuff_find:

@@ -20,6 +20,7 @@ make_strap (void)
 	LrgStrap           *strap = lrg_strap_new (polyester, 2.0, 0.035, 0.002);
 
 	lrg_strap_set_make (strap, 0.4, 0.4, 0.7);
+	lrg_strap_set_segments (strap, 24);
 	return strap;
 }
 
@@ -271,6 +272,7 @@ test_snap (void)
 	lrg_stuff_set_number (springy, "damping", 1e-4);
 	strap = lrg_strap_new (springy, 2.0, 0.035, 0.002);
 	lrg_strap_set_make (strap, 0.4, 0.4, 0.7);
+	lrg_strap_set_segments (strap, 24);
 	lrg_strap_set_air (strap, 0.0);
 	lrg_strap_set_gravity (strap, weightless);
 	set_span (strap, 2.06);
@@ -295,7 +297,7 @@ test_snap (void)
 	{
 		lrg_strap_step (strap, 1.0 / 600.0);
 		left = lrg_strap_get_energy (strap);
-		g_assert_cmpfloat (left, <=, 1.005 * stored);   /* nothing comes from nothing */
+		g_assert_cmpfloat (left, <=, stored);           /* nothing comes from nothing */
 	}
 	g_assert_cmpfloat (lrg_strap_get_tension (strap), ==, 0.0);
 	g_assert_cmpfloat (lrg_strap_get_pull (strap, 2.06, NULL), ==, 0.0);
@@ -334,12 +336,14 @@ test_sound (void)
 {
 	g_autoptr(LrgStrap) strap = make_strap ();
 	LrgSoundingPlate    plate;
+	const gdouble       square[3] = { 0.6, 0.8, 0.0 };
 	gdouble             loud[3] = { 0.0, 0.0, 0.0 };
 	guint               part;
 	guint               i;
 
 	lrg_sounding_plate_init (&plate, NULL, 1.0, 1.0, 0.02);
 	lrg_strap_set_plate (strap, 1, &plate);
+	lrg_strap_set_normal (strap, 1, square);
 	set_span (strap, 2.03);
 	for (i = 0; i < 60; i++)
 		lrg_strap_step (strap, 1.0 / 60.0);

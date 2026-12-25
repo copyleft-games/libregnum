@@ -77,7 +77,7 @@ void lrg_strap_set_make (LrgStrap *self,
 /**
  * lrg_strap_set_segments:
  * @self: an #LrgStrap
- * @segments: 4 to 128; 24 at first
+ * @segments: 4 to 128; 16 at first
  *
  * How finely it is cut.  Work goes with the square of it.
  *
@@ -379,6 +379,23 @@ LRG_AVAILABLE_IN_ALL
 void lrg_strap_set_plate (LrgStrap               *self,
                           guint                   end,
                           const LrgSoundingPlate *plate);
+
+/**
+ * lrg_strap_set_normal:
+ * @self: an #LrgStrap
+ * @end: 0 for its start, 1 for its end
+ * @normal: (array fixed-size=3): square to the plate there; 0, 0, 0 when it is
+ *   not known
+ *
+ * A plate is moved by what pulls square to it; what goes along it is hardly
+ * heard.  Without this it is taken to lie at 45 degrees to the strap.
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_strap_set_normal (LrgStrap      *self,
+                           guint          end,
+                           const gdouble *normal);
 
 /**
  * lrg_strap_make_sound:

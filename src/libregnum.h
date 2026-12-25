@@ -702,6 +702,8 @@
 #include "substance/lrg-fastening.h"
 #include "substance/lrg-fastened.h"
 #include "substance/lrg-strap.h"
+#include "substance/lrg-fastening-component.h"
+#include "substance/lrg-strap-component.h"
 
 /* Ocean: open water and people in it */
 #include "ocean/lrg-sea.h"

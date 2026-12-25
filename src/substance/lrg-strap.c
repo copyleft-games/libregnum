@@ -26,7 +26,10 @@
 typedef struct
 {
 	gboolean used;
-	gdouble  at[3];
+	gdouble  at[3];                 /* where it is at the end of the next step */
+	gdouble  was[3];                /* and at its beginning */
+	gdouble  now[3];                /* and within it */
+	gdouble  moves[3];              /* m/s in that step */
 	gdouble  axis[3][3];
 	gdouble  half[3];
 } Box;
@@ -40,6 +43,7 @@ typedef struct
 	gdouble    base;                /* N when it began to be heard */
 	gboolean   begun;
 	gdouble    slap;                /* N that is dying away */
+	gdouble    normal[3];           /* of the plate; 0: not known */
 } Ear;
 
 struct _LrgStrap
@@ -152,7 +156,7 @@ lrg_strap_init (LrgStrap *self)
 	self->make[0] = self->make[1] = self->make[2] = 1.0;
 	self->gravity[1] = -MAKE_GRAVITY;
 	self->air = 1.204;
-	self->n = 24;
+	self->n = 16;
 	self->lively = TRUE;
 	self->whole = STRANDS;
 	self->place = 0.5;
@@ -269,12 +273,14 @@ lrg_strap_set_box (LrgStrap     *self,
                    const gfloat *matrix,
                    const gfloat *half)
 {
-	Box   *box;
-	guint  i;
-	guint  k;
+	Box      *box;
+	gboolean  was;
+	guint     i;
+	guint     k;
 
 	g_return_if_fail (LRG_IS_STRAP (self) && index < BOXES);
 	box = &self->boxes[index];
+	was = box->used;
 	box->used = FALSE;
 	if (matrix == NULL || half == NULL)
 		return;
@@ -295,6 +301,8 @@ lrg_strap_set_box (LrgStrap     *self,
 		box->half[i] = half[i] * size;
 		box->at[i] = matrix[12 + i];
 	}
+	if (!was)
+		memcpy (box->was, box->at, sizeof box->was);
 	box->used = TRUE;
 }
 
@@ -536,8 +544,8 @@ push_out (LrgStrap *self,
 			continue;
 		for (k = 0; k < 3; k++)
 		{
-			const gdouble d = (self->x[i][0] - box->at[0]) * box->axis[k][0] + (self->x[i][1] - box->at[1]) * box->axis[k][1] +
-			                  (self->x[i][2] - box->at[2]) * box->axis[k][2];
+			const gdouble d = (self->x[i][0] - box->now[0]) * box->axis[k][0] + (self->x[i][1] - box->now[1]) * box->axis[k][1] +
+			                  (self->x[i][2] - box->now[2]) * box->axis[k][2];
 
 			in[k] = box->half[k] + 0.5 * self->thickness - fabs (d);
 			if (in[k] < least)
@@ -553,7 +561,7 @@ push_out (LrgStrap *self,
 		for (k = 0; k < 3; k++)
 		{
 			self->x[i][k] += side * least * box->axis[which][k];
-			into -= side * self->v[i][k] * box->axis[which][k];
+			into -= side * (self->v[i][k] - box->moves[k]) * box->axis[which][k];
 		}
 		if (into <= 0.0)
 			continue;
@@ -564,11 +572,12 @@ push_out (LrgStrap *self,
 			self->v[i][k] += side * into * box->axis[which][k];
 		}
 		{
-			const gdouble speed = make_length (self->v[i]);
+			const gdouble slides[3] = { self->v[i][0] - box->moves[0], self->v[i][1] - box->moves[1], self->v[i][2] - box->moves[2] };
+			const gdouble speed = make_length (slides);
 
 			if (speed > 0.0)
 				for (k = 0; k < 3; k++)
-					self->v[i][k] *= MAX (1.0 - 0.5 * into / speed, 0.0);
+					self->v[i][k] = box->moves[k] + slides[k] * MAX (1.0 - 0.5 * into / speed, 0.0);
 		}
 	}
 	return hit;
@@ -663,7 +672,9 @@ move_line (LrgStrap *self,
 	/* the part with torn strands gives more, over its own short length */
 	loose = weak_length (self) / rest;
 	wave = sqrt (stiff / mass);
-	wanted = seconds * wave / 0.6;
+	/* Four steps while a wave goes along one segment.  Two would be stable by the
+	 * book, but a torn strap whose pieces go slack and taut gains energy then. */
+	wanted = seconds * wave / 0.25;
 	if (wanted > MOST_STEPS)
 	{
 		mass *= (wanted / MOST_STEPS) * (wanted / MOST_STEPS);
@@ -684,6 +695,9 @@ move_line (LrgStrap *self,
 	for (k = 0; k < 3; k++)
 		chord[k] = self->goes[1][k] - self->goes[0][k];
 	h = MAX (h, 1e-12);
+	for (i = 0; i < BOXES; i++)
+		for (k = 0; k < 3; k++)
+			self->boxes[i].moves[k] = self->boxes[i].used ? (self->boxes[i].at[k] - self->boxes[i].was[k]) / seconds : 0.0;
 	{
 		/* something square to it, up if that is square */
 		const gdouble length = MAX (make_length (chord), 1e-9);
@@ -706,6 +720,9 @@ move_line (LrgStrap *self,
 		gdouble       mean = 0.0;
 
 		memset (f, 0, (n + 1u) * sizeof f[0]);
+		for (i = 0; i < BOXES; i++)
+			for (k = 0; k < 3 && self->boxes[i].used; k++)
+				self->boxes[i].now[k] = self->boxes[i].was[k] + part * (self->boxes[i].at[k] - self->boxes[i].was[k]);
 		if (self->shake > 0.0)
 			shake (self, self->clock + (step + 1.0) * h, moved);
 		for (k = 0; k < 3; k++)
@@ -765,7 +782,11 @@ move_line (LrgStrap *self,
 			{
 				const gdouble *at = f[i == 0 ? 0 : n];
 
-				hear (self, i, 0.7 * make_length (at) + 0.7 * (at[0] * side[0] + at[1] * side[1] + at[2] * side[2]), h);
+				const gdouble *normal = self->ears[i].normal;
+				const gdouble  square = make_length (normal) > 0.0 ? at[0] * normal[0] + at[1] * normal[1] + at[2] * normal[2] :
+				                        0.7 * make_length (at) + 0.7 * (at[0] * side[0] + at[1] * side[1] + at[2] * side[2]);
+
+				hear (self, i, square, h);
 			}
 		self->sample = fmod (self->sample + h, 1.0 / LRG_AIR_PULSE_RATE);
 		for (i = 1; i < n; i++)
@@ -798,6 +819,8 @@ move_line (LrgStrap *self,
 				i = n;
 				break;
 			}
+	for (i = 0; i < BOXES; i++)
+		memcpy (self->boxes[i].was, self->boxes[i].at, sizeof self->boxes[i].was);
 	self->tension = sum / steps;
 	self->still = fastest < 2e-3 && self->shake <= 0.0 ? self->still + 1u : 0;
 	return snaps;
@@ -1006,6 +1029,20 @@ lrg_strap_set_plate (LrgStrap               *self,
 		return;
 	ear->voice = _lrg_make_voice_new (plate);
 	ear->force = g_array_new (FALSE, FALSE, sizeof (gdouble));
+}
+
+void
+lrg_strap_set_normal (LrgStrap      *self,
+                      guint          end,
+                      const gdouble *normal)
+{
+	gdouble length;
+	guint   k;
+
+	g_return_if_fail (LRG_IS_STRAP (self) && end < 2 && normal != NULL);
+	length = make_length (normal);
+	for (k = 0; k < 3; k++)
+		self->ears[end].normal[k] = isfinite (length) && length > 0.0 ? normal[k] / length : 0.0;
 }
 
 LrgAirPulse *
