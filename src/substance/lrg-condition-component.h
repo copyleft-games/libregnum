@@ -4,9 +4,10 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * LrgConditionWorldComponent ("condition-world3d") switches on, for a level, that
- * things remember what they have been through, and says what the weather is like;
- * LrgConditionComponent ("condition3d") is a thing that does.
+ * LrgConditionComponent ("condition3d") is a thing that remembers what it has been
+ * through, where "soaking" or "decay" is switched on (LrgSubstanceParts).
+ * LrgConditionWorldComponent ("condition-world3d") says for a level what the weather is
+ * like, how fast time goes and how finely things are remembered; it need not be there.
  */
 
 #pragma once
@@ -30,10 +31,9 @@ G_DECLARE_FINAL_TYPE (LrgConditionWorldComponent, lrg_condition_world_component,
 /**
  * lrg_condition_world_component_new:
  *
- * One for a level.  It starts from the block `condition:` of the project and has of
- * its own what #LrgConditionWorldComponent:kinds and
- * #LrgConditionWorldComponent:settings say.  Nothing is remembered while neither
- * switches it on.
+ * One for a level.  Its numbers are those of the block `condition:` of the project and
+ * what #LrgConditionWorldComponent:kinds and #LrgConditionWorldComponent:settings say.
+ * It switches nothing on.
  *
  * Returns: (transfer full): a new #LrgConditionWorldComponent
  *
@@ -47,8 +47,7 @@ LrgConditionWorldComponent * lrg_condition_world_component_new (void);
  * @self: an #LrgConditionWorldComponent
  *
  * Returns: (transfer none) (nullable): what remembers the things of the level, for
- *   saves, other players and things without an entity; %NULL while nothing is switched
- *   on
+ *   saves, other players and things without an entity; %NULL while no thing takes part
  *
  * Since: 0.36
  */

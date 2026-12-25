@@ -1901,6 +1901,8 @@ main (int   argc,
 {
 	g_test_init (&argc, &argv, NULL);
 
+	/* a store takes what is switched on */
+	g_assert_true (lrg_substance_parts_set_text (lrg_substance_parts_get_default (), "soaking, decay, heat, breaking", NULL));
 	g_test_add_func ("/condition/kinds", test_kinds);
 	g_test_add_func ("/condition/history", test_history);
 	g_test_add_func ("/condition/surface", test_surface);

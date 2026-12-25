@@ -13,6 +13,7 @@
 
 #include "lrg-condition-private.h"
 #include "lrg-condition-store.h"
+#include "lrg-substance-parts.h"
 
 #define MAGIC       "LRGC"
 #define VERSION     2
@@ -65,7 +66,9 @@ typedef struct
 typedef struct
 {
 	LrgConditionTraits    traits;
-	LrgConditionSettings *settings;   /* NULL: those of the store */
+	LrgConditionSettings *own;        /* NULL: those of the store */
+	LrgConditionSettings *settings;   /* as the parts have them; NULL: nothing is on */
+	gboolean              general;    /* it is as the game as a whole has it */
 } Nature;
 
 /* How a thing is held: rows of heights, as lrg_condition_set_pose() makes them. */
@@ -97,7 +100,8 @@ struct _LrgConditionStore
 	GPtrArray         *places;       /* LrgConditionHistory */
 	GArray            *natures;      /* Nature, each once */
 	GHashTable        *poses;        /* id: Pose, of those that are not as they were made */
-	LrgConditionSettings *settings;  /* NULL: all of it, as in life */
+	LrgConditionSettings *settings;  /* NULL: the usual ones */
+	guint              generation;   /* of the parts, when they were asked last */
 	GArray            *eyes;         /* gfloat, those of the last update */
 	GQueue             news;         /* News */
 	guint64            serial;
@@ -131,6 +135,7 @@ news_free (gpointer data)
 static void
 nature_clear (gpointer data)
 {
+	g_clear_object (&((Nature *) data)->own);
 	g_clear_object (&((Nature *) data)->settings);
 }
 
@@ -240,33 +245,54 @@ spots_of (const LrgConditionStore *self)
 	return self->spots_most >= 0.0 ? self->spots_most : numbers_of (self)->budget_spots;
 }
 
-/* What is remembered of a thing, and how. */
+/* What is remembered of a thing, and how; NULL when nothing is. */
 static LrgConditionSettings *
 settings_of (const LrgConditionStore *self,
              const Thing             *thing)
 {
-	LrgConditionSettings *own = g_array_index (self->natures, Nature, thing->traits).settings;
+	return g_array_index (self->natures, Nature, thing->traits).settings;
+}
 
-	return own != NULL ? own : self->settings;
+/* Asks again what is on, for things that go by what the game as a whole says; whoever
+ * added one for an object of its own adds it again. */
+static void
+ask_parts (LrgConditionStore *self,
+           gboolean           all)
+{
+	guint i;
+
+	if (!all && self->generation == lrg_substance_parts_get_generation ())
+		return;
+	self->generation = lrg_substance_parts_get_generation ();
+	for (i = 0; i < self->natures->len; i++)
+	{
+		Nature                          *nature = &g_array_index (self->natures, Nature, i);
+		g_autoptr(LrgConditionSettings)  now = NULL;
+
+		if (!nature->general)
+			continue;
+		now = _lrg_condition_settings_for (nature->own != NULL ? nature->own : self->settings, NULL);
+		if (!_lrg_condition_settings_equal (now, nature->settings))
+			g_set_object (&nature->settings, now);
+	}
+	for (i = 0; i < self->things->len; i++)
+	{
+		const Thing *thing = &g_array_index (self->things, Thing, i);
+
+		if (thing->awake != NULL && settings_of (self, thing) != NULL)
+			lrg_condition_set_settings (thing->awake->condition, settings_of (self, thing));
+	}
 }
 
 void
 lrg_condition_store_set_settings (LrgConditionStore    *self,
                                   LrgConditionSettings *settings)
 {
-	guint i;
-
 	g_return_if_fail (LRG_IS_CONDITION_STORE (self));
 	g_return_if_fail (settings == NULL || LRG_IS_CONDITION_SETTINGS (settings));
 
 	g_set_object (&self->settings, settings);
-	for (i = 0; i < self->things->len; i++)
-	{
-		const Thing *thing = &g_array_index (self->things, Thing, i);
-
-		if (thing->awake != NULL)
-			lrg_condition_set_settings (thing->awake->condition, settings_of (self, thing));
-	}
+	ask_parts (self, TRUE);
 }
 
 LrgConditionSettings *
@@ -383,6 +409,8 @@ thing_advance (LrgConditionStore *self,
                const Thing       *thing,
                LrgCondition      *condition)
 {
+	if (settings_of (self, thing) == NULL)
+		return;
 	lrg_condition_advance (condition, &g_array_index (self->natures, Nature, thing->traits).traits,
 	                       history_of (self, thing), thing->shelter, self->now, NULL);
 	self->spots += _lrg_condition_take_work (condition);
@@ -656,7 +684,9 @@ lrg_condition_store_set_weather (LrgConditionStore         *self,
 static guint
 nature_number (LrgConditionStore        *self,
                const LrgConditionTraits *traits,
-               LrgConditionSettings     *settings)
+               LrgConditionSettings     *own,
+               LrgConditionSettings     *settings,
+               gboolean                  general)
 {
 	Nature nature;
 	guint  i;
@@ -665,13 +695,16 @@ nature_number (LrgConditionStore        *self,
 	{
 		const Nature *known = &g_array_index (self->natures, Nature, i);
 
-		if (known->settings == settings && memcmp (&known->traits, traits, sizeof *traits) == 0)
+		if (known->own == own && known->general == general && _lrg_condition_settings_equal (known->settings, settings)
+		    && memcmp (&known->traits, traits, sizeof *traits) == 0)
 			return i;
 	}
 	if (self->natures->len > G_MAXUINT16)
 		return 0;
 	nature.traits = *traits;
-	nature.settings = settings != NULL ? g_object_ref (settings) : NULL;
+	nature.own = own != NULL ? g_object_ref (own) : NULL;
+	nature.settings = g_object_ref (settings);
+	nature.general = general;
 	g_array_append_val (self->natures, nature);
 	return self->natures->len - 1;
 }
@@ -681,6 +714,7 @@ lrg_condition_store_add (LrgConditionStore       *self,
                          guint32                  id,
                          const LrgConditionThing *given)
 {
+	g_autoptr(LrgConditionSettings) settings = NULL;
 	Thing   *thing;
 	guint    nature;
 	gboolean moved = FALSE;
@@ -690,12 +724,19 @@ lrg_condition_store_add (LrgConditionStore       *self,
 	g_return_if_fail (given != NULL);
 	g_return_if_fail (given->surface == NULL || LRG_IS_CONDITION_SURFACE (given->surface));
 	g_return_if_fail (given->settings == NULL || LRG_IS_CONDITION_SETTINGS (given->settings));
+	g_return_if_fail (given->owner == NULL || G_IS_OBJECT (given->owner));
 
 	thing = thing_of (self, id);
-	/* what nobody switched on takes nothing */
-	if (thing == NULL && !_lrg_condition_settings_on (given->settings != NULL ? given->settings : self->settings))
+	/* what nobody switched on takes nothing; what was remembered stays, for when it is on
+	 * again */
+	settings = _lrg_condition_settings_for (given->settings != NULL ? given->settings : self->settings, given->owner);
+	if (settings == NULL)
+	{
+		if (thing != NULL)
+			lrg_condition_store_remove (self, id, FALSE);
 		return;
-	nature = nature_number (self, &given->traits, given->settings);
+	}
+	nature = nature_number (self, &given->traits, given->settings, settings, given->owner == NULL);
 	if (thing == NULL)
 	{
 		Thing none = { 0 };
@@ -1051,6 +1092,12 @@ update_awake (LrgConditionStore *self,
 	guint         want = MIN (MAX (sees, 1), most);
 	Memo         *memo;
 
+	if (settings_of (self, thing) == NULL)
+	{
+		/* switched off since */
+		thing_sleep (self, thing);
+		return;
+	}
 	/* one step of hysteresis, so that who walks to and fro changes nothing */
 	if (want < has && want * 4 >= has && has < most && want > 1)
 		want = has;
@@ -1124,7 +1171,7 @@ let_go (LrgConditionStore *self)
 		self->check = (self->check + 1) % self->things->len;
 		thing = &g_array_index (self->things, Thing, self->check);
 		memo = memo_of (self, thing->id);
-		if (memo == NULL || memo->keep != 0 || (thing->awake != NULL && thing->awake->touched))
+		if (memo == NULL || memo->keep != 0 || settings_of (self, thing) == NULL || (thing->awake != NULL && thing->awake->touched))
 			continue;
 		condition = memo_read (self, memo, NULL, thing->area);
 		if (condition != NULL && self->now - lrg_condition_get_time (condition) < CHECK_AGE)
@@ -1168,6 +1215,7 @@ lrg_condition_store_update (LrgConditionStore *self,
 	g_return_if_fail (LRG_IS_CONDITION_STORE (self));
 	g_return_if_fail (eyes != NULL || n_floats == 0);
 
+	ask_parts (self, FALSE);
 	numbers = numbers_of (self);
 	most = spots_of (self);
 
@@ -1199,7 +1247,7 @@ lrg_condition_store_update (LrgConditionStore *self,
 
 			self->sweep = (self->sweep + 1) % self->things->len;
 			thing = &g_array_index (self->things, Thing, self->sweep);
-			if (thing->awake != NULL || !thing->remembered)
+			if (thing->awake != NULL || !thing->remembered || settings_of (self, thing) == NULL)
 				continue;
 			sees = detail_seen (thing, eyes, n_eyes, numbers_of (self), self->blur);
 			if (sees > 0)
@@ -1223,8 +1271,9 @@ lrg_condition_store_look (LrgConditionStore *self,
 
 	g_return_val_if_fail (LRG_IS_CONDITION_STORE (self), NULL);
 
+	ask_parts (self, FALSE);
 	thing = thing_of (self, id);
-	if (thing == NULL || !_lrg_condition_settings_on (settings_of (self, thing)))
+	if (thing == NULL || settings_of (self, thing) == NULL)
 		return NULL;
 	if (thing->awake == NULL)
 		thing_wake (self, thing, 1);
@@ -1260,7 +1309,7 @@ thing_to_change (LrgConditionStore *self,
 	guint        fine;
 	guint        sees = 0;
 
-	if (thing == NULL || !_lrg_condition_settings_on (settings_of (self, thing)))
+	if (thing == NULL || settings_of (self, thing) == NULL)
 		return NULL;
 	memo = memo_of (self, id);
 	/* who stands before it sees where it lands */
@@ -1303,13 +1352,15 @@ is_on (LrgConditionStore *self,
        gint               channel,
        gint               layer)
 {
-	const Thing          *thing = thing_of (self, id);
+	const Thing          *thing;
 	LrgConditionSettings *settings;
 
+	ask_parts (self, FALSE);
+	thing = thing_of (self, id);
 	if (thing == NULL)
 		return FALSE;
 	settings = settings_of (self, thing);
-	return (channel < 0 || _lrg_condition_settings_channel (settings, self->kinds, (guint) channel))
+	return settings != NULL && (channel < 0 || _lrg_condition_settings_channel (settings, self->kinds, (guint) channel))
 	       && (layer < 0 || _lrg_condition_settings_layer (settings, self->kinds, (guint) layer));
 }
 
@@ -1683,6 +1734,9 @@ write_plain (LrgConditionStore *self,
 		const guint32 id = GPOINTER_TO_UINT (key);
 		const Thing  *thing = thing_of (self, id);
 
+		/* what is off is not saved */
+		if (thing != NULL && settings_of (self, thing) == NULL)
+			continue;
 		if (eye == NULL || (thing != NULL && is_near (thing->position, eye, radius)))
 			g_array_append_val (ids, id);
 	}

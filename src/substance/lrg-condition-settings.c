@@ -13,11 +13,12 @@
 
 #include "lrg-condition-private.h"
 #include "lrg-condition-settings.h"
+#include "lrg-substance-parts.h"
 
 struct _LrgConditionSettings
 {
 	GObject             parent_instance;
-	gboolean            enabled;
+	guint               parts;       /* LrgConditionPart: those that are on; all of them for a set of one's own */
 	GPtrArray          *kinds;       /* gchar, in the order of the alphabet */
 	LrgConditionNumbers numbers;
 	/* which channels and layers of the kinds asked last are on */
@@ -31,7 +32,6 @@ G_DEFINE_FINAL_TYPE (LrgConditionSettings, lrg_condition_settings, G_TYPE_OBJECT
 enum
 {
 	PROP_0,
-	PROP_ENABLED,
 	PROP_KINDS,
 	PROP_NUMBERS
 };
@@ -148,10 +148,22 @@ set_kinds_text (LrgConditionSettings *self,
 
 	g_ptr_array_set_size (self->kinds, 0);
 	for (i = 0; names[i] != NULL; i++)
-		if (*names[i] != '\0' && !has_name (self, names[i]))
+		if (*names[i] != '\0' && strcmp (names[i], "none") != 0 && !has_name (self, names[i]))
 			g_ptr_array_add (self->kinds, g_strdup (names[i]));
 	g_ptr_array_sort (self->kinds, by_name);
 	self->stamp = 0;
+}
+
+/* "all, -mud" is all but mud. */
+static void
+drop_name (LrgConditionSettings *self,
+           const gchar          *name)
+{
+	guint i;
+
+	for (i = self->kinds->len; i > 0; i--)
+		if (strcmp (self->kinds->pdata[i - 1], name) == 0)
+			g_ptr_array_remove_index (self->kinds, i - 1);
 }
 
 void
@@ -159,24 +171,19 @@ lrg_condition_settings_set_kind (LrgConditionSettings *self,
                                  const gchar          *name,
                                  gboolean              on)
 {
-	guint i;
+	g_autofree gchar *not_it = NULL;
 
 	g_return_if_fail (LRG_IS_CONDITION_SETTINGS (self));
-	g_return_if_fail (name != NULL && *name != '\0');
+	g_return_if_fail (name != NULL && *name != '\0' && *name != '-');
 
-	if (has_name (self, name) == (on != FALSE))
-		return;
+	not_it = g_strconcat ("-", name, NULL);
+	drop_name (self, name);
+	drop_name (self, not_it);
 	if (on)
-	{
 		g_ptr_array_add (self->kinds, g_strdup (name));
-		g_ptr_array_sort (self->kinds, by_name);
-	}
-	else
-	{
-		for (i = 0; i < self->kinds->len; i++)
-			if (strcmp (self->kinds->pdata[i], name) == 0)
-				g_ptr_array_remove_index (self->kinds, i--);
-	}
+	else if (has_name (self, "all"))
+		g_ptr_array_add (self->kinds, g_steal_pointer (&not_it));
+	g_ptr_array_sort (self->kinds, by_name);
 	self->stamp = 0;
 	g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_KINDS]);
 }
@@ -185,18 +192,110 @@ gboolean
 lrg_condition_settings_has_kind (LrgConditionSettings *self,
                                  const gchar          *name)
 {
+	g_autofree gchar *not_it = NULL;
+
 	g_return_val_if_fail (LRG_IS_CONDITION_SETTINGS (self), FALSE);
 	g_return_val_if_fail (name != NULL, FALSE);
 
-	if (!self->enabled)
-		return FALSE;
 	/* what lies on a thing is the same water */
 	if (strcmp (name, LRG_CONDITION_FILM) == 0)
 		name = LRG_CONDITION_WATER;
 	/* and what rust leaves below is rust */
-	if (strcmp (name, "rust-stain") == 0 && !has_name (self, name))
+	if (strcmp (name, "rust-stain") == 0)
 		name = LRG_CONDITION_RUST;
-	return has_name (self, "all") || has_name (self, name);
+	not_it = g_strconcat ("-", name, NULL);
+	return !has_name (self, not_it) && (has_name (self, "all") || has_name (self, name));
+}
+
+/* Which parts have to do with a channel: any one of them is enough. */
+static guint
+parts_of_channel (const LrgConditionChannel *def)
+{
+	static const struct
+	{
+		const gchar *name;
+		guint        parts;
+	} known[] = {
+		{ LRG_CONDITION_TEMPERATURE, LRG_CONDITION_PART_HEAT }, { LRG_CONDITION_CHAR, LRG_CONDITION_PART_HEAT },
+		{ LRG_CONDITION_WEAR, LRG_CONDITION_PART_DECAY }, { LRG_CONDITION_ROT, LRG_CONDITION_PART_DECAY },
+		{ LRG_CONDITION_DENT, LRG_CONDITION_PART_BREAKING }, { LRG_CONDITION_CRACK, LRG_CONDITION_PART_BREAKING }
+	};
+	guint i;
+
+	if (def->law == LRG_CONDITION_LAW_SOAK || def->law == LRG_CONDITION_LAW_FILM)
+		return LRG_CONDITION_PART_SOAKING;
+	if (def->law == LRG_CONDITION_LAW_CORRODE)
+		return LRG_CONDITION_PART_DECAY;
+	for (i = 0; i < G_N_ELEMENTS (known); i++)
+		if (strcmp (known[i].name, def->name) == 0)
+			return known[i].parts;
+	/* a game's own comes with whatever is on */
+	return LRG_CONDITION_PART_ALL;
+}
+
+static guint
+parts_of_layer (const LrgConditionLayerKind *def)
+{
+	if (strcmp (def->name, "rust-stain") == 0)
+		return LRG_CONDITION_PART_DECAY;
+	/* paint keeps rust off, also where nothing gets wet */
+	return LRG_CONDITION_PART_SOAKING | (def->seal > 0.0 ? LRG_CONDITION_PART_DECAY : 0);
+}
+
+LrgConditionSettings *
+_lrg_condition_settings_for (LrgConditionSettings *self,
+                             GObject              *thing)
+{
+	static const struct
+	{
+		const gchar *name;
+		guint        part;
+	} parts[] = {
+		{ "soaking", LRG_CONDITION_PART_SOAKING }, { "decay", LRG_CONDITION_PART_DECAY },
+		{ "heat", LRG_CONDITION_PART_HEAT }, { "breaking", LRG_CONDITION_PART_BREAKING }
+	};
+	LrgConditionSettings *mine;
+	guint                 on = 0;
+	guint                 i;
+
+	for (i = 0; i < G_N_ELEMENTS (parts); i++)
+		if (lrg_substance_part_is_on (thing, parts[i].name))
+			on |= parts[i].part;
+	if (on == 0 || (self != NULL && self->kinds->len == 0))
+		return NULL;
+	mine = self != NULL ? lrg_condition_settings_copy (self) : lrg_condition_settings_new ();
+	mine->parts = on;
+	if ((on & LRG_CONDITION_PART_SOAKING) != 0)
+	{
+		const gdouble fast = CLAMP (lrg_substance_part_get_factor (thing, "soaking"), 0.0, 1e6);
+
+		/* the time goes so much faster for water: S t^1/2 */
+		mine->numbers.drying_speed *= fast;
+		mine->numbers.wicking_speed *= fast;
+		mine->numbers.soaking_speed *= sqrt (fast);
+	}
+	if ((on & LRG_CONDITION_PART_DECAY) != 0)
+		mine->numbers.rust_speed *= CLAMP (lrg_substance_part_get_factor (thing, "decay"), 0.0, 1e6);
+	if ((on & LRG_CONDITION_PART_HEAT) != 0)
+		mine->numbers.warming_speed *= CLAMP (lrg_substance_part_get_factor (thing, "heat"), 0.0, 1e6);
+	return mine;
+}
+
+gboolean
+_lrg_condition_settings_equal (LrgConditionSettings *a,
+                               LrgConditionSettings *b)
+{
+	guint i;
+
+	if (a == b)
+		return TRUE;
+	if (a == NULL || b == NULL || a->parts != b->parts || a->kinds->len != b->kinds->len
+	    || memcmp (&a->numbers, &b->numbers, sizeof a->numbers) != 0)
+		return FALSE;
+	for (i = 0; i < a->kinds->len; i++)
+		if (strcmp (a->kinds->pdata[i], b->kinds->pdata[i]) != 0)
+			return FALSE;
+	return TRUE;
 }
 
 static void
@@ -210,9 +309,11 @@ look_up (LrgConditionSettings *self,
 		return;
 	self->stamp = stamp;
 	for (i = 0; i < _lrg_condition_kinds_n_channels (kinds); i++)
-		self->channels[i] = (guint8) lrg_condition_settings_has_kind (self, lrg_condition_kinds_get_channel (kinds, i)->name);
+		self->channels[i] = (guint8) ((parts_of_channel (lrg_condition_kinds_get_channel (kinds, i)) & self->parts) != 0
+		                              && lrg_condition_settings_has_kind (self, lrg_condition_kinds_get_channel (kinds, i)->name));
 	for (i = 0; i < _lrg_condition_kinds_n_layers (kinds); i++)
-		self->layers[i] = (guint8) lrg_condition_settings_has_kind (self, lrg_condition_kinds_get_layer (kinds, i)->name);
+		self->layers[i] = (guint8) ((parts_of_layer (lrg_condition_kinds_get_layer (kinds, i)) & self->parts) != 0
+		                            && lrg_condition_settings_has_kind (self, lrg_condition_kinds_get_layer (kinds, i)->name));
 }
 
 gboolean
@@ -237,12 +338,6 @@ _lrg_condition_settings_layer (LrgConditionSettings *self,
 	return self->layers[layer] != 0;
 }
 
-gboolean
-_lrg_condition_settings_on (LrgConditionSettings *self)
-{
-	return self == NULL || (self->enabled && self->kinds->len > 0);
-}
-
 /* ==========================================================================
  * The object
  * ========================================================================== */
@@ -255,9 +350,7 @@ lrg_condition_settings_get_property (GObject    *object,
 {
 	LrgConditionSettings *self = LRG_CONDITION_SETTINGS (object);
 
-	if (prop_id == PROP_ENABLED)
-		g_value_set_boolean (value, self->enabled);
-	else if (prop_id == PROP_KINDS)
+	if (prop_id == PROP_KINDS)
 		g_value_take_string (value, kinds_text (self));
 	else if (prop_id >= PROP_NUMBERS && prop_id < G_N_ELEMENTS (properties))
 		g_value_set_double (value, *number_at (&self->numbers, prop_id - PROP_NUMBERS));
@@ -273,12 +366,7 @@ lrg_condition_settings_set_property (GObject      *object,
 {
 	LrgConditionSettings *self = LRG_CONDITION_SETTINGS (object);
 
-	if (prop_id == PROP_ENABLED)
-	{
-		self->enabled = g_value_get_boolean (value);
-		self->stamp = 0;
-	}
-	else if (prop_id == PROP_KINDS)
+	if (prop_id == PROP_KINDS)
 	{
 		set_kinds_text (self, g_value_get_string (value));
 	}
@@ -311,23 +399,14 @@ lrg_condition_settings_class_init (LrgConditionSettingsClass *klass)
 	object_class->set_property = lrg_condition_settings_set_property;
 
 	/**
-	 * LrgConditionSettings:enabled:
-	 *
-	 * Whether anything at all is remembered.
-	 *
-	 * Since: 0.36
-	 */
-	properties[PROP_ENABLED] = g_param_spec_boolean ("enabled", NULL, "Whether anything is remembered", FALSE, flags);
-
-	/**
 	 * LrgConditionSettings:kinds:
 	 *
-	 * What is remembered: names of channels, liquids and layers with commas between,
-	 * or "all".
+	 * Which of the kinds that the parts switch on are remembered: names of channels,
+	 * liquids and layers with commas between; "all, -mud" for all but one; "none".
 	 *
 	 * Since: 0.36
 	 */
-	properties[PROP_KINDS] = g_param_spec_string ("kinds", NULL, "What is remembered", "", flags);
+	properties[PROP_KINDS] = g_param_spec_string ("kinds", NULL, "Which kinds are remembered", "all", flags);
 	for (i = 0; i < G_N_ELEMENTS (table); i++)
 		properties[PROP_NUMBERS + i] = g_param_spec_double (table[i].name, NULL, table[i].blurb, table[i].least, table[i].most, table[i].usual, flags);
 	g_object_class_install_properties (object_class, G_N_ELEMENTS (properties), properties);
@@ -337,6 +416,8 @@ static void
 lrg_condition_settings_init (LrgConditionSettings *self)
 {
 	self->kinds = g_ptr_array_new_with_free_func (g_free);
+	g_ptr_array_add (self->kinds, g_strdup ("all"));
+	self->parts = LRG_CONDITION_PART_ALL;
 	self->numbers = *_lrg_condition_numbers (NULL);
 }
 
@@ -352,7 +433,7 @@ take_over (LrgConditionSettings *self,
 {
 	guint i;
 
-	self->enabled = from->enabled;
+	self->parts = from->parts;
 	self->numbers = from->numbers;
 	g_ptr_array_set_size (self->kinds, 0);
 	for (i = 0; i < from->kinds->len; i++)
@@ -402,12 +483,6 @@ apply_node (LrgConditionSettings  *self,
 		const gchar *text = yaml_node_get_node_type (value) == YAML_NODE_SCALAR ? yaml_node_get_scalar (value) : NULL;
 		guint        i;
 
-		if (strcmp (name, "enabled") == 0 && text != NULL
-		    && (g_ascii_strcasecmp (text, "true") == 0 || g_ascii_strcasecmp (text, "false") == 0))
-		{
-			next->enabled = g_ascii_strcasecmp (text, "true") == 0;
-			continue;
-		}
 		if (strcmp (name, "kinds") == 0 && text != NULL)
 		{
 			set_kinds_text (next, text);
@@ -507,7 +582,7 @@ lrg_condition_settings_to_data (LrgConditionSettings *self)
 
 	text = g_string_new (NULL);
 	names = kinds_text (self);
-	g_string_append_printf (text, "enabled: %s\nkinds: [%s]\n", self->enabled ? "true" : "false", names);
+	g_string_append_printf (text, "kinds: [%s]\n", names);
 	for (i = 0; i < G_N_ELEMENTS (table); i++)
 		if (*number_at (&self->numbers, i) != table[i].usual)
 		{

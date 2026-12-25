@@ -33,8 +33,9 @@ typedef struct _LrgConditionThing LrgConditionThing;
  * @shelter: share of the rain that is kept off it, 0 .. 1
  * @position: (array fixed-size=3): in the world, m
  * @born: since when it is there, s: it was new then
- * @settings: (nullable): its own, when it is remembered another way than the rest: it can
- *   be switched on where the store is off, and the other way round
+ * @settings: (nullable): its own numbers and kinds, when they are not those of the store
+ * @owner: (nullable): what the parts are asked for: its #LrgEntity3D, or the
+ *   #LrgWorld3D it is in; %NULL for what the game as a whole says
  *
  * What a level tells of a thing.  It is not saved: the level knows it.
  *
@@ -50,6 +51,7 @@ struct _LrgConditionThing
 	gfloat               position[3];
 	gdouble              born;
 	LrgConditionSettings *settings;
+	GObject              *owner;
 };
 
 typedef struct _LrgConditionStats LrgConditionStats;
@@ -120,12 +122,13 @@ LrgConditionKinds * lrg_condition_store_get_kinds (LrgConditionStore *self);
 /**
  * lrg_condition_store_set_settings:
  * @self: an #LrgConditionStore
- * @settings: (nullable): what is remembered and how, for example those of the project
+ * @settings: (nullable): numbers and kinds, for example those of the project; %NULL
+ *   for the usual ones
  *
- * While @settings are off, lrg_condition_store_add() takes only things that have
- * settings of their own and are switched on by them.  Without any, a store remembers
- * all kinds of every thing it is given: who makes a store and adds a thing has asked
- * for it.  Set them before things are added; what is switched off later stays as it is.
+ * How things are remembered.  Whether they are is for #LrgSubstanceParts to say:
+ * lrg_condition_store_add() takes a thing only when "soaking", "decay", "heat" or
+ * "breaking" is on for it, and of what happens to it only what belongs to those that
+ * are.
  *
  * Since: 0.36
  */
@@ -208,6 +211,10 @@ void lrg_condition_store_set_weather (LrgConditionStore         *self,
  * Tells of a thing, when its part of the level is loaded.  If something is remembered
  * of it, it has that again.  A thing that is there already is changed: moved, or put
  * into another place.
+ *
+ * A thing for which no part is on is not taken, and one that is there goes; add it
+ * again when that has changed.  Things without an owner notice by themselves when the
+ * game switches something on or off.
  *
  * Since: 0.36
  */

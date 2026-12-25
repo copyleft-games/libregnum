@@ -460,8 +460,7 @@ cloth_new (Shape            *shape,
 		/* a film of blood runs as much slower than water as it is thicker */
 		g_autoptr(LrgConditionSettings) slow = lrg_condition_settings_new ();
 
-		g_object_set (slow, "enabled", TRUE, "running-speed", 1.0 / 5.8, "fastest-run", 0.12, NULL);
-		lrg_condition_settings_set_kind (slow, "all", TRUE);
+		g_object_set (slow, "running-speed", 1.0 / 5.8, "fastest-run", 0.12, NULL);
 		lrg_condition_set_settings (self->condition, slow);
 	}
 	read_layers (self, layers);

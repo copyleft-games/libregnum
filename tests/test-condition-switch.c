@@ -4,8 +4,9 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * That things remember what they have been through only where somebody switched it on,
- * kind by kind, for a project, a level or one thing; that the numbers can be set; and
+ * That things remember what they have been through only where the parts "soaking" and
+ * "decay" are on, for a game, a level or one thing, and kind by kind; that the numbers
+ * can be set; and
  * what the store does with things that move, saves in the middle of something, saves
  * that are broken, budgets that are too small and many things met at once.
  */
@@ -20,6 +21,13 @@
 #define FILM  8
 
 static const gfloat somewhere[3] = { 0.4f, -0.4f, 0.0f };
+
+/* What the game as a whole says of the parts. */
+static void
+say (const gchar *text)
+{
+	g_assert_true (lrg_substance_parts_set_text (lrg_substance_parts_get_default (), text, NULL));
+}
 
 static gdouble
 total (const LrgCondition *thing,
@@ -55,30 +63,26 @@ test_settings (void)
 	g_autoptr(GError)               error = NULL;
 	g_autofree gchar               *kinds = NULL;
 	g_autofree gchar               *text = NULL;
-	gboolean                        enabled = TRUE;
 	gdouble                         speed = 0.0;
 	static const gchar *const       wrong[] = {
-		"rust-speed: fast", "rust-speed: -1", "rust-sped: 2", "[1, 2]", "enabled: perhaps", "rust-speed: [1]", "drip-time: nan", NULL
+		"rust-speed: fast", "rust-speed: -1", "rust-sped: 2", "[1, 2]", "enabled: true", "rust-speed: [1]", "drip-time: nan", NULL
 	};
 	guint                           n;
 	guint                           i;
 	g_autofree GParamSpec         **all = g_object_class_list_properties (G_OBJECT_GET_CLASS (settings), &n);
 
-	/* nothing is on, and each number is as in life */
-	g_object_get (settings, "enabled", &enabled, "kinds", &kinds, "rust-speed", &speed, NULL);
-	g_assert_false (enabled);
-	g_assert_cmpstr (kinds, ==, "");
+	/* all kinds, and each number as in life */
+	g_object_get (settings, "kinds", &kinds, "rust-speed", &speed, NULL);
+	g_assert_cmpstr (kinds, ==, "all");
 	g_assert_cmpfloat (speed, ==, 1.0);
-	g_assert_false (lrg_condition_settings_has_kind (settings, "water"));
-
-	/* a kind is not enough, nor is the switch */
-	lrg_condition_settings_set_kind (settings, "water", TRUE);
-	g_assert_false (lrg_condition_settings_has_kind (settings, "water"));
-	g_object_set (settings, "enabled", TRUE, NULL);
 	g_assert_true (lrg_condition_settings_has_kind (settings, "water"));
-	g_assert_true (lrg_condition_settings_has_kind (settings, "film"));
-	g_assert_false (lrg_condition_settings_has_kind (settings, "rust"));
 	lrg_condition_settings_set_kind (settings, "water", FALSE);
+	g_assert_false (lrg_condition_settings_has_kind (settings, "water"));
+	g_assert_false (lrg_condition_settings_has_kind (settings, "film"));
+	g_assert_true (lrg_condition_settings_has_kind (settings, "rust"));
+	lrg_condition_settings_set_kind (settings, "water", TRUE);
+	g_assert_true (lrg_condition_settings_has_kind (settings, "film"));
+	g_object_set (settings, "kinds", "none", NULL);
 	g_assert_false (lrg_condition_settings_has_kind (settings, "water"));
 
 	/* files: what is named is set, the rest stays; nonsense changes nothing */
@@ -114,19 +118,15 @@ test_settings (void)
 		g_autofree gchar               *folder = g_dir_make_tmp ("lrg-condition-XXXXXX", NULL);
 		g_autofree gchar               *path = g_build_filename (folder, "project.ryaml", NULL);
 		g_autoptr(LrgConditionSettings) none = lrg_condition_settings_new_for_project (folder, &error);
-		g_autoptr(LrgConditionSettings) plain = NULL;
 		g_autoptr(LrgConditionSettings) some = NULL;
 
 		g_assert_nonnull (none);
-		g_assert_true (g_file_set_contents (path, "project: {name: x}\n", -1, NULL));
-		plain = lrg_condition_settings_new_for_project (folder, &error);
-		g_object_get (plain, "enabled", &enabled, NULL);
-		g_assert_false (enabled);
-		g_assert_true (g_file_set_contents (path, "project: {name: x}\ncondition: {enabled: true, kinds: water, drying-speed: 5}\n", -1, NULL));
+		g_assert_true (g_file_set_contents (path, "project: {name: x}\ncondition: {kinds: water, drying-speed: 5}\n", -1, NULL));
 		some = lrg_condition_settings_new_for_project (folder, &error);
 		g_assert_no_error (error);
 		g_assert_true (lrg_condition_settings_has_kind (some, "water"));
-		g_assert_true (g_file_set_contents (path, "project: {name: x}\ncondition: {enabled: 7}\n", -1, NULL));
+		g_assert_false (lrg_condition_settings_has_kind (some, "rust"));
+		g_assert_true (g_file_set_contents (path, "project: {name: x}\ncondition: {drying-speed: much}\n", -1, NULL));
 		g_assert_null (lrg_condition_settings_new_for_project (folder, &error));
 		g_assert_error (error, LRG_CONDITION_ERROR, LRG_CONDITION_ERROR_INVALID);
 		(void) g_unlink (path);
@@ -135,30 +135,32 @@ test_settings (void)
 }
 
 /* Off, a store takes nothing and keeps nothing; one thing can be on for itself, and
- * off where the rest is on. */
+ * off where the rest is on; switched off later, nothing more happens and nothing is
+ * saved. */
 static void
 test_off (void)
 {
-	g_autoptr(LrgConditionKinds)    kinds = lrg_condition_kinds_new ();
-	g_autoptr(LrgConditionSurface)  shape = lrg_condition_surface_new_grid (32, 32, 0.8, 0.8);
-	g_autoptr(LrgConditionSettings) off = lrg_condition_settings_new ();
-	g_autoptr(LrgConditionSettings) on = lrg_condition_settings_new ();
-	const gfloat                    eye[3] = { 0.0f, 0.0f, 1.0f };
-	guint                           way;
+	g_autoptr(LrgConditionKinds)   kinds = lrg_condition_kinds_new ();
+	g_autoptr(LrgConditionSurface) shape = lrg_condition_surface_new_grid (32, 32, 0.8, 0.8);
+	const gfloat                   eye[3] = { 0.0f, 0.0f, 1.0f };
+	guint                          way;
 
-	g_object_set (on, "enabled", TRUE, "kinds", "all", NULL);
 	for (way = 0; way < 3; way++)
 	{
 		g_autoptr(LrgConditionStore) store = lrg_condition_store_new (kinds, 0.0);
+		g_autoptr(GObject)           special = g_object_new (G_TYPE_OBJECT, NULL);
 		LrgConditionStats            stats;
 		guint64                      since = 0;
 		guint                        i;
 
-		lrg_condition_store_set_settings (store, way == 1 ? on : off);
+		say (way == 1 ? "soaking" : "weight");
+		if (way > 0)
+			lrg_substance_parts_set (lrg_substance_parts_ensure (special), "soaking", way == 1 ? LRG_SUBSTANCE_SWITCH_OFF : LRG_SUBSTANCE_SWITCH_ON);
 		for (i = 0; i < 100; i++)
 		{
-			const LrgConditionThing thing = thing_of (shape, "cotton", 4e-4, i == 7 && way > 0 ? (way == 1 ? off : on) : NULL);
+			LrgConditionThing thing = thing_of (shape, "cotton", 4e-4, NULL);
 
+			thing.owner = i == 7 ? special : NULL;
 			lrg_condition_store_add (store, i, &thing);
 		}
 		for (i = 0; i < 100; i++)
@@ -176,28 +178,53 @@ test_off (void)
 			g_assert_cmpuint (stats.thing_bytes + stats.awake_bytes + stats.memory_bytes, ==, 0);
 			g_assert_null (lrg_condition_store_write_news (store, eye, 100.0, &since));
 			g_assert_null (lrg_condition_store_look (store, 7));
+			continue;
 		}
-		else
+		g_assert_true ((lrg_condition_store_look (store, 7) != NULL) == (way == 2));
+		if (way == 1)
 		{
-			g_assert_true ((lrg_condition_store_look (store, 7) != NULL) == (way == 2));
+			g_autoptr(LrgConditionStore) other = lrg_condition_store_new (kinds, 0.0);
+			g_autoptr(GBytes)            save = NULL;
+
+			say ("");
+			lrg_condition_store_update (store, 5.0, eye, 3);
+			g_assert_null (lrg_condition_store_look (store, 3));
+			g_assert_cmpfloat (lrg_condition_store_happen (store, 3, FILM, somewhere, 0.1, 0.02), ==, 0.0);
+			save = lrg_condition_store_save (store);
+			g_assert_true (lrg_condition_store_load (other, save, NULL));
+			lrg_condition_store_get_stats (other, &stats);
+			g_assert_cmpuint (stats.remembered, ==, 0);
+			/* and on again it knows what was */
+			say ("soaking");
+			lrg_condition_store_update (store, 5.1, eye, 3);
+			g_assert_cmpuint (lrg_condition_get_n_layers (lrg_condition_store_look (store, 3)), ==, 1);
 		}
 	}
+	say ("");
 }
 
-/* Each kind alone: the others are neither added nor come by themselves. */
+/* Each part has its kinds and no others; and each kind of them can be alone. */
 static void
 test_each_alone (void)
 {
 	g_autoptr(LrgConditionKinds)    kinds = lrg_condition_kinds_new ();
 	g_autoptr(LrgConditionSurface)  shape = lrg_condition_surface_new_grid (32, 32, 0.8, 0.8);
 	const gint                      ethanol = lrg_condition_kinds_add_liquid (kinds, "ethanol", NULL);
-	static const gchar *const       names[] = {
-		"temperature", "water", "rust", "wear", "char", "rot", "dent", "crack", "film", "ethanol", "dust", "mud", "blood", "paint", "oil", "soot", "salt"
+	static const struct
+	{
+		const gchar *part;
+		const gchar *kinds;
+		const gchar *here;       /* channels and layers there may be then */
+		guint        layers;
+	} ways[] = {
+		{ "soaking", "all", " film ", 6 }, { "decay", "all", " rust wear rot ", 2 }, { "heat", "all", " temperature char ", 0 },
+		{ "breaking", "all", " dent crack ", 0 }, { "decay", "rust", " rust ", 0 }, { "decay", "wear", " wear ", 0 }, { "decay", "all, -rust", " wear rot ", 2 },
+		{ "soaking", "mud", " ", 1 }, { "soaking", "water", " film ", 0 }, { "soaking, decay", "rust, blood", " rust ", 1 }
 	};
 	guint                           k;
 
 	g_assert_cmpint (ethanol, ==, 9);
-	for (k = 0; k < G_N_ELEMENTS (names); k++)
+	for (k = 0; k < G_N_ELEMENTS (ways); k++)
 	{
 		g_autoptr(LrgConditionSettings) settings = lrg_condition_settings_new ();
 		g_autoptr(LrgConditionStore)    store = lrg_condition_store_new (kinds, 0.0);
@@ -206,36 +233,36 @@ test_each_alone (void)
 		const LrgCondition             *seen;
 		guint                           i;
 
-		g_object_set (settings, "enabled", TRUE, NULL);
-		lrg_condition_settings_set_kind (settings, strcmp (names[k], "film") == 0 ? "water" : names[k], TRUE);
+		say (ways[k].part);
+		g_object_set (settings, "kinds", ways[k].kinds, NULL);
 		lrg_condition_store_set_settings (store, settings);
 		lrg_condition_store_add (store, 1, &thing);
 		lrg_condition_weather_init (&weather);
 		weather.temperature = 280.0;
 		weather.humidity = 0.95;
-		weather.rain = 1e-3;
 		lrg_condition_store_set_weather (store, 0, &weather);
 		for (i = 0; i < 10; i++)
-			(void) lrg_condition_store_happen (store, 1, i, somewhere, 0.1, i == 0 ? 50.0 : i >= 5 && i <= 7 ? 0.5 : 1e-3);
+			(void) lrg_condition_store_happen (store, 1, i, somewhere, 0.1, i == 0 ? 50.0 : i >= 5 && i <= 7 ? 0.5 : 1e-2);
 		for (i = 0; i < 7; i++)
 			lrg_condition_store_add_layer (store, 1, i, somewhere, 0.1, 0.05, 0.0);
-		lrg_condition_store_update (store, 86400.0, NULL, 0);
+		lrg_condition_store_update (store, 100.0, NULL, 0);
 		seen = lrg_condition_store_look (store, 1);
 		for (i = 0; i < 10; i++)
 		{
-			const gboolean here = lrg_condition_settings_has_kind (settings, lrg_condition_kinds_get_channel (kinds, i)->name);
-			const gdouble  first = lrg_condition_kinds_get_channel (kinds, i)->initial;
+			const LrgConditionChannel *def = lrg_condition_kinds_get_channel (kinds, i);
+			const gchar               *last = strstr (ways[k].here, def->name);
 
-			/* steel takes no water in, and spirit is gone */
-			if (!here)
-				g_assert_cmpfloat (lrg_condition_get (seen, i), ==, first);
-			else if (i != WATER && (gint) i != ethanol)
-				g_assert_cmpfloat (fabs (lrg_condition_get (seen, i) - first), >, 0.0);
+			/* steel takes no water in; spirit is gone soon or runs off */
+			if ((gint) i == ethanol || i == WATER)
+				continue;
+			if (last != NULL)
+				g_assert_cmpfloat (fabs (lrg_condition_get (seen, i) - def->initial), >, 0.0);
+			else
+				g_assert_cmpfloat (lrg_condition_get (seen, i), ==, def->initial);
 		}
-		g_assert_cmpuint (lrg_condition_get_n_layers (seen), ==, k >= 10 && strcmp (names[k], "salt") != 0 && strcmp (names[k], "dust") != 0 && strcmp (names[k], "mud") != 0
-		                                                          && strcmp (names[k], "soot") != 0 ? 1 : lrg_condition_get_n_layers (seen));
-		g_assert_cmpuint (lrg_condition_get_n_layers (seen), <=, k >= 10 ? 1 : 0);
+		g_assert_cmpuint (lrg_condition_get_n_layers (seen), ==, ways[k].layers);
 	}
+	say ("");
 }
 
 /* The speeds do what they say. */
@@ -257,7 +284,7 @@ test_speeds (void)
 	lrg_condition_history_set (air, 0.0, &weather);
 	g_assert_true (lrg_condition_traits_init (&steel, NULL, (gpointer) "mild-steel", 5e-3));
 	g_assert_true (lrg_condition_traits_init (&cotton, NULL, (gpointer) "cotton", 4e-4));
-	g_object_set (fast, "enabled", TRUE, "kinds", "all", "rust-speed", 10.0, "drying-speed", 4.0, NULL);
+	g_object_set (fast, "rust-speed", 10.0, "drying-speed", 4.0, NULL);
 	for (k = 0; k < 2; k++)
 	{
 		g_autoptr(LrgCondition) beam = lrg_condition_new (kinds, 1.0, 0.0);
@@ -278,74 +305,102 @@ test_speeds (void)
 			left = lrg_condition_get (shirt, WATER);
 	}
 	g_assert_cmpfloat_with_epsilon (gone[1], gone[0], 1e-9);
+
+	/* the factor of a part is the same, and goes on top */
+	{
+		g_autoptr(LrgConditionStore)    store = lrg_condition_store_new (kinds, 0.0);
+		g_autoptr(LrgConditionSettings) twice = lrg_condition_settings_new ();
+		const LrgConditionThing         beam = thing_of (NULL, "mild-steel", 5e-3, NULL);
+
+		say ("decay: 5");
+		g_object_set (twice, "rust-speed", 2.0, NULL);
+		lrg_condition_store_set_settings (store, twice);
+		lrg_condition_store_set_weather (store, 0, &weather);
+		lrg_condition_store_add (store, 1, &beam);
+		lrg_condition_store_update (store, EXACT_YEAR, NULL, 0);
+		g_assert_cmpfloat_with_epsilon (lrg_condition_get (lrg_condition_store_look (store, 1), RUST), gone[0], 1e-9);
+		say ("");
+	}
 }
 
 /* ==========================================================================
  * In a level
  * ========================================================================== */
 
-/* A level without them, or with them and nothing on, makes no store; one kind for the
- * level, another for a thing; upside down water runs the other way. */
+/* Nothing on: no store, whatever components there are.  On for the level or for the
+ * thing: with or without the component that has the weather. */
 static void
 test_level (void)
 {
 	guint way;
 
-	for (way = 0; way < 5; way++)
+	for (way = 0; way < 6; way++)
 	{
 		g_autoptr(LrgWorld3D)                 world = lrg_world3d_new ();
 		g_autoptr(LrgEntity3D)                sky = lrg_entity3d_new ();
 		g_autoptr(LrgEntity3D)                entity = lrg_entity3d_new ();
 		g_autoptr(LrgConditionWorldComponent) level = lrg_condition_world_component_new ();
 		g_autoptr(LrgConditionComponent)      thing = lrg_condition_component_new ("cotton", 4e-4);
-		LrgConditionStore                    *store;
+		LrgSubstanceParts                    *parts;
 		guint                                 i;
 
 		lrg_entity3d_set_name (entity, "shirt");
-		g_object_set (level, "kinds", way == 1 || way == 3 ? "water" : way == 4 ? "all" : NULL, "speed", 60.0, "settings", way == 3 ? "drying-speed: 0" : NULL, NULL);
-		g_object_set (thing, "kinds", way == 2 ? "mud, water" : way == 4 ? "none" : NULL, NULL);
-		lrg_entity3d_add_component (sky, LRG_COMPONENT (level));
+		g_object_set (level, "speed", 60.0, "settings", way == 3 ? "drying-speed: 0" : NULL, NULL);
+		g_object_set (thing, "kinds", way == 4 ? "mud" : NULL, NULL);
+		if (way != 5)
+			lrg_entity3d_add_component (sky, LRG_COMPONENT (level));
 		lrg_entity3d_add_component (entity, LRG_COMPONENT (thing));
 		lrg_world3d_add_entity (world, sky);
 		lrg_world3d_add_entity (world, entity);
+		parts = lrg_substance_parts_ensure (way == 2 ? G_OBJECT (entity) : G_OBJECT (world));
+		if (way > 0)
+			lrg_substance_parts_set (parts, "soaking", LRG_SUBSTANCE_SWITCH_ON);
 		lrg_world3d_step (world, 1.0f / 60.0f);
-		store = lrg_condition_world_component_get_store (level);
 		if (way == 0)
 		{
-			g_assert_null (store);
+			g_assert_null (lrg_condition_world_component_get_store (level));
 			g_assert_null (lrg_condition_component_get_condition (thing));
 			g_assert_cmpfloat (lrg_condition_component_happen (thing, "film", NULL, 0.0, 0.1), ==, 0.0);
 			continue;
 		}
-		g_assert_nonnull (store);
+		if (way != 5)
+			g_assert_nonnull (lrg_condition_world_component_get_store (level));
+		g_assert_cmpuint (lrg_condition_component_get_id (thing), !=, 0);
+		g_assert_cmpfloat (lrg_condition_component_happen (thing, "wear", NULL, 0.0, 0.1), ==, 0.0);
 		if (way == 4)
 		{
-			g_assert_null (lrg_condition_component_get_condition (thing));
+			g_assert_cmpfloat (lrg_condition_component_happen (thing, "film", NULL, 0.0, 0.1), ==, 0.0);
+			g_assert_cmpfloat (lrg_condition_component_happen (thing, "mud", NULL, 0.0, 0.1), >, 0.0);
 			continue;
 		}
-		g_assert_cmpuint (lrg_condition_component_get_id (thing), !=, 0);
 		g_assert_cmpfloat_with_epsilon (lrg_condition_component_happen (thing, "film", NULL, 0.0, 0.1), 0.1, 1e-6);
-		g_assert_true ((lrg_condition_component_happen (thing, "mud", NULL, 0.0, 0.1) > 0.0) == (way == 2));
 		for (i = 0; i < 60; i++)
+		{
+			/* somebody says something of something else, all the time */
+			lrg_substance_parts_set_factor (lrg_substance_parts_get_default (), "weight", 1.0 + i);
 			lrg_world3d_step (world, 1.0f / 60.0f);
+		}
 		{
 			const LrgCondition *seen = lrg_condition_component_get_condition (thing);
 			const gdouble       left = total (seen, WATER) + total (seen, FILM);
 
-			/* a minute of the world in each second */
+			/* a minute of the world in each second, or a second */
 			if (way == 3)
 				g_assert_cmpfloat_with_epsilon (left, 0.1, 1e-4);
 			else
-				g_assert_cmpfloat (left, <, 0.0999);
+				g_assert_cmpfloat (left, <, way == 5 ? 0.09999 : 0.0999);
+			g_assert_cmpfloat (left, >, 0.09);
 		}
-		/* off for the level: nothing more happens */
-		g_object_set (level, "kinds", "none", "settings", NULL, NULL);
-		if (way != 2)
-			g_assert_cmpfloat (lrg_condition_component_happen (thing, "film", NULL, 0.0, 0.1), ==, 0.0);
-		lrg_component_set_enabled (LRG_COMPONENT (level), FALSE);
+		/* off: nothing is there, and nothing more happens; on again it is still wet */
+		lrg_substance_parts_set (parts, "soaking", LRG_SUBSTANCE_SWITCH_UNSAID);
 		lrg_world3d_step (world, 1.0f / 60.0f);
 		g_assert_null (lrg_condition_component_get_condition (thing));
+		g_assert_cmpfloat (lrg_condition_component_happen (thing, "film", NULL, 0.0, 0.1), ==, 0.0);
+		lrg_substance_parts_set (parts, "soaking", LRG_SUBSTANCE_SWITCH_ON);
+		lrg_world3d_step (world, 1.0f / 60.0f);
+		g_assert_cmpfloat (total (lrg_condition_component_get_condition (thing), WATER), >, 0.05);
 	}
+	say ("");
 }
 
 /* ==========================================================================
@@ -483,7 +538,7 @@ test_held (void)
 	guint                           id;
 	guint                           i;
 
-	g_object_set (settings, "enabled", TRUE, "kinds", "water", NULL);
+	g_object_set (settings, "kinds", "water", NULL);
 	same = lrg_condition_settings_copy (settings);
 	lrg_condition_store_set_settings (store, same);
 	g_assert_true (lrg_condition_store_get_settings (store) == same);
@@ -610,7 +665,7 @@ test_budgets (void)
 	guint                           fine = 0;
 	guint                           i;
 
-	g_object_set (settings, "enabled", TRUE, "kinds", "all", "budget-waking", 4096.0, NULL);
+	g_object_set (settings, "budget-waking", 4096.0, NULL);
 	lrg_condition_store_set_settings (store, settings);
 	for (i = 0; i < 60; i++)
 	{
@@ -644,12 +699,22 @@ test_budgets (void)
 
 	/* now next to no memory */
 	g_object_set (settings, "budget-bytes", 500.0, NULL);
+	lrg_condition_store_set_settings (store, settings);
 	for (i = 1; i < 200; i++)
 		lrg_condition_store_update (store, 120.0 + i, far_off, 3);
 	lrg_condition_store_get_stats (store, &stats);
 	g_assert_cmpuint (stats.memory_bytes, <=, 500 + 20 * stats.remembered);
 	for (i = 0; i < 60; i++)
 		g_assert_true (isfinite (lrg_condition_get_layer (lrg_condition_store_look (store, i), 0, -1, NULL, NULL)));
+}
+
+/* The store itself, with all that it can have. */
+static void
+with_all (gconstpointer data)
+{
+	say ("soaking, decay, heat, breaking");
+	((void (*) (void)) (gpointer) data) ();
+	say ("");
 }
 
 int
@@ -662,11 +727,11 @@ main (int   argc,
 	g_test_add_func ("/condition-switch/each-alone", test_each_alone);
 	g_test_add_func ("/condition-switch/speeds", test_speeds);
 	g_test_add_func ("/condition-switch/level", test_level);
-	g_test_add_func ("/condition-switch/moved", test_moved);
-	g_test_add_func ("/condition-switch/blows", test_blows);
-	g_test_add_func ("/condition-switch/save-in-the-middle", test_save_in_the_middle);
-	g_test_add_func ("/condition-switch/held", test_held);
-	g_test_add_func ("/condition-switch/saves", test_saves);
-	g_test_add_func ("/condition-switch/budgets", test_budgets);
+	g_test_add_data_func ("/condition-switch/moved", (gconstpointer) test_moved, with_all);
+	g_test_add_data_func ("/condition-switch/blows", (gconstpointer) test_blows, with_all);
+	g_test_add_data_func ("/condition-switch/save-in-the-middle", (gconstpointer) test_save_in_the_middle, with_all);
+	g_test_add_data_func ("/condition-switch/held", (gconstpointer) test_held, with_all);
+	g_test_add_data_func ("/condition-switch/saves", (gconstpointer) test_saves, with_all);
+	g_test_add_data_func ("/condition-switch/budgets", (gconstpointer) test_budgets, with_all);
 	return g_test_run ();
 }

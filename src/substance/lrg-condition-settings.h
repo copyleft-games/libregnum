@@ -4,8 +4,9 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * LrgConditionSettings: whether anything is remembered of things, what of it, how
- * finely, and how fast time works on it.  Off until somebody switches it on.
+ * LrgConditionSettings: how finely it is remembered what things have been through, in
+ * how much memory, and the constants of what time does to them.  Whether anything is
+ * remembered at all is for the parts to say (LrgSubstanceParts: "soaking" and "decay").
  */
 
 #pragma once
@@ -27,8 +28,9 @@ G_DECLARE_FINAL_TYPE (LrgConditionSettings, lrg_condition_settings, LRG, CONDITI
 /**
  * lrg_condition_settings_new:
  *
- * Everything off, and each number as it is in the real world.  Set
- * #LrgConditionSettings:enabled and #LrgConditionSettings:kinds to switch it on.
+ * All kinds, and each number as it is in the real world.  They switch nothing on:
+ * that is for lrg_substance_parts_set(), "soaking" for water, other liquids and
+ * layers, "decay" for rust, rot and wear.
  *
  * Returns: (transfer full): new #LrgConditionSettings
  *
@@ -42,8 +44,8 @@ LrgConditionSettings * lrg_condition_settings_new (void);
  * @directory: (type filename): the folder with the `project.ryaml`
  * @error: return location for a #GError
  *
- * Reads the root block `condition:` of a project.  Without a block, or without a
- * project, everything is off.
+ * Reads the root block `condition:` of a project: numbers and kinds.  Without a
+ * block, or without a project, they are as lrg_condition_settings_new() has them.
  *
  * Returns: (transfer full) (nullable): the settings, %NULL when the block makes no
  *   sense
@@ -106,8 +108,8 @@ gchar * lrg_condition_settings_to_data (LrgConditionSettings *self);
  * @name: a channel, a liquid or a layer: "water", "rust", "mud"
  * @on: whether it is remembered
  *
- * Switches one kind.  "water" stands for what is in a thing and for what lies on it
- * ("film").
+ * Leaves one kind out, or takes it in again, of those that the parts switch on.
+ * "water" stands for what is in a thing and for what lies on it ("film").
  *
  * Since: 0.36
  */
@@ -121,7 +123,7 @@ void lrg_condition_settings_set_kind (LrgConditionSettings *self,
  * @self: #LrgConditionSettings
  * @name: a channel, a liquid or a layer
  *
- * Returns: whether it is remembered: @self is enabled, and has it or "all"
+ * Returns: whether it is remembered where its part is on
  *
  * Since: 0.36
  */
