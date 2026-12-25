@@ -1,0 +1,13 @@
+type: material
+title: Oak, European, dry as in a room
+based-on: oak
+about: Lighter and softer than the white oak of America; what floors, doors and beams in Europe are made of.
+density: 675 kg/m3
+stiffness: { value: 10.6 GPa, temperature: { 20 C: 1, 100 C: 0.5, 300 C: 0 }, wetness: { 0: 1, 0.16: 0.70 } }
+tensile-strength: { value: 97.1 MPa, temperature: { 20 C: 1, 100 C: 0.65, 300 C: 0 }, wetness: { 0: 1, 0.16: 0.54 } }
+compressive-strength: { value: 46.3 MPa, temperature: { 20 C: 1, 100 C: 0.25, 300 C: 0 }, wetness: { 0: 1, 0.16: 0.48 } }
+hardness: { value: 49.8 MPa, wetness: { 0: 1, 0.16: 0.78 } }
+swelling: 0.13
+sources:
+  "wood-database.com/english-oak, Quercus robur; heat and wetness as white oak": density, stiffness, tensile-strength, compressive-strength, swelling
+  "wood-database.com/english-oak, Janka's force of 4980 N over the 1 cm2 of the ball": hardness

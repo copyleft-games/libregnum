@@ -288,6 +288,11 @@ test_panel (EditorAppFixture *f,
 		g_assert_cmpint (lrg_substance_parts_get (parts, "weight"), ==, LRG_SUBSTANCE_SWITCH_ON);
 		efx_frames (f, 2);
 		g_assert_cmpstr (lrg_text_input_get_text (line), ==, "weight: on, decay: 10");
+		/* what a load does, with settings of its own */
+		g_assert_true (lrg_editor_materials_panel_set_level_parts (materials, "breaking: { factor: 2, dust: 0 }", &error));
+		g_assert_no_error (error);
+		g_assert_cmpint (lrg_substance_parts_get (parts, "breaking"), ==, LRG_SUBSTANCE_SWITCH_ON);
+		lrg_editor_undo (editor);
 		g_assert_false (lrg_editor_materials_panel_set_level_parts (materials, "weight: heavy", &error));
 		g_assert_error (error, LRG_SUBSTANCE_ERROR, LRG_SUBSTANCE_ERROR_PARSE);
 		lrg_editor_undo (editor);

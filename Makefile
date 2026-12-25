@@ -685,6 +685,13 @@ PUBLIC_HEADERS := \
 	src/depth/lrg-hull-component.h \
 	src/depth/lrg-hull-mount-component.h \
 	src/depth/lrg-ship-component.h \
+	src/substance/lrg-failure-settings.h \
+	src/substance/lrg-failure.h \
+	src/substance/lrg-failure-level-component.h \
+	src/substance/lrg-failure-sheet.h \
+	src/substance/lrg-failure-component.h \
+	src/substance/lrg-failure-voxels.h \
+	src/substance/lrg-failure-net.h \
 	src/ocean/lrg-sea.h \
 	src/ocean/lrg-sea-patch.h \
 	src/ocean/lrg-surf.h \
@@ -696,7 +703,6 @@ PUBLIC_HEADERS := \
 	src/ocean/lrg-swimmer-component.h \
 	src/ocean/lrg-deck-water.h \
 	src/ocean/lrg-raft-component.h \
-	src/substance/lrg-substance-ask.h \
 	src/substance/lrg-layers.h \
 	src/substance/lrg-mass.h \
 	src/substance/lrg-weight.h \
@@ -1862,6 +1868,19 @@ SOURCES := \
 	src/depth/lrg-hull-shape.c \
 	src/depth/lrg-hull-look.c \
 	src/depth/lrg-hull-spray.c \
+	src/substance/lrg-failure-settings.c \
+	src/substance/lrg-failure-level-component.c \
+	src/substance/lrg-failure.c \
+	src/substance/lrg-failure-ways.c \
+	src/substance/lrg-failure-loads.c \
+	src/substance/lrg-failure-sheet-mesh.c \
+	src/substance/lrg-failure-sheet.c \
+	src/substance/lrg-failure-skin.c \
+	src/substance/lrg-failure-pieces.c \
+	src/substance/lrg-failure-component.c \
+	src/substance/lrg-failure-voxels.c \
+	src/substance/lrg-failure-net.c \
+	src/substance/lrg-failure-coupling.c \
 	src/ocean/lrg-sea.c \
 	src/ocean/lrg-sea-patch.c \
 	src/ocean/lrg-surf.c \

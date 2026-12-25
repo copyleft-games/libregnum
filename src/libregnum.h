@@ -710,6 +710,15 @@
 #include "depth/lrg-ship-component.h"
 #include "substance/lrg-substance-bridge.h"
 
+/* Substance: what things are made of, and what happens to them */
+#include "substance/lrg-failure-settings.h"
+#include "substance/lrg-failure.h"
+#include "substance/lrg-failure-sheet.h"
+#include "substance/lrg-failure-component.h"
+#include "substance/lrg-failure-voxels.h"
+#include "substance/lrg-failure-net.h"
+#include "substance/lrg-failure-level-component.h"
+
 /* Ocean: open water and people in it */
 #include "ocean/lrg-sea.h"
 #include "ocean/lrg-sea-patch.h"
@@ -722,7 +731,6 @@
 #include "ocean/lrg-swimmer-component.h"
 #include "ocean/lrg-deck-water.h"
 #include "ocean/lrg-raft-component.h"
-#include "substance/lrg-substance-ask.h"
 #include "substance/lrg-layers.h"
 #include "substance/lrg-mass.h"
 #include "substance/lrg-weight.h"

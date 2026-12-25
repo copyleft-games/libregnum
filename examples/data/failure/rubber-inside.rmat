@@ -1,0 +1,10 @@
+# rubber-inside.rmat - examples/one-bullet.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+version: 1
+name: rubber-inside
+base_color: [0.20, 0.20, 0.205, 1]
+metallic: 0
+roughness: 0.9

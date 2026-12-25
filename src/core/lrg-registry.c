@@ -83,6 +83,8 @@
 #include "../air/lrg-air-follow.h"
 #include "../air/lrg-air-smoke-component.h"
 #include "../air/lrg-air-pane-component.h"
+#include "../substance/lrg-failure-component.h"
+#include "../substance/lrg-failure-level-component.h"
 #include "../air/lrg-air-devices.h"
 #include "../liquid/lrg-liquid-component.h"
 #include "../liquid/lrg-liquid-renderer.h"
@@ -601,6 +603,8 @@ static const LrgRegistryBuiltin builtin_catalog[] = {
     { "air-follow3d",              lrg_air_follow_component_get_type },
     { "air-smoke3d",               lrg_air_smoke_component_get_type },
     { "air-pane3d",                lrg_air_pane_component_get_type },
+    { "failure-panel3d",           lrg_failure_component_get_type },
+    { "failure3d",                 lrg_failure_level_component_get_type },
     { "air-vent3d",                lrg_air_vent_component_get_type },
     { "air-tank3d",                lrg_air_tank_component_get_type },
     { "air-source3d",              lrg_air_source_component_get_type },
