@@ -1099,9 +1099,9 @@ shadow (const PtScene *s,
 				return FALSE;
 		}
 	}
-	if (s->smoke != NULL)
+	for (w = 0; w < s->n_smokes; w++)
 	{
-		gfloat left = _lrg_pt_smoke_left (s->smoke, ray->o, ray->d, t_max);
+		gfloat left = _lrg_pt_smoke_left (s->smokes[w], ray->o, ray->d, t_max);
 
 		for (k = 0; k < 3; k++)
 		{
@@ -3937,19 +3937,20 @@ smoke_lamps (Path         *p,
 	}
 }
 
-/* Finds out whether the path meets smoke before @t, by steps that are as short
- * as the thickest of it asks (Woodcock 1965): TRUE with the distance and how
- * hot it is there. */
+/* Finds out whether the path meets smoke @m before @t, by steps that are as
+ * short as the thickest of it asks (Woodcock 1965): TRUE with the distance and
+ * how hot it is there. */
 static gboolean
-smoke_meets (Path   *p,
-             gfloat  t,
-             gfloat *out_way,
-             gfloat *out_heat)
+smoke_meets (Path          *p,
+             const PtSmoke *m,
+             gfloat         t,
+             gfloat        *out_way,
+             gfloat        *out_heat)
 {
-	const PtSmoke *m = p->s->smoke;
 	gfloat         from;
 	gfloat         to;
 	guint          i;
+	gfloat         heat;
 	gint           k;
 
 	if (!_lrg_pt_smoke_range (m, p->ray.o, p->ray.d, t, &from, &to))
@@ -3963,22 +3964,23 @@ smoke_meets (Path   *p,
 			return FALSE;
 		for (k = 0; k < 3; k++)
 			at[k] = p->ray.o[k] + p->ray.d[k] * from;
-		if (sample1 (&p->smp) * m->most >= _lrg_pt_smoke_at (m, at, out_heat))
+		if (sample1 (&p->smp) * m->most >= _lrg_pt_smoke_at (m, at, &heat))
 			continue;
 		*out_way = from;
+		*out_heat = heat;
 		return TRUE;
 	}
 	return FALSE;
 }
 
-/* Scatters the path in smoke @way along its ray, where it is @heat hot: it goes
+/* Scatters the path in smoke @m, @way along its ray, where it is @heat hot: it goes
  * on from there in another direction. */
 static void
-path_smoke (Path  *p,
-            gfloat way,
-            gfloat heat)
+path_smoke (Path          *p,
+            const PtSmoke *m,
+            gfloat         way,
+            gfloat         heat)
 {
-	const PtSmoke *m = p->s->smoke;
 	gfloat         at[3];
 	gfloat         c[3];
 	gfloat         u;
@@ -4077,7 +4079,7 @@ path_trace (Path  *p,
 		gboolean edge = FALSE;
 		gboolean floor_hit = FALSE;
 		gboolean foamy = FALSE;
-		gboolean smoky = FALSE;
+		const PtSmoke *smoky = NULL;
 		gfloat   heat = 0.0f;
 		Start    start;
 		guint    which = 0;
@@ -4166,12 +4168,13 @@ path_trace (Path  *p,
 			solid = FALSE;
 
 		/* smoke on the way: the stretch ends there, and what is before it counts */
-		if (s->smoke != NULL && (p->n_media > 0) == s->smoke->within && !last &&
-		    smoke_meets (p, solid || water || floor_hit || edge ? t : PT_FAR, &t, &heat))
-		{
-			smoky = TRUE;
-			solid = water = floor_hit = edge = FALSE;
-		}
+		for (i = 0; i < s->n_smokes && !last; i++)
+			if ((p->n_media > 0) == s->smokes[i]->within &&
+			    smoke_meets (p, s->smokes[i], solid || water || floor_hit || edge || smoky != NULL ? t : PT_FAR, &t, &heat))
+			{
+				smoky = s->smokes[i];
+				solid = water = floor_hit = edge = FALSE;
+			}
 
 		memcpy (start.thr, p->thr, sizeof start.thr);
 		start.air_left = p->air_left;
@@ -4210,18 +4213,18 @@ path_trace (Path  *p,
 			path_sprites (p, &layers, t, tint_seen, veil, &cover, aux);
 
 		if (start.misty)
-			path_air (p, t, !solid && !water && !floor_hit && !edge && !smoky, tint_seen, veil, aux);
+			path_air (p, t, !solid && !water && !floor_hit && !edge && smoky == NULL, tint_seen, veil, aux);
 
 		if (s->n_lights > 0)
-			path_meet_lights (p, solid || water || floor_hit || edge || smoky ? t : PT_FAR, &start, &layers, aux);
+			path_meet_lights (p, solid || water || floor_hit || edge || smoky != NULL ? t : PT_FAR, &start, &layers, aux);
 
-		if (smoky)
+		if (smoky != NULL)
 		{
-			path_smoke (p, t, heat);
+			path_smoke (p, smoky, t, heat);
 			if (!seen)
 			{
 				for (k = 0; k < 3; k++)
-					aux->albedo[k] = MIN (veil[k] + tint_seen[k] * s->smoke->tint[k], 1.0f);
+					aux->albedo[k] = MIN (veil[k] + tint_seen[k] * smoky->tint[k], 1.0f);
 				aux->typical = !p->unlikely;
 				aux->alpha = 1.0f;
 				seen = TRUE;

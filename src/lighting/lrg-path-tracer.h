@@ -654,9 +654,9 @@ void lrg_path_tracer_set_atmosphere (LrgPathTracer  *self,
 /**
  * lrg_path_tracer_set_smoke:
  * @self: an #LrgPathTracer
- * @smoke: (nullable): smoke, or %NULL for none
+ * @smoke: (nullable): smoke, or %NULL for none in the air
  *
- * Takes a copy of @smoke as it is now.  Light is scattered in it as often as
+ * Takes a copy of @smoke as it is now, instead of the last one.  Light is scattered in it as often as
  * it takes, dimmed by it on every way, also that to a lamp, so smoke throws
  * shadows and is seen in mirrors and through glass.
  * lrg_path_tracer_add_world() takes over the smoke of the world's

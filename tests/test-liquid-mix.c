@@ -624,6 +624,19 @@ test_traced (void)
 		g_object_set (lrg_path_tracer_get_settings (tracer), "samples", 32, NULL);
 		lrg_path_tracer_set_sky_color (tracer, 1.0f, 1.0f, 1.0f);
 		g_assert_cmpuint (lrg_path_tracer_add_liquid (tracer, p), ==, 1);
+		if (i == 1)
+		{
+			/* another one with a cloud, beside the picture, takes nothing from this */
+			const gfloat                  aside[3] = { 1.0f, 0.0f, 0.0f };
+			const gfloat                  size[3] = { 0.04f, 0.04f, 0.04f };
+			g_autoptr(LrgLiquidParticles) other = lrg_liquid_particles_new (liquid, aside, size, 0.005f, 6000, LRG_AIR_BACKEND_CPU, NULL, NULL);
+			g_autoptr(LrgLiquidMatter)    ink = lrg_liquid_matter_new_preset ("ink");
+
+			lrg_liquid_particles_add_matter (other, ink);
+			lrg_liquid_particles_add_box (other, 0, aside, (const gfloat[3]) { 1.04f, 0.04f, 0.04f }, NULL);
+			run (other, 0.05, 1.0 / 60.0);
+			g_assert_cmpuint (lrg_path_tracer_add_liquid (tracer, other), ==, 1);
+		}
 		lrg_camera3d_set_position_xyz (camera, 0.02f, 0.02f, 0.16f);
 		lrg_camera3d_set_target_xyz (camera, 0.02f, 0.02f, 0.02f);
 		lrg_camera3d_set_fovy (camera, 12.0f);
