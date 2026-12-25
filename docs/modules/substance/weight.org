@@ -151,7 +151,7 @@ A =liquid= or =loose= filling that leaves some room free becomes an =LrgFilling=
 :END:
 =LrgTouches= (=lrg_touches_get()=, one for each world) makes the bodies it knows touch by their materials: =lrg_touches_set_body_layers()=, =lrg_touches_set_body()=, =lrg_touches_get_body()=, =lrg_touches_set_pair()= for something measured. It uses =lrg_dynamics_world_set_pair_func()=, which a game may use for rules of its own; bodies it does not know keep the numbers of their rigid bodies.
 
-- /Friction/ is the pair's, from the library: it holds up to =friction-at-rest= and then slides with =friction=. Water and ice change it.
+- /Friction/ is the pair's, from the library, and no mean of two numbers: it holds up to =friction-at-rest= and then slides with =friction=. Water changes it, and where one side has =ice= on it the pair with ice is asked, so rubber slides on an icy road as rubber does on ice.
 - /Bounce/ falls with speed: =lrg_touch_get_restitution()=. A gentle blow gives back what the loss factor leaves, =exp (-\pi \eta / 2)=, and never more than the =bounce= of the material that gives more. Above =lrg_touch_get_yield_speed()= the softer one yields and it falls with the fourth root of the speed (Thornton 1997). Thin plates and floors that bend take more, which is not counted.
 - /Rolling/: =lrg_touch_get_rolling()= after Greenwood, Minshall and Tabor.
 - /Pressing in/: =lrg_touch_get_depth()= for round things, =lrg_touch_side_get_depth()= for a foot on a mat. They are answers; bodies do not sink in by them.
@@ -209,3 +209,5 @@ Nothing where it is not used. The numbers are in [[#weight-speed][Speed]] below;
 - A closed tank that is quite full of water turns as if it were frozen; one that is not turns as if the water did not turn at all. The truth is between.
 - Friction of rolling cylinders and capsules is that of a ball of their radius.
 - The 2D physics takes masses as before.
+
+GTypes: =lrg_layers_get_type()=, =lrg_mass_get_type()=, =lrg_mass_mesh_get_type()=, =lrg_weight_filling_get_type()=, =lrg_weight_line_get_type()=, =lrg_weight_line_kind_get_type()=, =lrg_touch_get_type()=, =lrg_touch_side_get_type()=, =lrg_handling_get_type()=, =lrg_shelf_get_type()=, =lrg_body_segment_get_type()=, =lrg_dynamics_mass_change_get_type()=; errors of texts: =lrg_layers_error_quark()=.
