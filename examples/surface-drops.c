@@ -410,7 +410,7 @@ rain_on (LrgSurfaceDrops *drops,
 static int
 run_window (Stage *stage)
 {
-	static const gfloat                 corners[12] = { -0.45f, 1.19f, 0.0f, -0.45f, 1.99f, 0.0f, 0.55f, 1.99f, 0.0f, 0.55f, 1.19f, 0.0f };
+	static const gfloat                 corners[12] = { -0.26f, 1.28f, 0.0f, -0.26f, 1.92f, 0.0f, 0.38f, 1.92f, 0.0f, 0.38f, 1.28f, 0.0f };
 	static const guint32                indices[6] = { 0, 1, 2, 0, 2, 3 };
 	g_autoptr(LrgMeshData)              mesh = lrg_mesh_data_new_from_triangles (corners, 12, indices, 6, NULL);
 	g_autoptr(LrgSurfaceDrops)          drops = lrg_surface_drops_new (mesh, NULL, 0.008f, 12000, NULL);
@@ -695,6 +695,100 @@ run_arm (Stage *stage)
 	return 0;
 }
 
+/* ==========================================================================
+ * Blood without weight
+ * ========================================================================== */
+
+static const Caption blood_captions[] = {
+	{ 0.0, 2.5, "Blood without weight: balls that drift" },
+	{ 2.5, 7.0, "They meet a panel and a visor, spread, swing, and stay: 80 degrees on paint, 55 on glass" },
+	{ 7.0, 10.0, "What touches runs together; nothing bursts, nothing lets go" },
+	{ 10.0, 100.0, "The engines push, half a hundredth of a g: large ones run, take small ones along and leave a smear" }
+};
+
+static int
+run_blood (Stage *stage)
+{
+	/* where, how large, which way */
+	static const gfloat balls[][7] = {
+		{ -0.17f, 0.090f, 0.010f, 0.026f, -0.060f, 0.004f, 0.0f }, { -0.09f, -0.060f, 0.020f, 0.021f, -0.075f, -0.004f, 0.0f },
+		{ -0.21f, -0.015f, -0.020f, 0.012f, -0.050f, 0.002f, 0.0f }, { -0.02f, 0.045f, 0.030f, 0.022f, 0.060f, -0.012f, -0.002f },
+		{ 0.020f, -0.055f, 0.060f, 0.013f, 0.055f, 0.006f, -0.004f }, { 0.10f, 0.165f, 0.045f, 0.015f, 0.030f, -0.034f, -0.002f },
+		{ -0.05f, 0.140f, 0.000f, 0.009f, -0.066f, 0.006f, 0.0f }, { 0.00f, 0.000f, -0.030f, 0.008f, 0.05f, 0.002f, 0.004f } };
+	const gfloat                           min[3] = { -0.31f, -0.18f, -0.090f };
+	const gfloat                           size[3] = { 0.576f, 0.384f, 0.204f };
+	const gfloat                           none[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat                           burn[3] = { 0.0f, -0.05f, 0.0f };
+	g_autoptr(LrgLiquid)                   blood = lrg_liquid_new_preset ("blood");
+	g_autoptr(LrgLiquidParticles)          p = NULL;
+	g_autoptr(LrgLiquidParticlesComponent) shown = NULL;
+	g_autoptr(LrgEntity3D)                 entity = lrg_entity3d_new ();
+	g_autoptr(LrgPhysicsShape)             visor = lrg_physics_shape_new_sphere (0.12f);
+	g_autoptr(GError)                      error = NULL;
+	const gfloat                           from[3] = { -0.03f, 0.06f, 0.78f };
+	const gfloat                           to[3] = { -0.03f, 0.01f, 0.0f };
+	gfloat                                 m[16];
+	guint                                  number;
+	guint                                  i;
+
+	stage->captions = blood_captions;
+	stage->n_captions = G_N_ELEMENTS (blood_captions);
+	if (!stage_open (stage, "blood without weight", "cabin.rlevel"))
+		return 1;
+	stage_look (stage, from, to);
+	/* cells scatter light: dark, and opaque within a millimetre or two */
+	blood->absorption[0] = 900.0f;
+	blood->absorption[1] = blood->absorption[2] = 9000.0f;
+	blood->color[0] = 0.24f;
+	blood->color[1] = 0.006f;
+	blood->color[2] = 0.008f;
+	/* the panel is the side of the box */
+	p = lrg_liquid_particles_new (blood, min, size, 0.0024f, 200000, LRG_AIR_BACKEND_AUTO, NULL, &error);
+	if (p == NULL)
+	{
+		g_printerr ("surface-drops: %s\n", error->message);
+		return 1;
+	}
+	lrg_liquid_particles_set_open_sides (p, LRG_AIR_SIDE_X_MAX | LRG_AIR_SIDE_Y_MIN | LRG_AIR_SIDE_Y_MAX | LRG_AIR_SIDE_Z_MIN | LRG_AIR_SIDE_Z_MAX);
+	lrg_liquid_particles_set_gravity (p, none);
+	lrg_liquid_particles_set_wetting (p, G_MAXUINT, 95.0, 65.0);
+	lrg_math3d_identity (m);
+	m[12] = 0.22f;
+	m[13] = -0.02f;
+	number = lrg_liquid_particles_add_collider (p, visor, m);
+	lrg_liquid_particles_set_wetting (p, number, 70.0, 40.0);
+	for (i = 0; i < G_N_ELEMENTS (balls); i++)
+		lrg_liquid_particles_add_ball (p, 0, balls[i], balls[i][3], balls[i] + 4);
+	{
+		g_autoptr(LrgMeshRendererComponent) ball = lrg_mesh_renderer_component_new_primitive (LRG_PRIMITIVE_UV_SPHERE);
+		g_autoptr(LrgMaterial)              gold = lrg_material_new ();
+		g_autoptr(LrgEntity3D)              helmet = lrg_entity3d_new ();
+		const gfloat                        at[3] = { 0.22f, -0.02f, 0.0f };
+
+		g_object_set (ball, "radius", 0.12f, NULL);
+		lrg_material_set_base_color (gold, 0.85f, 0.62f, 0.20f, 1.0f);
+		lrg_material_set_metallic (gold, 0.9f);
+		lrg_material_set_roughness (gold, 0.12f);
+		lrg_mesh_renderer_component_set_material (ball, G_OBJECT (gold));
+		lrg_entity3d_add_component (helmet, LRG_COMPONENT (ball));
+		lrg_entity3d_set_position (helmet, at);
+		lrg_world3d_add_entity (stage->world, helmet);
+	}
+	shown = lrg_liquid_particles_component_new (p);
+	lrg_liquid_renderer_set_foam (lrg_liquid_particles_component_get_renderer (shown), 0.0f);
+	lrg_liquid_renderer_set_smoothing (lrg_liquid_particles_component_get_renderer (shown), 7.0f);
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (shown));
+	lrg_world3d_add_entity (stage->world, entity);
+	do
+		if (stage->frame == 60 * 10)
+			lrg_liquid_particles_set_gravity (p, burn);
+	while (stage_step (stage));
+	g_print ("%u particles, %.1f ml, %s\n", lrg_liquid_particles_get_count (p),
+	         1e6 * lrg_liquid_particles_get_count (p) * lrg_liquid_particles_get_particle_volume (p),
+	         lrg_liquid_particles_get_backend (p) == LRG_AIR_BACKEND_GPU ? "card" : "processor");
+	return 0;
+}
+
 int
 main (int    argc,
       char **argv)
@@ -741,6 +835,8 @@ main (int    argc,
 		result = run_bottle (&stage);
 	else if (g_str_equal (what, "window"))
 		result = run_window (&stage);
+	else if (g_str_equal (what, "blood"))
+		result = run_blood (&stage);
 	else if (g_str_equal (what, "arm"))
 		result = run_arm (&stage);
 	else

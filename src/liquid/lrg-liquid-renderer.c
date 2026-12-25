@@ -1029,6 +1029,7 @@ struct _LrgLiquidParticlesComponent
 	GHashTable         *jets;       /* LrgLiquidSourceComponent -> number + 1 */
 	GHashTable         *colliders;  /* body id -> number + 1 */
 	LiquidWind          wind;
+	gfloat              angles[2];      /* of walls and bodies; both 0: nothing clings */
 	gboolean            blown;
 	gboolean            open;
 	gfloat              warmth[5];  /* temperature of it, then of the air and what goes there, and of walls */
@@ -1056,6 +1057,8 @@ enum
 	PROP_FOAM,
 	PROP_FILL,
 	PROP_OPEN,
+	PROP_ADVANCING,
+	PROP_RECEDING,
 	PROP_TEMPERATURE,
 	PROP_AIR_TEMPERATURE,
 	PROP_AIR_TRANSFER,
@@ -1101,6 +1104,13 @@ ensure_particles (LrgLiquidParticlesComponent *self,
 }
 
 /* The walls and floors, and falls, of the liquid component around it. */
+static void
+follow_angles (LrgLiquidParticlesComponent *self)
+{
+	if (self->particles != NULL && !self->given && self->angles[0] > 0.0f)
+		lrg_liquid_particles_set_wetting (self->particles, G_MAXUINT, self->angles[0], self->angles[1]);
+}
+
 static void
 follow_flow (LrgLiquidParticlesComponent *self,
              LrgWorld3D                  *world,
@@ -1421,6 +1431,8 @@ follow_bodies (LrgLiquidParticlesComponent *self,
 		if (number == 0)
 		{
 			number = shape != NULL ? lrg_liquid_particles_add_collider (self->particles, shape, m) : G_MAXUINT;
+			if (number != G_MAXUINT && self->angles[0] > 0.0f)
+				lrg_liquid_particles_set_wetting (self->particles, number, self->angles[0], self->angles[1]);
 			/* G_MAXUINT is one the liquid cannot have */
 			g_hash_table_insert (self->colliders, GUINT_TO_POINTER (id),
 			                     GUINT_TO_POINTER (number == G_MAXUINT ? G_MAXUINT : number + 1));
@@ -1535,6 +1547,8 @@ lrg_liquid_particles_component_late_update (LrgComponent *component,
 		return;
 	if (!self->given)
 	{
+		if (!self->filled)
+			follow_angles (self);
 		follow_flow (self, world, &wait);
 		if (wait && !self->filled)
 			return;
@@ -1666,6 +1680,10 @@ lrg_liquid_particles_component_get_property (GObject    *object,
 	case PROP_BODIES: g_value_set_boolean (value, self->bodies); break;
 	case PROP_SMOOTHING: g_value_set_float (value, self->renderer->smoothing); break;
 	case PROP_FOAM: g_value_set_float (value, self->renderer->foam); break;
+	case PROP_ADVANCING:
+	case PROP_RECEDING:
+		g_value_set_float (value, self->angles[prop_id - PROP_ADVANCING]);
+		break;
 	case PROP_FILL: g_value_set_float (value, self->fill); break;
 	case PROP_OPEN: g_value_set_boolean (value, self->open); break;
 	case PROP_TEMPERATURE:
@@ -1716,6 +1734,11 @@ lrg_liquid_particles_component_set_property (GObject      *object,
 	case PROP_BODIES: self->bodies = g_value_get_boolean (value); break;
 	case PROP_SMOOTHING: lrg_liquid_renderer_set_smoothing (self->renderer, g_value_get_float (value)); break;
 	case PROP_FOAM: lrg_liquid_renderer_set_foam (self->renderer, g_value_get_float (value)); break;
+	case PROP_ADVANCING:
+	case PROP_RECEDING:
+		self->angles[prop_id - PROP_ADVANCING] = g_value_get_float (value);
+		follow_angles (self);
+		break;
 	case PROP_FILL: self->fill = g_value_get_float (value); break;
 	case PROP_OPEN: self->open = g_value_get_boolean (value); break;
 	case PROP_TEMPERATURE:
@@ -1857,6 +1880,26 @@ lrg_liquid_particles_component_class_init (LrgLiquidParticlesComponentClass *kla
 	 * Since: 0.36
 	 */
 	props[PROP_FOAM] = g_param_spec_float ("foam", NULL, "How white spray is", 0.0f, 1.0f, 0.5f, rw);
+
+	/**
+	 * LrgLiquidParticlesComponent:advancing-angle:
+	 *
+	 * How the liquid wets walls and bodies: the contact angle in degrees before it
+	 * moves on; 0: nothing clings, and all meets walls at a right angle.
+	 *
+	 * Since: 0.36
+	 */
+	props[PROP_ADVANCING] = g_param_spec_float ("advancing-angle", NULL, "Contact angle before it moves on, 0: does not cling", 0.0f, 180.0f, 0.0f, rw);
+
+	/**
+	 * LrgLiquidParticlesComponent:receding-angle:
+	 *
+	 * The contact angle before it draws back; see
+	 * lrg_liquid_particles_set_wetting().
+	 *
+	 * Since: 0.36
+	 */
+	props[PROP_RECEDING] = g_param_spec_float ("receding-angle", NULL, "Contact angle before it draws back", 0.0f, 180.0f, 0.0f, rw);
 
 	/**
 	 * LrgLiquidParticlesComponent:fill:
