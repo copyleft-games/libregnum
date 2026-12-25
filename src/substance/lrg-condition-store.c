@@ -19,8 +19,11 @@
 #define PIXEL       1e-3      /* rad: 60 degrees over 1080 lines */
 #define KEPT_SPOTS  4096      /* the finest that is remembered */
 #define SETTLE      2.0       /* s after the last thing that happened */
+#define QUIET       15.0      /* s after which it is worked out less often */
+#define AWAKE_SHARE 8         /* times the budget may be awake */
 #define FADE        0.5       /* s for detail to come or go */
 #define SWEEP       32        /* updates in which all things are looked at */
+#define ASKED       2.0       /* s that a thing stays ready after somebody asked for it */
 #define CHECK_AGE   600.0     /* s until it is worth asking whether time has undone it */
 #define LOG_LENGTH  4096
 #define MOST_BYTES  (256u << 20)
@@ -42,8 +45,9 @@ typedef struct
 	gdouble       faded;       /* when @fade was last moved */
 	gfloat        fade;
 	guint         want;        /* detail */
+	guint32       bytes;       /* of the condition, when it was last looked at */
 	gboolean      touched;     /* it is not what the memo says any more */
-	gboolean      asked;       /* somebody looked, so it stays a moment */
+	gdouble       asked;       /* when somebody looked last: it stays a moment */
 } Awake;
 
 typedef struct
@@ -54,6 +58,7 @@ typedef struct
 	gfloat               position[3];
 	gfloat               area;
 	gfloat               shelter;
+	gboolean             remembered;  /* there is a memo */
 	guint32              slot;        /* in the list of those awake, + 1 */
 	gdouble              born;
 	LrgConditionSurface *surface;
@@ -84,6 +89,8 @@ struct _LrgConditionStore
 	GQueue             news;         /* News */
 	guint64            serial;
 	gsize              memory;
+	gsize              awake_bytes;
+	gdouble            blur;     /* above 1 when too much is awake: seen as from further off */
 	gsize              budget;
 	guint              spots_most;
 	guint              spots;
@@ -155,6 +162,7 @@ lrg_condition_store_init (LrgConditionStore *self)
 	g_queue_init (&self->news);
 	self->budget = 4u << 20;
 	self->spots_most = 65536;
+	self->blur = 1.0;
 }
 
 LrgConditionStore *
@@ -192,6 +200,26 @@ key_of (guint32 id)
 	return GUINT_TO_POINTER (id);
 }
 
+static Thing *
+thing_of (LrgConditionStore *self,
+          guint32            id)
+{
+	const guint at = GPOINTER_TO_UINT (g_hash_table_lookup (self->index, key_of (id)));
+
+	return at != 0 ? &g_array_index (self->things, Thing, at - 1) : NULL;
+}
+
+static void
+thing_remembers (LrgConditionStore *self,
+                 guint32            id,
+                 gboolean           remembered)
+{
+	Thing *thing = thing_of (self, id);
+
+	if (thing != NULL)
+		thing->remembered = remembered;
+}
+
 static Memo *
 memo_of (LrgConditionStore *self,
          guint32            id)
@@ -209,6 +237,7 @@ memo_drop (LrgConditionStore *self,
 		return;
 	self->memory -= sizeof (Memo) + memo->size;
 	g_hash_table_remove (self->memos, key_of (id));
+	thing_remembers (self, id, FALSE);
 }
 
 static Memo *
@@ -230,6 +259,7 @@ memo_put (LrgConditionStore *self,
 	memo_drop (self, id);
 	g_hash_table_insert (self->memos, key_of (id), memo);
 	self->memory += sizeof (Memo) + size;
+	thing_remembers (self, id, TRUE);
 	return memo;
 }
 
@@ -242,15 +272,6 @@ memo_read (LrgConditionStore   *self,
 	g_autoptr(GBytes) bytes = g_bytes_new_static (memo->bytes, memo->size);
 
 	return lrg_condition_new_from_bytes (self->kinds, surface, area, bytes, NULL);
-}
-
-static Thing *
-thing_of (LrgConditionStore *self,
-          guint32            id)
-{
-	const guint at = GPOINTER_TO_UINT (g_hash_table_lookup (self->index, key_of (id)));
-
-	return at != 0 ? &g_array_index (self->things, Thing, at - 1) : NULL;
 }
 
 /* One of those awake: it is always there. */
@@ -402,6 +423,7 @@ thing_sleep (LrgConditionStore *self,
 	if (thing->awake == NULL)
 		return;
 	thing_commit (self, thing);
+	self->awake_bytes -= thing->awake->bytes;
 	lrg_condition_free (thing->awake->condition);
 	g_clear_pointer (&thing->awake, g_free);
 	thing->slot = 0;
@@ -423,7 +445,8 @@ thing_wake (LrgConditionStore *self,
 	Awake *awake = g_new0 (Awake, 1);
 
 	awake->condition = thing_recall (self, thing);
-	self->spots += 64;
+	awake->asked = awake->changed = -G_MAXDOUBLE;
+	self->spots += _lrg_condition_has_spots (awake->condition) ? 8 * lrg_condition_get_detail (awake->condition) : 16;
 	awake->want = want;
 	awake->fade = 1.0f;
 	awake->faded = self->now;
@@ -549,6 +572,7 @@ lrg_condition_store_add (LrgConditionStore       *self,
 		Thing none = { 0 };
 
 		none.id = id;
+		none.remembered = memo_of (self, id) != NULL;
 		g_array_append_val (self->things, none);
 		g_hash_table_insert (self->index, key_of (id), GUINT_TO_POINTER (self->things->len));
 		thing = &g_array_index (self->things, Thing, self->things->len - 1);
@@ -633,7 +657,8 @@ lrg_condition_store_set_keep (LrgConditionStore *self,
 static guint
 detail_seen (const Thing  *thing,
              const gfloat *eyes,
-             gsize         n_eyes)
+             gsize         n_eyes,
+             gdouble       blur)
 {
 	gfloat  nearest = G_MAXFLOAT;
 	gdouble spots;
@@ -649,7 +674,7 @@ detail_seen (const Thing  *thing,
 
 		nearest = MIN (nearest, x * x + y * y + z * z);
 	}
-	d = MAX (sqrt (nearest) - 0.3 * sqrt (thing->area), 0.1) * 0.5 * PIXEL;
+	d = MAX (sqrt (nearest) - 0.3 * sqrt (thing->area), 0.1) * 0.5 * PIXEL * blur;
 	spots = thing->area / (d * d);
 	if (spots < LRG_CONDITION_COARSE)
 		return 0;
@@ -660,11 +685,19 @@ detail_seen (const Thing  *thing,
 	return detail;
 }
 
-/* What is near moves; what is far changes slowly to the eye. */
+/* What is near moves; what is far, or alike everywhere, changes slowly to the eye. */
 static gdouble
-pace_of (guint detail)
+pace_of (const LrgConditionStore *self,
+         const Awake             *awake)
 {
-	return detail > 1024 ? 0.1 : detail > 64 ? 0.25 : detail > 1 ? 1.0 : 10.0;
+	const guint detail = lrg_condition_get_detail (awake->condition);
+
+	if (!_lrg_condition_has_spots (awake->condition))
+		return 1.0;
+	/* water runs and drips for seconds; then it creeps */
+	if (self->now - awake->changed > QUIET)
+		return 0.5;
+	return detail > 1024 ? 0.1 : detail > 64 ? 0.25 : 1.0;
 }
 
 /* Another detail, for what somebody comes to or goes from. */
@@ -690,7 +723,7 @@ thing_set_detail (LrgConditionStore *self,
 		/* the memory is finer than what is shown from afar */
 		lrg_condition_free (awake->condition);
 		awake->condition = thing_recall (self, thing);
-		self->spots += 64;
+		self->spots += 8 * lrg_condition_get_detail (awake->condition);
 	}
 	lrg_condition_set_detail (awake->condition, detail);
 	awake->fade = 0.0f;
@@ -793,6 +826,15 @@ log_settled (LrgConditionStore *self,
 }
 
 static void
+count_bytes (LrgConditionStore *self,
+             Awake             *awake)
+{
+	self->awake_bytes -= awake->bytes;
+	awake->bytes = (guint32) lrg_condition_get_memory (awake->condition);
+	self->awake_bytes += awake->bytes;
+}
+
+static void
 update_awake (LrgConditionStore *self,
               Thing             *thing,
               const gfloat      *eyes,
@@ -800,7 +842,7 @@ update_awake (LrgConditionStore *self,
 {
 	Awake        *awake = thing->awake;
 	guint         has = lrg_condition_get_detail (awake->condition);
-	const guint   sees = n_eyes > 0 ? detail_seen (thing, eyes, n_eyes) : 0;
+	const guint   sees = n_eyes > 0 ? detail_seen (thing, eyes, n_eyes, self->blur) : 0;
 	const gdouble passed = self->now - awake->faded;
 	guint         most = thing->surface != NULL ? lrg_condition_surface_get_n_cells (thing->surface) : 1;
 	guint         want = MIN (MAX (sees, 1), most);
@@ -816,13 +858,12 @@ update_awake (LrgConditionStore *self,
 		log_settled (self, thing);
 		thing_commit (self, thing);
 	}
-	if (sees == 0 && !awake->asked && !awake->touched)
+	/* a thing nothing happened to is worked out when somebody asks for it */
+	if ((sees == 0 || !thing->remembered) && self->now - awake->asked > ASKED && !awake->touched)
 	{
 		thing_sleep (self, thing);
 		return;
 	}
-	if (self->now - lrg_condition_get_time (awake->condition) >= pace_of (has))
-		awake->asked = FALSE;
 	memo = memo_of (self, thing->id);
 	if (memo != NULL && sees > 0)
 	{
@@ -850,12 +891,13 @@ update_awake (LrgConditionStore *self,
 		awake->fade = (gfloat) MIN (awake->fade + passed / FADE, 1.0);
 	}
 	awake->faded = self->now;
+	count_bytes (self, awake);
 
 	has = lrg_condition_get_detail (awake->condition);
-	if (self->now - lrg_condition_get_time (awake->condition) >= pace_of (has))
+	if (self->now - lrg_condition_get_time (awake->condition) >= pace_of (self, awake))
 	{
 		thing_advance (self, thing, awake->condition);
-		self->spots += lrg_condition_get_memory (awake->condition) > 1024 ? has : 1;
+		self->spots += _lrg_condition_has_spots (awake->condition) ? has : 1;
 	}
 }
 
@@ -877,14 +919,21 @@ let_go (LrgConditionStore *self)
 		memo = memo_of (self, thing->id);
 		if (memo == NULL || memo->keep != 0 || (thing->awake != NULL && thing->awake->touched))
 			continue;
-		condition = memo_read (self, memo, thing->surface, thing->area);
+		condition = memo_read (self, memo, NULL, thing->area);
 		if (condition != NULL && self->now - lrg_condition_get_time (condition) < CHECK_AGE)
 			continue;
 		if (condition != NULL)
 		{
-			lrg_condition_set_seed (condition, thing->id);
+			g_autoptr(LrgCondition) new = lrg_condition_new (self->kinds, thing->area, thing->born);
+
+			/* as one record first: that tells nearly always, and costs nothing */
 			thing_advance (self, thing, condition);
-			self->spots += lrg_condition_get_detail (condition) / 16;
+			thing_advance (self, thing, new);
+			if (!_lrg_condition_is_like (condition, new, 2.0))
+				break;
+			g_clear_pointer (&condition, lrg_condition_free);
+			condition = thing_recall (self, thing);
+			self->spots += lrg_condition_get_detail (condition);
 		}
 		if (condition == NULL || thing_is_explained (self, thing, condition))
 		{
@@ -913,7 +962,7 @@ lrg_condition_store_update (LrgConditionStore *self,
 	self->spots = 0;
 
 	/* those awake, as many as there is time for; the next update begins with the rest */
-	n = self->awake->len;
+	n = MIN (self->awake->len, MAX (self->awake->len / 6, 128));
 	for (i = 0; i < n && self->awake->len > 0 && self->spots < self->spots_most; i++)
 	{
 		/* backwards: one that falls asleep is replaced by one that was seen */
@@ -933,13 +982,18 @@ lrg_condition_store_update (LrgConditionStore *self,
 
 			self->sweep = (self->sweep + 1) % self->things->len;
 			thing = &g_array_index (self->things, Thing, self->sweep);
-			if (thing->awake != NULL)
+			if (thing->awake != NULL || !thing->remembered)
 				continue;
-			sees = detail_seen (thing, eyes, n_eyes);
+			sees = detail_seen (thing, eyes, n_eyes, self->blur);
 			if (sees > 0)
 				thing_wake (self, thing, thing->surface != NULL ? MIN (sees, lrg_condition_surface_get_n_cells (thing->surface)) : 1);
 		}
 	}
+	/* many players in many places: rather all of it a little coarser than too much */
+	if (self->awake_bytes > AWAKE_SHARE * self->budget)
+		self->blur = MIN (self->blur * 1.01, 64.0);
+	else if (self->awake_bytes < AWAKE_SHARE * self->budget / 2)
+		self->blur = MAX (self->blur / 1.002, 1.0);
 	let_go (self);
 	keep_to_budget (self);
 }
@@ -957,8 +1011,8 @@ lrg_condition_store_look (LrgConditionStore *self,
 		return NULL;
 	if (thing->awake == NULL)
 		thing_wake (self, thing, 1);
-	thing->awake->asked = TRUE;
-	if (self->now - lrg_condition_get_time (thing->awake->condition) >= pace_of (lrg_condition_get_detail (thing->awake->condition)))
+	thing->awake->asked = self->now;
+	if (self->now - lrg_condition_get_time (thing->awake->condition) >= pace_of (self, thing->awake))
 		thing_advance (self, thing, thing->awake->condition);
 	return thing->awake->condition;
 }
@@ -1570,6 +1624,8 @@ read_all (LrgConditionStore  *self,
 	if (instead)
 	{
 		g_hash_table_remove_all (self->memos);
+		for (i = 0; i < self->things->len; i++)
+			g_array_index (self->things, Thing, i).remembered = FALSE;
 		self->memory = 0;
 		self->start = start;
 		self->now = now;

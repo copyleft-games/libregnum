@@ -1568,17 +1568,17 @@ perf_one (void)
 		for (i = 1; i <= 500; i++)
 			lrg_condition_advance (wet, &cotton, NULL, 1.0, i * 0.1, NULL);
 		g_print ("%5u spots: memory without a stain %" G_GSIZE_FORMAT ", with %" G_GSIZE_FORMAT ", shape %" G_GSIZE_FORMAT
-		         " bytes; a step of 0.1 s %.1f us", sides[k] * sides[k], lrg_condition_get_memory (plain), lrg_condition_get_memory (wet),
+		         " bytes; a step of 0.1 s %.1f us\n", sides[k] * sides[k], lrg_condition_get_memory (plain), lrg_condition_get_memory (wet),
 		         lrg_condition_surface_get_memory (shirt), microseconds (t0, 500));
 		lrg_condition_add_layer (wet, 2, at, 0.08, 0.005, 1.0);
 		t0 = g_get_monotonic_time ();
 		for (i = 1; i <= 200; i++)
 			lrg_condition_advance (wet, &cotton, NULL, 1.0, 50.0 + i * 0.1, NULL);
-		g_print (", with blood %.1f us", microseconds (t0, 200));
+		g_print ("# ... with blood %.1f us\n", microseconds (t0, 200));
 		t0 = g_get_monotonic_time ();
 		for (i = 0; i < 100; i++)
 			lrg_condition_fill_texture (wet, WATER, 1.0, 1.0, sides[k], sides[k], pixels);
-		g_print (", its picture %.1f us\n", microseconds (t0, 100));
+		g_print ("# ... its picture %.1f us\n", microseconds (t0, 100));
 		for (i = 0; i < G_N_ELEMENTS (details) && sides[k] == 64; i++)
 		{
 			g_autoptr(LrgCondition) kept = lrg_condition_copy (wet);
@@ -1741,10 +1741,10 @@ perf_world (const gchar *name,
 
 	t0 = g_get_monotonic_time ();
 	save = lrg_condition_store_save (world.store);
-	g_print ("  save: %.1f kB in %.1f ms", g_bytes_get_size (save) / 1e3, microseconds (t0, 1000));
+	g_print ("  save: %.1f kB in %.1f ms\n", g_bytes_get_size (save) / 1e3, microseconds (t0, 1000));
 	t0 = g_get_monotonic_time ();
 	g_assert_true (lrg_condition_store_load (world.store, save, &error));
-	g_print (", loaded in %.1f ms\n", microseconds (t0, 1000));
+	g_print ("  loaded in %.1f ms\n", microseconds (t0, 1000));
 	world_clear (&world);
 }
 

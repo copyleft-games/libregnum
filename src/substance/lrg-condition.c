@@ -1636,16 +1636,25 @@ advance_layers (LrgCondition      *self,
 {
 	const guint coarse = self->surface != NULL && self->detail > 1
 	                     ? _lrg_condition_surface_detail (self->surface, MIN (self->detail, LRG_CONDITION_COARSE)) : 1;
+	gboolean    quiet = TRUE;
 	guint       n = 1;
 	guint       i;
 	guint       j;
 	guint       k;
 
-	if (self->n_layers == 0)
-		return;
 	for (i = 0; i < self->n_layers; i++)
+	{
 		if (self->layers[i].amount.cells != NULL)
 			n = coarse;
+		if (self->layers[i].moist.mean > 0.0)
+			quiet = FALSE;
+	}
+	for (i = 0; i < spells->len && shelter < 1.0; i++)
+		if (g_array_index (spells, LrgConditionSpell, i).rain > 0.0f)
+			quiet = FALSE;
+	/* what is dry and not rained on stays */
+	if (quiet)
+		return;
 	{
 		g_autofree gfloat *was = g_new0 (gfloat, 4 * n * self->n_layers);
 		gfloat            *now = was + 2 * n * self->n_layers;
@@ -2243,6 +2252,20 @@ lrg_condition_new_from_bytes (LrgConditionKinds    *kinds,
 broken:
 	g_set_error (error, LRG_CONDITION_ERROR, LRG_CONDITION_ERROR_CORRUPT, "the state of a thing cannot be read: %s", wrong);
 	return NULL;
+}
+
+gboolean
+_lrg_condition_has_spots (const LrgCondition *self)
+{
+	guint i;
+
+	for (i = 0; i < self->n_values; i++)
+		if (self->values[i].slot.cells != NULL)
+			return TRUE;
+	for (i = 0; i < self->n_layers; i++)
+		if (self->layers[i].amount.cells != NULL)
+			return TRUE;
+	return FALSE;
 }
 
 static gboolean

@@ -65,6 +65,9 @@ _lrg_condition_parent (guint i,
                        guint fine,
                        guint coarse)
 {
+	/* nearly always both are powers of two */
+	if (((fine & (fine - 1)) | (coarse & (coarse - 1))) == 0)
+		return i >> (__builtin_ctz (fine) - __builtin_ctz (coarse));
 	return (guint) ((((guint64) i + 1) * coarse - 1) / fine);
 }
 
@@ -118,6 +121,9 @@ _lrg_condition_unzigzag (guint64 v)
 {
 	return (gint64) (v >> 1) ^ -(gint64) (v & 1);
 }
+
+/* Whether anything of it is kept by spot. */
+gboolean _lrg_condition_has_spots (const LrgCondition *self);
 
 /* Whether two conditions are the same but for @steps of the precision. */
 gboolean _lrg_condition_is_like (const LrgCondition *a,
