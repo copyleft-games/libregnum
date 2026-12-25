@@ -39,6 +39,8 @@ lrg_text_layout_paint (layout, list, x, y, &white);
 :END:
 =lrg_text_layout_set_fonts()= takes a regular, bold, italic and monospace =LrgPaintFont=. Each may be =NULL=: the default font stands in for the regular one, bold is thickened, italic and monospace fall back to regular. =lrg_paint_font_new_for_family ("Inter:bold", ...)= finds a bold file. =lrg_text_layout_set_font_size()= and =lrg_text_layout_set_line_height()= (a factor, 1.4 by default) set the rest.
 
+=lrg_text_layout_set_tab_width()= says how many digits of its font a tab is wide: 4 at first, 1 to 16 (since 0.36.1).
+
 ** Lines
 :PROPERTIES:
 :CUSTOM_ID: text-layout-lines

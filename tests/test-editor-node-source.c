@@ -1146,6 +1146,67 @@ test_suggested_audio_radius (void)
 	                                                            "no-such", &radius));
 }
 
+/* Joints, straps, changes and heaps come with words, units and lists. */
+static void
+test_substance_labels (void)
+{
+	static const gchar *const  types[] = { "fastening3d", "strap3d", "change3d", "heap3d" };
+	g_autoptr(LrgEditor)       editor = lrg_editor_new ();
+	g_autoptr(LrgLevel)        level = lrg_level_new ("labels");
+	LrgRegistry               *registry;
+	guint                      t;
+	guint                      i;
+
+	if (!register_brain ())
+	{
+		g_test_skip ("No engine registry");
+		return;
+	}
+	registry = lrg_engine_get_registry (lrg_engine_get_default ());
+	if (!lrg_registry_is_registered (registry, "strap3d"))
+		lrg_registry_register_builtin (registry);
+	lrg_editor_set_level (editor, level);
+	for (t = 0; t < G_N_ELEMENTS (types); t++)
+	{
+		LrgNode                        *node = lrg_node_new (types[t]);
+		g_autoptr(LrgComponentDesc)     desc = lrg_component_desc_new (types[t]);
+		g_autoptr(LrgEditorNodeSource)  source = NULL;
+		g_autoptr(GPtrArray)            props = NULL;
+		GObjectClass                   *klass = g_type_class_ref (lrg_registry_lookup (registry, types[t]));
+		guint                           words = 0;
+
+		lrg_node_add_component (node, desc);
+		lrg_editor_insert_node (editor, node, NULL, -1);
+		source = lrg_editor_node_source_new (editor, node, LRG_EDITOR_NODE_SECTION_COMPONENT, types[t]);
+		props = lrg_property_source_list_properties (LRG_PROPERTY_SOURCE (source));
+		for (i = 0; i < props->len; i++)
+		{
+			LrgPropertyInfo *info = g_ptr_array_index (props, i);
+			GParamSpec      *pspec = g_object_class_find_property (klass, lrg_property_info_get_name (info));
+
+			if (pspec == NULL || pspec->owner_type != G_OBJECT_CLASS_TYPE (klass) || !(pspec->flags & G_PARAM_WRITABLE))
+				continue;
+			if (g_strcmp0 (lrg_property_info_get_label (info), pspec->name) == 0 || lrg_property_info_get_group (info) == NULL ||
+			    strcmp (lrg_property_info_get_group (info), "") == 0 || !g_ascii_isupper (*lrg_property_info_get_label (info)))
+				g_error ("%s: %s has no words in the inspector", types[t], pspec->name);
+			words++;
+		}
+		g_assert_cmpuint (words, >=, 7);
+		g_type_class_unref (klass);
+	}
+	{
+		LrgNode                        *node = lrg_node_new ("joint");
+		g_autoptr(LrgComponentDesc)     desc = lrg_component_desc_new ("fastening3d");
+		g_autoptr(LrgEditorNodeSource)  source = NULL;
+
+		lrg_node_add_component (node, desc);
+		lrg_editor_insert_node (editor, node, NULL, -1);
+		source = lrg_editor_node_source_new (editor, node, LRG_EDITOR_NODE_SECTION_COMPONENT, "fastening3d");
+		g_assert_nonnull (strstr (hint_of (LRG_PROPERTY_SOURCE (source), "law"), "screw"));
+		g_assert_nonnull (strstr (hint_of (LRG_PROPERTY_SOURCE (source), "near-material"), "oak"));
+	}
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -1159,6 +1220,7 @@ main (int   argc,
 	g_test_add ("/editor/node-source/grid/mixed", GridFixture, NULL,
 	            grid_fixture_set_up, test_grid_mixed, grid_fixture_tear_down);
 	g_test_add_func ("/editor/node-source/component", test_component);
+	g_test_add_func ("/editor/node-source/substance-labels", test_substance_labels);
 	g_test_add_func ("/editor/node-source/prefab-override", test_prefab_override);
 	g_test_add_func ("/editor/node-source/animated", test_animated);
 	g_test_add_func ("/editor/node-source/invalid-asset", test_invalid_asset);

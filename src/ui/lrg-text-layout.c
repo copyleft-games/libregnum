@@ -26,8 +26,8 @@
 #define MIN_SIZE (4.0f)
 #define MAX_SIZE (256.0f)
 
-/* A tab is this many spaces wide */
-#define TAB_SPACES (4)
+/* A tab is this many digits wide, unless it was said otherwise */
+#define TAB_WIDTH (4)
 
 /* Baseline-to-baseline distance as a multiple of the font size */
 #define DEFAULT_LINE_HEIGHT (1.4f)
@@ -113,6 +113,7 @@ struct _LrgTextLayout
 	gfloat        width;       /* <= 0: never wraps */
 	gfloat        line_height;
 	guint         max_lines;
+	guint         tab_width;
 	gboolean      reveal;
 
 	gboolean      valid;
@@ -425,6 +426,20 @@ measure (LrgTextLayout *self,
 	return w;
 }
 
+/* tab_column: a digit's advance: one column of a fixed-width font */
+static gfloat
+tab_column (LrgTextLayout *self,
+            const Attr    *a)
+{
+	LrgPaintFont *font = font_for (self, a->style, NULL);
+	gfloat        w = 0.0f;
+
+	if (font == NULL)
+		return attr_size (self, a) * 0.5f;
+	lrg_paint_font_measure_text (font, "0", 1, attr_size (self, a), 0.0f, LRG_TEXT_DIRECTION_LTR, &w, NULL);
+	return w;
+}
+
 /* piece_measure: @end may lie anywhere inside the piece */
 static gfloat
 piece_prefix (LrgTextLayout *self,
@@ -629,7 +644,7 @@ build_units (LrgTextLayout *self,
 		{
 			add_unit (self, units, pos, pos + 1, *attr, TRUE, TRUE, TRUE);
 			g_array_index (units, Unit, units->len - 1).width =
-				measure (self, a, pos, pos) + (gfloat) TAB_SPACES * attr_size (self, a) * 0.28f;
+				(gfloat) self->tab_width * tab_column (self, a);
 			pos++;
 			continue;
 		}
@@ -1026,6 +1041,7 @@ lrg_text_layout_init (LrgTextLayout *self)
 	self->pieces = g_array_new (FALSE, FALSE, sizeof (Piece));
 	self->size = 15.0f;
 	self->line_height = DEFAULT_LINE_HEIGHT;
+	self->tab_width = TAB_WIDTH;
 }
 
 /* ==========================================================================
@@ -1268,6 +1284,43 @@ lrg_text_layout_set_font_size (LrgTextLayout *self,
 	if (self->size == size)
 		return;
 	self->size = size;
+	invalidate (self);
+}
+
+/**
+ * lrg_text_layout_get_tab_width:
+ * @self: an #LrgTextLayout
+ *
+ * Returns: how many digits a tab is wide
+ *
+ * Since: 0.36.1
+ */
+guint
+lrg_text_layout_get_tab_width (LrgTextLayout *self)
+{
+	g_return_val_if_fail (LRG_IS_TEXT_LAYOUT (self), 0);
+	return self->tab_width;
+}
+
+/**
+ * lrg_text_layout_set_tab_width:
+ * @self: an #LrgTextLayout
+ * @columns: 1 to 16; it is 4 at first
+ *
+ * How far a tab goes, in digits of the font it is written in.
+ *
+ * Since: 0.36.1
+ */
+void
+lrg_text_layout_set_tab_width (LrgTextLayout *self,
+                               guint          columns)
+{
+	g_return_if_fail (LRG_IS_TEXT_LAYOUT (self));
+
+	columns = CLAMP (columns, 1, 16);
+	if (self->tab_width == columns)
+		return;
+	self->tab_width = columns;
 	invalidate (self);
 }
 
@@ -1914,4 +1967,5 @@ _lrg_text_layout_copy_look (LrgTextLayout *self,
 	lrg_text_layout_set_font_size (self, from->size);
 	lrg_text_layout_set_line_height (self, from->line_height);
 	lrg_text_layout_set_width (self, from->width);
+	lrg_text_layout_set_tab_width (self, from->tab_width);
 }

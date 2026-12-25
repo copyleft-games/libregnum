@@ -536,7 +536,10 @@ warmth_of (const LiquidMix *self,
 	*out_temperature = CLAMP (*out_temperature, COLDEST, HOTTEST);
 }
 
-/* Gifts to those in reach; what finds nobody waits. */
+/* Gifts to those in reach; what finds nobody waits.  Matter goes in even parts,
+ * and where that is more than somebody has room for, by the room each has: no
+ * more than lies as close as it can.  The rest is lost, like heat beyond what
+ * there can be: kept, it would all be there at once when new liquid comes. */
 static void
 hand_out (LiquidMix           *self,
           const LiquidMixStep *step)
@@ -551,6 +554,10 @@ hand_out (LiquidMix           *self,
 		guint       n = 0;
 		guint       pass;
 		guint       i;
+		const gboolean brings = gift->matter >= 0 && gift->amount > 0.0;
+		const gfloat most = brings ? self->matters[gift->matter]->density * self->matters[gift->matter]->packing : 0.0f;
+		gfloat      least = most;     /* room */
+		gdouble     left = 0.0;       /* of all */
 
 		for (pass = 0; pass < 2; pass++)
 			for (i = 0; i < step->slots && (pass == 0 || n > 0); i++)
@@ -566,6 +573,19 @@ hand_out (LiquidMix           *self,
 				if (pass == 0)
 				{
 					n++;
+					if (brings)
+					{
+						room = MAX (most - load[4 + gift->matter], 0.0f);
+						least = MIN (least, room);
+						left += room;
+					}
+					continue;
+				}
+				if (brings && gift->amount / (n * (gdouble) one) > least)
+				{
+					room = MAX (most - load[4 + gift->matter], 0.0f);
+					if (left > 0.0)
+						load[4 + gift->matter] += (gfloat) (room * MIN (gift->amount / (left * one), 1.0));
 					continue;
 				}
 				if (gift->matter >= 0)
@@ -815,6 +835,7 @@ traits_of (const LiquidMix *self,
 		grains += load[4 + i] / m->density;
 		packing = m->packing;
 	}
+	density = MAX (density, 1.0f);
 	if (grains > 0.0f)
 		/* Krieger and Dougherty 1959 */
 		thick -= 2.5 * packing * log (MAX (1.0f - grains / packing, 0.02f));
@@ -1415,7 +1436,7 @@ run_slots (LiquidMix *self,
            guint      slots)
 {
 	lrg_gpu_program_set_int (self->programs[program], "slots", (gint) slots);
-	lrg_gpu_compute_dispatch (self->compute, self->programs[program], (slots + 63) / 64, 1, 1);
+	_lrg_liquid_run_items (self->compute, self->programs[program], slots);
 	lrg_gpu_compute_barrier (self->compute, LRG_GPU_BARRIER_STORAGE);
 }
 
@@ -1457,7 +1478,7 @@ take_in (LiquidMix    *self,
 	lrg_gpu_buffer_bind (self->news, 1);
 	lrg_gpu_buffer_bind (self->buffers[HAS_LOAD], 2);
 	lrg_gpu_program_set_int (self->programs[MIX_PUT], "count", (gint) self->fresh->len);
-	lrg_gpu_compute_dispatch (self->compute, self->programs[MIX_PUT], (self->fresh->len + 63) / 64, 1, 1);
+	_lrg_liquid_run_items (self->compute, self->programs[MIX_PUT], self->fresh->len);
 	lrg_gpu_compute_barrier (self->compute, LRG_GPU_BARRIER_STORAGE);
 	g_array_set_size (self->fresh, 0);
 }
@@ -1481,6 +1502,9 @@ hand_out_gpu (LiquidMix *self,
 				self->given[i] = 0;
 		g_clear_object (&self->told);
 	}
+	/* the program wrote there in the last step */
+	if (self->gifts->len > 0)
+		lrg_gpu_compute_barrier (self->compute, LRG_GPU_BARRIER_TRANSFER);
 	for (i = 0; i < CARD_GIFTS && self->gifts->len > 0; i++)
 	{
 		const Gift *gift = &g_array_index (self->gifts, Gift, 0);
@@ -1494,6 +1518,7 @@ hand_out_gpu (LiquidMix *self,
 		one.what[0] = (gfloat) gift->matter;
 		one.what[1] = (gfloat) gift->amount;
 		one.state[0] = 1;
+		one.state[3] = G_MAXINT32;
 		lrg_gpu_buffer_write (self->buffers[HAS_GIFTS], i * sizeof one, &one, sizeof one);
 		/* 1: the news under way do not know of it yet */
 		self->given[i] = 1;
@@ -1507,6 +1532,8 @@ hand_out_gpu (LiquidMix *self,
 	lrg_gpu_buffer_bind (self->buffers[HAS_GIFTS], 1);
 	lrg_gpu_buffer_bind (self->buffers[HAS_LOAD], 3);
 	lrg_gpu_program_set_int (p, "gifts", (gint) last);
+	/* the room of all has to fit into 32 bits */
+	lrg_gpu_program_set_float (p, "fine", (gfloat) MIN (4095u, (guint) G_MAXINT32 / MAX (slots, 1u)));
 	for (i = 0; i < 3; i++)
 	{
 		lrg_gpu_program_set_int (p, "pass_", (gint) i);

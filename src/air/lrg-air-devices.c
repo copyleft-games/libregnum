@@ -65,10 +65,12 @@ link_clear (Link *link)
 }
 
 /* The air of the level, NULL for none.  @out_anew: what it knew of this thing is
- * gone or no longer right, and has been taken away. */
+ * gone or no longer right, and has been taken away.  @rest is called when the
+ * component or its entity is switched off, for then this is not. */
 static LrgAirFlow *
 link_follow (Link         *link,
              LrgComponent *component,
+             void        (*rest) (LrgComponent *component),
              gboolean     *out_anew)
 {
 	LrgWorld3D          *world = lrg_component_get_world3d (component);
@@ -90,9 +92,8 @@ link_follow (Link         *link,
 			link->stale = TRUE;
 	if (known != (GObject *) flow)
 	{
-		/* those ids were of another one */
-		link->gas = link->jet = 0;
-		link->stale = TRUE;
+		/* those ids are of another one, which may still be there */
+		link_drop (link);
 		g_weak_ref_set (&link->flow, flow);
 	}
 	if (link->stale)
@@ -101,6 +102,7 @@ link_follow (Link         *link,
 		memcpy (link->at, at, sizeof at);
 		memcpy (link->ahead, ahead, sizeof ahead);
 		link->stale = FALSE;
+		_lrg_air_flow_component_watch (air, component, rest);
 		*out_anew = TRUE;
 	}
 	return flow;
@@ -196,6 +198,12 @@ lrg_air_vent_kind_get_type (void)
 }
 
 static void
+rest_vent (LrgComponent *component)
+{
+	link_drop (&LRG_AIR_VENT_COMPONENT (component)->link);
+}
+
+static void
 lrg_air_vent_component_fixed_update (LrgComponent *component,
                                      gfloat        step)
 {
@@ -210,13 +218,13 @@ lrg_air_vent_component_fixed_update (LrgComponent *component,
 	guint                k;
 
 	(void) step;
-	if (!self->running || !lrg_component_get_enabled (component))
+	if (!self->running)
 	{
 		if (self->link.gas != 0 || self->link.jet != 0)
 			link_drop (&self->link);
 		return;
 	}
-	flow = link_follow (&self->link, component, &anew);
+	flow = link_follow (&self->link, component, rest_vent, &anew);
 	if (flow == NULL || !anew || self->flow <= 0.0f)
 		return;
 	for (k = 0; k < 3; k++)
@@ -481,6 +489,14 @@ set_hole (LrgAirTankComponent *self,
 	                      self->open ? 0.25 * G_PI * self->hole * self->hole : 0.0);
 }
 
+/* Shut, with what is left in it. */
+static void
+rest_tank (LrgComponent *component)
+{
+	look_into (LRG_AIR_TANK_COMPONENT (component));
+	link_drop (&LRG_AIR_TANK_COMPONENT (component)->link);
+}
+
 static void
 lrg_air_tank_component_fixed_update (LrgComponent *component,
                                      gfloat        step)
@@ -491,10 +507,8 @@ lrg_air_tank_component_fixed_update (LrgComponent *component,
 	gboolean             anew;
 
 	(void) step;
-	if (!lrg_component_get_enabled (component))
-		return;
 	look_into (self);
-	flow = link_follow (&self->link, component, &anew);
+	flow = link_follow (&self->link, component, rest_tank, &anew);
 	if (flow == NULL || !anew)
 		return;
 	fill_tank (self);
@@ -508,8 +522,7 @@ lrg_air_tank_component_world_exited (LrgComponent *component,
                                      LrgWorld3D   *world)
 {
 	(void) world;
-	look_into (LRG_AIR_TANK_COMPONENT (component));
-	link_drop (&LRG_AIR_TANK_COMPONENT (component)->link);
+	rest_tank (component);
 }
 
 gdouble
@@ -730,6 +743,12 @@ enum
 static GParamSpec *source_props[SOURCE_N];
 
 static void
+rest_source (LrgComponent *component)
+{
+	link_drop (&LRG_AIR_SOURCE_COMPONENT (component)->link);
+}
+
+static void
 lrg_air_source_component_fixed_update (LrgComponent *component,
                                        gfloat        step)
 {
@@ -739,13 +758,13 @@ lrg_air_source_component_fixed_update (LrgComponent *component,
 	gboolean               anew;
 
 	(void) step;
-	if (!self->running || !lrg_component_get_enabled (component))
+	if (!self->running)
 	{
 		if (self->link.gas != 0)
 			link_drop (&self->link);
 		return;
 	}
-	flow = link_follow (&self->link, component, &anew);
+	flow = link_follow (&self->link, component, rest_source, &anew);
 	if (flow == NULL || !anew)
 		return;
 	air_beside (flow, self->link.at, self->link.ahead, at);
@@ -840,7 +859,7 @@ lrg_air_source_component_class_init (LrgAirSourceComponentClass *klass)
 	 *
 	 * Since: 0.36
 	 */
-	source_props[SOURCE_RATE] = g_param_spec_float ("rate", NULL, "g/s", 0.0f, 1e6f, 0.0f, rw);
+	source_props[SOURCE_RATE] = g_param_spec_float ("rate", NULL, "Grams a second", 0.0f, 1e6f, 0.0f, rw);
 
 	/**
 	 * LrgAirSourceComponent:watts:

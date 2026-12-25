@@ -713,6 +713,23 @@ PUBLIC_HEADERS := \
 	src/substance/lrg-failure-component.h \
 	src/substance/lrg-failure-voxels.h \
 	src/substance/lrg-failure-net.h \
+	src/substance/lrg-stuff.h \
+	src/substance/lrg-grain.h \
+	src/substance/lrg-section.h \
+	src/substance/lrg-laminate.h \
+	src/substance/lrg-sounding-plate.h \
+	src/substance/lrg-fastening.h \
+	src/substance/lrg-fastened.h \
+	src/substance/lrg-strap.h \
+	src/substance/lrg-change.h \
+	src/substance/lrg-changing.h \
+	src/substance/lrg-joined-beam.h \
+	src/substance/lrg-joinery.h \
+	src/substance/lrg-heap.h \
+	src/substance/lrg-fastening-component.h \
+	src/substance/lrg-strap-component.h \
+	src/substance/lrg-change-component.h \
+	src/substance/lrg-heap-component.h \
 	src/ocean/lrg-sea.h \
 	src/ocean/lrg-sea-patch.h \
 	src/ocean/lrg-surf.h \
@@ -1379,6 +1396,7 @@ SOURCES := \
 	src/paint/lrg-paint-icons.c \
 	src/paint/lrg-paint-font.c \
 	src/paint/lrg-paint-emoji.c \
+	src/paint/lrg-paint-outline.c \
 	src/ui/lrg-ui-event.c \
 	src/ui/lrg-ui-author.c \
 	src/ui/lrg-widget.c \
@@ -1904,6 +1922,28 @@ SOURCES := \
 	src/depth/lrg-hull-component.c \
 	src/depth/lrg-hull-mount-component.c \
 	src/depth/lrg-ship-component.c \
+	src/substance/lrg-make-parts.c \
+	src/substance/lrg-stuff.c \
+	src/substance/lrg-grain.c \
+	src/substance/lrg-section.c \
+	src/substance/lrg-laminate.c \
+	src/substance/lrg-sounding-plate.c \
+	src/substance/lrg-fastening.c \
+	src/substance/lrg-fastening-laws.c \
+	src/substance/lrg-fastened.c \
+	src/substance/lrg-strap.c \
+	src/substance/lrg-change-laws.c \
+	src/substance/lrg-change.c \
+	src/substance/lrg-changing.c \
+	src/substance/lrg-joined-beam.c \
+	src/substance/lrg-joinery.c \
+	src/substance/lrg-heap.c \
+	src/substance/lrg-make-condition.c \
+	src/substance/lrg-make-level.c \
+	src/substance/lrg-fastening-component.c \
+	src/substance/lrg-strap-component.c \
+	src/substance/lrg-change-component.c \
+	src/substance/lrg-heap-component.c \
 	src/depth/lrg-hull-parts.c \
 	src/depth/lrg-hull-shape.c \
 	src/depth/lrg-hull-look.c \
@@ -3164,6 +3204,7 @@ $(BUILDDIR)/$(PC_FILE): libregnum.pc.in config.mk | $(BUILDDIR)
 	        -e 's|@VERSION@|$(VERSION)|g' \
 	        -e 's|@API_VERSION@|$(API_VERSION)|g' \
 	        -e 's|@FRIBIDI_PC@|$(if $(filter 1,$(HAS_FRIBIDI)),fribidi,)|g' \
+	        -e 's|@HARFBUZZ_PC@|$(if $(filter 1,$(HAS_HARFBUZZ)),harfbuzz,)|g' \
 	        $< > $@
 
 # =============================================================================

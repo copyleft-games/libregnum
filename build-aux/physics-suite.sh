@@ -14,9 +14,52 @@
 # physics" does that.  PHYSICS_JOBS tests run at a time (default 4).
 
 set -u
+
+usage () {
+	cat <<'EOF'
+Usage: physics-suite.sh BINDIR [--write|--check]
+       physics-suite.sh -h|--help
+       physics-suite.sh --license
+
+Runs the tests in BINDIR whose results a formula or a paper knows, and prints
+them in one table. To be started in tests/; "make physics", "make physics-write"
+and "make physics-check" do that. PHYSICS_JOBS tests run at a time (default 4).
+
+  --write    also put the table into docs/modules/air/physics.org
+  --check    also say where that page is stale
+
+Examples:
+  cd tests && ../build-aux/physics-suite.sh build/release/tests
+  cd tests && PHYSICS_JOBS=2 ../build-aux/physics-suite.sh build/release/tests --check
+EOF
+}
+
+case ${1:-} in
+-h|--help)
+	usage
+	exit 0
+	;;
+--license)
+	echo 'AGPL-3.0-or-later'
+	exit 0
+	;;
+''|-*)
+	usage >&2
+	exit 2
+	;;
+esac
+case ${2:-} in
+''|--write|--check) ;;
+*)
+	echo "physics-suite.sh: unknown mode ${2}" >&2
+	usage >&2
+	exit 2
+	;;
+esac
+
 # on the processor, and no window on anybody's desktop
 unset DISPLAY WAYLAND_DISPLAY
-bin=${1:?the directory of the test binaries}
+bin=$1
 mode=${2:-}
 page=../docs/modules/air/physics.org
 # the tests that have such checks, in the order of the table; the long ones run
@@ -242,6 +285,46 @@ test-ocean-swimmer /ocean/swimmer/speeds
 test-ocean-swimmer /ocean/swimmer/breath
 test-ocean-swimmer /ocean/swimmer/cold
 test-ocean-swimmer /ocean/swimmer/decompression
+test-substance-layers /substance/grain
+test-substance-layers /substance/section
+test-substance-layers /substance/laminate
+test-substance-layers /substance/concrete
+test-substance-layers /substance/mixture
+test-substance-layers /substance/plate
+test-substance-joints /substance/joints/bars
+test-substance-joints /substance/joints/weld
+test-substance-joints /substance/joints/bonds
+test-substance-joints /substance/joints/shares
+test-substance-joints /substance/joints/time
+test-substance-joints /substance/joints/planks
+test-substance-strap /substance/strap/pull
+test-substance-strap /substance/strap/rest
+test-substance-strap /substance/strap/note
+test-substance-strap /substance/strap/strength
+test-substance-strap /substance/strap/bundle
+test-substance-strap /substance/strap/snap
+test-substance-level /substance/level/crate-holds
+test-substance-level /substance/level/shelf
+test-substance-change /substance/change/heat
+test-substance-change /substance/change/wet-bulb
+test-substance-change /substance/change/kept
+test-substance-change /substance/change/steel
+test-substance-change /substance/change/concrete
+test-substance-change /substance/change/bread
+test-substance-change /substance/change/melts
+test-substance-level /substance/level/air
+test-substance-change /substance/change/loaf
+test-substance-change /substance/change/frost
+test-substance-join /substance/join/door
+test-substance-join /substance/join/row
+test-substance-join /substance/join/weather
+test-substance-join /substance/join/pace
+test-substance-join /substance/join/blow
+test-substance-join /substance/join/round
+test-substance-join /substance/join/handed-on
+test-substance-heap /substance/heap/cone
+test-substance-heap /substance/heap/cut
+test-substance-heap /substance/heap/foot
 test-weight /weight/shapes
 test-weight /weight/meshes
 test-weight /weight/sums

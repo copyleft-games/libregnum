@@ -18,6 +18,7 @@
 #include "../world3d/components/lrg-mesh-renderer-component.h"
 #include "../world3d/lrg-entity3d.h"
 #include "../world3d/lrg-world3d.h"
+#include "lrg-condition-component-private.h"
 #include "lrg-ageing-join.h"
 #include "lrg-ageing-private.h"
 #include "lrg-condition-component.h"
@@ -617,6 +618,12 @@ lrg_condition_component_world_exited (LrgComponent *component,
                                       LrgWorld3D   *world)
 {
 	leave (LRG_CONDITION_COMPONENT (component));
+}
+
+LrgConditionKinds *
+_lrg_condition_component_get_kinds (LrgConditionComponent *self)
+{
+	return self->store != NULL ? lrg_condition_store_get_kinds (self->store) : NULL;
 }
 
 const LrgCondition *

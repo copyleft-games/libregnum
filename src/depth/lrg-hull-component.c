@@ -137,6 +137,8 @@ struct _LrgHullComponent
 	gdouble            wave;           /* s since the water moved */
 	guint              turn;           /* the wall that may be drawn anew first */
 	gdouble            taken;          /* kg from the sea that is outside */
+	BondBooks          carried;        /* what hulls before this one had let in and out: only the parts
+	                                    * that have left */
 	LrgBond           *bond;           /* whose ledger counts it, or NULL */
 	LrgHullComponent  *around;         /* the hull it is in, only in a step; NULL */
 	guint              around_room;
@@ -345,10 +347,10 @@ add_books (BondBooks *books,
 
 	if (hull == NULL)
 		return;
-	books->water_left -= hull->sea_water;
-	books->energy_left += hull->given;
+	books->water_left += self->carried.water_left - hull->sea_water;
+	books->energy_left += self->carried.energy_left + hull->given;
 	for (k = 0; k < LRG_AIR_N_SPECIES; k++)
-		books->gas_left[k] += hull->sea_gas[k];
+		books->gas_left[k] += self->carried.gas_left[k] + hull->sea_gas[k];
 	for (i = 0; i < hull->rooms->len; i++)
 	{
 		const HullRoom *room = g_ptr_array_index (hull->rooms, i);
@@ -358,6 +360,23 @@ add_books (BondBooks *books,
 		for (k = 0; k < LRG_AIR_N_SPECIES; k++)
 			books->gas[k] += room->mass[k];
 	}
+}
+
+/* After its hull was made anew or loaded: what it has more or less than in @before has
+ * come from outside or gone there, and the sums of the ledger are what they were. */
+static void
+carry_books (LrgHullComponent *self,
+             const BondBooks  *before)
+{
+	BondBooks now;
+	guint     k;
+
+	memset (&now, 0, sizeof now);
+	add_books (&now, self);
+	self->carried.water_left += before->water + before->water_left - now.water - now.water_left;
+	self->carried.energy_left += before->energy + before->energy_left - now.energy - now.energy_left;
+	for (k = 0; k < LRG_AIR_N_SPECIES; k++)
+		self->carried.gas_left[k] += before->gas[k] + before->gas_left[k] - now.gas[k] - now.gas_left[k];
 }
 
 static void
@@ -549,7 +568,7 @@ find_surface (LrgHullComponent *self,
 			g_autoptr(LrgSeaColumn) like = NULL;
 
 			/* a lake, or oil: the salt that weighs as much, as far as salt goes */
-			like = lrg_sea_column_new (CLAMP ((s.density - 999.7) / 0.78, 0.0, 42.0), 10.0, 4.0, 500.0, HULL_AIR, self->hull->gravity);
+			like = lrg_sea_column_new (CLAMP ((s.density - 999.7) / 0.78, 0.0, 42.0), 283.15, 277.15, 500.0, HULL_AIR, self->hull->gravity);
 			lrg_hull_set_sea (self->hull, like);
 		}
 		return s.surface;
@@ -772,6 +791,7 @@ inherit (LrgHull *from,
 		now->fold = old->fold;
 		now->folding = old->folding;
 		now->driven = old->driven;
+		now->drive = old->drive;
 		memcpy (now->drive_way, old->drive_way, sizeof now->drive_way);
 	}
 }
@@ -790,7 +810,8 @@ let_go (LrgHullComponent *self)
 	g_array_set_size (self->valves, 0);
 }
 
-static void
+/* FALSE when there is something saved that is not of this hull. */
+static gboolean
 build (LrgHullComponent *self)
 {
 	LrgEntity3D      *entity = lrg_component_get_entity (LRG_COMPONENT (self));
@@ -800,12 +821,17 @@ build (LrgHullComponent *self)
 	gfloat            home[16];
 	guint             bottles[8];
 	guint             n_bottles = 0;
+	BondBooks         before;
+	gdouble           owed = 0.0;
+	gboolean          fits = TRUE;
 	guint             i;
 	guint             k;
 
 	if (entity == NULL || world == NULL)
-		return;
+		return TRUE;
 	self->stale = FALSE;
+	memset (&before, 0, sizeof before);
+	add_books (&before, self);
 	let_go (self);
 	old = g_steal_pointer (&self->hull);
 	if (old != NULL)
@@ -936,22 +962,32 @@ build (LrgHullComponent *self)
 	g_ptr_array_unref (found.rooms);
 	g_ptr_array_unref (found.walls);
 	if (old != NULL)
+	{
 		inherit (old, self->hull);
-	self->taken = self->hull->sea_water;
+		/* what is still to be told to the sea and the air outside */
+		owed = old->sea_water - self->taken;
+		memcpy (self->hull->breaths, old->breaths, sizeof self->hull->breaths);
+	}
+	self->taken = self->hull->sea_water - owed;
 	self->told = g_signal_connect (self->hull, "event", G_CALLBACK (on_event), self);
 	_lrg_hull_set_told (self->hull, _lrg_air_net_is_guest (world));
 	if (self->saved != NULL)
 	{
-		if (!_lrg_hull_load (self->hull, self->saved))
+		fits = _lrg_hull_load (self->hull, self->saved);
+		if (fits)
+			self->taken = self->hull->sea_water;
+		else
 			g_warning ("hull3d: what was saved is of another hull");
-		self->taken = self->hull->sea_water;
 		g_clear_pointer (&self->saved, g_bytes_unref);
 	}
+	if (old != NULL)
+		carry_books (self, &before);
 	if (self->room_parts->len == 0 && !self->warned)
 	{
 		self->warned = TRUE;
 		g_warning ("hull3d: \"%s\" has no hull-room3d below it", lrg_entity3d_get_name (entity) != NULL ? lrg_entity3d_get_name (entity) : "");
 	}
+	return fits;
 }
 
 /* ==========================================================================
@@ -1890,7 +1926,7 @@ lrg_hull_component_fixed_update (LrgComponent *component,
 		return;
 	join_sea (self, world);
 	if (self->hull == NULL || self->stale)
-		build (self);
+		(void) build (self);
 	if (self->hull == NULL)
 		return;
 	self->time += step;
@@ -2020,7 +2056,7 @@ lrg_hull_component_prepare (LrgHullComponent *self)
 		return FALSE;
 	join_sea (self, world);
 	if (self->hull == NULL || self->stale)
-		build (self);
+		(void) build (self);
 	if (self->hull != NULL)
 		take_pose (self, world);
 	return self->hull != NULL && lrg_hull_get_n_rooms (self->hull) > 0;
@@ -2101,6 +2137,8 @@ gboolean
 lrg_hull_component_apply_state (LrgHullComponent *self,
                                 GBytes           *state)
 {
+	BondBooks before;
+
 	g_return_val_if_fail (LRG_IS_HULL_COMPONENT (self) && state != NULL, FALSE);
 	if (self->hull == NULL || self->stale)
 	{
@@ -2109,13 +2147,15 @@ lrg_hull_component_apply_state (LrgHullComponent *self,
 		self->saved = g_bytes_ref (state);
 		if (lrg_component_get_world3d (LRG_COMPONENT (self)) == NULL)
 			return TRUE;
-		build (self);
-		return self->hull != NULL;
+		return build (self);
 	}
+	memset (&before, 0, sizeof before);
+	add_books (&before, self);
 	if (!_lrg_hull_load (self->hull, state))
 		return FALSE;
 	/* the water and the air around it have been saved with what was missing there */
 	self->taken = self->hull->sea_water;
+	carry_books (self, &before);
 	return TRUE;
 }
 

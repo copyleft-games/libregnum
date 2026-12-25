@@ -143,6 +143,7 @@ typedef struct
 struct _LrgAirSnapshot
 {
 	guint64     serial;
+	guint64     number;               /* no other in the program has it, of whatever grid */
 	gfloat      origin[3];
 	gfloat      cell;                 /* level 0 */
 	gint        n[3];                 /* bricks */
@@ -279,11 +280,21 @@ G_GNUC_INTERNAL void             _lrg_air_walls_table     (LrgAirSnapshot *snap)
 /* A copy that shares every part; the tables are not copied. */
 G_GNUC_INTERNAL LrgAirSnapshot * _lrg_air_snapshot_fork   (const LrgAirSnapshot *from);
 
+/* What tells a snapshot from every other.  Serials count from 1 in each grid, so
+ * they only say something about snapshots of the same one. */
+G_GNUC_INTERNAL guint64          _lrg_air_snapshot_next_number (void);
+G_GNUC_INTERNAL guint64          _lrg_air_snapshot_get_number  (const LrgAirSnapshot *self);
+
 /* An entry of the world the shapes were read from: lrg-air-grid-world.c. */
 G_GNUC_INTERNAL guint            _lrg_air_world_sync      (LrgAirGrid *grid,
                                                            LrgWorld3D *world,
                                                            GHashTable *known);
 G_GNUC_INTERNAL void             _lrg_air_world_part_free (gpointer part);
+
+/* Gives back the components the shapes were read from, for a grid that is not
+ * read from its level again.  On the thread of the level, also while another one
+ * updates the grid: that needs only the shapes, which stay. */
+G_GNUC_INTERNAL void             _lrg_air_grid_let_go_of_world (LrgAirGrid *self);
 
 /* Where it is, without a snapshot. */
 G_GNUC_INTERNAL void             _lrg_air_grid_get_box (LrgAirGrid *self,
@@ -303,5 +314,15 @@ G_GNUC_INTERNAL gboolean _lrg_air_grid_get_skip_movers (LrgAirGrid *self);
  * calls later, also when it was done before, so that a level goes the same way
  * on every machine that is fast enough.  Others have it as soon as it is done. */
 G_GNUC_INTERNAL gboolean         _lrg_air_grid_update_live (LrgAirGrid *self);
+
+/* Whether all that was asked for is in the snapshot, rooms and all. */
+G_GNUC_INTERNAL gboolean         _lrg_air_grid_is_settled (LrgAirGrid *self);
+
+/* lrg_air_grid_debug_draw() of a grid that is gone. */
+G_GNUC_INTERNAL void             _lrg_air_snapshot_debug_draw (LrgAirSnapshot *snap,
+                                                               LrgDebugDraw   *draw,
+                                                               LrgAirDebug     what,
+                                                               const gfloat   *around,
+                                                               gfloat          radius);
 
 G_END_DECLS

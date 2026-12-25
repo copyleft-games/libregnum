@@ -147,6 +147,8 @@ test_hill (void)
 		gfloat       up = i == 0 ? 4.0f : 15.0f;
 		const gfloat top[3] = { 0.0f, 12.0f + up, 0.0f };
 		gdouble      open = 10.0 * log ((up + 0.05) / 0.05) / log (10.05 / 0.05);
+		/* right over it the wind is a third too slow; higher up it is right */
+		gdouble      allowed = i == 0 ? 0.13 : 0.05;
 		gdouble      more;
 
 		lrg_air_wind_sample (wind, top, v);
@@ -154,8 +156,7 @@ test_hill (void)
 		g_test_message ("%.0f m above the top: faster by %.3f, Taylor and Lee %.3f", (gdouble) up, more,
 		                1.6 * 12.0 / 30.0 * exp (-4.0 * up / 30.0));
 		physics_check ("wind", physics_words ("%.0f m over a hill of 12 m, faster by", (gdouble) up), "Taylor and Lee 1984", "", 1.6 * 12.0 / 30.0 * exp (-4.0 * up / 30.0),
-		               more, 0.13);
-		g_assert_cmpfloat (fabs (more - 1.6 * 12.0 / 30.0 * exp (-4.0 * up / 30.0)), <, 0.13);
+		               more, allowed);
 		g_assert_cmpfloat (more, >, 0.0);
 	}
 	{

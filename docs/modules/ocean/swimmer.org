@@ -71,7 +71,7 @@ The entity stands at the feet and looks along x. Properties: =mass=, =height=, =
 - =lrg_swimmer_component_climb()=: onto what is right ahead and within reach. It takes a pull of up to one and a half times one's weight and about two seconds, and a raft is pushed down by it. Hands hold the edge, then a knee goes over it (=LRG_PERSON_SWIM_CLIMB=). Nobody comes up through a deck: who is below it has to swim out from under it first, and there has to be room over the edge. =lrg_swimmer_component_is_climbing()=, =lrg_swimmer_component_is_standing()=.
 - =lrg_swimmer_component_get_eyes()= is for a camera, =lrg_swimmer_component_get_swimmer()= the body, =lrg_swimmer_component_get_body_id()= the one in the physics.
 
-A =person3d= on the same entity swims with arms and legs (=lrg_person_component_set_swim()=, =LrgPersonSwim=, =lrg_person_swim_get_type()=). Breath, water inside, warmth and tissues are saved with a game.
+A =person3d= on the same entity swims with arms and legs (=lrg_person_component_set_swim()=, =LrgPersonSwim=, =lrg_person_swim_get_type()=). Breath, water inside, warmth and tissues are saved with a game, and how fast the body moves; where it is and how it lies the entity knows.
 
 ** LrgDecompression
 :PROPERTIES:

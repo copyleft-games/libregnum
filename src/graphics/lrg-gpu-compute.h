@@ -38,6 +38,13 @@ G_BEGIN_DECLS
  */
 #define LRG_GPU_COMPUTE_ERROR (lrg_gpu_compute_error_quark ())
 
+/**
+ * lrg_gpu_compute_error_quark:
+ *
+ * Returns: the domain of #LrgGpuComputeError
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 GQuark lrg_gpu_compute_error_quark (void);
 
@@ -280,6 +287,10 @@ gboolean lrg_gpu_compute_make_current (LrgGpuCompute *self);
  *
  * Runs @program with the uniforms, buffers and images it was given.  Returns
  * at once: the graphics card works on while the program goes on.
+ *
+ * OpenGL promises 65535 work groups along each axis.  More than the context
+ * allows are refused with a critical message, and nothing runs: whoever has
+ * more to do spreads it over two axes.
  *
  * Since: 0.36
  */
@@ -536,7 +547,8 @@ gsize lrg_gpu_buffer_get_size (LrgGpuBuffer *self);
  * lrg_gpu_buffer_get_gl_id:
  * @self: an #LrgGpuBuffer
  *
- * Returns: the GL name, to use it as a vertex buffer in drawing code
+ * Returns: the GL name, to use it as a vertex buffer in drawing code; 0 when
+ *   its context is not current, or was closed with its window
  *
  * Since: 0.36
  */
@@ -685,7 +697,8 @@ LrgGpuTexture3D * lrg_gpu_texture3d_new (LrgGpuCompute      *compute,
  * lrg_gpu_texture3d_get_gl_id:
  * @self: an #LrgGpuTexture3D
  *
- * Returns: the GL name, for drawing code
+ * Returns: the GL name, for drawing code; 0 when its context is not current,
+ *   or was closed with its window
  *
  * Since: 0.36
  */

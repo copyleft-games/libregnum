@@ -92,10 +92,17 @@ gdouble     _lrg_wound_cloth_get_damp   (WoundCloth       *self);
 G_GNUC_INTERNAL
 gdouble     _lrg_wound_cloth_rain       (WoundCloth       *self,
                                          gdouble           water);
-/* How often it is worked out: s, 0.05 at first. */
+/* For those that are worked out on another thread: blood and holes that came wait until
+ * somebody hands them over, while nobody works on the cloth. */
 G_GNUC_INTERNAL
-void        _lrg_wound_cloth_set_pace   (WoundCloth       *self,
-                                         gdouble           each);
+void        _lrg_wound_cloth_set_apart  (WoundCloth       *self);
+G_GNUC_INTERNAL
+void        _lrg_wound_cloth_hand_over  (WoundCloth       *self);
+/* Makes the shape of a part before anybody is hit, on any thread. */
+G_GNUC_INTERNAL
+void        _lrg_wound_cloth_prewarm    (LrgPerson        *person,
+                                         guint             part,
+                                         LrgAnatomy       *anatomy);
 /* Lets the time pass.  @drying: kg/(m2 s) of a wide wet face.  What drips off goes to
  * @out_dripped, and where to @out_at (on the shape as it was made). */
 G_GNUC_INTERNAL
@@ -135,13 +142,21 @@ void        _lrg_wound_cloth_get_totals (WoundCloth       *self,
 G_GNUC_INTERNAL
 gdouble     _lrg_wound_cloth_get_area   (WoundCloth       *self,
                                          gdouble           mass);
-/* The material of its part with the stains in it, up to date; @side: of its picture,
- * @most: tiles of it that are painted now; a new one is made whole.
- * NULL without a window, without a picture of its own, or where nothing is. */
+/* Paints what has changed, on any thread: @side of its picture, 0 for none; @most: tiles
+ * that are painted now; a new picture is made whole.  Returns how many. */
 G_GNUC_INTERNAL
-LrgMaterial *_lrg_wound_cloth_draw      (WoundCloth       *self,
+guint       _lrg_wound_cloth_prepare    (WoundCloth       *self,
                                          guint             side,
                                          guint             most);
+/* Sends that to the card, and gives the material of its part with the stains in it; NULL
+ * without a window, without a picture of its own, or where nothing is. */
+G_GNUC_INTERNAL
+LrgMaterial *_lrg_wound_cloth_draw      (WoundCloth       *self);
+G_GNUC_INTERNAL
+gboolean    _lrg_wound_cloth_has_news   (WoundCloth       *self);
+/* What the last _draw() gave; also while somebody works on the cloth. */
+G_GNUC_INTERNAL
+LrgMaterial *_lrg_wound_cloth_get_material (WoundCloth    *self);
 /* The same as bytes, for tests: 4 a pixel, @side times @side. */
 G_GNUC_INTERNAL
 gboolean    _lrg_wound_cloth_paint      (WoundCloth       *self,

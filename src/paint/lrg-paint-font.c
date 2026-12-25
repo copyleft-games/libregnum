@@ -10,6 +10,9 @@
  *
  *  1. Lines are split at '\n' and each is put in visual order
  *     (fribidi: UAX #9 levels, mirroring, Arabic joining/shaping).
+ *     A line with a script whose letters change with their neighbours
+ *     (Arabic, the Indic scripts, Thai, marks on letters) goes to
+ *     HarfBuzz instead, run by run, and comes back as glyph numbers.
  *  2. Each codepoint is resolved through the fallback chain and placed
  *     with unrounded `hmtx` advances plus GPOS/kern pair kerning. This
  *     step needs only the font tables, so measuring is exact and works
@@ -18,7 +21,9 @@
  *     LoadFontData (FONT_SDF, i.e. stb_truetype's exact distance
  *     field), whose ±2 px band is widened to LRG_PAINT_FONT_SDF_SPREAD
  *     by dead-reckoning distance propagation so outlines and glows have
- *     room, then shelf-packed into an atlas page.
+ *     room, then shelf-packed into an atlas page. Shaped glyphs, which
+ *     no codepoint names, get their field from HarfBuzz's outline
+ *     (lrg-paint-outline.c).
  *  4. Each glyph becomes one LRG_PAINT_PRIM_GLYPH instance; the paint
  *     shader turns the sampled distance into coverage with a
  *     screen-space-derivative smoothstep, plus outline and glow.
@@ -44,6 +49,7 @@
 #endif
 
 #include "lrg-paint-font.h"
+#include "lrg-paint-outline.h"
 #include "lrg-paint-emoji.h"
 #include "lrg-paint-emoji-private.h"
 #include "lrg-paint-private.h"
@@ -1428,6 +1434,10 @@ struct _LrgPaintFont
 	GHashTable *resolved;     /* codepoint -> chain index + 2 */
 	GPtrArray  *fallbacks;    /* LrgPaintFont */
 	guint       n_rasterised;
+#ifdef LRG_HAS_HARFBUZZ
+	hb_font_t  *hb;           /* one unit is one design unit; made on first use */
+	GHashTable *shaped;       /* glyph number -> Glyph */
+#endif
 };
 
 G_DEFINE_FINAL_TYPE (LrgPaintFont, lrg_paint_font, G_TYPE_OBJECT)
@@ -1450,6 +1460,11 @@ lrg_paint_font_finalize (GObject *object)
 {
 	LrgPaintFont *self = LRG_PAINT_FONT (object);
 
+#ifdef LRG_HAS_HARFBUZZ
+	/* it reads the face's bytes */
+	g_clear_pointer (&self->hb, hb_font_destroy);
+	g_clear_pointer (&self->shaped, g_hash_table_unref);
+#endif
 	face_clear (&self->face);
 	g_clear_pointer (&self->source, g_bytes_unref);
 	g_clear_pointer (&self->path, g_free);
@@ -1808,6 +1823,72 @@ rasterise (LrgPaintFont *self,
 	return TRUE;
 }
 
+#ifdef LRG_HAS_HARFBUZZ
+
+/* hb_font_of: the face as HarfBuzz knows it, NULL when it has none */
+static hb_font_t *
+hb_font_of (LrgPaintFont *self)
+{
+	hb_blob_t *blob;
+	hb_face_t *face;
+
+	if (self->hb != NULL)
+		return self->hb;
+	if (!ensure_face (self))
+		return NULL;
+	blob = hb_blob_create ((const gchar *) self->face.data, (guint) self->face.len, HB_MEMORY_MODE_READONLY, NULL, NULL);
+	face = hb_face_create (blob, 0);
+	self->hb = hb_font_create (face);
+	hb_font_set_scale (self->hb, self->face.upem, self->face.upem);
+	hb_font_make_immutable (self->hb);
+	hb_face_destroy (face);
+	hb_blob_destroy (blob);
+	return self->hb;
+}
+
+/* get_shaped: the glyph @gid of this face, with its field in the atlas
+ * when @draw */
+static Glyph *
+get_shaped (LrgPaintFont *self,
+            guint         gid,
+            gboolean      draw)
+{
+	Glyph *glyph;
+
+	if (self->shaped == NULL)
+		self->shaped = g_hash_table_new_full (g_direct_hash, g_direct_equal, NULL, g_free);
+	glyph = g_hash_table_lookup (self->shaped, GUINT_TO_POINTER (gid));
+	if (glyph == NULL)
+	{
+		glyph = g_new0 (Glyph, 1);
+		glyph->gid = gid;
+		g_hash_table_insert (self->shaped, GUINT_TO_POINTER (gid), glyph);
+	}
+	if (draw && !glyph->rasterised)
+	{
+		g_autofree guint8 *field = NULL;
+		gint               left = 0;
+		gint               top = 0;
+
+		glyph->rasterised = TRUE;
+		field = _lrg_paint_outline_render (hb_font_of (self), gid, self->base_scale, LRG_PAINT_FONT_SDF_SPREAD,
+		                                   &glyph->w, &glyph->h, &left, &top);
+		if (field != NULL)
+		{
+			atlas_insert (glyph->w, glyph->h, &glyph->page, &glyph->ax, &glyph->ay);
+			atlas_write (glyph->page, glyph->ax, glyph->ay, glyph->w, glyph->h, field);
+			glyph->ink = TRUE;
+			glyph->off_x = left;
+			glyph->off_y = top + self->base_ascent;
+			self->n_rasterised++;
+			atlas_glyph_count++;
+		}
+	}
+	return glyph;
+}
+
+#endif /* LRG_HAS_HARFBUZZ */
+
 gboolean
 lrg_paint_font_has_glyph (LrgPaintFont *self,
                           gunichar      codepoint)
@@ -2024,6 +2105,16 @@ lrg_paint_text_has_bidi (void)
 #endif
 }
 
+gboolean
+lrg_paint_text_has_shaping (void)
+{
+#ifdef LRG_HAS_HARFBUZZ
+	return TRUE;
+#else
+	return FALSE;
+#endif
+}
+
 /* is_rtl_char: strong right-to-left scripts and the RTL controls */
 static gboolean
 is_rtl_char (gunichar cp)
@@ -2164,7 +2255,39 @@ typedef struct
 	gfloat        y;        /* top of the line */
 	gfloat        advance;
 	const gchar  *emoji;    /* a colour emoji cluster (interned), or NULL */
+	gboolean      shaped;   /* @gid of @font, not @cp */
+	guint         gid;
+	gfloat        lift;     /* up from the baseline: marks */
 } Placed;
+
+/* glyph_of: what @p draws, in the atlas when @draw; @made says whether it
+ * was put there now */
+static Glyph *
+glyph_of (const Placed *p,
+          gboolean      draw,
+          gboolean     *made)
+{
+	Glyph   *glyph;
+	gboolean had;
+
+#ifdef LRG_HAS_HARFBUZZ
+	if (p->shaped)
+	{
+		had = get_shaped (p->font, p->gid, FALSE)->rasterised;
+		glyph = get_shaped (p->font, p->gid, draw);
+		if (made != NULL)
+			*made = !had && glyph->rasterised;
+		return glyph;
+	}
+#endif
+	glyph = get_glyph (p->font, p->cp);
+	had = glyph == NULL || glyph->rasterised;
+	if (draw && !had)
+		(void) rasterise (p->font, p->cp, glyph);
+	if (made != NULL)
+		*made = !had && draw;
+	return glyph;
+}
 
 /*
  * layout_line:
@@ -2202,6 +2325,9 @@ layout_line (LrgPaintFont   *self,
 		p.cp = cp;
 		p.y = top;
 		p.emoji = NULL;
+		p.shaped = FALSE;
+		p.gid = 0;
+		p.lift = 0.0f;
 
 		/* A colour emoji: the whole cluster is one picture, placed
 		 * with its shaped advance (lrg-paint-emoji.c) */
@@ -2276,6 +2402,270 @@ layout_line (LrgPaintFont   *self,
 	return count > 0 ? pen - spacing : 0.0f;
 }
 
+#ifdef LRG_HAS_HARFBUZZ
+
+/* wants_shaping: whether letters of the line change with their neighbours,
+ * or carry marks that have to be put in their place */
+static gboolean
+wants_shaping (const gchar *line,
+               gssize       length)
+{
+	const gchar *p;
+
+	for (p = line; p < line + length; p = g_utf8_next_char (p))
+	{
+		gunichar cp;
+
+		if ((guchar) *p < 0xCC)
+			continue;
+		cp = g_utf8_get_char (p);
+		if ((cp >= 0x0300 && cp <= 0x036F) ||                       /* marks on letters */
+		    (cp >= 0x0591 && cp <= 0x05C7) ||                       /* Hebrew points */
+		    (cp >= 0x0600 && cp <= 0x109F) ||                       /* Arabic to Myanmar */
+		    (cp >= 0x1700 && cp <= 0x18AF) ||                       /* Philippine, Khmer, Mongolian */
+		    (cp >= 0x1900 && cp <= 0x1CFF) ||                       /* Limbu to the Vedic signs */
+		    (cp >= 0x1DC0 && cp <= 0x1DFF) ||
+		    (cp >= 0xA800 && cp <= 0xABFF && !(cp >= 0xA830 && cp <= 0xA83F)) ||
+		    (cp >= 0x10A00 && cp <= 0x11FFF) || (cp >= 0x1E900 && cp <= 0x1E95F))
+			return TRUE;
+	}
+	return FALSE;
+}
+
+typedef struct
+{
+	glong         start;
+	glong         end;
+	LrgPaintFont *font;
+	hb_script_t   script;
+	guint8        level;
+	gboolean      emoji;
+} Run;
+
+/* run_fonts: the font of every character: the first that has it, and for a
+ * mark or a joiner the one of the letter it belongs to when that has it too */
+static void
+run_fonts (LrgPaintFont   *self,
+           const gunichar *cps,
+           glong           n,
+           LrgPaintFont  **fonts)
+{
+	glong i;
+
+	for (i = 0; i < n; i++)
+	{
+		GUnicodeType type = g_unichar_type (cps[i]);
+		gboolean     mark = type == G_UNICODE_NON_SPACING_MARK || type == G_UNICODE_SPACING_MARK ||
+		                    type == G_UNICODE_ENCLOSING_MARK || is_invisible (cps[i]);
+
+		if (mark && i > 0 && fonts[i - 1] != NULL && (is_invisible (cps[i]) || get_glyph (fonts[i - 1], cps[i]) != NULL))
+			fonts[i] = fonts[i - 1];
+		else
+			fonts[i] = is_invisible (cps[i]) ? self : lrg_paint_font_resolve (self, cps[i]);
+	}
+}
+
+/* run_levels: which way each character goes, by UAX #9 */
+static void
+run_levels (const gunichar   *cps,
+            glong             n,
+            LrgTextDirection  direction,
+            guint8           *levels)
+{
+	gboolean any_rtl = direction == LRG_TEXT_DIRECTION_RTL;
+	glong    i;
+
+	for (i = 0; i < n && !any_rtl; i++)
+		any_rtl = is_rtl_char (cps[i]);
+	memset (levels, 0, (gsize) n);
+	if (!any_rtl)
+		return;
+#ifdef LRG_HAS_FRIBIDI
+	{
+		g_autofree FriBidiCharType    *types = g_new (FriBidiCharType, n);
+		g_autofree FriBidiBracketType *brackets = g_new (FriBidiBracketType, n);
+		g_autofree FriBidiLevel       *found = g_new0 (FriBidiLevel, n);
+		FriBidiParType                 pdir = direction == LRG_TEXT_DIRECTION_RTL ? FRIBIDI_PAR_RTL
+		                                      : direction == LRG_TEXT_DIRECTION_LTR ? FRIBIDI_PAR_LTR : FRIBIDI_PAR_ON;
+
+		fribidi_get_bidi_types ((const FriBidiChar *) cps, (FriBidiStrIndex) n, types);
+		fribidi_get_bracket_types ((const FriBidiChar *) cps, (FriBidiStrIndex) n, types, brackets);
+		if (fribidi_get_par_embedding_levels_ex (types, brackets, (FriBidiStrIndex) n, &pdir, found) != 0)
+			for (i = 0; i < n; i++)
+				levels[i] = (guint8) MAX (0, found[i]);
+	}
+#else
+	for (i = 0; i < n; i++)
+		levels[i] = is_rtl_char (cps[i]) ? 1 : 0;
+#endif
+}
+
+/* runs_to_visual: rule L2 of UAX #9, over whole runs */
+static void
+runs_to_visual (GArray *runs)
+{
+	gint  highest = 0;
+	gint  level;
+	guint i;
+
+	for (i = 0; i < runs->len; i++)
+		highest = MAX (highest, (gint) g_array_index (runs, Run, i).level);
+	for (level = highest; level >= 1; level--)
+		for (i = 0; i < runs->len;)
+		{
+			guint from = i;
+			guint a;
+			guint b;
+
+			if ((gint) g_array_index (runs, Run, i).level < level)
+			{
+				i++;
+				continue;
+			}
+			while (i < runs->len && (gint) g_array_index (runs, Run, i).level >= level)
+				i++;
+			for (a = from, b = i - 1; a < b; a++, b--)
+			{
+				Run swap = g_array_index (runs, Run, a);
+
+				g_array_index (runs, Run, a) = g_array_index (runs, Run, b);
+				g_array_index (runs, Run, b) = swap;
+			}
+		}
+}
+
+/*
+ * layout_shaped:
+ *
+ * One line, in logical order, through HarfBuzz: split into runs of one
+ * direction, font and script, put in visual order, and shaped each with the
+ * line around it, so that letters join across a change of colour or font.
+ * Returns the line width, as layout_line() does.
+ */
+static gfloat
+layout_shaped (LrgPaintFont     *self,
+               const gchar      *line,
+               gssize            length,
+               gfloat            size,
+               gfloat            spacing,
+               LrgTextDirection  direction,
+               gfloat            top,
+               GArray           *out)
+{
+	glong                    n = 0;
+	g_autofree gunichar     *cps = g_utf8_to_ucs4_fast (line, length, &n);
+	g_autofree LrgPaintFont **fonts = g_new0 (LrgPaintFont *, MAX (n, 1));
+	g_autofree guint8       *levels = g_new0 (guint8, MAX (n, 1));
+	g_autoptr(GArray)        runs = g_array_new (FALSE, FALSE, sizeof (Run));
+	hb_unicode_funcs_t      *unicode = hb_unicode_funcs_get_default ();
+	hb_script_t              script = HB_SCRIPT_COMMON;
+	hb_buffer_t             *buffer;
+	gfloat                   em = em_px (self, size);
+	gfloat                   pen = 0.0f;
+	guint                    placed = 0;
+	glong                    i;
+	guint                    k;
+
+	run_fonts (self, cps, n, fonts);
+	run_levels (cps, n, direction, levels);
+
+	/* what is common to scripts belongs to the one before it, at the start
+	 * of the line to the first there is */
+	for (i = 0; i < n && script == HB_SCRIPT_COMMON; i++)
+	{
+		hb_script_t s = hb_unicode_script (unicode, cps[i]);
+
+		if (s != HB_SCRIPT_COMMON && s != HB_SCRIPT_INHERITED && s != HB_SCRIPT_UNKNOWN)
+			script = s;
+	}
+	for (i = 0; i < n;)
+	{
+		hb_script_t s = hb_unicode_script (unicode, cps[i]);
+		guint       cluster = lrg_paint_emoji_is_available () ? lrg_paint_emoji_cluster_length (cps + i, (gsize) (n - i)) : 0;
+		Run        *last = runs->len > 0 ? &g_array_index (runs, Run, runs->len - 1) : NULL;
+		Run         run;
+
+		if (s != HB_SCRIPT_COMMON && s != HB_SCRIPT_INHERITED && s != HB_SCRIPT_UNKNOWN)
+			script = s;
+		run.start = i;
+		run.end = i + MAX (1, (glong) cluster);
+		run.font = cluster > 0 ? NULL : fonts[i];
+		run.script = script;
+		run.level = levels[i];
+		run.emoji = cluster > 0;
+		if (last != NULL && !run.emoji && !last->emoji && last->font == run.font && last->script == run.script &&
+		    last->level == run.level && cps[i] != '\t' && cps[last->end - 1] != '\t')
+			last->end = run.end;
+		else
+			g_array_append_val (runs, run);
+		i = run.end;
+	}
+	runs_to_visual (runs);
+
+	buffer = hb_buffer_create ();
+	for (k = 0; k < runs->len; k++)
+	{
+		const Run           *run = &g_array_index (runs, Run, k);
+		hb_font_t           *font = run->font != NULL ? hb_font_of (run->font) : NULL;
+		hb_glyph_info_t     *infos;
+		hb_glyph_position_t *at;
+		guint                count = 0;
+		gfloat               unit;
+		guint                g;
+
+		/* pictures, tabs and what no font has: as without shaping */
+		if (font == NULL || cps[run->start] == '\t')
+		{
+			guint  first = out->len;
+			gfloat w = layout_line (self, cps + run->start, run->end - run->start, size, spacing, top, out);
+
+			for (g = first; g < out->len; g++)
+				g_array_index (out, Placed, g).x += pen;
+			if (out->len > first)
+			{
+				pen += w + spacing;
+				placed++;
+			}
+			continue;
+		}
+		unit = unit_scale (run->font, em);
+		hb_buffer_clear_contents (buffer);
+		hb_buffer_add_utf32 (buffer, cps, (gint) n, (guint) run->start, (gint) (run->end - run->start));
+		hb_buffer_set_direction (buffer, run->level % 2 == 1 ? HB_DIRECTION_RTL : HB_DIRECTION_LTR);
+		hb_buffer_set_script (buffer, run->script);
+		hb_buffer_set_language (buffer, hb_language_get_default ());
+		hb_shape (font, buffer, NULL, 0);
+		infos = hb_buffer_get_glyph_infos (buffer, &count);
+		at = hb_buffer_get_glyph_positions (buffer, &count);
+		for (g = 0; g < count; g++)
+		{
+			Placed   p;
+			gboolean last_of_cluster = g + 1 == count || infos[g + 1].cluster != infos[g].cluster;
+
+			p.font = run->font;
+			p.cp = 0;
+			p.shaped = TRUE;
+			p.gid = infos[g].codepoint;
+			p.emoji = NULL;
+			p.y = top;
+			p.x = pen + (gfloat) at[g].x_offset * unit;
+			p.lift = (gfloat) at[g].y_offset * unit;
+			p.advance = (gfloat) at[g].x_advance * unit;
+			g_array_append_val (out, p);
+			pen += p.advance;
+			if (last_of_cluster)
+			{
+				pen += spacing;
+				placed++;
+			}
+		}
+	}
+	hb_buffer_destroy (buffer);
+	return placed > 0 ? pen - spacing : 0.0f;
+}
+
+#endif /* LRG_HAS_HARFBUZZ */
+
 /*
  * layout_text:
  *
@@ -2308,8 +2698,15 @@ layout_text (LrgPaintFont     *self,
 		glong                n = 0;
 		gfloat               w;
 
-		cps = to_visual (p, line_end - p, direction, &n, NULL);
-		w = layout_line (self, cps, n, size, spacing, top, out);
+#ifdef LRG_HAS_HARFBUZZ
+		if (wants_shaping (p, line_end - p))
+			w = layout_shaped (self, p, line_end - p, size, spacing, direction, top, out);
+		else
+#endif
+		{
+			cps = to_visual (p, line_end - p, direction, &n, NULL);
+			w = layout_line (self, cps, n, size, spacing, top, out);
+		}
 		max_w = MAX (max_w, w);
 		lines++;
 		top += size * LINE_HEIGHT_FACTOR;
@@ -2373,12 +2770,13 @@ lrg_paint_font_prepare (LrgPaintFont *self,
 	for (i = 0; i < placed->len; i++)
 	{
 		Placed *p = &g_array_index (placed, Placed, i);
-		Glyph  *glyph;
+		Glyph   *glyph;
+		gboolean fresh = FALSE;
 
 		if (p->font == NULL)
 			continue;
-		glyph = get_glyph (p->font, p->cp);
-		if (glyph != NULL && !glyph->rasterised && rasterise (p->font, p->cp, glyph) && glyph->ink)
+		glyph = glyph_of (p, TRUE, &fresh);
+		if (glyph != NULL && fresh && glyph->ink)
 			made++;
 	}
 	return made;
@@ -2410,7 +2808,7 @@ emit_glyph (LrgPaintList            *list,
 
 	/* canvas units per base pixel of this face at this em */
 	k = unit_scale (font, em) / font->base_scale;
-	baseline = origin_y + p->y + lrg_paint_font_get_ascent (self, size);
+	baseline = origin_y + p->y + lrg_paint_font_get_ascent (self, size) - p->lift;
 
 	rect[0] = origin_x + p->x + (gfloat) glyph->off_x * k;
 	rect[1] = baseline + (gfloat) (glyph->off_y - font->base_ascent) * k;
@@ -2492,13 +2890,9 @@ lrg_paint_font_draw_text (LrgPaintFont            *self,
 	for (i = 0; i < placed->len; i++)
 	{
 		Placed *p = &g_array_index (placed, Placed, i);
-		Glyph  *glyph;
 
-		if (p->font == NULL)
-			continue;
-		glyph = get_glyph (p->font, p->cp);
-		if (glyph != NULL && !glyph->rasterised)
-			rasterise (p->font, p->cp, glyph);
+		if (p->font != NULL)
+			(void) glyph_of (p, TRUE, NULL);
 	}
 
 	/* 3. One texture lookup (and upload) per page */
@@ -2550,7 +2944,7 @@ lrg_paint_font_draw_text (LrgPaintFont            *self,
 				continue;
 			}
 
-			glyph = get_glyph (p->font, p->cp);
+			glyph = glyph_of (p, FALSE, NULL);
 			if (glyph == NULL || !glyph->ink)
 				continue;
 			if (window && (glyph->page >= n_pages || textures[glyph->page] == 0))
@@ -2610,6 +3004,106 @@ static const KnownFont known_fonts[] = {
 		"/usr/share/fonts/google-noto-vf/NotoSansHebrew[wght].ttf",
 		"/usr/share/fonts/google-noto/NotoSansHebrew-Regular.ttf",
 		"/usr/share/fonts/truetype/noto/NotoSansHebrew-Regular.ttf", NULL } },
+	{ "Noto Sans Devanagari", {
+		"/usr/share/fonts/google-noto-vf/NotoSansDevanagari[wght].ttf",
+		"/usr/share/fonts/google-noto/NotoSansDevanagari-Regular.ttf",
+		"/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf",
+		"/usr/share/fonts/noto/NotoSansDevanagari-Regular.ttf", NULL } },
+	{ "Noto Sans Bengali", {
+		"/usr/share/fonts/google-noto-vf/NotoSansBengali[wght].ttf",
+		"/usr/share/fonts/google-noto/NotoSansBengali-Regular.ttf",
+		"/usr/share/fonts/truetype/noto/NotoSansBengali-Regular.ttf",
+		"/usr/share/fonts/noto/NotoSansBengali-Regular.ttf", NULL } },
+	{ "Noto Sans Gurmukhi", {
+		"/usr/share/fonts/google-noto-vf/NotoSansGurmukhi[wght].ttf",
+		"/usr/share/fonts/google-noto/NotoSansGurmukhi-Regular.ttf",
+		"/usr/share/fonts/truetype/noto/NotoSansGurmukhi-Regular.ttf",
+		"/usr/share/fonts/noto/NotoSansGurmukhi-Regular.ttf", NULL } },
+	{ "Noto Sans Gujarati", {
+		"/usr/share/fonts/google-noto-vf/NotoSansGujarati[wght].ttf",
+		"/usr/share/fonts/google-noto/NotoSansGujarati-Regular.ttf",
+		"/usr/share/fonts/truetype/noto/NotoSansGujarati-Regular.ttf",
+		"/usr/share/fonts/noto/NotoSansGujarati-Regular.ttf", NULL } },
+	{ "Noto Sans Oriya", {
+		"/usr/share/fonts/google-noto-vf/NotoSansOriya[wght].ttf",
+		"/usr/share/fonts/google-noto/NotoSansOriya-Regular.ttf",
+		"/usr/share/fonts/truetype/noto/NotoSansOriya-Regular.ttf",
+		"/usr/share/fonts/noto/NotoSansOriya-Regular.ttf", NULL } },
+	{ "Noto Sans Tamil", {
+		"/usr/share/fonts/google-noto-vf/NotoSansTamil[wght].ttf",
+		"/usr/share/fonts/google-noto/NotoSansTamil-Regular.ttf",
+		"/usr/share/fonts/truetype/noto/NotoSansTamil-Regular.ttf",
+		"/usr/share/fonts/noto/NotoSansTamil-Regular.ttf", NULL } },
+	{ "Noto Sans Telugu", {
+		"/usr/share/fonts/google-noto-vf/NotoSansTelugu[wght].ttf",
+		"/usr/share/fonts/google-noto/NotoSansTelugu-Regular.ttf",
+		"/usr/share/fonts/truetype/noto/NotoSansTelugu-Regular.ttf",
+		"/usr/share/fonts/noto/NotoSansTelugu-Regular.ttf", NULL } },
+	{ "Noto Sans Kannada", {
+		"/usr/share/fonts/google-noto-vf/NotoSansKannada[wght].ttf",
+		"/usr/share/fonts/google-noto/NotoSansKannada-Regular.ttf",
+		"/usr/share/fonts/truetype/noto/NotoSansKannada-Regular.ttf",
+		"/usr/share/fonts/noto/NotoSansKannada-Regular.ttf", NULL } },
+	{ "Noto Sans Malayalam", {
+		"/usr/share/fonts/google-noto-vf/NotoSansMalayalam[wght].ttf",
+		"/usr/share/fonts/google-noto/NotoSansMalayalam-Regular.ttf",
+		"/usr/share/fonts/truetype/noto/NotoSansMalayalam-Regular.ttf",
+		"/usr/share/fonts/noto/NotoSansMalayalam-Regular.ttf", NULL } },
+	{ "Noto Sans Sinhala", {
+		"/usr/share/fonts/google-noto-vf/NotoSansSinhala[wght].ttf",
+		"/usr/share/fonts/google-noto/NotoSansSinhala-Regular.ttf",
+		"/usr/share/fonts/truetype/noto/NotoSansSinhala-Regular.ttf",
+		"/usr/share/fonts/noto/NotoSansSinhala-Regular.ttf", NULL } },
+	{ "Noto Sans Thai", {
+		"/usr/share/fonts/google-noto-vf/NotoSansThai[wght].ttf",
+		"/usr/share/fonts/google-noto/NotoSansThai-Regular.ttf",
+		"/usr/share/fonts/truetype/noto/NotoSansThai-Regular.ttf",
+		"/usr/share/fonts/noto/NotoSansThai-Regular.ttf", NULL } },
+	{ "Noto Sans Lao", {
+		"/usr/share/fonts/google-noto-vf/NotoSansLao[wght].ttf",
+		"/usr/share/fonts/google-noto/NotoSansLao-Regular.ttf",
+		"/usr/share/fonts/truetype/noto/NotoSansLao-Regular.ttf",
+		"/usr/share/fonts/noto/NotoSansLao-Regular.ttf", NULL } },
+	{ "Noto Sans Khmer", {
+		"/usr/share/fonts/google-noto-vf/NotoSansKhmer[wght].ttf",
+		"/usr/share/fonts/google-noto/NotoSansKhmer-Regular.ttf",
+		"/usr/share/fonts/truetype/noto/NotoSansKhmer-Regular.ttf",
+		"/usr/share/fonts/noto/NotoSansKhmer-Regular.ttf", NULL } },
+	{ "Noto Sans Myanmar", {
+		"/usr/share/fonts/google-noto-vf/NotoSansMyanmar[wght].ttf",
+		"/usr/share/fonts/google-noto/NotoSansMyanmar-Regular.ttf",
+		"/usr/share/fonts/truetype/noto/NotoSansMyanmar-Regular.ttf",
+		"/usr/share/fonts/noto/NotoSansMyanmar-Regular.ttf", NULL } },
+	{ "Noto Serif Tibetan", {
+		"/usr/share/fonts/google-noto-vf/NotoSerifTibetan[wght].ttf",
+		"/usr/share/fonts/google-noto/NotoSerifTibetan-Regular.ttf",
+		"/usr/share/fonts/truetype/noto/NotoSerifTibetan-Regular.ttf",
+		"/usr/share/fonts/noto/NotoSerifTibetan-Regular.ttf", NULL } },
+	{ "Noto Sans Ethiopic", {
+		"/usr/share/fonts/google-noto-vf/NotoSansEthiopic[wght].ttf",
+		"/usr/share/fonts/google-noto/NotoSansEthiopic-Regular.ttf",
+		"/usr/share/fonts/truetype/noto/NotoSansEthiopic-Regular.ttf",
+		"/usr/share/fonts/noto/NotoSansEthiopic-Regular.ttf", NULL } },
+	{ "Noto Sans Armenian", {
+		"/usr/share/fonts/google-noto-vf/NotoSansArmenian[wght].ttf",
+		"/usr/share/fonts/google-noto/NotoSansArmenian-Regular.ttf",
+		"/usr/share/fonts/truetype/noto/NotoSansArmenian-Regular.ttf",
+		"/usr/share/fonts/noto/NotoSansArmenian-Regular.ttf", NULL } },
+	{ "Noto Sans Georgian", {
+		"/usr/share/fonts/google-noto-vf/NotoSansGeorgian[wght].ttf",
+		"/usr/share/fonts/google-noto/NotoSansGeorgian-Regular.ttf",
+		"/usr/share/fonts/truetype/noto/NotoSansGeorgian-Regular.ttf",
+		"/usr/share/fonts/noto/NotoSansGeorgian-Regular.ttf", NULL } },
+	{ "Noto Sans Syriac", {
+		"/usr/share/fonts/google-noto-vf/NotoSansSyriac[wght].ttf",
+		"/usr/share/fonts/google-noto/NotoSansSyriac-Regular.ttf",
+		"/usr/share/fonts/truetype/noto/NotoSansSyriac-Regular.ttf",
+		"/usr/share/fonts/noto/NotoSansSyriac-Regular.ttf", NULL } },
+	{ "Noto Sans Thaana", {
+		"/usr/share/fonts/google-noto-vf/NotoSansThaana[wght].ttf",
+		"/usr/share/fonts/google-noto/NotoSansThaana-Regular.ttf",
+		"/usr/share/fonts/truetype/noto/NotoSansThaana-Regular.ttf",
+		"/usr/share/fonts/noto/NotoSansThaana-Regular.ttf", NULL } },
 	{ "Noto Emoji", {
 		"/usr/share/fonts/google-noto-emoji-fonts/NotoEmoji-Regular.ttf",
 		"/usr/share/fonts/google-noto-emoji-fonts/NotoEmoji[wght].ttf",
@@ -2637,7 +3131,13 @@ static const gchar * const ui_families[] = {
 /* Fallbacks added by lrg_paint_font_add_system_fallbacks() */
 static const gchar * const fallback_families[] = {
 	"DejaVu Sans", "Noto Sans Symbols 2", "Noto Sans Symbols", "Noto Sans Arabic",
-	"Noto Sans Hebrew", "Noto Emoji", "Noto Sans CJK", "Droid Sans Fallback", "Symbola", NULL
+	"Noto Sans Hebrew", "Noto Emoji", "Noto Sans CJK", "Droid Sans Fallback", "Symbola",
+	"Noto Sans Devanagari", "Noto Sans Bengali", "Noto Sans Gurmukhi", "Noto Sans Gujarati",
+	"Noto Sans Oriya", "Noto Sans Tamil", "Noto Sans Telugu", "Noto Sans Kannada",
+	"Noto Sans Malayalam", "Noto Sans Sinhala", "Noto Sans Thai", "Noto Sans Lao",
+	"Noto Sans Khmer", "Noto Sans Myanmar", "Noto Serif Tibetan", "Noto Sans Ethiopic",
+	"Noto Sans Armenian", "Noto Sans Georgian", "Noto Sans Syriac", "Noto Sans Thaana",
+	NULL
 };
 
 /* fontconfig, loaded at run time */

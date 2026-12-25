@@ -83,6 +83,25 @@ is_found (JsonObject  *info,
 	return FALSE;
 }
 
+static LrgEditorJob *
+wait_for (EditorAppFixture *f,
+          gint              progress)
+{
+	LrgEditorJob *job = lrg_editor_job_find (f->editor, 0);
+	guint         i;
+
+	g_assert_nonnull (job);
+	for (i = 0; i < 6000 && lrg_editor_job_get_state (job) == LRG_EDITOR_JOB_RUNNING
+	            && (progress < 0 || lrg_editor_job_get_progress (job) * 100.0 < progress); i++)
+	{
+		while (g_main_context_iteration (NULL, FALSE))
+			;
+		efx_frame (f);
+		g_usleep (10000);
+	}
+	return job;
+}
+
 /* The air sees a mesh whose file lies beside the level, as the level does when it
  * is played, and one that is named from the project: it shuts the doorway. */
 static void
@@ -445,26 +464,203 @@ test_handles (EditorAppFixture *f,
 	g_assert_true (lrg_editor_air_panel_handle_press (panel, &view, GRL_MOUSE_BUTTON_RIGHT, x[1], y[1]));
 	g_assert_cmpfloat (SIZE (), ==, before);
 	g_assert_cmpuint (lrg_editor_get_undo_count (f->editor), ==, undos);
+	/* an undo while pulling ends the pull: letting go makes no step, which would
+	 * take away what can be redone */
+	{
+		guint redos;
+
+		efx_ipc_ok (f, "{'id':6,'method':'node.rename','params':{'node':'Radio','name':'Wireless'}}");
+		redos = lrg_editor_get_redo_count (f->editor);
+		g_assert_true (lrg_editor_air_panel_handle_press (panel, &view, GRL_MOUSE_BUTTON_LEFT, x[0], y[0]));
+		g_assert_true (lrg_editor_air_panel_handle_motion (panel, &view, x[1], y[1], FALSE, NULL));
+		g_assert_cmpfloat (SIZE (), >, before + 1.0f);
+		efx_ipc_ok (f, "{'id':7,'method':'edit.undo'}");
+		g_assert_true (lrg_editor_air_panel_handle_motion (panel, &view, x[1], y[1], FALSE, NULL));
+		(void) lrg_editor_air_panel_handle_release (panel);
+		/* the undo was about another thing: this one is as before the pull */
+		g_assert_cmpfloat (SIZE (), ==, before);
+		g_assert_cmpuint (lrg_editor_get_redo_count (f->editor), ==, redos + 1u);
+	}
 #undef SIZE
 }
 
-static LrgEditorJob *
-wait_for (EditorAppFixture *f,
-          gint              progress)
+/* Handles that are not painted take no clicks. */
+static void
+test_gizmos_off (EditorAppFixture *f,
+                 gconstpointer     data)
 {
-	LrgEditorJob *job = lrg_editor_job_find (f->editor, 0);
+	LrgEditorView view;
+	gfloat        side[3];
+	gfloat        rect[4];
+	gfloat        x;
+	gfloat        y;
+	gdouble       size[3];
 	guint         i;
 
-	g_assert_nonnull (job);
-	for (i = 0; i < 6000 && lrg_editor_job_get_state (job) == LRG_EDITOR_JOB_RUNNING
-	            && (progress < 0 || lrg_editor_job_get_progress (job) * 100.0 < progress); i++)
+	open_house (f);
+	efx_ipc_ok (f, "{'id':2,'method':'air.breathe'}");
+	efx_ipc_ok (f, "{'id':3,'method':'view.set','params':{'position':[4,1,25],'target':[4,1,2]}}");
+	for (i = 0; i < 2; i++)
 	{
-		while (g_main_context_iteration (NULL, FALSE))
-			;
+#define SIZE() g_value_get_float (lrg_component_desc_get_value (lrg_node_find_component (node (f, "Air"), "air3d"), "size-x"))
+		lrg_editor_select (f->editor, node (f, "Air"), FALSE);
+		efx_frames (f, 3);
+		size[0] = SIZE ();
+		efx_viewport_rect (f, &rect[0], &rect[1], &rect[2], &rect[3]);
+		lrg_editor_view_state_get_view (lrg_editor_app_get_view_state (f->app), -1, &view);
+		side[0] = 4.0f + 0.5f * (gfloat) size[0];
+		side[1] = -1.2f + 0.5f * g_value_get_float (lrg_component_desc_get_value (lrg_node_find_component (node (f, "Air"), "air3d"), "size-y"));
+		side[2] = 2.0f;
+		g_assert_true (lrg_editor_view_project (&view, side, &x, &y, NULL));
+		x = rect[0] + x * rect[2] / view.width;
+		y = rect[1] + y * rect[3] / view.height;
+		efx_drag (f, GRL_MOUSE_BUTTON_LEFT, x, y, x + 60.0f, y, 4);
+		size[1] = SIZE ();
+		g_test_message ("gizmos %s: %.2f to %.2f m", i == 0 ? "on" : "off", size[0], size[1]);
+		if (i == 0)
+			g_assert_cmpfloat (size[1], >, size[0] + 0.5);
+		else
+			g_assert_cmpfloat (size[1], ==, size[0]);
+		lrg_editor_view_state_toggle_overlay (lrg_editor_app_get_view_state (f->app), -1, LRG_EDITOR_VIEW_OVERLAY_GIZMOS);
+#undef SIZE
+	}
+}
+
+/* Something hidden hides itself and what is below it, and nothing else. */
+static void
+test_hidden (EditorAppFixture *f,
+             gconstpointer     data)
+{
+	g_autoptr(LrgDebugDraw) draw = lrg_debug_draw_new ();
+	LrgEditorAirPanel      *panel;
+	guint                   none;
+	guint                   one;
+
+	open_house (f);
+	panel = lrg_editor_air_panel_find (f->app);
+	lrg_editor_air_panel_set_overlay (panel, LRG_EDITOR_AIR_OVERLAY_PARTS);
+	efx_ipc_ok (f, "{'id':2,'method':'node.delete','params':{'node':'Radio'}}");
+	efx_ipc_ok (f, "{'id':3,'method':'node.delete','params':{'node':'Bell'}}");
+	none = lrg_editor_air_panel_record_overlay (panel, draw);
+	efx_ipc_ok (f, "{'id':4,'method':'air.create','params':{'kind':'air-gun'}}");
+	/* a part that is selected has more lines */
+	lrg_editor_selection_clear (lrg_editor_get_selection (f->editor));
+	one = lrg_editor_air_panel_record_overlay (panel, draw);
+	g_assert_cmpuint (one, >, none);
+	efx_ipc_ok (f, "{'id':5,'method':'air.create','params':{'kind':'air-gun','parent':'Thing 2'}}");
+	lrg_editor_selection_clear (lrg_editor_get_selection (f->editor));
+	g_assert_cmpuint (lrg_editor_air_panel_record_overlay (panel, draw), >, one);
+	/* it stands before the first gun, and the second is below it */
+	efx_ipc_ok (f, "{'id':6,'method':'node.set','params':{'node':'Thing 2','visible':false}}");
+	g_assert_cmpuint (lrg_editor_air_panel_record_overlay (panel, draw), ==, one);
+}
+
+/* The threads of this process whose name begins with "air ". */
+static guint
+count_air_threads (void)
+{
+	g_autoptr(GDir) dir = g_dir_open ("/proc/self/task", 0, NULL);
+	const gchar    *name;
+	guint           n = 0;
+
+	while (dir != NULL && (name = g_dir_read_name (dir)) != NULL)
+	{
+		g_autofree gchar *path = g_build_filename ("/proc/self/task", name, "comm", NULL);
+		g_autofree gchar *comm = NULL;
+
+		if (g_file_get_contents (path, &comm, NULL, NULL) && g_str_has_prefix (comm, "air "))
+			n++;
+	}
+	return n;
+}
+
+/* The panel looks at the level beside the editor and says so meanwhile, finds what
+ * the methods that wait find, and keeps no air of its own running. */
+static void
+test_look (EditorAppFixture *f,
+           gconstpointer     data)
+{
+	g_autoptr(JsonNode) beside = NULL;
+	g_autoptr(JsonNode) waited = NULL;
+	LrgWidget          *working;
+	LrgEditorJob       *job;
+	JsonObject         *o[2];
+	guint               i;
+
+	open_house (f);
+	efx_ipc_ok (f, "{'id':2,'method':'air.breathe','params':{'quality':'high'}}");
+	efx_ipc_ok (f, "{'id':3,'method':'air.show','params':{'page':'level'}}");
+	efx_frames (f, 3);
+	working = efx_find (f, "air-working");
+	g_assert_nonnull (working);
+	g_assert_true (lrg_editor_app_activate_action (f->app, "air.check"));
+	for (i = 0; i < 100 && lrg_widget_get_height (working) < 5.0f; i++)
+		efx_frame (f);
+	g_assert_cmpfloat (lrg_widget_get_height (working), >, 5.0f);
+	for (i = 0; i < 3000 && lrg_widget_get_height (working) > 1.0f; i++)
+	{
 		efx_frame (f);
 		g_usleep (10000);
 	}
-	return job;
+	g_assert_cmpfloat (lrg_widget_get_height (working), <, 1.0f);
+	o[0] = ask (f, "{'id':4,'method':'air.info'}", &beside);
+	g_assert_true (json_object_get_boolean_member (o[0], "has_air"));
+	g_assert_true (is_found (o[0], "in-wall", "Bell"));
+	/* a change that changes nothing: now it waits */
+	efx_ipc_ok (f, "{'id':5,'method':'node.rename','params':{'node':'Radio','name':'Wireless'}}");
+	o[1] = ask (f, "{'id':6,'method':'air.info'}", &waited);
+	json_object_remove_member (o[0], "seconds");
+	json_object_remove_member (o[1], "seconds");
+	{
+		g_autofree gchar *a = json_to_string (beside, FALSE);
+		g_autofree gchar *b = json_to_string (waited, FALSE);
+
+		g_assert_cmpstr (a, ==, b);
+	}
+	g_assert_cmpuint (count_air_threads (), ==, 0);
+
+	/* a bake of a level that has changed looks first */
+	efx_ipc_ok (f, "{'id':7,'method':'node.rename','params':{'node':'Wireless','name':'Radio'}}");
+	g_assert_true (lrg_editor_app_activate_action (f->app, "air.bake"));
+	for (i = 0; i < 3000 && lrg_editor_job_find_running (f->editor, "air.bake") == NULL; i++)
+	{
+		efx_frame (f);
+		g_usleep (10000);
+	}
+	job = lrg_editor_job_find_running (f->editor, "air.bake");
+	g_assert_nonnull (job);
+	lrg_editor_job_cancel (job);
+	(void) wait_for (f, -1);
+	g_assert_cmpint (lrg_editor_job_get_state (job), !=, LRG_EDITOR_JOB_RUNNING);
+}
+
+/* Answers that say what to do. */
+static void
+test_refused (EditorAppFixture *f,
+              gconstpointer     data)
+{
+	static const struct { const gchar *request; const gchar *word; } cases[] = {
+		{ "{'id':2,'method':'air.sounds'}", "nothing solid" },
+		{ "{'id':3,'method':'air.bake'}", "nothing solid" },
+		{ "{'id':4,'method':'air.breathe','params':{'quality':'off'}}", "low, medium" }
+	};
+	g_autoptr(GError) error = NULL;
+	guint             undos;
+	guint             i;
+
+	g_assert_true (lrg_editor_app_new_project (f->app, f->project, "Empty", &error));
+	g_assert_no_error (error);
+	efx_ipc_ok (f, "{'id':1,'method':'level.new','params':{'force':true}}");
+	undos = lrg_editor_get_undo_count (f->editor);
+	for (i = 0; i < G_N_ELEMENTS (cases); i++)
+	{
+		g_autofree gchar *reply = efx_ipc (f, cases[i].request);
+
+		g_test_message ("%s", reply);
+		g_assert_nonnull (strstr (reply, "\"error\""));
+		g_assert_nonnull (strstr (reply, cases[i].word));
+	}
+	g_assert_cmpuint (lrg_editor_get_undo_count (f->editor), ==, undos);
 }
 
 /* A bake that is stopped keeps what it has, and the next one ends it. */
@@ -776,6 +972,10 @@ main (int   argc,
 	g_test_add ("/editor-app-air/inspector", EditorAppFixture, NULL, efx_setup, test_inspector, efx_teardown);
 	g_test_add ("/editor-app-air/ageing-rows", EditorAppFixture, NULL, efx_setup, test_ageing_rows, efx_teardown);
 	g_test_add ("/editor-app-air/handles", EditorAppFixture, NULL, efx_setup, test_handles, efx_teardown);
+	g_test_add ("/editor-app-air/gizmos-off", EditorAppFixture, NULL, efx_setup, test_gizmos_off, efx_teardown);
+	g_test_add ("/editor-app-air/hidden", EditorAppFixture, NULL, efx_setup, test_hidden, efx_teardown);
+	g_test_add ("/editor-app-air/look", EditorAppFixture, NULL, efx_setup, test_look, efx_teardown);
+	g_test_add ("/editor-app-air/refused", EditorAppFixture, NULL, efx_setup, test_refused, efx_teardown);
 	g_test_add ("/editor-app-air/files", EditorAppFixture, NULL, efx_setup, test_files, efx_teardown);
 	g_test_add ("/editor-app-air/bake", EditorAppFixture, NULL, efx_setup, test_bake, efx_teardown);
 	g_test_add ("/editor-app-air/sounds", EditorAppFixture, NULL, efx_setup, test_sounds, efx_teardown);

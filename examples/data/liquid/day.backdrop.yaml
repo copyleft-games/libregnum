@@ -1,4 +1,7 @@
 # The sky over the levels of examples/liquids.c.
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
 sky: cloudy
 scenery: meadow
 foreground: false

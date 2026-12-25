@@ -873,7 +873,7 @@ lrg_surf_move_to (LrgSurf *self,
 		const gint cz = (gint) by[1];
 
 		if (cx > 0)
-			read_ground (self, m - cx - 2, 0, m, m);
+			read_ground (self, MAX (m - cx - 2, 0), 0, m, m);
 		else if (cx < 0)
 			read_ground (self, 0, 0, MIN (2 - cx, m), m);
 		if (cz > 0)

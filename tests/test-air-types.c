@@ -49,7 +49,25 @@ static const Value values[] = {
 	VALUE (LrgLiquidFall, lrg_liquid_fall_get_type, lrg_liquid_fall_copy, lrg_liquid_fall_free),
 	VALUE (LrgLiquidSubmerged, lrg_liquid_submerged_get_type, lrg_liquid_submerged_copy, lrg_liquid_submerged_free),
 	VALUE (LrgBuoyancyState, lrg_buoyancy_state_get_type, lrg_buoyancy_state_copy, lrg_buoyancy_state_free),
-	VALUE (LrgLiquidSplash, lrg_liquid_splash_get_type, lrg_liquid_splash_copy, lrg_liquid_splash_free)
+	VALUE (LrgLiquidSplash, lrg_liquid_splash_get_type, lrg_liquid_splash_copy, lrg_liquid_splash_free),
+	VALUE (LrgAirBreath, lrg_air_breath_get_type, lrg_air_breath_copy, lrg_air_breath_free),
+	VALUE (LrgVolatility, lrg_volatility_get_type, lrg_volatility_copy, lrg_volatility_free),
+	VALUE (LrgHullMaterial, lrg_hull_material_get_type, lrg_hull_material_copy, lrg_hull_material_free),
+	VALUE (LrgHullWall, lrg_hull_wall_get_type, lrg_hull_wall_copy, lrg_hull_wall_free),
+	VALUE (LrgHullStrength, lrg_hull_strength_get_type, lrg_hull_strength_copy, lrg_hull_strength_free),
+	VALUE (LrgHullEvent, lrg_hull_event_get_type, lrg_hull_event_copy, lrg_hull_event_free),
+	VALUE (LrgHullRoomState, lrg_hull_room_state_get_type, lrg_hull_room_state_copy, lrg_hull_room_state_free),
+	VALUE (LrgHullPartState, lrg_hull_part_state_get_type, lrg_hull_part_state_copy, lrg_hull_part_state_free),
+	VALUE (LrgHullJet, lrg_hull_jet_get_type, lrg_hull_jet_copy, lrg_hull_jet_free),
+	VALUE (LrgImplosion, lrg_implosion_get_type, lrg_implosion_copy, lrg_implosion_free),
+	VALUE (LrgSeaState, lrg_sea_state_get_type, lrg_sea_state_copy, lrg_sea_state_free),
+	VALUE (LrgShipGauges, lrg_ship_gauges_get_type, lrg_ship_gauges_copy, lrg_ship_gauges_free),
+	VALUE (LrgLiquidFloater, lrg_liquid_floater_get_type, lrg_liquid_floater_copy, lrg_liquid_floater_free),
+	VALUE (LrgLiquidLoad, lrg_liquid_load_get_type, lrg_liquid_load_copy, lrg_liquid_load_free),
+	VALUE (LrgLiquidMatter, lrg_liquid_matter_get_type, lrg_liquid_matter_copy, lrg_liquid_matter_free),
+	VALUE (LrgLiquidTotals, lrg_liquid_totals_get_type, lrg_liquid_totals_copy, lrg_liquid_totals_free),
+	VALUE (LrgSeaPoint, lrg_sea_point_get_type, lrg_sea_point_copy, lrg_sea_point_free),
+	VALUE (LrgSwimmerState, lrg_swimmer_state_get_type, lrg_swimmer_state_copy, lrg_swimmer_state_free)
 };
 
 static void
@@ -125,6 +143,29 @@ test_values_with_text (void)
 	g_assert_true (G_TYPE_IS_BOXED (LRG_TYPE_AIR_STATE));
 	g_assert_true (G_TYPE_IS_BOXED (LRG_TYPE_AIR_PULSE));
 	g_assert_cmpstr (g_quark_to_string (lrg_gpu_compute_error_quark ()), ==, "lrg-gpu-compute-error-quark");
+}
+
+/* What does not change is not copied but counted. */
+static void
+test_counted (void)
+{
+	LrgSeaColumn *sea = lrg_sea_column_new (35.0, 20.0, 3.0, 300.0, 101325.0, 9.81);
+	LrgSeaColumn *second = lrg_sea_column_ref (sea);
+	LrgSeaState   before;
+	LrgSeaState   after;
+
+	g_assert_true (second == sea);
+	g_assert_true (G_TYPE_IS_BOXED (LRG_TYPE_SEA_COLUMN));
+	lrg_sea_column_sample (sea, 100.0, &before);
+	lrg_sea_column_unref (sea);
+	/* the second still has it, and so does a value */
+	sea = g_boxed_copy (LRG_TYPE_SEA_COLUMN, second);
+	g_assert_true (sea == second);
+	lrg_sea_column_unref (second);
+	lrg_sea_column_sample (sea, 100.0, &after);
+	g_assert_cmpfloat (after.pressure, >, 1e6);
+	g_assert_cmpfloat (after.pressure, ==, before.pressure);
+	g_boxed_free (LRG_TYPE_SEA_COLUMN, sea);
 }
 
 /* Levels and scripts say these by their nicks: each has one of its own, in small
@@ -441,6 +482,7 @@ main (int    argc,
 	lrg_registry_register_builtin (lrg_engine_get_registry (lrg_engine_get_default ()));
 	g_test_add_func ("/air-types/values", test_values);
 	g_test_add_func ("/air-types/values-with-text", test_values_with_text);
+	g_test_add_func ("/air-types/counted", test_counted);
 	g_test_add_func ("/air-types/words", test_words);
 	g_test_add_func ("/air-types/properties", test_properties);
 	g_test_add_func ("/air-types/unknown-words", test_unknown_words);

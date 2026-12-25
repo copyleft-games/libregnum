@@ -116,9 +116,23 @@ LRG_AVAILABLE_IN_ALL
 GType lrg_liquid_floater_get_type (void) G_GNUC_CONST;
 #define LRG_TYPE_LIQUID_FLOATER (lrg_liquid_floater_get_type ())
 
+/**
+ * lrg_liquid_floater_copy:
+ * @self: (nullable): what to copy
+ *
+ * Returns: (transfer full) (nullable): a copy, for lrg_liquid_floater_free()
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 LrgLiquidFloater * lrg_liquid_floater_copy (const LrgLiquidFloater *self);
 
+/**
+ * lrg_liquid_floater_free:
+ * @self: (nullable) (transfer full): an #LrgLiquidFloater
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 void lrg_liquid_floater_free (LrgLiquidFloater *self);
 

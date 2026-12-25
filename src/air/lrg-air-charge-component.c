@@ -42,6 +42,8 @@ struct _LrgAirChargeComponent
 	gdouble         walls;
 
 	gboolean        started;
+	gboolean        restored;        /* a saved game has said what the fuse does */
+	gboolean        by_fuse;         /* lit by the property, for as long as "fuse" says */
 	gboolean        armed;
 	gboolean        gone;
 	gdouble         delay;           /* s, until the clock is known */
@@ -351,7 +353,7 @@ lrg_air_charge_component_fixed_update (LrgComponent *component,
 		self->started = TRUE;
 		lrg_entity3d_get_world_position (entity, at);
 		look_around (self, world, at);
-		if (self->fuse >= 0.0 && !self->armed && !self->gone)
+		if (self->fuse >= 0.0 && !self->restored && !self->armed && !self->gone)
 		{
 			self->armed = TRUE;
 			self->delay = self->fuse;
@@ -408,6 +410,7 @@ lrg_air_charge_component_world_exited (LrgComponent *component,
 	g_clear_pointer (&self->panes, g_array_unref);
 	g_clear_pointer (&self->share, _lrg_air_share_leave);
 	self->started = FALSE;
+	self->restored = FALSE;
 }
 
 static void
@@ -462,12 +465,17 @@ lrg_air_charge_component_set_property (GObject      *object,
 		self->explosive = g_value_dup_string (value);
 		break;
 	case PROP_ON_GROUND: self->on_ground = g_value_get_boolean (value); break;
-	case PROP_FUSE:      self->fuse = g_value_get_double (value); break;
+	case PROP_FUSE:
+		self->fuse = g_value_get_double (value);
+		/* a level may say "lit" first; it burns from the next step on */
+		if (self->armed && self->by_fuse && self->delay >= 0.0)
+			self->delay = MAX (self->fuse, 0.0);
+		break;
 	case PROP_DAMAGE:    self->damage = g_value_get_double (value); break;
 	case PROP_WALLS:     self->walls = g_value_get_double (value); break;
 	case PROP_LIT:
 		if (g_value_get_boolean (value) && !self->armed)
-			(void) lrg_air_charge_component_detonate (self, MAX (self->fuse, 0.0));
+			self->by_fuse = lrg_air_charge_component_detonate (self, MAX (self->fuse, 0.0));
 		else if (!g_value_get_boolean (value))
 			self->armed = FALSE;
 		break;
@@ -607,6 +615,7 @@ lrg_air_charge_component_detonate (LrgAirChargeComponent *self,
 	if (self->gone || _lrg_air_net_is_guest (lrg_component_get_world3d (LRG_COMPONENT (self))))
 		return FALSE;
 	self->armed = TRUE;
+	self->by_fuse = FALSE;
 	self->delay = MAX (delay, 0.0);
 	return TRUE;
 }
@@ -623,7 +632,7 @@ _lrg_air_charge_component_get_state (LrgAirChargeComponent *self,
 	if (self->armed)
 		*out_left = self->delay >= 0.0 ? self->delay : MAX (self->when - (world != NULL ? lrg_world3d_get_fixed_time (world) : 0.0), 0.0);
 	/* a fuse that begins with the level */
-	else if (!self->gone && !self->started)
+	else if (!self->gone && !self->started && !self->restored)
 		*out_left = self->fuse;
 }
 
@@ -644,7 +653,11 @@ _lrg_air_charge_component_set_state (LrgAirChargeComponent *self,
 		lrg_entity3d_set_visible (entity, !gone);
 	self->gone = gone;
 	self->armed = !gone && left >= 0.0;
+	self->by_fuse = FALSE;
 	self->delay = left;
+	/* one that was put out must not begin again with the level; what else
+	 * the first step does is still to come */
+	self->restored = TRUE;
 	self->started = self->started || gone;
 }
 

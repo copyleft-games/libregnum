@@ -1,0 +1,94 @@
+* Straps, ropes, cables
+:PROPERTIES:
+:CUSTOM_ID: substance-straps
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Substance]]* > Straps
+#+end_quote
+
+What bears a load by being pulled: it stretches, sags, hums, frays strand by strand, snaps and whips back. Since 0.36. =LrgRope= stays what it is: a rope that only hangs.
+
+#+begin_src c :snippet run
+int
+main (void)
+{
+	g_autoptr(LrgStuff) polyester = lrg_stuff_new ();
+	g_autoptr(LrgStrap) strap = NULL;
+	const gdouble       deck[3] = { 0.0, 0.0, 0.0 };
+	const gdouble       crate[3] = { 2.04, 0.0, 0.0 };
+	guint               i;
+
+	lrg_stuff_set_number (polyester, "stiffness", 11e9);
+	lrg_stuff_set_number (polyester, "tensile-strength", 1.1e9);
+	lrg_stuff_set_number (polyester, "density", 1380.0);
+	strap = lrg_strap_new (polyester, 2.0, 0.035, 0.002);
+	lrg_strap_set_make (strap, 0.4, 0.4, 0.7);              /* webbing, not solid: 30.8 kN */
+	lrg_strap_set_ends (strap, deck, crate);
+	for (i = 0; i < 60; i++)
+		lrg_strap_step (strap, 1.0 / 60.0);
+	g_assert_cmpfloat_with_epsilon (lrg_strap_get_tension (strap), 0.02 * 308e3, 100.0);
+	lrg_strap_cut (strap, 0.4, 0.9);                        /* a knife */
+	g_assert_true (lrg_strap_step (strap, 1.0 / 60.0));     /* the rest snaps */
+	return 0;
+}
+#+end_src
+
+** How it works
+:PROPERTIES:
+:CUSTOM_ID: substance-straps-how
+:END:
+- Its line is masses and springs, stepped so finely that the waves in it are followed (some 70000 steps a second for 2 m of webbing). A torn end flies back with T / root (E A m), as elastic waves have it.
+- It has 64 strands with strengths spread as Weibull has it; those that tear leave their load to the others (Daniels 1945). =lrg_strap_cut()= frays it. A load that stays tears it later: 5 % less for each ten times longer, a guess, for threads that strain by more than a fiftieth; =strength-by-decade= says it otherwise.
+- =lrg_strap_get_pull()= is what it pulls with at rest, slack or taut (Irvine's flat arc): the law bodies are held by.
+- What is heard is what it is fastened to: the force of its waves on a plate (=lrg_strap_set_plate()=, =lrg_strap_make_sound()=), its hum, the ticks of strands, the bang, the slap against a box.
+
+** In a level
+:PROPERTIES:
+:CUSTOM_ID: substance-strap3d
+:END:
+=strap3d= (=LrgStrapComponent=) goes from a point of its body to one of the target, or of the level. It pulls once =joints= is [[file:parts.org][switched on]]. Put it on an empty entity below the body, with a =mesh-renderer= beside it, and it draws itself: a band, narrower and with loose threads where it is frayed.
+
+| Property | Default | |
+|----------+---------+-|
+| =material= | polyester | a name |
+| =target-guid= | | the other body; empty: the level |
+| =from-x= ..., =to-x= ... | | on its own body, and on the other |
+| =width=, =thickness= | 0.05, 0.0025 | the same for a round one |
+| =stiffness-share=, =strength-share=, =mass-share= | 0.4, 0.4, 0.7 | by those of solid material; wire rope 0.35, 0.5, 0.6 |
+| =over-guid= | | what it goes over on its way: a crate on a deck, a drum, a log |
+| =edge-radius= | 0.005 | how round the edges there are |
+| =length=, =preload= | 0, 0 | 0: wound in until it pulls with the preload |
+| =frayed=, =frayed-at= | 0, 0.5 | share of its strands, place |
+| =shaking=, =shaking-low=, =shaking-high= | 0, 20, 90 | an engine under the deck, m/s^2 and Hz |
+| =turn= | 0 | degrees its flat side is turned about its line, for the eye only |
+| =lively= | yes | no: it only pulls, for those far away |
+| =collides= | yes | lies on the box colliders of its two bodies |
+| =sounds=, =panel-size=, =panel-thickness=, =panel-material= | | the wall it is heard by; size 0: the face of its box |
+| =tension=, =whole= | | to be read |
+
+It hums with its note, which rises with its load, where something shakes it or strikes it; and it creaks: it sticks in its buckle until its pull has changed by a hundredth (setting =strap-creaks=, a guess; =lrg_strap_set_creaks()=) and slips on with a knock. Its mesh has texture coordinates, in widths across and along, for a woven look.
+
+Signal: =snapped=. It is saved. =examples/making --scene straps= is a crate of two tonnes on four of them.
+
+** Over a thing
+:PROPERTIES:
+:CUSTOM_ID: substance-straps-over
+:END:
+With =over-guid= both ends may be at the deck and the strap goes over the crate: the shortest way round it on the upper side, in the plane of its two ends (=lrg_strap_find_way()=, =lrg_strap_set_bends()=, =lrg_strap_get_way()=). It presses the thing down where it bends. The thing may have any convex shape.
+
+An edge saws at it while the strap slides there, a little with each pull and each hum: Archard's law, with the pressure of a band round an edge (=lrg_strap_set_edge()=). A sharp edge of steel is through a cargo strap in some minutes on the road, a round one never. How hard the edge is comes from the =weight3d= of the thing. How much a sharp edge cuts is of the usual size for something hard on a plastic; that it falls with the square of the radius is a guess, and =strap-sawing= turns it up or down.
+
+** Cost
+:PROPERTIES:
+:CUSTOM_ID: substance-straps-cost
+:END:
+On one core of a laptop, for a picture of 1/60 s: a lively strap of 2 m 0.35 ms, 0.4 ms when it is heard, 1 microsecond at rest or with =lively= off. Work goes with the square of =segments=.
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: substance-straps-limits
+:END:
+- One weak place each: the deepest of several cuts counts.
+- It pulls with one force on all of its length: that a strap sticks to the crate it lies on, and is slacker behind it, is not counted.
+- It does not lie on other straps, nor on what is hollow; a mesh or a heightfield is not gone over.
+- The swish of an end that flies is not heard. Chains are ropes: no links are seen.

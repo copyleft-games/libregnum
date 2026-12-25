@@ -1,0 +1,71 @@
+# Clay that is dried and fired.
+#
+# Clay gives off its bound water around 550 C (kaolinite: 0.14 kg/kg, about 1 MJ/kg;
+# half of it here, the rest is quartz) and sinters from 950 C on; rates are guesses
+# that give a kiln of a day.
+type: change
+name: brick
+starts-as: clay
+water: 0.22
+phases:
+  clay:
+    density: 1700
+    heat-capacity: 920
+    conductivity: 0.8
+    stiffness: 2.0e8
+    poisson-ratio: 0.3
+    expansion: 6.0e-6
+    # 0.3 of its water loss as length, until its grains touch at 0.1; none after that
+    shrinks: { by: water, points: [[0.0, 0.1636], [0.025, 0.1846], [0.05, 0.2118], [0.075, 0.2483], [0.1, 0.3]] }
+    yield-strength: { by: water, points: [[0.03, 8.0e5], [0.1, 8.0e4], [0.2, 1.0e4]] }        # soft while it is wet
+    tensile-strength: { by: water, points: [[0.03, 2.5e6], [0.1, 3.0e5], [0.2, 4.0e4]] }         # dry clay: 2 to 5 MPa
+    strain-at-break: { by: water, points: [[0.05, 0.004], [0.1, 0.05], [0.2, 0.3]] }
+    compressive-strength: { by: water, points: [[0.03, 4.0e6], [0.2, 1.0e5]] }
+    water-diffusivity: 3.0e-9
+    holds-water: 0.015
+    color: [0.30, 0.22, 0.15]
+  biscuit:                      # no clay any more, and no brick yet
+    density: 1550
+    heat-capacity: 950
+    conductivity: 0.6
+    stiffness: 3.0e9
+    poisson-ratio: 0.2
+    expansion: 6.0e-6
+    swells: -0.036              # as short as the clay has become by drying
+    softening-point: 1100
+    tensile-strength: 1.0e6
+    compressive-strength: 5.0e6
+    strain-at-break: 0.0005
+    color: [0.45, 0.28, 0.18]
+  brick:
+    becomes: brick
+    density: 1800
+    heat-capacity: 900
+    conductivity: 0.8
+    stiffness: 1.4e10
+    poisson-ratio: 0.2
+    expansion: 6.0e-6
+    swells: -0.06
+    softening-point: 1350
+    tensile-strength: 3.0e6
+    compressive-strength: 3.0e7
+    strain-at-break: 0.0003
+    color: [0.40, 0.10, 0.045]
+  clinker:                      # too hot: it glazes, sags and goes dark
+    density: 2200
+    heat-capacity: 900
+    conductivity: 1.2
+    stiffness: 3.0e10
+    swells: -0.11
+    softening-point: 1300
+    tensile-strength: 6.0e6
+    compressive-strength: 8.0e7
+    strain-at-break: 0.0002
+    color: [0.08, 0.035, 0.03]
+steps:
+  - { from: clay, to: biscuit, law: arrhenius, rate: 0.0006, at: 823, energy: 190000, water: 0.07, heat: 500000 }
+  - { from: biscuit, to: brick, law: arrhenius, rate: 0.0003, at: 1273, energy: 350000 }
+  - { from: brick, to: clinker, law: arrhenius, rate: 0.0003, at: 1473, energy: 500000 }
+flaws:
+  - { name: cracked, law: strain }
+  - { name: burst, law: steam, lets-out: 3.0e-15 }

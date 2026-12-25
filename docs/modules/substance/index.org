@@ -15,6 +15,12 @@ What things are made of, in one place: weight, strength, warmth, water, sound. A
 - [[file:ageing.org][What years do]]: rust, rot, brittle plastic, frost, paint; off until switched on
 - [[file:heating.org][What heat does]]: melting, charring, burning, ash and slag; off until switched on
 - [[file:weight.org][Weight]]: things weigh what they are made of, layer by layer; friction and bounce of two; what people can push
+- [[file:grain.org][Grain and layers]]: wood along and across, plywood, sandwiches, reinforced concrete: a list of layers has its weight and its strength
+- [[file:joints.org][Joints]]: glue, welds, nails, screws, bolts, seams, ice
+- [[file:straps.org][Straps, ropes and cables]]: they stretch, hum, fray and snap
+- [[file:change.org][Change]]: dough to bread, wet concrete to stone, soft steel to hard
+- [[file:loose.org][Loose stuff]]: sand, soil and snow in heaps
+- [[file:extend.org][Adding your own]] joints, changes and flaws
 - [[file:code.org][From code and scripts]]: asking fast, laws, changing, the older descriptions
 - [[file:failure.org][What happens under a load]]: bullets, blows, blasts, heat; off until switched on
 - [[file:wounds.org][Wounds and blood]]: a bullet through somebody, what bleeds, clothes, floors; off until switched on

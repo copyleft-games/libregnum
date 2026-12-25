@@ -80,7 +80,7 @@ main (void)
 | =lrg_liquid_flow_add_volume()= | pour at once, or take |
 | =lrg_liquid_flow_add_source()=, =lrg_liquid_flow_set_source_rate()=, =lrg_liquid_flow_set_source_point()= | taps and drains |
 | =lrg_liquid_flow_set_rain()= | on what has no roof |
-| =lrg_liquid_flow_set_outer_level()= | a river outside; without it liquid leaves over open sides |
+| =lrg_liquid_flow_set_outer_level()= | a river outside, which also comes in through what is opened later; without it liquid leaves over open sides |
 | =lrg_liquid_flow_set_wind()= | drags the surface along |
 | =lrg_liquid_flow_set_snapshot()= | the place changed: looks only there, and keeps the liquid |
 | =lrg_liquid_flow_set_spill()= | offers what falls (=LrgLiquidSpillFunc=) to somebody else, as =lrg_liquid_particles_set_flow()= does (several boxes can) |

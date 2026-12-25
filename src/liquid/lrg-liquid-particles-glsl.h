@@ -75,9 +75,16 @@
 
 /* What the card tells: the fastest particle, how many left, how much each part
  * was pushed (twice: along, and round its point of motion, in cells), and who
- * left.  In 1/256 of a particle at 1 m/s. */
+ * left.  In 1/256 of a particle at 1 m/s, of 64 bits: a frame of a fast jet far
+ * from that point is too much for 32.  So each push is two, the lower half and
+ * the upper one.
+ *
+ * The number of who left comes in the bits of a float.  As its value it would
+ * lose the last digits beyond 2^24, and with nothing added small ones are no
+ * normal numbers, which a card may take for 0. */
+#define GONE_SLOT 0x10000000
 #define TOLD(at) \
-	"layout(std430, binding = " at ") buffer Gone { int fastest; int gone; int pad[2]; ivec4 push[128]; vec4 list[]; };\n"
+	"layout(std430, binding = " at ") buffer Gone { int fastest; int gone; int pad[2]; uvec4 push[256]; vec4 list[]; };\n"
 
 /* A part feels only what is above the liquid that stands around it, or lies on
  * it: for the rest there is LrgBuoyancy. */
@@ -90,11 +97,16 @@
 	"	vec4 g = ground[c.x + n.x * c.z];\n" \
 	"	return part[k].c.y < g.w - 1.5 * dx || x.y > g.z + 0.5 * dx;\n" \
 	"}\n" \
+	"void tell(int at, int axis, float value) {\n" \
+	"	int v = int(round(clamp(value * 256.0, -2.0e9, 2.0e9)));\n" \
+	"	if (v == 0) return;\n" \
+	"	uint old = atomicAdd(push[at][axis], uint(v));\n" \
+	"	int up = (old + uint(v) < old ? 1 : 0) - (v < 0 ? 1 : 0);\n" \
+	"	if (up != 0) atomicAdd(push[at + 1][axis], uint(up));\n" \
+	"}\n" \
 	"void shove(int k, vec3 x, vec3 j) {\n" \
-	"	ivec3 a = ivec3(round(j * 256.0));\n" \
-	"	ivec3 b = ivec3(round(cross((x - part[k].o.xyz) / dx, j) * 256.0));\n" \
-	"	atomicAdd(push[k * 2].x, a.x); atomicAdd(push[k * 2].y, a.y); atomicAdd(push[k * 2].z, a.z);\n" \
-	"	atomicAdd(push[k * 2 + 1].x, b.x); atomicAdd(push[k * 2 + 1].y, b.y); atomicAdd(push[k * 2 + 1].z, b.z);\n" \
+	"	vec3 round_ = cross((x - part[k].o.xyz) / dx, j);\n" \
+	"	for (int a = 0; a < 3; a++) { tell(k * 4, a, j[a]); tell(k * 4 + 2, a, round_[a]); }\n" \
 	"}\n"
 
 /* New particles go to their slots. */
@@ -104,7 +116,7 @@ static const gchar emit_glsl[] =
 	"layout(std430, binding = 1) readonly buffer News { New fresh[]; };\n"
 	"uniform int count;\n"
 	"void main() {\n"
-	"	int i = int(gl_GlobalInvocationID.x);\n"
+	"	int i = " LIQUID_ITEM ";\n"
 	"	if (i >= count) return;\n"
 	"	int s = fresh[i].slot.x;\n"
 	"	p[s].a = fresh[i].a;\n"
@@ -122,10 +134,10 @@ static const gchar scatter_glsl[] =
 	"uniform int single;\n"       /* 1: all particles are the same liquid */
 	"uniform int loaded;\n"       /* 1: particles have a density and thickness of their own */
 	"uniform float thick_from;\n"
-	"uniform float grain;\n"      /* 64, less when a liquid is heavy */
+	"uniform float grain;\n"      /* 64, less when a liquid is heavy or fast */
 	"void add(int node, int what, float value) { atomicAdd(sum[node * 9 + what], int(round(value))); }\n"
 	"void main() {\n"
-	"	int i = int(gl_GlobalInvocationID.x);\n"
+	"	int i = " LIQUID_ITEM ";\n"
 	"	if (i >= slots) return;\n"
 	"	Particle q = p[i];\n"
 	"	if (q.a.w < 0.0) return;\n"
@@ -776,7 +788,7 @@ static const gchar gather_glsl[] =
 	"	v -= m * into;\n"
 	"}\n"
 	"void main() {\n"
-	"	int i = int(gl_GlobalInvocationID.x);\n"
+	"	int i = " LIQUID_ITEM ";\n"
 	"	if (i >= slots) return;\n"
 	"	Particle q = p[i];\n"
 	"	if (q.a.w < 0.0) return;\n"
@@ -880,7 +892,7 @@ static const gchar gather_glsl[] =
 	"		if (out_ || (columns == 1 && g.y > 0.0 && w.y < g.x)) {\n"
 	"			int k = atomicAdd(gone, 1);\n"
 	"			if (k < room) {\n"
-	"				list[k * 2] = vec4(w, float(i));\n"
+	"				list[k * 2] = vec4(w, intBitsToFloat(i + " G_STRINGIFY (GONE_SLOT) "));\n"
 	"				list[k * 2 + 1] = q.b;\n"
 	"				q.a.w = -1.0;\n"
 	"			}\n"

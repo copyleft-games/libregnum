@@ -167,6 +167,13 @@ typedef struct
 	gdouble diameter;
 } BondBurst;
 
+/* What a saved game knows a vessel, way or pane by. */
+typedef struct
+{
+	gchar *key;
+	gchar *name;                    /* when nothing has the key */
+} BondKey;
+
 struct _LrgBond
 {
 	GObject         parent_instance;
@@ -188,6 +195,7 @@ struct _LrgBond
 	GArray         *slicks;
 	GArray         *panes;
 	guint           next_id;
+	GHashTable     *keys;           /* number -> BondKey */
 	GArray         *rooms;          /* BondRoom */
 	GHashTable     *room_index;     /* room -> index + 1 */
 	GHashTable     *ties;           /* room -> BondTie */
@@ -195,7 +203,7 @@ struct _LrgBond
 	GHashTable     *fog;            /* room -> BondFog */
 	LrgAirSnapshot *place;          /* of the gas, in this step */
 	gconstpointer   marked_flow;    /* whose columns know their rooms, only compared */
-	guint64         marked_place;   /* the serial of the snapshot those are of */
+	guint64         marked_place;   /* the number of the snapshot those are of */
 	gboolean        counted;        /* whether the ties know how large their rooms are */
 	gdouble         flow_temperature;
 	gdouble         flow_solved[BOND_N];
@@ -297,6 +305,16 @@ G_GNUC_INTERNAL gdouble  _lrg_bond_find_load    (LrgBond       *self,
                                                  gdouble        reach,
                                                  gboolean       liquid,
                                                  gfloat        *out_center);
+
+/* Whether lrg_bond_load() would take it. */
+G_GNUC_INTERNAL gboolean _lrg_bond_is_save      (LrgBond       *self,
+                                                 const gchar   *text);
+/* The next word of a line of a saved game, unescaped: %NULL for "=", which is none.
+ * Frees what was in @out. */
+G_GNUC_INTERNAL gboolean _lrg_bond_read_word    (const gchar  **at,
+                                                 gchar        **out);
+G_GNUC_INTERNAL void     _lrg_bond_write_word   (GString       *out,
+                                                 const gchar   *word);
 
 /* lrg-bond-tanks.c: nobody floats in them any more */
 G_GNUC_INTERNAL void     _lrg_bond_drop_tanks   (LrgBond       *self);

@@ -44,7 +44,7 @@ void lrg_liquid_setup_material (const LrgLiquid *self,
  *
  * Adds the liquid as it is now: a clear body for each of those that keep
  * apart, with its colour.  Blood, dye and mud in it are a cloud that light is
- * scattered in; it takes the place of lrg_path_tracer_set_smoke().
+ * scattered in, beside lrg_path_tracer_set_smoke() and those of other liquids.
  * lrg_path_tracer_add_world() does this for every
  * #LrgLiquidParticlesComponent.  On the graphics card this waits.
  *

@@ -144,6 +144,7 @@ typedef struct
 	gdouble  ba;
 	gdouble  share;               /* of the height that goes from a to b */
 	gdouble  drop[2];             /* Pa at low and high */
+	gdouble  moved;               /* kg from a to b in all parts of the last call */
 } Link;
 
 typedef struct
@@ -202,6 +203,7 @@ struct _LrgAirGas
 	gdouble             burnt_mass[LRG_AIR_N_SPECIES];     /* what fire made less what it took */
 	gdouble             burnt_heat;
 	gdouble             wall_time;
+	gdouble             stepped;       /* s of the last call */
 	gdouble             opening;       /* coefficient of openings */
 	gdouble             gravity;
 	gboolean            heat_walls;
@@ -1699,9 +1701,10 @@ advance (LrgAirGas *self,
 
 		for (i = 0; i < self->links->len; i++)
 		{
-			const Link *link = &g_array_index (self->links, Link, i);
-			guint       way;
+			Link  *link = &g_array_index (self->links, Link, i);
+			guint  way;
 
+			link->moved += dt * (link->ab - link->ba);
 			for (way = 0; way < 2; way++)
 			{
 				gint        from = way == 0 ? link->a : link->b;
@@ -1859,8 +1862,13 @@ lrg_air_gas_step (LrgAirGas *self,
 	g_return_if_fail (LRG_IS_AIR_GAS (self));
 	g_return_if_fail (dt >= 0.0 && isfinite (dt));
 
+	dt = MIN (dt, LRG_AIR_GAS_LONGEST_STEP);
 	longest = MAX (dt / MOST_STEPS, 0.1);
 	self->parts = MOST_PARTS;
+
+	self->stepped = dt;
+	for (i = 0; i < self->links->len; i++)
+		g_array_index (self->links, Link, i).moved = 0.0;
 
 	/* in a town the wind at an opening is that of up to three steps before */
 	stride = self->wind_new ? 1u : CLAMP (self->links->len / 400u, 1u, 4u);
@@ -2059,6 +2067,17 @@ _lrg_air_gas_set_look (LrgAirGas   *self,
 {
 	self->look = func;
 	self->look_data = data;
+}
+
+void
+_lrg_air_gas_drop_look (LrgAirGas *self,
+                        gpointer   data)
+{
+	/* somebody else may have come after @data */
+	if (self->look_data != data)
+		return;
+	self->look = NULL;
+	self->look_data = NULL;
 }
 
 gdouble
@@ -2624,6 +2643,144 @@ lrg_air_gas_fill (LrgAirGas          *self,
 	return any;
 }
 
+void
+_lrg_air_gas_put_air (LrgAirGas          *self,
+                      guint               room,
+                      const LrgAirSample *air)
+{
+	const gint number = zone_of_room (self, room);
+
+	if (number != OUTSIDE && is_air (air))
+		fill_zone (zone_at (self, number), air);
+}
+
+/* One side of a wall in a text: the number of its room in a list, "out", or "-"
+ * where there is nothing; NULL for a room that is not in the list. */
+static gchar *
+name_side (LrgAirGas   *self,
+           guint        room,
+           const guint *rooms,
+           guint        n_rooms)
+{
+	guint i;
+
+	if (room == 0)
+		return g_strdup ("-");
+	if (zone_of_room (self, room) == OUTSIDE)
+		return g_strdup ("out");
+	for (i = 0; i < n_rooms; i++)
+		if (rooms[i] == room)
+			return g_strdup_printf ("%u", i);
+	return NULL;
+}
+
+/* One to a line, whatever a game calls it. */
+static gchar *
+name_material (LrgAirGas *self,
+               guint      number)
+{
+	LrgAirMaterial *material = lrg_air_snapshot_get_material (self->snap, number);
+	const gchar    *name = material != NULL ? lrg_air_material_get_name (material) : NULL;
+
+	return g_strescape (name != NULL ? name : "", NULL);
+}
+
+/* What a wall is called in a text, seen from its side @first: rooms and materials
+ * have other numbers on another run, but the rooms are the same places and the
+ * materials have names. */
+static gchar *
+name_slab (LrgAirGas   *self,
+           const Slab  *slab,
+           guint        first,
+           const guint *rooms,
+           guint        n_rooms)
+{
+	const guint       other = 1u - first;
+	g_autofree gchar *near = name_side (self, slab->key[first], rooms, n_rooms);
+	g_autofree gchar *far = name_side (self, slab->key[other], rooms, n_rooms);
+	g_autofree gchar *near_of = name_material (self, slab->key[2u + first]);
+	g_autofree gchar *far_of = name_material (self, slab->key[2u + other]);
+
+	return near != NULL && far != NULL ? g_strdup_printf ("%s %s %s|%s", near, far, near_of, far_of) : NULL;
+}
+
+gchar *
+_lrg_air_gas_walls_to_text (LrgAirGas   *self,
+                            const guint *rooms,
+                            guint        n_rooms)
+{
+	GString *text = g_string_new (NULL);
+	gchar    one[G_ASCII_DTOSTR_BUF_SIZE];
+	guint    i;
+	guint    k;
+
+	for (i = 0; i < self->slabs->len; i++)
+	{
+		const Slab       *slab = &g_array_index (self->slabs, Slab, i);
+		g_autofree gchar *name = name_slab (self, slab, 0, rooms, n_rooms);
+
+		if (name == NULL)
+			continue;
+		for (k = 0; k < 2; k++)
+			g_string_append_printf (text, "%s ", g_ascii_formatd (one, sizeof one, "%.9g", slab->film[k]));
+		for (k = 0; k < N_NODES; k++)
+			g_string_append_printf (text, "%s ", g_ascii_formatd (one, sizeof one, "%.9g", slab->node[k]));
+		g_string_append_printf (text, "%s\n", name);
+	}
+	return g_string_free (text, FALSE);
+}
+
+void
+_lrg_air_gas_walls_from_text (LrgAirGas   *self,
+                              const guint *rooms,
+                              guint        n_rooms,
+                              const gchar *text)
+{
+	g_autoptr(GHashTable) known = g_hash_table_new_full (g_str_hash, g_str_equal, NULL, g_free);     /* gdouble[], by name */
+	g_auto(GStrv)         lines = g_strsplit (text, "\n", -1);
+	guint                 i;
+	guint                 k;
+	guint                 first;
+
+	for (i = 0; lines[i] != NULL; i++)
+	{
+		g_autofree gdouble *v = g_new (gdouble, 2u + N_NODES);
+		gchar              *at = lines[i];
+		gboolean            good = TRUE;
+
+		for (k = 0; k < 2u + N_NODES && good; k++)
+		{
+			gchar *end = NULL;
+
+			v[k] = g_ascii_strtod (at, &end);
+			/* a file may be damaged; a room takes 20000 K at most, a film 1000 kg */
+			good = end != at && *end == ' ' && (k < 2 ? v[k] >= 0.0 && v[k] <= 1e3 : v[k] >= 1.0 && v[k] <= 2e4);
+			at = end + 1;
+		}
+		if (good)
+			g_hash_table_insert (known, at, g_steal_pointer (&v));
+	}
+	for (i = 0; i < self->slabs->len && g_hash_table_size (known) > 0; i++)
+	{
+		Slab *slab = &g_array_index (self->slabs, Slab, i);
+
+		/* the smaller number is on side 0, and that may be the other room now */
+		for (first = 0; first < 2; first++)
+		{
+			g_autofree gchar *name = name_slab (self, slab, first, rooms, n_rooms);
+			const gdouble    *v = name != NULL ? g_hash_table_lookup (known, name) : NULL;
+
+			if (v == NULL)
+				continue;
+			for (k = 0; k < 2; k++)
+				slab->film[k] = v[first == 0 ? k : 1u - k];
+			for (k = 0; k < N_NODES; k++)
+				slab->node[k] = v[2u + (first == 0 ? k : N_NODES - 1u - k)];
+			break;
+		}
+	}
+}
+
 gdouble
 lrg_air_gas_release (LrgAirGas     *self,
                      guint          room,
@@ -3032,7 +3189,8 @@ _lrg_air_gas_get_ways (LrgAirGas *self,
 		way.end[0] = link->low;
 		way.end[1] = link->kind == LINK_FAN ? link->high : link->low;
 		way.area = link->area;
-		way.net = link->ab - link->ba;
+		/* not that of the last part: what the layers move has to be what moved here */
+		way.net = self->stepped > 0.0 ? link->moved / self->stepped : link->ab - link->ba;
 		/* liquid that stands in it leaves less of it; once it is over it, air comes
 		 * through only as bubbles, at the height where they come up */
 		if (link->weight > 0.0 && (link->kind == LINK_OPENING || link->kind == LINK_CRACK))

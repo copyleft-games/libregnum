@@ -1508,9 +1508,10 @@ _lrg_sea_to_text (LrgSea *self)
 
 	g_string_append_printf (text, " %u %u %u %d", self->n, self->n_wind, self->draws, self->own ? 1 : 0);
 	{
-		const gdouble all[4] = { self->grown, self->plan_low, self->plan_high, self->plan_way };
+		/* how far it has grown says nothing without the wind that it is meant for */
+		const gdouble all[6] = { self->grown, self->plan_low, self->plan_high, self->plan_way, self->wind[0], self->wind[1] };
 
-		for (j = 0; j < 4; j++)
+		for (j = 0; j < 6; j++)
 			g_string_append_printf (text, " %s", g_ascii_dtostr (number, sizeof number, all[j]));
 	}
 	for (i = 0; i < self->n; i++)
@@ -1524,6 +1525,11 @@ _lrg_sea_to_text (LrgSea *self)
 	return g_string_free (text, FALSE);
 }
 
+/* The numbers before those of the waves.  A calm leaves a sea with the energy of
+ * the largest fetch and the strongest wind as so much fetch of its own. */
+#define HEAD       (10)
+#define MOST_GROWN (1e8 * MOST_WIND_SPEED * MOST_WIND_SPEED / (CALM * CALM) * 1.001)
+
 gboolean
 _lrg_sea_from_text (LrgSea      *self,
                     const gchar *text)
@@ -1531,22 +1537,25 @@ _lrg_sea_from_text (LrgSea      *self,
 	g_auto(GStrv)    parts = g_strsplit (text, " ", -1);
 	const guint      n_parts = g_strv_length (parts);
 	g_autofree Wave *waves = NULL;
-	gdouble          head[8];
+	gdouble          head[HEAD];
 	guint            n;
 	guint            i;
 	guint            j;
 
-	if (n_parts < 9 || strcmp (parts[0], "sea1") != 0)
+	if (n_parts < 1 + HEAD || strcmp (parts[0], "sea1") != 0)
 		return FALSE;
-	for (i = 0; i < 8; i++)
+	for (i = 0; i < HEAD; i++)
 	{
+		/* waves, those of the wind, draws, own, grown, plan: low, high, way; wind */
+		static const gdouble most[HEAD] = { LRG_SEA_MAX_WAVES, LRG_SEA_MAX_WAVES, G_MAXUINT32, 1.0, MOST_GROWN, 1e6, 1e6, 1e6, MOST_WIND_SPEED * 1.001, MOST_WIND_SPEED * 1.001 };
+
 		head[i] = g_ascii_strtod (parts[1 + i], NULL);
-		if (!isfinite (head[i]) || (i != 7 && head[i] < 0.0) || head[i] > 4e9)
+		if (!isfinite (head[i]) || (i < 7 && head[i] < 0.0) || fabs (head[i]) > most[i])
 			return FALSE;
 	}
-	n = (guint) MIN (head[0], 1e6);
+	n = (guint) head[0];
 	/* another quality than it was saved with has other waves */
-	if (n > LRG_SEA_MAX_WAVES || n_parts != 9 + 9 * n || (guint) head[1] != self->n_wind || (head[3] == 0.0 && n < self->n_wind) || !(head[5] > 0.0) ||
+	if (n_parts != 1 + HEAD + 9 * n || (guint) head[1] != self->n_wind || (head[3] == 0.0 && n < self->n_wind) || !(head[5] > 0.0) ||
 	    !(head[6] > head[5]))
 		return FALSE;
 	waves = g_new0 (Wave, n + 1);
@@ -1557,7 +1566,7 @@ _lrg_sea_from_text (LrgSea      *self,
 
 		for (j = 0; j < 9; j++)
 		{
-			all[j] = g_ascii_strtod (parts[9 + i * 9 + j], NULL);
+			all[j] = g_ascii_strtod (parts[1 + HEAD + i * 9 + j], NULL);
 			if (!isfinite (all[j]) || fabs (all[j]) > 1e6)
 				return FALSE;
 		}
@@ -1581,6 +1590,8 @@ _lrg_sea_from_text (LrgSea      *self,
 	self->plan_low = head[5];
 	self->plan_high = head[6];
 	self->plan_way = head[7];
+	self->wind[0] = (gfloat) head[8];
+	self->wind[1] = (gfloat) head[9];
 	gather (self);
 	return TRUE;
 }

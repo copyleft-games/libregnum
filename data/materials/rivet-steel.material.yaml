@@ -1,0 +1,10 @@
+type: material
+title: Steel of rivets, soft
+based-on: mild-steel
+yield-strength: 235 MPa
+tensile-strength: 400 MPa
+shear-strength: 240 MPa
+strain-at-break: 0.2
+sources:
+  EN 1993-1-8, 2.8 and table 3.4, rivets of S235: tensile-strength, shear-strength
+  "guess: as mild steel": yield-strength, strain-at-break

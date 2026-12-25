@@ -262,6 +262,7 @@ test_street (void)
 	Street       street;
 	const guint  frames = 60;
 	clock_t      begin;
+	gint64       wall;
 	guint        i;
 
 	open_street (&street, 40, TRUE);
@@ -272,8 +273,10 @@ test_street (void)
 	}
 	let_go_on (&street, 5.0, 0.1);
 	begin = clock ();
+	wall = g_get_monotonic_time ();
 	let_go_on (&street, frames / 60.0, 1.0 / 60.0);
-	g_test_message ("forty people bleed: %.2f ms of one processor a frame", 1e3 * (gdouble) (clock () - begin) / CLOCKS_PER_SEC / frames);
+	g_test_message ("forty people bleed: %.2f ms of the thread of the level a frame, %.2f ms of all processors",
+	                1e-3 * (gdouble) (g_get_monotonic_time () - wall) / frames, 1e3 * (gdouble) (clock () - begin) / CLOCKS_PER_SEC / frames);
 	/* some go, while it drips */
 	for (i = 0; i < 20; i++)
 		lrg_world3d_remove_entity (street.world, lrg_component_get_entity (LRG_COMPONENT (street.who[i])));

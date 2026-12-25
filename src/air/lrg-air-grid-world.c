@@ -317,16 +317,6 @@ follow_entity (Sync         *sync,
 	sync->changed += part->shapes->len > 0 ? 1u : 0u;
 }
 
-/* What a component's material depends on besides its shape. */
-static gchar *
-surface_mark (LrgEntity3D *entity)
-{
-	LrgAirSurfaceComponent   *surface = surface_of (entity);
-	g_autoptr(LrgAirMaterial) material = surface != NULL ? lrg_air_surface_component_ref_material (surface) : NULL;
-
-	return g_strdup (material != NULL ? lrg_air_material_get_name (material) : "?");
-}
-
 /* A number that is @object's alone.  Its address is that of another one once it
  * is gone.  0 for none. */
 static guint64
@@ -348,6 +338,20 @@ number_of (gpointer object)
 		g_object_set_qdata_full (G_OBJECT (object), quark, number, g_free);
 	}
 	return *number;
+}
+
+/* What a component's material depends on besides its shape. */
+static gchar *
+surface_mark (LrgEntity3D *entity)
+{
+	LrgAirSurfaceComponent   *surface = surface_of (entity);
+	g_autoptr(LrgAirMaterial) material = surface != NULL ? lrg_air_surface_component_ref_material (surface) : NULL;
+
+	/* one of the same name can have other numbers: whose it is and how often it
+	 * was set says so */
+	return material != NULL ? g_strdup_printf ("%s:%" G_GUINT64_FORMAT ":%u", lrg_air_material_get_name (material), number_of (surface),
+	                                           _lrg_air_surface_component_get_version (surface))
+	                        : g_strdup ("?");
 }
 
 /* ==========================================================================
@@ -544,6 +548,7 @@ sync_collider (Sync         *sync,
 	gfloat                  matrix[16];
 	gfloat                  quat[4];
 	const gfloat            one[3] = { 1.0f, 1.0f, 1.0f };
+	const gfloat            slab[3] = { 2000.0f, 500.0f, 2000.0f };
 	gfloat                  radius;
 	gfloat                  height;
 	gboolean                fresh;
@@ -586,6 +591,18 @@ sync_collider (Sync         *sync,
 	lrg_math3d_compose_quat (offset, quat, one, local);
 	lrg_entity3d_get_world_matrix (entity, world);
 	lrg_math3d_multiply (world, local, matrix);
+	if (kind == LRG_COLLIDER3D_PLANE)
+	{
+		/* solid below its own +Y as far as a level goes */
+		const gfloat down[3] = { 0.0f, -slab[1], 0.0f };
+		const gfloat still[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+		gfloat       below[16];
+		gfloat       whole[16];
+
+		lrg_math3d_compose_quat (down, still, one, below);
+		lrg_math3d_multiply (matrix, below, whole);
+		memcpy (matrix, whole, sizeof whole);
+	}
 	if (fresh)
 	{
 		guint material = material_of (sync, entity, NULL);
@@ -594,18 +611,7 @@ sync_collider (Sync         *sync,
 		if (kind == LRG_COLLIDER3D_BOX)
 			keep_shape (part, lrg_air_grid_add_box (sync->grid, half, matrix, material), 0);
 		else if (kind == LRG_COLLIDER3D_PLANE)
-		{
-			/* solid below its own +Y as far as a level goes */
-			const gfloat  slab[3] = { 2000.0f, 500.0f, 2000.0f };
-			const gfloat  down[3] = { 0.0f, -500.0f, 0.0f };
-			const gfloat  still[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
-			gfloat        below[16];
-			gfloat        whole[16];
-
-			lrg_math3d_compose_quat (down, still, one, below);
-			lrg_math3d_multiply (matrix, below, whole);
-			keep_shape (part, lrg_air_grid_add_box (sync->grid, slab, whole, material), 1);
-		}
+			keep_shape (part, lrg_air_grid_add_box (sync->grid, slab, matrix, material), 1);
 		else
 		{
 			gfloat                 params[4] = { radius, 0.0f, 0.0f, 0.0f };
@@ -622,8 +628,7 @@ sync_collider (Sync         *sync,
 		}
 		return;
 	}
-	if (kind != LRG_COLLIDER3D_PLANE)
-		follow_entity (sync, part, matrix);
+	follow_entity (sync, part, matrix);
 }
 
 static void

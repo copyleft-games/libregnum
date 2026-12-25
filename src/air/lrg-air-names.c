@@ -27,7 +27,7 @@ _lrg_air_names_new (LrgWorld3D *world)
 		                                     lrg_liquid_component_get_type, lrg_liquid_source_component_get_type,
 		                                     lrg_air_component_get_type, lrg_hull_component_get_type,
 		                                     lrg_vessel_component_get_type, lrg_pipe_component_get_type,
-		                                     lrg_bond_source_component_get_type };
+		                                     lrg_bond_source_component_get_type, lrg_dew_component_get_type };
 	AirNames             *self = g_new0 (AirNames, 1);
 	g_autoptr(GHashTable) seen = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
 	guint                 t;

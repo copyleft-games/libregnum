@@ -92,6 +92,8 @@ struct _LrgSurfaceDropsComponent
 	GBytes                  *saved;       /* read before there was a mesh */
 	gchar                   *save_id;
 	gdouble                  carry;       /* m3 that did not make a particle yet */
+	GPtrArray               *waters;      /* while it goes on: the floods and boxes of particles there are */
+	GPtrArray               *boxes;
 	LiquidWind               wind;
 	gboolean                 blown;
 	gdouble                  dried;       /* m3 that the air of the room has had */
@@ -428,8 +430,8 @@ into_particles (LrgSurfaceDropsComponent *self,
                 gdouble                   volume,
                 const gfloat             *velocity)
 {
-	g_autoptr(GPtrArray) all = self->home != NULL ? lrg_world3d_get_components_of_type (self->home, LRG_TYPE_LIQUID_PARTICLES_COMPONENT) : NULL;
-	guint                i;
+	GPtrArray *all = self->boxes;
+	guint      i;
 
 	for (i = 0; all != NULL && i < all->len; i++)
 	{
@@ -534,10 +536,10 @@ on_fall (const gfloat *from,
 			at[k] = from[k] + hit.fraction * way[k];
 		met = TRUE;
 	}
-	if (self->home != NULL)
+	if (self->waters != NULL && self->waters->len > 0)
 	{
-		g_autoptr(GPtrArray) all = lrg_world3d_get_components_of_type (self->home, LRG_TYPE_LIQUID_COMPONENT);
-		guint                i;
+		GPtrArray *all = self->waters;
+		guint      i;
 
 		for (i = 0; i < all->len && flow == NULL; i++)
 		{
@@ -731,7 +733,12 @@ lrg_surface_drops_component_late_update (LrgComponent *component,
 		if (self->splashes)
 			catch_splashes (self, delta);
 	}
+	/* once for all that fall in this step */
+	self->waters = lrg_world3d_get_components_of_type (world, LRG_TYPE_LIQUID_COMPONENT);
+	self->boxes = self->splashes ? lrg_world3d_get_components_of_type (world, LRG_TYPE_LIQUID_PARTICLES_COMPONENT) : NULL;
 	lrg_surface_drops_advance (self->drops, MIN (delta, SLOWEST));
+	g_clear_pointer (&self->waters, g_ptr_array_unref);
+	g_clear_pointer (&self->boxes, g_ptr_array_unref);
 	if (!self->given)
 		settle_steam (self, gas, room);
 }

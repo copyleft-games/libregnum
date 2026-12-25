@@ -104,7 +104,7 @@ GType lrg_substance_switch_get_type (void) G_GNUC_CONST;
  * @meaning: a few words for people
  *
  * Makes a part known.  The engine knows weight, friction, breaking, drops, soaking,
- * decay, heat, joints and change; a game may add its own.  Registering a part again
+ * decay, heat, joints, change and loose; a game may add its own.  Registering a part again
  * changes its @meaning.
  *
  * Since: 0.36

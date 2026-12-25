@@ -120,6 +120,13 @@ void            lrg_text_layout_set_font_size  (LrgTextLayout      *self,
                                                 gfloat              size);
 
 LRG_AVAILABLE_IN_ALL
+guint           lrg_text_layout_get_tab_width  (LrgTextLayout      *self);
+
+LRG_AVAILABLE_IN_ALL
+void            lrg_text_layout_set_tab_width  (LrgTextLayout      *self,
+                                                guint               columns);
+
+LRG_AVAILABLE_IN_ALL
 gfloat          lrg_text_layout_get_width      (LrgTextLayout      *self);
 
 LRG_AVAILABLE_IN_ALL

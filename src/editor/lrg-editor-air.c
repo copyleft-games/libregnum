@@ -15,6 +15,8 @@
 #include "../air/lrg-air-devices.h"
 #include "../air/lrg-air-pane-component.h"
 #include "../depth/lrg-hull-wall.h"
+#include "../substance/lrg-fastening.h"
+#include "../substance/lrg-substance-library.h"
 #include "../air/lrg-air-material.h"
 #include "../air/lrg-blast.h"
 #include "../air/lrg-shot-profile.h"
@@ -414,6 +416,8 @@ editor_air_create (LrgEditor    *editor,
 #define COATS     "@coats"
 #define CLIMATES  "@climates"
 #define GASES     "@gases"
+#define JOINTS    "@joints"
+#define SUBSTANCES "@substances"
 
 static const EditorAirField fields[] = {
 	{ "air3d", "quality", "Quality", "Air", NULL },
@@ -519,8 +523,8 @@ static const EditorAirField fields[] = {
 	{ "air-source3d", "temperature", "Temperature (K)", "Source", "range:1,5000,1" },
 	{ "air-source3d", "running", "Running", "Source", NULL },
 	{ "sea-column3d", "salinity", "Salt (35: ocean)", "Sea", "range:0,42,1" },
-	{ "sea-column3d", "surface-temperature", "At the surface (\302\260C)", "Sea", "range:-2,40,0.5" },
-	{ "sea-column3d", "deep-temperature", "Far down (\302\260C)", "Sea", "range:-2,40,0.5" },
+	{ "sea-column3d", "surface-temperature", "At the surface (K)", "Sea", "range:271.15,313.15,0.5" },
+	{ "sea-column3d", "deep-temperature", "Far down (K)", "Sea", "range:271.15,313.15,0.5" },
 	{ "sea-column3d", "thermocline", "Gets cold within (m)", "Sea", "range:0,10000,10" },
 	{ "sea-column3d", "size", "Size of the sea (m, 0: none)", "Sea", "range:0,1000000,100" },
 	{ "sea-column3d", "depth", "To the bottom (m)", "Sea", "range:0.1,12000,10" },
@@ -752,7 +756,7 @@ static const EditorAirField fields[] = {
 	{ "bond-source3d", "shows", "Entity that is the slick", "Look", NULL },
 	{ "bond-source3d", "flames", "Entity that is there while it burns", "Look", NULL },
 	{ "ocean3d", "wind-speed", "Wind (m/s)", "Wind and waves", "range:0,80,0.5" },
-	{ "ocean3d", "wind-direction", "Blows to (degrees)", "Wind and waves", "range:-360,360,5" },
+	{ "ocean3d", "wind-heading", "Wind goes to (\302\260 from x to z)", "Wind and waves", "range:-360,360,5" },
 	{ "ocean3d", "follow-wind", "Takes the wind of the air", "Wind and waves", NULL },
 	{ "ocean3d", "fetch", "Open water upwind (m)", "Wind and waves", "range:1,100000000,1000" },
 	{ "ocean3d", "hours", "Has blown for (h, below 0: for ever)", "Wind and waves", "range:-1,100000,1" },
@@ -807,14 +811,96 @@ static const EditorAirField fields[] = {
 	{ "raft-part3d", "size-x", "Size x (m)", "Part", "range:0.01,100,0.1" },
 	{ "raft-part3d", "size-y", "Size y (m)", "Part", "range:0.01,100,0.05" },
 	{ "raft-part3d", "size-z", "Size z (m)", "Part", "range:0.01,100,0.05" },
-	{ "raft-part3d", "density", "Density (kg/m\302\263, 0: of its kind)", "Part", "range:0,25000,10" }
+	{ "raft-part3d", "density", "Density (kg/m\302\263, 0: of its kind)", "Part", "range:0,25000,10" },
+	{ "fastening3d", "law", "What holds", "Joint", JOINTS },
+	{ "fastening3d", "file-path", "Its file (.fastening.yaml)", "Joint", NULL },
+	{ "fastening3d", "near-material", "Its own entity is of (empty: by its weight)", "Materials", SUBSTANCES },
+	{ "fastening3d", "far-material", "The other is of (empty: by its weight)", "Materials", SUBSTANCES },
+	{ "fastening3d", "near-thickness", "Thickness under the heads (m)", "Materials", "range:0,100,0.001" },
+	{ "fastening3d", "far-thickness", "Thickness it goes into (m)", "Materials", "range:0,100,0.001" },
+	{ "fastening3d", "grain-near", "Its grain (\302\260 from the columns)", "Materials", "range:-360,360,5" },
+	{ "fastening3d", "grain-far", "The other's grain (\302\260)", "Materials", "range:-360,360,5" },
+	{ "fastening3d", "into-end", "Into the end of a board", "Materials", NULL },
+	{ "fastening3d", "target-guid", "Held to (empty: the level)", "Joint", NULL },
+	{ "fastening3d", "columns", "In a row", "Layout", "range:1,256,1" },
+	{ "fastening3d", "rows", "Rows", "Layout", "range:1,256,1" },
+	{ "fastening3d", "width", "Width (m)", "Layout", "range:0.0001,1000,0.01" },
+	{ "fastening3d", "height", "Height (m)", "Layout", "range:0.0001,1000,0.01" },
+	{ "fastening3d", "anchor-x", "Middle x (m)", "Layout", "range:-1000,1000,0.01" },
+	{ "fastening3d", "anchor-y", "Middle y (m)", "Layout", "range:-1000,1000,0.01" },
+	{ "fastening3d", "anchor-z", "Middle z (m)", "Layout", "range:-1000,1000,0.01" },
+	{ "fastening3d", "axis-x", "Driven along x", "Layout", "range:-1,1,0.1" },
+	{ "fastening3d", "axis-y", "Driven along y", "Layout", "range:-1,1,0.1" },
+	{ "fastening3d", "axis-z", "Driven along z", "Layout", "range:-1,1,0.1" },
+	{ "fastening3d", "diameter", "Diameter (m, 0: usual)", "Size", "range:0,1,0.0005" },
+	{ "fastening3d", "length", "Length (m, 0: usual)", "Size", "range:0,10,0.005" },
+	{ "fastening3d", "hole", "Hole (m, 0: it fits)", "Size", "range:0,1,0.0005" },
+	{ "fastening3d", "edge-distance", "To the edge of the wood (m, 0: far)", "Size", "range:0,100,0.005" },
+	{ "fastening3d", "end-distance", "To the end of the board (m, 0: far)", "Size", "range:0,100,0.005" },
+	{ "fastening3d", "quality", "Workmanship (1: good)", "Life", "range:0,10,0.1" },
+	{ "fastening3d", "time-scale", "Ages faster by", "Life", "range:0,1000000000,1" },
+	{ "fastening3d", "sounds", "Creaks and cracks", "Life", NULL },
+	{ "strap3d", "material", "Material (empty: polyester)", "Strap", SUBSTANCES },
+	{ "strap3d", "width", "Width (m)", "Strap", "range:0.000001,10,0.005" },
+	{ "strap3d", "thickness", "Thickness (m; as wide: round)", "Strap", "range:0.000001,10,0.0005" },
+	{ "strap3d", "turn", "Turned about its line (degrees)", "Strap", "range:-180,180,5" },
+	{ "strap3d", "stiffness-share", "Stiffness by that of its threads", "Strap", "range:0.000001,10,0.05" },
+	{ "strap3d", "strength-share", "Strength by that of its threads", "Strap", "range:0.000001,10,0.05" },
+	{ "strap3d", "mass-share", "Mass by that of its threads", "Strap", "range:0.000001,10,0.05" },
+	{ "strap3d", "target-guid", "Goes to (empty: the level)", "Way", NULL },
+	{ "strap3d", "over-guid", "Goes over", "Way", NULL },
+	{ "strap3d", "edge-radius", "Edges it goes over are round by (m)", "Way", "range:0.00001,100,0.001" },
+	{ "strap3d", "from-x", "From x (m)", "Way", "range:-10000,10000,0.01" },
+	{ "strap3d", "from-y", "From y (m)", "Way", "range:-10000,10000,0.01" },
+	{ "strap3d", "from-z", "From z (m)", "Way", "range:-10000,10000,0.01" },
+	{ "strap3d", "to-x", "To x (m)", "Way", "range:-10000,10000,0.01" },
+	{ "strap3d", "to-y", "To y (m)", "Way", "range:-10000,10000,0.01" },
+	{ "strap3d", "to-z", "To z (m)", "Way", "range:-10000,10000,0.01" },
+	{ "strap3d", "length", "Length without load (m, 0: by the preload)", "Load", "range:0,100000,0.01" },
+	{ "strap3d", "preload", "Drawn tight with (N)", "Load", "range:0,10000000,100" },
+	{ "strap3d", "frayed", "Share that is frayed", "Load", "range:0,1,0.05" },
+	{ "strap3d", "frayed-at", "Frayed at (0 to 1)", "Load", "range:0,1,0.05" },
+	{ "strap3d", "segments", "Pieces it is cut into", "Motion", "range:4,128,1" },
+	{ "strap3d", "lively", "Swings by itself", "Motion", NULL },
+	{ "strap3d", "collides", "Slaps against boxes", "Motion", NULL },
+	{ "strap3d", "shaking", "Shaken by (m/s\302\262)", "Motion", "range:0,100000,1" },
+	{ "strap3d", "shaking-low", "Shaken from (Hz)", "Motion", "range:0.5,5000,1" },
+	{ "strap3d", "shaking-high", "Shaken to (Hz)", "Motion", "range:0.5,5000,1" },
+	{ "strap3d", "sounds", "Hums, creaks and snaps", "Sound", NULL },
+	{ "strap3d", "panel-size", "Wall it pulls at (m, 0: by its box)", "Sound", "range:0,1000,0.1" },
+	{ "strap3d", "panel-thickness", "That wall's thickness (m)", "Sound", "range:0.0001,10,0.001" },
+	{ "strap3d", "panel-material", "That wall is of", "Sound", SUBSTANCES },
+	{ "change3d", "rule-path", "Rule (.change.yaml)", "Change", NULL },
+	{ "change3d", "shape", "Shape (0 plate, 1 layer, 2 bar, 3 ball)", "Shape", "range:0,3,1" },
+	{ "change3d", "size", "Thickness (m)", "Shape", "range:0.000001,1000,0.005" },
+	{ "change3d", "cells", "Cells through it", "Shape", "range:1,64,1" },
+	{ "change3d", "dry-mass", "Mass without water (kg, 0: by its weight)", "Shape", "range:0,1000000000,0.1" },
+	{ "change3d", "temperature", "Surroundings (K, 0: the air there)", "Surroundings", "range:0,100000,5" },
+	{ "change3d", "film", "Heat from there (W/(m\302\262 K))", "Surroundings", "range:0,10000000,5" },
+	{ "change3d", "emissivity", "Radiates (0 to 1)", "Surroundings", "range:0,1,0.05" },
+	{ "change3d", "vapour", "Vapour there (Pa, below 0: wrapped up)", "Surroundings", NULL },
+	{ "change3d", "below-temperature", "Below it (K, 0: nothing)", "Surroundings", "range:0,100000,5" },
+	{ "change3d", "below-film", "Heat from below (W/(m\302\262 K))", "Surroundings", "range:0,10000000,5" },
+	{ "change3d", "to-air", "Steam and gas go into the air", "Surroundings", NULL },
+	{ "change3d", "mixing", "Kneaded with (W/kg)", "Change", NULL },
+	{ "change3d", "press", "Pressed with (Pa)", "Change", NULL },
+	{ "change3d", "time-scale", "Faster by", "Change", "range:0,1000000000,1" },
+	{ "change3d", "colors", "Shows its colour and glow", "Look", NULL },
+	{ "change3d", "grows", "Gets higher as it rises", "Look", NULL },
+	{ "heap3d", "material", "Material", "Heap", SUBSTANCES },
+	{ "heap3d", "size-x", "Room along x (m)", "Heap", "range:0.01,5000,0.5" },
+	{ "heap3d", "size-z", "Room along z (m)", "Heap", "range:0.01,5000,0.5" },
+	{ "heap3d", "cell", "Cell (m)", "Heap", "range:0.001,100,0.01" },
+	{ "heap3d", "depth", "Depth at first (m)", "Heap", "range:0,1000,0.05" },
+	{ "heap3d", "wetness", "Water (kg by kg)", "Heap", "range:0,100,0.01" },
+	{ "heap3d", "walls", "Walls all round", "Heap", NULL }
 };
 
 gboolean
 editor_air_is_type (const gchar *type)
 {
 	static const gchar *const others[] = { "audio-source", "bond3d", "vessel3d", "pipe3d", "hatch3d", "dew3d", "bond-source3d",
-		                                      "sea-column3d", "ship3d", "ocean3d", "swimmer3d", "raft3d", "raft-part3d", "ageing3d", "fire3d", NULL };
+		                                      "sea-column3d", "ship3d", "ocean3d", "swimmer3d", "raft3d", "raft-part3d", "fastening3d", "strap3d", "change3d", "heap3d", "ageing3d", "fire3d", NULL };
 
 	return type != NULL && (g_str_has_prefix (type, "air") || g_str_has_prefix (type, "liquid") || g_str_has_prefix (type, "hull") ||
 	                        g_strv_contains (others, type));
@@ -855,6 +941,14 @@ editor_air_field_hint (const EditorAirField *field)
 	}
 	else if (strcmp (field->hint, HULLS) == 0)
 		names = lrg_hull_material_list_presets ();
+	else if (strcmp (field->hint, JOINTS) == 0 || strcmp (field->hint, SUBSTANCES) == 0)
+	{
+		/* those of the game are among them; empty is a choice */
+		g_auto(GStrv) known = strcmp (field->hint, JOINTS) == 0 ? lrg_fastening_list_laws () : lrg_substance_library_list (lrg_substance_library_get_default ());
+
+		list = g_strjoinv (",", known);
+		return g_strconcat ("enum-strings:", strcmp (field->hint, JOINTS) == 0 ? "" : ",", list, NULL);
+	}
 	else if (strcmp (field->hint, STUFFS) == 0)
 	{
 		g_auto(GStrv) all = lrg_substance_library_list (lrg_substance_library_get_default ());
@@ -917,6 +1011,23 @@ static const EditorAirPreset presets[] = {
 	{ "air-surface3d", "Carpet", "material=carpet" },
 	{ "air-surface3d", "Curtain", "material=curtain;solid=TRUE" },
 	{ "air-surface3d", "No wall for the air", "solid=FALSE" },
+	{ "fastening3d", "Four nails 3.1 x 80", "law=nail;columns=2;rows=2;diameter=0.0031;length=0.08" },
+	{ "fastening3d", "Two screws 5 x 80", "law=screw;columns=2;rows=1;diameter=0.005;length=0.08" },
+	{ "fastening3d", "Bolt M12", "law=bolt;columns=1;rows=1;diameter=0.012" },
+	{ "fastening3d", "Weld, 10 cm", "law=weld;columns=4;rows=1;width=0.1" },
+	{ "fastening3d", "White glue, 10 x 10 cm", "law=glue;columns=4;rows=4;width=0.1;height=0.1" },
+	{ "fastening3d", "Frozen to it", "law=ice;columns=4;rows=4" },
+	{ "strap3d", "Cargo strap 50 mm, 5 t", "width=0.05;thickness=0.0025;stiffness-share=0.4;strength-share=0.4;mass-share=0.7;preload=2500" },
+	{ "strap3d", "Cargo strap 25 mm, half torn", "width=0.025;thickness=0.002;frayed=0.5;preload=1000" },
+	{ "strap3d", "Steel cable 10 mm", "material=high-tensile-steel;width=0.01;thickness=0.01;stiffness-share=0.35;strength-share=1.5;mass-share=0.6;preload=1000" },
+	{ "strap3d", "Hemp rope 20 mm", "material=hemp-rope;width=0.02;thickness=0.02;stiffness-share=1;strength-share=1;mass-share=1" },
+	{ "change3d", "Roll in the oven", "shape=3;size=0.06;cells=16;temperature=493;film=20;time-scale=60" },
+	{ "change3d", "Loaf on a stone", "shape=1;size=0.06;cells=40;temperature=493;film=20;below-temperature=493;time-scale=60;grows=TRUE" },
+	{ "change3d", "Blade in the fire", "shape=0;size=0.005;cells=6;temperature=1150;film=60" },
+	{ "change3d", "Blade in water", "shape=0;size=0.005;cells=6;temperature=293;film=6000" },
+	{ "heap3d", "Sandpit", "material=sand;depth=0.4;walls=TRUE;cell=0.05" },
+	{ "heap3d", "New snow, 30 cm", "material=fresh-snow;depth=0.3;size-x=10;size-z=10;cell=0.05" },
+	{ "heap3d", "Damp earth", "material=soil;wetness=0.15;depth=0.3" },
 	{ "ageing3d", "Rusty plate, 4 mm", "material=mild-steel;thickness=0.004;climate=sea;years=20;tints=TRUE" },
 	{ "ageing3d", "Painted railing", "material=mild-steel;thickness=0.003;climate=town;years=15;coat=paint;tints=TRUE" },
 	{ "ageing3d", "Copper roof", "material=copper;thickness=0.0007;faces=1;climate=town;years=40;tints=TRUE" },

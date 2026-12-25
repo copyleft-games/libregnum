@@ -20,8 +20,9 @@
 #
 # Each case runs one example that renders without a display into a fresh
 # temp directory (small size, no video), then checks every file it must
-# write exists and is not empty.  DISPLAY and WAYLAND_DISPLAY are unset so
-# nothing can open on the developer's desktop.  The examples that need a
+# write exists and is not empty.  DISPLAY and WAYLAND_DISPLAY are unset, and
+# XDG_RUNTIME_DIR is elsewhere (libwayland tries wayland-0 in it by itself),
+# so nothing can open on the developer's desktop.  The examples that need a
 # window get one on the private X server of build-aux/xrun.sh, and are
 # skipped where it finds none.  Prints TAP.
 #
@@ -54,6 +55,9 @@ CASES=(
 	'destruction-replication|--self-test|'
 	'destruction-fire|--self-test|'
 	'destruction-ai|--self-test|'
+	'liquids|--license|'
+	'liquid-mix|--license|'
+	'ocean|--license|'
 )
 
 # the same, with a window
@@ -98,7 +102,7 @@ run_case () {
 	fi
 
 	read -r -a argv <<< "${args//OUT/${out}}"
-	if ! env -u DISPLAY -u WAYLAND_DISPLAY LRG_EXTERNAL_EDITOR=none \
+	if ! env -u DISPLAY -u WAYLAND_DISPLAY XDG_RUNTIME_DIR="${out}" LRG_EXTERNAL_EDITOR=none \
 		"${wrapper[@]}" "${bin_dir}/${name}" "${argv[@]}" > "${log}" 2>&1
 	then
 		echo "not ok ${index} ${name} - exited non-zero"

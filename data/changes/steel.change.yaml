@@ -1,0 +1,104 @@
+# Steel with 0.8 % of carbon: files, springs, blades (AISI 1080, C80).
+#
+# [NBS] Digges and Rosenberg, Heat Treatment and Properties of Iron and Steel (1960),
+#       National Bureau of Standards Monograph 18: times of figure 8 in words
+#       (1300 F: 15 min, 5 h; 1200 F: 5 s, 30 s; 1050 F: 1 s, 5 s), martensite from
+#       430 F on, hardness 67 HRC as quenched, 61 after 400 F, 45 after 800 F, 25
+#       after 1200 F, bainite of 650 F 49 HRC.
+# [KM]  Koistinen and Marburger 1959: 0.011 a kelvin.
+# [E140] ASTM E140 and SAE J417: hardness to Vickers and to tensile strength.
+# Numbers marked "guess" are of the usual size, without a source.
+type: change
+name: steel
+starts-as: pearlite
+ripeness: 5.86                  # T (20 + log10 h) / 1000 at 20 C for an hour
+strain-free: 293.15
+phases:
+  pearlite:                     # soft: as forged and cooled in air
+    density: 7850
+    heat-capacity: 490
+    conductivity: 48
+    stiffness: 2.05e11
+    poisson-ratio: 0.29
+    expansion: 12.0e-6
+    hardness: 2.6e9
+    yield-strength: 5.2e8       # normalised 1080: 524 MPa, 1010 MPa, 11 % (ASM Handbook 1)
+    tensile-strength: 1.01e9
+    strain-at-break: 0.11
+    toughness: 4.5e7            # rail steels: 30 to 50
+    softening-point: 1100
+    color: [0.30, 0.31, 0.33]
+  austenite:                    # what it is while it is hot
+    density: 7850
+    heat-capacity: 600
+    conductivity: 26
+    stiffness: 1.9e11
+    poisson-ratio: 0.29
+    expansion: 22.0e-6
+    swells: -0.0098             # denser than pearlite; from lattice parameters
+    hardness: 1.8e9
+    yield-strength: 2.5e8       # guess
+    tensile-strength: 8.0e8     # guess
+    strain-at-break: 0.4
+    toughness: 1.5e8
+    softening-point: 1300
+    color: [0.30, 0.31, 0.33]
+  bainite:
+    density: 7850
+    heat-capacity: 490
+    conductivity: 40
+    stiffness: 2.05e11
+    poisson-ratio: 0.29
+    expansion: 12.0e-6
+    hardness: 4.9e9             # 49 HRC [NBS]
+    yield-strength: 1.35e9
+    tensile-strength: 1.66e9    # [E140]
+    strain-at-break: 0.08
+    toughness: 5.0e7            # guess
+    softening-point: 1100
+    color: [0.27, 0.28, 0.30]
+  martensite:                   # hard; ripens when it is made hot again
+    density: 7800
+    heat-capacity: 490
+    conductivity: { by: ripeness, points: [[5.9, 29], [18.4, 44]] }
+    stiffness: 2.05e11
+    poisson-ratio: 0.29
+    expansion: 12.0e-6
+    swells: { by: ripeness, points: [[5.9, 0.0045], [12.0, 0.0005], [18.4, 0.0]] }
+    hardness: { by: ripeness, points: [[5.9, 8.83e9], [9.55, 7.06e9], [14.0, 4.37e9], [18.44, 2.61e9]] }          # [NBS], [E140]
+    yield-strength: { by: ripeness, points: [[5.9, 2.1e9], [9.55, 1.9e9], [14.0, 1.28e9], [18.44, 6.5e8]] }
+    tensile-strength: { by: ripeness, points: [[5.9, 2.6e9], [9.55, 2.3e9], [14.0, 1.48e9], [18.44, 8.55e8]] }     # [E140]
+    strain-at-break: { by: ripeness, points: [[5.9, 0.0125], [9.55, 0.03], [14.0, 0.09], [18.44, 0.2]] }
+    toughness: { by: ripeness, points: [[5.9, 1.5e7], [9.55, 2.2e7], [11.5, 3.5e7], [14.0, 6.0e7], [18.44, 1.1e8]] }  # guess; 15 to 20 is usual for it as quenched
+    softening-point: 1100
+    color: [0.24, 0.25, 0.27]
+steps:
+  - { from: pearlite, to: austenite, law: above, at: 1000, seconds: 10, heat: 77000 }
+  - { from: bainite, to: austenite, law: above, at: 1000, seconds: 10, heat: 77000 }
+  - { from: martensite, to: austenite, law: above, at: 1000, seconds: 10, heat: 77000 }
+  - from: austenite
+    to: pearlite
+    law: nose
+    heat: -77000
+    times: [[790, 1.3, 8], [838.7, 1, 5], [922, 5, 30], [977.6, 900, 18000], [998, 1.0e+5, 2.0e+6]]
+  - from: austenite
+    to: bainite
+    law: nose
+    heat: -60000
+    times: [[495, 2000, 20000], [533, 300, 4000], [616, 40, 900], [700, 4, 100], [789.9, 1.3, 8]]     # below 1050 F read off the usual diagram
+  - { from: austenite, to: martensite, law: cooling, at: 494.3, per-kelvin: 0.011, heat: -60000, fresh: true }
+ripens: { law: tempering, constant: 20 }
+flaws:
+  - { name: cracked, law: strain }
+# colours of the oxide by the hottest it has been: straw 200 C, brown 260, purple 280,
+# blue 300, grey 350 and more (smiths' table); its share covers the metal
+tints:
+  - [440, 0.30, 0.31, 0.33, 0.0]
+  - [477, 0.48, 0.40, 0.20, 0.50]
+  - [505, 0.42, 0.27, 0.09, 0.65]
+  - [533, 0.28, 0.15, 0.07, 0.70]
+  - [553, 0.20, 0.09, 0.20, 0.70]
+  - [573, 0.08, 0.13, 0.30, 0.75]
+  - [600, 0.14, 0.22, 0.33, 0.60]
+  - [640, 0.24, 0.27, 0.30, 0.60]
+  - [900, 0.06, 0.06, 0.07, 0.80]

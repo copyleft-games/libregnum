@@ -487,6 +487,139 @@ test_bidi_arabic_shaping (void)
 }
 
 /* ==========================================================================
+ * Headless: shaping
+ * ========================================================================== */
+
+static gfloat
+width_of (LrgPaintFont *font,
+          const gchar  *text)
+{
+	gfloat w = 0.0f;
+
+	lrg_paint_font_measure_text (font, text, -1, 32.0f, 0.0f, LRG_TEXT_DIRECTION_AUTO, &w, NULL);
+	return w;
+}
+
+/* shaped_font: @family with nothing behind it, or NULL when it is not here */
+static LrgPaintFont *
+shaped_font (const gchar *family)
+{
+	LrgPaintFont *font;
+
+	if (!lrg_paint_text_has_shaping ())
+	{
+		g_test_skip ("built without HarfBuzz");
+		return NULL;
+	}
+	font = open_family (family);
+	if (font == NULL)
+		g_test_skip ("the font is not installed");
+	return font;
+}
+
+/* Letters that join are narrower together than each by itself, and a
+ * change of direction in the line keeps every one of them */
+static void
+test_shaping_arabic (void)
+{
+	g_autoptr(LrgPaintFont) font = shaped_font ("Noto Sans Arabic");
+	g_autoptr(LrgPaintList) list = lrg_paint_list_new ();
+	LrgPaintTextStyle       style;
+	gfloat                  apart;
+
+	if (font == NULL)
+		return;
+	apart = width_of (font, AR_SEEN) + width_of (font, AR_LAM) + width_of (font, AR_ALEF) + width_of (font, AR_MEEM);
+	g_assert_cmpfloat (width_of (font, AR_SEEN AR_LAM AR_ALEF AR_MEEM), >, 0.0f);
+	g_assert_cmpfloat (width_of (font, AR_SEEN AR_LAM AR_ALEF AR_MEEM), <, apart * 0.9f);
+	/* lam and alef are one sign, or two that touch: three or four, none a box */
+	lrg_paint_text_style_init (&style, &C_WHITE);
+	lrg_paint_font_draw_text (font, list, AR_SEEN AR_LAM AR_ALEF AR_MEEM, -1, 0.0f, 0.0f, 32.0f, &style);
+	g_assert_cmpuint (count_prim (list, LRG_PAINT_PRIM_GLYPH), >=, 3);
+	g_assert_cmpuint (count_prim (list, LRG_PAINT_PRIM_GLYPH), <=, 5);
+}
+
+/* ka, virama, ssa is one conjunct, not three signs; the vowel sign i is
+ * written before its letter */
+static void
+test_shaping_devanagari (void)
+{
+	g_autoptr(LrgPaintFont) font = shaped_font ("Noto Sans Devanagari");
+	g_autoptr(LrgPaintList) list = lrg_paint_list_new ();
+	LrgPaintTextStyle       style;
+
+	if (font == NULL)
+		return;
+	lrg_paint_text_style_init (&style, &C_WHITE);
+	lrg_paint_font_draw_text (font, list, "\xe0\xa4\x95\xe0\xa5\x8d\xe0\xa4\xb7", -1, 0.0f, 0.0f, 32.0f, &style);
+	g_assert_cmpuint (count_prim (list, LRG_PAINT_PRIM_GLYPH), ==, 1);
+	g_assert_cmpfloat (width_of (font, "\xe0\xa4\x95\xe0\xa5\x8d\xe0\xa4\xb7"), <,
+	                   width_of (font, "\xe0\xa4\x95") + width_of (font, "\xe0\xa4\xb7"));
+}
+
+/* A mark takes no room of its own, and sits on its letter */
+static void
+test_shaping_marks (void)
+{
+	static const gchar     *families[] = { "Noto Sans Hebrew", "Noto Sans Thai", "Noto Sans" };
+	static const gchar     *bare[] = { HE_BET, "\xe0\xb8\x81", "e" };
+	static const gchar     *marked[] = { HE_BET "\xd6\xbc", "\xe0\xb8\x81\xe0\xb9\x88", "e\xcc\x81" };
+	guint                   tried = 0;
+	guint                   i;
+
+	for (i = 0; i < G_N_ELEMENTS (families); i++)
+	{
+		g_autoptr(LrgPaintFont) font = lrg_paint_text_has_shaping () ? open_family (families[i]) : NULL;
+
+		if (font == NULL)
+			continue;
+		tried++;
+		g_assert_cmpfloat (fabsf (width_of (font, marked[i]) - width_of (font, bare[i])), <, 0.75f);
+	}
+	if (tried == 0)
+		g_test_skip ("built without HarfBuzz, or none of the fonts is installed");
+}
+
+/* Lines of several scripts, emoji, tabs and nonsense: every part keeps its
+ * room, and nothing in a line is too odd to be laid out */
+static void
+test_shaping_mixed (void)
+{
+	g_autoptr(LrgPaintFont) font = NULL;
+	g_autofree gchar       *long_line = NULL;
+	GString                *deep = g_string_new (NULL);
+	gfloat                  parts;
+	guint                   i;
+
+	if (!lrg_paint_text_has_shaping ())
+	{
+		g_string_free (deep, TRUE);
+		g_test_skip ("built without HarfBuzz");
+		return;
+	}
+	REQUIRE_FONT (font, "sans-serif");
+	lrg_paint_font_add_system_fallbacks (font);
+	parts = width_of (font, "abc ") + width_of (font, AR_SEEN AR_LAM) + width_of (font, " 12");
+	g_assert_cmpfloat (fabsf (width_of (font, "abc " AR_SEEN AR_LAM " 12") - parts), <, 1.0f);
+	g_assert_cmpfloat (width_of (font, AR_SEEN "\t" AR_LAM), >, width_of (font, AR_SEEN) + width_of (font, AR_LAM));
+	g_assert_cmpfloat (width_of (font, AR_SEEN "\xf0\x9f\x98\x80" AR_LAM), >, width_of (font, AR_SEEN));
+	/* only marks, only joiners, an unassigned character in an Arabic line */
+	(void) width_of (font, "\xcc\x81\xcc\x81\xcc\x81");
+	(void) width_of (font, "\xe2\x80\x8d\xe2\x80\x8c" AR_SEEN);
+	(void) width_of (font, AR_SEEN "\xf4\x8f\xbf\xbd" AR_LAM);
+	/* two hundred marks on one letter, and more levels than there may be */
+	g_string_append (deep, "e");
+	for (i = 0; i < 200; i++)
+		g_string_append (deep, "\xcc\x81");
+	for (i = 0; i < 200; i++)
+		g_string_append (deep, "\xe2\x81\xa7" AR_SEEN "\xe2\x81\xa6" "a");
+	g_assert_cmpfloat (width_of (font, deep->str), >, 0.0f);
+	g_string_free (deep, TRUE);
+	long_line = g_strnfill (4000, 'x');
+	g_assert_cmpfloat (width_of (font, long_line), >, 0.0f);
+}
+
+/* ==========================================================================
  * Headless: recording and the atlas
  * ========================================================================== */
 
@@ -1045,6 +1178,83 @@ test_gpu_rtl_order (void)
 	UnloadImage (img_wrong);
 }
 
+/* The same letters, once by their codepoints and once shaped (an accent far
+ * to the right sends the whole line through HarfBuzz): the two ways to a
+ * distance field agree about shape and place */
+static void
+test_gpu_shaped_like_plain (void)
+{
+	g_autoptr(LrgPaintFont) font = NULL;
+	g_autoptr(LrgPaintList) plain = NULL;
+	g_autoptr(LrgPaintList) shaped = NULL;
+	g_autoptr(LrgPaintList) off = NULL;
+	Image                   img_plain;
+	Image                   img_shaped;
+	Image                   img_off;
+	gdouble                 same;
+	gdouble                 moved;
+
+	SKIP_WITHOUT_GL ();
+	if (!lrg_paint_text_has_shaping ())
+	{
+		g_test_skip ("built without HarfBuzz");
+		return;
+	}
+	REQUIRE_FONT (font, "DejaVu Sans");
+
+	plain = lrg_paint_list_new ();
+	lrg_paint_font_draw_text (font, plain, "Hag", -1, 20.0f, 20.0f, 64.0f, NULL);
+	shaped = lrg_paint_list_new ();
+	/* the last sign lies outside of the picture */
+	lrg_paint_font_draw_text (font, shaped, "Hag                  e\xcc\x81", -1, 20.0f, 20.0f, 64.0f, NULL);
+	off = lrg_paint_list_new ();
+	lrg_paint_font_draw_text (font, off, "Hag", -1, 21.0f, 21.0f, 64.0f, NULL);
+
+	img_plain = render_scaled (plain, 1.0f);
+	img_shaped = render_scaled (shaped, 1.0f);
+	img_off = render_scaled (off, 1.0f);
+	same = image_diff (&img_plain, &img_shaped);
+	moved = image_diff (&img_plain, &img_off);
+	/* far closer than a single pixel's step */
+	g_assert_cmpfloat (same * 5.0, <, moved);
+
+	UnloadImage (img_plain);
+	UnloadImage (img_shaped);
+	UnloadImage (img_off);
+}
+
+/* Not a check: with LRG_TEST_PICTURE=file.png the scripts to look at */
+static void
+test_gpu_picture (void)
+{
+	static const gchar *const lines[] = {
+		"\xd8\xa7\xd9\x84\xd8\xb3\xd9\x84\xd8\xa7\xd9\x85 \xd8\xb9\xd9\x84\xd9\x8a\xd9\x83\xd9\x85",
+		"\xe0\xa4\x95\xe0\xa5\x8d\xe0\xa4\xb7\xe0\xa4\xa4\xe0\xa5\x8d\xe0\xa4\xb0\xe0\xa4\xbf\xe0\xa4\xaf",
+		"\xd7\xa9\xd6\xb8\xd7\x81\xd7\x9c\xd7\x95\xd6\xb9\xd7\x9d",
+		"\xe0\xb8\xaa\xe0\xb8\xa7\xe0\xb8\xb1\xe0\xb8\xaa\xe0\xb8\x94\xe0\xb8\xb5\xe0\xb8\x84\xe0\xb9\x88\xe0\xb8\xb0"
+	};
+	const gchar            *path = g_getenv ("LRG_TEST_PICTURE");
+	g_autoptr(LrgPaintFont) font = NULL;
+	g_autoptr(LrgPaintList) list = NULL;
+	Image                   img;
+	guint                   i;
+
+	SKIP_WITHOUT_GL ();
+	if (path == NULL)
+	{
+		g_test_skip ("LRG_TEST_PICTURE names no file");
+		return;
+	}
+	REQUIRE_FONT (font, "sans-serif");
+	lrg_paint_font_add_system_fallbacks (font);
+	list = lrg_paint_list_new ();
+	for (i = 0; i < G_N_ELEMENTS (lines); i++)
+		lrg_paint_font_draw_text (font, list, lines[i], -1, 8.0f, 2.0f + (gfloat) i * 31.0f, 24.0f, NULL);
+	img = render_scaled (list, 1.0f);
+	g_assert_true (ExportImage (img, path));
+	UnloadImage (img);
+}
+
 static void
 test_gpu_batches_with_shapes (void)
 {
@@ -1142,6 +1352,10 @@ main (int   argc,
 	g_test_add_func ("/paint/text/bidi/without-fribidi", test_bidi_without_fribidi);
 	g_test_add_func ("/paint/text/bidi/reorder", test_bidi_reorder);
 	g_test_add_func ("/paint/text/bidi/arabic-shaping", test_bidi_arabic_shaping);
+	g_test_add_func ("/paint/text/shaping/arabic", test_shaping_arabic);
+	g_test_add_func ("/paint/text/shaping/devanagari", test_shaping_devanagari);
+	g_test_add_func ("/paint/text/shaping/marks", test_shaping_marks);
+	g_test_add_func ("/paint/text/shaping/mixed", test_shaping_mixed);
 	g_test_add_func ("/paint/text/record/headless", test_record_headless);
 	g_test_add_func ("/paint/text/record/tofu", test_record_tofu);
 	g_test_add_func ("/paint/text/atlas/growth", test_atlas_growth);
@@ -1154,6 +1368,8 @@ main (int   argc,
 	g_test_add_func ("/paint/text/gpu/outline-and-glow", test_gpu_outline_and_glow);
 	g_test_add_func ("/paint/text/gpu/fallback-glyph", test_gpu_fallback_glyph);
 	g_test_add_func ("/paint/text/gpu/rtl-order", test_gpu_rtl_order);
+	g_test_add_func ("/paint/text/gpu/shaped-like-plain", test_gpu_shaped_like_plain);
+	g_test_add_func ("/paint/text/gpu/picture", test_gpu_picture);
 	g_test_add_func ("/paint/text/gpu/batches-with-shapes", test_gpu_batches_with_shapes);
 	g_test_add_func ("/paint/text/gpu/bind-and-theme", test_gpu_bind_and_theme);
 

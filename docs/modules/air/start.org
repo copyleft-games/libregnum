@@ -213,7 +213,7 @@ The whole of it, with two rooms and one of each of these things, is =examples/da
 Ask first: =lrgeditorctl air info=, or the panel's *Check*. In the order in which it usually is:
 
 1. The source has no =air-level=, or there is no =air3d= (or its =quality= is =off=).
-2. The source or the listener stands in a wall (=inside-solid=) or outside the box (=outside-box=).
+2. The source or the listener stands in a wall (=in-wall=) or outside the box (=outside=).
 3. No =audio-listener= in the level.
 4. It is as quiet as it would be. Without a =microphone= a full sample is 120 dB, so speech at 65 dB is hardly there. Give =air3d= a =microphone=, or put an =air-sound3d= of your own beside it with a smaller =full-scale=.
 

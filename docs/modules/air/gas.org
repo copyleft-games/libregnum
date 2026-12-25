@@ -77,7 +77,7 @@ main (void)
 | =lrg_air_gas_set_snapshot()= | doors that open, walls that break. Rooms keep their air; parted and joined ones get what was there |
 | =lrg_air_gas_set_outside()=, =lrg_air_gas_get_outside()= | weather, a planet, or nothing: a pressure of 0 is space |
 | =lrg_air_gas_set_wind_func()= | =LrgAirPressureFunc=: what wind adds on a facade ([[file:wind.org][wind.org]]) |
-| =lrg_air_gas_fill()= | other air for a room, or for all of them |
+| =lrg_air_gas_fill()= | other air for a room, or for all of them; its walls become as warm as that air |
 | =lrg_air_gas_release()=, =lrg_air_gas_heat()= | something at once: a flash, a grenade |
 | =lrg_air_gas_add_source()= | pipes that leak, heaters, people |
 | =lrg_air_gas_add_fan()= | between two rooms, or a room and the outside: a vent |
@@ -91,7 +91,7 @@ Properties: =discharge= (0.61), =gravity=, =wall-heat=.
 
 What stands on a floor or hangs on a wall often has its middle in a solid cell: sources and tanks then act on the air beside them, up to three cells away, above first, and the ends of a fan go on through the wall, up to eight cells. Where there is none they warn once and count as outside.
 
-Numbers that are none are refused with a warning. A room takes 1000 kg/m^{3} and 20000 K at most.
+One call of =lrg_air_gas_step()= goes on for an hour at most (=LRG_AIR_GAS_LONGEST_STEP=). Numbers that are none are refused with a warning. A room takes 1000 kg/m^{3} and 20000 K at most.
 
 ** The equations
 :PROPERTIES:

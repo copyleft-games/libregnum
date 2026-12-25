@@ -13,7 +13,11 @@
  * pipe, as slowly as it likes: reading never waits, has a limit, and can be
  * cancelled.
  *
- * It only reads, and only when it is asked to.
+ * lrg_clipboard_reader_put() goes the other way: this program owns the
+ * clipboard then, and writes into the pipe of whoever pastes, again without
+ * waiting. A compositor lets a program take the clipboard only with the
+ * serial of something its user did, so the seat's keyboard and pointer are
+ * listened to for those numbers and for nothing else.
  */
 
 #include "config.h"
@@ -28,7 +32,9 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <gio/gunixinputstream.h>
+#include <gio/gunixoutputstream.h>
 #include <glib-unix.h>
+#include <signal.h>
 #include <unistd.h>
 #include <wayland-client.h>
 #endif
@@ -52,6 +58,15 @@ struct _LrgClipboardReader
 	struct wl_data_offer          *coming;    /* announced, not yet the clipboard */
 	GPtrArray                     *coming_types;
 	struct wl_data_offer          *offer;     /* the clipboard */
+	struct wl_keyboard            *keyboard;  /* for their serials */
+	struct wl_pointer             *pointer;
+	guint32                        serial;    /* of the user's last deed, 0 for none yet */
+	struct wl_data_source         *source;    /* what we put on the clipboard */
+	gchar                         *put_type;
+	gboolean                       dragged;   /* something was dragged over the window */
+	gdouble                        drag_x;    /* where it was last */
+	gdouble                        drag_y;
+	GBytes                        *put;
 #endif
 	GPtrArray *types;             /* the clipboard's MIME types */
 };
@@ -110,13 +125,15 @@ on_drag_enter (void                  *data,
                wl_fixed_t             y,
                struct wl_data_offer  *offer)
 {
-	(void) data;
+	LrgClipboardReader *self = data;
+
 	(void) device;
 	(void) serial;
 	(void) surface;
-	(void) x;
-	(void) y;
 	(void) offer;
+	self->dragged = TRUE;
+	self->drag_x = wl_fixed_to_double (x);
+	self->drag_y = wl_fixed_to_double (y);
 }
 
 static void
@@ -134,11 +151,12 @@ on_drag_motion (void                  *data,
                 wl_fixed_t             x,
                 wl_fixed_t             y)
 {
-	(void) data;
+	LrgClipboardReader *self = data;
+
 	(void) device;
 	(void) time;
-	(void) x;
-	(void) y;
+	self->drag_x = wl_fixed_to_double (x);
+	self->drag_y = wl_fixed_to_double (y);
 }
 
 static void
@@ -167,6 +185,264 @@ static const struct wl_data_device_listener device_listener = {
 	on_data_offer, on_drag_enter, on_drag_leave, on_drag_motion, on_drag_leave, on_selection
 };
 
+/* ==========================================================================
+ * The user's last deed
+ * ========================================================================== */
+
+static void
+on_keymap (void               *data,
+           struct wl_keyboard *keyboard,
+           uint32_t            format,
+           int32_t             fd,
+           uint32_t            size)
+{
+	(void) data;
+	(void) keyboard;
+	(void) format;
+	(void) size;
+	close (fd);
+}
+
+static void
+on_key_enter (void               *data,
+              struct wl_keyboard *keyboard,
+              uint32_t            serial,
+              struct wl_surface  *surface,
+              struct wl_array    *keys)
+{
+	(void) keyboard;
+	(void) surface;
+	(void) keys;
+	((LrgClipboardReader *) data)->serial = serial;
+}
+
+static void
+on_key_leave (void               *data,
+              struct wl_keyboard *keyboard,
+              uint32_t            serial,
+              struct wl_surface  *surface)
+{
+	(void) data;
+	(void) keyboard;
+	(void) serial;
+	(void) surface;
+}
+
+/* Which key it was is nobody's business here */
+static void
+on_key (void               *data,
+        struct wl_keyboard *keyboard,
+        uint32_t            serial,
+        uint32_t            time,
+        uint32_t            key,
+        uint32_t            state)
+{
+	(void) keyboard;
+	(void) time;
+	(void) key;
+	(void) state;
+	((LrgClipboardReader *) data)->serial = serial;
+}
+
+static void
+on_modifiers (void               *data,
+              struct wl_keyboard *keyboard,
+              uint32_t            serial,
+              uint32_t            depressed,
+              uint32_t            latched,
+              uint32_t            locked,
+              uint32_t            group)
+{
+	(void) data;
+	(void) keyboard;
+	(void) serial;
+	(void) depressed;
+	(void) latched;
+	(void) locked;
+	(void) group;
+}
+
+static const struct wl_keyboard_listener keyboard_listener = {
+	.keymap = on_keymap, .enter = on_key_enter, .leave = on_key_leave, .key = on_key, .modifiers = on_modifiers
+};
+
+static void
+on_pointer_enter (void              *data,
+                  struct wl_pointer *pointer,
+                  uint32_t           serial,
+                  struct wl_surface *surface,
+                  wl_fixed_t         x,
+                  wl_fixed_t         y)
+{
+	(void) data;
+	(void) pointer;
+	(void) serial;
+	(void) surface;
+	(void) x;
+	(void) y;
+}
+
+static void
+on_pointer_leave (void              *data,
+                  struct wl_pointer *pointer,
+                  uint32_t           serial,
+                  struct wl_surface *surface)
+{
+	(void) data;
+	(void) pointer;
+	(void) serial;
+	(void) surface;
+}
+
+static void
+on_pointer_motion (void              *data,
+                   struct wl_pointer *pointer,
+                   uint32_t           time,
+                   wl_fixed_t         x,
+                   wl_fixed_t         y)
+{
+	(void) data;
+	(void) pointer;
+	(void) time;
+	(void) x;
+	(void) y;
+}
+
+static void
+on_button (void              *data,
+           struct wl_pointer *pointer,
+           uint32_t           serial,
+           uint32_t           time,
+           uint32_t           button,
+           uint32_t           state)
+{
+	(void) pointer;
+	(void) time;
+	(void) button;
+	(void) state;
+	((LrgClipboardReader *) data)->serial = serial;
+}
+
+static void
+on_axis (void              *data,
+         struct wl_pointer *pointer,
+         uint32_t           time,
+         uint32_t           axis,
+         wl_fixed_t         value)
+{
+	(void) data;
+	(void) pointer;
+	(void) time;
+	(void) axis;
+	(void) value;
+}
+
+static const struct wl_pointer_listener pointer_listener = {
+	.enter = on_pointer_enter, .leave = on_pointer_leave, .motion = on_pointer_motion, .button = on_button,
+	.axis = on_axis
+};
+
+/* What the seat has now; a keyboard can be unplugged */
+static void
+on_capabilities (void           *data,
+                 struct wl_seat *seat,
+                 uint32_t        capabilities)
+{
+	LrgClipboardReader *self = data;
+
+	if ((capabilities & WL_SEAT_CAPABILITY_KEYBOARD) == 0)
+		g_clear_pointer (&self->keyboard, wl_keyboard_destroy);
+	else if (self->keyboard == NULL)
+	{
+		self->keyboard = wl_seat_get_keyboard (seat);
+		wl_keyboard_add_listener (self->keyboard, &keyboard_listener, self);
+	}
+	if ((capabilities & WL_SEAT_CAPABILITY_POINTER) == 0)
+		g_clear_pointer (&self->pointer, wl_pointer_destroy);
+	else if (self->pointer == NULL)
+	{
+		self->pointer = wl_seat_get_pointer (seat);
+		wl_pointer_add_listener (self->pointer, &pointer_listener, self);
+	}
+}
+
+static const struct wl_seat_listener seat_listener = { .capabilities = on_capabilities };
+
+/* ==========================================================================
+ * Putting
+ * ========================================================================== */
+
+static void
+drop_source (LrgClipboardReader *self)
+{
+	g_clear_pointer (&self->source, wl_data_source_destroy);
+	g_clear_pointer (&self->put_type, g_free);
+	g_clear_pointer (&self->put, g_bytes_unref);
+}
+
+static void
+on_target (void                  *data,
+           struct wl_data_source *source,
+           const char            *mime_type)
+{
+	(void) data;
+	(void) source;
+	(void) mime_type;
+}
+
+/* @user_data is the content, kept until the pipe took it */
+static void
+on_written (GObject      *stream,
+            GAsyncResult *result,
+            gpointer      user_data)
+{
+	g_autoptr(GBytes) content = user_data;
+	g_autoptr(GError) error = NULL;
+
+	(void) content;
+	if (!g_output_stream_write_all_finish (G_OUTPUT_STREAM (stream), result, NULL, &error))
+		g_debug ("the clipboard's reader went away: %s", error->message);
+	/* the last reference closes the pipe, which tells the reader it is all */
+}
+
+/* Another program pastes: it reads as slowly as it likes */
+static void
+on_send (void                  *data,
+         struct wl_data_source *source,
+         const char            *mime_type,
+         int32_t                fd)
+{
+	LrgClipboardReader       *self = data;
+	g_autoptr(GOutputStream)  stream = NULL;
+	gsize                     size = 0;
+	gconstpointer             bytes;
+
+	(void) source;
+	if (self->put == NULL || g_strcmp0 (mime_type, self->put_type) != 0 ||
+	    !g_unix_set_fd_nonblocking (fd, TRUE, NULL))
+	{
+		close (fd);
+		return;
+	}
+	stream = g_unix_output_stream_new (fd, TRUE);
+	bytes = g_bytes_get_data (self->put, &size);
+	g_output_stream_write_all_async (stream, bytes, size, G_PRIORITY_DEFAULT, NULL, on_written,
+	                                 g_bytes_ref (self->put));
+}
+
+/* Someone else has the clipboard now */
+static void
+on_cancelled (void                  *data,
+              struct wl_data_source *source)
+{
+	(void) source;
+	drop_source (data);
+}
+
+static const struct wl_data_source_listener source_listener = {
+	.target = on_target, .send = on_send, .cancelled = on_cancelled
+};
+
 static void
 on_global (void               *data,
            struct wl_registry *registry,
@@ -178,7 +454,10 @@ on_global (void               *data,
 
 	(void) version;
 	if (self->seat == NULL && strcmp (interface, wl_seat_interface.name) == 0)
+	{
 		self->seat = wl_registry_bind (registry, name, &wl_seat_interface, 1);
+		wl_seat_add_listener (self->seat, &seat_listener, self);
+	}
 	else if (self->manager == NULL && strcmp (interface, wl_data_device_manager_interface.name) == 0)
 		self->manager = wl_registry_bind (registry, name, &wl_data_device_manager_interface, 1);
 	if (self->seat != NULL && self->manager != NULL && self->device == NULL)
@@ -287,6 +566,9 @@ lrg_clipboard_reader_dispose (GObject *object)
 	{
 		g_clear_pointer (&self->coming, wl_data_offer_destroy);
 		g_clear_pointer (&self->offer, wl_data_offer_destroy);
+		g_clear_pointer (&self->source, wl_data_source_destroy);
+		g_clear_pointer (&self->keyboard, wl_keyboard_destroy);
+		g_clear_pointer (&self->pointer, wl_pointer_destroy);
 		g_clear_pointer (&self->device, wl_data_device_destroy);
 		g_clear_pointer (&self->manager, wl_data_device_manager_destroy);
 		g_clear_pointer (&self->seat, wl_seat_destroy);
@@ -295,6 +577,9 @@ lrg_clipboard_reader_dispose (GObject *object)
 	}
 	self->display = NULL;
 	self->offer = NULL;
+	self->source = NULL;
+	g_clear_pointer (&self->put_type, g_free);
+	g_clear_pointer (&self->put, g_bytes_unref);
 	g_clear_pointer (&self->coming_types, g_ptr_array_unref);
 #endif
 	g_clear_pointer (&self->types, g_ptr_array_unref);
@@ -397,6 +682,93 @@ lrg_clipboard_reader_has_type (LrgClipboardReader *self,
 	for (i = 0; i < self->types->len; i++)
 		if (g_strcmp0 (self->types->pdata[i], mime_type) == 0)
 			return TRUE;
+	return FALSE;
+}
+
+/**
+ * lrg_clipboard_reader_get_drag_position:
+ * @self: an #LrgClipboardReader
+ * @x: (out) (optional): where it was, in the window's own units
+ * @y: (out) (optional): the same, down
+ *
+ * Where another program's drag was last over the window. The window library
+ * gives the files that were dropped but, on Wayland, not the place: its
+ * pointer stays where it was before the drag. Call it when IsFileDropped()
+ * says so.
+ *
+ * Returns: %FALSE where the pointer's own position is right, or nothing was
+ *   dragged
+ *
+ * Since: 0.36.1
+ */
+gboolean
+lrg_clipboard_reader_get_drag_position (LrgClipboardReader *self,
+                                        gdouble            *x,
+                                        gdouble            *y)
+{
+	g_return_val_if_fail (LRG_IS_CLIPBOARD_READER (self), FALSE);
+
+#ifdef LRG_HAS_WAYLAND_INPUT
+	if (self->dragged)
+	{
+		if (x != NULL)
+			*x = self->drag_x;
+		if (y != NULL)
+			*y = self->drag_y;
+		return TRUE;
+	}
+#endif
+	return FALSE;
+}
+
+/**
+ * lrg_clipboard_reader_put:
+ * @self: an #LrgClipboardReader
+ * @mime_type: what it is, such as `image/png`
+ * @content: the content
+ *
+ * Puts @content on the clipboard in place of what is there. It is kept until
+ * another program, or a copied text, takes the clipboard, and handed to every
+ * program that pastes it. Like every program's, it is gone from the clipboard
+ * when this one ends, unless the desktop keeps a copy.
+ *
+ * Call it as the answer to a key or a click: the compositor refuses the
+ * clipboard to a program nobody uses.
+ *
+ * Returns: %FALSE where there is no Wayland, or when the window has had no key
+ *   or click yet
+ *
+ * Since: 0.36.1
+ */
+gboolean
+lrg_clipboard_reader_put (LrgClipboardReader *self,
+                          const gchar        *mime_type,
+                          GBytes             *content)
+{
+	g_return_val_if_fail (LRG_IS_CLIPBOARD_READER (self), FALSE);
+	g_return_val_if_fail (mime_type != NULL && content != NULL, FALSE);
+
+#ifdef LRG_HAS_WAYLAND_INPUT
+	if (self->device != NULL && self->serial != 0)
+	{
+		struct sigaction was;
+
+		/* a reader that closes its end early must be an error of ours, not
+		 * the end of the program (GSocket does the same) */
+		if (sigaction (SIGPIPE, NULL, &was) == 0 && (was.sa_flags & SA_SIGINFO) == 0 && was.sa_handler == SIG_DFL)
+			signal (SIGPIPE, SIG_IGN);
+
+		drop_source (self);
+		self->put_type = g_strdup (mime_type);
+		self->put = g_bytes_ref (content);
+		self->source = wl_data_device_manager_create_data_source (self->manager);
+		wl_data_source_add_listener (self->source, &source_listener, self);
+		wl_data_source_offer (self->source, mime_type);
+		wl_data_device_set_selection (self->device, self->source, self->serial);
+		wl_display_flush (self->display);
+		return TRUE;
+	}
+#endif
 	return FALSE;
 }
 

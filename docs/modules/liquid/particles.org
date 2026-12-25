@@ -128,7 +128,7 @@ Surface tension, in cells smaller than 2 cm, is liquid that pulls at liquid. The
 
 A step is as long as the shortest ripple allows, 0.8 / omega with omega^{2} = 0.55 sigma / (rho dx^{3}), and drops that drift more slowly than ripples run go no further than 0.6 cells in one. At 60 frames a second water takes one step in cells of 4 mm, two of 2 mm and five of 1 mm. When =lrg_liquid_particles_set_quality()= allows fewer, tension is as weak as they stand: drops stay balls and swing more slowly.
 
-A liquid with a =yield-stress= has the viscosity of Casson's law, up to 0.1 Pa by the velocity gradient of each particle and above that by how the flow stirs each cell and its walls, which is dearer and holds the heap of a paste where it stands ([[file:mixing.org][mixing]]): blood is 4 mPa s thick when it is stirred, 15 at a shear of 1/s and 60 at 0.1/s, at 37 degrees.
+A liquid with a =yield_stress= has the viscosity of Casson's law, up to 0.1 Pa by the velocity gradient of each particle and above that by how the flow stirs each cell and its walls, which is dearer and holds the heap of a paste where it stands ([[file:mixing.org][mixing]]): blood is 4 mPa s thick when it is stirred, 15 at a shear of 1/s and 60 at 0.1/s, at 37 degrees.
 
 ** Checks
 :PROPERTIES:
@@ -150,6 +150,8 @@ A liquid with a =yield-stress= has the viscosity of Casson's law, up to 0.1 Pa b
 | Swing of a drop of 13.4 mm without weight | Rayleigh, 0.402 s | 0.409 | 0.409 |
 | Water that falls 22 cm into a cup with walls of one cell and of half a one | all of it stays in, no faster than 2.2 m/s | 0 outside, 2.1 m/s | 0 outside |
 | A tank of 32 m in cells of 2 m, pushed and rocked for 100 s | 12 m deep, less than 0.47 m/s | 12.02, 0.27 | the same bounds |
+| A block thrown at 20, 300 and 1000 m/s | keeps its speed | 1.000 | 1.000 |
+| One of 27 kg at 900 m/s against a plate | 24256 Ns | 23425 | 23425 |
 | Falls out of a flood and back | the volume | nothing lost | nothing lost |
 | Crate of 200 and 600 kg/m^{3}, 0.24 m high: draft | Archimedes: 48, 144 mm | 51, 144 | 51, 145 |
 | A jet of 11 cm at 6 m/s on a plate, 10 cm beside its middle | \rho Q v = 406 N, 40.6 Nm | 405, 40.4 | 394, 39.1 |
@@ -180,9 +182,9 @@ Blood's yield stress is 1.5 to 5 mPa at 45 % cells (Merrill and others, in Fedos
 | Radius of what it covers | 12.66, 11.14, 6.35 mm | 12.85, 11.61, 6.09 | 12.83, 11.63, 5.97 |
 | Height of a puddle of 1.3 ml, 60 and 110 degrees | Young and Laplace: 2.93, 4.71 mm | 3.04, 4.12 | 2.97, 4.22 |
 | Water climbs between plates 5 mm apart, 45 degrees | Jurin 1718: 2.10 mm | 2.10 | 1.98 |
-| Under a ceiling, 0.55 and 1.7 times the most that hangs (Padday and Pitt 1973) | stays; falls | 0, 82 % fall | 0 |
+| Under a ceiling, 0.55 and 1.7 times the most that hangs (Padday and Pitt 1973) | stays; falls | 0, 82 % fall | 0, 82 % |
 | On a slope 0.3 and 1.35 times as steep as Furmidge has it, in a second | stays; runs | 0.2 mm, 25 mm | 0.3 mm |
-| Under a plate that goes 20 mm aside | goes along | 18.8 mm | 18.9 mm |
+| Under a plate that goes 20 mm aside | goes along | 18.8 mm | 16.7 to 19.1 mm in eight runs |
 
 =tests/test-liquid-thick.c=:
 
@@ -216,6 +218,8 @@ The columns' clock is set at Z = 1.44, as in the paper.
 So 3 ms are 100000 particles at one step. A step is right up to a cell and a half of way: 2.7 m/s with these cells. Faster liquid moves on correctly but loses detail and some of its energy; =lrg_liquid_particles_set_quality()= allows more steps.
 
 Drawing them at 1280 x 720 takes 2.3 ms for 104000 and 3.5 ms for 204000 particles, telling bodies about the surface 0.3 ms: with everything 104000 particles take 7.6 ms a frame of the card, waiting included.
+
+The card works when it can bind 9 storage buffers (OpenGL ES 3.1 promises 4, all desktop drivers known have 16), else the processor does. When one of the programs for thick liquid or for mixing cannot be made later, for want of memory or by a fault of the driver, there is a warning, and the liquid goes on as thin or as unmixed.
 
 *In a game* =liquid-particles3d= never waits for the card. When the card is three frames behind, or its calls take the thread of the game more than 2 ms, the component takes half the sweeps and at most half the steps, up to three times, down to 10 sweeps and 2 steps; it takes them up again after four seconds with time to spare. Still water stands as high with 10 sweeps as with 40 (0.301 m for 0.3). A card that is still behind gets nothing more in that frame: the liquid makes up for 0.05 s and is slower than the rest of the world beyond that, and a jet then gives less than its =rate=. No particle is lost by it. Films (=lrg_air_component_set_offline()=) and programs that call =lrg_liquid_particles_advance()= themselves wait as before, and get what they asked for; so does a world that is stepped again within 3 ms, to be some seconds further when a level begins. The main of [[file:../air/level.org::#air-showcase][the showcase]], 280 litres a second in 192000 cells, took 25 ms of the thread before and 1.0 after.
 

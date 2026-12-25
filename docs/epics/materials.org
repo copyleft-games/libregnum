@@ -17,6 +17,7 @@ Today the same material is described apart, with numbers of its own, by =LrgMate
 - *Guesses are marked.* What is not given is taken from what it is based on or from its class, and says so. Every number of the library names its source or is marked as a guess.
 - *Worked out, never typed in*: weight, buoyancy, stopping power, the note when struck, muffling by mass.
 - *A thing has a state* apart from its material: temperature, wetness, wear, what lies on it. What it is, and what it has been through.
+- *Off until switched on, and all of it adjustable.* No part of this is the default. Each part (weight, friction by pairs, outcomes under load, wetting and drops, soaking, rust and rot, heat, joints, change) has a switch of its own, for a project, a level and a single thing, from files, code, scripts and the editor; one works without the others. A game that switches nothing on behaves, looks, sounds, saves and costs exactly as before. Every law has its constants as settings with the real value as their default, a strength or a speed where that makes sense (rust ten times as fast, half the weight), and can be replaced.
 - Nothing that is there changes: old files, defaults and results stay; modules read the new description only when asked to.
 - Pay for what is used: a game without materials pays nothing; far and unseen things cost next to nothing.
 
@@ -120,6 +121,8 @@ typedef gdouble (*LrgSubstanceAskFunc) (gpointer     substance,
 | 6 Direction, joints, change | Grain and layers; glue, welds, seams; dough to bread, clay to brick, steel by tempering; loose stuff (sand, snow) |
 | 7 Tools and proof | Test bench in the editor (pull, bend, drop, soak, heat, strike) beside measured curves; scripting; network rules; showcase |
 
+The scene that ties it together (=materials/wound=): somebody in clothes is hit. Where the bullet strikes and what it goes through decide what follows: cloth, skin, fat, muscle, bone, large vessels or none. Blood may spray, run or only seep; it soaks into the cloth from inside, spreads, darkens and dries to a stain, runs down skin, drips, pools on the floor by what the floor is made of, and is smeared by hands and soles. Off until switched on, with levels from none to full.
+
 First tests that people can judge: one bullet, five materials, three thicknesses; a glass of water over a cotton, a wool and a waxed jacket; a face with dust, then sweat, then rain.
 
 * Status
@@ -130,9 +133,8 @@ First tests that people can judge: one bullet, five materials, three thicknesses
 | 1b Weight | Done on =materials/weight2=: [[file:../modules/substance/weight.org][weight]]: bodies, cloth, pieces, shelves, vehicles, ragdolls and conditions weigh in a level by one switch; how far things bounce back is too little for most materials ([[file:../modules/substance/weight.org::#weight-limits][limits]]) |
 | 2 What happens | Started 2026-12-24 (=materials/fail=) |
 | 4 Condition | Soaking, running, standing, spreading, sinking and drying, poses, rust under paint and its streaks, by the parts =soaking= and =decay=, done on =materials/state= 2026-12-25. Beads and liquids that cling: [[file:../modules/substance/drops.org][drops.org]], [[file:../modules/liquid/particles.org::#liquid-particles-cling][particles.org]] (=materials/drops2=, part =drops=): joined with condition, library, weight and particles, done 2026-12-25 |
-| 4 Condition | Soaking, running, standing, spreading, sinking and drying, poses, rust under paint and its streaks, by the parts =soaking= and =decay=, done on =materials/state= 2026-12-25; the components draw nothing yet. Beads and liquids that cling started (=materials/drops=) |
 | 5 Time and heat | Built on =materials/time2=: laws, heat, joins, settings, films; what is guessed is on the pages ([[file:../modules/substance/ageing.org][years]], [[file:../modules/substance/heating.org][heat]]) |
-| 6 Direction, joints, change | Started (=materials/make=); loose stuff later |
+| 6 Direction, joints, change | [[file:../modules/substance/grain.org][Grain and layers]], [[file:../modules/substance/joints.org][joints]], [[file:../modules/substance/straps.org][straps]], [[file:../modules/substance/change.org][change]], [[file:../modules/substance/loose.org][loose stuff]]: a first piece (=materials/make2=); joined with the library, with weight and with conditions |
 | Wounds and blood | Built on =materials/wound= 2026-12-25: [[file:../modules/substance/wounds.org][wounds.org]], films by =examples/wound= |
 | 3, 7 | Not begun |
 

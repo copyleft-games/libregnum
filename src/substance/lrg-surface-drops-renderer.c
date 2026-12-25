@@ -23,6 +23,7 @@
 #include "lrg-surface-drops-private.h"
 #include "../graphics/lrg-scene-copy-private.h"
 #include "../graphics/lrg-glsl-private.h"
+#include "../graphics/lrg-gpu-thread-private.h"
 #include "../graphics/lrg-light-set-private.h"
 #include "../liquid/lrg-liquid-matter.h"
 
@@ -391,7 +392,7 @@ static const gchar film_fs[] =
 	/* the colour of what takes most of the light */
 	"    float dry = dot(stainAbsorb, vec3(1.0)) * film.z;\n"
 	"    vec3 body = mix(deep, stainDeep, dry / (dry + dot(absorb, vec3(1.0)) * thick + 1e-6)) * (vec3(1.0) - lost) + vec3(0.8) * white;\n"
-	"    float cover = max(max(wet, white), max(body.r, max(body.g, body.b)) > 0.004 ? 1.0 : 0.0);\n"
+	"    float cover = max(max(wet, white), smoothstep(0.0, 0.004, max(body.r, max(body.g, body.b))));\n"
 	"    float edge = 0.02 + 0.98 * pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 5.0);\n"
 	/* what is dry does not mirror */
 	/* threads stand out of what is thinner than they are: wet cloth has a sheen and
@@ -418,6 +419,7 @@ struct _LrgSurfaceDropsRenderer
 	gfloat     stain_absorb[3];
 	gfloat     stain_deep[3];
 
+	gconstpointer context;        /* the window all of the below is of */
 	gboolean   tried;
 	gboolean   ok;
 	GrlShader *drop;
@@ -434,6 +436,12 @@ struct _LrgSurfaceDropsRenderer
 	guint      film_vao;
 	guint      film_vbo;
 	guint      film_room;
+	guint      film_n;            /* corners in it */
+	guint32    film_serial;       /* of what they were made */
+	guint32    film_pose;
+	guint      film_age;          /* pictures since */
+	gconstpointer film_of;        /* only to compare */
+	GrlShader *plain;             /* for drops of which none is large enough to see through */
 	guint      table;
 	SceneCopy  scene;
 
@@ -611,17 +619,46 @@ make_grid (LrgSurfaceDropsRenderer *self,
 	rlDisableVertexArray ();
 }
 
+/* What it had in a window that was closed went with that.  The names are
+ * forgotten, for in the next window they are others'. */
+static void
+forget (LrgSurfaceDropsRenderer *self)
+{
+	GrlShader ** const shaders[] = { &self->drop, &self->plain, &self->sun, &self->film, &self->depth };
+	guint              i;
+
+	for (i = 0; i < G_N_ELEMENTS (shaders); i++)
+	{
+		if (*shaders[i] == NULL)
+			continue;
+		/* so it frees its memory, and no program */
+		((Shader *) grl_shader_get_handle (*shaders[i]))->id = 0;
+		g_clear_object (shaders[i]);
+	}
+	memset (self->vaos, 0, sizeof self->vaos);
+	memset (self->grids, 0, sizeof self->grids);
+	memset (self->corners_of, 0, sizeof self->corners_of);
+	self->film_vao = self->film_vbo = self->instances = self->table = 0;
+	self->scene.fbo = self->scene.color = self->scene.depth = 0;
+	self->scene.w = self->scene.h = 0;
+}
+
 static gboolean
 ensure (LrgSurfaceDropsRenderer *self)
 {
-	guint i;
+	const gconstpointer now = _lrg_gpu_window_context ();
+	guint               i;
 
+	if (now == NULL)
+		return FALSE;
+	if (self->tried && self->context != now)
+		lrg_surface_drops_renderer_release_gpu (self);
 	if (self->tried)
 		return self->ok;
-	if (!IsWindowReady ())
-		return FALSE;
+	self->context = now;
 	self->tried = TRUE;
 	self->drop = make_shader (drop_vs, drop_fs, self->quality);
+	self->plain = self->quality == 1 ? make_shader (drop_vs, drop_fs, 0) : NULL;
 	self->sun = make_shader (sun_vs, sun_fs, self->quality);
 	self->film = make_shader (film_vs, film_fs, self->quality);
 	{
@@ -629,7 +666,7 @@ ensure (LrgSurfaceDropsRenderer *self)
 
 		self->depth = grl_shader_new_from_memory (drop_vs, fs, NULL);
 	}
-	self->ok = self->depth != NULL && self->drop != NULL && self->sun != NULL && self->film != NULL;
+	self->ok = self->depth != NULL && self->drop != NULL && (self->plain != NULL || self->quality != 1) && self->sun != NULL && self->film != NULL;
 	if (!self->ok)
 	{
 		g_warning ("LrgSurfaceDropsRenderer: a shader did not compile");
@@ -869,8 +906,8 @@ draw_film (LrgSurfaceDropsRenderer *self,
            const Frame             *f)
 {
 	const guint  id = ((Shader *) grl_shader_get_handle (self->film))->id;
-	const guint  n = self->corners->len;
-	const gint   size = (gint) (n * sizeof (FilmVertex));
+	const guint  n = self->film_n;
+	const gint   size = (gint) (self->corners->len * sizeof (FilmVertex));
 	guint        k;
 
 	if (n == 0)
@@ -888,7 +925,8 @@ draw_film (LrgSurfaceDropsRenderer *self,
 			rlEnableVertexAttribute (k);
 		}
 	}
-	rlUpdateVertexBuffer (self->film_vbo, self->corners->data, size, 0);
+	if (size > 0)
+		rlUpdateVertexBuffer (self->film_vbo, self->corners->data, size, 0);
 	(void) bind (self, self->film, f);
 	blend (id, GL_ZERO_, GL_SRC_COLOR_);
 	rlEnableVertexArray (self->film_vao);
@@ -902,13 +940,59 @@ draw_film (LrgSurfaceDropsRenderer *self,
 	rlDisableVertexBuffer ();
 }
 
+/* The film changes slowly: while the thing stands still a new one every few pictures
+ * does, the fewer the smaller it is there. */
+static void
+gather_film (LrgSurfaceDropsRenderer *self,
+             LrgSurfaceDrops         *drops,
+             const Frame             *f)
+{
+	const guint32 serial = _lrg_surface_drops_get_serial (drops);
+	SurfacePoints points;
+	guint         every = 1;
+
+	_lrg_surface_drops_get_points (drops, &points);
+	g_array_set_size (self->corners, 0);
+	if (self->film_of == drops && self->film_pose == points.pose && self->film_serial == serial)
+		return;
+	if (self->film_of == drops && self->film_pose == points.pose && self->quality < LRG_SURFACE_DROPS_QUALITY_FULL)
+	{
+		gfloat lo[3];
+		gfloat hi[3];
+		gfloat d2 = 0.0f;
+		gfloat px;
+		guint  k;
+
+		_lrg_surface_drops_get_extent (drops, lo, hi);
+		for (k = 0; k < 3; k++)
+		{
+			const gfloat d = MAX (MAX (lo[k] - f->eye[k], f->eye[k] - hi[k]), 0.0f);
+
+			d2 += d * d;
+		}
+		/* five millimetres of it, in pixels */
+		px = 0.005f * f->projection.m5 * 0.5f * (gfloat) f->h / (f->projection.m15 > 0.5f ? 1.0f : MAX (sqrtf (d2), 0.01f));
+		every = px > 8.0f ? 2 : px > 3.0f ? 4 : 12;
+	}
+	if (++self->film_age < every)
+		return;
+	(void) _lrg_surface_drops_collect_film (drops, self->corners);
+	self->film_n = self->corners->len;
+	self->film_of = drops;
+	self->film_pose = points.pose;
+	self->film_serial = serial;
+	self->film_age = 0;
+}
+
 static void
 draw_lenses (LrgSurfaceDropsRenderer *self,
              const Frame             *f,
-             gboolean                 only_depth)
+             gboolean                 only_depth,
+             gboolean                 see)
 {
-	const guint id = ((Shader *) grl_shader_get_handle (only_depth ? self->depth : self->drop))->id;
-	const gint  unit = only_depth ? 0 : bind (self, self->drop, f);
+	GrlShader  *shader = only_depth ? self->depth : see || self->quality == 0 ? self->drop : self->plain;
+	const guint id = ((Shader *) grl_shader_get_handle (shader))->id;
+	const gint  unit = only_depth ? 0 : bind (self, shader, f);
 	guint       from = 0;
 	guint       i;
 
@@ -923,8 +1007,8 @@ draw_lenses (LrgSurfaceDropsRenderer *self,
 	{
 		/* nothing is looked up in them at the lowest quality, but a sampler has to
 		 * have something */
-		set_texture (id, "sceneTex", self->quality > 0 ? self->scene.color : self->table, unit);
-		set_texture (id, "sceneDepth", self->quality > 0 ? self->scene.depth : self->table, unit + 1);
+		set_texture (id, "sceneTex", see ? self->scene.color : self->table, unit);
+		set_texture (id, "sceneDepth", see ? self->scene.depth : self->table, unit + 1);
 	}
 	rlEnableDepthMask ();
 	for (i = 0; i < LEVELS; i++)
@@ -974,9 +1058,10 @@ lrg_surface_drops_renderer_draw (LrgSurfaceDropsRenderer *self,
                                  LrgSurfaceDrops         *drops,
                                  LrgLightSet             *lights)
 {
-	Frame f;
-	guint source;
-	guint n;
+	Frame    f;
+	gboolean see;
+	guint    source;
+	guint    n;
 
 	g_return_val_if_fail (LRG_IS_SURFACE_DROPS_RENDERER (self), 0);
 	g_return_val_if_fail (LRG_IS_SURFACE_DROPS (drops), 0);
@@ -990,11 +1075,12 @@ lrg_surface_drops_renderer_draw (LrgSurfaceDropsRenderer *self,
 	if (f.w <= 0 || f.h <= 0)
 		return 0;
 	sort_drops (self, drops, &f);
-	g_array_set_size (self->corners, 0);
-	(void) _lrg_surface_drops_collect_film (drops, self->corners);
+	gather_film (self, drops, &f);
 	n = send_drops (self);
-	if (n == 0 && self->corners->len == 0)
+	if (n == 0 && self->film_n == 0)
 		return 0;
+	/* what is a few pixels wide mirrors, and nobody sees through it */
+	see = self->quality > 1 || (self->quality == 1 && self->n_drawn[1] + self->n_drawn[2] > 0);
 	source = rlGetActiveFramebuffer ();
 	rlEnableColorBlend ();
 	rlEnableDepthTest ();
@@ -1006,7 +1092,7 @@ lrg_surface_drops_renderer_draw (LrgSurfaceDropsRenderer *self,
 		const guint id = ((Shader *) grl_shader_get_handle (self->sun))->id;
 		gfloat      sun[3];
 
-		if (self->quality > 0 && lrg_light_set_get_directional (lights, sun, NULL))
+		if (see && lrg_light_set_get_directional (lights, sun, NULL))
 		{
 			const gint unit = bind (self, self->sun, &f);
 
@@ -1018,10 +1104,10 @@ lrg_surface_drops_renderer_draw (LrgSurfaceDropsRenderer *self,
 			rlDisableTexture ();
 			rlActiveTextureSlot (0);
 		}
-		if (self->quality == 0)
+		if (!see)
 		{
-			blend (((Shader *) grl_shader_get_handle (self->drop))->id, GL_ONE_, GL_LESS_SRC_ALPHA_);
-			draw_lenses (self, &f, FALSE);
+			blend (((Shader *) grl_shader_get_handle (self->quality == 0 ? self->drop : self->plain))->id, GL_ONE_, GL_LESS_SRC_ALPHA_);
+			draw_lenses (self, &f, FALSE, FALSE);
 		}
 		else if (_lrg_scene_copy_take (&self->scene, source, f.w, f.h))
 		{
@@ -1029,7 +1115,7 @@ lrg_surface_drops_renderer_draw (LrgSurfaceDropsRenderer *self,
 			rlBindFramebuffer (GL_FRAMEBUFFER_BIND, source);
 			rlSetBlendFactors (GL_SRC_ALPHA_, GL_LESS_SRC_ALPHA_, GL_ADD_);
 			rlSetBlendMode (RL_BLEND_CUSTOM);
-			draw_lenses (self, &f, FALSE);
+			draw_lenses (self, &f, FALSE, TRUE);
 		}
 		else
 			n = 0;
@@ -1063,7 +1149,7 @@ _lrg_surface_drops_renderer_draw_depth (LrgSurfaceDropsRenderer *self,
 	rlColorMask (FALSE, FALSE, FALSE, FALSE);
 	rlEnableDepthTest ();
 	rlDisableBackfaceCulling ();
-	draw_lenses (self, &f, TRUE);
+	draw_lenses (self, &f, TRUE, FALSE);
 	rlEnableBackfaceCulling ();
 	rlColorMask (TRUE, TRUE, TRUE, TRUE);
 	rlDisableShader ();
@@ -1081,7 +1167,10 @@ lrg_surface_drops_renderer_release_gpu (LrgSurfaceDropsRenderer *self)
 	g_return_if_fail (LRG_IS_SURFACE_DROPS_RENDERER (self));
 	if (!self->tried)
 		return;
+	if (self->context != _lrg_gpu_window_context ())
+		forget (self);
 	g_clear_object (&self->drop);
+	g_clear_object (&self->plain);
 	g_clear_object (&self->sun);
 	g_clear_object (&self->film);
 	g_clear_object (&self->depth);
@@ -1105,7 +1194,8 @@ lrg_surface_drops_renderer_release_gpu (LrgSurfaceDropsRenderer *self)
 		rlUnloadTexture (self->table);
 	_lrg_scene_copy_free (&self->scene);
 	self->film_vao = self->film_vbo = self->instances = self->table = 0;
-	self->room = self->film_room = 0;
+	self->room = self->film_room = self->film_n = 0;
+	self->film_of = NULL;
 	self->tried = self->ok = FALSE;
 	memset (self->n_drawn, 0, sizeof self->n_drawn);
 }
@@ -1116,8 +1206,7 @@ lrg_surface_drops_renderer_finalize (GObject *object)
 	LrgSurfaceDropsRenderer *self = LRG_SURFACE_DROPS_RENDERER (object);
 	guint                    i;
 
-	if (IsWindowReady ())
-		lrg_surface_drops_renderer_release_gpu (self);
+	lrg_surface_drops_renderer_release_gpu (self);
 	for (i = 0; i < LEVELS; i++)
 		g_array_unref (self->sorted[i]);
 	g_array_unref (self->corners);
@@ -1166,7 +1255,7 @@ lrg_surface_drops_renderer_set_quality (LrgSurfaceDropsRenderer *self,
 	if (self->quality == (guint) quality)
 		return;
 	/* its programs are others */
-	if (self->tried && IsWindowReady ())
+	if (self->tried)
 		lrg_surface_drops_renderer_release_gpu (self);
 	self->quality = quality;
 }

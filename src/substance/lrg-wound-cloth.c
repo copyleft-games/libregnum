@@ -12,6 +12,7 @@
 #include <raylib.h>
 #include <rlgl.h>
 
+#include "../graphics/lrg-gpu-thread-private.h"
 #include "../graphics/lrg-hash-noise-private.h"
 #include "../person/lrg-person-private.h"
 #include "lrg-blood.h"
@@ -76,6 +77,31 @@ typedef struct
 	gdouble radius;
 } Patch;
 
+/* What came since it was worked out last. */
+typedef struct
+{
+	gfloat   *waits;                    /* kg a spot; nullable */
+	Patch     patches[MOST_PATCHES];    /* the same, wider than a spot */
+	guint     n_patches;
+	gboolean  any;
+} Incoming;
+
+/* A tile of the picture, painted and not on the card yet. */
+typedef struct
+{
+	guint  t;
+	guint8 color[4 * TILE * TILE];
+	guint8 orm[TILE * TILE];
+	guint8 normal[4 * TILE * TILE];
+} Painted;
+
+/*
+ * Who may touch what: a cloth is worked out and painted by whoever has it, on any thread,
+ * one at a time (_lrg_wound_cloth_advance(), _pass(), _rain(), _prepare()).  Blood and
+ * holes may come in meanwhile from the thread of the level: they wait in `in` and
+ * `new_holes` until _lrg_wound_cloth_hand_over(), for which nobody may be working on it.
+ * The shape is made once and read by all.
+ */
 struct _WoundCloth
 {
 	LrgPerson          *person;     /* nullable */
@@ -96,17 +122,18 @@ struct _WoundCloth
 	gboolean            tight;      /* nothing goes in */
 	gdouble             time;
 	gdouble             owed;       /* s not worked out yet */
-	gfloat             *waits;      /* kg a spot that came since; nullable */
-	Patch               patches[MOST_PATCHES];  /* the same, wider than a spot */
-	guint               n_patches;
-	gboolean            any_waits;
-	gdouble             each;       /* s between two times it is worked out */
+	Incoming            in[2];
+	guint               open;       /* the one that blood comes into */
+	gfloat             *there;      /* kg/m2 a spot as it was worked out last; nullable */
+	gfloat             *there_next;
+	gboolean            apart;      /* somebody hands over by themselves */
 	gdouble             dried;
 	gfloat             *rows;       /* 4 a bone: how high a place of it is; nullable */
 	guint               n_rows;
 
 	Hole                holes[MOST_HOLES];
 	guint               n_holes;
+	GArray             *new_holes;  /* Hole */
 
 	const Shape        *over;       /* what was asked about last; only compared */
 	gint32             *over_spot;  /* a spot: the one over it, -1 none, -2 not looked for */
@@ -117,6 +144,11 @@ struct _WoundCloth
 	guint8             *dirty;      /* a tile */
 	gboolean            all_dirty;
 	guint               turn;       /* the tile that is looked at next */
+	guint8             *fresh[3];   /* a whole new picture, until it is on the card: colour, orm, normals */
+	GArray             *painted;    /* Painted */
+	gboolean            has_orm;
+	gboolean            has_normal;
+	gconstpointer       window;     /* whose the textures are */
 	GrlTexture         *color;
 	GrlTexture         *orm;
 	GrlTexture         *normal;     /* nullable: with what is pressed in */
@@ -334,10 +366,64 @@ map_new (const LrgMeshData *mesh,
 	return map;
 }
 
-/* The shape of a part, made once for all who are that person. */
+/* The side of a shape that faces the body. */
+static void
+find_inside (Shape      *shape,
+             LrgAnatomy *anatomy)
+{
+	const LrgConditionLevel *level = shape->level;
+	guint8                  *inside;
+	guint                    i;
+
+	if (shape->inside != NULL)
+		return;
+	inside = g_new0 (guint8, level->n);
+	for (i = 0; i < level->n; i++)
+	{
+		gfloat out[3];
+
+		_lrg_anatomy_get_outward (anatomy, level->position + 3 * i, out);
+		inside[i] = out[0] * level->normal[3 * i] + out[1] * level->normal[3 * i + 1] + out[2] * level->normal[3 * i + 2] < -0.25f;
+	}
+	shape->inside = inside;
+}
+
+/* Shapes and maps are made on any thread, one at a time. */
+static GMutex shapes;
+
+static Shape *make_shape (LrgPerson *person,
+                          guint      part);
+
 static Shape *
 shape_of (LrgPerson *person,
           guint      part)
+{
+	Shape *shape;
+
+	g_mutex_lock (&shapes);
+	shape = make_shape (person, part);
+	g_mutex_unlock (&shapes);
+	return shape;
+}
+
+void
+_lrg_wound_cloth_prewarm (LrgPerson  *person,
+                          guint       part,
+                          LrgAnatomy *anatomy)
+{
+	Shape *shape;
+
+	g_mutex_lock (&shapes);
+	shape = make_shape (person, part);
+	if (shape != NULL && anatomy != NULL)
+		find_inside (shape, anatomy);
+	g_mutex_unlock (&shapes);
+}
+
+/* The shape of a part, made once for all who are that person. */
+static Shape *
+make_shape (LrgPerson *person,
+            guint      part)
 {
 	g_autofree gchar               *key = g_strdup_printf ("lrg-wound-shape-%u", part);
 	Shape                          *shape = g_object_get_data (G_OBJECT (person), key);
@@ -474,6 +560,8 @@ cloth_new (Shape            *shape,
 	self->shape = shape;
 	self->settings = settings != NULL ? g_object_ref (settings) : NULL;
 	self->gravity[1] = -9.81f;
+	self->new_holes = g_array_new (FALSE, FALSE, sizeof (Hole));
+	self->painted = g_array_new (FALSE, FALSE, sizeof (Painted));
 	self->kinds = lrg_condition_kinds_new ();
 	for (i = 0; i < 4; i++)
 	{
@@ -529,6 +617,22 @@ _lrg_wound_cloth_new_on (LrgConditionSurface *surface,
 static void
 drop_picture (WoundCloth *self)
 {
+	guint i;
+
+	for (i = 0; i < 3; i++)
+		g_clear_pointer (&self->fresh[i], g_free);
+	g_array_set_size (self->painted, 0);
+	self->has_orm = self->has_normal = FALSE;
+	if (self->window != NULL && self->window != _lrg_gpu_window_context ())
+	{
+		/* they went with their window; their names may be somebody else's by now */
+		GrlTexture *gone[3] = { self->color, self->orm, self->normal };
+
+		for (i = 0; i < 3; i++)
+			if (gone[i] != NULL)
+				((Texture2D *) grl_texture_get_handle (gone[i]))->id = 0;
+	}
+	self->window = NULL;
 	g_clear_object (&self->color);
 	g_clear_object (&self->orm);
 	g_clear_object (&self->normal);
@@ -546,7 +650,12 @@ _lrg_wound_cloth_free (WoundCloth *self)
 	drop_picture (self);
 	g_free (self->shown);
 	g_free (self->rows);
-	g_free (self->waits);
+	g_free (self->in[0].waits);
+	g_free (self->in[1].waits);
+	g_free (self->there);
+	g_free (self->there_next);
+	g_array_unref (self->new_holes);
+	g_array_unref (self->painted);
 	g_free (self->over_spot);
 	lrg_condition_free (self->condition);
 	g_object_unref (self->kinds);
@@ -569,19 +678,9 @@ void
 _lrg_wound_cloth_find_inside (WoundCloth *self,
                               LrgAnatomy *anatomy)
 {
-	const LrgConditionLevel *level = self->shape->level;
-	guint                    i;
-
-	if (self->shape->inside != NULL)
-		return;
-	self->shape->inside = g_new0 (guint8, level->n);
-	for (i = 0; i < level->n; i++)
-	{
-		gfloat out[3];
-
-		_lrg_anatomy_get_outward (anatomy, level->position + 3 * i, out);
-		self->shape->inside[i] = out[0] * level->normal[3 * i] + out[1] * level->normal[3 * i + 1] + out[2] * level->normal[3 * i + 2] < -0.25f;
-	}
+	g_mutex_lock (&shapes);
+	find_inside (self->shape, anatomy);
+	g_mutex_unlock (&shapes);
 }
 
 gdouble
@@ -664,29 +763,30 @@ _lrg_wound_cloth_add (WoundCloth   *self,
                       gdouble       radius,
                       gdouble       mass)
 {
-	Patch *patch = NULL;
-	gint   spot;
-	guint  k;
+	Incoming *in = &self->in[self->open];
+	Patch    *patch = NULL;
+	gint      spot;
+	guint     k;
 
 	if (!(mass > 0.0) || !isfinite (mass))
 		return 0.0;
 	spot = nearest (self->shape, rest);
-	self->any_waits = TRUE;
+	in->any = TRUE;
 	if (radius < self->shape->spacing)
 	{
 		/* small and many: they go in together */
-		if (self->waits == NULL)
-			self->waits = g_new0 (gfloat, self->shape->level->n);
-		self->waits[spot] += (gfloat) mass;
+		if (in->waits == NULL)
+			in->waits = g_new0 (gfloat, self->shape->level->n);
+		in->waits[spot] += (gfloat) mass;
 		return mass;
 	}
-	for (k = 0; k < self->n_patches && patch == NULL; k++)
-		if (self->patches[k].spot == spot)
-			patch = &self->patches[k];
+	for (k = 0; k < in->n_patches && patch == NULL; k++)
+		if (in->patches[k].spot == spot)
+			patch = &in->patches[k];
 	if (patch == NULL)
 	{
 		/* more places than that at a time are none that anybody tells apart */
-		patch = &self->patches[self->n_patches < MOST_PATCHES ? self->n_patches++ : MOST_PATCHES - 1];
+		patch = &in->patches[in->n_patches < MOST_PATCHES ? in->n_patches++ : MOST_PATCHES - 1];
 		patch->spot = spot;
 	}
 	patch->mass += mass;
@@ -700,32 +800,80 @@ _lrg_wound_cloth_get_at (WoundCloth   *self,
 {
 	const gint i = nearest (self->shape, rest);
 
-	return lrg_condition_get_at (self->condition, self->runs, (guint) i)
-	       + lrg_condition_get_at (self->condition, self->solid, (guint) i) / MAX (_lrg_wound_settings_k (self->settings, WOUND_K_SOLIDS), 0.01)
-	       + (self->waits != NULL ? self->waits[i] / self->shape->level->area[i] : 0.0f);
+	return (self->there != NULL ? self->there[i] : 0.0f)
+	       + (self->in[self->open].waits != NULL ? self->in[self->open].waits[i] / self->shape->level->area[i] : 0.0f);
 }
 
-/* What came since the last time goes in. */
+void
+_lrg_wound_cloth_set_apart (WoundCloth *self)
+{
+	self->apart = TRUE;
+}
+
+void
+_lrg_wound_cloth_hand_over (WoundCloth *self)
+{
+	guint i;
+
+	self->open ^= 1u;
+	if (self->there_next != NULL)
+	{
+		gfloat *there = self->there;
+
+		self->there = self->there_next;
+		self->there_next = there;
+	}
+	for (i = 0; i < self->new_holes->len; i++)
+	{
+		if (self->n_holes >= MOST_HOLES)
+		{
+			memmove (self->holes, self->holes + 1, sizeof (Hole) * (MOST_HOLES - 1));
+			self->n_holes--;
+		}
+		self->holes[self->n_holes++] = g_array_index (self->new_holes, Hole, i);
+		self->all_dirty = TRUE;
+	}
+	g_array_set_size (self->new_holes, 0);
+}
+
+/* What was handed over goes in. */
 static void
 take_in (WoundCloth *self)
 {
-	gfloat *runs;
-	guint   i;
+	Incoming *in = &self->in[self->open ^ 1u];
+	gfloat   *runs;
+	guint     i;
 
-	for (i = 0; i < self->n_patches; i++)
-		(void) lrg_condition_add (self->condition, self->runs, self->shape->level->position + 3 * self->patches[i].spot, self->patches[i].radius,
-		                          self->patches[i].mass);
-	memset (self->patches, 0, sizeof self->patches);
-	self->n_patches = 0;
-	runs = self->waits != NULL ? _lrg_condition_edit (self->condition, self->runs) : NULL;
+	if (!in->any)
+		return;
+	for (i = 0; i < in->n_patches; i++)
+		(void) lrg_condition_add (self->condition, self->runs, self->shape->level->position + 3 * in->patches[i].spot, in->patches[i].radius, in->patches[i].mass);
+	memset (in->patches, 0, sizeof in->patches);
+	in->n_patches = 0;
+	runs = in->waits != NULL ? _lrg_condition_edit (self->condition, self->runs) : NULL;
 	if (runs != NULL)
 	{
 		for (i = 0; i < self->shape->level->n; i++)
-			runs[i] += self->waits[i] / self->shape->level->area[i];
-		memset (self->waits, 0, sizeof (gfloat) * self->shape->level->n);
+			runs[i] += in->waits[i] / self->shape->level->area[i];
+		memset (in->waits, 0, sizeof (gfloat) * self->shape->level->n);
 		_lrg_condition_edited (self->condition, self->runs);
 	}
-	self->any_waits = FALSE;
+	in->any = FALSE;
+}
+
+/* What the thread of the level is told of it while others work on it. */
+static void
+tell_there (WoundCloth *self)
+{
+	const gfloat solids = (gfloat) MAX (_lrg_wound_settings_k (self->settings, WOUND_K_SOLIDS), 0.01);
+	const gfloat *runs = _lrg_condition_edit (self->condition, self->runs);
+	const gfloat *solid = _lrg_condition_edit (self->condition, self->solid);
+	guint         i;
+
+	if (self->there_next == NULL)
+		self->there_next = g_new (gfloat, self->shape->level->n);
+	for (i = 0; runs != NULL && solid != NULL && i < self->shape->level->n; i++)
+		self->there_next[i] = runs[i] + solid[i] / solids;
 }
 
 static gfloat
@@ -793,8 +941,7 @@ _lrg_wound_cloth_rain (WoundCloth *self,
 	}
 	if (!(water > 0.0) || lrg_condition_get (self->condition, self->runs) + lrg_condition_get (self->condition, self->solid) <= 0.0)
 		return 0.0;
-	if (self->any_waits)
-		take_in (self);
+	take_in (self);
 	runs = _lrg_condition_edit (self->condition, self->runs);
 	wet = _lrg_condition_edit (self->condition, self->water);
 	solid = _lrg_condition_edit (self->condition, self->solid);
@@ -880,8 +1027,10 @@ _lrg_wound_cloth_advance (WoundCloth *self,
 	*out_dripped = 0.0;
 	/* cloth is worked out twenty times a second */
 	self->owed += dt > 0.0 ? dt : 0.0;
-	if (self->owed < MAX (self->each, 0.05) - 1e-4)
+	if (self->owed < 0.05 - 1e-4)
 		return;
+	if (!self->apart)
+		_lrg_wound_cloth_hand_over (self);
 	dt = self->owed;
 	self->owed = 0.0;
 	off = (gfloat) (drying * dt);
@@ -895,8 +1044,7 @@ _lrg_wound_cloth_advance (WoundCloth *self,
 		traits.spread *= 1.0 + 3.0 * damp;
 		self->damp = MAX (self->damp - drying * dt, 0.0);
 	}
-	if (self->any_waits)
-		take_in (self);
+	take_in (self);
 	if (!(dt > 0.0) || lrg_condition_get (self->condition, self->runs) + lrg_condition_get (self->condition, self->solid) <= 0.0)
 		return;
 	self->time += dt;
@@ -971,6 +1119,7 @@ _lrg_wound_cloth_advance (WoundCloth *self,
 	_lrg_condition_edited (self->condition, self->water);
 	_lrg_condition_edited (self->condition, self->solid);
 	_lrg_condition_edited (self->condition, self->age);
+	tell_there (self);
 	self->dried += dried + MAX (flows.dried, 0.0) * (1.0 - solids);
 	*out_dripped = flows.dripped;
 	/* it drips where most comes down, near the lowest edge: there cloth and skin touch */
@@ -1051,13 +1200,6 @@ _lrg_wound_cloth_pass (WoundCloth *self,
 	}
 }
 
-void
-_lrg_wound_cloth_set_pace (WoundCloth *self,
-                           gdouble     each)
-{
-	self->each = each;
-}
-
 /* Straight above where the skin has it. */
 static void
 put_on (WoundCloth   *self,
@@ -1087,7 +1229,7 @@ _lrg_wound_cloth_add_graze (WoundCloth   *self,
 	Hole        *hole;
 
 	_lrg_wound_cloth_add_hole (self, from, radius, FALSE, seed);
-	hole = &self->holes[self->n_holes - 1];
+	hole = &g_array_index (self->new_holes, Hole, self->new_holes->len - 1);
 	hole->graze = TRUE;
 	put_on (self, middle, hole->on[0]);
 	put_on (self, to, hole->on[1]);
@@ -1101,22 +1243,19 @@ _lrg_wound_cloth_add_hole (WoundCloth   *self,
                            gboolean      out,
                            guint32       seed)
 {
-	Hole *hole;
+	Hole hole;
 
-	if (self->n_holes >= MOST_HOLES)
-	{
-		memmove (self->holes, self->holes + 1, sizeof (Hole) * (MOST_HOLES - 1));
-		self->n_holes--;
-	}
-	hole = &self->holes[self->n_holes++];
-	memset (hole, 0, sizeof *hole);
-	put_on (self, rest, hole->at);
-	memcpy (hole->on[0], hole->at, sizeof hole->at);
-	memcpy (hole->on[1], hole->at, sizeof hole->at);
-	hole->radius = (gfloat) CLAMP (radius, 5e-4, 0.05);
-	hole->out = out;
-	hole->seed = seed;
-	self->all_dirty = TRUE;
+	memset (&hole, 0, sizeof hole);
+	put_on (self, rest, hole.at);
+	memcpy (hole.on[0], hole.at, sizeof hole.at);
+	memcpy (hole.on[1], hole.at, sizeof hole.at);
+	hole.radius = (gfloat) CLAMP (radius, 5e-4, 0.05);
+	hole.out = out;
+	hole.seed = seed;
+	if (self->new_holes->len < MOST_HOLES)
+		g_array_append_val (self->new_holes, hole);
+	else
+		g_array_index (self->new_holes, Hole, MOST_HOLES - 1) = hole;
 }
 
 /* It lasts as long as nobody pulls it straight. */
@@ -1125,13 +1264,12 @@ _lrg_wound_cloth_add_dent (WoundCloth *self,
                            gdouble     depth,
                            gdouble     radius)
 {
-	Hole *hole = self->n_holes > 0 ? &self->holes[self->n_holes - 1] : NULL;
+	Hole *hole = self->new_holes->len > 0 ? &g_array_index (self->new_holes, Hole, self->new_holes->len - 1) : NULL;
 
 	if (hole == NULL || !(depth > 0.0) || !(radius > 0.0))
 		return;
 	hole->dent = (gfloat) MIN (depth, 0.08);
 	hole->wide = (gfloat) CLAMP (radius, 0.005, 0.2);
-	self->all_dirty = TRUE;
 }
 
 void
@@ -1142,11 +1280,17 @@ _lrg_wound_cloth_get_totals (WoundCloth       *self,
 	const gdouble solids = _lrg_wound_settings_k (self->settings, WOUND_K_SOLIDS);
 	gdouble       runs = lrg_condition_get (self->condition, self->runs) * area;
 	guint         i;
+	guint         k;
 
-	for (i = 0; self->any_waits && self->waits != NULL && i < self->shape->level->n; i++)
-		runs += self->waits[i];
-	for (i = 0; i < self->n_patches; i++)
-		runs += self->patches[i].mass;
+	for (k = 0; k < 2; k++)
+	{
+		const Incoming *in = &self->in[k];
+
+		for (i = 0; in->any && in->waits != NULL && i < self->shape->level->n; i++)
+			runs += in->waits[i];
+		for (i = 0; i < in->n_patches; i++)
+			runs += in->patches[i].mass;
+	}
 	totals->wet = lrg_condition_get (self->condition, self->water) * area + runs * (1.0 - solids);
 	totals->solid = lrg_condition_get (self->condition, self->solid) * area + runs * solids;
 	totals->dried = self->dried;
@@ -1729,6 +1873,7 @@ map_of (WoundCloth *self)
 
 	if (base == NULL || ((const Image *) grl_image_get_handle (base))->format != PIXELFORMAT_UNCOMPRESSED_R8G8B8A8)
 		return NULL;
+	g_mutex_lock (&shapes);
 	if (self->shape->map == NULL)
 	{
 		guint side = (guint) ((const Image *) grl_image_get_handle (base))->width;
@@ -1736,6 +1881,7 @@ map_of (WoundCloth *self)
 		side = MAX (side / TILE * TILE, TILE);
 		self->shape->map = map_new (lrg_person_get_part_mesh (self->person, self->part, 0), side);
 	}
+	g_mutex_unlock (&shapes);
 	return self->shape->map != NULL && !self->shape->map->twice ? self->shape->map : NULL;
 }
 
@@ -1789,30 +1935,56 @@ _lrg_wound_cloth_paint (WoundCloth *self,
 	return TRUE;
 }
 
-static GrlTexture *
-texture_from (GrlImage *image,
-              guint     side)
+/* An image as large as a picture of its part. */
+static guint8 *
+pixels_of (GrlImage *image,
+           guint     side)
 {
-	g_autoptr(GrlImage) copy = NULL;
-	GrlTexture         *texture;
+	guint8 *out;
 
 	if (image == NULL)
 		return NULL;
-	copy = grl_image_copy (image);
-	if (((const Image *) grl_image_get_handle (copy))->width != (gint) side)
-		ImageResize (grl_image_get_handle (copy), (gint) side, (gint) side);
-	texture = grl_texture_new_from_image (copy);
-	if (texture == NULL)
-		return NULL;
-	grl_texture_gen_mipmaps (texture);
-	grl_texture_set_filter (texture, GRL_TEXTURE_FILTER_ANISOTROPIC_8X);
-	return texture;
+	out = g_malloc (4 * (gsize) side * side);
+	{
+		const Image *from = grl_image_get_handle (image);
+
+		if (from->format == PIXELFORMAT_UNCOMPRESSED_R8G8B8A8 && from->width == (gint) side && from->height == (gint) side)
+		{
+			memcpy (out, from->data, 4 * (gsize) side * side);
+			return out;
+		}
+	}
+	{
+		g_autoptr(GrlImage) copy = grl_image_copy (image);
+		Image              *it = grl_image_get_handle (copy);
+
+		if (it->format != PIXELFORMAT_UNCOMPRESSED_R8G8B8A8)
+			ImageFormat (it, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+		if (it->width != (gint) side || it->height != (gint) side)
+			ImageResize (it, (gint) side, (gint) side);
+		memcpy (out, it->data, 4 * (gsize) side * side);
+	}
+	return out;
 }
 
-LrgMaterial *
-_lrg_wound_cloth_draw (WoundCloth *self,
-                       guint       side,
-                       guint       most)
+static void
+put_tile (guint8       *picture,
+          guint         side,
+          guint         size,
+          guint         x,
+          guint         y,
+          const guint8 *tile)
+{
+	guint row;
+
+	for (row = 0; row < size; row++)
+		memcpy (picture + 4 * ((gsize) (y * size + row) * side + x * size), tile + 4 * size * row, 4 * size);
+}
+
+guint
+_lrg_wound_cloth_prepare (WoundCloth *self,
+                          guint       side,
+                          guint       most)
 {
 	const Map *map;
 	GrlImage  *base;
@@ -1820,18 +1992,15 @@ _lrg_wound_cloth_draw (WoundCloth *self,
 	GrlImage  *orm;
 	guint      fine;
 	guint      tiles;
-	guint      t;
 	guint      i;
-	guint      left = most;
-	gboolean   whole = FALSE;
-	gboolean   any = FALSE;
+	guint      done = 0;
 	gboolean   dents = FALSE;
 
-	if (!IsWindowReady () || !is_stained (self))
-		return NULL;
+	if (side == 0 || !is_stained (self))
+		return 0;
 	map = map_of (self);
 	if (map == NULL)
-		return NULL;
+		return 0;
 	base = _lrg_person_get_part_image (self->person, self->part, 0);
 	bump = _lrg_person_get_part_image (self->person, self->part, 1);
 	orm = _lrg_person_get_part_image (self->person, self->part, 2);
@@ -1840,52 +2009,46 @@ _lrg_wound_cloth_draw (WoundCloth *self,
 	side = fitting_side (map, MAX (side, TILE));
 	fine = map->side / TILE;
 	tiles = side / TILE;
-	if (self->side != side)
+	if (self->side != side || (dents && !self->has_normal))
 	{
-		drop_picture (self);
-		self->color = texture_from (base, side);
-		self->orm = texture_from (orm, side / 2);
-		if (self->color == NULL)
-			return NULL;
-		self->material = lrg_material_new_instance (lrg_person_get_part_material (self->person, self->part));
-		lrg_material_set_texture (self->material, LRG_MATERIAL_SLOT_ALBEDO, self->color);
-		if (self->orm != NULL)
-			lrg_material_set_texture (self->material, LRG_MATERIAL_SLOT_ORM, self->orm);
+		/* another picture: made whole, and it takes the place of the old one at once, or
+		 * the stain would be gone for a moment */
+		for (i = 0; i < 3; i++)
+			g_clear_pointer (&self->fresh[i], g_free);
+		g_array_set_size (self->painted, 0);
+		g_clear_pointer (&self->mean, g_free);
+		g_free (self->dirty);
 		self->dirty = g_new0 (guint8, fine * fine);
 		self->all_dirty = TRUE;
 		self->side = side;
 		self->turn = 0;
-		whole = TRUE;
+		self->fresh[0] = pixels_of (base, side);
+		self->fresh[1] = pixels_of (orm, side / 2);
+		if (dents)
+		{
+			self->fresh[2] = pixels_of (bump, side);
+			if (self->fresh[2] == NULL)
+			{
+				self->fresh[2] = g_malloc (4 * (gsize) side * side);
+				for (i = 0; i < side * side; i++)
+					memcpy (self->fresh[2] + 4 * (gsize) i, "\x80\x80\xff\xff", 4);
+			}
+		}
+		self->has_orm = self->fresh[1] != NULL;
+		self->has_normal = dents;
 	}
-	if (dents && self->normal == NULL)
-	{
-		g_autofree guint8  *pixels = bump == NULL ? g_malloc (4 * (gsize) side * side) : NULL;
-		g_autoptr(GrlImage) flat = NULL;
-
-		for (i = 0; pixels != NULL && i < side * side; i++)
-			memcpy (pixels + 4 * (gsize) i, "\x80\x80\xff\xff", 4);
-		if (pixels != NULL)
-			flat = grl_image_new_from_pixels ((gint) side, (gint) side, GRL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, pixels);
-		self->normal = texture_from (bump != NULL ? bump : flat, side);
-		if (self->normal != NULL)
-			lrg_material_set_texture (self->material, LRG_MATERIAL_SLOT_NORMAL, self->normal);
-		self->all_dirty = TRUE;
-	}
-	/* a new picture is made whole, or the stain would be gone for a moment */
-	if (whole)
-		left = G_MAXUINT;
+	if (self->fresh[0] != NULL)
+		most = G_MAXUINT;
 	look (self, map, fine);
 	/* tiles are counted on the finest picture; each has its turn */
-	for (i = 0; i < tiles * tiles && left > 0; i++)
+	for (i = 0; i < tiles * tiles && done < most; i++)
 	{
-		const guint now = (self->turn + i) % (tiles * tiles);
+		const guint t = (self->turn + i) % (tiles * tiles);
 		const guint by = fine / tiles;
-		guint8      pixels[4 * TILE * TILE];
-		guint8      small[TILE * TILE];
+		Painted     tile;
 		gboolean    dirty = FALSE;
 		guint       j;
 
-		t = now;
 		for (j = 0; j < by * by; j++)
 		{
 			guint8 *d = &self->dirty[(t / tiles * by + j / by) * fine + t % tiles * by + j % by];
@@ -1895,33 +2058,113 @@ _lrg_wound_cloth_draw (WoundCloth *self,
 		}
 		if (!dirty)
 			continue;
-		paint_tile (self, map, base, orm, side, t % tiles, t / tiles, pixels, small);
-		rlUpdateTexture (((Texture2D *) grl_texture_get_handle (self->color))->id, (gint) (t % tiles * TILE), (gint) (t / tiles * TILE), TILE, TILE,
-		                 RL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, pixels);
-		if (self->orm != NULL)
-			rlUpdateTexture (((Texture2D *) grl_texture_get_handle (self->orm))->id, (gint) (t % tiles * TILE / 2), (gint) (t / tiles * TILE / 2), TILE / 2,
-			                 TILE / 2, RL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, small);
-		if (self->normal != NULL)
+		tile.t = t;
+		paint_tile (self, map, base, self->has_orm ? orm : NULL, side, t % tiles, t / tiles, tile.color, tile.orm);
+		if (self->has_normal)
+			paint_normals (self, map, bump, side, t % tiles, t / tiles, tile.normal);
+		if (self->fresh[0] != NULL)
 		{
-			guint8 slopes[4 * TILE * TILE];
-
-			paint_normals (self, map, bump, side, t % tiles, t / tiles, slopes);
-			rlUpdateTexture (((Texture2D *) grl_texture_get_handle (self->normal))->id, (gint) (t % tiles * TILE), (gint) (t / tiles * TILE), TILE, TILE,
-			                 RL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, slopes);
+			put_tile (self->fresh[0], side, TILE, t % tiles, t / tiles, tile.color);
+			if (self->fresh[1] != NULL)
+				put_tile (self->fresh[1], side / 2, TILE / 2, t % tiles, t / tiles, tile.orm);
+			if (self->fresh[2] != NULL)
+				put_tile (self->fresh[2], side, TILE, t % tiles, t / tiles, tile.normal);
 		}
-		any = TRUE;
-		left--;
+		else
+			g_array_append_val (self->painted, tile);
+		done++;
 	}
 	self->turn = (self->turn + i) % (tiles * tiles);
-	if (any)
+	return done;
+}
+
+static GrlTexture *
+to_card (guint8 *pixels,
+         guint   side)
+{
+	g_autoptr(GrlImage) image = grl_image_new_from_pixels ((gint) side, (gint) side, GRL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, pixels);
+	GrlTexture         *texture = image != NULL ? grl_texture_new_from_image (image) : NULL;
+
+	if (texture == NULL)
+		return NULL;
+	grl_texture_gen_mipmaps (texture);
+	grl_texture_set_filter (texture, GRL_TEXTURE_FILTER_ANISOTROPIC_8X);
+	return texture;
+}
+
+static void
+send_tile (GrlTexture   *texture,
+           guint         size,
+           guint         x,
+           guint         y,
+           const guint8 *pixels)
+{
+	rlUpdateTexture (((Texture2D *) grl_texture_get_handle (texture))->id, (gint) (x * size), (gint) (y * size), (gint) size, (gint) size,
+	                 RL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, pixels);
+}
+
+LrgMaterial *
+_lrg_wound_cloth_draw (WoundCloth *self)
+{
+	guint i;
+
+	if (_lrg_gpu_window_context () == NULL)
+		return NULL;
+	if (self->window != NULL && self->window != _lrg_gpu_window_context ())
+		drop_picture (self);
+	if (self->fresh[0] != NULL)
 	{
+		static const LrgMaterialSlot slots[3] = { LRG_MATERIAL_SLOT_ALBEDO, LRG_MATERIAL_SLOT_ORM, LRG_MATERIAL_SLOT_NORMAL };
+		GrlTexture                 **textures[3] = { &self->color, &self->orm, &self->normal };
+
+		g_clear_object (&self->material);
+		self->material = lrg_material_new_instance (lrg_person_get_part_material (self->person, self->part));
+		for (i = 0; i < 3; i++)
+		{
+			g_clear_object (textures[i]);
+			if (self->fresh[i] == NULL)
+				continue;
+			*textures[i] = to_card (self->fresh[i], i == 1 ? self->side / 2 : self->side);
+			if (*textures[i] != NULL)
+				lrg_material_set_texture (self->material, slots[i], *textures[i]);
+			g_clear_pointer (&self->fresh[i], g_free);
+		}
+		self->window = _lrg_gpu_window_context ();
+	}
+	if (self->painted->len > 0 && self->color != NULL)
+	{
+		const guint tiles = self->side / TILE;
+
+		for (i = 0; i < self->painted->len; i++)
+		{
+			const Painted *tile = &g_array_index (self->painted, Painted, i);
+
+			send_tile (self->color, TILE, tile->t % tiles, tile->t / tiles, tile->color);
+			if (self->orm != NULL)
+				send_tile (self->orm, TILE / 2, tile->t % tiles, tile->t / tiles, tile->orm);
+			if (self->normal != NULL)
+				send_tile (self->normal, TILE, tile->t % tiles, tile->t / tiles, tile->normal);
+		}
 		grl_texture_gen_mipmaps (self->color);
 		if (self->orm != NULL)
 			grl_texture_gen_mipmaps (self->orm);
 		if (self->normal != NULL)
 			grl_texture_gen_mipmaps (self->normal);
+		g_array_set_size (self->painted, 0);
 	}
 	return self->material;
+}
+
+gboolean
+_lrg_wound_cloth_has_news (WoundCloth *self)
+{
+	return self->fresh[0] != NULL || self->painted->len > 0 || (self->window != NULL && self->window != _lrg_gpu_window_context ());
+}
+
+LrgMaterial *
+_lrg_wound_cloth_get_material (WoundCloth *self)
+{
+	return self->window != NULL && self->window == _lrg_gpu_window_context () ? self->material : NULL;
 }
 
 /* ==========================================================================
@@ -1935,8 +2178,9 @@ _lrg_wound_cloth_save (WoundCloth *self)
 	gsize             n = 0;
 	const guint8     *data;
 
-	if (self->any_waits)
-		take_in (self);
+	_lrg_wound_cloth_hand_over (self);
+	take_in (self);
+	tell_there (self);
 	bytes = lrg_condition_to_bytes (self->condition);
 	data = g_bytes_get_data (bytes, &n);
 	return g_variant_new ("(yddd@ay@ay)", (guchar) 1, self->dried, self->damp, self->owed, g_variant_new_fixed_array (G_VARIANT_TYPE_BYTE, data, n, 1),
@@ -1990,5 +2234,7 @@ _lrg_wound_cloth_load (WoundCloth *self,
 		memcpy (self->holes, raw, n);
 	self->n_holes = (guint) (n / sizeof (Hole));
 	self->all_dirty = TRUE;
+	tell_there (self);
+	_lrg_wound_cloth_hand_over (self);
 	return TRUE;
 }

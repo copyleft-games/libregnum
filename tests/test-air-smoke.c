@@ -558,6 +558,57 @@ test_card (void)
 	}
 }
 
+/* A box so large that its ring is more than the card is told at once: the wind is in
+ * all of it after the first step. */
+static void
+test_large_ring (void)
+{
+	const gfloat             min[3] = { -4.0f, 0.0f, -4.0f };
+	const gfloat             extent[3] = { 8.0f, 8.0f, 8.0f };
+	const gfloat             center[3] = { 0.0f, 8.0f, 0.0f };
+	const gfloat             size[3] = { 32.0f, 16.0f, 32.0f };
+	g_autoptr(LrgAirGrid)    grid = lrg_air_grid_new (min, extent, 0.25f);
+	g_autoptr(LrgAirFlow)    flow = lrg_air_flow_new (grid);
+	g_autoptr(LrgGpuCompute) compute = NULL;
+	g_autoptr(LrgAirSmoke)   smoke = NULL;
+	g_autoptr(GError)        error = NULL;
+	g_autofree gfloat       *air = NULL;
+	guint                    n[3];
+	guint                    ring = 0;
+	guint                    still = 0;
+	guint                    c[3];
+
+	compute = lrg_gpu_compute_new_windowless (&error);
+	if (compute == NULL)
+	{
+		g_test_skip (error->message);
+		return;
+	}
+	while (lrg_air_grid_update (grid))
+		;
+	lrg_air_wind_set_velocity (lrg_air_flow_get_wind (flow), 10.0f, 0.0f);
+	lrg_air_flow_finish (flow);
+	lrg_air_flow_step (flow, 0.0);
+	smoke = lrg_air_smoke_new (flow, center, size, 0, LRG_AIR_BACKEND_GPU, compute, &error);
+	g_assert_no_error (error);
+	lrg_air_smoke_step (smoke, 1.0f / 60.0f);
+	air = lrg_air_smoke_read (smoke, n);
+	for (c[2] = 1; c[2] < n[2]; c[2]++)
+		for (c[1] = 1; c[1] < n[1]; c[1]++)
+			for (c[0] = 1; c[0] + 2 < n[0]; c[0]++)
+			{
+				const gfloat *v = air + 5u * (c[0] + n[0] * (c[1] + (gsize) n[1] * c[2]));
+
+				if (c[1] < n[1] - 1 && c[2] < n[2] - 1)
+					continue;
+				ring++;
+				if (fabsf (v[0]) + fabsf (v[2]) < 1e-6f)
+					still++;
+			}
+	g_assert_cmpuint (ring, >, 10000);
+	g_assert_cmpuint (still, ==, 0);
+}
+
 static gboolean
 one_cell (LrgFireSystem *self,
           const gdouble *min,
@@ -746,5 +797,6 @@ main (int   argc,
 	g_test_add_func ("/air-smoke/draft", test_draft);
 	g_test_add_func ("/air-smoke/level", test_level);
 	g_test_add_func ("/air-smoke/card", test_card);
+	g_test_add_func ("/air-smoke/large-ring", test_large_ring);
 	return g_test_run ();
 }

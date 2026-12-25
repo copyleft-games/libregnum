@@ -27,6 +27,14 @@ G_GNUC_INTERNAL void                  _lrg_air_flow_component_burst (LrgAirFlowC
                                                                      gfloat               soot,
                                                                      gfloat               joules);
 
+/* Something of the level that does something to the air until it is told to stop:
+ * a component that is switched off, or whose entity is, is not asked any more
+ * and cannot stop by itself.  @rest is called once then, and @component has to
+ * ask to be watched again when it goes on.  Not a reference. */
+G_GNUC_INTERNAL void                  _lrg_air_flow_component_watch (LrgAirFlowComponent *self,
+                                                                     LrgComponent        *component,
+                                                                     void               (*rest) (LrgComponent *component));
+
 /* The detailed air works every @every steps, 1 for each. */
 G_GNUC_INTERNAL void                  _lrg_air_flow_component_set_pace (LrgAirFlowComponent *self,
                                                                         guint                every);

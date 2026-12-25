@@ -42,7 +42,9 @@ lrg_path_tracer_set_smoke (LrgPathTracer *self,
 		for (i = 0; i < total; i++)
 			s->most = MAX (s->most, s->cells[4u * i]);
 	}
-	_lrg_path_tracer_take_smoke (self, s);
+	_lrg_path_tracer_drop_smoke (self);
+	if (s != NULL)
+		_lrg_path_tracer_take_smoke (self, s);
 }
 
 static void

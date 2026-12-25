@@ -535,6 +535,17 @@ LRG_AVAILABLE_IN_ALL
 gboolean lrg_paint_text_has_bidi (void);
 
 /**
+ * lrg_paint_text_has_shaping:
+ *
+ * Whether this build shapes text with HarfBuzz: joined and stacked letters
+ * (Arabic, the Indic scripts, Thai, ...) and marks in their place.
+ *
+ * Returns: %TRUE when it does
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_paint_text_has_shaping (void);
+
+/**
  * lrg_paint_text_reorder:
  * @text: one line of UTF-8 text in logical (typing) order
  * @length: byte length, or -1 when nul-terminated

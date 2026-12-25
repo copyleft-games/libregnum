@@ -43,6 +43,7 @@
 #define LIBREGNUM_COMPILATION
 #endif
 #include "physics/lrg-joint.h"
+#include "physics/lrg-joint-private.h"
 #include "../lrg-log.h"
 
 #define J_PI (3.14159265358979323846f)
@@ -1647,6 +1648,11 @@ struct _LrgJoint
 	/* last substep feedback */
 	gfloat applied_force[3];
 	gfloat applied_torque[3];
+
+	/* _lrg_joint_set_most(); @capped is FALSE for all others */
+	gboolean capped;
+	gfloat most[4];              /* N, N, N m, N m */
+	gboolean yielded;
 };
 
 G_DEFINE_FINAL_TYPE (LrgJoint, lrg_joint, LRG_TYPE_PHYSICS_CONSTRAINT)
@@ -2236,6 +2242,87 @@ six_dof_warm_start (LrgJoint *self, LrgSolverBody *b1, LrgSolverBody *b2, gfloat
 				axis_warm_start (&self->translation_part[i], b1, b2, self->translation_axis[i], ratio);
 }
 
+/* Leaves of an impulse on body B what the joint can hold with; TRUE when that is less.
+ * @one_way: along x it holds without end what is pressed together. */
+static gboolean
+cap_total (gfloat       *total,
+           gfloat        pull,
+           gfloat        across,
+           gboolean      one_way,
+           const gfloat *x_axis,
+           gfloat        dt)
+{
+	const gfloat along = v3_dot (total, x_axis);
+	const gboolean pressed = one_way && along > 0.0f;
+	gfloat rest[3];
+	gfloat used[2] = { 0.0f, 0.0f };
+	gfloat share;
+
+	v3_copy (rest, total);
+	v3_madd (rest, x_axis, -along);
+	if (!pressed && isfinite (pull))
+		used[0] = fabsf (along) / MAX (pull * dt, 1e-12f);
+	if (isfinite (across))
+		used[1] = v3_length (rest) / MAX (across * dt, 1e-12f);
+	share = hypotf (used[0], used[1]);
+	if (!(share > 1.0f))
+		return FALSE;
+	v3_scale (total, rest, 1.0f / share);
+	v3_madd (total, x_axis, pressed ? along : along / share);
+	return TRUE;
+}
+
+/* What a joint of _lrg_joint_set_most() applied beyond it is taken back. */
+static void
+cap_impulses (LrgJoint *self, LrgSolverBody *b1, LrgSolverBody *b2, gfloat dt)
+{
+	gfloat had[3];
+	gfloat less[3];
+	guint i;
+
+	if (rotation_fully_constrained (self) && self->rotation_part.active)
+	{
+		v3_copy (had, self->rotation_part.total_lambda);
+		if (cap_total (self->rotation_part.total_lambda, self->most[2], self->most[3], FALSE, self->translation_axis[0], dt))
+		{
+			v3_sub (less, self->rotation_part.total_lambda, had);
+			rotation_apply (&self->rotation_part, b1, b2, less);
+			self->yielded = TRUE;
+		}
+	}
+	if (translation_fully_constrained (self))
+	{
+		if (!self->point_part.active)
+			return;
+		v3_copy (had, self->point_part.total_lambda);
+		if (cap_total (self->point_part.total_lambda, self->most[0], self->most[1], TRUE, self->translation_axis[0], dt))
+		{
+			v3_sub (less, self->point_part.total_lambda, had);
+			point_apply (&self->point_part, b1, b2, less);
+			self->yielded = TRUE;
+		}
+		return;
+	}
+	/* one that has play: its rows stand apart */
+	v3_set (had, 0.0f, 0.0f, 0.0f);
+	for (i = 0; i < 3; i++)
+		if (axis_is_active (&self->translation_part[i]))
+			v3_madd (had, self->translation_axis[i], self->translation_part[i].total_lambda);
+	v3_copy (less, had);
+	if (cap_total (less, self->most[0], self->most[1], TRUE, self->translation_axis[0], dt))
+	{
+		self->yielded = TRUE;
+		for (i = 0; i < 3; i++)
+			if (axis_is_active (&self->translation_part[i]))
+			{
+				const gfloat lambda = v3_dot (less, self->translation_axis[i]);
+
+				axis_apply (&self->translation_part[i], b1, b2, self->translation_axis[i], lambda - self->translation_part[i].total_lambda);
+				self->translation_part[i].total_lambda = lambda;
+			}
+	}
+}
+
 static gboolean
 six_dof_solve_velocity (LrgJoint *self, LrgSolverBody *b1, LrgSolverBody *b2, gfloat dt)
 {
@@ -2293,6 +2380,8 @@ six_dof_solve_velocity (LrgJoint *self, LrgSolverBody *b1, LrgSolverBody *b2, gf
 				impulse |= axis_solve_velocity (&self->translation_part[i], b1, b2,
 				                                self->translation_axis[i], lo, hi);
 			}
+	if (self->capped)
+		cap_impulses (self, b1, b2, dt);
 	return impulse;
 }
 
@@ -2303,6 +2392,9 @@ six_dof_solve_position (LrgJoint *self, LrgSolverBody *b1, LrgSolverBody *b2, gf
 	guint i;
 
 	impulse = FALSE;
+	/* what has given does not go back by itself */
+	if (self->yielded)
+		return FALSE;
 	if (rotation_fully_constrained (self))
 	{
 		gfloat lim[3];
@@ -3640,4 +3732,79 @@ lrg_joint_measure (LrgJoint          *self,
 		angles[2] = 2.0f * atan2f (swing[2], swing[3]);
 	}
 	return TRUE;
+}
+
+/* ------------------------------------------------------------------
+ * Joints that yield (lrg-joint-private.h)
+ * ------------------------------------------------------------------ */
+
+void
+_lrg_joint_set_most (LrgJoint *self,
+                     gfloat    pull,
+                     gfloat    shear,
+                     gfloat    twist,
+                     gfloat    pry)
+{
+	const gfloat most[4] = { pull, shear, twist, pry };
+
+	g_return_if_fail (LRG_IS_JOINT (self));
+	memcpy (self->most, most, sizeof self->most);
+	self->capped = isfinite (pull) || isfinite (shear) || isfinite (twist) || isfinite (pry);
+}
+
+gboolean
+_lrg_joint_take_yielded (LrgJoint *self)
+{
+	gboolean yielded;
+
+	g_return_val_if_fail (LRG_IS_JOINT (self), FALSE);
+	yielded = self->yielded;
+	self->yielded = FALSE;
+	return yielded;
+}
+
+void
+_lrg_joint_set_frame_a (LrgJoint     *self,
+                        const gfloat *position,
+                        const gfloat *rotation)
+{
+	g_return_if_fail (LRG_IS_JOINT (self));
+	v3_copy (self->local_pos1, position);
+	q_copy (self->c_to_b1, rotation);
+	q_normalize (self->c_to_b1, self->c_to_b1);
+}
+
+gfloat
+_lrg_joint_get_yielding (LrgJoint     *self,
+                         const gfloat *way)
+{
+	gfloat inverse[9];
+	gfloat v[3];
+
+	g_return_val_if_fail (LRG_IS_JOINT (self) && way != NULL, 0.0f);
+	if (translation_fully_constrained (self))
+	{
+		if (!self->point_part.active || !m3_invert (inverse, self->point_part.eff_mass))
+			return 0.0f;
+		m3_mul_v (v, inverse, way);
+		return MAX (v3_dot (v, way), 0.0f);
+	}
+	{
+		/* one that has play: by the axis it goes along most */
+		gfloat best = 0.0f;
+		gfloat found = 0.0f;
+		guint  i;
+
+		for (i = 0; i < 3; i++)
+		{
+			const gfloat along = fabsf (v3_dot (way, self->translation_axis[i]));
+
+			if (along > best && self->translation_part[i].eff_mass > 0.0f)
+			{
+				best = along;
+				found = 1.0f / self->translation_part[i].eff_mass;
+			}
+		}
+		return found;
+	}
 }

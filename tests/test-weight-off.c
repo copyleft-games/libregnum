@@ -51,7 +51,6 @@ say_all (LrgWorld3D  *world,
 {
 	g_autoptr(LrgWeightComponent) weight = lrg_weight_component_new (index % 2 == 0 ? "steel 5 mm" : "oak");
 
-	(void) world;
 	g_object_set (weight, "filling", "water", "filling-level", 0.5, "wetness", 0.2, "ice", 0.5, "load", 3.0, NULL);
 	lrg_entity3d_add_component (entity, LRG_COMPONENT (weight));
 	if (index == 3)
@@ -66,6 +65,37 @@ say_all (LrgWorld3D  *world,
 		g_autoptr(LrgPusherComponent) pusher = lrg_pusher_component_new ();
 
 		lrg_entity3d_add_component (entity, LRG_COMPONENT (pusher));
+	}
+	/* nailed to the world, tied to it, burnt and dug in, if that were switched on */
+	if (index % 3 == 0)
+	{
+		g_autoptr(LrgFasteningComponent) nails = lrg_fastening_component_new ("nail");
+
+		lrg_entity3d_add_component (entity, LRG_COMPONENT (nails));
+	}
+	if (index % 3 == 1)
+	{
+		g_autoptr(LrgStrapComponent) strap = lrg_strap_component_new ();
+
+		g_object_set (strap, "to-y", 5.0f, "preload", 5000.0f, "shaking", 5.0f, NULL);
+		lrg_entity3d_add_component (entity, LRG_COMPONENT (strap));
+	}
+	if (index % 4 == 2)
+	{
+		g_autofree gchar             *rule = g_test_build_filename (G_TEST_DIST, "..", "data", "changes", "bread.change.yaml", NULL);
+		g_autoptr(LrgChangeComponent) change = lrg_change_component_new (NULL);
+
+		g_object_set (change, "rule-path", rule, "temperature", 500.0f, "grows", TRUE, NULL);
+		lrg_entity3d_add_component (entity, LRG_COMPONENT (change));
+	}
+	if (index == 1)
+	{
+		g_autoptr(LrgEntity3D)      pit = lrg_entity3d_new_with_name ("pit");
+		g_autoptr(LrgHeapComponent) heap = lrg_heap_component_new ("sand");
+
+		g_object_set (heap, "size-x", 20.0f, "size-z", 20.0f, "cell", 0.5f, "depth", 1.0f, NULL);
+		lrg_entity3d_add_component (pit, LRG_COMPONENT (heap));
+		lrg_world3d_add_entity (world, pit);
 	}
 }
 

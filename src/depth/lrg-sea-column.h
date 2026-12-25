@@ -23,7 +23,7 @@ G_BEGIN_DECLS
 /**
  * lrg_sea_water_density:
  * @salinity: practical salinity, 0 for fresh water to 42; the oceans have 35
- * @celsius: degrees Celsius, -2 to 40
+ * @temperature: kelvin, 271.15 to 313.15
  * @pressure: pascal above that of the air, 0 to 1e8
  *
  * The equation of state EOS-80 (Fofonoff and Millard, UNESCO technical papers
@@ -35,13 +35,13 @@ G_BEGIN_DECLS
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_sea_water_density (gdouble salinity,
-                               gdouble celsius,
+                               gdouble temperature,
                                gdouble pressure);
 
 /**
  * lrg_sea_water_sound_speed:
  * @salinity: practical salinity
- * @celsius: degrees Celsius
+ * @temperature: kelvin
  * @pressure: pascal above that of the air
  *
  * Chen and Millero (1977), from the same source and with the same limits.
@@ -52,7 +52,7 @@ gdouble lrg_sea_water_density (gdouble salinity,
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_sea_water_sound_speed (gdouble salinity,
-                                   gdouble celsius,
+                                   gdouble temperature,
                                    gdouble pressure);
 
 typedef struct _LrgSeaState LrgSeaState;
@@ -82,9 +82,23 @@ LRG_AVAILABLE_IN_ALL
 GType lrg_sea_state_get_type (void) G_GNUC_CONST;
 #define LRG_TYPE_SEA_STATE (lrg_sea_state_get_type ())
 
+/**
+ * lrg_sea_state_copy:
+ * @self: (nullable): what to copy
+ *
+ * Returns: (transfer full) (nullable): a copy, for lrg_sea_state_free()
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 LrgSeaState * lrg_sea_state_copy (const LrgSeaState *self);
 
+/**
+ * lrg_sea_state_free:
+ * @self: (nullable) (transfer full): an #LrgSeaState
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 void lrg_sea_state_free (LrgSeaState *self);
 
@@ -104,8 +118,8 @@ GType lrg_sea_column_get_type (void) G_GNUC_CONST;
 /**
  * lrg_sea_column_new:
  * @salinity: practical salinity, 35 for an ocean, 0 for a lake
- * @surface: degrees Celsius at the surface
- * @deep: degrees Celsius far down
+ * @surface: kelvin at the surface
+ * @deep: kelvin far down
  * @thermocline: metres in which two thirds of the way from @surface to @deep
  *   are gone; 0 for @deep everywhere
  * @air_pressure: pascal on the surface
@@ -126,9 +140,23 @@ LrgSeaColumn * lrg_sea_column_new (gdouble salinity,
                                    gdouble air_pressure,
                                    gdouble gravity);
 
+/**
+ * lrg_sea_column_ref:
+ * @self: an #LrgSeaColumn
+ *
+ * Returns: (transfer full): @self
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 LrgSeaColumn * lrg_sea_column_ref (LrgSeaColumn *self);
 
+/**
+ * lrg_sea_column_unref:
+ * @self: (transfer full): an #LrgSeaColumn
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 void lrg_sea_column_unref (LrgSeaColumn *self);
 

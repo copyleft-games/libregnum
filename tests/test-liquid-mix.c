@@ -589,6 +589,96 @@ test_gifts (gconstpointer gpu)
 	g_assert_cmpfloat (totals.matter[0], >, 1e-6);
 }
 
+/* Matter given on and on: no more lies in the liquid than can, and light matter
+ * does not take its weight away. */
+static void
+test_packed (gconstpointer gpu)
+{
+	const gfloat middle[3] = { 0.1f, 0.05f, 0.1f };
+	guint        light;
+
+	for (light = 0; light < 2; light++)
+	{
+		g_autoptr(LrgLiquidMatter)    matter = lrg_liquid_matter_new_preset (light ? "dye" : "mud");
+		g_autoptr(LrgLiquidParticles) p = new_box (NULL, 0.2f, 0.2f, 0.2f, 0.02f, gpu);
+		LrgLiquidTotals               totals;
+		const gfloat                 *q;
+		gdouble                       most;
+		gdouble                       sum = 0.0;
+		guint                         n;
+		guint                         i;
+
+		if (light)
+			matter->density = 500.0f;
+		most = matter->density * matter->packing * 0.004;
+		lrg_liquid_particles_add_matter (p, matter);
+		lrg_liquid_particles_add_box (p, 0, (const gfloat[3]) { 0, 0, 0 }, (const gfloat[3]) { 0.2f, 0.1f, 0.2f }, NULL);
+		/* a little in one place, then much everywhere: what has room takes more */
+		lrg_liquid_particles_give_matter (p, middle, 0.04f, 0, 0.1);
+		lrg_liquid_particles_advance (p, 1.0f / 60.0f);
+		lrg_liquid_particles_give_matter (p, middle, 1.0f, 0, 0.9 * most - 0.1);
+		lrg_liquid_particles_advance (p, 1.0f / 60.0f);
+		lrg_liquid_particles_get_totals (p, &totals);
+		g_assert_cmpfloat_with_epsilon (totals.matter[0], 0.9 * most, 0.001 * most);
+		for (i = 0; i < 30; i++)
+		{
+			lrg_liquid_particles_give_matter (p, middle, 1.0f, 0, 0.5 * most);
+			lrg_liquid_particles_advance (p, 1.0f / 60.0f);
+			/* so that the card can tell */
+			lrg_liquid_particles_get_totals (p, &totals);
+		}
+		g_test_message ("%s: %.3f kg of %.3f there is room for", light ? "light" : "mud", totals.matter[0], most);
+		g_assert_cmpfloat (totals.matter[0], <, 1.001 * most);
+		g_assert_cmpfloat (totals.matter[0], >, 0.99 * most);
+		q = lrg_liquid_particles_read_loads (p, &n);
+		g_assert_cmpuint (n, >, 0);
+		for (i = 0; i < n; i += 8)
+			g_assert_cmpfloat (q[i + 4], <, 1.02 * matter->density * matter->packing);
+
+		/* what is above falls, however light it has become */
+		if (light)
+		{
+			g_autoptr(LrgLiquidParticles) up = new_box (NULL, 0.2f, 0.4f, 0.2f, 0.02f, gpu);
+			const gfloat                  high[3] = { 0.1f, 0.3f, 0.1f };
+
+			lrg_liquid_particles_add_matter (up, matter);
+			lrg_liquid_particles_add_ball (up, 0, high, 0.06f, NULL);
+			lrg_liquid_particles_give_matter (up, high, 1.0f, 0, 10.0);
+			/* nine steps, each with the speed at its end */
+			run (up, 0.15, 1.0 / 60.0);
+			q = lrg_liquid_particles_read (up, &n);
+			for (i = 0; i < n; i += 8)
+				sum += q[i + 1] * 8.0 / n;
+			g_test_message ("a ball fell %.4f m, true %.4f", 0.3 - sum, G * 45.0 / 3600.0);
+			g_assert_cmpfloat_with_epsilon (0.3 - sum, G * 45.0 / 3600.0, 0.002);
+		}
+	}
+}
+
+/* The programs as OpenGL ES 3.1 has them, in a process of its own, for Mesa has
+ * to be told before its first context. */
+static void
+test_es (void)
+{
+	if (!g_test_subprocess ())
+	{
+		g_setenv ("MESA_GL_VERSION_OVERRIDE", "3.3", TRUE);
+		g_setenv ("MESA_GLES_VERSION_OVERRIDE", "3.1", TRUE);
+		g_test_trap_subprocess (NULL, 0, G_TEST_SUBPROCESS_INHERIT_STDERR);
+		g_unsetenv ("MESA_GL_VERSION_OVERRIDE");
+		g_unsetenv ("MESA_GLES_VERSION_OVERRIDE");
+		g_test_trap_assert_passed ();
+		return;
+	}
+	if (card == NULL || !lrg_gpu_compute_get_version (card, NULL, NULL))
+	{
+		g_test_skip ("this driver has only desktop OpenGL");
+		return;
+	}
+	test_gifts (GINT_TO_POINTER (1));
+	test_packed (GINT_TO_POINTER (1));
+}
+
 /* Traced: honey is amber, a cloud of ink in water dark, mercury a mirror. */
 static void
 test_traced (void)
@@ -624,6 +714,19 @@ test_traced (void)
 		g_object_set (lrg_path_tracer_get_settings (tracer), "samples", 32, NULL);
 		lrg_path_tracer_set_sky_color (tracer, 1.0f, 1.0f, 1.0f);
 		g_assert_cmpuint (lrg_path_tracer_add_liquid (tracer, p), ==, 1);
+		if (i == 1)
+		{
+			/* another one with a cloud, beside the picture, takes nothing from this */
+			const gfloat                  aside[3] = { 1.0f, 0.0f, 0.0f };
+			const gfloat                  size[3] = { 0.04f, 0.04f, 0.04f };
+			g_autoptr(LrgLiquidParticles) other = lrg_liquid_particles_new (liquid, aside, size, 0.005f, 6000, LRG_AIR_BACKEND_CPU, NULL, NULL);
+			g_autoptr(LrgLiquidMatter)    ink = lrg_liquid_matter_new_preset ("ink");
+
+			lrg_liquid_particles_add_matter (other, ink);
+			lrg_liquid_particles_add_box (other, 0, aside, (const gfloat[3]) { 1.04f, 0.04f, 0.04f }, NULL);
+			run (other, 0.05, 1.0 / 60.0);
+			g_assert_cmpuint (lrg_path_tracer_add_liquid (tracer, other), ==, 1);
+		}
 		lrg_camera3d_set_position_xyz (camera, 0.02f, 0.02f, 0.16f);
 		lrg_camera3d_set_target_xyz (camera, 0.02f, 0.02f, 0.02f);
 		lrg_camera3d_set_fovy (camera, 12.0f);
@@ -671,7 +774,7 @@ main (int   argc,
 {
 	static const struct { const gchar *name; GTestDataFunc func; } both[] = {
 		{ "oil", test_oil }, { "petrol", test_petrol }, { "mercury", test_mercury }, { "alike", test_alike }, { "drop", test_drop }, { "cream", test_cream }, { "blend", test_blend }, { "conduction", test_conduction },
-		{ "cooling", test_cooling }, { "melting", test_melting }, { "settle", test_settle }, { "gifts", test_gifts }
+		{ "cooling", test_cooling }, { "melting", test_melting }, { "settle", test_settle }, { "gifts", test_gifts }, { "packed", test_packed }
 	};
 	guint i;
 
@@ -685,13 +788,14 @@ main (int   argc,
 		g_test_add_data_func (path, NULL, both[i].func);
 	}
 	g_test_add_func ("/liquid/mix/traced", test_traced);
+	g_test_add_func ("/liquid/mix/es", test_es);
 	card = lrg_gpu_compute_new_windowless (NULL);
 	/* software takes minutes for all of them */
 	for (i = 0; card != NULL && i < G_N_ELEMENTS (both); i++)
 	{
 		g_autofree gchar *path = g_strdup_printf ("/liquid/mix/card/%s", both[i].name);
 
-		if (!lrg_gpu_compute_is_software (card) || both[i].func == test_gifts)
+		if (!lrg_gpu_compute_is_software (card) || both[i].func == test_gifts || both[i].func == test_packed)
 			g_test_add_data_func (path, GINT_TO_POINTER (1), both[i].func);
 	}
 	i = (guint) g_test_run ();
