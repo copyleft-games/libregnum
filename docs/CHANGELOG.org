@@ -16,6 +16,12 @@
 
 The annotated git tag is the release. This page is the human notes. =ROADMAP.md= is the same history in milestone order. Nothing here renames or removes a 0.8 symbol.
 
+** 0.37.2
+:PROPERTIES:
+:CUSTOM_ID: changelog-0-37-2
+:END:
+- *Fix: water vanished at a distance* ([[file:modules/voxel/rendering.org][rendering]]). With =lrg_voxel_renderer_set_lod()= a thin top layer of water was dropped or drawn at the wrong height, and lakes had walls of water between chunks. Fluids now keep their surface at every level, see-through blocks go on across chunks, thin layers of ice and grass show, roofs one voxel thick stay, and far chunks are lit like near ones.
+
 ** 0.37.1
 :PROPERTIES:
 :CUSTOM_ID: changelog-0-37-1
