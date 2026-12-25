@@ -439,10 +439,61 @@ lrg_substance_parts_finalize (GObject *object)
 	G_OBJECT_CLASS (lrg_substance_parts_parent_class)->finalize (object);
 }
 
+enum
+{
+	PARTS_PROP_0,
+	PARTS_PROP_TEXT,
+	PARTS_N_PROPS
+};
+
+static GParamSpec *parts_properties[PARTS_N_PROPS];
+
+static void
+lrg_substance_parts_get_property (GObject    *object,
+                                  guint       prop_id,
+                                  GValue     *value,
+                                  GParamSpec *pspec)
+{
+	if (prop_id == PARTS_PROP_TEXT)
+		g_value_take_string (value, lrg_substance_parts_get_text (LRG_SUBSTANCE_PARTS (object)));
+	else
+		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
+}
+
+static void
+lrg_substance_parts_set_property (GObject      *object,
+                                  guint         prop_id,
+                                  const GValue *value,
+                                  GParamSpec   *pspec)
+{
+	g_autoptr(GError) error = NULL;
+
+	if (prop_id != PARTS_PROP_TEXT)
+		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
+	else if (!lrg_substance_parts_set_text (LRG_SUBSTANCE_PARTS (object), g_value_get_string (value), &error))
+		lrg_warning (LRG_LOG_DOMAIN_CORE, "%s", error->message);
+}
+
 static void
 lrg_substance_parts_class_init (LrgSubstancePartsClass *klass)
 {
-	G_OBJECT_CLASS (klass)->finalize = lrg_substance_parts_finalize;
+	GObjectClass *object_class = G_OBJECT_CLASS (klass);
+
+	object_class->finalize = lrg_substance_parts_finalize;
+	object_class->get_property = lrg_substance_parts_get_property;
+	object_class->set_property = lrg_substance_parts_set_property;
+
+	/**
+	 * LrgSubstanceParts:text:
+	 *
+	 * All that is said, as in lrg_substance_parts_set_text().  Not notified when the
+	 * other functions change something.
+	 *
+	 * Since: 0.36
+	 */
+	parts_properties[PARTS_PROP_TEXT] = g_param_spec_string ("text", NULL, "Parts of the material system: weight, decay: 10, heat: off", "",
+	                                                         G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
+	g_object_class_install_properties (object_class, PARTS_N_PROPS, parts_properties);
 }
 
 static void
@@ -1030,8 +1081,13 @@ _lrg_substance_parts_read_project (const gchar *manifest)
 	YamlNode                     *root;
 	YamlNode                     *node = NULL;
 
+	/* a game that was handed out has its project in its pack */
+	if (manifest == NULL)
+		text = _lrg_substance_library_read_packed ("project.ryaml");
+	else
+		g_file_get_contents (manifest, &text, NULL, NULL);
 	/* nearly every project says nothing of materials: then nothing is parsed */
-	if (manifest == NULL || !g_file_get_contents (manifest, &text, NULL, NULL) || strstr (text, "materials") == NULL)
+	if (text == NULL || strstr (text, "materials") == NULL)
 	{
 		g_clear_pointer (&known_text, g_free);
 		_lrg_substance_parts_set_of_file (NULL, NULL);
@@ -1052,7 +1108,7 @@ _lrg_substance_parts_read_project (const gchar *manifest)
 		parts = lrg_substance_parts_new ();
 		if (!lrg_substance_parts_load_yaml (parts, node, &error))
 		{
-			lrg_warning (LRG_LOG_DOMAIN_CORE, "%s: %s; no part is switched by it", manifest, error->message);
+			lrg_warning (LRG_LOG_DOMAIN_CORE, "%s: %s; no part is switched by it", manifest != NULL ? manifest : "project.ryaml of the pack", error->message);
 			g_clear_object (&parts);
 		}
 	}

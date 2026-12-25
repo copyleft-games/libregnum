@@ -9,7 +9,7 @@
 
 #include "config.h"
 
-#include <errno.h>
+#include <math.h>
 #include <string.h>
 #include <yaml-glib.h>
 
@@ -72,6 +72,15 @@ free_pair (gpointer data)
 	g_free (self);
 }
 
+static void
+free_property (gpointer data)
+{
+	SubstancePropertyDoc *self = data;
+
+	lrg_substance_property_free (self->property);
+	g_free (self);
+}
+
 static SubstanceDoc *
 new_doc (const gchar *name,
          const gchar *path)
@@ -83,6 +92,7 @@ new_doc (const gchar *name,
 	self->path = g_strdup (path);
 	self->entries = g_ptr_array_new_with_free_func ((GDestroyNotify) _lrg_substance_entry_free);
 	self->pairs = g_ptr_array_new_with_free_func (free_pair);
+	self->properties = g_ptr_array_new_with_free_func (free_property);
 	return self;
 }
 
@@ -107,6 +117,7 @@ _lrg_substance_doc_unref (SubstanceDoc *self)
 	g_free (self->about);
 	g_ptr_array_unref (self->entries);
 	g_ptr_array_unref (self->pairs);
+	g_ptr_array_unref (self->properties);
 	g_free (self);
 }
 
@@ -259,6 +270,29 @@ read_value (SubstanceEntry  *entry,
 	return *text != '\0';
 }
 
+/* What a curve goes by that only gives points, { 20 C: 5 GPa, 60 C: 1 GPa }, told by
+ * the unit of the first; SUBSTANCE_AXES when it has none. */
+static guint
+axis_of (const gchar *x)
+{
+	static const struct
+	{
+		const gchar *unit;
+		guint        axis;
+	} by[] = { { "K", 0 }, { "Hz", 3 }, { "1/s", 2 } };
+	const gchar *unit = x + strspn (x, "+-.0123456789eE ");
+	guint        i;
+
+	for (i = 0; *unit != '\0' && i < G_N_ELEMENTS (by); i++)
+	{
+		gdouble v;
+
+		if (lrg_substance_parse_number (x, by[i].unit, &v, NULL))
+			return g_str_has_suffix (x, "/s") ? 2 : by[i].axis;
+	}
+	return SUBSTANCE_AXES;
+}
+
 static SubstanceEntry *
 read_entry (const gchar  *name,
             YamlNode     *node,
@@ -289,6 +323,18 @@ read_entry (const gchar  *name,
 		return g_steal_pointer (&entry);
 	}
 	m = yaml_node_get_mapping (node);
+	if (yaml_mapping_get_size (m) > 0 && yaml_mapping_get_key (m, 0) != NULL && (g_ascii_isdigit (*yaml_mapping_get_key (m, 0)) ||
+	                                                                             *yaml_mapping_get_key (m, 0) == '-'))
+	{
+		a = axis_of (yaml_mapping_get_key (m, 0));
+		if (a == SUBSTANCE_AXES)
+		{
+			refuse (error, path, line, "%s: say what the curve goes by: { temperature: { 20 C: ..., 600 C: ... } }, or wetness, rate or frequency", name);
+			return NULL;
+		}
+		entry->points[a] = read_points (node, path, line, name, error);
+		return entry->points[a] != NULL ? g_steal_pointer (&entry) : NULL;
+	}
 	for (i = 0; i < yaml_mapping_get_size (m); i++)
 	{
 		const gchar *key = yaml_mapping_get_key (m, i);
@@ -435,6 +481,100 @@ read_pair (SubstanceDoc  *self,
 	return TRUE;
 }
 
+/* magic: { unit: J/kg, from: 0, to: 1e9, otherwise: 0, meaning: how much is in it } */
+static gboolean
+read_property (SubstanceDoc  *self,
+               const gchar   *key,
+               YamlNode      *node,
+               const gchar   *path,
+               guint          line,
+               GError       **error)
+{
+	static const gchar *const    known = "unit, kind (number, color or text), from, to, usual-from, usual-to, otherwise, rule, always, meaning, group and also";
+	const gchar                 *numbers[5] = { NULL };       /* from, to, usual-from, usual-to, otherwise */
+	static const gchar *const    names[5] = { "from", "to", "usual-from", "usual-to", "otherwise" };
+	SubstancePropertyDoc        *doc;
+	LrgSubstanceProperty        *p;
+	gdouble                     *to[5];
+	YamlMapping                 *m;
+	GError                      *local = NULL;
+	guint                        i;
+	guint                        k;
+
+	if (!_lrg_substance_name_is_good (key))
+		return refuse (error, path, line, "\"%.80s\" is no name of a property: letters, digits and dashes, %u at most", key, SUBSTANCE_MAX_NAME);
+	doc = g_new0 (SubstancePropertyDoc, 1);
+	doc->line = line;
+	doc->property = p = lrg_substance_property_new (key, NULL, NULL);
+	g_ptr_array_add (self->properties, doc);
+	to[0] = &p->minimum;
+	to[1] = &p->maximum;
+	to[2] = &p->usual_minimum;
+	to[3] = &p->usual_maximum;
+	to[4] = &p->fallback;
+	if (node != NULL && yaml_node_get_node_type (node) == YAML_NODE_SCALAR)
+	{
+		/* a unit alone: "magic: J/kg" */
+		if (scalar (node) != NULL)
+			g_set_str (&p->unit, scalar (node));
+		return TRUE;
+	}
+	if (node == NULL || yaml_node_get_node_type (node) != YAML_NODE_MAPPING)
+		return refuse (error, path, line, "%s: a property is written { unit: J/kg, from: 0, to: 1e9, meaning: ... }", key);
+	m = yaml_node_get_mapping (node);
+	for (i = 0; i < yaml_mapping_get_size (m); i++)
+	{
+		const gchar *what = yaml_mapping_get_key (m, i);
+		const gchar *text = scalar (yaml_mapping_get_value (m, i));
+
+		if (what == NULL || text == NULL)
+			return refuse (error, path, line, "%s: %s has no value", key, what != NULL ? what : "something");
+		for (k = 0; k < G_N_ELEMENTS (names); k++)
+			if (strcmp (what, names[k]) == 0)
+				break;
+		if (k < G_N_ELEMENTS (names))
+			numbers[k] = text;
+		else if (strcmp (what, "unit") == 0)
+			g_set_str (&p->unit, text);
+		else if (strcmp (what, "meaning") == 0)
+			g_set_str (&p->meaning, text);
+		else if (strcmp (what, "group") == 0)
+			g_set_str (&p->group, text);
+		else if (strcmp (what, "also") == 0)
+			g_set_str (&p->aliases, text);
+		else if (strcmp (what, "rule") == 0)
+			g_set_str (&p->rule, text + strspn (text, "= "));
+		else if (strcmp (what, "always") == 0)
+			p->worked_out = g_ascii_strcasecmp (text, "true") == 0 || g_ascii_strcasecmp (text, "yes") == 0 || g_ascii_strcasecmp (text, "on") == 0;
+		else if (strcmp (what, "kind") == 0)
+		{
+			if (strcmp (text, "color") == 0 || strcmp (text, "colour") == 0)
+				p->kind = LRG_SUBSTANCE_KIND_COLOR;
+			else if (strcmp (text, "text") == 0)
+				p->kind = LRG_SUBSTANCE_KIND_TEXT;
+			else if (strcmp (text, "number") != 0)
+				return refuse (error, path, line, "%s: kind: \"%.40s\" is none; there are number, color and text", key, text);
+		}
+		else
+			return refuse (error, path, line, "%s: \"%.40s\" is not understood here; there are %s", key, what, known);
+	}
+	for (k = 0; k < G_N_ELEMENTS (names); k++)
+		if (numbers[k] != NULL && !lrg_substance_parse_number (numbers[k], p->unit, to[k], &local))
+		{
+			g_prefix_error (&local, "%s:%u: %s: %s: ", path, line, key, names[k]);
+			g_propagate_error (error, local);
+			return FALSE;
+		}
+	/* what is possible is usual when nobody says more */
+	if (numbers[2] == NULL)
+		p->usual_minimum = p->minimum;
+	if (numbers[3] == NULL)
+		p->usual_maximum = p->maximum;
+	if (isfinite (p->fallback) && (p->fallback < p->minimum || p->fallback > p->maximum))
+		return refuse (error, path, line, "%s: otherwise: %s is not between from and to", key, numbers[4]);
+	return TRUE;
+}
+
 static gboolean
 read_name (YamlNode      *node,
            const gchar   *what,
@@ -466,6 +606,7 @@ _lrg_substance_doc_new_from_data (const gchar  *name,
 	YamlNode               *sources = NULL;
 	YamlMapping            *m;
 	gboolean                of_pairs;
+	gboolean                of_properties;
 	guint                   i;
 
 	if (length > SUBSTANCE_MAX_BYTES)
@@ -481,7 +622,7 @@ _lrg_substance_doc_new_from_data (const gchar  *name,
 	parser = yaml_parser_new ();
 	if (!yaml_parser_load_from_data (parser, data, (gssize) length, &local))
 	{
-		refuse (error, where, 0, "%s", local->message);
+		refuse (error, where, 0, "%s; each line is \"name: value\" and begins at its left edge, but for what belongs to the line above", local->message);
 		return NULL;
 	}
 	root = yaml_parser_get_root (parser);
@@ -494,9 +635,11 @@ _lrg_substance_doc_new_from_data (const gchar  *name,
 	self = new_doc (name, path);
 	self->type = g_strdup (scalar (yaml_mapping_get_member (m, "type")));
 	of_pairs = g_strcmp0 (self->type, "material-pairs") == 0;
-	if (!of_pairs && g_strcmp0 (self->type, "material") != 0 && g_strcmp0 (self->type, "material-class") != 0)
+	of_properties = g_strcmp0 (self->type, "material-properties") == 0;
+	if (!of_pairs && !of_properties && g_strcmp0 (self->type, "material") != 0 && g_strcmp0 (self->type, "material-class") != 0)
 	{
-		refuse (error, where, line_of (data, "type", FALSE), "a material begins with \"type: material\"");
+		refuse (error, where, line_of (data, "type", FALSE), "a material begins with \"type: material\"%s",
+		        self->type == NULL ? ", which is missing" : " (others are material-class, material-pairs and material-properties)");
 		return NULL;
 	}
 	if (yaml_mapping_get_size (m) > (of_pairs ? 16u : 1u) * SUBSTANCE_MAX_LINES)
@@ -516,6 +659,12 @@ _lrg_substance_doc_new_from_data (const gchar  *name,
 		if (strcmp (key, "about") == 0)
 		{
 			g_set_str (&self->about, scalar (node));
+			continue;
+		}
+		if (of_properties)
+		{
+			if (!read_property (self, key, node, where, line, error))
+				return NULL;
 			continue;
 		}
 		if (of_pairs)
@@ -548,7 +697,7 @@ _lrg_substance_doc_new_from_data (const gchar  *name,
 	}
 	if (sources != NULL && !read_sources (self, sources, where, line_of (data, "sources", FALSE), error))
 		return NULL;
-	if (!of_pairs && self->based_on == NULL && self->class_name == NULL && strcmp (self->type, "material") == 0)
+	if (!of_pairs && !of_properties && self->based_on == NULL && self->class_name == NULL && strcmp (self->type, "material") == 0)
 	{
 		refuse (error, where, 0, "what is it like? \"based-on: oak\" or \"class: wood\" is missing");
 		return NULL;
