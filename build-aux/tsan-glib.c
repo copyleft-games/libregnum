@@ -6,10 +6,10 @@
  *
  * Tells ThreadSanitizer what GLib's locks order.  A GLib of a distribution is not
  * instrumented and locks with futexes of its own, so without this every use of a GMutex
- * looks like a race.  To be preloaded:
+ * looks like a race.  To be preloaded (docs/building.org):
  *
  *   gcc -shared -fPIC tsan-glib.c -o tsan-glib.so $(pkg-config --cflags --libs gobject-2.0) -ldl
- *   LD_PRELOAD=./tsan-glib.so a-program-built-with-TSAN=1
+ *   LD_PRELOAD=./tsan-glib.so setarch -R a-program-built-with-TSAN=1
  */
 
 #define _GNU_SOURCE

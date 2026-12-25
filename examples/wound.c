@@ -12,8 +12,10 @@
  *
  *   wound                            what each shot does, as text
  *   wound --film FILE.mp4 --case a   one case as a film (a to e; f1 to f4: four floors;
- *                                    g: a man who sinks down, h: trails, a hand and a body
- *                                    that is dragged, i: the spatter against a wall)
+ *                                    as to es: from near by and shorter; g: a man who
+ *                                    sinks down, h: he goes on and drips, i: the spatter
+ *                                    against a wall, j: a hand on the wound, k: a body
+ *                                    that is dragged)
  *   wound --picture NAME --case a --after "2,60,600" --view "near;far"
  */
 
@@ -43,6 +45,7 @@ static const gchar *license_text =
 #define RATE       (LRG_AIR_PULSE_RATE)
 #define SPEED      (360.0)          /* m/s as it hits, 9 mm Luger */
 #define FULL_SCALE (90.0)           /* dB of a full sample; what is louder bends over */
+#define SLOWED     "250"          /* times, around the hit */
 #define FLIGHT     (5.0f)           /* m from the muzzle */
 
 /* Where it is aimed at: between two bones, and m beside the line between them: to the
@@ -78,7 +81,7 @@ static const Case cases[] = {
 };
 
 /* What a film shows besides the five shots. */
-typedef enum { ACT_NONE, ACT_FALL, ACT_TRAIL, ACT_SPATTER } Act;
+typedef enum { ACT_NONE, ACT_FALL, ACT_TRAIL, ACT_HAND, ACT_DRAG, ACT_SPATTER } Act;
 
 typedef struct
 {
@@ -103,7 +106,12 @@ typedef struct
 	gfloat                  ear[3];
 	Act                     act;
 	gfloat                  walked;     /* m along +x since the hit */
+	gboolean                walks;
 	gboolean                dragged;
+	guint                   n_landed;   /* since he goes */
+	gdouble                 landed;     /* m3 */
+	gdouble                 widest;     /* m: stains of those drops, by lrg_blood_get_stain() */
+	gdouble                 narrowest;
 } Scene;
 
 /* A drop that landed since the last picture. */
@@ -130,6 +138,17 @@ on_landed (LrgWoundLevelComponent *rules,
 	Tick tick = { volume, speed, { (gfloat) x, (gfloat) y, (gfloat) z } };
 
 	g_array_append_val (scene->ticks, tick);
+	if (scene->walks)
+	{
+		gdouble width;
+		gdouble length;
+
+		lrg_blood_get_stain (volume, speed, 0.5 * G_PI, &width, &length);
+		scene->narrowest = scene->n_landed == 0 ? width : MIN (scene->narrowest, width);
+		scene->widest = MAX (scene->widest, width);
+		scene->landed += volume;
+		scene->n_landed++;
+	}
 }
 
 static void
@@ -194,7 +213,7 @@ open_scene (Scene       *scene,
 	lrg_entity3d_add_component (scene->who, LRG_COMPONENT (scene->person));
 	lrg_entity3d_add_component (scene->who, LRG_COMPONENT (scene->wounds));
 	g_signal_connect (scene->wounds, "hit", G_CALLBACK (on_hit), scene);
-	if (scene->act == ACT_FALL || scene->act == ACT_TRAIL)
+	if (scene->act == ACT_FALL || scene->act == ACT_DRAG)
 		g_object_set (scene->wounds, "falls", TRUE, NULL);
 	g_object_set (scene->person, "wait", TRUE, NULL);
 	lrg_world3d_add_entity (scene->world, scene->who);
@@ -252,7 +271,7 @@ advance (Scene   *scene,
 		lrg_substance_parts_set_factor (lrg_substance_parts_ensure (G_OBJECT (scene->world)), "bleeding", times);
 	scene->times = times;
 	lrg_world3d_set_fixed_step (scene->world, (gfloat) seconds);
-	if (scene->hit && scene->act == ACT_TRAIL && !scene->dragged && scene->walked < 2.2f)
+	if (scene->walks)
 		walk_on (scene, seconds);
 	else if (scene->dragged)
 		drag_on (scene, seconds);
@@ -828,7 +847,7 @@ shoot_frame (Film        *film,
 		g_array_set_size (scene->ticks, 0);
 		return;
 	}
-	way = scene->hit ? tell_way (scene) : g_strdup ("9 mm, 8 g, 360 m/s");
+	way = scene->hit ? tell_way (scene) : g_strdup_printf ("9 mm, %.0f m/s", SPEED);
 	blood = how != NULL ? g_strdup (how) : scene->hit ? tell_blood (scene) : g_strdup ("");
 	{
 		g_autoptr(GrlVector3) at = lrg_camera3d_get_position (camera);
@@ -891,7 +910,7 @@ play_fall (Film        *film,
 {
 	static const struct { guint frames; gdouble times; gdouble near_by; const gchar *how; } parts[] = {
 		{ 150, 1.0, 0.0, "Worked out: the blood. Animated: how he gives way at the hit" },
-		{ 300, 12.0, 0.0, "Worked out: the blood, and how he sinks as his strength goes: 2.3 l in 50 s" },
+		{ 300, 12.0, 0.0, "Worked out: the blood, and how he sinks as his strength goes" },
 		{ 240, 12.0, 0.6, "Worked out: that his legs still hold some of his weight on the way down" },
 		{ 330, 60.0, 0.0, "Worked out: where the pool gathers, which is where he lies" },
 		{ 240, 900.0, 0.0, "Worked out: the pool, which dries from its rim, turns brown and cracks" }
@@ -914,71 +933,160 @@ play_fall (Film        *film,
 			advance (&scene, 1.0 / 60.0, parts[i].times);
 			if (film->passed >= film->last)
 				break;
-			shoot_frame (film, &scene, camera, 1.0 / 60.0, parts[i].times, pace, parts[i].how, k == 0);
+			{
+				/* how much and in what time is of this run */
+				LrgBleeding      *bleeding = lrg_wound_component_get_bleeding (scene.wounds);
+				g_autofree gchar *how = g_strdup_printf ("%s.  %.1f of %.1f l lost, strength %.0f %%", parts[i].how, lrg_bleeding_get_loss (bleeding) * lrg_bleeding_get_volume (bleeding) * 1e3,
+				                                         lrg_bleeding_get_volume (bleeding) * 1e3, 100.0 * lrg_bleeding_get_strength (bleeding));
+
+				shoot_frame (film, &scene, camera, 1.0 / 60.0, parts[i].times, pace, how, k == 0);
+			}
 		}
 	close_scene (&scene);
 	return TRUE;
 }
 
-/* He goes on, drips as he goes, holds the wound, and is pulled away. */
+/* Lets blood run on unseen, @seconds of it. */
+static void
+run_ahead (Scene   *scene,
+           gdouble  seconds)
+{
+	const gdouble until = scene->since + seconds;
+
+	while (!scene->hit || scene->since < until)
+		advance (scene, 1.0 / 60.0, scene->hit ? 10.0 : 1.0);
+	g_array_set_size (scene->ticks, 0);
+}
+
+/* A wound of muscle, the sleeve full, and he goes on: single drops, at the speed of life,
+ * or each metre would get the blood of six. */
 static gboolean
 play_trail (Film        *film,
             const Case  *which,
             GError     **error)
 {
-	Scene  scene;
-	guint  k;
+	Scene scene;
+	guint k;
 
 	scene.act = ACT_TRAIL;
 	if (!open_scene (&scene, which, "tile", error))
 		return FALSE;
 	find_aim (&scene);
 	fire (&scene);
-	for (k = 0; k < 1020; k++)
+	run_ahead (&scene, 180.0);
+	scene.walks = TRUE;
+	for (k = 0; k < 480; k++)
 	{
 		g_autoptr(LrgCamera3D) camera = lrg_camera3d_new ();
-		const gchar           *how = "Worked out: the drops that fall while he goes, and the stains they leave";
-		const gdouble          times = k < 330 ? 6.0 : k < 660 ? 3.0 : 2.0;
+		g_autofree gchar      *how = NULL;
 		gfloat                 at[3];
 
+		/* five metres, and then a look at the tiles he came over */
 		if (k == 330)
-			(void) lrg_wound_component_hold (scene.wounds, "hand.R", 0, 14000.0);
-		if (k == 660)
-		{
-			/* he has no strength left, and is pulled away by the wrists */
-			(void) lrg_wound_component_hold (scene.wounds, "hand.R", -1, 0.0);
-			g_object_set (scene.wounds, "falls", FALSE, NULL);
-			g_object_set (scene.person, "strength", 0.0f, NULL);
-			scene.dragged = TRUE;
-		}
-		if (k >= 330 && k < 660)
-			how = "Worked out: a hand on the wound holds the blood back, and takes some with it";
-		else if (k >= 660)
-			how = "Worked out: what a body smears that is pulled over the tiles";
+			scene.walks = FALSE;
 		lrg_entity3d_get_position (scene.who, at);
 		if (k < 330)
 		{
-			/* low and from the side: the floor he has gone over */
 			lrg_camera3d_set_position_xyz (camera, at[0] - 1.1f, 0.85f, scene.aim[2] - 1.9f);
 			lrg_camera3d_set_target_xyz (camera, at[0] - 0.7f, 0.0f, scene.aim[2] - 0.1f);
 		}
-		else if (k < 660)
-		{
-			/* the hand on the wound, from in front and a little above it */
-			lrg_camera3d_set_position_xyz (camera, at[0] + 0.90f, scene.aim[1] + 0.42f, scene.aim[2] - 0.72f);
-			lrg_camera3d_set_target_xyz (camera, at[0] + 0.02f, scene.aim[1] + 0.02f, scene.aim[2] - 0.06f);
-		}
 		else
 		{
-			lrg_camera3d_set_position_xyz (camera, at[0] + 2.1f, 1.15f, scene.aim[2] - 1.8f);
-			lrg_camera3d_set_target_xyz (camera, at[0] + 0.4f, 0.1f, scene.aim[2] - 0.1f);
+			const gfloat x = at[0] - 1.0f - 0.9f * (gfloat) (k - 330) / 60.0f;
+
+			lrg_camera3d_set_position_xyz (camera, x, 0.75f, scene.aim[2] - 0.75f);
+			lrg_camera3d_set_target_xyz (camera, x, 0.0f, scene.aim[2]);
 		}
+		lrg_camera3d_set_fovy (camera, 36.0f);
+		advance (&scene, 1.0 / 60.0, 1.0);
+		if (film->passed >= film->last)
+			break;
+		if (scene.n_landed > 0)
+			how = g_strdup_printf ("Worked out: %u drops of %.0f ul on the way, stains %.0f to %.0f mm wide each; a tile has 200 mm", scene.n_landed,
+			                       1e9 * scene.landed / scene.n_landed, 1e3 * scene.narrowest, 1e3 * scene.widest);
+		else
+			how = g_strdup ("Worked out: the drops that fall while he goes; a tile has 200 mm");
+		shoot_frame (film, &scene, camera, 1.0 / 60.0, 1.0, "real speed", how, k == 0 || k == 330);
+	}
+	close_scene (&scene);
+	return TRUE;
+}
+
+/* A hand goes to the wound, holds it, and leaves a print on the sleeve. */
+static gboolean
+play_hand (Film        *film,
+           const Case  *which,
+           GError     **error)
+{
+	Scene scene;
+	guint k;
+
+	scene.act = ACT_HAND;
+	if (!open_scene (&scene, which, "tile", error))
+		return FALSE;
+	find_aim (&scene);
+	fire (&scene);
+	run_ahead (&scene, 60.0);
+	for (k = 0; k < 540; k++)
+	{
+		g_autoptr(LrgCamera3D) camera = lrg_camera3d_new ();
+		const gdouble          times = k >= 150 && k < 300 ? 6.0 : 1.0;
+		g_autofree gchar      *how = NULL;
+		g_autofree gchar      *pace = times > 1.0 ? g_strdup_printf ("%.0f times as fast", times) : g_strdup ("real speed");
+		LrgBleedingFlow        flow;
+
+		if (k == 60)
+			(void) lrg_wound_component_hold (scene.wounds, "hand.R", 0, 14000.0);
+		if (k == 330)
+			(void) lrg_wound_component_hold (scene.wounds, "hand.R", -1, 0.0);
+		lrg_camera3d_set_position_xyz (camera, scene.aim[0] + 0.95f, scene.aim[1] + 0.12f, scene.aim[2] - 0.55f);
+		lrg_camera3d_set_target_xyz (camera, scene.aim[0], scene.aim[1] - 0.02f, scene.aim[2] + 0.10f);
 		lrg_camera3d_set_fovy (camera, 36.0f);
 		advance (&scene, 1.0 / 60.0, times);
 		if (film->passed >= film->last)
 			break;
-		shoot_frame (film, &scene, camera, 1.0 / 60.0, times, times > 1.0 ? (k < 330 ? "6 times as fast" : k < 660 ? "3 times as fast" : "twice as fast") : "real speed",
-		             how, k == 0 || k == 330 || k == 660);
+		(void) lrg_bleeding_get_flow (lrg_wound_component_get_bleeding (scene.wounds), 0, &flow);
+		how = g_strdup_printf ("Worked out: how a palm holds the blood back (now %.1f ml/min), and the print it leaves", 6e7 * flow.rate);
+		shoot_frame (film, &scene, camera, 1.0 / 60.0, times, pace, how, k == 0);
+	}
+	close_scene (&scene);
+	return TRUE;
+}
+
+/* He has no strength left, and somebody pulls him over the tiles. */
+static gboolean
+play_drag (Film        *film,
+           const Case  *which,
+           GError     **error)
+{
+	Scene scene;
+	guint k;
+
+	scene.act = ACT_DRAG;
+	if (!open_scene (&scene, which, "tile", error))
+		return FALSE;
+	find_aim (&scene);
+	fire (&scene);
+	run_ahead (&scene, 90.0);
+	for (k = 0; k < 420; k++)
+	{
+		g_autoptr(LrgCamera3D) camera = lrg_camera3d_new ();
+		gfloat                 at[3];
+
+		scene.dragged = k >= 60 && k < 330;
+		if (k == 60)
+			g_object_set (scene.wounds, "falls", FALSE, NULL);
+		if (k == 60)
+			g_object_set (scene.person, "strength", 0.0f, NULL);
+		if (!lrg_person_component_get_bone_position (scene.person, "hips", at))
+			lrg_entity3d_get_position (scene.who, at);
+		lrg_camera3d_set_position_xyz (camera, at[0] + 1.9f, 1.55f, at[2] - 1.9f);
+		lrg_camera3d_set_target_xyz (camera, at[0] + 0.5f, 0.0f, at[2]);
+		lrg_camera3d_set_fovy (camera, 40.0f);
+		advance (&scene, 1.0 / 60.0, 1.0);
+		if (film->passed >= film->last)
+			break;
+		shoot_frame (film, &scene, camera, 1.0 / 60.0, 1.0, "real speed", "Worked out: what a body smears that is pulled over the tiles. Put in: that somebody pulls", k == 0);
 	}
 	close_scene (&scene);
 	return TRUE;
@@ -1000,7 +1108,7 @@ play_spatter (Film        *film,
 	for (k = 0; k < 420; k++)
 	{
 		g_autoptr(LrgCamera3D) camera = lrg_camera3d_new ();
-		const gdouble          tick = k < 330 ? 1.0 / 60.0 / 250.0 : 1.0 / 60.0;
+		const gdouble          tick = k < 330 ? 1.0 / 60.0 / g_ascii_strtod (SLOWED, NULL) : 1.0 / 60.0;
 
 		/* the man and the wall behind him: what flies on, and what comes back */
 		lrg_camera3d_set_position_xyz (camera, 0.80f, 1.47f, scene.aim[2] - 1.05f);
@@ -1011,7 +1119,7 @@ play_spatter (Film        *film,
 		advance (&scene, tick, 1.0);
 		if (film->passed >= film->last)
 			break;
-		shoot_frame (film, &scene, camera, tick, 1.0, k < 330 ? "slowed 250 times" : "real speed",
+		shoot_frame (film, &scene, camera, tick, 1.0, k < 330 ? "slowed " SLOWED " times" : "real speed",
 		             "Worked out: the drops that fly, by the numbers of Comiskey, Yarin and Attinger 2017: few, fine, and not far", k == 0);
 	}
 	close_scene (&scene);
@@ -1023,19 +1131,26 @@ play_case (Film        *film,
            const Case  *which,
            const gchar *floor,
            gboolean     short_one,
+           gboolean     near_only,
            GError     **error)
 {
 	/* seconds of film, how fast, where from: 0 far, 1 near, 2 the floor */
-	static const struct { guint frames; gdouble times; guint view; } later[] = {
+	typedef struct { guint frames; gdouble times; guint view; } Part;
+	static const Part later[] = {
 		{ 540, 1.0, 1 }, { 240, 12.0, 1 }, { 240, 12.0, 2 }, { 180, 30.0, 0 }, { 210, 60.0, 1 }, { 210, 60.0, 2 }, { 210, 1200.0, 1 }, { 210, 1200.0, 2 }, { 120, 1200.0, 0 }
 	};
-	static const struct { guint frames; gdouble times; guint view; } brief[] = {
+	static const Part brief[] = {
 		{ 120, 1.0, 1 }, { 300, 25.0, 2 }, { 240, 60.0, 2 }, { 150, 1500.0, 2 }
+	};
+	static const Part close_by[] = {
+		{ 180, 1.0, 1 }, { 240, 30.0, 1 }, { 180, 300.0, 1 }, { 150, 300.0, 0 }
 	};
 	Scene   scene;
 	guint   i;
 	guint   k;
 	gdouble flown = 0.0;
+	const Part *parts = near_only ? close_by : short_one ? brief : later;
+	const guint n_parts = near_only ? G_N_ELEMENTS (close_by) : short_one ? G_N_ELEMENTS (brief) : G_N_ELEMENTS (later);
 
 	scene.act = ACT_NONE;
 	if (!open_scene (&scene, which, floor, error))
@@ -1043,7 +1158,7 @@ play_case (Film        *film,
 	if (!short_one)
 	{
 		/* from some metres, at the speed it has */
-		for (k = 0; k < 270; k++)
+		for (k = 0; k < (near_only ? 0u : 270u); k++)
 		{
 			g_autoptr(LrgCamera3D) camera = NULL;
 
@@ -1056,14 +1171,17 @@ play_case (Film        *film,
 			shoot_frame (film, &scene, camera, 1.0 / 60.0, 1.0, "real speed",
 			             "Animated: how the body gives way. Left out: that anybody falls. Worked out: all else.  Sound: 90 dB is full scale, the shot bends over", k == 0);
 		}
-		close_scene (&scene);
-		if (!open_scene (&scene, which, floor, error))
-			return FALSE;
+		if (!near_only)
+		{
+			close_scene (&scene);
+			if (!open_scene (&scene, which, floor, error))
+				return FALSE;
+		}
 		/* the moment, slowed */
 		find_aim (&scene);
 		for (k = 0; k < 170; k++)
 		{
-			const gdouble          tick = 1.0 / 60.0 / 250.0;
+			const gdouble          tick = 1.0 / 60.0 / g_ascii_strtod (SLOWED, NULL);
 			g_autoptr(LrgCamera3D) camera = look (&scene, 1.0);
 			gfloat                 nose[3];
 			guint                  j;
@@ -1076,7 +1194,7 @@ play_case (Film        *film,
 				          : scene.track.exit[j] + (gfloat) ((flown - scene.track.depth / SPEED) * scene.track.speed_out) * scene.way[j];
 			show_bullet (&scene, flown < 0.0 || (scene.track.speed_out > 0.0 && flown > scene.track.depth / SPEED) ? nose : NULL);
 			advance (&scene, tick, 1.0);
-			shoot_frame (film, &scene, camera, tick, 1.0, "slowed 250 times", NULL, k == 0);
+			shoot_frame (film, &scene, camera, tick, 1.0, "slowed " SLOWED " times", NULL, k == 0);
 		}
 		show_bullet (&scene, NULL);
 	}
@@ -1086,11 +1204,11 @@ play_case (Film        *film,
 		for (k = 0; k < 6; k++)
 			advance (&scene, 1.0 / 60.0, 1.0);
 	}
-	for (i = 0; i < (short_one ? G_N_ELEMENTS (brief) : G_N_ELEMENTS (later)); i++)
+	for (i = 0; i < n_parts; i++)
 	{
-		const guint      frames = short_one ? brief[i].frames : later[i].frames;
-		const gdouble    times = short_one ? brief[i].times : later[i].times;
-		const guint      view = short_one ? brief[i].view : later[i].view;
+		const guint      frames = parts[i].frames;
+		const gdouble    times = parts[i].times;
+		const guint      view = parts[i].view;
 		g_autofree gchar *pace = times > 1.0 ? g_strdup_printf ("%.0f times as fast", times) : g_strdup ("real speed");
 
 		/* where nothing bleeds nothing more happens */
@@ -1100,13 +1218,13 @@ play_case (Film        *film,
 		{
 			g_autoptr(LrgCamera3D) camera = view == 2 ? look_down (&scene) : look (&scene, view == 1 ? 1.0 : 0.0);
 			/* it does not change its speed all at once */
-			const gdouble          before = i > 0 ? (short_one ? brief[i - 1].times : later[i - 1].times) : 1.0;
+			const gdouble          before = i > 0 ? parts[i - 1].times : 1.0;
 			const gdouble          now = before * pow (times / before, smooth ((gdouble) k / 40.0));
 
 			advance (&scene, 1.0 / 60.0, now);
 			if (film->passed >= film->last)
 				break;
-			shoot_frame (film, &scene, camera, 1.0 / 60.0, now, pace, NULL, film->frames == 0 || (k == 0 && (i == 0 || view != (short_one ? brief[i - 1].view : later[i - 1].view))));
+			shoot_frame (film, &scene, camera, 1.0 / 60.0, now, pace, NULL, film->frames == 0 || (k == 0 && (i == 0 || view != parts[i - 1].view)));
 		}
 	}
 	close_scene (&scene);
@@ -1133,7 +1251,11 @@ make_film (const gchar *path,
 	const gboolean     fall = g_str_equal (key, "g");
 	const gboolean     trail = g_str_equal (key, "h");
 	const gboolean     spatter = g_str_equal (key, "i");
-	const Case        *which = find_case (all_floors ? "a" : fall || trail ? "b" : spatter ? "a" : key);
+	const gboolean     hand = g_str_equal (key, "j");
+	const gboolean     drag = g_str_equal (key, "k");
+	const gboolean     near_only = strlen (key) == 2 && key[1] == 's';
+	const gchar        one[2] = { key[0], '\0' };
+	const Case        *which = find_case (fall || drag ? "b" : all_floors || trail || spatter || hand ? "a" : near_only ? one : key);
 	gint               status = 1;
 	Stage              stage;
 	Film               film;
@@ -1156,8 +1278,10 @@ make_film (const gchar *path,
 	film.pipe = popen (command, "w");
 	good = fall ? play_fall (&film, which, &error)
 	       : trail ? play_trail (&film, which, &error)
+	       : hand ? play_hand (&film, which, &error)
+	       : drag ? play_drag (&film, which, &error)
 	       : spatter ? play_spatter (&film, which, &error)
-	       : play_case (&film, which, all_floors ? floors[key[1] - '1'] : "tile", all_floors, &error);
+	       : play_case (&film, which, all_floors ? floors[key[1] - '1'] : "tile", all_floors, near_only, &error);
 	if (!good)
 		g_printerr ("wound: %s\n", error->message);
 	if (film.pipe != NULL)
@@ -1200,7 +1324,7 @@ main (int   argc,
 		{ "from", 0, 0, G_OPTION_ARG_INT, &first, "First picture of a film that is made in parts", "N" },
 		{ "until", 0, 0, G_OPTION_ARG_INT, &last, "And the one after its last", "N" },
 		{ "picture", 'o', 0, G_OPTION_ARG_FILENAME, &picture, "Write pictures", "FILE" },
-		{ "case", 'c', 0, G_OPTION_ARG_STRING, &key, "Which shot: a to e; for a film also f1 to f4 (four floors), g, h, i (default: a)", "KEY" },
+		{ "case", 'c', 0, G_OPTION_ARG_STRING, &key, "Which shot: a to e; for a film also as to es (shorter), f1 to f4 (four floors), g to k (default: a)", "KEY" },
 		{ "floor", 0, 0, G_OPTION_ARG_STRING, &floor, "tile, wood, carpet or soil (default: tile)", "NAME" },
 		{ "view", 0, 0, G_OPTION_ARG_STRING, &view, "near, far, or eye and target as six numbers; more with ; between", "VIEW" },
 		{ "after", 0, 0, G_OPTION_ARG_STRING, &after, "Seconds after the hit, one or more: 2,60,600; below 0: before it", "S" },

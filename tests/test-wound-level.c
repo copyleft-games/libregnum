@@ -313,7 +313,7 @@ test_street (void)
 
 /* People who come and go, change clothes and rules, are saved, loaded and asked, while
  * their cloth is worked on by other threads.  What this holds is told by ThreadSanitizer
- * (make test-threads); without it, that all blood is there. */
+ * (TSAN=1, docs/building.org); without it, that all blood is there. */
 static void
 test_changes (void)
 {

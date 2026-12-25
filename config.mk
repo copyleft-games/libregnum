@@ -120,7 +120,7 @@ UBSAN ?= 0
 SANITIZE ?= 0
 
 # Enable ThreadSanitizer: TSAN=1 implies DEBUG=1 and builds into build/tsan.
-# GLib is not instrumented: preload build-aux/tsan-glib.c (make test-threads).
+# GLib is not instrumented: see docs/building.org.
 TSAN ?= 0
 
 # Build-type subdirectory used by the vendored sub-deps that are built by their
