@@ -71,7 +71,7 @@ on_snapped (LrgStrapComponent *strap,
 	guint i;
 
 	for (i = 0; i < 4; i++)
-		if (hold->straps[i] == strap)
+		if (hold->straps[i] == strap && hold->snapped < 4)
 		{
 			hold->order[hold->snapped] = i;
 			hold->times[hold->snapped++] = lrg_world3d_get_fixed_time (hold->world);
@@ -266,6 +266,40 @@ once (gpointer  component,
       guint    *sum)
 {
 	*sum += 1u;
+}
+
+static void
+mend (LrgFasteningComponent *component,
+      guint                  n,
+      guint                 *left)
+{
+	/* a nail in its pocket for as long as it has some */
+	if (*left > 0)
+	{
+		(*left)--;
+		lrg_fastening_component_repair (component);
+	}
+}
+
+/* Whoever hears that something gives may repair it on the spot. */
+static void
+test_mended (void)
+{
+	g_autoptr(LrgWorld3D)  world = lrg_world3d_new ();
+	LrgEntity3D           *load = add_box (world, "load", 2000.0f, 0.3f, 0.3f, 0.3f, 0.0f, 0.0f, 0.0f);
+	LrgFasteningComponent *nails = lrg_fastening_component_new ("nail");
+	guint                  left = 5;
+	guint                  broken = 0;
+	guint                  i;
+
+	g_object_set (nails, "axis-y", 1.0f, NULL);
+	g_signal_connect (nails, "gave", G_CALLBACK (mend), &left);
+	g_signal_connect (nails, "broken", G_CALLBACK (once), &broken);
+	give (load, nails);
+	for (i = 0; i < 120; i++)
+		lrg_world3d_step (world, STEP);
+	g_assert_cmpuint (left, ==, 0);
+	g_assert_cmpuint (broken, ==, 1);
 }
 
 /* A shelf nailed under a beam, with ever more on it. */
@@ -533,6 +567,7 @@ main (int   argc,
 	g_test_add_func ("/substance/level/crate-goes", test_crate_goes);
 	g_test_add_func ("/substance/level/crate-steps", test_crate_steps);
 	g_test_add_func ("/substance/level/shelf", test_shelf);
+	g_test_add_func ("/substance/level/mended", test_mended);
 	g_test_add_func ("/substance/level/saved", test_saved);
 	g_test_add_func ("/substance/level/rust", test_rust);
 	g_test_add_func ("/substance/level/oven", test_oven);

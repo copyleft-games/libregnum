@@ -487,7 +487,8 @@ lrg_change_component_class_init (LrgChangeComponentClass *klass)
 	/**
 	 * LrgChangeComponent:colors:
 	 *
-	 * Whether it colours the mesh renderer of its entity and makes it glow.
+	 * Whether it colours the mesh renderer of its entity and makes it glow; one that
+	 * has a material of its own keeps the look of that.
 	 *
 	 * Since: 0.36
 	 */

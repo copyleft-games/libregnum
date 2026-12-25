@@ -195,6 +195,7 @@ test_bonds (void)
 		hold = lrg_fastening_get_hold (ice, &what);
 		physics_check ("joints", "ice on something slick at -10 C", "Meuler et al. (2010)", "kPa", 340.0 * (1.0 + cos (118.2 * G_PI / 180.0)), hold->shear / 1e3, 0.01);
 		g_assert_cmpstr (hold->shear_way, ==, "comes off the surface");
+		what.near = concrete;
 	}
 	{
 		g_autoptr(LrgStuff) warm = lrg_stuff_copy (lrg_fastening_get_stuff (ice));

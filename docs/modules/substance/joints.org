@@ -60,7 +60,7 @@ main (void)
 	g_assert_cmpuint (lrg_fastened_load (board, force, none, 1.0), ==, 0);
 	force[2] *= 4.0;
 	g_assert_cmpuint (lrg_fastened_load (board, force, none, 1.0), ==, 4);
-	g_assert_cmpstr (lrg_fastened_get_way (board), ==, "pulls out");
+	g_assert_cmpstr (lrg_fastened_get_way (board), ==, "head pulls through");
 	return 0;
 }
 #+end_src

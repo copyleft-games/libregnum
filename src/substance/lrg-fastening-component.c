@@ -404,8 +404,13 @@ client_post_step (GObject          *client,
 	gone = lrg_fastened_load (self->fastened, force, torque, dt * self->time_scale);
 	if (gone > 0)
 	{
+		g_autoptr(LrgFastened) held = g_object_ref (self->fastened);
+
 		sound_of (self);
 		g_signal_emit (self, signals[SIGNAL_GAVE], 0, gone);
+		/* whoever hears it may have repaired it, or taken it away */
+		if (self->fastened != held || self->joint == NULL)
+			return;
 		if (lrg_fastened_get_left (self->fastened) == 0)
 		{
 			self->off = TRUE;

@@ -81,7 +81,7 @@ Time may be given in any pieces, a sixtieth of a second or a month; it is cut up
 :PROPERTIES:
 :CUSTOM_ID: substance-change3d
 :END:
-=change3d= (=LrgChangeComponent=) has =rule-path=, =shape= (0 plate, 1 layer, 2 bar, 3 ball), =size=, =cells=, =temperature= (0: that of =air-flow3d= where it is), =film= (10 in air, 1000 in oil, 5000 in water), =emissivity=, =vapour=, =mixing=, =press= and =time-scale=. It colours the mesh renderer of its entity and makes it glow, tells =became= when most of it is another material, and is saved.
+=change3d= (=LrgChangeComponent=) has =rule-path=, =shape= (0 plate, 1 layer, 2 bar, 3 ball), =size=, =cells=, =temperature= (0: that of =air-flow3d= where it is), =film= (10 in air, 1000 in oil, 5000 in water), =emissivity=, =vapour=, =mixing=, =press= and =time-scale=. It colours the mesh renderer of its entity and makes it glow (one without a material of its own), tells =became= when most of it is another material, and is saved.
 
 ** Limits
 :PROPERTIES:
