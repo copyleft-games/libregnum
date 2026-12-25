@@ -25,6 +25,7 @@
 #include "lrg-voxel-types.h"
 #include "lrg-voxel-world.h"
 #include "lrg-voxel-mesher.h"
+#include "lrg-voxel-wetness.h"
 #include "lrg-voxel-mesh-data.h"
 #include "lrg-voxel-grid.h"
 
@@ -932,5 +933,66 @@ void
 lrg_voxel_renderer_foreach_mesh (LrgVoxelRenderer         *self,
                                  LrgVoxelRendererMeshFunc  func,
                                  gpointer                  user_data);
+
+/**
+ * lrg_voxel_renderer_set_glow:
+ * @self: an #LrgVoxelRenderer
+ * @glow: how bright blocks that emit light are drawn, 0 (default: like any
+ *   other) .. 64; 2 to 4 suits a picture that goes through #LrgBloom
+ *
+ * Blocks that emit light in their state (lamps that are on, lava, a burning
+ * furnace) shine: @glow times the colour of the bright parts of their
+ * pictures is added to their light, in linear light, so they come out
+ * brighter than white in a float target.  Weaker emitters shine less.
+ *
+ * Needs the texture array (lrg_voxel_renderer_set_texture_array()) and the
+ * light set's shader.  The first value above 0 meshes the world again.
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_renderer_set_glow (LrgVoxelRenderer *self,
+                             gfloat            glow);
+
+/**
+ * lrg_voxel_renderer_get_glow:
+ * @self: an #LrgVoxelRenderer
+ *
+ * Returns: how bright blocks that emit light are drawn, 0 for off
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+gfloat
+lrg_voxel_renderer_get_glow (LrgVoxelRenderer *self);
+
+/**
+ * lrg_voxel_renderer_set_wetness:
+ * @self: an #LrgVoxelRenderer
+ * @wetness: (nullable): the rain on the world's surfaces, or %NULL (default)
+ *
+ * Draws opaque blocks wet, with puddles, as @wetness says.  Needs the
+ * texture array, the light set's shader and a driver with 29 texture units
+ * for a fragment shader; without one of them the world stays dry.
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_renderer_set_wetness (LrgVoxelRenderer *self,
+                                LrgVoxelWetness  *wetness);
+
+/**
+ * lrg_voxel_renderer_get_wetness:
+ * @self: an #LrgVoxelRenderer
+ *
+ * Returns: (transfer none) (nullable): the rain on the world's surfaces
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+LrgVoxelWetness *
+lrg_voxel_renderer_get_wetness (LrgVoxelRenderer *self);
 
 G_END_DECLS

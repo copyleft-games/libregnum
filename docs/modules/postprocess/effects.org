@@ -4,7 +4,7 @@
 :END:
 Every built-in effect is an [[file:post-effect.org][LrgPostEffect]] that runs as a real shader pass in an [[file:post-processor.org][LrgPostProcessor]] chain, compiles its GLSL 330 shader lazily on its first pass (or in a prewarm: they all implement =LrgPrewarmable=), and mixes its result with its input by the base intensity (=lrg_post_effect_set_intensity()=, a stack's =weight=). Every tunable is a GObject property, so a [[file:post-stack.org][.rpost]] stack sets it by name under the effect's type name (the =get_name()= value below). Without a window they are pure CPU objects. Every effect but screen shake and heat haze also runs on an image in memory, with the same arithmetic and no GL context ([[file:cpu.org][cpu.org]]).
 
-Recommended order: =screen-shake=, =heat-haze= (distortions on the scene), =depth-of-field=, =bloom= (needs HDR values), =tonemap=, =blur=, =color-grade=, =colorblind-filter=, =sharpen=, =fxaa=, =palettize=, =film-grain=, =vignette=.
+Recommended order: =screen-shake=, =heat-haze= (distortions on the scene), =depth-of-field=, =auto-exposure=, =bloom= (needs HDR values), =tonemap=, =blur=, =color-grade=, =colorblind-filter=, =sharpen=, =fxaa=, =palettize=, =film-grain=, =vignette=.
 
 | Effect | Type name | Passes | Page |
 |--------+-----------+--------+------|
@@ -18,6 +18,7 @@ Recommended order: =screen-shake=, =heat-haze= (distortions on the scene), =dept
 | =LrgHeatHaze= | =heat-haze= | 1 | [[#lrgheathaze][below]] |
 | =LrgColorblindFilter= | =colorblind-filter= | 1 | [[file:accessibility.org][accessibility.org]] |
 | =LrgSharpen= | =sharpen= | 1 | [[file:sharpen.org][sharpen.org]] |
+| =LrgAutoExposure= | =auto-exposure= | 2 (one of a single pixel) | [[file:auto-exposure.org][auto-exposure.org]] |
 | =LrgPalettize= | =palettize= | 1 | [[file:palettize.org][palettize.org]] |
 | =LrgBlur= | =blur= | 2 | [[file:blur.org][blur.org]] |
 | =LrgDepthOfField= | =depth-of-field= | 6 | [[file:depth-of-field.org][depth-of-field.org]] |

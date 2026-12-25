@@ -220,7 +220,7 @@ lrg_ssao_set_viewport (ssao, 320, 40, 800, 600);
 - *Halos at silhouettes* come from a radius large relative to the object; lower =radius= or enable the blur (which respects depth).
 - *Banding/self-occlusion on curved surfaces:* raise =bias= slightly (0.02 - 0.05 in metre-scale scenes).
 - *Render outside texture modes.* =lrg_ssao_render()= uses its own render targets; calling it inside another =BeginTextureMode()= breaks the outer pass.
-- *No hook unit left.* On a driver with fewer than 28 texture units the environment, baked light and SSAO share 4 units; SSAO takes one. When none is free the hook is simply off.
+- *No hook unit left.* On a driver with fewer than 29 texture units the environment, baked light and SSAO share 4 units; SSAO takes one. When none is free the hook is simply off.
 
 ** Using it from the editor
 :PROPERTIES:

@@ -81,6 +81,9 @@ LrgPostQuality lrg_post_processor_get_quality     (LrgPostProcessor *self);
 void           lrg_post_processor_set_quality     (LrgPostProcessor *self, LrgPostQuality quality);
 gboolean       lrg_post_processor_get_auto_resize (LrgPostProcessor *self);
 void           lrg_post_processor_set_auto_resize (LrgPostProcessor *self, gboolean auto_resize);
+guint          lrg_post_processor_get_samples     (LrgPostProcessor *self);          /* 0.36 */
+void           lrg_post_processor_set_samples     (LrgPostProcessor *self, guint samples);
+guint          lrg_post_processor_get_active_samples (LrgPostProcessor *self);
 void           lrg_post_processor_release         (LrgPostProcessor *self);
 #+end_src
 
@@ -91,6 +94,7 @@ void           lrg_post_processor_release         (LrgPostProcessor *self);
 | =hdr= | gboolean | TRUE | Request RGBA16F targets; =is_hdr_active()= says whether the live targets are float (FALSE before the first capture or on fallback) |
 | =quality= | =LrgPostQuality= | high | Handed to every effect (=LrgPostEffect:quality-tier=) now and when added |
 | =auto-resize= | gboolean | FALSE | Each capture takes the bound target's size |
+| =samples= | guint | 0 | Samples a pixel the scene is captured with, 0 .. 16 (0.36). A window's own multisampling does not reach a target. Resolved at =end_capture()=; brought down to what the driver has; one when an effect reads the depth, which does not resolve |
 | =effect-count= | guint (read) | 0 | Number of effects |
 
 =LrgPostQuality= (=lrg_post_quality_get_type()=): =LRG_POST_QUALITY_LOW=, =_MEDIUM=, =_HIGH=, =_ULTRA=. What a tier changes is up to each effect; see [[file:effects.org][the effects]] (bloom: levels and starting resolution).

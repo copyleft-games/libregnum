@@ -67,6 +67,7 @@ struct _LrgVoxelMesher
 	gboolean               ao;
 	gboolean               smooth_light;
 	gboolean               face_shading;
+	gboolean               glow;     /* 0.36 */
 	gfloat                 ao_strength;
 	gfloat                 min_light;
 };
@@ -289,6 +290,23 @@ lrg_voxel_mesher_get_min_light (LrgVoxelMesher *self)
 	return self->min_light;
 }
 
+void
+lrg_voxel_mesher_set_glow (LrgVoxelMesher *self,
+                           gboolean        glow)
+{
+	g_return_if_fail (LRG_IS_VOXEL_MESHER (self));
+
+	self->glow = glow ? TRUE : FALSE;
+}
+
+gboolean
+lrg_voxel_mesher_get_glow (LrgVoxelMesher *self)
+{
+	g_return_val_if_fail (LRG_IS_VOXEL_MESHER (self), FALSE);
+
+	return self->glow;
+}
+
 /* ==========================================================================
  * Helpers
  * ========================================================================== */
@@ -325,6 +343,24 @@ visual_at (const Ctx *c,
            gsize      i)
 {
 	return (c->visual != NULL) ? c->visual[i] : c->ids[i];
+}
+
+/* glow_at:
+ * What is added to the layer of the vertices of padded cell @i (0.36): how
+ * strongly its block shines in its state, in three steps, above any layer
+ * there can be.  0 without the glow switch, so the meshes stay as they are. */
+static inline gfloat
+glow_at (const Ctx *c,
+         gsize      i)
+{
+	guint16 state;
+	guint   e;
+
+	if (!c->array || !c->self->glow)
+		return 0.0f;
+	state = (c->states != NULL) ? c->states[i] : 0;
+	e = lrg_voxel_block_entry_emission (block_of (c, c->ids[i]), state);
+	return (gfloat) ((e + 4) / 5) * LRG_VOXEL_GLOW_LAYER;
 }
 
 /* occluder:
@@ -546,7 +582,8 @@ emit_quad (const Ctx                *c,
            guint                     ao,
            guint32                   light,
            gboolean                  textured,
-           guint                     tile)
+           guint                     tile,
+           gfloat                    glow)
 {
 	static const gint cu_of[4] = { 0, 1, 1, 0 };
 	static const gint cv_of[4] = { 0, 0, 1, 1 };
@@ -623,7 +660,7 @@ emit_quad (const Ctx                *c,
 				layer = (gfloat) tile;
 			}
 			a[j] = lrg_voxel_mesh_data_add_vertex_layered (out, pos[0], pos[1], pos[2],
-			                                               n[0], n[1], n[2], tu, tv, layer,
+			                                               n[0], n[1], n[2], tu, tv, layer + glow,
 			                                               rgb[0], rgb[1], rgb[2], e->color[3]);
 			continue;
 		}
@@ -752,7 +789,8 @@ mesh_blocky (const Ctx        *c,
 						mask[iu + su * iv] = (((guint64) 1) << 63) | (guint64) a |
 						                     ((guint64) ao << 16) | ((guint64) light << 24) |
 						                     ((guint64) (textured ? 1 : 0) << 56) |
-						                     ((guint64) (fc & 3u) << 57);
+						                     ((guint64) (fc & 3u) << 57) |
+						                     ((guint64) (glow_at (c, pidx3 (c, p)) / LRG_VOXEL_GLOW_LAYER) << 59);
 						any = TRUE;
 					}
 				if (!any)
@@ -809,7 +847,8 @@ mesh_blocky (const Ctx        *c,
 							emit_quad (c, out, e, d, s, k, iu, iv, w, h,
 							           (guint) ((key >> 16) & 0xff),
 							           (guint32) ((key >> 24) & 0xffffffffu), textured,
-							           e->tiles[tf]);
+							           e->tiles[tf],
+							           (gfloat) ((key >> 59) & 3u) * LRG_VOXEL_GLOW_LAYER);
 						for (y = 0; y < h; y++)
 							for (x = 0; x < w; x++)
 								mask[iu + x + su * (iv + y)] = 0;
@@ -856,7 +895,8 @@ emit_cross (const Ctx                *c,
             gint                      x,
             gint                      y,
             gint                      z,
-            guint8                    light)
+            guint8                    light,
+            gfloat                    glow)
 {
 	/* per plane: the horizontal start and end corner (x, z) in the cell */
 	static const gfloat ends[2][4] = {
@@ -916,7 +956,7 @@ emit_cross (const Ctx                *c,
 					tu = textured ? fu : 0.5f;
 					tv = textured ? 1.0f - fv : 0.5f;
 					a[j] = lrg_voxel_mesh_data_add_vertex_layered (out, px, py, pz, n[0], n[1], n[2],
-					                                               tu, tv, layer,
+					                                               tu, tv, layer + glow,
 					                                               rgb[0], rgb[1], rgb[2], e->color[3]);
 					continue;
 				}
@@ -976,7 +1016,7 @@ mesh_cross (const Ctx        *c,
 				out = (e->mode == LRG_VOXEL_RENDER_TRANSPARENT || e->mode == LRG_VOXEL_RENDER_LIQUID)
 				      ? transparent : opaque;
 				if (out != NULL)
-					emit_cross (c, out, e, x, y, z, light_at (c, i3));
+					emit_cross (c, out, e, x, y, z, light_at (c, i3), glow_at (c, i3));
 			}
 }
 
@@ -1038,7 +1078,8 @@ emit_box (const Ctx                *c,
           gint                      x,
           gint                      y,
           gint                      z,
-          guint8                    light)
+          guint8                    light,
+          gfloat                    glow)
 {
 	static const gint cu_of[4] = { 0, 1, 1, 0 };
 	static const gint cv_of[4] = { 0, 0, 1, 1 };
@@ -1136,7 +1177,7 @@ emit_box (const Ctx                *c,
 				tu = textured ? fx : 0.5f;
 				tv = textured ? 1.0f - fy : 0.5f;
 				a[j] = lrg_voxel_mesh_data_add_vertex_layered (out, p[0], p[1], p[2], n[0], n[1], n[2],
-				                                               tu, tv, layer,
+				                                               tu, tv, layer + glow,
 				                                               rgb[0], rgb[1], rgb[2], look->color[3]);
 				continue;
 			}
@@ -1220,12 +1261,12 @@ mesh_boxes (const Ctx        *c,
 					}
 					n = lrg_voxel_block_entry_connected_boxes (c->blocks, c->n_blocks, e, near, joined);
 					for (b = 0; b < n; b++)
-						emit_box (c, out, look, &joined[b], 0, x, y, z, light_at (c, i3));
+						emit_box (c, out, look, &joined[b], 0, x, y, z, light_at (c, i3), glow_at (c, i3));
 					continue;
 				}
 				facing = (c->facing != NULL) ? c->facing[i3] : 0;
 				for (b = 0; b < e->n_boxes; b++)
-					emit_box (c, out, look, &e->boxes[b], facing, x, y, z, light_at (c, i3));
+					emit_box (c, out, look, &e->boxes[b], facing, x, y, z, light_at (c, i3), glow_at (c, i3));
 			}
 }
 
@@ -1314,7 +1355,8 @@ emit_fluid_quad (const Ctx                *c,
                  const gfloat             *want,
                  gfloat                    bright,
                  guint16                   tile,
-                 gfloat                    scroll)
+                 gfloat                    scroll,
+                 gfloat                    glow)
 {
 	gboolean textured = c->atlas && tile != LRG_VOXEL_BLOCK_NO_TILE;
 	gfloat   e1[3];
@@ -1363,12 +1405,12 @@ emit_fluid_quad (const Ctx                *c,
 			tv = textured ? 1.0f - uv[q][1] : 0.5f;
 			if (textured && scroll != 0.0f)
 				a[j] = lrg_voxel_mesh_data_add_vertex_scrolled (out, p[q][0], p[q][1], p[q][2],
-				                                                n[0], n[1], n[2], tu, tv, (gfloat) tile, scroll,
+				                                                n[0], n[1], n[2], tu, tv, (gfloat) tile + glow, scroll,
 				                                                rgb[0], rgb[1], rgb[2], e->color[3]);
 			else
 				a[j] = lrg_voxel_mesh_data_add_vertex_layered (out, p[q][0], p[q][1], p[q][2],
 				                                               n[0], n[1], n[2], tu, tv,
-				                                               textured ? (gfloat) tile : c->white_layer,
+				                                               (textured ? (gfloat) tile : c->white_layer) + glow,
 				                                               rgb[0], rgb[1], rgb[2], e->color[3]);
 			continue;
 		}
@@ -1514,6 +1556,7 @@ mesh_fluid (const Ctx        *c,
 				LrgVoxelMeshData *out;
 				gfloat   h[2][2];
 				gfloat   bright;
+				gfloat   glow;
 				gfloat   fx = (gfloat) x;
 				gfloat   fy = (gfloat) y;
 				gfloat   fz = (gfloat) z;
@@ -1532,6 +1575,8 @@ mesh_fluid (const Ctx        *c,
 				h[0][1] = fluid_corner (c, x, y, z, 0, 1, fluid);
 				h[1][1] = fluid_corner (c, x, y, z, 1, 1, fluid);
 				bright = light_factor (c, light_at (c, i3));
+				/* (water in the cell of a lamp does not shine) */
+				glow = (c->ids[i3] == fluid) ? glow_at (c, i3) : 0.0f;
 				/* 0.28: splashes and running surfaces for #LrgVoxelFluidFx */
 				fluid_emitters (c, out, e, x, y, z, fluid,
 				                c->fluid_ids[pidx (c, x, y + 1, z)] != fluid,
@@ -1575,13 +1620,13 @@ mesh_fluid (const Ctx        *c,
 					top_scroll = (flow == LRG_VOXEL_FLUID_FLOW_NONE) ? FLUID_SCROLL_STILL
 					             : MAX (fluid_scroll (e->fluid_params.current), FLUID_SCROLL_STILL);
 					emit_fluid_quad (c, out, e, p, uv, up, bright * face_shade (c, 1, 1),
-					                 e->tiles[LRG_VOXEL_FACE_POS_Y], top_scroll);
+					                 e->tiles[LRG_VOXEL_FACE_POS_Y], top_scroll, glow);
 					/* its underside, seen by a swimmer */
 					if (out == transparent)
 					{
 						memcpy (back, p, sizeof (back));
 						emit_fluid_quad (c, out, e, back, uv, down, bright * face_shade (c, 1, -1),
-						                 e->tiles[LRG_VOXEL_FACE_POS_Y], top_scroll);
+						                 e->tiles[LRG_VOXEL_FACE_POS_Y], top_scroll, glow);
 					}
 				}
 
@@ -1595,7 +1640,7 @@ mesh_fluid (const Ctx        *c,
 					gfloat uv[4][2] = { { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 } };
 
 					emit_fluid_quad (c, out, e, p, uv, down, bright * face_shade (c, 1, -1),
-					                 e->tiles[LRG_VOXEL_FACE_NEG_Y], 0.0f);
+					                 e->tiles[LRG_VOXEL_FACE_NEG_Y], 0.0f, glow);
 				}
 
 				/* sides, from the floor up to the corner heights */
@@ -1651,7 +1696,7 @@ mesh_fluid (const Ctx        *c,
 					 * image, so down is a negative scroll), twice the current */
 					emit_fluid_quad (c, out, e, p, uv, want,
 					                 bright * face_shade (c, (dir[side][0] != 0) ? 0 : 2, 1),
-					                 e->tiles[faces[side]], falling ? -fluid_scroll (2.0 * e->fluid_params.current) : 0.0f);
+					                 e->tiles[faces[side]], falling ? -fluid_scroll (2.0 * e->fluid_params.current) : 0.0f, glow);
 				}
 			}
 }
@@ -2021,7 +2066,7 @@ any_fluid (LrgVoxelMesher *self)
  * cell's state has a variant, and (0.20) each cell's facing in
  * @out_facing, or %NULL when every cell faces 0, and (0.26) the states
  * themselves in @out_states when the registry has fluids (their amounts
- * shape the surfaces), else %NULL. The common case (no variants, no
+ * shape the surfaces) or its lamps are to glow, else %NULL. The common case (no variants, no
  * facing blocks, no fluids) copies no states at all. */
 static guint16 *
 visual_ids (LrgVoxelMesher *self,
@@ -2043,6 +2088,7 @@ visual_ids (LrgVoxelMesher *self,
 	gboolean            variants;
 	gboolean            facings;
 	gboolean            fluids;
+	gboolean            glows;
 	gsize               i;
 
 	*out_facing = NULL;
@@ -2050,12 +2096,14 @@ visual_ids (LrgVoxelMesher *self,
 	variants = lrg_voxel_block_registry_get_variant_count (self->registry) > 0;
 	facings = any_facing (self);
 	fluids = any_fluid (self);
-	if (!variants && !facings && !fluids)
+	/* 0.36: whether a lamp shines is in its state */
+	glows = self->glow && self->texture_array;
+	if (!variants && !facings && !fluids && !glows)
 		return NULL;
 	states = g_new (guint16, n);
 	if (!lrg_voxel_world_copy_states (world, x0, y0, z0, px, py, pz, states))
 		return NULL;
-	if (fluids)
+	if (fluids || glows)
 		*out_states = g_memdup2 (states, sizeof (guint16) * n);
 	if (!variants && !facings)
 		return NULL;
