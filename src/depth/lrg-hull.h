@@ -115,9 +115,23 @@ LRG_AVAILABLE_IN_ALL
 GType lrg_hull_event_get_type (void) G_GNUC_CONST;
 #define LRG_TYPE_HULL_EVENT (lrg_hull_event_get_type ())
 
+/**
+ * lrg_hull_event_copy:
+ * @self: (nullable): what to copy
+ *
+ * Returns: (transfer full) (nullable): a copy, for lrg_hull_event_free()
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 LrgHullEvent * lrg_hull_event_copy (const LrgHullEvent *self);
 
+/**
+ * lrg_hull_event_free:
+ * @self: (nullable) (transfer full): an #LrgHullEvent
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 void lrg_hull_event_free (LrgHullEvent *self);
 
@@ -153,9 +167,23 @@ LRG_AVAILABLE_IN_ALL
 GType lrg_hull_room_state_get_type (void) G_GNUC_CONST;
 #define LRG_TYPE_HULL_ROOM_STATE (lrg_hull_room_state_get_type ())
 
+/**
+ * lrg_hull_room_state_copy:
+ * @self: (nullable): what to copy
+ *
+ * Returns: (transfer full) (nullable): a copy, for lrg_hull_room_state_free()
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 LrgHullRoomState * lrg_hull_room_state_copy (const LrgHullRoomState *self);
 
+/**
+ * lrg_hull_room_state_free:
+ * @self: (nullable) (transfer full): an #LrgHullRoomState
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 void lrg_hull_room_state_free (LrgHullRoomState *self);
 
@@ -212,9 +240,23 @@ LRG_AVAILABLE_IN_ALL
 GType lrg_hull_part_state_get_type (void) G_GNUC_CONST;
 #define LRG_TYPE_HULL_PART_STATE (lrg_hull_part_state_get_type ())
 
+/**
+ * lrg_hull_part_state_copy:
+ * @self: (nullable): what to copy
+ *
+ * Returns: (transfer full) (nullable): a copy, for lrg_hull_part_state_free()
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 LrgHullPartState * lrg_hull_part_state_copy (const LrgHullPartState *self);
 
+/**
+ * lrg_hull_part_state_free:
+ * @self: (nullable) (transfer full): an #LrgHullPartState
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 void lrg_hull_part_state_free (LrgHullPartState *self);
 
@@ -265,9 +307,23 @@ LRG_AVAILABLE_IN_ALL
 GType lrg_hull_jet_get_type (void) G_GNUC_CONST;
 #define LRG_TYPE_HULL_JET (lrg_hull_jet_get_type ())
 
+/**
+ * lrg_hull_jet_copy:
+ * @self: (nullable): what to copy
+ *
+ * Returns: (transfer full) (nullable): a copy, for lrg_hull_jet_free()
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 LrgHullJet * lrg_hull_jet_copy (const LrgHullJet *self);
 
+/**
+ * lrg_hull_jet_free:
+ * @self: (nullable) (transfer full): an #LrgHullJet
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 void lrg_hull_jet_free (LrgHullJet *self);
 

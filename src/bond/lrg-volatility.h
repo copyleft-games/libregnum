@@ -80,9 +80,23 @@ GType lrg_volatility_get_type (void) G_GNUC_CONST;
 LRG_AVAILABLE_IN_ALL
 LrgVolatility * lrg_volatility_new_preset (const gchar *name);
 
+/**
+ * lrg_volatility_copy:
+ * @self: (nullable): what to copy
+ *
+ * Returns: (transfer full) (nullable): a copy, for lrg_volatility_free()
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 LrgVolatility * lrg_volatility_copy (const LrgVolatility *self);
 
+/**
+ * lrg_volatility_free:
+ * @self: (nullable) (transfer full): an #LrgVolatility
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 void lrg_volatility_free (LrgVolatility *self);
 

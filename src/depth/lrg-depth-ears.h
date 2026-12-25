@@ -44,9 +44,23 @@ LRG_AVAILABLE_IN_ALL
 GType lrg_depth_ears_get_type (void) G_GNUC_CONST;
 #define LRG_TYPE_DEPTH_EARS (lrg_depth_ears_get_type ())
 
+/**
+ * lrg_depth_ears_copy:
+ * @self: (nullable): what to copy
+ *
+ * Returns: (transfer full) (nullable): a copy, for lrg_depth_ears_free()
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 LrgDepthEars * lrg_depth_ears_copy (const LrgDepthEars *self);
 
+/**
+ * lrg_depth_ears_free:
+ * @self: (nullable) (transfer full): an #LrgDepthEars
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 void lrg_depth_ears_free (LrgDepthEars *self);
 

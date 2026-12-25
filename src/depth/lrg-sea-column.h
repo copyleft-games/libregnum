@@ -82,9 +82,23 @@ LRG_AVAILABLE_IN_ALL
 GType lrg_sea_state_get_type (void) G_GNUC_CONST;
 #define LRG_TYPE_SEA_STATE (lrg_sea_state_get_type ())
 
+/**
+ * lrg_sea_state_copy:
+ * @self: (nullable): what to copy
+ *
+ * Returns: (transfer full) (nullable): a copy, for lrg_sea_state_free()
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 LrgSeaState * lrg_sea_state_copy (const LrgSeaState *self);
 
+/**
+ * lrg_sea_state_free:
+ * @self: (nullable) (transfer full): an #LrgSeaState
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 void lrg_sea_state_free (LrgSeaState *self);
 
@@ -126,9 +140,23 @@ LrgSeaColumn * lrg_sea_column_new (gdouble salinity,
                                    gdouble air_pressure,
                                    gdouble gravity);
 
+/**
+ * lrg_sea_column_ref:
+ * @self: an #LrgSeaColumn
+ *
+ * Returns: (transfer full): @self
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 LrgSeaColumn * lrg_sea_column_ref (LrgSeaColumn *self);
 
+/**
+ * lrg_sea_column_unref:
+ * @self: (transfer full): an #LrgSeaColumn
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 void lrg_sea_column_unref (LrgSeaColumn *self);
 

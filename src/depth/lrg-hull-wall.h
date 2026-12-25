@@ -65,9 +65,23 @@ LRG_AVAILABLE_IN_ALL
 GType lrg_hull_material_get_type (void) G_GNUC_CONST;
 #define LRG_TYPE_HULL_MATERIAL (lrg_hull_material_get_type ())
 
+/**
+ * lrg_hull_material_copy:
+ * @self: (nullable): what to copy
+ *
+ * Returns: (transfer full) (nullable): a copy, for lrg_hull_material_free()
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 LrgHullMaterial * lrg_hull_material_copy (const LrgHullMaterial *self);
 
+/**
+ * lrg_hull_material_free:
+ * @self: (nullable) (transfer full): an #LrgHullMaterial
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 void lrg_hull_material_free (LrgHullMaterial *self);
 
@@ -164,9 +178,23 @@ LRG_AVAILABLE_IN_ALL
 GType lrg_hull_wall_get_type (void) G_GNUC_CONST;
 #define LRG_TYPE_HULL_WALL (lrg_hull_wall_get_type ())
 
+/**
+ * lrg_hull_wall_copy:
+ * @self: (nullable): what to copy
+ *
+ * Returns: (transfer full) (nullable): a copy, for lrg_hull_wall_free()
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 LrgHullWall * lrg_hull_wall_copy (const LrgHullWall *self);
 
+/**
+ * lrg_hull_wall_free:
+ * @self: (nullable) (transfer full): an #LrgHullWall
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 void lrg_hull_wall_free (LrgHullWall *self);
 
@@ -223,9 +251,23 @@ LRG_AVAILABLE_IN_ALL
 GType lrg_hull_strength_get_type (void) G_GNUC_CONST;
 #define LRG_TYPE_HULL_STRENGTH (lrg_hull_strength_get_type ())
 
+/**
+ * lrg_hull_strength_copy:
+ * @self: (nullable): what to copy
+ *
+ * Returns: (transfer full) (nullable): a copy, for lrg_hull_strength_free()
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 LrgHullStrength * lrg_hull_strength_copy (const LrgHullStrength *self);
 
+/**
+ * lrg_hull_strength_free:
+ * @self: (nullable) (transfer full): an #LrgHullStrength
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 void lrg_hull_strength_free (LrgHullStrength *self);
 
