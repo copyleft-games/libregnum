@@ -64,8 +64,10 @@ bearing_of (const LrgStuff *stuff,
 {
 	const gdouble d = diameter * 1e3;
 	const gdouble density = make_within (lrg_stuff_ask_or (stuff, "density", 400.0), 1.0, 2000.0);
-	/* wet, hot or rotten wood gives way as it does when it is pressed */
-	const gdouble weaker = is_fibrous (stuff) ? _lrg_stuff_get_change (stuff, "compressive-strength") * (1.0 - lrg_stuff_get_rot (stuff)) : 1.0;
+	/* wet and hot wood gives way under a nail by the root of what it does when it is
+	 * pressed: that is set so that nails in wet wood bear a quarter less than in dry, as the
+	 * Wood Handbook (2010) has it on page 8-8; the American code (NDS) says 0.7 */
+	const gdouble weaker = is_fibrous (stuff) ? sqrt (_lrg_stuff_get_change (stuff, "compressive-strength")) * (1.0 - lrg_stuff_get_rot (stuff)) : 1.0;
 	gdouble       holds;
 
 	if (is_fibrous (stuff))

@@ -13,7 +13,7 @@
 #include <string.h>
 
 #include "lrg-fastened.h"
-#include "lrg-make-private.h"
+#include "lrg-make-level-private.h"
 
 #define TEST_TIME 300.0            /* s of the tests strengths come from */
 #define ROUNDS    80u
@@ -653,6 +653,18 @@ lrg_fastened_slide (LrgFastened   *self,
 	if (out_held != NULL)
 		*out_held = MAX (held, 0.0);
 	return gone;
+}
+
+void
+_lrg_fastened_get_stiffness (LrgFastened *self,
+                             gdouble     *out_pull,
+                             gdouble     *out_shear)
+{
+	const LrgFasteningHold *hold = get_hold (self, self->held_angle, self->held_pressure);
+	const guint             left = lrg_fastened_get_left (self);
+
+	*out_pull = hold->pull_stiffness * left;
+	*out_shear = hold->shear_stiffness * left;
 }
 
 gdouble

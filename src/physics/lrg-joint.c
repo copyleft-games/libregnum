@@ -3773,3 +3773,38 @@ _lrg_joint_set_frame_a (LrgJoint     *self,
 	q_copy (self->c_to_b1, rotation);
 	q_normalize (self->c_to_b1, self->c_to_b1);
 }
+
+gfloat
+_lrg_joint_get_yielding (LrgJoint     *self,
+                         const gfloat *way)
+{
+	gfloat inverse[9];
+	gfloat v[3];
+
+	g_return_val_if_fail (LRG_IS_JOINT (self) && way != NULL, 0.0f);
+	if (translation_fully_constrained (self))
+	{
+		if (!self->point_part.active || !m3_invert (inverse, self->point_part.eff_mass))
+			return 0.0f;
+		m3_mul_v (v, inverse, way);
+		return MAX (v3_dot (v, way), 0.0f);
+	}
+	{
+		/* one that has play: by the axis it goes along most */
+		gfloat best = 0.0f;
+		gfloat found = 0.0f;
+		guint  i;
+
+		for (i = 0; i < 3; i++)
+		{
+			const gfloat along = fabsf (v3_dot (way, self->translation_axis[i]));
+
+			if (along > best && self->translation_part[i].eff_mass > 0.0f)
+			{
+				best = along;
+				found = 1.0f / self->translation_part[i].eff_mass;
+			}
+		}
+		return found;
+	}
+}

@@ -24,6 +24,10 @@ G_GNUC_INTERNAL void     _lrg_joint_set_most     (LrgJoint *self,
                                                   gfloat    pry);
 /* Whether it had to give since it was last asked. */
 G_GNUC_INTERNAL gboolean _lrg_joint_take_yielded (LrgJoint *self);
+/* m/s its two ends part with for each N s along @way, a unit vector of the world, by
+ * the last step; 0: they do not move. */
+G_GNUC_INTERNAL gfloat   _lrg_joint_get_yielding (LrgJoint     *self,
+                                                  const gfloat *way);
 /* Puts its frame on body A elsewhere, without beginning anew. */
 G_GNUC_INTERNAL void     _lrg_joint_set_frame_a  (LrgJoint     *self,
                                                   const gfloat *position,

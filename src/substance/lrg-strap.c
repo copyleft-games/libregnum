@@ -695,7 +695,17 @@ lrg_strap_set_bends (LrgStrap      *self,
 		self->cut_there = 0;
 	}
 	else if (n_points > 0 && memcmp (self->bends, points, 3u * n_points * sizeof (gdouble)) != 0)
+	{
 		self->still = 0;
+		for (i = 0; i < n_points; i++)
+		{
+			const gdouble d[3] = { points[3u * i] - self->bends[i][0], points[3u * i + 1u] - self->bends[i][1], points[3u * i + 2u] - self->bends[i][2] };
+
+			/* it has jumped to another edge */
+			if (make_length (d) > 0.5 * self->length / self->n)
+				self->laid = FALSE;
+		}
+	}
 	self->n_bends = n_points;
 	if (n_points > 0)
 		memcpy (self->bends, points, 3u * n_points * sizeof (gdouble));
@@ -827,6 +837,24 @@ lrg_strap_find_way (const gdouble *from,
 		n++;
 	}
 	g_free (points);
+	/* where it hardly turns it does not bend; which of such places there are is chance */
+	for (i = 0; i < n;)
+	{
+		const gdouble *a = i > 0 ? hull[i - 1u] : NULL;
+		const gdouble  x0 = a != NULL ? a[0] : 0.0;
+		const gdouble  y0 = a != NULL ? a[1] : 0.0;
+		const gdouble  x2 = i + 1u < n ? hull[i + 1u][0] : span;
+		const gdouble  y2 = i + 1u < n ? hull[i + 1u][1] : 0.0;
+		const gdouble  turns = atan2 (hull[i][1] - y0, hull[i][0] - x0) - atan2 (y2 - hull[i][1], x2 - hull[i][0]);
+
+		if (fabs (remainder (turns, 2.0 * G_PI)) > 0.02)
+		{
+			i++;
+			continue;
+		}
+		memmove (hull[i], hull[i + 1u < G_N_ELEMENTS (hull) ? i + 1u : i], (n - 1u - i) * sizeof hull[0]);
+		n--;
+	}
 	/* something round has more corners than there is room for: every other one goes */
 	while (n > MIN (max_bends, BENDS))
 	{
@@ -848,8 +876,10 @@ lrg_strap_get_way (LrgStrap *self)
 }
 
 /* An edge it lies on saws at it while it slides there: Archard's law, with the
- * pressure T / (w r) of a band round an edge.  The constant is a guess of the size
- * usual where something hard rubs on a plastic. */
+ * pressure T / (w r) of a band round an edge, up to where the threads are squeezed flat.
+ * A sharp edge cuts, a hundredth of what it goes over; a round one only polishes, a few
+ * millionths.  Those are usual sizes for something hard on a plastic; that it falls with
+ * the square of the radius, from half a millimetre on, is a guess. */
 static void
 saw (LrgStrap *self,
      guint     bend,
@@ -858,13 +888,14 @@ saw (LrgStrap *self,
 {
 	const gdouble hard = make_within (lrg_stuff_ask_or (self->stuff, "hardness", 1e8), 1e5, 1e12);
 	const gdouble harder = self->edge_hardness / (self->edge_hardness + hard);
-	const gdouble pressure = tension / (MAX (self->width, 1e-6) * self->edge_radius);
+	const gdouble pressed = MIN (tension / (MAX (self->width, 1e-6) * self->edge_radius * hard), 1.0);
+	const gdouble cuts = 0.01 * pow (0.0005 / (0.0005 + self->edge_radius), 2.0);
 	const gdouble place = (gdouble) self->pins[bend] / self->n;
 	guint         through;
 
 	if (self->snapped || !(slides > 0.0) || self->edge_hardness <= 0.0)
 		return;
-	self->sawn[bend] += 0.02 * self->pace[2] * harder * pressure / hard * slides / MAX (self->thickness, 1e-6);
+	self->sawn[bend] += cuts * self->pace[2] * harder * pressed * slides / MAX (self->thickness, 1e-6);
 	through = (guint) MIN (self->sawn[bend] * STRANDS, STRANDS);
 	/* it is as weak as where it is sawn deepest: others beside that count nothing */
 	if (through <= self->cut_there)
@@ -1266,7 +1297,7 @@ lrg_strap_step (LrgStrap *self,
 		guint         i;
 
 		self->tension = lrg_strap_get_pull (self, way_along (self), NULL);
-		for (i = 0; i < self->n_bends && self->still > 0; i++)
+		for (i = 0; i < self->n_bends && before > 0.0; i++)
 			saw (self, i, self->tension, fabs (self->tension - before) * self->length * MIN (self->pins[i], self->n - self->pins[i]) / (self->n * self->section));
 		snaps = tear_strands (self, self->tension, 1.0 + self->decade * log10 (TEST_TIME / 0.01));
 		self->snapped = snaps;

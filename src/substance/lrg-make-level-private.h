@@ -13,6 +13,7 @@
 #include "../ecs/lrg-component.h"
 #include "../replay/lrg-state-buffer.h"
 #include "../world3d/lrg-world3d.h"
+#include "lrg-fastened.h"
 #include "lrg-make-private.h"
 
 G_BEGIN_DECLS
@@ -53,6 +54,13 @@ G_GNUC_INTERNAL const gchar * _lrg_make_save_id  (LrgComponent  *component,
                                                   gchar        **kept);
 G_GNUC_INTERNAL gchar *          _lrg_make_to_text   (LrgStateBuffer *buffer);
 G_GNUC_INTERNAL LrgStateBuffer * _lrg_make_from_text (const gchar    *text);
+
+/* ==== lrg-fastened.c ==== */
+
+/* N/m of all that is left of it */
+G_GNUC_INTERNAL void _lrg_fastened_get_stiffness (LrgFastened *self,
+                                                  gdouble     *out_pull,
+                                                  gdouble     *out_shear);
 
 /* ==== lrg-make-parts.c ==== */
 

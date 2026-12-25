@@ -559,22 +559,58 @@ find_bends (LrgStrapComponent *self,
 	LrgPhysicsSettings  settings;
 	gdouble             corners[3u * 66u];
 	gdouble             over[3];
+	gdouble             frame[3][3];
+	gdouble             dot = 0.0;
+	gdouble             size;
+	gfloat              turned[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
 	guint               n = 0;
 	guint               i;
 	guint               k;
 
 	if (shape == NULL || !lrg_physics_shape_is_convex (shape))
 		return 0;
+	lrg_dynamics_world_get_settings (self->bodies.physics, &settings);
+	for (k = 0; k < 3; k++)
+	{
+		frame[0][k] = ends[1][k] - ends[0][k];
+		over[k] = -settings.gravity[k];
+	}
+	if (make_length (over) <= 0.0)
+		over[1] = 1.0;
+	/* what it is wound round is seen from the way it goes: along, over and across.  A
+	 * drum that turns looks the same then. */
+	for (k = 0; k < 3; k++)
+		dot += frame[0][k] * over[k];
+	size = MAX (make_length (frame[0]), 1e-9);
+	for (k = 0; k < 3; k++)
+	{
+		frame[0][k] /= size;
+		frame[1][k] = over[k] - dot / size * frame[0][k];
+	}
+	size = make_length (frame[1]);
+	if (size < 1e-6)
+		return 0;
+	for (k = 0; k < 3; k++)
+		frame[1][k] /= size;
+	for (k = 0; k < 3; k++)
+		frame[2][k] = frame[0][(k + 1u) % 3u] * frame[1][(k + 2u) % 3u] - frame[0][(k + 2u) % 3u] * frame[1][(k + 1u) % 3u];
+	lrg_dynamics_world_get_orientation (self->bodies.physics, self->over_body, turned, NULL);
+	for (k = 0; k < 3; k++)
+		turned[k] = -turned[k];
 	/* what is farthest out in many directions: all corners of a box, enough of others */
 	for (i = 0; i < 66u; i++)
 	{
-		const gfloat high = i < 64u ? 1.0f - (2.0f * (i / 8u) + 1.0f) / 8.0f : (i == 64u ? 1.0f : -1.0f);
-		const gfloat wide = sqrtf (MAX (1.0f - high * high, 0.0f));
-		const gfloat turn = 2.0f * (gfloat) G_PI * ((i % 8u) + 0.5f) / 8.0f;
-		const gfloat way[3] = { wide * cosf (turn), high, wide * sinf (turn) };
-		gfloat       at[3];
-		guint        j;
+		const gdouble high = i < 64u ? 1.0 - (2.0 * (i / 8u) + 1.0) / 8.0 : (i == 64u ? 1.0 : -1.0);
+		const gdouble wide = sqrt (MAX (1.0 - high * high, 0.0));
+		const gdouble turn = 2.0 * G_PI * (i % 8u) / 8.0;
+		gfloat        world[3];
+		gfloat        way[3];
+		gfloat        at[3];
+		guint         j;
 
+		for (k = 0; k < 3; k++)
+			world[k] = (gfloat) (wide * cos (turn) * frame[0][k] + high * frame[1][k] + wide * sin (turn) * frame[2][k]);
+		lrg_math3d_quat_rotate_vector (turned, world, way);
 		if (!lrg_physics_shape_support (shape, way, at))
 			return 0;
 		_lrg_make_body_point (&self->bodies, self->over_body, at, corners + 3u * n);
@@ -583,11 +619,6 @@ find_bends (LrgStrapComponent *self,
 				break;
 		n += j == n;
 	}
-	lrg_dynamics_world_get_settings (self->bodies.physics, &settings);
-	for (k = 0; k < 3; k++)
-		over[k] = -settings.gravity[k];
-	if (make_length (over) <= 0.0)
-		over[1] = 1.0;
 	return lrg_strap_find_way (ends[0], ends[1], corners, n, over, out, LRG_STRAP_MOST_BENDS);
 }
 

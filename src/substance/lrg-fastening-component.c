@@ -62,6 +62,9 @@ struct _LrgFasteningComponent
 	gdouble      crept;             /* m of slip of @fastened that are in @slid */
 	gdouble      way[3];            /* N it was loaded with last, in the space of @fastened */
 	gfloat       play;              /* m the joint has been given */
+	gdouble      parting[3];        /* m/s the far part went away with before this step */
+	gfloat       held[2][3];        /* N on the far part in the last step but one, and the last */
+	gboolean     gave_way;          /* in the last step */
 	MakeSwitch   power;
 	gdouble      quiet;             /* s since it was asked for its sound or state */
 	gboolean     failed;            /* it cannot be made: said once */
@@ -69,6 +72,8 @@ struct _LrgFasteningComponent
 	gchar       *past;              /* saved, waits for the joint to be made */
 	gchar       *save_id;
 };
+
+static const gdouble no_turn[3] = { 0.0, 0.0, 0.0 };
 
 static void lrg_fastening_component_saveable_init (LrgSaveableInterface *iface);
 
@@ -142,7 +147,12 @@ read_past (LrgFasteningComponent *self)
 	if (lrg_fastened_load_state (self->fastened, buffer, &error))
 	{
 		for (k = 0; k < 3; k++)
-			self->slid[k] = CLAMP (lrg_state_buffer_read_float (buffer), -10.0f, 10.0f);
+		{
+			/* read once: CLAMP is a macro */
+			const gfloat slid = lrg_state_buffer_read_float (buffer);
+
+			self->slid[k] = isfinite (slid) ? CLAMP (slid, -10.0f, 10.0f) : 0.0f;
+		}
 		self->crept = lrg_fastened_get_slip (self->fastened);
 		self->off = lrg_fastened_get_left (self->fastened) == 0;
 		drop_joint (self);
@@ -277,6 +287,9 @@ make_joint (LrgFasteningComponent  *self,
 	self->joined[0] = self->bodies.near;
 	self->joined[1] = self->bodies.far;
 	self->play = 0.0f;
+	self->gave_way = FALSE;
+	memset (self->parting, 0, sizeof self->parting);
+	memset (self->held, 0, sizeof self->held);
 	return TRUE;
 }
 
@@ -344,6 +357,131 @@ find_offset (LrgFasteningComponent *self,
 	if (out_turned[3] < 0.0f)
 		for (k = 0; k < 4; k++)
 			out_turned[k] = -out_turned[k];
+}
+
+/* How fast the far part goes away from the near one, in the world. */
+static void
+find_parting (LrgFasteningComponent *self,
+              gdouble               *out)
+{
+	gfloat at[3];
+	gfloat turn[4];
+	guint  side;
+	guint  k;
+
+	out[0] = out[1] = out[2] = 0.0;
+	for (side = 0; side < 2; side++)
+	{
+		gdouble place[3];
+		gfloat  middle[3];
+		gfloat  v[3];
+		gfloat  w[3];
+		gfloat  arm[3];
+
+		if (self->joined[side] == LRG_DYNAMICS_WORLD_BODY)
+			continue;
+		if (side == 0)
+			lrg_joint_get_frame_a (self->joint, at, turn);
+		else
+			lrg_joint_get_frame_b (self->joint, at, turn);
+		_lrg_make_body_point (&self->bodies, self->joined[side], at, place);
+		if (!lrg_dynamics_world_get_position (self->bodies.physics, self->joined[side], middle, NULL) ||
+		    !lrg_dynamics_world_get_linear_velocity (self->bodies.physics, self->joined[side], v, NULL) ||
+		    !lrg_dynamics_world_get_angular_velocity (self->bodies.physics, self->joined[side], w, NULL))
+			continue;
+		for (k = 0; k < 3; k++)
+			arm[k] = (gfloat) place[k] - middle[k];
+		for (k = 0; k < 3; k++)
+			out[k] += (side == 0 ? -1.0 : 1.0) * ((gdouble) v[k] + w[(k + 1u) % 3u] * arm[(k + 2u) % 3u] - w[(k + 2u) % 3u] * arm[(k + 1u) % 3u]);
+	}
+}
+
+/* A blow that is over within the step: it parts the two with @speed along @way, a unit
+ * vector in the world, and the joint, which bore @bears N that way before, has stopped that at once.  In truth it gives while
+ * it does.  A spring of its stiffness would push back with speed x root (k m); if that is
+ * more than it holds, what is left of the energy goes into bending nails.  @turn turns
+ * the world into the space of the joint.  Returns how many let go. */
+static guint
+take_blow (LrgFasteningComponent *self,
+           const gdouble         *way,
+           gdouble                speed,
+           gdouble                bears,
+           const gfloat          *turn,
+           gfloat                *out_moved)
+{
+	const gfloat towards[3] = { (gfloat) way[0], (gfloat) way[1], (gfloat) way[2] };
+	const gdouble light = _lrg_joint_get_yielding (self->joint, towards);
+	gfloat       local[3];
+	gdouble      by[3];
+	gdouble      along[3];
+	gdouble      most[2];
+	gdouble      stiff[2];
+	gdouble      holds;
+	gdouble      spring;
+	gdouble      energy;
+	gdouble      gives;
+	gdouble      before;
+	gdouble      left;
+	gdouble      held;
+	guint        gone;
+	guint        k;
+
+	memset (out_moved, 0, 3u * sizeof (gfloat));
+	if (light <= 0.0 || speed <= 0.0)
+		return 0;
+	lrg_math3d_quat_rotate_vector (turn, towards, local);
+	for (k = 0; k < 3; k++)
+		along[(k + 2u) % 3u] = local[k];
+	lrg_fastened_get_limits (self->fastened, along, &most[0], &most[1], NULL, NULL);
+	_lrg_fastened_get_stiffness (self->fastened, &stiff[0], &stiff[1]);
+	along[2] = MAX (along[2], 0.0);         /* pressed together it holds whatever comes */
+	{
+		const gdouble across = hypot (along[0], along[1]);
+		const gdouble used = hypot (along[2] / MAX (most[0], 1e-9), across / MAX (most[1], 1e-9));
+
+		if (used <= 0.0)
+			return 0;
+		/* less what it bore already */
+		holds = MAX (1.0 / used - bears, 0.05 / used);
+		spring = MAX (across * across * stiff[1] + along[2] * along[2] * stiff[0], 1e-3);
+	}
+	if (speed * sqrt (spring / light) <= holds)
+		return 0;
+	energy = 0.5 * speed * speed / light;
+	gives = energy / holds - 0.5 * holds / spring;
+	if (gives <= 0.0)
+		return 0;
+	for (k = 0; k < 3; k++)
+		by[k] = along[k] * gives;
+	before = lrg_fastened_get_work (self->fastened);
+	gone = lrg_fastened_slide (self->fastened, by, no_turn, &held);
+	left = 1.0 - (lrg_fastened_get_work (self->fastened) - before) / energy;
+	if (lrg_fastened_get_left (self->fastened) == 0)
+	{
+		/* torn off: it goes on with what the joint did not take */
+		const gdouble push = speed / light * sqrt (CLAMP (left, 0.0, 1.0));
+		gdouble       place[3];
+		gfloat        at[3];
+		gfloat        anchor[3];
+		gfloat        frame[4];
+		gfloat        impulse[2][3];
+
+		lrg_joint_get_frame_b (self->joint, at, frame);
+		_lrg_make_body_point (&self->bodies, self->joined[1], at, place);
+		for (k = 0; k < 3; k++)
+		{
+			anchor[k] = (gfloat) place[k];
+			impulse[1][k] = (gfloat) (push * way[k]);
+			impulse[0][k] = -impulse[1][k];
+		}
+		for (k = 0; k < 2; k++)
+			if (self->joined[k] != LRG_DYNAMICS_WORLD_BODY)
+				lrg_dynamics_world_apply_impulse (self->bodies.physics, self->joined[k], impulse[k], anchor, NULL);
+		return gone;
+	}
+	for (k = 0; k < 3; k++)
+		out_moved[k] = (gfloat) by[(k + 2u) % 3u];
+	return gone;
 }
 
 /* How much the joint may hold with in the coming step. */
@@ -425,7 +563,10 @@ client_pre_step (GObject          *client,
 		self->failed = TRUE;
 	}
 	if (self->joint != NULL)
+	{
 		set_limits (self);
+		find_parting (self, self->parting);
+	}
 }
 
 static void
@@ -519,29 +660,51 @@ client_post_step (GObject          *client,
 		gdouble by[3];
 		gdouble around[3];
 		gdouble held;
+		gdouble last = 0.0;
+		gfloat  extra[3] = { 0.0f, 0.0f, 0.0f };
 
 		find_offset (self, moved, turned, anchor);
+		{
+			/* It went on with the speed it had at first and ended with less; bodies are put
+			 * where they would be with the last.  Nails feel the way between. */
+			gdouble now[3];
+			gfloat  slower[3];
+			gfloat  more[3];
+
+			find_parting (self, now);
+			last = make_length (now);
+			for (k = 0; k < 3; k++)
+				slower[k] = (gfloat) (0.5 * dt * (self->parting[k] - now[k]));
+			lrg_math3d_quat_rotate_vector (turn, slower, more);
+			if (more[0] * moved[0] + more[1] * moved[1] + more[2] * moved[2] >= 0.0f)
+				for (k = 0; k < 3; k++)
+					extra[k] = more[k];
+		}
 		/* in a hole that is too large it goes to and fro for nothing */
 		for (k = 1; k < 3; k++)
 			moved[k] = moved[k] > self->play ? moved[k] - self->play : moved[k] < -self->play ? moved[k] + self->play : 0.0f;
 		for (k = 0; k < 3; k++)
 		{
-			by[(k + 2u) % 3u] = moved[k];
+			by[(k + 2u) % 3u] = (gdouble) moved[k] + extra[k];
 			around[(k + 2u) % 3u] = 2.0 * turned[k];
 		}
 		gone = lrg_fastened_slide (self->fastened, by, around, &held);
 		if (lrg_fastened_get_left (self->fastened) == 0 && held < 1.0)
 		{
 			/* It was torn off before the step was over; what it held with after that is
-			 * given back. */
+			 * given back.  @held is a share of the way: slowing down evenly from @first
+			 * to @last it took this share of the time. */
+			const gdouble first = make_length (self->parting);
+			const gdouble slows = first - last;
+			const gdouble time = slows > 1e-6 * first && first > 0.0 ? (first - sqrt (MAX (first * first - (first * first - last * last) * held, 0.0))) / slows : held;
 			gfloat back[2][3];
 			gfloat spin[2][3];
 
 			for (k = 0; k < 3; k++)
 			{
-				back[0][k] = raw[0][k] * dt * (gfloat) (1.0 - held);
+				back[0][k] = raw[0][k] * dt * (gfloat) (1.0 - time);
 				back[1][k] = -back[0][k];
-				spin[0][k] = raw[1][k] * dt * (gfloat) (1.0 - held);
+				spin[0][k] = raw[1][k] * dt * (gfloat) (1.0 - time);
 				spin[1][k] = -spin[0][k];
 			}
 			for (k = 0; k < 2; k++)
@@ -554,9 +717,58 @@ client_post_step (GObject          *client,
 		else
 			shift_joint (self, moved, turned);
 		self->crept = lrg_fastened_get_slip (self->fastened);
+		self->gave_way = TRUE;
 	}
 	else
-		gone = lrg_fastened_load (self->fastened, force, torque, dt * self->time_scale * lrg_substance_part_get_setting (G_OBJECT (lrg_component_get_entity (LRG_COMPONENT (self))), "joints", "ageing"));
+	{
+		gfloat  moved[3];
+		gdouble way[3];
+		gdouble speed;
+		gdouble spike;
+		guint   torn;
+		gboolean struck;
+
+		/* what it was struck with before the step ... */
+		speed = make_length (self->parting);
+		for (k = 0; k < 3; k++)
+			way[k] = speed > 0.0 ? self->parting[k] / speed : 0.0;
+		if (self->play > 0.0f)
+			speed = 0.0;            /* it may still have some way to go */
+		struck = speed > 0.01;
+		torn = struck ? take_blow (self, way, speed, MAX (-(way[0] * self->held[1][0] + way[1] * self->held[1][1] + way[2] * self->held[1][2]), 0.0), turn, moved) : 0;
+		/* ... or within the last one: a force that was there for that step alone */
+		if (!struck && !self->gave_way)
+		{
+			const gdouble f[3] = { -self->held[1][0], -self->held[1][1], -self->held[1][2] };
+			const gdouble size1 = make_length (f);
+			gdouble       beside[2] = { 0.0, 0.0 };
+
+			for (k = 0; k < 3; k++)
+			{
+				way[k] = size1 > 0.0 ? f[k] / size1 : 0.0;
+				beside[0] -= way[k] * self->held[0][k];
+				beside[1] -= way[k] * raw[0][k];
+			}
+			spike = size1 - MAX (MAX (beside[0], beside[1]), 0.0);
+			if (spike > 0.0)
+			{
+				const gfloat towards[3] = { (gfloat) way[0], (gfloat) way[1], (gfloat) way[2] };
+
+				torn = take_blow (self, way, spike * dt * _lrg_joint_get_yielding (self->joint, towards), MAX (MAX (beside[0], beside[1]), 0.0), turn, moved);
+				struck = TRUE;
+			}
+		}
+		if (struck && lrg_fastened_get_left (self->fastened) > 0 && (moved[0] != 0.0f || moved[1] != 0.0f || moved[2] != 0.0f))
+		{
+			shift_joint (self, moved, NULL);
+			self->crept = lrg_fastened_get_slip (self->fastened);
+		}
+		/* one that was seen coming is not to be found again as a force that is gone */
+		self->gave_way = struck;
+		gone = torn + (lrg_fastened_get_left (self->fastened) == 0 ? 0 : lrg_fastened_load (self->fastened, force, torque, dt * self->time_scale * lrg_substance_part_get_setting (G_OBJECT (lrg_component_get_entity (LRG_COMPONENT (self))), "joints", "ageing")));
+	}
+	memcpy (self->held[0], self->held[1], sizeof self->held[0]);
+	memcpy (self->held[1], raw[0], sizeof self->held[1]);
 	if (gone > 0)
 	{
 		g_autoptr(LrgFastened) held = g_object_ref (self->fastened);

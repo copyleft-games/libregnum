@@ -164,12 +164,649 @@ test_file (void)
 	g_rmdir (folder);
 }
 
+/* ==== what builders know ==== */
+
+static LrgFastened *
+nailed (const gchar *law,
+        const gchar *wood,
+        guint        columns,
+        guint        rows,
+        gdouble      spacing)
+{
+	g_autoptr(LrgFastening) fastening = lrg_fastening_new (law);
+	g_autoptr(LrgStuff)     stuff = lrg_stuff_find (wood);
+	LrgFastened            *joint = lrg_fastened_new (fastening, stuff, 0.028, stuff, 0.06);
+
+	lrg_fastened_set_layout (joint, columns, rows, spacing * columns, spacing * rows);
+	return joint;
+}
+
+static const gdouble none[3] = { 0.0, 0.0, 0.0 };
+
+/* A row of nails along the grain, too near to each other or to the end: Eurocode 5. */
+static void
+test_row (void)
+{
+	g_autoptr(LrgFastening) nail = lrg_fastening_new ("nail");
+	g_autoptr(LrgStuff)     pine = lrg_stuff_find ("pine");
+	const gdouble           d = 0.0031;
+	gdouble                 far;
+	gdouble                 near;
+
+	{
+		g_autoptr(LrgFastened) wide = nailed ("nail", "pine", 5, 1, 14.0 * d);
+		g_autoptr(LrgFastened) tight = nailed ("nail", "pine", 5, 1, 10.0 * d);
+
+		far = lrg_fastened_get_strength (wide, FALSE);
+		near = lrg_fastened_get_strength (tight, FALSE);
+	}
+	physics_check ("joints", "five nails in a row at 10 d by five at 14 d", "Eurocode 5, table 8.1: 5^0.85 / 5", "", pow (5.0, 0.85) / 5.0, near / far, 1e-6);
+	{
+		/* 5 mm from the edge it is pulled towards: 7 d are asked for; it splits */
+		g_autoptr(LrgFastened) edge = NULL;
+		const gdouble          across[3] = { 0.0, 0.5 * far, 0.0 };
+
+		lrg_fastening_set_number (nail, "edge-distance", 0.005);
+		lrg_fastening_set_number (nail, "depth", 0.1);
+		edge = lrg_fastened_new (nail, pine, 0.028, pine, 0.06);
+		lrg_fastened_set_layout (edge, 5, 1, 5.0 * 14.0 * d, 0.02);
+		g_assert_cmpuint (lrg_fastened_load (edge, across, none, 0.1), ==, 5);
+		g_assert_cmpstr (lrg_fastened_get_way (edge), ==, "splits along the grain");
+	}
+	{
+		/* Eurocode 5, 8.4: a beam 45 mm thick and 200 deep, bolted 50 mm from its edge */
+		g_autoptr(LrgFastening)     bolt = lrg_fastening_new ("bolt");
+		g_autoptr(LrgFasteningHold) hold = NULL;
+		LrgFasteningCase            what = { 0 };
+
+		lrg_fastening_set_number (bolt, "diameter", 0.02);
+		lrg_fastening_set_number (bolt, "edge-distance", 0.08);
+		lrg_fastening_set_number (bolt, "depth", 0.2);
+		what.near = what.far = pine;
+		what.near_thickness = what.far_thickness = 0.045;
+		what.near_angle = what.far_angle = what.line_angle = 0.5 * G_PI;
+		what.columns = what.rows = 1;
+		what.axis_angle = 0.5 * G_PI;
+		hold = lrg_fastening_get_hold (bolt, &what);
+		physics_check ("joints", "a beam of 45 x 200 mm splits at a bolt 80 mm from its edge", "Eurocode 5, 8.4: 14 b root (h' / (1 - h'/h))", "kN",
+		               14.0 * 45.0 * sqrt (80.0 / (1.0 - 80.0 / 200.0)) / 1e3, hold->shear / 1e3, 1e-6);
+		g_assert_cmpstr (hold->shear_way, ==, "splits along the grain");
+	}
+}
+
+/* Wet, rotten, warm. */
+static void
+test_weather (void)
+{
+	g_autoptr(LrgFastened) glue = nailed ("glue", "oak", 2, 2, 0.05);
+	g_autoptr(LrgFastened) nails = nailed ("nail", "pine", 2, 2, 0.05);
+	g_autoptr(LrgFastened) screws = nailed ("screw", "pine", 2, 2, 0.05);
+	g_autoptr(LrgFastened) seam = nailed ("seam", "canvas", 4, 1, 0.05);
+	g_autoptr(LrgFastened) ice = nailed ("ice", "canvas", 4, 1, 0.05);
+	const gdouble          dry = lrg_fastened_get_strength (glue, FALSE);
+	const gdouble          pull = lrg_fastened_get_strength (nails, TRUE);
+	const gdouble          shear = lrg_fastened_get_strength (nails, FALSE);
+	const gdouble          screwed = lrg_fastened_get_strength (screws, TRUE);
+	const gdouble          sewn = lrg_fastened_get_strength (seam, TRUE);
+
+	/* white glue: 10 MPa dry, 2 after four days in water (EN 204, D3) */
+	lrg_fastened_set_state (glue, 293.15, 0.0, 0.0, 0.0, 0.0);
+	lrg_fastened_set_state (glue, 293.15, 0.16, 0.0, 0.0, 0.0);
+	physics_check ("joints", "white glue in wet oak by that in dry", "EN 204, class D3: 2 by 10 MPa", "", 0.2, lrg_fastened_get_strength (glue, FALSE) / dry, 0.03);
+	lrg_fastened_set_state (glue, 293.15, 0.0, 0.0, 0.0, 0.0);
+	g_assert_cmpfloat_with_epsilon (lrg_fastened_get_strength (glue, FALSE), dry, 1e-6 * dry);
+	/* nails in wood that is wet bear about a quarter less sideways, and are pulled out as
+	 * hard; when it has dried they come out with a quarter of that */
+	lrg_fastened_set_state (nails, 293.15, 0.0, 0.0, 0.0, 0.0);
+	lrg_fastened_set_state (nails, 293.15, 0.16, 0.0, 0.0, 0.0);
+	physics_check ("joints", "nails sideways in wet pine by those in dry", "Wood Handbook (2010), page 8-8: a quarter less; the law is set by it", "", 0.75, lrg_fastened_get_strength (nails, FALSE) / shear, 0.08);
+	g_assert_cmpfloat_with_epsilon (lrg_fastened_get_strength (nails, TRUE), pull, 1e-6 * pull);
+	lrg_fastened_set_state (nails, 293.15, 0.0, 0.0, 0.0, 0.0);
+	physics_check ("joints", "nails pulled out of pine that was wet and has dried", "Wood Handbook (2010), page 8-3: as low as 25 %", "", 0.25, lrg_fastened_get_strength (nails, TRUE) / pull, 0.001);
+	lrg_fastened_set_state (screws, 293.15, 0.16, 0.0, 0.0, 0.0);
+	lrg_fastened_set_state (screws, 293.15, 0.0, 0.0, 0.0, 0.0);
+	g_assert_cmpfloat_with_epsilon (lrg_fastened_get_strength (screws, TRUE), screwed, 1e-6 * screwed);
+	/* rot */
+	lrg_fastened_set_rot (screws, 0.0, 0.8);
+	g_assert_cmpfloat (lrg_fastened_get_strength (screws, TRUE), <, 0.25 * screwed);
+	lrg_fastened_set_rot (screws, 0.0, 1.0);
+	g_assert_cmpfloat (lrg_fastened_get_strength (screws, TRUE), <=, 1e-6 * screwed);
+	/* a seam does not mind the frost; one that only ice holds is gone with it */
+	lrg_fastened_set_state (seam, 253.15, 0.3, 0.0, 0.0, 0.0);
+	g_assert_cmpfloat (lrg_fastened_get_strength (seam, TRUE), >, 0.8 * sewn);
+	lrg_fastened_set_state (ice, 253.15, 0.3, 0.0, 0.0, 0.0);
+	g_assert_cmpfloat (lrg_fastened_get_strength (ice, TRUE), >, 0.0);
+	lrg_fastened_set_state (ice, 274.15, 0.3, 0.0, 0.0, 0.0);
+	g_assert_cmpfloat (lrg_fastened_get_strength (ice, TRUE), ==, 0.0);
+}
+
+/* Pulled apart in a hundredth of a second and in an hour; pushed to and fro all day. */
+static void
+test_pace (void)
+{
+	g_autoptr(LrgFastened) fast = nailed ("nail", "pine", 2, 2, 0.05);
+	g_autoptr(LrgFastened) slow = nailed ("nail", "pine", 2, 2, 0.05);
+	g_autoptr(LrgFastened) nails = nailed ("nail", "pine", 2, 2, 0.05);
+	g_autoptr(LrgFastened) screws = nailed ("screw", "pine", 2, 2, 0.05);
+	const gdouble          holds = lrg_fastened_get_strength (fast, FALSE);
+	gdouble                force[3] = { 0.0, 0.0, 0.0 };
+	gdouble                broke[2] = { 0.0, 0.0 };
+	guint                  i;
+
+	for (i = 0; i < 400 && broke[0] == 0.0; i++)
+	{
+		force[0] = 0.005 * i * holds;
+		if (lrg_fastened_load (fast, force, none, 0.01 / 200.0) > 0)
+			broke[0] = force[0];
+	}
+	for (i = 0; i < 400 && broke[1] == 0.0; i++)
+	{
+		force[0] = 0.005 * i * holds;
+		if (lrg_fastened_load (slow, force, none, 3600.0 / 200.0) > 0)
+			broke[1] = force[0];
+	}
+	g_test_message ("in 0.01 s at %.2f, in an hour at %.2f of what it is said to hold", broke[0] / holds, broke[1] / holds);
+	/* 6.3 % for each ten times: 10 ms by an hour are 5.6 tens */
+	physics_check ("joints", "nails pulled apart in 10 ms by in an hour", "Gerhards (1977): 1 + 0.063 log10 (time)", "", 1.28 / 0.99, broke[0] / broke[1], 0.05);
+	/* three hours, once a second, at half of what they bear */
+	for (i = 0; i < 3u * 3600u * 2u; i++)
+	{
+		force[0] = (i % 2u == 0 ? 0.5 : -0.5) * holds;
+		lrg_fastened_load (nails, force, none, 0.5);
+		lrg_fastened_load (screws, force, none, 0.5);
+	}
+	g_assert_cmpuint (lrg_fastened_get_left (nails), ==, 4);
+	g_assert_cmpfloat (lrg_fastened_get_looseness (nails), >, 0.99);        /* the wood round them is worn */
+	g_assert_cmpfloat (lrg_fastened_get_looseness (screws), <, lrg_fastened_get_looseness (nails) + 1e-9);
+	force[0] = 0.0;
+	force[2] = 50.0;
+	g_assert_cmpuint (lrg_fastened_load (nails, force, none, 0.5), ==, 4);  /* they fall out */
+}
+
+/* ==== levels ==== */
+
+static void
+give (LrgEntity3D *entity,
+      gpointer     component)
+{
+	g_assert_true (lrg_entity3d_add_component (entity, LRG_COMPONENT (component)));
+	g_object_unref (component);
+}
+
+static LrgEntity3D *
+add_shape (LrgWorld3D             *world,
+           const gchar            *name,
+           LrgColliderComponent3D *collider,
+           gfloat                  mass,
+           const gchar            *made_of,
+           gfloat                  x,
+           gfloat                  y,
+           gfloat                  z)
+{
+	LrgEntity3D *entity = lrg_entity3d_new_with_name (name);
+	const gfloat at[3] = { x, y, z };
+
+	lrg_entity3d_set_position (entity, at);
+	give (entity, collider);
+	if (mass > 0.0f)
+	{
+		LrgRigidBodyComponent *body = lrg_rigid_body_component_new (LRG_DYNAMICS_BODY_DYNAMIC);
+
+		g_object_set (body, "mass", mass, NULL);
+		give (entity, body);
+	}
+	if (made_of != NULL)
+		give (entity, lrg_weight_component_new (made_of));
+	lrg_world3d_ensure_physics (world);
+	lrg_world3d_add_entity (world, entity);
+	g_object_unref (entity);
+	return entity;
+}
+
+static LrgEntity3D *
+add_box (LrgWorld3D  *world,
+         const gchar *name,
+         gfloat       mass,
+         const gchar *made_of,
+         gfloat       hx,
+         gfloat       hy,
+         gfloat       hz,
+         gfloat       x,
+         gfloat       y,
+         gfloat       z)
+{
+	return add_shape (world, name, lrg_collider_component3d_new_box (hx, hy, hz), mass, made_of, x, y, z);
+}
+
+static void
+no_gravity (LrgWorld3D *world)
+{
+	const gfloat zero[3] = { 0.0f, 0.0f, 0.0f };
+
+	lrg_dynamics_world_set_gravity (lrg_world3d_ensure_physics (world), zero, NULL);
+}
+
+static guint
+body_of (LrgEntity3D *entity)
+{
+	return lrg_rigid_body_component_get_body_id (LRG_RIGID_BODY_COMPONENT (lrg_entity3d_get_component (entity, LRG_TYPE_RIGID_BODY_COMPONENT)));
+}
+
+/* A block of 40 kg that is nailed to a wall is struck sideways.  The nails bend, and stop
+ * it when they have taken its energy. */
+static gdouble
+strike (const gchar *law,
+        gfloat       speed,
+        gfloat       step,
+        gdouble     *out_left,       /* m/s */
+        gdouble     *out_work,
+        guint       *out_nails)
+{
+	g_autoptr(LrgWorld3D)  world = lrg_world3d_new ();
+	LrgEntity3D           *block = add_box (world, "block", 40.0f, NULL, 0.2f, 0.1f, 0.014f, 0.0f, 0.0f, 0.0f);
+	LrgFasteningComponent *joint = lrg_fastening_component_new (law);
+	const gfloat           still[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat           hit[3] = { 40.0f * speed, 0.0f, 0.0f };
+	gfloat                 at[3];
+	gfloat                 v[3];
+	LrgFastened           *fastened;
+	gdouble                time;
+
+	(void) still;
+	no_gravity (world);
+	lrg_world3d_set_fixed_step (world, step);
+	g_object_set (joint, "axis-x", 0.0f, "axis-y", 0.0f, "axis-z", 1.0f, "near-thickness", 0.028f, "far-thickness", 0.06f, "near-material", "pine", "far-material", "pine",
+	              "width", 0.3f, "height", 0.15f, "sounds", FALSE, NULL);
+	give (block, joint);
+	lrg_world3d_step (world, step);
+	lrg_world3d_step (world, step);
+	lrg_dynamics_world_apply_impulse (lrg_world3d_ensure_physics (world), body_of (block), hit, NULL, NULL);
+	fastened = lrg_fastening_component_get_fastened (joint);
+	/* until it rests, or flies: the air slows it after that */
+	for (time = 0.0; time < 1.0 && lrg_fastened_get_left (fastened) > 0; time += step)
+		lrg_world3d_step (world, step);
+	lrg_entity3d_get_world_position (block, at);
+	lrg_dynamics_world_get_linear_velocity (lrg_world3d_ensure_physics (world), body_of (block), v, NULL);
+	*out_left = v[0];
+	*out_work = lrg_fastened_get_work (fastened);
+	*out_nails = lrg_fastened_get_left (fastened);
+	return at[0];
+}
+
+static void
+test_blow (void)
+{
+	g_autoptr(LrgFastened) four = nailed ("nail", "pine", 2, 2, 0.1);
+	const gdouble          x[3] = { 1.0, 0.0, 0.0 };
+	const gfloat           steps[] = { 0.001f, 1.0f / 240.0f, 1.0f / 60.0f };
+	gdouble                shear;
+	gdouble                springs;
+	gdouble                left;
+	gdouble                work;
+	gdouble                goes;
+	guint                  nails;
+	guint                  i;
+
+	lrg_fastened_get_limits (four, x, NULL, &shear, NULL, NULL);
+	/* 1.5 m/s: 45 J, of which the nails give a part back like springs (Eurocode 5, table
+	 * 7.1: rho^1.5 d^0.8 / 30 N/mm for each) */
+	springs = 0.5 * shear * shear / (4.0 * 1e3 * pow (448.0, 1.5) * pow (3.1, 0.8) / 30.0);
+	goes = strike ("nail", 1.5f, STEP, &left, &work, &nails);
+	physics_check ("joints", "a block of 40 kg at 1.5 m/s bends the four nails that hold it by", "(m v2 / 2 - F2 / 2 k) / F", "mm", 1e3 * (45.0 - springs) / shear, 1e3 * goes, 0.2);
+	physics_check ("joints", "and they have taken", "its energy less what they give back", "J", 45.0 - springs, work, 0.5);
+	g_assert_cmpfloat (fabs (left), <, 0.01);
+	g_assert_cmpuint (nails, ==, 4);
+	/* twice as fast it is too much for them: they go, and it flies on with what is left */
+	for (i = 0; i < G_N_ELEMENTS (steps); i++)
+	{
+		const gdouble all = 0.5 * 40.0 * 16.0;
+
+		strike ("nail", 4.0f, steps[i], &left, &work, &nails);
+		g_test_message ("steps of %.4f s: %.3f m/s left, %.1f J in the nails", steps[i], left, work);
+		g_assert_cmpuint (nails, ==, 0);
+		if (i == 2)
+			physics_check ("joints", "at 4 m/s it tears them off and flies on with", "what they did not take", "m/s", sqrt (2.0 * (all - work) / 40.0), left, 0.06);
+		else
+			g_assert_cmpfloat_with_epsilon (left, sqrt (2.0 * (all - work) / 40.0), 0.06);
+		g_assert_cmpfloat (work, >, 60.0);
+		g_assert_cmpfloat (work, <, shear * 0.0155 * 1.02);
+	}
+	/* glue does not bend: it takes next to nothing and lets go */
+	strike ("mortar", 4.0f, STEP, &left, &work, &nails);
+	g_assert_cmpuint (nails, ==, 0);
+	g_assert_cmpfloat (left, >, 3.9);
+}
+
+/* Saved in the middle of its life, a joint goes on where it was. */
+static void
+test_saved (void)
+{
+	g_autoptr(LrgSaveContext) out = lrg_save_context_new_for_save ();
+	g_autoptr(LrgSaveContext) in = NULL;
+	g_autoptr(GError)         error = NULL;
+	g_autofree gchar         *text = NULL;
+	LrgWorld3D               *worlds[2];
+	LrgEntity3D              *shelves[2];
+	LrgFasteningComponent    *joints[2];
+	gfloat                    at[2][3];
+	guint                     i;
+	guint                     k;
+
+	for (i = 0; i < 2; i++)
+	{
+		const gfloat hit[3] = { 0.0f, -40.0f, 0.0f };
+
+		worlds[i] = lrg_world3d_new ();
+		shelves[i] = add_box (worlds[i], "shelf", 20.0f, NULL, 0.4f, 0.1f, 0.014f, 0.0f, 0.0f, 0.0f);
+		joints[i] = lrg_fastening_component_new ("nail");
+		g_object_set (joints[i], "axis-y", 0.0f, "axis-z", 1.0f, "near-material", "pine", "far-material", "pine", "near-thickness", 0.028f, "far-thickness", 0.06f, "width", 0.3f,
+		              "sounds", FALSE, NULL);
+		give (shelves[i], joints[i]);
+		if (i == 0)
+		{
+			lrg_world3d_step (worlds[0], STEP);
+			lrg_world3d_step (worlds[0], STEP);
+			for (k = 0; k < 120; k++)
+			{
+				if (k == 10)
+					lrg_dynamics_world_apply_impulse (lrg_world3d_ensure_physics (worlds[0]), body_of (shelves[0]), hit, NULL, NULL);
+				lrg_world3d_step (worlds[0], STEP);
+			}
+			g_assert_true (lrg_saveable_save (LRG_SAVEABLE (joints[0]), out, &error));
+			g_assert_no_error (error);
+		}
+	}
+	text = lrg_save_context_to_string (out, &error);
+	g_assert_no_error (error);
+	in = lrg_save_context_new_for_load (text, &error);
+	g_assert_no_error (error);
+	g_assert_true (lrg_saveable_load (LRG_SAVEABLE (joints[1]), in, &error));
+	g_assert_cmpfloat (lrg_fastened_get_work (lrg_fastening_component_get_fastened (joints[0])), >, 5.0);
+	for (k = 0; k < 120; k++)
+		lrg_world3d_step (worlds[1], STEP);
+	for (i = 0; i < 2; i++)
+	{
+		LrgFastened *fastened = lrg_fastening_component_get_fastened (joints[i]);
+
+		lrg_entity3d_get_world_position (shelves[i], at[i]);
+		g_test_message ("%u: %.2f J, gave %.3f mm, hangs %.3f mm lower", i, lrg_fastened_get_work (fastened), 1e3 * lrg_fastened_get_slip (fastened), -1e3 * at[i][1]);
+	}
+	g_assert_cmpfloat (lrg_fastened_get_work (lrg_fastening_component_get_fastened (joints[1])), ==, lrg_fastened_get_work (lrg_fastening_component_get_fastened (joints[0])));
+	g_assert_cmpfloat (at[0][1], <, -0.002);
+	g_object_unref (worlds[0]);
+	g_object_unref (worlds[1]);
+}
+
+/* A bolt of 10 mm in a hole of 16: it goes to and fro by 6 mm, and no farther. */
+static void
+test_hole (void)
+{
+	g_autoptr(LrgWorld3D)  world = lrg_world3d_new ();
+	LrgEntity3D           *plate = add_box (world, "plate", 5.0f, NULL, 0.1f, 0.1f, 0.005f, 0.0f, 0.0f, 0.0f);
+	LrgFasteningComponent *bolt = lrg_fastening_component_new ("bolt");
+	guint                  body;
+	gfloat                 at[3];
+	guint                  way;
+	guint                  i;
+
+	no_gravity (world);
+	g_object_set (bolt, "axis-x", 0.0f, "axis-y", 0.0f, "axis-z", 1.0f, "near-thickness", 0.01f, "far-thickness", 0.01f, "near-material", "mild-steel",
+	              "far-material", "mild-steel", "diameter", 0.01f, "hole", 0.016f, "columns", 1u, "rows", 1u, NULL);
+	give (plate, bolt);
+	lrg_world3d_step (world, STEP);
+	body = body_of (plate);
+	for (way = 0; way < 4; way++)
+	{
+		const gfloat force[3] = { way % 2 == 0 ? 50.0f : -50.0f, 0.0f, 0.0f };
+
+		for (i = 0; i < 60; i++)
+		{
+			lrg_dynamics_world_apply_force (lrg_world3d_ensure_physics (world), body, force, NULL);
+			lrg_world3d_step (world, STEP);
+		}
+		lrg_entity3d_get_world_position (plate, at);
+		g_assert_cmpfloat_with_epsilon (at[0], way % 2 == 0 ? 0.003 : -0.003, 0.0003);
+	}
+	g_assert_cmpfloat (lrg_fastened_get_slip (lrg_fastening_component_get_fastened (bolt)), <, 1e-4);
+	g_assert_cmpuint (lrg_fastened_get_left (lrg_fastening_component_get_fastened (bolt)), ==, 1);
+}
+
+/* ==== straps over things ==== */
+
+static void
+test_round (void)
+{
+	/* a drum of 0.3 m across the way of a rope that is fastened 0.5 m to each side, at
+	 * the height of its middle: two tangents of 0.4 m, and an arc between */
+	const gdouble from[3] = { -0.5, 0.0, 0.0 };
+	const gdouble to[3] = { 0.5, 0.0, 0.0 };
+	const gdouble up[3] = { 0.0, 1.0, 0.0 };
+	const gdouble arc = G_PI - 2.0 * acos (0.3 / 0.5);
+	gdouble       corners[3 * 128];
+	gdouble       bends[3 * LRG_STRAP_MOST_BENDS];
+	gdouble       all = 0.0;
+	gdouble       last[2] = { -0.5, 0.0 };
+	guint         n;
+	guint         i;
+
+	for (i = 0; i < 128; i++)
+	{
+		corners[3 * i] = 0.3 * cos (2.0 * G_PI * (i / 2) / 64.0);
+		corners[3 * i + 1] = 0.3 * sin (2.0 * G_PI * (i / 2) / 64.0);
+		corners[3 * i + 2] = i % 2 == 0 ? -0.4 : 0.4;
+	}
+	n = lrg_strap_find_way (from, to, corners, 128, up, bends, LRG_STRAP_MOST_BENDS);
+	g_assert_cmpuint (n, >=, 5);
+	for (i = 0; i <= n; i++)
+	{
+		const gdouble x = i < n ? bends[3 * i] : 0.5;
+		const gdouble y = i < n ? bends[3 * i + 1] : 0.0;
+
+		all += hypot (x - last[0], y - last[1]);
+		last[0] = x;
+		last[1] = y;
+		if (i < n)
+			g_assert_cmpfloat_with_epsilon (hypot (x, y), 0.3, 1e-9);
+	}
+	physics_check ("straps", "way of a rope over a drum of 0.3 m", "two tangents and an arc", "m", 0.8 + 0.3 * arc, all, 0.006);
+	/* nothing in its way, or nonsense */
+	{
+		const gdouble high[3] = { -0.5, 0.4, 0.0 };
+		const gdouble low[3] = { 0.5, 0.4, 0.0 };
+
+		g_assert_cmpuint (lrg_strap_find_way (high, low, corners, 128, up, bends, LRG_STRAP_MOST_BENDS), ==, 0);
+		g_assert_cmpuint (lrg_strap_find_way (from, from, corners, 128, up, bends, LRG_STRAP_MOST_BENDS), ==, 0);
+		g_assert_cmpuint (lrg_strap_find_way (from, to, NULL, 0, up, bends, LRG_STRAP_MOST_BENDS), ==, 0);
+		corners[5] = NAN;
+		lrg_strap_find_way (from, to, corners, 128, up, bends, LRG_STRAP_MOST_BENDS);
+	}
+}
+
+static gdouble
+lash (LrgColliderComponent3D *collider,
+      gfloat                  high,
+      gfloat                  preload,       /* 0: no strap */
+      gfloat                  push,          /* N */
+      gdouble                *out_tension)
+{
+	g_autoptr(LrgWorld3D) world = lrg_world3d_new ();
+	LrgEntity3D          *deck = add_box (world, "deck", 0.0f, NULL, 3.0f, 0.1f, 3.0f, 0.0f, -0.1f, 0.0f);
+	LrgEntity3D          *load = add_shape (world, "load", collider, 200.0f, "oak", 0.0f, high, 0.0f);
+	LrgEntity3D          *line = lrg_entity3d_new_with_name ("strap");
+	LrgStrapComponent    *strap = lrg_strap_component_new ();
+	const gfloat          force[3] = { 0.0f, 0.0f, push };
+	gfloat                at[3];
+	guint                 i;
+
+	g_object_set (strap, "target-guid", lrg_entity3d_ensure_guid (deck), "over-guid", lrg_entity3d_ensure_guid (load), "from-x", -1.0f, "from-y", 0.1f, "to-x", 1.0f, "to-y", 0.1f,
+	              "preload", preload, "segments", 20u, "sounds", FALSE, NULL);
+	if (preload > 0.0f)
+	{
+		give (line, strap);
+		lrg_entity3d_add_child (deck, line);
+	}
+	else
+		g_object_unref (strap);
+	g_object_unref (line);
+	for (i = 0; i < 240; i++)
+	{
+		if (i >= 60)
+			lrg_dynamics_world_apply_force (lrg_world3d_ensure_physics (world), body_of (load), force, NULL);
+		lrg_world3d_step (world, STEP);
+	}
+	lrg_entity3d_get_world_position (load, at);
+	if (preload > 0.0f)
+	{
+		LrgStrap *it = lrg_strap_component_get_strap (strap);
+
+		g_assert_nonnull (it);
+		*out_tension = lrg_strap_get_tension (it);
+		g_test_message ("pulls with %.0f N of %.0f, along %.3f m, %.3f long", *out_tension, lrg_strap_get_strength (it), lrg_strap_get_way (it), lrg_strap_get_length (it));
+		g_assert_false (lrg_strap_get_snapped (it, NULL));
+	}
+	return at[2];
+}
+
+/* A strap over a crate presses it down, and it stays where a push would move it. */
+static void
+test_lashed (void)
+{
+	gdouble tension = 0.0;
+
+	/* 200 kg rub with 0.5 or so of 1961 N */
+	g_assert_cmpfloat (fabs (lash (lrg_collider_component3d_new_box (0.4f, 0.4f, 0.4f), 0.4f, 0.0f, 1500.0f, &tension)), >, 0.5);
+	g_assert_cmpfloat (fabs (lash (lrg_collider_component3d_new_box (0.4f, 0.4f, 0.4f), 0.4f, 4000.0f, 1500.0f, &tension)), <, 0.01);
+	g_assert_cmpfloat (tension, >, 3000.0);
+	g_assert_cmpfloat (tension, <, 4800.0);
+	/* a drum that stands */
+	g_assert_cmpfloat (fabs (lash (g_object_new (LRG_TYPE_COLLIDER_COMPONENT3D, "kind", LRG_COLLIDER3D_CYLINDER, "radius", 0.35f, "half-height", 0.45f, NULL), 0.45f, 4000.0f, 1500.0f, &tension)), <, 0.03);
+	g_assert_cmpfloat (tension, >, 2000.0);
+}
+
+/* A sharp edge of steel saws through what a round one does not. */
+static gdouble
+saw_at (gdouble radius,
+        gdouble hardness)
+{
+	g_autoptr(LrgStuff) yarn = lrg_stuff_find ("polyester-yarn");
+	g_autoptr(LrgStrap) strap = lrg_strap_new (yarn, 2.0, 0.05, 0.0025);
+	const gdouble       a[3] = { -1.0, 0.0, 0.0 };
+	const gdouble       bend[3] = { 0.0, 0.4, 0.0 };
+	guint               i;
+
+	lrg_strap_set_make (strap, 0.4, 0.4, 0.7);
+	lrg_strap_set_lively (strap, FALSE);
+	lrg_strap_set_edge (strap, radius, hardness);
+	lrg_strap_set_length (strap, 2.10);
+	for (i = 0; i < 3600; i++)
+	{
+		/* a truck: it is pulled a little more and a little less, twice a second */
+		const gdouble b[3] = { 1.0 + 0.01 * sin (0.2 * i), 0.0, 0.0 };
+
+		lrg_strap_set_bends (strap, bend, 1);
+		lrg_strap_set_ends (strap, a, b);
+		lrg_strap_step (strap, 1.0 / 30.0);
+	}
+	return lrg_strap_get_whole (strap);
+}
+
+static void
+test_edge (void)
+{
+	const gdouble sharp = saw_at (0.0003, 1.5e9);
+	const gdouble worn = saw_at (0.002, 1.5e9);
+	const gdouble padded = saw_at (0.02, 1.5e9);
+
+	g_test_message ("left after two minutes: %.2f at a sharp edge, %.2f at a worn one, %.2f at a round one", sharp, worn, padded);
+	g_assert_cmpfloat (sharp, <, worn);
+	g_assert_cmpfloat (sharp, <, 0.6);
+	g_assert_cmpfloat (padded, >, 0.95);
+	g_assert_cmpfloat (saw_at (0.0003, 0.0), ==, 1.0);
+}
+
+/* ==== switches ==== */
+
+static void
+test_switches (void)
+{
+	static const struct { const gchar *game; const gchar *level; const gchar *thing; gboolean holds; } cases[] = {
+		{ "", "", "", FALSE }, { "", "joints", "", TRUE }, { "joints", "", "", TRUE }, { "joints", "joints: off", "", FALSE }, { "", "", "joints", TRUE },
+		{ "joints", "", "joints: off", FALSE }, { "straps, change, loose", "", "", FALSE }
+	};
+	guint i;
+	guint k;
+
+	for (i = 0; i < G_N_ELEMENTS (cases); i++)
+	{
+		g_autoptr(LrgWorld3D)  world = lrg_world3d_new ();
+		LrgEntity3D           *shelf = add_box (world, "shelf", 2.0f, NULL, 0.4f, 0.01f, 0.1f, 0.0f, 0.0f, 0.0f);
+		LrgFasteningComponent *screws = lrg_fastening_component_new ("screw");
+		gfloat                 at[3];
+
+		lrg_substance_parts_set_text (lrg_substance_parts_get_default (), cases[i].game, NULL);
+		lrg_substance_parts_set_text (lrg_substance_parts_ensure (G_OBJECT (world)), cases[i].level, NULL);
+		lrg_substance_parts_set_text (lrg_substance_parts_ensure (G_OBJECT (shelf)), cases[i].thing, NULL);
+		give (shelf, screws);
+		for (k = 0; k < 60; k++)
+			lrg_world3d_step (world, STEP);
+		lrg_entity3d_get_world_position (shelf, at);
+		if (cases[i].holds)
+			g_assert_cmpfloat (fabsf (at[1]), <, 0.001);
+		else
+		{
+			g_assert_cmpfloat (at[1], <, -4.0);
+			g_assert_null (lrg_fastening_component_get_fastened (screws));
+			g_assert_cmpfloat (lrg_world3d_get_fixed_time (world), >, 0.9);
+		}
+	}
+	/* a factor and a constant, turned while it hangs there */
+	{
+		g_autoptr(LrgWorld3D)  world = lrg_world3d_new ();
+		LrgEntity3D           *shelf = add_box (world, "shelf", 2.0f, NULL, 0.4f, 0.01f, 0.1f, 0.0f, 0.0f, 0.0f);
+		LrgFasteningComponent *screws = lrg_fastening_component_new ("screw");
+		gdouble                before;
+
+		lrg_substance_parts_set_text (lrg_substance_parts_get_default (), "joints", NULL);
+		give (shelf, screws);
+		lrg_world3d_step (world, STEP);
+		lrg_world3d_step (world, STEP);
+		before = lrg_fastened_get_strength (lrg_fastening_component_get_fastened (screws), FALSE);
+		lrg_substance_parts_set_text (lrg_substance_parts_get_default (), "joints: { factor: 0.5, gives: 0 }", NULL);
+		lrg_world3d_step (world, STEP);
+		g_assert_cmpfloat_with_epsilon (lrg_fastened_get_strength (lrg_fastening_component_get_fastened (screws), FALSE), 0.5 * before, 1e-6 * before);
+		lrg_substance_parts_set_text (lrg_substance_parts_get_default (), "joints: { bearing: 0.041 }", NULL);
+		lrg_world3d_step (world, STEP);
+		g_assert_cmpfloat (lrg_fastened_get_strength (lrg_fastening_component_get_fastened (screws), FALSE), <, 0.95 * before);
+		lrg_substance_parts_set_text (lrg_substance_parts_get_default (), "joints: off", NULL);
+		for (k = 0; k < 60; k++)
+			lrg_world3d_step (world, STEP);
+		{
+			gfloat at[3];
+
+			lrg_entity3d_get_world_position (shelf, at);
+			g_assert_cmpfloat (at[1], <, -4.0);
+		}
+	}
+	lrg_substance_parts_set_text (lrg_substance_parts_get_default (), "joints, straps, change, loose", NULL);
+}
+
 int
 main (int   argc,
       char *argv[])
 {
 	g_test_init (&argc, &argv, NULL);
+	g_assert_true (lrg_substance_parts_set_text (lrg_substance_parts_get_default (), "joints, straps, change, loose", NULL));
 	g_test_add_func ("/substance/join/door", test_door);
 	g_test_add_func ("/substance/join/file", test_file);
+	g_test_add_func ("/substance/join/row", test_row);
+	g_test_add_func ("/substance/join/weather", test_weather);
+	g_test_add_func ("/substance/join/pace", test_pace);
+	g_test_add_func ("/substance/join/blow", test_blow);
+	g_test_add_func ("/substance/join/saved", test_saved);
+	g_test_add_func ("/substance/join/hole", test_hole);
+	g_test_add_func ("/substance/join/round", test_round);
+	g_test_add_func ("/substance/join/lashed", test_lashed);
+	g_test_add_func ("/substance/join/edge", test_edge);
+	g_test_add_func ("/substance/join/switches", test_switches);
 	return g_test_run ();
 }
