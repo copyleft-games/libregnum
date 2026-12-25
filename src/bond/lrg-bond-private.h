@@ -203,7 +203,7 @@ struct _LrgBond
 	GHashTable     *fog;            /* room -> BondFog */
 	LrgAirSnapshot *place;          /* of the gas, in this step */
 	gconstpointer   marked_flow;    /* whose columns know their rooms, only compared */
-	guint64         marked_place;   /* the serial of the snapshot those are of */
+	guint64         marked_place;   /* the number of the snapshot those are of */
 	gboolean        counted;        /* whether the ties know how large their rooms are */
 	gdouble         flow_temperature;
 	gdouble         flow_solved[BOND_N];

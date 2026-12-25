@@ -20,6 +20,7 @@
 #include <string.h>
 
 #include "lrg-bond-private.h"
+#include "../air/lrg-air-grid-private.h"
 #include "../liquid/lrg-liquid-private.h"
 
 #define STEP        (1.0 / 120.0)   /* s, the longest part of a step */
@@ -2226,7 +2227,7 @@ join_floors (LrgBond *self)
 	g_hash_table_remove_all (self->room_index);
 	if (self->flow == NULL || self->gas == NULL || self->place == NULL)
 		return;
-	if (self->marked_flow != self->flow || self->marked_place != lrg_air_snapshot_get_serial (self->place))
+	if (self->marked_flow != self->flow || self->marked_place != _lrg_air_snapshot_get_number (self->place))
 	{
 		_lrg_liquid_flow_clear_marks (self->flow);
 		g_array_set_size (self->storeys, 0);
@@ -2235,7 +2236,7 @@ join_floors (LrgBond *self)
 		forget_changed (self);
 		self->counted = FALSE;
 		self->marked_flow = self->flow;
-		self->marked_place = lrg_air_snapshot_get_serial (self->place);
+		self->marked_place = _lrg_air_snapshot_get_number (self->place);
 	}
 	_lrg_liquid_flow_visit (self->flow, count_column, self);
 	/* rooms that ran dry too */
