@@ -38,6 +38,8 @@ lrg_sea_state_free (LrgSeaState *self)
 	g_free (self);
 }
 
+#define ZERO   273.15        /* K, where degrees Celsius begin: the formulas are in those */
+
 /* Into the limits of the formulas; what is no number is @otherwise. */
 static gdouble
 within (gdouble value,
@@ -52,11 +54,11 @@ within (gdouble value,
  * which are 1.00024 of those of today. */
 gdouble
 lrg_sea_water_density (gdouble salinity,
-                       gdouble celsius,
+                       gdouble temperature,
                        gdouble pressure)
 {
 	const gdouble s = within (salinity, 0.0, 42.0, 35.0);
-	const gdouble t = within (celsius, -2.0, 40.0, 10.0);
+	const gdouble t = within (temperature - ZERO, -2.0, 40.0, 10.0);
 	const gdouble p = within (pressure, 0.0, 1.2e8, 0.0) * 1e-5;
 	const gdouble r = sqrt (s);
 	const gdouble pure = 999.842594 + t * (6.793952e-2 + t * (-9.095290e-3 + t * (1.001685e-4 + t * (-1.120083e-6 + t * 6.536332e-9))));
@@ -74,11 +76,11 @@ lrg_sea_water_density (gdouble salinity,
 
 gdouble
 lrg_sea_water_sound_speed (gdouble salinity,
-                           gdouble celsius,
+                           gdouble temperature,
                            gdouble pressure)
 {
 	const gdouble s = within (salinity, 0.0, 42.0, 35.0);
-	const gdouble t = within (celsius, -2.0, 40.0, 10.0);
+	const gdouble t = within (temperature - ZERO, -2.0, 40.0, 10.0);
 	const gdouble p = within (pressure, 0.0, 1.2e8, 0.0) * 1e-5;
 	const gdouble d = 1.727e-3 - 7.9836e-6 * p;
 	const gdouble b = -1.922e-2 - 4.42e-5 * t + (7.3637e-5 + 1.7945e-7 * t) * p;
@@ -105,8 +107,8 @@ lrg_sea_column_new (gdouble salinity,
 {
 	LrgSeaColumn *self = g_new0 (LrgSeaColumn, 1);
 	const gdouble s = within (salinity, 0.0, 42.0, 35.0);
-	const gdouble warm = within (surface, -2.0, 40.0, 10.0);
-	const gdouble cold = within (deep, -2.0, 40.0, 4.0);
+	const gdouble warm = within (surface, ZERO - 2.0, ZERO + 40.0, ZERO + 10.0);
+	const gdouble cold = within (deep, ZERO - 2.0, ZERO + 40.0, ZERO + 4.0);
 	const gdouble way = within (thermocline, 0.0, 1e5, 0.0);
 	const gdouble air = within (air_pressure, 0.0, 1e8, 101325.0);
 	gdouble       p = 0.0;
@@ -130,7 +132,7 @@ lrg_sea_column_new (gdouble salinity,
 		}
 		l->pressure = air + p;
 		l->density = lrg_sea_water_density (s, t, p);
-		l->temperature = t + 273.15;
+		l->temperature = t;
 		l->salinity = s;
 		l->sound_speed = lrg_sea_water_sound_speed (s, t, p);
 	}

@@ -26,13 +26,13 @@ The same boat when nobody stops it (=examples/submarine --lost=): a crack in a w
 :PROPERTIES:
 :CUSTOM_ID: depth-water
 :END:
-=LrgSeaColumn= (=lrg_sea_column_new()=) is water from the surface down, by salt, warmth and depth: =lrg_sea_column_sample()= fills an =LrgSeaState= (=lrg_sea_state_copy()=, =lrg_sea_state_free()=, =lrg_sea_state_get_type()=), =lrg_sea_column_get_pressure()= and =lrg_sea_column_get_depth()= are a depth gauge and its opposite. It does not change once it is made and can be shared (=lrg_sea_column_ref()=, =lrg_sea_column_unref()=, =lrg_sea_column_get_type()=). =lrg_sea_water_density()= and =lrg_sea_water_sound_speed()= are the formulas: EOS-80 and Chen and Millero (UNESCO technical papers in marine science 44, 1983). All of their check values are met.
+=LrgSeaColumn= (=lrg_sea_column_new()=) is water from the surface down, by salt, temperature (K) and depth: =lrg_sea_column_sample()= fills an =LrgSeaState= (=lrg_sea_state_copy()=, =lrg_sea_state_free()=, =lrg_sea_state_get_type()=), =lrg_sea_column_get_pressure()= and =lrg_sea_column_get_depth()= are a depth gauge and its opposite. It does not change once it is made and can be shared (=lrg_sea_column_ref()=, =lrg_sea_column_unref()=, =lrg_sea_column_get_type()=). =lrg_sea_water_density()= and =lrg_sea_water_sound_speed()= are the formulas: EOS-80 and Chen and Millero (UNESCO technical papers in marine science 44, 1983). All of their check values are met.
 
 #+begin_src c :snippet run
 int
 main (void)
 {
-	g_autoptr(LrgSeaColumn) sea = lrg_sea_column_new (35.0, 20.0, 4.0, 300.0, 101325.0, 9.81);
+	g_autoptr(LrgSeaColumn) sea = lrg_sea_column_new (35.0, 293.15, 277.15, 300.0, 101325.0, 9.81);
 	LrgSeaState             s;
 
 	lrg_sea_column_sample (sea, 200.0, &s);
@@ -47,12 +47,12 @@ In a level =sea-column3d= (=LrgSeaColumnComponent=, =lrg_sea_column_component_ne
 | Property | Default | |
 |----------+---------+-|
 | =salinity= | 35 | 0 for a lake |
-| =surface-temperature=, =deep-temperature= | 10, 4 | degrees Celsius |
+| =surface-temperature=, =deep-temperature= | 283.15, 277.15 | K |
 | =thermocline= | 500 | metres in which two thirds of the difference are gone |
 | =air-pressure= | 101325 | Pa on the surface |
 | =size=, =depth= | 0, 1000 | with a size it is the sea: a box of still water, in which bodies float |
 
-Without a size the water is what else there is: =water3d= with a =liquid3d=, waves included. Without a =sea-column3d= an ocean of 10 °C is reckoned with.
+Without a size the water is what else there is: =water3d= with a =liquid3d=, waves included. Without a =sea-column3d= an ocean of 283.15 K (10 °C) is reckoned with.
 
 ** Ears
 :PROPERTIES:

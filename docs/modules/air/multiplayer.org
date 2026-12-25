@@ -161,6 +161,7 @@ With messages that come one to four steps late (=/air-tools/jitter=) the shots o
 | Panes | which are broken, and where the shards lie or fly |
 | Guns, charges, tanks, fans | rounds, whether a fuse burns, what is left, what is on |
 | Water on floors | depth and flow |
+| Vessels, pipes, panes | liquid, gas and heat, lids, valves, pumps, dew ([[file:../bond/index.org::#bond-saving][how]]) |
 | Hulls | water, air and heat of their rooms, holes, seams, dents, hatches, valves, pumps |
 
 Things are found by name, not by number: a level that was changed since takes what still fits and leaves the rest. A box of smoke of another size, or on another backend, is filled from the old one place by place. Sounds that were playing are not saved.

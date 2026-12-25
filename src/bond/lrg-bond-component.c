@@ -16,6 +16,7 @@
 
 #include "../air/lrg-air-draught-private.h"
 #include "../air/lrg-air-flow-component-private.h"
+#include "../air/lrg-air-names-private.h"
 #include "../air/lrg-air-share-private.h"
 #include "../air/lrg-air-sound-component.h"
 #include "../air/lrg-air-sound-private.h"
@@ -1455,6 +1456,191 @@ content_of (LrgVesselComponent *v,
 	return TRUE;
 }
 
+/* ----- Saved games: what is what ----- */
+
+/* The record of each vessel in the part of a saved game that is about lids. */
+typedef struct
+{
+	gchar   *key;
+	gchar   *name;
+	gboolean open[2];
+	gboolean taken;
+} Lids;
+
+static void
+lids_free (gpointer data)
+{
+	Lids *lids = data;
+
+	g_free (lids->key);
+	g_free (lids->name);
+	g_free (lids);
+}
+
+static void
+name_part (LrgBondComponent *self,
+           AirNames         *names,
+           LrgComponent     *component,
+           guint             number,
+           const gchar      *what)
+{
+	LrgEntity3D      *entity = lrg_component_get_entity (component);
+	const gchar      *name = entity != NULL ? _lrg_air_names_get (names, entity) : NULL;
+	const gchar      *guid = entity != NULL ? lrg_entity3d_get_guid (entity) : NULL;
+	g_autofree gchar *key = guid != NULL ? g_strconcat (guid, what, NULL) : NULL;
+	g_autofree gchar *called = name != NULL ? g_strconcat (name, what, NULL) : NULL;
+
+	if (number != 0)
+		lrg_bond_set_key (self->bond, number, key, called);
+}
+
+/* Numbers follow from the order in which things came and went, and that is another one
+ * in each game: a save goes by the entities. */
+static void
+name_parts (LrgBondComponent *self,
+            LrgWorld3D       *world,
+            AirNames         *names)
+{
+	g_autoptr(GPtrArray) vessels = lrg_world3d_get_components_of_type (world, LRG_TYPE_VESSEL_COMPONENT);
+	g_autoptr(GPtrArray) pipes = lrg_world3d_get_components_of_type (world, LRG_TYPE_PIPE_COMPONENT);
+	g_autoptr(GPtrArray) dews = lrg_world3d_get_components_of_type (world, LRG_TYPE_DEW_COMPONENT);
+	guint                i;
+
+	for (i = 0; i < vessels->len; i++)
+	{
+		LrgVesselComponent *v = g_ptr_array_index (vessels, i);
+
+		if (v->bond != self->bond)
+			continue;
+		name_part (self, names, LRG_COMPONENT (v), v->id, "");
+		name_part (self, names, LRG_COMPONENT (v), v->ways[0], "/top");
+		name_part (self, names, LRG_COMPONENT (v), v->ways[1], "/bottom");
+	}
+	for (i = 0; i < pipes->len; i++)
+	{
+		LrgPipeComponent *p = g_ptr_array_index (pipes, i);
+
+		if (p->bond == self->bond)
+			name_part (self, names, LRG_COMPONENT (p), p->id, "");
+	}
+	for (i = 0; i < dews->len; i++)
+	{
+		LrgDewComponent *d = g_ptr_array_index (dews, i);
+
+		if (d->bond == self->bond)
+			name_part (self, names, LRG_COMPONENT (d), d->id, "");
+	}
+}
+
+/* What a saved game has of lids comes first, a line for each vessel; the rest is of
+ * LrgBond.  Returns that, or %NULL when the lines are damaged. */
+static const gchar *
+read_lids (const gchar *text,
+           GPtrArray   *out)
+{
+	while (g_str_has_prefix (text, "lids "))
+	{
+		Lids        *lids = g_new0 (Lids, 1);
+		const gchar *at = text + 4;
+
+		g_ptr_array_add (out, lids);
+		if (!_lrg_bond_read_word (&at, &lids->key) || !_lrg_bond_read_word (&at, &lids->name) || strlen (at) < 5 || at[0] != ' '
+		    || (at[1] != '0' && at[1] != '1') || at[2] != ' ' || (at[3] != '0' && at[3] != '1') || at[4] != '\n')
+			return NULL;
+		lids->open[0] = at[1] == '1';
+		lids->open[1] = at[3] == '1';
+		text = at + 5;
+	}
+	return text;
+}
+
+/* A lid is a way, and those have to be there before what goes through them is loaded. */
+static void
+load_lids (LrgWorld3D *world,
+           GPtrArray  *all,
+           AirNames   *names)
+{
+	g_autoptr(GPtrArray)  vessels = lrg_world3d_get_components_of_type (world, LRG_TYPE_VESSEL_COMPONENT);
+	g_autoptr(GHashTable) done = g_hash_table_new (NULL, NULL);
+	guint                 pass;
+	guint                 i;
+	guint                 k;
+
+	/* by GUID, and what has none of those by name */
+	for (pass = 0; pass < 2; pass++)
+		for (i = 0; i < vessels->len; i++)
+		{
+			LrgVesselComponent *v = g_ptr_array_index (vessels, i);
+			LrgEntity3D        *entity = lrg_component_get_entity (LRG_COMPONENT (v));
+			const gchar        *want = entity == NULL ? NULL : pass == 0 ? lrg_entity3d_get_guid (entity) : _lrg_air_names_get (names, entity);
+
+			for (k = 0; k < all->len && want != NULL && !g_hash_table_contains (done, v); k++)
+			{
+				Lids *lids = g_ptr_array_index (all, k);
+
+				if (lids->taken || g_strcmp0 (want, pass == 0 ? lids->key : lids->name) != 0)
+					continue;
+				lids->taken = TRUE;
+				g_hash_table_add (done, v);
+				if (v->open_top != lids->open[0])
+					g_object_set (v, "open-top", lids->open[0], NULL);
+				if (v->open_bottom != lids->open[1])
+					g_object_set (v, "open-bottom", lids->open[1], NULL);
+			}
+		}
+}
+
+/* What the bond has now is what its components say from now on: they would set it back
+ * with the next change. */
+static void
+tell_parts (LrgBondComponent *self,
+            GPtrArray        *vessels,
+            GPtrArray        *pipes)
+{
+	guint i;
+	guint k;
+
+	for (i = 0; i < vessels->len; i++)
+	{
+		LrgVesselComponent *v = g_ptr_array_index (vessels, i);
+
+		for (k = 0; k < self->bond->vessels->len && v->bond == self->bond; k++)
+		{
+			const BondVessel *now = bond_vessel (self->bond, (gint) k);
+
+			if (now->id != v->id)
+				continue;
+			if ((gfloat) now->watts != v->watts)
+				g_object_set (v, "watts", (gfloat) CLAMP (now->watts, -1e9, 1e9), NULL);
+			if ((gfloat) now->wall != v->wall)
+				g_object_set (v, "wall", (gfloat) CLAMP (now->wall, 0.0, 1e5), NULL);
+			break;
+		}
+	}
+	for (i = 0; i < pipes->len; i++)
+	{
+		LrgPipeComponent *p = g_ptr_array_index (pipes, i);
+
+		for (k = 0; k < self->bond->pipes->len && p->bond == self->bond; k++)
+		{
+			const BondPipe *now = &g_array_index (self->bond->pipes, BondPipe, k);
+			const gboolean  stale = p->stale;
+
+			if (now->id != p->id)
+				continue;
+			if (now->w.open != p->open)
+				g_object_set (p, "open", now->w.open, NULL);
+			if (now->w.pump_pressure != p->pump_pressure)
+				g_object_set (p, "pump-pressure", MIN (now->w.pump_pressure, 1e9f), NULL);
+			if (now->w.pump_flow != p->pump_flow)
+				g_object_set (p, "pump-flow", MIN (now->w.pump_flow, 1e6f), NULL);
+			/* the bond knows it already */
+			p->stale = stale;
+			break;
+		}
+	}
+}
+
 /* The way out above or below. */
 static void
 open_vessel (LrgVesselComponent *v,
@@ -2051,6 +2237,51 @@ join_bodies (LrgBondComponent *self,
 	lrg_buoyancy_add_field (self->floats->buoyancy, lrg_bond_get_vessels (self->bond));
 }
 
+/* The air and the liquid of @world have nobody that joins them any more, unless another
+ * one is there. */
+static void
+part_level (LrgBondComponent *self,
+            LrgWorld3D       *world)
+{
+	g_autoptr(GPtrArray) all = lrg_world3d_get_components_of_type (world, LRG_TYPE_BOND_COMPONENT);
+	guint                i;
+
+	for (i = 0; i < all->len; i++)
+		if (g_ptr_array_index (all, i) != (gpointer) self && is_on (g_ptr_array_index (all, i)))
+			return;
+	_lrg_air_share_set_bonded (world, FALSE);
+}
+
+/* Lets go of the level: air and liquid go their own ways again. */
+static void
+let_go (LrgBondComponent *self)
+{
+	stop_sounds (self);
+	join_bodies (self, NULL, FALSE);
+	lrg_bond_set_air (self->bond, NULL);
+	lrg_bond_set_flow (self->bond, NULL, NULL);
+	if (self->home != NULL)
+		part_level (self, self->home);
+	g_clear_weak_pointer (&self->home);
+	g_weak_ref_set (&self->air, NULL);
+	self->wait = 0;
+}
+
+/* From now on it is this one that joins them, and only one can. */
+static void
+take_level (LrgBondComponent *self,
+            LrgWorld3D       *world)
+{
+	g_autoptr(GPtrArray) all = lrg_world3d_get_components_of_type (world, LRG_TYPE_BOND_COMPONENT);
+	guint                i;
+
+	for (i = 0; i < all->len; i++)
+		if (g_ptr_array_index (all, i) != (gpointer) self && LRG_BOND_COMPONENT (g_ptr_array_index (all, i))->home != NULL)
+			let_go (g_ptr_array_index (all, i));
+	g_set_weak_pointer (&self->home, world);
+	_lrg_air_share_set_bonded (world, TRUE);
+}
+
 /* ----- The step ----- */
 
 static void
@@ -2065,17 +2296,27 @@ lrg_bond_component_fixed_update (LrgComponent *component,
 	g_autoptr(GPtrArray) dews = NULL;
 	g_autoptr(GPtrArray) sources = NULL;
 	g_autoptr(GObject)   air = NULL;
+	g_autoptr(AirNames)  names = NULL;
+	g_autoptr(GPtrArray) lids = NULL;
+	const gchar         *rest = NULL;
 	gboolean             forces = FALSE;
 	guint                i;
 
 	if (world == NULL || !is_on (component) || lrg_bond_component_find (world) != self)
 		return;
 	if (self->home != world)
-	{
-		g_set_weak_pointer (&self->home, world);
-		_lrg_air_share_set_bonded (world, TRUE);
-	}
+		take_level (self, world);
 	join_level (self, world);
+	if (self->saved != NULL)
+	{
+		names = _lrg_air_names_new (world);
+		lids = g_ptr_array_new_with_free_func (lids_free);
+		rest = read_lids (self->saved, lids);
+		if (rest != NULL && !_lrg_bond_is_save (self->bond, rest))
+			rest = NULL;
+		if (rest != NULL)
+			load_lids (world, lids, names);
+	}
 	vessels = lrg_world3d_get_components_of_type (world, LRG_TYPE_VESSEL_COMPONENT);
 	pipes = lrg_world3d_get_components_of_type (world, LRG_TYPE_PIPE_COMPONENT);
 	hatches = lrg_world3d_get_components_of_type (world, LRG_TYPE_HATCH_COMPONENT);
@@ -2095,8 +2336,19 @@ lrg_bond_component_fixed_update (LrgComponent *component,
 		pour_source (self, g_ptr_array_index (sources, i), step);
 	if (self->saved != NULL)
 	{
-		if (!lrg_bond_load (self->bond, self->saved))
-			g_warning ("LrgBondComponent: what a saved game has of vessels and pipes does not fit this level");
+		g_auto(GStrv) unfit = NULL;
+
+		name_parts (self, world, names);
+		if (rest == NULL || !lrg_bond_load (self->bond, rest, &unfit))
+			g_warning ("LrgBondComponent: what a saved game has of vessels and pipes is damaged; they stay as they are");
+		else
+			tell_parts (self, vessels, pipes);
+		if (unfit != NULL)
+		{
+			g_autofree gchar *list = g_strjoinv (", ", unfit);
+
+			g_warning ("LrgBondComponent: not in both the saved game and this level, and left as it was: %s", list);
+		}
 		g_clear_pointer (&self->saved, g_free);
 	}
 	lrg_bond_step (self->bond, step);
@@ -2319,21 +2571,6 @@ lrg_bond_component_update (LrgComponent *component,
 		show_slick (LRG_BOND_COMPONENT (component), world, g_ptr_array_index (sources, i));
 }
 
-/* Lets go of the level: air and liquid go their own ways again. */
-static void
-let_go (LrgBondComponent *self)
-{
-	stop_sounds (self);
-	join_bodies (self, NULL, FALSE);
-	lrg_bond_set_air (self->bond, NULL);
-	lrg_bond_set_flow (self->bond, NULL, NULL);
-	if (self->home != NULL)
-		_lrg_air_share_set_bonded (self->home, FALSE);
-	g_clear_weak_pointer (&self->home);
-	g_weak_ref_set (&self->air, NULL);
-	self->wait = 0;
-}
-
 static void
 on_enabled (LrgBondComponent *self)
 {
@@ -2355,7 +2592,7 @@ lrg_bond_component_world_exited (LrgComponent *component,
                                  LrgWorld3D   *world)
 {
 	let_go (LRG_BOND_COMPONENT (component));
-	_lrg_air_share_set_bonded (world, FALSE);
+	part_level (LRG_BOND_COMPONENT (component), world);
 }
 
 static void
@@ -2470,10 +2707,79 @@ lrg_bond_component_new (void)
 
 /* ----- Saving ----- */
 
+/* What was set since the last step would only get to the bond in the next. */
+static void
+catch_up (LrgBondComponent *self,
+          GPtrArray        *vessels,
+          GPtrArray        *pipes)
+{
+	guint i;
+	guint k;
+
+	for (i = 0; i < vessels->len; i++)
+	{
+		LrgVesselComponent *v = g_ptr_array_index (vessels, i);
+
+		if (v->bond != self->bond)
+			continue;
+		lrg_bond_set_heat (self->bond, v->id, v->watts, v->wall);
+		open_vessel (v, self->bond, 0, v->open_top);
+		open_vessel (v, self->bond, 1, v->open_bottom);
+	}
+	for (i = 0; i < pipes->len; i++)
+	{
+		const LrgPipeComponent *p = g_ptr_array_index (pipes, i);
+
+		for (k = 0; k < self->bond->pipes->len && p->bond == self->bond; k++)
+		{
+			BondPipe *now = &g_array_index (self->bond->pipes, BondPipe, k);
+
+			if (now->id != p->id)
+				continue;
+			now->w.open = p->open;
+			now->w.pump_pressure = p->pump_pressure;
+			now->w.pump_flow = p->pump_flow;
+			break;
+		}
+	}
+}
+
 gchar *
 _lrg_bond_component_save (LrgBondComponent *self)
 {
-	return self->saved != NULL ? g_strdup (self->saved) : lrg_bond_save (self->bond);
+	LrgWorld3D          *world = lrg_component_get_world3d (LRG_COMPONENT (self));
+	g_autoptr(AirNames)  names = NULL;
+	g_autoptr(GPtrArray) vessels = NULL;
+	g_autoptr(GPtrArray) pipes = NULL;
+	g_autofree gchar    *rest = NULL;
+	GString             *out;
+	guint                i;
+
+	if (self->saved != NULL)
+		return g_strdup (self->saved);
+	if (world == NULL)
+		return lrg_bond_save (self->bond);
+	names = _lrg_air_names_new (world);
+	vessels = lrg_world3d_get_components_of_type (world, LRG_TYPE_VESSEL_COMPONENT);
+	pipes = lrg_world3d_get_components_of_type (world, LRG_TYPE_PIPE_COMPONENT);
+	catch_up (self, vessels, pipes);
+	out = g_string_new (NULL);
+	for (i = 0; i < vessels->len; i++)
+	{
+		LrgVesselComponent *v = g_ptr_array_index (vessels, i);
+		LrgEntity3D        *entity = lrg_component_get_entity (LRG_COMPONENT (v));
+
+		if (entity == NULL)
+			continue;
+		g_string_append (out, "lids");
+		_lrg_bond_write_word (out, lrg_entity3d_ensure_guid (entity));
+		_lrg_bond_write_word (out, _lrg_air_names_get (names, entity));
+		g_string_append_printf (out, " %d %d\n", v->open_top ? 1 : 0, v->open_bottom ? 1 : 0);
+	}
+	name_parts (self, world, names);
+	rest = lrg_bond_save (self->bond);
+	g_string_append (out, rest);
+	return g_string_free (out, FALSE);
 }
 
 void

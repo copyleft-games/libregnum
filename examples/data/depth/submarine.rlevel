@@ -21,7 +21,7 @@ nodes:
     guid: de000000-0000-4000-8000-000000000001
     transform: {location: [0, 0, 0]}
     components:
-      - {type: sea-column3d, props: {size: 4000, depth: 1000, surface-temperature: 12, deep-temperature: 5, thermocline: 150}}
+      - {type: sea-column3d, props: {size: 4000, depth: 1000, surface-temperature: 285.15, deep-temperature: 278.15, thermocline: 150}}
   - name: Light from above
     guid: de000000-0000-4000-8000-000000000002
     transform: {rotation: [-1.4, 0.3, 0]}

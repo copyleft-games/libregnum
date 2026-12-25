@@ -1565,9 +1565,10 @@ lrg_hull_get_crush_depth (LrgHull *self,
  * Saving
  * ========================================================================== */
 
-#define SAVED_MAGIC 0x324c5548u         /* HUL2, little endian */
+#define SAVED_MAGIC 0x334c5548u         /* HUL3, little endian */
 #define ROOM_NUMBERS (LRG_AIR_N_SPECIES + 2u)
-#define PART_START   (18u + 4u * HULL_HOLES)
+#define PART_HOLES   22u
+#define PART_START   (PART_HOLES + 4u * HULL_HOLES)
 #define PART_NUMBERS (PART_START + 5u * HULL_CRACKS)
 #define HEAD         7u
 
@@ -1627,6 +1628,9 @@ _lrg_hull_save (LrgHull *self)
 		put (out, p->folding ? 1.0 : 0.0);
 		put (out, p->driven);
 		put (out, p->jammed ? 1.0 : 0.0);
+		put (out, p->drive);
+		for (k = 0; k < 3; k++)
+			put (out, p->drive_way[k]);
 		for (k = 0; k < HULL_HOLES; k++)
 		{
 			put (out, p->holes[k].at[0]);
@@ -1701,10 +1705,13 @@ _lrg_hull_load (LrgHull *self,
 		if (at[6] < 0.0 || at[7] < 0.0 || at[9] < 0.0 || at[9] > HULL_HOLES)
 			return FALSE;
 		if (at[10] < 0.0 || at[10] > 4294967295.0 || at[11] < 0.0 || at[11] > 1.0 || at[12] < 0.0 || at[13] < 0.0 || at[13] > 1.0
-		    || at[14] < 0.0 || at[16] < 0.0)
+		    || at[14] < 0.0 || at[16] < 0.0 || at[18] < 0.0)
 			return FALSE;
+		for (k = 19; k < PART_HOLES; k++)
+			if (fabs (at[k]) > 1.001)
+				return FALSE;
 		for (k = 0; k < HULL_HOLES; k++)
-			if (at[18 + 4 * k + 3] < 0.0)
+			if (at[PART_HOLES + 4 * k + 3] < 0.0)
 				return FALSE;
 		for (k = 0; k < 5u * HULL_CRACKS; k++)
 			if (at[PART_START + k] < 0.0 || (k % 5u == 4u && at[PART_START + k] > 3.0))
@@ -1718,9 +1725,10 @@ _lrg_hull_load (LrgHull *self,
 	{
 		HullRoom *r = g_ptr_array_index (self->rooms, i);
 
-		self->sea_water += at[0] * scale - r->water;
+		self->sea_water -= r->water;
 		self->given += r->energy - at[1];
 		r->water = r->shape != NULL ? MIN (at[0] * scale, 1.2 * r->volume * self->density) : 0.0;
+		self->sea_water += r->water;
 		r->energy = at[1];
 		for (k = 0; k < LRG_AIR_N_SPECIES; k++)
 		{
@@ -1748,10 +1756,10 @@ _lrg_hull_load (LrgHull *self,
 		p->n_holes = (guint) at[9];
 		for (k = 0; k < HULL_HOLES; k++)
 		{
-			p->holes[k].at[0] = (gfloat) at[18 + 4 * k];
-			p->holes[k].at[1] = (gfloat) at[19 + 4 * k];
-			p->holes[k].at[2] = (gfloat) at[20 + 4 * k];
-			p->holes[k].area = MIN (at[21 + 4 * k], p->strength.opening);
+			p->holes[k].at[0] = (gfloat) at[PART_HOLES + 4 * k];
+			p->holes[k].at[1] = (gfloat) at[PART_HOLES + 1 + 4 * k];
+			p->holes[k].at[2] = (gfloat) at[PART_HOLES + 2 + 4 * k];
+			p->holes[k].area = MIN (at[PART_HOLES + 3 + 4 * k], p->strength.opening);
 		}
 		p->splits = (guint) at[10];
 		p->split_share = at[11];
@@ -1761,7 +1769,9 @@ _lrg_hull_load (LrgHull *self,
 		p->folding = at[15] > 0.5 && p->broken;
 		p->driven = MIN (at[16], 1e3);
 		p->jammed = at[17] > 0.5;
-		p->drive = 0.0;
+		p->drive = MIN (at[18], 1e4);
+		for (k = 0; k < 3; k++)
+			p->drive_way[k] = (gfloat) at[19 + k];
 		for (k = 0; k < HULL_CRACKS; k++)
 		{
 			const gdouble *c = at + PART_START + 5u * k;
@@ -1968,7 +1978,7 @@ lrg_hull_init (LrgHull *self)
 	self->pumps = g_ptr_array_new_with_free_func (pump_free);
 	self->links = g_array_new (FALSE, TRUE, sizeof (HullLink));
 	self->events = g_array_new (FALSE, TRUE, sizeof (LrgHullEvent));
-	self->sea = lrg_sea_column_new (35.0, 10.0, 4.0, 500.0, HULL_AIR, 9.81);
+	self->sea = lrg_sea_column_new (35.0, 283.15, 277.15, 500.0, HULL_AIR, 9.81);
 	lrg_sea_column_sample (self->sea, 0.0, &top);
 	self->density = top.density;
 	self->gravity = 9.81;

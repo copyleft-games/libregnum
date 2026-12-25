@@ -33,12 +33,13 @@ struct _LrgHullMountComponent
 	gboolean         begun;
 	gboolean         off;
 	gfloat           home[3];          /* where it was put, beside its parent */
+	gfloat           at[3];            /* a thing that comes off: where that was, in the hull */
 	gfloat           length;           /* m between the ends when it was made */
 	gfloat           sag;
 	gfloat           shown;
 	gfloat           moved[2][3];      /* what its ends have gone, in the space of its parent */
 	gfloat           fall[3];          /* a thing that has come off, m/s */
-	gfloat           fallen[3];
+	gfloat           fallen[3];        /* m, in the hull */
 	gboolean         rests;
 };
 
@@ -194,23 +195,68 @@ show_between (LrgHullMountComponent *self,
 	lrg_mesh_data_free (mesh);
 }
 
+/* Where the space of its parent is in the hull, whatever is between the two, and the
+ * way back.  FALSE when there is none. */
+static gboolean
+find_parent (LrgHullMountComponent *self,
+             LrgHullComponent      *home,
+             gfloat                *out,
+             gfloat                *out_back)
+{
+	LrgEntity3D *entity = lrg_entity3d_get_parent (lrg_component_get_entity (LRG_COMPONENT (self)));
+	LrgEntity3D *top = lrg_component_get_entity (LRG_COMPONENT (home));
+	gfloat       m[16];
+	gfloat       scale[3];
+	guint        i;
+	guint        k;
+
+	/* step by step and not by way of the world: far from its middle a float has
+	 * millimetres left */
+	lrg_math3d_identity (out);
+	for (; entity != NULL && entity != top; entity = lrg_entity3d_get_parent (entity))
+	{
+		lrg_entity3d_get_local_matrix (entity, m);
+		lrg_math3d_multiply (m, out, out);
+	}
+	/* the metres of a hull are those of the world */
+	lrg_entity3d_get_world_scale (top, scale);
+	for (i = 0; i < 4; i++)
+		for (k = 0; k < 3; k++)
+			out[4 * i + k] *= scale[k];
+	return lrg_math3d_invert (out, out_back);
+}
+
+/* Puts it @away from its place: a way in the hull. */
+static void
+put_away (LrgHullMountComponent *self,
+          const gfloat          *back,
+          const gfloat          *away)
+{
+	gfloat at[3];
+	guint  k;
+
+	for (k = 0; k < 3; k++)
+		at[k] = self->home[k] + back[k] * away[0] + back[4 + k] * away[1] + back[8 + k] * away[2];
+	lrg_entity3d_set_position (lrg_component_get_entity (LRG_COMPONENT (self)), at);
+}
+
 /* A thing that has come off falls to the lowest wall of its room. */
 static void
 let_fall (LrgHullMountComponent *self,
           LrgHull               *hull,
+          const gfloat          *back,
           const gfloat          *down,
           gfloat                 step)
 {
 	gfloat at[3];
 	gfloat world[3];
-	gfloat gone[3];
 	guint  k;
 
 	for (k = 0; k < 3; k++)
 	{
 		self->fall[k] += 9.81f * down[k] * step;
 		self->fallen[k] += self->fall[k] * step;
-		at[k] = self->home[k] + self->fallen[k] + 0.08f * down[k];
+		at[k] = self->at[k] + self->fallen[k] + 0.08f * down[k];
 	}
 	_lrg_hull_to_world (hull, at, world);
 	if (lrg_hull_sample (hull, world, NULL, NULL) == 0)
@@ -219,9 +265,7 @@ let_fall (LrgHullMountComponent *self,
 			self->fallen[k] -= self->fall[k] * step;
 		self->rests = TRUE;
 	}
-	for (k = 0; k < 3; k++)
-		gone[k] = self->home[k] + self->fallen[k];
-	lrg_entity3d_set_position (lrg_component_get_entity (LRG_COMPONENT (self)), gone);
+	put_away (self, back, self->fallen);
 }
 
 static void
@@ -234,6 +278,8 @@ lrg_hull_mount_component_late_update (LrgComponent *component,
 	LrgHull               *hull = home != NULL ? lrg_hull_component_get_hull (home) : NULL;
 	gfloat                 ends[2][3];
 	gfloat                 place[16];
+	gfloat                 parent[16];
+	gfloat                 back[16];
 	gfloat                 down[3];
 	gfloat                 now = 0.0f;
 	guint                  i;
@@ -252,9 +298,11 @@ lrg_hull_mount_component_late_update (LrgComponent *component,
 		return;
 	for (k = 0; k < 3; k++)
 		down[k] = -hull->pose[4 * k + 1];
+	if (self->kind == LRG_HULL_MOUNT_THING && !find_parent (self, home, parent, back))
+		return;
 	if (self->kind == LRG_HULL_MOUNT_THING && self->off)
 	{
-		let_fall (self, hull, down, MIN (delta, 0.05f));
+		let_fall (self, hull, back, down, MIN (delta, 0.05f));
 		return;
 	}
 	/* where its ends are in the hull, from where they were put */
@@ -262,7 +310,9 @@ lrg_hull_mount_component_late_update (LrgComponent *component,
 		return;
 	for (k = 0; k < 3; k++)
 	{
-		ends[0][k] = self->kind == LRG_HULL_MOUNT_THING ? self->home[k] : place[12 + k];
+		/* a thing has been moved since it was put there */
+		ends[0][k] = self->kind != LRG_HULL_MOUNT_THING ? place[12 + k]
+		             : parent[k] * self->home[0] + parent[4 + k] * self->home[1] + parent[8 + k] * self->home[2] + parent[12 + k];
 		ends[1][k] = place[12 + k] + place[k] * self->to[0] + place[4 + k] * self->to[1] + place[8 + k] * self->to[2];
 	}
 	for (i = 0; i < 2; i++)
@@ -286,14 +336,17 @@ lrg_hull_mount_component_late_update (LrgComponent *component,
 			const gfloat turned = place[k] * self->moved[0][0] + place[4 + k] * self->moved[0][1] + place[8 + k] * self->moved[0][2];
 
 			now += turned * turned;
-			gone[k] = self->home[k] + turned;
+			gone[k] = turned;
 		}
 		self->sag = sqrtf (now);
 		if (self->holds > 0.0f && self->sag > self->holds)
+		{
 			self->off = TRUE;
+			memcpy (self->at, ends[0], sizeof self->at);
+		}
 		else if (fabsf (self->sag - self->shown) > 2e-4f)
 		{
-			lrg_entity3d_set_position (entity, gone);
+			put_away (self, back, gone);
 			self->shown = self->sag;
 		}
 		return;
