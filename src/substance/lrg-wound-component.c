@@ -814,12 +814,29 @@ make_holes (LrgWoundComponent   *self,
 			_lrg_wound_cloth_add_hole (cloth, back ? track->exit_rest : track->entry_rest,
 			                           back ? 0.8 * track->hole_out : track->hole_in > 0.0 ? track->hole_in : 0.0042, back, seed + i);
 	}
-	if (n == 0 || !lrg_outfit_covers (self->outfit, 0, track->region))
+	for (i = 0; i < n; i++)
+		if (lrg_outfit_covers (self->outfit, i, track->region))
+			return;
+	/* bare skin; a graze is a furrow from one end to the other */
 	{
+		const guint pieces = track->outcome == LRG_WOUND_OUTCOME_GRAZE ? (back ? 0 : 6) : 1;
+		guint       k;
+
 		find_skins (self);
 		for (i = 0; i < self->skins->len; i++)
-			_lrg_wound_cloth_add_hole (((Skin *) g_ptr_array_index (self->skins, i))->stain, back ? track->exit_rest : track->entry_rest,
-			                           back ? track->hole_out : track->hole_in, back, seed + i);
+			for (k = 0; k < pieces; k++)
+			{
+				WoundCloth  *stain = ((Skin *) g_ptr_array_index (self->skins, i))->stain;
+				const gfloat t = pieces > 1 ? (gfloat) k / (gfloat) (pieces - 1) : back ? 1.0f : 0.0f;
+				gfloat       at[3];
+				guint        j;
+
+				for (j = 0; j < 3; j++)
+					at[j] = track->entry_rest[j] + t * (track->exit_rest[j] - track->entry_rest[j]);
+				if (_lrg_wound_cloth_is_near (stain, at, 0.03f))
+					_lrg_wound_cloth_add_hole (stain, at, (pieces > 1 ? 0.55 + 0.35 * sin (G_PI * t) : 1.0) * (back ? track->hole_out : track->hole_in),
+					                           back, seed + k);
+			}
 	}
 }
 

@@ -760,6 +760,7 @@ _lrg_wound_cloth_advance (WoundCloth *self,
 	const gfloat      gel = (gfloat) _lrg_wound_settings_k (self->settings, WOUND_K_GEL_TIME);
 	gfloat            off;               /* outwards: the other side lies on somebody */
 	const gfloat      critical = MAX (0.25f * self->hold, 5e-3f);
+	const gfloat      uptake2 = (gfloat) (self->traits.uptake * self->traits.uptake);
 	LrgConditionFlows flows;
 	gfloat           *runs;
 	gfloat           *water;
@@ -812,7 +813,9 @@ _lrg_wound_cloth_advance (WoundCloth *self,
 		{
 			const gfloat room = MAX (self->hold - held, 0.0f);
 			const gfloat set = age[i] > 0.3f * gel ? 1.0f - expf (-(gfloat) dt * 3.0f * age[i] / (gel * gel)) : 0.0f;
-			gfloat       stays = MIN (runs[i], room * (1.0f - expf (-(gfloat) dt / 0.6f)));
+			/* no faster than it drinks */
+			const gfloat sip = sqrtf (held * held + uptake2 * (gfloat) dt) - held;
+			gfloat       stays = MIN (runs[i], MIN (sip, room));
 
 			stays += (runs[i] - stays) * set;
 			runs[i] -= stays;
@@ -954,20 +957,18 @@ _lrg_wound_cloth_add_hole (WoundCloth   *self,
 		self->n_holes--;
 	}
 	hole = &self->holes[self->n_holes++];
-	memcpy (hole->at, self->shape->level->position + 3 * nearest (self->shape, rest), sizeof hole->at);
-	/* on the cloth, but not in the middle of one of its spots */
 	{
-		gfloat d[3];
-		gfloat far = 0.0f;
-		guint  k;
+		/* straight above where the skin has it */
+		const gint    i = nearest (self->shape, rest);
+		const gfloat *at = self->shape->level->position + 3 * i;
+		const gfloat *out_of = self->shape->level->normal + 3 * i;
+		gfloat        d = 0.0f;
+		guint         k;
 
 		for (k = 0; k < 3; k++)
-		{
-			d[k] = rest[k] - hole->at[k];
-			far += d[k] * d[k];
-		}
-		if (far < 4.0f * self->shape->spacing * self->shape->spacing)
-			memcpy (hole->at, rest, sizeof hole->at);
+			d += (rest[k] - at[k]) * out_of[k];
+		for (k = 0; k < 3; k++)
+			hole->at[k] = rest[k] - d * out_of[k];
 	}
 	hole->radius = (gfloat) CLAMP (radius, 5e-4, 0.05);
 	hole->out = out;
@@ -1267,8 +1268,10 @@ paint_tile (WoundCloth  *self,
 				_lrg_blood_look_color (&look_, blood[0], blood[1], blood[2], under, rgb);
 				for (k = 0; k < 3; k++)
 				{
-					/* a grey ring is wiped off the bullet; through the hole it is dark */
-					gfloat v = rgb[k] * (1.0f - 0.55f * close * (1.0f - hole));
+					/* a grey ring is wiped off the bullet onto cloth, skin is raw there;
+					 * through the hole it is dark */
+					const gfloat ring = self->skin ? (k == 0 ? 0.30f : 0.75f) : 0.55f;
+					gfloat       v = rgb[k] * (1.0f - ring * close * (1.0f - hole));
 
 					v = v * (1.0f - hole) + hole * (k == 0 ? 0.016f : 0.0035f);
 					v = v <= 0.0031308f ? 12.92f * v : 1.055f * powf (v, 1.0f / 2.4f) - 0.055f;

@@ -130,7 +130,7 @@ _lrg_blood_look_color (const LrgBloodLook *look,
                        const gfloat       *under,
                        gfloat             *color)
 {
-	static const gfloat fresh[3] = { 7.0f, 60.0f, 52.0f };
+	static const gfloat fresh[3] = { 10.0f, 60.0f, 52.0f };
 	static const gfloat old[3] = { 14.0f, 36.0f, 60.0f };
 	static const gfloat deep_fresh[3] = { 0.070f, 0.0040f, 0.0045f };
 	static const gfloat deep_old[3] = { 0.030f, 0.0105f, 0.0060f };
@@ -149,7 +149,7 @@ _lrg_blood_look_color (const LrgBloodLook *look,
 			const gfloat high = MAX (look->paint[0], MAX (look->paint[1], look->paint[2]));
 
 			deep = look->paint[k];
-			eats = 60.0f - 53.0f * look->paint[k] / MAX (high, 1e-3f);
+			eats = 60.0f - 50.0f * look->paint[k] / MAX (high, 1e-3f);
 		}
 		left = expf (-eats * mass);
 		color[k] = under[k] * left * (1.0f - 0.25f * wet * (1.0f - left)) + deep * (1.0f - left);

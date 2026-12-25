@@ -71,7 +71,7 @@ static const Case cases[] = {
 	  { 1.0f, -0.05f, -0.80f }, { 0.0f, -0.22f, -0.02f }, { 2.6f, 1.25f, -1.9f }, { 0.0f, 0.86f, -0.15f }, 10.0f },
 	{ "d", "Chest; a vest of aramid cloth over the shirt", "vest", "vest", "spine", "chest", 1.0f, { 0.0f, 0.06f, -0.06f },
 	  { 0.95f, 0.10f, 0.35f }, { 0.0f, -0.05f, 0.0f }, { 2.6f, 1.35f, -1.2f }, { 0.0f, 0.90f, 0.0f }, 0.0f },
-	{ "e", "A graze at the forearm; bare skin", "shirt", "shirt", "lower_arm.L", "hand.L", 0.40f, { 0.0f, 0.0190f, 0.0270f },
+	{ "e", "A graze at the forearm; bare skin", "shirt", "shirt", "lower_arm.L", "hand.L", 0.40f, { 0.0f, 0.0060f, 0.0335f },
 	  { 0.42f, 0.10f, -0.50f }, { 0.0f, -0.04f, 0.0f }, { 2.4f, 1.15f, -1.9f }, { 0.0f, 0.86f, -0.15f }, 0.0f },
 };
 
@@ -571,6 +571,9 @@ typedef struct
 	GArray *sound;          /* gfloat, mono */
 	GArray *coming;         /* gfloat: what drops still have to say */
 	guint   frames;
+	guint   passed;         /* with those that are left out */
+	guint   first;          /* only these pictures are made: long films in parts */
+	guint   last;
 	gint64  start;
 } Film;
 
@@ -769,12 +772,19 @@ shoot_frame (Film        *film,
              const gchar *how,
              gboolean     cut)
 {
-	g_autofree gchar *way = scene->hit ? tell_way (scene) : g_strdup ("9 mm, 8 g, 360 m/s");
-	g_autofree gchar *blood = how != NULL ? g_strdup (how) : scene->hit ? tell_blood (scene) : g_strdup ("");
+	g_autofree gchar *way = NULL;
+	g_autofree gchar *blood = NULL;
 	g_autofree gchar *clock = NULL;
 	guint             k;
 	gfloat            eye[3];
 
+	if (film->passed++ < film->first || film->passed > film->last)
+	{
+		g_array_set_size (scene->ticks, 0);
+		return;
+	}
+	way = scene->hit ? tell_way (scene) : g_strdup ("9 mm, 8 g, 360 m/s");
+	blood = how != NULL ? g_strdup (how) : scene->hit ? tell_blood (scene) : g_strdup ("");
 	{
 		g_autoptr(GrlVector3) at = lrg_camera3d_get_position (camera);
 
@@ -892,7 +902,9 @@ play_case (Film        *film,
 			const gdouble          now = before * pow (times / before, smooth ((gdouble) k / 40.0));
 
 			advance (&scene, 1.0 / 60.0, now);
-			shoot_frame (film, &scene, camera, 1.0 / 60.0, now, pace, NULL, k == 0 && (i == 0 || view != (short_one ? brief[i - 1].view : later[i - 1].view)));
+			if (film->passed >= film->last)
+				break;
+			shoot_frame (film, &scene, camera, 1.0 / 60.0, now, pace, NULL, film->frames == 0 || (k == 0 && (i == 0 || view != (short_one ? brief[i - 1].view : later[i - 1].view))));
 		}
 	}
 	close_scene (&scene);
@@ -902,6 +914,8 @@ play_case (Film        *film,
 static int
 make_film (const gchar *path,
            const gchar *key,
+           gint         first,
+           gint         last,
            gint         width,
            gint         height)
 {
@@ -929,6 +943,8 @@ make_film (const gchar *path,
 	                           "-c:v libx264 -preset veryfast -crf 23 -pix_fmt yuv420p %s", width, height, quoted);
 	memset (&film, 0, sizeof film);
 	film.stage = &stage;
+	film.first = (guint) MAX (first, 0);
+	film.last = last > 0 ? (guint) last : G_MAXUINT;
 	film.start = g_get_monotonic_time ();
 	film.sound = g_array_new (FALSE, FALSE, sizeof (gfloat));
 	film.coming = g_array_new (FALSE, TRUE, sizeof (gfloat));
@@ -966,11 +982,15 @@ main (int   argc,
 	g_autofree gchar         *floor = NULL;
 	g_autofree gchar         *view = NULL;
 	g_autofree gchar         *after = NULL;
+	gint                      first = 0;
+	gint                      last = 0;
 	gint                      width = 1280;
 	gint                      height = 720;
 	gboolean                  license = FALSE;
 	const GOptionEntry        entries[] = {
 		{ "film", 'f', 0, G_OPTION_ARG_FILENAME, &film, "Write a film with sound of one case (needs ffmpeg)", "FILE" },
+		{ "from", 0, 0, G_OPTION_ARG_INT, &first, "First picture of a film that is made in parts", "N" },
+		{ "until", 0, 0, G_OPTION_ARG_INT, &last, "And the one after its last", "N" },
 		{ "picture", 'o', 0, G_OPTION_ARG_FILENAME, &picture, "Write pictures", "FILE" },
 		{ "case", 'c', 0, G_OPTION_ARG_STRING, &key, "Which shot: a to e; for a film also f1 to f4: four floors (default: a)", "KEY" },
 		{ "floor", 0, 0, G_OPTION_ARG_STRING, &floor, "tile, wood, carpet or soil (default: tile)", "NAME" },
@@ -1003,7 +1023,7 @@ main (int   argc,
 	width = CLAMP (width, 320, 7680) / 2 * 2;
 	height = CLAMP (height, 180, 4320) / 2 * 2;
 	if (film != NULL)
-		return make_film (film, key != NULL ? key : "a", width, height);
+		return make_film (film, key != NULL ? key : "a", first, last, width, height);
 	if (picture != NULL)
 		return make_pictures (picture, key != NULL ? key : "a", floor != NULL ? floor : "tile", view, after, width, height);
 	return print_all (key);
