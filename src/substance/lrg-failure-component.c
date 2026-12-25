@@ -1314,7 +1314,7 @@ lrg_failure_component_join (LrgFailureComponent  *self,
 			return FALSE;
 		}
 		/* a crate, a post and a brick have sides too: they are no panels */
-		cube = thin <= 0.34f * middle;
+		cube = thin <= 0.42f * middle;
 	}
 	self->is_mesh = !cube;
 	if (!cube)

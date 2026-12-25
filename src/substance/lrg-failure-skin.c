@@ -1169,7 +1169,8 @@ _lrg_failure_skin_make_mesh (const FailureSkin *self)
 				g_array_append_vals (normals, n, 3);
 				g_array_append_vals (uvs, uv, 2);
 				{
-					const gfloat light = V (self, t->v[k])->light;
+					/* of the wall of a bore, that runs from the day into the dark, the mean */
+					const gfloat light = cbrtf (V (self, t->v[0])->light * V (self, t->v[1])->light * V (self, t->v[2])->light);
 					const gfloat color[4] = { light, light, light, 1.0f };
 
 					g_array_append_vals (colors, color, 4);

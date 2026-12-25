@@ -1678,7 +1678,7 @@ build_faces (Net     *net,
 
 				if (slots[i] != slot)
 					continue;
-				out->light = slot == LRG_FAILURE_SHEET_SLOT_SKIN ? 1.0f : (light_at (net, c[0], up) + light_at (net, c[1], up) + light_at (net, c[2], up)) / 3.0f;
+				out->light = slot == LRG_FAILURE_SHEET_SLOT_SKIN ? 1.0f : cbrtf (light_at (net, c[0], up) * light_at (net, c[1], up) * light_at (net, c[2], up));
 				if (flat)
 				{
 					out_flat (out, slot, p + 3u * c[0], p + 3u * c[1], p + 3u * c[2]);
