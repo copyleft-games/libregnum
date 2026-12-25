@@ -12,6 +12,7 @@ What things are made of, in one place: weight, strength, warmth, water, sound. A
 - [[file:properties.org][Properties]]: all of them with units, and your own
 - [[file:pairs.org][Two that touch]]: friction, wear, sticking, wetting, corrosion
 - [[file:code.org][From code and scripts]]: asking fast, laws, changing, the older descriptions
+- [[file:library.org][The library]]: 128 materials
 - [[file:differences.org][How far the numbers of today are from the library]]
 
 *Headers* - =substance/*.h= (through =<libregnum.h>=)
@@ -48,6 +49,8 @@ glows-when-struck: 0.8     # a property of this game
 - Nonsense is refused: =my-crystal.material.yaml:4: density: nothing has -3 kg/m3; it is from 0.001 kg/m3 to 1e+06 kg/m3 (dry, with its pores)=. Lighter than air is unusual, but allowed.
 
 In the editor: panel *Materials*, choose what it is like, type a name, *Make one like this*.
+
+[[file:images/panel.png]]
 
 ** Where a number comes from
 :PROPERTIES:

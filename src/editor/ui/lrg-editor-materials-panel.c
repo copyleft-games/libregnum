@@ -506,7 +506,7 @@ lrg_editor_materials_panel_init (LrgEditorMaterialsPanel *self)
 	lrg_table_set_selection_mode (self->table, LRG_SELECTION_MODE_NONE);
 	lrg_table_add_column (self->table, "Property", cell_property, NULL, NULL, 150.0f, LRG_TABLE_COLUMN_RESIZABLE);
 	lrg_table_add_column (self->table, "Value", cell_value, NULL, NULL, 160.0f, LRG_TABLE_COLUMN_RESIZABLE);
-	lrg_table_add_column (self->table, "", cell_guess, NULL, NULL, 48.0f, LRG_TABLE_COLUMN_RESIZABLE);
+	lrg_table_add_column (self->table, "", cell_guess, NULL, NULL, 64.0f, LRG_TABLE_COLUMN_RESIZABLE);
 	lrg_table_add_column (self->table, "Where from", cell_from, NULL, NULL, 220.0f, wide);
 	lrg_table_set_model (self->table, G_LIST_MODEL (self->values));
 	add_to (c, LRG_WIDGET (self->table));

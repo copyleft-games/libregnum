@@ -6,7 +6,7 @@
 *[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Substance]]* > Pairs
 #+end_quote
 
-Friction belongs to two materials, not to one. =lrg_substance_library_get_pair()= gives an =LrgSubstancePair=; keep it and ask it each frame.
+Friction belongs to two materials, not to one. =lrg_substance_library_get_pair()= gives an =LrgSubstancePair=; keep it (=lrg_substance_pair_ref()=, =lrg_substance_pair_unref()=) and ask it each frame.
 
 #+begin_src c
 static gdouble
@@ -26,6 +26,7 @@ grip_in_the_rain (LrgSubstance *tyre,
 | wear of each | =lrg_substance_pair_get_wear()= | Archard 1953, volume by load, way and hardness |
 | sticking | =lrg_substance_pair_get_sticking()= | work to part clean faces, Owens and Wendt 1969 |
 | which metal is eaten | =lrg_substance_pair_get_galvanic()= | volts between them in sea water |
+| where the friction is from | =lrg_substance_pair_get_source()= | nothing: it is worked out |
 | anything else a file says | =lrg_substance_pair_get()= | not known |
 | the angle of a liquid | =lrg_substance_library_get_liquid_angle()= | from =water-angle= and =surface-energy-apolar=, Owens and Wendt |
 

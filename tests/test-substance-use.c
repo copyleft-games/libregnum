@@ -121,6 +121,12 @@ test_hull (void)
 	g_assert_true (lrg_substance_fill_hull_material (get ("window-glass"), &glass));
 	g_assert_cmpfloat (glass.stretch, ==, 0.0);
 	within (glass.crack_speed, 1500, 1.3);
+	/* acrylic stretches a little and shatters all the same */
+	g_assert_true (lrg_substance_fill_hull_material (get ("acrylic"), &glass));
+	g_assert_cmpfloat (glass.stretch, ==, 0.0);
+	within (glass.crack_speed, 500, 1.3);
+	g_assert_true (lrg_substance_fill_hull_material (get ("aluminium"), &glass));
+	g_assert_cmpfloat (glass.stretch, >, 0.01);
 }
 
 static void

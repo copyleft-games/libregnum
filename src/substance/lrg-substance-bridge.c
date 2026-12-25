@@ -55,11 +55,17 @@ word_of (LrgSubstance *self,
 	return value != NULL ? value->value : otherwise;
 }
 
-/* Bends for good before it breaks. */
+/* Bends for good before it breaks: it stretches, and the zone in which it gives way
+ * before a crack, (K / yield)^2, is wider than a millimetre.  Steel has a third of
+ * a metre, acrylic and a file a third of a millimetre.  What stretches like rubber
+ * gives way whatever cracks do. */
 static gboolean
 is_ductile (LrgSubstance *self)
 {
-	return ask (self, "strain-at-break", 0.0) >= 0.02;
+	const gdouble stretch = ask (self, "strain-at-break", 0.0);
+	const gdouble zone = ask (self, "toughness", 0.0) / ask (self, "yield-strength", 1e9);
+
+	return stretch >= 0.3 || (stretch >= 0.02 && zone * zone >= 1e-3);
 }
 
 LrgDestructionMaterial *

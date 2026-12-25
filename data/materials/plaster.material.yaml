@@ -8,6 +8,7 @@ tensile-strength: { value: 1 MPa, wetness: { 0: 1, 0.05: 0.5, 0.3: 0.3 } }
 compressive-strength: { value: 6 MPa, wetness: { 0: 1, 0.05: 0.5, 0.3: 0.3 } }
 toughness: 0.15 MPa m^1/2
 conductivity: 0.45 W/(m K)
+hardness: 25 MPa
 heat-capacity: 1000 J/(kg K)
 expansion: 17e-6 1/K
 softening-point: 150 C
@@ -29,4 +30,4 @@ sources:
   "guess: weak when wet, as gypsum board loses 70 to 80 % (PMC7288319)": tensile-strength, compressive-strength
   "guess: gypsum loses its water between 100 and 150 C": softening-point
   "guess: drinks like brick": water-uptake
-  guess: density, stiffness, toughness, melts-into, color, dust-color, chunk-size
+  guess: hardness, density, stiffness, toughness, melts-into, color, dust-color, chunk-size
