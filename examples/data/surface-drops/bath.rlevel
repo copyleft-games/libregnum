@@ -9,14 +9,14 @@ name: drops-bath
 default_view: 3d
 environment:
   sky: {source: equirect, path: day.backdrop.yaml}
-  ibl: {enabled: true, resolution: 512}
+  ibl: {enabled: true, resolution: 512, diffuse_intensity: 0.45, specular_intensity: 0.4}
   ambient: {color: [0.50, 0.52, 0.55], intensity: 0.25}
   render_quality: {level: photoreal, exposure_compensation: 0.0, dynamic_resolution: false}
 nodes:
   - name: Sun
     guid: d5000000-0000-4000-8000-000000000101
     transform: {rotation: [-0.60, 0.75, 0]}
-    visual: {kind: light, params: {light_type: directional, cast_shadows: true, intensity: 1.6}}
+    visual: {kind: light, params: {light_type: directional, cast_shadows: true, intensity: 2.6}}
   - name: Camera
     guid: d5000000-0000-4000-8000-000000000102
     transform: {location: [0.1, 0.8, 1.1], rotation: [-0.12, 0, 0]}
