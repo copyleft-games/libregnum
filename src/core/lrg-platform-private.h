@@ -11,6 +11,8 @@
 
 #include <string.h>
 #include <glib.h>
+#include <graylib.h>
+#include "../lrg-version.h"
 
 G_BEGIN_DECLS
 
@@ -70,5 +72,12 @@ lrg_platform_asset_path_is_safe (const gchar *path)
 	}
 	return TRUE;
 }
+
+/* What a layout calls a key: UTF-8, or NULL when it types nothing */
+typedef const gchar * (*LrgPlatformKeyNameFunc) (GrlKey key);
+
+/* For tests: a layout in place of the window's; NULL ends it */
+LRG_AVAILABLE_IN_ALL
+void _lrg_platform_set_key_names (LrgPlatformKeyNameFunc func);
 
 G_END_DECLS

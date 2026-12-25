@@ -18,6 +18,8 @@
  * Helpers
  * ========================================================================== */
 
+#include "core/lrg-platform-private.h"
+
 /* no_font: layouts need a font; skip where the machine has none */
 static gboolean
 no_font (void)
@@ -640,6 +642,12 @@ test_area_moving (void)
 	entry_down (&e);
 }
 
+static const gchar *
+swapped_names (GrlKey key)
+{
+	return key == GRL_KEY_C ? "v" : key == GRL_KEY_V ? "c" : NULL;
+}
+
 static void
 test_area_clipboard (void)
 {
@@ -659,6 +667,31 @@ test_area_clipboard (void)
 	lrg_text_area_set_cursor (e.area, 3);
 	g_assert_true (lrg_text_area_paste (e.area));
 	g_assert_cmpstr (lrg_text_area_get_text (e.area), ==, " mecopy");
+
+	/* the older keys do the same */
+	lrg_text_area_select (e.area, 0, 3);
+	send_key (e.canvas, GRL_KEY_INSERT, LRG_INPUT_MODIFIER_CTRL);
+	lrg_text_area_set_cursor (e.area, 7);
+	send_key (e.canvas, GRL_KEY_INSERT, LRG_INPUT_MODIFIER_SHIFT);
+	g_assert_cmpstr (lrg_text_area_get_text (e.area), ==, " mecopy me");
+	lrg_text_area_select (e.area, 0, 7);
+	send_key (e.canvas, GRL_KEY_DELETE, LRG_INPUT_MODIFIER_SHIFT);
+	g_assert_cmpstr (lrg_text_area_get_text (e.area), ==, " me");
+	/* nothing selected: an ordinary Delete, the clipboard stays */
+	lrg_text_area_set_cursor (e.area, 0);
+	send_key (e.canvas, GRL_KEY_DELETE, LRG_INPUT_MODIFIER_SHIFT);
+	send_key (e.canvas, GRL_KEY_INSERT, LRG_INPUT_MODIFIER_SHIFT);
+	g_assert_cmpstr (lrg_text_area_get_text (e.area), ==, " mecopyme");
+
+	/* Ctrl+letter is the letter of the layout: here C and V changed places */
+	_lrg_platform_set_key_names (swapped_names);
+	lrg_text_area_set_text (e.area, "one");
+	lrg_text_area_select (e.area, 0, 3);
+	send_key (e.canvas, GRL_KEY_V, LRG_INPUT_MODIFIER_CTRL);
+	lrg_text_area_set_cursor (e.area, 3);
+	send_key (e.canvas, GRL_KEY_C, LRG_INPUT_MODIFIER_CTRL);
+	g_assert_cmpstr (lrg_text_area_get_text (e.area), ==, "oneone");
+	_lrg_platform_set_key_names (NULL);
 
 	/* what is pasted is cleaned: line ends, escapes, NULs */
 	lrg_text_area_set_text (e.area, "");

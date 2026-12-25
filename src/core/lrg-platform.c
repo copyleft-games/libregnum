@@ -712,6 +712,65 @@ lrg_platform_get_char_pressed (void)
 }
 
 /* ==========================================================================
+ * Keyboard layout
+ * ========================================================================== */
+
+static LrgPlatformKeyNameFunc key_names = NULL;
+
+void
+_lrg_platform_set_key_names (LrgPlatformKeyNameFunc func)
+{
+	key_names = func;
+}
+
+/* key_sign: the ASCII character a key types without modifiers, or 0 */
+static gchar
+key_sign (GrlKey key)
+{
+	const gchar *name = NULL;
+
+	if (key_names != NULL)
+		name = key_names (key);
+#ifndef LRG_PLATFORM_ANDROID
+	/* GLFW has names only while there is a window */
+	else if (IsWindowReady ())
+		name = GetKeyName ((int) key);
+#endif
+	return name != NULL && g_ascii_isgraph (name[0]) && name[1] == '\0' ? name[0] : 0;
+}
+
+/* layout_is_latin: whether any key in a letter's place types an ASCII letter */
+static gboolean
+layout_is_latin (void)
+{
+	gint k;
+
+	for (k = (gint) GRL_KEY_A; k <= (gint) GRL_KEY_Z; k++)
+		if (g_ascii_isalpha (key_sign ((GrlKey) k)))
+			return TRUE;
+	return FALSE;
+}
+
+/* lrg_platform_get_layout_key: documented in lrg-platform.h */
+GrlKey
+lrg_platform_get_layout_key (GrlKey key)
+{
+	gchar sign;
+
+	/* the printing keys of the main block; keypads are the same everywhere */
+	if ((gint) key <= (gint) GRL_KEY_SPACE || (gint) key > 0xFF)
+		return key;
+	sign = key_sign (key);
+	if (g_ascii_isalpha (sign))
+		return (GrlKey) g_ascii_toupper (sign);
+	/* the codes of these signs' keys are their ASCII characters */
+	if (key >= GRL_KEY_A && key <= GRL_KEY_Z && sign != 0 && strchr ("',-./;=[\\]`", sign) != NULL &&
+	    layout_is_latin ())
+		return (GrlKey) sign;
+	return key;
+}
+
+/* ==========================================================================
  * Android: storage, density, soft keyboard, hooks
  * ========================================================================== */
 

@@ -42,6 +42,7 @@
 #include "../paint/lrg-paint-icons.h"
 #include "../tween/lrg-spring.h"
 #include "../lrg-log.h"
+#include "../core/lrg-platform.h"
 
 /* ==========================================================================
  * Geometry constants (workspace units at zoom 1)
@@ -5916,6 +5917,10 @@ handle_key (LrgBlockEditor    *self,
 {
 	gboolean ctrl = (mods & LRG_INPUT_MODIFIER_CTRL) != 0;
 	gboolean shift = (mods & LRG_INPUT_MODIFIER_SHIFT) != 0;
+
+	/* Ctrl+C is the key with the C on it, wherever the layout has it */
+	if (ctrl)
+		key = lrg_platform_get_layout_key (key);
 
 	/* --- typing into a slot --- */
 	if (self->edit_block != NULL)

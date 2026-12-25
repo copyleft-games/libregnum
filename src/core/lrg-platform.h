@@ -15,6 +15,7 @@
 #endif
 
 #include <glib-object.h>
+#include <graylib.h>
 #include "../lrg-version.h"
 
 G_BEGIN_DECLS
@@ -281,6 +282,39 @@ gboolean     lrg_platform_is_soft_keyboard_requested (void);
  */
 LRG_AVAILABLE_IN_ALL
 gunichar     lrg_platform_get_char_pressed  (void);
+
+/**
+ * lrg_platform_get_layout_key:
+ * @key: a key, by its place
+ *
+ * Which letter a key has on the user's keyboard layout. A #GrlKey names a
+ * place: %GRL_KEY_Q is the key right of Tab on every keyboard, also where
+ * an A is printed on it. That suits a game's movement keys and is wrong
+ * for Ctrl+A. Look a shortcut with a letter up through this:
+ *
+ * |[<!-- language="C" -->
+ * if (ctrl && lrg_platform_get_layout_key (key) == GRL_KEY_C)
+ *     copy ();
+ * ]|
+ *
+ * - A key that types an ASCII letter gives %GRL_KEY_A to %GRL_KEY_Z, whose
+ *   values are the ASCII capitals.
+ * - A key in a letter's place that types an ASCII sign on a layout with
+ *   Latin letters gives that sign's key where there is one (Dvorak has a
+ *   semicolon where others have Z), so it is not taken for the letter.
+ * - Every other key gives @key: on a layout without Latin letters
+ *   (Cyrillic, Greek, Hebrew, ...) Ctrl+C is the key where C would be.
+ *   So it is too without a window and on Android.
+ *
+ * Keys that type no letter, like arrows and Enter, come back unchanged, so
+ * any key may be passed.
+ *
+ * Returns: the key to compare with
+ *
+ * Since: 0.36.4
+ */
+LRG_AVAILABLE_IN_ALL
+GrlKey       lrg_platform_get_layout_key    (GrlKey key);
 
 /* ==========================================================================
  * Lifecycle
