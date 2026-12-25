@@ -246,6 +246,7 @@ TEST_SOURCES := \
 	test-substance-layers.c \
 	test-substance-joints.c \
 	test-substance-strap.c \
+	test-soft-off.c \
 	test-substance-level.c \
 	test-substance-change.c \
 	test-substance-join.c \
