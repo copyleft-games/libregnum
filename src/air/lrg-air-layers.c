@@ -341,18 +341,23 @@ measure_room (LrgAirLayers     *self,
 			for (c[1] = lo[1]; c[1] < hi[1]; c[1]++)
 				for (c[0] = lo[0]; c[0] < hi[0]; c[0] += step)
 				{
-					LrgAirCell cell;
-					gdouble    middle;
-					gdouble    part;
-					guint      at;
+					LrgAirCell    cell;
+					/* a cell is in every layer it reaches into: layers are often
+					 * thinner than the cells of a large level, and one without a
+					 * middle of a cell in it would have no room for its air */
+					const gdouble under = MAX ((gdouble) origin[1] + (gdouble) edge * (gdouble) c[1], low);
+					const gdouble over = MIN ((gdouble) origin[1] + (gdouble) edge * ((gdouble) c[1] + 1.0), high);
+					gdouble       part;
+					guint         at;
 
 					if (!lrg_air_snapshot_get_cell (self->snap, 1, c[0], c[1], c[2], &cell) || cell.room != room->id
 					    || cell.volume <= 0.0f)
 						continue;
-					middle = (gdouble) origin[1] + (gdouble) edge * ((gdouble) c[1] + 0.5);
-					at = (guint) CLAMP (floor ((middle - low) / thick), 0.0, (gdouble) (n - 1u));
 					part = (gdouble) cell.volume * (gdouble) edge * (gdouble) edge * (gdouble) edge * (gdouble) (step * step);
-					layers[at].volume += part;
+					if (!(over - under > 1e-6))
+						continue;
+					for (at = (guint) CLAMP ((under - low) / thick, 0.0, (gdouble) (n - 1u)); at < n && layers[at].low < over; at++)
+						layers[at].volume += part * MAX (MIN (layers[at].high, over) - MAX (layers[at].low, under), 0.0) / (over - under);
 					sum += part;
 				}
 	}

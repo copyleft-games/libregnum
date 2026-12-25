@@ -1036,6 +1036,63 @@ test_together (void)
 	}
 }
 
+/* A large level has cells of a quarter of a metre and more, and its layers may be
+ * thinner than two of them: every layer has the room it has all the same, and air
+ * that nothing touches stays as it is. */
+static void
+test_coarse_cells (void)
+{
+	static const gdouble thick[3] = { 0.25, 0.3, 0.4 };
+	const gfloat         min[3] = { -1.0f, -1.0f, -1.0f };
+	const gfloat         size[3] = { 6.0f, 5.0f, 6.0f };
+	guint                k;
+
+	for (k = 0; k < G_N_ELEMENTS (thick); k++)
+	{
+		g_autoptr(LrgAirMaterial) concrete = lrg_air_material_new_preset ("concrete");
+		g_autoptr(LrgAirGrid)     grid = lrg_air_grid_new (min, size, 0.5f);
+		g_autoptr(LrgAirSnapshot) snap = NULL;
+		g_autoptr(LrgAirGas)      gas = NULL;
+		g_autoptr(LrgAirLayers)   layers = NULL;
+		guint                     room;
+		guint                     i;
+
+		material = lrg_air_grid_add_material (grid, concrete);
+		box (grid, -0.5f, -0.5f, -0.5f, 4.5f, 0.0f, 4.5f);
+		box (grid, -0.5f, 3.0f, -0.5f, 4.5f, 3.5f, 4.5f);
+		box (grid, -0.5f, 0.0f, -0.5f, 0.0f, 3.0f, 4.5f);
+		box (grid, 4.0f, 0.0f, -0.5f, 4.5f, 3.0f, 4.5f);
+		box (grid, 0.0f, 0.0f, -0.5f, 4.0f, 3.0f, 0.0f);
+		box (grid, 0.0f, 0.0f, 4.0f, 4.0f, 3.0f, 4.5f);
+		while (lrg_air_grid_update (grid))
+			;
+		snap = lrg_air_grid_ref_snapshot (grid);
+		room = lrg_air_snapshot_get_room_at (snap, at_a);
+		gas = lrg_air_gas_new (snap);
+		layers = lrg_air_layers_new (gas);
+		g_object_set (layers, "thickness", thick[k], NULL);
+		lrg_air_layers_set_snapshot (layers, snap);
+		for (i = 0; i < 120; i++)
+		{
+			lrg_air_gas_step (gas, 1.0 / 60.0);
+			lrg_air_layers_step (layers, 1.0 / 60.0);
+		}
+		g_assert_cmpuint (lrg_air_layers_get_n_layers (layers, room), >=, 8);
+		for (i = 0; i < lrg_air_layers_get_n_layers (layers, room); i++)
+		{
+			LrgAirSample air;
+			gdouble      low;
+			gdouble      high;
+			gdouble      volume;
+
+			g_assert_true (lrg_air_layers_get_layer (layers, room, i, &air, &low, &high, &volume));
+			g_assert_cmpfloat (fabs (volume - 16.0 * (high - low)), <, 0.02 * volume);
+			g_assert_cmpfloat (fabs ((gdouble) air.temperature - 293.15), <, 0.5);
+			g_assert_cmpfloat (fabs (air.pressure - 101325.0), <, 100.0);
+		}
+	}
+}
+
 /* Mass and energy stay what they are: odd frame times, a cellar, doors and
  * stairwells that open and close, gas that comes in and out. */
 static void
@@ -1532,6 +1589,7 @@ main (int   argc,
 	g_test_add_func ("/air-layers/fire", test_fire);
 	g_test_add_func ("/air-layers/room-fires", test_room_fires);
 	g_test_add_func ("/air-layers/together", test_together);
+	g_test_add_func ("/air-layers/coarse-cells", test_coarse_cells);
 	g_test_add_func ("/air-layers/conservation", test_conservation);
 	g_test_add_func ("/air-layers/numbers", test_numbers);
 	g_test_add_func ("/air-layers/breathing", test_breathing);
