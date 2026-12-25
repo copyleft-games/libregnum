@@ -243,6 +243,7 @@ TEST_SOURCES := \
 	test-weight-off.c \
 	test-weight-joined.c \
 	test-made-of.c \
+	test-condition-look.c \
 	test-made-of-fire.c \
 	test-house.c \
 	test-weight-faults.c \

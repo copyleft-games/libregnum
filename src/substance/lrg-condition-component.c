@@ -23,6 +23,8 @@
 #include "../world3d/lrg-entity3d.h"
 #include "../world3d/lrg-world3d.h"
 #include "lrg-condition-component-private.h"
+#include "lrg-condition-look-private.h"
+#include "lrg-substance-library.h"
 #include "lrg-condition-private.h"
 #include "lrg-made-of.h"
 #include "lrg-substance-parts.h"
@@ -458,6 +460,15 @@ struct _LrgConditionComponent
 	LrgConditionSettings *mine;     /* what the parts said then */
 	LrgConditionSurface  *surface;  /* made once */
 	gfloat             at[16];     /* where it was told to be */
+	gboolean              shows;    /* one sees its condition */
+	ConditionSkin        *skin;
+	LrgConditionShows     seen;     /* what of it, asked in the frame */
+	gfloat                strength;
+	LrgSubstance         *of;       /* whose colours, or NULL */
+	const LrgCondition   *look_of;  /* while a picture is made */
+	LrgConditionPaintFunc paint;
+	gpointer              paint_data;
+	GDestroyNotify        paint_destroy;
 };
 
 G_DEFINE_FINAL_TYPE (LrgConditionComponent, lrg_condition_component, LRG_TYPE_COMPONENT)
@@ -471,6 +482,7 @@ enum
 	THING_SETTINGS,
 	THING_SHELTER,
 	THING_SPOTS,
+	THING_SHOWS,
 	THING_N
 };
 
@@ -480,21 +492,12 @@ static LrgConditionSurface *
 surface_of (LrgConditionComponent *self,
             LrgEntity3D           *entity)
 {
-	LrgComponent           *drawn = lrg_entity3d_get_component (entity, LRG_TYPE_MESH_RENDERER_COMPONENT);
-	const LrgMeshData      *mesh = drawn != NULL ? lrg_mesh_renderer_component_get_mesh_data (LRG_MESH_RENDERER_COMPONENT (drawn)) : NULL;
-	g_autoptr(LrgMeshData)  copy = NULL;
+	g_autoptr(LrgMeshData)  mesh = _lrg_condition_mesh_of (entity);
 	const gfloat           *positions;
 	const guint32          *indices;
 	gsize                   n_floats;
 	gsize                   n_indices;
 
-	if (mesh == NULL && drawn != NULL)
-	{
-		GrlModel *model = lrg_mesh_renderer_component_get_model (LRG_MESH_RENDERER_COMPONENT (drawn));
-
-		if (model != NULL)
-			mesh = copy = lrg_mesh_data_new_from_model (model, NULL);
-	}
 	if (mesh == NULL)
 		return NULL;
 	positions = lrg_mesh_data_get_positions (mesh, &n_floats);
@@ -507,6 +510,8 @@ surface_of (LrgConditionComponent *self,
 static void
 leave (LrgConditionComponent *self)
 {
+	g_clear_pointer (&self->skin, _lrg_condition_skin_free);
+	g_clear_object (&self->of);
 	/* what was remembered stays, for when it comes back */
 	if (self->store != NULL)
 		lrg_condition_store_remove (self->store, self->id, FALSE);
@@ -566,6 +571,14 @@ join (LrgConditionComponent *self,
 		/* nobody said it here: the outermost of what it is made of drinks and rusts */
 		if (made != NULL && !self->thickness_given)
 			lrg_made_of_get_layer (made, 0, &thick, NULL);
+		{
+			const gchar *name = made != NULL ? lrg_substance_get_name (lrg_made_of_get_outside (made)) : self->material;
+
+			g_clear_object (&self->of);
+			self->of = name != NULL && *name != '\0' ? lrg_substance_library_get (lrg_substance_library_get_default (), name, NULL) : NULL;
+			if (self->of != NULL)
+				g_object_ref (self->of);
+		}
 		(void) lrg_condition_traits_init (&thing.traits, NULL, made != NULL ? (gpointer) lrg_substance_get_name (lrg_made_of_get_outside (made)) : self->material, thick);
 	}
 	lrg_entity3d_get_world_matrix (entity, self->at);
@@ -722,6 +735,75 @@ meet_air (LrgConditionComponent *self,
 	}
 }
 
+/* ==========================================================================
+ * What it looks like
+ * ========================================================================== */
+
+static void
+look_at (gpointer          component,
+         guint             cell,
+         LrgConditionLook *look)
+{
+	LrgConditionComponent *self = LRG_CONDITION_COMPONENT (component);
+
+	lrg_condition_look_init (look, self->look_of, self->of, cell, self->seen);
+	look->color[3] *= self->strength;
+	if (self->paint != NULL)
+		self->paint (self, self->look_of, cell, look, self->paint_data);
+}
+
+static void
+show (LrgConditionComponent *self,
+      LrgEntity3D           *entity,
+      gdouble                now)
+{
+	self->seen = _lrg_condition_shows_of (entity, self->shows, &self->strength);
+	self->look_of = self->seen != LRG_CONDITION_SHOWS_NOTHING ? lrg_condition_store_look (self->store, self->id) : NULL;
+	if (self->look_of != NULL || self->skin != NULL)
+		_lrg_condition_skin_update (&self->skin, entity, self->surface, self->look_of, now, look_at, self);
+	self->look_of = NULL;
+}
+
+void
+lrg_condition_component_set_painter (LrgConditionComponent *self,
+                                     LrgConditionPaintFunc  paint,
+                                     gpointer               user_data,
+                                     GDestroyNotify         destroy)
+{
+	g_return_if_fail (LRG_IS_CONDITION_COMPONENT (self));
+	if (self->paint_destroy != NULL)
+		self->paint_destroy (self->paint_data);
+	self->paint = paint;
+	self->paint_data = user_data;
+	self->paint_destroy = destroy;
+}
+
+gboolean
+lrg_condition_component_look_at (LrgConditionComponent *self,
+                                 const gfloat          *position,
+                                 LrgConditionLook      *look)
+{
+	LrgEntity3D *entity;
+	gfloat       back[16];
+	gfloat       local[3];
+
+	g_return_val_if_fail (LRG_IS_CONDITION_COMPONENT (self), FALSE);
+	g_return_val_if_fail (position != NULL && look != NULL, FALSE);
+	memset (look, 0, sizeof *look);
+	look->roughness = 1.0f;
+	entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	if (self->store == NULL || entity == NULL || !lrg_math3d_invert (self->at, back))
+		return FALSE;
+	self->seen = _lrg_condition_shows_of (entity, self->shows, &self->strength);
+	self->look_of = self->seen != LRG_CONDITION_SHOWS_NOTHING ? lrg_condition_store_look (self->store, self->id) : NULL;
+	if (self->look_of == NULL)
+		return FALSE;
+	lrg_math3d_transform_point (back, position, local);
+	look_at (self, self->surface != NULL ? lrg_condition_surface_find_cell (self->surface, local) : 0, look);
+	self->look_of = NULL;
+	return TRUE;
+}
+
 static void
 lrg_condition_component_update (LrgComponent *component,
                                 gfloat        delta)
@@ -745,6 +827,7 @@ lrg_condition_component_update (LrgComponent *component,
 	meet_air (self, world, entity);
 	if (self->store == NULL)
 		return;
+	show (self, entity, lrg_world3d_get_time (world));
 	lrg_entity3d_get_world_matrix (entity, now);
 	if (memcmp (now, self->at, sizeof now) == 0)
 		return;
@@ -850,6 +933,7 @@ lrg_condition_component_finalize (GObject *object)
 	LrgConditionComponent *self = LRG_CONDITION_COMPONENT (object);
 
 	leave (self);
+	lrg_condition_component_set_painter (self, NULL, NULL, NULL);
 	g_free (self->material);
 	g_free (self->kinds);
 	g_free (self->settings);
@@ -872,6 +956,7 @@ lrg_condition_component_get_property (GObject    *object,
 	case THING_SETTINGS:  g_value_set_string (value, self->settings); break;
 	case THING_SHELTER:   g_value_set_double (value, self->shelter); break;
 	case THING_SPOTS:     g_value_set_uint (value, self->spots); break;
+	case THING_SHOWS:     g_value_set_boolean (value, self->shows); break;
 	default: G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
 }
@@ -895,6 +980,7 @@ lrg_condition_component_set_property (GObject      *object,
 	case THING_SETTINGS:  g_set_str (&self->settings, g_value_get_string (value)); break;
 	case THING_SHELTER:   self->shelter = g_value_get_double (value); break;
 	case THING_SPOTS:     self->spots = g_value_get_uint (value); break;
+	case THING_SHOWS:     self->shows = g_value_get_boolean (value); return;
 	default: G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec); return;
 	}
 	/* the next frame tells the store */
@@ -970,6 +1056,17 @@ lrg_condition_component_class_init (LrgConditionComponentClass *klass)
 	 * Since: 0.36
 	 */
 	thing_properties[THING_SPOTS] = g_param_spec_uint ("spots", NULL, "How finely at best", 8, 32768, 2048, flags);
+	/**
+	 * LrgConditionComponent:shows:
+	 *
+	 * Whether one sees what it has been through, for the parts that are on: "soaking" wet and
+	 * dirty, "decay" rusty, "heat" charred.  A level says the same of all its things with the
+	 * setting "shows" of these parts.  Whatever draws a part of it by itself (drops, ageing,
+	 * wounds) keeps doing that alone.
+	 *
+	 * Since: 0.36
+	 */
+	thing_properties[THING_SHOWS] = g_param_spec_boolean ("shows", NULL, "One sees its condition", FALSE, flags);
 	g_object_class_install_properties (object_class, THING_N, thing_properties);
 }
 

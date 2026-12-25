@@ -47,6 +47,9 @@ _lrg_make_know_parts (void)
 		 * On the prediction of impact noise IV, J. Sound Vib. 86, 1983) */
 		{ "impacts", "into-boards", "1", 0.004, "share of what a blow leaves in a box that makes its boards swing; the rest crushes edges and rubs in joints (a guess)" },
 		{ "heat", "spreads", "1", 1.0, "how fast flames creep over what a level says is made of something, by how fast they do" },
+		{ "soaking", "shows", "1", 0.0, "above 0: what is wet and dirty looks so, as strongly as this" },
+		{ "decay", "shows", "1", 0.0, "above 0: what is rusty looks so" },
+		{ "heat", "shows", "1", 0.0, "above 0: what is charred looks so" },
 		{ "loose", "angle", "1", 1.0, "how steep sand and snow stand, by what their material says" },
 		{ "loose", "bearing", "1", 1.0, "how hard sand and snow are to press in" }
 	};

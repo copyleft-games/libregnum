@@ -698,6 +698,7 @@
 #include "substance/lrg-condition.h"
 #include "substance/lrg-condition-store.h"
 #include "substance/lrg-condition-component.h"
+#include "substance/lrg-condition-look.h"
 #include "depth/lrg-sea-column.h"
 #include "depth/lrg-depth-ears.h"
 #include "depth/lrg-hull-wall.h"
