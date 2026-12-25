@@ -249,6 +249,7 @@ test-heating /heating/melting
 test-heating /heating/steps
 test-heating-join /heating-join/air
 test-heating-join /heating-join/unburnt
+test-heating-join /heating-join/pour
 test-ageing-library /ageing-library/eurocodes"
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
