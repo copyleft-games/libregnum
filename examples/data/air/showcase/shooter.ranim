@@ -1,0 +1,27 @@
+# shooter.ranim - examples/air-showcase.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# He stands and aims; every shot kicks his hands back.
+version: 1
+name: shooter
+clips:
+  aim: {source: shooter.motion.yaml}
+  kick: {source: shooter.motion.yaml}
+parameters:
+  - {name: kick, type: trigger}
+layers:
+  - name: body
+    default: aim
+    states:
+      - {name: aim, clip: aim}
+  - name: recoil
+    mask: [chest]
+    default: none
+    states:
+      - {name: none, clip: aim}
+      - {name: kick, clip: kick}
+    transitions:
+      - {from: none, to: kick, duration: 0.0, conditions: [{parameter: kick}]}
+      - {from: kick, to: none, duration: 0.06, exit_time: 0.9}

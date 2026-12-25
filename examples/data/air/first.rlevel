@@ -1,0 +1,52 @@
+# first.rlevel - the room at the start of docs/modules/air/start.org, which shows
+# this file; tests/test-air-tools.c compares the two and loads it.
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: level
+name: first
+default_view: 3d
+nodes:
+  - name: Air
+    transform: {location: [2.5, -0.5, 2]}
+    components: [{type: air3d, props: {quality: medium, size-x: 8, size-y: 4, size-z: 7, microphone: phone}}]
+  - name: Radio
+    transform: {location: [1, 1.5, 1]}
+    components: [{type: audio-source, props: {sound-path: sounds/radio.wav, air-level: 75, loop: true, autoplay: true}}]
+  - name: Camera
+    transform: {location: [4, 1.6, 3], rotation: [0, 0.8, 0]}
+    visual: {kind: camera}
+    components: [{type: audio-listener}]
+  - name: Lamp
+    transform: {location: [2.5, 2.2, 2]}
+    visual: {kind: light, params: {light_type: point, intensity: 1.2, range: 8}}
+  - name: Floor
+    transform: {location: [2.5, -0.1, 2]}
+    visual: {kind: primitive, primitive: cube, params: {size_x: 5.4, size_y: 0.2, size_z: 4.4}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [2.7, 0.1, 2.2]}]}
+    components: [{type: air-surface3d, props: {material: wood-floor}}]
+  - name: Ceiling
+    transform: {location: [2.5, 2.6, 2]}
+    visual: {kind: primitive, primitive: cube, params: {size_x: 5.4, size_y: 0.2, size_z: 4.4}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [2.7, 0.1, 2.2]}]}
+    components: [{type: air-surface3d, props: {material: plaster}}]
+  - name: Wall W
+    transform: {location: [-0.1, 1.25, 2]}
+    visual: {kind: primitive, primitive: cube, params: {size_x: 0.2, size_y: 2.5, size_z: 4.4}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.1, 1.25, 2.2]}]}
+    components: [{type: air-surface3d, props: {material: brick}}]
+  - name: Wall E
+    transform: {location: [5.1, 1.25, 2]}
+    visual: {kind: primitive, primitive: cube, params: {size_x: 0.2, size_y: 2.5, size_z: 4.4}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.1, 1.25, 2.2]}]}
+    components: [{type: air-surface3d, props: {material: brick}}]
+  - name: Wall N
+    transform: {location: [2.5, 1.25, -0.1]}
+    visual: {kind: primitive, primitive: cube, params: {size_x: 5, size_y: 2.5, size_z: 0.2}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [2.5, 1.25, 0.1]}]}
+    components: [{type: air-surface3d, props: {material: brick}}]
+  - name: Wall S
+    transform: {location: [2.5, 1.25, 4.1]}
+    visual: {kind: primitive, primitive: cube, params: {size_x: 5, size_y: 2.5, size_z: 0.2}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [2.5, 1.25, 0.1]}]}
+    components: [{type: air-surface3d, props: {material: brick}}]

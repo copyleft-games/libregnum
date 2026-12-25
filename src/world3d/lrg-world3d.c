@@ -22,6 +22,7 @@
 #include "lrg-world3d-renderer-private.h"
 #include "../core/lrg-math3d.h"
 #include "../ecs/lrg-component.h"
+#include "components/lrg-light-component.h"
 #include "../graphics/lrg-camera.h"
 #include "../graphics/lrg-camera3d.h"
 #include "../lrg-log.h"
@@ -34,6 +35,7 @@
 void _lrg_entity3d_set_world_recursive    (LrgEntity3D *self,
                                            LrgWorld3D  *world);
 void _lrg_entity3d_emit_transform_changed (LrgEntity3D *self);
+const GPtrArray * _lrg_entity3d_peek_components (LrgEntity3D *self);
 
 void _lrg_world3d_entity_joined   (LrgWorld3D  *world,
                                    LrgEntity3D *entity);
@@ -918,6 +920,20 @@ on_entity_components_changed (LrgEntity3D  *entity,
 	g_hash_table_add (self->spatial_dirty, entity);
 }
 
+/* The components as they are now, kept alive: the hooks that are called may
+ * remove some. */
+static GPtrArray *
+components_with_refs (LrgEntity3D *entity)
+{
+	GPtrArray *out = lrg_entity3d_get_components (entity);
+	guint i;
+
+	for (i = 0; i < out->len; i++)
+		g_object_ref (g_ptr_array_index (out, i));
+	g_ptr_array_set_free_func (out, g_object_unref);
+	return out;
+}
+
 void
 _lrg_world3d_entity_joined (LrgWorld3D  *self,
                             LrgEntity3D *entity)
@@ -956,13 +972,16 @@ _lrg_world3d_entity_joined (LrgWorld3D  *self,
 
 	/* Components learn about the world (parents before children, since
 	 * join walks pre-order). */
-	components = lrg_entity3d_get_components (entity);
+	components = components_with_refs (entity);
 	for (i = 0; i < components->len; i++)
 	{
 		LrgComponent *c;
 		LrgComponentClass *klass;
 
 		c = (LrgComponent *)g_ptr_array_index (components, i);
+		/* one before it may have removed it */
+		if (lrg_component_get_entity (c) != entity)
+			continue;
 		klass = LRG_COMPONENT_GET_CLASS (c);
 		if (klass->world_entered != NULL)
 			klass->world_entered (c, self);
@@ -986,13 +1005,15 @@ _lrg_world3d_entity_leaving (LrgWorld3D  *self,
 		g_signal_emit (self, signals[SIGNAL_ENTITY_REMOVED], 0, entity);
 
 		/* Components unregister in reverse attach order. */
-		components = lrg_entity3d_get_components (entity);
+		components = components_with_refs (entity);
 		for (i = (gint)components->len - 1; i >= 0; i--)
 		{
 			LrgComponent *c;
 			LrgComponentClass *klass;
 
 			c = (LrgComponent *)g_ptr_array_index (components, i);
+			if (lrg_component_get_entity (c) != entity)
+				continue;
 			klass = LRG_COMPONENT_GET_CLASS (c);
 			if (klass->world_exited != NULL)
 				klass->world_exited (c, self);
@@ -2156,6 +2177,25 @@ typedef enum
 	PHASE_LATE
 } Phase;
 
+/* Whether a component of @entity has something to do in @phase. */
+static gboolean
+has_phase (LrgEntity3D *entity,
+           Phase        phase)
+{
+	const GPtrArray *components = _lrg_entity3d_peek_components (entity);
+	guint i;
+
+	for (i = 0; i < components->len; i++)
+	{
+		const LrgComponentClass *klass = LRG_COMPONENT_GET_CLASS (g_ptr_array_index (components, i));
+
+		if (phase == PHASE_UPDATE ? klass->update != NULL :
+		    phase == PHASE_FIXED ? klass->fixed_update != NULL : klass->late_update != NULL)
+			return TRUE;
+	}
+	return FALSE;
+}
+
 /*
  * run_phase:
  *
@@ -2177,12 +2217,10 @@ run_phase (LrgEntity3D *entity,
 	if (!lrg_entity3d_get_active (entity))
 		return;
 
-	components = lrg_entity3d_get_components (entity);
-	g_ptr_array_set_free_func (components, g_object_unref);
-	for (i = 0; i < components->len; i++)
-		g_object_ref (g_ptr_array_index (components, i));
-
-	for (i = 0; i < components->len; i++)
+	/* most entities only draw: there is nothing to call and nothing to keep */
+	if (has_phase (entity, phase))
+		components = components_with_refs (entity);
+	for (i = 0; components != NULL && i < components->len; i++)
 	{
 		LrgComponent *c;
 
@@ -2206,6 +2244,8 @@ run_phase (LrgEntity3D *entity,
 		}
 	}
 
+	if (lrg_entity3d_get_n_children (entity) == 0)
+		return;
 	children = lrg_entity3d_get_children (entity);
 	g_ptr_array_set_free_func (children, g_object_unref);
 	for (i = 0; i < children->len; i++)
@@ -2244,7 +2284,10 @@ lrg_world3d_fixed_update (LrgWorld3D *self,
 	g_return_val_if_fail (LRG_IS_WORLD3D (self), 0);
 
 	g_object_ref (self);
-	self->accumulator += delta;
+	/* A clock that jumped back, or a frame time that is no number: added up
+	 * it would stand between the world and every later step. */
+	if (isfinite (delta) && delta > 0.0f)
+		self->accumulator += delta;
 	steps = 0;
 
 	while (self->accumulator >= self->fixed_step && steps < self->max_substeps)
@@ -2295,6 +2338,8 @@ lrg_world3d_step (LrgWorld3D *self,
 		return;
 	if (self->time_scale != 1.0f)
 		delta *= self->time_scale;
+	if (!isfinite (delta) || delta < 0.0f)
+		delta = 0.0f;
 
 	lrg_world3d_fixed_update (self, delta);
 	lrg_world3d_update (self, delta);
@@ -2502,6 +2547,30 @@ collect_render_visit (LrgEntity3D *entity,
 	return TRUE;
 }
 
+/*
+ * light_look:
+ *
+ * The light of an LrgLightComponent is on while its entity takes part.  Nobody
+ * tells it when that changes, least of all by an entity further up, so it is
+ * looked at when lights are asked for.  Lights that a game registered itself,
+ * also for a component of its own, are as it said.
+ */
+static const LrgLight3DDesc *
+light_look (LrgWorld3D *self,
+            guint       index)
+{
+	LrgLight3DDesc *light;
+	LrgEntity3D *entity;
+
+	light = (LrgLight3DDesc *)g_ptr_array_index (self->lights, index);
+	if (light->source == NULL || !LRG_IS_LIGHT_COMPONENT (light->source))
+		return light;
+	entity = lrg_component_get_entity (LRG_COMPONENT (light->source));
+	light->enabled = lrg_component_get_enabled (LRG_COMPONENT (light->source)) &&
+	                 (entity == NULL || lrg_entity3d_is_active_in_hierarchy (entity));
+	return light;
+}
+
 void
 lrg_world3d_collect_render (LrgWorld3D    *self,
                             LrgCamera     *camera,
@@ -2557,7 +2626,7 @@ lrg_world3d_collect_render (LrgWorld3D    *self,
 	{
 		const LrgLight3DDesc *light;
 
-		light = (const LrgLight3DDesc *)g_ptr_array_index (self->lights, i);
+		light = light_look (self, i);
 		if (light->enabled && (light->layer_mask & mask) != 0)
 			lrg_render_list_add_light (list, light);
 	}
@@ -2825,7 +2894,7 @@ lrg_world3d_get_lights (LrgWorld3D *self)
 
 	out = g_ptr_array_sized_new (self->lights->len);
 	for (i = 0; i < self->lights->len; i++)
-		g_ptr_array_add (out, g_ptr_array_index (self->lights, i));
+		g_ptr_array_add (out, (gpointer)light_look (self, i));
 	return out;
 }
 

@@ -1,0 +1,22 @@
+# dado.texture.yaml - examples/air-water.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Green glazed tiles, half a tile off in each row.
+version: 1
+name: dado
+seed: 42
+plane_size: 1
+height_scale: 0.003
+tileable: true
+nodes:
+  - {id: here, type: position}
+  - {id: tile, type: bricks, params: {offset: 0.5}, inputs: {columns: 5, rows: 10, mortar: 0.025, bevel: 0.06}}
+  - {id: cloud, type: fbm, params: {octaves: 4, seed: 2}, inputs: {position: here.position, scale: 5}}
+  - {id: tone, type: ramp, params: {stops: [{at: 0, color: "#1f4238"}, {at: 0.5, color: "#285046"}, {at: 1, color: "#2f5b4e"}]}, inputs: {t: tile.id}}
+  - {id: glaze, type: blend, params: {mode: overlay}, inputs: {a: tone.rgb, b: cloud.out, t: 0.12}}
+  - {id: skin, type: blend, inputs: {a: "#8b8a80", b: glaze.out, t: tile.out}}
+  - {id: rough, type: lerp, inputs: {a: 0.9, b: 0.16, t: tile.out}}
+  - {id: bump, type: lerp, inputs: {a: tile.height, b: cloud.out, t: 0.12}}
+  - {id: out, type: pbr_output, inputs: {albedo: skin.out, roughness: rough.out, height: bump.out}}

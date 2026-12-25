@@ -1,0 +1,9 @@
+# port-ring.mesh.yaml - examples/submarine.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The frame of the window ahead.
+shape: port-ring.shape.yaml
+cell-size: 0.007
+simplify: 0.0004

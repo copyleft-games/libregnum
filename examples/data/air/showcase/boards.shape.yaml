@@ -1,0 +1,12 @@
+# boards.shape.yaml - examples/air-showcase.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Floor boards in the rooms.
+version: 1
+shape:
+  type: union
+  children:
+    - {type: box, size: [3.9, 0.071, 3.88], location: [6.55, -0.0145, 7.56]}
+    - {type: box, size: [5.3, 0.071, 3.88], location: [11.35, -0.0145, 7.56]}

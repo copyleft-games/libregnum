@@ -1,0 +1,209 @@
+* LrgLiquidParticles: splashes, jets, glasses
+:PROPERTIES:
+:CUSTOM_ID: liquid-particles
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Liquid]]* > Particles
+#+end_quote
+
+Liquid in three dimensions in a box near the action, on the graphics card or the processor. Up to four liquids can meet in it, [[file:mixing.org][part or blend]], carry heat, salt, dye and mud.
+
+[[file:images/glass.png]]
+
+A glass that fills, traced (=examples/liquids --still=).
+
+** Example
+:PROPERTIES:
+:CUSTOM_ID: liquid-particles-example
+:END:
+#+begin_src c :snippet run
+int
+main (void)
+{
+	const gfloat                  min[3] = { -0.08f, -0.02f, -0.08f };
+	const gfloat                  size[3] = { 0.16f, 0.24f, 0.16f };
+	const gfloat                  mouth[3] = { 0.0f, 0.18f, 0.0f };
+	const gfloat                  down[3] = { 0.0f, -0.6f, 0.0f };
+	g_autoptr(LrgLiquidParticles) water = NULL;
+	g_autoptr(LrgPhysicsShape)    cup = lrg_physics_shape_new_cup (0.035f, 0.10f, 0.01f);
+	gfloat                        m[16];
+	guint                         tap;
+	guint                         i;
+
+	water = lrg_liquid_particles_new (NULL, min, size, 0.008f, 20000, LRG_AIR_BACKEND_CPU, NULL, NULL);
+	lrg_math3d_identity (m);
+	lrg_liquid_particles_add_collider (water, cup, m);
+	tap = lrg_liquid_particles_add_jet (water, 0, mouth, down, 0.008f);
+	for (i = 0; i < 60; i++)
+		lrg_liquid_particles_advance (water, 1.0f / 60.0f);
+	lrg_liquid_particles_set_jet (water, tap, mouth, NULL);
+
+	/* a second of pi r2 v: 121 ml */
+	g_assert_cmpfloat_with_epsilon (lrg_liquid_particles_get_count (water) * lrg_liquid_particles_get_particle_volume (water),
+	                                121e-6, 2e-6);
+	return 0;
+}
+#+end_src
+
+** What goes in
+:PROPERTIES:
+:CUSTOM_ID: liquid-particles-api
+:END:
+- =lrg_liquid_particles_new()=: box, cell, most particles, and where to work (=lrg_liquid_particles_get_backend()=, =lrg_liquid_particles_get_cell_size()=). A box has at most 1023 cells a side and 16 million in all; =liquid-particles3d= takes larger cells for one that is larger. It is closed all round, and jets stop when it is full, until =lrg_liquid_particles_set_open_sides()=: what comes to an open side goes to the floor of the flood there, or is gone. =LRG_LIQUID_PARTICLES_PER_CELL= (8) particles fill a cell.
+- Liquids: =lrg_liquid_particles_add_liquid()= (=LRG_LIQUID_PARTICLES_MAX_LIQUIDS=, 4), =lrg_liquid_particles_get_liquid()=, =lrg_liquid_particles_get_n_liquids()=.
+- Liquid: =lrg_liquid_particles_add_box()=, =lrg_liquid_particles_add_ball()=, =lrg_liquid_particles_add_jet()=, =lrg_liquid_particles_set_jet()=.
+- Walls: =lrg_liquid_particles_set_snapshot()= takes them from the grid, with cells as small as wanted. Things that move: =lrg_liquid_particles_add_collider()=, =lrg_liquid_particles_move_collider()=, =lrg_liquid_particles_remove_collider()=; spheres, capsules, cylinders, boxes and compounds of them, 64 parts in all. =lrg_physics_shape_new_cup()= makes a cup. A wall holds liquid however thin it is, for each particle stops where its way meets it; the pressure behind it is right when it is a cell thick.
+- =lrg_liquid_particles_set_flow()= joins it to a [[file:flow.org][flood]]: falls come out of it as particles, and what lands goes back. The volume stays the same.
+- It is an [[file:bodies.org::#liquid-field][LrgLiquidField]]: surface, flow and density over every column of cells, from the first time it is asked. Give it to an =LrgBuoyancy= and add the bodies as colliders, and both push each other; =liquid-particles3d= does that by itself.
+- =lrg_liquid_particles_set_wind()=: drops that fly on their own have the drag of a ball as large as drops get, 6 mm for water and less in a gale (Pilch and Erdman 1987), and wind drags at the surface (Large and Pond). Without it liquid flies as in a vacuum.
+- =lrg_liquid_particles_take_push()=: momentum and spin that the liquid gave a collider, by pressure and by what stops at it. Only from liquid above the level around it, as =LrgBuoyancy= does the rest.
+- =lrg_liquid_particles_set_gravity()=, =lrg_liquid_particles_set_quality()= (sweeps of the pressure solver, most steps a frame), =lrg_liquid_particles_set_tolerance()= (how exactly thick liquid is solved), =lrg_liquid_particles_advance()=.
+- Out: =lrg_liquid_particles_read()= (waits for the card), =lrg_liquid_particles_get_buffer()= (on the card), =lrg_liquid_particles_get_count()=, =lrg_liquid_particles_get_particle_volume()=, =lrg_liquid_particles_get_pressure()= (Pa, in the cell around a point), and =lrg_liquid_particles_create_mesh()=, a closed mesh for the path tracer.
+
+** In a level, and drawn
+:PROPERTIES:
+:CUSTOM_ID: liquid-particles-level
+:END:
+=liquid-particles3d= (=LrgLiquidParticlesComponent=, =lrg_liquid_particles_component_new()=, =lrg_liquid_particles_component_get_particles()=, =lrg_liquid_particles_component_get_renderer()=) has the walls and falls of the =liquid3d= around it, the jets among the =liquid-source3d= in its box, and is pushed by the moving bodies in it, which it carries (=lrg_liquid_particles_component_get_buoyancy()=).
+
+| Property | Default | |
+|----------+---------+-|
+| =liquid=, =size-x=, =size-y=, =size-z= | water, 0 | what, and the box around the entity |
+| =cell=, =max-particles= | 0.04, 65536 | |
+| =fill= | 0 | metres from the bottom of the box that are full at the start |
+| =min-fall= | 0.3 | falls at least this high become particles |
+| =bodies= | yes | bodies of the physics push it, float, drift and sink in it, and are pushed by jets and waves |
+| =open= | no | what comes to a side is gone; in the box of a =liquid3d= the sides are open anyway |
+| =smoothing=, =foam= | 2, 0.5 | see below |
+| =temperature=, =air-temperature=, =air-transfer=, =wall-temperature=, =wall-transfer= | 0, 293, 0, 293, 0 | [[file:mixing.org::#liquid-heat][heat]] |
+
+It takes the wind of an =air-flow3d=.
+
+=LrgLiquidRenderer= (=lrg_liquid_renderer_new()=, =lrg_liquid_renderer_draw()=, =lrg_liquid_renderer_release_gpu()=) draws particles as one surface: balls into a depth buffer, the depth smoothed over =lrg_liquid_renderer_set_smoothing()= cells within a narrow range, then one draw that bends what is behind by the index of refraction, colours it by the amount of liquid on the way, and reflects the environment. =lrg_liquid_renderer_set_foam()= whitens fast spray; =lrg_liquid_renderer_set_sun()= says where the glint is. It needs only OpenGL 3.3.
+
+[[file:images/pool.png]]
+
+A crate falls into a pool of 650000 particles (=liquids --pool=).
+
+** How it works
+:PROPERTIES:
+:CUSTOM_ID: liquid-particles-method
+:END:
+Particles keep velocity and its gradient (APIC, Jiang and others 2015). Each step they give them to the faces of a grid; gravity, viscosity and surface tension act there; red-black over-relaxation finds the pressure that makes the flow keep its volume, with the surface where cells are half full. A second, shorter solution moves particles apart where chance has crowded them, without giving them speed, so that no volume is lost over time. It takes a quarter of the time in which a cell falls its own height, and never less than a sixtieth of a second: what is too full is seen through a blur, and room made more often than anything moves would heap liquid up in every second cell. Whirls smaller than a cell die away within an eighth of a second, which stands for the eddies nobody computes and keeps waves from growing.
+
+*** Thick liquid
+:PROPERTIES:
+:CUSTOM_ID: liquid-particles-thick
+:END:
+What is thicker than its cells and steps make water, honey always, has its friction solved: all of the stress, for a viscosity that differs from place to place, free at the surface and held at walls (Batty and Bridson 2008). So a lump turns and falls as a whole and a thread of honey winds up. Conjugate gradients go on until the forces left over are a hundredth of the weight (=lrg_liquid_particles_set_tolerance()=), which takes 5 to 35 rounds for honey and more for something a thousand times thicker; on the card each block of 4 x 4 x 4 cells first makes its own guess, which saves two rounds of five in a thread. The pressure goes on from that of the last step, with the part of it that friction makes (Timmermans, Minev and van de Vosse 1996), and is solved in the same way; so it is where several liquids meet.
+
+A jet of thick liquid holds what hangs from its mouth. Without that a thread falls out of the spoon.
+
+A liquid with a =yield_stress= above 0.1 Pa is as thick in each cell as its flow there lets it be (Casson): chocolate comes to rest as a heap.
+
+What has set is as thick as 10^{6} Pa s. In cells of 4 mm at 60 steps a second nothing is thicker than some 300000 Pa s, in cells of 1 mm than 20000: beyond that numbers of single precision do not tell what is left over.
+
+Surface tension, in cells smaller than 2 cm, is liquid that pulls at liquid. The area of a surface is, but for a factor, what the inside misses of a bell-shaped average G of itself (Esedoglu and Otto 2015), so what a piece of liquid gains by moving is A (1 - 2 G * f), with f = 1 inside and A = 1.79 sigma / dx. On the surface that is sigma times the curvature and is the pressure there; away from it, it draws loose particles back. No derivative is taken of how many particles are in a cell, and f is 1 inside however crowded it is: where it was not, denser liquid had less pressure, and drops began to stir and swim by themselves.
+
+A step is as long as the shortest ripple allows, 0.8 / omega with omega^{2} = 0.55 sigma / (rho dx^{3}), and drops that drift more slowly than ripples run go no further than 0.6 cells in one. At 60 frames a second water takes one step in cells of 4 mm, two of 2 mm and five of 1 mm. When =lrg_liquid_particles_set_quality()= allows fewer, tension is as weak as they stand: drops stay balls and swing more slowly.
+
+A liquid with a =yield_stress= has the viscosity of Casson's law, up to 0.1 Pa by the velocity gradient of each particle and above that by how the flow stirs each cell and its walls, which is dearer and holds the heap of a paste where it stands ([[file:mixing.org][mixing]]): blood is 4 mPa s thick when it is stirred, 15 at a shear of 1/s and 60 at 0.1/s, at 37 degrees.
+
+** Checks
+:PROPERTIES:
+:CUSTOM_ID: liquid-particles-checks
+:END:
+=tests/test-liquid-particles.c=, on the processor and on the graphics card (=LRG_TEST_REAL_GPU=1=):
+
+| Check | Against | Processor | Card |
+|-------+---------+-----------+------|
+| Depth of still water after 30 s, 0.2 m, frames even and of 1 to 50 ms | the same | 0.199 | 0.199 |
+| What moves in that time | nothing | 0.6 mm/s | 0.5 mm/s |
+| Energy of a wave in a tank, 2 to 38 s | only falls | 0.036 to 0.022 J/kg | 0.036 to 0.019 |
+| Square column that collapses: T when the front is at Z = 1.89, 3.00, 4.11 | Martin and Moyce 1952, table 1: 1.14, 1.93, 2.71 | 1.13, 1.83, 2.48 | 1.13, 1.83, 2.50 |
+| One twice as high | their table 2: 1.61, 2.53, 3.32 | 1.64, 2.53, 3.31 | 1.64, 2.53, 3.31 |
+| A slab that slides over the box, walls of the grid, a thing, 0.4 s | 0.99 of its speed | 1.00 | 1.00 |
+| Mercury thrown into petrol's box at 12 m/s, two frames | 12.33 m/s, 0.194 m | 12.33, 0.194 | 12.33, 0.194 |
+| Height of 377 ml in a cup | volume / area, 75.0 mm | 73.5 | 73.6 |
+| 100 ml of honey after 1, 2, 3 s | Huppert 1982: 55.4, 60.4, 63.6 mm | 52.3, 58.3, 62.0 | 52.2, 58.3, 62.0 |
+| Swing of a drop of 13.4 mm without weight | Rayleigh, 0.402 s | 0.409 | 0.409 |
+| Water that falls 22 cm into a cup with walls of one cell and of half a one | all of it stays in, no faster than 2.2 m/s | 0 outside, 2.1 m/s | 0 outside |
+| A tank of 32 m in cells of 2 m, pushed and rocked for 100 s | 12 m deep, less than 0.47 m/s | 12.02, 0.27 | the same bounds |
+| A block thrown at 20, 300 and 1000 m/s | keeps its speed | 1.000 | 1.000 |
+| One of 27 kg at 900 m/s against a plate | 24256 Ns | 23425 | 23425 |
+| Falls out of a flood and back | the volume | nothing lost | nothing lost |
+| Crate of 200 and 600 kg/m^{3}, 0.24 m high: draft | Archimedes: 48, 144 mm | 51, 144 | 51, 145 |
+| A jet of 11 cm at 6 m/s on a plate, 10 cm beside its middle | \rho Q v = 406 N, 40.6 Nm | 405, 40.4 | 394, 39.1 |
+| Speed of large drops that fall | 9.17 m/s (Gunn and Kinzer 1949) | 8.98 | 8.98 |
+| Wind of 40 m/s over a pool | 2.50 Pa | 2.49 | 2.51 |
+
+=tests/test-liquid-tension.c=, without weight:
+
+| Check | Against | Processor |
+|-------+---------+-----------|
+| Water, blood, mercury of 5 and 12 cells | a ball at rest | aspect under 1.06, 3 % of the speed of ripples |
+| Water, 2.5 cells of 4 mm, for 20 s | a ball at rest | aspect 1.02, 0.5 mm/s |
+| Pressure in water of 10 and 20 mm | Laplace: 14.6, 7.3 Pa | 14.7, 7.2 |
+| Swing of a drop of 20 mm, 10 cells | Rayleigh: 0.736 s | 0.741 |
+| Damping of one a hundred times thicker, less that of water | Lamb: 1.25/s | 1.4 |
+| Blood that drifts at 5 to 20 cm/s for 1.5 s, four ways | its way, 75 to 300 mm | within 0.6 mm |
+| Honey at 9.8 cm/s | 148 mm | within 2.4 mm |
+| Two drops of blood of 12 mm that touch | one of 15.1 mm | 14.8, aspect 1.02 |
+| Blood that falls slowly between plates, by one that is as thin at every speed | Casson: 0.27 | 0.22 with 8 cells over the gap, 0.28 with 16 |
+
+Blood's yield stress is 1.5 to 5 mPa at 45 % cells (Merrill and others, in Fedosov and others 2011); fitted to measurements at that share, 3.3 mPa and 3.89 mPa s (McMillan and others). The preset has 4 mPa and, at 37 degrees, 4.0 mPa s.
+
+=tests/test-liquid-thick.c=:
+
+| Check | Against | Processor | Card |
+|-------+---------+-----------+------|
+| Film of 2 cm down a wall between two others, 1 to 100000 Pa s, steps of 2 to 50 ms | Shah and London 1978 | +5 to +9 % | +5 to +9 % |
+| Drop of 24 mm that sinks in a pipe of 12 cm, 10, 1000 and 100000 Pa s | Haberman and Sayre 1958 | +1 % at 1000 | +5, +1, +1 % |
+| Pancake of 100 Pa s, cells of 4 mm, after 10, 20, 30 s | Huppert: 61.0, 66.5, 70.0 mm | 59.5, 66.6, 70.8 | 59.1, 66.1, 70.4 |
+| A thread 2.5 diameters high stands, one of 14 winds up | from 7.7 on, Cruickshank and Munson 1981 | stands | stands; goes round five times in 2 s |
+| A paste of 30 Pa slumps: radius, height | Roussel and Coussot 2005: 102.6, 22.4 mm | 98.8, 21.0 | 97.9, 21.3 |
+| A lump of 1000 Pa s falls for 0.3 s | 2.94 m/s | 2.93 | 2.93 |
+| One is thrown up while gravity is set in every frame | 0.70 m/s | 0.69 | 0.70 |
+
+How often a second a thread goes round was not held against anything: no table of it with all that a run needs was found.
+
+The columns' clock is set at Z = 1.44, as in the paper.
+
+** What it costs
+:PROPERTIES:
+:CUSTOM_ID: liquid-particles-cost
+:END:
+=liquids --bench= on an Intel Arc B390, OpenGL 4.6: a column of water that falls over in a box a third full, cells of 3 cm, 24 sweeps, a frame of 1/60 s. The card is kept busy for 120 frames and waited for once; drawing is not in it.
+
+| Particles | One step a frame | Two steps |
+|-----------+------------------+-----------|
+| 24000 | 1.3 ms | 2.4 ms |
+| 49000 | 1.9 ms | 3.5 ms |
+| 98000 | 3.0 ms | 5.8 ms |
+| 202000 | 5.2 ms | 10.1 ms |
+
+So 3 ms are 100000 particles at one step. A step is right up to a cell and a half of way: 2.7 m/s with these cells. Faster liquid moves on correctly but loses detail and some of its energy; =lrg_liquid_particles_set_quality()= allows more steps.
+
+Drawing them at 1280 x 720 takes 2.3 ms for 104000 and 3.5 ms for 204000 particles, telling bodies about the surface 0.3 ms: with everything 104000 particles take 7.6 ms a frame of the card, waiting included.
+
+The card works when it can bind 9 storage buffers (OpenGL ES 3.1 promises 4, all desktop drivers known have 16), else the processor does. When one of the programs for thick liquid or for mixing cannot be made later, for want of memory or by a fault of the driver, there is a warning, and the liquid goes on as thin or as unmixed.
+
+*In a game* =liquid-particles3d= never waits for the card. When the card is three frames behind, or its calls take the thread of the game more than 2 ms, the component takes half the sweeps and at most half the steps, up to three times, down to 10 sweeps and 2 steps; it takes them up again after four seconds with time to spare. Still water stands as high with 10 sweeps as with 40 (0.301 m for 0.3). A card that is still behind gets nothing more in that frame: the liquid makes up for 0.05 s and is slower than the rest of the world beyond that, and a jet then gives less than its =rate=. No particle is lost by it. Films (=lrg_air_component_set_offline()=) and programs that call =lrg_liquid_particles_advance()= themselves wait as before, and get what they asked for; so does a world that is stepped again within 3 ms, to be some seconds further when a level begins. The main of [[file:../air/level.org::#air-showcase][the showcase]], 280 litres a second in 192000 cells, took 25 ms of the thread before and 1.0 after.
+
+The processor needs 4 ms for 24000 and 23 ms for 202000 particles at one step, twice that at two: it is for offline work and small amounts.
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: liquid-particles-limits
+:END:
+- A thread thinner than two cells tears.
+- A thread is dear: cells of 2 mm take two to three frames of 60 a second on an Arc B390, 3 mm one, 4 mm half of one. The processor takes ten times as long.
+- What friction pulls at things above the level is not told by =lrg_liquid_particles_take_push()=, only pressure and what stops there.
+- Sheets and jets thinner than a cell fall as loose drops, without pressure among them.
+- Under the surface bodies feel the level and the mean flow of the columns around them, three frames late at most, not the pressure on each side; very light things wander at some 0.1 m/s.
+- Hulls and meshes are no colliders: they float, but the liquid does not go round them, nor push them.
+- Surface tension acts only in cells smaller than 2 cm. Walls neither draw nor repel liquid: it meets them at a right angle, and does not cling or hang.
+- Drops of 2.5 cells are drawn together by a tenth of their radius, have spells of unrest, up to 8 mm/s, in which they can wander into a wall within a minute, and swing too slowly: 6 % at 5 cells, 1 % at 10. The grid takes some energy too: a drop of water of 10 cells loses 0.4/s, where Lamb has 0.01.
+- The grid pushes a drop by about a hundredth of what its surface pulls. In a minute drops of water and blood wander by one or two cells at most, those of mercury by up to five; honey, which nothing slows, creeps at 2 to 8 mm/s.
+- Drops under one and a half cells have no surface: they are loose particles that keep together only by chance.
+- The box does not move.

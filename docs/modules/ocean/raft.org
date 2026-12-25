@@ -1,0 +1,97 @@
+* Rafts and boats
+:PROPERTIES:
+:CUSTOM_ID: ocean-raft
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Ocean]]* > Rafts
+#+end_quote
+
+=raft3d= (=LrgRaftComponent=, =lrg_raft_component_new()=) makes one body of itself and all entities below it that have a =raft-part3d= (=LrgRaftPartComponent=, =lrg_raft_part_component_new()=): as heavy as they are together and where they are. Add or take away a part while it floats, and within a quarter of a second it lies otherwise.
+
+** Example
+:PROPERTIES:
+:CUSTOM_ID: ocean-raft-example
+:END:
+#+begin_src c :snippet run
+int
+main (void)
+{
+	g_autoptr(LrgEntity3D)          hull = lrg_entity3d_new ();
+	g_autoptr(LrgEntity3D)          entity = lrg_entity3d_new ();
+	g_autoptr(LrgRaftComponent)     raft = lrg_raft_component_new ();
+	g_autoptr(LrgRaftPartComponent) logs = lrg_raft_part_component_new ("log", 4.0f, 0.5f, 0.5f);
+	gfloat                          draft;
+
+	lrg_entity3d_add_component (hull, LRG_COMPONENT (raft));
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (logs));
+	lrg_entity3d_add_child (hull, entity);
+
+	/* what a shipyard asks before it goes into the water */
+	g_assert_true (lrg_raft_component_measure (raft, 0.0f, 1025.0f, &draft, NULL, NULL));
+	g_assert_cmpfloat_with_epsilon (draft, 0.306f, 0.01f);
+	/* half a ton is too much for one log */
+	g_assert_false (lrg_raft_component_measure (raft, 500.0f, 1025.0f, NULL, NULL, NULL));
+	return 0;
+}
+#+end_src
+
+** Parts
+:PROPERTIES:
+:CUSTOM_ID: ocean-raft-parts
+:END:
+| =kind= | kg/m^{3} | |
+|--------+----------+-|
+| =plank= | 480 | a board, =size-x= by =size-y= by =size-z= |
+| =log= | 650 | round, along x, =size-y= thick |
+| =barrel= | 95 | the same; shut, with the air in it |
+| =foam= | 30 | a block |
+| =box= | 500 | a block |
+
+=density= sets another. =lrg_raft_part_component_get_mass()= is what it weighs.
+
+| Property of =raft3d= | Default | |
+|----------------------+---------+-|
+| =well-length=, =well-width=, =well-height=, =well-floor= | 0 | the room between its sides that holds water, around its middle; 0: water runs off |
+| =scuppers= | 0 | m^{2} of holes at the floor: gaps, drains, a leak |
+| =pump= | 0 | m^{3}/s pumped or bailed out |
+| =friction= | 0.7 | how well cargo stands |
+
+=lrg_raft_component_measure()= says how it would lie with a load: draft, freeboard, and the metacentric height, below 0 of which it turns over. =lrg_raft_component_push()= is for oars and motors, =lrg_raft_component_get_body_id()= for everything else; =lrg_raft_component_get_mass()=. Bodies that stand on it are its cargo; they weigh, slide and fall off.
+
+** LrgDeckWater: water in a boat
+:PROPERTIES:
+:CUSTOM_ID: ocean-deck-water
+:END:
+=lrg_raft_component_get_water()= is what stands in the well (=lrg_deck_water_new()= for one without a raft). Where the sea is higher than a side it comes over it as over a broad weir, helped by the speed it has; through holes it goes to where it is lower (=lrg_deck_water_set_openings()=). It sloshes with the period a basin of its size has, and the raft weighs more where it is. What the sides keep out carries: an open boat of boards floats, and sinks as far as its boards let it when it is full. No drop is lost: =lrg_deck_water_get_passed()=. On its side or upside down it is no room any more: what was in it runs off, and the raft floats on what its parts displace.
+
+=lrg_deck_water_advance()= asks an =LrgDeckWaterFunc= for the water outside. =lrg_deck_water_add()=, =lrg_deck_water_get_volume()=, =lrg_deck_water_get_inflow()=, =lrg_deck_water_get_center()=, =lrg_deck_water_get_level()=, =lrg_deck_water_get_kept_out()=.
+
+The water in the well and how the raft moves are saved with a game; where it is the entity knows. All properties may change while it floats. Parts may be added, moved and taken away too: it looks a few times a second, and a part that moved by less than half a centimetre has not.
+
+=lrg_dynamics_world_set_mass_properties()= is new for all this: a body that is not equally heavy everywhere.
+
+** Checks
+:PROPERTIES:
+:CUSTOM_ID: ocean-raft-checks
+:END:
+=tests/test-ocean-raft.c=:
+
+| Check | Against | Result |
+|-------+---------+--------|
+| Draft of two logs, a barrel and a deck, worked out and floating | Archimedes, segments of circles: 34.96 cm | 34.95, 34.93 cm |
+| Rolls of it | its inertia alone would give 1.23 s, and water goes along | 1.69 s |
+| 10 cm of water over 6 m of rim | 1.705 b h^{3/2} | the same |
+| Where water stands in a boat that leans | a wedge, s L^{2} / 12 h: 16.7 cm | 16.5 cm |
+| Time to fill through a hole | Torricelli, 19.1 s | 19.1 s |
+| 250 l on board | 5.3 cm deeper | 5.1 cm |
+| An open boat of boards | 6.6 cm | 6.6 cm |
+| The same full of water, and a raft that has turned over | they float: some of the wood is over the water | 1 cm of it; at rest within 3 cm |
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: ocean-raft-limits
+:END:
+- Parts do not break off, and nothing gives way: that is the module of hulls and pressure.
+- The well is one box with a flat floor; water in it is a level that tilts, not one with waves.
+- Cargo in the well does not float in the water there, and takes no room from it.
+- No sails, no planing.

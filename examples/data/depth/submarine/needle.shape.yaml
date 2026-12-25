@@ -1,0 +1,13 @@
+# needle.shape.yaml - examples/submarine.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The needle of a gauge, up.
+version: 1
+shape:
+  type: union
+  color: [0.02, 0.02, 0.02]
+  children:
+    - {type: round-cone, from: [0, -0.016, 0], to: [0, 0.056, 0], radius: 0.0032, radius2: 0.001}
+    - {type: cylinder, radius: 0.007, height: 0.006, round: 0.001, rotation: [0, 0, 1.5708]}

@@ -1,0 +1,19 @@
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+version: 1
+name: Steam
+seed: 5
+loop: true
+emitters:
+- name: steam
+  max-particles: 160
+  renderer: {kind: billboard, blend: alpha}
+  modules:
+  - {type: spawn-rate, rate: 34}
+  - {type: shape, shape: circle, radius: 0.05}
+  - {type: velocity, speed: [0.35, 0.7], direction: [0, 1, 0]}
+  - {type: lifetime, lifetime: [1.0, 1.9]}
+  - {type: size, size: [0.10, 0.18]}
+  - {type: rotation, rotation: [0, 360]}
+  - {type: size-over-life, curve: 0 0.7; 1 3}
+  - {type: color-over-life, gradient: '0 #ffffff00; 0.15 #ffffff38; 0.6 #ffffff1c; 1 #ffffff00'}

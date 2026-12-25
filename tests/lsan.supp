@@ -32,3 +32,8 @@ leak:libpython3
 # strings for the process lifetime (valgrind: alsa-pcm-open-conf).
 leak:libasound
 leak:snd_pcm_open
+
+# Mesa's EGL keeps the display it opened for the process lifetime: about
+# 200 KB once, however many contexts lrg_gpu_compute_new_windowless() makes
+# (200 of them were measured to stay at that).
+leak:eglInitialize

@@ -39,6 +39,7 @@
 #include "graphics/lrg-draw-cull-private.h"
 #include "core/lrg-prewarm.h"
 #include "graphics/lrg-glsl-private.h"
+#include "lrg-wind-private.h"
 
 /* the material maps LoadMaterialDefault() allocates and the draw walks:
  * raylib's MAX_MATERIAL_MAPS (rmodels.c, not exported) */
@@ -285,6 +286,14 @@ lrg_grass_field_get_fade_end (LrgGrassField *self)
 {
     g_return_val_if_fail (LRG_IS_GRASS_FIELD (self), 0.0f);
     return self->fade_end;
+}
+
+void
+_lrg_grass_field_get_wind (LrgGrassField *self,
+                           gfloat        *out)
+{
+    out[0] = self->wind_strength;
+    out[1] = self->wind_frequency;
 }
 
 void

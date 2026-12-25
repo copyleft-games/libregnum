@@ -71,6 +71,29 @@
 #include "../world3d/components/lrg-deformable-component.h"
 #include "../person/lrg-person-component.h"
 #include "../world3d/components/lrg-sculpt-component.h"
+#include "../air/lrg-air-surface-component.h"
+#include "../air/lrg-air-component.h"
+#include "../air/lrg-air-sound-component.h"
+#include "../air/lrg-shot-profile.h"
+#include "../air/lrg-contact-sounds.h"
+#include "../air/lrg-air-gun-component.h"
+#include "../air/lrg-air-charge-component.h"
+#include "../air/lrg-air-flow-component.h"
+#include "../air/lrg-air-follow.h"
+#include "../air/lrg-air-smoke-component.h"
+#include "../air/lrg-air-pane-component.h"
+#include "../air/lrg-air-devices.h"
+#include "../liquid/lrg-liquid-component.h"
+#include "../liquid/lrg-liquid-renderer.h"
+#include "../liquid/lrg-liquid-bubbles-component.h"
+#include "../bond/lrg-bond-component.h"
+#include "../depth/lrg-hull-component.h"
+#include "../depth/lrg-hull-mount-component.h"
+#include "../depth/lrg-sea-column-component.h"
+#include "../depth/lrg-ship-component.h"
+#include "../ocean/lrg-ocean-component.h"
+#include "../ocean/lrg-swimmer-component.h"
+#include "../ocean/lrg-raft-component.h"
 #include "../world3d/components/lrg-lamp-component.h"
 #include "../groom/lrg-groom-component.h"
 #include "../landscape/lrg-landscape-component.h"
@@ -558,6 +581,40 @@ static const LrgRegistryBuiltin builtin_catalog[] = {
     { "deformable3d",              lrg_deformable_component_get_type },
     { "sculpt3d",                  lrg_sculpt_component_get_type },
     { "groom3d",                   lrg_groom_component_get_type },
+    { "air-surface3d",             lrg_air_surface_component_get_type },
+    { "air3d",                     lrg_air_component_get_type },
+    { "air-sound3d",               lrg_air_sound_component_get_type },
+    { "shot-profile",              lrg_shot_profile_get_type },
+    { "air-contacts3d",            lrg_air_contacts_component_get_type },
+    { "air-gun3d",                 lrg_air_gun_component_get_type },
+    { "air-charge3d",              lrg_air_charge_component_get_type },
+    { "air-flow3d",                lrg_air_flow_component_get_type },
+    { "air-follow3d",              lrg_air_follow_component_get_type },
+    { "air-smoke3d",               lrg_air_smoke_component_get_type },
+    { "air-pane3d",                lrg_air_pane_component_get_type },
+    { "air-vent3d",                lrg_air_vent_component_get_type },
+    { "air-tank3d",                lrg_air_tank_component_get_type },
+    { "air-source3d",              lrg_air_source_component_get_type },
+    { "liquid3d",                  lrg_liquid_component_get_type },
+    { "liquid-source3d",           lrg_liquid_source_component_get_type },
+    { "liquid-particles3d",        lrg_liquid_particles_component_get_type },
+    { "liquid-bubbles3d",          lrg_liquid_bubbles_component_get_type },
+    { "bond3d",                    lrg_bond_component_get_type },
+    { "vessel3d",                  lrg_vessel_component_get_type },
+    { "pipe3d",                    lrg_pipe_component_get_type },
+    { "hatch3d",                   lrg_hatch_component_get_type },
+    { "dew3d",                     lrg_dew_component_get_type },
+    { "bond-source3d",             lrg_bond_source_component_get_type },
+    { "sea-column3d",              lrg_sea_column_component_get_type },
+    { "ship3d",                    lrg_ship_component_get_type },
+    { "hull3d",                    lrg_hull_component_get_type },
+    { "hull-room3d",               lrg_hull_room_component_get_type },
+    { "hull-part3d",               lrg_hull_part_component_get_type },
+    { "hull-mount3d",              lrg_hull_mount_component_get_type },
+    { "ocean3d",                   lrg_ocean_component_get_type },
+    { "swimmer3d",                 lrg_swimmer_component_get_type },
+    { "raft3d",                    lrg_raft_component_get_type },
+    { "raft-part3d",               lrg_raft_part_component_get_type },
     { "lamp3d",                    lrg_lamp_component_get_type },
     { "person3d",                  lrg_person_component_get_type },
     { "landscape3d",               lrg_landscape_component_get_type },

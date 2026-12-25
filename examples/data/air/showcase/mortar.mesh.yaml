@@ -1,0 +1,11 @@
+# mortar.mesh.yaml - examples/air-showcase.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# What the loose tiles stick to.
+shape: mortar.shape.yaml
+cell-size: 0.02
+simplify: 0.0002
+uv-size: 0.7
+sharp: true

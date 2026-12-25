@@ -256,6 +256,8 @@ static const gchar *description =
 	"                                   shape a mesh of the level (Sculpt panel)\n"
 	"  groom apply* FILE.rgroom OUT.glb mesh=MODEL [detail=card|full|simple] [--node N] | groom info FILE\n"
 	"                                   hair, fur and feathers on a model\n"
+	"  air info|materials|breathe [QUALITY]|create KIND [location=[x,y,z]]|material M --node N|preset NAME --node N|\n"
+	"      sounds|bake* [OUT.rair] [level=0..2]|show [PAGE] [overlay=[...]]|slice QUANTITY [axis=y] [at=1.2]\n"
 	"  render still* OUT.png [camera=NODE] [samples=N] | render sequence* FILE.rseq OUT [path_traced=N] | render show\n"
 	"                                   path traced pictures of the level, films (.mp4 .webm .mov .gif or a directory)\n"
 	"  texture presets | texture bake* PRESET|FILE DIR [size=N] [mesh=MODEL]   procedural textures and their .rmat\n"
@@ -4077,6 +4079,23 @@ static const M67Verb m67_render_verbs[] = {
 	{ "show", "render.show", { "mode", NULL }, NULL, { NULL }, FALSE },
 };
 
+/* air info|materials|material|breathe|items|create|presets|preset|sounds|bake|show|slice (0.36; the air.* methods
+ * of lrg-editor-server-air.c and the Air panel) */
+static const M67Verb m67_air_verbs[] = {
+	{ "info", "air.info", { NULL }, NULL, { NULL }, FALSE },
+	{ "materials", "air.materials", { NULL }, NULL, { NULL }, FALSE },
+	{ "material", "air.material", { "material", NULL }, NULL, { NULL }, TRUE },
+	{ "breathe", "air.breathe", { "quality", NULL }, NULL, { NULL }, FALSE },
+	{ "items", "air.items", { NULL }, NULL, { NULL }, FALSE },
+	{ "create", "air.create", { "kind", NULL }, NULL, { NULL }, FALSE },
+	{ "presets", "air.presets", { "type", NULL }, NULL, { NULL }, FALSE },
+	{ "preset", "air.preset", { "name", NULL }, NULL, { NULL }, TRUE },
+	{ "sounds", "air.sounds", { NULL }, NULL, { NULL }, FALSE },
+	{ "bake", "air.bake", { "@output", NULL }, NULL, { NULL }, FALSE },
+	{ "show", "air.show", { "page", NULL }, NULL, { NULL }, FALSE },
+	{ "slice", "air.slice", { "quantity", NULL }, NULL, { NULL }, FALSE },
+};
+
 /* texture presets|bake (procedural textures) */
 static const M67Verb m67_texture_verbs[] = {
 	{ "presets", "texture.presets", { NULL }, NULL, { NULL }, FALSE },
@@ -4159,6 +4178,7 @@ static const struct
 	{ "sculpt", m67_sculpt_verbs, G_N_ELEMENTS (m67_sculpt_verbs) },
 	{ "groom", m67_groom_verbs, G_N_ELEMENTS (m67_groom_verbs) },
 	{ "render", m67_render_verbs, G_N_ELEMENTS (m67_render_verbs) },
+	{ "air", m67_air_verbs, G_N_ELEMENTS (m67_air_verbs) },
 	{ "texture", m67_texture_verbs, G_N_ELEMENTS (m67_texture_verbs) },
 	{ "backdrop", m67_backdrop_verbs, G_N_ELEMENTS (m67_backdrop_verbs) },
 	{ "pixel", m67_pixel_verbs, G_N_ELEMENTS (m67_pixel_verbs) },

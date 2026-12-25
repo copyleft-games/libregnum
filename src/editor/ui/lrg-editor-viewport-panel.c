@@ -101,6 +101,7 @@
 #include "lrg-editor-sculpt-panel.h"
 #include "lrg-editor-destruction-panel.h"
 #include "../lrg-editor-destruction.h"
+#include "lrg-editor-air-panel.h"
 #include "lrg-editor-nav-panel.h"
 #include <math.h>
 #include <string.h>
@@ -861,6 +862,10 @@ overlay_paint (LrgCustomWidget *widget,
 	if (lrg_editor_nav_panel_find (app) != NULL)
 		lrg_editor_nav_panel_paint_handles (lrg_editor_nav_panel_find (app), list, theme, &view, ox, oy, scale);
 
+	/* Sides of boxes and radii of the selected part of the air */
+	if (lrg_editor_air_panel_find (app) != NULL && (overlays & LRG_EDITOR_VIEW_OVERLAY_GIZMOS))
+		lrg_editor_air_panel_paint_handles (lrg_editor_air_panel_find (app), list, theme, &view, ox, oy, scale);
+
 	/* Skeletons and IK targets of the selected animated nodes */
 	paint_anim_overlay (self, list, theme, &view, ox, oy, scale);
 
@@ -1210,6 +1215,7 @@ build_context_menu (void)
 		g_menu_item_set_action_and_target_value (item, "win.create", g_variant_new_string (kinds[i].id));
 		g_menu_append_item (create, item);
 	}
+	editor_append_air_menu (create, "win.create");
 	g_menu_append_submenu (section, "Create", G_MENU_MODEL (create));
 	for (i = 0; items[i] != NULL; i++)
 	{
@@ -1687,6 +1693,16 @@ lrg_editor_viewport_panel_get_physics_handle (LrgEditorViewportPanel *self,
 	return self->phys_hot;
 }
 
+/* The handles of the air's parts, which are there only when they are painted; one
+ * that is held stays so until it is let go. */
+static gboolean
+air_handles_shown (LrgEditorViewportPanel *self)
+{
+	return lrg_editor_air_panel_find (self->app) != NULL
+	       && ((lrg_editor_view_state_get_overlays (self->app->view, (gint) self->index) & LRG_EDITOR_VIEW_OVERLAY_GIZMOS)
+	           || editor_air_panel_is_pulling (self->app));
+}
+
 static void
 on_pointer_press (LrgViewport       *viewport,
                   gint               button,
@@ -1775,6 +1791,16 @@ on_pointer_press (LrgViewport       *viewport,
 	{
 		current_view (self, &view);
 		if (lrg_editor_nav_panel_handle_press (lrg_editor_nav_panel_find (app), &view, button, u, v))
+		{
+			mark_dirty (self);
+			return;
+		}
+	}
+
+	if (air_handles_shown (self) && !(mods & LRG_INPUT_MODIFIER_ALT))
+	{
+		current_view (self, &view);
+		if (lrg_editor_air_panel_handle_press (lrg_editor_air_panel_find (app), &view, button, u, v))
 		{
 			mark_dirty (self);
 			return;
@@ -1946,6 +1972,20 @@ on_pointer_move (LrgViewport *viewport,
 		if (repaint)
 			mark_dirty (self);
 	}
+	if (air_handles_shown (self))
+	{
+		gboolean repaint = FALSE;
+
+		current_view (self, &view);
+		if (lrg_editor_air_panel_handle_motion (lrg_editor_air_panel_find (app), &view, u, v, (self->mods & LRG_INPUT_MODIFIER_CTRL) != 0,
+		                                        &repaint))
+		{
+			mark_dirty (self);
+			return;
+		}
+		if (repaint)
+			mark_dirty (self);
+	}
 	if (self->vol_handle != LRG_EDITOR_VOLUME_HANDLE_NONE)
 	{
 		volume_drag (self, u, v);
@@ -2058,6 +2098,12 @@ on_pointer_release (LrgViewport       *viewport,
 			mark_dirty (self);
 			return;
 		}
+	}
+	if (button == (gint) GRL_MOUSE_BUTTON_LEFT && lrg_editor_air_panel_find (app) != NULL
+	    && lrg_editor_air_panel_handle_release (lrg_editor_air_panel_find (app)))
+	{
+		mark_dirty (self);
+		return;
 	}
 	if (button == (gint) GRL_MOUSE_BUTTON_LEFT && self->vol_handle != LRG_EDITOR_VOLUME_HANDLE_NONE)
 	{

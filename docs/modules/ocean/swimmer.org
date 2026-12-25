@@ -1,0 +1,104 @@
+* Swimmers
+:PROPERTIES:
+:CUSTOM_ID: ocean-swimmer
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Ocean]]* > Swimmers
+#+end_quote
+
+=LrgSwimmer= is a person in water without a level: give it the water and it gives the force, and says how he or she is. =swimmer3d= (=LrgSwimmerComponent=, =lrg_swimmer_component_new()=) puts one into the physics of a level: walks on decks that move, swims, dives, climbs out.
+
+** Example
+:PROPERTIES:
+:CUSTOM_ID: ocean-swimmer-example
+:END:
+#+begin_src c :snippet run
+int
+main (void)
+{
+	g_autoptr(LrgSwimmer) man = lrg_swimmer_new (75.0f, 1.78f, 0.18f);
+	const gfloat          ahead[3] = { 1.0f, 0.0f, 0.0f };
+	LrgLiquidSample       sea = { 0 };
+	LrgSwimmerState       state;
+	gfloat                p[3] = { 0.0f, -0.3f, 0.0f };
+	gfloat                v[3] = { 0.0f, 0.0f, 0.0f };
+	gfloat                force[3];
+	guint                 i, k;
+
+	sea.density = 1025.0f;
+	sea.floor = -20.0f;
+	lrg_swimmer_steer (man, ahead, 0.4f, FALSE);
+	for (i = 0; i < 60 * 30; i++)
+	{
+		lrg_swimmer_advance (man, &sea, p, v, 9.81f, 1.0f / 60.0f, force);
+		force[1] -= 9.81f * lrg_swimmer_get_mass (man);
+		for (k = 0; k < 3; k++)
+		{
+			v[k] += force[k] / lrg_swimmer_get_mass (man) / 60.0f;
+			p[k] += v[k] / 60.0f;
+		}
+	}
+	lrg_swimmer_get_state (man, &state);
+	g_assert_cmpuint (state.stroke, ==, LRG_SWIMMER_STROKE_CRAWL);
+	g_assert_cmpfloat (p[0], >, 20.0f);      /* at nearly 1 m/s */
+	g_assert_true (state.conscious);
+	return 0;
+}
+#+end_src
+
+** What it knows
+:PROPERTIES:
+:CUSTOM_ID: ocean-swimmer-what
+:END:
+- *Floating*: the density of a body from its fat (Siri 1956), lungs, suit and caught air by Boyle's law, clothes and load. With full lungs one floats, with empty ones one sinks, and below some 13 m one sinks with full ones too.
+- *Swimming*: 4 to 7 % of what the body turns over pushes; it pushes in strokes. Drag is that of towed swimmers along the body, a cylinder's across. Easy swimming is 0.9 m/s, hard 1.3 m/s for a while. Fins help.
+- *Treading*: the legs hold the mouth above the water, as long as the load is not too much.
+- *Air*: in a level with =air-flow3d= or =air3d= it is that of the room, the ship or the sky over the water, with its pressure and its share of oxygen.
+- *Breath*: oxygen in lungs and blood with its curve of saturation, carbon dioxide and the urge to breathe it makes, by how hard one works. A held breath lasts a minute and a half at rest, half as long at work, seconds in cold water. Who can bear it no longer breathes water. Who comes up with little oxygen left faints on the way: that follows from Boyle by itself.
+- *Bottles*: gas is used up faster the deeper one is.
+- *Cold*: heat is lost by the water's temperature, less in a suit; strength goes with warmth, and below 30 degrees inside one faints.
+- *Decompression*: =lrg_swimmer_get_decompression()=.
+
+=lrg_swimmer_new()=, =lrg_swimmer_steer()=, =lrg_swimmer_advance()=, =lrg_swimmer_get_state()= (=LrgSwimmerState=, =lrg_swimmer_state_copy()=, =lrg_swimmer_state_free()=, =lrg_swimmer_state_get_type()=; =LrgSwimmerStroke=, =lrg_swimmer_stroke_get_type()=), =lrg_swimmer_set_clothes()=, =lrg_swimmer_set_load()=, =lrg_swimmer_set_bottle()=, =lrg_swimmer_set_fins()=, =lrg_swimmer_set_training()=, =lrg_swimmer_set_surroundings()=, =lrg_swimmer_get_mass()=, =lrg_swimmer_get_height()=, =lrg_swimmer_recover()=.
+
+** swimmer3d
+:PROPERTIES:
+:CUSTOM_ID: ocean-swimmer-component
+:END:
+The entity stands at the feet and looks along x. Properties: =mass=, =height=, =fat=, =clothes=, =clothes-air=, =neoprene=, =load=, =load-volume=, =bottle=, =bottle-pressure=, =fins=, =training=, =water-temperature=, =walk-speed=, =hold-breath=.
+
+- =lrg_swimmer_component_steer()=: where to and how hard; along the ground on land, anywhere in water. Who is under water without wanting to be (=hold-breath= off, not steered down) comes up.
+- =lrg_swimmer_component_climb()=: onto what is right ahead and within reach. It takes a pull of up to one and a half times one's weight and about two seconds, and a raft is pushed down by it. Hands hold the edge, then a knee goes over it (=LRG_PERSON_SWIM_CLIMB=). Nobody comes up through a deck: who is below it has to swim out from under it first, and there has to be room over the edge. =lrg_swimmer_component_is_climbing()=, =lrg_swimmer_component_is_standing()=.
+- =lrg_swimmer_component_get_eyes()= is for a camera, =lrg_swimmer_component_get_swimmer()= the body, =lrg_swimmer_component_get_body_id()= the one in the physics.
+
+A =person3d= on the same entity swims with arms and legs (=lrg_person_component_set_swim()=, =LrgPersonSwim=, =lrg_person_swim_get_type()=). Breath, water inside, warmth and tissues are saved with a game, and how fast the body moves; where it is and how it lies the entity knows.
+
+** LrgDecompression
+:PROPERTIES:
+:CUSTOM_ID: ocean-decompression
+:END:
+Sixteen tissues that take up nitrogen and helium, with the numbers of Buehlmann's ZHL-16C (=LRG_DECOMPRESSION_TISSUES=): =lrg_decompression_new()=, =lrg_decompression_advance()=, =lrg_decompression_get_ceiling()=, =lrg_decompression_get_time_left()=, =lrg_decompression_get_strain()=, =lrg_decompression_set_safety()=, =lrg_decompression_get_tissue()=, =lrg_decompression_set_tissue()=. It is data: what the bends do to a player is for the game to say. *It is no dive computer.*
+
+** Checks
+:PROPERTIES:
+:CUSTOM_ID: ocean-swimmer-checks
+:END:
+=tests/test-ocean-swimmer.c=:
+
+| Check | Against | Result |
+|-------+---------+--------|
+| Depth where a man with 4.3 l in his lungs neither rises nor sinks | Boyle, 13.6 m | 13.1 m |
+| Drag towed at 2 m/s | 110 N in fresh water, five studies | 113 N in sea water |
+| Oxygen in the blood when the breath is broken | 62 mmHg, 91 % (Lin and others 1974) | 95 % |
+| Cooling in water of 5, 10, 15 degrees, K an hour | Hayward and others 1975: 3.7, 2.7, 1.7 | 3.5, 2.5, 1.6 |
+| Time without stops at 30 m on air | tables have 17 to 25 minutes | 16.3 |
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: ocean-swimmer-limits
+:END:
+- One pair of numbers a person: no sex, no age, no illness, no panic.
+- The body is a capsule that stands upright in the physics however it lies in the picture; under a low roof it does not fit though it would lying.
+- Strokes are two; arms and legs are led by their ends along paths drawn by eye.
+- Drowned stays drowned until =lrg_swimmer_recover()= or air: water is coughed up in half a minute.
+- Oxygen of the air one comes up into is a setting, not yet that of the room.

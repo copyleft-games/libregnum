@@ -184,6 +184,48 @@ lrg_fire_system_set_fuel_func (LrgFireSystem   *self,
                                GDestroyNotify   destroy);
 
 /**
+ * LrgFireAirFunc:
+ * @self: the fire system
+ * @position: (array fixed-size=3): the centre of a cell that burns
+ * @energy: joules of its fuel that would burn in this step, on the scale of
+ *   #LrgFireProfile.fuel_density
+ * @temperature: of the cell, in K
+ * @user_data: the data given to lrg_fire_system_set_air_func()
+ *
+ * How much of it there is air for.
+ *
+ * Returns: 0 .. 1
+ *
+ * Since: 0.36
+ */
+typedef gdouble (*LrgFireAirFunc) (LrgFireSystem *self,
+                                   const gdouble *position,
+                                   gdouble        energy,
+                                   gdouble        temperature,
+                                   gpointer       user_data);
+
+/**
+ * lrg_fire_system_set_air_func:
+ * @self: an #LrgFireSystem
+ * @func: (nullable) (scope notified) (closure user_data) (destroy destroy):
+ *   asked in every step for every cell that burns; %NULL for air enough
+ * @user_data: data for @func
+ * @destroy: (nullable): frees @user_data
+ *
+ * Lets fire need oxygen: cells burn by the share @func gives, and cool out
+ * without it.  lrg_air_flow_add_fire() connects a fire to the air of a level.
+ * It is no part of the saved state.
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_fire_system_set_air_func (LrgFireSystem  *self,
+                              LrgFireAirFunc  func,
+                              gpointer        user_data,
+                              GDestroyNotify  destroy);
+
+/**
  * lrg_fire_system_set_ambient_temperature:
  * @self: an #LrgFireSystem
  * @temperature: the temperature in K everything cools towards

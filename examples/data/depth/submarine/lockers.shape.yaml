@@ -1,0 +1,32 @@
+# lockers.shape.yaml - examples/submarine.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Three lockers with a shelf.
+version: 1
+shape:
+  type: union
+  children:
+    - {type: box, size: [0.3, 0.5, 0.385], round: 0.012, color: [0.33, 0.38, 0.36], location: [-0.63, -0.365, 1.62]}
+    - {type: box, size: [0.012, 0.44, 0.33], round: 0.0054, color: [0.37, 0.42, 0.4], location: [-0.476, -0.36, 1.62]}
+    - {type: capsule, from: [-0.462, -0.3, 1.73], to: [-0.462, -0.4, 1.73], radius: 0.007, color: [0.46, 0.47, 0.46]}
+    - {type: box, size: [0.008, 0.006, 0.16], round: 0.002, color: [0.1, 0.105, 0.11], location: [-0.468, -0.2, 1.6]}
+    - {type: box, size: [0.008, 0.006, 0.16], round: 0.002, color: [0.1, 0.105, 0.11], location: [-0.468, -0.218, 1.6]}
+    - {type: box, size: [0.008, 0.006, 0.16], round: 0.002, color: [0.1, 0.105, 0.11], location: [-0.468, -0.236, 1.6]}
+    - {type: box, size: [0.008, 0.006, 0.16], round: 0.002, color: [0.1, 0.105, 0.11], location: [-0.468, -0.254, 1.6]}
+    - {type: box, size: [0.3, 0.5, 0.385], round: 0.012, color: [0.33, 0.38, 0.36], location: [-0.63, -0.365, 2.02]}
+    - {type: box, size: [0.012, 0.44, 0.33], round: 0.0054, color: [0.37, 0.42, 0.4], location: [-0.476, -0.36, 2.02]}
+    - {type: capsule, from: [-0.462, -0.3, 2.13], to: [-0.462, -0.4, 2.13], radius: 0.007, color: [0.46, 0.47, 0.46]}
+    - {type: box, size: [0.008, 0.006, 0.16], round: 0.002, color: [0.1, 0.105, 0.11], location: [-0.468, -0.2, 2]}
+    - {type: box, size: [0.008, 0.006, 0.16], round: 0.002, color: [0.1, 0.105, 0.11], location: [-0.468, -0.218, 2]}
+    - {type: box, size: [0.008, 0.006, 0.16], round: 0.002, color: [0.1, 0.105, 0.11], location: [-0.468, -0.236, 2]}
+    - {type: box, size: [0.008, 0.006, 0.16], round: 0.002, color: [0.1, 0.105, 0.11], location: [-0.468, -0.254, 2]}
+    - {type: box, size: [0.3, 0.5, 0.385], round: 0.012, color: [0.33, 0.38, 0.36], location: [-0.63, -0.365, 2.42]}
+    - {type: box, size: [0.012, 0.44, 0.33], round: 0.0054, color: [0.37, 0.42, 0.4], location: [-0.476, -0.36, 2.42]}
+    - {type: capsule, from: [-0.462, -0.3, 2.53], to: [-0.462, -0.4, 2.53], radius: 0.007, color: [0.46, 0.47, 0.46]}
+    - {type: box, size: [0.008, 0.006, 0.16], round: 0.002, color: [0.1, 0.105, 0.11], location: [-0.468, -0.2, 2.4]}
+    - {type: box, size: [0.008, 0.006, 0.16], round: 0.002, color: [0.1, 0.105, 0.11], location: [-0.468, -0.218, 2.4]}
+    - {type: box, size: [0.008, 0.006, 0.16], round: 0.002, color: [0.1, 0.105, 0.11], location: [-0.468, -0.236, 2.4]}
+    - {type: box, size: [0.008, 0.006, 0.16], round: 0.002, color: [0.1, 0.105, 0.11], location: [-0.468, -0.254, 2.4]}
+    - {type: box, size: [0.34, 0.02, 1.24], round: 0.006, color: [0.42, 0.3, 0.18], location: [-0.62, -0.105, 2.02]}

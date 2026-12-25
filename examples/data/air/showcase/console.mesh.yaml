@@ -1,0 +1,10 @@
+# console.mesh.yaml - examples/air-showcase.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A narrow table with turned legs.
+shape: console.shape.yaml
+cell-size: 0.008
+simplify: 0.0003
+uv-size: 0.9

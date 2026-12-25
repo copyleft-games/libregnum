@@ -1,0 +1,12 @@
+# cloth.rmat - examples/submarine.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Whatever colour the shape has, woollen.
+version: 1
+name: cloth
+base_color: [1, 1, 1, 1]
+metallic: 0
+roughness: 0.95
+sheen: 0.35

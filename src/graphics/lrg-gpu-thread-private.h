@@ -11,6 +11,10 @@
  *
  * Include it after <raylib.h>: from then on IsWindowReady() is also false on
  * a thread that called _lrg_gpu_forbid_thread().
+ *
+ * And which GL context that is.  Names of textures and buffers start again
+ * from 1 in the next window, so whoever keeps some past the end of theirs
+ * would delete or bind what belongs to others.
  */
 
 #pragma once
@@ -24,6 +28,11 @@ G_GNUC_INTERNAL void     _lrg_gpu_forbid_thread (void);
 
 /* A window is open and this thread was not excluded. */
 G_GNUC_INTERNAL gboolean _lrg_gpu_ready         (void);
+
+/* What the current window's GL context is known by: never the same for two
+ * windows, also not one after the other; NULL on a thread that has none.
+ * Cheap enough to ask before every call. */
+G_GNUC_INTERNAL gconstpointer _lrg_gpu_window_context (void);
 
 #ifndef LRG_GPU_THREAD_IMPLEMENTATION
 #define IsWindowReady() _lrg_gpu_ready ()

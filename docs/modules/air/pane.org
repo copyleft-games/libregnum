@@ -1,0 +1,55 @@
+* Windows that break
+:PROPERTIES:
+:CUSTOM_ID: air-pane
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Air]]* > Windows that break
+#+end_quote
+
+A pane of glass that looks at the air on both sides and gives way when that presses harder than it holds: a gust, an explosion in the room, a cabin in space. Since 0.36.
+
+#+begin_src yaml
+- name: Pane
+  visual: {kind: primitive, primitive: cube, params: {size_x: 0.012, size_y: 1.3, size_z: 0.825}}
+  components:
+    - {type: air-surface3d, props: {material: glass}}
+    - {type: air-pane3d, props: {size-x: 0.012, size-y: 1.3, size-z: 0.825, thickness: 0.004, strength: 45}}
+#+end_src
+
+| Property | Default | |
+|----------+---------+-|
+| =size-x=, =size-y=, =size-z= | 1, 1, 0.01 | metres; the smallest is the way through |
+| =thickness= | 0.004 | metres of glass, however thick it is drawn |
+| =strength= | 45 | MPa: 45 for new float glass, 15 to 25 for old panes, 120 for toughened ones |
+
+When it breaks its entity is switched off, so that the hole is open for air and bodies, and it emits =broke= with the pressure: the time for shards and a sound. =lrg_air_pane_component_break()= is for stones and shots, =lrg_air_pane_component_get_load()= for glass that creaks. The level needs an [[file:flow.org][=air-flow3d=]].
+
+** The equation
+:PROPERTIES:
+:CUSTOM_ID: air-pane-equation
+:END:
+The stress in the middle of a thin plate that lies on all four sides, beta q b^{2} / t^{2} with b the shorter side, beta from Navier's series for glass (Poisson's ratio 0.22). =lrg_air_pane_get_strength()= gives the pressure that breaks it.
+
+=tests/test-air-pane.c=:
+
+| | Found | Expected | Source |
+|-+-------+----------+--------|
+| 1 x 1 m, 4 mm, 45 MPa | 2670 Pa | 2670 | Timoshenko and Woinowsky-Krieger, table 8 |
+| 1 x 2 m | 1197 Pa | 1196 | |
+| Propane, 4 % in 40 m^{3}, closed | 10.3 bar | | |
+| the same behind a window of 1 x 1 m | goes at 4.4 kPa, 1.3 bar at most | | |
+
+** Where it stops being right
+:PROPERTIES:
+:CUSTOM_ID: air-pane-limits
+:END:
+- Panes that bend by more than their thickness hold more than this.
+- Glass holds less the longer it is pressed, and more against a blast. Neither is in it.
+- The strengths are from memory of EN 572-1 and EN 12150-1; real panes scatter widely about them.
+- It breaks as a whole, into =shards= uneven rectangles. The crack is some 112 dB at 2 m; how many pieces knock together and how fast is an estimate.
+
+** API
+:PROPERTIES:
+:CUSTOM_ID: air-pane-api
+:END:
+=LrgAirPaneComponent=, =lrg_air_pane_component_new()=

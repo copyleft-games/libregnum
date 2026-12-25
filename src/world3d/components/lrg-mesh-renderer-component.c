@@ -28,6 +28,7 @@ struct _LrgMeshRendererComponent
 	/* Geometry */
 	LrgPrimitiveType  primitive;
 	gchar            *mesh_asset;
+	gchar            *mesh_file;       /* that a level found for it */
 	GrlModel         *model;           /* explicit or resolved; owned ref */
 	gboolean          model_explicit;  /* set_model() rather than resolved */
 	gboolean          load_failed;     /* do not retry until asset/manager change */
@@ -513,6 +514,7 @@ lrg_mesh_renderer_component_finalize (GObject *object)
 	LrgMeshRendererComponent *self = LRG_MESH_RENDERER_COMPONENT (object);
 
 	g_free (self->mesh_asset);
+	g_free (self->mesh_file);
 
 	G_OBJECT_CLASS (lrg_mesh_renderer_component_parent_class)->finalize (object);
 }
@@ -1074,8 +1076,23 @@ lrg_mesh_renderer_component_set_mesh_asset (LrgMeshRendererComponent *self,
 		return;
 	g_free (self->mesh_asset);
 	self->mesh_asset = g_strdup (mesh_asset);
+	g_clear_pointer (&self->mesh_file, g_free);
 	drop_resolved_model (self);
 	g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_MESH_ASSET]);
+}
+
+void
+_lrg_mesh_renderer_component_set_mesh_file (LrgMeshRendererComponent *self,
+                                            const gchar              *path)
+{
+	g_free (self->mesh_file);
+	self->mesh_file = g_strdup (path);
+}
+
+const gchar *
+_lrg_mesh_renderer_component_get_mesh_file (LrgMeshRendererComponent *self)
+{
+	return self->mesh_file;
 }
 
 GrlModel *

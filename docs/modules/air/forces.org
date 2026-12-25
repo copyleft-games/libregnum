@@ -1,0 +1,58 @@
+* LrgAirForces
+:PROPERTIES:
+:CUSTOM_ID: air-forces
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Air]]* > Forces on bodies
+#+end_quote
+
+What moving air does to the bodies of an =LrgDynamicsWorld=, from their shape, size and speed against it: drag, lift, torque, buoyancy, and the pressure on a door between two rooms. Bodies push the air in turn (=lrg_air_flow_set_mover()=). Since 0.36. =LrgAirFlowComponent= does it for a level while =push-bodies= is on.
+
+#+begin_src c :snippet no
+LrgAirForces *forces = lrg_air_forces_new (flow);
+
+/* before each step of the physics */
+lrg_air_forces_apply (forces, world, dt);
+lrg_dynamics_world_step (world, dt, NULL, NULL);
+#+end_src
+
+| Call | |
+|------+-|
+| =lrg_air_forces_set_body()= | a body that feels less of it, or is rough |
+| =lrg_air_forces_get_body_force()= | what it got: for sounds of straining hinges |
+| =lrg_air_drag_on_shape()= | the force of an even wind on a shape |
+| =lrg_air_drag_on_person()= | the force on somebody who stands |
+| =lrg_air_flow_push_person()= | for character controllers, which are no bodies: changes a velocity once the shoes no longer hold (35 m/s on a dry floor), or at once for somebody who falls or floats |
+
+** The model
+:PROPERTIES:
+:CUSTOM_ID: air-forces-model
+:END:
+- *Flat faces* in pairs: C (4 + pi) s / (4 + pi s) A q, s the sine of the angle of the wind to the face. The form is Rayleigh's (1876), C is measured with the wind square to it (Hoerner 1965). It acts ahead of the middle, by which papers flutter. Hulls and meshes count as the box round them, with the shadows of a hull.
+- *Balls*: Clift and Gauvin (1970), with the drag crisis, and the lift of a spin (Sawicki, Hubbard and Stronge 2003).
+- *Rods and capsules*: only the wind across them, Hoerner's values for their length.
+- *Sheets that lie on something* are lifted by 0.3 of the pressure of the wind over them. This number is a choice.
+- *Doors*: the difference of the pressure on both sides, where these are two rooms, or a room and a facade.
+- Forces are applied as if they were those after the step, together with the air that goes along with a plate, so a sheet of 80 g/m^{2} is stable at 60 steps a second.
+
+** The checks
+:PROPERTIES:
+:CUSTOM_ID: air-forces-checks
+:END:
+=tests/test-air-forces.c=:
+
+| | Found | Expected | Source |
+|-+-------+----------+--------|
+| Cube, a face or an edge ahead | 1.05, 0.85 | 1.05, 0.80 | Hoerner |
+| Square plate, plate 10 : 1 | 1.17, 1.33 | 1.17, 1.30 | Hoerner |
+| Ball at Re 100, 1000, 10^{4}, 10^{5} | 1.09, 0.47, 0.42, 0.49 | 1.09, 0.47, 0.40, 0.49 | Clift, Grace and Weber 1978 |
+| Drop of rain, 2 mm | 6.73 m/s | 6.49 | Gunn and Kinzer 1949 |
+| Table tennis ball | 8.65 m/s | 8.81 | standard drag curve |
+| Balloon that rises | 1.21 m/s | 1.28 | |
+| Sheet of paper, Fr 0.56; card, Fr 2.1 | sways; turns over | border at 0.67 | Belmonte, Eisenberg and Moses 1998 |
+| Wind that tips a box | 9.36 m/s | 9.36 | moments |
+| Door with 100 Pa on it | 200 N | 200 | |
+
+How much a plate damps its own turning was chosen so that the paper sways and the card tumbles. Things that tumble do not drift aside as they do in life: the circulation of their turning made light sheets unstable and was left out.
+
+300 boxes take 0.15 to 0.2 ms, a heap of 1000 papers with 2000 contacts 2 ms.

@@ -642,6 +642,44 @@ test_math_tilemap_bounds (void)
 	g_assert_cmpfloat (bmax[1], ==, 0.0f);
 }
 
+/* What the viewport draws of a primitive can be hit, and nothing beside it: the flat
+ * and round ones counted as 1 m whatever their size. */
+static void
+test_math_primitive_bounds (void)
+{
+	static const struct { LrgPrimitiveType type; const gchar *name[2]; gdouble value[2]; gfloat half[3]; } cases[] = {
+		{ LRG_PRIMITIVE_TORUS, { "major_radius", NULL }, { 3.0, 0.0 }, { 4.0f, 1.0f, 4.0f } },
+		{ LRG_PRIMITIVE_TORUS, { NULL, NULL }, { 0.0, 0.0 }, { 0.5f, 0.125f, 0.5f } },
+		{ LRG_PRIMITIVE_CIRCLE, { "radius", NULL }, { 2.0, 0.0 }, { 2.0f, 0.01f, 2.0f } },
+		{ LRG_PRIMITIVE_CIRCLE_2D, { "radius", NULL }, { 2.0, 0.0 }, { 2.0f, 2.0f, 0.01f } },
+		{ LRG_PRIMITIVE_RECTANGLE_2D, { "size_x", "size_y" }, { 6.0, 4.0 }, { 3.0f, 2.0f, 0.01f } },
+		/* drawn as 1 m, for there is no such size */
+		{ LRG_PRIMITIVE_CUBE, { "size_x", "size_y" }, { -4.0, 0.0 }, { 0.5f, 0.5f, 0.5f } }
+	};
+	guint i;
+	guint k;
+
+	for (i = 0; i < G_N_ELEMENTS (cases); i++)
+	{
+		g_autoptr(LrgNode)       node = lrg_node_new ("Shape");
+		g_autoptr(LrgNodeVisual) visual = lrg_node_visual_new (LRG_NODE_VISUAL_PRIMITIVE);
+		gfloat                   lo[3];
+		gfloat                   hi[3];
+
+		lrg_node_visual_set_primitive (visual, cases[i].type);
+		for (k = 0; k < 2; k++)
+			if (cases[i].name[k] != NULL)
+				lrg_node_visual_set_param_double (visual, cases[i].name[k], cases[i].value[k]);
+		lrg_node_set_visual (node, visual);
+		g_assert_true (lrg_editor_node_get_local_bounds (node, lo, hi));
+		for (k = 0; k < 3; k++)
+		{
+			g_assert_cmpfloat_with_epsilon (hi[k], cases[i].half[k], 1e-4f);
+			g_assert_cmpfloat_with_epsilon (lo[k], -cases[i].half[k], 1e-4f);
+		}
+	}
+}
+
 /* A terrain pick hits the heightfield. The icon box at the origin does not
  * cover a point out on the grid, and a miss on a loaded asset stays a miss. */
 static void
@@ -1096,6 +1134,7 @@ main (int   argc,
 
 	g_test_add_func ("/editor-core/math/compose-decompose", test_math_compose_decompose);
 	g_test_add_func ("/editor-core/math/tilemap-bounds", test_math_tilemap_bounds);
+	g_test_add_func ("/editor-core/math/primitive-bounds", test_math_primitive_bounds);
 	g_test_add_func ("/editor-core/math/terrain-pick", test_math_terrain_pick);
 	g_test_add_func ("/editor-core/math/world-hierarchy", test_math_world_matrix_hierarchy);
 	g_test_add_func ("/editor-core/math/view-project-ray", test_view_project_and_ray);

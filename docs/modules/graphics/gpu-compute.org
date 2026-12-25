@@ -1,0 +1,75 @@
+* LrgGpuCompute
+:PROPERTIES:
+:CUSTOM_ID: gpu-compute
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Graphics]]* > GPU compute
+#+end_quote
+
+Compute shaders for whatever has much to work out: programs, storage buffers, 3D textures, dispatch, barriers, results that come back without making the frame wait, and times. Since 0.36. Header =graphics/lrg-gpu-compute.h=.
+
+** Where it works
+:PROPERTIES:
+:CUSTOM_ID: gpu-compute-where
+:END:
+It needs OpenGL 4.3 or OpenGL ES 3.1. *The engine's minimum stays at OpenGL 3.3*: the window asks for a 3.3 core context as before, and drivers answer with the newest context that is compatible with it. Mesa gives 4.6, so the ordinary window can compute there. The functions are loaded while the program runs.
+
+| | |
+|-+-|
+| =lrg_gpu_compute_new()= | in the window's context, on the thread that draws |
+| =lrg_gpu_compute_new_windowless()= | without a window or a display server, through EGL, which is loaded at run time; one for each thread that wants one |
+| =lrg_gpu_compute_is_available()= | whether the window can, and if not the reason in words |
+
+Where they fail the error (=LRG_GPU_COMPUTE_ERROR=, =LrgGpuComputeError=) says why: no window, an old driver ("the driver gives ..."), a function that is missing, or =LRG_GPU_COMPUTE=0= in the environment, which is there to try the other way. macOS stops at OpenGL 4.1 and never can. *Whoever uses this keeps a way to do the same on the processor*, as [[file:../air/wave.org][LrgAirWave]] does.
+
+=lrg_gpu_compute_is_software()= tells of llvmpipe and the like: correct, and slower than doing the work on the processor directly.
+
+** Use
+:PROPERTIES:
+:CUSTOM_ID: gpu-compute-use
+:END:
+#+begin_src c :snippet no
+static const gchar *source =                 /* no #version line */
+	"layout(local_size_x = 64) in;\n"
+	"layout(std430, binding = 0) buffer Data { float x[]; };\n"
+	"uniform float u_gain;\n"
+	"void main () { x[gl_GlobalInvocationID.x] *= u_gain; }\n";
+
+LrgGpuProgram  *program = lrg_gpu_program_new (compute, "gain", source, NULL, &error);
+LrgGpuBuffer   *buffer = lrg_gpu_buffer_new (compute, n * sizeof (gfloat), samples, &error);
+LrgGpuReadback *later;
+
+lrg_gpu_program_set_float (program, "u_gain", 0.5f);
+lrg_gpu_buffer_bind (buffer, 0);
+lrg_gpu_compute_dispatch (compute, program, (n + 63) / 64, 1, 1);
+lrg_gpu_compute_barrier (compute, LRG_GPU_BARRIER_STORAGE);
+later = lrg_gpu_buffer_read_later (buffer, 0, n * sizeof (gfloat));
+
+/* in a later frame */
+if (lrg_gpu_readback_is_ready (later))
+	use (lrg_gpu_readback_get_bytes (later));
+#+end_src
+
+- Programs get =#version 430 core= or =#version 310 es= with precision lines in front; =defines= are =NAME VALUE= lines. A program that does not compile gives the driver's log.
+- Between two programs where the second reads what the first wrote there has to be a barrier (=LrgGpuBarrier=). Programs without one between them may overlap, which is faster.
+- An OpenGL ES driver may allow only 4 storage buffers a program, desktop ones at least 8, bound at 0 and up: =lrg_gpu_compute_get_max_buffers()=.
+- Drawing goes on as before: dispatching leaves no program bound. Everything belongs to the thread of its context.
+- OpenGL promises only 65535 work groups along an axis, and Mesa's llvmpipe allows no more. =lrg_gpu_compute_dispatch()= refuses more than the context allows with a critical message, where the driver would do nothing and say nothing: spread much work over two axes.
+- Everything made here belongs to its window. After =CloseWindow()= it does nothing any more, also when another window is open: it can be let go at any time, =lrg_gpu_buffer_get_gl_id()= and =lrg_gpu_texture3d_get_gl_id()= give 0, and a new =LrgGpuCompute= is needed. Which window it is gets marked in GLFW's user pointer of that window, unless the program keeps something of its own there.
+- In OpenGL ES a program can read and write only one-channel images (=r32f=, =r32ui=) at once.
+- Times: =lrg_gpu_compute_set_timing()= switches them on, then =lrg_gpu_compute_begin_timer()=, =lrg_gpu_compute_end_timer()= and, some frames later, =lrg_gpu_compute_get_time()=. The marks wait for the programs before them; plain timestamps do not on Intel's Mesa driver, where [[file:../debug/gpu-timer.org][LrgGpuTimer]] reads next to nothing for compute work.
+
+** Checks
+:PROPERTIES:
+:CUSTOM_ID: gpu-compute-checks
+:END:
+=tests/test-gpu-compute.c= does everything once without a window, on a thread of its own, in the window, and with OpenGL ES 3.1, which Mesa gives when =MESA_GL_VERSION_OVERRIDE=3.3= and =MESA_GLES_VERSION_OVERRIDE=3.1= are set; =tests/test-liquid-particles.c= and =tests/test-liquid-mix.c= run some liquids that way too. Without =LRG_TEST_REAL_GPU=1= it is all llvmpipe.
+
+** API
+:PROPERTIES:
+:CUSTOM_ID: gpu-compute-api
+:END:
+- =LrgGpuCompute=: =lrg_gpu_compute_get_renderer()=, =lrg_gpu_compute_get_version()=, =lrg_gpu_compute_get_max_buffer_size()=, =lrg_gpu_compute_make_current()=, =lrg_gpu_compute_dispatch_indirect()=, =lrg_gpu_compute_flush()=, =lrg_gpu_compute_finish()=, =lrg_gpu_compute_error_quark()=, =lrg_gpu_compute_error_get_type()=, =lrg_gpu_barrier_get_type()=
+- =LrgGpuProgram=: =lrg_gpu_program_set_int()=, =lrg_gpu_program_set_ints()=, =lrg_gpu_program_set_floats()=
+- =LrgGpuBuffer=: =lrg_gpu_buffer_get_size()=, =lrg_gpu_buffer_get_gl_id()= (for drawing from it), =lrg_gpu_buffer_write()=, =lrg_gpu_buffer_clear()=, =lrg_gpu_buffer_read()= (waits)
+- =LrgGpuTexture3D=: =lrg_gpu_texture3d_new()= (=LrgGpuTexelFormat=, =lrg_gpu_texel_format_get_type()=), =lrg_gpu_texture3d_write()=, =lrg_gpu_texture3d_bind_image()=, =lrg_gpu_texture3d_bind_sampler()=, =lrg_gpu_texture3d_get_gl_id()=

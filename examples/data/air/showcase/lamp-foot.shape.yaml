@@ -1,0 +1,14 @@
+# lamp-foot.shape.yaml - examples/air-showcase.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The foot of a table lamp.
+version: 1
+shape:
+  type: union
+  smooth: 0.02
+  children:
+    - {type: cylinder, radius: 0.075, height: 0.024, round: 0.008, location: [0, 0.012, 0]}
+    - {type: capsule, from: [0, 0.02, 0], to: [0, 0.26, 0], radius: 0.011}
+    - {type: ellipsoid, radii: [0.045, 0.06, 0.045], location: [0, 0.1, 0]}

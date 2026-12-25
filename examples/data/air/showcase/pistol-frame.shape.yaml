@@ -1,0 +1,17 @@
+# pistol-frame.shape.yaml - examples/air-showcase.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Its frame, grip and trigger.
+version: 1
+shape:
+  type: union
+  smooth: 0.003
+  children:
+    - {type: box, size: [0.024, 0.02, 0.174], round: 0.003, location: [0, -0.021, 0.099]}
+    - {type: box, size: [0.029, 0.108, 0.047], round: 0.009, location: [0, -0.083, 0.155], rotation: [-0.28, 0, 0]}
+    - {type: box, size: [0.031, 0.012, 0.053], round: 0.004, location: [0, -0.131, 0.1695], rotation: [-0.28, 0, 0]}
+    - {type: box, size: [0.02, 0.014, 0.02], round: 0.005, location: [0, -0.02, 0.187]}
+    - {type: torus, radius: 0.0215, radius2: 0.0032, location: [0, -0.045, 0.107], rotation: [0, 0, 1.5708]}
+    - {type: capsule, from: [0, -0.03, 0.112], to: [0, -0.052, 0.104], radius: 0.0032}

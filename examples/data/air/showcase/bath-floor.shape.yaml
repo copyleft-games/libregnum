@@ -1,0 +1,11 @@
+# bath-floor.shape.yaml - examples/air-showcase.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Small dark tiles.
+version: 1
+shape:
+  type: union
+  children:
+    - {type: box, size: [2.4, 0.071, 2.19], location: [3.2, -0.0145, 6.715]}

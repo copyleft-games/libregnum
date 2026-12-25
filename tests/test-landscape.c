@@ -1269,6 +1269,54 @@ test_clouds_go (Fixture       *f,
 	lrg_world3d_renderer_release (renderer);
 }
 
+/* The shadows of the clouds go on from where they are when the wind changes a
+ * little, also after ten minutes; they do not begin from somewhere else. */
+static void
+test_gust (Fixture       *f,
+           gconstpointer  data)
+{
+	const gfloat                  up[3] = { 100.0f, 300.0f, 0.5f }, down[3] = { 100.0f, 0.0f, 0.0f };
+	LrgLandscapeComponent        *land = NULL;
+	g_autoptr(LrgWorld3D)         world = NULL;
+	g_autoptr(LrgWorld3DRenderer) renderer = NULL;
+	GrlRenderTexture             *shot[3];
+	Image                         image[3];
+	gdouble                       gust, later;
+	guint                         i;
+
+	if (!IsWindowReady ())
+	{
+		g_test_skip ("no window");
+		return;
+	}
+	world = load (f, &land);
+	renderer = lrg_world3d_renderer_new ();
+	g_object_set (land, "grass-density", 0.0, "cloud-cover", 0.5, "cloud-shadow", 0.9, "wind", "3.5 0 1.5", "flutter", 0.0, NULL);
+	/* the clouds are there from the first picture on */
+	g_object_unref (draw (renderer, world, up, down, &image[0]));
+	UnloadImage (image[0]);
+	for (i = 0; i < 600; i++)
+		lrg_world3d_update (world, 1.0f);
+	shot[0] = draw (renderer, world, up, down, &image[0]);
+	g_object_set (land, "wind", "5.5 0 2.5", NULL);
+	lrg_world3d_update (world, 0.02f);
+	shot[1] = draw (renderer, world, up, down, &image[1]);
+	for (i = 0; i < 60; i++)
+		lrg_world3d_update (world, 1.0f);
+	shot[2] = draw (renderer, world, up, down, &image[2]);
+	gust = difference (&image[0], &image[1]);
+	later = difference (&image[1], &image[2]);
+	g_test_message ("a gust %.2f, a minute %.2f", gust, later);
+	g_assert_cmpfloat (later, >, 2.0);
+	g_assert_cmpfloat (gust, <, 0.25 * later);
+	for (i = 0; i < 3; i++)
+	{
+		UnloadImage (image[i]);
+		g_object_unref (shot[i]);
+	}
+	lrg_world3d_renderer_release (renderer);
+}
+
 /* The picture of a photo: ground, blades and trees are there. */
 static void
 test_trace (Fixture       *f,
@@ -1620,6 +1668,7 @@ main (int   argc,
 	g_test_add ("/landscape/gpu/mirror", Fixture, NULL, set_up, test_mirror, tear_down);
 	g_test_add ("/landscape/gpu/mirror-nearest", Fixture, NULL, set_up, test_mirror_nearest, tear_down);
 	g_test_add ("/landscape/gpu/draw", Fixture, NULL, set_up, test_draw, tear_down);
+	g_test_add ("/landscape/gpu/gust", Fixture, NULL, set_up, test_gust, tear_down);
 	g_test_add ("/landscape/trace", Fixture, NULL, set_up, test_trace, tear_down);
 	g_test_add ("/landscape/trace-memory", Fixture, NULL, set_up, test_trace_memory, tear_down);
 	g_test_add ("/landscape/made", Fixture, NULL, set_up, test_made, tear_down);

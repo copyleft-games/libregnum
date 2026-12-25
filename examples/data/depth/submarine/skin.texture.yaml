@@ -1,0 +1,26 @@
+# skin.texture.yaml - examples/submarine.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Rolled steel plate under old ivory paint, with grime, runs and rust that comes through.
+version: 1
+name: skin
+seed: 12
+plane_size: 1
+height_scale: 0.0012
+tileable: true
+nodes:
+  - {id: here, type: position}
+  - {id: fine, type: fbm, params: {octaves: 5, seed: 3}, inputs: {position: here.position, scale: 38}}
+  - {id: broad, type: fbm, params: {octaves: 5, seed: 9}, inputs: {position: here.position, scale: 3}}
+  - {id: spots, type: fbm, params: {octaves: 7, seed: 21}, inputs: {position: here.position, scale: 7}}
+  - {id: bare, type: smoothstep, inputs: {edge0: 0.735, edge1: 0.76, x: spots.out}}
+  - {id: stain, type: smoothstep, inputs: {edge0: 0.62, edge1: 0.78, x: spots.out}}
+  - {id: paint, type: blend, inputs: {a: "#a9a792", b: "#bdbba6", t: broad.out}}
+  - {id: dirty, type: blend, inputs: {a: paint.out, b: "#8d7a5a", t: stain.out}}
+  - {id: skin, type: blend, inputs: {a: dirty.out, b: "#5a3420", t: bare.out}}
+  - {id: gloss, type: lerp, inputs: {a: 0.36, b: 0.52, t: broad.out}}
+  - {id: rough, type: lerp, inputs: {a: gloss.out, b: 0.9, t: bare.out}}
+  - {id: bump, type: lerp, inputs: {a: broad.out, b: fine.out, t: 0.35}}
+  - {id: out, type: pbr_output, inputs: {albedo: skin.out, roughness: rough.out, height: bump.out}}

@@ -1,0 +1,11 @@
+# dark.rmat - examples/air-water.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Dark grey paint.
+version: 1
+name: dark
+base_color: [0.085, 0.09, 0.095, 1]
+metallic: 0.1
+roughness: 0.5

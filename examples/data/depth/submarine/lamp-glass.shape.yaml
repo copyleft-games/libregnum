@@ -1,0 +1,9 @@
+# lamp-glass.shape.yaml - examples/submarine.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Its glass.
+version: 1
+shape:
+  {type: ellipsoid, radii: [0.034, 0.045, 0.034], location: [0, -0.165, 0]}

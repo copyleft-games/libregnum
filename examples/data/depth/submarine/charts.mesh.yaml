@@ -1,0 +1,9 @@
+# charts.mesh.yaml - examples/submarine.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A chart, a log and a pencil.
+shape: charts.shape.yaml
+cell-size: 0.003
+simplify: 0.0002

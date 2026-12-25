@@ -1,0 +1,144 @@
+* LrgAirGas
+:PROPERTIES:
+:CUSTOM_ID: air-gas
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Air]]* > Gas in rooms
+#+end_quote
+
+The air in the rooms of an [[file:grid.org][LrgAirSnapshot]]: each room has one pressure, temperature and mixture. Gas flows through openings, cracks, fans and holes in tanks by the pressure and the weight of the air on both sides, and trades heat with the walls. Since 0.36. In a level =LrgAirFlowComponent= does it ([[file:flow.org][flow.org]]); this is what it is made of.
+
+** Example
+:PROPERTIES:
+:CUSTOM_ID: air-gas-example
+:END:
+#+begin_src c :snippet run
+int
+main (void)
+{
+	const gfloat              min[3] = { -1.0f, -1.0f, -1.0f };
+	const gfloat              size[3] = { 6.0f, 5.0f, 6.0f };
+	const gfloat              at[3] = { 2.0f, 1.0f, 2.0f };
+	g_autoptr(LrgAirGrid)     grid = lrg_air_grid_new (min, size, 0.125f);
+	g_autoptr(LrgAirSnapshot) snapshot = NULL;
+	g_autoptr(LrgAirGas)      gas = NULL;
+	LrgAirSample              air;
+	guint                     room;
+	guint                     i;
+
+	/* a closed box of 4 x 3 x 4 m */
+	for (i = 0; i < 6; i++)
+	{
+		gfloat half[3] = { 2.125f, 1.625f, 2.125f };
+		gfloat matrix[16];
+
+		lrg_math3d_identity (matrix);
+		matrix[12] = 2.0f;
+		matrix[13] = 1.5f;
+		matrix[14] = 2.0f;
+		matrix[12u + i / 2u] += (i & 1u ? 1.0f : -1.0f) * half[i / 2u];
+		half[i / 2u] = 0.125f;
+		lrg_air_grid_add_box (grid, half, matrix, 1);
+	}
+	lrg_air_grid_update (grid);
+	snapshot = lrg_air_grid_ref_snapshot (grid);
+	room = lrg_air_snapshot_get_room_at (snapshot, at);
+
+	gas = lrg_air_gas_new (snapshot);
+	lrg_air_gas_add_source (gas, at, LRG_AIR_METHANE, 0.03, 293.15, 0.0);     /* a pipe that leaks */
+	for (i = 0; i < 60 * 60; i++)
+		lrg_air_gas_step (gas, 1.0 / 60.0);
+	lrg_air_gas_get_room (gas, room, &air);
+	g_assert_cmpfloat (lrg_air_sample_get_flammability (&air, NULL), >, 1.0);
+	g_assert_true (lrg_air_gas_ignite (gas, room));
+	return 0;
+}
+#+end_src
+
+** What it holds
+:PROPERTIES:
+:CUSTOM_ID: air-gas-species
+:END:
+=LrgAirSpecies= (=LRG_AIR_N_SPECIES=, =lrg_air_species_get_type()=): nitrogen (with the argon of air), oxygen, carbon dioxide, water vapour, carbon monoxide, methane, propane, hydrogen sulphide, chlorine, helium, the vapours of petrol and alcohol, soot and a tracer. =LrgAirSample= is the air at a point or in a room, everywhere in the module: velocity, pressure, temperature, density and kg/m^{3} of each.
+
+| Call | |
+|------+-|
+| =lrg_air_sample_init_standard()= | ordinary air of a pressure, temperature and humidity |
+| =lrg_air_sample_get_fraction()= | the share of the molecules |
+| =lrg_air_sample_get_speed_of_sound()= | for =LrgAirWave= and the paths of sound: 344 m/s in a room, 187 in one that lost its air |
+| =lrg_air_sample_get_flammability()= | 1 at the lower limit of flames, by Le Chatelier's rule; 0 with too little oxygen |
+
+** What goes on in it
+:PROPERTIES:
+:CUSTOM_ID: air-gas-calls
+:END:
+| Call | |
+|------+-|
+| =lrg_air_gas_set_snapshot()= | doors that open, walls that break. Rooms keep their air; parted and joined ones get what was there |
+| =lrg_air_gas_set_outside()=, =lrg_air_gas_get_outside()= | weather, a planet, or nothing: a pressure of 0 is space |
+| =lrg_air_gas_set_wind_func()= | =LrgAirPressureFunc=: what wind adds on a facade ([[file:wind.org][wind.org]]) |
+| =lrg_air_gas_fill()= | other air for a room, or for all of them; its walls become as warm as that air |
+| =lrg_air_gas_release()=, =lrg_air_gas_heat()= | something at once: a flash, a grenade |
+| =lrg_air_gas_add_source()= | pipes that leak, heaters, people |
+| =lrg_air_gas_add_fan()= | between two rooms, or a room and the outside: a vent |
+| =lrg_air_gas_add_tank()=, =lrg_air_gas_set_hole()=, =lrg_air_gas_get_tank()= | bottles; what is in them flows out as fast as sound at first |
+| =lrg_air_gas_burn()= | fires of solid things: 13.1 MJ for a kg of oxygen (Huggett 1980), weak from 17 % of oxygen down, out at 13 % |
+| =lrg_air_gas_ignite()= | a spark: a ball of flame grows through gas that can burn, and the pressure goes up |
+| =lrg_air_gas_remove()= | a source, fan or tank |
+| =lrg_air_gas_step()=, =lrg_air_gas_get_room()=, =lrg_air_gas_get_flow()=, =lrg_air_gas_get_velocity()=, =lrg_air_gas_get_total()= | |
+
+Properties: =discharge= (0.61), =gravity=, =wall-heat=.
+
+What stands on a floor or hangs on a wall often has its middle in a solid cell: sources and tanks then act on the air beside them, up to three cells away, above first, and the ends of a fan go on through the wall, up to eight cells. Where there is none they warn once and count as outside.
+
+One call of =lrg_air_gas_step()= goes on for an hour at most (=LRG_AIR_GAS_LONGEST_STEP=). Numbers that are none are refused with a warning. A room takes 1000 kg/m^{3} and 20000 K at most.
+
+** The equations
+:PROPERTIES:
+:CUSTOM_ID: air-gas-equations
+:END:
+- Each room is masses m_i and an energy U in a volume V. Temperature follows from U (heat capacities that grow with it, NIST WebBook), pressure from the ideal gas.
+- Through an opening flows C A sqrt (2 rho dp) at each height, where dp changes with the height because the air on both sides weighs differently. That gives both directions at once in a doorway. From 1 % of the pressure on the isentropic formula for nozzles counts, and no more than at the speed of sound.
+- Through a hatch in a floor with heavy air above it goes 0.055 sqrt (g D^{5} d rho / rho) each way (Epstein 1988, as Cooper uses it).
+- The pressures at the end of a step are found for all rooms together by Newton's method, to 1e-8 of the pressure; a step is therefore stable at any length. In one call at most 1000 of them are made, longer ones for more than 100 s, and at most 200 more where a room would lose a quarter of its air in one. What leaves a room is given to the next as the same number: mass and energy are kept to rounding.
+- Walls are seven layers each with the =lrg_air_material_get_thermal()= of their two sides; heat gets into them by Walton's coefficients for still air (TARP 1983).
+- Inside a room air moves by the jets that come in and the pull of the openings it leaves by. A jet is a round one (Pope, 5.1); the pull is that of a point, 1 / 2 pi r^{2}.
+
+** The checks
+:PROPERTIES:
+:CUSTOM_ID: air-gas-checks
+:END:
+=tests/test-air-gas.c= and =tests/test-air-flow-limits.c=:
+
+| | Found | Expected | Source |
+|-+-------+----------+--------|
+| Speed of sound, 15 C | 340.4 m/s | 340.29 | ISO 2533 |
+| the same in helium, 20 C | 1007 m/s | 1007 | tables |
+| Door 1 x 2 m, 5 to 130 K apart | 0.236 to 1.099 m^{3}/s | 0.236 to 1.090 | Brown and Solvason 1962 |
+| Hatch of 1 m^{2}, cold above warm | 0.0435 m^{3}/s | 0.0429 | Epstein 1988 |
+| Bottle of 50 l at 200 bar through 1 cm^{2}, after 5 s | 43.6 bar | 43.8 | isentropic flow |
+| Wind through two windows and a door | 3.714 m^{3}/s | 3.714 | orifices in a row |
+| Tracer after 240 s of a fan | 0.3701 g | 0.3698 | exp (-Q t / V) |
+| 48 m^{3} into a vacuum through 1 m^{2}, 0.5 s | 214 hPa | 211 | isentropic flow |
+| Hot room in brick, after 10 minutes | 6.6 K left | 6.9 | a wall of 400 layers |
+| Methane 9.5 %, closed | 9.6 x | 8.9 x with splitting molecules; bombs 7.1 to 8 | NFPA 68 |
+| Two rooms in the calm, doors and windows that open and close | 0.02 Pa apart at most | 0 | |
+| Tracer after 3 hours of steps of 1 ms to 0.5 s, with doors | 1e-9 off | 0 | |
+| Mass and energy after 10 s of all that, and after 60 doors and windows that open or close | 1e-15 | 0 | |
+
+61 rooms with 160 openings and 245 walls take 0.15 to 0.28 ms a frame. From 800 openings and cracks on the wind at each is up to three steps old.
+
+** Where it stops being right
+:PROPERTIES:
+:CUSTOM_ID: air-gas-limits
+:END:
+- A room is even: no hot layer under the ceiling. [[file:layers.org][LrgAirLayers]] gives every room its air by height, and [[file:smoke.org][LrgAirSmoke]] has a hot layer near the action.
+- Air has no inertia: a gust does not make a room swing as a bottle does when blown over.
+- A window that breaks lets the pressure of an explosion out ([[file:pane.org][=air-pane3d=]]); walls and doors do not give way by themselves.
+- Explosions of gas are too strong by about a fifth, because molecules do not split and nothing is lost by radiation. Nothing condenses unless an [[file:../bond/index.org][LrgBond]] is there: a room that lost its air gets colder than air can be as a gas.
+- The coefficient of an opening stays 0.61 at the speed of sound, where measured ones go up to 0.84.
+** API
+:PROPERTIES:
+:CUSTOM_ID: air-gas-api
+:END:
+=lrg_air_gas_new()=, =lrg_air_sample_copy()=, =lrg_air_sample_free()=, =lrg_air_sample_get_type()=

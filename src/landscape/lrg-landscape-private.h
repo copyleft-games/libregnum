@@ -294,4 +294,11 @@ gboolean _lrg_landscape_component_is_ground (const LrgRenderItem *item);
 LandData * _lrg_landscape_component_get_land (LrgLandscapeComponent  *self,
                                               LrgLandscape          **out_document);
 
+/* The wind of this moment in units a second, x, y and z as in the property, for
+ * one that changes all the time.  Leaves tremble @shake times as much as
+ * LrgLandscapeComponent:flutter says; setting that property leaves it alone. */
+void _lrg_landscape_component_blow (LrgLandscapeComponent *self,
+                                    const gfloat          *wind,
+                                    gfloat                 shake);
+
 G_END_DECLS

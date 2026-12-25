@@ -1,0 +1,13 @@
+# The sky over the levels of examples/liquids.c.
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+sky: cloudy
+scenery: meadow
+foreground: false
+time-of-day: 14.5
+sun-heading: 215.0
+seed: 4
+haze: 0.3
+image-width: 2048
+light: Sun

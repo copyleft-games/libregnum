@@ -1,0 +1,196 @@
+* Bond Module: air and liquid joined
+:PROPERTIES:
+:CUSTOM_ID: bond-module
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > Bond
+#+end_quote
+
+One exchange for all that passes between air and liquid: pressure, evaporation and boiling, dew, bubbles, solution, fire. [[file:../air/gas.org][Gas in rooms]] and [[file:../liquid/flow.org][liquid on floors]] ask it, and do none of it themselves. What one side loses the other gets, and a ledger says where every gram and joule is. Since 0.36. Nothing runs unless a level or a game asks for it.
+
+- This page: =LrgBond=, vessels, pipes, rooms and floors, the ledger
+- [[file:life.org][Evaporation, dew, bubbles, fire]]: what goes on without a pipe, and =LrgVolatility=
+- [[file:level.org][In a level]]: =bond3d=, =vessel3d=, =pipe3d=, =hatch3d=, =dew3d=, =bond-source3d=, and the example
+
+*Headers* - =bond/*.h= (through =<libregnum.h>=)
+
+[[file:images/bell.png]]
+
+A bell in a basin (=examples/air-water=): 2.15 m down its air has shrunk to nine tenths, and the basin has risen by what is left of it.
+
+** Example
+:PROPERTIES:
+:CUSTOM_ID: bond-example
+:END:
+#+begin_src c :snippet run
+int
+main (void)
+{
+	const gfloat       tank_at[3] = { 0.0f, 2.0f, 0.0f };
+	const gfloat       can_at[3] = { 1.0f, 0.0f, 0.0f };
+	const gfloat       inside[3] = { 0.0f, 0.1f, 0.0f };
+	const gfloat       bottom[3] = { 0.0f, 0.0f, 0.0f };
+	g_autoptr(LrgBond) bond = lrg_bond_new ();
+	LrgBondWay         way;
+	LrgBondFlow        flow;
+	LrgBondVessel      can;
+	guint              tank;
+	guint              below;
+	guint              hose;
+	guint              i;
+
+	/* closed tanks of 1 m2 and 0.5 m2; 500 kg of water in the upper one, 3 bar over it */
+	tank = lrg_bond_add_vessel (bond, tank_at, 1.0, 1.0, NULL);
+	below = lrg_bond_add_vessel (bond, can_at, 0.5, 1.0, NULL);
+	(void) lrg_bond_fill (bond, tank, 0, 500.0, 293.15);
+
+	lrg_bond_way_init (&way, tank, inside, below, bottom, 0.02f, 3.0f);
+	hose = lrg_bond_add_way (bond, &way, FALSE);
+	for (i = 0; i < 60 * 60 * 10; i++)
+		lrg_bond_step (bond, 1.0 / 60.0);
+
+	/* it stops where the air pressed together below holds the column above */
+	g_assert_true (lrg_bond_get_flow (bond, hose, &flow));
+	g_assert_true (lrg_bond_get_vessel (bond, below, &can));
+	g_assert_cmpfloat (fabs (flow.liquid), <, 1e-5);
+	g_assert_cmpfloat (can.air.pressure, >, 1.1e5);
+	return 0;
+}
+#+end_src
+
+** What there is
+:PROPERTIES:
+:CUSTOM_ID: bond-parts
+:END:
+| Part | What it is |
+|------+------------|
+| vessel (=lrg_bond_add_vessel()=, =LrgBondVessel=) | an upright space with the same area at each height: a tank, bell, kettle, barrel, a T-piece. Gas above, up to eight liquids below, those that do not mix lying over each other by weight |
+| way (=lrg_bond_add_way()=, =LrgBondWay=, =LrgBondFlow=) | a hole, pipe, siphon, valve or pump between two ends. An end is in a vessel, or a place in the world: whatever is there, a room, a flooded floor, a lake, the open |
+| rooms (=lrg_bond_set_air()=) | the =LrgAirGas= of a place |
+| floors (=lrg_bond_set_flow()=) | an =LrgLiquidFlow= |
+| open water (=lrg_bond_add_water()=, =lrg_bond_remove_water()=) | any =LrgLiquidField= that has no end |
+| slick (=lrg_bond_pour()=, =LrgBondSlick=, =lrg_bond_get_slicks()=) | what was spilled and does not mix with what is below |
+| pane (=lrg_bond_add_pane()=, =lrg_bond_get_pane()=, =lrg_bond_remove_pane()=) | a window that steams up |
+
+=lrg_bond_get_vessels()= is the liquid in all vessels as an [[file:../liquid/bodies.org::#liquid-displacement][LrgLiquidField]]: things float in tanks, raise the level and make them run over. =lrg_bond_set_vessel_displaces()= says whether a vessel takes room in the water around it, which it does.
+
+=lrg_bond_move_vessel()=, =lrg_bond_remove_vessel()=, =lrg_bond_set_heat()=, =lrg_bond_get_vessel()=, =lrg_bond_set_way()=, =lrg_bond_remove_way()= and =lrg_bond_get_flow()= do what they say. Liquids have numbers: =lrg_bond_find_liquid()=, =lrg_bond_get_liquid_name()=, at most =LRG_BOND_MAX_LIQUIDS=; 0 is water.
+
+=lrg_bond_step()= comes before =lrg_liquid_flow_advance()= and =lrg_air_gas_step()=. It cuts a step in parts of 1/120 s, and in shorter ones while the last gas in a vessel is pressed together, though never in more than some 18 for a frame. Any step is stable: a day in one keeps energy to 10^{-8}.
+
+** Pressure
+:PROPERTIES:
+:CUSTOM_ID: bond-pressure
+:END:
+- Gas presses on liquid and liquid on gas, everywhere the same: p at a depth is that of the gas over the surface and rho g h of each layer.
+- What flows through all ways is found together, by Newton's method for the pressures at the end of a part. In a vessel that is full to the brim a drop more makes bars, and that is still stable.
+- *Holes* let 0.61 of Bernoulli's flow through (=loss= 2.69), gas isentropic and no faster than sound. An opening in a wall can be =tall=: it is cut in eight slices, so that water runs out below while air comes in above.
+- *Pipes* follow Darcy and Weisbach with Haaland's form of Colebrook's friction, Hagen and Poiseuille where the flow is laminar; gas in them is isothermal and chokes. Liquid in a pipe has inertia and is one plug: it is drawn up by low pressure, runs over a =crest= when the pipe is full, stops when the end draws air, and tears where it would boil, 10.1 m up in water.
+- *Pumps* have =pump-pressure= against a closed end and =pump-flow= against nothing, with a parabola between for liquid and a line for gas.
+- *A bottle upside down* does not run out while its hole is narrower than a drop can hang in (10 mm for water). Through wider ones gas and liquid change places, by Clanet and Searby's measurements.
+
+*** Rooms and floors
+:PROPERTIES:
+:CUSTOM_ID: bond-rooms
+:END:
+- Liquid in a room leaves less room for its air: a flood presses the air together, or pushes it out through what is open, and that is heard as any draught ([[file:../air/sound.org][openings that rush]]).
+- A body that falls into the water of a room does not press its air: it had its place in the room before. As the room gets full, from two fifths of air down to a tenth, what bodies take comes to count.
+- The air of a closed room presses on the liquid in it. In =LrgLiquidFlow= the pressure works wherever liquid passes from under one air to another: under a wall, through a hatch, through a door that is under water. While it flows the pressure follows (p V^{\gamma}), found for the end of each step together with the inertia of the liquid: the last litre of air in a cabin is as calm as forty cubic metres.
+- An opening that is under water is a seal. Air gets through only when it has pushed the liquid down on its side, and against the liquid on the other: then it bubbles out.
+- A room can become full: a vent takes its last air but for a film under the ceiling. Then the liquid is pressed against that, and gives as little as water does.
+- =lrg_bond_get_pressure()= is the pressure at a point, in air or liquid. =lrg_bond_get_load()= is the force on a door, hatch or wall between two such places, and where it acts.
+
+The gas and the floors stay what they were: =LrgBond= goes through a handful of private calls (=_lrg_air_gas_get_mix()=, =_exchange=, =_set_liquid=, =_flood=, =_visit_walls=; =_lrg_liquid_flow_set_pockets()=, =_visit=, =_exchange=, =_get_head=), which are the places to change when rooms get layers or floors several liquids.
+
+** The ledger
+:PROPERTIES:
+:CUSTOM_ID: bond-ledger
+:END:
+=lrg_bond_get_ledger()= fills an =LrgBondLedger=. For each liquid and each gas: what there is, what has left (to the sea, outdoors, into drains), and what was made of something else. Then
+
+- there + left - made does not change, for each of them;
+- all that was made adds up to 0: a kilogram of petrol and 3.5 of oxygen are 4.5 of carbon dioxide, water and soot;
+- energy + left - heat - work does not change. Heat is what burners and fires gave less what went into walls and the open; work is what liquid did on gas.
+
+=impulse= is what jets gave to where they went.
+
+The tests hold vessels to 10^{-9} of the mass over hours of steps from 1 ms to 0.5 s, and rooms with a flood, a boiling pot, a leak under water and a fire to 10^{-7}. The heat of a fire is entered with the fire, that of leaked gas that is lit and of wood in a room too, so there the balance proves only that nothing else is lost. What wood adds to the gas counts as come from outside.
+
+A [[file:../depth/hull.org][hull]] keeps books of its own, for its rooms tilt and its cracks come and go within a step, but what flows through its holes follows the same laws, and =lrg_bond_get_ledger()= counts it: what leaks in is missing outside once, and air that is pressed out comes up in bubbles and is in the room above, or gone. In a basin with a hull that fills, a house that burns, floods, boils and is pumped out, and a ship that sinks in waves the ledger is closed (=tests/test-air-world.c=).
+
+The books outlast what joins them. Air, floors or a hull that join put in what they have; when they are taken away, switched off or made anew, what they had is entered as left, and a hull that is made anew from the same entities carries its entries over. =lrg_bond_load()= enters as come from outside what a saved game has more than there was, and as left what it has less.
+
+** Saved games
+:PROPERTIES:
+:CUSTOM_ID: bond-saving
+:END:
+=lrg_bond_save()= gives what is in vessels and pipes, how far these are open and what their pumps do, slicks, dew, bubbles and what is dissolved; rooms and floors save themselves. Give each vessel, way and pane a key and a name with =lrg_bond_set_key()=. =lrg_bond_load()= looks for the same key, then for the same name, and takes what has neither one after the other, so nothing depends on the order in which things were made. It loads what fits and returns in =out_unfit= what does not:
+
+- what is only in the saved game or only in the plant stays as it was;
+- a vessel that has become too small for its liquid is full;
+- a vessel with more than 10^{11} Pa in it, or temperatures that cannot be, is left out;
+- text that is damaged is refused as a whole and changes nothing.
+
+In a level =bond3d= does all of this by itself ([[file:level.org::#bond-level-saving][saved games in a level]]).
+
+** Checks
+:PROPERTIES:
+:CUSTOM_ID: bond-checks
+:END:
+=tests/test-bond.c=, =test-bond-rooms.c=, =test-bond-level.c=, =test-bond-extreme.c=, =test-bond-full.c= (with =LRG_TEST_LONG=1= an hour of rooms, vents, doors and crates at random); all numbers are in [[file:../air/physics.org][the table of physics]].
+
+| Check | Against | Result |
+|-------+---------+--------|
+| Tank of 1 m^{2} and 2 m through a hole of 5 cm | Torricelli with 0.61 | -0.1 % at first, 0.9 mm after 3 minutes |
+| Tank with 3 bar | Bernoulli, p V^{1.4} | equal; +0.3 % after 20 s |
+| Bell of 2.5 m let down 10 m, and up again | Boyle | 1.175 m of water in it, true 1.166; all its air is back |
+| Water in a pipe up to a vacuum | p / (rho g) | 10.347 m, true 10.347 |
+| Siphon over 8 m, over 10.6 m | Darcy; 10.3 m | +0.4 %; does not run |
+| 100 m of steel pipe | Colebrook | +0.3 % |
+| Glycerol in a pipe | Hagen and Poiseuille | -0.1 % |
+| Two tanks that swing through a pipe | 2 \pi \radic(S L / 2 g A) | +0.3 % |
+| Bottle of 10 cm with a neck of 3 cm | Clanet and Searby 2004 | 26.8 s, theirs 27.7 |
+| Door with 2 m of water | \rho g w h^{2} / 2 at a third | -0.1 % |
+| Closed cabin over an open hatch, 6 m down | ideal gas | 0.751 m of water, true 0.753 |
+| Two halls joined under water, 4.4 kPa apart | p / (rho g) | 0.451 m, true 0.450 |
+| Air that 0.2 m^{3}/s of flood push out | volume for volume | -0.4 % |
+| Cabin that a vent lets fill, steps of 5 ms to 0.5 s | p0 + \rho g h under its roof | 1036.0 hPa, true 1036.4; between 1013 and 1113 all the way |
+
+** What it costs
+:PROPERTIES:
+:CUSTOM_ID: bond-cost
+:END:
+Time of the processor for a frame of 1/60 s (Intel Panther Lake, one thread, beside other programs):
+
+| | ms |
+|-+----|
+| 10 tanks in a chain, 9 pipes full of water that swing | 0.04 |
+| 30 tanks, 29 pipes | 0.13 |
+| 100 tanks, 99 pipes, all in one piece | 0.7 |
+| 30 tanks that have nothing to do with each other | 0.10 |
+| Five rooms under water, 5130 wet cells: the bond, beside 2.8 for the floors | 0.18 |
+| =works.rlevel= before anything flows, without and with its =bond3d= | 0.04, 0.11 |
+
+What hangs together is solved in one piece, which grows with the cube of the number of ways: hundreds of pipes in one network are too many. A frame in which the last air of a vessel is pressed together takes up to nine times as long.
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: bond-limits
+:END:
+- Vessels stand upright and are as wide at the top as at the bottom.
+- Liquid in a pipe is one plug, and gas does not pass it: a wide pipe that is half full, or a drain that gurgles, is not in it. Gas in a pipe has no weight and no mass of its own in the books: it is counted at the ends.
+- What is dissolved stays in its vessel when the liquid runs out through a pipe.
+- The liquid on all floors of one =LrgLiquidFlow= has one temperature here. A flood that [[file:../liquid/mixing.org::#liquid-cargo][carries heat]] has one in every place, and the two do not know of each other: what evaporates takes its share of the water's own warmth out of the flood, but cools only the temperature that the bond has.
+- Nothing breaks: a room whose last air is shut in by moving water may see some bars for a moment.
+- A =liquid-source3d= gives its =rate= whatever presses against it. In a room that is shut and full it goes on, and the pressure rises to thousands of bars, which no tap does: use a =pipe3d= with =pump-pressure= from a tank or a pool, which stops when the room presses as hard, or leave the room a gap.
+- For what floats in it, a vessel is a square around its middle.
+- A =sea-column3d= with a size is no open water to it; =water3d=, =liquid3d= and =ocean3d= are.
+- Smoke and the wind near the ground use the grid of the gas, and there deep water is no floor to them while a =bond3d= is in the level.
+- =LrgBond:gravity= is that of the air of a level. Still air takes vapour away as on earth, whatever that is.
+- Rooms are even unless they have [[file:../air/layers.org][layers]]; then gas from under water is over the water, and a pipe draws what is at its mouth. Evaporation and dew ask the mean of the room all the same.
+- What is left of the air in a full room, a millionth, stays under the ceiling until the water dissolves it.
+** API
+:PROPERTIES:
+:CUSTOM_ID: bond-api
+:END:
+=lrg_bond_new()=, =lrg_bond_fill()=, =lrg_bond_set_key()=, =lrg_bond_save()=, =lrg_bond_load()=; =lrg_bond_way_init()=, =lrg_bond_way_copy()=, =lrg_bond_way_free()=, =lrg_bond_way_get_type()=, =lrg_bond_flow_copy()=, =lrg_bond_flow_free()=, =lrg_bond_flow_get_type()=, =lrg_bond_vessel_copy()=, =lrg_bond_vessel_free()=, =lrg_bond_vessel_get_type()=, =lrg_bond_slick_copy()=, =lrg_bond_slick_free()=, =lrg_bond_slick_get_type()=, =lrg_bond_ledger_copy()=, =lrg_bond_ledger_free()=, =lrg_bond_ledger_get_type()=

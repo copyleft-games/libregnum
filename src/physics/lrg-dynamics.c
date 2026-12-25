@@ -5861,6 +5861,31 @@ lrg_dynamics_world_get_contact (LrgDynamicsWorld        *self,
 	return TRUE;
 }
 
+gfloat
+lrg_dyn_world_get_approach_speed (LrgDynamicsWorld *self,
+                                  guint             body_a,
+                                  guint             body_b)
+{
+	guint   a = slot_of (self, body_a);
+	guint   b = slot_of (self, body_b);
+	gfloat  most = 0.0f;
+	guint64 key;
+	guint   k;
+
+	if (a == DYN_NO_SLOT || b == DYN_NO_SLOT)
+		return 0.0f;
+	key = pair_key (a, b);
+	for (k = manifold_lower_bound (self->old_manifolds, key); k < self->old_manifolds->len; k++)
+	{
+		const LrgDynManifold *m = &g_array_index (self->old_manifolds, LrgDynManifold, k);
+
+		if (m->key != key)
+			break;
+		most = MAX (most, m->closing_speed);
+	}
+	return most;
+}
+
 gboolean
 lrg_dynamics_world_get_contact_info (LrgDynamicsWorld    *self,
                                      guint                index,
@@ -6428,6 +6453,71 @@ lrg_dynamics_world_set_mass (LrgDynamicsWorld *self,
 	scale = mass / body->mass;
 	for (k = 0; k < 9u; k++)
 		body->inertia_local[k] *= scale;
+	body->mass = mass;
+	refresh_mass (body);
+	return TRUE;
+}
+
+/* Whether a tensor is symmetric, but for rounding, and takes energy to turn
+ * about every axis (Sylvester). */
+static gboolean
+is_inertia (const gfloat *m)
+{
+	const gdouble a = m[0];
+	const gdouble b = m[4];
+	const gdouble c = m[8];
+	const gdouble most = MAX (MAX (a, b), c);
+	const gdouble p = 0.5 * ((gdouble) m[1] + m[3]);
+	const gdouble q = 0.5 * ((gdouble) m[2] + m[6]);
+	const gdouble r = 0.5 * ((gdouble) m[5] + m[7]);
+
+	if (!(a > 0.0) || !(b > 0.0) || !(c > 0.0) || fabs ((gdouble) m[1] - m[3]) > 1e-4 * most ||
+	    fabs ((gdouble) m[2] - m[6]) > 1e-4 * most || fabs ((gdouble) m[5] - m[7]) > 1e-4 * most)
+		return FALSE;
+	return a * b - p * p > 0.0 && a * (b * c - r * r) - p * (p * c - r * q) + q * (p * r - b * q) > 0.0;
+}
+
+gboolean
+lrg_dynamics_world_set_mass_properties (LrgDynamicsWorld *self,
+                                        guint             body_id,
+                                        gfloat            mass,
+                                        const gfloat     *center,
+                                        const gfloat     *inertia,
+                                        GError          **error)
+{
+	DynBody *body;
+	gfloat inverse[9];
+	gfloat before[3];
+	gfloat after[3];
+	guint k;
+
+	g_return_val_if_fail (LRG_IS_DYNAMICS_WORLD (self), FALSE);
+	g_return_val_if_fail (center != NULL && inertia != NULL, FALSE);
+	body = alive_known (self, body_id, error);
+	if (body == NULL)
+		return FALSE;
+	if (body->kind != LRG_DYNAMICS_BODY_DYNAMIC)
+		return dyn_error (error, LRG_DYNAMICS_ERROR_STATE, "dynamics mass requires a dynamic body");
+	if (!finite1 (mass) || !(mass > 0.0f) || !finite3 (center))
+		return dyn_error (error, LRG_DYNAMICS_ERROR_INVALID, "dynamics mass must be finite and positive");
+	for (k = 0; k < 9u; k++)
+		if (!finite1 (inertia[k]))
+			return dyn_error (error, LRG_DYNAMICS_ERROR_INVALID, "dynamics inertia must be finite");
+	if (!is_inertia (inertia) || !lrg_dyn_mat3_invert (inertia, inverse))
+		return dyn_error (error, LRG_DYNAMICS_ERROR_INVALID, "dynamics inertia must be symmetric and positive");
+	/* the shape stays where it is: the centre moves in it, and is as fast as
+	 * the place it comes to */
+	lrg_dyn_quat_rotate (body->sb.orientation, body->sb.com_local, before);
+	lrg_dyn_quat_rotate (body->sb.orientation, center, after);
+	for (k = 0; k < 3u; k++)
+		after[k] -= before[k];
+	body->sb.linear_velocity[0] += body->sb.angular_velocity[1] * after[2] - body->sb.angular_velocity[2] * after[1];
+	body->sb.linear_velocity[1] += body->sb.angular_velocity[2] * after[0] - body->sb.angular_velocity[0] * after[2];
+	body->sb.linear_velocity[2] += body->sb.angular_velocity[0] * after[1] - body->sb.angular_velocity[1] * after[0];
+	for (k = 0; k < 3u; k++)
+		body->sb.position[k] += after[k];
+	copy3 (body->sb.com_local, center);
+	memcpy (body->inertia_local, inertia, sizeof (body->inertia_local));
 	body->mass = mass;
 	refresh_mass (body);
 	return TRUE;
@@ -7699,4 +7789,58 @@ lrg_dynamics_world_debug_draw (LrgDynamicsWorld      *self,
 		lrg_broadphase_foreach_node (self->broadphase, draw_node, &ctx);
 	}
 	lrg_debug_draw_pop (draw);
+}
+
+/* ==========================================================================
+ * For forces that follow the motion (lrg-dynamics-private.h)
+ * ========================================================================== */
+
+void
+lrg_dyn_world_get_gravity (LrgDynamicsWorld *self,
+                           gfloat           *out_gravity)
+{
+	memcpy (out_gravity, self->gravity, sizeof self->gravity);
+}
+
+gboolean
+lrg_dyn_world_view_body (LrgDynamicsWorld *self,
+                         guint             body_id,
+                         LrgDynBodyView   *out)
+{
+	const DynBody *body = alive_known (self, body_id, NULL);
+	guint          k;
+
+	if (body == NULL || !body_dynamic (body) || body->sb.inv_mass <= 0.0f)
+		return FALSE;
+	memcpy (out->com, body->sb.position, sizeof out->com);
+	memcpy (out->velocity, body->sb.linear_velocity, sizeof out->velocity);
+	memcpy (out->spin, body->sb.angular_velocity, sizeof out->spin);
+	out->mass = 1.0f / body->sb.inv_mass;
+	memcpy (out->inv_inertia, body->sb.inv_inertia, sizeof out->inv_inertia);
+	for (k = 0; k < 3u; k++)
+		out->gravity[k] = self->gravity[k] * body->gravity_factor;
+	memcpy (out->force, body->force, sizeof out->force);
+	memcpy (out->torque, body->torque, sizeof out->torque);
+	out->damping[0] = body->linear_damping;
+	out->damping[1] = body->angular_damping;
+	out->sleeping = body->sleeping;
+	return TRUE;
+}
+
+void
+lrg_dyn_world_add_quiet_force (LrgDynamicsWorld *self,
+                               guint             body_id,
+                               const gfloat     *force,
+                               const gfloat     *torque)
+{
+	DynBody *body = alive_known (self, body_id, NULL);
+	guint    k;
+
+	if (body == NULL || !finite3 (force) || !finite3 (torque))
+		return;
+	for (k = 0; k < 3u; k++)
+	{
+		body->force[k] += force[k];
+		body->torque[k] += torque[k];
+	}
 }

@@ -1,0 +1,22 @@
+# white-tiles.texture.yaml - examples/air-showcase.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# White glazed tiles of 20 cm with grey joints; some are a little darker.
+version: 1
+name: white-tiles
+seed: 21
+plane_size: 1
+height_scale: 0.004
+tileable: true
+nodes:
+  - {id: here, type: position}
+  - {id: tile, type: bricks, params: {offset: 0}, inputs: {columns: 5, rows: 5, mortar: 0.022, bevel: 0.06}}
+  - {id: cloud, type: fbm, params: {octaves: 4, seed: 2}, inputs: {position: here.position, scale: 5}}
+  - {id: tone, type: ramp, params: {stops: [{at: 0, color: "#dfe3dd"}, {at: 0.5, color: "#e9ebe5"}, {at: 1, color: "#f0f0ea"}]}, inputs: {t: tile.id}}
+  - {id: glaze, type: blend, params: {mode: overlay}, inputs: {a: tone.rgb, b: cloud.out, t: 0.10}}
+  - {id: skin, type: blend, inputs: {a: "#77736b", b: glaze.out, t: tile.out}}
+  - {id: rough, type: lerp, inputs: {a: 0.9, b: 0.10, t: tile.out}}
+  - {id: bump, type: lerp, inputs: {a: tile.height, b: cloud.out, t: 0.12}}
+  - {id: out, type: pbr_output, inputs: {albedo: skin.out, roughness: rough.out, height: bump.out}}

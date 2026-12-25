@@ -1,0 +1,37 @@
+# brass.shape.yaml - examples/air-showcase.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Knobs, and the rod and rings of the curtains.
+version: 1
+shape:
+  type: union
+  children:
+    - {type: ellipsoid, radii: [0.014, 0.014, 0.014], location: [9.4, 0.66, 4.612]}
+    - {type: ellipsoid, radii: [0.014, 0.014, 0.014], location: [9.99, 0.66, 4.612]}
+    - {type: capsule, from: [8, 2.36, 4.2], to: [11.36, 2.36, 4.2], radius: 0.0135}
+    - {type: ellipsoid, radii: [0.03, 0.03, 0.03], location: [7.98, 2.36, 4.2]}
+    - {type: ellipsoid, radii: [0.03, 0.03, 0.03], location: [11.38, 2.36, 4.2]}
+    - {type: capsule, from: [8.05, 2.36, 4], to: [8.05, 2.36, 4.2], radius: 0.009}
+    - {type: cylinder, radius: 0.025, height: 0.012, location: [8.05, 2.36, 4.006], rotation: [1.5708, 0, 0]}
+    - {type: capsule, from: [9.7, 2.36, 4], to: [9.7, 2.36, 4.2], radius: 0.009}
+    - {type: cylinder, radius: 0.025, height: 0.012, location: [9.7, 2.36, 4.006], rotation: [1.5708, 0, 0]}
+    - {type: capsule, from: [11.31, 2.36, 4], to: [11.31, 2.36, 4.2], radius: 0.009}
+    - {type: cylinder, radius: 0.025, height: 0.012, location: [11.31, 2.36, 4.006], rotation: [1.5708, 0, 0]}
+    - {type: torus, radius: 0.022, radius2: 0.003, location: [8.44, 2.35, 4.2], rotation: [0, 0, 1.5708]}
+    - {type: torus, radius: 0.022, radius2: 0.003, location: [10.14, 2.35, 4.2], rotation: [0, 0, 1.5708]}
+    - {type: torus, radius: 0.022, radius2: 0.003, location: [8.548, 2.35, 4.2], rotation: [0, 0, 1.5708]}
+    - {type: torus, radius: 0.022, radius2: 0.003, location: [10.248, 2.35, 4.2], rotation: [0, 0, 1.5708]}
+    - {type: torus, radius: 0.022, radius2: 0.003, location: [8.656, 2.35, 4.2], rotation: [0, 0, 1.5708]}
+    - {type: torus, radius: 0.022, radius2: 0.003, location: [10.356, 2.35, 4.2], rotation: [0, 0, 1.5708]}
+    - {type: torus, radius: 0.022, radius2: 0.003, location: [8.764, 2.35, 4.2], rotation: [0, 0, 1.5708]}
+    - {type: torus, radius: 0.022, radius2: 0.003, location: [10.464, 2.35, 4.2], rotation: [0, 0, 1.5708]}
+    - {type: torus, radius: 0.022, radius2: 0.003, location: [8.872, 2.35, 4.2], rotation: [0, 0, 1.5708]}
+    - {type: torus, radius: 0.022, radius2: 0.003, location: [10.572, 2.35, 4.2], rotation: [0, 0, 1.5708]}
+    - {type: torus, radius: 0.022, radius2: 0.003, location: [8.98, 2.35, 4.2], rotation: [0, 0, 1.5708]}
+    - {type: torus, radius: 0.022, radius2: 0.003, location: [10.68, 2.35, 4.2], rotation: [0, 0, 1.5708]}
+    - {type: torus, radius: 0.022, radius2: 0.003, location: [9.088, 2.35, 4.2], rotation: [0, 0, 1.5708]}
+    - {type: torus, radius: 0.022, radius2: 0.003, location: [10.788, 2.35, 4.2], rotation: [0, 0, 1.5708]}
+    - {type: torus, radius: 0.022, radius2: 0.003, location: [9.196, 2.35, 4.2], rotation: [0, 0, 1.5708]}
+    - {type: torus, radius: 0.022, radius2: 0.003, location: [10.896, 2.35, 4.2], rotation: [0, 0, 1.5708]}

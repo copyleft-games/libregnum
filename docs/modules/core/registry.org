@@ -139,6 +139,9 @@ Names are kebab-case: the type's C prefix without =lrg_= (=lrg_point_light2d= be
 |                        | camera                      | LrgCameraComponent            |
 |                        | audio-source                | LrgAudioSourceComponent       |
 |                        | audio-listener              | LrgAudioListenerComponent     |
+|                        | air-surface3d (0.36)        | LrgAirSurfaceComponent        |
+|                        | air3d (0.36)                | LrgAirComponent               |
+|                        | air-sound3d (0.36)          | LrgAirSoundComponent          |
 |                        | low-pass                    | LrgLowPass                    |
 |                        | high-pass                   | LrgHighPass                   |
 |                        | echo                        | LrgEcho                       |

@@ -1,0 +1,23 @@
+# chair.shape.yaml - examples/air-showcase.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A chair of beech, its seat at the origin.
+version: 1
+shape:
+  type: union
+  smooth: 0.004
+  children:
+    - {type: box, size: [0.42, 0.035, 0.42], round: 0.012, location: [0, 0, 0]}
+    - {type: round-cone, from: [-0.18, -0.01, -0.18], to: [-0.1908, -0.44, -0.2], radius: 0.019, radius2: 0.013}
+    - {type: round-cone, from: [-0.18, 0.42, 0.235], to: [-0.1908, -0.44, 0.2], radius: 0.016, radius2: 0.015}
+    - {type: round-cone, from: [0.18, -0.01, -0.18], to: [0.1908, -0.44, -0.2], radius: 0.019, radius2: 0.013}
+    - {type: round-cone, from: [0.18, 0.42, 0.235], to: [0.1908, -0.44, 0.2], radius: 0.016, radius2: 0.015}
+    - {type: box, size: [0.36, 0.045, 0.014], round: 0.006, location: [0, 0.18, 0.23], rotation: [0.09, 0, 0]}
+    - {type: box, size: [0.36, 0.045, 0.014], round: 0.006, location: [0, 0.29, 0.2422], rotation: [0.09, 0, 0]}
+    - {type: box, size: [0.36, 0.045, 0.014], round: 0.006, location: [0, 0.4, 0.2544], rotation: [0.09, 0, 0]}
+    - {type: capsule, from: [-0.185, -0.2, -0.19], to: [-0.185, -0.2, 0.205], radius: 0.009}
+    - {type: capsule, from: [0.185, -0.2, -0.19], to: [0.185, -0.2, 0.205], radius: 0.009}
+    - {type: capsule, from: [-0.185, -0.3, -0.19], to: [-0.185, -0.3, 0.205], radius: 0.009}
+    - {type: capsule, from: [0.185, -0.3, -0.19], to: [0.185, -0.3, 0.205], radius: 0.009}

@@ -12,6 +12,7 @@
 #include <glib.h>
 #include <glib/gstdio.h>
 #include <string.h>
+#include <gio/gunixsocketaddress.h>
 #include <libregnum.h>
 
 /* Clears every environment variable the launcher consults. */
@@ -596,6 +597,67 @@ test_validate_level (void)
 /* Defined in lrg-test-guard.c, which tests/Makefile links into every test. */
 extern const gchar lrg_test_guard_marker[];
 
+#ifdef __linux__
+/* GLFW is inside libregnum */
+extern int  glfwInit      (void);
+extern void glfwTerminate (void);
+
+/*
+ * test_desktop_guard_fallback:
+ *
+ * A session whose variables are gone still has a socket called wayland-0 in
+ * its runtime directory, and libwayland tries that name by itself.  Here the
+ * socket is one of ours: the guard must keep GLFW from calling it.
+ */
+static void
+test_desktop_guard_fallback (void)
+{
+	g_autofree gchar *dir = NULL;
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *display = g_strdup (g_getenv ("DISPLAY"));
+	g_autofree gchar *runtime = g_strdup (g_getenv ("XDG_RUNTIME_DIR"));
+	g_autoptr(GSocket) desktop = NULL;
+	g_autoptr(GSocket) caller = NULL;
+	g_autoptr(GSocketAddress) address = NULL;
+	g_autoptr(GError) error = NULL;
+
+	if (g_test_subprocess ())
+	{
+		if (glfwInit ())
+			glfwTerminate ();
+		return;
+	}
+	dir = g_dir_make_tmp ("lrg-guard-XXXXXX", &error);
+	g_assert_no_error (error);
+	path = g_build_filename (dir, "wayland-0", NULL);
+	address = g_unix_socket_address_new (path);
+	desktop = g_socket_new (G_SOCKET_FAMILY_UNIX, G_SOCKET_TYPE_STREAM, G_SOCKET_PROTOCOL_DEFAULT, &error);
+	g_assert_no_error (error);
+	g_socket_bind (desktop, address, FALSE, &error);
+	g_assert_no_error (error);
+	g_socket_listen (desktop, &error);
+	g_assert_no_error (error);
+	g_socket_set_blocking (desktop, FALSE);
+
+	g_setenv ("XDG_RUNTIME_DIR", dir, TRUE);
+	g_unsetenv ("DISPLAY");
+	/* nobody answers the call, so one that is made would wait for ever */
+	g_test_trap_subprocess (NULL, 20 * G_USEC_PER_SEC, G_TEST_SUBPROCESS_DEFAULT);
+	if (runtime != NULL)
+		g_setenv ("XDG_RUNTIME_DIR", runtime, TRUE);
+	else
+		g_unsetenv ("XDG_RUNTIME_DIR");
+	if (display != NULL)
+		g_setenv ("DISPLAY", display, TRUE);
+	caller = g_socket_accept (desktop, NULL, &error);
+	g_unlink (path);
+	g_rmdir (dir);
+	g_assert_null (caller);
+	g_assert_error (error, G_IO_ERROR, G_IO_ERROR_WOULD_BLOCK);
+	g_test_trap_assert_passed ();
+}
+#endif
+
 /*
  * test_desktop_guard:
  *
@@ -645,6 +707,9 @@ main (int   argc,
 	g_test_init (&argc, &argv, NULL);
 
 	g_test_add_func ("/editor-tools/desktop-guard", test_desktop_guard);
+#ifdef __linux__
+	g_test_add_func ("/editor-tools/desktop-guard-fallback", test_desktop_guard_fallback);
+#endif
 	g_test_add_func ("/editor-tools/settings/defaults", test_settings_defaults);
 	g_test_add_func ("/editor-tools/settings/roundtrip", test_settings_roundtrip);
 	g_test_add_func ("/editor-tools/settings/tolerant-load", test_settings_tolerant_load);

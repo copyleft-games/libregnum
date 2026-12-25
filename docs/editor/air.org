@@ -1,0 +1,195 @@
+#+title: Air in the Editor
+#+description: The Air panel (rooms, materials, sounds, slices, bake, checks), making a level breathe, things to add, presets, handles and warnings for guns, charges, panes, vents, tanks, smoke and liquids
+#+authors: Zach Podbielniak
+#+categories: libregnum editor air sound wind gas smoke
+
+* Air in the Editor
+:PROPERTIES:
+:CUSTOM_ID: editor-air
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > *[[file:overview.org][Editor Module]]* > Air
+#+end_quote
+
+Sound that goes through rooms, wind, gas, smoke, guns, blasts, breaking windows and water, put into a level and looked at. What the parts are and how to begin is in [[file:../modules/air/start.org][Air from zero]]. Since 0.36.
+
+[[file:images/air-rooms-latte.png]]
+
+/The rooms the grid found in a flat, with their volumes, how long they ring at 1 kHz, and the openings between them./
+
+** Make this level breathe
+:PROPERTIES:
+:CUSTOM_ID: editor-air-breathe
+:END:
+Air panel > *Level* > *Make This Level Breathe* does three things in one undo step:
+
+1. adds an =air3d= round all there is, with a little room about it, at the quality you choose;
+2. gives each thing that says nothing the material its name or its picture's name stands for: "Oak door" is wood, "bricks_02" is brick;
+3. leaves alone what has a material already.
+
+It then shows the *Materials* page: each thing, what it counts as, and who said so (=said=, =material=, =name=, or =nothing=, which counts as plaster). Go through the ones that nothing says; there are not many in most levels, and they are at the top of what makes a room sound wrong.
+
+[[file:images/air-materials-latte.png]]
+
+/A material by name, with the share of the sound it swallows from 63 Hz to 8 kHz./
+
+** The panel
+:PROPERTIES:
+:CUSTOM_ID: editor-air-panel
+:END:
+On the right, a tab beside Terrain. *View > Panels > Air*, or =lrgeditorctl air show PAGE= with one of the pages below in small letters (=lrgeditorctl air show check=).
+
+| Page | |
+|------+-|
+| Level | quality, budget; while playing what each part costs in milliseconds a frame and how much of the budget that is |
+| Rooms | rooms with volume, surface and reverberation, openings with their areas; while playing pressure and temperature of each room and kg/s through each opening. A click goes there |
+| Materials | the material of the selected thing and of all others |
+| Sounds | each source: how far it is to the listener by the shortest way, round how many corners, and what it loses at 500 Hz and 4 kHz. Echoes are not in it |
+| Slice | while playing: a plane through the air, see [[#editor-air-slice][below]] |
+| Bake | works out ahead what the rooms do to sound, with progress and *Cancel*; one that was stopped goes on where it was. The file goes beside the level; name it as the =responses-path= of =air3d= |
+| Check | what is wrong or odd, and *Look Again* |
+
+When a level has changed and been still for a moment, and the panel or a selected part of the air wants to know, the level is looked at again. That goes on beside the editor; "Looking at the level ..." stands under the pages meanwhile, and what is shown is from the look before. Only the reading of the level holds the editor up. Where that takes more than 1.5 s the level is looked at only when asked, with *Check* or *Look Again*, and the panel says so. *Bake* begins with a look when the level has changed. A test play stops a look, which would take the threads of the game.
+
+The chips under the pages draw into the viewport: *Parts* (what each air node does), *Rooms*, *Openings*, *Walls* (the cells that are solid), *Ways* (the ways of sounds). Handles of the parts are there while the viewport shows gizmos.
+
+[[file:images/air-sounds.png]]
+
+/The way of a sound out of a bathroom, round the corner to the listener. The gun stands in a room with a shut door: only through walls./
+
+** Slices
+:PROPERTIES:
+:CUSTOM_ID: editor-air-slice
+:END:
+In play mode, *Slice* shows pressure, wind, temperature, smoke or one gas on a plane across x, y or z, with arrows of the wind. Ceilings above the plane are left out. The colours fit the range of the moment; *Hold Colours* keeps it, so that two moments can be compared.
+
+[[file:images/air-slice-wind.png]]
+
+/7 m/s against a flat, 1.2 m above the floor: slow in the lee, fast past the corners, a little draught indoors. The bright lines along inner walls are cells that hold more wall than air; see the [[#editor-air-limits][limits]]./
+
+[[file:images/air-slice-smoke.png]]
+
+[[file:images/air-slice-pressure.png]]
+
+/A smoke grenade in the closed room at the upper left, and what its warmth does: 118 Pa on the door./
+
+[[file:images/air-play.png]]
+
+/The same rooms while the level plays./
+
+** Add things
+:PROPERTIES:
+:CUSTOM_ID: editor-air-create
+:END:
+*Create > Air and Liquids*, or =lrgeditorctl air create KIND=. Each comes with values that work, in front of the view:
+
+| Thing | Component | What it does at once |
+|-------+-----------+----------------------|
+| Air (whole level) | =air3d= | everything below needs it |
+| Sound in the Air, Listener | =audio-source=, =audio-listener= | a source of 80 dB at 1 m |
+| Gun | =air-gun3d= | a 9 mm pistol; =firing= pulls its trigger |
+| Charge | =air-charge3d= | 150 g of TNT that waits |
+| Window Pane | =air-pane3d= | a square metre of 4 mm glass |
+| Sea with its Depth | =sea-column3d= | an ocean of 10 °C, 2 km wide |
+| Hull, Hull Room, Ballast Tank, Hull Wall, Hatch | =hull3d=, =hull-room3d=, =hull-part3d= | the parts of a [[file:../modules/depth/hull.org][hull]]; put rooms and walls below the hull |
+| Fan, Supply Vent, Exhaust Vent | =air-vent3d= | |
+| Gas Tank | =air-tank3d= | a diver's bottle, closed |
+| Gas Leak, Heater | =air-source3d= | 1 g/s of methane; 2 kW |
+| Smoke | =air-smoke3d= | half a gram of soot a second |
+| Liquid (flowing) | =liquid3d= | the box in which water flows |
+| Tap, Drain | =liquid-source3d= | 0.2 l/s; takes 1 l/s |
+| Air and Liquid Joined | =bond3d= | everything below needs one ([[file:../modules/bond/level.org][what they do]]) |
+| Tank with Water, Diving Bell, Kettle | =vessel3d= | closed; open below; 2 kW |
+| Pipe, Pump | =pipe3d= | name the vessels it begins and ends in; 2 l/s, 20 m high |
+| Water on a Door | =hatch3d= | what water presses on it |
+| Pane that Steams Up | =dew3d= | single glass |
+| Leak under Water, Burning Oil | =bond-source3d= | 2 g/s of propane; 20 kg that burn |
+
+** Inspector: units, presets, warnings
+:PROPERTIES:
+:CUSTOM_ID: editor-air-inspector
+:END:
+[[file:images/air-inspector-latte.png]]
+
+Each value has its unit and a range, and each component a *Preset* with things as they are in life: a kitchen hood, a burning armchair, an old window, a burst main. A preset is one undo step and sets only what it is about. =lrgeditorctl air presets= lists them.
+
+What *Check* finds stands on the component it concerns too:
+
+[[file:images/air-check.png]]
+
+| Finding | What to do |
+|---------+------------|
+| =no-air= | things need air and the level has none |
+| =two-airs= | more than one component switches it on |
+| =outside= | a part is outside the box: make the box larger |
+| =in-wall= | a sound, a gun or a listener is inside of something solid |
+| =bare= | a room rings much longer than people build rooms: put something soft in it. A cave may stay as it is |
+| =unknown= | nothing says what some things are made of, or in a word that is no material |
+| =too-large= | more cells than a bake has memory for: a smaller box or larger cells |
+| =silent= | a source has no =air-level= |
+| =not-closed= | the same air is on both sides of a pane, so nothing can press on it, or there is a gap beside it: a frame that is only drawn, say. Fill it with something solid |
+| =not-joined= | vessels, pipes and spills in a level without a =bond3d=, or a pipe to a vessel that is not there |
+
+** Handles
+:PROPERTIES:
+:CUSTOM_ID: editor-air-handles
+:END:
+A selected part shows what it does and has handles to pull; each pull is one undo step.
+
+| Part | Drawn | Handles |
+|------+-------+---------|
+| =air3d=, =air-flow3d=, =air-sound3d=, =liquid3d= | the box, and the box of smoke | its size |
+| =air-gun3d= | the line of fire, the name of the weapon | |
+| =air-charge3d= | how far eardrums (35 kPa) and windows (5 kPa) are in danger in the open | how far around it walls count |
+| =air-pane3d= | the pane and the pressure that breaks it | its size |
+| =air-vent3d= | the grille, the jet, m^{3}/s and m/s | radius, depth |
+| =air-tank3d=, =air-source3d=, =air-smoke3d= | what comes out | radius |
+| =liquid-source3d= | the stream | radius |
+
+[[file:images/air-charge-latte.png]]
+
+/150 g in front of a house./
+
+** Bake
+:PROPERTIES:
+:CUSTOM_ID: editor-air-bake
+:END:
+[[file:images/air-bake-latte.png]]
+
+A bake is a job like the others ([[file:studio-tools.org][Studio Tools]]): the editor stays usable, and =job.cancel= stops it. It runs on the processor. A bake that was stopped or broke is gone on with or made anew; a file of that name that is no baked air is not overwritten. =examples/air-sound --bake= does it on the graphics card.
+
+** From the shell
+:PROPERTIES:
+:CUSTOM_ID: editor-air-shell
+:END:
+#+begin_src sh
+lrgeditorctl air breathe medium
+lrgeditorctl air info                         # rooms, openings, findings
+lrgeditorctl air material carpet --node "Rug"
+lrgeditorctl air create air-supply 'location=[2.2,2.0,3.0]'
+lrgeditorctl air preset "Bathroom fan" --node "Supply Vent"
+lrgeditorctl air bake level=1 --wait
+#+end_src
+
+All verbs: [[file:lrgeditorctl.org::#verbs-air][lrgeditorctl]]; methods: [[file:ipc-protocol.org::#ipc-air][IPC]]; agents have them as =air_*=. Everything but =air show= and =air slice= works without a window.
+
+** Where it stops
+:PROPERTIES:
+:CUSTOM_ID: editor-air-limits
+:END:
+- What the panel says of a level at rest comes from a copy of it without its scripts: a door that a script opens counts as it stands in the level.
+- *Sounds* gives the shortest way only. A room can bring a sound louder than its way does.
+- Whether a level is too large is judged by the memory a bake needs, not by your graphics card.
+- The methods for programs (=air.info=, =air.sounds=, =air.bake=) answer when the look is done, and the editor waits with them: 7 s for a level of 2 km with 200 walls. =air.breathe= and =air.materials= need no cells and only wait for the reading.
+- In slices of the wind, cells that hold more wall than air can show 2 to 4 m/s where the room has a tenth of it.
+- There are no slices of sound.
+
+** API
+:PROPERTIES:
+:CUSTOM_ID: editor-air-api
+:END:
+=LrgEditorAirPanel= (=lrg_editor_air_panel_new()=); the editor's own is =lrg_editor_air_panel_find()=.
+
+- =lrg_editor_air_panel_get_page()=, =lrg_editor_air_panel_set_page()= (=LrgEditorAirPage=, =lrg_editor_air_page_get_type()=), =lrg_editor_air_panel_get_overlay()=, =lrg_editor_air_panel_set_overlay()= (=LrgEditorAirOverlay=, =lrg_editor_air_overlay_get_type()=), =lrg_editor_air_panel_set_slice()=
+- =lrg_editor_air_panel_breathe()=, =lrg_editor_air_panel_check()=, =lrg_editor_air_panel_bake()=
+- For a viewport: =lrg_editor_air_panel_record_overlay()=, =lrg_editor_air_panel_paint_handles()=, =lrg_editor_air_panel_handle_press()=, =lrg_editor_air_panel_handle_motion()=, =lrg_editor_air_panel_handle_release()=

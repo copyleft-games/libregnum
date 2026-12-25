@@ -57,6 +57,15 @@ typedef struct _LrgEnvironment LrgEnvironment;
 #define LRG_WATER_SURFACE_MAX_EXTRA_WAVES (28)
 
 /**
+ * LRG_WATER_SURFACE_MAX_HOLES:
+ *
+ * How many holes lrg_water_surface_set_holes() takes.
+ *
+ * Since: 0.36
+ */
+#define LRG_WATER_SURFACE_MAX_HOLES (8)
+
+/**
  * LrgWaterReflection:
  * @LRG_WATER_REFLECTION_SIMPLE: one look into the captured frame, a fixed
  *   distance along the reflected ray (lrg_water_surface_set_optics()),
@@ -198,6 +207,18 @@ LRG_AVAILABLE_IN_ALL
 void
 lrg_water_surface_set_wave_scale (LrgWaterSurface *self,
                                   gfloat           scale);
+
+/**
+ * lrg_water_surface_get_wave_scale:
+ * @self: an #LrgWaterSurface
+ *
+ * Returns: what lrg_water_surface_set_wave_scale() set, 1 at first
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+gfloat
+lrg_water_surface_get_wave_scale (LrgWaterSurface *self);
 
 /**
  * lrg_water_surface_set_origin:
@@ -822,5 +843,73 @@ LRG_AVAILABLE_IN_ALL
 gboolean
 lrg_water_surface_draw_depth (LrgWaterSurface *self,
                               gfloat           time);
+
+/**
+ * lrg_water_surface_set_body:
+ * @self: an #LrgWaterSurface
+ * @triangles: (array length=n_floats) (nullable): x, y, z of the corners,
+ *   counter-clockwise from outside; %NULL for none
+ * @n_floats: nine for each triangle
+ *
+ * Makes a body of the liquid under the moving mesh
+ * (lrg_water_surface_set_moving_mesh(), which is its top): these are its sides
+ * and where it touches a ceiling.  What rests on something opaque may be left
+ * out.  Then it is seen from all sides, through a glass wall, from below, with
+ * air in it: what lies behind is absorbed
+ * (lrg_water_surface_set_absorption()) by as many metres of liquid as there are
+ * before it, instead of all from the surface to the ground.  Only with
+ * lrg_water_surface_capture_scene().
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_water_surface_set_body (LrgWaterSurface *self,
+                                 const gfloat    *triangles,
+                                 gsize            n_floats);
+
+/**
+ * lrg_water_surface_set_holes:
+ * @self: an #LrgWaterSurface
+ * @holes: (array) (nullable): for each upright round one x, z, radius, bottom, top
+ * @n_holes: at most %LRG_WATER_SURFACE_MAX_HOLES
+ *
+ * Leaves out what is not liquid: the air in a diving bell.  A hole ends at the
+ * surface or below it; no surface is drawn in it, nor a little over its top.
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_water_surface_set_holes (LrgWaterSurface *self,
+                                  const gfloat    *holes,
+                                  guint            n_holes);
+
+/**
+ * lrg_water_surface_set_moving_mesh:
+ * @self: an #LrgWaterSurface
+ * @positions: (array length=n_floats) (nullable): draw-space points, 3 floats
+ *   each, %NULL for no mesh
+ * @n_floats: floats in @positions
+ * @slopes: (nullable): how the surface tilts at each point, dy/dx and dy/dz, 2
+ *   floats each, or %NULL for level
+ * @foam: (nullable): 0 to 1 at each point, like the shore factor of a patch,
+ *   or %NULL for none
+ * @indices: (array length=n_indices): triangles facing up
+ * @n_indices: numbers in @indices
+ *
+ * Water of any shape that changes from frame to frame, drawn with the patches
+ * and like them.  Each call replaces the mesh of the last one.  The numbers
+ * are copied; the graphics card gets them at the next draw.
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_water_surface_set_moving_mesh (LrgWaterSurface *self,
+                                   const gfloat    *positions,
+                                   gsize            n_floats,
+                                   const gfloat    *slopes,
+                                   const gfloat    *foam,
+                                   const guint32   *indices,
+                                   gsize            n_indices);
 
 G_END_DECLS

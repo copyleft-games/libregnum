@@ -40,6 +40,7 @@
 #include "lrg-level.h"
 #include "lrg-node.h"
 #include "lrg-node-visual.h"
+#include "lrg-editor-air-private.h"
 #include "lrg-component-desc.h"
 #include "lrg-script-binding.h"
 #include "lrg-prefab.h"
@@ -1268,7 +1269,14 @@ build_component (Builder *b)
 
 			if (!component_pspec_shown (pspec) || g_hash_table_contains (b->taken, pspec->name))
 				continue;
-			e = add_entry (b, SLOT_COMP_PROP, pspec, NULL, NULL, NULL, NULL);
+			{
+				/* the parts of the air come with units, ranges and lists */
+				const EditorAirField *field = editor_air_field (lrg_component_desc_get_type_name (desc), pspec->name);
+				g_autofree gchar     *hint = field != NULL ? editor_air_field_hint (field) : NULL;
+
+				e = add_entry (b, SLOT_COMP_PROP, pspec, field != NULL ? field->label : NULL, field != NULL ? field->group : NULL,
+				               hint, NULL);
+			}
 			e->key = g_strdup (pspec->name);
 			default_from_pspec (e);
 			g_hash_table_add (shown, g_strdup (pspec->name));

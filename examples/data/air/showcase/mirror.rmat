@@ -1,0 +1,11 @@
+# mirror.rmat - examples/air-showcase.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Silvered glass.
+version: 1
+name: mirror
+base_color: [0.93, 0.94, 0.94, 1]
+metallic: 1
+roughness: 0.02

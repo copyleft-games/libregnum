@@ -1,0 +1,9 @@
+# rose.mesh.yaml - examples/air-showcase.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# What it hangs from.
+shape: rose.shape.yaml
+cell-size: 0.004
+simplify: 0.0002

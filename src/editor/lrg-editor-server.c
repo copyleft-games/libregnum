@@ -2312,6 +2312,7 @@ register_builtin (LrgEditorServer *self)
 	editor_server_register_sculpt (self);
 	editor_server_register_render (self);
 	editor_server_register_pixel (self);
+	editor_server_register_air (self);
 }
 
 /* ==========================================================================

@@ -196,7 +196,7 @@ new_array (guint         width,
 typedef enum
 {
 	U_MVP, U_VIEW, U_PASS, U_LIGHT, U_ORIGIN, U_EYE, U_TIME, U_GRID, U_LINES, U_SCALE, U_WET, U_GRASS,
-	U_PATCH, U_RING, U_FORM, U_GRASS_WIND, U_GRASS_COLOR,
+	U_PATCH, U_RING, U_FORM, U_GRASS_WIND, U_GRASS_WAVE, U_GRASS_COLOR,
 	U_PLANT_WIND, U_CUT, U_MORPH, U_BUMP, U_IMPOSTOR_FORM, U_FACE, U_THIN, U_SOFT,
 	U_HEIGHTS, U_FINE, U_MAP, U_SPLAT, U_TINT, U_ROAD, U_COLORS, U_DETAILS,
 	U_PLANT_COLORS, U_PLANT_NORMALS, U_IMPOSTOR_COLORS, U_IMPOSTOR_NORMALS,
@@ -213,7 +213,7 @@ static const struct
 } uniforms[N_UNIFORMS] = {
 	{ "mvp", 0 }, { "landView", 0 }, { "landPass", 0 }, { "landLight", 0 }, { "landOrigin", 0 }, { "landEye", 0 }, { "landTime", 0 },
 	{ "landGrid", 0 }, { "landLines", 0 }, { "landScale", 0 }, { "landWet", 0 }, { "landGrass", 0 },
-	{ "grassPatch", 0 }, { "grassRing", 0 }, { "grassForm", 0 }, { "grassWind", 0 }, { "grassColor", 0 },
+	{ "grassPatch", 0 }, { "grassRing", 0 }, { "grassForm", 0 }, { "grassWind", 0 }, { "grassWave", 0 }, { "grassColor", 0 },
 	{ "plantWind", 0 }, { "plantCut", 0 }, { "plantMorph", 0 }, { "plantBump", 0 }, { "impostorForm", 0 }, { "impostorFace", 0 }, { "lrgTranslucency", 0 }, { "shadowSoft", 0 },
 	{ "landHeights", 1 }, { "landFine", 2 }, { "landMap", 4 }, { "landSplat", 5 }, { "landTint", 6 }, { "landRoad", 7 },
 	{ "landColors", 8 }, { "landDetails", 9 },
@@ -402,7 +402,9 @@ struct _LrgLandscapeComponent
 	gfloat         grass_distance;
 	gfloat         detail_distance;
 	gfloat         wind[3];          /* units a second */
+	gfloat         wave[3];          /* what was asked for: the waves in the grass go with it */
 	gfloat         flutter;
+	gfloat         shake;            /* times flutter, by the wind of the moment */
 	gboolean       cast_shadows;
 	gfloat         cloud_cover;
 	gfloat         cloud_shadow;
@@ -1863,7 +1865,8 @@ draw_grass (const LrgRenderItem *item,
 	const Program         *p;
 	const gfloat           far = self->grass_distance * self->quality_distance;
 	const gfloat           thin[4] = { 0.80f, 0.95f, 0.45f, 0.35f };
-	const gfloat           lean[3] = { WIND_LEAN * self->wind[0], WIND_LEAN * self->wind[2], self->flutter };
+	const gfloat           lean[3] = { WIND_LEAN * self->wind[0], WIND_LEAN * self->wind[2], self->flutter * self->shake };
+	const gfloat           wave[3] = { WIND_LEAN * self->wave[0], WIND_LEAN * self->wave[2], 0.0f };
 	gfloat                 face[4];
 	guint                  i, ring = G_MAXUINT;
 
@@ -1875,6 +1878,7 @@ draw_grass (const LrgRenderItem *item,
 		return;
 	bind_land (self);
 	set_vector (p, U_GRASS_WIND, lean, 3);
+	set_vector (p, U_GRASS_WAVE, wave, 3);
 	set_vector (p, U_GRASS_COLOR, self->grass_color, 3);
 	set_vector (p, U_THIN, thin, 4);
 	rlDisableBackfaceCulling ();
@@ -1917,7 +1921,7 @@ draw_plants (const LrgRenderItem *item,
 	const gboolean         shadow = item->params[0] > 0.5f;
 	const gfloat           none[4] = { 1.0f, 1.0f, 1.0f, 0.0f };
 	const gfloat           still[2] = { 0.0f, 0.0f };
-	const gfloat           lean[3] = { WIND_LEAN * self->wind[0], WIND_LEAN * self->wind[2], self->flutter };
+	const gfloat           lean[3] = { WIND_LEAN * self->wind[0], WIND_LEAN * self->wind[2], self->flutter * self->shake };
 	const Program         *p;
 	gfloat                 face[4];
 	guint                  i, v, d;
@@ -2252,6 +2256,15 @@ lrg_landscape_component_get_property (GObject    *object,
 	}
 }
 
+void
+_lrg_landscape_component_blow (LrgLandscapeComponent *self,
+                               const gfloat          *wind,
+                               gfloat                 shake)
+{
+	memcpy (self->wind, wind, sizeof self->wind);
+	self->shake = shake;
+}
+
 static void
 lrg_landscape_component_set_property (GObject      *object,
                                       guint         prop_id,
@@ -2282,6 +2295,7 @@ lrg_landscape_component_set_property (GObject      *object,
 		}
 		g_array_set_size (numbers, 3);
 		memcpy (self->wind, numbers->data, sizeof self->wind);
+		memcpy (self->wave, self->wind, sizeof self->wave);
 		break;
 	}
 	case PROP_FLUTTER:         self->flutter = g_value_get_float (value); break;
@@ -2425,7 +2439,9 @@ lrg_landscape_component_init (LrgLandscapeComponent *self)
 	self->quality_distance = 1.0f;
 	self->wind[0] = 3.5f;
 	self->wind[2] = 1.5f;
+	memcpy (self->wave, self->wind, sizeof self->wave);
 	self->flutter = 0.5f;
+	self->shake = 1.0f;
 	self->cast_shadows = TRUE;
 	self->cloud_shadow = 0.45f;
 	self->layer = -1;

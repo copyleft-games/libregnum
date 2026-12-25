@@ -1,0 +1,19 @@
+# iron.texture.yaml - examples/air-showcase.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Painted cast iron that rusts.
+version: 1
+name: iron
+seed: 31
+plane_size: 1
+height_scale: 0.003
+tileable: true
+nodes:
+  - {id: here, type: position}
+  - {id: rust, type: fbm, params: {octaves: 7, seed: 3}, inputs: {position: here.position, scale: 6}}
+  - {id: bare, type: smoothstep, inputs: {edge0: 0.55, edge1: 0.61, x: rust.out}}
+  - {id: skin, type: blend, inputs: {a: "#3c4a45", b: "#6d3a1e", t: bare.out}}
+  - {id: rough, type: lerp, inputs: {a: 0.42, b: 0.9, t: bare.out}}
+  - {id: out, type: pbr_output, inputs: {albedo: skin.out, roughness: rough.out, height: rust.out}}

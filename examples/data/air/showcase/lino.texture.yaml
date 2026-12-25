@@ -1,0 +1,23 @@
+# lino.texture.yaml - examples/air-showcase.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Linoleum in squares of 30 cm, waxed and worn.
+version: 1
+name: lino
+seed: 23
+plane_size: 1
+height_scale: 0.0015
+tileable: true
+nodes:
+  - {id: here, type: position}
+  - {id: field, type: checker, inputs: {scale: 4}}
+  - {id: seam, type: bricks, params: {offset: 0}, inputs: {columns: 4, rows: 4, mortar: 0.006, bevel: 0.01}}
+  - {id: cloud, type: fbm, params: {octaves: 6, seed: 4}, inputs: {position: here.position, scale: 7}}
+  - {id: worn, type: fbm, params: {octaves: 4, seed: 9}, inputs: {position: here.position, scale: 2}}
+  - {id: two, type: blend, inputs: {a: "#5b2f27", b: "#cdbf9f", t: field.out}}
+  - {id: vein, type: blend, params: {mode: overlay}, inputs: {a: two.out, b: cloud.out, t: 0.55}}
+  - {id: skin, type: blend, inputs: {a: "#2a221d", b: vein.out, t: seam.out}}
+  - {id: rough, type: lerp, inputs: {a: 0.16, b: 0.42, t: worn.out}}
+  - {id: out, type: pbr_output, inputs: {albedo: skin.out, roughness: rough.out, height: seam.height}}

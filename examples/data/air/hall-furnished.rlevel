@@ -1,0 +1,173 @@
+# hall-furnished.rlevel - examples/air-sound.c, tests/test-air-sound.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The hall made ready for a concert: rows of padded seats on a carpet, heavy
+# curtains along the back and sound absorbers under the roof.
+type: level
+base: hall.rlevel
+name: air-hall-furnished
+nodes:
+  - name: Carpet
+    guid: a1000000-0000-4000-8000-000000000201
+    transform: {location: [14.0, 0.045, 9.0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.35, 0.16, 0.18, 1.0]}, params: {size_x: 16.0, size_y: 0.03, size_z: 11.0}}
+    components:
+      - {type: air-surface3d, props: {material: carpet}}
+  - name: Seats 1 left
+    guid: a1000000-0000-4000-8000-000000000202
+    transform: {location: [8.2, 0.5, 5.9]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.42, 0.13, 0.15, 1.0]}, params: {size_x: 0.6, size_y: 0.9, size_z: 4.6}}
+    components:
+      - {type: air-surface3d, props: {material: carpet}}
+  - name: Seats 1 right
+    guid: a1000000-0000-4000-8000-000000000203
+    transform: {location: [8.2, 0.5, 12.1]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.42, 0.13, 0.15, 1.0]}, params: {size_x: 0.6, size_y: 0.9, size_z: 4.6}}
+    components:
+      - {type: air-surface3d, props: {material: carpet}}
+  - name: Seats 2 left
+    guid: a1000000-0000-4000-8000-000000000204
+    transform: {location: [10.1, 0.5, 5.9]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.42, 0.13, 0.15, 1.0]}, params: {size_x: 0.6, size_y: 0.9, size_z: 4.6}}
+    components:
+      - {type: air-surface3d, props: {material: carpet}}
+  - name: Seats 2 right
+    guid: a1000000-0000-4000-8000-000000000205
+    transform: {location: [10.1, 0.5, 12.1]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.42, 0.13, 0.15, 1.0]}, params: {size_x: 0.6, size_y: 0.9, size_z: 4.6}}
+    components:
+      - {type: air-surface3d, props: {material: carpet}}
+  - name: Seats 3 left
+    guid: a1000000-0000-4000-8000-000000000206
+    transform: {location: [12.0, 0.5, 5.9]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.42, 0.13, 0.15, 1.0]}, params: {size_x: 0.6, size_y: 0.9, size_z: 4.6}}
+    components:
+      - {type: air-surface3d, props: {material: carpet}}
+  - name: Seats 3 right
+    guid: a1000000-0000-4000-8000-000000000207
+    transform: {location: [12.0, 0.5, 12.1]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.42, 0.13, 0.15, 1.0]}, params: {size_x: 0.6, size_y: 0.9, size_z: 4.6}}
+    components:
+      - {type: air-surface3d, props: {material: carpet}}
+  - name: Seats 4 left
+    guid: a1000000-0000-4000-8000-000000000208
+    transform: {location: [13.899999999999999, 0.5, 5.9]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.42, 0.13, 0.15, 1.0]}, params: {size_x: 0.6, size_y: 0.9, size_z: 4.6}}
+    components:
+      - {type: air-surface3d, props: {material: carpet}}
+  - name: Seats 4 right
+    guid: a1000000-0000-4000-8000-000000000209
+    transform: {location: [13.899999999999999, 0.5, 12.1]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.42, 0.13, 0.15, 1.0]}, params: {size_x: 0.6, size_y: 0.9, size_z: 4.6}}
+    components:
+      - {type: air-surface3d, props: {material: carpet}}
+  - name: Seats 5 left
+    guid: a1000000-0000-4000-8000-00000000020a
+    transform: {location: [15.799999999999999, 0.5, 5.9]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.42, 0.13, 0.15, 1.0]}, params: {size_x: 0.6, size_y: 0.9, size_z: 4.6}}
+    components:
+      - {type: air-surface3d, props: {material: carpet}}
+  - name: Seats 5 right
+    guid: a1000000-0000-4000-8000-00000000020b
+    transform: {location: [15.799999999999999, 0.5, 12.1]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.42, 0.13, 0.15, 1.0]}, params: {size_x: 0.6, size_y: 0.9, size_z: 4.6}}
+    components:
+      - {type: air-surface3d, props: {material: carpet}}
+  - name: Seats 6 left
+    guid: a1000000-0000-4000-8000-00000000020c
+    transform: {location: [17.7, 0.5, 5.9]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.42, 0.13, 0.15, 1.0]}, params: {size_x: 0.6, size_y: 0.9, size_z: 4.6}}
+    components:
+      - {type: air-surface3d, props: {material: carpet}}
+  - name: Seats 6 right
+    guid: a1000000-0000-4000-8000-00000000020d
+    transform: {location: [17.7, 0.5, 12.1]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.42, 0.13, 0.15, 1.0]}, params: {size_x: 0.6, size_y: 0.9, size_z: 4.6}}
+    components:
+      - {type: air-surface3d, props: {material: carpet}}
+  - name: Curtain back 1
+    guid: a1000000-0000-4000-8000-00000000020e
+    transform: {location: [3.5, 3.2, 16.9]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.4, 0.12, 0.16, 1.0]}, params: {size_x: 3.6, size_y: 5.6, size_z: 0.14}}
+    components:
+      - {type: air-surface3d, props: {material: curtain}}
+  - name: Curtain back 2
+    guid: a1000000-0000-4000-8000-00000000020f
+    transform: {location: [8.5, 3.2, 16.9]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.4, 0.12, 0.16, 1.0]}, params: {size_x: 3.6, size_y: 5.6, size_z: 0.14}}
+    components:
+      - {type: air-surface3d, props: {material: curtain}}
+  - name: Curtain back 3
+    guid: a1000000-0000-4000-8000-000000000210
+    transform: {location: [13.5, 3.2, 16.9]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.4, 0.12, 0.16, 1.0]}, params: {size_x: 3.6, size_y: 5.6, size_z: 0.14}}
+    components:
+      - {type: air-surface3d, props: {material: curtain}}
+  - name: Curtain back 4
+    guid: a1000000-0000-4000-8000-000000000211
+    transform: {location: [18.5, 3.2, 16.9]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.4, 0.12, 0.16, 1.0]}, params: {size_x: 3.6, size_y: 5.6, size_z: 0.14}}
+    components:
+      - {type: air-surface3d, props: {material: curtain}}
+  - name: Curtain back 5
+    guid: a1000000-0000-4000-8000-000000000212
+    transform: {location: [22.7, 3.2, 16.9]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.4, 0.12, 0.16, 1.0]}, params: {size_x: 3.6, size_y: 5.6, size_z: 0.14}}
+    components:
+      - {type: air-surface3d, props: {material: curtain}}
+  - name: Absorber 1
+    guid: a1000000-0000-4000-8000-000000000213
+    transform: {location: [5.0, 7.6, 3.5]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.75, 0.74, 0.7, 1.0]}, params: {size_x: 6.0, size_y: 0.1, size_z: 3.6}}
+    components:
+      - {type: air-surface3d, props: {material: mineral-wool}}
+  - name: Absorber 2
+    guid: a1000000-0000-4000-8000-000000000214
+    transform: {location: [13.0, 7.6, 3.5]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.75, 0.74, 0.7, 1.0]}, params: {size_x: 6.0, size_y: 0.1, size_z: 3.6}}
+    components:
+      - {type: air-surface3d, props: {material: mineral-wool}}
+  - name: Absorber 3
+    guid: a1000000-0000-4000-8000-000000000215
+    transform: {location: [21.0, 7.6, 3.5]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.75, 0.74, 0.7, 1.0]}, params: {size_x: 6.0, size_y: 0.1, size_z: 3.6}}
+    components:
+      - {type: air-surface3d, props: {material: mineral-wool}}
+  - name: Absorber 4
+    guid: a1000000-0000-4000-8000-000000000216
+    transform: {location: [5.0, 7.6, 9.0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.75, 0.74, 0.7, 1.0]}, params: {size_x: 6.0, size_y: 0.1, size_z: 3.6}}
+    components:
+      - {type: air-surface3d, props: {material: mineral-wool}}
+  - name: Absorber 5
+    guid: a1000000-0000-4000-8000-000000000217
+    transform: {location: [13.0, 7.6, 9.0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.75, 0.74, 0.7, 1.0]}, params: {size_x: 6.0, size_y: 0.1, size_z: 3.6}}
+    components:
+      - {type: air-surface3d, props: {material: mineral-wool}}
+  - name: Absorber 6
+    guid: a1000000-0000-4000-8000-000000000218
+    transform: {location: [21.0, 7.6, 9.0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.75, 0.74, 0.7, 1.0]}, params: {size_x: 6.0, size_y: 0.1, size_z: 3.6}}
+    components:
+      - {type: air-surface3d, props: {material: mineral-wool}}
+  - name: Absorber 7
+    guid: a1000000-0000-4000-8000-000000000219
+    transform: {location: [5.0, 7.6, 14.5]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.75, 0.74, 0.7, 1.0]}, params: {size_x: 6.0, size_y: 0.1, size_z: 3.6}}
+    components:
+      - {type: air-surface3d, props: {material: mineral-wool}}
+  - name: Absorber 8
+    guid: a1000000-0000-4000-8000-00000000021a
+    transform: {location: [13.0, 7.6, 14.5]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.75, 0.74, 0.7, 1.0]}, params: {size_x: 6.0, size_y: 0.1, size_z: 3.6}}
+    components:
+      - {type: air-surface3d, props: {material: mineral-wool}}
+  - name: Absorber 9
+    guid: a1000000-0000-4000-8000-00000000021b
+    transform: {location: [21.0, 7.6, 14.5]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.75, 0.74, 0.7, 1.0]}, params: {size_x: 6.0, size_y: 0.1, size_z: 3.6}}
+    components:
+      - {type: air-surface3d, props: {material: mineral-wool}}

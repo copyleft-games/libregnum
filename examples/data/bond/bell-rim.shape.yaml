@@ -1,0 +1,8 @@
+# bell-rim.shape.yaml - examples/air-water.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The ring at the mouth of the bell.
+version: 1
+shape: {type: torus, radius: 0.66, radius2: 0.03}

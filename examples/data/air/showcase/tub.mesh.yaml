@@ -1,0 +1,9 @@
+# tub.mesh.yaml - examples/air-showcase.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# An enamelled bath with a wide rim.
+shape: tub.shape.yaml
+cell-size: 0.012
+simplify: 0.0002

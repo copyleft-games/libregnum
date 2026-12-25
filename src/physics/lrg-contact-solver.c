@@ -1084,6 +1084,51 @@ lrg_dyn_mat3_transpose (const gfloat *m,
 	memcpy (out, r, sizeof (r));
 }
 
+/* The inertia of a ship or a pebble, or its inverse, has a determinant that is
+ * no number a gfloat can have, though the matrix is a good one.  For what is
+ * symmetric and positive the determinant is at most the product of the
+ * diagonal: how far below it is tells one that has no inverse, however heavy or
+ * slender the body. */
+static gboolean
+invert_scaled (const gfloat *m,
+               gfloat       *out)
+{
+	gdouble s[9];
+	gdouble r[9];
+	gdouble most = 0.0;
+	gdouble det;
+	guint   i;
+
+	for (i = 0; i < 9u; i++)
+		most = MAX (most, fabs ((gdouble) m[i]));
+	if (!(most > 0.0) || !isfinite (most))
+		return FALSE;
+	for (i = 0; i < 9u; i++)
+		s[i] = m[i] / most;
+	r[0] = s[4] * s[8] - s[7] * s[5];
+	r[1] = s[7] * s[2] - s[1] * s[8];
+	r[2] = s[1] * s[5] - s[4] * s[2];
+	r[3] = s[6] * s[5] - s[3] * s[8];
+	r[4] = s[0] * s[8] - s[6] * s[2];
+	r[5] = s[3] * s[2] - s[0] * s[5];
+	r[6] = s[3] * s[7] - s[6] * s[4];
+	r[7] = s[6] * s[1] - s[0] * s[7];
+	r[8] = s[0] * s[4] - s[3] * s[1];
+	det = s[0] * r[0] + s[3] * r[1] + s[6] * r[2];
+	/* what a gfloat rounds off in the entries is no determinant */
+	if (!(det > 1e-6 * s[0] * s[4] * s[8]) || !(s[0] > 0.0) || !(s[4] > 0.0) || !(s[8] > 0.0))
+		return FALSE;
+	for (i = 0; i < 9u; i++)
+	{
+		r[i] /= det * most;
+		if (!(fabs (r[i]) <= G_MAXFLOAT))
+			return FALSE;
+	}
+	for (i = 0; i < 9u; i++)
+		out[i] = (gfloat) r[i];
+	return TRUE;
+}
+
 gboolean
 lrg_dyn_mat3_invert (const gfloat *m,
                      gfloat       *out)
@@ -1104,7 +1149,7 @@ lrg_dyn_mat3_invert (const gfloat *m,
 	r[8] = m[0] * m[4] - m[3] * m[1];
 	det = m[0] * r[0] + m[3] * r[1] + m[6] * r[2];
 	if (!(fabsf (det) > 1.0e-30f) || !isfinite ((double) det))
-		return FALSE;
+		return invert_scaled (m, out);
 	inv = 1.0f / det;
 	{
 		guint i;

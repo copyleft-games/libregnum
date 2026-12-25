@@ -51,6 +51,7 @@
 #include "lrg-voxel-block-registry.h"
 #include "lrg-voxel-fluid.h"
 #include "../particles/lrg-particle-system.h"
+#include "../graphics/lrg-wind-private.h"
 
 /* fall speeds, voxels per second */
 #define RAIN_SPEED_MIN (13.0f)
@@ -241,6 +242,14 @@ lrg_voxel_weather_fx_get_precipitation (LrgVoxelWeatherFx *self,
 	if (out_intensity != NULL)
 		*out_intensity = self->intensity;
 	return self->kind;
+}
+
+void
+_lrg_voxel_weather_fx_get_wind (LrgVoxelWeatherFx *self,
+                                gfloat            *out)
+{
+	out[0] = self->wind[0];
+	out[1] = self->wind[1];
 }
 
 void

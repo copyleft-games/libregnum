@@ -1,0 +1,22 @@
+# dark-tiles.texture.yaml - examples/air-showcase.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Small tiles in two greens.
+version: 1
+name: dark-tiles
+seed: 22
+plane_size: 1
+height_scale: 0.004
+tileable: true
+nodes:
+  - {id: here, type: position}
+  - {id: tile, type: bricks, params: {offset: 0}, inputs: {columns: 8, rows: 8, mortar: 0.035, bevel: 0.08}}
+  - {id: field, type: checker, inputs: {scale: 8}}
+  - {id: cloud, type: fbm, params: {octaves: 5, seed: 2}, inputs: {position: here.position, scale: 9}}
+  - {id: two, type: blend, inputs: {a: "#24332f", b: "#c9c8bb", t: field.out}}
+  - {id: glaze, type: blend, params: {mode: overlay}, inputs: {a: two.out, b: cloud.out, t: 0.25}}
+  - {id: skin, type: blend, inputs: {a: "#5d5a53", b: glaze.out, t: tile.out}}
+  - {id: rough, type: lerp, inputs: {a: 0.9, b: 0.22, t: tile.out}}
+  - {id: out, type: pbr_output, inputs: {albedo: skin.out, roughness: rough.out, height: tile.height}}

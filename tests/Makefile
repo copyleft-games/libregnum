@@ -166,6 +166,57 @@ TEST_SOURCES := \
 	test-mesh-baker.c \
 	test-auto-rig.c \
 	test-groom.c \
+	test-gpu-compute.c \
+	test-air-grid.c \
+	test-air-wave.c \
+	test-air-extreme.c \
+	test-air-sound.c \
+	test-air-shot.c \
+	test-air-gun.c \
+	test-air-shot-limits.c \
+	test-air-gas.c \
+	test-air-layers.c \
+	test-air-wind.c \
+	test-air-forces.c \
+	test-air-flow.c \
+	test-air-smoke.c \
+	test-air-pane.c \
+	test-air-flow-limits.c \
+	test-air-join.c \
+	test-air-level.c \
+	test-air-tools.c \
+	test-air-types.c \
+	test-air-world.c \
+	test-liquid-body.c \
+	test-liquid-laws.c \
+	test-liquid-mix.c \
+	test-liquid-thick.c \
+	test-liquid-cargo.c \
+	test-liquid-flow.c \
+	test-liquid-level.c \
+	test-liquid-particles.c \
+	test-liquid-tension.c \
+	test-liquid-sound.c \
+	test-liquid-look.c \
+	test-liquid-extreme.c \
+	test-liquid-life.c \
+	test-bond.c \
+	test-bond-rooms.c \
+	test-bond-level.c \
+	test-bond-extreme.c \
+	test-bond-full.c \
+	test-liquid-displace.c \
+	test-depth.c \
+	test-depth-level.c \
+	test-ocean-sea.c \
+	test-ocean-patch.c \
+	test-ocean-surf.c \
+	test-ocean-bodies.c \
+	test-ocean-swimmer.c \
+	test-ocean-raft.c \
+	test-ocean-sound.c \
+	test-ocean-level.c \
+	test-ocean-api.c \
 	test-asset-generation.c \
 	test-studio.c \
 	test-studio-api.c \
@@ -411,6 +462,7 @@ TEST_SOURCES := \
 	test-editor-app-sculpt.c \
 	test-editor-app-destruction.c \
 	test-editor-app-studio.c \
+	test-editor-app-air.c \
 	test-editor-app-audio.c \
 	test-editor-app-music.c \
 	test-editor-app-2d.c \
@@ -522,6 +574,9 @@ TEST_SOURCES := \
 	test-reel.c \
 	test-term.c \
 	test-scripting-native.c
+
+# Each of its scripts runs where its language is built in
+TEST_SOURCES += test-scripting-air.c
 
 # Match the optional scripting sources selected by the library build.
 ifeq ($(HAS_LUAJIT),1)
@@ -659,7 +714,7 @@ LRG_TEST_ARGS := $(foreach path,$(LRG_TEST_SKIP_PATHS) $(LRG_TEST_KNOWN_FAILURES
 # Targets
 # =============================================================================
 
-.PHONY: all run run-sanitize run-valgrind check-build-config check-build-system check-glsl-script check-version-lockstep check-api-coverage check-doc-snippets check-sanitize-exit clean
+.PHONY: all run physics physics-write physics-check run-sanitize run-valgrind check-build-config check-build-system check-glsl-script check-version-lockstep check-api-coverage check-doc-snippets check-sanitize-exit clean
 
 all: $(TEST_BINARIES)
 
@@ -714,7 +769,7 @@ check-glsl-script:
 # every public function new in this release is called by a test, and
 # every C example of the destruction pages compiles (docs/modules/
 # destruction, the destruction guides; 0.16 quality bar)
-DOC_SNIPPET_PAGES := $(wildcard ../docs/modules/destruction/*.org ../docs/guides/destruction*.org ../docs/modules/input/steam-controller.org ../docs/modules/input/controller.org ../docs/modules/steam/index.org ../docs/modules/graphics/mesh-data.org ../docs/modules/modelling/*.org ../docs/modules/shading/procedural-texture.org ../docs/modules/lighting/backdrop.org ../docs/modules/graphics/gltf-writer.org ../docs/modules/graphics/mesh-painting.org ../docs/modules/animation/auto-rig.org ../docs/modules/groom/*.org ../docs/modules/cinematic/index.org ../docs/modules/generate/*.org)
+DOC_SNIPPET_PAGES := $(wildcard ../docs/modules/destruction/*.org ../docs/guides/destruction*.org ../docs/modules/input/steam-controller.org ../docs/modules/input/controller.org ../docs/modules/steam/index.org ../docs/modules/graphics/mesh-data.org ../docs/modules/modelling/*.org ../docs/modules/shading/procedural-texture.org ../docs/modules/lighting/backdrop.org ../docs/modules/graphics/gltf-writer.org ../docs/modules/graphics/mesh-painting.org ../docs/modules/animation/auto-rig.org ../docs/modules/groom/*.org ../docs/modules/air/*.org ../docs/modules/liquid/*.org ../docs/modules/ocean/*.org ../docs/modules/depth/*.org ../docs/modules/bond/*.org ../docs/modules/cinematic/index.org ../docs/modules/generate/*.org)
 # `:snippet run` blocks (whole programs) are linked with these and run
 DOC_SNIPPET_LDFLAGS = -L$(CURDIR)/../$(LIBOUTDIR) -Wl,-rpath,$(CURDIR)/../$(LIBOUTDIR) $(TEST_LIBS)
 check-api-coverage:
@@ -734,6 +789,7 @@ check-api-coverage:
 	@bash $(CURDIR)/test-api-coverage.sh --since 0.31 $(CURDIR)/..
 	@bash $(CURDIR)/test-api-coverage.sh --since 0.33 $(CURDIR)/..
 	@bash $(CURDIR)/test-api-coverage.sh --since 0.34 $(CURDIR)/..
+	@bash $(CURDIR)/test-api-coverage.sh --since 0.36 $(CURDIR)/..
 
 check-doc-snippets: $(GENERATED_HEADERS)
 	@$(if $(DOC_SNIPPET_PAGES),bash $(CURDIR)/test-doc-snippets.sh --cc "$(CC)" --cflags "$(TEST_CFLAGS)" \
@@ -760,6 +816,19 @@ MCP_LD_PATH := $(MCP_GLIB_DIR)/build:
 else
 MCP_LD_PATH :=
 endif
+
+# Every number of the air and liquid modules that a formula or a paper knows:
+# print the table; put it into docs/modules/air/physics.org; say what is stale
+# there.
+PHYSICS_BINARIES := $(filter $(addprefix %/test-,air-gas air-layers air-tools air-wind air-forces air-pane air-smoke air-sound \
+	air-wave air-join air-shot liquid-flow liquid-body liquid-sound liquid-particles liquid-laws liquid-mix liquid-thick \
+	liquid-tension liquid-cargo liquid-displace bond bond-rooms bond-level bond-full depth depth-level \
+	ocean-sea ocean-patch ocean-surf ocean-bodies ocean-swimmer ocean-raft ocean-sound),$(TEST_BINARIES))
+
+physics physics-write physics-check: $(PHYSICS_BINARIES)
+	@LD_LIBRARY_PATH="$(MCP_LD_PATH)../$(LIBOUTDIR):$$LD_LIBRARY_PATH" G_TEST_SRCDIR="$(CURDIR)" \
+		bash ../build-aux/physics-suite.sh "$(CURDIR)/$(patsubst %/,%,$(dir $(firstword $(PHYSICS_BINARIES))))" \
+		$(patsubst physics%,-%,$(filter-out physics,$@))
 
 # The build-system checks describe the host's make, and the API coverage
 # check the source tree (it needs perl, which cross containers lack), not

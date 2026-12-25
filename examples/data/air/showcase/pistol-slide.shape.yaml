@@ -1,0 +1,30 @@
+# pistol-slide.shape.yaml - examples/air-showcase.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The slide of a pistol: 18.6 cm.
+version: 1
+shape:
+  type: subtract
+  children:
+    - type: union
+      children:
+        - {type: box, size: [0.027, 0.03, 0.186], round: 0.0035, location: [0, 0.003, 0.093]}
+        - {type: box, size: [0.004, 0.006, 0.008], round: 0.001, location: [0, 0.02, 0.008]}
+        - {type: box, size: [0.02, 0.007, 0.008], round: 0.001, location: [0, 0.0205, 0.178]}
+    - {type: box, size: [0.026, 0.026, 0.038], round: 0.002, location: [0.017, 0.017, 0.081]}
+    - {type: capsule, from: [0, 0.002, -0.02], to: [0, 0.002, 0.03], radius: 0.0048}
+    - {type: box, size: [0.004, 0.006, 0.02], location: [0, 0.021, 0.178]}
+    - {type: box, size: [0.002, 0.022, 0.0024], location: [-0.0142, 0.003, 0.145]}
+    - {type: box, size: [0.002, 0.022, 0.0024], location: [0.0142, 0.003, 0.145]}
+    - {type: box, size: [0.002, 0.022, 0.0024], location: [-0.0142, 0.003, 0.151]}
+    - {type: box, size: [0.002, 0.022, 0.0024], location: [0.0142, 0.003, 0.151]}
+    - {type: box, size: [0.002, 0.022, 0.0024], location: [-0.0142, 0.003, 0.157]}
+    - {type: box, size: [0.002, 0.022, 0.0024], location: [0.0142, 0.003, 0.157]}
+    - {type: box, size: [0.002, 0.022, 0.0024], location: [-0.0142, 0.003, 0.163]}
+    - {type: box, size: [0.002, 0.022, 0.0024], location: [0.0142, 0.003, 0.163]}
+    - {type: box, size: [0.002, 0.022, 0.0024], location: [-0.0142, 0.003, 0.169]}
+    - {type: box, size: [0.002, 0.022, 0.0024], location: [0.0142, 0.003, 0.169]}
+    - {type: box, size: [0.002, 0.022, 0.0024], location: [-0.0142, 0.003, 0.175]}
+    - {type: box, size: [0.002, 0.022, 0.0024], location: [0.0142, 0.003, 0.175]}
