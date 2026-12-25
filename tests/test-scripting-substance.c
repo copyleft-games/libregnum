@@ -10,6 +10,7 @@
  */
 
 #include <libregnum.h>
+#include <string.h>
 
 #if defined (LRG_HAS_PYTHON) && defined (LRG_HAS_GI)
 static void
@@ -20,6 +21,12 @@ test_python (void)
 	g_auto(GValue)                   done = G_VALUE_INIT;
 
 	lrg_scripting_load_file (LRG_SCRIPTING (python), "fixtures/substance.py", &error);
+	if (error != NULL && strstr (error->message, "Namespace Libregnum not available") != NULL)
+	{
+		/* "make gir" makes it; GI_TYPELIB_PATH says where it is */
+		g_test_skip ("No typelib of this library");
+		return;
+	}
 	g_assert_no_error (error);
 	g_assert_true (lrg_scripting_get_global (LRG_SCRIPTING (python), "substance_done", &done, &error));
 	g_assert_cmpstr (g_value_get_string (&done), ==, "all");

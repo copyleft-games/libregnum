@@ -286,6 +286,15 @@ emit (Studio      *studio,
 	lrg_air_pulse_unref (sound);
 }
 
+/* Whether what hits something is heard; of a heap of boards the three hardest blows of
+ * a step. */
+static void
+listen_to_contacts (Studio   *studio,
+                    gboolean  listens)
+{
+	lrg_contact_sounds_set_limits (lrg_contact_sounds_get (studio->world), listens ? 0.8 : 1e6, listens ? 3 : 1);
+}
+
 /* ==========================================================================
  * Words
  * ========================================================================== */
@@ -1207,7 +1216,7 @@ sail (Studio *studio,
 	if (studio->contacts != NULL && !hold->again)
 		/* while the wall gives way it is the push of all of them that is heard, not
 		 * six blows on something hard */
-		lrg_component_set_enabled (LRG_COMPONENT (studio->contacts), !hold->burst || hold->ship > hold->hit + 2.0 * hold->dent / MAX (hold->speed, 0.1) + 0.03);
+		listen_to_contacts (studio, !hold->burst || hold->ship > hold->hit + 2.0 * hold->dent / MAX (hold->speed, 0.1) + 0.03);
 	lrg_world3d_set_fixed_step (studio->world, (gfloat) (seconds / parts));
 	for (i = 0; i < parts; i++)
 		lrg_world3d_step (studio->world, (gfloat) (seconds / parts));
@@ -1240,7 +1249,7 @@ begin_again (Studio *studio,
 	 * look */
 	hold->again = which;
 	if (studio->contacts != NULL)
-		lrg_component_set_enabled (LRG_COMPONENT (studio->contacts), FALSE);
+		listen_to_contacts (studio, FALSE);
 	fill_hold (studio);
 	if (which == 1)
 		while (hold->snapped == 0 && hold->ship < hold->when[0] - 0.006)
@@ -2934,7 +2943,7 @@ close_blade (Studio *studio)
 }
 
 static const Scene scenes[] = {
-	{ "straps", 35.5, 166.0, 80.0, open_straps, step_straps, look_straps, write_straps, close_straps },
+	{ "straps", 35.5, 167.0, 80.0, open_straps, step_straps, look_straps, write_straps, close_straps },
 	{ "planks", 53.0, 119.0, 0.0, open_planks, step_planks, look_planks, write_planks, close_planks },
 	{ "blade", 51.0, 104.0, 0.0, open_blade, step_blade, look_blade, write_blade, close_blade }
 };
@@ -3026,7 +3035,7 @@ open_studio (Studio      *studio,
 	g_object_set (air, "flow", FALSE, "smoke", FALSE, NULL);
 	studio->air = air;
 	studio->contacts = contacts;
-	lrg_contact_sounds_set_limits (lrg_contact_sounds_get (studio->world), 0.8, 3);
+	listen_to_contacts (studio, TRUE);
 	lrg_entity3d_add_component (add_entity (studio, NULL, "Air", 0.0f, 0.0f, 0.0f), LRG_COMPONENT (air));
 	lrg_entity3d_add_component (add_entity (studio, NULL, "Contacts", 0.0f, 0.0f, 0.0f), LRG_COMPONENT (contacts));
 	lrg_air_component_set_offline (air, TRUE);
