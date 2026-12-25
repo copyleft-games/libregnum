@@ -83,7 +83,7 @@ First tests that people can judge: one bullet, five materials, three thicknesses
 * Status
 | Phase | State |
 |-------+-------|
-| 0 Memory | Started 2026-12-24 |
+| 0 Memory | Done 2026-12-24: go, with limits. A thing 84 bytes, what is remembered of one some 100 to 1300, a town of 20000 things 2.5 MB and 0.1 ms a frame, a day of play 0.15 MB saved, 1 kB/s for each of 16 players ([[file:../modules/substance/condition.org][numbers, limits and what was rejected]]) |
 | 1 Description and library | Started 2026-12-24 |
 | 1b Weight | Started 2026-12-24 (=materials/weight=) |
 | 2 What happens | Started 2026-12-24 (=materials/fail=) |

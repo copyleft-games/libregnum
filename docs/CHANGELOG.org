@@ -20,6 +20,7 @@ The annotated git tag is the release. This page is the human notes. =ROADMAP.md=
 :PROPERTIES:
 :CUSTOM_ID: changelog-unreleased
 :END:
+- *What things have been through* ([[file:modules/substance/condition.org][condition]]): =LrgCondition= remembers how warm, wet, dirty, bloody, painted or rusty a thing is, spot by spot near the player and in a few bytes elsewhere, and works out in one step what years did to it; =LrgConditionStore= does so for a town, within a budget, with saves and for other players. =examples/condition=.
 - *Under pressure* ([[file:modules/depth/index.org][depth]]): =LrgSeaColumn=, =LrgHullWall= and =LrgHull= for water by depth and what it does to walls; =hull3d= creaks, bends, cracks, leaks, floods and folds up, =ship3d= dives, trims and blows its tanks. =examples/submarine=.
 - *The air of a room by height* ([[file:modules/air/layers.org][layers]]): =LrgAirLayers=, =layers= of =air-flow3d=: propane lies in the cellar, the heat of a fire rises under the ceiling, and a doorway has a flow each way, as measured in room fires. =examples/air-layers=.
 - *Liquids that mix* ([[file:modules/liquid/mixing.org][mixing]]): =LrgLiquidParticles= holds liquids that part, blend, warm, set and melt, with salt, dye and mud (=LrgLiquidMatter=); honey, tar, lava and chocolate as thick as they are; surface tension that keeps drops round; blood that is thicker the slower it flows. Floods carry mud, heat and a film of oil. New presets: =tar=, =chocolate=, =crude-oil=. =examples/liquid-mix=.
