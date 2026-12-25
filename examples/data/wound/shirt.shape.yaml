@@ -1,0 +1,47 @@
+# shirt.shape.yaml - examples/wound.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A light shirt with short sleeves, over the body of photoreal-game/people.
+version: 1
+shape:
+  type: subtract
+  smooth: 0.003
+  color: [0.78, 0.78, 0.74]
+  children:
+    - type: union
+      smooth: 0.003
+      children:
+        - type: union
+          name: cloth
+          smooth: 0.040
+          children:
+            - {type: box, name: chest, size: [0.262, 0.390, 0.390], round: 0.112, location: [-0.012, 1.250, 0]}
+            - {type: capsule, name: shoulders, from: [-0.022, 1.396, -0.118], to: [-0.022, 1.396, 0.118], radius: 0.060}
+            - {type: cone, name: skirt, radius: 0.190, radius2: 0.176, height: 0.330, round: 0.02, location: [0.000, 0.985, 0], scale: [0.80, 1, 1]}
+            - {type: ellipsoid, name: belly, radii: [0.108, 0.150, 0.155], location: [0.036, 1.080, 0]}
+            - {type: ellipsoid, name: yoke, radii: [0.076, 0.036, 0.096], location: [-0.034, 1.434, 0]}
+            - {type: ellipsoid, name: back, radii: [0.096, 0.17, 0.145], location: [-0.060, 1.275, 0]}
+            - type: mirror
+              axis: z
+              children:
+                - type: union
+                  smooth: 0.018
+                  children:
+                    - {type: round-cone, name: sleeve, from: [-0.022, 1.384, 0.170], to: [-0.022, 1.222, 0.303], radius: 0.066, radius2: 0.062}
+                    - {type: torus, name: fold 1, radius: 0.050, radius2: 0.014, location: [-0.020, 1.300, 0.240], rotation: [0.95, 0, 0.30]}
+                    - {type: torus, name: fold 2, radius: 0.050, radius2: 0.013, location: [-0.024, 1.345, 0.206], rotation: [0.60, 0, -0.25]}
+        - type: subtract
+          smooth: 0.004
+          name: collar
+          children:
+            - {type: cone, radius: 0.104, radius2: 0.074, height: 0.062, round: 0.010, location: [-0.024, 1.468, 0], rotation: [0, 0, -0.20]}
+            - {type: cone, radius: 0.066, radius2: 0.072, height: 0.12, round: 0.004, location: [-0.020, 1.480, 0], rotation: [0, 0, -0.20]}
+            - {type: box, name: opening, size: [0.12, 0.2, 0.040], round: 0.012, location: [0.100, 1.480, 0]}
+    - {type: cone, name: inside, radius: 0.182, radius2: 0.150, height: 0.24, location: [0.000, 0.905, 0], scale: [0.79, 1, 1]}
+    - type: mirror
+      axis: z
+      children:
+        - {type: round-cone, name: inside of the sleeve, from: [-0.022, 1.262, 0.270], to: [-0.022, 1.130, 0.379], radius: 0.0555, radius2: 0.0600}
+        - {type: box, name: end of the sleeve, size: [0.3, 0.12, 0.3], location: [-0.022, 1.150, 0.362], rotation: [0.687, 0, 0]}
