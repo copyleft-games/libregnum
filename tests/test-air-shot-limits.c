@@ -566,6 +566,37 @@ test_weapon_files (void)
 	}
 }
 
+/* One without a blast, as a toy or an air gun has it, is quiet and still made of
+ * numbers. */
+static void
+test_no_blast (void)
+{
+	static const gdouble spikes[] = { 0.0, 4300.0 };
+	guint                i;
+	guint                k;
+
+	for (i = 0; i < G_N_ELEMENTS (spikes); i++)
+	{
+		g_autoptr(LrgShotProfile) gun = lrg_shot_profile_new ();
+		gfloat                    gains[LRG_AIR_PULSE_ANGLES * LRG_AIR_N_BANDS];
+		guint                     angle;
+
+		lrg_shot_profile_set (gun, "blast", 0.0);
+		lrg_shot_profile_set (gun, "spike", spikes[i]);
+		for (angle = 0; angle < 3; angle++)
+		{
+			guint              n;
+			g_autofree gfloat *p = lrg_shot_profile_make_muzzle (gun, 0.5 * G_PI * angle, 1, &n);
+
+			for (k = 0; k < n; k++)
+				g_assert_true (isfinite (p[k]));
+		}
+		lrg_shot_profile_get_directivity (gun, gains);
+		for (k = 0; k < G_N_ELEMENTS (gains); k++)
+			g_assert_true (isfinite (gains[k]));
+	}
+}
+
 #define GUN \
 	"  - name: Gun\n" \
 	"    transform: {location: [0, 1.5, 0]}\n" \
@@ -1298,6 +1329,7 @@ static const Case cases[] = {
 	{ "/air/limits/microphone/threads", test_microphone_threads },
 	{ "/air/limits/shell/crack", test_shell_crack },
 	{ "/air/limits/weapon/files", test_weapon_files },
+	{ "/air/limits/weapon/no-blast", test_no_blast },
 	{ "/air/limits/gun/through", test_gun_through },
 	{ "/air/limits/gun/spent", test_gun_spent },
 	{ "/air/limits/gun/next-level", test_gun_next_level },

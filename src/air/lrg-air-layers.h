@@ -107,6 +107,9 @@ void lrg_air_layers_take_from_gas (LrgAirLayers *self);
  * given to the layers it goes through, heavy air sinks past light air, and
  * everything mixes slowly.
  *
+ * It is for steps of a second or less.  In longer ones, which end at
+ * %LRG_AIR_GAS_LONGEST_STEP, a room that the wind blows through goes wrong.
+ *
  * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL

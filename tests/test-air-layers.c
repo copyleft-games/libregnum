@@ -1183,6 +1183,128 @@ test_conservation (void)
 	clear_house (&h);
 }
 
+static gdouble storm;
+
+static gdouble
+storm_wind (const gfloat *point,
+            const gfloat *normal,
+            gpointer      user_data)
+{
+	return normal[0] < 0.0f ? storm : -0.6 * storm;
+}
+
+/* A hall of 12 x 6 x 20 m with a gate of 4 x 4 m at each end: what comes in from
+ * outside is as much as the gas says, for the outside does not run out.  With layers
+ * the pressure is that without them, whatever the step is, and mass and energy
+ * stay. */
+static void
+test_from_outside (void)
+{
+	const gfloat              min[3] = { -3.0f, -1.0f, -2.0f };
+	const gfloat              size[3] = { 26.0f, 10.0f, 16.0f };
+	const gfloat              middle[3] = { 10.0f, 3.0f, 6.0f };
+	static const gdouble      winds[] = { 0.0, 60.0, 250.0 };       /* 0: half empty instead */
+	static const gdouble      steps[] = { 1.0 / 60.0, 0.1 };
+	g_autoptr(LrgAirGrid)     grid = lrg_air_grid_new (min, size, 0.25f);
+	g_autoptr(LrgAirMaterial) concrete = lrg_air_material_new_preset ("concrete");
+	g_autoptr(LrgAirSnapshot) snap = NULL;
+	guint                     room;
+	guint                     i;
+	guint                     k;
+
+	material = lrg_air_grid_add_material (grid, concrete);
+	box (grid, -0.5f, -0.5f, -0.5f, 20.5f, 0.0f, 12.5f);
+	box (grid, -0.5f, 6.0f, -0.5f, 20.5f, 6.5f, 12.5f);
+	box (grid, -0.5f, 0.0f, -0.5f, 20.5f, 6.0f, 0.0f);
+	box (grid, -0.5f, 0.0f, 12.0f, 20.5f, 6.0f, 12.5f);
+	for (i = 0; i < 2; i++)
+	{
+		const gfloat x = i == 0 ? -0.5f : 20.0f;
+
+		box (grid, x, 0.0f, 0.0f, x + 0.5f, 6.0f, 4.0f);
+		box (grid, x, 0.0f, 8.0f, x + 0.5f, 6.0f, 12.0f);
+		box (grid, x, 4.0f, 4.0f, x + 0.5f, 6.0f, 8.0f);
+	}
+	while (lrg_air_grid_update (grid))
+		;
+	snap = lrg_air_grid_ref_snapshot (grid);
+	room = lrg_air_snapshot_get_room_at (snap, middle);
+	g_assert_false (lrg_air_snapshot_find_room (snap, room)->outside);
+
+	for (i = 0; i < G_N_ELEMENTS (winds); i++)
+		for (k = 0; k < G_N_ELEMENTS (steps); k++)
+		{
+			g_autoptr(LrgAirGas)    plain = lrg_air_gas_new (snap);
+			g_autoptr(LrgAirGas)    gas = lrg_air_gas_new (snap);
+			g_autoptr(LrgAirLayers) layers = NULL;
+			LrgAirSample            a;
+			LrgAirSample            b;
+			gdouble                 before[LRG_AIR_N_SPECIES];
+			gdouble                 after[LRG_AIR_N_SPECIES];
+			gdouble                 energy;
+			gdouble                 now;
+			gdouble                 t;
+			gdouble                 apart = 0.0;
+			guint                   s;
+
+			storm = winds[i];
+			g_object_set (plain, "wall-heat", FALSE, NULL);
+			g_object_set (gas, "wall-heat", FALSE, NULL);
+			lrg_air_gas_set_wind_func (plain, storm_wind, NULL, NULL);
+			lrg_air_gas_set_wind_func (gas, storm_wind, NULL, NULL);
+			if (storm <= 0.0)
+			{
+				lrg_air_sample_init_standard (&a, 50000.0, 293.15, 0.0);
+				lrg_air_gas_fill (plain, room, &a);
+				lrg_air_gas_fill (gas, room, &a);
+			}
+			layers = lrg_air_layers_new (gas);
+			lrg_air_layers_set_snapshot (layers, snap);
+			lrg_air_layers_get_total (layers, before, &energy);
+			for (t = 0.0; t < 5.0; t += steps[k])
+			{
+				lrg_air_gas_step (plain, steps[k]);
+				lrg_air_gas_step (gas, steps[k]);
+				lrg_air_layers_step (layers, steps[k]);
+				lrg_air_gas_get_room (plain, room, &a);
+				lrg_air_gas_get_room (gas, room, &b);
+				apart = MAX (apart, fabs (a.pressure - b.pressure));
+			}
+			lrg_air_layers_get_total (layers, after, &now);
+			g_test_message ("%s %.0f Pa, steps of %.4f s: %.1f Pa apart at most, %.1f at the end", storm > 0.0 ? "wind" : "half empty,", storm,
+			                steps[k], apart, fabs (a.pressure - b.pressure));
+			g_assert_cmpfloat (fabs (a.pressure - b.pressure), <, 15.0);
+			/* an implosion takes a fifth of a second; it was one and a half */
+			g_assert_cmpfloat (apart, <, storm > 0.0 ? 30.0 : 5000.0);
+			for (s = 0; s < LRG_AIR_N_SPECIES; s++)
+				g_assert_cmpfloat (fabs (after[s] - before[s]), <=, 1e-9 * MAX (before[s], 1.0));
+			g_assert_cmpfloat (fabs (now / energy - 1.0), <, 1e-9);
+		}
+}
+
+/* A step that the gas takes in many parts moves what all of them moved, not the
+ * last part times all of the time. */
+static void
+test_long_steps (void)
+{
+	House        h;
+	LrgAirSample air;
+	guint        i;
+
+	make_house (&h, TRUE);
+	start_air (&h);
+	lrg_air_layers_heat (h.layers, h.room[0], 1.0, 2e8);
+	for (i = 0; i < 100; i++)
+		step_house (&h, i < 50 ? 1.0 : 30.0);
+	for (i = 0; i < 3; i++)
+	{
+		lrg_air_gas_get_room (h.gas, i == 2 ? h.cellar : h.room[i], &air);
+		g_test_message ("room %u: %.0f Pa, %.1f K", i, air.pressure, (gdouble) air.temperature);
+		g_assert_cmpfloat (fabs (air.pressure - 101325.0), <, 2000.0);
+	}
+	clear_house (&h);
+}
+
 /* Numbers that are none, heights that are nowhere, rooms that do not exist, a
  * place without a grid at all, and steps of every length. */
 static void
@@ -1217,6 +1339,19 @@ test_numbers (void)
 		lrg_air_layers_stir (empty, 0, 1.0);
 		lrg_air_layers_get_total (empty, mass, &energy);
 		g_assert_cmpfloat (energy, ==, 0.0);
+	}
+
+	/* one that a script made by its type has a gas of its own */
+	{
+		g_autoptr(LrgAirLayers) bare = g_object_new (LRG_TYPE_AIR_LAYERS, NULL);
+		g_autoptr(LrgAirLayers) given = g_object_new (LRG_TYPE_AIR_LAYERS, "gas", alone, NULL);
+		g_autoptr(LrgAirGas)    has = NULL;
+
+		g_assert_nonnull (lrg_air_layers_get_gas (bare));
+		lrg_air_layers_set_snapshot (bare, NULL);
+		lrg_air_layers_step (bare, 1.0 / 60.0);
+		g_object_get (given, "gas", &has, NULL);
+		g_assert_true (has == alone);
 	}
 
 	make_house (&h, TRUE);
@@ -1641,6 +1776,8 @@ main (int   argc,
 	g_test_add_func ("/air-layers/coarse-cells", test_coarse_cells);
 	g_test_add_func ("/air-layers/duct", test_duct);
 	g_test_add_func ("/air-layers/conservation", test_conservation);
+	g_test_add_func ("/air-layers/from-outside", test_from_outside);
+	g_test_add_func ("/air-layers/long-steps", test_long_steps);
 	g_test_add_func ("/air-layers/numbers", test_numbers);
 	g_test_add_func ("/air-layers/breathing", test_breathing);
 	g_test_add_func ("/air-layers/level", test_level);

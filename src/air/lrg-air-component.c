@@ -26,6 +26,7 @@
 #include "lrg-air-component-private.h"
 #include "lrg-air-devices-private.h"
 #include "lrg-air-flow-component-private.h"
+#include "lrg-air-gas-private.h"
 #include "lrg-air-layers-private.h"
 #include "lrg-air-names-private.h"
 #include "lrg-air-pane-component-private.h"
@@ -82,6 +83,7 @@ struct _LrgAirComponent
 	LrgSaveContext       *loaded;          /* to be read when all else is */
 	gchar                *loaded_id;       /* its section there */
 	GArray               *kept;            /* the air of the rooms, for another quality */
+	gchar                *kept_walls;      /* and how warm their walls are */
 
 	LrgWorld3D           *world;           /* while it is in it */
 	LrgAirSoundComponent *sound;           /* ref; */
@@ -316,7 +318,10 @@ give_back (LrgAirComponent *self)
 		return;
 	_lrg_air_flow_write_rooms (lrg_air_flow_component_get_flow (self->flow), (const gfloat *) (gpointer) self->kept->data,
 	                           self->kept->len / AIR_ROOM_FLOATS);
+	_lrg_air_flow_write_walls (lrg_air_flow_component_get_flow (self->flow), (const gfloat *) (gpointer) self->kept->data,
+	                           self->kept->len / AIR_ROOM_FLOATS, self->kept_walls);
 	g_clear_pointer (&self->kept, g_array_unref);
+	g_clear_pointer (&self->kept_walls, g_free);
 }
 
 gboolean
@@ -498,6 +503,7 @@ lrg_air_component_world_exited (LrgComponent *component,
 
 	drop (self);
 	g_clear_pointer (&self->kept, g_array_unref);
+	g_clear_pointer (&self->kept_walls, g_free);
 	self->told = FALSE;
 	self->world = NULL;
 	if (lrg_air_component_find (world) == self)
@@ -660,12 +666,54 @@ _lrg_air_flow_write_rooms (LrgAirFlow   *flow,
 			air.content[k] = v[5u + k] > 0.0f ? MIN (v[5u + k], 1e5f) : 0.0f;
 			air.density += air.content[k];
 		}
-		(void) lrg_air_gas_fill (lrg_air_flow_get_gas (flow), room, &air);
+		_lrg_air_gas_put_air (lrg_air_flow_get_gas (flow), room, &air);
 	}
 	/* the layers would write what they had back over it */
 	if (lrg_air_flow_get_layers (flow) != NULL)
 		lrg_air_layers_take_from_gas (lrg_air_flow_get_layers (flow));
 	lrg_air_flow_step (flow, 0.0);
+}
+
+/* The numbers that rooms have now, 0 for one that is no room any more. */
+static guint *
+find_rooms (LrgAirFlow   *flow,
+            const gfloat *numbers,
+            guint         n_rooms)
+{
+	g_autoptr(LrgAirSnapshot) snap = lrg_air_grid_ref_snapshot (lrg_air_flow_get_grid (flow));
+	guint                    *out = g_new0 (guint, n_rooms + 1u);
+	guint                     i;
+
+	for (i = 0; i < n_rooms; i++)
+		out[i] = lrg_air_snapshot_get_room_at (snap, numbers + i * AIR_ROOM_FLOATS);
+	return out;
+}
+
+gchar *
+_lrg_air_flow_read_walls (LrgAirFlow   *flow,
+                          const gfloat *numbers,
+                          guint         n_rooms)
+{
+	g_autofree guint *rooms = NULL;
+
+	if (flow == NULL || lrg_air_flow_get_grid (flow) == NULL)
+		return g_strdup ("");
+	rooms = find_rooms (flow, numbers, n_rooms);
+	return _lrg_air_gas_walls_to_text (lrg_air_flow_get_gas (flow), rooms, n_rooms);
+}
+
+void
+_lrg_air_flow_write_walls (LrgAirFlow   *flow,
+                           const gfloat *numbers,
+                           guint         n_rooms,
+                           const gchar  *text)
+{
+	g_autofree guint *rooms = NULL;
+
+	if (flow == NULL || lrg_air_flow_get_grid (flow) == NULL || text == NULL)
+		return;
+	rooms = find_rooms (flow, numbers, n_rooms);
+	_lrg_air_gas_walls_from_text (lrg_air_flow_get_gas (flow), rooms, n_rooms, text);
 }
 
 /* The key of something of a thing of the level.  When it is read there may be no
@@ -940,6 +988,7 @@ lrg_air_component_save (LrgSaveable     *saveable,
 	g_autoptr(GPtrArray) hulls = NULL;
 	g_autoptr(AirNames)  names = NULL;
 	g_autoptr(GArray)    rooms = NULL;
+	g_autofree gchar    *walls = NULL;
 	LrgAirFlow          *flow = self->flow != NULL ? lrg_air_flow_component_get_flow (self->flow) : NULL;
 	guint                i;
 
@@ -956,6 +1005,10 @@ lrg_air_component_save (LrgSaveable     *saveable,
 		write_floats (context, key, &g_array_index (rooms, gfloat, i * AIR_ROOM_FLOATS), AIR_ROOM_FLOATS);
 	}
 	lrg_save_context_write_uint (context, "rooms", rooms->len / AIR_ROOM_FLOATS);
+	walls = self->kept != NULL ? g_strdup (self->kept_walls)
+	                           : _lrg_air_flow_read_walls (flow, (const gfloat *) (gpointer) rooms->data, rooms->len / AIR_ROOM_FLOATS);
+	if (walls != NULL && *walls != '\0')
+		lrg_save_context_write_string (context, "walls", walls);
 	save_layers (context, flow, rooms);
 	panes = lrg_world3d_get_components_of_type (self->world, LRG_TYPE_AIR_PANE_COMPONENT);
 	for (i = 0; i < panes->len; i++)
@@ -1036,13 +1089,22 @@ load_now (LrgAirComponent *self,
 			g_autofree gchar *key = g_strdup_printf ("room-%u", i);
 			gfloat            v[AIR_ROOM_FLOATS];
 
-			if (read_floats (context, key, v, G_N_ELEMENTS (v)))
-				g_array_append_vals (rooms, v, G_N_ELEMENTS (v));
+			/* the walls count them: a damaged one stays in its place as one of
+			 * no pressure, which is not taken */
+			if (!read_floats (context, key, v, G_N_ELEMENTS (v)))
+			{
+				memset (v, 0, sizeof v);
+				v[3] = -1.0f;
+			}
+			g_array_append_vals (rooms, v, G_N_ELEMENTS (v));
 		}
 		_lrg_air_flow_write_rooms (flow, (const gfloat *) (gpointer) rooms->data, rooms->len / AIR_ROOM_FLOATS);
+		_lrg_air_flow_write_walls (flow, (const gfloat *) (gpointer) rooms->data, rooms->len / AIR_ROOM_FLOATS,
+		                           lrg_save_context_read_string (context, "walls", NULL));
 		load_layers (context, flow, n);
 	}
 	g_clear_pointer (&self->kept, g_array_unref);
+	g_clear_pointer (&self->kept_walls, g_free);
 	load_things (self, context, flow, names);
 	text = lrg_save_context_read_string (context, "bond", NULL);
 	if (text != NULL && lrg_bond_component_find (self->world) != NULL)
@@ -1147,6 +1209,7 @@ lrg_air_component_finalize (GObject *object)
 	g_clear_object (&self->loaded);
 	g_free (self->loaded_id);
 	g_clear_pointer (&self->kept, g_array_unref);
+	g_clear_pointer (&self->kept_walls, g_free);
 	g_free (self->microphone);
 	g_free (self->responses);
 	g_free (self->save_id);
@@ -1203,7 +1266,13 @@ lrg_air_component_set_property (GObject      *object,
 		/* what is in the rooms is the game's, whatever a player chooses; and what is
 		 * still kept from the last change has not been in this air yet */
 		if (self->kept == NULL && self->flow != NULL && self->own_flow && lrg_air_flow_component_get_flow (self->flow) != NULL)
-			self->kept = _lrg_air_flow_read_rooms (lrg_air_flow_component_get_flow (self->flow));
+		{
+			LrgAirFlow *flow = lrg_air_flow_component_get_flow (self->flow);
+
+			self->kept = _lrg_air_flow_read_rooms (flow);
+			self->kept_walls = _lrg_air_flow_read_walls (flow, (const gfloat *) (gpointer) self->kept->data,
+			                                             self->kept->len / AIR_ROOM_FLOATS);
+		}
 		self->quality = (LrgAirQuality) g_value_get_enum (value);
 		drop (self);
 		break;

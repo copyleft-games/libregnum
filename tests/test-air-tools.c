@@ -974,6 +974,199 @@ test_saved_layers (void)
 	g_assert_cmpfloat (was[0].content[LRG_AIR_PROPANE], >, 1.5f * was[1].content[LRG_AIR_PROPANE]);
 }
 
+static gchar *
+save_of (LrgWorld3D *world)
+{
+	g_autoptr(LrgSaveContext) context = lrg_save_context_new_for_save ();
+	g_autoptr(GError)         error = NULL;
+	gchar                    *text;
+
+	g_assert_true (lrg_saveable_save (LRG_SAVEABLE (lrg_air_component_find (world)), context, &error));
+	g_assert_no_error (error);
+	text = lrg_save_context_to_string (context, &error);
+	g_assert_no_error (error);
+	return text;
+}
+
+static void
+load_into (LrgWorld3D  *world,
+           const gchar *text)
+{
+	g_autoptr(GError)         error = NULL;
+	g_autoptr(LrgSaveContext) context = lrg_save_context_new_for_load (text, &error);
+
+	g_assert_no_error (error);
+	g_assert_true (lrg_saveable_load (LRG_SAVEABLE (lrg_air_component_find (world)), context, &error));
+	g_assert_no_error (error);
+}
+
+/* The level, with a pane that no heat breaks. */
+static LrgWorld3D *
+make_oven (void)
+{
+	LrgWorld3D *world = make_level ("quality: low, smoke: false, seed: 5", NULL);
+
+	g_object_set (part (world, "Pane", LRG_TYPE_AIR_PANE_COMPONENT), "strength", 1e4, NULL);
+	return world;
+}
+
+/* How warm every wall is, as a saved game has it. */
+static gchar *
+walls_of (LrgWorld3D *world)
+{
+	g_autofree gchar         *text = save_of (world);
+	g_autoptr(LrgSaveContext) context = lrg_save_context_new_for_load (text, NULL);
+
+	return g_strdup (lrg_save_context_read_string (context, "walls", ""));
+}
+
+static gdouble
+kelvin_in (LrgWorld3D *world)
+{
+	const gfloat at[3] = { 1.0f, 1.2f, 1.0f };
+	LrgAirSample air;
+
+	g_assert_true (lrg_air_flow_sample (flow_of (world), at, &air));
+	return air.temperature;
+}
+
+/* After a fire the air is hot and the concrete is not, and that is what cools it: so it
+ * does in a saved game and with another quality. */
+static void
+test_saved_walls (void)
+{
+	g_autoptr(LrgWorld3D)   world = make_oven ();
+	g_autoptr(LrgWorld3D)   again = NULL;
+	g_autoptr(LrgWorld3D)   other = NULL;
+	g_autofree gchar       *text = NULL;
+	g_autofree gchar       *warm = NULL;
+	g_autofree gchar       *same = NULL;
+	const gfloat            at[3] = { 1.0f, 1.2f, 1.0f };
+	LrgAirSample            sample;
+	gdouble                 hot;
+	gdouble                 later;
+	guint                   i;
+
+	(void) flow_of (world);
+	run (world, 2);
+	g_assert_true (lrg_air_flow_sample (flow_of (world), at, &sample));
+	/* 200 kW for ten seconds */
+	for (i = 0; i < 600; i++)
+	{
+		(void) lrg_air_gas_heat (lrg_air_flow_get_gas (flow_of (world)), sample.room, 2e5 / 60.0);
+		run (world, 1);
+	}
+	hot = kelvin_in (world);
+	text = save_of (world);
+	again = make_oven ();
+	load_into (again, text);
+	g_assert_cmpfloat (fabs (kelvin_in (again) - hot), <, 1.0);
+	warm = walls_of (world);
+	same = walls_of (again);
+	g_assert_cmpstr (warm, !=, "");
+	g_assert_cmpstr (warm, ==, same);
+	/* another quality makes other air, with the same walls */
+	other = make_oven ();
+	load_into (other, text);
+	g_object_set (lrg_air_component_find (other), "quality", LRG_AIR_QUALITY_MEDIUM, NULL);
+	/* not some steps later than the others */
+	g_assert_true (lrg_air_component_prepare (lrg_air_component_find (other)));
+	run (world, 1200);
+	run (again, 1200);
+	run (other, 1200);
+	later = kelvin_in (world);
+	g_test_message ("%.1f K, 20 s later %.1f K; loaded %.1f K, with another quality %.1f K", hot, later, kelvin_in (again), kelvin_in (other));
+	g_assert_cmpfloat (hot - later, >, 10.0);
+	g_assert_cmpfloat (fabs (kelvin_in (again) - later), <, 0.1);
+	g_assert_cmpfloat (fabs (kelvin_in (other) - later), <, 0.15 * (hot - later));
+
+	/* walls that somebody damaged stay as the level has them */
+	{
+		g_auto(GStrv)         parts = g_strsplit (text, "walls: '0 0 ", 2);
+		g_autofree gchar     *damaged = NULL;
+		g_autofree gchar     *has = NULL;
+		g_autoptr(LrgWorld3D) cold = make_oven ();
+
+		g_assert_cmpuint (g_strv_length (parts), ==, 2);
+		damaged = g_strconcat (parts[0], "walls: '0 nan ", parts[1], NULL);
+		load_into (cold, damaged);
+		g_assert_cmpfloat (fabs (kelvin_in (cold) - hot), <, 1.0);
+		has = walls_of (cold);
+		g_assert_cmpstr (has, !=, warm);
+		g_assert_null (strstr (has, "nan"));
+	}
+}
+
+/* A charge that was put out stays out in the saved game, and one that burns goes on:
+ * also in a level that has not taken a step. */
+static void
+test_saved_charges (void)
+{
+	const gchar           *nodes =
+		"  - name: Out\n    transform: {location: [30, 0, 30]}\n    components:\n      - {type: air-charge3d, props: {mass: 0.001, walls: 0, fuse: 0.5}}\n"
+		"  - name: Burning\n    transform: {location: [40, 0, 30]}\n    components:\n      - {type: air-charge3d, props: {mass: 0.001, walls: 0, fuse: 1}}\n";
+	g_autoptr(LrgWorld3D)  world = make_level ("quality: low, smoke: false", nodes);
+	g_autofree gchar      *text = NULL;
+	guint                  i;
+
+	(void) flow_of (world);
+	run (world, 10);
+	g_object_set (part (world, "Out", LRG_TYPE_AIR_CHARGE_COMPONENT), "lit", FALSE, NULL);
+	run (world, 5);
+	text = save_of (world);
+	for (i = 0; i < 3; i++)
+	{
+		g_autoptr(LrgWorld3D) again = make_level ("quality: low, smoke: false", nodes);
+		gboolean              lit;
+
+		if (i == 1)
+			run (again, 1);
+		load_into (again, text);
+		/* and saved again before it goes on */
+		if (i == 2)
+		{
+			g_autofree gchar *twice = save_of (again);
+
+			g_clear_object (&again);
+			again = make_level ("quality: low, smoke: false", nodes);
+			load_into (again, twice);
+		}
+		run (again, 30);
+		g_assert_true (lrg_entity3d_get_visible (lrg_world3d_find_by_name (again, "Burning")));
+		run (again, 60);
+		g_assert_false (lrg_entity3d_get_visible (lrg_world3d_find_by_name (again, "Burning")));
+		g_assert_true (lrg_entity3d_get_visible (lrg_world3d_find_by_name (again, "Out")));
+		g_object_get (part (again, "Out", LRG_TYPE_AIR_CHARGE_COMPONENT), "lit", &lit, NULL);
+		g_assert_false (lit);
+		/* it can still be lit */
+		g_object_set (part (again, "Out", LRG_TYPE_AIR_CHARGE_COMPONENT), "lit", TRUE, NULL);
+		run (again, 40);
+		g_assert_false (lrg_entity3d_get_visible (lrg_world3d_find_by_name (again, "Out")));
+	}
+}
+
+/* A level says "lit" and "fuse" in any order. */
+static void
+test_lit_first (void)
+{
+	g_autoptr(LrgWorld3D)  world = make_level ("quality: low, smoke: false",
+		"  - name: First\n    transform: {location: [30, 0, 30]}\n    components:\n      - {type: air-charge3d, props: {lit: true, fuse: 0.5, mass: 0.001, walls: 0}}\n"
+		"  - name: Last\n    transform: {location: [40, 0, 30]}\n    components:\n      - {type: air-charge3d, props: {fuse: 0.5, lit: true, mass: 0.001, walls: 0}}\n"
+		"  - name: Called\n    transform: {location: [50, 0, 30]}\n    components:\n      - {type: air-charge3d, props: {mass: 0.001, walls: 0}}\n");
+	LrgAirChargeComponent *called = part (world, "Called", LRG_TYPE_AIR_CHARGE_COMPONENT);
+
+	/* what a game says itself is not the fuse of the level */
+	g_assert_true (lrg_air_charge_component_detonate (called, 0.1));
+	g_object_set (called, "fuse", 5.0, NULL);
+	run (world, 20);
+	g_assert_true (lrg_entity3d_get_visible (lrg_world3d_find_by_name (world, "First")));
+	g_assert_true (lrg_entity3d_get_visible (lrg_world3d_find_by_name (world, "Last")));
+	g_assert_false (lrg_entity3d_get_visible (lrg_world3d_find_by_name (world, "Called")));
+	run (world, 20);
+	g_assert_false (lrg_entity3d_get_visible (lrg_world3d_find_by_name (world, "First")));
+	g_assert_false (lrg_entity3d_get_visible (lrg_world3d_find_by_name (world, "Last")));
+}
+
 /* A file that somebody changed is no reason to stop, and another quality has
  * other cells for the same smoke. */
 static void
@@ -1781,6 +1974,9 @@ main (int   argc,
 	g_test_add_func ("/air-tools/properties", test_properties);
 	g_test_add_func ("/air-tools/saved", test_saved);
 	g_test_add_func ("/air-tools/saved-layers", test_saved_layers);
+	g_test_add_func ("/air-tools/saved-walls", test_saved_walls);
+	g_test_add_func ("/air-tools/saved-charges", test_saved_charges);
+	g_test_add_func ("/air-tools/lit-first", test_lit_first);
 	g_test_add_func ("/air-tools/saved-otherwise", test_saved_otherwise);
 	g_test_add_func ("/air-tools/two-worlds", test_two_worlds);
 	g_test_add_func ("/air-tools/jitter", test_jitter);
