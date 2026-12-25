@@ -1,0 +1,23 @@
+type: material
+title: Sea ice, of one winter
+class: ice
+about: Salty water stays liquid between its crystals, so it is weaker than ice of a lake, and weaker the warmer it is. Strengths are along the sheet; 5 g/kg of salt.
+density: 910 kg/m3
+stiffness: { temperature: { -20 C: 8.5 GPa, -10 C: 8.0 GPa, -5 C: 7.2 GPa, -2 C: 4.6 GPa } }
+tensile-strength: { temperature: { -20 C: 0.6 MPa, -10 C: 0.47 MPa, -5 C: 0.32 MPa, -2 C: 0.15 MPa } }
+compressive-strength: { temperature: { -16 C: 4.2 MPa, -5 C: 2.1 MPa } }
+bending-strength: { temperature: { -20 C: 0.86 MPa, -10 C: 0.67 MPa, -5 C: 0.46 MPa, -2 C: 0.22 MPa } }
+friction: 0.07
+softening-point: -1.8 C
+melting-point: -1.8 C
+resistivity: 50 ohm m
+color: "#c9dde4"
+sources:
+  Schwarz and Weeks 1977, Engineering properties of sea ice: density
+  Schwarz and Weeks 1977, cores along the sheet, 2.1 to 4.2 MPa (Butkovich); 7.6 to 12 across it: compressive-strength
+  Schwarz and Weeks 1977, sliding, 0.04 to 0.11: friction
+  arXiv 1203.2981, equations 3 and 4 (Timco and O'Brien 1994, Frankenstein and Gardner 1967) with 5 g/kg of salt: bending-strength
+  arXiv 1203.2981, equations 4 and 5 (after Timco and Weeks 2010) with 5 g/kg of salt: stiffness
+  "guess: seven tenths of the bending strength": tensile-strength
+  "guess: sea water freezes there": softening-point, melting-point
+  guess: resistivity, color

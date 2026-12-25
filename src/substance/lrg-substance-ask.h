@@ -4,7 +4,8 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * How the parts of the Materials epic ask for a number of a material.
+ * #LrgSubstanceAskFunc, how modules ask for a number of a material without knowing
+ * who answers, now lives with #LrgSubstance.
  */
 
 #pragma once
@@ -13,29 +14,4 @@
 #error "Only <libregnum.h> can be included directly."
 #endif
 
-#include <glib-object.h>
-#include "../lrg-version.h"
-
-G_BEGIN_DECLS
-
-/**
- * LrgSubstanceAskFunc:
- * @substance: (nullable) (closure): the material, whatever that is to the one who answers
- * @property: a name of the common table: "density", "yield-strength" ...
- * @temperature: K
- * @wetness: kg of water by kg of dry material
- * @rate: of loading, 1/s; 0 for slowly
- *
- * Says a number of a material in a state, in SI units.
- *
- * Returns: the number, %NAN when it is not known
- *
- * Since: 0.36
- */
-typedef gdouble (*LrgSubstanceAskFunc) (gpointer     substance,
-                                        const gchar *property,
-                                        gdouble      temperature,
-                                        gdouble      wetness,
-                                        gdouble      rate);
-
-G_END_DECLS
+#include "lrg-substance.h"

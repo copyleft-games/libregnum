@@ -25,6 +25,7 @@
 #include <string.h>
 
 #include "lrg-impact.h"
+#include "lrg-impact-private.h"
 #include "lrg-air-synth-private.h"
 #include "lrg-contact-sounds-private.h"
 
@@ -275,6 +276,18 @@ words_of (const gchar *name)
 		}
 	}
 	return g_strsplit (out->str, " ", -1);
+}
+
+void
+_lrg_impact_material_get_numbers (LrgImpactMaterial  material,
+                                  gdouble           *out)
+{
+	const Material *m = &materials[MIN ((guint) material, G_N_ELEMENTS (materials) - 1u)];
+
+	out[0] = m->e;
+	out[1] = m->density;
+	out[2] = m->hardness;
+	out[3] = m->loss;
 }
 
 LrgImpactMaterial

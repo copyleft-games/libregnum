@@ -1,0 +1,38 @@
+type: material
+title: Birch, yellow, dry as in a room
+class: wood
+about: Clear wood without knots, with 12 % of water in it; wetness counts from there.
+density: 694 kg/m3
+stiffness: { value: 13.9 GPa, temperature: { 20 C: 1, 100 C: 0.5, 300 C: 0 }, wetness: { 0: 1, 0.16: 0.74 } }
+poisson-ratio: 0.43
+tensile-strength: { value: 114 MPa, temperature: { 20 C: 1, 100 C: 0.65, 300 C: 0 }, wetness: { 0: 1, 0.16: 0.50 } }
+compressive-strength: { value: 56.3 MPa, temperature: { 20 C: 1, 100 C: 0.25, 300 C: 0 }, wetness: { 0: 1, 0.16: 0.41 } }
+shear-strength: { value: 13.0 MPa, temperature: { 20 C: 1, 100 C: 0.4, 300 C: 0 }, wetness: { 0: 1, 0.16: 0.59 } }
+hardness: { value: 56 MPa, wetness: { 0: 1, 0.16: 0.64 } }
+grain-ratio: 0.055
+grain-stiffness-ratio: 0.05
+conductivity: { value: 0.18 W/(m K), wetness: { 0: 1, 0.16: 1.27 } }
+heat-capacity: { value: 1630 J/(kg K), wetness: { 0: 1, 0.16: 1.25, 0.94: 1.77 } }
+expansion: 4e-6 1/K
+burning-rate: 0.0058 kg/(m2 s)
+water-capacity: 0.94
+swelling: 0.11
+rot-rate: 0.2 1/year
+color: "#d6b88c"
+sources:
+  Wood Handbook FPL-GTR-190 table 5-3a, yellow birch, weighed with its 12 % of water: density
+  Wood Handbook FPL-GTR-190 table 5-3a, yellow birch at 12 % and green, heat by König, on whom EN 1995-1-2 rests, as drawn in doi.org/10.52202/080513-0572 figure 2d: stiffness
+  Wood Handbook FPL-GTR-190 table 5-3a, yellow birch, modulus of rupture at 12 % and green, heat by EN 1995-1-2 as drawn in doi.org/10.52202/080513-0572 figure 1: tensile-strength
+  Wood Handbook FPL-GTR-190 table 5-3a, yellow birch at 12 % and green, heat by EN 1995-1-2 as drawn in doi.org/10.52202/080513-0572 figure 1: compressive-strength, shear-strength
+  Wood Handbook FPL-GTR-190 table 5-3a, Janka's force over the 1 cm2 of the ball: hardness
+  Wood Handbook FPL-GTR-190 table 5-3a, pulled across by modulus of rupture: grain-ratio
+  Wood Handbook FPL-GTR-190 table 5-1, yellow birch: grain-stiffness-ratio
+  Wood Handbook FPL-GTR-190 table 5-2, yellow birch: poisson-ratio
+  Wood Handbook FPL-GTR-190 table 4-7, yellow birch, wetness by equation 4-15: conductivity
+  Wood Handbook FPL-GTR-190 equations 4-16 to 4-18, above 30 % by mixture: heat-capacity
+  Wood Handbook FPL-GTR-190 chapter 4, 3.1 to 4.5: expansion
+  Wood Handbook FPL-GTR-190 equation 4-3, all pores full, less 12 %: water-capacity
+  Wood Handbook FPL-GTR-190 table 4-3, yellow birch, 16.8 % from green to bone dry, by equation 4-7 above 12 %: swelling
+  "Blass and Sandhaas, Timber Engineering 2017, table G1-2 (EN 1995-1-2), 0.5 mm charred by the minute, by the density": burning-rate
+  "guess: not resistant (Wood Handbook table 14-1), a post in the ground some 5 years": rot-rate
+  guess: color

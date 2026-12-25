@@ -1,0 +1,33 @@
+type: material
+title: Bone, the hard shell of long bones
+class: tissue
+density: 1908 kg/m3
+porosity: 0.08
+stiffness: 18 GPa
+poisson-ratio: 0.3
+yield-strength: 112 MPa
+tensile-strength: 130 MPa
+compressive-strength: 155 MPa
+strain-at-break: 0.015
+toughness: 5 MPa m^1/2
+hardness: 0.68 GPa
+damping: 0.02
+bounce: 0.5
+friction: 0.35
+friction-wet: 0.2
+grain-ratio: 0.4
+conductivity: 0.32 W/(m K)
+heat-capacity: 1313 J/(kg K)
+expansion: 27e-6 1/K
+water-angle: 65 degrees
+rot-rate: 0.02 1/year
+color: "#e6dcc3"
+break-pattern: splinter
+sound-family: wood
+sources:
+  "IT'IS Foundation, database of tissue properties, version 5.0": density, conductivity, heat-capacity
+  engineeringtoolbox.com/young-modulus-d_417.html, compact: stiffness
+  en.wikipedia.org/wiki/Ultimate_tensile_strength, bone of limbs, 104 to 121 and 130 MPa: yield-strength, tensile-strength
+  "pmc.ncbi.nlm.nih.gov/articles/PMC3909231, table of bone, cortical, 130 to 180 MPa, 2 to 12 MPa m^1/2, 0.62 to 0.74 GPa": compressive-strength, toughness, hardness
+  "doitpoms.ac.uk, mechanical properties of bone, 0.5 to 3 %": strain-at-break
+  guess: porosity, poisson-ratio, damping, bounce, friction, friction-wet, grain-ratio, expansion, water-angle, rot-rate, color, break-pattern, sound-family

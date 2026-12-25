@@ -58,6 +58,7 @@
 #include "../core/lrg-engine.h"
 #include "../core/lrg-registry.h"
 #include "../world3d/components/lrg-terrain-component.h"
+#include "../substance/lrg-substance-private.h"
 #include "../cinematic/lrg-cutscene-component.h"
 #include "../world3d/components/lrg-water-component.h"
 #include "../voxel/lrg-voxel-components.h"
@@ -2216,6 +2217,9 @@ instantiate_level (LrgLevel              *level,
 
 	instantiate_3d_init (&ctx, world, engine);
 	ctx.base_dir = base_dir;
+	/* where materials of the level are, should anybody ask for one */
+	if (base_dir != NULL)
+		_lrg_substance_library_note_level (base_dir);
 	world_root = lrg_world3d_get_root (world);
 
 	/* what takes time, on all processors; the nodes then find it made */

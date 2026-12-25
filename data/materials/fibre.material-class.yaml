@@ -1,0 +1,44 @@
+type: material-class
+about: What is usual for a bundle of fibres, or a sheet or filling made of them.
+density: 1300 kg/m3
+stiffness: { value: 5 GPa, rule: 1.5 * tensile-strength / strain-at-break }
+poisson-ratio: 0.3
+yield-strength: = 0.6 * tensile-strength
+tensile-strength: 200 MPa
+strain-at-break: 0.1
+compressive-strength: = 0.2 * tensile-strength
+toughness: 2 MPa m^1/2
+hardness: 100 MPa
+damping: 0.1
+bounce: 0.2
+grain-ratio: 0.1
+friction: 0.35
+friction-wet: 0.4
+wear: 1e-3
+roughness-depth: 20 um
+conductivity: 0.05 W/(m K)
+heat-capacity: 1400 J/(kg K)
+expansion: 20e-6 1/K
+ignition-point: 300 C
+burning-heat: 17 MJ/kg
+burning-rate: 0.015 kg/(m2 s)
+char-share: 0.1
+ash-share: 0.02
+melts-into: none
+emissivity: 0.9
+water-capacity: 1
+water-uptake: 0.1 kg/(m2 s^1/2)
+water-angle: 70 degrees
+water-angle-spread: 50 degrees
+surface-energy-apolar: 0.04 J/m2
+swelling: 0.1
+resistivity: 1e10 ohm m
+sound-absorption: { frequency: { 125 Hz: 0.1, 500 Hz: 0.5, 2000 Hz: 0.8 } }
+sound-scattering: 0.3
+color: "#beaf96"
+dust-color: "#c8b9a0"
+flame-color: "#ffaa3c"
+smoke-color: "#6e6a64"
+break-pattern: splinter
+chunk-size: 0.1 m
+sound-family: none

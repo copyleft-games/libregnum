@@ -1,0 +1,15 @@
+type: material
+title: Laminated glass, 4 + 4 mm with 0.76 mm of PVB
+based-on: window-glass
+about: The glass cracks like any other; the foil (25 MPa, stretches 266 %) then holds the pieces and some 2 MPa over the whole thickness.
+layers: 2
+density: 2380 kg/m3
+stiffness: { value: 64 GPa, temperature: { 20 C: 1, 500 C: 0.9, 600 C: 0.05, 720 C: 0 } }
+damping: 0.05
+conductivity: 0.74 W/(m K)
+chunk-size: 0.3 m
+sources:
+  AGC, Material properties of PVB interlayers 2022, 0.76 mm of 1070 kg/m3 and 0.2 W/(m K), worked out with 8 mm of glass: density, conductivity
+  "guess: 8 of 8.76 mm are glass; the foil has only 42 MPa (Saflex Clear, 20 C, 3 s)": stiffness
+  "guess: two panes": layers
+  "guess: the foil swallows sound and holds the pieces": damping, chunk-size

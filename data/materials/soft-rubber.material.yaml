@@ -1,0 +1,38 @@
+type: material
+title: Natural rubber, soft, without filler
+class: rubber
+density: 920 kg/m3
+stiffness: 1.8 MPa
+poisson-ratio: 0.499
+tensile-strength: 20 MPa
+strain-at-break: 8
+toughness: 0.13 MPa m^1/2
+damping: 0.05
+bounce: 0.85
+friction: 1.0
+friction-at-rest: 1.16
+conductivity: 0.13 W/(m K)
+heat-capacity: 2010 J/(kg K)
+ignition-point: 297 C
+burning-heat: 30.2 MJ/kg
+char-share: 0.02
+ash-share: 0.03
+emissivity: 0.86
+color: "#c49a5a"
+sources:
+  engineeringtoolbox.com/density-solids-d_1265.html, pure gum 910 to 930: density
+  engineeringtoolbox.com/poissons-ratio-d_1224.html, 0.48 to 0.5: poisson-ratio
+  Polimeros 31(1) 2021 (scielo.br/j/po/a/XXTCtSF4r83vDHWHhqQHRMK), vulcanised, nothing filled in, 18.8 to 21.8: tensile-strength
+  Polimeros 31(1) 2021 (scielo.br/j/po/a/XXTCtSF4r83vDHWHhqQHRMK), vulcanised, nothing filled in: strain-at-break
+  engineeringtoolbox.com/friction-coefficients-d_778.html, rubber on rubber: friction-at-rest
+  engineeringtoolbox.com/thermal-conductivity-d_429.html, natural rubber: conductivity
+  engineeringtoolbox.com/specific-heat-solids-d_154.html, rubber: heat-capacity
+  Lyon and Janssens, Polymer Flammability, DOT/FAA/AR-05/14, table A-1, NR: ignition-point
+  Lyon and Janssens, Polymer Flammability, DOT/FAA/AR-05/14, table A-5, NR, as it burns in a flame: burning-heat
+  engineeringtoolbox.com/emissivity-coefficients-d_447.html, rubber, natural soft: emissivity
+  "guess: some 42 Shore A; 0.71 MPa when pulled to twice its length": stiffness
+  "guess: 10 kJ/m2 to tear it": toughness
+  "guess: a ball of it jumps well": damping, bounce
+  "guess: no soot in it": char-share
+  "guess: its zinc oxide": ash-share
+  guess: friction, color

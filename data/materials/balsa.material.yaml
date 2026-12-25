@@ -1,0 +1,36 @@
+type: material
+title: Balsa, dry as in a room
+class: wood
+about: The lightest of woods, 100 to 240 kg/m3; this is a middling one with 12 % of water in it.
+density: 180 kg/m3
+stiffness: { value: 3.4 GPa, temperature: { 20 C: 1, 100 C: 0.5, 300 C: 0 } }
+poisson-ratio: 0.23
+tensile-strength: { value: 21.6 MPa, temperature: { 20 C: 1, 100 C: 0.65, 300 C: 0 } }
+compressive-strength: { value: 14.9 MPa, temperature: { 20 C: 1, 100 C: 0.25, 300 C: 0 } }
+shear-strength: { value: 2.1 MPa, temperature: { 20 C: 1, 100 C: 0.4, 300 C: 0 } }
+toughness: 0.9 MPa m^1/2
+hardness: 4.2 MPa
+grain-stiffness-ratio: 0.015
+conductivity: 0.055 W/(m K)
+expansion: 4e-6 1/K
+burning-rate: 0.004 kg/(m2 s)
+water-capacity: 4.9
+swelling: 0.07
+rot-rate: 0.4 1/year
+color: "#e6d3b0"
+sources:
+  Wood Handbook FPL-GTR-190 chapter 2, balsa, average: density
+  Wood Handbook FPL-GTR-190 table 5-5a, balsa at 12 %, heat by König, on whom EN 1995-1-2 rests, as drawn in doi.org/10.52202/080513-0572 figure 2d: stiffness
+  Wood Handbook FPL-GTR-190 table 5-2, balsa: poisson-ratio
+  Wood Handbook FPL-GTR-190 table 5-5a, balsa at 12 %, modulus of rupture, heat by EN 1995-1-2 as drawn in doi.org/10.52202/080513-0572 figure 1: tensile-strength
+  Wood Handbook FPL-GTR-190 table 5-5a, balsa at 12 %, heat by EN 1995-1-2 as drawn in doi.org/10.52202/080513-0572 figure 1: compressive-strength, shear-strength
+  en.wikipedia.org/wiki/Ochroma, Janka's force of 98 to 743 N over the 1 cm2 of the ball: hardness
+  Wood Handbook FPL-GTR-190 table 5-1, balsa: grain-stiffness-ratio
+  engineeringtoolbox.com/thermal-conductivity-d_429.html, balsa across the grain: conductivity
+  Wood Handbook FPL-GTR-190 chapter 4, 3.1 to 4.5: expansion
+  Wood Handbook FPL-GTR-190 equation 4-3, all pores full, less 12 %: water-capacity
+  Wood Handbook FPL-GTR-190 table 4-4, balsa, 10.8 % from green to bone dry, by equation 4-7 above 12 %: swelling
+  "guess: falls with the density to the power of 1.5, as in other woods": toughness
+  "guess: chars faster than other woods, but there is little of it": burning-rate
+  "guess: not resistant (Wood Handbook table 14-1), and soft": rot-rate
+  guess: color

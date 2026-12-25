@@ -1,0 +1,32 @@
+type: material
+title: Silicone rubber
+class: rubber
+density: 1150 kg/m3
+stiffness: 2.5 MPa
+tensile-strength: 8 MPa
+strain-at-break: 4
+toughness: 0.12 MPa m^1/2
+conductivity: 0.23 W/(m K)
+heat-capacity: 1590 J/(kg K)
+expansion: 270e-6 1/K
+softening-point: 300 C
+ignition-point: 407 C
+burning-heat: 21.7 MJ/kg
+char-share: 0.4
+ash-share: 0.4
+water-angle: 107 degrees
+water-angle-spread: 39 degrees
+color: "#d8dad6"
+sources:
+  en.wikipedia.org/wiki/Silicone_rubber, 950 to more than 1200: density
+  en.wikipedia.org/wiki/Silicone_rubber, 1.4 to 11: tensile-strength
+  en.wikipedia.org/wiki/Silicone_rubber, 1 to 11: strain-at-break
+  Lyon and Janssens, Polymer Flammability, DOT/FAA/AR-05/14, table A-3, SIR: conductivity, heat-capacity
+  en.wikipedia.org/wiki/Silicone_rubber, highest temperature: softening-point
+  Lyon and Janssens, Polymer Flammability, DOT/FAA/AR-05/14, table A-1, silicone rubber: ignition-point
+  Lyon and Janssens, Polymer Flammability, DOT/FAA/AR-05/14, table A-5, SIR, as it burns in a flame: burning-heat
+  accudynetest.com/polytable_01.html, polydimethylsiloxane: water-angle, water-angle-spread
+  "guess: 50 Shore A": stiffness
+  "guess: it tears easily once cut": toughness
+  "guess: it burns to white silica": char-share, ash-share
+  guess: expansion, color

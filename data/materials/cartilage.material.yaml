@@ -1,0 +1,22 @@
+type: material
+title: Cartilage, of joints
+class: tissue
+density: 1100 kg/m3
+stiffness: 15 MPa
+poisson-ratio: 0.45
+tensile-strength: 13 MPa
+compressive-strength: 36 MPa
+strain-at-break: 0.6
+toughness: 58 kPa m^1/2
+hardness: 1 MPa
+friction: 0.01
+friction-wet: 0.003
+conductivity: 0.487 W/(m K)
+heat-capacity: 3568 J/(kg K)
+color: "#dfe3e2"
+sources:
+  "IT'IS Foundation, database of tissue properties, version 5.0": density, conductivity, heat-capacity
+  "pmc.ncbi.nlm.nih.gov/articles/PMC7449920, table of joint cartilage, pulled 5 to 25 MPa, 0.8 to 25 MPa, pressed 14 to 59 MPa": stiffness, tensile-strength, compressive-strength
+  "Mechanical testing of hydrogels in cartilage tissue engineering, PMC3752504, 1.83 MPa mm^1/2": toughness
+  "en.wikipedia.org/wiki/Friction, in its own fluid": friction, friction-wet
+  guess: poisson-ratio, strain-at-break, hardness, color

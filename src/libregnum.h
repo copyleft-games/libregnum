@@ -633,6 +633,10 @@
 #include "animation/lrg-motion.h"
 #include "person/lrg-person.h"
 #include "person/lrg-person-component.h"
+#include "substance/lrg-substance-property.h"
+#include "substance/lrg-substance.h"
+#include "substance/lrg-substance-pair.h"
+#include "substance/lrg-substance-library.h"
 #include "air/lrg-air-material.h"
 #include "air/lrg-air-surface-component.h"
 #include "air/lrg-air-grid.h"
@@ -693,6 +697,7 @@
 #include "depth/lrg-hull-component.h"
 #include "depth/lrg-hull-mount-component.h"
 #include "depth/lrg-ship-component.h"
+#include "substance/lrg-substance-bridge.h"
 
 /* Substance: what things are made of, and what time and heat make of them */
 #include "substance/lrg-substance-ask.h"
@@ -864,6 +869,7 @@
 #include "editor/ui/lrg-editor-destruction-panel.h"
 #include "editor/ui/lrg-editor-render-panel.h"
 #include "editor/ui/lrg-editor-air-panel.h"
+#include "editor/ui/lrg-editor-materials-panel.h"
 #include "editor/ui/data/lrg-editor-pixel-editor.h"
 #include "editor/ui/lrg-editor-mixer-panel.h"
 #include "editor/ui/lrg-editor-debug-panel.h"
