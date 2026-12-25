@@ -75,9 +75,9 @@ main (void)
 :END:
 | Call | |
 |------+-|
-| =lrg_air_layers_new()= | for an =LrgAirGas=; every room begins with the mixture that the gas has for it |
+| =lrg_air_layers_new()= | for an =LrgAirGas= (the property =gas=, for scripts); every room begins with the mixture that the gas has for it |
 | =lrg_air_layers_set_snapshot()= | after =lrg_air_gas_set_snapshot()=: doors that open, walls that break |
-| =lrg_air_layers_step()= | after =lrg_air_gas_step()=, with the same step |
+| =lrg_air_layers_step()= | after =lrg_air_gas_step()=, with the same step, of a second or less |
 | =lrg_air_layers_get_n_layers()=, =lrg_air_layers_get_layer()= | a room layer by layer, with its heights and the volume the room has there |
 | =lrg_air_layers_get_at()=, =lrg_air_layers_sample()= | the air at a height, between the middles of the layers above and below it |
 | =lrg_air_layers_release()= | something at a height: a bottle on the floor, a flare at the ceiling. It rises or sinks from there to where it belongs; a negative mass takes it away again |
@@ -234,6 +234,7 @@ The room fires are those of table A-1 of NBSIR 82-2520: a gas burner in the midd
 - The exchange through an opening is that of a steady flow: a doorway that is opened does not swing.
 - A flame runs through the layers that can burn, but what it does to the pressure is only its heat; detonations are not this.
 - A saved game keeps the layers of each room, a host sends only what a room holds: at a guest the masses are those of the host and the shape of the profile is the one its own layers had (=lrg_air_layers_take_from_gas()=), which for a level that has just begun is an even room. When a game chooses another quality of =air3d= while it runs, rooms are even afterwards too.
+- Steps of many seconds are for calm places: in a room that the wind blows through, layers go wrong in them. A draught that changes the air of a small room more than once in a few seconds warms it by some kelvin, more with long steps: 1.5 K with 60 Pa of wind through a room of 3 x 3 x 6 m with a gate at each end at 60 steps a second, 13 K at 10.
 - The box of detailed air ([[file:smoke.org][LrgAirSmoke]]) carries heat and soot, not the other gases: it takes the air of the layers at its ring and gives its soot and heat back at the height they came out at, but propane that reaches the box is only in the layers, not in its cells.
 - Gas that pours into a room through a flat opening arrives at its neutral level in one step. With layers of 0.6 m that is near enough for a cellar, but a room cannot show a front that creeps down over it.
 

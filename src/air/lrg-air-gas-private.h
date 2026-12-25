@@ -116,7 +116,7 @@ typedef struct
 	gdouble    high;
 	gdouble    end[2];         /* of a fan or a tank: the height at each side */
 	gdouble    area;           /* m2 */
-	gdouble    net;            /* kg/s from side 0 to side 1 */
+	gdouble    net;            /* kg/s from side 0 to side 1, the mean of the last step */
 } AirGasWay;
 
 /* Fills @out (AirGasWay) with all of them; returns how many. */
@@ -143,6 +143,22 @@ G_GNUC_INTERNAL void          _lrg_air_gas_set_room_state (LrgAirGas        *sel
                                                            guint             room,
                                                            const gdouble    *mass,
                                                            gdouble           energy);
+
+/* Exchanges the air of a room and leaves its walls as warm as they are, unlike
+ * lrg_air_gas_fill(): a saved game or a host says what the air is. */
+G_GNUC_INTERNAL void          _lrg_air_gas_put_air       (LrgAirGas          *self,
+                                                          guint               room,
+                                                          const LrgAirSample *air);
+/* How warm and wet the walls are, a line for each.  @rooms: the numbers that the rooms
+ * have now; in the text they are places in this list, which has to be the same when
+ * it is read.  Walls that are not there any more, or damaged lines, are left out. */
+G_GNUC_INTERNAL gchar *       _lrg_air_gas_walls_to_text   (LrgAirGas        *self,
+                                                            const guint      *rooms,
+                                                            guint             n_rooms);
+G_GNUC_INTERNAL void          _lrg_air_gas_walls_from_text (LrgAirGas        *self,
+                                                            const guint      *rooms,
+                                                            guint             n_rooms,
+                                                            const gchar      *text);
 
 /* m3 of a room that are full of liquid; @out_whole: with its air. */
 G_GNUC_INTERNAL gdouble       _lrg_air_gas_get_liquid    (LrgAirGas        *self,
@@ -246,6 +262,9 @@ typedef gboolean (*AirLookFunc) (guint          room,
                                  gpointer       data);
 G_GNUC_INTERNAL void     _lrg_air_gas_set_look     (LrgAirGas     *self,
                                                     AirLookFunc    func,
+                                                    gpointer       data);
+/* Takes back what was set with @data, unless there is another since. */
+G_GNUC_INTERNAL void     _lrg_air_gas_drop_look    (LrgAirGas     *self,
                                                     gpointer       data);
 /* How many m3 of a room are full of liquid.  Its air is pressed together or drawn
  * apart: returns the joules that did. */

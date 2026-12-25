@@ -606,6 +606,74 @@ test_burns (gconstpointer data)
 	place_end (&p);
 }
 
+/* Two that divide the air of the same rooms: the last one says what is where, also
+ * when the one before it goes.  A tank with little in it draws from under the hot
+ * ceiling. */
+static void
+test_two_layers (void)
+{
+	const gfloat min[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat size[3] = { 5.0f, 4.0f, 5.0f };
+	const gfloat in[3] = { 2.5f, 0.75f, 2.5f };
+	const gfloat below[3] = { 2.5f, -20.0f, 2.5f };
+	const gfloat origin[3] = { 0.0f, 0.0f, 0.0f };
+	gdouble      kelvin[3];
+	guint        i;
+	guint        k;
+
+	/* at the ceiling, that with another one gone, at the floor */
+	for (i = 0; i < 3; i++)
+	{
+		const gfloat            mouth[3] = { 2.5f, i < 2 ? 3.3f : 0.6f, 2.5f };
+		g_autoptr(LrgAirLayers) older = NULL;
+		g_autoptr(LrgAirLayers) layers = NULL;
+		Place                   p;
+		LrgAirSample            air;
+		LrgBondVessel           v;
+		LrgBondWay              way;
+		guint                   room;
+		guint                   tank;
+
+		place_begin (&p, min, size, LRG_AIR_SIDE_ALL);
+		box (p.grid, 0.25f, 0.25f, 0.25f, 4.75f, 0.5f, 4.75f);
+		box (p.grid, 0.25f, 3.5f, 0.25f, 4.75f, 3.75f, 4.75f);
+		box (p.grid, 0.25f, 0.5f, 0.25f, 0.5f, 3.5f, 4.75f);
+		box (p.grid, 4.5f, 0.5f, 0.25f, 4.75f, 3.5f, 4.75f);
+		box (p.grid, 0.5f, 0.5f, 0.25f, 4.5f, 3.5f, 0.5f);
+		box (p.grid, 0.5f, 0.5f, 4.5f, 4.5f, 3.5f, 4.75f);
+		place_finish (&p);
+		room = lrg_air_snapshot_get_room_at (p.snap, in);
+		if (i == 1)
+			older = lrg_air_layers_new (p.gas);
+		layers = lrg_air_layers_new (p.gas);
+		g_clear_object (&older);
+		lrg_air_layers_set_snapshot (layers, p.snap);
+		for (k = 0; k < 600; k++)
+		{
+			lrg_air_layers_heat (layers, room, 3.2, 50e3 / 60.0);
+			place_step (&p, 1.0 / 60.0);
+			lrg_air_layers_step (layers, 1.0 / 60.0);
+		}
+		lrg_air_sample_init_standard (&air, 1000.0, 293.15, 0.0);
+		tank = lrg_bond_add_vessel (p.bond, below, 0.1, 1.0, &air);
+		lrg_bond_set_heat (p.bond, tank, 0.0, 0.0);
+		lrg_bond_way_init (&way, 0, mouth, tank, origin, 0.02f, 0.0f);
+		(void) lrg_bond_add_way (p.bond, &way, FALSE);
+		for (k = 0; k < 60; k++)
+		{
+			place_step (&p, 1.0 / 60.0);
+			lrg_air_layers_step (layers, 1.0 / 60.0);
+		}
+		g_assert_true (lrg_bond_get_vessel (p.bond, tank, &v));
+		g_assert_cmpfloat (v.air.pressure, >, 20e3);
+		kelvin[i] = v.air.temperature;
+		place_end (&p);
+	}
+	g_test_message ("from the ceiling %.1f K, with the other gone %.1f K, from the floor %.1f K", kelvin[0], kelvin[1], kelvin[2]);
+	g_assert_cmpfloat (kelvin[0], ==, kelvin[1]);
+	g_assert_cmpfloat (kelvin[0], >, kelvin[2] + 20.0);
+}
+
 int
 main (int    argc,
       char **argv)
@@ -616,6 +684,7 @@ main (int    argc,
 	g_test_add_func ("/bond/rooms/vented", test_vented);
 	g_test_add_func ("/bond/rooms/steam", test_steam);
 	g_test_add_func ("/bond/rooms/half-full", test_half_full);
+	g_test_add_func ("/bond/rooms/two-layers", test_two_layers);
 	g_test_add_func ("/bond/rooms/long", test_long);
 	g_test_add_data_func ("/bond/rooms/burns/even", NULL, test_burns);
 	g_test_add_data_func ("/bond/rooms/burns/layers", "", test_burns);
