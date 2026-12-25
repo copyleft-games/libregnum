@@ -62,6 +62,7 @@ entry_clear (gpointer data)
 	g_clear_pointer (&e->name, g_free);
 	g_clear_pointer (&e->boxes, g_free);
 	g_clear_pointer (&e->collision_boxes, g_free);
+	g_clear_pointer (&e->made_of, g_free);
 }
 
 /* entry_dup_owned:
@@ -76,6 +77,7 @@ entry_dup_owned (LrgVoxelBlockEntry *e)
 		e->boxes = g_memdup2 (e->boxes, sizeof (LrgVoxelBox) * e->n_boxes);
 	if (e->collision_boxes != NULL)
 		e->collision_boxes = g_memdup2 (e->collision_boxes, sizeof (LrgVoxelBox) * e->n_collision_boxes);
+	e->made_of = g_strdup (e->made_of);
 }
 
 /* mode_defaults:
@@ -739,6 +741,32 @@ lrg_voxel_block_registry_set_material (LrgVoxelBlockRegistry *self,
 	e->roughness = isfinite (roughness) ? CLAMP (roughness, 0.0f, 1.0f) : 0.9f;
 	e->metallic = isfinite (metallic) ? CLAMP (metallic, 0.0f, 1.0f) : 0.0f;
 	self->revision++;
+}
+
+void
+lrg_voxel_block_registry_set_made_of (LrgVoxelBlockRegistry *self,
+                                      guint16                id,
+                                      const gchar           *made_of)
+{
+	LrgVoxelBlockEntry *e;
+
+	g_return_if_fail (LRG_IS_VOXEL_BLOCK_REGISTRY (self));
+
+	e = get_entry (self, id);
+	if (e != NULL && g_set_str (&e->made_of, made_of != NULL && *made_of != '\0' ? made_of : NULL))
+		self->revision++;
+}
+
+const gchar *
+lrg_voxel_block_registry_get_made_of (LrgVoxelBlockRegistry *self,
+                                      guint16                id)
+{
+	LrgVoxelBlockEntry *e;
+
+	g_return_val_if_fail (LRG_IS_VOXEL_BLOCK_REGISTRY (self), NULL);
+
+	e = get_entry (self, id);
+	return e != NULL ? e->made_of : NULL;
 }
 
 void
@@ -1673,7 +1701,7 @@ parse_block (YamlMapping         *m,
 	static const gchar *const keys[] = {
 		"name", "color", "mode", "tile", "tiles", "emission", "light-opacity",
 		"collidable", "smooth", "roughness", "metallic", "variants", "facing", "facing-shift", "shape",
-		"fluid", "emission-state", "boxes", "collision-boxes", "fluid-passable", "connects", "reaches", NULL
+		"fluid", "emission-state", "boxes", "collision-boxes", "fluid-passable", "connects", "reaches", "made-of", NULL
 	};
 	const gchar *name;
 
@@ -1784,6 +1812,8 @@ parse_block (YamlMapping         *m,
 	    !lrg_voxel_yaml_bool (yaml_mapping_get_member (m, "smooth"), "blocks[].smooth",
 	                          &e->smooth, error))
 		return FALSE;
+	if (yaml_mapping_has_member (m, "made-of"))
+		g_set_str (&e->made_of, lrg_voxel_yaml_scalar (yaml_mapping_get_member (m, "made-of")));
 	if (yaml_mapping_has_member (m, "roughness"))
 	{
 		gdouble v;
@@ -2215,6 +2245,12 @@ lrg_voxel_block_registry_to_data (LrgVoxelBlockRegistry *self)
 		                        g_ascii_dtostr (rough, sizeof (rough), (gdouble) e->roughness));
 		g_string_append_printf (out, "    metallic: %s\n",
 		                        g_ascii_dtostr (metal, sizeof (metal), (gdouble) e->metallic));
+		if (e->made_of != NULL)
+		{
+			g_autofree gchar *made = g_strescape (e->made_of, NULL);
+
+			g_string_append_printf (out, "    made-of: \"%s\"\n", made);
+		}
 		if (e->facing)
 			g_string_append_printf (out, "    facing: horizontal\n    facing-shift: %u\n",
 			                        (guint) e->facing_shift);
@@ -2339,6 +2375,23 @@ lrg_voxel_block_registry_checksum (LrgVoxelBlockRegistry *self)
 			b[2] = 1;
 			b[3] = e->facing_shift;
 			h = lrg_voxel_fnv64 (h, b, sizeof (b));
+		}
+	}
+	/* what blocks are made of, only where it is said (0.36) */
+	for (i = 0; i < self->entries->len; i++)
+	{
+		LrgVoxelBlockEntry *e = &g_array_index (self->entries, LrgVoxelBlockEntry, i);
+
+		if (e->made_of != NULL)
+		{
+			guint8 b[4];
+
+			b[0] = (guint8) (i & 0xff);
+			b[1] = (guint8) (i >> 8);
+			b[2] = 36;
+			b[3] = 0;
+			h = lrg_voxel_fnv64 (h, b, sizeof (b));
+			h = lrg_voxel_fnv64 (h, e->made_of, strlen (e->made_of) + 1);
 		}
 	}
 	/* cross blocks only when there are any (registries without hash as

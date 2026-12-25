@@ -8,6 +8,7 @@
 #include "config.h"
 
 #include <string.h>
+#include <raylib.h>
 
 #include "lrg-failure-component.h"
 #include "lrg-failure-coupling-private.h"
@@ -1243,6 +1244,92 @@ clear_coat (gpointer data)
 	g_clear_object (&((FailureCoat *) data)->substance);
 }
 
+/* The file a renderer shows, when it is a glTF one; (transfer full) (nullable) */
+static gchar *
+gltf_file_of (LrgMeshRendererComponent *looks)
+{
+	const gchar      *asset = lrg_mesh_renderer_component_get_mesh_asset (looks);
+	LrgAssetManager  *assets = lrg_mesh_renderer_component_get_asset_manager (looks);
+	const gchar      *known = _lrg_mesh_renderer_component_get_mesh_file (looks);
+	g_autofree gchar *file = NULL;
+	g_autofree gchar *low = NULL;
+
+	if (asset == NULL || *asset == '\0')
+		return NULL;
+	file = known != NULL ? g_strdup (known) : assets != NULL ? lrg_asset_manager_resolve_reference (assets, asset) : NULL;
+	if (file == NULL && g_file_test (asset, G_FILE_TEST_IS_REGULAR))
+		file = g_strdup (asset);
+	low = g_ascii_strdown (file != NULL ? file : "", -1);
+	return g_str_has_suffix (low, ".glb") || g_str_has_suffix (low, ".gltf") ? g_steal_pointer (&file) : NULL;
+}
+
+static void
+gltf_map (LrgGltfGeometry *geometry,
+          LrgMaterial     *material,
+          LrgMaterialSlot  slot,
+          gint             image)
+{
+	g_autoptr(GrlImage)   pixels = image >= 0 && IsWindowReady () ? lrg_gltf_geometry_load_image (geometry, (guint) image, NULL) : NULL;
+	g_autoptr(GrlTexture) texture = pixels != NULL ? grl_texture_new_from_image (pixels) : NULL;
+
+	if (texture != NULL)
+		lrg_material_set_texture (material, slot, texture);
+}
+
+/* A glTF file has its pictures inside, and they are gone with the model when the scars are
+ * drawn: each of its materials becomes one of ours, in the slot mesh_of() gave it. */
+static void
+keep_gltf_looks (LrgMeshRendererComponent *looks,
+                 const gchar              *file)
+{
+	g_autoptr(LrgGltfGeometry) geometry = lrg_gltf_geometry_new_from_file (file, NULL);
+	guint                      i;
+
+	for (i = 0; geometry != NULL && i < lrg_gltf_geometry_get_material_count (geometry); i++)
+	{
+		g_autoptr(LrgMaterial) material = NULL;
+		LrgGltfAlphaMode       mode;
+		gfloat                 color[4];
+		gfloat                 a = 1.0f;
+		gfloat                 b = 1.0f;
+		gint                   image;
+
+		if (lrg_mesh_renderer_component_get_slot_material (looks, i) != NULL)
+			continue;
+		material = lrg_material_new ();
+		lrg_material_set_name (material, lrg_gltf_geometry_get_material_name (geometry, i));
+		if (lrg_gltf_geometry_get_material_color (geometry, i, color))
+			lrg_material_set_base_color (material, color[0], color[1], color[2], color[3]);
+		gltf_map (geometry, material, LRG_MATERIAL_SLOT_ALBEDO, lrg_gltf_geometry_get_material_image (geometry, i));
+		image = lrg_gltf_geometry_get_material_normal_image (geometry, i, &a);
+		if (image >= 0)
+			lrg_material_set_normal_scale (material, a);
+		gltf_map (geometry, material, LRG_MATERIAL_SLOT_NORMAL, image);
+		image = lrg_gltf_geometry_get_material_metallic_image (geometry, i, &a, &b);
+		lrg_material_set_metallic (material, a);
+		lrg_material_set_roughness (material, b);
+		gltf_map (geometry, material, LRG_MATERIAL_SLOT_ORM, image);
+		image = lrg_gltf_geometry_get_material_emissive_image (geometry, i, color);
+		a = MAX (color[0], MAX (color[1], color[2]));
+		if (a > 0.0f)
+		{
+			lrg_material_set_emission_color (material, powf (color[0] / a, 1.0f / 2.2f), powf (color[1] / a, 1.0f / 2.2f), powf (color[2] / a, 1.0f / 2.2f));
+			lrg_material_set_emission_strength (material, powf (a, 1.0f / 2.2f));
+			gltf_map (geometry, material, LRG_MATERIAL_SLOT_EMISSION, image);
+		}
+		mode = lrg_gltf_geometry_get_material_alpha_mode (geometry, i, &a);
+		if (mode == LRG_GLTF_ALPHA_MODE_MASK)
+		{
+			lrg_material_set_blend_mode (material, LRG_MATERIAL_BLEND_CUTOUT);
+			lrg_material_set_alpha_cutoff (material, a);
+		}
+		else if (mode == LRG_GLTF_ALPHA_MODE_BLEND)
+			lrg_material_set_blend_mode (material, LRG_MATERIAL_BLEND_ALPHA);
+		lrg_material_set_double_sided (material, lrg_gltf_geometry_get_material_double_sided (geometry, i));
+		lrg_mesh_renderer_component_set_slot_material (looks, i, material);
+	}
+}
+
 /* the triangles one sees, in the frame of the entity; (transfer full) (nullable) */
 static LrgMeshData *
 mesh_of (LrgMeshRendererComponent *looks)
@@ -1277,13 +1364,50 @@ mesh_of (LrgMeshRendererComponent *looks)
 				guint                  n_indices = 0;
 				const gfloat          *positions = lrg_gltf_geometry_get_positions (geometry, i, &n_vertices);
 				const guint32         *indices = lrg_gltf_geometry_get_indices (geometry, i, &n_indices);
+				const gfloat          *uvs = lrg_gltf_geometry_get_texcoords (geometry, i);
+				const guint8          *colors = lrg_gltf_geometry_get_colors (geometry, i);
+				const gint             material = lrg_gltf_geometry_get_primitive_material (geometry, i);
 				g_autoptr(LrgMeshData) one = lrg_mesh_data_new_from_triangles (positions, 3u * n_vertices, indices, n_indices, NULL);
+				gfloat                 m[6];
+				guint                  k;
 
-				if (one != NULL)
-				{
+				if (one == NULL)
+					continue;
+				if (lrg_gltf_geometry_get_normals (geometry, i) != NULL)
+					lrg_mesh_data_set_normals (one, lrg_gltf_geometry_get_normals (geometry, i), (gsize) n_vertices * 3u);
+				else
 					lrg_mesh_data_compute_normals (one, 40.0f);
-					lrg_mesh_data_append (all, one, NULL);
+				if (uvs != NULL)
+				{
+					lrg_mesh_data_set_uvs (one, uvs, (gsize) n_vertices * 2u);
+					if (material >= 0 && lrg_gltf_geometry_get_material_uv_transform (geometry, (guint) material, m))
+					{
+						gfloat *e = lrg_mesh_data_edit_uvs (one);
+
+						for (k = 0; k < n_vertices; k++)
+						{
+							const gfloat u = e[2u * k];
+							const gfloat v = e[2u * k + 1u];
+
+							e[2u * k] = m[0] * u + m[1] * v + m[2];
+							e[2u * k + 1u] = m[3] * u + m[4] * v + m[5];
+						}
+					}
 				}
+				if (colors != NULL)
+				{
+					gfloat *e = lrg_mesh_data_edit_colors (one);
+
+					for (k = 0; k < n_vertices; k++)
+					{
+						const gfloat c[4] = { colors[4u * k] / 255.0f, colors[4u * k + 1u] / 255.0f, colors[4u * k + 2u] / 255.0f, colors[4u * k + 3u] / 255.0f };
+
+						lrg_mesh_data_color_from_srgb (c, e + 4u * k);
+					}
+				}
+				/* each material of the file is a slot, so that it can keep its looks */
+				lrg_mesh_data_begin_submesh (all, lrg_gltf_geometry_get_primitive_node_name (geometry, i), (guint) MAX (material, 0));
+				lrg_mesh_data_append (all, one, NULL);
 			}
 			return all;
 		}
@@ -1477,6 +1601,14 @@ set_slots (LrgFailureComponent      *self,
 	const guint n = self->is_mesh ? 1u : lrg_failure_sheet_get_n_layers (self->sheet);
 	guint       i;
 
+	/* a material that somebody gave the thing counts for all of it */
+	if (self->is_mesh && skin == NULL)
+	{
+		g_autofree gchar *file = gltf_file_of (looks);
+
+		if (file != NULL)
+			keep_gltf_looks (looks, file);
+	}
 	for (i = 0; i < n; i++)
 	{
 		g_autoptr(LrgMaterial) inside = lrg_material_new ();

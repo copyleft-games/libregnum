@@ -934,7 +934,10 @@ sync_voxels (Sync         *sync,
 
 	if (world == NULL || !is_shown (sync, component, TRUE))
 		return;
-	part = part_of (sync, component, g_strdup_printf ("voxels:%p", (gpointer) world), &fresh);
+	part = part_of (sync, component, lrg_substance_parts_get_generation () != 0
+	                                       ? g_strdup_printf ("voxels:%p:%d%d", (gpointer) world, lrg_substance_part_is_on (G_OBJECT (lrg_component_get_entity (component)), "sound"),
+	                                                          lrg_substance_part_is_on (G_OBJECT (lrg_component_get_entity (component)), "heat"))
+	                                       : g_strdup_printf ("voxels:%p", (gpointer) world), &fresh);
 	if (fresh)
 		keep_shape (part, lrg_air_grid_add_voxels (sync->grid, world), 0);
 }

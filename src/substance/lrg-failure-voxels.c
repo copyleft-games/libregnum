@@ -10,6 +10,7 @@
 #include <math.h>
 #include <string.h>
 
+#include "lrg-made-of-private.h"
 #include "lrg-failure-voxels-private.h"
 #include "lrg-substance-library.h"
 
@@ -262,6 +263,13 @@ lrg_failure_voxels_strike (LrgFailureVoxels   *self,
 			}
 			while (t < FAR && block_at (self, p) == block);
 			made = g_hash_table_lookup (self->made, GUINT_TO_POINTER ((guint) block));
+			if (made == NULL)
+			{
+				/* nobody said it here: what its file says */
+				g_autoptr(LrgMadeOf) of = _lrg_made_of_find_block (world, block, "breaking");
+
+				made = of != NULL ? lrg_made_of_get_main (of) : NULL;
+			}
 			any = TRUE;
 			if (made == NULL)
 			{

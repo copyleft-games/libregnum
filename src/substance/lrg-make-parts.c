@@ -39,6 +39,9 @@ _lrg_make_know_parts (void)
 		{ "joints", "strap-creaks", "1", 0.01, "by what share the pull of a strap changes before it slips in its buckle; 0: no creaking" },
 		{ "joints", "strap-loudness", "1", 1.0, "how loud straps hum, creak and snap" },
 		{ "change", "warms-air", "1", 1.0, "share of its heat, steam and gas that goes into the air of the level" },
+		{ "soaking", "wets-air", "1", 1.0, "share of what dries, and of what dripped and dries, that is in the air of the room from then on" },
+		{ "soaking", "everything", "1", 1.0, "above 0: things take up water also without a condition3d, when they say what they are made of" },
+		{ "decay", "everything", "1", 1.0, "above 0: things rust and rot also without a condition3d, when they say what they are made of" },
 		{ "loose", "angle", "1", 1.0, "how steep sand and snow stand, by what their material says" },
 		{ "loose", "bearing", "1", 1.0, "how hard sand and snow are to press in" }
 	};

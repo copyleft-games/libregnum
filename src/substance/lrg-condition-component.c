@@ -10,16 +10,21 @@
 #include <math.h>
 #include <string.h>
 
+#include "../air/lrg-air-flow-component.h"
+#include "../air/lrg-air-gas-private.h"
+#include "../bond/lrg-volatility.h"
 #include "../core/lrg-asset-manager.h"
 #include "../core/lrg-engine.h"
 #include "../core/lrg-math3d.h"
 #include "../graphics/lrg-camera3d.h"
 #include "../scene/lrg-mesh-data.h"
 #include "../world3d/components/lrg-mesh-renderer-component.h"
+#include "../world3d/components/lrg-rigid-body-component.h"
 #include "../world3d/lrg-entity3d.h"
 #include "../world3d/lrg-world3d.h"
 #include "lrg-condition-component-private.h"
 #include "lrg-condition-private.h"
+#include "lrg-made-of.h"
 #include "lrg-substance-parts.h"
 
 /* ==========================================================================
@@ -36,7 +41,15 @@ typedef struct
 	gdouble                     time;      /* s of the world of the things */
 	gdouble                     stepped;   /* when, by the clock of the level */
 	gboolean                    told;      /* the store knows the weather */
+	GHashTable                 *rooms;     /* number of a room of the air: Room */
 } Shared;
+
+/* a room with weather of its own */
+typedef struct
+{
+	guint   place;                         /* of the store */
+	gdouble told;                          /* when, by the clock of the level */
+} Room;
 
 struct _LrgConditionWorldComponent
 {
@@ -75,6 +88,7 @@ shared_free (gpointer data)
 	Shared *shared = data;
 
 	g_clear_object (&shared->store);
+	g_clear_pointer (&shared->rooms, g_hash_table_unref);
 	g_free (shared);
 }
 
@@ -427,6 +441,10 @@ struct _LrgConditionComponent
 	LrgComponent       parent_instance;
 	gchar             *material;
 	gdouble            thickness;
+	gboolean           thickness_given;   /* somebody said it */
+	guint              place;             /* the weather it is in: 0, or that of a room */
+	gdouble            aired;             /* when it last gave to the air and took its weather */
+	gdouble            puddle;            /* kg that dripped from it and lie below */
 	gchar             *kinds;
 	gchar             *settings;
 	gdouble            shelter;
@@ -521,7 +539,7 @@ join (LrgConditionComponent *self,
 		return;
 	}
 	/* somebody said something, but not of this one */
-	if (self->store != NULL && _lrg_condition_settings_equal (mine, self->mine))
+	if (self->store != NULL && self->mine != NULL && _lrg_condition_settings_equal (mine, self->mine))
 		return;
 	g_set_object (&self->mine, mine);
 	if (self->store == NULL)
@@ -539,11 +557,143 @@ join (LrgConditionComponent *self,
 	thing.owner = G_OBJECT (entity);
 	thing.shelter = self->shelter;
 	thing.born = self->born;
-	(void) lrg_condition_traits_init (&thing.traits, NULL, self->material, self->thickness);
+	thing.place = self->place;
+	{
+		g_autoptr(LrgMadeOf) made = self->material == NULL || *self->material == '\0' ? lrg_made_of_find (entity) : NULL;
+		gdouble              thick = self->thickness;
+
+		/* nobody said it here: the outermost of what it is made of drinks and rusts */
+		if (made != NULL && !self->thickness_given)
+			lrg_made_of_get_layer (made, 0, &thick, NULL);
+		(void) lrg_condition_traits_init (&thing.traits, NULL, made != NULL ? (gpointer) lrg_substance_get_name (lrg_made_of_get_outside (made)) : self->material, thick);
+	}
 	lrg_entity3d_get_world_matrix (entity, self->at);
 	memcpy (thing.position, self->at + 12, sizeof thing.position);
 	lrg_condition_store_add (self->store, self->id, &thing);
 	lrg_condition_store_set_pose (self->store, self->id, self->at, 1, NULL);
+}
+
+/* Seconds between two looks at the air round a thing. */
+#define AIRS 0.5
+/* m: how deep water stands on a floor that does not drink it (de Gennes, Brochard-Wyart and
+ * Quere 2004, for 60 degrees) */
+#define STANDS 2.7e-3
+
+/* What has dripped goes to what lies below when that remembers water, else it stands
+ * there. */
+static void
+drip (LrgConditionComponent *self,
+      LrgWorld3D            *world,
+      LrgEntity3D           *entity,
+      gdouble                kg)
+{
+	LrgDynamicsWorld *physics = lrg_world3d_get_physics (world);
+	LrgComponent     *body = lrg_entity3d_get_component (entity, LRG_TYPE_RIGID_BODY_COMPONENT);
+	const gfloat      down[3] = { 0.0f, -1.0f, 0.0f };
+	LrgRayHit         hit;
+	gfloat            from[3];
+
+	if (!(kg > 0.0))
+		return;
+	lrg_entity3d_get_world_position (entity, from);
+	if (physics != NULL && lrg_dynamics_world_raycast (physics, from, down, 20.0f, G_MAXUINT32,
+	                                                   body != NULL ? lrg_rigid_body_component_get_body_id (LRG_RIGID_BODY_COMPONENT (body)) : LRG_PHYSICS_NO_BODY, &hit))
+	{
+		LrgEntity3D  *below = lrg_world3d_find_body_entity (world, hit.body);
+		LrgComponent *floor = below != NULL ? lrg_entity3d_get_component (below, LRG_TYPE_CONDITION_COMPONENT) : NULL;
+
+		if (floor != NULL && floor != LRG_COMPONENT (self))
+			kg -= CLAMP (lrg_condition_component_happen (LRG_CONDITION_COMPONENT (floor), "water", hit.point, sqrt (kg / (1000.0 * STANDS * G_PI)), kg), 0.0, kg);
+	}
+	self->puddle += kg;
+}
+
+/* What dries is in the air of the room from then on, with the warmth that took; and a
+ * thing in a room dries by the air of that room.  A level that says what the weather is
+ * like (condition-world3d) has the last word on that. */
+static void
+meet_air (LrgConditionComponent *self,
+          LrgWorld3D            *world,
+          LrgEntity3D           *entity)
+{
+	Shared                  *shared = shared_of (world);
+	const gdouble            clock = lrg_world3d_get_time (world);
+	const gdouble            since = clock - self->aired;
+	LrgAirFlowComponent     *air;
+	LrgAirFlow              *flow;
+	LrgAirSample             sample;
+	g_autoptr(LrgVolatility) water = NULL;
+	gfloat                   at[3];
+	gdouble                  dried;
+	gdouble                  dripped;
+	gdouble                  share;
+	guint                    place = 0;
+
+	if (since >= 0.0 && since < AIRS)
+		return;
+	self->aired = clock;
+	air = lrg_air_flow_component_find (world);
+	flow = air != NULL ? lrg_air_flow_component_get_flow (air) : NULL;
+	share = flow != NULL && lrg_substance_part_is_on (G_OBJECT (entity), "soaking") ? lrg_substance_part_get_setting (G_OBJECT (entity), "soaking", "wets-air") : 0.0;
+	if (!(share > 0.0) || !isfinite (share))
+		return;
+	_lrg_condition_store_take_left (self->store, self->id, &dried, &dripped);
+	lrg_entity3d_get_world_position (entity, at);
+	if (!lrg_air_flow_sample (flow, at, &sample) || !(sample.temperature > 0.0f))
+		return;
+	drip (self, world, entity, dripped);
+	water = lrg_volatility_new_preset ("water");
+	if (self->puddle > 0.0 && since > 0.0)
+	{
+		const gdouble area = self->puddle / (1000.0 * STANDS);
+		const gdouble gone = CLAMP (lrg_volatility_get_evaporation (water, sample.temperature, &sample, 0.0, sqrt (area)) * area * MIN (since, 10.0), 0.0, self->puddle);
+
+		self->puddle -= gone;
+		dried += gone;
+	}
+	if (dried > 0.0)
+	{
+		gdouble species[LRG_AIR_N_SPECIES] = { 0.0 };
+
+		dried *= share;
+		species[LRG_AIR_WATER_VAPOUR] = dried;
+		_lrg_air_gas_exchange (lrg_air_flow_get_gas (flow), sample.room, (gdouble) NAN, species,
+		                       dried * (_lrg_air_species_energy (LRG_AIR_WATER_VAPOUR, sample.temperature) - lrg_volatility_get_latent_heat (water, sample.temperature)));
+	}
+	if (shared->level == NULL && !sample.outside && sample.room != 0)
+	{
+		Room *room;
+
+		if (shared->rooms == NULL)
+			shared->rooms = g_hash_table_new_full (NULL, NULL, NULL, g_free);
+		room = g_hash_table_lookup (shared->rooms, GUINT_TO_POINTER (sample.room));
+		if (room == NULL && g_hash_table_size (shared->rooms) < 256u)
+		{
+			room = g_new0 (Room, 1);
+			room->place = lrg_condition_store_add_place (self->store);
+			room->told = -INFINITY;
+			g_hash_table_insert (shared->rooms, GUINT_TO_POINTER (sample.room), room);
+		}
+		if (room != NULL)
+		{
+			place = room->place;
+			if (!(fabs (clock - room->told) < AIRS))
+			{
+				LrgConditionWeather weather;
+
+				lrg_condition_weather_init_air (&weather, &sample, sqrt (sample.velocity[0] * sample.velocity[0] + sample.velocity[1] * sample.velocity[1] + sample.velocity[2] * sample.velocity[2]));
+				lrg_condition_store_set_weather (self->store, place, &weather);
+				room->told = clock;
+			}
+		}
+	}
+	if (place != self->place)
+	{
+		/* told to the store when it joins again */
+		self->place = place;
+		g_clear_object (&self->mine);
+		join (self, world);
+	}
 }
 
 static void
@@ -566,6 +716,9 @@ lrg_condition_component_update (LrgComponent *component,
 	if (self->store == NULL)
 		return;
 	shared_step (shared_of (world), world, delta);
+	meet_air (self, world, entity);
+	if (self->store == NULL)
+		return;
 	lrg_entity3d_get_world_matrix (entity, now);
 	if (memcmp (now, self->at, sizeof now) == 0)
 		return;
@@ -579,6 +732,24 @@ lrg_condition_component_world_exited (LrgComponent *component,
                                       LrgWorld3D   *world)
 {
 	leave (LRG_CONDITION_COMPONENT (component));
+}
+
+void
+_lrg_condition_component_take_part (LrgEntity3D *entity)
+{
+	static const gchar *const parts[] = { "soaking", "decay" };
+	guint                     i;
+
+	if (lrg_entity3d_get_component (entity, LRG_TYPE_CONDITION_COMPONENT) != NULL)
+		return;
+	for (i = 0; i < G_N_ELEMENTS (parts); i++)
+		if (lrg_substance_part_is_on (G_OBJECT (entity), parts[i]) && lrg_substance_part_get_setting (G_OBJECT (entity), parts[i], "everything") > 0.0)
+		{
+			g_autoptr(LrgConditionComponent) mine = g_object_new (LRG_TYPE_CONDITION_COMPONENT, NULL);
+
+			lrg_entity3d_add_component (entity, LRG_COMPONENT (mine));
+			return;
+		}
 }
 
 LrgConditionKinds *
@@ -683,7 +854,10 @@ lrg_condition_component_set_property (GObject      *object,
 	switch (prop_id)
 	{
 	case THING_MATERIAL:  g_set_str (&self->material, g_value_get_string (value)); break;
-	case THING_THICKNESS: self->thickness = g_value_get_double (value); break;
+	case THING_THICKNESS:
+		self->thickness = g_value_get_double (value);
+		self->thickness_given = TRUE;
+		break;
 	case THING_KINDS:     g_set_str (&self->kinds, g_value_get_string (value)); break;
 	case THING_SETTINGS:  g_set_str (&self->settings, g_value_get_string (value)); break;
 	case THING_SHELTER:   self->shelter = g_value_get_double (value); break;
@@ -710,7 +884,8 @@ lrg_condition_component_class_init (LrgConditionComponentClass *klass)
 	/**
 	 * LrgConditionComponent:material:
 	 *
-	 * A material of the library: "cotton", "mild-steel".
+	 * A material of the library: "cotton", "mild-steel".  Without one it is the outermost
+	 * of what an #LrgWeightComponent beside it or above it says the thing is made of.
 	 *
 	 * Since: 0.36
 	 */
@@ -719,7 +894,8 @@ lrg_condition_component_class_init (LrgConditionComponentClass *klass)
 	/**
 	 * LrgConditionComponent:thickness:
 	 *
-	 * Metres.
+	 * Metres.  Where nobody sets it and the thing says what it is made of, it is that of
+	 * its outermost layer.
 	 *
 	 * Since: 0.36
 	 */

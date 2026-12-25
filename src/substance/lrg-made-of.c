@@ -440,6 +440,12 @@ _lrg_made_of_get_size (LrgMadeOf *self)
 }
 
 gdouble
+_lrg_made_of_get_through (LrgMadeOf *self)
+{
+	return self->through;
+}
+
+gdouble
 _lrg_made_of_get_wall (LrgMadeOf *self,
                        gboolean  *out_hollow)
 {

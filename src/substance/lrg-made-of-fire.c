@@ -36,7 +36,7 @@ _lrg_made_of_to_name (LrgMadeOf *self)
 
 	/* in steps, or a thing that dries has a hundred names */
 	lrg_made_of_get_state (self, &temperature, &wetness, &lost);
-	g_ascii_formatd (numbers[0], sizeof numbers[0], "%.4g", MIN (MIN (size[0], size[1]), size[2]));
+	g_ascii_formatd (numbers[0], sizeof numbers[0], "%.4g", size[0] > 0.0f ? MIN (MIN (size[0], size[1]), size[2]) : _lrg_made_of_get_through (self));
 	g_ascii_formatd (numbers[1], sizeof numbers[1], "%.0f", 50.0 * floor (MIN (temperature, 1e4) / 50.0 + 0.5));
 	g_ascii_formatd (numbers[2], sizeof numbers[2], "%.2f", MIN (wetness, 100.0));
 	g_ascii_formatd (numbers[3], sizeof numbers[3], "%.4f", MIN (lost, 1e3));
@@ -67,6 +67,7 @@ _lrg_made_of_new_from_name (const gchar *name)
 typedef struct
 {
 	GWeakRef entity;
+	gboolean block;              /* @name was said and stays */
 	gchar   *name;
 	gdouble  time;               /* of the level, when @name was looked up */
 	guint    generation;         /* and what was said of the parts by then */
@@ -109,6 +110,8 @@ _lrg_made_of_burns_as (GObject *material)
 
 	if (note == NULL)
 		return NULL;
+	if (note->block)
+		return note->name;
 	now = world != NULL ? lrg_world3d_get_fixed_time (world) : 0.0;
 	if (!note->asked || note->time != now || note->generation != lrg_substance_parts_get_generation ())
 	{
@@ -121,6 +124,55 @@ _lrg_made_of_burns_as (GObject *material)
 		note->asked = TRUE;
 	}
 	return note->name;
+}
+
+/* ==========================================================================
+ * Blocks
+ * ========================================================================== */
+
+LrgMadeOf *
+_lrg_made_of_find_block (LrgVoxelWorld *blocks,
+                         guint16        id,
+                         const gchar   *part)
+{
+	LrgVoxelBlockRegistry  *registry;
+	Note                   *note;
+	g_autoptr(LrgEntity3D)  entity = NULL;
+	const gchar            *words;
+
+	if (lrg_substance_parts_get_generation () == 0 || id == 0)
+		return NULL;
+	registry = lrg_voxel_world_get_registry (blocks);
+	words = registry != NULL ? lrg_voxel_block_registry_get_made_of (registry, id) : NULL;
+	if (words == NULL)
+		return NULL;
+	note = g_object_get_qdata (G_OBJECT (blocks), note_quark ());
+	entity = note != NULL ? g_weak_ref_get (&note->entity) : NULL;
+	return lrg_substance_part_is_on (G_OBJECT (entity), part) ? lrg_made_of_new (words, lrg_voxel_world_get_voxel_size (blocks), NULL) : NULL;
+}
+
+LrgDestructionMaterial *
+_lrg_made_of_make_block (LrgVoxelWorld          *blocks,
+                         guint16                 id,
+                         LrgDestructionMaterial *otherwise)
+{
+	g_autoptr(LrgMadeOf)    breaks = _lrg_made_of_find_block (blocks, id, "breaking");
+	g_autoptr(LrgMadeOf)    burns = _lrg_made_of_find_block (blocks, id, "heat");
+	LrgDestructionMaterial *out;
+
+	if (breaks == NULL && burns == NULL)
+		return NULL;
+	out = breaks != NULL ? lrg_made_of_make_destruction_material (breaks) : lrg_destruction_material_copy (otherwise);
+	if (burns != NULL)
+	{
+		Note *note = g_new0 (Note, 1);
+
+		g_weak_ref_init (&note->entity, NULL);
+		note->block = TRUE;
+		note->name = _lrg_made_of_to_name (burns);
+		g_object_set_qdata_full (G_OBJECT (out), note_quark (), note, note_free);
+	}
+	return out;
 }
 
 /* ==========================================================================
@@ -163,6 +215,14 @@ _lrg_made_of_note_world (GObject    *destruction,
 	level->things = g_array_new (FALSE, TRUE, sizeof (MadeOfThing));
 	g_array_set_clear_func (level->things, clear_thing);
 	g_object_set_data_full (destruction, "lrg-made-of-level", level, level_free);
+}
+
+LrgWorld3D *
+_lrg_made_of_get_world (GObject *destruction)
+{
+	Level *level = g_object_get_data (destruction, "lrg-made-of-level");
+
+	return level != NULL ? level->world : NULL;
 }
 
 /* where it is, as a box in the world */

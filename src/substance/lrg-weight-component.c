@@ -14,6 +14,8 @@
 #include <string.h>
 
 #include "lrg-weight-component.h"
+#include "lrg-condition-component-private.h"
+#include "lrg-substance-parts.h"
 #include "lrg-failure-settings-private.h"
 #include "lrg-filling-private.h"
 #include "lrg-substance-bridge.h"
@@ -72,6 +74,7 @@ struct _LrgWeightComponent
 	gboolean           has_joins;
 	gfloat             joins[3];
 	gchar             *save_id;
+	guint              asked;         /* what was said of the parts when it was asked whether it remembers */
 	LrgFailureSettings *breaking;     /* what was said of it when it was asked last */
 };
 
@@ -614,6 +617,11 @@ lrg_weight_component_update (LrgComponent *component,
 	if (self->world == NULL)
 		return;
 	rules = rules_of (self);
+	if (self->asked != lrg_substance_parts_get_generation () && entity_of (self) != NULL && self->made_of != NULL && *self->made_of != '\0')
+	{
+		self->asked = lrg_substance_parts_get_generation ();
+		_lrg_condition_component_take_part (entity_of (self));
+	}
 	if (rules->weight || rules->touching)
 		_lrg_weight_component_follow (self, entity_of (self), self->seen);
 }
