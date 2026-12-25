@@ -200,7 +200,7 @@ CPU shading maths as pure functions: 2D and 3D signed distance primitives (exact
 :PROPERTIES:
 :CUSTOM_ID: substance-module
 :END:
-=LrgSubstance= has weight, strength, warmth, water and sound of a material by heat, wetness and speed, each number with its source or marked as a guess ([[file:substance/files.org][files.org]], [[file:substance/properties.org][properties.org]]). =LrgSubstancePair= has friction, wear and sticking of two ([[file:substance/pairs.org][pairs.org]]). Anybody adds materials and properties in three lines ([[file:substance/index.org][index.org]]).
+A thing says once what it is made of, and weighs, breaks, rings, burns, gets wet and rusts by it; all of it is off until a project, a level or a thing switches a part on ([[file:substance/start.org][from zero]], [[file:substance/parts.org][switches]]). =LrgSubstance= has weight, strength, warmth, water and sound of a material by heat, wetness and speed, each number with its source or marked as a guess ([[file:substance/files.org][files.org]], [[file:substance/properties.org][properties.org]]). =LrgSubstancePair= has friction, wear and sticking of two ([[file:substance/pairs.org][pairs.org]]). Anybody adds materials and properties in three lines ([[file:substance/index.org][index.org]]).
 
 *** [[file:air/index.org][Air Module]] - One grid of solid and open space for sound, pressure, gas and liquids
 :PROPERTIES:
