@@ -2062,6 +2062,22 @@ lrg_text_input_set_preedit (LrgTextInput *self,
 }
 
 /**
+ * lrg_text_input_get_preedit:
+ * @self: an #LrgTextInput
+ *
+ * Returns: (transfer none) (nullable): what an input method is composing
+ *
+ * Since: 0.36.4
+ */
+const gchar *
+lrg_text_input_get_preedit (LrgTextInput *self)
+{
+    g_return_val_if_fail (LRG_IS_TEXT_INPUT (self), NULL);
+
+    return self->preedit;
+}
+
+/**
  * lrg_text_input_get_cursor_rect:
  * @self: an #LrgTextInput
  * @x: (out) (optional): the caret's position on the canvas
