@@ -550,6 +550,58 @@ test_save (void)
 	}
 }
 
+/* Rain takes it away: fresh blood first, what has set last; on a wall as on a floor. */
+static void
+test_rain (void)
+{
+	static const gdouble ages[] = { 5.0, 3600.0 };
+	const gfloat         at[3] = { 0.30f, 0.0f, 0.30f };
+	gdouble              left[2];
+	guint                i;
+	guint                k;
+
+	for (i = 0; i < G_N_ELEMENTS (ages); i++)
+	{
+		g_autoptr(LrgBloodFloor) floor = lrg_blood_floor_new (origin, up);
+		LrgBloodTotals           t;
+
+		for (k = 0; k < 200; k++)
+		{
+			lrg_blood_floor_pour (floor, at, 0.01, 20e-6 / 200.0);
+			lrg_blood_floor_advance (floor, 0.05);
+		}
+		lrg_blood_floor_advance (floor, ages[i]);
+		/* a shower of 5 mm, in millimetres */
+		for (k = 0; k < 5; k++)
+		{
+			lrg_blood_floor_rain (floor, at, 0.5, 1e-3);
+			lrg_blood_floor_advance (floor, 60.0);
+		}
+		lrg_blood_floor_get_totals (floor, &t);
+		left[i] = (t.pools + t.sunk) / t.added;
+		g_test_message ("%.0f s old: %.0f %% left after 5 mm of rain", ages[i], 100.0 * left[i]);
+		check_sum (floor);
+	}
+	g_assert_cmpfloat (left[0], <, 0.25);
+	g_assert_cmpfloat (left[1], >, left[0]);
+	{
+		/* nothing it does not reach, and nothing odd */
+		g_autoptr(LrgBloodFloor) floor = lrg_blood_floor_new (origin, up);
+		const gfloat             far[3] = { 40.0f, 0.0f, 40.0f };
+		LrgBloodTotals           t;
+
+		lrg_blood_floor_pour (floor, at, 0.02, 10e-6);
+		lrg_blood_floor_advance (floor, 1.0);
+		lrg_blood_floor_rain (floor, far, 0.5, 2e-3);
+		lrg_blood_floor_rain (floor, at, 0.5, 0.0);
+		lrg_blood_floor_rain (floor, at, -1.0, 1e-3);
+		lrg_blood_floor_rain (floor, at, NAN, NAN);
+		lrg_blood_floor_get_totals (floor, &t);
+		g_assert_cmpfloat (t.taken, <, 1e-9);
+		check_sum (floor);
+	}
+}
+
 /* A picture for the eye: LRG_TEST_BLOOD_PICTURE names the file. */
 static void
 test_picture (void)
@@ -621,6 +673,7 @@ main (int    argc,
 	g_test_add_func ("/blood/drying", test_drying);
 	g_test_add_func ("/blood/floors", test_floors);
 	g_test_add_func ("/blood/round", test_round);
+	g_test_add_func ("/blood/rain", test_rain);
 	g_test_add_func ("/blood/marks", test_marks);
 	g_test_add_func ("/blood/steps", test_steps);
 	g_test_add_func ("/blood/odd", test_odd);

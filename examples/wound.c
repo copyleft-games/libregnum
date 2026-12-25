@@ -252,7 +252,7 @@ advance (Scene   *scene,
 		lrg_substance_parts_set_factor (lrg_substance_parts_ensure (G_OBJECT (scene->world)), "bleeding", times);
 	scene->times = times;
 	lrg_world3d_set_fixed_step (scene->world, (gfloat) seconds);
-	if (scene->hit && scene->act == ACT_TRAIL && !scene->dragged && scene->walked < 2.6f)
+	if (scene->hit && scene->act == ACT_TRAIL && !scene->dragged && scene->walked < 2.2f)
 		walk_on (scene, seconds);
 	else if (scene->dragged)
 		drag_on (scene, seconds);
@@ -936,27 +936,49 @@ play_trail (Film        *film,
 	fire (&scene);
 	for (k = 0; k < 1020; k++)
 	{
-		g_autoptr(LrgCamera3D) camera = NULL;
-		const gchar           *how = "Worked out: drops that fall while he goes, and the prints they leave";
-		gdouble                times = 6.0;
+		g_autoptr(LrgCamera3D) camera = lrg_camera3d_new ();
+		const gchar           *how = "Worked out: the drops that fall while he goes, and the stains they leave";
+		const gdouble          times = k < 330 ? 6.0 : k < 660 ? 3.0 : 2.0;
+		gfloat                 at[3];
 
 		if (k == 330)
 			(void) lrg_wound_component_hold (scene.wounds, "hand.R", 0, 14000.0);
 		if (k == 660)
 		{
+			/* he has no strength left, and is pulled away by the wrists */
 			(void) lrg_wound_component_hold (scene.wounds, "hand.R", -1, 0.0);
+			g_object_set (scene.wounds, "falls", FALSE, NULL);
+			g_object_set (scene.person, "strength", 0.0f, NULL);
 			scene.dragged = TRUE;
 		}
 		if (k >= 330 && k < 660)
 			how = "Worked out: a hand on the wound holds the blood back, and takes some with it";
 		else if (k >= 660)
-			how = "Worked out: what a body that is pulled over the tiles smears";
-		times = k < 330 ? 6.0 : k < 660 ? 3.0 : 2.0;
-		camera = look_at_him (&scene, k < 660 ? 0.75 : 0.0);
+			how = "Worked out: what a body smears that is pulled over the tiles";
+		lrg_entity3d_get_position (scene.who, at);
+		if (k < 330)
+		{
+			/* low and from the side: the floor he has gone over */
+			lrg_camera3d_set_position_xyz (camera, at[0] - 1.1f, 0.85f, scene.aim[2] - 1.9f);
+			lrg_camera3d_set_target_xyz (camera, at[0] - 0.7f, 0.0f, scene.aim[2] - 0.1f);
+		}
+		else if (k < 660)
+		{
+			/* the hand on the wound, from in front and a little above it */
+			lrg_camera3d_set_position_xyz (camera, at[0] + 0.90f, scene.aim[1] + 0.42f, scene.aim[2] - 0.72f);
+			lrg_camera3d_set_target_xyz (camera, at[0] + 0.02f, scene.aim[1] + 0.02f, scene.aim[2] - 0.06f);
+		}
+		else
+		{
+			lrg_camera3d_set_position_xyz (camera, at[0] + 2.1f, 1.15f, scene.aim[2] - 1.8f);
+			lrg_camera3d_set_target_xyz (camera, at[0] + 0.4f, 0.1f, scene.aim[2] - 0.1f);
+		}
+		lrg_camera3d_set_fovy (camera, 36.0f);
 		advance (&scene, 1.0 / 60.0, times);
 		if (film->passed >= film->last)
 			break;
-		shoot_frame (film, &scene, camera, 1.0 / 60.0, times, times > 1.0 ? "6 times as fast" : "real speed", how, k == 0 || k == 660);
+		shoot_frame (film, &scene, camera, 1.0 / 60.0, times, times > 1.0 ? (k < 330 ? "6 times as fast" : k < 660 ? "3 times as fast" : "twice as fast") : "real speed",
+		             how, k == 0 || k == 330 || k == 660);
 	}
 	close_scene (&scene);
 	return TRUE;
@@ -978,17 +1000,18 @@ play_spatter (Film        *film,
 	for (k = 0; k < 420; k++)
 	{
 		g_autoptr(LrgCamera3D) camera = lrg_camera3d_new ();
-		const gdouble          tick = k < 300 ? 1.0 / 60.0 / 120.0 : 1.0 / 60.0;
+		const gdouble          tick = k < 330 ? 1.0 / 60.0 / 250.0 : 1.0 / 60.0;
 
-		lrg_camera3d_set_position_xyz (camera, scene.aim[0] - 0.9f, 1.55f, scene.aim[2] + 1.25f);
-		lrg_camera3d_set_target_xyz (camera, -2.45f, 1.30f, scene.aim[2] + 0.15f);
-		lrg_camera3d_set_fovy (camera, 32.0f);
-		if (k == 60)
+		/* the man and the wall behind him: what flies on, and what comes back */
+		lrg_camera3d_set_position_xyz (camera, 0.80f, 1.47f, scene.aim[2] - 1.05f);
+		lrg_camera3d_set_target_xyz (camera, -0.75f, 1.31f, scene.aim[2] + 0.05f);
+		lrg_camera3d_set_fovy (camera, 30.0f);
+		if (k == 45)
 			fire (&scene);
 		advance (&scene, tick, 1.0);
 		if (film->passed >= film->last)
 			break;
-		shoot_frame (film, &scene, camera, tick, 1.0, k < 300 ? "slowed 120 times" : "real speed",
+		shoot_frame (film, &scene, camera, tick, 1.0, k < 330 ? "slowed 250 times" : "real speed",
 		             "Worked out: the drops that fly, by the numbers of Comiskey, Yarin and Attinger 2017: few, fine, and not far", k == 0);
 	}
 	close_scene (&scene);
@@ -1110,7 +1133,7 @@ make_film (const gchar *path,
 	const gboolean     fall = g_str_equal (key, "g");
 	const gboolean     trail = g_str_equal (key, "h");
 	const gboolean     spatter = g_str_equal (key, "i");
-	const Case        *which = find_case (all_floors ? "a" : fall || spatter ? "b" : trail ? "a" : key);
+	const Case        *which = find_case (all_floors ? "a" : fall || trail ? "b" : spatter ? "a" : key);
 	gint               status = 1;
 	Stage              stage;
 	Film               film;
