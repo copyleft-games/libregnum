@@ -905,6 +905,103 @@ load_into (LrgWorld3D  *world,
 	g_assert_no_error (error);
 }
 
+/* The level, with a pane that no heat breaks. */
+static LrgWorld3D *
+make_oven (void)
+{
+	LrgWorld3D *world = make_level ("quality: low, smoke: false, seed: 5", NULL);
+
+	g_object_set (part (world, "Pane", LRG_TYPE_AIR_PANE_COMPONENT), "strength", 1e4, NULL);
+	return world;
+}
+
+/* How warm every wall is, as a saved game has it. */
+static gchar *
+walls_of (LrgWorld3D *world)
+{
+	g_autofree gchar         *text = save_of (world);
+	g_autoptr(LrgSaveContext) context = lrg_save_context_new_for_load (text, NULL);
+
+	return g_strdup (lrg_save_context_read_string (context, "walls", ""));
+}
+
+static gdouble
+kelvin_in (LrgWorld3D *world)
+{
+	const gfloat at[3] = { 1.0f, 1.2f, 1.0f };
+	LrgAirSample air;
+
+	g_assert_true (lrg_air_flow_sample (flow_of (world), at, &air));
+	return air.temperature;
+}
+
+/* After a fire the air is hot and the concrete is not, and that is what cools it: so it
+ * does in a saved game and with another quality. */
+static void
+test_saved_walls (void)
+{
+	g_autoptr(LrgWorld3D)   world = make_oven ();
+	g_autoptr(LrgWorld3D)   again = NULL;
+	g_autoptr(LrgWorld3D)   other = NULL;
+	g_autofree gchar       *text = NULL;
+	g_autofree gchar       *warm = NULL;
+	g_autofree gchar       *same = NULL;
+	const gfloat            at[3] = { 1.0f, 1.2f, 1.0f };
+	LrgAirSample            sample;
+	gdouble                 hot;
+	gdouble                 later;
+	guint                   i;
+
+	(void) flow_of (world);
+	run (world, 2);
+	g_assert_true (lrg_air_flow_sample (flow_of (world), at, &sample));
+	/* 200 kW for ten seconds */
+	for (i = 0; i < 600; i++)
+	{
+		(void) lrg_air_gas_heat (lrg_air_flow_get_gas (flow_of (world)), sample.room, 2e5 / 60.0);
+		run (world, 1);
+	}
+	hot = kelvin_in (world);
+	text = save_of (world);
+	again = make_oven ();
+	load_into (again, text);
+	g_assert_cmpfloat (fabs (kelvin_in (again) - hot), <, 1.0);
+	warm = walls_of (world);
+	same = walls_of (again);
+	g_assert_cmpstr (warm, !=, "");
+	g_assert_cmpstr (warm, ==, same);
+	/* another quality makes other air, with the same walls */
+	other = make_oven ();
+	load_into (other, text);
+	g_object_set (lrg_air_component_find (other), "quality", LRG_AIR_QUALITY_MEDIUM, NULL);
+	/* not some steps later than the others */
+	g_assert_true (lrg_air_component_prepare (lrg_air_component_find (other)));
+	run (world, 1200);
+	run (again, 1200);
+	run (other, 1200);
+	later = kelvin_in (world);
+	g_test_message ("%.1f K, 20 s later %.1f K; loaded %.1f K, with another quality %.1f K", hot, later, kelvin_in (again), kelvin_in (other));
+	g_assert_cmpfloat (hot - later, >, 10.0);
+	g_assert_cmpfloat (fabs (kelvin_in (again) - later), <, 0.1);
+	g_assert_cmpfloat (fabs (kelvin_in (other) - later), <, 0.15 * (hot - later));
+
+	/* walls that somebody damaged stay as the level has them */
+	{
+		g_auto(GStrv)         parts = g_strsplit (text, "walls: '0 0 ", 2);
+		g_autofree gchar     *damaged = NULL;
+		g_autofree gchar     *has = NULL;
+		g_autoptr(LrgWorld3D) cold = make_oven ();
+
+		g_assert_cmpuint (g_strv_length (parts), ==, 2);
+		damaged = g_strconcat (parts[0], "walls: '0 nan ", parts[1], NULL);
+		load_into (cold, damaged);
+		g_assert_cmpfloat (fabs (kelvin_in (cold) - hot), <, 1.0);
+		has = walls_of (cold);
+		g_assert_cmpstr (has, !=, warm);
+		g_assert_null (strstr (has, "nan"));
+	}
+}
+
 /* A charge that was put out stays out in the saved game, and one that burns goes on:
  * also in a level that has not taken a step. */
 static void
@@ -1514,6 +1611,7 @@ main (int   argc,
 	g_test_add_func ("/air-tools/properties", test_properties);
 	g_test_add_func ("/air-tools/saved", test_saved);
 	g_test_add_func ("/air-tools/saved-layers", test_saved_layers);
+	g_test_add_func ("/air-tools/saved-walls", test_saved_walls);
 	g_test_add_func ("/air-tools/saved-charges", test_saved_charges);
 	g_test_add_func ("/air-tools/lit-first", test_lit_first);
 	g_test_add_func ("/air-tools/saved-otherwise", test_saved_otherwise);

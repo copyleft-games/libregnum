@@ -16,8 +16,18 @@ G_BEGIN_DECLS
 #define AIR_ROOM_FLOATS (5u + LRG_AIR_N_SPECIES)
 
 G_GNUC_INTERNAL GArray * _lrg_air_flow_read_rooms  (LrgAirFlow   *flow);     /* gfloat; empty for NULL */
+/* Leaves the walls as warm as they are. */
 G_GNUC_INTERNAL void     _lrg_air_flow_write_rooms (LrgAirFlow   *flow,
                                                     const gfloat *numbers,
                                                     guint         n_rooms);
+/* How warm and wet the walls between those rooms are; @numbers: what
+ * _lrg_air_flow_read_rooms() gave, the same for both. */
+G_GNUC_INTERNAL gchar *  _lrg_air_flow_read_walls  (LrgAirFlow   *flow,
+                                                    const gfloat *numbers,
+                                                    guint         n_rooms);
+G_GNUC_INTERNAL void     _lrg_air_flow_write_walls (LrgAirFlow   *flow,
+                                                    const gfloat *numbers,
+                                                    guint         n_rooms,
+                                                    const gchar  *text);
 
 G_END_DECLS

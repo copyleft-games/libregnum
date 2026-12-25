@@ -153,6 +153,7 @@ With messages that come one to four steps late (=/air-tools/jitter=) the shots o
 | In it | |
 |-------+-|
 | Rooms | pressure, temperature and mixture, by height where they have [[file:layers.org][layers]] |
+| Walls | how warm they are through their thickness, and the water on them; found by their rooms and materials |
 | Gusts | their seed and phase, so that the wind goes on where it was |
 | Smoke | the whole box, in half precision and packed: 135 kB as text in the test with a room half full of it |
 | Panes | which are broken, and where the shards lie or fly |
