@@ -1229,6 +1229,7 @@ ask_pair (LrgDynamicsWorld *self,
           gfloat            closing,
           gfloat            sliding,
           gfloat            load,
+          gfloat            area,
           LrgDynamicsPair  *pair)
 {
 	memset (pair, 0, sizeof (*pair));
@@ -1238,12 +1239,14 @@ ask_pair (LrgDynamicsWorld *self,
 	pair->closing_speed = closing;
 	pair->sliding_speed = sliding;
 	pair->load = load;
+	pair->area = area;
 	if (!self->pair_func (self, pair, self->pair_data))
 		return FALSE;
 	pair->friction = finite1 (pair->friction) ? MAX (pair->friction, 0.0f) : 0.0f;
 	pair->friction_at_rest = finite1 (pair->friction_at_rest) ? MAX (pair->friction_at_rest, pair->friction) : pair->friction;
 	pair->restitution = finite1 (pair->restitution) ? CLAMP (pair->restitution, 0.0f, 1.0f) : 0.0f;
 	pair->rolling = finite1 (pair->rolling) ? MAX (pair->rolling, 0.0f) : 0.0f;
+	pair->sink = finite1 (pair->sink) ? MAX (pair->sink, 0.0f) : 0.0f;
 	return TRUE;
 }
 
@@ -1307,6 +1310,49 @@ quiet_down (LrgDynamicsWorld *self)
 	}
 }
 
+/* m2 between the points of a contact: twice two triangles over the longest line */
+static gfloat
+patch_area (const LrgDynManifold *m)
+{
+	gfloat longest = 0.0f;
+	gfloat low = 0.0f;
+	gfloat high = 0.0f;
+	gfloat along[3] = { 0.0f, 0.0f, 0.0f };
+	gfloat side[3];
+	guint  from = 0;
+	guint  i;
+	guint  j;
+	guint  k;
+
+	if (m->n_points < 3)
+		return 0.0f;
+	for (i = 0; i < m->n_points; i++)
+		for (j = i + 1u; j < m->n_points; j++)
+		{
+			gfloat d[3];
+
+			for (k = 0; k < 3u; k++)
+				d[k] = m->points[j].world_b[k] - m->points[i].world_b[k];
+			if (dot3 (d, d) <= longest)
+				continue;
+			longest = dot3 (d, d);
+			copy3 (along, d);
+			from = i;
+		}
+	cross3 (m->normal, along, side);
+	for (i = 0; i < m->n_points; i++)
+	{
+		gfloat d[3];
+
+		for (k = 0; k < 3u; k++)
+			d[k] = m->points[i].world_b[k] - m->points[from].world_b[k];
+		low = MIN (low, dot3 (d, side));
+		high = MAX (high, dot3 (d, side));
+	}
+	/* side is as long as the line, so this is its length by the width */
+	return 0.5f * (high - low);
+}
+
 /* What the pair function says of a manifold for this substep. */
 static void
 apply_pair (LrgDynamicsWorld *self,
@@ -1359,10 +1405,13 @@ apply_pair (LrgDynamicsWorld *self,
 		sliding = MAX (sliding, sqrtf (vt));
 	}
 	m->flags &= ~LRG_DYN_MANIFOLD_PAIR;
-	if (!ask_pair (self, m->a, m->b, m->normal, closing, sliding, begins / dt, &pair))
+	/* what gives way takes the load off for a moment, which then comes back twice */
+	m->carried += (m->sink > 0.0f ? 0.2f : 1.0f) * (begins / dt - m->carried);
+	if (!ask_pair (self, m->a, m->b, m->normal, closing, sliding, m->carried, patch_area (m), &pair))
 	{
 		mix_materials (self, m);
 		m->rolling = 0.0f;
+		m->sink = 0.0f;
 		for (i = 0; i < m->n_points; i++)
 			m->points[i].due = 0.0f;
 		return;
@@ -1371,6 +1420,17 @@ apply_pair (LrgDynamicsWorld *self,
 	m->flags |= LRG_DYN_MANIFOLD_PAIR;
 	m->restitution = 0.0f;
 	m->rolling = pair.rolling;
+	if (pair.sink > 0.0f || m->sink > 0.0f)
+	{
+		/* it gives way as fast as what lies on it falls, and comes back as fast */
+		const gfloat g = sqrtf (dot3 (self->gravity, self->gravity));
+		const gfloat time = g > 0.0f ? sqrtf (MAX (pair.sink, m->sink) / g) : 0.0f;
+
+		m->sink += (pair.sink - m->sink) * dt / (dt + time);
+		/* nobody falls asleep on his way down or up */
+		if (fabsf (pair.sink - m->sink) > 1.0e-4f)
+			self->bodies[m->a].quiet = self->bodies[m->b].quiet = 0;
+	}
 	memset (m->roll_impulse, 0, sizeof (m->roll_impulse));
 
 	/* Each point comes back by the speed it came with and by no other: a box that
@@ -1398,7 +1458,7 @@ apply_pair (LrgDynamicsWorld *self,
 	for (i = 0; i < m->n_points; i++)
 	{
 		LrgDynContactPoint *p = &m->points[i];
-		const gfloat        gap = MAX (-p->depth, 0.0f);
+		const gfloat        gap = MAX (m->sink - p->depth, 0.0f);
 		gfloat              up;
 
 		if (p->due > 0.0f)
@@ -3167,7 +3227,7 @@ ccd_body (LrgDynamicsWorld *self,
 			away[0] = -n[0];
 			away[1] = -n[1];
 			away[2] = -n[2];
-			if (ask_pair (self, slot, ctx.target, away, -vn, 0.0f, 0.0f, &pair))
+			if (ask_pair (self, slot, ctx.target, away, -vn, 0.0f, 0.0f, 0.0f, &pair))
 				e = pair.restitution;
 		}
 		if (-vn < st->restitution_threshold)
@@ -5449,6 +5509,11 @@ lrg_dyn_save_contact_state (LrgDynamicsWorld      *self,
 		cs_put_vec (out, m->normal_local_a, 3);
 		cs_put_vec (out, m->tangent_impulse, 2);
 		cs_put_f32 (out, m->twist_impulse);
+		if ((m->flags & LRG_DYN_MANIFOLD_PAIR) != 0u)
+		{
+			cs_put_f32 (out, m->sink);
+			cs_put_f32 (out, m->carried);
+		}
 		for (k = 0; k < m->n_points && k < LRG_DYN_MAX_POINTS; k++)
 		{
 			const LrgDynContactPoint *p;
@@ -5663,12 +5728,17 @@ cs_parse (const guint8 *data,
 		cs_get_vec (&r, m->normal_local_a, 3);
 		cs_get_vec (&r, m->tangent_impulse, 2);
 		m->twist_impulse = cs_get_f32 (&r);
+		if ((flags & LRG_DYN_MANIFOLD_PAIR) != 0u)
+		{
+			m->sink = cs_get_f32 (&r);
+			m->carried = cs_get_f32 (&r);
+		}
 		length2 = dot3 (m->normal, m->normal);
 		if (!r.ok || (flags & ~CS_FLAGS) != 0u ||
 		    kind < (guint32) LRG_DYNAMICS_CONTACT_SPHERE_SPHERE || kind > (guint32) LRG_DYNAMICS_CONTACT_SHAPES ||
 		    m->n_points > LRG_DYN_MAX_POINTS || cacheable > 1u ||
 		    !(length2 > 0.98f && length2 < 1.02f) ||
-		    !(m->friction >= 0.0f) || !(m->restitution >= 0.0f))
+		    !(m->friction >= 0.0f) || !(m->sink >= 0.0f) || !(m->restitution >= 0.0f))
 			goto fail;
 		m->flags = flags;
 		m->kind = (gint) kind;
@@ -7090,6 +7160,7 @@ lrg_dynamics_world_set_pair_func (LrgDynamicsWorld    *self,
 			m = &g_array_index (self->manifolds, LrgDynManifold, i);
 			mix_materials (self, m);
 			m->rolling = 0.0f;
+			m->sink = 0.0f;
 			m->flags &= ~(LRG_DYN_MANIFOLD_SLIDING | LRG_DYN_MANIFOLD_PAIR);
 			for (k = 0; k < m->n_points; k++)
 				m->points[k].bounce = m->points[k].due = m->points[k].usual = 0.0f;

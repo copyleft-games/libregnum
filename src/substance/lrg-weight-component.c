@@ -386,11 +386,22 @@ forget_body (LrgWeightComponent *self,
 	self->body = LRG_PHYSICS_NO_BODY;
 }
 
-/* how much of a film of water is on it */
+/* how much of a film of water is on it: what drinks is as wet as it is full, and what
+ * it cannot take in stands on it */
 static gdouble
 wet_outside (LrgWeightComponent *self)
 {
-	return CLAMP (self->wetness / rules_of (self)->wet_from, 0.0, 1.0);
+	const gdouble from = rules_of (self)->wet_from;
+	gdouble       water;
+	gdouble       room;
+	gdouble       area;
+
+	if (self->weight == NULL || lrg_weight_get_n_parts (self->weight) == 0 || !(self->wetness > 0.0))
+		return 0.0;
+	water = lrg_weight_get_water (self->weight, 0);
+	room = lrg_weight_get_water_capacity (self->weight, 0);
+	area = _lrg_weight_part_get_area (self->weight, 0);
+	return CLAMP (MAX (room > 0.0 ? water / room : 0.0, area > 0.0 ? (water - room) / (area * from) : 0.0), 0.0, 1.0);
 }
 
 static gboolean

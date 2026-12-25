@@ -38,6 +38,7 @@ enum
 	PROP_MOVING,
 	PROP_PUSHING,
 	PROP_IMPACTS,
+	PROP_SINKING,
 	PROP_WEIGHT_SCALE,
 	PROP_FRICTION_SCALE,
 	PROP_BOUNCE_SCALE,
@@ -65,6 +66,7 @@ static const gsize places[N_PROPS] = {
 	offsetof (WeightRules, moving),
 	offsetof (WeightRules, pushing),
 	offsetof (WeightRules, impacts),
+	offsetof (WeightRules, sinking),
 	offsetof (WeightRules, weight_scale),
 	offsetof (WeightRules, friction_scale),
 	offsetof (WeightRules, bounce_scale),
@@ -212,6 +214,14 @@ lrg_weight_settings_class_init (LrgWeightSettingsClass *klass)
 	 */
 	properties[PROP_IMPACTS] = g_param_spec_boolean ("impacts", NULL, "Blows sound by what they are made of", FALSE, rw);
 	/**
+	 * LrgWeightSettings:sinking:
+	 *
+	 * What stands on something soft sinks into it, while they touch by their materials.
+	 *
+	 * Since: 0.36
+	 */
+	properties[PROP_SINKING] = g_param_spec_boolean ("sinking", NULL, "What stands on something soft sinks into it", FALSE, rw);
+	/**
 	 * LrgWeightSettings:weight-scale:
 	 *
 	 * Times as heavy as in nature.
@@ -259,21 +269,25 @@ lrg_weight_settings_class_init (LrgWeightSettingsClass *klass)
 	/**
 	 * LrgWeightSettings:wet-from:
 	 *
-	 * kg of water by kg of a thing with which its surface is quite wet.
+	 * kg of water on a square metre of surface with which that is quite wet: a tenth of a
+	 * millimetre.  Tyres lose their grip between 0.025 and 0.23 mm (Kulakowski and Harwood,
+	 * ASTM STP 1031, 1990).  What drinks is as wet outside as it is full.
 	 *
 	 * Since: 0.36
 	 */
 	properties[PROP_WET_FROM] =
-		g_param_spec_double ("wet-from", NULL, "kg of water by kg of a thing with which its surface is quite wet", 0.0001, 1000.0, 0.05, rw);
+		g_param_spec_double ("wet-from", NULL, "kg of water on a square metre with which a surface is quite wet", 0.0001, 1000.0, 0.1, rw);
 	/**
 	 * LrgWeightSettings:moving-damping:
 	 *
-	 * Of a liquid that swings, by the critical one.
+	 * Times as fast as a liquid in a smooth tank calms down, which follows from its
+	 * viscosity and the size of the tank (Miles; Stephens, Leonard and Perry, NASA TN
+	 * D-1367, 1962).  Ribs, baffles and foam make it ten times as much and more.
 	 *
 	 * Since: 0.36
 	 */
 	properties[PROP_MOVING_DAMPING] =
-		g_param_spec_double ("moving-damping", NULL, "Of a liquid that swings, by the critical one", 0.0, 1.0, 0.01, rw);
+		g_param_spec_double ("moving-damping", NULL, "Times as fast as a liquid in a smooth tank calms down", 0.0, 1000.0, 1.0, rw);
 	/**
 	 * LrgWeightSettings:moving-speed:
 	 *
@@ -369,8 +383,8 @@ lrg_weight_settings_init (LrgWeightSettings *self)
 	self->rules.bounce_scale = 1.0;
 	self->rules.rolling_scale = 1.0;
 	self->rules.bounce_from = 0.5;
-	self->rules.wet_from = 0.05;
-	self->rules.moving_damping = 0.01;
+	self->rules.wet_from = 0.1;
+	self->rules.moving_damping = 1.0;
 	self->rules.moving_speed = 1.0;
 	self->rules.rest_angle = 35.0;
 	self->rules.push_scale = 1.0;
@@ -432,9 +446,9 @@ static const struct
 	{ PROP_BOUNCE_SCALE, "friction", "bounce", "1", "times the speed that comes back of a blow" },
 	{ PROP_ROLLING_SCALE, "friction", "rolling", "1", "times the resistance of rolling" },
 	{ PROP_BOUNCE_FROM, "friction", "bounce-from", "m/s", "below it nothing bounces" },
-	{ PROP_WET_FROM, "friction", "wet-from", "kg/kg", "water with which a surface is quite wet" },
+	{ PROP_WET_FROM, "friction", "wet-from", "kg/m2", "water with which a surface is quite wet" },
 	{ PROP_MOVING, "fillings", NULL, NULL, "liquid and loose fillings move inside of things" },
-	{ PROP_MOVING_DAMPING, "fillings", "damping", "1", "of a liquid that swings, by the critical one" },
+	{ PROP_MOVING_DAMPING, "fillings", "damping", "1", "times as fast as a liquid in a smooth tank calms down" },
 	{ PROP_MOVING_SPEED, "fillings", "speed", "1", "how fast liquids swing by nature, 0.1 to 1" },
 	{ PROP_REST_ANGLE, "fillings", "rest-angle", "1", "degrees at which loose stuff slides whose material does not say" },
 	{ PROP_PUSHING, "pushing", NULL, NULL, "whoever walks pushes things with a person's strength" },
@@ -443,17 +457,21 @@ static const struct
 	{ PROP_PUSH_USUAL, "pushing", "usual", "N", "on a usual floor" },
 	{ PROP_PUSH_ROUGH, "pushing", "rough", "N", "on a rough floor" },
 	{ PROP_PUSH_BRACED, "pushing", "braced", "N", "with shoulder or back, braced" },
-	{ PROP_IMPACTS, "impacts", NULL, NULL, "blows sound by what things are made of" }
+	{ PROP_IMPACTS, "impacts", NULL, NULL, "blows sound by what things are made of" },
+	{ PROP_SINKING, "sinking", NULL, NULL, "what stands on something soft sinks into it, with friction on" }
 };
 
 void
 _lrg_weight_settings_register_parts (void)
 {
-	static gsize done = 0;
+	static gint done = FALSE;     /* atomic; twice does no harm */
 	guint        i;
 
-	if (!g_once_init_enter (&done))
+	/* whoever is told of a part asks for all others, which leads here again */
+	if (!g_atomic_int_compare_and_exchange (&done, FALSE, TRUE))
 		return;
+	/* the defaults are those of the properties */
+	g_type_class_unref (g_type_class_ref (LRG_TYPE_WEIGHT_SETTINGS));
 	for (i = 0; i < G_N_ELEMENTS (common); i++)
 	{
 		if (common[i].setting == NULL && common[i].meaning != NULL)
@@ -462,7 +480,6 @@ _lrg_weight_settings_register_parts (void)
 			lrg_substance_part_register_setting (common[i].part, common[i].setting, common[i].unit,
 			                                     G_PARAM_SPEC_DOUBLE (properties[common[i].prop])->default_value, common[i].meaning);
 	}
-	g_once_init_leave (&done, 1);
 }
 
 LrgWeightSettings *

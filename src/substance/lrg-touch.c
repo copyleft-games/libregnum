@@ -83,6 +83,9 @@ lrg_touch_side_init (LrgTouchSide *self,
 	self->density = positive (lrg_layers_ask (layers, 0, "density", 293.15, 0.0, 0.0));
 	self->damping = lrg_layers_ask (layers, 0, "damping", temperature, 0.0, 0.0);
 	self->bounce = lrg_layers_ask (layers, 0, "bounce", temperature, 0.0, 0.0);
+	/* six powers of ten in time lie between a test and a blow */
+	self->quick = lrg_layers_ask (layers, 0, "strength-by-decade", temperature, 0.0, 0.0);
+	self->quick = self->quick > 0.0 && isfinite (self->quick) ? 1.0 + 6.0 * self->quick : 1.0;
 	if (!isfinite (self->poisson))
 		self->poisson = 0.3;
 	if (!(self->friction >= 0.0) || !isfinite (self->friction))
@@ -133,6 +136,7 @@ lrg_touch_init (LrgTouch           *self,
 	/* one of which nothing is known is taken for hard */
 	self->modulus = ga + gb > 0.0 ? 1.0 / (ga + gb) : NAN;
 	self->hardness = isnan (a->hardness) ? b->hardness : isnan (b->hardness) ? a->hardness : MIN (a->hardness, b->hardness);
+	self->quick = !isnan (a->hardness) && (isnan (b->hardness) || a->hardness <= b->hardness) ? a->quick : b->quick;
 	self->loss = 0.0;
 	if (ga + gb > 0.0)
 		self->loss = ((a->damping > 0.0 ? a->damping * ga : 0.0) + (b->damping > 0.0 ? b->damping * gb : 0.0)) / (ga + gb);
@@ -152,6 +156,7 @@ lrg_touch_get_yield_speed (const LrgTouch *self,
                            gdouble         mass,
                            gdouble         radius)
 {
+	gdouble hardness;
 	gdouble p;
 	gdouble speed;
 
@@ -159,8 +164,9 @@ lrg_touch_get_yield_speed (const LrgTouch *self,
 	if (!(self->modulus > 0.0) || !(self->hardness > 0.0) || !(mass > 0.0) || !(radius > 0.0))
 		return INFINITY;
 	/* V^2 = 16 / 15 (pi / 2)^5 p^5 R^3 / (E^4 m), in an order that does not overflow */
-	p = self->hardness / self->modulus;
-	speed = 3.1939 * p * p * sqrt (self->hardness * radius * radius * radius / mass);
+	hardness = self->hardness * (self->quick > 0.0 ? self->quick : 1.0);
+	p = hardness / self->modulus;
+	speed = 3.1939 * p * p * sqrt (hardness * radius * radius * radius / mass);
 	return isnan (speed) ? INFINITY : speed;
 }
 
@@ -180,6 +186,39 @@ lrg_touch_get_restitution (const LrgTouch *self,
 	if (x < 1.0)
 		e = 1.4417 * sqrt (1.0 - x * x / 6.0) * sqrt (sqrt (x / (x + 2.0 * sqrt (1.2 - 0.2 * x * x))));
 	return CLAMP (e * self->bounce, 0.0, self->most);
+}
+
+gdouble
+lrg_touch_side_get_mobility (const LrgTouchSide *self,
+                             gdouble             thickness)
+{
+	gdouble bending;
+
+	g_return_val_if_fail (self != NULL, 0.0);
+	if (!(self->stiffness > 0.0) || !(self->density > 0.0) || !(thickness > 0.0) || !isfinite (thickness))
+		return 0.0;
+	bending = self->stiffness * thickness * thickness * thickness / (12.0 * (1.0 - self->poisson * self->poisson));
+	return 1.0 / (8.0 * sqrt (bending * self->density * thickness));
+}
+
+gdouble
+lrg_touch_get_plate_loss (const LrgTouch *self,
+                          gdouble         mobility,
+                          gdouble         speed,
+                          gdouble         mass,
+                          gdouble         radius)
+{
+	gdouble spring;
+	gdouble rate;
+
+	g_return_val_if_fail (self != NULL, 1.0);
+	if (!(mobility > 0.0) || !(self->modulus > 0.0) || !(speed > 0.0) || !(mass > 0.0) || !(radius > 0.0))
+		return 1.0;
+	/* m s'' + F + m a F' = 0 with F = K s^(3/2) has one number in it, a K^(2/5)
+	 * m^(3/5) V^(1/5); its solutions lie on exp (-1.719 of that) within a hundredth */
+	spring = 4.0 / 3.0 * self->modulus * sqrt (radius);
+	rate = mobility * lrg_det_exp (0.4 * lrg_det_log (spring) + 0.6 * lrg_det_log (mass) + 0.2 * lrg_det_log (speed));
+	return lrg_det_exp (-1.719 * MIN (rate, 50.0));
 }
 
 /* half as wide as the patch is, m */
@@ -254,6 +293,8 @@ typedef struct
 {
 	LrgTouchSide side;
 	gdouble      radius;     /* of a ball that touches as it does */
+	gdouble      thin;       /* m, the least of its three sizes; 0: not known */
+	gboolean     plate;      /* and that is little against the others */
 	gboolean     round;      /* it can roll */
 	guint        version;
 	LrgSubstance *substance; /* of the library, or NULL */
@@ -272,6 +313,9 @@ typedef struct
 	gdouble  rolls;          /* radius of what rolls; 0: nothing does */
 	gdouble  scale[3];       /* friction, bounce, rolling */
 	gboolean given;          /* somebody measured it */
+	gdouble  mobility;       /* of those that are plates */
+	gdouble  soft[2];        /* m by (N/m2): what the two give by pressure; 0: hard */
+	gdouble  thin[2];        /* m: how thick those are */
 } Pair;
 
 struct _LrgTouches
@@ -354,6 +398,20 @@ ask_pair (LrgSubstanceLibrary *library,
 
 	*slides = two != NULL ? lrg_substance_pair_get_friction (two, wet, temperature) : NAN;
 	*holds = two != NULL ? lrg_substance_pair_get_friction_at_rest (two, wet, temperature) : NAN;
+}
+
+/* what gives less than a hair under a man is hard */
+#define SOFT (2.0e7)
+
+static void
+set_soft (Pair        *pair,
+          guint        which,
+          const Known *known)
+{
+	const gdouble stiff = known->side.stiffness;
+
+	pair->thin[which] = known->thin;
+	pair->soft[which] = known->thin > 0.0 && stiff > 0.0 && stiff < SOFT ? known->thin / stiff : 0.0;
 }
 
 static void
@@ -470,6 +528,9 @@ find_pair (LrgTouches *self,
 	if (self->law != NULL)
 		self->law (&ka->side, &kb->side, &pair->touch, self->law_data);
 	set_scale (self, pair, ka, kb);
+	set_soft (pair, 0, ka);
+	set_soft (pair, 1, kb);
+	pair->mobility = (ka->plate ? lrg_touch_side_get_mobility (&ka->side, ka->thin) : 0.0) + (kb->plate ? lrg_touch_side_get_mobility (&kb->side, kb->thin) : 0.0);
 	curve = (ka->radius > 0.0 ? 1.0 / ka->radius : 0.0) + (kb->radius > 0.0 ? 1.0 / kb->radius : 0.0);
 	pair->radius = curve > 0.0 ? 1.0 / curve : 0.0;
 	pair->rolls = ka->round ? ka->radius : 0.0;
@@ -506,6 +567,25 @@ say_pair (LrgDynamicsWorld *world,
 		if (lrg_dynamics_world_get_body_kind (world, pair->body_b, &kind, NULL) && kind == LRG_DYNAMICS_BODY_DYNAMIC)
 			mb = lrg_dynamics_world_get_mass (world, pair->body_b);
 		pair->restitution = (gfloat) lrg_touch_get_restitution (&p->touch, pair->closing_speed, ma > 0.0 && mb > 0.0 ? ma * mb / (ma + mb) : MAX (ma, mb), p->radius) * (gfloat) p->scale[1];
+		if (p->mobility > 0.0)
+			pair->restitution *= (gfloat) lrg_touch_get_plate_loss (&p->touch, p->mobility, pair->closing_speed, ma > 0.0 && mb > 0.0 ? ma * mb / (ma + mb) : MAX (ma, mb), p->radius);
+	}
+	if (rules->sinking && (p->soft[0] > 0.0 || p->soft[1] > 0.0) && pair->load > 0.0f)
+	{
+		/* on a point it stands on as much as it has pressed down */
+		const gdouble area = MAX (pair->area, 0.1 * p->radius * p->radius);
+		gdouble       deep = 0.0;
+		guint         i;
+
+		for (i = 0; i < 2 && area > 0.0; i++)
+		{
+			const gdouble by = p->soft[i] * pair->load / area;
+
+			/* it gets harder the flatter it is, and never thinner than nothing */
+			if (by > 0.0)
+				deep += by / (1.0 + by / p->thin[i]);
+		}
+		pair->sink = (gfloat) deep;
 	}
 	if (p->rolls > 0.0 && pair->load > 0.0f)
 		pair->rolling = (gfloat) (lrg_touch_get_rolling (&p->touch, pair->load, p->radius) * p->scale[2]);
@@ -639,6 +719,22 @@ lrg_touches_set_body (LrgTouches         *self,
 		}
 	if (radius > 0.0 && isfinite (radius))
 		known->radius = radius;
+	if (shape != NULL)
+	{
+		gfloat low[3];
+		gfloat high[3];
+		gfloat size[3];
+		guint  k;
+
+		lrg_physics_shape_get_local_bounds (shape, low, high);
+		for (k = 0; k < 3; k++)
+			size[k] = high[k] - low[k];
+		known->thin = MIN (MIN (size[0], size[1]), size[2]);
+		if (!isfinite (known->thin))
+			known->thin = 0.0;
+		/* the middle one tells a plate from a rod */
+		known->plate = known->thin > 0.0 && MAX (MIN (size[0], size[1]), MIN (MAX (size[0], size[1]), size[2])) > 8.0 * known->thin;
+	}
 	g_hash_table_replace (self->bodies, GUINT_TO_POINTER (body), known);
 }
 

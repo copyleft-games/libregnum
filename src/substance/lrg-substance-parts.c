@@ -15,6 +15,7 @@
 
 #include "lrg-substance-parts.h"
 #include "lrg-substance-private.h"
+#include "lrg-weight-settings-private.h"
 #include "../lrg-log.h"
 #include "../world3d/lrg-entity3d.h"
 #include "../world3d/lrg-world3d.h"
@@ -146,6 +147,8 @@ ensure_known (void)
 	known = g_ptr_array_new ();
 	for (i = 0; i < G_N_ELEMENTS (engine_parts); i++)
 		know (g_quark_from_static_string (engine_parts[i].name))->meaning = g_strdup (engine_parts[i].meaning);
+	/* a file may name them before anything has a weight */
+	_lrg_weight_settings_register_parts ();
 }
 
 static const KnownPart *

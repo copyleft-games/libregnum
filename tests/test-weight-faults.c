@@ -595,6 +595,215 @@ test_pendulum (void)
 	physics_check ("weight", "The same while it gets ten times as heavy in eleven steps", "the mass does not count", "s", period[0], period[1], 0.01);
 }
 
+/* --- how fast it calms down --- */
+
+static void
+test_calming (void)
+{
+	static const struct
+	{
+		const gchar *liquid;
+		gdouble      radius;
+		gdouble      level;
+		const gchar *what;
+	} drums[] = {
+		{ "water", 0.15, 0.7, "Water in a smooth drum of 30 cm loses by swing" },
+		{ "water", 0.45, 0.6, "Water in one of 90 cm" },
+		{ "water", 0.45, 0.2, "The same, a fifth full" }
+	};
+	guint i;
+
+	for (i = 0; i < G_N_ELEMENTS (drums); i++)
+	{
+		const gdouble               r = drums[i].radius, high = 4.0 * r, h = drums[i].level * high;
+		g_autoptr(LrgDynamicsWorld) world = lrg_dynamics_world_new ();
+		g_autoptr(LrgPhysicsShape)  drum = lrg_physics_shape_new_cylinder ((gfloat) r + 0.001f, (gfloat) (0.5 * high) + 0.001f);
+		g_autoptr(LrgWeight)        weight = lrg_weight_new_simple (drum, "lead 1 mm", NULL);
+		g_autoptr(LrgWeightLink)    link = NULL;
+		const gfloat                down[3] = { 0, (gfloat) -G, 0 }, at[3] = { 0, 0, 0 };
+		const gfloat                upright[4] = { 0, 0, 0, 1 };
+		const gfloat                none[9] = { 1e9f, 0, 0, 0, 1e9f, 0, 0, 0, 1e9f };
+		const gdouble               thick = 1.002e-3 / 998.2;       /* water at 20 degrees */
+		const gdouble               decrement = 5.23 * sqrt (thick) * pow (r, -0.75) * pow (G, -0.25) *
+		                                        (h < r ? 1.0 + 2.0 * (1.0 - h / r) / sinh (3.68 * h / r) : 1.0);
+		gdouble                     peaks[2] = { 0.0, 0.0 };
+		gfloat                      c[3], last = 0.0f, first = 0.0f;
+		guint                       body, n, swings = 0;
+
+		/* the drum itself is held: only the water moves */
+		lrg_dynamics_world_set_step_limits (world, 1.0f / 240.0f, 4, NULL);
+		lrg_dynamics_world_set_gravity (world, down, NULL);
+		lrg_dynamics_world_add_body (world, drum, LRG_DYNAMICS_BODY_DYNAMIC, 1, at, NULL, &body, NULL);
+		lrg_weight_set_filling (weight, 0, drums[i].liquid, drums[i].level, LRG_WEIGHT_FILLING_LIQUID);
+		link = lrg_weight_link_new (weight, world, body);
+		lrg_dynamics_world_set_mass_properties (world, body, 1e9f, at, none, NULL);
+		{
+			const gfloat pushed[3] = { 0.02f, 0, 0 };
+
+			lrg_dynamics_world_step (world, 1.0f / 240.0f, NULL, NULL);
+			lrg_dynamics_world_set_linear_velocity (world, body, pushed, NULL);
+			lrg_dynamics_world_step (world, 1.0f / 240.0f, NULL, NULL);
+			lrg_dynamics_world_set_linear_velocity (world, body, at, NULL);
+		}
+		for (n = 0; n < 240 * 60; n++)
+		{
+			lrg_dynamics_world_step (world, 1.0f / 240.0f, NULL, NULL);
+			lrg_dynamics_world_set_linear_velocity (world, body, at, NULL);
+			lrg_dynamics_world_set_pose (world, body, at, upright, NULL);
+			lrg_filling_get_center (lrg_weight_link_get_filling (link, 0), c);
+			if (n > 0 && first > 0.0f && c[0] <= 0.0f && last > 0.0f)
+				swings++;
+			first = 1.0f;
+			last = c[0];
+			if (swings == 2)
+				peaks[0] = MAX (peaks[0], c[0]);
+			if (swings == 32)
+				peaks[1] = MAX (peaks[1], c[0]);
+			if (swings > 32)
+				break;
+		}
+		g_assert_cmpuint (swings, >, 32);
+		physics_check ("weight", drums[i].what, "5.23 nu^1/2 R^-3/4 g^-1/4 by depth: NASA TN D-1367 (1962)", "%", 100.0 * decrement, 100.0 * log (peaks[0] / peaks[1]) / 30.0, 2.0 * decrement);
+	}
+}
+
+/* --- thin plates --- */
+
+/* the blow of a ball on a wide plate, step by step: m s'' = - F - m a F', F = k s^(3/2) */
+static gdouble
+zener (gdouble mobility,
+       gdouble spring,
+       gdouble mass,
+       gdouble speed)
+{
+	const gdouble time = pow (mass * mass / (spring * spring * speed), 0.2);
+	const gdouble dt = time / 20000.0;
+	gdouble       s = 0.0, u;
+	guint         i;
+
+	/* s is what is pressed in; the plate gives way at a F */
+	for (i = 0; i < 400000; i++)
+	{
+		const gdouble force = spring * pow (MAX (s, 0.0), 1.5);
+
+		speed -= force / mass * dt;
+		u = speed - mobility * force;
+		s += u * dt;
+		if (s <= 0.0)
+			break;
+	}
+	return -speed;
+}
+
+static void
+test_plates (void)
+{
+	g_autoptr(LrgLayers) steel = lrg_layers_new_from_text ("mild-steel", NULL);
+	g_autoptr(LrgLayers) glass = lrg_layers_new_from_text ("window-glass", NULL);
+	LrgTouchSide         ball, pane;
+	LrgTouch             two;
+	const gdouble        r = 0.005, v = 1.0, m = 7850.0 * 4.0 / 3.0 * G_PI * r * r * r;
+	const gdouble        thin[] = { 0.003, 0.006, 0.012, 0.050 };
+	static const gchar *const words[] = { "A steel ball of 1 cm at 1 m/s comes back from 3 mm of glass with", "From 6 mm", "From 12 mm", "From 5 cm" };
+	guint                i;
+
+	g_assert_true (lrg_touch_side_init (&ball, steel, 293.15, 0, 0));
+	g_assert_true (lrg_touch_side_init (&pane, glass, 293.15, 0, 0));
+	lrg_touch_init (&two, &ball, &pane);
+	for (i = 0; i < G_N_ELEMENTS (thin); i++)
+	{
+		const gdouble a = lrg_touch_side_get_mobility (&pane, thin[i]);
+
+		physics_check ("weight", words[i], "Zener 1941, integrated", "", zener (a, 4.0 / 3.0 * two.modulus * sqrt (r), m, v), lrg_touch_get_plate_loss (&two, a, v, m, r), 0.012);
+	}
+	g_assert_cmpfloat (lrg_touch_get_plate_loss (&two, 0.0, v, m, r), ==, 1.0);
+}
+
+/* --- soft --- */
+
+static void
+test_sinking (void)
+{
+	guint on;
+
+	for (on = 0; on < 2; on++)
+	{
+		g_autoptr(LrgWorld3D) world = NULL;
+		LrgEntity3D          *mat;
+		LrgEntity3D          *block;
+		LrgWeightComponent   *weight;
+		gfloat                size[3] = { 0.5f, 0.1f, 0.5f };
+		gfloat                p[3];
+		gdouble               strain;
+		gdouble               stiff;
+
+		say (on ? "weight, friction, sinking" : "weight, friction");
+		world = new_place (1.0f / 60.0f);
+		mat = add_box (world, "soft-foam", 0, -0.1, 0, 0.5, LRG_DYNAMICS_BODY_STATIC);
+		g_object_set (lrg_entity3d_get_component (mat, LRG_TYPE_COLLIDER_COMPONENT3D), "half-extent-y", size[1], NULL);
+		block = add_box (world, "pine", 0, 0.101, 0, 0.1, LRG_DYNAMICS_BODY_DYNAMIC);
+		weight = weight_of (block);
+		run (world, 4.0);
+		lrg_entity3d_get_world_position (block, p);
+		if (!on)
+		{
+			near (p[1], 0.1, 0.002);
+			say ("");
+			continue;
+		}
+		{
+			g_autoptr(LrgLayers) foam = lrg_layers_new_from_text ("soft-foam", NULL);
+			LrgTouchSide         side;
+
+			g_assert_true (lrg_touch_side_init (&side, foam, 293.15, 0, 0));
+			stiff = side.stiffness;
+		}
+		strain = lrg_weight_component_get_mass (weight) * G / 0.04 / stiff;
+		physics_check ("weight", "A block of pine of 20 cm sinks into 20 cm of soft foam by", "pressure by stiffness, x / (1 + x)", "mm",
+		               1000.0 * 0.2 * strain / (1.0 + strain), 1000.0 * (0.1 - p[1]), 0.05 * 200.0 * strain + 1.0);
+		/* ten times as heavy: deeper, and it comes up again */
+		{
+			const gdouble before = 0.1 - p[1];
+
+			g_object_set (weight, "load", 9.0 * lrg_weight_component_get_mass (weight), NULL);
+			run (world, 4.0);
+			lrg_entity3d_get_world_position (block, p);
+			strain *= 10.0;
+			near (0.1 - p[1], 0.2 * strain / (1.0 + strain), 0.05 * 0.2 * strain / (1.0 + strain) + 0.001);
+			g_object_set (weight, "load", 0.0, NULL);
+			run (world, 6.0);
+			lrg_entity3d_get_world_position (block, p);
+			near (0.1 - p[1], before, 0.002);
+		}
+		say ("");
+	}
+}
+
+/* --- wet --- */
+
+static void
+test_wet (void)
+{
+	g_autoptr(LrgWorld3D) world = NULL;
+	LrgEntity3D          *steel;
+	LrgTouches           *touches;
+
+	say ("weight, friction");
+	world = new_place (1.0f / 60.0f);
+	add_box (world, "concrete", 0, -0.5, 0, 20, LRG_DYNAMICS_BODY_STATIC);
+	/* a cube of a metre has six square metres: a film of a tenth of a millimetre are
+	 * 0.6 kg on its eight tonnes */
+	steel = add_box (world, "mild-steel", 0, 0.5, 0, 0.5, LRG_DYNAMICS_BODY_DYNAMIC);
+	g_object_set (weight_of (steel), "wetness", 0.3 / 7850.0, NULL);
+	run (world, 0.1);
+	touches = lrg_touches_get (lrg_world3d_get_physics (world));
+	near (lrg_touches_get_body (touches, body_of (steel))->water, 0.5, 0.01);
+	g_object_set (weight_of (steel), "wetness", 0.7 / 7850.0, NULL);
+	run (world, 0.1);
+	near (lrg_touches_get_body (touches, body_of (steel))->water, 1.0, 0.0);
+	say ("");
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -609,5 +818,9 @@ main (int   argc,
 	g_test_add_func ("/weight-faults/edits", test_edits);
 	g_test_add_func ("/weight-faults/switches", test_switches);
 	g_test_add_func ("/weight-faults/pendulum", test_pendulum);
+	g_test_add_func ("/weight-faults/calming", test_calming);
+	g_test_add_func ("/weight-faults/plates", test_plates);
+	g_test_add_func ("/weight-faults/sinking", test_sinking);
+	g_test_add_func ("/weight-faults/wet", test_wet);
 	return g_test_run ();
 }

@@ -19,7 +19,7 @@ typedef struct
 	gboolean moving;
 	gboolean pushing;
 	gboolean impacts;
-	guint32  none;           /* fills up: rules are compared as a whole */
+	gboolean sinking;        /* an even number of them: rules are compared as a whole */
 	gdouble  weight_scale;
 	gdouble  friction_scale;
 	gdouble  bounce_scale;

@@ -583,7 +583,8 @@ gboolean
 _lrg_weight_part_moves (LrgWeight        *self,
                         guint             part,
                         LrgWeightFilling *out_kind,
-                        gdouble          *out_rest_angle)
+                        gdouble          *out_rest_angle,
+                        gdouble          *out_thickness)
 {
 	const Part *p = get_part (self, part);
 	gdouble     angle;
@@ -592,6 +593,13 @@ _lrg_weight_part_moves (LrgWeight        *self,
 		return FALSE;
 	angle = p->kind == LRG_WEIGHT_FILLING_LOOSE ? lrg_layers_ask (p->filling, 0, "rest-angle", USUAL_TEMPERATURE, 0.0, 0.0) : 0.0;
 	*out_kind = p->kind;
+	if (out_thickness != NULL)
+	{
+		/* m2/s; of what does not say it, water's */
+		const gdouble thick = lrg_layers_ask (p->filling, 0, "viscosity", USUAL_TEMPERATURE, 0.0, 0.0) / filling_density (p);
+
+		*out_thickness = thick > 0.0 && isfinite (thick) ? thick : 1.0e-6;
+	}
 	*out_rest_angle = isfinite (angle) ? CLAMP (angle, 0.0, 90.0) : NAN;
 	return TRUE;
 }
@@ -773,6 +781,15 @@ lrg_weight_set_dented (LrgWeight    *self,
 	solid = _lrg_weight_solid_new_mesh (positions, n_floats / 3u, indices, n_indices);
 	if (solid != NULL)
 		reshape (self, p, solid);
+}
+
+gdouble
+_lrg_weight_part_get_area (LrgWeight *self,
+                           guint      part)
+{
+	const Part *p = get_part (self, part);
+
+	return p != NULL && p->solid != NULL ? _lrg_weight_solid_get_area (p->solid) : 0.0;
 }
 
 void
@@ -1030,7 +1047,7 @@ lrg_weight_set_down (LrgWeight     *self,
 		gdouble          rest;
 		gdouble          dot;
 
-		if (!part->used || !_lrg_weight_part_moves (self, i, &kind, &rest))
+		if (!part->used || !_lrg_weight_part_moves (self, i, &kind, &rest, NULL))
 			continue;
 		dot = d[0] * part->down[0] + d[1] * part->down[1] + d[2] * part->down[2];
 		if (dot >= SAME_WAY)

@@ -37,6 +37,8 @@ typedef struct _LrgTouchSide LrgTouchSide;
  * @bounce: the most it gives back of a gentle blow, %NAN when it is not known
  * @water: 0 dry, 1 a film of water on it
  * @ice: 0 none, 1 ice all over it
+ * @quick: times as hard for a blow, which is over in a ten-thousandth of a second, as for
+ *   the minute of a test; 0 counts as 1
  *
  * One of two surfaces, as far as touching goes.  Numbers that are not known are
  * %NAN and are not guessed: what needs them is then not worked out.
@@ -55,6 +57,7 @@ struct _LrgTouchSide
 	gdouble bounce;
 	gdouble water;
 	gdouble ice;
+	gdouble quick;
 };
 
 LRG_AVAILABLE_IN_ALL
@@ -118,6 +121,7 @@ typedef struct _LrgTouch LrgTouch;
  * @bounce: what the loss factor leaves of a blow too gentle to leave a mark
  * @most: the measured #LrgTouchSide.bounce of the one that gives more, which nothing
  *   comes back above; 1 when there is none
+ * @quick: times as hard @hardness is for a blow; 0 counts as 1
  *
  * Two surfaces against each other.
  *
@@ -132,6 +136,7 @@ struct _LrgTouch
 	gdouble loss;
 	gdouble bounce;
 	gdouble most;
+	gdouble quick;
 };
 
 LRG_AVAILABLE_IN_ALL
@@ -203,7 +208,7 @@ gdouble lrg_touch_get_yield_speed (const LrgTouch *self,
  *
  * What comes back of a blow: less than all by the loss factor, and falling with
  * speed to the power of a quarter once the softer one yields (Thornton 1997).
- * Bending of thin plates and floors takes more, which is not counted.
+ * What thin plates take, see lrg_touch_get_plate_loss().
  *
  * Returns: speed after by speed before, 0 to 1
  *
@@ -214,6 +219,45 @@ gdouble lrg_touch_get_restitution (const LrgTouch *self,
                                    gdouble         speed,
                                    gdouble         mass,
                                    gdouble         radius);
+
+/**
+ * lrg_touch_side_get_mobility:
+ * @self: what a plate is made of
+ * @thickness: m
+ *
+ * How fast a wide plate gives way where it is pushed: 1 / (8 sqrt (D rho h)), D its
+ * stiffness against bending.
+ *
+ * Returns: m/s by N, 0 when it is not known
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_touch_side_get_mobility (const LrgTouchSide *self,
+                                     gdouble             thickness);
+
+/**
+ * lrg_touch_get_plate_loss:
+ * @self: an #LrgTouch
+ * @mobility: lrg_touch_side_get_mobility() of the plate; the sum where both are plates
+ * @speed: at which they come together, m/s
+ * @mass: of what strikes, kg
+ * @radius: how round it is where it strikes, m
+ *
+ * What a plate or a thin floor takes of a blow by bending away under it: its waves carry
+ * it off and do not come back in time (Raman 1920, Zener 1941).  It counts beside
+ * lrg_touch_get_restitution().
+ *
+ * Returns: 0 to 1: 1 for a thick one, near 0 for a heavy thing on a thin plate
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_touch_get_plate_loss (const LrgTouch *self,
+                                  gdouble         mobility,
+                                  gdouble         speed,
+                                  gdouble         mass,
+                                  gdouble         radius);
 
 /**
  * lrg_touch_get_rolling:

@@ -86,11 +86,16 @@ G_GNUC_INTERNAL gdouble _lrg_weight_fill (const gdouble *corners,
                                           WeightCut     *out);
 
 /* Whether the filling of a part moves, how, and its angle of rest in degrees: NaN when
- * its material does not say. */
+ * its material does not say; @out_thickness (nullable) its viscosity by density. */
 G_GNUC_INTERNAL gboolean _lrg_weight_part_moves (LrgWeight        *self,
                                                  guint             part,
                                                  LrgWeightFilling *out_kind,
-                                                 gdouble          *out_rest_angle);
+                                                 gdouble          *out_rest_angle,
+                                                 gdouble          *out_thickness);
+
+/* m2 of the surface of a part */
+G_GNUC_INTERNAL gdouble  _lrg_weight_part_get_area (LrgWeight *self,
+                                                    guint      part);
 
 /* lrg_weight_set_dented() with a shape. */
 G_GNUC_INTERNAL void     _lrg_weight_set_dented_shape (LrgWeight       *self,

@@ -82,6 +82,8 @@ ask_liquid (gpointer     substance,
 	(void) rate;
 	if (g_str_equal (property, "density"))
 		return ((const LrgLiquid *) substance)->density;
+	if (g_str_equal (property, "viscosity"))
+		return ((const LrgLiquid *) substance)->viscosity;
 	return NAN;
 }
 

@@ -212,6 +212,8 @@ typedef struct
 	 * which the normal force acts ahead of a rolling body. */
 	gfloat              rolling;
 	gfloat              roll_impulse[3];
+	gfloat              carried;     /* N, a mean over a few substeps */
+	gfloat              sink;        /* how far one lies in the other where that is soft, m; 0 without a pair function */
 } LrgDynManifold;
 
 /* Velocity-level setup of one manifold for a substep of @dt. */

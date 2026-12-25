@@ -1378,7 +1378,7 @@ lrg_dyn_manifold_setup (LrgDynManifold                 *m,
 		 * with the restitution. Penetration is left to the position
 		 * pass (no velocity bias, so no energy is added). */
 		vn = cs_row_velocity (a, b, m->normal, &p->normal_row);
-		p->target_velocity = (p->depth < 0.0f) ? p->depth / dt : 0.0f;
+		p->target_velocity = (p->depth - m->sink < 0.0f) ? (p->depth - m->sink) / dt : 0.0f;
 		if (m->restitution > 0.0f && vn < -settings->restitution_threshold &&
 		    (p->depth >= 0.0f || -vn * dt > -p->depth))
 			p->target_velocity = MAX (p->target_velocity, -m->restitution * vn);
@@ -1665,7 +1665,8 @@ lrg_dyn_manifold_solve_position (LrgDynManifold                 *m,
 		/* Positive separation is a gap; allow slop of penetration. */
 		separation = (pb[0] - pa[0]) * m->normal[0] +
 		             (pb[1] - pa[1]) * m->normal[1] +
-		             (pb[2] - pa[2]) * m->normal[2] + settings->penetration_slop;
+		             (pb[2] - pa[2]) * m->normal[2] +
+		             (m->sink > 0.0f ? m->sink + 0.001f : settings->penetration_slop);
 		if (separation >= 0.0f)
 			continue;
 		k = cs_row_mass (a, b, ra, rb, m->normal);
@@ -1751,6 +1752,8 @@ lrg_dyn_manifold_match (LrgDynManifold       *m,
 		m->tangent_impulse[1] = old->tangent_impulse[1];
 		m->twist_impulse = old->twist_impulse;
 		m->flags |= old->flags & LRG_DYN_MANIFOLD_SLIDING;
+		m->sink = old->sink;
+		m->carried = old->carried;
 	}
 	return matched;
 }
