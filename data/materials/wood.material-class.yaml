@@ -49,3 +49,9 @@ smoke-color: "#6e6a64"
 break-pattern: splinter
 chunk-size: 0.15 m
 sound-family: wood
+bound-water: 0.12
+rot-delay: 325 day
+soot-share: 0.015
+fade-dose: 5 GJ/m2
+faded-color: "#8c8c87"
+chalking-rate: 1.4e-11 m/s

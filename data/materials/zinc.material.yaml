@@ -20,6 +20,16 @@ corrosion-rate-sea: 0.114 mm/year
 electrode-potential: -1.0 V
 resistivity: 5.9e-8 ohm m
 color: "#a3a8ab"
+corrosion-slowing: 0.813
+corrosion-salt-share: 0.144678
+corrosion-sulphur-power: 0.44
+corrosion-sulphur-damp: 0.046
+corrosion-salt-power: 0.57
+corrosion-salt-damp: 0.008
+corrosion-salt-warm: 0.085 1/K
+corrosion-cold: 0.038 1/K
+corrosion-hot: 0.071 1/K
+rust-gain: 1.52
 sources:
   periodictable.com/Elements/030/data.html: density, poisson-ratio, hardness, conductivity, heat-capacity, expansion, melting-point, resistivity
   "azom.com/properties.aspx?ArticleID=749, middle of 90 to 110 GPa, 75 to 160 and 90 to 200 MPa, 0.2 to 0.9, 35 to 120": stiffness, yield-strength, tensile-strength, strain-at-break, toughness
@@ -29,3 +39,6 @@ sources:
   "Reinhart 1969, NCEL N-1023 (archive.org) table 24, 1.5 m deep, 4.5 mil/year in the first half year; diecasting-fr.zinc.org has 12 to 25 um/year": corrosion-rate-sea
   "corrosion.com.au, corrosion potentials in flowing sea water against calomel, -0.98 to -1.03": electrode-potential
   guess: color
+  ISO 9223:2012 equations 1 to 4: corrosion-salt-share, corrosion-sulphur-power, corrosion-sulphur-damp, corrosion-salt-power, corrosion-salt-damp, corrosion-salt-warm, corrosion-cold, corrosion-hot
+  ISO 9224:2012 table 2, B1: corrosion-slowing
+  Zn(OH)2 by Zn, molar masses: rust-gain

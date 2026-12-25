@@ -23,6 +23,9 @@ water-capacity: 0.055
 water-uptake: 0.02 kg/(m2 s^1/2)
 sound-absorption: { frequency: { 125 Hz: 0.01, 250 Hz: 0.01, 500 Hz: 0.015, 1000 Hz: 0.02, 4000 Hz: 0.02 } }
 color: "#9b9b94"
+carbonation-rate: 4 mm
+chloride-diffusivity: 2e-12 m2/s
+frost-loss: 2 um
 sources:
   engineeringtoolbox.com/concrete-properties-d_1223.html, 2240 to 2400: density
   eurocodeapplied.com, concrete design properties by EN 1992-1-1, falling with heat as strength by strain in EN 1992-1-2 table 3.1: stiffness
@@ -34,5 +37,5 @@ sources:
   EN 1992-1-2 3.3.2: heat-capacity
   engineeringtoolbox.com/emissivity-coefficients-d_447.html: emissivity
   sengpielaudio.com/calculator-RT60Coeff.htm, unpainted: sound-absorption
-  "guess: 0.13 of pores in usual concrete, full of water": porosity, water-capacity
+  "guess: 0.13 of pores in usual concrete, full of water": porosity, water-capacity, carbonation-rate, chloride-diffusivity, frost-loss
   guess: softening-point, friction-wet, water-uptake, color

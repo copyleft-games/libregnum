@@ -22,6 +22,7 @@ emissivity: 0.92
 water-angle: 97 degrees
 water-angle-spread: 14 degrees
 color: "#e6e8e6"
+soot-share: 0.06
 sources:
   Lyon and Janssens, Polymer Flammability, DOT/FAA/AR-05/14, table A-3, PE (HD): density, conductivity, heat-capacity
   roechling.com data sheet Play-Tec, PE-HD, at least 1.1; en.wikipedia.org/wiki/Young%27s_modulus 0.97 to 1.38: stiffness
@@ -39,3 +40,4 @@ sources:
   "guess: a little less than at rest": friction
   "guess: little before it melts, though soft from 70 C on": softening-point
   guess: poisson-ratio, toughness, color
+  Tewarson, SFPE Handbook, yields of well ventilated fires, from memory: soot-share

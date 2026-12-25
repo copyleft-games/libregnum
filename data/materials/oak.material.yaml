@@ -23,6 +23,8 @@ swelling: 0.11
 rot-rate: 0.04 1/year
 emissivity: 0.89
 color: "#a37c4f"
+rot-delay: 975 day
+chalking-rate: 7e-12 m/s
 sources:
   Wood Handbook FPL-GTR-190 table 5-3a, white oak, weighed with its 12 % of water: density
   Wood Handbook FPL-GTR-190 table 5-3a, white oak at 12 % and green, heat by König, on whom EN 1995-1-2 rests, as drawn in doi.org/10.52202/080513-0572 figure 2d: stiffness
@@ -40,6 +42,7 @@ sources:
   "Blass and Sandhaas, Timber Engineering 2017, table G1-2 (EN 1995-1-2), 0.5 mm charred by the minute, by the density": burning-rate
   engineeringtoolbox.com/friction-coefficients-d_778.html, oak on oak along the grain: friction, friction-at-rest
   engineeringtoolbox.com/emissivity-coefficients-d_447.html, oak planed: emissivity
-  "guess: 0.41 MPa m^1/2 along the grain (Wood Handbook table 5-10, red oak) by the grain-ratio": toughness
+  "guess: 0.41 MPa m^1/2 along the grain (Wood Handbook table 5-10, red oak) by the grain-ratio": toughness, rot-delay
   "guess: resistant heartwood (Wood Handbook table 14-1), a post in the ground some 15 to 20 years": rot-rate
   guess: color
+  Wood Handbook FPL-GTR-190 chapter 16, weather takes some 6 mm of softwood and 3 mm of dense hardwood in a century, from memory, by a mean sun of 130 W/m2: chalking-rate

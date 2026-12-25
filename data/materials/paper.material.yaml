@@ -23,11 +23,13 @@ water-angle: 90 degrees
 water-angle-spread: 60 degrees
 color: "#f4f2ea"
 break-pattern: slice
+fade-dose: 3 GJ/m2
+faded-color: "#e2cf9a"
 sources:
   engineeringtoolbox.com/density-solids-d_1265.html, 700 to 1150: density
   "Cepi-CTS handbook 5:1 (2026), papers of 85 to 105 g/m2 bear some 4.5 to 5.8 kN/m; by 0.1 mm of thickness; wet a guess": tensile-strength
   "Cepi-CTS handbook 5:1 (2026), 1 to 2 %": strain-at-break
-  "guess: arXiv 2012.08597 has 4.5 GPa for its fibres when dry, falling as they get damp": stiffness
+  "guess: arXiv 2012.08597 has 4.5 GPa for its fibres when dry, falling as they get damp": stiffness, fade-dose, faded-color
   engineeringtoolbox.com/thermal-conductivity-d_429.html; wet a guess: conductivity
   engineeringtoolbox.com/specific-heat-solids-d_154.html: heat-capacity
   engineeringtoolbox.com/fuels-ignition-temperatures-d_171.html, 218 to 246 C: ignition-point

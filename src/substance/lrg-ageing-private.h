@@ -100,6 +100,14 @@ void _lrg_ageing_set_state (LrgAgeing *self,
                             gdouble    wetness,
                             gdouble    temperature);
 
+/* m that corrosion took from all its faces, and the share of its strength that rot left */
+G_GNUC_INTERNAL
+gdouble _lrg_ageing_get_corroded (LrgAgeing *self);
+G_GNUC_INTERNAL
+gdouble _lrg_ageing_get_rot_left (LrgAgeing *self);
+/* m of a plate that are char, molten or gone */
+G_GNUC_INTERNAL
+gdouble _lrg_heating_get_lost (LrgHeating *self);
 /* what of the books was handed to the air already */
 G_GNUC_INTERNAL
 LrgHeatBooks * _lrg_heating_get_given (LrgHeating *self);

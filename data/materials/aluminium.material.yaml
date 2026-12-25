@@ -24,6 +24,19 @@ corrosion-rate-sea: 28 um/year
 electrode-potential: -0.88 V
 resistivity: 4.0e-8 ohm m
 color: "#c4c6c8"
+corrosion-slowing: 0.728
+corrosion-salt-share: 0.310449
+corrosion-sulphur-power: 0.73
+corrosion-sulphur-damp: 0.025
+corrosion-salt-power: 0.6
+corrosion-salt-damp: 0.02
+corrosion-salt-warm: 0.094 1/K
+corrosion-cold: 0.009 1/K
+corrosion-hot: 0.043 1/K
+pitting-rate: 0.2 mm/year
+melt-density: 2377 kg/m3
+melt-viscosity: 1.38e-3 Pa s
+melt-tension: 0.9 J/m2
 sources:
   azom.com/article.aspx?ArticleID=6636, 6061: density, poisson-ratio, strain-at-break, hardness, fatigue-strength, conductivity, expansion, melting-point
   azom.com/article.aspx?ArticleID=6636, 6061, falling with heat by EN 1999-1-2 table 2: stiffness
@@ -35,6 +48,9 @@ sources:
   "ISO 9223:2012 table 2, border of C2 and C3, 0.6 g/m2": corrosion-rate
   "corrosion.com.au, corrosion potentials in flowing sea water against calomel, aluminium alloys, middle of -0.76 to -1.00": electrode-potential
   "Reinhart 1969, NCEL N-1023 (archive.org) table 3, 6061 at 1.5 m deep, 1.0 and 1.2 mil/year in the first half year": corrosion-rate-sea
-  "guess: within the 22 to 35 that Ashby and Ansys 2021 give for aluminium alloys": toughness
+  "guess: within the 22 to 35 that Ashby and Ansys 2021 give for aluminium alloys": toughness, pitting-rate, melt-tension
   "guess: no page seen for 6061; engineeringtoolbox.com has 3.4 to 3.7e-8 for 2014 and 3003": resistivity
   guess: softening-point, color
+  ISO 9223:2012 equations 1 to 4: corrosion-salt-share, corrosion-sulphur-power, corrosion-sulphur-damp, corrosion-salt-power, corrosion-salt-damp, corrosion-salt-warm, corrosion-cold, corrosion-hot
+  ISO 9224:2012 table 2, B1: corrosion-slowing
+  Assael and others 2006, liquid aluminium, from memory: melt-density, melt-viscosity

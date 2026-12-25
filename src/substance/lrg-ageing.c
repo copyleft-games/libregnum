@@ -825,6 +825,24 @@ lrg_ageing_get_thickness (LrgAgeing *self)
 }
 
 gdouble
+_lrg_ageing_get_corroded (LrgAgeing *self)
+{
+	return self->faces * amount_of (self, "corrosion", FALSE);
+}
+
+gdouble
+_lrg_ageing_get_rot_left (LrgAgeing *self)
+{
+	const gint    slot = _lrg_ageing_law_get_slot ("rot");
+	const Entry  *entry = slot >= 0 ? find_entry (self, (guint) slot, FALSE) : NULL;
+	LrgAgeingLaw *law = slot >= 0 ? _lrg_ageing_law_at ((guint) slot) : NULL;
+
+	if (entry == NULL || law == NULL || !entry->concerned)
+		return 1.0;
+	return LRG_AGEING_LAW_GET_CLASS (law)->change (law, self, entry->numbers, entry->n_numbers, entry->amount.mean, "tensile-strength", 1.0);
+}
+
+gdouble
 lrg_ageing_get_new_thickness (LrgAgeing *self)
 {
 	g_return_val_if_fail (LRG_IS_AGEING (self), 0.0);

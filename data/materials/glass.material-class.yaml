@@ -38,3 +38,5 @@ dust-color: "#e6f0f5"
 break-pattern: radial
 chunk-size: 0.1 m
 sound-family: glass
+melt-viscosity: { temperature: { 720 C: 4e6 Pa s, 820 C: 2e5 Pa s, 1030 C: 1000 Pa s, 1200 C: 100 Pa s, 1450 C: 10 Pa s } }
+melt-tension: 0.3 J/m2

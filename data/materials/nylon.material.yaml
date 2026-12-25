@@ -22,6 +22,7 @@ water-angle: 69 degrees
 water-angle-spread: 28 degrees
 water-capacity: 0.06
 color: "#e4dfd0"
+soot-share: 0.075
 sources:
   Lyon and Janssens, Polymer Flammability, DOT/FAA/AR-05/14, table A-3, PA66: density, conductivity, heat-capacity
   engineeringtoolbox.com/polymer-properties-d_1222.html: stiffness, tensile-strength, strain-at-break, hardness
@@ -37,3 +38,4 @@ sources:
   "guess: it holds past its glass transition (72 C when dry) and nearly till it melts": softening-point
   "guess: 0.085 under water, less the 0.025 of a room": water-capacity
   guess: toughness, color
+  Tewarson, SFPE Handbook, yields of well ventilated fires, from memory: soot-share

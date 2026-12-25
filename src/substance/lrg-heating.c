@@ -1863,6 +1863,12 @@ _lrg_heating_get_ready (LrgHeating *self,
 }
 
 gdouble
+_lrg_heating_get_lost (LrgHeating *self)
+{
+	return MAX (self->thickness - lrg_heating_get_sound_thickness (self), 0.0);
+}
+
+gdouble
 _lrg_heating_ask_cold (LrgHeating  *self,
                        const gchar *property)
 {

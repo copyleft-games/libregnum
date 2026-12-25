@@ -22,6 +22,7 @@ water-angle: 84 degrees
 water-angle-spread: 16 degrees
 water-capacity: 0.0025
 color: "#e2eaee"
+soot-share: 0.112
 sources:
   en.wikipedia.org/wiki/Polycarbonate: density, stiffness, poisson-ratio, friction, refraction, conductivity, heat-capacity, expansion
   en.wikipedia.org/wiki/Polycarbonate, 55 to 75: tensile-strength
@@ -36,3 +37,4 @@ sources:
   "guess: a little below where it breaks": yield-strength
   "guess: thick; thin sheets take far more": toughness
   guess: color
+  Tewarson, SFPE Handbook, yields of well ventilated fires, from memory: soot-share

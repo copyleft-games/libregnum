@@ -1,0 +1,7 @@
+type: material
+title: Grease against rust
+based-on: tallow
+about: A coat that rain takes off again.
+rain-loss: 1e-5
+sources:
+  "guess": rain-loss

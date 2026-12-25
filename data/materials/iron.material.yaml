@@ -21,6 +21,18 @@ electrode-potential: -0.66 V
 resistivity: 1.4e-7 ohm m
 magnetic-permeability: 1000
 color: "#5c5a58"
+corrosion-slowing: 0.523
+rust-gain: 1.59
+rust-washes: 0.3
+rust-turns: 90 um
+rust-color: "#a85421"
+old-rust-color: "#4a281a"
+oxide-growth: { temperature: { 20 C: 4.53e-31 m2/s, 100 C: 8.93e-26 m2/s, 150 C: 1.75e-23 m2/s, 200 C: 1.12e-21 m2/s, 225 C: 6.59e-21 m2/s, 250 C: 3.26e-20 m2/s, 275 C: 1.4e-19 m2/s, 300 C: 5.26e-19 m2/s, 325 C: 1.77e-18 m2/s, 350 C: 5.42e-18 m2/s, 375 C: 1.52e-17 m2/s, 400 C: 3.96e-17 m2/s, 425 C: 9.6e-17 m2/s, 450 C: 2.19e-16 m2/s, 475 C: 4.74e-16 m2/s, 500 C: 9.73e-16 m2/s, 525 C: 1.91e-15 m2/s, 550 C: 3.61e-15 m2/s, 570 C: 5.83e-15 m2/s, 571 C: 9.39e-15 m2/s, 600 C: 2.09e-14 m2/s, 650 C: 7.37e-14 m2/s, 700 C: 2.28e-13 m2/s, 750 C: 6.33e-13 m2/s, 800 C: 1.6e-12 m2/s, 850 C: 3.71e-12 m2/s, 900 C: 8.03e-12 m2/s, 950 C: 1.63e-11 m2/s, 1000 C: 3.13e-11 m2/s, 1050 C: 5.72e-11 m2/s, 1100 C: 1e-10 m2/s, 1150 C: 1.68e-10 m2/s, 1200 C: 2.73e-10 m2/s, 1250 C: 4.3e-10 m2/s, 1300 C: 6.56e-10 m2/s } }
+oxide-refraction: 2.5
+oxide-absorption: 0.25
+melt-density: 7035 kg/m3
+melt-viscosity: 5.8e-3 Pa s
+melt-tension: 1.8 J/m2
 sources:
   EN 1991-1-1 table A.4, 76 kN/m3: density
   en.wikipedia.org/wiki/Wrought_iron, table 2: stiffness, melting-point
@@ -33,7 +45,11 @@ sources:
   engineeringtoolbox.com/emissivity-coefficients-d_447.html: emissivity
   "Reinhart 1969, NCEL N-1023 (archive.org) table 12, wrought iron 1.5 m deep, 5.3 mil/year in the first half year": corrosion-rate-sea
   myelectrical.com/notes/entryid/177/material-properties: resistivity
-  "guess: that of carbon steel in ISO 9223": corrosion-rate
+  "guess: that of carbon steel in ISO 9223": corrosion-rate, rust-washes, rust-turns, rust-color, old-rust-color, oxide-refraction, oxide-absorption, melt-tension
   "guess: between cast iron and mild steel, as in the order of engineeringtoolbox.com/metals-galvanic-series-seawater-d_1495.html": electrode-potential
   "guess: pure iron has 120 to 150, slag makes it less": toughness
   guess: strain-at-break, hardness, magnetic-permeability, color
+  ISO 9224:2012 table 2, B1: corrosion-slowing
+  FeOOH by Fe, molar masses: rust-gain
+  NBS Letter Circular 630, blue after 3 or 4 h at 260 C and a minute at 370 C, and from 571 C on FeO of Paidassi 1957 in Mi and others 2021: oxide-growth
+  Assael and others 2006, liquid iron, from memory: melt-density, melt-viscosity

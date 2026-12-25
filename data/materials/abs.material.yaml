@@ -17,6 +17,7 @@ burning-heat: 29.0 MJ/kg
 char-share: 0
 water-angle: 81 degrees
 color: "#d8d4c4"
+soot-share: 0.105
 sources:
   engineeringtoolbox.com/density-solids-d_1265.html: density
   en.wikipedia.org/wiki/Acrylonitrile_butadiene_styrene: stiffness, tensile-strength, bending-strength
@@ -29,3 +30,4 @@ sources:
   Lyon and Janssens, Polymer Flammability, DOT/FAA/AR-05/14, table A-2, ABS: char-share
   accudynetest.com/polytable_03.html, ABS: water-angle
   guess: poisson-ratio, toughness, color
+  Tewarson, SFPE Handbook, yields of well ventilated fires, from memory: soot-share

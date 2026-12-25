@@ -203,6 +203,7 @@ TEST_SOURCES := \
 	test-ageing.c \
 	test-heating.c \
 	test-heating-join.c \
+	test-ageing-library.c \
 	test-substance.c \
 	test-substance-library.c \
 	test-substance-use.c \

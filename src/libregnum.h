@@ -712,6 +712,7 @@
 #include "substance/lrg-ageing.h"
 #include "substance/lrg-heating.h"
 #include "substance/lrg-heating-join.h"
+#include "substance/lrg-ageing-join.h"
 
 /* Ocean: open water and people in it */
 #include "ocean/lrg-sea.h"
