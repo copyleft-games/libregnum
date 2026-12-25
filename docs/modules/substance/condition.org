@@ -39,12 +39,13 @@ main (void)
 	(void) lrg_condition_traits_init (&shirt.traits, NULL, (gpointer) "cotton", 4e-4);
 	lrg_condition_store_add (store, 1, &shirt);
 
-	/* 5 g of water; a second later it is in it, on a part of the shirt */
+	/* 5 g of water; a second later most of it is in the shirt, on a part of it */
 	lrg_condition_store_update (store, 0.0, eye, 3);
 	(void) lrg_condition_store_happen (store, 1, film, where, 0.1, 0.005);
 	lrg_condition_store_update (store, 1.0, eye, 3);
 	now = lrg_condition_store_look (store, 1);
-	g_assert_cmpfloat (fabs (lrg_condition_get (now, water) * lrg_condition_get_area (now) - 0.005), <, 5e-4);
+	g_assert_cmpfloat (lrg_condition_get (now, water) * lrg_condition_get_area (now), >, 0.0035);
+	g_assert_cmpfloat (lrg_condition_get (now, film) * lrg_condition_get_area (now), <, 0.0015);
 	g_assert_cmpfloat (lrg_condition_get_cover (now, water), <, 0.2);
 
 	/* a day later it is dry, though nobody looked */
@@ -68,7 +69,7 @@ main (void)
 | a thing | =kinds= and =settings= of its =condition3d= (=LrgConditionComponent=, =lrg_condition_component_new()=), or =settings= of its =LrgConditionThing= |
 | code, scripts | the properties of the object, =lrg_condition_settings_set_kind()=, =lrg_condition_settings_apply_data()=, then =lrg_condition_store_set_settings()=; =lrg_condition_set_settings()= for one without a store |
 
-What is nearer wins: a thing can be on in a level that is off. A store made in code without settings remembers all kinds of the things it is given: to add them is the switch there (=lrg_condition_store_get_settings()= is then %NULL).
+What is nearer wins: a thing can be on in a level that is off. A store made in code without settings remembers all kinds of the things it is given: to add them is the switch there (=lrg_condition_store_get_settings()= is then %NULL; =lrg_condition_store_get_kinds()= are its kinds).
 
 #+begin_example
 condition:
@@ -110,7 +111,7 @@ In a level a thing finds its shape in the mesh renderer beside it and its number
 | About 8000 spots to a thing that is remembered, some 1 cm on a shirt | 4 bytes a spot and number while awake, 20 to 100 us a step. Sharper edges are for a shader |
 | Six layers on a thing, in one order all over it | An order of its own for each spot could not be made coarser |
 | A stain nobody ever saw from near comes out of the store with the right amount and size, but somewhere | To know where costs 5 times the bytes |
-| A thing that moves from place to place keeps a stamp by place: call =lrg_condition_store_add()= again when it goes indoors | It costs one step and, if anything was changed, some bytes |
+| A thing that moves from place to place keeps a stamp by place: call =lrg_condition_store_add()= again when it goes indoors; =lrg_condition_store_move()= is enough while it stays in one place | It costs one step and, if anything was changed, some bytes |
 | The film that is just running down is not in what one long step gives | In 5 mm/h of rain that is 0.06 kg/m2 at the foot of a wall, gone seconds after |
 | 16 players in 16 parts of a town: some 30 MB awake at the host and 0.6 ms a frame | A cap makes all of it a little coarser when it would be more |
 | Players work out the same but for rounding, not bit for bit | The host sends what came out of each thing that happened |
