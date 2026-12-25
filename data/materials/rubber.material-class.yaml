@@ -42,3 +42,7 @@ smoke-color: "#14120f"
 break-pattern: slice
 chunk-size: 0.1 m
 sound-family: none
+ageing-life: 5 years
+ageing-energy: 90 kJ/mol
+sun-dose: 8 GJ/m2
+soot-share: 0.1

@@ -208,6 +208,13 @@ TEST_SOURCES := \
 	test-liquid-look.c \
 	test-liquid-extreme.c \
 	test-liquid-life.c \
+	test-ageing.c \
+	test-heating.c \
+	test-heating-join.c \
+	test-ageing-library.c \
+	test-ageing-settings.c \
+	test-ageing-level.c \
+	test-heating-cases.c \
 	test-substance.c \
 	test-substance-library.c \
 	test-substance-parts.c \
@@ -852,7 +859,7 @@ endif
 PHYSICS_BINARIES := $(filter $(addprefix %/test-,air-gas air-layers air-tools air-wind air-forces air-pane air-smoke air-sound \
 	air-wave air-join air-shot liquid-flow liquid-body liquid-sound liquid-particles liquid-laws liquid-mix liquid-thick \
 	liquid-tension liquid-cling surface-drops surface-drops-join surface-drops-level liquid-cargo liquid-displace bond bond-rooms bond-level bond-full depth depth-level \
-	ocean-sea ocean-patch ocean-surf ocean-bodies ocean-swimmer ocean-raft ocean-sound condition condition-water weight weight-bodies weight-level weight-joined weight-faults failure failure-library wound blood wound-cloth),$(TEST_BINARIES))
+	ocean-sea ocean-patch ocean-surf ocean-bodies ocean-swimmer ocean-raft ocean-sound ageing ageing-library ageing-level heating heating-join heating-cases condition condition-water weight weight-bodies weight-level weight-joined weight-faults failure failure-library wound blood wound-cloth),$(TEST_BINARIES))
 
 physics physics-write physics-check: $(PHYSICS_BINARIES)
 	@LD_LIBRARY_PATH="$(MCP_LD_PATH)../$(LIBOUTDIR):$$LD_LIBRARY_PATH" G_TEST_SRCDIR="$(CURDIR)" \

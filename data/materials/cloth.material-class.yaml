@@ -45,3 +45,5 @@ smoke-color: "#78746e"
 break-pattern: slice
 chunk-size: 0.2 m
 sound-family: none
+sun-dose: 5 GJ/m2
+fade-dose: 4 GJ/m2

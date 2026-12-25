@@ -16,6 +16,7 @@ water-capacity: 0.021
 water-uptake: 0.021 kg/(m2 s^1/2)
 color: "#c9c0aa"
 dust-color: "#ddd6c6"
+rain-loss: 18.8e-6
 sources:
   engineeringtoolbox.com/dirt-mud-densities-d_1727.html: density
   TU Freiberg, Konietzky, Useful numbers for geotechnical engineers 2022, 5 to 30 %, low as it is dense: porosity
@@ -31,3 +32,4 @@ sources:
   Mukhopadhyaya and others 2007, Buildings X (web.ornl.gov), table 4, Tyndall limestone of 2338 kg/m3: water-uptake
   "guess: its pores full of water": water-capacity
   guess: color, dust-color
+  Lipfert 1989, 18.8 um for a metre of rain: rain-loss

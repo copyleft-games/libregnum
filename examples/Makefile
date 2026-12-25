@@ -177,6 +177,7 @@ EXAMPLES += air-layers
 EXAMPLES += air-showcase
 EXAMPLES += liquids liquid-mix surface-drops
 EXAMPLES += condition
+EXAMPLES += ageing
 EXAMPLES += air-water
 EXAMPLES += submarine
 EXAMPLES += ocean
@@ -363,6 +364,10 @@ $(EXAMPLES_BUILDDIR)/submarine$(EXE_EXT): submarine.c | $(EXAMPLES_BUILDDIR)
 	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
 
 $(EXAMPLES_BUILDDIR)/condition$(EXE_EXT): condition.c | $(EXAMPLES_BUILDDIR)
+	$(call print_compile,$<)
+	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
+
+$(EXAMPLES_BUILDDIR)/ageing$(EXE_EXT): ageing.c | $(EXAMPLES_BUILDDIR)
 	$(call print_compile,$<)
 	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
 

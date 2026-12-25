@@ -1,0 +1,24 @@
+type: material
+title: Paint for steel (alkyd), dry
+class: plastic
+about: A coat for other things. It chalks in the sun, wears, and rust creeps under it from a scratch.
+density: 1400 kg/m3
+hardness: 150 MPa
+wear: 1e-5
+ignition-point: 380 C
+burning-heat: 20 MJ/kg
+char-share: 0.45
+ash-share: 0.4
+melting-point: none
+melting-heat: none
+melt-viscosity: none
+softening-point: 60 C
+sun-dose: 10 GJ/m2
+fade-dose: 40 GJ/m2
+chalking-rate: 3e-13 m/s
+creep-rate: 0.3 mm/year
+color: "#3f6f8f"
+sources:
+  "Pelissier and others 2022, Coatings 12, 1758: after six years 7.6 mm in Brest, where bare steel loses 84 um in its first year, 11.3 on a ship, where it loses 199, without zinc; 12 times that loss a year. The middle of coatings that differ by a factor of two to each side: FHWA-RD-03-032 table 11, ten by the sea for two years, 2.2 to 11.8 mm; FHWA-HRT-11-046 table 16, seven, 0.9 to 30": creep-rate
+  "guess: chalks by some 1 to 2 um a year outdoors, by experience of the trade": chalking-rate
+  "guess": density, hardness, wear, ignition-point, burning-heat, char-share, ash-share, melting-point, melting-heat, melt-viscosity, softening-point, sun-dose, fade-dose, color

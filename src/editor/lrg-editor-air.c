@@ -27,6 +27,8 @@
 #include "../level/lrg-node-visual.h"
 #include "../liquid/lrg-liquid.h"
 #include "../liquid/lrg-liquid-matter.h"
+#include "../substance/lrg-climate.h"
+#include "../substance/lrg-substance-library.h"
 #include "../ui/lrg-property-source.h"
 
 /* ==========================================================================
@@ -408,6 +410,9 @@ editor_air_create (LrgEditor    *editor,
 #define POURED    "@poured"
 #define MATTERS   "@matters"
 #define HULLS     "@hulls"
+#define STUFFS    "@stuffs"
+#define COATS     "@coats"
+#define CLIMATES  "@climates"
 #define GASES     "@gases"
 
 static const EditorAirField fields[] = {
@@ -721,6 +726,23 @@ static const EditorAirField fields[] = {
 	{ "dew3d", "capacity", "Warms with (J/(m\302\262 K))", "Pane", "range:1,1000000000,100" },
 	{ "dew3d", "depth", "Air on both sides at (m)", "Pane", "range:0.01,100,0.05" },
 	{ "dew3d", "show", "Seen on the mesh", "Pane", NULL },
+	{ "ageing3d", "material", "Made of", "Thing", STUFFS },
+	{ "ageing3d", "thickness", "Thickness when new (m)", "Thing", "range:0.000001,100,0.001" },
+	{ "ageing3d", "faces", "Sides that are attacked", "Thing", "range:1,2,1" },
+	{ "ageing3d", "area", "Area (m\302\262, 0: its largest side)", "Thing", "range:0,1000000,0.1" },
+	{ "ageing3d", "climate", "Where it stands", "Years", CLIMATES },
+	{ "ageing3d", "years", "Years old at the start", "Years", "range:0,100000,1" },
+	{ "ageing3d", "years-per-second", "Years in a second", "Years", "range:0,10000,0.01" },
+	{ "ageing3d", "coat", "Coat", "Years", COATS },
+	{ "ageing3d", "coat-thickness", "Coat (m)", "Years", "range:0,1,0.00001" },
+	{ "ageing3d", "fall", "Melt runs off after (m, 0: stays)", "Heat", "range:0,1000,0.05" },
+	{ "ageing3d", "tints", "Colours what is drawn", "Look", NULL },
+	{ "fire3d", "lit", "Burns", "Fire", NULL },
+	{ "fire3d", "temperature", "Temperature (K)", "Fire", "range:0,5000,10" },
+	{ "fire3d", "radius", "Radius (m)", "Fire", "range:0,100,0.05" },
+	{ "fire3d", "cell-size", "Cell (m; the first in a level counts)", "Fire", "range:0.05,10,0.05" },
+	{ "fire3d", "air-power", "Into the air (0: none, 0.2 for wood)", "Fire", "range:0,100,0.05" },
+	{ "fire3d", "draws", "Is drawn", "Look", NULL },
 	{ "bond-source3d", "what", "Gas or liquid", "Leak", "enum-strings:air,propane,methane,oxygen,carbon-dioxide,helium,water,oil,petrol,ethanol,crude-oil" },
 	{ "bond-source3d", "mass", "At the start (kg)", "Leak", "range:0,100000000,0.1" },
 	{ "bond-source3d", "rate", "Goes on (g/s)", "Leak", "range:0,1000000000,0.1" },
@@ -792,7 +814,7 @@ gboolean
 editor_air_is_type (const gchar *type)
 {
 	static const gchar *const others[] = { "audio-source", "bond3d", "vessel3d", "pipe3d", "hatch3d", "dew3d", "bond-source3d",
-		                                      "sea-column3d", "ship3d", "ocean3d", "swimmer3d", "raft3d", "raft-part3d", NULL };
+		                                      "sea-column3d", "ship3d", "ocean3d", "swimmer3d", "raft3d", "raft-part3d", "ageing3d", "fire3d", NULL };
 
 	return type != NULL && (g_str_has_prefix (type, "air") || g_str_has_prefix (type, "liquid") || g_str_has_prefix (type, "hull") ||
 	                        g_strv_contains (others, type));
@@ -833,6 +855,18 @@ editor_air_field_hint (const EditorAirField *field)
 	}
 	else if (strcmp (field->hint, HULLS) == 0)
 		names = lrg_hull_material_list_presets ();
+	else if (strcmp (field->hint, STUFFS) == 0)
+	{
+		g_auto(GStrv) all = lrg_substance_library_list (lrg_substance_library_get_default ());
+
+		list = g_strjoinv (",", all);
+		return g_strconcat ("enum-strings:", list, NULL);
+	}
+	else if (strcmp (field->hint, COATS) == 0)
+		/* those of the library that are put on others; any name can be typed into the file */
+		return g_strdup ("enum-strings:,paint,zinc,grease,bitumen,wax,tin,nickel");
+	else if (strcmp (field->hint, CLIMATES) == 0)
+		names = lrg_climate_list_names ();
 	else
 		return g_strdup ("enum-strings:air,nitrogen,oxygen,carbon-dioxide,water-vapour,carbon-monoxide,methane,propane,hydrogen-sulphide,"
 		                 "chlorine,helium,petrol-vapour,ethanol-vapour");
@@ -883,6 +917,13 @@ static const EditorAirPreset presets[] = {
 	{ "air-surface3d", "Carpet", "material=carpet" },
 	{ "air-surface3d", "Curtain", "material=curtain;solid=TRUE" },
 	{ "air-surface3d", "No wall for the air", "solid=FALSE" },
+	{ "ageing3d", "Rusty plate, 4 mm", "material=mild-steel;thickness=0.004;climate=sea;years=20;tints=TRUE" },
+	{ "ageing3d", "Painted railing", "material=mild-steel;thickness=0.003;climate=town;years=15;coat=paint;tints=TRUE" },
+	{ "ageing3d", "Copper roof", "material=copper;thickness=0.0007;faces=1;climate=town;years=40;tints=TRUE" },
+	{ "ageing3d", "Oak board in the rain", "material=oak;thickness=0.04;climate=country;years=25;tints=TRUE" },
+	{ "fire3d", "Brazier", "temperature=1150;radius=0.3" },
+	{ "fire3d", "Burning oil", "temperature=1350;radius=0.6" },
+	{ "fire3d", "Hearth that warms its room", "temperature=1100;radius=0.3;air-power=0.05" },
 	{ "hull3d", "Diving boat, 10 mm steel", "material=mild-steel;thickness=0.01;spacing=0.5;rib-height=0.08;rib-thickness=0.01" },
 	{ "hull3d", "Attack boat, 30 mm HY-80", "material=hy-80;thickness=0.03;spacing=0.6;rib-height=0.2;rib-thickness=0.025" },
 	{ "hull3d", "Deep sea, 76 mm titanium", "material=titanium;thickness=0.076;spacing=0" },

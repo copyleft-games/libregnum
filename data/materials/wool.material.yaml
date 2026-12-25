@@ -15,6 +15,9 @@ water-capacity: 2.3
 water-uptake: 0.02 kg/(m2 s^1/2)
 water-angle: 120 degrees
 water-angle-spread: 60 degrees
+bound-water: 0.136
+rot-rate: 1.5 1/year
+rot-delay: 30 day
 color: "#b9ad98"
 sources:
   "FSRI Materials and Products Database (materials.fsri.org), Wool Rug (219 kg/m3) at 15 C; wet a guess": conductivity
@@ -25,3 +28,5 @@ sources:
   "guess: 30 % weaker when wet, as is said of wool": tensile-strength
   "guess: its scales and fat turn water away until it is pressed in": water-angle, water-angle-spread, water-uptake
   guess: strain-at-break, friction, color
+  "guess: the usual moisture regain of the trade; the table of ASTM D1909 was not to be had": bound-water
+  "guess: slower than cotton": rot-rate, rot-delay

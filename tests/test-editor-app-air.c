@@ -255,6 +255,71 @@ test_create (EditorAppFixture *f,
 	}
 }
 
+/* What grows old and what burns have rows of their own, with names of the library to choose
+ * from, and presets that fill them. */
+static void
+test_ageing_rows (EditorAppFixture *f,
+                  gconstpointer     data)
+{
+	static const gchar * const kinds[] = { "ageing3d", "fire3d" };
+	guint                      k, i;
+
+	open_house (f);
+	g_assert_true (lrg_engine_startup (lrg_engine_get_default (), NULL));
+	for (k = 0; k < 2; k++)
+	{
+		g_autoptr(LrgComponentDesc)    desc = lrg_component_desc_new (kinds[k]);
+		g_autoptr(LrgEditorNodeSource) source = NULL;
+		g_autoptr(GObject)             part = NULL;
+		g_autofree GParamSpec        **specs = NULL;
+		g_autofree gchar              *name = g_strconcat ("inspector-preset-", kinds[k], NULL);
+		LrgWidget                     *preset;
+		guint                          n = 0;
+
+		lrg_editor_add_component (f->editor, node (f, "Thing 1"), desc);
+		lrg_editor_select (f->editor, node (f, "Thing 1"), FALSE);
+		efx_frames (f, 3);
+		source = lrg_editor_node_source_new (f->editor, node (f, "Thing 1"), LRG_EDITOR_NODE_SECTION_COMPONENT, kinds[k]);
+		part = g_object_new (k == 0 ? LRG_TYPE_AGEING_COMPONENT : LRG_TYPE_FIRE_COMPONENT, NULL);
+		specs = g_object_class_list_properties (G_OBJECT_GET_CLASS (part), &n);
+		for (i = 0; i < n; i++)
+		{
+			g_autoptr(LrgPropertyInfo) row = NULL;
+
+			if (specs[i]->owner_type != G_OBJECT_TYPE (part))
+				continue;
+			row = lrg_property_source_find_property (LRG_PROPERTY_SOURCE (source), specs[i]->name);
+			if (row == NULL)
+				g_error ("%s has no row for %s", kinds[k], specs[i]->name);
+			g_assert_nonnull (row);
+			/* no bare name of a property */
+			g_assert_true (g_ascii_isupper (lrg_property_info_get_label (row)[0]));
+			g_test_message ("%s: %s", kinds[k], lrg_property_info_get_label (row));
+		}
+		preset = efx_find (f, name);
+		g_assert_nonnull (preset);
+		g_assert_cmpuint (lrg_combo_box_get_n_items (LRG_COMBO_BOX (preset)), >=, 3);
+		if (k == 1)
+			continue;
+		{
+			g_autoptr(LrgPropertyInfo) made = lrg_property_source_find_property (LRG_PROPERTY_SOURCE (source), "material");
+			g_autoptr(LrgPropertyInfo) where = lrg_property_source_find_property (LRG_PROPERTY_SOURCE (source), "climate");
+			g_autoptr(LrgPropertyInfo) thick = lrg_property_source_find_property (LRG_PROPERTY_SOURCE (source), "thickness");
+
+			g_assert_cmpstr (lrg_property_info_get_label (thick), ==, "Thickness when new (m)");
+			g_assert_nonnull (strstr (lrg_property_info_get_hint (made), "stainless-steel"));
+			g_assert_nonnull (strstr (lrg_property_info_get_hint (where), "under-sea"));
+		}
+		for (i = 0; i < lrg_combo_box_get_n_items (LRG_COMBO_BOX (preset)); i++)
+			if (strcmp (lrg_combo_box_get_item_text (LRG_COMBO_BOX (preset), i), "Copper roof") == 0)
+			{
+				lrg_combo_box_set_selected (LRG_COMBO_BOX (preset), (gint) i);
+				break;
+			}
+		g_assert_cmpstr (g_value_get_string (lrg_component_desc_get_value (lrg_node_find_component (node (f, "Thing 1"), "ageing3d"), "material")), ==, "copper");
+	}
+}
+
 /* Labels with units and lists of what there is; presets; warnings. */
 static void
 test_inspector (EditorAppFixture *f,
@@ -709,6 +774,7 @@ main (int   argc,
 	g_test_add ("/editor-app-air/breathe", EditorAppFixture, NULL, efx_setup, test_breathe, efx_teardown);
 	g_test_add ("/editor-app-air/create", EditorAppFixture, NULL, efx_setup, test_create, efx_teardown);
 	g_test_add ("/editor-app-air/inspector", EditorAppFixture, NULL, efx_setup, test_inspector, efx_teardown);
+	g_test_add ("/editor-app-air/ageing-rows", EditorAppFixture, NULL, efx_setup, test_ageing_rows, efx_teardown);
 	g_test_add ("/editor-app-air/handles", EditorAppFixture, NULL, efx_setup, test_handles, efx_teardown);
 	g_test_add ("/editor-app-air/files", EditorAppFixture, NULL, efx_setup, test_files, efx_teardown);
 	g_test_add ("/editor-app-air/bake", EditorAppFixture, NULL, efx_setup, test_bake, efx_teardown);

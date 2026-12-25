@@ -13,6 +13,7 @@
 #include "lrg-condition-private.h"
 
 #define YEAR       (365.25 * 86400.0)
+#define DAMP_HOURS (4000.0)        /* of a year outdoors, as in lrg-condition-traits.c (ISO 9223) */
 #define STAIN      "rust-stain"    /* the layer that rust which rain took along makes */
 #define RUST_GAIN  1.59            /* kg of rust (FeOOH) from a kg of iron */
 #define AIR_HEAT   10.0            /* W/(m2 K) between a surface and still air, with radiation */
@@ -1589,18 +1590,34 @@ open_paint (LrgCondition *self,
 	}
 }
 
-/* Rust under paint grows from its edge: as far as the bare spot beside it was eaten,
- * times a number.  Gives back how much more is open at each spot. */
+/* Rust under paint goes on from its edge, evenly with time.  Pelissier and others (Coatings
+ * 2022, 12, 1758) had eleven coatings out for six years: 7.6 mm without zinc and 2.1 with it
+ * in Brest, where bare steel loses 84 um in its first year, 11.3 and 4.9 on a ship, where
+ * it loses 199.  By the year and by that loss it is 15 and 9.5, and 4.2 and 4.1 with zinc;
+ * that it goes evenly Li found (DTU 2023).  @way is how far it goes now, for each spot.
+ * A spot hands it on when a twentieth of it is open, or when it is where that began: a trace
+ * that went a spot further with each step would soon be all over the thing. */
+#define CREEP_FROM (0.05f)
 static void
 creep_on (const LrgConditionLevel *level,
           const gfloat            *lost,
-          gfloat                   creep,
+          const gfloat            *way,
           gfloat                  *open,
-          gfloat                  *more)
+          gfloat                  *more,
+          gfloat                  *most)
 {
 	guint i;
 
 	memset (more, 0, sizeof (gfloat) * level->n);
+	memset (most, 0, sizeof (gfloat) * level->n);
+	for (i = 0; i < level->n_links; i++)
+	{
+		const guint32 a = level->link[2 * i];
+		const guint32 b = level->link[2 * i + 1];
+
+		most[a] = MAX (most[a], open[b]);
+		most[b] = MAX (most[b], open[a]);
+	}
 	for (i = 0; i < level->n_links; i++)
 	{
 		const guint32 a = level->link[2 * i];
@@ -1609,8 +1626,8 @@ creep_on (const LrgConditionLevel *level,
 		const guint32 to = open[a] >= open[b] ? b : a;
 
 		/* it goes along the weak places first */
-		if (open[from] > open[to] && lost[from] > 0.0f)
-			more[to] += (open[from] - open[to]) * MIN (creep * lost[from] * (1.0f + 1.4f * level->way[to]) * level->reach[i] * level->step[i] / level->area[to], 0.25f);
+		if (open[from] > open[to] && lost[from] > 0.0f && (open[from] >= CREEP_FROM || open[from] >= most[from]))
+			more[to] += (open[from] - open[to]) * MIN (way[from] * (1.0f + 1.4f * level->way[to]) * level->reach[i] * level->step[i] / level->area[to], 0.25f);
 	}
 	for (i = 0; i < level->n; i++)
 		open[i] = MIN (open[i] + more[i], 1.0f);
@@ -1735,20 +1752,23 @@ advance_corrode (LrgCondition              *self,
 	}
 	{
 		const LrgConditionLevel *level = level_of (self);
-		const gdouble            creep = open != NULL ? numbers->rust_creep : 0.0;
-		/* the way it creeps, in steps of a third of a spot */
-		const gdouble            way = creep * pow (unit * longest, power) / level->spacing;
+		const gdouble            creep = open != NULL ? numbers->rust_creep * traits->creep : 0.0;
+		/* what bare metal loses in a first year of some 4000 damp hours, and with that the
+		 * way it creeps in a second of being damp; in steps of a third of a spot */
+		const gdouble            speed = creep * numbers->rust_speed * traits->corrosion * pow (DAMP_HOURS / 8766.0, power) / (DAMP_HOURS * 3600.0);
+		const gdouble            way = speed * longest / level->spacing;
 		const guint              turns = creep > 0.0 ? (guint) CLAMP (ceil (3.0 * way), 1.0, 48.0) : 1;
 		g_autofree gfloat       *first = open != NULL ? g_memdup2 (open, sizeof (gfloat) * self->detail) : NULL;
 		g_autofree gfloat       *begun = open != NULL ? g_memdup2 (slot->cells, sizeof (gfloat) * self->detail) : NULL;
 		g_autofree gfloat       *lost = open != NULL ? g_new (gfloat, self->detail) : NULL;
 		g_autofree gfloat       *more = open != NULL ? g_new (gfloat, self->detail) : NULL;
+		g_autofree gfloat       *most_near = open != NULL ? g_new (gfloat, self->detail) : NULL;
+		g_autofree gfloat       *ways = open != NULL ? g_new0 (gfloat, self->detail) : NULL;
 		guint                    turn;
 
 		for (turn = 0; turn < turns; turn++)
 		{
-			/* even steps of the depth, not of the time */
-			const gdouble part = pow ((turn + 1.0) / turns, 1.0 / power) - pow ((gdouble) turn / turns, 1.0 / power);
+			const gdouble part = 1.0 / turns;
 
 			for (i = 0; i < self->detail; i++)
 			{
@@ -1759,10 +1779,13 @@ advance_corrode (LrgCondition              *self,
 				if (here > 0.0f)
 					slot->cells[i] = MAX (MIN (powf (powf (v, (gfloat) (1.0 / power)) + here, (gfloat) power), (gfloat) most), v);
 				if (lost != NULL)
+				{
 					lost[i] = slot->cells[i] - v;
+					ways[i] = (gfloat) (speed * part * damp->damp[damp->n > 1 ? _lrg_condition_parent (i, self->detail, damp->n) : 0]);
+				}
 			}
 			if (creep > 0.0)
-				creep_on (level, lost, (gfloat) creep, open, more);
+				creep_on (level, lost, ways, open, more, most_near);
 		}
 		slot_measure (self, slot, 0.0);
 		if (open != NULL)
@@ -1916,6 +1939,7 @@ sane_traits (const LrgConditionTraits *given,
 	SANE (corrosion, 0.0, 1e3, 0.0);
 	SANE (corrosion_power, 0.05, 1.0, 0.523);
 	SANE (sides, 0.0, 2.0, 1.0);
+	SANE (creep, 0.0, 1e3, 1.0);
 #undef SANE
 }
 
