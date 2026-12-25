@@ -216,6 +216,11 @@ test_crate_goes (void)
 	g_assert_cmpfloat (hold.loudest, >, 5.0);
 	g_assert_cmpfloat (hold.loudest, <, 2000.0);
 	/* a new one in its place */
+	{
+		g_autoptr(LrgStuff) steel = test_stuff ("steel", NULL);
+
+		lrg_strap_component_set_stuff (hold.straps[0], steel);
+	}
 	lrg_strap_component_repair (hold.straps[1]);
 	g_object_set (hold.straps[1], "frayed", 0.0f, NULL);
 	lrg_world3d_step (hold.world, STEP);
@@ -317,6 +322,16 @@ test_shelf (void)
 		lrg_world3d_step (world, STEP);
 	lrg_entity3d_get_world_position (shelf, at);
 	g_assert_cmpfloat (at[1], <, -1.0);
+	/* caught, and nailed again where it is now */
+	{
+		const gfloat still[3] = { 0.0f, 0.0f, 0.0f };
+
+		lrg_dynamics_world_set_linear_velocity (lrg_world3d_get_physics (world), body, still, NULL);
+		lrg_dynamics_world_set_mass (lrg_world3d_get_physics (world), body, 20.0f, NULL);
+	}
+	lrg_fastening_component_repair (nails);
+	lrg_world3d_step (world, STEP);
+	g_assert_cmpuint (lrg_fastened_get_left (lrg_fastening_component_get_fastened (nails)), ==, 4);
 	g_assert_true (LRG_IS_ENTITY3D (beam));
 }
 

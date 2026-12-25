@@ -631,7 +631,7 @@ test_saved (void)
 
 	lrg_change_around_init (&oven);
 	oven.temperature = 500.0;
-	copy = g_boxed_copy (LRG_TYPE_CHANGE_AROUND, &oven);
+	copy = lrg_change_around_copy (&oven);
 	g_assert_cmpfloat (copy->temperature, ==, 500.0);
 	lrg_changing_step (loaf, &oven, 1200.0);
 	lrg_changing_save_state (loaf, buffer);
@@ -727,6 +727,7 @@ main (int   argc,
       char *argv[])
 {
 	g_test_init (&argc, &argv, NULL);
+	lrg_change_around_free (NULL);
 	g_test_add_func ("/substance/change/heat", test_heat);
 	g_test_add_func ("/substance/change/wet-bulb", test_wet_bulb);
 	g_test_add_func ("/substance/change/kept", test_kept);

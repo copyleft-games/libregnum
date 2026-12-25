@@ -525,6 +525,21 @@ test_planks (void)
 	physics_check ("joints", "planks held by springs", "Eurocode 5, annex B (Moehler)", "mm", 1e3 * 5.0 * q * pow (l, 4.0) / (384.0 * (3.0 * ei + 2.0 * gamma * ea * 0.028 * 0.028)),
 	               1e3 * lrg_joined_beam_get_deflection (sprung, 0.5), 0.02 * 1e3 * lrg_joined_beam_get_deflection (sprung, 0.5));
 
+	/* what slides most does so at the ends, and the outer planks work hardest in
+	 * the middle */
+	{
+		gdouble load[2];
+		gdouble slip;
+		gdouble at;
+
+		g_assert_true (lrg_joined_beam_get_fastened (sprung, 0, 0, &at, &load[0], &slip));
+		g_assert_cmpfloat (at, <, 0.02);
+		g_assert_cmpfloat (slip, ==, 0.0);
+		lrg_joined_beam_get_fastened (sprung, 0, 23, NULL, &load[1], NULL);
+		g_assert_cmpfloat (load[0], >, 5.0 * load[1]);
+		g_assert_cmpfloat (lrg_joined_beam_get_stress (sprung, 0, 0.5), >, lrg_joined_beam_get_stress (sprung, 1, 0.5));
+		g_assert_cmpfloat (lrg_joined_beam_get_stress (sprung, 0, 0.5), >, 2.0 * lrg_joined_beam_get_stress (sprung, 0, 0.05));
+	}
 	/* ever more on it, ten kilos a second */
 	for (b = 0; b < 3; b++)
 	{
@@ -551,6 +566,7 @@ test_planks (void)
 		                100.0 * lrg_joined_beam_get_left (beam), sounds);
 		g_assert_cmpuint (sounds, >, 0);
 		g_assert_true (lrg_joined_beam_plank_is_broken (beam, 0));
+		g_assert_cmpuint (lrg_joined_beam_get_n_planks (beam), ==, 3);
 	}
 	/* 50 MPa and somewhat more for a load of a second: 3 b h2 / 6 loose, b (3h)2 / 6
 	 * glued */
@@ -624,7 +640,7 @@ test_laws (void)
 	g_assert_no_error (error);
 	hold = hold_of (magnet, "pine", 0.01, "steel", 0.01, 0.0, 0.0);
 	g_assert_cmpfloat (hold->pull, ==, 80.0);
-	copy = g_boxed_copy (LRG_TYPE_FASTENING_HOLD, hold);
+	copy = lrg_fastening_hold_copy (hold);
 	g_assert_cmpstr (copy->shear_way, ==, "slides off");
 	/* a law may be put in the place of another; the old one is freed */
 	lrg_fastening_register_law ("magnet", hold_nothing, NULL, NULL);

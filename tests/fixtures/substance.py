@@ -1,0 +1,62 @@
+# substance.py - run by tests/test-scripting-substance.c; shown in
+# docs/modules/substance/extend.org
+import gi
+gi.require_version("Libregnum", "1")
+from gi.repository import Libregnum as Lrg
+
+calls = []
+
+
+def hold_magnet(what, *data):
+    """A fastening of this game: it holds iron, and nothing else."""
+    calls.append("magnet")
+    hold = Lrg.FasteningHold.new()
+    if what.far.ask_or("density", 0.0) > 7000.0:
+        hold.pull = what.fastening.get_number("force", 50.0)
+        hold.shear = 0.2 * hold.pull
+    hold.set_ways("lets go", "slides off")
+    return hold
+
+
+Lrg.Fastening.register_law("magnet", hold_magnet)
+
+iron = Lrg.Stuff.new()
+iron.set_number("density", 7870.0)
+wood = Lrg.Stuff.new()
+wood.set_number("density", 420.0)
+
+magnet = Lrg.Fastening.new_from_data("type: fastening\nlaw: magnet\nforce: 80\n", -1, None)
+on_iron = Lrg.Fastened.new(magnet, wood, 0.01, iron, 0.01)
+on_wood = Lrg.Fastened.new(magnet, wood, 0.01, wood, 0.01)
+assert on_iron.get_strength(True) == 80.0
+assert on_wood.get_strength(True) == 0.0
+assert on_iron.load([0.0, 0.0, 100.0], [0.0, 0.0, 0.0], 0.1) == 1
+assert on_iron.get_way() == "lets go"
+
+
+def grow(what, *data):
+    """Something that grows in the warm, a share of what is left each second."""
+    calls.append("grow")
+    if what.temperature < 290.0:
+        return 0.0
+    return min(what.change.get_number(what.step, "speed", 0.01) * what.seconds, 1.0)
+
+
+Lrg.Change.register_law("growing", grow)
+
+rule = Lrg.Change.new_from_data("""
+type: change
+phases:
+  seed: { density: 700 }
+  tree: { density: 500, becomes: oak }
+steps:
+  - { from: seed, to: tree, law: growing, speed: 0.05 }
+""", -1)
+plant = Lrg.Changing.new(rule, Lrg.ChangingShape.BALL, 0.1, 1)
+around = Lrg.ChangeAround()
+around.init()
+plant.step(around, 100.0)
+assert plant.get_share("tree", -1.0) > 0.9
+assert plant.get_name(-1.0) == "oak"
+assert "magnet" in calls and "grow" in calls
+substance_done = True

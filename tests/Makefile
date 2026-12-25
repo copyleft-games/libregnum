@@ -582,6 +582,7 @@ TEST_SOURCES := \
 
 # Each of its scripts runs where its language is built in
 TEST_SOURCES += test-scripting-air.c
+TEST_SOURCES += test-scripting-substance.c
 
 # Match the optional scripting sources selected by the library build.
 ifeq ($(HAS_LUAJIT),1)

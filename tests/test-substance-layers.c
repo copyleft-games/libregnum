@@ -106,7 +106,7 @@ test_grain (void)
 	g_assert_cmpfloat (lrg_grain_hankinson (0.0, 5.0, 1.0, 2.0), ==, 0.0);
 
 	lrg_grain_read (&g, carbon);
-	copy = g_boxed_copy (LRG_TYPE_GRAIN, &g);
+	copy = lrg_grain_copy (&g);
 	g_assert_cmpfloat (copy->stiffness, ==, 181e9);
 	/* 1/E = c4/E1 + (1/G - 2v/E1) s2c2 + s4/E2 with their table by hand: at 45
 	 * degrees 1 / (0.25 / 181 + 0.25 (1 / 7.17 - 0.56 / 181) + 0.25 / 10.3) */
@@ -190,6 +190,18 @@ test_section (void)
 	lrg_section_bend (pane, kappa, 0.0, &broken);
 	g_assert_cmpfloat (broken, >, 0.8);
 	g_assert_cmpfloat (lrg_section_get_stiffness (pane), <, 0.05 * 70e9 * 6.4e-8 / 12.0);
+	/* a cord in the lower half of a rubber band bears what the rubber does not */
+	{
+		g_autoptr(LrgSection) cord = lrg_section_new ();
+		g_autoptr(LrgStuff)   soft = test_stuff ("pvb", NULL);
+
+		lrg_section_add_layer (cord, soft, 0.01, 0.05, 0.0);
+		lrg_section_add_layer (cord, soft, 0.01, 0.05, 0.0);
+		first = lrg_section_get_stiffness (cord);
+		lrg_section_add_bars (cord, steel, 0.002, 1e-5);
+		g_assert_cmpfloat (lrg_section_get_stiffness (cord), >, 2.5 * first);
+		g_assert_cmpfloat (lrg_section_get_thickness (cord), ==, 0.02);
+	}
 	/* silly numbers do nothing */
 	lrg_section_bend (bent, NAN, 0.0, NULL);
 	lrg_section_bend (bent, 1e300, 0.0, NULL);
@@ -466,7 +478,7 @@ test_plate (void)
 	hit = lrg_sounding_plate_strike (&plate, force, 96, at, 0.5);
 	for (i = 0; i < 96; i++)
 		force[i] *= 2.0f;
-	copy = g_boxed_copy (LRG_TYPE_SOUNDING_PLATE, &plate);
+	copy = lrg_sounding_plate_copy (&plate);
 	twice = lrg_sounding_plate_strike (copy, force, 96, at, 0.5);
 	a = lrg_air_pulse_get_samples (hit, &n);
 	b = lrg_air_pulse_get_samples (twice, &m);
@@ -497,6 +509,8 @@ main (int   argc,
       char *argv[])
 {
 	g_test_init (&argc, &argv, NULL);
+	lrg_grain_free (NULL);
+	lrg_sounding_plate_free (NULL);
 	g_test_add_func ("/substance/stuff", test_stuff_asks);
 	g_test_add_func ("/substance/grain", test_grain);
 	g_test_add_func ("/substance/section", test_section);
