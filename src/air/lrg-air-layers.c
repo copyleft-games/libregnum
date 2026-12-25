@@ -1934,19 +1934,23 @@ read_rooms (LrgAirLayers *self)
 }
 
 static void
+write_room (LrgAirLayers *self,
+            const Room   *room)
+{
+	gdouble mass[LRG_AIR_N_SPECIES];
+	gdouble energy;
+
+	room_total (self, room, mass, &energy);
+	_lrg_air_gas_set_room_state (self->gas, room->room, mass, energy);
+}
+
+static void
 write_rooms (LrgAirLayers *self)
 {
 	guint i;
 
 	for (i = 0; i < self->rooms->len; i++)
-	{
-		const Room *room = &g_array_index (self->rooms, Room, i);
-		gdouble     mass[LRG_AIR_N_SPECIES];
-		gdouble     energy;
-
-		room_total (self, room, mass, &energy);
-		_lrg_air_gas_set_room_state (self->gas, room->room, mass, energy);
-	}
+		write_room (self, &g_array_index (self->rooms, Room, i));
 }
 
 static void
@@ -2252,7 +2256,7 @@ lrg_air_layers_release (LrgAirLayers  *self,
 	}
 	settle_layer (layer, found->pressure);
 	/* the gas is told at once, so that its pressure knows of it */
-	write_rooms (self);
+	write_room (self, found);
 	return layer->mass[species] - before;
 }
 
@@ -2279,7 +2283,7 @@ lrg_air_layers_heat (LrgAirLayers *self,
 	if (joules != 0.0)
 		let_rise (found, height, NULL, joules);
 	settle_layer (layer, found->pressure);
-	write_rooms (self);
+	write_room (self, found);
 }
 
 gdouble
@@ -2309,7 +2313,7 @@ lrg_air_layers_burn (LrgAirLayers *self,
 	if (joules > 0.0)
 		let_rise (found, height, made, layer->energy - energy);
 	settle_layer (layer, found->pressure);
-	write_rooms (self);
+	write_room (self, found);
 	return joules;
 }
 
