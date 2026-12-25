@@ -6,7 +6,7 @@
 *[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > Substance > Condition
 #+end_quote
 
-What a thing /is/ made of is its material. What it has been /through/ is an =LrgCondition=: how warm and wet it is, what lies on it, how much of its thickness is gone, and whatever a game adds. An =LrgConditionStore= holds the conditions of all things of a world: spot by spot where somebody looks, in a few bytes where nobody does, not at all where nothing happened. Since 0.36. A game that makes no store pays nothing.
+What a thing /is/ made of is its material. What it has been /through/ is an =LrgCondition= (a boxed type, =lrg_condition_get_type()=): how warm and wet it is, what lies on it, how much of its thickness is gone, and whatever a game adds. An =LrgConditionStore= holds the conditions of all things of a world: spot by spot where somebody looks, in a few bytes where nobody does, not at all where nothing happened. Since 0.36. A game that makes no store pays nothing.
 
 *Headers* - =substance/lrg-condition*.h= (through =<libregnum.h>=)
 
@@ -78,7 +78,7 @@ main (void)
 :PROPERTIES:
 :CUSTOM_ID: condition-kinds
 :END:
-=LrgConditionKinds= names channels, each with a unit, a range, a precision and a law of what time does to it. =lrg_condition_kinds_find_channel()= gives the number of a name, =lrg_condition_kinds_get_channel()= what it is.
+=LrgConditionKinds= names channels, each with a unit, a range, a precision and a law of what time does to it (=LrgConditionLaw=, =lrg_condition_law_get_type()=). =lrg_condition_kinds_find_channel()= gives the number of a name, =lrg_condition_kinds_get_channel()= what it is.
 
 | Channel | Unit | With time |
 |---------+------+-----------|
@@ -89,12 +89,12 @@ main (void)
 | =rot=, =crack= | 0 .. 1 | stay |
 | =dent= | m | stays |
 
-- =lrg_condition_kinds_add_channel()= adds one, or changes one by name: a law can be a half-life (=LRG_CONDITION_LAW_FADE=) or a function of the game (=LrgConditionLawFunc=), and =LrgConditionWeather= has four numbers of the game's own for it, such as radiation. Nonsense is refused with a reason.
+- =lrg_condition_kinds_add_channel()= adds one, or changes one by name: a law can be a half-life (=LRG_CONDITION_LAW_FADE=) or a function of the game (=LrgConditionLawFunc=), and =LrgConditionWeather= has four numbers of the game's own for it, such as radiation. Nonsense is refused with a reason (=lrg_condition_error_quark()=).
 - =lrg_condition_kinds_add_liquid()= adds being wet with another liquid: it dries by its own vapour (=LrgVolatility=), oil never.
 - Layers (=dust=, =mud=, =blood=, =paint=, =oil=, =soot=, =salt=) lie one over the other; =lrg_condition_kinds_add_layer()=, =lrg_condition_kinds_find_layer()= and =lrg_condition_kinds_get_layer()= are for them. Each has an amount and is wet or dry by spot. The thinnest melts into its neighbour when there are more than six (the mass stays, its kind does not).
 - What is as at first takes no memory.
 
-=lrg_condition_set()=, =lrg_condition_add()=, =lrg_condition_add_layer()= and =lrg_condition_wipe()= change a condition; =lrg_condition_get()=, =lrg_condition_get_at()=, =lrg_condition_get_layer()=, =lrg_condition_get_n_layers()=, =lrg_condition_get_thickness()= and =lrg_condition_get_added_mass()= ask it. In a store use =lrg_condition_store_happen()=, =lrg_condition_store_add_layer()= and =lrg_condition_store_wipe()=.
+=lrg_condition_set()=, =lrg_condition_add()=, =lrg_condition_add_layer()= and =lrg_condition_wipe()= change a condition; =lrg_condition_get()=, =lrg_condition_get_at()=, =lrg_condition_get_layer()=, =lrg_condition_get_n_layers()=, =lrg_condition_get_thickness()= and =lrg_condition_get_added_mass()= ask it. =lrg_condition_new()= makes one without a shape, =lrg_condition_new_on()= one on a shape, =lrg_condition_copy()= and =lrg_condition_free()= do what they say; =lrg_condition_get_time()= is the time it is true for, =lrg_condition_get_memory()= what it takes. In a store use =lrg_condition_store_happen()=, =lrg_condition_store_add_layer()= and =lrg_condition_store_wipe()=.
 
 What it needs of the material is an =LrgConditionTraits=. =lrg_condition_traits_init()= asks for the [[file:../../epics/materials.org::#materials-names][common names]] (=density=, =heat-capacity=, =water-capacity=, =water-uptake=, =water-angle=, =corrosion-rate=) through a function, or takes one of seven stand-ins from the table in =src/substance/lrg-condition-traits.c=. That file is the only one to change when =LrgSubstance= is joined.
 
@@ -110,13 +110,13 @@ An =LrgConditionSurface= is the spots of a shape, shared by all things of that s
 - /Bodies and cloth that move/: spots belong to the rest pose and go with the skin. Down is that of the rest pose: water on a raised arm still runs to the hand. A pose for the surface is a matter of phase 4.
 - /Things that break/: =lrg_condition_new_piece()= gives each piece what was there: new faces have no dirt, but the damp goes through. The pieces have together what the whole had.
 
-The spots are kept in the order of a tree that halves the shape again and again. Spot k of 64 is a run of the fine ones, next to each other in space, whatever the shape. So there is one kind of map for textures, cubes and voxels, and a coarse one is made with one pass over the fine one. =lrg_condition_surface_get_n_cells()=, =_get_area()=, =_get_cell()= and =_get_memory()= tell of it.
+The spots are kept in the order of a tree that halves the shape again and again. Spot k of 64 is a run of the fine ones, next to each other in space, whatever the shape. So there is one kind of map for textures, cubes and voxels, and a coarse one is made with one pass over the fine one. =lrg_condition_surface_get_n_cells()=, =lrg_condition_surface_get_area()=, =lrg_condition_surface_get_cell()= and =lrg_condition_surface_get_memory()= tell of it.
 
 *** Detail
 :PROPERTIES:
 :CUSTOM_ID: condition-detail
 :END:
-=lrg_condition_set_detail()= goes from all spots down to one record. The amount never changes (600 changes up and down keep a litre to 10^{-5}). A record also knows on /how much/ of the thing it is (=lrg_condition_get_cover()=): a thing far away is painted as that share wet and the rest dry, not as damp all over, and when somebody comes near it gets blots of that size, for each player the same ones.
+=lrg_condition_set_detail()= goes from all spots down to one record. =lrg_condition_get_detail()= tells it. The amount never changes (600 changes up and down keep a litre to 10^{-5}). A record also knows on /how much/ of the thing it is (=lrg_condition_get_cover()=): a thing far away is painted as that share wet and the rest dry, not as damp all over, and when somebody comes near it gets blots of that size, for each player the same ones (=lrg_condition_set_seed()=; the store takes the number of the thing).
 
 The store takes two spots to a pixel (of 1 mrad), and sleeps when all of a thing is under four pixels. Detail fades for half a second before it goes (=lrg_condition_store_get_fade()=), and what is faded out looks exactly as the coarser one will. In the film from 2.6 to 120 m and back, held against spots nobody made coarser:
 
@@ -131,7 +131,7 @@ The first is a few pixels a little darker or lighter, half a second long. The se
 :PROPERTIES:
 :CUSTOM_ID: condition-time
 :END:
-Each place (the open, a room) has an =LrgConditionHistory=. =lrg_condition_history_set()= tells it when the weather changes; =lrg_condition_weather_init_air()= takes the air of a room from =LrgAirGas=. It keeps pieces (=LrgConditionSpell=) of sums: how much a wet surface would have dried, rain, showers, hours of damp. A piece is never longer than an eighth of the time since, so yesterday is there by the hour and last year by the month: two years of weather that changed each ten minutes are 125 pieces, some 7 kB. A room that stays the same is one piece. =lrg_condition_history_sum()= adds up what was between two times, =lrg_condition_history_get_weather()= gives the weather now, =lrg_condition_history_get_n_spells()= the pieces.
+Each place (the open, a room) has an =LrgConditionHistory= (=lrg_condition_history_new()=). In a store it is =lrg_condition_store_add_place()=, =lrg_condition_store_set_weather()= and =lrg_condition_store_get_history()=. =lrg_condition_history_set()= tells it when the weather changes; =lrg_condition_weather_init_air()= takes the air of a room from =LrgAirGas=. It keeps pieces (=LrgConditionSpell=) of sums: how much a wet surface would have dried, rain, showers, hours of damp. A piece is never longer than an eighth of the time since, so yesterday is there by the hour and last year by the month: two years of weather that changed each ten minutes are 125 pieces, some 7 kB. A room that stays the same is one piece. =lrg_condition_history_sum()= adds up what was between two times, =lrg_condition_history_get_weather()= gives the weather now, =lrg_condition_history_get_n_spells()= the pieces.
 
 =lrg_condition_advance()= brings a condition to a time in one step:
 

@@ -514,15 +514,16 @@ test_time_in_one_step (void)
 	{
 		gdouble            worst_water = 0.0;
 		gdouble            worst_rust = 0.0;
+		ExactSpot          exact = { 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 };
 		LrgConditionTraits traits;
+		guint              done = 0;
+		guint              told = 0;
+		g_autoptr(LrgConditionHistory) history = lrg_condition_history_new (0.0);
 
 		g_assert_true (lrg_condition_traits_init (&traits, NULL, (gpointer) stuffs[stuff], stuff == 0 ? 4e-4 : 2e-3));
 		/* looked at ten times, half of them an hour or some after rain */
-		for (k = 0; k < 10; k++)
+		for (k = 9; k < 10; k--)
 		{
-			g_autoptr(LrgConditionHistory) history = lrg_condition_history_new (0.0);
-			ExactSpot                      exact = { 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 };
-
 			end = n - 1 - k * 1000;
 			if (k % 2 == 0)
 			{
@@ -530,8 +531,10 @@ test_time_in_one_step (void)
 					end--;
 				end += 1 + 3 * k;
 			}
-			exact_spot (&exact, &traits, all, drying, 0, end, 5);
-			exact_tell (history, all, 0, end + 1);
+			exact_spot (&exact, &traits, all, drying, done, end, 5);
+			done = end;
+			exact_tell (history, all, told, end + 1);
+			told = end + 1;
 			for (v = 0; v < G_N_ELEMENTS (visits); v++)
 			{
 				g_autoptr(LrgCondition) thing = lrg_condition_new (kinds, 1.0, 0.0);
@@ -1343,6 +1346,9 @@ test_store_saves (void)
 	rust = lrg_condition_get (lrg_condition_store_look (world.store, 1000 + 7 * 3), RUST);
 	water = lrg_condition_get (lrg_condition_store_look (world.store, 1000 + 7 * 10), WATER);
 	g_assert_cmpfloat (rust, >, 1e-7);
+
+	g_assert_cmpuint (lrg_condition_history_get_n_spells (lrg_condition_store_get_history (world.store, world.street)), >=, 2);
+	g_assert_null (lrg_condition_store_get_history (world.store, 12345));
 
 	/* a part of the level goes */
 	lrg_condition_store_remove (world.store, 1000 + 7 * 10, FALSE);
