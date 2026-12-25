@@ -17,6 +17,7 @@
 #include <glib-object.h>
 #include "../lrg-version.h"
 #include "../ecs/lrg-component.h"
+#include "lrg-condition-store.h"
 #include "lrg-surface-drops.h"
 #include "lrg-surface-drops-renderer.h"
 
@@ -71,5 +72,26 @@ LrgSurfaceDrops * lrg_surface_drops_component_get_drops (LrgSurfaceDropsComponen
  */
 LRG_AVAILABLE_IN_ALL
 LrgSurfaceDropsRenderer * lrg_surface_drops_component_get_renderer (LrgSurfaceDropsComponent *self);
+
+/**
+ * lrg_surface_drops_component_set_condition:
+ * @self: an #LrgSurfaceDropsComponent
+ * @store: (nullable): what remembers the thing; %NULL parts them
+ * @id: the number of the thing in it
+ * @surface: (nullable): its shape there
+ * @layer: (nullable): the layer dry matter becomes, "mud" for %NULL
+ *
+ * lrg_surface_drops_set_condition(), also for drops that are made later.  When
+ * nobody has looked for two seconds the condition takes all of the liquid over, and
+ * the thing costs nothing here; it comes back when somebody looks.
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_surface_drops_component_set_condition (LrgSurfaceDropsComponent *self,
+                                                LrgConditionStore        *store,
+                                                guint32                   id,
+                                                LrgConditionSurface      *surface,
+                                                const gchar              *layer);
 
 G_END_DECLS

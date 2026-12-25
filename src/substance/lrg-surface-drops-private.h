@@ -39,6 +39,11 @@ G_GNUC_INTERNAL gboolean _lrg_surface_drops_get_bounds (LrgSurfaceDrops *self,
                                                         gfloat          *min,
                                                         gfloat          *max);
 
+/* A box around the whole thing, drops or not. */
+G_GNUC_INTERNAL void     _lrg_surface_drops_get_extent (LrgSurfaceDrops *self,
+                                                        gfloat          *min,
+                                                        gfloat          *max);
+
 /* Where some eight of its points are, spread over it; how many. */
 G_GNUC_INTERNAL guint    _lrg_surface_drops_get_places (LrgSurfaceDrops *self,
                                                         gfloat         (*out)[3]);
@@ -47,5 +52,48 @@ G_GNUC_INTERNAL guint    _lrg_surface_drops_get_places (LrgSurfaceDrops *self,
 G_GNUC_INTERNAL void     _lrg_surface_drops_renderer_draw_depth (LrgSurfaceDropsRenderer *self,
                                                                  LrgSurfaceDrops         *drops,
                                                                  LrgLightSet             *lights);
+
+/* A constant of a law, with what it is when nobody says anything. */
+typedef struct
+{
+	const gchar *name;
+	const gchar *unit;
+	gdouble      real;
+	gdouble      least;
+	gdouble      most;
+	const gchar *meaning;
+} SurfaceDropsLaw;
+
+/* The points that keep the film, as they are kept: good while it lives.  Who takes
+ * from them books it. */
+typedef struct
+{
+	guint         n;
+	const gfloat *rest;       /* 3 a point */
+	const gfloat *area;       /* m2 */
+	gdouble      *film;       /* m3 */
+	gdouble      *stain;      /* kg */
+	gfloat       *soaked;     /* kg/m2 */
+	gdouble      *crust;      /* kg */
+	gdouble       capacity;
+	gdouble       uptake;
+	gdouble       density;
+	gdouble       solids;
+	guint32       pose;       /* another number when they have moved */
+} SurfacePoints;
+
+typedef void (*SurfaceDropsFollowFunc) (LrgSurfaceDrops *drops, gdouble dt, gpointer data);
+
+G_GNUC_INTERNAL const SurfaceDropsLaw *_lrg_surface_drops_list_laws (guint *out_n);
+G_GNUC_INTERNAL void          _lrg_surface_drops_get_points (LrgSurfaceDrops *self, SurfacePoints *out);
+G_GNUC_INTERNAL const gfloat *_lrg_surface_drops_get_place (LrgSurfaceDrops *self, guint i);
+G_GNUC_INTERNAL const gfloat *_lrg_surface_drops_get_normal (LrgSurfaceDrops *self, guint i);
+G_GNUC_INTERNAL void          _lrg_surface_drops_wet_point (LrgSurfaceDrops *self, guint i, gdouble volume, gdouble stain);
+G_GNUC_INTERNAL void          _lrg_surface_drops_book (LrgSurfaceDrops *self, gdouble added, gdouble drunk, gdouble left,
+                                                       gdouble stain_added, gdouble stain_left);
+G_GNUC_INTERNAL void          _lrg_surface_drops_flatten (LrgSurfaceDrops *self, const guint8 *which);
+/* what goes on with every advance, one of each function; without @data it ends */
+G_GNUC_INTERNAL void          _lrg_surface_drops_set_follow (LrgSurfaceDrops *self, SurfaceDropsFollowFunc func, gpointer data, GDestroyNotify destroy);
+G_GNUC_INTERNAL gpointer      _lrg_surface_drops_get_follow (LrgSurfaceDrops *self, SurfaceDropsFollowFunc func);
 
 G_END_DECLS

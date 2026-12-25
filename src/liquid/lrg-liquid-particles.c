@@ -4436,6 +4436,21 @@ lrg_liquid_particles_read_loads (LrgLiquidParticles *self,
 }
 
 gboolean
+_lrg_liquid_particles_get_box (LrgLiquidParticles *self,
+                               gfloat             *min,
+                               gfloat             *max)
+{
+	guint k;
+
+	for (k = 0; k < 3; k++)
+	{
+		min[k] = self->origin[k];
+		max[k] = self->origin[k] + (gfloat) self->n[k] * self->dx;
+	}
+	return TRUE;
+}
+
+gboolean
 _lrg_liquid_particles_get_clings (LrgLiquidParticles *self)
 {
 	return self->clings;
@@ -4899,6 +4914,96 @@ aim (Jet          *jet,
 			jet->point[k] = point[k];
 		jet->velocity[k] = good ? CLAMP (velocity[k], -0.5f * TOP_SPEED, 0.5f * TOP_SPEED) : 0.0f;
 	}
+}
+
+gdouble
+lrg_liquid_particles_add_drop (LrgLiquidParticles *self,
+                               guint               liquid,
+                               const gfloat       *center,
+                               gdouble             volume,
+                               const gfloat       *velocity)
+{
+	const gdouble one = lrg_liquid_particles_get_particle_volume (self);
+	guint         n;
+	guint         i;
+	guint         done = 0;
+
+	g_return_val_if_fail (LRG_IS_LIQUID_PARTICLES (self), 0.0);
+	g_return_val_if_fail (liquid < self->n_liquids, 0.0);
+	g_return_val_if_fail (center != NULL, 0.0);
+	if (!(volume >= one) || !liquid_is_finite3 (center))
+		return 0.0;
+	for (i = 0; i < 3; i++)
+		if (center[i] <= self->origin[i] || center[i] >= self->origin[i] + (gfloat) self->n[i] * self->dx)
+			return 0.0;
+	n = MIN ((guint) MIN (volume / one, 1e6), room_left (self));
+	for (i = 0; i < n; i++)
+	{
+		/* evenly in a ball: Fibonacci's way round, the third root outwards */
+		const gfloat r = cbrtf ((gfloat) (0.75 * one * n / G_PI)) * cbrtf (((gfloat) i + 0.5f) / (gfloat) n);
+		const gfloat z = 1.0f - 2.0f * fmodf (0.5f + (gfloat) i * 0.7548777f, 1.0f);
+		const gfloat a = 2.3999632f * (gfloat) i;
+		const gfloat s = sqrtf (MAX (1.0f - z * z, 0.0f));
+		gfloat       x[3] = { center[0] + r * s * cosf (a), center[1] + r * z, center[2] + r * s * sinf (a) };
+		guint        k;
+
+		for (k = 0; k < 3; k++)
+			x[k] = CLAMP (x[k], self->origin[k] + 1e-3f * self->dx, self->origin[k] + ((gfloat) self->n[k] - 1e-3f) * self->dx);
+		if (!add_particle (self, liquid, x, velocity, warmth_of_new (self, liquid), self->matter))
+			break;
+		done++;
+	}
+	return done * one;
+}
+
+gdouble
+lrg_liquid_particles_take (LrgLiquidParticles         *self,
+                           const gfloat               *min,
+                           const gfloat               *max,
+                           gdouble                     dt,
+                           LrgLiquidParticlesMeetFunc  func,
+                           gpointer                    user_data)
+{
+	g_autofree Particle *copy = NULL;
+	const Particle      *p;
+	const gdouble        one = lrg_liquid_particles_get_particle_volume (self);
+	guint                taken = 0;
+	guint                i;
+
+	g_return_val_if_fail (LRG_IS_LIQUID_PARTICLES (self), 0.0);
+	g_return_val_if_fail (min != NULL && max != NULL && func != NULL, 0.0);
+	for (i = 0; i < 3; i++)
+		if (max[i] < self->origin[i] || min[i] > self->origin[i] + (gfloat) self->n[i] * self->dx)
+			return 0.0;
+	if (self->count == 0)
+		return 0.0;
+	p = read_slots (self, &copy);
+	for (i = 0; p != NULL && i < self->slots; i++)
+	{
+		const gfloat *x = p[i].a;
+		const gfloat *v = p[i].b;
+		const gfloat  t = (gfloat) dt;
+		const gfloat  from[3] = { x[0] - v[0] * t, x[1] - v[1] * t, x[2] - v[2] * t };
+		const guint32 slot = i;
+
+		if (x[3] < 0.0f || MAX (x[0], from[0]) < min[0] || MIN (x[0], from[0]) > max[0] || MAX (x[1], from[1]) < min[1] ||
+		    MIN (x[1], from[1]) > max[1] || MAX (x[2], from[2]) < min[2] || MIN (x[2], from[2]) > max[2])
+			continue;
+		if (!func (from, x, one, v, user_data))
+			continue;
+		if (self->backend == LRG_AIR_BACKEND_GPU)
+		{
+			const gfloat gone = -1.0f;
+
+			lrg_gpu_buffer_write (self->buffers[BUFFER_PARTICLES], sizeof (Particle) * i + 3 * sizeof (gfloat), &gone, sizeof gone);
+		}
+		else
+			self->p[i].a[3] = -1.0f;
+		g_array_append_val (self->empty, slot);
+		self->count--;
+		taken++;
+	}
+	return taken * one;
 }
 
 guint

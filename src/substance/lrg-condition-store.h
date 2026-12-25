@@ -103,6 +103,17 @@ LrgConditionStore * lrg_condition_store_new (LrgConditionKinds *kinds,
                                              gdouble            time);
 
 /**
+ * lrg_condition_store_get_kinds:
+ * @self: an #LrgConditionStore
+ *
+ * Returns: (transfer none): the kinds it was made with
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+LrgConditionKinds * lrg_condition_store_get_kinds (LrgConditionStore *self);
+
+/**
  * lrg_condition_store_set_budget:
  * @self: an #LrgConditionStore
  * @bytes: most that is remembered, 4 MiB at first

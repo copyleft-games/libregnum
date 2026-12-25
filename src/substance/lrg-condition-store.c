@@ -183,6 +183,13 @@ lrg_condition_store_new (LrgConditionKinds *kinds,
 	return self;
 }
 
+LrgConditionKinds *
+lrg_condition_store_get_kinds (LrgConditionStore *self)
+{
+	g_return_val_if_fail (LRG_IS_CONDITION_STORE (self), NULL);
+	return self->kinds;
+}
+
 void
 lrg_condition_store_set_budget (LrgConditionStore *self,
                                 gsize              bytes,

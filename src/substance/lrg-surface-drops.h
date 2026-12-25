@@ -22,31 +22,9 @@
 #include "../air/lrg-air-flow.h"
 #include "../liquid/lrg-liquid.h"
 #include "../scene/lrg-mesh-data.h"
+#include "lrg-substance-ask.h"
 
 G_BEGIN_DECLS
-
-#ifndef LRG_SUBSTANCE_ASK_FUNC
-#define LRG_SUBSTANCE_ASK_FUNC
-/**
- * LrgSubstanceAskFunc:
- * @substance: (nullable): what is asked
- * @property: a name of the table of docs/epics/materials.org
- * @temperature: kelvin
- * @wetness: kg of water by kg of dry material
- * @rate: of loading, 1/s; 0 for slow
- *
- * A number of a material in a state.
- *
- * Returns: the number in SI units, NaN when it is not known
- *
- * Since: 0.36
- */
-typedef gdouble (*LrgSubstanceAskFunc) (gpointer     substance,
-                                        const gchar *property,
-                                        gdouble      temperature,
-                                        gdouble      wetness,
-                                        gdouble      rate);
-#endif
 
 /**
  * LRG_SURFACE_DROPS_MAX:
@@ -114,8 +92,17 @@ typedef struct _LrgSurfaceDropsTotals LrgSurfaceDropsTotals;
  * @drunk: what the material took, m3
  * @dried: what went into the air, m3
  * @left: what landed elsewhere, went into a bath, or flew too far, m3
+ * @stain_added: kg of dirt, dye or salt that came with it
+ * @stain: of that, what the liquid still carries, kg
+ * @crust: kg that lie on the surface or in the material since the liquid dried or
+ *   was drunk
+ * @residue: kg of the liquid's own dry matter among them, see
+ *   lrg_surface_drops_set_solids()
+ * @stain_left: kg that went with @left, or to a condition
  *
- * Where the liquid is.  @added is the sum of all from @drops on.
+ * Where the liquid is.  @added is the sum of all from @drops to @left.  Of dry
+ * matter @stain_added and @residue came, and @stain, @crust and @stain_left say
+ * where that is.
  *
  * Since: 0.36
  */
@@ -129,6 +116,11 @@ struct _LrgSurfaceDropsTotals
 	gdouble drunk;
 	gdouble dried;
 	gdouble left;
+	gdouble stain_added;
+	gdouble stain;
+	gdouble crust;
+	gdouble residue;
+	gdouble stain_left;
 };
 
 /**
@@ -198,6 +190,20 @@ typedef gboolean (*LrgSurfaceDropsLandFunc) (const gfloat *from,
                                              gdouble       volume,
                                              const gfloat *velocity,
                                              gpointer      user_data);
+
+/**
+ * LrgSurfaceDropsShelterFunc:
+ * @point: (array fixed-size=3): on the surface, in the world
+ * @way: (array fixed-size=3): of the rain, one metre long
+ * @user_data: what was given with the function
+ *
+ * Returns: %TRUE when something keeps the rain off that point
+ *
+ * Since: 0.36
+ */
+typedef gboolean (*LrgSurfaceDropsShelterFunc) (const gfloat *point,
+                                                const gfloat *way,
+                                                gpointer      user_data);
 
 /**
  * lrg_surface_drops_new:
@@ -353,8 +359,10 @@ void lrg_surface_drops_set_unevenness (LrgSurfaceDrops *self,
  * @substance: (nullable): what it is asked about
  * @thickness: of the material, for how much it can hold, in metres
  *
- * Takes from a material how it wets and how it drinks.  What is not known stays
- * as it was.
+ * Takes from a material how it wets and how it drinks.  `water-angle` is that
+ * before water moves on, less `water-angle-spread` that before it draws back.  What
+ * is not known stays as it was.  lrg_surface_drops_set_material() does it for a
+ * name of the library.
  *
  * Since: 0.36
  */
@@ -396,6 +404,83 @@ void lrg_surface_drops_set_drink (LrgSurfaceDrops          *self,
                                   LrgSurfaceDropsDrinkFunc  func,
                                   gpointer                  user_data,
                                   GDestroyNotify            destroy);
+
+/**
+ * lrg_surface_drops_set_solids:
+ * @self: an #LrgSurfaceDrops
+ * @solids: kg of dry matter in a cubic metre of the liquid: some 220 of blood, 35 of
+ *   sea water, 0 of water, as at first
+ *
+ * What the liquid leaves behind when it dries or is drunk, beside what it has taken
+ * along.  Drops that run over it later take some of it with them.
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_surface_drops_set_solids (LrgSurfaceDrops *self,
+                                   gdouble          solids);
+
+/**
+ * lrg_surface_drops_get_solids:
+ * @self: an #LrgSurfaceDrops
+ *
+ * Returns: kg/m3, see lrg_surface_drops_set_solids()
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_surface_drops_get_solids (LrgSurfaceDrops *self);
+
+/**
+ * lrg_surface_drops_set_constant:
+ * @self: an #LrgSurfaceDrops
+ * @name: "run-speed", "grip", "slip", "tear", "holes", "wind-drag", "wind-grip",
+ *   "splash" or "wash"
+ * @value: %NAN for the real one
+ *
+ * Changes a constant of the laws.  In a level they are settings of the part `drops`
+ * (lrg_substance_part_describe() tells what each means).
+ *
+ * Returns: %FALSE when there is none of that name
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_surface_drops_set_constant (LrgSurfaceDrops *self,
+                                         const gchar     *name,
+                                         gdouble          value);
+
+/**
+ * lrg_surface_drops_get_constant:
+ * @self: an #LrgSurfaceDrops
+ * @name: as in lrg_surface_drops_set_constant()
+ *
+ * Returns: its value, %NAN when there is none of that name
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_surface_drops_get_constant (LrgSurfaceDrops *self,
+                                        const gchar     *name);
+
+/**
+ * lrg_surface_drops_set_shelter:
+ * @self: an #LrgSurfaceDrops
+ * @func: (scope notified) (closure user_data) (destroy destroy) (nullable): who
+ *   knows what stands before it; %NULL: nothing does
+ * @user_data: data for @func
+ * @destroy: (nullable): frees @user_data
+ *
+ * Keeps rain off by a roof, a tree or somebody else.  The thing's own parts shelter
+ * each other without this: a chest under a chin stays drier.
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_surface_drops_set_shelter (LrgSurfaceDrops            *self,
+                                    LrgSurfaceDropsShelterFunc  func,
+                                    gpointer                    user_data,
+                                    GDestroyNotify              destroy);
 
 /**
  * lrg_surface_drops_set_guides:
@@ -509,7 +594,8 @@ gdouble lrg_surface_drops_get_vapour_difference (gdouble surface_temperature,
  * @level: the height of the liquid the thing is in; -%G_MAXFLOAT for none
  *
  * What is below the level is in the liquid.  What comes out of it takes a film
- * along, the thicker the faster (Landau, Levich and Derjaguin).  That liquid
+ * along, the thicker the faster (Landau, Levich and Derjaguin); so does a wall when
+ * the level goes down.  That liquid
  * counts as added, and what goes in as left.
  *
  * Since: 0.36
@@ -612,7 +698,7 @@ gdouble lrg_surface_drops_add_film (LrgSurfaceDrops *self,
  *
  * Rain, spray or a shower on all that faces it.  Drops have the sizes Marshall
  * and Palmer (1948) counted; those that hit hard splash (Mundo and others 1995).
- * What stands in the way of others does not shelter them.
+ * What stands in the way of others shelters them (lrg_surface_drops_set_shelter()).
  *
  * Returns: m3 that arrived
  *

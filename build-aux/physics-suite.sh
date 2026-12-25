@@ -131,6 +131,7 @@ test-surface-drops /surface-drops/wind
 test-surface-drops /surface-drops/drain
 test-surface-drops /surface-drops/dew
 test-surface-drops /surface-drops/dry
+test-surface-drops-join /surface-drops/join/flood
 test-liquid-mix /liquid/mix/oil
 test-liquid-mix /liquid/mix/petrol
 test-liquid-mix /liquid/mix/mercury
