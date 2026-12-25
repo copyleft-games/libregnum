@@ -1535,8 +1535,9 @@ test_speed (void)
 	g_autoptr(LrgAirLayers)   layers = NULL;
 	LrgAirSample              air;
 	gint64                    start;
-	gdouble                   with;
-	gdouble                   without;
+	gdouble                   with = G_MAXDOUBLE;
+	gdouble                   without = G_MAXDOUBLE;
+	guint                     round;
 	guint                     f;
 	guint                     x;
 	guint                     z;
@@ -1586,17 +1587,22 @@ test_speed (void)
 		lrg_air_gas_step (gas, 1.0 / 60.0);
 		lrg_air_layers_step (layers, 1.0 / 60.0);
 	}
-	start = g_get_monotonic_time ();
-	for (i = 0; i < 300; i++)
-		lrg_air_gas_step (gas, 1.0 / 60.0);
-	without = (gdouble) (g_get_monotonic_time () - start) / 300.0;
-	start = g_get_monotonic_time ();
-	for (i = 0; i < 300; i++)
+	/* one after the other and the best of ten, so that another program that
+	 * comes or goes in between does not decide whether this passes */
+	for (round = 0; round < 10; round++)
 	{
-		lrg_air_gas_step (gas, 1.0 / 60.0);
-		lrg_air_layers_step (layers, 1.0 / 60.0);
+		start = g_get_monotonic_time ();
+		for (i = 0; i < 30; i++)
+			lrg_air_gas_step (gas, 1.0 / 60.0);
+		without = MIN (without, (gdouble) (g_get_monotonic_time () - start) / 30.0);
+		start = g_get_monotonic_time ();
+		for (i = 0; i < 30; i++)
+		{
+			lrg_air_gas_step (gas, 1.0 / 60.0);
+			lrg_air_layers_step (layers, 1.0 / 60.0);
+		}
+		with = MIN (with, (gdouble) (g_get_monotonic_time () - start) / 30.0);
 	}
-	with = (gdouble) (g_get_monotonic_time () - start) / 300.0;
 	g_test_message ("%u rooms, %u openings, %u layers each: %.0f us a frame for the gas, %.0f with the layers (%.1f times)",
 	                lrg_air_snapshot_get_n_rooms (snap), lrg_air_snapshot_get_n_openings (snap),
 	                lrg_air_layers_get_n_layers (layers, lrg_air_snapshot_get_room (snap, 1)->id), without, with, with / without);
