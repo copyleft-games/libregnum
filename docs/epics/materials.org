@@ -70,6 +70,7 @@ typedef gdouble (*LrgSubstanceAskFunc) (gpointer     substance,
 |-------+----------|
 | 0 Memory (go or no-go) | How much state a spot, a thing, a level and a city can keep, near and far, saved and sent, in bytes and microseconds |
 | 1 Description and library | =LrgSubstance=, files, =based-on=, curves, guesses, own properties, pairs of materials; about 120 materials with sources |
+| 1b Weight | A thing weighs what it is made of: mass, balance and inertia from its shape, its layers and its condition; on request, for bodies, cloth, ropes, people, pieces and what is carried |
 | 2 What happens | From material, thickness and load to bend, dent, crack, shatter, chip, tear, buckle, melt or char: one answer for bullets, pressure, blasts, blows and heat |
 | 3 Everybody reads it | Destruction, fire, sound, impacts, hulls, panes, bodies, voxels: old descriptions filled from the new one on request |
 | 4 Condition | Soaking, dripping, drying, stains; layers of dirt, blood, paint; beads that roll; liquids that cling |
@@ -84,6 +85,7 @@ First tests that people can judge: one bullet, five materials, three thicknesses
 |-------+-------|
 | 0 Memory | Started 2026-12-24 |
 | 1 Description and library | Started 2026-12-24 |
+| 1b Weight | Started 2026-12-24 (=materials/weight=) |
 | 2 What happens | Started 2026-12-24 (=materials/fail=) |
 | 4 Condition | Beads and liquids that cling started (=materials/drops=); soaking waits for phase 0 |
 | 5 Time and heat | Started (=materials/time=) |
