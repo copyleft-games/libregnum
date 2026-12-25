@@ -181,7 +181,7 @@ lrg_liquid_source_component_class_init (LrgLiquidSourceComponentClass *klass)
 	 *
 	 * Since: 0.36
 	 */
-	source_props[SOURCE_RATE] = g_param_spec_float ("rate", NULL, "Cubic metres a second", -1000.0f, 1000.0f, 0.0f, rw);
+	source_props[SOURCE_RATE] = g_param_spec_float ("rate", NULL, "Cubic metres of liquid a second (m3/s); below 0 a drain", -1000.0f, 1000.0f, 0.0f, rw);
 
 	/**
 	 * LrgLiquidSourceComponent:radius:

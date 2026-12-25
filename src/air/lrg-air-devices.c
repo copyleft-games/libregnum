@@ -859,7 +859,7 @@ lrg_air_source_component_class_init (LrgAirSourceComponentClass *klass)
 	 *
 	 * Since: 0.36
 	 */
-	source_props[SOURCE_RATE] = g_param_spec_float ("rate", NULL, "g/s", 0.0f, 1e6f, 0.0f, rw);
+	source_props[SOURCE_RATE] = g_param_spec_float ("rate", NULL, "Grams a second", 0.0f, 1e6f, 0.0f, rw);
 
 	/**
 	 * LrgAirSourceComponent:watts:

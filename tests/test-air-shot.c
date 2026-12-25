@@ -1670,12 +1670,15 @@ test_microphone_robust (void)
 static void
 test_profile_file (void)
 {
-	g_autofree gchar         *path = g_build_filename (g_get_tmp_dir (), "lrg-shot-profile-test.yaml", NULL);
+	g_autofree gchar         *path = g_build_filename (g_get_tmp_dir (), "lrg-shot-profile-XXXXXX.yaml", NULL);
 	g_autoptr(GError)         error = NULL;
 	g_autoptr(LrgShotProfile) gun = NULL;
 	g_autoptr(LrgShotProfile) none = NULL;
 	const gchar *const       *names;
+	gint                      fd = g_mkstemp (path);
 
+	g_assert_cmpint (fd, >=, 0);
+	(void) g_close (fd, NULL);
 	g_assert_true (g_file_set_contents (path, "type: shot-profile\npreset: rifle-308\nbullet-speed: 750\n", -1, NULL));
 	gun = lrg_shot_profile_new_from_file (path, &error);
 	(void) g_unlink (path);

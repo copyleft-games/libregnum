@@ -158,6 +158,7 @@ gboolean lrg_air_layers_get_layer (LrgAirLayers *self,
  * @self: an #LrgAirLayers
  * @room: the number of a room
  * @height: metres in the world
+ * @out_air: (out caller-allocates): the air there
  *
  * The air at a height of a room, between the middles of the layers above and
  * below it, which is what breathing, flames and sound ask for.

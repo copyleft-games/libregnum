@@ -22,6 +22,20 @@
 #include <rlgl.h>
 #include <libregnum.h>
 
+static const gchar license_text[] =
+	"liquid-mix - liquids that are what they are\n"
+	"Copyright (C) 2026  Zach Podbielniak\n\n"
+	"This program is free software: you can redistribute it and/or modify\n"
+	"it under the terms of the GNU Affero General Public License as published by\n"
+	"the Free Software Foundation, either version 3 of the License, or\n"
+	"(at your option) any later version.\n\n"
+	"This program is distributed in the hope that it will be useful,\n"
+	"but WITHOUT ANY WARRANTY; without even the implied warranty of\n"
+	"MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the\n"
+	"GNU Affero General Public License for more details.\n\n"
+	"You should have received a copy of the GNU Affero General Public License\n"
+	"along with this program.  If not, see <https://www.gnu.org/licenses/>.\n";
+
 #define WIDTH  (1280)
 #define HEIGHT (720)
 #define WALL   (0.006f)
@@ -713,6 +727,7 @@ main (int   argc,
 	static gboolean    which[5];
 	static gboolean    costs = FALSE;
 	static gboolean    slow = FALSE;
+	static gboolean    license = FALSE;
 	static gdouble     moment = -1.0;
 	static gdouble     first = 0.0;
 	static gdouble     last = 0.0;
@@ -732,6 +747,7 @@ main (int   argc,
 		{ "picture", 'p', 0, G_OPTION_ARG_DOUBLE, &moment, "Write the picture after SECONDS to the file named last", "SECONDS" },
 		{ "still", 0, 0, G_OPTION_ARG_FILENAME, &still, "With --picture: a traced one, to FILE", "FILE" },
 		{ "data", 'd', 0, G_OPTION_ARG_FILENAME, &data, "Where the levels are (data)", "DIR" },
+		{ "license", 0, 0, G_OPTION_ARG_NONE, &license, "Show the license and exit", NULL },
 		{ G_OPTION_REMAINING, 0, 0, G_OPTION_ARG_FILENAME_ARRAY, &rest, NULL, "[PICTURE]" },
 		{ NULL, 0, 0, 0, NULL, NULL, NULL }
 	};
@@ -746,6 +762,11 @@ main (int   argc,
 	{
 		g_printerr ("liquid-mix: %s\n", error->message);
 		return 2;
+	}
+	if (license)
+	{
+		g_print ("%s", license_text);
+		return 0;
 	}
 	memset (&stage, 0, sizeof stage);
 	stage.film = film;

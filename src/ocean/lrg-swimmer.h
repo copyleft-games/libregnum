@@ -102,9 +102,23 @@ LRG_AVAILABLE_IN_ALL
 GType lrg_swimmer_state_get_type (void) G_GNUC_CONST;
 #define LRG_TYPE_SWIMMER_STATE (lrg_swimmer_state_get_type ())
 
+/**
+ * lrg_swimmer_state_copy:
+ * @self: (nullable): what to copy
+ *
+ * Returns: (transfer full) (nullable): a copy, for lrg_swimmer_state_free()
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 LrgSwimmerState * lrg_swimmer_state_copy (const LrgSwimmerState *self);
 
+/**
+ * lrg_swimmer_state_free:
+ * @self: (nullable) (transfer full): an #LrgSwimmerState
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 void lrg_swimmer_state_free (LrgSwimmerState *self);
 

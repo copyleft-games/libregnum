@@ -145,8 +145,8 @@ Tenths of a millimetre are not seen, but what is stretched between two walls sho
 | =kind= | |
 |--------+-|
 | =string= | taut when it is made, from its entity to =to-x=, =to-y=, =to-z=; it hangs down by \radic(3 l d / 8) when its ends come nearer by d (=lrg_hull_string_sag()=): 27 mm for 1 mm over 2 m, as submariners show it to visitors |
-| =pipe= | is pressed shorter up to Euler's load, then bends to the side, and comes off when that is more than =holds= |
-| =thing= | goes with its wall and falls when that has moved by more than =holds= |
+| =pipe= | is pressed shorter up to Euler's load, then bends to the side, and comes off when that is more than =holds=, in metres (the =holds= of a =hull-part3d= is in Pa) |
+| =thing= | goes with its wall and falls when that has moved by more than =holds=, in metres |
 
 =radius= is that of a string or pipe, whose mesh replaces that of the entity's renderer. =lrg_hull_mount_component_get_sag()= says how far it is. =lrg_hull_component_move_point()= gives the way of any point on a wall, for games that fasten things themselves.
 

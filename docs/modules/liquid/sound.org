@@ -57,7 +57,7 @@ A bubble under the surface moves the surface by its own change of volume, so in 
 :END:
 =LrgLiquidBubbles= (=lrg_liquid_bubbles_new()=) lets gas into any =LrgLiquidField= (=lrg_liquid_bubbles_add()=). Bubbles rise at the speed of their size, grow as the pressure falls and drift with the current. =lrg_liquid_bubbles_set_boiling()= heats liquid from below: it warms to the boiling point (=lrg_liquid_bubbles_get_temperature()=), and what more heat comes makes vapour in bubbles of Fritz's size (1935). =lrg_liquid_bubbles_advance()= says how much gas and how many kilograms of steam came out at the top; =lrg_liquid_bubbles_get()= lists them; =lrg_liquid_bubbles_set_sound()= makes them heard.
 
-In a level =liquid-bubbles3d= (=LrgLiquidBubblesComponent=, =lrg_liquid_bubbles_component_new()=, =lrg_liquid_bubbles_component_get_bubbles()=, =lrg_liquid_bubbles_component_get_steam()=) does all of it in every liquid that bodies float in; it needs a physics world.
+In a level =liquid-bubbles3d= (=LrgLiquidBubblesComponent=, =lrg_liquid_bubbles_component_new()=, =lrg_liquid_bubbles_component_get_bubbles()=, =lrg_liquid_bubbles_component_get_steam()=) does all of it in every liquid that bodies float in; it needs a physics world. =rate= is air in m^{3}/s (gas in the air's own sources is in g/s), =power= in watts; =max-bubbles= (2000) is the most there are at a time.
 
 #+begin_src yaml
 - name: Stove                                 # under a pot of 2 kg

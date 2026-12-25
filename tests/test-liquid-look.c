@@ -383,6 +383,18 @@ test_bubbles (void)
 	lrg_world3d_renderer_release (renderer);
 }
 
+/* every test here draws: without a window of xrun.sh it skips */
+static void
+run_drawn (gconstpointer data)
+{
+	if (window == NULL)
+	{
+		g_test_skip ("no window");
+		return;
+	}
+	((GTestFunc) data) ();
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -390,18 +402,19 @@ main (int   argc,
 	int status;
 
 	g_test_init (&argc, &argv, NULL);
-	SetTraceLogLevel (LOG_WARNING);
-	window = grl_window_new (W, H, "liquid look");
-	if (!IsWindowReady ())
+	if (g_getenv ("DISPLAY") != NULL)
 	{
-		g_printerr ("no window\n");
-		return 77;
+		SetTraceLogLevel (LOG_WARNING);
+		SetConfigFlags (FLAG_WINDOW_HIDDEN);
+		window = grl_window_new (W, H, "liquid look");
+		if (!IsWindowReady ())
+			g_clear_object (&window);
 	}
-	g_test_add_func ("/liquid/look/particles", test_particles);
-	g_test_add_func ("/liquid/look/component", test_component);
-	g_test_add_func ("/liquid/look/bubbles", test_bubbles);
-	g_test_add_func ("/liquid/look/moving-mesh", test_moving_mesh);
-	g_test_add_func ("/liquid/look/body", test_body);
+	g_test_add_data_func ("/liquid/look/particles", (gconstpointer) test_particles, run_drawn);
+	g_test_add_data_func ("/liquid/look/component", (gconstpointer) test_component, run_drawn);
+	g_test_add_data_func ("/liquid/look/bubbles", (gconstpointer) test_bubbles, run_drawn);
+	g_test_add_data_func ("/liquid/look/moving-mesh", (gconstpointer) test_moving_mesh, run_drawn);
+	g_test_add_data_func ("/liquid/look/body", (gconstpointer) test_body, run_drawn);
 	status = g_test_run ();
 	g_clear_object (&window);
 	return status;

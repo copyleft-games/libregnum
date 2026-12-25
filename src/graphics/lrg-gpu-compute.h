@@ -38,6 +38,13 @@ G_BEGIN_DECLS
  */
 #define LRG_GPU_COMPUTE_ERROR (lrg_gpu_compute_error_quark ())
 
+/**
+ * lrg_gpu_compute_error_quark:
+ *
+ * Returns: the domain of #LrgGpuComputeError
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 GQuark lrg_gpu_compute_error_quark (void);
 

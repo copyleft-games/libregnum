@@ -486,11 +486,13 @@ run_window (const gchar *film,
 	}
 	if (film != NULL)
 	{
+		g_autofree gchar *quoted = NULL;
 		g_autofree gchar *command = NULL;
 
 		silent = g_strconcat (film, ".silent.mp4", NULL);
+		quoted = g_shell_quote (silent);
 		command = g_strdup_printf ("ffmpeg -loglevel error -y -f rawvideo -pix_fmt rgba -s %dx%d -r 60 -i - "
-		                           "-c:v libx264 -crf 19 -preset fast -pix_fmt yuv420p '%s'", WIDTH, HEIGHT, silent);
+		                           "-c:v libx264 -crf 19 -preset fast -pix_fmt yuv420p %s", WIDTH, HEIGHT, quoted);
 		pipe = popen (command, "w");
 	}
 	for (frame = 0; scripted ? frame < frames : !grl_window_should_close (window); frame++)
@@ -562,8 +564,10 @@ run_window (const gchar *film,
 		g_autofree gchar *dir = g_path_get_dirname (film);
 		g_autofree gchar *name = g_strconcat (film, ".wav", NULL);
 		g_autofree gchar *base = g_path_get_basename (name);
-		g_autofree gchar *command = g_strdup_printf ("ffmpeg -loglevel error -y -i '%s' -i '%s' -c:v copy -c:a aac -b:a 256k -shortest '%s'",
-		                                             silent, name, film);
+		g_autofree gchar *a = g_shell_quote (silent);
+		g_autofree gchar *b = g_shell_quote (name);
+		g_autofree gchar *c = g_shell_quote (film);
+		g_autofree gchar *command = g_strdup_printf ("ffmpeg -loglevel error -y -i %s -i %s -c:v copy -c:a aac -b:a 256k -shortest %s", a, b, c);
 
 		(void) pclose (pipe);
 		(void) write_wav (dir, base, sound, frames * RATE / 60);

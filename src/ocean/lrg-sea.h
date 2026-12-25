@@ -85,9 +85,23 @@ LRG_AVAILABLE_IN_ALL
 GType lrg_sea_point_get_type (void) G_GNUC_CONST;
 #define LRG_TYPE_SEA_POINT (lrg_sea_point_get_type ())
 
+/**
+ * lrg_sea_point_copy:
+ * @self: (nullable): what to copy
+ *
+ * Returns: (transfer full) (nullable): a copy, for lrg_sea_point_free()
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 LrgSeaPoint * lrg_sea_point_copy (const LrgSeaPoint *self);
 
+/**
+ * lrg_sea_point_free:
+ * @self: (nullable) (transfer full): an #LrgSeaPoint
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 void lrg_sea_point_free (LrgSeaPoint *self);
 

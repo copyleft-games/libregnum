@@ -68,9 +68,23 @@ LRG_AVAILABLE_IN_ALL
 GType lrg_implosion_get_type (void) G_GNUC_CONST;
 #define LRG_TYPE_IMPLOSION (lrg_implosion_get_type ())
 
+/**
+ * lrg_implosion_copy:
+ * @self: (nullable): what to copy
+ *
+ * Returns: (transfer full) (nullable): a copy, for lrg_implosion_free()
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 LrgImplosion * lrg_implosion_copy (const LrgImplosion *self);
 
+/**
+ * lrg_implosion_free:
+ * @self: (nullable) (transfer full): an #LrgImplosion
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 void lrg_implosion_free (LrgImplosion *self);
 

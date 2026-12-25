@@ -14,9 +14,52 @@
 # physics" does that.  PHYSICS_JOBS tests run at a time (default 4).
 
 set -u
+
+usage () {
+	cat <<'EOF'
+Usage: physics-suite.sh BINDIR [--write|--check]
+       physics-suite.sh -h|--help
+       physics-suite.sh --license
+
+Runs the tests in BINDIR whose results a formula or a paper knows, and prints
+them in one table. To be started in tests/; "make physics", "make physics-write"
+and "make physics-check" do that. PHYSICS_JOBS tests run at a time (default 4).
+
+  --write    also put the table into docs/modules/air/physics.org
+  --check    also say where that page is stale
+
+Examples:
+  cd tests && ../build-aux/physics-suite.sh build/release/tests
+  cd tests && PHYSICS_JOBS=2 ../build-aux/physics-suite.sh build/release/tests --check
+EOF
+}
+
+case ${1:-} in
+-h|--help)
+	usage
+	exit 0
+	;;
+--license)
+	echo 'AGPL-3.0-or-later'
+	exit 0
+	;;
+''|-*)
+	usage >&2
+	exit 2
+	;;
+esac
+case ${2:-} in
+''|--write|--check) ;;
+*)
+	echo "physics-suite.sh: unknown mode ${2}" >&2
+	usage >&2
+	exit 2
+	;;
+esac
+
 # on the processor, and no window on anybody's desktop
 unset DISPLAY WAYLAND_DISPLAY
-bin=${1:?the directory of the test binaries}
+bin=$1
 mode=${2:-}
 page=../docs/modules/air/physics.org
 # the tests that have such checks, in the order of the table; the long ones run

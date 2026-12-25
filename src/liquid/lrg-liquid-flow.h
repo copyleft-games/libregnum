@@ -241,9 +241,23 @@ LRG_AVAILABLE_IN_ALL
 GType lrg_liquid_load_get_type (void) G_GNUC_CONST;
 #define LRG_TYPE_LIQUID_LOAD (lrg_liquid_load_get_type ())
 
+/**
+ * lrg_liquid_load_copy:
+ * @self: (nullable): what to copy
+ *
+ * Returns: (transfer full) (nullable): a copy, for lrg_liquid_load_free()
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 LrgLiquidLoad * lrg_liquid_load_copy (const LrgLiquidLoad *self);
 
+/**
+ * lrg_liquid_load_free:
+ * @self: (nullable) (transfer full): an #LrgLiquidLoad
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 void lrg_liquid_load_free (LrgLiquidLoad *self);
 

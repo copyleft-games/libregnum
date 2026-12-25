@@ -120,9 +120,23 @@ void lrg_bond_way_init (LrgBondWay   *way,
                         gfloat        diameter,
                         gfloat        length);
 
+/**
+ * lrg_bond_way_copy:
+ * @self: (nullable): what to copy
+ *
+ * Returns: (transfer full) (nullable): a copy, for lrg_bond_way_free()
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 LrgBondWay * lrg_bond_way_copy (const LrgBondWay *self);
 
+/**
+ * lrg_bond_way_free:
+ * @self: (nullable) (transfer full): an #LrgBondWay
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 void lrg_bond_way_free (LrgBondWay *self);
 
@@ -151,9 +165,23 @@ LRG_AVAILABLE_IN_ALL
 GType lrg_bond_flow_get_type (void) G_GNUC_CONST;
 #define LRG_TYPE_BOND_FLOW (lrg_bond_flow_get_type ())
 
+/**
+ * lrg_bond_flow_copy:
+ * @self: (nullable): what to copy
+ *
+ * Returns: (transfer full) (nullable): a copy, for lrg_bond_flow_free()
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 LrgBondFlow * lrg_bond_flow_copy (const LrgBondFlow *self);
 
+/**
+ * lrg_bond_flow_free:
+ * @self: (nullable) (transfer full): an #LrgBondFlow
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 void lrg_bond_flow_free (LrgBondFlow *self);
 
@@ -199,9 +227,23 @@ LRG_AVAILABLE_IN_ALL
 GType lrg_bond_vessel_get_type (void) G_GNUC_CONST;
 #define LRG_TYPE_BOND_VESSEL (lrg_bond_vessel_get_type ())
 
+/**
+ * lrg_bond_vessel_copy:
+ * @self: (nullable): what to copy
+ *
+ * Returns: (transfer full) (nullable): a copy, for lrg_bond_vessel_free()
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 LrgBondVessel * lrg_bond_vessel_copy (const LrgBondVessel *self);
 
+/**
+ * lrg_bond_vessel_free:
+ * @self: (nullable) (transfer full): an #LrgBondVessel
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 void lrg_bond_vessel_free (LrgBondVessel *self);
 
@@ -241,9 +283,23 @@ LRG_AVAILABLE_IN_ALL
 GType lrg_bond_slick_get_type (void) G_GNUC_CONST;
 #define LRG_TYPE_BOND_SLICK (lrg_bond_slick_get_type ())
 
+/**
+ * lrg_bond_slick_copy:
+ * @self: (nullable): what to copy
+ *
+ * Returns: (transfer full) (nullable): a copy, for lrg_bond_slick_free()
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 LrgBondSlick * lrg_bond_slick_copy (const LrgBondSlick *self);
 
+/**
+ * lrg_bond_slick_free:
+ * @self: (nullable) (transfer full): an #LrgBondSlick
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 void lrg_bond_slick_free (LrgBondSlick *self);
 
@@ -294,9 +350,23 @@ LRG_AVAILABLE_IN_ALL
 GType lrg_bond_ledger_get_type (void) G_GNUC_CONST;
 #define LRG_TYPE_BOND_LEDGER (lrg_bond_ledger_get_type ())
 
+/**
+ * lrg_bond_ledger_copy:
+ * @self: (nullable): what to copy
+ *
+ * Returns: (transfer full) (nullable): a copy, for lrg_bond_ledger_free()
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 LrgBondLedger * lrg_bond_ledger_copy (const LrgBondLedger *self);
 
+/**
+ * lrg_bond_ledger_free:
+ * @self: (nullable) (transfer full): an #LrgBondLedger
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 void lrg_bond_ledger_free (LrgBondLedger *self);
 
