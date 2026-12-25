@@ -610,6 +610,12 @@ PUBLIC_HEADERS := \
 	src/animation/lrg-motion.h \
 	src/person/lrg-person.h \
 	src/person/lrg-person-component.h \
+	src/substance/lrg-substance-property.h \
+	src/substance/lrg-substance-ask.h \
+	src/substance/lrg-substance.h \
+	src/substance/lrg-substance-pair.h \
+	src/substance/lrg-substance-library.h \
+	src/substance/lrg-substance-bridge.h \
 	src/air/lrg-air-material.h \
 	src/air/lrg-air-surface-component.h \
 	src/air/lrg-air-grid.h \
@@ -1732,6 +1738,15 @@ SOURCES := \
 	src/animation/lrg-motion.c \
 	src/person/lrg-person.c \
 	src/person/lrg-person-component.c \
+	src/substance/lrg-substance-unit.c \
+	src/substance/lrg-substance-rule.c \
+	src/substance/lrg-substance-property.c \
+	src/substance/lrg-substance-file.c \
+	src/substance/lrg-substance-value.c \
+	src/substance/lrg-substance.c \
+	src/substance/lrg-substance-pair.c \
+	src/substance/lrg-substance-library.c \
+	src/substance/lrg-substance-bridge.c \
 	src/air/lrg-air-material.c \
 	src/air/lrg-air-surface-component.c \
 	src/air/lrg-air-snapshot.c \
@@ -2613,6 +2628,7 @@ PUBLIC_HEADERS += \
 	src/editor/ui/lrg-editor-sculpt-panel.h \
 	src/editor/ui/lrg-editor-destruction-panel.h \
 	src/editor/ui/lrg-editor-air-panel.h \
+	src/editor/ui/lrg-editor-materials-panel.h \
 	src/editor/ui/lrg-editor-render-panel.h \
 	src/editor/ui/data/lrg-editor-pixel-editor.h \
 	src/editor/ui/lrg-editor-mixer-panel.h \
@@ -2680,6 +2696,7 @@ SOURCES += \
 	src/editor/ui/lrg-editor-sculpt-panel.c \
 	src/editor/ui/lrg-editor-destruction-panel.c \
 	src/editor/ui/lrg-editor-air-panel.c \
+	src/editor/ui/lrg-editor-materials-panel.c \
 	src/editor/ui/lrg-editor-render-panel.c \
 	src/editor/ui/data/lrg-editor-pixel-editor.c \
 	src/editor/ui/lrg-editor-mixer-panel.c \
@@ -3818,6 +3835,9 @@ ifeq ($(BUILD_EDITOR_UI),1)
 	$(INSTALL_DATA) data/editor/themes/catppuccin-macchiato.yaml data/editor/themes/catppuccin-frappe.yaml $(DESTDIR)$(DATADIR)/libregnum/editor/themes/
 endif
 endif
+	# The materials of the engine: text files that games and mods may build on
+	@$(MKDIR_P) $(DESTDIR)$(DATADIR)/libregnum/materials
+	$(INSTALL_DATA) data/materials/*.yaml $(DESTDIR)$(DATADIR)/libregnum/materials/
 ifeq ($(BUILD_EDITOR),1)
 	@$(MAKE) --no-print-directory lrgeditorctl
 	@$(MKDIR_P) $(DESTDIR)$(BINDIR)
@@ -3864,6 +3884,7 @@ uninstall:
 	$(RM) $(DESTDIR)$(BINDIR)/lrgpack$(EXE_EXT)
 	$(RM) $(DESTDIR)$(BINDIR)/lrgeditor$(EXE_EXT)
 	$(RM) $(DESTDIR)$(DATADIR)/emacs/site-lisp/libregnum.el
+	$(RM) -r $(DESTDIR)$(DATADIR)/libregnum/materials
 	$(RM) $(DESTDIR)$(DATADIR)/libregnum/editor/themes/catppuccin-macchiato.yaml $(DESTDIR)$(DATADIR)/libregnum/editor/themes/catppuccin-frappe.yaml
 	$(RM) $(DESTDIR)$(BINDIR)/lrgeditorctl$(EXE_EXT)
 	$(RM) $(DESTDIR)$(DATADIR)/bash-completion/completions/lrgeditorctl

@@ -1,0 +1,36 @@
+type: material
+title: Nickel (alloy 200, annealed)
+class: metal
+density: 8890 kg/m3
+stiffness: 200 GPa
+poisson-ratio: 0.31
+yield-strength: 148 MPa
+tensile-strength: 462 MPa
+strain-at-break: 0.45
+toughness: 125 MPa m^1/2
+hardness: 110 HB
+conductivity: 70 W/(m K)
+heat-capacity: 456 J/(kg K)
+expansion: 13.3e-6 1/K
+melting-point: 1440 C
+melting-heat: 293 kJ/kg
+emissivity: 0.072
+friction: 0.64
+corrosion-rate: 0.1 um/year
+corrosion-rate-sea: 0.115 mm/year
+electrode-potential: -0.15 V
+resistivity: 9.6e-8 ohm m
+magnetic-permeability: 110
+color: "#b5b1a4"
+sources:
+  azom.com/article.aspx?ArticleID=9283, annealed: density, yield-strength, tensile-strength, strain-at-break, expansion, melting-point
+  azom.com/article.aspx?ArticleID=2193: conductivity, heat-capacity, resistivity
+  "azom.com/article.aspx?ArticleID=2193, initial; 600 at most": magnetic-permeability
+  periodictable.com/Elements/028/data.html: stiffness, poisson-ratio
+  "azom.com/properties.aspx?ArticleID=617, middle of 100 to 150": toughness
+  engineeringtoolbox.com/fusion-heat-metals-d_1266.html: melting-heat
+  engineeringtoolbox.com/emissivity-coefficients-d_447.html, polished: emissivity
+  engineeringtoolbox.com/friction-coefficients-d_778.html, on mild steel: friction
+  "Reinhart 1969, NCEL N-1023 (archive.org) table 9, Ni-200 at 1.5 m deep, 1.9 and 7.2 mil/year in the first half year, in pits": corrosion-rate-sea
+  "corrosion.com.au, corrosion potentials in flowing sea water against calomel, -0.10 to -0.20": electrode-potential
+  guess: hardness, corrosion-rate, color

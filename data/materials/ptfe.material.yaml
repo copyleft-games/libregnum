@@ -1,0 +1,46 @@
+type: material
+title: PTFE (Teflon)
+class: plastic
+density: 2200 kg/m3
+stiffness: 0.5 GPa
+poisson-ratio: 0.46
+yield-strength: 11 MPa
+tensile-strength: 23 MPa
+strain-at-break: 3
+toughness: 1.5 MPa m^1/2
+hardness: 30 MPa
+friction: 0.08
+friction-wet: 0.06
+friction-at-rest: 0.1
+conductivity: 0.25 W/(m K)
+heat-capacity: 1050 J/(kg K)
+expansion: 120e-6 1/K
+softening-point: 300 C
+melting-point: 327 C
+ignition-point: 630 C
+burning-heat: 4.6 MJ/kg
+char-share: 0
+emissivity: 0.92
+water-angle: 109 degrees
+water-angle-spread: 14 degrees
+resistivity: 1e23 ohm m
+color: "#f0f0ec"
+sources:
+  en.wikipedia.org/wiki/Polytetrafluoroethylene: density, stiffness, conductivity, melting-point
+  amesweb.info/Materials/Poissons_Ratio_of_Polymers.aspx: poisson-ratio
+  en.wikipedia.org/wiki/Polytetrafluoroethylene (there as yield strength; engineeringtoolbox.com/polymer-properties-d_1222.html has 13): tensile-strength
+  engineeringtoolbox.com/physical-properties-thermoplastics-d_808.html, 2.5 to 3.5: strain-at-break
+  en.wikipedia.org/wiki/Polytetrafluoroethylene, 0.05 to 0.10: friction
+  engineeringtoolbox.com/friction-coefficients-d_778.html, on steel, 0.05 to 0.2: friction-at-rest
+  Lyon and Janssens, Polymer Flammability, DOT/FAA/AR-05/14, table A-3, PTFE: heat-capacity
+  en.wikipedia.org/wiki/Polytetrafluoroethylene, 112 to 125: expansion
+  Lyon and Janssens, Polymer Flammability, DOT/FAA/AR-05/14, table A-1, PTFE: ignition-point
+  Lyon and Janssens, Polymer Flammability, DOT/FAA/AR-05/14, table A-5, PTFE, as it burns in a flame: burning-heat
+  Lyon and Janssens, Polymer Flammability, DOT/FAA/AR-05/14, table A-2, PTFE: char-share
+  engineeringtoolbox.com/emissivity-coefficients-d_447.html, PTFE: emissivity
+  accudynetest.com/polytable_01.html, PTFE: water-angle, water-angle-spread
+  en.wikipedia.org/wiki/Electrical_resistivity_and_conductivity, 1e23 to 1e25: resistivity
+  "guess: it creeps early": yield-strength
+  "guess: some 55 Shore D": hardness
+  "guess: used up to 260 C": softening-point
+  guess: toughness, friction-wet, color

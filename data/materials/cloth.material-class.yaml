@@ -1,0 +1,47 @@
+type: material-class
+about: What is usual for a woven cloth. Density and strengths are those of the cloth with the air in it.
+density: 400 kg/m3
+porosity: 0.7
+stiffness: { value: 200 MPa, rule: tensile-strength / strain-at-break }
+poisson-ratio: 0.3
+yield-strength: = tensile-strength
+tensile-strength: 40 MPa
+compressive-strength: 0.1 MPa
+shear-strength: = 0.6 * tensile-strength
+bending-strength: 0.1 MPa
+strain-at-break: 0.2
+strength-scatter: 15
+toughness: 1 MPa m^1/2
+hardness: 0.5 MPa
+damping: 0.2
+bounce: 0.1
+friction: 0.35
+friction-wet: 0.4
+wear: 1e-3
+roughness-depth: 0.2 mm
+conductivity: { value: 0.05 W/(m K), wetness: { 0: 1, 1: 6 } }
+heat-capacity: 1350 J/(kg K)
+expansion: 20e-6 1/K
+ignition-point: 350 C
+burning-heat: 17 MJ/kg
+burning-rate: 0.015 kg/(m2 s)
+char-share: 0.1
+ash-share: 0.01
+melts-into: none
+emissivity: 0.8
+water-capacity: 1.5
+water-uptake: 0.2 kg/(m2 s^1/2)
+water-angle: 60 degrees
+water-angle-spread: 60 degrees
+surface-energy-apolar: 0.04 J/m2
+swelling: 0.05
+resistivity: 1e10 ohm m
+sound-absorption: { frequency: { 125 Hz: 0.07, 250 Hz: 0.31, 500 Hz: 0.49, 1000 Hz: 0.75, 2000 Hz: 0.70, 4000 Hz: 0.60 } }
+sound-scattering: 0.3
+color: "#c8c3b9"
+dust-color: "#d2cdc3"
+flame-color: "#ffaa3c"
+smoke-color: "#78746e"
+break-pattern: slice
+chunk-size: 0.2 m
+sound-family: none

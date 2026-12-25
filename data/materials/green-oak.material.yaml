@@ -1,0 +1,37 @@
+type: material
+title: Oak, white, freshly felled
+based-on: oak
+about: With the 64 % of water its heartwood holds when it is felled; wetness counts from there, and more water weakens it no further.
+density: 984 kg/m3
+stiffness: { value: 8.6 GPa, temperature: { 20 C: 1, 100 C: 0.5, 300 C: 0 } }
+tensile-strength: { value: 57 MPa, temperature: { 20 C: 1, 100 C: 0.65, 300 C: 0 } }
+compressive-strength: { value: 24.5 MPa, temperature: { 20 C: 1, 100 C: 0.25, 300 C: 0 } }
+shear-strength: { value: 8.6 MPa, temperature: { 20 C: 1, 100 C: 0.4, 300 C: 0 } }
+hardness: 47 MPa
+grain-ratio: 0.093
+friction: 0.6
+friction-at-rest: 0.7
+conductivity: 0.27 W/(m K)
+heat-capacity: { value: 2480 J/(kg K), wetness: { 0: 1, 0.23: 1.13 } }
+burning-heat: 9.5 MJ/kg
+burning-rate: 0.005 kg/(m2 s)
+water-capacity: 0.23
+swelling: 0
+resistivity: 5e3 ohm m
+color: "#b08a5c"
+sources:
+  Wood Handbook FPL-GTR-190 table 5-3a, white oak, green, with the 64 % of water of table 4-1: density
+  Wood Handbook FPL-GTR-190 table 5-3a, white oak, green, heat by König, on whom EN 1995-1-2 rests, as drawn in doi.org/10.52202/080513-0572 figure 2d: stiffness
+  Wood Handbook FPL-GTR-190 table 5-3a, white oak, green, modulus of rupture, heat by EN 1995-1-2 as drawn in doi.org/10.52202/080513-0572 figure 1: tensile-strength
+  Wood Handbook FPL-GTR-190 table 5-3a, white oak, green, heat by EN 1995-1-2 as drawn in doi.org/10.52202/080513-0572 figure 1: compressive-strength, shear-strength
+  Wood Handbook FPL-GTR-190 table 5-3a, white oak, green, Janka's force over the 1 cm2 of the ball: hardness
+  Wood Handbook FPL-GTR-190 table 5-3a, white oak, green, pulled across by modulus of rupture: grain-ratio
+  Wood Handbook FPL-GTR-190 equations 4-16 to 4-18, above 30 % by mixture: heat-capacity
+  Wood Handbook FPL-GTR-190 equation 4-3, all pores full, less 64 %: water-capacity
+  Wood Handbook FPL-GTR-190 chapter 4, 1e3 to 1e4 at fibre saturation: resistivity
+  "guess: 0.7 to 0.9 near fibre saturation, less with water on it (Wood Handbook chapter 4)": friction, friction-at-rest
+  "guess: beyond where equation 4-15 of the Wood Handbook holds": conductivity
+  "guess: 18 of dry wood in 0.68 of its weight, less the heat that dries it": burning-heat
+  "guess: chars slowly while it dries": burning-rate
+  "guess: its cell walls are full already": swelling
+  guess: color

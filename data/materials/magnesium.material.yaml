@@ -1,0 +1,43 @@
+type: material
+title: Magnesium
+class: metal
+density: 1738 kg/m3
+stiffness: 45 GPa
+poisson-ratio: 0.29
+yield-strength: 82 MPa
+tensile-strength: 205 MPa
+strain-at-break: 0.16
+toughness: 15 MPa m^1/2
+hardness: 375 MPa
+conductivity: 156 W/(m K)
+heat-capacity: 1020 J/(kg K)
+expansion: 24.8e-6 1/K
+melting-point: 650 C
+melting-heat: 358 kJ/kg
+ignition-point: 620 C
+burning-heat: 24.7 MJ/kg
+flame-color: "#ffffff"
+smoke-color: "#f2f2f2"
+emissivity: 0.1
+friction: 0.42
+friction-at-rest: 0.6
+corrosion-rate: 10 um/year
+corrosion-rate-sea: 1 mm/year
+electrode-potential: -1.61 V
+resistivity: 4.45e-8 ohm m
+color: "#b3b6b8"
+sources:
+  periodictable.com/Elements/012/data.html: density, stiffness, poisson-ratio, heat-capacity, expansion, melting-point
+  "azom.com/properties.aspx?ArticleID=618, middle of 65 to 100 and 175 to 235 MPa, 0.12 to 0.2, 250 to 500 MPa": yield-strength, tensile-strength, strain-at-break, hardness
+  "Ashby and Ansys, Material property data 2021, magnesium alloys, 12 to 18 (azom.com has 50 to 70)": toughness
+  "engineeringtoolbox.com/thermal-conductivity-metals-d_858.html, 157 at 0 C, 153 at 127 C": conductivity
+  engineeringtoolbox.com/fusion-heat-metals-d_1266.html: melting-heat
+  "engineeringtoolbox.com/emissivity-coefficients-d_447.html, polished, 0.07 to 0.13": emissivity
+  engineeringtoolbox.com/friction-coefficients-d_778.html, on steel: friction
+  engineeringtoolbox.com/friction-coefficients-d_778.html, on itself: friction-at-rest
+  "Reinhart 1969, NCEL N-1023 (archive.org) table 24, AZ31B 1.5 m deep, more than 40 mil/year in the first half year": corrosion-rate-sea
+  "corrosion.com.au, corrosion potentials in flowing sea water against calomel, -1.60 to -1.63": electrode-potential
+  engineeringtoolbox.com/resistivity-conductivity-d_418.html: resistivity
+  "guess: a solid piece, just before it melts; engineeringtoolbox.com/fuels-ignition-temperatures-d_171.html has 473 C and does not say for what": ignition-point
+  "guess: heat of forming its oxide": burning-heat
+  guess: corrosion-rate, color, flame-color, smoke-color

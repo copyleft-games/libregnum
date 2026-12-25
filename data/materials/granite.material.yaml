@@ -1,0 +1,33 @@
+type: material
+title: Granite
+class: stone
+density: 2700 kg/m3
+porosity: 0.01
+stiffness: 50 GPa
+poisson-ratio: 0.2
+tensile-strength: 10 MPa
+compressive-strength: 150 MPa
+toughness: 2.0 MPa m^1/2
+grain-size: 3 mm
+conductivity: 2.8 W/(m K)
+heat-capacity: 790 J/(kg K)
+expansion: 8e-6 1/K
+emissivity: 0.96
+water-capacity: 0.004
+water-uptake: 0.002 kg/(m2 s^1/2)
+color: "#9a918c"
+sources:
+  engineeringtoolbox.com/density-solids-d_1265.html, 2600 to 2800: density
+  TU Freiberg, Konietzky, Useful numbers for geotechnical engineers 2022, 0.5 to 1.5 %: porosity
+  TU Freiberg, Konietzky, Useful numbers for geotechnical engineers 2022, 20 to 70 GPa: stiffness
+  engineeringtoolbox.com/poissons-ratio-d_1224.html, 0.2 to 0.3: poisson-ratio
+  TU Freiberg, Konietzky, Useful numbers for geotechnical engineers 2022, 6 to 15 MPa: tensile-strength
+  TU Freiberg, Konietzky, Useful numbers for geotechnical engineers 2022, 50 to 250 MPa: compressive-strength
+  TU Freiberg, Konietzky, Useful numbers for geotechnical engineers 2022, 1.5 to 2.5: toughness
+  engineeringtoolbox.com/thermal-conductivity-d_429.html, 1.7 to 4.0: conductivity
+  engineeringtoolbox.com/specific-heat-solids-d_154.html: heat-capacity
+  engineeringtoolbox.com/linear-expansion-coefficients-d_95.html, 7.9 to 8.4: expansion
+  engineeringtoolbox.com/emissivity-coefficients-d_447.html, natural surface: emissivity
+  "guess: its pores full of water": water-capacity
+  "guess: hardly drinks, far less than sandstone": water-uptake
+  guess: grain-size, color
