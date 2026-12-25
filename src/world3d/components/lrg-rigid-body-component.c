@@ -29,7 +29,7 @@
 #include <math.h>
 #include <string.h>
 
-#include "lrg-rigid-body-component.h"
+#include "lrg-rigid-body-component-private.h"
 #include "lrg-collider-component3d.h"
 #include "../lrg-entity3d.h"
 #include "../lrg-world3d.h"
@@ -45,6 +45,8 @@ struct _LrgRigidBodyComponent
 	LrgDynamicsBodyKind  kind;
 	gfloat               mass;
 	gboolean             mass_typed;      /* somebody said it */
+	gboolean             friction_typed;
+	gboolean             restitution_typed;
 	gfloat               friction;
 	gfloat               restitution;
 	gfloat               linear_damping;
@@ -1009,6 +1011,15 @@ lrg_rigid_body_component_get_mass_given (LrgRigidBodyComponent *self)
 	return self->mass_typed;
 }
 
+void
+_lrg_rigid_body_component_get_typed (LrgRigidBodyComponent *self,
+                                     gfloat                *out_friction,
+                                     gfloat                *out_restitution)
+{
+	*out_friction = self->friction_typed ? self->friction : NAN;
+	*out_restitution = self->restitution_typed ? self->restitution : NAN;
+}
+
 gfloat
 lrg_rigid_body_component_get_friction (LrgRigidBodyComponent *self)
 {
@@ -1021,6 +1032,7 @@ lrg_rigid_body_component_set_friction (LrgRigidBodyComponent *self,
                                        gfloat                 friction)
 {
 	g_return_if_fail (LRG_IS_RIGID_BODY_COMPONENT (self));
+	self->friction_typed = TRUE;
 	set_setting (self, &self->friction, MAX (friction, 0.0f), PROP_FRICTION);
 }
 
@@ -1036,6 +1048,7 @@ lrg_rigid_body_component_set_restitution (LrgRigidBodyComponent *self,
                                           gfloat                 restitution)
 {
 	g_return_if_fail (LRG_IS_RIGID_BODY_COMPONENT (self));
+	self->restitution_typed = TRUE;
 	set_setting (self, &self->restitution, CLAMP (restitution, 0.0f, 1.0f), PROP_RESTITUTION);
 }
 

@@ -13,6 +13,7 @@ Every part of the material system is off until you switch it on. A game that say
 | =weight= | things weigh what they are made of |
 | =friction= | two that touch rub and bounce by both their materials |
 | =breaking= | what a load does: bend, dent, crack, tear, shatter |
+| =sound= | walls swallow and let through sound by what they are made of ([[file:takes.org][what a module takes]]) |
 | =drops= | beads and films of liquid on surfaces |
 | =soaking= | things take up water, drip and dry |
 | =decay= | rust and rot |
@@ -84,7 +85,7 @@ The factor of =joints= is how strong they are, straps with them; that of =change
 :PROPERTIES:
 :CUSTOM_ID: substance-parts-list
 :END:
-=lrg_substance_part_list()= has those of the version at hand, =lrg_substance_part_list_settings()= the settings of one. Of [[file:weight.org::#weight-switches][weight]]: =weight= (=keep-up=, =bears=), =friction= (=bounce=, =rolling=, =bounce-from=, =wet-from=), =fillings= (=damping=, =speed=, =rest-angle=), =pushing= (=slippery=, =usual=, =rough=, =braced=), =sinking=, =impacts=. Of [[file:condition.org::#condition-switch][conditions]]: =soaking=, =decay=, =heat=.
+=lrg_substance_part_list()= has those of the version at hand, =lrg_substance_part_list_settings()= the settings of one. Of [[file:weight.org::#weight-switches][weight]]: =weight= (=keep-up=, =bears=), =friction= (=bounce=, =rolling=, =bounce-from=, =wet-from=), =fillings= (=damping=, =speed=, =rest-angle=), =pushing= (=slippery=, =usual=, =rough=, =braced=), =sinking=, =impacts=. Of [[file:condition.org::#condition-switch][conditions]]: =soaking= (=wets-air=: share of what dries that is then in the air of the room; =everything=: things soak without a =condition3d=, when they say what they are made of), =decay= (=everything=, the same for rust and rot), =heat=.
 
 ** From code and scripts
 :PROPERTIES:
@@ -141,5 +142,5 @@ Keep the answers and ask again when =lrg_substance_parts_get_generation()= is an
 :CUSTOM_ID: substance-parts-none
 :END:
 - [[file:index.org][The library]] is read when somebody asks for a material, not before.
-- Each function of [[file:code.org::#substance-bridge][the bridge]] does one thing for whoever calls it; the engine calls none.
+- Each function of [[file:code.org::#substance-bridge][the bridge]] does one thing for whoever calls it; the engine calls them only [[file:takes.org][where a part is on]].
 - Numbers, rules, classes and pairs are changed by [[file:files.org::#substance-places][files of the same name]] in a project, mod or level.

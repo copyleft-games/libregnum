@@ -6,17 +6,66 @@
 *[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Substance]]* > Differences
 #+end_quote
 
-The presets of the modules beside what [[file:code.org::#substance-bridge][the bridge]] makes of the material of the library that is nearest to them. "3 -> 2.6 (x 0.87)": the preset has 3, the material 2.6. One number: both the same. Nothing was changed: this is for phase 3, when modules go over one by one. Made by =examples/materials compare=.
+The presets of the modules beside what [[file:code.org::#substance-bridge][the bridge]] makes of the material of the library that is nearest to them. "3 -> 2.6 (x 0.87)": the preset has 3, the material 2.6. One number: both the same. No preset was changed: a thing goes by the right-hand number only when it says what it is made of and [[file:takes.org][the part is on]]. Made by =examples/materials compare=.
 
 What stands out:
 - *Weights, stiffness, strengths* of the presets are within a third of the library, mostly closer. Exceptions: the glass of =.rdmat= bears a third of the pressure real glass does, dirt is far stronger than soil, wood was a heavy pine.
-- *Toughness and hardness* of =LrgDestructionMaterial= are not properties of a material but energies tuned for games. The bridge works them out from the cost of new faces and of a dent, and comes out at a ninth to five times as much; soil falls apart at nothing. These two want a look in play before destruction goes over.
-- *Friction* of stony presets, 0.8, is that of a tyre on them; stone on stone has 0.6. *Bounce* of rubble comes out three times as high.
-- *Heat* of =LrgFireProfile=: pine has a third of the energy the wood preset has, being light and leaving char. Glass and plaster pass heat on a third as fast.
+- *Toughness and hardness* of =LrgDestructionMaterial= are not properties of a material but energies tuned for games. The bridge works them out from the cost of new faces and of a dent, and comes out at a ninth to five times as much; soil falls apart at nothing. With =breaking= on a level goes by them: play it before you ship it.
+- *Friction* of stony presets, 0.8, is that of a tyre on them; stone on stone has 0.6. *Bounce* of rubble comes out one and a half to six times as high: the bridge takes three tenths of what a small ball keeps, a guess.
+- *Heat* of =LrgFireProfile=: pine has a quarter of the energy the wood preset has, being light and leaving char; the fire system makes its flames as hot all the same. Glass and plaster pass heat on a third as fast.
 - *Soil*: the air module had it moist, the library has it dry and warmer when wet.
 - *Aluminium* of hulls: the preset is a ship's alloy (5083 or the like, tough and weldable), the library has 6061-T6. A ship wants a file of its own.
 - *Oak* of hulls: the preset has the toughness of a crack along the grain, the library that across it.
 - *Tiles, brick and plaster* are heard as glass, concrete and gypsum by their numbers; names tell them apart better than four numbers do.
+
+** Who is right
+:PROPERTIES:
+:CUSTOM_ID: substance-differences-right
+:END:
+"Library": its number has a source or follows from one that has. "Preset": keep it. "Open": both are guesses, or made for different things. The sources are in the files of the materials.
+
+| Preset | Who | Why |
+|--------+-----+-----|
+| *Breaking* | | |
+| =concrete= | library for strengths; open for toughness, hardness | an ordinary concrete of 33 MPa; the energies are for play |
+| =brick= | both | bricks differ by more than this |
+| =stone= | library | the preset is a soft stone, the library granite; the names differ, not the truth |
+| =wood= | library | 600 kg/m3 is no pine; heavier wood is =oak= or =beech= |
+| =glass= | library | glass bears far more pressure than 300 MPa |
+| =metal= | library for strengths; preset for toughness | the preset bends at the strength at which steel tears; torn steel takes more than the bridge gives it |
+| =ice= | library for strengths; open for the rest | |
+| =dirt= | library for soil; preset for a game | loose soil has no strength at all, and a hill of it would run apart |
+| =plaster= | both | |
+| *Burning* | | |
+| =wood= | library for the heat in it | weight times heat of burning, less the char |
+| =glass=, =plaster= | library | they pass on heat more slowly |
+| the others | both | |
+| *Sound and warmth* | | |
+| =concrete-block= | open | the preset is a hollow block, the library the stuff it is made of |
+| =gypsum-board= | library | boards of today are lighter |
+| =soil= | open | damp in one, dry in the other |
+| the others | both | within a third |
+| *Blows* | | |
+| =brick=, =plaster= | library for the stuff, preset by name | by its numbers brick is taken for concrete, and is not told from it by ear |
+| the others | both | |
+| *Hulls* | | |
+| =aluminium= | preset | a ship is of 5083, not of 6061-T6 |
+| =oak= | library | planks tear across the grain |
+| =titanium=, =hy-80=, =hy-100= | library | nearer to what is delivered; the preset is the least that is allowed |
+| =grp=, =carbon-fibre= | open | it is the lay-up that decides |
+| the others | both | |
+
+** Proposals
+:PROPERTIES:
+:CUSTOM_ID: substance-differences-proposals
+:END:
+Nothing of this is done. For whoever decides about presets:
+1. Leave all presets as they are: levels were tuned with them, and =made-of= is there for new ones.
+2. Say in the documentation of =LrgDestructionMaterial= that =toughness= and =hardness= are for play, and that =glass= is weak and =dirt= strong on purpose.
+3. Add a preset =pine= (or make =made-of= the way new levels say it) rather than make =wood= lighter.
+4. Add a material =aluminium-5083= for ships to the library, with sources.
+5. Add =moist-soil= and =hollow-block= to the library, for the air presets have them and the library does not.
+6. Give the bridge a =toughness= for metals that counts the work of bending before they tear.
 
 ** Breaking (=LrgDestructionMaterial=)
 :PROPERTIES:
@@ -24,15 +73,15 @@ What stands out:
 :END:
 | Preset | Material | density kg/m3 | tension MPa | pressure MPa | shear MPa | toughness kJ/m3 | hardness J | friction | bounce |
 |-
-| =concrete= | =concrete= | 2.4e+03 | 3 -> 2.6 (x 0.87) | 40 -> 33 (x 0.82) | 6 -> 5.2 (x 0.87) | 300 -> 32.3 (x 0.11) | 200 -> 495 (x 2.5) | 0.8 -> 0.6 (x 0.75) | 0.05 -> 0.15 (x 3) |
-| =brick= | =brick= | 1.9e+03 | 1.5 -> 2 (x 1.3) | 20 -> 25 (x 1.2) | 3 -> 4 (x 1.3) | 150 -> 35.1 (x 0.23) | 100 -> 375 (x 3.8) | 0.8 -> 0.6 (x 0.75) | 0.05 -> 0.15 (x 3) |
-| =stone= | =granite= | 2.6e+03 -> 2.7e+03 (x 1) | 5 -> 10 (x 2) | 100 -> 150 (x 1.5) | 10 -> 20 (x 2) | 500 -> 80 (x 0.16) | 400 -> 2.25e+03 (x 5.6) | 0.8 -> 0.6 (x 0.75) | 0.05 -> 0.15 (x 3) |
-| =wood= | =pine= | 600 -> 448 (x 0.75) | 40 -> 65 (x 1.6) | 30 -> 36.7 (x 1.2) | 6 -> 7.8 (x 1.3) | 80 -> 225 (x 2.8) | 30 -> 20 (x 0.67) | 0.6 -> 0.4 (x 0.67) | 0.15 -> 0.12 (x 0.8) |
-| =glass= | =window-glass= | 2.5e+03 | 30 -> 45 (x 1.5) | 300 -> 1e+03 (x 3.3) | 20 -> 45 (x 2.2) | 5 -> 24.1 (x 4.8) | 2 -> 2.41 (x 1.2) | 0.4 | 0.2 -> 0.21 (x 1) |
-| =metal= | =mild-steel= | 7.85e+03 | 400 -> 360 (x 0.9) | 400 -> 235 (x 0.59) | 250 -> 216 (x 0.86) | 5e+03 -> 933 (x 0.19) | 2e+03 -> 1.18e+03 (x 0.59) | 0.5 -> 0.42 (x 0.84) | 0.2 -> 0.18 (x 0.9) |
+| =concrete= | =concrete= | 2.4e+03 | 3 -> 2.6 (x 0.87) | 40 -> 33 (x 0.82) | 6 -> 5.2 (x 0.87) | 300 -> 32.3 (x 0.11) | 200 -> 495 (x 2.5) | 0.8 -> 0.6 (x 0.75) | 0.05 -> 0.285 (x 5.7) |
+| =brick= | =brick= | 1.9e+03 | 1.5 -> 2 (x 1.3) | 20 -> 25 (x 1.2) | 3 -> 4 (x 1.3) | 150 -> 35.1 (x 0.23) | 100 -> 375 (x 3.8) | 0.8 -> 0.6 (x 0.75) | 0.05 -> 0.285 (x 5.7) |
+| =stone= | =granite= | 2.6e+03 -> 2.7e+03 (x 1) | 5 -> 10 (x 2) | 100 -> 150 (x 1.5) | 10 -> 20 (x 2) | 500 -> 80 (x 0.16) | 400 -> 2.25e+03 (x 5.6) | 0.8 -> 0.6 (x 0.75) | 0.05 -> 0.285 (x 5.7) |
+| =wood= | =pine= | 600 -> 448 (x 0.75) | 40 -> 65 (x 1.6) | 30 -> 36.7 (x 1.2) | 6 -> 7.8 (x 1.3) | 80 -> 225 (x 2.8) | 30 -> 20 (x 0.67) | 0.6 -> 0.4 (x 0.67) | 0.15 -> 0.18 (x 1.2) |
+| =glass= | =window-glass= | 2.5e+03 | 30 -> 45 (x 1.5) | 300 -> 1e+03 (x 3.3) | 20 -> 45 (x 2.2) | 5 -> 24.1 (x 4.8) | 2 -> 2.41 (x 1.2) | 0.4 | 0.2 -> 0.285 (x 1.4) |
+| =metal= | =mild-steel= | 7.85e+03 | 400 -> 360 (x 0.9) | 400 -> 235 (x 0.59) | 250 -> 216 (x 0.86) | 5e+03 -> 933 (x 0.19) | 2e+03 -> 1.18e+03 (x 0.59) | 0.5 -> 0.42 (x 0.84) | 0.2 -> 0.276 (x 1.4) |
 | =ice= | =ice= | 917 | 1 -> 1.4 (x 1.4) | 5 -> 6 (x 1.2) | 1 -> 1.4 (x 1.4) | 20 -> 2.37 (x 0.12) | 10 -> 5 (x 0.5) | 0.05 -> 0.02 (x 0.4) | 0.1 -> 0.12 (x 1.2) |
 | =dirt= | =soil= | 1.6e+03 -> 1.28e+03 (x 0.8) | 0.05 -> 0.001 (x 0.02) | 0.5 -> 0.2 (x 0.4) | 0.05 -> 0.02 (x 0.4) | 30 -> 0.1 (x 0.0033) | 5 -> 1 (x 0.2) | 0.9 -> 0.6 (x 0.67) | 0 |
-| =plaster= | =plaster= | 1.1e+03 -> 1.2e+03 (x 1.1) | 0.5 -> 1 (x 2) | 5 -> 6 (x 1.2) | 0.8 -> 2 (x 2.5) | 30 -> 33.8 (x 1.1) | 15 -> 25 (x 1.7) | 0.7 -> 0.6 (x 0.86) | 0.05 -> 0.15 (x 3) |
+| =plaster= | =plaster= | 1.1e+03 -> 1.2e+03 (x 1.1) | 0.5 -> 1 (x 2) | 5 -> 6 (x 1.2) | 0.8 -> 2 (x 2.5) | 30 -> 33.8 (x 1.1) | 15 -> 25 (x 1.7) | 0.7 -> 0.6 (x 0.86) | 0.05 -> 0.285 (x 5.7) |
 
 ** Burning (=LrgFireProfile=)
 :PROPERTIES:
@@ -43,7 +92,7 @@ What stands out:
 | =concrete= | =concrete= | 0 | 0 | 0 | 0 | 0.15 -> 0.181 (x 1.2) |
 | =brick= | =brick= | 0 | 0 | 0 | 0 | 0.15 -> 0.0901 (x 0.6) |
 | =stone= | =granite= | 0 | 0 | 0 | 0 | 0.12 -> 0.263 (x 2.2) |
-| =wood= | =pine= | 0.8 | 573 -> 573 (x 1) | 200 -> 64.5 (x 0.32) | 0.05 -> 0.0497 (x 0.99) | 1 -> 0.993 (x 0.99) |
+| =wood= | =pine= | 0.8 | 573 -> 573 (x 1) | 200 -> 47.9 (x 0.24) | 0.05 -> 0.0497 (x 0.99) | 1 -> 0.993 (x 0.99) |
 | =glass= | =window-glass= | 0 | 0 | 0 | 0 | 0.3 -> 0.111 (x 0.37) |
 | =metal= | =mild-steel= | 0 | 0 | 0 | 0 | 3 -> 3.09 (x 1) |
 | =ice= | =ice= | 0 | 0 | 0 | 0 | 0.3 -> 0.236 (x 0.79) |

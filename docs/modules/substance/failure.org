@@ -66,7 +66,7 @@ Factors: =strength= (what things bear, by what they really bear), =splinter-amou
 =failure-panel3d= stands on an entity one can see.
 
 - *A panel* is a cube some two and a half times as wide as it is thick, or more. =made-of= names a [[file:library.org][material]] or its layers from the front (where its thin axis points) to the back: ="plaster 12 mm, brick, air 40 mm, mineral-wool 60 mm"=; who says no thickness fills the rest. Each layer has scars of its own and meets what the one before let through; one that lies on another is held by it.
-- *Any other shape*: spheres, posts, crates, meshes made in code, =.obj= and glTF files. ="mild-steel 1 mm"= is a barrel with nothing in it, and a bullet makes two holes; ="pine"= is solid. =wall= says it for a mesh whose words do not. Textures inside a glTF file are lost with the first scar: give the renderer a material.
+- *Any other shape*: spheres, posts, crates, meshes made in code, =.obj= and glTF files. ="mild-steel 1 mm"= is a barrel with nothing in it, and a bullet makes two holes; ="pine"= is solid. =wall= says it for a mesh whose words do not. A glTF thing keeps the pictures, colours and parts inside its file.
 - Without =made-of= the =weight3d= of the entity says it, whose layers go from the outside in and so come on both sides. Temperature, wetness and what rust and fire took come from there too: cold steel parts, wet wood is weaker. What breaks off is weighed no longer.
 - =numbers= overrules single values.
 

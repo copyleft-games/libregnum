@@ -304,6 +304,7 @@ typedef struct
 	gdouble      temperature;
 	gdouble      scale[3];   /* friction, bounce, rolling of this one thing; 0: as all */
 	gboolean     scaled;
+	gfloat       typed[2];   /* friction, bounce that somebody typed in; NAN: nobody did */
 } Known;
 
 typedef struct
@@ -318,6 +319,7 @@ typedef struct
 	gdouble  mobility;       /* of those that are plates */
 	gdouble  soft[2];        /* m by (N/m2): what the two give by pressure; 0: hard */
 	gdouble  thin[2];        /* m: how thick those are */
+	gfloat   typed[2];       /* friction, bounce by hand, or NAN */
 } Pair;
 
 struct _LrgTouches
@@ -532,6 +534,9 @@ find_pair (LrgTouches *self,
 	set_scale (self, pair, ka, kb);
 	set_soft (pair, 0, ka);
 	set_soft (pair, 1, kb);
+	/* two that were typed go together as the solver has it */
+	pair->typed[0] = isnan (ka->typed[0]) ? kb->typed[0] : isnan (kb->typed[0]) ? ka->typed[0] : sqrtf (ka->typed[0] * kb->typed[0]);
+	pair->typed[1] = isnan (ka->typed[1]) ? kb->typed[1] : isnan (kb->typed[1]) ? ka->typed[1] : MAX (ka->typed[1], kb->typed[1]);
 	pair->mobility = (ka->plate ? lrg_touch_side_get_mobility (&ka->side, ka->thin) : 0.0) + (kb->plate ? lrg_touch_side_get_mobility (&kb->side, kb->thin) : 0.0);
 	curve = (ka->radius > 0.0 ? 1.0 / ka->radius : 0.0) + (kb->radius > 0.0 ? 1.0 / kb->radius : 0.0);
 	pair->radius = curve > 0.0 ? 1.0 / curve : 0.0;
@@ -572,6 +577,10 @@ say_pair (LrgDynamicsWorld *world,
 		if (p->mobility > 0.0)
 			pair->restitution *= (gfloat) lrg_touch_get_plate_loss (&p->touch, p->mobility, pair->closing_speed, ma > 0.0 && mb > 0.0 ? ma * mb / (ma + mb) : MAX (ma, mb), p->radius);
 	}
+	if (!isnan (p->typed[0]))
+		pair->friction = pair->friction_at_rest = p->typed[0];
+	if (!isnan (p->typed[1]))
+		pair->restitution = pair->closing_speed > rules->bounce_from ? p->typed[1] : 0.0f;
 	if (rules->sinking && (p->soft[0] > 0.0 || p->soft[1] > 0.0) && pair->load > 0.0f)
 	{
 		/* on a point it stands on as much as it has pressed down */
@@ -658,6 +667,21 @@ _lrg_touches_set_body_scale (LrgTouches        *self,
 	known->version = ++self->version;
 }
 
+void
+_lrg_touches_set_body_typed (LrgTouches *self,
+                             guint       body,
+                             gfloat      friction,
+                             gfloat      restitution)
+{
+	Known *known = g_hash_table_lookup (self->bodies, GUINT_TO_POINTER (body));
+
+	if (known == NULL)
+		return;
+	known->typed[0] = friction;
+	known->typed[1] = restitution;
+	known->version = ++self->version;
+}
+
 static gboolean
 forget_pair (gpointer key,
              gpointer value,
@@ -689,6 +713,7 @@ lrg_touches_set_body (LrgTouches         *self,
 	}
 	known = g_new0 (Known, 1);
 	known->side = *side;
+	known->typed[0] = known->typed[1] = NAN;
 	known->version = ++self->version;
 	shape = lrg_dynamics_world_get_shape (self->world, body);
 	if (shape != NULL)

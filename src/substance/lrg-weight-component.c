@@ -35,7 +35,7 @@
 #include "../world3d/components/lrg-cloth-component.h"
 #include "../world3d/components/lrg-collider-component3d.h"
 #include "../world3d/components/lrg-mesh-renderer-component.h"
-#include "../world3d/components/lrg-rigid-body-component.h"
+#include "../world3d/components/lrg-rigid-body-component-private.h"
 #include "../world3d/lrg-entity3d.h"
 #include "../world3d/lrg-world3d-physics-private.h"
 
@@ -71,6 +71,7 @@ struct _LrgWeightComponent
 	gboolean           sounding;      /* and to the LrgContactSounds */
 	gboolean           bears;         /* the world helps light things to bear heavy ones for us */
 	gboolean           touch_dirty;
+	gfloat             typed[2];      /* friction and bounce by hand, or NAN */
 	gboolean           has_joins;
 	gfloat             joins[3];
 	gchar             *save_id;
@@ -413,6 +414,24 @@ _lrg_weight_component_set_film (LrgWeightComponent *self,
 	self->touch_dirty = TRUE;
 }
 
+/* Friction and bounce that somebody typed in, at the body or at its collider. */
+static void
+find_typed (LrgWeightComponent *self,
+            gfloat             *typed)
+{
+	LrgEntity3D  *entity = entity_of (self);
+	LrgComponent *body = entity != NULL ? lrg_entity3d_get_component (entity, LRG_TYPE_RIGID_BODY_COMPONENT) : NULL;
+	LrgComponent *collider = entity != NULL ? lrg_entity3d_get_component (entity, LRG_TYPE_COLLIDER_COMPONENT3D) : NULL;
+
+	typed[0] = typed[1] = NAN;
+	if (body != NULL)
+		_lrg_rigid_body_component_get_typed (LRG_RIGID_BODY_COMPONENT (body), &typed[0], &typed[1]);
+	if (collider != NULL && lrg_collider_component3d_get_friction (LRG_COLLIDER_COMPONENT3D (collider)) >= 0.0f)
+		typed[0] = lrg_collider_component3d_get_friction (LRG_COLLIDER_COMPONENT3D (collider));
+	if (collider != NULL && lrg_collider_component3d_get_restitution (LRG_COLLIDER_COMPONENT3D (collider)) >= 0.0f)
+		typed[1] = lrg_collider_component3d_get_restitution (LRG_COLLIDER_COMPONENT3D (collider));
+}
+
 static void
 tell_touch (LrgWeightComponent *self,
             LrgDynamicsWorld   *physics)
@@ -438,6 +457,8 @@ tell_touch (LrgWeightComponent *self,
 		const gboolean     apart = mine->friction_scale != ours->friction_scale || mine->bounce_scale != ours->bounce_scale || mine->rolling_scale != ours->rolling_scale;
 
 		_lrg_touches_set_body_scale (lrg_touches_get (physics), self->body, apart ? self->settings : NULL);
+		find_typed (self, self->typed);
+		_lrg_touches_set_body_typed (lrg_touches_get (physics), self->body, self->typed[0], self->typed[1]);
 	}
 	self->touching = TRUE;
 }
@@ -593,6 +614,14 @@ client_pre_step (GObject          *client,
 		}
 		lrg_weight_link_update (self->link, self->has_joins ? LRG_DYNAMICS_MASS_JOINS : LRG_DYNAMICS_MASS_LEAVES, self->has_joins ? self->joins : NULL);
 		self->has_joins = FALSE;
+	}
+	if (self->touching && !self->touch_dirty)
+	{
+		gfloat typed[2];
+
+		/* typed while it runs; two that are no number are the same */
+		find_typed (self, typed);
+		self->touch_dirty = memcmp (typed, self->typed, sizeof typed) != 0;
 	}
 	if (self->touch_dirty && self->touching)
 		tell_touch (self, physics);

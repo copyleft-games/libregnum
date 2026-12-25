@@ -827,6 +827,79 @@ test_bounce (void)
 	}
 }
 
+/* a friction or a bounce that somebody typed goes before the material's */
+static void
+test_typed_touch (void)
+{
+	g_autofree gchar     *floor = box ("Floor", 0, -0.1, 0, 20, 0.2, 20, "static", "oak", NULL);
+	g_autofree gchar     *one = box ("Typed", -2, 0.1, 0, 0.4, 0.2, 0.4, "dynamic", "pine", NULL);
+	g_autofree gchar     *two = box ("Plain", 0, 0.1, 0, 0.4, 0.2, 0.4, "dynamic", "pine", NULL);
+	g_autofree gchar     *three = box ("Collider", 2, 0.1, 0, 0.4, 0.2, 0.4, "dynamic", "pine", NULL);
+	g_autofree gchar     *four = box ("Dead", 4, 1.1, 0, 0.2, 0.2, 0.2, "dynamic", "rubber", NULL);
+	g_autofree gchar     *five = box ("Lively", 6, 1.1, 0, 0.2, 0.2, 0.2, "dynamic", "rubber", NULL);
+	g_autofree gchar     *nodes = g_strconcat (floor, one, two, three, four, five, NULL);
+	g_autoptr(LrgWorld3D) world = open_level ("materials: {weight: on, friction: on}", nodes);
+	static const gchar *const names[] = { "Typed", "Plain", "Collider", "Dead", "Lively" };
+	LrgRigidBodyComponent *body[5];
+	const gfloat          push[3] = { 0.0f, 0.0f, 3.0f };
+	gfloat                v[3];
+	gfloat                high[2] = { 0.0f, 0.0f };
+	guint                 i, k;
+
+	for (i = 0; i < 5; i++)
+		body[i] = LRG_RIGID_BODY_COMPONENT (lrg_entity3d_get_component (thing_of (world, names[i]), LRG_TYPE_RIGID_BODY_COMPONENT));
+	for (i = 0; i < 5; i++)
+		g_object_set (body[i], "linear-damping", 0.0f, NULL);
+	g_object_set (body[0], "friction", 0.05f, NULL);
+	g_object_set (lrg_entity3d_get_component (thing_of (world, "Collider"), LRG_TYPE_COLLIDER_COMPONENT3D), "friction", 0.05f, NULL);
+	g_object_set (body[3], "restitution", 0.0f, NULL);
+	run (world, 0.1);
+	for (i = 0; i < 3; i++)
+		lrg_rigid_body_component_set_linear_velocity (body[i], push);
+	run (world, 0.5);
+	for (i = 0; i < 3; i++)
+	{
+		lrg_rigid_body_component_get_linear_velocity (body[i], v);
+		g_test_message ("%s: %.3f m/s", names[i], v[2]);
+		if (i != 1)
+			near (v[2], 3.0 - 0.05 * 9.81 * 0.5, 0.03);
+		else
+			g_assert_cmpfloat (v[2], <, 1.7f);
+	}
+	/* typed while it slides */
+	g_object_set (body[0], "friction", 0.0f, NULL);
+	run (world, 0.05);
+	lrg_rigid_body_component_get_linear_velocity (body[0], v);
+	high[0] = v[2];
+	run (world, 0.5);
+	lrg_rigid_body_component_get_linear_velocity (body[0], v);
+	near (v[2], high[0], 1e-3);
+	high[0] = 0.0f;
+	for (i = 0; i < 2; i++)
+	{
+		gfloat at[3] = { 4.0f + 2.0f * i, 1.1f, 0.0f };
+		const gfloat still[3] = { 0.0f, 0.0f, 0.0f };
+
+		lrg_entity3d_set_position (thing_of (world, names[3 + i]), at);
+		lrg_rigid_body_component_set_linear_velocity (body[3 + i], still);
+	}
+	run (world, 0.5);
+	for (i = 0; i < 40; i++)
+	{
+		run (world, STEP);
+		for (k = 0; k < 2; k++)
+		{
+			gfloat at[3];
+
+			lrg_entity3d_get_world_position (thing_of (world, names[3 + k]), at);
+			high[k] = MAX (high[k], at[1]);
+		}
+	}
+	g_test_message ("they come back to %.2f and %.2f m", high[0], high[1]);
+	g_assert_cmpfloat (high[0], <, 0.13f);
+	g_assert_cmpfloat (high[1], >, 0.3f);
+}
+
 /* ==========================================================================
  * Looks and steps
  * ========================================================================== */
@@ -999,6 +1072,7 @@ main (int    argc,
 	g_test_add_func ("/made-of/blows", test_blows);
 	g_test_add_func ("/made-of/dries", test_dries);
 	g_test_add_func ("/made-of/bounce", test_bounce);
+	g_test_add_func ("/made-of/typed-touch", test_typed_touch);
 	g_test_add_func ("/made-of/look", test_look);
 	g_test_add_func ("/made-of/model", test_model);
 	return g_test_run ();

@@ -365,7 +365,11 @@ test-weight-faults /weight-faults/sinking
 test-condition /condition/time/rust
 test-condition-water /condition-water/drying
 test-condition-water /condition-water/soaking
-test-condition-water /condition-water/running"
+test-condition-water /condition-water/running
+test-made-of /made-of/sound-loss
+test-made-of /made-of/damp
+test-made-of /made-of/dries
+test-made-of /made-of/bounce"
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 

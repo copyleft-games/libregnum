@@ -90,6 +90,7 @@ blocks:
 | =light-opacity= | 0..15 | from the mode |
 | =collidable= | boolean | from the mode |
 | =smooth= | boolean: meshed by the surface-nets mesher | false |
+| =made-of= | materials of the library, ="oak"=; for breaking, burning and sound while those parts are on ([[file:../substance/takes.org::#takes-voxels][what a module takes]], 0.36) | none |
 | =roughness=, =metallic= | 0..1 | 0.9, 0 |
 | =variants= | mapping: block state (1..65535) to the name of the block drawn for it (0.19) | none |
 | =facing= | =none= or =horizontal=: the side tiles turn with the state ([[file:block-state.org::#voxel-block-state-facing][facing]], 0.20) | none |

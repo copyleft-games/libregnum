@@ -111,7 +111,7 @@ heavier (LrgSubstanceLibrary *library,
 :PROPERTIES:
 :CUSTOM_ID: substance-bridge
 :END:
-Nothing in the engine reads a substance by itself yet. Whoever wants to, hands one over:
+The engine fills them for a thing that says what it is made of, while a part is on: [[file:takes.org][what a module takes]]. For one material by itself, hand it over:
 
 | Function | For |
 |----------+-----|
