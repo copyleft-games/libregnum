@@ -75,7 +75,7 @@ static const Scene saved_scenes[] = {
 	  "The hatch holds", FALSE, FALSE, FALSE, 0.0f },
 	{ 243.0, 9.0, FALSE, { { 7.0f, 0.4f, 3.0f }, { 6.6f, -1.8f, 3.8f } }, { { 0.0f, 0.0f, 0.6f }, { 0.0f, 0.4f, 0.4f } }, 50.0f,
 	  "Compressed air into the tanks, full ahead", FALSE, FALSE, FALSE, 0.0f },
-	{ 300.0, 9.0, TRUE, { { -0.18f, 0.40f, 2.72f }, { -0.14f, 0.42f, 2.60f } }, { { 0.05f, -0.15f, 0.6f }, { 0.08f, -0.18f, 0.6f } }, 74.0f,
+	{ 300.0, 9.0, TRUE, { { -0.34f, 0.44f, 0.92f }, { -0.28f, 0.42f, 1.02f } }, { { 0.10f, -0.50f, 2.7f }, { 0.08f, -0.52f, 2.7f } }, 76.0f,
 	  "A ton of the sea is in it", FALSE, FALSE, FALSE, 0.0f },
 	{ 354.0, 17.0, FALSE, { { -8.6f, 2.3f, -7.5f }, { -7.6f, 1.9f, -6.2f } }, { { 0.0f, 0.3f, 0.0f }, { 0.0f, 0.5f, -0.3f } }, 48.0f,
 	  "Up", FALSE, FALSE, TRUE, 0.0f }
