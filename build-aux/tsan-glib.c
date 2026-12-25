@@ -114,6 +114,25 @@ void
 	real (location, result);
 }
 
+gboolean
+(g_once_init_enter_pointer) (void *location)
+{
+	REAL (gboolean, "g_once_init_enter_pointer", void *);
+	const gboolean first = real (location);
+
+	acquire (location);
+	return first;
+}
+
+void
+(g_once_init_leave_pointer) (void     *location,
+                             gpointer  result)
+{
+	REAL (void, "g_once_init_leave_pointer", void *, gpointer);
+	release (location);
+	real (location, result);
+}
+
 /* What is pushed into a pool happens before it is worked on. */
 typedef struct
 {

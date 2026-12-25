@@ -235,6 +235,42 @@ test_off (void)
 	near (hides (world, "Shirt", 0.15, 1.15, 0.005, &look), -1.0, 0.0);
 }
 
+/* Blood on a thing is that of the wounds: their colour, another one when they say so, and
+ * none at all at the level "none". */
+static void
+test_blood (void)
+{
+	g_autoptr(LrgConditionKinds) kinds = lrg_condition_kinds_new ();
+	g_autoptr(LrgCondition)      condition = lrg_condition_new (kinds, 1.0, 0.0);
+	g_autoptr(LrgWoundSettings)  rules = lrg_wound_settings_new ();
+	LrgSubstance                *cotton = lrg_substance_library_get (lrg_substance_library_get_default (), "cotton", NULL);
+	const guint                  blood = (guint) lrg_condition_kinds_find_layer (kinds, "blood");
+	const gfloat                 at[3] = { 0.0f, 0.0f, 0.0f };
+	gfloat                       under[4];
+	gfloat                       color[3];
+	LrgConditionLook             look;
+	guint                        i;
+
+	/* a tenth of a millimetre and more: nothing below it is seen */
+	(void) lrg_condition_add_layer (condition, blood, at, 0.0, 0.1, 1.0);
+	(void) lrg_substance_get_color (cotton, lrg_substance_property_find ("color"), under);
+	for (i = 0; i < 3; i++)
+		under[i] = powf ((under[i] + 0.055f) / 1.055f, 2.4f);
+	lrg_blood_get_color (NULL, 0.5, 1.0, 0.0, under, color);
+	lrg_condition_look_init (&look, condition, cotton, 0, LRG_CONDITION_SHOWS_LAYERS);
+	for (i = 0; i < 3; i++)
+		near (look.color[i] <= 0.04045f ? look.color[i] / 12.92f : powf ((look.color[i] + 0.055f) / 1.055f, 2.4f), color[i], 1e-3);
+	near (look.color[3], 1.0, 0.01);
+	g_assert_cmpfloat (look.color[0], >, 2.0f * look.color[1]);
+	/* green */
+	g_object_set (rules, "color", "#20c040", NULL);
+	lrg_condition_look_init_with_blood (&look, condition, cotton, 0, LRG_CONDITION_SHOWS_LAYERS, rules);
+	g_assert_cmpfloat (look.color[1], >, 2.0f * look.color[0]);
+	g_object_set (rules, "level", LRG_WOUND_LEVEL_NONE, NULL);
+	lrg_condition_look_init_with_blood (&look, condition, cotton, 0, LRG_CONDITION_SHOWS_LAYERS, rules);
+	near (look.color[3], 0.0, 0.0);
+}
+
 /* one record of a thing far away is as dark in the mean as its spots are */
 static void
 test_far (void)
@@ -459,6 +495,7 @@ main (int    argc,
 	g_test_add_func ("/condition-look/drops", test_drops);
 	g_test_add_func ("/condition-look/off", test_off);
 	g_test_add_func ("/condition-look/far", test_far);
+	g_test_add_func ("/condition-look/blood", test_blood);
 	g_test_add_func ("/condition-look/painter", test_painter);
 	g_test_add_func ("/condition-look/drawn", test_drawn);
 	return g_test_run ();

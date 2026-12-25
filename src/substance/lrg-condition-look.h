@@ -19,6 +19,7 @@
 #include "lrg-condition.h"
 #include "lrg-condition-component.h"
 #include "lrg-substance.h"
+#include "lrg-wound-settings.h"
 
 G_BEGIN_DECLS
 
@@ -136,6 +137,30 @@ void lrg_condition_look_init (LrgConditionLook   *self,
                               LrgSubstance       *substance,
                               guint               cell,
                               LrgConditionShows   shows);
+
+/**
+ * lrg_condition_look_init_with_blood:
+ * @self: (out caller-allocates): an #LrgConditionLook
+ * @condition: what a thing has been through
+ * @substance: (nullable): what it is made of
+ * @cell: a spot of its surface
+ * @shows: what is to be seen
+ * @blood: (nullable): settings of wounds, for the colour of blood
+ *
+ * Like lrg_condition_look_init(), and the layer `blood` has the colour lrg_blood_get_color()
+ * gives it with those settings: another colour is another colour on things too, and at the
+ * level "none" there is no blood on them to be seen.  `condition3d` does this with the
+ * settings of its level.
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_condition_look_init_with_blood (LrgConditionLook   *self,
+                                         const LrgCondition *condition,
+                                         LrgSubstance       *substance,
+                                         guint               cell,
+                                         LrgConditionShows   shows,
+                                         LrgWoundSettings   *blood);
 
 /**
  * LrgConditionPaintFunc:

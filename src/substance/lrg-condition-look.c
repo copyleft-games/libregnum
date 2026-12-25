@@ -18,6 +18,7 @@
 #include <graylib.h>
 
 #include "lrg-ageing-component.h"
+#include "lrg-blood.h"
 #include "lrg-condition-look-private.h"
 #include "lrg-condition-private.h"
 #include "lrg-substance-library.h"
@@ -124,12 +125,40 @@ static const struct
 } coats[] = {
 	{ "dust", { 0.62f, 0.56f, 0.47f }, 0.03f, 1.0f, 1.0f },
 	{ "mud", { 0.33f, 0.25f, 0.17f }, 0.15f, 0.95f, 1.0f },
-	{ "blood", { 0.27f, 0.03f, 0.02f }, 0.04f, 0.6f, 1.0f },
+	{ "blood", { 0.27f, 0.03f, 0.02f }, 0.04f, 0.6f, 1.0f },      /* its colour is that of the wounds: blood_coat() */
 	{ "oil", { 0.10f, 0.08f, 0.05f }, 0.02f, 0.15f, 0.45f },
 	{ "soot", { 0.03f, 0.03f, 0.03f }, 0.004f, 1.0f, 1.0f },
 	{ "salt", { 0.90f, 0.90f, 0.88f }, 0.06f, 0.9f, 0.9f },
 	{ "rust-stain", { 0.45f, 0.23f, 0.11f }, 0.004f, 0.9f, 0.85f }
 };
+
+/* Blood on a thing has the colour that it has on people and floors.  A layer is what is
+ * left when it is dry, a fifth of what it was.  How old it is a layer does not know: being
+ * dry darkens it, and no more. */
+static void
+blood_coat (LrgConditionLook *self,
+            LrgWoundSettings *settings,
+            LrgSubstance     *substance,
+            gdouble           amount,
+            gdouble           wet)
+{
+	const gdouble fresh = 5.0 * amount;
+	gfloat        under[4] = { 0.3f, 0.3f, 0.3f, 1.0f };
+	gfloat        color[3];
+	guint         i;
+
+	if (settings != NULL && lrg_wound_settings_get_level (settings) == LRG_WOUND_LEVEL_NONE)
+		return;
+	if (substance != NULL)
+		(void) lrg_substance_get_color (substance, lrg_substance_property_find ("color"), under);
+	for (i = 0; i < 3; i++)
+		under[i] = under[i] <= 0.04045f ? under[i] / 12.92f : powf ((under[i] + 0.055f) / 1.055f, 2.4f);
+	lrg_blood_get_color (settings, fresh, wet, 0.0, under, color);
+	for (i = 0; i < 3; i++)
+		color[i] = color[i] <= 0.0031308f ? 12.92f * color[i] : 1.055f * powf (color[i], 1.0f / 2.4f) - 0.055f;
+	/* covers as on a floor, shines as there */
+	lrg_condition_look_put (self, color, 1.0 - exp (-50.0 * fresh), 0.62 - 0.54 * CLAMP ((wet - 0.25) / 0.6, 0.0, 1.0));
+}
 
 void
 lrg_condition_look_init (LrgConditionLook   *self,
@@ -137,6 +166,17 @@ lrg_condition_look_init (LrgConditionLook   *self,
                          LrgSubstance       *substance,
                          guint               cell,
                          LrgConditionShows   shows)
+{
+	lrg_condition_look_init_with_blood (self, condition, substance, cell, shows, NULL);
+}
+
+void
+lrg_condition_look_init_with_blood (LrgConditionLook   *self,
+                                    const LrgCondition *condition,
+                                    LrgSubstance       *substance,
+                                    guint               cell,
+                                    LrgConditionShows   shows,
+                                    LrgWoundSettings   *blood)
 {
 	static const gfloat black[3] = { 0.0f, 0.0f, 0.0f };
 	LrgConditionKinds  *kinds;
@@ -209,6 +249,11 @@ lrg_condition_look_init (LrgConditionLook   *self,
 
 			if (!g_str_equal (kind->name, coats[k].name) || !(shows & (k + 1u == G_N_ELEMENTS (coats) ? LRG_CONDITION_SHOWS_RUST : LRG_CONDITION_SHOWS_LAYERS)))
 				continue;
+			if (g_str_equal (coats[k].name, "blood"))
+			{
+				blood_coat (self, blood, substance, v, wet);
+				continue;
+			}
 			for (c = 0; c < 3; c++)
 				color[c] = coats[k].color[c] * (gfloat) (1.0 - 0.35 * wet);
 			lrg_condition_look_put (self, color, coats[k].most * (1.0 - exp (-v / coats[k].covers)), coats[k].rough + (0.2 - coats[k].rough) * wet);

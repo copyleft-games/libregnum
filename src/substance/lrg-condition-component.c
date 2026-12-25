@@ -35,6 +35,7 @@
 #include "lrg-condition-private.h"
 #include "lrg-made-of.h"
 #include "lrg-substance-parts.h"
+#include "lrg-wound-settings.h"
 
 /* ==========================================================================
  * What the things of a world share
@@ -473,6 +474,8 @@ struct _LrgConditionComponent
 	gfloat                strength;
 	LrgSubstance         *of;       /* whose colours, or NULL */
 	const LrgCondition   *look_of;  /* while a picture is made */
+	LrgWoundSettings     *blood;    /* the same: of the level, for its colour; NULL when nobody said any */
+	gboolean              blood_asked;
 	LrgConditionLook     *aged_look; /* by spot, what an ageing3d beside it says of rust */
 	gdouble               aged_at;  /* s of the level, when it was asked */
 	LrgConditionPaintFunc paint;
@@ -782,14 +785,32 @@ meet_air (LrgConditionComponent *self,
  * ========================================================================== */
 
 static void
+looked (LrgConditionComponent *self)
+{
+	self->look_of = NULL;
+	self->blood_asked = FALSE;
+	g_clear_object (&self->blood);
+}
+
+static void
 look_at (gpointer          component,
          guint             cell,
          LrgConditionLook *look)
 {
 	LrgConditionComponent *self = LRG_CONDITION_COMPONENT (component);
 
+	if (!self->blood_asked && lrg_condition_get_n_layers (self->look_of) > 0)
+	{
+		LrgWorld3D       *world = lrg_component_get_world3d (LRG_COMPONENT (self));
+		LrgWoundSettings *level = world != NULL ? lrg_wound_settings_get_level_of (world) : NULL;
+		LrgWoundSettings *project = world != NULL ? lrg_wound_settings_get_project_of (world) : NULL;
+
+		self->blood_asked = TRUE;
+		if (level != NULL || project != NULL)
+			self->blood = lrg_wound_settings_new_resolved (G_OBJECT (world), NULL, level, project);
+	}
 	/* an ageing3d knows more of its rust than this does */
-	lrg_condition_look_init (look, self->look_of, self->of, cell, self->aged_look != NULL ? self->seen & ~LRG_CONDITION_SHOWS_RUST : self->seen);
+	lrg_condition_look_init_with_blood (look, self->look_of, self->of, cell, self->aged_look != NULL ? self->seen & ~LRG_CONDITION_SHOWS_RUST : self->seen, self->blood);
 	if (self->aged_look != NULL && cell < lrg_condition_surface_get_n_cells (self->surface))
 	{
 		const LrgConditionLook  above = *look;
@@ -865,7 +886,7 @@ show (LrgConditionComponent *self,
 	ask_age (self, entity, now);
 	if (self->look_of != NULL || self->skin != NULL)
 		_lrg_condition_skin_update (&self->skin, entity, self->surface, self->look_of, now, look_at, self);
-	self->look_of = NULL;
+	looked (self);
 }
 
 LrgConditionShows
@@ -916,7 +937,7 @@ lrg_condition_component_look_at (LrgConditionComponent *self,
 		return FALSE;
 	lrg_math3d_transform_point (back, position, local);
 	look_at (self, self->surface != NULL ? lrg_condition_surface_find_cell (self->surface, local) : 0, look);
-	self->look_of = NULL;
+	looked (self);
 	return TRUE;
 }
 
