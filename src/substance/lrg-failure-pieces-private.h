@@ -26,6 +26,16 @@ LrgSubstance * _lrg_failure_component_get_substance (LrgFailureComponent *self);
 G_GNUC_INTERNAL
 LrgFailureSettings * _lrg_failure_component_get_rules (LrgFailureComponent *self);
 
+/* Something comes against its face at @point with @load, whose speed is that into the face,
+ * against @normal.  Without @line: whether it would get through; nothing happens.  With it
+ * it slides that far, m in the world, and leaves a scar as long. */
+G_GNUC_INTERNAL
+gboolean _lrg_failure_component_graze (LrgFailureComponent *self,
+                                       const LrgLoad       *load,
+                                       const gfloat        *point,
+                                       const gfloat        *normal,
+                                       const gdouble       *line);
+
 G_GNUC_INTERNAL
 FailurePieces * _lrg_failure_pieces_new (void);
 G_GNUC_INTERNAL

@@ -288,6 +288,9 @@ typedef struct _LrgWoundTrack LrgWoundTrack;
  * @organ_torn: m2 through liver, lung and the like
  * @trunk: it bleeds into chest, belly or head
  * @mass_out: kg of the bullet that are left
+ * @lie_in: (array fixed-size=3): m from the middle of the way in to where its end is, on
+ *   the body as it was made, when the bullet did not come nose first; else 0
+ * @lie_out: (array fixed-size=3): the same where it came out
  *
  * The way of a bullet through somebody.  @energy_worn, @energy_body and @energy_out add
  * up to what it came with.
@@ -333,6 +336,8 @@ struct _LrgWoundTrack
 	gdouble         organ_torn;
 	gboolean        trunk;
 	gdouble         mass_out;
+	gfloat          lie_in[3];
+	gfloat          lie_out[3];
 };
 
 LRG_AVAILABLE_IN_ALL

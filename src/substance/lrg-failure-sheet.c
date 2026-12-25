@@ -40,6 +40,8 @@ struct _LrgFailureSheet
 	GArray                 *scars;       /* FailureScar */
 	gboolean                gone;
 	guint                   version;
+	gboolean                slides;     /* the next hit does, so far, in the frame of the panel */
+	gdouble                 slide[3];
 	LrgFailureSettings     *settings;    /* nullable */
 	gdouble                 lost_mass;   /* kg that broke out */
 
@@ -489,6 +491,26 @@ lrg_failure_sheet_get_thickness_at (LrgFailureSheet *self,
 	return MAX (self->thick - self->loss - MAX (front, 0.0) - MAX (back, 0.0), 0.0);
 }
 
+/* a place in a round hole, in one that is long and as large */
+static void
+stretch_sample (const FailureScar *scar,
+                gdouble           *x,
+                gdouble           *y)
+{
+	const gdouble length = hypot (scar->line[0], scar->line[1]);
+	gdouble       u;
+	gdouble       v;
+
+	if (!(length > 0.0))
+		return;
+	u = ((*x - scar->at[0]) * scar->line[0] + (*y - scar->at[1]) * scar->line[1]) / length;
+	v = ((*y - scar->at[1]) * scar->line[0] - (*x - scar->at[0]) * scar->line[1]) / length;
+	u *= 0.9 * length / scar->mark.open_radius + 0.9 * scar->thin * scar->nose;
+	v *= 0.7 * scar->thin;
+	*x = scar->at[0] + (u * scar->line[0] - v * scar->line[1]) / length;
+	*y = scar->at[1] + (u * scar->line[1] + v * scar->line[0]) / length;
+}
+
 gdouble
 lrg_failure_sheet_get_open_area (LrgFailureSheet *self,
                                  gdouble         *largest)
@@ -540,8 +562,10 @@ lrg_failure_sheet_get_open_area (LrgFailureSheet *self,
 					for (k = 0; k < 12; k++)
 					{
 						const gdouble at = a * sqrt ((ring + 0.5) / 6.0);
-						const gdouble x = scar->at[0] + at * cos (2.0 * G_PI * k / 12.0);
-						const gdouble y = scar->at[1] + at * sin (2.0 * G_PI * k / 12.0);
+						gdouble       x = scar->at[0] + at * cos (2.0 * G_PI * k / 12.0);
+						gdouble       y = scar->at[1] + at * sin (2.0 * G_PI * k / 12.0);
+
+						stretch_sample (scar, &x, &y);
 
 						if (fabs (x) <= 0.5 * self->width && fabs (y) <= 0.5 * self->height && !(i > 0 && open_at (least, &shape, x, y, i))
 						    && !(lrg_failure_sheet_get_thickness_at (self, x, y) > 0.0))
@@ -607,8 +631,10 @@ lrg_failure_sheet_get_open_area (LrgFailureSheet *self,
 			for (k = 0; k < 12; k++)
 			{
 				const gdouble r = a * sqrt ((ring + 0.5) / 6.0);
-				const gdouble x = scar->at[0] + r * cos (2.0 * G_PI * k / 12.0);
-				const gdouble y = scar->at[1] + r * sin (2.0 * G_PI * k / 12.0);
+				gdouble       x = scar->at[0] + r * cos (2.0 * G_PI * k / 12.0);
+				gdouble       y = scar->at[1] + r * sin (2.0 * G_PI * k / 12.0);
+
+				stretch_sample (scar, &x, &y);
 
 				if (fabs (x) <= 0.5 * self->width && fabs (y) <= 0.5 * self->height && !(i > 0 && open_at (self, &shape, x, y, i)))
 					area += G_PI * a * a / 72.0;
@@ -996,6 +1022,62 @@ sum_up (LrgFailureMark       *all,
 	*all = sum;
 }
 
+void
+_lrg_failure_sheet_set_slide (LrgFailureSheet *self,
+                              const gdouble   *line)
+{
+	guint i;
+
+	self->slides = line != NULL;
+	for (i = 0; line != NULL && i < 3; i++)
+		self->slide[i] = line[i];
+	for (i = 0; self->layers != NULL && i < self->layers->len; i++)
+		_lrg_failure_sheet_set_slide (layer_of (self, i), line);
+}
+
+/* What came was turned, or slid: gives @scar its line.  @way, @axis and @slide are in the
+ * frame of the scar, whose face is z. */
+static void
+lengthen (FailureScar   *scar,
+          const LrgLoad *load,
+          const gdouble *way,
+          const gdouble *axis,
+          const gdouble *slide)
+{
+	const gdouble length = load->length > 0.0 ? load->length : load->mass / (1e4 * 0.25 * G_PI * MAX (load->diameter * load->diameter, 1e-12));
+	const gdouble a = MAX (scar->mark.open_radius, scar->mark.radius);
+
+	scar->thin = scar->nose = 1.0;
+	if (slide != NULL)
+	{
+		scar->line[0] = 0.5 * slide[0];
+		scar->line[1] = 0.5 * slide[1];
+		scar->at[0] += scar->line[0];
+		scar->at[1] += scar->line[1];
+		scar->mark.petals = 0;
+		return;
+	}
+	if (load->kind != LRG_LOAD_PROJECTILE || !(load->yaw > 0.05) || !(length > 1.1 * load->diameter) || !(a > 0.0))
+		return;
+	{
+		/* its two ends, along its way onto the face */
+		const gdouble down = fabs (way[2]) > 0.05 ? axis[2] / way[2] : 0.0;
+		const gdouble half = 0.5 * (length - load->diameter);
+		const gdouble x = half * (axis[0] - down * way[0]);
+		const gdouble y = half * (axis[1] - down * way[1]);
+		const gdouble l = hypot (x, y);
+
+		if (!(l > 0.05 * load->diameter) || !(l < 100.0 * length))
+			return;
+		scar->line[0] = x;
+		scar->line[1] = y;
+		/* as large as the round one: pi a^2 = pi r^2 + 4 r l */
+		scar->thin = CLAMP ((sqrt (16.0 * l * l + 4.0 * G_PI * G_PI * a * a) - 4.0 * l) / (2.0 * G_PI * a), 0.05, 1.0);
+		scar->nose = load->nose == LRG_LOAD_NOSE_POINTED ? 0.4 : load->nose == LRG_LOAD_NOSE_ROUND ? 0.8 : 1.0;
+		scar->mark.petals = 0;
+	}
+}
+
 static gboolean strike_layers (LrgFailureSheet *self, const LrgLoad *load, const gdouble *point, const gdouble *direction, LrgFailureMark *mark);
 static gboolean strike_mesh   (LrgFailureSheet *self, const LrgLoad *load, const gdouble *point, const gdouble *direction, LrgFailureMark *mark);
 
@@ -1059,6 +1141,12 @@ lrg_failure_sheet_strike (LrgFailureSheet *self,
 	scar.mark = g_array_index (marks, LrgFailureMark, 0);
 	if (mark != NULL)
 		*mark = scar.mark;
+	if (spot && (self->slides || load->yaw > 0.0))
+	{
+		lengthen (&scar, load, scar.way, load->axis, self->slides ? self->slide : NULL);
+		scar.at[0] = CLAMP (scar.at[0], -0.5 * self->width, 0.5 * self->width);
+		scar.at[1] = CLAMP (scar.at[1], -0.5 * self->height, 0.5 * self->height);
+	}
 	if (spot)
 	{
 		/* it began at the bottom of what was gone already */
@@ -1481,6 +1569,20 @@ strike_mesh (LrgFailureSheet *self,
 				break;
 			continue;
 		}
+		if (spot && (self->slides || now.yaw > 0.0))
+		{
+			gdouble turned[3];
+			gdouble slid[3];
+
+			for (k = 0; k < 3; k++)
+			{
+				turned[k] = now.axis[0] * scar.axes[3u * k] + now.axis[1] * scar.axes[3u * k + 1u] + now.axis[2] * scar.axes[3u * k + 2u];
+				slid[k] = self->slide[0] * scar.axes[3u * k] + self->slide[1] * scar.axes[3u * k + 1u] + self->slide[2] * scar.axes[3u * k + 2u];
+			}
+			lengthen (&scar, &now, scar.way, turned, self->slides ? slid : NULL);
+			/* on a mesh a scar is where its origin is */
+			scar.at[0] = scar.at[1] = 0.0;
+		}
 		if (keeps)
 		{
 			get_shape (self, &shape);
@@ -1839,6 +1941,10 @@ sheet_state_id (LrgSimStateful *s)
 	return LRG_FAILURE_SHEET (s)->id;
 }
 
+/* a scar that is not round has a bit in its flags and its shape behind it: files and
+ * messages without one are what they were */
+#define SCAR_IS_LONG (4u)
+
 static void
 write_scar (LrgFailureSheet   *self,
             const FailureScar *scar,
@@ -1848,7 +1954,7 @@ write_scar (LrgFailureSheet   *self,
 
 	lrg_state_buffer_write_string (buffer, scar->mark.name);
 	lrg_state_buffer_write_uint32 (buffer, scar->mark.way);
-	lrg_state_buffer_write_uint32 (buffer, (scar->mark.through ? 1u : 0u) | (scar->mark.stuck ? 2u : 0u));
+	lrg_state_buffer_write_uint32 (buffer, (scar->mark.through ? 1u : 0u) | (scar->mark.stuck ? 2u : 0u) | (failure_scar_is_long (scar) ? SCAR_IS_LONG : 0u));
 	lrg_state_buffer_write_uint32 (buffer, scar->mark.petals);
 	lrg_state_buffer_write_uint32 (buffer, scar->mark.cracks);
 	lrg_state_buffer_write_uint32 (buffer, scar->mark.rings);
@@ -1867,6 +1973,13 @@ write_scar (LrgFailureSheet   *self,
 			lrg_state_buffer_write_double (buffer, scar->axes[k]);
 		lrg_state_buffer_write_double (buffer, scar->deep);
 		lrg_state_buffer_write_boolean (buffer, scar->inside_out);
+	}
+	if (failure_scar_is_long (scar))
+	{
+		lrg_state_buffer_write_double (buffer, scar->line[0]);
+		lrg_state_buffer_write_double (buffer, scar->line[1]);
+		lrg_state_buffer_write_double (buffer, scar->thin);
+		lrg_state_buffer_write_double (buffer, scar->nose);
 	}
 }
 
@@ -1950,6 +2063,15 @@ read_scar (LrgFailureSheet *self,
 		scar->deep = lrg_state_buffer_read_double (buffer);
 		good = good && scar->deep > 0.0 && scar->deep <= 1e5;
 		scar->inside_out = lrg_state_buffer_read_boolean (buffer);
+	}
+	if ((flags & SCAR_IS_LONG) != 0)
+	{
+		scar->line[0] = lrg_state_buffer_read_double (buffer);
+		scar->line[1] = lrg_state_buffer_read_double (buffer);
+		scar->thin = lrg_state_buffer_read_double (buffer);
+		scar->nose = lrg_state_buffer_read_double (buffer);
+		good = good && hypot (scar->line[0], scar->line[1]) <= self->width + self->height + self->thick && scar->thin > 0.0 && scar->thin <= 1.0
+		       && scar->nose > 0.0 && scar->nose <= 1.0;
 	}
 	/* no mark is larger than twice the thing it is on */
 	{

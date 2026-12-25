@@ -174,6 +174,7 @@ TEST_SOURCES := \
 	test-air-shot.c \
 	test-air-gun.c \
 	test-ballistics.c \
+	test-ballistics-level.c \
 	test-ballistics-off.c \
 	test-air-shot-limits.c \
 	test-air-gas.c \

@@ -193,7 +193,9 @@ lrg_wound_track_describe (const LrgWoundTrack *self)
 }
 
 /* Every number of a track in a fixed order: to be written, or read. */
-#define TRACK_NUMBERS (68)
+#define TRACK_NUMBERS (74)
+/* the last ones, which a track has only where a bullet did not come nose first */
+#define TRACK_LIES    (6)
 
 static guint
 track_numbers (LrgWoundTrack *t,
@@ -248,6 +250,8 @@ track_numbers (LrgWoundTrack *t,
 	PASS (gdouble, organ_torn);
 	PASS (gboolean, trunk);
 	PASS (gdouble, mass_out);
+	PASS3 (lie_in);
+	PASS3 (lie_out);
 #undef PASS3
 #undef PASS
 	return n;
@@ -258,8 +262,13 @@ _lrg_wound_track_to_variant (const LrgWoundTrack *track)
 {
 	LrgWoundTrack copy = *track;
 	gdouble       v[TRACK_NUMBERS];
-	const guint   n = track_numbers (&copy, v, FALSE);
+	guint         n = track_numbers (&copy, v, FALSE);
+	guint         k;
 
+	for (k = 0; k < TRACK_LIES && v[n - TRACK_LIES + k] == 0.0; k++)
+		;
+	if (k == TRACK_LIES)
+		n -= TRACK_LIES;
 	return g_variant_new ("(sss@ad)", track->region, track->artery, track->vein, g_variant_new_fixed_array (G_VARIANT_TYPE_DOUBLE, v, n, sizeof (gdouble)));
 }
 
@@ -277,8 +286,12 @@ _lrg_wound_track_from_variant (LrgWoundTrack *track,
 	memset (track, 0, sizeof *track);
 	g_variant_get (variant, "(&s&s&s@ad)", &names[0], &names[1], &names[2], &numbers);
 	v = g_variant_get_fixed_array (numbers, &n, sizeof (gdouble));
-	if (n != track_numbers (track, all, FALSE))
-		return FALSE;
+	{
+		const guint whole = track_numbers (track, all, FALSE);
+
+		if (n != whole && n != whole - TRACK_LIES)
+			return FALSE;
+	}
 	for (i = 0; i < n; i++)
 	{
 		if (!isfinite (v[i]) || fabs (v[i]) > 1e9)
@@ -1366,6 +1379,7 @@ typedef struct
 	const Volume *volume;
 	gfloat        from[3];
 	gfloat        way[3];
+	gfloat        axis[3];     /* of a bullet that says so */
 } Ray;
 
 static void
@@ -1773,6 +1787,38 @@ count_vessels (const Ray     *rays,
 	}
 }
 
+/* How a bullet that is turned by @yaw lies in the hole it makes in @region: half of what it
+ * is longer than wide, across its way, on the side its axis was turned to. */
+static void
+lie_across (const LrgLoad *load,
+            const Ray     *rays,
+            guint          n,
+            const Volume  *region,
+            gdouble        yaw,
+            gfloat        *out)
+{
+	const gdouble half = 0.5 * MAX (bullet_length (load) - load->diameter, 0.0) * sin (yaw);
+	guint         i;
+	guint         k;
+
+	for (i = 0; i < n; i++)
+	{
+		const gfloat *way = rays[i].way;
+		const gfloat  square = dot (way, way);
+		gfloat        across[3];
+		gfloat        size;
+
+		if (rays[i].volume != region || !(square > 0.0f))
+			continue;
+		for (k = 0; k < 3; k++)
+			across[k] = rays[i].axis[k] - way[k] * dot (rays[i].axis, way) / square;
+		size = sqrtf (dot (across, across));
+		for (k = 0; k < 3 && size > 1e-6f; k++)
+			out[k] = (gfloat) half * across[k] / size;
+		return;
+	}
+}
+
 /* One way in.  @s: where it touches the body; returns where it is when it is done. */
 static gdouble
 go_through_body (LrgAnatomy       *self,
@@ -1839,6 +1885,8 @@ go_through_body (LrgAnatomy       *self,
 	}
 	/* skin gives before it parts: the hole is a little narrower than what made it */
 	track->hole_in = 0.9 * sqrt (shown (load, *yaw) / G_PI);
+	if (load->yaw > 0.05)
+		lie_across (load, rays, n, region, *yaw, track->lie_in);
 	while (load->speed > 0.0)
 	{
 		const gdouble reach = sqrt (shown (load, *yaw) / G_PI);
@@ -1889,6 +1937,8 @@ go_through_body (LrgAnatomy       *self,
 		track->outcome = LRG_WOUND_OUTCOME_THROUGH;
 		/* pieces of bone go out with it: a guess */
 		track->hole_out = (track->bone_hit ? 1.6 : 1.1) * sqrt (shown (load, *yaw) / G_PI);
+		if (load->yaw > 0.05)
+			lie_across (load, rays, n, last, *yaw, track->lie_out);
 		track->energy_body = came - track->energy_worn - before;
 		(void) through_clothes (outfit, last->name, load, acos (CLAMP (fabs (dot (track->direction, track->exit_normal)), 0.0f, 1.0f)),
 		                        TRUE, &track->garments_out, &track->dent);
@@ -1941,7 +1991,8 @@ _lrg_anatomy_shoot_within (LrgAnatomy       *self,
 	gfloat          length;
 	gdouble         end = 0.0;
 	gdouble         s = 0.0;
-	gdouble         yaw = 0.02;
+	/* a flight that says how it comes does not come straighter than the necks are measured from */
+	gdouble         yaw = load != NULL && load->yaw > 0.02 ? MIN (load->yaw, 3.13) : 0.02;
 	guint           n = 0;
 	guint           i;
 	guint           k;
@@ -1977,6 +2028,15 @@ _lrg_anatomy_shoot_within (LrgAnatomy       *self,
 		{
 			memcpy (ray->from, from, sizeof ray->from);
 			memcpy (ray->way, way, sizeof ray->way);
+		}
+		if (load->yaw > 0.0)
+		{
+			const gfloat axis[3] = { (gfloat) load->axis[0], (gfloat) load->axis[1], (gfloat) load->axis[2] };
+
+			if (palette != NULL)
+				into_rest (palette + 16 * volume->at_bone, axis, TRUE, ray->axis);
+			else
+				memcpy (ray->axis, axis, sizeof ray->axis);
 		}
 		if (!isfinite (ray->from[0] + ray->from[1] + ray->from[2] + ray->way[0] + ray->way[1] + ray->way[2]))
 			continue;

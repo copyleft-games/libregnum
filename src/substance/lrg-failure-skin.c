@@ -368,6 +368,8 @@ wanted (const Work *work,
 	const gdouble         detail = work->skin->detail;
 	gdouble               want = G_MAXDOUBLE;
 
+	if (failure_scar_is_long (scar))
+		d = MAX (d - hypot (scar->line[0], scar->line[1]), 0.0);
 	if (scar->core > 0.0)
 		want = MIN (want, 1.6 * scar->core / detail + 0.45 * MAX (d - 1.2 * MAX (mark->open_radius, mark->through ? 0.0 : mark->radius), 0.0));
 	if (scar->rim > 0.0)

@@ -148,6 +148,14 @@ gboolean    _lrg_wound_meet             (LrgWorld3D       *world,
                                          gdouble           length,
                                          gdouble           reach,
                                          LrgLoad          *load);
+/* The first one near that way: m to the middle of a ball round them, and its radius. */
+G_GNUC_INTERNAL
+gboolean    _lrg_wound_find_near        (LrgWorld3D       *world,
+                                         const gfloat     *from,
+                                         const gfloat     *way,
+                                         gdouble           length,
+                                         gdouble          *out_along,
+                                         gdouble          *out_radius);
 /* Whether @entity is somebody whose wounds are on: bullets go by the body, not by the
  * capsule physics have for it. */
 G_GNUC_INTERNAL

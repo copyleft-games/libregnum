@@ -170,8 +170,29 @@ clean_load (const LrgLoad *in,
 	out->duration = failure_sane (in->duration, 0.0, 1e12);
 	out->flux = failure_sane (in->flux, 0.0, 1e12);
 	out->force = failure_sane (in->force, 0.0, 1e15);
+	out->yaw = failure_sane (in->yaw, 0.0, G_PI);
 	if (!(out->length > 0.0))
 		out->length = out->mass / (1e4 * 0.25 * G_PI * out->diameter * out->diameter);
+}
+
+/* What comes turned shows more of itself: to a layer it is as wide as a disc of what one
+ * sees of it, and as much shorter.  Returns that area by the one of its front. */
+static gdouble
+turn_load (LrgLoad *load)
+{
+	const gdouble front = 0.25 * G_PI * load->diameter * load->diameter;
+	const gdouble side = MAX (0.9 * load->length * load->diameter, front);
+	gdouble       much;
+
+	if (load->kind != LRG_LOAD_PROJECTILE || !(load->yaw > 0.0))
+		return 1.0;
+	much = MAX (hypot (front * cos (load->yaw), side * sin (load->yaw)) / front, 1.0);
+	load->diameter *= sqrt (much);
+	load->length /= much;
+	/* it is not its point that meets it */
+	if (load->nose == LRG_LOAD_NOSE_POINTED && sin (load->yaw) > 0.5)
+		load->nose = LRG_LOAD_NOSE_ROUND;
+	return much;
 }
 
 /* ==========================================================================
@@ -627,11 +648,15 @@ lrg_failure_panel_strike (const LrgFailurePanel *self,
 	GArray              *marks = g_array_new (FALSE, TRUE, sizeof (LrgFailureMark));
 	g_autoptr(GPtrArray) list = NULL;
 	LrgLoad              now;
+	gdouble              much;
+	gdouble              wide;
 	guint                i;
 
 	g_return_val_if_fail (self != NULL && load != NULL, marks);
 	list = ref_ways ();
 	clean_load (load, &now);
+	much = turn_load (&now);
+	wide = much > 1.0 ? now.diameter : load->diameter;
 	for (i = 0; i < self->layers->len; i++)
 	{
 		const LrgFailureLayer *layer = &g_array_index (self->layers, LrgFailureLayer, i);
@@ -658,6 +683,14 @@ lrg_failure_panel_strike (const LrgFailurePanel *self,
 			settle (&about, &mark);
 		}
 		g_array_append_val (marks, mark);
+		if (much > 1.0)
+		{
+			/* across it and along it, not as the layer saw it */
+			LrgFailureMark *told = &g_array_index (marks, LrgFailureMark, i);
+
+			told->diameter_out /= sqrt (much);
+			told->length_out *= much;
+		}
 		if (!mark.through)
 			break;
 		if (now.kind == LRG_LOAD_PROJECTILE || now.kind == LRG_LOAD_BLOW)
@@ -669,7 +702,7 @@ lrg_failure_panel_strike (const LrgFailurePanel *self,
 			now.diameter = MAX (mark.diameter_out, 1e-6);
 			now.length = mark.length_out;
 			/* what is a flat disc now has a flat front */
-			if (mark.diameter_out > 1.3 * load->diameter)
+			if (mark.diameter_out > 1.3 * wide)
 				now.nose = LRG_LOAD_NOSE_FLAT;
 		}
 	}
