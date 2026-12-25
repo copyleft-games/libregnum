@@ -13,6 +13,8 @@ grain-stiffness: 0.4
 conductivity: 0.13 W/(m K)
 ignition-point: 331 C
 burning-rate: 0.0086 kg/(m2 s)
+burning-heat: 11.1 MJ/kg
+char-share: 0.19
 swelling: 0.08
 color: "#c9a06c"
 sources:
@@ -23,6 +25,7 @@ sources:
   engineeringtoolbox.com/thermal-conductivity-d_429.html: conductivity
   Wood Handbook FPL-GTR-190 table 18-2, Douglas-fir plywood (ASTM): ignition-point
   Blass and Sandhaas, Timber Engineering 2017, table G1-2 (EN 1995-1-2), 1.0 mm charred by the minute, by the density: burning-rate
+  FSRI Materials and Products Database (materials.fsri.org), Plywood, worked out here from the files of the micro calorimeter as its scripts do, 10.8 to 11.6 MJ/kg, 18 to 21 % left without air: burning-heat, char-share
   "guess: half of its sheets lie along the load, heat as wood": compressive-strength
   "guess: crosswise in the sheet": grain-ratio, grain-stiffness
   guess: layers, swelling, color

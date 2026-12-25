@@ -149,15 +149,18 @@ typedef struct
 
 static void give_back (gpointer data);
 
-static GPrivate  my_reader = G_PRIVATE_INIT (give_back);
-static Reader   *readers;               /* atomic */
-static gsize     epoch = 1;             /* atomic */
-static GMutex    waiting_lock;
-static GArray   *waiting;
+static GPrivate         at_the_end = G_PRIVATE_INIT (give_back);
+static __thread Reader *my_reader;             /* the same, quicker to get */
+static Reader          *readers;               /* atomic */
+static gsize            epoch = 1;              /* atomic */
+static GMutex           waiting_lock;
+static GArray          *waiting;
 
 static void
 give_back (gpointer data)
 {
+	/* whoever runs after this in the thread that ends takes another one */
+	my_reader = NULL;
 	g_atomic_int_set (&((Reader *) data)->taken, FALSE);
 }
 
@@ -177,14 +180,15 @@ take_reader (void)
 			reader->next = g_atomic_pointer_get (&readers);
 		while (!g_atomic_pointer_compare_and_exchange (&readers, reader->next, reader));
 	}
-	g_private_set (&my_reader, reader);
+	my_reader = reader;
+	g_private_set (&at_the_end, reader);
 	return reader;
 }
 
 gpointer
 _lrg_substance_enter (void)
 {
-	Reader *reader = g_private_get (&my_reader);
+	Reader *reader = my_reader;
 
 	if (G_UNLIKELY (reader == NULL))
 		reader = take_reader ();
