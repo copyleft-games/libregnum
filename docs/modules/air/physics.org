@@ -854,6 +854,71 @@ runs the tests that have some.  Do not edit between the two marks.
 | How fast one cools in water of 15 degrees | Hayward and others 1975 | 1.65 | 1.567 | -0.083 | 0.45 | K an hour |
 | Nitrogen in a tissue after its half-time at 30 m | = Haldane 1908, half way | 194.3 | 194.3 | +0 | 0.1 | kPa |
 
+** Ricochet
+:PROPERTIES:
+:CUSTOM_ID: checks-ricochet
+:END:
+
+| What | Source | Expected | Measured | Error | Allowed | Unit |
+|-+-+-+-+-+-+-|
+| .32 on abachi: from how steep on it goes in | Mattijssen et al. 2015, J. Forensic Sci. 60, 605 (abstract) | 10.4 | 13.04 | +2.6 | 3 | deg |
+| .32 on ipe | Mattijssen et al. 2015, J. Forensic Sci. 60, 605 (abstract) | 45 | 29.37 | -16 | 6.8 | deg (off, known) |
+| 7.62x39 M43 on teak | Nishshanka et al. 2022, Science & Justice 62, 569 | 13 | 13.56 | +0.56 | 3 | deg |
+| 7.62x39 M43 on mahogany | Nishshanka et al. 2022, Science & Justice 62, 569 | 12.7 | 12.33 | -0.37 | 3 | deg |
+| 7.62x39 M43 on jackwood, harder than mahogany | Nishshanka et al. 2022, Science & Justice 62, 569 | 9.9 | 13.06 | +3.2 | 3 | deg (off, known) |
+| 9 mm at 330 m/s on plywood | Gamage, Nishshanka et al. 2025, J. Forensic Sci. 70, 1433 | 17 | 20.85 | +3.9 | 3 | deg (off, known) |
+| 9 mm at 291 m/s on plywood | Gamage, Nishshanka et al. 2025, J. Forensic Sci. 70, 1433 | 17 | 23.57 | +6.6 | 3 | deg (off, known) |
+| 9 mm at 330 m/s on MDF | Gamage, Nishshanka et al. 2025, J. Forensic Sci. 70, 1433 | 14 | 19.1 | +5.1 | 3 | deg (off, known) |
+| 9 mm at 291 m/s on MDF | Gamage, Nishshanka et al. 2025, J. Forensic Sci. 70, 1433 | 14 | 21.46 | +7.5 | 3 | deg (off, known) |
+| 7.62x39 M43 on floor tiles: from how steep on it breaks up | Nishshanka et al. 2022, Science & Justice 62, 569 | 9.99 | 11 | +1 | 3 | deg |
+| 7.62x39 M43 on concrete | Nishshanka et al. 2022, Science & Justice 62, 569 | 10.8 | 11 | +0.2 | 3 | deg |
+| 9 mm on a heavy plate of steel (usual speed) | Diaczuk and Kubic, AAFS 2015, B120 | 15 | 12.12 | -2.9 | 3 | deg |
+| 9 mm on concrete (usual speed) | Diaczuk and Kubic, AAFS 2015, B120 | 15 | 12.12 | -2.9 | 3 | deg |
+| .45 on float glass (usual speed) | Mattijssen et al. 2016, J. Forensic Sci. 61, 1456 (abstract) | 17.6 | 17.34 | -0.26 | 3 | deg |
+| 9 mm on float glass (usual speed) | Mattijssen et al. 2016, J. Forensic Sci. 61, 1456 (abstract) | 15.8 | 12.12 | -3.7 | 3 | deg (off, known) |
+| .32 on float glass (usual speed) | Mattijssen et al. 2016, J. Forensic Sci. 61, 1456 (abstract) | 21 | 15.13 | -5.9 | 3.1 | deg (off, known) |
+| 9 mm at 250 m/s on 1 mm of steel | Nishshanka et al. 2023, Science & Justice 63, 651 | 15.9 | 17.59 | +1.7 | 3 | deg |
+| 9 mm at 375 m/s on it | Nishshanka et al. 2023, Science & Justice 63, 651 | 15 | 11.62 | -3.4 | 3 | deg (off, known) |
+| 7.62x51 at 823 m/s on it | Nishshanka et al. 2023, Science & Justice 63, 651 | 11.4 | 4.577 | -6.8 | 3 | deg (off, known) |
+| 9 mm on 12.7 mm of gypsum board (usual speed) | Diaczuk and Kubic, AAFS 2015, B120 | 7.5 | 8.129 | +0.63 | 1.5 | deg |
+| A ball 2.7 times as heavy as water skips from it | Johnson and Reid 1975 by Hutchings 1976: 18 deg by its root (chosen by it) | 10.95 | 10.01 | -0.94 | 1 | deg |
+| A ball 7.8 times as heavy as water skips from it | Johnson and Reid 1975 by Hutchings 1976: 18 deg by its root (chosen by it) | 6.445 | 6.7 | +0.26 | 1 | deg |
+| A ball 11.3 times as heavy as water skips from it | Johnson and Reid 1975 by Hutchings 1976: 18 deg by its root (chosen by it) | 5.355 | 5.747 | +0.39 | 1 | deg |
+| 9 mm on water (usual speed) | Diaczuk and Bongiovi, AAFS 2012, A102 | 8 | 6.869 | -1.1 | 1.5 | deg |
+| 7.62x39 on water | Wyant, AAFS 2018, B99 | 7 | 9.719 | +2.7 | 1.5 | deg (off, known) |
+| 9 mm on sand, 11 to 15 | Diaczuk and Kubic, AAFS 2015, B120 | 13 | 9.696 | -3.3 | 2 | deg (off, known) |
+| 9 mm at 330 m/s comes to plywood at 5 deg and leaves at | Gamage, Nishshanka et al. 2025, J. Forensic Sci. 70, 1433, their line | 3.587 | 5.005 | +1.4 | 3.6 | deg |
+| 9 mm at 330 m/s comes to plywood at 8 deg and leaves at | Gamage, Nishshanka et al. 2025, J. Forensic Sci. 70, 1433, their line | 8.23 | 8.406 | +0.18 | 3.6 | deg |
+| 9 mm at 330 m/s comes to plywood at 11 deg and leaves at | Gamage, Nishshanka et al. 2025, J. Forensic Sci. 70, 1433, their line | 12.87 | 12.48 | -0.39 | 3.6 | deg |
+| 9 mm at 330 m/s comes to plywood at 14 deg and leaves at | Gamage, Nishshanka et al. 2025, J. Forensic Sci. 70, 1433, their line | 17.52 | 18 | +0.48 | 3.6 | deg |
+| 9 mm at 330 m/s comes to plywood at 17 deg and leaves at | Gamage, Nishshanka et al. 2025, J. Forensic Sci. 70, 1433, their line | 22.16 | 26.34 | +4.2 | 3.6 | deg (off, known) |
+| 9 mm at 296 m/s comes to floor tiles at 5 deg and leaves at | Nishshanka et al. 2023, J. Forensic Sci. 68, 101 | 1.96 | 1.038 | -0.92 | 1.4 | deg |
+| the same at 7 deg | Nishshanka et al. 2023, J. Forensic Sci. 68, 101 | 2.34 | 1.352 | -0.99 | 1.4 | deg |
+| the same at 11 deg | Nishshanka et al. 2023, J. Forensic Sci. 68, 101 | 0.8 | 1.948 | +1.1 | 1 | deg (off, known) |
+| 7.62x39 comes to floor tiles at 5 deg and leaves at | Nishshanka et al. 2023, J. Forensic Sci. 68, 101, 1.0 to 1.4 | 1.2 | 1.282 | +0.082 | 1 | deg |
+| 9 mm at 250 m/s comes to 1 mm of steel at 9 deg and leaves at | Nishshanka et al. 2023, Science & Justice 63, 651 | 6.2 | 1.27 | -4.9 | 3 | deg (off, known) |
+| 7.62x39 off teak at 11 deg: across after 17 cm | Nishshanka et al. 2022, Science & Justice 62, 569, marks as long as the bullet | 90 | 108.1 | +18 | 40 | deg |
+| 9 mm off plywood at 11 deg: across at the screen | Gamage, Nishshanka et al. 2025, J. Forensic Sci. 70, 1433 | 90 | 63.05 | -27 | 40 | deg |
+| 9 mm off plywood at 5 deg: still nose first | Gamage, Nishshanka et al. 2025, J. Forensic Sci. 70, 1433, round holes | 0 | 25.7 | +26 | 15 | deg (off, known) |
+| 7.62x39 off concrete at 5 deg: still nose first | Nishshanka et al. 2022, Science & Justice 62, 569, round holes | 0 | 29.8 | +30 | 15 | deg (off, known) |
+
+** Flight
+:PROPERTIES:
+:CUSTOM_ID: checks-flight
+:END:
+
+| What | Source | Expected | Measured | Error | Allowed | Unit |
+|-+-+-+-+-+-+-|
+| Stability of 53 grains at 397 m/s, 1 in 12 | Courtney and Miller, arXiv 1410.5737, table 1 (the rule itself) | 0.734 | 0.7023 | -0.032 | 0.037 |  |
+| Stability of 53 grains at 647 m/s, 1 in 12 | Courtney and Miller, arXiv 1410.5737, table 1 (the rule itself) | 0.863 | 0.8264 | -0.037 | 0.043 |  |
+| Stability of 53 grains at 863 m/s, 1 in 12 | Courtney and Miller, arXiv 1410.5737, table 1 (the rule itself) | 0.95 | 0.9096 | -0.04 | 0.048 |  |
+| Of ten at stability 0.95 so many go through paper sideways at 100 m | Courtney and Miller, arXiv 1410.5737 and 1309.5039: from 0.95 to 1.05 on | 10 | 10 | +0 | 1 |  |
+| Of ten at 0.99 | Courtney and Miller, arXiv 1410.5737: 4 of 5 of 60 grains | 8 | 7.25 | -0.75 | 2 |  |
+| Of ten at 1.094 | Courtney and Miller, arXiv 1410.5737, table 1 | 0 | 0 | +0 | 1 |  |
+| Of ten at 1.034 | Courtney and Miller, arXiv 1410.5737, table 1 | 10 | 0 | -10 | 1 |  (off, known) |
+| 7.62x39 behind 7.5 cm of gelatine: off its way | Kerkhoff et al. 2018, Forensic Sci. Int. 291, 199 (abstract): less than 1 | 0.5 | 0.2628 | -0.24 | 0.5 | deg |
+| 5.56 behind 7.5 cm of gelatine | the same | 0.5 | 0.3108 | -0.19 | 0.5 | deg |
+
 ** Grain
 :PROPERTIES:
 :CUSTOM_ID: checks-grain

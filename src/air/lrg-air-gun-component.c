@@ -800,7 +800,7 @@ let_fly (LrgAirGunComponent  *self,
 				if (lrg_failure_component_get_sheet (panel) != NULL)
 					lrg_failure_sheet_get_size (lrg_failure_component_get_sheet (panel), NULL, NULL, &size);
 				about.thickness = size;
-				if (_lrg_failure_component_graze (panel, &straight, hit.point, hit.normal, NULL))
+				if (_lrg_failure_component_graze (panel, &straight, hit.point, hit.normal, NULL, 0.0))
 					about.limit = 1e-3;
 			}
 			else if (pane != NULL)
@@ -844,7 +844,7 @@ let_fly (LrgAirGunComponent  *self,
 					}
 					for (k = 0; k < 3; k++)
 						slide[k] *= level > 1e-12 ? glance.length / sqrt (level) : 0.0;
-					(void) _lrg_failure_component_graze (panel, &straight, hit.point, hit.normal, slide);
+					(void) _lrg_failure_component_graze (panel, &straight, hit.point, hit.normal, slide, glance.depth);
 				}
 				else if (self->damage > 0.0 && lrg_world3d_has_destruction (world) && !guest)
 				{

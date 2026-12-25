@@ -65,15 +65,23 @@ G_GNUC_INTERNAL
 void _lrg_failure_memo_free (FailureMemo *self);
 
 /* The next hit slides from where it is to @line further, m in the frame of the panel: its
- * scar is as long as that.  NULL: none does. */
+ * scar is as long as that, and @deep m deep where it ploughed.  NULL: none does. */
 G_GNUC_INTERNAL
 void _lrg_failure_sheet_set_slide (LrgFailureSheet *self,
-                                   const gdouble   *line);
+                                   const gdouble   *line,
+                                   gdouble          deep);
 
 static inline gboolean
 failure_scar_is_long (const FailureScar *scar)
 {
 	return scar->line[0] != 0.0 || scar->line[1] != 0.0;
+}
+
+/* what made it slid; else it lay across, and is a little thinner than what is round */
+static inline gboolean
+failure_scar_slid (const FailureScar *scar)
+{
+	return failure_scar_is_long (scar) && scar->thin == 1.0 && scar->nose == 1.0;
 }
 
 /* From the middle of a scar to the nearest place of its line instead, and how wide it is there

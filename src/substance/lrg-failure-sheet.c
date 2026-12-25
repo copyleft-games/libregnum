@@ -42,6 +42,7 @@ struct _LrgFailureSheet
 	guint                   version;
 	gboolean                slides;     /* the next hit does, so far, in the frame of the panel */
 	gdouble                 slide[3];
+	gdouble                 slides_deep;
 	LrgFailureSettings     *settings;    /* nullable */
 	gdouble                 lost_mass;   /* kg that broke out */
 
@@ -1024,15 +1025,17 @@ sum_up (LrgFailureMark       *all,
 
 void
 _lrg_failure_sheet_set_slide (LrgFailureSheet *self,
-                              const gdouble   *line)
+                              const gdouble   *line,
+                              gdouble          deep)
 {
 	guint i;
 
 	self->slides = line != NULL;
+	self->slides_deep = deep;
 	for (i = 0; line != NULL && i < 3; i++)
 		self->slide[i] = line[i];
 	for (i = 0; self->layers != NULL && i < self->layers->len; i++)
-		_lrg_failure_sheet_set_slide (layer_of (self, i), line);
+		_lrg_failure_sheet_set_slide (layer_of (self, i), line, deep);
 }
 
 /* What came was turned, or slid: gives @scar its line.  @way, @axis and @slide are in the
@@ -1042,7 +1045,8 @@ lengthen (FailureScar   *scar,
           const LrgLoad *load,
           const gdouble *way,
           const gdouble *axis,
-          const gdouble *slide)
+          const gdouble *slide,
+          gdouble        deep)
 {
 	const gdouble length = load->length > 0.0 ? load->length : load->mass / (1e4 * 0.25 * G_PI * MAX (load->diameter * load->diameter, 1e-12));
 	const gdouble a = MAX (scar->mark.open_radius, scar->mark.radius);
@@ -1055,6 +1059,18 @@ lengthen (FailureScar   *scar,
 		scar->at[0] += scar->line[0];
 		scar->at[1] += scar->line[1];
 		scar->mark.petals = 0;
+		/* the bullet is gone: none lies there flattened */
+		scar->mark.limit = 0.0;
+		if (deep > 0.0 && !scar->mark.through)
+		{
+			/* it ploughed a groove, and no bore: as wide as it was under, as deep as it was */
+			const gdouble half = MIN (deep, 0.5 * load->diameter);
+
+			scar->mark.stuck = FALSE;
+			scar->mark.radius = scar->mark.depth = 0.0;
+			scar->mark.crater_depth = deep;
+			scar->mark.crater_radius = sqrt (MAX (load->diameter * half - half * half, 0.0));
+		}
 		return;
 	}
 	if (load->kind != LRG_LOAD_PROJECTILE || !(load->yaw > 0.05) || !(length > 1.1 * load->diameter) || !(a > 0.0))
@@ -1143,7 +1159,7 @@ lrg_failure_sheet_strike (LrgFailureSheet *self,
 		*mark = scar.mark;
 	if (spot && (self->slides || load->yaw > 0.0))
 	{
-		lengthen (&scar, load, scar.way, load->axis, self->slides ? self->slide : NULL);
+		lengthen (&scar, load, scar.way, load->axis, self->slides ? self->slide : NULL, self->slides_deep);
 		scar.at[0] = CLAMP (scar.at[0], -0.5 * self->width, 0.5 * self->width);
 		scar.at[1] = CLAMP (scar.at[1], -0.5 * self->height, 0.5 * self->height);
 	}
@@ -1579,7 +1595,16 @@ strike_mesh (LrgFailureSheet *self,
 				turned[k] = now.axis[0] * scar.axes[3u * k] + now.axis[1] * scar.axes[3u * k + 1u] + now.axis[2] * scar.axes[3u * k + 2u];
 				slid[k] = self->slide[0] * scar.axes[3u * k] + self->slide[1] * scar.axes[3u * k + 1u] + self->slide[2] * scar.axes[3u * k + 2u];
 			}
-			lengthen (&scar, &now, scar.way, turned, self->slides ? slid : NULL);
+			/* a shape is not flat: a groove of three calibres is nearly on it, a long one
+			 * would leave it at both ends */
+			{
+				const gdouble length = hypot (slid[0], slid[1]);
+				const gdouble most = 3.0 * now.diameter;
+
+				for (k = 0; k < 2 && length > most; k++)
+					slid[k] *= most / length;
+			}
+			lengthen (&scar, &now, scar.way, turned, self->slides ? slid : NULL, self->slides_deep);
 			/* on a mesh a scar is where its origin is */
 			scar.at[0] = scar.at[1] = 0.0;
 		}

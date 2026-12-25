@@ -758,7 +758,17 @@ push_down (Work *work)
 			_lrg_failure_scar_missing (scar, &work->shape, q[0], q[1], &hit, &far);
 			dent = _lrg_failure_scar_dent (scar, q[0], q[1]);
 			to = q[2];
-			if (!scar->inside_out && q[2] >= -0.5 * work->deep)
+			if (failure_scar_slid (scar) && hit > 0.0 && !scar->inside_out)
+			{
+				/* a groove goes along with the shape, which has corners it would come out
+				 * of between them, and runs out at its ends */
+				const gdouble t = (q[0] * scar->line[0] + q[1] * scar->line[1]) / (scar->line[0] * scar->line[0] + scar->line[1] * scar->line[1]);
+
+				hit *= MAX (1.0 - 0.5 * t * t, 0.0);
+				if (q[2] >= -0.5 * work->deep)
+					to = q[2] - hit;
+			}
+			else if (!scar->inside_out && q[2] >= -0.5 * work->deep)
 				to = hit > 0.0 ? MIN (q[2], -hit) : q[2] - hit;
 			else if (far > 0.0)
 				to = MAX (q[2], far - work->deep);

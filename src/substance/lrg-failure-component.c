@@ -2734,7 +2734,8 @@ _lrg_failure_component_graze (LrgFailureComponent *self,
                               const LrgLoad       *load,
                               const gfloat        *point,
                               const gfloat        *normal,
-                              const gdouble       *line)
+                              const gdouble       *line,
+                              gdouble              deep)
 {
 	const gboolean guest = _lrg_failure_net_is_guest (lrg_component_get_world3d (LRG_COMPONENT (self)));
 	LrgFailureMark mark;
@@ -2758,9 +2759,9 @@ _lrg_failure_component_graze (LrgFailureComponent *self,
 	}
 	/* a guest only reckons */
 	_lrg_failure_sheet_set_guest (self->sheet, guest || line == NULL);
-	_lrg_failure_sheet_set_slide (self->sheet, line != NULL ? slide : NULL);
+	_lrg_failure_sheet_set_slide (self->sheet, line != NULL ? slide : NULL, deep);
 	(void) lrg_failure_sheet_strike (self->sheet, load, at, way, &mark);
-	_lrg_failure_sheet_set_slide (self->sheet, NULL);
+	_lrg_failure_sheet_set_slide (self->sheet, NULL, 0.0);
 	_lrg_failure_sheet_set_guest (self->sheet, guest);
 	return mark.through;
 }
