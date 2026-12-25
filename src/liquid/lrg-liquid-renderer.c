@@ -295,6 +295,15 @@ static const gchar shade_fs[] =
 	"    float z = skin(uv);\n"
 	"    if (z <= 0.0) discard;\n"
 	"    vec4 amount = texture(amounts, uv);\n"
+	/* What light loses in the liquid shows every ball that it goes through,
+	 * the more the stronger the colour: a few of them together there, too. */
+	"    vec4 near_ = vec4(0.0);\n"
+	"    for (int k = 0; k < 25; k++) {\n"
+	"        vec2 o = vec2(float(k % 5) - 2.0, float(k / 5) - 2.0);\n"
+	"        vec4 a = texture(amounts, uv + o * pixel * clamp(0.3 * radius * projection[1][1] / (lin.z > 0.5 ? 1.0 : z) / pixel.y * 0.5, 0.5, 12.0));\n"
+	"        if (a.a > 0.0) near_ += vec4(a.rgb, 1.0) * exp(-0.35 * dot(o, o));\n"
+	"    }\n"
+	"    amount.rgb = near_.w > 0.0 ? near_.rgb / near_.w : amount.rgb;\n"
 	"    vec3 here = eye(uv, z);\n"
 	"    vec4 c = projection * vec4(here, 1.0);\n"
 	"    gl_FragDepth = clamp(c.z / c.w * 0.5 + 0.5, 0.0, 1.0);\n"

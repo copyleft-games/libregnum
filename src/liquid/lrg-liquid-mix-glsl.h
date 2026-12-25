@@ -59,6 +59,7 @@
 	"		float below = f.x - t;\n" \
 	"		if (below > 0.0) t = below >= f.y + f.z ? t + f.z : f.x - below * f.y / (f.y + f.z);\n" \
 	"	}\n" \
+	"	t = clamp(t, 1.0, 1e5);\n" \
 	"}\n" \
 	"float log_thick(int i, float t) {\n" \
 	"	vec4 a = liquid[i].a;\n" \
@@ -497,7 +498,7 @@ static const gchar mix_gift_glsl[] =
 	"			float t;\n"
 	"			float room;\n"
 	"			warmth(load[i * 2], rest.w, t, room);\n"
-	"			rest.w = max(rest.w + much / room, -1e5);\n"
+	"			rest.w += clamp(much / room, 1.0 - t, 1e5 - t);\n"
 	"		}\n"
 	"		load[i * 2 + 1] = rest;\n"
 	"	}\n"

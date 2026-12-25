@@ -627,6 +627,7 @@ typedef struct
 	gfloat              again;        /* this step by the last: so much more must pressure push */
 	gfloat              most;         /* pressure to begin with */
 	gfloat              push[3];      /* the speed that weight gives in a step */
+	gfloat              weighs;       /* the most pressure that depth and speed make */
 	gfloat              hurry;        /* how fast room is made: all of it, or as slow liquid goes */
 	gboolean            slip;         /* thin liquid slides along walls */
 	gboolean            exact;        /* pressure to a tolerance, from the last one on */
@@ -1291,6 +1292,7 @@ join (guint    first,
 {
 	Job                *job = data;
 	LrgLiquidParticles *self = job->self;
+	const gint          step[3] = { 1, self->n[0] + 1, (self->n[0] + 1) * (self->n[1] + 1) };
 	const gfloat       *hold = _lrg_liquid_viscous_get_hold (self->viscous);
 	gint                x;
 	gint                y;
@@ -1301,7 +1303,22 @@ join (guint    first,
 		const gint i = at (self, x, y, z) * 4;
 
 		if (self->cell[i + 2] == 2.0f)
-			self->cell[i] += self->blend[i + 3] + (job->early ? 0.0f : hold[i] * self->cell[i + 1]);
+		{
+			gfloat thick = hold[i];
+			gint   k;
+
+			/* Hard liquid beside thin has no such pressure: the thin gives
+			 * way, and what is missing in the hard would throw it. */
+			for (k = 0; k < 6 && !job->early; k++)
+			{
+				const gint j = i + (k & 1 ? 4 : -4) * step[k >> 1];
+				const gint c = k < 2 ? x : k < 4 ? y : z;
+
+				if ((k & 1 ? c + 1 < self->n[k >> 1] : c > 0) && self->cell[j + 2] == 2.0f)
+					thick = MIN (thick, 30.0f * hold[j]);
+			}
+			self->cell[i] += self->blend[i + 3] + (job->early ? 0.0f : thick * self->cell[i + 1]);
+		}
 	}
 }
 
@@ -1691,6 +1708,7 @@ set_job (LrgLiquidParticles *self,
 	job->hurry = job->slip ? 1.0f : CLAMP (4.0f * self->fastest * dt / self->dx, 0.005f, 1.0f);
 	/* friction presses too, and what is kept from step to step is only what is
 	 * missing, which ends climbing */
+	job->weighs = 4.0f * heaviest * job->most;
 	if (job->exact)
 		job->most = 1e6f * (1.0f + job->most);
 	/* mercury at 10 m/s among petrol must fit into 32 bits */
@@ -1786,7 +1804,7 @@ rub_cpu (LrgLiquidParticles *self,
 	{
 		job->early = k == 0 || job->slip;
 		if (k == 1 && !job->slip)
-			_lrg_liquid_viscous_solve (self->viscous, self->team, self->spare, job->push);
+			_lrg_liquid_viscous_solve (self->viscous, self->team, self->spare, job->push, self->speed);
 		_lrg_worker_team_run (self->team, layers, grain, copy_nodes, job);
 		_lrg_worker_team_run (self->team, layers, grain, source, job);
 		_lrg_liquid_viscous_press (self->viscous, self->team, self->busy, self->u, self->cell, self->blend, 0.0f);
@@ -1830,7 +1848,7 @@ step_cpu (LrgLiquidParticles *self,
 		_lrg_liquid_mix_pull (self->mix, self->team, self->busy, self->u, self->blend, dt);
 	_lrg_worker_team_run (self->team, layers, grain, blur, &job);
 	if (!job.slip)
-		_lrg_liquid_viscous_prepare (self->viscous, self->team, self->busy, self->u, self->cell, self->blend, self->spare);
+		_lrg_liquid_viscous_prepare (self->viscous, self->team, self->busy, self->u, self->cell, self->blend, self->spare, job.weighs, self->speed);
 	_lrg_worker_team_run (self->team, layers, grain, settle, &job);
 	_lrg_worker_team_run (self->team, layers, grain, source, &job);
 	for (i = 0; i < self->iterations && !job.exact; i++)
@@ -1926,7 +1944,7 @@ make_gpu (LrgLiquidParticles  *self,
 		sizeof (Particle) * self->max, sizeof (gint32) * 9 * nodes, sizeof (gfloat) * 4 * nodes, sizeof (gfloat) * 4 * nodes,
 		(nodes + 3) / 4 * 4, sizeof (Part) * MAX_PARTS, sizeof (gfloat) * 4 * nodes, sizeof (gfloat) * 4 * nodes,
 		GONE_HEAD + 32 * GONE_ROOM, sizeof (gfloat) * 4 * (gsize) (self->n[0] * self->n[2] + PLACES * PLACES * PLACES),
-		sizeof (gfloat) * 4 * nodes, sizeof (gfloat) * 2 * nodes
+		sizeof (gfloat) * 4 * nodes, sizeof (gfloat) * 3 * nodes
 	};
 	guint        i;
 
@@ -2056,7 +2074,7 @@ rub_gpu (LrgLiquidParticles *self,
 	for (k = self->unpressed ? 0 : 1; k < 2; k++)
 	{
 		if (k == 1 && !job->slip)
-			_lrg_liquid_viscous_solve_gpu (self->viscous, self->buffers[BUFFER_SPARE], job->push);
+			_lrg_liquid_viscous_solve_gpu (self->viscous, self->buffers[BUFFER_SPARE], job->push, self->speed);
 		for (i = 0; i < 8; i++)
 			lrg_gpu_buffer_bind (self->buffers[i], i);
 		lrg_gpu_program_set_int (self->programs[PROGRAM_THICK], "keep", 1);
@@ -2081,7 +2099,7 @@ rub_gpu (LrgLiquidParticles *self,
 		run_grid (self, PROGRAM_THICK);
 		run_grid (self, PROGRAM_BLUR);
 		_lrg_liquid_viscous_prepare_gpu (self->viscous, self->buffers[BUFFER_U], self->buffers[BUFFER_CELL], self->buffers[BUFFER_BLEND],
-		                                 self->buffers[BUFFER_SPARE], self->buffers[BUFFER_PRESSURE]);
+		                                 self->buffers[BUFFER_SPARE], self->buffers[BUFFER_PRESSURE], job->weighs, self->speed);
 		for (i = 0; i < 8; i++)
 			lrg_gpu_buffer_bind (self->buffers[i], i);
 		lrg_gpu_program_set_int (self->programs[PROGRAM_THICK], "keep", 2);
@@ -2212,7 +2230,7 @@ step_gpu (LrgLiquidParticles *self,
 	run_grid (self, PROGRAM_BLUR);
 	if (!job.slip)
 		_lrg_liquid_viscous_prepare_gpu (self->viscous, self->buffers[BUFFER_U], self->buffers[BUFFER_CELL], self->buffers[BUFFER_BLEND],
-		                                 self->buffers[BUFFER_SPARE], self->buffers[BUFFER_PRESSURE]);
+		                                 self->buffers[BUFFER_SPARE], self->buffers[BUFFER_PRESSURE], job.weighs, self->speed);
 	for (i = 1; i < 8 && !job.slip; i++)
 		lrg_gpu_buffer_bind (self->buffers[i], i);
 	lrg_gpu_program_set_int (self->programs[PROGRAM_TYPES], "late", 1);

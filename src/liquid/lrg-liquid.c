@@ -51,12 +51,13 @@ static const struct
 		.freezing_point = 271.25f, .freezing_range = 2.0f, .fusion_heat = 300000.0f, .emissivity = 0.96f
 	} },
 	/* Munro (1943) for 16.1 % of water, 13.7 to 71.1 degrees, in FAO bulletin
-	 * 124, within 4.2 %; density, heat and conductivity of the same; light from
-	 * 0.6 at 450 nm for a centimetre of half honey, half water, which is amber. */
+	 * 124, within 4.2 %; density, heat and conductivity of the same.  Light: where
+	 * the grades light amber and amber meet, 1.389 at 560 nm through 3.15 cm (USDA
+	 * 1985), nine times more for each 100 nm towards blue. */
 	{ "honey", {
 		.density = 1427.0f, .viscosity = 21.34f, .surface_tension = 0.06f, .sound_speed = 2030.0f, .temperature = 293.15f,
 		.boiling_point = 390.0f, .heat_capacity = 2510.0f, .latent_heat = 2257000.0f, .conductivity = 0.53f,
-		.vapour_density = 0.6f, .refraction = 1.49f, .absorption = { 6.0f, 45.0f, 400.0f },
+		.vapour_density = 0.6f, .refraction = 1.49f, .absorption = { 14.0f, 126.0f, 1130.0f },
 		.color = { 0.60f, 0.30f, 0.03f }, .family = LRG_LIQUID_FAMILY_WATER, .viscosity_b = 778.5f, .viscosity_c = 220.5f,
 		.expansion = { 0.00046f, 0.0f, 0.0f }, .mixing = { 0.73f, 3.23f, 0.0f }, .tension_slope = -0.0001f,
 		.dispersion_tension = 0.028f, .emissivity = 0.95f

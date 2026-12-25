@@ -396,13 +396,50 @@ test_thrown (gconstpointer gpu)
 	physics_check ("thick", "One thrown up at 1 m/s where 1 m/s2 pulls it down, after 0.3 s", "Galilei", "m/s", 0.7, -sinks (p, -1, 0.0f, 0.45f), 0.02);
 }
 
+/* Hot lava is shot at lava that has set, in a box so small and in steps so long
+ * that it goes eight cells at once: what comes back is no faster than what
+ * came, and whatever heat is taken nothing gets colder than nothing. */
+static void
+test_shot (gconstpointer gpu)
+{
+	const gfloat                  mouth[3] = { 0.004f, 0.013f, 0.008f };
+	const gfloat                  way[3] = { 0.3f, -1.0f, 0.2f };
+	const gfloat                  middle[3] = { 0.008f, 0.004f, 0.008f };
+	g_autoptr(LrgLiquid)          lava = lrg_liquid_new_preset ("lava");
+	g_autoptr(LrgLiquid)          oil = lrg_liquid_new_preset ("oil");
+	g_autoptr(LrgLiquidParticles) p = new_box (lava, 0.016f, 0.016f, 0.016f, 0.001f, 20000, gpu);
+	LrgLiquidTotals               totals;
+	guint                         n;
+	guint                         i;
+	guint                         k;
+
+	lrg_liquid_particles_add_liquid (p, oil);
+	lrg_liquid_particles_set_added (p, 400.0f, NULL);
+	lrg_liquid_particles_add_box (p, 0, (const gfloat[3]) { 0, 0, 0 }, (const gfloat[3]) { 0.016f, 0.005f, 0.016f }, NULL);
+	lrg_liquid_particles_give_heat (p, middle, 0.02f, -1e6);
+	lrg_liquid_particles_set_added (p, 1480.0f, NULL);
+	lrg_liquid_particles_add_jet (p, 0, mouth, way, 0.0015f);
+	for (k = 0; k < 30; k++)
+	{
+		const gfloat *q;
+
+		lrg_liquid_particles_advance (p, k % 3 == 0 ? 0.0635f : k % 3 == 1 ? 0.008f : 0.3f);
+		q = lrg_liquid_particles_read (p, &n);
+		for (i = 0; i < n; i += 8)
+			g_assert_cmpfloat (hypotf (hypotf (q[i + 4], q[i + 5]), q[i + 6]), <, 20.0f);
+		g_assert_true (lrg_liquid_particles_get_totals (p, &totals));
+		g_assert_cmpfloat (totals.temperature, >=, 0.0);
+		g_assert_cmpfloat (totals.temperature, <, 1500.0);
+	}
+}
+
 int
 main (int   argc,
       char *argv[])
 {
 	static const struct { const gchar *name; GTestDataFunc func; } both[] = {
 		{ "film", test_film }, { "drop", test_drop }, { "coil", test_coil }, { "whole", test_whole }, { "stands", test_stands },
-		{ "hard", test_hard }, { "free", test_free }, { "thrown", test_thrown }
+		{ "hard", test_hard }, { "shot", test_shot }, { "free", test_free }, { "thrown", test_thrown }
 	};
 	guint i;
 

@@ -34,6 +34,8 @@
  * cannot tell what is left over from what cancels: some 300000 Pa s in cells of
  * 4 mm at 60 steps a second.  It creeps like that then. */
 #define THICKEST   (6e5f)
+/* The same for the pressure that friction makes. */
+#define HARD       (1e3f)
 
 enum
 {
@@ -107,6 +109,7 @@ struct _LiquidViscous
 
 	/* processor: 4 numbers a node each */
 	gfloat        *hold;
+	gfloat        *pressed;       /* 1 a node: how thick a cell was whose pressure is kept */
 	gfloat        *mass;
 	gfloat        *wall;
 	gfloat        *diagonal;
@@ -123,6 +126,8 @@ struct _LiquidViscous
 	gfloat        *cell;
 	const gfloat  *blend;
 	const gfloat  *fill;
+	gfloat         most;
+	gfloat         speed;
 	const gfloat  *from;
 	gfloat        *to;
 	gfloat         give;
@@ -168,6 +173,7 @@ _lrg_liquid_viscous_new (const gint *n)
 	self->rounds = 300;
 	self->hold = g_new0 (gfloat, self->nodes * 4);
 	self->mass = g_new0 (gfloat, self->nodes * 4);
+	self->pressed = g_new0 (gfloat, self->nodes);
 	self->wall = g_new0 (gfloat, self->nodes * 4);
 	self->diagonal = g_new0 (gfloat, self->nodes * 4);
 	self->r = g_new0 (gfloat, self->nodes * 4);
@@ -188,6 +194,7 @@ _lrg_liquid_viscous_free (LiquidViscous *self)
 		return;
 	g_free (self->hold);
 	g_free (self->mass);
+	g_free (self->pressed);
 	g_free (self->wall);
 	g_free (self->diagonal);
 	g_free (self->r);
@@ -261,9 +268,16 @@ hold_cells (guint    first,
 			full = self->cell[i + 3] > 0.0f ? MIN (MAX (self->cell[i + 3], self->fill[i]), 1.0f) : 0.0f;
 		/* What melts lets go of the pressure that friction alone made in it;
 		 * it would shoot apart.  A cell that no particle is in for a step keeps
-		 * its pressure, which holds its neighbours. */
-		if (full > 0.0f && full * thick < 0.3f * self->hold[i])
-			self->cell[i] *= full * thick / self->hold[i];
+		 * its pressure, which holds its neighbours, and what it was made in: thin
+		 * liquid may come there next. */
+		if (full > 0.0f && full * thick < 0.3f * self->pressed[i >> 2])
+			self->cell[i] *= full * thick / self->pressed[i >> 2];
+		/* And none has more than depth and speed make of it, and friction at
+		 * that speed.  Hard liquid that is squeezed would go on until the
+		 * speeds that friction has to take back have no digits left. */
+		self->cell[i] = CLAMP (self->cell[i], -self->most - 8.0f * MIN (thick, HARD) * self->speed, self->most + 8.0f * MIN (thick, HARD) * self->speed);
+		if (full > 0.0f)
+			self->pressed[i >> 2] = full * thick;
 		self->hold[i] = full * thick;
 		/* its mass, for the faces */
 		self->hold[i + 1] = full * self->blend[i + 1];
@@ -413,9 +427,13 @@ _lrg_liquid_viscous_prepare (LiquidViscous *self,
                              const gfloat  *u,
                              gfloat        *cell,
                              const gfloat  *blend,
-                             const gfloat  *fill)
+                             const gfloat  *fill,
+                             gfloat         most,
+                             gfloat         speed)
 {
 	self->fill = fill;
+	self->most = most;
+	self->speed = speed;
 	memcpy (self->busy, busy, sizeof self->busy);
 	self->u_in = u;
 	self->cell = cell;
@@ -701,6 +719,7 @@ go_down (LiquidViscous *self,
 	gdouble     sum[4];
 	gdouble     gamma;
 	gdouble     alpha;
+	gdouble     least = G_MAXDOUBLE;
 	guint       i;
 
 	/* z goes where nobody needs the walls any longer */
@@ -736,6 +755,16 @@ go_down (LiquidViscous *self,
 			break;
 		beta = sum[0] / gamma;
 		below = sum[1] - beta * sum[0] / alpha;
+		/* What the last way made of the equations is carried on and not reckoned
+		 * anew, which goes wrong slowly, and then fast where set liquid lies in
+		 * thin.  Who climbs forgets the way he came. */
+		least = MIN (least, sum[2]);
+		if (sum[2] > 100.0 * least || !(below > 0.0))
+		{
+			least = sum[2];
+			beta = 0.0;
+			below = sum[1];
+		}
 		gamma = sum[0];
 		alpha = below > 0.0 ? gamma / below : 0.0;
 		self->beta = (gfloat) beta;
@@ -749,7 +778,8 @@ guint
 _lrg_liquid_viscous_solve (LiquidViscous *self,
                            LrgWorkerTeam *team,
                            gfloat        *u,
-                           const gfloat  *push)
+                           const gfloat  *push,
+                           gfloat         speed)
 {
 	const gfloat scale = sqrtf (push[0] * push[0] + push[1] * push[1] + push[2] * push[2]);
 	const guint layers = LAYERS (self);
@@ -768,8 +798,10 @@ _lrg_liquid_viscous_solve (LiquidViscous *self,
 	if (mass <= 0.0)
 		return 0;
 	/* against the weight; and where that is carried by the pressure, against
-	 * the friction there is, which is what is left over at first */
-	enough = scale + 0.01 * sqrt (sum[2] / mass) + 1e-7;
+	 * the friction there is, which is what is left over at first.  Speeds count
+	 * as they were before the pressure, which in hard liquid throws them far
+	 * for friction to bring them back */
+	enough = scale + 0.01 * MIN (sqrt (sum[2] / mass), (gdouble) speed) + 1e-7;
 	enough = enough * enough * mass;
 	enough = self->tolerance * self->tolerance * CLAMP (sum[1], 1e-6 * enough, enough);
 	memcpy (self->push, push, sizeof self->push);
@@ -1115,8 +1147,12 @@ _lrg_liquid_viscous_prepare_gpu (LiquidViscous *self,
                                  LrgGpuBuffer  *cell,
                                  LrgGpuBuffer  *blend,
                                  LrgGpuBuffer  *fill,
-                                 LrgGpuBuffer  *pressure)
+                                 LrgGpuBuffer  *pressure,
+                                 gfloat         most,
+                                 gfloat         speed)
 {
+	lrg_gpu_program_set_float (self->programs[GPU_CELLS], "most", most);
+	lrg_gpu_program_set_float (self->programs[GPU_CELLS], "speed", speed);
 	bind (self, KEEP_HOLD, 1);
 	lrg_gpu_buffer_bind (pressure, 2);
 	/* the work's buffer holds for a moment what cells are, and the second's the
@@ -1141,7 +1177,8 @@ _lrg_liquid_viscous_prepare_gpu (LiquidViscous *self,
 void
 _lrg_liquid_viscous_solve_gpu (LiquidViscous *self,
                                LrgGpuBuffer  *u,
-                               const gfloat  *push)
+                               const gfloat  *push,
+                               gfloat         speed)
 {
 	const gfloat scale = sqrtf (push[0] * push[0] + push[1] * push[1] + push[2] * push[2]);
 
@@ -1152,6 +1189,7 @@ _lrg_liquid_viscous_solve_gpu (LiquidViscous *self,
 	bind (self, KEEP_WAY, 4);
 	bind (self, KEEP_SECOND, 5);
 	lrg_gpu_program_set_floats (self->programs[GPU_BEGIN], "push", push, 3);
+	lrg_gpu_program_set_float (self->programs[GPU_STEP], "speed", speed);
 	run_listed (self, &self->friction, GPU_START);
 	sum_up (self, &self->friction, 0, scale);
 	go_down_gpu (self, &self->friction, FALSE, u);

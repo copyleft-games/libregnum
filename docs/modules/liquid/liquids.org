@@ -70,7 +70,7 @@ main (void)
 
 Water, sea water, milk, blood, ethanol, mercury, lava and chocolate have a freezing point; =lrg_liquid_get_solid_share()= says how much has set.
 
-Estimates, for want of a table: how honey, tar and chocolate grow with heat, their tension by temperature, the tension of tar and chocolate, all colours but those of water and honey. Lava with crystals and bubbles is ten to a hundred times thicker than this one.
+Estimates, for want of a table: how honey, tar and chocolate grow with heat, their tension by temperature, the tension of tar and chocolate, all colours but those of water and honey (between the grades light amber and amber of the USDA; other honeys are paler or darker, =absorption= says how much). Lava with crystals and bubbles is ten to a hundred times thicker than this one.
 
 ** Two liquids
 :PROPERTIES:

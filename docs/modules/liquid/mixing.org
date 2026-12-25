@@ -133,7 +133,7 @@ All of it is saved with the level, and falls that become particles have it with 
 :PROPERTIES:
 :CUSTOM_ID: liquid-mixing-look
 :END:
-=LrgLiquidRenderer= gives every particle its colour: what light loses on its way through is added up, so honey is pale gold as a thread and amber in a jar. Mercury mirrors, and what is hotter than 800 K glows (=lrg_liquid_get_glow()=, Planck), by the temperature of what is in front. A flood has one colour, that of all of it stirred together.
+=LrgLiquidRenderer= gives every particle its colour: what light loses on its way through is added up, so honey is golden as a thread and dark amber in a jar. Mercury mirrors, and what is hotter than 800 K glows (=lrg_liquid_get_glow()=, Planck), by the temperature of what is in front. A flood has one colour, that of all of it stirred together.
 
 =lrg_path_tracer_add_liquid()= gives the liquid to the path tracer, as =lrg_path_tracer_add_world()= does by itself: a clear body for each family (=lrg_liquid_setup_material()=), and what differs from place to place in it as a cloud.
 
