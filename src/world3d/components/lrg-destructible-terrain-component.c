@@ -83,7 +83,13 @@ lrg_destructible_terrain_component_join (LrgDestructibleTerrainComponent  *self,
 	}
 	/* a material given by hand counts, then what the entity is made of */
 	if (!self->material_given)
+	{
 		material = _lrg_made_of_breaks_as (entity);
+		/* The energy of a blast is what digs here, all of it.  What is loose falls apart at
+		 * nothing, but has to be thrown out: no less than of the preset "dirt", 30 kJ/m3. */
+		if (material != NULL && lrg_destruction_material_get_toughness (material) < 3e4)
+			g_object_set (material, "toughness", 3e4, NULL);
+	}
 	if (material == NULL)
 		material = g_str_has_suffix (self->material, ".rdmat") ? lrg_destruction_material_new_from_file (self->material, error)
 		                                                       : lrg_destruction_material_new_preset (self->material, error);

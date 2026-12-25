@@ -247,7 +247,7 @@ test_dent (void)
  * Ground
  * ========================================================================== */
 
-/* how deep five megajoules dig, m */
+/* how deep three hundred kilojoules dig, m */
 static gdouble
 crater (const gchar *head,
         const gchar *made_of,
@@ -261,7 +261,7 @@ crater (const gchar *head,
 	g_autoptr(LrgWorld3D)      world = NULL;
 	g_autoptr(GError)          error = NULL;
 	const gdouble              at[3] = { 0.0, 0.5, 0.0 };
-	g_autoptr(LrgDamageEvent)  blast = lrg_damage_event_new_explosion (at, 3.0, 5.0e6);
+	g_autoptr(LrgDamageEvent)  blast = lrg_damage_event_new_explosion (at, 3.0, 3.0e5);
 	LrgDestructibleHeightfield *ground;
 	gdouble                    deep = 0.0;
 	gint                       x, z;
@@ -300,11 +300,19 @@ test_ground (void)
 	const gdouble foam = crater (on, "soft-foam", "", "soft-foam");
 	const gdouble road = crater (on, "asphalt 100 mm, gravel", "", "asphalt");
 
-	g_test_message ("5 MJ dig: soil %.2f m, granite %.2f, ice %.2f, gold %.2f, bread %.2f, foam %.2f, asphalt on gravel %.2f", soil, granite, ice, gold, bread, foam, road);
+	g_test_message ("300 kJ dig: soil %.3f m, granite %.3f, ice %.3f, gold %.3f, bread %.3f, foam %.3f, asphalt on gravel %.3f", soil, granite, ice, gold, bread, foam, road);
 	g_assert_cmpfloat (soil, >, granite);
 	g_assert_cmpfloat (ice, >, granite);
 	g_assert_cmpfloat (bread, >, granite);
 	g_assert_cmpfloat (soil, >, gold);
+	/* what is loose has to be thrown out: some of a metre, as of the preset, not a mine */
+	{
+		const gdouble dirt = crater ("", NULL, "", "dirt");
+
+		g_test_message ("the preset dirt %.3f m", dirt);
+		g_assert_cmpfloat (soil, <, 3.0 * dirt);
+		g_assert_cmpfloat (soil, >, 0.5 * dirt);
+	}
 	near (crater (on, "granite", ", material: dirt", "dirt"), crater ("", NULL, "", "dirt"), 0.0);
 	near (crater ("", "granite", "", "dirt"), crater ("", NULL, "", "dirt"), 0.0);
 }
