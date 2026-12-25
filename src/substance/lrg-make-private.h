@@ -65,6 +65,23 @@ make_time_to_fail (gdouble share,
 	return power > 300.0 ? HUGE_VAL : 300.0 * pow (10.0, MAX (power, -300.0));
 }
 
+/* ==== lrg-layers.c, lrg-stuff.c ==== */
+
+/* What is behind a name: that of the finder, or of the library; NULL: nothing. */
+G_GNUC_INTERNAL gpointer _lrg_layers_find       (const gchar         *name,
+                                                 LrgSubstanceAskFunc *out_ask,
+                                                 GDestroyNotify      *out_release);
+G_GNUC_INTERNAL gdouble  _lrg_stuff_ask_at      (const LrgStuff      *self,
+                                                 const gchar         *property,
+                                                 gdouble              temperature,
+                                                 gdouble              wetness,
+                                                 gdouble              rate);
+/* whether the theory of layers says it, and not a mean of its parts */
+G_GNUC_INTERNAL gboolean _lrg_laminate_works_out (const gchar        *property);
+/* the number as it is by that at 20 degrees Celsius, dry and slow; 1: not known */
+G_GNUC_INTERNAL gdouble  _lrg_stuff_get_change  (const LrgStuff      *self,
+                                                 const gchar         *property);
+
 /* ==== lrg-sounding-plate.c ==== */
 
 /* What rings: the notes of a plate and how they move just now. */

@@ -14,6 +14,7 @@
 #include <string.h>
 
 #include "lrg-substance-parts.h"
+#include "lrg-make-level-private.h"
 #include "lrg-substance-private.h"
 #include "../lrg-log.h"
 #include "../world3d/lrg-entity3d.h"
@@ -146,6 +147,7 @@ ensure_known (void)
 	known = g_ptr_array_new ();
 	for (i = 0; i < G_N_ELEMENTS (engine_parts); i++)
 		know (g_quark_from_static_string (engine_parts[i].name))->meaning = g_strdup (engine_parts[i].meaning);
+	_lrg_make_know_parts ();
 }
 
 static const KnownPart *

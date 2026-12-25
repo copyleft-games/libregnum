@@ -682,7 +682,6 @@ PUBLIC_HEADERS := \
 	src/depth/lrg-hull-component.h \
 	src/depth/lrg-hull-mount-component.h \
 	src/depth/lrg-ship-component.h \
-	src/substance/lrg-substance-ask.h \
 	src/substance/lrg-stuff.h \
 	src/substance/lrg-grain.h \
 	src/substance/lrg-section.h \
@@ -708,7 +707,6 @@ PUBLIC_HEADERS := \
 	src/ocean/lrg-swimmer-component.h \
 	src/ocean/lrg-deck-water.h \
 	src/ocean/lrg-raft-component.h \
-	src/substance/lrg-substance-ask.h \
 	src/substance/lrg-layers.h \
 	src/substance/lrg-mass.h \
 	src/substance/lrg-weight.h \
@@ -1862,6 +1860,7 @@ SOURCES := \
 	src/depth/lrg-hull-component.c \
 	src/depth/lrg-hull-mount-component.c \
 	src/depth/lrg-ship-component.c \
+	src/substance/lrg-make-parts.c \
 	src/substance/lrg-stuff.c \
 	src/substance/lrg-grain.c \
 	src/substance/lrg-section.c \

@@ -24,6 +24,7 @@
 #include "../world3d/lrg-world3d-physics-private.h"
 #include "lrg-make-level-private.h"
 #include "lrg-strap-component.h"
+#include "lrg-substance-parts.h"
 
 /* ==== what it does to two bodies ==== */
 
@@ -38,6 +39,7 @@ struct _LrgStrapPull
 	gfloat    at[2][3];             /* in the space of each body */
 	gfloat    place[2][3];
 	gfloat    way[3];
+	gdouble   beyond;               /* m of it that are not between the two */
 	gdouble   pull;                 /* N where they are now */
 	gdouble   gives;                /* N s for each m/s they part with */
 	gdouble   inverse;              /* m/s for each N s along it */
@@ -92,7 +94,7 @@ lrg_strap_pull_setup (LrgPhysicsConstraint *constraint,
 		return;
 	for (k = 0; k < 3; k++)
 		self->way[k] /= (gfloat) distance;
-	self->pull = lrg_strap_get_pull (self->strap, distance, &stiffness);
+	self->pull = lrg_strap_get_pull (self->strap, distance + self->beyond, &stiffness);
 	self->inverse = yields_to (a, self->place[0], self->way) + yields_to (b, self->place[1], self->way);
 	if (self->inverse <= 0.0 || (self->pull <= 0.0 && stiffness <= 0.0))
 		return;
@@ -232,8 +234,14 @@ struct _LrgStrapComponent
 	MakeBodies    bodies;
 	LrgStuff     *stuff;            /* said by lrg_strap_component_set_stuff() */
 	LrgStrap     *strap;
-	LrgStrapPull *pull;
-	guint         joined[2];
+	LrgStrapPull *pull;             /* on what it is fastened to, or goes over first */
+	LrgStrapPull *second;           /* from what it goes over on; NULL: nothing in its way */
+	gchar        *over_guid;
+	LrgEntity3D  *over;             /* weak */
+	guint         over_body;
+	gfloat        edge_radius;
+	MakeSwitch    power;
+	gdouble       loudness;
 	gdouble       heard;            /* s since its sound was handed on */
 	gboolean      drawn;            /* as it is now */
 	gboolean      snapped;
@@ -277,6 +285,8 @@ enum
 	PROP_PANEL_SIZE,
 	PROP_PANEL_THICKNESS,
 	PROP_PANEL_MATERIAL,
+	PROP_OVER_GUID,
+	PROP_EDGE_RADIUS,
 	PROP_TENSION,
 	PROP_WHOLE,
 	N_PROPS
@@ -297,6 +307,17 @@ drop_pull (LrgStrapComponent *self)
 	if (self->pull != NULL && self->bodies.physics != NULL && lrg_physics_constraint_get_in_world (LRG_PHYSICS_CONSTRAINT (self->pull)))
 		lrg_dynamics_world_remove_constraint (self->bodies.physics, LRG_PHYSICS_CONSTRAINT (self->pull));
 	g_clear_object (&self->pull);
+	if (self->second != NULL && self->bodies.physics != NULL && lrg_physics_constraint_get_in_world (LRG_PHYSICS_CONSTRAINT (self->second)))
+		lrg_dynamics_world_remove_constraint (self->bodies.physics, LRG_PHYSICS_CONSTRAINT (self->second));
+	g_clear_object (&self->second);
+}
+
+static void
+forget_over (LrgStrapComponent *self)
+{
+	if (self->over != NULL)
+		g_object_remove_weak_pointer (G_OBJECT (self->over), (gpointer *) &self->over);
+	self->over = NULL;
 }
 
 static void
@@ -401,27 +422,36 @@ make_strap (LrgStrapComponent *self,
 	g_autoptr(LrgStuff) stuff = self->stuff != NULL ? lrg_stuff_copy (self->stuff) : lrg_stuff_find (self->material);
 	gdouble             length = self->length;
 
+	GObject            *thing = G_OBJECT (lrg_component_get_entity (LRG_COMPONENT (self)));
+	const gdouble       stretch = MAX (lrg_substance_part_get_setting (thing, "straps", "stretch"), 1e-6);
+	const gdouble       stiffness = self->make[0] / stretch;
+
 	if (stuff == NULL)
-	{
-		/* polyester yarn of high tenacity */
+		stuff = lrg_stuff_find ("polyester-yarn");
+	if (stuff == NULL)
 		stuff = lrg_stuff_new ();
-		lrg_stuff_set_number (stuff, "density", 1380.0);
-		lrg_stuff_set_number (stuff, "stiffness", 11e9);
-		lrg_stuff_set_number (stuff, "tensile-strength", 1.1e9);
-		lrg_stuff_set_number (stuff, "damping", 0.05);
-	}
 	self->strap = lrg_strap_new (stuff, MAX (distance, 1e-3), self->width, self->thickness);
-	lrg_strap_set_make (self->strap, self->make[0], self->make[1], self->make[2]);
+	lrg_strap_set_make (self->strap, stiffness, self->make[1] * self->power.factor, self->make[2]);
+	lrg_strap_set_pace (self->strap, lrg_substance_part_get_setting (thing, "straps", "damping"), lrg_substance_part_get_setting (thing, "straps", "ageing"),
+	                    lrg_substance_part_get_setting (thing, "straps", "sawing"));
+	self->loudness = lrg_substance_part_get_setting (thing, "straps", "loudness");
 	if (length <= 0.0)
 	{
 		/* as long as it takes to pull with the preload there */
 		const gdouble area = (gdouble) self->width * self->thickness * (self->width == self->thickness ? 0.25 * G_PI : 1.0);
-		const gdouble section = MAX (lrg_stuff_ask_or (stuff, "stiffness", 1e10) * area * self->make[0], 1e-6);
+		const gdouble section = MAX (lrg_stuff_ask_or (stuff, "stiffness", 1e10) * area * stiffness, 1e-6);
 
 		length = distance / (1.0 + self->preload / section);
 	}
 	lrg_strap_set_length (self->strap, length);
 	lrg_strap_set_segments (self->strap, self->segments);
+	if (self->over != NULL)
+	{
+		/* what it goes over saws at it if it is hard */
+		g_autoptr(LrgStuff) under = _lrg_make_stuff_of (self->over);
+
+		lrg_strap_set_edge (self->strap, self->edge_radius, under != NULL ? lrg_stuff_ask_or (under, "hardness", 0.0) : 0.0);
+	}
 	lrg_strap_set_lively (self->strap, self->lively);
 	lrg_strap_set_shaking (self->strap, self->shaking, self->shaking_low, self->shaking_high);
 	lrg_strap_cut (self->strap, self->frayed_at, self->frayed);
@@ -434,14 +464,16 @@ static void
 set_boxes (LrgStrapComponent *self)
 {
 	static const gfloat one[3] = { 1.0f, 1.0f, 1.0f };
-	LrgEntity3D        *sides[2];
+	LrgEntity3D        *sides[3];
 	guint               n = 0;
 	guint               s;
 	guint               i;
 
 	sides[0] = holder_of (self);
 	sides[1] = self->bodies.target;
-	for (s = 0; s < 2 && self->collides; s++)
+	/* what it goes over it lies on already */
+	sides[2] = self->second == NULL ? self->over : NULL;
+	for (s = 0; s < 3 && self->collides; s++)
 	{
 		g_autoptr(GPtrArray) colliders = sides[s] != NULL ? lrg_entity3d_get_components_of_type (sides[s], LRG_TYPE_COLLIDER_COMPONENT3D) : NULL;
 
@@ -491,11 +523,164 @@ find_ends (LrgStrapComponent *self,
 
 	if (holder != NULL && beside == NULL)
 		beside = lrg_entity3d_get_component (holder, LRG_TYPE_COLLIDER_COMPONENT3D);
-	if (beside == NULL || !_lrg_make_find_bodies (&self->bodies, beside, self->guid))
+	if (beside == NULL || (!_lrg_make_find_bodies (&self->bodies, beside, self->guid) &&
+	                       (self->over_guid == NULL || self->bodies.near == LRG_PHYSICS_NO_BODY || self->bodies.near != self->bodies.far)))
 		return FALSE;
 	_lrg_make_body_point (&self->bodies, self->bodies.near, self->from, ends[0]);
 	_lrg_make_body_point (&self->bodies, self->bodies.far, self->to, ends[1]);
 	return TRUE;
+}
+
+/* The body it goes over, if it is to; FALSE while that is missing. */
+static gboolean
+find_over (LrgStrapComponent *self)
+{
+	self->over_body = LRG_PHYSICS_NO_BODY;
+	if (self->over_guid == NULL || *self->over_guid == '\0')
+		return TRUE;
+	if (self->over == NULL)
+	{
+		self->over = lrg_world3d_find_by_guid (self->bodies.world, self->over_guid);
+		if (self->over == NULL)
+			return FALSE;
+		g_object_add_weak_pointer (G_OBJECT (self->over), (gpointer *) &self->over);
+	}
+	self->over_body = _lrg_make_body_of (self->over);
+	return self->over_body != LRG_PHYSICS_NO_BODY;
+}
+
+/* Where it bends on its way from @ends[0] to @ends[1]. */
+static guint
+find_bends (LrgStrapComponent *self,
+            gdouble            ends[2][3],
+            gdouble           *out)
+{
+	LrgPhysicsShape    *shape = self->over_body != LRG_PHYSICS_NO_BODY ? lrg_dynamics_world_get_shape (self->bodies.physics, self->over_body) : NULL;
+	LrgPhysicsSettings  settings;
+	gdouble             corners[3u * 66u];
+	gdouble             over[3];
+	guint               n = 0;
+	guint               i;
+	guint               k;
+
+	if (shape == NULL || !lrg_physics_shape_is_convex (shape))
+		return 0;
+	/* what is farthest out in many directions: all corners of a box, enough of others */
+	for (i = 0; i < 66u; i++)
+	{
+		const gfloat high = i < 64u ? 1.0f - (2.0f * (i / 8u) + 1.0f) / 8.0f : (i == 64u ? 1.0f : -1.0f);
+		const gfloat wide = sqrtf (MAX (1.0f - high * high, 0.0f));
+		const gfloat turn = 2.0f * (gfloat) G_PI * ((i % 8u) + 0.5f) / 8.0f;
+		const gfloat way[3] = { wide * cosf (turn), high, wide * sinf (turn) };
+		gfloat       at[3];
+		guint        j;
+
+		if (!lrg_physics_shape_support (shape, way, at))
+			return 0;
+		_lrg_make_body_point (&self->bodies, self->over_body, at, corners + 3u * n);
+		for (j = 0; j < n; j++)
+			if (fabs (corners[3u * j] - corners[3u * n]) + fabs (corners[3u * j + 1u] - corners[3u * n + 1u]) + fabs (corners[3u * j + 2u] - corners[3u * n + 2u]) < 1e-5)
+				break;
+		n += j == n;
+	}
+	lrg_dynamics_world_get_settings (self->bodies.physics, &settings);
+	for (k = 0; k < 3; k++)
+		over[k] = -settings.gravity[k];
+	if (make_length (over) <= 0.0)
+		over[1] = 1.0;
+	return lrg_strap_find_way (ends[0], ends[1], corners, n, over, out, LRG_STRAP_MOST_BENDS);
+}
+
+static void
+set_pull (LrgStrapComponent  *self,
+          LrgStrapPull      **pull,
+          guint               a,
+          const gfloat       *at_a,
+          guint               b,
+          const gfloat       *at_b,
+          gdouble             beyond)
+{
+	if (*pull != NULL)
+	{
+		guint is[2];
+
+		g_object_get (*pull, "body-a", &is[0], "body-b", &is[1], NULL);
+		if (is[0] != a || is[1] != b || !lrg_physics_constraint_get_in_world (LRG_PHYSICS_CONSTRAINT (*pull)))
+		{
+			if (lrg_physics_constraint_get_in_world (LRG_PHYSICS_CONSTRAINT (*pull)))
+				lrg_dynamics_world_remove_constraint (self->bodies.physics, LRG_PHYSICS_CONSTRAINT (*pull));
+			g_clear_object (pull);
+		}
+	}
+	if (*pull == NULL)
+	{
+		*pull = g_object_new (LRG_TYPE_STRAP_PULL, "body-a", a, "body-b", b, NULL);
+		(*pull)->strap = self->strap;
+		if (!lrg_dynamics_world_add_constraint (self->bodies.physics, LRG_PHYSICS_CONSTRAINT (*pull), NULL, NULL))
+		{
+			g_clear_object (pull);
+			return;
+		}
+	}
+	(*pull)->strap = self->strap;
+	(*pull)->beyond = beyond;
+	memcpy ((*pull)->at[0], at_a, sizeof (*pull)->at[0]);
+	memcpy ((*pull)->at[1], at_b, sizeof (*pull)->at[1]);
+}
+
+/* What it pulls at in the coming step: its two ends, or each of them and what it goes
+ * over, which both ends of it press down. */
+static void
+set_pulls (LrgStrapComponent *self,
+           gdouble            ends[2][3],
+           const gdouble     *bends,
+           guint              n_bends)
+{
+	gdouble all = 0.0;
+	gdouble first = 0.0;
+	gdouble last = 0.0;
+	gfloat  at[2][3];
+	guint   i;
+
+	if (self->snapped)
+	{
+		drop_pull (self);
+		return;
+	}
+	if (n_bends == 0)
+	{
+		if (self->second != NULL)
+			drop_pull (self);
+		if (self->bodies.near != self->bodies.far)
+			set_pull (self, &self->pull, self->bodies.near, self->from, self->bodies.far, self->to, 0.0);
+		return;
+	}
+	if (self->second == NULL)
+		drop_pull (self);
+	for (i = 0; i <= n_bends; i++)
+	{
+		const gdouble *a = i == 0 ? ends[0] : bends + 3u * (i - 1u);
+		const gdouble *b = i == n_bends ? ends[1] : bends + 3u * i;
+		const gdouble  way[3] = { b[0] - a[0], b[1] - a[1], b[2] - a[2] };
+		const gdouble  length = make_length (way);
+
+		all += length;
+		if (i == 0)
+			first = length;
+		if (i == n_bends)
+			last = length;
+	}
+	for (i = 0; i < 2; i++)
+	{
+		const gdouble *p = bends + (i == 0 ? 0u : 3u * (n_bends - 1u));
+		const gfloat   world[3] = { (gfloat) p[0], (gfloat) p[1], (gfloat) p[2] };
+
+		_lrg_make_to_body (&self->bodies, self->over_body, world, at[i]);
+	}
+	if (self->bodies.near != self->over_body)
+		set_pull (self, &self->pull, self->bodies.near, self->from, self->over_body, at[0], all - first);
+	if (self->bodies.far != self->over_body)
+		set_pull (self, &self->second, self->over_body, at[1], self->bodies.far, self->to, all - last);
 }
 
 static void
@@ -505,35 +690,61 @@ client_pre_step (GObject          *client,
 {
 	LrgStrapComponent *self = LRG_STRAP_COMPONENT (client);
 	gdouble            ends[2][3];
+	gdouble            bends[3u * LRG_STRAP_MOST_BENDS];
+	guint              n_bends;
+	guint              i;
 
 	(void) dt;
 	self->bodies.physics = physics;
-	if (!lrg_component_get_enabled (LRG_COMPONENT (self)) || !lrg_entity3d_is_active_in_hierarchy (lrg_component_get_entity (LRG_COMPONENT (self))) ||
-	    !find_ends (self, ends))
+	if (_lrg_make_switch_changed (&self->power, G_OBJECT (lrg_component_get_entity (LRG_COMPONENT (self))), "straps") && self->power.on && self->strap != NULL)
+	{
+		write_past (self);
+		g_clear_object (&self->strap);
+	}
+	if (!self->power.on)
 	{
 		drop_pull (self);
 		return;
 	}
+	if (!lrg_component_get_enabled (LRG_COMPONENT (self)) || !lrg_entity3d_is_active_in_hierarchy (lrg_component_get_entity (LRG_COMPONENT (self))) ||
+	    !find_ends (self, ends) || !find_over (self))
+	{
+		drop_pull (self);
+		return;
+	}
+	n_bends = find_bends (self, ends, bends);
 	if (self->strap == NULL)
 	{
-		const gdouble way[3] = { ends[1][0] - ends[0][0], ends[1][1] - ends[0][1], ends[1][2] - ends[0][2] };
+		const gdouble *a = ends[0];
+		gdouble        all = 0.0;
 
-		make_strap (self, make_length (way));
+		for (i = 0; i <= n_bends; i++)
+		{
+			const gdouble *b = i == n_bends ? ends[1] : bends + 3u * i;
+			const gdouble  way[3] = { b[0] - a[0], b[1] - a[1], b[2] - a[2] };
+
+			all += make_length (way);
+			a = b;
+		}
+		make_strap (self, all);
 	}
-	if (self->pull != NULL && (self->snapped || self->joined[0] != self->bodies.near || self->joined[1] != self->bodies.far ||
-	                           !lrg_physics_constraint_get_in_world (LRG_PHYSICS_CONSTRAINT (self->pull))))
-		drop_pull (self);
-	if (self->pull == NULL && !self->snapped)
-	{
-		self->pull = g_object_new (LRG_TYPE_STRAP_PULL, "body-a", self->bodies.near, "body-b", self->bodies.far, NULL);
-		self->pull->strap = self->strap;
-		memcpy (self->pull->at[0], self->from, sizeof self->from);
-		memcpy (self->pull->at[1], self->to, sizeof self->to);
-		self->joined[0] = self->bodies.near;
-		self->joined[1] = self->bodies.far;
-		if (!lrg_dynamics_world_add_constraint (physics, LRG_PHYSICS_CONSTRAINT (self->pull), NULL, NULL))
-			g_clear_object (&self->pull);
-	}
+	if (self->strap == NULL)
+		return;
+	set_pulls (self, ends, bends, n_bends);
+}
+
+/* The bends into the strap, ends the other way round as in client_post_step(). */
+static void
+bend_strap (LrgStrapComponent *self,
+            const gdouble     *bends,
+            guint              n)
+{
+	gdouble back[3u * LRG_STRAP_MOST_BENDS];
+	guint   i;
+
+	for (i = 0; i < n; i++)
+		memcpy (back + 3u * i, bends + 3u * (n - 1u - i), 3u * sizeof (gdouble));
+	lrg_strap_set_bends (self->strap, back, n);
 }
 
 static void
@@ -546,9 +757,10 @@ client_post_step (GObject          *client,
 	gdouble             ends[2][3];
 	gdouble             gravity[3];
 	gboolean            snapped;
+	gdouble             bends[3u * LRG_STRAP_MOST_BENDS];
 	guint               k;
 
-	if (self->strap == NULL || !find_ends (self, ends))
+	if (!self->power.on || self->strap == NULL || !find_ends (self, ends) || !find_over (self))
 		return;
 	lrg_dynamics_world_get_settings (physics, &settings);
 	for (k = 0; k < 3; k++)
@@ -559,6 +771,7 @@ client_post_step (GObject          *client,
 	/* The strap goes from the far end to the near one, for what is shaken is the
 	 * deck, which is mostly the far one, and what is heard the crate.  Ends are
 	 * the other way round here. */
+	bend_strap (self, bends, self->snapped ? 0 : find_bends (self, ends, bends));
 	lrg_strap_set_ends (self->strap, ends[1], ends[0]);
 	if (self->sounds)
 	{
@@ -581,6 +794,8 @@ client_post_step (GObject          *client,
 
 		/* its start is the far end: listen at the near one */
 		sound = lrg_strap_make_sound (self->strap, 1, lrg_world3d_get_fixed_time (self->bodies.world) + dt - self->heard);
+		if (sound != NULL && self->loudness != 1.0)
+			sound = _lrg_make_louder (sound, self->loudness);
 		_lrg_make_emit (self->bodies.world, sound);
 		self->heard = 0.0;
 	}
@@ -839,6 +1054,7 @@ lrg_strap_component_world_exited (LrgComponent *component,
 	self->bodies.world = NULL;
 	self->bodies.physics = NULL;
 	_lrg_make_forget_target (&self->bodies);
+	forget_over (self);
 }
 
 LrgStrapComponent *
@@ -957,6 +1173,8 @@ lrg_strap_component_get_property (GObject    *object,
 	case PROP_PANEL_SIZE: g_value_set_float (value, self->panel_size); break;
 	case PROP_PANEL_THICKNESS: g_value_set_float (value, self->panel_thickness); break;
 	case PROP_PANEL_MATERIAL: g_value_set_string (value, self->panel); break;
+	case PROP_OVER_GUID: g_value_set_string (value, self->over_guid); break;
+	case PROP_EDGE_RADIUS: g_value_set_float (value, self->edge_radius); break;
 	case PROP_TENSION: g_value_set_float (value, self->strap != NULL ? (gfloat) lrg_strap_get_tension (self->strap) : 0.0f); break;
 	case PROP_WHOLE: g_value_set_float (value, self->strap != NULL ? (gfloat) lrg_strap_get_whole (self->strap) : 1.0f); break;
 	default: G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -1002,6 +1220,8 @@ lrg_strap_component_set_property (GObject      *object,
 	case PROP_PANEL_SIZE: self->panel_size = g_value_get_float (value); break;
 	case PROP_PANEL_THICKNESS: self->panel_thickness = g_value_get_float (value); break;
 	case PROP_PANEL_MATERIAL: g_free (self->panel); self->panel = g_value_dup_string (value); break;
+	case PROP_OVER_GUID: g_free (self->over_guid); self->over_guid = g_value_dup_string (value); forget_over (self); break;
+	case PROP_EDGE_RADIUS: self->edge_radius = g_value_get_float (value); break;
 	default: G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec); return;
 	}
 	if (self->strap == NULL)
@@ -1041,7 +1261,9 @@ lrg_strap_component_finalize (GObject *object)
 
 	drop_pull (self);
 	_lrg_make_forget_target (&self->bodies);
+	forget_over (self);
 	g_clear_object (&self->strap);
+	g_free (self->over_guid);
 	lrg_stuff_free (self->stuff);
 	g_free (self->material);
 	g_free (self->guid);
@@ -1313,6 +1535,27 @@ lrg_strap_component_class_init (LrgStrapComponentClass *klass)
 	properties[PROP_PANEL_MATERIAL] = g_param_spec_string ("panel-material", NULL, "What that wall is made of", NULL, flags);
 
 	/**
+	 * LrgStrapComponent:over-guid:
+	 *
+	 * A third entity, or one of the two, that it goes over on its way: a crate on a deck
+	 * with both ends of the strap at the deck.  Its body may be of any convex shape.  The
+	 * strap goes round it on the upper side and presses it down.  Empty: straight.
+	 *
+	 * Since: 0.36
+	 */
+	properties[PROP_OVER_GUID] = g_param_spec_string ("over-guid", NULL, "What it goes over", NULL, flags);
+
+	/**
+	 * LrgStrapComponent:edge-radius:
+	 *
+	 * Metres: how round the edges are that it goes over.  Sharp ones saw through it, the
+	 * faster the harder they are and the more it slides to and fro.
+	 *
+	 * Since: 0.36
+	 */
+	properties[PROP_EDGE_RADIUS] = g_param_spec_float ("edge-radius", NULL, "Metres", 0.00001f, 100.0f, 0.005f, flags);
+
+	/**
 	 * LrgStrapComponent:tension:
 	 *
 	 * Newtons in it.
@@ -1357,4 +1600,6 @@ lrg_strap_component_init (LrgStrapComponent *self)
 	self->shaking_low = 20.0f;
 	self->shaking_high = 90.0f;
 	self->panel_thickness = 0.018f;
+	self->edge_radius = 0.005f;
+	self->loudness = 1.0;
 }

@@ -56,9 +56,16 @@ test_bars (void)
 	g_assert_cmpstr (hold->shear_way, ==, "bends and draws");
 	g_assert_cmpfloat (hold->shear, >, 700.0);
 	g_assert_cmpfloat (hold->shear, <, 1800.0);
-	/* all fails at once when there is hardly any wood to hold it */
+	/* a nail driven into a board of 4 mm splits it (Eurocode 5, 8.18: 7 d without a
+	 * hole); through a hole it holds until the wood tears */
+	other = hold_of (nail, "pine", 0.004, "pine", 0.1, 0.0, 0.0);
+	g_assert_cmpstr (other->shear_way, ==, "splits along the grain");
+	g_assert_cmpfloat (other->shear, <, 0.2 * hold->shear);
+	g_clear_pointer (&other, lrg_fastening_hold_free);
+	lrg_fastening_set_number (nail, "drilled", 1.0);
 	other = hold_of (nail, "pine", 0.004, "pine", 0.1, 0.0, 0.0);
 	g_assert_cmpstr (other->shear_way, ==, "tears through");
+	lrg_fastening_set_number (nail, "drilled", NAN);
 	g_clear_pointer (&other, lrg_fastening_hold_free);
 	/* a screw is not pulled out so easily, and holds as well sideways */
 	other = hold_of (screw, "pine", 0.03, "pine", 0.1, 0.0, 0.0);
@@ -208,7 +215,7 @@ test_bonds (void)
 	}
 	g_clear_pointer (&hold, lrg_fastening_hold_free);
 	hold = hold_of (seam, "polyester", 0.0005, "polyester", 0.0005, 0.0, 0.1);
-	physics_check ("joints", "a seam of 400 stitches a metre, 0.1 m", "ASTM D6193: 1.5 x stitches x thread", "N", 1.5 * 400.0 * 0.1 * 700e6 * 0.25 * G_PI * 9e-8, hold->shear, 0.01);
+	physics_check ("joints", "a seam of 400 stitches a metre, 0.1 m", "Coats, lockstitch: stitches x thread x 1.5", "N", 1.5 * 400.0 * 0.1 * lrg_stuff_ask (lrg_fastening_get_stuff (seam), "tensile-strength") * 0.25 * G_PI * 9e-8, hold->shear, 0.01);
 	g_assert_cmpstr (hold->shear_way, ==, "thread tears");
 	g_clear_pointer (&hold, lrg_fastening_hold_free);
 	hold = hold_of (knot, "polyester", 1.0, "polyester", 1.0, 0.0, 0.0);

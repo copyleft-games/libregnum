@@ -149,6 +149,84 @@ guint lrg_fastened_load (LrgFastened   *self,
                          gdouble        seconds);
 
 /**
+ * lrg_fastened_set_rot:
+ * @self: an #LrgFastened
+ * @near: share of its strength the near part has lost
+ * @far: the same of the far one
+ *
+ * Says how rotten the two are.
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_fastened_set_rot (LrgFastened *self,
+                           gdouble      near,
+                           gdouble      far);
+
+/**
+ * lrg_fastened_get_limits:
+ * @self: an #LrgFastened
+ * @force: (array fixed-size=3) (nullable): the way it is loaded
+ * @out_pull: (out) (optional): N, pulled off along z
+ * @out_shear: (out) (optional): N, slid along the face
+ * @out_twist: (out) (optional): N m about z
+ * @out_pry: (out) (optional): N m about an edge of the face
+ *
+ * What it holds with, for a moment, when all that is left of it yields together.
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_fastened_get_limits (LrgFastened   *self,
+                              const gdouble *force,
+                              gdouble       *out_pull,
+                              gdouble       *out_shear,
+                              gdouble       *out_twist,
+                              gdouble       *out_pry);
+
+/**
+ * lrg_fastened_slide:
+ * @self: an #LrgFastened
+ * @move: (array fixed-size=3): m the far part has gone
+ * @turn: (array fixed-size=3): radians it has turned about the middle, small
+ * @out_held: (out) (optional): the share of the way on which anything of it held
+ *
+ * Moves it, while it yields: the counterpart of lrg_fastened_load() for whoever knows
+ * the way and not the force.  What has given as far as it can lets go.
+ *
+ * Returns: how many let go
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+guint lrg_fastened_slide (LrgFastened   *self,
+                          const gdouble *move,
+                          const gdouble *turn,
+                          gdouble       *out_held);
+
+/**
+ * lrg_fastened_get_work:
+ * @self: an #LrgFastened
+ *
+ * Returns: J that bending its nails and tearing at the wood have taken so far
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_fastened_get_work (LrgFastened *self);
+
+/**
+ * lrg_fastened_get_play:
+ * @self: an #LrgFastened
+ *
+ * Returns: m the two may go to and fro before it bears
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_fastened_get_play (LrgFastened *self);
+
+/**
  * lrg_fastened_load_bond:
  * @self: an #LrgFastened
  * @solver: a structure that lrg_stress_solver_solve() was called for

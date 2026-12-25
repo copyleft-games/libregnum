@@ -14,13 +14,14 @@
 
 #include "../core/lrg-math3d.h"
 #include "../lrg-log.h"
-#include "../physics/lrg-joint.h"
+#include "../physics/lrg-joint-private.h"
 #include "../save/lrg-save-context.h"
 #include "../save/lrg-saveable.h"
 #include "../world3d/lrg-entity3d.h"
 #include "../world3d/lrg-world3d-physics-private.h"
 #include "lrg-fastening-component.h"
 #include "lrg-make-level-private.h"
+#include "lrg-substance-parts.h"
 
 struct _LrgFasteningComponent
 {
@@ -42,6 +43,9 @@ struct _LrgFasteningComponent
 	gfloat       diameter;
 	gfloat       length;
 	gfloat       quality;
+	gfloat       hole;
+	gfloat       edge;
+	gfloat       end;
 	gfloat       grain_near;
 	gfloat       grain_far;
 	gboolean     into_end;
@@ -55,6 +59,10 @@ struct _LrgFasteningComponent
 	LrgJoint    *joint;
 	guint        joined[2];         /* the bodies @joint is between */
 	gfloat       slid[3];           /* m the far part has gone, in the space of the joint */
+	gdouble      crept;             /* m of slip of @fastened that are in @slid */
+	gdouble      way[3];            /* N it was loaded with last, in the space of @fastened */
+	gfloat       play;              /* m the joint has been given */
+	MakeSwitch   power;
 	gdouble      quiet;             /* s since it was asked for its sound or state */
 	gboolean     failed;            /* it cannot be made: said once */
 	gboolean     off;
@@ -90,6 +98,9 @@ enum
 	PROP_DIAMETER,
 	PROP_LENGTH,
 	PROP_QUALITY,
+	PROP_HOLE,
+	PROP_EDGE_DISTANCE,
+	PROP_END_DISTANCE,
 	PROP_GRAIN_NEAR,
 	PROP_GRAIN_FAR,
 	PROP_INTO_END,
@@ -132,6 +143,7 @@ read_past (LrgFasteningComponent *self)
 	{
 		for (k = 0; k < 3; k++)
 			self->slid[k] = CLAMP (lrg_state_buffer_read_float (buffer), -10.0f, 10.0f);
+		self->crept = lrg_fastened_get_slip (self->fastened);
 		self->off = lrg_fastened_get_left (self->fastened) == 0;
 		drop_joint (self);
 	}
@@ -159,22 +171,34 @@ write_past (LrgFasteningComponent *self)
 
 static LrgStuff *
 stuff_of (const LrgStuff *said,
-          const gchar    *name)
+          const gchar    *name,
+          LrgEntity3D    *entity)
 {
 	LrgStuff *stuff = said != NULL ? lrg_stuff_copy (said) : lrg_stuff_find (name);
 
+	/* what it weighs by; something has to be there for a nail to hold in */
 	if (stuff == NULL)
-	{
-		/* softwood: something has to be there for a nail to hold in */
-		stuff = lrg_stuff_new ();
-		lrg_stuff_set_number (stuff, "density", 420.0);
-		lrg_stuff_set_number (stuff, "stiffness", 11e9);
-		lrg_stuff_set_number (stuff, "tensile-strength", 50e6);
-		lrg_stuff_set_number (stuff, "compressive-strength", 35e6);
-		lrg_stuff_set_number (stuff, "shear-strength", 6e6);
-		lrg_stuff_set_number (stuff, "grain-ratio", 0.05);
-	}
-	return stuff;
+		stuff = _lrg_make_stuff_of (entity);
+	if (stuff == NULL)
+		stuff = lrg_stuff_find ("pine");
+	return stuff != NULL ? stuff : lrg_stuff_new ();
+}
+
+/* The settings of the part "joints", into the fastening; what its file says wins. */
+static void
+apply_settings (LrgFasteningComponent *self,
+                LrgFastening          *fastening)
+{
+	static const gchar *const constants[] = { "shrinks", "bearing", "bending", "splitting" };
+	GObject                  *thing = G_OBJECT (lrg_component_get_entity (LRG_COMPONENT (self)));
+	guint                     i;
+
+	for (i = 0; i < G_N_ELEMENTS (constants); i++)
+		if (isnan (lrg_fastening_get_number (fastening, constants[i], NAN)))
+			lrg_fastening_set_number (fastening, constants[i], lrg_substance_part_get_setting (thing, "joints", constants[i]));
+	lrg_fastening_set_number (fastening, "quality", self->power.factor * (self->quality != 1.0f ? self->quality : lrg_fastening_get_number (fastening, "quality", 1.0)));
+	lrg_fastening_set_number (fastening, "gives", lrg_substance_part_get_setting (thing, "joints", "gives"));
+	lrg_fastening_set_number (fastening, "works-loose", lrg_substance_part_get_setting (thing, "joints", "loosens"));
 }
 
 static gboolean
@@ -200,10 +224,15 @@ make_fastened (LrgFasteningComponent *self)
 		lrg_fastening_set_number (fastening, "diameter", self->diameter);
 	if (self->length > 0.0f)
 		lrg_fastening_set_number (fastening, "length", self->length);
-	if (self->quality != 1.0f)
-		lrg_fastening_set_number (fastening, "quality", self->quality);
-	near = stuff_of (self->near, self->near_name);
-	far = stuff_of (self->far, self->far_name);
+	if (self->hole > 0.0f)
+		lrg_fastening_set_number (fastening, "hole", self->hole);
+	if (self->edge > 0.0f)
+		lrg_fastening_set_number (fastening, "edge-distance", self->edge);
+	if (self->end > 0.0f)
+		lrg_fastening_set_number (fastening, "end-distance", self->end);
+	apply_settings (self, fastening);
+	near = stuff_of (self->near, self->near_name, lrg_component_get_entity (LRG_COMPONENT (self)));
+	far = stuff_of (self->far, self->far_name, self->bodies.target);
 	self->fastened = lrg_fastened_new (fastening, near, self->near_thickness, far, self->far_thickness);
 	lrg_fastened_set_layout (self->fastened, self->columns, self->rows, self->width, self->height);
 	lrg_fastened_set_grain (self->fastened, self->grain_near * G_PI / 180.0, self->grain_far * G_PI / 180.0, self->into_end ? 0.0 : 0.5 * G_PI);
@@ -247,32 +276,91 @@ make_joint (LrgFasteningComponent  *self,
 	}
 	self->joined[0] = self->bodies.near;
 	self->joined[1] = self->bodies.far;
+	self->play = 0.0f;
 	return TRUE;
 }
 
-/* The same joint with the far part @by further on; bodies follow it. */
+/* The same joint with the far part @by further on, and @turned; bodies follow it. */
 static void
 shift_joint (LrgFasteningComponent *self,
-             const gfloat          *by)
+             const gfloat          *by,
+             const gfloat          *turned)
 {
-	gfloat              at[2][3];
-	gfloat              turn[2][4];
-	gfloat              moved[3];
-	g_autoptr(LrgJoint) next = NULL;
-	guint               k;
+	gfloat at[3];
+	gfloat turn[4];
+	gfloat next[4];
+	gfloat moved[3];
+	guint  k;
+
+	lrg_joint_get_frame_a (self->joint, at, turn);
+	lrg_math3d_quat_rotate_vector (turn, by, moved);
+	for (k = 0; k < 3; k++)
+	{
+		at[k] += moved[k];
+		self->slid[k] += by[k];
+	}
+	if (turned != NULL)
+		lrg_math3d_quat_multiply (turn, turned, next);
+	else
+		memcpy (next, turn, sizeof next);
+	_lrg_joint_set_frame_a (self->joint, at, next);
+}
+
+/* Where the far frame is in the near one. */
+static void
+find_offset (LrgFasteningComponent *self,
+             gfloat                *out_moved,
+             gfloat                *out_turned,
+             gfloat                *out_anchor)
+{
+	gfloat at[2][3];
+	gfloat turn[2][4];
+	gfloat body[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+	gfloat world[2][4];
+	gdouble place[2][3];
+	gfloat d[3];
+	guint  k;
 
 	lrg_joint_get_frame_a (self->joint, at[0], turn[0]);
 	lrg_joint_get_frame_b (self->joint, at[1], turn[1]);
-	lrg_math3d_quat_rotate_vector (turn[0], by, moved);
+	for (k = 0; k < 2; k++)
+	{
+		const gfloat still[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+
+		memcpy (body, still, sizeof body);
+		if (self->joined[k] != LRG_DYNAMICS_WORLD_BODY)
+			lrg_dynamics_world_get_orientation (self->bodies.physics, self->joined[k], body, NULL);
+		lrg_math3d_quat_multiply (body, turn[k], world[k]);
+		_lrg_make_body_point (&self->bodies, self->joined[k], at[k], place[k]);
+	}
 	for (k = 0; k < 3; k++)
 	{
-		at[0][k] += moved[k];
-		self->slid[k] += by[k];
+		d[k] = (gfloat) (place[1][k] - place[0][k]);
+		out_anchor[k] = (gfloat) place[1][k];
+		world[0][k] = -world[0][k];
 	}
-	next = lrg_joint_new (LRG_JOINT_FIXED, self->joined[0], self->joined[1], at[0], turn[0], at[1], turn[1]);
-	drop_joint (self);
-	if (lrg_dynamics_world_add_constraint (self->bodies.physics, LRG_PHYSICS_CONSTRAINT (next), NULL, NULL))
-		self->joint = g_steal_pointer (&next);
+	lrg_math3d_quat_rotate_vector (world[0], d, out_moved);
+	lrg_math3d_quat_multiply (world[0], world[1], out_turned);
+	if (out_turned[3] < 0.0f)
+		for (k = 0; k < 4; k++)
+			out_turned[k] = -out_turned[k];
+}
+
+/* How much the joint may hold with in the coming step. */
+static void
+set_limits (LrgFasteningComponent *self)
+{
+	const gfloat play = 0.5f * (gfloat) lrg_fastened_get_play (self->fastened);
+	gdouble      most[4];
+
+	lrg_fastened_get_limits (self->fastened, self->way, &most[0], &most[1], &most[2], &most[3]);
+	_lrg_joint_set_most (self->joint, (gfloat) MIN (most[0], 1e30), (gfloat) MIN (most[1], 1e30), (gfloat) MIN (most[2], 1e30), (gfloat) MIN (most[3], 1e30));
+	if (play != self->play)
+	{
+		lrg_joint_set_limits (self->joint, LRG_JOINT_AXIS_TRANSLATION_Y, -play, play);
+		lrg_joint_set_limits (self->joint, LRG_JOINT_AXIS_TRANSLATION_Z, -play, play);
+		self->play = play;
+	}
 }
 
 static void
@@ -299,6 +387,18 @@ client_pre_step (GObject          *client,
 	self->bodies.physics = physics;
 	if (self->off || self->failed)
 		return;
+	if (_lrg_make_switch_changed (&self->power, G_OBJECT (lrg_component_get_entity (LRG_COMPONENT (self))), "joints") && self->fastened != NULL && self->power.on)
+	{
+		/* its constants may be others now: a joint like it, that has been through the
+		 * same */
+		write_past (self);
+		g_clear_object (&self->fastened);
+	}
+	if (!self->power.on)
+	{
+		drop_joint (self);
+		return;
+	}
 	if (!lrg_component_get_enabled (LRG_COMPONENT (self)) || !lrg_entity3d_is_active_in_hierarchy (lrg_component_get_entity (LRG_COMPONENT (self))) ||
 	    !_lrg_make_find_bodies (&self->bodies, LRG_COMPONENT (self), self->guid))
 	{
@@ -324,6 +424,8 @@ client_pre_step (GObject          *client,
 		lrg_warning (LRG_LOG_DOMAIN_WORLD3D, "a joint cannot be made: %s", error->message);
 		self->failed = TRUE;
 	}
+	if (self->joint != NULL)
+		set_limits (self);
 }
 
 static void
@@ -333,6 +435,8 @@ sound_of (LrgFasteningComponent *self)
 	g_autoptr(LrgStuff) near = NULL;
 	gfloat             place[3];
 	gfloat             anchor[3];
+	LrgAirPulse       *sound;
+	gdouble            loudness;
 	guint              k;
 
 	if (!self->sounds)
@@ -340,10 +444,14 @@ sound_of (LrgFasteningComponent *self)
 	lrg_entity3d_transform_point (lrg_component_get_entity (LRG_COMPONENT (self)), self->anchor, anchor);
 	for (k = 0; k < 3; k++)
 		place[k] = anchor[k];
-	near = stuff_of (self->near, self->near_name);
+	near = stuff_of (self->near, self->near_name, lrg_component_get_entity (LRG_COMPONENT (self)));
 	/* what it is fastened to is a good deal larger than the joint */
 	lrg_sounding_plate_init (&plate, near, CLAMP (4.0 * self->width, 0.3, 4.0), CLAMP (3.0 * self->height, 0.2, 3.0), MAX (self->near_thickness, 0.001f));
-	_lrg_make_emit (self->bodies.world, lrg_fastened_make_sound (self->fastened, &plate, place, lrg_world3d_get_fixed_time (self->bodies.world)));
+	sound = lrg_fastened_make_sound (self->fastened, &plate, place, lrg_world3d_get_fixed_time (self->bodies.world));
+	loudness = lrg_substance_part_get_setting (G_OBJECT (lrg_component_get_entity (LRG_COMPONENT (self))), "joints", "loudness");
+	if (sound != NULL && loudness != 1.0)
+		sound = _lrg_make_louder (sound, loudness);
+	_lrg_make_emit (self->bodies.world, sound);
 }
 
 static void
@@ -384,24 +492,71 @@ client_post_step (GObject          *client,
 		force[(k + 2u) % 3u] = -turned[0][k];
 		torque[(k + 2u) % 3u] = -turned[1][k];
 	}
+	memcpy (self->way, force, sizeof self->way);
 	self->quiet += dt;
 	if (self->quiet >= 1.0)
 	{
-		gdouble a[3];
-		gdouble b[3];
+		gdouble a[4];
+		gdouble b[4];
 		gdouble temperature;
 
 		/* its nails rust like the side that rusts more */
-		_lrg_make_read_condition (lrg_component_get_entity (LRG_COMPONENT (self)), &a[0], &a[1], &a[2]);
-		_lrg_make_read_condition (self->bodies.target, &b[0], &b[1], &b[2]);
+		_lrg_make_read_condition (lrg_component_get_entity (LRG_COMPONENT (self)), &a[0], &a[1], &a[2], &a[3]);
+		_lrg_make_read_condition (self->bodies.target, &b[0], &b[1], &b[2], &b[3]);
 		temperature = isfinite (a[0]) && isfinite (b[0]) ? 0.5 * (a[0] + b[0]) : isfinite (a[0]) ? a[0] : b[0];
 		lrg_fastened_set_state (self->fastened, temperature, fmax (a[1], b[1]), a[2], b[2], fmax (a[2], b[2]));
+		lrg_fastened_set_rot (self->fastened, a[3], b[3]);
 		self->quiet = 0.0;
 		if (lrg_fastened_get_slip (self->fastened) > 0.0)
 			sound_of (self);
 	}
-	slip = lrg_fastened_get_slip (self->fastened);
-	gone = lrg_fastened_load (self->fastened, force, torque, dt * self->time_scale);
+	if (_lrg_joint_take_yielded (self->joint))
+	{
+		/* it could not hold them, and has given: that takes energy out of a blow */
+		gfloat  moved[3];
+		gfloat  turned[4];
+		gfloat  anchor[3];
+		gdouble by[3];
+		gdouble around[3];
+		gdouble held;
+
+		find_offset (self, moved, turned, anchor);
+		/* in a hole that is too large it goes to and fro for nothing */
+		for (k = 1; k < 3; k++)
+			moved[k] = moved[k] > self->play ? moved[k] - self->play : moved[k] < -self->play ? moved[k] + self->play : 0.0f;
+		for (k = 0; k < 3; k++)
+		{
+			by[(k + 2u) % 3u] = moved[k];
+			around[(k + 2u) % 3u] = 2.0 * turned[k];
+		}
+		gone = lrg_fastened_slide (self->fastened, by, around, &held);
+		if (lrg_fastened_get_left (self->fastened) == 0 && held < 1.0)
+		{
+			/* It was torn off before the step was over; what it held with after that is
+			 * given back. */
+			gfloat back[2][3];
+			gfloat spin[2][3];
+
+			for (k = 0; k < 3; k++)
+			{
+				back[0][k] = raw[0][k] * dt * (gfloat) (1.0 - held);
+				back[1][k] = -back[0][k];
+				spin[0][k] = raw[1][k] * dt * (gfloat) (1.0 - held);
+				spin[1][k] = -spin[0][k];
+			}
+			for (k = 0; k < 2; k++)
+				if (self->joined[k] != LRG_DYNAMICS_WORLD_BODY)
+				{
+					lrg_dynamics_world_apply_impulse (physics, self->joined[k], back[k], anchor, NULL);
+					lrg_dynamics_world_apply_angular_impulse (physics, self->joined[k], spin[k], NULL);
+				}
+		}
+		else
+			shift_joint (self, moved, turned);
+		self->crept = lrg_fastened_get_slip (self->fastened);
+	}
+	else
+		gone = lrg_fastened_load (self->fastened, force, torque, dt * self->time_scale * lrg_substance_part_get_setting (G_OBJECT (lrg_component_get_entity (LRG_COMPONENT (self))), "joints", "ageing"));
 	if (gone > 0)
 	{
 		g_autoptr(LrgFastened) held = g_object_ref (self->fastened);
@@ -419,10 +574,9 @@ client_post_step (GObject          *client,
 			return;
 		}
 	}
-	/* what has given for good moves the two apart, a fifth of a millimetre at a
-	 * time */
+	/* what has crept moves the two apart, a fifth of a millimetre at a time */
 	size = make_length (force);
-	slip = lrg_fastened_get_slip (self->fastened) - sqrt (self->slid[0] * self->slid[0] + self->slid[1] * self->slid[1] + self->slid[2] * self->slid[2]);
+	slip = lrg_fastened_get_slip (self->fastened) - self->crept;
 	if (slip > 2e-4 && size > 0.0 && self->joint != NULL)
 	{
 		gfloat by[3];
@@ -430,7 +584,8 @@ client_post_step (GObject          *client,
 		for (k = 0; k < 3; k++)
 			by[k] = (gfloat) (slip * force[(k + 2u) % 3u] / size);
 		by[0] = MAX (by[0], 0.0f);      /* not into each other */
-		shift_joint (self, by);
+		shift_joint (self, by, NULL);
+		self->crept += slip;
 	}
 }
 
@@ -498,6 +653,7 @@ lrg_fastening_component_repair (LrgFasteningComponent *self)
 	g_clear_object (&self->fastened);
 	g_clear_pointer (&self->past, g_free);
 	memset (self->slid, 0, sizeof self->slid);
+	self->crept = 0.0;
 	self->off = self->failed = FALSE;
 }
 
@@ -575,6 +731,9 @@ lrg_fastening_component_get_property (GObject    *object,
 	case PROP_DIAMETER: g_value_set_float (value, self->diameter); break;
 	case PROP_LENGTH: g_value_set_float (value, self->length); break;
 	case PROP_QUALITY: g_value_set_float (value, self->quality); break;
+	case PROP_HOLE: g_value_set_float (value, self->hole); break;
+	case PROP_EDGE_DISTANCE: g_value_set_float (value, self->edge); break;
+	case PROP_END_DISTANCE: g_value_set_float (value, self->end); break;
 	case PROP_GRAIN_NEAR: g_value_set_float (value, self->grain_near); break;
 	case PROP_GRAIN_FAR: g_value_set_float (value, self->grain_far); break;
 	case PROP_INTO_END: g_value_set_boolean (value, self->into_end); break;
@@ -618,6 +777,9 @@ lrg_fastening_component_set_property (GObject      *object,
 	case PROP_DIAMETER: self->diameter = g_value_get_float (value); break;
 	case PROP_LENGTH: self->length = g_value_get_float (value); break;
 	case PROP_QUALITY: self->quality = g_value_get_float (value); break;
+	case PROP_HOLE: self->hole = g_value_get_float (value); break;
+	case PROP_EDGE_DISTANCE: self->edge = g_value_get_float (value); break;
+	case PROP_END_DISTANCE: self->end = g_value_get_float (value); break;
 	case PROP_GRAIN_NEAR: self->grain_near = g_value_get_float (value); break;
 	case PROP_GRAIN_FAR: self->grain_far = g_value_get_float (value); break;
 	case PROP_INTO_END: self->into_end = g_value_get_boolean (value); break;
@@ -688,7 +850,8 @@ lrg_fastening_component_class_init (LrgFasteningComponentClass *klass)
 	/**
 	 * LrgFasteningComponent:near-material:
 	 *
-	 * The name of what its own entity is made of (lrg_stuff_set_finder()).
+	 * The name of what its own entity is made of, a material or a list of layers
+	 * (lrg_stuff_find()).  Empty: what its #LrgWeightComponent says.
 	 *
 	 * Since: 0.36
 	 */
@@ -697,7 +860,7 @@ lrg_fastening_component_class_init (LrgFasteningComponentClass *klass)
 	/**
 	 * LrgFasteningComponent:far-material:
 	 *
-	 * The name of what the target is made of.
+	 * The name of what the target is made of; empty as #LrgFasteningComponent:near-material.
 	 *
 	 * Since: 0.36
 	 */
@@ -846,6 +1009,35 @@ lrg_fastening_component_class_init (LrgFasteningComponentClass *klass)
 	 * Since: 0.36
 	 */
 	properties[PROP_QUALITY] = g_param_spec_float ("quality", NULL, "Workmanship", 0.0f, 10.0f, 1.0f, flags);
+
+	/**
+	 * LrgFasteningComponent:hole:
+	 *
+	 * Metres across of the hole a bolt sits in, 0 for one that fits.  In a larger one the two
+	 * parts go to and fro before it bears.
+	 *
+	 * Since: 0.36
+	 */
+	properties[PROP_HOLE] = g_param_spec_float ("hole", NULL, "Metres, 0: it fits", 0.0f, 100.0f, 0.0f, flags);
+
+	/**
+	 * LrgFasteningComponent:edge-distance:
+	 *
+	 * Metres from the outermost nails to the nearest edge of the wood they pull towards, 0 for
+	 * far enough.  Nails too near split it.
+	 *
+	 * Since: 0.36
+	 */
+	properties[PROP_EDGE_DISTANCE] = g_param_spec_float ("edge-distance", NULL, "Metres, 0: far", 0.0f, 100.0f, 0.0f, flags);
+
+	/**
+	 * LrgFasteningComponent:end-distance:
+	 *
+	 * Metres from the outermost nails to the end of the board, 0 for far enough.
+	 *
+	 * Since: 0.36
+	 */
+	properties[PROP_END_DISTANCE] = g_param_spec_float ("end-distance", NULL, "Metres, 0: far", 0.0f, 100.0f, 0.0f, flags);
 
 	/**
 	 * LrgFasteningComponent:grain-near:

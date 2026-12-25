@@ -17,6 +17,7 @@
 
 #include <glib-object.h>
 #include "../lrg-version.h"
+#include "lrg-condition.h"
 #include "lrg-substance-ask.h"
 
 G_BEGIN_DECLS
@@ -55,6 +56,7 @@ typedef LrgStuff * (*LrgStuffFindFunc) (const gchar *name,
  * @out_temperature: (out): kelvin
  * @out_wetness: (out): kg of water by kg of dry material
  * @out_loss: (out): m that are gone from its surface
+ * @out_rot: (out): share of its strength that rot has taken
  * @user_data: data
  *
  * Tells what a thing in a level has been through; what is not known stays NaN.
@@ -67,6 +69,7 @@ typedef gboolean (*LrgStuffConditionFunc) (GObject  *entity,
                                            gdouble  *out_temperature,
                                            gdouble  *out_wetness,
                                            gdouble  *out_loss,
+                                           gdouble  *out_rot,
                                            gpointer  user_data);
 
 /**
@@ -200,6 +203,47 @@ void lrg_stuff_get_state (const LrgStuff *self,
                           gdouble        *out_loss);
 
 /**
+ * lrg_stuff_set_rot:
+ * @self: an #LrgStuff
+ * @rot: share of its strength that is gone, 0 to 1
+ *
+ * Says how rotten it is.  Its density and size are as they were; what it holds is not.
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_stuff_set_rot (LrgStuff *self,
+                        gdouble   rot);
+
+/**
+ * lrg_stuff_get_rot:
+ * @self: an #LrgStuff
+ *
+ * Returns: the share of its strength that is gone
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_stuff_get_rot (const LrgStuff *self);
+
+/**
+ * lrg_stuff_set_condition:
+ * @self: an #LrgStuff
+ * @kinds: what @condition was made with
+ * @condition: what the thing has been through
+ * @thickness: m of the thing the water is in; 0 leaves its wetness as it is
+ *
+ * Takes warmth, water, lost thickness and rot from there.
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_stuff_set_condition (LrgStuff           *self,
+                              LrgConditionKinds  *kinds,
+                              const LrgCondition *condition,
+                              gdouble             thickness);
+
+/**
  * lrg_stuff_set_rate:
  * @self: an #LrgStuff
  * @rate: how fast it is strained, 1/s; 0 at first
@@ -219,8 +263,9 @@ void lrg_stuff_set_rate (LrgStuff *self,
  * @user_data: given to @find
  * @destroy: (nullable): frees @user_data
  *
- * Says where names in files and levels are looked up.  One for the program;
- * main thread only.
+ * Another place where the names in files and levels are looked up, before the default
+ * #LrgSubstanceLibrary.  It is the finder of lrg_layers_set_finder(): there is one
+ * for the program.  Main thread only.
  *
  * Since: 0.36
  */
@@ -236,7 +281,8 @@ void lrg_stuff_set_finder (LrgStuffFindFunc find,
  * @user_data: given to @read
  * @destroy: (nullable): frees @user_data
  *
- * Says who knows how warm, wet and rusty the things of a level are.  Joints and
+ * Says who knows how warm, wet and rusty the things of a level are; without one, or
+ * when it says %FALSE, it is what the #LrgWeightComponent of the entity says.  Joints and
  * straps ask about once a second.  Main thread only.
  *
  * Since: 0.36
@@ -250,7 +296,9 @@ void lrg_stuff_set_condition_reader (LrgStuffConditionFunc read,
  * lrg_stuff_find:
  * @name: (nullable): a name
  *
- * Asks the finder of lrg_stuff_set_finder().
+ * Asks the finder of lrg_stuff_set_finder(), then the library.  A list of layers as
+ * lrg_layers_new_from_text() reads it, "oak 3 mm, cardboard 30 mm, oak 3 mm", is
+ * something made of them (#LrgLaminate).
  *
  * Returns: (transfer full) (nullable): the material, %NULL without one
  *

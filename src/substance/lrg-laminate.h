@@ -16,6 +16,7 @@
 
 #include <glib-object.h>
 #include "../lrg-version.h"
+#include "lrg-layers.h"
 #include "lrg-section.h"
 #include "lrg-stuff.h"
 
@@ -132,6 +133,38 @@ LrgLaminate * lrg_laminate_new_from_file (const gchar       *path,
  */
 LRG_AVAILABLE_IN_ALL
 gchar * lrg_laminate_to_data (LrgLaminate *self);
+
+/**
+ * lrg_laminate_new_from_layers:
+ * @layers: a list as weight has it, from the outside in
+ * @whole: m of the thing across, for the layer that fills the rest; 0 when it is not
+ *   known
+ *
+ * One list for all: what gives a door its weight gives it its strength.  A list whose
+ * last layer fills the rest is solid, and its others come again on the far side: "oak
+ * 3 mm, cardboard" is oak, cardboard, oak.
+ *
+ * Returns: (transfer full): the laminate
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+LrgLaminate * lrg_laminate_new_from_layers (LrgLayers *layers,
+                                            gdouble    whole);
+
+/**
+ * lrg_laminate_get_layers:
+ * @self: an #LrgLaminate
+ *
+ * The other way: the list for an #LrgWeight.  Bars and fibres are left out of it; as
+ * one material with its density (lrg_laminate_get_stuff()) it has them.
+ *
+ * Returns: (transfer full): its layers, all with a thickness
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+LrgLayers * lrg_laminate_get_layers (LrgLaminate *self);
 
 /**
  * lrg_laminate_add_layer:

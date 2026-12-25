@@ -14,9 +14,8 @@
 G_BEGIN_DECLS
 
 /* lrg-fastening-laws.c */
-G_GNUC_INTERNAL void _lrg_fastening_register_built_in (void);
-/* what nail, thread or glue of a law are made of when nobody says it */
-G_GNUC_INTERNAL void _lrg_fastening_set_usual         (const gchar *law,
-                                                       LrgStuff    *stuff);
+G_GNUC_INTERNAL void       _lrg_fastening_register_built_in (void);
+/* what nail, thread or glue of a law are made of when nobody says it, from the library */
+G_GNUC_INTERNAL LrgStuff * _lrg_fastening_find_usual        (const gchar *law);
 
 G_END_DECLS

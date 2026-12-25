@@ -19,8 +19,8 @@
 #include "../world3d/lrg-world3d-physics-private.h"
 #include "lrg-make-level-private.h"
 
-static guint
-body_of (LrgEntity3D *entity)
+guint
+_lrg_make_body_of (LrgEntity3D *entity)
 {
 	LrgComponent         *rigid = lrg_entity3d_get_component (entity, LRG_TYPE_RIGID_BODY_COMPONENT);
 	g_autoptr(GPtrArray)  colliders = NULL;
@@ -54,11 +54,11 @@ _lrg_make_find_bodies (MakeBodies   *self,
 				return FALSE;
 			g_object_add_weak_pointer (G_OBJECT (self->target), (gpointer *) &self->target);
 		}
-		self->far = body_of (self->target);
+		self->far = _lrg_make_body_of (self->target);
 		if (self->far == LRG_PHYSICS_NO_BODY)
 			return FALSE;
 	}
-	self->near = body_of (entity);
+	self->near = _lrg_make_body_of (entity);
 	return self->near != LRG_PHYSICS_NO_BODY && self->near != self->far;
 }
 
@@ -113,6 +113,27 @@ _lrg_make_to_body (MakeBodies   *self,
 		turn[k] = -turn[k];
 	}
 	lrg_math3d_quat_rotate_vector (turn, d, out);
+}
+
+LrgAirPulse *
+_lrg_make_louder (LrgAirPulse *sound,
+                  gdouble      by)
+{
+	const gfloat      *samples;
+	g_autofree gfloat *louder = NULL;
+	gfloat             at[3];
+	LrgAirPulse       *made;
+	guint              n;
+	guint              i;
+
+	samples = lrg_air_pulse_get_samples (sound, &n);
+	louder = g_new (gfloat, MAX (n, 1u));
+	for (i = 0; i < n; i++)
+		louder[i] = (gfloat) (by * samples[i]);
+	lrg_air_pulse_get_position (sound, at);
+	made = lrg_air_pulse_new (lrg_air_pulse_get_kind (sound), louder, n, at, lrg_air_pulse_get_time (sound));
+	lrg_air_pulse_unref (sound);
+	return made;
 }
 
 void

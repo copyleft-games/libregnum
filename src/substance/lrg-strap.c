@@ -22,6 +22,7 @@
 #define SHAKES     7u
 #define BOXES      8u
 #define TEST_TIME  300.0
+#define BENDS      LRG_STRAP_MOST_BENDS
 
 typedef struct
 {
@@ -62,6 +63,9 @@ struct _LrgStrap
 	gdouble    shake_high;
 	Box        boxes[BOXES];
 	guint      n;                   /* segments */
+	gdouble    pace[3];             /* damping, ageing, sawing: times those of nature */
+	gdouble    edge_radius;
+	gdouble    edge_hardness;       /* Pa; 0: soft, it saws nothing */
 	gboolean   lively;
 
 	/* worked out from the above */
@@ -81,6 +85,12 @@ struct _LrgStrap
 	gboolean   laid;
 	gdouble    ends[2][3];
 	gdouble    goes[2][3];
+	guint      n_bends;
+	gdouble    bends[BENDS][3];
+	guint      pins[BENDS];         /* the point that lies on each */
+	gdouble    sawn[BENDS];         /* share of its thickness */
+	guint      cut_there;           /* strands the deepest of those has cut */
+	gdouble    shares[MOST];        /* of its length, each segment */
 	gdouble    x[MOST + 1u][3];
 	gdouble    v[MOST + 1u][3];
 	gdouble    clock;
@@ -120,7 +130,7 @@ work_out (LrgStrap *self)
 	self->section = make_within (lrg_stuff_ask_or (self->stuff, "stiffness", 1e10), 1e3, 1e13) * area * self->make[0];
 	self->strength = make_within (lrg_stuff_ask_or (self->stuff, "tensile-strength", 1e8), 1.0, 1e13) * area * self->make[1];
 	self->mass = MAX (make_within (lrg_stuff_ask_or (self->stuff, "density", 1200.0), 1.0, 3e4) * area * self->make[2], 1e-7);
-	self->loss = make_within (lrg_stuff_ask_or (self->stuff, "damping", 0.02), 1e-4, 1.0);
+	self->loss = make_within (self->pace[0] * lrg_stuff_ask_or (self->stuff, "damping", 0.02), 1e-4, 1.0);
 	/* metals bear what they do for as long as one likes; threads that strain by
 	 * more than a fiftieth when they tear creep, and lose about a twentieth for
 	 * each ten times longer (a guess from fatigue of polyester and nylon ropes) */
@@ -154,6 +164,8 @@ static void
 lrg_strap_init (LrgStrap *self)
 {
 	self->make[0] = self->make[1] = self->make[2] = 1.0;
+	self->pace[0] = self->pace[1] = self->pace[2] = 1.0;
+	self->edge_radius = 0.005;
 	self->gravity[1] = -MAKE_GRAVITY;
 	self->air = 1.204;
 	self->n = 16;
@@ -189,6 +201,29 @@ lrg_strap_set_make (LrgStrap *self,
 	self->make[1] = make_within (strength, 1e-6, 10.0);
 	self->make[2] = make_within (mass, 1e-6, 10.0);
 	work_out (self);
+}
+
+void
+lrg_strap_set_pace (LrgStrap *self,
+                    gdouble   damping,
+                    gdouble   ageing,
+                    gdouble   sawing)
+{
+	g_return_if_fail (LRG_IS_STRAP (self));
+	self->pace[0] = make_within (damping, 0.0, 1e3);
+	self->pace[1] = make_within (ageing, 0.0, 1e12);
+	self->pace[2] = make_within (sawing, 0.0, 1e12);
+	work_out (self);
+}
+
+void
+lrg_strap_set_edge (LrgStrap *self,
+                    gdouble   radius,
+                    gdouble   hardness)
+{
+	g_return_if_fail (LRG_IS_STRAP (self));
+	self->edge_radius = make_within (radius, 1e-5, 100.0);
+	self->edge_hardness = make_within (hardness, 0.0, 1e13);
 }
 
 void
@@ -456,6 +491,116 @@ lrg_strap_get_pull (LrgStrap *self,
 	return MIN (high, 1e18);
 }
 
+static gdouble way_along (const LrgStrap *self);
+
+/* Along a line with bends: straight from one to the next, a point on each. */
+static void
+lay_over (LrgStrap *self)
+{
+	gdouble spans[BENDS + 1u];
+	guint   cells[BENDS + 1u];
+	gdouble all = 0.0;
+	guint   given = 0;
+	guint   at = 0;
+	guint   i;
+	guint   j;
+	guint   k;
+
+	for (i = 0; i <= self->n_bends; i++)
+	{
+		const gdouble *a = i == 0 ? self->ends[0] : self->bends[i - 1u];
+		const gdouble *b = i == self->n_bends ? self->ends[1] : self->bends[i];
+		const gdouble  d[3] = { b[0] - a[0], b[1] - a[1], b[2] - a[2] };
+
+		spans[i] = MAX (make_length (d), 1e-6);
+		all += spans[i];
+	}
+	for (i = 0; i <= self->n_bends; i++)
+	{
+		cells[i] = MAX ((guint) (spans[i] / all * self->n), 1u);
+		given += cells[i];
+	}
+	/* what is over goes where the segments are longest, what is too many comes from
+	 * where they are shortest */
+	while (given != self->n)
+	{
+		guint best = 0;
+
+		for (i = 1; i <= self->n_bends; i++)
+			if (given < self->n ? spans[i] / cells[i] > spans[best] / cells[best] : cells[best] == 1u || (cells[i] > 1u && spans[i] / cells[i] < spans[best] / cells[best]))
+				best = i;
+		if (given > self->n)
+		{
+			cells[best]--;
+			given--;
+		}
+		else
+		{
+			cells[best]++;
+			given++;
+		}
+	}
+	for (i = 0; i <= self->n_bends; i++)
+	{
+		const gdouble *a = i == 0 ? self->ends[0] : self->bends[i - 1u];
+		const gdouble *b = i == self->n_bends ? self->ends[1] : self->bends[i];
+
+		for (j = 0; j < cells[i]; j++, at++)
+		{
+			self->shares[at] = spans[i] / all / cells[i];
+			for (k = 0; k < 3; k++)
+				self->x[at][k] = a[k] + (b[k] - a[k]) * j / cells[i];
+		}
+		if (i < self->n_bends)
+			self->pins[i] = at;
+	}
+	memcpy (self->x[self->n], self->ends[1], sizeof self->x[0]);
+	memset (self->v, 0, sizeof self->v);
+	self->laid = TRUE;
+	self->still = 0;
+}
+
+/* The share of its length each segment has, when it lies over the bends as it does. */
+static void
+share_length (LrgStrap *self)
+{
+	const gdouble all = MAX (way_along (self), 1e-9);
+	guint         from = 0;
+	guint         i;
+	guint         j;
+
+	for (i = 0; i <= self->n_bends; i++)
+	{
+		const gdouble *a = i == 0 ? self->goes[0] : self->bends[i - 1u];
+		const gdouble *b = i == self->n_bends ? self->goes[1] : self->bends[i];
+		const guint    to = i == self->n_bends ? self->n : self->pins[i];
+		const gdouble  d[3] = { b[0] - a[0], b[1] - a[1], b[2] - a[2] };
+
+		for (j = from; j < to; j++)
+			self->shares[j] = MAX (make_length (d), 1e-6) / all / (to - from);
+		from = to;
+	}
+}
+
+/* m along its bends, from end to end */
+static gdouble
+way_along (const LrgStrap *self)
+{
+	const gdouble *a = self->goes[0];
+	gdouble        all = 0.0;
+	guint          i;
+
+	for (i = 0; i <= self->n_bends; i++)
+	{
+		const gdouble *b = i == self->n_bends ? self->goes[1] : self->bends[i];
+		const gdouble  d[3] = { b[0] - a[0], b[1] - a[1], b[2] - a[2] };
+
+		all += make_length (d);
+		a = b;
+	}
+	return all;
+}
+
 static void
 lay_out (LrgStrap *self)
 {
@@ -470,6 +615,13 @@ lay_out (LrgStrap *self)
 	guint          i;
 	guint          k;
 
+	if (self->n_bends > 0)
+	{
+		lay_over (self);
+		return;
+	}
+	for (i = 0; i < self->n; i++)
+		self->shares[i] = 1.0 / self->n;
 	for (k = 0; k < 3; k++)
 	{
 		way[k] = b[k] - a[k];
@@ -519,6 +671,206 @@ lrg_strap_set_ends (LrgStrap      *self,
 		memcpy (self->ends, self->goes, sizeof self->ends);
 		lay_out (self);
 	}
+}
+
+void
+lrg_strap_set_bends (LrgStrap      *self,
+                     const gdouble *points,
+                     guint          n_points)
+{
+	guint i;
+
+	g_return_if_fail (LRG_IS_STRAP (self) && (points != NULL || n_points == 0));
+	n_points = MIN (n_points, MIN (BENDS, self->n - 1u));
+	for (i = 0; i < 3u * n_points; i++)
+		if (!isfinite (points[i]) || fabs (points[i]) > 1e9)
+			return;
+	if (self->snapped)
+		return;
+	if (n_points != self->n_bends)
+	{
+		/* it lies another way now; where it was sawn is somewhere else */
+		self->laid = FALSE;
+		memset (self->sawn, 0, sizeof self->sawn);
+		self->cut_there = 0;
+	}
+	else if (n_points > 0 && memcmp (self->bends, points, 3u * n_points * sizeof (gdouble)) != 0)
+		self->still = 0;
+	self->n_bends = n_points;
+	if (n_points > 0)
+		memcpy (self->bends, points, 3u * n_points * sizeof (gdouble));
+}
+
+/* The section of the thing with that plane, and the hull of it and the two ends. */
+guint
+lrg_strap_find_way (const gdouble *from,
+                    const gdouble *to,
+                    const gdouble *corners,
+                    guint          n_corners,
+                    const gdouble *over,
+                    gdouble       *out_bends,
+                    guint          max_bends)
+{
+	gdouble  along[3];
+	gdouble  up[3];
+	gdouble  across[3];
+	gdouble  span;
+	gdouble  size;
+	gdouble  dot = 0.0;
+	gdouble  hull[2u * BENDS + 2u][2];
+	gdouble  now[2] = { 0.0, 0.0 };
+	gdouble *points;
+	guint    n_points = 0;
+	guint    n = 0;
+	guint    i;
+	guint    j;
+	guint    k;
+
+	g_return_val_if_fail (from != NULL && to != NULL && over != NULL && out_bends != NULL && (corners != NULL || n_corners == 0), 0);
+	for (k = 0; k < 3; k++)
+		along[k] = to[k] - from[k];
+	span = make_length (along);
+	if (!(span > 1e-9) || !isfinite (span) || n_corners < 2 || n_corners > 4096u)
+		return 0;
+	for (k = 0; k < 3; k++)
+	{
+		along[k] /= span;
+		dot += along[k] * over[k];
+	}
+	for (k = 0; k < 3; k++)
+		up[k] = over[k] - dot * along[k];
+	size = make_length (up);
+	if (!(size > 1e-6) || !isfinite (size))
+		return 0;
+	for (k = 0; k < 3; k++)
+		up[k] /= size;
+	across[0] = along[1] * up[2] - along[2] * up[1];
+	across[1] = along[2] * up[0] - along[0] * up[2];
+	across[2] = along[0] * up[1] - along[1] * up[0];
+	/* every line between two corners lies in the thing: where it goes through the plane
+	 * there is a point of the section, and all its corners are among them */
+	points = g_new (gdouble, (gsize) n_corners * (n_corners + 1u));
+	for (i = 0; i < n_corners; i++)
+	{
+		gdouble a[3];
+		gdouble side;
+
+		for (k = 0; k < 3; k++)
+			a[k] = corners[3u * i + k] - from[k];
+		side = a[0] * across[0] + a[1] * across[1] + a[2] * across[2];
+		for (j = i; j < n_corners; j++)
+		{
+			gdouble b[3];
+			gdouble other;
+			gdouble s;
+			gdouble u = 0.0;
+			gdouble v = 0.0;
+
+			for (k = 0; k < 3; k++)
+				b[k] = corners[3u * j + k] - from[k];
+			other = b[0] * across[0] + b[1] * across[1] + b[2] * across[2];
+			if (j == i ? fabs (side) > 1e-9 : side * other >= 0.0)
+				continue;
+			s = j == i ? 0.0 : side / (side - other);
+			for (k = 0; k < 3; k++)
+			{
+				const gdouble p = a[k] + s * (b[k] - a[k]);
+
+				u += p * along[k];
+				v += p * up[k];
+			}
+			if (!isfinite (u) || !isfinite (v) || v <= 1e-9)
+				continue;
+			points[2u * n_points] = u;
+			points[2u * n_points + 1u] = v;
+			n_points++;
+		}
+	}
+	/* wrapped round it: from the start always on to what lies farthest over */
+	while (n < G_N_ELEMENTS (hull))
+	{
+		gdouble best[2] = { span, 0.0 };
+		gdouble steepest = atan2 (-now[1], span - now[0]);
+		gdouble reach = hypot (span - now[0], now[1]);
+		gboolean found = FALSE;
+
+		for (i = 0; i < n_points; i++)
+		{
+			const gdouble u = points[2u * i] - now[0];
+			const gdouble v = points[2u * i + 1u] - now[1];
+			const gdouble far = hypot (u, v);
+			gdouble       angle = atan2 (v, u);
+
+			if (far < 1e-6)
+				continue;
+			/* it only ever turns one way */
+			if (n > 0)
+			{
+				const gdouble last = atan2 (now[1] - (n > 1 ? hull[n - 2u][1] : 0.0), now[0] - (n > 1 ? hull[n - 2u][0] : 0.0));
+
+				if (angle > last + 1e-9)
+					continue;
+			}
+			if (angle > steepest + 1e-9 || (angle > steepest - 1e-9 && far > reach))
+			{
+				steepest = angle;
+				reach = far;
+				best[0] = points[2u * i];
+				best[1] = points[2u * i + 1u];
+				found = TRUE;
+			}
+		}
+		if (!found)
+			break;
+		memcpy (hull[n], best, sizeof best);
+		memcpy (now, best, sizeof now);
+		n++;
+	}
+	g_free (points);
+	/* something round has more corners than there is room for: every other one goes */
+	while (n > MIN (max_bends, BENDS))
+	{
+		for (i = 0; 2u * i + 1u < n; i++)
+			memcpy (hull[i], hull[2u * i + 1u], sizeof hull[0]);
+		n /= 2u;
+	}
+	for (i = 0; i < n; i++)
+		for (k = 0; k < 3; k++)
+			out_bends[3u * i + k] = from[k] + hull[i][0] * along[k] + hull[i][1] * up[k];
+	return n;
+}
+
+gdouble
+lrg_strap_get_way (LrgStrap *self)
+{
+	g_return_val_if_fail (LRG_IS_STRAP (self), 0.0);
+	return way_along (self);
+}
+
+/* An edge it lies on saws at it while it slides there: Archard's law, with the
+ * pressure T / (w r) of a band round an edge.  The constant is a guess of the size
+ * usual where something hard rubs on a plastic. */
+static void
+saw (LrgStrap *self,
+     guint     bend,
+     gdouble   tension,
+     gdouble   slides)
+{
+	const gdouble hard = make_within (lrg_stuff_ask_or (self->stuff, "hardness", 1e8), 1e5, 1e12);
+	const gdouble harder = self->edge_hardness / (self->edge_hardness + hard);
+	const gdouble pressure = tension / (MAX (self->width, 1e-6) * self->edge_radius);
+	const gdouble place = (gdouble) self->pins[bend] / self->n;
+	guint         through;
+
+	if (self->snapped || !(slides > 0.0) || self->edge_hardness <= 0.0)
+		return;
+	self->sawn[bend] += 0.02 * self->pace[2] * harder * pressure / hard * slides / MAX (self->thickness, 1e-6);
+	through = (guint) MIN (self->sawn[bend] * STRANDS, STRANDS);
+	/* it is as weak as where it is sawn deepest: others beside that count nothing */
+	if (through <= self->cut_there)
+		return;
+	lrg_strap_cut (self, place, (gdouble) (through - self->cut_there) / STRANDS);
+	self->cut_there = through;
 }
 
 /* Puts a point out of what it went into; returns N s it hit it with. */
@@ -646,10 +998,13 @@ move_line (LrgStrap *self,
 {
 	const guint   n = self->n;
 	const guint   weak = weak_segment (self);
-	const gdouble rest = self->length / n;
+	gdouble       rest = self->length / n;  /* the shortest */
 	const gdouble short_term = 1.0 + self->decade * log10 (TEST_TIME / 0.01);
-	const gdouble stiff = self->section / rest;
-	gdouble       mass = self->mass * rest;
+	gdouble       stiff;
+	gdouble       rubbed[BENDS] = { 0.0 };
+	gdouble       leant[BENDS];
+	gdouble       mass;
+	gdouble       heavier = 1.0;
 	gdouble       loose;
 	gdouble       wave;
 	gdouble       wanted;
@@ -669,6 +1024,16 @@ move_line (LrgStrap *self,
 	guint         i;
 	guint         k;
 
+	if (self->n_bends > 0 && !self->snapped)
+		share_length (self);
+	if (self->n_bends > 0)
+		for (i = 0; i < n; i++)
+			rest = MIN (rest, self->length * self->shares[i]);
+	rest = MAX (rest, 1e-9);
+	stiff = self->section / rest;
+	mass = self->mass * rest;
+	for (i = 0; i < BENDS; i++)
+		leant[i] = -1.0;
 	memcpy (from, self->ends, sizeof from);
 	/* the part with torn strands gives more, over its own short length */
 	loose = weak_length (self) / rest;
@@ -678,7 +1043,8 @@ move_line (LrgStrap *self,
 	wanted = seconds * wave / 0.25;
 	if (wanted > MOST_STEPS)
 	{
-		mass *= (wanted / MOST_STEPS) * (wanted / MOST_STEPS);
+		heavier = (wanted / MOST_STEPS) * (wanted / MOST_STEPS);
+		mass *= heavier;
 		wave = sqrt (stiff / mass);
 		wanted = MOST_STEPS;
 	}
@@ -751,6 +1117,8 @@ move_line (LrgStrap *self,
 		}
 		for (i = 0; i < n; i++)
 		{
+			const gdouble own = self->n_bends > 0 ? MAX (self->length * self->shares[i], 1e-9) : rest;
+			const gdouble holds = self->section / own;
 			gdouble d[3];
 			gdouble l;
 			gdouble pull;
@@ -775,11 +1143,11 @@ move_line (LrgStrap *self,
 				f[i][k] += across * dv;
 				f[i + 1u][k] -= across * dv;
 			}
-			if (l <= rest)
+			if (l <= own)
 				continue;
-			pull = MAX (stiff * kept * (l - rest) + along * opens / l, 0.0);
+			pull = MAX (holds * kept * (l - own) + along * opens / l, 0.0);
 			mean += pull;
-			if (i == weak && tear_strands (self, stiff * kept * (l - rest), short_term))
+			if (i == weak && tear_strands (self, holds * kept * (l - own), short_term))
 			{
 				self->snapped = TRUE;
 				snaps = TRUE;
@@ -791,6 +1159,20 @@ move_line (LrgStrap *self,
 			}
 		}
 		sum += mean / n;
+		for (i = 0; i < self->n_bends && !self->snapped; i++)
+		{
+			/* what it stretches more or less on one side slides over the edge */
+			const guint   at = self->pins[i];
+			gdouble       d[3];
+			gdouble       pull;
+
+			for (k = 0; k < 3; k++)
+				d[k] = self->x[at][k] - self->x[at - 1u][k];
+			pull = self->section * MAX (make_length (d) / MAX (self->length * self->shares[at - 1u], 1e-9) - 1.0, 0.0);
+			if (leant[i] >= 0.0)
+				rubbed[i] += fabs (pull - leant[i]) * self->length * MIN (at, n - at) / (n * self->section);
+			leant[i] = pull;
+		}
 		for (i = 0; i < 2; i++)
 			if (self->ears[i].voice != NULL)
 			{
@@ -806,16 +1188,38 @@ move_line (LrgStrap *self,
 		for (i = 1; i < n; i++)
 		{
 			const gdouble speed = make_length (self->v[i]);
-			gdouble       slows = h * drag * speed / mass;
+			gdouble       own = mass;
+			gdouble       slows;
 			gdouble       hit;
+			guint         pinned = 0;
+
+			if (self->n_bends > 0)
+			{
+				/* on an edge it is held by it, until it is torn */
+				while (!self->snapped && pinned < self->n_bends && self->pins[pinned] != i)
+					pinned++;
+				if (!self->snapped && pinned < self->n_bends)
+				{
+					for (k = 0; k < 3; k++)
+					{
+						const gdouble goes = part >= 1.0 ? self->bends[pinned][k] : self->x[i][k] + (self->bends[pinned][k] - self->x[i][k]) / (steps - step);
+
+						self->v[i][k] = (goes - self->x[i][k]) / h;
+						self->x[i][k] = goes;
+					}
+					continue;
+				}
+				own = heavier * self->mass * self->length * 0.5 * (self->shares[i - 1u] + self->shares[i]);
+			}
+			slows = h * drag * speed / own;
 
 			slows = 1.0 / (1.0 + slows);
 			for (k = 0; k < 3; k++)
 			{
-				self->v[i][k] = (self->v[i][k] + h * (f[i][k] / mass + self->gravity[k])) * slows;
+				self->v[i][k] = (self->v[i][k] + h * (f[i][k] / own + self->gravity[k])) * slows;
 				self->x[i][k] += h * self->v[i][k];
 			}
-			hit = push_out (self, i, mass);
+			hit = push_out (self, i, own);
 			if (hit > 0.0)
 			{
 				self->ears[0].slap += hit / 0.0005 * (1.0 - (gdouble) i / n);
@@ -836,6 +1240,10 @@ move_line (LrgStrap *self,
 	for (i = 0; i < BOXES; i++)
 		memcpy (self->boxes[i].was, self->boxes[i].at, sizeof self->boxes[i].was);
 	self->tension = sum / steps;
+	for (i = 0; i < self->n_bends && !self->snapped; i++)
+		saw (self, i, self->tension, rubbed[i]);
+	if (self->whole == 0 && !snaps && !self->snapped)
+		snaps = self->snapped = TRUE;
 	self->still = fastest < 2e-3 && self->shake <= 0.0 ? self->still + 1u : 0;
 	return snaps;
 }
@@ -854,12 +1262,12 @@ lrg_strap_step (LrgStrap *self,
 		self->still = 0;
 	if (!self->lively && !self->snapped)
 	{
-		gdouble way[3];
-		guint   k;
+		const gdouble before = self->tension;
+		guint         i;
 
-		for (k = 0; k < 3; k++)
-			way[k] = self->goes[1][k] - self->goes[0][k];
-		self->tension = lrg_strap_get_pull (self, make_length (way), NULL);
+		self->tension = lrg_strap_get_pull (self, way_along (self), NULL);
+		for (i = 0; i < self->n_bends && self->still > 0; i++)
+			saw (self, i, self->tension, fabs (self->tension - before) * self->length * MIN (self->pins[i], self->n - self->pins[i]) / (self->n * self->section));
 		snaps = tear_strands (self, self->tension, 1.0 + self->decade * log10 (TEST_TIME / 0.01));
 		self->snapped = snaps;
 		if (self->still++ == 0 && !snaps)
@@ -880,7 +1288,7 @@ lrg_strap_step (LrgStrap *self,
 	}
 	memcpy (self->ends, self->goes, sizeof self->ends);
 	self->clock += seconds;
-	if (!self->snapped && age_strands (self, self->tension, seconds))
+	if (!self->snapped && age_strands (self, self->tension, seconds * self->pace[1]))
 	{
 		self->snapped = TRUE;
 		snaps = TRUE;
@@ -999,7 +1407,7 @@ lrg_strap_get_break (LrgStrap *self)
 gdouble
 lrg_strap_get_energy (LrgStrap *self)
 {
-	const gdouble rest = self != NULL ? self->length / self->n : 0.0;
+	gdouble       rest = self != NULL ? self->length / self->n : 0.0;
 	gdouble       sum = 0.0;
 	guint         i;
 	guint         k;
@@ -1007,6 +1415,8 @@ lrg_strap_get_energy (LrgStrap *self)
 	g_return_val_if_fail (LRG_IS_STRAP (self), 0.0);
 	for (i = 0; i <= self->n; i++)
 	{
+		if (self->n_bends > 0 && i < self->n)
+			rest = MAX (self->length * self->shares[i], 1e-9);
 		if (i > 0 && i < self->n)
 			for (k = 0; k < 3; k++)
 				sum += 0.5 * self->mass * rest * self->v[i][k] * self->v[i][k];
@@ -1101,6 +1511,8 @@ lrg_strap_repair (LrgStrap *self)
 	g_return_if_fail (LRG_IS_STRAP (self));
 	memset (self->torn, 0, sizeof self->torn);
 	memset (self->ages, 0, sizeof self->ages);
+	memset (self->sawn, 0, sizeof self->sawn);
+	self->cut_there = 0;
 	self->whole = STRANDS;
 	self->snapped = FALSE;
 	self->laid = FALSE;
@@ -1124,6 +1536,14 @@ lrg_strap_save_state (LrgStrap       *self,
 	lrg_state_buffer_write_boolean (buffer, self->snapped);
 	lrg_state_buffer_write_boolean (buffer, self->laid);
 	lrg_state_buffer_write_uint32 (buffer, self->still);
+	lrg_state_buffer_write_uint32 (buffer, self->n_bends);
+	for (i = 0; i < self->n_bends; i++)
+	{
+		lrg_state_buffer_write_uint32 (buffer, self->pins[i]);
+		lrg_state_buffer_write_double (buffer, self->sawn[i]);
+		for (k = 0; k < 3; k++)
+			lrg_state_buffer_write_double (buffer, self->bends[i][k]);
+	}
 	for (i = 0; i < STRANDS; i++)
 	{
 		lrg_state_buffer_write_boolean (buffer, self->torn[i]);
@@ -1154,6 +1574,10 @@ lrg_strap_load_state (LrgStrap        *self,
 	gdouble  x[MOST + 1u][3];
 	gdouble  v[MOST + 1u][3];
 	gdouble  ends[2][3];
+	gdouble  bends[BENDS][3];
+	gdouble  sawn[BENDS];
+	guint    pins[BENDS];
+	guint    n_bends;
 	gboolean good = TRUE;
 	guint    whole = 0;
 	guint    still;
@@ -1171,6 +1595,19 @@ lrg_strap_load_state (LrgStrap        *self,
 	flags[0] = lrg_state_buffer_read_boolean (buffer);
 	flags[1] = lrg_state_buffer_read_boolean (buffer);
 	still = lrg_state_buffer_read_uint32 (buffer);
+	n_bends = lrg_state_buffer_read_uint32 (buffer);
+	good = good && n_bends <= BENDS && n_bends < MAX (n, 1u);
+	for (i = 0; i < MIN (n_bends, BENDS); i++)
+	{
+		pins[i] = lrg_state_buffer_read_uint32 (buffer);
+		sawn[i] = lrg_state_buffer_read_double (buffer);
+		good = good && pins[i] > (i > 0 ? pins[i - 1u] : 0u) && pins[i] < n && isfinite (sawn[i]) && sawn[i] >= 0.0;
+		for (k = 0; k < 3; k++)
+		{
+			bends[i][k] = lrg_state_buffer_read_double (buffer);
+			good = good && isfinite (bends[i][k]);
+		}
+	}
 	for (i = 0; i < STRANDS; i++)
 	{
 		torn[i] = lrg_state_buffer_read_boolean (buffer);
@@ -1217,5 +1654,19 @@ lrg_strap_load_state (LrgStrap        *self,
 	memcpy (self->v, v, (n + 1u) * sizeof v[0]);
 	memcpy (self->ends, ends, sizeof ends);
 	memcpy (self->goes, ends, sizeof ends);
+	self->n_bends = n_bends;
+	memset (self->sawn, 0, sizeof self->sawn);
+	self->cut_there = 0;
+	for (i = 0; i < n_bends; i++)
+		self->cut_there = MAX (self->cut_there, (guint) MIN (sawn[i] * STRANDS, STRANDS));
+	for (i = 0; i < n; i++)
+		self->shares[i] = 1.0 / n;
+	if (n_bends > 0)
+	{
+		memcpy (self->bends, bends, n_bends * sizeof bends[0]);
+		memcpy (self->pins, pins, n_bends * sizeof pins[0]);
+		memcpy (self->sawn, sawn, n_bends * sizeof sawn[0]);
+		share_length (self);
+	}
 	return TRUE;
 }

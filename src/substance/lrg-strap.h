@@ -75,6 +75,101 @@ void lrg_strap_set_make (LrgStrap *self,
                          gdouble   mass);
 
 /**
+ * lrg_strap_set_pace:
+ * @self: an #LrgStrap
+ * @damping: how fast its swinging dies away, by nature
+ * @ageing: how fast loads that stay wear it out, by nature
+ * @sawing: how fast an edge saws through it, by nature
+ *
+ * 1, 1 and 1 at first.
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_strap_set_pace (LrgStrap *self,
+                         gdouble   damping,
+                         gdouble   ageing,
+                         gdouble   sawing);
+
+/**
+ * LRG_STRAP_MOST_BENDS:
+ *
+ * The most places at which one strap goes round something.
+ *
+ * Since: 0.36
+ */
+#define LRG_STRAP_MOST_BENDS (12)
+
+/**
+ * lrg_strap_set_edge:
+ * @self: an #LrgStrap
+ * @radius: m of the edges it is bent round; 5 mm at first
+ * @hardness: Pa of what they are made of; 0, as at first, saws nothing
+ *
+ * What it does to the strap to slide to and fro there.
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_strap_set_edge (LrgStrap *self,
+                         gdouble   radius,
+                         gdouble   hardness);
+
+/**
+ * lrg_strap_find_way:
+ * @from: (array fixed-size=3): m
+ * @to: (array fixed-size=3): m
+ * @corners: (array): x, y and z of the corners of something convex, one after the other
+ * @n_corners: how many
+ * @over: (array fixed-size=3): the side on which it is to go round it, such as up
+ * @out_bends: (out caller-allocates) (array length=max_bends): room for x, y and z of the
+ *   places where it bends
+ * @max_bends: how many there is room for
+ *
+ * The shortest way from one end to the other over a thing, in the plane that has both
+ * ends and @over in it.
+ *
+ * Returns: how many bends it has; 0 when nothing is in the way
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+guint lrg_strap_find_way (const gdouble *from,
+                          const gdouble *to,
+                          const gdouble *corners,
+                          guint          n_corners,
+                          const gdouble *over,
+                          gdouble       *out_bends,
+                          guint          max_bends);
+
+/**
+ * lrg_strap_set_bends:
+ * @self: an #LrgStrap
+ * @points: (array) (nullable): x, y and z of each, from its start on
+ * @n_points: how many, up to %LRG_STRAP_MOST_BENDS and less than its segments
+ *
+ * Where it goes round something at the end of the next step.  It pulls with one force on
+ * all of its length: that it sticks to what it lies on is not counted.
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_strap_set_bends (LrgStrap      *self,
+                          const gdouble *points,
+                          guint          n_points);
+
+/**
+ * lrg_strap_get_way:
+ * @self: an #LrgStrap
+ *
+ * Returns: m from end to end, along its bends
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_strap_get_way (LrgStrap *self);
+
+/**
  * lrg_strap_set_segments:
  * @self: an #LrgStrap
  * @segments: 4 to 128; 16 at first

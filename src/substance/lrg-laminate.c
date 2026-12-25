@@ -18,6 +18,7 @@
 #include "lrg-grain.h"
 #include "lrg-laminate.h"
 #include "lrg-make-private.h"
+#include "lrg-substance-private.h"
 
 typedef enum
 {
@@ -34,6 +35,7 @@ typedef struct
 	LrgStuff *stuff;
 	gdouble   thickness;            /* m; of a fibre or matrix its share */
 	gdouble   angle;
+	gdouble   share;                /* how much of its room it fills */
 	gdouble   diameter;
 	gdouble   spacing;
 	gdouble   height;
@@ -51,6 +53,7 @@ struct _LrgLaminate
 	gdouble     temperature;
 	gdouble     wetness;
 	gdouble     rate;
+	guint       changes;            /* of the library, when they were worked out */
 	gboolean    asking;             /* a composite within itself */
 };
 
@@ -83,6 +86,7 @@ add_part (LrgLaminate    *self,
 	part->stuff = lrg_stuff_copy (stuff);
 	part->thickness = make_within (thickness, 1e-9, 1e4);
 	part->angle = isfinite (angle) ? angle : 0.0;
+	part->share = 1.0;
 	g_ptr_array_add (self->parts, part);
 	g_hash_table_remove_all (self->worked_out);
 	return part;
@@ -132,6 +136,149 @@ lrg_laminate_add_layer (LrgLaminate    *self,
 {
 	g_return_if_fail (LRG_IS_LAMINATE (self) && stuff != NULL);
 	add_part (self, LAYER, name, stuff, thickness, angle);
+}
+
+/* Something that fills only a part of its room, the rest being air: weight goes with
+ * the share; stiffness and strength do at best, when all of it goes one way. */
+typedef struct
+{
+	LrgStuff *stuff;
+	gdouble   share;
+} Loose;
+
+static gdouble
+ask_loose (gpointer     substance,
+           const gchar *property,
+           gdouble      temperature,
+           gdouble      wetness,
+           gdouble      rate)
+{
+	static const gchar *const by_share[] = { "density", "stiffness", "shear-stiffness", "tensile-strength", "yield-strength", "compressive-strength", "shear-strength", NULL };
+	const Loose  *loose = substance;
+	const gdouble x = _lrg_stuff_ask_at (loose->stuff, property, temperature, wetness, rate);
+
+	if (g_strv_contains (by_share, property))
+		return x * loose->share;
+	if (g_str_equal (property, "conductivity"))
+		return x * loose->share + 0.026 * (1.0 - loose->share);
+	return x;
+}
+
+static void
+free_loose (gpointer data)
+{
+	lrg_stuff_free (((Loose *) data)->stuff);
+	g_free (data);
+}
+
+typedef struct
+{
+	LrgLayers *layers;
+	guint      which;
+} OfLayers;
+
+static gdouble
+ask_of_layers (gpointer     substance,
+               const gchar *property,
+               gdouble      temperature,
+               gdouble      wetness,
+               gdouble      rate)
+{
+	const OfLayers *of = substance;
+
+	return lrg_layers_ask (of->layers, of->which, property, temperature, wetness, rate);
+}
+
+static void
+free_of_layers (gpointer data)
+{
+	lrg_layers_unref (((OfLayers *) data)->layers);
+	g_free (data);
+}
+
+LrgLaminate *
+lrg_laminate_new_from_layers (LrgLayers *layers,
+                              gdouble    whole)
+{
+	LrgLaminate *self;
+	gdouble      known = 0.0;
+	gboolean     both = FALSE;
+	guint        n;
+	guint        i;
+
+	g_return_val_if_fail (layers != NULL, NULL);
+	self = lrg_laminate_new ();
+	n = lrg_layers_get_n (layers);
+	for (i = 0; i < n; i++)
+		if (isfinite (lrg_layers_get_thickness (layers, i)))
+			known += lrg_layers_get_thickness (layers, i);
+		else
+			both = TRUE;
+	whole = make_within (whole, 0.0, 1e4);
+	/* The list goes from the outside in.  When the last layer fills the rest the thing
+	 * is solid: its other layers come again on the far side. */
+	for (i = 0; i < (both ? 2u * n - 1u : n); i++)
+	{
+		const guint         which = i < n ? i : 2u * n - 2u - i;
+		const gdouble       share = lrg_layers_get_share (layers, which);
+		gdouble             thickness = lrg_layers_get_thickness (layers, which);
+		OfLayers           *of = g_new (OfLayers, 1);
+		g_autoptr(LrgStuff) stuff = NULL;
+		Part               *part;
+
+		if (!isfinite (thickness))
+			thickness = whole > 0.0 ? whole - 2.0 * known : MAX (2.0 * known, 0.01);
+		of->layers = lrg_layers_ref (layers);
+		of->which = which;
+		stuff = lrg_stuff_new_asking (ask_of_layers, of, free_of_layers);
+		if (share < 1.0)
+		{
+			Loose *loose = g_new (Loose, 1);
+
+			loose->stuff = g_steal_pointer (&stuff);
+			loose->share = share;
+			stuff = lrg_stuff_new_asking (ask_loose, loose, free_loose);
+		}
+		/* outer layers as thick as the thing itself leave no room for the inner */
+		if (thickness <= 0.0)
+			continue;
+		part = add_part (self, LAYER, lrg_layers_get_name (layers, which), stuff, thickness, lrg_layers_get_angle (layers, which));
+		part->share = share;
+	}
+	return self;
+}
+
+static gdouble
+ask_part (gpointer     substance,
+          const gchar *property,
+          gdouble      temperature,
+          gdouble      wetness,
+          gdouble      rate)
+{
+	return _lrg_stuff_ask_at (substance, property, isfinite (temperature) ? temperature : 293.15, isfinite (wetness) ? wetness : 0.0, isfinite (rate) ? rate : 0.0);
+}
+
+LrgLayers *
+lrg_laminate_get_layers (LrgLaminate *self)
+{
+	LrgLayers *layers;
+	guint      i;
+
+	g_return_val_if_fail (LRG_IS_LAMINATE (self), NULL);
+	layers = lrg_layers_new ();
+	for (i = 0; i < self->parts->len; i++)
+	{
+		const Part *part = g_ptr_array_index (self->parts, i);
+		LrgStuff   *stuff;
+
+		if (part->kind != LAYER)
+			continue;
+		stuff = lrg_stuff_copy (part->stuff);
+		/* the stuff of a layer that is not full knows that itself */
+		lrg_layers_add_asking (layers, part->name != NULL ? part->name : "unnamed", part->thickness, 1.0, ask_part, stuff, (GDestroyNotify) lrg_stuff_free);
+		lrg_layers_set_angle (layers, lrg_layers_get_n (layers) - 1u, part->angle);
+	}
+	return layers;
 }
 
 void
@@ -441,6 +588,15 @@ find_strength (Ply      *plies,
 
 /* ==== numbers of the whole ==== */
 
+static const gchar *const by_theory[] = { "stiffness", "grain-stiffness", "poisson-ratio", "shear-stiffness", "bending-stiffness", "expansion", "tensile-strength",
+	                                      "compressive-strength", "first-crack", "shear-strength", "grain-ratio", NULL };
+
+gboolean
+_lrg_laminate_works_out (const gchar *property)
+{
+	return g_strv_contains (by_theory, property) || g_str_equal (property, "density") || g_str_equal (property, "conductivity") || g_str_equal (property, "bending-strength");
+}
+
 static gdouble
 mean_by_mass (LrgLaminate *self,
               const gchar *property)
@@ -616,10 +772,7 @@ work_out (LrgLaminate *self,
 		h = lrg_section_get_thickness (section);
 		return h > 0.0 ? 6.0 * lrg_section_get_strength (section, NULL) / (h * h) : NAN;
 	}
-	if (!g_str_equal (property, "stiffness") && !g_str_equal (property, "grain-stiffness") && !g_str_equal (property, "poisson-ratio") &&
-	    !g_str_equal (property, "shear-stiffness") && !g_str_equal (property, "bending-stiffness") && !g_str_equal (property, "expansion") &&
-	    !g_str_equal (property, "tensile-strength") && !g_str_equal (property, "compressive-strength") && !g_str_equal (property, "first-crack") &&
-	    !g_str_equal (property, "shear-strength") && !g_str_equal (property, "grain-ratio"))
+	if (!g_strv_contains (by_theory, property))
 		return mean_by_mass (self, property);
 	/* a layer nobody knows the stiffness of leaves the whole unknown */
 	for (i = 0; i < self->parts->len; i++)
@@ -695,17 +848,22 @@ lrg_laminate_ask (LrgLaminate *self,
 	guint    i;
 
 	g_return_val_if_fail (LRG_IS_LAMINATE (self) && property != NULL, NAN);
+	/* not said is as usual */
+	temperature = isfinite (temperature) ? temperature : 293.15;
+	wetness = isfinite (wetness) ? wetness : 0.0;
+	rate = isfinite (rate) ? rate : 0.0;
 	value = lrg_stuff_ask (self->known, property);
 	if (isfinite (value) || self->parts->len == 0 || self->asking)
 		return value;
-	if (temperature != self->temperature || wetness != self->wetness || rate != self->rate)
+	if (self->changes != _lrg_substance_get_changes () || temperature != self->temperature || wetness != self->wetness || rate != self->rate)
 	{
 		g_hash_table_remove_all (self->worked_out);
+		self->changes = _lrg_substance_get_changes ();
 		self->temperature = temperature;
 		self->wetness = wetness;
 		self->rate = rate;
 		for (i = 0; i < self->parts->len; i++)
-			{
+		{
 			LrgStuff *stuff = ((Part *) g_ptr_array_index (self->parts, i))->stuff;
 
 			lrg_stuff_set_state (stuff, temperature, wetness, NAN);
@@ -815,7 +973,7 @@ read_parts (LrgLaminate       *self,
             gpointer           user_data,
             GError           **error)
 {
-	static const gchar *const layer_keys[] = { "of", "thickness", "angle", NULL };
+	static const gchar *const layer_keys[] = { "of", "thickness", "angle", "share", NULL };
 	static const gchar *const bar_keys[] = { "of", "diameter", "spacing", "height", "angle", NULL };
 	YamlSequence             *list = lrg_voxel_yaml_sequence (node, bars ? "bars" : "layers", error);
 	guint                     i;
@@ -832,12 +990,13 @@ read_parts (LrgLaminate       *self,
 		gdouble             diameter = NAN;
 		gdouble             spacing = NAN;
 		gdouble             height = NAN;
+		gdouble             share = 1.0;
 
 		if (map == NULL || !lrg_voxel_yaml_check_keys (map, bars ? bar_keys : layer_keys, "a layer", error) ||
 		    (stuff = find_stuff (map, "of", find, user_data, &name, error)) == NULL ||
 		    !read_number (map, "thickness", 1e-9, 1e4, &thickness, error) || !read_number (map, "angle", -360.0, 360.0, &angle, error) ||
 		    !read_number (map, "diameter", 1e-7, 10.0, &diameter, error) || !read_number (map, "spacing", 1e-7, 1e4, &spacing, error) ||
-		    !read_number (map, "height", 0.0, 1e4, &height, error))
+		    !read_number (map, "height", 0.0, 1e4, &height, error) || !read_number (map, "share", 1e-6, 1.0, &share, error))
 			return FALSE;
 		if (bars ? isnan (diameter) || isnan (spacing) || isnan (height) : isnan (thickness))
 		{
@@ -848,7 +1007,17 @@ read_parts (LrgLaminate       *self,
 		if (bars)
 			lrg_laminate_add_bars (self, name, stuff, diameter, spacing, height, angle * G_PI / 180.0);
 		else
-			lrg_laminate_add_layer (self, name, stuff, thickness, angle * G_PI / 180.0);
+		{
+			if (share < 1.0)
+			{
+				Loose *loose = g_new (Loose, 1);
+
+				loose->stuff = g_steal_pointer (&stuff);
+				loose->share = share;
+				stuff = lrg_stuff_new_asking (ask_loose, loose, free_loose);
+			}
+			add_part (self, LAYER, name, stuff, thickness, angle * G_PI / 180.0)->share = share;
+		}
 	}
 	return TRUE;
 }
@@ -889,7 +1058,46 @@ lrg_laminate_new_from_data (const gchar       *text,
 			g_free (self->name);
 			self->name = g_strdup (word);
 		}
-		else if (g_str_equal (key, "layers") || g_str_equal (key, "bars"))
+		else if (g_str_equal (key, "layers") && word != NULL && strcspn (word, "0123456789") > 0)
+		{
+			/* as LrgLayers has them */
+			g_autoptr(LrgLayers)   layers = lrg_layers_new_from_text (word, error);
+			g_autoptr(LrgLaminate) read = NULL;
+			gdouble                whole = 0.0;
+			guint                  j;
+
+			if (layers == NULL)
+				return NULL;
+			if (!read_number (root, "thickness", 1e-9, 1e4, &whole, error))
+				return NULL;
+			if (!isfinite (lrg_layers_get_wall (layers)) && whole <= 0.0)
+			{
+				g_set_error_literal (error, LRG_LAMINATE_ERROR, LRG_LAMINATE_ERROR_INVALID, "layers: one fills the rest, but of what? \"thickness:\" of the whole is needed");
+				return NULL;
+			}
+			read = lrg_laminate_new_from_layers (layers, whole);
+			for (j = 0; j < read->parts->len; j++)
+			{
+				const Part         *part = g_ptr_array_index (read->parts, j);
+				g_autoptr(LrgStuff) stuff = find != NULL ? find (part->name, user_data) : lrg_stuff_find (part->name);
+
+				if (stuff == NULL)
+				{
+					g_set_error (error, LRG_LAMINATE_ERROR, LRG_LAMINATE_ERROR_UNKNOWN, "nobody knows the material \"%s\"", part->name);
+					return NULL;
+				}
+				if (part->share < 1.0)
+				{
+					Loose *loose = g_new (Loose, 1);
+
+					loose->stuff = g_steal_pointer (&stuff);
+					loose->share = part->share;
+					stuff = lrg_stuff_new_asking (ask_loose, loose, free_loose);
+				}
+				add_part (self, LAYER, part->name, stuff, part->thickness, part->angle)->share = part->share;
+			}
+		}
+		else if ((g_str_equal (key, "layers") && word == NULL) || g_str_equal (key, "bars"))
 		{
 			if (!read_parts (self, value, *key == 'b', find, user_data, error))
 				return NULL;
@@ -999,6 +1207,8 @@ lrg_laminate_to_data (LrgLaminate *self)
 			write_number (text, ", ", "thickness", part->thickness);
 			if (part->angle != 0.0)
 				write_number (text, ", ", "angle", part->angle * 180.0 / G_PI);
+			if (part->share < 1.0)
+				write_number (text, ", ", "share", part->share);
 			g_string_append (text, " }\n");
 			begun = TRUE;
 		}

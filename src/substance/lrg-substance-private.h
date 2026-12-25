@@ -115,6 +115,7 @@ typedef struct
 	gchar     *based_on;                 /* nullable */
 	gchar     *class_name;               /* nullable */
 	gchar     *about;                    /* nullable */
+	gchar     *parts;                    /* its lines "layers:", "bars:" and "fibres:", nullable */
 	GPtrArray *entries;                  /* SubstanceEntry */
 	GPtrArray *pairs;                    /* SubstancePairDoc, of a file of pairs */
 } SubstanceDoc;
@@ -188,6 +189,7 @@ typedef struct
 	gchar          *class_name;
 	gchar         **lineage;             /* itself, what it is based on, ..., class */
 	guint64         stamp;               /* of its contents */
+	gchar          *parts;               /* what it is put together from, for LrgLaminate; nullable */
 } SubstanceData;
 
 /* what @entry says of a property; @old, its value further down the chain, gives
@@ -231,6 +233,9 @@ G_GNUC_INTERNAL
 const SubstanceData * _lrg_substance_get_data (LrgSubstance *self);
 G_GNUC_INTERNAL
 void _lrg_substance_emit_changed (LrgSubstance *self);
+/* another number whenever any material says something else than before */
+G_GNUC_INTERNAL
+guint _lrg_substance_get_changes (void);
 
 /* ---- pairs ---- */
 

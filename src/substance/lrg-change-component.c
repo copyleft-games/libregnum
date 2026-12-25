@@ -43,6 +43,7 @@ struct _LrgChangeComponent
 	gboolean      given;
 	LrgChanging  *it;
 	gboolean      failed;
+	MakeSwitch    power;
 	gdouble       waits;            /* s that have not been counted yet */
 	const gchar  *was;
 	gfloat        shown[4];
@@ -179,10 +180,13 @@ lrg_change_component_fixed_update (LrgComponent *component,
 	LrgChangeAround     around;
 	const gchar        *now;
 
-	if (entity == NULL || !make_it (self))
+	if (entity == NULL)
+		return;
+	_lrg_make_switch_changed (&self->power, G_OBJECT (entity), "change");
+	if (!self->power.on || !make_it (self))
 		return;
 	/* ten times a second is enough for what is not quenched */
-	self->waits += delta * self->time_scale;
+	self->waits += delta * self->time_scale * self->power.factor;
 	if (self->waits <= 0.0 || (self->waits < 0.1 && self->film < 200.0f && self->time_scale >= 1.0f))
 		return;
 	lrg_change_around_init (&around);

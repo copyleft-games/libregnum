@@ -181,7 +181,8 @@ lrg_fastening_new (const gchar *law)
 	LrgFastening *self = g_object_new (LRG_TYPE_FASTENING, NULL);
 
 	self->law = g_strdup (law != NULL ? law : "nail");
-	_lrg_fastening_set_usual (self->law, self->stuff);
+	lrg_stuff_free (self->stuff);
+	self->stuff = _lrg_fastening_find_usual (self->law);
 	return self;
 }
 
@@ -244,9 +245,7 @@ lrg_fastening_set_stuff (LrgFastening   *self,
 	if (stuff != self->stuff)
 	{
 		lrg_stuff_free (self->stuff);
-		self->stuff = stuff != NULL ? lrg_stuff_copy (stuff) : lrg_stuff_new ();
-		if (stuff == NULL)
-			_lrg_fastening_set_usual (self->law, self->stuff);
+		self->stuff = stuff != NULL ? lrg_stuff_copy (stuff) : _lrg_fastening_find_usual (self->law);
 	}
 }
 
@@ -291,6 +290,12 @@ lrg_fastening_get_hold (LrgFastening           *self,
 	hold = law != NULL ? law->law (&sane, law->user_data) : NULL;
 	if (hold == NULL)
 		hold = lrg_fastening_hold_new ();
+	/* what a game has turned down or up: how far it bends, how soon it is loose */
+	hold->pull_slip *= make_within (lrg_fastening_get_number (self, "gives", 1.0), 0.0, 100.0);
+	hold->shear_slip *= make_within (lrg_fastening_get_number (self, "gives", 1.0), 0.0, 100.0);
+	hold->loosens *= make_within (lrg_fastening_get_number (self, "works-loose", 1.0), 0.0, 100.0);
+	hold->play = make_within (hold->play, 0.0, 1.0);
+	hold->shrinks = make_within (hold->shrinks, 0.0, 1.0);
 	quality = make_within (lrg_fastening_get_number (self, "quality", 1.0), 0.0, 10.0);
 	hold->pull = make_within (hold->pull * quality, 0.0, 1e12);
 	hold->shear = make_within (hold->shear * quality, 0.0, 1e12);

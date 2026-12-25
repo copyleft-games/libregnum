@@ -23,6 +23,7 @@ typedef struct
 	gdouble  x;
 	gdouble  y;
 	gdouble  slip;                  /* m it has given for good */
+	gdouble  used;                  /* 0 to 1: of what it can give */
 	gdouble  age;                   /* 0 to 1: used up by being loaded */
 	gdouble  grip;                  /* 1: tight */
 	gdouble  load;
@@ -59,6 +60,9 @@ struct _LrgFastened
 	gdouble           held_angle;           /* of the load, at that time */
 	gdouble           held_pressure;
 	const gchar      *way;
+	gdouble           wettest;              /* kg/kg the wood has been at since it was made */
+	gdouble           dried;                /* kg/kg it has lost since, at most */
+	gdouble           work;                 /* J that went into it */
 
 	gdouble           creaked;              /* m of slip not heard yet */
 	gdouble           creaked_with;         /* N */
@@ -202,9 +206,38 @@ lrg_fastened_set_state (LrgFastened *self,
 		self->own = lrg_stuff_copy (lrg_fastening_get_stuff (self->fastening));
 	changed = change_state (self->near, temperature, wetness, near_loss);
 	changed |= change_state (self->far, temperature, wetness, far_loss);
-	changed |= change_state (self->own, temperature, NAN, own_loss);
+	/* glue in wet wood is wet */
+	changed |= change_state (self->own, temperature, wetness, own_loss);
+	if (isfinite (wetness) && wetness >= 0.0)
+	{
+		self->wettest = MAX (self->wettest, wetness);
+		self->dried = MAX (self->dried, self->wettest - wetness);
+	}
 	if (changed)
 		forget_hold (self);
+}
+
+void
+lrg_fastened_set_rot (LrgFastened *self,
+                      gdouble      near,
+                      gdouble      far)
+{
+	const gdouble was[2] = { lrg_stuff_get_rot (self->near), lrg_stuff_get_rot (self->far) };
+
+	g_return_if_fail (LRG_IS_FASTENED (self));
+	lrg_stuff_set_rot (self->near, near);
+	lrg_stuff_set_rot (self->far, far);
+	if (was[0] != lrg_stuff_get_rot (self->near) || was[1] != lrg_stuff_get_rot (self->far))
+		forget_hold (self);
+}
+
+/* What is left of the pull of a nail in wood that has been wet and dry: all of it is
+ * lost that can be from fibres full of water (28 %) to a dry room (12 %). */
+static gdouble
+shrunk (LrgFastened            *self,
+        const LrgFasteningHold *hold)
+{
+	return 1.0 - hold->shrinks * CLAMP (self->dried / 0.16, 0.0, 1.0);
 }
 
 /* What one of them holds under a load that slides it at @angle against x. */
@@ -243,8 +276,13 @@ get_hold (LrgFastened *self,
 		what.line_angle = angle;
 		what.area = self->width * self->height / self->ones->len;
 		what.length = self->width / self->columns;
+		what.columns = self->columns;
+		what.rows = self->rows;
+		what.column_spacing = self->width / self->columns;
+		what.row_spacing = self->height / self->rows;
 		what.pressure = pressure;
 		self->hold = lrg_fastening_get_hold (self->fastening, &what);
+		self->hold->pull *= shrunk (self, self->hold);
 		self->revision = revision;
 		self->held_angle = angle;
 		self->held_pressure = pressure;
@@ -480,7 +518,11 @@ lrg_fastened_load (LrgFastened   *self,
 
 		if (one->gone)
 			continue;
-		one->slip = MAX (one->slip, make_within (one->moved, 0.0, 10.0));
+		if (one->moved > one->slip)
+		{
+			self->work += (make_within (one->moved, 0.0, 10.0) - one->slip) * sqrt (one->shear[0] * one->shear[0] + one->shear[1] * one->shear[1] + one->pull * one->pull);
+			one->slip = make_within (one->moved, 0.0, 10.0);
+		}
 		if (hold->decade > 0.0 && one->load > 0.0 && seconds > 0.0)
 		{
 			const gdouble lasts = make_time_to_fail (one->load, hold->decade);
@@ -513,6 +555,118 @@ lrg_fastened_load (LrgFastened   *self,
 		self->creaked_with = MAX (self->creaked_with, make_length (f) / MAX (lrg_fastened_get_left (self), 1u));
 	}
 	return gone;
+}
+
+void
+lrg_fastened_get_limits (LrgFastened   *self,
+                         const gdouble *force,
+                         gdouble       *out_pull,
+                         gdouble       *out_shear,
+                         gdouble       *out_twist,
+                         gdouble       *out_pry)
+{
+	const LrgFasteningHold *hold;
+	gdouble                 most;
+	gdouble                 arm;
+	gdouble                 sums[5] = { 0.0 };
+	guint                   i;
+
+	g_return_if_fail (LRG_IS_FASTENED (self));
+	hold = get_hold (self, force != NULL && hypot (force[0], force[1]) > 0.0 ? atan2 (force[1], force[0]) : self->held_angle,
+	                 force != NULL ? make_within (-force[2], 0.0, 1e15) / (self->width * self->height) : 0.0);
+	most = 1.0 + hold->decade * log10 (TEST_TIME / 0.01);
+	arm = self->ones->len > 1 ? 0.29 * MIN (self->width / self->columns, self->height / self->rows) : 0.29 * MIN (self->width, self->height);
+	arm = MAX (hold->reach > 0.0 ? hold->reach : MIN (arm, 0.05), 1e-5);
+	for (i = 0; i < self->ones->len; i++)
+	{
+		const One    *one = &g_array_index (self->ones, One, i);
+		const gdouble pull = hold->pull * one->grip * most;
+
+		if (one->gone)
+			continue;
+		sums[0] += pull;
+		sums[1] += hold->shear * most;
+		sums[2] += hold->shear * most * hypot (hypot (one->x, one->y), arm);
+		/* pried over an edge of the face: the weaker way counts */
+		sums[3] += pull * (0.5 * self->height - fabs (one->y) + arm);
+		sums[4] += pull * (0.5 * self->width - fabs (one->x) + arm);
+	}
+	if (out_pull != NULL)
+		*out_pull = sums[0];
+	if (out_shear != NULL)
+		*out_shear = sums[1];
+	if (out_twist != NULL)
+		*out_twist = sums[2];
+	if (out_pry != NULL)
+		*out_pry = MIN (sums[3], sums[4]);
+}
+
+guint
+lrg_fastened_slide (LrgFastened   *self,
+                    const gdouble *move,
+                    const gdouble *turn,
+                    gdouble       *out_held)
+{
+	const LrgFasteningHold *hold;
+	gdouble                 held = 0.0;
+	gdouble                 most;
+	guint                   gone = 0;
+	guint                   i;
+
+	if (out_held != NULL)
+		*out_held = 1.0;
+	g_return_val_if_fail (LRG_IS_FASTENED (self) && move != NULL && turn != NULL, 0);
+	for (i = 0; i < 3; i++)
+		if (!isfinite (move[i]) || !isfinite (turn[i]))
+			return 0;
+	hold = get_hold (self, hypot (move[0], move[1]) > 0.0 ? atan2 (move[1], move[0]) : self->held_angle, 0.0);
+	most = 1.0 + hold->decade * log10 (TEST_TIME / 0.01);
+	for (i = 0; i < self->ones->len; i++)
+	{
+		One          *one = &g_array_index (self->ones, One, i);
+		const gdouble x = move[0] - turn[2] * one->y;
+		const gdouble y = move[1] + turn[2] * one->x;
+		const gdouble across = hypot (x, y);
+		const gdouble out = MAX (move[2] + turn[0] * one->y - turn[1] * one->x, 0.0);
+		const gdouble more = across / (hold->shear_slip + 1e-6) + out / (hold->pull_slip + 1e-6);
+		const gdouble share = more > 0.0 ? MIN ((1.0 - one->used) / more, 1.0) : 1.0;
+
+		if (one->gone)
+			continue;
+		one->shear[0] = across > 0.0 ? hold->shear * most * x / across : 0.0;
+		one->shear[1] = across > 0.0 ? hold->shear * most * y / across : 0.0;
+		one->pull = out > 0.0 ? hold->pull * one->grip * most : 0.0;
+		if (across > 0.0 || out > 0.0)
+			self->way = across > out ? hold->shear_way : hold->pull_way;
+		self->work += MAX (share, 0.0) * (across * hold->shear * most + out * one->pull);
+		one->slip += hypot (across, out);
+		one->used += more;
+		held = MAX (held, share);
+		self->creaked += hypot (across, out) / self->ones->len;
+		self->creaked_with = MAX (self->creaked_with, hypot (hold->shear, one->pull));
+		if (one->used >= 1.0)
+		{
+			let_go (self, one);
+			gone++;
+		}
+	}
+	if (out_held != NULL)
+		*out_held = MAX (held, 0.0);
+	return gone;
+}
+
+gdouble
+lrg_fastened_get_work (LrgFastened *self)
+{
+	g_return_val_if_fail (LRG_IS_FASTENED (self), 0.0);
+	return self->work;
+}
+
+gdouble
+lrg_fastened_get_play (LrgFastened *self)
+{
+	g_return_val_if_fail (LRG_IS_FASTENED (self), 0.0);
+	return get_hold (self, self->held_angle, self->held_pressure)->play;
 }
 
 guint
@@ -736,6 +890,9 @@ lrg_fastened_repair (LrgFastened *self)
 	lrg_fastened_set_layout (self, self->columns, self->rows, self->width, self->height);
 	self->creaked = 0.0;
 	self->n_snapped = 0;
+	self->dried = self->wettest = 0.0;
+	self->work = 0.0;
+	forget_hold (self);
 }
 
 void
@@ -747,12 +904,16 @@ lrg_fastened_save_state (LrgFastened    *self,
 	g_return_if_fail (LRG_IS_FASTENED (self) && LRG_IS_STATE_BUFFER (buffer));
 	lrg_state_buffer_write_uint32 (buffer, self->ones->len);
 	lrg_state_buffer_write_uint64 (buffer, self->random);
+	lrg_state_buffer_write_double (buffer, self->dried);
+	lrg_state_buffer_write_double (buffer, self->wettest);
+	lrg_state_buffer_write_double (buffer, self->work);
 	for (i = 0; i < self->ones->len; i++)
 	{
 		const One *one = &g_array_index (self->ones, One, i);
 
 		lrg_state_buffer_write_boolean (buffer, one->gone);
 		lrg_state_buffer_write_double (buffer, one->slip);
+		lrg_state_buffer_write_double (buffer, one->used);
 		lrg_state_buffer_write_double (buffer, one->age);
 		lrg_state_buffer_write_double (buffer, one->grip);
 		lrg_state_buffer_write_double (buffer, one->load);
@@ -768,12 +929,15 @@ lrg_fastened_load_state (LrgFastened     *self,
 {
 	g_autoptr(GArray) ones = NULL;
 	guint64           random;
+	gdouble           past[3];
 	guint             n;
 	guint             i;
 
 	g_return_val_if_fail (LRG_IS_FASTENED (self) && LRG_IS_STATE_BUFFER (buffer), FALSE);
 	n = lrg_state_buffer_read_uint32 (buffer);
 	random = lrg_state_buffer_read_uint64 (buffer);
+	for (i = 0; i < 3; i++)
+		past[i] = make_within (lrg_state_buffer_read_double (buffer), 0.0, 1e15);
 	if (!lrg_state_buffer_check (buffer, error))
 		return FALSE;
 	if (n != self->ones->len)
@@ -788,6 +952,7 @@ lrg_fastened_load_state (LrgFastened     *self,
 
 		one->gone = lrg_state_buffer_read_boolean (buffer);
 		one->slip = make_within (lrg_state_buffer_read_double (buffer), 0.0, 100.0);
+		one->used = make_within (lrg_state_buffer_read_double (buffer), 0.0, 1.0);
 		one->age = make_within (lrg_state_buffer_read_double (buffer), 0.0, 1.0);
 		one->grip = make_within (lrg_state_buffer_read_double (buffer), 0.0, 1.0);
 		one->load = make_within (lrg_state_buffer_read_double (buffer), 0.0, 1e9);
@@ -799,5 +964,9 @@ lrg_fastened_load_state (LrgFastened     *self,
 	g_array_unref (self->ones);
 	self->ones = g_steal_pointer (&ones);
 	self->random = random;
+	self->dried = past[0];
+	self->wettest = past[1];
+	self->work = past[2];
+	forget_hold (self);
 	return TRUE;
 }

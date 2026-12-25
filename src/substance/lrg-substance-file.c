@@ -105,6 +105,7 @@ _lrg_substance_doc_unref (SubstanceDoc *self)
 	g_free (self->based_on);
 	g_free (self->class_name);
 	g_free (self->about);
+	g_free (self->parts);
 	g_ptr_array_unref (self->entries);
 	g_ptr_array_unref (self->pairs);
 	g_free (self);
@@ -121,6 +122,7 @@ _lrg_substance_doc_copy (const SubstanceDoc *self)
 	copy->based_on = g_strdup (self->based_on);
 	copy->class_name = g_strdup (self->class_name);
 	copy->about = g_strdup (self->about);
+	copy->parts = g_strdup (self->parts);
 	for (i = 0; i < self->entries->len; i++)
 		g_ptr_array_add (copy->entries, copy_entry (g_ptr_array_index (self->entries, i)));
 	return copy;
@@ -158,6 +160,55 @@ line_of (const gchar *data,
 	return 0;
 }
 
+static const gchar *
+scalar (YamlNode *node)
+{
+	const gchar *text;
+
+	if (node == NULL || yaml_node_get_node_type (node) != YAML_NODE_SCALAR)
+		return NULL;
+	text = yaml_node_get_scalar (node);
+	return text != NULL && *text != '\0' ? text : NULL;
+}
+
+/* Whether @key says what a material is put together from; "layers" may also be a
+ * number, of how many there are. */
+static gboolean
+is_of_parts (const gchar *key,
+             YamlNode    *node)
+{
+	const gchar *text = scalar (node);
+
+	if (node == NULL)
+		return FALSE;
+	if (strcmp (key, "layers") == 0)
+		return text == NULL || (strcspn (text, "0123456789=") > 0 && strchr (text, '.') != text);
+	return (strcmp (key, "bars") == 0 || strcmp (key, "fibres") == 0) && text == NULL;
+}
+
+/* Adds the lines of @key as they stand, to be read by LrgLaminate. */
+static void
+keep_lines (GString     *out,
+            const gchar *data,
+            const gchar *key)
+{
+	const guint  line = line_of (data, key, FALSE);
+	const gchar *at = data;
+	const gchar *end;
+	guint        i;
+
+	for (i = 1; i < line; i++)
+		at = strchr (at, '\n') + 1;
+	if (line == 0)
+		return;
+	end = strchr (at, '\n');
+	/* on to the next line that is not moved in, nor one of a list */
+	while (end != NULL && (end[1] == ' ' || end[1] == '\t' || end[1] == '#' || end[1] == '\n' || (end[1] == '-' && end[2] == ' ')))
+		end = strchr (end + 1, '\n');
+	g_string_append_len (out, at, end != NULL ? end - at : (gssize) strlen (at));
+	g_string_append_c (out, '\n');
+}
+
 static gboolean
 refuse (GError      **error,
         const gchar  *path,
@@ -183,17 +234,6 @@ refuse (GError      **error,
 	else
 		g_set_error (error, LRG_SUBSTANCE_ERROR, LRG_SUBSTANCE_ERROR_PARSE, "%s: %s", path, what);
 	return FALSE;
-}
-
-static const gchar *
-scalar (YamlNode *node)
-{
-	const gchar *text;
-
-	if (node == NULL || yaml_node_get_node_type (node) != YAML_NODE_SCALAR)
-		return NULL;
-	text = yaml_node_get_scalar (node);
-	return text != NULL && *text != '\0' ? text : NULL;
 }
 
 /* { 20 C: 210 GPa, 600 C: 65 GPa } */
@@ -538,6 +578,16 @@ _lrg_substance_doc_new_from_data (const gchar  *name,
 		}
 		else if (strcmp (key, "sources") == 0)
 			sources = node;
+		else if (strcmp (key, "thickness") == 0 && is_of_parts ("layers", yaml_mapping_get_member (m, "layers")) && yaml_mapping_get_member (m, "layers") != NULL)
+			continue;               /* of the whole, for its layers: below */
+		else if (is_of_parts (key, node) && strcmp (self->type, "material") == 0)
+		{
+			GString *parts = g_string_new (self->parts);
+
+			keep_lines (parts, data, key);
+			g_free (self->parts);
+			self->parts = g_string_free (parts, FALSE);
+		}
 		else
 		{
 			entry = read_entry (key, node, where, line, error);
@@ -546,9 +596,17 @@ _lrg_substance_doc_new_from_data (const gchar  *name,
 			g_ptr_array_add (self->entries, entry);
 		}
 	}
+	if (self->parts != NULL && yaml_mapping_get_member (m, "thickness") != NULL)
+	{
+		GString *parts = g_string_new (self->parts);
+
+		keep_lines (parts, data, "thickness");
+		g_free (self->parts);
+		self->parts = g_string_free (parts, FALSE);
+	}
 	if (sources != NULL && !read_sources (self, sources, where, line_of (data, "sources", FALSE), error))
 		return NULL;
-	if (!of_pairs && self->based_on == NULL && self->class_name == NULL && strcmp (self->type, "material") == 0)
+	if (!of_pairs && self->based_on == NULL && self->class_name == NULL && self->parts == NULL && strcmp (self->type, "material") == 0)
 	{
 		refuse (error, where, 0, "what is it like? \"based-on: oak\" or \"class: wood\" is missing");
 		return NULL;
@@ -711,6 +769,8 @@ _lrg_substance_doc_to_data (const SubstanceDoc *self)
 	append_line (out, "class", self->class_name);
 	append_line (out, "based-on", self->based_on);
 	append_line (out, "about", self->about);
+	if (self->parts != NULL)
+		g_string_append (out, self->parts);
 	for (i = 0; i < self->entries->len; i++)
 		append_entry (out, g_ptr_array_index (self->entries, i));
 	/* each source once, with all it gives */

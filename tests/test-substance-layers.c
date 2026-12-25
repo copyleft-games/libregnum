@@ -76,7 +76,7 @@ test_stuff_asks (void)
 	lrg_stuff_free (copy);
 	g_assert_cmpuint (source.freed, ==, 1);
 	/* names */
-	g_assert_null (lrg_stuff_find ("pine"));
+	g_assert_null (lrg_stuff_find ("unobtainium"));
 	lrg_stuff_set_finder (test_stuff, NULL, NULL);
 	stuff = lrg_stuff_find ("pine");
 	g_assert_nonnull (stuff);
@@ -399,7 +399,8 @@ test_files (void)
 		{ "type: material\nlayers:\n  - { of: pine, thickness: .nan }\n", -1 },
 		{ "type: material\nlayers:\n  - { of: pine, thickness: 1, colour: red }\n", -1 },
 		{ "type: material\nbars:\n  - { of: steel, diameter: 0.01, spacing: 0.1, height: 0.01 }\n", LRG_LAMINATE_ERROR_INVALID },
-		{ "type: material\nlayers: 3\n", -1 },
+		{ "type: material\nlayers: pine 3 mm, steel\n", LRG_LAMINATE_ERROR_INVALID },
+		{ "type: material\nlayers: pine three\n", -1 },
 		{ "- 1\n- 2\n", -1 },
 		{ "", -1 }
 	};

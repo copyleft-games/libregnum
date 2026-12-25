@@ -1,0 +1,32 @@
+/* lrg-joint-private.h
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * A joint that yields: it holds with no more than it can, and gives while it does.
+ * For joints of the substance module, which know how much that is.
+ */
+
+#pragma once
+
+#include "lrg-joint.h"
+
+G_BEGIN_DECLS
+
+/* The most a joint holds with, in the space of its frame: N along +x (pulled apart;
+ * pressed together it holds whatever comes), N across x, N m about x, and N m about
+ * the others.  HUGE_VALF: no end; as every joint begins. */
+G_GNUC_INTERNAL void     _lrg_joint_set_most     (LrgJoint *self,
+                                                  gfloat    pull,
+                                                  gfloat    shear,
+                                                  gfloat    twist,
+                                                  gfloat    pry);
+/* Whether it had to give since it was last asked. */
+G_GNUC_INTERNAL gboolean _lrg_joint_take_yielded (LrgJoint *self);
+/* Puts its frame on body A elsewhere, without beginning anew. */
+G_GNUC_INTERNAL void     _lrg_joint_set_frame_a  (LrgJoint     *self,
+                                                  const gfloat *position,
+                                                  const gfloat *rotation);
+
+G_END_DECLS

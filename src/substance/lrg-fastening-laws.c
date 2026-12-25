@@ -59,20 +59,24 @@ static gdouble
 bearing_of (const LrgStuff *stuff,
             gdouble         diameter,
             gdouble         angle,
-            gboolean        drilled)
+            gboolean        drilled,
+            gdouble         factor)
 {
 	const gdouble d = diameter * 1e3;
 	const gdouble density = make_within (lrg_stuff_ask_or (stuff, "density", 400.0), 1.0, 2000.0);
+	/* wet, hot or rotten wood gives way as it does when it is pressed */
+	const gdouble weaker = is_fibrous (stuff) ? _lrg_stuff_get_change (stuff, "compressive-strength") * (1.0 - lrg_stuff_get_rot (stuff)) : 1.0;
 	gdouble       holds;
 
 	if (is_fibrous (stuff))
 	{
 		if (!drilled)
-			return 1e6 * 0.082 * density * pow (d, -0.3);                       /* EC5 8.15 */
-		holds = 1e6 * 0.082 * MAX (1.0 - 0.01 * d, 0.2) * density;              /* 8.16, 8.32 */
+			return 1e6 * factor * weaker * density * pow (d, -0.3);             /* EC5 8.15 */
+		holds = 1e6 * factor * weaker * MAX (1.0 - 0.01 * d, 0.2) * density;              /* 8.16, 8.32 */
 		if (d > 8.0)
 		{
-			const gdouble k90 = 1.35 + 0.015 * d;                               /* 8.33 */
+			/* 8.33: 1.35 for softwoods, 0.9 for hardwoods, which are the heavy ones */
+			const gdouble k90 = 1.35 - 0.45 * CLAMP ((density - 500.0) / 100.0, 0.0, 1.0) + 0.015 * d;
 
 			holds /= k90 * sin (angle) * sin (angle) + cos (angle) * cos (angle);
 		}
@@ -122,6 +126,98 @@ johansen (gdouble       f1,
 	return least;
 }
 
+/* What is left of the strength of a bar in wood that has little wood round it, or
+ * neighbours too near.  Eurocode 5: table 8.1 for rows along the grain, 8.2 (and 8.4
+ * for bolts) for distances, 8.18 for boards too thin to be nailed without a hole.
+ * Below those distances the code allows nothing; that strength goes down with the
+ * distance is the rule of the American code (NDS, "geometry factor"), from memory. */
+static gdouble
+wood_round (const LrgFasteningCase *what,
+            const LrgStuff         *side,
+            gdouble                 thickness,
+            gdouble                 angle,
+            gdouble                 diameter,
+            gboolean                bolt,
+            gboolean                drilled)
+{
+	const gdouble mm = diameter * 1e3;
+	const gdouble density = lrg_stuff_ask_or (side, "density", 400.0);
+	const gdouble c = fabs (cos (angle));
+	const gdouble s = fabs (sin (angle));
+	const gdouble grain = what->line_angle - angle;
+	const gboolean along_x = fabs (cos (grain)) > 0.7;
+	const guint   n = along_x ? what->columns : what->rows;
+	const guint   m = along_x ? what->rows : what->columns;
+	const gdouble a1 = (along_x ? what->column_spacing : what->row_spacing) / diameter;
+	const gdouble a2 = (along_x ? what->row_spacing : what->column_spacing) / diameter;
+	const gdouble end = NUMBER (what, "end-distance", 0.0, 0.0, 1e3) / diameter;
+	const gdouble edge = NUMBER (what, "edge-distance", 0.0, 0.0, 1e3) / diameter;
+	const gboolean dense = density > 460.0;       /* of 420 at the weakest twentieth */
+	gdouble       least[4];                 /* next along, next across, end, edge */
+	gdouble       left = 1.0;
+
+	if (bolt)
+	{
+		least[0] = 4.0 + c;
+		least[1] = 4.0;
+		least[2] = MAX (7.0, 80.0 / mm);
+		least[3] = MAX (2.0 + 2.0 * s, 3.0);
+	}
+	else if (drilled)
+	{
+		least[0] = 4.0 + c;
+		least[1] = 3.0 + s;
+		least[2] = 7.0 + 5.0 * c;
+		least[3] = 3.0 + (mm < 5.0 ? 2.0 : 4.0) * s;
+	}
+	else
+	{
+		least[0] = dense ? 7.0 + 8.0 * c : 5.0 + (mm < 5.0 ? 5.0 : 7.0) * c;
+		least[1] = dense ? 7.0 : 5.0;
+		least[2] = (dense ? 15.0 : 10.0) + 5.0 * c;
+		least[3] = (dense ? 7.0 : 5.0) + (mm < 5.0 ? 2.0 : 5.0) * s;
+	}
+	if (n > 1 && a1 > 0.0)
+	{
+		/* n in a row hold as n^k of them, as far as the load goes along it */
+		const gdouble k = a1 >= 14.0 ? 1.0 : a1 >= 10.0 ? 0.85 + 0.15 * (a1 - 10.0) / 4.0 : a1 >= 7.0 ? 0.7 + 0.05 * (a1 - 7.0) : MAX (0.5 + 0.2 * (a1 - 4.0) / 3.0, 0.3);
+
+		left *= pow (pow (n, (bolt ? 0.9 * MIN (pow (a1 / 13.0, 0.25), 1.0 / 0.9) : k) - 1.0), c * c);
+		left *= MIN (a1 / least[0], 1.0);
+	}
+	if (m > 1 && a2 > 0.0)
+		left *= MIN (a2 / least[1], 1.0);
+	if (end > 0.0)
+		left *= MIN (end / least[2], 1.0);
+	if (edge > 0.0)
+		left *= MIN (edge / least[3], 1.0);
+	if (!bolt && !drilled)
+		left *= MIN (thickness * 1e3 / MAX (7.0 * mm, (13.0 * mm - 30.0) * density / 400.0), 1.0);
+	return CLAMP (left, 0.02, 1.0);
+}
+
+/* Eurocode 5, 8.4: a beam that is pulled at across its grain near its lower edge
+ * splits along it, at 14 b root (h' / (1 - h' / h)), N and mm; for one bar of them.
+ * HUGE_VAL when it is not known how deep the beam is. */
+static gdouble
+splits_at (const LrgFasteningCase *what,
+           const LrgStuff         *side,
+           gdouble                 thickness,
+           gdouble                 angle)
+{
+	const gdouble depth = NUMBER (what, "depth", 0.0, 0.0, 1e3) * 1e3;
+	const gdouble edge = NUMBER (what, "edge-distance", 0.0, 0.0, 1e3) * 1e3;
+	const gboolean along_x = fabs (cos (what->line_angle - angle)) > 0.7;
+	const guint   m = along_x ? what->rows : what->columns;
+	const gdouble reach = edge + (MAX (m, 1u) - 1u) * (along_x ? what->row_spacing : what->column_spacing) * 1e3;
+	const gdouble s = fabs (sin (angle));
+
+	if (depth <= 0.0 || edge <= 0.0 || reach >= depth || s < 0.1)
+		return HUGE_VAL;
+	return NUMBER (what, "splitting", 14.0, 0.0, 1e6) * thickness * 1e3 * sqrt (reach / (1.0 - reach / depth)) * _lrg_stuff_get_change (side, "shear-strength") *
+	       (1.0 - lrg_stuff_get_rot (side)) / (s * MAX (what->columns * what->rows, 1u));
+}
+
 /* Nails, screws, bolts and rivets are bars; how they are held differs. */
 static LrgFasteningHold *
 hold_bar (const LrgFasteningCase *what,
@@ -142,6 +238,7 @@ hold_bar (const LrgFasteningCase *what,
 	const gboolean  wood2 = is_fibrous (what->far);
 	const gdouble   core = kind == 1 ? 0.7 * d : kind == 2 ? 0.863 * d : d;   /* in the thread */
 	const gdouble   mm = d * 1e3;
+	const gdouble   hole = NUMBER (what, "hole", 0.0, 0.0, 1.0);
 	const gdouble   s = sin (what->axis_angle);
 	const gdouble   c = cos (what->axis_angle);
 	gdouble         f1;
@@ -155,8 +252,8 @@ hold_bar (const LrgFasteningCase *what,
 
 	if (d <= 0.0 || t1 <= 0.0 || t2 <= 0.0 || own <= 0.0)
 		return hold;
-	f1 = MAX (bearing_of (what->near, d, what->near_angle, drilled), 1.0);
-	f2 = MAX (bearing_of (what->far, d, what->far_angle, drilled), 1.0);
+	f1 = MAX (bearing_of (what->near, d, what->near_angle, drilled, NUMBER (what, "bearing", 0.082, 0.0, 10.0)), 1.0);
+	f2 = MAX (bearing_of (what->far, d, what->far_angle, drilled, NUMBER (what, "bearing", 0.082, 0.0, 10.0)), 1.0);
 	/* along its axis: out of the wood, with its head through it, or in two */
 	breaks = own * 0.25 * G_PI * core * core * (kind >= 2 ? 0.9 : 1.0);
 	if (kind >= 2)
@@ -167,10 +264,14 @@ hold_bar (const LrgFasteningCase *what,
 
 		if (kind == 0)
 			/* what tests give, Wood Handbook 2010, eq. 8-1; into the end about 0.6 of it */
-			grip = 1e6 * 54.12 * pow (density * 1e-3, 2.5) * d * t2 * (s * s + 0.6 * c * c);
+			grip = 1e6 * NUMBER (what, "withdrawal", 54.12, 0.0, 1e4) * pow (density * 1e-3, 2.5) * d * t2 * (s * s + 0.6 * c * c);
 		else
-			grip = 1e6 * 0.52 * pow (mm, -0.5) * pow (t2 * 1e3, -0.1) * pow (density, 0.8) * d * t2 *
-			       MIN (mm / 8.0, 1.0) / (1.2 * c * c + s * s);                    /* 8.38 */
+			grip = 1e6 * NUMBER (what, "withdrawal", 0.52, 0.0, 1e4) * pow (mm, -0.5) * pow (t2 * 1e3, -0.1) * pow (density, 0.8) * d * t2 *
+			       MIN (mm / 8.0, 1.0) / (1.2 * c * c + s * s) *                   /* 8.38 */
+			       _lrg_stuff_get_change (what->far, "shear-strength");
+		/* a nail that stays in wet wood holds as well as in dry (Wood Handbook 2010, 8-1);
+		 * it is getting dry that loosens it, see @shrinks */
+		grip *= 1.0 - lrg_stuff_get_rot (what->far);
 	}
 	else
 		/* a thread cuts it out, a smooth nail only rubs */
@@ -193,7 +294,7 @@ hold_bar (const LrgFasteningCase *what,
 	{
 		const gdouble most_rope = kind == 0 ? 0.15 : kind == 1 ? 1.0 : 0.25;                                /* 8.2.2 */
 
-		moment = 1e-3 * 0.3 * own * 1e-6 * pow (core * 1e3 * (kind == 1 ? 1.1 : 1.0), 2.6);                 /* 8.14, 8.30 */
+		moment = 1e-3 * NUMBER (what, "bending", 0.3, 0.0, 10.0) * own * 1e-6 * pow (core * 1e3 * (kind == 1 ? 1.1 : 1.0), 2.6);                 /* 8.14, 8.30 */
 		if (wood1 && wood2)
 			hold->shear = johansen (f1, t1, f2, t2, d, moment, 0.25 * hold->pull, &hold->shear_way);
 		else
@@ -222,6 +323,33 @@ hold_bar (const LrgFasteningCase *what,
 		stiff = 1e3 * pow (lrg_stuff_ask_or (wood2 ? what->far : what->near, "density", 400.0), 1.5) *
 		        (drilled || kind > 0 ? mm / 23.0 : pow (mm, 0.8) / 30.0) * (wood1 && wood2 ? 1.0 : 2.0);     /* table 7.1 */
 		hold->shear_slip = MIN (0.015, 5.0 * d);
+		{
+			gdouble left = 1.0;
+			gdouble splits = HUGE_VAL;
+
+			if (wood1)
+			{
+				left = wood_round (what, what->near, t1, what->near_angle, d, kind == 2, drilled);
+				splits = splits_at (what, what->near, t1, what->near_angle);
+			}
+			if (wood2)
+			{
+				left = MIN (left, wood_round (what, what->far, t2, what->far_angle, d, kind == 2, drilled));
+				splits = MIN (splits, splits_at (what, what->far, t2, what->far_angle));
+			}
+			if (left < 1.0 || splits < hold->shear)
+			{
+				/* wood that splits does so at once, and holds a nail that is pulled no better */
+				hold->shear = MIN (hold->shear * left, splits);
+				if (left < 0.6 || splits <= hold->shear)
+				{
+					hold->shear_way = "splits along the grain";
+					hold->shear_slip = MIN (hold->shear_slip, 0.0005);
+				}
+				if (kind < 2 && left < 0.6)
+					hold->pull *= left / 0.6;
+			}
+		}
 	}
 	else
 	{
@@ -230,7 +358,13 @@ hold_bar (const LrgFasteningCase *what,
 		cut = 0.6 * own * 0.25 * G_PI * core * core;                                                        /* EC3 table 3.4 */
 		stiff = 0.4 * d / (1.0 / (lrg_stuff_ask_or (what->near, "stiffness", 2e11)) + 1.0 / lrg_stuff_ask_or (what->far, "stiffness", 2e11));
 		hold->shear_slip = yields (what->own) ? 0.15 * d : 0.0;
+		/* Eurocode 3, table 3.4: holes larger than usual (by 1 mm up to M14, 2 up to
+		 * M24, then 3) bear a fifth less */
+		if (hole > d0 + (d0 <= 0.0141 ? 0.0011 : d0 <= 0.0241 ? 0.0021 : 0.0031))
+			hold->shear *= 0.8;
 	}
+	if (hole > d0)
+		hold->play = hole - d;
 	if (cut < hold->shear)
 	{
 		hold->shear = cut;
@@ -247,6 +381,9 @@ hold_bar (const LrgFasteningCase *what,
 	hold->decade = wood1 || wood2 ? 0.063 : 0.0;
 	/* Guesses: turned back and forth hard, nails and bolts work loose within some
 	 * hundred times, screws hardly, rivets not. */
+	/* nails lose up to three quarters of what they are pulled out with when the wood
+	 * has been wet and dry again (Wood Handbook 2010, page 8-3) */
+	hold->shrinks = kind == 0 && wood2 ? NUMBER (what, "shrinks", 0.75, 0.0, 1.0) : 0.0;
 	hold->loosens = NUMBER (what, "loosens", kind == 0 ? 0.01 : kind == 1 ? 0.001 : kind == 2 ? 0.004 : 0.0, 0.0, 1.0);
 	return hold;
 }
@@ -331,8 +468,15 @@ hold_bond (const LrgFasteningCase *what,
 		}
 	}
 	else if (kind == 1)
-		/* Eurocode 6, 3.6.2: what lies on it helps it by rubbing */
+	{
+		/* Eurocode 6, 3.6.2: 0.2 MPa is what bricks hold to mortar with, which is less than
+		 * it holds together itself; what lies on it helps it by rubbing */
+		const gdouble bond = NUMBER (what, "bond", 0.2e6, 0.0, 1e9);
+
+		shear = MIN (shear, bond);
+		pull = MIN (pull, bond);
 		shear += NUMBER (what, "friction", 0.4, 0.0, 2.0) * what->pressure;
+	}
 	for (i = 0; i < 2; i++)
 	{
 		const gdouble angle = i == 0 ? what->near_angle : what->far_angle;
@@ -400,7 +544,7 @@ hold_seam (const LrgFasteningCase *what,
 	const gdouble     needle = NUMBER (what, "needle", 3.0 * d, 0.0, 0.1);
 	const gdouble     rows = NUMBER (what, "rows", 1.0, 1.0, 20.0);
 	const gdouble     thread = tension_of (what->own) * 0.25 * G_PI * d * d;
-	/* ASTM D6193, lockstitch: stitches times thread times 1.5, for its loops hold
+	/* Lockstitch: stitches times thread times 1.5 (Coats, estimating seam strength), for its loops hold
 	 * less than twice the thread */
 	const gdouble     seam = 1.5 * stitches * rows * thread * what->length;
 	gdouble           cloth = HUGE_VAL;
@@ -463,43 +607,23 @@ _lrg_fastening_register_built_in (void)
 	lrg_fastening_register_law ("knot", hold_knot, NULL, NULL);
 }
 
-void
-_lrg_fastening_set_usual (const gchar *law,
-                          LrgStuff    *stuff)
+LrgStuff *
+_lrg_fastening_find_usual (const gchar *law)
 {
-	/* What the thing itself is made of, not what it joins.  Nail wire: 600 MPa (EN
-	 * 14592 asks for that); screws: 800; bolts: class 8.8 of ISO 898-1; polyester
-	 * thread; PVA glue, mortar M5 of Eurocode 6 with bricks (0.2 MPa, 3.6.2); ice
-	 * at -10 degrees Celsius (Petrovic 2003). */
-	static const struct
-	{
-		const gchar *law;
-		gdouble      stiffness;
-		gdouble      tension;
-		gdouble      shear;
-		gdouble      strain;
-	} usual[] = {
-		{ "nail", 2.1e11, 600e6, 346e6, 0.05 },
-		{ "screw", 2.1e11, 800e6, 462e6, 0.05 },
-		{ "bolt", 2.1e11, 800e6, 480e6, 0.12 },
-		{ "rivet", 2.1e11, 400e6, 240e6, 0.2 },
-		{ "weld", 2.1e11, 460e6, 265e6, 0.2 },
-		{ "glue", 1.5e9, 12e6, 10e6, 0.03 },
-		{ "mortar", 5e9, 0.2e6, 0.2e6, 0.0 },
-		{ "ice", 9e9, 1.4e6, 0.6e6, 0.0 },
-		{ "seam", 8e9, 700e6, 400e6, 0.15 }
+	/* What the thing itself is made of, not what it joins. */
+	static const gchar *const usual[][2] = {
+		{ "nail", "nail-wire" }, { "screw", "screw-steel" }, { "bolt", "bolt-steel" }, { "rivet", "rivet-steel" }, { "weld", "weld-metal" },
+		{ "glue", "wood-glue" }, { "mortar", "mortar" }, { "ice", "ice" }, { "seam", "polyester-yarn" }
 	};
-	guint i;
+	LrgStuff *stuff = NULL;
+	guint     i;
 
-	for (i = 0; i < G_N_ELEMENTS (usual); i++)
-		if (g_str_equal (law, usual[i].law))
-		{
-			lrg_stuff_set_number (stuff, "stiffness", usual[i].stiffness);
-			lrg_stuff_set_number (stuff, "tensile-strength", usual[i].tension);
-			lrg_stuff_set_number (stuff, "shear-strength", usual[i].shear);
-			lrg_stuff_set_number (stuff, "strain-at-break", usual[i].strain);
-			lrg_stuff_set_number (stuff, "poisson-ratio", 0.3);
-			if (g_str_equal (law, "ice"))
-				lrg_stuff_set_state (stuff, 263.15, 0.0, 0.0);
-		}
+	for (i = 0; i < G_N_ELEMENTS (usual) && stuff == NULL; i++)
+		if (g_str_equal (law, usual[i][0]))
+			stuff = lrg_stuff_find (usual[i][1]);
+	if (stuff == NULL)
+		return lrg_stuff_new ();
+	if (g_str_equal (law, "ice"))
+		lrg_stuff_set_state (stuff, 263.15, 0.0, 0.0);
+	return stuff;
 }

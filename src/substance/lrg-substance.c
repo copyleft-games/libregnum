@@ -13,6 +13,9 @@
 #include <math.h>
 #include <string.h>
 
+#include "../lrg-log.h"
+#include "lrg-laminate.h"
+#include "lrg-make-private.h"
 #include "lrg-substance-private.h"
 
 #define WATER_DENSITY    (998.2)
@@ -32,6 +35,10 @@ struct _LrgSubstance
 	SubstanceDoc  *doc;
 	GPtrArray     *old;           /* tables readers may still look at */
 	GPtrArray     *old_docs;      /* whose title somebody may still hold */
+
+	GRecMutex            parts_lock;    /* of what follows */
+	LrgLaminate         *laminate;      /* of what it is put together from; NULL: not asked for */
+	const SubstanceData *laminate_of;
 };
 
 G_DEFINE_FINAL_TYPE (LrgSubstance, lrg_substance, G_TYPE_OBJECT)
@@ -43,6 +50,7 @@ enum
 };
 
 static guint signals[N_SIGNALS];
+static gint  n_changes;               /* atomic */
 
 GType
 lrg_substance_origin_get_type (void)
@@ -97,6 +105,8 @@ lrg_substance_finalize (GObject *object)
 	_lrg_substance_doc_unref (self->doc);
 	g_free (self->name);
 	g_mutex_clear (&self->lock);
+	g_clear_object (&self->laminate);
+	g_rec_mutex_clear (&self->parts_lock);
 	G_OBJECT_CLASS (lrg_substance_parent_class)->finalize (object);
 }
 
@@ -122,6 +132,7 @@ lrg_substance_init (LrgSubstance *self)
 {
 	g_weak_ref_init (&self->library, NULL);
 	g_mutex_init (&self->lock);
+	g_rec_mutex_init (&self->parts_lock);
 	self->old = g_ptr_array_new_with_free_func ((GDestroyNotify) _lrg_substance_data_free);
 	self->old_docs = g_ptr_array_new_with_free_func ((GDestroyNotify) _lrg_substance_doc_unref);
 }
@@ -160,6 +171,7 @@ _lrg_substance_replace (LrgSubstance  *self,
 	{
 		g_ptr_array_add (self->old, self->data);
 		g_atomic_pointer_set (&self->data, data);
+		g_atomic_int_inc (&n_changes);
 	}
 	g_atomic_int_set (&self->generation, generation);
 	g_mutex_unlock (&self->lock);
@@ -224,9 +236,11 @@ typedef struct
 {
 	const SubstanceData *data;
 	const gdouble       *at;
+	LrgSubstance        *self;
 } Asked;
 
-static gdouble value_at (const SubstanceData  *data,
+static gdouble value_at (LrgSubstance         *self,
+                         const SubstanceData  *data,
                          const SubstanceValue *v,
                          const gdouble        *at);
 
@@ -237,21 +251,85 @@ ask_at (guint    property,
 	const Asked          *asked = user_data;
 	const SubstanceValue *v = value_of (asked->data, property);
 
-	return v != NULL ? value_at (asked->data, v, asked->at) : NAN;
+	if (asked->data->parts != NULL)
+		return lrg_substance_get_at (asked->self, property, asked->at[0], asked->at[1], asked->at[2]);
+	return v != NULL ? value_at (asked->self, asked->data, v, asked->at) : NAN;
 }
 
 static gdouble
-value_at (const SubstanceData  *data,
+value_at (LrgSubstance         *self,
+          const SubstanceData  *data,
           const SubstanceValue *v,
           const gdouble        *at)
 {
-	Asked asked = { data, at };
+	Asked asked = { data, at, self };
 
 	if (v->kind != LRG_SUBSTANCE_KIND_NUMBER)
 		return NAN;
 	if (v->rule != NULL)
 		return _lrg_substance_rule_run (v->rule, ask_at, &asked);
 	return v->base * _lrg_substance_value_curves (v, at);
+}
+
+guint
+_lrg_substance_get_changes (void)
+{
+	return (guint) g_atomic_int_get (&n_changes);
+}
+
+/* What is put together from others knows what follows from them; what its own file, or
+ * that of a material it is based on, says of the whole wins, what is only usual in its
+ * class does not. */
+static gboolean
+ask_parts (LrgSubstance         *self,
+           const SubstanceData  *data,
+           const SubstanceValue *v,
+           const gchar          *property,
+           gdouble               temperature,
+           gdouble               wetness,
+           gdouble               rate,
+           gdouble              *out_value)
+{
+	if (data->parts == NULL || property == NULL ||
+	    (v != NULL && (v->origin == LRG_SUBSTANCE_ORIGIN_GIVEN || v->origin == LRG_SUBSTANCE_ORIGIN_TAKEN_OVER ||
+	                   (v->rule != NULL && !_lrg_laminate_works_out (property)))))
+		return FALSE;
+	if (v == NULL && !_lrg_laminate_works_out (property))
+	{
+		/* a law that makes it of others holds for the whole as well: how fast warmth goes
+		 * through follows from what conducts and what holds it, and is no mean */
+		const guint    number = lrg_substance_property_find (property);
+		SubstanceRule *rule = number != 0 ? _lrg_substance_property_get_rule (number) : NULL;
+		const gdouble  at[SUBSTANCE_AXES] = { temperature, wetness, rate, NAN };
+		Asked          asked = { data, at, self };
+
+		*out_value = rule != NULL ? _lrg_substance_rule_run (rule, ask_at, &asked) : NAN;
+		if (isfinite (*out_value))
+			return TRUE;
+	}
+	g_rec_mutex_lock (&self->parts_lock);
+	if (self->laminate_of != data)
+	{
+		g_autofree gchar  *text = g_strconcat ("type: material\n", data->parts, NULL);
+		g_autoptr(GError)  error = NULL;
+
+		self->laminate_of = data;
+		g_clear_object (&self->laminate);
+		self->laminate = lrg_laminate_new_from_data (text, -1, NULL, NULL, &error);
+		if (self->laminate == NULL)
+			lrg_warning (LRG_LOG_DOMAIN_CORE, "Materials: %s: what it is put together from: %s", self->name, error->message);
+	}
+	*out_value = self->laminate != NULL ? lrg_laminate_ask (self->laminate, property, temperature, wetness, rate) : NAN;
+	g_rec_mutex_unlock (&self->parts_lock);
+	return isfinite (*out_value);
+}
+
+static const gchar *
+name_of (guint property)
+{
+	const LrgSubstanceProperty *p = lrg_substance_property_get (property);
+
+	return p != NULL ? p->name : NULL;
 }
 
 /* ==========================================================================
@@ -308,10 +386,17 @@ gdouble
 lrg_substance_get (LrgSubstance *self,
                    guint         property)
 {
+	const SubstanceData  *data;
 	const SubstanceValue *v;
+	gdouble               value;
 
 	g_return_val_if_fail (LRG_IS_SUBSTANCE (self), NAN);
-	v = value_of (_lrg_substance_get_data (self), property);
+	data = _lrg_substance_get_data (self);
+	v = value_of (data, property);
+	if (data->parts != NULL && ask_parts (self, data, v, name_of (property), NAN, NAN, NAN, &value))
+		return value;
+	if (data->parts != NULL && v != NULL && v->rule != NULL)
+		return lrg_substance_get_at (self, property, NAN, NAN, NAN);
 	return v != NULL ? v->plain : NAN;
 }
 
@@ -325,11 +410,14 @@ lrg_substance_get_at (LrgSubstance *self,
 	const gdouble         at[SUBSTANCE_AXES] = { temperature, wetness, rate, NAN };
 	const SubstanceData  *data;
 	const SubstanceValue *v;
+	gdouble               value;
 
 	g_return_val_if_fail (LRG_IS_SUBSTANCE (self), NAN);
 	data = _lrg_substance_get_data (self);
 	v = value_of (data, property);
-	return v != NULL ? value_at (data, v, at) : NAN;
+	if (data->parts != NULL && ask_parts (self, data, v, name_of (property), temperature, wetness, rate, &value))
+		return value;
+	return v != NULL ? value_at (self, data, v, at) : NAN;
 }
 
 gdouble
@@ -346,7 +434,9 @@ lrg_substance_get_along (LrgSubstance     *self,
 	at[axis] = x;
 	data = _lrg_substance_get_data (self);
 	v = value_of (data, property);
-	return v != NULL ? value_at (data, v, at) : NAN;
+	if (data->parts != NULL && axis != LRG_SUBSTANCE_AXIS_FREQUENCY)
+		return lrg_substance_get_at (self, property, at[0], at[1], at[2]);
+	return v != NULL ? value_at (self, data, v, at) : NAN;
 }
 
 gdouble
@@ -356,8 +446,18 @@ lrg_substance_ask (gpointer     self,
                    gdouble      wetness,
                    gdouble      rate)
 {
+	const guint number = property != NULL ? lrg_substance_property_find (property) : 0;
+
 	g_return_val_if_fail (property != NULL, NAN);
-	return lrg_substance_get_at (self, lrg_substance_property_find (property), temperature, wetness, rate);
+	if (number == 0 && LRG_IS_SUBSTANCE (self))
+	{
+		/* a name only parts know: "first-crack", "bending-stiffness" */
+		const SubstanceData *data = _lrg_substance_get_data (self);
+		gdouble              value;
+
+		return ask_parts (self, data, NULL, property, temperature, wetness, rate, &value) ? value : NAN;
+	}
+	return lrg_substance_get_at (self, number, temperature, wetness, rate);
 }
 
 const gchar *
@@ -390,10 +490,15 @@ LrgSubstanceOrigin
 lrg_substance_get_origin (LrgSubstance *self,
                           guint         property)
 {
+	const SubstanceData  *data;
 	const SubstanceValue *v;
+	gdouble               value;
 
 	g_return_val_if_fail (LRG_IS_SUBSTANCE (self), LRG_SUBSTANCE_ORIGIN_UNKNOWN);
-	v = value_of (_lrg_substance_get_data (self), property);
+	data = _lrg_substance_get_data (self);
+	v = value_of (data, property);
+	if (data->parts != NULL && ask_parts (self, data, v, name_of (property), NAN, NAN, NAN, &value))
+		return LRG_SUBSTANCE_ORIGIN_WORKED_OUT;
 	return v != NULL ? v->origin : LRG_SUBSTANCE_ORIGIN_UNKNOWN;
 }
 
@@ -405,7 +510,11 @@ lrg_substance_is_guess (LrgSubstance *self,
 
 	g_return_val_if_fail (LRG_IS_SUBSTANCE (self), FALSE);
 	v = value_of (_lrg_substance_get_data (self), property);
-	return v != NULL && v->guess;
+	if (v == NULL || !v->guess)
+		return FALSE;
+	/* what follows from its parts is no guess of its class */
+	return _lrg_substance_get_data (self)->parts == NULL || lrg_substance_get_origin (self, property) != LRG_SUBSTANCE_ORIGIN_WORKED_OUT ||
+	       v->origin == LRG_SUBSTANCE_ORIGIN_WORKED_OUT;
 }
 
 const gchar *
@@ -466,6 +575,13 @@ lrg_substance_describe (LrgSubstance *self,
 	g_return_val_if_fail (LRG_IS_SUBSTANCE (self), NULL);
 	v = value_of (_lrg_substance_get_data (self), property);
 	p = lrg_substance_property_get (property);
+	if (p != NULL && _lrg_substance_get_data (self)->parts != NULL && lrg_substance_get_origin (self, property) == LRG_SUBSTANCE_ORIGIN_WORKED_OUT &&
+	    (v == NULL || v->origin != LRG_SUBSTANCE_ORIGIN_WORKED_OUT))
+	{
+		g_autofree gchar *number = lrg_substance_format_number (lrg_substance_get (self, property), p->unit);
+
+		return g_strconcat (number, ", worked out from its parts", NULL);
+	}
 	if (v == NULL || p == NULL)
 		return g_strdup ("not known");
 	out = g_string_new (NULL);

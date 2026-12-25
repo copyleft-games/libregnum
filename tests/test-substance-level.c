@@ -415,8 +415,10 @@ read_rust (GObject  *entity,
            gdouble  *out_temperature,
            gdouble  *out_wetness,
            gdouble  *out_loss,
+           gdouble  *out_rot,
            gpointer  user_data)
 {
+	(void) out_rot;
 	*out_loss = *(gdouble *) user_data;
 	*out_temperature = 280.0;
 	return TRUE;
@@ -563,6 +565,8 @@ main (int   argc,
       char *argv[])
 {
 	g_test_init (&argc, &argv, NULL);
+	/* all of it is off until somebody switches it on */
+	g_assert_true (lrg_substance_parts_set_text (lrg_substance_parts_get_default (), "joints, straps, change", NULL));
 	g_test_add_func ("/substance/level/crate-holds", test_crate_holds);
 	g_test_add_func ("/substance/level/crate-goes", test_crate_goes);
 	g_test_add_func ("/substance/level/crate-steps", test_crate_steps);

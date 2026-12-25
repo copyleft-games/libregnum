@@ -768,6 +768,11 @@ finish (Build       *b,
 	self->lineage = g_strv_builder_end (lineage);
 	for (i = 0; self->lineage[i] != NULL; i++)
 		add_text (&self->stamp, self->lineage[i]);
+	/* what it is based on may be put together from parts */
+	for (i = 0; i < docs->len && self->parts == NULL; i++)
+		self->parts = g_strdup (((SubstanceDoc *) g_ptr_array_index (docs, i))->parts);
+	if (self->parts != NULL)
+		add_text (&self->stamp, self->parts);
 	return self;
 }
 
@@ -888,5 +893,6 @@ _lrg_substance_data_free (SubstanceData *self)
 	g_free (self->slots);
 	g_free (self->class_name);
 	g_strfreev (self->lineage);
+	g_free (self->parts);
 	g_free (self);
 }

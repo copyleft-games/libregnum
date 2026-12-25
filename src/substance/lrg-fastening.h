@@ -53,6 +53,9 @@ typedef enum
  * @decade: share of its strength it loses for each ten times longer it is
  *   loaded; 0: none
  * @loosens: share of its grip it loses each time a heavy load turns round
+ * @play: m the two may go to and fro before it bears: a bolt in a hole that is too
+ *   large
+ * @shrinks: share of its pull it loses when what it is in has been wet and dry again
  * @reach: m from its middle at which it works against being twisted or pried
  *   over: half its thickness; 0: that of its patch
  * @pull_way: (transfer none): how it goes when pulled, one word or two
@@ -73,6 +76,8 @@ typedef struct
 	gdouble      power;
 	gdouble      decade;
 	gdouble      loosens;
+	gdouble      play;
+	gdouble      shrinks;
 	gdouble      reach;
 	const gchar *pull_way;
 	const gchar *shear_way;
@@ -159,6 +164,10 @@ G_DECLARE_FINAL_TYPE (LrgFastening, lrg_fastening, LRG, FASTENING, GObject)
  * @line_angle: between the sliding load and the length of a weld or seam
  * @area: m2 for each nail, or of each patch
  * @length: m of the joint for each of them
+ * @columns: how many stand in a row along x
+ * @rows: how many rows there are
+ * @column_spacing: m from one to the next along x
+ * @row_spacing: m from row to row
  * @pressure: Pa the two are pressed together with there
  *
  * What a law is asked about.
@@ -179,6 +188,10 @@ typedef struct
 	gdouble         line_angle;
 	gdouble         area;
 	gdouble         length;
+	guint           columns;
+	guint           rows;
+	gdouble         column_spacing;
+	gdouble         row_spacing;
 	gdouble         pressure;
 } LrgFasteningCase;
 
