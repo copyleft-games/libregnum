@@ -49,6 +49,7 @@ struct _LrgFailureSheet
 	gdouble                 offset;      /* z of the middle of a layer in the whole */
 	gdouble                 gap;         /* m of air behind it */
 	guint                   struck;      /* the layer that tells of a hit */
+	gboolean                guest;       /* somebody else says what happens to it */
 	guint                   epoch;       /* another one when scars went that were there */
 	guint                   next;        /* the number of the next scar */
 	gdouble                 open_sum;    /* m2 open by the first @open_known scars of @open_epoch */
@@ -1068,6 +1069,9 @@ lrg_failure_sheet_strike (LrgFailureSheet *self,
 	}
 	if (scar.mark.way == LRG_FAILURE_WAY_NOTHING && !scar.mark.stuck && !scar.mark.through)
 		return FALSE;
+	/* it is known what will happen, and it happens when the host says so */
+	if (self->guest)
+		return TRUE;
 	if (self->settings == NULL || lrg_failure_settings_is_on (self->settings, LRG_FAILURE_PART_SCARS))
 	{
 		if (scar.mark.through && (scar.mark.way == LRG_FAILURE_WAY_SHATTER || !spot))
@@ -1465,6 +1469,12 @@ strike_mesh (LrgFailureSheet *self,
 		if (scar.mark.crater_depth > 0.0)
 			scar.mark.crater_depth = MIN (scar.mark.crater_depth + thick - here, thick);
 		self->way_out = c->way + path;
+		if (self->guest)
+		{
+			if (!spot || !go_on (&one, load, &now))
+				break;
+			continue;
+		}
 		if (keeps)
 		{
 			get_shape (self, &shape);
@@ -1824,12 +1834,42 @@ sheet_state_id (LrgSimStateful *s)
 }
 
 static void
+write_scar (LrgFailureSheet   *self,
+            const FailureScar *scar,
+            LrgStateBuffer    *buffer)
+{
+	guint k;
+
+	lrg_state_buffer_write_string (buffer, scar->mark.name);
+	lrg_state_buffer_write_uint32 (buffer, scar->mark.way);
+	lrg_state_buffer_write_uint32 (buffer, (scar->mark.through ? 1u : 0u) | (scar->mark.stuck ? 2u : 0u));
+	lrg_state_buffer_write_uint32 (buffer, scar->mark.petals);
+	lrg_state_buffer_write_uint32 (buffer, scar->mark.cracks);
+	lrg_state_buffer_write_uint32 (buffer, scar->mark.rings);
+	for (k = 0; k < G_N_ELEMENTS (mark_doubles); k++)
+		lrg_state_buffer_write_double (buffer, G_STRUCT_MEMBER (gdouble, &scar->mark, mark_doubles[k]));
+	lrg_state_buffer_write_double (buffer, scar->at[0]);
+	lrg_state_buffer_write_double (buffer, scar->at[1]);
+	for (k = 0; k < 3; k++)
+		lrg_state_buffer_write_double (buffer, scar->way[k]);
+	lrg_state_buffer_write_uint64 (buffer, scar->seed);
+	if (self->base != NULL)
+	{
+		for (k = 0; k < 3; k++)
+			lrg_state_buffer_write_double (buffer, scar->origin[k]);
+		for (k = 0; k < 9; k++)
+			lrg_state_buffer_write_double (buffer, scar->axes[k]);
+		lrg_state_buffer_write_double (buffer, scar->deep);
+		lrg_state_buffer_write_boolean (buffer, scar->inside_out);
+	}
+}
+
+static void
 sheet_save_state (LrgSimStateful *s,
                   LrgStateBuffer *buffer)
 {
 	LrgFailureSheet *self = LRG_FAILURE_SHEET (s);
 	guint            i;
-	guint            k;
 
 	lrg_state_buffer_write_uint32 (buffer, STATE_VERSION);
 	lrg_state_buffer_write_boolean (buffer, self->gone);
@@ -1839,36 +1879,167 @@ sheet_save_state (LrgSimStateful *s,
 	lrg_state_buffer_write_double (buffer, self->lost_mass);
 	lrg_state_buffer_write_uint32 (buffer, self->scars->len);
 	for (i = 0; i < self->scars->len; i++)
-	{
-		const FailureScar *scar = &g_array_index (self->scars, FailureScar, i);
-
-		lrg_state_buffer_write_string (buffer, scar->mark.name);
-		lrg_state_buffer_write_uint32 (buffer, scar->mark.way);
-		lrg_state_buffer_write_uint32 (buffer, (scar->mark.through ? 1u : 0u) | (scar->mark.stuck ? 2u : 0u));
-		lrg_state_buffer_write_uint32 (buffer, scar->mark.petals);
-		lrg_state_buffer_write_uint32 (buffer, scar->mark.cracks);
-		lrg_state_buffer_write_uint32 (buffer, scar->mark.rings);
-		for (k = 0; k < G_N_ELEMENTS (mark_doubles); k++)
-			lrg_state_buffer_write_double (buffer, G_STRUCT_MEMBER (gdouble, &scar->mark, mark_doubles[k]));
-		lrg_state_buffer_write_double (buffer, scar->at[0]);
-		lrg_state_buffer_write_double (buffer, scar->at[1]);
-		for (k = 0; k < 3; k++)
-			lrg_state_buffer_write_double (buffer, scar->way[k]);
-		lrg_state_buffer_write_uint64 (buffer, scar->seed);
-		if (self->base != NULL)
-		{
-			for (k = 0; k < 3; k++)
-				lrg_state_buffer_write_double (buffer, scar->origin[k]);
-			for (k = 0; k < 9; k++)
-				lrg_state_buffer_write_double (buffer, scar->axes[k]);
-			lrg_state_buffer_write_double (buffer, scar->deep);
-			lrg_state_buffer_write_boolean (buffer, scar->inside_out);
-		}
-	}
+		write_scar (self, &g_array_index (self->scars, FailureScar, i), buffer);
 	/* its layers, each as if it were one of its own */
 	lrg_state_buffer_write_uint32 (buffer, self->layers != NULL ? self->layers->len : 0u);
 	for (i = 0; self->layers != NULL && i < self->layers->len; i++)
 		sheet_save_state (LRG_SIM_STATEFUL (layer_of (self, i)), buffer);
+}
+
+/* FALSE when it makes no sense */
+static gboolean
+read_scar (LrgFailureSheet *self,
+           LrgStateBuffer  *buffer,
+           guint            version,
+           FailureScar     *scar)
+{
+	g_autofree gchar *name = NULL;
+	guint32           flags;
+	gboolean          good;
+	guint             k;
+
+	memset (scar, 0, sizeof *scar);
+	name = lrg_state_buffer_read_string (buffer);
+	g_strlcpy (scar->mark.name, name != NULL ? name : "", sizeof scar->mark.name);
+	scar->mark.way = lrg_state_buffer_read_uint32 (buffer);
+	flags = lrg_state_buffer_read_uint32 (buffer);
+	scar->mark.through = (flags & 1u) != 0;
+	scar->mark.stuck = (flags & 2u) != 0;
+	scar->mark.petals = lrg_state_buffer_read_uint32 (buffer);
+	scar->mark.cracks = lrg_state_buffer_read_uint32 (buffer);
+	scar->mark.rings = lrg_state_buffer_read_uint32 (buffer);
+	good = (guint) scar->mark.way <= LRG_FAILURE_WAY_OTHER && scar->mark.petals <= 24u && scar->mark.cracks <= 200u && scar->mark.rings <= 20u;
+	for (k = 0; k < G_N_ELEMENTS (mark_doubles); k++)
+	{
+		const gdouble value = lrg_state_buffer_read_double (buffer);
+
+		good = good && value >= 0.0 && value <= G_MAXDOUBLE;
+		G_STRUCT_MEMBER (gdouble, &scar->mark, mark_doubles[k]) = value;
+	}
+	good = good && scar->mark.dent_depth <= 1e5 && MAX (scar->mark.radius, scar->mark.open_radius) <= 1e5;
+	for (k = 0; k < 2; k++)
+	{
+		scar->at[k] = lrg_state_buffer_read_double (buffer);
+		good = good && fabs (scar->at[k]) <= 0.5 * (k == 0 ? self->width : self->height);
+	}
+	for (k = 0; k < 3; k++)
+	{
+		scar->way[k] = lrg_state_buffer_read_double (buffer);
+		good = good && fabs (scar->way[k]) <= 1.0 + 1e-9;
+	}
+	scar->seed = lrg_state_buffer_read_uint64 (buffer);
+	scar->side = scar->way[2] < 0.0 ? 1.0 : -1.0;
+	if (self->base != NULL && version >= 2u)
+	{
+		for (k = 0; k < 3; k++)
+		{
+			scar->origin[k] = lrg_state_buffer_read_double (buffer);
+			good = good && fabs (scar->origin[k]) <= 1e6;
+		}
+		for (k = 0; k < 9; k++)
+		{
+			scar->axes[k] = lrg_state_buffer_read_double (buffer);
+			good = good && fabs (scar->axes[k]) <= 1.0 + 1e-6;
+		}
+		scar->deep = lrg_state_buffer_read_double (buffer);
+		good = good && scar->deep > 0.0 && scar->deep <= 1e5;
+		scar->inside_out = lrg_state_buffer_read_boolean (buffer);
+	}
+	/* no mark is larger than twice the thing it is on */
+	{
+		gdouble *const lengths[] = {
+			&scar->mark.radius, &scar->mark.exit_radius, &scar->mark.open_radius, &scar->mark.dent_depth, &scar->mark.dent_radius, &scar->mark.crater_radius,
+			&scar->mark.scab_radius, &scar->mark.crack_length, &scar->mark.split_length, &scar->mark.split_width, &scar->mark.crater_depth, &scar->mark.scab_depth
+		};
+		const gdouble most = 2.0 * (self->width + self->height + self->thick);
+
+		for (k = 0; k < G_N_ELEMENTS (lengths); k++)
+			*lengths[k] = MIN (*lengths[k], most);
+	}
+	return good;
+}
+
+/* ---- one scar for guests ---- */
+
+void
+_lrg_failure_sheet_write_last (LrgFailureSheet *self,
+                               LrgStateBuffer  *buffer)
+{
+	lrg_state_buffer_write_boolean (buffer, self->gone);
+	write_scar (self, &g_array_index (self->scars, FailureScar, self->scars->len - 1u), buffer);
+}
+
+gboolean
+_lrg_failure_sheet_put_scar (LrgFailureSheet *self,
+                             guint            index,
+                             LrgStateBuffer  *buffer)
+{
+	LrgFailureSheet *layer;
+	FailureScar      scar;
+	FailureShape     shape;
+	gboolean         gone;
+	gdouble          at[3];
+	gdouble          way[3];
+	guint            k;
+
+	if (index >= (self->layers != NULL ? self->layers->len : 1u))
+		return FALSE;
+	layer = layer_of (self, index);
+	gone = lrg_state_buffer_read_boolean (buffer);
+	if (!read_scar (layer, buffer, STATE_VERSION, &scar) || !lrg_state_buffer_check (buffer, NULL) || layer->gone)
+		return FALSE;
+	layer->gone = gone;
+	layer->lost_mass += scar.mark.front_mass + scar.mark.back_mass;
+	if (layer->base == NULL)
+	{
+		keep_scar (layer, &scar);
+		at[0] = scar.at[0];
+		at[1] = scar.at[1];
+		at[2] = scar.side * 0.5 * layer->thick + layer->offset;
+		memcpy (way, scar.way, sizeof way);
+	}
+	else
+	{
+		get_shape (layer, &shape);
+		shape.thick = scar.deep;
+		shape.grain = 0.0;
+		_lrg_failure_scar_prepare (&scar, &shape);
+		if (layer->scars->len < LRG_FAILURE_SHEET_MAX_SCARS)
+			g_array_append_val (layer->scars, scar);
+		memcpy (layer->struck_axes, scar.axes, sizeof layer->struck_axes);
+		layer->struck_deep = scar.deep;
+		for (k = 0; k < 3; k++)
+		{
+			at[k] = scar.origin[k];
+			way[k] = scar.way[0] * scar.axes[k] + scar.way[1] * scar.axes[3u + k] + scar.way[2] * scar.axes[6u + k];
+		}
+	}
+	layer->version++;
+	if (layer != self)
+	{
+		guint n_gone = 0;
+
+		self->version++;
+		self->lost_mass += scar.mark.front_mass + scar.mark.back_mass;
+		for (k = 0; k < self->layers->len; k++)
+			n_gone += layer_of (self, k)->gone ? 1u : 0u;
+		self->gone = n_gone == self->layers->len;
+	}
+	self->struck = index;
+	/* for pieces and dust */
+	g_signal_emit (self, signals[SIGNAL_STRUCK], 0, &scar.mark, at, way);
+	return TRUE;
+}
+
+void
+_lrg_failure_sheet_set_guest (LrgFailureSheet *self,
+                              gboolean         guest)
+{
+	guint i;
+
+	self->guest = guest;
+	for (i = 0; self->layers != NULL && i < self->layers->len; i++)
+		layer_of (self, i)->guest = guest;
 }
 
 static gboolean
@@ -1906,57 +2077,9 @@ sheet_load_state (LrgSimStateful  *s,
 	get_shape (self, &shape);
 	for (i = 0; good && i < n; i++)
 	{
-		FailureScar       scar;
-		g_autofree gchar *name = NULL;
-		guint32           flags;
+		FailureScar scar;
 
-		memset (&scar, 0, sizeof scar);
-		name = lrg_state_buffer_read_string (buffer);
-		g_strlcpy (scar.mark.name, name != NULL ? name : "", sizeof scar.mark.name);
-		scar.mark.way = lrg_state_buffer_read_uint32 (buffer);
-		flags = lrg_state_buffer_read_uint32 (buffer);
-		scar.mark.through = (flags & 1u) != 0;
-		scar.mark.stuck = (flags & 2u) != 0;
-		scar.mark.petals = lrg_state_buffer_read_uint32 (buffer);
-		scar.mark.cracks = lrg_state_buffer_read_uint32 (buffer);
-		scar.mark.rings = lrg_state_buffer_read_uint32 (buffer);
-		good = (guint) scar.mark.way <= LRG_FAILURE_WAY_OTHER && scar.mark.petals <= 24u && scar.mark.cracks <= 200u && scar.mark.rings <= 20u;
-		for (k = 0; k < G_N_ELEMENTS (mark_doubles); k++)
-		{
-			const gdouble value = lrg_state_buffer_read_double (buffer);
-
-			good = good && value >= 0.0 && value <= G_MAXDOUBLE;
-			G_STRUCT_MEMBER (gdouble, &scar.mark, mark_doubles[k]) = value;
-		}
-		good = good && scar.mark.dent_depth <= 1e5 && MAX (scar.mark.radius, scar.mark.open_radius) <= 1e5;
-		for (k = 0; k < 2; k++)
-		{
-			scar.at[k] = lrg_state_buffer_read_double (buffer);
-			good = good && fabs (scar.at[k]) <= 0.5 * (k == 0 ? self->width : self->height);
-		}
-		for (k = 0; k < 3; k++)
-		{
-			scar.way[k] = lrg_state_buffer_read_double (buffer);
-			good = good && fabs (scar.way[k]) <= 1.0 + 1e-9;
-		}
-		scar.seed = lrg_state_buffer_read_uint64 (buffer);
-		scar.side = scar.way[2] < 0.0 ? 1.0 : -1.0;
-		if (self->base != NULL && version >= 2u)
-		{
-			for (k = 0; k < 3; k++)
-			{
-				scar.origin[k] = lrg_state_buffer_read_double (buffer);
-				good = good && fabs (scar.origin[k]) <= 1e6;
-			}
-			for (k = 0; k < 9; k++)
-			{
-				scar.axes[k] = lrg_state_buffer_read_double (buffer);
-				good = good && fabs (scar.axes[k]) <= 1.0 + 1e-6;
-			}
-			scar.deep = lrg_state_buffer_read_double (buffer);
-			good = good && scar.deep > 0.0 && scar.deep <= 1e5;
-			scar.inside_out = lrg_state_buffer_read_boolean (buffer);
-		}
+		good = read_scar (self, buffer, version, &scar);
 		if (good)
 		{
 			if (self->base != NULL)

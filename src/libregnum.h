@@ -713,6 +713,7 @@
 #include "substance/lrg-failure-sheet.h"
 #include "substance/lrg-failure-component.h"
 #include "substance/lrg-failure-voxels.h"
+#include "substance/lrg-failure-net.h"
 #include "substance/lrg-failure-level-component.h"
 
 /* Ocean: open water and people in it */

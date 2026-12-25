@@ -9,6 +9,7 @@
 
 #include "lrg-failure-private.h"
 #include "lrg-failure-sheet.h"
+#include "../replay/lrg-state-buffer.h"
 
 G_BEGIN_DECLS
 
@@ -142,6 +143,18 @@ const LrgMeshData * _lrg_failure_sheet_get_base (LrgFailureSheet *self);
 G_GNUC_INTERNAL
 gdouble _lrg_failure_sheet_get_way_out (LrgFailureSheet *self);
 
+/* the newest scar of a layer, as put_scar() reads it; nothing is believed there */
+G_GNUC_INTERNAL
+void _lrg_failure_sheet_write_last (LrgFailureSheet *self,
+                                    LrgStateBuffer  *buffer);
+G_GNUC_INTERNAL
+gboolean _lrg_failure_sheet_put_scar (LrgFailureSheet *self,
+                                      guint            index,
+                                      LrgStateBuffer  *buffer);
+/* with @guest a hit is worked out and leaves nothing: another one says what happens */
+G_GNUC_INTERNAL
+void _lrg_failure_sheet_set_guest (LrgFailureSheet *self,
+                                   gboolean         guest);
 /* holes of at least @radius; a coarse mesh with those alone, for bodies */
 G_GNUC_INTERNAL
 guint _lrg_failure_sheet_count_holes (LrgFailureSheet *self,

@@ -12,6 +12,7 @@
 #include "lrg-failure-component.h"
 #include "lrg-failure-coupling-private.h"
 #include "lrg-failure-skin-private.h"
+#include "lrg-failure-net-private.h"
 #include "lrg-failure-pieces-private.h"
 #include "lrg-failure-settings-private.h"
 #include "lrg-mass.h"
@@ -974,6 +975,8 @@ on_struck (LrgFailureSheet      *sheet,
 		fly[k] = (gfloat) (frame[k] * way[0] + frame[4 + k] * way[1] + frame[8 + k] * way[2]);
 		self->struck[side_of (self, k)] = (gfloat) point[k];
 	}
+	if (is_on (self, LRG_FAILURE_PART_SCARS))
+		_lrg_failure_net_tell (world, lrg_component_get_entity (LRG_COMPONENT (self)), layer, index);
 	g_signal_emit (self, signals[SIGNAL_STRUCK], 0, mark, at, fly);
 	/* whoever heard of it may have taken the level apart */
 	if (lrg_component_get_world3d (LRG_COMPONENT (self)) != world || self->sheet != sheet)
@@ -1729,6 +1732,7 @@ lrg_failure_component_fixed_update (LrgComponent *component,
 		return;
 	}
 	look_up (self);
+	_lrg_failure_sheet_set_guest (self->sheet, _lrg_failure_net_is_guest (world));
 	sheet_matrix (self, frame);
 	lrg_failure_sheet_set_transform (self->sheet, frame);
 	/* the body one may hit */
@@ -2262,6 +2266,7 @@ lrg_failure_component_strike (LrgFailureComponent *self,
 	if (self->sheet == NULL && !lrg_failure_component_join (self, NULL))
 		return FALSE;
 	look_up (self);
+	_lrg_failure_sheet_set_guest (self->sheet, _lrg_failure_net_is_guest (lrg_component_get_world3d (LRG_COMPONENT (self))));
 	sheet_matrix (self, frame);
 	for (k = 0; k < 3; k++)
 	{
@@ -2272,7 +2277,7 @@ lrg_failure_component_strike (LrgFailureComponent *self,
 		LrgFailureMark own;
 		gboolean       struck = lrg_failure_sheet_strike (self->sheet, load, at, way, &own);
 
-		if (struck && load->kind == LRG_LOAD_PROJECTILE)
+		if (struck && load->kind == LRG_LOAD_PROJECTILE && !_lrg_failure_net_is_guest (lrg_component_get_world3d (LRG_COMPONENT (self))))
 			hand_on (self, &own, point, direction);
 		if (mark != NULL)
 			*mark = own;

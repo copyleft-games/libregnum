@@ -688,6 +688,7 @@ PUBLIC_HEADERS := \
 	src/substance/lrg-failure-sheet.h \
 	src/substance/lrg-failure-component.h \
 	src/substance/lrg-failure-voxels.h \
+	src/substance/lrg-failure-net.h \
 	src/ocean/lrg-sea.h \
 	src/ocean/lrg-sea-patch.h \
 	src/ocean/lrg-surf.h \
@@ -1865,6 +1866,7 @@ SOURCES := \
 	src/substance/lrg-failure-pieces.c \
 	src/substance/lrg-failure-component.c \
 	src/substance/lrg-failure-voxels.c \
+	src/substance/lrg-failure-net.c \
 	src/substance/lrg-failure-coupling.c \
 	src/ocean/lrg-sea.c \
 	src/ocean/lrg-sea-patch.c \
