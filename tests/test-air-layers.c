@@ -791,10 +791,10 @@ test_ignite (void)
 	clear_house (&h);
 }
 
-/* A fire burns the air it stands in: one on a floor uses the oxygen of its own
- * layer and chokes in its own exhaust while the air under the ceiling is still
- * good.  13.1 MJ for a kg of oxygen (Huggett 1980), and nothing burns below
- * 13 % of it. */
+/* A fire on a floor: what it leaves goes up with its heat, so the air under the
+ * ceiling is the foul one and the air at the fire the good one, which is why one
+ * crawls out of a burning room.  13.1 MJ for a kg of oxygen (Huggett 1980), and
+ * nothing burns below 13 % of it. */
 static void
 test_fire (void)
 {
@@ -821,12 +821,219 @@ test_fire (void)
 	high = lrg_air_sample_get_fraction (&air, LRG_AIR_OXYGEN);
 	g_test_message ("the fire gave %.2f MJ of 7.2; oxygen %.1f %% at the fire and %.1f %% under the ceiling", given / 1e6,
 	                100.0 * low, 100.0 * high);
-	/* it used what was beside it, not the room */
-	g_assert_cmpfloat (low, <, high);
+	g_assert_cmpfloat (low, >, high + 0.005);
+	/* and in all it used what it burnt */
+	{
+		gdouble fresh = lrg_air_snapshot_find_room (h.snap, h.room[0])->volume;
+
+		lrg_air_gas_get_outside (h.gas, &air);
+		fresh *= air.content[LRG_AIR_OXYGEN];
+		near_share ("kg of oxygen it used", fresh - in_room (&h, h.room[0], LRG_AIR_OXYGEN), given / 13.1e6, 0.05);
+	}
 	g_assert_cmpfloat (given, >, 1e6);
 	/* and a fire in a room without layers at all is the gas's business */
 	g_assert_cmpfloat (lrg_air_layers_burn (h.layers, 60000, 0.2, 1e3, 0.02), ==, 1e3);
 	clear_house (&h);
+}
+
+/* The room of Steckler, Quintiere and Rinkinen, "Flow induced by fire in a
+ * compartment", NBSIR 82-2520 (1982), table A-1: 2.8 x 2.8 x 2.18 m behind
+ * insulation, a gas burner flush with the middle of its floor and a door 1.83 m
+ * high.  What they measured after half an hour, and what stands here after five
+ * minutes: the kg of air a second that come in by the door, where the flow turns
+ * round, and how much hotter than outside the upper and the lower air are.  Their walls took some of the heat and
+ * the flame shone some away; here all of it is in the air, so the upper layer has
+ * to be a little hotter than theirs. */
+typedef struct
+{
+	const gchar *name;
+	guint        wide;                /* cells of 0.122 m of the door */
+	gdouble      kilowatts;
+	gdouble      flow;                /* kg/s */
+	gdouble      neutral;             /* of the height of the door */
+	gdouble      interface;           /* m */
+	gdouble      upper;               /* K over what is outside */
+	gdouble      lower;
+} RoomFire;
+
+static void
+burn_a_room (const RoomFire *fire,
+             gdouble         thickness)
+{
+	const gfloat              c = 0.122f;
+	const gfloat              min[3] = { -8.0f * c, -8.0f * c, -8.0f * c };
+	const gfloat              size[3] = { 48.0f * c, 40.0f * c, 40.0f * c };
+	const gfloat              middle[3] = { 11.5f * c, 9.0f * c, 11.5f * c };
+	const gfloat              side = 0.5f * (23.0f - (gfloat) fire->wide) - 0.5f * (gfloat) ((23u - fire->wide) % 2u);
+	const gfloat              other = side + (gfloat) fire->wide;
+	g_autoptr(LrgAirMaterial) wool = lrg_air_material_new_preset ("concrete");
+	g_autoptr(LrgAirGrid)     grid = lrg_air_grid_new (min, size, c);
+	g_autoptr(LrgAirSnapshot) snap = NULL;
+	g_autoptr(LrgAirGas)      gas = NULL;
+	g_autoptr(LrgAirLayers)   layers = NULL;
+	const gdouble             most = 1.05 * fire->kilowatts / (1.01 * fire->flow);
+	LrgAirSample              air;
+	gdouble                   hot[2] = { 0.0, 0.0 };
+	gdouble                   part[2] = { 0.0, 0.0 };
+	gdouble                   in = 0.0;
+	gdouble                   out = 0.0;
+	gdouble                   neutral = 0.0;
+	gdouble                   before = 0.0;
+	gdouble                   pressure = 0.0;
+	gdouble                   height = 0.0;
+	guint                     room;
+	guint                     door = G_MAXUINT;
+	guint                     i;
+
+	material = lrg_air_grid_add_material (grid, wool);
+	box (grid, -2 * c, -2 * c, -2 * c, 25 * c, 0.0f, 25 * c);
+	box (grid, -2 * c, 18 * c, -2 * c, 25 * c, 20 * c, 25 * c);
+	box (grid, -2 * c, 0.0f, -2 * c, 0.0f, 18 * c, 25 * c);
+	box (grid, 0.0f, 0.0f, -2 * c, 25 * c, 18 * c, 0.0f);
+	box (grid, 0.0f, 0.0f, 23 * c, 25 * c, 18 * c, 25 * c);
+	box (grid, 23 * c, 0.0f, 0.0f, 25 * c, 18 * c, side * c);
+	box (grid, 23 * c, 0.0f, other * c, 25 * c, 18 * c, 23 * c);
+	box (grid, 23 * c, 15 * c, side * c, 25 * c, 18 * c, other * c);
+	while (lrg_air_grid_update (grid))
+		;
+	snap = lrg_air_grid_ref_snapshot (grid);
+	room = lrg_air_snapshot_get_room_at (snap, middle);
+	for (i = 0; i < lrg_air_snapshot_get_n_openings (snap); i++)
+		if (lrg_air_snapshot_get_opening (snap, i)->room_a == room || lrg_air_snapshot_get_opening (snap, i)->room_b == room)
+			door = i;
+	g_assert_cmpuint (door, !=, G_MAXUINT);
+	gas = lrg_air_gas_new (snap);
+	g_object_set (gas, "wall-heat", FALSE, NULL);
+	layers = lrg_air_layers_new (gas);
+	g_object_set (layers, "thickness", thickness, NULL);
+	lrg_air_layers_set_snapshot (layers, snap);
+	for (i = 0; i < 3000; i++)
+	{
+		(void) lrg_air_layers_burn (layers, room, 0.02, fire->kilowatts * 100.0, 0.0);
+		lrg_air_gas_step (gas, 0.1);
+		lrg_air_layers_step (layers, 0.1);
+	}
+	g_assert_true (lrg_air_layers_get_flow (layers, door, &in, &out, &neutral));
+	lrg_air_gas_get_outside (gas, &air);
+	for (i = 0; i < lrg_air_layers_get_n_layers (layers, room); i++)
+	{
+		LrgAirSample here;
+		gdouble      low;
+		gdouble      high;
+		gdouble      volume;
+		guint        k;
+
+		g_assert_true (lrg_air_layers_get_layer (layers, room, i, &here, &low, &high, &volume));
+		g_test_message ("%s: %.2f to %.2f m: %.1f K", fire->name, low, high, (gdouble) here.temperature - (gdouble) air.temperature);
+		/* nowhere is a layer hotter than the one above it, but for the last bit
+		 * under the ceiling that the plume may not reach */
+		g_assert_cmpfloat (here.temperature, >, before - 0.03 * fire->upper);
+		/* and the pressure is the weight of the air above, not a wind of its own */
+		if (i > 0)
+			g_assert_cmpfloat (fabs (pressure - here.pressure - 9.81 * here.density * (0.5 * (low + high) - height)), <, 2.0);
+		pressure = here.pressure;
+		height = 0.5 * (low + high);
+		before = here.temperature;
+		k = 0.5 * (low + high) > fire->interface ? 1u : 0u;
+		hot[k] += volume * ((gdouble) here.temperature - (gdouble) air.temperature);
+		part[k] += volume;
+	}
+	in = MIN (in, out);
+	neutral /= 1.83;
+	hot[0] /= part[0];
+	hot[1] /= part[1];
+	g_test_message ("%s: %.3f kg/s (%.3f), neutral %.3f (%.3f), above %.0f K (%.0f), below %.0f K (%.0f)", fire->name, in,
+	                fire->flow, neutral, fire->neutral, hot[1], fire->upper, hot[0], fire->lower);
+	/* two thick layers are coarser than nine thin ones */
+	g_assert_cmpfloat (fabs (in - fire->flow), <, (thickness < 0.3 ? 0.12 : 0.2) * fire->flow);
+	/* between what they measured and what there would be with nothing lost, which
+	 * is Q / (m cp) */
+	g_assert_cmpfloat (hot[1], >, 0.9 * fire->upper);
+	g_assert_cmpfloat (hot[1], <, most);
+	g_assert_cmpfloat (hot[0], <, 0.45 * hot[1]);
+	if (thickness > 0.3)
+		return;
+	physics_check ("layers", physics_words ("Room fire of %s: air through the door", fire->name), "Steckler 1982, NBSIR 82-2520",
+	               "kg/s", fire->flow, in, 0.12 * fire->flow);
+	physics_check ("layers", physics_words ("Room fire of %s: upper air over the outside", fire->name),
+	               "Steckler 1982, NBSIR 82-2520", "K", fire->upper, hot[1], most - fire->upper);
+	g_assert_cmpfloat (fabs (neutral - fire->neutral), <, 0.12);
+}
+
+static void
+test_room_fires (void)
+{
+	static const RoomFire fires[] = {
+		{ "62.9 kW, door of 0.74 m", 6, 62.9, 0.563, 0.562, 0.97, 100.0, 19.0 },
+		{ "31.6 kW, door of 0.74 m", 6, 31.6, 0.446, 0.569, 0.97, 57.0, 12.0 },
+		{ "158 kW, door of 0.74 m", 6, 158.0, 0.688, 0.535, 0.91, 207.0, 45.0 },
+		{ "62.9 kW, door of 0.24 m", 2, 62.9, 0.251, 0.499, 0.57, 164.0, 46.0 }
+	};
+	guint i;
+
+	for (i = 0; i < G_N_ELEMENTS (fires); i++)
+	{
+		burn_a_room (&fires[i], 0.25);
+		burn_a_room (&fires[i], 0.6);
+	}
+}
+
+/* What comes in goes where it belongs by itself, not in the mean of all that comes
+ * in: a heater beside a leak of propane does not have its heat lie on the floor
+ * with the propane, exhaust that is hot rises though it is carbon dioxide, and a
+ * hot ceiling that gives its heat to the walls does not have the cool air by the
+ * floor pay for it. */
+static void
+test_together (void)
+{
+	static const gfloat low[3] = { 1.0f, 0.2f, 1.0f };
+	static const gfloat other[3] = { 3.0f, 0.3f, 3.0f };
+	static const gfloat waist[3] = { 2.0f, 1.0f, 2.0f };
+	guint               turn;
+
+	for (turn = 0; turn < 3; turn++)
+	{
+		House        h;
+		LrgAirSample floor;
+		LrgAirSample ceiling;
+		gdouble      first;
+		guint        i;
+
+		make_house (&h, FALSE);
+		lrg_air_grid_set_shape_enabled (h.grid, h.door, TRUE);
+		look (&h);
+		start_air (&h);
+		g_assert_true (lrg_air_layers_get_at (h.layers, h.room[0], 0.2, &floor));
+		first = floor.temperature;
+		if (turn == 0)
+		{
+			(void) lrg_air_gas_add_source (h.gas, low, LRG_AIR_PROPANE, 0.005, first, 0.0);
+			(void) lrg_air_gas_add_source (h.gas, other, LRG_AIR_NITROGEN, 0.0, first, 5000.0);
+		}
+		else if (turn == 1)
+			(void) lrg_air_gas_add_source (h.gas, waist, LRG_AIR_CARBON_DIOXIDE, 0.005, 900.0, 0.0);
+		else
+		{
+			g_object_set (h.gas, "wall-heat", TRUE, NULL);
+			(void) lrg_air_gas_add_source (h.gas, other, LRG_AIR_NITROGEN, 0.0, first, 40000.0);
+		}
+		for (i = 0; i < 3600; i++)
+			step_house (&h, 1.0 / 60.0);
+		g_assert_true (lrg_air_layers_get_at (h.layers, h.room[0], 0.2, &floor));
+		g_assert_true (lrg_air_layers_get_at (h.layers, h.room[0], 2.8, &ceiling));
+		g_test_message ("%s: %+.1f K at the floor, %+.1f K under the ceiling; propane %.4f and %.4f, carbon dioxide %.4f and %.4f",
+		                turn == 0 ? "a heater and a leak" : turn == 1 ? "hot exhaust" : "a fire between walls",
+		                (gdouble) floor.temperature - first, (gdouble) ceiling.temperature - first,
+		                (gdouble) floor.content[LRG_AIR_PROPANE], (gdouble) ceiling.content[LRG_AIR_PROPANE],
+		                (gdouble) floor.content[LRG_AIR_CARBON_DIOXIDE], (gdouble) ceiling.content[LRG_AIR_CARBON_DIOXIDE]);
+		g_assert_cmpfloat (ceiling.temperature, >, floor.temperature + 1.0f);
+		g_assert_cmpfloat (floor.temperature, >, first - 0.5);
+		if (turn == 0)
+			g_assert_cmpfloat (floor.content[LRG_AIR_PROPANE], >, 5.0f * ceiling.content[LRG_AIR_PROPANE]);
+		if (turn == 1)
+			g_assert_cmpfloat (ceiling.content[LRG_AIR_CARBON_DIOXIDE], >, 1.5f * floor.content[LRG_AIR_CARBON_DIOXIDE]);
+		clear_house (&h);
+	}
 }
 
 /* Mass and energy stay what they are: odd frame times, a cellar, doors and
@@ -1071,9 +1278,8 @@ test_level (void)
 	g_assert_cmpfloat (sound[1], >, 350.0);
 
 	/* heat at the floor rises: a fire, or what a box of smoke gives back at the
-	 * height it came out at.  A room that is warm below is the wrong way round,
-	 * so it turns over until it is even, which takes it the better part of a
-	 * minute for 3 m of air */
+	 * height it came out at.  It goes up as a plume, so the ceiling is hot and the
+	 * floor is not */
 	{
 		LrgAirSample bottom;
 		LrgAirSample top;
@@ -1093,9 +1299,8 @@ test_level (void)
 		g_test_message ("half a minute after the heat: %.1f C at the floor, %.1f C under the ceiling (it began at %.1f)",
 		                (gdouble) bottom.temperature - 273.15, (gdouble) top.temperature - 273.15,
 		                (gdouble) first - 273.15);
-		/* it went up: the ceiling is warm and the two are no longer far apart */
 		g_assert_cmpfloat (top.temperature, >, first + 40.0f);
-		g_assert_cmpfloat (bottom.temperature - top.temperature, <, 0.5f * (bottom.temperature - first));
+		g_assert_cmpfloat (top.temperature, >, bottom.temperature + 20.0f);
 	}
 
 	/* switched off the room is even again and keeps what it holds */
@@ -1325,6 +1530,8 @@ main (int   argc,
 	g_test_add_func ("/air-layers/slow", test_slow);
 	g_test_add_func ("/air-layers/ignite", test_ignite);
 	g_test_add_func ("/air-layers/fire", test_fire);
+	g_test_add_func ("/air-layers/room-fires", test_room_fires);
+	g_test_add_func ("/air-layers/together", test_together);
 	g_test_add_func ("/air-layers/conservation", test_conservation);
 	g_test_add_func ("/air-layers/numbers", test_numbers);
 	g_test_add_func ("/air-layers/breathing", test_breathing);

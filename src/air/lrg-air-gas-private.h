@@ -148,16 +148,40 @@ G_GNUC_INTERNAL gdouble       _lrg_air_gas_get_liquid    (LrgAirGas        *self
                                                           guint             room,
                                                           gdouble          *out_whole);
 
+typedef enum
+{
+	AIR_GIVEN_GAS,          /* a leak, a grenade: mass and the energy it has */
+	AIR_GIVEN_TAKEN,        /* a vent, somebody who breathes: mass that went, with its energy */
+	AIR_GIVEN_BURNT,        /* one thing became another: some went, some came */
+	AIR_GIVEN_HEAT,
+	AIR_GIVEN_COLD,
+	AIR_GIVEN_N_KINDS
+} AirGivenKind;
+
+/* Something that came into a room. */
+typedef struct
+{
+	AirGivenKind kind;
+	guint        species;                   /* what most of it is */
+	gboolean     placed;                    /* whether the height is known */
+	gdouble      height;
+	gdouble      mass[LRG_AIR_N_SPECIES];   /* kg */
+	gdouble      energy;                    /* J */
+} AirGiven;
+
+#define AIR_MOST_GIVEN 14u
+
 /* What came into a room since the last call that no flow brought: sources,
- * fires, lrg_air_gas_release() and the like.  @out_height is the height it
- * came in at for each species, or a number that is none where that is not
- * known.  Clears it. */
-G_GNUC_INTERNAL void          _lrg_air_gas_take_given     (LrgAirGas        *self,
+ * fires, lrg_air_gas_release() and the like, at most AIR_MOST_GIVEN of them into
+ * @out; returns how many.  @out_to_walls: h A dt of the walls in J/K, and the mean
+ * temperature of their surfaces; @out_wall_heat: the joules they took, which are not
+ * among the others.  Clears it. */
+G_GNUC_INTERNAL guint         _lrg_air_gas_take_given     (LrgAirGas        *self,
                                                            guint             room,
-                                                           gdouble          *out_mass,
-                                                           gdouble          *out_height,
-                                                           gdouble          *out_energy,
-                                                           gdouble          *out_energy_height);
+                                                           AirGiven         *out,
+                                                           gdouble          *out_to_walls,
+                                                           gdouble          *out_wall_temperature,
+                                                           gdouble          *out_wall_heat);
 
 /* ----- For LrgBond (src/bond), which alone passes things between air and liquid ----- */
 
