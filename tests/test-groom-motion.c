@@ -1,0 +1,418 @@
+/* test-groom-motion.c
+ *
+ * Copyright 2026 Ben Doty
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * Hair that swings: at rest it is as it was grown, to the bit; it hangs, swings as a
+ * chain does, keeps its length, stays out of the head, bends with the wind, is heavy and
+ * soft when it is wet, drifts under water, and can be cut.
+ */
+
+#include <math.h>
+#include <string.h>
+#include <libregnum.h>
+
+#include "lrg-physics-check.h"
+
+/* a ball of 10 cm for a head */
+static LrgMeshData *
+new_head (void)
+{
+	LrgMeshData *mesh = lrg_mesh_data_new ();
+	guint        r, s;
+
+	for (r = 0; r <= 24; r++)
+		for (s = 0; s < 40; s++)
+		{
+			const gfloat a = (gfloat) G_PI * (gfloat) r / 24.0f, b = 2.0f * (gfloat) G_PI * (gfloat) s / 40.0f;
+
+			lrg_mesh_data_add_vertex (mesh, 0.1f * sinf (a) * sinf (b), 0.1f * cosf (a), 0.1f * sinf (a) * cosf (b));
+		}
+	for (r = 0; r < 24; r++)
+		for (s = 0; s < 40; s++)
+		{
+			const guint a = r * 40 + s, b = r * 40 + (s + 1) % 40;
+
+			if (r > 0)
+				lrg_mesh_data_add_triangle (mesh, a, b + 40, b);
+			if (r + 1 < 24)
+				lrg_mesh_data_add_triangle (mesh, a, a + 40, b + 40);
+		}
+	lrg_mesh_data_weld (mesh, 1e-6f, 1e-4f);
+	lrg_mesh_data_compute_normals (mesh, 180.0f);
+	return mesh;
+}
+
+static LrgGroomCoat *
+new_hair (LrgMeshData *head,
+          gfloat       length,
+          guint        count)
+{
+	g_autoptr(LrgGroom)      groom = lrg_groom_new ("head");
+	g_autoptr(LrgGroomLayer) layer = lrg_groom_layer_new ("hair", LRG_GROOM_KIND_HAIR);
+	g_autoptr(LrgGroomShape) top = lrg_groom_shape_new_sphere (0.0f, 0.10f, 0.0f, 0.10f);
+	g_autoptr(GError)        error = NULL;
+	LrgGroomCoat            *coat;
+
+	g_object_set (layer, "count", count, "length", length, "length-random", 0.1f, "width", 0.0002f, "segments", 16, "lift", 50.0f, "comb", 0.8f, "gravity", 1.5f,
+	              "clump", 0.2f, "clump-size", 0.015f, "frizz", 0.0005f, "skin-offset", 0.002f, "root-depth", 0.001f, NULL);
+	lrg_groom_layer_add_area (layer, top);
+	lrg_groom_add_layer (groom, layer);
+	coat = lrg_groom_grow (groom, head, &error);
+	g_assert_no_error (error);
+	return coat;
+}
+
+static void
+at (gfloat *m,
+    gfloat  x,
+    gfloat  turn)
+{
+	lrg_math3d_identity (m);
+	m[0] = m[10] = cosf (turn);
+	m[2] = -sinf (turn);
+	m[8] = sinf (turn);
+	m[12] = x;
+}
+
+static gdouble
+lag (LrgGroomMotion *motion)
+{
+	LrgGroomMotionReport r;
+
+	lrg_groom_motion_get_report (motion, &r);
+	return r.lag;
+}
+
+/* the mean of what the tips do in one direction */
+static gdouble
+tips (LrgGroomMotion *motion,
+      guint           axis)
+{
+	guint         n, m, i;
+	const gfloat *d = lrg_groom_motion_get_shifts (motion, &n, &m);
+	gdouble       sum = 0.0;
+
+	for (i = 0; i < n; i++)
+		sum += d[((i + 1) * m - 1) * 4 + axis];
+	return sum / n;
+}
+
+static void
+test_rest (void)
+{
+	g_autoptr(LrgMeshData)    head = new_head ();
+	g_autoptr(LrgGroomCoat)   coat = new_hair (head, 0.25f, 3000);
+	g_autoptr(GError)         error = NULL;
+	g_autoptr(LrgGroomMotion) motion = lrg_groom_motion_new (coat, 0, 120, "human-hair", &error);
+	LrgGroomMotionReport      r;
+	gfloat                    m[16], sum;
+	guint8                    guides[4];
+	gfloat                    weights[4];
+	guint                     i, k;
+
+	g_assert_no_error (error);
+	g_assert_true (lrg_groom_motion_get_coat (motion) == coat);
+	lrg_groom_motion_set_owner (motion, NULL);
+	lrg_groom_motion_set_skin (motion, head);
+	at (m, 3.0f, 0.7f);
+	for (i = 0; i < 120; i++)
+		lrg_groom_motion_step (motion, m, 1.0 / 60.0);
+	lrg_groom_motion_get_report (motion, &r);
+	g_test_message ("%u guides of %u nodes for %u strands: tips %.2f mm from where they rest, %.3f %% longer, %.2f mm inside, a step %.2f ms",
+	                r.guides, r.nodes, r.strands, 1000.0 * r.lag, 100.0 * r.stretch, 1000.0 * r.inside, r.milliseconds);
+	g_assert_cmpuint (r.guides, ==, 120);
+	g_assert_cmpuint (r.strands, ==, 3000);
+	g_assert_cmpfloat (r.lag, <, 0.01);
+	g_assert_cmpfloat (r.stretch, <, 0.002);
+	g_assert_cmpfloat (r.inside, <, 0.004);
+	for (i = 0; i < 3000; i++)
+	{
+		lrg_groom_motion_get_guides (motion, i, guides, weights);
+		for (k = 0, sum = 0.0f; k < 4; k++)
+		{
+			g_assert_cmpuint (guides[k], <, 120);
+			g_assert_cmpfloat (weights[k], >=, 0.0);
+			sum += weights[k];
+		}
+		g_assert_cmpfloat_with_epsilon (sum, 1.0f, 1e-4);
+		/* a guide follows itself */
+		if (i < 120)
+			g_assert_cmpuint (guides[0], ==, i);
+	}
+	g_assert_null (lrg_groom_motion_new (coat, 7, 10, "human-hair", &error));
+	g_assert_nonnull (error);
+	g_clear_error (&error);
+	g_assert_null (lrg_groom_motion_new (coat, 0, 10, "no-such-stuff", &error));
+	g_assert_error (error, LRG_SUBSTANCE_ERROR, LRG_SUBSTANCE_ERROR_NOT_FOUND);
+}
+
+/* the head turns to the side and stops: hair comes after, swings, comes to rest */
+static void
+test_turn (void)
+{
+	g_autoptr(LrgMeshData)     head = new_head ();
+	g_autoptr(LrgGroomCoat)    coat = new_hair (head, 0.25f, 3000);
+	g_autoptr(LrgGroomMotion)  motion = lrg_groom_motion_new (coat, 0, 120, "human-hair", NULL);
+	g_autoptr(LrgPhysicsShape) shoulders = lrg_physics_shape_new_capsule (0.06f, 0.15f);
+	LrgGroomMotionReport       r;
+	gfloat                     m[16], where[16];
+	gdouble                    most = 0.0, stretch = 0.0, inside = 0.0, before;
+	guint                      i, number, d;
+
+	lrg_groom_motion_set_skin (motion, head);
+	at (m, 0.0f, 0.0f);
+	lrg_math3d_identity (where);
+	where[13] = -0.45f;
+	number = lrg_groom_motion_add_collider (motion, shoulders, where);
+	g_assert_true (lrg_groom_motion_move_collider (motion, number, where));
+	g_assert_false (lrg_groom_motion_move_collider (motion, 99, where));
+	for (i = 0; i < 30; i++)
+		lrg_groom_motion_step (motion, m, 1.0 / 60.0);
+	before = lag (motion);
+	for (i = 0; i < 60; i++)
+	{
+		/* 70 degrees in a quarter of a second, and back */
+		at (m, 0.0f, 1.2f * (gfloat) sin (0.5 * G_PI * MIN (i / 15.0, 1.0)));
+		lrg_groom_motion_step (motion, m, 1.0 / 60.0);
+		lrg_groom_motion_get_report (motion, &r);
+		most = MAX (most, r.lag);
+		stretch = MAX (stretch, r.stretch);
+		inside = MAX (inside, r.inside);
+	}
+	g_test_message ("a turn: tips up to %.0f mm behind, %.2f %% longer, %.1f mm inside", 1000.0 * most, 100.0 * stretch, 1000.0 * inside);
+	g_assert_cmpfloat (most, >, 0.03);
+	g_assert_cmpfloat (stretch, <, 0.01);
+	g_assert_cmpfloat (inside, <, 0.012);
+	for (i = 0; i < 240; i++)
+		lrg_groom_motion_step (motion, m, 1.0 / 60.0);
+	g_assert_cmpfloat (lag (motion), <, before + 0.02);
+	/* the strands go along, out of the head, in every detail */
+	at (m, 0.0f, 0.0f);
+	for (i = 0; i < 12; i++)
+	{
+		at (m, 0.0f, 1.2f - 0.1f * (gfloat) i);
+		lrg_groom_motion_step (motion, m, 1.0 / 60.0);
+	}
+	for (d = 0; d < 3; d++)
+	{
+		g_autoptr(LrgMeshData) still = lrg_groom_coat_layer_to_mesh (coat, 0, (LrgGroomDetail) d);
+		g_autoptr(LrgMeshData) moved = lrg_groom_coat_layer_to_mesh (coat, 0, (LrgGroomDetail) d);
+		const gfloat          *p, *q;
+		gdouble                far_ = 0.0;
+		guint                  deep = 0, n = lrg_mesh_data_get_n_vertices (still);
+
+		g_assert_true (lrg_groom_motion_move_mesh (motion, moved, (LrgGroomDetail) d, 0.0f));
+		g_assert_cmpmem (lrg_mesh_data_get_positions (still, NULL), n * 12, lrg_mesh_data_get_positions (moved, NULL), n * 12);
+		g_assert_true (lrg_groom_motion_move_mesh (motion, moved, (LrgGroomDetail) d, 1.0f));
+		p = lrg_mesh_data_get_positions (still, NULL);
+		q = lrg_mesh_data_get_positions (moved, NULL);
+		for (i = 0; i < n; i++)
+		{
+			const gdouble x = q[i * 3] - p[i * 3], y = q[i * 3 + 1] - p[i * 3 + 1], z = q[i * 3 + 2] - p[i * 3 + 2];
+
+			far_ = MAX (far_, sqrt (x * x + y * y + z * z));
+			deep += sqrtf (q[i * 3] * q[i * 3] + q[i * 3 + 1] * q[i * 3 + 1] + q[i * 3 + 2] * q[i * 3 + 2]) < 0.094f;
+		}
+		g_assert_cmpfloat (far_, >, 0.02);
+		g_assert_cmpfloat (far_, <, 0.5);
+		g_assert_cmpfloat ((gdouble) deep, <, 0.02 * n);
+		g_assert_false (lrg_groom_motion_move_mesh (motion, head, (LrgGroomDetail) d, 1.0f));
+	}
+}
+
+/* one hair that hangs, without air: a chain */
+static void
+test_swing (void)
+{
+	g_autoptr(LrgMeshData)   head = lrg_mesh_data_new ();
+	g_autoptr(LrgGroom)      groom = lrg_groom_new ("one");
+	g_autoptr(LrgGroomLayer) layer = lrg_groom_layer_new ("hair", LRG_GROOM_KIND_HAIR);
+	g_autoptr(LrgGroomGuide) guide = NULL;
+	g_autoptr(LrgGroomCoat)  coat = NULL;
+	g_autoptr(LrgGroomMotion) motion = NULL;
+	g_autoptr(LrgEntity3D)   thing = lrg_entity3d_new ();
+	const gfloat             line[6] = { 0.0f, 0.0f, 0.0f, 0.0f, -0.3f, 0.0f };
+	gfloat                   m[16];
+	gdouble                  last = 0.0, crossed[8], length;
+	guint                    i, n = 0;
+
+	/* a ceiling */
+	for (i = 0; i < 4; i++)
+		lrg_mesh_data_add_vertex (head, i == 1 || i == 2 ? 0.01f : -0.01f, 0.0f, i < 2 ? -0.01f : 0.01f);
+	lrg_mesh_data_add_quad (head, 0, 1, 2, 3);
+	lrg_mesh_data_compute_normals (head, 180.0f);
+	guide = lrg_groom_guide_new (line, 6);
+	g_object_set (layer, "count", 1, "length", 0.3f, "length-random", 0.0f, "lift", 90.0f, "lift-random", 0.0f, "comb", 0.0f, "clump", 0.0f, "frizz", 0.0f, "gravity", 0.0f,
+	              "children", 0, "segments", 13, "root-depth", 0.0f, "collide", FALSE, NULL);
+	lrg_groom_add_layer (groom, layer);
+	coat = lrg_groom_grow (groom, head, NULL);
+	g_assert_nonnull (coat);
+	motion = lrg_groom_motion_new (coat, 0, 1, "human-hair", NULL);
+	g_assert_true (lrg_substance_parts_set_setting (lrg_substance_parts_ensure (G_OBJECT (thing)), "strands", "wind-reaches", "0", NULL));
+	g_assert_true (lrg_substance_parts_set_setting (lrg_substance_parts_ensure (G_OBJECT (thing)), "strands", "damping", "0", NULL));
+	g_assert_true (lrg_substance_parts_set_setting (lrg_substance_parts_ensure (G_OBJECT (thing)), "strands", "rubs", "1000000", NULL));
+	g_assert_true (lrg_substance_parts_set_setting (lrg_substance_parts_ensure (G_OBJECT (thing)), "strands", "substeps", "8", NULL));
+	lrg_groom_motion_set_owner (motion, G_OBJECT (thing));
+	length = lrg_soft_rods_get_length (lrg_groom_motion_get_rods (motion), 0);
+	at (m, 0.0f, 0.0f);
+	lrg_groom_motion_step (motion, m, 1.0 / 240.0);
+	/* a push to the side that fits the slowest swing: the ceiling goes a little */
+	for (i = 0; i < 40; i++)
+	{
+		at (m, 0.02f * (gfloat) sin (0.5 * G_PI * i / 40.0), 0.0f);
+		lrg_groom_motion_step (motion, m, 1.0 / 240.0);
+	}
+	for (i = 0; i < 240; i++)
+		lrg_groom_motion_step (motion, m, 1.0 / 240.0);
+	for (i = 0; i < 4000 && n < 7; i++)
+	{
+		gdouble x;
+
+		lrg_groom_motion_step (motion, m, 1.0 / 240.0);
+		x = tips (motion, 0);
+		if (last < 0.0 && x >= 0.0)
+			crossed[n++] = (i - x / (x - last)) / 240.0;
+		last = x;
+	}
+	g_assert_cmpuint (n, ==, 7);
+	/* the hanging chain: J0 (2 w root (L / g)) = 0, w = 1.2024 root (g / L).  Its own
+	 * stiffness holds the first centimetre */
+	physics_check ("coats", "A hair of 30 cm that hangs swings, a second", "the hanging chain (Bernoulli): 1.2024 root (g / L) / 2 pi", "Hz",
+	               1.2024 * sqrt (9.81 / length) / (2.0 * G_PI), 6.0 / (crossed[6] - crossed[0]), 0.08 * 1.1);
+	(void) guide;
+}
+
+static void
+test_wind (void)
+{
+	g_autoptr(LrgMeshData)  head = new_head ();
+	g_autoptr(LrgGroomCoat) coat = new_hair (head, 0.25f, 2000);
+	gsize                   n_p, n_i;
+	const gfloat           *p = lrg_mesh_data_get_positions (head, &n_p);
+	const guint32          *t = lrg_mesh_data_get_indices (head, &n_i);
+	gdouble                 went[4];
+	guint                   k, i;
+
+	/* 3 m/s, 8 m/s, 8 m/s on wet hair, and a stream of 0.5 m/s under water */
+	for (k = 0; k < 4; k++)
+	{
+		g_autoptr(LrgGroomMotion) motion = lrg_groom_motion_new (coat, 0, 100, "human-hair", NULL);
+		gfloat                    m[16];
+
+		at (m, 0.0f, 0.0f);
+		lrg_groom_motion_set_skin (motion, head);
+		if (k == 2)
+		{
+			g_autoptr(LrgConditionSurface) skin = lrg_condition_surface_new_mesh (p, n_p, NULL, t, n_i, 256, NULL);
+			g_autoptr(LrgCoatWater)        water = NULL;
+			LrgCoatTraits                  traits;
+
+			g_assert_true (lrg_coat_traits_init (&traits, NULL, (gpointer) "human-hair"));
+			water = lrg_coat_water_new (skin, &traits);
+			(void) lrg_coat_water_splash (water, NULL, 0.0, 0.5, 4.0);
+			for (i = 0; i < 300; i++)
+				lrg_coat_water_advance (water, 0.1);
+			lrg_groom_motion_set_water (motion, water);
+		}
+		if (k == 3)
+		{
+			const gfloat flow[3] = { 0.5f, 0.0f, 0.0f };
+
+			lrg_groom_motion_set_bath (motion, 5.0, flow);
+		}
+		else
+			lrg_groom_motion_set_wind (motion, k == 0 ? 3.0f : 8.0f, 0.0f, 0.0f);
+		for (i = 0; i < 120; i++)
+			lrg_groom_motion_step (motion, m, 1.0 / 60.0);
+		went[k] = tips (motion, 0);
+	}
+	g_test_message ("tips go %.0f mm in 3 m/s, %.0f in 8, %.0f wet in 8, %.0f in a stream of 0.5 m/s", 1000.0 * went[0], 1000.0 * went[1], 1000.0 * went[2], 1000.0 * went[3]);
+	g_assert_cmpfloat (went[0], >, 0.01);
+	g_assert_cmpfloat (went[1], >, went[0]);
+	g_assert_cmpfloat (went[2], <, 0.5 * went[1]);
+	g_assert_cmpfloat (went[3], >, went[0]);
+}
+
+static void
+blow (const gfloat *points,
+      gfloat       *velocities,
+      guint         n_floats,
+      gpointer      data)
+{
+	guint i;
+
+	for (i = 0; i < n_floats; i += 3)
+		velocities[i + 2] = 6.0f;
+	*(guint *) data += 1;
+}
+
+static void
+test_more (void)
+{
+	g_autoptr(LrgMeshData)    head = new_head ();
+	g_autoptr(LrgGroomCoat)   coat = new_hair (head, 0.2f, 1000);
+	g_autoptr(LrgGroomMotion) one = lrg_groom_motion_new (coat, 0, 60, "human-hair", NULL);
+	g_autoptr(LrgGroomMotion) two = lrg_groom_motion_new (coat, 0, 60, "human-hair", NULL);
+	LrgSoftRods              *rods;
+	gfloat                    m[16];
+	guint                     i, n, k, asked = 0, many = 0;
+	const gfloat             *a, *b;
+
+	for (i = 0; i < 40; i++)
+	{
+		at (m, 0.3f * sinf ((gfloat) i * 0.1f), 0.0f);
+		lrg_groom_motion_step (one, m, 1.0 / 60.0);
+		lrg_groom_motion_step (two, m, 1.0 / 60.0);
+	}
+	a = lrg_groom_motion_get_shifts (one, &n, &k);
+	b = lrg_groom_motion_get_shifts (two, &n, &k);
+	g_assert_cmpmem (a, n * k * 16, b, n * k * 16);
+
+	/* a jump is none */
+	at (m, 500.0f, 0.0f);
+	lrg_groom_motion_step (one, m, 1.0 / 60.0);
+	g_assert_cmpfloat (lag (one), <, 0.2);
+	for (i = 0; i < 180; i++)
+		lrg_groom_motion_step (one, m, 1.0 / 60.0);
+	g_assert_cmpfloat (lag (one), <, 0.03);
+
+	lrg_groom_motion_set_wind_func (one, blow, &asked, NULL);
+	for (i = 0; i < 60; i++)
+		lrg_groom_motion_step (one, m, 1.0 / 60.0);
+	g_assert_cmpuint (asked, >, 0);
+	g_assert_cmpfloat (tips (one, 2), >, 0.005);
+	lrg_groom_motion_set_wind_func (one, NULL, NULL, NULL);
+
+	/* scissors */
+	rods = lrg_groom_motion_get_rods (one);
+	g_assert_cmpuint (lrg_soft_rods_cut (rods, 3, 0.05), !=, LRG_SOFT_NO_STRAND);
+	for (i = 0; i < 30; i++)
+		lrg_groom_motion_step (one, m, 1.0 / 60.0);
+	g_assert_true (lrg_soft_rods_get_strand (rods, 3, NULL, &many));
+	g_assert_cmpfloat (lrg_soft_rods_get_length (rods, 3), <, 0.051);
+	a = lrg_groom_motion_get_shifts (one, &n, &k);
+	for (i = 0; i < n * k * 4; i++)
+		g_assert_true (isfinite (a[i]));
+	/* nonsense */
+	lrg_groom_motion_step (one, m, NAN);
+	lrg_groom_motion_step (one, m, -1.0);
+	m[3] = NAN;
+	lrg_groom_motion_step (one, m, 0.01);
+	lrg_groom_motion_set_bath (one, NAN, NULL);
+	g_assert_false (lrg_substance_part_is_on (NULL, "strands"));
+}
+
+int
+main (int    argc,
+      char **argv)
+{
+	g_test_init (&argc, &argv, NULL);
+	g_test_add_func ("/groom-motion/rest", test_rest);
+	g_test_add_func ("/groom-motion/turn", test_turn);
+	g_test_add_func ("/groom-motion/swing", test_swing);
+	g_test_add_func ("/groom-motion/wind", test_wind);
+	g_test_add_func ("/groom-motion/more", test_more);
+	return g_test_run ();
+}

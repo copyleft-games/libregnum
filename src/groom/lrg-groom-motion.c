@@ -1,0 +1,1043 @@
+/* lrg-groom-motion.c
+ *
+ * Copyright 2026 Ben Doty
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * Guides are single hairs of their true thickness, weight and stiffness, so that they
+ * fall, swing and hang as hair does; how it looks at rest is that of the groom.  What
+ * is handed on to the other strands is only how far a guide is from where it rests: at
+ * rest nothing is added, and nothing changes when somebody comes near.
+ */
+
+#include "config.h"
+
+#include "lrg-groom-private.h"
+#include "lrg-groom-live-private.h"
+#include "lrg-groom-motion-private.h"
+#include "../core/lrg-math3d.h"
+#include "../soft/lrg-soft-thing.h"
+#include "../substance/lrg-stuff.h"
+#include "../substance/lrg-substance.h"
+#include "../substance/lrg-substance-library.h"
+#include "../substance/lrg-substance-parts.h"
+
+#define PART    "strands"
+#define FEWEST  (5u)      /* nodes of a guide */
+#define MOST    (14u)
+#define FIELD   (32u)     /* cells of the distance field along its longest side */
+#define CELLS   (40u)     /* most cells of the density along a side */
+#define WATER   (998.0)
+
+typedef enum
+{
+	K_WIND,
+	K_PUSH,
+	K_PUSH_FROM,
+	K_RUB,
+	K_IN_WATER,
+	K_SUBSTEPS,
+	K_DAMPING,
+	N_K
+} StrandK;
+
+static const struct
+{
+	const gchar *name;
+	const gchar *unit;
+	gdouble      value;
+	gdouble      low;
+	gdouble      high;
+	const gchar *meaning;
+} constants[N_K] = {
+	{ "wind-reaches", "1", 0.35, 0.0, 1.0, "share of the drag of a hair alone that one among others feels (a guess)" },
+	{ "keeps-apart", "m/s2", 15.0, 0.0, 1000.0, "how hard hair that is pressed together to twice its density pushes apart (a guess)" },
+	{ "keeps-apart-from", "1", 1.1, 0.1, 100.0, "density by that at rest from which on it does (a guess)" },
+	{ "rubs", "s", 0.12, 0.001, 1e6, "in which hairs that slide past each other come to the same speed (a guess)" },
+	{ "in-water", "1", 3.5, 0.0, 100.0, "drag of a hair under water by what the soft solver takes for air of that density: water is thicker (1 + 10 / Re^2/3 at 0.1 m/s, worked out)" },
+	{ "substeps", "1", 2.0, 1.0, 16.0, "parts of a step" },
+	{ "damping", "1", 1.0, 0.0, 100.0, "how fast its bending dies away, by its material" }
+};
+
+struct _LrgGroomMotion
+{
+	GObject         parent_instance;
+	LrgGroomCoat   *coat;
+	guint           layer;
+	guint           n;            /* guides */
+	guint           m;            /* nodes of each */
+	guint           n_strands;
+	gdouble         radius;
+	gdouble         density;      /* of the fibre */
+	gdouble         bending;      /* a softness that makes the solver's material that of the fibre */
+	gdouble         k[N_K];
+
+	LrgSoftWorld   *world;
+	LrgSoftRods    *rods;
+	guint          *strand;       /* number of each guide in the rods */
+	gfloat         *combed;       /* 3 a node, as it was grown, in the space of the skin */
+	gfloat         *rests;        /* the same where the guides come to rest */
+	gfloat         *shifts;       /* 4 a node */
+	guint8         *guides;       /* 4 a strand */
+	gfloat         *weights;
+
+	gboolean        settled;
+	gfloat          matrix[16];
+
+	GArray         *colliders;    /* numbers in the world */
+	gint            skin_collider;
+	LrgPhysicsShape *hull;
+	GroomField3     field;
+
+	LrgCoatWater   *water;
+	guint          *cell;         /* of the water, by guide */
+	gfloat         *wet_shown;    /* what of it the rods know, 3 a guide */
+	gfloat          wind[3];
+	gdouble         bath;
+	gfloat          flow[3];
+	gboolean        under;        /* most of it, in the last step */
+
+	gfloat         *force;
+	gfloat         *at_rest;      /* density at each node at rest */
+	gboolean        has_rest;
+	gfloat         *grid;         /* density and momentum, 4 a cell corner */
+	gsize           grid_size;
+	guint           stamp;        /* another one after each step that moved something */
+	gdouble         took;
+};
+
+G_DEFINE_FINAL_TYPE (LrgGroomMotion, lrg_groom_motion, G_TYPE_OBJECT)
+
+void
+_lrg_groom_motion_know (void)
+{
+	guint i;
+
+	lrg_substance_part_register (PART, "hair, manes and tails near by swing: a few strands are worked out as what they are made of, the others follow");
+	for (i = 0; i < N_K; i++)
+		lrg_substance_part_register_setting (PART, constants[i].name, constants[i].unit, constants[i].value, constants[i].meaning);
+}
+
+/* ==========================================================================
+ * How far it is to the skin
+ * ========================================================================== */
+
+typedef struct
+{
+	GroomField3    *field;
+	LrgMeshSurface *surface;
+} FieldJob;
+
+static void
+field_range (guint    first,
+             guint    end,
+             gpointer data)
+{
+	const FieldJob *job = (const FieldJob *) data;
+	GroomField3    *f = job->field;
+	guint           x, y, z;
+
+	for (z = first; z < end; z++)
+		for (y = 0; y < f->n[1]; y++)
+			for (x = 0; x < f->n[0]; x++)
+			{
+				gfloat       *out = f->data + 4 * (((gsize) z * f->n[1] + y) * f->n[0] + x);
+				const gfloat  p[3] = { f->low[0] + (gfloat) x * f->cell, f->low[1] + (gfloat) y * f->cell, f->low[2] + (gfloat) z * f->cell };
+				LrgMeshPoint  at;
+				GroomV3       d;
+				gfloat        l;
+
+				if (!lrg_mesh_surface_closest_point (job->surface, p, G_MAXFLOAT, &at))
+					continue;
+				d = gv_sub (gv_load (p), gv_load (at.position));
+				l = gv_len (d);
+				if (gv_dot (d, gv_load (at.normal)) < 0.0f)
+				{
+					l = -l;
+					d = gv_scale (d, -1.0f);
+				}
+				gv_store (out, fabsf (l) > 0.1f * f->cell ? gv_unit_or (d, gv_load (at.normal)) : gv_load (at.normal));
+				out[3] = l;
+			}
+}
+
+static void
+field_clear (GroomField3 *f)
+{
+	g_clear_pointer (&f->data, g_free);
+	memset (f, 0, sizeof *f);
+}
+
+static void
+field_make (GroomField3       *f,
+            const LrgMeshData *skin)
+{
+	g_autoptr(LrgMeshSurface) surface = NULL;
+	gfloat                    lo[3], hi[3], side = 0.0f;
+	FieldJob                  job;
+	guint                     k;
+
+	field_clear (f);
+	if (!lrg_mesh_data_get_bounds (skin, lo, hi))
+		return;
+	surface = lrg_mesh_surface_new (skin, NULL, NULL);
+	if (surface == NULL)
+		return;
+	for (k = 0; k < 3; k++)
+		side = MAX (side, hi[k] - lo[k]);
+	f->cell = MAX (side, 1e-4f) / (gfloat) (FIELD - 4);
+	for (k = 0; k < 3; k++)
+	{
+		f->low[k] = lo[k] - 2.0f * f->cell;
+		f->n[k] = CLAMP ((guint) ceilf ((hi[k] - lo[k]) / f->cell) + 5, 6, FIELD + 2);
+	}
+	f->data = g_new0 (gfloat, (gsize) f->n[0] * f->n[1] * f->n[2] * 4);
+	job.field = f;
+	job.surface = surface;
+	_lrg_groom_parallel (f->n[2], 2, field_range, &job);
+}
+
+/* gradient and distance at @p; FALSE beyond the field */
+static gboolean
+field_at (const GroomField3 *f,
+          GroomV3            p,
+          gfloat            *out)
+{
+	const gfloat q[3] = { (p.x - f->low[0]) / f->cell, (p.y - f->low[1]) / f->cell, (p.z - f->low[2]) / f->cell };
+	guint        i[3], k, c;
+	gfloat       t[3];
+
+	if (f->data == NULL)
+		return FALSE;
+	for (k = 0; k < 3; k++)
+	{
+		if (!(q[k] >= 0.0f && q[k] < (gfloat) (f->n[k] - 1)))
+			return FALSE;
+		i[k] = (guint) q[k];
+		t[k] = q[k] - (gfloat) i[k];
+	}
+	memset (out, 0, 4 * sizeof *out);
+	for (c = 0; c < 8; c++)
+	{
+		const gfloat  w = ((c & 1) ? t[0] : 1.0f - t[0]) * ((c & 2) ? t[1] : 1.0f - t[1]) * ((c & 4) ? t[2] : 1.0f - t[2]);
+		const gfloat *v = f->data + 4 * (((gsize) (i[2] + (c >> 2)) * f->n[1] + i[1] + ((c >> 1) & 1)) * f->n[0] + i[0] + (c & 1));
+
+		for (k = 0; k < 4; k++)
+			out[k] += w * v[k];
+	}
+	return TRUE;
+}
+
+const GroomField3 *
+_lrg_groom_motion_get_field (LrgGroomMotion *self)
+{
+	return &self->field;
+}
+
+/* ==========================================================================
+ * Guides
+ * ========================================================================== */
+
+typedef struct
+{
+	LrgGroomMotion       *self;
+	const GroomCoatLayer *layer;
+} FollowJob;
+
+/* Who follows whom: the guides whose roots are near and that lie the same way, so that
+ * hair on one side of a parting does not follow the other. */
+static void
+follow_range (guint    first,
+              guint    end,
+              gpointer data)
+{
+	const FollowJob      *job = (const FollowJob *) data;
+	const GroomCoatLayer *l = job->layer;
+	LrgGroomMotion       *self = job->self;
+	guint                 i, k, j;
+
+	for (i = first; i < end; i++)
+	{
+		const GroomStrand *s = &l->strands[i];
+		const GroomV3     *line = l->points + (gsize) i * l->n_points;
+		const GroomV3      half = gv_sub (line[l->n_points / 2], line[0]);
+		gfloat             best[4] = { G_MAXFLOAT, G_MAXFLOAT, G_MAXFLOAT, G_MAXFLOAT };
+		guint8            *who = self->guides + (gsize) i * 4;
+		gfloat            *much = self->weights + (gsize) i * 4;
+		gfloat             sum = 0.0f;
+
+		for (k = 0; k < self->n; k++)
+		{
+			const GroomStrand *o = &l->strands[k];
+			const GroomV3     *other = l->points + (gsize) k * l->n_points;
+			const GroomV3      d = gv_sub (o->root, s->root), e = gv_sub (gv_sub (other[l->n_points / 2], other[0]), half);
+			gfloat             a = gv_dot (d, d) + 0.5f * gv_dot (e, e);
+
+			if (gv_dot (o->normal, s->normal) < 0.0f)
+				a *= 16.0f;
+			for (j = 0; j < 4; j++)
+				if (a < best[j])
+				{
+					memmove (best + j + 1, best + j, (3 - j) * sizeof *best);
+					memmove (who + j + 1, who + j, 3 - j);
+					best[j] = a;
+					who[j] = (guint8) k;
+					break;
+				}
+		}
+		for (j = 0; j < 4; j++)
+		{
+			/* the fourth fades to nothing where a fifth would take its place */
+			much[j] = best[j] < G_MAXFLOAT ? 1.0f / (best[j] + 1e-9f) : 0.0f;
+			if (j > 0 && best[3] < G_MAXFLOAT)
+				much[j] = MAX (much[j] - 0.8f / (best[3] + 1e-9f), 0.0f);
+			sum += much[j];
+			if (best[j] == G_MAXFLOAT)
+				who[j] = who[0];
+		}
+		for (j = 0; j < 4; j++)
+			much[j] /= sum;
+	}
+}
+
+static void
+lrg_groom_motion_dispose (GObject *object)
+{
+	LrgGroomMotion *self = LRG_GROOM_MOTION (object);
+
+	if (self->world != NULL && self->rods != NULL)
+		(void) lrg_soft_world_remove (self->world, LRG_SOFT_THING (self->rods));
+	g_clear_object (&self->rods);
+	g_clear_object (&self->world);
+	g_clear_object (&self->hull);
+	g_clear_object (&self->water);
+	g_clear_object (&self->coat);
+	G_OBJECT_CLASS (lrg_groom_motion_parent_class)->dispose (object);
+}
+
+static void
+lrg_groom_motion_finalize (GObject *object)
+{
+	LrgGroomMotion *self = LRG_GROOM_MOTION (object);
+
+	g_array_unref (self->colliders);
+	field_clear (&self->field);
+	g_free (self->strand);
+	g_free (self->combed);
+	g_free (self->rests);
+	g_free (self->shifts);
+	g_free (self->guides);
+	g_free (self->weights);
+	g_free (self->cell);
+	g_free (self->wet_shown);
+	g_free (self->force);
+	g_free (self->at_rest);
+	g_free (self->grid);
+	G_OBJECT_CLASS (lrg_groom_motion_parent_class)->finalize (object);
+}
+
+static void
+lrg_groom_motion_class_init (LrgGroomMotionClass *klass)
+{
+	G_OBJECT_CLASS (klass)->dispose = lrg_groom_motion_dispose;
+	G_OBJECT_CLASS (klass)->finalize = lrg_groom_motion_finalize;
+}
+
+static void
+lrg_groom_motion_init (LrgGroomMotion *self)
+{
+	guint i;
+
+	for (i = 0; i < N_K; i++)
+		self->k[i] = constants[i].value;
+	self->colliders = g_array_new (FALSE, FALSE, sizeof (guint));
+	self->skin_collider = -1;
+	self->bath = -G_MAXDOUBLE;
+	lrg_math3d_identity (self->matrix);
+}
+
+LrgGroomMotion *
+lrg_groom_motion_new (LrgGroomCoat  *coat,
+                      guint          layer,
+                      guint          guides,
+                      const gchar   *material,
+                      GError       **error)
+{
+	const GroomCoatLayer *l;
+	LrgGroomMotion       *self;
+	g_autoptr(LrgStuff)   stuff = NULL;
+	LrgCoatTraits         traits;
+	FollowJob             job;
+	gfloat                longest = 0.0f;
+	guint                 i, j;
+
+	g_return_val_if_fail (LRG_IS_GROOM_COAT (coat), NULL);
+	g_return_val_if_fail (error == NULL || *error == NULL, NULL);
+
+	l = _lrg_groom_coat_peek_layer (coat, layer);
+	if (l == NULL || l->n_strands == 0)
+	{
+		g_set_error (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_EMPTY, "The coat has no strands in layer %u", layer);
+		return NULL;
+	}
+	if (material == NULL || lrg_substance_library_get (lrg_substance_library_get_default (), material, NULL) == NULL)
+	{
+		g_set_error (error, LRG_SUBSTANCE_ERROR, LRG_SUBSTANCE_ERROR_NOT_FOUND, "There is no material \"%s\"", material != NULL ? material : "");
+		return NULL;
+	}
+	(void) lrg_coat_traits_init (&traits, NULL, (gpointer) material);
+
+	self = (LrgGroomMotion *) g_object_new (LRG_TYPE_GROOM_MOTION, NULL);
+	self->coat = (LrgGroomCoat *) g_object_ref (coat);
+	self->layer = layer;
+	self->n_strands = l->n_strands;
+	self->n = CLAMP (guides, 1, MIN (LRG_GROOM_MOTION_MAX_GUIDES, l->n_strands));
+	self->radius = traits.radius;
+	self->density = traits.density;
+	/* a vane is a stiff thing with a shaft: some 0.5 mm of keratin */
+	if (l->kind == LRG_GROOM_KIND_FEATHERS)
+		self->radius = 0.25e-3;
+	for (i = 0; i < self->n; i++)
+		longest = MAX (longest, l->strands[i].length);
+	self->m = CLAMP ((guint) (longest / 0.02f) + 2, FEWEST, MOST);
+
+	stuff = lrg_stuff_new ();
+	lrg_stuff_set_number (stuff, "stiffness", traits.stiffness);
+	/* a hair twists more easily than it bends: 1.02 GPa at 65 % (J. Soc. Cosmet. Chem. 38
+	 * (1987) 265) */
+	lrg_stuff_set_number (stuff, "shear-stiffness", 0.26 * traits.stiffness);
+	lrg_stuff_set_number (stuff, "density", traits.density);
+	lrg_stuff_set_number (stuff, "damping", 0.1);
+
+	self->world = lrg_soft_world_new ();
+	self->rods = lrg_soft_rods_new (stuff);
+	self->strand = g_new0 (guint, self->n);
+	self->combed = g_new0 (gfloat, (gsize) self->n * self->m * 3);
+	self->rests = g_new0 (gfloat, (gsize) self->n * self->m * 3);
+	self->shifts = g_new0 (gfloat, (gsize) self->n * self->m * 4);
+	self->force = g_new0 (gfloat, (gsize) self->n * self->m * 3);
+	self->at_rest = g_new0 (gfloat, (gsize) self->n * self->m);
+	self->cell = g_new0 (guint, self->n);
+	self->wet_shown = g_new0 (gfloat, (gsize) self->n * 3);
+	self->guides = g_new0 (guint8, (gsize) self->n_strands * 4);
+	self->weights = g_new0 (gfloat, (gsize) self->n_strands * 4);
+	for (i = 0; i < self->n; i++)
+	{
+		const GroomV3 *line = l->points + (gsize) i * l->n_points;
+		gfloat        *out = self->combed + (gsize) i * self->m * 3;
+		const gfloat   radius = (gfloat) self->radius;
+
+		for (j = 0; j < self->m; j++)
+		{
+			const gfloat f = (gfloat) j / (gfloat) (self->m - 1) * (gfloat) (l->n_points - 1);
+			const guint  at = MIN ((guint) f, l->n_points - 2);
+
+			gv_store (out + j * 3, gv_mix (line[at], line[at + 1], f - (gfloat) at));
+		}
+		self->strand[i] = lrg_soft_rods_add (self->rods, out, self->m, &radius, 1);
+		if (self->strand[i] == LRG_SOFT_NO_STRAND)
+		{
+			g_set_error (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_INVALID, "Strand %u of the coat cannot be a rod", i);
+			g_object_unref (self);
+			return NULL;
+		}
+		(void) lrg_soft_rods_hold (self->rods, self->strand[i], LRG_SOFT_END_START, LRG_SOFT_HOLD_CLAMPED, 0);
+	}
+	memcpy (self->rests, self->combed, (gsize) self->n * self->m * 3 * sizeof (gfloat));
+	lrg_soft_thing_set_touches (LRG_SOFT_THING (self->rods), TRUE, FALSE);
+	lrg_soft_world_add (self->world, LRG_SOFT_THING (self->rods));
+	lrg_soft_world_set_friction (self->world, 0.3, 0.2);
+	job.self = self;
+	job.layer = l;
+	_lrg_groom_parallel (self->n_strands, 256, follow_range, &job);
+	return self;
+}
+
+LrgGroomCoat *
+lrg_groom_motion_get_coat (LrgGroomMotion *self)
+{
+	g_return_val_if_fail (LRG_IS_GROOM_MOTION (self), NULL);
+	return self->coat;
+}
+
+LrgSoftRods *
+lrg_groom_motion_get_rods (LrgGroomMotion *self)
+{
+	g_return_val_if_fail (LRG_IS_GROOM_MOTION (self), NULL);
+	return self->rods;
+}
+
+guint
+_lrg_groom_motion_get_layer (LrgGroomMotion *self)
+{
+	return self->layer;
+}
+
+guint
+_lrg_groom_motion_get_stamp (LrgGroomMotion *self)
+{
+	return self->stamp;
+}
+
+/* The skin is somewhere else at once: one that was moved there would sweep all hair away
+ * on its way. */
+static void
+place_skin (LrgGroomMotion *self)
+{
+	if (self->skin_collider >= 0)
+		(void) lrg_soft_world_remove_collider (self->world, (guint) self->skin_collider);
+	self->skin_collider = self->hull != NULL ? (gint) lrg_soft_world_add_collider (self->world, self->hull, self->matrix) : -1;
+}
+
+void
+lrg_groom_motion_set_skin (LrgGroomMotion    *self,
+                           const LrgMeshData *skin)
+{
+	g_return_if_fail (LRG_IS_GROOM_MOTION (self));
+	g_clear_object (&self->hull);
+	place_skin (self);
+	field_clear (&self->field);
+	self->settled = FALSE;
+	if (skin == NULL || lrg_mesh_data_get_n_vertices (skin) == 0)
+		return;
+	field_make (&self->field, skin);
+	/* the hull of the part on which hair lies: near a root, or near a guide in its first
+	 * 12 cm.  A head is round enough for that; a whole body is not */
+	{
+		const GroomCoatLayer *l = _lrg_groom_coat_peek_layer (self->coat, self->layer);
+		g_autoptr(GArray)     near = g_array_new (FALSE, FALSE, sizeof (gfloat));
+		const gfloat         *p = lrg_mesh_data_get_positions (skin, NULL), *n = lrg_mesh_data_get_normals (skin, NULL);
+		guint                 i, k;
+
+		for (i = 0; i < lrg_mesh_data_get_n_vertices (skin); i++)
+		{
+			const GroomV3 at = gv_load (p + (gsize) i * 3);
+			gboolean      is_near = FALSE;
+
+			for (k = 0; k < MIN (l->n_strands, 1000u) && !is_near; k++)
+				is_near = gv_len (gv_sub (l->strands[k].root, at)) < 0.02f;
+			for (k = 0; k < self->n * self->m && !is_near; k++)
+				is_near = (gfloat) (k % self->m) / (gfloat) (self->m - 1) * l->strands[k / self->m].length < 0.12f &&
+				          gv_len (gv_sub (gv_load (self->combed + (gsize) k * 3), at)) < 0.03f;
+			if (is_near)
+			{
+				gfloat q[3];
+
+				/* a little below the skin, so that no root is in it */
+				gv_store (q, n != NULL ? gv_mad (at, gv_load (n + (gsize) i * 3), -0.002f) : at);
+				g_array_append_vals (near, q, 3);
+			}
+		}
+		if (near->len >= 12)
+			self->hull = lrg_physics_shape_new_convex_hull ((const gfloat *) near->data, near->len, 0.0f, NULL);
+	}
+	place_skin (self);
+}
+
+guint
+lrg_groom_motion_add_collider (LrgGroomMotion  *self,
+                               LrgPhysicsShape *shape,
+                               const gfloat    *matrix)
+{
+	guint number;
+
+	g_return_val_if_fail (LRG_IS_GROOM_MOTION (self), 0);
+	g_return_val_if_fail (shape != NULL && matrix != NULL, 0);
+	number = lrg_soft_world_add_collider (self->world, shape, matrix);
+	g_array_append_val (self->colliders, number);
+	return self->colliders->len - 1;
+}
+
+gboolean
+lrg_groom_motion_move_collider (LrgGroomMotion *self,
+                                guint           collider,
+                                const gfloat   *matrix)
+{
+	g_return_val_if_fail (LRG_IS_GROOM_MOTION (self) && matrix != NULL, FALSE);
+	return collider < self->colliders->len && lrg_soft_world_move_collider (self->world, g_array_index (self->colliders, guint, collider), matrix);
+}
+
+void
+lrg_groom_motion_set_owner (LrgGroomMotion *self,
+                            GObject        *thing)
+{
+	guint i;
+
+	g_return_if_fail (LRG_IS_GROOM_MOTION (self));
+	g_return_if_fail (thing == NULL || G_IS_OBJECT (thing));
+	for (i = 0; i < N_K; i++)
+	{
+		const gdouble v = lrg_substance_part_get_setting (thing, PART, constants[i].name);
+
+		self->k[i] = isfinite (v) ? CLAMP (v, constants[i].low, constants[i].high) : constants[i].value;
+	}
+}
+
+void
+lrg_groom_motion_set_water (LrgGroomMotion *self,
+                            LrgCoatWater   *water)
+{
+	const GroomCoatLayer *l;
+	guint                 i;
+
+	g_return_if_fail (LRG_IS_GROOM_MOTION (self));
+	g_return_if_fail (water == NULL || LRG_IS_COAT_WATER (water));
+	if (!g_set_object (&self->water, water))
+		return;
+	l = _lrg_groom_coat_peek_layer (self->coat, self->layer);
+	for (i = 0; i < self->n; i++)
+	{
+		gfloat root[3];
+
+		gv_store (root, l->strands[i].root);
+		self->cell[i] = water != NULL ? lrg_condition_surface_find_cell (lrg_coat_water_get_surface (water), root) : 0;
+		self->wet_shown[i * 3] = -1.0f;
+	}
+}
+
+void
+lrg_groom_motion_set_wind (LrgGroomMotion *self,
+                           gfloat          x,
+                           gfloat          y,
+                           gfloat          z)
+{
+	g_return_if_fail (LRG_IS_GROOM_MOTION (self));
+	g_return_if_fail (isfinite (x) && isfinite (y) && isfinite (z));
+	self->wind[0] = x;
+	self->wind[1] = y;
+	self->wind[2] = z;
+}
+
+void
+lrg_groom_motion_set_wind_func (LrgGroomMotion *self,
+                                LrgSoftAirFunc  func,
+                                gpointer        user_data,
+                                GDestroyNotify  destroy)
+{
+	g_return_if_fail (LRG_IS_GROOM_MOTION (self));
+	lrg_soft_world_set_air_func (self->world, func, user_data, destroy);
+}
+
+void
+lrg_groom_motion_set_bath (LrgGroomMotion *self,
+                           gdouble         level,
+                           const gfloat   *flow)
+{
+	g_return_if_fail (LRG_IS_GROOM_MOTION (self));
+	self->bath = isnan (level) ? -G_MAXDOUBLE : level;
+	if (flow != NULL)
+		memcpy (self->flow, flow, sizeof self->flow);
+	else
+		memset (self->flow, 0, sizeof self->flow);
+}
+
+/* ==========================================================================
+ * Steps
+ * ========================================================================== */
+
+/* What water makes of each guide: weight, softness.  Returns how much of a hair the wind
+ * takes hold of, the mean. */
+static gdouble
+take_water (LrgGroomMotion *self)
+{
+	const gdouble line = self->density * G_PI * self->radius * self->radius;
+	const gdouble pushed = WATER * G_PI * self->radius * self->radius;
+	gdouble       hold = 0.0, bundle = 1.0;
+	guint         i;
+
+	if (self->water != NULL)
+	{
+		const LrgCoatTraits *t = lrg_coat_water_get_traits (self->water);
+		const gdouble        hairs = lrg_coat_law_get_lock (t, NULL, NULL, NULL);
+
+		/* a lock of N hairs is root (N / f) as wide as one, and N times as heavy */
+		bundle = MIN (sqrt (hairs / t->packing) / hairs, 1.0);
+	}
+	for (i = 0; i < self->n; i++)
+	{
+		LrgCoatLook look = { 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f };
+		gfloat     *shown = self->wet_shown + (gsize) i * 3;
+
+		if (self->water != NULL)
+			lrg_coat_water_get_look (self->water, self->cell[i], &look);
+		hold += look.clump * bundle + (1.0 - look.clump);
+		if (fabsf (shown[0] - look.heavy) < 0.01f && fabsf (shown[1] - look.soft) < 0.01f && shown[2] == (self->under ? 1.0f : 0.0f))
+			continue;
+		{
+			/* under water a hair takes as much water along as it is large */
+			const gfloat more = (gfloat) (line * (look.heavy - 1.0) + (self->under ? pushed : 0.0));
+
+			(void) lrg_soft_rods_set_extra_mass (self->rods, self->strand[i], &more, 1);
+			(void) lrg_soft_rods_set_softness (self->rods, self->strand[i], MAX (look.soft, 0.05f), 1.0 - 0.4 * (1.0 - CLAMP (look.soft, 0.0f, 1.0f)));
+		}
+		shown[0] = look.heavy;
+		shown[1] = look.soft;
+		shown[2] = self->under ? 1.0f : 0.0f;
+	}
+	return hold / self->n;
+}
+
+/* Hair on hair (after Petrovic, Henne and Anderson 2005): each node adds itself and its
+ * speed to a grid; where it is denser than at rest they are pushed apart, and all are
+ * drawn to the speed round them. */
+static void
+push_apart (LrgGroomMotion *self,
+            const gfloat   *p,
+            const gfloat   *v,
+            guint           n,
+            gboolean        only_rest)
+{
+	const gdouble line = self->density * G_PI * self->radius * self->radius;
+	gfloat        lo[3] = { G_MAXFLOAT, G_MAXFLOAT, G_MAXFLOAT }, hi[3] = { -G_MAXFLOAT, -G_MAXFLOAT, -G_MAXFLOAT };
+	const GroomCoatLayer *l = _lrg_groom_coat_peek_layer (self->coat, self->layer);
+	gfloat        cell;
+	guint         d[3], i, k, c;
+	gsize         size;
+
+	for (i = 0; i < n; i++)
+		for (k = 0; k < 3; k++)
+		{
+			lo[k] = MIN (lo[k], p[i * 3 + k]);
+			hi[k] = MAX (hi[k], p[i * 3 + k]);
+		}
+	/* as wide as there are three guides in it */
+	cell = (gfloat) MAX (1.8 * sqrt (l->area / self->n), 0.004);
+	for (k = 0; k < 3; k++)
+		cell = MAX (cell, (hi[k] - lo[k]) / (gfloat) (CELLS - 3));
+	for (k = 0; k < 3; k++)
+	{
+		lo[k] -= cell;
+		d[k] = MIN ((guint) ((hi[k] - lo[k]) / cell) + 3, CELLS);
+	}
+	size = (gsize) d[0] * d[1] * d[2] * 4;
+	if (size > self->grid_size)
+	{
+		g_free (self->grid);
+		self->grid = g_new (gfloat, size);
+		self->grid_size = size;
+	}
+	memset (self->grid, 0, size * sizeof (gfloat));
+	for (i = 0; i < n; i++)
+	{
+		const gfloat q[3] = { (p[i * 3] - lo[0]) / cell, (p[i * 3 + 1] - lo[1]) / cell, (p[i * 3 + 2] - lo[2]) / cell };
+		const guint  a[3] = { MIN ((guint) q[0], d[0] - 2), MIN ((guint) q[1], d[1] - 2), MIN ((guint) q[2], d[2] - 2) };
+
+		for (c = 0; c < 8; c++)
+		{
+			const gfloat w = ((c & 1) ? q[0] - a[0] : 1.0f - q[0] + a[0]) * ((c & 2) ? q[1] - a[1] : 1.0f - q[1] + a[1]) * ((c & 4) ? q[2] - a[2] : 1.0f - q[2] + a[2]);
+			gfloat      *g = self->grid + 4 * (((gsize) (a[2] + (c >> 2)) * d[1] + a[1] + ((c >> 1) & 1)) * d[0] + a[0] + (c & 1));
+
+			g[0] += w;
+			for (k = 0; k < 3; k++)
+				g[k + 1] += w * v[i * 3 + k];
+		}
+	}
+	for (i = 0; i < n; i++)
+	{
+		const gfloat q[3] = { (p[i * 3] - lo[0]) / cell, (p[i * 3 + 1] - lo[1]) / cell, (p[i * 3 + 2] - lo[2]) / cell };
+		const guint  a[3] = { MIN ((guint) q[0], d[0] - 2), MIN ((guint) q[1], d[1] - 2), MIN ((guint) q[2], d[2] - 2) };
+		gfloat       rho = 0.0f, mean[3] = { 0.0f, 0.0f, 0.0f }, up[3] = { 0.0f, 0.0f, 0.0f };
+		gfloat       heavy = MAX (self->wet_shown[(i / self->m) * 3], 1.0f);
+		gdouble      steep, push;
+
+		for (c = 0; c < 8; c++)
+		{
+			const gfloat  x = (c & 1) ? q[0] - a[0] : 1.0f - q[0] + a[0], y = (c & 2) ? q[1] - a[1] : 1.0f - q[1] + a[1], z = (c & 4) ? q[2] - a[2] : 1.0f - q[2] + a[2];
+			const gfloat *g = self->grid + 4 * (((gsize) (a[2] + (c >> 2)) * d[1] + a[1] + ((c >> 1) & 1)) * d[0] + a[0] + (c & 1));
+
+			rho += x * y * z * g[0];
+			for (k = 0; k < 3; k++)
+				mean[k] += x * y * z * g[k + 1];
+			up[0] += ((c & 1) ? 1.0f : -1.0f) * y * z * g[0];
+			up[1] += ((c & 2) ? 1.0f : -1.0f) * x * z * g[0];
+			up[2] += ((c & 4) ? 1.0f : -1.0f) * x * y * g[0];
+		}
+		if (only_rest)
+		{
+			self->at_rest[i] = rho;
+			continue;
+		}
+		if (i % self->m == 0)
+			continue;
+		steep = sqrt (up[0] * up[0] + up[1] * up[1] + up[2] * up[2]);
+		push = self->k[K_PUSH] * CLAMP (rho / MAX (self->at_rest[i], 1e-3f) - self->k[K_PUSH_FROM], 0.0, 3.0);
+		for (k = 0; k < 3; k++)
+		{
+			gdouble a_k = CLAMP ((mean[k] / MAX (rho, 1e-6f) - v[i * 3 + k]) / self->k[K_RUB], -100.0, 100.0);
+
+			if (steep > 1e-6)
+				a_k -= push * up[k] / steep;
+			self->force[i * 3 + k] += (gfloat) (line * heavy * a_k);
+		}
+	}
+}
+
+static void
+one_step (LrgGroomMotion *self,
+          gdouble         dt,
+          gboolean        settling)
+{
+	const gfloat *p, *v;
+	guint         n = 0, i, below = 0;
+	gdouble       hold;
+	gboolean      was = self->under;
+
+	p = lrg_soft_thing_get_points (LRG_SOFT_THING (self->rods), &n);
+	v = lrg_soft_thing_get_velocities (LRG_SOFT_THING (self->rods), NULL);
+	/* somebody cut a guide: its rest is not ours any more */
+	n = MIN (n / 3, self->n * self->m);
+	memset (self->force, 0, (gsize) self->n * self->m * 3 * sizeof (gfloat));
+	for (i = 0; i < n; i++)
+		below += p[i * 3 + 1] < self->bath;
+	self->under = below * 2 > n;
+	hold = take_water (self);
+	for (i = 0; self->under && i < n; i++)
+		if (p[i * 3 + 1] < self->bath)
+			self->force[i * 3 + 1] += (gfloat) (WATER * G_PI * self->radius * self->radius * 9.81);
+	if (!settling && self->has_rest)
+		push_apart (self, p, v, n, FALSE);
+	(void) lrg_soft_rods_set_force (self->rods, self->force, self->n * self->m * 3);
+	if (self->under)
+	{
+		lrg_soft_world_set_air (self->world, WATER, self->flow);
+		lrg_soft_rods_set_drag (self->rods, self->k[K_IN_WATER]);
+	}
+	else
+	{
+		lrg_soft_world_set_air (self->world, 1.2, self->wind);
+		lrg_soft_rods_set_drag (self->rods, self->k[K_WIND] * hold);
+	}
+	if (was != self->under || self->wind[0] != 0.0f || self->wind[1] != 0.0f || self->wind[2] != 0.0f)
+		lrg_soft_thing_wake (LRG_SOFT_THING (self->rods));
+	lrg_soft_world_step (self->world, dt);
+}
+
+/* where the guides are now, in the space of the skin */
+static void
+read_guides (LrgGroomMotion *self,
+             gfloat         *out)
+{
+	const gfloat *p = lrg_soft_thing_get_points (LRG_SOFT_THING (self->rods), NULL);
+	gfloat        inverse[16];
+	guint         i, j;
+
+	if (!lrg_math3d_invert (self->matrix, inverse))
+		return;
+	for (i = 0; i < self->n; i++)
+	{
+		guint first = 0, many = 0;
+
+		if (!lrg_soft_rods_get_strand (self->rods, self->strand[i], &first, &many) || many == 0)
+			continue;
+		/* a guide that was cut has fewer nodes; what follows beyond hangs on its last one */
+		for (j = 0; j < self->m; j++)
+			lrg_math3d_transform_point (inverse, p + (gsize) (first + MIN (j, many - 1)) * 3, out + ((gsize) i * self->m + j) * 3);
+	}
+}
+
+static void
+settle (LrgGroomMotion *self)
+{
+	const gfloat     *p;
+	g_autofree gfloat *world = g_new (gfloat, (gsize) self->m * 3);
+	LrgCoatWater     *water = self->water;
+	const gdouble     bath = self->bath;
+	const gfloat      wind[3] = { self->wind[0], self->wind[1], self->wind[2] };
+	guint             i, j, n;
+
+	/* dry, in still air: that is how it was combed */
+	self->water = NULL;
+	self->bath = -G_MAXDOUBLE;
+	memset (self->wind, 0, sizeof self->wind);
+	lrg_soft_rods_jump_frame (self->rods, 0, self->matrix);
+	for (i = 0; i < self->n; i++)
+	{
+		for (j = 0; j < self->m; j++)
+			lrg_math3d_transform_point (self->matrix, self->combed + ((gsize) i * self->m + j) * 3, world + (gsize) j * 3);
+		(void) lrg_soft_rods_place (self->rods, self->strand[i], world, self->m);
+	}
+	place_skin (self);
+	lrg_soft_world_set_laws (self->world, 1.0, 0.0, 0.0);
+	lrg_soft_world_set_quality (self->world, 1, 60);
+	for (i = 0; i < 90; i++)
+		one_step (self, 1.0 / 30.0, TRUE);
+	read_guides (self, self->rests);
+	p = lrg_soft_thing_get_points (LRG_SOFT_THING (self->rods), &n);
+	push_apart (self, p, lrg_soft_thing_get_velocities (LRG_SOFT_THING (self->rods), NULL), MIN (n / 3, self->n * self->m), TRUE);
+	self->has_rest = TRUE;
+	self->settled = TRUE;
+	self->water = water;
+	self->bath = bath;
+	memcpy (self->wind, wind, sizeof wind);
+	for (i = 0; i < self->n; i++)
+		self->wet_shown[i * 3] = -1.0f;
+	/* a rod that settles does not yield: hair is too thin for that */
+	lrg_soft_world_set_laws (self->world, self->k[K_DAMPING], 0.0, 0.0);
+	lrg_soft_world_set_quality (self->world, (guint) (self->k[K_SUBSTEPS] + 0.5), 60);
+}
+
+void
+lrg_groom_motion_step (LrgGroomMotion *self,
+                       const gfloat   *matrix,
+                       gdouble         dt)
+{
+	const gint64       start = g_get_monotonic_time ();
+	g_autofree gfloat *now = NULL;
+	gfloat             moved;
+	guint              i, k;
+
+	g_return_if_fail (LRG_IS_GROOM_MOTION (self) && matrix != NULL);
+	for (i = 0; i < 16; i++)
+		if (!isfinite (matrix[i]))
+			return;
+	if (!(dt > 0.0) || !isfinite (dt))
+		return;
+	moved = fabsf (matrix[12] - self->matrix[12]) + fabsf (matrix[13] - self->matrix[13]) + fabsf (matrix[14] - self->matrix[14]);
+	memcpy (self->matrix, matrix, sizeof self->matrix);
+	if (!self->settled)
+		settle (self);
+	else if (moved > 1.0f)
+	{
+		lrg_soft_rods_jump_frame (self->rods, 0, matrix);
+		place_skin (self);
+	}
+	else
+	{
+		lrg_soft_rods_set_frame (self->rods, 0, matrix);
+		if (self->skin_collider >= 0)
+			(void) lrg_soft_world_move_collider (self->world, (guint) self->skin_collider, matrix);
+	}
+	one_step (self, MIN (dt, 0.1), FALSE);
+	now = g_new0 (gfloat, (gsize) self->n * self->m * 3);
+	read_guides (self, now);
+	for (i = 0; i < self->n * self->m; i++)
+		for (k = 0; k < 3; k++)
+			self->shifts[i * 4 + k] = i % self->m == 0 ? 0.0f : now[i * 3 + k] - self->rests[i * 3 + k];
+	self->stamp++;
+	self->took = (g_get_monotonic_time () - start) / 1000.0;
+}
+
+const gfloat *
+lrg_groom_motion_get_shifts (LrgGroomMotion *self,
+                             guint          *n_guides,
+                             guint          *n_nodes)
+{
+	g_return_val_if_fail (LRG_IS_GROOM_MOTION (self), NULL);
+	g_return_val_if_fail (n_guides != NULL && n_nodes != NULL, NULL);
+	*n_guides = self->n;
+	*n_nodes = self->m;
+	return self->shifts;
+}
+
+void
+lrg_groom_motion_get_guides (LrgGroomMotion *self,
+                             guint           strand,
+                             guint8         *guides,
+                             gfloat         *weights)
+{
+	g_return_if_fail (LRG_IS_GROOM_MOTION (self) && guides != NULL && weights != NULL);
+	g_return_if_fail (strand < self->n_strands);
+	memcpy (guides, self->guides + (gsize) strand * 4, 4);
+	memcpy (weights, self->weights + (gsize) strand * 4, 4 * sizeof (gfloat));
+}
+
+/* Keep in step with the vertex shader of LrgGroomComponent. */
+static GroomV3
+shift_at (LrgGroomMotion *self,
+          guint           strand,
+          gfloat          t)
+{
+	const guint8 *who = self->guides + (gsize) strand * 4;
+	const gfloat *much = self->weights + (gsize) strand * 4;
+	const gfloat  f = CLAMP (t, 0.0f, 1.0f) * (gfloat) (self->m - 1);
+	const guint   at = MIN ((guint) f, self->m - 2);
+	GroomV3       sum = gv (0.0f, 0.0f, 0.0f);
+	guint         k;
+
+	for (k = 0; k < 4; k++)
+	{
+		const gfloat *a = self->shifts + ((gsize) who[k] * self->m + at) * 4;
+
+		sum = gv_mad (sum, gv_mix (gv_load (a), gv_load (a + 4), f - (gfloat) at), much[k]);
+	}
+	return sum;
+}
+
+gboolean
+lrg_groom_motion_move_mesh (LrgGroomMotion *self,
+                            LrgMeshData    *mesh,
+                            LrgGroomDetail  detail,
+                            gfloat          amount)
+{
+	g_autofree guint *vertices = NULL;
+	g_autofree gsize *indices = NULL;
+	const gfloat     *uvs, *tangents;
+	gfloat           *p, *n;
+	guint             units, i, v;
+
+	g_return_val_if_fail (LRG_IS_GROOM_MOTION (self) && mesh != NULL, FALSE);
+	units = _lrg_groom_coat_get_units (self->coat, self->layer, detail, &vertices, &indices);
+	if (units == 0 || vertices[units] != lrg_mesh_data_get_n_vertices (mesh) || lrg_mesh_data_get_tangents (mesh, NULL) == NULL)
+		return FALSE;
+	uvs = lrg_mesh_data_get_uvs (mesh, NULL);
+	tangents = lrg_mesh_data_get_tangents (mesh, NULL);
+	p = lrg_mesh_data_edit_positions (mesh);
+	n = lrg_mesh_data_edit_normals (mesh);
+	amount = CLAMP (amount, 0.0f, 1.0f);
+	for (i = 0; i < units; i++)
+	{
+		const gfloat length = _lrg_groom_coat_peek_layer (self->coat, self->layer)->strands[i].length;
+
+		for (v = vertices[i]; v < vertices[i + 1]; v++)
+		{
+			const gfloat  t = uvs[(gsize) v * 2];
+			const GroomV3 way = gv_load (tangents + (gsize) v * 4);
+			const GroomV3 d = gv_scale (shift_at (self, i, t), amount);
+			const GroomV3 e = gv_scale (gv_sub (shift_at (self, i, t + 0.05f), shift_at (self, i, t - 0.05f)), amount / (0.1f * MAX (length, 1e-6f)));
+			GroomV3       q = gv_add (gv_load (p + (gsize) v * 3), d);
+			gfloat        skin[4];
+
+			/* out of the skin, only as far as the motion took it in */
+			if (field_at (&self->field, q, skin) && skin[3] < 0.0f)
+				q = gv_mad (q, gv_load (skin), MIN (-skin[3], gv_len (d)));
+			gv_store (p + (gsize) v * 3, q);
+			gv_store (n + (gsize) v * 3, gv_carry (gv_load (n + (gsize) v * 3), way, gv_unit_or (gv_add (way, e), way)));
+		}
+	}
+	return TRUE;
+}
+
+void
+lrg_groom_motion_get_report (LrgGroomMotion       *self,
+                             LrgGroomMotionReport *report)
+{
+	g_autofree gfloat *now = NULL;
+	guint              i, j;
+
+	g_return_if_fail (LRG_IS_GROOM_MOTION (self) && report != NULL);
+	memset (report, 0, sizeof *report);
+	report->guides = self->n;
+	report->nodes = self->n * self->m;
+	report->strands = self->n_strands;
+	report->asleep = lrg_soft_thing_is_asleep (LRG_SOFT_THING (self->rods));
+	report->milliseconds = self->took;
+	now = (gfloat *) g_memdup2 (self->combed, (gsize) self->n * self->m * 3 * sizeof (gfloat));
+	read_guides (self, now);
+	for (i = 0; i < self->n; i++)
+	{
+		const gfloat *a = now + (gsize) i * self->m * 3, *b = self->combed + (gsize) i * self->m * 3;
+		gdouble       is = 0.0, was = 0.0;
+
+		for (j = 1; j < self->m; j++)
+		{
+			gfloat skin[4];
+
+			is += gv_len (gv_sub (gv_load (a + j * 3), gv_load (a + j * 3 - 3)));
+			was += gv_len (gv_sub (gv_load (b + j * 3), gv_load (b + j * 3 - 3)));
+			if (field_at (&self->field, gv_load (a + j * 3), skin))
+				report->inside = MAX (report->inside, -skin[3]);
+		}
+		report->stretch = MAX (report->stretch, is / MAX (was, 1e-9) - 1.0);
+		report->lag += gv_len (gv_load (self->shifts + ((gsize) (i + 1) * self->m - 1) * 4)) / self->n;
+	}
+}

@@ -61,7 +61,7 @@ static const struct
 	{ "oil-fouls", "kg/m2", 1e-3, 1e-9, 100.0, "of oil that cover two thirds of the fibres (a guess: sheens of 3 um spoil feathers, Murphy and others 2022)" },
 	{ "oil-opens", "1", 9.0, 0.0, 1e3, "how much wider the gaps get where oil glues the fibres, by what they are (a guess)" },
 	{ "rinses", "1", 1.0, 0.0, 1e3, "how well water that runs through takes soap along, by what the coat holds (a guess)" },
-	{ "darker", "1", 0.45, 0.0, 1.0, "how much darker wet hair is (a guess)" }
+	{ "darker", "1", 0.6, 0.0, 1.0, "how much darker wet hair is (a guess)" }
 };
 
 struct _LrgCoatWater
@@ -842,6 +842,10 @@ stamp (LrgCoatWater *self)
 				on = MIN (on, 40.0f);
 				off = MIN (off, 5.0f);
 			}
+			/* what lies on a coat that drinks is a bead for as long as it lies there, no
+			 * sheet as thin as air */
+			on = MAX (on, 30.0f);
+			off = MIN (off, on - 5.0f);
 			if (fabsf (on - told[0]) > 2.0f || fabsf (off - told[1]) > 2.0f)
 			{
 				told[0] = on;
@@ -1035,12 +1039,16 @@ drink (const gfloat *rest,
 	const guint           i = lrg_condition_surface_find_cell (self->surface, rest);
 	const LrgCoatWetting *w = wetting_at (self, i);
 	const gdouble         area = self->level->area[i];
-	gdouble               in;
+	gdouble               in, draws = -w->pressure;
 
-	if (w->pressure > 0.0)
+	/* water goes to water: hairs that are wet and hold on to it take what lies on them,
+	 * by the height of a drop */
+	if (self->between[i] > 0.0f && !w->returns)
+		draws = MAX (draws, 30.0);
+	if (!(draws > 0.0))
 		return 0.0;
-	/* no more than goes through in a step */
-	in = MIN (amount, seeps (self, -w->pressure, MAX (self->between[i] / WATER_DENSITY, 1e-3)) * WATER_DENSITY * G_PI * radius * radius * MAX (self->drinks, 1.0 / 60.0));
+	/* no more than goes through the whole spot in a step */
+	in = MIN (amount, seeps (self, draws, MAX (self->between[i] / WATER_DENSITY, 1e-3)) * WATER_DENSITY * area * MAX (self->drinks, 1.0 / 60.0));
 	in = MIN (in, room_at (self, i) * area);
 	self->between[i] += (gfloat) (in / area);
 	self->quiet = FALSE;

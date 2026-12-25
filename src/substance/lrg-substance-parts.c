@@ -14,6 +14,7 @@
 #include <string.h>
 
 #include "lrg-coat-private.h"
+#include "../groom/lrg-groom-motion-private.h"
 #include "lrg-ballistics-private.h"
 #include "lrg-substance-parts.h"
 #include "lrg-make-level-private.h"
@@ -142,7 +143,8 @@ static const struct
 	{ "bending", "what is bent goes by real laws: rubber stretches in a curve, wood crumples, tempered glass has a pressed skin", "sections laws" },
 	{ "ballistics", "what flies keeps its balance or turns over, and glances off what it meets at a slant", "ricochet ricochets glancing yaw keyholing bullets" },
 	{ "striking", "two that strike each other share one blow; nails and stakes can be driven", "strike strikes blows hammering nailing" },
-	{ "coats", "hair, fur, wool and feathers keep water out or let it in, clump, get heavy, drip and dry", "coat hair fur feathers wool plumage" }
+	{ "coats", "hair, fur, wool and feathers keep water out or let it in, clump, get heavy, drip and dry", "coat fur feathers wool plumage" },
+	{ "strands", "hair, manes and tails near by swing by the soft solver; the others follow", "hair mane tail guides" }
 };
 
 /* What each costs a game, for whoever switches it on: from the tables "Speed" and "Cost"
@@ -209,6 +211,7 @@ ensure_known (void)
 	_lrg_ballistics_know ();
 	_lrg_strike_know ();
 	_lrg_coat_know ();
+	_lrg_groom_motion_know ();
 	/* a file may name them before anything has a weight */
 	_lrg_weight_settings_register_parts ();
 	for (i = 0; i < G_N_ELEMENTS (engine_costs); i++)

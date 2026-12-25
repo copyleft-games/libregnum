@@ -212,6 +212,7 @@ TEST_SOURCES := \
 	test-coat-law.c \
 	test-coat-water.c \
 	test-groom-water.c \
+	test-groom-motion.c \
 	test-liquid-sound.c \
 	test-liquid-look.c \
 	test-liquid-extreme.c \

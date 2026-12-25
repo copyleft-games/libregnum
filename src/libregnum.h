@@ -809,6 +809,7 @@
 #include "groom/lrg-groom-layer.h"
 #include "groom/lrg-groom-coat.h"
 #include "groom/lrg-groom.h"
+#include "groom/lrg-groom-motion.h"
 #include "groom/lrg-groom-component.h"
 #include "groom/lrg-coat-water-component.h"
 
