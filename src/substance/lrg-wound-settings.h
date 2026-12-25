@@ -106,6 +106,13 @@ GType lrg_wound_part_get_type (void) G_GNUC_CONST;
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgWoundSettings, lrg_wound_settings, LRG, WOUND_SETTINGS, GObject)
 
+/**
+ * lrg_wound_settings_new:
+ *
+ * Returns: (transfer full): settings that choose nothing
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 LrgWoundSettings * lrg_wound_settings_new (void);
 
@@ -144,6 +151,15 @@ void lrg_wound_settings_set_switch (LrgWoundSettings *self,
                                     LrgWoundPart      part,
                                     LrgWoundSwitch    state);
 
+/**
+ * lrg_wound_settings_get_switch:
+ * @self: an #LrgWoundSettings
+ * @part: a part
+ *
+ * Returns: what was chosen here for it
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 LrgWoundSwitch lrg_wound_settings_get_switch (LrgWoundSettings *self,
                                               LrgWoundPart      part);
@@ -196,6 +212,14 @@ LRG_AVAILABLE_IN_ALL
 void lrg_wound_settings_set_level (LrgWoundSettings *self,
                                    LrgWoundLevel     level);
 
+/**
+ * lrg_wound_settings_get_level:
+ * @self: an #LrgWoundSettings
+ *
+ * Returns: how much is seen
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 LrgWoundLevel lrg_wound_settings_get_level (LrgWoundSettings *self);
 
@@ -289,6 +313,16 @@ gboolean lrg_wound_settings_load_from_data (LrgWoundSettings  *self,
                                             gssize             length,
                                             GError           **error);
 
+/**
+ * lrg_wound_settings_load_from_file:
+ * @self: an #LrgWoundSettings
+ * @path: (type filename): a file with a `wounds:` block
+ * @error: (nullable): return location for an error
+ *
+ * Returns: %FALSE and nothing changed when it is not one
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_wound_settings_load_from_file (LrgWoundSettings  *self,
                                             const gchar       *path,

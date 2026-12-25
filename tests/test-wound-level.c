@@ -248,6 +248,38 @@ test_ledger (void)
 	close_street (&street);
 }
 
+/* Time that is let go fast does not change where the blood ends: ten minutes at different
+ * speeds, with a frame of a sixtieth. */
+static void
+test_fast (void)
+{
+	static const gdouble times[] = { 20.0, 60.0, 240.0 };
+	LrgWoundLedger       first;
+	guint                i;
+
+	memset (&first, 0, sizeof first);
+	for (i = 0; i < G_N_ELEMENTS (times); i++)
+	{
+		Street         street;
+		LrgWoundLedger l;
+
+		open_street (&street, 1, TRUE);
+		lrg_substance_parts_set_factor (lrg_substance_parts_ensure (G_OBJECT (street.world)), "bleeding", times[i]);
+		(void) shoot (&street, 0);
+		let_go_on (&street, 600.0 / times[i], 1.0 / 60.0);
+		g_test_message ("%.0f times as fast", times[i]);
+		check_ledger (&street);
+		lrg_wound_component_get_ledger (street.who[0], &l);
+		if (i == 0)
+			first = l;
+		g_assert_cmpfloat (fabs (l.lost - first.lost), <, 0.05 * first.lost);
+		g_assert_cmpfloat (fabs (l.clothes - first.clothes), <, 0.25 * first.clothes + 1e-3);
+		g_assert_cmpfloat (fabs (l.skin - first.skin), <, 0.5 * first.skin + 1e-3);
+		g_assert_cmpfloat (fabs (l.floor - first.floor), <, 0.25 * first.floor + 1e-3);
+		close_street (&street);
+	}
+}
+
 /* Each finer choice alone leaves the sum right. */
 static void
 test_choices (void)
@@ -439,6 +471,7 @@ main (int    argc,
 	make_files ();
 	g_test_add_func ("/wound-level/off", test_off);
 	g_test_add_func ("/wound-level/ledger", test_ledger);
+	g_test_add_func ("/wound-level/fast", test_fast);
 	g_test_add_func ("/wound-level/choices", test_choices);
 	g_test_add_func ("/wound-level/save", test_save);
 	g_test_add_func ("/wound-level/players", test_players);

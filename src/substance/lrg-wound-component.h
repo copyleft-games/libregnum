@@ -39,6 +39,13 @@ G_BEGIN_DECLS
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgWoundComponent, lrg_wound_component, LRG, WOUND_COMPONENT, LrgComponent)
 
+/**
+ * lrg_wound_component_new:
+ *
+ * Returns: (transfer full): a `wound3d`
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 LrgWoundComponent * lrg_wound_component_new (void);
 
@@ -219,6 +226,13 @@ gboolean lrg_wound_component_load (LrgWoundComponent  *self,
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgWoundLevelComponent, lrg_wound_level_component, LRG, WOUND_LEVEL_COMPONENT, LrgComponent)
 
+/**
+ * lrg_wound_level_component_new:
+ *
+ * Returns: (transfer full): a `wounds3d`
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 LrgWoundLevelComponent * lrg_wound_level_component_new (void);
 
@@ -268,6 +282,16 @@ LrgBloodFloor * lrg_wound_level_component_get_floor (LrgWoundLevelComponent *sel
 LRG_AVAILABLE_IN_ALL
 GBytes * lrg_wound_level_component_save (LrgWoundLevelComponent *self);
 
+/**
+ * lrg_wound_level_component_load:
+ * @self: an #LrgWoundLevelComponent
+ * @bytes: from lrg_wound_level_component_save()
+ * @error: (nullable): return location for an error
+ *
+ * Returns: %FALSE when they are not that
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_wound_level_component_load (LrgWoundLevelComponent  *self,
                                          GBytes                  *bytes,

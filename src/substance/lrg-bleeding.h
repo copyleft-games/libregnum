@@ -101,6 +101,14 @@ LRG_AVAILABLE_IN_ALL
 gint lrg_bleeding_add_wound (LrgBleeding         *self,
                              const LrgWoundTrack *track);
 
+/**
+ * lrg_bleeding_get_n_wounds:
+ * @self: an #LrgBleeding
+ *
+ * Returns: how many there are, with those that stopped
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 guint lrg_bleeding_get_n_wounds (LrgBleeding *self);
 

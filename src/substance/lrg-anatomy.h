@@ -45,6 +45,13 @@ typedef enum
 	LRG_ANATOMY_ERROR_PARSE
 } LrgAnatomyError;
 
+/**
+ * lrg_anatomy_error_quark:
+ *
+ * Returns: the domain of errors in files of bodies and clothes
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 GQuark lrg_anatomy_error_quark (void);
 
@@ -128,6 +135,15 @@ LrgOutfit * lrg_outfit_new_from_data (const gchar  *data,
                                       gssize        length,
                                       GError      **error);
 
+/**
+ * lrg_outfit_new_from_file:
+ * @path: (type filename): an `.outfit.yaml`
+ * @error: (nullable): return location for an error
+ *
+ * Returns: (transfer full) (nullable): what is worn
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 LrgOutfit * lrg_outfit_new_from_file (const gchar  *path,
                                       GError      **error);
@@ -157,6 +173,14 @@ gint lrg_outfit_add (LrgOutfit    *self,
                      const gchar  *part,
                      GError      **error);
 
+/**
+ * lrg_outfit_get_n:
+ * @self: an #LrgOutfit
+ *
+ * Returns: how many garments
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 guint lrg_outfit_get_n (LrgOutfit *self);
 
@@ -315,9 +339,23 @@ LRG_AVAILABLE_IN_ALL
 GType lrg_wound_track_get_type (void) G_GNUC_CONST;
 #define LRG_TYPE_WOUND_TRACK (lrg_wound_track_get_type ())
 
+/**
+ * lrg_wound_track_copy:
+ * @self: an #LrgWoundTrack
+ *
+ * Returns: (transfer full): the same again
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 LrgWoundTrack * lrg_wound_track_copy (const LrgWoundTrack *self);
 
+/**
+ * lrg_wound_track_free:
+ * @self: (transfer full): an #LrgWoundTrack
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 void lrg_wound_track_free (LrgWoundTrack *self);
 
@@ -370,6 +408,15 @@ LrgAnatomy * lrg_anatomy_new_from_data (const gchar  *data,
                                         gssize        length,
                                         GError      **error);
 
+/**
+ * lrg_anatomy_new_from_file:
+ * @path: (type filename): an `.anatomy.yaml`
+ * @error: (nullable): return location for an error
+ *
+ * Returns: (transfer full) (nullable): a body
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 LrgAnatomy * lrg_anatomy_new_from_file (const gchar  *path,
                                         GError      **error);
@@ -400,9 +447,25 @@ LRG_AVAILABLE_IN_ALL
 guint lrg_anatomy_fit (LrgAnatomy *self,
                        LrgRig     *rig);
 
+/**
+ * lrg_anatomy_get_mass:
+ * @self: an #LrgAnatomy
+ *
+ * Returns: kg
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_anatomy_get_mass (LrgAnatomy *self);
 
+/**
+ * lrg_anatomy_get_height:
+ * @self: an #LrgAnatomy
+ *
+ * Returns: m
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_anatomy_get_height (LrgAnatomy *self);
 

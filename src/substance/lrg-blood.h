@@ -251,6 +251,13 @@ LRG_AVAILABLE_IN_ALL
 LrgBloodFloor * lrg_blood_floor_new (const gfloat *origin,
                                      const gfloat *normal);
 
+/**
+ * lrg_blood_floor_set_settings:
+ * @self: an #LrgBloodFloor
+ * @settings: (nullable): constants, colour and limits
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 void lrg_blood_floor_set_settings (LrgBloodFloor    *self,
                                    LrgWoundSettings *settings);
@@ -384,6 +391,13 @@ LRG_AVAILABLE_IN_ALL
 void lrg_blood_floor_advance (LrgBloodFloor *self,
                               gdouble        dt);
 
+/**
+ * lrg_blood_floor_get_totals:
+ * @self: an #LrgBloodFloor
+ * @totals: (out caller-allocates): all that ever came to it, by where it is now
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 void lrg_blood_floor_get_totals (LrgBloodFloor  *self,
                                  LrgBloodTotals *totals);
@@ -401,9 +415,25 @@ void lrg_blood_floor_get_pool (LrgBloodFloor *self,
                                gdouble       *area,
                                gdouble       *depth);
 
+/**
+ * lrg_blood_floor_get_n_stains:
+ * @self: an #LrgBloodFloor
+ *
+ * Returns: stains of drops that are kept one by one
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 guint lrg_blood_floor_get_n_stains (LrgBloodFloor *self);
 
+/**
+ * lrg_blood_floor_get_n_tiles:
+ * @self: an #LrgBloodFloor
+ *
+ * Returns: tiles of 0.64 m that have something on them
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 guint lrg_blood_floor_get_n_tiles (LrgBloodFloor *self);
 
@@ -466,6 +496,16 @@ void lrg_blood_floor_draw_tile (LrgBloodFloor *self,
 LRG_AVAILABLE_IN_ALL
 GBytes * lrg_blood_floor_save (LrgBloodFloor *self);
 
+/**
+ * lrg_blood_floor_load:
+ * @self: an #LrgBloodFloor
+ * @bytes: from lrg_blood_floor_save()
+ * @error: (nullable): return location for an error
+ *
+ * Returns: %FALSE and nothing changed when they are not that
+ *
+ * Since: 0.36
+ */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_blood_floor_load (LrgBloodFloor  *self,
                                GBytes         *bytes,
