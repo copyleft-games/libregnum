@@ -87,8 +87,7 @@ typedef struct
 	guint64           conn;         /* out: face connectivity (connectivity()) */
 	guint             sky;          /* out: SKY_* of the meshed chunk (sky_state()) */
 	guint             lod;          /* 0: from the snapshot; n: 2^n voxels become one */
-	LrgVoxelChunk    *lod_source;   /* (owned ref) with lod > 0: a copy of the chunk alone */
-	LrgVoxelWorld    *snapshot;     /* the chunk and its 26 neighbours, copied */
+	LrgVoxelWorld    *snapshot;     /* the chunk and its 26 neighbours (lod > 0: its 6), copied */
 	LrgVoxelMesher   *mesher;       /* (owned ref) shared, read-only while meshing */
 	LrgVoxelMeshData *opaque;
 	LrgVoxelMeshData *transparent;
@@ -328,7 +327,6 @@ static void
 mesh_job_free (MeshJob *job)
 {
 	g_clear_object (&job->snapshot);
-	g_clear_object (&job->lod_source);
 	g_clear_object (&job->mesher);
 	g_clear_object (&job->opaque);
 	g_clear_object (&job->transparent);
@@ -532,46 +530,327 @@ chunk_sky_dark (LrgVoxelRenderer *self,
 	return TRUE;
 }
 
+/* what a coarse cell becomes */
+typedef enum
+{
+	COARSE_AIR,
+	COARSE_SOLID,
+	COARSE_FLUID
+} CoarseKind;
+
+/* the full-detail blocks a coarse mesh is made from: a chunk and a border
+ * one coarse cell wide around it, x fastest. Plants, posts and other boxes
+ * and what is invisible are air in @ids */
+typedef struct
+{
+	LrgVoxelWorld            *world;
+	const LrgVoxelBlockEntry *blocks;
+	guint                     n_blocks;
+	guint16                  *ids;
+	guint8                   *light;
+	gint                      base[3];   /* the world voxel of @ids[0] */
+	guint                     side;      /* CHUNK_SIZE + 2 * factor */
+	guint                     factor;
+} CoarseSource;
+
+/* most_common:
+ * The id that occurs most among the @n in @ids (air does not count); equal
+ * counts: the smaller id. At most 64 ids: the columns of a coarse cell. */
+static guint16
+most_common (const guint16 *ids,
+             guint          n)
+{
+	guint16 best = LRG_VOXEL_AIR;
+	guint   best_n = 0;
+	guint   i;
+	guint   j;
+
+	for (i = 0; i < n; i++)
+	{
+		guint count = 0;
+
+		if (ids[i] == LRG_VOXEL_AIR || ids[i] == best)
+			continue;
+		for (j = 0; j < n; j++)
+			count += (ids[j] == ids[i]) ? 1 : 0;
+		if (count > best_n || (count == best_n && ids[i] < best))
+		{
+			best_n = count;
+			best = ids[i];
+		}
+	}
+	return best;
+}
+
+/* coarse_cell:
+ * What the factor^3 voxels of coarse cell (@x, @y, @z) of @src become,
+ * judged by what is on top of each of its columns, which is what is seen
+ * from afar: fluid when at least half the columns end in it (a sheet of
+ * water one voxel deep stays water), else solid when half the voxels are.
+ *
+ * @carry holds, per column, the block of a layer in the cell above that was
+ * too thin to be kept (0: none): this cell shows it instead of what it
+ * covers, so grass and ice do not turn into the dirt and water below. The
+ * cell leaves its own there when it is not kept. A thin layer with nothing
+ * right under it (a roof) is kept, thicker, as nothing else would show it. NULL: no such layers.
+ *
+ * @out_state: the fluid's level, from the mean height of its surface. */
+static CoarseKind
+coarse_cell (const CoarseSource *src,
+             guint               x,
+             guint               y,
+             guint               z,
+             guint16            *carry,
+             guint16            *out_id,
+             guint16            *out_state)
+{
+	guint    f = src->factor;
+	guint16  solid_top[64];
+	guint16  own_top[64];
+	guint16  fluid_top[64];
+	guint    hanging = 0;    /* columns with air right under the cell */
+	guint    n_solid = 0;    /* voxels */
+	guint    n_fluid = 0;
+	guint    solid_cols = 0;
+	guint    fluid_cols = 0;
+	gdouble  height = 0.0;
+	guint    i;
+	guint    j;
+	guint    k;
+	CoarseKind kind = COARSE_AIR;
+
+	*out_id = LRG_VOXEL_AIR;
+	*out_state = 0;
+	for (k = 0; k < f; k++)
+		for (i = 0; i < f; i++)
+		{
+			guint    col = k * f + i;
+			gboolean topped = FALSE;
+
+			solid_top[col] = (carry != NULL) ? carry[col] : LRG_VOXEL_AIR;
+			fluid_top[col] = LRG_VOXEL_AIR;
+			own_top[col] = LRG_VOXEL_AIR;
+			if (y > 0 && src->ids[x * f + i + src->side * (y * f - 1 + (gsize) src->side * (z * f + k))] == LRG_VOXEL_AIR)
+				hanging++;
+			if (solid_top[col] != LRG_VOXEL_AIR)
+			{
+				solid_cols++;
+				topped = TRUE;
+			}
+			for (j = f; j > 0; j--)
+			{
+				guint   vx = x * f + i;
+				guint   vy = y * f + j - 1;
+				guint   vz = z * f + k;
+				guint16 id = src->ids[vx + src->side * (vy + (gsize) src->side * vz)];
+
+				if (id == LRG_VOXEL_AIR)
+					continue;
+				if (id < src->n_blocks && src->blocks[id].fluid)
+				{
+					n_fluid++;
+					if (!topped)
+					{
+						guint16 state = 0;
+
+						/* (a waterlogged cell's state is its fluid's) */
+						lrg_voxel_world_get_fluid (src->world, src->base[0] + (gint) vx, src->base[1] + (gint) vy,
+						                           src->base[2] + (gint) vz, NULL, &state);
+						fluid_top[col] = id;
+						fluid_cols++;
+						height += (gdouble) (j - 1) + MIN (lrg_voxel_fluid_state_get_level (state), 0.92);
+						topped = TRUE;
+					}
+					continue;
+				}
+				n_solid++;
+				if (own_top[col] == LRG_VOXEL_AIR)
+					own_top[col] = id;
+				if (!topped)
+				{
+					solid_top[col] = id;
+					solid_cols++;
+					topped = TRUE;
+				}
+			}
+		}
+	if (fluid_cols * 2 >= f * f && fluid_cols >= solid_cols)
+	{
+		kind = COARSE_FLUID;
+		*out_id = most_common (fluid_top, f * f);
+		*out_state = lrg_voxel_fluid_state_new ((guint) lround (height / (gdouble) (fluid_cols * f) * LRG_VOXEL_FLUID_FULL),
+		                                        LRG_VOXEL_FLUID_FLOW_NONE, FALSE);
+	}
+	else if (n_solid * 2 >= f * f * f ||
+	         /* a thin layer over fluid: a frozen lake */
+	         (carry != NULL && solid_cols * 2 >= f * f && n_fluid * 2 >= f * f * f) ||
+	         /* a thin layer with nothing under it that could show it: a roof */
+	         (n_solid > 0 && solid_cols * 2 >= f * f && hanging * 2 > f * f))
+	{
+		kind = COARSE_SOLID;
+		*out_id = most_common (solid_top, f * f);
+	}
+	if (carry != NULL)
+		for (i = 0; i < f * f; i++)
+			carry[i] = (kind == COARSE_AIR) ? own_top[i] : LRG_VOXEL_AIR;
+	return kind;
+}
+
+/* coarse_light:
+ * The brightest light in the open voxels of a coarse cell, sky and blocks
+ * each on their own; full sky light in a cell without any (the faces
+ * towards it are only seen where rings of levels do not quite meet). A cell
+ * that became fluid has the light in its fluid: at the surface the
+ * brightest, @deep under more of it the dimmest, which is what lights the
+ * bed. Else far water is brighter than near water, in steps. */
+static guint8
+coarse_light (const CoarseSource *src,
+              guint               x,
+              guint               y,
+              guint               z,
+              gboolean            fluid,
+              gboolean            deep)
+{
+	guint  f = src->factor;
+	guint8 sky = 0;
+	guint8 lamp = 0;
+	gboolean open = FALSE;
+	guint  i;
+	guint  j;
+	guint  k;
+
+	for (k = 0; k < f; k++)
+		for (j = 0; j < f; j++)
+			for (i = 0; i < f; i++)
+			{
+				gsize   at = (x * f + i) + src->side * ((y * f + j) + (gsize) src->side * (z * f + k));
+				guint16 id = src->ids[at];
+
+				if (id != LRG_VOXEL_AIR && id < src->n_blocks && src->blocks[id].mode == LRG_VOXEL_RENDER_OPAQUE &&
+				    !src->blocks[id].fluid)
+					continue;
+				if (fluid && (id >= src->n_blocks || !src->blocks[id].fluid))
+					continue;
+				sky = (open && deep) ? MIN (sky, src->light[at] & 0xf0) : MAX (sky, src->light[at] & 0xf0);
+				lamp = (open && deep) ? MIN (lamp, src->light[at] & 0x0f) : MAX (lamp, src->light[at] & 0x0f);
+				open = TRUE;
+			}
+	return open ? (guint8) (sky | lamp) : 0xf0;
+}
+
 /* mesh_lod:
- * A chunk's meshes downsampled: 2^@lod voxels per side become one (the
- * most common block wins, see lrg_voxel_volume_downsample()), meshed
- * alone with closed borders (so rings of levels never show holes) and
- * scaled back to chunk units. Ids only: no light, states or density.
- * Any thread. */
+ * A chunk's meshes downsampled: 2^@lod voxels per side become one
+ * (coarse_cell()), scaled back to chunk units. @world holds the chunk and,
+ * when they are loaded, its neighbours.
+ *
+ * Solid blocks are meshed with closed borders, so rings of levels never
+ * show holes. What is seen through (0.36.4: water, glass, ice) goes on into
+ * the next chunk: closed borders would be walls across a lake. Block states
+ * other than a fluid's level, and density, are left out. Any thread. */
 static void
 mesh_lod (LrgVoxelMesher   *mesher,
-          LrgVoxelChunk    *chunk,
+          LrgVoxelWorld    *world,
+          const gint       *c,
           guint             lod,
           LrgVoxelMeshData *opaque,
           LrgVoxelMeshData *transparent)
 {
-	g_autoptr(LrgVoxelVolume) full = lrg_voxel_volume_new (LRG_VOXEL_CHUNK_SIZE, LRG_VOXEL_CHUNK_SIZE,
-	                                                      LRG_VOXEL_CHUNK_SIZE);
-	g_autoptr(LrgVoxelVolume) coarse = NULL;
-	guint factor = 1u << lod;
-	const LrgVoxelBlockEntry *blocks;
-	guint16 *ids;
-	guint    n_blocks;
-	guint    i;
-	gboolean crosses = FALSE;
+	g_autoptr(LrgVoxelWorld) coarse = NULL;
+	g_autoptr(LrgVoxelChunk) chunk = NULL;
+	g_autofree guint16 *ids = NULL;
+	g_autofree guint8  *light = NULL;
+	g_autofree guint16 *cell_ids = NULL;
+	g_autofree guint16 *cell_states = NULL;
+	CoarseSource src;
+	guint8  *cell_light;
+	guint    f = 1u << lod;
+	guint    n = LRG_VOXEL_CHUNK_SIZE / f;
+	gsize    total;
+	gsize    i;
+	guint    x;
+	guint    y;
+	guint    z;
+	guint16  uniform;
+	guint    a;
 
-	ids = lrg_voxel_volume_get_data (full, NULL);
-	lrg_voxel_chunk_copy_ids (chunk, ids);
+	/* nothing to see: the sky, most of the world */
+	if (lrg_voxel_chunk_is_uniform (lrg_voxel_world_get_chunk (world, c[0], c[1], c[2]), &uniform) &&
+	    uniform == LRG_VOXEL_AIR)
+		return;
 
+	src.world = world;
+	src.blocks = lrg_voxel_block_registry_peek_entries (lrg_voxel_mesher_get_registry (mesher), &src.n_blocks);
+	src.factor = f;
+	src.side = LRG_VOXEL_CHUNK_SIZE + 2 * f;
+	for (a = 0; a < 3; a++)
+		src.base[a] = c[a] * LRG_VOXEL_CHUNK_SIZE - (gint) f;
+	total = (gsize) src.side * src.side * src.side;
+	ids = g_new (guint16, total);
+	light = g_new (guint8, total);
+	lrg_voxel_source_copy_region (LRG_VOXEL_SOURCE (world), src.base[0], src.base[1], src.base[2],
+	                              src.side, src.side, src.side, ids);
+	lrg_voxel_world_copy_channels (world, src.base[0], src.base[1], src.base[2], src.side, src.side, src.side,
+	                               light, NULL);
 	/* 0.23: plants (cross blocks) are too thin to survive downsampling:
 	 * they become air instead of growing into cubes; so do box blocks
-	 * (0.31: posts, lamps, rails) */
-	blocks = lrg_voxel_block_registry_peek_entries (lrg_voxel_mesher_get_registry (mesher), &n_blocks);
-	for (i = 0; i < n_blocks && !crosses; i++)
-		crosses = blocks[i].shape != LRG_VOXEL_SHAPE_CUBE;
-	if (crosses)
-		for (i = 0; i < LRG_VOXEL_CHUNK_VOLUME; i++)
-			if (ids[i] < n_blocks && blocks[ids[i]].shape != LRG_VOXEL_SHAPE_CUBE)
-				ids[i] = LRG_VOXEL_AIR;
-	coarse = lrg_voxel_volume_downsample (full, factor);
-	lrg_voxel_mesher_mesh_volume (mesher, coarse, opaque, transparent);
-	lrg_voxel_mesh_data_transform (opaque, (gfloat) factor, 0.0f, 0.0f, 0.0f);
-	lrg_voxel_mesh_data_transform (transparent, (gfloat) factor, 0.0f, 0.0f, 0.0f);
+	 * (0.31: posts, lamps, rails), or the water they stand in */
+	for (i = 0; i < total; i++)
+	{
+		const LrgVoxelBlockEntry *e;
+
+		if (ids[i] == LRG_VOXEL_AIR || ids[i] >= src.n_blocks)
+			continue;
+		e = &src.blocks[ids[i]];
+		if (e->fluid || (e->shape == LRG_VOXEL_SHAPE_CUBE && e->mode != LRG_VOXEL_RENDER_INVISIBLE))
+			continue;
+		ids[i] = LRG_VOXEL_AIR;
+		if (e->shape == LRG_VOXEL_SHAPE_BOXES)
+			lrg_voxel_world_get_fluid (world, src.base[0] + (gint) (i % src.side),
+			                           src.base[1] + (gint) (i / src.side % src.side),
+			                           src.base[2] + (gint) (i / src.side / src.side), &ids[i], NULL);
+	}
+	src.ids = ids;
+	src.light = light;
+
+	/* the coarse cells and a border of one, at 0 .. n + 1 of one chunk
+	 * (n is at most 16) */
+	cell_ids = g_new0 (guint16, LRG_VOXEL_CHUNK_VOLUME);
+	cell_states = g_new0 (guint16, LRG_VOXEL_CHUNK_VOLUME);
+	chunk = lrg_voxel_chunk_new ();
+	cell_light = lrg_voxel_chunk_get_light_data (chunk);
+	for (z = 0; z < n + 2; z++)
+		for (x = 0; x < n + 2; x++)
+		{
+			guint16    carry[64] = { 0 };
+			CoarseKind above = COARSE_AIR;
+
+			/* from the top down: thin layers are handed to the cell below */
+			for (y = n + 2; y > 0; y--)
+			{
+				guint    at = lrg_voxel_chunk_index (x, y - 1, z);
+				guint16  id;
+				guint16  state;
+				CoarseKind kind = coarse_cell (&src, x, y - 1, z, carry, &id, &state);
+				gboolean border = x == 0 || z == 0 || y == 1 || x == n + 1 || z == n + 1 || y == n + 2;
+
+				cell_light[at] = coarse_light (&src, x, y - 1, z, kind == COARSE_FLUID,
+				                               kind == COARSE_FLUID && above == COARSE_FLUID);
+				above = kind;
+				if (kind == COARSE_AIR || (border && id < src.n_blocks &&
+				                           src.blocks[id].mode != LRG_VOXEL_RENDER_TRANSPARENT &&
+				                           src.blocks[id].mode != LRG_VOXEL_RENDER_LIQUID))
+					continue;
+				cell_ids[at] = id;
+				cell_states[at] = state;
+			}
+		}
+	lrg_voxel_chunk_set_ids (chunk, cell_ids);
+	lrg_voxel_chunk_set_states (chunk, cell_states);
+	coarse = lrg_voxel_world_new ();
+	lrg_voxel_world_insert_chunk (coarse, 0, 0, 0, chunk);
+	lrg_voxel_mesher_mesh_region (mesher, LRG_VOXEL_SOURCE (coarse), 1, 1, 1, n, n, n, opaque, transparent);
+	lrg_voxel_mesh_data_transform (opaque, (gfloat) f, 0.0f, 0.0f, 0.0f);
+	lrg_voxel_mesh_data_transform (transparent, (gfloat) f, 0.0f, 0.0f, 0.0f);
 }
 
 /* lod_for:
@@ -650,19 +929,13 @@ mesh_worker (gpointer data,
 			lrg_voxel_block_registry_peek_entries (lrg_voxel_mesher_get_registry (job->mesher), &n);
 
 		if (job->lod > 0)
-		{
-			mesh_lod (job->mesher, job->lod_source, job->lod, job->opaque, job->transparent);
-			job->conn = connectivity (job->lod_source, blocks, n);
-			job->sky = sky_state (job->lod_source);
-		}
+			mesh_lod (job->mesher, job->snapshot, job->c, job->lod, job->opaque, job->transparent);
 		else
-		{
 			lrg_voxel_mesher_mesh_chunk (job->mesher, job->snapshot, job->c[0], job->c[1], job->c[2],
 			                             job->opaque, job->transparent);
-			job->conn = connectivity (lrg_voxel_world_get_chunk (job->snapshot, job->c[0], job->c[1], job->c[2]),
-			                          blocks, n);
-			job->sky = sky_state (lrg_voxel_world_get_chunk (job->snapshot, job->c[0], job->c[1], job->c[2]));
-		}
+		job->conn = connectivity (lrg_voxel_world_get_chunk (job->snapshot, job->c[0], job->c[1], job->c[2]),
+		                          blocks, n);
+		job->sky = sky_state (lrg_voxel_world_get_chunk (job->snapshot, job->c[0], job->c[1], job->c[2]));
 	}
 	/* the copies are not needed any more: free them on this thread */
 	g_clear_object (&job->snapshot);
@@ -723,12 +996,14 @@ ensure_worker_mesher (LrgVoxelRenderer *self)
 
 /* make_snapshot:
  * A private world holding copies of a chunk and its 26 neighbours (exact
- * borders, light and states included). @copies (gint64* key -> chunk)
+ * borders, light and states included), or with @faces_only the six it
+ * shares a face with. @copies (gint64* key -> chunk)
  * shares one copy of each chunk among the snapshots of one update: the
  * copies are never written, so several workers may read one at once. */
 static LrgVoxelWorld *
 make_snapshot (LrgVoxelRenderer *self,
                const gint       *c,
+               gboolean          faces_only,
                GHashTable       *copies)
 {
 	LrgVoxelWorld *snap = lrg_voxel_world_new ();
@@ -741,8 +1016,11 @@ make_snapshot (LrgVoxelRenderer *self,
 			for (dx = -1; dx <= 1; dx++)
 			{
 				gint64         key = lrg_voxel_chunk_key (c[0] + dx, c[1] + dy, c[2] + dz);
-				LrgVoxelChunk *copy = g_hash_table_lookup (copies, &key);
+				LrgVoxelChunk *copy;
 
+				if (faces_only && ABS (dx) + ABS (dy) + ABS (dz) > 1)
+					continue;
+				copy = g_hash_table_lookup (copies, &key);
 				if (copy == NULL)
 				{
 					LrgVoxelChunk *src = lrg_voxel_world_get_chunk (self->world, c[0] + dx, c[1] + dy, c[2] + dz);
@@ -2246,21 +2524,7 @@ update_async (LrgVoxelRenderer *self,
 			self->generation = 1;
 		job->generation = self->generation;
 		job->lod = lod_for (self, job->c);
-		if (job->lod > 0)
-		{
-			/* far away: the chunk alone, downsampled on the worker */
-			gint64 ck = job->key;
-			LrgVoxelChunk *copy = g_hash_table_lookup (copies, &ck);
-
-			if (copy == NULL)
-			{
-				copy = lrg_voxel_chunk_copy (lrg_voxel_world_get_chunk (self->world, job->c[0], job->c[1], job->c[2]));
-				g_hash_table_insert (copies, g_memdup2 (&ck, sizeof (ck)), copy);
-			}
-			job->lod_source = g_object_ref (copy);
-		}
-		else
-			job->snapshot = make_snapshot (self, job->c, copies);
+		job->snapshot = make_snapshot (self, job->c, job->lod > 0, copies);
 		job->mesher = g_object_ref (self->worker_mesher);
 		job->results = g_async_queue_ref (self->results);
 		k = g_new (gint64, 1);
@@ -2356,8 +2620,7 @@ lrg_voxel_renderer_update_d (LrgVoxelRenderer *self,
 			guint lod = lod_for (self, c);
 
 			if (lod > 0)
-				mesh_lod (self->mesher, lrg_voxel_world_get_chunk (self->world, c[0], c[1], c[2]), lod, opaque,
-				          transparent);
+				mesh_lod (self->mesher, self->world, c, lod, opaque, transparent);
 			else
 				lrg_voxel_mesher_mesh_chunk (self->mesher, self->world, c[0], c[1], c[2], opaque, transparent);
 			store_mesh (self, c[0], c[1], c[2], opaque, transparent, lod);
