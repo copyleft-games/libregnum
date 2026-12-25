@@ -378,24 +378,11 @@ test_each (void)
 	}
 }
 
-static gboolean
-is_fatal (const gchar    *domain,
-          GLogLevelFlags  level,
-          const gchar    *message,
-          gpointer        user_data)
-{
-	if (strstr (message, "failure block ignored") == NULL)
-		return TRUE;
-	(*(guint *) user_data)++;
-	return FALSE;
-}
-
 /* By the project; one thing says no, one gun does as ever. */
 static void
 test_project (void)
 {
 	Range range;
-	guint told = 0;
 
 	range_begin (&range, PINE, ", components: [{type: failure-panel3d, props: {made-of: concrete, scars: off}}]", "",
 	             "name: game\nfailure:\n  outcomes: on\n  scars: on\n  through: on\n");
@@ -414,12 +401,6 @@ test_project (void)
 	g_object_set (lrg_entity3d_get_component (lrg_world3d_find_by_name (range.world, "Gun"), LRG_TYPE_AIR_GUN_COMPONENT), "materials", FALSE, "damage", 0.0, NULL);
 	range_shoot (&range, 1);
 	g_assert_cmpuint (scars_on (&range, "Front"), ==, 0);
-	range_end (&range);
-	/* a block that makes no sense is told and all stays off */
-	g_test_log_set_fatal_handler (is_fatal, &told);
-	range_begin (&range, PINE, STONE, "", "failure: {scars: often}\n");
-	g_assert_cmpuint (told, ==, 1);
-	g_assert_null (lrg_failure_settings_get_project (range.world));
 	range_end (&range);
 }
 

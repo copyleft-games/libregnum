@@ -1,0 +1,158 @@
+#+title: What happens under a load
+#+description: LrgFailurePanel, LrgFailureSheet, failure-panel3d, failure3d: bullets, blows, pressure, blasts and heat on things made of anything; switches, constants, sources
+#+authors: Zach Podbielniak
+#+categories: libregnum substance
+#+created: 2026-12-25T00:00:00-05:00
+
+* What happens under a load
+:PROPERTIES:
+:CUSTOM_ID: substance-failure
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Substance]]* > What happens under a load
+#+end_quote
+
+A board splinters, a sheet of steel dents or tears open, concrete chips in front and breaks off behind, glass cracks, rubber closes again. No material has a rule of its own: its numbers, the thickness, how it is held and what comes decide. Since 0.36, and *off until switched on*.
+
+** Switching it on
+:PROPERTIES:
+:CUSTOM_ID: failure-switches
+:END:
+Five switches, each working without the others:
+
+| Switch | On |
+|--------+----|
+| =outcomes= | a bullet or a blow fares as the material lets it: it sticks, flattens, bounces |
+| =scars= | the thing keeps dents, holes, craters and cracks, and can fall to pieces |
+| =through= | a bullet goes on through it with what is left of it, into the next wall |
+| =splinters= | pieces fly off, with weight |
+| =dust= | what crumbles makes dust |
+
+Each is =on=, =off= or =as-above=. A thing asks itself, then its level, then its project; what nobody says is off, and a panel that is off is as if it were not there: guns, sounds, bodies and saves are the same to the bit.
+
+For a project, in =project.ryaml=:
+
+#+begin_src yaml
+failure:
+  outcomes: on
+  scars: on
+  through: on
+  strength: 1.5              # everything bears half as much again
+  constants: {crack-most: 12}
+#+end_src
+
+For a level, one node with =failure3d=; for one thing, the same names on its =failure-panel3d=:
+
+#+begin_src yaml
+- name: What happens
+  components:
+    - {type: failure3d, props: {outcomes: on, scars: on, through: on, splinters: on, dust: on}}
+- name: Garden door
+  visual: {kind: primitive, primitive: cube, params: {size_x: 0.9, size_y: 2, size_z: 0.04}}
+  physics: {body: static, shapes: [{kind: box, half_extents: [0.45, 1, 0.02]}]}
+  components:
+    - {type: failure-panel3d, props: {made-of: pine, dust: off}}
+#+end_src
+
+In the editor they are properties of both components. In code and scripts:
+
+#+begin_src c
+LrgFailureSettings *on = lrg_failure_settings_new ();
+
+lrg_failure_settings_set_switch (on, LRG_FAILURE_PART_SCARS, LRG_FAILURE_SWITCH_ON);
+lrg_failure_settings_set_level (world, on);
+#+end_src
+
+Factors: =strength= (what things bear, by what they really bear), =splinter-amount=, =dust-amount=; 0 is as above. =materials: false= on an =air-gun3d= keeps that gun as ever.
+
+** A panel
+:PROPERTIES:
+:CUSTOM_ID: failure-panel
+:END:
+=failure-panel3d= stands on an entity with a cube; its thinnest side is the thickness. =made-of= names a [[file:library.org][material]]; without it the =weight3d= of the entity says it (of several layers the thickest), and temperature, wetness and what rust and fire took come from there too: cold steel parts, wet wood is weaker. =numbers= overrules single values. Bullets of =air-gun3d=, blasts, thrown things and =lrg_failure_component_strike()= reach it.
+
+Holes are open for bullets and eyes, from a radius of 2 cm (=body-hole=) for bodies, and for the air as leaks. A second bullet through a hole meets nothing; craters add up.
+
+Several walls: put them one behind the other. Each meets what the one before let through.
+
+** Without a level
+:PROPERTIES:
+:CUSTOM_ID: failure-core
+:END:
+#+begin_src c
+g_autoptr(LrgFailurePanel) wall = lrg_failure_panel_new (1.0, 1.0, TRUE);
+LrgSubstance              *pine = lrg_substance_library_get (lrg_substance_library_get_default (), "pine", NULL);
+g_autoptr(GArray)          marks = NULL;
+LrgLoad                    bullet;
+
+lrg_load_init_projectile (&bullet, LRG_LOAD_NOSE_ROUND, 0.008, 0.009, 360.0, 100e6);
+lrg_failure_panel_add_layer (wall, lrg_substance_ask, pine, 0.02, 0.1);     /* 10 cm of air behind it */
+lrg_failure_panel_add_layer (wall, lrg_substance_ask, pine, 0.02, 0.0);
+marks = lrg_failure_panel_strike (wall, &bullet);
+#+end_src
+
+An =LrgFailureMark= for each layer: which way it gave, limit speed, depth, holes, craters, cracks, what is left of the bullet, what flew off, and energies that add up to what came. =lrg_failure_register()= adds a way to fail or replaces one of ours; the one that takes least energy is what happens.
+
+** Laws and their constants
+:PROPERTIES:
+:CUSTOM_ID: failure-constants
+:END:
+| Constant | Real value | |
+|----------+------------+-|
+| =flatten-most= | 3.0 | how much larger the face of a soft bullet gets at most (a guess, some 1.7 times as wide) |
+| =flat-bounce= | 3.0 | how fast a bullet that flattened loses its bounce (a guess) |
+| =sheet-until= | 0.25 | thickness by calibre up to which a metal is a sheet that tears (Woodward 1978) |
+| =plate-from= | 0.5 | and from which on it is a plate that is squeezed aside; between them between (a guess) |
+| =rate-most= | 1000.0 | 1/s from which on heat takes back what haste gives a sheet (a guess) |
+| =wood-speed-strength= | 1.5 | what wood bears of a bullet, by its hardness (after Koene and Broekhuis 2017) |
+| =wood-blow= | 3.0 | what it takes to break wood through, by what its first fibre takes (a guess) |
+| =cloth-curve= | 1.95 | of Cunniff's curve for cloth (fitted to US patent 7968475) |
+| =cloth-curve-power= | 0.3 | the same, its power |
+| =cloth-point= | 0.7 | how much less cloth stops a point (a guess) |
+| =thread-by-cloth= | 2.5 | strength of a thread by that of its cloth, by weight: half lie along, a fifth goes in weaving (a guess) |
+| =rubber-closes= | 1.1 | how much of a hole what stretches takes back (a guess) |
+| =rubber-cut= | 0.6 | length of the cut that stays in rubber, in calibres (a guess) |
+| =glass-crushed= | 0.5 | what broken glass bears, by whole glass (after Osnes et al. 2021) |
+| =glass-hole= | 2.4 | widest hole in glass in calibres (Waghmare et al. 2004) |
+| =glass-cone= | 1.5 | how the cone in glass widens, by its depth |
+| =crack-count= | 4.0 | of cracks in glass by the root of the speed (Vandenberghe et al. 2013) |
+| =crack-most= | 24.0 | most cracks of one hit |
+| =crack-speed= | 0.29 | of cracks by that of sound (Rayleigh waves, some half of theirs) |
+| =crumb-size= | 0.0079 | m, a crumb of glass with 100 MPa locked in (EN 12150-1) |
+| =shard-share= | 0.167 | weight of a shard that swings at its edge, felt at its tip (a triangle) |
+| =ndrc= | 3.8e-5 | of the NDRC's rule for concrete (1946) |
+| =crater-slope= | 1.732 | of craters in stone: 60 degrees off the axis |
+| =crater-depth= | 2.0 | of the crater in front, in calibres (Forrestal et al. 1994) |
+| =concrete-rest= | 0.733 | power of the speed that is left behind concrete (UFC 4-023-07, 5-9) |
+| =scab-share= | 0.65 | of what is left of a slab that breaks off behind (a guess) |
+| =blast-dent= | 0.48 | of plates under a blast (Nurick and Martin 1989) |
+| =blast-dent-rest= | 0.277 | the same, what is there at nothing |
+| =tear-share= | 0.35 | of its stretch at which a plate tears at its edge (a guess) |
+| =char-rate= | 1.083e-5 | m/s, of softwood in a fire (EN 1995-1-2) |
+| =buckle-held= | 6.97 | of a plate that is held at its edges (Bryan 1891) |
+| =buckle-free= | 4.0 | of one that lies on them |
+| =dust-of-craters= | 0.05 | of what breaks out of stone hangs in the air (a guess) |
+| =dust-of-splinters= | 0.02 | of what breaks out of wood and glass (a guess) |
+| =body-hole= | 0.02 | m, radius of a hole that bodies fall through |
+| =outcomes= | "scars" | dust |
+
+** How far it is from life
+:PROPERTIES:
+:CUSTOM_ID: failure-checks
+:END:
+=make physics= has all checks. Measured, with materials as the library has them:
+
+| | Here | Measured or by rule | |
+|-+------+---------------------+-|
+| 9 mm, 370 m/s, behind 2 mm of steel | 258 m/s | 253 | J. Eng. Sust. Dev. 29 (2025) |
+| 9 mm, 390 / 159 / 101 m/s, behind 1.2 mm of 2024-T3 | 376 / 133 / 56 | 375 / 117 / 40 | Hub et al. 2012 |
+| 9 mm on 2, 3, 4, 6 mm of steel, limit | 223, 314, 401, 562 m/s | 216, 299, 376, 520 | UFC 4-023-07, 5-4 |
+| Concrete that stops 9 mm at 360 m/s | 36 mm | 38 | UFC 4-023-07, 5-7 |
+| and does not break off behind | 52 mm | 49 | 5-8 |
+| 9 mm, 312 m/s, into spruce | 137 mm | 120 to 160 | BioResources |
+| 9 mm, 331 m/s, into oak | 52 mm | 69 | 33rd DAAAM Symposium 2022 |
+| 9 mm on 4.9 kg/m2 of aramid cloth, half through | 478 m/s | 483 | US patent 7968475 |
+
+*Not known*: no measurement was found for 9 mm on plain glass or rubber. Plasterboard slows a bullet more here than people report, for its rule is one for concrete. Near its limit a bullet comes out of steel slower than the rule of UFC says (144 for 201 m/s behind 3 mm).
+
+[[file:../../../examples/one-bullet.c][=examples/one-bullet=]]: five materials, three thicknesses, one bullet; =--film= makes the film.

@@ -862,9 +862,10 @@ play_walls (Film  *film,
 {
 	static const gchar *const names[N_WALLS] = { "plasterboard, 12.5 mm", "steel, 1 mm", "pine, 20 mm", "glass, 4 mm", "concrete, 60 mm" };
 	const gfloat  at[3] = { WALLS_X, EYE, WALLS_Z };
-	const gdouble tick = 1.0 / 60.0 / SLOWER;
+	const gdouble tick = 1.0 / 60.0 / (3.0 * SLOWER);
 	const gdouble gap = 0.45;
-	gdouble       nose = -0.55;          /* m past the first face */
+	gdouble       nose = -0.45;          /* m past the first face */
+	gdouble       watched = -0.2;        /* where the camera looks */
 	gdouble       speed = SPEED;
 	gdouble       wide = 0.00901;
 	gdouble       length = 0.015;
@@ -875,11 +876,10 @@ play_walls (Film  *film,
 
 	/* A gun sends its bullet through everything in one step.  To see it on its way the
 	 * film lets each wall be hit in its turn, by what the one before left. */
-	for (k = 0; k < 520; k++)
+	for (k = 0; k < 480; k++)
 	{
-		const gdouble along = smooth (((gdouble) k - 30.0) / 300.0);
-		const gfloat  eye[3] = { WALLS_X + 1.35f, EYE + 0.32f, (gfloat) (WALLS_Z + 0.5 - 1.35 * along) };
-		const gfloat  target[3] = { WALLS_X, EYE - 0.03f, (gfloat) (WALLS_Z - 0.1 - 1.25 * along) };
+		const gfloat  eye[3] = { WALLS_X + 1.0f, EYE + 0.16f, (gfloat) (WALLS_Z - watched + 0.42) };
+		const gfloat  target[3] = { WALLS_X, EYE - 0.04f, (gfloat) (WALLS_Z - watched - 0.06) };
 		const gfloat  ear[3] = { WALLS_X + 1.2f, 1.5f, WALLS_Z - 0.9f };
 		g_autoptr(LrgCamera3D) camera = look (eye, target, 44.0f);
 		const gdouble seconds = stopped && after > 40 ? 1.0 / 60.0 : tick;
@@ -911,6 +911,7 @@ play_walls (Film  *film,
 		else
 			after++;
 		place[2] = (gfloat) (WALLS_Z - nose);
+		watched += 0.06 * (CLAMP (nose, -0.2, 1.75) - watched);
 		show_bullet (range, stopped ? NULL : place, wide, length);
 		advance (range, seconds);
 		if (next > 0)
@@ -918,8 +919,8 @@ play_walls (Film  *film,
 			words = tell (&range->through[next - 1u], TRUE);
 			what = g_strdup_printf ("%s: %s", names[next - 1u], words);
 		}
-		draw (film->stage, range, camera, NULL, "One bullet, five walls", what, "Each wall meets what the one before let through",
-		      seconds > tick * 1.5 ? "real speed" : "slowed 200 times", k == 0);
+		draw (film->stage, range, camera, NULL, "One bullet, five walls", what, "Each wall meets what the one before let through; switched on by one line in the level",
+		      seconds > tick * 1.5 ? "real speed" : "slowed 600 times", k == 0);
 		keep_frame (film, range, seconds);
 	}
 }
