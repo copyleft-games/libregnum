@@ -473,7 +473,7 @@ typedef struct
 static const struct
 {
 	const gchar *group;
-	Row          rows[20];
+	Row          rows[24];
 } table[] = {
 	{ "general", {
 		{ "class", "", 0, 0, 0, 0, NAN, NULL, "what kind of thing it is: metal, wood, stone, ...", "kind family" },
@@ -501,6 +501,10 @@ static const struct
 		{ "bounce", "1", 0, 1, 0, 1, NAN, NULL, "speed after a small hit on something hard by that before", "restitution bounciness" },
 		{ "grain-ratio", "1", 1e-4, 1, 0.005, 1, 1.0, NULL, "strength across the grain by that along it; 1: the same every way", NULL },
 		{ "grain-stiffness-ratio", "1", 1e-4, 1, 0.005, 1, 1.0, NULL, "stiffness across the grain by that along it", NULL },
+		{ "locked-stress", "Pa", 0, 1e13, 0, 2e9, 0.0, NULL, "part of the tensile strength that is pressed in at the skin, as in tempered glass; it breaks into crumbs", "surface-compression" },
+		{ "fibre-share", "1", 0, 1, 0, 1, NAN, NULL, "loose fibre in it, by volume of what is solid; not given: all of what bears no push", NULL },
+		{ "fibre-density", "kg/m3", 1e-3, 1e6, 500, 9000, NAN, NULL, "of the thread of a cloth, when its strengths are those of the thread", NULL },
+		{ "brittle-below", "K", 0, 1e5, 0, 2000, NAN, NULL, "colder than this it parts without stretching", "transition-temperature" },
 	} },
 	{ "surface", {
 		{ "friction", "1", 0, 100, 0.001, 3, 0.5, NULL, "sliding on something hard and dry; see pairs", "friction-coefficient" },

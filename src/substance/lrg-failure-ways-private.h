@@ -19,12 +19,12 @@ typedef struct
 	gdouble stiffness;
 	gdouble poisson;
 	gdouble yield;
-	gdouble tensile;
+	gdouble tensile;        /* without what is locked */
 	gdouble compressive;
 	gdouble hardness;
 	gdouble toughness;
 	gdouble stretch;        /* strain at break */
-	gdouble grain;
+	gdouble grain;          /* strength along it by that across, 1 or more */
 	gdouble fibres;         /* share of it that is loose fibre */
 	gdouble locked;         /* pressed in at its skin when it was made */
 	gdouble crumbling;      /* m, (toughness / tensile)^2 */

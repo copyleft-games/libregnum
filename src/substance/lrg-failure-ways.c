@@ -38,36 +38,34 @@ _lrg_failure_get_stuff (const LrgFailureCase *about,
 	out->stiffness = failure_sane (lrg_failure_case_ask (about, "stiffness", 0.0, 200.0 * some), 1.0, 1e14);
 	out->poisson = failure_sane (lrg_failure_case_ask (about, "poisson-ratio", 0.0, 0.3), 0.0, 0.499);
 	out->stretch = failure_sane (lrg_failure_case_ask (about, "strain-at-break", 0.0, 0.1), 0.0, 100.0);
-	out->grain = failure_sane (lrg_failure_case_ask (about, "grain-ratio", 0.0, 1.0), 1.0, 1e3);
+	/* asked for as across by along, 1 or less; wanted the other way round */
+	out->grain = 1.0 / failure_sane (lrg_failure_case_ask (about, "grain-ratio", 0.0, 1.0), 1e-3, 1.0);
 	out->compressive = failure_sane (lrg_failure_case_ask (about, "compressive-strength", 0.0, out->stretch < 0.01 ? 10.0 * some : some), 1.0, 1e13);
 	out->hardness = failure_sane (lrg_failure_case_ask (about, "hardness", 0.0, 3.0 * out->tensile), 1.0, 1e14);
 	out->toughness = failure_sane (lrg_failure_case_ask (about, "toughness", 0.0, out->tensile * 0.05), 1e-3, 1e12);
-	out->fibres = failure_sane (lrg_failure_case_ask (about, "fibre-share", 0.0, 0.0), 0.0, 1.0);
-	out->locked = failure_sane (lrg_failure_case_ask (about, "locked-stress", 0.0, 0.0), 0.0, 1e12);
+	/* what holds a pull and gives way to any push is loose fibre: cloth, rope */
+	out->fibres = failure_sane (lrg_failure_case_ask (about, "fibre-share", 0.0, out->compressive < 0.01 * out->tensile ? 1.0 : 0.0), 0.0, 1.0);
+	/* tempered glass holds more by what is pressed in at its skin */
+	out->locked = failure_sane (lrg_failure_case_ask (about, "locked-stress", 0.0, 0.0), 0.0, 0.95 * out->tensile);
+	out->tensile -= out->locked;
+	out->yield = MIN (out->yield, out->tensile);
 	/* cold steel parts like glass */
 	if (about->layer->temperature < cold)
 		out->stretch = MIN (out->stretch, 0.005);
 	out->crumbling = pow (out->toughness / out->tensile, 2.0);
 }
 
-/* Cowper and Symonds: how much more a material holds when it is bent fast.  A
- * description whose own numbers follow the rate has said so already. */
+/* How much more a material holds when it is bent fast, as its description says. */
 gdouble
 _lrg_failure_get_rate_factor (const LrgFailureCase *about,
                               gdouble               rate)
 {
-	const gdouble constant = lrg_failure_case_ask (about, "rate-constant", 0.0, NAN);
-	const gdouble exponent = lrg_failure_case_ask (about, "rate-exponent", 0.0, NAN);
 	const gdouble slow = lrg_failure_case_ask (about, "yield-strength", 0.0, NAN);
 	const gdouble fast = lrg_failure_case_ask (about, "yield-strength", rate, NAN);
 
 	if (!(rate > 0.0))
 		return 1.0;
-	if (slow > 0.0 && fast > 0.0 && fabs (fast / slow - 1.0) > 1e-6)
-		return CLAMP (fast / slow, 0.1, 10.0);
-	if (constant > 0.0 && exponent > 0.0)
-		return 1.0 + MIN (pow (rate / constant, 1.0 / exponent), 9.0);
-	return 1.0;
+	return slow > 0.0 && fast > 0.0 ? CLAMP (fast / slow, 0.1, 10.0) : 1.0;
 }
 
 /* The pressure to open a hole from nothing in a plate: Forrestal and Warren's
@@ -588,9 +586,10 @@ way_fibre (const LrgFailureCase *about,
 	_lrg_failure_get_stuff (about, &stuff);
 	if (stuff.fibres < 0.5)
 		return FALSE;
-	/* the numbers are those of the thread; its density is asked for apart, for
-	 * cloth is half air */
-	fibre = failure_sane (lrg_failure_case_ask (about, "fibre-density", 0.0, MAX (stuff.density, 1000.0)), 1.0, 1e5);
+	/* Of the thread, by its own density.  Where that is not said the numbers are
+	 * those of the cloth, air and all: half its threads lie along a pull and weaving
+	 * costs a fifth of their strength, so by weight the thread has 2.5 times as much. */
+	fibre = failure_sane (lrg_failure_case_ask (about, "fibre-density", 0.0, stuff.density / 2.5), 1.0, 1e5);
 	energy = lrg_load_get_energy (load);
 	speed = cbrt (stuff.tensile * MAX (stuff.stretch, 1e-4) / (2.0 * fibre) * sqrt (stuff.stiffness / fibre));
 	weight = stuff.density * about->path * face (load) / MAX (load->mass, 1e-12);

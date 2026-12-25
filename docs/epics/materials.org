@@ -60,6 +60,9 @@ All parts of the epic use these names and SI units. A module that needs one that
 | =break-energy= | J/m2 | by law, toughness squared by stiffness |
 | =grain-stiffness-ratio= | 1 | stiffness across the grain by that along it |
 | =porosity=, =layers=, =grain-size= | 1, 1, m | |
+| =locked-stress= | Pa | part of the tensile strength that is pressed in at the skin: tempered glass |
+| =fibre-share=, =fibre-density= | 1, kg/m3 | loose fibre, and the density of the thread when strengths are those of the thread |
+| =brittle-below= | K | colder it parts without stretching |
 | =bounce= | 1 | speed after a small hit on something hard by that before |
 | =friction=, =friction-wet=, =friction-at-rest=, =wear= | 1 | of one thing on something hard; two that touch are asked as a pair |
 | =surface-energy-apolar= | J/m2 | with =water-angle= it gives the angle of any liquid |

@@ -43,24 +43,24 @@ G_DECLARE_FINAL_TYPE (LrgFailureComponent, lrg_failure_component, LRG, FAILURE_C
 
 /**
  * lrg_failure_component_new:
- * @numbers: (nullable): what #LrgFailureComponent:numbers says
+ * @made_of: (nullable): what #LrgFailureComponent:made-of says
  *
  * Returns: (transfer full): a new #LrgFailureComponent
  *
  * Since: 0.36
  */
 LRG_AVAILABLE_IN_ALL
-LrgFailureComponent * lrg_failure_component_new (const gchar *numbers);
+LrgFailureComponent * lrg_failure_component_new (const gchar *made_of);
 
 /**
  * lrg_failure_component_set_substance:
  * @self: an #LrgFailureComponent
  * @ask: (nullable) (scope notified) (closure substance) (destroy destroy): who knows
- *   the numbers of its material; %NULL for #LrgFailureComponent:numbers
+ *   the numbers of its material; %NULL for #LrgFailureComponent:made-of
  * @substance: (nullable): given to @ask
  * @destroy: (nullable): frees @substance
  *
- * Wins over #LrgFailureComponent:numbers.
+ * Wins over #LrgFailureComponent:made-of and #LrgFailureComponent:numbers.
  *
  * Since: 0.36
  */

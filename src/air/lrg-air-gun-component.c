@@ -29,6 +29,8 @@
 #include "lrg-air-net-private.h"
 #include "lrg-air-save-private.h"
 #include "../substance/lrg-failure-component.h"
+#include "../substance/lrg-failure-pieces-private.h"
+#include "../substance/lrg-substance-bridge.h"
 
 #define FLASH_TIME  (0.030)     /* s a flash is seen: two frames at 60 Hz */
 #define MAX_BOUNCES (2)
@@ -369,9 +371,16 @@ fly (LrgAirGunComponent *self,
 		v *= exp (-length / reach);
 
 		lrg_impact_init (&blow, LRG_IMPACT_BODY_BULLET, LRG_IMPACT_MATERIAL_LEAD, _lrg_air_body_material (world, hit.body));
+		if (panel_of (self, world, hit.body) != NULL)
+		{
+			LrgSubstance *made = _lrg_failure_component_get_substance (panel_of (self, world, hit.body));
+
+			if (made != NULL)
+				blow.surface = lrg_substance_get_impact_material (made);
+		}
 		blow.mass = mass;
-		blow.size = lrg_shot_profile_get (self->profile, "bullet-diameter") * 1e-3;
-		blow.length = lrg_shot_profile_get (self->profile, "bullet-length") * 1e-3;
+		blow.size = load.diameter;
+		blow.length = load.length;
 		blow.speed = v;
 		blow.seed = (self->first_shot + self->count) * 64u + bounce + (lrg_dsp_rng_next (&self->rng) & 31u);
 		if (heard)

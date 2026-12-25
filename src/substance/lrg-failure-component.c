@@ -10,7 +10,9 @@
 #include <string.h>
 
 #include "lrg-failure-component.h"
+#include "lrg-failure-coupling-private.h"
 #include "lrg-failure-pieces-private.h"
+#include "lrg-substance-bridge.h"
 #include "../air/lrg-air-report-private.h"
 #include "../air/lrg-air-surface-component-private.h"
 #include "../core/lrg-math3d.h"
@@ -58,6 +60,9 @@ typedef struct
 struct _LrgFailureComponent
 {
 	LrgComponent         parent_instance;
+	gchar               *made_of;         /* nullable: a name */
+	gchar               *known_as;        /* what @made was looked up for */
+	LrgSubstance        *made;            /* nullable, ref */
 	gchar               *numbers;
 	GHashTable          *table;           /* of @numbers: name -> gdouble */
 	LrgSubstanceAskFunc  ask;             /* nullable */
@@ -98,6 +103,7 @@ G_DEFINE_FINAL_TYPE (LrgFailureComponent, lrg_failure_component, LRG_TYPE_COMPON
 enum
 {
 	PROP_0,
+	PROP_MADE_OF,
 	PROP_NUMBERS,
 	PROP_HELD,
 	PROP_BACKED,
@@ -172,7 +178,30 @@ ask_component (gpointer     substance,
 	if (self->ask != NULL)
 		return self->ask (self->substance, property, temperature, wetness, rate);
 	value = self->table != NULL ? g_hash_table_lookup (self->table, property) : NULL;
-	return value != NULL ? *value : NAN;
+	if (value != NULL)
+		return *value;
+	return self->made != NULL ? lrg_substance_ask (self->made, property, temperature, wetness, rate) : NAN;
+}
+
+/* what it is made of and has been through, now */
+static void
+look_up (LrgFailureComponent *self)
+{
+	LrgEntity3D  *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	LrgSubstance *made = _lrg_failure_coupling_find (entity, self->made_of, &self->known_as, self->made);
+	FailureState  state;
+
+	g_set_object (&self->made, made);
+	if (self->sheet == NULL)
+		return;
+	_lrg_failure_coupling_read (entity, &state);
+	lrg_failure_sheet_set_state (self->sheet, state.lost, state.temperature, state.wetness);
+}
+
+LrgSubstance *
+_lrg_failure_component_get_substance (LrgFailureComponent *self)
+{
+	return self->ask == NULL ? self->made : NULL;
 }
 
 /* "#rrggbb" or "#rrggbbaa" */
@@ -286,6 +315,8 @@ inside_look (LrgFailureComponent *self,
 		lrg_mesh_renderer_component_get_color (looks, color);
 	if (read_color (self->inside_color, color))
 		return;
+	if (self->made != NULL && lrg_substance_get_color (self->made, lrg_substance_property_find ("color"), color))
+		return;
 	/* fresh breaks are lighter than what has seen the weather */
 	for (k = 0; k < 3; k++)
 		color[k] = color[k] + 0.25f * (1.0f - color[k]);
@@ -320,7 +351,8 @@ puff (LrgFailureComponent *self,
 		g_object_unref (dust->entity);
 		g_free (dust);
 	}
-	inside_look (self, color);
+	if (self->inside_color != NULL || self->made == NULL || !lrg_substance_get_color (self->made, lrg_substance_property_find ("dust-color"), color))
+		inside_look (self, color);
 #define NUMBER(i, x) g_ascii_formatd (words[i], sizeof words[i], "%.4f", (x))
 	text = g_strdup_printf ("version: 1\nname: Dust\nseed: %u\nloop: false\nduration: %d\nemitters:\n- name: dust\n  max-particles: 64\n"
 	                        "  renderer: {kind: billboard, blend: alpha}\n  modules:\n"
@@ -741,6 +773,16 @@ lrg_failure_component_join (LrgFailureComponent  *self,
 		g_free (id);
 		id = g_strdup_printf ("failure/%s-%u", lrg_entity3d_get_name (entity), k);
 	}
+	look_up (self);
+	if (self->made != NULL && lrg_entity3d_get_component (entity, LRG_TYPE_AIR_SURFACE_COMPONENT) == NULL)
+	{
+		/* sound and warmth find it made of the same */
+		g_autoptr(LrgAirSurfaceComponent) surface = lrg_air_surface_component_new (NULL);
+		g_autoptr(LrgAirMaterial)         air = lrg_substance_make_air_material (self->made, all[self->axis]);
+
+		lrg_air_surface_component_set_custom (surface, air);
+		lrg_entity3d_add_component (entity, LRG_COMPONENT (surface));
+	}
 	sheet = lrg_failure_sheet_new (id, all[(self->axis + 1u) % 3u], all[(self->axis + 2u) % 3u], all[self->axis], ask_component, self);
 	lrg_failure_sheet_set_support (sheet, self->held, self->backed, self->grain * G_PI / 180.0);
 	sheet_matrix (self, frame);
@@ -750,6 +792,7 @@ lrg_failure_component_join (LrgFailureComponent  *self,
 	self->sheet = g_steal_pointer (&sheet);
 	self->shown = self->known = lrg_failure_sheet_get_version (self->sheet);
 	self->n_wide = 0;
+	look_up (self);
 	g_signal_connect (self->sheet, "struck", G_CALLBACK (on_struck), self);
 	return TRUE;
 }
@@ -1099,6 +1142,7 @@ lrg_failure_component_fixed_update (LrgComponent *component,
 		g_debug ("failure-panel3d: %s", error->message);
 		return;
 	}
+	look_up (self);
 	sheet_matrix (self, frame);
 	lrg_failure_sheet_set_transform (self->sheet, frame);
 	/* the body one may hit */
@@ -1208,6 +1252,9 @@ lrg_failure_component_finalize (GObject *object)
 	g_clear_pointer (&self->table, g_hash_table_unref);
 	if (self->destroy != NULL)
 		self->destroy (self->substance);
+	g_clear_object (&self->made);
+	g_free (self->made_of);
+	g_free (self->known_as);
 	g_free (self->numbers);
 	g_free (self->inside_color);
 	g_free (self->crack_color);
@@ -1224,6 +1271,9 @@ lrg_failure_component_get_property (GObject    *object,
 
 	switch (prop_id)
 	{
+	case PROP_MADE_OF:
+		g_value_set_string (value, self->made_of);
+		break;
 	case PROP_NUMBERS:
 		g_value_set_string (value, self->numbers);
 		break;
@@ -1269,6 +1319,10 @@ lrg_failure_component_set_property (GObject      *object,
 
 	switch (prop_id)
 	{
+	case PROP_MADE_OF:
+		g_free (self->made_of);
+		self->made_of = g_value_dup_string (value);
+		break;
 	case PROP_NUMBERS:
 		g_free (self->numbers);
 		self->numbers = g_value_dup_string (value);
@@ -1325,10 +1379,22 @@ lrg_failure_component_class_init (LrgFailureComponentClass *klass)
 	component_class->world_exited = lrg_failure_component_world_exited;
 
 	/**
+	 * LrgFailureComponent:made-of:
+	 *
+	 * The name of a material of the library: "pine", "mild-steel".  Without one it is
+	 * what the `weight3d` of the entity is made of (#LrgWeightComponent:made-of); a
+	 * panel is one material, so of several layers the thickest counts.  From
+	 * `weight3d` come its temperature, its wetness and what rust and fire took too.
+	 *
+	 * Since: 0.36
+	 */
+	properties[PROP_MADE_OF] = g_param_spec_string ("made-of", NULL, "Name of the material it is made of", NULL, rw);
+	/**
 	 * LrgFailureComponent:numbers:
 	 *
-	 * What it is made of, as names and numbers in SI units: "density 2500,
-	 * stiffness 7e10, tensile-strength 4.5e7, ...".  The names are the common ones of
+	 * Numbers of what it is made of, by name and in SI units: "density 2500,
+	 * stiffness 7e10, tensile-strength 4.5e7, ...".  They count before those of
+	 * #LrgFailureComponent:made-of, or do without it.  The names are the common ones of
 	 * materials; ways to fail of the game may ask for others.
 	 *
 	 * Since: 0.36
@@ -1441,9 +1507,9 @@ lrg_failure_component_init (LrgFailureComponent *self)
 }
 
 LrgFailureComponent *
-lrg_failure_component_new (const gchar *numbers)
+lrg_failure_component_new (const gchar *made_of)
 {
-	return g_object_new (LRG_TYPE_FAILURE_COMPONENT, "numbers", numbers, NULL);
+	return g_object_new (LRG_TYPE_FAILURE_COMPONENT, "made-of", made_of, NULL);
 }
 
 void
@@ -1489,6 +1555,7 @@ lrg_failure_component_strike (LrgFailureComponent *self,
 		memset (mark, 0, sizeof *mark);
 	if (self->sheet == NULL && !lrg_failure_component_join (self, NULL))
 		return FALSE;
+	look_up (self);
 	sheet_matrix (self, frame);
 	for (k = 0; k < 3; k++)
 	{

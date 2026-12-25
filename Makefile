@@ -695,7 +695,6 @@ PUBLIC_HEADERS := \
 	src/ocean/lrg-swimmer-component.h \
 	src/ocean/lrg-deck-water.h \
 	src/ocean/lrg-raft-component.h \
-	src/substance/lrg-substance-ask.h \
 	src/substance/lrg-layers.h \
 	src/substance/lrg-mass.h \
 	src/substance/lrg-weight.h \
@@ -1857,6 +1856,7 @@ SOURCES := \
 	src/substance/lrg-failure-sheet.c \
 	src/substance/lrg-failure-pieces.c \
 	src/substance/lrg-failure-component.c \
+	src/substance/lrg-failure-coupling.c \
 	src/ocean/lrg-sea.c \
 	src/ocean/lrg-sea-patch.c \
 	src/ocean/lrg-surf.c \

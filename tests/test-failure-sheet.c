@@ -348,7 +348,7 @@ static const gchar steel_numbers[] =
 static const gchar glass_numbers[] =
 	"density: 2500; stiffness: 70e9; tensile-strength: 45e6; compressive-strength: 1e9; strain-at-break: 0.00065; toughness: 0.75e6";
 static const gchar pine_numbers[] =
-	"density=480 stiffness=11e9 tensile-strength=70e6 compressive-strength=40e6 strain-at-break=0.012 toughness=0.5e6 hardness=22e6 grain-ratio=20";
+	"density=480 stiffness=11e9 tensile-strength=70e6 compressive-strength=40e6 strain-at-break=0.012 toughness=0.5e6 hardness=22e6 grain-ratio=0.05";
 
 static LrgEntity3D *
 add_panel (Range       *range,
@@ -360,10 +360,10 @@ add_panel (Range       *range,
 	LrgEntity3D                        *entity = lrg_entity3d_new_with_name (name);
 	g_autoptr(LrgMeshRendererComponent) mesh = lrg_mesh_renderer_component_new_primitive (LRG_PRIMITIVE_CUBE);
 	g_autoptr(LrgColliderComponent3D)   box = lrg_collider_component3d_new_box (0.5f, 0.5f, 0.5f * thickness);
-	g_autoptr(LrgFailureComponent)      panel = lrg_failure_component_new (numbers);
+	g_autoptr(LrgFailureComponent)      panel = lrg_failure_component_new (NULL);
 	const gfloat                        at[3] = { 0.0f, 1.0f, z };
 
-	g_object_set (panel, "waits", range->n % 2 == 1, NULL);
+	g_object_set (panel, "numbers", numbers, "waits", range->n % 2 == 1, NULL);
 	g_object_set (mesh, "size-x", 1.0f, "size-y", 1.0f, "size-z", thickness, NULL);
 	lrg_entity3d_set_position (entity, at);
 	lrg_entity3d_add_component (entity, LRG_COMPONENT (mesh));

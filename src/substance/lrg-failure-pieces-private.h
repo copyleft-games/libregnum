@@ -10,12 +10,18 @@
 
 #pragma once
 
+#include "lrg-failure-component.h"
 #include "lrg-failure-sheet-private.h"
+#include "lrg-substance.h"
 #include "../world3d/lrg-world3d.h"
 
 G_BEGIN_DECLS
 
 typedef struct _FailurePieces FailurePieces;
+
+/* the material of the library it is made of; (transfer none) (nullable) */
+G_GNUC_INTERNAL
+LrgSubstance * _lrg_failure_component_get_substance (LrgFailureComponent *self);
 
 G_GNUC_INTERNAL
 FailurePieces * _lrg_failure_pieces_new (void);

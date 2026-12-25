@@ -4,8 +4,9 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * Numbers of a few materials for tests, each with its source, until the library of
- * materials (LrgSubstance) is joined.  The engine has no such table.
+ * Numbers of a few materials for tests, each with its source, as in the tests
+ * they are compared with.  The engine has no such table: see test-failure-library.c for
+ * the same with its materials.
  */
 
 #pragma once
@@ -45,7 +46,7 @@ static const Stuff stuff_aluminium = { "aluminium 6061-T6", {
  * tests it is compared with */
 static const Stuff stuff_pine = { "pine", {
 	{ "density", 480 }, { "stiffness", 11e9 }, { "poisson-ratio", 0.35 }, { "yield-strength", 40e6 }, { "tensile-strength", 70e6 },
-	{ "compressive-strength", 40e6 }, { "strain-at-break", 0.012 }, { "toughness", 0.5e6 }, { "hardness", 22e6 }, { "grain-ratio", 20 },
+	{ "compressive-strength", 40e6 }, { "strain-at-break", 0.012 }, { "toughness", 0.5e6 }, { "hardness", 22e6 }, { "grain-ratio", 0.05 },
 	{ "damping", 0.01 }, { "conductivity", 0.12 }, { "heat-capacity", 1600 }, { "ignition-point", 573 } } };
 /* C30: EN 1992-1-1; toughness: Hillerborg 1985 */
 static const Stuff stuff_concrete = { "concrete", {
@@ -56,9 +57,9 @@ static const Stuff stuff_glass = { "glass", {
 	{ "density", 2500 }, { "stiffness", 70e9 }, { "poisson-ratio", 0.22 }, { "tensile-strength", 45e6 }, { "compressive-strength", 1000e6 },
 	{ "strain-at-break", 0.00065 }, { "toughness", 0.75e6 }, { "damping", 0.001 }, { "conductivity", 1.0 }, { "heat-capacity", 720 },
 	{ "expansion", 9e-6 } } };
-/* the same, tempered: EN 12150-1 asks 120 MPa of bending, some 100 MPa of them pressed in */
+/* the same, tempered: 45 MPa of its own and 100 pressed in; EN 12150-1 asks 120 */
 static const Stuff stuff_tempered = { "tempered glass", {
-	{ "density", 2500 }, { "stiffness", 70e9 }, { "poisson-ratio", 0.22 }, { "tensile-strength", 45e6 }, { "compressive-strength", 1000e6 },
+	{ "density", 2500 }, { "stiffness", 70e9 }, { "poisson-ratio", 0.22 }, { "tensile-strength", 145e6 }, { "compressive-strength", 1000e6 },
 	{ "strain-at-break", 0.00065 }, { "toughness", 0.75e6 }, { "locked-stress", 100e6 }, { "conductivity", 1.0 }, { "heat-capacity", 720 },
 	{ "expansion", 9e-6 } } };
 /* natural rubber of 60 Shore A, filled: Gent, Engineering with Rubber; tearing 10 kJ/m2 */
@@ -89,6 +90,15 @@ ask_stuff (gpointer     substance,
 	const Stuff *stuff = substance;
 	guint        i;
 
+	/* Cowper and Symonds */
+	if (rate > 0.0 && strcmp (property, "yield-strength") == 0)
+	{
+		const gdouble slow = ask_stuff (substance, property, temperature, wetness, 0.0);
+		const gdouble constant = ask_stuff (substance, "rate-constant", temperature, wetness, 0.0);
+		const gdouble exponent = ask_stuff (substance, "rate-exponent", temperature, wetness, 0.0);
+
+		return constant > 0.0 && exponent > 0.0 ? slow * (1.0 + pow (rate / constant, 1.0 / exponent)) : slow;
+	}
 	for (i = 0; i < G_N_ELEMENTS (stuff->numbers) && stuff->numbers[i].property != NULL; i++)
 		if (strcmp (stuff->numbers[i].property, property) == 0)
 			return stuff->numbers[i].value;
