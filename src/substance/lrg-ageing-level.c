@@ -20,7 +20,6 @@
 #include "lrg-condition-component.h"
 #include "lrg-condition-private.h"
 #include "lrg-heating-join.h"
-#include "lrg-substance-library.h"
 #include "lrg-substance-parts.h"
 #include "lrg-weight-component.h"
 #include "../destruction/lrg-fire-component.h"
@@ -675,11 +674,9 @@ lie_below (LrgAgeingComponent *self,
 	melt = lrg_heating_take_melt (self->heating, &slag, &temperature);
 	if (self->pool == NULL)
 	{
-		LrgSubstance *stuff = lrg_substance_library_get (lrg_substance_library_get_default (), self->material, NULL);
-
-		if (!(melt + slag > 0.0) || stuff == NULL)
+		if (!(melt + slag > 0.0) || self->stuff == NULL)
 			return;
-		self->pool = lrg_melt_pool_new (stuff, 0.0);
+		self->pool = lrg_melt_pool_new (self->stuff, 0.0);
 		lrg_melt_pool_set_settings (self->pool, self->settings);
 		floor_below (self, world, self->pool_at);
 	}
@@ -719,12 +716,11 @@ _lrg_ageing_level_load_pool (LrgAgeingComponent *self,
 	g_clear_object (&self->pool);
 	if (text != NULL)
 	{
-		LrgSubstance *stuff = lrg_substance_library_get (lrg_substance_library_get_default (), self->material, NULL);
-		LrgWorld3D   *world = lrg_component_get_world3d (LRG_COMPONENT (self));
+		LrgWorld3D *world = lrg_component_get_world3d (LRG_COMPONENT (self));
 
-		if (stuff == NULL || self->settings == NULL || world == NULL)
+		if (self->stuff == NULL || self->settings == NULL || world == NULL)
 			return;
-		self->pool = lrg_melt_pool_new (stuff, 0.0);
+		self->pool = lrg_melt_pool_new (self->stuff, 0.0);
 		lrg_melt_pool_set_settings (self->pool, self->settings);
 		if (!lrg_melt_pool_load (self->pool, text))
 			g_clear_object (&self->pool);
@@ -855,7 +851,7 @@ years_left (LrgAgeingComponent *self,
 	const gdouble way = was > 0.0 ? now / was : 0.0;
 	const gdouble wide = half_width > 0.0 ? MAX (1.0 - (was - now) / (2.0 * half_width), 0.0) : 1.0;
 	static const gchar * const strengths[] = { "bending-strength", "tensile-strength" };
-	LrgSubstance *stuff = lrg_substance_library_get (lrg_substance_library_get_default (), self->material, NULL);
+	LrgSubstance *stuff = self->stuff;
 	gdouble       strong = 1.0, stiff = 1.0;
 	guint         i;
 

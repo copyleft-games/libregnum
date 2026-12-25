@@ -476,6 +476,22 @@ lrg_weight_settings_reset (LrgWeightSettings *self)
 	self->version = ++versions;
 }
 
+/* "weight:" beside name and version, or under "project:" as those are; NULL: none */
+static YamlNode *
+find_block (YamlNode *root)
+{
+	YamlNode *block;
+	YamlNode *project;
+
+	if (root == NULL || yaml_node_get_node_type (root) != YAML_NODE_MAPPING)
+		return NULL;
+	block = yaml_mapping_get_member (yaml_node_get_mapping (root), "weight");
+	project = block == NULL ? yaml_mapping_get_member (yaml_node_get_mapping (root), "project") : NULL;
+	if (project != NULL && yaml_node_get_node_type (project) == YAML_NODE_MAPPING)
+		block = yaml_mapping_get_member (yaml_node_get_mapping (project), "weight");
+	return block;
+}
+
 gboolean
 lrg_weight_settings_load (LrgWeightSettings  *self,
                           const gchar        *text,
@@ -485,8 +501,7 @@ lrg_weight_settings_load (LrgWeightSettings  *self,
 	g_autoptr(YamlParser)        parser = yaml_parser_new ();
 	g_autoptr(GError)            local = NULL;
 	g_autoptr(LrgWeightSettings) fresh = NULL;
-	YamlNode                    *root;
-	YamlNode                    *block = NULL;
+	YamlNode                    *block;
 	YamlMapping                 *map;
 	guint                        i;
 
@@ -497,19 +512,7 @@ lrg_weight_settings_load (LrgWeightSettings  *self,
 		return FALSE;
 	}
 	fresh = lrg_weight_settings_new ();
-	root = yaml_parser_get_root (parser);
-	if (root != NULL && yaml_node_get_node_type (root) == YAML_NODE_MAPPING)
-	{
-		block = yaml_mapping_get_member (yaml_node_get_mapping (root), "weight");
-		/* beside name and version, or under "project:" as those are */
-		if (block == NULL)
-		{
-			YamlNode *project = yaml_mapping_get_member (yaml_node_get_mapping (root), "project");
-
-			if (project != NULL && yaml_node_get_node_type (project) == YAML_NODE_MAPPING)
-				block = yaml_mapping_get_member (yaml_node_get_mapping (project), "weight");
-		}
-	}
+	block = find_block (yaml_parser_get_root (parser));
 	map = block != NULL && yaml_node_get_node_type (block) == YAML_NODE_MAPPING ? yaml_node_get_mapping (block) : NULL;
 	if (block != NULL && map == NULL)
 	{
@@ -614,23 +617,31 @@ lrg_weight_settings_get_push_force (LrgWeightSettings *self,
 	return r->push_scale * MIN (force, traction * body_mass * 9.80665);
 }
 
-gboolean
-_lrg_weight_settings_enter_project (const gchar  *path,
-                                    GError      **error)
+void
+_lrg_weight_settings_enter_project (const gchar *text,
+                                    const gchar *called)
 {
-	static gchar     *entered = NULL;
-	g_autofree gchar *text = NULL;
-	gsize             length = 0;
-	const gboolean    first = entered == NULL;
+	static gchar         *entered = NULL;
+	g_autoptr(YamlParser) parser = NULL;
+	g_autoptr(GError)     error = NULL;
 
-	if (g_strcmp0 (path, entered) == 0)
-		return TRUE;
-	if (!g_file_get_contents (path, &text, &length, error))
-		return FALSE;
-	g_free (entered);
-	entered = g_strdup (path);
-	/* most have none: then there is nothing to read */
-	if (first && strstr (text, "weight:") == NULL)
-		return TRUE;
-	return lrg_weight_settings_load (lrg_weight_settings_get_project (), text, (gssize) length, error);
+	if (text != NULL && g_strcmp0 (text, entered) == 0)
+		return;
+	/* Most have none, and then there is nothing to read.  "materials: { weight: on }" is
+	 * none either. */
+	if (text != NULL && strstr (text, "weight:") != NULL)
+	{
+		parser = yaml_parser_new ();
+		if (yaml_parser_load_from_data (parser, text, -1, NULL) && find_block (yaml_parser_get_root (parser)) == NULL)
+			text = NULL;
+	}
+	else
+		text = NULL;
+	if (g_strcmp0 (text, entered) == 0)
+		return;
+	g_set_str (&entered, text);
+	if (text == NULL)
+		lrg_weight_settings_reset (lrg_weight_settings_get_project ());
+	else if (!lrg_weight_settings_load (lrg_weight_settings_get_project (), text, -1, &error))
+		g_warning ("%s: weight block ignored: %s", called, error->message);
 }

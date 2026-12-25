@@ -13,8 +13,6 @@
 #include "../air/lrg-air-flow-component.h"
 #include "../air/lrg-air-gas-private.h"
 #include "../bond/lrg-volatility.h"
-#include "../core/lrg-asset-manager.h"
-#include "../core/lrg-engine.h"
 #include "../core/lrg-math3d.h"
 #include "../graphics/lrg-camera3d.h"
 #include "../scene/lrg-mesh-data.h"
@@ -51,6 +49,7 @@ typedef struct
 	gdouble                     stepped;   /* when, by the clock of the level */
 	gboolean                    told;      /* the store knows the weather */
 	GHashTable                 *rooms;     /* number of a room of the air: Room */
+	LrgConditionSettings       *project;   /* what its file says, or NULL */
 } Shared;
 
 /* a room with weather of its own */
@@ -98,6 +97,7 @@ shared_free (gpointer data)
 
 	g_clear_object (&shared->store);
 	g_clear_pointer (&shared->rooms, g_hash_table_unref);
+	g_clear_object (&shared->project);
 	g_free (shared);
 }
 
@@ -133,20 +133,47 @@ settings_overlay (LrgConditionSettings *self,
 static LrgConditionSettings *
 settings_of_level (const Shared *shared)
 {
-	LrgAssetManager      *assets = lrg_engine_get_asset_manager (lrg_engine_get_default ());
-	const gchar          *root = assets != NULL ? lrg_asset_manager_get_project_root (assets) : NULL;
-	LrgConditionSettings *settings = NULL;
-	g_autoptr(GError)     error = NULL;
+	LrgConditionSettings *settings = shared->project != NULL ? lrg_condition_settings_copy (shared->project) : lrg_condition_settings_new ();
 
-	if (root != NULL)
-		settings = lrg_condition_settings_new_for_project (root, &error);
-	if (error != NULL)
-		g_warning ("%s", error->message);
-	if (settings == NULL)
-		settings = lrg_condition_settings_new ();
 	if (shared->level != NULL)
 		settings_overlay (settings, shared->level->kinds, shared->level->settings);
 	return settings;
+}
+
+void
+_lrg_condition_enter_project (LrgWorld3D  *world,
+                              const gchar *text,
+                              const gchar *called)
+{
+	Shared            *shared = g_object_get_data (G_OBJECT (world), IN_WORLD);
+	g_autoptr(GError)  error = NULL;
+
+	/* most say nothing of it: then nothing is made */
+	if (text != NULL && strstr (text, "condition:") == NULL)
+		text = NULL;
+	if (text == NULL && (shared == NULL || shared->project == NULL))
+		return;
+	if (shared == NULL)
+		shared = shared_of (world);
+	g_clear_object (&shared->project);
+	if (text != NULL)
+	{
+		shared->project = _lrg_condition_settings_new_from_project (text, &error);
+		if (shared->project == NULL)
+			g_warning ("%s: condition block ignored: %s", called, error->message);
+	}
+	if (shared->store != NULL)
+	{
+		g_autoptr(LrgConditionSettings) settings = settings_of_level (shared);
+
+		lrg_condition_store_set_settings (shared->store, settings);
+	}
+}
+
+void
+_lrg_condition_forget (LrgWorld3D *world)
+{
+	g_object_set_data (G_OBJECT (world), IN_WORLD, NULL);
 }
 
 static LrgConditionStore *

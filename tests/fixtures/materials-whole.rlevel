@@ -1,0 +1,271 @@
+# materials-whole.rlevel - tests/test-materials-whole.c
+#
+# Copyright 2026 Ben Doty
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# One room with something for each part of the material system, all of them off here:
+# the test puts its own line in the place of "materials:".
+type: level
+name: whole
+default_view: 3d
+materials: {all: off}
+nodes:
+  - name: Air
+    guid: ac000000-0000-4000-8000-000000000001
+    transform: {location: [0, 1.4, 0]}
+    components:
+      - {type: air3d, props: {quality: low, size-x: 11, size-y: 4, size-z: 11, budget: 0, smoke: false, background: false}}
+  - name: Contacts
+    guid: ac000000-0000-4000-8000-000000000002
+    transform: {location: [0, 0, 0]}
+    components:
+      - {type: air-contacts3d}
+  - name: Weather
+    guid: ac000000-0000-4000-8000-000000000003
+    transform: {location: [0, 0, 0]}
+    components:
+      - {type: condition-world3d, props: {temperature: 18, humidity: 0.6, rain: 0}}
+  - name: Floor
+    guid: ac000000-0000-4000-8000-000000000004
+    transform: {location: [0, -0.1, 0]}
+    visual: {kind: primitive, primitive: cube, params: {size_x: 10, size_y: 0.2, size_z: 10}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 5, half-extent-y: 0.1, half-extent-z: 5}}
+      - {type: weight3d, props: {made-of: "oak 22 mm, concrete"}}
+  - name: North wall
+    guid: ac000000-0000-4000-8000-000000000005
+    transform: {location: [0, 1.3, -4.9]}
+    visual: {kind: primitive, primitive: cube, params: {size_x: 10, size_y: 2.6, size_z: 0.2}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 5, half-extent-y: 1.3, half-extent-z: 0.1}}
+      - {type: weight3d, props: {made-of: "plaster 12 mm, brick"}}
+  - name: West wall
+    guid: ac000000-0000-4000-8000-000000000006
+    transform: {location: [-4.9, 1.3, 0]}
+    visual: {kind: primitive, primitive: cube, params: {size_x: 0.2, size_y: 2.6, size_z: 9.6}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.1, half-extent-y: 1.3, half-extent-z: 4.8}}
+      - {type: weight3d, props: {made-of: "brick"}}
+  - name: East wall
+    guid: ac000000-0000-4000-8000-000000000007
+    transform: {location: [4.9, 1.3, 0]}
+    visual: {kind: primitive, primitive: cube, params: {size_x: 0.2, size_y: 2.6, size_z: 9.6}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.1, half-extent-y: 1.3, half-extent-z: 4.8}}
+      - {type: weight3d, props: {made-of: "gypsum-board 12.5 mm, mineral-wool"}}
+  - name: South wall
+    guid: ac000000-0000-4000-8000-000000000008
+    transform: {location: [0, 1.3, 4.9]}
+    visual: {kind: primitive, primitive: cube, params: {size_x: 10, size_y: 2.6, size_z: 0.2}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 5, half-extent-y: 1.3, half-extent-z: 0.1}}
+      - {type: weight3d, props: {made-of: "concrete"}}
+  - name: Ceiling
+    guid: ac000000-0000-4000-8000-000000000009
+    transform: {location: [0, 2.7, 0]}
+    visual: {kind: primitive, primitive: cube, params: {size_x: 10, size_y: 0.2, size_z: 10}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 5, half-extent-y: 0.1, half-extent-z: 5}}
+      - {type: weight3d, props: {made-of: "pine"}}
+  - name: Pane
+    guid: ac000000-0000-4000-8000-00000000000a
+    transform: {location: [-2, 1.5, -3]}
+    visual: {kind: primitive, primitive: cube, params: {size_x: 1, size_y: 1, size_z: 0.004}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.5, half-extent-y: 0.5, half-extent-z: 0.002}}
+      - {type: weight3d, props: {made-of: "window-glass"}}
+  - name: Crate
+    guid: ac000000-0000-4000-8000-00000000000b
+    transform: {location: [0, 0.41, 0]}
+    visual: {kind: primitive, primitive: cube, params: {size_x: 0.8, size_y: 0.8, size_z: 0.8}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: dynamic}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.4, half-extent-y: 0.4, half-extent-z: 0.4}}
+      - {type: weight3d, props: {made-of: "pine 20 mm", filling: water, filling-level: 0.5}}
+      - {type: condition3d, props: {spots: 512}}
+  - name: Drum
+    guid: ac000000-0000-4000-8000-00000000000c
+    transform: {location: [1.5, 0.31, 0]}
+    visual: {kind: primitive, primitive: cube, params: {size_x: 0.5, size_y: 0.6, size_z: 0.5}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: dynamic}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.25, half-extent-y: 0.3, half-extent-z: 0.25}}
+      - {type: weight3d, props: {made-of: "mild-steel 1 mm"}}
+  - name: Block
+    guid: ac000000-0000-4000-8000-00000000000d
+    transform: {location: [0, 0.95, 0]}
+    visual: {kind: primitive, primitive: cube, params: {size_x: 0.2, size_y: 0.2, size_z: 0.2}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: dynamic}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.1, half-extent-y: 0.1, half-extent-z: 0.1}}
+      - {type: weight3d, props: {made-of: "granite"}}
+  - name: Ball of ice
+    guid: ac000000-0000-4000-8000-00000000000e
+    transform: {location: [2.4, 0.16, 0]}
+    visual: {kind: primitive, primitive: cube, params: {size_x: 0.3, size_y: 0.3, size_z: 0.3}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: dynamic}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.15, half-extent-y: 0.15, half-extent-z: 0.15}}
+      - {type: weight3d, props: {made-of: "ice"}}
+  - name: Slope
+    guid: ac000000-0000-4000-8000-00000000000f
+    transform: {location: [3.4, 0.4, 2], rotation: [0.35, 0, 0]}
+    visual: {kind: primitive, primitive: cube, params: {size_x: 1.2, size_y: 0.05, size_z: 2}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.6, half-extent-y: 0.025, half-extent-z: 1}}
+      - {type: weight3d, props: {made-of: "oak"}}
+  - name: Slider
+    guid: ac000000-0000-4000-8000-000000000010
+    transform: {location: [3.4, 0.62, 1.7], rotation: [0.35, 0, 0]}
+    visual: {kind: primitive, primitive: cube, params: {size_x: 0.2, size_y: 0.1, size_z: 0.2}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: dynamic}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.1, half-extent-y: 0.05, half-extent-z: 0.1}}
+      - {type: weight3d, props: {made-of: "rubber"}}
+  - name: Shelf
+    guid: ac000000-0000-4000-8000-000000000011
+    transform: {location: [-3.4, 1.2, 1]}
+    visual: {kind: primitive, primitive: cube, params: {size_x: 1.4, size_y: 0.03, size_z: 0.3}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.7, half-extent-y: 0.015, half-extent-z: 0.15}}
+      - {type: weight3d, props: {made-of: "oak"}}
+      - {type: shelf3d, props: {ends: lie}}
+      - {type: ageing3d, props: {climate: sea, years: 5}}
+  - name: Books
+    guid: ac000000-0000-4000-8000-000000000012
+    transform: {location: [-3.4, 1.32, 1]}
+    visual: {kind: primitive, primitive: cube, params: {size_x: 0.3, size_y: 0.2, size_z: 0.2}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: dynamic}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.15, half-extent-y: 0.1, half-extent-z: 0.1}}
+      - {type: weight3d, props: {made-of: "paper"}}
+  - name: Gate
+    guid: ac000000-0000-4000-8000-000000000013
+    transform: {location: [-3.4, 0.55, -1]}
+    visual: {kind: primitive, primitive: cube, params: {size_x: 1, size_y: 1, size_z: 0.004}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.5, half-extent-y: 0.5, half-extent-z: 0.002}}
+      - {type: weight3d, props: {made-of: "mild-steel"}}
+      - {type: condition3d, props: {spots: 512}}
+      - {type: ageing3d, props: {climate: sea, coat: paint, tints: true}}
+  - name: Sheet
+    guid: ac000000-0000-4000-8000-000000000014
+    transform: {location: [1, 1.1, 3.2]}
+    visual: {kind: primitive, primitive: cube, params: {size_x: 0.6, size_y: 0.6, size_z: 0.003}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.3, half-extent-y: 0.3, half-extent-z: 0.0015}}
+      - {type: weight3d, props: {made-of: "polyethylene"}}
+      - {type: ageing3d, props: {fall: 0.3}}
+  - name: Brazier
+    guid: ac000000-0000-4000-8000-000000000015
+    transform: {location: [2.8, 0.2, -2.8]}
+    components:
+      - {type: fire3d, props: {temperature: 1150, radius: 0.4, draws: false}}
+  - name: Log
+    guid: ac000000-0000-4000-8000-000000000016
+    transform: {location: [2.8, 0.55, -2.8]}
+    visual: {kind: primitive, primitive: cube, params: {size_x: 0.6, size_y: 0.12, size_z: 0.12}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.3, half-extent-y: 0.06, half-extent-z: 0.06}}
+      - {type: weight3d, props: {made-of: "pine"}}
+  - name: Post
+    guid: ac000000-0000-4000-8000-000000000017
+    transform: {location: [-1.5, 0.5, 2]}
+    visual: {kind: primitive, primitive: cube, params: {size_x: 0.1, size_y: 1, size_z: 0.1}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.05, half-extent-y: 0.5, half-extent-z: 0.05}}
+      - {type: weight3d, props: {made-of: "pine"}}
+  - name: Arm of post
+    guid: ac000000-0000-4000-8000-000000000018
+    transform: {location: [-1.5, 0.9, 2.1]}
+    visual: {kind: primitive, primitive: cube, params: {size_x: 0.4, size_y: 0.1, size_z: 0.1}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: dynamic}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.2, half-extent-y: 0.05, half-extent-z: 0.05}}
+      - {type: weight3d, props: {made-of: "pine"}}
+      - {type: fastening3d, props: {law: nail, target-guid: ac000000-0000-4000-8000-000000000017, columns: 2, width: 0.05, near-thickness: 0.05, far-thickness: 0.1, anchor-z: -0.05, axis-z: -1, axis-x: 0}}
+  - name: Hook
+    guid: ac000000-0000-4000-8000-00000000001a
+    transform: {location: [0, 2.55, 3]}
+    visual: {kind: primitive, primitive: cube, params: {size_x: 0.1, size_y: 0.1, size_z: 0.1}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.05, half-extent-y: 0.05, half-extent-z: 0.05}}
+      - {type: weight3d, props: {made-of: "mild-steel"}}
+  - name: Load
+    guid: ac000000-0000-4000-8000-00000000001b
+    transform: {location: [0, 1.5, 3]}
+    visual: {kind: primitive, primitive: cube, params: {size_x: 0.3, size_y: 0.3, size_z: 0.3}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: dynamic}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.15, half-extent-y: 0.15, half-extent-z: 0.15}}
+      - {type: weight3d, props: {made-of: "lead"}}
+      - {type: strap3d, props: {material: polyester, target-guid: ac000000-0000-4000-8000-00000000001a, from-y: 0.15, to-y: -0.05, width: 0.05, thickness: 0.002}}
+  - name: Heap
+    guid: ac000000-0000-4000-8000-00000000001c
+    transform: {location: [3.5, 0, 3.8]}
+    components:
+      - {type: heap3d, props: {material: sand, size-x: 1.2, size-z: 1.2, cell: 0.1, depth: 0.2, walls: true}}
+  - name: Stone on the heap
+    guid: ac000000-0000-4000-8000-00000000001d
+    transform: {location: [3.5, 0.35, 3.8]}
+    visual: {kind: primitive, primitive: cube, params: {size_x: 0.2, size_y: 0.15, size_z: 0.2}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: dynamic}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.1, half-extent-y: 0.075, half-extent-z: 0.1}}
+      - {type: weight3d, props: {made-of: "granite"}}
+  - name: Dough
+    guid: ac000000-0000-4000-8000-00000000001e
+    transform: {location: [-3.5, 0.15, 3.8]}
+    visual: {kind: primitive, primitive: uv_sphere, params: {radius: 0.05}}
+    components:
+      - {type: change3d, props: {rule-path: ../../data/changes/bread.change.yaml, shape: 3, size: 0.1, temperature: 480}}
+  - name: Arm
+    guid: ac000000-0000-4000-8000-00000000001f
+    transform: {location: [1.5, 1.6, -1.5]}
+    visual: {kind: primitive, primitive: uv_sphere, params: {radius: 0.15}}
+    components:
+      - {type: weight3d, props: {made-of: skin}}
+      - {type: surface-drops3d, props: {rain: 5, spacing: 0.03, max-drops: 400}}
+  - name: Towel
+    guid: ac000000-0000-4000-8000-000000000020
+    transform: {location: [-0.5, 2, -3]}
+    components:
+      - {type: cloth3d, props: {width: 0.6, height: 0.8, columns: 10, rows: 12, pin-edges: top}}
+      - {type: condition3d, props: {spots: 256}}
+      - {type: weight3d, props: {made-of: "cotton 0.9 mm"}}
+  - name: Truck
+    guid: ac000000-0000-4000-8000-000000000021
+    transform: {location: [-1, 0.15, -1.8]}
+    visual: {kind: primitive, primitive: cube, params: {size_x: 0.6, size_y: 0.2, size_z: 1.2}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: kinematic}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.3, half-extent-y: 0.1, half-extent-z: 0.6}}
+      - {type: weight3d, props: {made-of: "mild-steel 5 mm"}}
+      - {type: vehicle3d, props: {acceleration: 1, braking: 2, max-speed: 0.5}}
+  - name: Freight
+    guid: ac000000-0000-4000-8000-000000000022
+    transform: {location: [-1, 0.4, -1.8]}
+    visual: {kind: primitive, primitive: cube, params: {size_x: 0.3, size_y: 0.28, size_z: 0.3}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: dynamic}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.15, half-extent-y: 0.14, half-extent-z: 0.15}}
+      - {type: weight3d, props: {made-of: "oak"}}
+  - name: Gun
+    guid: ac000000-0000-4000-8000-000000000023
+    transform: {location: [0, 1.4, 4.2]}
+    components:
+      - {type: air-gun3d, props: {profile: pistol-9mm-suppressed, spread: 0, damage: 0, flash: false, max-casings: 0, range: 12}}

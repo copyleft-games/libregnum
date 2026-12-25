@@ -79,6 +79,11 @@ G_GNUC_INTERNAL void           _lrg_made_of_note_entity (GObject     *material,
 G_GNUC_INTERNAL const gchar *  _lrg_made_of_burns_as    (GObject     *material,
                                                          gdouble     *out_share);
 
+/* What an entity, or the nearest above it, says it is made of, whatever is switched on; NULL
+ * when nobody does.  @from_front: a panel says it, from its front to its back. */
+G_GNUC_INTERNAL gchar *        _lrg_made_of_find_words (LrgEntity3D *entity,
+                                                        gboolean    *from_front);
+
 /* The level a destruction world belongs to; NULL for one of code's own. */
 G_GNUC_INTERNAL LrgWorld3D *   _lrg_made_of_get_world  (GObject     *destruction);
 

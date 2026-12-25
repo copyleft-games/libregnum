@@ -59,9 +59,9 @@
 #include "../core/lrg-engine.h"
 #include "../core/lrg-registry.h"
 #include "../world3d/components/lrg-terrain-component.h"
-#include "../substance/lrg-failure-settings-private.h"
+#include "../substance/lrg-change-component.h"
+#include "../substance/lrg-fastening-component.h"
 #include "../substance/lrg-substance-private.h"
-#include "../substance/lrg-weight-settings-private.h"
 #include "../cinematic/lrg-cutscene-component.h"
 #include "../world3d/components/lrg-water-component.h"
 #include "../voxel/lrg-voxel-components.h"
@@ -450,6 +450,8 @@ resolve_component_files (Instantiate3D *ctx,
 	                              LRG_IS_AIR_SOUND_COMPONENT (comp) || LRG_IS_AIR_COMPONENT (comp) ? "responses-path" :
 	                              LRG_IS_PERSON_COMPONENT (comp) ? "person-path" :
 	                              LRG_IS_RAGDOLL_COMPONENT (comp) ? "asset-path" :
+	                              LRG_IS_CHANGE_COMPONENT (comp) ? "rule-path" :
+	                              LRG_IS_FASTENING_COMPONENT (comp) ? "file-path" :
 	                              LRG_IS_AIR_GUN_COMPONENT (comp) ? "profile-path" : NULL;
 	g_autofree gchar *ref = NULL;
 	g_autofree gchar *path = NULL;
@@ -2059,28 +2061,6 @@ find_manifest (Instantiate3D *ctx)
 }
 
 /*
- * apply_project_weight:
- *
- * What of weight the project of the level switches on (its weight: block), if
- * anything.
- */
-static void
-apply_project_weight (Instantiate3D *ctx)
-{
-	g_autofree gchar *path = ctx->base_dir != NULL ? lrg_physics_settings_find_project (ctx->base_dir) : NULL;
-	g_autoptr(GError) error = NULL;
-
-	if (path == NULL && ctx->assets != NULL && lrg_asset_manager_get_project_root (ctx->assets) != NULL)
-	{
-		path = g_build_filename (lrg_asset_manager_get_project_root (ctx->assets), "project.ryaml", NULL);
-		if (!g_file_test (path, G_FILE_TEST_IS_REGULAR))
-			return;
-	}
-	if (path != NULL && !_lrg_weight_settings_enter_project (path, &error))
-		g_warning ("lrg_level_instantiate_3d: %s: weight block ignored: %s", path, error->message);
-}
-
-/*
  * apply_project_physics:
  *
  * Gives the world its project's physics: block (layers, gravity, step
@@ -2108,29 +2088,6 @@ apply_project_physics (Instantiate3D *ctx)
 	/* a broken block is reported and the defaults are used */
 	if (!lrg_world3d_load_physics_project (ctx->world, path, &error))
 		g_warning ("lrg_level_instantiate_3d: %s: physics block ignored: %s", path, error->message);
-}
-
-/*
- * apply_material_parts:
- *
- * What the project (`materials:` of project.ryaml) and the level say of the parts of
- * the material system, before any entity asks (lrg_substance_part_is_on()).
- */
-static void
-apply_material_parts (Instantiate3D *ctx,
-                      LrgLevel      *level)
-{
-	g_autofree gchar  *path = ctx->base_dir != NULL ? lrg_physics_settings_find_project (ctx->base_dir) : NULL;
-	LrgSubstanceParts *parts = lrg_level_get_material_parts (level);
-	g_autofree gchar  *text = lrg_substance_parts_get_text (parts);
-
-	if (path == NULL && ctx->assets != NULL && lrg_asset_manager_get_project_root (ctx->assets) != NULL)
-		path = g_build_filename (lrg_asset_manager_get_project_root (ctx->assets), "project.ryaml", NULL);
-	_lrg_failure_settings_learn ();
-	_lrg_substance_parts_read_project (path);
-	/* one that says nothing leaves what another level of this world said */
-	if (*text != '\0')
-		_lrg_substance_parts_set_of_file (G_OBJECT (ctx->world), parts);
 }
 
 /*
@@ -2316,14 +2273,12 @@ instantiate_level (LrgLevel              *level,
 
 	/* the project's physics settings before any body is made */
 	apply_project_physics (&ctx);
-	if (lrg_failure_settings_get_project (world) == NULL)
+	/* what things are made of: what the project and the level say of it */
 	{
 		g_autofree gchar *manifest = find_manifest (&ctx);
 
-		_lrg_failure_settings_load_project (world, manifest);
+		_lrg_substance_level_enter (world, manifest, lrg_level_get_material_parts (level));
 	}
-	apply_project_weight (&ctx);
-	apply_material_parts (&ctx, level);
 
 	/* The level's implicit root is not an entity: its children are the
 	 * world's top-level entities. */

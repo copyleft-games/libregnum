@@ -11,6 +11,7 @@
 
 #include "lrg-ageing-component.h"
 #include "lrg-melt-pool.h"
+#include "lrg-substance.h"
 #include "../air/lrg-air-gas.h"
 #include "../graphics/lrg-material.h"
 #include "../world3d/lrg-entity3d.h"
@@ -25,6 +26,9 @@ struct _LrgAgeingComponent
 	LrgAgeingSettings *settings;     /* of its entity */
 
 	gchar       *material;
+	gboolean     material_given;   /* somebody said it; else it is what its entity is made of */
+	gboolean     thickness_given;
+	LrgSubstance *stuff;           /* what came of that, while there is any of the two below */
 	gchar       *climate;
 	gchar       *coat;
 	gdouble      thickness;

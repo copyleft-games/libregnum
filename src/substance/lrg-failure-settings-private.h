@@ -134,9 +134,12 @@ LrgFailureSettings * _lrg_failure_settings_find (LrgEntity3D        *entity,
 /* the same for what is no entity; (transfer full) */
 G_GNUC_INTERNAL
 LrgFailureSettings * _lrg_failure_settings_find_world (LrgWorld3D *world);
+/* The block "failure:" of the project of a level, whose whole file is @text; NULL: it has
+ * none.  @called is for messages. */
 G_GNUC_INTERNAL
-void _lrg_failure_settings_load_project (LrgWorld3D  *world,
-                                         const gchar *manifest);
+void _lrg_failure_settings_enter_project (LrgWorld3D  *world,
+                                          const gchar *text,
+                                          const gchar *called);
 
 /* Gives @entity a `failure-panel3d` when everything takes part; @known: kept by the
  * caller, so that asking again costs nothing. */

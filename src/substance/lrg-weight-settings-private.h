@@ -64,9 +64,10 @@ G_GNUC_INTERNAL void                _lrg_touches_set_body_typed (LrgTouches *sel
 /* Makes our parts known to editors and files; does it once. */
 G_GNUC_INTERNAL void                _lrg_weight_settings_register_parts (void);
 
-/* A level of the project of @path is loaded.  Its block is read once; without one, what
- * code has set before the first project stays. */
-G_GNUC_INTERNAL gboolean            _lrg_weight_settings_enter_project (const gchar  *path,
-                                                                        GError      **error);
+/* A level of a project is loaded whose whole file is @text; NULL: it has none.  Its block
+ * "weight:" is read when it is another one than before; until the first that has one, what
+ * code has set stays.  @called is for messages. */
+G_GNUC_INTERNAL void                _lrg_weight_settings_enter_project (const gchar *text,
+                                                                        const gchar *called);
 
 G_END_DECLS

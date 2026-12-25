@@ -168,6 +168,17 @@ words_of (LrgEntity3D *entity,
 	return NULL;
 }
 
+gchar *
+_lrg_made_of_find_words (LrgEntity3D *entity,
+                         gboolean    *from_front)
+{
+	gchar *words = NULL;
+
+	for (; entity != NULL && words == NULL; entity = lrg_entity3d_get_parent (entity))
+		words = words_of (entity, from_front);
+	return words;
+}
+
 /* Metres along its axes; FALSE when that is not known.  Sets @solid when the thing is a
  * body and no shell that somebody drew. */
 static gboolean
@@ -227,7 +238,6 @@ LrgMadeOf *
 lrg_made_of_find (LrgEntity3D *entity)
 {
 	g_autofree gchar *words = NULL;
-	LrgEntity3D      *up;
 	LrgMadeOf        *self;
 	gfloat            size[3] = { 0.0f, 0.0f, 0.0f };
 	gdouble           state[4];
@@ -236,8 +246,7 @@ lrg_made_of_find (LrgEntity3D *entity)
 	gboolean          known;
 
 	g_return_val_if_fail (LRG_IS_ENTITY3D (entity), NULL);
-	for (up = entity; up != NULL && words == NULL; up = lrg_entity3d_get_parent (up))
-		words = words_of (up, &from_front);
+	words = _lrg_made_of_find_words (entity, &from_front);
 	if (words == NULL)
 		return NULL;
 	known = size_of (entity, size, &solid);

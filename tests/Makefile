@@ -259,6 +259,7 @@ TEST_SOURCES := \
 	test-condition-look.c \
 	test-made-of-fire.c \
 	test-house.c \
+	test-materials-whole.c \
 	test-weight-faults.c \
 	test-asset-generation.c \
 	test-studio.c \

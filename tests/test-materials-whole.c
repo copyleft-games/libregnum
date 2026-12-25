@@ -1,0 +1,504 @@
+/* test-materials-whole.c
+ *
+ * Copyright 2026 Ben Doty
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * fixtures/materials-whole.rlevel, a room with something for each part of the material
+ * system: every switch with every other one, all of them for ten minutes and for ten
+ * years, over a save, one level after another, and a level that goes while threads work.
+ */
+
+#include <glib/gstdio.h>
+#include <libregnum.h>
+#include <string.h>
+
+#define STEP (1.0f / 60.0f)
+
+static gchar *
+level_text (const gchar *parts,
+            const gchar *drop)
+{
+	g_autofree gchar   *text = NULL;
+	g_autofree gchar   *file = g_test_build_filename (G_TEST_DIST, "fixtures", "materials-whole.rlevel", NULL);
+	g_autoptr(GString)  out = g_string_new (NULL);
+	g_auto(GStrv)       lines = NULL;
+	g_autoptr(GError)   error = NULL;
+	guint               i;
+
+	g_assert_true (g_file_get_contents (file, &text, NULL, &error));
+	lines = g_strsplit (text, "\n", -1);
+	for (i = 0; lines[i] != NULL; i++)
+	{
+		if (drop != NULL && strstr (lines[i], drop) != NULL)
+			continue;
+		if (g_str_has_prefix (lines[i], "materials:"))
+		{
+			if (parts != NULL)
+				g_string_append_printf (out, "materials: {%s}\n", parts);
+			continue;
+		}
+		g_string_append_printf (out, "%s\n", lines[i]);
+	}
+	return g_string_free (g_steal_pointer (&out), FALSE);
+}
+
+static LrgLevel *
+read_level (const gchar *text)
+{
+	g_autoptr(LrgLevelSerializer) reader = lrg_level_serializer_new ();
+	g_autoptr(GError)             error = NULL;
+	LrgLevel                     *level = lrg_level_serializer_load_from_data (reader, text, -1, &error);
+
+	g_assert_no_error (error);
+	return level;
+}
+
+/* beside the original, so that what it names is found */
+static void
+fill (LrgWorld3D  *world,
+      const gchar *parts,
+      const gchar *drop)
+{
+	g_autofree gchar    *dir = g_test_build_filename (G_TEST_DIST, "fixtures", NULL);
+	g_autofree gchar    *text = level_text (parts, drop);
+	g_autoptr(LrgLevel)  level = NULL;
+	g_autoptr(GError)    error = NULL;
+
+	level = read_level (text);
+	g_assert_true (lrg_level_instantiate_3d_with_base_dir (level, world, NULL, dir, &error));
+	g_assert_no_error (error);
+	lrg_world3d_ensure_physics (world);
+}
+
+static LrgWorld3D *
+open_whole (const gchar *parts,
+            const gchar *drop)
+{
+	LrgWorld3D *world = lrg_world3d_new ();
+
+	fill (world, parts, drop);
+	return world;
+}
+
+static gpointer
+part_of (LrgWorld3D  *world,
+         const gchar *name,
+         GType        type)
+{
+	LrgEntity3D *entity = lrg_world3d_find_by_name (world, name);
+
+	g_assert_nonnull (entity);
+	return lrg_entity3d_get_component (entity, type);
+}
+
+static void
+run (LrgWorld3D *world,
+     guint       steps)
+{
+	for (; steps > 0; steps--)
+		lrg_world3d_step (world, STEP);
+}
+
+/* nothing is nowhere */
+static void
+look_round (LrgWorld3D *world)
+{
+	g_autoptr(GPtrArray) bodies = lrg_world3d_get_components_of_type (world, LRG_TYPE_RIGID_BODY_COMPONENT);
+	guint                i, k;
+
+	for (i = 0; i < bodies->len; i++)
+	{
+		LrgEntity3D *entity = lrg_component_get_entity (g_ptr_array_index (bodies, i));
+		gfloat       m[16];
+
+		lrg_entity3d_get_world_matrix (entity, m);
+		for (k = 0; k < 16; k++)
+			if (!isfinite (m[k]) || fabsf (m[k]) > 20.0f)
+				g_error ("\"%s\" is at %g %g %g", lrg_entity3d_get_name (entity), m[12], m[13], m[14]);
+	}
+}
+
+/* where all bodies are, all the way */
+static gchar *
+sum_of (LrgWorld3D *world,
+        guint       steps)
+{
+	g_autoptr(GChecksum) sum = g_checksum_new (G_CHECKSUM_SHA256);
+	g_autoptr(GPtrArray) bodies = lrg_world3d_get_components_of_type (world, LRG_TYPE_RIGID_BODY_COMPONENT);
+	guint                i, k;
+
+	for (i = 0; i < steps; i++)
+	{
+		if (i == 10)
+		{
+			LrgAirGunComponent *gun = part_of (world, "Gun", LRG_TYPE_AIR_GUN_COMPONENT);
+
+			(void) lrg_air_gun_component_fire (gun, 1, 0.0);
+		}
+		lrg_world3d_step (world, STEP);
+		for (k = 0; k < bodies->len; k++)
+		{
+			gfloat m[16];
+
+			lrg_entity3d_get_world_matrix (lrg_component_get_entity (g_ptr_array_index (bodies, k)), m);
+			g_checksum_update (sum, (const guchar *) m, sizeof m);
+		}
+	}
+	look_round (world);
+	return g_strdup (g_checksum_get_string (sum));
+}
+
+/* ==========================================================================
+ * Two by two
+ * ========================================================================== */
+
+/* Every part of the engine with every other one.  Two that both leave everything where it
+ * is when they are alone do so together too, and nothing gets lost with any two. */
+static void
+test_pairs (void)
+{
+	g_auto(GStrv)     names = lrg_substance_part_list ();
+	const guint       n = g_strv_length (names);
+	g_autofree gchar *off = NULL;
+	g_autoptr(GPtrArray) alone = g_ptr_array_new_with_free_func (g_free);
+	guint             i, k;
+
+	g_assert_cmpuint (n, >=, 16);
+	{
+		g_autoptr(LrgWorld3D) world = open_whole (NULL, "air3d");
+		g_autoptr(LrgWorld3D) said = open_whole ("all: off", "air3d");
+		g_autofree gchar     *other = NULL;
+
+		off = sum_of (world, 45);
+		other = sum_of (said, 45);
+		g_assert_cmpstr (off, ==, other);
+	}
+	for (i = 0; i < n; i++)
+	{
+		g_autofree gchar     *line = g_strdup_printf ("%s: on", names[i]);
+		g_autoptr(LrgWorld3D) world = open_whole (line, "air3d");
+
+		g_ptr_array_add (alone, sum_of (world, 45));
+		g_test_message ("%s: %s", names[i], g_str_equal (g_ptr_array_index (alone, i), off) ? "all is where it was" : "things go elsewhere");
+	}
+	for (i = 0; i < n; i++)
+		for (k = i + 1; k < n; k++)
+		{
+			g_autofree gchar     *line = g_strdup_printf ("%s: on, %s: on", names[i], names[k]);
+			g_autoptr(LrgWorld3D) world = open_whole (line, "air3d");
+			g_autofree gchar     *both = sum_of (world, 45);
+
+			if (g_str_equal (g_ptr_array_index (alone, i), off) && g_str_equal (g_ptr_array_index (alone, k), off) && !g_str_equal (both, off))
+				g_error ("%s and %s: each of them leaves all where it is, both do not", names[i], names[k]);
+		}
+}
+
+/* ==========================================================================
+ * Saves
+ * ========================================================================== */
+
+/* All that says it can be saved, and the memory of the level. */
+static gchar *
+save (LrgWorld3D  *world,
+      GBytes     **out_conditions)
+{
+	g_autoptr(LrgSaveContext) context = lrg_save_context_new_for_save ();
+	g_autoptr(GPtrArray)      all = lrg_world3d_get_components_of_type (world, LRG_TYPE_COMPONENT);
+	LrgConditionStore        *store = lrg_condition_world_component_get_store (part_of (world, "Weather", LRG_TYPE_CONDITION_WORLD_COMPONENT));
+	g_autoptr(GError)         error = NULL;
+	gchar                    *text;
+	guint                     i;
+
+	for (i = 0; i < all->len; i++)
+	{
+		LrgSaveable *it = g_ptr_array_index (all, i);
+
+		if (!LRG_IS_SAVEABLE (it))
+			continue;
+		lrg_save_context_begin_section (context, lrg_saveable_get_save_id (it));
+		g_assert_true (lrg_saveable_save (it, context, &error));
+		g_assert_no_error (error);
+		lrg_save_context_end_section (context);
+	}
+	*out_conditions = store != NULL ? lrg_condition_store_save (store) : NULL;
+	text = lrg_save_context_to_string (context, &error);
+	g_assert_no_error (error);
+	return text;
+}
+
+static void
+load (LrgWorld3D  *world,
+      const gchar *text,
+      GBytes      *conditions)
+{
+	g_autoptr(GPtrArray)      all = lrg_world3d_get_components_of_type (world, LRG_TYPE_COMPONENT);
+	LrgConditionStore        *store = lrg_condition_world_component_get_store (part_of (world, "Weather", LRG_TYPE_CONDITION_WORLD_COMPONENT));
+	g_autoptr(GError)         error = NULL;
+	g_autoptr(LrgSaveContext) context = lrg_save_context_new_for_load (text, &error);
+	guint                     i;
+
+	g_assert_no_error (error);
+	for (i = 0; i < all->len; i++)
+	{
+		LrgSaveable *it = g_ptr_array_index (all, i);
+
+		if (!LRG_IS_SAVEABLE (it) || !lrg_save_context_enter_section (context, lrg_saveable_get_save_id (it)))
+			continue;
+		g_assert_true (lrg_saveable_load (it, context, &error));
+		g_assert_no_error (error);
+		lrg_save_context_leave_section (context);
+	}
+	if (conditions != NULL)
+	{
+		g_assert_nonnull (store);
+		g_assert_true (lrg_condition_store_load (store, conditions, &error));
+		g_assert_no_error (error);
+	}
+}
+
+/* ==========================================================================
+ * All of them
+ * ========================================================================== */
+
+#define ALL "all: on"
+
+static void
+test_ten_minutes (void)
+{
+	const guint           minutes = g_test_slow () ? 10 : 1;
+	g_autoptr(LrgWorld3D) world = open_whole (ALL, NULL);
+	g_autoptr(GTimer)     timer = g_timer_new ();
+	LrgWeightComponent   *crate = part_of (world, "Crate", LRG_TYPE_WEIGHT_COMPONENT);
+	gdouble               mass;
+	guint                 i;
+
+	lrg_air_component_set_offline (lrg_air_component_find (world), TRUE);
+	(void) lrg_air_component_prepare (lrg_air_component_find (world));
+	run (world, 60);
+	mass = lrg_weight_component_get_mass (crate);
+	for (i = 0; i < minutes; i++)
+	{
+		LrgAirGunComponent *gun = part_of (world, "Gun", LRG_TYPE_AIR_GUN_COMPONENT);
+
+		lrg_air_gun_component_reload (gun);
+		(void) lrg_air_gun_component_fire (gun, 1, 0.0);
+		g_object_set (part_of (world, "Truck", LRG_TYPE_VEHICLE_COMPONENT), "throttle", i % 2 == 0 ? 0.3f : 0.0f, "steering", 1.0f, NULL);
+		run (world, 3600);
+		look_round (world);
+		g_test_message ("minute %u: %.1f s, crate %.2f kg", i + 1, g_timer_elapsed (timer, NULL), lrg_weight_component_get_mass (crate));
+	}
+	/* a crate of water stands there and weighs what it did, but for what the wood drinks */
+	g_assert_cmpfloat (fabs (lrg_weight_component_get_mass (crate) - mass), <, 0.05 * mass);
+}
+
+/* what ten years make of the room, over @saves saves */
+static void
+ten_years (guint    saves,
+           gdouble *out)
+{
+	LrgWorld3D *world = open_whole (ALL ", heat: off, change: off", "air3d");
+	const guint years = 10;
+	guint       i;
+
+	for (i = 0; i < years; i++)
+	{
+		g_object_set (part_of (world, "Weather", LRG_TYPE_CONDITION_WORLD_COMPONENT), "speed", (gdouble) LRG_YEAR, NULL);
+		g_object_set (part_of (world, "Shelf", LRG_TYPE_AGEING_COMPONENT), "years-per-second", 1.0, NULL);
+		g_object_set (part_of (world, "Gate", LRG_TYPE_AGEING_COMPONENT), "years-per-second", 1.0, NULL);
+		run (world, 60);
+		look_round (world);
+		if (saves > 0 && i % MAX (years / (saves + 1), 1u) == years / (saves + 1) - 1u && i + 1 < years)
+		{
+			g_autoptr(GBytes) conditions = NULL;
+			g_autofree gchar *text = save (world, &conditions);
+			LrgWorld3D       *next = open_whole (ALL ", heat: off, change: off", "air3d");
+
+			/* it has to be there before it can be told */
+			run (next, 1);
+			load (next, text, conditions);
+			g_object_unref (world);
+			world = next;
+		}
+	}
+	out[0] = lrg_ageing_get_thickness (lrg_ageing_component_get_ageing (part_of (world, "Shelf", LRG_TYPE_AGEING_COMPONENT)));
+	out[1] = lrg_ageing_get_thickness (lrg_ageing_component_get_ageing (part_of (world, "Gate", LRG_TYPE_AGEING_COMPONENT)));
+	out[2] = lrg_weight_component_get_mass (part_of (world, "Gate", LRG_TYPE_WEIGHT_COMPONENT));
+	out[3] = lrg_weight_component_get_mass (part_of (world, "Crate", LRG_TYPE_WEIGHT_COMPONENT));
+	g_object_unref (world);
+}
+
+static void
+test_ten_years (void)
+{
+	gdouble straight[4], saved[4];
+	guint   i;
+
+	ten_years (0, straight);
+	ten_years (3, saved);
+	for (i = 0; i < 4; i++)
+	{
+		g_test_message ("%g, over saves %g", straight[i], saved[i]);
+		g_assert_true (isfinite (straight[i]) && straight[i] > 0.0);
+		g_assert_cmpfloat (fabs (saved[i] - straight[i]), <=, 0.01 * straight[i]);
+	}
+	/* the shelf is of oak and not of the steel an ageing3d is of when nobody says a word */
+	g_assert_cmpfloat (straight[0], <, 0.03);
+	g_assert_cmpfloat (straight[0], >, 0.02);
+}
+
+/* ==========================================================================
+ * Two levels
+ * ========================================================================== */
+
+static void
+test_one_after_another (void)
+{
+	g_autoptr(LrgWorld3D) fresh = open_whole (NULL, "air3d");
+	g_autofree gchar     *first = sum_of (fresh, 45);
+	g_autoptr(LrgWorld3D) world = NULL;
+	guint                 i;
+
+	/* a world of its own, after one in which all was on */
+	{
+		g_autoptr(LrgWorld3D) before = open_whole (ALL, "air3d");
+
+		run (before, 60);
+	}
+	{
+		g_autoptr(LrgWorld3D) after = open_whole (NULL, "air3d");
+		g_autofree gchar     *sum = sum_of (after, 45);
+
+		g_assert_cmpstr (sum, ==, first);
+	}
+	/* the same world, emptied: what the first said and went through is over */
+	world = open_whole (ALL, "air3d");
+	for (i = 0; i < 60; i++)
+	{
+		LrgConditionComponent *wet = part_of (world, "Crate", LRG_TYPE_CONDITION_COMPONENT);
+
+		if (i == 30)
+			g_assert_cmpfloat (lrg_condition_component_happen (wet, LRG_CONDITION_WATER, NULL, 0.0, 2.0), >, 0.0);
+		lrg_world3d_step (world, STEP);
+	}
+	lrg_world3d_clear (world);
+	fill (world, NULL, "air3d");
+	g_assert_false (lrg_substance_part_is_on (G_OBJECT (world), "weight"));
+	run (world, 10);
+	g_assert_null (lrg_condition_world_component_get_store (part_of (world, "Weather", LRG_TYPE_CONDITION_WORLD_COMPONENT)));
+	look_round (world);
+	lrg_world3d_clear (world);
+	fill (world, "soaking: on, weight: on", "air3d");
+	run (world, 10);
+	{
+		LrgConditionStore  *store = lrg_condition_world_component_get_store (part_of (world, "Weather", LRG_TYPE_CONDITION_WORLD_COMPONENT));
+		const LrgCondition *crate = lrg_condition_component_get_condition (part_of (world, "Crate", LRG_TYPE_CONDITION_COMPONENT));
+
+		g_assert_nonnull (store);
+		g_assert_cmpfloat (crate != NULL ? lrg_condition_get (crate, (guint) lrg_condition_kinds_find_channel (lrg_condition_store_get_kinds (store), LRG_CONDITION_WATER)) : 0.0, <, 1e-3);
+	}
+}
+
+/* What a project says beside "materials:" holds for its own levels, wherever the engine
+ * takes its files from, and for no level of another project. */
+static void
+test_projects (void)
+{
+	g_autofree gchar     *root = g_dir_make_tmp ("whole-XXXXXX", NULL);
+	g_autofree gchar     *file = g_build_filename (root, "project.ryaml", NULL);
+	g_autofree gchar     *text = level_text ("soaking: on, breaking: on", "air3d");
+	g_autoptr(LrgLevel)   level = NULL;
+	g_autoptr(LrgWorld3D) world = lrg_world3d_new ();
+	g_autoptr(LrgWorld3D) other = NULL;
+	g_autoptr(GError)     error = NULL;
+	LrgConditionStore    *store;
+	gdouble               value;
+
+	/* what code has set stays while projects have no block of it */
+	g_object_set (lrg_weight_settings_get_project (), "push-scale", 3.0, NULL);
+	g_assert_true (g_file_set_contents (file, "project:\n  name: p\nmaterials:\n  weight: on\n", -1, &error));
+	level = read_level (text);
+	g_assert_true (lrg_level_instantiate_3d_with_base_dir (level, world, NULL, root, &error));
+	g_assert_true (lrg_substance_part_is_on (G_OBJECT (world), "weight"));
+	g_object_get (lrg_weight_settings_get_project (), "push-scale", &value, NULL);
+	g_assert_cmpfloat (value, ==, 3.0);
+
+	g_assert_true (g_file_set_contents (file, "project:\n  name: p\nmaterials:\n  weight: on\nweight:\n  weight-scale: 2\ncondition:\n  drip-time: 7\nfailure:\n  constants:\n    crack-most: 5\n", -1, &error));
+	lrg_world3d_clear (world);
+	g_assert_true (lrg_level_instantiate_3d_with_base_dir (level, world, NULL, root, &error));
+	lrg_world3d_ensure_physics (world);
+	run (world, 3);
+	g_object_get (lrg_weight_settings_get_project (), "weight-scale", &value, NULL);
+	g_assert_cmpfloat (value, ==, 2.0);
+	store = lrg_condition_world_component_get_store (part_of (world, "Weather", LRG_TYPE_CONDITION_WORLD_COMPONENT));
+	g_assert_nonnull (store);
+	g_object_get (lrg_condition_store_get_settings (store), "drip-time", &value, NULL);
+	g_assert_cmpfloat (value, ==, 7.0);
+	g_assert_nonnull (lrg_failure_settings_get_project (world));
+	g_assert_cmpfloat (lrg_failure_settings_get_constant (lrg_failure_settings_get_project (world), "crack-most"), ==, 5.0);
+
+	/* a level that belongs to nobody */
+	other = open_whole ("weight: on", "air3d");
+	g_assert_null (lrg_failure_settings_get_project (other));
+	g_object_get (lrg_weight_settings_get_project (), "weight-scale", &value, NULL);
+	g_assert_cmpfloat (value, ==, 1.0);
+	(void) g_unlink (file);
+	(void) g_rmdir (root);
+}
+
+/* A level that goes while the air is worked out on other threads and a save is written. */
+static void
+on_saved (GObject      *source,
+          GAsyncResult *result,
+          gpointer      user_data)
+{
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GBytes) bytes = lrg_condition_store_save_finish (LRG_CONDITION_STORE (source), result, &error);
+
+	g_assert_no_error (error);
+	g_assert_cmpuint (g_bytes_get_size (bytes), >, 0);
+	(*(guint *) user_data)++;
+}
+
+static void
+test_closed_at_work (void)
+{
+	guint saved = 0;
+	guint asked = 0;
+	guint i;
+
+	for (i = 0; i < 6; i++)
+	{
+		LrgWorld3D        *world = open_whole (ALL, NULL);
+		LrgConditionStore *store;
+
+		g_object_set (lrg_air_component_find (world), "background", TRUE, NULL);
+		run (world, 5 + 7 * i);
+		(void) lrg_air_gun_component_fire (part_of (world, "Gun", LRG_TYPE_AIR_GUN_COMPONENT), 3, 0.0);
+		run (world, 2);
+		store = lrg_condition_world_component_get_store (part_of (world, "Weather", LRG_TYPE_CONDITION_WORLD_COMPONENT));
+		g_assert_nonnull (store);
+		lrg_condition_store_save_async (store, NULL, on_saved, &saved);
+		asked++;
+		if (i % 2 == 0)
+			lrg_world3d_clear (world);
+		g_object_unref (world);
+	}
+	while (saved < asked)
+		(void) g_main_context_iteration (NULL, TRUE);
+}
+
+int
+main (int    argc,
+      char **argv)
+{
+	g_test_init (&argc, &argv, NULL);
+	g_assert_true (lrg_engine_startup (lrg_engine_get_default (), NULL));
+	g_test_add_func ("/materials-whole/pairs", test_pairs);
+	g_test_add_func ("/materials-whole/ten-minutes", test_ten_minutes);
+	g_test_add_func ("/materials-whole/ten-years", test_ten_years);
+	g_test_add_func ("/materials-whole/one-after-another", test_one_after_another);
+	g_test_add_func ("/materials-whole/projects", test_projects);
+	g_test_add_func ("/materials-whole/closed-at-work", test_closed_at_work);
+	return g_test_run ();
+}

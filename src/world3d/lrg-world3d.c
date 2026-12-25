@@ -28,6 +28,7 @@
 #include "../lrg-log.h"
 #include "../destruction/lrg-destruction-world.h"
 #include "../substance/lrg-made-of-private.h"
+#include "../substance/lrg-substance-private.h"
 
 /* ==========================================================================
  * Internal cross-file hooks (see lrg-entity3d.c)
@@ -1493,6 +1494,7 @@ lrg_world3d_clear (LrgWorld3D *self)
 		lrg_entity3d_remove_child (self->root,
 		                           lrg_entity3d_get_child (self->root,
 		                                                   lrg_entity3d_get_n_children (self->root) - 1));
+	_lrg_substance_level_clear (self);
 }
 
 guint

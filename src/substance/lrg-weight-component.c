@@ -13,6 +13,7 @@
 #include <math.h>
 #include <string.h>
 
+#include "lrg-make-level-private.h"
 #include "lrg-weight-component.h"
 #include "lrg-condition-component-private.h"
 #include "lrg-substance-parts.h"
@@ -1136,14 +1137,7 @@ lrg_weight_component_new (const gchar *made_of)
 static const gchar *
 lrg_weight_component_get_save_id (LrgSaveable *saveable)
 {
-	LrgWeightComponent *self = LRG_WEIGHT_COMPONENT (saveable);
-	LrgEntity3D        *entity = entity_of (self);
-
-	if (entity == NULL)
-		return "weight";
-	g_free (self->save_id);
-	self->save_id = g_strconcat ("weight-", lrg_entity3d_ensure_guid (entity), NULL);
-	return self->save_id;
+	return _lrg_make_save_id (LRG_COMPONENT (saveable), "weight", &LRG_WEIGHT_COMPONENT (saveable)->save_id);
 }
 
 static const gchar *const saved[] = { "filling-level", "wetness", "lost", "charred", "load", "temperature", "ice" };

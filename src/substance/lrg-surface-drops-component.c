@@ -10,6 +10,7 @@
 #include <math.h>
 #include <string.h>
 
+#include "lrg-make-level-private.h"
 #include "lrg-surface-drops-component.h"
 #include "lrg-surface-drops-private.h"
 #include "lrg-surface-drops-join.h"
@@ -1365,14 +1366,7 @@ lrg_surface_drops_component_set_condition (LrgSurfaceDropsComponent *self,
 static const gchar *
 lrg_surface_drops_component_get_save_id (LrgSaveable *saveable)
 {
-	LrgSurfaceDropsComponent *self = LRG_SURFACE_DROPS_COMPONENT (saveable);
-	LrgEntity3D              *entity = lrg_component_get_entity (LRG_COMPONENT (saveable));
-
-	if (entity == NULL)
-		return "surface-drops";
-	g_free (self->save_id);
-	self->save_id = g_strconcat ("surface-drops-", lrg_entity3d_ensure_guid (entity), NULL);
-	return self->save_id;
+	return _lrg_make_save_id (LRG_COMPONENT (saveable), "surface-drops", &LRG_SURFACE_DROPS_COMPONENT (saveable)->save_id);
 }
 
 static gboolean

@@ -377,8 +377,26 @@ void _lrg_substance_parts_set_of_file (GObject           *thing,
                                        LrgSubstanceParts *parts);
 G_GNUC_INTERNAL
 LrgSubstanceParts * _lrg_substance_parts_get_of_file (GObject *thing);
-/* "materials:" of a project.ryaml, nullable */
+/* "materials:" of the project whose whole file is @text, nullable; @called is for messages */
+G_GNUC_INTERNAL
+void _lrg_substance_parts_enter_project (const gchar *text,
+                                         const gchar *called);
+/* the same from a file, nullable; for editors */
 G_GNUC_INTERNAL
 void _lrg_substance_parts_read_project (const gchar *manifest);
+
+/* ---- levels ---- */
+
+/* What a project and a level say of all parts and their constants, before any entity
+ * asks.  @manifest: the project.ryaml, NULL for that of the pack a game was handed out in,
+ * should there be one; @parts: what the file of the level says. */
+G_GNUC_INTERNAL
+void _lrg_substance_level_enter (LrgWorld3D        *world,
+                                 const gchar       *manifest,
+                                 LrgSubstanceParts *parts);
+/* @world was emptied: what files said of it and what its things have been through goes,
+ * what code said of it stays */
+G_GNUC_INTERNAL
+void _lrg_substance_level_clear (LrgWorld3D *world);
 
 G_END_DECLS

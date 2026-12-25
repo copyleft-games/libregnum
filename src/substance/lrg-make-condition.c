@@ -16,6 +16,7 @@
 #include "../world3d/lrg-entity3d.h"
 #include "lrg-condition-component-private.h"
 #include "lrg-laminate.h"
+#include "lrg-made-of-private.h"
 #include "lrg-make-level-private.h"
 #include "lrg-weight-component.h"
 
@@ -92,13 +93,11 @@ _lrg_make_read_condition (LrgEntity3D *entity,
 LrgStuff *
 _lrg_make_stuff_of (LrgEntity3D *entity)
 {
-	LrgComponent          *weight = entity != NULL ? lrg_entity3d_get_component (entity, LRG_TYPE_WEIGHT_COMPONENT) : NULL;
-	g_autofree gchar      *made_of = NULL;
+	gboolean               from_front;
+	g_autofree gchar      *made_of = entity != NULL ? _lrg_made_of_find_words (entity, &from_front) : NULL;
 	gchar                 *end;
 
-	if (weight != NULL)
-		g_object_get (weight, "made-of", &made_of, NULL);
-	else
+	if (made_of == NULL)
 	{
 		LrgComponent *condition = entity != NULL ? lrg_entity3d_get_component (entity, LRG_TYPE_CONDITION_COMPONENT) : NULL;
 

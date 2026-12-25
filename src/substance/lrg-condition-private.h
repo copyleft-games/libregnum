@@ -80,6 +80,10 @@ gboolean                   _lrg_condition_settings_layer   (LrgConditionSettings
 #define LRG_CONDITION_PART_BREAKING (1u << 3)
 #define LRG_CONDITION_PART_ALL      (15u)
 
+/* the block "condition:" of a whole project.ryaml */
+G_GNUC_INTERNAL
+LrgConditionSettings      *_lrg_condition_settings_new_from_project (const gchar  *text,
+                                                                     GError      **error);
 /* @self (or the usual ones) as the parts have it for @thing: only the kinds that are on,
  * with their factors; NULL when none is. */
 LrgConditionSettings      *_lrg_condition_settings_for     (LrgConditionSettings *self,

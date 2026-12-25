@@ -22,6 +22,7 @@
 #include <string.h>
 
 #include "lrg-ageing-component-private.h"
+#include "lrg-make-level-private.h"
 #include "lrg-shelf-component.h"
 #include "lrg-substance-parts.h"
 #include "lrg-weight-component-private.h"
@@ -1155,14 +1156,7 @@ lrg_shelf_component_new (void)
 static const gchar *
 lrg_shelf_component_get_save_id (LrgSaveable *saveable)
 {
-	LrgShelfComponent *self = LRG_SHELF_COMPONENT (saveable);
-	LrgEntity3D       *entity = lrg_component_get_entity (LRG_COMPONENT (self));
-
-	if (entity == NULL)
-		return "shelf";
-	g_free (self->save_id);
-	self->save_id = g_strconcat ("shelf-", lrg_entity3d_ensure_guid (entity), NULL);
-	return self->save_id;
+	return _lrg_make_save_id (LRG_COMPONENT (saveable), "shelf", &LRG_SHELF_COMPONENT (saveable)->save_id);
 }
 
 static gboolean

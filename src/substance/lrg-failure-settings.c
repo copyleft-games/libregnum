@@ -900,21 +900,29 @@ lrg_failure_settings_get_level (LrgWorld3D *world)
 	return g_object_get_data (G_OBJECT (world), "lrg-failure-level");
 }
 
+/* what a project file said, only to compare: code that sets others keeps them */
+#define READ_KEY "lrg-failure-project-read"
+
 void
-_lrg_failure_settings_load_project (LrgWorld3D  *world,
-                                    const gchar *manifest)
+_lrg_failure_settings_enter_project (LrgWorld3D  *world,
+                                     const gchar *text,
+                                     const gchar *called)
 {
-	g_autofree gchar             *data = NULL;
 	g_autoptr(LrgFailureSettings) settings = NULL;
 	g_autoptr(GError)             error = NULL;
 
-	/* most projects say nothing of it */
-	if (manifest == NULL || lrg_failure_settings_get_project (world) != NULL || !g_file_get_contents (manifest, &data, NULL, NULL)
-	    || strstr (data, "failure:") == NULL)
+	if (lrg_failure_settings_get_project (world) != g_object_get_data (G_OBJECT (world), READ_KEY))
 		return;
-	settings = lrg_failure_settings_new ();
-	if (lrg_failure_settings_load_from_data (settings, data, -1, &error))
-		lrg_failure_settings_set_project (world, settings);
-	else
-		g_warning ("%s: failure block ignored: %s", manifest, error->message);
+	/* most projects say nothing of it */
+	if (text != NULL && strstr (text, "failure:") != NULL)
+	{
+		settings = lrg_failure_settings_new ();
+		if (!lrg_failure_settings_load_from_data (settings, text, -1, &error))
+		{
+			g_warning ("%s: failure block ignored: %s", called, error->message);
+			g_clear_object (&settings);
+		}
+	}
+	lrg_failure_settings_set_project (world, settings);
+	g_object_set_data (G_OBJECT (world), READ_KEY, settings);
 }

@@ -10,10 +10,12 @@
 #include <math.h>
 #include <string.h>
 
+#include "lrg-make-level-private.h"
 #include "lrg-ageing-component-private.h"
 #include "lrg-ageing-join.h"
 #include "lrg-ageing-private.h"
 #include "lrg-heating-join.h"
+#include "lrg-made-of.h"
 #include "lrg-substance-library.h"
 #include "../air/lrg-air-component-private.h"
 #include "../air/lrg-air-flow-component-private.h"
@@ -79,6 +81,34 @@ forget (LrgAgeingComponent *self)
 	g_clear_object (&self->ageing);
 	g_clear_object (&self->heating);
 	g_clear_object (&self->settings);
+	g_clear_object (&self->stuff);
+}
+
+/* Its material and, in m, how thick it was when it was new: as somebody said, else as the
+ * layer that bears of what its entity is made of, else 5 mm of mild steel. */
+static void
+find_stuff (LrgAgeingComponent *self,
+            gdouble            *out_thickness)
+{
+	LrgEntity3D         *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	g_autoptr(LrgMadeOf) made = !self->material_given && entity != NULL ? lrg_made_of_find (entity) : NULL;
+	guint                i;
+
+	*out_thickness = self->thickness;
+	if (made == NULL)
+	{
+		g_set_object (&self->stuff, substance_of (self->material));
+		return;
+	}
+	/* what a weight3d has lost was taken by this one */
+	lrg_made_of_set_state (made, NAN, NAN, 0.0);
+	g_set_object (&self->stuff, lrg_made_of_get_main (made));
+	for (i = 0; i < lrg_made_of_get_n_layers (made) && !self->thickness_given; i++)
+		if (lrg_made_of_get_layer (made, i, NULL, NULL) == self->stuff)
+		{
+			(void) lrg_made_of_get_layer (made, i, out_thickness, NULL);
+			break;
+		}
 }
 
 /* the thing takes the colour that years or a fire gave it */
@@ -117,7 +147,7 @@ make (LrgAgeingComponent *self)
 {
 	LrgAgeingSettings *settings;
 	const gdouble     *on;
-	LrgSubstance      *stuff;
+	gdouble            thick;
 	gboolean           ages;
 
 	if (self->settings == NULL)
@@ -140,15 +170,15 @@ make (LrgAgeingComponent *self)
 		g_clear_object (&self->ageing);
 	if ((!ages || self->ageing != NULL) && (!(on[SET_HEAT] > 0.0) || self->heating != NULL))
 		return;
-	stuff = substance_of (self->material);
-	if (stuff == NULL)
+	find_stuff (self, &thick);
+	if (self->stuff == NULL)
 		return;
 	if (ages && self->ageing == NULL)
 	{
 		g_autoptr(LrgClimate) climate = lrg_climate_new (self->climate);
 		LrgSubstance         *coat = substance_of (self->coat);
 
-		self->ageing = lrg_ageing_new_of (stuff, self->thickness, self->faces);
+		self->ageing = lrg_ageing_new_of (self->stuff, thick, self->faces);
 		lrg_ageing_set_settings (self->ageing, settings);
 		if (climate != NULL)
 			lrg_ageing_set_climate (self->ageing, climate);
@@ -164,7 +194,7 @@ make (LrgAgeingComponent *self)
 	}
 	if (on[SET_HEAT] > 0.0 && self->heating == NULL)
 	{
-		self->heating = lrg_heating_new_of (stuff, LRG_HEAT_PLATE, self->ageing != NULL ? lrg_ageing_get_thickness (self->ageing) : self->thickness, 0.0, 293.15);
+		self->heating = lrg_heating_new_of (self->stuff, LRG_HEAT_PLATE, self->ageing != NULL ? lrg_ageing_get_thickness (self->ageing) : thick, 0.0, 293.15);
 		lrg_heating_set_settings (self->heating, settings);
 		self->cold_moment = NAN;
 	}
@@ -309,8 +339,12 @@ lrg_ageing_component_set_property (GObject      *object,
 	case PROP_TINTS:            self->tints = g_value_get_boolean (value); return;
 	case PROP_AREA:             self->area = g_value_get_double (value); return;
 	case PROP_FALL:             self->fall = g_value_get_double (value); return;
-	case PROP_MATERIAL:         g_free (self->material); self->material = g_value_dup_string (value); break;
-	case PROP_THICKNESS:        self->thickness = g_value_get_double (value); break;
+	case PROP_MATERIAL:         
+		g_free (self->material);
+		self->material = g_value_dup_string (value);
+		self->material_given = self->material != NULL && *self->material != '\0';
+		break;
+	case PROP_THICKNESS:        self->thickness = g_value_get_double (value); self->thickness_given = TRUE; break;
 	case PROP_FACES:            self->faces = g_value_get_uint (value); break;
 	case PROP_CLIMATE:          g_free (self->climate); self->climate = g_value_dup_string (value); break;
 	case PROP_YEARS:            self->years = g_value_get_double (value); self->time = NAN; break;
@@ -340,7 +374,9 @@ lrg_ageing_component_class_init (LrgAgeingComponentClass *klass)
 	/**
 	 * LrgAgeingComponent:material:
 	 *
-	 * What it is made of, a name of the library of #LrgSubstance.
+	 * What it is made of, a name of the library of #LrgSubstance.  When nobody sets it, it
+	 * is what #LrgWeightComponent:made-of says, the layer of it that bears; mild steel
+	 * without that.
 	 *
 	 * Since: 0.36
 	 */
@@ -348,7 +384,7 @@ lrg_ageing_component_class_init (LrgAgeingComponentClass *klass)
 	/**
 	 * LrgAgeingComponent:thickness:
 	 *
-	 * Metres, when it was new.
+	 * Metres, when it was new.  When nobody sets it, that of the layer it goes by.
 	 *
 	 * Since: 0.36
 	 */
@@ -451,14 +487,7 @@ lrg_ageing_component_init (LrgAgeingComponent *self)
 static const gchar *
 lrg_ageing_component_get_save_id (LrgSaveable *saveable)
 {
-	LrgAgeingComponent *self = LRG_AGEING_COMPONENT (saveable);
-	LrgEntity3D        *entity = lrg_component_get_entity (LRG_COMPONENT (self));
-
-	if (entity == NULL)
-		return "ageing";
-	g_free (self->save_id);
-	self->save_id = g_strconcat ("ageing-", lrg_entity3d_ensure_guid (entity), NULL);
-	return self->save_id;
+	return _lrg_make_save_id (LRG_COMPONENT (saveable), "ageing", &LRG_AGEING_COMPONENT (saveable)->save_id);
 }
 
 static gboolean

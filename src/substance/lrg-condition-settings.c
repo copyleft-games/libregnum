@@ -548,27 +548,37 @@ lrg_condition_settings_apply_data (LrgConditionSettings  *self,
 }
 
 LrgConditionSettings *
-lrg_condition_settings_new_for_project (const gchar  *directory,
-                                        GError      **error)
+_lrg_condition_settings_new_from_project (const gchar  *text,
+                                          GError      **error)
 {
 	g_autoptr(LrgConditionSettings) self = lrg_condition_settings_new ();
-	g_autoptr(YamlParser)           parser = NULL;
-	g_autofree gchar               *path = NULL;
+	g_autoptr(YamlParser)           parser = yaml_parser_new ();
 	YamlNode                       *root;
 
-	g_return_val_if_fail (directory != NULL, NULL);
-
-	path = g_build_filename (directory, "project.ryaml", NULL);
-	if (!g_file_test (path, G_FILE_TEST_EXISTS))
-		return g_steal_pointer (&self);
-	parser = yaml_parser_new ();
-	if (!yaml_parser_load_from_file (parser, path, error))
+	if (!yaml_parser_load_from_data (parser, text, -1, error))
 		return NULL;
 	root = yaml_parser_get_root (parser);
 	if (root != NULL && yaml_node_get_node_type (root) == YAML_NODE_MAPPING
 	    && !apply_node (self, yaml_mapping_get_member (yaml_node_get_mapping (root), "condition"), error))
 		return NULL;
 	return g_steal_pointer (&self);
+}
+
+LrgConditionSettings *
+lrg_condition_settings_new_for_project (const gchar  *directory,
+                                        GError      **error)
+{
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *text = NULL;
+
+	g_return_val_if_fail (directory != NULL, NULL);
+
+	path = g_build_filename (directory, "project.ryaml", NULL);
+	if (!g_file_test (path, G_FILE_TEST_EXISTS))
+		return lrg_condition_settings_new ();
+	if (!g_file_get_contents (path, &text, NULL, error))
+		return NULL;
+	return _lrg_condition_settings_new_from_project (text, error);
 }
 
 gchar *
