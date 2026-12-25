@@ -62,13 +62,6 @@ typedef struct
 	Awake               *awake;
 } Thing;
 
-/* What left a thing since somebody asked, kg. */
-typedef struct
-{
-	gdouble dried;
-	gdouble dripped;
-} Left;
-
 /* What things are made of and what is remembered of them; many share one. */
 typedef struct
 {
@@ -103,7 +96,7 @@ struct _LrgConditionStore
 	GArray            *things;       /* Thing, in no order */
 	GHashTable        *index;        /* id: number in @things + 1 */
 	GArray            *awake;        /* guint32 ids */
-	GHashTable        *left;         /* id: Left, what came off things that somebody asks for */
+	GHashTable        *dripped;      /* id: gdouble, kg that fell off since somebody asked */
 	GHashTable        *memos;        /* id: Memo */
 	GPtrArray         *places;       /* LrgConditionHistory */
 	GArray            *natures;      /* Nature, each once */
@@ -173,7 +166,7 @@ lrg_condition_store_finalize (GObject *object)
 	g_ptr_array_unref (self->places);
 	g_array_unref (self->natures);
 	g_hash_table_unref (self->poses);
-	g_clear_pointer (&self->left, g_hash_table_unref);
+	g_clear_pointer (&self->dripped, g_hash_table_unref);
 	g_clear_object (&self->settings);
 	g_array_unref (self->eyes);
 	g_queue_clear_full (&self->news, news_free);
@@ -419,41 +412,37 @@ thing_advance (LrgConditionStore *self,
                LrgCondition      *condition)
 {
 	LrgConditionFlows flows = { 0.0, 0.0, 0.0, 0.0 };
-	Left             *left;
+	gdouble          *dripped;
 
 	if (settings_of (self, thing) == NULL)
 		return;
 	/* only the one that is kept: what somebody looked at has not happened */
-	left = self->left != NULL && thing->awake != NULL && thing->awake->condition == condition ? g_hash_table_lookup (self->left, key_of (thing->id)) : NULL;
+	dripped = self->dripped != NULL && thing->awake != NULL && thing->awake->condition == condition ? g_hash_table_lookup (self->dripped, key_of (thing->id)) : NULL;
 	lrg_condition_advance (condition, &g_array_index (self->natures, Nature, thing->traits).traits,
-	                       history_of (self, thing), thing->shelter, self->now, left != NULL ? &flows : NULL);
-	if (left != NULL)
-	{
-		left->dried += flows.dried;
-		left->dripped += flows.dripped;
-	}
+	                       history_of (self, thing), thing->shelter, self->now, dripped != NULL ? &flows : NULL);
+	if (dripped != NULL)
+		*dripped += flows.dripped;
 	self->spots += _lrg_condition_take_work (condition);
 }
 
-void
-_lrg_condition_store_take_left (LrgConditionStore *self,
-                                guint32            id,
-                                gdouble           *out_dried,
-                                gdouble           *out_dripped)
+gdouble
+_lrg_condition_store_take_dripped (LrgConditionStore *self,
+                                   guint32            id)
 {
-	Left *left;
+	gdouble *dripped;
+	gdouble  kg;
 
-	if (self->left == NULL)
-		self->left = g_hash_table_new_full (NULL, NULL, NULL, g_free);
-	left = g_hash_table_lookup (self->left, key_of (id));
-	if (left == NULL)
+	if (self->dripped == NULL)
+		self->dripped = g_hash_table_new_full (NULL, NULL, NULL, g_free);
+	dripped = g_hash_table_lookup (self->dripped, key_of (id));
+	if (dripped == NULL)
 	{
-		left = g_new0 (Left, 1);
-		g_hash_table_insert (self->left, key_of (id), left);
+		dripped = g_new0 (gdouble, 1);
+		g_hash_table_insert (self->dripped, key_of (id), dripped);
 	}
-	*out_dried = left->dried;
-	*out_dripped = left->dripped;
-	left->dried = left->dripped = 0.0;
+	kg = *dripped;
+	*dripped = 0.0;
+	return kg;
 }
 
 /* What belongs to a condition besides what was remembered. */

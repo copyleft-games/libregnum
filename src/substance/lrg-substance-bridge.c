@@ -187,7 +187,10 @@ _lrg_substance_make_fire_profile_in (LrgSubstance      *self,
 		out->fuel_density = density * heat * (1.0 - ask (self, "char-share", 0.0)) / 100.0;
 		/* by how fast the fire eats into it, softwood's 0.65 mm a minute as 0.05 */
 		out->burn_rate = CLAMP (0.05 * ask (self, "burning-rate", 0.0065) / density / 1.1e-5, 0.001, 10.0);
-		out->heat_release = 0.3;
+		/* What burns takes the same heat from each kilogram of the oxygen it gets (Thornton
+		 * 1917), so flames are about as hot over pine as over the heavy wood of the preset,
+		 * whose 0.3 of 200 MJ/m3 at 0.05 a second it is.  What is light keeps more of its. */
+		out->heat_release = CLAMP (0.3 * (200e6 * 0.05) / (out->fuel_density * out->burn_rate), 0.05, 1.0);
 		/* from cell to cell the flames carry it, not the solid */
 		flames = 1.2 * out->flammability;
 		if (water > 0.0)

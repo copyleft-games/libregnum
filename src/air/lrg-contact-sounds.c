@@ -89,6 +89,20 @@ now (LrgContactSounds *self)
 	return self->world != NULL ? lrg_world3d_get_fixed_time (self->world) : self->time;
 }
 
+gboolean
+_lrg_air_surface_is_said (LrgEntity3D *entity)
+{
+	for (; entity != NULL; entity = lrg_entity3d_get_parent (entity))
+	{
+		LrgComponent             *surface = lrg_entity3d_get_component (entity, LRG_TYPE_AIR_SURFACE_COMPONENT);
+		g_autoptr(LrgAirMaterial) said = surface != NULL ? lrg_air_surface_component_ref_material (LRG_AIR_SURFACE_COMPONENT (surface)) : NULL;
+
+		if (said != NULL)
+			return TRUE;
+	}
+	return FALSE;
+}
+
 LrgImpactMaterial
 _lrg_air_body_material (LrgWorld3D *world,
                         guint       body)

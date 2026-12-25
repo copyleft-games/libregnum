@@ -79,6 +79,9 @@ made_of_words (const gchar *words,
 
 		if (!(coat->thickness > 0.0))
 			coat->thickness = SOME_WALL;
+		/* a mile of stone is as good as ten */
+		coat->thickness = MIN (coat->thickness, 1e4);
+		coat->gap = CLAMP (coat->gap, 0.0, 1e4);
 	}
 	self = g_new0 (LrgMadeOf, 1);
 	g_atomic_ref_count_init (&self->refs);
@@ -594,6 +597,7 @@ lrg_made_of_get_sound_loss (LrgMadeOf *self,
 	g_return_val_if_fail (self != NULL, 0.0);
 	if (!(frequency > 0.0) || !isfinite (frequency))
 		return 0.0;
+	frequency = CLAMP (frequency, 0.1, 1e6);
 	n = find_leaves (self, leaves, G_N_ELEMENTS (leaves));
 	if (n == 0)
 		return 0.0;
@@ -793,34 +797,70 @@ _lrg_made_of_find_threshold (LrgDestructionMaterial *material,
 	             MAX (lrg_destruction_material_health_for_volume (material, volume), 0.0));
 }
 
+/* Whether what does not burn lies before what does, on both sides, and keeps the heat from
+ * it for a minute: x^2 / (4 a), longer than a fire here stands at one place.  Behind 12.5 mm
+ * of gypsum board wood begins to char after 21 minutes (EN 1995-1-2, 3.4.3.3). */
+static gboolean
+is_covered (LrgMadeOf *self)
+{
+	guint side;
+	guint i;
+
+	for (side = 0; side < 2; side++)
+	{
+		gdouble waits = 0.0;
+
+		for (i = 0; i < self->coats->len; i++)
+		{
+			const guint   at = side == 0 ? i : self->coats->len - 1u - i;
+			LrgSubstance *of = coat_of (self, at)->substance;
+			const gdouble thick = left_of (self, at);
+
+			if (isfinite (ask (self, of, "ignition-point", NAN)) && thick > 0.0)
+				break;
+			waits += thick * thick / (4.0 * MAX (ask (self, of, "heat-diffusivity", 1e-6), 1e-9));
+		}
+		/* nothing burns, or it is met too soon */
+		if (i == self->coats->len || waits < 60.0)
+			return FALSE;
+	}
+	return TRUE;
+}
+
 LrgFireProfile *
 lrg_made_of_make_fire_profile (LrgMadeOf *self)
 {
 	BridgeState     state;
-	LrgFireProfile *out = NULL;
-	gdouble         fuel = 0.0;
+	LrgFireProfile *out;
+	gdouble         fuel;
 	guint           i;
 
 	g_return_val_if_fail (self != NULL, NULL);
 	state.temperature = self->temperature;
 	state.wetness = self->wetness;
-	for (i = 0; i < self->coats->len; i++)
+	out = _lrg_substance_make_fire_profile_in (coat_of (self, 0)->substance, &state);
+	fuel = out->fuel_density * left_of (self, 0);
+	if (is_covered (self))
+		return out;
+	for (i = 1; i < self->coats->len; i++)
 	{
 		g_autoptr(LrgFireProfile) one = _lrg_substance_make_fire_profile_in (coat_of (self, i)->substance, &state);
+		const gdouble             holds = one->fuel_density * left_of (self, i);
 
-		one->fuel_density *= share_of (self, left_of (self, i));
-		if (out != NULL && one->fuel_density <= fuel)
-		{
-			/* the same again on the other side */
-			if (one->fuel_density > 0.0 && lrg_fire_profile_burns (out) && one->ignition_temperature == out->ignition_temperature)
-				out->fuel_density += one->fuel_density;
+		if (holds <= fuel)
 			continue;
-		}
-		g_clear_pointer (&out, lrg_fire_profile_free);
-		fuel = one->fuel_density;
+		lrg_fire_profile_free (out);
+		fuel = holds;
 		out = g_steal_pointer (&one);
 	}
 	return out;
+}
+
+gdouble
+_lrg_made_of_get_solid_share (LrgMadeOf *self)
+{
+	g_return_val_if_fail (self != NULL, 1.0);
+	return share_of (self, lrg_made_of_get_thickness (self));
 }
 
 gboolean

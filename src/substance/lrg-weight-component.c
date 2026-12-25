@@ -452,7 +452,7 @@ tell_sound (LrgWeightComponent *self)
 
 	/* only a world that makes sounds of blows has them */
 	sounds = self->world != NULL ? g_object_get_data (G_OBJECT (self->world), "lrg-contact-sounds") : NULL;
-	if (sounds == NULL)
+	if (sounds == NULL || _lrg_air_surface_is_said (entity_of (self)))
 		return;
 	made = lrg_made_of_find (entity_of (self));
 	if (made == NULL)

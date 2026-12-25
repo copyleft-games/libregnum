@@ -326,12 +326,9 @@ void    _lrg_condition_soak_steps      (const LrgConditionLevel   *level,
 /* what @self was made with */
 LrgConditionKinds         *_lrg_condition_get_kinds        (const LrgCondition   *self);
 
-/* kg of liquid that went into the air and that fell off a thing since this was asked last;
- * from the first question on they are counted.  A thing nobody is near tells it when
- * somebody comes. */
-G_GNUC_INTERNAL void _lrg_condition_store_take_left (LrgConditionStore *self,
-                                                     guint32            id,
-                                                     gdouble           *out_dried,
-                                                     gdouble           *out_dripped);
+/* kg of liquid that fell off a thing since this was asked last; from the first question on
+ * it is counted, while somebody is near. */
+G_GNUC_INTERNAL gdouble _lrg_condition_store_take_dripped (LrgConditionStore *self,
+                                                           guint32            id);
 
 G_END_DECLS

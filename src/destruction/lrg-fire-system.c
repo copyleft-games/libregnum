@@ -542,9 +542,14 @@ matter_add (Matter      *m,
  * What a material burns as: what its entity is made of when a level says
  * so and heat is on there, else its own name. */
 static const gchar *
-name_of (LrgDestructionMaterial *material)
+name_of (LrgDestructionMaterial *material,
+         gdouble                *volume)
 {
-	const gchar *made = _lrg_made_of_burns_as (G_OBJECT (material));
+	gdouble      share = 1.0;
+	const gchar *made = _lrg_made_of_burns_as (G_OBJECT (material), &share);
+
+	if (made != NULL)
+		*volume *= share;
 
 	return made != NULL ? made : lrg_destruction_material_get_name (material);
 }
@@ -661,7 +666,11 @@ matter_from_mesh (Matter              *m,
 			}
 			volume += shared;
 		}
-		matter_add (m, name_of (material), owner, volume);
+		{
+			const gchar *name = name_of (material, &volume);
+
+			matter_add (m, name, owner, volume);
+		}
 	}
 }
 
@@ -683,11 +692,13 @@ matter_from_occupancy (Matter          *m,
 {
 	LrgDestructionMaterial *material = NULL;
 	gdouble                 fraction = lrg_destructible_get_occupancy (d, lo, hi, &material);
+	const gchar            *name;
 
 	if (material == NULL)
 		return;
-	matter_add (m, name_of (material), owner,
-	            fraction * (hi[0] - lo[0]) * (hi[1] - lo[1]) * (hi[2] - lo[2]));
+	fraction *= (hi[0] - lo[0]) * (hi[1] - lo[1]) * (hi[2] - lo[2]);
+	name = name_of (material, &fraction);
+	matter_add (m, name, owner, fraction);
 }
 
 /* matter_from_things:

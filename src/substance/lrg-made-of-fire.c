@@ -69,6 +69,7 @@ typedef struct
 	GWeakRef entity;
 	gboolean block;              /* @name was said and stays */
 	gchar   *name;
+	gdouble  share;              /* of its volume that is solid */
 	gdouble  time;               /* of the level, when @name was looked up */
 	guint    generation;         /* and what was said of the parts by then */
 	gboolean asked;
@@ -101,7 +102,8 @@ _lrg_made_of_note_entity (GObject     *material,
 }
 
 const gchar *
-_lrg_made_of_burns_as (GObject *material)
+_lrg_made_of_burns_as (GObject *material,
+                       gdouble *out_share)
 {
 	Note                   *note = lrg_substance_parts_get_generation () != 0 ? g_object_get_qdata (material, note_quark ()) : NULL;
 	g_autoptr(LrgEntity3D)  entity = note != NULL ? g_weak_ref_get (&note->entity) : NULL;
@@ -110,6 +112,7 @@ _lrg_made_of_burns_as (GObject *material)
 
 	if (note == NULL)
 		return NULL;
+	*out_share = note->share;
 	if (note->block)
 		return note->name;
 	now = world != NULL ? lrg_world3d_get_fixed_time (world) : 0.0;
@@ -119,10 +122,12 @@ _lrg_made_of_burns_as (GObject *material)
 
 		g_free (note->name);
 		note->name = made != NULL ? _lrg_made_of_to_name (made) : NULL;
+		note->share = made != NULL ? _lrg_made_of_get_solid_share (made) : 1.0;
 		note->time = now;
 		note->generation = lrg_substance_parts_get_generation ();
 		note->asked = TRUE;
 	}
+	*out_share = note->share;
 	return note->name;
 }
 
@@ -170,6 +175,7 @@ _lrg_made_of_make_block (LrgVoxelWorld          *blocks,
 		g_weak_ref_init (&note->entity, NULL);
 		note->block = TRUE;
 		note->name = _lrg_made_of_to_name (burns);
+		note->share = _lrg_made_of_get_solid_share (burns);
 		g_object_set_qdata_full (G_OBJECT (out), note_quark (), note, note_free);
 	}
 	return out;
@@ -287,6 +293,7 @@ find_things (Level *level)
 		memset (&thing, 0, sizeof thing);
 		if (made == NULL || !find_box (entity, made, &thing))
 			continue;
+		thing.fills *= _lrg_made_of_get_solid_share (made);
 		thing.name = _lrg_made_of_to_name (made);
 		thing.owner = g_strdup (lrg_entity3d_get_guid (entity));
 		g_array_append_val (level->things, thing);

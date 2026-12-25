@@ -294,7 +294,8 @@ LrgDestructionMaterial * lrg_made_of_make_destruction_material (LrgMadeOf *self)
  * lrg_made_of_make_fire_profile:
  * @self: an #LrgMadeOf
  *
- * That of the layer with most to burn in it, or of the outermost when none burns.  Wet
+ * That of the layer with most to burn in it, or of the outermost when none burns or when
+ * plaster, gypsum or stone keep the heat from what is behind them.  Wet
  * things burn more slowly and pass fire on more slowly, and from 0.3 kg of water by kg on,
  * with what is always in wood, not at all (Rothermel, The spread of fire in wildland
  * fuels, 1972).

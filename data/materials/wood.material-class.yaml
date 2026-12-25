@@ -50,3 +50,4 @@ smoke-color: "#6e6a64"
 break-pattern: splinter
 chunk-size: 0.15 m
 sound-family: wood
+bound-water: 0.12

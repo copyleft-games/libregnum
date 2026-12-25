@@ -43,12 +43,16 @@ G_GNUC_INTERNAL gdouble        _lrg_made_of_find_threshold (LrgDestructionMateri
 G_GNUC_INTERNAL gchar *        _lrg_made_of_to_name       (LrgMadeOf   *self);
 G_GNUC_INTERNAL LrgMadeOf *    _lrg_made_of_new_from_name (const gchar *name);
 
+/* m3 of solid by m3 of the thing: a crate is mostly air. */
+G_GNUC_INTERNAL gdouble        _lrg_made_of_get_solid_share (LrgMadeOf *self);
+
 /* Which entity a material of a destructible is that of. */
 G_GNUC_INTERNAL void           _lrg_made_of_note_entity (GObject     *material,
                                                          LrgEntity3D *entity);
 /* The name of what it is made of while heat is on for that entity; NULL else.  Looked up
  * once a step. */
-G_GNUC_INTERNAL const gchar *  _lrg_made_of_burns_as    (GObject     *material);
+G_GNUC_INTERNAL const gchar *  _lrg_made_of_burns_as    (GObject     *material,
+                                                         gdouble     *out_share);
 
 /* The level a destruction world belongs to; NULL for one of code's own. */
 G_GNUC_INTERNAL LrgWorld3D *   _lrg_made_of_get_world  (GObject     *destruction);

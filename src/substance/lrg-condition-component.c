@@ -445,6 +445,7 @@ struct _LrgConditionComponent
 	guint              place;             /* the weather it is in: 0, or that of a room */
 	gdouble            aired;             /* when it last gave to the air and took its weather */
 	gdouble            puddle;            /* kg that dripped from it and lie below */
+	gdouble            holds;             /* kg of water in it and on it, as the air was told last */
 	gchar             *kinds;
 	gchar             *settings;
 	gdouble            shelter;
@@ -579,6 +580,25 @@ join (LrgConditionComponent *self,
  * Quere 2004, for 60 degrees) */
 #define STANDS 2.7e-3
 
+/* kg of water in a thing and on it */
+static gdouble
+water_of (LrgConditionComponent *self)
+{
+	LrgConditionKinds  *kinds = lrg_condition_store_get_kinds (self->store);
+	const LrgCondition *now = lrg_condition_store_look (self->store, self->id);
+	const gint          inside = lrg_condition_kinds_find_channel (kinds, LRG_CONDITION_WATER);
+	const gint          film = lrg_condition_kinds_find_channel (kinds, LRG_CONDITION_FILM);
+	gdouble             sum = 0.0;
+
+	if (now == NULL)
+		return 0.0;
+	if (inside >= 0)
+		sum += lrg_condition_get (now, (guint) inside);
+	if (film >= 0)
+		sum += lrg_condition_get (now, (guint) film);
+	return MAX (sum, 0.0) * lrg_condition_get_area (now);
+}
+
 /* What has dripped goes to what lies below when that remembers water, else it stands
  * there. */
 static void
@@ -624,6 +644,7 @@ meet_air (LrgConditionComponent *self,
 	LrgAirSample             sample;
 	g_autoptr(LrgVolatility) water = NULL;
 	gfloat                   at[3];
+	gdouble                  holds;
 	gdouble                  dried;
 	gdouble                  dripped;
 	gdouble                  share;
@@ -637,7 +658,12 @@ meet_air (LrgConditionComponent *self,
 	share = flow != NULL && lrg_substance_part_is_on (G_OBJECT (entity), "soaking") ? lrg_substance_part_get_setting (G_OBJECT (entity), "soaking", "wets-air") : 0.0;
 	if (!(share > 0.0) || !isfinite (share))
 		return;
-	_lrg_condition_store_take_left (self->store, self->id, &dried, &dripped);
+	/* what is not there any more fell off or went into the air; what came by other ways than
+	 * lrg_condition_component_happen() is found here first */
+	holds = water_of (self);
+	dripped = MIN (_lrg_condition_store_take_dripped (self->store, self->id), MAX (self->holds - holds, 0.0));
+	dried = MAX (self->holds - holds - dripped, 0.0);
+	self->holds = holds;
 	lrg_entity3d_get_world_position (entity, at);
 	if (!lrg_air_flow_sample (flow, at, &sample) || !(sample.temperature > 0.0f))
 		return;
@@ -799,7 +825,14 @@ lrg_condition_component_happen (LrgConditionComponent *self,
 	kinds = lrg_condition_store_get_kinds (self->store);
 	at = lrg_condition_kinds_find_channel (kinds, name);
 	if (at >= 0)
-		return lrg_condition_store_happen (self->store, self->id, (guint) at, position, radius, amount);
+	{
+		const gdouble before = g_str_equal (name, LRG_CONDITION_WATER) || g_str_equal (name, LRG_CONDITION_FILM) ? water_of (self) : NAN;
+		const gdouble found = lrg_condition_store_happen (self->store, self->id, (guint) at, position, radius, amount);
+
+		if (!isnan (before))
+			self->holds = MAX (self->holds + water_of (self) - before, 0.0);
+		return found;
+	}
 	at = lrg_condition_kinds_find_layer (kinds, name);
 	if (at < 0 || lrg_condition_store_look (self->store, self->id) == NULL)
 		return 0.0;

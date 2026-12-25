@@ -83,6 +83,7 @@ struct _LrgDestructibleMeshComponent
 	gchar               *member;          /* its member name in the structure */
 	LrgDestructibleStructure *watched;    /* owned ref: the structure state_handler is on */
 	gulong               state_handler;   /* its member-state-changed handler, 0 = none */
+	gboolean             material_given;  /* somebody said it */
 	gboolean             by_made;         /* its material is what the entity is made of */
 	guint                generation;      /* what was said of the parts when that was asked */
 	gboolean             join_failed;     /* latched until a property changes */
@@ -420,7 +421,7 @@ lrg_destructible_mesh_component_join (LrgDestructibleMeshComponent  *self,
 		return FALSE;
 	}
 	/* a material given by hand counts, then what the entity is made of */
-	if (self->material == NULL)
+	if (!self->material_given)
 		material = _lrg_made_of_breaks_as (entity);
 	self->by_made = material != NULL;
 	self->generation = lrg_substance_parts_get_generation ();
@@ -577,7 +578,7 @@ lrg_destructible_mesh_component_fixed_update (LrgComponent *component,
 		}
 		return;
 	}
-	if (self->material == NULL && self->generation != lrg_substance_parts_get_generation ())
+	if (!self->material_given && self->generation != lrg_substance_parts_get_generation ())
 	{
 		LrgEntity3D         *entity = lrg_component_get_entity (component);
 		g_autoptr(LrgMadeOf) made = lrg_made_of_find_for (entity, "breaking");
@@ -864,6 +865,7 @@ lrg_destructible_mesh_component_set_property (GObject      *object,
 	case PROP_MATERIAL:
 		g_free (self->material);
 		self->material = g_value_dup_string (value);
+		self->material_given = self->material != NULL && *self->material != '\0';
 		break;
 	case PROP_PATTERN:
 		self->pattern = (LrgFracturePattern) g_value_get_enum (value);

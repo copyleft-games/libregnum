@@ -17,6 +17,9 @@ G_BEGIN_DECLS
 G_GNUC_INTERNAL LrgImpactMaterial _lrg_air_body_material (LrgWorld3D *world,
                                                           guint       body);
 
+/* Whether somebody said by hand what an entity, or one above it, is for sound. */
+G_GNUC_INTERNAL gboolean _lrg_air_surface_is_said (LrgEntity3D *entity);
+
 /* lrg_contact_sounds_set_body() with what it is made of and its sizes. */
 G_GNUC_INTERNAL void _lrg_contact_sounds_set_stuff (LrgContactSounds  *self,
                                                     guint              body_id,

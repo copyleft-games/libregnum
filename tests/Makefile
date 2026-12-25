@@ -242,6 +242,7 @@ TEST_SOURCES := \
 	test-weight-level.c \
 	test-weight-off.c \
 	test-weight-joined.c \
+	test-made-of.c \
 	test-weight-faults.c \
 	test-asset-generation.c \
 	test-studio.c \
