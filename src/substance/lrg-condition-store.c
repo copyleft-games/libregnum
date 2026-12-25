@@ -1,0 +1,1825 @@
+/* lrg-condition-store.c
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+#include "config.h"
+
+#include <math.h>
+#include <string.h>
+#include <gio/gio.h>
+
+#include "lrg-condition-private.h"
+#include "lrg-condition-store.h"
+
+#define MAGIC       "LRGC"
+#define VERSION     1
+#define PIXEL       1e-3      /* rad: 60 degrees over 1080 lines */
+#define KEPT_SPOTS  4096      /* the finest that is remembered */
+#define SETTLE      2.0       /* s after the last thing that happened */
+#define FADE        0.5       /* s for detail to come or go */
+#define SWEEP       32        /* updates in which all things are looked at */
+#define CHECK_AGE   600.0     /* s until it is worth asking whether time has undone it */
+#define LOG_LENGTH  4096
+#define MOST_BYTES  (256u << 20)
+
+/* What is remembered of a thing.  It stays when the thing is not there. */
+typedef struct
+{
+	guint32 size;
+	gfloat  seen;         /* s since the store began */
+	guint16 best;         /* the finest detail somebody saw it in since */
+	guint8  keep;
+	guint8  bytes[];
+} Memo;
+
+typedef struct
+{
+	LrgCondition *condition;
+	gdouble       changed;     /* the last time something happened */
+	gdouble       faded;       /* when @fade was last moved */
+	gfloat        fade;
+	guint         want;        /* detail */
+	gboolean      touched;     /* it is not what the memo says any more */
+	gboolean      asked;       /* somebody looked, so it stays a moment */
+} Awake;
+
+typedef struct
+{
+	guint32              id;
+	guint16              place;
+	guint16              traits;
+	gfloat               position[3];
+	gfloat               area;
+	gfloat               shelter;
+	guint32              slot;        /* in the list of those awake, + 1 */
+	gdouble              born;
+	LrgConditionSurface *surface;
+	Awake               *awake;
+} Thing;
+
+typedef struct
+{
+	guint64 serial;
+	gfloat  position[3];
+	guint32 id;            /* 0 with @everywhere */
+	gboolean everywhere;
+	GBytes  *bytes;
+} News;
+
+struct _LrgConditionStore
+{
+	GObject            parent_instance;
+	LrgConditionKinds *kinds;
+	gdouble            start;
+	gdouble            now;
+	GArray            *things;       /* Thing, in no order */
+	GHashTable        *index;        /* id: number in @things + 1 */
+	GArray            *awake;        /* guint32 ids */
+	GHashTable        *memos;        /* id: Memo */
+	GPtrArray         *places;       /* LrgConditionHistory */
+	GArray            *traits;       /* LrgConditionTraits, each once */
+	GQueue             news;         /* News */
+	guint64            serial;
+	gsize              memory;
+	gsize              budget;
+	guint              spots_most;
+	guint              spots;
+	guint              sweep;
+	guint              check;
+	guint              turn;
+	guint64            coarsened;
+	guint64            forgotten;
+	guint64            explained;
+	gboolean           replica;      /* it follows a host: it has no news of its own */
+};
+
+G_DEFINE_FINAL_TYPE (LrgConditionStore, lrg_condition_store, G_TYPE_OBJECT)
+
+static void
+news_free (gpointer data)
+{
+	News *news = data;
+
+	g_bytes_unref (news->bytes);
+	g_free (news);
+}
+
+static void
+thing_clear (Thing *thing)
+{
+	if (thing->awake != NULL)
+	{
+		lrg_condition_free (thing->awake->condition);
+		g_free (thing->awake);
+	}
+	g_clear_object (&thing->surface);
+}
+
+static void
+lrg_condition_store_finalize (GObject *object)
+{
+	LrgConditionStore *self = LRG_CONDITION_STORE (object);
+	guint              i;
+
+	for (i = 0; i < self->things->len; i++)
+		thing_clear (&g_array_index (self->things, Thing, i));
+	g_array_unref (self->things);
+	g_hash_table_unref (self->index);
+	g_array_unref (self->awake);
+	g_hash_table_unref (self->memos);
+	g_ptr_array_unref (self->places);
+	g_array_unref (self->traits);
+	g_queue_clear_full (&self->news, news_free);
+	g_clear_object (&self->kinds);
+	G_OBJECT_CLASS (lrg_condition_store_parent_class)->finalize (object);
+}
+
+static void
+lrg_condition_store_class_init (LrgConditionStoreClass *klass)
+{
+	G_OBJECT_CLASS (klass)->finalize = lrg_condition_store_finalize;
+}
+
+static void
+lrg_condition_store_init (LrgConditionStore *self)
+{
+	self->things = g_array_new (FALSE, FALSE, sizeof (Thing));
+	self->index = g_hash_table_new (g_direct_hash, g_direct_equal);
+	self->awake = g_array_new (FALSE, FALSE, sizeof (guint32));
+	self->memos = g_hash_table_new_full (g_direct_hash, g_direct_equal, NULL, g_free);
+	self->places = g_ptr_array_new_with_free_func (g_object_unref);
+	self->traits = g_array_new (FALSE, FALSE, sizeof (LrgConditionTraits));
+	g_queue_init (&self->news);
+	self->budget = 4u << 20;
+	self->spots_most = 65536;
+}
+
+LrgConditionStore *
+lrg_condition_store_new (LrgConditionKinds *kinds,
+                         gdouble            time)
+{
+	LrgConditionStore *self;
+
+	g_return_val_if_fail (LRG_IS_CONDITION_KINDS (kinds), NULL);
+
+	self = g_object_new (LRG_TYPE_CONDITION_STORE, NULL);
+	self->kinds = g_object_ref (kinds);
+	self->start = self->now = isfinite (time) ? CLAMP (time, -1e12, 1e12) : 0.0;
+	(void) lrg_condition_store_add_place (self);
+	return self;
+}
+
+void
+lrg_condition_store_set_budget (LrgConditionStore *self,
+                                gsize              bytes,
+                                guint              spots)
+{
+	g_return_if_fail (LRG_IS_CONDITION_STORE (self));
+	self->budget = bytes;
+	self->spots_most = MAX (spots, 1);
+}
+
+/* ==========================================================================
+ * Memory
+ * ========================================================================== */
+
+static gpointer
+key_of (guint32 id)
+{
+	return GUINT_TO_POINTER (id);
+}
+
+static Memo *
+memo_of (LrgConditionStore *self,
+         guint32            id)
+{
+	return g_hash_table_lookup (self->memos, key_of (id));
+}
+
+static void
+memo_drop (LrgConditionStore *self,
+           guint32            id)
+{
+	Memo *memo = memo_of (self, id);
+
+	if (memo == NULL)
+		return;
+	self->memory -= sizeof (Memo) + memo->size;
+	g_hash_table_remove (self->memos, key_of (id));
+}
+
+static Memo *
+memo_put (LrgConditionStore *self,
+          guint32            id,
+          const guint8      *bytes,
+          gsize              size,
+          gdouble            seen,
+          guint              best,
+          gboolean           keep)
+{
+	Memo *memo = g_malloc (sizeof (Memo) + size);
+
+	memo->size = (guint32) size;
+	memo->seen = (gfloat) (seen - self->start);
+	memo->best = (guint16) MIN (best, G_MAXUINT16);
+	memo->keep = keep ? 1 : 0;
+	memcpy (memo->bytes, bytes, size);
+	memo_drop (self, id);
+	g_hash_table_insert (self->memos, key_of (id), memo);
+	self->memory += sizeof (Memo) + size;
+	return memo;
+}
+
+static LrgCondition *
+memo_read (LrgConditionStore   *self,
+           const Memo          *memo,
+           LrgConditionSurface *surface,
+           gdouble              area)
+{
+	g_autoptr(GBytes) bytes = g_bytes_new_static (memo->bytes, memo->size);
+
+	return lrg_condition_new_from_bytes (self->kinds, surface, area, bytes, NULL);
+}
+
+static Thing *
+thing_of (LrgConditionStore *self,
+          guint32            id)
+{
+	const guint at = GPOINTER_TO_UINT (g_hash_table_lookup (self->index, key_of (id)));
+
+	return at != 0 ? &g_array_index (self->things, Thing, at - 1) : NULL;
+}
+
+/* One of those awake: it is always there. */
+static Thing *
+awake_one (LrgConditionStore *self,
+           guint              at)
+{
+	Thing *thing = thing_of (self, g_array_index (self->awake, guint32, at));
+
+	g_assert (thing != NULL && thing->awake != NULL);
+	return thing;
+}
+
+static LrgConditionHistory *
+history_of (LrgConditionStore *self,
+            const Thing       *thing)
+{
+	return self->places->pdata[thing->place];
+}
+
+static void
+thing_advance (LrgConditionStore *self,
+               const Thing       *thing,
+               LrgCondition      *condition)
+{
+	lrg_condition_advance (condition, &g_array_index (self->traits, LrgConditionTraits, thing->traits),
+	                       history_of (self, thing), thing->shelter, self->now, NULL);
+}
+
+/* What it would be if nothing had ever happened to it. */
+static LrgCondition *
+thing_as_new (LrgConditionStore *self,
+              const Thing       *thing)
+{
+	LrgCondition *condition;
+
+	if (thing->surface != NULL)
+		condition = lrg_condition_new_on (self->kinds, thing->surface, thing->born);
+	else
+		condition = lrg_condition_new (self->kinds, thing->area, thing->born);
+	lrg_condition_set_seed (condition, thing->id);
+	return condition;
+}
+
+/* What is remembered, brought to now. */
+static LrgCondition *
+thing_recall (LrgConditionStore *self,
+              const Thing       *thing)
+{
+	const Memo   *memo = memo_of (self, thing->id);
+	LrgCondition *condition = NULL;
+
+	if (memo != NULL)
+		condition = memo_read (self, memo, thing->surface, thing->area);
+	if (condition == NULL)
+		condition = thing_as_new (self, thing);
+	lrg_condition_set_seed (condition, thing->id);
+	thing_advance (self, thing, condition);
+	return condition;
+}
+
+static void
+log_news (LrgConditionStore *self,
+          const Thing       *thing,
+          GByteArray        *bytes)
+{
+	News *news;
+
+	if (self->replica)
+	{
+		g_byte_array_unref (bytes);
+		return;
+	}
+	news = g_new0 (News, 1);
+	news->serial = ++self->serial;
+	news->everywhere = thing == NULL;
+	if (thing != NULL)
+	{
+		memcpy (news->position, thing->position, sizeof news->position);
+		news->id = thing->id;
+	}
+	news->bytes = g_byte_array_free_to_bytes (bytes);
+	g_queue_push_tail (&self->news, news);
+	while (self->news.length > LOG_LENGTH)
+		news_free (g_queue_pop_head (&self->news));
+}
+
+/* Nobody can tell it from a thing nothing happened to. */
+static gboolean
+thing_is_explained (LrgConditionStore  *self,
+                    const Thing        *thing,
+                    const LrgCondition *condition)
+{
+	g_autoptr(LrgCondition) other = thing_as_new (self, thing);
+
+	thing_advance (self, thing, other);
+	return _lrg_condition_is_like (condition, other, 2.0);
+}
+
+/* Remembers what is awake, when something has happened to it.  Never finer than
+ * somebody has seen it. */
+static void
+thing_commit (LrgConditionStore *self,
+              Thing             *thing)
+{
+	Awake *awake = thing->awake;
+	Memo  *memo;
+
+	if (awake == NULL || !awake->touched)
+		return;
+	awake->touched = FALSE;
+	memo = memo_of (self, thing->id);
+	if ((memo == NULL || memo->keep == 0) && thing_is_explained (self, thing, awake->condition))
+	{
+		if (memo != NULL)
+			self->explained++;
+		memo_drop (self, thing->id);
+		return;
+	}
+	{
+		g_autoptr(GBytes) bytes = NULL;
+		const guint       detail = lrg_condition_get_detail (awake->condition);
+		const guint       best = MAX (memo != NULL ? memo->best : 1, awake->want);
+		const guint       kept = MIN (MAX (best, 1), KEPT_SPOTS);
+
+		if (detail > kept)
+		{
+			g_autoptr(LrgCondition) coarse = lrg_condition_copy (awake->condition);
+
+			lrg_condition_set_detail (coarse, kept);
+			bytes = lrg_condition_to_bytes (coarse);
+		}
+		else
+		{
+			bytes = lrg_condition_to_bytes (awake->condition);
+		}
+		(void) memo_put (self, thing->id, g_bytes_get_data (bytes, NULL), g_bytes_get_size (bytes), self->now, best,
+		                 memo != NULL && memo->keep != 0);
+	}
+}
+
+/* The awake ones are in a list; a hole is filled with the last. */
+static void
+thing_sleep (LrgConditionStore *self,
+             Thing             *thing)
+{
+	const guint at = thing->slot - 1;
+
+	if (thing->awake == NULL)
+		return;
+	thing_commit (self, thing);
+	lrg_condition_free (thing->awake->condition);
+	g_clear_pointer (&thing->awake, g_free);
+	thing->slot = 0;
+	if (at + 1 < self->awake->len)
+	{
+		Thing *last = awake_one (self, self->awake->len - 1);
+
+		g_array_index (self->awake, guint32, at) = last->id;
+		last->slot = at + 1;
+	}
+	g_array_set_size (self->awake, self->awake->len - 1);
+}
+
+static void
+thing_wake (LrgConditionStore *self,
+            Thing             *thing,
+            guint              want)
+{
+	Awake *awake = g_new0 (Awake, 1);
+
+	awake->condition = thing_recall (self, thing);
+	self->spots += 64;
+	awake->want = want;
+	awake->fade = 1.0f;
+	awake->faded = self->now;
+	if (lrg_condition_get_detail (awake->condition) != want)
+		lrg_condition_set_detail (awake->condition, want);
+	thing->awake = awake;
+	g_array_append_val (self->awake, thing->id);
+	thing->slot = self->awake->len;
+}
+
+/* ==========================================================================
+ * Places and things
+ * ========================================================================== */
+
+guint
+lrg_condition_store_add_place (LrgConditionStore *self)
+{
+	g_return_val_if_fail (LRG_IS_CONDITION_STORE (self), 0);
+
+	if (self->places->len > G_MAXUINT16)
+		return 0;
+	g_ptr_array_add (self->places, lrg_condition_history_new (self->start));
+	return self->places->len - 1;
+}
+
+LrgConditionHistory *
+lrg_condition_store_get_history (LrgConditionStore *self,
+                                 guint              place)
+{
+	g_return_val_if_fail (LRG_IS_CONDITION_STORE (self), NULL);
+	return place < self->places->len ? self->places->pdata[place] : NULL;
+}
+
+static void
+put_time (GByteArray *out,
+          gdouble     time)
+{
+	_lrg_condition_put_uint (out, _lrg_condition_zigzag ((gint64) floor (time * 100.0 + 0.5)));
+}
+
+static gboolean
+get_time (const guint8 **data,
+          const guint8  *end,
+          gdouble       *time)
+{
+	guint64 v;
+
+	if (!_lrg_condition_get_uint (data, end, &v))
+		return FALSE;
+	*time = (gdouble) _lrg_condition_unzigzag (v) / 100.0;
+	return fabs (*time) <= 1e12;
+}
+
+static GByteArray *
+message (gchar what)
+{
+	GByteArray *out = g_byte_array_sized_new (32);
+
+	g_byte_array_append (out, (const guint8 *) &what, 1);
+	return out;
+}
+
+void
+lrg_condition_store_set_weather (LrgConditionStore         *self,
+                                 guint                      place,
+                                 const LrgConditionWeather *weather)
+{
+	LrgConditionHistory *history;
+	LrgConditionWeather  now;
+	GByteArray          *out;
+	guint                i;
+
+	g_return_if_fail (LRG_IS_CONDITION_STORE (self));
+	g_return_if_fail (weather != NULL);
+
+	history = lrg_condition_store_get_history (self, place);
+	if (history == NULL)
+		return;
+	lrg_condition_history_set (history, self->now, weather);
+	lrg_condition_history_get_weather (history, &now);
+	out = message ('W');
+	put_time (out, self->now);
+	_lrg_condition_put_uint (out, place);
+	_lrg_condition_put_float (out, now.temperature);
+	_lrg_condition_put_float (out, now.humidity);
+	_lrg_condition_put_float (out, now.wind);
+	_lrg_condition_put_float (out, now.rain);
+	for (i = 0; i < LRG_CONDITION_N_EXTRA; i++)
+		_lrg_condition_put_float (out, now.extra[i]);
+	log_news (self, NULL, out);
+}
+
+static guint
+traits_number (LrgConditionStore        *self,
+               const LrgConditionTraits *traits)
+{
+	guint i;
+
+	for (i = 0; i < self->traits->len; i++)
+		if (memcmp (&g_array_index (self->traits, LrgConditionTraits, i), traits, sizeof *traits) == 0)
+			return i;
+	if (self->traits->len > G_MAXUINT16)
+		return 0;
+	g_array_append_val (self->traits, *traits);
+	return self->traits->len - 1;
+}
+
+void
+lrg_condition_store_add (LrgConditionStore       *self,
+                         guint32                  id,
+                         const LrgConditionThing *given)
+{
+	Thing *thing;
+	guint  i;
+
+	g_return_if_fail (LRG_IS_CONDITION_STORE (self));
+	g_return_if_fail (given != NULL);
+	g_return_if_fail (given->surface == NULL || LRG_IS_CONDITION_SURFACE (given->surface));
+
+	thing = thing_of (self, id);
+	if (thing == NULL)
+	{
+		Thing none = { 0 };
+
+		none.id = id;
+		g_array_append_val (self->things, none);
+		g_hash_table_insert (self->index, key_of (id), GUINT_TO_POINTER (self->things->len));
+		thing = &g_array_index (self->things, Thing, self->things->len - 1);
+	}
+	else if (given->place != thing->place || (gfloat) given->shelter != thing->shelter || given->surface != thing->surface)
+	{
+		/* what it was like where it was is done with */
+		if (thing->awake == NULL)
+			thing_wake (self, thing, thing->surface != NULL ? KEPT_SPOTS : 1);
+		else
+			thing_advance (self, thing, thing->awake->condition);
+		thing->awake->touched = TRUE;
+		thing_sleep (self, thing);
+	}
+	for (i = 0; i < 3; i++)
+		thing->position[i] = isfinite (given->position[i]) ? given->position[i] : 0.0f;
+	thing->place = (guint16) (given->place < self->places->len ? given->place : 0);
+	thing->shelter = isfinite (given->shelter) ? (gfloat) CLAMP (given->shelter, 0.0, 1.0) : 0.0f;
+	thing->traits = (guint16) traits_number (self, &given->traits);
+	thing->born = isfinite (given->born) ? CLAMP (given->born, -1e12, 1e12) : self->now;
+	g_set_object (&thing->surface, given->surface);
+	thing->area = isfinite (given->area) ? (gfloat) CLAMP (given->area, 1e-9, 1e12) : 1.0f;
+	if (thing->surface != NULL)
+		thing->area = (gfloat) lrg_condition_surface_get_area (thing->surface);
+}
+
+void
+lrg_condition_store_remove (LrgConditionStore *self,
+                            guint32            id,
+                            gboolean           forget)
+{
+	Thing *thing;
+	guint  at;
+
+	g_return_if_fail (LRG_IS_CONDITION_STORE (self));
+
+	thing = thing_of (self, id);
+	if (thing != NULL)
+	{
+		thing_sleep (self, thing);
+		at = GPOINTER_TO_UINT (g_hash_table_lookup (self->index, key_of (id))) - 1;
+		thing_clear (thing);
+		g_hash_table_remove (self->index, key_of (id));
+		if (at + 1 < self->things->len)
+		{
+			*thing = g_array_index (self->things, Thing, self->things->len - 1);
+			g_hash_table_insert (self->index, key_of (thing->id), GUINT_TO_POINTER (at + 1));
+		}
+		g_array_set_size (self->things, self->things->len - 1);
+	}
+	if (forget)
+		memo_drop (self, id);
+}
+
+gboolean
+lrg_condition_store_set_keep (LrgConditionStore *self,
+                              guint32            id,
+                              gboolean           keep)
+{
+	Thing *thing;
+	Memo  *memo;
+
+	g_return_val_if_fail (LRG_IS_CONDITION_STORE (self), FALSE);
+
+	thing = thing_of (self, id);
+	if (thing != NULL)
+		thing_commit (self, thing);
+	memo = memo_of (self, id);
+	if (memo == NULL)
+		return FALSE;
+	memo->keep = keep ? 1 : 0;
+	return TRUE;
+}
+
+/* ==========================================================================
+ * Time
+ * ========================================================================== */
+
+/* How finely the nearest player sees it: two spots to a pixel, in steps of four, down
+ * to %LRG_CONDITION_COARSE; 0 when all of it is less than four pixels wide.  Who draws
+ * it that far away asks lrg_condition_store_look() now and then. */
+static guint
+detail_seen (const Thing  *thing,
+             const gfloat *eyes,
+             gsize         n_eyes)
+{
+	gfloat  nearest = G_MAXFLOAT;
+	gdouble spots;
+	gdouble d;
+	guint   detail = 1;
+	gsize   i;
+
+	for (i = 0; i < n_eyes; i++)
+	{
+		const gfloat x = eyes[3 * i] - thing->position[0];
+		const gfloat y = eyes[3 * i + 1] - thing->position[1];
+		const gfloat z = eyes[3 * i + 2] - thing->position[2];
+
+		nearest = MIN (nearest, x * x + y * y + z * z);
+	}
+	d = MAX (sqrt (nearest) - 0.3 * sqrt (thing->area), 0.1) * 0.5 * PIXEL;
+	spots = thing->area / (d * d);
+	if (spots < LRG_CONDITION_COARSE)
+		return 0;
+	if (thing->surface == NULL)
+		return 1;
+	while (detail * 4 <= spots && detail < LRG_CONDITION_MAX_CELLS)
+		detail *= 4;
+	return detail;
+}
+
+/* What is near moves; what is far changes slowly to the eye. */
+static gdouble
+pace_of (guint detail)
+{
+	return detail > 1024 ? 0.1 : detail > 64 ? 0.25 : detail > 1 ? 1.0 : 10.0;
+}
+
+/* Another detail, for what somebody comes to or goes from. */
+static void
+thing_set_detail (LrgConditionStore *self,
+                  Thing             *thing,
+                  guint              detail)
+{
+	Awake      *awake = thing->awake;
+	const guint has = lrg_condition_get_detail (awake->condition);
+
+	if (detail < has)
+	{
+		/* before it goes coarse, remember it as it was seen */
+		thing_commit (self, thing);
+		awake->want = detail;
+		lrg_condition_set_detail (awake->condition, detail);
+		return;
+	}
+	awake->want = detail;
+	if (!awake->touched && memo_of (self, thing->id) != NULL)
+	{
+		/* the memory is finer than what is shown from afar */
+		lrg_condition_free (awake->condition);
+		awake->condition = thing_recall (self, thing);
+		self->spots += 64;
+	}
+	lrg_condition_set_detail (awake->condition, detail);
+	awake->fade = 0.0f;
+	awake->faded = self->now;
+}
+
+typedef struct
+{
+	guint32 id;
+	gfloat  worth;
+} Worth;
+
+static gint
+by_worth (gconstpointer a,
+          gconstpointer b)
+{
+	const Worth *x = a;
+	const Worth *y = b;
+
+	if (x->worth != y->worth)
+		return x->worth > y->worth ? -1 : 1;
+	return x->id < y->id ? -1 : x->id > y->id;
+}
+
+/* Too much is remembered: what was not seen for long and takes most goes first, a
+ * step at a time: a quarter of the spots, then one record, at last nothing. */
+static void
+keep_to_budget (LrgConditionStore *self)
+{
+	g_autoptr(GArray) order = NULL;
+	GHashTableIter    iter;
+	gpointer          key;
+	gpointer          value;
+	guint             i;
+
+	if (self->memory <= self->budget)
+		return;
+	order = g_array_new (FALSE, FALSE, sizeof (Worth));
+	g_hash_table_iter_init (&iter, self->memos);
+	while (g_hash_table_iter_next (&iter, &key, &value))
+	{
+		const Memo *memo = value;
+		Worth       worth;
+
+		if (memo->keep != 0)
+			continue;
+		worth.id = GPOINTER_TO_UINT (key);
+		worth.worth = (gfloat) ((self->now - self->start - memo->seen + 60.0) * (sizeof (Memo) + memo->size));
+		g_array_append_val (order, worth);
+	}
+	g_array_sort (order, by_worth);
+	for (i = 0; i < order->len && i < 256 && self->memory > self->budget - self->budget / 10; i++)
+	{
+		const guint32            id = g_array_index (order, Worth, i).id;
+		const Memo              *memo = memo_of (self, id);
+		const gdouble            seen = memo->seen + self->start;
+		const Thing             *thing = thing_of (self, id);
+		g_autoptr(LrgCondition)  condition = NULL;
+		guint                    detail;
+
+		condition = memo_read (self, memo, thing != NULL ? thing->surface : NULL, thing != NULL ? thing->area : 1.0);
+		detail = condition != NULL && thing != NULL && thing->surface != NULL ? lrg_condition_get_detail (condition) : 1;
+		if (memo->best <= 1 || memo->size < 24 || condition == NULL)
+		{
+			memo_drop (self, id);
+			self->forgotten++;
+			continue;
+		}
+		{
+			g_autoptr(GBytes) bytes = NULL;
+			const guint       less = _lrg_condition_coarser (detail);
+
+			lrg_condition_set_detail (condition, less);
+			bytes = lrg_condition_to_bytes (condition);
+			(void) memo_put (self, id, g_bytes_get_data (bytes, NULL), g_bytes_get_size (bytes), seen, less, FALSE);
+			self->coarsened++;
+		}
+	}
+}
+
+/* What came out of it, for the players who worked it out alone. */
+static void
+log_settled (LrgConditionStore *self,
+             Thing             *thing)
+{
+	g_autoptr(LrgCondition) coarse = NULL;
+	g_autoptr(GBytes)       bytes = NULL;
+	GByteArray             *out;
+
+	if (self->replica)
+		return;
+	coarse = lrg_condition_copy (thing->awake->condition);
+	lrg_condition_set_detail (coarse, MIN (lrg_condition_get_detail (coarse), LRG_CONDITION_COARSE));
+	bytes = lrg_condition_to_bytes (coarse);
+	out = message ('C');
+	_lrg_condition_put_uint (out, thing->id);
+	_lrg_condition_put_uint (out, g_bytes_get_size (bytes));
+	g_byte_array_append (out, g_bytes_get_data (bytes, NULL), (guint) g_bytes_get_size (bytes));
+	log_news (self, thing, out);
+}
+
+static void
+update_awake (LrgConditionStore *self,
+              Thing             *thing,
+              const gfloat      *eyes,
+              gsize              n_eyes)
+{
+	Awake        *awake = thing->awake;
+	guint         has = lrg_condition_get_detail (awake->condition);
+	const guint   sees = n_eyes > 0 ? detail_seen (thing, eyes, n_eyes) : 0;
+	const gdouble passed = self->now - awake->faded;
+	guint         most = thing->surface != NULL ? lrg_condition_surface_get_n_cells (thing->surface) : 1;
+	guint         want = MIN (MAX (sees, 1), most);
+	Memo         *memo;
+
+	/* one step of hysteresis, so that who walks to and fro changes nothing */
+	if (want < has && want * 4 >= has && has < most && want > 1)
+		want = has;
+	if (awake->touched && self->now - awake->changed >= SETTLE)
+	{
+		if (lrg_condition_get_time (awake->condition) < self->now)
+			thing_advance (self, thing, awake->condition);
+		log_settled (self, thing);
+		thing_commit (self, thing);
+	}
+	if (sees == 0 && !awake->asked && !awake->touched)
+	{
+		thing_sleep (self, thing);
+		return;
+	}
+	if (self->now - lrg_condition_get_time (awake->condition) >= pace_of (has))
+		awake->asked = FALSE;
+	memo = memo_of (self, thing->id);
+	if (memo != NULL && sees > 0)
+	{
+		memo->seen = (gfloat) (self->now - self->start);
+		memo->best = (guint16) MAX (memo->best, MIN (has, KEPT_SPOTS));
+	}
+
+	if (want > has)
+	{
+		thing_set_detail (self, thing, want);
+	}
+	else if (want < has)
+	{
+		awake->fade = (gfloat) MAX (awake->fade - passed / FADE, 0.0);
+		if (awake->fade <= 0.0f)
+		{
+			/* down by one step, which is what was shown last */
+			has = MAX (_lrg_condition_coarser (has), want);
+			thing_set_detail (self, thing, has);
+			awake->fade = 1.0f;
+		}
+	}
+	else
+	{
+		awake->fade = (gfloat) MIN (awake->fade + passed / FADE, 1.0);
+	}
+	awake->faded = self->now;
+
+	has = lrg_condition_get_detail (awake->condition);
+	if (self->now - lrg_condition_get_time (awake->condition) >= pace_of (has))
+	{
+		thing_advance (self, thing, awake->condition);
+		self->spots += lrg_condition_get_memory (awake->condition) > 1024 ? has : 1;
+	}
+}
+
+/* Asks of one thing in each update whether anybody could still tell that something
+ * happened to it.  Water dries; the memory of it can go. */
+static void
+let_go (LrgConditionStore *self)
+{
+	guint i;
+
+	for (i = 0; i < 8 && self->things->len > 0; i++)
+	{
+		g_autoptr(LrgCondition) condition = NULL;
+		const Thing            *thing;
+		const Memo             *memo;
+
+		self->check = (self->check + 1) % self->things->len;
+		thing = &g_array_index (self->things, Thing, self->check);
+		memo = memo_of (self, thing->id);
+		if (memo == NULL || memo->keep != 0 || (thing->awake != NULL && thing->awake->touched))
+			continue;
+		condition = memo_read (self, memo, thing->surface, thing->area);
+		if (condition != NULL && self->now - lrg_condition_get_time (condition) < CHECK_AGE)
+			continue;
+		if (condition != NULL)
+		{
+			lrg_condition_set_seed (condition, thing->id);
+			thing_advance (self, thing, condition);
+			self->spots += lrg_condition_get_detail (condition) / 16;
+		}
+		if (condition == NULL || thing_is_explained (self, thing, condition))
+		{
+			self->explained++;
+			memo_drop (self, thing->id);
+		}
+		break;
+	}
+}
+
+void
+lrg_condition_store_update (LrgConditionStore *self,
+                            gdouble            time,
+                            const gfloat      *eyes,
+                            gsize              n_floats)
+{
+	const gsize n_eyes = n_floats / 3;
+	guint       n;
+	guint       i;
+
+	g_return_if_fail (LRG_IS_CONDITION_STORE (self));
+	g_return_if_fail (eyes != NULL || n_floats == 0);
+
+	if (isfinite (time) && time > self->now)
+		self->now = MIN (time, 1e12);
+	self->spots = 0;
+
+	/* those awake, as many as there is time for; the next update begins with the rest */
+	n = self->awake->len;
+	for (i = 0; i < n && self->awake->len > 0 && self->spots < self->spots_most; i++)
+	{
+		/* backwards: one that falls asleep is replaced by one that was seen */
+		self->turn = self->turn == 0 || self->turn > self->awake->len ? self->awake->len - 1 : self->turn - 1;
+		update_awake (self, awake_one (self, self->turn), eyes, n_eyes);
+	}
+
+	/* a part of the others: is somebody near? */
+	if (n_eyes > 0 && self->things->len > 0)
+	{
+		const guint part = self->things->len / SWEEP + 1;
+
+		for (i = 0; i < part && self->spots < self->spots_most; i++)
+		{
+			Thing *thing;
+			guint  sees;
+
+			self->sweep = (self->sweep + 1) % self->things->len;
+			thing = &g_array_index (self->things, Thing, self->sweep);
+			if (thing->awake != NULL)
+				continue;
+			sees = detail_seen (thing, eyes, n_eyes);
+			if (sees > 0)
+				thing_wake (self, thing, thing->surface != NULL ? MIN (sees, lrg_condition_surface_get_n_cells (thing->surface)) : 1);
+		}
+	}
+	let_go (self);
+	keep_to_budget (self);
+}
+
+const LrgCondition *
+lrg_condition_store_look (LrgConditionStore *self,
+                          guint32            id)
+{
+	Thing *thing;
+
+	g_return_val_if_fail (LRG_IS_CONDITION_STORE (self), NULL);
+
+	thing = thing_of (self, id);
+	if (thing == NULL)
+		return NULL;
+	if (thing->awake == NULL)
+		thing_wake (self, thing, 1);
+	thing->awake->asked = TRUE;
+	if (self->now - lrg_condition_get_time (thing->awake->condition) >= pace_of (lrg_condition_get_detail (thing->awake->condition)))
+		thing_advance (self, thing, thing->awake->condition);
+	return thing->awake->condition;
+}
+
+gdouble
+lrg_condition_store_get_fade (LrgConditionStore *self,
+                              guint32            id)
+{
+	const Thing *thing;
+
+	g_return_val_if_fail (LRG_IS_CONDITION_STORE (self), 1.0);
+
+	thing = thing_of (self, id);
+	return thing != NULL && thing->awake != NULL ? thing->awake->fade : 1.0;
+}
+
+/* ==========================================================================
+ * Things that happen
+ * ========================================================================== */
+
+/* Gets a thing ready to be changed: at least as fine as what is remembered. */
+static Thing *
+thing_to_change (LrgConditionStore *self,
+                 guint32            id)
+{
+	Thing       *thing = thing_of (self, id);
+	const Memo  *memo;
+	guint        most;
+	guint        fine;
+
+	if (thing == NULL)
+		return NULL;
+	most = thing->surface != NULL ? lrg_condition_surface_get_n_cells (thing->surface) : 1;
+	memo = memo_of (self, id);
+	fine = MIN (most, MAX (LRG_CONDITION_COARSE, memo != NULL ? MIN (memo->best, KEPT_SPOTS) : 1));
+	if (thing->awake == NULL)
+	{
+		thing_wake (self, thing, 1);
+	}
+	else if (!(thing->awake->touched) && lrg_condition_get_detail (thing->awake->condition) < fine)
+	{
+		lrg_condition_free (thing->awake->condition);
+		thing->awake->condition = thing_recall (self, thing);
+	}
+	else
+	{
+		thing_advance (self, thing, thing->awake->condition);
+	}
+	if (lrg_condition_get_detail (thing->awake->condition) < fine)
+	{
+		if (memo != NULL)
+		{
+			lrg_condition_free (thing->awake->condition);
+			thing->awake->condition = thing_recall (self, thing);
+		}
+		lrg_condition_set_detail (thing->awake->condition, fine);
+	}
+	thing->awake->touched = TRUE;
+	thing->awake->changed = self->now;
+	return thing;
+}
+
+static void
+put_where (GByteArray   *out,
+           const gfloat *position,
+           gdouble       radius)
+{
+	const gboolean there = position != NULL && isfinite (position[0]) && isfinite (position[1]) && isfinite (position[2]);
+	guint          i;
+
+	/* millimetres; 0 is everywhere */
+	_lrg_condition_put_uint (out, there && radius > 0.0 ? (guint64) CLAMP (ceil (radius * 1000.0), 1.0, 1e9) : 0);
+	if (there && radius > 0.0)
+		for (i = 0; i < 3; i++)
+			_lrg_condition_put_uint (out, _lrg_condition_zigzag ((gint64) floor (CLAMP (position[i], -1e6f, 1e6f) * 1000.0 + 0.5)));
+}
+
+static gboolean
+get_where (const guint8 **data,
+           const guint8  *end,
+           gfloat        *position,
+           gdouble       *radius)
+{
+	guint64 v;
+	guint   i;
+
+	if (!_lrg_condition_get_uint (data, end, &v))
+		return FALSE;
+	*radius = (gdouble) v / 1000.0;
+	if (v == 0)
+		return TRUE;
+	for (i = 0; i < 3; i++)
+	{
+		if (!_lrg_condition_get_uint (data, end, &v))
+			return FALSE;
+		position[i] = (gfloat) ((gdouble) _lrg_condition_unzigzag (v) / 1000.0);
+	}
+	return TRUE;
+}
+
+gdouble
+lrg_condition_store_happen (LrgConditionStore *self,
+                            guint32            id,
+                            guint              channel,
+                            const gfloat      *position,
+                            gdouble            radius,
+                            gdouble            amount)
+{
+	GByteArray *out;
+	Thing      *thing;
+	gdouble     found;
+
+	g_return_val_if_fail (LRG_IS_CONDITION_STORE (self), 0.0);
+
+	if (!isfinite (amount) || amount == 0.0 || lrg_condition_kinds_get_channel (self->kinds, channel) == NULL)
+		return 0.0;
+	thing = thing_to_change (self, id);
+	if (thing == NULL)
+		return 0.0;
+	found = lrg_condition_add (thing->awake->condition, channel, position, radius, amount);
+	out = message ('A');
+	_lrg_condition_put_uint (out, id);
+	_lrg_condition_put_uint (out, channel);
+	put_where (out, position, radius);
+	_lrg_condition_put_float (out, amount);
+	log_news (self, thing, out);
+	return found;
+}
+
+void
+lrg_condition_store_add_layer (LrgConditionStore *self,
+                               guint32            id,
+                               guint              kind,
+                               const gfloat      *position,
+                               gdouble            radius,
+                               gdouble            amount,
+                               gdouble            wet)
+{
+	GByteArray *out;
+	Thing      *thing;
+
+	g_return_if_fail (LRG_IS_CONDITION_STORE (self));
+
+	if (!(amount > 0.0) || !isfinite (amount) || lrg_condition_kinds_get_layer (self->kinds, kind) == NULL)
+		return;
+	thing = thing_to_change (self, id);
+	if (thing == NULL)
+		return;
+	wet = isfinite (wet) ? CLAMP (wet, 0.0, 1.0) : 0.0;
+	lrg_condition_add_layer (thing->awake->condition, kind, position, radius, amount, wet);
+	out = message ('L');
+	_lrg_condition_put_uint (out, id);
+	_lrg_condition_put_uint (out, kind);
+	put_where (out, position, radius);
+	_lrg_condition_put_float (out, amount);
+	_lrg_condition_put_uint (out, (guint64) (wet * 127.0 + 0.5));
+	log_news (self, thing, out);
+}
+
+gdouble
+lrg_condition_store_wipe (LrgConditionStore *self,
+                          guint32            id,
+                          const gfloat      *position,
+                          gdouble            radius,
+                          gdouble            amount)
+{
+	GByteArray *out;
+	Thing      *thing;
+	gdouble     off;
+
+	g_return_val_if_fail (LRG_IS_CONDITION_STORE (self), 0.0);
+
+	if (!(amount > 0.0) || !isfinite (amount))
+		return 0.0;
+	thing = thing_to_change (self, id);
+	if (thing == NULL)
+		return 0.0;
+	off = lrg_condition_wipe (thing->awake->condition, position, radius, amount);
+	out = message ('O');
+	_lrg_condition_put_uint (out, id);
+	put_where (out, position, radius);
+	_lrg_condition_put_float (out, amount);
+	log_news (self, thing, out);
+	return off;
+}
+
+/* ==========================================================================
+ * Saves
+ * ========================================================================== */
+
+static void
+put_name (GByteArray  *out,
+          const gchar *name)
+{
+	const gsize n = name != NULL ? MIN (strlen (name), 255) : 0;
+
+	_lrg_condition_put_uint (out, n);
+	if (n > 0)
+		g_byte_array_append (out, (const guint8 *) name, (guint) n);
+}
+
+static gchar *
+get_name (const guint8 **data,
+          const guint8  *end)
+{
+	guint64 n;
+	gchar  *name;
+
+	if (!_lrg_condition_get_uint (data, end, &n) || n > 255 || (guint64) (end - *data) < n)
+		return NULL;
+	name = g_strndup ((const gchar *) *data, n);
+	*data += n;
+	return name;
+}
+
+static void
+put_double (GByteArray *out,
+            gdouble     value)
+{
+	guint64 bits;
+
+	memcpy (&bits, &value, 8);
+	bits = GUINT64_TO_LE (bits);
+	g_byte_array_append (out, (const guint8 *) &bits, 8);
+}
+
+static gboolean
+get_double (const guint8 **data,
+            const guint8  *end,
+            gdouble       *value)
+{
+	guint64 bits;
+
+	if (end - *data < 8)
+		return FALSE;
+	memcpy (&bits, *data, 8);
+	*data += 8;
+	bits = GUINT64_FROM_LE (bits);
+	memcpy (value, &bits, 8);
+	return isfinite (*value);
+}
+
+static void
+put_kinds (GByteArray        *out,
+           LrgConditionKinds *kinds)
+{
+	const guint n = _lrg_condition_kinds_n_channels (kinds);
+	const guint m = _lrg_condition_kinds_n_layers (kinds);
+	guint       i;
+
+	_lrg_condition_put_uint (out, n);
+	for (i = 0; i < n; i++)
+	{
+		const LrgConditionChannel *def = lrg_condition_kinds_get_channel (kinds, i);
+
+		put_name (out, def->name);
+		put_name (out, def->unit);
+		put_double (out, def->minimum);
+		put_double (out, def->maximum);
+		put_double (out, def->initial);
+		put_double (out, def->precision);
+		_lrg_condition_put_uint (out, (def->is_level ? 1 : 0) | (def->thins ? 2 : 0));
+	}
+	_lrg_condition_put_uint (out, m);
+	for (i = 0; i < m; i++)
+	{
+		const LrgConditionLayerKind *kind = lrg_condition_kinds_get_layer (kinds, i);
+
+		put_name (out, kind->name);
+		put_double (out, kind->precision);
+		put_double (out, kind->moisture);
+		put_double (out, kind->wash);
+		put_double (out, kind->wash_dry);
+		put_double (out, kind->seal);
+	}
+}
+
+/* The kinds as they were when it was saved. */
+static LrgConditionKinds *
+get_kinds (const guint8 **data,
+           const guint8  *end)
+{
+	g_autoptr(LrgConditionKinds) kinds = _lrg_condition_kinds_new_empty ();
+	guint64                      n;
+	guint64                      flags;
+	guint                        i;
+
+	if (!_lrg_condition_get_uint (data, end, &n) || n > LRG_CONDITION_MAX_CHANNELS)
+		return NULL;
+	for (i = 0; i < n; i++)
+	{
+		LrgConditionChannel def = { 0 };
+		g_autofree gchar   *name = get_name (data, end);
+		g_autofree gchar   *unit = name != NULL ? get_name (data, end) : NULL;
+
+		if (unit == NULL || !get_double (data, end, &def.minimum) || !get_double (data, end, &def.maximum)
+		    || !get_double (data, end, &def.initial) || !get_double (data, end, &def.precision)
+		    || !_lrg_condition_get_uint (data, end, &flags))
+			return NULL;
+		def.name = name;
+		def.unit = unit;
+		def.is_level = (flags & 1) != 0;
+		def.thins = (flags & 2) != 0;
+		if (lrg_condition_kinds_add_channel (kinds, &def, NULL, NULL, NULL, NULL) != (gint) i)
+			return NULL;
+	}
+	if (!_lrg_condition_get_uint (data, end, &n) || n > LRG_CONDITION_MAX_CHANNELS)
+		return NULL;
+	for (i = 0; i < n; i++)
+	{
+		LrgConditionLayerKind kind = { 0 };
+		g_autofree gchar     *name = get_name (data, end);
+
+		if (name == NULL || !get_double (data, end, &kind.precision) || !get_double (data, end, &kind.moisture)
+		    || !get_double (data, end, &kind.wash) || !get_double (data, end, &kind.wash_dry)
+		    || !get_double (data, end, &kind.seal))
+			return NULL;
+		kind.name = name;
+		if (lrg_condition_kinds_add_layer (kinds, &kind, NULL) != (gint) i)
+			return NULL;
+	}
+	return g_steal_pointer (&kinds);
+}
+
+static GBytes *
+squeeze (GByteArray *plain,
+         gboolean    expand)
+{
+	g_autoptr(GConverter)    converter = NULL;
+	g_autoptr(GByteArray)    in = plain;
+	g_autoptr(GByteArray)    out = g_byte_array_new ();
+	gsize                    at = 0;
+	guint8                   buffer[16384];
+
+	if (expand)
+		converter = G_CONVERTER (g_zlib_decompressor_new (G_ZLIB_COMPRESSOR_FORMAT_RAW));
+	else
+		converter = G_CONVERTER (g_zlib_compressor_new (G_ZLIB_COMPRESSOR_FORMAT_RAW, 6));
+	for (;;)
+	{
+		gsize            read = 0;
+		gsize            written = 0;
+		GConverterResult result = g_converter_convert (converter, in->data + at, in->len - at, buffer, sizeof buffer,
+		                                               G_CONVERTER_INPUT_AT_END, &read, &written, NULL);
+
+		if (result == G_CONVERTER_ERROR || out->len + written > MOST_BYTES)
+			return NULL;
+		at += read;
+		g_byte_array_append (out, buffer, (guint) written);
+		if (result == G_CONVERTER_FINISHED)
+			break;
+	}
+	return g_byte_array_free_to_bytes (g_steal_pointer (&out));
+}
+
+static gint
+by_id (gconstpointer a,
+       gconstpointer b)
+{
+	const guint32 x = *(const guint32 *) a;
+	const guint32 y = *(const guint32 *) b;
+
+	return x < y ? -1 : x > y;
+}
+
+static gboolean
+is_near (const gfloat *a,
+         const gfloat *b,
+         gdouble       radius)
+{
+	const gdouble x = a[0] - b[0];
+	const gdouble y = a[1] - b[1];
+	const gdouble z = a[2] - b[2];
+
+	return x * x + y * y + z * z <= radius * radius;
+}
+
+static GBytes *
+write_all (LrgConditionStore *self,
+           const gfloat      *eye,
+           gdouble            radius)
+{
+	g_autoptr(GArray) ids = g_array_new (FALSE, FALSE, sizeof (guint32));
+	g_autoptr(GBytes) small = NULL;
+	GByteArray       *plain = g_byte_array_new ();
+	GByteArray       *out;
+	GHashTableIter    iter;
+	gpointer          key;
+	guint8            version = VERSION;
+	guint32           last = 0;
+	guint             i;
+
+	for (i = 0; i < self->awake->len; i++)
+		thing_commit (self, awake_one (self, i));
+	g_hash_table_iter_init (&iter, self->memos);
+	while (g_hash_table_iter_next (&iter, &key, NULL))
+	{
+		const guint32 id = GPOINTER_TO_UINT (key);
+		const Thing  *thing = thing_of (self, id);
+
+		if (eye == NULL || (thing != NULL && is_near (thing->position, eye, radius)))
+			g_array_append_val (ids, id);
+	}
+	g_array_sort (ids, by_id);
+
+	put_double (plain, self->start);
+	put_double (plain, self->now);
+	_lrg_condition_put_uint (plain, self->serial);
+	put_kinds (plain, self->kinds);
+	_lrg_condition_put_uint (plain, self->places->len);
+	for (i = 0; i < self->places->len; i++)
+		_lrg_condition_history_write (self->places->pdata[i], plain);
+	_lrg_condition_put_uint (plain, ids->len);
+	for (i = 0; i < ids->len; i++)
+	{
+		const guint32 id = g_array_index (ids, guint32, i);
+		const Memo   *memo = memo_of (self, id);
+
+		_lrg_condition_put_uint (plain, id - last);
+		_lrg_condition_put_uint (plain, (guint64) memo->size << 1 | memo->keep);
+		_lrg_condition_put_uint (plain, memo->best);
+		/* in minutes: only for what to forget first */
+		_lrg_condition_put_uint (plain, (guint64) MAX (memo->seen / 60.0f, 0.0f));
+		g_byte_array_append (plain, memo->bytes, memo->size);
+		last = id;
+	}
+	small = squeeze (plain, FALSE);
+	out = g_byte_array_new ();
+	g_byte_array_append (out, (const guint8 *) MAGIC, 4);
+	g_byte_array_append (out, &version, 1);
+	g_byte_array_append (out, g_bytes_get_data (small, NULL), (guint) g_bytes_get_size (small));
+	return g_byte_array_free_to_bytes (out);
+}
+
+GBytes *
+lrg_condition_store_save (LrgConditionStore *self)
+{
+	g_return_val_if_fail (LRG_IS_CONDITION_STORE (self), NULL);
+	return write_all (self, NULL, 0.0);
+}
+
+GBytes *
+lrg_condition_store_write_around (LrgConditionStore *self,
+                                  const gfloat      *eye,
+                                  gdouble            radius,
+                                  guint64           *since)
+{
+	g_return_val_if_fail (LRG_IS_CONDITION_STORE (self), NULL);
+	g_return_val_if_fail (eye != NULL, NULL);
+	if (since != NULL)
+		*since = self->serial;
+	return write_all (self, eye, isfinite (radius) ? radius : 1e9);
+}
+
+/* Numbers of channels as they were to what they are; adds those that are missing. */
+static gboolean
+map_kinds (LrgConditionStore *self,
+           LrgConditionKinds *old,
+           guint             *channels,
+           guint             *layers)
+{
+	gboolean same = TRUE;
+	guint    i;
+
+	for (i = 0; i < _lrg_condition_kinds_n_channels (old); i++)
+	{
+		LrgConditionChannel def = *lrg_condition_kinds_get_channel (old, i);
+		gint                at = lrg_condition_kinds_find_channel (self->kinds, def.name);
+
+		if (at < 0)
+		{
+			def.law = LRG_CONDITION_LAW_NONE;
+			at = lrg_condition_kinds_add_channel (self->kinds, &def, NULL, NULL, NULL, NULL);
+		}
+		channels[i] = at < 0 ? G_MAXUINT : (guint) at;
+		same &= at == (gint) i && lrg_condition_kinds_get_channel (self->kinds, i)->precision == def.precision
+		        && lrg_condition_kinds_get_channel (self->kinds, i)->initial == def.initial;
+	}
+	for (i = 0; i < _lrg_condition_kinds_n_layers (old); i++)
+	{
+		const LrgConditionLayerKind *kind = lrg_condition_kinds_get_layer (old, i);
+		gint                         at = lrg_condition_kinds_find_layer (self->kinds, kind->name);
+
+		if (at < 0)
+			at = lrg_condition_kinds_add_layer (self->kinds, kind, NULL);
+		layers[i] = at < 0 ? G_MAXUINT : (guint) at;
+		same &= at == (gint) i && lrg_condition_kinds_get_layer (self->kinds, i)->precision == kind->precision;
+	}
+	return same;
+}
+
+typedef struct
+{
+	guint32 id;
+	Memo   *memo;
+} Read;
+
+static void
+read_free (gpointer data)
+{
+	g_free (((Read *) data)->memo);
+}
+
+static gboolean
+read_all (LrgConditionStore  *self,
+          GBytes             *bytes,
+          gboolean            instead,
+          GError            **error)
+{
+	g_autoptr(GBytes)            plain = NULL;
+	g_autoptr(LrgConditionKinds) old = NULL;
+	g_autoptr(GPtrArray)         places = g_ptr_array_new_with_free_func (g_object_unref);
+	g_autoptr(GArray)            memos = g_array_new (FALSE, TRUE, sizeof (Read));
+	const guint8                *data;
+	const guint8                *end;
+	const gchar                 *wrong = "it is broken";
+	gsize                        size;
+	gdouble                      start;
+	gdouble                      now;
+	guint64                      serial;
+	guint64                      n;
+	guint64                      v;
+	guint32                      id = 0;
+	guint                        channels[LRG_CONDITION_MAX_CHANNELS];
+	guint                        layers[LRG_CONDITION_MAX_CHANNELS];
+	gboolean                     same;
+	guint                        i;
+
+	g_array_set_clear_func (memos, read_free);
+	data = g_bytes_get_data (bytes, &size);
+	if (size < 6 || memcmp (data, MAGIC, 4) != 0)
+	{
+		wrong = "it is none";
+		goto broken;
+	}
+	if (data[4] != VERSION)
+	{
+		wrong = "it is of another version";
+		goto broken;
+	}
+	{
+		GByteArray *in = g_byte_array_new ();
+
+		g_byte_array_append (in, data + 5, (guint) (size - 5));
+		plain = squeeze (in, TRUE);
+	}
+	if (plain == NULL)
+		goto broken;
+	data = g_bytes_get_data (plain, &size);
+	end = data + size;
+	if (!get_double (&data, end, &start) || !get_double (&data, end, &now) || !(now >= start) || fabs (now) > 1e12
+	    || fabs (start) > 1e12 || !_lrg_condition_get_uint (&data, end, &serial))
+		goto broken;
+	old = get_kinds (&data, end);
+	if (old == NULL || !_lrg_condition_get_uint (&data, end, &n) || n > G_MAXUINT16 + 1u || n == 0)
+		goto broken;
+	for (i = 0; i < n; i++)
+	{
+		LrgConditionHistory *history = lrg_condition_history_new (0.0);
+
+		g_ptr_array_add (places, history);
+		if (!_lrg_condition_history_read (history, &data, end))
+			goto broken;
+	}
+	if (!_lrg_condition_get_uint (&data, end, &n))
+		goto broken;
+	for (i = 0; i < n; i++)
+	{
+		guint64                 length;
+		guint64                 best;
+		guint64                 seen;
+		Read                    read;
+		g_autoptr(LrgCondition) check = NULL;
+
+		if (!_lrg_condition_get_uint (&data, end, &v) || !_lrg_condition_get_uint (&data, end, &length)
+		    || !_lrg_condition_get_uint (&data, end, &best) || !_lrg_condition_get_uint (&data, end, &seen)
+		    || (length >> 1) > (guint64) (end - data) || (i > 0 && v == 0) || v > G_MAXUINT32 - id)
+			goto broken;
+		id += (guint32) v;
+		read.id = id;
+		read.memo = g_malloc (sizeof (Memo) + (gsize) (length >> 1));
+		read.memo->size = (guint32) (length >> 1);
+		read.memo->keep = (guint8) (length & 1);
+		read.memo->best = (guint16) MIN (best, KEPT_SPOTS);
+		read.memo->seen = (gfloat) MIN ((gdouble) seen * 60.0, 1e12);
+		memcpy (read.memo->bytes, data, read.memo->size);
+		data += read.memo->size;
+		g_array_append_val (memos, read);
+		{
+			g_autoptr(GBytes) one = g_bytes_new_static (read.memo->bytes, read.memo->size);
+
+			check = lrg_condition_new_from_bytes (old, NULL, 1.0, one, NULL);
+		}
+		if (check == NULL)
+			goto broken;
+	}
+	if (data != end)
+		goto broken;
+
+	/* it is good: from here on nothing fails */
+	while (self->awake->len > 0)
+	{
+		Thing *thing = awake_one (self, self->awake->len - 1);
+
+		if (instead)
+			thing->awake->touched = FALSE;
+		thing_sleep (self, thing);
+	}
+	if (instead)
+	{
+		g_hash_table_remove_all (self->memos);
+		self->memory = 0;
+		self->start = start;
+		self->now = now;
+		self->serial = MAX (self->serial, serial);
+	}
+	for (i = 0; i < places->len; i++)
+		if (i < self->places->len)
+			g_set_object ((LrgConditionHistory **) &self->places->pdata[i], places->pdata[i]);
+		else
+			g_ptr_array_add (self->places, g_object_ref (places->pdata[i]));
+	same = map_kinds (self, old, channels, layers);
+	for (i = 0; i < memos->len; i++)
+	{
+		const Read *read = &g_array_index (memos, Read, i);
+		gdouble     seen = read->memo->seen + start;
+
+		if (same)
+		{
+			(void) memo_put (self, read->id, read->memo->bytes, read->memo->size, seen, read->memo->best, read->memo->keep != 0);
+		}
+		else
+		{
+			g_autoptr(GBytes) one = g_bytes_new_static (read->memo->bytes, read->memo->size);
+			g_autoptr(GBytes) other = _lrg_condition_translate (one, old, self->kinds, channels, layers);
+
+			if (other != NULL)
+				(void) memo_put (self, read->id, g_bytes_get_data (other, NULL), g_bytes_get_size (other), seen, read->memo->best,
+				                 read->memo->keep != 0);
+		}
+	}
+	return TRUE;
+
+broken:
+	g_set_error (error, LRG_CONDITION_ERROR, LRG_CONDITION_ERROR_CORRUPT, "the memory of a world cannot be read: %s", wrong);
+	return FALSE;
+}
+
+gboolean
+lrg_condition_store_load (LrgConditionStore  *self,
+                          GBytes             *bytes,
+                          GError            **error)
+{
+	g_return_val_if_fail (LRG_IS_CONDITION_STORE (self), FALSE);
+	g_return_val_if_fail (bytes != NULL, FALSE);
+	return read_all (self, bytes, TRUE, error);
+}
+
+/* ==========================================================================
+ * Other players
+ * ========================================================================== */
+
+GBytes *
+lrg_condition_store_write_news (LrgConditionStore *self,
+                                const gfloat      *eye,
+                                gdouble            radius,
+                                guint64           *since)
+{
+	GByteArray *out = NULL;
+	const News *first;
+	GList      *l;
+
+	g_return_val_if_fail (LRG_IS_CONDITION_STORE (self), NULL);
+	g_return_val_if_fail (eye != NULL && since != NULL, NULL);
+
+	first = g_queue_peek_head (&self->news);
+	if (*since >= self->serial)
+		return NULL;
+	if (first == NULL || *since + 1 < first->serial)
+	{
+		/* he has missed too much */
+		return lrg_condition_store_write_around (self, eye, radius, since);
+	}
+	/* what is new is at the end */
+	for (l = self->news.tail; l != NULL && ((News *) l->data)->serial > *since; l = l->prev)
+		;
+	for (l = l != NULL ? l->next : self->news.head; l != NULL; l = l->next)
+	{
+		const News *news = l->data;
+		gsize       size;
+		const void *data = g_bytes_get_data (news->bytes, &size);
+
+		if (!news->everywhere && !is_near (news->position, eye, radius))
+			continue;
+		if (out == NULL)
+			out = g_byte_array_new ();
+		g_byte_array_append (out, data, (guint) size);
+	}
+	*since = self->serial;
+	return out != NULL ? g_byte_array_free_to_bytes (out) : NULL;
+}
+
+/* The host says how it came out.  Who has the same but for a little keeps his own,
+ * which is finer. */
+static void
+settle (LrgConditionStore *self,
+        guint32            id,
+        GBytes            *bytes)
+{
+	Thing                  *thing = thing_of (self, id);
+	g_autoptr(LrgCondition) his = NULL;
+	g_autoptr(LrgCondition) mine = NULL;
+
+	if (thing == NULL)
+	{
+		(void) memo_put (self, id, g_bytes_get_data (bytes, NULL), g_bytes_get_size (bytes), self->now, LRG_CONDITION_COARSE, FALSE);
+		return;
+	}
+	his = lrg_condition_new_from_bytes (self->kinds, thing->surface, thing->area, bytes, NULL);
+	if (his == NULL)
+		return;
+	lrg_condition_set_seed (his, id);
+	thing_advance (self, thing, his);
+	if (thing->awake == NULL)
+		thing_wake (self, thing, 1);
+	else
+		thing_advance (self, thing, thing->awake->condition);
+	if (!thing->awake->touched && memo_of (self, id) != NULL)
+		mine = thing_recall (self, thing);
+	else
+		mine = lrg_condition_copy (thing->awake->condition);
+	lrg_condition_set_detail (mine, MIN (lrg_condition_get_detail (mine), lrg_condition_get_detail (his)));
+	if (_lrg_condition_is_close (mine, his, 0.05))
+		return;
+	lrg_condition_free (thing->awake->condition);
+	thing->awake->condition = g_steal_pointer (&his);
+	thing->awake->touched = TRUE;
+	thing->awake->changed = self->now;
+}
+
+gboolean
+lrg_condition_store_apply (LrgConditionStore  *self,
+                           GBytes             *bytes,
+                           GError            **error)
+{
+	const guint8 *data;
+	const guint8 *end;
+	gsize         size;
+
+	g_return_val_if_fail (LRG_IS_CONDITION_STORE (self), FALSE);
+	g_return_val_if_fail (bytes != NULL, FALSE);
+
+	self->replica = TRUE;
+	data = g_bytes_get_data (bytes, &size);
+	end = data + size;
+	if (size >= 4 && memcmp (data, MAGIC, 4) == 0)
+		return read_all (self, bytes, FALSE, error);
+	while (data < end)
+	{
+		const gchar what = (gchar) *data++;
+		guint64     id;
+		guint64     channel = 0;
+		guint64     v;
+		gfloat      position[3];
+		gdouble     radius;
+		gdouble     amount;
+
+		if (what == 'W')
+		{
+			LrgConditionWeather weather;
+			LrgConditionHistory *history;
+			gdouble             time;
+			guint               i;
+
+			if (!get_time (&data, end, &time) || !_lrg_condition_get_uint (&data, end, &v)
+			    || !_lrg_condition_get_float (&data, end, &weather.temperature)
+			    || !_lrg_condition_get_float (&data, end, &weather.humidity)
+			    || !_lrg_condition_get_float (&data, end, &weather.wind) || !_lrg_condition_get_float (&data, end, &weather.rain))
+				goto broken;
+			for (i = 0; i < LRG_CONDITION_N_EXTRA; i++)
+				if (!_lrg_condition_get_float (&data, end, &weather.extra[i]))
+					goto broken;
+			history = v <= G_MAXUINT16 ? lrg_condition_store_get_history (self, (guint) v) : NULL;
+			if (history != NULL)
+				lrg_condition_history_set (history, time, &weather);
+			continue;
+		}
+		if (!_lrg_condition_get_uint (&data, end, &id) || id > G_MAXUINT32)
+			goto broken;
+		if (what == 'C')
+		{
+			g_autoptr(GBytes) one = NULL;
+
+			if (!_lrg_condition_get_uint (&data, end, &v) || v > (guint64) (end - data))
+				goto broken;
+			one = g_bytes_new (data, v);
+			data += v;
+			{
+				g_autoptr(LrgCondition) check = lrg_condition_new_from_bytes (self->kinds, NULL, 1.0, one, error);
+
+				if (check == NULL)
+					return FALSE;
+			}
+			settle (self, (guint32) id, one);
+			continue;
+		}
+		if ((what == 'A' || what == 'L') && (!_lrg_condition_get_uint (&data, end, &channel) || channel >= LRG_CONDITION_MAX_CHANNELS))
+			goto broken;
+		if ((what != 'A' && what != 'L' && what != 'O') || !get_where (&data, end, position, &radius)
+		    || !_lrg_condition_get_float (&data, end, &amount))
+			goto broken;
+		if (what == 'A')
+		{
+			(void) lrg_condition_store_happen (self, (guint32) id, (guint) channel, radius > 0.0 ? position : NULL, radius, amount);
+		}
+		else if (what == 'O')
+		{
+			(void) lrg_condition_store_wipe (self, (guint32) id, radius > 0.0 ? position : NULL, radius, amount);
+		}
+		else
+		{
+			if (!_lrg_condition_get_uint (&data, end, &v) || v > 127)
+				goto broken;
+			lrg_condition_store_add_layer (self, (guint32) id, (guint) channel, radius > 0.0 ? position : NULL, radius, amount,
+			                               (gdouble) v / 127.0);
+		}
+	}
+	return TRUE;
+
+broken:
+	g_set_error_literal (error, LRG_CONDITION_ERROR, LRG_CONDITION_ERROR_CORRUPT, "news of things that cannot be read");
+	return FALSE;
+}
+
+void
+lrg_condition_store_get_stats (LrgConditionStore *self,
+                               LrgConditionStats *stats)
+{
+	guint i;
+
+	g_return_if_fail (LRG_IS_CONDITION_STORE (self));
+	g_return_if_fail (stats != NULL);
+
+	memset (stats, 0, sizeof *stats);
+	stats->things = self->things->len;
+	stats->awake = self->awake->len;
+	stats->remembered = g_hash_table_size (self->memos);
+	/* a hash table of GLib has a power of two of places, of 12 bytes for small keys
+	 * and of 20 with pointers */
+	stats->thing_bytes = (sizeof (Thing) + 20) * (gsize) self->things->len;
+	stats->memory_bytes = self->memory + 20 * (gsize) stats->remembered;
+	for (i = 0; i < self->awake->len; i++)
+	{
+		const Thing *thing = awake_one (self, i);
+
+		stats->awake_bytes += sizeof (Awake) + sizeof (guint32) + lrg_condition_get_memory (thing->awake->condition);
+	}
+	for (i = 0; i < self->places->len; i++)
+		stats->place_bytes += _lrg_condition_history_memory (self->places->pdata[i]);
+	stats->spots = self->spots;
+	stats->coarsened = self->coarsened;
+	stats->forgotten = self->forgotten;
+	stats->explained = self->explained;
+}

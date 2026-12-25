@@ -206,6 +206,7 @@ TEST_SOURCES := \
 	test-bond-extreme.c \
 	test-bond-full.c \
 	test-liquid-displace.c \
+	test-condition.c \
 	test-depth.c \
 	test-depth-level.c \
 	test-ocean-sea.c \

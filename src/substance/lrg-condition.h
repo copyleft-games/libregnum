@@ -294,6 +294,22 @@ gdouble lrg_condition_get_thickness (const LrgCondition *self,
                                      gint                cell);
 
 /**
+ * lrg_condition_get_added_mass:
+ * @self: an #LrgCondition
+ * @density: of what it is made of, kg/m3
+ *
+ * How much heavier it is than when it was new: all liquids and layers, less the
+ * thickness that is gone.
+ *
+ * Returns: kg, below 0 when more has gone than come
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_condition_get_added_mass (const LrgCondition *self,
+                                      gdouble             density);
+
+/**
  * lrg_condition_advance:
  * @self: an #LrgCondition
  * @traits: what it is made of
