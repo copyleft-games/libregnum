@@ -6,11 +6,11 @@
 *[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Substance]]* > Library
 #+end_quote
 
-128 materials, one file each in =data/materials/=, made like any other: copy, change or replace them. All numbers are at 20 C (ice and snow: as cold as they are), dry as in a room and loaded slowly. Each number of a file names where it was seen, or says that it is a guess; =examples/materials show NAME= prints it. Liquids are [[file:../liquid/liquids.org][LrgLiquid]].
+Some 130 materials, one file each in =data/materials/=, made like any other: copy, change or replace them. All numbers are at 20 C (ice and snow: as cold as they are), dry as in a room and loaded slowly. Each number of a file names where it was seen, or says that it is a guess; =examples/materials show NAME= prints it. Liquids are [[file:../liquid/liquids.org][LrgLiquid]].
 
-Of 1996 numbers in the files 1217 have a source and 779 are guesses. What a file leaves out comes from its class and is a guess too. Guesses are thickest where handbooks are thin: toughness of plastics, foams and tissue, everything about cloth but its weight and fire, food, the angle of water on whatever is not a plastic, colours, rot.
+Of some 2000 numbers in the files three in five have a source, the others are guesses (=make test= counts them). What a file leaves out comes from its class and is a guess too. Guesses are thickest where handbooks are thin: toughness of plastics, foams and tissue, everything about cloth but its weight and fire, food, the angle of water on whatever is not a plastic, colours, rot.
 
-=make test= reads every file, asks whether the numbers of a material fit each other (nothing breaks before it can stretch that far, or yields above where it breaks), and holds materials against each other in a dozen orders, as in Ashby's charts.
+=make test= reads every file, asks whether the numbers of a material fit each other (nothing breaks before it can stretch that far, or yields above where it breaks), and holds materials against each other in a dozen orders, as in Ashby's charts, and holds the speed of sound and of warmth in them, which are worked out, against measured ones.
 
 | Material | kg/m3 | stiffness GPa | breaks at MPa | toughness MPa m^1/2 | W/(m K) |
 |-
@@ -106,6 +106,7 @@ Of 1996 numbers in the files 1217 have a source and 779 are guesses. What a file
 | =polyurethane-foam= | 40 | 0.0075 | 0.255 | 0.03 | 0.027 |
 | =ptfe= | 2200 | 0.5 | 23 | 1.5 | 0.25 |
 | =pvc= | 1415 | 3 | 56 | 2.5 | 0.19 |
+| =soft-foam= | 32 | 2.4e-05 | 0.09 | 0.003 | 0.038 |
 |-
 | /rubber/ | | | | | |
 | =hard-rubber= | 1150 | 2.5 | 39 | 1 | 0.17 |
@@ -146,12 +147,12 @@ Of 1996 numbers in the files 1217 have a source and 779 are guesses. What a file
 |-
 | /tissue/ | | | | | |
 | =bone= | 1908 | 18 | 130 | 5 | 0.32 |
-| =cartilage= | 1100 | 0.015 | 13 | 0.058 | 0.487 |
-| =fat= | 911 | 1e-05 | 0.005 | 0.0005 | 0.211 |
+| =cartilage= | 1100 | 0.00055 | 13 | 0.058 | 0.487 |
+| =fat= | 911 | 3.25e-06 | 0.005 | 0.0003 | 0.211 |
 | =horn= | 1300 | 6.1 | 137 | 4 | 0.25 |
-| =liver= | 1079 | 0.00013 | 0.0402 | 0.003 | 0.519 |
-| =muscle= | 1090 | 0.00045 | 0.16 | 0.01 | 0.495 |
-| =skin= | 1109 | 0.083 | 21.6 | 0.02 | 0.372 |
+| =liver= | 1079 | 4.1e-06 | 0.0402 | 0.00082 | 0.519 |
+| =muscle= | 1090 | 7e-06 | 0.16 | 0.0013 | 0.495 |
+| =skin= | 1109 | 8.5e-05 | 21.6 | 0.012 | 0.372 |
 |-
 | /food/ | | | | | |
 | =apple= | 840 | 0.003 | 0.25 | 0.015 | 0.39 |
@@ -159,7 +160,7 @@ Of 1996 numbers in the files 1217 have a source and 779 are guesses. What a file
 | =bread= | 250 | 2e-05 | 0.005 | 0.0005 | 0.1 |
 | =cheese= | 1080 | 0.0003 | 0.04 | 0.002 | 0.32 |
 | =chocolate-bar= | 1290 | 1 | 1.5 | 0.1 | 0.2 |
-| =dough= | 1150 | 1e-05 | 0.005 | 0.0002 | 0.4 |
+| =dough= | 1076 | 1e-05 | 0.005 | 0.0002 | 0.4 |
 | =potato= | 1080 | 0.0035 | 0.6 | 0.025 | 0.55 |
 | =tallow= | 950 | 0.05 | 0.2 | 0.1 | 0.2 |
 | =wax= | 900 | 0.5 | 1 | 0.1 | 0.25 |

@@ -1273,6 +1273,12 @@ Registry name =air-sound3d=, since 0.36. Gives a level air that carries sound: a
 :END:
 Registry name =air-surface3d=, since 0.36. What an entity and everything below it is made of for sound, heat and air (=material=), and whether air stops at it at all (=solid=). It does nothing by itself: an =LrgAirGrid= reads it. See [[file:../air/materials.org::#air-surface-component][Air materials]].
 
+** LrgSubstancePartsComponent
+:PROPERTIES:
+:CUSTOM_ID: substance-parts-component
+:END:
+Registry name =material-parts3d=, since 0.36. Which parts of the material system (weight, decay, heat, ...) are on for an entity and everything below it, and how strong: =parts: "weight, decay: 10, heat: off"=. See [[file:../substance/parts.org][Parts]].
+
 ** LrgAirGunComponent
 :PROPERTIES:
 :CUSTOM_ID: air-gun-component

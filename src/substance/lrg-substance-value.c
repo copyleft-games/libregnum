@@ -64,9 +64,6 @@ _lrg_substance_value_clear (SubstanceValue *self)
 	for (a = 0; a < SUBSTANCE_AXES; a++)
 		free_curve (self->curves[a]);
 	_lrg_substance_rule_unref (self->rule);
-	g_free (self->text);
-	g_free (self->source);
-	g_free (self->from);
 	memset (self, 0, sizeof *self);
 }
 
@@ -268,7 +265,7 @@ read_numbers (SubstanceValue              *self,
 			return FALSE;
 		}
 		self->base = self->plain = NAN;
-		self->text = g_strdup ("none");
+		self->text = g_intern_static_string ("none");
 		return TRUE;
 	}
 	if (entry->value != NULL)
@@ -376,7 +373,7 @@ _lrg_substance_value_init (SubstanceValue        *self,
 	self->property = property;
 	self->kind = p->kind;
 	self->guess = entry->guess;
-	self->source = g_strdup (entry->source);
+	self->source = g_intern_string (entry->source);
 	self->plain = self->base = NAN;
 	if (p->worked_out)
 	{
@@ -409,7 +406,7 @@ _lrg_substance_value_init (SubstanceValue        *self,
 		if (read_color (entry->value, self->color))
 		{
 			self->kind = LRG_SUBSTANCE_KIND_COLOR;
-			self->text = g_strdup (entry->value);
+			self->text = g_intern_string (entry->value);
 			return TRUE;
 		}
 		loose = *p;
@@ -427,7 +424,7 @@ _lrg_substance_value_init (SubstanceValue        *self,
 			{
 				/* kept in SI units */
 				self->plain = self->base = self->base * unit.factor + unit.offset;
-				self->text = g_strdup (entry->value);
+				self->text = g_intern_string (entry->value);
 				return TRUE;
 			}
 			again = *self;
@@ -441,7 +438,7 @@ _lrg_substance_value_init (SubstanceValue        *self,
 		}
 		self->base = NAN;
 		self->kind = LRG_SUBSTANCE_KIND_TEXT;
-		self->text = g_strdup (entry->value);
+		self->text = g_intern_string (entry->value);
 		return TRUE;
 	}
 	if (p->kind == LRG_SUBSTANCE_KIND_NUMBER)
@@ -451,7 +448,7 @@ _lrg_substance_value_init (SubstanceValue        *self,
 		g_set_error (error, LRG_SUBSTANCE_ERROR, LRG_SUBSTANCE_ERROR_PARSE, "%s:%u: %s has no curve", where, entry->line, p->name);
 		return FALSE;
 	}
-	self->text = g_strdup (entry->value);
+	self->text = g_intern_string (entry->value);
 	if (p->kind == LRG_SUBSTANCE_KIND_COLOR && !read_color (entry->value, self->color))
 	{
 		g_set_error (error, LRG_SUBSTANCE_ERROR, LRG_SUBSTANCE_ERROR_PARSE, "%s:%u: %s: \"%.40s\" is no colour; write \"#8c6440\", with the quotes",
@@ -522,11 +519,11 @@ work_out (Build         *b,
 		v = b->own[property] = g_new0 (SubstanceValue, 1);
 		v->property = property;
 		v->rule = _lrg_substance_rule_ref (rule);
-		v->source = g_strdup (_lrg_substance_rule_get_text (rule));
-		v->from = g_strdup (from);
+		v->source = g_intern_string (_lrg_substance_rule_get_text (rule));
+		v->from = g_intern_string (from);
 	}
 	else if (v->source == NULL)
-		v->source = g_strdup (_lrg_substance_rule_get_text (rule));
+		v->source = g_intern_string (_lrg_substance_rule_get_text (rule));
 	v->kind = LRG_SUBSTANCE_KIND_NUMBER;
 	v->origin = LRG_SUBSTANCE_ORIGIN_WORKED_OUT;
 	v->guess = v->guess || guess;
@@ -587,7 +584,7 @@ read_docs (Build         *b,
 					g_set_error (error, LRG_SUBSTANCE_ERROR, LRG_SUBSTANCE_ERROR_RANGE, "%s: too many properties", where);
 				return FALSE;
 			}
-			v->from = g_strdup (doc->name);
+			v->from = g_intern_string (doc->name);
 			if (classes)
 			{
 				v->origin = LRG_SUBSTANCE_ORIGIN_GUESSED;
@@ -663,7 +660,7 @@ check_strengths (Build        *b,
 	follows->guess = TRUE;
 	follows->origin = LRG_SUBSTANCE_ORIGIN_WORKED_OUT;
 	g_clear_pointer (&follows->rule, _lrg_substance_rule_unref);
-	g_set_str (&follows->source, follows == high ? "not below its yield strength" : "not above its tensile strength");
+	follows->source = follows == high ? "not below its yield strength" : "not above its tensile strength";
 	/* what follows from it follows again; rules stand on each other a few deep */
 	for (round = 0; round < 4; round++)
 		for (i = 1; i < b->n; i++)
@@ -725,6 +722,34 @@ hash_value (guint64               hash,
 	return hash;
 }
 
+/* The same list for the same words, for ever: lrg_substance_get_lineage() hands it
+ * out.  There are as many as there are families. */
+const gchar **
+_lrg_substance_intern_list (GPtrArray *words)
+{
+	static GMutex      lock;
+	static GHashTable *lists;
+	g_autoptr(GString) key = g_string_new (NULL);
+	const gchar      **list;
+	guint              i;
+
+	for (i = 0; i < words->len; i++)
+		g_string_append_printf (key, "%s\n", (const gchar *) g_ptr_array_index (words, i));
+	g_mutex_lock (&lock);
+	if (lists == NULL)
+		lists = g_hash_table_new (g_str_hash, g_str_equal);
+	list = g_hash_table_lookup (lists, key->str);
+	if (list == NULL)
+	{
+		list = g_new0 (const gchar *, words->len + 1);
+		for (i = 0; i < words->len; i++)
+			list[i] = g_ptr_array_index (words, i);
+		g_hash_table_insert (lists, g_strdup (key->str), list);
+	}
+	g_mutex_unlock (&lock);
+	return list;
+}
+
 static SubstanceData *
 finish (Build       *b,
         GPtrArray   *docs,
@@ -732,10 +757,10 @@ finish (Build       *b,
         const gchar *class_name)
 {
 	SubstanceData           *self = g_new0 (SubstanceData, 1);
-	g_autoptr(GStrvBuilder)  lineage = g_strv_builder_new ();
+	g_autoptr(GPtrArray)     lineage = g_ptr_array_new ();
 	guint                    i;
 
-	self->class_name = g_strdup (class_name);
+	self->class_name = g_intern_string (class_name);
 	self->n_slots = b->n;
 	self->slots = g_new0 (guint16, b->n);
 	for (i = 1; i < b->n; i++)
@@ -759,13 +784,13 @@ finish (Build       *b,
 
 		/* oak may be based on the oak below it */
 		if (i == 0 || strcmp (name, ((SubstanceDoc *) g_ptr_array_index (docs, i - 1))->name) != 0)
-			g_strv_builder_add (lineage, name);
+			g_ptr_array_add (lineage, (gpointer) g_intern_string (name));
 	}
 	for (i = 0; i < classes->len; i++)
-		g_strv_builder_add (lineage, ((SubstanceDoc *) g_ptr_array_index (classes, i))->name);
+		g_ptr_array_add (lineage, (gpointer) g_intern_string (((SubstanceDoc *) g_ptr_array_index (classes, i))->name));
 	if (classes->len == 0 && class_name != NULL)
-		g_strv_builder_add (lineage, class_name);
-	self->lineage = g_strv_builder_end (lineage);
+		g_ptr_array_add (lineage, (gpointer) g_intern_string (class_name));
+	self->lineage = _lrg_substance_intern_list (lineage);
 	for (i = 0; self->lineage[i] != NULL; i++)
 		add_text (&self->stamp, self->lineage[i]);
 	return self;
@@ -825,7 +850,10 @@ _lrg_substance_data_new (GPtrArray  *docs,
 			b.own[property]->property = property;
 			b.own[property]->kind = LRG_SUBSTANCE_KIND_TEXT;
 			b.own[property]->origin = first->class_name != NULL ? LRG_SUBSTANCE_ORIGIN_GIVEN : LRG_SUBSTANCE_ORIGIN_TAKEN_OVER;
-			b.own[property]->text = g_strdup (class_name);
+			b.own[property]->text = g_intern_string (class_name);
+			for (i = 0; i < docs->len && b.own[property]->from == NULL; i++)
+				if (((SubstanceDoc *) g_ptr_array_index (docs, i))->class_name != NULL)
+					b.own[property]->from = g_intern_string (((SubstanceDoc *) g_ptr_array_index (docs, i))->name);
 			b.own[property]->plain = b.own[property]->base = NAN;
 		}
 		b.known[property] = TRUE;
@@ -886,7 +914,5 @@ _lrg_substance_data_free (SubstanceData *self)
 		_lrg_substance_value_clear (&self->values[i]);
 	g_free (self->values);
 	g_free (self->slots);
-	g_free (self->class_name);
-	g_strfreev (self->lineage);
 	g_free (self);
 }

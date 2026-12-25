@@ -13,7 +13,7 @@ grain-stiffness: 0.2
 conductivity: 0.084 W/(m K)
 heat-capacity: 1000 J/(kg K)
 ignition-point: 349 C
-burning-heat: 29.6 MJ/kg
+burning-heat: 28.4 MJ/kg
 burning-rate: 0.003 kg/(m2 s)
 char-share: 0.03
 ash-share: 0.03
@@ -31,7 +31,7 @@ sources:
   engineeringtoolbox.com/thermal-conductivity-d_429.html: conductivity
   engineeringtoolbox.com/specific-heat-solids-d_154.html: heat-capacity
   engineeringtoolbox.com/fuels-ignition-temperatures-d_171.html: ignition-point
-  engineeringtoolbox.com/fuels-higher-calorific-values-d_169.html: burning-heat
+  engineeringtoolbox.com/fuels-higher-calorific-values-d_169.html, lower value: burning-heat
   "guess: it glows": burning-rate
   "guess: it burns to ash": char-share
   "guess: all pores full": water-capacity

@@ -111,6 +111,7 @@ test_sense (void)
 	{
 		const gdouble density = ask (names[i], "density");
 		const gdouble stiffness = ask (names[i], "stiffness");
+		const gdouble stretched = ask (names[i], "stretched-stiffness");
 		const gdouble tensile = ask (names[i], "tensile-strength");
 		const gdouble stretch = ask (names[i], "strain-at-break");
 		const gdouble by_volume = density * ask (names[i], "heat-capacity");
@@ -120,8 +121,10 @@ test_sense (void)
 
 #define SENSE(what) G_STMT_START { if (!(what)) g_error ("%s: not true: %s", names[i], #what); } G_STMT_END
 		SENSE (ask (names[i], "yield-strength") <= tensile * 1.001);
-		/* it cannot break before it is stretched as far as its stiffness allows */
-		SENSE (tensile / stiffness <= stretch * 1.6 + 1e-9);
+		/* it cannot break before it is stretched as far as its stiffness allows, or that
+		 * which it has when its fibres are straight */
+		SENSE (stretched >= stiffness * 0.999);
+		SENSE (tensile / stretched <= stretch * 1.6 + 1e-9);
 		/* no thing is stronger than a tenth of its stiffness, but rubber */
 		SENSE (tensile <= 0.3 * stiffness || stretch > 0.3);
 		/* solid things take 1 to 4.5 MJ to warm a cubic metre by a degree, those
@@ -233,6 +236,56 @@ volts (const gchar *a,
 	return lrg_substance_pair_get_galvanic (pair);
 }
 
+/* What is worked out, beside what was measured by itself: a bar of it and a block. */
+static void
+test_worked_out (void)
+{
+	/* engineeringtoolbox.com/sound-speed-solids-d_713.html, extensional and
+	 * longitudinal waves, m/s; 0 for none given.  Its brick (4200) is a denser one. */
+	static const struct
+	{
+		const gchar *name;
+		gdouble      bar;
+		gdouble      block;
+	} sound[] = {
+		{ "aluminium", 5000, 6420 }, { "brass", 3480, 4700 }, { "copper", 3750, 5010 }, { "gold", 2030, 3240 }, { "lead", 1210, 1960 },
+		{ "tin", 2730, 3320 }, { "titanium", 5090, 6070 }, { "tungsten", 4620, 5220 }, { "zinc", 3850, 4210 }, { "silver", 2680, 3650 },
+		{ "mild-steel", 5180, 5940 }, { "stainless-steel", 5000, 5790 }, { "nickel", 4900, 6040 }, { "quartz-glass", 5760, 5968 },
+		{ "acrylic", 1840, 2680 }, { "polyethylene", 920, 1950 }, { "polystyrene", 1840, 2350 }, { "nylon", 1800, 2620 },
+		{ "marble", 3810, 0 }, { "slate", 4510, 0 }, { "concrete", 0, 3700 }, { "granite", 0, 5950 },
+		{ "oak", 3960, 0 }, { "pine", 4150, 0 }, { "ice", 0, 3840 }
+	};
+	/* en.wikipedia.org/wiki/Thermal_diffusivity, mm2/s */
+	static const struct
+	{
+		const gchar *name;
+		gdouble      is;
+	} heat[] = {
+		{ "silver", 166 }, { "gold", 127 }, { "copper", 111 }, { "aluminium", 64 }, { "tin", 40 }, { "mild-steel", 18.8 }, { "hard-steel", 11.7 },
+		{ "stainless-steel", 4.2 }, { "alumina", 12 }, { "sandstone", 1.13 }, { "ice", 1.02 }, { "window-glass", 0.34 }, { "brick", 0.52 },
+		{ "pvc", 0.08 }, { "nylon", 0.09 }
+	};
+	guint i;
+
+	for (i = 0; i < G_N_ELEMENTS (sound); i++)
+	{
+		const gdouble bar = lrg_substance_get_sound_speed (get (sound[i].name), FALSE);
+		const gdouble block = lrg_substance_get_sound_speed (get (sound[i].name), TRUE);
+
+		if (sound[i].bar > 0.0 && fabs (log (bar / sound[i].bar)) > log (1.3))
+			g_error ("%s: a bar carries sound at %g m/s, measured %g", sound[i].name, bar, sound[i].bar);
+		if (sound[i].block > 0.0 && fabs (log (block / sound[i].block)) > log (1.45))
+			g_error ("%s: a block carries sound at %g m/s, measured %g", sound[i].name, block, sound[i].block);
+	}
+	for (i = 0; i < G_N_ELEMENTS (heat); i++)
+	{
+		const gdouble v = 1e6 * ask (heat[i].name, "heat-diffusivity");
+
+		if (fabs (log (v / heat[i].is)) > log (2.0))
+			g_error ("%s: warmth spreads by %g mm2/s, measured %g", heat[i].name, v, heat[i].is);
+	}
+}
+
 /* Names of materials in the file of pairs that are none would never be found. */
 static void
 test_pairs_known (void)
@@ -306,6 +359,7 @@ main (int   argc,
 	g_test_add_func ("/substance-library/complete", test_complete);
 	g_test_add_func ("/substance-library/sense", test_sense);
 	g_test_add_func ("/substance-library/order", test_order);
+	g_test_add_func ("/substance-library/worked-out", test_worked_out);
 	g_test_add_func ("/substance-library/pairs", test_pairs_known);
 	g_test_add_func ("/substance-library/friction", test_friction);
 	result = g_test_run ();

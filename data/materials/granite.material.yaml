@@ -13,8 +13,8 @@ conductivity: 2.8 W/(m K)
 heat-capacity: 790 J/(kg K)
 expansion: 8e-6 1/K
 emissivity: 0.96
-water-capacity: 0.004
-water-uptake: 0.002 kg/(m2 s^1/2)
+water-capacity: 0.0015
+water-uptake: 9.7e-5 kg/(m2 s^1/2)
 color: "#9a918c"
 sources:
   engineeringtoolbox.com/density-solids-d_1265.html, 2600 to 2800: density
@@ -28,6 +28,6 @@ sources:
   engineeringtoolbox.com/specific-heat-solids-d_154.html: heat-capacity
   engineeringtoolbox.com/linear-expansion-coefficients-d_95.html, 7.9 to 8.4: expansion
   engineeringtoolbox.com/emissivity-coefficients-d_447.html, natural surface: emissivity
-  "guess: its pores full of water": water-capacity
-  "guess: hardly drinks, far less than sandstone": water-uptake
+  Mukhopadhyaya and others 2007, Buildings X (web.ornl.gov), table 4, 9.69e-5: water-uptake
+  Mukhopadhyaya and others 2007, Buildings X (web.ornl.gov), table 3a, in the dampest air: water-capacity
   guess: grain-size, color

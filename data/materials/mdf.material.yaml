@@ -15,6 +15,8 @@ grain-ratio: 0.053
 conductivity: 0.14 W/(m K)
 ignition-point: 320 C
 burning-rate: 0.0091 kg/(m2 s)
+burning-heat: 13.4 MJ/kg
+char-share: 0.19
 water-capacity: 0.7
 swelling: 0.25
 break-pattern: voronoi
@@ -22,6 +24,7 @@ color: "#b08a5e"
 sources:
   Wood Handbook FPL-GTR-190 table 12-6, mean of eight mills: density, stiffness, bending-strength
   Blass and Sandhaas, Timber Engineering 2017, table G1-2 (EN 1995-1-2), 0.9 mm charred by the minute, by the density: burning-rate
+  FSRI Materials and Products Database (materials.fsri.org), MDF, worked out here from the files of the micro calorimeter as its scripts do, 12.9 to 14.0 MJ/kg, 19 to 20 % left without air: burning-heat, char-share
   "guess: six tenths of its bending strength, as of hardboard in table 12-5": tensile-strength
   "guess: the internal bond of 1.07 MPa (table 12-6) by the tensile strength": grain-ratio
   "guess: as hardboard in Wood Handbook table 18-2": ignition-point
