@@ -70,7 +70,7 @@ _lrg_make_read_condition (LrgEntity3D *entity,
                           gdouble     *out_rot)
 {
 	LrgComponent *weight;
-	gfloat        numbers[4];
+	gdouble       numbers[4];
 
 	*out_temperature = *out_wetness = *out_loss = *out_rot = NAN;
 	if (entity == NULL)
@@ -85,7 +85,7 @@ _lrg_make_read_condition (LrgEntity3D *entity,
 	g_object_get (weight, "temperature", &numbers[0], "wetness", &numbers[1], "lost", &numbers[2], "charred", &numbers[3], NULL);
 	*out_temperature = numbers[0];
 	*out_wetness = numbers[1];
-	*out_loss = (gdouble) numbers[2] + numbers[3];
+	*out_loss = numbers[2] + numbers[3];
 	return TRUE;
 }
 
