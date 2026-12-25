@@ -5960,6 +5960,29 @@ lrg_nav_direction_get_type (void)
 }
 
 GType
+lrg_window_edges_get_type (void)
+{
+    static gsize g_define_type_id__volatile = 0;
+
+    if (g_once_init_enter (&g_define_type_id__volatile))
+    {
+        static const GFlagsValue values[] = {
+            { LRG_WINDOW_EDGE_NONE, "LRG_WINDOW_EDGE_NONE", "none" },
+            { LRG_WINDOW_EDGE_TOP, "LRG_WINDOW_EDGE_TOP", "top" },
+            { LRG_WINDOW_EDGE_BOTTOM, "LRG_WINDOW_EDGE_BOTTOM", "bottom" },
+            { LRG_WINDOW_EDGE_LEFT, "LRG_WINDOW_EDGE_LEFT", "left" },
+            { LRG_WINDOW_EDGE_RIGHT, "LRG_WINDOW_EDGE_RIGHT", "right" },
+            { 0, NULL, NULL }
+        };
+        GType g_define_type_id =
+            g_flags_register_static (g_intern_static_string ("LrgWindowEdges"), values);
+        g_once_init_leave (&g_define_type_id__volatile, g_define_type_id);
+    }
+
+    return g_define_type_id__volatile;
+}
+
+GType
 lrg_motion_get_type (void)
 {
     static gsize g_define_type_id__volatile = 0;

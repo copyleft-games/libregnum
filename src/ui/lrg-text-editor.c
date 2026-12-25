@@ -50,9 +50,11 @@
 #include <raylib.h>
 
 #include "lrg-text-editor.h"
+#include "lrg-clipboard-reader.h"
 #include "lrg-scrollbar-private.h"
 #include "../text/lrg-font-manager.h"
 #include "../lrg-log.h"
+#include "../core/lrg-platform.h"
 
 /* ==========================================================================
  * Tunables
@@ -2432,10 +2434,11 @@ clipboard_get (void)
 {
 	if (IsWindowReady ())
 	{
-		const char *sys = GetClipboardText ();
+		gchar *sys = lrg_clipboard_dup_text ();
 
 		if (sys != NULL && sys[0] != '\0')
-			return g_strdup (sys);
+			return sys;
+		g_free (sys);
 	}
 	return g_strdup (fallback_clipboard);
 }
@@ -3456,6 +3459,10 @@ handle_key (LrgTextEditor     *self,
 	gboolean typing = !(mods & LRG_INPUT_MODIFIER_SUPER) && (ctrl == alt);
 	Pos      a;
 	Pos      b;
+
+	/* Ctrl+C is the key with the C on it, wherever the layout has it */
+	if (ctrl)
+		key = lrg_platform_get_layout_key (key);
 
 	if (self->completion_visible && !ctrl && !alt)
 	{

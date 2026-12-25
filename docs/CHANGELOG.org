@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: libregnum changelog
 #+created: 2026-11-07T12:00:00-05:00
-#+updated: 2026-12-24T12:00:00-05:00
+#+updated: 2026-12-25T15:00:00-05:00
 #+version: 0.1
 
 * Changelog
@@ -15,6 +15,39 @@
 #+end_quote
 
 The annotated git tag is the release. This page is the human notes. =ROADMAP.md= is the same history in milestone order. Nothing here renames or removes a 0.8 symbol.
+
+** 0.37.1
+:PROPERTIES:
+:CUSTOM_ID: changelog-0-37-1
+:END:
+- *A title bar of one's own* ([[file:modules/ui/window-frame.org][page]]): =lrg_window_frame_is_ours()= says whether the desktop leaves the frame to the program, as GNOME does; =lrg_window_frame_start_move()=, =lrg_window_frame_start_resize()= and =lrg_window_frame_show_menu()= do what only the compositor can.
+- *Fix*: text could not be pasted on GNOME while there was an =LrgClipboardReader= ([[file:modules/ui/input-method.org::#clipboard-text][page]]). =lrg_clipboard_dup_text()= is the text to paste, wherever it comes from; the text widgets, the property grid, the immediate-mode GUI and the editor use it. A program that does not hand its text over is given up after a second instead of never.
+- *An input method takes text back from the application* ([[file:modules/ui/input-method.org::#input-method-client][page]]): =LrgInputMethod::delete-surrounding=, for a client of =lrg_input_method_set_client()=.
+- =lrg_clipboard_reader_get_types()= and =lrg_clipboard_reader_get_serial()=.
+- *An editor inside another program* ([[file:editor/editor-app.org::#embedding-hosted][page]]): =lrg_editor_app_set_hosted()= says that somebody looks at it. New, Open and Quit then ask about unsaved changes, a newer autosave is offered and models get thumbnails; before, an embedded editor counted as headless and threw the work away without a word. =lrg_editor_app_list_unsaved()=, =lrg_editor_app_needs_frame()= and =lrg_editor_app_idle()= are for a host that asks itself and draws on demand (=lrg_canvas_is_animating()= and =LrgEditorServer::handled= too), =lrg_editor_app_set_ray_tracing()= and =lrg_editor_job_abandon_all()= for one whose main thread must not wait.
+- *Quit asks about tabs*: data files, scripts and the sequence with unsaved changes count like the level, its sculpts and pictures, and Save saves them.
+- =lrg_image_document_push_document_undo()=: an undo step of the whole document -- canvas size, layers, their order and settings -- for resizing, cropping and changes of the layer stack. It counts one snapshot per layer against =lrg_image_document_set_undo_limit()=.
+
+** 0.37.0
+:PROPERTIES:
+:CUSTOM_ID: changelog-0-37-0
+:END:
+- *Keys and characters in their order* ([[file:modules/ui/input-and-focus.org::#input-order][page]]): on a slow frame Enter sent a line without its last letters and Backspace took the wrong one, and more than 16 keys were lost. =LrgCanvasInput= has =events= now, with the modifiers of each; =lrg_canvas_input_get_n_events()=, =lrg_canvas_input_get_event()= and =lrg_canvas_input_remove_event()= read and filter them. Frames filled by hand are handled as before.
+- *AltGr types* ([[file:modules/ui/input-and-focus.org::#input-altgr][page]]): the right Alt key is no =LRG_INPUT_MODIFIER_ALT= on layouts where it is AltGr, and =LrgTextArea= and =LrgTextInput= take every character that comes.
+- *Ctrl+C is the key with the C on it* in text widgets and the block editor, on Dvorak, QWERTZ and AZERTY too: =lrg_platform_get_layout_key()=. =LrgTextArea= and =LrgTextInput= know Ctrl+Insert, Shift+Insert and Shift+Delete.
+- *Input methods* ([[file:modules/ui/input-method.org::#input-method-client][page]]): =lrg_input_method_update()= says whether there is something to draw, =lrg_input_method_set_client()= gives the text to the application, =enabled= switches them off. =lrg_input_method_get_composing()= works for =LrgTextInput=; new =lrg_text_input_get_preedit()=.
+- *Fix*: several wheel events between two frames, as touchpads send them, counted as the last one.
+- *Fix*: in an =LrgFlowList= that follows its end, rows put in below the first one shown pushed away what was being read. =notify::at-end= comes for every change.
+- *Fix*: =LrgPostProcessor= drew its picture too large into a window on a monitor with a scale.
+- =LrgCanvasInput= is larger than in 0.36: programs that were built against an older libregnum have to be built again. No source has to change.
+- graylib 0.37.0 (the version only).
+
+** 0.36.4
+:PROPERTIES:
+:CUSTOM_ID: changelog-0-36-4
+:END:
+- *Fix* (graylib 0.36.1): closing the audio device, and so quitting a game, could hang for ever when the sound device had stopped taking data. The bundled miniaudio waited for its device thread without waking it; graylib corrects that while it builds raylib (graylib's =docs/api/audio.org=, "Closing a device that is stuck"). A graylib built on a system raylib (=RAYLIB_SHARED=1=) does not have the correction.
+- Building now needs =awk= (Fedora package =gawk=).
 
 ** 0.36.3
 :PROPERTIES:

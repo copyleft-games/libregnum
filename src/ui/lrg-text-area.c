@@ -19,11 +19,13 @@
 #include <string.h>
 
 #include "lrg-text-area.h"
+#include "lrg-clipboard-reader.h"
 #include "lrg-text-layout-private.h"
 #include "lrg-theme.h"
 #include "lrg-canvas.h"
 #include "lrg-scrollbar-private.h"
 #include "../lrg-enums.h"
+#include "../core/lrg-platform.h"
 
 #define CARET_WIDTH  (2.0f)
 #define BLINK_PERIOD (1.06)
@@ -630,6 +632,10 @@ key_down (LrgTextArea       *self,
 	if (mods & (LRG_INPUT_MODIFIER_ALT | LRG_INPUT_MODIFIER_SUPER))
 		return FALSE;
 
+	/* Ctrl+C is the key with the C on it, wherever the layout has it */
+	if (ctrl)
+		key = lrg_platform_get_layout_key (key);
+
 	sync_layout (self);
 	switch (key)
 	{
@@ -677,6 +683,17 @@ key_down (LrgTextArea       *self,
 	case GRL_KEY_C:
 		return ctrl && lrg_text_area_copy (self);
 
+	case GRL_KEY_INSERT:
+		/* the older keys: Ctrl+Insert copies, Shift+Insert pastes */
+		if (ctrl == shift)
+			return FALSE;
+		if (ctrl)
+			return lrg_text_area_copy (self);
+		if (!self->editable)
+			return FALSE;
+		lrg_text_area_paste (self);
+		return TRUE;
+
 	default:
 		break;
 	}
@@ -699,6 +716,9 @@ key_down (LrgTextArea       *self,
 
 	case GRL_KEY_BACKSPACE:
 	case GRL_KEY_DELETE:
+		/* Shift+Delete cuts; with nothing selected it is a Delete */
+		if (key == GRL_KEY_DELETE && shift && !ctrl && selected)
+			return lrg_text_area_cut (self);
 		if (!selected)
 		{
 			gboolean back = key == GRL_KEY_BACKSPACE;
@@ -845,15 +865,15 @@ lrg_text_area_handle_event (LrgWidget        *widget,
 	case LRG_UI_EVENT_TEXT_INPUT:
 		{
 			gunichar          c = lrg_ui_event_get_codepoint (event);
-			LrgInputModifiers mods = lrg_ui_event_get_modifiers (event);
 			gchar             buf[7];
 			gsize             a = self->cursor;
 			gsize             b = self->cursor;
 			gboolean          selected;
 
-			/* AltGr reports Ctrl+Alt: only one of them alone is a shortcut */
-			if (!self->editable || c < 0x20 || c == 0x7F ||
-			    ((mods & LRG_INPUT_MODIFIER_CTRL) != 0) != ((mods & LRG_INPUT_MODIFIER_ALT) != 0))
+			/* No look at the modifiers: a character that came is text. The
+			 * window delivers none for a shortcut, and one made with AltGr,
+			 * or typed right before a Ctrl went down, may carry them */
+			if (!self->editable || c < 0x20 || c == 0x7F)
 				return FALSE;
 			buf[g_unichar_to_utf8 (c, buf)] = '\0';
 			selected = lrg_text_area_get_selection (self, &a, &b);
@@ -1364,12 +1384,14 @@ lrg_text_area_cut (LrgTextArea *self)
 gboolean
 lrg_text_area_paste (LrgTextArea *self)
 {
-	const gchar *text;
+	g_autofree gchar *text = NULL;
 
 	g_return_val_if_fail (LRG_IS_TEXT_AREA (self), FALSE);
 
-	text = IsWindowReady () ? GetClipboardText () : fallback_clipboard;
-	if (!self->editable || text == NULL || text[0] == '\0')
+	if (!self->editable)
+		return FALSE;
+	text = IsWindowReady () ? lrg_clipboard_dup_text () : g_strdup (fallback_clipboard);
+	if (text == NULL || text[0] == '\0')
 		return FALSE;
 	lrg_text_area_insert (self, text);
 	return TRUE;

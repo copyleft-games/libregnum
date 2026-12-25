@@ -293,6 +293,7 @@ PUBLIC_HEADERS := \
 	src/ui/lrg-text-area.h \
 	src/ui/lrg-input-method.h \
 	src/ui/lrg-clipboard-reader.h \
+	src/ui/lrg-window-frame.h \
 	src/ui/lrg-text-editor.h \
 	src/ui/lrg-text-layout.h \
 	src/ui/lrg-syntax.h \
@@ -1383,6 +1384,7 @@ SOURCES := \
 	src/ui/lrg-text-area.c \
 	src/ui/lrg-input-method.c \
 	src/ui/lrg-clipboard-reader.c \
+	src/ui/lrg-window-frame.c \
 	src/ui/lrg-wayland.c \
 	src/ui/lrg-text-editor.c \
 	src/ui/lrg-text-layout.c \
@@ -4006,6 +4008,16 @@ $(PROTOCOL_DIR)/text-input-unstable-v3-client-protocol.h: $(LRG_TEXT_INPUT_XML)
 $(PROTOCOL_DIR)/text-input-unstable-v3-protocol.c: $(LRG_TEXT_INPUT_XML)
 	@$(MKDIR_P) $(dir $@)
 	@wayland-scanner private-code $< $@
+
+# The window's own frame: the shell protocol and the window library's
+# internals, both as raylib carries them
+RAYLIB_GLFW_DIR := deps/graylib/deps/raylib/src/external/glfw
+$(PROTOCOL_DIR)/xdg-shell-client-protocol.h: $(RAYLIB_GLFW_DIR)/deps/wayland/xdg-shell.xml
+	@$(MKDIR_P) $(dir $@)
+	@wayland-scanner client-header $< $@
+$(OBJDIR)/src/ui/lrg-window-frame.o: LIB_CFLAGS += -isystem $(RAYLIB_GLFW_DIR)/src -isystem $(RAYLIB_GLFW_DIR)/include
+$(OBJDIR)/src/ui/lrg-window-frame.o: $(PROTOCOL_DIR)/xdg-shell-client-protocol.h
+
 $(OBJDIR)/src/ui/lrg-input-method.o: $(PROTOCOL_DIR)/text-input-unstable-v3-client-protocol.h $(PROTOCOL_DIR)/text-input-unstable-v3-protocol.c
 endif
 

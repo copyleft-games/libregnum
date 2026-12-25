@@ -136,6 +136,25 @@ job_set (LrgEditor *editor)
 	return set;
 }
 
+void
+lrg_editor_job_abandon_all (LrgEditor *editor)
+{
+	JobSet *set;
+	guint   i;
+
+	g_return_if_fail (LRG_IS_EDITOR (editor));
+
+	/* a thread has a reference on its job, and so has the source that
+	 * finishes it */
+	set = g_object_steal_data (G_OBJECT (editor), JOBS_KEY);
+	if (set == NULL)
+		return;
+	for (i = 0; i < set->jobs->len; i++)
+		g_cancellable_cancel (((LrgEditorJob *) g_ptr_array_index (set->jobs, i))->cancellable);
+	g_ptr_array_unref (set->jobs);
+	g_free (set);
+}
+
 LrgEditorJob *
 lrg_editor_job_begin (LrgEditor    *editor,
                       const gchar  *kind,

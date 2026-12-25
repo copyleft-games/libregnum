@@ -38,6 +38,7 @@ typedef struct
 	gint                rect[4];
 	const gchar        *clipboard;     /* what a picture request gets */
 	gsize               clipboard_size;
+	const gchar        *wants;         /* the type that is to be asked for; NULL: image/png */
 	gboolean            keep_open;     /* the owner never finishes */
 	gint                kept;
 	struct wl_resource *keyboard;
@@ -203,7 +204,7 @@ do_receive (struct wl_client   *client,
 	Server *s = wl_resource_get_user_data (resource);
 
 	(void) client;
-	g_assert_cmpstr (mime_type, ==, "image/png");
+	g_assert_cmpstr (mime_type, ==, s->wants != NULL ? s->wants : "image/png");
 	if (s->keep_open)
 	{
 		s->kept = fd;
@@ -366,6 +367,8 @@ typedef struct
 	LrgTextInput       *secret;
 	LrgInputMethod     *im;
 	LrgClipboardReader *clip;
+	guint               changes;      /* updates that had something to draw */
+	gint                serving;      /* atomic: the server has a thread */
 } World;
 
 static void
@@ -387,6 +390,16 @@ on_global (void               *data,
 
 static const struct wl_registry_listener registry_listener = { on_global, NULL };
 
+/* read_only: what the server said is read, and nobody looked at it yet */
+static void
+read_only (World *w)
+{
+	wl_display_flush_clients (w->server.display);
+	while (wl_display_prepare_read (w->display) != 0)
+		wl_display_dispatch_pending (w->display);
+	wl_display_read_events (w->display);
+}
+
 /* One turn of everything: the server answers, the client reads what the
  * window library would have read, and a frame begins */
 static void
@@ -405,7 +418,7 @@ turn (World *w)
 		wl_display_dispatch_pending (w->display);
 		g_assert_cmpint (wl_display_get_error (w->display), ==, 0);
 		if (w->im != NULL)
-			lrg_input_method_update (w->im, w->canvas, 2.0f);
+			w->changes += lrg_input_method_update (w->im, w->canvas, 2.0f);
 		if (w->clip != NULL)
 			lrg_clipboard_reader_update (w->clip);
 		g_main_context_iteration (NULL, FALSE);
@@ -679,6 +692,92 @@ test_clipboard (void)
 	world_down (&w);
 }
 
+/* The server answers by itself: the client waits meanwhile */
+static gpointer
+serve (gpointer data)
+{
+	World *w = data;
+
+	while (g_atomic_int_get (&w->serving) != 0)
+	{
+		wl_event_loop_dispatch (wl_display_get_event_loop (w->server.display), 5);
+		wl_display_flush_clients (w->server.display);
+	}
+	return NULL;
+}
+
+static gchar *
+read_text (World   *w,
+           gsize    max,
+           guint    timeout,
+           GError **error)
+{
+	GThread *thread;
+	gchar   *got;
+
+	g_atomic_int_set (&w->serving, 1);
+	thread = g_thread_new ("compositor", serve, w);
+	got = lrg_clipboard_reader_read_text (w->clip, max, timeout, error);
+	g_atomic_int_set (&w->serving, 0);
+	g_thread_join (thread);
+	return got;
+}
+
+/* Text, by the best of the names that programs give it, and only as UTF-8;
+ * a program that does not answer is not waited for for ever */
+static void
+test_clipboard_text (void)
+{
+	static const gchar *const plain[] = { "image/png", "text/plain", "UTF8_STRING", "text/plain;charset=utf-8", NULL };
+	static const gchar *const old[] = { "UTF8_STRING", "text/plain", NULL };
+	static const gchar *const none[] = { "image/png", NULL };
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *got = NULL;
+	gint64            began;
+	World             w;
+
+	world_up (&w);
+	server_offer (&w.server, none);
+	turn (&w);
+	g_assert_false (lrg_clipboard_reader_has_text (w.clip));
+	g_assert_null (lrg_clipboard_reader_read_text (w.clip, 100, 100, &error));
+	g_assert_error (error, G_IO_ERROR, G_IO_ERROR_NOT_FOUND);
+	g_clear_error (&error);
+
+	server_offer (&w.server, plain);
+	turn (&w);
+	g_assert_true (lrg_clipboard_reader_has_text (w.clip));
+	w.server.wants = "text/plain;charset=utf-8";
+	w.server.clipboard = "gr\xc3\xbc\xc3\x9f\0";
+	w.server.clipboard_size = 7;
+	got = read_text (&w, 100, 5000, &error);
+	g_assert_no_error (error);
+	g_assert_cmpstr (got, ==, "gr\xc3\xbc\xc3\x9f");
+	g_assert_null (read_text (&w, 6, 5000, &error));
+	g_assert_error (error, G_IO_ERROR, G_IO_ERROR_MESSAGE_TOO_LARGE);
+	g_clear_error (&error);
+
+	/* one that takes the pipe and says nothing */
+	w.server.keep_open = TRUE;
+	began = g_get_monotonic_time ();
+	g_assert_null (read_text (&w, 100, 120, &error));
+	g_assert_error (error, G_IO_ERROR, G_IO_ERROR_TIMED_OUT);
+	g_assert_cmpint (g_get_monotonic_time () - began, >=, 100 * 1000);
+	g_clear_error (&error);
+	close (w.server.kept);
+	w.server.keep_open = FALSE;
+
+	/* another name for it, and bytes that are no text */
+	server_offer (&w.server, old);
+	turn (&w);
+	w.server.wants = "UTF8_STRING";
+	w.server.clipboard = "\xff\xfe";
+	w.server.clipboard_size = 2;
+	g_assert_null (read_text (&w, 100, 5000, &error));
+	g_assert_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA);
+	world_down (&w);
+}
+
 /* Without a window there is neither, and nothing breaks */
 /* What we put there: whole for a slow reader, harmless for one that leaves,
  * and forgotten once somebody else has the clipboard */
@@ -782,6 +881,216 @@ test_drag_position (void)
 	world_down (&w);
 }
 
+/* Whether anything has to be drawn */
+static void
+test_update_says (void)
+{
+	World    w;
+	gboolean told = FALSE;
+
+	world_up (&w);
+	focus (&w, LRG_WIDGET (w.line));
+	zwp_text_input_v3_send_enter (w.server.input, w.server.surface);
+	turn (&w);
+	w.changes = 0;
+	turn (&w);
+	g_assert_cmpuint (w.changes, ==, 0);
+
+	zwp_text_input_v3_send_preedit_string (w.server.input, "ni", 2, 2);
+	turn (&w);
+	g_assert_cmpuint (w.changes, ==, 0);
+	zwp_text_input_v3_send_done (w.server.input, 1);
+	turn (&w);
+	g_assert_cmpuint (w.changes, ==, 1);
+	/* an entry of one line composes as well as a text area */
+	g_assert_cmpstr (lrg_text_input_get_preedit (w.line), ==, "ni");
+	g_assert_true (lrg_input_method_get_composing (w.im));
+	zwp_text_input_v3_send_commit_string (w.server.input, "\xe4\xbd\xa0");
+	zwp_text_input_v3_send_done (w.server.input, 2);
+	turn (&w);
+	g_assert_cmpuint (w.changes, ==, 2);
+	g_assert_null (lrg_text_input_get_preedit (w.line));
+	zwp_text_input_v3_send_delete_surrounding_text (w.server.input, 1, 0);
+	zwp_text_input_v3_send_done (w.server.input, 3);
+	turn (&w);
+	g_assert_cmpuint (w.changes, ==, 3);
+	/* nothing in it */
+	zwp_text_input_v3_send_done (w.server.input, 4);
+	turn (&w);
+	g_assert_cmpuint (w.changes, ==, 3);
+
+	/* switched off for a while, in the middle of a word */
+	zwp_text_input_v3_send_preedit_string (w.server.input, "ka", 2, 2);
+	zwp_text_input_v3_send_done (w.server.input, 5);
+	turn (&w);
+	g_assert_true (lrg_input_method_get_enabled (w.im));
+	g_object_set (w.im, "enabled", FALSE, NULL);
+	g_object_get (w.im, "enabled", &told, NULL);
+	g_assert_false (told);
+	g_assert_null (lrg_text_input_get_preedit (w.line));
+	turn (&w);
+	g_assert_cmpuint (w.changes, ==, 5);
+	g_assert_cmpuint (w.server.disables, ==, w.server.enables);
+	zwp_text_input_v3_send_commit_string (w.server.input, "late");
+	zwp_text_input_v3_send_done (w.server.input, 6);
+	turn (&w);
+	g_assert_cmpstr (lrg_text_input_get_text (w.line), ==, "");
+	lrg_input_method_set_enabled (w.im, TRUE);
+	turn (&w);
+	g_assert_cmpuint (w.server.enables, ==, w.server.disables + 1);
+	world_down (&w);
+}
+
+typedef struct
+{
+	GString *text;
+	gchar   *preedit;
+	gint     cursor;
+	guint    calls;
+	guint    freed;
+	gboolean once;
+} Prompt;
+
+static void
+prompt_take (LrgInputMethod *im,
+             const gchar    *commit,
+             const gchar    *preedit,
+             gint            cursor,
+             gpointer        user_data)
+{
+	Prompt *p = user_data;
+
+	p->calls++;
+	if (commit != NULL)
+		g_string_append (p->text, commit);
+	g_free (p->preedit);
+	p->preedit = g_strdup (preedit);
+	p->cursor = cursor;
+	/* a prompt that is done with the first word */
+	if (p->once && commit != NULL)
+		lrg_input_method_set_client (im, NULL, NULL, NULL);
+}
+
+/* It comes before the rest of its step: nothing of that is entered yet */
+static void
+prompt_delete (LrgInputMethod *im,
+               guint           before,
+               guint           after,
+               gpointer        user_data)
+{
+	(void) im;
+	g_string_append_printf (((Prompt *) user_data)->text, "<%u,%u>", before, after);
+}
+
+static void
+prompt_free (gpointer user_data)
+{
+	((Prompt *) user_data)->freed++;
+}
+
+/* The application takes the text: no widget sees any of it */
+static void
+test_client (void)
+{
+	World  w;
+	Prompt p = { NULL, NULL, 0, 0, 0, FALSE };
+
+	p.text = g_string_new (NULL);
+	world_up (&w);
+	focus (&w, LRG_WIDGET (w.area));
+	zwp_text_input_v3_send_enter (w.server.input, w.server.surface);
+	turn (&w);
+	zwp_text_input_v3_send_preedit_string (w.server.input, "ha", 2, 2);
+	zwp_text_input_v3_send_done (w.server.input, 1);
+	turn (&w);
+	g_assert_nonnull (lrg_text_area_get_preedit (w.area));
+
+	/* what was half composed in the entry is given up at once */
+	lrg_input_method_set_client (w.im, prompt_take, &p, prompt_free);
+	lrg_input_method_set_client_rect (w.im, 30.0f, 200.0f, 16.0f);
+	g_assert_null (lrg_text_area_get_preedit (w.area));
+	g_assert_false (lrg_input_method_get_composing (w.im));
+	turn (&w);
+	g_assert_cmpuint (w.server.enables, ==, 2);
+	g_assert_cmpuint (w.server.disables, ==, 1);
+	g_assert_cmpint (w.server.rect[0], ==, 60);
+	g_assert_cmpint (w.server.rect[1], ==, 400);
+	g_assert_cmpint (w.server.rect[3], ==, 32);
+	g_assert_cmpuint (p.calls, ==, 0);
+
+	w.changes = 0;
+	zwp_text_input_v3_send_preedit_string (w.server.input, "ni", 1, 1);
+	zwp_text_input_v3_send_done (w.server.input, 2);
+	turn (&w);
+	g_assert_cmpstr (p.preedit, ==, "ni");
+	g_assert_cmpint (p.cursor, ==, 1);
+	g_assert_true (lrg_input_method_get_composing (w.im));
+	zwp_text_input_v3_send_delete_surrounding_text (w.server.input, 9, 9);
+	zwp_text_input_v3_send_commit_string (w.server.input, "\xe4\xbd\xa0");
+	zwp_text_input_v3_send_done (w.server.input, 3);
+	turn (&w);
+	g_assert_cmpstr (p.text->str, ==, "\xe4\xbd\xa0");
+	g_assert_null (p.preedit);
+	g_assert_cmpint (p.cursor, ==, -1);
+	g_assert_false (lrg_input_method_get_composing (w.im));
+	g_assert_cmpuint (p.calls, ==, 2);
+	g_assert_cmpuint (w.changes, ==, 2);
+	/* a client that can delete is told, before what is entered instead */
+	g_signal_connect (w.im, "delete-surrounding", G_CALLBACK (prompt_delete), &p);
+	g_string_truncate (p.text, 0);
+	zwp_text_input_v3_send_commit_string (w.server.input, "\xe4\xbd\xa0");
+	zwp_text_input_v3_send_delete_surrounding_text (w.server.input, 3, 1);
+	zwp_text_input_v3_send_done (w.server.input, 4);
+	turn (&w);
+	g_assert_cmpstr (p.text->str, ==, "<3,1>\xe4\xbd\xa0");
+	g_string_assign (p.text, "\xe4\xbd\xa0");
+	p.calls = 2;
+	/* an empty turn is not worth a call */
+	zwp_text_input_v3_send_done (w.server.input, 4);
+	turn (&w);
+	g_assert_cmpuint (p.calls, ==, 2);
+
+	/* without any focus too, and switched off with everything else */
+	focus (&w, NULL);
+	zwp_text_input_v3_send_preedit_string (w.server.input, "x", 1, 1);
+	zwp_text_input_v3_send_done (w.server.input, 5);
+	turn (&w);
+	g_assert_cmpstr (p.preedit, ==, "x");
+	lrg_input_method_set_enabled (w.im, FALSE);
+	g_assert_null (p.preedit);
+	turn (&w);
+	g_assert_cmpuint (w.server.disables, ==, w.server.enables);
+	lrg_input_method_set_enabled (w.im, TRUE);
+
+	/* the client ends its turn from inside: the entry has it again */
+	focus (&w, LRG_WIDGET (w.area));
+	p.once = TRUE;
+	zwp_text_input_v3_send_commit_string (w.server.input, "!");
+	zwp_text_input_v3_send_done (w.server.input, 6);
+	turn (&w);
+	g_assert_cmpstr (p.text->str, ==, "\xe4\xbd\xa0!");
+	g_assert_cmpuint (p.freed, ==, 1);
+	g_assert_cmpstr (lrg_text_area_get_text (w.area), ==, "");
+	zwp_text_input_v3_send_commit_string (w.server.input, "back");
+	zwp_text_input_v3_send_done (w.server.input, 7);
+	turn (&w);
+	g_assert_cmpstr (lrg_text_area_get_text (w.area), ==, "back");
+
+	/* what the server sent before the turn began is the entry's */
+	zwp_text_input_v3_send_commit_string (w.server.input, "+");
+	zwp_text_input_v3_send_done (w.server.input, 8);
+	read_only (&w);
+	lrg_input_method_set_client (w.im, prompt_take, &p, prompt_free);
+	g_assert_cmpstr (lrg_text_area_get_text (w.area), ==, "back+");
+
+	/* and the client's data goes with the object */
+	g_clear_object (&w.im);
+	g_assert_cmpuint (p.freed, ==, 2);
+	world_down (&w);
+	g_string_free (p.text, TRUE);
+	g_free (p.preedit);
+}
+
 static void
 test_no_window (void)
 {
@@ -789,10 +1098,22 @@ test_no_window (void)
 	g_autoptr(LrgClipboardReader) clip = lrg_clipboard_reader_new ();
 	g_autoptr(LrgCanvas)          canvas = lrg_canvas_new ();
 
-	lrg_input_method_update (im, canvas, 1.0f);
+	g_assert_false (lrg_input_method_update (im, canvas, 1.0f));
+	lrg_input_method_set_client (im, prompt_take, NULL, NULL);
+	lrg_input_method_set_enabled (im, FALSE);
+	g_assert_false (lrg_input_method_get_composing (im));
+	g_assert_false (lrg_input_method_update (im, canvas, 1.0f));
 	lrg_clipboard_reader_update (clip);
 	g_assert_false (lrg_input_method_get_available (im));
 	g_assert_false (lrg_clipboard_reader_has_type (clip, "image/png"));
+
+	g_assert_null (lrg_clipboard_dup_text ());
+	/* nobody's frame is ours, and nothing can be asked for */
+	g_assert_false (lrg_window_frame_is_ours ());
+	g_assert_false (lrg_window_frame_start_move ());
+	g_assert_false (lrg_window_frame_start_resize (LRG_WINDOW_EDGE_TOP | LRG_WINDOW_EDGE_LEFT));
+	g_assert_false (lrg_window_frame_start_resize (LRG_WINDOW_EDGE_LEFT | LRG_WINDOW_EDGE_RIGHT));
+	g_assert_false (lrg_window_frame_show_menu (1, 1));
 }
 
 int
@@ -802,7 +1123,10 @@ main (int   argc,
 	g_test_init (&argc, &argv, NULL);
 	g_test_add_func ("/ui/wayland-input/compose", test_compose);
 	g_test_add_func ("/ui/wayland-input/targets", test_targets);
+	g_test_add_func ("/ui/wayland-input/update-says", test_update_says);
+	g_test_add_func ("/ui/wayland-input/client", test_client);
 	g_test_add_func ("/ui/wayland-input/clipboard", test_clipboard);
+	g_test_add_func ("/ui/wayland-input/clipboard-text", test_clipboard_text);
 	g_test_add_func ("/ui/wayland-input/clipboard-put", test_clipboard_put);
 	g_test_add_func ("/ui/wayland-input/drag-position", test_drag_position);
 	g_test_add_func ("/ui/wayland-input/no-window", test_no_window);

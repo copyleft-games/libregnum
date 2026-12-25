@@ -34,6 +34,12 @@ gboolean             lrg_clipboard_reader_has_type    (LrgClipboardReader  *self
                                                        const gchar         *mime_type);
 
 LRG_AVAILABLE_IN_ALL
+gchar **             lrg_clipboard_reader_get_types   (LrgClipboardReader  *self);
+
+LRG_AVAILABLE_IN_ALL
+guint                lrg_clipboard_reader_get_serial  (LrgClipboardReader  *self);
+
+LRG_AVAILABLE_IN_ALL
 gboolean             lrg_clipboard_reader_get_drag_position (LrgClipboardReader *self,
                                                        gdouble             *x,
                                                        gdouble             *y);
@@ -55,5 +61,17 @@ LRG_AVAILABLE_IN_ALL
 GBytes *             lrg_clipboard_reader_read_finish (LrgClipboardReader  *self,
                                                        GAsyncResult        *result,
                                                        GError             **error);
+
+LRG_AVAILABLE_IN_ALL
+gboolean             lrg_clipboard_reader_has_text    (LrgClipboardReader  *self);
+
+LRG_AVAILABLE_IN_ALL
+gchar *              lrg_clipboard_reader_read_text   (LrgClipboardReader  *self,
+                                                       gsize                max_bytes,
+                                                       guint                timeout_ms,
+                                                       GError             **error);
+
+LRG_AVAILABLE_IN_ALL
+gchar *              lrg_clipboard_dup_text           (void);
 
 G_END_DECLS

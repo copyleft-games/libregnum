@@ -93,6 +93,17 @@ animated (LrgFlowList *self)
 	return lrg_widget_get_motion (LRG_WIDGET (self)) != LRG_MOTION_NONE;
 }
 
+/* set_at_end: every change of it is told */
+static void
+set_at_end (LrgFlowList *self,
+            gboolean     at_end)
+{
+	if (self->at_end == at_end)
+		return;
+	self->at_end = at_end;
+	g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_AT_END]);
+}
+
 /* drop_row: forgets the widget of an item, not its height */
 static void
 drop_row (LrgFlowList *self,
@@ -286,11 +297,7 @@ settle (LrgFlowList *self,
 		self->top++;
 	}
 
-	if (self->at_end != end)
-	{
-		self->at_end = end;
-		g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_AT_END]);
-	}
+	set_at_end (self, end);
 }
 
 /* place: allocates the visible rows, hides the kept ones, drops the rest */
@@ -431,6 +438,21 @@ on_items_changed (GListModel  *model,
 	gfloat unknown = -1.0f;
 	guint  i;
 
+	/*
+	 * A list that follows its end is read from the bottom up, and history
+	 * comes in above. Hold the last row shown rather than the first: rows
+	 * put in below the top one (the older messages of a day whose divider
+	 * stays) would push everything down otherwise. Not at the end, which is
+	 * held anyway, and not when that row is itself part of the change.
+	 */
+	if (self->stick && !self->at_end && self->any && self->last > self->top && self->last < old_n &&
+	    self->last >= position + removed)
+	{
+		for (i = self->top; i < self->last; i++)
+			self->offset += height_of (self, i) + self->spacing;
+		self->top = self->last;
+	}
+
 	for (i = position; i < position + same; i++)
 	{
 		LrgWidget         *row = g_ptr_array_index (self->rows, i);
@@ -499,11 +521,8 @@ shift (LrgFlowList *self,
 		return;
 
 	/* Leaving the end stops following it; settle() finds it again */
-	if (distance < 0.0f && self->at_end)
-	{
-		self->at_end = FALSE;
-		g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_AT_END]);
-	}
+	if (distance < 0.0f)
+		set_at_end (self, FALSE);
 	self->offset -= distance;
 	lrg_scroll_fx_poke (&self->fx);
 	lrg_widget_queue_layout (LRG_WIDGET (self));
@@ -593,7 +612,7 @@ scroll_to_bar (LrgFlowList *self)
 	}
 	self->top = i;
 	self->offset = -y;
-	self->at_end = FALSE;
+	set_at_end (self, FALSE);
 	lrg_spring_snap (&self->glide, 0.0f);
 	lrg_widget_queue_layout (LRG_WIDGET (self));
 }
@@ -848,6 +867,7 @@ lrg_flow_list_init (LrgFlowList *self)
 	self->rows = g_ptr_array_new ();
 	self->heights = g_array_new (FALSE, FALSE, sizeof (gfloat));
 	lrg_scroll_axis_init (&self->axis);
+	lrg_scroll_fx_init (&self->fx);
 	lrg_spring_init_full (&self->glide, 0.0f, LRG_SCROLL_RESPONSE, LRG_SCROLL_DAMPING);
 	lrg_spring_init_full (&self->slide, 0.0f, 0.32f, 0.9f);
 }
@@ -1181,7 +1201,7 @@ lrg_flow_list_scroll_to (LrgFlowList *self,
 	lrg_spring_snap (&self->glide, 0.0f);
 	self->top = index;
 	self->offset = goal;
-	self->at_end = FALSE;
+	set_at_end (self, FALSE);
 	lrg_scroll_fx_poke (&self->fx);
 	lrg_widget_queue_layout (LRG_WIDGET (self));
 }
@@ -1209,6 +1229,6 @@ lrg_flow_list_scroll_to_end (LrgFlowList *self,
 	/* Not only for lists that stick: build up from the last item */
 	self->top = self->rows->len - 1;
 	self->offset = 0.0f;
-	self->at_end = TRUE;
+	set_at_end (self, TRUE);
 	lrg_widget_queue_layout (LRG_WIDGET (self));
 }
