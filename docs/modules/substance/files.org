@@ -34,7 +34,7 @@ sources:                            # or all sources here, each with what it giv
 
 *Units.* Products of symbols with the usual prefixes: =7.85 g/cm3=, =210 GPa=, =W/(m K)=, =MPa m^1/2=, =mm/year=, =%=. Temperatures in =C=, =F= or =K=, hardness also in =HB= and =HV=. A unit of something else is refused.
 
-*Curves* go by =temperature=, =wetness= (kg of water by kg of dry material), =rate= (strain by second) or =frequency= (of sound). Between the points it is straight, for rate and frequency by the logarithm; outside, the last value holds. One curve may stand alone, in the unit of the property; with more than one there has to be a =value=, and the points are shares of it. A material that only writes a number keeps the curves of what it is based on: a stiffer steel softens like steel.
+*Curves* go by =temperature=, =wetness= (kg of water by kg of dry material), =rate= (strain by second) or =frequency= (of sound). Between the points it is straight, for rate and frequency by the logarithm; outside, the last value holds. One curve may stand alone, in the unit of the property, and leave out what it goes by when its units say it: =stiffness: { 20 C: 210 GPa, 600 C: 65 GPa }=; with more than one there has to be a =value=, and the points are shares of it. A material that only writes a number keeps the curves of what it is based on: a stiffer steel softens like steel.
 
 *Rules* begin with ~=~. They know =+ - * / ^=, brackets, =sqrt=, =exp=, =log=, =min=, =max= and the names of properties; put blanks round a minus, for names have dashes in them. A rule runs on the values in the state that is asked for.
 
@@ -49,6 +49,32 @@ sources:                            # or all sources here, each with what it giv
 =NAME.material-class.yaml=, =type: material-class=, says what is usual for a kind: metal, wood, stone, glass, ceramic, plastic, rubber, composite, cloth, fibre, tissue, food, ice, loose. Write one for "plasma" and =class: plasma= works. In a class, a value and a rule may stand together: ={ value: 350 MPa, rule: hardness / 2.9 }= takes the rule when the material says how hard it is, else the value.
 
 What is asked for is answered in this order: the file, what it is based on (and what that is based on), a rule whose numbers are known, the class, a rule on what the class says, what is usual for anything.
+
+** Properties of your own
+:PROPERTIES:
+:CUSTOM_ID: substance-property-files
+:END:
+A name in a material is enough. Say what it is, in any file =NAME.material-properties.yaml= in the usual folders, when files should be checked against it and when materials without it should have a value too:
+
+#+begin_src yaml
+type: material-properties
+magic: { unit: J/kg, from: 0, to: 1 MJ/kg, otherwise: 5, meaning: how much magic is in it }
+luck: { from: 0, to: 1, rule: 1 / (1 + magic) }
+aura: { kind: color }
+#+end_src
+
+| Key | |
+|-----+-|
+| =unit= | of a bare number; none for a plain number |
+| =kind= | =number= (the usual), =color= or =text= |
+| =from=, =to= | what is outside is refused |
+| =usual-from=, =usual-to= | the log says a word about what is outside |
+| =otherwise= | for materials that say nothing, and whose class does not either |
+| =rule=, =always= | how it follows from others; =always: true=: it is never written |
+| =meaning=, =group= | for people |
+| =also= | other names people may write, to be told the right one |
+
+They are read before the materials, also again while the game runs. Those of the engine, and what the game's code has registered, stay as they are.
 
 ** Where files are searched
 :PROPERTIES:
@@ -82,6 +108,5 @@ The first that has the name wins:
 :END:
 - 256 KiB and 512 properties a file, 64 points a curve, 32 materials in a chain of =based-on=, 8192 names of properties.
 - A rule that would ask more than 256 others is not worked out.
-- Old numbers of a material are kept as long as it lives, for threads that may still look at them: some 20 KB for each time it changes.
+- Old numbers of a material are freed as soon as no thread can be looking at them. Words it has handed out (names, sources, texts) stay in memory for ever: do not make up a new source each frame.
 - Saving loses comments.
-- A unit and a range for a property of your own come from code or a script, not from a file.

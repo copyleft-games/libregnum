@@ -63,7 +63,7 @@ The law of mass holds for light walls. Heavy ones (brick, concrete) let through 
 :PROPERTIES:
 :CUSTOM_ID: substance-register
 :END:
-A name in a file is enough. Say what it is when files should be checked against it and when materials without it should have a value too:
+A name in a file is enough, and [[file:files.org::#substance-property-files][a file]] can say its unit, range and rule. The same from code:
 
 #+begin_src c
 static guint

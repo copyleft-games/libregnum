@@ -18,9 +18,10 @@
 #include "../lrg-portable-private.h"
 #include "../physics/lrg-physics-layers.h"
 
-#define ENDING_MATERIAL ".material.yaml"
-#define ENDING_CLASS    ".material-class.yaml"
-#define ENDING_PAIRS    ".material-pairs.yaml"
+#define ENDING_MATERIAL   ".material.yaml"
+#define ENDING_CLASS      ".material-class.yaml"
+#define ENDING_PAIRS      ".material-pairs.yaml"
+#define ENDING_PROPERTIES ".material-properties.yaml"
 
 #define MAX_DEPTH    (8u)
 #define MAX_VISITED  (100000u)
@@ -61,6 +62,8 @@ struct _LrgSubstanceLibrary
 	gboolean             scanned;
 	GHashTable          *found;         /* "oak", "class/wood" -> GPtrArray of paths, best first */
 	GPtrArray           *pair_paths;
+	GPtrArray           *property_paths;
+	GPtrArray           *property_problems;
 	GPtrArray           *seen_folders;  /* to be watched */
 	GHashTable          *files;         /* path -> File */
 	GHashTable          *loaded;        /* name -> Loaded */
@@ -181,6 +184,8 @@ lrg_substance_library_finalize (GObject *object)
 	g_ptr_array_unref (self->folders);
 	g_hash_table_unref (self->found);
 	g_ptr_array_unref (self->pair_paths);
+	g_ptr_array_unref (self->property_paths);
+	g_ptr_array_unref (self->property_problems);
 	g_ptr_array_unref (self->seen_folders);
 	g_hash_table_unref (self->files);
 	g_hash_table_unref (self->loaded);
@@ -239,6 +244,8 @@ lrg_substance_library_init (LrgSubstanceLibrary *self)
 	self->folders = g_ptr_array_new_with_free_func (free_folder);
 	self->found = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, (GDestroyNotify) g_ptr_array_unref);
 	self->pair_paths = g_ptr_array_new_with_free_func (g_free);
+	self->property_paths = g_ptr_array_new_with_free_func (g_free);
+	self->property_problems = g_ptr_array_new_with_free_func (g_free);
 	self->seen_folders = g_ptr_array_new_with_free_func (g_free);
 	self->files = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, free_file);
 	self->loaded = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, free_loaded);
@@ -319,6 +326,8 @@ scan_folder (LrgSubstanceLibrary *self,
 		}
 		else if (g_str_has_suffix (name, ENDING_PAIRS))
 			g_ptr_array_add (self->pair_paths, g_strdup (path));
+		else if (g_str_has_suffix (name, ENDING_PROPERTIES))
+			g_ptr_array_add (self->property_paths, g_strdup (path));
 		else if (deep && depth < MAX_DEPTH && strchr (name, '.') == NULL && !g_file_test (path, G_FILE_TEST_IS_SYMLINK) &&
 		         g_file_test (path, G_FILE_TEST_IS_DIR))
 			scan_folder (self, path, TRUE, depth + 1, visited);
@@ -333,6 +342,7 @@ scan (LrgSubstanceLibrary *self)
 
 	g_hash_table_remove_all (self->found);
 	g_ptr_array_set_size (self->pair_paths, 0);
+	g_ptr_array_set_size (self->property_paths, 0);
 	g_ptr_array_set_size (self->seen_folders, 0);
 	for (i = 0; i < self->folders->len; i++)
 	{
@@ -345,11 +355,48 @@ scan (LrgSubstanceLibrary *self)
 	self->scanned = TRUE;
 }
 
+static File * file_of (LrgSubstanceLibrary *self,
+                       const gchar         *name,
+                       const gchar         *path,
+                       gboolean             again,
+                       gboolean            *out_changed);
+
+/* Tells the registry what files say of properties, before a material is read: of two
+ * that say something of the same name the first in the search counts. */
+static void
+declare_properties (LrgSubstanceLibrary *self,
+                    gboolean             again)
+{
+	g_autoptr(GHashTable) done = g_hash_table_new (g_str_hash, g_str_equal);
+	guint                 i;
+	guint                 k;
+
+	g_ptr_array_set_size (self->property_problems, 0);
+	for (i = 0; i < self->property_paths->len; i++)
+	{
+		const gchar *path = g_ptr_array_index (self->property_paths, i);
+		const File  *file = file_of (self, "properties", path, again, NULL);
+
+		if (file->problem != NULL)
+			g_ptr_array_add (self->property_problems, g_strdup (file->problem));
+		for (k = 0; file->doc != NULL && k < file->doc->properties->len; k++)
+		{
+			const SubstancePropertyDoc *doc = g_ptr_array_index (file->doc->properties, k);
+			g_autoptr(GError)           error = NULL;
+
+			if (g_hash_table_add (done, doc->property->name) && _lrg_substance_property_declare_of_file (doc->property, &error) == 0)
+				g_ptr_array_add (self->property_problems, g_strdup_printf ("%s:%u: %s", path, doc->line, error->message));
+		}
+	}
+}
+
 static void
 ensure_scanned (LrgSubstanceLibrary *self)
 {
-	if (!self->scanned)
-		scan (self);
+	if (self->scanned)
+		return;
+	scan (self);
+	declare_properties (self, FALSE);
 }
 
 static gint
@@ -448,6 +495,37 @@ lrg_substance_library_get_folders (LrgSubstanceLibrary *self)
  * Files
  * ========================================================================== */
 
+/* A rule that asks for something nobody has is never used. */
+static void
+hint_rule (const SubstanceDoc   *doc,
+           const SubstanceEntry *entry)
+{
+	g_autoptr(SubstanceRule)  rule = _lrg_substance_rule_new (entry->rule, NULL);
+	const guint              *inputs;
+	guint                     n = 0;
+	guint                     i;
+	guint                     k;
+
+	inputs = rule != NULL ? _lrg_substance_rule_get_inputs (rule, &n) : NULL;
+	for (i = 0; i < n; i++)
+	{
+		const LrgSubstanceProperty *p = lrg_substance_property_get (inputs[i]);
+		const gchar                *meant;
+
+		if (p == NULL || p->declared)
+			continue;
+		for (k = 0; k < doc->entries->len; k++)
+			if (strcmp (((SubstanceEntry *) g_ptr_array_index (doc->entries, k))->name, p->name) == 0)
+				break;
+		if (k < doc->entries->len)
+			continue;
+		meant = lrg_substance_property_suggest (p->name);
+		lrg_message (LRG_LOG_DOMAIN_CORE, "%s:%u: %s: its rule asks for \"%s\", which this file does not say%s%s%s; without it the rule is not used",
+		             doc->path, entry->line, entry->name, p->name, meant != NULL ? "; did you mean \"" : "", meant != NULL ? meant : "",
+		             meant != NULL ? "\"?" : "");
+	}
+}
+
 /* What people will want to know though nothing is refused. */
 static void
 hint (const SubstanceDoc *doc)
@@ -470,11 +548,20 @@ hint (const SubstanceDoc *doc)
 				             entry->name, meant);
 			continue;
 		}
+		if (entry->rule != NULL)
+			hint_rule (doc, entry);
 		if (p->kind != LRG_SUBSTANCE_KIND_NUMBER || entry->value == NULL || !lrg_substance_parse_number (entry->value, p->unit, &v, NULL))
 			continue;
-		if (v < p->usual_minimum || v > p->usual_maximum)
-			lrg_message (LRG_LOG_DOMAIN_CORE, "%s:%u: %s: %s is taken, but unusual; the unit is %s", doc->path, entry->line, entry->name,
-			             entry->value, p->unit);
+		/* what is impossible is refused, and that says enough */
+		if ((v < p->usual_minimum || v > p->usual_maximum) && v >= p->minimum && v <= p->maximum)
+		{
+			g_autofree gchar *least = lrg_substance_format_number (p->usual_minimum, p->unit);
+			g_autofree gchar *most = lrg_substance_format_number (p->usual_maximum, p->unit);
+			const gboolean    bare = entry->value[strspn (entry->value, "+-.0123456789eE ")] == '\0' && strcmp (p->unit, "1") != 0;
+
+			lrg_message (LRG_LOG_DOMAIN_CORE, "%s:%u: %s: %s is taken, but unusual: most have %s to %s%s%s", doc->path, entry->line, entry->name,
+			             entry->value, least, most, bare ? "; without a unit it is " : "", bare ? p->unit : "");
+		}
 	}
 }
 
@@ -695,8 +782,8 @@ _lrg_substance_library_build (LrgSubstanceLibrary  *self,
 
 			if (all != NULL && *all != NULL)
 			{
-				g_set_error (error, LRG_SUBSTANCE_ERROR, LRG_SUBSTANCE_ERROR_NOT_FOUND, "%s: class: there is no \"%s\"; there are %s",
-				             doc->path != NULL ? doc->path : doc->name, class_name, names);
+				g_set_error (error, LRG_SUBSTANCE_ERROR, LRG_SUBSTANCE_ERROR_NOT_FOUND, "%s: class: there is no \"%s\"; there are %s; or write %s%s",
+				             doc->path != NULL ? doc->path : doc->name, class_name, names, class_name, ENDING_CLASS);
 				return NULL;
 			}
 			/* a game that left the engine's files behind: only what is given counts */
@@ -728,6 +815,27 @@ tell (LrgSubstanceLibrary *self,
 	g_signal_emit (self, signals[SIGNAL_PROBLEM], 0, problem);
 }
 
+/* Looks into the folders when nobody has yet, and tells what is wrong with files of
+ * properties. */
+static void
+tell_of_properties (LrgSubstanceLibrary *self)
+{
+	g_autoptr(GPtrArray) news = NULL;
+	guint                i;
+
+	g_rec_mutex_lock (&self->lock);
+	if (!self->scanned)
+	{
+		ensure_scanned (self);
+		news = g_ptr_array_new_with_free_func (g_free);
+		for (i = 0; i < self->property_problems->len; i++)
+			g_ptr_array_add (news, g_strdup (g_ptr_array_index (self->property_problems, i)));
+	}
+	g_rec_mutex_unlock (&self->lock);
+	for (i = 0; news != NULL && i < news->len; i++)
+		tell (self, g_ptr_array_index (news, i));
+}
+
 LrgSubstance *
 lrg_substance_library_get (LrgSubstanceLibrary  *self,
                            const gchar          *name,
@@ -741,6 +849,7 @@ lrg_substance_library_get (LrgSubstanceLibrary  *self,
 	g_return_val_if_fail (LRG_IS_SUBSTANCE_LIBRARY (self), NULL);
 	g_return_val_if_fail (name != NULL, NULL);
 	g_return_val_if_fail (error == NULL || *error == NULL, NULL);
+	tell_of_properties (self);
 	g_rec_mutex_lock (&self->lock);
 	ensure_scanned (self);
 	loaded = g_hash_table_lookup (self->loaded, name);
@@ -973,6 +1082,8 @@ is_found (LrgSubstanceLibrary *self,
 
 	if (g_str_has_suffix (base, ENDING_PAIRS))
 		paths = self->pair_paths;
+	else if (g_str_has_suffix (base, ENDING_PROPERTIES))
+		paths = self->property_paths;
 	else
 	{
 		if (g_str_has_suffix (base, ENDING_CLASS))
@@ -1035,6 +1146,8 @@ lrg_substance_library_refresh (LrgSubstanceLibrary *self)
 	while (g_hash_table_iter_next (&iter, &key, NULL))
 		if (!is_found (self, key))
 			g_hash_table_iter_remove (&iter);
+	/* what they are measured in comes before the materials */
+	declare_properties (self, TRUE);
 	{
 		g_autoptr(GPtrArray) paths = g_hash_table_get_keys_as_ptr_array (self->files);
 
@@ -1045,7 +1158,7 @@ lrg_substance_library_refresh (LrgSubstanceLibrary *self)
 			gboolean          read = FALSE;
 			const File       *file = file_of (self, name, path, TRUE, &read);
 
-			if (file->problem != NULL)
+			if (file->problem != NULL && !g_str_has_suffix (path, ENDING_PROPERTIES))
 				g_ptr_array_add (problems, g_strdup (file->problem));
 			pairs = pairs || (read && g_str_has_suffix (path, ENDING_PAIRS));
 		}
@@ -1099,6 +1212,8 @@ lrg_substance_library_refresh (LrgSubstanceLibrary *self)
 		g_clear_pointer (&self->exceptions, _lrg_substance_exceptions_unref);
 		g_ptr_array_set_size (self->pair_problems, 0);
 	}
+	for (i = 0; i < self->property_problems->len; i++)
+		g_ptr_array_add (problems, g_strdup (g_ptr_array_index (self->property_problems, i)));
 	/* a problem that is cured is news when it comes back */
 	g_hash_table_iter_init (&iter, self->told);
 	while (g_hash_table_iter_next (&iter, &key, NULL))
@@ -1144,6 +1259,9 @@ lrg_substance_library_get_problems (LrgSubstanceLibrary *self)
 	}
 	for (i = 0; i < self->pair_problems->len; i++)
 		g_ptr_array_add (lines, g_strdup (g_ptr_array_index (self->pair_problems, i)));
+	for (i = 0; i < self->property_problems->len; i++)
+		if (!g_ptr_array_find_with_equal_func (lines, g_ptr_array_index (self->property_problems, i), g_str_equal, NULL))
+			g_ptr_array_add (lines, g_strdup (g_ptr_array_index (self->property_problems, i)));
 	g_rec_mutex_unlock (&self->lock);
 	g_ptr_array_sort (lines, by_name);
 	g_ptr_array_add (lines, NULL);
@@ -1257,6 +1375,7 @@ lrg_substance_library_make_like (LrgSubstanceLibrary  *self,
 	g_autoptr(GFileOutputStream) stream = NULL;
 	g_autofree gchar         *file = NULL;
 	g_autofree gchar         *path = NULL;
+	gpointer                  reader;
 	guint                     i;
 
 	g_return_val_if_fail (LRG_IS_SUBSTANCE_LIBRARY (self), NULL);
@@ -1273,6 +1392,7 @@ lrg_substance_library_make_like (LrgSubstanceLibrary  *self,
 		return NULL;
 	text = g_string_new (NULL);
 	g_string_append_printf (text, "type: material\nbased-on: %s\n# take the # away from what differs\n", like);
+	reader = _lrg_substance_enter ();
 	for (i = 0; i < G_N_ELEMENTS (first); i++)
 	{
 		const guint                 property = lrg_substance_property_find (first[i]);
@@ -1290,6 +1410,7 @@ lrg_substance_library_make_like (LrgSubstanceLibrary  *self,
 		number = lrg_substance_format_number (v->plain, lrg_substance_property_get (property)->unit);
 		g_string_append_printf (text, "#%s: %s\n", first[i], number);
 	}
+	_lrg_substance_leave (reader);
 	file = g_strconcat (name, ENDING_MATERIAL, NULL);
 	path = g_build_filename (folder, file, NULL);
 	g_mkdir_with_parents (folder, 0755);

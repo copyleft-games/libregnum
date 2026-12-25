@@ -9,8 +9,9 @@
  * A file becomes a SubstanceDoc: its lines as text, never changed after it is
  * read.  A material's documents (its own, what it is based on, its class) become
  * a SubstanceData: one value a property, never changed either.  Readers load the
- * pointer to it and need no lock; a reload puts a new one in its place and keeps
- * the old one for those who are still reading.
+ * pointer to it and need no lock; a reload puts a new one in its place, and the old
+ * one goes when nobody can be reading it any more (_lrg_substance_enter()).  Words
+ * they hand out (titles, sources, names) are interned and stay.
  */
 
 #pragma once
@@ -82,6 +83,11 @@ G_GNUC_INTERNAL
 guint _lrg_substance_property_intern (const gchar *name);
 G_GNUC_INTERNAL
 SubstanceRule * _lrg_substance_property_get_rule (guint property);
+/* As lrg_substance_property_register(), for one that a file tells of: what a file said
+ * before gives way, what code or the engine said does not. */
+G_GNUC_INTERNAL
+guint _lrg_substance_property_declare_of_file (const LrgSubstanceProperty  *wanted,
+                                               GError                     **error);
 /* grows with each declaration */
 G_GNUC_INTERNAL
 guint _lrg_substance_property_get_generation (void);
@@ -117,7 +123,14 @@ typedef struct
 	gchar     *about;                    /* nullable */
 	GPtrArray *entries;                  /* SubstanceEntry */
 	GPtrArray *pairs;                    /* SubstancePairDoc, of a file of pairs */
+	GPtrArray *properties;               /* SubstancePropertyDoc, of a file of those */
 } SubstanceDoc;
+
+typedef struct
+{
+	LrgSubstanceProperty *property;
+	guint                 line;
+} SubstancePropertyDoc;
 
 typedef struct
 {
@@ -174,9 +187,9 @@ typedef struct
 	SubstanceCurve    *curves[SUBSTANCE_AXES];
 	SubstanceRule     *rule;
 	gfloat             color[4];
-	gchar             *text;
-	gchar             *source;           /* nullable */
-	gchar             *from;             /* the material or class it stands in, nullable */
+	const gchar       *text;             /* interned, as the next two; nullable */
+	const gchar       *source;
+	const gchar       *from;             /* the material or class it stands in */
 } SubstanceValue;
 
 typedef struct
@@ -185,8 +198,8 @@ typedef struct
 	guint16        *slots;               /* property -> 1 + index of values */
 	guint           n_values;
 	SubstanceValue *values;
-	gchar          *class_name;
-	gchar         **lineage;             /* itself, what it is based on, ..., class */
+	const gchar    *class_name;          /* interned */
+	const gchar   **lineage;             /* itself, what it is based on, ..., class; interned */
 	guint64         stamp;               /* of its contents */
 } SubstanceData;
 
@@ -211,6 +224,9 @@ SubstanceData * _lrg_substance_data_new (GPtrArray  *docs,
                                          GError    **error);
 G_GNUC_INTERNAL
 void _lrg_substance_data_free (SubstanceData *self);
+/* @words: interned */
+G_GNUC_INTERNAL
+const gchar ** _lrg_substance_intern_list (GPtrArray *words);
 
 /* ---- materials ---- */
 
@@ -227,6 +243,16 @@ G_GNUC_INTERNAL
 SubstanceDoc * _lrg_substance_ref_doc (LrgSubstance *self);
 G_GNUC_INTERNAL
 LrgSubstanceLibrary * _lrg_substance_ref_library (LrgSubstance *self);
+/* Between the two nothing that is read goes away; nests.  Not to be held while waiting
+ * for anything. */
+G_GNUC_INTERNAL
+gpointer _lrg_substance_enter (void);
+G_GNUC_INTERNAL
+void _lrg_substance_leave (gpointer reader);
+/* tables that were replaced and are not freed yet */
+G_GNUC_INTERNAL
+guint _lrg_substance_get_n_waiting (void);
+/* after _lrg_substance_enter(), and only until _lrg_substance_leave() */
 G_GNUC_INTERNAL
 const SubstanceData * _lrg_substance_get_data (LrgSubstance *self);
 G_GNUC_INTERNAL

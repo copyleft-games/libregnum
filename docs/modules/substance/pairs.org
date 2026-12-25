@@ -22,7 +22,7 @@ grip_in_the_rain (LrgSubstance *tyre,
 | What | Function | Without a file |
 |------+----------+----------------|
 | friction, sliding | =lrg_substance_pair_get_friction()= | the smaller of the two: what gives way first decides |
-| friction, until it slides | =lrg_substance_pair_get_friction_at_rest()= | by =friction-at-rest= of the one with the smaller friction |
+| friction, until it slides | =lrg_substance_pair_get_friction_at_rest()= | by =friction-at-rest= of the one with the smaller friction; a fifth more when a file only says how they slide |
 | wear of each | =lrg_substance_pair_get_wear()= | Archard 1953, volume by load, way and hardness |
 | sticking | =lrg_substance_pair_get_sticking()= | work to part clean faces, Owens and Wendt 1969 |
 | which metal is eaten | =lrg_substance_pair_get_galvanic()= | volts between them in sea water |

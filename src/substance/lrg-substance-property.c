@@ -25,6 +25,7 @@ typedef struct
 {
 	LrgSubstanceProperty *definition;
 	SubstanceRule        *rule;
+	gboolean              of_file;        /* with the lock held */
 } Slot;
 
 static GRWLock     lock;
@@ -254,6 +255,7 @@ same (const LrgSubstanceProperty *a,
 
 static guint
 declare (const LrgSubstanceProperty  *wanted,
+         gboolean                     of_file,
          GError                     **error)
 {
 	LrgSubstanceProperty        *definition;
@@ -302,7 +304,8 @@ declare (const LrgSubstanceProperty  *wanted,
 	g_rw_lock_writer_lock (&lock);
 	property = GPOINTER_TO_UINT (g_hash_table_lookup (by_name, definition->name));
 	there = property != 0 ? slot_of (property)->definition : NULL;
-	if (there != NULL && there->declared)
+	if (there != NULL && there->declared && !(of_file && slot_of (property)->of_file && !(same (there, definition) &&
+	                                          strcmp (there->meaning, definition->meaning) == 0)))
 	{
 		if (!same (there, definition))
 		{
@@ -325,6 +328,7 @@ declare (const LrgSubstanceProperty  *wanted,
 		else
 		{
 			g_steal_pointer (&rule);
+			slot_of (property)->of_file = of_file;
 			g_atomic_int_inc (&generation);
 		}
 	}
@@ -339,7 +343,15 @@ lrg_substance_property_register (const LrgSubstanceProperty  *self,
 	g_return_val_if_fail (self != NULL, 0);
 	g_return_val_if_fail (error == NULL || *error == NULL, 0);
 	ensure ();
-	return declare (self, error);
+	return declare (self, FALSE, error);
+}
+
+guint
+_lrg_substance_property_declare_of_file (const LrgSubstanceProperty  *wanted,
+                                         GError                     **error)
+{
+	ensure ();
+	return declare (wanted, TRUE, error);
 }
 
 guint
@@ -662,7 +674,7 @@ register_builtins (void)
 				rule++;
 			}
 			p->rule = g_strdup (rule);
-			if (declare (p, &error) == 0)
+			if (declare (p, FALSE, &error) == 0)
 				g_error ("LrgSubstance: %s", error->message);
 		}
 	g_atomic_pointer_set (&builder, NULL);

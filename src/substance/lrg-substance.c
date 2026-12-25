@@ -28,10 +28,10 @@ struct _LrgSubstance
 	SubstanceData *data;          /* atomic; replaced, never changed */
 	guint          generation;    /* atomic: of the registry when it was made */
 
+	const gchar   *title;         /* atomic; interned */
+
 	GMutex         lock;          /* of what follows */
 	SubstanceDoc  *doc;
-	GPtrArray     *old;           /* tables readers may still look at */
-	GPtrArray     *old_docs;      /* whose title somebody may still hold */
 };
 
 G_DEFINE_FINAL_TYPE (LrgSubstance, lrg_substance, G_TYPE_OBJECT)
@@ -91,9 +91,7 @@ lrg_substance_finalize (GObject *object)
 	LrgSubstance *self = LRG_SUBSTANCE (object);
 
 	g_weak_ref_clear (&self->library);
-	g_ptr_array_unref (self->old);
 	_lrg_substance_data_free (self->data);
-	g_ptr_array_unref (self->old_docs);
 	_lrg_substance_doc_unref (self->doc);
 	g_free (self->name);
 	g_mutex_clear (&self->lock);
@@ -122,8 +120,133 @@ lrg_substance_init (LrgSubstance *self)
 {
 	g_weak_ref_init (&self->library, NULL);
 	g_mutex_init (&self->lock);
-	self->old = g_ptr_array_new_with_free_func ((GDestroyNotify) _lrg_substance_data_free);
-	self->old_docs = g_ptr_array_new_with_free_func ((GDestroyNotify) _lrg_substance_doc_unref);
+}
+
+/* ==========================================================================
+ * Old tables
+ *
+ * A reader notes the epoch it came in and goes again; whoever replaces a table raises
+ * the epoch and frees what was replaced before the oldest reader came.  Readers never
+ * wait, and what waits for them is as much as is replaced while one of them is inside,
+ * which is less than a microsecond.
+ * ========================================================================== */
+
+typedef struct _Reader Reader;
+
+struct _Reader
+{
+	gsize   epoch;       /* atomic; 0: not inside */
+	guint   depth;       /* of this thread alone */
+	gint    taken;       /* atomic */
+	Reader *next;        /* they are never freed, but used again by other threads */
+};
+
+typedef struct
+{
+	SubstanceData *data;
+	gsize          epoch;      /* who came in this one or later cannot have it */
+} Waiting;
+
+static void give_back (gpointer data);
+
+static GPrivate  my_reader = G_PRIVATE_INIT (give_back);
+static Reader   *readers;               /* atomic */
+static gsize     epoch = 1;             /* atomic */
+static GMutex    waiting_lock;
+static GArray   *waiting;
+
+static void
+give_back (gpointer data)
+{
+	g_atomic_int_set (&((Reader *) data)->taken, FALSE);
+}
+
+static Reader *
+take_reader (void)
+{
+	Reader *reader;
+
+	for (reader = g_atomic_pointer_get (&readers); reader != NULL; reader = reader->next)
+		if (g_atomic_int_compare_and_exchange (&reader->taken, FALSE, TRUE))
+			break;
+	if (reader == NULL)
+	{
+		reader = g_new0 (Reader, 1);
+		reader->taken = TRUE;
+		do
+			reader->next = g_atomic_pointer_get (&readers);
+		while (!g_atomic_pointer_compare_and_exchange (&readers, reader->next, reader));
+	}
+	g_private_set (&my_reader, reader);
+	return reader;
+}
+
+gpointer
+_lrg_substance_enter (void)
+{
+	Reader *reader = g_private_get (&my_reader);
+
+	if (G_UNLIKELY (reader == NULL))
+		reader = take_reader ();
+	/* in one order for all with the loads and stores of the tables: either the writer
+	 * sees that somebody is inside, or he who is sees the new table */
+	if (reader->depth++ == 0)
+		__atomic_store_n (&reader->epoch, __atomic_load_n (&epoch, __ATOMIC_ACQUIRE), __ATOMIC_SEQ_CST);
+	return reader;
+}
+
+void
+_lrg_substance_leave (gpointer data)
+{
+	Reader *reader = data;
+
+	if (--reader->depth == 0)
+		__atomic_store_n (&reader->epoch, 0, __ATOMIC_RELEASE);
+}
+
+/* Takes @data, which no substance points at any more. */
+static void
+retire (SubstanceData *data)
+{
+	Waiting       mine;
+	gsize         oldest = G_MAXSIZE;
+	const Reader *reader;
+	guint         i;
+
+	mine.data = data;
+	mine.epoch = __atomic_add_fetch (&epoch, 1, __ATOMIC_SEQ_CST);
+	g_mutex_lock (&waiting_lock);
+	if (waiting == NULL)
+		waiting = g_array_new (FALSE, FALSE, sizeof (Waiting));
+	g_array_append_val (waiting, mine);
+	for (reader = g_atomic_pointer_get (&readers); reader != NULL; reader = reader->next)
+	{
+		const gsize since = __atomic_load_n (&reader->epoch, __ATOMIC_SEQ_CST);
+
+		if (since != 0)
+			oldest = MIN (oldest, since);
+	}
+	for (i = waiting->len; i > 0; i--)
+	{
+		const Waiting *old = &g_array_index (waiting, Waiting, i - 1);
+
+		if (old->epoch > oldest)
+			continue;
+		_lrg_substance_data_free (old->data);
+		g_array_remove_index_fast (waiting, i - 1);
+	}
+	g_mutex_unlock (&waiting_lock);
+}
+
+guint
+_lrg_substance_get_n_waiting (void)
+{
+	guint n;
+
+	g_mutex_lock (&waiting_lock);
+	n = waiting != NULL ? waiting->len : 0;
+	g_mutex_unlock (&waiting_lock);
+	return n;
 }
 
 LrgSubstance *
@@ -136,6 +259,7 @@ _lrg_substance_new (LrgSubstanceLibrary *library,
 	g_weak_ref_set (&self->library, library);
 	self->name = g_strdup (doc->name);
 	self->doc = _lrg_substance_doc_ref (doc);
+	self->title = g_intern_string (doc->title);
 	self->data = data;
 	self->generation = _lrg_substance_property_get_generation ();
 	return self;
@@ -146,25 +270,29 @@ _lrg_substance_replace (LrgSubstance  *self,
                         SubstanceDoc  *doc,
                         SubstanceData *data)
 {
-	const guint generation = _lrg_substance_property_get_generation ();
-	gboolean    differs;
+	const guint    generation = _lrg_substance_property_get_generation ();
+	SubstanceDoc  *old_doc = NULL;
+	SubstanceData *old;
+	gboolean       differs;
 
 	g_mutex_lock (&self->lock);
 	if (doc != self->doc)
 	{
-		g_ptr_array_add (self->old_docs, self->doc);
+		old_doc = self->doc;
 		self->doc = _lrg_substance_doc_ref (doc);
+		g_atomic_pointer_set (&self->title, g_intern_string (doc->title));
 	}
 	differs = data->stamp != self->data->stamp;
+	old = data;
 	if (differs)
-	{
-		g_ptr_array_add (self->old, self->data);
-		g_atomic_pointer_set (&self->data, data);
-	}
+		old = __atomic_exchange_n (&self->data, data, __ATOMIC_SEQ_CST);
 	g_atomic_int_set (&self->generation, generation);
 	g_mutex_unlock (&self->lock);
-	if (!differs)
-		_lrg_substance_data_free (data);
+	if (differs)
+		retire (old);
+	else
+		_lrg_substance_data_free (old);
+	_lrg_substance_doc_unref (old_doc);
 	return differs;
 }
 
@@ -204,7 +332,7 @@ _lrg_substance_get_data (LrgSubstance *self)
 {
 	if (G_UNLIKELY ((guint) g_atomic_int_get (&self->generation) != _lrg_substance_property_get_generation ()))
 		renew (self);
-	return g_atomic_pointer_get (&self->data);
+	return __atomic_load_n (&self->data, __ATOMIC_SEQ_CST);
 }
 
 void
@@ -271,25 +399,34 @@ lrg_substance_get_title (LrgSubstance *self)
 	const gchar *title;
 
 	g_return_val_if_fail (LRG_IS_SUBSTANCE (self), NULL);
-	/* old documents are kept, so the text lives as long as @self */
-	g_mutex_lock (&self->lock);
-	title = self->doc->title;
-	g_mutex_unlock (&self->lock);
+	title = g_atomic_pointer_get (&self->title);
 	return title != NULL ? title : self->name;
 }
 
 const gchar *
 lrg_substance_get_class_name (LrgSubstance *self)
 {
+	const gchar *name;
+	gpointer     reader;
+
 	g_return_val_if_fail (LRG_IS_SUBSTANCE (self), NULL);
-	return _lrg_substance_get_data (self)->class_name;
+	reader = _lrg_substance_enter ();
+	name = _lrg_substance_get_data (self)->class_name;
+	_lrg_substance_leave (reader);
+	return name;
 }
 
 const gchar * const *
 lrg_substance_get_lineage (LrgSubstance *self)
 {
+	const gchar **lineage;
+	gpointer      reader;
+
 	g_return_val_if_fail (LRG_IS_SUBSTANCE (self), NULL);
-	return (const gchar * const *) _lrg_substance_get_data (self)->lineage;
+	reader = _lrg_substance_enter ();
+	lineage = _lrg_substance_get_data (self)->lineage;
+	_lrg_substance_leave (reader);
+	return (const gchar * const *) lineage;
 }
 
 gchar *
@@ -309,10 +446,15 @@ lrg_substance_get (LrgSubstance *self,
                    guint         property)
 {
 	const SubstanceValue *v;
+	gpointer              reader;
+	gdouble               out;
 
 	g_return_val_if_fail (LRG_IS_SUBSTANCE (self), NAN);
+	reader = _lrg_substance_enter ();
 	v = value_of (_lrg_substance_get_data (self), property);
-	return v != NULL ? v->plain : NAN;
+	out = v != NULL ? v->plain : NAN;
+	_lrg_substance_leave (reader);
+	return out;
 }
 
 gdouble
@@ -325,11 +467,16 @@ lrg_substance_get_at (LrgSubstance *self,
 	const gdouble         at[SUBSTANCE_AXES] = { temperature, wetness, rate, NAN };
 	const SubstanceData  *data;
 	const SubstanceValue *v;
+	gpointer              reader;
+	gdouble               out;
 
 	g_return_val_if_fail (LRG_IS_SUBSTANCE (self), NAN);
+	reader = _lrg_substance_enter ();
 	data = _lrg_substance_get_data (self);
 	v = value_of (data, property);
-	return v != NULL ? value_at (data, v, at) : NAN;
+	out = v != NULL ? value_at (data, v, at) : NAN;
+	_lrg_substance_leave (reader);
+	return out;
 }
 
 gdouble
@@ -341,12 +488,17 @@ lrg_substance_get_along (LrgSubstance     *self,
 	gdouble               at[SUBSTANCE_AXES] = { NAN, NAN, NAN, NAN };
 	const SubstanceData  *data;
 	const SubstanceValue *v;
+	gpointer              reader;
+	gdouble               out;
 
 	g_return_val_if_fail (LRG_IS_SUBSTANCE (self) && (guint) axis < SUBSTANCE_AXES, NAN);
 	at[axis] = x;
+	reader = _lrg_substance_enter ();
 	data = _lrg_substance_get_data (self);
 	v = value_of (data, property);
-	return v != NULL ? value_at (data, v, at) : NAN;
+	out = v != NULL ? value_at (data, v, at) : NAN;
+	_lrg_substance_leave (reader);
+	return out;
 }
 
 gdouble
@@ -365,10 +517,15 @@ lrg_substance_get_text (LrgSubstance *self,
                         guint         property)
 {
 	const SubstanceValue *v;
+	gpointer              reader;
+	const gchar          *out;
 
 	g_return_val_if_fail (LRG_IS_SUBSTANCE (self), NULL);
+	reader = _lrg_substance_enter ();
 	v = value_of (_lrg_substance_get_data (self), property);
-	return v != NULL && v->kind == LRG_SUBSTANCE_KIND_TEXT ? v->text : NULL;
+	out = v != NULL && v->kind == LRG_SUBSTANCE_KIND_TEXT ? v->text : NULL;
+	_lrg_substance_leave (reader);
+	return out;
 }
 
 gboolean
@@ -377,13 +534,17 @@ lrg_substance_get_color (LrgSubstance *self,
                          gfloat       *out_color)
 {
 	const SubstanceValue *v;
+	gpointer              reader;
+	gboolean              is_color;
 
 	g_return_val_if_fail (LRG_IS_SUBSTANCE (self) && out_color != NULL, FALSE);
+	reader = _lrg_substance_enter ();
 	v = value_of (_lrg_substance_get_data (self), property);
-	if (v == NULL || v->kind != LRG_SUBSTANCE_KIND_COLOR)
-		return FALSE;
-	memcpy (out_color, v->color, sizeof v->color);
-	return TRUE;
+	is_color = v != NULL && v->kind == LRG_SUBSTANCE_KIND_COLOR;
+	if (is_color)
+		memcpy (out_color, v->color, sizeof v->color);
+	_lrg_substance_leave (reader);
+	return is_color;
 }
 
 LrgSubstanceOrigin
@@ -391,10 +552,15 @@ lrg_substance_get_origin (LrgSubstance *self,
                           guint         property)
 {
 	const SubstanceValue *v;
+	gpointer              reader;
+	LrgSubstanceOrigin    out;
 
 	g_return_val_if_fail (LRG_IS_SUBSTANCE (self), LRG_SUBSTANCE_ORIGIN_UNKNOWN);
+	reader = _lrg_substance_enter ();
 	v = value_of (_lrg_substance_get_data (self), property);
-	return v != NULL ? v->origin : LRG_SUBSTANCE_ORIGIN_UNKNOWN;
+	out = v != NULL ? v->origin : LRG_SUBSTANCE_ORIGIN_UNKNOWN;
+	_lrg_substance_leave (reader);
+	return out;
 }
 
 gboolean
@@ -402,10 +568,15 @@ lrg_substance_is_guess (LrgSubstance *self,
                         guint         property)
 {
 	const SubstanceValue *v;
+	gpointer              reader;
+	gboolean              out;
 
 	g_return_val_if_fail (LRG_IS_SUBSTANCE (self), FALSE);
+	reader = _lrg_substance_enter ();
 	v = value_of (_lrg_substance_get_data (self), property);
-	return v != NULL && v->guess;
+	out = v != NULL && v->guess;
+	_lrg_substance_leave (reader);
+	return out;
 }
 
 const gchar *
@@ -413,10 +584,15 @@ lrg_substance_get_source (LrgSubstance *self,
                           guint         property)
 {
 	const SubstanceValue *v;
+	gpointer              reader;
+	const gchar          *out;
 
 	g_return_val_if_fail (LRG_IS_SUBSTANCE (self), NULL);
+	reader = _lrg_substance_enter ();
 	v = value_of (_lrg_substance_get_data (self), property);
-	return v != NULL ? v->source : NULL;
+	out = v != NULL ? v->source : NULL;
+	_lrg_substance_leave (reader);
+	return out;
 }
 
 const gchar *
@@ -424,10 +600,36 @@ lrg_substance_get_giver (LrgSubstance *self,
                          guint         property)
 {
 	const SubstanceValue *v;
+	gpointer              reader;
+	const gchar          *out;
 
 	g_return_val_if_fail (LRG_IS_SUBSTANCE (self), NULL);
+	reader = _lrg_substance_enter ();
 	v = value_of (_lrg_substance_get_data (self), property);
-	return v != NULL ? v->from : NULL;
+	out = v != NULL ? v->from : NULL;
+	_lrg_substance_leave (reader);
+	return out;
+}
+
+static gboolean
+changes_with (const SubstanceData *data,
+              guint                property,
+              LrgSubstanceAxis     axis)
+{
+	const SubstanceValue *v = value_of (data, property);
+	const guint          *inputs;
+	guint                 n;
+	guint                 i;
+
+	if (v == NULL)
+		return FALSE;
+	if (v->rule == NULL)
+		return v->curves[axis] != NULL;
+	inputs = _lrg_substance_rule_get_inputs (v->rule, &n);
+	for (i = 0; i < n; i++)
+		if (changes_with (data, inputs[i], axis))
+			return TRUE;
+	return FALSE;
 }
 
 gboolean
@@ -435,24 +637,14 @@ lrg_substance_has_curve (LrgSubstance     *self,
                          guint             property,
                          LrgSubstanceAxis  axis)
 {
-	const SubstanceData  *data;
-	const SubstanceValue *v;
-	const guint          *inputs;
-	guint                 n;
-	guint                 i;
+	gpointer reader;
+	gboolean has;
 
 	g_return_val_if_fail (LRG_IS_SUBSTANCE (self) && (guint) axis < SUBSTANCE_AXES, FALSE);
-	data = _lrg_substance_get_data (self);
-	v = value_of (data, property);
-	if (v == NULL)
-		return FALSE;
-	if (v->rule == NULL)
-		return v->curves[axis] != NULL;
-	inputs = _lrg_substance_rule_get_inputs (v->rule, &n);
-	for (i = 0; i < n; i++)
-		if (lrg_substance_has_curve (self, inputs[i], axis))
-			return TRUE;
-	return FALSE;
+	reader = _lrg_substance_enter ();
+	has = changes_with (_lrg_substance_get_data (self), property, axis);
+	_lrg_substance_leave (reader);
+	return has;
 }
 
 gchar *
@@ -462,12 +654,17 @@ lrg_substance_describe (LrgSubstance *self,
 	const SubstanceValue       *v;
 	const LrgSubstanceProperty *p;
 	GString                    *out;
+	gpointer                    reader;
 
 	g_return_val_if_fail (LRG_IS_SUBSTANCE (self), NULL);
-	v = value_of (_lrg_substance_get_data (self), property);
 	p = lrg_substance_property_get (property);
+	reader = _lrg_substance_enter ();
+	v = value_of (_lrg_substance_get_data (self), property);
 	if (v == NULL || p == NULL)
+	{
+		_lrg_substance_leave (reader);
 		return g_strdup ("not known");
+	}
 	out = g_string_new (NULL);
 	if (v->text != NULL)
 		g_string_append (out, v->text);
@@ -495,6 +692,7 @@ lrg_substance_describe (LrgSubstance *self,
 		g_string_append_printf (out, " (%s)", v->source);
 	if (v->guess && (v->source == NULL || g_ascii_strncasecmp (v->source, "guess", 5) != 0))
 		g_string_append (out, ", a guess");
+	_lrg_substance_leave (reader);
 	return g_string_free (out, FALSE);
 }
 
