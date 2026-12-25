@@ -270,7 +270,8 @@ metal_paint (Skin         *skin,
 		const gfloat   under = paint ? coat_rough : bare_rough;
 
 		canvas->rough[i] = under + (0.92f - under) * crust[i];
-		canvas->metal[i] = paint ? 0.0f : 1.0f - crust[i];
+		/* no mirror: there is little around to be seen in one */
+		canvas->metal[i] = paint ? 0.0f : 0.45f * (1.0f - crust[i]);
 		holes += isnan (canvas->relief[i]) ? 1 : 0;
 	}
 	skin_paint (skin, canvas, across, down);
@@ -1923,7 +1924,7 @@ main (int   argc,
 	{
 		g_autofree gchar *quoted = g_shell_quote (film);
 		g_autofree gchar *command = g_strdup_printf ("ffmpeg -loglevel error -y -f rawvideo -pix_fmt rgba -s %dx%d -r 60 -i - "
-		                                             "-c:v libx264 -crf 23 -pix_fmt yuv420p %s", WIDTH, HEIGHT, quoted);
+		                                             "-c:v libx264 -crf 21 -pix_fmt yuv420p %s", WIDTH, HEIGHT, quoted);
 
 		stage.pipe = popen (command, "w");
 	}
