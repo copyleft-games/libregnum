@@ -147,7 +147,7 @@ static const struct
 	{ "loose", "0.2 ms a step for a heap of 100 x 100 columns while it slides, at rest nothing" },
 	{ "sound", "7 to 14 us once for each wall, when the air of a level is made and when what it is made of changes; then nothing" },
 	{ "wounds", "0.2 to 0.6 ms for a bullet through somebody; without one nothing" },
-	{ "bleeding", "for a person who bleeds near by 25 us a step of the level, their cloth on a thread, and some 0.35 ms of the processor to draw what is stained" },
+	{ "bleeding", "for a person who bleeds near by 25 us a step of the level, their cloth on a thread, and some 0.2 ms of the processor to draw what is stained and the floor" },
 	{ "bending", "nothing in a level that runs; a plate or a beam that is worked out takes up to twice as long" }
 };
 

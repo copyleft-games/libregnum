@@ -158,6 +158,17 @@ gpointer
 	return made;
 }
 
+/* Whoever lets go last frees it, after all that the others did with it: the count is atomic,
+ * and orders just this. */
+void
+(g_object_unref) (gpointer object)
+{
+	REAL (void, "g_object_unref", gpointer);
+	release (object);
+	acquire (object);
+	real (object);
+}
+
 /* What is pushed into a pool happens before it is worked on. */
 typedef struct
 {
