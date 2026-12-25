@@ -634,6 +634,7 @@
 #include "person/lrg-person.h"
 #include "person/lrg-person-component.h"
 #include "substance/lrg-substance-property.h"
+#include "substance/lrg-substance-ask.h"
 #include "substance/lrg-substance.h"
 #include "substance/lrg-substance-pair.h"
 #include "substance/lrg-substance-library.h"

@@ -58,7 +58,7 @@ All parts of the epic use these names and SI units. A module that needs one that
 | =shear-stiffness=, =bulk-stiffness= | Pa | by law from stiffness and Poisson's ratio when not given |
 | =bending-strength=, =fatigue-strength= | Pa | |
 | =break-energy= | J/m2 | by law, toughness squared by stiffness |
-| =grain-stiffness-ratio= | 1 | stiffness across the grain by that along it |
+| =grain-stiffness= | 1 | stiffness across the grain by that along it; =grain-ratio= when it is not known |
 | =porosity=, =layers=, =grain-size= | 1, 1, m | |
 | =bounce= | 1 | speed after a small hit on something hard by that before |
 | =friction=, =friction-wet=, =friction-at-rest=, =wear= | 1 | of one thing on something hard; two that touch are asked as a pair |
@@ -70,13 +70,20 @@ All parts of the epic use these names and SI units. A module that needs one that
 | =rest-angle=, =cohesion= | degrees, Pa | of loose stuff |
 | =color=, =dust-color=, =flame-color=, =smoke-color=, =look=, =refraction= | colours, name, 1 | |
 | =break-pattern=, =chunk-size=, =sound-family= | word, m, word | as in =.rdmat= |
+| =brittle-below= | K | colder than this it breaks without bending |
+| =fibre-share=, =fibre-density= | 1, kg/m3 | of cloth and laminates |
+| =locked-stress= | Pa | stress shut in when it was made: tempered glass |
+| =strength-scatter=, =strength-by-decade= | 1 | Weibull's modulus; share of strength lost for each ten times longer load |
+| =expansion-across= | 1/K | across the grain |
+| =melt-viscosity=, =melt-density=, =melt-tension= | Pa s, kg/m3, N/m | when it has melted and =melts-into= names no liquid |
+| =soot-share=, =slag-share= | 1 | of its mass: into smoke; what a melt leaves as slag |
 | =sound-speed=, =sound-impedance=, =heat-diffusivity=, =heat-effusivity= | m/s, kg/(m2 s), m2/s, J/(m2 K s^1/2) | always worked out, never written |
 
-A number is asked for in a state: temperature (K), wetness (kg of water by kg of dry material) and rate of loading (1/s).
+A number is asked for in a state: temperature (K), wetness (kg of water by kg of dry material) and rate of loading (1/s, 0 for slowly).
 - *Wetness 0 is as dry as things get in a room*, not oven-dry: wood then has its 12 % of water, and its weight and strengths are those of the handbooks. What is wetter counts from there, and =water-capacity= too.
 - =swelling= is the share of volume gained when =water-capacity= is reached.
 - =corrosion-rate= is what an open face loses in its first year outdoors, inland, in a mild climate with rain (ISO 9223, border of C2 and C3); =rot-rate= the share of its mass lost by a thing that is always damp, in air and earth at 15 to 25 C.
-- Strengths, stiffness and =toughness= are along the grain; across it they are to be multiplied by =grain-ratio= and =grain-stiffness-ratio=.
+- Strengths, stiffness and =toughness= are along the grain; across it they are to be multiplied by =grain-ratio= and =grain-stiffness=.
 
 =lrg_substance_ask()= is a function of the shape below, for an =LrgSubstance=; =lrg_substance_get_at()= with a handle of =lrg_substance_property_find()= is the fast one. Until =LrgSubstance= is joined, parts take a function of this shape, and their tests give it numbers with sources:
 
@@ -107,12 +114,8 @@ First tests that people can judge: one bullet, five materials, three thicknesses
 | Phase | State |
 |-------+-------|
 | 0 Memory | Started 2026-12-24 |
-<<<<<<< HEAD
-| 1 Description and library | Started 2026-12-24 |
-| 1b Weight | Built on =materials/weight=: [[file:../modules/substance/weight.org][weight]]; film, table of physics |
-=======
 | 1 Description and library | Done on =materials/library= 2026-12-24: 128 materials, pairs, bridge, panel; gaps [[#materials-phase-1][below]] |
->>>>>>> d2d5063ec5c524540f4cbbe97d5513e8735aedd4
+| 1b Weight | Built on =materials/weight=: [[file:../modules/substance/weight.org][weight]]; film, table of physics |
 | 2 What happens | Started 2026-12-24 (=materials/fail=) |
 | 4 Condition | Beads and liquids that cling started (=materials/drops=); soaking waits for phase 0 |
 | 5 Time and heat | Started (=materials/time=) |
@@ -123,7 +126,7 @@ First tests that people can judge: one bullet, five materials, three thicknesses
 :PROPERTIES:
 :CUSTOM_ID: materials-phase-1
 :END:
-[[file:../modules/substance/index.org][The module]]: =LrgSubstance=, =LrgSubstanceLibrary=, =LrgSubstancePair=, a registry of properties, [[file:../modules/substance/library.org][128 materials]] (1216 numbers with a source, 774 guesses), [[file:../modules/substance/pairs.org][pairs]], a bridge to the older descriptions with [[file:../modules/substance/differences.org][a table of how far they are apart]], a panel in the editor.
+[[file:../modules/substance/index.org][The module]]: =LrgSubstance=, =LrgSubstanceLibrary=, =LrgSubstancePair=, a registry of properties, [[file:../modules/substance/library.org][128 materials]] (1217 numbers with a source, 779 guesses), [[file:../modules/substance/pairs.org][pairs]], a bridge to the older descriptions with [[file:../modules/substance/differences.org][a table of how far they are apart]], a panel in the editor.
 
 Left open, on purpose:
 - No module reads a substance by itself; no level names one for a body, a wall or a pane yet (phase 3). The solver of bodies still combines two numbers instead of asking a pair.

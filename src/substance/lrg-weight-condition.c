@@ -37,16 +37,16 @@ read_state (LrgConditionKinds  *kinds,
             const LrgCondition *condition,
             State              *out)
 {
-	const gdouble area = lrg_condition_get_area (condition);
-	guint         i;
+	/* deep enough that nothing goes through */
+	const gdouble deep = 1000.0;
 
-	out->water = mean_of (kinds, condition, LRG_CONDITION_WATER, 0.0) * area;
-	out->lost = mean_of (kinds, condition, LRG_CONDITION_RUST, 0.0) + mean_of (kinds, condition, LRG_CONDITION_WEAR, 0.0);
-	out->charred = mean_of (kinds, condition, LRG_CONDITION_CHAR, 0.0);
+	out->water = MAX (mean_of (kinds, condition, LRG_CONDITION_WATER, 0.0) * lrg_condition_get_area (condition), 0.0);
+	out->charred = MAX (mean_of (kinds, condition, LRG_CONDITION_CHAR, 0.0), 0.0);
+	/* rust, wear and whatever else a game says takes thickness; char stays, lighter */
+	out->lost = MAX (deep - lrg_condition_get_thickness (condition, deep, -1) - out->charred, 0.0);
+	/* other liquids and all layers with the water that is in them */
+	out->load = MAX (lrg_condition_get_added_mass (condition, 0.0) - out->water, 0.0);
 	out->temperature = mean_of (kinds, condition, LRG_CONDITION_TEMPERATURE, NAN);
-	out->load = 0.0;
-	for (i = 0; i < lrg_condition_get_n_layers (condition); i++)
-		out->load += lrg_condition_get_layer (condition, i, -1, NULL, NULL) * area;
 }
 
 void

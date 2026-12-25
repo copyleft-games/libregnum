@@ -13,6 +13,8 @@ strain-at-break: = tensile-strength / stiffness
 toughness: 0.75 MPa m^1/2
 hardness: 5.5 GPa
 fatigue-strength: = 0.4 * tensile-strength
+strength-by-decade: 0.13
+strength-scatter: 7
 damping: 0.002
 bounce: 0.7
 friction: 0.4

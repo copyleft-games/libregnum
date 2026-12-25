@@ -316,6 +316,21 @@ pair_key (guint a,
 	return ((guint64) MIN (a, b) << 32) | MAX (a, b);
 }
 
+static void
+ask_pair (LrgSubstanceLibrary *library,
+          LrgSubstance        *first,
+          LrgSubstance        *second,
+          gdouble              wet,
+          gdouble              temperature,
+          gdouble             *slides,
+          gdouble             *holds)
+{
+	g_autoptr(LrgSubstancePair) two = lrg_substance_library_get_pair (library, first, second);
+
+	*slides = two != NULL ? lrg_substance_pair_get_friction (two, wet, temperature) : NAN;
+	*holds = two != NULL ? lrg_substance_pair_get_friction_at_rest (two, wet, temperature) : NAN;
+}
+
 static Pair *
 find_pair (LrgTouches *self,
            guint       a,
@@ -336,15 +351,31 @@ find_pair (LrgTouches *self,
 	pair->a = ka->version;
 	pair->b = kb->version;
 	lrg_touch_init (&pair->touch, &ka->side, &kb->side);
-	if (ka->substance != NULL && kb->substance != NULL && !(ka->side.ice > 0.0) && !(kb->side.ice > 0.0))
+	if (ka->substance != NULL && kb->substance != NULL)
 	{
-		/* measured pairs, and what water does to them */
-		g_autoptr(LrgSubstancePair) two = lrg_substance_library_get_pair (lrg_substance_library_get_default (), ka->substance, kb->substance);
-		const gdouble               wet = MAX (ka->side.water, kb->side.water);
-		const gdouble               warm = 0.5 * (ka->temperature + kb->temperature);
-		const gdouble               slides = two != NULL ? lrg_substance_pair_get_friction (two, wet, warm) : NAN;
-		const gdouble               holds = two != NULL ? lrg_substance_pair_get_friction_at_rest (two, wet, warm) : NAN;
+		/* measured pairs, and what water and ice do to them */
+		LrgSubstanceLibrary *library = lrg_substance_library_get_default ();
+		const gdouble        wet = MAX (ka->side.water, kb->side.water);
+		const gdouble        warm = 0.5 * (ka->temperature + kb->temperature);
+		const gdouble        icy = MAX (ka->side.ice, kb->side.ice);
+		gdouble              slides;
+		gdouble              holds;
 
+		ask_pair (library, ka->substance, kb->substance, wet, warm, &slides, &holds);
+		if (icy > 0.0)
+		{
+			/* where there is ice it is the ice that touches */
+			LrgSubstance *ice = lrg_substance_library_get (library, "ice", NULL);
+			LrgSubstance *first = ka->side.ice > 0.0 ? ice : ka->substance;
+			LrgSubstance *second = kb->side.ice > 0.0 ? ice : kb->substance;
+			gdouble       ice_slides = NAN;
+			gdouble       ice_holds = NAN;
+
+			if (ice != NULL)
+				ask_pair (library, first, second, wet, MIN (warm, 273.15), &ice_slides, &ice_holds);
+			slides += icy * (ice_slides - slides);
+			holds += icy * (ice_holds - holds);
+		}
 		if (slides >= 0.0 && isfinite (slides))
 		{
 			pair->touch.friction = slides;
