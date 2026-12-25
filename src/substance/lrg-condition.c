@@ -63,6 +63,12 @@ struct _LrgCondition
 
 G_DEFINE_BOXED_TYPE (LrgCondition, lrg_condition, lrg_condition_copy, lrg_condition_free)
 
+LrgConditionKinds *
+_lrg_condition_get_kinds (const LrgCondition *self)
+{
+	return self->kinds;
+}
+
 /* ==========================================================================
  * Slots
  * ========================================================================== */

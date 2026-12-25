@@ -62,6 +62,12 @@ The line *On in this level* at the foot of the panel *Materials* (when it is hig
 :END:
 The nearest that says anything: the thing, the entities above it, the level, the game's code, the project file. On each step what code says goes before what a file says. Switch, factor and settings are looked for apart, so a project may say how fast things rust and one level that they do.
 
+** Parts there are
+:PROPERTIES:
+:CUSTOM_ID: substance-parts-list
+:END:
+=lrg_substance_part_list()= has those of the version at hand, =lrg_substance_part_list_settings()= the settings of one. Of [[file:weight.org::#weight-switches][weight]]: =weight= (=keep-up=, =bears=), =friction= (=bounce=, =rolling=, =bounce-from=, =wet-from=), =fillings= (=damping=, =speed=, =rest-angle=), =pushing= (=slippery=, =usual=, =rough=, =braced=), =sinking=, =impacts=. Of [[file:condition.org::#condition-switch][conditions]]: =soaking=, =decay=, =heat=.
+
 ** From code and scripts
 :PROPERTIES:
 :CUSTOM_ID: substance-parts-code

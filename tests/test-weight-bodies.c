@@ -382,13 +382,13 @@ test_leaning (void)
 	link = lrg_weight_link_new (weight, world, body);
 	lrg_dynamics_world_set_pose (world, body, p, q, NULL);
 	near (lrg_weight_link_get_mass (link), 499.1 + 7850.0 * (1.02 * 1.02 * 1.02 - 1.0), 0.5);
-	/* it swings for a while; the mean of the last ten seconds */
-	for (i = 0; i < 240 * 60; i++)
+	/* it swings for minutes in a smooth tank; the mean of some eighty swings */
+	for (i = 0; i < 240 * 150; i++)
 	{
 		lrg_dynamics_world_step (world, 1.0f / 240.0f, NULL, NULL);
 		lrg_filling_get_center (lrg_weight_link_get_filling (link, 0), c);
-		if (i >= 240 * 50)
-			mean += c[0] / 2400.0;
+		if (i >= 240 * 60)
+			mean += c[0] / (240.0 * 90.0);
 	}
 	physics_check ("weight", "Water in a tank that stands on a slope of 10 degrees", "trapezium: b2 tan a / (12 h)", "mm",
 	               1000.0 * tan (a) / 6.0, 1000.0 * mean, 0.6);
@@ -682,6 +682,8 @@ test_balls (void)
 		lrg_touches_set_body (lrg_touches_get (world), body, &a, 0.0);
 		lrg_touch_init (&t, &a, &b);
 		e = lrg_touch_get_restitution (&t, sqrt (2.0 * G), lrg_dynamics_world_get_mass (world, body), 0.05);
+		/* forty metres of floor, one metre thick, take a hair of it */
+		e *= lrg_touch_get_plate_loss (&t, lrg_touch_side_get_mobility (&b, 1.0), sqrt (2.0 * G), lrg_dynamics_world_get_mass (world, body), 0.05);
 		for (n = 0; n < 240 * 2; n++)
 		{
 			gfloat p[3], v[3];
@@ -696,7 +698,7 @@ test_balls (void)
 			if (down)
 				high = MAX (high, p[1] - 0.05);
 		}
-		physics_check ("weight", physics_words ("A ball of %s from 1 m on %s comes back up", drops[i][0], drops[i][1]), "e2 h", "m", e * e, high, 0.003);
+		physics_check ("weight", physics_words ("A ball of %s from 1 m on %s comes back up", drops[i][0], drops[i][1]), "e2 h, with what the floor takes", "m", e * e, high, 0.003);
 	}
 
 	/* steps of 1/60 s, in which a thing falls 7 cm at the end: a cube of steel and one of

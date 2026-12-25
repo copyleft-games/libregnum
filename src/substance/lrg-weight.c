@@ -15,6 +15,7 @@
 
 #include "lrg-weight.h"
 #include "../core/lrg-detmath-private.h"
+#include "lrg-substance-private.h"
 #include "lrg-weight-private.h"
 
 /* K: what a density is asked at.  A thing does not get lighter by getting warm. */
@@ -39,7 +40,7 @@ typedef struct
 	gdouble           lost;
 	gdouble           charred;
 	gdouble           load;
-	gdouble           dented;       /* kg its layers had before, dry; 0: as new */
+	gdouble           squeezed;     /* times as dense since it was dented; 1: as new */
 	/* what is in it */
 	LrgLayers        *filling;
 	gdouble           level;
@@ -66,6 +67,7 @@ struct _LrgWeight
 	gboolean dirty;
 	LrgMass  total;
 	guint    version;
+	guint    changes;        /* of the materials it was worked out with */
 };
 
 G_DEFINE_FINAL_TYPE (LrgWeight, lrg_weight, G_TYPE_OBJECT)
@@ -170,6 +172,7 @@ lrg_weight_init (LrgWeight *self)
 	g_array_set_clear_func (self->parts, clear_part);
 	self->down[1] = -1.0;
 	self->version = 1;
+	self->changes = _lrg_substance_get_changes ();
 }
 
 LrgWeight *
@@ -230,6 +233,7 @@ new_part (LrgWeight   *self,
 	part->used = TRUE;
 	part->name = g_strdup (name);
 	part->rotation[3] = 1.0;
+	part->squeezed = 1.0;
 	part->height = NAN;
 	memcpy (part->down, self->down, sizeof part->down);
 	touch (self, part);
@@ -365,7 +369,7 @@ lrg_weight_set_layers (LrgWeight *self,
 	lrg_layers_ref (layers);
 	lrg_layers_unref (p->layers);
 	p->layers = layers;
-	p->dented = 0.0;
+	p->squeezed = 1.0;
 	g_clear_pointer (&p->room, g_array_unref);
 	touch (self, p);
 }
@@ -418,65 +422,55 @@ sum_layers (const Part *part,
 	const guint n = lrg_layers_get_n (part->layers);
 	gdouble     left = part->water;
 	gdouble     from = 0.0;
-	gdouble     factor = 1.0;
-	guint       pass;
 	guint       i;
 
-	/* a dented one is as heavy as it was: first what it would be */
-	for (pass = part->dented > 0.0 ? 0 : 1; pass < 2; pass++)
+	memset (out, 0, sizeof *out);
+	*out_dry = 0.0;
+	*out_capacity = 0.0;
+	for (i = 0; i < n; i++)
 	{
-		memset (out, 0, sizeof *out);
-		*out_dry = 0.0;
-		*out_capacity = 0.0;
-		from = 0.0;
-		left = part->water;
-		for (i = 0; i < n; i++)
+		const gdouble to = from + lrg_layers_get_thickness (part->layers, i);
+		const gdouble density = lrg_layers_ask (part->layers, i, "density", USUAL_TEMPERATURE, 0.0, 0.0);
+		const gdouble real = density > 0.0 && isfinite (density) ? density * lrg_layers_get_share (part->layers, i) : 0.0;
+		gdouble       char_share = part->charred > 0.0 ? lrg_layers_ask (part->layers, i, "char-share", USUAL_TEMPERATURE, 0.0, 0.0) : 1.0;
+		gdouble       capacity = lrg_layers_ask (part->layers, i, "water-capacity", USUAL_TEMPERATURE, 0.0, 0.0);
+		const gdouble burnt = part->lost + part->charred;
+		Moments       fresh;
+		Moments       coal;
+		Moments       layer;
+		gdouble       drunk;
+
+		capacity = capacity > 0.0 && isfinite (capacity) ? capacity : 0.0;
+		char_share = char_share >= 0.0 && char_share <= 1.0 ? char_share : 0.0;
+		memset (&layer, 0, sizeof layer);
+		_lrg_weight_solid_between (part->solid, MAX (from, burnt), to, &fresh);
+		_lrg_moments_add (&layer, &fresh, real * part->squeezed);
+		if (part->charred > 0.0)
 		{
-			const gdouble to = from + lrg_layers_get_thickness (part->layers, i);
-			const gdouble density = lrg_layers_ask (part->layers, i, "density", USUAL_TEMPERATURE, 0.0, 0.0);
-			const gdouble real = density > 0.0 && isfinite (density) ? density * lrg_layers_get_share (part->layers, i) : 0.0;
-			gdouble       char_share = part->charred > 0.0 ? lrg_layers_ask (part->layers, i, "char-share", USUAL_TEMPERATURE, 0.0, 0.0) : 1.0;
-			gdouble       capacity = lrg_layers_ask (part->layers, i, "water-capacity", USUAL_TEMPERATURE, 0.0, 0.0);
-			const gdouble burnt = part->lost + part->charred;
-			Moments       fresh;
-			Moments       coal;
-			Moments       layer;
-			gdouble       drunk;
-
-			capacity = capacity > 0.0 && isfinite (capacity) ? capacity : 0.0;
-			char_share = char_share >= 0.0 && char_share <= 1.0 ? char_share : 0.0;
-			memset (&layer, 0, sizeof layer);
-			_lrg_weight_solid_between (part->solid, MAX (from, burnt), to, &fresh);
-			_lrg_moments_add (&layer, &fresh, real * factor);
-			if (part->charred > 0.0)
-			{
-				_lrg_weight_solid_between (part->solid, MAX (from, part->lost), MIN (to, burnt), &coal);
-				_lrg_moments_add (&layer, &coal, real * factor * char_share);
-				fresh.volume += coal.volume;
-			}
-			layer.volume = fresh.volume * lrg_layers_get_share (part->layers, i);
-			*out_dry += layer.m;
-			drunk = CLAMP (left, 0.0, capacity * layer.m);
-			left -= drunk;
-			*out_capacity += capacity * layer.m;
-			if (sums != NULL)
-			{
-				sums[i].volume = layer.volume;
-				sums[i].mass = layer.m;
-				sums[i].density = real;
-				sums[i].capacity = capacity * layer.m;
-			}
-			if (layer.m > 0.0)
-			{
-				const gdouble volume = layer.volume;
-
-				_lrg_moments_add (out, &layer, 1.0 + drunk / layer.m);
-				out->volume += volume - volume * (1.0 + drunk / layer.m);
-			}
-			from = to;
+			_lrg_weight_solid_between (part->solid, MAX (from, part->lost), MIN (to, burnt), &coal);
+			_lrg_moments_add (&layer, &coal, real * part->squeezed * char_share);
+			fresh.volume += coal.volume;
 		}
-		if (pass == 0)
-			factor = *out_dry > 0.0 ? part->dented / *out_dry : 1.0;
+		layer.volume = fresh.volume * lrg_layers_get_share (part->layers, i);
+		*out_dry += layer.m;
+		drunk = CLAMP (left, 0.0, capacity * layer.m);
+		left -= drunk;
+		*out_capacity += capacity * layer.m;
+		if (sums != NULL)
+		{
+			sums[i].volume = layer.volume;
+			sums[i].mass = layer.m;
+			sums[i].density = real;
+			sums[i].capacity = capacity * layer.m;
+		}
+		if (layer.m > 0.0)
+		{
+			const gdouble volume = layer.volume;
+
+			_lrg_moments_add (out, &layer, 1.0 + drunk / layer.m);
+			out->volume += volume - volume * (1.0 + drunk / layer.m);
+		}
+		from = to;
 	}
 	/* what stands or lies on it: a thin skin */
 	if (left > 0.0 || part->load > 0.0)
@@ -589,7 +583,8 @@ gboolean
 _lrg_weight_part_moves (LrgWeight        *self,
                         guint             part,
                         LrgWeightFilling *out_kind,
-                        gdouble          *out_rest_angle)
+                        gdouble          *out_rest_angle,
+                        gdouble          *out_thickness)
 {
 	const Part *p = get_part (self, part);
 	gdouble     angle;
@@ -598,6 +593,13 @@ _lrg_weight_part_moves (LrgWeight        *self,
 		return FALSE;
 	angle = p->kind == LRG_WEIGHT_FILLING_LOOSE ? lrg_layers_ask (p->filling, 0, "rest-angle", USUAL_TEMPERATURE, 0.0, 0.0) : 0.0;
 	*out_kind = p->kind;
+	if (out_thickness != NULL)
+	{
+		/* m2/s; of what does not say it, water's */
+		const gdouble thick = lrg_layers_ask (p->filling, 0, "viscosity", USUAL_TEMPERATURE, 0.0, 0.0) / filling_density (p);
+
+		*out_thickness = thick > 0.0 && isfinite (thick) ? thick : 1.0e-6;
+	}
 	*out_rest_angle = isfinite (angle) ? CLAMP (angle, 0.0, 90.0) : NAN;
 	return TRUE;
 }
@@ -618,12 +620,36 @@ settle (LrgWeight *self,
 		_lrg_moments_from_mass (&part->inside, &mass);
 }
 
+/* a material file was changed while the game runs: everything is asked again */
+static void
+follow_materials (LrgWeight *self)
+{
+	const guint changes = _lrg_substance_get_changes ();
+	guint       i;
+
+	if (G_LIKELY (self->changes == changes))
+		return;
+	self->changes = changes;
+	for (i = 0; i < self->parts->len; i++)
+	{
+		Part *part = &g_array_index (self->parts, Part, i);
+
+		if (!part->used || part->layers == NULL)
+			continue;
+		part->dirty = TRUE;
+		part->fill_dirty = TRUE;
+	}
+	self->dirty = TRUE;
+	self->version++;
+}
+
 static void
 work_out_all (LrgWeight *self)
 {
 	Moments sum;
 	guint   i;
 
+	follow_materials (self);
 	if (!self->dirty)
 		return;
 	self->dirty = FALSE;
@@ -677,6 +703,7 @@ guint
 lrg_weight_get_version (LrgWeight *self)
 {
 	g_return_val_if_fail (LRG_IS_WEIGHT (self), 0);
+	follow_materials (self);
 	return self->version;
 }
 
@@ -699,6 +726,43 @@ set_number (LrgWeight *self,
 	self->version++;
 }
 
+/* other faces round the same stuff */
+static void
+reshape (LrgWeight   *self,
+         Part        *p,
+         WeightSolid *solid)
+{
+	WeightSolid *old = p->solid;
+	Moments      m;
+	gdouble      before;
+	gdouble      now;
+	gdouble      capacity;
+	gdouble      held = 0.0;
+
+	work_out (p);
+	before = p->dry;
+	if (p->filling != NULL)
+	{
+		find_room (p);
+		held = p->level * p->room_volume;
+	}
+	p->solid = solid;
+	p->squeezed = 1.0;
+	sum_layers (p, &m, &now, &capacity, NULL);
+	/* from nothing nothing can be pressed together */
+	if (before > 0.0 && now > 0.0)
+		p->squeezed = before / now;
+	_lrg_weight_solid_free (old);
+	g_clear_pointer (&p->room, g_array_unref);
+	if (p->filling != NULL)
+	{
+		/* as much is in it as was, as far as there still is room */
+		find_room (p);
+		p->level = p->room_volume > 0.0 ? CLAMP (held / p->room_volume, 0.0, 1.0) : 0.0;
+	}
+	touch (self, p);
+}
+
 void
 lrg_weight_set_dented (LrgWeight    *self,
                        guint         part,
@@ -715,14 +779,29 @@ lrg_weight_set_dented (LrgWeight    *self,
 	if (p == NULL || p->layers == NULL)
 		return;
 	solid = _lrg_weight_solid_new_mesh (positions, n_floats / 3u, indices, n_indices);
-	if (solid == NULL)
-		return;
-	work_out (p);
-	p->dented = p->dry;
-	_lrg_weight_solid_free (p->solid);
-	p->solid = solid;
-	g_clear_pointer (&p->room, g_array_unref);
-	touch (self, p);
+	if (solid != NULL)
+		reshape (self, p, solid);
+}
+
+gdouble
+_lrg_weight_part_get_area (LrgWeight *self,
+                           guint      part)
+{
+	const Part *p = get_part (self, part);
+
+	return p != NULL && p->solid != NULL ? _lrg_weight_solid_get_area (p->solid) : 0.0;
+}
+
+void
+_lrg_weight_set_dented_shape (LrgWeight       *self,
+                              guint            part,
+                              LrgPhysicsShape *shape)
+{
+	Part        *p = get_part (self, part);
+	WeightSolid *solid = p != NULL && p->layers != NULL && shape != NULL ? _lrg_weight_solid_new_shape (shape) : NULL;
+
+	if (solid != NULL)
+		reshape (self, p, solid);
 }
 
 void
@@ -760,6 +839,7 @@ lrg_weight_set_wetness (LrgWeight *self,
 	p = get_part (self, part);
 	if (p == NULL || p->layers == NULL)
 		return;
+	follow_materials (self);
 	work_out (p);
 	set_number (self, p, &p->water, wetness * p->dry);
 }
@@ -967,7 +1047,7 @@ lrg_weight_set_down (LrgWeight     *self,
 		gdouble          rest;
 		gdouble          dot;
 
-		if (!part->used || !_lrg_weight_part_moves (self, i, &kind, &rest))
+		if (!part->used || !_lrg_weight_part_moves (self, i, &kind, &rest, NULL))
 			continue;
 		dot = d[0] * part->down[0] + d[1] * part->down[1] + d[2] * part->down[2];
 		if (dot >= SAME_WAY)

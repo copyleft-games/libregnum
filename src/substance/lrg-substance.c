@@ -339,9 +339,24 @@ _lrg_substance_get_data (LrgSubstance *self)
 	return __atomic_load_n (&self->data, __ATOMIC_SEQ_CST);
 }
 
+static guint changes = 1;     /* atomic */
+
+void
+_lrg_substance_note_change (void)
+{
+	g_atomic_int_inc (&changes);
+}
+
+guint
+_lrg_substance_get_changes (void)
+{
+	return g_atomic_int_get (&changes);
+}
+
 void
 _lrg_substance_emit_changed (LrgSubstance *self)
 {
+	_lrg_substance_note_change ();
 	g_signal_emit (self, signals[SIGNAL_CHANGED], 0);
 }
 

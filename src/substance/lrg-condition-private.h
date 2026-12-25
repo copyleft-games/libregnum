@@ -329,4 +329,7 @@ void    _lrg_condition_soak_steps      (const LrgConditionLevel   *level,
                                         gdouble                   *dripped,
                                         gdouble                   *dried);
 
+/* what @self was made with */
+LrgConditionKinds         *_lrg_condition_get_kinds        (const LrgCondition   *self);
+
 G_END_DECLS

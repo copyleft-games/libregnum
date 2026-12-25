@@ -25,6 +25,7 @@
 #include "../ecs/lrg-component.h"
 #include "../world3d/lrg-entity3d.h"
 #include "../world3d/lrg-world3d.h"
+#include "../world3d/components/lrg-ragdoll-component.h"
 #include "../world3d/components/lrg-mesh-renderer-component.h"
 #include "../world3d/components/lrg-mesh-renderer-component-private.h"
 #include "../world3d/components/lrg-light-component.h"
@@ -449,12 +450,23 @@ resolve_component_files (Instantiate3D *ctx,
 	                              LRG_IS_LANDSCAPE_COMPONENT (comp) ? "landscape-path" :
 	                              LRG_IS_AIR_SOUND_COMPONENT (comp) || LRG_IS_AIR_COMPONENT (comp) ? "responses-path" :
 	                              LRG_IS_PERSON_COMPONENT (comp) ? "person-path" :
+	                              LRG_IS_RAGDOLL_COMPONENT (comp) ? "asset-path" :
 	                              LRG_IS_AIR_GUN_COMPONENT (comp) ? "profile-path" : NULL;
 	g_autofree gchar *ref = NULL;
 	g_autofree gchar *path = NULL;
 
 	if (property == NULL)
 		return;
+	if (LRG_IS_RAGDOLL_COMPONENT (comp))
+	{
+		g_autofree gchar *file = NULL;
+		g_autofree gchar *found = NULL;
+
+		g_object_get (comp, "skeleton-path", &file, NULL);
+		found = file != NULL ? resolve_asset_ref (ctx->assets, ctx->base_dir, file) : NULL;
+		if (found != NULL)
+			g_object_set (comp, "skeleton-path", found, NULL);
+	}
 	g_object_get (comp, property, &ref, NULL);
 	path = ref != NULL ? resolve_asset_ref (ctx->assets, ctx->base_dir, ref) : NULL;
 	if (path != NULL)

@@ -4,8 +4,10 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * LrgWeightSettings ("weight-settings3d"): what of weight is switched on, and its
- * constants.  Everything is off until a project, a level or a thing says otherwise.
+ * LrgWeightSettings ("weight-settings3d"): the constants of weight.  They switch
+ * nothing on: that is said in one place for all parts of the material system,
+ * LrgSubstanceParts, with "weight", "friction", "fillings", "pushing", "sinking" and
+ * "impacts".
  */
 
 #pragma once
@@ -20,27 +22,6 @@
 #include "../ecs/lrg-component.h"
 
 G_BEGIN_DECLS
-
-/**
- * LrgWeightSwitch:
- * @LRG_WEIGHT_SWITCH_AS_LEVEL: as the settings of the level or the project say
- * @LRG_WEIGHT_SWITCH_ON: on for this thing
- * @LRG_WEIGHT_SWITCH_OFF: off for this thing
- *
- * A switch of a single thing.
- *
- * Since: 0.36
- */
-typedef enum
-{
-	LRG_WEIGHT_SWITCH_AS_LEVEL,
-	LRG_WEIGHT_SWITCH_ON,
-	LRG_WEIGHT_SWITCH_OFF
-} LrgWeightSwitch;
-
-LRG_AVAILABLE_IN_ALL
-GType lrg_weight_switch_get_type (void) G_GNUC_CONST;
-#define LRG_TYPE_WEIGHT_SWITCH (lrg_weight_switch_get_type ())
 
 /**
  * LrgWeightSettingsError:
@@ -69,8 +50,7 @@ GQuark lrg_weight_settings_error_quark (void);
 /**
  * LrgWeightSettings:
  *
- * The switches `weight`, `touching`, `moving`, `pushing` and `impacts`, all off, and
- * the constants with their real values.  As a component of an entity it holds for its
+ * The constants with their real values.  As a component of an entity it holds for its
  * level, in place of those of the project as a whole.
  *
  * Since: 0.36
