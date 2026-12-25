@@ -344,6 +344,41 @@ test_players (void)
 	close_street (&guest);
 }
 
+/* Somebody steps out of what lies under their feet, and leaves prints. */
+static void
+test_steps (void)
+{
+	Street                 street;
+	LrgBloodFloor         *floor;
+	LrgEntity3D           *entity;
+	const gfloat           under[3] = { 0.03f, 0.0f, -0.107f };
+	guint                  before;
+	guint                  i;
+
+	open_street (&street, 1, TRUE);
+	entity = lrg_component_get_entity (LRG_COMPONENT (street.who[0]));
+	(void) shoot (&street, 0);
+	let_go_on (&street, 5.0, 0.1);
+	floor = lrg_wound_level_component_get_floor (street.rules, 0);
+	g_assert_nonnull (floor);
+	lrg_blood_floor_pour (floor, under, 0.12, 60e-6);
+	/* up, on, and down again, twice */
+	for (i = 0; i < 2; i++)
+	{
+		gfloat at[3] = { 0.8f * (gfloat) i, 0.5f, 0.0f };
+
+		lrg_entity3d_set_position (entity, at);
+		let_go_on (&street, 0.2, 1.0 / 60.0);
+		at[1] = 0.0f;
+		lrg_entity3d_set_position (entity, at);
+		before = lrg_blood_floor_get_n_stains (floor);
+		let_go_on (&street, 0.2, 1.0 / 60.0);
+	}
+	g_test_message ("%u stains, %u before the second step", lrg_blood_floor_get_n_stains (floor), before);
+	g_assert_cmpuint (lrg_blood_floor_get_n_stains (floor), >, before);
+	close_street (&street);
+}
+
 /* A bullet of a gun of the level finds them. */
 static void
 test_gun (void)
@@ -408,6 +443,7 @@ main (int    argc,
 	g_test_add_func ("/wound-level/save", test_save);
 	g_test_add_func ("/wound-level/players", test_players);
 	g_test_add_func ("/wound-level/gun", test_gun);
+	g_test_add_func ("/wound-level/steps", test_steps);
 	g_test_add_func ("/wound-level/street", test_street);
 	status = g_test_run ();
 	drop_files ();

@@ -134,6 +134,9 @@ _lrg_blood_look_color (const LrgBloodLook *look,
 	static const gfloat old[3] = { 14.0f, 36.0f, 60.0f };
 	static const gfloat deep_fresh[3] = { 0.070f, 0.0040f, 0.0045f };
 	static const gfloat deep_old[3] = { 0.030f, 0.0105f, 0.0060f };
+	/* what little light a thin layer throws back dark threads between it swallow */
+	const gfloat        pale = MIN (0.25f + (under[0] + under[1] + under[2]) / 0.9f, 1.0f);
+	const gfloat        back = 1.0f - (1.0f - pale) * expf (-2.0f * mass);
 	guint               k;
 
 	/* drying alone darkens: half of what looks like age in the first hour */
@@ -152,7 +155,7 @@ _lrg_blood_look_color (const LrgBloodLook *look,
 			eats = 60.0f - 50.0f * look->paint[k] / MAX (high, 1e-3f);
 		}
 		left = expf (-eats * mass);
-		color[k] = under[k] * left * (1.0f - 0.25f * wet * (1.0f - left)) + deep * (1.0f - left);
+		color[k] = under[k] * left * (1.0f - 0.25f * wet * (1.0f - left)) + deep * back * (1.0f - left);
 	}
 }
 
