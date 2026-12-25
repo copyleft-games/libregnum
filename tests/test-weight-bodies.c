@@ -398,6 +398,61 @@ test_leaning (void)
 	g_assert_cmpfloat (hypot (at[0] - p[0], at[1] - p[1]), <, 0.03);
 }
 
+/* a board on a hinge that has gone to sleep with a weight on one end: water runs into
+ * a can on the other until that goes down */
+static void
+test_seesaw (void)
+{
+	g_autoptr(LrgDynamicsWorld) world = new_world (G);
+	g_autoptr(LrgPhysicsShape)  board = lrg_physics_shape_new_box (1.0f, 0.02f, 0.2f);
+	g_autoptr(LrgPhysicsShape)  can = lrg_physics_shape_new_box (0.1f, 0.1f, 0.1f);
+	g_autoptr(LrgPhysicsShape)  brick = lrg_physics_shape_new_box (0.1f, 0.04f, 0.05f);
+	const guint                 b = add_body (world, board, LRG_DYNAMICS_BODY_DYNAMIC, 0, 0.6f, 0);
+	const guint                 c = add_body (world, can, LRG_DYNAMICS_BODY_DYNAMIC, -0.8f, 0.72f, 0);
+	const guint                 w = add_body (world, brick, LRG_DYNAMICS_BODY_DYNAMIC, 0.8f, 0.66f, 0);
+	g_autoptr(LrgWeight)        pine = lrg_weight_new_simple (board, "pine", NULL);
+	g_autoptr(LrgWeight)        tin = lrg_weight_new_simple (can, "steel 0.5 mm", NULL);
+	g_autoptr(LrgWeight)        clay = lrg_weight_new_simple (brick, "tile", NULL);
+	g_autoptr(LrgWeightLink)    l1 = lrg_weight_link_new (pine, world, b);
+	g_autoptr(LrgWeightLink)    l2 = NULL;
+	g_autoptr(LrgWeightLink)    l3 = lrg_weight_link_new (clay, world, w);
+	const gfloat                at[3] = { 0, 1.0f, 0 }, axis[3] = { 0, 0, 1 };
+	g_autoptr(LrgJoint)         hinge = lrg_joint_new_hinge (world, b, LRG_DYNAMICS_WORLD_BODY, at, axis, NULL);
+	gboolean                    sleeping = FALSE;
+	gfloat                      p[3];
+	guint                       i;
+
+	lrg_weight_set_filling (tin, 0, "water", 0.0, LRG_WEIGHT_FILLING_LIQUID);
+	l2 = lrg_weight_link_new (tin, world, c);
+	lrg_joint_set_limits (hinge, LRG_JOINT_AXIS_ROTATION_X, -0.1f, 0.1f);
+	g_assert_true (lrg_dynamics_world_add_constraint (world, LRG_PHYSICS_CONSTRAINT (hinge), NULL, NULL));
+	for (i = 0; i < 240 * 20 && !sleeping; i++)
+	{
+		lrg_dynamics_world_step (world, 1.0f / 240.0f, NULL, NULL);
+		lrg_dynamics_world_get_sleeping (world, c, &sleeping, NULL);
+	}
+	g_assert_true (sleeping);
+	lrg_dynamics_world_get_position (world, w, p, NULL);
+	g_assert_cmpfloat (p[1], <, 0.62f);
+	lrg_weight_pour (tin, 0, 0.5);
+	lrg_weight_link_update (l2, LRG_DYNAMICS_MASS_LEAVES, NULL);
+	for (i = 0; i < 240 * 10; i++)
+		lrg_dynamics_world_step (world, 1.0f / 240.0f, NULL, NULL);
+	/* the brick has 1.84 kg: with half a kilogram it is still down */
+	lrg_dynamics_world_get_position (world, w, p, NULL);
+	g_assert_cmpfloat (p[1], <, 0.62f);
+	lrg_dynamics_world_get_sleeping (world, c, &sleeping, NULL);
+	g_assert_true (sleeping);
+	lrg_weight_pour (tin, 0, 4.0);
+	lrg_weight_link_update (l2, LRG_DYNAMICS_MASS_LEAVES, NULL);
+	for (i = 0; i < 240 * 5; i++)
+		lrg_dynamics_world_step (world, 1.0f / 240.0f, NULL, NULL);
+	lrg_dynamics_world_get_position (world, c, p, NULL);
+	g_assert_cmpfloat (p[1], <, 0.68f);
+	(void) l1;
+	(void) l3;
+}
+
 /* no push from outside: a tank and its water keep momentum and spin, and gain no
  * energy, however they tumble */
 static void
@@ -700,6 +755,7 @@ main (int   argc,
 	g_test_add_func ("/weight-bodies/bucket", test_bucket);
 	g_test_add_func ("/weight-bodies/slosh", test_slosh);
 	g_test_add_func ("/weight-bodies/leaning", test_leaning);
+	g_test_add_func ("/weight-bodies/seesaw", test_seesaw);
 	g_test_add_func ("/weight-bodies/tumble", test_tumble);
 	g_test_add_func ("/weight-bodies/bounce", test_bounce);
 	g_test_add_func ("/weight-bodies/slope", test_slope);

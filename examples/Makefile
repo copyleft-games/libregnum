@@ -176,6 +176,7 @@ EXAMPLES += liquids liquid-mix
 EXAMPLES += air-water
 EXAMPLES += submarine
 EXAMPLES += ocean
+EXAMPLES += weight
 EXAMPLES += cutscene-demo photoreal-game
 
 # Editor standalone (only built when BUILD_EDITOR_UI=1)
@@ -322,6 +323,10 @@ $(EXAMPLES_BUILDDIR)/air-showcase$(EXE_EXT): air-showcase.c | $(EXAMPLES_BUILDDI
 	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
 
 $(EXAMPLES_BUILDDIR)/liquids$(EXE_EXT): liquids.c | $(EXAMPLES_BUILDDIR)
+	$(call print_compile,$<)
+	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
+
+$(EXAMPLES_BUILDDIR)/weight$(EXE_EXT): weight.c | $(EXAMPLES_BUILDDIR)
 	$(call print_compile,$<)
 	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
 

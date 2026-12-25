@@ -48,6 +48,7 @@ struct _LrgFilling
 	gdouble               extra[2];     /* k - 1 along the axes */
 	gdouble               swing;        /* w^2 / g of the slower way, 1/m */
 	gdouble               mass;
+	gdouble               told;         /* the mass its body was last woken for */
 
 	gfloat                velocity[3];  /* of it in the world */
 	gfloat                flow[2];      /* against the body, along the axes */
@@ -654,6 +655,13 @@ lrg_weight_link_update (LrgWeightLink         *self,
 		filling->kind = way;
 		filling->grip = tan (MIN (rest, 89.0) * G_PI / 180.0);
 		look (filling);
+		/* the world does not see it in the mass of the body, so what sleeps has to
+		 * be told that it is fuller or emptier now */
+		if (fabs (filling->mass - filling->told) > 1e-3 * filling->told)
+		{
+			filling->told = filling->mass;
+			lrg_dynamics_world_wake_body (self->world, self->body, NULL);
+		}
 		/* water does not turn with its tank; gravel does */
 		_lrg_moments_from_mass (&m, &inside);
 		_lrg_moments_add (&sum, &m, -1.0);
