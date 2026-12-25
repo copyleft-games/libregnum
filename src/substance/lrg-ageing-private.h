@@ -12,6 +12,7 @@
 #include <math.h>
 
 #include "lrg-ageing.h"
+#include "lrg-heating.h"
 
 G_BEGIN_DECLS
 
@@ -92,5 +93,28 @@ G_GNUC_INTERNAL
 guint _lrg_ageing_law_get_generation (void);
 G_GNUC_INTERNAL
 gboolean _lrg_ageing_law_follows_amount (LrgAgeingLaw *self);
+
+/* What a thing has that its climate does not know; NaN for as the climate has it. */
+G_GNUC_INTERNAL
+void _lrg_ageing_set_state (LrgAgeing *self,
+                            gdouble    wetness,
+                            gdouble    temperature);
+
+/* what of the books was handed to the air already */
+G_GNUC_INTERNAL
+LrgHeatBooks * _lrg_heating_get_given (LrgHeating *self);
+/* kg of melt and slag that wait to be taken, to be lessened by whoever takes them */
+G_GNUC_INTERNAL
+gdouble * _lrg_heating_get_ready (LrgHeating *self,
+                                  gdouble    *out_temperature);
+/* what the gas that comes out of it is made of, for a kg, and J that it gives */
+G_GNUC_INTERNAL
+gdouble _lrg_heating_get_gas (const LrgHeating *self,
+                              gdouble          *out_carbon,
+                              gdouble          *out_hydrogen);
+/* a number of its material, cold */
+G_GNUC_INTERNAL
+gdouble _lrg_heating_ask_cold (LrgHeating  *self,
+                               const gchar *property);
 
 G_END_DECLS

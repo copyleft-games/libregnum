@@ -134,9 +134,12 @@ void lrg_heat_face_free (LrgHeatFace *self);
  * @vapour: kg of water that came of burning
  * @soot: kg
  * @heat_in: J that came in through its faces
+ * @heat_shone: J of @heat_in that came from elsewhere than the air at the face and the
+ *   flames of its own: shone at it (less what it shines itself), touched or given
  * @heat_glow: J that its char gave it by glowing
  * @heat_split: J it took to take the material apart
  * @heat_off: J that left it with steam, smoke and melt
+ * @heat_melt: J of @heat_off that went with melt and slag, with what melting took
  * @heat_flame: J the flames gave off in all; some of it is in @heat_in
  * @heat_stored: J in it now, against room temperature and dry, solid material
  *
@@ -166,9 +169,11 @@ struct _LrgHeatBooks
 	gdouble vapour;
 	gdouble soot;
 	gdouble heat_in;
+	gdouble heat_shone;
 	gdouble heat_glow;
 	gdouble heat_split;
 	gdouble heat_off;
+	gdouble heat_melt;
 	gdouble heat_flame;
 	gdouble heat_stored;
 };

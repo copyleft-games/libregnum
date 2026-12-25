@@ -181,6 +181,17 @@ LRG_AVAILABLE_IN_ALL
 gdouble lrg_ageing_get_thickness (LrgAgeing *self);
 
 /**
+ * lrg_ageing_get_new_thickness:
+ * @self: an #LrgAgeing
+ *
+ * Returns: how thick it was when it was new, in metres
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_ageing_get_new_thickness (LrgAgeing *self);
+
+/**
  * lrg_ageing_take:
  * @self: an #LrgAgeing
  * @depth: metres

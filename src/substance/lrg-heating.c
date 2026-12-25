@@ -99,6 +99,7 @@ struct _LrgHeating
 	gboolean             cracked;
 
 	LrgHeatBooks         books;
+	LrgHeatBooks         given;           /* of these, to the air */
 	gdouble              ready[2];        /* melt and slag to be taken */
 	gdouble              ready_temperature;
 };
@@ -695,24 +696,28 @@ into_face (const LrgHeating *self,
            guint             face,
            gdouble           skin,
            gdouble           extra,
-           gdouble          *out_slope)
+           gdouble          *out_slope,
+           gdouble          *out_air)       /* of it, from the air and its own flame */
 {
 	const LrgHeatFace *f = &self->faces[face];
 	const gdouble      h = f->transfer * blown (self->gas[face], f->transfer);
 	const guint        j = face == 0 ? 0 : self->n - 1;
 	const gdouble      e = self->emissivity + (0.9 - self->emissivity) * charred (self, &self->cells[j]);
 	gdouble            hot_by = 0.0;
+	gdouble            shine = 0.0;
 
 	/* a flame of its own right at it is as hot as the oxygen that comes to it makes
 	 * it, three tenths being shone away, some of that at the face */
 	if (self->flaming[face])
 	{
-		extra += e * MIN (FLAME_SHINE * self->watts[face], FLAME_MOST);
+		shine = e * MIN (FLAME_SHINE * self->watts[face], FLAME_MOST);
 		hot_by = AIR_OXYGEN * MIN (f->oxygen, 1.0) * OXYGEN_HEAT * 0.7 / GAS_WARMTH;
 	}
+	if (out_air != NULL)
+		*out_air = h * (f->temperature + hot_by - skin) + shine;
 	*out_slope = -(h + 4.0 * e * STEFAN * skin * skin * skin + f->touch);
 	return h * (f->temperature + hot_by - skin) + e * STEFAN * (f->radiant * f->radiant * f->radiant * f->radiant - skin * skin * skin * skin) +
-	       e * f->flux + f->touch * (f->touching - skin) + extra;
+	       e * f->flux + f->touch * (f->touching - skin) + shine + extra;
 }
 
 /* W/m2 into the outermost layer through the half of it before its middle, how that
@@ -737,7 +742,7 @@ through_skin (const LrgHeating *self,
 	{
 		gdouble off, next;
 
-		q = into_face (self, face, t, extra, &slope);
+		q = into_face (self, face, t, extra, &slope, NULL);
 		off = q - (t - layer) / half;
 		if (off > 0.0)
 			low = t;
@@ -756,7 +761,7 @@ through_skin (const LrgHeating *self,
 	*skin = t;
 	*out_slope = slope / (1.0 - slope * half);
 	/* the side that is less sharp in t says how much it is */
-	return -slope * half < 1.0 ? into_face (self, face, t, extra, &slope) : (t - layer) / half;
+	return -slope * half < 1.0 ? into_face (self, face, t, extra, &slope, NULL) : (t - layer) / half;
 }
 
 static void
@@ -913,13 +918,34 @@ conduct (LrgHeating   *self,
 	for (k = 0; k < n_faces (self); k++)
 	{
 		const gdouble in = dt * p->area[k == 0 ? 0 : n] * q[k];
+		gdouble       air, unused;
 
 		self->cells[k == 0 ? 0 : n - 1].heat += in;
 		self->books.heat_in += in;
+		(void) into_face (self, k, skin[k], extra[k], &unused, &air);
+		self->books.heat_shone += in - dt * p->area[k == 0 ? 0 : n] * air;
 		self->skin[k] = skin[k];
 	}
 	for (j = 0; j < n; j++)
 		self->cells[j].temperature = t[j];
+}
+
+/* What a kg of the gas that comes out of it is: how much of it is carbon and hydrogen,
+ * by how much oxygen it wants (Huggett), as from wood to polyethylene hydrogen goes with
+ * that; the rest is oxygen.  Returns the J that burning all of it gives. */
+gdouble
+_lrg_heating_get_gas (const LrgHeating *self,
+                      gdouble          *out_carbon,
+                      gdouble          *out_hydrogen)
+{
+	const gdouble rest = MAX (1.0 - self->coal_share - self->ash_share, 1e-3);
+	/* what the char keeps of the heat is not in the gas */
+	const gdouble heat = MAX (self->burning_heat - self->coal_share * COAL_HEAT, 0.0) / rest;
+	const gdouble wants = heat / OXYGEN_HEAT;
+
+	*out_hydrogen = 0.0035 + 0.0421 * MIN (wants, 3.6);
+	*out_carbon = ageing_within ((wants + 1.0 - 9.0 * *out_hydrogen) / (1.0 + COAL_AIR), 0.0, 1.0 - *out_hydrogen);
+	return heat;
 }
 
 /* What comes out of it, and whether it burns: @gas in kg over dt for each face. */
@@ -929,16 +955,10 @@ burn (LrgHeating   *self,
       const gdouble *gas,
       gdouble       dt)
 {
-	const gdouble rest = MAX (1.0 - self->coal_share - self->ash_share, 1e-3);
-	/* what the char keeps of the heat is not in the gas */
-	const gdouble heat = MAX (self->burning_heat - self->coal_share * COAL_HEAT, 0.0) / rest;
-	/* its carbon and hydrogen, by how much oxygen it wants (Huggett): from wood to
-	 * polyethylene hydrogen goes with that */
-	const gdouble wants = heat / OXYGEN_HEAT;
-	const gdouble hydrogen = 0.0035 + 0.0421 * MIN (wants, 3.6);
-	const gdouble carbon = ageing_within ((wants + 1.0 - 9.0 * hydrogen) / (1.0 + COAL_AIR), 0.0, 1.0 - hydrogen);
+	gdouble       carbon, hydrogen;
 	guint         k;
 
+	_lrg_heating_get_gas (self, &carbon, &hydrogen);
 	for (k = 0; k < n_faces (self); k++)
 	{
 		const LrgHeatFace *f = &self->faces[k];
@@ -958,15 +978,17 @@ burn (LrgHeating   *self,
 			const gdouble monoxide = MIN (gas[k] * (0.005 + 0.1 * poor), 0.4 * gas[k] * carbon / 0.429);
 			const gdouble dioxide = MAX (gas[k] * carbon - soot - 0.429 * monoxide, 0.0) * 3.667;
 			const gdouble vapour = 9.0 * hydrogen * gas[k];
+			const gdouble oxygen = MAX (soot + monoxide + dioxide + vapour - gas[k], 0.0);
 
 			self->books.burnt += gas[k];
 			self->books.soot += soot;
 			self->books.carbon_monoxide += monoxide;
 			self->books.carbon_dioxide += dioxide;
 			self->books.vapour += vapour;
-			self->books.oxygen += soot + monoxide + dioxide + vapour - gas[k];
-			self->books.heat_flame += gas[k] * heat;
-			self->watts[k] = self->gas[k] * heat;
+			self->books.oxygen += oxygen;
+			/* what stays soot and monoxide has not given its heat */
+			self->books.heat_flame += oxygen * OXYGEN_HEAT;
+			self->watts[k] = area > 0.0 ? oxygen * OXYGEN_HEAT / (area * dt) : 0.0;
 		}
 		else
 			self->books.smoke += gas[k];
@@ -1084,6 +1106,7 @@ run_off (LrgHeating   *self,
 		c->dry -= mass;
 		c->heat -= along;
 		self->books.heat_off += along;
+		self->books.heat_melt += along;
 		self->books.melt += mass * (1.0 - self->slag_share);
 		self->books.slag += mass * self->slag_share;
 		self->ready_temperature = (self->ready_temperature * (self->ready[0] + self->ready[1]) + c->temperature * mass) / (self->ready[0] + self->ready[1] + mass);
@@ -1196,7 +1219,12 @@ step (LrgHeating *self,
 		extra[k] = glow (self, &p, k, dt) + self->pending[k] / dt;
 	/* pending heat is entered with what comes through the face, glowing is not */
 	for (k = 0; k < n_faces (self); k++)
-		self->books.heat_in -= (extra[k] - self->pending[k] / dt) * p.area[k == 0 ? 0 : self->n] * dt;
+	{
+		const gdouble own = (extra[k] - self->pending[k] / dt) * p.area[k == 0 ? 0 : self->n] * dt;
+
+		self->books.heat_in -= own;
+		self->books.heat_shone -= own;
+	}
 	self->pending[0] = self->pending[1] = 0.0;
 	conduct (self, &p, extra, dt);
 
@@ -1820,6 +1848,27 @@ lrg_heating_take_melt (LrgHeating *self,
 	return mass;
 }
 
+LrgHeatBooks *
+_lrg_heating_get_given (LrgHeating *self)
+{
+	return &self->given;
+}
+
+gdouble *
+_lrg_heating_get_ready (LrgHeating *self,
+                        gdouble    *out_temperature)
+{
+	*out_temperature = self->ready_temperature > 0.0 ? self->ready_temperature : self->skin[0];
+	return self->ready;
+}
+
+gdouble
+_lrg_heating_ask_cold (LrgHeating  *self,
+                       const gchar *property)
+{
+	return ask_at (self, property, ROOM);
+}
+
 void
 lrg_heating_get_books (LrgHeating   *self,
                        LrgHeatBooks *out)
@@ -1850,11 +1899,15 @@ collect (LrgHeating *self,
          gdouble   **slots)
 {
 	gdouble *book = (gdouble *) &self->books;
+	gdouble *given = (gdouble *) &self->given;
 	guint    n = 0;
 	guint    i;
 
 	for (i = 0; i < sizeof self->books / sizeof (gdouble); i++)
+	{
 		slots[n++] = &book[i];
+		slots[n++] = &given[i];
+	}
 	for (i = 0; i < 2; i++)
 	{
 		slots[n++] = &self->skin[i];
@@ -1873,8 +1926,8 @@ gchar *
 lrg_heating_save (LrgHeating *self)
 {
 	g_autoptr(GVariant) saved = NULL;
-	gdouble            *slots[64];
-	gdouble             values[64];
+	gdouble            *slots[80];
+	gdouble             values[80];
 	guint               n;
 	guint               i;
 
@@ -1900,7 +1953,7 @@ lrg_heating_load (LrgHeating  *self,
 	const gchar        *kind;
 	const gdouble      *v;
 	const Cell         *c;
-	gdouble            *slots[64];
+	gdouble            *slots[80];
 	gsize               n_values, n_cells;
 	guint               begun, flags;
 	guint               n;

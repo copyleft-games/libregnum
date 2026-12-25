@@ -61,6 +61,8 @@ struct _LrgAgeing
 	LrgClimate          *climate;
 	gdouble              time;
 	gdouble              speed;
+	gdouble              wetness;       /* of its own condition; NaN: as the climate makes it */
+	gdouble              temperature;
 	gdouble              taken;         /* m, by what is no law */
 	gdouble              color[3];      /* NaN: that of the material */
 
@@ -139,6 +141,7 @@ lrg_ageing_init (LrgAgeing *self)
 	self->entries = g_array_new (FALSE, TRUE, sizeof (Entry));
 	g_array_set_clear_func (self->entries, entry_clear);
 	self->speed = 1.0;
+	self->wetness = self->temperature = NAN;
 	self->asked = G_MININT64;
 	self->color[0] = self->color[1] = self->color[2] = NAN;
 }
@@ -643,9 +646,43 @@ keep_rates (LrgAgeing *self,
 }
 
 void
+_lrg_ageing_set_state (LrgAgeing *self,
+                       gdouble    wetness,
+                       gdouble    temperature)
+{
+	self->wetness = isfinite (wetness) ? MAX (wetness, 0.0) : NAN;
+	self->temperature = isfinite (temperature) && temperature > 0.0 ? temperature : NAN;
+}
+
+/* the moments of a month, with what the thing itself knows better */
+static const LrgSurroundings *
+moments (LrgAgeing       *self,
+         gint64           month,
+         LrgSurroundings *own,
+         guint           *out_n)
+{
+	const LrgSurroundings *at = _lrg_climate_get_month (self->climate, month, out_n);
+	guint                  i;
+
+	*out_n = MIN (*out_n, 64u);
+	if (isnan (self->wetness) && isnan (self->temperature))
+		return at;
+	for (i = 0; i < *out_n; i++)
+	{
+		own[i] = at[i];
+		if (!isnan (self->wetness))
+			own[i].wetness = self->wetness;
+		if (!isnan (self->temperature))
+			own[i].temperature = self->temperature;
+	}
+	return own;
+}
+
+void
 lrg_ageing_look (LrgAgeing *self,
                  gdouble    time)
 {
+	LrgSurroundings own[64];
 	gint64   month;
 	gboolean keep;
 	guint    i;
@@ -678,7 +715,7 @@ lrg_ageing_look (LrgAgeing *self,
 
 		if (end > self->time)
 		{
-			at = _lrg_climate_get_month (self->climate, month, &n);
+			at = moments (self, month, own, &n);
 			advance_piece (self, at, n, month, (end - self->time) / LRG_YEAR, end);
 			self->time = end;
 		}
@@ -697,7 +734,7 @@ lrg_ageing_look (LrgAgeing *self,
 
 				for (m = 0; m < 12; m++)
 				{
-					at = _lrg_climate_get_month (self->climate, month + m, &n);
+					at = moments (self, month + m, own, &n);
 					advance_piece (self, at, n, month + m, jump / 12.0, self->time + jump * LRG_YEAR * (m + 1) / 12.0);
 				}
 				self->time += jump * LRG_YEAR;
@@ -785,6 +822,13 @@ lrg_ageing_get_thickness (LrgAgeing *self)
 {
 	g_return_val_if_fail (LRG_IS_AGEING (self), 0.0);
 	return MAX (self->thickness - self->taken - self->faces * face_loss (self, FALSE), 0.0);
+}
+
+gdouble
+lrg_ageing_get_new_thickness (LrgAgeing *self)
+{
+	g_return_val_if_fail (LRG_IS_AGEING (self), 0.0);
+	return self->thickness;
 }
 
 void
