@@ -111,7 +111,7 @@ One law for both, from Pelissier and others (Coatings 2022, 12, 1758): eleven co
 | Brest | 660 g/m2, 84 um | 7.6 mm | 2.1 mm |
 | a ship at sea | 1560 g/m2, 199 um | 11.3 mm | 4.9 mm |
 
-By the year and by that loss it is 15 and 9.5 without zinc, 4.2 and 4.1 with it. So rust goes on evenly by 12 times what bare metal loses in its first year (=creep-rate= of =paint=, 0.3 mm a year for 25 um; =rust-creep= of a condition), or 4 times with a primer of zinc. That it goes evenly was seen by Li (DTU 2023) over 15 months, with thin paint and faster: 0.23 mm a week, and 0.024 with zinc. These are the longest ways that were found along a scratch; the mean is shorter.
+By the year and by that loss it is 15 and 9.5 without zinc, 4.2 and 4.1 with it. So rust goes on evenly by 12 times what bare metal loses in its first year (=creep-rate= of =paint=, 0.3 mm a year for 25 um; =rust-creep= of a condition), or 4 times with a primer of zinc. That it goes evenly was seen by Li (DTU 2023) over 15 months, with thin paint and faster: 0.23 mm a week, and 0.024 with zinc. These are the longest ways that were found along a scratch; the mean is shorter. Bridges by the sea had 5 to 6 mm in two years, more than twice as fast: coatings differ by a factor of five, so set =creep-rate= for the paint you have.
 
 ** Laws
 :PROPERTIES:
