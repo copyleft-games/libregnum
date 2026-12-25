@@ -97,6 +97,12 @@ The first that has the name wins:
 - *Games that are handed out:* [[file:../../editor/assets-and-export.org::#export-ipc][the exporter]] takes the engine's files along, into the pack under =libregnum/materials/=, when the project uses materials: it has a file of them, or a level or =project.ryaml= speaks of them. A game that only does so in its code says =lrgpack export --materials on=, or =lrg_pack_writer_set_materials()=.
 - *In a pack* materials are found as in a folder: =materials/=, =assets/materials/= and its root. The default library looks into every pack that was opened with =lrg_asset_pack_new()= once somebody asks for a material, also when it is closed again; one of your own is told with =lrg_substance_library_add_pack()= and =lrg_substance_library_remove_pack()=. =materials:= of the =project.ryaml= in the pack counts for levels that have no folder.
 
+** Curves somebody measured
+:PROPERTIES:
+:CUSTOM_ID: substance-measured
+:END:
+Files ending in =.measured.yaml= in the same folders lie over the curves of [[file:bench.org::#bench-measured][the test bench]]. No game reads them.
+
 ** Reading again
 :PROPERTIES:
 :CUSTOM_ID: substance-reload
@@ -110,4 +116,4 @@ The first that has the name wins:
 - 256 KiB and 512 properties a file, 64 points a curve, 32 materials in a chain of =based-on=, 8192 names of properties.
 - A rule that would ask more than 256 others is not worked out.
 - Old numbers of a material are freed as soon as no thread can be looking at them. Words it has handed out (names, sources, texts) stay in memory for ever: do not make up a new source each frame.
-- Saving loses comments.
+- =lrg_substance_save()= loses comments; =lrg_substance_library_change()= keeps them.

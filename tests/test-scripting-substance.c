@@ -29,7 +29,7 @@ test_python (void)
 	}
 	g_assert_no_error (error);
 	g_assert_true (lrg_scripting_get_global (LRG_SCRIPTING (python), "substance_done", &done, &error));
-	g_assert_cmpstr (g_value_get_string (&done), ==, "all");
+	g_assert_cmpstr (g_value_get_string (&done), ==, "bench");
 }
 #endif
 
@@ -116,19 +116,22 @@ test_lua (void)
 static void
 test_shown (void)
 {
-	static const gchar *const shown[2][2] = { { "python", "fixtures/substance.py" }, { "lua", "fixtures/substance.lua" } };
-	g_autofree gchar         *page = NULL;
+	static const gchar *const shown[3][3] = {
+		{ "extend", "python", "fixtures/substance.py" }, { "extend", "lua", "fixtures/substance.lua" }, { "bench", "python", "fixtures/substance.py" }
+	};
 	guint                     k;
 
-	g_assert_true (g_file_get_contents ("../docs/modules/substance/extend.org", &page, NULL, NULL));
-	for (k = 0; k < 2; k++)
+	for (k = 0; k < G_N_ELEMENTS (shown); k++)
 	{
-		g_autofree gchar *begin = g_strdup_printf ("#+begin_src %s\n", shown[k][0]);
+		g_autofree gchar *name = g_strdup_printf ("../docs/modules/substance/%s.org", shown[k][0]);
+		g_autofree gchar *begin = g_strdup_printf ("#+begin_src %s\n", shown[k][1]);
+		g_autofree gchar *page = NULL;
 		g_autofree gchar *script = NULL;
 		const gchar      *at;
 		guint             n = 0;
 
-		g_assert_true (g_file_get_contents (shown[k][1], &script, NULL, NULL));
+		g_assert_true (g_file_get_contents (name, &page, NULL, NULL));
+		g_assert_true (g_file_get_contents (shown[k][2], &script, NULL, NULL));
 		for (at = page; (at = strstr (at, begin)) != NULL; n++)
 		{
 			const gchar      *from = at + strlen (begin);
@@ -138,7 +141,7 @@ test_shown (void)
 			g_assert_nonnull (to);
 			block = g_strndup (from, (gsize) (to - from));
 			if (strstr (script, block) == NULL)
-				g_error ("this is not in %s:\n%s", shown[k][1], block);
+				g_error ("this is not in %s:\n%s", shown[k][2], block);
 			at = to;
 		}
 		g_assert_cmpuint (n, >, 0);

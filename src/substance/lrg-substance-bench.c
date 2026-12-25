@@ -182,7 +182,8 @@ _lrg_substance_say (gdouble      value,
 		return g_strdup (value > 0.0 ? "without end" : "minus without end");
 	if (isnan (value))
 		return g_strdup ("not known");
-	shown = _lrg_substance_axis_unit (unit, value, &factor, &offset);
+	/* nothing is 0 mm */
+	shown = _lrg_substance_axis_unit (unit, value == 0.0 && g_strcmp0 (unit, "m") == 0 ? 1e-3 : value, &factor, &offset);
 	number = three_digits ((value - offset) / factor);
 	return *shown != '\0' ? g_strdup_printf ("%s %s", number, shown) : g_steal_pointer (&number);
 }

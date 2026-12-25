@@ -21,6 +21,8 @@ Every part of the material system is off until you switch it on. A game that say
 | =change= | one material becomes another: clay brick, dough bread |
 | =loose= | sand, soil and snow slide, bear and keep footprints |
 
+What each costs says the page /Switches/ of [[file:bench.org][the test bench]], =lrgeditorctl substance parts= and =lrg_substance_part_describe_cost()=; a part of your own gets its line with =lrg_substance_part_set_cost()=.
+
 A switch does something as soon as the engine has the part; those of [[file:../../epics/materials.org][the epic]] arrive one after the other.
 
 ** In files

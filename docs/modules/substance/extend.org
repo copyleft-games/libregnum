@@ -14,6 +14,7 @@ The built-in joints, changes and flaws came in by the doors that are open to gam
 | a change | =lrg_change_register_law()= | =LrgChangeCase=: temperature, water, pressure, how far it is | the part that changes in so many seconds |
 | a flaw | =lrg_change_register_flaw()= | =LrgFlawCase=: stress, strength, steam, ice, depth | 1 and more: it goes wrong |
 | a material | a [[file:files.org][file]]; or =lrg_stuff_set_finder()= | a name | an =LrgStuff= |
+| a test for the bench | =lrg_substance_test_register()= ([[file:bench.org::#bench-own][how]]) | an =LrgSubstanceBench= and a material | a sentence, numbers, curves, a picture |
 | what a thing has been through | =lrg_stuff_set_condition_reader()= | an entity | temperature, wetness, loss, rot |
 
 Numbers in a file that no built-in law knows are kept for yours (=lrg_fastening_get_number()=, =lrg_change_get_number()=, =lrg_change_get_flaw_number()=).
@@ -57,7 +58,7 @@ Lua sees objects and their properties, which is enough to work a level (=tests/f
 
 #+begin_src lua
 -- nothing of it is on until somebody says so
-rules.parts = "joints: 2, change: { factor: 30 }"
+rules.parts = "joints: 2, change: { factor: 30 }, loose: on"
 
 screws.quality = 0.8                 -- somebody was in a hurry
 rope.length = 1.9                    -- wound in

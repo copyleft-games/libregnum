@@ -33,7 +33,7 @@ print_help (void)
 	         "  lrgmaterial test TEST MATERIAL ... [OPTION=VALUE ...] one test\n"
 	         "  lrgmaterial guesses MATERIAL                          what matters most and is only guessed\n"
 	         "  lrgmaterial new TITLE LIKE [FOLDER]                   a new file of three lines\n"
-	         "  lrgmaterial set FILE PROPERTY VALUE [SOURCE]          change one line of it\n"
+	         "  lrgmaterial set FILE PROPERTY VALUE [SOURCE]          change one line of it; null takes it out\n"
 	         "  lrgmaterial list                                      all materials\n"
 	         "  lrgmaterial tests                                     all tests and their options\n"
 	         "  lrgmaterial --help | --license | --version\n"
@@ -302,7 +302,7 @@ do_set (int    argc,
 	substance = find (argv[2]);
 	if (substance == NULL)
 		return 2;
-	if (!lrg_substance_library_change (lrg_substance_library_get_default (), substance, argv[3], *argv[4] != '\0' ? argv[4] : NULL, argc > 5 ? argv[5] : NULL, &error))
+	if (!lrg_substance_library_change (lrg_substance_library_get_default (), substance, argv[3], *argv[4] != '\0' && strcmp (argv[4], "null") != 0 ? argv[4] : NULL, argc > 5 ? argv[5] : NULL, &error))
 	{
 		g_printerr ("%s\n", error->message);
 		return 2;

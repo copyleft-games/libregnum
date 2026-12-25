@@ -147,15 +147,20 @@ test_age (LrgSubstanceBench  *bench,
 	t_brittle = _lrg_substance_say (brittle, NULL);
 	{
 		g_autofree gchar *text = NULL;
+		g_autofree gchar *stretch = brittle < 1.0 ? g_strdup ("it is brittle") : g_strdup_printf ("%s %% as far", t_brittle);
 		const gboolean    held = !(thickness - left > 1e-5) && !(bears < 98.0) && !(brittle < 90.0);
 
+		const gchar      *by = worst != NULL ? worst : "age";
+		const gboolean    thinner = thickness - left > 1e-5;
+
 		if (isfinite (gone))
-			text = g_strdup_printf ("Gone after %s (%s).", t_gone, worst != NULL ? worst : "age");
+			text = g_strdup_printf ("Gone after %s (%s; it stood: %s).", t_gone, by, place);
 		else if (held)
-			text = g_strdup_printf ("After %s there (%s) it is as it was.", t_span, place);
+			text = g_strdup_printf ("As it was after %s (it stood: %s).", t_span, place);
 		else
-			text = g_strdup_printf ("After %s there (%s) %s of it is gone and it bears %s %% of what it did%s%s%s; most is done by %s.", t_span, place, t_loss, t_bears,
-			                        brittle < 90.0 ? ", and stretches " : "", brittle < 90.0 ? t_brittle : "", brittle < 90.0 ? " % as far" : "", worst != NULL ? worst : "nothing");
+			text = g_strdup_printf ("After %s it bears %s %% of what it did%s%s%s%s%s; most is done by %s (it stood: %s).", t_span, t_bears,
+			                        thinner ? ", " : "", thinner ? t_loss : "", thinner ? " of it is gone" : "",
+			                        brittle < 90.0 ? ", and it breaks sooner when stretched: " : "", brittle < 90.0 ? stretch : "", by, place);
 		lrg_substance_test_set_sentence (test, text, held);
 	}
 	return TRUE;

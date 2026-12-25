@@ -2684,7 +2684,7 @@ lrg_editor_bench_panel_layout_children (LrgContainer *container)
 
 		for (i = 0; i < 2; i++)
 		{
-			const gfloat first = self->two ? floorf ((i == 0 ? 0.5f : 0.58f) * both) : 0.0f;
+			const gfloat first = self->two ? floorf ((i == 0 ? 0.5f : 0.58f) * both) : MAX (inner - 2.0f, 0.0f);
 
 			set_width (lrg_container_get_child (LRG_CONTAINER (self->columns[i]), 0), first);
 			set_width (self->second[i], self->two ? both - first : 0.0f);

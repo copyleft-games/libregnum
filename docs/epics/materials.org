@@ -135,7 +135,8 @@ First tests that people can judge: one bullet, five materials, three thicknesses
 | 5 Time and heat | Started (=materials/time=) |
 | 6 Direction, joints, change | [[file:../modules/substance/grain.org][Grain and layers]], [[file:../modules/substance/joints.org][joints]], [[file:../modules/substance/straps.org][straps]], [[file:../modules/substance/change.org][change]], [[file:../modules/substance/loose.org][loose stuff]]: a first piece (=materials/make2=); joined with the library, with weight and with conditions |
 | Wounds and blood | Started 2026-12-25 (=materials/wound=) |
-| 3, 7 | Not begun |
+| 3 | Not begun |
+| 7 Tools and proof | [[file:../modules/substance/bench.org][The test bench]] in the editor, on the command line, from scripts and tests; values, curves, guesses, charts and all switches in one place; five measured curves (=materials/bench=, 2026-12-25). Heating and ageing join when phase 5 does. Open: network rules, the showcase, more measured curves |
 
 * Phase 1, as it is
 :PROPERTIES:
@@ -146,5 +147,5 @@ First tests that people can judge: one bullet, five materials, three thicknesses
 Left open, on purpose:
 - No module reads a substance by itself; no level names one for a body, a wall or a pane yet (phase 3). The solver of bodies still combines two numbers instead of asking a pair.
 - Energies of =LrgDestructionMaterial= from the bridge want a look in play before anything goes over.
-- The panel shows and copies; sliders and the test bench are phase 7.
+- The panel shows and copies; sliders and tests are on [[file:../modules/substance/bench.org][the test bench]].
 - Layers of different stuff in one wall (padded cloth, plaster on brick) and what they weigh together are the thing's, not the material's: phases 4 and 6.
