@@ -21,6 +21,7 @@
 #include "../world3d/lrg-world3d-physics-private.h"
 #include "lrg-fastening-component.h"
 #include "lrg-make-level-private.h"
+#include "lrg-strike-level-private.h"
 #include "lrg-substance-parts.h"
 
 struct _LrgFasteningComponent
@@ -53,6 +54,7 @@ struct _LrgFasteningComponent
 	gboolean     sounds;
 
 	MakeBodies   bodies;
+	LrgFastening *kind;             /* nullable: in the place of @law and @path */
 	LrgStuff    *near;              /* said by lrg_fastening_component_set_stuffs() */
 	LrgStuff    *far;
 	LrgFastened *fastened;
@@ -219,7 +221,9 @@ make_fastened (LrgFasteningComponent *self)
 	g_autoptr(LrgStuff)     far = NULL;
 	g_autoptr(GError)       error = NULL;
 
-	if (self->path != NULL && *self->path != '\0')
+	if (self->kind != NULL)
+		fastening = g_object_ref (self->kind);
+	else if (self->path != NULL && *self->path != '\0')
 	{
 		fastening = lrg_fastening_new_from_file (self->path, NULL, NULL, &error);
 		if (fastening == NULL)
@@ -850,6 +854,30 @@ lrg_fastening_component_set_stuffs (LrgFasteningComponent *self,
 	lrg_fastening_component_repair (self);
 }
 
+void
+_lrg_fastening_component_set_kind (LrgFasteningComponent *self,
+                                   LrgFastening          *fastening)
+{
+	g_set_object (&self->kind, fastening);
+	lrg_fastening_component_repair (self);
+}
+
+gchar *
+_lrg_fastening_component_get_past (LrgFasteningComponent *self)
+{
+	write_past (self);
+	return g_strdup (self->past);
+}
+
+void
+_lrg_fastening_component_set_past (LrgFasteningComponent *self,
+                                   const gchar           *past)
+{
+	g_free (self->past);
+	self->past = g_strdup (past);
+	read_past (self);
+}
+
 LrgFastened *
 lrg_fastening_component_get_fastened (LrgFasteningComponent *self)
 {
@@ -1018,6 +1046,7 @@ lrg_fastening_component_finalize (GObject *object)
 	g_clear_object (&self->fastened);
 	lrg_stuff_free (self->near);
 	lrg_stuff_free (self->far);
+	g_clear_object (&self->kind);
 	g_free (self->law);
 	g_free (self->path);
 	g_free (self->near_name);

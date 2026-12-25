@@ -16,6 +16,7 @@
 #include "lrg-ballistics-private.h"
 #include "lrg-substance-parts.h"
 #include "lrg-make-level-private.h"
+#include "lrg-strike-private.h"
 #include "lrg-substance-private.h"
 #include "lrg-weight-settings-private.h"
 #include "../lrg-log.h"
@@ -138,7 +139,8 @@ static const struct
 	{ "wounds", "a bullet goes through clothes and body layer by layer", "wound wounded" },
 	{ "bleeding", "wounds bleed: clothes soak, floors get pools", "blood bleed gore" },
 	{ "bending", "what is bent goes by real laws: rubber stretches in a curve, wood crumples, tempered glass has a pressed skin", "sections laws" },
-	{ "ballistics", "what flies keeps its balance or turns over, and glances off what it meets at a slant", "ricochet ricochets glancing yaw keyholing bullets" }
+	{ "ballistics", "what flies keeps its balance or turns over, and glances off what it meets at a slant", "ricochet ricochets glancing yaw keyholing bullets" },
+	{ "striking", "two that strike each other share one blow; nails and stakes can be driven", "strike strikes blows hammering nailing" }
 };
 
 /* What each costs a game, for whoever switches it on: from the tables "Speed" and "Cost"
@@ -166,7 +168,8 @@ static const struct
 	{ "wounds", "0.2 to 0.6 ms for a bullet through somebody; without one nothing" },
 	{ "bleeding", "for a person who bleeds near by 25 us a step of the level, their cloth on a thread, and some 0.2 ms of the processor to draw what is stained and the floor" },
 	{ "bending", "nothing in a level that runs; a plate or a beam that is worked out takes up to twice as long" },
-	{ "ballistics", "2 us for 100 m of a bullet its spin holds, some 350 for one that turns over; 1 to 50 us for each thing it glances off; nothing while nobody shoots" }
+	{ "ballistics", "2 us for 100 m of a bullet its spin holds, some 350 for one that turns over; 1 to 50 us for each thing it glances off; nothing while nobody shoots" },
+	{ "striking", "5 to 13 us for a blow between two things, 40 for one on a nail, a millisecond more when somebody hears it; a look at what is near each nail" }
 };
 
 static KnownPart *
@@ -201,6 +204,7 @@ ensure_known (void)
 		know (g_quark_from_static_string (engine_parts[i].name))->meaning = g_strdup (engine_parts[i].meaning);
 	_lrg_make_know_parts ();
 	_lrg_ballistics_know ();
+	_lrg_strike_know ();
 	/* a file may name them before anything has a weight */
 	_lrg_weight_settings_register_parts ();
 	for (i = 0; i < G_N_ELEMENTS (engine_costs); i++)

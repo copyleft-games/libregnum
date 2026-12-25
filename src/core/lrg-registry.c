@@ -98,6 +98,7 @@
 #include "../substance/lrg-change-component.h"
 #include "../substance/lrg-heap-component.h"
 #include "../substance/lrg-fastening-component.h"
+#include "../substance/lrg-driven-component.h"
 #include "../substance/lrg-strap-component.h"
 #include "../depth/lrg-sea-column-component.h"
 #include "../depth/lrg-ship-component.h"
@@ -640,6 +641,7 @@ static const LrgRegistryBuiltin builtin_catalog[] = {
     { "hull-part3d",               lrg_hull_part_component_get_type },
     { "hull-mount3d",              lrg_hull_mount_component_get_type },
     { "fastening3d",               lrg_fastening_component_get_type },
+    { "driven3d",                  lrg_driven_component_get_type },
     { "strap3d",                   lrg_strap_component_get_type },
     { "heap3d",                    lrg_heap_component_get_type },
     { "change3d",                  lrg_change_component_get_type },

@@ -1,0 +1,50 @@
+# bench.rlevel - examples/hammers.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A bench in a workshop.  Boards, nails and hammers are put on it by the example; the one
+# line that matters is "materials:", which switches on what they do to each other.
+type: level
+name: hammers
+materials: {weight: on, friction: on, breaking: {on: on, dust: 0}, striking: on, joints: on, impacts: on}
+default_view: 3d
+environment:
+  sky: {source: equirect, path: ../liquid/day.backdrop.yaml}
+  ibl: {enabled: true, resolution: 256}
+  ambient: {color: [0.42, 0.42, 0.42], intensity: 0.32}
+  render_quality: {level: photoreal, exposure_compensation: 0.1, dynamic_resolution: false}
+nodes:
+  - name: Sun
+    guid: f2000000-0000-4000-8000-000000000001
+    transform: {location: [0, 6, 0], rotation: [-0.8, -0.5, 0]}
+    visual: {kind: light, params: {light_type: directional, cast_shadows: true, intensity: 0.6}}
+  - name: Lamp
+    guid: f2000000-0000-4000-8000-000000000002
+    transform: {location: [-1.2, 2.4, 1.6]}
+    visual: {kind: light, params: {light_type: point, intensity: 0.7, range: 9}}
+  - name: Floor
+    guid: f2000000-0000-4000-8000-000000000003
+    transform: {location: [0, -0.1, 0]}
+    visual: {kind: primitive, primitive: cube, material: ../bond/concrete.texture.yaml, params: {size_x: 16, size_y: 0.2, size_z: 12}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [8, 0.1, 6]}]}
+    components:
+      - {type: weight3d, props: {made-of: concrete}}
+      - {type: material-parts3d, props: {parts: "breaking: off"}}
+  - name: Back wall
+    guid: f2000000-0000-4000-8000-000000000004
+    transform: {location: [0, 1.6, -1.6]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.40, 0.43, 0.45, 1], roughness: 0.95}, params: {size_x: 16, size_y: 3.4, size_z: 0.2}}
+  - name: Bench
+    guid: f2000000-0000-4000-8000-000000000005
+    transform: {location: [0, 0.76, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.30, 0.22, 0.16, 1], roughness: 0.7}, params: {size_x: 8, size_y: 0.08, size_z: 0.8}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [4, 0.04, 0.4]}]}
+    components:
+      - {type: weight3d, props: {made-of: oak}}
+      - {type: material-parts3d, props: {parts: "breaking: off"}}
+  - name: Contacts
+    guid: f2000000-0000-4000-8000-000000000006
+    transform: {location: [0, 0, 0]}
+    components:
+      - {type: air-contacts3d}

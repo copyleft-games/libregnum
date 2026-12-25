@@ -171,6 +171,7 @@ EXAMPLES += air-sound
 EXAMPLES += air-range
 EXAMPLES += one-bullet
 EXAMPLES += ricochet
+EXAMPLES += hammers
 EXAMPLES += wound
 EXAMPLES += wound-street
 EXAMPLES += materials
@@ -324,6 +325,10 @@ $(EXAMPLES_BUILDDIR)/ricochet$(EXE_EXT): ricochet.c | $(EXAMPLES_BUILDDIR)
 	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
 
 $(EXAMPLES_BUILDDIR)/one-bullet$(EXE_EXT): one-bullet.c | $(EXAMPLES_BUILDDIR)
+	$(call print_compile,$<)
+	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
+
+$(EXAMPLES_BUILDDIR)/hammers$(EXE_EXT): hammers.c | $(EXAMPLES_BUILDDIR)
 	$(call print_compile,$<)
 	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
 

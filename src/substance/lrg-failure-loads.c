@@ -21,9 +21,9 @@
  * ========================================================================== */
 
 /* N by metre in the middle of a plate: Timoshenko and Woinowsky-Krieger, w = c P b^2 / D */
-static gdouble
-plate_spring (const LrgFailureCase *about,
-              const FailureStuff   *stuff)
+gdouble
+_lrg_failure_get_plate_spring (const LrgFailureCase *about,
+                               const FailureStuff   *stuff)
 {
 	const gdouble b = MIN (about->width, about->height);
 	const gdouble h = about->layer->thickness;
@@ -35,10 +35,10 @@ plate_spring (const LrgFailureCase *about,
 }
 
 /* Pa in the middle for each N on a spot of radius @spot: Roark, table 11.4 */
-static gdouble
-plate_stress (const LrgFailureCase *about,
-              const FailureStuff   *stuff,
-              gdouble               spot)
+gdouble
+_lrg_failure_get_plate_stress (const LrgFailureCase *about,
+                               const FailureStuff   *stuff,
+                               gdouble               spot)
 {
 	const gdouble b = MIN (about->width, about->height);
 	const gdouble h = about->layer->thickness;
@@ -84,7 +84,7 @@ _lrg_failure_get_blow_stress (const LrgFailureCase *about,
 	}
 	{
 		/* and its skin under the spot, a spring before the other: 2 E r / (1 - nu^2) */
-		const gdouble plate = plate_spring (about, stuff);
+		const gdouble plate = _lrg_failure_get_plate_spring (about, stuff);
 		const gdouble skin = 2.0 * stuff->stiffness * spot / (1.0 - stuff->poisson * stuff->poisson);
 
 		force = sqrt (2.0 * energy * plate * skin / (plate + skin));
@@ -101,7 +101,7 @@ _lrg_failure_get_blow_stress (const LrgFailureCase *about,
 	}
 	if (out_force != NULL)
 		*out_force = force;
-	return force * plate_stress (about, stuff, spot);
+	return force * _lrg_failure_get_plate_stress (about, stuff, spot);
 }
 
 static void
@@ -126,7 +126,7 @@ spring_energy (const LrgFailureCase *about,
                gdouble               force)
 {
 	const gdouble a = 0.5 * MIN (about->width, about->height);
-	const gdouble bends = plate_spring (about, stuff);
+	const gdouble bends = _lrg_failure_get_plate_spring (about, stuff);
 	const gdouble pulls = 2.04 * stuff->stiffness * about->layer->thickness / (a * a);
 	gdouble       low = 0.0;
 	gdouble       high = force / bends;

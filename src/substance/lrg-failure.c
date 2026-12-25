@@ -641,6 +641,14 @@ lrg_failure_panel_get_layer (const LrgFailurePanel *self,
 	return layer < self->layers->len ? &g_array_index (self->layers, LrgFailureLayer, layer) : NULL;
 }
 
+static GPrivate given;       /* const LrgFailureMark *: of whoever strikes on this thread */
+
+void
+_lrg_failure_give (const LrgFailureMark *mark)
+{
+	g_private_set (&given, (gpointer) mark);
+}
+
 GArray *
 lrg_failure_panel_strike (const LrgFailurePanel *self,
                           const LrgLoad         *load)
@@ -673,7 +681,14 @@ lrg_failure_panel_strike (const LrgFailurePanel *self,
 		about.path = layer->thickness / cos (now.angle);
 		about.index = i;
 		about.settings = self->settings;
-		if (layer->thickness > 0.0)
+		if (layer->thickness > 0.0 && g_private_get (&given) != NULL)
+		{
+			/* it is known what happened to the first one */
+			mark = *(const LrgFailureMark *) g_private_get (&given);
+			g_private_set (&given, NULL);
+			settle (&about, &mark);
+		}
+		else if (layer->thickness > 0.0)
 			strike_layer (list, &about, &mark);
 		else
 		{

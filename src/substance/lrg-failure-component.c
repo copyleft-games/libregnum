@@ -13,7 +13,12 @@
 #include "lrg-failure-component.h"
 #include "lrg-failure-coupling-private.h"
 #include "lrg-failure-skin-private.h"
+#include "../physics/lrg-dynamics-private.h"
+#include "../physics/lrg-fracture.h"
+#include "../world3d/lrg-world3d-physics-private.h"
 #include "lrg-failure-net-private.h"
+#include "lrg-make-level-private.h"
+#include "lrg-strike-level-private.h"
 #include "lrg-failure-pieces-private.h"
 #include "lrg-failure-settings-private.h"
 #include "lrg-mass.h"
@@ -72,7 +77,14 @@ typedef struct
 	gfloat  point[3];
 	gfloat  way[3];
 	gfloat  impulse;             /* N s the solver took from it */
+	StrikeMeeting both;          /* with "striking": worked out for both together */
 } Blow;
+
+static void
+blow_clear (gpointer data)
+{
+	_lrg_strike_meeting_clear (&((Blow *) data)->both);
+}
 
 /* A mesh that is made beside the game: a panel full of holes takes a tenth of a second. */
 typedef struct
@@ -142,6 +154,12 @@ struct _LrgFailureComponent
 	GArray              *births;          /* gdouble: when each scar was made, by its number */
 	GArray              *flights;         /* Flight, refs: what comes out behind a little later */
 	gdouble              clock;           /* s that steps told it of, whatever their length */
+	gfloat               carried[3];      /* m/s its pieces have besides */
+	MakeSwitch           striking;        /* the part of LrgSubstanceParts */
+	gboolean             hollow;          /* its layers are a shell round nothing */
+	gboolean             burst;           /* into chunks, in this step */
+	gboolean             shared;          /* it broke by a blow that was worked out for both */
+	gboolean             watches;         /* how fast things come at it, in @dynamics */
 	LrgMaterial         *inside;          /* ref, nullable */
 };
 
@@ -248,6 +266,32 @@ rules_of (LrgFailureComponent *self)
 	}
 	g_object_unref (now);
 	return self->rules;
+}
+
+gboolean
+_lrg_failure_component_get_ask (LrgFailureComponent *self,
+                                LrgSubstanceAskFunc *out_ask,
+                                gpointer            *out_substance)
+{
+	if (self->ask == NULL && self->made == NULL && (self->table == NULL || g_hash_table_size (self->table) == 0))
+		return FALSE;
+	/* a material of the library says more of itself, as how it rubs */
+	if (self->ask == NULL && (self->table == NULL || g_hash_table_size (self->table) == 0))
+	{
+		*out_ask = (LrgSubstanceAskFunc) lrg_substance_ask;
+		*out_substance = self->made;
+		return TRUE;
+	}
+	*out_ask = ask_component;
+	*out_substance = self;
+	return TRUE;
+}
+
+void
+_lrg_failure_component_set_carried (LrgFailureComponent *self,
+                                    const gfloat        *velocity)
+{
+	memcpy (self->carried, velocity, sizeof self->carried);
 }
 
 LrgFailureSettings *
@@ -600,6 +644,8 @@ throw_piece (LrgFailureComponent *self,
 		matrix[12 + k] = (gfloat) (frame[12 + k] + frame[k] * local[0] + frame[4 + k] * local[1] + frame[8 + k] * local[2]);
 		v[k] = (gfloat) (frame[k] * velocity[0] + frame[4 + k] * velocity[1] + frame[8 + k] * velocity[2]);
 		w[k] = (gfloat) (spin * (2.0 * failure_unit (luck) - 1.0));
+		if (self->carried[k] != 0.0f)
+			v[k] += self->carried[k];
 	}
 	if (!is_on (self, LRG_FAILURE_PART_SPLINTERS))
 		return;
@@ -997,6 +1043,94 @@ fly_apart (LrgFailureComponent  *self,
 	}
 }
 
+/* Something solid that broke by a blow both had a share in: chunks through all of it,
+ * smaller where it was hit, that have its speed.  FALSE: its mesh does not close. */
+static gboolean
+come_asunder (LrgFailureComponent  *self,
+              LrgWorld3D           *world,
+              const LrgFailureMark *mark,
+              const gdouble        *at,
+              guint64              *luck)
+{
+	const LrgMeshData        *base = _lrg_failure_sheet_get_base (self->sheet);
+	LrgMeshRendererComponent *looks = renderer_of (self);
+	GObject                  *material = looks != NULL ? lrg_mesh_renderer_component_get_material (looks) : NULL;
+	const gdouble             density = CLAMP (ask_component (self, "density", 293.15, 0.0, 0.0), 1.0, 1e5);
+	g_autoptr(LrgFracture)    cracks = lrg_fracture_new ();
+	g_autoptr(GError)         error = NULL;
+	gfloat                    color[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+	const gfloat              hit[3] = { (gfloat) at[0], (gfloat) at[1], (gfloat) at[2] };
+	gfloat                    entity[16];
+	gsize                     n_floats = 0;
+	gsize                     n_indices = 0;
+	const gfloat             *p = lrg_mesh_data_get_positions (base, &n_floats);
+	const guint32            *t = lrg_mesh_data_get_indices (base, &n_indices);
+	gdouble                   scale;
+	guint                     i;
+	guint                     k;
+
+	if (!lrg_fracture_set_mesh (cracks, (guint) (n_floats / 3u), p, NULL, (guint) n_indices, t, NULL, &error))
+	{
+		g_debug ("failure-panel3d: no chunks: %s", error->message);
+		return FALSE;
+	}
+	/* as many as there are pieces of the size the cracks leave */
+	g_object_set (cracks, "seed", (guint) (failure_random (luck) & 0x7fffffffu), "density", (gfloat) density, "chunk-count",
+	              (guint) CLAMP (mark->back_mass / (density * MAX (pow (0.6 * MAX (mark->fragment_size, 1e-3), 3.0), 1e-12)), 6.0, CLAMP (self->max_pieces / 3u, 6u, 32u)), NULL);
+	lrg_fracture_set_impact_point (cracks, hit);
+	if (!lrg_fracture_build (cracks, &error))
+	{
+		g_debug ("failure-panel3d: no chunks: %s", error->message);
+		return FALSE;
+	}
+	if (looks != NULL)
+		lrg_mesh_renderer_component_get_color (looks, color);
+	sheet_matrix (self, entity);
+	self->burst = TRUE;
+	_lrg_failure_pieces_set_solid (self->pieces, TRUE);
+	/* what was wound up drives them apart, the same energy for each kilogram */
+	scale = mark->back_speed;
+	for (i = 0; i < lrg_fracture_get_chunk_count (cracks); i++)
+	{
+		LrgFractureChunk      *chunk = lrg_fracture_get_chunk (cracks, i);
+		g_autoptr(LrgMeshData) mesh = lrg_mesh_data_new ();
+		guint                  n = 0;
+		guint                  m = 0;
+		const gfloat          *q = lrg_fracture_chunk_get_positions (chunk, &n);
+		const guint32         *u = lrg_fracture_chunk_get_indices (chunk, &m);
+		gfloat                 middle[3];
+		gfloat                 low[3];
+		gfloat                 high[3];
+		gfloat                 size[3];
+		gdouble                local[3];
+		gdouble                v[3];
+		gdouble                away = 0.0;
+		guint                  j;
+
+		lrg_fracture_chunk_get_center_of_mass (chunk, middle);
+		lrg_fracture_chunk_get_bounds (chunk, low, high);
+		for (j = 0; j + 2u < n; j += 3)
+			(void) lrg_mesh_data_add_vertex (mesh, q[j] - middle[0], q[j + 1u] - middle[1], q[j + 2u] - middle[2]);
+		for (j = 0; j + 2u < m; j += 3)
+			lrg_mesh_data_add_triangle (mesh, u[j], u[j + 1u], u[j + 2u]);
+		lrg_mesh_data_compute_normals (mesh, 20.0f);
+		for (k = 0; k < 3; k++)
+		{
+			/* a crooked piece is smaller than the box round it, and none begins in another */
+			size[k] = 0.62f * (high[k] - low[k]);
+			local[k] = middle[k];
+			v[k] = middle[k] - at[k];
+			away += v[k] * v[k];
+		}
+		away = MAX (sqrt (away), 1e-6);
+		for (k = 0; k < 3; k++)
+			v[k] *= scale / away;
+		throw_piece (self, world, mesh, material, color, entity, local, v, size, density * lrg_fracture_chunk_get_volume (chunk), 4.0, "Chunk", luck);
+	}
+	_lrg_failure_pieces_set_solid (self->pieces, FALSE);
+	return TRUE;
+}
+
 /* what broke out is weighed no longer */
 static void
 lighten (LrgFailureComponent *self)
@@ -1223,7 +1357,11 @@ on_struck (LrgFailureSheet      *sheet,
 	}
 	else if (mark->way == LRG_FAILURE_WAY_SHATTER && mark->through && is_on (self, LRG_FAILURE_PART_SCARS))
 	{
-		if (self->is_mesh)
+		if (self->is_mesh && self->shared && !self->hollow && come_asunder (self, world, mark, (const gdouble[3]) { self->struck[0], self->struck[1], self->struck[2] }, &luck))
+		{
+			/* in solid pieces */
+		}
+		else if (self->is_mesh)
 			fly_apart (self, world, mark, thick, (const gdouble[3]) { self->struck[0], self->struck[1], self->struck[2] }, &luck);
 		else
 			fall_apart (self, world, layer, made, mark, point, frame, &luck);
@@ -1510,6 +1648,7 @@ lrg_failure_component_join (LrgFailureComponent  *self,
 		cube = thin <= 0.42f * middle;
 	}
 	self->is_mesh = !cube;
+	self->hollow = FALSE;
 	if (!cube)
 	{
 		gfloat *p;
@@ -1579,6 +1718,7 @@ lrg_failure_component_join (LrgFailureComponent  *self,
 	{
 		const FailureCoat *coats = (const FailureCoat *) self->coats->data;
 
+		self->hollow = hollow || self->wall > 0.0;
 		sheet = lrg_failure_sheet_new_for_mesh (id, mesh, self->wall > 0.0 ? self->wall : hollow ? coats[0].thickness : 0.0, ask_component, self);
 		if (!hollow && self->coats->len > 1)
 			_lrg_failure_sheet_set_first (sheet, coats[0].thickness);
@@ -1921,6 +2061,10 @@ open_up (LrgFailureComponent *self)
 		{
 			lrg_component_set_enabled (collider, FALSE);
 			self->changed_collider = TRUE;
+			/* What moved and is in pieces is no body any more.  Without "striking" it goes on
+			 * as one that nobody sees, as it did before there was that. */
+			if (self->shared)
+				_lrg_rigid_body_component_colliders_changed (entity);
 		}
 		else if (n_wide > 0 && !moves)
 		{
@@ -2033,6 +2177,20 @@ on_contact (LrgDynamicsWorld    *dynamics,
 		lrg_physics_shape_get_local_bounds (shape, low, high);
 	else if (!lrg_dynamics_world_get_body_aabb (dynamics, other, low, high, NULL))
 		return;
+	if (_lrg_strike_meet (lrg_component_get_world3d (LRG_COMPONENT (self)), dynamics, contact, self->bound, &blow.both))
+	{
+		/* what is too slow leaves nothing */
+		if (blow.both.strike == NULL)
+			return;
+		blow.load.seed = ((guint64) lrg_failure_sheet_get_version (self->sheet) << 32) ^ other;
+		for (k = 0; k < 3; k++)
+		{
+			blow.point[k] = contact->point[k];
+			blow.way[k] = is_a ? -contact->normal[k] : contact->normal[k];
+		}
+		g_array_append_val (self->blows, blow);
+		return;
+	}
 	for (k = 0; k < 3; k++)
 		size[k] = high[k] - low[k];
 	/* across it: the middle one of its three sizes; the ground is as wide as it is */
@@ -2059,10 +2217,55 @@ listen_to (LrgFailureComponent *self,
 	if (self->dynamics != NULL && self->hears != 0)
 		g_signal_handler_disconnect (self->dynamics, self->hears);
 	self->hears = 0;
+	if (self->watches && self->dynamics != NULL)
+		lrg_dyn_world_unwatch_coming (self->dynamics, (LrgDynMissedFunc) on_contact, self);
+	self->watches = FALSE;
 	g_array_set_size (self->blows, 0);
 	g_set_object (&self->dynamics, dynamics);
 	if (dynamics != NULL)
 		self->hears = g_signal_connect (dynamics, "contact-added", G_CALLBACK (on_contact), self);
+}
+
+/* how fast things come is kept while two-sided blows want to know */
+static void
+watch_for (LrgFailureComponent *self,
+           gboolean             on)
+{
+	if (on == self->watches || self->dynamics == NULL)
+		return;
+	self->watches = on;
+	if (on)
+		lrg_dyn_world_watch_coming (self->dynamics, (LrgDynMissedFunc) on_contact, self);
+	else
+		lrg_dyn_world_unwatch_coming (self->dynamics, (LrgDynMissedFunc) on_contact, self);
+}
+
+/* A blow both have a share in: this is the one of this thing.  Who breaks lets go of
+ * what the solver held too much; a nail does that by itself. */
+static void
+take_shared (LrgFailureComponent *self,
+             const Blow          *blow,
+             LrgDynamicsWorld    *dynamics)
+{
+	const StrikeMeeting *both = &blow->both;
+	const gfloat         none[3] = { 0.0f, 0.0f, 0.0f };
+	gfloat               velocity[3] = { 0.0f, 0.0f, 0.0f };
+	gfloat               point[3] = { blow->point[0], blow->point[1], blow->point[2] };
+
+	if (dynamics != NULL)
+		_lrg_strike_move_in (dynamics, self->bound, blow->way, both->depth, point);
+	if (lrg_strike_is_broken (both->strike, both->side) && dynamics != NULL && is_on (self, LRG_FAILURE_PART_OUTCOMES) && is_on (self, LRG_FAILURE_PART_SCARS)
+	    && !_lrg_failure_net_is_guest (lrg_component_get_world3d (LRG_COMPONENT (self))))
+	{
+		_lrg_strike_meeting_push (both, dynamics);
+		(void) lrg_dynamics_world_get_linear_velocity (dynamics, self->bound, velocity, NULL);
+	}
+	if (dynamics != NULL)
+		lrg_dyn_world_forget_coming (dynamics, both->bodies[0], both->bodies[1]);
+	self->shared |= lrg_strike_is_broken (both->strike, both->side);
+	_lrg_failure_component_set_carried (self, velocity);
+	(void) _lrg_strike_put (self, both->strike, both->side, point, blow->way, blow->load.seed);
+	_lrg_failure_component_set_carried (self, none);
 }
 
 /* The solver stopped what came as if the panel were a rock.  Where the panel gave way
@@ -2076,12 +2279,22 @@ take_blows (LrgFailureComponent *self,
 
 	for (i = 0; i < self->blows->len; i++)
 	{
-		const Blow       blow = g_array_index (self->blows, Blow, i);
+		Blow              blow = g_array_index (self->blows, Blow, i);
 		LrgFailureMark   mark;
 		LrgDynamicsWorld *dynamics = self->dynamics;
 		gfloat           back[3];
 		gdouble          push;
 
+		if (blow.both.strike != NULL)
+		{
+			/* taken out: whoever hears of it may take the level apart */
+			g_array_index (self->blows, Blow, i).both.strike = NULL;
+			take_shared (self, &blow, dynamics);
+			_lrg_strike_meeting_clear (&blow.both);
+			if (lrg_component_get_world3d (LRG_COMPONENT (self)) != world || self->sheet == NULL)
+				break;
+			continue;
+		}
 		if (!lrg_failure_component_strike (self, &blow.load, blow.point, blow.way, &mark))
 			continue;
 		/* whoever heard of it may have taken the level apart */
@@ -2135,6 +2348,8 @@ lrg_failure_component_fixed_update (LrgComponent *component,
 		g_array_set_size (self->blows, 0);
 	self->bound = id;
 	listen_to (self, id != G_MAXUINT && _lrg_failure_settings_any (self->rules) ? lrg_world3d_ensure_physics (world) : NULL);
+	if (_lrg_make_switch_changed (&self->striking, G_OBJECT (entity), "striking") || self->striking.on != self->watches)
+		watch_for (self, self->striking.on && self->dynamics != NULL);
 	take_blows (self, world);
 	if (self->sheet == NULL || lrg_component_get_world3d (component) != world)
 		return;
@@ -2151,7 +2366,10 @@ lrg_failure_component_fixed_update (LrgComponent *component,
 	lighten (self);
 	open_up (self);
 	show (self);
-	_lrg_failure_pieces_step (self->pieces, world, delta);
+	/* chunks begin where their body still is until the physics goes on */
+	if (!self->burst)
+		_lrg_failure_pieces_step (self->pieces, world, delta);
+	self->burst = FALSE;
 	while (self->clouds.length > 0 && ((Dust *) g_queue_peek_head (&self->clouds))->until < lrg_world3d_get_fixed_time (world))
 	{
 		Dust *dust = g_queue_pop_head (&self->clouds);
@@ -2564,6 +2782,7 @@ lrg_failure_component_init (LrgFailureComponent *self)
 	self->bound = G_MAXUINT;
 	self->pieces = _lrg_failure_pieces_new ();
 	self->blows = g_array_new (FALSE, FALSE, sizeof (Blow));
+	g_array_set_clear_func (self->blows, blow_clear);
 	self->coats = g_array_new (FALSE, TRUE, sizeof (FailureCoat));
 	self->births = g_array_new (FALSE, TRUE, sizeof (gdouble));
 	self->flights = g_array_new (FALSE, FALSE, sizeof (Flight));

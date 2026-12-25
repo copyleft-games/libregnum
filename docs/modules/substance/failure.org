@@ -76,6 +76,9 @@ Holes are open for bullets and eyes, from a radius of 2 cm (=body-hole=) for bod
 
 =unfolds= is for slow motion: cracks run at their speed, a sheet bulges before it opens, rubber swings back. =inside-material= is the look of what a break lays open.
 
+*** Two that strike each other
+=breaking= alone takes whatever strikes for a rock: an ice hammer breaks a tile as an iron one of its weight does, and is never the worse for it unless it has a panel of its own, which then takes the tile for a rock. With =striking= on beside it the two [[file:striking.org][share one blow]] by what both are made of.
+
 *** Worlds of blocks
 #+begin_src c
 static void

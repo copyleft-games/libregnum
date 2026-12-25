@@ -23,6 +23,12 @@ typedef struct
 G_GNUC_INTERNAL
 const FailureBuiltin * _lrg_failure_get_builtins (void);
 
+/* What the next layer that is struck on this thread looks like after it, whatever the
+ * laws of failure say: two that strike each other were worked out together.  NULL: they
+ * say it again. */
+G_GNUC_INTERNAL
+void _lrg_failure_give (const LrgFailureMark *mark);
+
 /* a number that is one, within bounds */
 static inline gdouble
 failure_sane (gdouble value,

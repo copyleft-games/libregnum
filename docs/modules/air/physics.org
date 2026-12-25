@@ -1269,6 +1269,17 @@ runs the tests that have some.  Do not edit between the two marks.
 | Dent of a blast of 1 kPa s in 0.5 x 0.5 m of 3 mm steel | = the rule itself: Nurick and Martin 1989, fit to tests | 29.38 | 29.38 | +0 | 0.1 | mm |
 | Middle over edge at which a pane of 45 MPa cracks | E a dT = strength | 71.43 | 71.43 | +0 | 2 | K |
 | Char on pine after 10 minutes of 50 kW/m² | EN 1995-1-2: 0.65 mm a minute at 450 kg/m³ | 6.5 | 6.094 | -0.41 | 0.5 | mm |
+| Force to press a nail CN75 60 mm into hem-fir of 0.40 kg/l | Arima et al. 1989, figure 5, measured | 2059 | 2194 | +1.3e+02 | 3.1e+02 | N |
+| Force to press a nail CN75 60 mm into hem-fir of 0.50 kg/l | Arima et al. 1989, figure 5, measured | 3383 | 3428 | +44 | 5.1e+02 | N |
+| Force to press a nail CN75 60 mm into hem-fir of 0.60 kg/l | Arima et al. 1989, figure 5, measured | 4707 | 4936 | +2.3e+02 | 7.1e+02 | N |
+| Force to press a nail CN65 47 mm into hem-fir of 0.45 kg/l | Arima et al. 1989, figure 1, measured | 2236 | 1959 | -2.8e+02 | 3.4e+02 | N |
+| Dent a steel ball of 17.46 mm at 1.98 m/s leaves in mild steel | Kirk 2004, measured | 1.064 | 1.149 | +0.085 | 0.27 | mm |
+| Share of its energy that ball loses | Kirk 2004, measured | 0.75 | 0.4822 | -0.27 | 0.15 | 1 (off, known) |
+| Dent of a ball of 1.94 mm under 18 g dropped 0.2 m on it | Kirk 2004, measured | 0.523 | 0.7274 | +0.2 | 0.18 | mm (off, known) |
+| Speed at which a ball of ice of 2.8 mm cracks on ice at -12 C | Higa et al. 1998, by Hill et al. 2015, fitted to it | 1.24 | 1.243 | +0.0028 | 0.1 | m/s |
+| The same of a ball of 8 mm | Higa et al. 1998, by Hill et al. 2015, measured | 0.702 | 0.454 | -0.25 | 0.35 | m/s |
+| Speed at which a ball of ice of 20 mm loses a twentieth on ice at -17 C | Deckers and Teiser 2016, measured | 2.92 | 3.386 | +0.47 | 1.5 | m/s |
+| Force to pull a nail of 3.1 mm out of 80 mm of pine | = the rule itself: Wood Handbook 2010, eq. 8-1 | 1803 | 1803 | +0 | 1 | N |
 
 ** Condition
 :PROPERTIES:

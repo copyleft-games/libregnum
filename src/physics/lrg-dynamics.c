@@ -136,6 +136,24 @@ typedef struct
 	LrgDynamicsContact contact;
 } DynEvent;
 
+/* how fast two came at each other, see watch_coming() */
+typedef struct
+{
+	guint64            key;
+	gfloat             speed;
+	guint              age;
+	gfloat             gap;        /* m between them then */
+	LrgDynamicsContact contact;    /* where the solver pushed them, if it did ... */
+	gboolean           pushed;
+	gboolean           told;
+} Coming;
+
+typedef struct
+{
+	LrgDynMissedFunc func;
+	gpointer         user_data;
+} ComingWatcher;
+
 struct _LrgDynamicsWorld
 {
 	GObject parent_instance;
@@ -191,6 +209,8 @@ struct _LrgDynamicsWorld
 	guint              n_islands;
 	guint              next_sleep_group;
 	gboolean           in_substep;
+	GArray            *coming;           /* Coming; NULL: nobody wants to know */
+	GArray            *watchers;         /* ComingWatcher */
 	gboolean           reported;         /* touching list belongs to this step */
 	gboolean           debug_match;      /* LRG_DYNAMICS_DEBUG=match */
 	gboolean           debug_time;       /* LRG_DYNAMICS_DEBUG=time */
@@ -2692,6 +2712,10 @@ queue_events (LrgDynamicsWorld *self)
 				for (idx = manifold_lower_bound (self->manifolds, ka); idx < self->manifolds->len; idx++)
 					if (g_array_index (self->manifolds, LrgDynManifold, idx).flags & LRG_DYN_MANIFOLD_TOUCHING)
 						break;
+				if (G_UNLIKELY (self->coming != NULL))
+					for (i = 0; i < self->coming->len; i++)
+						if (g_array_index (self->coming, Coming, i).key == ka)
+							g_array_index (self->coming, Coming, i).told = TRUE;
 				ev.kind = DYN_EVENT_CONTACT_ADDED;
 				manifold_to_contact (self, &g_array_index (self->manifolds, LrgDynManifold, idx), &ev.contact);
 				ev.a = ev.contact.body_a;
@@ -3056,6 +3080,189 @@ evict_outside (LrgDynamicsWorld *self)
 }
 
 /* ==========================================================================
+ * How fast two came
+ * ========================================================================== */
+
+/* A contact that is seen coming is braked before the two touch, and a swept body is
+ * stopped where they do: when a contact is told of, its speed is already gone.  For who
+ * wants to know, the fastest of each pair is kept for some substeps.  What springs well
+ * is even sent back before it touches, and then nobody is told at all. */
+#define COMING_KEPT (8u)
+
+static void
+remember_coming (LrgDynamicsWorld *self,
+                 guint64           key,
+                 gfloat            speed,
+                 gfloat            gap)
+{
+	Coming one;
+	guint  i;
+
+	if (!(speed > 0.0f))
+		return;
+	for (i = 0; i < self->coming->len; i++)
+	{
+		Coming *it = &g_array_index (self->coming, Coming, i);
+
+		if (it->key != key)
+			continue;
+		if (speed >= it->speed)
+		{
+			it->speed = speed;
+			it->gap = gap;
+			it->age = 0;
+		}
+		return;
+	}
+	memset (&one, 0, sizeof one);
+	one.key = key;
+	one.speed = speed;
+	one.gap = gap;
+	g_array_append_val (self->coming, one);
+}
+
+static guint deepest_point (const LrgDynManifold *m);
+
+static void
+watch_coming (LrgDynamicsWorld *self)
+{
+	guint i;
+
+	for (i = self->coming->len; i > 0; i--)
+		if (++g_array_index (self->coming, Coming, i - 1u).age > COMING_KEPT)
+			g_array_remove_index (self->coming, i - 1u);
+	for (i = 0; i < self->manifolds->len; i++)
+	{
+		const LrgDynManifold *m = &g_array_index (self->manifolds, LrgDynManifold, i);
+
+		/* what rests on something is no news */
+		if (m->closing_speed > 0.25f)
+			remember_coming (self, pair_key (MIN (m->a, m->b), MAX (m->a, m->b)), m->closing_speed, m->n_points > 0 ? MAX (-m->points[deepest_point (m)].depth, 0.0f) : 0.0f);
+	}
+}
+
+static void manifold_to_contact (LrgDynamicsWorld     *self,
+                                 const LrgDynManifold *m,
+                                 LrgDynamicsContact   *out);
+
+/* The body of @slot was swept to @target and pushed back with @impulse. */
+static void
+note_sweep (LrgDynamicsWorld *self,
+            guint             slot,
+            guint             target,
+            const LrgRayHit  *hit,
+            gfloat            speed,
+            gfloat            impulse)
+{
+	const guint64 key = pair_key (MIN (slot, target), MAX (slot, target));
+	guint         i;
+
+	for (i = 0; i < self->coming->len; i++)
+	{
+		Coming *it = &g_array_index (self->coming, Coming, i);
+
+		if (it->key != key || it->pushed)
+			continue;
+		/* the normal goes from A to B: from what was hit to what came */
+		it->contact.body_a = body_id_of (self, target);
+		it->contact.body_b = body_id_of (self, slot);
+		it->contact.kind = LRG_DYNAMICS_CONTACT_SHAPES;
+		copy3 (it->contact.point, hit->point);
+		copy3 (it->contact.normal, hit->normal);
+		it->contact.n_points = 0;
+		it->contact.normal_impulse = impulse;
+		it->contact.relative_speed = speed;
+		it->pushed = TRUE;
+	}
+}
+
+/* A hammer that is about to hit a nail is seen coming by the board below it too, and what
+ * springs well is sent back by whichever pushes most.  What it gets to first is what it
+ * hits: that one has the push, and the other was not there. */
+static void
+sort_out (LrgDynamicsWorld *self)
+{
+	guint i;
+	guint k;
+
+	for (i = self->coming->len; i > 0; i--)
+	{
+		Coming     *it = &g_array_index (self->coming, Coming, i - 1u);
+		const guint slots[2] = { (guint) (it->key >> 32), (guint) (it->key & 0xffffffffu) };
+		Coming     *first = NULL;
+
+		if (!it->pushed || it->told || it->age != 0)
+			continue;
+		for (k = 0; k < self->coming->len; k++)
+		{
+			Coming     *too = &g_array_index (self->coming, Coming, k);
+			const guint own[2] = { (guint) (too->key >> 32), (guint) (too->key & 0xffffffffu) };
+			gboolean    same = FALSE;
+			guint       a;
+			guint       b;
+
+			if (too == it || too->age != 0)
+				continue;
+			for (a = 0; a < 2; a++)
+				for (b = 0; b < 2; b++)
+					same |= slots[a] == own[b] && body_dynamic (&self->bodies[slots[a]]);
+			/* a tenth of a millimetre is no order */
+			if (same && too->gap * it->speed + 1.0e-4f * too->speed < it->gap * too->speed && (first == NULL || too->gap * first->speed < first->gap * too->speed))
+				first = too;
+		}
+		if (first == NULL)
+			continue;
+		if (!first->pushed)
+		{
+			guint j;
+
+			for (j = 0; j < self->manifolds->len && !first->pushed; j++)
+			{
+				const LrgDynManifold *m = &g_array_index (self->manifolds, LrgDynManifold, j);
+
+				if (pair_key (MIN (m->a, m->b), MAX (m->a, m->b)) != first->key || m->n_points == 0)
+					continue;
+				manifold_to_contact (self, m, &first->contact);
+				first->contact.normal_impulse = it->contact.normal_impulse;
+				first->pushed = TRUE;
+			}
+		}
+		g_array_remove_index (self->coming, i - 1u);
+	}
+}
+
+/* after the solve: who was pushed */
+static void
+note_pushes (LrgDynamicsWorld *self)
+{
+	guint i;
+	guint k;
+
+	for (i = 0; i < self->manifolds->len && self->coming->len > 0; i++)
+	{
+		const LrgDynManifold *m = &g_array_index (self->manifolds, LrgDynManifold, i);
+		const guint64         key = pair_key (MIN (m->a, m->b), MAX (m->a, m->b));
+
+		if (m->n_points == 0)
+			continue;
+		for (k = 0; k < self->coming->len; k++)
+		{
+			Coming             *it = &g_array_index (self->coming, Coming, k);
+			LrgDynamicsContact  contact;
+
+			if (it->key != key || it->pushed)
+				continue;
+			manifold_to_contact (self, m, &contact);
+			if (!(contact.normal_impulse > 0.0f))
+				continue;
+			it->contact = contact;
+			it->pushed = TRUE;
+		}
+	}
+	sort_out (self);
+}
+
+/* ==========================================================================
  * Continuous collision (linear cast of fast CCD bodies)
  * ========================================================================== */
 
@@ -3226,6 +3433,8 @@ ccd_body (LrgDynamicsWorld *self,
 		     (body->sb.linear_velocity[2] - vt[2]) * n[2];
 		if (vn >= 0.0f)
 			return;
+		if (G_UNLIKELY (self->coming != NULL))
+			remember_coming (self, pair_key (MIN (slot, ctx.target), MAX (slot, ctx.target)), -vn, 0.0f);
 		st = lrg_dyn_contact_solver_settings (self->solver);
 		e = MAX (body->material_set ? body->restitution : self->restitution,
 		         other->material_set ? other->restitution : self->restitution);
@@ -3256,6 +3465,8 @@ ccd_body (LrgDynamicsWorld *self,
 			other->sb.linear_velocity[2] -= j * n[2] * other->sb.inv_mass;
 			wake_slot (self, ctx.target);
 		}
+		if (G_UNLIKELY (self->coming != NULL))
+			note_sweep (self, slot, ctx.target, &ctx.hit, -vn, j);
 	}
 }
 
@@ -3521,6 +3732,8 @@ substep (LrgDynamicsWorld *self,
 
 	/* 3. Narrowphase (+ warm-start matching, sensors, wake on contact). */
 	narrowphase (self);
+	if (G_UNLIKELY (self->coming != NULL))
+		watch_coming (self);
 	PHASE (2);
 
 	/* 4. Islands over awake dynamic bodies. */
@@ -3618,6 +3831,9 @@ substep (LrgDynamicsWorld *self,
 
 	if (self->pair_func != NULL || self->bearing > 0)
 		quiet_down (self);
+
+	if (G_UNLIKELY (self->coming != NULL))
+		note_pushes (self);
 
 	/* Whether a contact slides or holds decides on its friction next time. */
 	if (self->pair_func != NULL)
@@ -4131,6 +4347,8 @@ lrg_dynamics_world_finalize (GObject *object)
 	g_clear_object (&self->layers);
 	g_clear_object (&self->solver);
 	g_clear_object (&self->islands);
+	g_clear_pointer (&self->coming, g_array_unref);
+	g_clear_pointer (&self->watchers, g_array_unref);
 	G_OBJECT_CLASS (lrg_dynamics_world_parent_class)->finalize (object);
 }
 
@@ -6239,6 +6457,8 @@ lrg_dynamics_world_get_solver_body (LrgDynamicsWorld *self,
  * Stepping
  * ========================================================================== */
 
+static void emit_missed (LrgDynamicsWorld *self);
+
 gboolean
 lrg_dynamics_world_step (LrgDynamicsWorld *self,
                          gfloat            dt,
@@ -6276,6 +6496,8 @@ lrg_dynamics_world_step (LrgDynamicsWorld *self,
 	if (substeps != NULL)
 		*substeps = taken;
 	emit_events (self);
+	if (G_UNLIKELY (self->coming != NULL))
+		emit_missed (self);
 	return TRUE;
 }
 
@@ -8523,6 +8745,103 @@ lrg_dyn_world_view_body (LrgDynamicsWorld *self,
 		}
 	}
 	return TRUE;
+}
+
+void
+lrg_dyn_world_watch_coming (LrgDynamicsWorld  *self,
+                            LrgDynMissedFunc   func,
+                            gpointer           user_data)
+{
+	const ComingWatcher one = { func, user_data };
+
+	if (self->watchers == NULL)
+	{
+		self->watchers = g_array_new (FALSE, FALSE, sizeof (ComingWatcher));
+		self->coming = g_array_new (FALSE, FALSE, sizeof (Coming));
+	}
+	g_array_append_val (self->watchers, one);
+}
+
+void
+lrg_dyn_world_unwatch_coming (LrgDynamicsWorld  *self,
+                              LrgDynMissedFunc   func,
+                              gpointer           user_data)
+{
+	guint i;
+
+	for (i = 0; self->watchers != NULL && i < self->watchers->len; i++)
+	{
+		const ComingWatcher *it = &g_array_index (self->watchers, ComingWatcher, i);
+
+		if (it->func != func || it->user_data != user_data)
+			continue;
+		g_array_remove_index (self->watchers, i);
+		if (self->watchers->len == 0)
+		{
+			g_clear_pointer (&self->watchers, g_array_unref);
+			g_clear_pointer (&self->coming, g_array_unref);
+		}
+		return;
+	}
+}
+
+/* Tells of blows that no contact tells of: the solver sent the two back before they
+ * touched.  All hear of it before any of them does something. */
+static void
+emit_missed (LrgDynamicsWorld *self)
+{
+	guint i;
+	guint k;
+
+	for (i = 0; self->coming != NULL && i < self->coming->len; i++)
+	{
+		Coming             *it = &g_array_index (self->coming, Coming, i);
+		LrgDynamicsContact  contact;
+
+		if (!it->pushed || it->told)
+			continue;
+		it->told = TRUE;
+		contact = it->contact;
+		for (k = 0; self->watchers != NULL && k < self->watchers->len; k++)
+		{
+			const ComingWatcher watcher = g_array_index (self->watchers, ComingWatcher, k);
+
+			watcher.func (self, &contact, watcher.user_data);
+		}
+	}
+}
+
+void
+lrg_dyn_world_forget_coming (LrgDynamicsWorld *self,
+                             guint             body_a,
+                             guint             body_b)
+{
+	const guint a = slot_of (self, body_a);
+	const guint b = slot_of (self, body_b);
+	guint       i;
+
+	if (self->coming == NULL || a == DYN_NO_SLOT || b == DYN_NO_SLOT)
+		return;
+	for (i = self->coming->len; i > 0; i--)
+		if (g_array_index (self->coming, Coming, i - 1u).key == pair_key (MIN (a, b), MAX (a, b)))
+			g_array_remove_index (self->coming, i - 1u);
+}
+
+gfloat
+lrg_dyn_world_get_coming_speed (LrgDynamicsWorld *self,
+                                guint             body_a,
+                                guint             body_b)
+{
+	const guint a = slot_of (self, body_a);
+	const guint b = slot_of (self, body_b);
+	guint       i;
+
+	if (self->coming == NULL || a == DYN_NO_SLOT || b == DYN_NO_SLOT)
+		return 0.0f;
+	for (i = 0; i < self->coming->len; i++)
+		if (g_array_index (self->coming, Coming, i).key == pair_key (MIN (a, b), MAX (a, b)))
+			return g_array_index (self->coming, Coming, i).speed;
+	return 0.0f;
 }
 
 gboolean

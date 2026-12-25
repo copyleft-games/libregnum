@@ -42,6 +42,7 @@ typedef struct
 
 struct _FailurePieces
 {
+	gboolean       solid;       /* _lrg_failure_pieces_set_solid() */
 	GQueue         pieces;      /* Piece, the oldest first */
 	LrgSubstance  *made;        /* ref, or NULL */
 	LrgBallistics *rules;       /* as they were at @rules_of, or NULL */
@@ -248,6 +249,13 @@ put (const Piece *piece)
 }
 
 void
+_lrg_failure_pieces_set_solid (FailurePieces *self,
+                               gboolean       solid)
+{
+	self->solid = solid;
+}
+
+void
 _lrg_failure_pieces_add (FailurePieces     *self,
                          LrgWorld3D        *world,
                          const LrgMeshData *mesh,
@@ -285,7 +293,7 @@ _lrg_failure_pieces_add (FailurePieces     *self,
 	middle = MAX (MAX (MIN (size[0], size[1]), MIN (size[1], size[2])), MIN (size[0], size[2]));
 	/* a tumbling box shows half of its sides: 1.1 rho c A / 2 m */
 	piece->drag = (gfloat) (0.5 * AIR * 1.1 * 0.5 * (size[0] * size[1] + size[1] * size[2] + size[0] * size[2]) / mass);
-	piece->body = middle >= BODY_SIZE;
+	piece->body = self->solid || middle >= BODY_SIZE;
 
 	looks = lrg_mesh_renderer_component_new_mesh_data (mesh);
 	lrg_mesh_renderer_component_set_color (looks, color[0], color[1], color[2], color[3]);
@@ -302,6 +310,19 @@ _lrg_failure_pieces_add (FailurePieces     *self,
 		g_autoptr(LrgColliderComponent3D) collider = lrg_collider_component3d_new_box (piece->half[0], piece->half[1], MAX (piece->half[2], 0.004f));
 		g_autoptr(LrgRigidBodyComponent)  body = lrg_rigid_body_component_new (LRG_DYNAMICS_BODY_DYNAMIC);
 
+		if (self->solid)
+		{
+			gsize                n = 0;
+			const gfloat        *p = lrg_mesh_data_get_positions (mesh, &n);
+			g_autofree gfloat   *hull = g_new (gfloat, MAX (n, 1u));
+			gsize                i;
+
+			/* a hair smaller, so that they begin beside each other */
+			for (i = 0; i < n; i++)
+				hull[i] = 0.96f * p[i];
+			lrg_collider_component3d_set_kind (collider, LRG_COLLIDER3D_CONVEX);
+			lrg_collider_component3d_set_mesh_data (collider, hull, (guint) n, NULL, 0);
+		}
 		lrg_rigid_body_component_set_mass (body, (gfloat) mass);
 		lrg_rigid_body_component_set_friction (body, 0.5f);
 		lrg_rigid_body_component_set_restitution (body, 0.15f);

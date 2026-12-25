@@ -1150,7 +1150,7 @@ test_suggested_audio_radius (void)
 static void
 test_substance_labels (void)
 {
-	static const gchar *const  types[] = { "fastening3d", "strap3d", "change3d", "heap3d" };
+	static const gchar *const  types[] = { "fastening3d", "driven3d", "strap3d", "change3d", "heap3d" };
 	g_autoptr(LrgEditor)       editor = lrg_editor_new ();
 	g_autoptr(LrgLevel)        level = lrg_level_new ("labels");
 	LrgRegistry               *registry;
@@ -1168,7 +1168,7 @@ test_substance_labels (void)
 	lrg_editor_set_level (editor, level);
 	for (t = 0; t < G_N_ELEMENTS (types); t++)
 	{
-		LrgNode                        *node = lrg_node_new (types[t]);
+		g_autoptr(LrgNode)              node = lrg_node_new (types[t]);
 		g_autoptr(LrgComponentDesc)     desc = lrg_component_desc_new (types[t]);
 		g_autoptr(LrgEditorNodeSource)  source = NULL;
 		g_autoptr(GPtrArray)            props = NULL;
@@ -1195,7 +1195,7 @@ test_substance_labels (void)
 		g_type_class_unref (klass);
 	}
 	{
-		LrgNode                        *node = lrg_node_new ("joint");
+		g_autoptr(LrgNode)              node = lrg_node_new ("joint");
 		g_autoptr(LrgComponentDesc)     desc = lrg_component_desc_new ("fastening3d");
 		g_autoptr(LrgEditorNodeSource)  source = NULL;
 
