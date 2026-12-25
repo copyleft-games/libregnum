@@ -3199,6 +3199,27 @@ lrg_surface_drops_add_shot (LrgSurfaceDrops *self,
 	return TRUE;
 }
 
+void
+lrg_surface_drops_add_falling (LrgSurfaceDrops *self,
+                               const gfloat    *position,
+                               const gfloat    *velocity,
+                               gdouble          volume,
+                               gfloat           stain)
+{
+	const gfloat none[3] = { 0.0f, 0.0f, 0.0f };
+
+	g_return_if_fail (LRG_IS_SURFACE_DROPS (self));
+	g_return_if_fail (position != NULL);
+	volume = sane (volume, 0.0, 1e-6, 0.0);
+	stain = (gfloat) sane (stain, 0.0, 1e5, 0.0);
+	if (volume <= 0.0 || !is_sane (position, 3) || (velocity != NULL && !is_sane (velocity, 3)))
+		return;
+	self->added += volume;
+	self->stain_added += volume * stain;
+	fall_off (self, position, velocity != NULL ? velocity : none, volume, volume * stain);
+	self->serial++;
+}
+
 gdouble
 lrg_surface_drops_add_film (LrgSurfaceDrops *self,
                             const gfloat    *center,
@@ -3856,6 +3877,63 @@ lrg_surface_drops_add_rule (LrgSurfaceDrops         *self,
 	g_return_if_fail (LRG_IS_SURFACE_DROPS (self));
 	g_return_if_fail (name != NULL);
 	add_rule (self, name, func, user_data, destroy, FALSE);
+}
+
+typedef struct
+{
+	LrgSurfaceDropsPullFunc func;
+	gpointer                data;
+	GDestroyNotify          destroy;
+} Puller;
+
+static void
+puller_free (gpointer data)
+{
+	Puller *p = data;
+
+	if (p->destroy != NULL)
+		p->destroy (p->data);
+	g_free (p);
+}
+
+static gdouble
+rule_pull (LrgSurfaceDrops      *self,
+           const LrgSurfaceDrop *drop,
+           const gfloat         *rest,
+           gdouble               dt,
+           gfloat               *force,
+           gfloat               *grip,
+           gfloat               *drag,
+           gpointer              user_data)
+{
+	Puller             *p = user_data;
+	LrgSurfaceDropsPull pull = { force[0], force[1], force[2], *grip, *drag, 0.0 };
+
+	p->func (self, drop, rest[0], rest[1], rest[2], dt, &pull, p->data);
+	force[0] = pull.x;
+	force[1] = pull.y;
+	force[2] = pull.z;
+	*grip = pull.grip;
+	*drag = pull.drag;
+	return pull.drunk;
+}
+
+void
+lrg_surface_drops_add_pull (LrgSurfaceDrops         *self,
+                            const gchar             *name,
+                            LrgSurfaceDropsPullFunc  func,
+                            gpointer                 user_data,
+                            GDestroyNotify           destroy)
+{
+	Puller *p;
+
+	g_return_if_fail (LRG_IS_SURFACE_DROPS (self));
+	g_return_if_fail (name != NULL && func != NULL);
+	p = g_new0 (Puller, 1);
+	p->func = func;
+	p->data = user_data;
+	p->destroy = destroy;
+	add_rule (self, name, rule_pull, p, puller_free, FALSE);
 }
 
 void

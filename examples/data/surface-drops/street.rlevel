@@ -1,0 +1,31 @@
+# street.rlevel - examples/surface-drops.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A street in the rain.
+type: level
+name: drops-street
+default_view: 3d
+environment:
+  sky: {source: equirect, path: rain.backdrop.yaml}
+  ibl: {enabled: true, resolution: 512, diffuse_intensity: 1.0, specular_intensity: 0.9}
+  ambient: {color: [0.50, 0.52, 0.55], intensity: 0.25}
+  render_quality: {level: photoreal, exposure_compensation: 0.0, dynamic_resolution: false}
+nodes:
+  - name: Sun
+    guid: d5000000-0000-4000-8000-000000000501
+    transform: {rotation: [-0.60, 0.75, 0]}
+    visual: {kind: light, params: {light_type: directional, cast_shadows: true, intensity: 0.5}}
+  - name: Camera
+    guid: d5000000-0000-4000-8000-000000000502
+    transform: {location: [0.1, 0.8, 1.1], rotation: [-0.12, 0, 0]}
+    visual: {kind: camera, params: {fov: 36, near: 0.02}}
+  - name: Wall
+    guid: d5000000-0000-4000-8000-000000000503
+    transform: {location: [0, 1.5, -5.5]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.22, 0.20, 0.19, 1.0], roughness: 0.6}, params: {size_x: 14, size_y: 6, size_z: 0.1}}
+  - name: Floor
+    guid: d5000000-0000-4000-8000-000000000504
+    transform: {location: [0, -0.05, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.16, 0.16, 0.17, 1.0], roughness: 0.35}, params: {size_x: 20, size_y: 0.1, size_z: 20}}
