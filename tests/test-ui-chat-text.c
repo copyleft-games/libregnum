@@ -189,6 +189,29 @@ test_layout_long_words (void)
 	check_lines (l);
 }
 
+/* A tab is as many digits wide as it was told to be */
+static void
+test_layout_tabs (void)
+{
+	g_autoptr(LrgTextLayout) layout = lrg_text_layout_new ("\tx");
+	g_autoptr(LrgTextLayout) plain = lrg_text_layout_new ("x");
+	gfloat                   four;
+	gfloat                   eight;
+	gfloat                   none;
+
+	lrg_text_layout_get_size (plain, &none, NULL);
+	g_assert_cmpuint (lrg_text_layout_get_tab_width (layout), ==, 4);
+	lrg_text_layout_get_size (layout, &four, NULL);
+	lrg_text_layout_set_tab_width (layout, 8);
+	lrg_text_layout_get_size (layout, &eight, NULL);
+	g_assert_cmpfloat (four, >, none);
+	g_assert_cmpfloat_with_epsilon (eight - none, 2.0f * (four - none), 0.5f);
+	lrg_text_layout_set_tab_width (layout, 0);
+	g_assert_cmpuint (lrg_text_layout_get_tab_width (layout), ==, 1);
+	lrg_text_layout_set_tab_width (layout, 1000);
+	g_assert_cmpuint (lrg_text_layout_get_tab_width (layout), ==, 16);
+}
+
 static void
 test_layout_spans (void)
 {
@@ -1071,6 +1094,7 @@ main (int   argc,
 
 	g_test_add_func ("/ui/text-layout/wrap", test_layout_wrap);
 	g_test_add_func ("/ui/text-layout/long-words", test_layout_long_words);
+	g_test_add_func ("/ui/text-layout/tabs", test_layout_tabs);
 	g_test_add_func ("/ui/text-layout/spans", test_layout_spans);
 	g_test_add_func ("/ui/text-layout/chips", test_layout_chips);
 	g_test_add_func ("/ui/text-layout/covered-link", test_layout_covered_link);
