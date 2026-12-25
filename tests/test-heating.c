@@ -770,6 +770,8 @@ main (int   argc,
       char *argv[])
 {
 	g_test_init (&argc, &argv, NULL);
+	/* everything is off until somebody wants it (test-ageing-settings.c) */
+	lrg_ageing_settings_set_all (lrg_ageing_settings_get_default (), 1.0);
 	g_test_add_func ("/heating/cooling", test_cooling);
 	g_test_add_func ("/heating/exact", test_exact);
 	g_test_add_func ("/heating/glass", test_glass);

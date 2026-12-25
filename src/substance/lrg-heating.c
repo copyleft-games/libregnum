@@ -35,14 +35,7 @@
 #define GAS_WARMTH   (1100.0)         /* J/(kg K), of flames */
 #define COAL_HEAT    (32.8e6)         /* J/kg, of carbon */
 #define COAL_AIR     (2.667)          /* kg of oxygen for a kg of it */
-#define OXYGEN_HEAT  (13.1e6)         /* J for a kg of oxygen (Huggett 1980) */
 #define AIR_OXYGEN   (0.233)          /* kg/kg */
-#define FIRE_POINT   (2.5e-3)         /* kg/(m2 s) that a flame needs to begin (Rasbash; Drysdale) */
-#define FIRE_END     (1.5e-3)         /* and to stay */
-#define FLAME_AIR    (0.62)           /* share of fresh air's oxygen below which it goes out: 13 % */
-#define FLAME_SHINE  (0.30 * 0.15)    /* of the heat of flames is shone away, and that much of it at the face */
-#define FLAME_MOST   (30e3)           /* W/m2 a sooty flame shines at most at what feeds it */
-#define FILM         (4e-5)           /* m of melt that stays on a face */
 
 typedef struct
 {
@@ -61,6 +54,8 @@ struct _LrgHeating
 	LrgSubstanceAskFunc  ask;
 	gpointer             substance;
 	GDestroyNotify       destroy;
+	LrgAgeingSettings   *settings;
+	const gdouble       *set;             /* its numbers, by AgeingSetting */
 	LrgHeatShape         shape;
 	gdouble              thickness;       /* in the beginning */
 	guint                n_begun;
@@ -69,7 +64,9 @@ struct _LrgHeating
 
 	/* of the material */
 	gdouble              density;
-	gdouble              melts;           /* K; HUGE_VAL: never */
+	gdouble              melts;           /* K; HUGE_VAL: never, or it is switched off */
+	gdouble              melts_at;        /* as the material has it */
+	gdouble              lights_at;
 	gdouble              melting_heat;
 	gdouble              lights;          /* K; HUGE_VAL: does not burn */
 	gdouble              burning_heat;
@@ -171,6 +168,7 @@ lrg_heating_finalize (GObject *object)
 
 	if (self->destroy != NULL)
 		self->destroy (self->substance);
+	g_clear_object (&self->settings);
 	g_free (self->cells);
 	g_free (self->warmth);
 	g_free (self->conducts);
@@ -305,6 +303,8 @@ learn (LrgHeating *self)
 	self->burning_heat = ageing_within (ageing_or (ask_at (self, "burning-heat", ROOM), 0.0), 0.0, 1.5e8);
 	if (!isfinite (self->lights) || self->lights < 200.0 || self->burning_heat <= 0.0)
 		self->lights = HUGE_VAL;
+	self->melts_at = self->melts;
+	self->lights_at = self->lights;
 	self->ash_share = ageing_within (ageing_or (ask_at (self, "ash-share", ROOM), 0.0), 0.0, 1.0);
 	self->coal_share = MAX (ageing_within (ageing_or (ask_at (self, "char-share", ROOM), 0.0), 0.0, 1.0) - self->ash_share, 0.0);
 	self->slag_share = ageing_within (ageing_or (ask_at (self, "slag-share", ROOM), 0.0), 0.0, 1.0);
@@ -551,6 +551,33 @@ measure (const LrgHeating *self,
 	p->all = v;
 }
 
+/* what of it is switched on now */
+static void
+attend (LrgHeating *self)
+{
+	self->set = _lrg_ageing_settings_get_values (self->settings);
+	self->melts = self->set[SET_MELTING] > 0.0 ? self->melts_at : HUGE_VAL;
+	self->lights = self->set[SET_CHARRING] > 0.0 ? self->lights_at : HUGE_VAL;
+}
+
+void
+lrg_heating_set_settings (LrgHeating        *self,
+                          LrgAgeingSettings *settings)
+{
+	g_return_if_fail (LRG_IS_HEATING (self));
+	g_return_if_fail (settings == NULL || LRG_IS_AGEING_SETTINGS (settings));
+	if (settings == NULL)
+		settings = lrg_ageing_settings_get_default ();
+	g_set_object (&self->settings, settings);
+	attend (self);
+}
+
+LrgAgeingSettings *
+_lrg_heating_get_settings (LrgHeating *self)
+{
+	return self->settings;
+}
+
 LrgHeating *
 lrg_heating_new (LrgSubstanceAskFunc ask,
                  gpointer            substance,
@@ -574,7 +601,9 @@ lrg_heating_new (LrgSubstanceAskFunc ask,
 	self->thickness = ageing_within (thickness, 1e-7, 1e3);
 	temperature = ageing_within (ageing_or (temperature, ROOM), 1.0, 5000.0);
 	wetness = ageing_within (wetness, 0.0, 100.0);
+	self->settings = g_object_ref (lrg_ageing_settings_get_default ());
 	learn (self);
+	attend (self);
 	across = self->shape == LRG_HEAT_PLATE ? self->thickness : 0.5 * self->thickness;
 	/* what conducts badly is hot outside and cold inside: layers of 1.5 mm, and of 0.8
 	 * for what burns, or its flames would pulse as layer after layer goes */
@@ -710,8 +739,8 @@ into_face (const LrgHeating *self,
 	 * it, three tenths being shone away, some of that at the face */
 	if (self->flaming[face])
 	{
-		shine = e * MIN (FLAME_SHINE * self->watts[face], FLAME_MOST);
-		hot_by = AIR_OXYGEN * MIN (f->oxygen, 1.0) * OXYGEN_HEAT * 0.7 / GAS_WARMTH;
+		shine = e * MIN (self->set[SET_FLAME_SHINE] * self->watts[face], self->set[SET_FLAME_MOST]);
+		hot_by = AIR_OXYGEN * MIN (f->oxygen, 1.0) * self->set[SET_OXYGEN_HEAT] * 0.7 / GAS_WARMTH;
 	}
 	if (out_air != NULL)
 		*out_air = h * (f->temperature + hot_by - skin) + shine;
@@ -787,11 +816,11 @@ glow (LrgHeating   *self,
 	gdouble            takes, left, burnt = 0.0;
 	guint              i;
 
-	if (self->flaming[face] || self->coal_share <= 0.0 || self->skin[face] < 550.0 || f->oxygen <= 0.0 || reach <= 0.0)
+	if (!(self->set[SET_GLOWING] > 0.0) || self->flaming[face] || self->coal_share <= 0.0 || self->skin[face] < 550.0 || f->oxygen <= 0.0 || reach <= 0.0)
 		return 0.0;
 	/* how fast it comes, and how fast it is taken: as fast at 800 K */
-	takes = 1.39e6 * exp (-15000.0 / self->skin[face]);
-	takes = AIR_OXYGEN * MIN (f->oxygen, 4.0) * blown (self->gas[face], f->transfer) / (1.0 / takes + 1.0 / reach);
+	takes = self->set[SET_GLOW_RATE] * exp (-self->set[SET_GLOW_ENERGY] / self->skin[face]);
+	takes = AIR_OXYGEN * MIN (f->oxygen, 4.0) * blown (self->gas[face], f->transfer) / (1.0 / takes + 1.0 / reach) * self->set[SET_GLOWING];
 	left = takes / COAL_AIR * area * dt;
 	for (i = 0; i < self->n && left > 0.0; i++)
 	{
@@ -941,7 +970,7 @@ _lrg_heating_get_gas (const LrgHeating *self,
 	const gdouble rest = MAX (1.0 - self->coal_share - self->ash_share, 1e-3);
 	/* what the char keeps of the heat is not in the gas */
 	const gdouble heat = MAX (self->burning_heat - self->coal_share * COAL_HEAT, 0.0) / rest;
-	const gdouble wants = heat / OXYGEN_HEAT;
+	const gdouble wants = heat / self->set[SET_OXYGEN_HEAT];
 
 	*out_hydrogen = 0.0035 + 0.0421 * MIN (wants, 3.6);
 	*out_carbon = ageing_within ((wants + 1.0 - 9.0 * *out_hydrogen) / (1.0 + COAL_AIR), 0.0, 1.0 - *out_hydrogen);
@@ -967,9 +996,9 @@ burn (LrgHeating   *self,
 		self->gas[k] = area > 0.0 ? gas[k] / (area * dt) : 0.0;
 		self->watts[k] = 0.0;
 		if (self->flaming[k])
-			self->flaming[k] = self->gas[k] >= FIRE_END && f->oxygen >= FLAME_AIR;
+			self->flaming[k] = self->set[SET_BURNING] > 0.0 && self->gas[k] >= self->set[SET_FIRE_END] && f->oxygen >= self->set[SET_FLAME_AIR];
 		else
-			self->flaming[k] = self->gas[k] >= FIRE_POINT && f->oxygen >= FLAME_AIR && (f->flame || self->skin[k] >= self->lights + 150.0 || f->temperature >= 800.0);
+			self->flaming[k] = self->set[SET_BURNING] > 0.0 && self->gas[k] >= self->set[SET_FIRE_POINT] && f->oxygen >= self->set[SET_FLAME_AIR] && (f->flame || self->skin[k] >= self->lights + 150.0 || f->temperature >= 800.0);
 		if (self->flaming[k])
 		{
 			/* with little air more of it stays half burnt */
@@ -987,8 +1016,8 @@ burn (LrgHeating   *self,
 			self->books.vapour += vapour;
 			self->books.oxygen += oxygen;
 			/* what stays soot and monoxide has not given its heat */
-			self->books.heat_flame += oxygen * OXYGEN_HEAT;
-			self->watts[k] = area > 0.0 ? oxygen * OXYGEN_HEAT / (area * dt) : 0.0;
+			self->books.heat_flame += oxygen * self->set[SET_OXYGEN_HEAT];
+			self->watts[k] = area > 0.0 ? oxygen * self->set[SET_OXYGEN_HEAT] / (area * dt) : 0.0;
 		}
 		else
 			self->books.smoke += gas[k];
@@ -1019,7 +1048,7 @@ split (LrgHeating *self,
 	 * of plastic would else be gone at once */
 	for (i = 0; i < 48; i++)
 	{
-		const gdouble speed = exp (MIN (-self->split_energy * (1.0 / t - 1.0 / self->lights), 40.0)) / 60.0;
+		const gdouble speed = exp (MIN (-self->split_energy * (1.0 / t - 1.0 / self->lights), 40.0)) / 60.0 * self->set[SET_CHARRING];
 		gdouble       off;
 
 		mass = c->dry * -expm1 (-MIN (speed * dt, 700.0));
@@ -1083,14 +1112,14 @@ run_off (LrgHeating   *self,
 		if (molten < 1.0)
 			break;
 	}
-	if (film <= FILM)
+	if (film <= self->set[SET_MELT_FILM])
 		return;
 	thick = ask_at (self, "melt-viscosity", hottest);
 	/* metals and glass that nobody told of run like water and honey; what burns is of
 	 * long molecules */
 	thick = ageing_within (ageing_or (thick, isfinite (self->lights) ? 200.0 : 5e-3), 1e-5, 1e15);
 	film_after = film / sqrt (1.0 + 2.0 * self->density * GRAVITY / (3.0 * thick * f->fall) * film * film * dt);
-	left = (film - MAX (film_after, FILM)) * self->density * area;
+	left = (film - MAX (film_after, self->set[SET_MELT_FILM])) * self->density * area;
 	for (i = 0; i < self->n && left > 0.0; i++)
 	{
 		const guint j = face == 0 ? i : self->n - 1 - i;
@@ -1254,7 +1283,7 @@ step (LrgHeating *self,
 			gas[both ? (j < self->n / 2 ? 0 : 1) : hotter] += split (self, j, dt);
 		burn (self, &p, gas, dt);
 	}
-	if (self->brittle < HUGE_VAL && !self->cracked)
+	if (self->brittle < HUGE_VAL && !self->cracked && self->set[SET_HEAT_CRACKS] > 0.0)
 	{
 		const gdouble most = pull_of (self, &p, NULL);
 
@@ -1262,10 +1291,10 @@ step (LrgHeating *self,
 	}
 	for (k = 0; k < n_faces (self); k++)
 		run_off (self, &p, k, dt);
-	if (self->growth != NULL)
+	if (self->growth != NULL && self->set[SET_SCALE] > 0.0)
 		for (k = 0; k < n_faces (self); k++)
 			if (self->faces[k].oxygen > 0.0)
-				self->oxide[k] = sqrt (self->oxide[k] * self->oxide[k] + 2.0 * look_up (self->growth, self->skin[k], NULL) * dt);
+				self->oxide[k] = sqrt (self->oxide[k] * self->oxide[k] + 2.0 * look_up (self->growth, self->skin[k], NULL) * dt * self->set[SET_SCALE]);
 	join (self);
 }
 
@@ -1324,7 +1353,11 @@ lrg_heating_advance (LrgHeating *self,
 	guint    i;
 
 	g_return_if_fail (LRG_IS_HEATING (self));
-	if (!(dt > 0.0) || !isfinite (dt) || rests (self))
+	if (!(dt > 0.0) || !isfinite (dt))
+		return;
+	attend (self);
+	dt *= self->set[SET_HEAT];
+	if (!(dt > 0.0) || rests (self))
 		return;
 	was_cracked = self->cracked;
 	was[0] = self->flaming[0];
@@ -1387,6 +1420,10 @@ lrg_heating_touch (LrgHeating *self,
 
 	g_return_val_if_fail (LRG_IS_HEATING (self) && LRG_IS_HEATING (other), 0.0);
 	touch = ageing_within (touch, 0.0, 1e12);
+	attend (self);
+	attend (other);
+	if (!(self->set[SET_HEAT] > 0.0) || !(other->set[SET_HEAT] > 0.0))
+		return 0.0;
 	if (!(dt > 0.0) || !isfinite (dt) || touch <= 0.0 || self == other || self->n == 0 || other->n == 0 || face >= n_faces (self) ||
 	    other_face >= n_faces (other))
 		return 0.0;

@@ -18,9 +18,7 @@
 #include "lrg-heating-join.h"
 #include "../air/lrg-air-gas-private.h"
 
-#define FIRE_TRANSFER (25.0)      /* W/(m2 K) in a fire, EN 1991-1-2 */
 #define WATER_HEAT    (2.257e6)   /* J/kg, to boil it, as in lrg-heating.c */
-#define FLAME         (1100.0)    /* K, of flames that light others */
 
 gdouble
 lrg_heating_join_fire (LrgHeating    *self,
@@ -29,23 +27,27 @@ lrg_heating_join_fire (LrgHeating    *self,
                        const gdouble *position,
                        gdouble        radius)
 {
-	LrgHeatFace f;
-	gdouble     there, share;
+	const gdouble *set;
+	LrgHeatFace    f;
+	gdouble        there, share;
 
 	g_return_val_if_fail (LRG_IS_HEATING (self), 0.0);
 	g_return_val_if_fail (LRG_IS_FIRE_SYSTEM (fire), 0.0);
 	g_return_val_if_fail (position != NULL, 0.0);
+	set = _lrg_ageing_settings_get_values (_lrg_heating_get_settings (self));
+	if (!(set[SET_TO_FIRE] > 0.0))
+		return lrg_fire_system_sample_temperature (fire, position);
 	there = lrg_fire_system_sample_temperature (fire, position);
 	lrg_heating_get_face (self, face, &f);
 	/* a fire is hot gas and light; a room is what it was */
 	share = ageing_ramp (there, 350.0, 700.0);
 	f.temperature = there;
 	f.radiant = MAX (there, lrg_fire_system_get_ambient_temperature (fire));
-	f.transfer = MAX (f.transfer, FIRE_TRANSFER * share);
+	f.transfer = MAX (f.transfer, set[SET_FIRE_TRANSFER] * share);
 	f.flame = there > 700.0;
 	lrg_heating_set_face (self, face, &f);
-	if (lrg_heating_is_burning (self, face, NULL) && there < FLAME)
-		lrg_fire_system_ignite (fire, position, ageing_within (radius, 0.0, 1e3), FLAME);
+	if (lrg_heating_is_burning (self, face, NULL) && there < set[SET_FLAME_HOT])
+		lrg_fire_system_ignite (fire, position, ageing_within (radius, 0.0, 1e3), set[SET_FLAME_HOT]);
 	return there;
 }
 
@@ -93,6 +95,8 @@ lrg_heating_join_air (LrgHeating *self,
 
 	g_return_val_if_fail (LRG_IS_HEATING (self), 0.0);
 	g_return_val_if_fail (LRG_IS_AIR_GAS (gas), 0.0);
+	if (!(_lrg_ageing_settings_get_values (_lrg_heating_get_settings (self))[SET_TO_AIR] > 0.0))
+		return 1.0;
 	area = ageing_within (area, 0.0, 1e6);
 	was = _lrg_heating_get_given (self);
 	lrg_heating_get_books (self, &now);
@@ -200,7 +204,7 @@ lrg_heating_pour (LrgHeating         *self,
 	g_return_val_if_fail (LRG_IS_HEATING (self), 0.0);
 	g_return_val_if_fail (LRG_IS_LIQUID_PARTICLES (particles), 0.0);
 	g_return_val_if_fail (point != NULL, 0.0);
-	if (!(area > 0.0) || !isfinite (area))
+	if (!(area > 0.0) || !isfinite (area) || !(_lrg_ageing_settings_get_values (_lrg_heating_get_settings (self))[SET_TO_LIQUID] > 0.0))
 		return 0.0;
 	ready = _lrg_heating_get_ready (self, &temperature);
 	for (k = 0; k < 2; k++)

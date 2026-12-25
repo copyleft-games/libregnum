@@ -20,6 +20,7 @@
 #include "lrg-substance-ask.h"
 #include "lrg-climate.h"
 #include "lrg-ageing-law.h"
+#include "lrg-ageing-settings.h"
 
 G_BEGIN_DECLS
 
@@ -46,7 +47,8 @@ G_DECLARE_FINAL_TYPE (LrgAgeing, lrg_ageing, LRG, AGEING, GObject)
  * @thickness: of the thing in metres
  * @faces: from how many sides it is attacked, 1 or 2
  *
- * A thing that is new, at the time 0, in the climate "country".
+ * A thing that is new, at the time 0, in the climate "country".  It has the default
+ * settings, in which every law is off: see lrg_ageing_set_settings().
  *
  * Returns: (transfer full): a new #LrgAgeing
  *
@@ -58,6 +60,20 @@ LrgAgeing * lrg_ageing_new (LrgSubstanceAskFunc ask,
                             GDestroyNotify      destroy,
                             gdouble             thickness,
                             guint               faces);
+
+/**
+ * lrg_ageing_set_settings:
+ * @self: an #LrgAgeing
+ * @settings: (nullable): which laws count for it, and how fast; %NULL for the default
+ *   ones (lrg_ageing_settings_get_default()), which is what a new thing has
+ *
+ * Coats and what is inside have settings of their own.
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_ageing_set_settings (LrgAgeing         *self,
+                              LrgAgeingSettings *settings);
 
 /**
  * lrg_ageing_set_climate:

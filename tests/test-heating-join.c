@@ -387,6 +387,8 @@ main (int   argc,
       char *argv[])
 {
 	g_test_init (&argc, &argv, NULL);
+	/* everything is off until somebody wants it (test-ageing-settings.c) */
+	lrg_ageing_settings_set_all (lrg_ageing_settings_get_default (), 1.0);
 	g_test_add_func ("/heating-join/air", test_air);
 	g_test_add_func ("/heating-join/unburnt", test_unburnt);
 	g_test_add_func ("/heating-join/fire", test_fire);

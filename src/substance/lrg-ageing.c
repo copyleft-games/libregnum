@@ -18,8 +18,6 @@
 #include "lrg-ageing-private.h"
 #include "lrg-ageing.h"
 
-#define SPREAD   (0.22)         /* how evenly a coat was put on: deviation by its thickness */
-#define PINHOLES (1e-4)
 #define DEEPEST  (8u)           /* things within things */
 
 typedef struct
@@ -33,6 +31,7 @@ typedef struct
 	guint8         slot;
 	gboolean       concerned;
 	gdouble        speed;
+	gdouble        allowed;         /* by the settings */
 	Amount         amount;
 	guint          n_numbers;
 	gdouble       *numbers;
@@ -59,6 +58,8 @@ struct _LrgAgeing
 	guint                faces;
 
 	LrgClimate          *climate;
+	LrgAgeingSettings   *settings;
+	guint                settings_stamp;
 	gdouble              time;
 	gdouble              speed;
 	gdouble              wetness;       /* of its own condition; NaN: as the climate makes it */
@@ -113,6 +114,7 @@ lrg_ageing_dispose (GObject *object)
 	g_clear_object (&self->inside);
 	g_clear_weak_pointer (&self->partner);
 	g_clear_object (&self->climate);
+	g_clear_object (&self->settings);
 	G_OBJECT_CLASS (lrg_ageing_parent_class)->dispose (object);
 }
 
@@ -177,6 +179,22 @@ find_entry (LrgAgeing *self,
 	return &g_array_index (self->entries, Entry, self->entries->len - 1);
 }
 
+/* how fast each law may be here */
+static void
+allow (LrgAgeing *self,
+       guint      stamp)
+{
+	guint i;
+
+	for (i = 0; i < self->entries->len; i++)
+	{
+		Entry *entry = &g_array_index (self->entries, Entry, i);
+
+		entry->allowed = lrg_ageing_settings_get (self->settings, _lrg_ageing_law_get_slot_name (entry->slot));
+	}
+	self->settings_stamp = stamp;
+}
+
 /* Asks the material for all that the laws want of it, when there are other laws than
  * last time or another month. */
 static void
@@ -184,10 +202,15 @@ prepare (LrgAgeing *self,
          gboolean   again)
 {
 	const guint generation = _lrg_ageing_law_get_generation ();
+	const guint stamp = _lrg_ageing_settings_get_stamp ();
 	guint       slot;
 
 	if (self->generation == generation && !again)
+	{
+		if (self->settings_stamp != stamp)
+			allow (self, stamp);
 		return;
+	}
 	self->generation = generation;
 	/* laws that have come since something of them was loaded */
 	for (slot = self->strangers != NULL ? self->strangers->len : 0; slot-- > 0;)
@@ -229,6 +252,7 @@ prepare (LrgAgeing *self,
 		for (i = 1; i < entry->n_numbers; i++)
 			entry->numbers[i] = ask_new (self, names[i]);
 	}
+	allow (self, stamp);
 }
 
 LrgAgeing *
@@ -248,7 +272,39 @@ lrg_ageing_new (LrgSubstanceAskFunc ask,
 	self->thickness = ageing_within (thickness, 0.0, 1e6);
 	self->faces = CLAMP (faces, 1u, 2u);
 	self->climate = lrg_climate_new (NULL);
+	self->settings = g_object_ref (lrg_ageing_settings_get_default ());
 	return self;
+}
+
+void
+lrg_ageing_set_settings (LrgAgeing         *self,
+                         LrgAgeingSettings *settings)
+{
+	g_return_if_fail (LRG_IS_AGEING (self));
+	g_return_if_fail (settings == NULL || LRG_IS_AGEING_SETTINGS (settings));
+	if (settings == NULL)
+		settings = lrg_ageing_settings_get_default ();
+	g_set_object (&self->settings, settings);
+	self->settings_stamp = 0;
+}
+
+LrgAgeingSettings *
+_lrg_ageing_get_settings (LrgAgeing *self)
+{
+	return self->settings;
+}
+
+const gdouble *
+_lrg_ageing_get_values (LrgAgeing *self)
+{
+	return _lrg_ageing_settings_get_values (self->settings);
+}
+
+/* the coats that count */
+static guint
+n_coats (LrgAgeing *self)
+{
+	return self->n_coats > 0 && _lrg_ageing_get_values (self)[SET_COATS] > 0.0 ? self->n_coats : 0;
 }
 
 void
@@ -385,7 +441,7 @@ grow (LrgAgeing             *self,
 		guint         pieces = 1;
 		guint         p;
 
-		if (!entry->concerned || law == NULL || entry->speed <= 0.0 || bare <= 0.0)
+		if (!entry->concerned || law == NULL || entry->speed * entry->allowed <= 0.0 || bare <= 0.0)
 			continue;
 		/* one that goes by what there is needs a closer look */
 		if (_lrg_ageing_law_follows_amount (law))
@@ -398,7 +454,7 @@ grow (LrgAgeing             *self,
 				rate.first *= corroded;
 				rate.least *= corroded;
 			}
-			after = lrg_ageing_rate_after (&rate, entry->amount.deepest, years / pieces * entry->speed);
+			after = lrg_ageing_rate_after (&rate, entry->amount.deepest, years / pieces * entry->speed * entry->allowed);
 			after = MIN (after, 1e30);
 			entry->amount.mean += bare * (after - entry->amount.deepest);
 			entry->amount.deepest = after;
@@ -453,9 +509,12 @@ worn_share (LrgAgeing *coat)
 {
 	const gdouble gone = face_loss (coat, TRUE) + coat->taken;
 
+	const gdouble *set = _lrg_ageing_get_values (coat);
+	const gdouble  holes = MIN (set[SET_COAT_PINHOLES], 0.99);
+
 	if (coat->thickness <= 0.0)
 		return 1.0;
-	return MAX (0.5 * erfc ((coat->thickness - gone) / (coat->thickness * SPREAD * G_SQRT2)) - PINHOLES, 0.0) / (1.0 - PINHOLES);
+	return MAX (0.5 * erfc ((coat->thickness - gone) / (coat->thickness * MAX (set[SET_COAT_SPREAD], 1e-6) * G_SQRT2)) - holes, 0.0) / (1.0 - holes);
 }
 
 static gdouble
@@ -473,10 +532,11 @@ pull (LrgAgeing *self,
 	const gdouble own = ask_new (self, "electrode-potential");
 	const gdouble its = ask_new (other, "electrode-potential");
 	const gdouble volts = own - its;
+	const gdouble *set = _lrg_ageing_get_values (self);
 
 	if (!isfinite (volts))
 		return 0.0;
-	return volts >= 0.0 ? ageing_ramp (volts, 0.03, 0.20) : -ageing_ramp (-volts, 0.03, 0.20);
+	return volts >= 0.0 ? ageing_ramp (volts, set[SET_GALVANIC_LOW], set[SET_GALVANIC_FULL]) : -ageing_ramp (-volts, set[SET_GALVANIC_LOW], set[SET_GALVANIC_FULL]);
 }
 
 static void advance_piece (LrgAgeing             *self,
@@ -533,7 +593,7 @@ mark (LrgAgeing *self,
 	m.time = time;
 	m.dose = self->dose;
 	m.loss = self->loss;
-	m.coat = self->n_coats > 0 ? face_loss (self->coats[self->n_coats - 1], TRUE) + self->coats[self->n_coats - 1]->taken : 0.0;
+	m.coat = n_coats (self) > 0 ? face_loss (self->coats[self->n_coats - 1], TRUE) + self->coats[self->n_coats - 1]->taken : 0.0;
 	m.creep = self->creep;
 	/* the last one goes on until its month is over */
 	if (self->marks->len > 1)
@@ -564,15 +624,16 @@ advance_piece (LrgAgeing             *self,
 	LrgAgeingLaw *corrosion = _lrg_ageing_law_at ((guint) slot);
 	LrgAgeingRate rate = { 0.0, 1.0, 0.0 };
 	const gdouble scratched = scratched_share (self);
+	const gdouble *set = _lrg_ageing_get_values (self);
 	gdouble       bare = 1.0;
 	gdouble       corroded = 1.0;
 	guint         k;
 
-	if (entry != NULL && entry->concerned && corrosion != NULL)
+	if (entry != NULL && entry->concerned && corrosion != NULL && entry->allowed > 0.0)
 		rate = rate_of (self, entry, corrosion, at, n, month);
 
 	/* the coats, from the outermost in */
-	for (k = self->n_coats; k-- > 0;)
+	for (k = n_coats (self); k-- > 0;)
 	{
 		LrgAgeing    *coat = self->coats[k];
 		const gdouble was = worn_share (coat);
@@ -583,36 +644,36 @@ advance_piece (LrgAgeing             *self,
 		open = 0.5 * (was + worn_share (coat));
 		open = 1.0 - (1.0 - open) * (1.0 - scratched);
 		/* a baser metal goes on in its stead for as long as there is some near */
-		if (pull (self, coat) > 0.0)
+		if (set[SET_GALVANIC] > 0.0 && pull (self, coat) > 0.0)
 			corroded *= 1.0 - pull (self, coat) * ageing_ramp (1.0 - worn_share (coat), 0.02, 0.15);
 		bare *= open;
 	}
 
 	/* a neighbour of another metal, where one water wets both */
-	if (self->partner != NULL && self->partner->thickness > 0.0)
+	if (self->partner != NULL && self->partner->thickness > 0.0 && set[SET_GALVANIC] > 0.0)
 	{
 		const gdouble p = pull (self, self->partner);
 
 		if (p < 0.0)
-			corroded *= 1.0 - p * self->ratio;
+			corroded *= 1.0 - p * self->ratio * set[SET_GALVANIC];
 		else if (lrg_ageing_get_thickness (self->partner) > 0.0)
 			/* spared as far as the other is large enough */
-			corroded *= 1.0 - 0.95 * p * ageing_within (self->ratio * 20.0, 0.0, 1.0);
+			corroded *= 1.0 - set[SET_CATHODE] * p * ageing_within (self->ratio * 20.0, 0.0, 1.0);
 	}
 
 	/* what an open spot goes through, for maps; and the rust that creeps under what
 	 * is around it, as fast as there is any */
 	if (rate.first > 0.0)
 	{
-		const gdouble y = years * self->speed * entry->speed;
+		const gdouble y = years * self->speed * entry->speed * entry->allowed;
 		const gdouble usual = entry->numbers[0] * LRG_YEAR;
 
 		rate.first *= corroded;
 		rate.least *= corroded;
 		self->dose += pow (rate.first, 1.0 / rate.slowing) * y;
 		self->loss = lrg_ageing_rate_after (&rate, self->loss, y);
-		if (self->n_coats > 0)
-			self->creep += ageing_or (ask_new (self->coats[0], "creep-rate"), 0.0) * LRG_YEAR * MIN (rate.first / usual, 100.0) * y;
+		if (n_coats (self) > 0)
+			self->creep += ageing_or (ask_new (self->coats[0], "creep-rate"), 0.0) * LRG_YEAR * MIN (rate.first / usual, 100.0) * y * set[SET_CREEP];
 		self->creep = MIN (self->creep, 1e3);
 	}
 
@@ -879,7 +940,7 @@ lrg_ageing_rub (LrgAgeing *self,
 
 	g_return_val_if_fail (LRG_IS_AGEING (self), 0.0);
 	pressure = ageing_within (pressure, 0.0, 1e12);
-	way = ageing_within (way, 0.0, 1e15);
+	way = ageing_within (way, 0.0, 1e15) * MIN (_lrg_ageing_get_values (self)[SET_RUBBING], 1e6);
 	/* from the outermost in, each by its own hardness, until the way is used up */
 	for (k = self->n_coats + 1; k-- > 0 && way > 0.0;)
 	{
@@ -913,9 +974,9 @@ lrg_ageing_get_bare_share (LrgAgeing *self)
 	guint   k;
 
 	g_return_val_if_fail (LRG_IS_AGEING (self), 1.0);
-	for (k = 0; k < self->n_coats; k++)
+	for (k = 0; k < n_coats (self); k++)
 		bare *= worn_share (self->coats[k]);
-	return self->n_coats == 0 ? 1.0 : 1.0 - (1.0 - bare) * (1.0 - scratched_share (self));
+	return n_coats (self) == 0 ? 1.0 : 1.0 - (1.0 - bare) * (1.0 - scratched_share (self));
 }
 
 gdouble
@@ -928,14 +989,16 @@ lrg_ageing_get_creep (LrgAgeing *self)
 gdouble
 lrg_ageing_get_crack_width (LrgAgeing *self)
 {
-	gdouble lost, first;
+	const gdouble *set;
+	gdouble        lost, first;
 
 	g_return_val_if_fail (LRG_IS_AGEING (self), 0.0);
+	set = _lrg_ageing_get_values (self);
 	if (self->inside == NULL || self->inside->thickness <= 0.0)
 		return 0.0;
 	lost = 1e6 * face_loss (self->inside, FALSE);
-	first = 7.53 + 9.32 * self->cover / self->inside->thickness;
-	return lost > first ? 1e-3 * (0.05 + 0.01 * (lost - first)) : 0.0;
+	first = set[SET_CRACK_FIRST] + set[SET_CRACK_COVER] * self->cover / self->inside->thickness;
+	return lost > first ? 1e-6 * (50.0 + set[SET_CRACK_OPENS] * (lost - first)) : 0.0;
 }
 
 static gdouble
@@ -978,7 +1041,7 @@ lrg_ageing_ask (gpointer     ageing,
 			guint         k;
 
 			value = ageing_within (changed_by_laws (self, property, own_color (self, c), TRUE), 0.0, 1.0);
-			for (k = 0; k < self->n_coats; k++)
+			for (k = 0; k < n_coats (self); k++)
 			{
 				const gdouble open = 1.0 - (1.0 - worn_share (self->coats[k])) * (1.0 - scratched);
 
@@ -1054,7 +1117,7 @@ _lrg_ageing_get_look (LrgAgeing  *self,
                       AgeingLook *out)
 {
 	static const gchar * const young[] = { "rust-red", "rust-green", "rust-blue" };
-	const LrgAgeing *top = self->n_coats > 0 ? self->coats[self->n_coats - 1] : NULL;
+	const LrgAgeing *top = n_coats (self) > 0 ? self->coats[n_coats (self) - 1] : NULL;
 	LrgSurroundings  mean;
 	guint            c;
 	guint            k;
@@ -1068,10 +1131,10 @@ _lrg_ageing_get_look (LrgAgeing  *self,
 	out->washes = ageing_within (ageing_or (ask_new (self, "rust-washes"), 0.3), 0.0, 1.0) * ageing_ramp (mean.rain * LRG_YEAR, 0.0, 0.3);
 	/* crust is loose: some 2500 kg/m3 with its pores */
 	out->swells = (1.0 - out->washes) * MAX (ageing_or (ask_new (self, "rust-gain"), 1.0), 1.0) * ageing_or (ask_new (self, "density"), 1000.0) / 2500.0;
-	out->n_coats = self->n_coats;
-	out->spread = SPREAD;
+	out->n_coats = n_coats (self);
+	out->spread = _lrg_ageing_get_values (self)[SET_COAT_SPREAD];
 	out->worn = 1.0;
-	for (k = 0; k < self->n_coats; k++)
+	for (k = 0; k < n_coats (self); k++)
 	{
 		out->worn *= worn_share (self->coats[k]);
 		out->coat_left += lrg_ageing_get_thickness (self->coats[k]);
@@ -1083,7 +1146,7 @@ _lrg_ageing_get_look (LrgAgeing  *self,
 	for (c = 0; c < 3; c++)
 		out->stain[c] = ageing_within (ageing_or (ask_new (self, young[c]), 0.55), 0.0, 1.0);
 	if (top != NULL)
-		_lrg_ageing_get_shade (self->coats[self->n_coats - 1], 0.0, out->color);
+		_lrg_ageing_get_shade (self->coats[n_coats (self) - 1], 0.0, out->color);
 }
 
 /* ==========================================================================

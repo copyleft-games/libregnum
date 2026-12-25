@@ -48,6 +48,7 @@
 #include "../postprocess/lrg-post-stack.h"
 #include "../air/lrg-air-sound-component.h"
 #include "../air/lrg-air-component.h"
+#include "../substance/lrg-ageing-settings-private.h"
 #include "../pathfinding/lrg-nav-bake.h"
 #include "../pathfinding/lrg-nav-poly-mesh.h"
 #include "../audio/lrg-audio-manager.h"
@@ -2065,6 +2066,19 @@ apply_project_physics (Instantiate3D *ctx)
 		g_warning ("lrg_level_instantiate_3d: %s: physics block ignored: %s", path, error->message);
 }
 
+/* The `ageing:` block of the project, when it has one: what of rust, rot and heat is
+ * switched on (lrg_ageing_settings_load_data()). */
+static void
+apply_project_ageing (Instantiate3D *ctx)
+{
+	g_autofree gchar *path = ctx->base_dir != NULL ? lrg_physics_settings_find_project (ctx->base_dir) : NULL;
+
+	if (path == NULL && ctx->assets != NULL && lrg_asset_manager_get_project_root (ctx->assets) != NULL)
+		path = g_build_filename (lrg_asset_manager_get_project_root (ctx->assets), "project.ryaml", NULL);
+	if (path != NULL)
+		_lrg_ageing_settings_load_project (ctx->world, path);
+}
+
 /*
  * apply_level_navigation:
  *
@@ -2248,6 +2262,7 @@ instantiate_level (LrgLevel              *level,
 
 	/* the project's physics settings before any body is made */
 	apply_project_physics (&ctx);
+	apply_project_ageing (&ctx);
 
 	/* The level's implicit root is not an entity: its children are the
 	 * world's top-level entities. */

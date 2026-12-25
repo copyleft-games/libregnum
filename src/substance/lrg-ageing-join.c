@@ -161,6 +161,8 @@ lrg_ageing_tell_condition (LrgAgeing         *self,
 	g_return_if_fail (LRG_IS_AGEING (self));
 	g_return_if_fail (condition != NULL);
 	g_return_if_fail (LRG_IS_CONDITION_KINDS (kinds));
+	if (!(_lrg_ageing_get_values (self)[SET_TO_CONDITION] > 0.0))
+		return;
 	talk.condition = condition;
 	talk.kinds = kinds;
 	talk.mass = lrg_ageing_get_mass (self, NULL, NULL);
@@ -184,6 +186,8 @@ lrg_heating_tell_condition (LrgHeating        *self,
 	g_return_if_fail (LRG_IS_HEATING (self));
 	g_return_if_fail (condition != NULL);
 	g_return_if_fail (LRG_IS_CONDITION_KINDS (kinds));
+	if (!(_lrg_ageing_settings_get_values (_lrg_heating_get_settings (self))[SET_TO_CONDITION] > 0.0))
+		return;
 	lrg_heating_get_books (self, &books);
 	tell (condition, kinds, LRG_CONDITION_TEMPERATURE, lrg_heating_get_temperature (self, NAN), TRUE);
 	tell (condition, kinds, LRG_CONDITION_WATER, books.water, FALSE);

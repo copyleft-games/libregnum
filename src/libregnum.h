@@ -708,12 +708,15 @@
 
 /* Substance: what things are made of, and what time and heat make of them */
 #include "substance/lrg-climate.h"
+#include "substance/lrg-ageing-settings.h"
 #include "substance/lrg-ageing-law.h"
 #include "substance/lrg-ageing.h"
 #include "substance/lrg-heating.h"
 #include "substance/lrg-heating-join.h"
 #include "substance/lrg-ageing-join.h"
 #include "substance/lrg-ageing-map.h"
+#include "substance/lrg-ageing-settings-component.h"
+#include "substance/lrg-ageing-component.h"
 
 /* Ocean: open water and people in it */
 #include "ocean/lrg-sea.h"

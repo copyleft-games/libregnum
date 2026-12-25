@@ -663,6 +663,9 @@ PUBLIC_HEADERS := \
 	src/liquid/lrg-liquid-bubbles.h \
 	src/liquid/lrg-liquid-bubbles-component.h \
 	src/substance/lrg-climate.h \
+	src/substance/lrg-ageing-settings.h \
+	src/substance/lrg-ageing-settings-component.h \
+	src/substance/lrg-ageing-component.h \
 	src/substance/lrg-ageing-law.h \
 	src/substance/lrg-ageing.h \
 	src/substance/lrg-heating.h \
@@ -1818,6 +1821,9 @@ SOURCES := \
 	src/liquid/lrg-liquid-bubbles.c \
 	src/liquid/lrg-liquid-bubbles-component.c \
 	src/substance/lrg-climate.c \
+	src/substance/lrg-ageing-settings.c \
+	src/substance/lrg-ageing-settings-component.c \
+	src/substance/lrg-ageing-component.c \
 	src/substance/lrg-ageing-law.c \
 	src/substance/lrg-ageing-laws.c \
 	src/substance/lrg-ageing.c \

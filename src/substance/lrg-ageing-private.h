@@ -13,6 +13,7 @@
 
 #include "lrg-ageing.h"
 #include "lrg-heating.h"
+#include "lrg-ageing-settings-private.h"
 
 G_BEGIN_DECLS
 
@@ -63,6 +64,14 @@ guint _lrg_climate_get_stamp (LrgClimate *self);
 
 G_GNUC_INTERNAL
 void _lrg_ageing_register_builtins (void);
+
+/* the numbers of its settings, by AgeingSetting */
+G_GNUC_INTERNAL
+const gdouble * _lrg_ageing_get_values (LrgAgeing *self);
+G_GNUC_INTERNAL
+LrgAgeingSettings * _lrg_ageing_get_settings (LrgAgeing *self);
+G_GNUC_INTERNAL
+LrgAgeingSettings * _lrg_heating_get_settings (LrgHeating *self);
 
 /* What a look went through, for a map: how far things were at the ends of the
  * months, each counted from the beginning. */

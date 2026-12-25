@@ -17,6 +17,7 @@
 
 #include <glib-object.h>
 #include "../lrg-version.h"
+#include "lrg-ageing-settings.h"
 #include "lrg-substance-ask.h"
 
 G_BEGIN_DECLS
@@ -219,6 +220,9 @@ G_DECLARE_FINAL_TYPE (LrgHeating, lrg_heating, LRG, HEATING, GObject)
  * @temperature: it has now, in kelvin
  * @cells: into how many layers it is cut, 4 to 256; 0: as many as it needs
  *
+ * It has the default settings, in which all that heat does is off: see
+ * lrg_heating_set_settings().
+ *
  * Returns: (transfer full): a new #LrgHeating in air of its own temperature
  *
  * Since: 0.36
@@ -232,6 +236,22 @@ LrgHeating * lrg_heating_new (LrgSubstanceAskFunc ask,
                               gdouble             wetness,
                               gdouble             temperature,
                               guint               cells);
+
+/**
+ * lrg_heating_set_settings:
+ * @self: an #LrgHeating
+ * @settings: (nullable): what heat does to it, and how fast; %NULL for the default ones,
+ *   which is what a new thing has
+ *
+ * "heat" lets heat go through it; "melting", "charring", "burning", "glowing",
+ * "heat-cracks" and "scale" are what may come of that, each by itself.  Switched off while
+ * something is molten or alight, that is solid again as warm as it is, and goes out.
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_heating_set_settings (LrgHeating        *self,
+                               LrgAgeingSettings *settings);
 
 /**
  * lrg_heating_set_face:

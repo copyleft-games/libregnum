@@ -243,8 +243,9 @@ skin_paint (Skin         *skin,
 	texture_update (skin->normal, normal);
 }
 
-/* what lrg_ageing_fill_map() has of a metal, painted or not */
-static void
+/* What lrg_ageing_fill_map() has of a metal, painted or not.  Returns the share of it
+ * that is holes. */
+static gdouble
 metal_paint (Skin         *skin,
              Canvas       *canvas,
              LrgAgeing    *thing,
@@ -257,6 +258,7 @@ metal_paint (Skin         *skin,
 {
 	g_autofree gfloat *crust = g_new (gfloat, SIDE * SIDE);
 	const gboolean     coated = lrg_ageing_get_coat (thing, 0) != NULL;
+	guint              holes = 0;
 	guint              i;
 
 	lrg_ageing_fill_map (thing, scratches, across, SIDE, SIDE, seed, canvas->color, canvas->relief, crust);
@@ -267,8 +269,10 @@ metal_paint (Skin         *skin,
 
 		canvas->rough[i] = under + (0.92f - under) * crust[i];
 		canvas->metal[i] = paint ? 0.0f : 1.0f - crust[i];
+		holes += isnan (canvas->relief[i]) ? 1 : 0;
 	}
 	skin_paint (skin, canvas, across, down);
+	return holes / (gdouble) (SIDE * SIDE);
 }
 
 static void
@@ -793,6 +797,7 @@ run_years (Stage *stage)
 	Skin          quay;
 	const gdouble end = MIN (stage->to, FILM_YEARS);
 	gdouble       broke_at = -1.0;
+	gdouble       holes = 0.0;
 	guint         frame;
 	guint         painted = 0;
 
@@ -816,13 +821,13 @@ run_years (Stage *stage)
 			continue;
 		/* each picture every fifth frame, one after the other */
 		if (painted == 0 || frame % 5 == 0)
-			metal_paint (&shore.plate_skin, shore.canvas, shore.plate, NULL, 1.0f, 1.0f, 11, 0.38f, 0.4f);
+			holes = metal_paint (&shore.plate_skin, shore.canvas, shore.plate, NULL, 1.0f, 1.0f, 11, 0.38f, 0.4f);
 		if (painted == 0 || frame % 5 == 1)
 			beam_paint (&shore);
 		if (painted == 0 || frame % 5 == 2)
 			chair_paint (&shore);
 		if (painted == 0 || frame % 5 == 3)
-			metal_paint (&shore.roof_skin, shore.canvas, shore.roof, NULL, 1.25f, 0.95f, 12, 0.30f, 0.4f);
+			(void) metal_paint (&shore.roof_skin, shore.canvas, shore.roof, NULL, 1.25f, 0.95f, 12, 0.30f, 0.4f);
 		if (painted == 0 || frame % 5 == 4)
 			post_paint (&shore);
 		painted++;
@@ -838,7 +843,10 @@ run_years (Stage *stage)
 			gdouble crust;
 
 			(void) lrg_ageing_get_mass (shore.plate, &crust, NULL);
-			g_snprintf (b, sizeof b, "%.1f kg/m2 of rust on it", crust);
+			if (holes >= 0.001)
+				g_snprintf (b, sizeof b, "holes in %.1f %% of it", 100.0 * holes);
+			else
+				g_snprintf (b, sizeof b, "%.1f kg/m2 of rust on it", crust);
 		}
 		caption ("steel plate", a, b, 24);
 		g_snprintf (a, sizeof a, "bears %.0f %% of when new", 100.0 * of (shore.beam, "bending-strength") * pow (lrg_ageing_get_thickness (shore.beam) / BEAM, 2.0) /
@@ -977,7 +985,7 @@ run_scratch (Stage *stage)
 			if (first || frame % 4 == 2 * i)
 			{
 				lrg_ageing_look (plates[i], years * LRG_YEAR);
-				metal_paint (&skins[i], canvas, plates[i], off, (gfloat) SCRATCHED, (gfloat) SCRATCHED, 17, 0.35f, 0.32f);
+				(void) metal_paint (&skins[i], canvas, plates[i], off, (gfloat) SCRATCHED, (gfloat) SCRATCHED, 17, 0.35f, 0.32f);
 			}
 		first = FALSE;
 		look_from (stage->world, eye, at);
@@ -1050,6 +1058,8 @@ main (int   argc,
 		g_printerr ("ageing: %s\n", error->message);
 		return 1;
 	}
+	/* nothing of this goes on in a game that does not ask for it */
+	lrg_ageing_settings_set_all (lrg_ageing_settings_get_default (), 1.0);
 	if (numbers)
 		return print_years ();
 	memset (&stage, 0, sizeof stage);

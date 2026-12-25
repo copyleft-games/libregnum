@@ -131,6 +131,7 @@ corrosion_rate (LrgAgeing             *thing,
                 const LrgSurroundings *a,
                 LrgAgeingRate         *out)
 {
+	const gdouble *set = _lrg_ageing_get_values (thing);
 	const gdouble year = n[C_RATE] * LRG_YEAR;
 	const gdouble t = ageing_within (a->temperature - AGEING_ICE, -40.0, 60.0);
 	const gdouble h = 100.0 * a->humidity;
@@ -162,12 +163,12 @@ corrosion_rate (LrgAgeing             *thing,
 		const gdouble frozen = ageing_ramp (t, -3.0, -1.0);
 
 		water = ageing_or (n[C_SEA], 4.5 * n[C_RATE]) * LRG_YEAR * mix (0.45, 1.0, sea);
-		water *= a->oxygen * exp (0.0231 * (t - 11.0)) * frozen;
+		water *= a->oxygen * exp (set[SET_WATER_WARM] * (t - 11.0)) * frozen;
 		/* wet and dry by turns is worst; there the waves are in it already */
 		if (in < 1.0)
-			water *= in * (1.0 + 4.2 * (1.0 - in));
+			water *= in * (1.0 + set[SET_WATER_SPLASH] * (1.0 - in));
 		else
-			water *= 1.0 + 0.7 * sqrt (MIN (a->flow, 10.0));
+			water *= 1.0 + set[SET_WATER_FLOW] * sqrt (MIN (a->flow, 10.0));
 		water_b = mix (0.75, 0.5, sea);
 		water_least = 0.35 * sea * water;
 	}
@@ -226,12 +227,13 @@ pitting_rate (LrgAgeing             *thing,
               const LrgSurroundings *a,
               LrgAgeingRate         *out)
 {
+	const gdouble *set = _lrg_ageing_get_values (thing);
 	const gdouble sea = a->immersion * ageing_within (a->salinity / 0.01, 0.0, 1.0);
 	const gdouble air = (1.0 - a->immersion) * 0.5 * a->salt / (a->salt + 300.0) * ageing_ramp (a->humidity, 0.35, 0.65);
 	const gdouble warm = isfinite (n[1]) ? ageing_ramp (a->temperature, n[1] - 5.0, n[1] + 5.0) : 1.0;
 
 	out->first = n[0] * (sea + air) * warm * MIN (a->oxygen, 1.0);
-	out->slowing = 1.0 / 3.0;
+	out->slowing = set[SET_PIT_SLOWING];
 }
 
 static gdouble
@@ -265,12 +267,13 @@ rot_rate (LrgAgeing             *thing,
           const LrgSurroundings *a,
           LrgAgeingRate         *out)
 {
+	const gdouble *set = _lrg_ageing_get_values (thing);
 	const gdouble t = a->temperature - AGEING_ICE;
 	const gdouble u = lrg_surroundings_get_wood_wetness (a);
-	const gdouble full = ageing_within (u / 0.30, 0.0, 1.0);
+	const gdouble full = ageing_within (u / MAX (set[SET_ROT_FULL], 1e-3), 0.0, 1.0);
 
-	out->first = LRG_YEAR * full * full * ageing_ramp (u, 0.20, 0.25) * ageing_within (t / 30.0, 0.0, 1.0) *
-	             (1.0 - ageing_ramp (t, 38.0, 45.0)) * MIN (a->oxygen, 1.0) * (1.0 - 0.9 * a->immersion);
+	out->first = LRG_YEAR * full * full * ageing_ramp (u, set[SET_ROT_LEAST], set[SET_ROT_LEAST] + 0.05) * ageing_within (t / MAX (set[SET_ROT_WARM], 0.1), 0.0, 1.0) *
+	             (1.0 - ageing_ramp (t, set[SET_ROT_WARM] + 8.0, set[SET_ROT_WARM] + 15.0)) * MIN (a->oxygen, 1.0) * (1.0 - 0.9 * a->immersion);
 }
 
 static gdouble
@@ -295,7 +298,7 @@ rot_change (LrgAgeing     *thing,
 	if (strcmp (property, "density") == 0)
 		return value * (1.0 - lost);
 	if (g_str_has_suffix (property, "-strength") || strcmp (property, "stiffness") == 0 || strcmp (property, "hardness") == 0)
-		return value * exp (-5.1 * lost);
+		return value * exp (-_lrg_ageing_get_values (thing)[SET_ROT_STRENGTH] * lost);
 	if (strcmp (property, "toughness") == 0 || strcmp (property, "strain-at-break") == 0)
 		return value * exp (-8.0 * lost);
 	c = channel (property);
@@ -456,11 +459,12 @@ frost_rate (LrgAgeing             *thing,
             const LrgSurroundings *a,
             LrgAgeingRate         *out)
 {
+	const gdouble *set = _lrg_ageing_get_values (thing);
 	const gdouble days = 1.0 - (1.0 - a->immersion) * exp (-a->rain * DAY / 2e-3);
 	const gdouble full = isfinite (a->wetness) && n[1] > 0.0 ? a->wetness / n[1] : 0.0;
-	const gdouble soaked = full > 0.0 ? ageing_ramp (full, 0.75, 0.92) : days;
+	const gdouble soaked = full > 0.0 ? ageing_ramp (full, set[SET_FROST_FULL], set[SET_FROST_FULL] + 0.17) : days;
 
-	out->first = n[0] * a->thaws * LRG_YEAR * soaked * (1.0 + 4.0 * a->salt / (a->salt + 300.0));
+	out->first = n[0] * a->thaws * LRG_YEAR * soaked * (1.0 + set[SET_FROST_SALT] * a->salt / (a->salt + 300.0));
 }
 
 /* ==========================================================================
@@ -528,12 +532,13 @@ salting_rate (LrgAgeing             *thing,
               const LrgSurroundings *a,
               LrgAgeingRate         *out)
 {
+	const gdouble *set = _lrg_ageing_get_values (thing);
 	const gdouble sea = MAX (a->salt / (a->salt + 200.0), MIN (a->immersion * a->salinity / 0.035, 1.0));
-	const gdouble face = 0.8 * sea;
+	const gdouble face = set[SET_SALT_FACE] * sea;
 
-	if (face <= 0.05)
+	if (face <= set[SET_SALT_LIMIT])
 		return;
-	out->first = 2.0 * inverse_erfc (0.05 / face) * sqrt (n[0] * LRG_YEAR * arrhenius (35e3, a->temperature, 293.15));
+	out->first = 2.0 * inverse_erfc (set[SET_SALT_LIMIT] / face) * sqrt (n[0] * LRG_YEAR * arrhenius (35e3, a->temperature, 293.15));
 	out->slowing = 0.5;
 }
 
