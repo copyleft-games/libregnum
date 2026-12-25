@@ -449,7 +449,7 @@ test_flood (void)
 static void
 test_constants (void)
 {
-	static const gchar *const names[] = { "run-speed", "grip", "slip", "tear", "holes", "wind-drag", "wind-grip", "splash", "wash" };
+	static const gchar *const names[] = { "run-speed", "grip", "moving-grip", "slip", "edge-friction", "tear", "holes", "wind-drag", "wind-grip", "splash", "wash" };
 	g_autoptr(LrgMeshData)    mesh = new_wall (0.4f, 0.0f);
 	gfloat                    way[3];
 	guint                     i;
@@ -470,8 +470,8 @@ test_constants (void)
 			g_autofree gchar *words = NULL;
 
 			g_assert_true (isfinite (real));
-			g_assert_true (lrg_surface_drops_set_constant (d, names[k], real * 1.5));
-			g_assert_cmpfloat_with_epsilon (lrg_surface_drops_get_constant (d, names[k]), real * 1.5, 1e-9 * real);
+			g_assert_true (lrg_surface_drops_set_constant (d, names[k], real * 0.5));
+			g_assert_cmpfloat_with_epsilon (lrg_surface_drops_get_constant (d, names[k]), real * 0.5, 1e-9 * real);
 			g_assert_true (lrg_surface_drops_set_constant (d, names[k], NAN));
 			g_assert_cmpfloat (lrg_surface_drops_get_constant (d, names[k]), ==, real);
 			g_type_ensure (LRG_TYPE_SURFACE_DROPS_COMPONENT);

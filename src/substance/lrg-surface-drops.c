@@ -53,7 +53,9 @@ enum
 {
 	LAW_RUN,
 	LAW_GRIP,
+	LAW_MOVING,
 	LAW_SLIP,
+	LAW_EDGE,
 	LAW_TEAR,
 	LAW_HOLES,
 	LAW_WIND,
@@ -66,7 +68,9 @@ enum
 static const SurfaceDropsLaw laws[N_LAWS] = {
 	{ "run-speed", NULL, 1.0, 1e-3, 1e3, "how fast drops run, against life" },
 	{ "grip", NULL, 1.0, 0.0, 100.0, "how hard their edge holds, against life" },
+	{ "moving-grip", NULL, 0.9, 0.0, 1.0, "share of that grip once the edge moves (Li and others 2023, middle of 23 pairs)" },
 	{ "slip", NULL, 11.0, 1.0, 100.0, "ln of the size of a drop by that of what slips at its edge (de Gennes 1985: 10 to 12)" },
+	{ "edge-friction", "Pa s", 0.025, 0.0, 1e3, "of the line where liquid, air and surface meet, beside that by viscosity (one number for the 23 pairs of Li and others 2023)" },
 	{ "tear", "m", 6e-5, 0.0, 1e-2, "a film thinner than this tears at some speck of dust; a guess" },
 	{ "holes", "1/(m2 s)", 3e4, 0.0, 1e9, "holes in a film that will not wet the surface; a guess" },
 	{ "wind-drag", NULL, 0.44, 0.0, 100.0, "of a drop on a surface (White and Schmucker 2020)" },
@@ -1466,7 +1470,8 @@ rule_grip (LrgSurfaceDrops      *self,
 	const gfloat  much = (gfloat) (spot & 0xffff) / 32768.0f - 1.0f;
 	const gfloat  aside = (gfloat) (spot >> 16) / 32768.0f - 1.0f;
 	const gfloat  hold = (gfloat) (lrg_sessile_get_grip (self->sigma, 2.0 * drop->radius, r, a) *
-                                  (1.0 + self->unevenness * much) * self->law[LAW_GRIP]);
+                                  (1.0 + self->unevenness * much) * self->law[LAW_GRIP] *
+	                               (d->moves ? self->law[LAW_MOVING] : 1.0));
 	guint         k;
 
 	*grip += hold;
@@ -1482,8 +1487,10 @@ rule_grip (LrgSurfaceDrops      *self,
 	return 0.0;
 }
 
-/* The friction in the wedge along the edge (de Gennes 1985), and that of the
- * rest of it over the surface. */
+/* The friction in the wedge along the edge (de Gennes 1985), that of the rest of
+ * it over the surface, and that of the edge itself, which does not go by viscosity:
+ * of water it is most of all, without it water ran three times as fast as it was
+ * measured to. */
 static gdouble
 rule_friction (LrgSurfaceDrops      *self,
                const LrgSurfaceDrop *drop,
@@ -1497,6 +1504,7 @@ rule_friction (LrgSurfaceDrops      *self,
 	const gdouble angle = MIN (drop->angle * G_PI / 180.0, 2.4);
 	const gdouble r = drop->radius;
 
+	*drag += (gfloat) (4.0 * r * self->law[LAW_EDGE] / self->law[LAW_RUN]);
 	*drag += (gfloat) (3.0 * G_PI * self->eta * r * (SLIP / tan (0.5 * MAX (angle, 0.05)) * 0.5 + r / MAX (drop->height, 1e-6)) / self->law[LAW_RUN]);
 	return 0.0;
 }
@@ -1698,7 +1706,8 @@ merge (LrgSurfaceDrops *self,
 			a->way[1] = y / l;
 		}
 	}
-	a->moves |= b->moves;
+	/* the edge is on its way when two become one: that is when most begin to run */
+	a->moves |= b->moves || share > 0.05f;
 	a->fresh = 1;
 	kill_drop (self, (gint) (b - self->drops));
 	(void) walk (self, a, DOT (d, a->e1), DOT (d, a->e2));

@@ -434,7 +434,7 @@ gdouble lrg_surface_drops_get_solids (LrgSurfaceDrops *self);
 /**
  * lrg_surface_drops_set_constant:
  * @self: an #LrgSurfaceDrops
- * @name: "run-speed", "grip", "slip", "tear", "holes", "wind-drag", "wind-grip",
+ * @name: "run-speed", "grip", "moving-grip", "slip", "edge-friction", "tear", "holes", "wind-drag", "wind-grip",
  *   "splash" or "wash"
  * @value: %NAN for the real one
  *

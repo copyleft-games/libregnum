@@ -215,6 +215,7 @@ struct _LrgLiquidParticles
 	gboolean        clings;
 	gfloat          wall_wets[2];  /* cosines, of the advancing and the receding angle, of the walls */
 	gfloat         *holds;         /* a node: of a solid one the cosine there now, else 0 */
+	guint           turn;          /* which half of them passes on what it has */
 
 	/* graphics card */
 	LrgGpuCompute  *compute;
@@ -1149,9 +1150,18 @@ skin_at (const LrgLiquidParticles *self,
 
 /* An edge that is held: where the liquid comes on over a solid cell the angle
  * there gets larger, where it goes back smaller, until it is that at which the
- * edge moves.  What an eighth of a cell of way makes of it holds against as much
- * as the difference of the two angles bears, without creeping. */
-#define STIFF (8.0f)
+ * edge moves.  What a third of a cell of way makes of it holds against as much
+ * as the difference of the two angles bears.
+ *
+ * The pull reaches four cells, into the wall and along it.  So what one cell at the
+ * edge has learnt goes on to those round it that touch no edge, a little less from
+ * each to the next: with only the first layer of the wall held, a third of the hold
+ * was missing, and at each new cell the edge came to it had to be made again, which
+ * let drops creep. */
+#define STIFF (3.0f)
+#define PASS_ON (0.95f)
+#define EDGE_STEEP (0.12f)
+#define ROUND   (3)          /* cells round there whose mean is the speed of an edge */
 #define FULL  (0.8f)       /* where the speed at an edge is taken: further out it is that of loose particles */
 
 static void
@@ -1224,7 +1234,9 @@ hold (guint    first,
 				slope[a] = 0.25f * (MIN (high, 1.0f) - MIN (low, 1.0f));
 			}
 			steep = sqrtf (slope[0] * slope[0] + slope[1] * slope[1] + slope[2] * slope[2]);
-			if (steep < 0.05f)
+			/* less is no edge but chance: how full cells are inside a drop differs
+			 * by a fifth from one to the next */
+			if (steep < EDGE_STEEP)
 				continue;
 			/* inwards, to where it is liquid */
 			for (round = 0; round < 4 && self->blend[j * 4 + 2] < FULL; round++)
@@ -1246,12 +1258,53 @@ hold (guint    first,
 			}
 			if (self->blend[j * 4 + 2] < 0.5f)
 				continue;
-			for (a = 0; a < 3; a++)
-				rate -= slope[a] / steep * (0.5f * (self->u[j * 4 + a] + self->u[(j + step[a]) * 4 + a]) - v[a]);
+			{
+				/* the liquid there as a whole: one cell trembles a hundred times
+				 * faster than a drop creeps */
+				gfloat mean[3] = { 0.0f, 0.0f, 0.0f };
+				gfloat full = 0.0f;
+				gint   q[3];
+
+				for (q[2] = MAX (p[2] - ROUND, 0); q[2] <= MIN (p[2] + ROUND, self->n[2] - 1); q[2]++)
+					for (q[1] = MAX (p[1] - ROUND, 0); q[1] <= MIN (p[1] + ROUND, self->n[1] - 1); q[1]++)
+						for (q[0] = MAX (p[0] - ROUND, 0); q[0] <= MIN (p[0] + ROUND, self->n[0] - 1); q[0]++)
+						{
+							const gint   o = at (self, q[0], q[1], q[2]);
+							const gfloat w = MIN (self->blend[o * 4 + 2], 1.0f);
+
+							if (self->cell[o * 4 + 2] < 0.5f || w < 0.5f)
+								continue;
+							full += w;
+							for (a = 0; a < 3; a++)
+								mean[a] += w * 0.5f * (self->u[o * 4 + a] + self->u[(o + step[a]) * 4 + a]);
+						}
+				for (a = 0; a < 3; a++)
+					rate -= slope[a] / steep * (mean[a] / full - v[a]);
+			}
 			weight += 1.0f;
 		}
 		if (weight <= 0.0f)
-			self->holds[i] += 0.1f * (0.5f * (wets[0] + wets[1]) - self->holds[i]);
+		{
+			const gfloat mean = 0.5f * (wets[0] + wets[1]);
+			gfloat       most = 0.0f;
+
+			/* every second cell, so that nobody reads what another writes */
+			if (((x + y + z) & 1) != job->color)
+				continue;
+			for (k = 0; k < 6; k++)
+			{
+				const gint b = k >> 1;
+				const gint o = c[b] + (k & 1 ? 1 : -1);
+				gfloat     there;
+
+				if (o < 0 || o >= self->n[b])
+					continue;
+				there = self->holds[k & 1 ? i + step[b] : i - step[b]];
+				if (there != 0.0f && fabsf (there - mean) > fabsf (most))
+					most = there - mean;
+			}
+			self->holds[i] = mean + PASS_ON * most;
+		}
 		else
 			self->holds[i] -= STIFF * (wets[1] - wets[0]) * rate / weight * job->dt / self->dx;
 		self->holds[i] = CLAMP (self->holds[i], wets[0], wets[1]);
@@ -1259,15 +1312,16 @@ hold (guint    first,
 }
 
 /* The friction in the wedge there, 3 eta l / theta for each metre of edge and
- * m/s (de Gennes 1985), l being 11; four times that, or the unrest of the
- * particles would walk an edge along that should be held. */
+ * m/s (de Gennes 1985), l being 11.  No more than that: particles at an edge are
+ * never quite at rest, and four times as much friction carried a fifth of the water
+ * that should have climbed between two plates. */
 static gfloat
 edge_drag (const LrgLiquidParticles *self,
            gfloat                    dt)
 {
 	const LrgLiquid *l = self->liquids[0];
 
-	return 4.0f * 3.0f * 11.0f * l->viscosity / (l->density * self->dx * self->dx) * dt;
+	return 3.0f * 11.0f * l->viscosity / (l->density * self->dx * self->dx) * dt;
 }
 
 /* How much of its speed along the wall a cell at an edge loses in a step, 0 to
@@ -2432,7 +2486,11 @@ step_cpu (LrgLiquidParticles *self,
 		_lrg_worker_team_run (self->team, layers, grain, spread, &job);
 	}
 	if (self->clings)
+	{
+		self->turn ^= 1;
+		job.color = self->turn;
 		_lrg_worker_team_run (self->team, layers, grain, hold, &job);
+	}
 	/* the way there also makes room where it is too tight, which the velocity
 	 * does not keep, or still water would never be still */
 	job.second = TRUE;
@@ -2729,6 +2787,7 @@ cling_gpu (LrgLiquidParticles *self,
 	set_parts (self, p);
 	lrg_gpu_program_set_int (p, "what", what);
 	lrg_gpu_program_set_floats (p, "numbers", numbers, 4);
+	lrg_gpu_program_set_int (p, "turn", (gint) self->turn);
 	lrg_gpu_buffer_bind (self->held, 1);
 	lrg_gpu_buffer_bind (self->buffers[BUFFER_PARTS], 5);
 	run_grid (self, PROGRAM_CLING);
@@ -2889,6 +2948,7 @@ step_gpu (LrgLiquidParticles *self,
 	lrg_gpu_buffer_bind (self->buffers[BUFFER_SPARE], 7);
 	if (clings)
 	{
+		self->turn ^= 1;
 		cling_gpu (self, 2, dt);
 		lrg_gpu_buffer_bind (self->buffers[1], 1);
 	}

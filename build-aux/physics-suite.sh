@@ -127,6 +127,7 @@ test-liquid-cling /liquid/cling/climb
 test-surface-drops /surface-drops/shape
 test-surface-drops /surface-drops/angles
 test-surface-drops /surface-drops/tilt
+test-surface-drops /surface-drops/run
 test-surface-drops /surface-drops/wind
 test-surface-drops /surface-drops/drain
 test-surface-drops /surface-drops/dew
