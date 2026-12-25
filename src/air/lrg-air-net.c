@@ -34,6 +34,10 @@
 #include "lrg-air-save-private.h"
 
 #define NET_KEY     "lrg-air-net"
+/* The walls go where liquids do, under a name that no thing has: guests of 0.36.0
+ * and 0.36.1 pass over a liquid that they do not have, and any other place for
+ * them would be another VERSION. */
+#define WALLS       "lrg-air-walls"
 #define MAGIC       0x5249414cu            /* LAIR */
 #define VERSION     1u                     /* another one for each change of what is sent, @switches too */
 #define MOST_WAIT   4096u                  /* events */
@@ -958,7 +962,7 @@ lrg_air_net_make_state (LrgAirNet *self,
 	memcpy (out->data + i, &n, 4);
 
 	liquids = lrg_world3d_get_components_of_type (self->world, LRG_TYPE_LIQUID_COMPONENT);
-	put_u32 (out, all ? liquids->len : 0u);
+	put_u32 (out, all ? liquids->len + 1u : 0u);
 	for (i = 0; all && i < liquids->len; i++)
 	{
 		LrgLiquidFlow    *liquid = lrg_liquid_component_get_flow (g_ptr_array_index (liquids, i));
@@ -969,6 +973,16 @@ lrg_air_net_make_state (LrgAirNet *self,
 		put_text (out, lrg_entity3d_ensure_guid (entity));
 		put_text (out, _lrg_air_names_get (names, entity));
 		put_text (out, text);
+	}
+	if (all)
+	{
+		/* by the places of the rooms that were sent */
+		g_autofree gchar *walls = _lrg_air_flow_read_walls (flow != NULL ? lrg_air_flow_component_get_flow (flow) : NULL,
+		                                                   (const gfloat *) (gpointer) rooms->data, rooms->len / AIR_ROOM_FLOATS);
+
+		put_text (out, WALLS);
+		put_text (out, WALLS);
+		put_text (out, walls);
 	}
 	return g_byte_array_free_to_bytes (out);
 }
@@ -1417,7 +1431,7 @@ apply_state (LrgAirNet *self,
 		g_ptr_array_add (set, e);
 	}
 	n = get_u32 (in);
-	/* three texts each: GUID, name, and what lies on its floors */
+	/* three texts each: GUID, name, and what lies on its floors; or WALLS twice, and those */
 	for (i = 0; i < n && !in->bad; i++)
 		for (k = 0; k < 3; k++)
 			g_ptr_array_add (liquids, get_text (in));
@@ -1448,10 +1462,19 @@ apply_state (LrgAirNet *self,
 		                           rooms->len / AIR_ROOM_FLOATS);
 	for (i = 0; i + 2u < liquids->len; i += 3u)
 	{
+		const gchar  *guid = g_ptr_array_index (liquids, i);
 		const gchar  *text = g_ptr_array_index (liquids, i + 2u);
-		LrgEntity3D  *entity = _lrg_air_names_find (names, self->world, g_ptr_array_index (liquids, i), g_ptr_array_index (liquids, i + 1u));
-		LrgComponent *liquid = entity != NULL ? lrg_entity3d_get_component (entity, LRG_TYPE_LIQUID_COMPONENT) : NULL;
+		LrgEntity3D  *entity;
+		LrgComponent *liquid;
 
+		if (strcmp (guid, WALLS) == 0)
+		{
+			_lrg_air_flow_write_walls (flow != NULL ? lrg_air_flow_component_get_flow (flow) : NULL, (const gfloat *) (gpointer) rooms->data,
+			                           rooms->len / AIR_ROOM_FLOATS, text);
+			continue;
+		}
+		entity = _lrg_air_names_find (names, self->world, guid, g_ptr_array_index (liquids, i + 1u));
+		liquid = entity != NULL ? lrg_entity3d_get_component (entity, LRG_TYPE_LIQUID_COMPONENT) : NULL;
 		if (liquid != NULL && *text != '\0')
 			_lrg_liquid_component_restore (liquid, text);
 	}

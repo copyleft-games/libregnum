@@ -20,6 +20,7 @@
 #include "lrg-canvas-private.h"
 #include "../lrg-log.h"
 #include "../core/lrg-platform.h"
+#include "../graphics/lrg-gpu-thread-private.h"
 
 /* Stick deflection that counts as a navigation push, and the
  * deflection it must fall back under before the next push fires */
@@ -373,6 +374,7 @@ GLFWkeyfun         glfwSetKeyCallback         (GLFWwindow *window, GLFWkeyfun ca
 #define LATCH_GLFW_MOD_SUPER (0x0008)
 
 static GLFWwindow         *latch_window = NULL;
+static gconstpointer       latch_mark = NULL;     /* _lrg_gpu_window_context() of it */
 static GLFWmousebuttonfun  latch_button_chain = NULL;
 static GLFWkeyfun          latch_key_chain = NULL;
 
@@ -428,9 +430,11 @@ latch_attach (void)
 	if (!latch_enabled || !IsWindowReady ())
 		return;
 	window = glfwGetCurrentContext ();
-	if (window == NULL || window == latch_window)
+	/* by its mark: the next window often has the address of the last one */
+	if (window == NULL || (latch_window != NULL && latch_mark == _lrg_gpu_window_context ()))
 		return;
 	latch_window = window;
+	latch_mark = _lrg_gpu_window_context ();
 	latch_button_chain = glfwSetMouseButtonCallback (window, latch_glfw_button);
 	latch_key_chain = glfwSetKeyCallback (window, latch_glfw_key);
 	lrg_canvas_input_clear_latch ();
@@ -439,12 +443,13 @@ latch_attach (void)
 void
 lrg_canvas_input_detach_latch (void)
 {
-	if (latch_window != NULL && IsWindowReady () && glfwGetCurrentContext () == latch_window)
+	if (latch_window != NULL && IsWindowReady () && _lrg_gpu_window_context () == latch_mark)
 	{
 		glfwSetMouseButtonCallback (latch_window, latch_button_chain);
 		glfwSetKeyCallback (latch_window, latch_key_chain);
 	}
 	latch_window = NULL;
+	latch_mark = NULL;
 	latch_button_chain = NULL;
 	latch_key_chain = NULL;
 	lrg_canvas_input_clear_latch ();

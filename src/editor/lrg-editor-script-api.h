@@ -710,7 +710,9 @@ void lrg_editor_script_api_toast (LrgEditorScriptApi *self,
  * @params_json: (nullable): its params as a JSON object text
  * @error: return location for an error (the IPC error message)
  *
- * Calls any IPC method in-process (see docs/editor/ipc-protocol.org).
+ * Calls any IPC method in-process (see docs/editor/ipc-protocol.org).  The
+ * script gets the answer at once, so the editor stands still for as long as the
+ * method takes; lrg_editor_script_api_call_later() is for those that take long.
  *
  * Returns: (transfer full) (nullable): the result as JSON text ("null" for
  *   none)
@@ -720,5 +722,29 @@ gchar * lrg_editor_script_api_call (LrgEditorScriptApi  *self,
                                     const gchar         *method,
                                     const gchar         *params_json,
                                     GError             **error);
+
+/**
+ * lrg_editor_script_api_call_later:
+ * @self: an #LrgEditorScriptApi
+ * @method: an IPC method ("air.info", "air.bake", ...)
+ * @params_json: (nullable): its params as a JSON object text
+ * @function: the name of a function of the running script
+ * @error: return location for an error
+ *
+ * Calls an IPC method and lets the editor go on until the answer is there.  Then
+ * @function is called with two values: what lrg_editor_script_api_call() returns
+ * and a nil, or a nil and the text of the error.  What it changes is one undo step.
+ * It is not called when the script is gone by then.
+ *
+ * Returns: %TRUE when @function will be called
+ *
+ * Since: 0.36.3
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_editor_script_api_call_later (LrgEditorScriptApi  *self,
+                                           const gchar         *method,
+                                           const gchar         *params_json,
+                                           const gchar         *function,
+                                           GError             **error);
 
 G_END_DECLS

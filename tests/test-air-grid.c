@@ -1845,6 +1845,337 @@ test_same_place (void)
 	g_assert_cmpuint (heard[0], ==, heard[1]);
 }
 
+/* ==========================================================================
+ * At rest: the rooms do not hang on what was there before
+ * ========================================================================== */
+
+typedef struct
+{
+	gfloat   from[3];
+	gfloat   to[3];
+	gboolean on;
+	guint    shape;
+} Block;
+
+static void
+add_block (GArray  *blocks,
+           gfloat   x0,
+           gfloat   y0,
+           gfloat   z0,
+           gfloat   x1,
+           gfloat   y1,
+           gfloat   z1,
+           gboolean on)
+{
+	Block b = { { x0, y0, z0 }, { x1, y1, z1 }, FALSE, 0 };
+
+	b.on = on;
+	g_array_append_val (blocks, b);
+}
+
+/* A new grid of the blocks as they are now.  With @keep their numbers in it are
+ * noted. */
+static LrgAirGrid *
+grid_of (GArray       *blocks,
+         const gfloat *min,
+         const gfloat *size,
+         gfloat        cell,
+         gboolean      keep)
+{
+	LrgAirGrid *grid = lrg_air_grid_new (min, size, cell);
+	guint       i;
+
+	for (i = 0; i < blocks->len; i++)
+	{
+		Block *b = &g_array_index (blocks, Block, i);
+		guint  shape = box (grid, b->from[0], b->from[1], b->from[2], b->to[0], b->to[1], b->to[2], 1);
+
+		lrg_air_grid_set_shape_enabled (grid, shape, b->on);
+		if (keep)
+			b->shape = shape;
+	}
+	while (lrg_air_grid_update (grid))
+		;
+	return grid;
+}
+
+static void
+turn_block (LrgAirGrid *grid,
+            GArray     *blocks,
+            guint       i,
+            gboolean    on)
+{
+	Block *b = &g_array_index (blocks, Block, i);
+
+	b->on = on;
+	lrg_air_grid_set_shape_enabled (grid, b->shape, on);
+}
+
+/* How many cells of level 1 are in another room in @grid than in a new grid of
+ * @blocks, whatever the rooms are called. */
+static guint
+unlike_new (LrgAirGrid   *grid,
+            GArray       *blocks,
+            const gfloat *min,
+            const gfloat *size,
+            gfloat        cell)
+{
+	g_autoptr(LrgAirGrid)     fresh = grid_of (blocks, min, size, cell, FALSE);
+	g_autoptr(LrgAirSnapshot) one = lrg_air_grid_ref_snapshot (grid);
+	g_autoptr(LrgAirSnapshot) two = lrg_air_grid_ref_snapshot (fresh);
+	g_autoptr(GHashTable)     there = g_hash_table_new (NULL, NULL);
+	g_autoptr(GHashTable)     back = g_hash_table_new (NULL, NULL);
+	guint                     n[3];
+	guint                     x;
+	guint                     y;
+	guint                     z;
+	guint                     wrong = 0;
+
+	lrg_air_snapshot_get_n_cells (one, 1, n);
+	for (z = 0; z < n[2]; z++)
+		for (y = 0; y < n[1]; y++)
+			for (x = 0; x < n[0]; x++)
+			{
+				const LrgAirRoom *room[2];
+				LrgAirCell        a;
+				LrgAirCell        b;
+
+				lrg_air_snapshot_get_cell (one, 1, (gint) x, (gint) y, (gint) z, &a);
+				lrg_air_snapshot_get_cell (two, 1, (gint) x, (gint) y, (gint) z, &b);
+				if (a.volume <= 0.0f)
+					continue;
+				if (a.room == 0 || b.room == 0)
+				{
+					wrong += a.room != b.room;
+					continue;
+				}
+				if (!g_hash_table_contains (there, GUINT_TO_POINTER ((guint) a.room)))
+					g_hash_table_insert (there, GUINT_TO_POINTER ((guint) a.room), GUINT_TO_POINTER ((guint) b.room));
+				if (!g_hash_table_contains (back, GUINT_TO_POINTER ((guint) b.room)))
+					g_hash_table_insert (back, GUINT_TO_POINTER ((guint) b.room), GUINT_TO_POINTER ((guint) a.room));
+				room[0] = lrg_air_snapshot_find_room (one, a.room);
+				room[1] = lrg_air_snapshot_find_room (two, b.room);
+				g_assert_nonnull (room[0]);
+				g_assert_nonnull (room[1]);
+				wrong += GPOINTER_TO_UINT (g_hash_table_lookup (there, GUINT_TO_POINTER ((guint) a.room))) != b.room
+				         || GPOINTER_TO_UINT (g_hash_table_lookup (back, GUINT_TO_POINTER ((guint) b.room))) != a.room
+				         || room[0]->outside != room[1]->outside;
+			}
+	if (lrg_air_snapshot_get_n_rooms (one) != lrg_air_snapshot_get_n_rooms (two))
+		wrong++;
+	return wrong;
+}
+
+/* A house of 5 x 3 x 5 m.  Its front, the last three, has a doorway of 1 x 2 m. */
+static GArray *
+front_house (void)
+{
+	GArray *blocks = g_array_new (FALSE, TRUE, sizeof (Block));
+
+	add_block (blocks, -20.0f, -4.0f, -20.0f, 40.0f, 0.0f, 40.0f, TRUE);
+	add_block (blocks, -0.25f, 3.0f, -0.25f, 5.25f, 3.25f, 5.25f, TRUE);
+	add_block (blocks, -0.25f, 0.0f, -0.25f, 0.0f, 3.0f, 5.25f, TRUE);
+	add_block (blocks, 0.0f, 0.0f, -0.25f, 5.25f, 3.0f, 0.0f, TRUE);
+	add_block (blocks, 0.0f, 0.0f, 5.0f, 5.25f, 3.0f, 5.25f, TRUE);
+	add_block (blocks, 5.0f, 0.0f, 0.0f, 5.25f, 3.0f, 2.0f, TRUE);
+	add_block (blocks, 5.0f, 0.0f, 3.0f, 5.25f, 3.0f, 5.0f, TRUE);
+	add_block (blocks, 5.0f, 2.0f, 2.0f, 5.25f, 3.0f, 3.0f, TRUE);
+	return blocks;
+}
+
+/* A house without a front is outside.  With a front that has a doorway it is a
+ * room again, also when it was never shut. */
+static void
+test_becomes_room (void)
+{
+	const gfloat              min[3] = { -3.0f, -1.0f, -3.0f };
+	const gfloat              size[3] = { 16.0f, 7.0f, 11.0f };
+	const gfloat              in[3] = { 2.0f, 1.0f, 2.5f };
+	g_autoptr(GArray)         blocks = front_house ();
+	g_autoptr(LrgAirGrid)     grid = grid_of (blocks, min, size, 0.125f, TRUE);
+	g_autoptr(LrgAirSnapshot) snap = NULL;
+	const LrgAirRoom         *found;
+	guint                     turn;
+	guint                     i;
+
+	for (turn = 0; turn < 2; turn++)
+	{
+		for (i = 5; i < 8; i++)
+			turn_block (grid, blocks, i, turn == 1);
+		while (lrg_air_grid_update (grid))
+			;
+		g_clear_pointer (&snap, lrg_air_snapshot_unref);
+		snap = lrg_air_grid_ref_snapshot (grid);
+		found = lrg_air_snapshot_find_room (snap, lrg_air_snapshot_get_room_at (snap, in));
+		g_assert_nonnull (found);
+		g_test_message ("front %d: %s, %.1f m3", turn, found->outside ? "outside" : "a room", (gdouble) found->volume);
+		g_assert_true (found->outside == (turn == 0));
+		g_assert_cmpuint (unlike_new (grid, blocks, min, size, 0.125f), ==, 0);
+	}
+	g_assert_cmpfloat (fabs ((gdouble) found->volume - 75.0), <, 2.0);
+}
+
+/* The niche in front of a door in a thick wall belongs to the outside when the
+ * door is shut, also when it was a part of the room while the door was open.
+ * Every room keeps its number all the while. */
+static void
+test_niche (void)
+{
+	const gfloat          min[3] = { -3.0f, -1.0f, -3.0f };
+	const gfloat          size[3] = { 16.0f, 6.0f, 14.0f };
+	const gfloat          in[2][3] = { { 1.0f, 1.0f, 1.0f }, { 1.0f, 1.0f, 3.2f } };
+	g_autoptr(GArray)     blocks = g_array_new (FALSE, TRUE, sizeof (Block));
+	g_autoptr(LrgAirGrid) grid = NULL;
+	guint                 id[2] = { 0, 0 };
+	guint                 turn;
+	guint                 i;
+
+	add_block (blocks, -20.0f, -4.0f, -20.0f, 40.0f, 0.0f, 40.0f, TRUE);
+	add_block (blocks, -0.39f, 2.61f, -0.39f, 6.51f, 3.0f, 4.95f, TRUE);
+	add_block (blocks, -0.39f, 0.0f, -0.39f, 0.0f, 2.61f, 4.95f, TRUE);
+	add_block (blocks, 0.0f, 0.0f, -0.39f, 6.12f, 2.61f, 0.0f, TRUE);
+	add_block (blocks, 0.0f, 0.0f, 4.56f, 6.12f, 2.61f, 4.95f, TRUE);
+	add_block (blocks, 6.12f, 0.0f, -0.39f, 6.51f, 2.61f, 0.79f, TRUE);
+	add_block (blocks, 6.12f, 0.0f, 1.79f, 6.51f, 2.61f, 4.95f, TRUE);
+	add_block (blocks, 6.12f, 2.0f, 0.79f, 6.51f, 2.61f, 1.79f, TRUE);
+	/* the wall between the rooms ends at the doorway, whose leaf is the last */
+	add_block (blocks, 0.0f, 0.0f, 1.76f, 6.12f, 2.61f, 1.94f, TRUE);
+	add_block (blocks, 6.12f, 0.0f, 0.79f, 6.18f, 2.0f, 1.79f, TRUE);
+	grid = grid_of (blocks, min, size, 0.25f, TRUE);
+	for (turn = 0; turn < 5; turn++)
+	{
+		g_autoptr(LrgAirSnapshot) snap = NULL;
+
+		if (turn > 0)
+			turn_block (grid, blocks, blocks->len - 1u, turn % 2 == 0);
+		while (lrg_air_grid_update (grid))
+			;
+		snap = lrg_air_grid_ref_snapshot (grid);
+		print_rooms (snap);
+		for (i = 0; i < 2; i++)
+		{
+			if (turn == 0)
+				id[i] = lrg_air_snapshot_get_room_at (snap, in[i]);
+			g_assert_cmpuint (id[i], !=, 0);
+			g_assert_cmpuint (lrg_air_snapshot_get_room_at (snap, in[i]), ==, id[i]);
+		}
+		g_assert_cmpuint (lrg_air_snapshot_get_n_rooms (snap), ==, 3);
+		g_assert_cmpuint (unlike_new (grid, blocks, min, size, 0.25f), ==, 0);
+	}
+}
+
+/* Looking for rooms gives way to what changes meanwhile, and is made up for:
+ * nothing that was asked for is left, and no room is that of a state between. */
+static void
+test_changed_meanwhile (void)
+{
+	const gfloat          min[3] = { -3.0f, -1.0f, -3.0f };
+	const gfloat          size[3] = { 16.0f, 7.0f, 11.0f };
+	g_autoptr(GArray)     blocks = front_house ();
+	g_autoptr(LrgAirGrid) grid = grid_of (blocks, min, size, 0.125f, TRUE);
+	guint                 turn;
+	guint                 busy = 0;
+	guint                 i;
+
+	for (turn = 0; turn < 12; turn++)
+	{
+		for (i = 5; i < 8; i++)
+			turn_block (grid, blocks, i, turn % 2 == 1);
+		/* the borders near it, and then the rooms: that is under way when the
+		 * next wall goes, a little later each time */
+		while (!lrg_air_grid_update_in_background (grid, 10000))
+			;
+		(void) lrg_air_grid_update_in_background (grid, 0);
+		g_usleep (1000u * turn);
+		busy += lrg_air_grid_is_updating (grid);
+		turn_block (grid, blocks, 2, turn % 3 != 0);
+		while (lrg_air_grid_update_in_background (grid, 60000) || lrg_air_grid_is_updating (grid))
+			;
+		g_assert_false (lrg_air_grid_update (grid));
+		g_assert_cmpuint (unlike_new (grid, blocks, min, size, 0.125f), ==, 0);
+	}
+	g_test_message ("a wall went while rooms were looked for in %u of 12 turns", busy);
+}
+
+/* A village of random houses in which walls and doors come and go: only a part
+ * of it is searched then, and it finds what a new grid finds. */
+static void
+test_like_new (void)
+{
+	const gfloat          min[3] = { 0.0f, -1.0f, 0.0f };
+	const gfloat          size[3] = { 48.0f, 9.0f, 32.0f };
+	g_autoptr(GRand)      rand = g_rand_new_with_seed (41);
+	g_autoptr(GArray)     blocks = g_array_new (FALSE, TRUE, sizeof (Block));
+	g_autoptr(GArray)     loose = g_array_new (FALSE, FALSE, sizeof (guint));
+	g_autoptr(LrgAirGrid) grid = NULL;
+	guint                 turn;
+	guint                 i;
+	guint                 k;
+
+	add_block (blocks, -20.0f, -4.0f, -20.0f, 90.0f, 0.0f, 90.0f, TRUE);
+	for (i = 0; i < 6; i++)
+	{
+		const gfloat x = 3.0f + 15.0f * (gfloat) (i % 3u);
+		const gfloat z = 3.0f + 15.0f * (gfloat) (i / 3u);
+		const gfloat wall = (gfloat) g_rand_double_range (rand, 0.1, 0.6);
+		const gfloat to_x = x + (gfloat) g_rand_double_range (rand, 5.0, 9.0);
+		const gfloat to_z = z + (gfloat) g_rand_double_range (rand, 4.0, 7.0);
+		const gfloat top = (gfloat) g_rand_double_range (rand, 2.2, 3.2);
+		const gfloat door = z + (gfloat) g_rand_double_range (rand, 0.5, to_z - z - 1.6);
+
+		add_block (blocks, x - wall, top, z - wall, to_x + wall, top + wall, to_z + wall, TRUE);
+		add_block (blocks, x - wall, 0.0f, z - wall, x, top, to_z + wall, TRUE);
+		add_block (blocks, x, 0.0f, z - wall, to_x, top, z, TRUE);
+		add_block (blocks, x, 0.0f, to_z, to_x, top, to_z + wall, TRUE);
+		add_block (blocks, to_x, 0.0f, z - wall, to_x + wall, top, door, TRUE);
+		add_block (blocks, to_x, 0.0f, door + 1.0f, to_x + wall, top, to_z + wall, TRUE);
+		add_block (blocks, to_x, 2.0f, door, to_x + wall, top, door + 1.0f, TRUE);
+		/* a front, the leaf and walls within come and go */
+		for (k = blocks->len - 3u; k < blocks->len; k++)
+			g_array_append_val (loose, k);
+		for (k = 0; k < 5; k++)
+		{
+			const gfloat at_x = (gfloat) g_rand_double_range (rand, x + 0.8, to_x - 0.8);
+			const gfloat at_z = (gfloat) g_rand_double_range (rand, z + 0.8, to_z - 0.8);
+			const guint  n = blocks->len;
+
+			g_array_append_val (loose, n);
+			if (k == 0)
+				add_block (blocks, to_x, 0.0f, door, to_x + 0.06f, 2.0f, door + 1.0f, TRUE);
+			else if (k == 1)
+				add_block (blocks, x, 0.0f, at_z, to_x, top, at_z + 0.1f, FALSE);
+			else if (k == 2)
+				add_block (blocks, at_x, 0.0f, z, at_x + 0.2f, top, to_z - 0.9f, TRUE);
+			else
+				add_block (blocks, at_x, 0.0f, z, at_x + 0.2f, top, to_z, FALSE);
+		}
+	}
+	grid = grid_of (blocks, min, size, 0.25f, TRUE);
+	for (turn = 0; turn < 24; turn++)
+	{
+		const guint many = (guint) g_rand_int_range (rand, 1, 4);
+		const guint moves = (guint) g_rand_int_range (rand, 1, 3);
+		guint       wrong;
+
+		for (k = 0; k < moves; k++)
+		{
+			for (i = 0; i < many; i++)
+			{
+				const guint which = g_array_index (loose, guint, g_rand_int_range (rand, 0, (gint) loose->len));
+
+				turn_block (grid, blocks, which, !g_array_index (blocks, Block, which).on);
+			}
+			(void) lrg_air_grid_update (grid);
+		}
+		while (lrg_air_grid_update (grid))
+			;
+		wrong = unlike_new (grid, blocks, min, size, 0.25f);
+		if (wrong > 0)
+			g_test_message ("turn %u: %u cells", turn, wrong);
+		g_assert_cmpuint (wrong, ==, 0);
+	}
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -1871,6 +2202,10 @@ main (int   argc,
 	g_test_add_func ("/air-grid/shut-in", test_shut_in);
 	g_test_add_func ("/air-grid/same-place", test_same_place);
 	g_test_add_func ("/air-grid/two-at-once", test_two_at_once);
+	g_test_add_func ("/air-grid/becomes-room", test_becomes_room);
+	g_test_add_func ("/air-grid/niche", test_niche);
+	g_test_add_func ("/air-grid/changed-meanwhile", test_changed_meanwhile);
+	g_test_add_func ("/air-grid/like-new", test_like_new);
 	g_test_add_func ("/air-grid/custom-surface", test_custom_surface);
 	g_test_add_func ("/air-grid/plane-moves", test_plane_moves);
 	g_test_add_func ("/air-grid/no-numbers", test_no_numbers);

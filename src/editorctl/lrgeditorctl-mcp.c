@@ -2476,6 +2476,7 @@ typedef struct
 {
 	const ToolSpec *spec;
 	LrgCtlCallFunc  call;
+	LrgCtlLaterFunc later;       /* NULL for a bridge, which may wait */
 	gpointer        call_data;
 } ToolContext;
 
@@ -2802,25 +2803,25 @@ tool_merge (JsonObject *arguments)
  * Dispatch
  * ========================================================================== */
 
-static McpToolResult *
-handle_tool (McpServer   *server,
-             const gchar *name,
-             JsonObject  *arguments,
-             gpointer     user_data)
+/* What a tool asks of the editor: FALSE with @out_result when it needs nothing, or
+ * is asked in the wrong way. */
+static gboolean
+plan_tool (ToolContext    *ctx,
+           JsonObject     *arguments,
+           gchar         **method,
+           JsonObject    **params,
+           McpToolResult **out_result)
 {
-	ToolContext          *ctx = user_data;
-	const ToolSpec       *spec = ctx->spec;
-	g_autoptr(GError)     error = NULL;
-	g_autoptr(JsonNode)   result = NULL;
-	g_autoptr(JsonObject) params = NULL;
-	g_autofree gchar     *method = NULL;
+	const ToolSpec *spec = ctx->spec;
 
 	switch (spec->kind)
 	{
 	case TOOL_CREATE:
-		return tool_create (ctx, arguments);
+		*out_result = tool_create (ctx, arguments);
+		return FALSE;
 	case TOOL_SESSIONS:
-		return tool_sessions ();
+		*out_result = tool_sessions ();
+		return FALSE;
 	case TOOL_PLAY:
 		{
 			const gchar *cmd = (arguments != NULL && json_object_has_member (arguments, "command"))
@@ -2828,36 +2829,96 @@ handle_tool (McpServer   *server,
 
 			if (g_strcmp0 (cmd, "start") != 0 && g_strcmp0 (cmd, "stop") != 0 && g_strcmp0 (cmd, "pause") != 0 &&
 			    g_strcmp0 (cmd, "step") != 0 && g_strcmp0 (cmd, "state") != 0)
-				return error_result ("command must be start, pause, step, stop or state");
-			method = g_strconcat ("play.", cmd, NULL);
-			params = json_object_new ();
+			{
+				*out_result = error_result ("command must be start, pause, step, stop or state");
+				return FALSE;
+			}
+			*method = g_strconcat ("play.", cmd, NULL);
+			*params = json_object_new ();
 		}
 		break;
 	case TOOL_RUN:
-		method = g_strdup ((arguments != NULL && json_object_has_member (arguments, "stop") &&
-		                    json_object_get_boolean_member (arguments, "stop")) ? "run.stop" : "run.start");
-		params = json_object_new ();
+		*method = g_strdup ((arguments != NULL && json_object_has_member (arguments, "stop") &&
+		                     json_object_get_boolean_member (arguments, "stop")) ? "run.stop" : "run.start");
+		*params = json_object_new ();
 		break;
 	case TOOL_MERGE:
-		return tool_merge (arguments);
+		*out_result = tool_merge (arguments);
+		return FALSE;
 	case TOOL_RAW:
 		if (arguments == NULL || !json_object_has_member (arguments, "method"))
-			return error_result ("method is required");
-		method = g_strdup (json_object_get_string_member (arguments, "method"));
-		params = (json_object_has_member (arguments, "params") &&
-		          JSON_NODE_HOLDS_OBJECT (json_object_get_member (arguments, "params")))
-		         ? copy_object (json_object_get_object_member (arguments, "params")) : json_object_new ();
+		{
+			*out_result = error_result ("method is required");
+			return FALSE;
+		}
+		*method = g_strdup (json_object_get_string_member (arguments, "method"));
+		*params = (json_object_has_member (arguments, "params") &&
+		           JSON_NODE_HOLDS_OBJECT (json_object_get_member (arguments, "params")))
+		          ? copy_object (json_object_get_object_member (arguments, "params")) : json_object_new ();
 		break;
 	default:
-		method = g_strdup (spec->method);
-		params = copy_object (arguments);
+		*method = g_strdup (spec->method);
+		*params = copy_object (arguments);
 		break;
 	}
+	return TRUE;
+}
 
+static McpToolResult *
+handle_tool (McpServer   *server,
+             const gchar *name,
+             JsonObject  *arguments,
+             gpointer     user_data)
+{
+	ToolContext          *ctx = user_data;
+	g_autoptr(GError)     error = NULL;
+	g_autoptr(JsonNode)   result = NULL;
+	g_autoptr(JsonObject) params = NULL;
+	g_autofree gchar     *method = NULL;
+	McpToolResult        *done = NULL;
+
+	if (!plan_tool (ctx, arguments, &method, &params, &done))
+		return done;
 	result = ctx->call (method, params, ctx->call_data, &error);
 	if (result == NULL)
 		return error_result (error != NULL ? error->message : "the call failed");
 	return json_result (result);
+}
+
+/* The answer to a deferred tool; takes the call. */
+static void
+on_later (JsonNode     *result,
+          const GError *error,
+          gpointer      user_data)
+{
+	g_autoptr(McpToolCall)   call = user_data;
+	McpToolResult           *done = result != NULL ? json_result (result)
+	                                               : error_result (error != NULL ? error->message : "the call failed");
+
+	if (!mcp_tool_call_is_completed (call) && !mcp_tool_call_is_cancelled (call))
+		mcp_tool_call_return_result (call, done);
+	mcp_tool_result_unref (done);
+}
+
+/* A tool whose method may take long, inside the editor: its handler runs on the
+ * editor's main loop, which goes on until the answer is there. */
+static void
+handle_tool_later (McpServer   *server,
+                   McpToolCall *call,
+                   gpointer     user_data)
+{
+	ToolContext              *ctx = user_data;
+	g_autoptr(JsonObject)     params = NULL;
+	g_autofree gchar         *method = NULL;
+	McpToolResult            *done = NULL;
+
+	if (!plan_tool (ctx, mcp_tool_call_get_arguments (call), &method, &params, &done))
+	{
+		mcp_tool_call_return_result (call, done);
+		mcp_tool_result_unref (done);
+		return;
+	}
+	ctx->later (method, params, ctx->call_data, on_later, g_object_ref (call));
 }
 
 static JsonNode *
@@ -2876,8 +2937,9 @@ build_schema (const ToolSpec *spec)
 }
 
 McpServer *
-lrg_ctl_mcp_server_new (LrgCtlCallFunc call,
-                        gpointer       call_data)
+lrg_ctl_mcp_server_new (LrgCtlCallFunc  call,
+                        LrgCtlLaterFunc later,
+                        gpointer        call_data)
 {
 	McpServer *server = mcp_server_new (LRG_CTL_MCP_SERVER_NAME, LRG_EDITORCTL_VERSION);
 	gsize      i;
@@ -2895,9 +2957,12 @@ lrg_ctl_mcp_server_new (LrgCtlCallFunc call,
 		mcp_tool_set_open_world_hint (tool, FALSE);
 		ctx->spec = &tools[i];
 		ctx->call = call;
+		ctx->later = later;
 		ctx->call_data = call_data;
 		if (tools[i].kind == TOOL_SCREENSHOT)
 			mcp_server_add_deferred_tool (server, tool, handle_screenshot, ctx, g_free);
+		else if (later != NULL && (tools[i].kind == TOOL_RAW || lrg_ctl_takes_long (tools[i].method)))
+			mcp_server_add_deferred_tool (server, tool, handle_tool_later, ctx, g_free);
 		else
 			mcp_server_add_tool (server, tool, handle_tool, ctx, g_free);
 	}
