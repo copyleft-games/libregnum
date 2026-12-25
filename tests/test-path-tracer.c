@@ -3129,6 +3129,21 @@ test_smoke (void)
 		g_object_set (lrg_path_tracer_get_settings (pt), "max-bounces", 1000u, NULL);
 		lrg_path_tracer_set_sky_color (pt, 1.0f, 1.0f, 1.0f);
 		lrg_path_tracer_set_smoke (pt, smoke);
+		if (k == 0)
+		{
+			/* a cloudy liquid beside the picture leaves the smoke where it is */
+			const gfloat                  low[3] = { 20.0f, 0.0f, 0.0f };
+			const gfloat                  high[3] = { 20.04f, 0.04f, 0.04f };
+			const gfloat                  box[3] = { 0.04f, 0.04f, 0.04f };
+			g_autoptr(LrgLiquid)          water = lrg_liquid_new_preset ("water");
+			g_autoptr(LrgLiquidMatter)    ink = lrg_liquid_matter_new_preset ("ink");
+			g_autoptr(LrgLiquidParticles) liquid = lrg_liquid_particles_new (water, low, box, 0.01f, 2000, LRG_AIR_BACKEND_CPU, NULL, NULL);
+
+			lrg_liquid_particles_add_matter (liquid, ink);
+			lrg_liquid_particles_add_box (liquid, 0, low, high, NULL);
+			lrg_liquid_particles_advance (liquid, 0.01f);
+			g_assert_cmpuint (lrg_path_tracer_add_liquid (pt, liquid), ==, 1);
+		}
 		set_ortho (pt, 0.0f, 0.0f, 5.0f, 1.0f);
 		if (memory_only (pt))
 			continue;

@@ -607,6 +607,110 @@ test_life (void)
 	}
 }
 
+/* It is built anew when somebody builds on it, not because it moves: a part that
+ * lies between two numbers of any grid, and one that is turned half round. */
+static void
+test_built_once (void)
+{
+	Stage            stage;
+	LrgEntity3D     *part;
+	LrgPhysicsShape *was;
+	gfloat           half[4] = { 0.0f, 1.0f, 0.0f, 0.0f };
+	guint            i;
+
+	stage_open (&stage);
+	g_object_set (stage.ocean, "wind-speed", 7.0, NULL);
+	add_part (&stage, "plank", 0.3f, 0.2875f, 0.2f, 1.0f, 0.05f, 1.0f);
+	{
+		g_autoptr(GPtrArray) children = lrg_entity3d_get_children (stage.hull);
+
+		part = g_ptr_array_index (children, children->len - 1);
+	}
+	lrg_entity3d_set_rotation (part, half);
+	lrg_entity3d_set_position_xyz (stage.hull, 2000.0f, 0.0f, 0.0f);
+	stage_run (&stage, 0.5);
+	was = lrg_dynamics_world_get_shape (lrg_world3d_get_physics (stage.world), lrg_raft_component_get_body_id (stage.raft));
+	g_assert_nonnull (was);
+	for (i = 0; i < 600; i++)
+	{
+		lrg_world3d_step (stage.world, 1.0f / 60.0f);
+		g_assert_true (lrg_dynamics_world_get_shape (lrg_world3d_get_physics (stage.world), lrg_raft_component_get_body_id (stage.raft)) == was);
+	}
+	lrg_entity3d_set_position_xyz (part, 0.3f, 0.31f, 0.2f);
+	stage_run (&stage, 0.5);
+	g_assert_true (lrg_dynamics_world_get_shape (lrg_world3d_get_physics (stage.world), lrg_raft_component_get_body_id (stage.raft)) != was);
+	stage_close (&stage);
+}
+
+/* Properties count while it floats, and it goes on as it did when it is read. */
+static void
+test_changed (void)
+{
+	Stage                     stage;
+	LrgDynamicsWorld         *physics;
+	g_autoptr(LrgSaveContext) out = lrg_save_context_new_for_save ();
+	g_autoptr(LrgSaveContext) in = NULL;
+	g_autofree gchar         *saved = NULL;
+	const gfloat              speed[3] = { 1.0f, 0.0f, 0.5f };
+	const gfloat              spin[3] = { 0.0f, 0.3f, 0.0f };
+	gfloat                    friction, bounce, v[3], w[3];
+	guint                     id;
+
+	stage_open (&stage);
+	g_object_set (stage.raft, "well-length", 3.0, "well-width", 2.0, "well-height", 0.4, "well-floor", 0.35, NULL);
+	stage_run (&stage, 0.1);
+	lrg_deck_water_add (lrg_raft_component_get_water (stage.raft), 0.2);
+	stage_run (&stage, 0.1);
+	physics = lrg_world3d_get_physics (stage.world);
+	id = lrg_raft_component_get_body_id (stage.raft);
+	g_assert_cmpfloat (lrg_dynamics_world_get_mass (physics, id), >, lrg_raft_component_get_mass (stage.raft) + 100.0f);
+	g_object_set (stage.raft, "well-length", 0.0, "friction", 0.2, NULL);
+	g_assert_true (lrg_dynamics_world_get_body_material (physics, id, &friction, &bounce, NULL));
+	g_assert_cmpfloat_with_epsilon (friction, 0.2f, 1e-6f);
+	stage_run (&stage, 0.1);
+	g_assert_cmpfloat_with_epsilon (lrg_dynamics_world_get_mass (physics, id), lrg_raft_component_get_mass (stage.raft), 0.5f);
+
+	lrg_dynamics_world_set_linear_velocity (physics, id, speed, NULL);
+	lrg_dynamics_world_set_angular_velocity (physics, id, spin, NULL);
+	g_assert_true (lrg_saveable_save (LRG_SAVEABLE (stage.raft), out, NULL));
+	saved = lrg_save_context_to_string (out, NULL);
+	in = lrg_save_context_new_for_load (saved, NULL);
+	g_assert_true (lrg_saveable_load (LRG_SAVEABLE (stage.raft), in, NULL));
+	lrg_world3d_step (stage.world, 1.0f / 60.0f);
+	id = lrg_raft_component_get_body_id (stage.raft);
+	g_assert_true (lrg_dynamics_world_get_linear_velocity (physics, id, v, NULL));
+	g_assert_true (lrg_dynamics_world_get_angular_velocity (physics, id, w, NULL));
+	g_assert_cmpfloat_with_epsilon (v[0], 1.0f, 0.15f);
+	g_assert_cmpfloat_with_epsilon (v[2], 0.5f, 0.15f);
+	g_assert_cmpfloat_with_epsilon (w[1], 0.3f, 0.1f);
+	stage_close (&stage);
+}
+
+/* Somebody takes the bodies out of the physics: there are new ones, and nothing
+ * of the old ones stays (which memory checks see). */
+static void
+test_taken_away (void)
+{
+	Stage             stage;
+	LrgDynamicsWorld *physics;
+	guint             i;
+
+	stage_open (&stage);
+	stage_man (&stage, 8.0f, -1.0f, 0.0f);
+	physics = lrg_world3d_get_physics (stage.world);
+	for (i = 0; i < 4; i++)
+	{
+		const guint bodies = lrg_dynamics_world_get_body_count (physics);
+
+		stage_run (&stage, 0.1);
+		if (i > 0)
+			g_assert_cmpuint (lrg_dynamics_world_get_body_count (physics), ==, bodies + 2);
+		g_assert_true (lrg_dynamics_world_remove_body (physics, lrg_raft_component_get_body_id (stage.raft), NULL));
+		g_assert_true (lrg_dynamics_world_remove_body (physics, lrg_swimmer_component_get_body_id (stage.man), NULL));
+	}
+	stage_close (&stage);
+}
+
 int
 main (int    argc,
       char **argv)
@@ -622,5 +726,8 @@ main (int    argc,
 	g_test_add_func ("/ocean/raft/below-deck", test_below_deck);
 	g_test_add_func ("/ocean/raft/falls-in", test_falls_in);
 	g_test_add_func ("/ocean/raft/life", test_life);
+	g_test_add_func ("/ocean/raft/built-once", test_built_once);
+	g_test_add_func ("/ocean/raft/changed", test_changed);
+	g_test_add_func ("/ocean/raft/taken-away", test_taken_away);
 	return g_test_run ();
 }

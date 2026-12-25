@@ -680,7 +680,7 @@ static const EditorAirField fields[] = {
 	{ "bond-source3d", "shows", "Entity that is the slick", "Look", NULL },
 	{ "bond-source3d", "flames", "Entity that is there while it burns", "Look", NULL },
 	{ "ocean3d", "wind-speed", "Wind (m/s)", "Wind and waves", "range:0,80,0.5" },
-	{ "ocean3d", "wind-direction", "Blows to (degrees)", "Wind and waves", "range:-360,360,5" },
+	{ "ocean3d", "wind-heading", "Wind goes to (\302\260 from x to z)", "Wind and waves", "range:-360,360,5" },
 	{ "ocean3d", "follow-wind", "Takes the wind of the air", "Wind and waves", NULL },
 	{ "ocean3d", "fetch", "Open water upwind (m)", "Wind and waves", "range:1,100000000,1000" },
 	{ "ocean3d", "hours", "Has blown for (h, below 0: for ever)", "Wind and waves", "range:-1,100000,1" },

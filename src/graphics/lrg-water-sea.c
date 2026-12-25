@@ -24,6 +24,7 @@
 #include "graphics/lrg-draw-cull-private.h"
 #include "graphics/lrg-raylib-free-private.h"
 #include "core/lrg-math3d.h"
+#include "lighting/lrg-shadow-renderer.h"
 #include "lrg-log.h"
 
 #define HALF        (48)        /* cells from the middle of a ring to its edge */
@@ -45,7 +46,7 @@
 
 enum
 {
-	U_WAVE_COUNT, U_WAVE_A, U_WAVE_B, U_SEA_LEVEL, U_HAS_GROUND, U_GROUND_MAP, U_NEAR_MAP, U_SURF_MAP, U_FOAM_MAP,
+	U_WAVE_COUNT, U_WAVES, U_SEA_LEVEL, U_HAS_GROUND, U_GROUND_MAP, U_GROUND_BASE, U_NEAR_MAP, U_SURF_MAP, U_FOAM_MAP,
 	U_RING, U_INNER, U_EYE_REL, U_LIT, U_VIEW, U_FOAM_COLOR, U_HORIZON, U_ZENITH, U_SUN_DIR, U_GLINT, U_OPTICS,
 	U_HAS_SCENE, U_SCREEN, U_VIEW_PROJ, U_INV_VIEW_PROJ, U_HAS_DEPTH, U_DEPTH_LIN, U_MARCHED, U_SURFACE_EX, U_RIPPLE,
 	U_LINEAR, U_ABSORB, U_SCATTER, U_LIGHT_DOWN, U_CAUSTIC_SIZE, U_CAUSTIC_SHARE, U_DAYLIGHT, U_SURFACE_PLANE, U_LENS, U_BEND, U_HULL_COUNT, U_HULLS, U_HULL_WAY, U_SQUARE, U_SQUARES,
@@ -53,7 +54,7 @@ enum
 };
 
 static const gchar *const uniform_names[N_UNIFORMS] = {
-	"waveCount", "waveA", "waveB", "seaLevel", "hasGround", "groundMap", "nearMap", "surfMap", "foamMap",
+	"waveCount", "waveTex", "seaLevel", "hasGround", "groundMap", "groundBase", "nearMap", "surfMap", "foamMap",
 	"ring", "inner", "eyeRel", "lit", "viewPos", "foamColor", "skyHorizon", "skyZenith", "sunDir", "glintColor", "optics",
 	"hasScene", "screenSize", "viewProj", "invViewProj", "hasDepth", "depthLin", "marched", "surfaceEx", "ripple",
 	"outputLinear", "absorb", "scatter", "lightDown", "causticSize", "causticShare", "daylight", "surfacePlane", "lens", "bend", "hullCount", "hulls", "hullWay", "square", "squares"
@@ -91,6 +92,9 @@ struct _WaterSea
 	SeaTexture    foam;
 	SeaTexture    surf;
 	SeaTexture    ground;
+	gfloat        ground_base; /* what its heights count from */
+	guint         waves;       /* the picture of them */
+	gboolean      waves_sent;
 	guint16      *half;        /* waiting for the card: near, foam, surf, ground */
 	GArray       *waiting[4];
 	guint         size[4];
@@ -186,6 +190,10 @@ _lrg_water_sea_release_gpu (WaterSea *self)
 	texture_drop (&self->foam);
 	texture_drop (&self->surf);
 	texture_drop (&self->ground);
+	if (self->waves != 0 && IsWindowReady ())
+		rlUnloadTexture (self->waves);
+	self->waves = 0;
+	self->waves_sent = FALSE;
 	if (self->caustics.id != 0 && IsWindowReady ())
 		UnloadRenderTexture (self->caustics);
 	memset (&self->caustics, 0, sizeof self->caustics);
@@ -268,10 +276,18 @@ _lrg_water_sea_set (WaterSea            *self,
 {
 	self->input = *input;
 	self->input.n_waves = MIN (input->n_waves, (guint) WATER_SEA_WAVES);
+	self->waves_sent = FALSE;
 	take_map (self, 0, &self->near, &input->near, 1, 0.0f);
 	take_map (self, 1, &self->foam, &input->foam, 1, 0.0f);
 	take_map (self, 2, &self->surf, &input->surf, 4, input->level);
-	take_map (self, 3, &self->ground, &input->ground, 1, 0.0f);
+	/* Half floats have steps of half a metre at 600 m, so heights count from
+	 * near the level.  Not from the level: with each tide all would be sent anew. */
+	if (fabsf (input->level - self->ground_base) > 12.0f)
+	{
+		self->ground_base = floorf (input->level / 16.0f + 0.5f) * 16.0f;
+		self->ground.sent = FALSE;
+	}
+	take_map (self, 3, &self->ground, &input->ground, 1, self->ground_base);
 	if (self->ground.place[3] < 1.0f)
 		self->input.has_ground = FALSE;
 	self->set = TRUE;
@@ -517,6 +533,37 @@ to_linear (gfloat c)
 	return powf (MAX (c, 0.0f), 2.2f);
 }
 
+static void bind_texture (const SeaProgram *p,
+                          gint              location,
+                          gint              slot,
+                          guint             id);
+
+/* The waves as a picture of two rows.  Of the units that are left the ninth is
+ * nobody's where the driver has many; else that of lamps' shadows, which the
+ * shaders here do not have. */
+static void
+put_wave_picture (WaterSea         *self,
+                  const SeaProgram *p)
+{
+	const WaterSeaInput *in = &self->input;
+	gfloat               rows[2 * WATER_SEA_WAVES * 4];
+
+	if (p->at[U_WAVES] < 0)
+		return;
+	if (!self->waves_sent)
+	{
+		memcpy (rows, in->a, sizeof in->a);
+		memcpy (rows + WATER_SEA_WAVES * 4, in->b, sizeof in->b);
+		if (self->waves == 0)
+			self->waves = rlLoadTexture (rows, WATER_SEA_WAVES, 2, RL_PIXELFORMAT_UNCOMPRESSED_R32G32B32A32, 1);
+		else
+			rlUpdateTexture (self->waves, 0, 0, WATER_SEA_WAVES, 2, RL_PIXELFORMAT_UNCOMPRESSED_R32G32B32A32, rows);
+		self->waves_sent = self->waves != 0;
+	}
+	bind_texture (p, p->at[U_WAVES], lrg_light_set_has_all_units_private () ? 9 : LRG_SHADOW_POINT_UNIT, self->waves);
+	rlActiveTextureSlot (0);
+}
+
 /* The waves and the maps on them. */
 static void
 put_waves (WaterSea         *self,
@@ -527,16 +574,14 @@ put_waves (WaterSea         *self,
 	const gfloat         level[4] = { in->level, in->lift, in->significant, in->breaks };
 	const gfloat         rel[4] = { (gfloat) (eye[0] - in->origin[0]), (gfloat) (eye[2] - in->origin[1]), (gfloat) in->origin[0], (gfloat) in->origin[1] };
 
-	put_int (p, U_WAVE_COUNT, (gint) in->n_waves);
-	if (in->n_waves > 0)
-	{
-		SetShaderValueV (p->shader, p->at[U_WAVE_A], in->a, SHADER_UNIFORM_VEC4, (gint) in->n_waves);
-		SetShaderValueV (p->shader, p->at[U_WAVE_B], in->b, SHADER_UNIFORM_VEC4, (gint) in->n_waves);
-	}
+	put_wave_picture (self, p);
+	/* without the picture the water is flat */
+	put_int (p, U_WAVE_COUNT, self->waves != 0 ? (gint) in->n_waves : 0);
 	put (p, U_SEA_LEVEL, level, SHADER_UNIFORM_VEC4);
 	put (p, U_EYE_REL, rel, SHADER_UNIFORM_VEC4);
 	put_int (p, U_HAS_GROUND, in->has_ground ? 1 : 0);
 	put (p, U_GROUND_MAP, self->ground.place, SHADER_UNIFORM_VEC4);
+	put (p, U_GROUND_BASE, &self->ground_base, SHADER_UNIFORM_FLOAT);
 	put (p, U_NEAR_MAP, self->near.place, SHADER_UNIFORM_VEC4);
 	put (p, U_SURF_MAP, self->surf.place, SHADER_UNIFORM_VEC4);
 	put (p, U_FOAM_MAP, self->foam.place, SHADER_UNIFORM_VEC4);
@@ -677,10 +722,6 @@ draw_caustics (WaterSea           *self,
  * Drawing
  * ========================================================================== */
 
-static void bind_texture (const SeaProgram *p,
-                          gint              location,
-                          gint              slot,
-                          guint             id);
 static void draw_full    (void);
 
 /* The slopes near the camera, some 30 m around it. */
@@ -961,43 +1002,22 @@ draw_full (void)
 	rlEnableDepthTest ();
 }
 
-/* The surface around the camera as a plane: height at the eye, and its slopes. */
+/* The surface around the camera as a plane: height at the eye, and its slopes.
+ * The ocean says what they are, with ground, surf and wakes, so that one is in
+ * the water where the surface that is drawn goes over the eye. */
 static void
 plane_at (WaterSea     *self,
           const gfloat *eye,
           gfloat       *out)
 {
 	const WaterSeaInput *in = &self->input;
-	const gdouble        x = eye[0] - in->origin[0];
-	const gdouble        z = eye[2] - in->origin[1];
-	gdouble              a = x, b = z;
-	gdouble              y = 0.0, sx = 0.0, sz = 0.0;
-	guint                round;
-	guint                i;
+	/* the other eye of a headset, not another camera */
+	const gfloat         dx = (gfloat) CLAMP (eye[0] - in->eye[0], -0.5, 0.5);
+	const gfloat         dz = (gfloat) CLAMP (eye[2] - in->eye[1], -0.5, 0.5);
 
-	for (round = 0; round < 6; round++)
-	{
-		gdouble mx = 0.0, mz = 0.0;
-
-		y = sx = sz = 0.0;
-		for (i = 0; i < in->n_waves; i++)
-		{
-			const gfloat *wa = &in->a[i * 4];
-			const gdouble t = wa[3] * (wa[0] * a + wa[1] * b) + in->b[i * 4];
-			const gdouble c = cos (t);
-
-			mx += in->b[i * 4 + 1] * wa[2] * wa[0] * c;
-			mz += in->b[i * 4 + 1] * wa[2] * wa[1] * c;
-			y += wa[2] * sin (t);
-			sx += wa[3] * wa[2] * wa[0] * c;
-			sz += wa[3] * wa[2] * wa[1] * c;
-		}
-		a = x - mx;
-		b = z - mz;
-	}
-	out[0] = (gfloat) sx;
-	out[1] = (gfloat) sz;
-	out[2] = in->level + in->lift + (gfloat) y;
+	out[0] = in->eye_plane[0];
+	out[1] = in->eye_plane[1];
+	out[2] = in->eye_plane[2] + out[0] * dx + out[1] * dz;
 	out[3] = 0.0f;
 }
 

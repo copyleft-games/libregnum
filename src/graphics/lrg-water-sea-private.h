@@ -63,6 +63,8 @@ typedef struct
 	gfloat      caustics;                    /* 0 to 1 */
 	gfloat      lens;                        /* drops on the lens, 0 to 1 */
 	gdouble     time;
+	gdouble     eye[2];                      /* x and z of the camera */
+	gfloat      eye_plane[3];                /* dy/dx, dy/dz and height of the surface there */
 } WaterSeaInput;
 
 /* What the surface itself knows. */

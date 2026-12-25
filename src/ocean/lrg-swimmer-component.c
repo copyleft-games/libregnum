@@ -19,6 +19,7 @@
 #include "lrg-ocean-component-private.h"
 #include "../air/lrg-air-flow-component-private.h"
 #include "../air/lrg-air-gas-private.h"
+#include "../core/lrg-math3d.h"
 #include "../liquid/lrg-liquid-component-private.h"
 #include "../person/lrg-person-component.h"
 #include "../save/lrg-saveable.h"
@@ -61,6 +62,7 @@ struct _LrgSwimmerComponent
 	LrgLiquidFloating *floats;
 	guint              body;
 	gfloat             center[3];
+	gfloat             speed[3];       /* of the next body: m/s */
 	gfloat             way[3];
 	gfloat             effort;
 	gfloat             heading;        /* radians, x towards -z like the entity's turn */
@@ -164,7 +166,8 @@ ensure_body (LrgSwimmerComponent *self,
 		apply (self);
 	if (self->saved != NULL)
 	{
-		(void) _lrg_swimmer_from_text (self->swimmer, self->saved);
+		if (!_lrg_swimmer_from_text (self->swimmer, self->saved))
+			g_warning ("LrgSwimmerComponent: the saved body cannot be read, so it is as new");
 		g_clear_pointer (&self->saved, g_free);
 	}
 	if (self->physics != physics || self->home != world)
@@ -181,19 +184,36 @@ ensure_body (LrgSwimmerComponent *self,
 
 		if (lrg_dynamics_world_get_body_kind (physics, self->body, &kind, NULL))
 			return TRUE;
-		self->body = NOBODY;     /* somebody took it away */
+		/* somebody took it away */
+		self->body = NOBODY;
+		g_clear_pointer (&self->floats, _lrg_liquid_floating_leave);
+		g_clear_object (&self->shape);
 	}
 	{
 		const gfloat h = lrg_swimmer_get_height (self->swimmer);
+		const gfloat y[3] = { 0.0f, 1.0f, 0.0f };
+		const gfloat z[3] = { 0.0f, 0.0f, 1.0f };
 		gfloat       p[3];
-		gfloat       m[16];
+		gfloat       q[4];
+		gfloat       up[3];
+		gfloat       side[3];
+		guint        k;
 
 		lrg_entity3d_get_world_position (entity, p);
-		lrg_entity3d_get_world_matrix (entity, m);
-		if (!isfinite (p[0]) || !isfinite (p[1]) || !isfinite (p[2]))
+		lrg_entity3d_get_world_rotation (entity, q);
+		if (!isfinite (p[0]) || !isfinite (p[1]) || !isfinite (p[2]) || !isfinite (q[0] + q[1] + q[2] + q[3]))
 			return FALSE;
-		self->heading = atan2f (-m[2], m[0]);
-		p[1] += 0.5f * h;
+		/* The entity is at the feet of a body that may lie, with its head down
+		 * even (show()): the middle is along the body, and only the axis across
+		 * says where it heads. */
+		lrg_math3d_quat_rotate_vector (q, y, up);
+		lrg_math3d_quat_rotate_vector (q, z, side);
+		self->heading = atan2f (side[0], side[2]);
+		for (k = 0; k < 3; k++)
+			p[k] += 0.5f * h * up[k];
+		memcpy (self->lie, q, sizeof q);
+		if (up[1] < 0.7f)
+			self->swim = 1.0f;
 		self->shape = lrg_physics_shape_new_capsule (RADIUS, 0.5f * h - RADIUS);
 		if (!lrg_dynamics_world_add_body (physics, self->shape, LRG_DYNAMICS_BODY_DYNAMIC, lrg_swimmer_get_mass (self->swimmer), p, NULL, &self->body,
 		                                  NULL))
@@ -202,6 +222,8 @@ ensure_body (LrgSwimmerComponent *self,
 			return FALSE;
 		}
 		memcpy (self->center, p, sizeof p);
+		lrg_dynamics_world_set_linear_velocity (physics, self->body, self->speed, NULL);
+		memset (self->speed, 0, sizeof self->speed);
 		/* it does not fall over, and its legs do the rubbing */
 		lrg_dynamics_world_set_inertia_diagonal (physics, self->body, 1e6f, 1e6f, 1e6f, NULL);
 		lrg_dynamics_world_set_body_material (physics, self->body, 0.0f, 0.0f, NULL);
@@ -767,6 +789,9 @@ lrg_swimmer_component_set_property (GObject      *object,
 	/* another body */
 	if (prop_id == PROP_MASS || prop_id == PROP_HEIGHT || prop_id == PROP_FAT)
 	{
+		/* but the same way through the water */
+		if (self->body != NOBODY)
+			(void) lrg_dynamics_world_get_linear_velocity (self->physics, self->body, self->speed, NULL);
 		drop_body (self);
 		g_clear_object (&self->swimmer);
 	}
@@ -1060,9 +1085,14 @@ lrg_swimmer_component_save (LrgSaveable     *saveable,
 {
 	LrgSwimmerComponent *self = LRG_SWIMMER_COMPONENT (saveable);
 	g_autofree gchar    *text = self->saved != NULL ? g_strdup (self->saved) : _lrg_swimmer_to_text (lrg_swimmer_component_get_swimmer (self));
+	gfloat               speed[3];
 
 	(void) error;
 	lrg_save_context_write_string (context, "body", text);
+	memcpy (speed, self->speed, sizeof speed);
+	if (self->body != NOBODY)
+		(void) lrg_dynamics_world_get_linear_velocity (self->physics, self->body, speed, NULL);
+	_lrg_ocean_write_speed (context, "speed", speed);
 	return TRUE;
 }
 
@@ -1081,6 +1111,7 @@ lrg_swimmer_component_load (LrgSaveable     *saveable,
 		self->saved = g_strdup (text);
 		/* where it stands the entity knows */
 		drop_body (self);
+		_lrg_ocean_read_speed (context, "speed", self->speed);
 	}
 	return TRUE;
 }

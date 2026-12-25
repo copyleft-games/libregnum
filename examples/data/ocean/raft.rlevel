@@ -26,7 +26,7 @@ nodes:
     guid: c1000000-0000-4000-8000-000000000003
     transform: {location: [0, 0, 0]}
     components:
-      - {type: ocean3d, props: {wind-speed: 7, wind-direction: 200, hours: 5, fetch: 30000, swell-height: 0.7, swell-period: 8, swell-direction: 170, depth: 12, algae: 0.25, near-cells: 128, near-cell: 0.35, seed: 3}}
+      - {type: ocean3d, props: {wind-speed: 7, wind-heading: 200, hours: 5, fetch: 30000, swell-height: 0.7, swell-period: 8, swell-direction: 170, depth: 12, algae: 0.25, near-cells: 128, near-cell: 0.35, seed: 3}}
       - {type: air-sound3d, props: {size-x: 20, size-y: 8, size-z: 20, cell: 0.5, live-cell: 0}}
   - name: Sand
     guid: c1000000-0000-4000-8000-000000000004

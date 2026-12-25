@@ -66,6 +66,8 @@ main (void)
 
 =lrg_deck_water_advance()= asks an =LrgDeckWaterFunc= for the water outside. =lrg_deck_water_add()=, =lrg_deck_water_get_volume()=, =lrg_deck_water_get_inflow()=, =lrg_deck_water_get_center()=, =lrg_deck_water_get_level()=, =lrg_deck_water_get_kept_out()=.
 
+The water in the well and how the raft moves are saved with a game; where it is the entity knows. All properties may change while it floats. Parts may be added, moved and taken away too: it looks a few times a second, and a part that moved by less than half a centimetre has not.
+
 =lrg_dynamics_world_set_mass_properties()= is new for all this: a body that is not equally heavy everywhere.
 
 ** Checks
