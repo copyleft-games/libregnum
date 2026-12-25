@@ -180,9 +180,9 @@ Blood's yield stress is 1.5 to 5 mPa at 45 % cells (Merrill and others, in Fedos
 | Radius of what it covers | 12.66, 11.14, 6.35 mm | 12.85, 11.61, 6.09 | 12.83, 11.63, 5.97 |
 | Height of a puddle of 1.3 ml, 60 and 110 degrees | Young and Laplace: 2.93, 4.71 mm | 3.04, 4.12 | 2.97, 4.22 |
 | Water climbs between plates 5 mm apart, 45 degrees | Jurin 1718: 2.10 mm | 2.10 | 1.98 |
-| Under a ceiling, 0.55 and 1.7 times the most that hangs (Padday and Pitt 1973) | stays; falls | 0, 82 % fall | XX |
+| Under a ceiling, 0.55 and 1.7 times the most that hangs (Padday and Pitt 1973) | stays; falls | 0, 82 % fall | 0, 82 % |
 | On a slope 0.3 and 1.35 times as steep as Furmidge has it, in a second | stays; runs | 0.2 mm, 25 mm | 0.3 mm |
-| Under a plate that goes 20 mm aside | goes along | 18.8 mm | 16.7 to 19.1 mm in five runs |
+| Under a plate that goes 20 mm aside | goes along | 18.8 mm | 16.7 to 19.1 mm in eight runs |
 
 =tests/test-liquid-thick.c=:
 

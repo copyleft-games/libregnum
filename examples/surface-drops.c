@@ -274,26 +274,56 @@ warmed (Stage           *stage,
 	}
 }
 
-/* Milliseconds a picture takes. */
-static gdouble
-pictures (Stage *stage)
+static gint
+by_size (gconstpointer a,
+         gconstpointer b)
 {
-	const guint n = 120;
-	gint64      start = 0;
-	guint       i;
+	const gdouble x = *(const gdouble *) a;
+	const gdouble y = *(const gdouble *) b;
 
-	for (i = 0; i < n + 10; i++)
-	{
-		if (i == 10)
-		{
-			UnloadImage (LoadImageFromTexture (*(Texture2D *) grl_texture_get_handle (grl_render_texture_get_texture (stage->target))));
-			start = g_get_monotonic_time ();
-		}
-		lrg_world3d_renderer_render (stage->renderer, stage->world, NULL, stage->target, WIDTH, HEIGHT);
-		rlDrawRenderBatchActive ();
-	}
+	return (x > y) - (x < y);
+}
+
+/* Milliseconds from the start of a picture until the card is through with it. */
+static gdouble
+picture (Stage *stage)
+{
+	const gint64 start = g_get_monotonic_time ();
+
+	lrg_world3d_renderer_render (stage->renderer, stage->world, NULL, stage->target, WIDTH, HEIGHT);
+	rlDrawRenderBatchActive ();
 	UnloadImage (LoadImageFromTexture (*(Texture2D *) grl_texture_get_handle (grl_render_texture_get_texture (stage->target))));
-	return (gdouble) (g_get_monotonic_time () - start) / (n * 1e3);
+	return (gdouble) (g_get_monotonic_time () - start) / 1e3;
+}
+
+/* By how much a picture with them takes longer than one without: the middle of many
+ * pairs, as others may be at work on the machine. */
+static gdouble
+pictures (Stage                     *stage,
+          LrgSurfaceDropsComponent **shown,
+          guint                      n_shown,
+          gdouble                   *out_without)
+{
+	gdouble more[61];
+	gdouble without[61];
+	guint   i;
+	guint   k;
+
+	for (i = 0; i < G_N_ELEMENTS (more) + 4; i++)
+	{
+		const guint j = i < 4 ? 0 : i - 4;
+
+		for (k = 0; k < n_shown; k++)
+			lrg_component_set_enabled (LRG_COMPONENT (shown[k]), FALSE);
+		without[j] = picture (stage);
+		for (k = 0; k < n_shown; k++)
+			lrg_component_set_enabled (LRG_COMPONENT (shown[k]), TRUE);
+		more[j] = picture (stage) - without[j];
+	}
+	qsort (more, G_N_ELEMENTS (more), sizeof *more, by_size);
+	qsort (without, G_N_ELEMENTS (without), sizeof *without, by_size);
+	*out_without = without[G_N_ELEMENTS (without) / 2];
+	return more[G_N_ELEMENTS (more) / 2];
 }
 
 /* What the drops cost, in each quality, near and eight times as far away. */
@@ -309,6 +339,8 @@ bench (Stage                    *stage,
 	const gfloat        away[3] = { to[0] + 8.0f * (from[0] - to[0]), to[1] + 8.0f * (from[1] - to[1]), to[2] + 8.0f * (from[2] - to[2]) };
 	gint64              start;
 	guint               far;
+	gdouble             least = G_MAXDOUBLE;
+	guint               round;
 	guint               quality;
 	guint               n;
 	guint               i;
@@ -320,23 +352,26 @@ bench (Stage                    *stage,
 		if (drops == NULL)
 			drops = lrg_surface_drops_component_get_drops (shown);
 	}
-	start = g_get_monotonic_time ();
-	for (i = 0; i < 120; i++)
-		lrg_surface_drops_advance (drops, 1.0 / 60.0);
+	for (round = 0; round < 12; round++)
+	{
+		start = g_get_monotonic_time ();
+		for (i = 0; i < 10; i++)
+			lrg_surface_drops_advance (drops, 1.0 / 60.0);
+		least = MIN (least, (gdouble) (g_get_monotonic_time () - start) / 10e3);
+	}
 	(void) lrg_surface_drops_get_drops (drops, &n);
-	g_print ("%u drops; processor: %.2f ms a frame\n", n, (gdouble) (g_get_monotonic_time () - start) / 120e3);
+	g_print ("%u drops; processor: %.2f ms a frame, the quickest of 12 rounds\n", n, least);
 	for (far = 0; far < 2; far++)
 	{
-		gdouble without;
-
 		stage_look (stage, far ? away : from, to);
-		lrg_component_set_enabled (LRG_COMPONENT (shown), FALSE);
-		without = pictures (stage);
-		lrg_component_set_enabled (LRG_COMPONENT (shown), TRUE);
 		for (quality = 0; quality < 3; quality++)
 		{
+			gdouble without;
+			gdouble more;
+
 			g_object_set (shown, "quality", quality, NULL);
-			g_print ("%s, %s: %.2f ms of a picture of %.2f\n", far ? "far" : "near", names[quality], pictures (stage) - without, without);
+			more = pictures (stage, &shown, 1, &without);
+			g_print ("%s, %s: %.2f ms of a picture of %.2f\n", far ? "far" : "near", names[quality], more, without);
 		}
 	}
 }
@@ -1226,6 +1261,8 @@ run_people (Stage *stage)
 	const gfloat              to[3] = { 0.0f, 1.2f, -2.0f };
 	LrgSurfaceDropsComponent *all[20];
 	guint                     quality;
+	guint                     round;
+	guint                     off;
 	guint                     i;
 
 	stage->bench = TRUE;
@@ -1241,46 +1278,36 @@ run_people (Stage *stage)
 			return 1;
 	}
 	stage_look (stage, from, to);
-	for (quality = 0; quality < 4; quality++)
+	for (i = 0; i < G_N_ELEMENTS (all); i++)
+		g_object_set (all[i], "sleeps", FALSE, NULL);
+	for (i = 0; i < 600; i++)
+		lrg_world3d_step (stage->world, 1.0f / 60.0f);
+	for (off = 0; off < 2; off++)
 	{
-		gint64  start;
-		gdouble thread;
-		guint   drops = 0;
-		guint   n;
+		gdouble least = G_MAXDOUBLE;
 
 		for (i = 0; i < G_N_ELEMENTS (all); i++)
+			lrg_component_set_enabled (LRG_COMPONENT (all[i]), !off);
+		for (round = 0; round < 12; round++)
 		{
-			if (quality < 3)
-				g_object_set (all[i], "quality", quality, NULL);
-			lrg_component_set_enabled (LRG_COMPONENT (all[i]), quality < 3);
+			const gint64 start = g_get_monotonic_time ();
+
+			for (i = 0; i < 10; i++)
+				lrg_world3d_step (stage->world, 1.0f / 60.0f);
+			least = MIN (least, (gdouble) (g_get_monotonic_time () - start) / 10e3);
 		}
-		for (i = 0; i < (quality == 0 ? 600 : 30); i++)
-		{
-			lrg_world3d_step (stage->world, 1.0f / 60.0f);
-			if (i % 10 == 0 || quality > 0)
-				lrg_world3d_renderer_render (stage->renderer, stage->world, NULL, stage->target, WIDTH, HEIGHT);
-			rlDrawRenderBatchActive ();
-		}
-		UnloadImage (LoadImageFromTexture (*(Texture2D *) grl_texture_get_handle (grl_render_texture_get_texture (stage->target))));
-		start = g_get_monotonic_time ();
-		for (i = 0; i < 120; i++)
-			lrg_world3d_step (stage->world, 1.0f / 60.0f);
-		thread = (gdouble) (g_get_monotonic_time () - start) / 120e3;
-		start = g_get_monotonic_time ();
-		for (i = 0; i < 120; i++)
-		{
-			lrg_world3d_renderer_render (stage->renderer, stage->world, NULL, stage->target, WIDTH, HEIGHT);
-			rlDrawRenderBatchActive ();
-		}
-		UnloadImage (LoadImageFromTexture (*(Texture2D *) grl_texture_get_handle (grl_render_texture_get_texture (stage->target))));
+		g_print ("%s: a step of the world %.2f ms, the quickest of 12 rounds\n", off ? "without them" : "twenty people in the rain", least);
+	}
+	for (quality = 0; quality < 3; quality++)
+	{
+		static const gchar *names[] = { "low", "high", "full" };
+		gdouble             without;
+		gdouble             more;
+
 		for (i = 0; i < G_N_ELEMENTS (all); i++)
-			if (lrg_surface_drops_component_get_drops (all[i]) != NULL)
-			{
-				(void) lrg_surface_drops_get_drops (lrg_surface_drops_component_get_drops (all[i]), &n);
-				drops += n;
-			}
-		g_print ("%s: %u drops; a step of the world %.2f ms, a picture %.2f ms\n", quality == 0 ? "low" : quality == 1 ? "high" : quality == 2 ? "full" : "without them", drops,
-		         thread, (gdouble) (g_get_monotonic_time () - start) / 120e3);
+			g_object_set (all[i], "quality", quality, NULL);
+		more = pictures (stage, all, G_N_ELEMENTS (all), &without);
+		g_print ("%s: %.2f ms of a picture of %.2f\n", names[quality], more, without);
 	}
 	return 0;
 }
