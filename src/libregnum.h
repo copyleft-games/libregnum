@@ -694,6 +694,12 @@
 #include "depth/lrg-hull-mount-component.h"
 #include "depth/lrg-ship-component.h"
 
+/* Substance: what things are made of, and what time and heat make of them */
+#include "substance/lrg-substance-ask.h"
+#include "substance/lrg-climate.h"
+#include "substance/lrg-ageing-law.h"
+#include "substance/lrg-ageing.h"
+
 /* Ocean: open water and people in it */
 #include "ocean/lrg-sea.h"
 #include "ocean/lrg-sea-patch.h"

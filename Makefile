@@ -656,6 +656,10 @@ PUBLIC_HEADERS := \
 	src/liquid/lrg-liquid-sound.h \
 	src/liquid/lrg-liquid-bubbles.h \
 	src/liquid/lrg-liquid-bubbles-component.h \
+	src/substance/lrg-substance-ask.h \
+	src/substance/lrg-climate.h \
+	src/substance/lrg-ageing-law.h \
+	src/substance/lrg-ageing.h \
 	src/bond/lrg-volatility.h \
 	src/bond/lrg-bond.h \
 	src/bond/lrg-bond-component.h \
@@ -1789,6 +1793,10 @@ SOURCES := \
 	src/liquid/lrg-liquid-sound.c \
 	src/liquid/lrg-liquid-bubbles.c \
 	src/liquid/lrg-liquid-bubbles-component.c \
+	src/substance/lrg-climate.c \
+	src/substance/lrg-ageing-law.c \
+	src/substance/lrg-ageing-laws.c \
+	src/substance/lrg-ageing.c \
 	src/bond/lrg-volatility.c \
 	src/bond/lrg-bond.c \
 	src/bond/lrg-bond-life.c \
@@ -3728,6 +3736,7 @@ DOCS_CHECK_HEADERS := src/scripting/lrg-script-debugger.h src/scripting/lrg-scri
 	$(filter-out %-private.h,$(wildcard src/groom/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/air/*.h)) src/graphics/lrg-gpu-compute.h \
 	$(filter-out %-private.h,$(filter-out %-glsl.h,$(wildcard src/liquid/*.h))) \
+	$(filter-out %-private.h,$(wildcard src/substance/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/bond/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/depth/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/ocean/*.h)) \
