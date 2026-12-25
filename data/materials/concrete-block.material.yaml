@@ -1,0 +1,32 @@
+type: material
+title: Concrete block, for walls
+class: stone
+about: The stuff of the block; a hollow one weighs about half of what it fills.
+density: 2000 kg/m3
+porosity: 0.2
+stiffness: 14 GPa
+tensile-strength: 1.4 MPa
+compressive-strength: 14 MPa
+toughness: 0.5 MPa m^1/2
+conductivity: 1.1 W/(m K)
+expansion: 9.8e-6 1/K
+softening-point: 600 C
+emissivity: 0.94
+water-capacity: 0.09
+water-uptake: 0.08 kg/(m2 s^1/2)
+sound-absorption: { frequency: { 125 Hz: 0.36, 250 Hz: 0.44, 500 Hz: 0.31, 1000 Hz: 0.29, 2000 Hz: 0.39, 4000 Hz: 0.25 } }
+color: "#a3a29b"
+break-pattern: brick
+chunk-size: 0.2 m
+sources:
+  cmha.org/resource/cmu-tec-001, border of normal weight; least mean strength 13.8 MPa (ASTM C90): density, compressive-strength
+  en.wikipedia.org/wiki/Fracture_toughness, lower half of 0.2 to 1.4 for concrete: toughness
+  engineeringtoolbox.com/thermal-conductivity-d_429.html, dense concrete 1.0 to 1.8: conductivity
+  engineeringtoolbox.com/linear-expansion-coefficients-d_95.html, concrete structure: expansion
+  engineeringtoolbox.com/emissivity-coefficients-d_447.html, concrete, rough: emissivity
+  coldregionsresearch.tpub.com/SR97_16/SR97_160010.htm, less than the 208 kg/m3 allowed by ASTM C90: water-capacity
+  sengpielaudio.com/calculator-RT60Coeff.htm, coarse block: sound-absorption
+  "guess: a little more than the water it takes up": porosity
+  "guess: weaker and more open than poured concrete": stiffness, water-uptake
+  "guess: a tenth of the compressive strength": tensile-strength
+  guess: softening-point, color, break-pattern, chunk-size

@@ -1,0 +1,33 @@
+type: material
+title: Leather, of cattle, tanned
+class: fibre
+density: 860 kg/m3
+porosity: 0.42
+stiffness: 100 MPa
+tensile-strength: 45 MPa
+strain-at-break: 0.35
+toughness: 3 MPa m^1/2
+hardness: 10 MPa
+grain-ratio: 0.8
+friction: 0.54
+friction-wet: 0.3
+friction-at-rest: 0.6
+conductivity: { value: 0.14 W/(m K), wetness: { 0: 1, 0.5: 2.5 } }
+heat-capacity: 1500 J/(kg K)
+ignition-point: 400 C
+char-share: 0.3
+water-capacity: 0.45
+water-uptake: 0.03 kg/(m2 s^1/2)
+water-angle: 80 degrees
+color: "#7b4e2d"
+break-pattern: slice
+sources:
+  engineeringtoolbox.com/density-solids-d_1265.html, dry: density
+  "VII conference Contemporary trends in the textile industry, Belgrade 2024 (10.5937/CT_ITI24030L), across and along the back, chrome-tanned 40 to 71, vegetable-tanned 19 to 45 MPa, 23 to 49 %": tensile-strength, strain-at-break
+  engineeringtoolbox.com/friction-coefficients-d_778.html, on oak and on cast iron: friction-at-rest
+  engineeringtoolbox.com/thermal-conductivity-d_429.html, dry; wet a guess: conductivity
+  engineeringtoolbox.com/specific-heat-solids-d_154.html, dry: heat-capacity
+  engineeringtoolbox.com/friction-coefficients-d_778.html, on oak 0.52, on cast iron 0.56: friction
+  "guess: soft at first, stiffer as it is pulled; this is between": stiffness
+  "guess: fibres of 1450 kg/m3; not all pores fill": porosity, water-capacity
+  guess: toughness, hardness, grain-ratio, friction-wet, ignition-point, char-share, water-uptake, water-angle, color, break-pattern

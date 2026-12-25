@@ -1,0 +1,34 @@
+type: material
+title: Tin
+class: metal
+density: 7310 kg/m3
+stiffness: 47 GPa
+poisson-ratio: 0.33
+yield-strength: 11 MPa
+tensile-strength: 14.5 MPa
+strain-at-break: 0.65
+toughness: 22 MPa m^1/2
+hardness: 40 MPa
+damping: 0.03
+conductivity: 67 W/(m K)
+heat-capacity: 217 J/(kg K)
+expansion: 22e-6 1/K
+melting-point: 232 C
+melting-heat: 59 kJ/kg
+emissivity: 0.04
+friction: 0.32
+corrosion-rate: 0.3 um/year
+corrosion-rate-sea: 0.21 mm/year
+electrode-potential: -0.32 V
+resistivity: 1.1e-7 ohm m
+color: "#c8c9c6"
+sources:
+  periodictable.com/Elements/050/data.html: density, conductivity, heat-capacity, expansion, melting-point, resistivity
+  engineeringtoolbox.com/young-modulus-d_417.html: stiffness
+  "azom.com/properties.aspx?ArticleID=615, middle of 7 to 15 and 11 to 18 MPa, 0.55 to 0.75, 15 to 30, 30 to 50 MPa, 0.015 to 0.045": poisson-ratio, yield-strength, tensile-strength, strain-at-break, toughness, hardness, damping
+  engineeringtoolbox.com/fusion-heat-metals-d_1266.html: melting-heat
+  engineeringtoolbox.com/emissivity-coefficients-d_447.html, unoxidized: emissivity
+  engineeringtoolbox.com/friction-coefficients-d_778.html, on cast iron: friction
+  "Reinhart 1969, NCEL N-1023 (archive.org) table 24, 1.5 m deep, 8.3 mil/year in the first half year, in pits; 0.5 to 1.8 in the deep": corrosion-rate-sea
+  "corrosion.com.au, corrosion potentials in flowing sea water against calomel, -0.30 to -0.33": electrode-potential
+  guess: corrosion-rate, color

@@ -1,0 +1,52 @@
+type: material-class
+about: What is usual for wood, dry as in a room, along its grain.
+density: 600 kg/m3
+porosity: = 1 - density / 1540
+stiffness: 11 GPa
+poisson-ratio: 0.35
+shear-stiffness: = 0.07 * stiffness
+yield-strength: = 0.7 * tensile-strength
+tensile-strength: { value: 90 MPa, temperature: { 20 C: 1, 100 C: 0.65, 300 C: 0 }, wetness: { 0: 1, 0.16: 0.6 } }
+compressive-strength: = 0.5 * tensile-strength
+bending-strength: = tensile-strength
+shear-strength: = 0.12 * tensile-strength
+strain-at-break: 0.012
+toughness: 7 MPa m^1/2
+hardness: 40 MPa
+fatigue-strength: = 0.3 * tensile-strength
+strength-by-decade: 0.063
+damping: 0.02
+bounce: 0.4
+grain-ratio: 0.05
+grain-stiffness: 0.07
+friction: 0.4
+friction-wet: 0.25
+wear: 1e-3
+roughness-depth: 50 um
+conductivity: { value: 0.15 W/(m K), wetness: { 0: 1, 0.16: 1.5 } }
+heat-capacity: 1600 J/(kg K)
+expansion: 5e-6 1/K
+ignition-point: 300 C
+burning-heat: 13 MJ/kg
+burning-rate: 0.0065 kg/(m2 s)
+char-share: 0.15
+ash-share: 0.005
+melts-into: none
+emissivity: 0.9
+water-capacity: 1
+water-uptake: 0.01 kg/(m2 s^1/2)
+water-angle: 70 degrees
+water-angle-spread: 50 degrees
+surface-energy-apolar: 0.04 J/m2
+swelling: 0.12
+rot-rate: 0.1 1/year
+resistivity: 1e8 ohm m
+sound-absorption: { frequency: { 125 Hz: 0.28, 250 Hz: 0.22, 500 Hz: 0.17, 1000 Hz: 0.09, 2000 Hz: 0.10, 4000 Hz: 0.11 } }
+sound-scattering: 0.1
+color: "#a07a4c"
+dust-color: "#aa8c64"
+flame-color: "#ff8c28"
+smoke-color: "#6e6a64"
+break-pattern: splinter
+chunk-size: 0.15 m
+sound-family: wood

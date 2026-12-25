@@ -1,0 +1,32 @@
+type: material
+title: Sandstone
+class: stone
+density: 2200 kg/m3
+porosity: 0.17
+stiffness: 18 GPa
+poisson-ratio: 0.28
+tensile-strength: 4.5 MPa
+compressive-strength: 60 MPa
+toughness: 1.1 MPa m^1/2
+grain-size: 0.3 mm
+conductivity: 1.7 W/(m K)
+heat-capacity: 920 J/(kg K)
+expansion: 11.6e-6 1/K
+water-capacity: 0.077
+water-uptake: 0.05 kg/(m2 s^1/2)
+color: "#b89a6e"
+dust-color: "#cdb48c"
+sources:
+  engineeringtoolbox.com/density-solids-d_1265.html, 2100 to 2400: density
+  TU Freiberg, Konietzky, Useful numbers for geotechnical engineers 2022, 5 to 30 %: porosity
+  TU Freiberg, Konietzky, Useful numbers for geotechnical engineers 2022, 5 to 50 GPa; Penn State has 1 to 20: stiffness
+  TU Freiberg, Konietzky, Useful numbers for geotechnical engineers 2022, 0.2 to 0.4: poisson-ratio
+  TU Freiberg, Konietzky, Useful numbers for geotechnical engineers 2022, 1 to 15 MPa: tensile-strength
+  engineeringtoolbox.com/compression-tension-strength-d_1352.html; TU Freiberg has 20 to 170 MPa: compressive-strength
+  TU Freiberg, Konietzky, Useful numbers for geotechnical engineers 2022, 1 to 2: toughness
+  engineeringtoolbox.com/thermal-conductivity-d_429.html: conductivity
+  engineeringtoolbox.com/specific-heat-solids-d_154.html: heat-capacity
+  engineeringtoolbox.com/linear-expansion-coefficients-d_95.html: expansion
+  "guess: its pores full of water": water-capacity
+  "guess: Greetland sandstone with 9.5 % of pores has 0.007, unusually low (Hall, Notes and queries 8); this one has twice the pores": water-uptake
+  guess: grain-size, color, dust-color

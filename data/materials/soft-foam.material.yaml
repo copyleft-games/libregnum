@@ -1,0 +1,42 @@
+type: material
+title: Foam, soft, as in cushions and mattresses
+class: plastic
+about: Open cells of polyurethane; numbers of the foam with its air. The rigid one of insulating boards is polyurethane-foam.
+density: 32 kg/m3
+porosity: 0.97
+stiffness: 24 kPa
+poisson-ratio: 0.1
+yield-strength: 3 kPa
+tensile-strength: 90 kPa
+compressive-strength: 4 kPa
+stretched-stiffness: 70 kPa
+strain-at-break: 1.5
+toughness: 3 kPa m^1/2
+hardness: 4 kPa
+damping: 0.32
+bounce: 0.4
+friction: 0.7
+conductivity: { temperature: { 25 C: 0.038 W/(m K), 35 C: 0.040 W/(m K), 45 C: 0.042 W/(m K) } }
+heat-capacity: 1750 J/(kg K)
+expansion: 100e-6 1/K
+softening-point: 150 C
+melting-point: none
+ignition-point: 259 C
+burning-heat: 25.4 MJ/kg
+char-share: 0
+water-capacity: 25
+water-uptake: 0.5 kg/(m2 s^1/2)
+water-angle: 95 degrees
+sound-absorption: { frequency: { 125 Hz: 0.13, 250 Hz: 0.22, 500 Hz: 0.68, 1000 Hz: 1.0, 2000 Hz: 0.92, 4000 Hz: 0.97 } }
+chunk-size: 0.05 m
+sound-family: none
+color: "#e9dfb0"
+sources:
+  FSRI Materials and Products Database (materials.fsri.org), Overstuffed Chair Polyurethane Foam, 31.7 kg/m3: density, conductivity
+  "FSRI Materials and Products Database, Overstuffed Chair Polyurethane Foam, 54 to 57 kJ/(m3 K) at 20 C by its density": heat-capacity
+  "FSRI Materials and Products Database, Overstuffed Chair Polyurethane Foam, worked out here from the files of the micro calorimeter: a tenth of its peak from 259 C, 25.2 to 25.7 MJ/kg, nothing left": ignition-point, burning-heat, char-share
+  "Materials 18 (2025) 3526, table 3, seat foam of 65 kg/m3, its series of Prony a second after it is pressed; a tangent of 0.32 at 1 Hz": stiffness, damping
+  sengpielaudio.com/calculator-RT60Coeff.htm, polyurethane foam of 25 mm: sound-absorption
+  "guess: solid polyurethane weighs 1200 kg/m3": porosity
+  "guess: nine tenths of its pores full": water-capacity
+  guess: poisson-ratio, yield-strength, tensile-strength, compressive-strength, stretched-stiffness, strain-at-break, toughness, hardness, bounce, friction, expansion, softening-point, melting-point, water-uptake, water-angle, chunk-size, sound-family, color
