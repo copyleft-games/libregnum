@@ -166,7 +166,7 @@ static const struct
 	{ "wounds", "0.2 to 0.6 ms for a bullet through somebody; without one nothing" },
 	{ "bleeding", "for a person who bleeds near by 25 us a step of the level, their cloth on a thread, and some 0.2 ms of the processor to draw what is stained and the floor" },
 	{ "bending", "nothing in a level that runs; a plate or a beam that is worked out takes up to twice as long" },
-	{ "striking", "20 us for each blow, for both together; nothing while nothing strikes" }
+	{ "striking", "5 to 13 us for a blow between two things, 40 for one on a nail, a millisecond more when somebody hears it; a look at what is near each nail" }
 };
 
 static KnownPart *

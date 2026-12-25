@@ -23,6 +23,7 @@ Every part of the material system is off until you switch it on. A game that say
 | =loose= | sand, soil and snow slide, bear and keep footprints |
 | =wounds= | a bullet goes through clothes and body layer by layer ([[file:wounds.org][wounds]]) |
 | =bleeding= | wounds bleed: clothes soak, floors get pools |
+| =striking= | [[file:striking.org][two that strike each other]] share one blow by what both are made of; nails can be driven |
 | =bending= | what is bent goes by [[file:grain.org::#substance-section-laws][laws nearer to life]]: rubber in a curve, wood crumples |
 
 What each costs says the page /Switches/ of [[file:bench.org][the test bench]], =lrgeditorctl substance parts= and =lrg_substance_part_describe_cost()=; a part of your own gets its line with =lrg_substance_part_set_cost()=.
@@ -92,7 +93,7 @@ The factor of =joints= is how strong they are, straps with them; that of =change
 :PROPERTIES:
 :CUSTOM_ID: substance-parts-list
 :END:
-=lrg_substance_part_list()= has those of the version at hand, =lrg_substance_part_list_settings()= the settings of one. Of [[file:weight.org::#weight-switches][weight]]: =weight= (=keep-up=, =bears=), =friction= (=bounce=, =rolling=, =bounce-from=, =wet-from=), =fillings= (=damping=, =speed=, =rest-angle=), =pushing= (=slippery=, =usual=, =rough=, =braced=), =sinking=, =impacts=. Of [[file:condition.org::#condition-switch][conditions]]: =soaking= (=wets-air=: share of what dries that is then in the air of the room; =everything=: things soak without a =condition3d=, when they say what they are made of), =decay= (=everything=, the same for rust and rot), =heat= (=spreads=: how fast flames creep over what is made of something); =shows= of these three, 0 until it is said: [[file:takes.org::#takes-look][one sees it]]. =impacts= has =into-boards=.
+=lrg_substance_part_list()= has those of the version at hand, =lrg_substance_part_list_settings()= the settings of one. Of [[file:weight.org::#weight-switches][weight]]: =weight= (=keep-up=, =bears=), =friction= (=bounce=, =rolling=, =bounce-from=, =wet-from=), =fillings= (=damping=, =speed=, =rest-angle=), =pushing= (=slippery=, =usual=, =rough=, =braced=), =sinking=, =impacts=. Of [[file:condition.org::#condition-switch][conditions]]: =soaking= (=wets-air=: share of what dries that is then in the air of the room; =everything=: things soak without a =condition3d=, when they say what they are made of), =decay= (=everything=, the same for rust and rot), =heat= (=spreads=: how fast flames creep over what is made of something); =shows= of these three, 0 until it is said: [[file:takes.org::#takes-look][one sees it]]. =impacts= has =into-boards=. Those of =striking= are on [[file:striking.org::#striking-constants][its page]].
 
 ** From code and scripts
 :PROPERTIES:

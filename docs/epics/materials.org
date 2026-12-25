@@ -138,6 +138,7 @@ As of 2026-12-25, all tracks joined on master 0.36.3 (=epic/materials=). What is
 | 1 Description and library | Done: 142 materials, [[file:../modules/substance/pairs.org][pairs]], [[file:../modules/substance/code.org::#substance-bridge][bridge]], a panel, one switch for each part ([[file:../modules/substance/parts.org][parts]]) |
 | 1b Weight | Done: [[file:../modules/substance/weight.org][weight]], friction and bounce of pairs, fillings, pushing, shelves, vehicles, ragdolls |
 | 2 What happens | Done: [[file:../modules/substance/failure.org][failure]]: bullets, blows, blasts, pressure and heat on panels, any shape and worlds of blocks; for several players |
+| 2b Two that strike | Done: [[file:../modules/substance/striking.org][striking]]: one blow worked out for both, nails and stakes that are driven, bend, hold and are pulled. Off: how well steel springs back, dents of balls of 2 mm. Not done: chisels, wedges, rods struck across |
 | 3 Everybody reads it | Done: [[file:../modules/substance/takes.org][what a module takes]]. Open: procgen, 2D, steps of people, cloth that gets holes |
 | 4 Condition | Done: [[file:../modules/substance/condition.org][soaking, running, drying, dirt, rust]] and [[file:../modules/substance/drops.org][drops]]; [[file:../modules/liquid/particles.org::#liquid-particles-cling][liquid that clings]]. Open: smears by hands and soles |
 | 5 Time and heat | Done: [[file:../modules/substance/ageing.org][years]], [[file:../modules/substance/heating.org][heat]], and a fire that burns what a level is made of |
@@ -175,6 +176,7 @@ Each page has its limits; these are the ones a game meets first.
 - A gypsum board holds a standard fire for 11 minutes of 17.5 ([[file:../modules/substance/heating.org::#heating-limits][heat]]).
 - Walls muffle one to four decibels too well; thick ones most, for they shear at high pitch and that is not reckoned ([[file:../modules/substance/takes.org::#takes-walls][walls]]).
 - Bone stops a 9 mm bullet too soon at the bench; rubber and cloth bend without a number.
+- A ball of steel springs back from steel too well: it loses 0.48 of its energy where 0.75 was measured ([[file:../modules/substance/striking.org::#striking-checks][striking]]).
 - Burning fronts do not leave a board that would go out by itself.
 - What things have been through is saved by a =condition-world3d= (=LrgSaveable=); a level without one calls =lrg_condition_store_save()= itself. Scars are saved with the destruction world. Where bodies, a =ragdoll3d= and a =vehicle3d= are, and a =fire3d=, are the game's to save, as before.
 - Two that burn, =ageing3d= (through its thickness) and the fire system (over its face), are two reckonings on purpose; =fires= of =heat= joins them.

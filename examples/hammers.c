@@ -750,9 +750,9 @@ play_hammers (Film *film,
 			g_printerr ("hammers: %s\n", error->message);
 			return;
 		}
-		play_real (film, &shop, 0, 100);
+		play_real (film, &shop, 0, 120);
 		title = g_strdup_printf ("%s, %.2f kg, %.1f m/s", hammers[i].name, shop.stations[1].mass, hammers[i].speed);
-		play_slow (film, &shop, 1, title, "The same nail in the same board", i == 0 ? 330 : 210, i % 2u == 0 ? words_law : words_guess);
+		play_slow (film, &shop, 1, title, "The same nail in the same board", i == 0 ? 430 : 260, i % 2u == 0 ? words_law : words_guess);
 		close_shop (&shop);
 	}
 }
@@ -776,7 +776,7 @@ play_nails (Film *film,
 			g_printerr ("hammers: %s\n", error->message);
 			return;
 		}
-		play_slow (film, &shop, 0, title, "The iron hammer, 1.15 kg, 5.5 m/s; 50 mm of the nail stand out", 230,
+		play_slow (film, &shop, 0, title, "The iron hammer, 1.15 kg, 5.5 m/s; 50 mm of the nail stand out", 290,
 		           "Worked out: what the nail bears before it buckles (Johnson) or folds. Put in: the angle.");
 		close_shop (&shop);
 	}
@@ -959,12 +959,12 @@ play_holds (Film *film)
 	lrg_entity3d_set_position (place, under);
 	lrg_entity3d_set_rotation_euler (place, flip);
 	lrg_entity3d_add_child (board, place);
-	for (k = 0; k < 400; k++)
+	for (k = 0; k < 460; k++)
 	{
 		const gfloat      eye[3] = { 0.50f, 1.32f, 1.70f };
 		const gfloat      target[3] = { 0.0f, 1.12f, 0.0f };
 		g_autofree gchar *what = NULL;
-		const gchar      *words[5] = { "The same nail, driven through a board into a beam", "real speed", NULL, NULL, NULL };
+		const gchar      *words[5] = { "A nail like it, home: through a board into a beam", "real speed", NULL, NULL, NULL };
 		LrgComponent     *joint = lrg_entity3d_get_component (board, LRG_TYPE_FASTENING_COMPONENT);
 		LrgFastened      *held = joint != NULL ? lrg_fastening_component_get_fastened (LRG_FASTENING_COMPONENT (joint)) : NULL;
 		guint             part;
@@ -972,7 +972,7 @@ play_holds (Film *film)
 		if (held != NULL && holds == 0.0)
 			holds = lrg_fastened_get_strength (held, TRUE);
 		for (i = 0; i < 3; i++)
-			if (k == 60u + 110u * i)
+			if (k == 60u + 120u * i)
 			{
 				/* a block of iron on a rope: heavier each time */
 				const gfloat      side = (gfloat) cbrt (kilograms[i] / 7200.0);

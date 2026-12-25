@@ -361,6 +361,10 @@ test-failure-library /failure-library/steel
 test-failure-library /failure-library/concrete
 test-failure-library /failure-library/cloth
 test-failure-library /failure-library/bone
+test-strike /strike/nail-force
+test-strike /strike/dent
+test-strike /strike/ice-balls
+test-strike /strike/driven-home
 test-weight-level /weight-level/library
 test-weight-joined /weight-joined/flag
 test-weight-joined /weight-joined/shelf

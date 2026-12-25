@@ -159,9 +159,10 @@ test_dent (void)
 		lrg_striker_init (&floor, LRG_STRIKER_LUMP, NULL, NULL, 0.1, 0.05, 0.0);
 		floor.backed = TRUE;
 		{
-			g_autoptr(LrgStriker) copy = lrg_striker_copy (&floor);
+			LrgStriker *copy = lrg_striker_copy (&floor);
 
 			g_assert_cmpfloat (copy->width, ==, 0.1);
+			lrg_striker_free (copy);
 		}
 		{
 			/* 120 HB is what the library has; the plate of the test was harder */

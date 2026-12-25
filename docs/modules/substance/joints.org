@@ -110,6 +110,8 @@ main (void)
 
 Signals: =gave= (how many let go) and =broken=. What slips moves the two apart, a fifth of a millimetre at a time. It is saved (=LrgSaveable=).
 
+A nail that is not in yet is a =driven3d=: somebody has to [[file:striking.org::#striking-nails][drive it]]. Home, it puts a =fastening3d= of one nail on the first of the two things.
+
 ** Planks
 :PROPERTIES:
 :CUSTOM_ID: substance-planks

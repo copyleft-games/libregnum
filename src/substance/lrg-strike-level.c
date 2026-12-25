@@ -104,6 +104,7 @@ fill_shape (LrgDynamicsWorld *dynamics,
             const gfloat     *point,
             const gfloat     *way,
             guint             n_points,
+            GObject          *thing,
             LrgStriker       *out)
 {
 	LrgPhysicsShape *shape = lrg_dynamics_world_get_shape (dynamics, body);
@@ -184,7 +185,12 @@ fill_shape (LrgDynamicsWorld *dynamics,
 		{
 			out->nose = n_points == 2u ? LRG_LOAD_NOSE_ROUND : LRG_LOAD_NOSE_POINTED;
 			if (out->nose == LRG_LOAD_NOSE_ROUND)
-				out->radius = 0.05 * out->width;
+			{
+				StrikeRules rules;
+
+				_lrg_strike_read_rules (thing, &rules);
+				out->radius = rules.k[STRIKE_K_EDGE] * out->width;
+			}
 		}
 		break;
 	}
@@ -258,7 +264,7 @@ fill (LrgDynamicsWorld *dynamics,
 {
 	*keep = NULL;
 	lrg_striker_init (out, LRG_STRIKER_LUMP, NULL, NULL, 1.0, 1.0, 0.0);
-	fill_shape (dynamics, body, point, way, n_points, out);
+	fill_shape (dynamics, body, point, way, n_points, G_OBJECT (entity), out);
 	out->mass = mass_behind (dynamics, body, point, way);
 	return fill_substance (entity, out, keep);
 }

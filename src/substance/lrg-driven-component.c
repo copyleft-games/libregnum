@@ -17,6 +17,7 @@
 #include <math.h>
 #include <string.h>
 
+#include "../air/lrg-air-sound-bus.h"
 #include "../core/lrg-math3d.h"
 #include "../lrg-log.h"
 #include "../physics/lrg-contact-solver.h"
@@ -903,6 +904,7 @@ sound_of (LrgDrivenComponent *self,
           const LrgStrike    *strike)
 {
 	LrgEntity3D         *near = find_near (self);
+	LrgAirSoundBus      *bus = lrg_air_sound_bus_get (self->world);
 	g_autoptr(LrgStuff)  stuff = NULL;
 	g_autofree gfloat   *force = NULL;
 	LrgSoundingPlate     plate;
@@ -914,7 +916,8 @@ sound_of (LrgDrivenComponent *self,
 	guint                i;
 
 	loudness = lrg_substance_part_get_setting (G_OBJECT (lrg_component_get_entity (LRG_COMPONENT (self))), STRIKE_PART, "loudness");
-	if (!self->sounds || !(loudness > 0.0))
+	/* a sound takes most of a millisecond to be made: not for nobody */
+	if (!self->sounds || !(loudness > 0.0) || !g_signal_has_handler_pending (bus, g_signal_lookup ("sound", LRG_TYPE_AIR_SOUND_BUS), 0, TRUE))
 		return;
 	stuff = stuff_of (self->near_name, near);
 	find_head (self, head, axis);

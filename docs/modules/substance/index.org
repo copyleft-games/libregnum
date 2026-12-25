@@ -22,6 +22,7 @@ materials: {weight: on, heat: 10}      # in project.ryaml or a level; heat ten t
 | make materials | [[file:files.org][Files]], [[file:properties.org][Properties]], [[file:pairs.org][Two that touch]], [[file:library.org][The library]], [[file:bench.org][Test bench]]: pull, bend, drop, strike and shoot it, and change it until it is right |
 | let things weigh | [[file:weight.org][Weight]]: layer by layer; friction and bounce; what people can push |
 | let things break | [[file:failure.org][What happens under a load]]: bullets, blows, blasts, heat; [[file:grain.org][Grain and layers]]: wood along and across, plywood, reinforced concrete |
+| let two strike each other | [[file:striking.org][Hammers, nails and whatever else]]: one blow, worked out for both; nails and stakes that are driven, bend and hold |
 | let things get wet and old | [[file:condition.org][What a thing has been through]]: soaked, dirty, rusty, spot by spot; [[file:drops.org][Drops on surfaces]]; [[file:ageing.org][What years do]] |
 | let somebody be hit | [[file:wounds.org][Wounds and blood]]: a bullet through somebody, what bleeds, clothes, floors |
 | burn and melt things | [[file:heating.org][What heat does]]; [[file:takes.org::#takes-fire][how fire goes by it]] |
@@ -115,5 +116,6 @@ Off, each costs one comparison where it would be asked. On, by step of 1/60 s, a
 | =bending= | nothing in a level that runs; a plate or a beam that is worked out takes up to twice as long |
 | =fillings= | 1.4 us a step for a tank that swings, 3.4 for a round one |
 | =pushing= | a look at each thing that somebody walks against |
+| =striking= | 5 to 13 us for a blow between two things, 40 for one on a nail, a millisecond more when somebody hears it; a look at what is near each nail |
 | =sinking= | a little more for each contact with something soft |
 | =impacts= | a sound for each blow that is loud enough, where air-contacts3d lets blows sound |
