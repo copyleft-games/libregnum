@@ -201,6 +201,7 @@ TEST_SOURCES := \
 	test-liquid-extreme.c \
 	test-liquid-life.c \
 	test-ageing.c \
+	test-heating.c \
 	test-bond.c \
 	test-bond-rooms.c \
 	test-bond-level.c \

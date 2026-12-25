@@ -4,8 +4,7 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * How the parts of the engine ask what a thing is made of, by the common names
- * of docs/epics/materials.org, without knowing who answers.
+ * How the parts of the Materials epic ask for a number of a material.
  */
 
 #pragma once
@@ -21,13 +20,13 @@ G_BEGIN_DECLS
 
 /**
  * LrgSubstanceAskFunc:
- * @substance: (nullable): what the function belongs to
- * @property: a common name: "density", "yield-strength", "melting-point"
- * @temperature: in kelvin
+ * @substance: (nullable) (closure): the material, whatever that is to the one who answers
+ * @property: a name of the common table: "density", "yield-strength" ...
+ * @temperature: K
  * @wetness: kg of water by kg of dry material
- * @rate: of loading, 1/s
+ * @rate: of loading, 1/s; 0 for slowly
  *
- * Tells a number of a material in some state, in SI units.
+ * Says a number of a material in a state, in SI units.
  *
  * Returns: the number, %NAN when it is not known
  *

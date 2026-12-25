@@ -699,6 +699,7 @@
 #include "substance/lrg-climate.h"
 #include "substance/lrg-ageing-law.h"
 #include "substance/lrg-ageing.h"
+#include "substance/lrg-heating.h"
 
 /* Ocean: open water and people in it */
 #include "ocean/lrg-sea.h"

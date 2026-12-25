@@ -38,6 +38,8 @@ substance_numbers_ask (gpointer     numbers,
 	{
 		if (strcmp (n->name, property) != 0)
 			continue;
+		if (n->value == -1.0 && strcmp (property, "oxide-growth") == 0)
+			return MAX (2.25e-6 * exp (-16670.0 / temperature), temperature > 843.0 ? 2.67e-4 * exp (-20319.0 / temperature) : 0.0);
 		if (n->curve[0][0] <= 0.0)
 			return n->value;
 		if (temperature <= n->curve[0][0])
@@ -72,6 +74,11 @@ G_GNUC_UNUSED static const SubstanceNumber numbers_steel[] = {
 	{ "melting-point", 1788.0, { { 0 } } },
 	{ "melting-heat", 247e3, { { 0 } } },
 	{ "emissivity", 0.7, { { 0 } } },
+	/* m2/s, x2 = 2 k t.  Blue after 3 to 4 hours at 260 degrees C and after a minute at 370
+	 * (NBS Letter Circular 630) with the 39 nm at which the light of such a film is blue; from 1000 degrees on the
+	 * FeO of Paidassi's scales, 2.67e-4 exp (-20319 / T) (Mi and others 2021) */
+	{ "oxide-growth", -1.0, { { 0 } } },
+	{ "oxide-refraction", 2.5, { { 0 } } },
 	{ "corrosion-rate", UM_A (21.8909), { { 0 } } },
 	{ "corrosion-rate-sea", UM_A (100.0), { { 0 } } },
 	{ "corrosion-slowing", 0.523, { { 0 } } },
@@ -156,6 +163,61 @@ G_GNUC_UNUSED static const SubstanceNumber numbers_paint[] = {
 	{ NULL, 0.0, { { 0 } } }
 };
 
+/* Timber as EN 1995-1-2 has it: annex B for how it conducts and warms, 450 kg/m3. */
+G_GNUC_UNUSED static const SubstanceNumber numbers_timber[] = {
+	{ "density", 450.0, { { 0 } } },
+	{ "bending-strength", 24e6, { { 0 } } }, { "tensile-strength", 24e6, { { 0 } } },
+	{ "stiffness", 11e9, { { 0 } } },
+	{ "conductivity", 0.12, { { 293.15, 1.0 }, { 473.15, 1.25 } } },
+	{ "heat-capacity", 1530.0, { { 293.15, 1.0 }, { 372.15, 1.157 }, { 473.15, 1.31 } } },
+	{ "emissivity", 0.8, { { 0 } } },
+	{ "ignition-point", 573.0, { { 0 } } },
+	{ "burning-heat", 17.5e6, { { 0 } } },
+	{ "char-share", 0.23, { { 0 } } }, { "ash-share", 0.005, { { 0 } } },
+	{ NULL, 0.0, { { 0 } } }
+};
+
+/* Acrylic: burns with 24.9 MJ/kg, all of it as gas; it lights at some 370 degrees C.
+ * 1.89 MJ/kg to turn it to gas from room temperature (NISTIR 88-3809, Tewarson's way),
+ * of which 0.73 warm it. */
+G_GNUC_UNUSED static const SubstanceNumber numbers_acrylic[] = {
+	{ "density", 1190.0, { { 0 } } }, { "conductivity", 0.20, { { 0 } } }, { "heat-capacity", 2000.0, { { 0 } } },
+	{ "ignition-point", 643.0, { { 0 } } }, { "burning-heat", 24.9e6, { { 0 } } }, { "pyrolysis-heat", 1.16e6, { { 0 } } },
+	{ "soot-share", 0.022, { { 0 } } }, { "emissivity", 0.9, { { 0 } } },
+	{ NULL, 0.0, { { 0 } } }
+};
+
+/* Polypropylene, of garden chairs: melts at 165 degrees C with 100 kJ/kg for half of it
+ * is crystal; 43.4 MJ/kg and 0.059 of soot (Tewarson, SFPE Handbook); the melt gets
+ * thinner as its chains break in the heat. */
+G_GNUC_UNUSED static const SubstanceNumber numbers_polypropylene[] = {
+	{ "density", 905.0, { { 0 } } }, { "conductivity", 0.20, { { 0 } } }, { "heat-capacity", 1900.0, { { 293.15, 1.0 }, { 600.0, 1.45 } } },
+	{ "yield-strength", 30e6, { { 293.15, 1.0 }, { 353.15, 0.4 }, { 413.15, 0.12 }, { 436.0, 0.01 } } },
+	{ "stiffness", 1.4e9, { { 293.15, 1.0 }, { 353.15, 0.3 }, { 413.15, 0.08 }, { 436.0, 0.01 } } },
+	{ "melting-point", 438.0, { { 0 } } }, { "melting-heat", 100e3, { { 0 } } },
+	{ "melt-viscosity", 1000.0, { { 450.0, 1.0 }, { 520.0, 0.3 }, { 620.0, 0.02 }, { 700.0, 0.001 } } },
+	{ "ignition-point", 640.0, { { 0 } } }, { "burning-heat", 43.4e6, { { 0 } } }, { "pyrolysis-heat", 1.2e6, { { 0 } } },
+	{ "pyrolysis-energy", 220e3, { { 0 } } }, { "soot-share", 0.059, { { 0 } } }, { "emissivity", 0.92, { { 0 } } },
+	{ "sun-dose", 6e9, { { 0 } } }, { "fade-dose", 1.5e10, { { 0 } } }, { "strain-at-break", 3.0, { { 0 } } }, { "toughness", 2e6, { { 0 } } },
+	{ NULL, 0.0, { { 0 } } }
+};
+
+/* Paper: a tenth of it is chalk and clay. */
+G_GNUC_UNUSED static const SubstanceNumber numbers_paper[] = {
+	{ "density", 750.0, { { 0 } } }, { "conductivity", 0.10, { { 0 } } }, { "heat-capacity", 1400.0, { { 0 } } },
+	{ "ignition-point", 506.0, { { 0 } } }, { "burning-heat", 15e6, { { 0 } } }, { "char-share", 0.20, { { 0 } } }, { "ash-share", 0.10, { { 0 } } },
+	{ "emissivity", 0.9, { { 0 } } }, { "red", 0.95, { { 0 } } }, { "green", 0.94, { { 0 } } }, { "blue", 0.91, { { 0 } } },
+	{ NULL, 0.0, { { 0 } } }
+};
+
+/* Window glass, 3 mm: Malou and others 2013; it broke at 34 MPa. */
+G_GNUC_UNUSED static const SubstanceNumber numbers_glass[] = {
+	{ "density", 2500.0, { { 0 } } }, { "conductivity", 1.05, { { 0 } } }, { "heat-capacity", 840.0, { { 293.15, 1.0 }, { 573.15, 1.27 } } },
+	{ "stiffness", 72e9, { { 0 } } }, { "poisson-ratio", 0.22, { { 0 } } }, { "expansion", 9e-6, { { 0 } } }, { "tensile-strength", 34e6, { { 0 } } },
+	{ "strain-at-break", 0.0005, { { 0 } } }, { "emissivity", 0.9, { { 0 } } },
+	{ NULL, 0.0, { { 0 } } }
+};
+
 /* Oak: FPL Wood Handbook; its heartwood rots a fifth as fast as spruce and begins later (EN 350, class 2). */
 G_GNUC_UNUSED static const SubstanceNumber numbers_oak[] = {
 	{ "density", 650.0, { { 0 } } },
@@ -164,6 +226,13 @@ G_GNUC_UNUSED static const SubstanceNumber numbers_oak[] = {
 	{ "compressive-strength", 50e6, { { 0 } } },
 	{ "stiffness", 12e9, { { 0 } } },
 	{ "strain-at-break", 0.012, { { 0 } } },
+	{ "yield-strength", 45e6, { { 0 } } },
+	{ "conductivity", 0.17, { { 293.15, 1.0 }, { 473.15, 1.25 } } },
+	{ "heat-capacity", 1530.0, { { 293.15, 1.0 }, { 372.15, 1.157 }, { 473.15, 1.31 } } },
+	{ "emissivity", 0.8, { { 0 } } },
+	{ "ignition-point", 573.0, { { 0 } } },
+	{ "burning-heat", 17.5e6, { { 0 } } },
+	{ "char-share", 0.23, { { 0 } } }, { "ash-share", 0.005, { { 0 } } },
 	{ "rot-rate", 1.2e-9, { { 0 } } },
 	{ "rot-delay", 3.0 * 325.0 * 86400.0, { { 0 } } },
 	{ "fade-dose", 5e9, { { 0 } } },
