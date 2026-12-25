@@ -47,6 +47,10 @@ G_GNUC_INTERNAL
 void _lrg_ageing_settings_load_project (LrgWorld3D  *world,
                                         const gchar *path);
 
+/* the `ageing-settings3d` of a level, without a search */
+struct _LrgAgeingSettingsComponent;
+G_GNUC_INTERNAL
+struct _LrgAgeingSettingsComponent * _lrg_ageing_settings_component_of (LrgWorld3D *world);
 /* without what an `ageing-settings3d` in the level says */
 G_GNUC_INTERNAL
 LrgAgeingSettings * _lrg_ageing_settings_get_of_project (LrgWorld3D *world);

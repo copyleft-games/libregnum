@@ -62,7 +62,7 @@ LrgAgeingSettings * lrg_ageing_settings_get_default (void);
  * @name: a part or a constant
  * @value: a speed, or the constant in SI units; %NAN is ignored
  *
- * What has happened until now stays: things that know time are to be looked at first
+ * Set nothing while other threads look at things.  What has happened until now stays: things that know time are to be looked at first
  * (lrg_ageing_look()), or the time since then goes by the new settings.
  *
  * Since: 0.36

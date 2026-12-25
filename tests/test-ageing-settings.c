@@ -562,11 +562,62 @@ test_components (void)
 	(void) g_rmdir (folder);
 }
 
+/* Settings without sense: nothing breaks, and the books are kept. */
+static void
+test_random (void)
+{
+	static const gdouble         odd[] = { 0.0, 1e-9, 0.1, 1.0, 3.0, 50.0, 1e6, 1e12 };
+	const gchar * const         *lists[2] = { lrg_ageing_settings_list_parts (), lrg_ageing_settings_list_numbers () };
+	static const gchar * const   stuffs[] = { "mild-steel", "oak", "polypropylene", "aluminium", "window-glass", "concrete", "paper" };
+	g_autoptr(GRand)             rand = g_rand_new_with_seed (26);
+	guint                        round, i, k;
+
+	for (round = 0; round < 150; round++)
+	{
+		g_autoptr(LrgAgeingSettings) set = lrg_ageing_settings_new (NULL);
+		const gchar                 *stuff = stuffs[round % G_N_ELEMENTS (stuffs)];
+		g_autoptr(LrgAgeing)         thing = NULL;
+		g_autoptr(LrgAgeing)         coat = lrg_ageing_new_of (get ("paint"), 1e-4, 1);
+		g_autoptr(LrgHeating)        hot = NULL;
+		LrgHeatBooks                 b, was;
+		gdouble                      there, whole;
+
+		lrg_ageing_settings_set_all (set, 1.0);
+		for (k = 0; k < 2; k++)
+			for (i = 0; lists[k][i] != NULL; i++)
+				if (g_rand_int_range (rand, 0, 4) == 0)
+					lrg_ageing_settings_set (set, lists[k][i], odd[g_rand_int_range (rand, 0, G_N_ELEMENTS (odd))]);
+		thing = old (stuff, "splash", set, 0.0);
+		lrg_ageing_set_settings (coat, set);
+		(void) lrg_ageing_add_coat (thing, coat);
+		lrg_ageing_scratch (thing, 1.0, 1e-3);
+		lrg_ageing_look (thing, 3.0 * LRG_YEAR);
+		g_assert_true (lrg_ageing_get_thickness (thing) >= 0.0 && lrg_ageing_get_thickness (thing) <= 0.01);
+		there = lrg_ageing_ask (thing, "red", 293.15, 0.0, 0.0);
+		g_assert_true (there >= 0.0 && there <= 1.0);
+		hot = burnt (stuff, set, 0.0);
+		lrg_heating_get_books (hot, &was);
+		whole = was.solid + was.water;
+		for (i = 0; i < 20; i++)
+			lrg_heating_advance (hot, 5.0);
+		lrg_heating_get_books (hot, &b);
+		there = b.solid + b.char_left + b.ash + b.water + b.melt + b.slag + b.steam + b.smoke + b.burnt + b.char_burnt;
+		if (!(fabs (there / whole - 1.0) < 1e-6))
+		{
+			g_autofree gchar *text = lrg_ageing_settings_to_data (set);
+
+			g_error ("%s: %g kg of %g with\n%s", stuff, there, whole, text);
+		}
+		g_assert_true (isfinite (lrg_heating_get_temperature (hot, NAN)));
+	}
+}
+
 /* What a level full of things costs while all is off. */
 static void
 test_cost (void)
 {
 	g_autoptr(GPtrArray) things = g_ptr_array_new_with_free_func (g_object_unref);
+	g_autoptr(LrgWorld3D) world = lrg_world3d_new ();
 	gint64               start;
 	guint                i;
 
@@ -576,6 +627,19 @@ test_cost (void)
 	for (i = 0; i < 1000; i++)
 		lrg_ageing_look (g_ptr_array_index (things, i), 10.0 * LRG_YEAR);
 	g_test_message ("ten years of a thing while all is off: %.2f us", (g_get_monotonic_time () - start) / 1000.0);
+	for (i = 0; i < 1000; i++)
+	{
+		g_autoptr(LrgEntity3D)        entity = lrg_entity3d_new ();
+		g_autoptr(LrgAgeingComponent) thing = lrg_ageing_component_new ();
+
+		lrg_entity3d_add_component (entity, LRG_COMPONENT (thing));
+		lrg_world3d_add_entity (world, entity);
+	}
+	lrg_world3d_step (world, 1.0f / 60.0f);
+	start = g_get_monotonic_time ();
+	for (i = 0; i < 20; i++)
+		lrg_world3d_step (world, 1.0f / 60.0f);
+	g_test_message ("a frame of 1000 ageing3d while all is off: %.0f us", (g_get_monotonic_time () - start) / 20.0);
 }
 
 int
@@ -593,6 +657,7 @@ main (int   argc,
 	g_test_add_func ("/ageing-settings/level", test_level);
 	g_test_add_func ("/ageing-settings/small", test_small);
 	g_test_add_func ("/ageing-settings/components", test_components);
+	g_test_add_func ("/ageing-settings/random", test_random);
 	g_test_add_func ("/ageing-settings/cost", test_cost);
 	return g_test_run ();
 }

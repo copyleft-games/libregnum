@@ -58,6 +58,50 @@ lrg_ageing_settings_component_find (LrgWorld3D *world)
 	return NULL;
 }
 
+#define OF_LEVEL "lrg-ageing-level-settings"
+
+LrgAgeingSettingsComponent *
+_lrg_ageing_settings_component_of (LrgWorld3D *world)
+{
+	LrgAgeingSettingsComponent *known = g_object_get_data (G_OBJECT (world), OF_LEVEL);
+
+	/* most levels have none, and each thing asks at each step */
+	if (known == NULL)
+		return NULL;
+	if (lrg_component_get_enabled (LRG_COMPONENT (known)) && lrg_component_get_entity (LRG_COMPONENT (known)) != NULL &&
+	    lrg_entity3d_is_active_in_hierarchy (lrg_component_get_entity (LRG_COMPONENT (known))))
+		return known;
+	return lrg_ageing_settings_component_find (world);
+}
+
+static void
+lrg_ageing_settings_component_world_entered (LrgComponent *component,
+                                             LrgWorld3D   *world)
+{
+	if (!LRG_IS_AGEING_COMPONENT (component) && g_object_get_data (G_OBJECT (world), OF_LEVEL) == NULL)
+		g_object_set_data (G_OBJECT (world), OF_LEVEL, component);
+}
+
+static void
+lrg_ageing_settings_component_world_exited (LrgComponent *component,
+                                            LrgWorld3D   *world)
+{
+	g_autoptr(GPtrArray) all = NULL;
+	guint                i;
+
+	if (g_object_get_data (G_OBJECT (world), OF_LEVEL) != component)
+		return;
+	g_object_set_data (G_OBJECT (world), OF_LEVEL, NULL);
+	/* another one may be there */
+	all = lrg_world3d_get_components_of_type (world, LRG_TYPE_AGEING_SETTINGS_COMPONENT);
+	for (i = 0; i < all->len; i++)
+		if (g_ptr_array_index (all, i) != component && !LRG_IS_AGEING_COMPONENT (g_ptr_array_index (all, i)))
+		{
+			g_object_set_data (G_OBJECT (world), OF_LEVEL, g_ptr_array_index (all, i));
+			break;
+		}
+}
+
 static void
 lrg_ageing_settings_component_finalize (GObject *object)
 {
@@ -107,6 +151,8 @@ lrg_ageing_settings_component_class_init (LrgAgeingSettingsComponentClass *klass
 	guint         i;
 
 	object_class->finalize = lrg_ageing_settings_component_finalize;
+	LRG_COMPONENT_CLASS (klass)->world_entered = lrg_ageing_settings_component_world_entered;
+	LRG_COMPONENT_CLASS (klass)->world_exited = lrg_ageing_settings_component_world_exited;
 	object_class->get_property = lrg_ageing_settings_component_get_property;
 	object_class->set_property = lrg_ageing_settings_component_set_property;
 	for (i = 0; i < SET_N; i++)

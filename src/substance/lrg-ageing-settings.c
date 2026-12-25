@@ -246,16 +246,19 @@ const gdouble *
 _lrg_ageing_settings_get_values (LrgAgeingSettings *self)
 {
 	const guint now = _lrg_ageing_settings_get_stamp ();
+	gboolean    ages;
 	guint       i;
 
-	if (self->stamp == now)
+	/* things may be looked at by several threads as long as none sets anything */
+	if ((guint) g_atomic_int_get (&self->stamp) == now)
 		return self->values;
 	for (i = 0; i < SET_N; i++)
 		self->values[i] = lrg_ageing_settings_get (self, table[i].name);
-	self->ages = has_others (self);
+	ages = has_others (self);
 	for (i = 0; i <= SET_RUBBING; i++)
-		self->ages = self->ages || self->values[i] > 0.0;
-	self->stamp = now;
+		ages = ages || self->values[i] > 0.0;
+	self->ages = ages;
+	g_atomic_int_set (&self->stamp, now);
 	return self->values;
 }
 
@@ -474,7 +477,7 @@ lrg_ageing_settings_get_for_world (LrgWorld3D *world)
 	g_return_val_if_fail (world == NULL || LRG_IS_WORLD3D (world), NULL);
 	if (world == NULL)
 		return lrg_ageing_settings_get_default ();
-	component = lrg_ageing_settings_component_find (world);
+	component = _lrg_ageing_settings_component_of (world);
 	if (component != NULL)
 		return lrg_ageing_settings_component_get_settings (component);
 	settings = g_object_get_data (G_OBJECT (world), OF_PROJECT);
