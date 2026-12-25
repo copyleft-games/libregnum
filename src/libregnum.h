@@ -717,9 +717,11 @@
 #include "substance/lrg-changing.h"
 #include "substance/lrg-joined-beam.h"
 #include "substance/lrg-joinery.h"
+#include "substance/lrg-heap.h"
 #include "substance/lrg-fastening-component.h"
 #include "substance/lrg-strap-component.h"
 #include "substance/lrg-change-component.h"
+#include "substance/lrg-heap-component.h"
 #include "substance/lrg-substance-bridge.h"
 
 /* Ocean: open water and people in it */

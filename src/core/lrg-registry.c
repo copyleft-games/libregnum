@@ -621,6 +621,7 @@ static const LrgRegistryBuiltin builtin_catalog[] = {
     { "hull-mount3d",              lrg_hull_mount_component_get_type },
     { "fastening3d",               lrg_fastening_component_get_type },
     { "strap3d",                   lrg_strap_component_get_type },
+    { "heap3d",                    lrg_heap_component_get_type },
     { "change3d",                  lrg_change_component_get_type },
     { "ocean3d",                   lrg_ocean_component_get_type },
     { "swimmer3d",                 lrg_swimmer_component_get_type },

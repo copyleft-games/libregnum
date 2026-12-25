@@ -694,9 +694,11 @@ PUBLIC_HEADERS := \
 	src/substance/lrg-changing.h \
 	src/substance/lrg-joined-beam.h \
 	src/substance/lrg-joinery.h \
+	src/substance/lrg-heap.h \
 	src/substance/lrg-fastening-component.h \
 	src/substance/lrg-strap-component.h \
 	src/substance/lrg-change-component.h \
+	src/substance/lrg-heap-component.h \
 	src/ocean/lrg-sea.h \
 	src/ocean/lrg-sea-patch.h \
 	src/ocean/lrg-surf.h \
@@ -1876,11 +1878,13 @@ SOURCES := \
 	src/substance/lrg-changing.c \
 	src/substance/lrg-joined-beam.c \
 	src/substance/lrg-joinery.c \
+	src/substance/lrg-heap.c \
 	src/substance/lrg-make-condition.c \
 	src/substance/lrg-make-level.c \
 	src/substance/lrg-fastening-component.c \
 	src/substance/lrg-strap-component.c \
 	src/substance/lrg-change-component.c \
+	src/substance/lrg-heap-component.c \
 	src/depth/lrg-hull-parts.c \
 	src/depth/lrg-hull-shape.c \
 	src/depth/lrg-hull-look.c \
