@@ -51,6 +51,8 @@ typedef struct
 	LrgEntity3D        *things[64];
 	LrgEntity3D        *limbs[16];
 	LrgPusher          *man;
+	LrgConditionKinds  *kinds;
+	LrgCondition       *been;
 	gdouble             numbers[16];
 	gdouble             back[8];
 	gdouble             fell[8];
@@ -303,6 +305,8 @@ enum
 #define TOWEL_X (0.30f)
 #define TOWEL_Y (0.056f)
 #define TOWEL_Z (0.22f)
+/* kg/m2 of cloth: the towel as one face of 1.6 m2 */
+#define CLOTH   (0.505)
 
 static void
 towel_begin (Stage *stage)
@@ -313,6 +317,10 @@ towel_begin (Stage *stage)
 
 	stage->things[SCALE] = add_box (stage, "Scale", plate_at, plate, white, 0.35f, 0.0f, "mild-steel 2 mm", LRG_DYNAMICS_BODY_STATIC);
 	stage->things[TOWEL] = add_box (stage, "Towel", towel_at, towel, cloth, 0.95f, 0.0f, "towelling", LRG_DYNAMICS_BODY_DYNAMIC);
+	if (stage->kinds == NULL)
+		stage->kinds = lrg_condition_kinds_new ();
+	g_clear_pointer (&stage->been, lrg_condition_free);
+	stage->been = lrg_condition_new (stage->kinds, 220.0 * TOWEL_X * TOWEL_Y * TOWEL_Z / CLOTH, 0.0);
 	stage->things[WATER] = add_shape (stage, LRG_PRIMITIVE_CYLINDER, water, 0.1f);
 	for (guint i = 0; i < 6; i++)
 		stage->things[DROPS + i] = add_shape (stage, LRG_PRIMITIVE_ICO_SPHERE, water, 0.1f);
@@ -369,7 +377,10 @@ towel_step (Stage *stage)
 		lrg_rigid_body_component_set_body_kind (body_of (towel), LRG_DYNAMICS_BODY_DYNAMIC);
 	if (t > 9.3)
 		wet = 3.0 - 2.1 * CLAMP ((t - 9.3) / 2.2, 0.0, 1.0);
-	g_object_set (weight_of (towel), "wetness", wet, NULL);
+	/* what it has been through: so much water by square metre of cloth */
+	lrg_condition_set (stage->been, (guint) lrg_condition_kinds_find_channel (stage->kinds, LRG_CONDITION_WATER), wet * CLOTH);
+	lrg_weight_component_set_condition (weight_of (towel), stage->kinds, stage->been);
+	wet = lrg_condition_get (stage->been, (guint) lrg_condition_kinds_find_channel (stage->kinds, LRG_CONDITION_WATER)) / CLOTH;
 	g_object_set (drawn, "size-y", TOWEL_Y * (0.9f - 0.6f * (gfloat) squeeze), "size-z", 0.8f * (TOWEL_Z - 0.16f * (gfloat) squeeze), NULL);
 	{
 		gfloat at[3];
@@ -1264,6 +1275,8 @@ main (int    argc,
 		g_print ("sound: %.0f Pa are a full sample; the loudest is %.2f\n", FULL_SCALE, stage.loudest);
 	}
 	g_clear_object (&stage.man);
+	g_clear_pointer (&stage.been, lrg_condition_free);
+	g_clear_object (&stage.kinds);
 	g_clear_object (&stage.world);
 	g_array_unref (stage.sound);
 	lrg_world3d_renderer_release (stage.renderer);

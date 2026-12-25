@@ -618,6 +618,48 @@ test_library (void)
 		if (!(e >= 0.0 && e <= 1.0) || !(t.friction >= 0.0 && t.friction < 3.0))
 			g_error ("%s: bounce %g, friction %g", names[i], e, t.friction);
 	}
+	/* sliding on ice is what is known of the pair, not a mean of two numbers */
+	{
+		static const struct
+		{
+			const gchar *of;
+			gdouble      ice;
+			gdouble      want;
+			const gchar *what;
+			const gchar *source;
+		} slides[3] = {
+			{ "rubber", 1.0, 0.10, "Rubber slides on asphalt under ice at -5 C and loses", "0.1 g, pair rubber on ice" },
+			{ "mild-steel", 1.0, 0.02, "Steel does and loses", "0.02 g, pair metal on ice" },
+			{ "rubber", 0.0, 0.75, "Rubber slides on the asphalt itself and loses", "0.75 g, pair rubber on asphalt" }
+		};
+
+		for (i = 0; i < 3; i++)
+		{
+			g_autoptr(LrgDynamicsWorld) world = lrg_dynamics_world_new ();
+			g_autoptr(LrgPhysicsShape)  road = lrg_physics_shape_new_box (50.0f, 0.5f, 50.0f);
+			g_autoptr(LrgPhysicsShape)  block = lrg_physics_shape_new_box (0.2f, 0.05f, 0.2f);
+			g_autoptr(LrgLayers)        asphalt = lrg_layers_new_from_text ("asphalt", NULL);
+			g_autoptr(LrgLayers)        stuff = lrg_layers_new_from_text (slides[i].of, NULL);
+			const gfloat                g[3] = { 0, (gfloat) -G, 0 }, under[3] = { 0, -0.5f, 0 }, on[3] = { 0, 0.05f, 0 }, fast[3] = { 8.0f, 0, 0 };
+			gfloat                      v[3];
+			guint                       ground, body, n;
+
+			lrg_dynamics_world_set_gravity (world, g, NULL);
+			lrg_dynamics_world_add_body (world, road, LRG_DYNAMICS_BODY_STATIC, 0, under, NULL, &ground, NULL);
+			lrg_dynamics_world_add_body (world, block, LRG_DYNAMICS_BODY_DYNAMIC, 5, on, NULL, &body, NULL);
+			lrg_dynamics_world_set_damping (world, body, 0, 0, NULL);
+			g_assert_true (lrg_touches_set_body_layers (lrg_touches_get (world), ground, asphalt, 268.15, 0, slides[i].ice));
+			g_assert_true (lrg_touches_set_body_layers (lrg_touches_get (world), body, stuff, 268.15, 0, 0));
+			/* it is at rest at first and is then thrown */
+			for (n = 0; n < 10; n++)
+				lrg_dynamics_world_step (world, 1.0f / 60.0f, NULL, NULL);
+			lrg_dynamics_world_set_linear_velocity (world, body, fast, NULL);
+			for (n = 0; n < 60; n++)
+				lrg_dynamics_world_step (world, 1.0f / 60.0f, NULL, NULL);
+			lrg_dynamics_world_get_linear_velocity (world, body, v, NULL);
+			physics_check ("weight", slides[i].what, slides[i].source, "m/s2", slides[i].want * G, 8.0 - v[0], 0.03 * slides[i].want * G);
+		}
+	}
 	test_substances_use ();
 }
 
