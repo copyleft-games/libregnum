@@ -198,12 +198,26 @@ test_pairs (void)
  * Saves
  * ========================================================================== */
 
+/* Those that say they can be saved, held: what is loaded into one may take others away. */
+static GPtrArray *
+saveables_of (LrgWorld3D *world)
+{
+	g_autoptr(GPtrArray) all = lrg_world3d_get_components_of_type (world, LRG_TYPE_COMPONENT);
+	GPtrArray           *out = g_ptr_array_new_with_free_func (g_object_unref);
+	guint                i;
+
+	for (i = 0; i < all->len; i++)
+		if (LRG_IS_SAVEABLE (g_ptr_array_index (all, i)))
+			g_ptr_array_add (out, g_object_ref (g_ptr_array_index (all, i)));
+	return out;
+}
+
 /* All that says it can be saved. */
 static gchar *
 save (LrgWorld3D *world)
 {
 	g_autoptr(LrgSaveContext) context = lrg_save_context_new_for_save ();
-	g_autoptr(GPtrArray)      all = lrg_world3d_get_components_of_type (world, LRG_TYPE_COMPONENT);
+	g_autoptr(GPtrArray)      all = saveables_of (world);
 	g_autoptr(GError)         error = NULL;
 	gchar                    *text;
 	guint                     i;
@@ -212,8 +226,6 @@ save (LrgWorld3D *world)
 	{
 		LrgSaveable *it = g_ptr_array_index (all, i);
 
-		if (!LRG_IS_SAVEABLE (it))
-			continue;
 		lrg_save_context_begin_section (context, lrg_saveable_get_save_id (it));
 		g_assert_true (lrg_saveable_save (it, context, &error));
 		g_assert_no_error (error);
@@ -228,7 +240,7 @@ static void
 load (LrgWorld3D  *world,
       const gchar *text)
 {
-	g_autoptr(GPtrArray)      all = lrg_world3d_get_components_of_type (world, LRG_TYPE_COMPONENT);
+	g_autoptr(GPtrArray)      all = saveables_of (world);
 	g_autoptr(GError)         error = NULL;
 	g_autoptr(LrgSaveContext) context = lrg_save_context_new_for_load (text, &error);
 	guint                     i;
@@ -238,7 +250,7 @@ load (LrgWorld3D  *world,
 	{
 		LrgSaveable *it = g_ptr_array_index (all, i);
 
-		if (!LRG_IS_SAVEABLE (it) || !lrg_save_context_enter_section (context, lrg_saveable_get_save_id (it)))
+		if (!lrg_save_context_enter_section (context, lrg_saveable_get_save_id (it)))
 			continue;
 		g_assert_true (lrg_saveable_load (it, context, &error));
 		g_assert_no_error (error);
@@ -549,6 +561,111 @@ test_changed_at_work (void)
 	g_object_unref (store);
 }
 
+/* Levels and saves in which numbers and words are something else: they are told of or
+ * ignored; nothing crashes, runs away or goes on for ever. */
+static void
+say_nothing (const gchar    *domain,
+             GLogLevelFlags  level,
+             const gchar    *message,
+             gpointer        user_data)
+{
+	guint *slips = user_data;
+
+	/* what is wrong in a file is no slip of the engine; GObject calls it one */
+	if (strstr (message, "is invalid or out of range") == NULL && (level & (G_LOG_LEVEL_CRITICAL | G_LOG_LEVEL_ERROR)) != 0)
+	{
+		g_printerr ("%s: %s\n", domain != NULL ? domain : "", message);
+		(*slips)++;
+	}
+}
+
+static gchar *
+spoil (const gchar *text,
+       GRand       *rand,
+       guint        slips)
+{
+	static const gchar *const odd[] = { "nan", "inf", "-inf", "1e308", "-1e308", "-1", "0", "1e-320", "4294967296", "\"\"", "[]", "{}", "oak", "\"a, b;c 5 mm,,\"", "~" };
+	GString                  *out = g_string_new (text);
+	guint                     i;
+
+	for (i = 0; i < slips; i++)
+	{
+		gsize at = (gsize) g_rand_int_range (rand, 0, (gint32) out->len), end;
+
+		/* the next value */
+		while (at < out->len && !(out->str[at] == ':' && out->str[at + 1] == ' '))
+			at++;
+		if (at + 2 >= out->len)
+			continue;
+		at += 2;
+		end = at + strcspn (out->str + at, ",}]\n");
+		g_string_erase (out, (gssize) at, (gssize) (end - at));
+		g_string_insert (out, (gssize) at, odd[g_rand_int_range (rand, 0, G_N_ELEMENTS (odd))]);
+	}
+	return g_string_free (out, FALSE);
+}
+
+static void
+test_hostile (void)
+{
+	const guint            n = g_test_slow () ? 400 : 60;
+	g_autofree gchar      *dir = g_test_build_filename (G_TEST_DIST, "fixtures", NULL);
+	g_autofree gchar      *text = level_text (ALL, "air3d");
+	g_autoptr(GRand)       rand = g_rand_new_with_seed (36);
+	const GLogLevelFlags   fatal = g_log_set_always_fatal (G_LOG_FATAL_MASK);
+	guint                  played = 0;
+	guint                  slips = 0;
+	guint                  i;
+
+	g_log_set_default_handler (say_nothing, &slips);
+	for (i = 0; i < n; i++)
+	{
+		g_autoptr(LrgLevelSerializer) reader = lrg_level_serializer_new ();
+		g_autofree gchar             *other = spoil (text, rand, 1 + i % 12);
+		g_autoptr(LrgLevel)           level = lrg_level_serializer_load_from_data (reader, other, -1, NULL);
+		g_autoptr(LrgWorld3D)         world = lrg_world3d_new ();
+
+		if (level == NULL || !lrg_level_instantiate_3d_with_base_dir (level, world, NULL, dir, NULL))
+			continue;
+		lrg_world3d_ensure_physics (world);
+		run (world, 12);
+		played++;
+	}
+	/* saves: one that is right goes on, whatever became of the numbers of another */
+	{
+		g_autoptr(LrgWorld3D) world = open_whole (ALL, "air3d");
+		g_autofree gchar     *saved = NULL;
+
+		run (world, 20);
+		saved = save (world);
+		for (i = 0; i < n; i++)
+		{
+			g_autofree gchar         *other = spoil (saved, rand, 1 + i % 5);
+			g_autoptr(LrgSaveContext) context = lrg_save_context_new_for_load (other, NULL);
+			g_autoptr(GPtrArray)      all = saveables_of (world);
+			guint                     k;
+
+			for (k = 0; context != NULL && k < all->len; k++)
+			{
+				LrgSaveable *it = g_ptr_array_index (all, k);
+
+				if (!lrg_save_context_enter_section (context, lrg_saveable_get_save_id (it)))
+					continue;
+				(void) lrg_saveable_load (it, context, NULL);
+				lrg_save_context_leave_section (context);
+			}
+			run (world, 3);
+		}
+		load (world, saved);
+		run (world, 60);
+	}
+	g_test_message ("%u of %u levels could be played", played, n);
+	g_assert_cmpuint (played, >, n / 8);
+	g_assert_cmpuint (slips, ==, 0);
+	g_log_set_default_handler (g_log_default_handler, NULL);
+	(void) g_log_set_always_fatal (fatal);
+}
+
 /* ==========================================================================
  * The pages
  * ========================================================================== */
@@ -689,6 +806,7 @@ main (int    argc,
 	g_test_add_func ("/materials-whole/projects", test_projects);
 	g_test_add_func ("/materials-whole/closed-at-work", test_closed_at_work);
 	g_test_add_func ("/materials-whole/changed-at-work", test_changed_at_work);
+	g_test_add_func ("/materials-whole/hostile", test_hostile);
 	g_test_add_func ("/materials-whole/first-level", test_first_level);
 	g_test_add_func ("/materials-whole/typed", test_typed);
 	g_test_add_func ("/materials-whole/costs", test_costs);
