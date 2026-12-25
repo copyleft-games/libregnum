@@ -105,12 +105,12 @@ static const Blow hammers[4] = {
 };
 
 static const Blow nails[6] = {
-	{ "Soft steel (S235)", "cast-iron", "mild-steel", 5.5f, 0.03f, 0.0f },
-	{ "Ordinary nail wire", "cast-iron", "nail-wire", 5.5f, 0.03f, 0.0f },
-	{ "Hardened steel", "cast-iron", "hard-steel", 5.5f, 0.03f, 0.0f },
-	{ "Soft steel (S235)", "cast-iron", "mild-steel", 5.5f, 0.03f, 25.0f },
-	{ "Ordinary nail wire", "cast-iron", "nail-wire", 5.5f, 0.03f, 25.0f },
-	{ "Hardened steel", "cast-iron", "hard-steel", 5.5f, 0.03f, 25.0f }
+	{ "soft steel (S235)", "cast-iron", "mild-steel", 5.5f, 0.03f, 0.0f },
+	{ "ordinary steel (nail wire)", "cast-iron", "nail-wire", 5.5f, 0.03f, 0.0f },
+	{ "hardened steel", "cast-iron", "hard-steel", 5.5f, 0.03f, 0.0f },
+	{ "soft steel (S235)", "cast-iron", "mild-steel", 5.5f, 0.03f, 25.0f },
+	{ "ordinary steel (nail wire)", "cast-iron", "nail-wire", 5.5f, 0.03f, 25.0f },
+	{ "hardened steel", "cast-iron", "hard-steel", 5.5f, 0.03f, 25.0f }
 };
 
 static const Blow home[1] = {
@@ -752,7 +752,7 @@ play_hammers (Film *film,
 		}
 		play_real (film, &shop, 0, 100);
 		title = g_strdup_printf ("%s, %.2f kg, %.1f m/s", hammers[i].name, shop.stations[1].mass, hammers[i].speed);
-		play_slow (film, &shop, 1, title, "The same nail in the same board", 400, i % 2u == 0 ? words_law : words_guess);
+		play_slow (film, &shop, 1, title, "The same nail in the same board", i == 0 ? 330 : 210, i % 2u == 0 ? words_law : words_guess);
 		close_shop (&shop);
 	}
 }
@@ -766,7 +766,7 @@ play_nails (Film *film,
 	for (i = 0; i < 6; i++)
 	{
 		g_autoptr(GError) error = NULL;
-		g_autofree gchar *title = g_strdup_printf ("%s nail, struck %s", nails[i].name, nails[i].aslant > 0.0f ? "25 degrees aslant" : "straight");
+		g_autofree gchar *title = g_strdup_printf ("A nail of %s, struck %s", nails[i].name, nails[i].aslant > 0.0f ? "25 degrees aslant" : "straight");
 		Shop              shop;
 
 		if (only > 0 && only != i + 1u)
@@ -850,6 +850,7 @@ play_home (Film *film)
 	guint                  waits = 20;
 	gfloat                 is_home = 0;
 	guint                  blows = 0;
+	guint                  swings = 0;
 
 	if (!open_shop (&shop, home, 1, 1, 0.9, &error))
 	{
@@ -887,6 +888,7 @@ play_home (Film *film)
 			advance (&shop, 1e-4);
 			hang_hammers (&shop);
 			let_go (station, 0.9, station->blow->speed);
+			swings++;
 			waits = 200;
 		}
 		if (station->blows != blows)
@@ -898,7 +900,7 @@ play_home (Film *film)
 		}
 		for (part = 0; part < 8; part++)
 			advance (&shop, TICK / 8.0);
-		what = g_strdup_printf ("Blow %u: %.0f mm in, %.0f mm still stand out", station->blows, 1e3 * depth, 1e3 * (NAIL - depth));
+		what = g_strdup_printf ("Blow %u: %.0f mm in, %.0f mm still stand out", swings, 1e3 * depth, 1e3 * (NAIL - depth));
 		numbers = g_strdup_printf ("%.0f N to go on, %.0f N to pull it out", lrg_driven_get_resistance (nail, depth, 0.0), lrg_driven_get_hold (nail));
 		words[2] = what;
 		words[3] = numbers;
@@ -957,10 +959,10 @@ play_holds (Film *film)
 	lrg_entity3d_set_position (place, under);
 	lrg_entity3d_set_rotation_euler (place, flip);
 	lrg_entity3d_add_child (board, place);
-	for (k = 0; k < 460; k++)
+	for (k = 0; k < 400; k++)
 	{
-		const gfloat      eye[3] = { 0.55f, 1.36f, 1.75f };
-		const gfloat      target[3] = { 0.0f, 1.17f, 0.0f };
+		const gfloat      eye[3] = { 0.50f, 1.32f, 1.70f };
+		const gfloat      target[3] = { 0.0f, 1.12f, 0.0f };
 		g_autofree gchar *what = NULL;
 		const gchar      *words[5] = { "The same nail, driven through a board into a beam", "real speed", NULL, NULL, NULL };
 		LrgComponent     *joint = lrg_entity3d_get_component (board, LRG_TYPE_FASTENING_COMPONENT);
@@ -1025,7 +1027,7 @@ play_holds (Film *film)
 
 			words[2] = what;
 			words[3] = holds > 0.0 ? numbers : NULL;
-			words[4] = "What it holds: Wood Handbook 2010, eq. 8-1. No breaking of the board here.";
+			words[4] = "What it holds: Wood Handbook 2010, Eurocode 5. Each weight is let go at once, and pulls up to twice as hard for that.";
 			draw (film, &shop, eye, target, 34.0f, words, k == 0);
 		}
 		keep_frame (film, &shop, TICK);

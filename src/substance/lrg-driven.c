@@ -217,6 +217,33 @@ lrg_driven_set_thing (LrgDriven *self,
 	g_set_weak_pointer (&self->thing, thing);
 }
 
+void
+_lrg_driven_become (LrgDriven *self,
+                    LrgDriven *next)
+{
+	Layer     layers[LRG_DRIVEN_MAX_LAYERS];
+	LrgStuff *own = self->own;
+	guint     n = self->n_layers;
+
+	memcpy (layers, self->layers, sizeof layers);
+	self->own = next->own;
+	self->n_layers = next->n_layers;
+	memcpy (self->layers, next->layers, sizeof layers);
+	next->own = own;
+	next->n_layers = n;
+	memcpy (next->layers, layers, sizeof layers);
+	self->diameter = next->diameter;
+	self->length = next->length;
+	self->head = next->head;
+	self->point = next->point;
+	self->hole = next->hole;
+	self->edge = next->edge;
+	self->end = next->end;
+	self->grip = next->grip;
+	self->mass = next->mass;
+	self->depth = MIN (self->depth, self->length);
+}
+
 /* ==========================================================================
  * What it meets
  * ========================================================================== */

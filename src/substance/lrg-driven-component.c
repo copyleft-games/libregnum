@@ -19,6 +19,7 @@
 
 #include "../core/lrg-math3d.h"
 #include "../lrg-log.h"
+#include "../physics/lrg-contact-solver.h"
 #include "../physics/lrg-dynamics-private.h"
 #include "../save/lrg-save-context.h"
 #include "../save/lrg-saveable.h"
@@ -39,12 +40,17 @@
 #define NEAR_BY (0.6f)       /* m round its head in which it remembers how fast things came */
 #define AROUND  (12u)
 
-/* how fast a body came, before the solver stopped it */
+/* how a body came, before the solver stopped it */
 typedef struct
 {
 	guint   body;
 	guint   age;             /* steps since */
-	gdouble velocity[3];     /* m/s of it where the head is */
+	gdouble place[3];        /* of its middle */
+	gdouble velocity[3];     /* m/s of that */
+	gdouble gains[3];        /* m/s2: an arm leads it round, or it falls */
+	gdouble turns[3];        /* rad/s */
+	gdouble reach;           /* s: how far it went that way since, at its speed */
+	gdouble lags;            /* s: the solver leads it along where it was a step before */
 } Coming;
 
 /* a blow that was heard, and happens with the next step */
@@ -53,6 +59,7 @@ typedef struct
 	StrikeMeeting meeting;
 	LrgStriker    tool;
 	guint         body;
+	gdouble       gap;
 } Heard;
 
 struct _LrgDrivenComponent
@@ -88,6 +95,7 @@ struct _LrgDrivenComponent
 	gboolean          loose;       /* it is out, and a body like any other */
 	GArray           *coming;      /* Coming */
 	GArray           *heard;       /* Heard */
+	gdouble           gap;         /* m there were still to go when the solver saw the one that is looked at */
 
 	/* the blow it is in, for as long as that lasts: slow motion */
 	gdouble           from;        /* m deep it was before */
@@ -261,21 +269,14 @@ make_driven (LrgDrivenComponent *self)
 		if (lrg_dynamics_world_get_body_kind (self->physics, body, &kind, NULL) && kind == LRG_DYNAMICS_BODY_DYNAMIC && !lies_on_ground (self, body))
 			(void) lrg_driven_set_number (next, "mass", lrg_dynamics_world_get_mass (self->physics, body));
 	}
+	/* it stays the same object: somebody may be looking at it */
 	if (self->driven != NULL)
-	{
-		g_autoptr(LrgStateBuffer) past = lrg_state_buffer_new ();
-		g_autoptr(LrgStateBuffer) read = NULL;
-		const guint8             *data;
-		gsize                     size;
-
-		lrg_driven_save_state (self->driven, past);
-		data = lrg_state_buffer_get_data (past, &size);
-		read = lrg_state_buffer_new_from_data (data, size);
-		(void) lrg_driven_load_state (next, read, NULL);
-	}
+		_lrg_driven_become (self->driven, next);
 	else
+	{
 		lrg_driven_set_depth (next, self->depth);
-	g_set_object (&self->driven, next);
+		self->driven = g_steal_pointer (&next);
+	}
 }
 
 static void
@@ -501,7 +502,14 @@ drop_body (LrgDrivenComponent *self)
 	self->inside[0] = self->inside[1] = LRG_PHYSICS_NO_BODY;
 }
 
-/* the middle of what stands out, and how long that is with its head */
+/* m its body goes on below the surface */
+static gdouble
+root_of (LrgDrivenComponent *self)
+{
+	return 2.0 * MAX (lrg_driven_get_number (self->driven, "head"), (gdouble) self->diameter);
+}
+
+/* the middle of its body, and how long that is: what stands out with its head, and a root */
 static gfloat
 find_pose (LrgDrivenComponent *self,
            gfloat             *position,
@@ -517,19 +525,23 @@ find_pose (LrgDrivenComponent *self,
 	gdouble       depth;
 	gdouble       bend;
 	gdouble       out;
+	gdouble       foot;
 	guint         k;
 
 	present (self, &depth, &bend);
 	out = lrg_driven_is_snapped (self->driven) ? 0.0 : self->length - depth;
 	out = MAX (out - _lrg_driven_get_sunk (self->driven), 0.0) + MAX (0.35 * self->diameter, 0.001);
 	turn_about (axis, bend, up, turned);
+	/* it goes on a little in the wood, where nothing touches it: a disc that is flatter than
+	 * it is wide is hard to hit */
+	foot = root_of (self);
 	for (k = 0; k < 3; k++)
-		middle[k] = 0.5f * (gfloat) out * turned[k];
+		middle[k] = 0.5f * (gfloat) (out - foot) * turned[k];
 	lrg_entity3d_transform_point (entity, middle, position);
 	lrg_entity3d_get_world_rotation (entity, world);
 	lrg_math3d_quat_from_axis_angle (axis, (gfloat) bend, lean);
 	lrg_math3d_quat_multiply (world, lean, rotation);
-	return (gfloat) out;
+	return (gfloat) (out + foot);
 }
 
 static LrgPhysicsShape *
@@ -558,6 +570,7 @@ on_contact (LrgDynamicsWorld   *dynamics,
 	if (tool == NULL)
 		return;
 	make_driven (self);
+	self->gap = heard.gap = CLAMP (-contact->depth, 0.0f, 1.0f);
 	if (!_lrg_strike_meet (self->world, dynamics, contact, self->body, &heard.meeting) || heard.meeting.strike == NULL)
 	{
 		_lrg_strike_meeting_clear (&heard.meeting);
@@ -730,6 +743,49 @@ find_grip (LrgDrivenComponent *self,
 		(void) lrg_driven_set_number (self->driven, "grip", lrg_substance_pair_get_friction_at_rest (pair, 0.0, NAN));
 }
 
+/* s it would have taken to get from where it was looked at to @position */
+static gdouble
+gone_since (const Coming *coming,
+            const gfloat *position)
+{
+	gdouble way = 0.0;
+	guint   k;
+
+	for (k = 0; k < 3; k++)
+		way += (position[k] - coming->place[k]) * coming->velocity[k];
+	return way / MAX (coming->velocity[0] * coming->velocity[0] + coming->velocity[1] * coming->velocity[1] + coming->velocity[2] * coming->velocity[2], 1e-9);
+}
+
+/* m/s of @coming at @point as it was when it got there: a hammer on an arm turns by some
+ * degrees in a step, and that counts for a nail.  It has gone as far since as its middle
+ * has. */
+static void
+come_with (LrgDrivenComponent *self,
+           const Coming       *coming,
+           const gfloat       *point,
+           gdouble            *out)
+{
+	LrgSolverBody now;
+	gdouble       since = 0.0;
+	const gdouble speed = make_length (coming->velocity);
+	guint         k;
+
+	memcpy (out, coming->velocity, 3u * sizeof *out);
+	if (!lrg_dynamics_world_get_solver_body (self->physics, coming->body, &now, NULL))
+		return;
+	if (speed > 1e-3)
+		/* sent back before it touched: it would have gone on for the rest of the way */
+		since = CLAMP (MAX (gone_since (coming, now.position), coming->reach) + self->gap / speed, 0.0, 0.05);
+	for (k = 0; k < 3; k++)
+	{
+		const guint i = (k + 1u) % 3u;
+		const guint j = (k + 2u) % 3u;
+
+		out[k] += coming->gains[k] * (since + coming->lags) + coming->turns[i] * (point[j] - coming->place[j] - coming->velocity[j] * since)
+		          - coming->turns[j] * (point[i] - coming->place[i] - coming->velocity[i] * since);
+	}
+}
+
 /* The blow of @other that goes along @velocity: how far aslant, which way it bends. */
 static LrgStrike *
 strike_with (LrgDrivenComponent *self,
@@ -769,6 +825,8 @@ strike_with (LrgDrivenComponent *self,
 		(void) lrg_driven_set_number (self->driven, "grip", 10.0);
 	}
 	lean = MIN (lean, 0.5 * G_PI);
+	g_debug ("driven3d: %.1f degrees aslant, pushed %.2f along itself, %.2g m beside its middle, %.1f mm stand out", lean * 180.0 / G_PI, pushed, find_offset (self, tool, head, way),
+	         1e3 * lrg_driven_get_free_length (self->driven));
 	if (!happens)
 		return _lrg_driven_try (self->driven, other, speed, lean, find_offset (self, tool, head, way));
 	/* the way its head is taken along, in its own space */
@@ -804,7 +862,6 @@ _lrg_driven_component_strike_as (LrgEntity3D      *entity,
 	guint               i;
 	guint               k;
 
-	(void) point;
 	if (self == NULL || self->loose || self->world == NULL)
 		return FALSE;
 	if (happens && _lrg_failure_net_is_guest (self->world))
@@ -816,7 +873,7 @@ _lrg_driven_component_strike_as (LrgEntity3D      *entity,
 	/* who moves it by hand says the way; the solver has stopped the others by now */
 	for (i = 0; !happens && i < self->coming->len; i++)
 		if (g_array_index (self->coming, Coming, i).body == body)
-			memcpy (velocity, g_array_index (self->coming, Coming, i).velocity, sizeof velocity);
+			come_with (self, &g_array_index (self->coming, Coming, i), point, velocity);
 	if (!happens)
 	{
 		*out = strike_with (self, other, tool, velocity, way, speed, FALSE);
@@ -915,11 +972,12 @@ take_blow (LrgDrivenComponent *self,
 	if (tool == NULL)
 		return;
 	was_home = lrg_driven_is_home (self->driven);
+	self->gap = heard->gap;
 	for (k = 0; k < 3; k++)
 		velocity[k] = -heard->meeting.way[k];
 	for (i = 0; i < self->coming->len; i++)
 		if (g_array_index (self->coming, Coming, i).body == heard->body)
-			memcpy (velocity, g_array_index (self->coming, Coming, i).velocity, sizeof velocity);
+			come_with (self, &g_array_index (self->coming, Coming, i), heard->meeting.point, velocity);
 	for (k = 0; k < 3; k++)
 	{
 		self->way[k] = -heard->meeting.way[k];
@@ -961,8 +1019,12 @@ go_on (LrgDrivenComponent *self,
 	self->clock += dt;
 	part = MIN (self->clock / self->lasts, 1.0);
 	if (self->tool != LRG_PHYSICS_NO_BODY)
+	{
 		_lrg_strike_set_approach (self->physics, self->body, self->tool, self->place, self->way,
 		                          part < 1.0 ? self->speeds[0] * (1.0 - part) + MAX (self->speeds[1], 0.0) * part : self->speeds[1]);
+		/* that is this blow still, and not another */
+		lrg_dyn_world_forget_coming (self->physics, self->body, self->tool);
+	}
 	if (part >= 1.0)
 	{
 		self->lasts = 0.0;
@@ -1112,7 +1174,6 @@ client_pre_step (GObject          *client,
 	guint               i;
 	guint               k;
 
-	(void) dt;
 	if (self->body == LRG_PHYSICS_NO_BODY || self->loose || self->driven == NULL || physics != self->physics)
 	{
 		g_array_set_size (self->coming, 0);
@@ -1132,19 +1193,48 @@ client_pre_step (GObject          *client,
 	for (i = 0; i < near->len && self->coming->len < 32u; i++)
 	{
 		Coming              one;
+		Coming             *last;
+		LrgSolverBody       it;
 		LrgDynamicsBodyKind kind = LRG_DYNAMICS_BODY_STATIC;
 
 		one.body = g_array_index (near, guint, i);
 		if (one.body == self->body || !lrg_dynamics_world_get_body_kind (physics, one.body, &kind, NULL) || kind == LRG_DYNAMICS_BODY_STATIC)
 			continue;
-		_lrg_strike_get_speed_at (physics, one.body, head, one.velocity);
+		if (!lrg_dynamics_world_get_solver_body (physics, one.body, &it, NULL))
+			continue;
 		one.age = 0;
+		one.lags = dt;
+		one.reach = 0.0;
+		for (k = 0; k < 3; k++)
+		{
+			one.place[k] = it.position[k];
+			one.velocity[k] = it.linear_velocity[k];
+			one.turns[k] = it.angular_velocity[k];
+			one.gains[k] = 0.0;
+		}
 		for (k = 0; k < self->coming->len && g_array_index (self->coming, Coming, k).body != one.body; k++)
 			;
 		if (k == self->coming->len)
+		{
 			g_array_append_val (self->coming, one);
-		else if (make_length (one.velocity) >= 0.5 * make_length (g_array_index (self->coming, Coming, k).velocity))
-			g_array_index (self->coming, Coming, k) = one;
+			continue;
+		}
+		last = &g_array_index (self->coming, Coming, k);
+		/* what is stopped, or sent back, was so by the nail: it came as it did before */
+		if (one.velocity[0] * last->velocity[0] + one.velocity[1] * last->velocity[1] + one.velocity[2] * last->velocity[2] >=
+		    0.5 * (last->velocity[0] * last->velocity[0] + last->velocity[1] * last->velocity[1] + last->velocity[2] * last->velocity[2]))
+		{
+			gdouble change[3];
+
+			for (k = 0; k < 3; k++)
+				change[k] = one.velocity[k] - last->velocity[k];
+			/* an arm or its weight changes it by a little; more than that was a blow */
+			for (k = 0; k < 3 && last->age == 1 && make_length (change) < 0.3 * make_length (one.velocity); k++)
+				one.gains[k] = change[k] / MAX (dt, 1e-6f);
+			*last = one;
+		}
+		else
+			last->reach = MAX (last->reach, gone_since (last, it.position));
 	}
 }
 
@@ -1216,6 +1306,12 @@ lrg_driven_component_fixed_update (LrgComponent *component,
 		return;
 	}
 	listen_to (self, lrg_world3d_ensure_physics (world));
+	{
+		LrgDynamicsContact missed;
+
+		while (self->body != LRG_PHYSICS_NO_BODY && lrg_dyn_world_take_missed (self->physics, self->body, &missed))
+			on_contact (self->physics, &missed, self);
+	}
 	if (self->heard->len > 0)
 	{
 		/* the hardest of them: a face that touches in three points is one hammer */

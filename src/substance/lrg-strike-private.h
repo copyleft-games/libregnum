@@ -30,6 +30,7 @@ typedef enum
 	STRIKE_K_EDGE,
 	STRIKE_K_CORNER,
 	STRIKE_K_HEAD_HELD,
+	STRIKE_K_FOOT,
 	STRIKE_K_FOLDS,
 	STRIKE_K_FLING,
 	STRIKE_K_FACES,
@@ -98,6 +99,11 @@ void _lrg_strike_fill_load (const LrgStrike *self,
 G_GNUC_INTERNAL
 void _lrg_strike_go_on (LrgStrike *self,
                         LrgStrike *next);
+/* It is of the stuff, size and layers of @next from now on, and as deep and bent as it
+ * was. */
+G_GNUC_INTERNAL
+void _lrg_driven_become (LrgDriven *self,
+                         LrgDriven *next);
 /* lrg_driven_strike() without its happening */
 G_GNUC_INTERNAL
 LrgStrike * _lrg_driven_try (LrgDriven        *self,

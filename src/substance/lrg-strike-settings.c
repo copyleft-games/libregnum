@@ -35,6 +35,7 @@ static const struct
 	{ "edge", "1", 0.05, 1e-3, 1.0, "radius of an edge, by the width of the thing (a guess)" },
 	{ "corner", "1", 0.02, 1e-3, 1.0, "the same of a corner or a point (a guess)" },
 	{ "head-held", "1", 0.7, 0.1, 4.0, "length by which a nail that is struck straight buckles, by that which stands out: held in the wood, and by rubbing at its head (Euler's third case)" },
+	{ "foot", "1", 4.0, 0.0, 100.0, "how much longer the part of a nail is that bends than what stands out, by its thickness: wood gives way round it as deep as that (where Johansen has its hinge in pine)" },
 	{ "folds", "1", 35.0, 0.0, 1e4, "radians a nail bends before it snaps, by how far its steel stretches: drawn wire can be laid flat (a guess)" },
 	{ "fling", "1", 0.5, 0.0, 1.0, "share of what was wound up in a thing that breaks which its pieces fly off with (a guess)" },
 	{ "faces", "1", 6.0, 0.0, 1e6, "new faces when a thing falls to pieces, by its cross section (a guess)" },

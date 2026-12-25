@@ -319,6 +319,11 @@ G_GNUC_INTERNAL gfloat   lrg_dyn_world_get_approach_speed (LrgDynamicsWorld *sel
  * those that were braked before they touched, or swept.  To be taken back with FALSE. */
 G_GNUC_INTERNAL void     lrg_dyn_world_watch_coming       (LrgDynamicsWorld *self,
                                                            gboolean          on);
+/* A blow that nobody was told of by a contact, for the solver sent the two back before
+ * they touched.  Each of the two bodies gets it once; FALSE: there is none. */
+G_GNUC_INTERNAL gboolean lrg_dyn_world_take_missed        (LrgDynamicsWorld   *self,
+                                                           guint               body,
+                                                           LrgDynamicsContact *out);
 /* That blow is taken: the next one has a speed of its own. */
 G_GNUC_INTERNAL void     lrg_dyn_world_forget_coming      (LrgDynamicsWorld *self,
                                                            guint             body_a,

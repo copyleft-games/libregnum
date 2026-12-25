@@ -380,15 +380,18 @@ test_saved (void)
 	g_autoptr(GError)          error = NULL;
 	g_autofree gchar          *text = NULL;
 	LrgStriker                 hammer;
-	const gfloat               aslant[3] = { 1, -1, 0 };
+	const gfloat               aslant[3] = { 1.8f, -1, 0 };
 	gfloat                     numbers[4];
 
 	bench_init (&bench, "weight, striking", 0.02f, FALSE);
 	bench_init (&other, "weight, striking", 0.0f, FALSE);
+	/* soft enough to stop half-way */
+	g_object_set (bench.nail, "made-of", "mild-steel", NULL);
+	g_object_set (other.nail, "made-of", "mild-steel", NULL);
 	run (bench.world, 2);
 	lrg_striker_init (&hammer, LRG_STRIKER_LUMP, NULL, NULL, 0.04, 0.1, 1.15);
 	lrg_striker_set_substance (&hammer, lrg_substance_library_get (lrg_substance_library_get_default (), "cast-iron", NULL));
-	lrg_strike_free (lrg_driven_component_strike (bench.nail, &hammer, aslant, 2.6));
+	lrg_strike_free (lrg_driven_component_strike (bench.nail, &hammer, aslant, 1.6));
 	run (bench.world, 2);
 	g_object_get (bench.nail, "depth", &numbers[0], "bend", &numbers[1], NULL);
 	g_test_message ("%.1f mm in, bent by %.0f degrees", 1e3 * numbers[0], numbers[1]);
@@ -418,7 +421,7 @@ test_saved (void)
 
 		g_assert_null (lrg_driven_component_strike (other.nail, &hammer, aslant, 5.0));
 		g_assert_false (lrg_driven_component_pull (other.nail, 1e6));
-		lrg_strike_free (lrg_driven_component_strike (bench.nail, &hammer, aslant, 2.6));
+		lrg_strike_free (lrg_driven_component_strike (bench.nail, &hammer, aslant, 1.6));
 		lrg_driven_save_state (lrg_driven_component_get_driven (bench.nail), buffer);
 		data = lrg_state_buffer_get_data (buffer, &size);
 		got = lrg_state_buffer_new_from_data (data, size);

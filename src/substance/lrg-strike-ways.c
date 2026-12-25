@@ -244,7 +244,8 @@ way_buckle (const LrgStrikeCase *about,
 	const gdouble     lean = MIN (own->lean, 1.5);
 	const gdouble     into = MIN (own->gives > 0.0 ? about->energy / own->gives : length, MAX (own->gives_room, 0.1 * length));
 	const gdouble     aside = lrg_det_sin (lean) / lrg_det_cos (lean) * into;
-	const gdouble     taken = 3.0 * self->stuff.stiffness * G_PI * d * d * d * d / 64.0 * aside / MAX (length * length, 1e-12);
+	const gdouble     bends = length + RULE (self, FOOT) * d;
+	const gdouble     taken = 3.0 * self->stuff.stiffness * G_PI * d * d * d * d / 64.0 * aside / (bends * bends);
 	const gdouble     rubs = own->grip > 0.0 ? own->grip : 0.3;
 	const gdouble     arm = fabs (own->offset) + length * lrg_det_sin (MIN (own->bent, 0.5 * G_PI));
 	const gdouble     most = 0.5 * G_PI - MIN (own->bent, 0.5 * G_PI);
@@ -260,7 +261,7 @@ way_buckle (const LrgStrikeCase *about,
 		const gdouble p = 0.5 * (low + high);
 		const gdouble used = p / squashes;
 
-		if (p * arm / MAX (1.0 - p / straight, 1e-9) + MIN (taken, rubs * p * length) > hinge * (1.0 - used * used))
+		if (p * arm / MAX (1.0 - p / straight, 1e-9) + MIN (taken, rubs * p * bends) > hinge * (1.0 - used * used))
 			high = p;
 		else
 			low = p;

@@ -339,7 +339,7 @@ test_aslant (void)
 		lrg_driven_fill_striker (nail, 4.5, &own);
 		g_assert_cmpint (own.form, ==, LRG_STRIKER_ROD);
 		g_assert_cmpfloat (own.gives, >, 0.0);
-		again = lrg_driven_strike (nail, &hammer, 4.5, 20.0 * G_PI / 180.0, 0.0);
+		again = lrg_driven_strike (nail, &hammer, 4.5, 28.0 * G_PI / 180.0, 0.0);
 		adds_up (again);
 		bends[i] = lrg_driven_get_bend (nail);
 		g_test_message ("%s: bent by %.0f degrees, in by %.1f mm, %s; straight by %.0f", steels[i], bends[i] * 180.0 / G_PI, 1e3 * (lrg_driven_get_depth (nail) - 0.03),
@@ -518,7 +518,7 @@ test_saved (void)
 	LrgStriker                hammer;
 
 	hammer_of (&hammer, "cast-iron");
-	lrg_strike_free (lrg_driven_strike (nail, &hammer, 2.5, 0.8, 0.0));
+	lrg_strike_free (lrg_driven_strike (nail, &hammer, 1.7, 0.0, 0.003));
 	g_assert_cmpfloat (lrg_driven_get_bend (nail), >, 0.0);
 	lrg_driven_save_state (nail, buffer);
 	data = lrg_state_buffer_get_data (buffer, &size);

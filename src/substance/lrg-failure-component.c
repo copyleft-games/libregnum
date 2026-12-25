@@ -2346,6 +2346,12 @@ lrg_failure_component_fixed_update (LrgComponent *component,
 	listen_to (self, id != G_MAXUINT && _lrg_failure_settings_any (self->rules) ? lrg_world3d_ensure_physics (world) : NULL);
 	if (_lrg_make_switch_changed (&self->striking, G_OBJECT (entity), "striking") || self->striking.on != self->watches)
 		watch_for (self, self->striking.on && self->dynamics != NULL);
+	{
+		LrgDynamicsContact missed;
+
+		while (self->watches && self->bound != G_MAXUINT && lrg_dyn_world_take_missed (self->dynamics, self->bound, &missed))
+			on_contact (self->dynamics, &missed, self);
+	}
 	take_blows (self, world);
 	if (self->sheet == NULL || lrg_component_get_world3d (component) != world)
 		return;
