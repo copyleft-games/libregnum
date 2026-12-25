@@ -76,6 +76,47 @@ It goes by falling, by drying (=lrg_surface_drops_set_air()= above 0), into the 
 
 =lrg_surface_drops_set_substance()= takes the angles and the thirst from a material, by the [[file:../../epics/materials.org::#materials-names][common names]] =water-angle=, =water-angle-spread=, =water-uptake=, =water-capacity= and =density=. For another liquid than water the angle follows from that of water (=lrg_sessile_get_angle_of()=).
 
+What is in the liquid stays when it dries: with =lrg_surface_drops_set_solids()= blood or mud leaves a crust, which later drops take up again (=wash=).
+
+*** Of which material
+:PROPERTIES:
+:CUSTOM_ID: surface-drops-material
+:END:
+=lrg_surface_drops_set_material()= takes all of it from the [[file:library.org][library]]: the angle between this material and this liquid, how it drinks and how much it holds. =water-angle= is the angle at which an edge moves on; less =water-angle-spread= it is that at which it lets go.
+
+#+begin_src c
+static LrgSurfaceDrops *
+rain_on_a_sleeve (LrgMeshData     *sleeve,
+                  LrgSurfaceDrops *arm)
+{
+	LrgSurfaceDrops *drops = lrg_surface_drops_new (sleeve, NULL, 0.006f, 4000, NULL);
+
+	/* half a millimetre of cotton, that touches the arm where it is nearer than 2 mm */
+	lrg_surface_drops_set_material (drops, "cotton", NULL, 0.0005);
+	lrg_surface_drops_set_under (drops, arm, 0.002);
+	return drops;
+}
+#+end_src
+
+No surface is the same all over. =lrg_surface_drops_set_unevenness()= lets the grip differ from drop to drop, =lrg_surface_drops_set_patches()= the angles from place to place: skin is wetted in some places and beads in others.
+
+*** Two surfaces that touch
+:PROPERTIES:
+:CUSTOM_ID: surface-drops-under
+:END:
+=lrg_surface_drops_set_under()= lays one thing on another: a sleeve on an arm. Where the gap is small there are no beads but a film; the cloth drinks what is under it, and from seven tenths full on it wets the skin. =lrg_surface_drops_get_touching()= is the share that touches. The cloth itself is moved by whoever moves it: =examples/surface-drops sleeve= draws it to the skin where it is wet.
+
+*** What the condition keeps, and what the drops do
+:PROPERTIES:
+:CUSTOM_ID: surface-drops-condition
+:END:
+| | Whose |
+|-+-------|
+| What is in the material; the film on what it wets; all that is far away | the [[file:condition.org][condition]] |
+| Beads and water that runs on what it does not wet, near the player | the drops |
+
+=lrg_surface_drops_set_condition()= (a =condition3d= beside the component does it by itself, =lrg_surface_drops_component_set_condition()= for another) joins the two. What drops give to the material goes into =water=. When the drops go, =lrg_surface_drops_rest_in_condition()= lays them into =film=, and =lrg_surface_drops_wake_from_condition()= takes that up again. Nothing is lost either way, and a =weight3d= weighs it once. Dew goes by the temperature of the thing (=lrg_surface_drops_get_condition_temperature()=). Dried blood and mud become a layer.
+
 ** A rule of your own
 :PROPERTIES:
 :CUSTOM_ID: surface-drops-rules
@@ -105,6 +146,28 @@ charge (LrgSurfaceDrops *drops)
 }
 #+end_src
 
+The numbers in the laws that are there are settings, too: =lrg_surface_drops_set_constant()=, =lrg_surface_drops_get_constant()=.
+
+| Constant | Default | |
+|----------+---------+-|
+| =run-speed=, =grip= | 1, 1 | how fast they run and how hard they hold, against life |
+| =moving-grip= | 0.9 | share of the grip once the edge moves |
+| =slip= | 11 | ln of the size of a drop by that of what slips at its edge |
+| =edge-friction= | 0.025 Pa s | of the edge itself, beside that by viscosity |
+| =tear=, =holes= | 0.06 mm, 3 /s cm^{2} | where a film tears, and how often; guesses |
+| =wind-drag=, =wind-grip= | 0.44, 0.77 | |
+| =splash= | 57.7 | We^{1/2} Re^{1/4} above which a drop splashes |
+| =wash= | 2 /s | how fast a crust is taken up; a guess |
+
+From a script =lrg_surface_drops_add_pull()= does what =lrg_surface_drops_add_rule()= does in C (=tests/fixtures/drops.py=, =drops.js=):
+
+#+begin_src python
+def comb(drops, drop, x, y, z, dt, pull, *data):
+    pull.y += 9.81 * 998 * drop.volume * 2
+
+drops.add_pull("comb", comb)
+#+end_src
+
 ** In a level
 :PROPERTIES:
 :CUSTOM_ID: surface-drops-level
@@ -120,6 +183,14 @@ charge (LrgSurfaceDrops *drops)
 | =uptake=, =capacity= | 0 | how the material drinks |
 | =surface-temperature=, =air-temperature=, =humidity=, =transfer= | 0, 293, 0.5, 0 | dries or dews when =transfer= is above 0 |
 | =smallest=, =sleeps= | 2, yes | pixels a drop needs to be drawn as one; ten steps a second while nobody looks |
+| =material=, =thickness= | none, 0.001 | [[#surface-drops-material][what it is made of]]; angles, =uptake= and =capacity= that are set go before it |
+| =solids= | 0 | kg/m^{3} that stay when it dries |
+| =patches=, =patch-size= | 0, 0.03 | how much the angles differ from place to place |
+| =shelter= | yes | bodies above it, and the thing itself, keep rain off |
+| =splashes= | no | what splashes out of a =liquid-particles3d= stays on it, and what falls off goes back |
+| =quality= | high | [[#surface-drops-drawn][how it is drawn]] |
+
+As a part of [[file:parts.org][the switches]] its name is =drops=: off for the project, the level or the thing, and the component does nothing. It is saved with the level.
 
 Some angles: clean skin 70 and 30, oiled skin 95 and 80, wax 105 and 95, window glass 50 and 15, cotton that has been washed below 10.
 
@@ -131,6 +202,11 @@ Some angles: clean skin 70 and 30, oiled skin 95 and 80, wax 105 and 95, window 
 1. The film: darker and shining where it is clear, white where it is fine dew.
 2. The sun through each drop: its shadow and the light it gathers, from a table of rays that were followed through pieces of balls once.
 3. Each drop as a lens: the way to the eye is bent where it leaves the water. On skin it sees the skin under it; on glass it goes on through the pane, and what is behind stands on its head. From inside a window the same drops are seen from behind.
+
+=lrg_surface_drops_renderer_set_quality()= (=LrgSurfaceDropsQuality=, =lrg_surface_drops_renderer_get_quality()=) says how much of that:
+- /low/: they shine and darken; nothing is bent and no light gathers.
+- /high/: all of the above; the sun and four lamps shine in each.
+- /full/: every drop under all lamps with their shadows, and light under the smallest, too.
 
 Drops smaller than =lrg_surface_drops_renderer_set_smallest()= pixels fade into the glitter of the wet surface. =lrg_surface_drops_renderer_set_stain()= has the colour of what they take along.
 
@@ -149,14 +225,20 @@ Rain on a window (=examples/surface-drops window=).
 | Height of a puddle of water, 60 degrees | 2 l sin (\theta / 2): 2.73 mm | 2.73 |
 | Most that hangs under a wetted plate | Padday and Pitt 1973: 18.97 l^{3} | 18.93 |
 | Share of a drop that falls | Harkins and Brown 1919: 0.6515, 0.600 | 0.652, 0.598 |
-| Tilt at which 60, 100, 160 ul run on aluminium | White and Schmucker 2020, measured: 35.1, 24.1, 17.4 degrees | 33.1, 23.5, 17.5 |
-| Wind that blows 100 ul off, level and at 10 degrees | the same: 14.1, 12.3 m/s | 14.2, 12.2 |
+| Tilt at which 60, 100, 160 ul run on aluminium | White and Schmucker 2020, measured: 35.1, 24.1, 17.4 degrees | 32.9, 23.3, 17.3 |
+| Wind that blows 100 ul off, level and at 10 degrees | the same: 14.1, 12.3 m/s | 14.0, 12.1 |
+| Friction of running drops \beta: water on ITO, polystyrene, Teflon | Li and others 2023, measured: 82, 104, 63 | 71, 79, 65 |
+| The same, glycerol of 50, 80, 99 % on Teflon | 29, 17, 22 | 27, 20, 19 |
 | Film of glycerol down a wall after 40 s, 5 and 15 cm down | Jeffreys 1930: 378, 654 um | 362, 627 |
-| Share that dew covers, 90 and 60 degrees | 1 - \theta / 200 (Zhao and Beysens 1995): 0.55, 0.70 | 0.57, 0.64 |
-| Time a drop of 1 ul needs to dry | Maxwell: 1414 s | 1402 |
+| Film a level leaves on a wall it goes down at 2 cm/s | Landau and Levich 1942: 10.9 um | 10.9 |
+| Share that dew covers, 90 and 60 degrees | 1 - \theta / 200 (Zhao and Beysens 1995): 0.55, 0.70 | 0.61, 0.68 |
+| Exponent by which dew grows | 1 (Stricker and others 2022; Beysens and Knobler 1986) | 0.91, 0.98 |
+| Time a drop of 1 ul needs to dry | Maxwell: 1414 s | 1397 |
 | Angles of glycerol and hexadecane on Teflon | Fox and Zisman 1950: 100, 46 degrees | 100, 53 |
 
-The wind at the level plate was used to set the drag; the tilted one, and all the others, were not fitted. Zhao and Beysens' law and the tables of Harkins and Brown and of Fox and Zisman are quoted from memory of the literature, not from the papers.
+The wind at the level plate was used to set the drag, and the friction of all 23 pairs of Li and others for the one number =edge-friction=; the others were not fitted. White and Schmucker, Li and others and Stricker and others were read. Harkins and Brown, Padday and Pitt, Fox and Zisman, and Zhao and Beysens are quoted from memory: neither the papers nor a copy of their tables could be opened. The speeds of Le Grand and others and of Podgorski and others could not be had either.
+
+*One does not hold.* Dew on an upright pane of acrylic lets go when its drops are 1 to 1.8 mm wide (arXiv 2509.12736); here they get to 3.1 mm. Each drop that joins another shakes it, and nothing here knows of that. For such a pane set =grip= to some 0.35, as =examples/surface-drops bottle= does.
 
 Dripping from a finger of 8 mm radius gives drops of 49 ul; a tap gives some 50.
 
@@ -179,12 +261,14 @@ Two thirds of the picture's share is the light of each lens under all lamps, so 
 :END:
 - The drops are worked out on the processor, on one thread; the card only draws them.
 - One =LrgSurfaceDrops= has one liquid. Drops of two of them do not see each other.
-- How many holes a film gets (three a second and cm^{2}), how much the grip differs from spot to spot, and what hangs from the edge of a sheet are guesses.
-- Contact angles for liquids other than water are worked out; liquid metals come out rounder than they are.
+- How many holes a film gets (three a second and cm^{2}), how much the grip differs from spot to spot, what hangs from the edge of a sheet, and from how full on cloth wets what it lies on are guesses.
+- Contact angles for liquids other than water are worked out from surface energies; liquid metals come out rounder than they are.
 - The sun is gathered under drops, lamps are not.
-- Rain is not kept off by what stands in its way.
-- Drops on the same place of two meshes, as a sleeve on an arm, know nothing of each other.
-- A =liquid-particles3d= does not leave its spray on a mesh, nor takes what falls off: use =lrg_surface_drops_add_shot()= and =lrg_surface_drops_set_land()=.
+- With no room for another drop (=max-drops=) one of the smallest goes into the next one.
+- Water in cloth does not creep sideways here; the condition does that.
+- Cloth is not pulled to the skin by the water: its place comes from outside.
+- =splashes= with liquid on the graphics card waits for the card.
+- Patches are not saved with the state; set them again.
 
 * Related documentation
 - [[file:../liquid/particles.org::#liquid-particles-cling][Liquid that clings]]: contact angles in =LrgLiquidParticles=

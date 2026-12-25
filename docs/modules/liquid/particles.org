@@ -104,7 +104,11 @@ Blood without weight on a panel and a visor (=examples/surface-drops blood=).
 
 In the pull above a solid cell counts as (1 + cos \theta) / 2 of liquid. That alone holds 90 degrees and more, but at 60 a splash stayed on the wall as a film: f came from a blurred filling that says nothing of a layer thinner than half a cell, so the film did not know of itself and nothing drew it together. Where liquid clings thin layers count by what they hold, and all that is loose is drawn.
 
-Between its two angles an edge stays where it is: over a solid cell the liquid comes on to the angle gets larger, over one it leaves smaller, by eight times their difference for a cell of way. Edges also rub, by de Gennes' friction in the wedge, four times that, as the unrest of the particles would walk them along otherwise. Loose particles tell nothing of how an edge moves; its speed is taken where cells are full.
+Between its two angles an edge stays where it is: over a solid cell the liquid comes on to the angle gets larger, over one it leaves smaller, by eight times their difference for a cell of way. How an edge moves is told by the mean over the full cells round it: that of a single one is mostly unrest. What one cell of the wall holds is passed on through all four layers of cells that the pull reaches, else the liquid sees a wall that holds in front and lets go behind. Edges also rub, by de Gennes' friction in the wedge.
+
+What clings is drawn as one smooth body with a clean edge, and what is thinner than a particle as a thin film; liquid without an angle is drawn as before.
+
+=lrg_liquid_particles_add_drop()= puts a drop of a volume in and =lrg_liquid_particles_take()= takes out what a function says: so [[file:../substance/drops.org][drops on surfaces]] and particles hand liquid to each other.
 
 For small drops, thousands of them, on skin, cloth and windows there is [[file:../substance/drops.org][LrgSurfaceDrops]].
 
@@ -172,13 +176,13 @@ Blood's yield stress is 1.5 to 5 mPa at 45 % cells (Merrill and others, in Fedos
 
 | Check | Against | Processor | Card |
 |-------+---------+-----------+------|
-| Height of a drop of 1.4 ml without weight, 45, 60, 120 degrees | a piece of a ball: 5.24, 6.43, 11.00 mm | 5.23, 6.21, 10.20 | 5.24, 6.17, 10.21 |
+| Height of a drop of 1.4 ml without weight, 45, 60, 120 degrees | a piece of a ball: 5.24, 6.43, 11.00 mm | 5.22, 6.20, 10.21 | 5.25, 6.22, 10.23 |
 | Radius of what it covers | 12.66, 11.14, 6.35 mm | 12.85, 11.61, 6.09 | 12.83, 11.63, 5.97 |
-| Height of a puddle of 1.3 ml, 60 and 110 degrees | Young and Laplace: 2.93, 4.71 mm | 2.95, 4.31 | 2.94, 4.24 |
-| Water climbs between plates 5 mm apart, 45 degrees | Jurin 1718: 2.10 mm | 1.56 | 1.26 |
-| Under a ceiling, 0.55 and 1.7 times the most that hangs (Padday and Pitt 1973) | stays; falls | 0, 80 % fall | 0, 78 % |
-| On a slope 0.3 and 1.35 times as steep as Furmidge has it, in a second | stays; runs | 0.8 mm, 25 mm | 1.5 mm |
-| Under a plate that goes 20 mm aside | goes along | 17 mm | 17 mm |
+| Height of a puddle of 1.3 ml, 60 and 110 degrees | Young and Laplace: 2.93, 4.71 mm | 3.04, 4.12 | 2.97, 4.22 |
+| Water climbs between plates 5 mm apart, 45 degrees | Jurin 1718: 2.10 mm | 2.10 | 1.98 |
+| Under a ceiling, 0.55 and 1.7 times the most that hangs (Padday and Pitt 1973) | stays; falls | 0, 82 % fall | 0 |
+| On a slope 0.3 and 1.35 times as steep as Furmidge has it, in a second | stays; runs | 0.2 mm, 25 mm | 0.3 mm |
+| Under a plate that goes 20 mm aside | goes along | 18.8 mm | 18.9 mm |
 
 =tests/test-liquid-thick.c=:
 
@@ -228,8 +232,8 @@ The processor needs 4 ms for 24000 and 23 ms for 202000 particles at one step, t
 - Under the surface bodies feel the level and the mean flow of the columns around them, three frames late at most, not the pressure on each side; very light things wander at some 0.1 m/s.
 - Hulls and meshes are no colliders: they float, but the liquid does not go round them, nor push them.
 - Surface tension acts only in cells smaller than 2 cm. Walls neither draw nor repel liquid, and it meets them at a right angle, until =lrg_liquid_particles_set_wetting()=.
-- What clings creeps on a slope it should stay on, at about a millimetre a second at a third of the limit and faster nearer to it. Between plates ten cells apart water climbs three quarters as high as it should on the processor and three fifths on the card; why was not found, more sweeps do not help. A wall has to be four cells thick for its angle, else the liquid behind it counts. Where several liquids meet all have the angle of the first.
-- The edges of what clings are drawn ragged, by the last particles there, most of all on round things.
+- What clings still creeps on a slope it should stay on, at 0.2 to 0.3 mm a second at a third of the limit. A wall has to be four cells thick for its angle, else the liquid behind it counts. Where several liquids meet all have the angle of the first.
+- =lrg_liquid_particles_take()= on the graphics card waits for the card.
 - Floods (=LrgLiquidFlow=) know no contact angle: their puddles run out as thin as their floor lets them.
 - Drops of 2.5 cells are drawn together by a tenth of their radius, have spells of unrest, up to 8 mm/s, in which they can wander into a wall within a minute, and swing too slowly: 6 % at 5 cells, 1 % at 10. The grid takes some energy too: a drop of water of 10 cells loses 0.4/s, where Lamb has 0.01.
 - The grid pushes a drop by about a hundredth of what its surface pulls. In a minute drops of water and blood wander by one or two cells at most, those of mercury by up to five; honey, which nothing slows, creeps at 2 to 8 mm/s.

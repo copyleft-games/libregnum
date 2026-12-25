@@ -274,49 +274,71 @@ warmed (Stage           *stage,
 	}
 }
 
-/* What it costs: what the thread of the game spends on the drops, and what the
- * card does to draw them. */
-static void
-bench (Stage           *stage,
-       LrgSurfaceDrops *drops,
-       gdouble          seconds)
+/* Milliseconds a picture takes. */
+static gdouble
+pictures (Stage *stage)
 {
-	gint64  start;
-	gdouble with;
-	gdouble without;
-	guint   n;
-	guint   i;
+	const guint n = 120;
+	gint64      start = 0;
+	guint       i;
+
+	for (i = 0; i < n + 10; i++)
+	{
+		if (i == 10)
+		{
+			UnloadImage (LoadImageFromTexture (*(Texture2D *) grl_texture_get_handle (grl_render_texture_get_texture (stage->target))));
+			start = g_get_monotonic_time ();
+		}
+		lrg_world3d_renderer_render (stage->renderer, stage->world, NULL, stage->target, WIDTH, HEIGHT);
+		rlDrawRenderBatchActive ();
+	}
+	UnloadImage (LoadImageFromTexture (*(Texture2D *) grl_texture_get_handle (grl_render_texture_get_texture (stage->target))));
+	return (gdouble) (g_get_monotonic_time () - start) / (n * 1e3);
+}
+
+/* What the drops cost, in each quality, near and eight times as far away. */
+static void
+bench (Stage                    *stage,
+       LrgSurfaceDropsComponent *shown,
+       const gfloat             *from,
+       const gfloat             *to,
+       gdouble                   seconds)
+{
+	static const gchar *names[] = { "low", "high", "full" };
+	LrgSurfaceDrops    *drops = lrg_surface_drops_component_get_drops (shown);
+	const gfloat        away[3] = { to[0] + 8.0f * (from[0] - to[0]), to[1] + 8.0f * (from[1] - to[1]), to[2] + 8.0f * (from[2] - to[2]) };
+	gint64              start;
+	guint               far;
+	guint               quality;
+	guint               n;
+	guint               i;
 
 	while (stage_time (stage) < seconds)
 	{
 		lrg_world3d_step (stage->world, 1.0f / 60.0f);
 		stage->frame++;
+		if (drops == NULL)
+			drops = lrg_surface_drops_component_get_drops (shown);
 	}
 	start = g_get_monotonic_time ();
 	for (i = 0; i < 120; i++)
 		lrg_surface_drops_advance (drops, 1.0 / 60.0);
-	g_print ("processor: %.2f ms a frame\n", (gdouble) (g_get_monotonic_time () - start) / 120e3);
-	for (n = 0; n < 2; n++)
+	(void) lrg_surface_drops_get_drops (drops, &n);
+	g_print ("%u drops; processor: %.2f ms a frame\n", n, (gdouble) (g_get_monotonic_time () - start) / 120e3);
+	for (far = 0; far < 2; far++)
 	{
-		if (n == 1)
-			(void) lrg_surface_drops_wipe (drops, NULL, 0.0f);
-		for (i = 0; i < 130; i++)
+		gdouble without;
+
+		stage_look (stage, far ? away : from, to);
+		lrg_component_set_enabled (LRG_COMPONENT (shown), FALSE);
+		without = pictures (stage);
+		lrg_component_set_enabled (LRG_COMPONENT (shown), TRUE);
+		for (quality = 0; quality < 3; quality++)
 		{
-			if (i == 10)
-			{
-				UnloadImage (LoadImageFromTexture (*(Texture2D *) grl_texture_get_handle (grl_render_texture_get_texture (stage->target))));
-				start = g_get_monotonic_time ();
-			}
-			lrg_world3d_renderer_render (stage->renderer, stage->world, NULL, stage->target, WIDTH, HEIGHT);
-			rlDrawRenderBatchActive ();
+			g_object_set (shown, "quality", quality, NULL);
+			g_print ("%s, %s: %.2f ms of a picture of %.2f\n", far ? "far" : "near", names[quality], pictures (stage) - without, without);
 		}
-		UnloadImage (LoadImageFromTexture (*(Texture2D *) grl_texture_get_handle (grl_render_texture_get_texture (stage->target))));
-		if (n == 0)
-			with = (gdouble) (g_get_monotonic_time () - start) / 120e3;
-		else
-			without = (gdouble) (g_get_monotonic_time () - start) / 120e3;
 	}
-	g_print ("picture: %.2f ms with them, %.2f without: %.2f for them\n", with, without, with - without);
 }
 
 /* ==========================================================================
@@ -415,7 +437,7 @@ run_bottle (Stage *stage)
 	lrg_entity3d_add_component (wet, LRG_COMPONENT (pool));
 	lrg_world3d_add_entity (stage->world, wet);
 	if (stage->bench)
-		bench (stage, drops, stage_time (stage) + 1.0);
+		bench (stage, shown, from, to, stage_time (stage) + 1.0);
 	else
 		while (stage_step (stage))
 			;
@@ -474,7 +496,7 @@ run_window (Stage *stage)
 	lrg_entity3d_add_component (pane, LRG_COMPONENT (shown));
 	lrg_world3d_add_entity (stage->world, pane);
 	if (stage->bench)
-		bench (stage, drops, stage_time (stage) + 1.0);
+		bench (stage, shown, from, to, stage_time (stage) + 1.0);
 	else
 		do
 			rain_on (drops, 0.0, NULL);
@@ -533,6 +555,8 @@ typedef struct
 	LrgRig                   *rig;
 	gfloat                   *palette;
 	guint                     n;
+	gfloat                    eye[3];       /* the camera, and where it looks */
+	gfloat                    focus[3];
 } Arm;
 
 /* Turns a bone and all that hang on it round where it begins. */
@@ -638,6 +662,8 @@ pose_arm (Stage   *stage,
 		for (j = 0; j < 3; j++)
 			eye[j] = at[j] + k.eye[j];
 		stage_look (stage, eye, at);
+		memcpy (arm->eye, eye, sizeof eye);
+		memcpy (arm->focus, at, sizeof at);
 	}
 	/* four times a second and a half, as one shakes water off a hand */
 	if (time > 15.0 && time < 17.0)
@@ -763,7 +789,7 @@ run_arm (Stage *stage)
 	}
 	while (stage_step (stage));
 	if (stage->bench)
-		bench (stage, lrg_surface_drops_component_get_drops (wet), 5.0);
+			bench (stage, wet, arm.eye, arm.focus, 0.0);
 	return 0;
 }
 
