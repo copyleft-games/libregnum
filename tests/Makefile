@@ -819,9 +819,9 @@ endif
 # Every number of the air and liquid modules that a formula or a paper knows:
 # print the table; put it into docs/modules/air/physics.org; say what is stale
 # there.
-PHYSICS_BINARIES := $(filter $(addprefix %/test-,air-gas air-tools air-wind air-forces air-pane air-smoke air-sound \
+PHYSICS_BINARIES := $(filter $(addprefix %/test-,air-gas air-layers air-tools air-wind air-forces air-pane air-smoke air-sound \
 	air-wave air-join air-shot liquid-flow liquid-body liquid-sound liquid-particles liquid-laws liquid-mix liquid-thick \
-	liquid-cargo liquid-displace bond bond-rooms bond-level bond-full depth depth-level \
+	liquid-tension liquid-cargo liquid-displace bond bond-rooms bond-level bond-full depth depth-level \
 	ocean-sea ocean-patch ocean-surf ocean-bodies ocean-swimmer ocean-raft ocean-sound),$(TEST_BINARIES))
 
 physics physics-write physics-check: $(PHYSICS_BINARIES)

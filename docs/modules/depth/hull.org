@@ -251,9 +251,9 @@ A wall gets a new mesh when it has moved by half a millimetre, one wall a step, 
 :END:
 - Water in a room stands level at once: it does not slosh, and no wave runs through a cabin. The air in a room is even.
 - Nothing condenses, and no gas goes into the water: air that has grown far too fast gets colder than air can be.
-- A hull has its own rooms; the cells of =air3d= do not know them. Sound in a cabin has no echo from its walls, smoke and wind of the level go through it, and =lrg_air_flow_sample()= does not tell what is breathed there: ask =lrg_hull_sample()=.
-- Water that leaves a hull does not become part of a =liquid3d=.
-- Bubbles of air that leaves are only seen: they give nothing to a =liquid3d=.
+- A hull has its own rooms; the cells of =air3d= do not know them. Sound in a cabin has no echo from its walls, and smoke and wind of the level go through it. =lrg_air_flow_sample()= tells what is breathed there, as =lrg_hull_sample()= does; =LrgAirState=, for other threads, does not.
+- What leaks in is taken from a =liquid3d= around the hull and what is pumped out is given to it, a litre at a time and where the middle of the hull is, without speed.
+- Air that leaves goes into the room or the sky above, in bubbles, when the level has a =bond3d=; without one the bubbles are only seen.
 - A shell that falls in takes its room with it: its water counts as that of the room it was, and bodies in it are not crushed.
 - No wash and no bow wave but those that a =liquid3d= makes of the body.
 - On guests of a game over the network cracks grow only when the host tells of something.

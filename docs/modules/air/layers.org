@@ -125,6 +125,8 @@ Every mass that goes from one layer to another carries its *enthalpy*, not only 
 
 Whether a layer is heavier than the one above it is asked of its density at the pressure of the room, so that the squeeze of the air above does not count as weight of its own.
 
+Liquid that stands in a room takes its lower layers away, and the one it reaches into is thinner. When it rises or falls the air moves like a piston: no layer passes another, and what the liquid does on it warms all of them. A doorway below the water lets nothing through but bubbles, at the height where they come up. What an [[file:../bond/index.org][LrgBond]] gives comes in at its height, and what it takes is what the layer there is made of, unless a layer is too thin to give that much.
+
 At the end of a step the masses and the energy of each room go into the gas, which therefore keeps pressure and flows for the same air. What that changes goes into the ledger of =lrg_air_gas_get_total()=, so both still add up.
 
 ** In a level

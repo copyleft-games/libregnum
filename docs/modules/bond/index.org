@@ -115,6 +115,8 @@ The gas and the floors stay what they were: =LrgBond= goes through a handful of 
 
 The tests hold vessels to 10^{-9} of the mass over hours of steps from 1 ms to 0.5 s, and rooms with a flood, a boiling pot, a leak under water and a fire to 10^{-7}. The heat of a fire is entered with the fire, so there the balance proves only that nothing else is lost.
 
+A [[file:../depth/hull.org][hull]] keeps books of its own, for its rooms tilt and its cracks come and go within a step, but what flows through its holes follows the same laws, and =lrg_bond_get_ledger()= counts it: what leaks in is missing outside once, and air that is pressed out comes up in bubbles and is in the room above, or gone. In a basin with a hull that fills, a house that burns, floods, boils and is pumped out, and a ship that sinks in waves the ledger is closed (=tests/test-air-world.c=).
+
 ** Checks
 :PROPERTIES:
 :CUSTOM_ID: bond-checks
@@ -162,12 +164,13 @@ What hangs together is solved in one piece, which grows with the cube of the num
 - Vessels stand upright and are as wide at the top as at the bottom.
 - Liquid in a pipe is one plug, and gas does not pass it: a wide pipe that is half full, or a drain that gurgles, is not in it. Gas in a pipe has no weight and no mass of its own in the books: it is counted at the ends.
 - What is dissolved stays in its vessel when the liquid runs out through a pipe.
-- The liquid on all floors of one =LrgLiquidFlow= has one temperature.
+- The liquid on all floors of one =LrgLiquidFlow= has one temperature here. A flood that [[file:../liquid/mixing.org::#liquid-cargo][carries heat]] has one in every place, and the two do not know of each other: what evaporates takes its share of the water's own warmth out of the flood, but cools only the temperature that the bond has.
 - Nothing breaks: a room whose last air is shut in by moving water may see some bars for a moment.
 - For what floats in it, a vessel is a square around its middle.
+- A =sea-column3d= with a size is no open water to it; =water3d=, =liquid3d= and =ocean3d= are.
 - Smoke and the wind near the ground use the grid of the gas, and there deep water is no floor to them while a =bond3d= is in the level.
 - =LrgBond:gravity= is that of the air of a level. Still air takes vapour away as on earth, whatever that is.
-- Rooms are even, as in =LrgAirGas=: propane from under water is in all of the room at once, not over the floor.
+- Rooms are even unless they have [[file:../air/layers.org][layers]]; then gas from under water is over the water, and a pipe draws what is at its mouth. Evaporation and dew ask the mean of the room all the same.
 - What is left of the air in a full room, a millionth, stays under the ceiling until the water dissolves it.
 ** API
 :PROPERTIES:

@@ -114,6 +114,10 @@ test-liquid-thick /liquid/thick/drop
 test-liquid-thick /liquid/thick/free
 test-liquid-thick /liquid/thick/thrown
 test-liquid-thick /liquid/thick/stands
+test-liquid-tension /liquid/tension/pressure
+test-liquid-tension /liquid/tension/swing
+test-liquid-tension /liquid/tension/damping
+test-liquid-tension /liquid/tension/thin
 test-liquid-mix /liquid/mix/oil
 test-liquid-mix /liquid/mix/petrol
 test-liquid-mix /liquid/mix/mercury

@@ -90,5 +90,5 @@ Static bodies as a ground are looked at with rays. The first step of a level loo
 :END:
 - One ocean a level, at one height; one square of near water.
 - The water does not know of =LrgLiquidParticles=: what comes over the side is a layer in the boat and drops that are seen, not 3D water.
-- It is always air that is breathed above the water: the gas of a room is not asked for yet (=lrg_swimmer_set_surroundings()= is where it would come in).
+- A swimmer breathes what =lrg_air_flow_sample()= has at the mouth: the room, the ship or the sky; oxygen and pressure count, poison does not.
 - Oil on the sea, ice, and boats that plane are not there.

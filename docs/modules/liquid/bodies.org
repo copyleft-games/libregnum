@@ -78,6 +78,9 @@ What goes into liquid pushes as much of it aside, and what leaves lets it back. 
 | dynamic bodies | always, with their real shape |
 | kinematic bodies: a lift, a block on a crane, a person's capsule | always, and they drag liquid along |
 | static bodies | after =lrg_buoyancy_set_body_displaces()=: mostly they are the ground |
+| [[file:../depth/hull.org][hulls]], [[file:../ocean/raft.org][rafts]] | as the bodies they are; water that leaks into a hull is taken from outside |
+| [[file:../ocean/swimmer.org][swimmers]] | what is under water of them |
+| things in a ship | nothing of the sea |
 | walls in the grid of an =LrgLiquidFlow=: doors, pistons, what breaks | by themselves, to a cell; a body in the same place is not counted again |
 | vessels of an =LrgBond=: bells, tanks | by themselves, unless =lrg_bond_set_vessel_displaces()= says no |
 
@@ -87,6 +90,7 @@ What goes into liquid pushes as much of it aside, and what leaves lets it back. 
 | =LrgLiquidBasin= | rises once =lrg_liquid_basin_set_closed()= has given it a rim; =lrg_liquid_basin_get_overflow()= is what ran over |
 | =LrgBond= | =lrg_bond_get_vessels()= is the liquid in all tanks as a field: give it to the =LrgBuoyancy=; =bond3d= does |
 | =LrgLiquidParticles= | by its solver, once the body is a collider |
+| =LrgOcean= | its near water is pressed down under what is as large as two of its cells, and makes the waves (=lrg_liquid_field_hold()=); the sea does not rise |
 
 What a body displaces is spread over two and a half times its shadow at least, so that it does not lift itself, and moves along with it.
 
@@ -125,6 +129,7 @@ What a body displaces is spread over two and a half times its shadow at least, s
 :CUSTOM_ID: liquid-bodies-limits
 :END:
 - The water of an =LrgWaterComponent= (a lake, a sea, a =water3d= pool) does not rise.
+- What displaces as a wall of the grid does so a cell at a time.
 - A solitary wave needs dispersion, which long waves do not have: tall ones break into a bore instead.
 - A boat needs a hull that is closed as a whole: the inside of an open mesh counts as wet.
 - The surface is sampled at nine points over the shadow of a body: waves shorter than that pass through it.
