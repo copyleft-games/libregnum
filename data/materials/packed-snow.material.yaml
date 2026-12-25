@@ -1,0 +1,34 @@
+type: material
+title: Snow, packed by wind or feet
+class: ice
+density: 400 kg/m3
+stiffness: 25 MPa
+poisson-ratio: 0.27
+tensile-strength: 100 kPa
+compressive-strength: 200 kPa
+shear-strength: 100 kPa
+strain-at-break: 0.004
+toughness: 3.5 kPa m^1/2
+hardness: 600 kPa
+friction: 0.05
+friction-wet: 0.1
+grain-size: 1 mm
+rest-angle: 45 degrees
+cohesion: 50 kPa
+conductivity: 0.4 W/(m K)
+emissivity: 0.97
+water-capacity: 0.15
+water-uptake: 0.1 kg/(m2 s^1/2)
+color: "#eaf1f7"
+dust-color: "#f8fbfe"
+sound-family: dirt
+sources:
+  sciencelearn.org.nz/resources/1391-snow-and-ice-density (Paterson 1994), wind packed 350 to 400: density
+  Frontiers Mech. Eng. 2021, 10.3389/fmech.2021.690425, 0.1 MPa to 1 GPa between 100 and 600 kg/m3, put between by order of size: stiffness
+  Frontiers Mech. Eng. 2021, 10.3389/fmech.2021.690425, 0.23 to 0.30, more with weight: poisson-ratio
+  Frontiers Mech. Eng. 2021, 10.3389/fmech.2021.690425, 0.5 of 0.1 to 1 J/m2 to break it, worked out with the stiffness: toughness
+  engineeringtoolbox.com/friction-coefficients-d_778.html, waxed wood on dry snow 0.04, on wet 0.1: friction, friction-wet
+  engineeringtoolbox.com/emissivity-coefficients-d_447.html, 0.96 to 0.98: emissivity
+  "guess: between 10 kPa and 1 MPa for 100 to 600 kg/m3 (Frontiers 2021)": tensile-strength, compressive-strength, shear-strength
+  "guess: between 0.25 of light snow and 2.2 of ice": conductivity
+  guess: strain-at-break, hardness, grain-size, rest-angle, cohesion, water-capacity, water-uptake, color, dust-color, sound-family

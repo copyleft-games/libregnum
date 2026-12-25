@@ -1,0 +1,33 @@
+type: material
+title: Window glass (float, soda-lime)
+class: glass
+density: 2500 kg/m3
+stiffness: { value: 70 GPa, temperature: { 20 C: 1, 500 C: 0.9, 600 C: 0.05, 720 C: 0 } }
+poisson-ratio: 0.22
+tensile-strength: { value: 45 MPa, rate: { 1e-6 1/s: 0.65, 0.001 1/s: 1, 1000 1/s: 1.6 } }
+compressive-strength: 1000 MPa
+toughness: 0.75 MPa m^1/2
+hardness: 5.5 GPa
+refraction: 1.52
+conductivity: 1.0 W/(m K)
+heat-capacity: 720 J/(kg K)
+expansion: 9e-6 1/K
+softening-point: 560 C
+melting-point: 1030 C
+emissivity: 0.84
+friction: 0.4
+friction-at-rest: 0.95
+color: "#c8e1eb"
+sources:
+  AGC, data sheet Planibel 01/2023 (EN 572-1): density, heat-capacity, expansion
+  AGC, data sheet Planibel 01/2023 (EN 572-1), falling where it softens (a guess): stiffness
+  AGC, data sheet Planibel 01/2023 (EN 572-1), characteristic when bent; longer or shorter loads a guess: tensile-strength
+  Pilkington ATS-129 (2025): poisson-ratio, emissivity, refraction
+  National Glass Association FM05-12 (2023), 0.9 to 1.0: conductivity
+  National Glass Association FM05-12 (2023), 470 to 605 kg/mm2 of Knoop: hardness
+  TU Freiberg, Konietzky, Useful numbers for geotechnical engineers 2022: compressive-strength
+  en.wikipedia.org/wiki/Fracture_toughness, 0.7 to 0.8: toughness
+  engineeringtoolbox.com/friction-coefficients-d_778.html, glass on glass: friction, friction-at-rest
+  AGC, data sheet Planibel 01/2023 (EN 572-1), worked there, no real melting point: melting-point
+  "guess: just above the annealing point of 548 C; under its own weight it sinks at 715 (Pilkington ATS-129)": softening-point
+  guess: color

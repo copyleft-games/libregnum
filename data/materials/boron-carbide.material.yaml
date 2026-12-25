@@ -1,0 +1,28 @@
+type: material
+title: Boron carbide, hot pressed
+class: ceramic
+density: 2500 kg/m3
+porosity: 0
+stiffness: 440 GPa
+poisson-ratio: 0.18
+tensile-strength: 300 MPa
+compressive-strength: 2900 MPa
+bending-strength: 425 MPa
+toughness: 3.1 MPa m^1/2
+hardness: 27.5 GPa
+conductivity: 90 W/(m K)
+heat-capacity: 950 J/(kg K)
+expansion: 5e-6 1/K
+softening-point: 2000 C
+melting-point: 2350 C
+resistivity: 0.01 ohm m
+color: "#2d2e31"
+dust-color: "#4a4b4e"
+sources:
+  Saint-Gobain, Norbide data sheet B-1050 (2004): density, stiffness, poisson-ratio, compressive-strength, bending-strength, toughness, conductivity, expansion
+  Saint-Gobain, Norbide data sheet B-1050 (2004), 2800 kg/mm2 of Knoop: hardness
+  en.wikipedia.org/wiki/Boron_carbide: melting-point
+  "guess: seven tenths of the bending strength, as with alumina": tensile-strength
+  "guess: hot pressed to full density": porosity
+  "guess: a poor conductor, but no insulator": resistivity
+  guess: heat-capacity, softening-point, color, dust-color

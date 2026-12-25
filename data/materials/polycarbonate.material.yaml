@@ -1,0 +1,38 @@
+type: material
+title: Polycarbonate (PC)
+class: plastic
+density: 1210 kg/m3
+stiffness: 2.2 GPa
+poisson-ratio: 0.37
+yield-strength: 60 MPa
+tensile-strength: 65 MPa
+compressive-strength: 80 MPa
+strain-at-break: 1.1
+toughness: 3.5 MPa m^1/2
+friction: 0.31
+refraction: 1.585
+conductivity: 0.20 W/(m K)
+heat-capacity: 1250 J/(kg K)
+expansion: 67e-6 1/K
+softening-point: 147 C
+ignition-point: 500 C
+burning-heat: 21.2 MJ/kg
+char-share: 0.25
+water-angle: 84 degrees
+water-angle-spread: 16 degrees
+water-capacity: 0.0025
+color: "#e2eaee"
+sources:
+  en.wikipedia.org/wiki/Polycarbonate: density, stiffness, poisson-ratio, friction, refraction, conductivity, heat-capacity, expansion
+  en.wikipedia.org/wiki/Polycarbonate, 55 to 75: tensile-strength
+  en.wikipedia.org/wiki/Polycarbonate, more than 80: compressive-strength
+  en.wikipedia.org/wiki/Polycarbonate, 0.8 to 1.5: strain-at-break
+  en.wikipedia.org/wiki/Polycarbonate, glass transition: softening-point
+  Lyon and Janssens, Polymer Flammability, DOT/FAA/AR-05/14, table A-1, PC: ignition-point
+  Lyon and Janssens, Polymer Flammability, DOT/FAA/AR-05/14, table A-5, PC, as it burns in a flame: burning-heat
+  Lyon and Janssens, Polymer Flammability, DOT/FAA/AR-05/14, table A-2, PC: char-share
+  accudynetest.com/polytable_01.html, polycarbonate: water-angle, water-angle-spread
+  en.wikipedia.org/wiki/Polycarbonate, 0.16 to 0.35 %: water-capacity
+  "guess: a little below where it breaks": yield-strength
+  "guess: thick; thin sheets take far more": toughness
+  guess: color

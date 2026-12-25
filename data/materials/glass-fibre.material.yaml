@@ -1,0 +1,29 @@
+type: material
+title: Glass fibre in polyester (GRP), woven
+class: composite
+about: 45 % of glass by weight, as in a boat.
+density: 1600 kg/m3
+stiffness: 17.2 GPa
+poisson-ratio: 0.20
+tensile-strength: 250 MPa
+compressive-strength: 150 MPa
+shear-strength: 40 MPa
+strain-at-break: 0.0175
+conductivity: 0.42 W/(m K)
+heat-capacity: 1050 J/(kg K)
+expansion: 25e-6 1/K
+ignition-point: 395 C
+burning-heat: 12.9 MJ/kg
+char-share: 0.47
+ash-share: 0.45
+color: "#c9d2c4"
+sources:
+  en.wikipedia.org/wiki/Fiberglass, polyester with 45 % of woven rovings: density, tensile-strength, compressive-strength
+  en.wikipedia.org/wiki/Young%27s_modulus, GRP: stiffness
+  performance-composites.com/carbonfibre/mechanicalproperties_2.asp, E glass fabric: poisson-ratio, shear-strength, strain-at-break
+  Lyon and Janssens, Polymer Flammability, DOT/FAA/AR-05/14, table A-3, UPT-G: conductivity, heat-capacity
+  engineeringtoolbox.com/linear-expansion-coefficients-d_95.html, polyester with glass: expansion
+  Lyon and Janssens, Polymer Flammability, DOT/FAA/AR-05/14, table A-1, UPT-G: ignition-point
+  "guess: only the resin burns, 0.55 of it at 23.4 (Lyon and Janssens table A-5)": burning-heat
+  "guess: the glass stays": char-share, ash-share
+  guess: color

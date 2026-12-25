@@ -1,0 +1,19 @@
+type: material
+title: Cheese, firm (as Cheddar)
+class: food
+density: 1080 kg/m3
+porosity: 0
+stiffness: 300 kPa
+tensile-strength: 40 kPa
+strain-at-break: 0.25
+toughness: 2 kPa m^1/2
+hardness: 100 kPa
+heat-capacity: 2700 J/(kg K)
+conductivity: 0.32 W/(m K)
+softening-point: 45 C
+melting-point: 65 C
+water-capacity: 0.02
+burning-heat: 17 MJ/kg
+color: "#e5b956"
+sources:
+  guess: density, porosity, stiffness, tensile-strength, strain-at-break, toughness, hardness, heat-capacity, conductivity, softening-point, melting-point, water-capacity, burning-heat, color

@@ -1,0 +1,30 @@
+type: material
+title: Mud
+class: loose
+about: Runs at 0.48 of water, stands at 0.36; dry it is a crust.
+density: 1200 kg/m3
+porosity: 0.55
+stiffness: { wetness: { 0: 20 MPa, 0.36: 100 kPa, 0.48: 10 kPa } }
+poisson-ratio: 0.45
+tensile-strength: { wetness: { 0: 20 kPa, 0.36: 500 Pa, 0.48: 100 Pa } }
+compressive-strength: { wetness: { 0: 200 kPa, 0.36: 3.4 kPa, 0.48: 400 Pa } }
+shear-strength: { wetness: { 0: 100 kPa, 0.36: 1.7 kPa, 0.48: 200 Pa } }
+friction-wet: 0.25
+grain-size: 0.02 mm
+rest-angle: { wetness: { 0: 35 degrees, 0.36: 20 degrees, 0.48: 5 degrees } }
+cohesion: { wetness: { 0: 100 kPa, 0.36: 1.7 kPa, 0.48: 200 Pa } }
+conductivity: { wetness: { 0: 0.3 W/(m K), 0.48: 1.5 W/(m K) } }
+heat-capacity: { wetness: { 0: 800 J/(kg K), 0.25: 1480 J/(kg K) } }
+water-capacity: 0.48
+water-uptake: 0.05 kg/(m2 s^1/2)
+resistivity: 30 ohm m
+color: "#4f3d2c"
+dust-color: "#8a7458"
+sources:
+  engineeringtoolbox.com/dirt-mud-densities-d_1727.html, flowing 1730 and steady 1840 with their water, less water worked out for grains of 2650: density, water-capacity
+  engineeringtoolbox.com/thermal-conductivity-d_429.html, soil saturated, 0.6 to 4; dry a guess: conductivity
+  engineeringtoolbox.com/specific-heat-solids-d_154.html, soil dry and wet; how much water that is, is a guess: heat-capacity
+  Vardanega and Gan 2023 (University of Bristol), 1.7 kPa where a soil begins to flow; dry and thinner a guess: shear-strength, cohesion
+  "guess: twice the shear strength": compressive-strength
+  "guess: pores left when its grains weigh 2650 kg/m3": porosity
+  guess: stiffness, poisson-ratio, tensile-strength, friction-wet, grain-size, rest-angle, water-uptake, resistivity, color, dust-color

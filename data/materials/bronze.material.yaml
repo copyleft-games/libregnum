@@ -1,0 +1,38 @@
+type: material
+title: Bronze (89 % copper, 11 % tin, cast)
+class: metal
+about: Bells, statues, bearings and old weapons.
+density: 8770 kg/m3
+stiffness: 108 GPa
+poisson-ratio: 0.34
+yield-strength: { value: 150 MPa, temperature: { 20 C: 1, 100 C: 1.01, 200 C: 0.95, 300 C: 0.57, 400 C: 0.26, 500 C: 0.18, 960 C: 0 } }
+tensile-strength: { value: 305 MPa, temperature: { 20 C: 1, 100 C: 1.01, 200 C: 0.95, 300 C: 0.57, 400 C: 0.26, 500 C: 0.18, 960 C: 0 } }
+strain-at-break: 0.25
+toughness: 57 MPa m^1/2
+hardness: 80 HB
+fatigue-strength: 170 MPa
+conductivity: 71 W/(m K)
+heat-capacity: 380 J/(kg K)
+expansion: 18e-6 1/K
+melting-point: 967 C
+melting-heat: 230 kJ/kg
+friction: 0.3
+friction-at-rest: 0.35
+corrosion-rate: 0.6 um/year
+corrosion-rate-sea: 33 um/year
+electrode-potential: -0.28 V
+resistivity: 1.3e-7 ohm m
+color: "#8f6b3e"
+sources:
+  azom.com/article.aspx?ArticleID=6505, C90700 cast in sand: density, poisson-ratio, strain-at-break, hardness, fatigue-strength, conductivity, expansion
+  "azom.com/article.aspx?ArticleID=6505, C90700, by heat read off the diagram of engineeringtoolbox.com/metal-temperature-strength-d_1353.html": yield-strength, tensile-strength
+  "engineeringtoolbox.com/young-modulus-d_417.html, middle of 96 to 120": stiffness
+  "azom.com/properties.aspx?ArticleID=62, bronzes, middle of 24 to 90, 1140 to 1340 K and 220 to 240": toughness, melting-point, melting-heat
+  engineeringtoolbox.com/specific-heat-solids-d_154.html, phosphor bronze: heat-capacity
+  engineeringtoolbox.com/friction-coefficients-d_778.html, phosphor bronze on steel: friction-at-rest
+  "Reinhart 1969, NCEL N-1023 (archive.org) table 6, G bronze 1.5 m deep, 1.3 mil/year in the first half year": corrosion-rate-sea
+  "corrosion.com.au, corrosion potentials in flowing sea water against calomel, tin bronzes, -0.24 to -0.32": electrode-potential
+  nessengr.com/technical-data/resistivity, phosphor bronze with 8 % tin: resistivity
+  "guess: a little less than at rest": friction
+  "guess: as copper in ISO 9223": corrosion-rate
+  guess: color

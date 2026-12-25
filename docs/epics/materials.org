@@ -54,8 +54,31 @@ All parts of the epic use these names and SI units. A module that needs one that
 | =swelling= | 1 | when full of water |
 | =corrosion-rate=, =rot-rate= | m/s, 1/s | in the reference surroundings of [[file:../modules/substance/index.org][the module]] |
 | =roughness-depth= | m | |
+|----------+------+---------|
+| =shear-stiffness=, =bulk-stiffness= | Pa | by law from stiffness and Poisson's ratio when not given |
+| =bending-strength=, =fatigue-strength= | Pa | |
+| =break-energy= | J/m2 | by law, toughness squared by stiffness |
+| =grain-stiffness-ratio= | 1 | stiffness across the grain by that along it |
+| =porosity=, =layers=, =grain-size= | 1, 1, m | |
+| =bounce= | 1 | speed after a small hit on something hard by that before |
+| =friction=, =friction-wet=, =friction-at-rest=, =wear= | 1 | of one thing on something hard; two that touch are asked as a pair |
+| =surface-energy-apolar= | J/m2 | with =water-angle= it gives the angle of any liquid |
+| =emissivity=, =burning-rate= | 1, kg/(m2 s) | |
+| =corrosion-rate-sea=, =electrode-potential= | m/s, V | in sea water; against calomel |
+| =sound-absorption=, =sound-scattering= | 1 | curves by frequency |
+| =resistivity=, =magnetic-permeability= | ohm m, 1 | |
+| =rest-angle=, =cohesion= | degrees, Pa | of loose stuff |
+| =color=, =dust-color=, =flame-color=, =smoke-color=, =look=, =refraction= | colours, name, 1 | |
+| =break-pattern=, =chunk-size=, =sound-family= | word, m, word | as in =.rdmat= |
+| =sound-speed=, =sound-impedance=, =heat-diffusivity=, =heat-effusivity= | m/s, kg/(m2 s), m2/s, J/(m2 K s^1/2) | always worked out, never written |
 
-A number is asked for in a state: temperature (K), wetness (kg of water by kg of dry material) and rate of loading (1/s). Until =LrgSubstance= is joined, parts take a function of this shape, and their tests give it numbers with sources:
+A number is asked for in a state: temperature (K), wetness (kg of water by kg of dry material) and rate of loading (1/s).
+- *Wetness 0 is as dry as things get in a room*, not oven-dry: wood then has its 12 % of water, and its weight and strengths are those of the handbooks. What is wetter counts from there, and =water-capacity= too.
+- =swelling= is the share of volume gained when =water-capacity= is reached.
+- =corrosion-rate= is what an open face loses in its first year outdoors, inland, in a mild climate with rain (ISO 9223, border of C2 and C3); =rot-rate= the share of its mass lost by a thing that is always damp, in air and earth at 15 to 25 C.
+- Strengths, stiffness and =toughness= are along the grain; across it they are to be multiplied by =grain-ratio= and =grain-stiffness-ratio=.
+
+=lrg_substance_ask()= is a function of the shape below, for an =LrgSubstance=; =lrg_substance_get_at()= with a handle of =lrg_substance_property_find()= is the fast one. Until =LrgSubstance= is joined, parts take a function of this shape, and their tests give it numbers with sources:
 
 #+begin_example
 typedef gdouble (*LrgSubstanceAskFunc) (gpointer     substance,
@@ -70,6 +93,7 @@ typedef gdouble (*LrgSubstanceAskFunc) (gpointer     substance,
 |-------+----------|
 | 0 Memory (go or no-go) | How much state a spot, a thing, a level and a city can keep, near and far, saved and sent, in bytes and microseconds |
 | 1 Description and library | =LrgSubstance=, files, =based-on=, curves, guesses, own properties, pairs of materials; about 120 materials with sources |
+| 1b Weight | A thing weighs what it is made of: mass, balance and inertia from its shape, its layers and its condition; on request, for bodies, cloth, ropes, people, pieces and what is carried |
 | 2 What happens | From material, thickness and load to bend, dent, crack, shatter, chip, tear, buckle, melt or char: one answer for bullets, pressure, blasts, blows and heat |
 | 3 Everybody reads it | Destruction, fire, sound, impacts, hulls, panes, bodies, voxels: old descriptions filled from the new one on request |
 | 4 Condition | Soaking, dripping, drying, stains; layers of dirt, blood, paint; beads that roll; liquids that cling |
@@ -83,9 +107,28 @@ First tests that people can judge: one bullet, five materials, three thicknesses
 | Phase | State |
 |-------+-------|
 | 0 Memory | Started 2026-12-24 |
+<<<<<<< HEAD
 | 1 Description and library | Started 2026-12-24 |
+| 1b Weight | Started 2026-12-24 (=materials/weight=) |
+=======
+| 1 Description and library | Done on =materials/library= 2026-12-24: 128 materials, pairs, bridge, panel; gaps [[#materials-phase-1][below]] |
+>>>>>>> d2d5063ec5c524540f4cbbe97d5513e8735aedd4
 | 2 What happens | Started 2026-12-24 (=materials/fail=) |
 | 4 Condition | Beads and liquids that cling started (=materials/drops=); soaking waits for phase 0 |
 | 5 Time and heat | Started (=materials/time=) |
 | 6 Direction, joints, change | Started (=materials/make=); loose stuff later |
 | 3, 7 | Not begun |
+
+* Phase 1, as it is
+:PROPERTIES:
+:CUSTOM_ID: materials-phase-1
+:END:
+[[file:../modules/substance/index.org][The module]]: =LrgSubstance=, =LrgSubstanceLibrary=, =LrgSubstancePair=, a registry of properties, [[file:../modules/substance/library.org][128 materials]] (1216 numbers with a source, 774 guesses), [[file:../modules/substance/pairs.org][pairs]], a bridge to the older descriptions with [[file:../modules/substance/differences.org][a table of how far they are apart]], a panel in the editor.
+
+Left open, on purpose:
+- No module reads a substance by itself; no level names one for a body, a wall or a pane yet (phase 3). The solver of bodies still combines two numbers instead of asking a pair.
+- Energies of =LrgDestructionMaterial= from the bridge want a look in play before anything goes over.
+- Materials in asset packs are not found, and an exported game does not take =data/materials= along by itself.
+- A game's own property gets its unit and range from code or a script, not from a file.
+- The panel shows and copies; sliders and the test bench are phase 7.
+- Layers of different stuff in one wall (padded cloth, plaster on brick) and what they weigh together are the thing's, not the material's: phases 4 and 6.

@@ -1,0 +1,18 @@
+type: material
+title: Muscle, meat
+class: tissue
+density: 1090 kg/m3
+stiffness: 450 kPa
+tensile-strength: 160 kPa
+strain-at-break: 0.4
+toughness: 10 kPa m^1/2
+hardness: 50 kPa
+grain-ratio: 0.3
+conductivity: 0.495 W/(m K)
+heat-capacity: 3421 J/(kg K)
+resistivity: 3 ohm m
+color: "#8f3a34"
+sources:
+  "IT'IS Foundation, database of tissue properties, version 5.0": density, conductivity, heat-capacity
+  "guess: about what Morrow and others 2010 measured along the fibres of rabbits; only their summary was seen": stiffness, tensile-strength, strain-at-break, grain-ratio
+  guess: toughness, hardness, resistivity, color

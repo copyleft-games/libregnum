@@ -1,0 +1,33 @@
+type: material
+title: Sand
+class: loose
+about: Runs when dry, stands when damp, runs again when full of water.
+density: 1555 kg/m3
+porosity: 0.41
+stiffness: 20 MPa
+poisson-ratio: 0.29
+tensile-strength: { wetness: { 0: 100 Pa, 0.03: 1 kPa, 0.2: 1 kPa, 0.26: 100 Pa } }
+grain-size: 0.5 mm
+rest-angle: { wetness: { 0: 35 degrees, 0.05: 40 degrees } }
+cohesion: { wetness: { 0: 0 Pa, 0.03: 1 kPa, 0.2: 1 kPa, 0.26: 0 Pa } }
+conductivity: { wetness: { 0: 0.2 W/(m K), 0.05: 1.0 W/(m K), 0.26: 3.0 W/(m K) } }
+heat-capacity: 800 J/(kg K)
+emissivity: 0.9
+water-capacity: 0.26
+resistivity: 250 ohm m
+color: "#c9b083"
+dust-color: "#d9c7a2"
+sources:
+  engineeringtoolbox.com/dirt-mud-densities-d_1727.html, dry; full of water 1905: density
+  TU Freiberg, Konietzky, Useful numbers for geotechnical engineers 2022, 30 to 50 %: porosity
+  TU Freiberg, Konietzky, Useful numbers for geotechnical engineers 2022, loose, 10 to 30 MPa: stiffness
+  engineeringtoolbox.com/poissons-ratio-d_1224.html: poisson-ratio
+  engineeringtoolbox.com/earth-soil-weight-d_1349.html, 0.06 to 2 mm: grain-size
+  engineeringtoolbox.com/dumping-angles-d_1531.html, dry and damp: rest-angle
+  engineeringtoolbox.com/thermal-conductivity-d_429.html, dry 0.15 to 0.25, moist 0.25 to 2, saturated 2 to 4: conductivity
+  engineeringtoolbox.com/specific-heat-solids-d_154.html, dry: heat-capacity
+  engineeringtoolbox.com/emissivity-coefficients-d_447.html: emissivity
+  engineeringtoolbox.com/soil-resistivity-d_1865.html, siliceous, 200 to 300: resistivity
+  "guess: its pores full of water": water-capacity
+  "guess: water between the grains holds them until all pores are full (arXiv cond-mat/0601660), some 1 kPa": tensile-strength, cohesion
+  guess: color, dust-color

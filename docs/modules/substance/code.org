@@ -1,0 +1,129 @@
+* Materials from code
+:PROPERTIES:
+:CUSTOM_ID: substance-code
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Substance]]* > Code
+#+end_quote
+
+** Asking
+:PROPERTIES:
+:CUSTOM_ID: substance-ask
+:END:
+#+begin_src c
+static gdouble
+hot_and_wet (void)
+{
+	LrgSubstanceLibrary *library = lrg_substance_library_get_default ();
+	LrgSubstance        *oak = lrg_substance_library_get (library, "oak", NULL);        /* keep it */
+	guint                strength = lrg_substance_property_find ("tensile-strength");  /* and that */
+	gdouble              dry = lrg_substance_get (oak, strength);
+
+	return lrg_substance_get_at (oak, strength, 373.15, 0.18, LRG_SUBSTANCE_USUAL_RATE) / dry;
+}
+#+end_src
+
+=lrg_substance_get()= is a look into a table: no lock, no allocation, from any thread, also while its file is read again. What is not known is =NAN=. The state of a thing (wet, hot, worn) is not in the material: it is what you ask with. =lrg_substance_ask()= does the same by name and has the shape of an =LrgSubstanceAskFunc=, which modules take.
+
+| One core of an Intel Core Ultra X9 388H | |
+|-------------------------------------------+---|
+| =lrg_substance_get()= | 4 ns |
+| =lrg_substance_get_at()= with a curve | 8 ns |
+| the same of what follows from others | 18 ns |
+| =lrg_substance_ask()= | 23 ns |
+| =lrg_substance_pair_get_friction()= | 39 ns |
+
+- Words and colours: =lrg_substance_get_text()=, =lrg_substance_get_color()=.
+- By frequency, or along one axis: =lrg_substance_get_along()=; whether there is a curve: =lrg_substance_has_curve()=.
+- Where it is from: =lrg_substance_get_origin()=, =lrg_substance_is_guess()=, =lrg_substance_get_source()=, =lrg_substance_get_giver()=, all in a sentence with =lrg_substance_describe()=.
+- Who it is: =lrg_substance_get_name()=, =lrg_substance_get_title()=, =lrg_substance_get_class_name()=, =lrg_substance_get_lineage()=, =lrg_substance_get_path()=.
+- The library: =lrg_substance_library_list()=, =lrg_substance_library_list_classes()=, =lrg_substance_library_get_folders()=, =lrg_substance_library_add_folder()=, =lrg_substance_library_remove_folder()=, =lrg_substance_library_get_watching()=, =lrg_substance_library_new()= for one of your own.
+
+** Worked out, never typed in
+:PROPERTIES:
+:CUSTOM_ID: substance-laws
+:END:
+| Function | Gives | By |
+|----------+-------+----|
+| =lrg_substance_get_wet_density()= | kg/m3 with water in it | mass and =swelling= |
+| =lrg_substance_get_wall_mass()= | kg/m2 | |
+| =lrg_substance_get_sound_loss()= | dB behind a wall | law of mass, 20 log (m f) - 47 |
+| =lrg_substance_get_sound_speed()= | m/s in a bar or a block | |
+| =lrg_substance_get_bar_note()= | Hz of a free bar | Euler and Bernoulli |
+| =lrg_substance_get_plate_note()= | Hz of a plate on its edges | Leissa 1969 |
+| =lrg_substance_get_lift()= | kg a cubic metre carries before it goes under | |
+| =lrg_substance_get_water_mark()= | share of it under the surface | |
+| =lrg_substance_get_liquid_angle()= | angle of a drop | Owens and Wendt 1969 |
+
+=sound-speed=, =sound-impedance=, =heat-diffusivity= and =heat-effusivity= are properties that always follow from others; a file that writes them is refused.
+
+** Properties of your own
+:PROPERTIES:
+:CUSTOM_ID: substance-register
+:END:
+A name in a file is enough. Say what it is when files should be checked against it and when materials without it should have a value too:
+
+#+begin_src c
+static guint
+register_magic (GError **error)
+{
+	g_autoptr(LrgSubstanceProperty) magic = lrg_substance_property_new ("magic", "J/kg", "how much magic is in it");
+
+	magic->minimum = 0.0;
+	magic->fallback = 0.0;
+	magic->rule = g_strdup ("1e6 / density");      /* light things have more */
+	return lrg_substance_property_register (magic, error);
+}
+#+end_src
+
+The same from Python, through GObject introspection:
+
+#+begin_src python
+magic = Libregnum.SubstanceProperty.new("magic", "J/kg", "how much magic is in it")
+magic.fallback = 0.0
+Libregnum.SubstanceProperty.register(magic)
+#+end_src
+
+Files that were read before learn of it by themselves. The engine registers its own with the same call. =lrg_substance_property_get()= and =lrg_substance_property_get_count()= list them, =lrg_substance_property_suggest()= finds what was meant, =lrg_substance_parse_number()= and =lrg_substance_format_number()= read and write units. A description of your own is freed with =lrg_substance_property_free()=; =lrg_substance_property_copy()= copies one.
+
+** Changing and making
+:PROPERTIES:
+:CUSTOM_ID: substance-change
+:END:
+#+begin_src c
+static gboolean
+heavier (LrgSubstanceLibrary *library,
+         LrgSubstance        *oak)
+{
+	g_autofree gchar *path = lrg_substance_library_make_like (library, "my-oak", "oak", "materials", NULL);
+
+	/* for everybody, now; and into a file */
+	return path != NULL && lrg_substance_set (oak, "density", "800 kg/m3", "weighed", NULL) &&
+	       lrg_substance_save (oak, "materials/oak.material.yaml", NULL);
+}
+#+end_src
+
+=lrg_substance_new_from_data()= makes one without a file, =lrg_substance_to_data()= gives the text of one. What =lrg_substance_set()= changed holds until the file itself changes; materials based on it go by its file.
+
+** The older descriptions
+:PROPERTIES:
+:CUSTOM_ID: substance-bridge
+:END:
+Nothing in the engine reads a substance by itself yet. Whoever wants to, hands one over:
+
+| Function | For |
+|----------+-----|
+| =lrg_substance_make_destruction_material()= | =LrgDestructionMaterial= |
+| =lrg_substance_make_fire_profile()= | =LrgFireProfile= |
+| =lrg_substance_make_air_material()= | =LrgAirMaterial=, of a wall of some thickness |
+| =lrg_substance_get_impact_material()= | the nearest of =LrgImpactMaterial= |
+| =lrg_substance_fill_hull_material()= | =LrgHullMaterial= |
+| =lrg_substance_apply_to_body()= | friction and bounce of a body in an =LrgDynamicsWorld= |
+
+[[file:differences.org][How much they differ from the presets.]]
+
+** In the editor
+:PROPERTIES:
+:CUSTOM_ID: substance-panel
+:END:
+The panel is an =LrgEditorMaterialsPanel= (=lrg_editor_materials_panel_new()=, id "materials"). =lrg_editor_materials_panel_set_search()=, =lrg_editor_materials_panel_select()=, =lrg_editor_materials_panel_get_selected()= and =lrg_editor_materials_panel_make_like()= do what its widgets do.

@@ -226,7 +226,28 @@ test-ocean-swimmer /ocean/swimmer/floats
 test-ocean-swimmer /ocean/swimmer/speeds
 test-ocean-swimmer /ocean/swimmer/breath
 test-ocean-swimmer /ocean/swimmer/cold
-test-ocean-swimmer /ocean/swimmer/decompression"
+test-ocean-swimmer /ocean/swimmer/decompression
+test-weight /weight/shapes
+test-weight /weight/meshes
+test-weight /weight/sums
+test-weight /weight/layers
+test-weight /weight/condition
+test-weight /weight/fillings
+test-weight-bodies /weight-bodies/changes
+test-weight-bodies /weight-bodies/bucket
+test-weight-bodies /weight-bodies/slosh
+test-weight-bodies /weight-bodies/leaning
+test-weight-bodies /weight-bodies/tumble
+test-weight-bodies /weight-bodies/bounce
+test-weight-bodies /weight-bodies/slope
+test-weight-bodies /weight-bodies/balls
+test-weight-bodies /weight-bodies/depth
+test-weight-bodies /weight-bodies/elsewhere
+test-weight-level /weight-level/file
+test-weight-level /weight-level/handling
+test-weight-level /weight-level/shelf
+test-weight-level /weight-level/others
+test-weight-level /weight-level/condition"
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 

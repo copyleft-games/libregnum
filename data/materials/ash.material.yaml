@@ -1,0 +1,21 @@
+type: material
+title: Ash, of a wood fire
+class: loose
+density: 650 kg/m3
+porosity: 0.75
+stiffness: 2 MPa
+tensile-strength: 100 Pa
+grain-size: 0.05 mm
+rest-angle: { wetness: { 0: 33 degrees, 0.2: 36 degrees, 1: 30 degrees } }
+cohesion: 200 Pa
+conductivity: { wetness: { 0: 0.12 W/(m K), 1: 0.7 W/(m K) } }
+heat-capacity: 840 J/(kg K)
+water-capacity: 1.1
+color: "#a9a6a1"
+dust-color: "#c4c1bc"
+sources:
+  engineeringtoolbox.com/density-solids-d_1265.html: density
+  engineeringtoolbox.com/dumping-angles-d_1531.html, dry, moist and wet; how much water that is, is a guess: rest-angle
+  engineeringtoolbox.com/specific-heat-solids-d_154.html: heat-capacity
+  "guess: pores left when its grains weigh 2600 kg/m3, full of water": porosity, water-capacity
+  guess: stiffness, tensile-strength, grain-size, cohesion, conductivity, color, dust-color

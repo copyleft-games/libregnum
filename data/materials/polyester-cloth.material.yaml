@@ -1,0 +1,22 @@
+type: material
+title: Polyester cloth, fine
+class: cloth
+density: 457 kg/m3
+porosity: 0.67
+tensile-strength: 60 MPa
+strain-at-break: 0.25
+ignition-point: 522 C
+burning-heat: 18 MJ/kg
+char-share: 0.15
+softening-point: 220 C
+melting-point: 272 C
+water-capacity: 1.4
+water-uptake: 0.05 kg/(m2 s^1/2)
+water-angle: 75 degrees
+color: "#d8dde2"
+sources:
+  FSRI Materials and Products Database (materials.fsri.org), Polyester Microfiber Sheet: density
+  "FSRI Materials and Products Database, Polyester Microfiber Sheet, micro calorimeter, 17.2 to 18.7 MJ/kg": burning-heat, char-share
+  "CSIRO in Wool Facts, 485 to 560 C and 252 to 292 C": ignition-point, melting-point
+  "guess: threads of 1380 kg/m3; the water sits between them, not in them": porosity, water-capacity, water-uptake
+  guess: tensile-strength, strain-at-break, softening-point, water-angle, color

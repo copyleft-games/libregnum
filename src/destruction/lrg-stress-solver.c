@@ -400,6 +400,32 @@ lrg_stress_solver_set_node_position (LrgStressSolver *self,
 }
 
 void
+lrg_stress_solver_set_node_mass (LrgStressSolver *self,
+                                 guint            node,
+                                 gdouble          mass)
+{
+	Node *n;
+
+	g_return_if_fail (LRG_IS_STRESS_SOLVER (self));
+	if ((n = get_node (self, node)) == NULL || !(mass > 0.0) || !isfinite (mass))
+		return;
+	n->inertia *= mass / n->mass;
+	n->mass = mass;
+	node_refresh (n);
+}
+
+gdouble
+lrg_stress_solver_get_node_mass (LrgStressSolver *self,
+                                 guint            node)
+{
+	const Node *n;
+
+	g_return_val_if_fail (LRG_IS_STRESS_SOLVER (self), 0.0);
+	n = get_node (self, node);
+	return n != NULL ? n->mass : 0.0;
+}
+
+void
 lrg_stress_solver_set_node_anchored (LrgStressSolver *self,
                                      guint            node,
                                      gboolean         anchored)

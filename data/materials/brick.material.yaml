@@ -1,0 +1,36 @@
+type: material
+title: Brick, burnt clay
+class: stone
+density: 1900 kg/m3
+porosity: 0.28
+stiffness: 14 GPa
+tensile-strength: 2 MPa
+compressive-strength: 25 MPa
+toughness: 0.6 MPa m^1/2
+conductivity: { value: 0.77 W/(m K), wetness: { 0: 1, 0.14: 1.7 } }
+heat-capacity: 900 J/(kg K)
+expansion: 6e-6 1/K
+softening-point: 1000 C
+friction: 0.6
+friction-at-rest: 0.65
+emissivity: 0.93
+water-capacity: 0.14
+water-uptake: 0.2 kg/(m2 s^1/2)
+sound-absorption: { frequency: { 125 Hz: 0.03, 500 Hz: 0.03, 1000 Hz: 0.04, 2000 Hz: 0.05, 4000 Hz: 0.07 } }
+color: "#a04b37"
+dust-color: "#be8c78"
+break-pattern: brick
+chunk-size: 0.22 m
+sources:
+  engineeringtoolbox.com/density-solids-d_1265.html, 1400 to 2400: density
+  engineeringtoolbox.com/thermal-conductivity-d_429.html, common brickwork, 0.6 to 1.0; wet a guess: conductivity
+  engineeringtoolbox.com/specific-heat-solids-d_154.html, common: heat-capacity
+  engineeringtoolbox.com/linear-expansion-coefficients-d_95.html, masonry 4.7 to 9.0: expansion
+  Penn State GEOL 615, Some useful numbers, most rocks 0.5 to 0.8: friction
+  engineeringtoolbox.com/friction-coefficients-d_778.html, masonry on brick 0.6 to 0.7: friction-at-rest
+  engineeringtoolbox.com/emissivity-coefficients-d_447.html, red rough: emissivity
+  engineeringtoolbox.com/compression-tension-strength-d_1352.html, between light bricks (7 and 0.28 MPa) and hard ones (80 and 2.8): tensile-strength, compressive-strength
+  Hall, Notes and queries 11 (blogs.ed.ac.uk/christopherhall), English common brick, 1.547 mm/min^1/2: water-uptake
+  sengpielaudio.com/calculator-RT60Coeff.htm, unglazed brick: sound-absorption
+  "guess: pores that are left when solid clay weighs 2650 kg/m3, full of water": porosity, water-capacity
+  guess: stiffness, toughness, softening-point, color, dust-color, break-pattern, chunk-size
