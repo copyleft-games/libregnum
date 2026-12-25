@@ -40,7 +40,7 @@ struct _LrgOceanComponent
 
 	/* the properties */
 	gfloat             wind_speed;
-	gfloat             wind_direction;
+	gfloat             wind_heading;
 	gboolean           follow_wind;
 	gfloat             fetch;
 	gfloat             hours;
@@ -114,7 +114,7 @@ enum
 {
 	PROP_0,
 	PROP_WIND_SPEED,
-	PROP_WIND_DIRECTION,
+	PROP_WIND_HEADING,
 	PROP_FOLLOW_WIND,
 	PROP_FETCH,
 	PROP_HOURS,
@@ -498,7 +498,7 @@ follow_wind (LrgOceanComponent *self,
 	gfloat speed;
 	guint  k;
 
-	way_of (self->wind_direction, want);
+	way_of (self->wind_heading, want);
 	want[0] *= self->wind_speed;
 	want[1] *= self->wind_speed;
 	if (self->follow_wind && _lrg_liquid_wind_take (&self->wind, world, &speed))
@@ -860,7 +860,7 @@ lrg_ocean_component_get_property (GObject    *object,
 	switch (prop_id)
 	{
 	case PROP_WIND_SPEED: g_value_set_float (value, self->wind_speed); break;
-	case PROP_WIND_DIRECTION: g_value_set_float (value, self->wind_direction); break;
+	case PROP_WIND_HEADING: g_value_set_float (value, self->wind_heading); break;
 	case PROP_FOLLOW_WIND: g_value_set_boolean (value, self->follow_wind); break;
 	case PROP_FETCH: g_value_set_float (value, self->fetch); break;
 	case PROP_HOURS: g_value_set_float (value, self->hours); break;
@@ -904,7 +904,7 @@ lrg_ocean_component_set_property (GObject      *object,
 	switch (prop_id)
 	{
 	case PROP_WIND_SPEED: self->wind_speed = g_value_get_float (value); break;
-	case PROP_WIND_DIRECTION: self->wind_direction = g_value_get_float (value); break;
+	case PROP_WIND_HEADING: self->wind_heading = g_value_get_float (value); break;
 	case PROP_FOLLOW_WIND: self->follow_wind = g_value_get_boolean (value); break;
 	case PROP_FETCH: self->fetch = g_value_get_float (value); break;
 	case PROP_HOURS: self->hours = g_value_get_float (value); break;
@@ -1000,13 +1000,13 @@ lrg_ocean_component_class_init (LrgOceanComponentClass *klass)
 	props[PROP_WIND_SPEED] = g_param_spec_float ("wind-speed", NULL, "m/s at 10 m", 0.0f, 80.0f, 7.0f, rw);
 
 	/**
-	 * LrgOceanComponent:wind-direction:
+	 * LrgOceanComponent:wind-heading:
 	 *
 	 * Where the wind blows to: 0 along x, 90 along z.
 	 *
 	 * Since: 0.36
 	 */
-	props[PROP_WIND_DIRECTION] = g_param_spec_float ("wind-direction", NULL, "Where it blows to, degrees", -360.0f, 360.0f, 0.0f, rw);
+	props[PROP_WIND_HEADING] = g_param_spec_float ("wind-heading", NULL, "Degrees from x to z", -36000.0f, 36000.0f, 0.0f, rw);
 
 	/**
 	 * LrgOceanComponent:follow-wind:
