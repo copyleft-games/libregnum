@@ -1627,8 +1627,8 @@ play_walls (Film  *film,
 	 * film lets each wall be hit in its turn, by what the one before left. */
 	for (k = 0; k < 480; k++)
 	{
-		const gfloat  eye[3] = { WALLS_X + 1.0f, EYE + 0.16f, (gfloat) (WALLS_Z - watched + 0.42) };
-		const gfloat  target[3] = { WALLS_X, EYE - 0.04f, (gfloat) (WALLS_Z - watched - 0.06) };
+		const gfloat  eye[3] = { WALLS_X + 0.56f, EYE + 0.10f, (gfloat) (WALLS_Z - watched + 0.36) };
+		const gfloat  target[3] = { WALLS_X, EYE - 0.03f, (gfloat) (WALLS_Z - watched - 0.05) };
 		const gfloat  ear[3] = { WALLS_X + 1.2f, 1.5f, WALLS_Z - 0.9f };
 		g_autoptr(LrgCamera3D) camera = look (eye, target, 44.0f);
 		const gdouble seconds = stopped && after > 40 ? 1.0 / 60.0 : tick;
