@@ -6,12 +6,14 @@
  *
  * LrgAirNet.
  *
- * A message is little endian: "LAN1", a kind (1 events, 2 state), the fixed time
- * of the host as a double, then its body.  Things are called by GUID and by
- * name (lrg-air-names-private.h): levels written by hand have other GUIDs on
+ * A message is little endian: "LAIR", the version (u32), how many species, switches
+ * and numbers of weather this build has (u8 each), a kind (u8: 1 events, 2 state),
+ * the fixed time of the host as a double, then its body.  Things are called by GUID
+ * and by name (lrg-air-names-private.h): levels written by hand have other GUIDs on
  * every machine.  A message is read to its end before anything changes, and
- * nothing in it is believed: lengths are checked against what is left, numbers
- * must be finite.
+ * nothing in it is believed: lengths are checked against what is left, and every
+ * number against what it can be (LIMITS).  The host keeps to the same limits, so
+ * that one thing that has gone wrong there does not cost its guests all the rest.
  */
 
 #include "config.h"
@@ -32,9 +34,25 @@
 #include "lrg-air-save-private.h"
 
 #define NET_KEY     "lrg-air-net"
-#define MAGIC       0x314e414cu            /* LAN1 */
+#define MAGIC       0x5249414cu            /* LAIR */
+#define VERSION     1u                     /* another one for each change of what is sent, @switches too */
 #define MOST_WAIT   4096u                  /* events */
 #define N_WEATHER   9u
+#define LONGEST     5.0                    /* s that something waits for whom it happened to */
+#define BEGUN_ANEW  10.0                   /* s back: no message is that late, the host has another clock */
+#define WINDOW      4.0                    /* s of messages that say how the clocks lie */
+
+/* LIMITS of what is sent, far outside of what a level has and far inside of
+ * what sums and squares of it can hold */
+#define MOST_TIME       1e9                /* s */
+#define MOST_AHEAD      60.0               /* s that an event is later than its message */
+#define MOST_PLACE      1e7                /* m */
+#define MOST_AXIS       1e6                /* an axis of a scaled entity */
+#define MOST_SPEED      1e5                /* m/s */
+#define MOST_PRESSURE   1e9                /* Pa: what a tank can be given */
+#define MOST_KELVIN     1e5
+#define MOST_DENSITY    1e5                /* kg/m3 */
+#define MOST_DRIFT      1e12               /* m */
 
 typedef enum
 {
@@ -74,6 +92,7 @@ typedef struct
 	EventKind  kind;
 	gchar     *guid;
 	gchar     *name;
+	gchar     *here;                   /* GUID of that thing on this machine, NULL while there is none */
 	gdouble    time;
 	AirNetShot shot;
 	AirNetPane pane;
@@ -108,13 +127,16 @@ struct _LrgAirNet
 
 	GQueue      events;                /* Event: to be sent, or to be played */
 	GHashTable *known;                 /* host: "component property" -> gfloat*, as last told */
-	guint        round;         /* of looks at them */
+	guint       round;                 /* of looks at them */
 	gdouble     weather[6];            /* as last told */
 	gboolean    told_weather;
 
 	gboolean    has_offset;
 	gdouble     offset;                /* guest: its clock less that of the host */
-	gdouble     heard;                 /* the host's time of the last message */
+	gdouble     heard;                 /* the host's time of the newest message */
+	gboolean    has_state;             /* one has been applied */
+	gdouble     least[2];              /* the least a message was late, in this window and the last */
+	gdouble     window;                /* when this one began, by the clock here */
 };
 
 G_DEFINE_FINAL_TYPE (LrgAirNet, lrg_air_net, G_TYPE_OBJECT)
@@ -132,8 +154,12 @@ static GParamSpec *properties[N_PROPS];
 static void
 event_free (Event *event)
 {
+	/* a list that gave it away */
+	if (event == NULL)
+		return;
 	g_free (event->guid);
 	g_free (event->name);
+	g_free (event->here);
 	g_clear_pointer (&event->state, g_bytes_unref);
 	g_free (event);
 }
@@ -336,6 +362,121 @@ get_bytes (Reader *in)
 	return bytes;
 }
 
+/* ==========================================================================
+ * Limits
+ * ========================================================================== */
+
+/* Keeps a number inside; TRUE when it was not. */
+static gboolean
+bound (gdouble *v,
+       gdouble  least,
+       gdouble  most)
+{
+	if (*v >= least && *v <= most)
+		return FALSE;
+	*v = isnan (*v) ? CLAMP (0.0, least, most) : CLAMP (*v, least, most);
+	return TRUE;
+}
+
+static gboolean
+bound_floats (gfloat *v,
+              guint   n,
+              gdouble least,
+              gdouble most)
+{
+	gboolean out = FALSE;
+	guint    i;
+
+	for (i = 0; i < n; i++)
+	{
+		gdouble d = v[i];
+
+		if (!bound (&d, least, most))
+			continue;
+		v[i] = (gfloat) d;
+		out = TRUE;
+	}
+	return out;
+}
+
+static gboolean
+bound_weather (gdouble *w)
+{
+	static const gdouble limits[N_WEATHER][2] = {
+		{ 0.0, 150.0 }, { -36000.0, 36000.0 }, { 0.0, 3.0 }, { 50.0, 2000.0 }, { 0.0, 1.0 }, { 0.0, 4294967295.0 },
+		{ -MOST_DRIFT, MOST_DRIFT }, { -MOST_DRIFT, MOST_DRIFT }, { -MOST_DRIFT, MOST_DRIFT }
+	};
+	gboolean             out = FALSE;
+	guint                k;
+
+	for (k = 0; k < N_WEATHER; k++)
+		out |= bound (&w[k], limits[k][0], limits[k][1]);
+	return out;
+}
+
+static gboolean
+bound_air (LrgAirSample *air)
+{
+	gboolean out = bound (&air->pressure, 0.0, MOST_PRESSURE);
+
+	out |= bound_floats (&air->temperature, 1, 1.0, MOST_KELVIN);
+	out |= bound_floats (air->content, LRG_AIR_N_SPECIES, 0.0, MOST_DENSITY);
+	return out;
+}
+
+/* A room as _lrg_air_flow_read_rooms() gives it. */
+static gboolean
+bound_room (gfloat *v)
+{
+	gboolean out = bound_floats (v, 3, -MOST_PLACE, MOST_PLACE);
+
+	out |= bound_floats (v + 3, 1, 0.0, MOST_PRESSURE);
+	out |= bound_floats (v + 4, 1, 1.0, MOST_KELVIN);
+	out |= bound_floats (v + 5, AIR_ROOM_FLOATS - 5u, 0.0, MOST_DENSITY);
+	return out;
+}
+
+/* Everything in an event that is a number; TRUE when something was outside. */
+static gboolean
+bound_event (Event *e)
+{
+	gboolean out = bound (&e->time, -MOST_TIME, MOST_TIME);
+
+	switch (e->kind)
+	{
+	case EVENT_SHOT:
+		out |= bound_floats (e->shot.at, 3, -MOST_PLACE, MOST_PLACE);
+		out |= bound_floats (e->shot.ahead, 3, -MOST_AXIS, MOST_AXIS);
+		out |= bound_floats (e->shot.up, 3, -MOST_AXIS, MOST_AXIS);
+		break;
+	case EVENT_PANE:
+		out |= bound (&e->pane.pressure, -MOST_PRESSURE, MOST_PRESSURE);
+		out |= bound_floats (e->pane.velocity, 3, -MOST_SPEED, MOST_SPEED);
+		break;
+	case EVENT_SWITCH:
+		/* more than any of them can be: it is set within its own range */
+		out |= bound_floats (&e->value, 1, -1e10, 1e10);
+		break;
+	case EVENT_WEATHER:
+		out |= bound_weather (e->weather);
+		break;
+	case EVENT_HULL:
+		out |= bound_floats (e->hull.position, 3, -MOST_PLACE, MOST_PLACE);
+		out |= bound (&e->hull.pressure, -1e12, 1e12);
+		out |= bound (&e->hull.load, -1e6, 1e6);
+		out |= bound (&e->hull.energy, 0.0, 1e12);
+		out |= bound (&e->hull.volume, 0.0, 1e6);
+		out |= bound (&e->hull.gas, 0.0, 1e12);
+		out |= bound (&e->hull.duration, 0.0, 60.0);
+		out |= bound (&e->hull.warning, 0.0, MOST_TIME);
+		break;
+	case EVENT_BLAST:
+	default:
+		break;
+	}
+	return out;
+}
+
 static void
 put_event (GByteArray  *out,
            const Event *e)
@@ -451,7 +592,22 @@ get_event (Reader *in)
 	default:
 		in->bad = TRUE;
 	}
+	in->bad = bound_event (e) || in->bad;
 	return e;
+}
+
+static void
+put_head (GByteArray *out,
+          guint8      kind,
+          gdouble     time)
+{
+	put_u32 (out, MAGIC);
+	put_u32 (out, VERSION);
+	put_u8 (out, LRG_AIR_N_SPECIES);
+	put_u8 (out, G_N_ELEMENTS (switches));
+	put_u8 (out, N_WEATHER);
+	put_u8 (out, kind);
+	put_double (out, time);
 }
 
 /* ==========================================================================
@@ -497,7 +653,8 @@ _lrg_air_net_tell_shot (LrgWorld3D       *world,
 {
 	LrgAirNet *self = host_of (world);
 
-	if (self != NULL)
+	/* a gun that is nowhere makes no shot, see shoot() */
+	if (self != NULL && isfinite (shot->at[0] + shot->at[1] + shot->at[2]))
 		event_new (self, EVENT_SHOT, gun, shot->time)->shot = *shot;
 }
 
@@ -654,12 +811,11 @@ lrg_air_net_take_events (LrgAirNet *self)
 	if (g_queue_is_empty (&self->events))
 		return NULL;
 	out = g_byte_array_new ();
-	put_u32 (out, MAGIC);
-	put_u8 (out, 1);
-	put_double (out, now);
+	put_head (out, 1, now);
 	put_u32 (out, g_queue_get_length (&self->events));
 	while ((e = g_queue_pop_head (&self->events)) != NULL)
 	{
+		(void) bound_event (e);
 		put_event (out, e);
 		event_free (e);
 	}
@@ -692,7 +848,8 @@ lrg_air_net_make_state (LrgAirNet *self,
 	g_autoptr(GArray)    rooms = NULL;
 	LrgAirFlowComponent *flow;
 	gdouble              weather[N_WEATHER] = { 0.0 };
-	guint                n;
+	gboolean             has_weather;
+	guint                n = 0;
 	guint                i;
 	guint                k;
 	guint                s;
@@ -701,15 +858,26 @@ lrg_air_net_make_state (LrgAirNet *self,
 	g_return_val_if_fail (self->host && self->world != NULL, NULL);
 
 	out = g_byte_array_new ();
-	put_u32 (out, MAGIC);
-	put_u8 (out, 2);
-	put_double (out, lrg_world3d_get_fixed_time (self->world));
-	put_u8 (out, read_weather (self, weather));
+	put_head (out, 2, lrg_world3d_get_fixed_time (self->world));
+	has_weather = read_weather (self, weather);
+	(void) bound_weather (weather);
+	put_u8 (out, has_weather);
 	for (k = 0; k < N_WEATHER; k++)
 		put_double (out, weather[k]);
 
 	flow = lrg_air_flow_component_find (self->world);
 	rooms = _lrg_air_flow_read_rooms (flow != NULL ? lrg_air_flow_component_get_flow (flow) : NULL);
+	/* what cannot be is not said: the guest works that room out itself */
+	for (i = 0; i < rooms->len;)
+	{
+		gfloat v[AIR_ROOM_FLOATS];
+
+		memcpy (v, &g_array_index (rooms, gfloat, i), sizeof v);
+		if (bound_room (v))
+			g_array_remove_range (rooms, i, AIR_ROOM_FLOATS);
+		else
+			i += AIR_ROOM_FLOATS;
+	}
 	put_u32 (out, rooms->len / AIR_ROOM_FLOATS);
 	for (i = 0; i < rooms->len; i++)
 		put_float (out, g_array_index (rooms, gfloat, i));
@@ -731,6 +899,7 @@ lrg_air_net_make_state (LrgAirNet *self,
 		LrgAirSample air;
 
 		(void) lrg_air_tank_component_get_content (g_ptr_array_index (tanks, i), &air);
+		(void) bound_air (&air);
 		put_thing (out, names, lrg_component_get_entity (g_ptr_array_index (tanks, i)), 't');
 		put_double (out, air.pressure);
 		put_float (out, air.temperature);
@@ -769,7 +938,6 @@ lrg_air_net_make_state (LrgAirNet *self,
 	}
 
 	/* valves, fans and taps: as events */
-	n = 0;
 	i = out->len;
 	put_u32 (out, 0);
 	for (s = 0; s < G_N_ELEMENTS (switches); s++)
@@ -796,6 +964,10 @@ lrg_air_net_make_state (LrgAirNet *self,
 		LrgLiquidFlow    *liquid = lrg_liquid_component_get_flow (g_ptr_array_index (liquids, i));
 		g_autofree gchar *text = liquid != NULL ? _lrg_liquid_flow_to_text (liquid) : NULL;
 
+		LrgEntity3D      *entity = lrg_component_get_entity (g_ptr_array_index (liquids, i));
+
+		put_text (out, lrg_entity3d_ensure_guid (entity));
+		put_text (out, _lrg_air_names_get (names, entity));
 		put_text (out, text);
 	}
 	return g_byte_array_free_to_bytes (out);
@@ -821,6 +993,26 @@ time_here (LrgAirNet *self,
 	return self->shared_clock ? time : time + self->offset + self->delay;
 }
 
+/* What is over for so long that nobody will take it: the thing is not here, is
+ * switched off, or is broken already.  It would be looked through with each step
+ * for ever, and keep states from putting that thing right. */
+static void
+forget_old (LrgAirNet *self)
+{
+	const gdouble now = lrg_world3d_get_fixed_time (self->world);
+	GList        *l;
+	GList        *next;
+
+	for (l = self->events.head; l != NULL; l = next)
+	{
+		next = l->next;
+		if (time_here (self, ((const Event *) l->data)->time) >= now - LONGEST)
+			continue;
+		event_free (l->data);
+		g_queue_delete_link (&self->events, l);
+	}
+}
+
 /* The first event of @kind for @entity before @until, taken from the queue. */
 static Event *
 next_event (LrgWorld3D  *world,
@@ -835,6 +1027,7 @@ next_event (LrgWorld3D  *world,
 
 	if (self == NULL || self->host || g_queue_is_empty (&self->events))
 		return NULL;
+	forget_old (self);
 	guid = lrg_entity3d_get_guid (entity);
 	for (l = self->events.head; l != NULL; l = l->next)
 	{
@@ -842,7 +1035,13 @@ next_event (LrgWorld3D  *world,
 
 		if (e->kind != kind || time_here (self, e->time) >= until)
 			continue;
-		if (g_strcmp0 (guid, e->guid) != 0)
+		if (e->here != NULL)
+		{
+			if (g_strcmp0 (guid, e->here) != 0)
+				continue;
+		}
+		/* it came before the thing did */
+		else if (g_strcmp0 (guid, e->guid) != 0)
 		{
 			/* the GUID is of another thing here, or of none: then the name counts */
 			if (lrg_world3d_find_by_guid (world, e->guid) != NULL)
@@ -1034,30 +1233,61 @@ apply_things (LrgAirNet *self,
 	}
 }
 
+/* @out_other: one of the air, but of a build that says other things. */
 static gboolean
 is_message (Reader   *in,
             guint8   *out_kind,
-            gdouble  *out_time)
+            gdouble  *out_time,
+            gboolean *out_other)
 {
 	const guint32 magic = get_u32 (in);
+	const guint32 version = get_u32 (in);
+	const guint   species = get_u8 (in);
+	const guint   n_switches = get_u8 (in);
+	const guint   n_weather = get_u8 (in);
 
+	*out_other = !in->bad && magic == MAGIC
+	             && (version != VERSION || species != LRG_AIR_N_SPECIES || n_switches != G_N_ELEMENTS (switches) || n_weather != N_WEATHER);
 	*out_kind = get_u8 (in);
 	*out_time = get_double (in);
-	return !in->bad && magic == MAGIC && (*out_kind == 1 || *out_kind == 2);
+	return !in->bad && !*out_other && magic == MAGIC && (*out_kind == 1 || *out_kind == 2) && !bound (out_time, -MOST_TIME, MOST_TIME);
 }
 
 /* How this clock lies against the host's: the quickest message says it best.  It
- * may drift a little. */
+ * may drift a little, and the host's may stand still, in a pause or because a
+ * frame took too long: then the messages of some seconds are all later than the
+ * quickest one was, and the quickest of those counts. */
 static void
 compare_clocks (LrgAirNet *self,
                 gdouble    time)
 {
-	const gdouble now = lrg_world3d_get_fixed_time (self->world) - time;
+	const gdouble here = lrg_world3d_get_fixed_time (self->world);
+	const gdouble now = here - time;
+	gdouble       least;
 
+	if (!self->has_offset || time < self->heard - BEGUN_ANEW)
+	{
+		self->offset = self->least[0] = self->least[1] = now;
+		self->window = here;
+		self->heard = time;
+		self->has_offset = TRUE;
+		return;
+	}
+	if (here - self->window >= WINDOW)
+	{
+		/* nothing for longer than two of them: what was then says nothing now */
+		self->least[1] = here - self->window < 2.0 * WINDOW ? self->least[0] : now;
+		self->least[0] = now;
+		self->window = here;
+	}
+	self->least[0] = MIN (self->least[0], now);
+	least = MIN (self->least[0], self->least[1]);
 	/* a second in twenty minutes: far more than clocks do */
-	self->offset = self->has_offset ? MIN (self->offset + 1e-3 * CLAMP (time - self->heard, 0.0, 60.0), now) : now;
-	self->heard = time;
-	self->has_offset = TRUE;
+	self->offset = MIN (self->offset + 1e-3 * CLAMP (time - self->heard, 0.0, 60.0), now);
+	/* less than that is how messages come, and @delay is for it */
+	if (least > self->offset + MAX (0.5 * self->delay, 0.02))
+		self->offset = least;
+	self->heard = MAX (self->heard, time);
 }
 
 static gboolean
@@ -1071,10 +1301,16 @@ apply_events (LrgAirNet *self,
 	guint                i;
 
 	for (i = 0; i < n && !in->bad; i++)
-		g_ptr_array_add (list, get_event (in));
+	{
+		Event *e = get_event (in);
+
+		in->bad = in->bad || e->time > time + MOST_AHEAD;
+		g_ptr_array_add (list, e);
+	}
 	if (in->bad || in->left > 0)
 		return FALSE;
 	compare_clocks (self, time);
+	forget_old (self);
 	names = _lrg_air_names_new (self->world);
 	for (i = 0; i < list->len; i++)
 	{
@@ -1087,13 +1323,13 @@ apply_events (LrgAirNet *self,
 			apply_weather (self, e->weather, time);
 		else
 		{
-			Event *own = g_memdup2 (e, sizeof *e);
+			LrgEntity3D *entity = _lrg_air_names_find (names, self->world, e->guid, e->name);
 
-			own->guid = g_strdup (e->guid);
-			own->name = g_strdup (e->name);
-			if (own->state != NULL)
-				g_bytes_ref (own->state);
-			g_queue_push_tail (&self->events, own);
+			/* once, and not in each step of each thing that asks */
+			if (entity != NULL)
+				e->here = g_strdup (lrg_entity3d_ensure_guid (entity));
+			g_queue_push_tail (&self->events, e);
+			g_ptr_array_index (list, i) = NULL;
 			if (g_queue_get_length (&self->events) > MOST_WAIT)
 				event_free (g_queue_pop_head (&self->events));
 		}
@@ -1112,9 +1348,9 @@ apply_state (LrgAirNet *self,
 	g_autoptr(GArray)    things = g_array_new (FALSE, TRUE, sizeof (Thing));
 	g_autoptr(GPtrArray) set = g_ptr_array_new_with_free_func ((GDestroyNotify) event_free);
 	g_autoptr(GPtrArray) liquids = g_ptr_array_new_with_free_func (g_free);
-	g_autoptr(GPtrArray) here = NULL;
 	g_autoptr(AirNames)  names = NULL;
 	LrgAirFlowComponent *flow;
+	gboolean             late;
 	guint                n;
 	guint                i;
 	guint                k;
@@ -1122,14 +1358,17 @@ apply_state (LrgAirNet *self,
 	g_array_set_clear_func (things, thing_clear);
 	for (k = 0; k < N_WEATHER; k++)
 		weather[k] = get_double (in);
+	in->bad = bound_weather (weather) || in->bad;
 	n = get_u32 (in);
 	for (i = 0; i < n && !in->bad; i++)
-		for (k = 0; k < AIR_ROOM_FLOATS; k++)
-		{
-			const gfloat v = get_float (in);
+	{
+		gfloat v[AIR_ROOM_FLOATS];
 
-			g_array_append_val (rooms, v);
-		}
+		for (k = 0; k < AIR_ROOM_FLOATS; k++)
+			v[k] = get_float (in);
+		in->bad = bound_room (v) || in->bad;
+		g_array_append_vals (rooms, v, AIR_ROOM_FLOATS);
+	}
 	n = get_u32 (in);
 	for (i = 0; i < n && !in->bad; i++)
 	{
@@ -1146,13 +1385,10 @@ apply_state (LrgAirNet *self,
 			t.air.pressure = get_double (in);
 			t.air.temperature = get_float (in);
 			for (k = 0; k < LRG_AIR_N_SPECIES; k++)
-			{
-				const gfloat v = get_float (in);
-
-				t.air.content[k] = MAX (v, 0.0f);
+				t.air.content[k] = get_float (in);
+			in->bad = bound_air (&t.air) || in->bad;
+			for (k = 0; k < LRG_AIR_N_SPECIES; k++)
 				t.air.density += t.air.content[k];
-			}
-			in->bad = in->bad || t.air.pressure < 0.0 || t.air.temperature < 1.0f;
 		}
 		else if (t.kind == 'g')
 		{
@@ -1172,20 +1408,30 @@ apply_state (LrgAirNet *self,
 	{
 		Event *e = g_new0 (Event, 1);
 
+		e->kind = EVENT_SWITCH;
 		e->guid = get_text (in);
 		e->name = get_text (in);
 		e->which = get_u8 (in);
 		e->value = get_float (in);
-		in->bad = in->bad || e->which >= G_N_ELEMENTS (switches);
+		in->bad = bound_event (e) || in->bad || e->which >= G_N_ELEMENTS (switches);
 		g_ptr_array_add (set, e);
 	}
 	n = get_u32 (in);
+	/* three texts each: GUID, name, and what lies on its floors */
 	for (i = 0; i < n && !in->bad; i++)
-		g_ptr_array_add (liquids, get_text (in));
+		for (k = 0; k < 3; k++)
+			g_ptr_array_add (liquids, get_text (in));
 	if (in->bad || in->left > 0)
 		return FALSE;
 
+	/* States may overtake each other, and events overtake them: what has happened
+	 * since is not taken back.  The first one tells of all that was before. */
+	late = self->has_state && time < self->heard && time >= self->heard - BEGUN_ANEW;
 	compare_clocks (self, time);
+	forget_old (self);
+	if (late)
+		return TRUE;
+	self->has_state = TRUE;
 	names = _lrg_air_names_new (self->world);
 	if (has_weather)
 		apply_weather (self, weather, time);
@@ -1200,10 +1446,15 @@ apply_state (LrgAirNet *self,
 	if (flow != NULL && lrg_air_flow_component_get_flow (flow) != NULL)
 		_lrg_air_flow_write_rooms (lrg_air_flow_component_get_flow (flow), (const gfloat *) (gpointer) rooms->data,
 		                           rooms->len / AIR_ROOM_FLOATS);
-	here = lrg_world3d_get_components_of_type (self->world, LRG_TYPE_LIQUID_COMPONENT);
-	for (i = 0; i < liquids->len && i < here->len; i++)
-		if (*(const gchar *) g_ptr_array_index (liquids, i) != '\0')
-			_lrg_liquid_component_restore (g_ptr_array_index (here, i), g_ptr_array_index (liquids, i));
+	for (i = 0; i + 2u < liquids->len; i += 3u)
+	{
+		const gchar  *text = g_ptr_array_index (liquids, i + 2u);
+		LrgEntity3D  *entity = _lrg_air_names_find (names, self->world, g_ptr_array_index (liquids, i), g_ptr_array_index (liquids, i + 1u));
+		LrgComponent *liquid = entity != NULL ? lrg_entity3d_get_component (entity, LRG_TYPE_LIQUID_COMPONENT) : NULL;
+
+		if (liquid != NULL && *text != '\0')
+			_lrg_liquid_component_restore (liquid, text);
+	}
 	return TRUE;
 }
 
@@ -1216,6 +1467,7 @@ lrg_air_net_apply (LrgAirNet  *self,
 	guint8   kind;
 	gdouble  time;
 	gboolean good;
+	gboolean other;
 
 	g_return_val_if_fail (LRG_IS_AIR_NET (self) && message != NULL, FALSE);
 	g_return_val_if_fail (!self->host, FALSE);
@@ -1227,7 +1479,13 @@ lrg_air_net_apply (LrgAirNet  *self,
 	}
 	in.data = g_bytes_get_data (message, &in.left);
 	in.bad = FALSE;
-	good = is_message (&in, &kind, &time);
+	good = is_message (&in, &kind, &time, &other);
+	if (other)
+	{
+		g_set_error (error, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED,
+		             "That is a message of the air from another version of the game; this one speaks version %u", VERSION);
+		return FALSE;
+	}
 	if (good)
 		good = kind == 1 ? apply_events (self, &in, time) : apply_state (self, &in, time);
 	if (!good)

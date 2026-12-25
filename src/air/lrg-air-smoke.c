@@ -273,6 +273,7 @@ look_around (LrgAirSmoke *self,
 {
 	const guint stride = all ? 1u : 16u;
 	guint       count = self->turn;
+	g_autoptr(GHashTable) led = NULL;
 	gint        c[3];
 	guint       i;
 	guint       k;
@@ -306,15 +307,19 @@ look_around (LrgAirSmoke *self,
 			}
 		}
 
-	/* what the openings said before does not hold any more */
+	/* What the openings said before does not hold any more.  A cell has one patch:
+	 * the graphics card takes them in any order. */
+	led = g_hash_table_new (NULL, NULL);
 	for (i = 0; i < self->openings->len; i++)
 	{
 		SmokeEdge none;
 
 		memset (&none, 0, sizeof none);
 		none.cell = g_array_index (self->openings, guint32, i);
-		if (self->volume[none.cell] > 0.0f)
-			g_array_append_val (self->patches, none);
+		if (self->volume[none.cell] <= 0.0f || g_hash_table_contains (led, GUINT_TO_POINTER (none.cell + 1u)))
+			continue;
+		g_hash_table_insert (led, GUINT_TO_POINTER (none.cell + 1u), GUINT_TO_POINTER (self->patches->len));
+		g_array_append_val (self->patches, none);
 	}
 	g_array_set_size (self->openings, 0);
 	for (i = 0; i < lrg_air_snapshot_get_n_openings (self->snap); i++)
@@ -349,6 +354,7 @@ look_around (LrgAirSmoke *self,
 					gfloat       at[3];
 					gsize        cell = cell_of (self, c[0], c[1], c[2]);
 					guint32      number = (guint32) cell;
+					gpointer     known;
 					gfloat       speed;
 
 					if (self->volume[cell] <= 0.0f)
@@ -362,7 +368,19 @@ look_around (LrgAirSmoke *self,
 						continue;
 					air.velocity[0] = air.velocity[1] = air.velocity[2] = 0.0f;
 					air.velocity[axis] = speed;
-					add_patch (self, cell, &air, 0.15f);
+					/* led before, or by the opening next to it: the last one says */
+					if (g_hash_table_lookup_extended (led, GUINT_TO_POINTER (number + 1u), NULL, &known))
+					{
+						add_patch (self, cell, &air, 0.15f);
+						g_array_index (self->patches, SmokeEdge, GPOINTER_TO_UINT (known)) =
+							g_array_index (self->patches, SmokeEdge, self->patches->len - 1u);
+						g_array_set_size (self->patches, self->patches->len - 1u);
+					}
+					else
+					{
+						g_hash_table_insert (led, GUINT_TO_POINTER (number + 1u), GUINT_TO_POINTER (self->patches->len));
+						add_patch (self, cell, &air, 0.15f);
+					}
 					g_array_append_val (self->openings, number);
 				}
 	}
@@ -1947,7 +1965,7 @@ lrg_air_smoke_new (LrgAirFlow     *flow,
  * ========================================================================== */
 
 /* Packed: this head, then 5 half floats a cell: velocity in m/s, kelvin over the
- * reference, smoke in g/m3. */
+ * reference, smoke in g/m3.  All of it is little endian: see turn_head(). */
 typedef struct
 {
 	guint32 magic;
@@ -1988,6 +2006,20 @@ from_half (guint16 h)
 	const gfloat v = e == 0 ? ldexpf (m, -14) : e == 31 ? 0.0f : ldexpf (1.0f + m, e - 15);
 
 	return h & 0x8000u ? -v : v;
+}
+
+/* Between the order of this machine and that of a file. */
+static void
+turn_head (SmokeHead *head)
+{
+	guint32 word[sizeof *head / sizeof (guint32)];
+	guint   i;
+
+	G_STATIC_ASSERT (sizeof *head == 8 * sizeof (guint32));
+	memcpy (word, head, sizeof word);
+	for (i = 0; i < G_N_ELEMENTS (word); i++)
+		word[i] = GUINT32_TO_LE (word[i]);
+	memcpy (head, word, sizeof word);
 }
 
 static GBytes *
@@ -2039,10 +2071,11 @@ _lrg_air_smoke_to_text (LrgAirSmoke *self)
 	data = g_malloc0 (size);
 	head = (SmokeHead *) (gpointer) data;
 	out = (guint16 *) (gpointer) (data + sizeof *head);
-	head->magic = GUINT32_TO_LE (SMOKE_MAGIC);
+	head->magic = SMOKE_MAGIC;
 	for (k = 0; k < 3; k++)
 		head->n[k] = self->n[k];
 	lrg_air_smoke_get_box (self, head->origin, max, &head->h);
+	turn_head (head);
 	for (i = 0; i < self->total; i++)
 	{
 		const gfloat *c = air + 5u * i;
@@ -2114,8 +2147,9 @@ _lrg_air_smoke_from_text (LrgAirSmoke *self,
 		return FALSE;
 	in = g_bytes_get_data (bytes, NULL);
 	memcpy (&head, in, sizeof head);
+	turn_head (&head);
 	in += sizeof head;
-	if (GUINT32_FROM_LE (head.magic) != SMOKE_MAGIC || !(head.h > 0.001f && head.h < 100.0f))
+	if (head.magic != SMOKE_MAGIC || !(head.h > 0.001f && head.h < 100.0f))
 		return FALSE;
 	for (k = 0; k < 3; k++)
 	{

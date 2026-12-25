@@ -116,9 +116,12 @@ main (void)
 #+end_src
 
 - =lrg_air_net_new()= joins a world for as long as the object lives; without it the level is one of its own again.
-- =delay= of a guest (0.1 s) is how much later things happen there. It has to be a little more than the network's jitter: a burst then keeps its rhythm although its messages come unevenly. The clocks of the machines need not agree. In lockstep, where both step the same frames, set =shared-clock= and nothing is delayed.
-- =lrg_air_net_apply()= checks every message: one that is cut, has other sizes or numbers that are none is refused with an error and changes nothing. That is no reason to take messages from anybody but the host.
-- Entities are found by their GUID, and where a level file has none by their path in the level, so both sides need the same level. One that a game makes later needs a GUID of its own on all machines.
+- =delay= of a guest (0.05 s) is how much later things happen there. It has to be a little more than the network's jitter: a burst then keeps its rhythm although its messages come unevenly. The clocks of the machines need not agree, and the host's may stand still in a pause or a long frame: the guest finds back within some eight seconds of messages, so send a state each second or so. In lockstep, where both step the same frames, set =shared-clock= and nothing is delayed.
+- =lrg_air_net_apply()= checks every message: one that is cut, has other sizes, or a number that is none or that nothing in a level can be (a time over 10^{9} s, a place 10^{7} m away) is refused with =G_IO_ERROR_INVALID_DATA= and changes nothing. That is no reason to take messages from anybody but the host.
+- A message begins with a version. One from a build that sends other things is refused with =G_IO_ERROR_NOT_SUPPORTED=: tell the player to update.
+- A state that comes after something newer is left alone: a pane that has broken since stays broken. That is no error, =lrg_air_net_apply()= returns =TRUE=.
+- What happened to a thing that is missing or switched off on a guest is forgotten after five seconds. Once the thing is there the next state sets it right.
+- Entities, those with liquids too, are found by their GUID, and where a level file has none by their path in the level, so both sides need the same level. One that a game makes later needs a GUID of its own on all machines.
 
 *** What it costs, and how close it is
 :PROPERTIES:
@@ -128,7 +131,7 @@ main (void)
 
 | | |
 |-+-|
-| Sent, a state each second included | 3.7 kB |
+| Sent, a state each second included | 3.8 kB |
 | Sounds on each side | the same number, within 1 ms and in the same places |
 | Shards of the pane | equal until they hit something, then centimetres apart after a second |
 | Gas of the rooms | within 2 % |

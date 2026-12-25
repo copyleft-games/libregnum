@@ -639,7 +639,7 @@ _lrg_air_flow_write_rooms (LrgAirFlow   *flow,
 		air.temperature = v[4];
 		for (k = 0; k < LRG_AIR_N_SPECIES; k++)
 		{
-			air.content[k] = MAX (v[5u + k], 0.0f);
+			air.content[k] = v[5u + k] > 0.0f ? MIN (v[5u + k], 1e5f) : 0.0f;
 			air.density += air.content[k];
 		}
 		(void) lrg_air_gas_fill (lrg_air_flow_get_gas (flow), room, &air);
@@ -785,8 +785,7 @@ load_things (LrgAirComponent *self,
 		drift[0] = lrg_save_context_read_double (context, "gusts-x", 0.0);
 		drift[1] = lrg_save_context_read_double (context, "gusts-y", 0.0);
 		drift[2] = lrg_save_context_read_double (context, "gusts-z", 0.0);
-		if (isfinite (drift[0]) && isfinite (drift[1]) && isfinite (drift[2]))
-			_lrg_air_wind_set_drift (lrg_air_flow_get_wind (flow), drift);
+		_lrg_air_wind_set_drift (lrg_air_flow_get_wind (flow), drift);
 	}
 	if (flow != NULL)
 	{
