@@ -990,8 +990,16 @@ take_given (LrgAirLayers *self,
 		}
 		if (mass[s] < 0.0)
 		{
-			/* nobody knows where: from the middle of the room outward */
-			(void) take_out (self, room, s, room->n / 2u, -mass[s]);
+			/* nobody knows where: the same share of each layer, as the heat
+			 * that goes with it.  Out of some layers alone it would leave those
+			 * with heat and no air, and the others with air and no heat: the
+			 * pool that a level begins with takes half the air of a hall */
+			gdouble there = 0.0;
+
+			for (i = 0; i < room->n; i++)
+				there += layer_of (self, room, i)->mass[s];
+			for (i = 0; i < room->n; i++)
+				layer_of (self, room, i)->mass[s] *= there > -mass[s] ? 1.0 + mass[s] / there : 0.0;
 			continue;
 		}
 		for (i = 0; i < room->n; i++)

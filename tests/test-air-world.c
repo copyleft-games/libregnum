@@ -658,6 +658,39 @@ test_comes_and_goes (void)
 	}
 }
 
+/* A hall whose basin is full when the level begins: the water stands where air was,
+ * and what air is left is as warm as before at every height, with layers as without. */
+static void
+test_full_at_once (void)
+{
+	guint turn;
+
+	for (turn = 0; turn < 2; turn++)
+	{
+		g_autoptr(LrgWorld3D) world = load (basin_text);
+		guint                 i;
+
+		g_object_set (lrg_air_flow_component_find (world), "layers", turn == 1, NULL);
+		for (i = 0; i < 90; i++)
+		{
+			guint k;
+
+			lrg_world3d_step (world, STEP);
+			for (k = 0; k < 4; k++)
+			{
+				const gfloat at[3] = { -2.0f, 2.8f + 0.6f * (gfloat) k, 1.0f };
+				LrgAirSample air;
+
+				g_assert_true (lrg_air_flow_sample (flow_of (world), at, &air));
+				if (fabsf (air.temperature - 293.15f) > 5.0f)
+					g_error ("%s layers, step %u: %.1f K at %.1f m", turn == 1 ? "with" : "without", i, (gdouble) air.temperature, (gdouble) at[1]);
+				g_assert_cmpfloat (fabs (air.pressure - 101325.0), <, 6000.0);
+			}
+		}
+		g_assert_cmpfloat (lrg_liquid_flow_get_volume (water_of (world)), >, 150.0);
+	}
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -667,6 +700,7 @@ main (int   argc,
 	g_assert_true (lrg_engine_startup (lrg_engine_get_default (), NULL));
 	g_test_add_func ("/air/world/house", test_house);
 	g_test_add_func ("/air/world/basin", test_basin);
+	g_test_add_func ("/air/world/full-at-once", test_full_at_once);
 	g_test_add_func ("/air/world/swimmer", test_swimmer);
 	g_test_add_func ("/air/world/sea", test_sea);
 	g_test_add_func ("/air/world/comes-and-goes", test_comes_and_goes);
