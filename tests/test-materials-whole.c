@@ -198,14 +198,12 @@ test_pairs (void)
  * Saves
  * ========================================================================== */
 
-/* All that says it can be saved, and the memory of the level. */
+/* All that says it can be saved. */
 static gchar *
-save (LrgWorld3D  *world,
-      GBytes     **out_conditions)
+save (LrgWorld3D *world)
 {
 	g_autoptr(LrgSaveContext) context = lrg_save_context_new_for_save ();
 	g_autoptr(GPtrArray)      all = lrg_world3d_get_components_of_type (world, LRG_TYPE_COMPONENT);
-	LrgConditionStore        *store = lrg_condition_world_component_get_store (part_of (world, "Weather", LRG_TYPE_CONDITION_WORLD_COMPONENT));
 	g_autoptr(GError)         error = NULL;
 	gchar                    *text;
 	guint                     i;
@@ -221,7 +219,6 @@ save (LrgWorld3D  *world,
 		g_assert_no_error (error);
 		lrg_save_context_end_section (context);
 	}
-	*out_conditions = store != NULL ? lrg_condition_store_save (store) : NULL;
 	text = lrg_save_context_to_string (context, &error);
 	g_assert_no_error (error);
 	return text;
@@ -229,11 +226,9 @@ save (LrgWorld3D  *world,
 
 static void
 load (LrgWorld3D  *world,
-      const gchar *text,
-      GBytes      *conditions)
+      const gchar *text)
 {
 	g_autoptr(GPtrArray)      all = lrg_world3d_get_components_of_type (world, LRG_TYPE_COMPONENT);
-	LrgConditionStore        *store = lrg_condition_world_component_get_store (part_of (world, "Weather", LRG_TYPE_CONDITION_WORLD_COMPONENT));
 	g_autoptr(GError)         error = NULL;
 	g_autoptr(LrgSaveContext) context = lrg_save_context_new_for_load (text, &error);
 	guint                     i;
@@ -248,12 +243,6 @@ load (LrgWorld3D  *world,
 		g_assert_true (lrg_saveable_load (it, context, &error));
 		g_assert_no_error (error);
 		lrg_save_context_leave_section (context);
-	}
-	if (conditions != NULL)
-	{
-		g_assert_nonnull (store);
-		g_assert_true (lrg_condition_store_load (store, conditions, &error));
-		g_assert_no_error (error);
 	}
 }
 
@@ -308,15 +297,16 @@ ten_years (guint    saves,
 		g_object_set (part_of (world, "Gate", LRG_TYPE_AGEING_COMPONENT), "years-per-second", 1.0, NULL);
 		run (world, 60);
 		look_round (world);
+		if (i == 4)
+			g_assert_cmpfloat (lrg_condition_component_happen (part_of (world, "Gate", LRG_TYPE_CONDITION_COMPONENT), LRG_CONDITION_RUST, NULL, 0.0, 1e-3), >, 0.0);
 		if (saves > 0 && i % MAX (years / (saves + 1), 1u) == years / (saves + 1) - 1u && i + 1 < years)
 		{
-			g_autoptr(GBytes) conditions = NULL;
-			g_autofree gchar *text = save (world, &conditions);
+			g_autofree gchar *text = save (world);
 			LrgWorld3D       *next = open_whole (ALL ", heat: off, change: off", "air3d");
 
 			/* it has to be there before it can be told */
 			run (next, 1);
-			load (next, text, conditions);
+			load (next, text);
 			g_object_unref (world);
 			world = next;
 		}
@@ -325,18 +315,24 @@ ten_years (guint    saves,
 	out[1] = lrg_ageing_get_thickness (lrg_ageing_component_get_ageing (part_of (world, "Gate", LRG_TYPE_AGEING_COMPONENT)));
 	out[2] = lrg_weight_component_get_mass (part_of (world, "Gate", LRG_TYPE_WEIGHT_COMPONENT));
 	out[3] = lrg_weight_component_get_mass (part_of (world, "Crate", LRG_TYPE_WEIGHT_COMPONENT));
+	{
+		LrgConditionStore  *store = lrg_condition_world_component_get_store (part_of (world, "Weather", LRG_TYPE_CONDITION_WORLD_COMPONENT));
+		const LrgCondition *gate = lrg_condition_component_get_condition (part_of (world, "Gate", LRG_TYPE_CONDITION_COMPONENT));
+
+		out[4] = lrg_condition_get (gate, (guint) lrg_condition_kinds_find_channel (lrg_condition_store_get_kinds (store), LRG_CONDITION_RUST));
+	}
 	g_object_unref (world);
 }
 
 static void
 test_ten_years (void)
 {
-	gdouble straight[4], saved[4];
+	gdouble straight[5], saved[5];
 	guint   i;
 
 	ten_years (0, straight);
 	ten_years (3, saved);
-	for (i = 0; i < 4; i++)
+	for (i = 0; i < 5; i++)
 	{
 		g_test_message ("%g, over saves %g", straight[i], saved[i]);
 		g_assert_true (isfinite (straight[i]) && straight[i] > 0.0);

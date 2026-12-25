@@ -101,6 +101,7 @@ A bare number in a file is in the unit of this table. "From" and "to" are what i
 |--+--+--+--+--|
 | /burning/ | | | | |
 | =bound-water= |  | 0 | 6 | kg of water by kg of dry material that its density and its other numbers have in them |
+| =bound-water-heat= | J/kg | 2.2e+06 | 4e+06 | to drive a kilogram of its bound water off, boiling with it |
 | =pyrolysis-heat= | J/kg | -2 MJ/kg | 5 MJ/kg | to take a hot kilogram apart into gas and char |
 | =pyrolysis-energy= | J/mol | 50000 J/mol | 500000 J/mol | Arrhenius' energy of that |
 | =oxide-growth= | m2/s | 0 m2/s | 1e-06 m2/s | of the oxide heat makes: half its thickness squared in a second |

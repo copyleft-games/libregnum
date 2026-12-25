@@ -296,7 +296,7 @@ Nothing of it needs the graphics card but the pictures. A solver there was not b
 :PROPERTIES:
 :CUSTOM_ID: condition-saves
 :END:
-=lrg_condition_store_save()= and =lrg_condition_store_load()=. The same bytes are what sleeps in memory, what is saved and what is sent (=lrg_condition_to_bytes()=, =lrg_condition_new_from_bytes()=). A save has the names of the channels: one whose mod is missing is kept and comes back with it. Things may be added before or after loading; =lrg_condition_store_remove()= with =forget= %FALSE is for parts of the level that go and come back. Broken saves are refused and change nothing (tests cut and flip bytes of them).
+In a level a =condition-world3d= is an =LrgSaveable= and saves what all things of it have been through. Else it is =lrg_condition_store_save()= and =lrg_condition_store_load()=. The same bytes are what sleeps in memory, what is saved and what is sent (=lrg_condition_to_bytes()=, =lrg_condition_new_from_bytes()=). A save has the names of the channels: one whose mod is missing is kept and comes back with it. Things may be added before or after loading; =lrg_condition_store_remove()= with =forget= %FALSE is for parts of the level that go and come back. Broken saves are refused and change nothing (tests cut and flip bytes of them).
 
 The save of the town with 16 players takes 77 ms on the thread that asks for it. =lrg_condition_store_save_async()= (=lrg_condition_store_save_finish()=) copies the world as it is, in 3.4 ms, and squeezes it on another thread. A save has a sum of its bytes: any one bit that is another is noticed.
 

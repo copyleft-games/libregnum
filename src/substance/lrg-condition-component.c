@@ -15,6 +15,8 @@
 #include "../bond/lrg-volatility.h"
 #include "../core/lrg-math3d.h"
 #include "../graphics/lrg-camera3d.h"
+#include "../save/lrg-save-context.h"
+#include "../save/lrg-saveable.h"
 #include "../scene/lrg-mesh-data.h"
 #include "../world3d/components/lrg-cloth-component.h"
 #include "../world3d/components/lrg-mesh-renderer-component.h"
@@ -32,6 +34,7 @@
 #include "lrg-surface-drops-private.h"
 #include "lrg-condition-private.h"
 #include "lrg-made-of.h"
+#include "lrg-make-level-private.h"
 #include "lrg-substance-parts.h"
 
 /* ==========================================================================
@@ -70,9 +73,13 @@ struct _LrgConditionWorldComponent
 	gdouble      rain;         /* mm/h */
 	gdouble      speed;
 	gdouble      time;         /* until there is a store */
+	gchar       *save_id;
 };
 
-G_DEFINE_FINAL_TYPE (LrgConditionWorldComponent, lrg_condition_world_component, LRG_TYPE_COMPONENT)
+static void lrg_condition_world_component_saveable_init (LrgSaveableInterface *iface);
+
+G_DEFINE_FINAL_TYPE_WITH_CODE (LrgConditionWorldComponent, lrg_condition_world_component, LRG_TYPE_COMPONENT,
+                               G_IMPLEMENT_INTERFACE (LRG_TYPE_SAVEABLE, lrg_condition_world_component_saveable_init))
 
 enum
 {
@@ -290,6 +297,7 @@ lrg_condition_world_component_finalize (GObject *object)
 
 	g_free (self->kinds);
 	g_free (self->settings);
+	g_free (self->save_id);
 	G_OBJECT_CLASS (lrg_condition_world_component_parent_class)->finalize (object);
 }
 
@@ -301,6 +309,71 @@ shared_by (LrgConditionWorldComponent *self)
 	Shared     *shared = world != NULL ? shared_of (world) : NULL;
 
 	return shared != NULL && shared->level == self ? shared : NULL;
+}
+
+/* What all things of the level have been through, and when that was. */
+
+static const gchar *
+lrg_condition_world_component_get_save_id (LrgSaveable *saveable)
+{
+	return _lrg_make_save_id (LRG_COMPONENT (saveable), "conditions", &LRG_CONDITION_WORLD_COMPONENT (saveable)->save_id);
+}
+
+static gboolean
+lrg_condition_world_component_save (LrgSaveable     *saveable,
+                                    LrgSaveContext  *context,
+                                    GError         **error)
+{
+	Shared           *shared = shared_by (LRG_CONDITION_WORLD_COMPONENT (saveable));
+	g_autoptr(GBytes) bytes = shared != NULL && shared->store != NULL ? lrg_condition_store_save (shared->store) : NULL;
+	g_autofree gchar *text = NULL;
+	gsize             size;
+	gconstpointer     data;
+
+	(void) error;
+	if (bytes == NULL)
+		return TRUE;
+	data = g_bytes_get_data (bytes, &size);
+	text = g_base64_encode (data, size);
+	lrg_save_context_write_double (context, "time", shared->time);
+	lrg_save_context_write_string (context, "things", text);
+	return TRUE;
+}
+
+static gboolean
+lrg_condition_world_component_load (LrgSaveable     *saveable,
+                                    LrgSaveContext  *context,
+                                    GError         **error)
+{
+	Shared            *shared = shared_by (LRG_CONDITION_WORLD_COMPONENT (saveable));
+	const gchar       *text = lrg_save_context_read_string (context, "things", NULL);
+	const gdouble      time = lrg_save_context_read_double (context, "time", NAN);
+	g_autofree guchar *data = NULL;
+	g_autoptr(GBytes)  bytes = NULL;
+	gsize              size;
+
+	/* nothing was remembered then */
+	if (shared == NULL || text == NULL)
+		return TRUE;
+	if (!isfinite (time))
+	{
+		g_set_error_literal (error, LRG_CONDITION_ERROR, LRG_CONDITION_ERROR_CORRUPT, "conditions without the time they are of");
+		return FALSE;
+	}
+	data = g_base64_decode (text, &size);
+	bytes = g_bytes_new_take (g_steal_pointer (&data), size);
+	if (!lrg_condition_store_load (shared_store (shared), bytes, error))
+		return FALSE;
+	shared->time = CLAMP (time, -1e12, 1e12);
+	return TRUE;
+}
+
+static void
+lrg_condition_world_component_saveable_init (LrgSaveableInterface *iface)
+{
+	iface->get_save_id = lrg_condition_world_component_get_save_id;
+	iface->save = lrg_condition_world_component_save;
+	iface->load = lrg_condition_world_component_load;
 }
 
 static void

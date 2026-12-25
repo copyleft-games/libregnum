@@ -6,7 +6,7 @@
 *[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Substance]]* > Library
 #+end_quote
 
-Some 130 materials, one file each in =data/materials/=, made like any other: copy, change or replace them. All numbers are at 20 C (ice and snow: as cold as they are), dry as in a room and loaded slowly. Each number of a file names where it was seen, or says that it is a guess; =examples/materials show NAME= prints it. Liquids are [[file:../liquid/liquids.org][LrgLiquid]].
+Some 140 materials, one file each in =data/materials/=, made like any other: copy, change or replace them. All numbers are at 20 C (ice and snow: as cold as they are), dry as in a room and loaded slowly. Each number of a file names where it was seen, or says that it is a guess; =examples/materials show NAME= prints it. Liquids are [[file:../liquid/liquids.org][LrgLiquid]].
 
 Of some 2000 numbers in the files three in five have a source, the others are guesses (=make test= counts them). What a file leaves out comes from its class and is a guess too. Guesses are thickest where handbooks are thin: toughness of plastics, foams and tissue, everything about cloth but its weight and fire, food, the angle of water on whatever is not a plastic, colours, rot.
 
