@@ -366,6 +366,25 @@ test_light_registration (void)
 		}
 	}
 
+	/* A light that a component of a game registers is as it says, off or on */
+	{
+		g_autoptr(LrgMeshRendererComponent) lamp = lrg_mesh_renderer_component_new ();
+		g_autoptr(LrgRenderList)            list = lrg_render_list_new ();
+		LrgLight3DDesc                      own;
+
+		lrg_entity3d_add_component (e, LRG_COMPONENT (lamp));
+		lrg_light3d_desc_init (&own);
+		own.enabled = FALSE;
+		lrg_world3d_register_light (world, G_OBJECT (lamp), &own);
+		lights = lrg_world3d_get_lights (world);
+		g_assert_false (((const LrgLight3DDesc *) g_ptr_array_index (lights, 1))->enabled);
+		g_clear_pointer (&lights, g_ptr_array_unref);
+		lrg_world3d_collect_render (world, NULL, list);
+		g_assert_cmpuint (lrg_render_list_get_n_lights (list), ==, 1);
+		g_assert_true (lrg_world3d_unregister_light (world, G_OBJECT (lamp)));
+		lrg_entity3d_remove_component (e, LRG_COMPONENT (lamp));
+	}
+
 	/* Property edits apply at once */
 	lrg_light_component_set_intensity (light, 7.0f);
 	lights = lrg_world3d_get_lights (world);
