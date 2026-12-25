@@ -30,6 +30,73 @@ standard_fire (gdouble seconds)
 	return 293.15 + 345.0 * log10 (8.0 * seconds / 60.0 + 1.0);
 }
 
+/* A scratched plate of 0.6 m by the sea for twenty years, with zinc under its paint and
+ * without, in as many steps as a film has.  Far from the scratch it is as painted as sun
+ * and rain leave it, however many steps that takes, and zinc that goes is no paint. */
+static void
+test_far_from_a_scratch (void)
+{
+	const gdouble side = 0.6;
+	const gdouble coat = 160e-6 * 1400.0;            /* kg/m2 */
+	const guint   steps = 375;
+	gdouble       crept[2];
+	guint         i, k;
+
+	for (i = 0; i < 2; i++)
+	{
+		g_autoptr(LrgConditionKinds)   kinds = lrg_condition_kinds_new ();
+		g_autoptr(LrgConditionSurface) face = lrg_condition_surface_new_grid (120, 120, side, side);
+		g_autoptr(LrgConditionHistory) weather = lrg_condition_history_new (0.0);
+		g_autoptr(LrgAgeing)           plate = lrg_ageing_new_of (get ("mild-steel"), 0.003, 1);
+		g_autoptr(LrgAgeing)           zinc = lrg_ageing_new_of (get ("zinc"), 85e-6, 1);
+		g_autoptr(LrgAgeing)           paint = lrg_ageing_new_of (get ("paint"), 160e-6, 1);
+		g_autoptr(LrgClimate)          sea = lrg_climate_new ("sea");
+		const guint                    rust = (guint) lrg_condition_kinds_find_channel (kinds, LRG_CONDITION_RUST);
+		LrgCondition                  *condition = lrg_condition_new_on (kinds, face, 0.0);
+		LrgConditionTraits             steel;
+		LrgConditionWeather            air;
+		gdouble                        stays;
+		guint                          far = 0;
+
+		lrg_condition_weather_init (&air);
+		air.temperature = 284.0;
+		air.humidity = 0.85;
+		lrg_condition_history_set (weather, 0.0, &air);
+		g_assert_true (lrg_condition_traits_init (&steel, NULL, (gpointer) "mild-steel", 0.003));
+		if (i == 1)
+			g_assert_true (lrg_ageing_add_coat (plate, zinc));
+		g_assert_true (lrg_ageing_add_coat (plate, paint));
+		lrg_ageing_set_climate (plate, sea);
+		lrg_ageing_scratch (plate, 0.36 / (side * side), 3e-3);
+		lrg_condition_add_layer (condition, (guint) lrg_condition_kinds_find_layer (kinds, "paint"), NULL, 0.0, coat * side * side, 0.0);
+		for (k = 0; k <= 200; k++)
+		{
+			const gfloat at[3] = { (gfloat) (side * (0.2 + 0.6 * k / 200.0)), (gfloat) (-0.3 * side), 0.0f };
+
+			(void) lrg_condition_wipe (condition, at, 0.0026, 10.0);
+		}
+		for (k = 0; k <= steps; k++)
+			lrg_ageing_advance_condition (plate, condition, kinds, &steel, weather, 0.0, 20.0 * LRG_YEAR * k / steps, NULL);
+		crept[i] = lrg_ageing_get_creep (plate);
+		stays = lrg_ageing_get_mass (paint, NULL, NULL);
+		for (k = 0; k < lrg_condition_surface_get_n_cells (face); k++)
+		{
+			gfloat middle[3];
+
+			g_assert_true (lrg_condition_surface_get_cell (face, k, middle, NULL));
+			/* six times as far as rust has crept without zinc */
+			if (middle[1] > -0.3 * side - 0.15)
+				continue;
+			far++;
+			g_assert_cmpfloat (lrg_condition_get_at (condition, rust, k), ==, 0.0);
+			g_assert_cmpfloat_with_epsilon (lrg_condition_get_layer (condition, 0, (gint) k, NULL, NULL), stays, 0.002 * coat);
+		}
+		g_assert_cmpuint (far, >, 1000);
+		lrg_condition_free (condition);
+	}
+	g_assert_cmpfloat (crept[1], <, 0.5 * crept[0]);
+}
+
 static void
 test_all (void)
 {
@@ -589,6 +656,7 @@ main (int   argc,
 	g_test_add_func ("/ageing-library/condition", test_condition);
 	g_test_add_func ("/ageing-library/creep", test_creep);
 	g_test_add_func ("/ageing-library/creep-elsewhere", test_creep_elsewhere);
+	g_test_add_func ("/ageing-library/far-from-a-scratch", test_far_from_a_scratch);
 	g_test_add_func ("/ageing-library/places", test_places);
 	g_test_add_func ("/ageing-library/pits", test_pits);
 	g_test_add_func ("/ageing-library/places-of-rot", test_places_of_rot);

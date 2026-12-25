@@ -1594,17 +1594,30 @@ open_paint (LrgCondition *self,
  * 2022, 12, 1758) had eleven coatings out for six years: 7.6 mm without zinc and 2.1 with it
  * in Brest, where bare steel loses 84 um in its first year, 11.3 and 4.9 on a ship, where
  * it loses 199.  By the year and by that loss it is 15 and 9.5, and 4.2 and 4.1 with zinc;
- * that it goes evenly Li found (DTU 2023).  @way is how far it goes now, for each spot. */
+ * that it goes evenly Li found (DTU 2023).  @way is how far it goes now, for each spot.
+ * A spot hands it on when a twentieth of it is open, or when it is where that began: a trace
+ * that went a spot further with each step would soon be all over the thing. */
+#define CREEP_FROM (0.05f)
 static void
 creep_on (const LrgConditionLevel *level,
           const gfloat            *lost,
           const gfloat            *way,
           gfloat                  *open,
-          gfloat                  *more)
+          gfloat                  *more,
+          gfloat                  *most)
 {
 	guint i;
 
 	memset (more, 0, sizeof (gfloat) * level->n);
+	memset (most, 0, sizeof (gfloat) * level->n);
+	for (i = 0; i < level->n_links; i++)
+	{
+		const guint32 a = level->link[2 * i];
+		const guint32 b = level->link[2 * i + 1];
+
+		most[a] = MAX (most[a], open[b]);
+		most[b] = MAX (most[b], open[a]);
+	}
 	for (i = 0; i < level->n_links; i++)
 	{
 		const guint32 a = level->link[2 * i];
@@ -1613,7 +1626,7 @@ creep_on (const LrgConditionLevel *level,
 		const guint32 to = open[a] >= open[b] ? b : a;
 
 		/* it goes along the weak places first */
-		if (open[from] > open[to] && lost[from] > 0.0f)
+		if (open[from] > open[to] && lost[from] > 0.0f && (open[from] >= CREEP_FROM || open[from] >= most[from]))
 			more[to] += (open[from] - open[to]) * MIN (way[from] * (1.0f + 1.4f * level->way[to]) * level->reach[i] * level->step[i] / level->area[to], 0.25f);
 	}
 	for (i = 0; i < level->n; i++)
@@ -1749,6 +1762,7 @@ advance_corrode (LrgCondition              *self,
 		g_autofree gfloat       *begun = open != NULL ? g_memdup2 (slot->cells, sizeof (gfloat) * self->detail) : NULL;
 		g_autofree gfloat       *lost = open != NULL ? g_new (gfloat, self->detail) : NULL;
 		g_autofree gfloat       *more = open != NULL ? g_new (gfloat, self->detail) : NULL;
+		g_autofree gfloat       *most_near = open != NULL ? g_new (gfloat, self->detail) : NULL;
 		g_autofree gfloat       *ways = open != NULL ? g_new0 (gfloat, self->detail) : NULL;
 		guint                    turn;
 
@@ -1771,7 +1785,7 @@ advance_corrode (LrgCondition              *self,
 				}
 			}
 			if (creep > 0.0)
-				creep_on (level, lost, ways, open, more);
+				creep_on (level, lost, ways, open, more, most_near);
 		}
 		slot_measure (self, slot, 0.0);
 		if (open != NULL)

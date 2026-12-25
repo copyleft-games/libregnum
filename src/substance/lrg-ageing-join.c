@@ -171,7 +171,7 @@ lrg_ageing_fill_traits (LrgAgeing           *self,
 		                _lrg_ageing_get_creep_slowed (self) / first;
 }
 
-/* kg/m2 of coats that are there */
+/* kg/m2 of paint that is there: zinc under it is no layer that a condition knows */
 static gdouble
 coat_mass (LrgAgeing *self)
 {
@@ -182,7 +182,7 @@ coat_mass (LrgAgeing *self)
 	{
 		LrgAgeing *coat = lrg_ageing_get_coat (self, k);
 
-		if (coat != NULL)
+		if (coat != NULL && !isfinite (lrg_ageing_ask (coat, "electrode-potential", 293.15, 0.0, 0.0)))
 			mass += lrg_ageing_get_mass (coat, NULL, NULL);
 	}
 	return mass;

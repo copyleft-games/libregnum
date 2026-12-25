@@ -1124,7 +1124,7 @@ run_years (Stage *stage)
 		}
 		caption ("steel plate", a, b, 24);
 		if (shore.gave_way >= 0.0)
-			g_snprintf (a, sizeof a, "broke under the block after %.0f years", shore.gave_way);
+			g_snprintf (a, sizeof a, "broke after %.0f years", shore.gave_way);
 		else
 			g_snprintf (a, sizeof a, "bears %.0f %% of when new", 100.0 * of (shore.beam, "bending-strength") * pow (lrg_ageing_get_thickness (shore.beam) / BEAM, 2.0) /
 			            lrg_substance_ask (substance ("oak"), "bending-strength", 288.0, 0.0, 0.0));
@@ -1823,7 +1823,7 @@ static const Shot shots[] = {
 	{ 8.0, 760.0, 60.0, -1, { { 0.5f, 1.35f, 3.95f }, { -0.2f, 1.25f, 4.05f } }, { { 0.0f, 0.41f, 0.0f }, { 0.0f, 0.41f, 0.0f } }, "what is left" }
 };
 
-#define SPLASHED  (735.0)         /* s: when the water comes */
+#define SPLASHED  (734.0)         /* s: when the water comes */
 #define OIL_WATTS (95e3)          /* of the oil of one hearth */
 #define SOOT_BY   (3.5)           /* there is so much more soot in a flame than leaves it: a guess */
 #define PASCAL    (2.0)           /* that are full scale in the sound */
@@ -2004,6 +2004,19 @@ feed_air (LrgAirSmoke *air,
 					at[1] = strip->y[place] + 0.02f;
 				}
 				soot = own + strip->below > 0.0 ? strip->soot * LONG * DEEP * watts / (own + strip->below) : 0.0;
+			}
+			if (i == 0 && seconds >= SPLASHED)
+			{
+				/* no fire any more, but steam: half of it is mist as soon as it meets the air.
+				 * 1 kg of drops of 10 um hides 300 m2, and one of soot 8700 */
+				const guint place = (k * COLUMNS + COLUMNS / 2) / (OILS + OWNS);
+
+				at[0] = strip_x (strip, place) + 0.015f * sinf (time * 6.0f + phase);
+				at[1] = strip->y[place] + 0.03f;
+				at[2] = 0.035f * sinf (phase * 3.0f + time * 2.0f);
+				lrg_air_smoke_set_source (air, oil ? strip->oil[k] : strip->own[k - OILS], at, (gfloat) (0.5 * strip->hiss * 300.0 / 8700.0 * swell * 1.6 / (OILS + OWNS)),
+				                          (gfloat) (2000.0 * 80.0 * strip->hiss / (OILS + OWNS)));
+				continue;
 			}
 			lrg_air_smoke_set_source (air, oil ? strip->oil[k] : strip->own[k - OILS], at, (gfloat) (SOOT_BY * soot * swell * 1.6), (gfloat) (watts * swell * 1.6));
 		}
@@ -2226,7 +2239,12 @@ run_fire (Stage *stage)
 				continue;
 			fire_paint (all, canvas, shot->bay, frame, frame == 0 || t < stage->from + 1.0 / 60.0, t);
 			if (air != NULL)
+			{
+				/* steam is white */
+				if (seconds >= FIRE_ENDS)
+					lrg_air_smoke_set_look (air, 0.88f, 0.90f, 0.93f, 96);
 				feed_air (air, all, t, seconds);
+			}
 			for (k = 0; k < 2; k++)
 				if (glows[k] != NULL)
 				{
@@ -2262,7 +2280,8 @@ run_fire (Stage *stage)
 				caption (strips[shot->bay].title, a, b, 34);
 				say (shot->bay == 3 ? "how warm, soft and burnt it is, and the pool: LrgHeating, LrgMeltPool" :
 				     shot->bay == 1 ? "how warm and molten it is: LrgHeating; the melt: LrgLiquidParticles" : "how warm, bent and burnt it is: LrgHeating", 560, HEIGHT - 104, 18);
-				say (shot->bay == 3 ? "flames and smoke: LrgAirSmoke, from its heat and soot; its drops are drawn" : "flames and smoke: LrgAirSmoke, from its heat and soot", 560, HEIGHT - 78, 18);
+				say (shot->bay == 3 ? "flames and smoke: LrgAirSmoke, from its heat and soot; its drops are drawn" :
+				     seconds >= FIRE_ENDS ? "steam: LrgAirSmoke, from the water that boils off" : "flames and smoke: LrgAirSmoke, from its heat and soot", 560, HEIGHT - 78, 18);
 				say ("face of the things: drawn from these numbers", 560, HEIGHT - 52, 18);
 			}
 			goes_on = stage_end (stage);
