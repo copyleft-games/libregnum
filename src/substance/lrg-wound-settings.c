@@ -58,6 +58,7 @@ static const struct
 	{ "artery-spasm", 0.132, 0.0, 1.0, "of the opening of a cut artery that stays open (fitted: pigs of 37 kg lost 18.8 % of their blood in 45 s through 6 mm)" },
 	{ "vein-pressure", 1300.0, 0.0, 1e5, "Pa in large veins of somebody who stands or lies (10 mmHg)" },
 	{ "seep", 8.0e-5, 0.0, 1.0, "m3/(m2 s) out of torn muscle and its small vessels (a guess: 15 ml a minute from a way through an arm)" },
+	{ "graze-seep", 0.25, 0.0, 10.0, "of that out of a graze, which opens skin and fat and hardly any muscle (a guess)" },
 	{ "clot-time", 180.0, 1.0, 1e6, "s until half of the small vessels are shut (bleeding time after Ivy: over within 2 to 9 minutes)" },
 	{ "clot-time-vein", 600.0, 1.0, 1e6, "s, the same for a vein (a guess)" },
 	{ "clot-power", 3.0, 0.5, 10.0, "how suddenly they shut (a guess)" },

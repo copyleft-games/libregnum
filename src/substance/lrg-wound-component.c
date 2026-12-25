@@ -70,6 +70,8 @@ typedef struct
 	gfloat   normal[3];
 	Gather   gather;
 	gdouble  came;        /* kg into cloth so far */
+	gfloat   along[3];    /* of a graze: to the middle of its furrow; else nothing */
+	guint    turn;        /* drops that came out of it */
 } Mouth;
 
 typedef struct
@@ -580,7 +582,17 @@ come_out (LrgWoundComponent *self,
 			return;
 	}
 	mouth->gather.mass += mass;
+	mass = mouth->gather.mass;
 	let_go (self, &mouth->gather, pose, n, 0.0015, TRUE);
+	if (mouth->gather.mass < mass)
+	{
+		/* a furrow seeps now here, now there */
+		const gfloat t = fmodf (0.618034f * (gfloat) ++mouth->turn, 1.0f);
+		guint        k;
+
+		for (k = 0; k < 3; k++)
+			mouth->gather.at[k] = mouth->at[k] + t * mouth->along[k];
+	}
 }
 
 static void
@@ -788,6 +800,13 @@ add_mouth (LrgWoundComponent   *self,
 	memcpy (mouth.at, back ? track->exit_rest : track->entry_rest, sizeof mouth.at);
 	memcpy (mouth.normal, back ? track->exit_normal : track->entry_normal, sizeof mouth.normal);
 	g_strlcpy (mouth.region, track->region, sizeof mouth.region);
+	if (track->outcome == LRG_WOUND_OUTCOME_GRAZE)
+	{
+		guint k;
+
+		for (k = 0; k < 3; k++)
+			mouth.along[k] = 0.5f * (back ? track->entry_rest[k] - track->exit_rest[k] : track->exit_rest[k] - track->entry_rest[k]);
+	}
 	mouth.gather.bone = mouth.bone;
 	memcpy (mouth.gather.at, mouth.at, sizeof mouth.at);
 	g_array_append_val (self->mouths, mouth);

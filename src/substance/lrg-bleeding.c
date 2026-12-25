@@ -300,7 +300,8 @@ bleed (LrgBleeding *self,
 	const gdouble        open_vein = 1.0 / (1.0 + pow (age / _lrg_wound_settings_k (settings, WOUND_K_CLOT_TIME_VEIN), power));
 	const gdouble        limb = _lrg_wound_settings_k (settings, WOUND_K_OUTSIDE_LIMB);
 	const gdouble        deep = track->trunk ? _lrg_wound_settings_k (settings, WOUND_K_OUTSIDE_TRUNK) : limb;
-	const gdouble        seep = _lrg_wound_settings_k (settings, WOUND_K_SEEP) * MAX (mean - wound->pressed, 0.0) / USUAL * open_small;
+	const gdouble        seep = _lrg_wound_settings_k (settings, WOUND_K_SEEP) * MAX (mean - wound->pressed, 0.0) / USUAL * open_small
+	                            * (track->outcome == LRG_WOUND_OUTCOME_GRAZE ? _lrg_wound_settings_k (settings, WOUND_K_GRAZE_SEEP) : 1.0);
 	const gdouble        in2 = track->hole_in * track->hole_in;
 	const gdouble        out2 = track->hole_out * track->hole_out;
 	gdouble              artery;
