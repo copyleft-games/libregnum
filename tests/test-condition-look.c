@@ -161,6 +161,30 @@ test_spots (void)
 	g_assert_cmpfloat (other.color[0], >, other.color[2]);
 }
 
+/* cloth that hangs: where water was thrown at it, a while later lower, and heavier */
+static void
+test_cloth (void)
+{
+	const gchar *towel = "  - name: Towel\n    transform: {location: [0, 2, 0]}\n    components:\n"
+	                     "      - {type: cloth3d, props: {width: 0.7, height: 1.1, columns: 15, rows: 23, pin-edges: top}}\n"
+	                     "      - {type: weight3d, props: {made-of: cotton 0.9 mm}}\n";
+	g_autoptr(LrgWorld3D) world = open_level ("materials: {weight: on, soaking: {on: on, shows: 1}}", towel);
+	LrgClothComponent    *cloth = LRG_CLOTH_COMPONENT (lrg_entity3d_get_component (thing_of (world, "Towel"), LRG_TYPE_CLOTH_COMPONENT));
+	const gfloat          at[3] = { 0.35f, 1.5f, 0.0f };
+	LrgConditionLook      look;
+	gdouble               dry;
+
+	run (world, 0.2);
+	dry = lrg_cloth_get_total_mass (lrg_cloth_component_get_cloth (cloth));
+	/* 556 kg/m3 by 0.9 mm by 0.77 m2 */
+	near (dry, 0.385, 0.03);
+	g_assert_cmpfloat (lrg_condition_component_happen (condition_of (world, "Towel"), LRG_CONDITION_WATER, at, 0.15, 0.06), >, 0.05);
+	run (world, 0.2);
+	g_assert_cmpfloat (hides (world, "Towel", 0.35, 1.5, 0.0, &look), >, 0.3);
+	near (hides (world, "Towel", 0.65, 1.95, 0.0, &look), 0.0, 0.02);
+	near (lrg_cloth_get_total_mass (lrg_cloth_component_get_cloth (cloth)), dry + 0.06, 0.01);
+}
+
 static void
 test_off (void)
 {
@@ -361,6 +385,7 @@ main (int    argc,
 	g_test_init (&argc, &argv, NULL);
 	g_assert_true (lrg_engine_startup (lrg_engine_get_default (), NULL));
 	g_test_add_func ("/condition-look/spots", test_spots);
+	g_test_add_func ("/condition-look/cloth", test_cloth);
 	g_test_add_func ("/condition-look/off", test_off);
 	g_test_add_func ("/condition-look/far", test_far);
 	g_test_add_func ("/condition-look/painter", test_painter);

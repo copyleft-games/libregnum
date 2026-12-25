@@ -18,6 +18,7 @@
 #include "../core/lrg-math3d.h"
 #include "../graphics/lrg-camera3d.h"
 #include "../scene/lrg-mesh-data.h"
+#include "../world3d/components/lrg-cloth-component.h"
 #include "../world3d/components/lrg-mesh-renderer-component.h"
 #include "../world3d/components/lrg-rigid-body-component.h"
 #include "../world3d/lrg-entity3d.h"
@@ -492,12 +493,22 @@ static LrgConditionSurface *
 surface_of (LrgConditionComponent *self,
             LrgEntity3D           *entity)
 {
-	g_autoptr(LrgMeshData)  mesh = _lrg_condition_mesh_of (entity);
+	LrgComponent           *cloth = lrg_entity3d_get_component (entity, LRG_TYPE_CLOTH_COMPONENT);
+	g_autoptr(LrgMeshData)  mesh = cloth == NULL ? _lrg_condition_mesh_of (entity) : NULL;
 	const gfloat           *positions;
 	const guint32          *indices;
 	gsize                   n_floats;
 	gsize                   n_indices;
 
+	if (cloth != NULL)
+	{
+		gfloat w, h;
+		guint  columns;
+
+		g_object_get (cloth, "width", &w, "height", &h, NULL);
+		columns = CLAMP ((guint) sqrt (self->spots * w / h), 2u, 256u);
+		return lrg_condition_surface_new_grid (columns, CLAMP (self->spots / columns, 2u, 256u), w, h);
+	}
 	if (mesh == NULL)
 		return NULL;
 	positions = lrg_mesh_data_get_positions (mesh, &n_floats);
