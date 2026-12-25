@@ -1379,9 +1379,11 @@ lrg_dyn_manifold_setup (LrgDynManifold                 *m,
 		 * pass (no velocity bias, so no energy is added). */
 		vn = cs_row_velocity (a, b, m->normal, &p->normal_row);
 		p->target_velocity = (p->depth < 0.0f) ? p->depth / dt : 0.0f;
-		if (m->restitution > 0.0f && vn < -settings->restitution_threshold &&
+		if (m->restitution > 0.0f && (m->flags & LRG_DYN_MANIFOLD_BOUNCE) == 0u && vn < -settings->restitution_threshold &&
 		    (p->depth >= 0.0f || -vn * dt > -p->depth))
 			p->target_velocity = MAX (p->target_velocity, -m->restitution * vn);
+		if (m->bounce > 0.0f)
+			p->target_velocity = MAX (p->target_velocity, m->bounce);
 	}
 
 	/* Friction centre per body, and each point's distance to it in the
@@ -1746,7 +1748,9 @@ lrg_dyn_manifold_match (LrgDynManifold       *m,
 		m->tangent_impulse[0] = old->tangent_impulse[0];
 		m->tangent_impulse[1] = old->tangent_impulse[1];
 		m->twist_impulse = old->twist_impulse;
-		m->flags |= old->flags & LRG_DYN_MANIFOLD_SLIDING;
+		m->flags |= old->flags & (LRG_DYN_MANIFOLD_SLIDING | LRG_DYN_MANIFOLD_BOUNCE);
+		if ((old->flags & LRG_DYN_MANIFOLD_BOUNCE) != 0u)
+			m->restitution = old->restitution;
 	}
 	return matched;
 }

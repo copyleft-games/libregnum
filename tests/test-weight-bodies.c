@@ -687,6 +687,44 @@ test_balls (void)
 		physics_check ("weight", physics_words ("A ball of %s from 1 m on %s comes back up", drops[i][0], drops[i][1]), "e2 h", "m", e * e, high, 0.003);
 	}
 
+	/* steps of 1/60 s, in which a thing falls 7 cm at the end: a cube of steel and one of
+	 * oak, on their faces, come up no less */
+	for (i = 0; i < 2; i++)
+	{
+		g_autoptr(LrgDynamicsWorld) world = new_world (G);
+		g_autoptr(LrgPhysicsShape)  cube = lrg_physics_shape_new_box (0.06f, 0.06f, 0.06f);
+		const guint                 ground = add_body (world, slab, LRG_DYNAMICS_BODY_STATIC, 0, -0.5f, 0);
+		const guint                 body = add_body (world, cube, LRG_DYNAMICS_BODY_DYNAMIC, 0, 0.95f, 0);
+		g_autoptr(LrgWeight)        weight = lrg_weight_new_simple (cube, i == 0 ? "steel" : "oak", NULL);
+		g_autoptr(LrgWeightLink)    link = lrg_weight_link_new (weight, world, body);
+		LrgTouchSide                a, b;
+		LrgTouch                    t;
+		gdouble                     e, high = 0.0;
+		gfloat                      last = 9.0f;
+		gboolean                    up = FALSE;
+		guint                       n;
+
+		lrg_dynamics_world_set_step_limits (world, 1.0f / 60.0f, 8, NULL);
+		side_of (&a, i == 0 ? "steel" : "oak");
+		side_of (&b, "oak");
+		lrg_touches_set_body (lrg_touches_get (world), ground, &b, 0.0);
+		lrg_touches_set_body (lrg_touches_get (world), body, &a, 0.0);
+		lrg_touch_init (&t, &a, &b);
+		e = lrg_touch_get_restitution (&t, sqrt (2.0 * G * 0.89), lrg_dynamics_world_get_mass (world, body), 0.12 * cbrt (0.75 / G_PI));
+		for (n = 0; n < 120; n++)
+		{
+			gfloat p[3];
+
+			lrg_dynamics_world_step (world, 1.0f / 60.0f, NULL, NULL);
+			lrg_dynamics_world_get_position (world, body, p, NULL);
+			up = up || p[1] > last;
+			last = p[1];
+			if (up)
+				high = MAX (high, p[1] - 0.06);
+		}
+		physics_check ("weight", physics_words ("A cube of %s from 0.89 m on oak, steps of 1/60 s", i == 0 ? "steel" : "oak"), "e2 h", "cm", 89.0 * e * e, 100.0 * high, 0.25);
+	}
+
 	/* a rubber ball that rolls: its patch makes an arm b, and it slows by 5/7 g b / r */
 	{
 		g_autoptr(LrgDynamicsWorld) world = new_world (G);

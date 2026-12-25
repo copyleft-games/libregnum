@@ -28,7 +28,7 @@
 #define G      (9.80665)
 #define N_SCENES (5u)
 /* the one gain of all sound: this many pascal at the camera are a full sample */
-#define FULL_SCALE (20.0)
+#define FULL_SCALE (120.0)
 
 typedef struct
 {
@@ -52,6 +52,8 @@ typedef struct
 	LrgEntity3D        *limbs[16];
 	LrgPusher          *man;
 	gdouble             numbers[16];
+	gdouble             back[8];
+	gdouble             fell[8];
 	gchar               line[4][160];
 } Stage;
 
@@ -257,16 +259,28 @@ cubes_begin (Stage *stage)
 static gboolean
 cubes_step (Stage *stage)
 {
-	const gfloat from[3] = { 0.0f, 0.95f, 2.55f };
-	const gfloat to[3] = { 0.0f, 0.44f, 0.0f };
+	const gfloat from[3] = { 0.0f, 0.95f, 2.70f };
+	const gfloat to[3] = { 0.0f, 0.50f, 0.0f };
 	guint        i;
 
 	look_from (stage, from, to);
 	for (i = 0; i < 8; i++)
 		if (stage->time >= drop_time (i) && lrg_rigid_body_component_get_body_kind (body_of (stage->things[i])) == LRG_DYNAMICS_BODY_KINEMATIC)
 			lrg_rigid_body_component_set_body_kind (body_of (stage->things[i]), LRG_DYNAMICS_BODY_DYNAMIC);
+	/* how far each comes back up: the highest it is after it has been down */
+	for (i = 0; i < 8; i++)
+	{
+		gfloat p[3];
+
+		lrg_entity3d_get_position (stage->things[i], p);
+		if (stage->time > drop_time (i) + 0.25 && p[1] < CUBE / 2 + 0.03f && stage->back[i] < 0.0)
+			stage->back[i] = 0.0;
+		if (stage->back[i] >= 0.0)
+			stage->back[i] = MAX (stage->back[i], stage->fell[i] <= p[1] ? p[1] - CUBE / 2 : 0.0);
+		stage->fell[i] = p[1];
+	}
 	g_strlcpy (stage->line[0], "One cube of 12 cm, eight materials", sizeof stage->line[0]);
-	g_strlcpy (stage->line[1], "Nobody typed in a mass: volume by density. Dropped from 0.9 m onto oak; how far each comes back up follows from the materials too.", sizeof stage->line[1]);
+	g_strlcpy (stage->line[1], "Nobody typed in a mass: it is volume by density. Dropped by 0.9 m onto oak; how far each comes back up follows from both materials.", sizeof stage->line[1]);
 	return stage->time < 11.0;
 }
 
@@ -354,7 +368,7 @@ towel_step (Stage *stage)
 	if (t > 9.3)
 		wet = 3.0 - 2.1 * CLAMP ((t - 9.3) / 2.2, 0.0, 1.0);
 	g_object_set (weight_of (towel), "wetness", wet, NULL);
-	g_object_set (drawn, "size-z", 0.9f * (TOWEL_Z - 0.14f * (gfloat) squeeze), NULL);
+	g_object_set (drawn, "size-y", TOWEL_Y * (0.9f - 0.6f * (gfloat) squeeze), "size-z", 0.8f * (TOWEL_Z - 0.16f * (gfloat) squeeze), NULL);
 	{
 		gfloat at[3];
 
@@ -893,6 +907,11 @@ scene_open (Stage *stage)
 	stage->frame = 0;
 	stage->time = 0.0;
 	memset (stage->numbers, 0, sizeof stage->numbers);
+	for (guint i = 0; i < 8; i++)
+	{
+		stage->back[i] = -1.0;
+		stage->fell[i] = 1e9;
+	}
 	stage->numbers[14] = 1.0 / 60.0;
 	{
 		LrgPhysicsSettings settings;
@@ -963,6 +982,12 @@ draw_words (Stage *stage)
 	DrawRectangle (0, HEIGHT - 92, WIDTH, 92, (Color) { 18, 20, 24, 175 });
 	write_line (stage, stage->line[0], 28, HEIGHT - 84, TRUE);
 	write_line (stage, stage->line[1], 28, HEIGHT - 42, FALSE);
+	{
+		g_autofree gchar *gain = g_strdup_printf ("Sound: %.0f Pa at the camera are a full sample, in all scenes", FULL_SCALE);
+
+		if (stage->time < 4.0)
+			write_line (stage, gain, 28, 14, FALSE);
+	}
 	if (stage->scene == 0)
 		for (i = 0; i < 8; i++)
 		{
@@ -972,6 +997,13 @@ draw_words (Stage *stage)
 
 			write_at (stage, at, cubes[i].name, -26);
 			write_at (stage, at, mass, 0);
+			if (stage->back[i] >= 0.0)
+			{
+				const gfloat      below[3] = { at[0], 0.0f, 0.12f };
+				g_autofree gchar *up = g_strdup_printf ("up %.1f cm", 100.0 * stage->back[i]);
+
+				write_at (stage, below, up, 34);
+			}
 		}
 	else if (stage->scene == 1)
 	{

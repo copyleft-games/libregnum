@@ -1268,9 +1268,15 @@ apply_pair (LrgDynamicsWorld *self,
 	gfloat          closing = 0.0f;
 	gfloat          sliding = 0.0f;
 	gfloat          load = 0.0f;
+	gfloat          due = 0.0f;
 	guint           i;
 	guint           k;
 
+	if ((m->flags & LRG_DYN_MANIFOLD_BOUNCE) != 0u)
+	{
+		due = m->restitution;
+		m->flags &= ~LRG_DYN_MANIFOLD_BOUNCE;
+	}
 	for (i = 0; i < m->n_points; i++)
 	{
 		gfloat va[3];
@@ -1296,22 +1302,21 @@ apply_pair (LrgDynamicsWorld *self,
 	{
 		mix_materials (self, m);
 		m->rolling = 0.0f;
+		m->bounce = 0.0f;
 		return;
 	}
 	m->friction = (m->flags & LRG_DYN_MANIFOLD_SLIDING) != 0u ? pair.friction : pair.friction_at_rest;
 	m->restitution = pair.restitution;
-	if (m->restitution > 0.0f && closing > 0.0f)
+	m->bounce = 0.0f;
 	{
-		/* The speed here has the fall of a whole substep in it, and it bounces
-		 * from where it is, not from the surface: what it may keep so that it
-		 * comes up as high as from there at the speed of touching.  Steps that
-		 * change the speed first and then the place are half a step's fall off
-		 * the parabola, down and up. */
+		/* The speed here has the fall of a whole substep in it, and it is still
+		 * above the surface: what it may keep so that it comes up as high as from
+		 * there at the speed of touching.  Steps that change the speed first and
+		 * then the place are half a step's fall off the parabola, down and up. */
 		const DynBody *ba = &self->bodies[m->a];
 		const DynBody *bb = &self->bodies[m->b];
 		gfloat         pull = 0.0f;
 		gfloat         gap = G_MAXFLOAT;
-		gfloat         touch2;
 		gfloat         up;
 
 		for (k = 0; k < 3u; k++)
@@ -1319,11 +1324,27 @@ apply_pair (LrgDynamicsWorld *self,
 			        ((ba->sb.inv_mass > 0.0f ? ba->gravity_factor : 0.0f) - (bb->sb.inv_mass > 0.0f ? bb->gravity_factor : 0.0f));
 		for (i = 0; i < m->n_points; i++)
 			gap = MIN (gap, MAX (-m->points[i].depth, 0.0f));
-		up = MAX (closing - pull * dt, 0.0f);
-		touch2 = MAX (up * up + pull * (up * dt + 2.0f * gap), 0.0f);
-		up = m->restitution * sqrtf (touch2);
-		up = up * up - pull * (2.0f * gap + up * dt);
-		m->restitution = CLAMP (sqrtf (MAX (up, 0.0f)) / closing, 0.0f, 1.0f);
+		if (due > 0.0f)
+		{
+			/* it was let down onto the surface in the last substep */
+			m->restitution = 0.0f;
+			up = due * due - pull * (2.0f * gap + due * dt);
+			m->bounce = sqrtf (MAX (up, 0.0f));
+		}
+		else if (m->restitution > 0.0f && closing > lrg_dyn_contact_solver_settings (self->solver)->restitution_threshold)
+		{
+			up = MAX (closing - pull * dt, 0.0f);
+			due = m->restitution * sqrtf (MAX (up * up + pull * (up * dt + 2.0f * gap), 0.0f));
+			up = due * due - pull * (2.0f * gap + due * dt);
+			if (up > 0.0f || closing * dt <= gap)
+				m->restitution = CLAMP (sqrtf (MAX (up, 0.0f)) / closing, 0.0f, 1.0f);
+			else
+			{
+				/* so little that it would not come back up to where it is: down first */
+				m->restitution = due;
+				m->flags |= LRG_DYN_MANIFOLD_BOUNCE;
+			}
+		}
 	}
 	m->rolling = pair.rolling;
 	memset (m->roll_impulse, 0, sizeof (m->roll_impulse));
@@ -4862,7 +4883,7 @@ lrg_dyn_set_body_exact_pose (LrgDynamicsWorld *self,
 #define CS_REF_LISTED  (0u)
 #define CS_REF_STATE   (1u)
 #define CS_REF_NAMED   (2u)
-#define CS_FLAGS       (LRG_DYN_MANIFOLD_SENSOR | LRG_DYN_MANIFOLD_TOUCHING | LRG_DYN_MANIFOLD_ACTIVE | LRG_DYN_MANIFOLD_SLIDING)
+#define CS_FLAGS       (LRG_DYN_MANIFOLD_SENSOR | LRG_DYN_MANIFOLD_TOUCHING | LRG_DYN_MANIFOLD_ACTIVE | LRG_DYN_MANIFOLD_SLIDING | LRG_DYN_MANIFOLD_BOUNCE)
 
 static void
 cs_put_u8 (GByteArray *out,
@@ -6845,7 +6866,8 @@ lrg_dynamics_world_set_pair_func (LrgDynamicsWorld    *self,
 			m = &g_array_index (self->manifolds, LrgDynManifold, i);
 			mix_materials (self, m);
 			m->rolling = 0.0f;
-			m->flags &= ~LRG_DYN_MANIFOLD_SLIDING;
+			m->flags &= ~(LRG_DYN_MANIFOLD_SLIDING | LRG_DYN_MANIFOLD_BOUNCE);
+			m->bounce = 0.0f;
 		}
 	}
 	if (old_destroy != NULL)

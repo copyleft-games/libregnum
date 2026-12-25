@@ -132,6 +132,7 @@ G_GNUC_INTERNAL gboolean lrg_dyn_constraint_take_dirty (LrgPhysicsConstraint *se
 #define LRG_DYN_MANIFOLD_TOUCHING (1u << 1)  /* some point has depth > 0 */
 #define LRG_DYN_MANIFOLD_ACTIVE   (1u << 2)  /* solved this substep */
 #define LRG_DYN_MANIFOLD_SLIDING  (1u << 3)  /* it slid at the end of the last one; only with a pair function */
+#define LRG_DYN_MANIFOLD_BOUNCE   (1u << 4)  /* it comes back up when it has touched; restitution is the speed, m/s */
 
 /* One velocity row (Jolt's AxisConstraintPart): the angular Jacobian
  * terms r x d and I^-1 (r x d) of both bodies, cached at setup so an
@@ -206,6 +207,7 @@ typedef struct
 	 * which the normal force acts ahead of a rolling body. */
 	gfloat              rolling;
 	gfloat              roll_impulse[3];
+	gfloat              bounce;      /* m/s to part with in this substep, 0: none */
 } LrgDynManifold;
 
 /* Velocity-level setup of one manifold for a substep of @dt. */
