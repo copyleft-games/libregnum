@@ -849,6 +849,11 @@ runs the tests that have some.  Do not edit between the two marks.
 | Chloride where the front is after 30 years in the spray | Fick, C = Cₛ erfc (x / 2√(D t)) | 0.05 | 0.05 | +0 | 0.0001 | % |
 | Marble in a metre of clean rain a year, a century | Lipfert 1989, 18.8 µm/m | 1.884 | 1.884 | +0 | 0.01 | mm |
 | Steel on steel, 1 MPa for a kilometre, wears | Archard 1953, K = 10⁻³ | 833.3 | 833.3 | +0 | 1e-06 | µm |
+| Rust of bare steel by the sea after 6 years, spot by spot | ISO 9223 and 9224, by itself | 271.3 | 271.3 | +0 | 14 | um |
+| Rust under epoxy without zinc after 6 years, Brest | Pelissier and others 2022, most | 7.6 | 6.053 | -1.5 | 2.7 | mm |
+| The same spot by spot, in a condition, Brest | the same | 7.6 | 7 | -0.6 | 3.4 | mm |
+| Rust under epoxy without zinc after 6 years, a ship | Pelissier and others 2022, most | 11.3 | 14.31 | +3 | 4 | mm |
+| The same spot by spot, in a condition, a ship | the same | 11.3 | 12 | +0.7 | 5.1 | mm |
 
 ** Heating
 :PROPERTIES:
@@ -892,16 +897,5 @@ runs the tests that have some.  Do not edit between the two marks.
 | Heat of melted aluminium in a pan | conservation of energy | 0.77 | 0.7677 | -0.0023 | 0.029 | MJ |
 | Steel of the library, 10 mm, 15 min of the standard fire | EN 1993-1-2, eq. 4.25 | 682.1 | 679.8 | -2.3 | 15 | °C |
 | Oak of the library charred after 30 min of it | EN 1995-1-2, hardwood, 0.50 mm/min | 15 | 17.58 | +2.6 | 4 | mm |
-| Steel that is damp 4000 hours of its first year loses | ISO 9223 equation 1, country | 21.9 | 25.07 | +3.2 | 4 | um |
-| Rust of ten years by that of the first, worked out in one step | ISO 9224, t^0.523 | 3.334 | 3.334 | +0.00026 | 0.01 |  |
-| Rust of twenty years, in ten steps more | the same | 4.791 | 4.791 | +0.00014 | 0.02 |  |
-| Wet cotton hung up at 20 C, 65 %, 0.1 m/s loses | Rossi and others 2025, measured, 1.6 +- 0.2 | 1.6 | 1.505 | -0.095 | 0.2 | g/(m2 min) |
-| Wet wool the same | Rossi and others 2025, measured, 1.6 +- 0.2 | 1.6 | 1.505 | -0.095 | 0.2 | g/(m2 min) |
-| Cotton with 87 g/m2 loses in the fourth quarter of an hour by the first | Chau and others 2018, a straight line | 1 | 1 | +0 | 0.05 |  |
-| A strip of cotton with its end in water has drunk after 5 minutes, by S t^1/2 | Philip 1957 | 1 | 1.039 | +0.039 | 0.06 |  |
-| That after 300 s by that after 75 s | Philip 1957, the root of the time | 2 | 1.925 | -0.075 | 0.15 |  |
-| A brick wall under water drinks in an hour | S t^1/2, S = 0.2 of the library | 12 | 12 | +0 | 0.01 | kg/m2 |
-| Film on a steel plate in 50 mm/h, 0.71 m below its top | Nusselt 1916, (3 nu q / g)^1/3, and what clings | 0.1653 | 0.1527 | -0.013 | 0.02 | mm |
-| Water that stands on a level steel plate | de Gennes, 2 lc sin (angle / 2) | 2.934 | 3.132 | +0.2 | 0.5 | mm |
 
 # END physics
