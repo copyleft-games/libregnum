@@ -19,6 +19,7 @@
 #include "../destruction/lrg-destruction-material.h"
 #include "../destruction/lrg-destruction-world.h"
 #include "../physics/lrg-dynamics-private.h"
+#include "../substance/lrg-failure-component.h"
 #include "../substance/lrg-made-of.h"
 #include "../substance/lrg-substance-bridge.h"
 
@@ -127,7 +128,13 @@ _lrg_air_body_material (LrgWorld3D *world,
 		return lrg_substance_get_impact_material (lrg_made_of_get_outside (made));
 	/* a thing that breaks by what it is made of sounds like that when it is hit, also where
 	 * the air knows it by other means than the surface that breaking gives it */
-	made = entity != NULL ? lrg_made_of_find_for (entity, "breaking") : NULL;
+	{
+		LrgComponent *panel = entity != NULL ? lrg_entity3d_get_component (entity, LRG_TYPE_FAILURE_COMPONENT) : NULL;
+
+		/* one whose choices are all off is as if it were not there */
+		if (panel != NULL && lrg_failure_component_get_sheet (LRG_FAILURE_COMPONENT (panel)) != NULL)
+			made = lrg_made_of_find_for (entity, "breaking");
+	}
 	if (made != NULL)
 		return lrg_impact_material_from_name (lrg_substance_get_name (lrg_made_of_get_main (made)));
 	if (lrg_world3d_has_destruction (world))

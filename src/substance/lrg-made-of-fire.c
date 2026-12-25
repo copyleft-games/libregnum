@@ -13,6 +13,7 @@
 #include <math.h>
 #include <string.h>
 
+#include "lrg-ageing-component.h"
 #include "lrg-condition-component.h"
 #include "lrg-made-of-private.h"
 #include "lrg-substance-parts.h"
@@ -358,6 +359,15 @@ _lrg_made_of_burn (GObject       *destruction,
 	made = entity != NULL ? lrg_made_of_find_for (entity, "heat") : NULL;
 	if (made == NULL)
 		return;
+	/* An ageing3d that the fire heats chars by its own reckoning, through its thickness,
+	 * and says so itself: this is for things that have none. */
+	{
+		LrgComponent *ageing = lrg_entity3d_get_component (entity, LRG_TYPE_AGEING_COMPONENT);
+
+		if (ageing != NULL && lrg_component_get_enabled (ageing) && lrg_ageing_component_get_heating (LRG_AGEING_COMPONENT (ageing)) != NULL &&
+		    lrg_substance_part_get_setting (G_OBJECT (entity), "heat", "fires") > 0.0)
+			return;
+	}
 	size = _lrg_made_of_get_size (made);
 	area = 2.0 * ((gdouble) size[0] * size[1] + (gdouble) size[1] * size[2] + (gdouble) size[0] * size[2]);
 	if (!(area > 0.0))

@@ -160,6 +160,7 @@ PUBLIC_HEADERS := \
 	src/destruction/lrg-debris-manager.h \
 	src/destruction/lrg-fire-profile.h \
 	src/destruction/lrg-fire-system.h \
+	src/destruction/lrg-fire-component.h \
 	src/destruction/lrg-destruction-world.h \
 	src/destruction/lrg-destruction-effects.h \
 	src/destruction/lrg-stress-solver.h \
@@ -665,6 +666,16 @@ PUBLIC_HEADERS := \
 	src/liquid/lrg-liquid-sound.h \
 	src/liquid/lrg-liquid-bubbles.h \
 	src/liquid/lrg-liquid-bubbles-component.h \
+	src/substance/lrg-climate.h \
+	src/substance/lrg-ageing-settings.h \
+	src/substance/lrg-ageing-component.h \
+	src/substance/lrg-melt-pool.h \
+	src/substance/lrg-ageing-law.h \
+	src/substance/lrg-ageing.h \
+	src/substance/lrg-heating.h \
+	src/substance/lrg-heating-join.h \
+	src/substance/lrg-ageing-join.h \
+	src/substance/lrg-ageing-map.h \
 	src/bond/lrg-volatility.h \
 	src/bond/lrg-bond.h \
 	src/bond/lrg-bond-component.h \
@@ -1299,6 +1310,7 @@ SOURCES := \
 	src/destruction/lrg-debris-manager.c \
 	src/destruction/lrg-fire-profile.c \
 	src/destruction/lrg-fire-system.c \
+	src/destruction/lrg-fire-component.c \
 	src/destruction/lrg-destruction-world.c \
 	src/destruction/lrg-destruction-effects.c \
 	src/destruction/lrg-stress-solver.c \
@@ -1858,6 +1870,18 @@ SOURCES := \
 	src/liquid/lrg-liquid-sound.c \
 	src/liquid/lrg-liquid-bubbles.c \
 	src/liquid/lrg-liquid-bubbles-component.c \
+	src/substance/lrg-climate.c \
+	src/substance/lrg-ageing-settings.c \
+	src/substance/lrg-ageing-component.c \
+	src/substance/lrg-melt-pool.c \
+	src/substance/lrg-ageing-level.c \
+	src/substance/lrg-ageing-law.c \
+	src/substance/lrg-ageing-laws.c \
+	src/substance/lrg-ageing.c \
+	src/substance/lrg-heating.c \
+	src/substance/lrg-heating-join.c \
+	src/substance/lrg-ageing-join.c \
+	src/substance/lrg-ageing-map.c \
 	src/bond/lrg-volatility.c \
 	src/bond/lrg-bond.c \
 	src/bond/lrg-bond-life.c \
@@ -3860,6 +3884,7 @@ DOCS_CHECK_HEADERS := src/scripting/lrg-script-debugger.h src/scripting/lrg-scri
 	$(filter-out %-private.h,$(wildcard src/groom/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/air/*.h)) src/graphics/lrg-gpu-compute.h \
 	$(filter-out %-private.h,$(filter-out %-glsl.h,$(wildcard src/liquid/*.h))) \
+	$(filter-out %-private.h,$(wildcard src/substance/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/bond/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/depth/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/substance/*.h)) \

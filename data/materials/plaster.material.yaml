@@ -17,6 +17,7 @@ emissivity: 0.91
 water-capacity: 0.40
 water-uptake: 0.2 kg/(m2 s^1/2)
 sound-absorption: { frequency: { 125 Hz: 0.013, 250 Hz: 0.015, 500 Hz: 0.02, 1000 Hz: 0.03, 2000 Hz: 0.04, 4000 Hz: 0.05 } }
+bound-water: 0.2
 color: "#ece8df"
 dust-color: "#f4f2ec"
 chunk-size: 0.05 m
@@ -31,3 +32,4 @@ sources:
   "guess: gypsum loses its water between 100 and 150 C": softening-point
   "guess: drinks like brick": water-uptake
   guess: hardness, density, stiffness, toughness, melts-into, color, dust-color, chunk-size
+  "guess: gypsum is 21 % water by its formula, CaSO4 2H2O": bound-water

@@ -24,6 +24,9 @@ water-angle: 107 degrees
 water-angle-spread: 20 degrees
 water-capacity: 0.0001
 color: "#dfe2e0"
+soot-share: 0.059
+pyrolysis-energy: 220 kJ/mol
+sun-dose: 2 GJ/m2
 sources:
   ineos.com, Typical Engineering Properties of Polypropylene, homopolymer: density, stiffness, poisson-ratio, melting-heat
   totalenergies.com data sheet PPH 2060, at yield: tensile-strength
@@ -41,4 +44,6 @@ sources:
   engineeringtoolbox.com/emissivity-coefficients-d_447.html, polypropylene: emissivity
   accudynetest.com/polytable_01.html, polypropylene: water-angle, water-angle-spread
   ineos.com, Typical Engineering Properties of Polypropylene, a day under water, less than that: water-capacity
-  guess: toughness, color
+  guess: toughness, color, pyrolysis-energy
+  "Tewarson 2008, Fire Safety Science 9, 1153, table 2, 0.069 of its carbon": soot-share
+  "guess: without a stabiliser a thin fibre has half of its strength after 36 kLy, 1.5 GJ/m2, in Florida (US patent 4208522, table III); a solid piece takes longer": sun-dose

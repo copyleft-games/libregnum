@@ -31,6 +31,7 @@ resistivity: 8.3e9 ohm m
 break-pattern: voronoi
 chunk-size: 0.03 m
 sound-family: none
+borer-rate: 0 1/year
 color: "#b78d5e"
 sources:
   Duarte and Bordado 2015, Frontiers in Materials 2:2, table 1, 120 to 240: density
@@ -48,3 +49,4 @@ sources:
   "guess: closed cells": water-capacity, water-uptake
   "guess: waxy": water-angle
   guess: shear-strength, toughness, damping, bounce, friction-wet, expansion, swelling, rot-rate, break-pattern, chunk-size, sound-family, color
+  "guess: nothing to eat in it": borer-rate

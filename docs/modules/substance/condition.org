@@ -109,7 +109,7 @@ condition:
 | Number | At first | |
 |--------+----------+--|
 | =drying-speed=, =soaking-speed=, =wicking-speed=, =running-speed=, =washing-speed=, =warming-speed=, =rust-speed= | 1 | times as fast as in life, on top of the factor of the part; ten times the rust is that of ten times the years |
-| =rust-creep= | 60 | how far rust goes under paint, by what the bare spot beside it lost |
+| =rust-creep= | 12 | how far rust goes under paint in a year, by what bare metal there loses in its first; 4 with a primer of zinc. =creep= of its traits is a factor on it, which [[file:ageing.org::#ageing-condition][an =LrgAgeing=]] sets by its paint and zinc |
 | =rust-streaks=, =streak-length= | 0.3, 0.35 m | share of new rust that rain takes, and the way on which two thirds of it stay |
 | =fastest-run=, =drip-time= | 0.5 m/s, 1.5 s | |
 | =pixel=, =spots-by-pixel=, =finest=, =finest-kept= | 1 mrad, 2, 65536, 8192 | detail |
@@ -212,7 +212,7 @@ Each place (the open, a room) has an =LrgConditionHistory= (=lrg_condition_histo
 - /Running/: a film as thick as Nusselt has it: what is twice as thick goes four times as fast. Its front holds on to what is dry and breaks through where it is thickest: tongues. Steeper than 20 degrees only a film clings; a level top keeps a puddle 2 l_{c} sin (angle / 2) deep (3 mm on steel), a hollow all it has room for.
 - /Frost/: below freezing nothing goes in, spreads or rusts (ISO 9223).
 - /Rust/: d = A t^{b} of ISO 9224 goes on from any depth. What counts is the time it was damp: humid air (more than 80 %), rain, or water on the thing itself. The =corrosion-rate= of the library is taken for a year with 4000 damp hours. Paint keeps it off by its thickness.
-- /Under paint/ rust grows from the edge of each bare spot, 60 times as far as the metal there was eaten, and the paint above it is lost. Rain takes a share of new rust along; it runs down and stays below as the layer =rust-stain=.
+- /Under paint/ rust goes on from the edge of each bare spot, evenly: in a year 12 times what bare metal loses there in its first (Pelissier and others 2022, eleven coatings outdoors for six years; [[file:ageing.org::#ageing-creep][how it was measured]]), and the paint above it is lost. Rain takes a share of new rust along; it runs down and stays below as the layer =rust-stain=. A spot hands it on when a twentieth of it is open, or when it began there, so the front is a few spots wide however many steps it took.
 - /Layers/ dry, and rain washes them, the upper ones first, old blood ten times slower than fresh.
 
 [[file:images/condition-rust.png]]
@@ -333,7 +333,7 @@ The host sends /what happens/, not what is: a splash is some 15 bytes, a change 
 :PROPERTIES:
 :CUSTOM_ID: condition-open
 :END:
-- /Guessed/: what clings to an upright face (0.05 mm where water wets it), how thick a film breaks through where it is dry, how fast it drips, how fast rain washes each kind of layer, the uptake of all cloths but cotton, how high water climbs in cloth other than cotton, that a deep thing dries through its upper 5 mm. Of rust: how far it creeps by what is eaten (after 5 to 6 mm in two years on bridges by the sea, and some 45 um of steel lost in each), how much rain takes and where it leaves it.
+- /Guessed/: what clings to an upright face (0.05 mm where water wets it), how thick a film breaks through where it is dry, how fast it drips, how fast rain washes each kind of layer, the uptake of all cloths but cotton, how high water climbs in cloth other than cotton, that a deep thing dries through its upper 5 mm. Of rust: how much rain takes and where it leaves it.
 - /Coupled only through the store/: drops that fall are counted, not made, and beads on wax are drawn as a thin film: both are for the drops of the surface module. In a level, what dries is in the air of the room (=wets-air=), and what is wet burns and breaks otherwise ([[file:takes.org::#takes-state][state]]); a store of your own hands neither on.
 - Metals other than steel get their own exponent only when the material has =corrosion-slowing=. Salt and sulphur in the air are not in the weather.
 - A mean of frost and thaw counts as the one or the other. Snow is water that waits.

@@ -16,9 +16,11 @@ ignition-point: 350 C
 water-capacity: 0
 water-angle: 95 degrees
 resistivity: 15 ohm m
+bound-water: 0.18
 color: "#e8cf8f"
 sources:
   "IT'IS Foundation, database of tissue properties, version 5.0": density, conductivity, heat-capacity
   Samani and others 2007, fat of the breast, small strains, as told in PMC10106631, table 2: stiffness
   guess: tensile-strength, strain-at-break, toughness, hardness, damping, burning-heat, ignition-point, water-capacity, water-angle, resistivity, color
   "guess: its strength by how far it stretches": stretched-stiffness
+  "guess: 65, 74 and 15 % of skin, cartilage and fat are water in handbooks of physiology": bound-water

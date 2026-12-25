@@ -26,6 +26,11 @@
 #include "lrg-condition-component-private.h"
 #include "lrg-condition-look-private.h"
 #include "lrg-substance-library.h"
+#include "lrg-ageing-component.h"
+#include "lrg-ageing-join.h"
+#include "lrg-ageing-map.h"
+#include "lrg-ageing-private.h"
+#include "lrg-condition-component.h"
 #include "lrg-condition-private.h"
 #include "lrg-made-of.h"
 #include "lrg-substance-parts.h"
@@ -467,9 +472,12 @@ struct _LrgConditionComponent
 	gfloat                strength;
 	LrgSubstance         *of;       /* whose colours, or NULL */
 	const LrgCondition   *look_of;  /* while a picture is made */
+	LrgConditionLook     *aged_look; /* by spot, what an ageing3d beside it says of rust */
+	gdouble               aged_at;  /* s of the level, when it was asked */
 	LrgConditionPaintFunc paint;
 	gpointer              paint_data;
 	GDestroyNotify        paint_destroy;
+	gdouble            aged[3];    /* corrosion, its power and creep as an ageing3d has them; the first below 0: none */
 };
 
 G_DEFINE_FINAL_TYPE (LrgConditionComponent, lrg_condition_component, LRG_TYPE_COMPONENT)
@@ -522,6 +530,7 @@ static void
 leave (LrgConditionComponent *self)
 {
 	g_clear_pointer (&self->skin, _lrg_condition_skin_free);
+	g_clear_pointer (&self->aged_look, g_free);
 	g_clear_object (&self->of);
 	/* what was remembered stays, for when it comes back */
 	if (self->store != NULL)
@@ -591,6 +600,12 @@ join (LrgConditionComponent *self,
 				g_object_ref (self->of);
 		}
 		(void) lrg_condition_traits_init (&thing.traits, NULL, made != NULL ? (gpointer) lrg_substance_get_name (lrg_made_of_get_outside (made)) : self->material, thick);
+	}
+	if (self->aged[0] >= 0.0)
+	{
+		thing.traits.corrosion = self->aged[0];
+		thing.traits.corrosion_power = self->aged[1];
+		thing.traits.creep = self->aged[2];
 	}
 	lrg_entity3d_get_world_matrix (entity, self->at);
 	memcpy (thing.position, self->at + 12, sizeof thing.position);
@@ -746,7 +761,8 @@ meet_air (LrgConditionComponent *self,
 	}
 }
 
-/* ==========================================================================
+/* ===================================================================}
+
  * What it looks like
  * ========================================================================== */
 
@@ -757,10 +773,71 @@ look_at (gpointer          component,
 {
 	LrgConditionComponent *self = LRG_CONDITION_COMPONENT (component);
 
-	lrg_condition_look_init (look, self->look_of, self->of, cell, self->seen);
+	/* an ageing3d knows more of its rust than this does */
+	lrg_condition_look_init (look, self->look_of, self->of, cell, self->aged_look != NULL ? self->seen & ~LRG_CONDITION_SHOWS_RUST : self->seen);
+	if (self->aged_look != NULL && cell < lrg_condition_surface_get_n_cells (self->surface))
+	{
+		const LrgConditionLook  above = *look;
+		const LrgConditionLook *rust = &self->aged_look[cell];
+
+		memset (look, 0, sizeof *look);
+		look->roughness = 1.0f;
+		lrg_condition_look_put (look, rust->color, rust->color[3], rust->roughness);
+		lrg_condition_look_put (look, above.color, above.color[3], above.roughness);
+	}
 	look->color[3] *= self->strength;
 	if (self->paint != NULL)
 		self->paint (self, self->look_of, cell, look, self->paint_data);
+}
+
+/* Seconds between two pictures of age. */
+#define AGES 1.0
+
+/* The colours an ageing3d has for its face, spot by spot, where the shape has a picture of
+ * its own; how much of a spot is rust or patina is how much of what is below it hides. */
+static void
+ask_age (LrgConditionComponent *self,
+         LrgEntity3D           *entity,
+         gdouble                now)
+{
+	LrgComponent       *beside = lrg_entity3d_get_component (entity, LRG_TYPE_AGEING_COMPONENT);
+	LrgAgeing          *ageing = beside != NULL && lrg_component_get_enabled (beside) && (self->seen & LRG_CONDITION_SHOWS_RUST) && self->look_of != NULL
+	                                 ? lrg_ageing_component_get_ageing (LRG_AGEING_COMPONENT (beside)) : NULL;
+	const guint32      *texels;
+	guint               columns = 0;
+	guint               rows = 0;
+	guint               n;
+	guint               i;
+	g_autofree gfloat  *colors = NULL;
+	g_autofree gfloat  *crust = NULL;
+
+	texels = ageing != NULL && self->surface != NULL ? _lrg_condition_surface_texels (self->surface, &columns, &rows) : NULL;
+	if (texels == NULL)
+	{
+		g_clear_pointer (&self->aged_look, g_free);
+		return;
+	}
+	if (self->aged_look != NULL && now >= self->aged_at && now < self->aged_at + AGES)
+		return;
+	self->aged_at = now;
+	n = lrg_condition_surface_get_n_cells (self->surface);
+	if (self->aged_look == NULL)
+		self->aged_look = g_new0 (LrgConditionLook, n);
+	colors = g_new (gfloat, 3 * (gsize) columns * rows);
+	crust = g_new (gfloat, (gsize) columns * rows);
+	lrg_ageing_fill_map (ageing, self->look_of, lrg_condition_store_get_kinds (self->store), NULL, sqrt (lrg_condition_surface_get_area (self->surface)), columns, rows, self->id, colors, NULL, crust);
+	for (i = 0; i < columns * rows; i++)
+	{
+		LrgConditionLook *spot;
+
+		if (texels[i] >= n)
+			continue;
+		spot = &self->aged_look[texels[i]];
+		memcpy (spot->color, colors + 3 * (gsize) i, 3 * sizeof (gfloat));
+		spot->color[3] = CLAMP (crust[i], 0.0f, 1.0f);
+		spot->roughness = 0.92f;
+		spot->metallic = 0.0f;
+	}
 }
 
 static void
@@ -770,6 +847,7 @@ show (LrgConditionComponent *self,
 {
 	self->seen = _lrg_condition_shows_of (entity, self->shows, &self->strength);
 	self->look_of = self->seen != LRG_CONDITION_SHOWS_NOTHING ? lrg_condition_store_look (self->store, self->id) : NULL;
+	ask_age (self, entity, now);
 	if (self->look_of != NULL || self->skin != NULL)
 		_lrg_condition_skin_update (&self->skin, entity, self->surface, self->look_of, now, look_at, self);
 	self->look_of = NULL;
@@ -813,6 +891,42 @@ lrg_condition_component_look_at (LrgConditionComponent *self,
 	look_at (self, self->surface != NULL ? lrg_condition_surface_find_cell (self->surface, local) : 0, look);
 	self->look_of = NULL;
 	return TRUE;
+}
+
+void
+_lrg_condition_component_age (LrgConditionComponent *self,
+                              LrgAgeing             *ageing,
+                              gdouble                pace)
+{
+	LrgConditionTraits traits;
+	gdouble            now[3];
+	gboolean           other = self->aged[0] < 0.0;
+	guint              i;
+
+	{
+		LrgEntity3D         *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+		g_autoptr(LrgMadeOf) made = entity != NULL && (self->material == NULL || *self->material == '\0') ? lrg_made_of_find (entity) : NULL;
+		gdouble              thick = self->thickness;
+
+		if (made != NULL && !self->thickness_given)
+			lrg_made_of_get_layer (made, 0, &thick, NULL);
+		(void) lrg_condition_traits_init (&traits, NULL, made != NULL ? (gpointer) lrg_substance_get_name (lrg_made_of_get_outside (made)) : self->material, thick);
+	}
+	lrg_ageing_fill_traits (ageing, &traits, NULL, 0.0, 0.0);
+	/* its rust goes with a power of time, and the creep evenly */
+	pace = CLAMP (pace, 0.0, 1e12);
+	now[0] = traits.corrosion * pow (pace, traits.corrosion_power);
+	now[1] = traits.corrosion_power;
+	now[2] = pace > 0.0 ? traits.creep * pow (pace, 1.0 - traits.corrosion_power) : 0.0;
+	/* a store works out all that was before it takes another speed: not for a trifle */
+	for (i = 0; i < 3; i++)
+		other = other || fabs (now[i] - self->aged[i]) > 0.02 * fabs (self->aged[i]);
+	if (!other)
+		return;
+	memcpy (self->aged, now, sizeof now);
+	/* the next frame tells the store */
+	self->asked = FALSE;
+	g_clear_object (&self->mine);
 }
 
 static void
@@ -1087,6 +1201,7 @@ lrg_condition_component_init (LrgConditionComponent *self)
 	self->thickness = 1e-3;
 	self->spots = 2048;
 	self->born = NAN;
+	self->aged[0] = -1.0;
 	g_signal_connect (self, "notify::enabled", G_CALLBACK (leave), NULL);
 }
 

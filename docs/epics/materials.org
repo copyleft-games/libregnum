@@ -68,13 +68,15 @@ All parts of the epic use these names and SI units. A module that needs one that
 | =emissivity=, =burning-rate= | 1, kg/(m2 s) | |
 | =corrosion-rate-sea=, =electrode-potential= | m/s, V | in sea water; against calomel |
 | =sound-absorption=, =sound-scattering= | 1 | curves by frequency |
-| =bound-water= | 1 | kg of water by kg of dry stuff that is in it at wetness 0 and counted in its density: 0.12 in wood |
+| =bound-water= | 1 | kg of water by kg of dry stuff that is in it at wetness 0 and counted in its density: 0.12 in wood, 3.8 in a potato, 0.2 in gypsum; it boils off in a fire |
 | =pyrolysis-heat=, =pyrolysis-energy= | J/kg, J/mol | to take a hot kilogram apart into gas and char; Arrhenius' energy of that |
 | =oxide-growth=, =oxide-refraction=, =oxide-absorption= | m2/s, 1, 1 | of the oxide that heat makes on metal |
 | =corrosion-slowing=, =corrosion-salt-share= and others | 1, 1/K | how rust depends on time, salt, sulphur, damp and warmth (ISO 9223, 9224) |
-| =pitting-rate=, =pitting-point= | m/s, K | deepest pit after a year in the warm sea; colder than this none |
+| =pitting-rate=, =pitting-point=, =pitting-air-share= | m/s, K, 1 | deepest pit after a year in the warm sea; colder than this none; how much of that salty air makes |
 | =rust-gain=, =rust-washes=, =rust-turns= | 1, 1, m | kg of rust by kg of metal; share that rain takes; metal lost until it has the old colour |
 | =rust-color=, =old-rust-color=, =faded-color= | colours | |
+| =burning-gain=, =oxide-smoke-share= | 1, 1 | kg of oxide by kg of a metal that burns to it, above 1 for those that do; share of it that is smoke |
+| =borer-rate= | 1/s | share of wood that shipworms eat in the warm sea |
 | =rot-delay=, =sun-dose=, =sun-energy=, =ageing-life=, =ageing-energy= | s, J/m2, J/mol, s, J/mol | until rot shows; until sun or air have made it stretch half as far |
 | =fade-dose=, =chalking-rate=, =creep-rate= | J/m2, m/s, m/s | sun until it is pale; what sun takes off paint; how fast rust goes under a coat |
 | =rain-loss=, =frost-loss=, =carbonation-rate=, =chloride-diffusivity= | 1, m, m, m2/s | stone and concrete outdoors |
@@ -94,7 +96,7 @@ All parts of the epic use these names and SI units. A module that needs one that
 A number is asked for in a state: temperature (K), wetness (kg of water by kg of dry material) and rate of loading (1/s, 0 for slowly).
 - *Wetness 0 is as dry as things get in a room*, not oven-dry: wood then has its 12 % of water, and its weight and strengths are those of the handbooks. What is wetter counts from there, and =water-capacity= too.
 - =swelling= is the share of volume gained when =water-capacity= is reached.
-- =corrosion-rate= is what an open face loses in its first year outdoors, inland, in a mild climate with rain (ISO 9223, border of C2 and C3); =rot-rate= the share of its mass lost by a thing that is always damp, in air and earth at 15 to 25 C.
+- =corrosion-rate= is what an open face loses in its first year outdoors, inland, in a mild climate with rain (ISO 9223 at 10 °C, 75 % humidity, 5 mg/m² of sulphur dioxide and 3 of salt a day); =rot-rate= the share of its mass lost by a thing that is always damp, in air and earth at 15 to 25 C.
 - Strengths, stiffness and =toughness= are along the grain; across it they are to be multiplied by =grain-ratio= and =grain-stiffness=.
 
 =lrg_substance_ask()= is a function of the shape below, for an =LrgSubstance=; =lrg_substance_get_at()= with a handle of =lrg_substance_property_find()= is the fast one. Until =LrgSubstance= is joined, parts take a function of this shape, and their tests give it numbers with sources:
@@ -132,7 +134,7 @@ First tests that people can judge: one bullet, five materials, three thicknesses
 | 1b Weight | Done on =materials/weight2=: [[file:../modules/substance/weight.org][weight]]: bodies, cloth, pieces, shelves, vehicles, ragdolls and conditions weigh in a level by one switch |
 | 2 What happens | Started 2026-12-24 (=materials/fail=) |
 | 4 Condition | Soaking, running, standing, spreading, sinking and drying, poses, rust under paint and its streaks, by the parts =soaking= and =decay=, done on =materials/state= 2026-12-25; the components draw nothing yet. Beads and liquids that cling started (=materials/drops=) |
-| 5 Time and heat | Started (=materials/time=) |
+| 5 Time and heat | Built on =materials/time2=: laws, heat, joins, settings, films; what is guessed is on the pages ([[file:../modules/substance/ageing.org][years]], [[file:../modules/substance/heating.org][heat]]) |
 | 6 Direction, joints, change | [[file:../modules/substance/grain.org][Grain and layers]], [[file:../modules/substance/joints.org][joints]], [[file:../modules/substance/straps.org][straps]], [[file:../modules/substance/change.org][change]], [[file:../modules/substance/loose.org][loose stuff]]: a first piece (=materials/make2=); joined with the library, with weight and with conditions |
 | Wounds and blood | Started 2026-12-25 (=materials/wound=) |
 | 3 Everybody reads it | Done on =materials/bridge= 2026-12-25: [[file:../modules/substance/takes.org][what a module takes]]; open: procgen, 2D, cloth that gets holes, things that burn away |

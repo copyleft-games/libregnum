@@ -20,7 +20,7 @@ melting-heat: 247 kJ/kg
 bounce: 0.92
 friction: 0.42
 friction-at-rest: 0.65
-corrosion-rate: 25 um/year
+corrosion-rate: 21.9 um/year
 corrosion-rate-sea: 0.25 mm/year
 electrode-potential: -0.66 V
 resistivity: 2.0e-7 ohm m

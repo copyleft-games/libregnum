@@ -12,10 +12,13 @@ heat-capacity: 3640 J/(kg K)
 conductivity: 0.39 W/(m K)
 water-capacity: 0.05
 rot-rate: 5 1/year
-burning-heat: 2 MJ/kg
+burning-heat: 16 MJ/kg
+bound-water: 5.25
 color: "#efe3b5"
 sources:
   engineeringtoolbox.com/specific-heat-capacity-food-d_295.html: heat-capacity
   engineeringtoolbox.com/thermal-conductivity-d_429.html, with 85.6 % of water: conductivity
   "guess: it floats, with a fifth of air in it": density, porosity
-  guess: stiffness, tensile-strength, strain-at-break, toughness, hardness, water-capacity, rot-rate, burning-heat, color
+  guess: stiffness, tensile-strength, strain-at-break, toughness, hardness, water-capacity, rot-rate, color
+  "engineeringtoolbox.com/water-content-d_131.html, 84 % of it is water": bound-water
+  "guess: of its dry matter, as starch, protein and fat burn": burning-heat

@@ -17,6 +17,7 @@
 #include <rlgl.h>
 #include <graylib.h>
 
+#include "lrg-ageing-component.h"
 #include "lrg-condition-look-private.h"
 #include "lrg-condition-private.h"
 #include "lrg-substance-library.h"
@@ -260,7 +261,15 @@ _lrg_condition_shows_of (LrgEntity3D *entity,
 	{
 		const GType type = g_type_from_name (others[i].type);
 
-		if (type != 0 && lrg_entity3d_get_component (entity, type) != NULL)
+		LrgComponent *it = type != 0 ? lrg_entity3d_get_component (entity, type) : NULL;
+		gboolean      tints = TRUE;
+
+		if (it == NULL)
+			continue;
+		/* one that ages colours the thing itself only when it is told to */
+		if (LRG_IS_AGEING_COMPONENT (it))
+			g_object_get (it, "tints", &tints, NULL);
+		if (tints)
 			out &= ~others[i].what;
 	}
 	return out;

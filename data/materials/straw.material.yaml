@@ -19,6 +19,8 @@ ash-share: 0.05
 water-capacity: 3
 water-angle: 85 degrees
 rot-rate: 0.7 1/year
+bound-water: 0.12
+rot-delay: 30 day
 color: "#d3b566"
 sources:
   FSRI Materials and Products Database (materials.fsri.org), Straw: density
@@ -28,3 +30,5 @@ sources:
   "guess: a year or two on a wet field": rot-rate
   guess: porosity, stiffness, tensile-strength, compressive-strength, strain-at-break, toughness, hardness, ash-share, water-capacity, water-angle, color
   "guess: some nine tenths of what it is at rest": friction
+  "guess: as wood": bound-water
+  "guess: grey after a wet month": rot-delay

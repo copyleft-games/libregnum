@@ -20,6 +20,9 @@ char-share: 0.19
 water-capacity: 2
 water-uptake: 0.05 kg/(m2 s^1/2)
 water-angle: 85 degrees
+bound-water: 0.08
+rot-rate: 4 1/year
+rot-delay: 14 day
 color: "#b08d5c"
 break-pattern: slice
 sources:
@@ -28,3 +31,5 @@ sources:
   engineeringtoolbox.com/specific-heat-solids-d_154.html, paper: heat-capacity
   "guess: three sheets of paper with a hollow between": stiffness, tensile-strength, compressive-strength, layers, conductivity, porosity, water-capacity
   guess: strain-at-break, toughness, hardness, grain-ratio, friction, water-uptake, water-angle, color, break-pattern
+  "guess: 5 to 9 % at 50 % humidity": bound-water
+  "guess: slower than paper for its lignin": rot-rate, rot-delay

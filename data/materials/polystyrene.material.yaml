@@ -22,6 +22,7 @@ water-angle: 88 degrees
 water-angle-spread: 10 degrees
 water-capacity: 0.0006
 color: "#e4e8ea"
+soot-share: 0.164
 sources:
   Lyon and Janssens, Polymer Flammability, DOT/FAA/AR-05/14, table A-3, PS: density, conductivity, heat-capacity
   en.wikipedia.org/wiki/Polystyrene, 3.0 to 3.6: stiffness
@@ -40,3 +41,4 @@ sources:
   en.wikipedia.org/wiki/Polystyrene, 0.03 to 0.1 %: water-capacity
   "guess: a little less than at rest": friction
   guess: color
+  "Tewarson 2008, Fire Safety Science 9, 1153, table 2, 0.178 of its carbon": soot-share
