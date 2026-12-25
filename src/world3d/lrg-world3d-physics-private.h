@@ -76,6 +76,23 @@ void _lrg_world3d_physics_body_contacts  (LrgWorld3D                 *world,
                                           guint                       body_id,
                                           GArray                     *out);
 
+/* What presses on a body after the last substep. */
+typedef struct
+{
+	guint  by;               /* the body that does */
+	gfloat force[3];         /* N, on the body that was asked for */
+	gfloat point[3];
+	gfloat closing;          /* m/s they came together with before that */
+	guint  next;             /* the next one for the same body; 0: none */
+} LrgPress;
+
+/* The presses on @body, to be followed with _lrg_world3d_next_press (); NULL when nothing touches it.
+ * All of a world are looked at once in a step, however many ask.  Valid until the next step. */
+const LrgPress *_lrg_world3d_get_presses (LrgWorld3D     *world,
+                                          guint           body_id);
+const LrgPress *_lrg_world3d_next_press  (LrgWorld3D     *world,
+                                          const LrgPress *press);
+
 /* Within a physics hook: TRUE while the world itself writes entity
  * transforms (so clients can tell their own writes from game teleports). */
 gboolean _lrg_world3d_physics_is_syncing (LrgWorld3D                 *world);

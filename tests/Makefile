@@ -224,6 +224,12 @@ TEST_SOURCES := \
 	test-ocean-sound.c \
 	test-ocean-level.c \
 	test-ocean-api.c \
+	test-weight.c \
+	test-weight-bodies.c \
+	test-weight-level.c \
+	test-weight-off.c \
+	test-weight-joined.c \
+	test-weight-faults.c \
 	test-asset-generation.c \
 	test-studio.c \
 	test-studio-api.c \
@@ -799,7 +805,7 @@ check-api-coverage:
 	@bash $(CURDIR)/test-api-coverage.sh --since 0.36 $(CURDIR)/..
 
 check-doc-snippets: $(GENERATED_HEADERS)
-	@$(if $(DOC_SNIPPET_PAGES),LRG_MATERIAL_PATH=$(CURDIR)/../data/materials bash $(CURDIR)/test-doc-snippets.sh --cc "$(CC)" --cflags "$(TEST_CFLAGS)" \
+	@$(if $(DOC_SNIPPET_PAGES),LRG_MATERIAL_PATH="$(CURDIR)/../data/materials" bash $(CURDIR)/test-doc-snippets.sh --cc "$(CC)" --cflags "$(TEST_CFLAGS)" \
 		--ldflags "$(DOC_SNIPPET_LDFLAGS)" --exec "$(LRG_EXEC_WRAPPER)" $(DOC_SNIPPET_PAGES),true)
 
 # libregnum and the bundled graylib share MAJOR.MINOR (AGENTS.md, Versioning)
@@ -830,7 +836,7 @@ endif
 PHYSICS_BINARIES := $(filter $(addprefix %/test-,air-gas air-layers air-tools air-wind air-forces air-pane air-smoke air-sound \
 	air-wave air-join air-shot liquid-flow liquid-body liquid-sound liquid-particles liquid-laws liquid-mix liquid-thick \
 	liquid-tension liquid-cargo liquid-displace bond bond-rooms bond-level bond-full depth depth-level \
-	ocean-sea ocean-patch ocean-surf ocean-bodies ocean-swimmer ocean-raft ocean-sound condition condition-water),$(TEST_BINARIES))
+	ocean-sea ocean-patch ocean-surf ocean-bodies ocean-swimmer ocean-raft ocean-sound condition condition-water weight weight-bodies weight-level weight-joined weight-faults),$(TEST_BINARIES))
 
 physics physics-write physics-check: $(PHYSICS_BINARIES)
 	@LD_LIBRARY_PATH="$(MCP_LD_PATH)../$(LIBOUTDIR):$$LD_LIBRARY_PATH" G_TEST_SRCDIR="$(CURDIR)" \

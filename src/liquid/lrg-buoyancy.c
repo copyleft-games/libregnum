@@ -1490,6 +1490,14 @@ step_body (LrgBuoyancy *self,
 	shape = lrg_dynamics_world_get_shape (self->world, id);
 	if (shape == NULL || !lrg_dynamics_world_get_body_aabb (self->world, id, lo, hi, NULL))
 		return;
+	if (view.riding > 0.0f)
+	{
+		/* what moves inside falls with it and pulls on it from where it is */
+		view.mass += view.riding;
+		view.torque[0] += view.riding * (view.ride_arm[1] * view.gravity[2] - view.ride_arm[2] * view.gravity[1]);
+		view.torque[1] += view.riding * (view.ride_arm[2] * view.gravity[0] - view.ride_arm[0] * view.gravity[2]);
+		view.torque[2] += view.riding * (view.ride_arm[0] * view.gravity[1] - view.ride_arm[1] * view.gravity[0]);
+	}
 	if (!liquid_is_finite3 (view.com) || !liquid_is_finite3 (view.velocity) || !liquid_is_finite3 (view.spin) ||
 	    !liquid_is_finite3 (lo) || !liquid_is_finite3 (hi) || !(view.mass > 0.0f))
 	{
@@ -1686,6 +1694,9 @@ step_body (LrgBuoyancy *self,
 		gdouble kick[3] = { 0.0, 0.0, 0.0 };
 		gdouble roll = patch.density * MAX (gravity, 0.0) * wet.waterplane * wet.waterplane / 12.0;
 
+		for (k = 0; k < 9 && view.riding > 0.0f; k++)
+			inertia[k] += view.riding * ((k % 4 == 0 ? view.ride_arm[0] * view.ride_arm[0] + view.ride_arm[1] * view.ride_arm[1] + view.ride_arm[2] * view.ride_arm[2] : 0.0f) -
+			                             view.ride_arm[k / 3] * view.ride_arm[k % 3]);
 		kick[1] = slam;
 		cross (slam_at, kick, arm);
 		for (k = 0; k < 9; k++)

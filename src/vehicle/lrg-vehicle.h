@@ -237,6 +237,33 @@ lrg_vehicle_set_mass (LrgVehicle *self,
                       gfloat      mass);
 
 /**
+ * lrg_vehicle_get_load:
+ * @self: an #LrgVehicle
+ *
+ * Returns: what it carries, kg
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+gfloat
+lrg_vehicle_get_load (LrgVehicle *self);
+
+/**
+ * lrg_vehicle_set_load:
+ * @self: an #LrgVehicle
+ * @load: kg on top of its own mass, 0 by default
+ *
+ * What it carries.  Engine and brakes are those of the vehicle, so it takes longer
+ * to get going and to stop; an empty one drives as it always did.
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_vehicle_set_load (LrgVehicle *self,
+                      gfloat      load);
+
+/**
  * lrg_vehicle_get_max_speed:
  * @self: an #LrgVehicle
  *

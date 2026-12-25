@@ -1089,6 +1089,63 @@ gboolean lrg_dynamics_world_set_mass_properties (LrgDynamicsWorld *self,
                                                  GError          **error);
 
 /**
+ * LrgDynamicsMassChange:
+ * @LRG_DYNAMICS_MASS_LEAVES: what is gone went with the speed it had where it was: a
+ *   load that is lost, a leak, a piece that breaks off.  All points of the body go on
+ *   as they did; it and what left have together the momentum and energy they had
+ * @LRG_DYNAMICS_MASS_JOINS: something came with a speed of its own: rain, snow, a
+ *   crate that is put on a truck.  Momentum and spin are the sum, energy is lost as
+ *   in any blow after which two stay together
+ * @LRG_DYNAMICS_MASS_SHIFTS: it is only somewhere else within the body: a dent, a load
+ *   that slides.  Momentum and spin stay.  In free flight the balance point stays
+ *   where it is and the body gives way
+ *
+ * What happened, when the mass of a body changes while it moves.
+ *
+ * Since: 0.36
+ */
+typedef enum
+{
+	LRG_DYNAMICS_MASS_LEAVES,
+	LRG_DYNAMICS_MASS_JOINS,
+	LRG_DYNAMICS_MASS_SHIFTS
+} LrgDynamicsMassChange;
+
+LRG_AVAILABLE_IN_ALL
+GType lrg_dynamics_mass_change_get_type (void) G_GNUC_CONST;
+#define LRG_TYPE_DYNAMICS_MASS_CHANGE (lrg_dynamics_mass_change_get_type ())
+
+/**
+ * lrg_dynamics_world_change_mass:
+ * @self: a world
+ * @body_id: a dynamic body
+ * @how: what happened
+ * @mass: positive finite mass, all of it
+ * @center: (array fixed-size=3): balance point in the frame of its shape
+ * @inertia: (array fixed-size=9): inertia tensor about it, axes of the shape,
+ *   symmetric and positive
+ * @velocity: (array fixed-size=3) (nullable): of what joins, in the world; %NULL when
+ *   it came along with the body, as water that soaks in from a wet floor does not
+ * @error: (nullable): return location for a #GError
+ *
+ * lrg_dynamics_world_set_mass_properties() for a body that moves, with momentum and
+ * energy kept as nature does.  The body wakes up.  Not from within a substep.
+ *
+ * Returns: %TRUE on success
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_dynamics_world_change_mass (LrgDynamicsWorld       *self,
+                                         guint                   body_id,
+                                         LrgDynamicsMassChange   how,
+                                         gfloat                  mass,
+                                         const gfloat           *center,
+                                         const gfloat           *inertia,
+                                         const gfloat           *velocity,
+                                         GError                **error);
+
+/**
  * lrg_dynamics_world_get_center_of_mass:
  * @self: a world
  * @body_id: a body id
@@ -1894,6 +1951,83 @@ GArray *lrg_dynamics_world_overlap_aabb (LrgDynamicsWorld *self,
                                          const gfloat     *minimum,
                                          const gfloat     *maximum,
                                          guint32           layer_mask);
+
+/* ==========================================================================
+ * What two bodies are to each other
+ * ========================================================================== */
+
+typedef struct _LrgDynamicsPair LrgDynamicsPair;
+
+/**
+ * LrgDynamicsPair:
+ * @body_a: a body
+ * @body_b: another one
+ * @normal: (array fixed-size=3): from the first to the second, in the world
+ * @closing_speed: how fast they come together, m/s
+ * @sliding_speed: how fast they slide on each other, m/s
+ * @load: what pressed them together in the last substep, N
+ * @area: about how large the patch is at which they touch, m2; 0 for a point or an edge
+ * @friction: to be set: force along by force across while they slide
+ * @friction_at_rest: to be set: the same until they begin to
+ * @restitution: to be set: speed after by speed before, at @closing_speed
+ * @rolling: to be set: how far ahead of the middle a rolling body is held up, m: its
+ *   coefficient of rolling resistance times its radius
+ * @sink: to be set: how deep one lies in the other under @load, m; 0 for hard ones
+ *
+ * Two bodies that touch.
+ *
+ * Since: 0.36
+ */
+struct _LrgDynamicsPair
+{
+	guint  body_a;
+	guint  body_b;
+	gfloat normal[3];
+	gfloat closing_speed;
+	gfloat sliding_speed;
+	gfloat load;
+	gfloat area;
+	gfloat friction;
+	gfloat friction_at_rest;
+	gfloat restitution;
+	gfloat rolling;
+	gfloat sink;
+};
+
+/**
+ * LrgDynamicsPairFunc:
+ * @self: a world
+ * @pair: (inout): two bodies that touch
+ * @user_data: data
+ *
+ * Says what two bodies are to each other.  It is called for each contact in each
+ * substep and must not change the world.
+ *
+ * Returns: %FALSE to leave them as without it, by the numbers of both bodies
+ *
+ * Since: 0.36
+ */
+typedef gboolean (*LrgDynamicsPairFunc) (LrgDynamicsWorld *self,
+                                         LrgDynamicsPair  *pair,
+                                         gpointer          user_data);
+
+/**
+ * lrg_dynamics_world_set_pair_func: (skip)
+ * @self: a world
+ * @func: (nullable): what says it, %NULL for none
+ * @user_data: given to @func
+ * @destroy: (nullable): frees @user_data
+ *
+ * Lets friction and bounce follow from both bodies, their speed and their load
+ * instead of from a number of each.
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_dynamics_world_set_pair_func (LrgDynamicsWorld    *self,
+                                       LrgDynamicsPairFunc  func,
+                                       gpointer             user_data,
+                                       GDestroyNotify       destroy);
 
 /* ==========================================================================
  * Debug drawing

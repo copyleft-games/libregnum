@@ -568,6 +568,7 @@ PUBLIC_HEADERS := \
 	src/world3d/components/lrg-animator-component3d.h \
 	src/world3d/components/lrg-sequence-component.h \
 	src/world3d/components/lrg-rigid-body-component.h \
+	src/world3d/components/lrg-ragdoll-component.h \
 	src/world3d/components/lrg-collider-component3d.h \
 	src/world3d/components/lrg-joint-component.h \
 	src/world3d/components/lrg-cloth-component.h \
@@ -695,6 +696,18 @@ PUBLIC_HEADERS := \
 	src/ocean/lrg-swimmer-component.h \
 	src/ocean/lrg-deck-water.h \
 	src/ocean/lrg-raft-component.h \
+	src/substance/lrg-substance-ask.h \
+	src/substance/lrg-layers.h \
+	src/substance/lrg-mass.h \
+	src/substance/lrg-weight.h \
+	src/substance/lrg-touch.h \
+	src/substance/lrg-filling.h \
+	src/substance/lrg-handling.h \
+	src/substance/lrg-weight-component.h \
+	src/substance/lrg-weight-settings.h \
+	src/substance/lrg-pusher-component.h \
+	src/substance/lrg-shelf-component.h \
+	src/substance/lrg-weight-condition.h \
 	src/groom/lrg-groom-shape.h \
 	src/groom/lrg-instance-set.h \
 	src/groom/lrg-scatter.h \
@@ -779,6 +792,7 @@ PUBLIC_HEADERS := \
 	src/building/lrg-building-ui.h \
 	src/vehicle/lrg-wheel.h \
 	src/vehicle/lrg-vehicle.h \
+	src/vehicle/lrg-vehicle-component.h \
 	src/vehicle/lrg-vehicle-controller.h \
 	src/vehicle/lrg-vehicle-camera.h \
 	src/vehicle/lrg-vehicle-audio.h \
@@ -1666,6 +1680,7 @@ SOURCES := \
 	src/world3d/lrg-level3d.c \
 	src/world3d/lrg-entity3d.c \
 	src/world3d/lrg-world3d.c \
+	src/world3d/lrg-world3d-presses.c \
 	src/world3d/lrg-world3d-renderer.c \
 	src/world3d/lrg-render-quality.c \
 	src/world3d/lrg-realtime.c \
@@ -1684,6 +1699,7 @@ SOURCES := \
 	src/world3d/components/lrg-animator-component3d.c \
 	src/world3d/components/lrg-sequence-component.c \
 	src/world3d/components/lrg-rigid-body-component.c \
+	src/world3d/components/lrg-ragdoll-component.c \
 	src/world3d/components/lrg-collider-component3d.c \
 	src/world3d/components/lrg-joint-component.c \
 	src/world3d/components/lrg-cloth-component.c \
@@ -1857,6 +1873,18 @@ SOURCES := \
 	src/ocean/lrg-swimmer-component.c \
 	src/ocean/lrg-deck-water.c \
 	src/ocean/lrg-raft-component.c \
+	src/substance/lrg-layers.c \
+	src/substance/lrg-mass.c \
+	src/substance/lrg-weight-solid.c \
+	src/substance/lrg-weight.c \
+	src/substance/lrg-touch.c \
+	src/substance/lrg-filling.c \
+	src/substance/lrg-handling.c \
+	src/substance/lrg-weight-component.c \
+	src/substance/lrg-weight-settings.c \
+	src/substance/lrg-pusher-component.c \
+	src/substance/lrg-shelf-component.c \
+	src/substance/lrg-weight-condition.c \
 	src/groom/lrg-groom-util.c \
 	src/groom/lrg-groom-shape.c \
 	src/groom/lrg-instance-set.c \
@@ -1943,6 +1971,7 @@ SOURCES := \
 	src/building/lrg-building-ui.c \
 	src/vehicle/lrg-wheel.c \
 	src/vehicle/lrg-vehicle.c \
+	src/vehicle/lrg-vehicle-component.c \
 	src/vehicle/lrg-vehicle-controller.c \
 	src/vehicle/lrg-vehicle-camera.c \
 	src/vehicle/lrg-vehicle-audio.c \
@@ -2636,6 +2665,7 @@ PUBLIC_HEADERS += \
 	src/editor/ui/lrg-editor-destruction-panel.h \
 	src/editor/ui/lrg-editor-air-panel.h \
 	src/editor/ui/lrg-editor-materials-panel.h \
+	src/editor/ui/lrg-editor-weight-panel.h \
 	src/editor/ui/lrg-editor-render-panel.h \
 	src/editor/ui/data/lrg-editor-pixel-editor.h \
 	src/editor/ui/lrg-editor-mixer-panel.h \
@@ -2704,6 +2734,7 @@ SOURCES += \
 	src/editor/ui/lrg-editor-destruction-panel.c \
 	src/editor/ui/lrg-editor-air-panel.c \
 	src/editor/ui/lrg-editor-materials-panel.c \
+	src/editor/ui/lrg-editor-weight-panel.c \
 	src/editor/ui/lrg-editor-render-panel.c \
 	src/editor/ui/data/lrg-editor-pixel-editor.c \
 	src/editor/ui/lrg-editor-mixer-panel.c \
@@ -3768,6 +3799,7 @@ DOCS_CHECK_HEADERS := src/scripting/lrg-script-debugger.h src/scripting/lrg-scri
 	$(filter-out %-private.h,$(wildcard src/depth/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/substance/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/ocean/*.h)) \
+	$(filter-out %-private.h,$(wildcard src/substance/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/pixelart/*.h)) \
 	src/atlas/lrg-sprite-baker.h \
 	$(filter-out %-private.h,$(wildcard src/cinematic/*.h)) \

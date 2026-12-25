@@ -1,0 +1,38 @@
+# room.rlevel - examples/weight.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# An oak floor and a wall; what is weighed is put in by the example.  The materials
+# beside this file are those the library does not have.
+type: level
+name: weight-room
+default_view: 3d
+environment:
+  sky: {source: gradient, zenith: [0.62, 0.70, 0.80], horizon: [0.86, 0.87, 0.86], ground: [0.45, 0.40, 0.34]}
+  ibl: {enabled: true, resolution: 256}
+  ambient: {color: [0.50, 0.51, 0.54], intensity: 1.0}
+  render_quality: {level: high, exposure_compensation: 0.0, dynamic_resolution: false}
+materials: {weight: on, friction: on, fillings: on, sinking: on, impacts: on}
+nodes:
+  - name: Sun
+    guid: f1000000-0000-4000-8000-000000000001
+    transform: {rotation: [-0.95, 0.55, 0]}
+    visual: {kind: light, params: {light_type: directional, cast_shadows: true, intensity: 1.5}}
+  - name: Camera
+    guid: f1000000-0000-4000-8000-000000000002
+    transform: {location: [0, 1.0, 3.0], rotation: [-0.15, 0, 0]}
+    visual: {kind: camera, params: {fov: 40, near: 0.05}}
+  - name: Floor
+    guid: f1000000-0000-4000-8000-000000000003
+    transform: {location: [0, -0.1, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.27, 0.22, 0.18, 1.0], roughness: 0.55}, params: {size_x: 40, size_y: 0.2, size_z: 8}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 20, half-extent-y: 0.1, half-extent-z: 4}}
+      - {type: weight3d, props: {made-of: oak 22 mm}}
+      - {type: air-contacts3d}
+  - name: Wall
+    guid: f1000000-0000-4000-8000-000000000004
+    transform: {location: [0, 2, -1.6]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.60, 0.65, 0.66, 1.0], roughness: 0.95}, params: {size_x: 40, size_y: 4, size_z: 0.1}}
