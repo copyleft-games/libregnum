@@ -781,7 +781,7 @@ run_blood (Stage *stage)
 	}
 	shown = lrg_liquid_particles_component_new (p);
 	lrg_liquid_renderer_set_foam (lrg_liquid_particles_component_get_renderer (shown), 0.0f);
-	lrg_liquid_renderer_set_smoothing (lrg_liquid_particles_component_get_renderer (shown), 11.0f);
+	lrg_liquid_renderer_set_smoothing (lrg_liquid_particles_component_get_renderer (shown), 7.0f);
 	lrg_entity3d_add_component (entity, LRG_COMPONENT (shown));
 	lrg_world3d_add_entity (stage->world, entity);
 	do

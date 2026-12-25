@@ -229,6 +229,7 @@ The processor needs 4 ms for 24000 and 23 ms for 202000 particles at one step, t
 - Hulls and meshes are no colliders: they float, but the liquid does not go round them, nor push them.
 - Surface tension acts only in cells smaller than 2 cm. Walls neither draw nor repel liquid, and it meets them at a right angle, until =lrg_liquid_particles_set_wetting()=.
 - What clings creeps on a slope it should stay on, at about a millimetre a second at a third of the limit and faster nearer to it. Between plates ten cells apart water climbs three quarters as high as it should on the processor and three fifths on the card; why was not found, more sweeps do not help. A wall has to be four cells thick for its angle, else the liquid behind it counts. Where several liquids meet all have the angle of the first.
+- The edges of what clings are drawn ragged, by the last particles there, most of all on round things.
 - Floods (=LrgLiquidFlow=) know no contact angle: their puddles run out as thin as their floor lets them.
 - Drops of 2.5 cells are drawn together by a tenth of their radius, have spells of unrest, up to 8 mm/s, in which they can wander into a wall within a minute, and swing too slowly: 6 % at 5 cells, 1 % at 10. The grid takes some energy too: a drop of water of 10 cells loses 0.4/s, where Lamb has 0.01.
 - The grid pushes a drop by about a hundredth of what its surface pulls. In a minute drops of water and blood wander by one or two cells at most, those of mercury by up to five; honey, which nothing slows, creeps at 2 to 8 mm/s.
