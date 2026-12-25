@@ -166,7 +166,7 @@ open_house (House     *house,
 	if (house->scene == 4)
 	{
 		/* flames are finer than voices: a smaller box of air round what burns, in cells of 3 cm */
-		const gfloat at[3] = { 0.45f, 1.27f, 0.25f };
+		const gfloat at[3] = { 0.45f, -0.10f, 0.25f };
 
 		lrg_entity3d_set_position (thing_of (house, "Air"), at);
 		g_object_set (part_of (house, "Air", LRG_TYPE_AIR_COMPONENT), "cell", 0.03f, "size-x", 3.4f, "size-y", 2.7f, "size-z", 1.9f, NULL);
@@ -174,7 +174,7 @@ open_house (House     *house,
 	}
 	if (house->scene == 6)
 	{
-		const gfloat at[3] = { 0.0f, 1.27f, 0.0f };
+		const gfloat at[3] = { 0.0f, -0.10f, 0.0f };
 
 		lrg_entity3d_set_position (thing_of (house, "Air"), at);
 		g_object_set (part_of (house, "Air", LRG_TYPE_AIR_COMPONENT), "cell", 0.045f, "size-x", 5.6f, "size-y", 2.8f, "size-z", 6.0f, NULL);
@@ -652,24 +652,18 @@ feed_flames (House         *house,
 {
 	LrgAirFlowComponent *flow = lrg_air_flow_component_find (house->world);
 	LrgAirSmoke         *air = flow != NULL ? lrg_air_flow_component_get_smoke (flow) : NULL;
-	const gfloat         middle[3] = { 0.45f, 1.25f, 0.25f };
+	const gfloat         middle[3] = { house->scene == 4 ? 0.45f : -0.55f, 1.12f, 0.25f };
 	guint                i, k;
 
 	if (air == NULL)
 		return;
 	if (house->tongues[0] == 0)
 	{
-		if (g_getenv ("HOUSE_DEBUG") != NULL)
-		{
-			gfloat a[3], b[3], c;
-			lrg_air_smoke_get_box (air, a, b, &c);
-			g_printerr ("smoke %g %g %g .. %g %g %g cell %g\n", a[0], a[1], a[2], b[0], b[1], b[2], c);
-		}
 		lrg_air_smoke_set_center (air, middle);
 		lrg_air_smoke_set_look (air, 0.22f, 0.20f, 0.18f, 96);
-		g_object_set (air, "swirl", 1.1f, "mixing", 0.08f, NULL);
+		g_object_set (air, "swirl", 1.1f, "mixing", 0.08f, "fading", 2.0f, "cooling", 0.3f, NULL);
 		for (i = 0; i < TONGUES; i++)
-			house->tongues[i] = lrg_air_smoke_add_source (air, middle, 0.05f, NULL, 0.0f, 0.0f);
+			house->tongues[i] = lrg_air_smoke_add_source (air, middle, 0.045f, NULL, 0.0f, 0.0f);
 	}
 	for (i = 0; i < TONGUES; i++)
 	{
@@ -696,12 +690,13 @@ feed_flames (House         *house,
 			if (side == 2 && cell[1] > 0.25f)
 				at[1] = 0.53f;
 			else
-				at[side == 0 ? 0 : 2] = crate[side == 0 ? 0 : 2] + 0.285f * out[side == 0 ? 0 : 2];
+				at[side == 0 ? 0 : 2] = crate[side == 0 ? 0 : 2] + 0.35f * out[side == 0 ? 0 : 2];
 			/* five faces of half a metre, eight cells */
 			watts = 1.25 * BURNS_WITH * MIN (all->n, 8u) / 8.0 / TONGUES * swell * 1.6;
 		}
-		/* 15 g of soot for a kilogram of wood, and more of it in the flame than leaves it */
-		lrg_air_smoke_set_source (air, house->tongues[i], at, (gfloat) (3.0 * 0.015 * watts / 12.3e6), (gfloat) watts);
+		/* 15 g of soot for a kilogram of wood, and eight times as much in the flame as leaves it;
+		 * six times the heat of a crate, which burns thirty times as fast (both by eye) */
+		lrg_air_smoke_set_source (air, house->tongues[i], at, (gfloat) (8.0 * 0.015 * watts / 12.3e6), (gfloat) (6.0 * watts));
 	}
 }
 
@@ -773,9 +768,10 @@ hold_torch (House       *house,
 
 	lrg_entity3d_get_world_position (thing_of (house, name), at);
 	low[0] = at[0];
-	low[1] = 0.12;
+	/* its flames, not the floor under them */
+	low[1] = 0.20;
 	low[2] = at[2];
-	(void) lrg_fire_system_ignite (house->fire, low, 0.3, 950.0);
+	(void) lrg_fire_system_ignite (house->fire, low, 0.29, 950.0);
 }
 
 static void

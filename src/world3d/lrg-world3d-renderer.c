@@ -66,6 +66,7 @@
 #include "../lighting/lrg-reflection-probe.h"
 #include "../lighting/lrg-volumetric-fog.h"
 #include "../air/lrg-air-smoke.h"
+#include "../substance/lrg-condition-look-private.h"
 #include "../postprocess/lrg-post-effect.h"
 #include "../postprocess/effects/lrg-tonemap.h"
 #include "../graphics/lrg-light-set-private.h"
@@ -2413,6 +2414,7 @@ typedef struct
 	const gfloat         *seen;          /* a shadow pass's view projection: what is outside is not drawn */
 	Shader                lit_shader;    /* what non-UNLIT items use */
 	Shader                unlit_shader;  /* what UNLIT items use in lit modes */
+	gboolean              coats;         /* what lies on things was drawn before the smoke */
 } Replay;
 
 /* Whether the static batch takes @item instead of the opaque pass. */
@@ -5201,6 +5203,8 @@ transparent_item (const LrgRenderItem *item,
 	Replay             *r = (Replay *) user_data;
 	LrgWorld3DRenderer *self = r->self;
 
+	if (r->coats && _lrg_condition_is_coat (item->material))
+		return;
 	if (self->glass_on)
 	{
 		if (item_is_glass (self, item))
@@ -5217,6 +5221,16 @@ transparent_item (const LrgRenderItem *item,
 		r->moving_into = 0;
 	}
 	replay_item (item, category, user_data);
+}
+
+/* Wet, rust and char on things (LrgConditionLook). */
+static void
+coat_item (const LrgRenderItem *item,
+           LrgRenderCategory    category,
+           gpointer             user_data)
+{
+	if (_lrg_condition_is_coat (item->material))
+		replay_item (item, category, user_data);
 }
 
 typedef struct
@@ -5722,6 +5736,18 @@ render_core (LrgWorld3DRenderer   *self,
 		gfloat            much = 1.0f;
 		guint             k;
 
+		if (self->gpu && _lrg_condition_has_coats ())
+		{
+			r.pass = LRG_WORLD3D_RENDER_PASS_TRANSPARENT;
+			EndMode3D ();
+			enter_target (target, iw, ih);
+			begin_3d (proj_m, self->cur_view);
+			rlDisableDepthMask ();
+			lrg_render_list_foreach (list, LRG_RENDER_CATEGORY_TRANSPARENT, coat_item, &r);
+			rlDrawRenderBatchActive ();
+			rlEnableDepthMask ();
+			r.coats = TRUE;
+		}
 		prof_begin ("world3d.smoke");
 		if (env != NULL)
 		{

@@ -342,9 +342,31 @@ struct _ConditionSkin
 	gboolean       seen;
 };
 
+static gint n_coats;             /* that there are */
+
+static GQuark
+coat_quark (void)
+{
+	return g_quark_from_static_string ("lrg-condition-coat");
+}
+
+gboolean
+_lrg_condition_has_coats (void)
+{
+	return g_atomic_int_get (&n_coats) > 0;
+}
+
+gboolean
+_lrg_condition_is_coat (GObject *material)
+{
+	return material != NULL && g_object_get_qdata (material, coat_quark ()) != NULL;
+}
+
 static void
 skin_undo (ConditionSkin *self)
 {
+	if (self->material != NULL)
+		(void) g_atomic_int_add (&n_coats, -1);
 	if (self->entity != NULL)
 	{
 		LrgEntity3D *parent = lrg_entity3d_get_parent (self->entity);
@@ -541,6 +563,8 @@ skin_make (ConditionSkin       *self,
 	self->material = lrg_material_new ();
 	lrg_material_set_name (self->material, "condition");
 	lrg_material_set_blend_mode (self->material, LRG_MATERIAL_BLEND_ALPHA);
+	g_object_set_qdata (G_OBJECT (self->material), coat_quark (), GUINT_TO_POINTER (1u));
+	g_atomic_int_inc (&n_coats);
 	lrg_material_set_roughness (self->material, 1.0f);
 	lrg_material_set_metallic (self->material, 1.0f);
 	lrg_material_set_texture (self->material, LRG_MATERIAL_SLOT_ALBEDO, self->color);

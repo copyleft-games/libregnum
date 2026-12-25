@@ -39,4 +39,9 @@ G_GNUC_INTERNAL void _lrg_condition_skin_update (ConditionSkin          **self,
                                                  gpointer                 component);
 G_GNUC_INTERNAL void _lrg_condition_skin_free   (ConditionSkin           *self);
 
+/* A coat belongs to its thing: LrgWorld3DRenderer draws it before smoke and flames, or it
+ * would lie over a fire that burns in front of it. */
+G_GNUC_INTERNAL gboolean _lrg_condition_has_coats (void);
+G_GNUC_INTERNAL gboolean _lrg_condition_is_coat   (GObject *material);
+
 G_END_DECLS
