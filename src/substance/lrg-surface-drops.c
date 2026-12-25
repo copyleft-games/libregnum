@@ -34,7 +34,7 @@
 #define MOST_POINTS  (200000)
 #define MOST_AIR     (4096)
 #define FAR_FALL     (4.0)           /* s */
-#define STEP         (0.008)         /* s, the longest for what runs */
+#define STEP         (0.0084)        /* s, the longest for what runs */
 #define MOST_STEPS   (64)
 #define TOP_SPEED    (20.0f)         /* m/s along the surface */
 #define TOP_ACC      (3000.0f)       /* m/s2: more is a jump */
@@ -260,6 +260,10 @@ struct _LrgSurfaceDrops
 	Falling     *fall;
 	guint        n_fall;
 	guint32      numbers;
+	gdouble      film_time;    /* s, of the film */
+	guint        film_steps;
+	gdouble     *moved;        /* when the film at a point was last looked at */
+	guint8      *naps;         /* for how many steps it need not be */
 	guint32      frames;       /* counted on their own: a serial number may go up by several */
 	gboolean     moving_on;    /* the drops are gone through one by one */
 
@@ -1098,8 +1102,10 @@ wet (LrgSurfaceDrops *self,
 	self->fog[i] = (gfloat) ((self->fog[i] * self->film[i] + fog * volume) / all);
 	self->film[i] = all;
 	self->stain[i] += stain;
+	self->naps[i] = 0;
 	if (!self->wet[i])
 	{
+		self->moved[i] = self->film_time;
 		self->wet[i] = 1;
 		self->wets[self->n_wets++] = i;
 	}
@@ -2392,16 +2398,27 @@ bead_at (LrgSurfaceDrops *self,
 
 static void
 step_film (LrgSurfaceDrops *self,
-           gdouble          dt,
+           gdouble          step,
            gdouble          whole)       /* of all steps in the first, else 0 */
 {
 	const guint n = self->n_wets;
 	guint       w;
 
+	/* in the order they lie in memory: this goes through all of them */
+	if (self->film_steps++ % 64 == 0 && n > 256)
+	{
+		guint i;
+
+		for (i = w = 0; i < self->n_points; i++)
+			if (self->wet[i])
+				self->wets[w++] = i;
+	}
+	self->film_time += step;
+
 	for (w = 0; w < n; w++)
 	{
 		const guint   i = self->wets[w];
-		const gdouble h = self->film[i] / self->area[i];
+		gdouble       h;
 		const Now    *q;
 		gfloat        g[3];
 		gdouble       on;
@@ -2412,10 +2429,36 @@ step_film (LrgSurfaceDrops *self,
 		guint         k;
 		gint          to = -1;
 		gdouble       back = 0.0;
+		gdouble       dt = step;
 
+		if (self->naps[i] > 0)
+		{
+			self->naps[i]--;
+			continue;
+		}
+		h = self->film[i] / self->area[i];
 		/* what is thinner than a wave of light holds on by itself */
 		if (h < 4e-7 && self->change[i] <= 0.0)
+		{
+			self->moved[i] = self->film_time;
+			self->naps[i] = 30;
 			continue;
+		}
+		/* A thin film creeps: when it goes less than a twelfth of the way to the
+		 * next point in eight steps, in four or in two, one of that length does. */
+		if (self->fog[i] < 0.5f)
+		{
+			const gdouble slides = self->rho * 10.0 * h * h / (3.0 * self->eta);
+			const gdouble way = 12.0 * MAX (slides, self->torn[i] ? self->retreat[i] : 0.0) * step / self->gap[i];
+			const guint   rest = way * 8.0 < 1.0 ? 8 : way * 4.0 < 1.0 ? 4 : way * 2.0 < 1.0 ? 2 : 1;
+
+			dt = self->film_time - self->moved[i];
+			self->moved[i] = self->film_time;
+			/* not all in the same step */
+			self->naps[i] = (guint8) (rest - 1 - (rest > 1 && self->chance[i] % 4 == (self->film_steps & 3)));
+		}
+		else
+			self->moved[i] = self->film_time;
 		/* fine dew stays where it is until its beads touch */
 		if (self->fog[i] >= 0.5f && h < 0.5 * TEAR)
 		{
@@ -2496,6 +2539,8 @@ step_film (LrgSurfaceDrops *self,
 				self->change_stain[j] += c;
 				if (!self->wet[j])
 				{
+					self->moved[j] = self->film_time;
+					self->naps[j] = 0;
 					self->wet[j] = 1;
 					self->wets[self->n_wets++] = j;
 					self->fog[j] = 0.0f;
@@ -2529,7 +2574,9 @@ step_film (LrgSurfaceDrops *self,
 		}
 		if (out > 0.0)
 		{
-			const gdouble keep = MIN (0.9 * self->film[i] / out, 1.0);
+			/* it gets slower as it gets thinner: dh/dt = -k h^3, over all of the time */
+			const gdouble c = out / self->film[i];
+			const gdouble keep = MIN ((1.0 - 1.0 / sqrt (1.0 + 2.0 * c)) / c, 0.9 / c);
 
 			for (k = self->first[i]; k < self->first[i + 1] && k - self->first[i] < G_N_ELEMENTS (share); k++)
 			{
@@ -2545,6 +2592,8 @@ step_film (LrgSurfaceDrops *self,
 				self->change_stain[j] += c;
 				if (!self->wet[j])
 				{
+					self->moved[j] = self->film_time;
+					self->naps[j] = 0;
 					self->wet[j] = 1;
 					self->wets[self->n_wets++] = j;
 					self->fog[j] = 0.0f;
@@ -2610,6 +2659,14 @@ step_film (LrgSurfaceDrops *self,
 		{
 			const guint i = self->wets[w];
 
+			if (self->change[i] == 0.0 && self->film[i] > 1e-18)
+			{
+				self->wets[kept++] = i;
+				continue;
+			}
+			/* much more has come: it may go on at once */
+			if (self->change[i] > 0.5 * self->film[i])
+				self->naps[i] = 0;
 			self->film[i] = self->film[i] + self->change[i];
 			self->stain[i] = MAX (self->stain[i] + self->change_stain[i], 0.0);
 			self->change[i] = self->change_stain[i] = 0.0;
@@ -4730,7 +4787,7 @@ _lrg_surface_drops_get_bounds (LrgSurfaceDrops *self,
  * Saves
  * ========================================================================== */
 
-#define STATE_VERSION (2)
+#define STATE_VERSION (3)
 
 static const gchar *
 lrg_surface_drops_get_state_id (LrgSimStateful *stateful)
@@ -4780,6 +4837,11 @@ pass_state (LrgSurfaceDrops *self,
 	PASS (self->left);
 	PASS (self->dice);
 	PASS (self->serial);
+	PASS (self->frames);
+	PASS (self->film_steps);
+	PASS (self->film_time);
+	if (!isfinite (self->film_time))
+		return FALSE;
 	for (i = 0; i < self->n; i++)
 		if (!pass (&self->drops[i], DROP_SAVED, data))
 			return FALSE;
@@ -4799,6 +4861,10 @@ pass_state (LrgSurfaceDrops *self,
 		PASS (self->film[p]);
 		PASS (self->stain[p]);
 		PASS (self->fog[p]);
+		PASS (self->moved[p]);
+		PASS (self->naps[p]);
+		if (!(self->moved[p] >= self->film_time - 10.0 && self->moved[p] <= self->film_time))
+			self->moved[p] = self->film_time;
 	}
 	for (i = 0; i < POSES; i++)
 	{
@@ -4874,6 +4940,9 @@ dry_off (LrgSurfaceDrops *self)
 	memset (self->film, 0, sizeof (gdouble) * self->n_points);
 	memset (self->stain, 0, sizeof (gdouble) * self->n_points);
 	memset (self->fog, 0, sizeof (gfloat) * self->n_points);
+	memset (self->moved, 0, sizeof (gdouble) * self->n_points);
+	memset (self->naps, 0, self->n_points);
+	self->film_time = 0.0;
 	memset (self->wet, 0, self->n_points);
 	memset (self->grid, 0xff, sizeof (gint32) * GRID);
 	memset (self->crust, 0, sizeof (gdouble) * self->n_points);
@@ -5050,6 +5119,8 @@ lrg_surface_drops_finalize (GObject *object)
 	g_free (self->now);
 	g_free (self->stamp);
 	g_free (self->past);
+	g_free (self->moved);
+	g_free (self->naps);
 	g_free (self->drops);
 	g_free (self->grid);
 	g_free (self->fall);
@@ -5169,6 +5240,8 @@ lrg_surface_drops_new (const LrgMeshData  *mesh,
 	self->now = g_new0 (Now, self->n_points);
 	self->stamp = g_new0 (guint32, self->n_points);
 	self->past = g_new0 (Past, self->n_points);
+	self->moved = g_new0 (gdouble, self->n_points);
+	self->naps = g_new0 (guint8, self->n_points);
 	self->gap = g_new (gfloat, self->n_points);
 	self->puddle = g_new0 (gfloat, self->n_points);
 	self->retreat = g_new0 (gfloat, self->n_points);
