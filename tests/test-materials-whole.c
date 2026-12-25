@@ -194,6 +194,46 @@ test_pairs (void)
 		}
 }
 
+/* The components of each thing the other way round in the file: all goes the same way. */
+static void
+test_order (void)
+{
+	g_autofree gchar     *dir = g_test_build_filename (G_TEST_DIST, "fixtures", NULL);
+	g_autofree gchar     *text = level_text ("all: on", "air3d");
+	g_auto(GStrv)         lines = g_strsplit (text, "\n", -1);
+	g_autofree gchar     *turned = NULL;
+	gchar                *sums[2];
+	guint                 i, k, end;
+
+	for (i = 0; lines[i] != NULL; i = MAX (end, i + 1))
+	{
+		for (end = i; lines[end] != NULL && g_str_has_prefix (lines[end], "      - {type:"); end++)
+			;
+		for (k = 0; k < (end - i) / 2; k++)
+		{
+			gchar *line = lines[i + k];
+
+			lines[i + k] = lines[end - 1 - k];
+			lines[end - 1 - k] = line;
+		}
+	}
+	turned = g_strjoinv ("\n", lines);
+	g_assert_cmpstr (turned, !=, text);
+	for (i = 0; i < 2; i++)
+	{
+		g_autoptr(LrgLevel)   level = read_level (i == 0 ? text : turned);
+		g_autoptr(LrgWorld3D) world = lrg_world3d_new ();
+		g_autoptr(GError)     error = NULL;
+
+		g_assert_true (lrg_level_instantiate_3d_with_base_dir (level, world, NULL, dir, &error));
+		lrg_world3d_ensure_physics (world);
+		sums[i] = sum_of (world, 120);
+	}
+	g_assert_cmpstr (sums[0], ==, sums[1]);
+	g_free (sums[0]);
+	g_free (sums[1]);
+}
+
 /* ==========================================================================
  * Saves
  * ========================================================================== */
@@ -800,6 +840,7 @@ main (int    argc,
 	g_test_init (&argc, &argv, NULL);
 	g_assert_true (lrg_engine_startup (lrg_engine_get_default (), NULL));
 	g_test_add_func ("/materials-whole/pairs", test_pairs);
+	g_test_add_func ("/materials-whole/order", test_order);
 	g_test_add_func ("/materials-whole/ten-minutes", test_ten_minutes);
 	g_test_add_func ("/materials-whole/ten-years", test_ten_years);
 	g_test_add_func ("/materials-whole/one-after-another", test_one_after_another);
