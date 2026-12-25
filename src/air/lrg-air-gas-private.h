@@ -251,6 +251,19 @@ typedef struct
 typedef gdouble (*AirWallFunc) (AirWall  *wall,
                                 gpointer  data);
 
+/* What flames and fires have made of the air of rooms since the beginning, less what they
+ * took: kg of each species and J of heat. */
+G_GNUC_INTERNAL void     _lrg_air_gas_get_burnt    (LrgAirGas     *self,
+                                                    gdouble       *out_mass,
+                                                    gdouble       *out_heat);
+/* Something burnt in the layers of a room, which held @mass and @energy before it and
+ * holds @now_mass and @now_energy: the gas hears of the rest as if it had come from
+ * outside. */
+G_GNUC_INTERNAL void     _lrg_air_gas_burnt_in     (LrgAirGas     *self,
+                                                    const gdouble *mass,
+                                                    gdouble        energy,
+                                                    const gdouble *now_mass,
+                                                    gdouble        now_energy);
 G_GNUC_INTERNAL void     _lrg_air_gas_visit_walls  (LrgAirGas     *self,
                                                     AirWallFunc    func,
                                                     gpointer       data);

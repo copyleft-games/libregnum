@@ -128,7 +128,8 @@ typedef struct
 {
 	guint   room;
 	guint   pocket;                 /* number in the flow, from 1 on */
-	gdouble liquid;                 /* m3 */
+	gdouble liquid;                 /* m3, with what bodies in it take */
+	gdouble sunk;                   /* m3 of these */
 	gdouble area;                   /* m2 of surface */
 	gdouble dry;                    /* m3 that evaporate in this step, for a m2 */
 	gdouble point[3];               /* of the largest column */

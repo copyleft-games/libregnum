@@ -1970,6 +1970,7 @@ count_column (const LiquidColumn *c,
 		BondRoom *r = room_of (self, *c->mark);
 
 		r->liquid += c->volume;
+		r->sunk += c->sunk;
 		count_surface (r, c);
 		return 0.0;
 	}
@@ -1977,6 +1978,7 @@ count_column (const LiquidColumn *c,
 	if (over == 0)
 		return 0.0;
 	count_surface (room_of (self, over), c);
+	room_of (self, over)->sunk += c->sunk;
 	/* through a hatch: each has what is in it, and the one on top what is too much */
 	{
 		const BondStorey *s = &g_array_index (self->storeys, BondStorey, *c->mark & ~STOREYS);
@@ -2076,19 +2078,32 @@ count_space (const LiquidColumn *c,
 	return 0.0;
 }
 
+/* m3 of what bodies take in the liquid of a room that its air does not feel.  Bodies are no
+ * walls to the air: a crate had its room of it before it fell into the water, and nothing
+ * is pressed together when it does.  Once the room is nearly full there is only what the
+ * floors count, and it comes to that by and by. */
+static gdouble
+had_before (gdouble whole,
+            gdouble liquid,
+            gdouble sunk)
+{
+	return CLAMP (((whole - liquid) / MAX (whole, 1e-9) - 0.1) / 0.3, 0.0, 1.0) * MAX (sunk, 0.0);
+}
+
 /* m3 that a room has beside its liquid.  The grid of the air and the floors count
  * walls that are off the lattice each in its way: that matters once it is nearly full. */
 static gdouble
 vacancy_of (LrgBond      *self,
             guint         room,
             const AirMix *mix,
-            gdouble       liquid)
+            gdouble       liquid,
+            gdouble       sunk)
 {
 	const gdouble  whole = mix->volume + mix->liquid;
 	const BondTie *tie;
 
 	if (whole - liquid > 0.1 * whole)
-		return whole - liquid;
+		return whole - liquid + had_before (whole, liquid, sunk);
 	if (!self->counted)
 	{
 		self->counted = TRUE;
@@ -2186,6 +2201,7 @@ join_floors (LrgBond *self)
 		const LrgAirRoom *room = lrg_air_snapshot_get_room (self->place, i);
 		const guint       at = GPOINTER_TO_UINT (g_hash_table_lookup (self->room_index, GUINT_TO_POINTER (room->id)));
 		const gdouble     liquid = at != 0 ? g_array_index (self->rooms, BondRoom, at - 1u).liquid : 0.0;
+		const gdouble     sunk = at != 0 ? g_array_index (self->rooms, BondRoom, at - 1u).sunk : 0.0;
 		BondTie          *tie;
 		AirMix            mix;
 		gdouble           vacancy;
@@ -2198,7 +2214,7 @@ join_floors (LrgBond *self)
 			self->work += _lrg_air_gas_set_liquid (self->gas, room->id, 0.0);
 			continue;
 		}
-		vacancy = vacancy_of (self, room->id, &mix, liquid);
+		vacancy = vacancy_of (self, room->id, &mix, liquid, sunk);
 		tie = tie_of (self, room->id);
 		/* what came and went since, taps and rain; how much air there is is known */
 		self->work += _lrg_air_gas_set_liquid (self->gas, room->id, mix.liquid + mix.volume
@@ -3026,10 +3042,23 @@ lrg_bond_get_ledger (LrgBond       *self,
 		gdouble mass[BOND_N];
 		gdouble energy;
 
+		gdouble burnt[BOND_N];
+		gdouble heat;
+		gdouble fuel = 0.0;
+
 		lrg_air_gas_get_total (self->gas, mass, &energy);
+		_lrg_air_gas_get_burnt (self->gas, burnt, &heat);
 		for (k = 0; k < BOND_N; k++)
+		{
 			out->gas[k] += mass[k];
+			out->gas_made[k] += burnt[k];
+			fuel += burnt[k];
+		}
 		out->energy += energy;
+		out->heat += heat;
+		/* what solid things gave to it when they burnt came from outside */
+		out->gas_made[LRG_AIR_CARBON_DIOXIDE] -= fuel;
+		out->gas_left[LRG_AIR_CARBON_DIOXIDE] -= fuel;
 	}
 }
 
