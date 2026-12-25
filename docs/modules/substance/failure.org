@@ -57,6 +57,7 @@ For a level, one node with =failure3d=; for one thing, the same names on its =fa
 In the editor they are properties of both components. In code and scripts:
 
 #+begin_src c
+LrgWorld3D         *world = lrg_world3d_new ();
 LrgFailureSettings *on = lrg_failure_settings_new ();
 
 lrg_failure_settings_set_switch (on, LRG_FAILURE_PART_SCARS, LRG_FAILURE_SWITCH_ON);
