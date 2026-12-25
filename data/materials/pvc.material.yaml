@@ -22,7 +22,7 @@ water-angle: 92 degrees
 water-angle-spread: 17 degrees
 water-capacity: 0.002
 color: "#8c9196"
-soot-share: 0.172
+soot-share: 0.065
 sources:
   Lyon and Janssens, Polymer Flammability, DOT/FAA/AR-05/14, table A-3, PVC (rigid): density, conductivity, heat-capacity
   roechling.com data sheet Trovidur PN, PVC-U: stiffness, compressive-strength, bending-strength, strain-at-break, expansion, water-capacity
@@ -36,4 +36,4 @@ sources:
   engineeringtoolbox.com/emissivity-coefficients-d_447.html, PVC: emissivity
   accudynetest.com/polytable_01.html, PVC, advancing 91.9, receding 75.3: water-angle, water-angle-spread
   guess: toughness, color
-  "guess: Tewarson, SFPE Handbook, yields of well ventilated fires, not looked up": soot-share
+  "Tewarson 2008, Fire Safety Science 9, 1153, table 2, 0.168 of its carbon": soot-share

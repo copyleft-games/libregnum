@@ -49,4 +49,4 @@ sources:
   "guess: resistant heartwood (EN 350, class 2)": rot-delay
   "guess: resistant heartwood (Wood Handbook table 14-1), a post in the ground some 15 to 20 years": rot-rate
   guess: color
-  "guess: Wood Handbook FPL-GTR-190 chapter 16, weather takes some 6 mm of softwood and 3 mm of dense hardwood in a century, not looked up, by a mean sun of 130 W/m2": chalking-rate
+  "guess: half of what goes of softwood, 6 mm in a century by Browne 1960 as Williams and others of the Forest Products Laboratory have it; by a mean sun of 130 W/m2": chalking-rate

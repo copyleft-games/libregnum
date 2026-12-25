@@ -41,4 +41,4 @@ sources:
   en.wikipedia.org/wiki/Polystyrene, 0.03 to 0.1 %: water-capacity
   "guess: a little less than at rest": friction
   guess: color
-  "guess: Tewarson, SFPE Handbook, yields of well ventilated fires, not looked up": soot-share
+  "Tewarson 2008, Fire Safety Science 9, 1153, table 2, 0.178 of its carbon": soot-share

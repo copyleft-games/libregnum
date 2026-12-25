@@ -44,5 +44,6 @@ sources:
   engineeringtoolbox.com/emissivity-coefficients-d_447.html, polypropylene: emissivity
   accudynetest.com/polytable_01.html, polypropylene: water-angle, water-angle-spread
   ineos.com, Typical Engineering Properties of Polypropylene, a day under water, less than that: water-capacity
-  guess: toughness, color, pyrolysis-energy, sun-dose
-  "guess: Tewarson, SFPE Handbook, yields of well ventilated fires, not looked up": soot-share
+  guess: toughness, color, pyrolysis-energy
+  "Tewarson 2008, Fire Safety Science 9, 1153, table 2, 0.069 of its carbon": soot-share
+  "guess: without a stabiliser a thin fibre has half of its strength after 36 kLy, 1.5 GJ/m2, in Florida (US patent 4208522, table III); a solid piece takes longer": sun-dose
