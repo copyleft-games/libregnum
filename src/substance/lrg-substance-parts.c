@@ -1027,8 +1027,13 @@ _lrg_substance_parts_read_project (const gchar *manifest)
 	YamlNode                     *root;
 	YamlNode                     *node = NULL;
 
+	/* a game that was handed out has its project in its pack */
+	if (manifest == NULL)
+		text = _lrg_substance_library_read_packed ("project.ryaml");
+	else
+		g_file_get_contents (manifest, &text, NULL, NULL);
 	/* nearly every project says nothing of materials: then nothing is parsed */
-	if (manifest == NULL || !g_file_get_contents (manifest, &text, NULL, NULL) || strstr (text, "materials") == NULL)
+	if (text == NULL || strstr (text, "materials") == NULL)
 	{
 		g_clear_pointer (&known_text, g_free);
 		_lrg_substance_parts_set_of_file (NULL, NULL);
@@ -1049,7 +1054,7 @@ _lrg_substance_parts_read_project (const gchar *manifest)
 		parts = lrg_substance_parts_new ();
 		if (!lrg_substance_parts_load_yaml (parts, node, &error))
 		{
-			lrg_warning (LRG_LOG_DOMAIN_CORE, "%s: %s; no part is switched by it", manifest, error->message);
+			lrg_warning (LRG_LOG_DOMAIN_CORE, "%s: %s; no part is switched by it", manifest != NULL ? manifest : "project.ryaml of the pack", error->message);
 			g_clear_object (&parts);
 		}
 	}

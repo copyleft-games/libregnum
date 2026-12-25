@@ -31,6 +31,8 @@ G_BEGIN_DECLS
 #define SUBSTANCE_MAX_CURVE (64u)         /* points of a curve */
 #define SUBSTANCE_MAX_BASES (32u)         /* a chain of based-on */
 #define SUBSTANCE_MAX_NAME  (64u)
+/* where an exported game has the materials of the engine in its pack */
+#define SUBSTANCE_PACK_PREFIX "libregnum/materials/"
 
 /* ---- units ---- */
 
@@ -299,6 +301,19 @@ void _lrg_substance_library_renew (LrgSubstanceLibrary *self,
  * nobody has asked for a material yet.  A level says which project it is in. */
 G_GNUC_INTERNAL
 void _lrg_substance_library_note_level (const gchar *folder);
+/* a pack that was opened: a name kept, nothing read */
+G_GNUC_INTERNAL
+void _lrg_substance_library_note_pack (const gchar *filename,
+                                       const gchar *password);
+/* the text @name of the last pack that has it, NULL */
+G_GNUC_INTERNAL
+gchar * _lrg_substance_library_read_packed (const gchar *name);
+/* data/materials of the engine, NULL when it was left behind */
+G_GNUC_INTERNAL
+gchar * _lrg_substance_library_find_engine_folder (void);
+/* whether @name ends as files of materials do */
+G_GNUC_INTERNAL
+gboolean _lrg_substance_is_file_name (const gchar *name);
 G_GNUC_INTERNAL
 void _lrg_substance_library_note_mod (const gchar *folder,
                                       gboolean     there);

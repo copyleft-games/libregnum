@@ -18,6 +18,7 @@
 #include "../lrg-version.h"
 #include "lrg-substance.h"
 #include "lrg-substance-pair.h"
+#include "../core/lrg-asset-pack.h"
 
 G_BEGIN_DECLS
 
@@ -108,6 +109,40 @@ void lrg_substance_library_add_folder (LrgSubstanceLibrary *self,
 LRG_AVAILABLE_IN_ALL
 void lrg_substance_library_remove_folder (LrgSubstanceLibrary *self,
                                           const gchar         *folder);
+
+/**
+ * lrg_substance_library_add_pack:
+ * @self: an #LrgSubstanceLibrary
+ * @pack: an open pack; it may be closed afterwards
+ * @place: how near its materials are
+ *
+ * Takes over the materials, classes, pairs and properties of a pack: those in its
+ * folders materials and assets/materials, and at its root.  What the exporter took
+ * along of the engine (lrg_pack_writer_set_materials()) goes to
+ * %LRG_SUBSTANCE_PLACE_ENGINE.
+ *
+ * The default library does this by itself for every pack that is opened, when somebody
+ * asks for a material.
+ *
+ * Returns: how many files it has
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+guint lrg_substance_library_add_pack (LrgSubstanceLibrary *self,
+                                      LrgAssetPack        *pack,
+                                      LrgSubstancePlace    place);
+
+/**
+ * lrg_substance_library_remove_pack:
+ * @self: an #LrgSubstanceLibrary
+ * @filename: (type filename): of a pack that was added
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_substance_library_remove_pack (LrgSubstanceLibrary *self,
+                                        const gchar         *filename);
 
 /**
  * lrg_substance_library_get_folders:

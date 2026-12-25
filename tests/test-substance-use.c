@@ -279,6 +279,143 @@ test_panel (EditorAppFixture *f,
 	efx_frames (f, 2);
 }
 
+static void
+remove_tree (const gchar *folder)
+{
+	g_autoptr(GDir) dir = g_dir_open (folder, 0, NULL);
+	const gchar    *name;
+
+	while (dir != NULL && (name = g_dir_read_name (dir)) != NULL)
+	{
+		g_autofree gchar *path = g_build_filename (folder, name, NULL);
+
+		if (g_file_test (path, G_FILE_TEST_IS_DIR) && !g_file_test (path, G_FILE_TEST_IS_SYMLINK))
+			remove_tree (path);
+		else
+			g_unlink (path);
+	}
+	g_rmdir (folder);
+}
+
+static void
+put (const gchar *folder,
+     const gchar *name,
+     const gchar *text)
+{
+	g_autofree gchar  *path = g_build_filename (folder, name, NULL);
+	g_autofree gchar  *parent = g_path_get_dirname (path);
+	g_autoptr(GError)  error = NULL;
+
+	g_mkdir_with_parents (parent, 0755);
+	g_file_set_contents (path, text, -1, &error);
+	g_assert_no_error (error);
+}
+
+static guint
+files_of (const gchar        *project,
+          LrgSubstanceSwitch  take,
+          const gchar        *begin)
+{
+	g_autoptr(LrgPackWriter) writer = lrg_pack_writer_new ();
+	g_autoptr(GError)        error = NULL;
+	g_auto(GStrv)            files = NULL;
+	guint                    n = 0;
+	guint                    i;
+
+	lrg_pack_writer_set_project (writer, project);
+	lrg_pack_writer_set_materials (writer, take);
+	lrg_pack_writer_scan (writer, &error);
+	g_assert_no_error (error);
+	files = lrg_pack_writer_get_files (writer);
+	for (i = 0; files[i] != NULL; i++)
+		n += g_str_has_prefix (files[i], begin) ? 1 : 0;
+	return n;
+}
+
+/* A game that is handed out: its pack has its own materials and those of the engine,
+ * and they are found in it when nothing else is there. */
+static void
+test_exported (void)
+{
+	g_autoptr(GError)               error = NULL;
+	g_autofree gchar               *folder = g_dir_make_tmp ("lrg-exported-XXXXXX", &error);
+	g_autofree gchar               *project = g_build_filename (folder, "game", NULL);
+	g_autofree gchar               *plain = g_build_filename (folder, "plain", NULL);
+	g_autofree gchar               *file = g_build_filename (folder, "pack.rres", NULL);
+	g_autoptr(LrgPackWriter)        writer = lrg_pack_writer_new ();
+	g_autoptr(LrgSubstanceLibrary)  library = lrg_substance_library_new ();
+	LrgSubstance                   *crystal;
+	LrgSubstance                   *oak;
+	g_autofree gchar               *from = NULL;
+
+	g_assert_no_error (error);
+	put (plain, "project.ryaml", "project: {name: P}\n");
+	put (plain, "levels/a.rlevel", "name: a\nnodes: []\n");
+	/* a game without materials is packed as ever */
+	g_assert_cmpuint (files_of (plain, LRG_SUBSTANCE_SWITCH_UNSAID, ""), ==, 2);
+	g_assert_cmpuint (files_of (plain, LRG_SUBSTANCE_SWITCH_ON, "libregnum/materials/"), >, 120);
+	put (plain, "levels/a.rlevel", "name: a\nnodes: []\nmaterials: { weight: on }\n");
+	g_assert_cmpuint (files_of (plain, LRG_SUBSTANCE_SWITCH_UNSAID, "libregnum/materials/"), >, 120);
+	g_assert_cmpuint (files_of (plain, LRG_SUBSTANCE_SWITCH_OFF, "libregnum/materials/"), ==, 0);
+
+	put (project, "project.ryaml", "project: {name: P}\nmaterials: { joints: 3 }\n");
+	put (project, "materials/pack-crystal.material.yaml", "type: material\nbased-on: window-glass\ndensity: 3200\npack-glow: 40 lm\n");
+	put (project, "materials/pack-glass.material.yaml", "type: material\nbased-on: window-glass\npack-hum: 3 kHz\n");
+	put (project, "assets/materials/deep/oak.material.yaml", "type: material\nbased-on: oak\ndensity: 900\n");
+	put (project, "materials/game.material-properties.yaml", "type: material-properties\npack-hum: { unit: Hz, otherwise: 50 }\n");
+	put (project, "materials/game.material-pairs.yaml", "type: material-pairs\npack-crystal on oak: { friction: 0.77 }\n");
+	put (project, "notes/spruce.material.yaml", "this is no material\n");
+	lrg_pack_writer_set_project (writer, project);
+	lrg_pack_writer_scan (writer, &error);
+	g_assert_no_error (error);
+	g_assert_nonnull (strstr (lrg_pack_writer_get_log (writer), "of the engine taken along"));
+	lrg_pack_writer_write_rres (writer, file, &error);
+	g_assert_no_error (error);
+	{
+		g_autoptr(LrgAssetPack) pack = lrg_asset_pack_new (file, &error);
+
+		g_assert_no_error (error);
+		g_assert_cmpuint (lrg_substance_library_add_pack (library, pack, LRG_SUBSTANCE_PLACE_PROJECT), >, 120);
+	}
+	/* the pack is closed; nothing of this library is on the disk */
+	crystal = lrg_substance_library_get (library, "pack-crystal", &error);
+	g_assert_no_error (error);
+	g_assert_cmpfloat (ask (crystal, "density"), ==, 3200.0);
+	g_assert_cmpfloat (ask (crystal, "stiffness"), ==, 70e9);
+	g_assert_cmpfloat (ask (crystal, "pack-hum"), ==, 50.0);
+	oak = lrg_substance_library_get (library, "oak", &error);
+	g_assert_no_error (error);
+	g_assert_cmpfloat (ask (oak, "density"), ==, 900.0);
+	g_assert_cmpfloat (ask (oak, "conductivity"), ==, 0.19);
+	from = lrg_substance_get_path (oak);
+	g_assert_true (g_str_has_suffix (from, "pack.rres!/assets/materials/deep/oak.material.yaml"));
+	{
+		g_autoptr(LrgSubstancePair) pair = lrg_substance_library_get_pair (library, crystal, oak);
+
+		g_assert_cmpfloat (lrg_substance_pair_get_friction (pair, 0.0, NAN), ==, 0.77);
+	}
+	g_assert_cmpuint (lrg_substance_library_refresh (library), ==, 0);
+	/* the default library has it because the game opened the pack */
+	g_assert_cmpfloat (ask (get ("pack-crystal"), "density"), ==, 3200.0);
+	g_assert_cmpfloat (ask (get ("oak"), "density"), ==, 900.0);
+	/* and a level without a folder is of the project in the pack */
+	{
+		g_autoptr(LrgLevelSerializer) serializer = lrg_level_serializer_new ();
+		g_autoptr(LrgLevel)           level = lrg_level_serializer_load_from_data (serializer, "name: a\nnodes: []\n", -1, &error);
+		g_autoptr(LrgWorld3D)         world = lrg_world3d_new ();
+
+		g_assert_no_error (error);
+		g_assert_true (lrg_level_instantiate_3d (level, world, NULL, NULL));
+		g_assert_true (lrg_substance_part_is_on (G_OBJECT (world), "joints"));
+		g_assert_cmpfloat (lrg_substance_part_get_factor (NULL, "joints"), ==, 3.0);
+	}
+	lrg_substance_library_remove_pack (library, file);
+	lrg_substance_library_remove_pack (lrg_substance_library_get_default (), file);
+	g_assert_null (lrg_substance_library_get (library, "pack-crystal", NULL));
+	g_assert_cmpfloat (ask (get ("oak"), "density"), ==, 762.0);
+	remove_tree (folder);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -294,5 +431,6 @@ main (int   argc,
 	g_test_add_func ("/substance-use/liquids", test_liquids);
 	g_test_add_func ("/substance-use/found", test_found);
 	g_test_add ("/substance-use/panel", EditorAppFixture, NULL, efx_setup, test_panel, efx_teardown);
+	g_test_add_func ("/substance-use/exported", test_exported);
 	return g_test_run ();
 }
