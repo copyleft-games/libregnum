@@ -25,6 +25,7 @@
 
 #include "config.h"
 
+#include <glib/gstdio.h>
 #include <math.h>
 #include <string.h>
 
@@ -158,6 +159,8 @@ struct _LrgEditorBenchPanel
 	gboolean             stale_chart;
 	gboolean             play;            /* the pictures, from the beginning */
 	guint                generation;      /* of the parts */
+	gfloat               since_look;      /* s since the project's file was looked at */
+	gint64               project_seen;    /* its date and size then */
 	gchar               *of_node;         /* GUID the switches are shown of */
 	gchar               *refused;         /* why the value that was typed last is not there; nullable */
 
@@ -869,7 +872,7 @@ sync_slots (LrgEditorBenchPanel *self)
 		}
 		lrg_widget_set_enabled (self->give_chip, node != NULL);
 		/* where there is no room for a hint only what can be pressed is there */
-		show (self->give_chip, node != NULL || !self->low);
+		show (self->give_chip, node != NULL || (!self->low && lrg_widget_get_width (self->slots_row) > scale_of (self) * 420.0f));
 	}
 }
 
@@ -2827,6 +2830,21 @@ lrg_editor_bench_panel_step (LrgWidget *widget,
 			self->held_for += delta_time;
 		if (self->held_for >= SETTLE)
 			write_held (self);
+	}
+	/* a second editor, or a hand, may switch parts of the project too: a look at the date
+	 * of its file once a second, and only on that page */
+	if (self->page == LRG_EDITOR_BENCH_PAGE_SWITCHES && self->project != NULL && delta_time > 0.0f && (self->since_look += delta_time) >= 1.0f)
+	{
+		g_autofree gchar *path = g_build_filename (self->project, "project.ryaml", NULL);
+		GStatBuf          info;
+		gint64            now = 0;
+
+		self->since_look = 0.0f;
+		if (g_stat (path, &info) == 0)
+			now = (gint64) info.st_mtime * 31 + (gint64) info.st_size;
+		if (now != self->project_seen)
+			self->generation = 0;
+		self->project_seen = now;
 	}
 	refresh (self);
 	if (self->page == LRG_EDITOR_BENCH_PAGE_TESTS && self->curve == 0)

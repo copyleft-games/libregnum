@@ -853,6 +853,63 @@ test_counts (EditorAppFixture *f,
 	lrg_substance_parts_set_text (lrg_substance_parts_get_default (), "", NULL);
 }
 
+/* Which stack a panel is in: the tab bar it shares, told by its neighbours. */
+static gboolean
+side_by_side (const gchar *layout,
+              const gchar *a,
+              const gchar *b)
+{
+	g_autofree gchar *way = g_strdup_printf ("tabs:[^:]*?(?<![\\w-])(%s(?![\\w-])[^:]*?(?<![\\w-])%s|%s(?![\\w-])[^:]*?(?<![\\w-])%s)(?![\\w-])", a, b, b, a);
+
+	return g_regex_match_simple (way, layout, 0, 0);
+}
+
+/* A layout somebody saved before there was a bench: it is a tab beside the viewport, as
+ * the documentation says, and what was in front is still. */
+static void
+test_old_layout (EditorAppFixture *f,
+                 gconstpointer     data)
+{
+	static const gchar *const later[] = { "bench", "weight", "materials", "air" };
+	g_autofree gchar *now = lrg_dock_area_save_layout (lrg_editor_app_get_dock (f->app));
+	g_autofree gchar *settings = g_build_filename (f->dir, "old.yaml", NULL);
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *old = NULL;
+	g_autofree gchar *after = NULL;
+	guint             i;
+
+	g_assert_true (side_by_side (now, "bench", "viewport"));
+	g_assert_false (side_by_side (now, "bench", "hierarchy"));
+	old = g_strdup (now);
+	for (i = 0; i < G_N_ELEMENTS (later); i++)
+	{
+		g_autofree gchar  *line = g_strdup_printf ("(\\n *- *%s(?=\\n)|(?<![\\w-])%s *, *|, *%s(?![\\w-]))", later[i], later[i], later[i]);
+		g_autoptr(GRegex)  regex = g_regex_new (line, 0, 0, NULL);
+		gchar             *less = g_regex_replace_literal (regex, old, -1, 0, "", 0, NULL);
+
+		g_free (old);
+		old = less;
+	}
+	g_assert_null (strstr (old, "bench"));
+	{
+		g_autoptr(LrgEditorSettings) kept = lrg_editor_settings_new ();
+
+		g_object_set (kept, "ui-layout", old, NULL);
+		g_assert_true (lrg_editor_settings_save (kept, settings, &error));
+		g_assert_no_error (error);
+	}
+	g_assert_true (lrg_editor_app_load_settings (f->app, settings, &error));
+	g_assert_no_error (error);
+	efx_frames (f, 2);
+	after = lrg_dock_area_save_layout (lrg_editor_app_get_dock (f->app));
+	g_assert_true (side_by_side (after, "bench", "viewport"));
+	g_assert_true (side_by_side (after, "weight", "assets"));
+	g_assert_false (side_by_side (after, "bench", "hierarchy"));
+	g_assert_cmpstr (lrg_dock_panel_get_id (lrg_dock_area_get_active_panel (lrg_editor_app_get_dock (f->app))), ==, "viewport");
+	(void) show_bench (f);
+	g_assert_nonnull (efx_find (f, "bench-list"));
+}
+
 static gdouble
 light_of (gdouble v)
 {
@@ -985,6 +1042,7 @@ main (int   argc,
 	ADD ("newcomer", test_newcomer);
 	ADD ("give", test_give);
 	ADD ("counts", test_counts);
+	ADD ("old-layout", test_old_layout);
 	ADD ("readable", test_readable);
 	return g_test_run ();
 }

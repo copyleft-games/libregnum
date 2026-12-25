@@ -838,6 +838,49 @@ editor_app_relative_path (LrgEditorApp *self,
 
 /* Builds the canvas theme from the settings: a theme file, else a preset,
  * with every metric scaled by ui-scale x font-size / 16. */
+/* A layout that was saved before a panel existed does not speak of it, and the dock puts
+ * those into its first stack, a narrow column at the left as a rule.  They go where new
+ * users have them, and what was in front stays there. */
+static void
+place_unmentioned (LrgEditorApp *self,
+                   const gchar  *layout)
+{
+	LrgDockArea     *dock = lrg_editor_window_get_dock (self->window);
+	g_autoptr(GList) docked = lrg_dock_area_get_panels (dock);
+	g_autoptr(GList) front = NULL;
+	g_autoptr(GList) homeless = NULL;
+	LrgDockPanel    *active = lrg_dock_area_get_active_panel (dock);
+	GList           *l;
+
+	for (l = docked; l != NULL; l = l->next)
+	{
+		const gchar      *id = lrg_dock_panel_get_id (l->data);
+		g_autofree gchar *word = g_strdup_printf ("(?<![\\w-])%s(?![\\w-])", id);
+		g_autofree gchar *ahead = g_strdup_printf ("active: *['\"]?%s(?![\\w-])", id);
+
+		if (g_regex_match_simple (word, layout, 0, 0))
+		{
+			if (g_regex_match_simple (ahead, layout, 0, 0))
+				front = g_list_prepend (front, l->data);
+		}
+		else if (!lrg_dock_area_is_panel_floating (dock, l->data))
+			homeless = g_list_prepend (homeless, l->data);
+	}
+	if (homeless == NULL)
+		return;
+	for (l = homeless; l != NULL; l = l->next)
+	{
+		g_autoptr(LrgDockPanel) kept = g_object_ref (l->data);
+
+		lrg_dock_area_remove_panel (dock, kept);
+		dock_default (self, lrg_dock_panel_get_id (kept));
+	}
+	for (l = front; l != NULL; l = l->next)
+		lrg_dock_area_present_panel (dock, l->data);
+	if (active != NULL && lrg_dock_panel_get_dock_area (active) != NULL)
+		lrg_dock_area_present_panel (dock, active);
+}
+
 static void
 apply_theme (LrgEditorApp *self)
 {
@@ -908,6 +951,8 @@ editor_app_apply_settings (LrgEditorApp *self)
 			lrg_editor_log_append (self->log, G_LOG_LEVEL_WARNING, "editor", error->message);
 		if (lrg_dock_area_get_panel (dock, "viewport") == NULL)
 			dock_default (self, "viewport");
+		else if (error == NULL)
+			place_unmentioned (self, layout);
 		g_signal_handlers_unblock_by_func (dock, on_layout_changed, self);
 	}
 }
