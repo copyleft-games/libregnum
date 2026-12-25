@@ -1,0 +1,39 @@
+type: material
+title: Brass (70 % copper, 30 % zinc, half hard)
+class: metal
+density: 8530 kg/m3
+stiffness: 113 GPa
+poisson-ratio: 0.34
+yield-strength: 359 MPa
+tensile-strength: 427 MPa
+strain-at-break: 0.25
+toughness: 58 MPa m^1/2
+hardness: 125 HB
+fatigue-strength: 124 MPa
+conductivity: 120 W/(m K)
+heat-capacity: 380 J/(kg K)
+expansion: 19.9e-6 1/K
+melting-point: 916 C
+melting-heat: 230 kJ/kg
+emissivity: 0.22
+friction: 0.44
+friction-at-rest: 0.51
+corrosion-rate: 0.6 um/year
+corrosion-rate-sea: 53 um/year
+electrode-potential: -0.35 V
+resistivity: 6.0e-8 ohm m
+color: "#c9a85a"
+sources:
+  azom.com/article.aspx?ArticleID=6341, C26000: density, poisson-ratio, conductivity, expansion, melting-point
+  azom.com/article.aspx?ArticleID=6954, C26000 H02, 1 mm: yield-strength, tensile-strength, strain-at-break, fatigue-strength
+  "engineeringtoolbox.com/young-modulus-d_417.html, middle of 102 to 125": stiffness
+  "azom.com/properties.aspx?ArticleID=63, brasses, middle of 30 to 86 and 220 to 240": toughness, melting-heat
+  engineeringtoolbox.com/specific-heat-solids-d_154.html: heat-capacity
+  engineeringtoolbox.com/emissivity-coefficients-d_447.html, dull plate: emissivity
+  engineeringtoolbox.com/friction-coefficients-d_778.html, on steel: friction, friction-at-rest
+  "Reinhart 1969, NCEL N-1023 (archive.org) table 6, yellow brass 1.5 m deep, 2.1 mil/year in the first half year": corrosion-rate-sea
+  "corrosion.com.au, corrosion potentials in flowing sea water against calomel, yellow brass, -0.31 to -0.40": electrode-potential
+  en.wikipedia.org/wiki/Electrical_resistivity_and_conductivity, 30 % zinc: resistivity
+  "guess: 2.9 times the tensile strength": hardness
+  "guess: as copper in ISO 9223": corrosion-rate
+  guess: color

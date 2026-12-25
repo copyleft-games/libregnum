@@ -1,0 +1,12 @@
+type: material
+title: Canvas, of cotton
+based-on: cotton
+density: 620 kg/m3
+porosity: 0.6
+tensile-strength: { value: 50 MPa, wetness: { 0: 1, 0.2: 1.2 } }
+water-capacity: 0.95
+water-uptake: 0.15 kg/(m2 s^1/2)
+color: "#cdbf9f"
+sources:
+  "guess: woven closer than a sheet and of thicker threads; it swells shut when it is wet": density, porosity, tensile-strength, water-capacity, water-uptake
+  guess: color

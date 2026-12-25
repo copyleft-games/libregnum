@@ -2,7 +2,7 @@ type: material
 title: Aluminium alloy 6061-T6
 class: metal
 density: 2700 kg/m3
-stiffness: { value: 69 GPa, temperature: { 20 C: 1, 100 C: 0.97, 200 C: 0.86, 300 C: 0.72, 400 C: 0.57, 500 C: 0.4, 550 C: 0 } }
+stiffness: { value: 69 GPa, temperature: { 20 C: 1, 100 C: 0.97, 150 C: 0.93, 200 C: 0.86, 250 C: 0.78, 300 C: 0.68, 350 C: 0.54, 400 C: 0.4, 450 C: 0 } }
 poisson-ratio: 0.33
 yield-strength: { value: 276 MPa, temperature: { 20 C: 1, 100 C: 0.95, 150 C: 0.91, 200 C: 0.79, 250 C: 0.55, 300 C: 0.31, 350 C: 0.1, 550 C: 0 } }
 tensile-strength: { value: 310 MPa, temperature: { 20 C: 1, 100 C: 0.95, 150 C: 0.91, 200 C: 0.79, 250 C: 0.55, 300 C: 0.31, 350 C: 0.1, 550 C: 0 } }
@@ -11,25 +11,30 @@ toughness: 29 MPa m^1/2
 hardness: 95 HB
 fatigue-strength: 97 MPa
 conductivity: 167 W/(m K)
-heat-capacity: 896 J/(kg K)
-expansion: 23.6e-6 1/K
+heat-capacity: 910 J/(kg K)
+expansion: 23.2e-6 1/K
 softening-point: 300 C
-melting-point: 582 C
-melting-heat: 397 kJ/kg
+melting-point: 588 C
+melting-heat: 396 kJ/kg
 emissivity: 0.09
 friction: 0.47
 friction-at-rest: 0.61
-corrosion-rate: 0.3 um/year
-corrosion-rate-sea: 2 um/year
-electrode-potential: -0.75 V
+corrosion-rate: 0.22 um/year
+corrosion-rate-sea: 28 um/year
+electrode-potential: -0.88 V
 resistivity: 4.0e-8 ohm m
 color: "#c4c6c8"
 sources:
-  ASM / matweb.com, 6061-T6: density, poisson-ratio, strain-at-break, toughness, hardness, fatigue-strength, conductivity, heat-capacity, expansion, melting-point, resistivity
-  matweb.com 6061-T6, falling with heat by EN 1999-1-2: stiffness, yield-strength, tensile-strength
-  CRC Handbook, enthalpy of fusion of aluminium: melting-heat
+  azom.com/article.aspx?ArticleID=6636, 6061: density, poisson-ratio, strain-at-break, hardness, fatigue-strength, conductivity, expansion, melting-point
+  azom.com/article.aspx?ArticleID=6636, 6061, falling with heat by EN 1999-1-2 table 2: stiffness
+  azom.com/article.aspx?ArticleID=6636, 6061, falling with heat by EN 1999-1-2 table 1a (for the yield strength): yield-strength, tensile-strength
+  engineeringtoolbox.com/specific-heat-metals-d_152.html: heat-capacity
+  engineeringtoolbox.com/fusion-heat-metals-d_1266.html: melting-heat
   engineeringtoolbox.com/emissivity-coefficients-d_447.html, commercial sheet: emissivity
   engineeringtoolbox.com/friction-coefficients-d_778.html, on mild steel: friction, friction-at-rest
-  ISO 9223, middle of C2 and C3 for aluminium: corrosion-rate
-  galvanic series in sea water: electrode-potential
-  guess: softening-point, corrosion-rate-sea, color
+  "ISO 9223:2012 table 2, border of C2 and C3, 0.6 g/m2": corrosion-rate
+  "corrosion.com.au, corrosion potentials in flowing sea water against calomel, aluminium alloys, middle of -0.76 to -1.00": electrode-potential
+  "Reinhart 1969, NCEL N-1023 (archive.org) table 3, 6061 at 1.5 m deep, 1.0 and 1.2 mil/year in the first half year": corrosion-rate-sea
+  "guess: within the 22 to 35 that Ashby and Ansys 2021 give for aluminium alloys": toughness
+  "guess: no page seen for 6061; engineeringtoolbox.com has 3.4 to 3.7e-8 for 2014 and 3003": resistivity
+  guess: softening-point, color

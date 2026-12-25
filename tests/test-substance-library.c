@@ -55,7 +55,7 @@ test_read (void)
 	guint         i;
 	guint         p;
 
-	g_assert_cmpuint (g_strv_length (names), >=, 12);
+	g_assert_cmpuint (g_strv_length (names), >=, 120);
 	for (i = 0; names[i] != NULL; i++)
 	{
 		LrgSubstance *s = get (names[i]);
@@ -128,7 +128,7 @@ test_sense (void)
 		 * full of air as much less */
 		SENSE (by_volume > 1.0e6 * MIN (1.0, density / 1500.0) && by_volume < 4.6e6);
 		SENSE (isnan (melting) || isnan (softening) || softening <= melting);
-		SENSE (speed > 3.0 && speed < 13000.0);
+		SENSE (speed > 1.0 && speed < 20000.0);
 		SENSE (ask (names[i], "friction-wet") <= ask (names[i], "friction") * 2.0);
 #undef SENSE
 	}
@@ -159,13 +159,46 @@ order (const gchar        *property,
 static void
 test_order (void)
 {
-	static const gchar *const density[] = { "wool", "pine", "oak", "ice", "rubber", "brick", "concrete", "window-glass", "aluminium", "mild-steel", NULL };
-	static const gchar *const stiffness[] = { "rubber", "pine", "oak", "concrete", "aluminium", "window-glass", "mild-steel", NULL };
-	static const gchar *const tensile[] = { "ice", "concrete", "window-glass", "pine", "aluminium", "mild-steel", "armour-steel", NULL };
-	static const gchar *const toughness[] = { "ice", "window-glass", "pine", "aluminium", "mild-steel", NULL };
-	static const gchar *const hardness[] = { "rubber", "pine", "oak", "aluminium", "mild-steel", "armour-steel", "window-glass", NULL };
-	static const gchar *const conductivity[] = { "wool", "pine", "brick", "concrete", "ice", "mild-steel", "aluminium", NULL };
-	static const gchar *const expansion[] = { "pine", "window-glass", "mild-steel", "aluminium", "ice", "rubber", NULL };
+	static const gchar *const density[] = {
+		"down", "polystyrene-foam", "balsa", "pine", "oak", "ice", "polyethylene", "nylon", "bone", "concrete", "granite", "alumina",
+		"titanium", "tin", "mild-steel", "copper", "silver", "lead", "tungsten", "gold", NULL
+	};
+	static const gchar *const stiffness[] = {
+		"fat", "soft-rubber", "cork", "ld-polyethylene", "polyethylene", "nylon", "pine", "oak", "bone", "concrete", "magnesium", "aluminium",
+		"titanium", "copper", "mild-steel", "tungsten", "boron-carbide", NULL
+	};
+	static const gchar *const tensile[] = {
+		"fresh-snow", "liver", "polystyrene-foam", "ice", "concrete", "granite", "lead", "polyethylene", "nylon", "pine", "oak", "bone",
+		"brass", "titanium", "armour-steel", "hard-steel", NULL
+	};
+	static const gchar *const toughness[] = {
+		"fresh-snow", "polystyrene-foam", "ice", "window-glass", "acrylic", "granite", "alumina", "bone", "cast-iron", "aluminium", "titanium",
+		"mild-steel", NULL
+	};
+	static const gchar *const hardness[] = {
+		"fat", "rubber", "balsa", "pine", "oak", "bone", "mild-steel", "armour-steel", "window-glass", NULL
+	};
+	static const gchar *const conductivity[] = {
+		"polyurethane-foam", "wool", "pine", "nylon", "skin", "brick", "window-glass", "ice", "titanium", "stainless-steel", "lead", "mild-steel",
+		"zinc", "aluminium", "copper", "silver", NULL
+	};
+	static const gchar *const expansion[] = {
+		"quartz-glass", "tungsten", "titanium", "window-glass", "mild-steel", "copper", "aluminium", "lead", "ice", "acrylic", "polyethylene", NULL
+	};
+	static const gchar *const melting[] = {
+		"ice", "chocolate-bar", "wax", "polyethylene", "tin", "lead", "zinc", "aluminium", "silver", "gold", "copper", "mild-steel", "titanium",
+		"tungsten", NULL
+	};
+	/* the baser is eaten first */
+	static const gchar *const potential[] = {
+		"magnesium", "zinc", "aluminium", "mild-steel", "copper", "lead", "silver", "titanium", "gold", NULL
+	};
+	/* what drinks and what does not */
+	static const gchar *const holding[] = { "window-glass", "granite", "concrete", "brick", "oak", "pine", "wool", "balsa", "down", NULL };
+	static const gchar *const heat[] = { "pvc", "straw", "cotton", "polyethylene", "wax", NULL };
+	static const gchar *const resistivity[] = {
+		"silver", "copper", "aluminium", "mild-steel", "lead", "stainless-steel", "carbon-fibre", "muscle", "ice", "window-glass", NULL
+	};
 
 	order ("density", density);
 	order ("stiffness", stiffness);
@@ -174,6 +207,11 @@ test_order (void)
 	order ("hardness", hardness);
 	order ("conductivity", conductivity);
 	order ("expansion", expansion);
+	order ("melting-point", melting);
+	order ("electrode-potential", potential);
+	order ("water-capacity", holding);
+	order ("burning-heat", heat);
+	order ("resistivity", resistivity);
 }
 
 static gdouble
@@ -184,6 +222,52 @@ rub (const gchar *a,
 	g_autoptr(LrgSubstancePair) pair = lrg_substance_library_get_pair (library, get (a), get (b));
 
 	return lrg_substance_pair_get_friction (pair, wet, NAN);
+}
+
+static gdouble
+volts (const gchar *a,
+       const gchar *b)
+{
+	g_autoptr(LrgSubstancePair) pair = lrg_substance_library_get_pair (library, get (a), get (b));
+
+	return lrg_substance_pair_get_galvanic (pair);
+}
+
+/* Names of materials in the file of pairs that are none would never be found. */
+static void
+test_pairs_known (void)
+{
+	g_auto(GStrv)     classes = lrg_substance_library_list_classes (library);
+	g_auto(GStrv)     folders = lrg_substance_library_get_folders (library);
+	g_autofree gchar *text = NULL;
+	g_auto(GStrv)     lines = NULL;
+	guint             known = 0;
+	guint             i;
+
+	for (i = 0; folders[i] != NULL && text == NULL; i++)
+	{
+		g_autofree gchar *path = g_build_filename (folders[i], "common.material-pairs.yaml", NULL);
+
+		g_file_get_contents (path, &text, NULL, NULL);
+	}
+	g_assert_nonnull (text);
+	lines = g_strsplit (text, "\n", -1);
+	for (i = 0; lines[i] != NULL; i++)
+	{
+		gchar            *end = strstr (lines[i], ": {");
+		g_auto(GStrv)     two = NULL;
+		g_autofree gchar *pair = end != NULL ? g_strndup (lines[i], (gsize) (end - lines[i])) : NULL;
+		guint             k;
+
+		if (pair == NULL)
+			continue;
+		two = g_strsplit (pair, " on ", 2);
+		for (k = 0; k < 2; k++)
+			if (!g_strv_contains ((const gchar * const *) names, two[k]) && !g_strv_contains ((const gchar * const *) classes, two[k]))
+				g_error ("%s: there is no %s", pair, two[k]);
+		known++;
+	}
+	g_assert_cmpuint (known, >, 30);
 }
 
 static void
@@ -197,6 +281,13 @@ test_friction (void)
 	g_assert_cmpfloat (rub ("oak", "pine", 0), >, 0.25);
 	g_assert_cmpfloat (rub ("oak", "pine", 0), <, 0.5);
 	g_assert_cmpfloat (rub ("oak", "pine", 1), <, rub ("oak", "pine", 0));
+	g_assert_cmpfloat (rub ("rubber", "asphalt", 0), >, rub ("rubber", "asphalt", 1));
+	g_assert_cmpfloat (rub ("rubber", "asphalt", 1), >, 2 * rub ("rubber", "ice", 0));
+	g_assert_cmpfloat (rub ("ptfe", "stainless-steel", 0), <, 0.1);
+	/* iron is eaten beside copper, zinc beside iron */
+	g_assert_cmpfloat (volts ("mild-steel", "copper"), >, 0.2);
+	g_assert_cmpfloat (volts ("zinc", "mild-steel"), >, 0.2);
+	g_assert_cmpfloat (volts ("mild-steel", "oak"), ==, 0.0);
 	/* one is what the other is to it */
 	g_assert_cmpfloat (rub ("oak", "ice", 0), ==, rub ("ice", "oak", 0));
 }
@@ -215,6 +306,7 @@ main (int   argc,
 	g_test_add_func ("/substance-library/complete", test_complete);
 	g_test_add_func ("/substance-library/sense", test_sense);
 	g_test_add_func ("/substance-library/order", test_order);
+	g_test_add_func ("/substance-library/pairs", test_pairs_known);
 	g_test_add_func ("/substance-library/friction", test_friction);
 	result = g_test_run ();
 	g_strfreev (names);

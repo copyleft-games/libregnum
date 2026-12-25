@@ -1,6 +1,0 @@
-type: material
-title: Down and feathers, as they lie in a pillow
-class: cloth
-density: { value: 25 kg/m3, source: guess }
-stiffness: { value: 2 kPa, source: guess }
-color: "#f2f2f2"

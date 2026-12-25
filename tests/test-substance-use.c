@@ -121,6 +121,50 @@ test_hull (void)
 	g_assert_true (lrg_substance_fill_hull_material (get ("window-glass"), &glass));
 	g_assert_cmpfloat (glass.stretch, ==, 0.0);
 	within (glass.crack_speed, 1500, 1.3);
+	/* acrylic stretches a little and shatters all the same */
+	g_assert_true (lrg_substance_fill_hull_material (get ("acrylic"), &glass));
+	g_assert_cmpfloat (glass.stretch, ==, 0.0);
+	within (glass.crack_speed, 500, 1.3);
+	g_assert_true (lrg_substance_fill_hull_material (get ("aluminium"), &glass));
+	g_assert_cmpfloat (glass.stretch, >, 0.01);
+}
+
+static void
+test_body (void)
+{
+	g_autoptr(LrgDynamicsWorld)  world = lrg_dynamics_world_new ();
+	g_autoptr(LrgSubstancePair)  pair = NULL;
+	g_autoptr(LrgSubstancePair)  same = NULL;
+	g_autoptr(GError)            error = NULL;
+	const gfloat                 at[3] = { 0.0f, 1.0f, 0.0f };
+	guint                        body = 0;
+	gfloat                       friction = 0.0f;
+	gfloat                       bounce = 0.0f;
+
+	lrg_dynamics_world_add_sphere (world, LRG_DYNAMICS_BODY_DYNAMIC, 1.0f, 0.5f, at, NULL, &body, &error);
+	g_assert_no_error (error);
+	g_assert_true (lrg_substance_apply_to_body (get ("rubber"), world, body, 0.0, &error));
+	g_assert_no_error (error);
+	g_assert_true (lrg_dynamics_world_get_body_material (world, body, &friction, &bounce, &error));
+	g_assert_cmpfloat_with_epsilon (friction, ask (get ("rubber"), "friction"), 1e-6);
+	g_assert_cmpfloat_with_epsilon (bounce, ask (get ("rubber"), "bounce"), 1e-6);
+	pair = lrg_substance_library_get_pair (lrg_substance_library_get_default (), get ("rubber"), get ("ice"));
+	same = lrg_substance_pair_ref (pair);
+	g_assert_true (same == pair);
+}
+
+static void
+test_liquids (void)
+{
+	LrgSubstanceLibrary *library = lrg_substance_library_get_default ();
+	LrgSubstance        *glass = get ("window-glass");
+	const gdouble        water = lrg_substance_library_get_liquid_angle (library, glass, "water", NULL);
+
+	g_assert_cmpfloat (water, ==, ask (glass, "water-angle"));
+	/* oil spreads on glass, mercury does not */
+	g_assert_cmpfloat (lrg_substance_library_get_liquid_angle (library, glass, "oil", NULL), <, 25.0);
+	g_assert_cmpfloat (lrg_substance_library_get_liquid_angle (library, glass, "mercury", NULL), >, 90.0);
+	g_assert_true (isnan (lrg_substance_library_get_liquid_angle (library, glass, "no such liquid", NULL)));
 }
 
 /* ---- where they are found ---- */
@@ -197,6 +241,7 @@ test_panel (EditorAppFixture *f,
 	LrgDockArea             *dock = lrg_editor_app_get_dock (f->app);
 	LrgDockPanel            *panel = lrg_dock_area_get_panel (dock, LRG_EDITOR_MATERIALS_PANEL_ID);
 	LrgEditorMaterialsPanel *materials;
+	g_autoptr(LrgEditorMaterialsPanel) fresh = NULL;
 	LrgTable                *values;
 	g_autoptr(GError)        error = NULL;
 	g_autofree gchar        *path = NULL;
@@ -205,6 +250,9 @@ test_panel (EditorAppFixture *f,
 	g_assert_nonnull (panel);
 	lrg_dock_area_present_panel (dock, panel);
 	efx_frames (f, 3);
+	/* another one beside it, which has read nothing yet */
+	fresh = lrg_editor_materials_panel_new (f->app);
+	g_assert_null (lrg_editor_materials_panel_get_selected (fresh));
 	materials = LRG_EDITOR_MATERIALS_PANEL (lrg_dock_panel_get_child (panel));
 	values = LRG_TABLE (efx_find (f, "materials-values"));
 	all = lrg_editor_materials_panel_set_search (materials, NULL);
@@ -242,6 +290,8 @@ main (int   argc,
 	g_test_add_func ("/substance-use/air", test_air);
 	g_test_add_func ("/substance-use/impact", test_impact);
 	g_test_add_func ("/substance-use/hull", test_hull);
+	g_test_add_func ("/substance-use/body", test_body);
+	g_test_add_func ("/substance-use/liquids", test_liquids);
 	g_test_add_func ("/substance-use/found", test_found);
 	g_test_add ("/substance-use/panel", EditorAppFixture, NULL, efx_setup, test_panel, efx_teardown);
 	return g_test_run ();

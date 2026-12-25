@@ -1,9 +1,0 @@
-type: material
-title: Corrugated cardboard
-class: wood
-density: { value: 130 kg/m3, source: "guess: 0.5 kg/m2 at 4 mm" }
-stiffness: { value: 0.5 GPa, source: guess }
-hardness: { value: 0.2 MPa, source: "guess: flat crush" }
-friction: { value: 0.35, source: guess }
-water-capacity: { value: 1.5, source: guess }
-color: "#b98d5a"

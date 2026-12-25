@@ -1,0 +1,41 @@
+type: material
+title: Acrylic glass (PMMA), cast
+class: plastic
+density: 1190 kg/m3
+stiffness: 3.0 GPa
+poisson-ratio: 0.37
+tensile-strength: 74 MPa
+strain-at-break: 0.05
+toughness: 1.2 MPa m^1/2
+hardness: 34 HB
+friction: 0.4
+friction-at-rest: 0.45
+refraction: 1.49
+conductivity: 0.2 W/(m K)
+heat-capacity: 1400 J/(kg K)
+expansion: 71e-6 1/K
+softening-point: 105 C
+ignition-point: 317 C
+burning-heat: 24.8 MJ/kg
+char-share: 0
+water-angle: 75 degrees
+water-angle-spread: 18 degrees
+break-pattern: radial
+sound-family: glass
+color: "#e6eef0"
+sources:
+  engineeringtoolbox.com/polymer-properties-d_1222.html: density, stiffness, tensile-strength, hardness
+  amesweb.info/Materials/Poissons_Ratio_of_Polymers.aspx, 0.35 to 0.40: poisson-ratio
+  engineeringtoolbox.com/physical-properties-thermoplastics-d_808.html, 0.02 to 0.07: strain-at-break
+  en.wikipedia.org/wiki/Fracture_toughness, 0.7 to 1.6: toughness
+  engineeringtoolbox.com/friction-coefficients-d_778.html, on steel, 0.4 to 0.5: friction-at-rest
+  en.wikipedia.org/wiki/Poly(methyl_methacrylate): refraction
+  Lyon and Janssens, Polymer Flammability, DOT/FAA/AR-05/14, table A-3, PMMA: conductivity, heat-capacity
+  engineeringtoolbox.com/linear-expansion-coefficients-d_95.html, 68 to 75: expansion
+  en.wikipedia.org/wiki/Glass_transition: softening-point
+  Lyon and Janssens, Polymer Flammability, DOT/FAA/AR-05/14, table A-1, PMMA: ignition-point
+  Lyon and Janssens, Polymer Flammability, DOT/FAA/AR-05/14, table A-5, PMMA, as it burns in a flame: burning-heat
+  Lyon and Janssens, Polymer Flammability, DOT/FAA/AR-05/14, table A-2, PMMA: char-share
+  accudynetest.com/polytable_01.html, PMMA: water-angle, water-angle-spread
+  "guess: 0.45 at rest": friction
+  guess: break-pattern, sound-family, color

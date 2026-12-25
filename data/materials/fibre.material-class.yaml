@@ -6,6 +6,7 @@ poisson-ratio: 0.3
 yield-strength: = 0.6 * tensile-strength
 tensile-strength: 200 MPa
 strain-at-break: 0.1
+compressive-strength: = 0.2 * tensile-strength
 toughness: 2 MPa m^1/2
 hardness: 100 MPa
 damping: 0.1

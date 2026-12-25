@@ -1,0 +1,18 @@
+type: material
+title: Beeswax
+based-on: wax
+density: 960 kg/m3
+stiffness: { value: 0.2 GPa, temperature: { 20 C: 1, 35 C: 0.3, 63 C: 0 } }
+strain-at-break: 0.05
+heat-capacity: 3400 J/(kg K)
+softening-point: 45 C
+melting-point: 63.5 C
+melting-heat: 186 kJ/kg
+color: "#d9a94a"
+sources:
+  engineeringtoolbox.com/density-solids-d_1265.html: density
+  engineeringtoolbox.com/specific-heat-solids-d_154.html: heat-capacity
+  "FAO, Value-added products from beekeeping, 62 to 65 C": melting-point
+  "FUDMA Journal of Sciences 4 (1), 2020, 460, which quotes 186 and measured 67 to 200": melting-heat
+  "guess: softer than paraffin, it can be kneaded": stiffness, strain-at-break
+  guess: softening-point, color

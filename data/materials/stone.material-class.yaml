@@ -11,7 +11,7 @@ bending-strength: = 1.5 * tensile-strength
 shear-strength: = 2 * tensile-strength
 strain-at-break: 0.0003
 toughness: 1.2 MPa m^1/2
-hardness: = 8 * compressive-strength
+hardness: = 15 * compressive-strength
 fatigue-strength: = 0.5 * tensile-strength
 damping: 0.01
 bounce: 0.5

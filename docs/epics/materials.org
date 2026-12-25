@@ -107,10 +107,28 @@ First tests that people can judge: one bullet, five materials, three thicknesses
 | Phase | State |
 |-------+-------|
 | 0 Memory | Started 2026-12-24 |
+<<<<<<< HEAD
 | 1 Description and library | Started 2026-12-24 |
 | 1b Weight | Started 2026-12-24 (=materials/weight=) |
+=======
+| 1 Description and library | Done on =materials/library= 2026-12-24: 128 materials, pairs, bridge, panel; gaps [[#materials-phase-1][below]] |
+>>>>>>> d2d5063ec5c524540f4cbbe97d5513e8735aedd4
 | 2 What happens | Started 2026-12-24 (=materials/fail=) |
 | 4 Condition | Beads and liquids that cling started (=materials/drops=); soaking waits for phase 0 |
 | 5 Time and heat | Started (=materials/time=) |
 | 6 Direction, joints, change | Started (=materials/make=); loose stuff later |
 | 3, 7 | Not begun |
+
+* Phase 1, as it is
+:PROPERTIES:
+:CUSTOM_ID: materials-phase-1
+:END:
+[[file:../modules/substance/index.org][The module]]: =LrgSubstance=, =LrgSubstanceLibrary=, =LrgSubstancePair=, a registry of properties, [[file:../modules/substance/library.org][128 materials]] (1216 numbers with a source, 774 guesses), [[file:../modules/substance/pairs.org][pairs]], a bridge to the older descriptions with [[file:../modules/substance/differences.org][a table of how far they are apart]], a panel in the editor.
+
+Left open, on purpose:
+- No module reads a substance by itself; no level names one for a body, a wall or a pane yet (phase 3). The solver of bodies still combines two numbers instead of asking a pair.
+- Energies of =LrgDestructionMaterial= from the bridge want a look in play before anything goes over.
+- Materials in asset packs are not found, and an exported game does not take =data/materials= along by itself.
+- A game's own property gets its unit and range from code or a script, not from a file.
+- The panel shows and copies; sliders and the test bench are phase 7.
+- Layers of different stuff in one wall (padded cloth, plaster on brick) and what they weigh together are the thing's, not the material's: phases 4 and 6.

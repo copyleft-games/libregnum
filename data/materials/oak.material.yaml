@@ -3,43 +3,43 @@ title: Oak, white, dry as in a room
 class: wood
 about: Clear wood without knots, with 12 % of water in it; wetness counts from there.
 density: 762 kg/m3
-stiffness: { value: 12.3 GPa, temperature: { 20 C: 1, 100 C: 0.5, 300 C: 0 }, wetness: { 0: 1, 0.18: 0.70 } }
+stiffness: { value: 12.3 GPa, temperature: { 20 C: 1, 100 C: 0.5, 300 C: 0 }, wetness: { 0: 1, 0.16: 0.70 } }
 poisson-ratio: 0.37
-tensile-strength: { value: 105 MPa, temperature: { 20 C: 1, 100 C: 0.65, 300 C: 0 }, wetness: { 0: 1, 0.18: 0.54 } }
-compressive-strength: { value: 51.3 MPa, temperature: { 20 C: 1, 100 C: 0.25, 300 C: 0 }, wetness: { 0: 1, 0.18: 0.48 } }
-shear-strength: { value: 13.8 MPa, temperature: { 20 C: 1, 100 C: 0.4, 300 C: 0 }, wetness: { 0: 1, 0.18: 0.62 } }
+tensile-strength: { value: 105 MPa, temperature: { 20 C: 1, 100 C: 0.65, 300 C: 0 }, wetness: { 0: 1, 0.16: 0.54 } }
+compressive-strength: { value: 51.3 MPa, temperature: { 20 C: 1, 100 C: 0.25, 300 C: 0 }, wetness: { 0: 1, 0.16: 0.48 } }
+shear-strength: { value: 13.8 MPa, temperature: { 20 C: 1, 100 C: 0.4, 300 C: 0 }, wetness: { 0: 1, 0.16: 0.62 } }
 toughness: 7.8 MPa m^1/2
-hardness: { value: 60 MPa, wetness: { 0: 1, 0.18: 0.78 } }
+hardness: { value: 60 MPa, wetness: { 0: 1, 0.16: 0.78 } }
 grain-ratio: 0.052
 grain-stiffness-ratio: 0.072
 friction: 0.48
 friction-at-rest: 0.62
-conductivity: { value: 0.19 W/(m K), wetness: { 0: 1, 0.18: 1.4 } }
-heat-capacity: { value: 1650 J/(kg K), wetness: { 0: 1, 0.9: 2.2 } }
+conductivity: { value: 0.19 W/(m K), wetness: { 0: 1, 0.16: 1.27 } }
+heat-capacity: { value: 1630 J/(kg K), wetness: { 0: 1, 0.16: 1.25, 0.80: 1.71 } }
 expansion: 4e-6 1/K
-burning-rate: 0.011 kg/(m2 s)
-water-capacity: 0.90
+burning-rate: 0.0063 kg/(m2 s)
+water-capacity: 0.80
 swelling: 0.11
 rot-rate: 0.04 1/year
 emissivity: 0.89
 color: "#a37c4f"
 sources:
   Wood Handbook FPL-GTR-190 table 5-3a, white oak, weighed with its 12 % of water: density
-  Wood Handbook FPL-GTR-190 table 5-3a, white oak at 12 % and green, heat by EN 1995-1-2 figure B.5: stiffness
-  Wood Handbook FPL-GTR-190 table 5-3a, white oak, modulus of rupture at 12 % and green, heat by EN 1995-1-2 figure B.4: tensile-strength
-  Wood Handbook FPL-GTR-190 table 5-3a, white oak at 12 % and green, heat by EN 1995-1-2 figure B.4: compressive-strength, shear-strength
+  Wood Handbook FPL-GTR-190 table 5-3a, white oak at 12 % and green, heat by König, on whom EN 1995-1-2 rests, as drawn in doi.org/10.52202/080513-0572 figure 2d: stiffness
+  Wood Handbook FPL-GTR-190 table 5-3a, white oak, modulus of rupture at 12 % and green, heat by EN 1995-1-2 as drawn in doi.org/10.52202/080513-0572 figure 1: tensile-strength
+  Wood Handbook FPL-GTR-190 table 5-3a, white oak at 12 % and green, heat by EN 1995-1-2 as drawn in doi.org/10.52202/080513-0572 figure 1: compressive-strength, shear-strength
   Wood Handbook FPL-GTR-190 table 5-3a, Janka's force over the 1 cm2 of the ball: hardness
   Wood Handbook FPL-GTR-190 table 5-3a, pulled across by modulus of rupture: grain-ratio
   Wood Handbook FPL-GTR-190 table 5-1, white oak: grain-stiffness-ratio
   Wood Handbook FPL-GTR-190 table 5-2, white oak: poisson-ratio
-  Wood Handbook FPL-GTR-190 table 4-7, white oak: conductivity
-  Wood Handbook FPL-GTR-190 table 4-8: heat-capacity
+  Wood Handbook FPL-GTR-190 table 4-7, white oak, wetness by equation 4-15: conductivity
+  Wood Handbook FPL-GTR-190 equations 4-16 to 4-18, above 30 % by mixture: heat-capacity
   Wood Handbook FPL-GTR-190 chapter 4, 3.1 to 4.5: expansion
-  Wood Handbook FPL-GTR-190 chapter 4, all pores full, less 12 %: water-capacity
+  Wood Handbook FPL-GTR-190 equation 4-3, all pores full, less 12 %: water-capacity
+  Wood Handbook FPL-GTR-190 table 4-3, white oak, 16.3 % from green to bone dry, by equation 4-7 above 12 %: swelling
+  "Blass and Sandhaas, Timber Engineering 2017, table G1-2 (EN 1995-1-2), 0.5 mm charred by the minute, by the density": burning-rate
   engineeringtoolbox.com/friction-coefficients-d_778.html, oak on oak along the grain: friction, friction-at-rest
   engineeringtoolbox.com/emissivity-coefficients-d_447.html, oak planed: emissivity
-  EN 1995-1-2, 0.55 mm of hardwood charred by the minute by the density, 0.65 to 0.5 mm: burning-rate
   "guess: 0.41 MPa m^1/2 along the grain (Wood Handbook table 5-10, red oak) by the grain-ratio": toughness
-  "guess: 16.3 % from green to bone dry (Wood Handbook table 4-3), two thirds of it above 12 %": swelling
-  "guess: heartwood of class 2 to 3 of EN 350, a post in the ground some 15 to 20 years": rot-rate
+  "guess: resistant heartwood (Wood Handbook table 14-1), a post in the ground some 15 to 20 years": rot-rate
   guess: color

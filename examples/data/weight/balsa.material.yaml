@@ -1,9 +1,0 @@
-type: material
-title: Balsa
-based-on: pine
-density: 160 kg/m3
-stiffness: 3.4 GPa
-hardness: { value: 3 MPa, source: guess }
-color: "#dcc49a"
-sources:
-  Wood Handbook FPL-GTR-190 table 5-5a, balsa: density, stiffness

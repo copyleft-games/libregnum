@@ -55,11 +55,17 @@ word_of (LrgSubstance *self,
 	return value != NULL ? value->value : otherwise;
 }
 
-/* Bends for good before it breaks. */
+/* Bends for good before it breaks: it stretches, and the zone in which it gives way
+ * before a crack, (K / yield)^2, is wider than a millimetre.  Steel has a third of
+ * a metre, acrylic and a file a third of a millimetre.  What stretches like rubber
+ * gives way whatever cracks do. */
 static gboolean
 is_ductile (LrgSubstance *self)
 {
-	return ask (self, "strain-at-break", 0.0) >= 0.02;
+	const gdouble stretch = ask (self, "strain-at-break", 0.0);
+	const gdouble zone = ask (self, "toughness", 0.0) / ask (self, "yield-strength", 1e9);
+
+	return stretch >= 0.3 || (stretch >= 0.02 && zone * zone >= 1e-3);
 }
 
 LrgDestructionMaterial *
@@ -140,8 +146,8 @@ lrg_substance_make_fire_profile (LrgSubstance *self)
 		out->ignition_temperature = CLAMP (ignition, 0.0, 5000.0);
 		out->flammability = CLAMP (1.0 - (ignition - LRG_SUBSTANCE_USUAL_TEMPERATURE) / 1400.0, 0.05, 1.0);
 		out->fuel_density = density * heat * (1.0 - ask (self, "char-share", 0.0)) / 100.0;
-		/* by how fast the fire eats into it, wood's 1 mm a minute as 0.05 */
-		out->burn_rate = CLAMP (0.05 * ask (self, "burning-rate", 0.011) / density / 1.8e-5, 0.001, 10.0);
+		/* by how fast the fire eats into it, softwood's 0.65 mm a minute as 0.05 */
+		out->burn_rate = CLAMP (0.05 * ask (self, "burning-rate", 0.0065) / density / 1.1e-5, 0.001, 10.0);
 		out->heat_release = 0.3;
 		/* from cell to cell the flames carry it, not the solid */
 		out->conductivity += 1.2 * out->flammability;

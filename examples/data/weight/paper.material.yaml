@@ -1,7 +1,0 @@
-type: material
-title: Paper of a book
-class: wood
-density: { value: 800 kg/m3, source: "guess: 80 g/m2 at 0.1 mm" }
-stiffness: { value: 3 GPa, source: guess }
-hardness: { value: 10 MPa, source: guess }
-color: "#ece6d6"

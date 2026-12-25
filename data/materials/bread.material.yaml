@@ -1,0 +1,20 @@
+type: material
+title: Bread, the crumb of a wheaten loaf
+class: food
+density: 250 kg/m3
+porosity: 0.8
+stiffness: 20 kPa
+tensile-strength: 5 kPa
+strain-at-break: 0.4
+toughness: 500 Pa m^1/2
+hardness: 10 kPa
+heat-capacity: 2700 J/(kg K)
+conductivity: 0.1 W/(m K)
+water-capacity: 2
+water-uptake: 0.5 kg/(m2 s^1/2)
+water-angle: 50 degrees
+burning-heat: 11 MJ/kg
+color: "#e3cfa3"
+sources:
+  "guess: by hand and tongue; no table was found": density, porosity, stiffness, tensile-strength, strain-at-break, toughness, hardness
+  guess: heat-capacity, conductivity, water-capacity, water-uptake, water-angle, burning-heat, color
