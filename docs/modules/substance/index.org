@@ -6,27 +6,27 @@
 *[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > Substance
 #+end_quote
 
-What things are made of, in one place: weight, strength, warmth, water, sound. A material is a small text file; everybody says "material" and so do the files (=type: material=), in code it is an =LrgSubstance=, because =LrgMaterial= is how a thing looks. Phase 1 of [[file:../../epics/materials.org][the Materials epic]], since 0.36. Nothing reads a file unless somebody asks for a material, and no part of the engine does unless it is told to: [[file:parts.org][all parts are off until they are switched on]].
+Say once what a thing is made of, and it weighs, falls, rings, breaks, burns, gets wet, rusts and muffles as that material does. A material is a small text file; some 130 come along, each number with its source or the word "guess", and a new one takes three lines. In files and to everybody it is a "material"; in code it is an =LrgSubstance=, because =LrgMaterial= is how a thing looks. Since 0.36.
 
-- [[file:bench.org][Test bench]]: make a material, pull, bend, drop, strike and shoot it, and change it until it is right
-- [[file:files.org][Files]]: everything a file can say, where files are searched, reading them again
-- [[file:properties.org][Properties]]: all of them with units, and your own
-- [[file:parts.org][Switching parts on]]: weight, decay, heat and the others, for a project, a level or a thing
-- [[file:takes.org][What a module takes from a material]]: one line says what a thing is made of, and breaking, burning, sound, blows, hulls and blocks go by it
-- [[file:pairs.org][Two that touch]]: friction, wear, sticking, wetting, corrosion
-- [[file:ageing.org][What years do]]: rust, rot, brittle plastic, frost, paint; off until switched on
-- [[file:heating.org][What heat does]]: melting, charring, burning, ash and slag; off until switched on
-- [[file:weight.org][Weight]]: things weigh what they are made of, layer by layer; friction and bounce of two; what people can push
-- [[file:grain.org][Grain and layers]]: wood along and across, plywood, sandwiches, reinforced concrete: a list of layers has its weight and its strength
-- [[file:joints.org][Joints]]: glue, welds, nails, screws, bolts, seams, ice
-- [[file:straps.org][Straps, ropes and cables]]: they stretch, hum, fray and snap
-- [[file:change.org][Change]]: dough to bread, wet concrete to stone, soft steel to hard
-- [[file:loose.org][Loose stuff]]: sand, soil and snow in heaps
-- [[file:extend.org][Adding your own]] joints, changes and flaws
-- [[file:code.org][From code and scripts]]: asking fast, laws, changing, the older descriptions
-- [[file:failure.org][What happens under a load]]: bullets, blows, blasts, heat; off until switched on
-- [[file:library.org][The library]]: some 130 materials
-- [[file:differences.org][How far the numbers of today are from the library]]
+*All of it is off.* A game that says nothing looks, sounds, saves and costs as before; no file is read. Each part (weight, friction, breaking, sound, heat, ...) is switched on by itself, for a project, a level or one thing, with one line:
+
+#+begin_src yaml
+materials: {weight: on, heat: 10}      # in project.ryaml or a level; heat ten times as fast as in life
+#+end_src
+
+*Begin with [[file:start.org][Materials from zero]]*: a level in which wood burns and steel rings, in ten minutes.
+
+| To | Read |
+|----+------|
+| switch parts on | [[file:parts.org][Switching parts on]], [[file:takes.org][What a module takes from a material]] and how to bring a level you have over |
+| make materials | [[file:files.org][Files]], [[file:properties.org][Properties]], [[file:pairs.org][Two that touch]], [[file:library.org][The library]], [[file:bench.org][Test bench]]: pull, bend, drop, strike and shoot it, and change it until it is right |
+| let things weigh | [[file:weight.org][Weight]]: layer by layer; friction and bounce; what people can push |
+| let things break | [[file:failure.org][What happens under a load]]: bullets, blows, blasts, heat; [[file:grain.org][Grain and layers]]: wood along and across, plywood, reinforced concrete |
+| let things get wet and old | [[file:condition.org][What a thing has been through]]: soaked, dirty, rusty, spot by spot; [[file:drops.org][Drops on surfaces]]; [[file:ageing.org][What years do]] |
+| burn and melt things | [[file:heating.org][What heat does]]; [[file:takes.org::#takes-fire][how fire goes by it]] |
+| build and change things | [[file:joints.org][Joints]], [[file:straps.org][Straps, ropes and cables]], [[file:change.org][Change]]: dough to bread, clay to brick; [[file:loose.org][Loose stuff]]: sand, soil, snow |
+| write code | [[file:code.org][From code and scripts]], [[file:extend.org][Adding your own]] joints, changes and flaws |
+| see how right it is | the limits at the foot of each page, [[file:../air/physics.org][the table of the physics]], [[file:differences.org][how far the numbers of today are from the library]] |
 
 *Headers* - =substance/*.h= (through =<libregnum.h>=)
 
@@ -89,3 +89,28 @@ build/release/examples/materials show oak 100 0.18     # at 100 C and wet
 build/release/examples/materials order toughness
 build/release/examples/materials pair rubber ice
 #+end_src
+
+** What each part costs
+:PROPERTIES:
+:CUSTOM_ID: substance-costs
+:END:
+Off, each costs one comparison where it would be asked. On, by step of 1/60 s, as measured on the pages of the parts; =lrg_substance_part_describe_cost()= and the page /Switches/ of the test bench say the same:
+
+| Part | Costs |
+|------+-------|
+| =weight= | 1 to 3 us once for a thing, then 0.02 us a step; 0.3 us a step while it gets wetter or lighter |
+| =friction= | up to 1 us a step for each body that lies on something |
+| =breaking= | 3 to 10 us for a blow that leaves nothing; a new scar takes 3 to 8 ms, on another thread |
+| =drops= | for a wet arm or bottle near by 2 to 3 ms on the processor and 1 to 6 ms on the card; a dry thing nothing |
+| =soaking= | 20 to 100 us a step for a thing that is wet and near, next to nothing for others; up to 1.3 kB for each |
+| =decay= | nothing until somebody looks; then some 0.3 ms for a year of a finely kept thing |
+| =heat= | as much as soaking, for things that are not as warm as the air |
+| =joints= | 1.3 us a step for a joint of four nails; a strap that swings 0.35 ms, at rest 1 us |
+| =change= | 0.2 ms for each tenth of a second of its time while a loaf bakes, else nothing |
+| =loose= | 0.2 ms a step for a heap of 100 x 100 columns while it slides, at rest nothing |
+| =sound= | 7 to 14 us once for each wall, when the air of a level is made and when what it is made of changes; then nothing |
+| =bending= | nothing in a level that runs; a plate or a beam that is worked out takes up to twice as long |
+| =fillings= | 1.4 us a step for a tank that swings, 3.4 for a round one |
+| =pushing= | a look at each thing that somebody walks against |
+| =sinking= | a little more for each contact with something soft |
+| =impacts= | a sound for each blow that is loud enough, where air-contacts3d lets blows sound |

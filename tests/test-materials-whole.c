@@ -488,6 +488,133 @@ test_closed_at_work (void)
 		(void) g_main_context_iteration (NULL, TRUE);
 }
 
+/* ==========================================================================
+ * The pages
+ * ========================================================================== */
+
+typedef struct
+{
+	guint   n;
+	gdouble loudest;
+	guint   rings;         /* samples of the longest */
+} Heard;
+
+static void
+on_heard (LrgAirSoundBus *bus,
+          LrgAirPulse    *pulse,
+          Heard          *heard)
+{
+	guint         n;
+	const gfloat *samples = lrg_air_pulse_get_samples (pulse, &n);
+	guint         i;
+
+	(void) bus;
+	heard->n++;
+	heard->rings = MAX (heard->rings, n);
+	for (i = 0; i < n; i++)
+		heard->loudest = MAX (heard->loudest, fabs (samples[i]));
+}
+
+/* The level of docs/modules/substance/start.org has to be what the page shows, and to do
+ * what it says: the bar has the weight of its steel although it is written with a
+ * "physics:" block, and is heard; the log burns; without the line "materials:" nothing of
+ * that is so. */
+static void
+test_first_level (void)
+{
+	const gchar      *path = "../examples/data/materials/first.rlevel";
+	g_autofree gchar *file = NULL;
+	g_autofree gchar *page = NULL;
+	const gchar      *text;
+	g_autoptr(GError) error = NULL;
+	guint             on;
+
+	g_assert_true (g_file_get_contents (path, &file, NULL, &error));
+	g_assert_true (g_file_get_contents ("../docs/modules/substance/start.org", &page, NULL, &error));
+	text = strstr (file, "type: level");
+	g_assert_nonnull (text);
+	g_assert_nonnull (strstr (page, text));
+	for (on = 0; on < 2; on++)
+	{
+		g_autoptr(LrgWorld3D) world = lrg_world3d_new ();
+		g_autoptr(LrgLevel)   level = lrg_level_load_world3d (path, world, &error);
+		LrgWeightComponent   *log = part_of (world, "Log", LRG_TYPE_WEIGHT_COMPONENT);
+		LrgDynamicsWorld     *physics;
+		Heard                 heard = { 0, 0.0, 0 };
+		gdouble               fresh, charred;
+		guint                 bar;
+
+		g_assert_no_error (error);
+		if (!on)
+			lrg_substance_parts_set (lrg_substance_parts_ensure (G_OBJECT (world)), LRG_SUBSTANCE_PARTS_ALL, LRG_SUBSTANCE_SWITCH_OFF);
+		physics = lrg_world3d_ensure_physics (world);
+		g_signal_connect (lrg_air_sound_bus_get (world), "sound", G_CALLBACK (on_heard), &heard);
+		run (world, 60);
+		bar = lrg_rigid_body_component_get_body_id (part_of (world, "Bar", LRG_TYPE_RIGID_BODY_COMPONENT));
+		fresh = lrg_weight_component_get_mass (log);
+		g_assert_cmpfloat_with_epsilon (lrg_dynamics_world_get_mass (physics, bar), on ? 0.6 * 0.02 * 0.04 * 7850.0 : 1.0, 0.01);
+		run (world, 60 * 40);
+		g_object_get (log, "charred", &charred, NULL);
+		g_test_message ("%s: %u sounds, the loudest %.1f Pa, the longest %.2f s; the log %.2f kg, then %.2f, %.1f mm charred", on ? "on" : "off", heard.n, heard.loudest,
+		                heard.rings / 48000.0, fresh, lrg_weight_component_get_mass (log), 1e3 * charred);
+		if (on)
+		{
+			g_assert_cmpfloat (heard.rings / 48000.0, >, 0.5);
+			g_assert_cmpfloat (charred, >, 0.001);
+			g_assert_cmpfloat (lrg_weight_component_get_mass (log), <, 0.98 * fresh);
+		}
+		else
+			g_assert_cmpfloat (charred, ==, 0.0);
+		g_signal_handlers_disconnect_by_func (lrg_air_sound_bus_get (world), on_heard, &heard);
+	}
+}
+
+/* What was typed beside "physics:" wins, what the editor wrote there because it has to
+ * write something does not. */
+static void
+test_typed (void)
+{
+	static const struct { const gchar *mass; gdouble weighs; } blocks[] = { { "", 0.0 }, { "mass: 1.0, friction: 0.5, restitution: 0.0, ", 0.0 }, { "mass: 12, ", 12.0 } };
+	guint i;
+
+	for (i = 0; i < G_N_ELEMENTS (blocks); i++)
+	{
+		g_autofree gchar *text = g_strdup_printf ("type: level\nname: t\nmaterials: {weight: on}\nnodes:\n  - name: Thing\n"
+		                                          "    physics: {body: dynamic, %sshapes: [{kind: box, half_extents: [0.25, 0.25, 0.25]}]}\n"
+		                                          "    components: [{type: weight3d, props: {made-of: oak}}]\n", blocks[i].mass);
+		g_autoptr(LrgLevel)   level = read_level (text);
+		g_autoptr(LrgWorld3D) world = lrg_world3d_new ();
+		g_autoptr(GError)     error = NULL;
+		gdouble               mass;
+
+		g_assert_true (lrg_level_instantiate_3d (level, world, NULL, &error));
+		lrg_world3d_ensure_physics (world);
+		run (world, 2);
+		mass = lrg_dynamics_world_get_mass (lrg_world3d_get_physics (world), lrg_rigid_body_component_get_body_id (part_of (world, "Thing", LRG_TYPE_RIGID_BODY_COMPONENT)));
+		g_assert_cmpfloat_with_epsilon (mass, i < 2 ? lrg_substance_get (lrg_substance_library_get (lrg_substance_library_get_default (), "oak", NULL), lrg_substance_property_find ("density")) / 8.0 : blocks[i].weighs, 0.1);
+	}
+}
+
+/* the table of docs/modules/substance/index.org says what the engine says */
+static void
+test_costs (void)
+{
+	g_auto(GStrv)     names = lrg_substance_part_list ();
+	g_autofree gchar *page = NULL;
+	guint             i;
+
+	g_assert_true (g_file_get_contents ("../docs/modules/substance/index.org", &page, NULL, NULL));
+	for (i = 0; names[i] != NULL; i++)
+	{
+		g_autofree gchar *cost = lrg_substance_part_describe_cost (names[i]);
+		g_autofree gchar *row = g_strdup_printf ("| =%s= | %s |", names[i], cost);
+
+		g_assert_nonnull (cost);
+		if (strstr (page, row) == NULL)
+			g_error ("the page does not have: %s", row);
+	}
+}
+
 int
 main (int    argc,
       char **argv)
@@ -500,5 +627,8 @@ main (int    argc,
 	g_test_add_func ("/materials-whole/one-after-another", test_one_after_another);
 	g_test_add_func ("/materials-whole/projects", test_projects);
 	g_test_add_func ("/materials-whole/closed-at-work", test_closed_at_work);
+	g_test_add_func ("/materials-whole/first-level", test_first_level);
+	g_test_add_func ("/materials-whole/typed", test_typed);
+	g_test_add_func ("/materials-whole/costs", test_costs);
 	return g_test_run ();
 }

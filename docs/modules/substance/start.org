@@ -1,0 +1,109 @@
+* Materials from zero
+:PROPERTIES:
+:CUSTOM_ID: substance-from-zero
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Substance]]* > From zero
+#+end_quote
+
+A yard in which a log burns and a steel bar rings on the ground, in ten minutes and without a line of code. Since 0.36.
+
+Lengths are metres, temperatures kelvin (1100 is 830 °C), angles in level files radians.
+
+** 1. The level
+:PROPERTIES:
+:CUSTOM_ID: substance-from-zero-level
+:END:
+Save this as =first.rlevel= in a folder of its own (it is =examples/data/materials/first.rlevel=, too):
+
+#+begin_src yaml
+type: level
+name: first
+default_view: 3d
+materials: {weight: on, impacts: on, heat: {factor: 30, on: on, shows: 1}}
+nodes:
+  - name: Air
+    transform: {location: [0, 1.4, 0]}
+    components: [{type: air3d, props: {quality: low, size-x: 8, size-y: 4, size-z: 8, microphone: phone}}]
+  - name: Everything that falls
+    components: [{type: air-contacts3d}]
+  - name: Camera
+    transform: {location: [0, 1.5, 3.6], rotation: [-0.2, 0, 0]}
+    visual: {kind: camera}
+    components: [{type: audio-listener}]
+  - name: Sun
+    transform: {location: [0, 5, 0], rotation: [-0.8, 0.6, 0]}
+    visual: {kind: light, params: {light_type: directional, intensity: 1.2}}
+  - name: Ground
+    transform: {location: [0, -0.1, 0]}
+    visual: {kind: primitive, primitive: cube, params: {size_x: 8, size_y: 0.2, size_z: 8}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [4, 0.1, 4]}]}
+    components: [{type: weight3d, props: {made-of: concrete}}]
+  - name: Brazier
+    transform: {location: [-1.2, 0.2, 0]}
+    components: [{type: fire3d, props: {temperature: 1100, radius: 0.3}}]
+  - name: Log
+    transform: {location: [-1.2, 0.7, 0]}
+    visual: {kind: primitive, primitive: cube, params: {size_x: 0.9, size_y: 0.12, size_z: 0.12}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.45, 0.06, 0.06]}]}
+    components: [{type: weight3d, props: {made-of: pine}}]
+  - name: Bar
+    transform: {location: [0.9, 1.6, 0], rotation: [0.2, 0.3, 0.1]}
+    visual: {kind: primitive, primitive: cube, params: {size_x: 0.6, size_y: 0.02, size_z: 0.04}}
+    physics: {body: dynamic, shapes: [{kind: box, half_extents: [0.3, 0.01, 0.02]}]}
+    components: [{type: weight3d, props: {made-of: mild-steel}}]
+#+end_src
+
+Two things in it are new:
+
+- =weight3d= with =made-of= says what a thing is made of. That is all that is ever said of it: no mass, no friction, no fuel, no sound.
+- =materials:= at the top switches on who goes by it. *All parts are off until they are named here.* Without that line the bar weighs 1 kg, is hardly heard, and nothing burns.
+
+The other three are parts of the engine that do something with it: =air3d= lets one hear, =air-contacts3d= makes a sound of each blow, =fire3d= keeps its place hot.
+
+** 2. Play it
+:PROPERTIES:
+:CUSTOM_ID: substance-from-zero-play
+:END:
+#+begin_src sh
+lrgeditor -l first.rlevel        # then Play (F5)
+#+end_src
+
+The bar falls after half a second and rings: it weighs 3.77 kg, which is 0.6 × 0.02 × 0.04 m of steel. Flames come up under the log and go over to it within a quarter of a minute; it gets black and lighter. In life that takes minutes: =factor: 30= is thirty times as fast.
+
+In a game of your own the same level is loaded like any other ([[file:../../guides/load-a-level-in-your-game.org][guide]]); nothing has to be initialised.
+
+** 3. Change it
+:PROPERTIES:
+:CUSTOM_ID: substance-from-zero-change
+:END:
+| Write | and |
+|-------+-----|
+| =made-of: lead= at the bar | it thuds and weighs 5.4 kg |
+| =made-of: "mild-steel 1 mm"= | it is a tube of sheet, and lighter |
+| =made-of: mild-steel= at the log | it does not burn |
+| =breaking: on= in =materials:= | things bend, crack and splinter: throw something, or put an =air-gun3d= there |
+| =soaking: {on: on, shows: 1}= | what gets wet is wet, looks so, weighs more and does not burn |
+| ={type: material-parts3d, props: {parts: "heat: off"}}= at one thing | it alone stays out of it |
+
+Names are those of [[file:library.org][the library]]; three lines make [[file:index.org::#substance-start][one of your own]]. In the editor select a thing and look at the panel /Weight/: it says what it weighs and why. The panel /Test Bench/ has all switches on one page.
+
+** When nothing happens
+:PROPERTIES:
+:CUSTOM_ID: substance-from-zero-help
+:END:
+| | |
+|-+-|
+| it still weighs 1 kg | =weight= is off for it, or it has a =mass= of its own: what was typed wins. The panel /Weight/ says which |
+| no sound | =impacts= is off, there is no =air-contacts3d=, or no =air3d= for ears to be in |
+| it does not burn | =heat= is off, the fire does not reach it, or it is wet; without a =factor= it takes as long as in life |
+| "nobody knows the part" in the log | a name in =materials:= is misspelled; the log says which there are |
+| "is no material of the library" | the same for =made-of= |
+
+** Further
+:PROPERTIES:
+:CUSTOM_ID: substance-from-zero-further
+:END:
+- [[file:takes.org::#takes-steps][From a level you have to one with materials]], one part after the other
+- [[file:parts.org][All switches]], and what each costs: [[file:index.org::#substance-costs][the table]]
+- [[file:../air/start.org][Air from zero]]: rooms, guns, wind, smoke
