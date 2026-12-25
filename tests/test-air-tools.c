@@ -879,6 +879,102 @@ test_saved_layers (void)
 	g_assert_cmpfloat (was[0].content[LRG_AIR_PROPANE], >, 1.5f * was[1].content[LRG_AIR_PROPANE]);
 }
 
+static gchar *
+save_of (LrgWorld3D *world)
+{
+	g_autoptr(LrgSaveContext) context = lrg_save_context_new_for_save ();
+	g_autoptr(GError)         error = NULL;
+	gchar                    *text;
+
+	g_assert_true (lrg_saveable_save (LRG_SAVEABLE (lrg_air_component_find (world)), context, &error));
+	g_assert_no_error (error);
+	text = lrg_save_context_to_string (context, &error);
+	g_assert_no_error (error);
+	return text;
+}
+
+static void
+load_into (LrgWorld3D  *world,
+           const gchar *text)
+{
+	g_autoptr(GError)         error = NULL;
+	g_autoptr(LrgSaveContext) context = lrg_save_context_new_for_load (text, &error);
+
+	g_assert_no_error (error);
+	g_assert_true (lrg_saveable_load (LRG_SAVEABLE (lrg_air_component_find (world)), context, &error));
+	g_assert_no_error (error);
+}
+
+/* A charge that was put out stays out in the saved game, and one that burns goes on:
+ * also in a level that has not taken a step. */
+static void
+test_saved_charges (void)
+{
+	const gchar           *nodes =
+		"  - name: Out\n    transform: {location: [30, 0, 30]}\n    components:\n      - {type: air-charge3d, props: {mass: 0.001, walls: 0, fuse: 0.5}}\n"
+		"  - name: Burning\n    transform: {location: [40, 0, 30]}\n    components:\n      - {type: air-charge3d, props: {mass: 0.001, walls: 0, fuse: 1}}\n";
+	g_autoptr(LrgWorld3D)  world = make_level ("quality: low, smoke: false", nodes);
+	g_autofree gchar      *text = NULL;
+	guint                  i;
+
+	(void) flow_of (world);
+	run (world, 10);
+	g_object_set (part (world, "Out", LRG_TYPE_AIR_CHARGE_COMPONENT), "lit", FALSE, NULL);
+	run (world, 5);
+	text = save_of (world);
+	for (i = 0; i < 3; i++)
+	{
+		g_autoptr(LrgWorld3D) again = make_level ("quality: low, smoke: false", nodes);
+		gboolean              lit;
+
+		if (i == 1)
+			run (again, 1);
+		load_into (again, text);
+		/* and saved again before it goes on */
+		if (i == 2)
+		{
+			g_autofree gchar *twice = save_of (again);
+
+			g_clear_object (&again);
+			again = make_level ("quality: low, smoke: false", nodes);
+			load_into (again, twice);
+		}
+		run (again, 30);
+		g_assert_true (lrg_entity3d_get_visible (lrg_world3d_find_by_name (again, "Burning")));
+		run (again, 60);
+		g_assert_false (lrg_entity3d_get_visible (lrg_world3d_find_by_name (again, "Burning")));
+		g_assert_true (lrg_entity3d_get_visible (lrg_world3d_find_by_name (again, "Out")));
+		g_object_get (part (again, "Out", LRG_TYPE_AIR_CHARGE_COMPONENT), "lit", &lit, NULL);
+		g_assert_false (lit);
+		/* it can still be lit */
+		g_object_set (part (again, "Out", LRG_TYPE_AIR_CHARGE_COMPONENT), "lit", TRUE, NULL);
+		run (again, 40);
+		g_assert_false (lrg_entity3d_get_visible (lrg_world3d_find_by_name (again, "Out")));
+	}
+}
+
+/* A level says "lit" and "fuse" in any order. */
+static void
+test_lit_first (void)
+{
+	g_autoptr(LrgWorld3D)  world = make_level ("quality: low, smoke: false",
+		"  - name: First\n    transform: {location: [30, 0, 30]}\n    components:\n      - {type: air-charge3d, props: {lit: true, fuse: 0.5, mass: 0.001, walls: 0}}\n"
+		"  - name: Last\n    transform: {location: [40, 0, 30]}\n    components:\n      - {type: air-charge3d, props: {fuse: 0.5, lit: true, mass: 0.001, walls: 0}}\n"
+		"  - name: Called\n    transform: {location: [50, 0, 30]}\n    components:\n      - {type: air-charge3d, props: {mass: 0.001, walls: 0}}\n");
+	LrgAirChargeComponent *called = part (world, "Called", LRG_TYPE_AIR_CHARGE_COMPONENT);
+
+	/* what a game says itself is not the fuse of the level */
+	g_assert_true (lrg_air_charge_component_detonate (called, 0.1));
+	g_object_set (called, "fuse", 5.0, NULL);
+	run (world, 20);
+	g_assert_true (lrg_entity3d_get_visible (lrg_world3d_find_by_name (world, "First")));
+	g_assert_true (lrg_entity3d_get_visible (lrg_world3d_find_by_name (world, "Last")));
+	g_assert_false (lrg_entity3d_get_visible (lrg_world3d_find_by_name (world, "Called")));
+	run (world, 20);
+	g_assert_false (lrg_entity3d_get_visible (lrg_world3d_find_by_name (world, "First")));
+	g_assert_false (lrg_entity3d_get_visible (lrg_world3d_find_by_name (world, "Last")));
+}
+
 /* A file that somebody changed is no reason to stop, and another quality has
  * other cells for the same smoke. */
 static void
@@ -1418,6 +1514,8 @@ main (int   argc,
 	g_test_add_func ("/air-tools/properties", test_properties);
 	g_test_add_func ("/air-tools/saved", test_saved);
 	g_test_add_func ("/air-tools/saved-layers", test_saved_layers);
+	g_test_add_func ("/air-tools/saved-charges", test_saved_charges);
+	g_test_add_func ("/air-tools/lit-first", test_lit_first);
 	g_test_add_func ("/air-tools/saved-otherwise", test_saved_otherwise);
 	g_test_add_func ("/air-tools/two-worlds", test_two_worlds);
 	g_test_add_func ("/air-tools/jitter", test_jitter);
