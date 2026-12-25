@@ -469,7 +469,7 @@ test_tumble (void)
 		g_autoptr(LrgWeightLink)    link = NULL;
 		const guint                 body = add_body (world, shape, LRG_DYNAMICS_BODY_DYNAMIC, 0, 0, 0);
 		const gfloat                v0[3] = { 3.0f, 1.0f, 0.0f }, w0[3] = { 0.5f, 0.2f, 2.0f };
-		gdouble                     p0 = 0.0, p1 = 0.0, most = 0.0, e0 = 0.0;
+		gdouble                     p0 = 0.0, p1 = 0.0, at_last = 0.0, most = 0.0, e0 = 0.0;
 		guint                       i, k;
 
 		lrg_weight_set_filling (weight, 0, n == 0 ? "water" : "sand", 0.4, kinds[n]);
@@ -500,8 +500,9 @@ test_tumble (void)
 			near (p[0], p0, 1e-3 * fabs (p0));
 			near (p[1], p1, 1e-3 * fabs (p0));
 			most = MAX (most, e);
+			at_last = p[0];
 		}
-		physics_check ("weight", n == 0 ? "Momentum of a tumbling tank with water, after 10 s" : "The same with sand", "as before", "kg m/s", p0, p0, 1.0);
+		physics_check ("weight", n == 0 ? "Momentum of a tumbling tank with water, after 10 s" : "The same with sand", "as before", "kg m/s", p0, at_last, 1.0);
 		g_test_message ("energy of straight motion: %.1f J at first, %.1f J at most", e0 / 2, most / 2);
 	}
 }
@@ -592,6 +593,17 @@ test_bounce (void)
 		for (i = 2; i <= 50; i *= 5)
 			physics_check ("weight", physics_words ("What comes back at %u times that speed", i), "the blow integrated step by step", "1", blow (t.modulus, t.hardness, m, r, i * slow),
 			               lrg_touch_get_restitution (&t, i * slow, m, r), 0.01);
+	}
+	/* a measured bounce is a limit, not one more loss */
+	{
+		const gdouble slow = lrg_touch_get_restitution (&t, 0.01, m, r), fast = lrg_touch_get_restitution (&t, 20.0, m, r);
+
+		steel.bounce = 0.5;
+		lrg_touch_init (&t, &hard, &steel);
+		t.bounce = 1.0;
+		g_assert_cmpfloat (slow, >, 0.5);
+		near (lrg_touch_get_restitution (&t, 0.01, m, r), 0.5, 1e-12);
+		near (lrg_touch_get_restitution (&t, 20.0, m, r), fast, 1e-12);
 	}
 	/* by materials: a steel ball at 4 m/s on tile and on wood, one of rubber on both */
 	lrg_touch_init (&t, &hard, &tile);

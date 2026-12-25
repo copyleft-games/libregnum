@@ -219,6 +219,12 @@ _lrg_wound_world_set_ground (WoundWorld   *self,
 	self->joint_width = joint_width;
 }
 
+guint
+_lrg_wound_world_get_n_users (WoundWorld *self)
+{
+	return self->users->len;
+}
+
 void
 _lrg_wound_world_set_landed (WoundWorld      *self,
                              WoundLandedFunc  func,

@@ -665,6 +665,7 @@ PUBLIC_HEADERS := \
 	src/liquid/lrg-liquid-bubbles-component.h \
 	src/substance/lrg-sessile.h \
 	src/substance/lrg-surface-drops.h \
+	src/substance/lrg-surface-drops-join.h \
 	src/substance/lrg-surface-drops-renderer.h \
 	src/substance/lrg-surface-drops-component.h \
 	src/bond/lrg-volatility.h \
@@ -716,6 +717,8 @@ PUBLIC_HEADERS := \
 	src/substance/lrg-filling.h \
 	src/substance/lrg-handling.h \
 	src/substance/lrg-weight-component.h \
+	src/substance/lrg-weight-settings.h \
+	src/substance/lrg-pusher-component.h \
 	src/substance/lrg-weight-condition.h \
 	src/groom/lrg-groom-shape.h \
 	src/groom/lrg-instance-set.h \
@@ -1837,6 +1840,7 @@ SOURCES := \
 	src/graphics/lrg-scene-copy.c \
 	src/substance/lrg-sessile.c \
 	src/substance/lrg-surface-drops.c \
+	src/substance/lrg-surface-drops-join.c \
 	src/substance/lrg-surface-drops-renderer.c \
 	src/substance/lrg-surface-drops-component.c \
 	src/liquid/lrg-liquid-bubbles.c \
@@ -1910,6 +1914,8 @@ SOURCES := \
 	src/substance/lrg-filling.c \
 	src/substance/lrg-handling.c \
 	src/substance/lrg-weight-component.c \
+	src/substance/lrg-weight-settings.c \
+	src/substance/lrg-pusher-component.c \
 	src/substance/lrg-weight-condition.c \
 	src/groom/lrg-groom-util.c \
 	src/groom/lrg-groom-shape.c \

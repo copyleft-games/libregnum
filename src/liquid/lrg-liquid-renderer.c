@@ -238,6 +238,182 @@ static const gchar smooth_fs[] =
 	"    finalColor = vec4(sum / w, 0.0, 0.0, 1.0);\n"
 	"}\n";
 
+/* ---- liquid that clings ----
+ *
+ * The balls nearest to an edge make a ragged one, and a smear with a particle in
+ * every second cell is rows of dots.  Where liquid clings its shape is taken from
+ * how thick it is instead: every particle spreads its volume over a soft ball
+ * some cells wide, of which counts what is before the ground, and the front of
+ * what lies on something is as much before that as there is liquid on the line of
+ * sight.  It ends where hardly anything is left, at a line as smooth as the balls
+ * are wide. */
+static const gchar thick_vs[] =
+	LRG_GLSL_HEADER
+	"layout(location = 0) in vec4 place;\n"
+	"layout(location = 1) in vec4 motion;\n"
+	"uniform mat4 view;\n"
+	"uniform mat4 projection;\n"
+	"uniform sampler2D sceneDepth;\n"
+	"uniform vec2 screen;\n"
+	"uniform vec3 lin;\n"
+	"uniform float radius;\n"
+	"uniform vec4 colors[4];\n"
+	"uniform vec4 stains[3];\n"
+	"uniform int loaded;\n"
+	"layout(location = 2) in vec4 share;\n"
+	"layout(location = 3) in vec4 rest;\n"
+	"out vec2 corner;\n"
+	"flat out vec4 loss;\n"        /* and how far it is */
+	"flat out vec4 ball;\n"        /* half its width, its volume by the area of that, how free it is */
+	"float view_dist(float d) {\n"
+	"    float z = d * 2.0 - 1.0;\n"
+	"    return lin.z > 0.5 ? (lin.y - z) / lin.x : lin.y / (z + lin.x);\n"
+	"}\n"
+	"vec3 ground(ivec2 p) {\n"
+	"    p = clamp(p, ivec2(0), ivec2(screen) - 1);\n"
+	"    float z = view_dist(texelFetch(sceneDepth, p, 0).r);\n"
+	"    vec2 q = ((vec2(p) + 0.5) / screen * 2.0 - 1.0) * (lin.z > 0.5 ? 1.0 : z);\n"
+	"    return vec3(q.x / projection[0][0], q.y / projection[1][1], -z);\n"
+	"}\n"
+	"void main() {\n"
+	"    int k = gl_VertexID;\n"
+	"    corner = vec2(k == 1 || k == 2 || k == 4 ? 1.0 : -1.0, k == 2 || k == 4 || k == 5 ? 1.0 : -1.0);\n"
+	"    vec4 c = view * vec4(place.xyz, 1.0);\n"
+	"    loss = vec4(colors[clamp(int(place.w), 0, 3)].rgb, -c.z);\n"
+	"    if (loaded == 1) {\n"
+	"        loss.rgb = vec3(0.0);\n"
+	"        for (int i = 0; i < 4; i++) loss.rgb += share[i] * colors[i].rgb;\n"
+	"        for (int i = 0; i < 3; i++) loss.rgb += rest[i] * stains[i].rgb;\n"
+	"    }\n"
+	"    loss.rgb = min(loss.rgb, vec3(65000.0));\n"
+	"    float cell = radius / 0.6;\n"
+	/* how far it is from what is behind it, square to that */
+	"    vec4 at = projection * c;\n"
+	"    ivec2 p = ivec2((at.xy / at.w * 0.5 + 0.5) * screen);\n"
+	"    vec3 g = ground(p);\n"
+	"    vec3 l = ground(p - ivec2(2, 0)) - g;\n"
+	"    vec3 r = g - ground(p + ivec2(2, 0));\n"
+	"    vec3 d = ground(p - ivec2(0, 2)) - g;\n"
+	"    vec3 u = g - ground(p + ivec2(0, 2));\n"
+	"    vec3 n = normalize(cross(abs(l.z) < abs(r.z) ? l : r, abs(d.z) < abs(u.z) ? d : u) + vec3(0.0, 0.0, 1e-20));\n"
+	"    float gap = abs(dot(n, g - c.xyz)) / cell * (g.z < c.z ? 1.0 : -1.0);\n"
+	/* beside what it lies on, and in free flight, it ends where it ends */
+	"    float free = smoothstep(3.0, 7.0, gap);\n"
+	"    float wide = mix(3.0, 1.8, free);\n"
+	/* nothing is in the ground: what the soft ball has there belongs before it */
+	"    float out_ = gap < -2.0 ? 1.0 : smoothstep(-1.0, 1.0, max(gap, 0.0) / wide * 1.3);\n"
+	"    ball = vec4(wide * cell, cell / 8.0 * 3.0 / (3.14159265 * wide * wide) / out_, free, 0.0);\n"
+	"    gl_Position = projection * vec4(c.xy + corner * wide * cell, c.z, 1.0);\n"
+	"    if (place.w < 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);\n"
+	"}\n";
+
+static const gchar thick_fs[] =
+	LRG_GLSL_HEADER
+	"in vec2 corner;\n"
+	"flat in vec4 loss;\n"
+	"flat in vec4 ball;\n"
+	"uniform sampler2D sceneDepth;\n"
+	"uniform vec2 screen;\n"
+	"uniform vec3 lin;\n"
+	"layout(location = 0) out vec4 finalColor;\n"
+	"layout(location = 1) out vec4 finalMean;\n"    /* times how far it is, times how free */
+	"float view_dist(float d) {\n"
+	"    float z = d * 2.0 - 1.0;\n"
+	"    return lin.z > 0.5 ? (lin.y - z) / lin.x : lin.y / (z + lin.x);\n"
+	"}\n"
+	"void main() {\n"
+	"    float r2 = dot(corner, corner);\n"
+	"    if (r2 >= 1.0) discard;\n"
+	"    float deep = sqrt(1.0 - r2) * ball.x;\n"
+	"    float before = view_dist(texture(sceneDepth, gl_FragCoord.xy / screen).r) - loss.a;\n"
+	"    float part = smoothstep(-1.0, 1.0, before / deep);\n"
+	"    float t = ball.y * (1.0 - r2) * (1.0 - r2) * part;\n"
+	"    if (t <= 0.0) discard;\n"
+	"    finalColor = vec4(loss.rgb * t, t);\n"
+	"    finalMean = vec4((loss.a + 0.6 * deep * (part - 1.0)) * t, ball.z * t, 0.0, 1.0);\n"
+	"}\n";
+
+/* How far the surface stands out along the line of sight, and how much of the
+ * pixel it covers. */
+static const gchar form_fs[] =
+	LRG_GLSL_HEADER
+	"in vec2 uv;\n"
+	"uniform sampler2D depths;\n"
+	"uniform sampler2D amounts;\n"
+	"uniform sampler2D means;\n"
+	"uniform sampler2D sceneDepth;\n"
+	"uniform sampler2D heights;\n"
+	"uniform vec2 pixel;\n"
+	"uniform float scaleY;\n"
+	"uniform vec3 lin;\n"
+	"uniform float radius;\n"
+	"uniform int what;\n"          /* 0: height and cover; 1: the distance of the surface */
+	"out vec4 finalColor;\n"
+	"float view_dist(float d) {\n"
+	"    float z = d * 2.0 - 1.0;\n"
+	"    return lin.z > 0.5 ? (lin.y - z) / lin.x : lin.y / (z + lin.x);\n"
+	"}\n"
+	"vec2 way(int k, int n) { float a = 6.2831853 * (float(k) + 0.5) / float(n); return vec2(cos(a), sin(a)); }\n"
+	"void main() {\n"
+	"    float cell = radius / 0.6;\n"
+	"    float ground = view_dist(texture(sceneDepth, uv).r);\n"
+	"    float t = texture(amounts, uv).a;\n"
+	"    if (t <= 0.0) { finalColor = vec4(0.0); return; }\n"
+	/* what is in one piece reaches as far before its middle as behind it */
+	"    vec2 mean = texture(means, uv).rg / t;\n"
+	"    float z = mean.r - 0.5 * t;\n"
+	"    float ball = texture(depths, uv).r;\n"
+	/* one drop before another: only the balls tell them apart */
+	"    if (ball > 0.0) z = mix(z, ball + 0.4 * cell, smoothstep(6.0, 9.0, (z - ball) / cell));\n"
+	"    if (what == 1) {\n"
+	"        float h = texture(heights, uv).r;\n"
+	/* air between it and the ground; soft balls make some of their own where
+	 * there is hardly any liquid */
+	"        float gap = max(ground - z - t, 0.0);\n"
+	"        float own = 2.5 * cell * exp(-t / (3.0 * cell)) * (1.0 - smoothstep(4.0, 24.0, gap / cell));\n"
+	"        gap = 0.5 * (gap - own + sqrt((gap - own) * (gap - own) + 0.25 * cell * cell));\n"
+	"        finalColor = vec4(h <= 0.0 ? 0.0 : min(ground - h - gap, ground * 0.9999), 0.0, 0.0, 1.0);\n"
+	"        return;\n"
+	"    }\n"
+	/* the foot of a drop is where its slope would meet the ground, not where the
+	 * last ball ends; a smear has no slope and may be thin */
+	"    vec2 a_cell = pixel * cell * scaleY / pixel.y * 0.5 / (lin.z > 0.5 ? 1.0 : mean.r);\n"
+	"    float most = t;\n"
+	"    for (int k = 0; k < 24; k++) most = max(most, texture(amounts, uv + way(k, 12) * a_cell * (k < 12 ? 1.5 : 3.0)).a);\n"
+	"    float least = clamp(0.16 * most, mix(0.03, 0.05, mean.g) * cell, mix(0.5, 0.35, mean.g) * cell);\n"
+	"    float over = t - least;\n"
+	"    float cover = clamp(over / max(fwidth(over), 1e-7), 0.0, 1.0);\n"
+	"    finalColor = vec4(over > 0.0 ? sqrt(t * t - least * least) : 0.0, cover, mean.g, 1.0);\n"
+	"}\n";
+
+/* The same as smooth_fs, but a slope goes on to the edge. */
+static const gchar even_fs[] =
+	LRG_GLSL_HEADER
+	"in vec2 uv;\n"
+	"uniform sampler2D depths;\n"
+	"uniform vec2 pixel;\n"
+	"uniform float reach;\n"
+	"uniform float radius;\n"
+	"out vec4 finalColor;\n"
+	"void main() {\n"
+	"    float z = texture(depths, uv).r;\n"
+	"    if (z <= 0.0) { finalColor = vec4(0.0); return; }\n"
+	"    float size = clamp(reach / z, 0.5, 24.0);\n"
+	"    int n = int(ceil(min(size * 1.5, 24.0)));\n"
+	"    float sum = z;\n"
+	"    float w = 1.0;\n"
+	"    for (int i = 1; i <= n; i++) {\n"
+	"        float a = texture(depths, uv + pixel * float(i)).r;\n"
+	"        float b = texture(depths, uv - pixel * float(i)).r;\n"
+	/* both sides or none, so that slopes stay */
+	"        float k = exp(-float(i * i) / (size * size));\n"
+	"        float c = a + b - 2.0 * z;\n"
+	"        sum += k * (2.0 * z + (a <= 0.0 || b <= 0.0 ? 0.0 : c / (1.0 + c * c / (4.0 * radius * radius))));\n"
+	"        w += 2.0 * k;\n"
+	"    }\n"
+	"    finalColor = vec4(sum / w, 0.0, 0.0, 1.0);\n"
+	"}\n";
+
 static const gchar shade_fs[] =
 	LRG_GLSL_HEADER
 	"in vec2 uv;\n"
@@ -257,6 +433,9 @@ static const gchar shade_fs[] =
 	"uniform vec4 glow;\n"        /* the deep colour, how much it scatters */
 	"uniform float radius;\n"
 	"uniform vec3 lin;\n"
+	"#ifdef CLINGS\n"
+	"uniform sampler2D heights;\n"
+	"#endif\n"
 	"const float LRG_PI = 3.14159265;\n"
 	LRG_ENV_GLSL
 	"out vec4 finalColor;\n"
@@ -275,11 +454,15 @@ static const gchar shade_fs[] =
 	"}\n"
 	/* The smoothed skin of a puddle dips into what it lies on, where there are
 	 * particles in front of that. */
+	"#ifdef CLINGS\n"
+	"float skin(vec2 p) { return texture(depths, p).r; }\n"
+	"#else\n"
 	"float skin(vec2 p) {\n"
 	"    float z = texture(depths, p).r;\n"
 	"    float ground = view_dist(texture(sceneDepth, p).r);\n"
 	"    return ground < z && z < ground + radius && texture(amounts, p).a > 0.25 * radius ? ground * 0.9995 : z;\n"
 	"}\n"
+	"#endif\n"
 	"vec3 side(vec3 here, vec2 d) {\n"
 	"    float a = skin(uv + d);\n"
 	"    float b = skin(uv - d);\n"
@@ -295,6 +478,10 @@ static const gchar shade_fs[] =
 	"    vec4 amount = texture(amounts, uv);\n"
 	/* What light loses in the liquid shows every ball that it goes through,
 	 * the more the stronger the colour: a few of them together there, too. */
+	"#ifdef CLINGS\n"
+	"    vec3 height = texture(heights, uv).rgb;\n"
+	"    amount *= height.r / max(amount.a, 1e-9);\n"
+	"#else\n"
 	"    vec4 near_ = vec4(0.0);\n"
 	"    for (int k = 0; k < 25; k++) {\n"
 	"        vec2 o = vec2(float(k % 5) - 2.0, float(k / 5) - 2.0);\n"
@@ -302,6 +489,7 @@ static const gchar shade_fs[] =
 	"        if (a.a > 0.0) near_ += vec4(a.rgb, 1.0) * exp(-0.35 * dot(o, o));\n"
 	"    }\n"
 	"    amount.rgb = near_.w > 0.0 ? near_.rgb / near_.w : amount.rgb;\n"
+	"#endif\n"
 	"    vec3 here = eye(uv, z);\n"
 	"    vec4 c = projection * vec4(here, 1.0);\n"
 	"    gl_FragDepth = clamp(c.z / c.w * 0.5 + 0.5, 0.0, 1.0);\n"
@@ -312,6 +500,11 @@ static const gchar shade_fs[] =
 	"    vec3 n = normalize(cross(side(here, vec2(wide.x, 0.0)), side(here, vec2(0.0, wide.y))));\n"
 	"    vec3 v = normalize(lin.z > 0.5 ? vec3(0.0, 0.0, 1.0) : -here);\n"
 	"    if (dot(n, v) < 0.0) n = -n;\n"
+	"#ifdef CLINGS\n"
+	/* at the rim of what is free a handful of particles say how steep it is:
+	 * mirrors there would sparkle */
+	"    n = normalize(n + v * max(0.4 * min(3.0 * height.b, 1.0) - dot(n, v), 0.0));\n"
+	"#endif\n"
 	"    vec4 thrown = texture(sprays, uv);\n"
 	"    float spray = thrown.g / (2.0 * radius);\n"
 	"    float metal = clamp(thrown.b / max(thrown.r, 1e-6), 0.0, 1.0);\n"
@@ -373,7 +566,11 @@ static const gchar shade_fs[] =
 	"    float foam = clamp(1.0 - exp(-spray * 3.0), 0.0, 1.0) * optics.y;\n"
 	"    color = mix(color, vec3(0.85) * light, foam);\n"
 	/* thin edges let the picture through */
+	"#ifdef CLINGS\n"
+	"    float cover = height.g;\n"
+	"#else\n"
 	"    float cover = smoothstep(0.0, 0.25, amount.a / radius);\n"
+	"#endif\n"
 	"    color = mix(scene(uv), color, cover);\n"
 	"    finalColor = vec4(optics.z > 0.5 ? color : to_display(color), 1.0);\n"
 	"}\n";
@@ -402,6 +599,16 @@ struct _LrgLiquidRenderer
 	Shader   shade_shader;
 	Shader   tint_shader;
 	Shader   heat_shader;
+	gboolean cling_tried;    /* made for the first liquid that clings */
+	gboolean cling_ok;
+	gboolean clings;         /* what was drawn last does */
+	Shader   thick_shader;
+	Shader   form_shader;
+	Shader   even_shader;
+	Shader   lens_shader;    /* shade_shader for it */
+	Target   thick;          /* how much of it there is, */
+	guint    means;          /* and that times how far and how free it is */
+	Target   heights;
 	guint    vao;
 	guint    screen_vao;
 	guint    vbo;
@@ -469,6 +676,11 @@ drop_targets (LrgLiquidRenderer *self)
 	target_free (&self->sprays);
 	target_free (&self->tints);
 	target_free (&self->heats);
+	target_free (&self->heights);
+	target_free (&self->thick);
+	if (self->means != 0)
+		rlUnloadTexture (self->means);
+	self->means = 0;
 	_lrg_scene_copy_free (&self->scene);
 	self->w = self->h = 0;
 	self->drawn = FALSE;
@@ -524,6 +736,51 @@ ensure_shaders (LrgLiquidRenderer *self)
 	self->vao = rlLoadVertexArray ();
 	self->screen_vao = rlLoadVertexArray ();
 	return self->ok;
+}
+
+static gboolean
+ensure_clinging (LrgLiquidRenderer *self)
+{
+	const gchar       *body = strchr (shade_fs, '\n') + 1;
+	g_autofree gchar  *head = NULL;
+	g_autofree gchar  *text = NULL;
+
+	if (self->cling_tried)
+		return self->cling_ok;
+	self->cling_tried = TRUE;
+	head = g_strndup (shade_fs, (gsize) (body - shade_fs));
+	text = g_strconcat (head, "#define CLINGS\n", body, NULL);
+	self->thick_shader = lrg_glsl_load_shader (thick_vs, thick_fs);
+	self->form_shader = lrg_glsl_load_shader (screen_vs, form_fs);
+	self->even_shader = lrg_glsl_load_shader (screen_vs, even_fs);
+	self->lens_shader = lrg_glsl_load_shader (screen_vs, text);
+	self->cling_ok = self->thick_shader.id != rlGetShaderIdDefault () && self->form_shader.id != rlGetShaderIdDefault () &&
+	                 self->even_shader.id != rlGetShaderIdDefault () && self->lens_shader.id != rlGetShaderIdDefault ();
+	if (!self->cling_ok)
+		g_warning ("LrgLiquidRenderer: a shader for liquid that clings did not compile");
+	return self->cling_ok;
+}
+
+/* Where thickness goes, with how far it is in a second picture. */
+static gboolean
+ensure_thick (LrgLiquidRenderer *self)
+{
+	if (self->heights.fbo != 0)
+		return self->means != 0;
+	if (!target_new (&self->heights, self->w, self->h, RL_PIXELFORMAT_UNCOMPRESSED_R16G16B16A16, FALSE) ||
+	    !target_new (&self->thick, self->w, self->h, RL_PIXELFORMAT_UNCOMPRESSED_R16G16B16A16, FALSE))
+		return FALSE;
+	self->means = rlLoadTexture (NULL, self->w, self->h, RL_PIXELFORMAT_UNCOMPRESSED_R32G32B32A32, 1);
+	rlTextureParameters (self->means, RL_TEXTURE_MIN_FILTER, RL_TEXTURE_FILTER_NEAREST);
+	rlTextureParameters (self->means, RL_TEXTURE_MAG_FILTER, RL_TEXTURE_FILTER_NEAREST);
+	rlFramebufferAttach (self->thick.fbo, self->means, RL_ATTACHMENT_COLOR_CHANNEL1, RL_ATTACHMENT_TEXTURE2D, 0);
+	rlEnableFramebuffer (self->thick.fbo);
+	rlActiveDrawBuffers (2);
+	if (rlFramebufferComplete (self->thick.fbo))
+		return TRUE;
+	rlUnloadTexture (self->means);
+	self->means = 0;
+	return FALSE;
 }
 
 static void
@@ -731,7 +988,7 @@ shade (LrgLiquidRenderer  *self,
 {
 	const LrgLiquid *liquid = lrg_liquid_particles_get_liquid (particles, 0);
 	LrgEnvironment  *env = lights != NULL ? lrg_light_set_get_environment (lights) : NULL;
-	const Shader     shader = self->shade_shader;
+	const Shader     shader = self->clings ? self->lens_shader : self->shade_shader;
 	const gfloat     pixel[2] = { 1.0f / (gfloat) self->w, 1.0f / (gfloat) self->h };
 	const gfloat     lin[3] = { projection.m10, projection.m14, projection.m15 > 0.5f ? 1.0f : 0.0f };
 	gfloat           optics[4];
@@ -769,7 +1026,7 @@ shade (LrgLiquidRenderer  *self,
 	set_float (shader, "radius", radius);
 	rlEnableShader (shader.id);
 	set_texture (shader, "depths", self->balls.color, 1);
-	set_texture (shader, "amounts", self->amounts.color, 2);
+	set_texture (shader, "amounts", self->clings ? self->thick.color : self->amounts.color, 2);
 	set_texture (shader, "sprays", self->sprays.color, 3);
 	set_texture (shader, "sceneTex", self->scene.color, 4);
 	set_texture (shader, "sceneDepth", self->scene.depth, 5);
@@ -782,6 +1039,8 @@ shade (LrgLiquidRenderer  *self,
 		SetShaderValue (shader, GetShaderLocation (shader, "looks"), looks, SHADER_UNIFORM_VEC2);
 		rlEnableShader (shader.id);
 	}
+	if (self->clings)
+		set_texture (shader, "heights", self->heights.color, 0);
 	unit = lrg_light_set_hook_unit_first ();
 	lrg_environment_bind_private (env, shader.id, &unit);
 	rlActiveTextureSlot (0);
@@ -792,6 +1051,38 @@ shade (LrgLiquidRenderer  *self,
 	draw_screen (self);
 	rlEnableBackfaceCulling ();
 	rlEnableColorBlend ();
+}
+
+/* From thickness to the distance of the surface: first how high it stands and
+ * where it ends, then how far that is. */
+static void
+form (LrgLiquidRenderer *self,
+      Matrix             projection,
+      gfloat             radius)
+{
+	const Shader shader = self->form_shader;
+	const gfloat pixel[2] = { 1.0f / (gfloat) self->w, 1.0f / (gfloat) self->h };
+	const gfloat lin[3] = { projection.m10, projection.m14, projection.m15 > 0.5f ? 1.0f : 0.0f };
+	gint         what;
+
+	for (what = 0; what < 2; what++)
+	{
+		rlEnableFramebuffer (what == 0 ? self->heights.fbo : self->other.fbo);
+		rlEnableShader (shader.id);
+		SetShaderValue (shader, GetShaderLocation (shader, "pixel"), pixel, SHADER_UNIFORM_VEC2);
+		SetShaderValue (shader, GetShaderLocation (shader, "lin"), lin, SHADER_UNIFORM_VEC3);
+		SetShaderValue (shader, GetShaderLocation (shader, "what"), &what, SHADER_UNIFORM_INT);
+		set_float (shader, "radius", radius);
+		set_float (shader, "scaleY", projection.m5);
+		rlEnableShader (shader.id);
+		set_texture (shader, "depths", self->balls.color, 1);
+		set_texture (shader, "amounts", self->thick.color, 2);
+		set_texture (shader, "sceneDepth", self->scene.depth, 3);
+		/* what is written to is not read from */
+		set_texture (shader, "heights", what == 0 ? self->thick.color : self->heights.color, 4);
+		set_texture (shader, "means", self->means, 5);
+		draw_screen (self);
+	}
 }
 
 /* Leaves no texture of ours on a unit raylib counts on. */
@@ -806,6 +1097,7 @@ clean_units (void)
 		rlDisableTexture ();
 	}
 	rlActiveTextureSlot (0);
+	rlDisableTexture ();
 	rlDisableShader ();
 }
 
@@ -907,6 +1199,8 @@ lrg_liquid_renderer_draw (LrgLiquidRenderer  *self,
 	if (!_lrg_scene_copy_take (&self->scene, source, w, h))
 		return FALSE;
 
+	self->clings = _lrg_liquid_particles_get_clings (particles) && ensure_clinging (self) && ensure_thick (self);
+
 	rlDisableBackfaceCulling ();
 	rlClearColor (0, 0, 0, 0);
 	rlEnableFramebuffer (self->balls.fbo);
@@ -919,9 +1213,9 @@ lrg_liquid_renderer_draw (LrgLiquidRenderer  *self,
 	rlDisableDepthMask ();
 	rlEnableColorBlend ();
 	rlSetBlendMode (RL_BLEND_ADD_COLORS);
-	rlEnableFramebuffer (self->amounts.fbo);
+	rlEnableFramebuffer (self->clings ? self->thick.fbo : self->amounts.fbo);
 	rlClearScreenBuffers ();
-	draw_balls (self, self->loss_shader, particles, n, view, projection, radius, scale);
+	draw_balls (self, self->clings ? self->thick_shader : self->loss_shader, particles, n, view, projection, radius, scale);
 	rlEnableFramebuffer (self->sprays.fbo);
 	rlClearScreenBuffers ();
 	self->colorful = self->loaded || lrg_liquid_particles_get_liquid (particles, 1) != NULL;
@@ -953,17 +1247,21 @@ lrg_liquid_renderer_draw (LrgLiquidRenderer  *self,
 		rlDisableDepthMask ();
 	}
 
-	for (i = 0; i < 6 && self->smoothing > 0.0f; i++)
+	if (self->clings)
+		form (self, projection, radius);
+	/* what it stands out by lies in the other target now: an odd number brings it back */
+	for (i = self->clings ? 1 : 0; i < 6 && (self->smoothing > 0.0f || self->clings); i++)
 	{
+		const Shader smoother = self->clings ? self->even_shader : self->smooth_shader;
 		const gfloat pixel[2] = { i & 1 ? 0.0f : 1.0f / (gfloat) w, i & 1 ? 1.0f / (gfloat) h : 0.0f };
 
 		rlEnableFramebuffer (i & 1 ? self->balls.fbo : self->other.fbo);
-		rlEnableShader (self->smooth_shader.id);
-		SetShaderValue (self->smooth_shader, GetShaderLocation (self->smooth_shader, "pixel"), pixel, SHADER_UNIFORM_VEC2);
-		set_float (self->smooth_shader, "reach", self->smoothing * 0.5f * cell * projection.m5 * 0.5f * (gfloat) h);
-		set_float (self->smooth_shader, "radius", radius);
-		rlEnableShader (self->smooth_shader.id);
-		set_texture (self->smooth_shader, "depths", i & 1 ? self->other.color : self->balls.color, 1);
+		rlEnableShader (smoother.id);
+		SetShaderValue (smoother, GetShaderLocation (smoother, "pixel"), pixel, SHADER_UNIFORM_VEC2);
+		set_float (smoother, "reach", self->smoothing * 0.5f * cell * projection.m5 * 0.5f * (gfloat) h);
+		set_float (smoother, "radius", radius);
+		rlEnableShader (smoother.id);
+		set_texture (smoother, "depths", i & 1 ? self->other.color : self->balls.color, 1);
 		draw_screen (self);
 	}
 
@@ -990,6 +1288,13 @@ lrg_liquid_renderer_release_gpu (LrgLiquidRenderer *self)
 		UnloadShader (self->shade_shader);
 		UnloadShader (self->tint_shader);
 		UnloadShader (self->heat_shader);
+		if (self->cling_tried)
+		{
+			UnloadShader (self->thick_shader);
+			UnloadShader (self->form_shader);
+			UnloadShader (self->even_shader);
+			UnloadShader (self->lens_shader);
+		}
 		rlUnloadVertexArray (self->vao);
 		rlUnloadVertexArray (self->screen_vao);
 	}
@@ -1000,6 +1305,7 @@ lrg_liquid_renderer_release_gpu (LrgLiquidRenderer *self)
 	self->load_vbo = self->load_room = 0;
 	self->vbo = self->vbo_room = 0;
 	self->tried = self->ok = FALSE;
+	self->cling_tried = self->cling_ok = self->clings = FALSE;
 }
 
 /* ==========================================================================

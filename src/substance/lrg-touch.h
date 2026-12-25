@@ -19,6 +19,7 @@
 #include "../lrg-version.h"
 #include "../physics/lrg-dynamics.h"
 #include "lrg-layers.h"
+#include "lrg-weight-settings.h"
 
 G_BEGIN_DECLS
 
@@ -114,7 +115,9 @@ typedef struct _LrgTouch LrgTouch;
  *   (1 - v2^2) / E2), Pa
  * @hardness: of the softer one, Pa
  * @loss: loss factor of both, by how much of the way each gives
- * @bounce: what comes back of a blow too gentle to leave a mark
+ * @bounce: what the loss factor leaves of a blow too gentle to leave a mark
+ * @most: the measured #LrgTouchSide.bounce of the one that gives more, which nothing
+ *   comes back above; 1 when there is none
  *
  * Two surfaces against each other.
  *
@@ -128,6 +131,7 @@ struct _LrgTouch
 	gdouble hardness;
 	gdouble loss;
 	gdouble bounce;
+	gdouble most;
 };
 
 LRG_AVAILABLE_IN_ALL
@@ -286,6 +290,52 @@ G_DECLARE_FINAL_TYPE (LrgTouches, lrg_touches, LRG, TOUCHES, GObject)
  */
 LRG_AVAILABLE_IN_ALL
 LrgTouches * lrg_touches_get (LrgDynamicsWorld *world);
+
+/**
+ * LrgTouchFunc:
+ * @a: one side
+ * @b: the other
+ * @touch: (inout): what they are to each other, as worked out
+ * @user_data: data
+ *
+ * Another law of touching, or a change to this one.  It is asked once for two bodies,
+ * and again when one of them has changed.
+ *
+ * Since: 0.36
+ */
+typedef void (*LrgTouchFunc) (const LrgTouchSide *a,
+                              const LrgTouchSide *b,
+                              LrgTouch           *touch,
+                              gpointer            user_data);
+
+/**
+ * lrg_touches_set_law: (skip)
+ * @self: an #LrgTouches
+ * @law: (nullable): what has the last word on two that touch, %NULL for nobody
+ * @user_data: given to @law
+ * @destroy: (nullable): frees @user_data
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_touches_set_law (LrgTouches     *self,
+                          LrgTouchFunc    law,
+                          gpointer        user_data,
+                          GDestroyNotify  destroy);
+
+/**
+ * lrg_touches_set_settings:
+ * @self: an #LrgTouches
+ * @settings: (nullable): whose `friction-scale`, `bounce-scale`, `rolling-scale` and
+ *   `bounce-from` count; %NULL for nature
+ *
+ * Its switches do not count here: a body that was made known touches by its material.
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_touches_set_settings (LrgTouches        *self,
+                               LrgWeightSettings *settings);
 
 /**
  * lrg_touches_set_body:

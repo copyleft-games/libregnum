@@ -50,6 +50,8 @@ void        _lrg_wound_world_set_ground (WoundWorld       *self,
                                          const gfloat     *joints,
                                          gfloat            joint_width);
 G_GNUC_INTERNAL
+guint       _lrg_wound_world_get_n_users (WoundWorld       *self);
+G_GNUC_INTERNAL
 void        _lrg_wound_world_set_landed (WoundWorld       *self,
                                          WoundLandedFunc   func,
                                          gpointer          user_data);

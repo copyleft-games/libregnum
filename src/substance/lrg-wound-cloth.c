@@ -80,6 +80,9 @@ struct _WoundCloth
 	gboolean            tight;      /* nothing goes in */
 	gdouble             time;
 	gdouble             owed;       /* s not worked out yet */
+	gfloat             *waits;      /* kg a spot that came since; nullable */
+	gboolean            any_waits;
+	gdouble             each;       /* s between two times it is worked out */
 	gdouble             dried;
 	gfloat             *rows;       /* 4 a bone: how high a place of it is; nullable */
 	guint               n_rows;
@@ -515,6 +518,7 @@ _lrg_wound_cloth_free (WoundCloth *self)
 	drop_picture (self);
 	g_free (self->shown);
 	g_free (self->rows);
+	g_free (self->waits);
 	g_free (self->over_spot);
 	lrg_condition_free (self->condition);
 	g_object_unref (self->kinds);
@@ -633,12 +637,22 @@ _lrg_wound_cloth_add (WoundCloth   *self,
                       gdouble       mass,
                       gdouble       age)
 {
-	const gint i = nearest (self->shape, rest);
-	gfloat    *ages;
-	gdouble    took;
+	gint    i;
+	gfloat *ages;
+	gdouble took;
 
 	if (!(mass > 0.0) || !isfinite (mass))
 		return 0.0;
+	i = nearest (self->shape, rest);
+	if (radius < self->shape->spacing)
+	{
+		/* small and many: they go in together */
+		if (self->waits == NULL)
+			self->waits = g_new0 (gfloat, self->shape->level->n);
+		self->waits[i] += (gfloat) mass;
+		self->any_waits = TRUE;
+		return mass;
+	}
 	took = lrg_condition_add (self->condition, self->runs, self->shape->level->position + 3 * i, MAX (radius, 0.75 * self->shape->spacing), mass);
 	/* where nothing was it is as old as what came */
 	ages = _lrg_condition_edit (self->condition, self->age);
@@ -715,16 +729,26 @@ _lrg_wound_cloth_advance (WoundCloth *self,
 	*out_dripped = 0.0;
 	/* cloth is worked out twenty times a second */
 	self->owed += dt > 0.0 ? dt : 0.0;
-	if (self->owed < 0.0499)
+	if (self->owed < MAX (self->each, 0.05) - 1e-4)
 		return;
 	dt = self->owed;
 	self->owed = 0.0;
 	off = (gfloat) (drying * dt);
+	if (self->any_waits)
+	{
+		runs = _lrg_condition_edit (self->condition, self->runs);
+		for (i = 0; runs != NULL && i < n; i++)
+			runs[i] += self->waits[i] / area[i];
+		memset (self->waits, 0, sizeof (gfloat) * n);
+		self->any_waits = FALSE;
+		_lrg_condition_edited (self->condition, self->runs);
+	}
 	if (!(dt > 0.0) || lrg_condition_get (self->condition, self->runs) + lrg_condition_get (self->condition, self->solid) <= 0.0)
 		return;
 	self->time += dt;
 	memset (&flows, 0, sizeof flows);
-	if (lrg_condition_get (self->condition, self->runs) > 0.0)
+	/* a trace that has nowhere to go has not to be asked about */
+	if (lrg_condition_get (self->condition, self->runs) * lrg_condition_get_area (self->condition) > 1e-7)
 		lrg_condition_advance (self->condition, &self->traits, NULL, 1.0, self->time, &flows);
 	runs = _lrg_condition_edit (self->condition, self->runs);
 	water = _lrg_condition_edit (self->condition, self->water);
@@ -872,6 +896,13 @@ _lrg_wound_cloth_pass (WoundCloth *self,
 }
 
 void
+_lrg_wound_cloth_set_pace (WoundCloth *self,
+                           gdouble     each)
+{
+	self->each = each;
+}
+
+void
 _lrg_wound_cloth_add_hole (WoundCloth   *self,
                            const gfloat *rest,
                            gdouble       radius,
@@ -913,8 +944,11 @@ _lrg_wound_cloth_get_totals (WoundCloth       *self,
 {
 	const gdouble area = lrg_condition_get_area (self->condition);
 	const gdouble solids = _lrg_wound_settings_k (self->settings, WOUND_K_SOLIDS);
-	const gdouble runs = lrg_condition_get (self->condition, self->runs) * area;
+	gdouble       runs = lrg_condition_get (self->condition, self->runs) * area;
+	guint         i;
 
+	for (i = 0; self->any_waits && i < self->shape->level->n; i++)
+		runs += self->waits[i];
 	totals->wet = lrg_condition_get (self->condition, self->water) * area + runs * (1.0 - solids);
 	totals->solid = lrg_condition_get (self->condition, self->solid) * area + runs * solids;
 	totals->dried = self->dried;

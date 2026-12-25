@@ -10,7 +10,58 @@
 *[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Substance]]* > Weight
 #+end_quote
 
-Say what a thing is made of, and it weighs what follows from its shape: balances where it should, turns as it should, gets heavier when it is soaked and lighter when it leaks, slides, bounces and tips by its materials. A mass that is typed into a rigid body still wins, and things that say nothing are as they always were: 1 kg.
+Say what a thing is made of, and it weighs what follows from its shape: balances where it should, turns as it should, gets heavier when it is soaked and lighter when it leaks, slides, bounces and tips by its materials. A mass that is typed into a rigid body still wins.
+
+Nothing of this is on by itself. [[#weight-switches][Switch on]] what a game wants.
+
+** Switches and settings
+:PROPERTIES:
+:CUSTOM_ID: weight-switches
+:END:
+| Part | Setting | For one thing | What it does |
+|------+---------+---------------+--------------|
+| weight | =weight= | =weighs= of =weight3d= | bodies have the mass, balance and inertia of their material |
+| touching | =touching= | =touches= | friction, bounce and rolling of the pair |
+| moving fillings | =moving= | =moves= | water and gravel move in their tank; without =weight= they are a part of the mass the body has |
+| pushing | =pushing= | =pushes= of =pusher3d= | whoever walks pushes with a person's strength |
+| sound of blows | =impacts= | =sounds= | blows sound by the material, where =air-contacts3d= lets them sound at all |
+
+All are off. Each works without the others. A thing says =as-level= (the default), =on= or =off=; the level says it with a =weight-settings3d= on any entity, which then holds in place of all settings of the project; the project says it in its =project.ryaml=, read with the first of its levels:
+
+#+begin_src yaml
+project:
+  name: my-game
+  weight:
+    weight: on
+    touching: on
+    weight-scale: 0.5     # things weigh half
+#+end_src
+
+#+begin_src yaml
+- name: Rules
+  components:
+    - {type: weight-settings3d, props: {weight: true, touching: true, moving: true}}
+#+end_src
+
+Code and scripts set the properties of =lrg_weight_settings_get_project()= or of the =LrgWeightSettings= of a level (=lrg_weight_settings_get()=), at any time: a switch that is turned holds from the next step on. In the editor they are properties of the components like any other. =lrg_weight_settings_new()=, =lrg_weight_settings_load()=, =lrg_weight_settings_load_project()=, =lrg_weight_settings_to_text()= and =lrg_weight_settings_reset()= do the rest.
+
+| Setting | Default | |
+|---------+---------+-|
+| =weight-scale= | 1 | times as heavy as in nature |
+| =friction-scale=, =bounce-scale=, =rolling-scale= | 1 | times what the pair says |
+| =bounce-from= | 0.5 m/s | slower blows do not bounce |
+| =wet-from= | 0.05 kg/kg | water with which a surface counts as quite wet |
+| =moving-damping= | 0.01 | of a liquid that swings, by the critical one |
+| =moving-speed= | 1 | how fast it swings by nature, 0.1 to 1 |
+| =rest-angle= | 35 degrees | for loose stuff whose material does not say |
+| =push-scale= | 1 | times as strong as people are |
+| =push-slippery=, =push-usual=, =push-rough=, =push-braced= | 100, 200, 300, 500 N | what one person pushes with (=lrg_weight_settings_get_push_force()=) |
+| =keep-up= | 0.001 | share by which a weight has to change before its body does |
+
+- What contacts /damage/ goes by the mass a body has, as it always did: =contact-damage=, =contact-threshold= and =contact-scale= of =LrgDestructionWorld= are its switch, limit and factor.
+- Another law of touching: =lrg_touches_set_law()= has the last word on every pair, =lrg_dynamics_world_set_pair_func()= takes the place of all of it.
+- Calls in code do what they say without a switch: =lrg_weight_link_new()=, =lrg_touches_set_body_layers()= (with =lrg_touches_set_settings()=), =lrg_pusher_push()=.
+- With all of it off, a game goes on bit for bit as before, also when its things say what they are made of; =tests/test-weight-off.c= holds stacks, slopes, hinges, floating bodies, a level and a vehicle against sums from before.
 
 ** In a level
 :PROPERTIES:
@@ -41,8 +92,10 @@ Put a =weight3d= (=LrgWeightComponent=, =lrg_weight_component_new()=) beside the
 | =lost=, =charred= | 0 | m of thickness that rust, wear or fire took all round, and m below that which are char |
 | =load= | 0 | kg that lie all over it: snow, mud |
 | =temperature=, =ice= | 293.15 K, 0 | count for how it touches |
-| =touches= | true | friction and bounce follow from the materials, against others that have a =weight3d= too |
+| =weighs=, =touches=, =moves=, =sounds= | =as-level= | the [[#weight-switches][switches]] of this thing |
 | =mass=, =explanation= | | read only: what it weighs and [[#weight-why][why]] |
+
+=lrg_weight_component_get_weight()= gives the =LrgWeight= behind it. An =LrgCondition= says what a thing has been through: =lrg_weight_component_set_condition()= and =lrg_weight_set_condition()= take water, rust, wear, char and all that lies on it from there.
 
 The state (=filling-level=, =wetness=, =lost=, =charred=, =load=, =temperature=, =ice=) is saved. A wave that is in a tank at that moment is not: the liquid is level when the game goes on.
 
@@ -149,8 +202,8 @@ A =liquid= or =loose= filling that leaves some room free becomes an =LrgFilling=
 :END:
 =LrgTouches= (=lrg_touches_get()=, one for each world) makes the bodies it knows touch by their materials: =lrg_touches_set_body_layers()=, =lrg_touches_set_body()=, =lrg_touches_get_body()=, =lrg_touches_set_pair()= for something measured. It uses =lrg_dynamics_world_set_pair_func()=, which a game may use for rules of its own; bodies it does not know keep the numbers of their rigid bodies.
 
-- /Friction/ is the pair's, from the library: it holds up to =friction-at-rest= and then slides with =friction=. Water and ice change it.
-- /Bounce/ falls with speed: =lrg_touch_get_restitution()=. A gentle blow gives back what the loss factor leaves, =exp (-\pi \eta / 2)=, or the =bounce= of the material. Above =lrg_touch_get_yield_speed()= the softer one yields and it falls with the fourth root of the speed (Thornton 1997). Thin plates and floors that bend take more, which is not counted.
+- /Friction/ is the pair's, from the library, and no mean of two numbers: it holds up to =friction-at-rest= and then slides with =friction=. Water changes it, and where one side has =ice= on it the pair with ice is asked, so rubber slides on an icy road as rubber does on ice.
+- /Bounce/ falls with speed: =lrg_touch_get_restitution()=. A gentle blow gives back what the loss factor leaves, =exp (-\pi \eta / 2)=, and never more than the =bounce= of the material that gives more. Above =lrg_touch_get_yield_speed()= the softer one yields and it falls with the fourth root of the speed (Thornton 1997). Thin plates and floors that bend take more, which is not counted.
 - /Rolling/: =lrg_touch_get_rolling()= after Greenwood, Minshall and Tabor.
 - /Pressing in/: =lrg_touch_get_depth()= for round things, =lrg_touch_side_get_depth()= for a foot on a mat. They are answers; bodies do not sink in by them.
 
@@ -162,7 +215,7 @@ A =liquid= or =loose= filling that leaves some room free becomes an =LrgFilling=
 :END:
 =lrg_handling_init()=, or =lrg_weight_component_get_handling()= for a thing in a level, tells what it takes: weight in newtons, the push that makes it slide and that which keeps it sliding, the push at the height of the hands that tips it, which of the two comes first, the slope on which it falls and the work to get it there (=LrgHandling=, =lrg_handling_copy()=, =lrg_handling_free()=).
 
-What people can do: =lrg_handling_get_push_force()= (by the grip of their shoes), =lrg_handling_get_lift_limit()= (NIOSH 1993), =lrg_handling_get_shift()= (how far a load moves the balance). =LrgPusher= (=lrg_pusher_new()=, =lrg_pusher_push()=, =lrg_pusher_release()=, =lrg_pusher_get_force()=) pushes a body with no more than that: a cardboard box goes along, a safe stays.
+What people can do: =lrg_handling_get_push_force()= (by the grip of their shoes), =lrg_handling_get_lift_limit()= (NIOSH 1993), =lrg_handling_get_shift()= (how far a load moves the balance). =LrgPusher= (=lrg_pusher_new()=, =lrg_pusher_push()=, =lrg_pusher_release()=, =lrg_pusher_get_force()=) pushes a body with no more than that: a cardboard box goes along, a safe stays. In a level =pusher3d= (=LrgPusherComponent=, =lrg_pusher_component_new()=) on whoever walks does that; =traction=, =body-mass=, =braced= or a =force= say how strong they are, =hands= and =reach= where. A character that is held up says where it wants to go with =lrg_pusher_component_walk()=; =lrg_pusher_component_get_body()= is what they push.
 
 ** Others that weigh
 :PROPERTIES:
@@ -187,7 +240,17 @@ Nothing where it is not used. The numbers are in [[#weight-speed][Speed]] below;
 :PROPERTIES:
 :CUSTOM_ID: weight-speed
 :END:
-SPEED_TABLE
+=weight --bench= (=examples/=), 2000 boxes that lie on a floor, by body and step of 1/60 s, on a machine that also did other things:
+
+| | \mu{}s |
+|-+----|
+| the step of a body whose mass is typed in | 2.0 |
+| keeping up with a weight that does not change | 0.023 |
+| the same, wetter at every step | 0.26 |
+| friction and bounce from materials, for each body that lies on something | up to 1 |
+| making the weight of a thing, once | 1 to 3 |
+| half a box of water that swings | 1.4 |
+| half a drum of water that swings | 3.4 |
 
 ** What it does not do
 :PROPERTIES:
@@ -197,3 +260,5 @@ SPEED_TABLE
 - A closed tank that is quite full of water turns as if it were frozen; one that is not turns as if the water did not turn at all. The truth is between.
 - Friction of rolling cylinders and capsules is that of a ball of their radius.
 - The 2D physics takes masses as before.
+
+GTypes: =lrg_weight_switch_get_type()=, =lrg_layers_get_type()=, =lrg_mass_get_type()=, =lrg_mass_mesh_get_type()=, =lrg_weight_filling_get_type()=, =lrg_weight_line_get_type()=, =lrg_weight_line_kind_get_type()=, =lrg_touch_get_type()=, =lrg_touch_side_get_type()=, =lrg_handling_get_type()=, =lrg_shelf_get_type()=, =lrg_body_segment_get_type()=, =lrg_dynamics_mass_change_get_type()=; errors of texts: =lrg_layers_error_quark()=, =lrg_weight_settings_error_quark()=.

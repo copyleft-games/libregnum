@@ -331,6 +331,29 @@ skin_keeps (const gfloat *rest,
 	return _lrg_wound_cloth_add (skin->stain, rest, radius, amount, skin->idle);
 }
 
+/* Blood that runs leaves a line behind it: a film some 0.06 mm thick, four fifths as wide
+ * as the drop (guesses): it wets skin and hardly draws back. */
+static gdouble
+leaves_a_line (LrgSurfaceDrops      *drops,
+               const LrgSurfaceDrop *drop,
+               const gfloat         *rest,
+               gdouble               dt,
+               gfloat               *force,
+               gfloat               *grip,
+               gfloat               *drag,
+               gpointer              data)
+{
+	Skin         *skin = data;
+	const gdouble v = sqrt (drop->velocity[0] * drop->velocity[0] + drop->velocity[1] * drop->velocity[1] + drop->velocity[2] * drop->velocity[2]);
+	gdouble       volume;
+
+	if (v < 1e-4)
+		return 0.0;
+	volume = MIN (6e-5 * 1.6 * drop->radius * v * dt, 0.3 * drop->volume);
+	(void) _lrg_wound_cloth_add (skin->stain, rest, 0.0, volume * DENSITY, 0.0);
+	return volume;
+}
+
 static gboolean
 falls_off (const gfloat *from,
            const gfloat *to,
@@ -399,6 +422,7 @@ start_drops (LrgWoundComponent *self,
 	lrg_surface_drops_set_soaking (skin->drops, 0.010, 0.45);
 	lrg_surface_drops_set_drink (skin->drops, skin_keeps, skin, NULL);
 	lrg_surface_drops_set_land (skin->drops, falls_off, self, NULL);
+	lrg_surface_drops_add_rule (skin->drops, "line", leaves_a_line, skin, NULL);
 	skin->renderer = lrg_surface_drops_renderer_new ();
 	return TRUE;
 }
@@ -562,6 +586,8 @@ soak_on (LrgWoundComponent *self,
          const gfloat      *pose,
          guint              n)
 {
+	/* many who bleed are worked out less often */
+	const gdouble each = CLAMP (0.05 * _lrg_wound_world_get_n_users (self->world) / 4.0, 0.05, 0.6);
 	const gdouble drying = 2.9e-5 * _lrg_wound_settings_k (self->rules, WOUND_K_POOL_DRYING);
 	guint         i;
 	guint         k;
@@ -574,6 +600,7 @@ soak_on (LrgWoundComponent *self,
 
 		if (garment->cloth == NULL)
 			continue;
+		_lrg_wound_cloth_set_pace (garment->cloth, each);
 		_lrg_wound_cloth_set_pose (garment->cloth, pose, n);
 		_lrg_wound_cloth_advance (garment->cloth, dt, drying, &off, at);
 		/* into what lies over it */
@@ -604,6 +631,7 @@ soak_on (LrgWoundComponent *self,
 		gfloat  at[3];
 		gdouble left = MIN (dt, 6.0 * LONGEST);
 
+		_lrg_wound_cloth_set_pace (skin->stain, each);
 		_lrg_wound_cloth_advance (skin->stain, dt, drying, &off, at);
 		self->unseen += off;
 		if (skin->drops == NULL)

@@ -101,6 +101,8 @@
 #include "../ocean/lrg-swimmer-component.h"
 #include "../ocean/lrg-raft-component.h"
 #include "../substance/lrg-weight-component.h"
+#include "../substance/lrg-weight-settings.h"
+#include "../substance/lrg-pusher-component.h"
 #include "../substance/lrg-condition-component.h"
 #include "../world3d/components/lrg-lamp-component.h"
 #include "../groom/lrg-groom-component.h"
@@ -630,6 +632,8 @@ static const LrgRegistryBuiltin builtin_catalog[] = {
     { "raft3d",                    lrg_raft_component_get_type },
     { "raft-part3d",               lrg_raft_part_component_get_type },
     { "weight3d",                  lrg_weight_component_get_type },
+    { "weight-settings3d",         lrg_weight_settings_get_type },
+    { "pusher3d",                  lrg_pusher_component_get_type },
     { "condition-world3d",         lrg_condition_world_component_get_type },
     { "condition3d",               lrg_condition_component_get_type },
     { "lamp3d",                    lrg_lamp_component_get_type },

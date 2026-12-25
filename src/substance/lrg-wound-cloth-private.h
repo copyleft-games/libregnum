@@ -73,6 +73,10 @@ G_GNUC_INTERNAL
 void        _lrg_wound_cloth_set_pose   (WoundCloth       *self,
                                          const gfloat     *pose,
                                          guint             n);
+/* How often it is worked out: s, 0.05 at first. */
+G_GNUC_INTERNAL
+void        _lrg_wound_cloth_set_pace   (WoundCloth       *self,
+                                         gdouble           each);
 /* Lets the time pass.  @drying: kg/(m2 s) of a wide wet face.  What drips off goes to
  * @out_dripped, and where to @out_at (on the shape as it was made). */
 G_GNUC_INTERNAL

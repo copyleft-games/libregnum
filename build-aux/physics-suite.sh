@@ -131,6 +131,7 @@ test-surface-drops /surface-drops/wind
 test-surface-drops /surface-drops/drain
 test-surface-drops /surface-drops/dew
 test-surface-drops /surface-drops/dry
+test-surface-drops-join /surface-drops/join/flood
 test-liquid-mix /liquid/mix/oil
 test-liquid-mix /liquid/mix/petrol
 test-liquid-mix /liquid/mix/mercury
@@ -260,6 +261,7 @@ test-weight-level /weight-level/handling
 test-weight-level /weight-level/shelf
 test-weight-level /weight-level/others
 test-weight-level /weight-level/condition
+test-weight-level /weight-level/library
 test-failure /failure/steel-rods
 test-failure /failure/steel-bullets
 test-failure /failure/wood

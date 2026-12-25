@@ -179,6 +179,188 @@ test_cloth (void)
 	check_sum (d);
 }
 
+static LrgSurfaceDropsComponent *
+add_pane (LrgWorld3D   *world,
+          LrgEntity3D **out_entity,
+          gfloat        side)
+{
+	g_autoptr(LrgEntity3D)              pane = lrg_entity3d_new ();
+	g_autoptr(LrgMeshData)              mesh = new_pane (side);
+	g_autoptr(LrgMeshRendererComponent) drawn = lrg_mesh_renderer_component_new_mesh_data (mesh);
+	g_autoptr(LrgSurfaceDropsComponent) wet = lrg_surface_drops_component_new (NULL);
+
+	g_object_set (wet, "sleeps", FALSE, "max-drops", 3000, NULL);
+	lrg_entity3d_set_name (pane, "pane");
+	lrg_entity3d_add_component (pane, LRG_COMPONENT (drawn));
+	lrg_entity3d_add_component (pane, LRG_COMPONENT (wet));
+	lrg_world3d_add_entity (world, pane);
+	if (out_entity != NULL)
+		*out_entity = pane;
+	return wet;
+}
+
+/* Somebody says that no drops are wanted, for all, and that they are for this. */
+static void
+test_switch (void)
+{
+	g_autoptr(LrgWorld3D)     world = lrg_world3d_new ();
+	LrgEntity3D              *pane;
+	LrgSurfaceDropsComponent *c = add_pane (world, &pane, 0.2f);
+	LrgSubstanceParts        *all = lrg_substance_parts_get_default ();
+
+	g_object_set (c, "film", 0.1f, NULL);
+	lrg_substance_parts_set (all, "drops", LRG_SUBSTANCE_SWITCH_OFF);
+	lrg_world3d_step (world, 1.0f / 60.0f);
+	g_assert_null (lrg_surface_drops_component_get_drops (c));
+	lrg_substance_parts_set (lrg_substance_parts_ensure (G_OBJECT (pane)), "drops", LRG_SUBSTANCE_SWITCH_ON);
+	g_assert_true (lrg_substance_parts_set_setting (all, "drops", "splash", "80", NULL));
+	lrg_substance_parts_set_factor (all, "drops", 2.0);
+	lrg_world3d_step (world, 1.0f / 60.0f);
+	g_assert_nonnull (lrg_surface_drops_component_get_drops (c));
+	g_assert_cmpfloat (lrg_surface_drops_get_constant (lrg_surface_drops_component_get_drops (c), "splash"), ==, 80.0);
+	g_assert_cmpfloat (lrg_surface_drops_get_constant (lrg_surface_drops_component_get_drops (c), "run-speed"), ==, 2.0);
+	g_assert_true (lrg_substance_parts_set_setting (all, "drops", "splash", NULL, NULL));
+	lrg_substance_parts_set_factor (all, "drops", NAN);
+	lrg_substance_parts_set (all, "drops", LRG_SUBSTANCE_SWITCH_UNSAID);
+}
+
+/* Saved with its level and loaded into another copy of it, before that has a mesh. */
+static void
+test_save (void)
+{
+	g_autoptr(LrgWorld3D)     a = lrg_world3d_new ();
+	g_autoptr(LrgWorld3D)     b = lrg_world3d_new ();
+	LrgSurfaceDropsComponent *from = add_pane (a, NULL, 0.2f);
+	LrgSurfaceDropsComponent *to = add_pane (b, NULL, 0.2f);
+	g_autoptr(LrgSaveContext) out = lrg_save_context_new_for_save ();
+	g_autoptr(LrgSaveContext) in = NULL;
+	g_autofree gchar         *text = NULL;
+	g_autoptr(GError)         error = NULL;
+	LrgSurfaceDropsTotals     t[2];
+	guint                     n[2];
+	guint                     i;
+
+	g_object_set (from, "film", 0.1f, NULL);
+	for (i = 0; i < 90; i++)
+		lrg_world3d_step (a, 1.0f / 60.0f);
+	g_assert_true (g_str_has_prefix (lrg_saveable_get_save_id (LRG_SAVEABLE (from)), "surface-drops-"));
+	g_assert_true (lrg_saveable_save (LRG_SAVEABLE (from), out, &error));
+	g_assert_no_error (error);
+	text = lrg_save_context_to_string (out, &error);
+	g_assert_no_error (error);
+	in = lrg_save_context_new_for_load (text, &error);
+	g_assert_no_error (error);
+	g_assert_true (lrg_saveable_load (LRG_SAVEABLE (to), in, &error));
+	/* and once more on, before anything was made of it */
+	{
+		g_autoptr(LrgSaveContext) again = lrg_save_context_new_for_save ();
+
+		g_assert_true (lrg_saveable_save (LRG_SAVEABLE (to), again, &error));
+	}
+	lrg_world3d_step (a, 1.0f / 60.0f);
+	lrg_world3d_step (b, 1.0f / 60.0f);
+	lrg_surface_drops_get_totals (lrg_surface_drops_component_get_drops (from), &t[0]);
+	lrg_surface_drops_get_totals (lrg_surface_drops_component_get_drops (to), &t[1]);
+	(void) lrg_surface_drops_get_drops (lrg_surface_drops_component_get_drops (from), &n[0]);
+	(void) lrg_surface_drops_get_drops (lrg_surface_drops_component_get_drops (to), &n[1]);
+	g_test_message ("%u and %u drops, %.3f and %.3f ml", n[0], n[1], t[0].drops * 1e6, t[1].drops * 1e6);
+	g_assert_cmpuint (n[0], >, 10);
+	g_assert_cmpuint (n[0], ==, n[1]);
+	g_assert_cmpfloat_with_epsilon (t[0].drops, t[1].drops, 1e-12);
+}
+
+/* A ball of water flies against a pane and is drops there; what falls off the pane
+ * is part of the pool below it again.  All of it is somewhere. */
+static void
+test_splashes (void)
+{
+	g_autoptr(LrgWorld3D)                  world = lrg_world3d_new ();
+	LrgSurfaceDropsComponent              *c = add_pane (world, NULL, 0.16f);
+	const gfloat                           min[3] = { -0.12f, -0.14f, -0.04f };
+	const gfloat                           size[3] = { 0.24f, 0.24f, 0.16f };
+	const gfloat                           at[3] = { 0.0f, 0.03f, 0.08f };
+	const gfloat                           v[3] = { 0.0f, 0.0f, -1.2f };
+	g_autoptr(LrgEntity3D)                 pool = lrg_entity3d_new ();
+	g_autoptr(LrgLiquidParticles)          p = lrg_liquid_particles_new (NULL, min, size, 0.004f, 60000, LRG_AIR_BACKEND_CPU, NULL, NULL);
+	g_autoptr(LrgLiquidParticlesComponent) shown = lrg_liquid_particles_component_new (p);
+	LrgSurfaceDrops                       *d;
+	LrgSurfaceDropsTotals                  t;
+	const gdouble                          one = lrg_liquid_particles_get_particle_volume (p);
+	gdouble                                came;
+	gdouble                                most = 0.0;
+	guint                                  least = G_MAXUINT;
+	guint                                  i;
+
+	g_object_set (c, "splashes", TRUE, "advancing-angle", 60.0f, "receding-angle", 20.0f, NULL);
+	lrg_entity3d_add_component (pool, LRG_COMPONENT (shown));
+	lrg_world3d_add_entity (world, pool);
+	came = lrg_liquid_particles_add_ball (p, 0, at, 0.012f, v) * one;
+	for (i = 0; i < 240; i++)
+	{
+		lrg_world3d_step (world, 1.0f / 60.0f);
+		d = lrg_surface_drops_component_get_drops (c);
+		lrg_surface_drops_get_totals (d, &t);
+		most = MAX (most, t.drops + t.film);
+		least = MIN (least, lrg_liquid_particles_get_count (p));
+	}
+	g_test_message ("%.2f ml came; at most %.2f on the pane, %.2f now, %.2f fell off it; %.2f ml in the pool, at least %.2f", came * 1e6, most * 1e6,
+	                (t.drops + t.film) * 1e6, t.left * 1e6, lrg_liquid_particles_get_count (p) * one * 1e6, least * one * 1e6);
+	g_assert_cmpfloat (most, >, 0.3 * came);
+	g_assert_cmpfloat (t.left, >, 0.1 * came);
+	g_assert_cmpuint (lrg_liquid_particles_get_count (p), >, least);
+	check_sum (d);
+	/* what fell and is no whole particle yet waits: less than one of them */
+	g_assert_cmpfloat (fabs (lrg_liquid_particles_get_count (p) * one + t.drops + t.film + t.falling - came), <, 1.01 * one + 1e-3 * came);
+}
+
+/* Beside a condition3d: it is of its material, water that lies on wax is beads here,
+ * and nobody near means that the condition has it all. */
+static void
+test_condition (void)
+{
+	g_autoptr(LrgWorld3D)            world = lrg_world3d_new ();
+	LrgEntity3D                     *pane;
+	LrgSurfaceDropsComponent        *c = add_pane (world, &pane, 0.2f);
+	g_autoptr(LrgConditionComponent) knows = lrg_condition_component_new ("waxed-cotton", 4e-4);
+	const LrgSurfaceDrop            *o;
+	LrgSurfaceDropsTotals            t;
+	const LrgCondition              *now;
+	gdouble                          there;
+	guint                            n;
+	guint                            i;
+
+	lrg_substance_parts_set (lrg_substance_parts_ensure (G_OBJECT (world)), "soaking", LRG_SUBSTANCE_SWITCH_ON);
+	g_object_set (c, "sleeps", TRUE, NULL);
+	lrg_entity3d_add_component (pane, LRG_COMPONENT (knows));
+	/* a view of it, as nobody draws here */
+	for (i = 0; i < 20; i++)
+		lrg_world3d_step (world, 1.0f / 60.0f);
+	{
+		const gfloat at[3] = { 0.0f, 0.02f, 0.0f };
+
+		/* a glass of water over it */
+		g_assert_cmpfloat (lrg_condition_component_happen (knows, "film", at, 0.07, 0.004), >, 0.0039);
+	}
+	for (i = 0; i < 80; i++)
+		lrg_world3d_step (world, 1.0f / 60.0f);
+	lrg_surface_drops_get_totals (lrg_surface_drops_component_get_drops (c), &t);
+	o = lrg_surface_drops_get_drops (lrg_surface_drops_component_get_drops (c), &n);
+	g_test_message ("%u beads and films of %.2f g of 4; the first at %.0f degrees", n, t.added * 998.2e3, n > 0 ? o->angle : 0.0f);
+	g_assert_cmpfloat (t.added * 998.2, >, 0.0025);
+	g_assert_cmpuint (n, >, 20);
+	check_sum (lrg_surface_drops_component_get_drops (c));
+	/* two seconds without anybody */
+	for (i = 0; i < 200; i++)
+		lrg_world3d_step (world, 1.0f / 60.0f);
+	lrg_surface_drops_get_totals (lrg_surface_drops_component_get_drops (c), &t);
+	now = lrg_condition_component_get_condition (knows);
+	there = lrg_condition_get_added_mass (now, 800.0);
+	g_test_message ("left here %.4f g, there %.2f g", (t.drops + t.film) * 998.2e3, there * 1e3);
+	/* most has run off the wax; that nothing is lost on the way is for the join test */
+	g_assert_cmpfloat (there, >, 0.1e-3);
+	g_assert_cmpfloat (t.drops + t.film, <, 1e-10);
+}
+
 static void
 test_props (void)
 {
@@ -346,6 +528,10 @@ main (int    argc,
 	g_test_add_func ("/surface-drops/level/basin", test_basin);
 	g_test_add_func ("/surface-drops/level/cloth", test_cloth);
 	g_test_add_func ("/surface-drops/level/props", test_props);
+	g_test_add_func ("/surface-drops/level/switch", test_switch);
+	g_test_add_func ("/surface-drops/level/save", test_save);
+	g_test_add_func ("/surface-drops/level/splashes", test_splashes);
+	g_test_add_func ("/surface-drops/level/condition", test_condition);
 	g_test_add_func ("/surface-drops/level/lens", test_lens);
 	result = g_test_run ();
 	g_clear_object (&window);

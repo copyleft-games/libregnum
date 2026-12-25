@@ -29,9 +29,10 @@ G_BEGIN_DECLS
  * @kinds: what @condition was made with
  * @condition: what the part has been through
  *
- * Takes over the water in it, the thickness that rust and wear took and that which is
- * char, and all layers that lie on it.  Water sits deep or on top as its materials
- * drink.  A dent does not weigh; see lrg_weight_set_dented().
+ * Takes over the water in it, the thickness that rust, wear and the like took and that
+ * which is char, and everything else lrg_condition_get_added_mass() counts, as a load
+ * on its surface.  Water sits deep or on top as its materials drink; char keeps the
+ * "char-share" of its mass.  A dent does not weigh; see lrg_weight_set_dented().
  *
  * Since: 0.36
  */

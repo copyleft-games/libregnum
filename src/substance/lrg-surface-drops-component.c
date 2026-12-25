@@ -12,21 +12,32 @@
 
 #include "lrg-surface-drops-component.h"
 #include "lrg-surface-drops-private.h"
+#include "lrg-surface-drops-join.h"
+#include "lrg-substance-parts.h"
 #include "../air/lrg-air-flow-component.h"
 #include "../air/lrg-air-gas.h"
 #include "../air/lrg-air-share-private.h"
 #include "../core/lrg-math3d.h"
 #include "../liquid/lrg-liquid-air-private.h"
 #include "../liquid/lrg-liquid-component.h"
+#include "../liquid/lrg-liquid-component-private.h"
+#include "../liquid/lrg-liquid-renderer.h"
 #include "../physics/lrg-dynamics.h"
+#include "../replay/lrg-sim-stateful.h"
+#include "../save/lrg-save-context.h"
+#include "../save/lrg-saveable.h"
 #include "../world3d/lrg-entity3d.h"
 #include "../world3d/lrg-world3d.h"
 #include "../world3d/lrg-world3d-renderer.h"
 #include "../world3d/components/lrg-cloth-component.h"
 #include "../world3d/components/lrg-mesh-renderer-component.h"
+#include "../world3d/components/lrg-rigid-body-component.h"
 #include "../world3d/components/lrg-skinned-model-component.h"
 
 #define SLOWEST (0.5f)        /* s between steps of what nobody sees */
+#define REST    (120)         /* updates without anybody looking until a condition takes over */
+
+static void lrg_surface_drops_component_saveable_init (LrgSaveableInterface *iface);
 
 struct _LrgSurfaceDropsComponent
 {
@@ -56,7 +67,28 @@ struct _LrgSurfaceDropsComponent
 	gfloat                   humidity;
 	gfloat                   transfer;
 	gfloat                   smallest;
+	gchar                   *material;    /* of the library */
+	gfloat                   thickness;   /* m */
+	gfloat                   solids;      /* kg/m3 */
+	gboolean                 typed[2];    /* angles, drinking: they go before the material's */
+	gboolean                 splashes;
+	gboolean                 shelter;
 
+	/* what of the part "drops" counts for this thing */
+	guint                    generation;
+	gboolean                 asked;
+	gboolean                 off;
+
+	LrgConditionStore       *store;
+	guint32                  id;
+	LrgConditionSurface     *shape;
+	gchar                   *layer;
+	gboolean                 found;       /* the condition3d beside it, not told by anybody */
+	gboolean                 resting;     /* the condition has it all */
+
+	GBytes                  *saved;       /* read before there was a mesh */
+	gchar                   *save_id;
+	gdouble                  carry;       /* m3 that did not make a particle yet */
 	LiquidWind               wind;
 	gboolean                 blown;
 	gdouble                  dried;       /* m3 that the air of the room has had */
@@ -66,7 +98,8 @@ struct _LrgSurfaceDropsComponent
 	gboolean                 sleeps;
 };
 
-G_DEFINE_FINAL_TYPE (LrgSurfaceDropsComponent, lrg_surface_drops_component, LRG_TYPE_COMPONENT)
+G_DEFINE_FINAL_TYPE_WITH_CODE (LrgSurfaceDropsComponent, lrg_surface_drops_component, LRG_TYPE_COMPONENT,
+                               G_IMPLEMENT_INTERFACE (LRG_TYPE_SAVEABLE, lrg_surface_drops_component_saveable_init))
 
 enum
 {
@@ -89,6 +122,11 @@ enum
 	PROP_TRANSFER,
 	PROP_SMALLEST,
 	PROP_SLEEPS,
+	PROP_MATERIAL,
+	PROP_THICKNESS,
+	PROP_SOLIDS,
+	PROP_SPLASHES,
+	PROP_SHELTER,
 	N_PROPS
 };
 
@@ -167,11 +205,129 @@ find_mesh (LrgSurfaceDropsComponent  *self,
 static void
 apply (LrgSurfaceDropsComponent *self)
 {
+	LrgEntity3D           *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	LrgComponent          *condition = entity != NULL ? lrg_entity3d_get_component (entity, LRG_TYPE_CONDITION_COMPONENT) : NULL;
+	g_autofree gchar      *material = NULL;
+	gdouble                thickness = self->thickness;
+	const SurfaceDropsLaw *laws;
+	gboolean               known = FALSE;
+	guint                  n;
+	guint                  i;
+
 	if (self->drops == NULL || self->given)
 		return;
-	lrg_surface_drops_set_angles (self->drops, self->advancing, self->receding);
+	/* what it is made of, by itself or by the condition3d beside it */
+	if (self->material != NULL && *self->material != '\0')
+		material = g_strdup (self->material);
+	else if (condition != NULL)
+		g_object_get (condition, "material", &material, "thickness", &thickness, NULL);
+	if (material != NULL && *material != '\0')
+	{
+		known = lrg_surface_drops_set_material (self->drops, material, self->liquid, thickness);
+		if (!known)
+			g_warning ("surface-drops3d: there is no material \"%s\"", material);
+	}
+	/* a number that was typed in goes before that of the material */
+	if (!known || self->typed[0])
+		lrg_surface_drops_set_angles (self->drops, self->advancing, self->receding);
+	if (!known || self->typed[1])
+		lrg_surface_drops_set_soaking (self->drops, self->uptake, self->capacity);
 	lrg_surface_drops_set_unevenness (self->drops, self->unevenness);
-	lrg_surface_drops_set_soaking (self->drops, self->uptake, self->capacity);
+	lrg_surface_drops_set_solids (self->drops, self->solids);
+	laws = _lrg_surface_drops_list_laws (&n);
+	for (i = 0; i < n; i++)
+	{
+		gdouble value = lrg_substance_part_get_setting (G_OBJECT (entity), "drops", laws[i].name);
+
+		/* the factor of the part is how fast they run */
+		if (i == 0)
+			value *= lrg_substance_part_get_factor (G_OBJECT (entity), "drops");
+		(void) lrg_surface_drops_set_constant (self->drops, laws[i].name, value);
+	}
+}
+
+/* The part "drops": a thing that has this component is on, unless somebody said
+ * that it is off. */
+static gboolean
+is_on (LrgSurfaceDropsComponent *self,
+       LrgEntity3D              *entity)
+{
+	const guint generation = lrg_substance_parts_get_generation ();
+
+	if (!self->asked || self->generation != generation)
+	{
+		self->asked = TRUE;
+		self->generation = generation;
+		self->off = lrg_substance_part_get_state (G_OBJECT (entity), "drops") == LRG_SUBSTANCE_SWITCH_OFF;
+		apply (self);
+	}
+	return !self->off;
+}
+
+static void
+join (LrgSurfaceDropsComponent *self)
+{
+	if (self->drops != NULL)
+		lrg_surface_drops_set_condition (self->drops, self->store, self->id, self->shape, self->layer);
+}
+
+static void
+take_condition (LrgSurfaceDropsComponent *self,
+                LrgConditionStore        *store,
+                guint32                   id,
+                LrgConditionSurface      *surface,
+                const gchar              *layer)
+{
+	if (self->resting && self->drops != NULL)
+		(void) lrg_surface_drops_wake_from_condition (self->drops);
+	self->resting = FALSE;
+	g_set_object (&self->store, store);
+	g_set_object (&self->shape, surface);
+	self->id = id;
+	if (layer != self->layer)
+	{
+		g_free (self->layer);
+		self->layer = g_strdup (layer);
+	}
+	join (self);
+}
+
+/* The condition3d beside it, when nobody said another. */
+static void
+find_condition (LrgSurfaceDropsComponent *self,
+                LrgEntity3D              *entity)
+{
+	LrgComponent        *c;
+	LrgConditionSurface *surface = NULL;
+	LrgConditionStore   *store;
+
+	if (self->given || (self->store != NULL && !self->found))
+		return;
+	c = lrg_entity3d_get_component (entity, LRG_TYPE_CONDITION_COMPONENT);
+	store = c != NULL ? _lrg_condition_component_get_place (LRG_CONDITION_COMPONENT (c), &surface) : NULL;
+	if (store == self->store)
+		return;
+	self->found = store != NULL;
+	/* its dry matter is a layer of its name, if there is one: blood */
+	take_condition (self, store, store != NULL ? lrg_condition_component_get_id (LRG_CONDITION_COMPONENT (c)) : 0, surface,
+	                store != NULL && lrg_condition_kinds_find_layer (lrg_condition_store_get_kinds (store), self->liquid) >= 0 ? self->liquid : NULL);
+}
+
+static void
+restore (LrgSurfaceDropsComponent *self)
+{
+	g_autoptr(LrgStateBuffer) state = NULL;
+	g_autoptr(GError)         error = NULL;
+	const guint8             *data;
+	gsize                     size;
+
+	if (self->saved == NULL || self->drops == NULL)
+		return;
+	data = g_bytes_get_data (self->saved, &size);
+	state = lrg_state_buffer_new_from_data (data, size);
+	if (!lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (self->drops), state, &error))
+		g_warning ("surface-drops3d: %s", error->message);
+	g_clear_pointer (&self->saved, g_bytes_unref);
 }
 
 static void
@@ -208,6 +364,8 @@ ensure_drops (LrgSurfaceDropsComponent *self,
 	apply (self);
 	if (self->film > 0.0f)
 		lrg_surface_drops_add_film (self->drops, NULL, 0.0f, 1e-3 * self->film, 0.0f);
+	restore (self);
+	join (self);
 }
 
 static void
@@ -241,6 +399,97 @@ follow_pose (LrgSurfaceDropsComponent *self,
  * Where they fall
  * ========================================================================== */
 
+/* A drop that falls into a box of particles of its liquid becomes some of them,
+ * when it is large enough to be; the rest waits for the next. */
+static gboolean
+into_particles (LrgSurfaceDropsComponent *self,
+                const gfloat             *from,
+                const gfloat             *to,
+                gdouble                   volume,
+                const gfloat             *velocity)
+{
+	g_autoptr(GPtrArray) all = self->home != NULL ? lrg_world3d_get_components_of_type (self->home, LRG_TYPE_LIQUID_PARTICLES_COMPONENT) : NULL;
+	guint                i;
+
+	for (i = 0; all != NULL && i < all->len; i++)
+	{
+		LrgLiquidParticlesComponent *c = g_ptr_array_index (all, i);
+		LrgLiquidParticles          *p = lrg_liquid_particles_component_get_particles (c);
+		g_autofree gchar            *liquid = NULL;
+		gdouble                      went;
+
+		g_object_get (c, "liquid", &liquid, NULL);
+		if (p == NULL || g_strcmp0 (liquid, self->liquid) != 0 || volume < 2.0 * lrg_liquid_particles_get_particle_volume (p))
+			continue;
+		went = lrg_liquid_particles_add_drop (p, 0, to, volume + self->carry, velocity);
+		if (went <= 0.0)
+			continue;
+		self->carry += volume - went;
+		return TRUE;
+	}
+	return FALSE;
+}
+
+static gboolean
+on_splash (const gfloat *from,
+           const gfloat *to,
+           gdouble       volume,
+           const gfloat *velocity,
+           gpointer      data)
+{
+	return lrg_surface_drops_add_shot (data, from, to, volume, velocity, 0.0f);
+}
+
+/* What splashes out of a box of particles against the mesh stays on it. */
+static void
+catch_splashes (LrgSurfaceDropsComponent *self,
+                gfloat                    delta)
+{
+	g_autoptr(GPtrArray) all = lrg_world3d_get_components_of_type (self->home, LRG_TYPE_LIQUID_PARTICLES_COMPONENT);
+	gfloat               lo[3];
+	gfloat               hi[3];
+	guint                i;
+	guint                k;
+
+	if (all->len == 0)
+		return;
+	_lrg_surface_drops_get_extent (self->drops, lo, hi);
+	for (i = 0; i < all->len; i++)
+	{
+		LrgLiquidParticles *p = lrg_liquid_particles_component_get_particles (g_ptr_array_index (all, i));
+		g_autofree gchar   *liquid = NULL;
+		gfloat              a[3];
+		gfloat              b[3];
+		gboolean            apart = FALSE;
+
+		g_object_get (g_ptr_array_index (all, i), "liquid", &liquid, NULL);
+		if (p == NULL || g_strcmp0 (liquid, self->liquid) != 0 || lrg_liquid_particles_get_count (p) == 0 || !_lrg_liquid_particles_get_box (p, a, b))
+			continue;
+		for (k = 0; k < 3; k++)
+			apart |= a[k] > hi[k] || b[k] < lo[k];
+		if (!apart)
+			(void) lrg_liquid_particles_take (p, lo, hi, 1.5 * delta, on_splash, self->drops);
+	}
+}
+
+/* Whether a roof, a wall or somebody else stands where the rain comes from. */
+static gboolean
+is_sheltered (const gfloat *point,
+              const gfloat *way,
+              gpointer      data)
+{
+	LrgSurfaceDropsComponent *self = data;
+	LrgDynamicsWorld         *physics = self->home != NULL ? lrg_world3d_get_physics (self->home) : NULL;
+	LrgEntity3D              *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	LrgComponent             *body = entity != NULL ? lrg_entity3d_get_component (entity, LRG_TYPE_RIGID_BODY_COMPONENT) : NULL;
+	const gfloat              up[3] = { -way[0], -way[1], -way[2] };
+	const gfloat              from[3] = { point[0] + 0.05f * up[0], point[1] + 0.05f * up[1], point[2] + 0.05f * up[2] };
+	LrgRayHit                 hit;
+
+	return physics != NULL && lrg_dynamics_world_raycast (physics, from, up, 60.0f, G_MAXUINT32,
+	                                                      body != NULL ? lrg_rigid_body_component_get_body_id (LRG_RIGID_BODY_COMPONENT (body)) : G_MAXUINT, &hit);
+}
+
 static gboolean
 on_fall (const gfloat *from,
          const gfloat *to,
@@ -257,6 +506,8 @@ on_fall (const gfloat *from,
 	LrgRayHit                 hit;
 	guint                     k;
 
+	if (self->splashes && into_particles (self, from, to, volume, velocity))
+		return TRUE;
 	if (physics != NULL && lrg_dynamics_world_raycast (physics, from, way, 1.0f, G_MAXUINT32, G_MAXUINT, &hit))
 	{
 		for (k = 0; k < 3; k++)
@@ -334,10 +585,14 @@ follow_air (LrgSurfaceDropsComponent *self,
 	LrgAirGas           *gas = flow != NULL ? lrg_air_flow_get_gas (flow) : NULL;
 	const gfloat        *m = lrg_entity3d_peek_world_matrix (entity);
 	gdouble              warm = self->air_temperature;
+	gdouble              own = self->surface_temperature;
 	gdouble              difference;
 	gfloat               speed;
 
 	*out_gas = NULL;
+	/* what is not typed in, the condition of the thing may know */
+	if (own <= 0.0)
+		own = lrg_surface_drops_get_condition_temperature (self->drops);
 	if (_lrg_liquid_wind_take (&self->wind, self->home, &speed) != self->blown)
 	{
 		self->blown = !self->blown;
@@ -348,7 +603,7 @@ follow_air (LrgSurfaceDropsComponent *self,
 		lrg_surface_drops_set_air (self->drops, 0.0, 0.0);
 		return;
 	}
-	difference = lrg_surface_drops_get_vapour_difference (self->surface_temperature > 0.0f ? self->surface_temperature : warm, warm, self->humidity);
+	difference = lrg_surface_drops_get_vapour_difference (own > 0.0 ? own : warm, warm, self->humidity);
 	if (gas != NULL)
 	{
 		LrgAirSample s;
@@ -356,7 +611,7 @@ follow_air (LrgSurfaceDropsComponent *self,
 		if (lrg_air_flow_sample (flow, m + 12, &s) && s.temperature > 100.0f)
 		{
 			warm = s.temperature;
-			difference = lrg_surface_drops_get_vapour_difference (self->surface_temperature > 0.0f ? self->surface_temperature : warm, warm, 0.0) -
+			difference = lrg_surface_drops_get_vapour_difference (own > 0.0 ? own : warm, warm, 0.0) -
 			             s.content[LRG_AIR_WATER_VAPOUR];
 			if (!s.outside)
 			{
@@ -379,7 +634,8 @@ settle_steam (LrgSurfaceDropsComponent *self,
 	gdouble               mass;
 
 	lrg_surface_drops_get_totals (self->drops, &t);
-	mass = ((t.dried - self->dried) - (t.dew - self->dew)) * l->density;
+	/* dew is water; of what dries the dry matter stays */
+	mass = (t.dried - self->dried) * (l->density - self->solids) - (t.dew - self->dew) * l->density;
 	if (gas != NULL && fabs (mass) > 0.0)
 		(void) lrg_air_gas_release (gas, room, LRG_AIR_WATER_VAPOUR, mass,
 		                            self->surface_temperature > 0.0f ? self->surface_temperature : self->air_temperature);
@@ -404,13 +660,29 @@ lrg_surface_drops_component_late_update (LrgComponent *component,
 	if (entity == NULL || world == NULL || !(delta > 0.0f))
 		return;
 	g_set_weak_pointer (&self->home, world);
+	if (!is_on (self, entity))
+		return;
 	ensure_drops (self, entity);
 	if (self->drops == NULL)
 		return;
+	find_condition (self, entity);
+	if (self->resting)
+	{
+		if (self->unseen > REST)
+			return;
+		(void) lrg_surface_drops_wake_from_condition (self->drops);
+		self->resting = FALSE;
+	}
 	/* nobody looks: a few long steps do */
 	self->owed += MIN (delta, SLOWEST);
 	if (++self->unseen > 30 && self->owed < 0.1f && self->sleeps && !_lrg_air_share_is_offline (world))
 		return;
+	if (self->unseen > REST && self->sleeps && self->store != NULL && !_lrg_air_share_is_offline (world))
+	{
+		(void) lrg_surface_drops_rest_in_condition (self->drops);
+		self->resting = TRUE;
+		return;
+	}
 	delta = self->owed;
 	self->owed = 0.0f;
 	follow_pose (self, entity);
@@ -431,10 +703,13 @@ lrg_surface_drops_component_late_update (LrgComponent *component,
 				way[0] = w[0];
 				way[2] = w[2];
 			}
+			lrg_surface_drops_set_shelter (self->drops, self->shelter ? is_sheltered : NULL, self, NULL);
 			(void) lrg_surface_drops_add_rain (self->drops, way, self->rain / 3600.0, delta);
 		}
 		if (self->sweat > 0.0f)
 			(void) lrg_surface_drops_add_sweat (self->drops, self->sweat / 3600.0 / 1.8, 2e5, delta);
+		if (self->splashes)
+			catch_splashes (self, delta);
 	}
 	lrg_surface_drops_advance (self->drops, MIN (delta, SLOWEST));
 	if (!self->given)
@@ -483,7 +758,12 @@ lrg_surface_drops_component_collect_render (LrgComponent  *component,
 	gfloat                    lo[3];
 	gfloat                    hi[3];
 
-	if (entity == NULL || self->drops == NULL || !_lrg_surface_drops_get_bounds (self->drops, lo, hi))
+	if (entity == NULL || self->drops == NULL || self->off)
+		return;
+	/* one that rests has nothing to draw: it is only told that somebody looks */
+	if (self->resting)
+		_lrg_surface_drops_get_extent (self->drops, lo, hi);
+	else if (!_lrg_surface_drops_get_bounds (self->drops, lo, hi))
 		return;
 	lrg_render_item_init_for_entity (&item, entity, component);
 	lrg_math3d_identity (item.world_matrix);
@@ -518,6 +798,7 @@ lrg_surface_drops_component_world_exited (LrgComponent *component,
 	{
 		lrg_surface_drops_set_wind (self->drops, NULL, NULL, NULL);
 		lrg_surface_drops_set_land (self->drops, NULL, NULL, NULL);
+		lrg_surface_drops_set_shelter (self->drops, NULL, NULL, NULL);
 	}
 	self->blown = FALSE;
 	g_clear_weak_pointer (&self->home);
@@ -543,6 +824,8 @@ place_of (LrgSurfaceDropsComponent *self,
 	case PROP_HUMIDITY: return &self->humidity;
 	case PROP_TRANSFER: return &self->transfer;
 	case PROP_SMALLEST: return &self->smallest;
+	case PROP_THICKNESS: return &self->thickness;
+	case PROP_SOLIDS: return &self->solids;
 	default: return NULL;
 	}
 }
@@ -566,6 +849,12 @@ lrg_surface_drops_component_get_property (GObject    *object,
 		g_value_set_int (value, self->submesh);
 	else if (id == PROP_SLEEPS)
 		g_value_set_boolean (value, self->sleeps);
+	else if (id == PROP_MATERIAL)
+		g_value_set_string (value, self->material);
+	else if (id == PROP_SPLASHES)
+		g_value_set_boolean (value, self->splashes);
+	else if (id == PROP_SHELTER)
+		g_value_set_boolean (value, self->shelter);
 	else
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, id, pspec);
 }
@@ -592,6 +881,15 @@ lrg_surface_drops_component_set_property (GObject      *object,
 		self->submesh = g_value_get_int (value);
 	else if (id == PROP_SLEEPS)
 		self->sleeps = g_value_get_boolean (value);
+	else if (id == PROP_MATERIAL)
+	{
+		g_free (self->material);
+		self->material = g_value_dup_string (value);
+	}
+	else if (id == PROP_SPLASHES)
+		self->splashes = g_value_get_boolean (value);
+	else if (id == PROP_SHELTER)
+		self->shelter = g_value_get_boolean (value);
 	else
 	{
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, id, pspec);
@@ -605,8 +903,15 @@ lrg_surface_drops_component_set_property (GObject      *object,
 		g_clear_object (&self->drops);
 		self->failed = FALSE;
 	}
-	else if (id == PROP_ADVANCING || id == PROP_RECEDING || id == PROP_UNEVENNESS || id == PROP_UPTAKE || id == PROP_CAPACITY)
+	else if (id == PROP_ADVANCING || id == PROP_RECEDING || id == PROP_UNEVENNESS || id == PROP_UPTAKE || id == PROP_CAPACITY ||
+	         id == PROP_MATERIAL || id == PROP_THICKNESS || id == PROP_SOLIDS)
+	{
+		if (id == PROP_ADVANCING || id == PROP_RECEDING)
+			self->typed[0] = TRUE;
+		if (id == PROP_UPTAKE || id == PROP_CAPACITY)
+			self->typed[1] = TRUE;
 		apply (self);
+	}
 }
 
 static void
@@ -618,6 +923,7 @@ lrg_surface_drops_component_finalize (GObject *object)
 	{
 		lrg_surface_drops_set_wind (self->drops, NULL, NULL, NULL);
 		lrg_surface_drops_set_land (self->drops, NULL, NULL, NULL);
+		lrg_surface_drops_set_shelter (self->drops, NULL, NULL, NULL);
 	}
 	_lrg_liquid_wind_clear (&self->wind);
 	g_clear_object (&self->drops);
@@ -625,6 +931,12 @@ lrg_surface_drops_component_finalize (GObject *object)
 	g_clear_weak_pointer (&self->on);
 	g_clear_weak_pointer (&self->home);
 	g_free (self->liquid);
+	g_free (self->material);
+	g_free (self->layer);
+	g_free (self->save_id);
+	g_clear_object (&self->store);
+	g_clear_object (&self->shape);
+	g_clear_pointer (&self->saved, g_bytes_unref);
 	G_OBJECT_CLASS (lrg_surface_drops_component_parent_class)->finalize (object);
 }
 
@@ -809,7 +1121,65 @@ lrg_surface_drops_component_class_init (LrgSurfaceDropsComponentClass *klass)
 	 */
 	props[PROP_SLEEPS] = g_param_spec_boolean ("sleeps", NULL, "Works less while nobody looks", TRUE, rw);
 
+	/**
+	 * LrgSurfaceDropsComponent:material:
+	 *
+	 * What it is made of, a name of the library: "skin", "waxed-cotton".  Says how it
+	 * wets and drinks; angles, uptake and capacity that are set go before it.  See
+	 * lrg_surface_drops_set_material().
+	 *
+	 * Since: 0.36
+	 */
+	props[PROP_MATERIAL] = g_param_spec_string ("material", NULL, "What it is made of", NULL, rw);
+
+	/**
+	 * LrgSurfaceDropsComponent:thickness:
+	 *
+	 * Of the material, in metres: how much it can hold goes by that.
+	 *
+	 * Since: 0.36
+	 */
+	props[PROP_THICKNESS] = g_param_spec_float ("thickness", NULL, "Of the material, m", 0.0f, 1000.0f, 0.001f, rw);
+
+	/**
+	 * LrgSurfaceDropsComponent:solids:
+	 *
+	 * lrg_surface_drops_set_solids().
+	 *
+	 * Since: 0.36
+	 */
+	props[PROP_SOLIDS] = g_param_spec_float ("solids", NULL, "Dry matter of the liquid, kg/m3", 0.0f, 20000.0f, 0.0f, rw);
+
+	/**
+	 * LrgSurfaceDropsComponent:splashes:
+	 *
+	 * Whether what splashes out of a `liquid-particles3d` of the same liquid stays on
+	 * it, and what falls off goes back into one.  On the graphics card this waits for
+	 * the card in each update in which the two are near each other.
+	 *
+	 * Since: 0.36
+	 */
+	props[PROP_SPLASHES] = g_param_spec_boolean ("splashes", NULL, "Takes splashes of particles", FALSE, rw);
+
+	/**
+	 * LrgSurfaceDropsComponent:shelter:
+	 *
+	 * Whether the bodies of the physics keep rain off it.
+	 *
+	 * Since: 0.36
+	 */
+	props[PROP_SHELTER] = g_param_spec_boolean ("shelter", NULL, "Roofs keep rain off", TRUE, rw);
+
 	g_object_class_install_properties (object_class, N_PROPS, props);
+	{
+		/* what the laws have as constants, for files and the editor */
+		guint                  n;
+		const SurfaceDropsLaw *laws = _lrg_surface_drops_list_laws (&n);
+		guint                  i;
+
+		for (i = 0; i < n; i++)
+			lrg_substance_part_register_setting ("drops", laws[i].name, laws[i].unit, laws[i].real, laws[i].meaning);
+	}
 
 	/**
 	 * LrgSurfaceDropsComponent::landed:
@@ -843,6 +1213,8 @@ lrg_surface_drops_component_init (LrgSurfaceDropsComponent *self)
 	self->humidity = 0.5f;
 	self->smallest = 2.0f;
 	self->sleeps = TRUE;
+	self->thickness = 0.001f;
+	self->shelter = TRUE;
 	_lrg_liquid_wind_init (&self->wind);
 }
 
@@ -872,4 +1244,94 @@ lrg_surface_drops_component_get_renderer (LrgSurfaceDropsComponent *self)
 {
 	g_return_val_if_fail (LRG_IS_SURFACE_DROPS_COMPONENT (self), NULL);
 	return self->renderer;
+}
+
+void
+lrg_surface_drops_component_set_condition (LrgSurfaceDropsComponent *self,
+                                           LrgConditionStore        *store,
+                                           guint32                   id,
+                                           LrgConditionSurface      *surface,
+                                           const gchar              *layer)
+{
+	g_return_if_fail (LRG_IS_SURFACE_DROPS_COMPONENT (self));
+	g_return_if_fail (store == NULL || LRG_IS_CONDITION_STORE (store));
+	g_return_if_fail (surface == NULL || LRG_IS_CONDITION_SURFACE (surface));
+	self->found = FALSE;
+	take_condition (self, store, id, surface, layer);
+}
+
+/* ==========================================================================
+ * Saves
+ * ========================================================================== */
+
+static const gchar *
+lrg_surface_drops_component_get_save_id (LrgSaveable *saveable)
+{
+	LrgSurfaceDropsComponent *self = LRG_SURFACE_DROPS_COMPONENT (saveable);
+	LrgEntity3D              *entity = lrg_component_get_entity (LRG_COMPONENT (saveable));
+
+	if (entity == NULL)
+		return "surface-drops";
+	g_free (self->save_id);
+	self->save_id = g_strconcat ("surface-drops-", lrg_entity3d_ensure_guid (entity), NULL);
+	return self->save_id;
+}
+
+static gboolean
+lrg_surface_drops_component_save (LrgSaveable     *saveable,
+                                  LrgSaveContext  *context,
+                                  GError         **error)
+{
+	LrgSurfaceDropsComponent *self = LRG_SURFACE_DROPS_COMPONENT (saveable);
+	g_autoptr(LrgStateBuffer) state = NULL;
+	g_autofree gchar         *text = NULL;
+	const guint8             *data;
+	gsize                     size;
+
+	(void) error;
+	if (self->saved != NULL)
+	{
+		data = g_bytes_get_data (self->saved, &size);
+		text = g_base64_encode (data, size);
+	}
+	else if (self->drops != NULL && !self->given)
+	{
+		state = lrg_state_buffer_new ();
+		lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (self->drops), state);
+		data = lrg_state_buffer_get_data (state, &size);
+		text = g_base64_encode (data, size);
+	}
+	if (text != NULL)
+		lrg_save_context_write_string (context, "drops", text);
+	return TRUE;
+}
+
+static gboolean
+lrg_surface_drops_component_load (LrgSaveable     *saveable,
+                                  LrgSaveContext  *context,
+                                  GError         **error)
+{
+	LrgSurfaceDropsComponent *self = LRG_SURFACE_DROPS_COMPONENT (saveable);
+	const gchar              *text = lrg_save_context_read_string (context, "drops", NULL);
+
+	(void) error;
+	g_clear_pointer (&self->saved, g_bytes_unref);
+	if (text != NULL)
+	{
+		gsize   size;
+		guchar *data = g_base64_decode (text, &size);
+
+		self->saved = g_bytes_new_take (data, size);
+	}
+	self->resting = FALSE;
+	restore (self);
+	return TRUE;
+}
+
+static void
+lrg_surface_drops_component_saveable_init (LrgSaveableInterface *iface)
+{
+	iface->get_save_id = lrg_surface_drops_component_get_save_id;
+	iface->save = lrg_surface_drops_component_save;
+	iface->load = lrg_surface_drops_component_load;
 }

@@ -61,6 +61,7 @@
 #include "../substance/lrg-failure-settings-private.h"
 #include "../substance/lrg-wound-settings-private.h"
 #include "../substance/lrg-substance-private.h"
+#include "../substance/lrg-weight-settings-private.h"
 #include "../cinematic/lrg-cutscene-component.h"
 #include "../world3d/components/lrg-water-component.h"
 #include "../voxel/lrg-voxel-components.h"
@@ -2047,6 +2048,28 @@ find_manifest (Instantiate3D *ctx)
 }
 
 /*
+ * apply_project_weight:
+ *
+ * What of weight the project of the level switches on (its weight: block), if
+ * anything.
+ */
+static void
+apply_project_weight (Instantiate3D *ctx)
+{
+	g_autofree gchar *path = ctx->base_dir != NULL ? lrg_physics_settings_find_project (ctx->base_dir) : NULL;
+	g_autoptr(GError) error = NULL;
+
+	if (path == NULL && ctx->assets != NULL && lrg_asset_manager_get_project_root (ctx->assets) != NULL)
+	{
+		path = g_build_filename (lrg_asset_manager_get_project_root (ctx->assets), "project.ryaml", NULL);
+		if (!g_file_test (path, G_FILE_TEST_IS_REGULAR))
+			return;
+	}
+	if (path != NULL && !_lrg_weight_settings_enter_project (path, &error))
+		g_warning ("lrg_level_instantiate_3d: %s: weight block ignored: %s", path, error->message);
+}
+
+/*
  * apply_project_physics:
  *
  * Gives the world its project's physics: block (layers, gravity, step
@@ -2293,6 +2316,7 @@ instantiate_level (LrgLevel              *level,
 
 		_lrg_wound_settings_load_project (world, manifest);
 	}
+	apply_project_weight (&ctx);
 	apply_material_parts (&ctx, level);
 
 	/* The level's implicit root is not an entity: its children are the

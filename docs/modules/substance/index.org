@@ -12,6 +12,7 @@ What things are made of, in one place: weight, strength, warmth, water, sound. A
 - [[file:properties.org][Properties]]: all of them with units, and your own
 - [[file:parts.org][Switching parts on]]: weight, decay, heat and the others, for a project, a level or a thing
 - [[file:pairs.org][Two that touch]]: friction, wear, sticking, wetting, corrosion
+- [[file:weight.org][Weight]]: things weigh what they are made of, layer by layer; friction and bounce of two; what people can push
 - [[file:code.org][From code and scripts]]: asking fast, laws, changing, the older descriptions
 - [[file:failure.org][What happens under a load]]: bullets, blows, blasts, heat; off until switched on
 - [[file:library.org][The library]]: some 130 materials

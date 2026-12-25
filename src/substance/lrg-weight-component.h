@@ -4,10 +4,11 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * LrgWeightComponent ("weight3d"): says what a thing is made of.  Beside a rigid
- * body and its colliders it gives the body the weight that follows, keeps it up to
- * date, lets it touch other such things by their materials, and answers what it
- * weighs and why.
+ * LrgWeightComponent ("weight3d"): says what a thing is made of and answers what it
+ * weighs and why.  Beside a rigid body and its colliders, and where #LrgWeightSettings
+ * or its own switches say so, it gives the body that weight, lets it touch other such
+ * things by their materials, lets its filling move and blows sound.  Without a switch
+ * the body stays as it is without this.
  */
 
 #pragma once
@@ -21,6 +22,7 @@
 #include "../ecs/lrg-component.h"
 #include "lrg-filling.h"
 #include "lrg-handling.h"
+#include "lrg-weight-settings.h"
 #include "lrg-weight.h"
 
 G_BEGIN_DECLS

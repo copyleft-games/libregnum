@@ -16,7 +16,9 @@
 #include <string.h>
 
 #include "lrg-touch.h"
+#include "../core/lrg-detmath-private.h"
 #include "lrg-substance-library.h"
+#include "lrg-weight-settings-private.h"
 
 #define ICE_FRICTION (0.05)
 
@@ -134,13 +136,14 @@ lrg_touch_init (LrgTouch           *self,
 	if (ga + gb > 0.0)
 		self->loss = ((a->damping > 0.0 ? a->damping * ga : 0.0) + (b->damping > 0.0 ? b->damping * gb : 0.0)) / (ga + gb);
 	/* half a swing of something with that loss factor */
-	bounce = isnan (self->modulus) ? 0.0 : exp (-0.5 * G_PI * MIN (self->loss, 100.0));
-	/* a measured bounce is that of the one that gives */
-	if (ga >= gb && a->bounce >= 0.0)
-		bounce = MIN (a->bounce, 1.0);
-	else if (gb > ga && b->bounce >= 0.0)
-		bounce = MIN (b->bounce, 1.0);
+	bounce = isnan (self->modulus) ? 0.0 : lrg_det_exp (-0.5 * G_PI * MIN (self->loss, 100.0));
 	self->bounce = bounce;
+	/* a measured one has marks and losses in it, so it is a limit and no factor */
+	self->most = 1.0;
+	if (ga >= gb && a->bounce >= 0.0)
+		self->most = MIN (a->bounce, 1.0);
+	if (gb >= ga && b->bounce >= 0.0)
+		self->most = MIN (self->most, b->bounce);
 }
 
 gdouble
@@ -171,11 +174,11 @@ lrg_touch_get_restitution (const LrgTouch *self,
 
 	g_return_val_if_fail (self != NULL, 0.0);
 	if (!(speed > 0.0) || !isfinite (speed))
-		return self->bounce;
+		return MIN (self->bounce, self->most);
 	x = lrg_touch_get_yield_speed (self, mass, radius) / speed;
 	if (x < 1.0)
 		e = 1.4417 * sqrt (1.0 - x * x / 6.0) * sqrt (sqrt (x / (x + 2.0 * sqrt (1.2 - 0.2 * x * x))));
-	return CLAMP (e * self->bounce, 0.0, 1.0);
+	return CLAMP (e * self->bounce, 0.0, self->most);
 }
 
 /* half as wide as the patch is, m */
@@ -188,7 +191,7 @@ patch (const LrgTouch *self,
 
 	if (!(self->modulus > 0.0) || !(load > 0.0) || !(radius > 0.0) || !isfinite (load) || !isfinite (radius))
 		return 0.0;
-	a = cbrt (0.75 * load * radius / self->modulus);
+	a = lrg_det_cbrt (0.75 * load * radius / self->modulus);
 	/* it cannot press harder than the softer one bears */
 	if (self->hardness > 0.0)
 		a = MAX (a, sqrt (load / (G_PI * self->hardness)));
@@ -217,7 +220,7 @@ lrg_touch_get_depth (const LrgTouch *self,
 		return 0.0;
 	if (!(self->modulus > 0.0) || !isfinite (load) || !isfinite (radius))
 		return NAN;
-	elastic = cbrt (0.75 * load * radius / self->modulus);
+	elastic = lrg_det_cbrt (0.75 * load * radius / self->modulus);
 	elastic = elastic * elastic / radius;
 	marked = self->hardness > 0.0 ? load / (2.0 * G_PI * self->hardness * radius) : 0.0;
 	return MAX (elastic, marked);
@@ -273,6 +276,10 @@ struct _LrgTouches
 	GHashTable       *bodies;    /* id -> Known */
 	GHashTable       *pairs;     /* two ids -> Pair */
 	guint             version;
+	LrgWeightSettings *settings;
+	LrgTouchFunc      law;
+	gpointer          law_data;
+	GDestroyNotify    law_destroy;
 };
 
 G_DEFINE_FINAL_TYPE (LrgTouches, lrg_touches, G_TYPE_OBJECT)
@@ -291,6 +298,9 @@ lrg_touches_finalize (GObject *object)
 
 	g_hash_table_unref (self->bodies);
 	g_hash_table_unref (self->pairs);
+	g_clear_object (&self->settings);
+	if (self->law_destroy != NULL)
+		self->law_destroy (self->law_data);
 	G_OBJECT_CLASS (lrg_touches_parent_class)->finalize (object);
 }
 
@@ -314,6 +324,21 @@ pair_key (guint a,
 	return ((guint64) MIN (a, b) << 32) | MAX (a, b);
 }
 
+static void
+ask_pair (LrgSubstanceLibrary *library,
+          LrgSubstance        *first,
+          LrgSubstance        *second,
+          gdouble              wet,
+          gdouble              temperature,
+          gdouble             *slides,
+          gdouble             *holds)
+{
+	g_autoptr(LrgSubstancePair) two = lrg_substance_library_get_pair (library, first, second);
+
+	*slides = two != NULL ? lrg_substance_pair_get_friction (two, wet, temperature) : NAN;
+	*holds = two != NULL ? lrg_substance_pair_get_friction_at_rest (two, wet, temperature) : NAN;
+}
+
 static Pair *
 find_pair (LrgTouches *self,
            guint       a,
@@ -334,21 +359,39 @@ find_pair (LrgTouches *self,
 	pair->a = ka->version;
 	pair->b = kb->version;
 	lrg_touch_init (&pair->touch, &ka->side, &kb->side);
-	if (ka->substance != NULL && kb->substance != NULL && !(ka->side.ice > 0.0) && !(kb->side.ice > 0.0))
+	if (ka->substance != NULL && kb->substance != NULL)
 	{
-		/* measured pairs, and what water does to them */
-		g_autoptr(LrgSubstancePair) two = lrg_substance_library_get_pair (lrg_substance_library_get_default (), ka->substance, kb->substance);
-		const gdouble               wet = MAX (ka->side.water, kb->side.water);
-		const gdouble               warm = 0.5 * (ka->temperature + kb->temperature);
-		const gdouble               slides = two != NULL ? lrg_substance_pair_get_friction (two, wet, warm) : NAN;
-		const gdouble               holds = two != NULL ? lrg_substance_pair_get_friction_at_rest (two, wet, warm) : NAN;
+		/* measured pairs, and what water and ice do to them */
+		LrgSubstanceLibrary *library = lrg_substance_library_get_default ();
+		const gdouble        wet = MAX (ka->side.water, kb->side.water);
+		const gdouble        warm = 0.5 * (ka->temperature + kb->temperature);
+		const gdouble        icy = MAX (ka->side.ice, kb->side.ice);
+		gdouble              slides;
+		gdouble              holds;
 
+		ask_pair (library, ka->substance, kb->substance, wet, warm, &slides, &holds);
+		if (icy > 0.0)
+		{
+			/* where there is ice it is the ice that touches */
+			LrgSubstance *ice = lrg_substance_library_get (library, "ice", NULL);
+			LrgSubstance *first = ka->side.ice > 0.0 ? ice : ka->substance;
+			LrgSubstance *second = kb->side.ice > 0.0 ? ice : kb->substance;
+			gdouble       ice_slides = NAN;
+			gdouble       ice_holds = NAN;
+
+			if (ice != NULL)
+				ask_pair (library, first, second, wet, MIN (warm, 273.15), &ice_slides, &ice_holds);
+			slides += icy * (ice_slides - slides);
+			holds += icy * (ice_holds - holds);
+		}
 		if (slides >= 0.0 && isfinite (slides))
 		{
 			pair->touch.friction = slides;
 			pair->touch.friction_at_rest = holds >= slides && isfinite (holds) ? holds : slides;
 		}
 	}
+	if (self->law != NULL)
+		self->law (&ka->side, &kb->side, &pair->touch, self->law_data);
 	curve = (ka->radius > 0.0 ? 1.0 / ka->radius : 0.0) + (kb->radius > 0.0 ? 1.0 / kb->radius : 0.0);
 	pair->radius = curve > 0.0 ? 1.0 / curve : 0.0;
 	pair->rolls = ka->round ? ka->radius : 0.0;
@@ -366,14 +409,15 @@ say_pair (LrgDynamicsWorld *world,
           LrgDynamicsPair  *pair,
           gpointer          user_data)
 {
-	const Pair *p = find_pair (user_data, pair->body_a, pair->body_b);
+	const Pair        *p = find_pair (user_data, pair->body_a, pair->body_b);
+	const WeightRules *rules = _lrg_weight_settings_get_rules (LRG_TOUCHES (user_data)->settings);
 
 	if (p == NULL || isnan (p->touch.friction))
 		return FALSE;
-	pair->friction = (gfloat) p->touch.friction;
-	pair->friction_at_rest = (gfloat) p->touch.friction_at_rest;
+	pair->friction = (gfloat) (p->touch.friction * rules->friction_scale);
+	pair->friction_at_rest = (gfloat) (p->touch.friction_at_rest * rules->friction_scale);
 	/* slower blows are left to come to rest by the solver */
-	if (pair->closing_speed > 0.5f)
+	if (pair->closing_speed > rules->bounce_from)
 	{
 		LrgDynamicsBodyKind kind;
 		gdouble             ma = 0.0;
@@ -383,10 +427,10 @@ say_pair (LrgDynamicsWorld *world,
 			ma = lrg_dynamics_world_get_mass (world, pair->body_a);
 		if (lrg_dynamics_world_get_body_kind (world, pair->body_b, &kind, NULL) && kind == LRG_DYNAMICS_BODY_DYNAMIC)
 			mb = lrg_dynamics_world_get_mass (world, pair->body_b);
-		pair->restitution = (gfloat) lrg_touch_get_restitution (&p->touch, pair->closing_speed, ma > 0.0 && mb > 0.0 ? ma * mb / (ma + mb) : MAX (ma, mb), p->radius);
+		pair->restitution = (gfloat) lrg_touch_get_restitution (&p->touch, pair->closing_speed, ma > 0.0 && mb > 0.0 ? ma * mb / (ma + mb) : MAX (ma, mb), p->radius) * (gfloat) rules->bounce_scale;
 	}
 	if (p->rolls > 0.0 && pair->load > 0.0f)
-		pair->rolling = (gfloat) lrg_touch_get_rolling (&p->touch, pair->load, p->radius);
+		pair->rolling = (gfloat) (lrg_touch_get_rolling (&p->touch, pair->load, p->radius) * rules->rolling_scale);
 	return TRUE;
 }
 
@@ -407,6 +451,30 @@ lrg_touches_get (LrgDynamicsWorld *world)
 	g_object_set_qdata_full (G_OBJECT (world), quark, self, g_object_unref);
 	lrg_dynamics_world_set_pair_func (world, say_pair, self, NULL);
 	return self;
+}
+
+void
+lrg_touches_set_law (LrgTouches     *self,
+                     LrgTouchFunc    law,
+                     gpointer        user_data,
+                     GDestroyNotify  destroy)
+{
+	g_return_if_fail (LRG_IS_TOUCHES (self));
+	if (self->law_destroy != NULL)
+		self->law_destroy (self->law_data);
+	self->law = law;
+	self->law_data = user_data;
+	self->law_destroy = destroy;
+	g_hash_table_remove_all (self->pairs);
+}
+
+void
+lrg_touches_set_settings (LrgTouches        *self,
+                          LrgWeightSettings *settings)
+{
+	g_return_if_fail (LRG_IS_TOUCHES (self));
+	g_return_if_fail (settings == NULL || LRG_IS_WEIGHT_SETTINGS (settings));
+	g_set_object (&self->settings, settings);
 }
 
 static gboolean
@@ -466,7 +534,7 @@ lrg_touches_set_body (LrgTouches         *self,
 
 				lrg_dynamics_world_get_body_kind (self->world, body, &kind, NULL);
 				if (kind == LRG_DYNAMICS_BODY_DYNAMIC && volume > 0.0)
-					known->radius = cbrt (volume * 0.75 / G_PI);
+					known->radius = lrg_det_cbrt (volume * 0.75 / G_PI);
 			}
 			break;
 		}
