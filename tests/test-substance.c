@@ -497,6 +497,44 @@ test_own (Fixture       *f,
 
 /* ---- bad files ---- */
 
+/* Thousands of files, a tenth of them nonsense, in chains and circles. */
+static void
+test_thousands (Fixture       *f,
+                gconstpointer  data)
+{
+	const guint   n = 3000;
+	const gint64  start = g_get_monotonic_time ();
+	gint64        read;
+	g_auto(GStrv) names = NULL;
+	guint         good = 0;
+	guint         i;
+
+	for (i = 0; i < n; i++)
+	{
+		g_autofree gchar *name = g_strdup_printf ("m%u.material.yaml", i);
+		g_autofree gchar *text = NULL;
+
+		if (i % 10 == 9)
+			/* these end in a circle */
+			text = g_strdup_printf ("type: material\nbased-on: m%u\n", i % 100 == 99 ? i - 10 : i + 10);
+		else if (i % 10 == 0)
+			text = g_strdup_printf ("type: material\nbased-on: steel\ndensity: %u\n", 1000 + i);
+		else
+			text = g_strdup_printf ("type: material\nbased-on: m%u\nhardness: %u MPa\n", i - 1, 100 + i);
+		write_file (f->folder, name, text);
+	}
+	read = g_get_monotonic_time ();
+	names = lrg_substance_library_list (f->library);
+	g_assert_cmpuint (g_strv_length (names), ==, n + 1);
+	for (i = 0; names[i] != NULL; i++)
+		good += lrg_substance_library_get (f->library, names[i], NULL) != NULL ? 1 : 0;
+	g_assert_cmpuint (good, ==, n - n / 10 + 1);
+	g_test_message ("%u files written in %.2f s, read in %.2f s", n, 1e-6 * (gdouble) (read - start), 1e-6 * (gdouble) (g_get_monotonic_time () - read));
+	read = g_get_monotonic_time ();
+	g_assert_cmpuint (lrg_substance_library_refresh (f->library), ==, 0);
+	g_test_message ("looked at again in %.2f s", 1e-6 * (gdouble) (g_get_monotonic_time () - read));
+}
+
 /* Properties of a game from a file: unit, range, rule, and what others have. */
 static void
 test_own_file (Fixture       *f,
@@ -1089,6 +1127,7 @@ main (int   argc,
 	ADD ("endless-rule", test_endless_rule);
 	ADD ("curves", test_curves);
 	ADD ("own", test_own);
+	ADD ("thousands", test_thousands);
 	ADD ("own-file", test_own_file);
 	ADD ("refused", test_refused);
 	ADD ("hostile", test_hostile);
