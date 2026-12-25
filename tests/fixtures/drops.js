@@ -1,4 +1,4 @@
-// drops.js - tests/test-surface-drops-script.c
+// drops.js - tests/test-scripting-drops.c
 //
 // Copyright 2026 Zach Podbielniak
 // SPDX-License-Identifier: AGPL-3.0-or-later

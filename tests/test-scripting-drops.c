@@ -1,4 +1,4 @@
-/* test-surface-drops-script.c
+/* test-scripting-drops.c
  *
  * Copyright 2026 Zach Podbielniak
  *
@@ -65,10 +65,10 @@ main (int    argc,
 	lrg_engine_startup (lrg_engine_get_default (), NULL);
 	lrg_registry_register_builtin (lrg_engine_get_registry (lrg_engine_get_default ()));
 #if defined (LRG_HAS_PYTHON) && defined (LRG_HAS_GI)
-	g_test_add_func ("/surface-drops/script/python", test_python);
+	g_test_add_func ("/scripting-drops/python", test_python);
 #endif
 #ifdef LRG_HAS_GJS
-	g_test_add_func ("/surface-drops/script/javascript", test_javascript);
+	g_test_add_func ("/scripting-drops/javascript", test_javascript);
 #endif
 	return g_test_run ();
 }

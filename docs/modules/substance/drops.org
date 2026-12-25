@@ -232,8 +232,8 @@ Rain on a window (=examples/surface-drops window=).
 | Film of glycerol down a wall after 40 s, 5 and 15 cm down | Jeffreys 1930: 378, 654 um | 362, 627 |
 | Film a level leaves on a wall it goes down at 2 cm/s | Landau and Levich 1942: 10.9 um | 10.9 |
 | Share that dew covers, 90 and 60 degrees | 1 - \theta / 200 (Zhao and Beysens 1995): 0.55, 0.70 | 0.61, 0.68 |
-| Exponent by which dew grows | 1 (Stricker and others 2022; Beysens and Knobler 1986) | 0.91, 0.98 |
-| Time a drop of 1 ul needs to dry | Maxwell: 1414 s | 1397 |
+| Exponent by which dew grows | 1 (Stricker and others 2022; Beysens and Knobler 1986) | 0.90, 1.01 |
+| Time a drop of 1 ul needs to dry | Maxwell: 1414 s | 1401 |
 | Angles of glycerol and hexadecane on Teflon | Fox and Zisman 1950: 100, 46 degrees | 100, 53 |
 
 The wind at the level plate was used to set the drag, and the friction of all 23 pairs of Li and others for the one number =edge-friction=; the others were not fitted. White and Schmucker, Li and others and Stricker and others were read. Harkins and Brown, Padday and Pitt, Fox and Zisman, and Zhao and Beysens are quoted from memory: neither the papers nor a copy of their tables could be opened. The speeds of Le Grand and others and of Podgorski and others could not be had either.
