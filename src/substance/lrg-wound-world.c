@@ -89,6 +89,7 @@ struct _WoundWorld
 
 	GrlModel         *square;
 	LrgMaterial      *drop_look;
+	gfloat           drop_color[3];
 	GrlTexture       *puff;
 };
 
@@ -710,6 +711,7 @@ collect_drop (WoundWorld    *self,
 	item.params[0] = r;
 	item.component = component;
 	item.material = self->drop_look;
+	memcpy (item.color, self->drop_color, sizeof self->drop_color);
 	for (k = 0; k < 3; k++)
 	{
 		item.world_matrix[k] = axis[0][k];
@@ -768,14 +770,15 @@ _lrg_wound_world_collect (WoundWorld    *self,
 	if (self->falling->len > 0 && self->drop_look == NULL)
 	{
 		static const gfloat dark[3] = { 0.02f, 0.02f, 0.02f };
-		gfloat              rgb[3];
+		gfloat             *rgb = self->drop_color;
 
 		self->drop_look = lrg_material_new ();
 		/* a drop is some millimetres thick */
 		lrg_blood_get_color (self->settings, 0.6, 1.0, 0.0, dark, rgb);
 		for (k = 0; k < 3; k++)
 			rgb[k] = rgb[k] <= 0.0031308f ? 12.92f * rgb[k] : 1.055f * powf (rgb[k], 1.0f / 2.4f) - 0.055f;
-		lrg_material_set_base_color (self->drop_look, rgb[0], rgb[1], rgb[2], 1.0f);
+		/* a plain shape has the colour of its item, times that of the material */
+		lrg_material_set_base_color (self->drop_look, 1.0f, 1.0f, 1.0f, 1.0f);
 		lrg_material_set_metallic (self->drop_look, 0.0f);
 		/* smoother it would be, but the sun in a ball of three pixels is a white dot */
 		lrg_material_set_roughness (self->drop_look, 0.60f);
