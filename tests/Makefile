@@ -200,6 +200,9 @@ TEST_SOURCES := \
 	test-liquid-look.c \
 	test-liquid-extreme.c \
 	test-liquid-life.c \
+	test-substance.c \
+	test-substance-library.c \
+	test-substance-use.c \
 	test-bond.c \
 	test-bond-rooms.c \
 	test-bond-level.c \

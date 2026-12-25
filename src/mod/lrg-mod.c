@@ -10,6 +10,7 @@
 #include "config.h"
 #include "lrg-mod.h"
 #include "../scripting/lrg-scripting-manager.h"
+#include "../substance/lrg-substance-private.h"
 
 #define LRG_LOG_DOMAIN LRG_LOG_DOMAIN_MOD
 #include "../lrg-log.h"
@@ -629,6 +630,8 @@ lrg_mod_real_load (LrgMod   *self,
     if (success)
     {
         priv->state = LRG_MOD_STATE_LOADED;
+        if (priv->base_path != NULL)
+            _lrg_substance_library_note_mod (priv->base_path, TRUE);
         lrg_info (LRG_LOG_DOMAIN_MOD, "Loaded mod: %s", lrg_mod_get_id (self));
     }
     else
@@ -700,6 +703,8 @@ lrg_mod_real_unload (LrgMod *self)
     unload_script_mod (self, priv);
 
     priv->state = LRG_MOD_STATE_UNLOADED;
+    if (priv->base_path != NULL)
+        _lrg_substance_library_note_mod (priv->base_path, FALSE);
     lrg_info (LRG_LOG_DOMAIN_MOD, "Unloaded mod: %s", lrg_mod_get_id (self));
 }
 

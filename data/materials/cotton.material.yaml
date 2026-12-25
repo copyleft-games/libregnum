@@ -1,0 +1,27 @@
+type: material
+title: Cotton cloth, woven
+class: cloth
+density: 450 kg/m3
+porosity: 0.7
+tensile-strength: { value: 40 MPa, wetness: { 0: 1, 0.2: 1.2 } }
+strain-at-break: 0.15
+friction: 0.3
+conductivity: { value: 0.06 W/(m K), wetness: { 0: 1, 1: 6 } }
+heat-capacity: 1340 J/(kg K)
+ignition-point: 400 C
+burning-heat: 16.5 MJ/kg
+emissivity: 0.77
+water-capacity: 1.6
+water-uptake: 0.3 kg/(m2 s^1/2)
+water-angle: 0 degrees
+water-angle-spread: 0 degrees
+color: "#e8e4da"
+sources:
+  Morton and Hearle, Physical Properties of Textile Fibres, wet cotton is some 20 % stronger; the strength itself a guess: tensile-strength
+  engineeringtoolbox.com/specific-heat-solids-d_154.html: heat-capacity
+  engineeringtoolbox.com/friction-coefficients-d_778.html, threads: friction
+  engineeringtoolbox.com/emissivity-coefficients-d_447.html, cotton cloth: emissivity
+  "guess: fibres of 1540 kg/m3 fill three tenths of a cloth": density, porosity
+  "guess: the pores full, 0.7 / 0.3 / 1.54": water-capacity
+  "guess: washed cotton drinks a drop at once": water-angle, water-angle-spread, water-uptake
+  guess: strain-at-break, conductivity, ignition-point, burning-heat, color

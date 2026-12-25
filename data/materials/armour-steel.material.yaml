@@ -1,0 +1,14 @@
+type: material
+title: Armour steel (rolled, MIL-DTL-12560)
+based-on: mild-steel
+yield-strength: 1000 MPa
+tensile-strength: 1170 MPa
+strain-at-break: 0.13
+toughness: 120 MPa m^1/2
+hardness: 350 HB
+corrosion-rate: 20 um/year
+color: "#5f6264"
+sources:
+  matweb.com, rolled homogeneous armour, class 1: tensile-strength
+  MIL-DTL-12560 class 1, 25 mm plate, 331 to 375 HB: hardness
+  guess: yield-strength, strain-at-break, toughness, corrosion-rate, color

@@ -1,0 +1,19 @@
+type: material-pairs
+about: What is known of two materials that touch. Everything else is worked out from both.
+rubber on asphalt: { friction: 0.75, friction-wet: 0.5, friction-at-rest: 0.9, source: "engineeringtoolbox.com/friction-coefficients-d_778.html, 0.5 to 0.8, wet 0.25 to 0.75" }
+rubber on concrete: { friction: 0.75, friction-wet: 0.55, friction-at-rest: 1.0, source: "engineeringtoolbox.com/friction-coefficients-d_778.html, 0.6 to 0.85, wet 0.45 to 0.75" }
+rubber on ice: { friction: { temperature: { -20 C: 0.2, -5 C: 0.1, 0 C: 0.05 } }, source: "guess: tyres on ice, best when it is cold" }
+rubber on rubber: { friction: 1.1, friction-at-rest: 1.16, source: "engineeringtoolbox.com/friction-coefficients-d_778.html" }
+metal on ice: { friction: 0.02, friction-at-rest: 0.03, source: "engineeringtoolbox.com/friction-coefficients-d_778.html, steel at rest 0.03, brass sliding 0.02" }
+ice on ice: { friction: { temperature: { -80 C: 0.09, -12 C: 0.035, 0 C: 0.02 } }, friction-at-rest: 0.1, source: engineeringtoolbox.com/friction-coefficients-d_778.html }
+wood on ice: { friction: 0.04, friction-at-rest: 0.05, source: engineeringtoolbox.com/friction-coefficients-d_778.html }
+wood on wood: { friction: 0.4, friction-wet: 0.2, friction-at-rest: 0.5, source: "engineeringtoolbox.com/friction-coefficients-d_778.html, 0.25 to 0.5, wet 0.2" }
+oak on oak: { friction: 0.48, friction-at-rest: 0.62, source: "engineeringtoolbox.com/friction-coefficients-d_778.html, along the grain" }
+wood on concrete: { friction: 0.5, friction-at-rest: 0.62, source: engineeringtoolbox.com/friction-coefficients-d_778.html }
+wood on metal: { friction: 0.4, friction-wet: 0.2, friction-at-rest: 0.5, source: "engineeringtoolbox.com/friction-coefficients-d_778.html, 0.2 to 0.6, wet 0.2" }
+mild-steel on mild-steel: { friction: 0.42, friction-at-rest: 0.65, source: "engineeringtoolbox.com/friction-coefficients-d_778.html, clean and dry" }
+glass on glass: { friction: 0.4, friction-at-rest: 0.95, source: engineeringtoolbox.com/friction-coefficients-d_778.html }
+copper on glass: { friction: 0.53, friction-at-rest: 0.68, source: engineeringtoolbox.com/friction-coefficients-d_778.html }
+leather on oak: { friction: 0.52, friction-at-rest: 0.61, source: engineeringtoolbox.com/friction-coefficients-d_778.html }
+leather on metal: { friction: 0.5, friction-at-rest: 0.6, source: engineeringtoolbox.com/friction-coefficients-d_778.html }
+skin on metal: { friction: 0.8, friction-at-rest: 0.9, source: "engineeringtoolbox.com/friction-coefficients-d_778.html, 0.8 to 1.0" }

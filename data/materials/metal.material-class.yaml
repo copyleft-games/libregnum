@@ -1,0 +1,38 @@
+type: material-class
+about: What is usual for a metal. Everything here is a guess for materials that say nothing themselves.
+density: 7800 kg/m3
+stiffness: 120 GPa
+poisson-ratio: 0.33
+yield-strength: { value: 200 MPa, rule: 0.65 * tensile-strength }
+tensile-strength: { value: 350 MPa, rule: hardness / 2.9 }
+compressive-strength: = yield-strength
+strain-at-break: 0.2
+toughness: 60 MPa m^1/2
+hardness: { value: 1 GPa, rule: 2.9 * tensile-strength }
+fatigue-strength: = 0.4 * tensile-strength
+damping: 0.002
+bounce: 0.6
+friction: 0.45
+friction-wet: 0.35
+wear: 1e-4
+roughness-depth: 5 um
+conductivity: 60 W/(m K)
+heat-capacity: 450 J/(kg K)
+expansion: 15e-6 1/K
+softening-point: = 0.6 * melting-point
+melting-point: 1200 C
+melting-heat: 250 kJ/kg
+melts-into: none
+emissivity: 0.3
+water-angle: 70 degrees
+water-angle-spread: 30 degrees
+surface-energy-apolar: 0.035 J/m2
+electrode-potential: -0.4 V
+resistivity: 1e-7 ohm m
+sound-absorption: { frequency: { 125 Hz: 0.01, 500 Hz: 0.01, 1000 Hz: 0.02, 4000 Hz: 0.02 } }
+sound-scattering: 0.05
+color: "#8a8d90"
+dust-color: "#8c8c8c"
+break-pattern: slice
+chunk-size: 0.3 m
+sound-family: metal
