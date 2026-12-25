@@ -8,6 +8,8 @@
 
 128 materials, one file each in =data/materials/=, made like any other: copy, change or replace them. All numbers are at 20 C (ice and snow: as cold as they are), dry as in a room and loaded slowly. Each number of a file names where it was seen, or says that it is a guess; =examples/materials show NAME= prints it. Liquids are [[file:../liquid/liquids.org][LrgLiquid]].
 
+[[file:ageing.org][What years]] and [[file:heating.org][heat]] do brought four more, =paint=, =bitumen=, =grease= and =garden-plastic=, and some 130 numbers in those that were there; of 2132 now 1284 have a source. The count below is from before.
+
 Of 1996 numbers in the files 1217 have a source and 779 are guesses. What a file leaves out comes from its class and is a guess too. Guesses are thickest where handbooks are thin: toughness of plastics, foams and tissue, everything about cloth but its weight and fire, food, the angle of water on whatever is not a plastic, colours, rot.
 
 =make test= reads every file, asks whether the numbers of a material fit each other (nothing breaks before it can stretch that far, or yields above where it breaks), and holds materials against each other in a dozen orders, as in Ashby's charts.
