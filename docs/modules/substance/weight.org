@@ -10,7 +10,7 @@
 *[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Substance]]* > Weight
 #+end_quote
 
-Say what a thing is made of, and it weighs what follows from its shape: balances where it should, turns as it should, gets heavier when it is soaked and lighter when it leaks, slides, bounces and tips by its materials. A mass that is typed into a rigid body still wins.
+Say what a thing is made of, and it weighs what follows from its shape: balances where it should, turns as it should, gets heavier when it is soaked and lighter when it leaks, slides, bounces and tips by its materials. A mass that is typed into a rigid body still wins (=lrg_rigid_body_component_get_mass_given()=).
 
 Nothing of this is on by itself. [[#weight-switches][Switch on]] what a game wants.
 
