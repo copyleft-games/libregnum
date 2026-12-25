@@ -76,6 +76,9 @@ lrg_platform_asset_path_is_safe (const gchar *path)
 /* What a layout calls a key: UTF-8, or NULL when it types nothing */
 typedef const gchar * (*LrgPlatformKeyNameFunc) (GrlKey key);
 
+/* A real key was pressed: the window's layout can be asked from now on */
+void _lrg_platform_note_keyboard (void);
+
 /* For tests: a layout in place of the window's; NULL ends it */
 LRG_AVAILABLE_IN_ALL
 void _lrg_platform_set_key_names (LrgPlatformKeyNameFunc func);

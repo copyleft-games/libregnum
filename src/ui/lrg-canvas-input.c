@@ -20,6 +20,7 @@
 #include "lrg-canvas-private.h"
 #include "../lrg-log.h"
 #include "../core/lrg-platform.h"
+#include "../core/lrg-platform-private.h"
 #include "../graphics/lrg-gpu-thread-private.h"
 
 /* Stick deflection that counts as a navigation push, and the
@@ -837,6 +838,7 @@ latch_glfw_key (GLFWwindow *window,
 {
 	LrgInputModifiers m = from_glfw_mods (mods);
 
+	_lrg_platform_note_keyboard ();
 	if (action == LATCH_GLFW_REPEAT)
 		lrg_canvas_input_latch_key_repeat ((GrlKey) key, m);
 	else if (action == LATCH_GLFW_PRESS || action == LATCH_GLFW_RELEASE)

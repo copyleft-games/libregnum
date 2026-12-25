@@ -717,6 +717,15 @@ lrg_platform_get_char_pressed (void)
 
 static LrgPlatformKeyNameFunc key_names = NULL;
 
+/* A key was pressed on this window: there is a keyboard, with a layout */
+static gboolean keyboard_seen = FALSE;
+
+void
+_lrg_platform_note_keyboard (void)
+{
+	keyboard_seen = TRUE;
+}
+
 void
 _lrg_platform_set_key_names (LrgPlatformKeyNameFunc func)
 {
@@ -732,8 +741,10 @@ key_sign (GrlKey key)
 	if (key_names != NULL)
 		name = key_names (key);
 #ifndef LRG_PLATFORM_ANDROID
-	/* GLFW has names only while there is a window */
-	else if (IsWindowReady ())
+	/* GLFW has names only while there is a window, and on Wayland it reads
+	 * a layout that is not there (a crash) before the compositor has given
+	 * a keyboard: keys that a script presses come before any real one */
+	else if (keyboard_seen && IsWindowReady ())
 		name = GetKeyName ((int) key);
 #endif
 	return name != NULL && g_ascii_isgraph (name[0]) && name[1] == '\0' ? name[0] : 0;
