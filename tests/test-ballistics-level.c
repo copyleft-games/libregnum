@@ -241,6 +241,14 @@ test_worn (void)
 	"  - {name: Gun, transform: {location: [0, 1.0, 0]}, components: [{type: air-gun3d, props: {profile: " profile ", max-casings: 0}}]}\n"
 
 static void
+count_whines (LrgAirSoundBus *bus,
+              LrgAirPulse    *sound,
+              guint          *n)
+{
+	*n += lrg_air_pulse_get_kind (sound) == LRG_AIR_PULSE_RICOCHET ? 1u : 0u;
+}
+
+static void
 test_floor (void)
 {
 	static const gchar   *text = FLOOR ("concrete", "-9", "pistol-9mm");
@@ -250,10 +258,18 @@ test_floor (void)
 	g_autoptr(LrgWorld3D) world = open_level (text, &level, &gun, &seen);
 	gdouble               longest;
 	gdouble               shortest;
+	guint                 whines = 0;
 	g_autofree gchar     *first = NULL;
 
 	/* 9 degrees: it reaches the floor after 6.4 m */
+	g_signal_connect (lrg_air_sound_bus_get (world), "sound", G_CALLBACK (count_whines), &whines);
+	/* straight into the board: nothing to whine about */
+	fire (world, gun, -0.02f);
+	g_assert_cmpuint (seen.hits, >=, 1);
+	g_assert_cmpuint (whines, ==, 0);
+	seen.hits = seen.glances = seen.legs = 0;
 	fire (world, gun, -9.0f * (gfloat) G_PI / 180.0f);
+	g_assert_cmpuint (whines, >=, 1);
 	g_assert_cmpuint (seen.glances, ==, 1);
 	g_assert_cmpint (seen.glance[0].way, ==, LRG_GLANCE_WAY_SPRING);
 	g_assert_cmpfloat (seen.glance[0].rise, <, 9.0 * G_PI / 180.0);
@@ -575,6 +591,56 @@ test_odd (void)
 		}
 }
 
+/* It swells and fades twice in each turn, as fast as it is told to. */
+static void
+test_whine (void)
+{
+	static const gdouble turns[] = { 40.0, 160.0 };
+	LrgImpact            blow;
+	guint                t;
+
+	lrg_impact_init (&blow, LRG_IMPACT_BODY_BULLET, LRG_IMPACT_MATERIAL_LEAD, LRG_IMPACT_MATERIAL_CONCRETE);
+	blow.mass = 0.008;
+	blow.size = 0.009;
+	blow.length = 0.015;
+	blow.speed = 300.0;
+	blow.seed = 3;
+	for (t = 0; t < G_N_ELEMENTS (turns); t++)
+	{
+		guint              n = 0;
+		g_autofree gfloat *samples = lrg_impact_make_whine (&blow, 250.0, 2.0 * G_PI * turns[t], &n);
+		gdouble            best = 0.0;
+		guint              found = 0;
+		guint              f;
+
+		g_assert_cmpuint (n, >, 9600);
+		/* the loudest beat of its power over the first fifth of a second */
+		for (f = 30; f <= 500; f += 5)
+		{
+			gdouble a = 0.0;
+			gdouble b = 0.0;
+			guint   i;
+
+			for (i = 0; i < 9600; i++)
+			{
+				const gdouble power = samples[i] * samples[i] * (0.5 - 0.5 * cos (2.0 * G_PI * i / 9600.0));
+
+				g_assert_true (isfinite (samples[i]));
+				a += power * cos (2.0 * G_PI * f * i / LRG_AIR_PULSE_RATE);
+				b += power * sin (2.0 * G_PI * f * i / LRG_AIR_PULSE_RATE);
+			}
+			if (hypot (a, b) > best)
+			{
+				best = hypot (a, b);
+				found = f;
+			}
+		}
+		g_test_message ("%.0f turns a second: it beats %u times", turns[t], found);
+		/* in that time the air takes a seventh of its speed and of its turning */
+		g_assert_cmpfloat (fabs (found - 2.0 * 0.86 * turns[t]), <, 0.2 * turns[t]);
+	}
+}
+
 /* ---- laws of a game ---- */
 
 static gboolean
@@ -641,6 +707,17 @@ test_laws (void)
 	g_assert_false (lrg_glance_unregister ("back"));
 	g_assert_false (lrg_glance_case_strike (&about, &glance));
 
+	{
+		const gdouble ahead[3] = { 0.0, 0.0, -1.0 };
+		LrgFlight     one;
+		LrgFlight    *other;
+
+		lrg_flight_init (&one, &load, ahead, 0.25, 0.0, NULL, 1);
+		other = lrg_flight_copy (&one);
+		g_assert_cmpmem (other, sizeof *other, &one, sizeof one);
+		lrg_flight_free (other);
+		lrg_flight_free (NULL);
+	}
 	lrg_flight_register_disturbance ("round", turn_round, &turned, NULL);
 	{
 		const gdouble    ahead[3] = { 0.0, 0.0, -1.0 };
@@ -693,6 +770,13 @@ test_rules (void)
 	on = lrg_ballistics_new_for (G_OBJECT (world));
 	held = lrg_ballistics_ref (on);
 	g_assert_true (lrg_ballistics_is_on (held));
+	{
+		/* one of them may go first */
+		LrgBallistics *mine = lrg_ballistics_ref (on);
+
+		lrg_ballistics_unref (mine);
+		lrg_ballistics_unref (NULL);
+	}
 	g_assert_cmpfloat (lrg_ballistics_get_constant (on, "factor"), ==, 2.0);
 	g_assert_cmpfloat (lrg_ballistics_get_constant (on, "bounces"), ==, 1.0);
 	/* no more than it can be */
@@ -718,6 +802,7 @@ main (int   argc,
 	g_test_add_func ("/ballistics-level/border", test_border);
 	g_test_add_func ("/ballistics-level/others", test_others);
 	g_test_add_func ("/ballistics-level/odd", test_odd);
+	g_test_add_func ("/ballistics-level/whine", test_whine);
 	result = g_test_run ();
 	drop_files ();
 	return result;

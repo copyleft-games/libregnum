@@ -143,6 +143,7 @@ As of 2026-12-25, all tracks joined on master 0.36.3 (=epic/materials=). What is
 | 5 Time and heat | Done: [[file:../modules/substance/ageing.org][years]], [[file:../modules/substance/heating.org][heat]], and a fire that burns what a level is made of |
 | 6 Direction, joints, change | Done as a first piece: [[file:../modules/substance/grain.org][grain and layers]], [[file:../modules/substance/joints.org][joints]], [[file:../modules/substance/straps.org][straps]], [[file:../modules/substance/change.org][change]], [[file:../modules/substance/loose.org][loose stuff]] |
 | 7 Tools and proof | [[file:../modules/substance/bench.org][The test bench]] in the editor, on the command line, from scripts; [[file:../modules/substance/start.org][materials from zero]]; the house as a showcase. Open: a network rule for conditions that a game need not wire itself, more measured curves |
+| Glancing | Done: [[file:../modules/substance/ballistics.org][what flies and what glances off]]: one law for two materials that meet at a slant and one state of what flies, for bullets, for their fragments and for pieces that breaking throws. Open: a component for arrows, knives and thrown stones; thin sheets that bend into a ramp; splashes |
 | Wounds and blood | Done: [[file:../modules/substance/wounds.org][wounds]]: what a bullet meets in a body, clothes that stop or drink, floors, pools, prints; two switches of their own. Open: the depth of slow heavy bullets and of fragments, blood on wet cloth and its prints on clothes |
 
 * That it is off
@@ -173,6 +174,7 @@ Two numbers in five of the library, each marked in its file and in the editor. I
 Each page has its limits; these are the ones a game meets first.
 - A gypsum board holds a standard fire for 11 minutes of 17.5 ([[file:../modules/substance/heating.org::#heating-limits][heat]]).
 - Walls muffle one to four decibels too well; thick ones most, for they shear at high pitch and that is not reckoned ([[file:../modules/substance/takes.org::#takes-walls][walls]]).
+- Bullets glance off boards of glued wood at up to 5 to 8 degrees steeper than was measured, and off thin steel at too flat angles only ([[file:../modules/substance/ballistics.org::#ballistics-checks][glancing]]).
 - Bone stops a 9 mm bullet too soon at the bench; rubber and cloth bend without a number.
 - Burning fronts do not leave a board that would go out by itself.
 - What things have been through is saved by a =condition-world3d= (=LrgSaveable=); a level without one calls =lrg_condition_store_save()= itself. Scars are saved with the destruction world. Where bodies, a =ragdoll3d= and a =vehicle3d= are, and a =fire3d=, are the game's to save, as before.

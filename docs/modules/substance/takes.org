@@ -47,6 +47,7 @@ The size counts as well: a wall muffles by its thickness, a wardrobe rings by it
 | | guns and blows | holes, dents, cracks: any thing with a =made-of= gets a =failure-panel3d= ([[file:failure.org][failure]]) |
 | =heat= | =LrgFireSystem= | whether it catches fire, when, how fast flames go over it, how long it burns, how much there is to burn ([[#takes-fire][fire]]) |
 | | =air3d= | how warm it stays and what warmth it lets through |
+| =ballistics= | bullets of =air-gun3d=, pieces that breaking throws | how hard, heavy and rough a face is that they meet at a slant ([[file:ballistics.org][what glances off]]) |
 | =sound= | =air3d=, =air-sound3d= | what a wall swallows, scatters and lets through, in octaves |
 | =impacts= | =air-contacts3d= | how a blow sounds: a solid block, a plate, a box of boards |
 | =drops= | =surface-drops3d= | how water stands and runs on it, how much it drinks, when it has no =material= of its own |

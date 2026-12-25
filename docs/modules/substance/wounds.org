@@ -93,6 +93,8 @@ Bullets of =air-gun3d= do this by themselves, go by the body and not by its caps
 
 Each piece works without a level: =lrg_anatomy_shoot()= gives the tracks, =LrgBleeding= the flow, =LrgBloodFloor= the stains and pools with their pictures.
 
+With [[file:ballistics.org][=ballistics=]] on a bullet comes as it flies: one that glanced off something or came from a worn barrel lies across from the skin on, its hole is long in cloth and skin (=lie_in=, =lie_out= of the =LrgWoundTrack=), and it goes on turned, a few degrees off its way. Without it every one begins with the 0.02 that the necks above are measured from.
+
 ** Saves and other players
 :PROPERTIES:
 :CUSTOM_ID: wounds-net

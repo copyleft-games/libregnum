@@ -23,6 +23,7 @@ materials: {weight: on, heat: 10}      # in project.ryaml or a level; heat ten t
 | let things weigh | [[file:weight.org][Weight]]: layer by layer; friction and bounce; what people can push |
 | let things break | [[file:failure.org][What happens under a load]]: bullets, blows, blasts, heat; [[file:grain.org][Grain and layers]]: wood along and across, plywood, reinforced concrete |
 | let things get wet and old | [[file:condition.org][What a thing has been through]]: soaked, dirty, rusty, spot by spot; [[file:drops.org][Drops on surfaces]]; [[file:ageing.org][What years do]] |
+| let things fly and glance off | [[file:ballistics.org][What flies and what glances off]]: bullets that turn over, keyholes, ricochets, skipping stones |
 | let somebody be hit | [[file:wounds.org][Wounds and blood]]: a bullet through somebody, what bleeds, clothes, floors |
 | burn and melt things | [[file:heating.org][What heat does]]; [[file:takes.org::#takes-fire][how fire goes by it]] |
 | build and change things | [[file:joints.org][Joints]], [[file:straps.org][Straps, ropes and cables]], [[file:change.org][Change]]: dough to bread, clay to brick; [[file:loose.org][Loose stuff]]: sand, soil, snow |
@@ -113,6 +114,7 @@ Off, each costs one comparison where it would be asked. On, by step of 1/60 s, a
 | =wounds= | 0.2 to 0.6 ms for a bullet through somebody; without one nothing |
 | =bleeding= | for a person who bleeds near by 25 us a step of the level, their cloth on a thread, and some 0.2 ms of the processor to draw what is stained and the floor |
 | =bending= | nothing in a level that runs; a plate or a beam that is worked out takes up to twice as long |
+| =ballistics= | 2 us for 100 m of a bullet its spin holds, some 350 for one that turns over; 1 to 50 us for each thing it glances off; nothing while nobody shoots |
 | =fillings= | 1.4 us a step for a tank that swings, 3.4 for a round one |
 | =pushing= | a look at each thing that somebody walks against |
 | =sinking= | a little more for each contact with something soft |

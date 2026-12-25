@@ -1,0 +1,190 @@
+#+title: What flies and what glances off
+#+description: LrgFlight, LrgGlance, LrgBallistics: bullets that keep their balance or turn over, keyholes, ricochets, fragments, skipping stones; switch, laws, constants, measurements
+#+authors: Zach Podbielniak
+#+categories: libregnum substance
+#+created: 2026-12-25T00:00:00-05:00
+
+* What flies and what glances off
+:PROPERTIES:
+:CUSTOM_ID: ballistics
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Substance]]* > What flies and what glances off
+#+end_quote
+
+A bullet from a worn barrel goes through paper sideways; one that touched a wall comes into a room tumbling; a pebble skips. One thing keeps its state from one place to the next (=LrgFlight=), and one law says what follows when two materials meet at a slant (=LrgGlance=), whether a bullet, a splinter or a stone comes. This is the physics of a game, for effects one can believe; it is no advice about weapons. Since 0.37, and *off until switched on*.
+
+** Switching it on
+:PROPERTIES:
+:CUSTOM_ID: ballistics-switch
+:END:
+One [[file:parts.org][part]] of the material system, for a project, a level or, from code, anything:
+
+#+begin_src yaml
+materials: {breaking: on, ballistics: on}
+#+end_src
+
+=ballistics= alone lets things glance off and turn over; with [[file:failure.org][=breaking=]] they leave long holes and grooves, with [[file:wounds.org][=wounds=]] somebody gets another wound. A level asks once for all that flies in it: a =material-parts3d= on one wall does not change how bullets come off that wall. The factor is how strongly what is met throws a flight off its balance: ={ballistics: 0.5}= is gentler than life, 0 leaves glancing off and takes the tumbling. With the part off guns are the same to the bit; =tests/test-ballistics-off.c= holds that against sums from before there was one.
+
+What a barrel does is said by the [[file:../air/shots.org::#air-shot-profile][weapon]]:
+
+#+begin_src yaml
+type: shot-profile
+preset: pistol-9mm
+twist: 250           # mm in which it turns a bullet round once; below 0 to the left
+barrel-wear: 0.9     # gives a tenth of that: worn out, or bored for a wider bullet
+#+end_src
+
+** What happens
+:PROPERTIES:
+:CUSTOM_ID: ballistics-what
+:END:
+- *In the air* a bullet is a top: its spin holds the nose in front, or does not. The stability is Miller's rule, from mass, calibre, length, spin, speed and air. Above 1 it swings and calms down, below it turns over. The more of its side it shows, the more the air slows it.
+- *Through something*, what is dense turns it over as air does, only a thousand times as strongly, and what it loses there pushes it a little aside. What comes turned meets a panel, a cloth or somebody with its side: it goes less deep, and the hole is long.
+- *At a slant* it glances off or does not:
+  - What presses harder than the face bears sinks in and ploughs a groove. The face pushes on its underside, and its weight that has to be thrown aside pushes as well; that turns it round before all of it is under, or it goes in. It runs up on what still lies in front, which is why it leaves wood steeper than it came. A liquid has the second push only.
+  - What cannot sink in is flattened, leaves flatter than it came, and breaks up from some speed into the face on. The fragments fly on, close along it, and hit what they meet.
+  - A sheet that would let it through straight on at the speed it has into the face does not throw it off.
+- The push takes hold before its middle, so what glanced off tumbles. *One hears it* only then, and as fast as it turns.
+
+Bullets of =air-gun3d= do all of it: off panels, blocks of voxels, plain bodies and liquids, up to =bounces= times. Pieces that [[file:failure.org][breaking]] throws glance off by the same law above 5 m/s.
+
+*The border to the solver*: ordinary bodies stay with the physics of the level and its [[file:weight.org][friction and bounce]], at any speed. The law ends in the same numbers: a ball of granite, steel or oak thrown at stone at 2 and 6 m/s leaves by both within 0.2 and 0.4 m/s (=tests/test-ballistics-level.c=). What the solver cannot do is a groove, and water.
+
+*Who does not go through it*: arrows, knives and thrown stones have no component of their own in the engine; as rigid bodies they are the solver's, from code they are a few lines (below). Shards of =destructible= things are rigid bodies too.
+
+** From code
+:PROPERTIES:
+:CUSTOM_ID: ballistics-code
+:END:
+#+begin_src c :snippet run
+int
+main (void)
+{
+	const gdouble up[3] = { 0.0, 1.0, 0.0 };
+	const gdouble way[3] = { 0.0, -0.1, -1.0 };
+	LrgLoad       pebble;
+	LrgFlight     flight;
+	LrgGlanceCase pond;
+	LrgGlance     glance;
+
+	/* 4 cm of granite at 12 m/s, 6 degrees to the water */
+	lrg_load_init_projectile (&pebble, LRG_LOAD_NOSE_ROUND, 0.09, 0.04, 12.0, 0.0);
+	pebble.length = 0.04;
+	lrg_flight_init (&flight, &pebble, way, 0.0, 0.0, NULL, 1);
+	g_assert_true (lrg_glance_case_init (&pond, &pebble, "granite", "water", 0.0));
+	pond.gravity = 9.81;
+	g_assert_true (lrg_flight_glance (&flight, &pond, up, &glance, NULL));
+	g_assert_cmpint (glance.way, ==, LRG_GLANCE_WAY_SKIM);
+	g_assert_cmpfloat (flight.way[1], >, 0.0);
+	(void) lrg_flight_advance (&flight, 1.0, 0.0, LRG_FLIGHT_AIR, NULL);
+	return 0;
+}
+#+end_src
+
+=lrg_glance_case_find_critical()= gives the steepest angle, =lrg_flight_disturb()= what going through something does, =lrg_flight_make_load()= what a panel or somebody is hit with: an =LrgLoad= that says its =yaw= and =axis= makes long holes wherever it is handed. Rules of a level are =lrg_ballistics_new_for()=; they do not change and may be taken to any thread.
+
+A gun tells two things more while the part is on: =flies= for each stretch of a flight (tracers; =lrg_flight_advance()= on a copy follows it) and =glances= with the =LrgGlance= (marks, sparks, splashes; =length= and =width= of the smear or groove).
+
+*** A law of your own
+:PROPERTIES:
+:CUSTOM_ID: ballistics-own
+:END:
+#+begin_src c
+static gboolean
+magic_shield (const LrgGlanceCase *about,
+              LrgGlance           *glance,
+              gpointer             user_data)
+{
+	if (!(about->ask (about->substance, "magic", about->temperature, about->wetness, 0.0) > 0.0))
+		return FALSE;                       /* the next law is asked */
+	glance->way = LRG_GLANCE_WAY_SPRING;
+	glance->rise = 0.5 * G_PI - about->load.angle;
+	glance->speed = about->load.speed;      /* more than it came with it does not get */
+	return TRUE;
+}
+
+static void
+learn_magic (void)
+{
+	lrg_glance_register ("magic", magic_shield, NULL, NULL);
+}
+#+end_src
+
+=lrg_flight_register_disturbance()= does the same for what is gone through. A material that knows better says =plough-resistance= in its file: the pressure it bears of what ploughs through it.
+
+** How far it is from life
+:PROPERTIES:
+:CUSTOM_ID: ballistics-checks
+:END:
+=make physics= has all checks. How far each may be off was written down before the first run: 3 degrees, or 15 %, for a critical angle, because two who shot the same bullet at the same board are that far apart. Five constants are fitted, each to one or two measurements that are then asserts and no proof: =nose-free= (9 mm on two woods), =breaks-at= (9 mm on floor tiles), =scatter= (.32 behind particle board), =lift= (9 mm behind gelatine), and =contact-arm= to how one bullet lay behind a wall of wood. =planing= is chosen by a rule for spheres on water, and =bears= so that 7.62x39 does not dig into concrete, which was seen: that it glances off there is put in, at which angle it breaks up is not.
+
+| Critical angle, degrees | Here | Measured | |
+|-------------------------+------+----------+-|
+| 7.62x39 on teak, mahogany | 13.6, 12.3 | 13, 12.7 | Nishshanka et al. 2022 |
+| .32 on abachi | 13.0 | 10.4 | Mattijssen et al. 2015 (abstract) |
+| 7.62x39 on floor tiles, concrete | 11.0, 11.0 | 10.0, 10.8 | Nishshanka et al. 2022 |
+| 9 mm on heavy steel, concrete | 12.1, 12.1 | about 15 | Diaczuk and Kubic, AAFS 2015 |
+| .45 on glass | 17.3 | 17.6 | Mattijssen et al. 2016 (abstract) |
+| 9 mm, 250 m/s, on 1 mm of steel | 17.6 | 15.9 | Nishshanka et al. 2023 |
+| 9 mm on gypsum board; on water | 8.1; 6.9 | 7 to 8; about 8 | Diaczuk, AAFS 2015 and 2012 |
+
+It leaves plywood at 5.0, 8.4, 12.5 and 18.0 degrees when it comes at 5, 8, 11 and 14; the straight line through fifty shots (Gamage et al. 2025) has 3.6, 8.2, 12.9 and 17.5. At a stability of 0.99 seven in ten go through paper sideways 100 m on, where Courtney and Miller had four in five; at 1.09 none, as with them.
+
+*Known to be off*, and shown as that by =make physics=:
+- 9 mm glances off plywood and MDF up to 21 and 19 degrees; measured are 17 and 14, and there it did not matter how fast it was. .32 on ipe has 29, measured 45. On jackwood M43 has 13, measured 9.9: less than on softer mahogany, which no law by hardness gives.
+- Glass: 9 mm 12 for 15.8, .32 15 for 21. Sand: 9.7 for 11 to 15.
+- 7.62x39 skips from water up to 9.7; one who tried has 7. Others (Baillargeon and Bergeron 2012, abstract) have 15 to 30 for five military bullets. They cannot all be met.
+- A thin sheet: 9 mm at 375 m/s 11.6 for 15, 7.62x51 4.6 for 11.4. It bends into a ramp, which nothing here does; so a bullet also leaves it at 1 degree where 6 were measured.
+- It leaves plywood too steep at 17 degrees, tiles at 11.
+- Off concrete at 5 degrees 7.62x39 still went nose first after 17 cm, and 9 mm off plywood; here they are turned by 25 to 30 degrees by then.
+- At a stability of 1.03 all of five went sideways; here none. The rule is good to 5 %, says who made it.
+
+*Nobody was found who measured* how fast a bullet is after a ricochet, by angle; how much of it breaks off; how fast it turns; how far a twig turns it. What stands here follows from the law or is a guess. The usual speeds of the cartridges were taken where a source has none, and =stone= is from memory.
+
+** Where it stops being right
+:PROPERTIES:
+:CUSTOM_ID: ballistics-limits
+:END:
+- A flight is a line until it meets something: straight, without gravity, without drift. It is as thin as a line too: a bullet that passes a branch by less than its radius does not touch it.
+- Precession and nutation are there; the Magnus force, and what makes some bullets unstable far out, are not.
+- Moments of inertia are those of a cylinder. What was flattened on one side flies like one that is a little wider all round.
+- A bullet from Miller's rule ends at 1.1 times as long as wide: shot has no nose and does not tumble.
+- The two pushes of a thing gone through stand for many: a volley of brush is one after the other, each a thing of its own.
+- Under water a bullet is slowed by one coefficient and hits the ground if it gets there; the water is not moved by it, and shows no splash.
+- Of a panel of several layers the thickest says how it throws off, and all of them together whether it holds.
+- A guest of a game in the network works out the way of its host's shots again, and ends at the first panel or person that breaks, as before.
+- Fragments fly until they hit something once.
+
+** Constants
+:PROPERTIES:
+:CUSTOM_ID: ballistics-constants
+:END:
+Settings of the part, ~materials: {ballistics: {bounces: 2}}~; =lrg_substance_part_describe()= tells each with its source or that it is a guess. =lrg_ballistics_get_constant()= has what holds.
+
+| Of | Settings |
+|----+----------|
+| flying | =stability= (30), =damping= (5), =launch= (0.01), =worn-launch= (0.06), =side-drag= (3) |
+| going through | =scatter= (0.067), =slant= (0.1), =push-arm= (0.2), =overturn= (0.5), =lift= (0.39) |
+| grooves and water | =nose-free= (1.2), =planing= (0.25), =rubs= (0.2) |
+| hard faces | =bears= (1.3), =stone= (82.6), =stone-power= (-0.544), =breaks-at= (0.24), =breaks-all= (3) |
+| what leaves | =contact-arm= (0.13), =aside= (0.02), =fragments= (8), =fragment-speed= (0.6), =fragment-rise= (0.08), =bounces= (6), =whines-from= (600) |
+
+*Cost*: 2 us for 100 m of a bullet its spin holds, 350 for one that tumbles; 1 us off something hard, 15 off wood, 50 off water; 3 us for a thing gone through. Measured on one core of a Core Ultra X9 388H.
+
+[[file:../../../examples/ricochet.c][=examples/ricochet=]]: as text what comes off five beds at six angles; =--film= shows a worn barrel, a branch, the beds, fragments, a wall and a pebble.
+
+** Sources
+:PROPERTIES:
+:CUSTOM_ID: ballistics-sources
+:END:
+Read whole: Nishshanka et al., Science & Justice 62 (2022) 569 and 63 (2023) 651, J. Forensic Sci. 68 (2023) 101; Gamage, Nishshanka et al., J. Forensic Sci. 70 (2025) 1433; Hutchings, Int. J. Mech. Sci. 18 (1976) 243, who has the rule of Johnson and Reid (1975); Courtney and Miller, arXiv 1410.5737; Courtney and Courtney, arXiv 1309.5039; Diaczuk, AAFS 2012 A102 and 2015 B120; Wyant, AAFS 2018 B99. Only their abstracts: Mattijssen, Kerkhoff and others, J. Forensic Sci. 60 (2015) 605, 61 (2016) 1456 and 65 (2020) 221, Forensic Sci. Int. 271 (2017) 107 and 291 (2018) 199; Baillargeon and Bergeron, J. Forensic Sci. 57 (2012) 1556. Not read: Haag, McCoy, Jauhari, Burke and Rowe.
+
+** API
+:PROPERTIES:
+:CUSTOM_ID: ballistics-api
+:END:
+- *LrgBallistics*: =lrg_ballistics_get_constant()= =lrg_ballistics_get_type()= =lrg_ballistics_is_on()= =lrg_ballistics_new_for()= =lrg_ballistics_ref()= =lrg_ballistics_unref()=
+- *LrgFlight, LrgFlightMeeting*: =lrg_flight_advance()= =lrg_flight_copy()= =lrg_flight_disturb()= =lrg_flight_free()= =lrg_flight_get_shown()= =lrg_flight_get_spin()= =lrg_flight_get_stability()= =lrg_flight_get_turning()= =lrg_flight_get_type()= =lrg_flight_get_yaw()= =lrg_flight_glance()= =lrg_flight_init()= =lrg_flight_is_tumbling()= =lrg_flight_list_disturbances()= =lrg_flight_make_load()= =lrg_flight_meeting_get_type()= =lrg_flight_push()= =lrg_flight_register_disturbance()= =lrg_flight_unregister_disturbance()=
+- *LrgGlanceCase, LrgGlance*: =lrg_glance_case_find_critical()= =lrg_glance_case_get_resistance()= =lrg_glance_case_get_type()= =lrg_glance_case_init()= =lrg_glance_case_strike()= =lrg_glance_get_type()= =lrg_glance_list()= =lrg_glance_register()= =lrg_glance_unregister()= =lrg_glance_way_get_type()=
+- *Sound*: =lrg_impact_make_whine()=
