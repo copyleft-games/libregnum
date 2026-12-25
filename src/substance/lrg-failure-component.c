@@ -122,6 +122,7 @@ struct _LrgFailureComponent
 	gboolean             unfolds;
 	gboolean             folding;         /* what is drawn is not the end of it */
 	GArray              *births;          /* gdouble: when each scar was made, by its number */
+	gdouble              clock;           /* s that steps told it of, whatever their length */
 	LrgMaterial         *inside;          /* ref, nullable */
 };
 
@@ -447,14 +448,14 @@ puff (LrgFailureComponent *self,
 	                        "  - {type: lifetime, lifetime: [0.25, 1.3]}\n  - {type: size, size: [%s, %s]}\n"
 	                        "  - {type: rotation, rotation: [0, 360]}\n  - {type: drag, drag: 9}\n  - {type: gravity, gravity: [0, -0.5, 0]}\n"
 	                        "  - {type: size-over-life, curve: '0 0.12; 0.1 0.45; 0.4 1; 1 1.7'}\n"
-	                        "  - {type: color-over-life, gradient: '0 #%02x%02x%02x8c; 0.12 #%02x%02x%02x46; 0.5 #%02x%02x%02x16; 1 #%02x%02x%02x00'}\n"
+	                        "  - {type: color-over-life, gradient: '0 #%02x%02x%02x38; 0.12 #%02x%02x%02x30; 0.5 #%02x%02x%02x12; 1 #%02x%02x%02x00'}\n"
 	                        "- name: haze\n  max-particles: 120\n  renderer: {kind: billboard, blend: alpha}\n  modules:\n"
 	                        "  - {type: burst, count: %u}\n  - {type: shape, shape: sphere, radius: %s}\n"
 	                        "  - {type: velocity, speed: [0.1, %s], direction: [%s, %s, %s], spread: 48}\n"
 	                        "  - {type: lifetime, lifetime: [1.2, 3.8]}\n  - {type: size, size: [%s, %s]}\n"
 	                        "  - {type: rotation, rotation: [0, 360]}\n  - {type: drag, drag: 4}\n  - {type: gravity, gravity: [0.05, -0.12, 0]}\n"
 	                        "  - {type: size-over-life, curve: '0 0.15; 0.25 1; 1 2.6'}\n"
-	                        "  - {type: color-over-life, gradient: '0 #%02x%02x%02x20; 0.3 #%02x%02x%02x12; 1 #%02x%02x%02x00'}\n",
+	                        "  - {type: color-over-life, gradient: '0 #%02x%02x%02x04; 0.3 #%02x%02x%02x10; 1 #%02x%02x%02x00'}\n",
 	                        (guint) (self->sheet != NULL ? lrg_failure_sheet_get_version (self->sheet) : 1u), (gint) DUST_LIFE,
 	                        n, NUMBER (0, CLAMP (0.4 * wide, 0.002, 0.2)), NUMBER (1, 0.04 * fast), NUMBER (2, fast), NUMBER (3, way[0]), NUMBER (4, way[1]),
 	                        NUMBER (5, way[2]), NUMBER (6, 0.06 * size), NUMBER (7, 0.26 * size), RGB, RGB, RGB, RGB,
@@ -991,7 +992,7 @@ on_struck (LrgFailureSheet      *sheet,
 	}
 	if (self->unfolds && is_on (self, LRG_FAILURE_PART_SCARS) && !self->is_mesh)
 	{
-		const gdouble now = lrg_world3d_get_fixed_time (world);
+		const gdouble now = self->clock;
 
 		g_array_set_size (self->births, MAX (_lrg_failure_sheet_get_next (layer), 1u));
 		g_array_index (self->births, gdouble, self->births->len - 1u) = now;
@@ -1485,8 +1486,7 @@ static gboolean
 fold_plan (LrgFailureComponent *self,
            FailurePlan         *plan)
 {
-	LrgWorld3D   *world = lrg_component_get_world3d (LRG_COMPONENT (self));
-	const gdouble now = world != NULL ? lrg_world3d_get_fixed_time (world) : 0.0;
+	const gdouble now = self->clock;
 	gboolean      any = FALSE;
 	guint         i;
 
@@ -1829,6 +1829,7 @@ lrg_failure_component_fixed_update (LrgComponent *component,
 
 	if (world == NULL)
 		return;
+	self->clock += delta > 0.0f ? delta : 0.0;
 	/* off: as if it were not there */
 	if (!_lrg_failure_settings_any (rules_of (self)) && self->sheet == NULL)
 		return;

@@ -1,0 +1,29 @@
+# plate.texture.yaml - examples/one-bullet.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Cold-rolled sheet: fine lines of the rolls, a few scratches, squares of 2.5 cm drawn with a scriber.
+version: 1
+name: failure-plate
+seed: 3
+plane_size: 1
+height_scale: 0.0001
+tileable: true
+nodes:
+  - {id: here, type: position}
+  - {id: at, type: uv}
+  - {id: x, type: split, inputs: {in: at.uv}}
+  - {id: long, type: transform, inputs: {position: here.position, scale: [1.5, 260, 1]}}
+  - {id: rolled, type: fbm, params: {octaves: 4, seed: 3}, inputs: {position: long.out, scale: 2}}
+  - {id: broad, type: fbm, params: {octaves: 4, seed: 9}, inputs: {position: here.position, scale: 4}}
+  - {id: across, type: stripes, inputs: {in: x.x, scale: 20, width: 0.035}}
+  - {id: up, type: stripes, inputs: {in: x.y, scale: 20, width: 0.035}}
+  - {id: grid, type: max, inputs: {a: across.out, b: up.out}}
+  - {id: metal, type: blend, inputs: {a: "#8f9399", b: "#b4b7bb", t: rolled.out}}
+  - {id: tone, type: blend, params: {mode: overlay}, inputs: {a: metal.out, b: broad.out, t: 0.35}}
+  - {id: lined, type: blend, inputs: {a: tone.out, b: "#26282b", t: grid.out}}
+  - {id: gloss, type: lerp, inputs: {a: 0.34, b: 0.52, t: rolled.out}}
+  - {id: hard, type: lerp, inputs: {a: gloss.out, b: 0.8, t: grid.out}}
+  - {id: shines, type: lerp, inputs: {a: 0.9, b: 0.1, t: grid.out}}
+  - {id: out, type: pbr_output, inputs: {albedo: lined.out, roughness: hard.out, metallic: shines.out, height: rolled.out}}

@@ -24,6 +24,7 @@ typedef struct
 	gdouble  p[3];
 	gfloat   n[3];
 	gfloat   uv[2];
+	gfloat   light;              /* that gets there, 1 in the open */
 	guint32  weld;               /* the same for all corners at one place */
 	gboolean moved;
 } SkinVertex;
@@ -112,6 +113,7 @@ _lrg_failure_skin_new (const LrgMeshData *mesh,
 		gpointer   found = NULL;
 
 		memset (&vertex, 0, sizeof vertex);
+		vertex.light = 1.0f;
 		for (k = 0; k < 3; k++)
 		{
 			vertex.p[k] = p[3u * i + k];
@@ -310,6 +312,7 @@ between (Work    *work,
 		made.p[k] = p.p[k] + share * (q.p[k] - p.p[k]);
 		made.n[k] = (gfloat) (p.n[k] + share * (q.n[k] - p.n[k]));
 	}
+	made.light = (gfloat) (p.light + share * (q.light - p.light));
 	for (k = 0; k < 2; k++)
 		made.uv[k] = (gfloat) (p.uv[k] + share * (q.uv[k] - p.uv[k]));
 	/* two that lie at one place with another normal are halved at one place */
@@ -766,6 +769,17 @@ push_down (Work *work)
 				if (out > 0.0)
 					dent += 0.55 * a * MIN (out, 1.0) * MIN (out, 1.0);
 			}
+			/* less light the deeper it is in what is not wide */
+			if (fabs (q[2] - to) > 1e-4)
+			{
+				const LrgFailureMark *mark = &scar->mark;
+				const gdouble         deep = fabs (to - q[2]);
+				const gdouble         wide = to > q[2] ? MAX (mark->scab_radius, mark->exit_radius)
+				                             : mark->stuck && deep > 1.05 * mark->crater_depth ? mark->radius : mark->crater_radius;
+				const gdouble         t = deep / MAX (0.9 * wide, 1e-6);
+
+				vertex->light = (gfloat) MAX (1.0 / (1.0 + t * t), 0.015);
+			}
 			q[0] -= dent * way[0] / way[2];
 			q[1] -= dent * way[1] / way[2];
 			q[2] = to - dent;
@@ -795,6 +809,7 @@ add_loose (FailureSkin   *self,
 		SkinVertex vertex;
 
 		memset (&vertex, 0, sizeof vertex);
+		vertex.light = kind == KIND_CRACK ? 1.0f : 0.35f;
 		for (k = 0; k < 3; k++)
 			vertex.p[k] = corner[i][k];
 		vertex.weld = self->n_welds++;
@@ -1091,12 +1106,14 @@ _lrg_failure_skin_add (FailureSkin        *self,
 LrgMeshData *
 _lrg_failure_skin_make_mesh (const FailureSkin *self)
 {
+	static const gfloat   open_light[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
 	LrgMeshData          *mesh = lrg_mesh_data_new ();
 	const guint           n_slots = self->n_slots + 2u;
 	g_autofree guint32   *numbers = g_new0 (guint32, MAX (self->vertices->len, 1u));
 	g_autoptr(GArray)     positions = g_array_sized_new (FALSE, FALSE, sizeof (gfloat), 3u * self->vertices->len);
 	g_autoptr(GArray)     normals = g_array_sized_new (FALSE, FALSE, sizeof (gfloat), 3u * self->vertices->len);
 	g_autoptr(GArray)     uvs = g_array_sized_new (FALSE, FALSE, sizeof (gfloat), 2u * self->vertices->len);
+	g_autoptr(GArray)     colors = g_array_sized_new (FALSE, FALSE, sizeof (gfloat), 4u * self->vertices->len);
 	g_autoptr(GPtrArray)  slots = g_ptr_array_new_with_free_func ((GDestroyNotify) g_array_unref);
 	guint                 i;
 	guint                 k;
@@ -1121,6 +1138,7 @@ _lrg_failure_skin_make_mesh (const FailureSkin *self)
 					g_array_append_vals (positions, p, 3);
 					g_array_append_vals (normals, vertex->n, 3);
 					g_array_append_vals (uvs, vertex->uv, 2);
+					g_array_append_vals (colors, open_light, 4);
 					numbers[t->v[k]] = positions->len / 3u;
 				}
 				index = numbers[t->v[k]] - 1u;
@@ -1150,6 +1168,12 @@ _lrg_failure_skin_make_mesh (const FailureSkin *self)
 				g_array_append_vals (positions, p, 3);
 				g_array_append_vals (normals, n, 3);
 				g_array_append_vals (uvs, uv, 2);
+				{
+					const gfloat light = V (self, t->v[k])->light;
+					const gfloat color[4] = { light, light, light, 1.0f };
+
+					g_array_append_vals (colors, color, 4);
+				}
 				g_array_append_val (into, index);
 			}
 		}
@@ -1157,6 +1181,7 @@ _lrg_failure_skin_make_mesh (const FailureSkin *self)
 	(void) lrg_mesh_data_add_vertices (mesh, (const gfloat *) positions->data, positions->len);
 	(void) lrg_mesh_data_set_normals (mesh, (const gfloat *) normals->data, normals->len);
 	(void) lrg_mesh_data_set_uvs (mesh, (const gfloat *) uvs->data, uvs->len);
+	(void) lrg_mesh_data_set_colors (mesh, (const gfloat *) colors->data, colors->len);
 	for (i = 0; i < n_slots; i++)
 	{
 		const GArray *indices = g_ptr_array_index (slots, i);

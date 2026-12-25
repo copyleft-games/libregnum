@@ -207,6 +207,34 @@ scar_open (const FailureScar  *scar,
 	return d - a * ragged (scar->seed, dx, dy, shape->rough || mark->cracks > 0 ? 0.16 : 0.02);
 }
 
+/* How deep something broke out at @d from its middle: ragged at its rim, not all the way
+ * in, for no break runs like the spokes of a wheel; and rough by the grains it went round
+ * or through, which are as large in a small crater as in a large one. */
+static gdouble
+broken_out (const FailureShape *shape,
+            guint64             seed,
+            gdouble             x,
+            gdouble             y,
+            gdouble             d,
+            gdouble             radius,
+            gdouble             depth,
+            gdouble             much)
+{
+	const gdouble in = MIN (d / radius, 1.0);
+	const gdouble q = d / (radius * (1.0 + (ragged (seed, x, y, much) - 1.0) * in * in));
+	const gdouble size = shape->rough ? CLAMP (0.35 * radius, 0.002, 0.009) : 0.3 * radius;
+	const gdouble high = MIN (0.32 * depth, shape->rough ? 0.45 * size : 0.3 * depth);
+	gdouble       bumps;
+
+	if (q >= 1.0)
+		return 0.0;
+	/* steps where it went from one grain to the next */
+	bumps = noise (seed + 9u, x / size, y / size);
+	bumps = 0.6 * bumps + 0.4 * (bumps > 0.15 ? 1.0 : bumps < -0.25 ? -1.0 : 0.0);
+	bumps += 0.45 * noise (seed + 10u, 2.7 * x / size, 2.7 * y / size) + 0.2 * noise (seed + 11u, 7.0 * x / size, 7.0 * y / size);
+	return MAX (depth * (1.0 - pow (q, 1.6)) + high * bumps * MIN (4.0 * (1.0 - q), 1.0), 0.0);
+}
+
 /* m missing at the face that was hit and at the other */
 static void
 scar_missing_raw (const FailureScar  *scar,
@@ -228,16 +256,7 @@ scar_missing_raw (const FailureScar  *scar,
 	{
 		if (shape->rough || mark->cracks > 0 || mark->way == LRG_FAILURE_WAY_SPLINTER)
 		{
-			const gdouble q = d / (mark->crater_radius * ragged (scar->seed + 5u, dx, dy, 0.28));
-
-			if (q < 1.0)
-			{
-				/* a bowl of facets */
-				const gdouble facet = 3.5 / mark->crater_radius;
-
-				*hit = mark->crater_depth * MAX (1.0 - pow (q, 1.5) + 0.35 * (1.0 - q) * noise (scar->seed + 9u, x * facet, y * facet)
-				                                 + 0.12 * (1.0 - q) * noise (scar->seed + 10u, 3.0 * x * facet, 3.0 * y * facet), 0.0);
-			}
+			*hit = broken_out (shape, scar->seed + 5u, dx, dy, d, mark->crater_radius, mark->crater_depth, 0.28);
 		}
 		else
 		{
@@ -277,15 +296,7 @@ scar_missing_raw (const FailureScar  *scar,
 	}
 	if (mark->scab_radius > 0.0 && mark->scab_depth > 0.0)
 	{
-		const gdouble q = d / (mark->scab_radius * ragged (scar->seed + 6u, dx, dy, 0.3));
-
-		if (q < 1.0)
-		{
-			const gdouble facet = 3.0 / mark->scab_radius;
-
-			*far = mark->scab_depth * MAX (1.0 - pow (q, 1.7) + 0.35 * (1.0 - q) * noise (scar->seed + 12u, x * facet, y * facet)
-			                               + 0.12 * (1.0 - q) * noise (scar->seed + 13u, 3.0 * x * facet, 3.0 * y * facet), 0.0);
-		}
+		*far = broken_out (shape, scar->seed + 6u, dx, dy, d, mark->scab_radius, mark->scab_depth, 0.3);
 	}
 	else if (mark->through && mark->cracks > 0 && mark->exit_radius > mark->open_radius)
 	{
@@ -1444,6 +1455,8 @@ typedef struct
 	GArray *positions;      /* gfloat */
 	GArray *normals;
 	GArray *uvs;
+	GArray *colors;
+	gfloat  light;          /* of the next corners, 1 in the open */
 	GArray *indices[3];     /* guint32 for each slot */
 } Out;
 
@@ -1459,6 +1472,11 @@ out_vertex (Out          *out,
 	g_array_append_vals (out->positions, position, 3);
 	g_array_append_vals (out->normals, normal, 3);
 	g_array_append_vals (out->uvs, uv, 2);
+	{
+		const gfloat color[4] = { out->light, out->light, out->light, 1.0f };
+
+		g_array_append_vals (out->colors, color, 4);
+	}
 	return out->positions->len / 3u - 1u;
 }
 
@@ -1557,6 +1575,49 @@ slot_of (const Net     *net,
 	return LRG_FAILURE_SHEET_SLOT_SKIN;
 }
 
+/* How much light gets to a place that is @deep in something @wide: that of the part of the
+ * sky one sees from there. */
+static gfloat
+light_in (gdouble deep,
+          gdouble wide)
+{
+	const gdouble t = MAX (deep, 0.0) / MAX (0.9 * wide, 1e-6);
+
+	return (gfloat) MAX (1.0 / (1.0 + t * t), 0.015);
+}
+
+/* the same for what is gone from the face at @up at @point of the net */
+static gfloat
+light_at (const Net *net,
+          guint      point,
+          gdouble    up)
+{
+	const NetPoint *p = &g_array_index (net->points, NetPoint, point);
+	const GArray   *near_by = scars_near (net, p->x, p->y);
+	const gdouble   deep = p->missing[up > 0.0 ? 0 : 1];
+	gdouble         wide = 0.0;
+	guint           i;
+
+	if (!(deep > 1e-4))
+		return 1.0f;
+	for (i = 0; i < near_by->len; i++)
+	{
+		const FailureScar    *scar = &g_array_index (near_by, FailureScar, i);
+		const LrgFailureMark *mark = &scar->mark;
+		const gboolean        hit = scar->side * up > 0.0;
+		gdouble               own;
+
+		if (hypot (p->x - scar->at[0], p->y - scar->at[1]) > scar->reach)
+			continue;
+		own = hit ? mark->crater_radius : MAX (mark->scab_radius, mark->exit_radius);
+		/* a bore goes on where the crater ends */
+		if (hit && mark->stuck && !mark->through && deep > 1.05 * mark->crater_depth)
+			own = mark->radius;
+		wide = MAX (wide, own);
+	}
+	return wide > 0.0 ? light_in (deep, wide) : 1.0f;
+}
+
 static void
 build_faces (Net     *net,
              Out     *out,
@@ -1617,6 +1678,7 @@ build_faces (Net     *net,
 
 				if (slots[i] != slot)
 					continue;
+				out->light = slot == LRG_FAILURE_SHEET_SLOT_SKIN ? 1.0f : (light_at (net, c[0], up) + light_at (net, c[1], up) + light_at (net, c[2], up)) / 3.0f;
 				if (flat)
 				{
 					out_flat (out, slot, p + 3u * c[0], p + 3u * c[1], p + 3u * c[2]);
@@ -1651,9 +1713,12 @@ build_walls (Net     *net,
 {
 	const guint32        *t = (const guint32 *) net->triangles->data;
 	PairTable             seen;
+	gdouble               wide_hole = 0.005;
 	guint                 i;
 	guint                 k;
 
+	for (i = 0; i < net->scars->len; i++)
+		wide_hole = MAX (wide_hole, MAX (g_array_index (net->scars, FailureScar, i).mark.open_radius, g_array_index (net->scars, FailureScar, i).mark.exit_radius));
 	pairs_init (&seen, net->triangles->len + 1u);
 	for (i = 0; i < net->triangles->len; i += 3u)
 		for (k = 0; k < 3; k++)
@@ -1674,8 +1739,11 @@ build_walls (Net     *net,
 			if ((fabs (pa->x) > 0.4999999 * net->shape->width && fabs (pb->x) > 0.4999999 * net->shape->width)
 			    || (fabs (pa->y) > 0.4999999 * net->shape->height && fabs (pb->y) > 0.4999999 * net->shape->height))
 				slot = LRG_FAILURE_SHEET_SLOT_SKIN;
+			/* half way through a hole */
+			out->light = slot == LRG_FAILURE_SHEET_SLOT_SKIN ? 1.0f : light_in (0.3 * net->shape->thick, wide_hole);
 			out_flat (out, slot, top + 3u * a, low + 3u * a, low + 3u * b);
 			out_flat (out, slot, top + 3u * a, low + 3u * b, top + 3u * b);
+			out->light = 1.0f;
 		}
 	pairs_clear (&seen);
 }
@@ -1868,6 +1936,7 @@ build_cracks (const Net *net,
 	guint             i;
 	guint             face;
 
+	out->light = 1.0f;
 	for (i = 0; i < net->scars->len; i++)
 		crack_scar (net, &g_array_index (net->scars, FailureScar, i), i, cracks);
 	for (i = 0; i < cracks->len; i++)
@@ -1997,6 +2066,8 @@ _lrg_failure_scars_make_mesh (const GArray       *scars,
 	out.positions = g_array_new (FALSE, FALSE, sizeof (gfloat));
 	out.normals = g_array_new (FALSE, FALSE, sizeof (gfloat));
 	out.uvs = g_array_new (FALSE, FALSE, sizeof (gfloat));
+	out.colors = g_array_new (FALSE, FALSE, sizeof (gfloat));
+	out.light = 1.0f;
 	for (slot = 0; slot < 3; slot++)
 		out.indices[slot] = g_array_new (FALSE, FALSE, sizeof (guint32));
 	build_faces (&net, &out, places);
@@ -2008,6 +2079,7 @@ _lrg_failure_scars_make_mesh (const GArray       *scars,
 	(void) lrg_mesh_data_add_vertices (mesh, (const gfloat *) out.positions->data, out.positions->len);
 	(void) lrg_mesh_data_set_normals (mesh, (const gfloat *) out.normals->data, out.normals->len);
 	(void) lrg_mesh_data_set_uvs (mesh, (const gfloat *) out.uvs->data, out.uvs->len);
+	(void) lrg_mesh_data_set_colors (mesh, (const gfloat *) out.colors->data, out.colors->len);
 	for (slot = 0; slot < 3; slot++)
 	{
 		if (out.indices[slot]->len > 0)
@@ -2021,6 +2093,7 @@ _lrg_failure_scars_make_mesh (const GArray       *scars,
 	g_array_unref (out.positions);
 	g_array_unref (out.normals);
 	g_array_unref (out.uvs);
+	g_array_unref (out.colors);
 	clear_net (&net);
 	for (i = 0; i < BUCKETS * BUCKETS; i++)
 		g_array_unref (net.buckets[i]);
