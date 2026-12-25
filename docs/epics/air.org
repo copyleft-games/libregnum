@@ -119,7 +119,7 @@ Not joined yet, each a clean seam:
 - *3D water and the ocean* do not meet: what comes over the side of a boat is a layer in it. A =sea-column3d= with a size is no water to the bond.
 - *Poison*: a swimmer notices missing oxygen, not carbon monoxide.
 
-What the joining found: layers gave the gas back what they had and undid whatever the bond had done in between; a room whose air was taken over got what came in since the last step twice; hulls and vessels without a GUID were lost in saved games; the heat of a flood counted what floats in it; and a light stayed on when its entity was switched off.
+What the joining found: layers gave the gas back what they had and undid whatever the bond had done in between; a room whose air was taken over got what came in since the last step twice; hulls and vessels without a GUID were lost in saved games; the heat of a flood counted what floats in it; a flood that carried things along was held up by them; and a light stayed on when its entity was switched off.
 
 Costs, by their authors on an Intel Panther Lake beside other programs: 25000 cells in 64 rooms with trapped air 4.0 ms, and 7.5 with the machine busy; drawing a flood with its body on the B390 1.5 ms, 0.9 without; ocean and raft 3 to 9 ms a step.
 
