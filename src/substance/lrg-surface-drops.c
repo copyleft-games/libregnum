@@ -1334,6 +1334,13 @@ put (LrgSurfaceDrops *self,
 	memset (&d, 0, sizeof d);
 	d.tri = tri;
 	memcpy (d.b, b, sizeof d.b);
+	if (volume < LEAST_DROP && volume > 0.0 && angle_at (self, self->receding, tri, b) > NEAR_ANGLE)
+	{
+		/* too fine to be kept one by one; on what they do not wet they are as dew */
+		for (k = 0; k < 3; k++)
+			wet (self, self->tris[tri * 3 + k], volume * b[k] / (b[0] + b[1] + b[2]), stain * b[k] / (b[0] + b[1] + b[2]), 1.0f);
+		return -1;
+	}
 	if (volume < LEAST_DROP || angle_at (self, self->advancing, tri, b) < NEAR_ANGLE)
 	{
 		wet_at (self, &d, volume, stain);
@@ -2120,7 +2127,8 @@ step_drop (LrgSurfaceDrops *self,
 	frame_once (self, d);
 	l = length_here (self, d);
 	settle_shape (self, d, l, FALSE);
-	if (d->angle < NEAR_ANGLE && d->radius > COMMON && angle_at (self, self->advancing, d->tri, d->b) < 2.0 * NEAR_ANGLE)
+	if (d->radius > COMMON && ((d->angle < NEAR_ANGLE && angle_at (self, self->advancing, d->tri, d->b) < 2.0 * NEAR_ANGLE) ||
+	                           (d->moves && d->angle < 3.0 * NEAR_ANGLE && angle_at (self, self->advancing, d->tri, d->b) < 4.0 * NEAR_ANGLE)))
 	{
 		melt (self, i);
 		return;
@@ -2412,7 +2420,17 @@ step_film (LrgSurfaceDrops *self,
 		if (self->fog[i] >= 0.5f && h < 0.5 * TEAR)
 		{
 			if (whole > 0.0 && h > FOG_FULL * (0.5 + self->chance[i] / 4294967296.0) && roll (self) < 1.0 - exp (-2.0 * whole))
+			{
+				/* it draws in what is near, not what is all over the place of a point */
+				const gdouble stays = 0.3 * self->film[i];
+				const gdouble dirt = 0.3 * self->stain[i];
+
+				self->film[i] -= stays;
+				self->stain[i] -= dirt;
 				bead_at (self, i);
+				self->film[i] += stays;
+				self->stain[i] += dirt;
+			}
 			continue;
 		}
 		/* and so does what is held between two surfaces, as long as it is thin */

@@ -225,7 +225,6 @@ say (LrgSurfaceDrops *drops)
 	(void) lrg_surface_drops_get_falling (drops, &m);
 	g_print ("%u drops, %u fall; of %.2f ml: %.2f in drops, %.2f film, %.3f falling, %.2f dried, %.2f drunk, %.2f left\n", n, m, t.added * 1e6,
 	         t.drops * 1e6, t.film * 1e6, t.falling * 1e6, t.dried * 1e6, t.drunk * 1e6, t.left * 1e6);
-	{ const LrgSurfaceDrop *d = lrg_surface_drops_get_drops (drops, &n); guint i, h[12] = {0}; for (i = 0; i < n; i++) { h[MIN ((int) (d[i].radius * 1000), 11)]++; if (d[i].radius > 0.005f) g_print ("R r %.1f h %.2f V %.1f ang %.0f str %.2f ny %.2f v %.3f\n", d[i].radius*1e3, d[i].height*1e3, d[i].volume*1e9, d[i].angle, d[i].stretch, d[i].normal[1], hypotf(d[i].velocity[1], d[i].velocity[0])); } g_print ("H"); for (i = 0; i < 12; i++) g_print (" %u", h[i]); g_print ("\n"); }
 }
 
 /* Drops as they are after a while: from the file, or worked out and put there. */
@@ -380,8 +379,8 @@ run_bottle (Stage *stage)
 	g_autoptr(LrgSurfaceDrops)          table = lrg_surface_drops_new (flat, NULL, 0.01f, 2000, NULL);
 	g_autoptr(LrgSurfaceDropsComponent) shown = NULL;
 	g_autoptr(LrgSurfaceDropsComponent) pool = NULL;
-	const gfloat                        from[3] = { 0.085f, 0.150f, 0.275f };
-	const gfloat                        to[3] = { 0.004f, 0.078f, 0.0f };
+	const gfloat                        from[3] = { 0.066f, 0.128f, 0.220f };
+	const gfloat                        to[3] = { 0.003f, 0.070f, 0.0f };
 	Foot                                foot = { table };
 
 	stage->captions = bottle_captions;
@@ -1040,11 +1039,11 @@ run_sleeve (Stage *stage)
 			s.skin = lrg_surface_drops_component_get_drops (wet);
 			lrg_surface_drops_set_under (s.drops, s.skin, 0.0022);
 		}
-		if (time > 1.6 && time < 7.0 && s.skin != NULL)
+		if (time > 1.6 && time < 7.5 && s.skin != NULL)
 			for (i = 0; i < 3; i++)
 			{
 				/* a shower from above: over all of it, and a little beside */
-				const gfloat at[3] = { -0.19f + 0.24f * (gfloat) g_rand_double_range (dice, -1.0, 1.0), 1.02f + 0.03f * (gfloat) i,
+				const gfloat at[3] = { -0.16f + 0.26f * (gfloat) g_rand_double_range (dice, -1.0, 1.0), 1.02f + 0.03f * (gfloat) i,
 					                   0.06f * (gfloat) g_rand_double_range (dice, -1.0, 1.0) };
 				const gfloat down[3] = { 0.0f, -1.5f, 0.0f };
 

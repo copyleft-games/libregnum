@@ -396,7 +396,8 @@ static const gchar film_fs[] =
 	/* what is dry does not mirror */
 	/* threads stand out of what is thinner than they are: wet cloth has a sheen and
 	 * is no mirror */
-	"    float woven = 0.5 * clamp(film.w, 0.0, 1.0) * exp(-thick / 4e-4);\n"
+	"    float woven = 0.65 * clamp(film.w, 0.0, 1.0) * exp(-thick / 1e-3);\n"
+	"    edge = 0.02 + (edge - 0.02) * (1.0 - woven);\n"
 	"    if (cover > 0.0) c += water_light(p, n, n, v, body, mix(max(0.11, woven), 0.6, clamp(dew * 2.0 + 1.0 - max(wet, white), 0.0, 1.0)), edge * max(wet, white)) * cover;\n"
 	/* drops too small to see one by one: a glitter over all of it */
 	"    if (beads * front > 0.01) c += water_light(p, n, n, v, vec3(0.0), 0.4, edge) * beads;\n"
