@@ -107,8 +107,12 @@ void lrg_air_layers_take_from_gas (LrgAirLayers *self);
  * given to the layers it goes through, heavy air sinks past light air, and
  * everything mixes slowly.
  *
- * It is for steps of a second or less.  In longer ones, which end at
- * %LRG_AIR_GAS_LONGEST_STEP, a room that the wind blows through goes wrong.
+ * A step may be long: it is cut into parts of at most a tenth of a second, two
+ * seconds in a step of many minutes, and shorter ones where much air rushes
+ * through a small room, up to some 2000.  What the rooms were given since the last
+ * step comes evenly over all of it.  A room whose air changes more than about 400
+ * times in one step is even afterwards.  One call goes on for
+ * %LRG_AIR_GAS_LONGEST_STEP at most.
  *
  * Since: 0.36
  */

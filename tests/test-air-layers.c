@@ -1282,6 +1282,142 @@ test_from_outside (void)
 		}
 }
 
+/* What the wind and a heater make of a room of 3 x 3 x 6 m with a gate of 2 x 2 m at
+ * each end, in @seconds of steps of @dt: the pascal and kelvin more than outside, and
+ * the kelvin under the ceiling. */
+static void
+blow_through (LrgAirSnapshot *snap,
+              guint           room,
+              gdouble         watts,
+              gdouble         seconds,
+              gdouble         dt,
+              gdouble        *out_pressure,
+              gdouble        *out_warmer,
+              gdouble        *out_top)
+{
+	g_autoptr(LrgAirGas)    gas = lrg_air_gas_new (snap);
+	g_autoptr(LrgAirLayers) layers = NULL;
+	LrgAirSample            air;
+	LrgAirSample            outside;
+	LrgAirSample            top;
+	gdouble                 before[LRG_AIR_N_SPECIES];
+	gdouble                 after[LRG_AIR_N_SPECIES];
+	gdouble                 energy;
+	gdouble                 now;
+	gdouble                 given = 0.0;
+	const guint             n = (guint) (seconds / dt + 0.5);
+	guint                   i;
+	guint                   s;
+
+	g_object_set (gas, "wall-heat", FALSE, NULL);
+	lrg_air_gas_set_wind_func (gas, storm_wind, NULL, NULL);
+	layers = lrg_air_layers_new (gas);
+	lrg_air_layers_set_snapshot (layers, snap);
+	lrg_air_layers_get_total (layers, before, &energy);
+	for (i = 0; i < n; i++)
+	{
+		if (watts > 0.0)
+			lrg_air_layers_heat (layers, room, 0.3, watts * dt);
+		given += watts * dt;
+		lrg_air_gas_step (gas, dt);
+		lrg_air_layers_step (layers, dt);
+	}
+	lrg_air_layers_get_total (layers, after, &now);
+	lrg_air_gas_get_room (gas, room, &air);
+	lrg_air_gas_get_outside (gas, &outside);
+	lrg_air_layers_get_layer (layers, room, lrg_air_layers_get_n_layers (layers, room) - 1u, &top, NULL, NULL, NULL);
+	*out_pressure = air.pressure - outside.pressure;
+	*out_warmer = air.temperature - outside.temperature;
+	*out_top = top.temperature - outside.temperature;
+	g_test_message ("wind %.0f Pa, %.0f W, steps of %.4f s: %.2f Pa and %.3f K more than outside, %.3f K under the ceiling",
+	                storm, watts, dt, *out_pressure, *out_warmer, *out_top);
+	for (s = 0; s < LRG_AIR_N_SPECIES; s++)
+		g_assert_cmpfloat (fabs (after[s] - before[s]), <=, 1e-9 * MAX (before[s], 1.0));
+	g_assert_cmpfloat (fabs (now / (energy + given) - 1.0), <, 1e-9);
+}
+
+/* Wind changes the air of a small room several times a second.  That warms nothing,
+ * and a step of a minute ends where 3600 small ones do. */
+static void
+test_draught (void)
+{
+	const gfloat              min[3] = { -3.0f, -1.5f, -2.0f };
+	const gfloat              size[3] = { 12.0f, 7.0f, 7.0f };
+	const gfloat              middle[3] = { 3.0f, 1.5f, 1.5f };
+	static const gdouble      steps[] = { 1.0 / 60.0, 0.1, 1.0, 10.0, 60.0 };
+	static const gdouble      winds[] = { 0.0, 60.0, 400.0 };
+	g_autoptr(LrgAirGrid)     grid = lrg_air_grid_new (min, size, 0.25f);
+	g_autoptr(LrgAirMaterial) concrete = lrg_air_material_new_preset ("concrete");
+	g_autoptr(LrgAirSnapshot) snap = NULL;
+	guint                     room;
+	guint                     i;
+	guint                     k;
+
+	material = lrg_air_grid_add_material (grid, concrete);
+	box (grid, -0.5f, -0.5f, -0.5f, 6.5f, 0.0f, 3.5f);
+	box (grid, -0.5f, 3.0f, -0.5f, 6.5f, 3.5f, 3.5f);
+	box (grid, -0.5f, 0.0f, -0.5f, 6.5f, 3.0f, 0.0f);
+	box (grid, -0.5f, 0.0f, 3.0f, 6.5f, 3.0f, 3.5f);
+	for (i = 0; i < 2; i++)
+	{
+		const gfloat x = i == 0 ? -0.5f : 6.0f;
+
+		box (grid, x, 0.0f, 0.0f, x + 0.5f, 3.0f, 0.5f);
+		box (grid, x, 0.0f, 2.5f, x + 0.5f, 3.0f, 3.0f);
+		box (grid, x, 2.0f, 0.5f, x + 0.5f, 3.0f, 2.5f);
+	}
+	while (lrg_air_grid_update (grid))
+		;
+	snap = lrg_air_grid_ref_snapshot (grid);
+	room = lrg_air_snapshot_get_room_at (snap, middle);
+	g_assert_false (lrg_air_snapshot_find_room (snap, room)->outside);
+
+	for (i = 0; i < G_N_ELEMENTS (winds); i++)
+	{
+		gdouble small = 0.0;
+		gdouble warm = 0.0;
+		gdouble hot = 0.0;
+
+		storm = winds[i];
+		for (k = 0; k < G_N_ELEMENTS (steps); k++)
+		{
+			gdouble pressure;
+			gdouble warmer;
+			gdouble top;
+
+			/* nothing warms it: 2 K at 60 steps a second, 13 K and more with longer ones */
+			blow_through (snap, room, 0.0, 60.0, steps[k], &pressure, &warmer, &top);
+			if (k == 0)
+				small = pressure;
+			g_assert_cmpfloat (fabs (warmer), <, 0.05);
+			g_assert_cmpfloat (fabs (top), <, 0.1);
+			g_assert_cmpfloat (fabs (pressure - small), <, 3.0);
+
+			/* a heater of 20 kW for ten minutes, at every step the same */
+			if (steps[k] < 0.05)
+				continue;
+			blow_through (snap, room, 20000.0, 600.0, steps[k], &pressure, &warmer, &top);
+			if (warm == 0.0)
+			{
+				warm = warmer;
+				hot = top;
+			}
+			g_assert_cmpfloat (fabs (warmer / warm - 1.0), <, 0.04);
+			g_assert_cmpfloat (fabs (top / hot - 1.0), <, 0.04);
+		}
+	}
+	/* an hour in a storm ends, and as the gas has it */
+	{
+		gdouble pressure;
+		gdouble warmer;
+		gdouble top;
+
+		blow_through (snap, room, 0.0, 7200.0, 3600.0, &pressure, &warmer, &top);
+		g_assert_cmpfloat (fabs (warmer), <, 0.05);
+		g_assert_cmpfloat (fabs (pressure), <, 200.0);
+	}
+}
+
 /* A step that the gas takes in many parts moves what all of them moved, not the
  * last part times all of the time. */
 static void
@@ -1777,6 +1913,7 @@ main (int   argc,
 	g_test_add_func ("/air-layers/duct", test_duct);
 	g_test_add_func ("/air-layers/conservation", test_conservation);
 	g_test_add_func ("/air-layers/from-outside", test_from_outside);
+	g_test_add_func ("/air-layers/draught", test_draught);
 	g_test_add_func ("/air-layers/long-steps", test_long_steps);
 	g_test_add_func ("/air-layers/numbers", test_numbers);
 	g_test_add_func ("/air-layers/breathing", test_breathing);
