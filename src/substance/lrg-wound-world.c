@@ -706,14 +706,15 @@ collect_drop (WoundWorld    *self,
 	lrg_render_item_init (&item);
 	item.kind = LRG_RENDER_ITEM_PRIMITIVE;
 	item.primitive = LRG_PRIMITIVE_UV_SPHERE;
-	item.params[0] = 1.0f;
+	/* as large as it is, and not by its matrix: normals of one shrunk to a millimetre are none */
+	item.params[0] = r;
 	item.component = component;
 	item.material = self->drop_look;
 	for (k = 0; k < 3; k++)
 	{
-		item.world_matrix[k] = r * axis[0][k];
-		item.world_matrix[4 + k] = r * drawn_out * axis[1][k];
-		item.world_matrix[8 + k] = r * axis[2][k];
+		item.world_matrix[k] = axis[0][k];
+		item.world_matrix[4 + k] = drawn_out * axis[1][k];
+		item.world_matrix[8 + k] = axis[2][k];
 		item.world_matrix[12 + k] = f->drop.position[k];
 		(&item.bounds.min.x)[k] = f->drop.position[k] - r * drawn_out;
 		(&item.bounds.max.x)[k] = f->drop.position[k] + r * drawn_out;

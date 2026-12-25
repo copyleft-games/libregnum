@@ -1226,7 +1226,9 @@ go (LrgLoad          *load,
 		const gdouble step = MIN (length - done, 1e-3);
 		const gdouble area = shown (load, *yaw);
 		const gdouble s = sin (*yaw);
-		const gdouble k = 0.5 * stuff->density * (drag + (_lrg_wound_settings_k (settings, WOUND_K_SIDE_DRAG) - drag) * s * s);
+		/* one that has turned round goes on with its base in front, and that is flat */
+		const gdouble front = *yaw > G_PI_2 ? MAX (round, 0.8) : drag;
+		const gdouble k = 0.5 * stuff->density * (front + (_lrg_wound_settings_k (settings, WOUND_K_SIDE_DRAG) - front) * s * s);
 		const gdouble v2 = load->speed * load->speed;
 		gdouble       left;
 

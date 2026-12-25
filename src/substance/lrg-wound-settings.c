@@ -49,7 +49,7 @@ static const struct
 	{ "side-drag", 0.8, 0.01, 10.0, "drag of a bullet that goes sideways (a guess: a cylinder with a hole behind it)" },
 	{ "neck-round", 0.15, 0.001, 10.0, "m a pistol bullet goes into tissue until it lies at 45 degrees (a guess)" },
 	{ "neck-pointed", 0.12, 0.001, 10.0, "m a rifle bullet goes until then (a guess, about what is told of the M193)" },
-	{ "break-speed", 823.0, 1.0, 1e5, "m/s from which on a rifle bullet that turns breaks up (2700 feet per second, told of Fackler's tests)" },
+	{ "break-speed", 650.0, 1.0, 1e5, "m/s that a rifle bullet still has as it turns and from which on it breaks up: 823 (2700 feet per second) where it goes in, told of Fackler's tests, less what one neck of tissue takes by this law" },
 	{ "break-share", 0.4, 0.0, 1.0, "of its mass that it loses then (a guess)" },
 	{ "skin-speed", 184.6, 0.0, 1e4, "m/s that go through skin, for 1 kg/m2 (porcine limbs, 2024: 184.6 S^-0.385)" },
 	{ "skin-power", 0.385, 0.0, 2.0, "power of the mass by area in it" },

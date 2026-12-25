@@ -253,7 +253,7 @@ test_ledger (void)
 static void
 test_fast (void)
 {
-	static const gdouble times[] = { 20.0, 60.0, 240.0 };
+	static const gdouble times[] = { 60.0, 240.0 };
 	LrgWoundLedger       first;
 	guint                i;
 

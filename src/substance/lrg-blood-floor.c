@@ -1541,7 +1541,8 @@ look_row (LrgBloodFloor *self,
 			row[x].mass = all;
 			row[x].wet = (MIN (wet_on, 1.0f) * pool + MIN (wet_in, 1.0f) * inside) / all;
 			row[x].fade = (gfloat) lrg_blood_get_fade (self->settings, ages / weight);
-			row[x].sunk = inside / all;
+			/* what is under a pool is not seen */
+			row[x].sunk = inside / all * (1.0f - edge);
 			/* its edge is a quarter of a circle */
 			row[x].lift = edge * sqrtf (MAX (t * (2.0f - t), 0.0f)) * (sum[0] + sum[1]) / DENSITY;
 		}

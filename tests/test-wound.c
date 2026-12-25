@@ -50,6 +50,27 @@ test_gelatine (void)
 	lrg_load_go_through_tissue (&bullet, NULL, LRG_TISSUE_MUSCLE, 0.15, &yaw);
 	physics_check ("wounds", "energy 9 mm NATO leaves in the first 15 cm of gelatine", "Gaylord et al. 2013: 172 foot pounds", "J",
 	               233.2, before - lrg_load_get_energy (&bullet), 60.0);
+
+	/* 5.56 mm M855, 62 grains, 2850 feet per second: two profiles in Roberts 2008 (NDIA),
+	 * read off his picture.  Necks of 8 and 18.5 cm, 30 and 40 cm deep in all.  Our law goes
+	 * too deep: the limit there is half of what was measured, not the spread */
+	{
+		gdouble turned = 0.0;
+		gdouble deep = 0.0;
+
+		lrg_load_init_projectile (&bullet, LRG_LOAD_NOSE_POINTED, 0.00402, 0.0057, 868.7, 100e6);
+		bullet.length = 0.0232;
+		yaw = 0.02;
+		while (bullet.speed > 0.0 && deep < 3.0)
+		{
+			deep += lrg_load_go_through_tissue (&bullet, NULL, LRG_TISSUE_MUSCLE, 0.001, &yaw);
+			if (turned == 0.0 && yaw > G_PI_4)
+				turned = deep;
+		}
+		physics_check ("wounds", "5.56 mm M855 at 869 m/s in gelatine turns after", "Roberts 2008 (NDIA): 80 and 185 mm", "mm", 132.0, 1e3 * turned, 53.0);
+		physics_check ("wounds", "and is stopped after (too deep: see wounds.org)", "Roberts 2008 (NDIA): 300 and 400 mm", "mm", 350.0, 1e3 * deep, 175.0);
+		g_assert_cmpfloat (bullet.mass, <, 0.004);
+	}
 }
 
 /* ==========================================================================

@@ -113,6 +113,8 @@ Settings of the two parts, ~materials: {bleeding: {seep: 1e-4}}~; =lrg_wound_set
 | the same at 100 m/s | 38 mm | 38 | BMJ Military Health 168, 124 |
 | 4.8 mm steel ball, 728 m/s | 279 mm | about 330 | Wen et al. 2013 |
 | 9 mm NATO, energy left in 15 cm | 213 J | 233 | Gaylord et al. 2013 |
+| 5.56 mm M855, 869 m/s, turns after | 120 mm | 80 and 185 | Roberts 2008 (NDIA), read off his picture |
+| and is stopped after | 469 mm | 300 and 400 | the same; *a third too deep* |
 | Blood lost in 45 s through 6 mm in the thigh's artery, pigs of 37 kg | 18.8 % | 18.8 | PubMed 19741385; fitted to it |
 | Bleeding time of small wounds | 8 min | 2 to 9 | Ivy |
 | Stain of 0.05 ml from 1, 4, 20 feet | 15.0, 17.7, 20.1 mm | 13.8, 17.0, 19.2 | MacDonell and Bialousz 1971 |
@@ -121,7 +123,7 @@ Settings of the two parts, ~materials: {bleeding: {seep: 1e-4}}~; =lrg_wound_set
 | Stain of 0.03 ml on woven cotton | 2.9 cm2 | 1.2 to 2.3 | Michielsen et al. 2015 |
 | Until 0.08 ml on cotton is dry | 3500 s | 3500 to 4500 | the same |
 
-*Not there*: rifle bullets were held against no measurement; cloth does not stiffen as it dries; a vest that holds is not seen to be pressed in; blood in hair and under water, and wounds of a blow or a blade are not there.
+*Not there*: rifle bullets were held against two shots only, and go too deep once they are slow; other calibres against none; cloth does not stiffen as it dries; a vest that holds is not seen to be pressed in; blood in hair and under water, and wounds of a blow or a blade are not there.
 
 [[file:../../../examples/wound.c][=examples/wound=]]: one person, five shots; =--film= makes the films.
 

@@ -1655,7 +1655,8 @@ _lrg_wound_cloth_load (WoundCloth *self,
 	self->condition = condition;
 	self->time = lrg_condition_get_time (condition);
 	self->dried = dried;
-	memcpy (self->holes, raw, n);
+	if (n > 0)
+		memcpy (self->holes, raw, n);
 	self->n_holes = (guint) (n / sizeof (Hole));
 	self->all_dirty = TRUE;
 	return TRUE;
