@@ -49,10 +49,10 @@ main (void)
 :PROPERTIES:
 :CUSTOM_ID: liquid-particles-api
 :END:
-- =lrg_liquid_particles_new()=: box, cell, most particles, and where to work (=lrg_liquid_particles_get_backend()=, =lrg_liquid_particles_get_cell_size()=). A box has at most 1023 cells a side and 16 million in all; =liquid-particles3d= takes larger cells for one that is larger. It is closed all round, until =lrg_liquid_particles_set_open_sides()=: what comes to an open side goes to the floor of the flood there, or is gone. =LRG_LIQUID_PARTICLES_PER_CELL= (8) particles fill a cell.
+- =lrg_liquid_particles_new()=: box, cell, most particles, and where to work (=lrg_liquid_particles_get_backend()=, =lrg_liquid_particles_get_cell_size()=). A box has at most 1023 cells a side and 16 million in all; =liquid-particles3d= takes larger cells for one that is larger. It is closed all round, and jets stop when it is full, until =lrg_liquid_particles_set_open_sides()=: what comes to an open side goes to the floor of the flood there, or is gone. =LRG_LIQUID_PARTICLES_PER_CELL= (8) particles fill a cell.
 - Liquids: =lrg_liquid_particles_add_liquid()= (=LRG_LIQUID_PARTICLES_MAX_LIQUIDS=, 4), =lrg_liquid_particles_get_liquid()=, =lrg_liquid_particles_get_n_liquids()=.
 - Liquid: =lrg_liquid_particles_add_box()=, =lrg_liquid_particles_add_ball()=, =lrg_liquid_particles_add_jet()=, =lrg_liquid_particles_set_jet()=.
-- Walls: =lrg_liquid_particles_set_snapshot()= takes them from the grid, with cells as small as wanted. Things that move: =lrg_liquid_particles_add_collider()=, =lrg_liquid_particles_move_collider()=, =lrg_liquid_particles_remove_collider()=; spheres, capsules, cylinders, boxes and compounds of them, 64 parts in all. =lrg_physics_shape_new_cup()= makes a cup. Walls of a cup should be a cell thick.
+- Walls: =lrg_liquid_particles_set_snapshot()= takes them from the grid, with cells as small as wanted. Things that move: =lrg_liquid_particles_add_collider()=, =lrg_liquid_particles_move_collider()=, =lrg_liquid_particles_remove_collider()=; spheres, capsules, cylinders, boxes and compounds of them, 64 parts in all. =lrg_physics_shape_new_cup()= makes a cup. A wall holds liquid however thin it is, for each particle stops where its way meets it; the pressure behind it is right when it is a cell thick.
 - =lrg_liquid_particles_set_flow()= joins it to a [[file:flow.org][flood]]: falls come out of it as particles, and what lands goes back. The volume stays the same.
 - It is an [[file:bodies.org::#liquid-field][LrgLiquidField]]: surface, flow and density over every column of cells, from the first time it is asked. Give it to an =LrgBuoyancy= and add the bodies as colliders, and both push each other; =liquid-particles3d= does that by itself.
 - =lrg_liquid_particles_set_wind()=: drops that fly on their own have the drag of a ball as large as drops get, 6 mm for water and less in a gale (Pilch and Erdman 1987), and wind drags at the surface (Large and Pond). Without it liquid flies as in a vacuum.
@@ -89,7 +89,7 @@ A crate falls into a pool of 650000 particles (=liquids --pool=).
 :PROPERTIES:
 :CUSTOM_ID: liquid-particles-method
 :END:
-Particles keep velocity and its gradient (APIC, Jiang and others 2015). Each step they give them to the faces of a grid; gravity, viscosity and surface tension act there; red-black over-relaxation finds the pressure that makes the flow keep its volume, with the surface where cells are half full. A second, shorter solution moves particles apart where chance has crowded them, without giving them speed, so that no volume is lost over time. Whirls smaller than a cell die away within an eighth of a second, which stands for the eddies nobody computes and keeps waves from growing.
+Particles keep velocity and its gradient (APIC, Jiang and others 2015). Each step they give them to the faces of a grid; gravity, viscosity and surface tension act there; red-black over-relaxation finds the pressure that makes the flow keep its volume, with the surface where cells are half full. A second, shorter solution moves particles apart where chance has crowded them, without giving them speed, so that no volume is lost over time. It takes a quarter of the time in which a cell falls its own height, and never less than a sixtieth of a second: what is too full is seen through a blur, and room made more often than anything moves would heap liquid up in every second cell. Whirls smaller than a cell die away within an eighth of a second, which stands for the eddies nobody computes and keeps waves from growing.
 
 *** Thick liquid
 :PROPERTIES:
@@ -125,6 +125,8 @@ A liquid with a =yield-stress= has the viscosity of Casson's law, up to 0.1 Pa b
 | Height of 377 ml in a cup | volume / area, 75.0 mm | 73.5 | 73.6 |
 | 100 ml of honey after 1, 2, 3 s | Huppert 1982: 55.4, 60.4, 63.6 mm | 52.3, 58.3, 62.0 | 52.2, 58.3, 62.0 |
 | Swing of a drop of 13.4 mm without weight | Rayleigh, 0.402 s | 0.409 | 0.409 |
+| Water that falls 22 cm into a cup with walls of one cell and of half a one | all of it stays in, no faster than 2.2 m/s | 0 outside, 2.1 m/s | 0 outside |
+| A tank of 32 m in cells of 2 m, pushed and rocked for 100 s | 12 m deep, less than 0.47 m/s | 12.02, 0.27 | the same bounds |
 | Falls out of a flood and back | the volume | nothing lost | nothing lost |
 | Crate of 200 and 600 kg/m^{3}, 0.24 m high: draft | Archimedes: 48, 144 mm | 51, 144 | 51, 145 |
 | A jet of 11 cm at 6 m/s on a plate, 10 cm beside its middle | \rho Q v = 406 N, 40.6 Nm | 405, 40.4 | 394, 39.1 |

@@ -300,6 +300,115 @@ test_column (gconstpointer gpu)
 	}
 }
 
+/* The walls of a cup hold liquid that is thrown against them: as thin as a cell,
+ * which is what the documentation asks for, and thinner, wherever the grid lies.
+ * Water that falls 22 cm is never faster than 2.2 m/s, and what lay in a corner
+ * of such a wall once got faster from step to step. */
+static void
+test_thin (gconstpointer gpu)
+{
+	static const gfloat walls[2] = { 0.004f, 0.002f };
+	guint               k;
+
+	for (k = 0; k < 2; k++)
+	{
+		g_autoptr(LrgLiquidParticles) p = new_box (NULL, 0.12f, 0.28f, 0.12f, 0.004f, 20000, gpu);
+		g_autoptr(LrgPhysicsShape)    cup = lrg_physics_shape_new_cup (0.034f, 0.105f, walls[k]);
+		const gfloat                  off = 0.0026f;
+		const gfloat                  mouth[3] = { 0.06f, 0.24f, 0.064f };
+		const gfloat                  down[3] = { 0.0f, -0.55f, 0.0f };
+		gdouble                       fastest = 0.0;
+		guint                         outside = 0;
+		const gfloat                 *q;
+		gfloat                        m[16];
+		guint                         n;
+		guint                         i;
+		guint                         f;
+
+		lrg_math3d_identity (m);
+		m[12] = 0.06f + off;
+		m[13] = 0.02f + off;
+		m[14] = 0.06f + 0.7f * off;
+		lrg_liquid_particles_add_collider (p, cup, m);
+		lrg_liquid_particles_add_jet (p, 0, mouth, down, 0.0085f);
+		for (f = 0; f < (is_watched () ? 15u : 36u); f++)
+		{
+			lrg_liquid_particles_advance (p, 1.0f / 60.0f);
+			q = lrg_liquid_particles_read (p, &n);
+			for (i = 0; i < n; i += 8)
+				fastest = MAX (fastest, sqrt (q[i + 4] * q[i + 4] + q[i + 5] * q[i + 5] + q[i + 6] * q[i + 6]));
+		}
+		q = lrg_liquid_particles_read (p, &n);
+		for (i = 0; i < n; i += 8)
+			outside += hypot (q[i] - m[12], q[i + 2] - m[14]) > 0.034 + walls[k] || q[i + 1] < m[13] - walls[k] ? 1u : 0u;
+		g_test_message ("wall of %.0f mm: %u of %u outside, at most %.2f m/s", walls[k] * 1e3, outside, n / 8, fastest);
+		g_assert_cmpuint (n, >, 0);
+		g_assert_cmpuint (outside, <=, n / 8 / 1000);
+		g_assert_cmpfloat (fastest, <, 3.0);
+	}
+}
+
+/* A tap that runs into a box that is shut fills it, with a thing in it as well,
+ * and gives nothing more. */
+static void
+test_full (gconstpointer gpu)
+{
+	g_autoptr(LrgLiquidParticles) p = new_box (NULL, 0.2f, 0.2f, 0.2f, 0.02f, 40000, gpu);
+	g_autoptr(LrgPhysicsShape)    block = lrg_physics_shape_new_box (0.04f, 0.04f, 0.04f);
+	const gfloat                  lo[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat                  hi[3] = { 0.2f, 0.18f, 0.2f };
+	const gfloat                  mouth[3] = { 0.1f, 0.19f, 0.05f };
+	const gfloat                  down[3] = { 0.0f, -1.0f, 0.0f };
+	gdouble                       volume;
+	gfloat                        m[16];
+
+	lrg_math3d_identity (m);
+	m[12] = m[13] = m[14] = 0.1f;
+	lrg_liquid_particles_add_collider (p, block, m);
+	lrg_liquid_particles_add_box (p, 0, lo, hi, NULL);
+	lrg_liquid_particles_add_jet (p, 0, mouth, down, 0.02f);
+	run (p, 1.5, 1.0 / 60.0);
+	volume = lrg_liquid_particles_get_count (p) * lrg_liquid_particles_get_particle_volume (p);
+	g_test_message ("%.3f l in a box of 8 with a block of 0.512", volume * 1e3);
+	g_assert_cmpfloat_with_epsilon (volume, 0.008 - 0.000512, 1e-5);
+}
+
+/* Water in cells as large as a harbour asks for, 2 m, pushed and then rocked far from its own
+ * periods, as in a dock on a swell: 0.1 g and 3 s give no water more than
+ * 0.47 m/s, however long it goes on, though a frame is a small part of what a
+ * cell takes to fall its own height. */
+static void
+test_harbour (gconstpointer gpu)
+{
+	g_autoptr(LrgLiquidParticles) p = new_box (NULL, 32.0f, 22.0f, 8.0f, 2.0f, 4000, gpu);
+	const gfloat                  lo[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat                  hi[3] = { 32.0f, 12.0f, 8.0f };
+	const gfloat                  push[3] = { 2.7f, 0.0f, 0.0f };
+	const guint                   frames = is_watched () ? 60 : 6000;
+	gdouble                       sum = 0.0;
+	guint                         n = 0;
+	guint                         i;
+
+	lrg_liquid_particles_add_box (p, 0, lo, hi, push);
+	for (i = 1; i <= frames; i++)
+	{
+		const gfloat down[3] = { (gfloat) (0.1 * G * sin (2.0 * G_PI * i / 180.0)), (gfloat) -G, 0.0f };
+
+		lrg_liquid_particles_set_gravity (p, down);
+		lrg_liquid_particles_advance (p, 1.0f / 60.0f);
+		if (i > frames - 1000 && i % 50 == 0)
+		{
+			sum += speed_of (p);
+			n++;
+		}
+	}
+	if (is_watched ())
+		return;
+	g_test_message ("%.2f m deep, true 12; %.2f m/s", 2.0 * mean_of (p, 1, -1), sum / n);
+	g_assert_cmpfloat_with_epsilon (2.0 * mean_of (p, 1, -1), 12.0, 0.3);
+	g_assert_cmpfloat (sum / n, <, 0.47);
+}
+
 /* A drop falls as everything does, and a jet fills a cup to the height its
  * volume has; then the cup is lifted and turned over. */
 static void
@@ -343,7 +452,7 @@ test_cup (gconstpointer gpu)
 	deep = 2.0 * (mean_of (p, 1, -1) - 0.01);
 	g_test_message ("%.0f ml, %.1f %% in the cup, %.4f m deep, true %.4f", volume * 1e6, 800.0 * in / n, deep,
 	                volume / (G_PI * 0.0016));
-	g_assert_cmpfloat (8.0 * in / n, >, 0.97);
+	g_assert_cmpfloat (8.0 * in / n, >, 0.999);
 	physics_check ("particles", "377 ml in a cup, depth", "volume over area", "mm", 1e3 * volume / (G_PI * 0.0016),
 	               deep * 1e3, 6.0);
 	g_assert_cmpfloat_with_epsilon (deep, volume / (G_PI * 0.0016), 0.006);
@@ -838,7 +947,8 @@ main (int   argc,
 		{ "rest", test_rest }, { "column", test_column }, { "wave", test_wave }, { "slide", test_slide }, { "thrown", test_thrown }, { "cup", test_cup }, { "honey", test_honey }, { "oil", test_oil },
 		{ "drop", test_drop }, { "handover", test_handover }, 
 		{ "crate/light", test_crate_light }, { "crate/wood", test_crate_wood }, { "crate/stone", test_crate_stone },
-		{ "push", test_push }, { "wind", test_wind }, { "open", test_open }
+		{ "push", test_push }, { "wind", test_wind }, { "open", test_open },
+		{ "thin", test_thin }, { "full", test_full }, { "harbour", test_harbour }
 	};
 	guint i;
 

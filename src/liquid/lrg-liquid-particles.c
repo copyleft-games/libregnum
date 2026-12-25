@@ -38,6 +38,8 @@
 #define SHUT(a)     (8 << (a))
 #define VALID(a)    (1 << (a))
 #define DEEP(a)     (64 << (a))   /* between two closed cells */
+#define COPIED(a)   (512 << (a))  /* such a one that has the speed of those beside it */
+#define PARTED      (0.25f)        /* of the time in which a cell falls its own height */
 #define EDDIES      (8.0f)         /* 1/s: whirls smaller than a cell die away */
 #define WET         (0.5f)         /* how full walls count for the pull of the liquid: they neither draw nor repel it */
 #define LEAST_SHEAR (1e-2f)        /* 1/s: what does not flow is as thick as at this */
@@ -49,6 +51,7 @@
 #define LONGEST     (0.05f)        /* s in one step */
 #define IDLE        (60)           /* advances of the flow without one here */
 #define MAX_MOUTHS  (8)            /* jets of thick liquid that hold on to it */
+#define WAY_POINTS  (16)           /* where the way of a particle is held against a thing */
 #define NOZZLE      (1.5f)         /* cells it goes through before the mouth */
 #define KEEP_SPEED  (4)            /* advances until the card's news has what was thrown in */
 
@@ -139,6 +142,7 @@ struct _LrgLiquidParticles
 	LrgAirBackend   backend;
 
 	guint8         *solid;         /* 1: cell, 2 4 8: its lower faces */
+	gint            hollow;        /* how many cells are not */
 	GPtrArray      *colliders;
 	Part            parts[MAX_PARTS];
 	gint            busy[6];       /* nodes with liquid near them, end not included */
@@ -649,6 +653,7 @@ typedef struct
 	gfloat              push[3];      /* the speed that weight gives in a step */
 	gfloat              weighs;       /* the most pressure that depth and speed make */
 	gfloat              hurry;        /* how fast room is made: all of it, or as slow liquid goes */
+	gfloat              room;         /* how much of what is too full is parted in this step */
 	gboolean            slip;         /* thin liquid slides along walls */
 	gboolean            exact;        /* pressure to a tolerance, from the last one on */
 	gboolean            loaded;       /* particles have numbers of their own */
@@ -1143,7 +1148,7 @@ source (guint    first,
 		t = self->blend[i * 4 + 2] - 1.0f;
 		if (t < 0.0f && air)
 			t = 0.0f;
-		t *= MIN (60.0f * job->dt, 1.0f) * job->hurry;
+		t *= job->room * job->hurry;
 		c[1] = job->second ? t * self->dx / job->dt : -out;
 		if (job->second || job->rest)
 			self->blend[i * 4 + 3] = 0.0f;
@@ -1347,6 +1352,8 @@ spread (guint    first,
 			if (w > 0.0f)
 			{
 				v[a] = s / w;
+				if (bits & DEEP (a))
+					bits |= COPIED (a);
 				bits = (bits | VALID (a)) & ~(SHUT (a) | DEEP (a));
 			}
 		}
@@ -1395,6 +1402,41 @@ join (guint    first,
 	}
 }
 
+/* How much of the gradient a particle may keep, if the speeds it gives the faces
+ * around it are to stay among those it found there, @s.  Where some of these are
+ * copies of others a straight line through them can be steeper than they are:
+ * the face that was copied gets more than it had, is copied again, and what lies
+ * in the corner of a wall is as fast as sound within a few steps. */
+static gfloat
+hold_back (const gfloat *s,
+           gfloat        v,
+           const gfloat *f,
+           const gfloat *slope)
+{
+	gfloat least = s[0];
+	gfloat most = s[0];
+	gfloat up = 0.0f;
+	gfloat down = 0.0f;
+	gfloat keep = 1.0f;
+	guint  k;
+
+	for (k = 1; k < 8; k++)
+	{
+		least = MIN (least, s[k]);
+		most = MAX (most, s[k]);
+	}
+	for (k = 0; k < 3; k++)
+	{
+		up += MAX (slope[k] * (1.0f - f[k]), -slope[k] * f[k]);
+		down += MAX (-slope[k] * (1.0f - f[k]), slope[k] * f[k]);
+	}
+	if (up > most - v)
+		keep = MIN (keep, MAX (most - v, 0.0f) / up);
+	if (down > v - least)
+		keep = MIN (keep, MAX (v - least, 0.0f) / down);
+	return keep;
+}
+
 /* Velocity at a point given in cells, and its gradient when @grad is there. */
 static void
 sample_u (const LrgLiquidParticles *self,
@@ -1410,6 +1452,7 @@ sample_u (const LrgLiquidParticles *self,
 		gint   b[3];
 		gfloat f[3];
 		gfloat s[8];
+		gint   bits = 0;
 		gint   k;
 		gint   i;
 
@@ -1424,7 +1467,12 @@ sample_u (const LrgLiquidParticles *self,
 		}
 		i = at (self, b[0], b[1], b[2]);
 		for (k = 0; k < 8; k++)
-			s[k] = u[(i + (k & 1) + (k >> 1 & 1) * (self->n[0] + 1) + (k >> 2) * (self->n[0] + 1) * (self->n[1] + 1)) * 4 + a];
+		{
+			const gfloat *o = &u[(i + (k & 1) + (k >> 1 & 1) * (self->n[0] + 1) + (k >> 2) * (self->n[0] + 1) * (self->n[1] + 1)) * 4];
+
+			s[k] = o[a];
+			bits |= (gint) o[3];
+		}
 		{
 			const gfloat x00 = s[0] + f[0] * (s[1] - s[0]);
 			const gfloat x10 = s[2] + f[0] * (s[3] - s[2]);
@@ -1442,6 +1490,14 @@ sample_u (const LrgLiquidParticles *self,
 				              f[2] * ((1.0f - f[1]) * (s[5] - s[4]) + f[1] * (s[7] - s[6]))) * inv;
 				grad[a][1] = ((1.0f - f[2]) * (x10 - x00) + f[2] * (x11 - x01)) * inv;
 				grad[a][2] = (y1 - y0) * inv;
+				if (bits & COPIED (a))
+				{
+					const gfloat slope[3] = { grad[a][0] * self->dx, grad[a][1] * self->dx, grad[a][2] * self->dx };
+					const gfloat keep = hold_back (s, v[a], f, slope);
+
+					for (k = 0; k < 3; k++)
+						grad[a][k] *= keep;
+				}
 			}
 		}
 	}
@@ -1555,6 +1611,96 @@ feel_air (const LrgLiquidParticles *self,
 	}
 }
 
+/* A particle goes from @from to @to while a part moves as well.  In a step it can
+ * go further than a wall is thick, and would come out behind it: here it stops
+ * where it meets the wall, and goes on along it.  Parts are convex, so that is
+ * all of the way.  Returns whether it met it, and there @m, the way out. */
+static gboolean
+stop_at (const LrgLiquidParticles *self,
+         const Part               *part,
+         gfloat                    dt,
+         const gfloat             *from,
+         gfloat                   *to,
+         gfloat                   *m)
+{
+	const gfloat margin = 0.1f * self->dx;
+	const gfloat d = part_distance (part, to, m);
+	gfloat       x[3];
+	gfloat       way[3];
+	gfloat       length;
+	gfloat       gone = 0.0f;
+	guint        i;
+	guint        k;
+
+	/* where it would have been, had the part always been where it is now */
+	part_velocity (part, from, x);
+	for (k = 0; k < 3; k++)
+	{
+		x[k] = from[k] + x[k] * dt;
+		way[k] = to[k] - x[k];
+	}
+	length = sqrtf (way[0] * way[0] + way[1] * way[1] + way[2] * way[2]);
+	if (d - margin >= length || length < 1e-3f * self->dx)
+		return FALSE;
+	for (i = 0; i < WAY_POINTS; i++)
+	{
+		gfloat p[3];
+		gfloat s;
+
+		for (k = 0; k < 3; k++)
+			p[k] = x[k] + way[k] * gone / length;
+		s = part_distance (part, p, m) - margin;
+		if (i == 0 && s < -margin)
+			return FALSE;
+		if (s < 0.01f * self->dx)
+		{
+			const gfloat left = 1.0f - gone / length;
+			const gfloat into = left * (way[0] * m[0] + way[1] * m[1] + way[2] * m[2]);
+
+			if (into >= 0.0f)
+				return FALSE;
+			for (k = 0; k < 3; k++)
+				to[k] = p[k] + left * way[k] - into * m[k];
+			return TRUE;
+		}
+		gone += s;
+		if (gone >= length)
+			return FALSE;
+	}
+	return FALSE;
+}
+
+/* What moves into a part gives it that much of its speed. */
+static void
+touch (Job            *job,
+       guint           worker,
+       guint           part,
+       const Particle *q,
+       const gfloat   *w,
+       const gfloat   *m,
+       gfloat         *v)
+{
+	LrgLiquidParticles *self = job->self;
+	gfloat              vs[3];
+	gfloat              into = 0.0f;
+	guint               k;
+
+	part_velocity (&self->parts[part], w, vs);
+	for (k = 0; k < 3; k++)
+		into += (v[k] - vs[k]) * m[k];
+	if (into >= 0.0f)
+		return;
+	if (self->watched && is_above (self, w, part))
+	{
+		const gfloat weight = job->loaded ? q->c[0][3] : job->weight[(gint) q->a[3]];
+		const gfloat j[3] = { m[0] * into * weight, m[1] * into * weight, m[2] * into * weight };
+
+		shove (self, worker, part, w, j);
+	}
+	for (k = 0; k < 3; k++)
+		v[k] -= m[k] * into;
+}
+
 static void
 gather (guint    first,
         guint    last,
@@ -1641,34 +1787,42 @@ gather (guint    first,
 			w[k] = self->origin[k] + x[k] * self->dx;
 		{
 			const gint c[3] = { (gint) x[0], (gint) x[1], (gint) x[2] };
+			const gint b[3] = { (gint) ((q->a[0] - self->origin[0]) * inv), (gint) ((q->a[1] - self->origin[1]) * inv),
+				                (gint) ((q->a[2] - self->origin[2]) * inv) };
+			gboolean   met = is_near (self, c) || is_near (self, b);
+			gint       round;
 
-			s = is_near (self, c) ? 0 : (gint) self->n_parts;
+			s = met ? 0 : (gint) self->n_parts;
+			/* what slides along one stave of a cup meets the next */
+			for (round = 0; round < 2 && met; round++)
+			{
+				gint j;
+
+				met = FALSE;
+				for (j = 0; j < (gint) self->n_parts; j++)
+				{
+					gfloat m[3];
+
+					if (stop_at (self, &self->parts[j], job->dt, q->a, w, m))
+					{
+						met = TRUE;
+						touch (job, worker, (guint) j, q, w, m, v);
+					}
+				}
+			}
 		}
 		for (; s < (gint) self->n_parts; s++)
 		{
 			gfloat m[3];
 			gfloat d = part_distance (&self->parts[s], w, m);
 
-			if (d < 0.1f * self->dx)
+			/* and what lies on it: a speed into it that stayed would grow from
+			 * step to step */
+			if (d < 0.12f * self->dx)
 			{
-				gfloat vs[3];
-				gfloat into = 0.0f;
-
 				for (k = 0; k < 3; k++)
-					w[k] += m[k] * (0.1f * self->dx - d);
-				part_velocity (&self->parts[s], w, vs);
-				for (k = 0; k < 3; k++)
-					into += (v[k] - vs[k]) * m[k];
-				if (into < 0.0f)
-				{
-					const gfloat weight = job->loaded ? q->c[0][3] : job->weight[(gint) q->a[3]];
-					const gfloat j[3] = { m[0] * into * weight, m[1] * into * weight, m[2] * into * weight };
-
-					if (self->watched && is_above (self, w, (guint) s))
-						shove (self, worker, (guint) s, w, j);
-					for (k = 0; k < 3; k++)
-						v[k] -= m[k] * into;
-				}
+					w[k] += m[k] * MAX (0.1f * self->dx - d, 0.0f);
+				touch (job, worker, (guint) s, q, w, m, v);
 			}
 		}
 		for (k = 0; k < 3; k++)
@@ -1810,6 +1964,17 @@ set_job (LrgLiquidParticles *self,
 	/* Cells fill unevenly because liquid moves.  Thick liquid that creeps would
 	 * be pushed about more by making room at once than by its weight. */
 	job->hurry = job->slip ? 1.0f : CLAMP (4.0f * self->fastest * dt / self->dx, 0.005f, 1.0f);
+	/* All of it within a sixtieth of a second.  But what is too full is seen
+	 * through a blur, which does not see when every second cell is: made in many
+	 * steps before anything has moved, that room heaps liquid up in these, and
+	 * large cells lose a fifth of their volume.  So no quicker than a cell falls. */
+	job->room = MIN (60.0f * dt, 1.0f);
+	{
+		const gfloat g = sqrtf (self->gravity[0] * self->gravity[0] + self->gravity[1] * self->gravity[1] + self->gravity[2] * self->gravity[2]);
+
+		if (g > 0.0f)
+			job->room = MIN (job->room, dt / (PARTED * sqrtf (self->dx / g)));
+	}
 	/* friction presses too, and what is kept from step to step is only what is
 	 * missing, which ends climbing */
 	job->weighs = 4.0f * heaviest * job->most;
@@ -2387,7 +2552,7 @@ step_gpu (LrgLiquidParticles *self,
 	lrg_gpu_program_set_float (p, "dt", dt);
 	lrg_gpu_program_set_int (p, "second", 0);
 	run_grid (self, PROGRAM_SOURCE);
-	lrg_gpu_program_set_float (p, "hurry", job.hurry);
+	lrg_gpu_program_set_float (p, "hurry", job.hurry * job.room);
 	lrg_gpu_buffer_bind (self->buffers[BUFFER_PARTS], 5);
 	solve_gpu (self, job.exact ? 0 : rounds, 0, &job);
 	if (job.exact)
@@ -2965,12 +3130,36 @@ hangs (LrgLiquidParticles *self,
 	return !self->told && is_thick_liquid (self, l, thick, dt);
 }
 
+/* How many particles there still is room for.  A box that is closed and full
+ * takes no more: it would be pressed into what is there. */
+static guint
+room_left (const LrgLiquidParticles *self)
+{
+	guint cells = (guint) self->hollow;
+	gint  c[3];
+
+	if (self->open != LRG_AIR_SIDE_NONE)
+		return G_MAXUINT;
+	/* things are only asked where it can matter */
+	if (self->n_parts > 0 && self->count > cells * PER_CELL / 2)
+	{
+		for (c[2] = MAX (self->reach[2], 0); c[2] < MIN (self->reach[5] + 1, self->n[2]); c[2]++)
+			for (c[1] = MAX (self->reach[1], 0); c[1] < MIN (self->reach[4] + 1, self->n[1]); c[1]++)
+				for (c[0] = MAX (self->reach[0], 0); c[0] < MIN (self->reach[3] + 1, self->n[0]); c[0]++)
+					if (!(self->solid[at (self, c[0], c[1], c[2])] & 1) && part_at (self, c[0], c[1], c[2]) >= 0)
+						cells--;
+	}
+	return cells * PER_CELL > self->count ? cells * PER_CELL - self->count : 0;
+}
+
 /* A cylinder of new liquid as long as it moves in @dt. */
 static void
 run_jets (LrgLiquidParticles *self,
           gfloat              dt)
 {
-	guint i;
+	gboolean asked = FALSE;
+	guint    room = 0;
+	guint    i;
 
 	self->n_mouths = 0;
 	for (i = 0; i < self->jets->len; i++)
@@ -2992,6 +3181,9 @@ run_jets (LrgLiquidParticles *self,
 				break;
 		if (k < 3)
 			continue;
+		if (!asked)
+			room = room_left (self);
+		asked = TRUE;
 		jet->owed += G_PI * jet->radius * jet->radius * speed * dt / lrg_liquid_particles_get_particle_volume (self);
 		for (k = 0; k < 3; k++)
 		{
@@ -3032,6 +3224,12 @@ run_jets (LrgLiquidParticles *self,
 			gfloat l = speed * dt * (gfloat) g_rand_double (self->rand);
 			gfloat x[3];
 
+			if (room == 0)
+			{
+				jet->owed = 0.0;
+				break;
+			}
+			room--;
 			jet->owed -= 1.0;
 			for (k = 0; k < 3; k++)
 				x[k] = jet->point[k] + a[k] * r * cosf (t) + b[k] * r * sinf (t) + n[k] * (l - before);
@@ -3509,6 +3707,11 @@ set_walls (LrgLiquidParticles *self,
 					if (c[a] > 0 && (self->solid[i - step[a]] & 1))
 						self->solid[i] |= (guint8) (2 << a);
 			}
+	self->hollow = 0;
+	for (c[2] = 0; c[2] < self->n[2]; c[2]++)
+		for (c[1] = 0; c[1] < self->n[1]; c[1]++)
+			for (c[0] = 0; c[0] < self->n[0]; c[0]++)
+				self->hollow += self->solid[at (self, c[0], c[1], c[2])] & 1 ? 0 : 1;
 	send_solid (self);
 }
 
