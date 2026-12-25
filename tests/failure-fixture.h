@@ -70,10 +70,10 @@ static const Stuff stuff_tempered = { "tempered glass", {
 static const Stuff stuff_rubber = { "rubber", {
 	{ "density", 1100 }, { "stiffness", 5e6 }, { "poisson-ratio", 0.499 }, { "tensile-strength", 20e6 }, { "strain-at-break", 5 },
 	{ "toughness", 2.2e5 }, { "damping", 0.15 } } };
-/* aramid thread: Kevlar 29, DuPont technical guide; as packed cloth */
+/* aramid cloth: Kevlar 29, DuPont technical guide: thread of 1440 kg/m3, 2.9 GPa and 80 GPa
+ * fills 5/9 of it, half of that lies along a pull, a fifth of its strength goes in weaving */
 static const Stuff stuff_aramid = { "aramid", {
-	{ "density", 800 }, { "fibre-density", 1440 }, { "stiffness", 80e9 }, { "tensile-strength", 2.9e9 }, { "strain-at-break", 0.036 },
-	{ "fibre-share", 1 } } };
+	{ "density", 800 }, { "stiffness", 17.8e9 }, { "tensile-strength", 644e6 }, { "compressive-strength", 1e5 }, { "strain-at-break", 0.036 } } };
 /* acrylic: Vandenberghe et al. 2013 shot at it; ASM */
 static const Stuff stuff_acrylic = { "acrylic", {
 	{ "density", 1190 }, { "stiffness", 3.1e9 }, { "poisson-ratio", 0.37 }, { "tensile-strength", 70e6 }, { "strain-at-break", 0.0095 },

@@ -35,7 +35,13 @@ A bare number in a file is in the unit of this table. "From" and "to" are what i
 | =damping= |  | 1e-06 | 3 | loss factor: how fast it stops ringing |
 | =bounce= |  | 0 | 1 | speed after a small hit on something hard by that before |
 | =grain-ratio= |  | 0.005 | 1 | strength across the grain by that along it; 1: the same every way |
-| =grain-stiffness-ratio= |  | 0.005 | 1 | stiffness across the grain by that along it |
+| =grain-stiffness= |  | 0.005 | 1 | stiffness across the grain by that along it; else guessed as grain-ratio |
+| =brittle-below= | K | -223.15 C | 326.85 C | colder than this it breaks without bending |
+| =fibre-share= |  | 0 | 1 | share of its volume that is fibre |
+| =fibre-density= | kg/m3 | 500 kg/m3 | 8000 kg/m3 | of the fibre alone |
+| =locked-stress= | Pa | 0 Pa | 1 GPa | stress shut in when it was made, as in tempered glass |
+| =strength-scatter= |  | 1 | 200 | Weibull's modulus: how much alike pieces of it are |
+| =strength-by-decade= |  | 0 | 0.3 | share of its strength lost for each ten times longer it is loaded |
 |--+--+--+--+--|
 | /surface/ | | | | |
 | =friction= |  | 0.001 | 3 | sliding on something hard and dry; see pairs |
@@ -55,10 +61,14 @@ A bare number in a file is in the unit of this table. "From" and "to" are what i
 | =conductivity= | W/(m K) | 0.003 W/(m K) | 2500 W/(m K) | how well it conducts heat |
 | =heat-capacity= | J/(kg K) | 100 J/(kg K) | 5000 J/(kg K) | to warm a kilogram by a degree |
 | =expansion= | 1/K | -2e-05 1/K | 0.0005 1/K | how much longer it gets by a degree |
+| =expansion-across= | 1/K | -2e-05 1/K | 0.0005 1/K | the same across the grain |
 | =softening-point= | K | -73.15 C | 3726.85 C | from here on it has no strength to speak of |
 | =melting-point= | K | -73.15 C | 4026.85 C | where it is liquid |
 | =melting-heat= | J/kg | 1 kJ/kg | 3 MJ/kg | to melt a kilogram that is hot enough |
 | =melts-into= | a word |  |  | name of an LrgLiquid, or none |
+| =melt-viscosity= | Pa s | 0.0001 Pa s | 1e+12 Pa s | of what it melts into, when no liquid is named |
+| =melt-density= | kg/m3 | 500 kg/m3 | 20000 kg/m3 | the same |
+| =melt-tension= | N/m | 0.01 N/m | 3 N/m | surface tension of the same |
 | =emissivity= |  | 0.01 | 1 | how much heat it sends out and takes in as light |
 | =heat-diffusivity= | m2/s | 1e-09 m2/s | 0.002 m2/s | how fast warmth goes through; always conductivity / (density * heat-capacity) |
 | =heat-effusivity= | J/(m2 K s^1/2) | 1 J/(m2 K s^1/2) | 100000 J/(m2 K s^1/2) | how cold it feels to a hand; always sqrt(conductivity * density * heat-capacity) |
@@ -69,6 +79,8 @@ A bare number in a file is in the unit of this table. "From" and "to" are what i
 | =burning-rate= | kg/(m2 s) | 0.0001 kg/(m2 s) | 0.2 kg/(m2 s) | what a burning face loses |
 | =char-share= |  | 0 | 1 | of its mass that stays as char |
 | =ash-share= |  | 0 | 1 | of its mass that stays when all is burnt |
+| =soot-share= |  | 0 | 0.3 | of its mass that goes off as soot |
+| =slag-share= |  | 0 | 1 | of its mass that stays as slag when it melts |
 | =flame-color= | a colour |  |  | of its flames |
 | =smoke-color= | a colour |  |  | of its smoke |
 |--+--+--+--+--|
@@ -105,7 +117,8 @@ Made by =examples/materials properties=.
 :CUSTOM_ID: substance-properties-meaning
 :END:
 - *Wetness 0* is as dry as things get in a room, not oven-dry: wood then has its 12 % of water, and its weight and strengths are those of the handbooks. What is wetter counts from there, and =water-capacity= too.
-- *Along the grain*: stiffness, strengths and =toughness=. Across it, multiply by =grain-stiffness-ratio= and =grain-ratio=.
+- =water-capacity= and wetness are by kilogram of the thing as it is in a room; =heat-capacity= at a wetness is by kilogram of the wet thing, water and all. =heat-diffusivity= and =sound-speed= take the dry weight.
+- *Along the grain*: stiffness, strengths and =toughness=. Across it, multiply by =grain-stiffness= and =grain-ratio=.
 - *With its pores and air*: density and strengths of foam, cloth, snow and loose stuff are those of the heap or piece, not of a thread or grain.
 - =swelling= is volume gained when =water-capacity= is reached.
 - =corrosion-rate= is lost in the first year outdoors, inland, in a mild climate with rain (ISO 9223, border of C2 and C3). Rust slows down later and depends on the place; that is not the material's.

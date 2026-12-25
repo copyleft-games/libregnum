@@ -10,6 +10,7 @@ compressive-strength: 0.1 MPa
 shear-strength: = 0.6 * tensile-strength
 bending-strength: 0.1 MPa
 strain-at-break: 0.2
+strength-scatter: 15
 toughness: 1 MPa m^1/2
 hardness: 0.5 MPa
 damping: 0.2

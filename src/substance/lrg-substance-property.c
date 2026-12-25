@@ -473,7 +473,7 @@ typedef struct
 static const struct
 {
 	const gchar *group;
-	Row          rows[24];
+	Row          rows[28];
 } table[] = {
 	{ "general", {
 		{ "class", "", 0, 0, 0, 0, NAN, NULL, "what kind of thing it is: metal, wood, stone, ...", "kind family" },
@@ -500,11 +500,13 @@ static const struct
 		{ "damping", "1", 0, 10, 1e-6, 3, NAN, NULL, "loss factor: how fast it stops ringing", "loss-factor loss" },
 		{ "bounce", "1", 0, 1, 0, 1, NAN, NULL, "speed after a small hit on something hard by that before", "restitution bounciness" },
 		{ "grain-ratio", "1", 1e-4, 1, 0.005, 1, 1.0, NULL, "strength across the grain by that along it; 1: the same every way", NULL },
-		{ "grain-stiffness-ratio", "1", 1e-4, 1, 0.005, 1, 1.0, NULL, "stiffness across the grain by that along it", NULL },
-		{ "locked-stress", "Pa", 0, 1e13, 0, 2e9, 0.0, NULL, "part of the tensile strength that is pressed in at the skin, as in tempered glass; it breaks into crumbs", "surface-compression" },
-		{ "fibre-share", "1", 0, 1, 0, 1, NAN, NULL, "loose fibre in it, by volume of what is solid; not given: all of what bears no push", NULL },
-		{ "fibre-density", "kg/m3", 1e-3, 1e6, 500, 9000, NAN, NULL, "of the thread of a cloth, when its strengths are those of the thread", NULL },
-		{ "brittle-below", "K", 0, 1e5, 0, 2000, NAN, NULL, "colder than this it parts without stretching", "transition-temperature" },
+		{ "grain-stiffness", "1", 1e-4, 1, 0.005, 1, NAN, "grain-ratio", "stiffness across the grain by that along it", NULL },
+		{ "brittle-below", "K", 1, 1e5, 50, 600, NAN, NULL, "colder than this it breaks without bending", NULL },
+		{ "fibre-share", "1", 0, 1, 0, 1, NAN, NULL, "share of its volume that is fibre", NULL },
+		{ "fibre-density", "kg/m3", 1, 1e5, 500, 8000, NAN, NULL, "of the fibre alone", NULL },
+		{ "locked-stress", "Pa", 0, 1e13, 0, 1e9, NAN, NULL, "stress shut in when it was made, as in tempered glass", "residual-stress" },
+		{ "strength-scatter", "1", 0.1, 1e4, 1, 200, NAN, NULL, "Weibull's modulus: how much alike pieces of it are", "weibull-modulus" },
+		{ "strength-by-decade", "1", 0, 1, 0, 0.3, NAN, NULL, "share of its strength lost for each ten times longer it is loaded", NULL },
 	} },
 	{ "surface", {
 		{ "friction", "1", 0, 100, 0.001, 3, 0.5, NULL, "sliding on something hard and dry; see pairs", "friction-coefficient" },
@@ -524,10 +526,14 @@ static const struct
 		{ "conductivity", "W/(m K)", 0, 1e5, 0.003, 2500, NAN, NULL, "how well it conducts heat", "thermal-conductivity heat-conductivity" },
 		{ "heat-capacity", "J/(kg K)", 1, 1e6, 100, 5000, 1000.0, NULL, "to warm a kilogram by a degree", "specific-heat" },
 		{ "expansion", "1/K", -1, 1, -2e-5, 5e-4, NAN, NULL, "how much longer it gets by a degree", "thermal-expansion" },
+		{ "expansion-across", "1/K", -1, 1, -2e-5, 5e-4, NAN, NULL, "the same across the grain", NULL },
 		{ "softening-point", "K", 1, 1e5, 200, 4000, NAN, NULL, "from here on it has no strength to speak of", "softens-at glass-transition" },
 		{ "melting-point", "K", 1, 1e5, 200, 4300, NAN, NULL, "where it is liquid", "melts-at" },
 		{ "melting-heat", "J/kg", 0, 1e9, 1e3, 3e6, NAN, NULL, "to melt a kilogram that is hot enough", "latent-heat heat-of-fusion" },
 		{ "melts-into", "", 0, 0, 0, 0, NAN, NULL, "name of an LrgLiquid, or none", NULL },
+		{ "melt-viscosity", "Pa s", 0, 1e15, 1e-4, 1e12, NAN, NULL, "of what it melts into, when no liquid is named", NULL },
+		{ "melt-density", "kg/m3", 1, 1e6, 500, 20000, NAN, NULL, "the same", NULL },
+		{ "melt-tension", "N/m", 0, 100, 0.01, 3, NAN, NULL, "surface tension of the same", NULL },
 		{ "emissivity", "1", 0, 1, 0.01, 1, 0.9, NULL, "how much heat it sends out and takes in as light", NULL },
 		{ "heat-diffusivity", "m2/s", 0, 1, 1e-9, 2e-3, NAN, "=!conductivity / (density * heat-capacity)", "how fast warmth goes through", "thermal-diffusivity" },
 		{ "heat-effusivity", "J/(m2 K s^1/2)", 0, 1e9, 1, 1e5, NAN, "=!sqrt(conductivity * density * heat-capacity)", "how cold it feels to a hand", "thermal-effusivity" },
@@ -538,6 +544,8 @@ static const struct
 		{ "burning-rate", "kg/(m2 s)", 0, 100, 1e-4, 0.2, NAN, NULL, "what a burning face loses", "mass-loss-rate" },
 		{ "char-share", "1", 0, 1, 0, 1, 0.0, NULL, "of its mass that stays as char", "char-yield" },
 		{ "ash-share", "1", 0, 1, 0, 1, NAN, NULL, "of its mass that stays when all is burnt", "ash" },
+		{ "soot-share", "1", 0, 1, 0, 0.3, NAN, NULL, "of its mass that goes off as soot", NULL },
+		{ "slag-share", "1", 0, 1, 0, 1, NAN, NULL, "of its mass that stays as slag when it melts", NULL },
 		{ "flame-color", "#", 0, 0, 0, 0, NAN, NULL, "of its flames", NULL },
 		{ "smoke-color", "#", 0, 0, 0, 0, NAN, NULL, "of its smoke", NULL },
 	} },

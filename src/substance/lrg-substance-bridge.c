@@ -87,7 +87,7 @@ lrg_substance_make_destruction_material (LrgSubstance *self)
 	g_return_val_if_fail (LRG_IS_SUBSTANCE (self), NULL);
 	out = lrg_destruction_material_new (lrg_substance_get_name (self));
 	/* it splits where it is weakest, along the grain */
-	faces = across * across / ask (self, "grain-stiffness-ratio", 1.0) * ask (self, "break-energy", 100.0) * 3.0 / chunk;
+	faces = across * across / ask (self, "grain-stiffness", 1.0) * ask (self, "break-energy", 100.0) * 3.0 / chunk;
 	if (!ductile)
 		faces *= 100.0;
 	dent = ask (self, "hardness", 1e8) * 1e-6;

@@ -109,7 +109,8 @@ along (const SubstanceCurve *curve,
 	return curve->y[low] + t * (curve->y[high] - curve->y[low]);
 }
 
-/* The product of its curves at @at, where NaN stands for what is usual. */
+/* The product of its curves at @at, where NaN stands for what is usual, and so
+ * does a rate of 0, which others call "slowly". */
 gdouble
 _lrg_substance_value_curves (const SubstanceValue *self,
                              const gdouble        *at)
@@ -119,7 +120,7 @@ _lrg_substance_value_curves (const SubstanceValue *self,
 
 	for (a = 0; a < SUBSTANCE_AXES; a++)
 		if (self->curves[a] != NULL)
-			share *= along (self->curves[a], isnan (at[a]) ? axes[a].usual : at[a]);
+			share *= along (self->curves[a], isnan (at[a]) || (axes[a].logarithmic && !(at[a] > 0.0)) ? axes[a].usual : at[a]);
 	return share;
 }
 

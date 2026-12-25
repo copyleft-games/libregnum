@@ -43,8 +43,9 @@ _lrg_failure_get_stuff (const LrgFailureCase *about,
 	out->compressive = failure_sane (lrg_failure_case_ask (about, "compressive-strength", 0.0, out->stretch < 0.01 ? 10.0 * some : some), 1.0, 1e13);
 	out->hardness = failure_sane (lrg_failure_case_ask (about, "hardness", 0.0, 3.0 * out->tensile), 1.0, 1e14);
 	out->toughness = failure_sane (lrg_failure_case_ask (about, "toughness", 0.0, out->tensile * 0.05), 1e-3, 1e12);
-	/* what holds a pull and gives way to any push is loose fibre: cloth, rope */
-	out->fibres = failure_sane (lrg_failure_case_ask (about, "fibre-share", 0.0, out->compressive < 0.01 * out->tensile ? 1.0 : 0.0), 0.0, 1.0);
+	/* What holds a pull and gives way to any push is loose: cloth, rope.  Its share of
+	 * fibre does not say so, a laminate is full of them too. */
+	out->fibres = out->compressive < 0.01 * out->tensile ? 1.0 : 0.0;
 	/* tempered glass holds more by what is pressed in at its skin */
 	out->locked = failure_sane (lrg_failure_case_ask (about, "locked-stress", 0.0, 0.0), 0.0, 0.95 * out->tensile);
 	out->tensile -= out->locked;
@@ -654,10 +655,11 @@ way_fibre (const LrgFailureCase *about,
 	_lrg_failure_get_stuff (about, &stuff);
 	if (stuff.fibres < 0.5)
 		return FALSE;
-	/* Of the thread, by its own density.  Where that is not said the numbers are
-	 * those of the cloth, air and all: half its threads lie along a pull and weaving
-	 * costs a fifth of their strength, so by weight the thread has 2.5 times as much. */
-	fibre = failure_sane (lrg_failure_case_ask (about, "fibre-density", 0.0, stuff.density / 2.5), 1.0, 1e5);
+	/* Cunniff's numbers are those of the thread, a material says those of its cloth with
+	 * the air in it.  Half the threads lie along a pull and weaving costs a fifth of
+	 * their strength (a guess of the library), so by weight a thread has 2.5 times what
+	 * the cloth has. */
+	fibre = failure_sane (stuff.density / 2.5, 1.0, 1e5);
 	energy = lrg_load_get_energy (load);
 	speed = cbrt (stuff.tensile * MAX (stuff.stretch, 1e-4) / (2.0 * fibre) * sqrt (stuff.stiffness / fibre));
 	weight = stuff.density * about->path * face (load) / MAX (load->mass, 1e-12);

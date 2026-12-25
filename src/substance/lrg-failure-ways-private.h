@@ -25,7 +25,7 @@ typedef struct
 	gdouble toughness;
 	gdouble stretch;        /* strain at break */
 	gdouble grain;          /* strength along it by that across, 1 or more */
-	gdouble fibres;         /* share of it that is loose fibre */
+	gdouble fibres;         /* 1 for cloth and rope, else 0 */
 	gdouble locked;         /* pressed in at its skin when it was made */
 	gdouble crumbling;      /* m, (toughness / tensile)^2 */
 } FailureStuff;

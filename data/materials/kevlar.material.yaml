@@ -5,6 +5,7 @@ about: Half fibre, half resin, the fibres both ways in the sheet; weak when pres
 density: 1400 kg/m3
 stiffness: 30 GPa
 poisson-ratio: 0.20
+fibre-share: 0.5
 shear-stiffness: 5 GPa
 tensile-strength: 480 MPa
 compressive-strength: 190 MPa
@@ -30,3 +31,4 @@ sources:
   "guess: nothing in it but carbon, hydrogen, oxygen and nitrogen": ash-share
   "guess: aramid drinks a little": water-capacity
   guess: damping, conductivity, char-share, color
+  "guess: half fibre, half resin": fibre-share

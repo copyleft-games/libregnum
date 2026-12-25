@@ -5,6 +5,7 @@ about: Half fibre, half resin, the fibres both ways in the sheet.
 density: 1600 kg/m3
 stiffness: 70 GPa
 poisson-ratio: 0.10
+fibre-share: 0.5
 shear-stiffness: 5 GPa
 tensile-strength: 600 MPa
 compressive-strength: 570 MPa
@@ -28,3 +29,4 @@ sources:
   "guess: the fibres stay": char-share, ash-share
   "guess: along the sheet": resistivity
   guess: color
+  "guess: half fibre, half resin": fibre-share

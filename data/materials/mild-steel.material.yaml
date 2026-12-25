@@ -12,8 +12,8 @@ tensile-strength:
   value: 360 MPa
   temperature: { 400 C: 1, 500 C: 0.78, 600 C: 0.47, 700 C: 0.23, 800 C: 0.11, 900 C: 0.06, 1000 C: 0.04, 1200 C: 0 }
 strain-at-break: 0.23
-brittle-below: -40 C
 toughness: 140 MPa m^1/2
+brittle-below: -20 C
 hardness: 120 HB
 conductivity: { temperature: { 20 C: 53.3 W/(m K), 800 C: 27.3 W/(m K) } }
 heat-capacity: { temperature: { 20 C: 440 J/(kg K), 200 C: 530 J/(kg K), 400 C: 606 J/(kg K), 600 C: 760 J/(kg K), 735 C: 5000 J/(kg K), 800 C: 803 J/(kg K), 900 C: 650 J/(kg K) } }
@@ -49,5 +49,5 @@ sources:
   "corrosion.com.au, corrosion potentials in flowing sea water against calomel, -0.60 to -0.72": electrode-potential
   en.wikipedia.org/wiki/Electrical_resistivity_and_conductivity, steel 1010: resistivity
   engineeringtoolbox.com/permeability-d_1923.html, carbon steel: magnetic-permeability
-  "guess: J2 is tested to bear a notch at -20 C (EN 10025-2), plates and thin sheets a little below": brittle-below
   guess: hardness, softening-point, water-angle, color
+  "guess: ordinary grades are tested for toughness at 20 to -20 C": brittle-below

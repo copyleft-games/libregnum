@@ -259,7 +259,8 @@ test-failure /failure/pressure
 test-failure /failure/heat
 test-failure-library /failure-library/wood
 test-failure-library /failure-library/steel
-test-failure-library /failure-library/concrete"
+test-failure-library /failure-library/concrete
+test-failure-library /failure-library/cloth"
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 
