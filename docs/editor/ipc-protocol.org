@@ -28,6 +28,7 @@ For the command line, =lrgeditorctl= wraps every method below (see [[file:lrgedi
 - Many clients can be connected at once.
 - Each message is one JSON object on one line, UTF-8, terminated by =\n=.
 - The editor processes requests on its main loop between frames, in order, one connection at a time; replies come back in request order per connection.
+- =air.info=, =air.materials=, =air.breathe=, =air.sounds=, =air.bake= and =air.show= may work for seconds (since 0.36.2 beside the editor). Their one reply comes when the work is done; until then the next requests of that connection wait, while the editor draws and serves other connections. A client that hangs up only loses the reply. A program inside the editor uses =lrg_editor_server_dispatch_async()= to go on meanwhile; =lrg_editor_server_dispatch()= waits. When the server is stopped, those who still wait get an error, or their connection ends.
 
 ** Messages
 :PROPERTIES:
@@ -1368,7 +1369,7 @@ Registered by =lrg_editor_water_editor_install()= (=src/editor/ui/data/lrg-edito
 :PROPERTIES:
 :CUSTOM_ID: ipc-air
 :END:
-The air of the open level ([[file:air.org][Air]]). Registered by the server itself (=src/editor/lrg-editor-server-air.c=), so they work headless; =air.show= and =air.slice= by the application. What they say comes from a world made from a copy of the level without its scripts; what was found is kept until the level changes. In a level with nothing solid =air.sounds= and =air.bake= fail and say so. Changes are one undo step each. Since 0.36.
+The air of the open level ([[file:air.org][Air]]). Registered by the server itself (=src/editor/lrg-editor-server-air.c=), so they work headless; =air.show= and =air.slice= by the application. What they say comes from a world made from a copy of the level without its scripts; what was found is kept until the level changes. In a level with nothing solid =air.sounds= and =air.bake= fail and say so. Changes are one undo step each. =air.info=, =air.sounds=, =air.bake= and =air.show= answer when the level has been looked at, =air.materials= and =air.breathe= when it has been read, and the editor goes on meanwhile ([[#transport][Transport]]); the answer is about the level as it was when the request came. =air.breathe= keeps a material that was given meanwhile, and fails when another level was opened. =air.bake= changes nothing in the level, so there is nothing to undo. Since 0.36.
 
 | Method | Params | Result |
 |--------+--------+--------|

@@ -77,6 +77,37 @@ typedef JsonNode * (*LrgCtlCallFunc) (const gchar  *method,
                                       gpointer      user_data,
                                       GError      **error);
 
+/**
+ * LrgCtlReplyFunc:
+ * @result: (nullable): the "result" member, %NULL on error
+ * @error: (nullable): why there is none
+ * @user_data: closure
+ *
+ * Gets the answer to an #LrgCtlLaterFunc.
+ */
+typedef void (*LrgCtlReplyFunc) (JsonNode     *result,
+                                 const GError *error,
+                                 gpointer      user_data);
+
+/**
+ * LrgCtlLaterFunc:
+ * @method: IPC method name
+ * @params: (nullable): parameters object
+ * @user_data: closure
+ * @reply: called once, when the answer is there
+ * @reply_data: closure of @reply
+ *
+ * An #LrgCtlCallFunc that does not wait.
+ */
+typedef void (*LrgCtlLaterFunc) (const gchar     *method,
+                                 JsonObject      *params,
+                                 gpointer         user_data,
+                                 LrgCtlReplyFunc  reply,
+                                 gpointer         reply_data);
+
+/* Whether the editor answers @method when work of seconds is done, so that it is
+ * worth more patience than the others. */
+gboolean      lrg_ctl_takes_long       (const gchar  *method);
 gchar *       lrg_ctl_socket_dir       (void);
 GPtrArray *   lrg_ctl_list_sessions    (void);
 gchar *       lrg_ctl_resolve_session  (const gchar  *selector,

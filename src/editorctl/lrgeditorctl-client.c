@@ -16,6 +16,7 @@
 #include <string.h>
 
 #define DEFAULT_TIMEOUT_MS (10000)
+#define LONG_TIMEOUT_MS    (300000)
 
 G_DEFINE_QUARK (lrg-ctl-error-quark, lrg_ctl_error)
 
@@ -124,6 +125,14 @@ reply_result (JsonObject  *reply,
 	return json_node_copy (json_object_get_member (reply, "result"));
 }
 
+gboolean
+lrg_ctl_takes_long (const gchar *method)
+{
+	static const gchar *const names[] = { "air.info", "air.materials", "air.breathe", "air.sounds", "air.bake", "air.show", NULL };
+
+	return method != NULL && g_strv_contains (names, method);
+}
+
 JsonNode *
 lrg_ctl_call (const gchar  *socket_path,
               const gchar  *method,
@@ -139,7 +148,7 @@ lrg_ctl_call (const gchar  *socket_path,
 	g_return_val_if_fail (socket_path != NULL && method != NULL, NULL);
 
 	if (timeout_ms == 0)
-		timeout_ms = DEFAULT_TIMEOUT_MS;
+		timeout_ms = lrg_ctl_takes_long (method) ? LONG_TIMEOUT_MS : DEFAULT_TIMEOUT_MS;
 	conn = connect_to (socket_path, timeout_ms, error);
 	if (conn == NULL)
 		return NULL;
