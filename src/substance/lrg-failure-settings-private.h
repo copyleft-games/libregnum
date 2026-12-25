@@ -8,6 +8,7 @@
 #pragma once
 
 #include "lrg-failure-settings.h"
+#include "../world3d/lrg-entity3d.h"
 
 G_BEGIN_DECLS
 
@@ -109,12 +110,30 @@ gboolean _lrg_failure_settings_any (LrgFailureSettings *self);
 G_GNUC_INTERNAL
 guint _lrg_failure_settings_serial (LrgFailureSettings *self);
 /* 1 up to this are the ids of its properties, for components that have the same */
-#define N_FAILURE_SETTINGS_PROPS (9u)
+#define N_FAILURE_SETTINGS_PROPS (10u)
 G_GNUC_INTERNAL
 void _lrg_failure_settings_install (GObjectClass *klass,
                                     guint         first);
+/* The part "breaking" of LrgSubstanceParts with all that can be set here: known before a
+ * file is read. */
+G_GNUC_INTERNAL
+void _lrg_failure_settings_learn (void);
+/* What holds for a thing: @own, what `material-parts3d` says on it and above it, the
+ * level (`failure3d`, "materials:"), the game and its project (`failure:`, "materials:").
+ * @before: what was found the last time, returned again when nothing has changed.
+ * (transfer full) */
+G_GNUC_INTERNAL
+LrgFailureSettings * _lrg_failure_settings_find (LrgEntity3D        *entity,
+                                                 LrgFailureSettings *own,
+                                                 LrgFailureSettings *before);
 G_GNUC_INTERNAL
 void _lrg_failure_settings_load_project (LrgWorld3D  *world,
                                          const gchar *manifest);
+
+/* Gives @entity a `failure-panel3d` when everything takes part; @known: kept by the
+ * caller, so that asking again costs nothing. */
+G_GNUC_INTERNAL
+void _lrg_failure_component_take_part (LrgEntity3D         *entity,
+                                       LrgFailureSettings **known);
 
 G_END_DECLS

@@ -2091,6 +2091,7 @@ apply_material_parts (Instantiate3D *ctx,
 
 	if (path == NULL && ctx->assets != NULL && lrg_asset_manager_get_project_root (ctx->assets) != NULL)
 		path = g_build_filename (lrg_asset_manager_get_project_root (ctx->assets), "project.ryaml", NULL);
+	_lrg_failure_settings_learn ();
 	_lrg_substance_parts_read_project (path);
 	/* one that says nothing leaves what another level of this world said */
 	if (*text != '\0')

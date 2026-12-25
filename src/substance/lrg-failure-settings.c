@@ -12,8 +12,10 @@
 #include <yaml-glib.h>
 
 #include "lrg-failure-settings-private.h"
+#include "lrg-substance-parts.h"
+#include "lrg-substance-private.h"
 
-#define N_PARTS   (5u)
+#define N_PARTS   (6u)
 #define N_FACTORS (3u)
 
 struct _LrgFailureSettings
@@ -23,6 +25,7 @@ struct _LrgFailureSettings
 	gdouble          factors[N_FACTORS];         /* 0: as above */
 	gdouble          constants[N_FAILURE_K];     /* NaN: as above */
 	guint            serial;
+	guint            stamp[5];                   /* what it was found from, for the next time */
 };
 
 G_DEFINE_FINAL_TYPE (LrgFailureSettings, lrg_failure_settings, G_TYPE_OBJECT)
@@ -115,7 +118,7 @@ static const struct
 
 G_STATIC_ASSERT (G_N_ELEMENTS (constants) == N_FAILURE_K);
 
-static const gchar *const part_names[N_PARTS] = { "outcomes", "scars", "through", "splinters", "dust" };
+static const gchar *const part_names[N_PARTS] = { "outcomes", "scars", "through", "splinters", "dust", "everything" };
 static const gchar *const factor_names[N_FACTORS] = { "strength", "splinter-amount", "dust-amount" };
 
 /* no two states of any two settings have the same number: caches know them by it */
@@ -156,7 +159,8 @@ DEFINE_ENUM (lrg_failure_part_get_type, "LrgFailurePart",
              { LRG_FAILURE_PART_SCARS, "LRG_FAILURE_PART_SCARS", "scars" },
              { LRG_FAILURE_PART_THROUGH, "LRG_FAILURE_PART_THROUGH", "through" },
              { LRG_FAILURE_PART_SPLINTERS, "LRG_FAILURE_PART_SPLINTERS", "splinters" },
-             { LRG_FAILURE_PART_DUST, "LRG_FAILURE_PART_DUST", "dust" })
+             { LRG_FAILURE_PART_DUST, "LRG_FAILURE_PART_DUST", "dust" },
+             { LRG_FAILURE_PART_EVERYTHING, "LRG_FAILURE_PART_EVERYTHING", "everything" })
 
 /* ==========================================================================
  * Constants
@@ -216,7 +220,7 @@ _lrg_failure_settings_any (LrgFailureSettings *self)
 {
 	guint i;
 
-	for (i = 0; self != NULL && i < N_PARTS; i++)
+	for (i = 0; self != NULL && i < LRG_FAILURE_PART_EVERYTHING; i++)
 		if (self->parts[i] == LRG_FAILURE_SWITCH_ON)
 			return TRUE;
 	return FALSE;
@@ -368,7 +372,8 @@ _lrg_failure_settings_install (GObjectClass *klass,
 {
 	static const gchar *const about_parts[N_PARTS] = {
 		"Bullets and blows fare as the material lets them", "It keeps dents, holes, craters and cracks, and can fall to pieces",
-		"Bullets go on through it with what is left of them", "Pieces fly off, with weight", "What crumbles makes dust"
+		"Bullets go on through it with what is left of them", "Pieces fly off, with weight", "What crumbles makes dust",
+		"Things without a failure-panel3d take part when their weight3d says what they are made of"
 	};
 	static const gchar *const about_factors[N_FACTORS] = {
 		"What it bears, by what it really bears; 0: as above, else 1", "How many pieces, by the usual number; 0: as above, else 1",
@@ -391,6 +396,7 @@ lrg_failure_settings_class_init (LrgFailureSettingsClass *klass)
 {
 	GObjectClass *object_class = G_OBJECT_CLASS (klass);
 
+	_lrg_failure_settings_learn ();
 	object_class->get_property = lrg_failure_settings_get_property;
 	object_class->set_property = lrg_failure_settings_set_property;
 	_lrg_failure_settings_install (object_class, PROP_PART);
@@ -412,19 +418,18 @@ lrg_failure_settings_new (void)
 	return g_object_new (LRG_TYPE_FAILURE_SETTINGS, NULL);
 }
 
-LrgFailureSettings *
-lrg_failure_settings_new_resolved (LrgFailureSettings *thing,
-                                   LrgFailureSettings *level,
-                                   LrgFailureSettings *project)
+/* of each value the first that is said */
+static LrgFailureSettings *
+resolve (LrgFailureSettings *const *from,
+         guint                      n)
 {
-	LrgFailureSettings *const from[3] = { thing, level, project };
-	LrgFailureSettings       *out = lrg_failure_settings_new ();
-	guint                     i;
-	guint                     k;
+	LrgFailureSettings *out = lrg_failure_settings_new ();
+	guint               i;
+	guint               k;
 
 	for (i = 0; i < N_PARTS; i++)
 	{
-		for (k = 0; k < 3 && out->parts[i] == LRG_FAILURE_SWITCH_AS_ABOVE; k++)
+		for (k = 0; k < n && out->parts[i] == LRG_FAILURE_SWITCH_AS_ABOVE; k++)
 			if (from[k] != NULL)
 				out->parts[i] = from[k]->parts[i];
 		if (out->parts[i] == LRG_FAILURE_SWITCH_AS_ABOVE)
@@ -432,16 +437,179 @@ lrg_failure_settings_new_resolved (LrgFailureSettings *thing,
 	}
 	for (i = 0; i < N_FACTORS; i++)
 	{
-		for (k = 0; k < 3 && !(out->factors[i] > 0.0); k++)
+		for (k = 0; k < n && !(out->factors[i] > 0.0); k++)
 			if (from[k] != NULL)
 				out->factors[i] = from[k]->factors[i];
 		if (!(out->factors[i] > 0.0))
 			out->factors[i] = 1.0;
 	}
 	for (i = 0; i < N_FAILURE_K; i++)
-		for (k = 0; k < 3 && isnan (out->constants[i]); k++)
+		for (k = 0; k < n && isnan (out->constants[i]); k++)
 			if (from[k] != NULL)
 				out->constants[i] = from[k]->constants[i];
+	return out;
+}
+
+LrgFailureSettings *
+lrg_failure_settings_new_resolved (LrgFailureSettings *thing,
+                                   LrgFailureSettings *level,
+                                   LrgFailureSettings *project)
+{
+	LrgFailureSettings *const from[3] = { thing, level, project };
+
+	return resolve (from, 3);
+}
+
+/* ==========================================================================
+ * The switch all parts of materials share
+ * ========================================================================== */
+
+#define PART "breaking"
+
+void
+_lrg_failure_settings_learn (void)
+{
+	static const gchar *const meanings[N_PARTS] = {
+		"1: bullets and blows fare as the material lets them", "1: things keep dents, holes, craters and cracks", "1: bullets go on through",
+		"1: pieces fly off", "1: what crumbles makes dust", "1: all things take part whose weight3d says what they are made of"
+	};
+	static gsize once = 0;
+	guint        i;
+
+	if (!g_once_init_enter (&once))
+		return;
+	for (i = 0; i < N_PARTS; i++)
+		lrg_substance_part_register_setting (PART, part_names[i], NULL, 1.0, meanings[i]);
+	lrg_substance_part_register_setting (PART, factor_names[1], NULL, 1.0, "how many pieces, by the usual number");
+	lrg_substance_part_register_setting (PART, factor_names[2], NULL, 1.0, "how much dust, by the real amount");
+	for (i = 0; i < N_FAILURE_K; i++)
+		lrg_substance_part_register_setting (PART, constants[i].name, NULL, constants[i].value, constants[i].meaning);
+	g_once_init_leave (&once, 1);
+}
+
+static gboolean
+says_it (LrgSubstanceParts *parts)
+{
+	return parts != NULL && (lrg_substance_parts_get (parts, PART) != LRG_SUBSTANCE_SWITCH_UNSAID
+	                         || lrg_substance_parts_get (parts, LRG_SUBSTANCE_PARTS_ALL) != LRG_SUBSTANCE_SWITCH_UNSAID);
+}
+
+/* What is said at @thing and is not so for those above it, @above; NULL is the game, and
+ * @is_top that there is nobody above that.  @out_loud: it was said there itself, so it
+ * counts also when those above say the same. */
+static LrgFailureSettings *
+said_at (GObject  *thing,
+         GObject  *above,
+         gboolean  is_top,
+         gboolean  out_loud)
+{
+	LrgFailureSettings      *out = lrg_failure_settings_new ();
+	const LrgSubstanceSwitch here = lrg_substance_part_get_state (thing, PART);
+	const LrgSubstanceSwitch there = is_top ? LRG_SUBSTANCE_SWITCH_UNSAID : lrg_substance_part_get_state (above, PART);
+	guint                    i;
+
+	/* an "on" is one for each of the five and for everything, but for those said not to */
+	for (i = 0; here != LRG_SUBSTANCE_SWITCH_UNSAID && i < N_PARTS; i++)
+	{
+		const gboolean part = lrg_substance_part_get_setting (thing, PART, part_names[i]) >= 0.5;
+		const gboolean before = is_top || lrg_substance_part_get_setting (above, PART, part_names[i]) >= 0.5;
+
+		if (out_loud || here != there || part != before)
+			out->parts[i] = here == LRG_SUBSTANCE_SWITCH_ON && part ? LRG_FAILURE_SWITCH_ON : LRG_FAILURE_SWITCH_OFF;
+	}
+	for (i = 0; i < N_FACTORS; i++)
+	{
+		/* its factor is how strong things are */
+		const gdouble own = i == 0 ? lrg_substance_part_get_factor (thing, PART) : lrg_substance_part_get_setting (thing, PART, factor_names[i]);
+		const gdouble other = is_top ? 1.0 : i == 0 ? lrg_substance_part_get_factor (above, PART) : lrg_substance_part_get_setting (above, PART, factor_names[i]);
+
+		if (own != other && own >= 0.0 && own <= 1000.0)
+			out->factors[i] = MAX (own, 1e-6);
+	}
+	for (i = 0; i < N_FAILURE_K; i++)
+	{
+		const gdouble own = lrg_substance_part_get_setting (thing, PART, constants[i].name);
+		const gdouble other = is_top ? constants[i].value : lrg_substance_part_get_setting (above, PART, constants[i].name);
+
+		if (own != other && own >= constants[i].low && own <= constants[i].high)
+			out->constants[i] = own;
+	}
+	return out;
+}
+
+/* what a world and what is above it say, the same for all in it */
+typedef struct
+{
+	guint               generation;
+	LrgFailureSettings *level;
+	LrgFailureSettings *game;
+} Above;
+
+static void
+above_free (gpointer data)
+{
+	g_clear_object (&((Above *) data)->level);
+	g_clear_object (&((Above *) data)->game);
+	g_free (data);
+}
+
+LrgFailureSettings *
+_lrg_failure_settings_find (LrgEntity3D        *entity,
+                            LrgFailureSettings *own,
+                            LrgFailureSettings *before)
+{
+	LrgWorld3D                   *world = entity != NULL ? lrg_entity3d_get_world (entity) : NULL;
+	LrgFailureSettings           *level = world != NULL ? lrg_failure_settings_get_level (world) : NULL;
+	LrgFailureSettings           *project = world != NULL ? lrg_failure_settings_get_project (world) : NULL;
+	g_autoptr(LrgFailureSettings) here = NULL;
+	Above                        *above = NULL;
+	LrgFailureSettings           *out;
+	guint                         stamp[5];
+
+	stamp[0] = _lrg_failure_settings_serial (own);
+	stamp[1] = _lrg_failure_settings_serial (level);
+	stamp[2] = _lrg_failure_settings_serial (project);
+	stamp[3] = lrg_substance_parts_get_generation ();
+	stamp[4] = world != NULL ? 1u : 0u;
+	if (before != NULL && memcmp (stamp, before->stamp, sizeof stamp) == 0)
+		return g_object_ref (before);
+	if (world != NULL)
+	{
+		LrgEntity3D *it;
+
+		above = g_object_get_data (G_OBJECT (world), "lrg-failure-above");
+		if (above == NULL || above->generation != stamp[3])
+		{
+			above = g_new0 (Above, 1);
+			above->generation = stamp[3];
+			above->level = said_at (G_OBJECT (world), NULL, FALSE,
+			                        says_it (lrg_substance_parts_peek (G_OBJECT (world))) || says_it (_lrg_substance_parts_get_of_file (G_OBJECT (world))));
+			above->game = said_at (NULL, NULL, TRUE, FALSE);
+			g_object_set_data_full (G_OBJECT (world), "lrg-failure-above", above, above_free);
+		}
+		/* nearly no thing says anything of its own */
+		{
+			gboolean any = FALSE;
+			gboolean out_loud = FALSE;
+
+			for (it = entity; it != NULL; it = lrg_entity3d_get_parent (it))
+			{
+				LrgSubstanceParts *code = lrg_substance_parts_peek (G_OBJECT (it));
+				LrgSubstanceParts *file = _lrg_substance_parts_get_of_file (G_OBJECT (it));
+
+				any = any || code != NULL || file != NULL;
+				out_loud = out_loud || says_it (code) || says_it (file);
+			}
+			if (any)
+				here = said_at (G_OBJECT (entity), G_OBJECT (world), FALSE, out_loud);
+		}
+	}
+	{
+		LrgFailureSettings *const from[6] = { own, here, level, above != NULL ? above->level : NULL, project, above != NULL ? above->game : NULL };
+
+		out = resolve (from, 6);
+	}
+	memcpy (out->stamp, stamp, sizeof stamp);
 	return out;
 }
 
@@ -477,7 +645,7 @@ lrg_failure_settings_set_all (LrgFailureSettings *self,
 {
 	guint i;
 
-	for (i = 0; i < N_PARTS; i++)
+	for (i = 0; i < LRG_FAILURE_PART_EVERYTHING; i++)
 		lrg_failure_settings_set_switch (self, (LrgFailurePart) i, state);
 }
 

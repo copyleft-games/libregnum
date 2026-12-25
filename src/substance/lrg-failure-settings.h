@@ -53,6 +53,8 @@ GType lrg_failure_switch_get_type (void) G_GNUC_CONST;
  *   left of it
  * @LRG_FAILURE_PART_SPLINTERS: pieces fly off, with weight
  * @LRG_FAILURE_PART_DUST: what crumbles makes dust
+ * @LRG_FAILURE_PART_EVERYTHING: things without a `failure-panel3d` of their own take part
+ *   too, when a `weight3d` says what they are made of; for levels and projects
  *
  * Parts of what happens under a load.  Each works without the others.
  *
@@ -64,7 +66,8 @@ typedef enum
 	LRG_FAILURE_PART_SCARS,
 	LRG_FAILURE_PART_THROUGH,
 	LRG_FAILURE_PART_SPLINTERS,
-	LRG_FAILURE_PART_DUST
+	LRG_FAILURE_PART_DUST,
+	LRG_FAILURE_PART_EVERYTHING
 } LrgFailurePart;
 
 LRG_AVAILABLE_IN_ALL
@@ -130,7 +133,8 @@ gboolean lrg_failure_settings_is_on (LrgFailureSettings *self,
 /**
  * lrg_failure_settings_set_all:
  * @self: an #LrgFailureSettings
- * @state: for all five parts
+ * @state: for the five parts that say what happens; %LRG_FAILURE_PART_EVERYTHING, which
+ *   says to what, is left as it is
  *
  * Since: 0.36
  */

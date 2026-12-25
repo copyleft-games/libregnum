@@ -84,8 +84,6 @@ struct _LrgFailureComponent
 	guint                max_pieces;
 	LrgFailureSettings  *own;             /* its switches */
 	LrgFailureSettings  *rules;           /* with those of level and project; nullable */
-	gpointer             seen[2];         /* what @rules were made of */
-	guint                serials[3];
 	guint64              luck;            /* of pieces, where nothing is kept that counts */
 	gchar               *inside_color;
 	gchar               *crack_color;
@@ -124,7 +122,7 @@ G_DEFINE_FINAL_TYPE (LrgFailureComponent, lrg_failure_component, LRG_TYPE_COMPON
 enum
 {
 	PROP_0,
-	PROP_SETTINGS,                        /* and the eight that follow */
+	PROP_SETTINGS,                        /* and the nine that follow */
 	PROP_MADE_OF = PROP_SETTINGS + N_FAILURE_SETTINGS_PROPS,
 	PROP_NUMBERS,
 	PROP_HELD,
@@ -210,27 +208,28 @@ ask_component (gpointer     substance,
 static LrgFailureSettings *
 rules_of (LrgFailureComponent *self)
 {
-	LrgWorld3D         *world = lrg_component_get_world3d (LRG_COMPONENT (self));
-	LrgFailureSettings *level = world != NULL ? lrg_failure_settings_get_level (world) : NULL;
-	LrgFailureSettings *project = world != NULL ? lrg_failure_settings_get_project (world) : NULL;
-	const guint         now[3] = { _lrg_failure_settings_serial (self->own), _lrg_failure_settings_serial (level), _lrg_failure_settings_serial (project) };
+	LrgFailureSettings *now = _lrg_failure_settings_find (lrg_component_get_entity (LRG_COMPONENT (self)), self->own, self->rules);
 
-	if (self->rules == NULL || self->seen[0] != level || self->seen[1] != project || memcmp (now, self->serials, sizeof now) != 0)
+	if (now != self->rules)
 	{
-		g_clear_object (&self->rules);
-		self->rules = lrg_failure_settings_new_resolved (self->own, level, project);
-		self->seen[0] = level;
-		self->seen[1] = project;
-		memcpy (self->serials, now, sizeof now);
+		g_set_object (&self->rules, now);
 		if (self->sheet != NULL)
 			lrg_failure_sheet_set_settings (self->sheet, self->rules);
 	}
+	g_object_unref (now);
 	return self->rules;
 }
 
 LrgFailureSettings *
 _lrg_failure_component_get_rules (LrgFailureComponent *self)
 {
+	return rules_of (self);
+}
+
+LrgFailureSettings *
+lrg_failure_component_get_settings (LrgFailureComponent *self)
+{
+	g_return_val_if_fail (LRG_IS_FAILURE_COMPONENT (self), NULL);
 	return rules_of (self);
 }
 
@@ -2120,6 +2119,32 @@ lrg_failure_component_init (LrgFailureComponent *self)
 	self->memos = g_ptr_array_new_with_free_func ((GDestroyNotify) _lrg_failure_memo_free);
 	g_array_set_clear_func (self->coats, clear_coat);
 	g_queue_init (&self->clouds);
+}
+
+/* A thing that has no panel of its own gets one when it is switched on for everything:
+ * called by who knows what it is made of. */
+void
+_lrg_failure_component_take_part (LrgEntity3D         *entity,
+                                  LrgFailureSettings **known)
+{
+	LrgFailureSettings *now = _lrg_failure_settings_find (entity, NULL, *known);
+
+	if (now == *known)
+	{
+		g_object_unref (now);
+		return;
+	}
+	g_set_object (known, now);
+	g_object_unref (now);
+	if (!_lrg_failure_settings_any (*known) || !lrg_failure_settings_is_on (*known, LRG_FAILURE_PART_EVERYTHING)
+	    || lrg_entity3d_get_component (entity, LRG_TYPE_FAILURE_COMPONENT) != NULL
+	    || lrg_entity3d_get_component (entity, LRG_TYPE_MESH_RENDERER_COMPONENT) == NULL)
+		return;
+	{
+		g_autoptr(LrgFailureComponent) panel = lrg_failure_component_new (NULL);
+
+		lrg_entity3d_add_component (entity, LRG_COMPONENT (panel));
+	}
 }
 
 LrgFailureComponent *

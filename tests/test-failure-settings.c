@@ -404,6 +404,65 @@ test_project (void)
 	range_end (&range);
 }
 
+/* The switch all parts of materials share says it too, on every step. */
+static void
+test_parts (void)
+{
+	Range range;
+
+	/* the project: everything breaks, at half its strength, but nothing makes dust */
+	range_begin (&range, PINE, STONE, "", "name: game\nmaterials:\n  breaking: {factor: 0.5, dust: 0, crack-most: 12}\n");
+	range_shoot (&range, 1);
+	g_assert_cmpuint (scars_on (&range, "Front"), ==, 1);
+	g_assert_cmpuint (scars_on (&range, "Back"), ==, 1);
+	{
+		LrgFailureSettings *rules = lrg_failure_component_get_settings (panel_of (&range, "Front"));
+
+		g_assert_true (lrg_failure_settings_is_on (rules, LRG_FAILURE_PART_SPLINTERS));
+		g_assert_false (lrg_failure_settings_is_on (rules, LRG_FAILURE_PART_DUST));
+		g_assert_cmpfloat (lrg_failure_settings_get_constant (rules, "crack-most"), ==, 12.0);
+	}
+	range_end (&range);
+	/* the level says no to it, one thing says yes */
+	range_begin (&range, PINE, ", components: [{type: failure-panel3d, props: {made-of: concrete}}, {type: material-parts3d, props: {parts: breaking}}]",
+	             LEVEL ("scars: off, through: on"), "name: game\nmaterials: {breaking: on}\n");
+	range_shoot (&range, 1);
+	g_assert_cmpuint (scars_on (&range, "Front"), ==, 0);
+	g_assert_cmpuint (scars_on (&range, "Back"), ==, 1);
+	range_end (&range);
+	/* and nobody: as before */
+	range_begin (&range, PINE, STONE, "", "name: game\n");
+	range_shoot (&range, 1);
+	g_assert_null (lrg_failure_component_get_sheet (panel_of (&range, "Front")));
+	range_end (&range);
+}
+
+/* Things that only say what they weigh take part when everything does. */
+static void
+test_everything (void)
+{
+	Range range;
+	guint i;
+
+	for (i = 0; i < 3; i++)
+	{
+		LrgEntity3D *front;
+
+		range_begin (&range, ", components: [{type: weight3d, props: {made-of: pine}}]", ", components: [{type: weight3d, props: {made-of: concrete}}]",
+		             i == 0 ? "" : i == 1 ? LEVEL ("outcomes: on, scars: on, through: on") : LEVEL ("outcomes: on, scars: on, through: on, everything: on"), NULL);
+		range_shoot (&range, 1);
+		front = lrg_world3d_find_by_name (range.world, "Front");
+		if (i < 2)
+			g_assert_null (lrg_entity3d_get_component (front, LRG_TYPE_FAILURE_COMPONENT));
+		else
+		{
+			g_assert_cmpuint (scars_on (&range, "Front"), ==, 1);
+			g_assert_cmpuint (scars_on (&range, "Back"), ==, 1);
+		}
+		range_end (&range);
+	}
+}
+
 /* A game that is saved after some shots and loaded into the level as it was at first. */
 static void
 test_saved (void)
@@ -458,6 +517,8 @@ main (int   argc,
 	g_test_add_func ("/failure-settings/off", test_off);
 	g_test_add_func ("/failure-settings/each", test_each);
 	g_test_add_func ("/failure-settings/project", test_project);
+	g_test_add_func ("/failure-settings/parts", test_parts);
+	g_test_add_func ("/failure-settings/everything", test_everything);
 	g_test_add_func ("/failure-settings/saved", test_saved);
 	return g_test_run ();
 }
