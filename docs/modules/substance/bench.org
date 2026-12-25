@@ -6,7 +6,7 @@
 *[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Substance]]* > Test bench
 #+end_quote
 
-Make a material, see at once what it does, and change it until it is right: in the editor, on the command line, in a script or in the tests of your game. A test pulls, presses, bends, drops, strikes, shoots, soaks or scratches a piece with the same code a level runs, and says in a sentence what happened. Since 0.36. An editor that never opens the bench pays nothing for it.
+Make a material, see at once what it does, and change it until it is right: in the editor, on the command line, in a script or in the tests of your game. A test pulls, presses, bends, drops, strikes, shoots, soaks or scratches a piece with the same code a level runs, and says in a sentence what happened. Since 0.36. An editor that never opens the bench pays for one more tab (10 kB); open and at rest it takes 0.03 to 0.07 ms a frame.
 
 [[file:images/bench-tests.png]]
 
@@ -17,7 +17,7 @@ Make a material, see at once what it does, and change it until it is right: in t
 Open your project and a level in =lrgeditor=. Then:
 
 1. Click the tab *Test Bench* beside the viewport (or =View > Panels > Test Bench=).
-2. Type =window= into /Search materials/ and click *Window glass*. It is bent at once: "Sags by 0.876 mm under 20 kg and springs back; it bears 61 kg before it breaks."
+2. Type =window= into /Search materials/ and click *Window glass (float, soda-lime)*. It is bent at once: "Sags by 0.876 mm under 20 kg and springs back; it bears 61 kg before it breaks."
 3. Type =Sea glass= into /New name/ and press Enter. That wrote =materials/sea-glass.material.yaml= into your project, three lines:
 
    #+begin_src yaml
@@ -27,19 +27,21 @@ Open your project and a level in =lrgeditor=. Then:
    #+end_src
 
    Everything else is that of window glass.
-4. Click *Values*, then =tensile-strength= in the table. Type =25 MPa= beside the slider, =guess: the sea wore pits into it= below, and press Enter. The file has one line more, and the sentence below says what follows: it bears 33.9 kg now.
-5. Click a thing in the level, then *Make Window of It* above the tests (it has the name of your thing). The thing is made of sea glass.
+4. Click *Values*, then =tensile-strength= in the table. Type =25= beside the slider (a number alone has the unit that stood there, here MPa; any other may be typed with it), =guess: the sea wore pits into it= below, and press Enter. The file has one line more, and the sentence below says what follows: it bears 33.9 kg now.
+5. Click a thing in the hierarchy, then *Make Window from Sea glass* above the tests (it has the names of your thing and of the material that is marked). The thing says =made-of: sea-glass= in its =weight3d=, the one line by which it weighs and breaks.
 6. Things weigh and break by their materials once you say so: click *Switches*, and *Level* beside /Weight/ and /Breaking/. Play.
 
-Every step can be undone with Ctrl+Z, files included.
+Every step can be undone with Ctrl+Z, files included. A file that somebody else has changed meanwhile, in a text editor or in a second =lrgeditor=, is left as it is, and you are told.
+
+No project yet? /File > New Project/ makes one; without it there is no place for the file. You can test all materials of the engine without.
 
 ** The pages
 :PROPERTIES:
 :CUSTOM_ID: bench-pages
 :END:
-*Tests*: the piece, a sentence for each material, a curve, and the options of the test. Type a thickness or a weight with any unit (=4 mm=, =3 kg=, =-10 C=). *Another Beside It* puts up to four materials side by side; whatever you choose in the list goes to the place that is marked. A new material goes first, what it is like beside it. *Hear It* plays the blow of /Strike/, and only when you click it. Rings in a chart are [[#bench-measured][measured points]]. *More Room* makes the bench a large window.
+*Tests*: the options of the test, a sentence for each material, the piece, and a curve. In its corner each picture has a sample of the material: grain on wood, shine on metal, streaks on glass, grit on stone. Type a thickness or a weight with any unit (=4 mm=, =3 kg=, =-10 C=). Where the panel is low, *More* shows the rarer options; where it is narrow too, the tests are a list. *Another Beside It* puts up to four materials side by side; whatever you choose in the list goes to the place that is marked. A new material goes first, what it is like beside it. *Hear It* plays the blow of /Strike/, and only when you click it. Rings in a chart are [[#bench-measured][measured points]]. *More Room* makes the bench a large window.
 
-*Values*: all numbers of the material that is marked, each with its unit, where it is from, and =guess= when it rests on no source. [[#bench-values][More below]].
+*Values*: all numbers of the material that is marked, each with its unit, where it is from, and =guess= when it rests on no source. In a narrow panel the list of materials gives its place to the numbers of your own material; it is on /Tests/. [[#bench-values][More below]].
 
 [[file:images/bench-values.png]]
 
@@ -47,7 +49,7 @@ Every step can be undone with Ctrl+Z, files included.
 
 [[file:images/bench-chart.png]]
 
-*Switches*: all [[file:parts.org][parts]] for the project, the level and the selected thing, what each does and what it costs. All are off until you click. A click goes round: nothing said, on, off. Below stands the same as text, for factors and settings.
+*Switches*: all [[file:parts.org][parts]], what each does and what it costs. Three buttons say what the project, the level and the selected thing say: /On/, /Off/ or /Not said/; a click goes round. The last column says what counts in the end and by whom: "On, by the level". All are off until you click. Below stands the same as text, for factors and settings.
 
 [[file:images/bench-switches.png]]
 
@@ -80,7 +82,7 @@ All have =thickness=, and most =temperature= and =wetness=. What melts below 20 
 :PROPERTIES:
 :CUSTOM_ID: bench-values
 :END:
-- *Type it* with any unit that fits: =7.85 g/cm3=, =60 GPa=, or a rule: ~= 0.6 * hardness~. Nonsense is refused in words, and the file stays as it was.
+- *Type it* with any unit that fits: =7.85 g/cm3=, =60 GPa=, or a rule: ~= 0.6 * hardness~. Nonsense is refused, why stands below the field, and the file stays as it was.
 - *The slider* goes over what is usual for the property; where nobody has said what is usual, from a tenth to ten times the value. The tests follow while you drag; the file is written when you let go, as one step to undo.
 - *The points of a curve* (by temperature, wetness, speed or pitch) are dragged. The point that is the value itself takes the value along; the others stay where they are.
 - *Take Over Again* removes the line, and the value is that of =based-on= again. Only what differs is ever written: a value that would be so anyway writes no line. Comments and all other lines stay.
@@ -194,6 +196,8 @@ assert bent.get_number("holds") > 200.0
 
 The panel is =LrgEditorBenchPanel=: =lrg_editor_bench_panel_new()=, =lrg_editor_bench_panel_set_page()= and =lrg_editor_bench_panel_get_page()=, =lrg_editor_bench_panel_set_materials()=, =lrg_editor_bench_panel_list_materials()=, =lrg_editor_bench_panel_set_test()=, =lrg_editor_bench_panel_set_option()=, =lrg_editor_bench_panel_get_result()=, =lrg_editor_bench_panel_make_like()=, =lrg_editor_bench_panel_set_value()=.
 
+A game that is handed out has its materials in its pack, and tests them; measured curves of the engine stay at home.
+
 ** A test of your own
 :PROPERTIES:
 :CUSTOM_ID: bench-own
@@ -249,4 +253,5 @@ A test may also give curves (=lrg_substance_test_add_curve()=, =lrg_substance_te
 - Rubber and cloth bend so far that the bar "hangs through"; how far is not said.
 - In =drop= the floor counts for how a ball comes back, not for whether the plate breaks. How far things bounce is too little for most materials ([[file:weight.org::#weight-limits][weight]]).
 - Thicknesses that "would do" come from trying thicker pieces, not from a rule of a building code. Do not build a real shelf by them.
-- The switch of the project is written to =project.ryaml= at once and cannot be undone with Ctrl+Z; those of a level and a thing can.
+- The switch of the project is written to =project.ryaml= at once, not with the level. Ctrl+Z takes it back.
+- The heads of tables and the hints in empty fields have the muted colour of the theme, which in Catppuccin Latte is told from its ground by 4.4 to 1. All other words of the bench have 4.5 or more in the five themes of the editor.

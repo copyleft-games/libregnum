@@ -2738,12 +2738,6 @@ follow_scale (LrgEditorBenchPanel *self)
 	lrg_widget_set_min_size (LRG_WIDGET (self->x_box), k * 150.0f, 0.0f);
 	lrg_widget_set_min_size (LRG_WIDGET (self->y_box), k * 150.0f, 0.0f);
 	lrg_widget_set_min_size (LRG_WIDGET (self->class_box), k * 110.0f, 0.0f);
-	for (i = 0; i < self->switch_chips->len; i++)
-		set_width (g_ptr_array_index (self->switch_chips, i), k * 88.0f);
-	for (i = 0; i < self->switch_ends->len; i++)
-		set_width (g_ptr_array_index (self->switch_ends, i), k * 124.0f);
-	for (i = 0; i < 4; i++)
-		set_width (self->switch_heads[i], k * (i < 3 ? 88.0f : 124.0f));
 	for (i = 0; i < 3; i++)
 		lrg_widget_set_min_size (self->said_labels[i], k * 60.0f, 0.0f);
 	/* the options are made anew */
@@ -2985,7 +2979,9 @@ lrg_editor_bench_panel_layout_children (LrgContainer *container)
 		/* above both are the tests and their options, some 120 high.  A picture is as high
 		 * as it is when it fills its width: a bar is long and low, and what is empty above
 		 * and below it is worth more to the words. */
-		const gfloat most = self->two ? CLAMP (room - k * 300.0f, k * 150.0f, k * 420.0f) : CLAMP (0.32f * room, k * 96.0f, k * 300.0f);
+		/* what the settings and sentences above it leave of the page, as they stood last */
+		const gfloat above = lrg_widget_get_world_y (self->pieces_row) - lrg_widget_get_world_y (self->pages[0]);
+		const gfloat most = self->two ? CLAMP (room - above - 6.0f, k * 130.0f, k * 420.0f) : CLAMP (MAX (0.32f * room, room - above - 6.0f), k * 96.0f, k * 300.0f);
 		const gfloat each = (lrg_widget_get_width (self->pieces_row) - 6.0f * (gfloat) (self->n_slots - 1u)) / (gfloat) MAX (self->n_slots, 1u);
 		gfloat       wanted = 0.0f;
 		guint        i;
@@ -3007,7 +3003,21 @@ lrg_editor_bench_panel_layout_children (LrgContainer *container)
 		break;
 	case LRG_EDITOR_BENCH_PAGE_SWITCHES:
 	default:
+	{
+		/* what a part does needs the width more than its switches do */
+		const gboolean tight = inner < k * 640.0f;
+		const gfloat   one = k * (tight ? 80.0f : 88.0f);
+		const gfloat   end = k * (tight ? 78.0f : 124.0f);
+		guint          i;
+
+		for (i = 0; i < self->switch_chips->len; i++)
+			set_width (g_ptr_array_index (self->switch_chips, i), one);
+		for (i = 0; i < self->switch_ends->len; i++)
+			set_width (g_ptr_array_index (self->switch_ends, i), end);
+		for (i = 0; i < 4; i++)
+			set_width (self->switch_heads[i], i < 3 ? one : end);
 		break;
+	}
 	}
 	lrg_widget_place_in_slot (self->scroll, x, y, inner, room);
 }

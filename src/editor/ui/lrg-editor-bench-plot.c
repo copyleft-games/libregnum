@@ -825,7 +825,7 @@ draw_label (LrgPaintList *list,
 	GrlColor     ink;
 
 	editor_bench_ink (theme, strong ? LRG_THEME_COLOR_TEXT : LRG_THEME_COLOR_TEXT_MUTED, &ink);
-	ground.a = 225;
+	ground.a = 244;
 	lrg_paint_list_rect (list, x - 2.0f, y - 1.0f, w + 4.0f, h + 2.0f, 3.0f, &ground);
 	lrg_paint_list_text (list, lrg_theme_get_ui_font (theme), text, x, y, fs, 0.0f, &ink);
 }
@@ -1753,10 +1753,10 @@ piece_paint (LrgCustomWidget *widget,
 #undef SX
 #undef SY
 	}
-	if (self->look != NULL && height >= 80.0f && width >= 110.0f)
+	if (self->look != NULL && height >= 80.0f && width >= 7.0f * fs)
 	{
 		/* a sample of it in the corner: many a piece is drawn no thicker than a line */
-		const gfloat     size = roundf (1.9f * fs);
+		const gfloat     size = roundf (width < 13.0f * fs ? 1.3f * fs : 1.9f * fs);
 		const GrlVector2 way[2] = { { x + 8.0f, y + 8.0f + 0.5f * size }, { x + 8.0f + 1.3f * size, y + 8.0f + 0.5f * size } };
 
 		lrg_paint_list_push_clip (list, x + 8.0f, y + 8.0f, 1.3f * size, size);
