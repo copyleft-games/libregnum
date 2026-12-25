@@ -423,7 +423,7 @@ test_film (void)
 	lrg_liquid_flow_add_source (flow, (const gfloat[3]) { 1.0f, 3.9f, 2.0f }, 2.0f, (gfloat) rate, NULL);
 	run (flow, 400.0);
 	h = depth_at (flow, 14.0f, 3.0f, 2.0f, NULL);
-	want = cbrt (3.0 * (10.0 / 1420.0) * (rate / 4.0) / (G * 0.1));
+	want = cbrt (3.0 * (honey->viscosity / honey->density) * (rate / 4.0) / (G * 0.1));
 	g_test_message ("film of honey %.4f m, true %.4f", h, want);
 	physics_check ("water", "Honey on a slope of 1 in 10, depth", "Nusselt's film", "mm", want * 1e3,
 	               h * 1e3, 100.0 * want);

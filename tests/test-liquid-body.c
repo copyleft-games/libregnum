@@ -198,7 +198,7 @@ test_terminal (void)
 		g_autoptr(LrgLiquid) honey = lrg_liquid_new_preset ("honey");
 		gdouble              u = lrg_liquid_settling_speed (honey, 0.002f, 7850.0f, (gfloat) G);
 
-		g_assert_cmpfloat_with_epsilon (u, 2.0 / 9.0 * (7850.0 - 1420.0) * G * 1e-6 / 10.0, 0.01 * u);
+		g_assert_cmpfloat_with_epsilon (u, 2.0 / 9.0 * (7850.0 - honey->density) * G * 1e-6 / honey->viscosity, 0.01 * u);
 	}
 	{
 		g_autoptr(LrgDynamicsWorld) world = new_world (1.0f / 240.0f);

@@ -187,9 +187,14 @@ TEST_SOURCES := \
 	test-air-tools.c \
 	test-air-types.c \
 	test-liquid-body.c \
+	test-liquid-laws.c \
+	test-liquid-mix.c \
+	test-liquid-thick.c \
+	test-liquid-cargo.c \
 	test-liquid-flow.c \
 	test-liquid-level.c \
 	test-liquid-particles.c \
+	test-liquid-tension.c \
 	test-liquid-sound.c \
 	test-liquid-look.c \
 	test-liquid-extreme.c \
@@ -797,7 +802,8 @@ endif
 # print the table; put it into docs/modules/air/physics.org; say what is stale
 # there.
 PHYSICS_BINARIES := $(filter $(addprefix %/test-,air-gas air-tools air-wind air-forces air-pane air-smoke air-sound \
-	air-wave air-join air-shot liquid-flow liquid-body liquid-sound liquid-particles),$(TEST_BINARIES))
+	air-wave air-join air-shot liquid-flow liquid-body liquid-sound liquid-particles \
+	liquid-laws liquid-mix liquid-thick liquid-cargo),$(TEST_BINARIES))
 
 physics physics-write physics-check: $(PHYSICS_BINARIES)
 	@LD_LIBRARY_PATH="$(MCP_LD_PATH)../$(LIBOUTDIR):$$LD_LIBRARY_PATH" G_TEST_SRCDIR="$(CURDIR)" \

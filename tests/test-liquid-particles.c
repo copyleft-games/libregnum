@@ -373,7 +373,7 @@ test_honey (gconstpointer gpu)
 {
 	g_autoptr(LrgLiquidParticles) p = new_box ("honey", 0.24f, 0.06f, 0.24f, 0.0025f, 80000, gpu);
 	const gfloat                  middle[3] = { 0.12f, 0.0f, 0.12f };
-	const gdouble                 nu = 10.0 / 1420.0;
+	const gdouble                 nu = lrg_liquid_particles_get_liquid (p, 0)->viscosity / lrg_liquid_particles_get_liquid (p, 0)->density;
 	gdouble                       volume;
 	gdouble                       r;
 	gdouble                       want;
@@ -382,7 +382,7 @@ test_honey (gconstpointer gpu)
 	guint                         i;
 	guint                         second;
 
-	g_assert_cmpfloat (lrg_liquid_particles_get_liquid (p, 0)->viscosity, ==, 10.0f);
+	g_assert_cmpfloat_with_epsilon (lrg_liquid_particles_get_liquid (p, 0)->viscosity, 21.3f, 0.1f);
 	g_assert_null (lrg_liquid_particles_get_liquid (p, 1));
 	/* half a ball of 100 ml */
 	lrg_liquid_particles_add_ball (p, 0, middle, 0.03628f, NULL);

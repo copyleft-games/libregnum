@@ -24,6 +24,7 @@
 #include "../graphics/lrg-water-surface.h"
 #include "../scene/lrg-mesh-data.h"
 #include "lrg-liquid.h"
+#include "lrg-liquid-matter.h"
 #include "lrg-liquid-field.h"
 
 G_BEGIN_DECLS
@@ -37,6 +38,8 @@ typedef struct _LrgLiquidFall LrgLiquidFall;
  * @width: of the sheet, m
  * @height: from the edge to the liquid or ground below, m
  * @rate: m3/s
+ * @temperature: in kelvin
+ * @matter: (array fixed-size=3): what it carries, kg/m3 of each
  *
  * Liquid that falls over an edge: from a stair, a sill, through a hole.
  *
@@ -49,6 +52,8 @@ struct _LrgLiquidFall
 	gfloat width;
 	gfloat height;
 	gfloat rate;
+	gfloat temperature;
+	gfloat matter[3];
 };
 
 LRG_AVAILABLE_IN_ALL
@@ -201,6 +206,198 @@ LRG_AVAILABLE_IN_ALL
 void lrg_liquid_flow_set_outer_level (LrgLiquidFlow *self,
                                       gboolean       enabled,
                                       gfloat         level);
+
+/**
+ * LRG_LIQUID_FLOW_MAX_MATTERS:
+ *
+ * How many kinds of matter one #LrgLiquidFlow can carry.
+ *
+ * Since: 0.36
+ */
+#define LRG_LIQUID_FLOW_MAX_MATTERS (3)
+
+typedef struct _LrgLiquidLoad LrgLiquidLoad;
+
+/**
+ * LrgLiquidLoad:
+ * @temperature: in kelvin
+ * @matter: (array fixed-size=3): of each, floating in it, kg/m3
+ * @settled: (array fixed-size=3): of each, lying on the floor, kg/m2
+ * @film: how thick what floats on it is, in metres
+ *
+ * What the liquid at a place of an #LrgLiquidFlow has with it.
+ *
+ * Since: 0.36
+ */
+struct _LrgLiquidLoad
+{
+	gfloat temperature;
+	gfloat matter[3];
+	gfloat settled[3];
+	gfloat film;
+};
+
+LRG_AVAILABLE_IN_ALL
+GType lrg_liquid_load_get_type (void) G_GNUC_CONST;
+#define LRG_TYPE_LIQUID_LOAD (lrg_liquid_load_get_type ())
+
+LRG_AVAILABLE_IN_ALL
+LrgLiquidLoad * lrg_liquid_load_copy (const LrgLiquidLoad *self);
+
+LRG_AVAILABLE_IN_ALL
+void lrg_liquid_load_free (LrgLiquidLoad *self);
+
+/**
+ * lrg_liquid_flow_add_matter:
+ * @self: an #LrgLiquidFlow
+ * @matter: what the liquid can carry from now on
+ *
+ * Mud, salt, dye: it goes where the liquid goes, sinks to the floor where that
+ * is slow, and is stirred up where it is fast.
+ *
+ * Returns: its number, or %G_MAXUINT when there are
+ *   %LRG_LIQUID_FLOW_MAX_MATTERS already
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+guint lrg_liquid_flow_add_matter (LrgLiquidFlow         *self,
+                                  const LrgLiquidMatter *matter);
+
+/**
+ * lrg_liquid_flow_set_added:
+ * @self: an #LrgLiquidFlow
+ * @temperature: in kelvin; 0: as the liquid's numbers are for
+ * @matter: (array fixed-size=3) (nullable): kg/m3 of each matter; %NULL: none
+ *
+ * What all liquid that comes in from now on has with it: that of sources too.
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_liquid_flow_set_added (LrgLiquidFlow *self,
+                                gfloat         temperature,
+                                const gfloat  *matter);
+
+/**
+ * lrg_liquid_flow_set_surroundings:
+ * @self: an #LrgLiquidFlow
+ * @air_temperature: in kelvin
+ * @air_transfer: W/(m2 K) through the surface; 0: none
+ * @wall_temperature: of the floors, in kelvin
+ * @wall_transfer: W/(m2 K) into them; 0: none
+ *
+ * Lets the liquid cool or warm; colder honey, tar and lava flow slower, and
+ * lava stops.
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_liquid_flow_set_surroundings (LrgLiquidFlow *self,
+                                       gfloat         air_temperature,
+                                       gfloat         air_transfer,
+                                       gfloat         wall_temperature,
+                                       gfloat         wall_transfer);
+
+/**
+ * lrg_liquid_flow_give_matter:
+ * @self: an #LrgLiquidFlow
+ * @point: (array fixed-size=3): the middle of a circle
+ * @radius: of it in metres
+ * @matter: the number of a matter
+ * @kilograms: how much
+ *
+ * Returns: what found liquid there, kg
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_liquid_flow_give_matter (LrgLiquidFlow *self,
+                                     const gfloat  *point,
+                                     gfloat         radius,
+                                     guint          matter,
+                                     gdouble        kilograms);
+
+/**
+ * lrg_liquid_flow_give_heat:
+ * @self: an #LrgLiquidFlow
+ * @point: (array fixed-size=3): the middle of a circle
+ * @radius: of it in metres
+ * @joules: below 0 takes heat away
+ *
+ * Returns: what found liquid there, J
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_liquid_flow_give_heat (LrgLiquidFlow *self,
+                                   const gfloat  *point,
+                                   gfloat         radius,
+                                   gdouble        joules);
+
+/**
+ * lrg_liquid_flow_add_film:
+ * @self: an #LrgLiquidFlow
+ * @film: a lighter liquid that does not mix with that of the flow; the first
+ *   one given is that of all
+ * @point: (array fixed-size=3): the middle of a circle
+ * @radius: of it in metres
+ * @volume: m3
+ *
+ * Pours oil on the water: it runs apart into a film as Fay (1971) has it, and
+ * goes with the water, through doors and over sills.
+ *
+ * Returns: what found liquid to float on, m3
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_liquid_flow_add_film (LrgLiquidFlow   *self,
+                                  const LrgLiquid *film,
+                                  const gfloat    *point,
+                                  gfloat           radius,
+                                  gdouble          volume);
+
+/**
+ * lrg_liquid_flow_get_film:
+ * @self: an #LrgLiquidFlow
+ *
+ * Returns: (transfer none) (nullable): what floats on it, if anything ever did
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+const LrgLiquid * lrg_liquid_flow_get_film (LrgLiquidFlow *self);
+
+/**
+ * lrg_liquid_flow_get_load:
+ * @self: an #LrgLiquidFlow
+ * @point: (array fixed-size=3): a place
+ * @out: (out caller-allocates): what is there
+ *
+ * Returns: whether there is liquid
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_liquid_flow_get_load (LrgLiquidFlow *self,
+                                   const gfloat  *point,
+                                   LrgLiquidLoad *out);
+
+/**
+ * lrg_liquid_flow_get_totals:
+ * @self: an #LrgLiquidFlow
+ * @out: (out caller-allocates) (optional): all that is there; what lies on the
+ *   floor is in its matter
+ * @out_left: (out caller-allocates) (optional): and all that ever left, over
+ *   open sides, down drains and with falls that somebody took
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_liquid_flow_get_totals (LrgLiquidFlow   *self,
+                                 LrgLiquidTotals *out,
+                                 LrgLiquidTotals *out_left);
 
 /**
  * lrg_liquid_flow_set_rain:

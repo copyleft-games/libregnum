@@ -644,6 +644,7 @@ PUBLIC_HEADERS := \
 	src/air/lrg-air-report.h \
 	src/air/lrg-air-net.h \
 	src/liquid/lrg-liquid.h \
+	src/liquid/lrg-liquid-matter.h \
 	src/liquid/lrg-liquid-field.h \
 	src/liquid/lrg-buoyancy.h \
 	src/liquid/lrg-liquid-flow.h \
@@ -868,6 +869,7 @@ PUBLIC_HEADERS := \
 	src/lighting/lrg-lightmap-baker.h \
 	src/lighting/lrg-bake-bvh.h \
 	src/lighting/lrg-path-tracer-water.h \
+	src/lighting/lrg-path-tracer-liquid.h \
 	src/lighting/lrg-path-tracer.h \
 	src/lighting/lrg-environment.h \
 	src/lighting/lrg-backdrop.h \
@@ -1749,6 +1751,9 @@ SOURCES := \
 	src/liquid/lrg-liquid-component.c \
 	src/liquid/lrg-liquid-air.c \
 	src/liquid/lrg-liquid-particles.c \
+	src/liquid/lrg-liquid-viscous.c \
+	src/liquid/lrg-liquid-mix.c \
+	src/liquid/lrg-liquid-matter.c \
 	src/liquid/lrg-liquid-renderer.c \
 	src/liquid/lrg-liquid-sound.c \
 	src/liquid/lrg-liquid-bubbles.c \
@@ -1981,6 +1986,7 @@ SOURCES := \
 	src/lighting/lrg-path-tracer-denoise.c \
 	src/lighting/lrg-path-tracer-water.c \
 	src/lighting/lrg-path-tracer-smoke.c \
+	src/lighting/lrg-path-tracer-liquid.c \
 	src/lighting/lrg-environment.c \
 	src/lighting/lrg-backdrop.c \
 	src/lighting/lrg-backdrop-sky.c \
@@ -3651,7 +3657,7 @@ DOCS_CHECK_HEADERS := src/scripting/lrg-script-debugger.h src/scripting/lrg-scri
 	src/shading/lrg-procedural-texture.h src/lighting/lrg-backdrop.h \
 	src/scene/lrg-mesh-data.h src/scene/lrg-mesh-surface.h \
 	$(filter-out %-private.h,$(wildcard src/modelling/*.h)) \
-	src/lighting/lrg-path-tracer.h src/lighting/lrg-path-tracer-water.h \
+	src/lighting/lrg-path-tracer.h src/lighting/lrg-path-tracer-water.h src/lighting/lrg-path-tracer-liquid.h \
 	src/scene/lrg-gltf-writer.h src/scene/lrg-obj-writer.h src/scene/lrg-mesh-painter.h src/scene/lrg-mesh-baker.h src/scene/lrg-auto-rig.h \
 	src/animation/lrg-rig.h src/animation/lrg-motion.h $(filter-out %-private.h,$(wildcard src/person/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/groom/*.h)) \

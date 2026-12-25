@@ -25,6 +25,7 @@
 #include "lrg-liquid-flow-private.h"
 #include "../core/lrg-worker-team-private.h"
 
+G_DEFINE_BOXED_TYPE (LrgLiquidLoad, lrg_liquid_load, lrg_liquid_load_copy, lrg_liquid_load_free)
 G_DEFINE_BOXED_TYPE (LrgLiquidFall, lrg_liquid_fall, lrg_liquid_fall_copy, lrg_liquid_fall_free)
 
 #define DRY        (1e-5)   /* m: thinner than this is no liquid */
@@ -38,6 +39,9 @@ G_DEFINE_BOXED_TYPE (LrgLiquidFall, lrg_liquid_fall, lrg_liquid_fall_copy, lrg_l
 #define GRAIN      (512)    /* spans or links a worker takes at once */
 #define FASTEST    (25.0)   /* m/s: nothing on a floor flows faster */
 #define MOST       (1e9)    /* m3 at once: more is a mistake */
+#define CELSIUS    (273.15)
+#define THINNEST   (2e-5)   /* m: a film this thin spreads no more */
+#define MATTERS    (LRG_LIQUID_FLOW_MAX_MATTERS)
 
 typedef struct
 {
@@ -76,6 +80,17 @@ typedef struct
 	guint32 when;        /* the step the rest is of */
 	guint8  taken;       /* somebody else took what falls */
 } Flux;
+
+/* What a metre squared of floor has with its liquid. */
+enum
+{
+	CARGO_MATTER,                             /* kg/m2, floating, */
+	CARGO_BED = MATTERS, /* and lying on the floor */
+	CARGO_HEAT = 2 * MATTERS,    /* degrees Celsius with the heat of melting, times metres */
+	CARGO_FILM,                               /* metres of the liquid on top */
+	CARGO_AGE,                                /* times when it was poured, s */
+	N_CARGO
+};
 
 typedef struct
 {
@@ -169,6 +184,21 @@ struct _LrgLiquidFlow
 	gdouble            left;
 	gdouble            spilled;
 
+	/* what it carries, once there is something */
+	gdouble           *cargo;          /* N_CARGO a span */
+	gdouble           *old_cargo;
+	gdouble           *gone;           /* m2/s that left a span over open sides in this step */
+	LrgLiquidMatter   *matters[MATTERS];
+	guint              n_matters;
+	LrgLiquid         *film;
+	gdouble            film_pull;      /* how fast a film spreads: see spread_film() */
+	gdouble            clock;          /* s, of films */
+	gboolean           warm;           /* somebody asked for heat */
+	gdouble            brought_heat;   /* K, of what is added from now on, 0: the liquid's own */
+	gdouble            brought[MATTERS];     /* kg/m3 */
+	gdouble            around[4];      /* air K, W/(m2 K), walls K, W/(m2 K) */
+	gdouble            cargo_left[N_CARGO];    /* m3 times what it is: over open sides, and with falls */
+
 	GArray            *falls;
 	gboolean           still;
 	guint              calm;           /* advances without movement */
@@ -189,6 +219,18 @@ G_DEFINE_FINAL_TYPE_WITH_CODE (LrgLiquidFlow, lrg_liquid_flow, G_TYPE_OBJECT,
 #define LINK_OF(self, e) (g_array_index ((self)->link_of, guint32, (e)))
 #define LAST_LINK(self, s) ((self)->first_link[s] + (self)->n_links[s])
 #define LAST_SPAN(self, c) ((self)->column[c] + (self)->column_n[c])
+
+LrgLiquidLoad *
+lrg_liquid_load_copy (const LrgLiquidLoad *self)
+{
+	return g_memdup2 (self, sizeof *self);
+}
+
+void
+lrg_liquid_load_free (LrgLiquidLoad *self)
+{
+	g_free (self);
+}
 
 LrgLiquidFall *
 lrg_liquid_fall_copy (const LrgLiquidFall *self)
@@ -531,6 +573,17 @@ span_near (LrgLiquidFlow *self,
 	return span_at (self, (gint) x, (gint) z, p[1]);
 }
 
+static gboolean
+has_cargo (const gdouble *cargo)
+{
+	gint q;
+
+	for (q = 0; q < N_CARGO; q++)
+		if (cargo[q] != 0.0)
+			return TRUE;
+	return FALSE;
+}
+
 static gpointer
 more_of (gpointer data,
          gsize    size,
@@ -571,6 +624,12 @@ resize_state (LrgLiquidFlow *self)
 	self->pushed = more_of (self->pushed, sizeof (gdouble), old, n);
 	self->gust = more_of (self->gust, sizeof (gfloat) * 2, old, n);
 	self->gust_round = more_of (self->gust_round, sizeof (guint32), old, n);
+	if (self->cargo != NULL)
+	{
+		self->cargo = more_of (self->cargo, sizeof (gdouble) * N_CARGO, old, n);
+		self->old_cargo = more_of (self->old_cargo, sizeof (gdouble) * N_CARGO, old, n);
+		self->gone = more_of (self->gone, sizeof (gdouble), old, n);
+	}
 }
 
 /* Puts a volume as near to a span as there is room, for liquid a solid pushed
@@ -582,7 +641,8 @@ place_near (LrgLiquidFlow *self,
             gdouble        ground,
             gdouble        surface,
             gdouble        volume,
-            gdouble        pushed)
+            gdouble        pushed,
+            const gdouble *cargo)
 {
 	const gdouble cell = self->dx * self->dx;
 	gint          r;
@@ -615,7 +675,11 @@ place_near (LrgLiquidFlow *self,
 			continue;
 		for (k = 0; k < n; k++)
 		{
+			gint c;
+
 			self->h[found[k]] += volume / (area * cell);
+			for (c = 0; self->cargo != NULL && c < N_CARGO; c++)
+				self->cargo[found[k] * N_CARGO + c] += cargo[c] / area;
 			activate (self, (guint32) found[k]);
 		}
 		self->pushed[found[0]] += pushed;
@@ -632,6 +696,7 @@ typedef struct
 	gdouble mx;
 	gdouble mz;
 	gdouble pushed;
+	gdouble cargo[N_CARGO];
 } Past;
 
 /* The new links from @first on: into places that are free, and into the lists
@@ -746,6 +811,10 @@ rebuild (LrgLiquidFlow *self,
 				was.mx = self->mx[i];
 				was.mz = self->mz[i];
 				was.pushed = self->pushed[i];
+				if (self->cargo != NULL)
+					memcpy (was.cargo, &self->cargo[(gsize) i * N_CARGO], sizeof was.cargo);
+				else
+					memset (was.cargo, 0, sizeof was.cargo);
 				g_array_append_val (past, was);
 				for (e = self->first_link[i]; e < LAST_LINK (self, i); e++)
 				{
@@ -793,6 +862,8 @@ rebuild (LrgLiquidFlow *self,
 				memset (SPAN (self, i), 0, sizeof (Span));
 				self->n_links[i] = 0;
 				self->h[i] = self->mx[i] = self->mz[i] = self->old_h[i] = self->pushed[i] = 0.0;
+				if (self->cargo != NULL)
+					memset (&self->cargo[(gsize) i * N_CARGO], 0, sizeof (gdouble) * N_CARGO);
 				self->active[i] = 0;
 			}
 			if (fresh->len > self->column_room[c])
@@ -844,7 +915,7 @@ rebuild (LrgLiquidFlow *self,
 		const gdouble eta = s->floor + MIN (was->h, (gdouble) s->room);
 		gint          to = -1;
 
-		if (was->h == 0.0 && was->pushed == 0.0)
+		if (was->h == 0.0 && was->pushed == 0.0 && !has_cargo (was->cargo))
 			continue;
 		/* where its surface is now: in the same air, or below it where the
 		 * floor has gone */
@@ -857,13 +928,24 @@ rebuild (LrgLiquidFlow *self,
 		}
 		if (to < 0)
 		{
-			self->left += v * cell - place_near (self, s->x, s->z, s->floor, eta, v * cell, was->pushed);
+			gdouble lot[N_CARGO];
+			gint    q;
+
+			for (q = 0; q < N_CARGO; q++)
+				lot[q] = was->cargo[q] * s->area;
+			self->left += v * cell - place_near (self, s->x, s->z, s->floor, eta, v * cell, was->pushed, lot);
 			continue;
 		}
 		self->h[to] += v / SPAN (self, to)->area;
 		self->mx[to] += was->mx * s->area / SPAN (self, to)->area;
 		self->mz[to] += was->mz * s->area / SPAN (self, to)->area;
 		self->pushed[to] += was->pushed;
+		{
+			gint q;
+
+			for (q = 0; self->cargo != NULL && q < N_CARGO; q++)
+				self->cargo[(gsize) to * N_CARGO + q] += was->cargo[q] * s->area / SPAN (self, to)->area;
+		}
 		activate (self, (guint32) to);
 	}
 	self->stale = TRUE;
@@ -960,12 +1042,23 @@ limit (gdouble a,
 
 /* Whether friction in the liquid stops it before a wave has crossed a cell:
  * honey nearly always, water when it is thinner than a millimetre. */
+/* The kinematic viscosity of what stands on a floor, as warm as it is. */
+static inline gdouble
+nu_of (const LrgLiquidFlow *self,
+       guint32              s)
+{
+	if (!self->warm || self->h[s] <= DRY)
+		return self->liquid->viscosity / self->liquid->density;
+	return exp (_lrg_liquid_log_viscosity (self->liquid, _lrg_liquid_temperature_of (self->liquid,
+	                                                                                (gfloat) (self->cargo[(gsize) s * N_CARGO + CARGO_HEAT] / self->h[s] + CELSIUS)))) /
+	       self->liquid->density;
+}
+
 static inline gboolean
 creeps (LrgLiquidFlow *self,
+        gdouble        nu,
         gdouble        depth)
 {
-	const gdouble nu = self->liquid->viscosity / self->liquid->density;
-
 	return depth * depth * sqrt (self->gravity * depth) < 0.75 * nu * self->dx;
 }
 
@@ -1135,10 +1228,13 @@ link_flux (LrgLiquidFlow *self,
 		/* a film: lubrication theory, q = g h3 / (3 nu) by the slope */
 		const gdouble depth = hi - l->sill;
 
-		if (depth > 0.0 && creeps (self, depth) && hi <= l->top && ha <= a->room && hb <= b->room)
+		const guint32 upper = eta_a > eta_b ? l->a : l->b;
+		const gdouble nu = nu_of (self, upper);
+
+		if (depth > 0.0 && creeps (self, nu, depth) && hi <= l->top && ha <= a->room && hb <= b->room)
 		{
 			const gdouble slope = CLAMP ((eta_a - eta_b) / self->dx, -1.0, 1.0);
-			const gdouble brake = 3.0 * self->liquid->viscosity / (self->liquid->density * depth * depth);
+			const gdouble brake = 3.0 * nu / (depth * depth);
 			const gboolean held = (hb <= DRY && depth < film && b->floor > a->floor - 0.01f) ||
 			                      (ha <= DRY && depth < film && a->floor > b->floor - 0.01f);
 
@@ -1273,6 +1369,8 @@ outer_flux (LrgLiquidFlow *self,
 		{
 			self->left += f[0] * dt * self->dx;
 			sum[0] += f[0];
+			if (self->cargo != NULL)
+				self->gone[i] += f[0];
 		}
 		else
 			self->added -= f[0] * dt * self->dx;
@@ -1392,6 +1490,24 @@ fall_pass (guint    first,
 	}
 }
 
+/* What a fall from a floor has with it. */
+static void
+load_fall (LrgLiquidFlow *self,
+           guint32        from,
+           LrgLiquidFall *fall)
+{
+	const gdouble *c;
+	guint          k;
+
+	fall->temperature = self->liquid->temperature;
+	if (self->cargo == NULL || self->h[from] <= DRY)
+		return;
+	c = &self->cargo[(gsize) from * N_CARGO];
+	fall->temperature = _lrg_liquid_temperature_of (self->liquid, (gfloat) (c[CARGO_HEAT] / self->h[from] + CELSIUS));
+	for (k = 0; k < self->n_matters; k++)
+		fall->matter[k] = (gfloat) (c[CARGO_MATTER + k] / self->h[from]);
+}
+
 /* Offers what falls to the one who asked for it. */
 static void
 offer_falls (LrgLiquidFlow *self)
@@ -1424,6 +1540,7 @@ offer_falls (LrgLiquidFlow *self)
 		fall.width = (gfloat) (l->width * self->dx);
 		fall.height = (gfloat) drop;
 		fall.rate = (gfloat) (fabs (q) * self->dx);
+		load_fall (self, q > 0.0 ? l->a : l->b, &fall);
 		for (t = 0; t < self->takers->len && fall.rate > 0.0f && !flux->taken; t++)
 		{
 			const Taker *taker = &g_array_index (self->takers, Taker, t);
@@ -1448,7 +1565,6 @@ state_pass (guint    first,
 	const gdouble  dt = self->dt;
 	const gdouble  k = dt / self->dx;
 	const gdouble  g = self->gravity;
-	const gdouble  slow = 3.0 * self->liquid->viscosity / self->liquid->density;
 	gdouble        fastest = self->fastest[worker];
 	guint          j;
 
@@ -1457,6 +1573,7 @@ state_pass (guint    first,
 		const guint32 s = g_array_index (self->wet, guint32, j);
 		const Span   *sp = SPAN (self, s);
 		const gdouble before = self->h[s];
+		const gdouble nu = nu_of (self, s);
 		gdouble      *sum = &self->sum[s * 4];
 		gdouble       through[2] = { 0.0, 0.0 };
 		gdouble       h;
@@ -1509,17 +1626,17 @@ state_pass (guint    first,
 		}
 		self->mx[s] += k * sum[2] / sp->area;
 		self->mz[s] += k * sum[3] / sp->area;
-		if (h > 0.95 * sp->room || creeps (self, h))
+		if (h > 0.95 * sp->room || creeps (self, nu, h))
 		{
 			/* a full pipe, a film: it moves as its links do */
 			self->mx[s] = through[0];
 			self->mz[s] = through[1];
 		}
 		speed = sqrt (self->mx[s] * self->mx[s] + self->mz[s] * self->mz[s]) / h;
-		if (!creeps (self, h))
+		if (!creeps (self, nu, h))
 		{
 			/* Manning's friction in turbulent flow, a film's in laminar */
-			gdouble brake = slow / (h * h) + g * self->manning * self->manning * speed / (h * cbrtf ((gfloat) h));
+			gdouble brake = 3.0 * nu / (h * h) + g * self->manning * self->manning * speed / (h * cbrtf ((gfloat) h));
 			gdouble keep = 1.0 / (1.0 + dt * brake);
 
 			if (self->wind != NULL)
@@ -1584,6 +1701,223 @@ commit_pass (guint    first,
 			self->lost[worker] += h * SPAN (self, s)->area * self->dx * self->dx;
 		self->h[s] = MAX (h, 0.0);
 	}
+}
+
+/* What the liquid carries goes along with it: out of each floor as much of all
+ * of it as of the liquid. */
+static void
+cargo_pass (guint    first,
+            guint    last,
+            guint    worker,
+            gpointer data)
+{
+	LrgLiquidFlow *self = data;
+	const gdouble  k = self->dt / self->dx;
+	guint          j;
+
+	for (j = first; j < last; j++)
+	{
+		const guint32  s = g_array_index (self->wet, guint32, j);
+		const Span    *sp = SPAN (self, s);
+		const gdouble *own = &self->old_cargo[(gsize) s * N_CARGO];
+		gdouble       *now = &self->cargo[(gsize) s * N_CARGO];
+		const gdouble  h = self->h[s];
+		gdouble        out = self->gone[s];
+		guint32        e;
+		gint           q;
+
+		for (e = self->first_link[s]; e < LAST_LINK (self, s); e++)
+		{
+			const Link *l = LINK (self, LINK_OF (self, e));
+			const Flux *flux = FLUX (self, LINK_OF (self, e));
+			const gdouble in = l->a == s ? -flux->q : flux->q;
+			const guint32 from = l->a == s ? l->b : l->a;
+
+			if (flux->when != self->now || flux->q == 0.0)
+				continue;
+			if (in < 0.0)
+				out -= in;
+			else if (!flux->taken && self->h[from] > 0.0)
+				for (q = 0; q < N_CARGO; q++)
+					if (q < CARGO_BED || q >= CARGO_HEAT)
+						now[q] += k * in / sp->area * self->old_cargo[(gsize) from * N_CARGO + q] / self->h[from];
+		}
+		if (out > 0.0 && h > 0.0)
+			for (q = 0; q < N_CARGO; q++)
+				if (q < CARGO_BED || q >= CARGO_HEAT)
+					now[q] -= own[q] * MIN (k * out / (sp->area * h), 1.0);
+	}
+}
+
+/* The books of what left with open sides and with falls somebody took. */
+static void
+count_cargo_out (LrgLiquidFlow *self)
+{
+	const gdouble cell = self->dx * self->dt;
+	guint         i;
+	gint          q;
+
+	for (i = 0; i < self->rim->len; i++)
+	{
+		const guint32 s = g_array_index (self->rim, guint32, i);
+
+		for (q = 0; q < N_CARGO && self->gone[s] > 0.0 && self->h[s] > 0.0; q++)
+			if (q < CARGO_BED || q >= CARGO_HEAT)
+				self->cargo_left[q] += self->gone[s] * cell * self->old_cargo[(gsize) s * N_CARGO + q] / self->h[s];
+		self->gone[s] = 0.0;
+	}
+	for (i = 0; i < self->busy->len && self->takers->len > 0; i++)
+	{
+		const Link   *l = LINK (self, g_array_index (self->busy, guint32, i));
+		const Flux   *flux = FLUX (self, g_array_index (self->busy, guint32, i));
+		const guint32 from = flux->q > 0.0 ? l->a : l->b;
+
+		for (q = 0; q < N_CARGO && flux->taken && self->h[from] > 0.0; q++)
+			if (q < CARGO_BED || q >= CARGO_HEAT)
+				self->cargo_left[q] += fabs (flux->q) * cell * self->old_cargo[(gsize) from * N_CARGO + q] / self->h[from];
+	}
+}
+
+/* A film of something lighter runs apart over the liquid by its weight, held
+ * back by the skin of liquid that it drags along.  That skin grows with the
+ * root of the time since it was poured, so the film moves by
+ *
+ *   u = - pull f sqrt (t) grad f,  pull = G g (1 - density / density) / sqrt (nu)
+ *
+ * whose round solution (Barenblatt's) is R6 = 0.912 pull V2 t^1.5.  Fay's law
+ * for the same (1971), R = 1.45 (g d V2 t^1.5 / sqrt (nu))^(1/6), says that G
+ * is 10.19.  Never faster than a wave in it, which is his law for the first
+ * moments. */
+static void
+spread_film (LrgLiquidFlow *self,
+             gdouble        dt)
+{
+	const gdouble light = self->gravity * (1.0 - self->film->density / self->liquid->density);
+	const gdouble cell = self->dx * self->dx;
+	gdouble       most = 0.0;
+	guint         steps;
+	guint         k;
+	guint         i;
+
+	if (light <= 0.0)
+		return;
+	for (i = 0; i < self->wet->len; i++)
+	{
+		const gdouble *c = &self->cargo[(gsize) g_array_index (self->wet, guint32, i) * N_CARGO];
+
+		if (c[CARGO_FILM] > THINNEST)
+			most = MAX (most, self->film_pull * c[CARGO_FILM] * c[CARGO_FILM] * sqrt (MAX (self->clock - c[CARGO_AGE] / c[CARGO_FILM], dt)));
+	}
+	if (most <= 0.0)
+		return;
+	steps = (guint) CLAMP (ceil (most * dt / cell / 0.2), 1.0, 16.0);
+	dt /= steps;
+	for (k = 0; k < steps; k++)
+	{
+		for (i = 0; i < self->wet->len; i++)
+		{
+			const guint32 s = g_array_index (self->wet, guint32, i);
+
+			memcpy (&self->old_cargo[(gsize) s * N_CARGO + CARGO_FILM], &self->cargo[(gsize) s * N_CARGO + CARGO_FILM], 2 * sizeof (gdouble));
+		}
+		for (i = 0; i < self->busy->len; i++)
+		{
+			const Link    *l = LINK (self, g_array_index (self->busy, guint32, i));
+			const gdouble *a = &self->old_cargo[(gsize) l->a * N_CARGO];
+			const gdouble *b = &self->old_cargo[(gsize) l->b * N_CARGO];
+			const gdouble *from = a[CARGO_FILM] > b[CARGO_FILM] ? a : b;
+			const gdouble  thick = 0.5 * (a[CARGO_FILM] + b[CARGO_FILM]);
+			const gdouble  ea = SPAN (self, l->a)->floor + self->h[l->a];
+			const gdouble  eb = SPAN (self, l->b)->floor + self->h[l->b];
+			gdouble        q;
+			gdouble        born;
+
+			if (from[CARGO_FILM] <= THINNEST || self->h[l->a] <= 1e-3 || self->h[l->b] <= 1e-3 || fabs (ea - eb) > 0.1 * self->dx ||
+			    ea > l->top || eb > l->top)
+				continue;
+			born = from[CARGO_AGE] / from[CARGO_FILM];
+			q = self->film_pull * thick * thick * sqrt (MAX (self->clock - born, dt)) * (a[CARGO_FILM] - b[CARGO_FILM]) / self->dx;
+			q = CLAMP (q, -from[CARGO_FILM] * sqrt (light * from[CARGO_FILM]), from[CARGO_FILM] * sqrt (light * from[CARGO_FILM]));
+			/* and no more than evens the two out */
+			q *= l->width * dt / self->dx;
+			q = CLAMP (q, -0.2 * from[CARGO_FILM], 0.2 * from[CARGO_FILM]);
+			self->cargo[(gsize) l->a * N_CARGO + CARGO_FILM] -= q / SPAN (self, l->a)->area;
+			self->cargo[(gsize) l->b * N_CARGO + CARGO_FILM] += q / SPAN (self, l->b)->area;
+			self->cargo[(gsize) l->a * N_CARGO + CARGO_AGE] -= q * born / SPAN (self, l->a)->area;
+			self->cargo[(gsize) l->b * N_CARGO + CARGO_AGE] += q * born / SPAN (self, l->b)->area;
+		}
+	}
+}
+
+/* Once an advance: what is carried cools, settles, is stirred up, spreads. */
+static void
+change_cargo (LrgLiquidFlow *self,
+              gdouble        dt)
+{
+	const LrgLiquid *l = self->liquid;
+	guint            i;
+	guint            k;
+
+	self->clock += dt;
+	for (i = 0; i < self->wet->len; i++)
+	{
+		const guint32 s = g_array_index (self->wet, guint32, i);
+		gdouble      *c = &self->cargo[(gsize) s * N_CARGO];
+		const gdouble h = self->h[s];
+
+		if (h <= DRY)
+		{
+			/* what lay in it lies on the floor */
+			for (k = 0; k < self->n_matters; k++)
+			{
+				c[CARGO_BED + k] += c[CARGO_MATTER + k];
+				c[CARGO_MATTER + k] = 0.0;
+			}
+			continue;
+		}
+		if (self->warm && self->around[1] + self->around[3] > 0.0)
+		{
+			const gdouble t = _lrg_liquid_temperature_of (l, (gfloat) (c[CARGO_HEAT] / h + CELSIUS));
+			gdouble       up = self->around[1];
+			gdouble       to;
+			gdouble       share;
+
+			if (up > 0.0)
+				up += l->emissivity * 5.670374e-8 * (t * t + self->around[0] * self->around[0]) * (t + self->around[0]);
+			/* towards what is around, as Newton has it, whatever the step */
+			to = (up * self->around[0] + self->around[3] * self->around[2]) / (up + self->around[3]);
+			share = 1.0 - exp (-(up + self->around[3]) * dt / (l->density * l->heat_capacity * h));
+			c[CARGO_HEAT] += h * share * (to - t);
+		}
+		for (k = 0; k < self->n_matters; k++)
+		{
+			const LrgLiquidMatter *m = self->matters[k];
+			const gdouble          speed = hypot (self->mx[s], self->mz[s]) / h;
+			gdouble                falls;
+			gdouble                pull;
+			gdouble                needs;
+
+			if (m->diameter <= 0.0f || (c[CARGO_MATTER + k] <= 0.0 && c[CARGO_BED + k] <= 0.0))
+				continue;
+			falls = _lrg_liquid_grain_speed (m, l->density, l->viscosity, (gfloat) (c[CARGO_MATTER + k] / h), (gfloat) self->gravity);
+			if (falls <= 0.0)
+				continue;
+			/* the drag of the flow on the floor against what stirs grains up
+			 * (Shields 1936); what lies there goes with the excess
+			 * (Partheniades 1965) */
+			pull = l->density * self->gravity * self->manning * self->manning * speed * speed / cbrt (h);
+			needs = 0.047 * (m->density - l->density) * self->gravity * m->diameter;
+			{
+				const gdouble down = c[CARGO_MATTER + k] * (1.0 - exp (-falls * dt / h));
+				const gdouble up = pull > needs ? c[CARGO_BED + k] * (1.0 - exp (-MIN (pull / needs - 1.0, 10.0) * 0.1 * dt)) : 0.0;
+
+				c[CARGO_MATTER + k] += up - down;
+				c[CARGO_BED + k] += down - up;
+			}
+		}
+	}
+	if (self->film != NULL)
+		spread_film (self, dt);
 }
 
 /* At the start of an advance, and how far the surface has moved at its end. */
@@ -1674,6 +2008,19 @@ step (LrgLiquidFlow *self,
 	run_pass (self, n, state_pass);
 	for (i = 0; i < G_N_ELEMENTS (self->fastest); i++)
 		fastest = MAX (fastest, self->fastest[i]);
+	if (self->cargo != NULL)
+	{
+		/* before commit_pass(), so that the depths are still those the liquid
+		 * left from */
+		for (i = 0; i < n; i++)
+		{
+			const guint32 s = g_array_index (self->wet, guint32, i);
+
+			memcpy (&self->old_cargo[(gsize) s * N_CARGO], &self->cargo[(gsize) s * N_CARGO], sizeof (gdouble) * N_CARGO);
+		}
+		run_pass (self, n, cargo_pass);
+		count_cargo_out (self);
+	}
 	run_pass (self, n, commit_pass);
 	for (i = 0; i < G_N_ELEMENTS (self->lost); i++)
 	{
@@ -1800,6 +2147,49 @@ spans_under (LrgLiquidFlow *self,
 	}
 }
 
+/* A floor's liquid was @before metres deep: what came has what is brought now,
+ * what went took its share.  Bodies only make room, they are neither warm nor
+ * muddy. */
+static void start_cargo (LrgLiquidFlow *self);
+
+static void
+bring_cargo (LrgLiquidFlow *self,
+             guint32        s,
+             gdouble        before,
+             gboolean       by_body)
+{
+	gdouble      *c = &self->cargo[(gsize) s * N_CARGO];
+	const gdouble more = self->h[s] - before;
+	const gdouble area = SPAN (self, s)->area * self->dx * self->dx;
+	gint          q;
+
+	if (by_body)
+	{
+		if (before > DRY)
+			c[CARGO_HEAT] *= self->h[s] / before;
+		return;
+	}
+	if (more > 0.0)
+	{
+		const gdouble t = self->brought_heat > 0.0 ? self->brought_heat : self->liquid->temperature;
+
+		c[CARGO_HEAT] += more * (_lrg_liquid_heat_of (self->liquid, (gfloat) t) - CELSIUS);
+		for (q = 0; q < MATTERS; q++)
+			c[CARGO_MATTER + q] += more * self->brought[q];
+		return;
+	}
+	for (q = 0; q < N_CARGO && before > 0.0; q++)
+	{
+		const gdouble goes = c[q] * -more / before;
+
+		/* a drain is under the film, and leaves what lies */
+		if ((q >= CARGO_BED && q < CARGO_HEAT) || (q >= CARGO_FILM && self->h[s] > DRY))
+			continue;
+		c[q] -= goes;
+		self->cargo_left[q] += goes * area;
+	}
+}
+
 /* Adds or takes a volume, or with @by_body the room a body takes; returns what
  * was done. */
 static gdouble
@@ -1837,6 +2227,8 @@ change_volume (LrgLiquidFlow *self,
 		self->h[s] = MAX (before + dh, 0.0);
 		if (by_body)
 			self->pushed[s] += dh * SPAN (self, s)->area * cell;
+		if (self->cargo != NULL)
+			bring_cargo (self, s, before, by_body);
 		if (volume > 0.0)
 		{
 			activate (self, s);
@@ -2030,6 +2422,16 @@ lrg_liquid_flow_finalize (GObject *object)
 	g_clear_weak_pointer (&self->shown);
 	g_clear_pointer (&self->snapshot, lrg_air_snapshot_unref);
 	lrg_liquid_free (self->liquid);
+	g_clear_pointer (&self->film, lrg_liquid_free);
+	{
+		guint k;
+
+		for (k = 0; k < self->n_matters; k++)
+			lrg_liquid_matter_free (self->matters[k]);
+	}
+	g_free (self->cargo);
+	g_free (self->old_cargo);
+	g_free (self->gone);
 	g_clear_pointer (&self->spans, g_array_unref);
 	g_clear_pointer (&self->links, g_array_unref);
 	g_array_unref (self->wet);
@@ -2316,6 +2718,41 @@ lrg_liquid_flow_add_volume (LrgLiquidFlow *self,
 }
 
 gfloat
+_lrg_liquid_flow_add_loaded (LrgLiquidFlow *self,
+                             const gfloat  *point,
+                             gfloat         radius,
+                             gfloat         volume,
+                             const gfloat  *velocity,
+                             gdouble        temperature,
+                             const gdouble *matter)
+{
+	const gdouble heat = self->brought_heat;
+	gdouble       brought[MATTERS];
+	gfloat        done;
+
+	memcpy (brought, self->brought, sizeof brought);
+	self->brought_heat = temperature;
+	memcpy (self->brought, matter, sizeof self->brought);
+	done = lrg_liquid_flow_add_volume (self, point, radius, volume, velocity);
+	self->brought_heat = heat;
+	memcpy (self->brought, brought, sizeof brought);
+	return done;
+}
+
+const LrgLiquidMatter *
+_lrg_liquid_flow_get_matter (LrgLiquidFlow *self,
+                             guint          number)
+{
+	return number < self->n_matters ? self->matters[number] : NULL;
+}
+
+gboolean
+_lrg_liquid_flow_is_warm (LrgLiquidFlow *self)
+{
+	return self->warm;
+}
+
+gfloat
 lrg_liquid_flow_fill (LrgLiquidFlow *self,
                       const gfloat  *point,
                       gfloat         surface)
@@ -2350,8 +2787,12 @@ lrg_liquid_flow_fill (LrgLiquidFlow *self,
 			continue;
 		if (want > self->h[i])
 		{
-			volume += (want - self->h[i]) * s->area * self->dx * self->dx;
+			const gdouble before = self->h[i];
+
+			volume += (want - before) * s->area * self->dx * self->dx;
 			self->h[i] = want;
+			if (self->cargo != NULL)
+				bring_cargo (self, i, before, FALSE);
 			activate (self, i);
 		}
 		for (e = self->first_link[i]; e < LAST_LINK (self, i); e++)
@@ -2485,6 +2926,8 @@ pour (LrgLiquidFlow *self,
 			if (!s->sky)
 				continue;
 			self->h[i] += self->rain * dt;
+			if (self->cargo != NULL)
+				self->cargo[(gsize) i * N_CARGO + CARGO_HEAT] += self->rain * dt * ((self->warm && self->around[1] > 0.0 ? self->around[0] : self->liquid->temperature) - CELSIUS);
 			self->added += self->rain * dt * s->area * self->dx * self->dx;
 			activate (self, i);
 		}
@@ -2526,7 +2969,7 @@ lrg_liquid_flow_advance (LrgLiquidFlow *self,
 	pouring = self->rain > 0.0 || self->wind != NULL;
 	for (i = 0; i < self->sources->len; i++)
 		pouring |= g_array_index (self->sources, Source, i).rate != 0.0;
-	if (self->still && !pouring)
+	if (self->still && !pouring && self->cargo == NULL)
 	{
 		g_array_set_size (self->falls, 0);
 		return 0;
@@ -2551,6 +2994,8 @@ lrg_liquid_flow_advance (LrgLiquidFlow *self,
 		ahead -= now;
 		steps++;
 	}
+	if (self->cargo != NULL)
+		change_cargo (self, dt);
 	drop_dry (self);
 	memset (self->fastest, 0, sizeof self->fastest);
 	run_pass (self, self->wet->len, moved_pass);
@@ -2604,6 +3049,7 @@ lrg_liquid_flow_advance (LrgLiquidFlow *self,
 			fall.width = (gfloat) (l->width * self->dx);
 			fall.height = (gfloat) (l->sill - SPAN (self, to)->floor - self->h[to]);
 			fall.rate = (gfloat) (fabs (flux->fallen) / dt);
+			load_fall (self, flux->fallen > 0.0 ? l->a : l->b, &fall);
 			if (fall.height > 0.02f)
 				g_array_append_val (self->falls, fall);
 		}
@@ -2979,6 +3425,58 @@ _lrg_liquid_flow_get_unrest (LrgLiquidFlow *self)
 	return volume > 1e-6 ? going / volume : 0.0;
 }
 
+/* The surface has one colour: that of all the liquid stirred together, with its
+ * mud and the film on it, as warm as it is on average. */
+static void
+tint_surface (LrgLiquidFlow   *self,
+              LrgWaterSurface *surface)
+{
+	LrgLiquid look = *self->liquid;
+	gdouble   sum[N_CARGO] = { 0.0 };
+	gdouble   volume = 0.0;
+	gdouble   color[3];
+	gdouble   all;
+	guint     i;
+	guint     k;
+	gint      q;
+
+	for (i = 0; i < self->wet->len; i++)
+	{
+		const guint32 s = g_array_index (self->wet, guint32, i);
+
+		volume += self->h[s] * SPAN (self, s)->area;
+		for (q = 0; q < N_CARGO; q++)
+			sum[q] += self->cargo[(gsize) s * N_CARGO + q] * SPAN (self, s)->area;
+	}
+	if (volume <= 0.0)
+		return;
+	all = look.absorption[0] + look.absorption[1] + look.absorption[2] + 1e-3;
+	for (k = 0; k < 3; k++)
+		color[k] = look.color[k] * all;
+	for (i = 0; i <= self->n_matters; i++)
+	{
+		const gboolean film = i == self->n_matters;
+		const gfloat  *a = film ? (self->film != NULL ? self->film->absorption : NULL) : self->matters[i]->absorption;
+		const gfloat  *c = film ? (self->film != NULL ? self->film->color : NULL) : self->matters[i]->color;
+		const gdouble  much = (film ? sum[CARGO_FILM] : sum[CARGO_MATTER + i]) / volume;
+		gdouble        w;
+
+		if (a == NULL)
+			continue;
+		w = much * (a[0] + a[1] + a[2]);
+		for (k = 0; k < 3; k++)
+		{
+			look.absorption[k] += (gfloat) (much * a[k]);
+			color[k] += w * c[k];
+		}
+		all += w;
+	}
+	for (k = 0; k < 3; k++)
+		look.color[k] = (gfloat) (color[k] / all);
+	look.temperature = _lrg_liquid_temperature_of (self->liquid, (gfloat) (sum[CARGO_HEAT] / volume + CELSIUS));
+	lrg_liquid_setup_surface (&look, surface);
+}
+
 gboolean
 lrg_liquid_flow_update_surface (LrgLiquidFlow   *self,
                                 LrgWaterSurface *surface)
@@ -3002,6 +3500,8 @@ lrg_liquid_flow_update_surface (LrgLiquidFlow   *self,
 	g_array_unref (skin.slopes);
 	g_array_unref (skin.foam);
 	g_array_unref (skin.indices);
+	if (self->cargo != NULL)
+		tint_surface (self, surface);
 	g_set_weak_pointer (&self->shown, surface);
 	self->surface_dirty = FALSE;
 	return TRUE;
@@ -3025,6 +3525,234 @@ lrg_liquid_flow_create_mesh (LrgLiquidFlow *self)
 	return mesh;
 }
 
+/* ==========================================================================
+ * What it carries
+ * ========================================================================== */
+
+/* From now on every floor knows what is in its liquid. */
+static void
+start_cargo (LrgLiquidFlow *self)
+{
+	const gdouble t = _lrg_liquid_heat_of (self->liquid, self->liquid->temperature) - CELSIUS;
+	guint         i;
+
+	if (self->cargo != NULL)
+		return;
+	self->cargo = g_new0 (gdouble, (gsize) MAX (self->room, 1u) * N_CARGO);
+	self->old_cargo = g_new0 (gdouble, (gsize) MAX (self->room, 1u) * N_CARGO);
+	self->gone = g_new0 (gdouble, MAX (self->room, 1u));
+	for (i = 0; i < self->spans->len; i++)
+		self->cargo[(gsize) i * N_CARGO + CARGO_HEAT] = self->h[i] * t;
+}
+
+guint
+lrg_liquid_flow_add_matter (LrgLiquidFlow         *self,
+                            const LrgLiquidMatter *matter)
+{
+	g_return_val_if_fail (LRG_IS_LIQUID_FLOW (self), G_MAXUINT);
+	g_return_val_if_fail (matter != NULL, G_MAXUINT);
+	if (self->n_matters >= MATTERS)
+		return G_MAXUINT;
+	start_cargo (self);
+	self->matters[self->n_matters] = _lrg_liquid_matter_copy_checked (matter);
+	return self->n_matters++;
+}
+
+void
+lrg_liquid_flow_set_added (LrgLiquidFlow *self,
+                           gfloat         temperature,
+                           const gfloat  *matter)
+{
+	guint k;
+
+	g_return_if_fail (LRG_IS_LIQUID_FLOW (self));
+	for (k = 0; k < MATTERS; k++)
+		self->brought[k] = matter != NULL && k < self->n_matters && matter[k] > 0.0f
+		                       ? MIN (matter[k], self->matters[k]->density * self->matters[k]->packing)
+		                       : 0.0;
+	self->brought_heat = temperature >= 0.1f && temperature <= 1e5f ? temperature : 0.0;
+	if (self->brought_heat > 0.0)
+	{
+		start_cargo (self);
+		self->warm = TRUE;
+	}
+}
+
+void
+lrg_liquid_flow_set_surroundings (LrgLiquidFlow *self,
+                                  gfloat         air_temperature,
+                                  gfloat         air_transfer,
+                                  gfloat         wall_temperature,
+                                  gfloat         wall_transfer)
+{
+	g_return_if_fail (LRG_IS_LIQUID_FLOW (self));
+	self->around[0] = air_temperature >= 0.1f && air_temperature <= 1e5f ? air_temperature : 293.15;
+	self->around[1] = air_transfer > 0.0f ? MIN (air_transfer, 1e6f) : 0.0;
+	self->around[2] = wall_temperature >= 0.1f && wall_temperature <= 1e5f ? wall_temperature : 293.15;
+	self->around[3] = wall_transfer > 0.0f ? MIN (wall_transfer, 1e6f) : 0.0;
+	start_cargo (self);
+	self->warm = TRUE;
+}
+
+/* Adds @amount of one thing, or as much as there is of it, to the liquid under
+ * a circle; how much came to be there. */
+static gdouble
+give_cargo (LrgLiquidFlow *self,
+            const gfloat  *point,
+            gdouble        radius,
+            gint           what,
+            gdouble        amount)
+{
+	g_autoptr(GArray) under = g_array_new (FALSE, FALSE, sizeof (guint32));
+	const gdouble     cell = self->dx * self->dx;
+	gdouble           area = 0.0;
+	guint             i;
+
+	if (!liquid_is_finite3 (point) || isnan (radius) || !isfinite (amount) || fabs (amount) > 1e12)
+		return 0.0;
+	spans_under (self, point, radius, under);
+	for (i = 0; i < under->len; i++)
+		if (self->h[g_array_index (under, guint32, i)] > DRY)
+			area += SPAN (self, g_array_index (under, guint32, i))->area * cell;
+	if (area <= 0.0)
+		return 0.0;
+	start_cargo (self);
+	for (i = 0; i < under->len; i++)
+	{
+		const guint32 s = g_array_index (under, guint32, i);
+
+		if (self->h[s] > DRY)
+		{
+			self->cargo[(gsize) s * N_CARGO + (guint) what] += amount / area;
+			if (what == CARGO_FILM)
+				self->cargo[(gsize) s * N_CARGO + CARGO_AGE] += amount / area * self->clock;
+		}
+	}
+	disturb (self);
+	return amount;
+}
+
+gdouble
+lrg_liquid_flow_give_matter (LrgLiquidFlow *self,
+                             const gfloat  *point,
+                             gfloat         radius,
+                             guint          matter,
+                             gdouble        kilograms)
+{
+	g_return_val_if_fail (LRG_IS_LIQUID_FLOW (self), 0.0);
+	g_return_val_if_fail (point != NULL, 0.0);
+	return matter < self->n_matters && kilograms > 0.0 ? give_cargo (self, point, radius, CARGO_MATTER + (gint) matter, kilograms) : 0.0;
+}
+
+gdouble
+lrg_liquid_flow_give_heat (LrgLiquidFlow *self,
+                           const gfloat  *point,
+                           gfloat         radius,
+                           gdouble        joules)
+{
+	const gdouble room = (gdouble) self->liquid->density * self->liquid->heat_capacity;
+
+	g_return_val_if_fail (LRG_IS_LIQUID_FLOW (self), 0.0);
+	g_return_val_if_fail (point != NULL, 0.0);
+	self->warm = TRUE;
+	start_cargo (self);
+	return give_cargo (self, point, radius, CARGO_HEAT, joules / room) * room;
+}
+
+gdouble
+lrg_liquid_flow_add_film (LrgLiquidFlow   *self,
+                          const LrgLiquid *film,
+                          const gfloat    *point,
+                          gfloat           radius,
+                          gdouble          volume)
+{
+	g_return_val_if_fail (LRG_IS_LIQUID_FLOW (self), 0.0);
+	g_return_val_if_fail (point != NULL, 0.0);
+	if (!(volume > 0.0))
+		return 0.0;
+	if (self->film == NULL)
+	{
+		if (film == NULL || lrg_liquid_mixes_with (film, self->liquid) || !(film->density < self->liquid->density))
+			return 0.0;
+		self->film = _lrg_liquid_copy_checked (film);
+		self->film_pull = 10.19 * self->gravity * (1.0 - self->film->density / self->liquid->density) /
+		                  sqrt (MAX (self->liquid->viscosity, 1e-7f) / self->liquid->density);
+	}
+	return give_cargo (self, point, radius, CARGO_FILM, volume);
+}
+
+const LrgLiquid *
+lrg_liquid_flow_get_film (LrgLiquidFlow *self)
+{
+	g_return_val_if_fail (LRG_IS_LIQUID_FLOW (self), NULL);
+	return self->film;
+}
+
+gboolean
+lrg_liquid_flow_get_load (LrgLiquidFlow *self,
+                          const gfloat  *point,
+                          LrgLiquidLoad *out)
+{
+	const gdouble *c;
+	gint           s;
+	guint          k;
+
+	g_return_val_if_fail (LRG_IS_LIQUID_FLOW (self), FALSE);
+	g_return_val_if_fail (point != NULL && out != NULL, FALSE);
+	memset (out, 0, sizeof *out);
+	out->temperature = self->liquid->temperature;
+	s = span_near (self, point);
+	if (s < 0)
+		return FALSE;
+	if (self->cargo == NULL)
+		return self->h[s] > DRY;
+	c = &self->cargo[(gsize) s * N_CARGO];
+	for (k = 0; k < MATTERS; k++)
+	{
+		out->matter[k] = self->h[s] > DRY ? (gfloat) (c[CARGO_MATTER + k] / self->h[s]) : 0.0f;
+		out->settled[k] = (gfloat) c[CARGO_BED + k];
+	}
+	if (self->h[s] > DRY)
+		out->temperature = _lrg_liquid_temperature_of (self->liquid, (gfloat) (c[CARGO_HEAT] / self->h[s] + CELSIUS));
+	out->film = (gfloat) c[CARGO_FILM];
+	return self->h[s] > DRY;
+}
+
+void
+lrg_liquid_flow_get_totals (LrgLiquidFlow   *self,
+                            LrgLiquidTotals *out,
+                            LrgLiquidTotals *out_left)
+{
+	const gdouble cell = self->dx * self->dx;
+	const gdouble room = (gdouble) self->liquid->density * self->liquid->heat_capacity;
+	gdouble       sum[N_CARGO] = { 0.0 };
+	guint         i;
+	gint          q;
+
+	g_return_if_fail (LRG_IS_LIQUID_FLOW (self));
+	for (i = 0; i < self->spans->len && self->cargo != NULL; i++)
+		for (q = 0; q < N_CARGO; q++)
+			sum[q] += self->cargo[(gsize) i * N_CARGO + q] * SPAN (self, i)->area * cell;
+	if (out != NULL)
+	{
+		memset (out, 0, sizeof *out);
+		out->volume[0] = lrg_liquid_flow_get_volume (self);
+		out->volume[1] = sum[CARGO_FILM];
+		for (q = 0; q < MATTERS; q++)
+			out->matter[q] = sum[CARGO_MATTER + q] + sum[CARGO_BED + q];
+		out->heat = sum[CARGO_HEAT] * room;
+		out->temperature = out->volume[0] > 0.0 && self->cargo != NULL ? sum[CARGO_HEAT] / out->volume[0] + CELSIUS : self->liquid->temperature;
+	}
+	if (out_left == NULL)
+		return;
+	memset (out_left, 0, sizeof *out_left);
+	lrg_liquid_flow_get_passed_volume (self, NULL, &out_left->volume[0], NULL);
+	out_left->volume[1] = self->cargo_left[CARGO_FILM];
+	for (q = 0; q < MATTERS; q++)
+		out_left->matter[q] = self->cargo_left[CARGO_MATTER + q];
+	out_left->heat = self->cargo_left[CARGO_HEAT] * room;
+}
+
 void
 lrg_liquid_setup_surface (const LrgLiquid *self,
                           LrgWaterSurface *surface)
@@ -3040,6 +3768,17 @@ lrg_liquid_setup_surface (const LrgLiquid *self,
 	deep.g = (guint8) (CLAMP (self->color[1], 0.0f, 1.0f) * 255.0f);
 	deep.b = (guint8) (CLAMP (self->color[2], 0.0f, 1.0f) * 255.0f);
 	deep.a = 255;
+	if (self->temperature > 800.0f)
+	{
+		/* what is hot shines, whatever colour it has */
+		guint8 *to[3] = { &deep.r, &deep.g, &deep.b };
+		gfloat  glow[3];
+		guint   k;
+
+		lrg_liquid_get_glow (self->temperature, glow);
+		for (k = 0; k < 3; k++)
+			*to[k] = (guint8) (255.0f * powf (CLAMP (powf (*to[k] / 255.0f, 2.2f) + self->emissivity * glow[k], 0.0f, 1.0f), 1.0f / 2.2f));
+	}
 	shallow = deep;
 	/* foam of a coloured liquid has some of its colour */
 	dull = MIN (self->absorption[1] / 50.0f, 0.6f);
@@ -3375,7 +4114,8 @@ _lrg_liquid_flow_to_text (LrgLiquidFlow *self)
 
 	memset (&head, 0, sizeof head);
 	head.magic = SAVE_MAGIC;
-	head.version = 1;
+	/* the second has with each column what it carries */
+	head.version = self->cargo != NULL ? 2 : 1;
 	head.cell = (gfloat) self->dx;
 	memcpy (head.origin, self->origin, sizeof head.origin);
 	g_byte_array_append (all, (const guint8 *) &head, sizeof head);
@@ -3397,6 +4137,18 @@ _lrg_liquid_flow_to_text (LrgLiquidFlow *self)
 		c.mx = (gfloat) (self->mx[s] * h[s] / self->h[s]);
 		c.mz = (gfloat) (self->mz[s] * h[s] / self->h[s]);
 		g_byte_array_append (all, (const guint8 *) &c, sizeof c);
+		if (self->cargo != NULL)
+		{
+			gfloat lot[N_CARGO];
+			gint   q;
+
+			for (q = 0; q < N_CARGO; q++)
+				lot[q] = (gfloat) self->cargo[(gsize) s * N_CARGO + q];
+			/* times count from when it was saved */
+			lot[CARGO_AGE] -= lot[CARGO_FILM] * (gfloat) self->clock;
+			lot[CARGO_HEAT] *= c.h / (gfloat) self->h[s];
+			g_byte_array_append (all, (const guint8 *) lot, sizeof lot);
+		}
 		head.n++;
 	}
 	memcpy (all->data, &head, sizeof head);
@@ -3413,13 +4165,15 @@ _lrg_liquid_flow_from_text (LrgLiquidFlow *self,
 	SaveHead           head;
 	gdouble            shift[2];
 	gboolean           same;
+	gsize              row;
 	guint              i;
 
 	if (data == NULL || size < sizeof head)
 		return FALSE;
 	memcpy (&head, data, sizeof head);
-	if (head.magic != SAVE_MAGIC || head.version != 1 || (size - sizeof head) / sizeof (Column) != head.n ||
-	    (size - sizeof head) % sizeof (Column) != 0 || !(head.cell > 1e-4f && head.cell < 1e4f) || !isfinite (head.origin[0]) ||
+	row = sizeof (Column) + (head.version == 2 ? sizeof (gfloat) * N_CARGO : 0);
+	if (head.magic != SAVE_MAGIC || (head.version != 1 && head.version != 2) || (size - sizeof head) / row != head.n ||
+	    (size - sizeof head) % row != 0 || !(head.cell > 1e-4f && head.cell < 1e4f) || !isfinite (head.origin[0]) ||
 	    !isfinite (head.origin[1]) || !isfinite (head.origin[2]))
 		return FALSE;
 	for (i = 0; i < self->wet->len; i++)
@@ -3428,7 +4182,11 @@ _lrg_liquid_flow_from_text (LrgLiquidFlow *self,
 
 		self->left += self->h[s] * SPAN (self, s)->area * cell;
 		self->h[s] = self->mx[s] = self->mz[s] = 0.0;
+		if (self->cargo != NULL)
+			memset (&self->cargo[(gsize) s * N_CARGO], 0, sizeof (gdouble) * N_CARGO);
 	}
+	if (head.version == 2)
+		start_cargo (self);
 	/* the box may have been moved or cut differently since */
 	shift[0] = (head.origin[0] - self->origin[0]) / self->dx;
 	shift[1] = (head.origin[2] - self->origin[2]) / self->dx;
@@ -3443,7 +4201,7 @@ _lrg_liquid_flow_from_text (LrgLiquidFlow *self,
 		gdouble       volume;
 		gint          s = -1;
 
-		memcpy (&c, data + sizeof head + i * sizeof c, sizeof c);
+		memcpy (&c, data + sizeof head + i * row, sizeof c);
 		if (!isfinite (c.floor) || !isfinite (c.h) || !isfinite (c.mx) || !isfinite (c.mz) || !(c.h > 0.0f && c.h < 1e5f))
 			continue;
 		/* the middle of the column, in cells of now */
@@ -3458,6 +4216,20 @@ _lrg_liquid_flow_from_text (LrgLiquidFlow *self,
 			self->mx[s] = CLAMP (c.mx, -FASTEST * c.h, FASTEST * c.h);
 			self->mz[s] = CLAMP (c.mz, -FASTEST * c.h, FASTEST * c.h);
 			activate (self, (guint32) s);
+			if (head.version == 2)
+			{
+				gdouble *to = &self->cargo[(gsize) s * N_CARGO];
+				gfloat   lot[N_CARGO];
+				gint     q;
+
+				memcpy (lot, data + sizeof head + i * row + sizeof c, sizeof lot);
+				for (q = 0; q < N_CARGO; q++)
+					if (isfinite (lot[q]) && fabsf (lot[q]) < 1e9f && (lot[q] >= 0.0f || q >= CARGO_HEAT))
+						to[q] += lot[q];
+				to[CARGO_AGE] += to[CARGO_FILM] * self->clock;
+			}
+			else if (self->cargo != NULL)
+				bring_cargo (self, (guint32) s, self->h[s] - c.h, FALSE);
 		}
 		else
 		{

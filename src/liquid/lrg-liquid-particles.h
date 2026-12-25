@@ -25,6 +25,7 @@
 #include "../physics/lrg-physics-shape.h"
 #include "../scene/lrg-mesh-data.h"
 #include "lrg-liquid.h"
+#include "lrg-liquid-matter.h"
 #include "lrg-liquid-flow.h"
 
 G_BEGIN_DECLS
@@ -109,6 +110,17 @@ guint lrg_liquid_particles_add_liquid (LrgLiquidParticles *self,
                                        const LrgLiquid    *liquid);
 
 /**
+ * lrg_liquid_particles_get_n_liquids:
+ * @self: an #LrgLiquidParticles
+ *
+ * Returns: how many liquids there are, one at first
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+guint lrg_liquid_particles_get_n_liquids (LrgLiquidParticles *self);
+
+/**
  * lrg_liquid_particles_get_liquid:
  * @self: an #LrgLiquidParticles
  * @number: the number of a liquid
@@ -120,6 +132,156 @@ guint lrg_liquid_particles_add_liquid (LrgLiquidParticles *self,
 LRG_AVAILABLE_IN_ALL
 const LrgLiquid * lrg_liquid_particles_get_liquid (LrgLiquidParticles *self,
                                                    guint               number);
+
+/**
+ * LRG_LIQUID_PARTICLES_MAX_MATTERS:
+ *
+ * How many kinds of matter one #LrgLiquidParticles can carry.
+ *
+ * Since: 0.36
+ */
+#define LRG_LIQUID_PARTICLES_MAX_MATTERS (3)
+
+/**
+ * lrg_liquid_particles_add_matter:
+ * @self: an #LrgLiquidParticles
+ * @matter: what the liquid can carry from now on
+ *
+ * Salt, dye, mud: it moves with the liquid, spreads where that is stirred,
+ * makes it heavier and coloured, and settles.  None is there until
+ * lrg_liquid_particles_give_matter() or lrg_liquid_particles_set_added().
+ *
+ * Returns: its number, or %G_MAXUINT when there are
+ *   %LRG_LIQUID_PARTICLES_MAX_MATTERS already
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+guint lrg_liquid_particles_add_matter (LrgLiquidParticles    *self,
+                                       const LrgLiquidMatter *matter);
+
+/**
+ * lrg_liquid_particles_get_matter:
+ * @self: an #LrgLiquidParticles
+ * @number: the number of a matter
+ *
+ * Returns: (transfer none) (nullable): the matter
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+const LrgLiquidMatter * lrg_liquid_particles_get_matter (LrgLiquidParticles *self,
+                                                         guint               number);
+
+/**
+ * lrg_liquid_particles_set_added:
+ * @self: an #LrgLiquidParticles
+ * @temperature: in kelvin; 0: as each liquid's numbers are for
+ * @matter: (array fixed-size=3) (nullable): kg/m3 of each matter; %NULL: none
+ *
+ * What liquid that is added from now on is like: that of
+ * lrg_liquid_particles_add_box(), lrg_liquid_particles_add_ball(), and of jets
+ * made after this.
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_liquid_particles_set_added (LrgLiquidParticles *self,
+                                     gfloat              temperature,
+                                     const gfloat       *matter);
+
+/**
+ * lrg_liquid_particles_set_surroundings:
+ * @self: an #LrgLiquidParticles
+ * @air_temperature: in kelvin
+ * @air_transfer: W/(m2 K) through the surface: some 5 to 10 in a still room,
+ *   50 in a wind; hot liquid shines as well.  0: no heat goes there
+ * @wall_temperature: of all that is solid, in kelvin
+ * @wall_transfer: W/(m2 K) into it: 200 for glass or stone, more for metal; 0:
+ *   none
+ *
+ * Lets the liquid cool or warm.  Without this it keeps its heat.
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_liquid_particles_set_surroundings (LrgLiquidParticles *self,
+                                            gfloat              air_temperature,
+                                            gfloat              air_transfer,
+                                            gfloat              wall_temperature,
+                                            gfloat              wall_transfer);
+
+/**
+ * lrg_liquid_particles_give_heat:
+ * @self: an #LrgLiquidParticles
+ * @center: (array fixed-size=3): the middle of a ball
+ * @radius: of it in metres
+ * @joules: below 0 takes heat away
+ *
+ * Heats the liquid in a ball: a flame under it, a spark.  When there is none
+ * there it waits until there is.
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_liquid_particles_give_heat (LrgLiquidParticles *self,
+                                     const gfloat       *center,
+                                     gfloat              radius,
+                                     gdouble             joules);
+
+/**
+ * lrg_liquid_particles_give_matter:
+ * @self: an #LrgLiquidParticles
+ * @center: (array fixed-size=3): the middle of a ball
+ * @radius: of it in metres
+ * @matter: the number of a matter
+ * @kilograms: how much
+ *
+ * Puts matter into the liquid in a ball: blood from a wound, mud that is
+ * stirred up, a drop of ink.  When there is no liquid there it waits until
+ * there is.
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_liquid_particles_give_matter (LrgLiquidParticles *self,
+                                       const gfloat       *center,
+                                       gfloat              radius,
+                                       guint               matter,
+                                       gdouble             kilograms);
+
+/**
+ * lrg_liquid_particles_read_loads:
+ * @self: an #LrgLiquidParticles
+ * @out_n: (out): how many
+ *
+ * What the particles carry, in the order of lrg_liquid_particles_read(): the
+ * shares of the four liquids, kg/m3 of the three matters, and the temperature
+ * in kelvin, 8 floats each.  On the graphics card this waits.
+ *
+ * Returns: (transfer none) (array length=out_n) (nullable): the numbers, valid
+ *   until the next call, %NULL while no particle has numbers of its own
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+const gfloat * lrg_liquid_particles_read_loads (LrgLiquidParticles *self,
+                                                guint              *out_n);
+
+/**
+ * lrg_liquid_particles_get_totals:
+ * @self: an #LrgLiquidParticles
+ * @out: (out caller-allocates): the sums
+ *
+ * Adds up everything there is.  On the graphics card this waits.
+ *
+ * Returns: %FALSE when only the volumes are known, as nothing carries anything
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_liquid_particles_get_totals (LrgLiquidParticles *self,
+                                          LrgLiquidTotals    *out);
 
 /**
  * lrg_liquid_particles_set_gravity:
@@ -150,6 +312,21 @@ LRG_AVAILABLE_IN_ALL
 void lrg_liquid_particles_set_quality (LrgLiquidParticles *self,
                                        guint               iterations,
                                        guint               max_steps);
+
+/**
+ * lrg_liquid_particles_set_tolerance:
+ * @self: an #LrgLiquidParticles
+ * @tolerance: what may be left of the forces, against the weight of the
+ *   liquid; 0.01 at first, 0.001 for films and measurements
+ *
+ * How exactly the friction inside of thick liquid is solved.  It takes as many
+ * rounds as that needs, whatever the viscosity; water has none of it.
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_liquid_particles_set_tolerance (LrgLiquidParticles *self,
+                                         gfloat              tolerance);
 
 /**
  * lrg_liquid_particles_set_snapshot:
@@ -402,6 +579,23 @@ void lrg_liquid_particles_set_wind (LrgLiquidParticles *self,
 LRG_AVAILABLE_IN_ALL
 guint lrg_liquid_particles_advance (LrgLiquidParticles *self,
                                     gfloat              dt);
+
+/**
+ * lrg_liquid_particles_get_pressure:
+ * @self: an #LrgLiquidParticles
+ * @point: (array fixed-size=3): where, in the world
+ *
+ * The pressure in the cell around a point after the last step, against that of
+ * the air: weight, impact and the pull of the surface, 2 sigma / r in a drop.
+ * With particles on the graphics card this waits for it.
+ *
+ * Returns: Pa; 0 where there is no liquid
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+gfloat lrg_liquid_particles_get_pressure (LrgLiquidParticles *self,
+                                          const gfloat       *point);
 
 /**
  * lrg_liquid_particles_get_count:

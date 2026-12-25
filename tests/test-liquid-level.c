@@ -317,6 +317,97 @@ test_tank (void)
 	g_assert_null (lrg_liquid_particles_component_get_buoyancy (component));
 }
 
+/* Taps of other liquids, mud, heat and a film of oil, as a level has them: in a
+ * tank of particles, and on floors. */
+static void
+test_brought (void)
+{
+	g_autoptr(LrgWorld3D)                  world = lrg_world3d_new ();
+	g_autoptr(LrgEntity3D)                 tank = lrg_entity3d_new ();
+	g_autoptr(LrgEntity3D)                 tap = lrg_entity3d_new ();
+	g_autoptr(LrgEntity3D)                 wound = lrg_entity3d_new ();
+	g_autoptr(LrgLiquidParticlesComponent) component = NULL;
+	g_autoptr(LrgLiquidSourceComponent)    jet = NULL;
+	g_autoptr(LrgLiquidSourceComponent)    dirt = NULL;
+	const gfloat                           above[3] = { 0.0f, 0.15f, 0.0f };
+	const gfloat                           in[3] = { 0.1f, -0.1f, 0.0f };
+	LrgLiquidParticles                    *p;
+	LrgLiquidTotals                        totals;
+	g_autofree gchar                      *name = NULL;
+
+	component = g_object_new (LRG_TYPE_LIQUID_PARTICLES_COMPONENT, "size-x", 0.4f, "size-y", 0.4f, "size-z", 0.4f, "cell", 0.025f, "fill", 0.2f,
+	                          "max-particles", 40000, "temperature", 300.0f, "air-transfer", 10.0f, "wall-transfer", 0.0f, NULL);
+	jet = g_object_new (LRG_TYPE_LIQUID_SOURCE_COMPONENT, "jet", TRUE, "rate", 1.0f, "radius", 0.02f, "velocity-y", -0.5f, "liquid", "oil",
+	                    "temperature", 350.0f, NULL);
+	dirt = g_object_new (LRG_TYPE_LIQUID_SOURCE_COMPONENT, "rate", 0.0f, "radius", 0.05f, "matter", "mud", "matter-rate", 0.01f, "heat", 1000.0f, NULL);
+	g_object_get (jet, "liquid", &name, NULL);
+	g_assert_cmpstr (name, ==, "oil");
+	lrg_entity3d_add_component (tank, LRG_COMPONENT (component));
+	lrg_entity3d_add_component (tap, LRG_COMPONENT (jet));
+	lrg_entity3d_add_component (wound, LRG_COMPONENT (dirt));
+	lrg_entity3d_set_position (tap, above);
+	lrg_entity3d_set_position (wound, in);
+	lrg_world3d_add_entity (world, tank);
+	lrg_world3d_add_entity (world, tap);
+	lrg_world3d_add_entity (world, wound);
+	run (world, 2.0);
+	p = lrg_liquid_particles_component_get_particles (component);
+	g_assert_nonnull (p);
+	g_assert_nonnull (lrg_liquid_particles_get_liquid (p, 1));
+	g_assert_cmpfloat (lrg_liquid_particles_get_liquid (p, 1)->density, ==, 911.0f);
+	g_assert_true (lrg_liquid_particles_get_totals (p, &totals));
+	g_test_message ("%.2f l of water, %.2f l of oil, %.1f g of mud, %.2f K", totals.volume[0] * 1e3, totals.volume[1] * 1e3, totals.matter[0] * 1e3,
+	                totals.temperature);
+	g_assert_cmpfloat_with_epsilon (totals.volume[0], 0.032, 1e-4);
+	/* pi r2 v for two seconds */
+	g_assert_cmpfloat_with_epsilon (totals.volume[1], 1.2566e-3, 5e-5);
+	g_assert_cmpfloat_with_epsilon (totals.matter[0], 0.02, 0.001);
+	g_assert_cmpfloat (totals.temperature, >, 300.0);
+}
+
+static void
+test_brought_flow (void)
+{
+	g_autoptr(LrgWorld3D)               world = lrg_world3d_new ();
+	g_autoptr(LrgEntity3D)              place = lrg_entity3d_new ();
+	g_autoptr(LrgEntity3D)              tap = lrg_entity3d_new ();
+	g_autoptr(LrgAirGrid)               grid = NULL;
+	g_autoptr(LrgLiquidComponent)       liquid = lrg_liquid_component_new (NULL, 4.0f, 2.0f, 4.0f);
+	g_autoptr(LrgLiquidSourceComponent) bath = g_object_new (LRG_TYPE_LIQUID_SOURCE_COMPONENT, "fill", 0.5f, NULL);
+	g_autoptr(LrgLiquidSourceComponent) oil = NULL;
+	const gfloat                        min[3] = { -2.0f, -1.0f, -2.0f };
+	const gfloat                        size[3] = { 4.0f, 2.0f, 4.0f };
+	const gfloat                        at[3] = { 0.0f, -0.8f, 0.0f };
+	LrgLiquidFlow                      *flow;
+	LrgLiquidTotals                     totals;
+
+	/* a room that is closed all round */
+	grid = lrg_air_grid_new (min, size, 0.25f);
+	lrg_air_grid_set_open_sides (grid, LRG_AIR_SIDE_NONE);
+	lrg_air_grid_update (grid);
+	lrg_liquid_component_set_grid (liquid, grid, 0);
+	g_object_set (liquid, "temperature", 330.0f, "air-transfer", 100.0f, "floating", FALSE, NULL);
+	oil = g_object_new (LRG_TYPE_LIQUID_SOURCE_COMPONENT, "rate", 0.001f, "volume", 0.01f, "liquid", "oil", "radius", 0.4f, "matter", "sand",
+	                    "matter-rate", 0.5f, NULL);
+	lrg_entity3d_add_component (place, LRG_COMPONENT (liquid));
+	lrg_entity3d_add_component (tap, LRG_COMPONENT (bath));
+	lrg_entity3d_add_component (tap, LRG_COMPONENT (oil));
+	lrg_entity3d_set_position (tap, at);
+	lrg_world3d_add_entity (world, place);
+	lrg_world3d_add_entity (world, tap);
+	run (world, 4.0);
+	flow = lrg_liquid_component_get_flow (liquid);
+	g_assert_nonnull (flow);
+	g_assert_nonnull (lrg_liquid_flow_get_film (flow));
+	lrg_liquid_flow_get_totals (flow, &totals, NULL);
+	g_test_message ("%.3f m3, %.4f m3 of oil, %.2f kg of sand, %.3f K", totals.volume[0], totals.volume[1], totals.matter[0], totals.temperature);
+	g_assert_cmpfloat_with_epsilon (totals.volume[0], 16.0 * 0.7, 0.3);
+	g_assert_cmpfloat_with_epsilon (totals.volume[1], 0.014, 0.0003);
+	g_assert_cmpfloat_with_epsilon (totals.matter[0], 2.0, 0.05);
+	g_assert_cmpfloat (totals.temperature, <, 330.0);
+	g_assert_cmpfloat (totals.temperature, >, 329.0);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -328,5 +419,7 @@ main (int   argc,
 	g_test_add_func ("/liquid/level/file", test_level);
 	g_test_add_func ("/liquid/level/floating", test_floating);
 	g_test_add_func ("/liquid/level/tank", test_tank);
+	g_test_add_func ("/liquid/level/brought", test_brought);
+	g_test_add_func ("/liquid/level/brought-flow", test_brought_flow);
 	return g_test_run ();
 }
