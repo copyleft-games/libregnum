@@ -1,0 +1,41 @@
+type: material
+title: Copper (ETP, half hard sheet)
+class: metal
+density: 8960 kg/m3
+stiffness: 117 GPa
+poisson-ratio: 0.34
+yield-strength: { value: 248 MPa, temperature: { 20 C: 1, 100 C: 0.95, 200 C: 0.86, 300 C: 0.73, 400 C: 0.59, 500 C: 0.42, 1080 C: 0 } }
+tensile-strength: { value: 290 MPa, temperature: { 20 C: 1, 100 C: 0.95, 200 C: 0.86, 300 C: 0.73, 400 C: 0.59, 500 C: 0.42, 1080 C: 0 } }
+strain-at-break: 0.14
+toughness: 70 MPa m^1/2
+hardness: 874 MPa
+fatigue-strength: 90 MPa
+conductivity: 390 W/(m K)
+heat-capacity: 385 J/(kg K)
+expansion: 16.5e-6 1/K
+melting-point: 1084 C
+melting-heat: 206 kJ/kg
+emissivity: 0.5
+friction: 0.36
+friction-at-rest: 0.53
+corrosion-rate: 0.6 um/year
+corrosion-rate-sea: 41 um/year
+electrode-potential: -0.33 V
+resistivity: 1.72e-8 ohm m
+color: "#b87350"
+sources:
+  periodictable.com/Elements/029/data.html: density, poisson-ratio, hardness, heat-capacity, expansion
+  engineeringtoolbox.com/young-modulus-d_417.html: stiffness
+  "azom.com/article.aspx?ArticleID=6871, C11000 H02, 1 mm, by heat read off the diagram of engineeringtoolbox.com/metal-temperature-strength-d_1353.html": yield-strength, tensile-strength
+  azom.com/article.aspx?ArticleID=6871, C11000 H02, 1 mm: strain-at-break, fatigue-strength
+  "azom.com/properties.aspx?ArticleID=597, middle of 40 to 100": toughness
+  engineeringtoolbox.com/thermal-conductivity-metals-d_858.html, ETP: conductivity
+  engineeringtoolbox.com/melting-temperature-metals-d_860.html: melting-point
+  engineeringtoolbox.com/fusion-heat-metals-d_1266.html: melting-heat
+  engineeringtoolbox.com/friction-coefficients-d_778.html, on steel: friction, friction-at-rest
+  ISO 9223:2012 table 2, border of C2 and C3: corrosion-rate
+  "Reinhart 1969, NCEL N-1023 (archive.org) table 6, 1.5 m deep, 1.4 and 1.8 mil/year in the first half year": corrosion-rate-sea
+  "corrosion.com.au, corrosion potentials in flowing sea water against calomel, -0.30 to -0.37": electrode-potential
+  en.wikipedia.org/wiki/Electrical_resistivity_and_conductivity, annealed: resistivity
+  "guess: brown from the air; 0.04 polished and 0.78 with thick oxide in engineeringtoolbox.com/emissivity-coefficients-d_447.html": emissivity
+  guess: color

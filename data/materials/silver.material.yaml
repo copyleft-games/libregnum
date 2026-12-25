@@ -1,0 +1,32 @@
+type: material
+title: Silver
+class: metal
+density: 10490 kg/m3
+stiffness: 72 GPa
+poisson-ratio: 0.38
+yield-strength: 172 MPa
+tensile-strength: 225 MPa
+strain-at-break: 0.33
+toughness: 72 MPa m^1/2
+hardness: 675 MPa
+conductivity: 430 W/(m K)
+heat-capacity: 235 J/(kg K)
+expansion: 18.9e-6 1/K
+melting-point: 961.8 C
+melting-heat: 105 kJ/kg
+emissivity: 0.025
+corrosion-rate: 0 um/year
+corrosion-rate-sea: 0 um/year
+electrode-potential: -0.125 V
+resistivity: 1.59e-8 ohm m
+color: "#d8d8d4"
+sources:
+  periodictable.com/Elements/047/data.html: density, conductivity, heat-capacity, expansion, melting-point
+  engineeringtoolbox.com/young-modulus-d_417.html: stiffness
+  "azom.com/properties.aspx?ArticleID=600, between soft and drawn, middle of 45 to 300 and 110 to 340 MPa, 0.01 to 0.65, 40 to 105, 250 to 1100 MPa": poisson-ratio, yield-strength, tensile-strength, strain-at-break, toughness, hardness
+  engineeringtoolbox.com/fusion-heat-metals-d_1266.html: melting-heat
+  engineeringtoolbox.com/emissivity-coefficients-d_447.html, polished: emissivity
+  "corrosion.com.au, corrosion potentials in flowing sea water against calomel, -0.10 to -0.15": electrode-potential
+  en.wikipedia.org/wiki/Electrical_resistivity_and_conductivity: resistivity
+  "guess: it tarnishes but does not waste away": corrosion-rate, corrosion-rate-sea
+  guess: color
