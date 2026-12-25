@@ -39,6 +39,8 @@ The base class (=LrgWidget=: geometry, layout hints, state, looks) is in [[file:
 | =LrgListView= | =src/ui/lrg-list-view.h= | [[#wref-list-view][LrgListView]] |
 | =LrgFlowList= | =src/ui/lrg-flow-list.h= | [[file:widgets/flow-list.org][LrgFlowList]] |
 | =LrgTextArea= | =src/ui/lrg-text-area.h= | [[file:widgets/text-area.org][LrgTextArea]] |
+| =LrgInputMethod= | =src/ui/lrg-input-method.h= | [[file:input-method.org][Input methods]] |
+| =LrgClipboardReader= | =src/ui/lrg-clipboard-reader.h= | [[file:input-method.org::#clipboard-reader][Clipboard]] |
 | =LrgTextLayout= | =src/ui/lrg-text-layout.h= | [[file:widgets/text-layout.org][LrgTextLayout]] |
 | =LrgOverlay= | =src/ui/lrg-overlay.h= | [[#wref-overlay][LrgOverlay]] |
 | =LrgPanel= | =src/ui/lrg-panel.h= | [[#wref-panel][LrgPanel]] |

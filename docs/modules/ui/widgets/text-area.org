@@ -55,6 +55,12 @@ It grows with its text up to =max-height=, then scrolls.
 :END:
 Arrows, Home and End move; with Ctrl by word or to the ends of the text; with Shift they select. Ctrl+A, C, X, V, Z, Shift+Z and Y do what they usually do. A double click selects a word, a triple click a line. Keys with Alt or Super are left to the application.
 
+** Composing
+:PROPERTIES:
+:CUSTOM_ID: text-area-preedit
+:END:
+=lrg_text_area_set_preedit (area, text, cursor)= shows text that is not entered yet at the caret, underlined. [[file:../input-method.org][LrgInputMethod]] does it for the entry with the focus.
+
 ** From code
 :PROPERTIES:
 :CUSTOM_ID: text-area-code

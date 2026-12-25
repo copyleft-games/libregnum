@@ -81,6 +81,7 @@ Related:
 | =LrgListView= | [[file:widgets/list-view.org][list-view]] | container |
 | =LrgFlowList= | [[file:widgets/flow-list.org][flow-list]] | container |
 | =LrgTextArea= | [[file:widgets/text-area.org][text-area]] | widget |
+| =LrgInputMethod=, =LrgClipboardReader= | [[file:input-method.org][input-method]] | objects |
 | =LrgTextLayout= | [[file:widgets/text-layout.org][text-layout]] | object |
 | =LrgTabView= | [[file:tab-view.org][tab-view]] | container |
 | =LrgButton= | [[file:widgets/button.org][button]] | control |

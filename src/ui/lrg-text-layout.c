@@ -19,6 +19,7 @@
 #include <string.h>
 
 #include "lrg-text-layout.h"
+#include "lrg-text-layout-private.h"
 #include "../paint/lrg-paint-emoji.h"
 
 /* Smallest and largest font size a span's scale may produce */
@@ -1903,4 +1904,14 @@ lrg_text_layout_paint (LrgTextLayout  *self,
                        const GrlColor *color)
 {
 	lrg_text_layout_paint_range (self, list, x, y, 0, G_MAXSIZE, color);
+}
+
+void
+_lrg_text_layout_copy_look (LrgTextLayout *self,
+                            LrgTextLayout *from)
+{
+	lrg_text_layout_set_fonts (self, from->regular, from->bold, from->italic, from->mono);
+	lrg_text_layout_set_font_size (self, from->size);
+	lrg_text_layout_set_line_height (self, from->line_height);
+	lrg_text_layout_set_width (self, from->width);
 }
