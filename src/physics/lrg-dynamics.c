@@ -6458,6 +6458,25 @@ lrg_dynamics_world_set_mass (LrgDynamicsWorld *self,
 	return TRUE;
 }
 
+/* Whether a tensor is symmetric, but for rounding, and takes energy to turn
+ * about every axis (Sylvester). */
+static gboolean
+is_inertia (const gfloat *m)
+{
+	const gdouble a = m[0];
+	const gdouble b = m[4];
+	const gdouble c = m[8];
+	const gdouble most = MAX (MAX (a, b), c);
+	const gdouble p = 0.5 * ((gdouble) m[1] + m[3]);
+	const gdouble q = 0.5 * ((gdouble) m[2] + m[6]);
+	const gdouble r = 0.5 * ((gdouble) m[5] + m[7]);
+
+	if (!(a > 0.0) || !(b > 0.0) || !(c > 0.0) || fabs ((gdouble) m[1] - m[3]) > 1e-4 * most ||
+	    fabs ((gdouble) m[2] - m[6]) > 1e-4 * most || fabs ((gdouble) m[5] - m[7]) > 1e-4 * most)
+		return FALSE;
+	return a * b - p * p > 0.0 && a * (b * c - r * r) - p * (p * c - r * q) + q * (p * r - b * q) > 0.0;
+}
+
 gboolean
 lrg_dynamics_world_set_mass_properties (LrgDynamicsWorld *self,
                                         guint             body_id,
@@ -6484,8 +6503,8 @@ lrg_dynamics_world_set_mass_properties (LrgDynamicsWorld *self,
 	for (k = 0; k < 9u; k++)
 		if (!finite1 (inertia[k]))
 			return dyn_error (error, LRG_DYNAMICS_ERROR_INVALID, "dynamics inertia must be finite");
-	if (!(inertia[0] > 0.0f) || !(inertia[4] > 0.0f) || !(inertia[8] > 0.0f) || !lrg_dyn_mat3_invert (inertia, inverse))
-		return dyn_error (error, LRG_DYNAMICS_ERROR_INVALID, "dynamics inertia must be positive");
+	if (!is_inertia (inertia) || !lrg_dyn_mat3_invert (inertia, inverse))
+		return dyn_error (error, LRG_DYNAMICS_ERROR_INVALID, "dynamics inertia must be symmetric and positive");
 	/* the shape stays where it is: the centre moves in it, and is as fast as
 	 * the place it comes to */
 	lrg_dyn_quat_rotate (body->sb.orientation, body->sb.com_local, before);

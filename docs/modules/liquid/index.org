@@ -67,7 +67,7 @@ All =liquid3d= and =liquid-particles3d= of a world share one =LrgBuoyancy=, so n
 
 Floors are read when the level begins: at once in boxes of less than 131000 cells, by a thread in larger ones, and then liquid comes when they are there. =lrg_liquid_component_prepare()= waits, for loading screens, films and whatever has to come out the same every time. Levels with voxels are always read at once. A box may have 17 million cells and 4 million columns; a larger one gets larger cells, with a warning.
 
-=LrgLiquidComponent= is an =LrgSaveable=: depth and flow of every column, without what bodies displace, for they do so again. =air3d= saves it too. What is in a =liquid-particles3d= is not saved.
+=LrgLiquidComponent= is an =LrgSaveable=: depth and flow of every column, without what bodies displace, for they do so again. =air3d= saves it too. Matters and the film on it are saved by the name of their preset, what is no preset by its numbers, and so is mud on floors that have dried. Where the level was changed since, a floor goes to the nearest that has room. A text that is damaged, or tells of depths that no level has, changes nothing. What is in a =liquid-particles3d= is not saved.
 
 =liquid-bubbles3d= is described with the [[file:sound.org::#liquid-bubbles][bubbles]], =liquid-particles3d= with the [[file:particles.org::#liquid-particles-level][particles]].
 

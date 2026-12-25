@@ -857,6 +857,30 @@ test_hanging (void)
 	g_assert_cmpfloat (hypotf (s.velocity[0], s.velocity[2]), <, 0.02f);
 }
 
+/* The sea stands before a wall; a hole in it is made afterwards. */
+static void
+test_breach (void)
+{
+	g_autoptr(LrgAirGrid)     grid = new_grid (8.0f, 4.0f, 8.0f, 0.25f);
+	g_autoptr(LrgLiquidFlow)  flow = NULL;
+	g_autoptr(LrgAirSnapshot) open = NULL;
+	guint                     wall;
+
+	lrg_air_grid_set_open_sides (grid, LRG_AIR_SIDE_X_MIN);
+	wall = add_box (grid, 0.0f, 0.0f, 0.0f, 0.25f, 4.0f, 8.0f);
+	flow = new_flow (grid, 0);
+	lrg_liquid_flow_set_outer_level (flow, TRUE, 1.0f);
+	run (flow, 1.0);
+	g_assert_cmpfloat (lrg_liquid_flow_get_volume (flow), ==, 0.0);
+	lrg_air_grid_set_shape_enabled (grid, wall, FALSE);
+	lrg_air_grid_update (grid);
+	open = lrg_air_grid_ref_snapshot (grid);
+	lrg_liquid_flow_set_snapshot (flow, open);
+	run (flow, 60.0);
+	g_assert_cmpfloat_with_epsilon (lrg_liquid_flow_get_volume (flow), 64.0, 1.0);
+	check_books (flow);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -865,6 +889,7 @@ main (int   argc,
 	g_test_add_data_func ("/liquid/flow/dam-dry", GINT_TO_POINTER (0), test_dam);
 	g_test_add_data_func ("/liquid/flow/dam-wet", GINT_TO_POINTER (1), test_dam);
 	g_test_add_func ("/liquid/flow/tap", test_tap);
+	g_test_add_func ("/liquid/flow/breach", test_breach);
 	g_test_add_func ("/liquid/flow/seiche", test_seiche);
 	g_test_add_func ("/liquid/flow/rest", test_rest);
 	g_test_add_func ("/liquid/flow/weir", test_weir);
