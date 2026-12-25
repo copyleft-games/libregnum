@@ -1500,6 +1500,65 @@ test_breaking_limits (void)
 	}
 }
 
+/* A door between two cabins at the same pressure, carbon dioxide in one: it runs out at the
+ * bottom and air comes in at the top.  Two openings of height h that a density difference
+ * drives let C / 3 A sqrt (g' h) through each way (Brown and Solvason 1962), which empties
+ * the lower room by a known share while little has come back. */
+static void
+test_door_mixes (void)
+{
+	g_autoptr(LrgHull)         hull = lrg_hull_new ();
+	g_autoptr(LrgPhysicsShape) box = lrg_physics_shape_new_box (1.0f, 1.0f, 1.0f);
+	LrgAirSample               heavy;
+	LrgHullRoomState           room[2];
+	gdouble                    before[LRG_AIR_N_SPECIES];
+	gdouble                    after[LRG_AIR_N_SPECIES];
+	gdouble                    was;
+	gdouble                    light;
+	gdouble                    flow;
+	gfloat                     at[16];
+	guint                      door;
+	guint                      i;
+
+	g_object_set (hull, "wall-heat", 0.0, NULL);
+	lrg_math3d_identity (at);
+	at[12] = -1.0f;
+	g_assert_cmpuint (lrg_hull_add_room (hull, "left", box, at, NULL, 0.0), ==, 1);
+	at[12] = 1.0f;
+	g_assert_cmpuint (lrg_hull_add_room (hull, "right", box, at, NULL, 0.0), ==, 2);
+	at[12] = 0.0f;
+	door = lrg_hull_add_opening (hull, "door", 1, 2, at + 12, 0.5, 1.0);
+	/* a tenth of its molecules are carbon dioxide, at the pressure of the other */
+	g_assert_true (lrg_hull_get_room (hull, 2, &room[1]));
+	heavy = room[1].air;
+	light = heavy.density;
+	for (i = 0; i < LRG_AIR_N_SPECIES; i++)
+		heavy.content[i] *= 0.9f;
+	heavy.content[LRG_AIR_CARBON_DIOXIDE] += (gfloat) (0.1 * heavy.pressure * 44.01 / (8314.46 * heavy.temperature));
+	lrg_hull_set_air (hull, 1, &heavy);
+	lrg_hull_step (hull, 1.0 / 60.0);
+	g_assert_true (lrg_hull_get_room (hull, 1, &room[0]));
+	was = room[0].air.content[LRG_AIR_CARBON_DIOXIDE];
+	lrg_hull_get_total (hull, NULL, before, NULL);
+	lrg_hull_set_opening (hull, door, 1.0);
+	for (i = 0; i < 60; i++)
+		lrg_hull_step (hull, 1.0 / 60.0);
+	g_assert_true (lrg_hull_get_room (hull, 1, &room[0]));
+	g_assert_true (lrg_hull_get_room (hull, 2, &room[1]));
+	/* m3 each way in the first second, of 8 */
+	flow = 0.61 / 3.0 * 0.5 * sqrt (9.81 * (room[0].air.density + room[1].air.density - 2.0 * light) / light);
+	g_test_message ("%.4f of the gas went over in a second, %.4f by the law", 1.0 - room[0].air.content[LRG_AIR_CARBON_DIOXIDE] / was, flow / 8.0);
+	g_assert_cmpfloat_with_epsilon (1.0 - room[0].air.content[LRG_AIR_CARBON_DIOXIDE] / was, flow / 8.0, 0.1 * flow / 8.0);
+	for (i = 0; i < 60 * 300; i++)
+		lrg_hull_step (hull, 1.0 / 60.0);
+	g_assert_true (lrg_hull_get_room (hull, 1, &room[0]));
+	g_assert_true (lrg_hull_get_room (hull, 2, &room[1]));
+	g_assert_cmpfloat (room[1].air.content[LRG_AIR_CARBON_DIOXIDE], >, 0.4 * was);
+	lrg_hull_get_total (hull, NULL, after, NULL);
+	for (i = 0; i < LRG_AIR_N_SPECIES; i++)
+		g_assert_cmpfloat (fabs (after[i] - before[i]), <, 1e-9);
+}
+
 int
 main (int    argc,
       char **argv)
@@ -1517,6 +1576,7 @@ main (int    argc,
 	g_test_add_func ("/depth/blow", test_blow);
 	g_test_add_func ("/depth/two-rooms", test_two_rooms);
 	g_test_add_func ("/depth/pump", test_pump);
+	g_test_add_func ("/depth/door-mixes", test_door_mixes);
 	g_test_add_func ("/depth/crush", test_crush);
 	g_test_add_func ("/depth/creep", test_creep);
 	g_test_add_func ("/depth/books", test_books);
