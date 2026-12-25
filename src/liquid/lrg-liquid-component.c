@@ -516,7 +516,8 @@ making_pool (void)
 }
 
 /* A thread that still works stops at the next moment it can, and frees what it
- * made: whoever drops a level does not wait. */
+ * made: whoever drops a level does not wait.  Its reference to a grid of our own
+ * can be the last one then: drop_grid(). */
 static void
 forget_making (LrgLiquidComponent *self)
 {
@@ -524,6 +525,17 @@ forget_making (LrgLiquidComponent *self)
 		return;
 	g_atomic_int_set (&self->making->dropped, 1);
 	g_clear_pointer (&self->making, making_unref);
+}
+
+/* The grid of our own holds the components it was read from.  A thread that still
+ * works on it, or just gives it back, would be the one to free them, with their
+ * models, away from the thread of the level: so they are let go of here. */
+static void
+drop_grid (LrgLiquidComponent *self)
+{
+	if (self->grid != NULL && !self->shared)
+		_lrg_air_grid_let_go_of_world (self->grid);
+	g_clear_object (&self->grid);
 }
 
 static void
@@ -542,7 +554,7 @@ reset (LrgLiquidComponent *self)
 	_lrg_liquid_air_leave (self->air, lrg_component_get_world3d (LRG_COMPONENT (self)));
 	g_clear_object (&self->flow);
 	if (!self->shared)
-		g_clear_object (&self->grid);
+		drop_grid (self);
 	g_hash_table_remove_all (self->sources);
 }
 
@@ -1296,7 +1308,7 @@ lrg_liquid_component_dispose (GObject *object)
 	g_clear_pointer (&self->air, _lrg_liquid_air_free);
 	stop_floating (self);
 	g_clear_object (&self->flow);
-	g_clear_object (&self->grid);
+	drop_grid (self);
 	g_clear_object (&self->surface);
 	g_clear_pointer (&self->sources, g_hash_table_unref);
 	G_OBJECT_CLASS (lrg_liquid_component_parent_class)->dispose (object);

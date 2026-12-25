@@ -799,6 +799,93 @@ test_boiling (void)
 	}
 }
 
+static void
+note_thread (gpointer  data,
+             GObject  *object)
+{
+	(void) object;
+	*(GThread **) data = g_thread_self ();
+}
+
+/* A level read by a liquid that a thread still prepares, for it is large. */
+static LrgWorld3D *
+level_in_the_making (LrgLiquidComponent **out_liquid,
+                     GObject            **out_wall)
+{
+	LrgWorld3D             *world = lrg_world3d_new ();
+	g_autoptr(LrgEntity3D)  pond = lrg_entity3d_new ();
+	LrgLiquidComponent     *liquid = lrg_liquid_component_new (NULL, 48.0f, 8.0f, 48.0f);
+
+	add_wall (world, "Floor", -20.0f, -4.0f, -20.0f, 20.0f, -3.0f, 20.0f);
+	lrg_entity3d_add_component (pond, LRG_COMPONENT (liquid));
+	lrg_world3d_add_entity (world, pond);
+	g_object_unref (liquid);
+	*out_liquid = liquid;
+	*out_wall = G_OBJECT (lrg_entity3d_get_component (find (world, "Floor"), LRG_TYPE_COLLIDER_COMPONENT3D));
+	return world;
+}
+
+/* The components of a level hold models and more that only its own thread may
+ * free, whoever still works on what was read from them. */
+static void
+test_whose_thread (void)
+{
+	LrgWorld3D         *world;
+	LrgLiquidComponent *liquid;
+	GObject            *wall;
+	GThread            *by = NULL;
+	guint               refs;
+
+	world = level_in_the_making (&liquid, &wall);
+	g_object_weak_ref (wall, note_thread, &by);
+	lrg_world3d_step (world, 1.0f / 60.0f);
+	g_object_unref (world);
+	g_assert_true (by == g_thread_self ());
+
+	/* begun again */
+	world = level_in_the_making (&liquid, &wall);
+	refs = g_atomic_int_get (&wall->ref_count);
+	lrg_world3d_step (world, 1.0f / 60.0f);
+	lrg_liquid_component_set_grid (liquid, NULL, 1);
+	g_assert_cmpuint (g_atomic_int_get (&wall->ref_count), ==, refs);
+	/* and one that is there */
+	g_assert_true (lrg_liquid_component_prepare (liquid));
+	g_assert_cmpuint (g_atomic_int_get (&wall->ref_count), >, refs);
+	by = NULL;
+	g_object_weak_ref (wall, note_thread, &by);
+	g_object_unref (world);
+	g_assert_true (by == g_thread_self ());
+}
+
+/* The grid of a liquid finds rooms only once, and they can be asked for after. */
+static void
+test_rooms_stay (void)
+{
+	g_autoptr(LrgWorld3D) world = pool_new (0.25f);
+	LrgLiquidComponent   *liquid = liquid_of (world);
+	LrgAirSnapshot       *snap;
+	guint64               serial;
+	guint                 rooms;
+	guint                 openings;
+	guint                 walls;
+
+	g_assert_true (lrg_liquid_component_prepare (liquid));
+	snap = lrg_liquid_flow_get_snapshot (lrg_liquid_component_get_flow (liquid));
+	serial = lrg_air_snapshot_get_serial (snap);
+	rooms = lrg_air_snapshot_get_n_rooms (snap);
+	openings = lrg_air_snapshot_get_n_openings (snap);
+	walls = lrg_air_snapshot_get_n_walls (snap);
+	g_assert_cmpuint (rooms, >, 0);
+	lrg_entity3d_set_position_xyz (find (world, "East"), 2.5f, 0.75f, 0.0f);
+	lrg_world3d_step (world, 1.0f / 60.0f);
+	snap = lrg_liquid_flow_get_snapshot (lrg_liquid_component_get_flow (liquid));
+	g_assert_cmpuint (lrg_air_snapshot_get_serial (snap), >, serial);
+	g_assert_cmpuint (lrg_air_snapshot_get_n_rooms (snap), ==, rooms);
+	g_assert_nonnull (lrg_air_snapshot_get_room (snap, 0));
+	g_assert_cmpuint (lrg_air_snapshot_get_n_openings (snap), ==, openings);
+	g_assert_cmpuint (lrg_air_snapshot_get_n_walls (snap), ==, walls);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -810,6 +897,8 @@ main (int   argc,
 	g_test_add_func ("/liquid/life/reload", test_reload);
 	g_test_add_func ("/liquid/life/drop-early", test_drop_early);
 	g_test_add_func ("/liquid/life/background", test_background);
+	g_test_add_func ("/liquid/life/whose-thread", test_whose_thread);
+	g_test_add_func ("/liquid/life/rooms-stay", test_rooms_stay);
 	g_test_add_func ("/liquid/life/inactive", test_inactive);
 	g_test_add_func ("/liquid/life/other-level", test_other_level);
 	g_test_add_func ("/liquid/life/order", test_order);

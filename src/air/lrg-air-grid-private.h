@@ -285,6 +285,11 @@ G_GNUC_INTERNAL guint            _lrg_air_world_sync      (LrgAirGrid *grid,
                                                            GHashTable *known);
 G_GNUC_INTERNAL void             _lrg_air_world_part_free (gpointer part);
 
+/* Gives back the components the shapes were read from, for a grid that is not
+ * read from its level again.  On the thread of the level, also while another one
+ * updates the grid: that needs only the shapes, which stay. */
+G_GNUC_INTERNAL void             _lrg_air_grid_let_go_of_world (LrgAirGrid *self);
+
 /* Where it is, without a snapshot. */
 G_GNUC_INTERNAL void             _lrg_air_grid_get_box (LrgAirGrid *self,
                                                         gfloat     *min,

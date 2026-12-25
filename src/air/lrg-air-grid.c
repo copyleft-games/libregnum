@@ -1594,6 +1594,12 @@ work (LrgAirGrid *self)
 		lrg_air_snapshot_unref (snap);
 		return FALSE;
 	}
+	if (!anew && self->only_cells)
+	{
+		snap->room_table = g_array_ref (before->room_table);
+		snap->openings = g_array_ref (before->openings);
+		snap->walls = before->walls != NULL ? g_array_ref (before->walls) : NULL;
+	}
 	publish (self, snap);
 	return TRUE;
 }
@@ -1663,6 +1669,7 @@ lrg_air_grid_update (LrgAirGrid *self)
 	gboolean any;
 
 	g_return_val_if_fail (LRG_IS_AIR_GRID (self), FALSE);
+	g_return_val_if_fail (self->snapshot != NULL, FALSE);   /* not from lrg_air_grid_new() */
 
 	(void) wait_for_worker (self, 0);
 	any = take (self);
@@ -1679,6 +1686,7 @@ lrg_air_grid_update_in_background (LrgAirGrid *self,
 	gboolean any = FALSE;
 
 	g_return_val_if_fail (LRG_IS_AIR_GRID (self), FALSE);
+	g_return_val_if_fail (self->snapshot != NULL, FALSE);
 
 	if (!lrg_air_grid_is_updating (self))
 	{
@@ -1730,6 +1738,7 @@ lrg_air_grid_ref_snapshot (LrgAirGrid *self)
 	LrgAirSnapshot *snap;
 
 	g_return_val_if_fail (LRG_IS_AIR_GRID (self), NULL);
+	g_return_val_if_fail (self->snapshot != NULL, NULL);
 
 	g_mutex_lock (&self->lock);
 	snap = lrg_air_snapshot_ref (self->snapshot);
@@ -2110,6 +2119,12 @@ lrg_air_grid_sync_world (LrgAirGrid *self,
 	g_return_val_if_fail (LRG_IS_WORLD3D (world), 0);
 
 	return _lrg_air_world_sync (self, world, self->known);
+}
+
+void
+_lrg_air_grid_let_go_of_world (LrgAirGrid *self)
+{
+	g_hash_table_remove_all (self->known);
 }
 
 /* ==========================================================================
