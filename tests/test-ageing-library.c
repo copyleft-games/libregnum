@@ -170,6 +170,19 @@ test_condition (void)
 	physics_check ("ageing", "Rust of bare steel by the sea after 6 years, spot by spot", "ISO 9223 and 9224, by itself", "um",
 	               1e6 * lrg_ageing_get_amount (plate, "corrosion", NULL), 1e6 * channel (kinds, rusty, "rust"),
 	               0.05e6 * lrg_ageing_get_amount (plate, "corrosion", NULL));
+	/* by the sea it rusts several times as fast as the file has it for the country, and
+	 * copper with a power of time of its own */
+	{
+		g_autoptr(LrgAgeing) copper = lrg_ageing_new_of (get ("copper"), 0.001, 1);
+		LrgConditionTraits   there = traits;
+
+		lrg_ageing_fill_traits (plate, &there, air, 0.0, LRG_YEAR);
+		g_assert_cmpfloat (there.corrosion, >, 1.5 * traits.corrosion);
+		g_assert_cmpfloat_with_epsilon (there.corrosion_power, 0.523, 1e-6);
+		g_assert_cmpfloat (there.thickness, ==, traits.thickness);
+		lrg_ageing_fill_traits (copper, &there, NULL, 0.0, 0.0);
+		g_assert_cmpfloat_with_epsilon (there.corrosion_power, 0.667, 1e-6);
+	}
 	lrg_ageing_take (plate, 5e-4);
 	lrg_ageing_advance_condition (plate, rusty, kinds, &traits, air, 0.0, 6.1 * LRG_YEAR, NULL);
 	g_assert_cmpfloat_with_epsilon (channel (kinds, rusty, "wear"), 5e-4, 1e-6);
