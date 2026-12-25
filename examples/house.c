@@ -71,6 +71,7 @@ typedef struct
 	gfloat                 fov;
 	gchar                  line[2][200];
 	LrgFailureMark         mark;         /* what the last bullet did */
+	LrgComponent          *panel;        /* whose */
 	gboolean               struck;
 	gdouble                came;         /* J */
 	gdouble                bullet;       /* kg */
@@ -111,7 +112,9 @@ on_struck (LrgFailureComponent  *panel,
            const gfloat         *way,
            House                *house)
 {
-	(void) panel;
+	/* the wall behind it is hit as well */
+	if (LRG_COMPONENT (panel) != house->panel)
+		return;
 	(void) point;
 	(void) way;
 	/* one for each layer: how it came to the first, and what the last did */
@@ -209,6 +212,7 @@ listen_to (House       *house,
 {
 	LrgComponent *panel = part_of (house, name, LRG_TYPE_FAILURE_COMPONENT);
 
+	house->panel = panel;
 	house->struck = FALSE;
 	if (panel != NULL && g_signal_handler_find (panel, G_SIGNAL_MATCH_FUNC, 0, 0, NULL, (gpointer) on_struck, NULL) == 0)
 		g_signal_connect (panel, "struck", G_CALLBACK (on_struck), house);
@@ -756,7 +760,7 @@ write_words (House       *house,
 		const gchar *thing;
 		gfloat       up;
 		gdouble      from;
-	} shown[] = { { "Wardrobe", 0.55f, 0.8 }, { "Locker", 0.45f, 1.2 }, { "Towel", 0.25f, 1.6 }, { "Door", -0.35f, 2.0 }, { "North wall", 1.0f, 2.4 }, { "Dry crate", 0.05f, 2.8 }, { "Bricks", 0.02f, 3.2 },
+	} shown[] = { { "Wardrobe", 0.80f, 0.8 }, { "Locker", 0.30f, 1.2 }, { "Towel", 0.25f, 1.6 }, { "Door", -0.35f, 2.0 }, { "North wall", 1.0f, 2.4 }, { "Dry crate", 0.05f, 2.8 }, { "Bricks", 0.40f, 3.2 },
 		          { "Floor", 0.1f, 3.6 } };
 	guint i;
 

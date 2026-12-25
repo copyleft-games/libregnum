@@ -424,6 +424,25 @@ inside_look (LrgFailureComponent *self,
 		color[k] = color[k] + 0.25f * (1.0f - color[k]);
 }
 
+/* m that dust has before it, from @at along @way: what stands there keeps it back */
+static gdouble
+room_before (LrgFailureComponent *self,
+             LrgWorld3D          *world,
+             const gfloat        *at,
+             const gfloat        *way)
+{
+	LrgDynamicsWorld *physics = lrg_world3d_get_physics (world);
+	LrgRayHit         hit;
+	gfloat            from[3];
+	guint             k;
+
+	if (physics == NULL)
+		return 2.0;
+	for (k = 0; k < 3; k++)
+		from[k] = at[k] + 0.001f * way[k];
+	return lrg_dynamics_world_raycast (physics, from, way, 2.0f, G_MAXUINT32, self->bound, &hit) ? hit.fraction : 2.0;
+}
+
 static void
 puff (LrgFailureComponent *self,
       LrgWorld3D          *world,
@@ -436,8 +455,11 @@ puff (LrgFailureComponent *self,
 {
 	/* A gram of dust is a cloud of a hand, 20 g one of half a metre.  It comes out as a jet
 	 * that the air stops within a metre, opens and thins, and what is left of it drifts. */
-	const gdouble                   size = CLAMP (0.35 * cbrt (mass / 0.02), 0.03, 0.8);
-	const gdouble                   fast = CLAMP (1.2 * speed, 2.0, 16.0) * sqrt (CLAMP (size / 0.3, 0.2, 1.5));
+	const gdouble                   room = room_before (self, world, at, way);
+	/* what has little room fills it and comes to rest there: drag stops a jet after a
+	 * ninth of the way it would go in a second, and a billow is some half of @size */
+	const gdouble                   size = MIN (CLAMP (0.35 * cbrt (mass / 0.02), 0.03, 0.8), room);
+	const gdouble                   fast = MIN (CLAMP (1.2 * speed, 2.0, 16.0) * sqrt (CLAMP (size / 0.3, 0.2, 1.5)), 9.0 * 0.5 * room);
 	const guint                     n = (guint) CLAMP (170.0 * size / 0.3, 40.0, 260.0);
 	gfloat                          color[4];
 	gchar                           words[12][G_ASCII_DTOSTR_BUF_SIZE];
@@ -448,7 +470,7 @@ puff (LrgFailureComponent *self,
 	guint                           i;
 
 	mass *= _lrg_failure_settings_dust_amount (self->rules);
-	if (!is_on (self, LRG_FAILURE_PART_DUST) || !(mass > 1e-5))
+	if (!is_on (self, LRG_FAILURE_PART_DUST) || !(mass > 1e-5) || room < 0.01)
 		return;
 	while (self->clouds.length >= 12)
 	{
