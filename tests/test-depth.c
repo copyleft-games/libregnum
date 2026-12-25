@@ -302,12 +302,13 @@ test_implosion (void)
 	               26.1, 1e-6 * hole.peak / 0.1016, 1.0);
 	/* balls of 43 cm at 4280 and 4470 m, heard from the surface: Orr and Schoenberg
 	 * (1976) found 21 % of their energy, Gorham et al. (arXiv 2309.15124) 45 %.
-	 * Nothing is fitted to these */
+	 * Nothing is fitted to these.  A range, not a number: the middle of the two,
+	 * and either of them just allowed */
 	lrg_implosion_init (&hole, 4.0 / 3.0 * G_PI * pow (0.202, 3.0), 4.4e7, 101325.0);
 	hole.distance = 4200.0;
 	g_free (wave);
 	wave = lrg_implosion_synthesize (&hole, 192000, &n);
-	physics_check ("depth", "Glass ball of 43 cm at 4.3 km, energy that is heard above", "Orr 1976: 21 %; Gorham 2023: 45 %", "%", 33.0,
+	physics_check ("depth", "Glass ball of 43 cm at 4.3 km, energy that is heard above", "between Orr 1976, 21 %, and Gorham 2023, 45 %", "%", 33.0,
 	               100.0 * hole.radiated / hole.energy, 12.0);
 	/* the front loses height on its way, and never gains any */
 	{

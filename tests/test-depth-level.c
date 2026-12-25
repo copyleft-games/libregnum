@@ -1119,7 +1119,7 @@ test_harbour (void)
 		"      - name: Room\n        components:\n          - {type: hull-room3d, props: {size-x: 1.9, size-y: 1.1, size-z: 1.5}}\n"
 		"      - name: Side\n        transform: {location: [0, -0.3, 0.78]}\n        components:\n"
 		"          - {type: hull-part3d, props: {size-x: 1.0, size-y: 0.4, size-z: 0.03, thickness: 0.03}}\n";
-	g_autofree gchar     *path = g_build_filename (g_get_tmp_dir (), "lrg-harbour.rlevel", NULL);
+	g_autofree gchar     *path = g_build_filename (g_get_tmp_dir (), "lrg-harbour-XXXXXX.rlevel", NULL);
 	g_autoptr(GError)     error = NULL;
 	g_autoptr(LrgWorld3D) world = lrg_world3d_new ();
 	g_autoptr(LrgLevel)   made = NULL;
@@ -1130,7 +1130,10 @@ test_harbour (void)
 	gdouble               level_was;
 	gdouble               in;
 	guint                 i;
+	gint                  fd = g_mkstemp (path);
 
+	g_assert_cmpint (fd, >=, 0);
+	(void) g_close (fd, NULL);
 	g_assert_true (g_file_set_contents (path, level, -1, &error));
 	made = lrg_level_load_world3d (path, world, &error);
 	g_assert_no_error (error);

@@ -287,27 +287,6 @@ test_nonsense (void)
 		g_assert_true (isfinite (h[k]));
 }
 
-static void
-test_speed (void)
-{
-	const guint sizes[] = { 128, 256 };
-	guint       i;
-
-	for (i = 0; i < G_N_ELEMENTS (sizes); i++)
-	{
-		g_autoptr(LrgSeaPatch) patch = lrg_sea_patch_new (sizes[i], 0.5f);
-		gint64                 start;
-		guint                  k;
-
-		lrg_sea_patch_push (patch, 0.0, 0.0, 2.0f, 0.0f, 0.5f);
-		lrg_sea_patch_advance (patch, 0.02);
-		start = g_get_monotonic_time ();
-		for (k = 0; k < 60; k++)
-			lrg_sea_patch_advance (patch, 1.0 / 60.0);
-		g_test_message ("%u cells a side: %.2f ms a step", sizes[i], (gdouble) (g_get_monotonic_time () - start) / 60e3);
-	}
-}
-
 int
 main (int    argc,
       char **argv)
@@ -320,6 +299,5 @@ main (int    argc,
 	g_test_add_func ("/ocean/patch/resistance", test_resistance);
 	g_test_add_func ("/ocean/patch/current", test_current);
 	g_test_add_func ("/ocean/patch/nonsense", test_nonsense);
-	g_test_add_func ("/ocean/patch/speed", test_speed);
 	return g_test_run ();
 }
