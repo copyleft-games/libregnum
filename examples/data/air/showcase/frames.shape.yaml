@@ -1,0 +1,22 @@
+# frames.shape.yaml - examples/air-showcase.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Frames of pictures.
+version: 1
+shape:
+  type: union
+  children:
+    - {type: box, size: [0.5, 0.03, 0.024], round: 0.004, location: [7.75, 1.235, 5.588]}
+    - {type: box, size: [0.5, 0.03, 0.024], round: 0.004, location: [7.75, 1.865, 5.588]}
+    - {type: box, size: [0.03, 0.66, 0.024], round: 0.004, location: [7.515, 1.55, 5.588]}
+    - {type: box, size: [0.03, 0.66, 0.024], round: 0.004, location: [7.985, 1.55, 5.588]}
+    - {type: box, size: [0.8, 0.03, 0.024], round: 0.004, location: [8.75, 1.285, 5.588]}
+    - {type: box, size: [0.8, 0.03, 0.024], round: 0.004, location: [8.75, 1.815, 5.588]}
+    - {type: box, size: [0.03, 0.56, 0.024], round: 0.004, location: [8.365, 1.55, 5.588]}
+    - {type: box, size: [0.03, 0.56, 0.024], round: 0.004, location: [9.135, 1.55, 5.588]}
+    - {type: box, size: [0.62, 0.03, 0.024], round: 0.004, location: [12.6, 1.265, 5.588]}
+    - {type: box, size: [0.62, 0.03, 0.024], round: 0.004, location: [12.6, 1.735, 5.588]}
+    - {type: box, size: [0.03, 0.5, 0.024], round: 0.004, location: [12.305, 1.5, 5.588]}
+    - {type: box, size: [0.03, 0.5, 0.024], round: 0.004, location: [12.895, 1.5, 5.588]}

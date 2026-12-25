@@ -1,0 +1,19 @@
+# wall-tiles.shape.yaml - examples/air-showcase.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# White tiles of 20 cm, up to 2.2 m.
+version: 1
+shape:
+  type: subtract
+  children:
+    - type: union
+      children:
+        - {type: box, size: [2.4, 2.18, 0.075], location: [3.2, 1.11, 5.6975]}
+        - {type: box, size: [0.115, 2.18, 2.2], location: [1.9575, 1.11, 6.8]}
+        - {type: box, size: [0.115, 2.18, 2.2], location: [4.4425, 1.11, 6.8]}
+        - {type: box, size: [2.5, 0.98, 0.081], location: [3.2, 0.51, 7.8195]}
+        - {type: box, size: [0.65, 1.2, 0.081], location: [2.275, 1.6, 7.8195]}
+        - {type: box, size: [0.45, 1.2, 0.081], location: [4.225, 1.6, 7.8195]}
+    - {type: box, size: [0.8, 2.15, 0.4], location: [3.2, 0.975, 5.7]}

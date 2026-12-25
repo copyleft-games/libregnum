@@ -196,6 +196,36 @@ CPU shading maths as pure functions: 2D and 3D signed distance primitives (exact
 :END:
 =LrgPerson= (=.person.yaml=) makes a skinned body with clothes and hair in three levels of detail from shapes, textures and grooms; =LrgPersonComponent= lets it walk with its entity, sit, hold a wheel, look, blink, speak and gesture.
 
+*** [[file:air/index.org][Air Module]] - One grid of solid and open space for sound, pressure, gas and liquids
+:PROPERTIES:
+:CUSTOM_ID: air-module
+:END:
+[[file:air/start.org][Air from zero]] is the way in. =LrgAirComponent= (=air3d=, [[file:air/level.org][level.org]]) switches all of it on in a level. =LrgAirGrid= turns a level into cells with materials, rooms and openings that follow doors and destruction, read by any thread as =LrgAirSnapshot= ([[file:air/grid.org][grid.org]], the contract). =LrgAirSound= plays sounds through it, round corners, through doors and walls ([[file:air/sound.org][sound.org]]). =LrgAirWave= solves low-frequency sound on it, on the graphics card or the processor ([[file:air/wave.org][wave.org]]). =LrgAirMaterial= and =LrgAirSurfaceComponent= say what surfaces are ([[file:air/materials.org][materials.org]]). =LrgAirFlow= ([[file:air/flow.org][flow.org]]) is the moving air of a level: wind round buildings, gas in rooms, smoke, and forces on bodies.
+
+*** [[file:ocean/index.org][Ocean Module]] - Open water, boats and swimmers
+:PROPERTIES:
+:CUSTOM_ID: ocean-module
+:END:
+=LrgOceanComponent= gives a level a sea that grows with the wind, with swell, tide, wakes and surf, drawn from above and below ([[file:ocean/sea.org][sea.org]], [[file:ocean/look.org][look.org]]). =LrgRaftComponent= builds rafts and boats from parts; water that comes over their sides stays and weighs ([[file:ocean/raft.org][raft.org]]). =LrgSwimmer= is a person who floats by the lungs, swims, dives, gets short of breath and cold ([[file:ocean/swimmer.org][swimmer.org]]).
+
+*** [[file:liquid/index.org][Liquid Module]] - Floating, floods, splashes and their sound
+:PROPERTIES:
+:CUSTOM_ID: liquid-module
+:END:
+=LrgBuoyancy= lets bodies float, sink and slam by their real shape ([[file:liquid/bodies.org][bodies.org]]). =LrgLiquidFlow= floods buildings through whatever is open ([[file:liquid/flow.org][flow.org]]). =LrgLiquidParticles= splashes, pours and fills glasses in three dimensions, drawn by =LrgLiquidRenderer= ([[file:liquid/particles.org][particles.org]]). =LrgLiquidSound= and =LrgLiquidBubbles= make it heard ([[file:liquid/sound.org][sound.org]]).
+
+*** [[file:bond/index.org][Bond Module]] - Air and liquid joined: trapped air, pipes and tanks, steam, bubbles, burning oil
+:PROPERTIES:
+:CUSTOM_ID: bond-module
+:END:
+=LrgBond= is the one exchange between air and liquid, with books of every gram and joule: vessels, pipes, siphons and pumps, rooms that flood ([[file:bond/index.org][index.org]]); evaporation, boiling, dew, bubbles, solution and fire ([[file:bond/life.org][life.org]]); =bond3d= and its parts in levels ([[file:bond/level.org][level.org]]).
+
+*** [[file:depth/index.org][Depth Module]] - Pressure under water, hulls that give way, ships
+:PROPERTIES:
+:CUSTOM_ID: depth-module
+:END:
+=LrgSeaColumn= has pressure, density and sound by depth. =LrgHullWall= says what plates, tubes and balls hold ([[file:depth/walls.org][walls.org]]). =LrgHull= and =hull3d= creak, leak, flood and fold up ([[file:depth/hull.org][hull.org]]). =ship3d= dives, trims and comes up ([[file:depth/ship.org][ship.org]]).
+
 *** [[file:groom/index.org][Groom Module]] - Hair, fur, feathers and scattering on any mesh
 :PROPERTIES:
 :CUSTOM_ID: groom-module

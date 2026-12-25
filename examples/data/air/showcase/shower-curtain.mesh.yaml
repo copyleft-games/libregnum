@@ -1,0 +1,10 @@
+# shower-curtain.mesh.yaml - examples/air-showcase.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A shower curtain, drawn aside.
+shape: shower-curtain.shape.yaml
+cell-size: 0.009
+simplify: 0.0004
+uv-size: 0.35

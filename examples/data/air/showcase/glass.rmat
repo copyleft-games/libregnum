@@ -1,0 +1,15 @@
+# glass.rmat - examples/air-showcase.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A window pane.
+version: 1
+name: glass
+base_color: [0.93, 0.96, 0.95, 1]
+metallic: 0
+roughness: 0.03
+transmission: 0.94
+ior: 1.5
+thin_walled: true
+blend: alpha

@@ -54,7 +54,7 @@ static const gchar * const menu_titles[] = {
 static const gchar * const panel_entries[][2] = {
 	{ "hierarchy", "Hierarchy" }, { "inspector", "Inspector" }, { "viewport", "Viewport" },
 	{ "assets", "Assets" }, { "console", "Console" }, { "history", "History" },
-	{ "problems", "Problems" }, { "tiles", "Tiles" }, { "environment", "Environment" }, { "bake", "Lighting" }, { "render", "Render" }, { "physics", "Physics" }, { "terrain", "Terrain" }, { "sculpt", "Sculpt" }, { "navigation", "Navigation" }, { "ai", "AI" }, { "mixer", "Mixer" }, { "timeline", "Timeline" }, { "sequencer", "Sequencer" },
+	{ "problems", "Problems" }, { "tiles", "Tiles" }, { "environment", "Environment" }, { "bake", "Lighting" }, { "render", "Render" }, { "air", "Air" }, { "physics", "Physics" }, { "terrain", "Terrain" }, { "sculpt", "Sculpt" }, { "navigation", "Navigation" }, { "ai", "AI" }, { "mixer", "Mixer" }, { "timeline", "Timeline" }, { "sequencer", "Sequencer" },
 	{ "profiler", "Profiler" }, { "frame", "Frame Debugger" }, { "code", "Code" },
 	{ "debug", "Debug" }, { "memory", "Memory" }, { "network", "Network" }, { "sources", "Sources" }
 };
@@ -456,6 +456,7 @@ build_menu_model (LrgEditorWindow *self)
 			g_menu_item_set_action_and_target_value (item, "win.create", g_variant_new_string (create[i].id));
 			g_menu_append_item (section, item);
 		}
+		editor_append_air_menu (section, "win.create");
 		g_menu_append_section (menus[2], NULL, G_MENU_MODEL (section));
 		g_clear_object (&section);
 		section = g_menu_new ();
@@ -494,6 +495,15 @@ build_menu_model (LrgEditorWindow *self)
 		g_menu_append (section, "Navigation Panel", "editor.nav.show");
 		g_menu_append (section, "Bake Navigation", "editor.nav.bake");
 		g_menu_append (section, "Save Navigation", "editor.nav.save");
+		g_menu_append_section (menus[6], NULL, G_MENU_MODEL (section));
+	}
+	{
+		g_autoptr(GMenu) section = g_menu_new ();
+
+		g_menu_append (section, "Air Panel", "editor.air.show");
+		g_menu_append (section, "Make This Level Breathe", "editor.air.breathe");
+		g_menu_append (section, "Check the Air", "editor.air.check");
+		g_menu_append (section, "Bake the Air", "editor.air.bake");
 		g_menu_append_section (menus[6], NULL, G_MENU_MODEL (section));
 	}
 	{

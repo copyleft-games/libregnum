@@ -1,0 +1,176 @@
+* The air in multiplayer, and in saved games
+:PROPERTIES:
+:CUSTOM_ID: air-multiplayer
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Air]]* > Multiplayer
+#+end_quote
+
+The air is far too much to send: a room of smoke is megabytes a frame. It does not have to be sent. Everybody has the level, so everybody can work out what a shot sounds like; what has to be the same is what *happened*. =LrgAirNet= sends that. Since 0.36.
+
+** Who decides what
+:PROPERTIES:
+:CUSTOM_ID: air-multiplayer-rules
+:END:
+| | Host | Guest |
+|-+------+-------|
+| Shots, the seed of their spread, rounds left | decides, sends | plays them =delay= later |
+| Explosions | decides, sends | plays them |
+| Panes that break | decides by its own wind, blasts and bullets, sends the seed of the shards | waits to be told; a pane never breaks by itself |
+| Walls of [[file:../depth/hull.org::#depth-hull-saving][hulls]] that leak, tear or fold up, hatches, valves | decides, sends the hull as it is then | waits to be told; floods by itself |
+| Fans, vents, tanks, taps, sources, doors of gas | sends a switch when it is changed | sets it |
+| Weather | wind, turbulence, temperature, humidity, seed and phase of the gusts | sets it: the same gusts at the same time |
+| Pressure, temperature, gas of the rooms | sends it now and then | works it out too, and is put right |
+| Water on floors | sends all of it to somebody new | works it out |
+| Smoke that is seen, casings, shards after their first contact, papers, cloth | | works it out: alike, not equal |
+| All sound: rooms, echoes, ears, microphone | | works it out from its own listener |
+| Damage, who was hit, doors, bodies that matter | your game's, as before | |
+
+A guest's guns and charges do nothing when its own game fires them: =lrg_air_gun_component_fire()= returns =FALSE= there. Send the player's wish to the host with your own message, and the shot comes back as an event. The trigger is therefore late by the way there and back; there is no prediction.
+
+** In a program
+:PROPERTIES:
+:CUSTOM_ID: air-multiplayer-code
+:END:
+Both sides in one program. =to_guests= and =from_host= stand for your transport ([[file:../net/index.org][LrgNetServer]], Steam, any other): the messages are plain =GBytes=.
+
+#+begin_src c :snippet run
+#include <libregnum.h>
+
+static LrgWorld3D *
+load (void)
+{
+	LrgWorld3D         *world = lrg_world3d_new ();
+	g_autoptr(GError)   error = NULL;
+	g_autoptr(LrgLevel) level = lrg_level_load_world3d ("../examples/data/air/start.rlevel", world, &error);
+
+	g_assert_no_error (error);
+	g_object_set (lrg_air_component_find (world), "sound", FALSE, "smoke", FALSE, NULL);
+	g_assert_true (lrg_air_component_prepare (lrg_air_component_find (world)));
+	return world;
+}
+
+static LrgAirGunComponent *
+gun_of (LrgWorld3D *world)
+{
+	return LRG_AIR_GUN_COMPONENT (lrg_entity3d_get_component (lrg_world3d_find_by_name (world, "Gun"), LRG_TYPE_AIR_GUN_COMPONENT));
+}
+
+static void
+on_shot (LrgAirGunComponent *gun, guint number, gdouble time, gpointer data)
+{
+	(void) gun;
+	(void) number;
+	(void) time;
+	++*(guint *) data;
+}
+
+int
+main (void)
+{
+	g_autoptr(LrgWorld3D) here = NULL;
+	g_autoptr(LrgWorld3D) there = NULL;
+	g_autoptr(LrgAirNet)  host = NULL;
+	g_autoptr(LrgAirNet)  guest = NULL;
+	g_autoptr(GBytes)     welcome = NULL;
+	g_autoptr(GError)     error = NULL;
+	guint                 heard = 0;
+	guint                 i;
+
+	lrg_engine_startup (lrg_engine_get_default (), NULL);
+	lrg_registry_register_builtin (lrg_engine_get_registry (lrg_engine_get_default ()));
+	here = load ();
+	there = load ();
+	host = lrg_air_net_new (here, TRUE);
+	guest = lrg_air_net_new (there, FALSE);
+	g_signal_connect (gun_of (there), "shot", G_CALLBACK (on_shot), &heard);
+
+	/* somebody joins: everything as it is now */
+	welcome = lrg_air_net_make_state (host, TRUE);
+	g_assert_true (lrg_air_net_apply (guest, welcome, &error));
+	g_assert_no_error (error);
+
+	(void) lrg_air_gun_component_fire (gun_of (here), 3, 0.1);
+	for (i = 1; i <= 60; i++)
+	{
+		g_autoptr(GBytes) to_guests = NULL;
+
+		lrg_world3d_step (here, 1.0f / 60.0f);
+		/* what happened: has to arrive, and in order */
+		to_guests = lrg_air_net_take_events (host);
+		if (to_guests != NULL)
+			g_assert_true (lrg_air_net_apply (guest, to_guests, &error));
+		/* once a second how things are: may get lost */
+		if (i % 60 == 0)
+		{
+			g_autoptr(GBytes) state = lrg_air_net_make_state (host, FALSE);
+
+			g_assert_true (lrg_air_net_apply (guest, state, &error));
+		}
+		lrg_world3d_step (there, 1.0f / 60.0f);
+	}
+	g_assert_cmpuint (heard, ==, 3);
+	g_assert_true (lrg_air_net_is_host (host));
+	return 0;
+}
+#+end_src
+
+- =lrg_air_net_new()= joins a world for as long as the object lives; without it the level is one of its own again.
+- =delay= of a guest (0.05 s) is how much later things happen there. It has to be a little more than the network's jitter: a burst then keeps its rhythm although its messages come unevenly. The clocks of the machines need not agree, and the host's may stand still in a pause or a long frame: the guest finds back within some eight seconds of messages, so send a state each second or so. In lockstep, where both step the same frames, set =shared-clock= and nothing is delayed.
+- =lrg_air_net_apply()= checks every message: one that is cut, has other sizes, or a number that is none or that nothing in a level can be (a time over 10^{9} s, a place 10^{7} m away) is refused with =G_IO_ERROR_INVALID_DATA= and changes nothing. That is no reason to take messages from anybody but the host.
+- A message begins with a version. One from a build that sends other things is refused with =G_IO_ERROR_NOT_SUPPORTED=: tell the player to update.
+- A state that comes after something newer is left alone: a pane that has broken since stays broken. That is no error, =lrg_air_net_apply()= returns =TRUE=.
+- What happened to a thing that is missing or switched off on a guest is forgotten after five seconds. Once the thing is there the next state sets it right.
+- Entities, those with liquids too, are found by their GUID, and where a level file has none by their path in the level, so both sides need the same level. One that a game makes later needs a GUID of its own on all machines.
+
+*** What it costs, and how close it is
+:PROPERTIES:
+:CUSTOM_ID: air-multiplayer-close
+:END:
+=tests/test-air-tools.c= keeps two worlds in step (=/air-tools/two-worlds=, with =shared-clock=): a burst of four, a pane, a bottle, a vent, a change of weather and a charge in 4 s.
+
+| | |
+|-+-|
+| Sent, a state each second included | 3.8 kB |
+| Sounds on each side | the same number, within 1 ms and in the same places |
+| Shards of the pane | equal until they hit something, then centimetres apart after a second |
+| Gas of the rooms | within 2 % |
+| Wind of the gusts | within 0.02 m/s |
+
+With messages that come one to four steps late (=/air-tools/jitter=) the shots of a burst are still 0.120 s apart, within 2 ms.
+
+** Seeds
+:PROPERTIES:
+:CUSTOM_ID: air-multiplayer-seeds
+:END:
+- =seed= of =air3d= is that of the gusts. The same seed, wind and time give the same wind everywhere, on each machine and in each run. =LrgAirNet= sends it.
+- Shots and shards draw from a seed that the host makes and sends with the event.
+- With the same steps, a level that is run twice is the same twice as long as =lrg_air_component_set_offline()= is on. Without it threads that work beside the game are done sooner or later, and a response or a room comes a frame earlier or later.
+
+** Saved games
+:PROPERTIES:
+:CUSTOM_ID: air-saving
+:END:
+=LrgAirComponent= is an =LrgSaveable=: register it with your save manager ([[file:../../guides/implementing-saveable.org][saving]]) or save it by hand. With a manager it is read after everything else ([[file:../save/saveable.org::#begin-end][begin_load() and end_load()]]): rooms are what doors and walls make them. By hand, load what moves walls first, or call =lrg_saveable_begin_load()= before and =lrg_saveable_end_load()= after all of it.
+
+| In it | |
+|-------+-|
+| Rooms | pressure, temperature and mixture, by height where they have [[file:layers.org][layers]] |
+| Walls | how warm they are through their thickness, and the water on them; found by their rooms and materials |
+| Gusts | their seed and phase, so that the wind goes on where it was |
+| Smoke | the whole box, in half precision and packed: 135 kB as text in the test with a room half full of it |
+| Panes | which are broken, and where the shards lie or fly |
+| Guns, charges, tanks, fans | rounds, whether a fuse burns, what is left, what is on |
+| Water on floors | depth and flow |
+| Vessels, pipes, panes | liquid, gas and heat, lids, valves, pumps, dew ([[file:../bond/index.org::#bond-saving][how]]) |
+| Hulls | water, air and heat of their rooms, holes, seams, dents, hatches, valves, pumps |
+
+Things are found by name, not by number: a level that was changed since takes what still fits and leaves the rest. A box of smoke of another size, or on another backend, is filled from the old one place by place. Sounds that were playing are not saved.
+
+** What is not there
+:PROPERTIES:
+:CUSTOM_ID: air-multiplayer-limits
+:END:
+- No prediction on guests, no host that moves to another machine, no states that are smaller for players far away.
+- Smoke can differ between players by a little; do not let it decide who sees whom. Ask the host's =lrg_air_flow_sample()= for that.
+- =liquid-particles3d= are neither sent nor saved.

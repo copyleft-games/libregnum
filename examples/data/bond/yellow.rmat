@@ -1,0 +1,13 @@
+# yellow.rmat - examples/air-water.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Yellow paint on steel.
+version: 1
+name: yellow
+base_color: [0.83, 0.52, 0.07, 1]
+metallic: 0
+roughness: 0.38
+clearcoat: 0.5
+clearcoat_roughness: 0.12

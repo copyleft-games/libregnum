@@ -1,0 +1,11 @@
+# boards.mesh.yaml - examples/air-showcase.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Floor boards in the rooms.
+shape: boards.shape.yaml
+cell-size: 0.05
+simplify: 0.0003
+uv-size: 2
+sharp: true

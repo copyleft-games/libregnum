@@ -1,0 +1,9 @@
+# trim.mesh.yaml - examples/air-showcase.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Painted wood: skirting boards, frames of doors and of the window, its sill.
+shape: trim.shape.yaml
+cell-size: 0.012
+simplify: 0.0004

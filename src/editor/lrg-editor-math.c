@@ -281,6 +281,17 @@ tilemap_local_bounds (LrgNodeVisual *visual,
 	return TRUE;
 }
 
+/* A size of a primitive; one that is none is drawn as when it is not given. */
+static gfloat
+size_param (LrgNodeVisual *visual,
+            const gchar   *name,
+            gdouble        unset)
+{
+	const gdouble value = lrg_node_visual_get_param_double (visual, name, unset);
+
+	return (gfloat) (value > 0.0 ? value : unset);
+}
+
 gboolean
 lrg_editor_node_get_local_bounds (LrgNode *node,
                                   gfloat  *min,
@@ -298,18 +309,47 @@ lrg_editor_node_get_local_bounds (LrgNode *node,
 	switch (lrg_node_visual_get_kind (visual))
 	{
 	case LRG_NODE_VISUAL_PRIMITIVE:
+		/* the sizes it is drawn with (LrgMeshRendererComponent) */
 		switch (lrg_node_visual_get_primitive (visual))
 		{
+		case LRG_PRIMITIVE_CUBE:
+			hx = 0.5f * size_param (visual, "size_x", 1.0);
+			hy = 0.5f * size_param (visual, "size_y", 1.0);
+			hz = 0.5f * size_param (visual, "size_z", 1.0);
+			break;
+		case LRG_PRIMITIVE_UV_SPHERE:
+		case LRG_PRIMITIVE_ICO_SPHERE:
+			hx = hy = hz = size_param (visual, "radius", 0.5);
+			break;
+		case LRG_PRIMITIVE_CYLINDER:
+		case LRG_PRIMITIVE_CONE:
+			hx = hz = size_param (visual, "radius", 0.5);
+			hy = 0.5f * size_param (visual, "height", 1.0);
+			break;
 		case LRG_PRIMITIVE_PLANE:
+			hx = 0.5f * size_param (visual, "size_x", 1.0);
+			hz = 0.5f * size_param (visual, "size_z", 1.0);
+			hy = THIN_HALF_EXTENT;
+			break;
 		case LRG_PRIMITIVE_CIRCLE:
+			hx = hz = size_param (visual, "radius", 0.5);
+			hy = THIN_HALF_EXTENT;
+			break;
 		case LRG_PRIMITIVE_GRID:
 			hy = THIN_HALF_EXTENT;
 			break;
 		case LRG_PRIMITIVE_TORUS:
-			hy = 0.125f;
+			/* the renderer scales one mesh by its major radius, tube and all */
+			hx = hz = 0.5f / 0.375f * size_param (visual, "major_radius", 0.375);
+			hy = 0.25f * hx;
 			break;
 		case LRG_PRIMITIVE_RECTANGLE_2D:
+			hx = 0.5f * size_param (visual, "size_x", 1.0);
+			hy = 0.5f * size_param (visual, "size_y", 1.0);
+			hz = THIN_HALF_EXTENT;
+			break;
 		case LRG_PRIMITIVE_CIRCLE_2D:
+			hx = hy = size_param (visual, "radius", 0.5);
 			hz = THIN_HALF_EXTENT;
 			break;
 		default:

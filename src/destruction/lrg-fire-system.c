@@ -186,6 +186,9 @@ struct _LrgFireSystem
 	LrgFireFuelFunc      fuel_func;
 	gpointer             fuel_data;
 	GDestroyNotify       fuel_destroy;
+	LrgFireAirFunc       air_func;
+	gpointer             air_data;
+	GDestroyNotify       air_destroy;
 	GArray              *events;        /* FireEvent of the running step */
 	GArray              *pending;       /* gint64 keys to create */
 	gboolean             stepping;
@@ -959,6 +962,15 @@ advance_temperature (LrgFireSystem *self,
 		gdouble want = c->fuel_max * p->burn_rate * p->flammability * dt;
 		gdouble burn = MIN (want, c->fuel);
 
+		if (self->air_func != NULL && burn > 0.0)
+		{
+			gdouble at[3];
+
+			for (n = 0; n < 3; n++)
+				at[n] = ((gdouble) coords[n] + 0.5) * self->cell_size;
+			burn *= CLAMP (self->air_func (self, at, burn, c->temperature, self->air_data), 0.0, 1.0);
+		}
+
 		q = p->heat_release * p->burn_rate * p->flammability * p->fuel_density / self->heat_capacity;
 		if (want > 0.0)
 			q *= burn / want;
@@ -1350,6 +1362,21 @@ lrg_fire_system_set_fuel_func (LrgFireSystem   *self,
 	self->fuel_func = func;
 	self->fuel_data = user_data;
 	self->fuel_destroy = destroy;
+}
+
+void
+lrg_fire_system_set_air_func (LrgFireSystem  *self,
+                              LrgFireAirFunc  func,
+                              gpointer        user_data,
+                              GDestroyNotify  destroy)
+{
+	g_return_if_fail (LRG_IS_FIRE_SYSTEM (self));
+
+	if (self->air_destroy != NULL)
+		self->air_destroy (self->air_data);
+	self->air_func = func;
+	self->air_data = user_data;
+	self->air_destroy = destroy;
 }
 
 void
@@ -2422,6 +2449,11 @@ lrg_fire_system_dispose (GObject *object)
 		g_signal_handler_disconnect (self->world, self->applied_handler);
 	self->applied_handler = 0;
 	g_clear_object (&self->world);
+	if (self->air_destroy != NULL)
+		self->air_destroy (self->air_data);
+	self->air_func = NULL;
+	self->air_data = NULL;
+	self->air_destroy = NULL;
 	if (self->fuel_destroy != NULL)
 		self->fuel_destroy (self->fuel_data);
 	self->fuel_func = NULL;

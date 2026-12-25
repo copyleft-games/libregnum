@@ -1,0 +1,12 @@
+# hall-wall.shape.yaml - examples/air-water.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The wall behind it all.
+version: 1
+shape:
+  type: union
+  children:
+    - {type: box, size: [28, 4.4, 0.1], location: [1, 3.8, -2.75]}
+    - {type: box, size: [5.9, 4.4, 0.1], location: [21.05, 3.8, -2.75]}

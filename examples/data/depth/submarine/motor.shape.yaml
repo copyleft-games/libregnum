@@ -1,0 +1,33 @@
+# motor.shape.yaml - examples/submarine.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The electric motor in the aft dome.
+version: 1
+shape:
+  type: union
+  children:
+    - {type: cylinder, radius: 0.24, height: 0.42, round: 0.03, color: [0.24, 0.33, 0.27], location: [0, -0.33, 3.02], rotation: [1.5708, 0, 0]}
+    - {type: box, size: [0.012, 0.035, 0.34], round: 0.003, color: [0.24, 0.33, 0.27], location: [0.245, -0.33, 3.02], rotation: [0, 0, -1.5708]}
+    - {type: box, size: [0.012, 0.035, 0.34], round: 0.003, color: [0.24, 0.33, 0.27], location: [0.2264, -0.2362, 3.02], rotation: [0, 0, -1.1781]}
+    - {type: box, size: [0.012, 0.035, 0.34], round: 0.003, color: [0.24, 0.33, 0.27], location: [0.1732, -0.1568, 3.02], rotation: [0, 0, -0.7854]}
+    - {type: box, size: [0.012, 0.035, 0.34], round: 0.003, color: [0.24, 0.33, 0.27], location: [0.0938, -0.1036, 3.02], rotation: [0, 0, -0.3927]}
+    - {type: box, size: [0.012, 0.035, 0.34], round: 0.003, color: [0.24, 0.33, 0.27], location: [0, -0.085, 3.02], rotation: [0, 0, 0]}
+    - {type: box, size: [0.012, 0.035, 0.34], round: 0.003, color: [0.24, 0.33, 0.27], location: [-0.0938, -0.1036, 3.02], rotation: [0, 0, 0.3927]}
+    - {type: box, size: [0.012, 0.035, 0.34], round: 0.003, color: [0.24, 0.33, 0.27], location: [-0.1732, -0.1568, 3.02], rotation: [0, 0, 0.7854]}
+    - {type: box, size: [0.012, 0.035, 0.34], round: 0.003, color: [0.24, 0.33, 0.27], location: [-0.2264, -0.2362, 3.02], rotation: [0, 0, 1.1781]}
+    - {type: box, size: [0.012, 0.035, 0.34], round: 0.003, color: [0.24, 0.33, 0.27], location: [-0.245, -0.33, 3.02], rotation: [0, 0, 1.5708]}
+    - {type: box, size: [0.012, 0.035, 0.34], round: 0.003, color: [0.24, 0.33, 0.27], location: [-0.2264, -0.4238, 3.02], rotation: [0, 0, 1.9635]}
+    - {type: box, size: [0.012, 0.035, 0.34], round: 0.003, color: [0.24, 0.33, 0.27], location: [-0.1732, -0.5032, 3.02], rotation: [0, 0, 2.3562]}
+    - {type: box, size: [0.012, 0.035, 0.34], round: 0.003, color: [0.24, 0.33, 0.27], location: [-0.0938, -0.5564, 3.02], rotation: [0, 0, 2.7489]}
+    - {type: box, size: [0.012, 0.035, 0.34], round: 0.003, color: [0.24, 0.33, 0.27], location: [0, -0.575, 3.02], rotation: [0, 0, 3.1416]}
+    - {type: box, size: [0.012, 0.035, 0.34], round: 0.003, color: [0.24, 0.33, 0.27], location: [0.0938, -0.5564, 3.02], rotation: [0, 0, 3.5343]}
+    - {type: box, size: [0.012, 0.035, 0.34], round: 0.003, color: [0.24, 0.33, 0.27], location: [0.1732, -0.5032, 3.02], rotation: [0, 0, 3.927]}
+    - {type: box, size: [0.012, 0.035, 0.34], round: 0.003, color: [0.24, 0.33, 0.27], location: [0.2264, -0.4238, 3.02], rotation: [0, 0, 4.3197]}
+    - {type: cylinder, radius: 0.2, height: 0.05, round: 0.012, color: [0.46, 0.47, 0.46], location: [0, -0.33, 2.79], rotation: [1.5708, 0, 0]}
+    - {type: cylinder, radius: 0.05, height: 0.09, round: 0.01, color: [0.46, 0.47, 0.46], location: [0, -0.33, 2.75], rotation: [1.5708, 0, 0]}
+    - {type: box, size: [0.18, 0.12, 0.2], round: 0.015, color: [0.42, 0.45, 0.44], location: [0, -0.06, 3]}
+    - {type: box, size: [0.42, 0.05, 0.36], round: 0.01, color: [0.42, 0.45, 0.44], location: [0, -0.6, 3]}
+    - {type: capsule, from: [0.09, -0.06, 2.95], to: [0.35, 0.1, 2.9], radius: 0.02, color: [0.1, 0.105, 0.11]}
+    - {type: capsule, from: [0.35, 0.1, 2.9], to: [0.62, 0.55, 2.9], radius: 0.02, color: [0.1, 0.105, 0.11]}

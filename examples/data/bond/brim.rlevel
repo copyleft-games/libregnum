@@ -1,0 +1,620 @@
+# brim.rlevel - examples/air-water.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A glass tank full to its lip, a block of 27 litres on a crane and a glass to measure
+# what runs over: Archimedes, with an ordinary liquid3d and an ordinary kinematic body.
+type: level
+name: air-water-brim
+default_view: 3d
+environment:
+  sky: {source: equirect, path: ../liquid/day.backdrop.yaml}
+  ibl: {enabled: true, resolution: 512}
+  ambient: {color: [0.44, 0.46, 0.50], intensity: 0.55}
+  render_quality: {level: photoreal, exposure_compensation: 0.15, dynamic_resolution: false}
+nodes:
+  - name: Sun
+    guid: b3000000-0000-4000-8000-00000000012b
+    transform: {location: [0, 0, 0], rotation: [-0.75, 0.5, 0]}
+    visual: {kind: light, params: {light_type: directional, cast_shadows: true, intensity: 0.75}}
+  - name: Water
+    guid: b3000000-0000-4000-8000-00000000012c
+    transform: {location: [0.25, 1.2, 0]}
+    components:
+      - {type: liquid3d, props: {size-x: 3.2, size-y: 1.6, size-z: 1.6, cell: 0.05, roughness: 0.02}}
+  - name: Fill
+    guid: b3000000-0000-4000-8000-00000000012d
+    transform: {location: [-0.3, 0.9, 0]}
+    components:
+      - {type: liquid-source3d, props: {fill: 0.5499}}
+  - name: Tap
+    guid: b3000000-0000-4000-8000-00000000012e
+    transform: {location: [-0.2, 1.5, 0]}
+    components:
+      - {type: liquid-source3d, props: {rate: 0, radius: 0.15}}
+  - name: Drain
+    guid: b3000000-0000-4000-8000-00000000012f
+    transform: {location: [0.75, 0.87, 0]}
+    components:
+      - {type: liquid-source3d, props: {rate: 0, radius: 0.1}}
+  - name: Table
+    guid: b3000000-0000-4000-8000-000000000130
+    transform: {location: [0.2, 0.75, 0]}
+    visual: {kind: primitive, primitive: cube, material: bench.texture.yaml, params: {size_x: 2.4, size_y: 0.1, size_z: 1.2}}
+    components:
+      - {type: air-surface3d, props: {material: wood}}
+  - name: Table leg 1
+    guid: b3000000-0000-4000-8000-000000000131
+    transform: {location: [-0.92, 0.25, -0.52]}
+    visual: {kind: primitive, primitive: cube, material: dark.rmat, params: {size_x: 0.08, size_y: 0.9, size_z: 0.08}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Table leg 2
+    guid: b3000000-0000-4000-8000-000000000132
+    transform: {location: [1.32, 0.25, -0.52]}
+    visual: {kind: primitive, primitive: cube, material: dark.rmat, params: {size_x: 0.08, size_y: 0.9, size_z: 0.08}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Table leg 3
+    guid: b3000000-0000-4000-8000-000000000133
+    transform: {location: [-0.92, 0.25, 0.52]}
+    visual: {kind: primitive, primitive: cube, material: dark.rmat, params: {size_x: 0.08, size_y: 0.9, size_z: 0.08}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Table leg 4
+    guid: b3000000-0000-4000-8000-000000000134
+    transform: {location: [1.32, 0.25, 0.52]}
+    visual: {kind: primitive, primitive: cube, material: dark.rmat, params: {size_x: 0.08, size_y: 0.9, size_z: 0.08}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Tank floor
+    guid: b3000000-0000-4000-8000-000000000135
+    transform: {location: [0, 0.825, 0]}
+    visual: {kind: primitive, primitive: cube, material: steel.rmat, params: {size_x: 1, size_y: 0.05, size_z: 0.5}}
+    components:
+      - {type: air-surface3d, props: {material: metal}}
+  - name: Tank front
+    guid: b3000000-0000-4000-8000-000000000136
+    transform: {location: [0, 1.2, 0.225]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.80, 0.92, 0.95, 0.07], roughness: 0.02}, params: {size_x: 1, size_y: 0.7, size_z: 0.05}}
+    components:
+      - {type: air-surface3d, props: {material: glass}}
+  - name: Tank back
+    guid: b3000000-0000-4000-8000-000000000137
+    transform: {location: [0, 1.2, -0.225]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.80, 0.92, 0.95, 0.07], roughness: 0.02}, params: {size_x: 1, size_y: 0.7, size_z: 0.05}}
+    components:
+      - {type: air-surface3d, props: {material: glass}}
+  - name: Tank left
+    guid: b3000000-0000-4000-8000-000000000138
+    transform: {location: [-0.475, 1.2, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.80, 0.92, 0.95, 0.07], roughness: 0.02}, params: {size_x: 0.05, size_y: 0.7, size_z: 0.4}}
+    components:
+      - {type: air-surface3d, props: {material: glass}}
+  - name: Tank right
+    guid: b3000000-0000-4000-8000-000000000139
+    transform: {location: [0.475, 1.15, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.80, 0.92, 0.95, 0.07], roughness: 0.02}, params: {size_x: 0.05, size_y: 0.6, size_z: 0.4}}
+    components:
+      - {type: air-surface3d, props: {material: glass}}
+  - name: Spout
+    guid: b3000000-0000-4000-8000-00000000013a
+    transform: {location: [0.575, 1.425, 0]}
+    visual: {kind: primitive, primitive: cube, material: steel.rmat, params: {size_x: 0.15, size_y: 0.05, size_z: 0.4}}
+    components:
+      - {type: air-surface3d, props: {material: metal}}
+  - name: Spout front
+    guid: b3000000-0000-4000-8000-00000000013b
+    transform: {location: [0.575, 1.475, 0.225]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.80, 0.92, 0.95, 0.07], roughness: 0.02}, params: {size_x: 0.15, size_y: 0.15, size_z: 0.05}}
+    components:
+      - {type: air-surface3d, props: {material: glass}}
+  - name: Spout back
+    guid: b3000000-0000-4000-8000-00000000013c
+    transform: {location: [0.575, 1.475, -0.225]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.80, 0.92, 0.95, 0.07], roughness: 0.02}, params: {size_x: 0.15, size_y: 0.15, size_z: 0.05}}
+    components:
+      - {type: air-surface3d, props: {material: glass}}
+  - name: Glass floor
+    guid: b3000000-0000-4000-8000-00000000013d
+    transform: {location: [0.75, 0.825, 0]}
+    visual: {kind: primitive, primitive: cube, material: steel.rmat, params: {size_x: 0.4, size_y: 0.05, size_z: 0.5}}
+    components:
+      - {type: air-surface3d, props: {material: metal}}
+  - name: Glass front
+    guid: b3000000-0000-4000-8000-00000000013e
+    transform: {location: [0.75, 1.05, 0.225]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.80, 0.92, 0.95, 0.07], roughness: 0.02}, params: {size_x: 0.4, size_y: 0.4, size_z: 0.05}}
+    components:
+      - {type: air-surface3d, props: {material: glass}}
+  - name: Glass back
+    guid: b3000000-0000-4000-8000-00000000013f
+    transform: {location: [0.75, 1.05, -0.225]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.80, 0.92, 0.95, 0.07], roughness: 0.02}, params: {size_x: 0.4, size_y: 0.4, size_z: 0.05}}
+    components:
+      - {type: air-surface3d, props: {material: glass}}
+  - name: Glass left
+    guid: b3000000-0000-4000-8000-000000000140
+    transform: {location: [0.575, 1.05, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.80, 0.92, 0.95, 0.07], roughness: 0.02}, params: {size_x: 0.05, size_y: 0.4, size_z: 0.4}}
+    components:
+      - {type: air-surface3d, props: {material: glass}}
+  - name: Glass right
+    guid: b3000000-0000-4000-8000-000000000141
+    transform: {location: [0.925, 1.05, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.80, 0.92, 0.95, 0.07], roughness: 0.02}, params: {size_x: 0.05, size_y: 0.4, size_z: 0.4}}
+    components:
+      - {type: air-surface3d, props: {material: glass}}
+  - name: Tank edge 1
+    guid: b3000000-0000-4000-8000-000000000142
+    transform: {location: [0, 1.554, 0.225]}
+    visual: {kind: primitive, primitive: cube, material: steel.rmat, params: {size_x: 1, size_y: 0.008, size_z: 0.05}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Tank edge 2
+    guid: b3000000-0000-4000-8000-000000000143
+    transform: {location: [0, 1.554, -0.225]}
+    visual: {kind: primitive, primitive: cube, material: steel.rmat, params: {size_x: 1, size_y: 0.008, size_z: 0.05}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Tank edge 3
+    guid: b3000000-0000-4000-8000-000000000144
+    transform: {location: [-0.475, 1.554, 0]}
+    visual: {kind: primitive, primitive: cube, material: steel.rmat, params: {size_x: 0.05, size_y: 0.008, size_z: 0.4}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Glass edge 1
+    guid: b3000000-0000-4000-8000-000000000145
+    transform: {location: [0.75, 1.254, 0.225]}
+    visual: {kind: primitive, primitive: cube, material: steel.rmat, params: {size_x: 0.4, size_y: 0.008, size_z: 0.05}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Glass edge 2
+    guid: b3000000-0000-4000-8000-000000000146
+    transform: {location: [0.75, 1.254, -0.225]}
+    visual: {kind: primitive, primitive: cube, material: steel.rmat, params: {size_x: 0.4, size_y: 0.008, size_z: 0.05}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Glass edge 3
+    guid: b3000000-0000-4000-8000-000000000147
+    transform: {location: [0.575, 1.254, 0]}
+    visual: {kind: primitive, primitive: cube, material: steel.rmat, params: {size_x: 0.05, size_y: 0.008, size_z: 0.4}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Glass edge 4
+    guid: b3000000-0000-4000-8000-000000000148
+    transform: {location: [0.925, 1.254, 0]}
+    visual: {kind: primitive, primitive: cube, material: steel.rmat, params: {size_x: 0.05, size_y: 0.008, size_z: 0.4}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Mark -60
+    guid: b3000000-0000-4000-8000-000000000149
+    transform: {location: [-0.42, 1.39, 0.2515]}
+    visual: {kind: primitive, primitive: cube, material: mark.rmat, params: {size_x: 0.04, size_y: 0.002, size_z: 0.002}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Mark -50
+    guid: b3000000-0000-4000-8000-00000000014a
+    transform: {location: [-0.405, 1.4, 0.2515]}
+    visual: {kind: primitive, primitive: cube, material: mark.rmat, params: {size_x: 0.07, size_y: 0.0036, size_z: 0.002}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Mark -40
+    guid: b3000000-0000-4000-8000-00000000014b
+    transform: {location: [-0.42, 1.41, 0.2515]}
+    visual: {kind: primitive, primitive: cube, material: mark.rmat, params: {size_x: 0.04, size_y: 0.002, size_z: 0.002}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Mark -30
+    guid: b3000000-0000-4000-8000-00000000014c
+    transform: {location: [-0.42, 1.42, 0.2515]}
+    visual: {kind: primitive, primitive: cube, material: mark.rmat, params: {size_x: 0.04, size_y: 0.002, size_z: 0.002}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Mark -20
+    guid: b3000000-0000-4000-8000-00000000014d
+    transform: {location: [-0.42, 1.43, 0.2515]}
+    visual: {kind: primitive, primitive: cube, material: mark.rmat, params: {size_x: 0.04, size_y: 0.002, size_z: 0.002}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Mark -10
+    guid: b3000000-0000-4000-8000-00000000014e
+    transform: {location: [-0.42, 1.44, 0.2515]}
+    visual: {kind: primitive, primitive: cube, material: mark.rmat, params: {size_x: 0.04, size_y: 0.002, size_z: 0.002}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Mark 0
+    guid: b3000000-0000-4000-8000-00000000014f
+    transform: {location: [-0.405, 1.45, 0.2515]}
+    visual: {kind: primitive, primitive: cube, material: red.rmat, params: {size_x: 0.07, size_y: 0.0036, size_z: 0.002}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Mark 10
+    guid: b3000000-0000-4000-8000-000000000150
+    transform: {location: [-0.42, 1.46, 0.2515]}
+    visual: {kind: primitive, primitive: cube, material: mark.rmat, params: {size_x: 0.04, size_y: 0.002, size_z: 0.002}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Mark 20
+    guid: b3000000-0000-4000-8000-000000000151
+    transform: {location: [-0.42, 1.47, 0.2515]}
+    visual: {kind: primitive, primitive: cube, material: mark.rmat, params: {size_x: 0.04, size_y: 0.002, size_z: 0.002}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Mark 30
+    guid: b3000000-0000-4000-8000-000000000152
+    transform: {location: [-0.42, 1.48, 0.2515]}
+    visual: {kind: primitive, primitive: cube, material: mark.rmat, params: {size_x: 0.04, size_y: 0.002, size_z: 0.002}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Mark 40
+    guid: b3000000-0000-4000-8000-000000000153
+    transform: {location: [-0.42, 1.49, 0.2515]}
+    visual: {kind: primitive, primitive: cube, material: mark.rmat, params: {size_x: 0.04, size_y: 0.002, size_z: 0.002}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Mark 50
+    guid: b3000000-0000-4000-8000-000000000154
+    transform: {location: [-0.405, 1.5, 0.2515]}
+    visual: {kind: primitive, primitive: cube, material: mark.rmat, params: {size_x: 0.07, size_y: 0.0036, size_z: 0.002}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Mark 60
+    guid: b3000000-0000-4000-8000-000000000155
+    transform: {location: [-0.42, 1.51, 0.2515]}
+    visual: {kind: primitive, primitive: cube, material: mark.rmat, params: {size_x: 0.04, size_y: 0.002, size_z: 0.002}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Litre 0
+    guid: b3000000-0000-4000-8000-000000000156
+    transform: {location: [0.645, 0.85, 0.2515]}
+    visual: {kind: primitive, primitive: cube, material: mark.rmat, params: {size_x: 0.07, size_y: 0.0036, size_z: 0.002}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Litre 1
+    guid: b3000000-0000-4000-8000-000000000157
+    transform: {location: [0.625, 0.858333, 0.2515]}
+    visual: {kind: primitive, primitive: cube, material: mark.rmat, params: {size_x: 0.03, size_y: 0.0018, size_z: 0.002}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Litre 2
+    guid: b3000000-0000-4000-8000-000000000158
+    transform: {location: [0.625, 0.866667, 0.2515]}
+    visual: {kind: primitive, primitive: cube, material: mark.rmat, params: {size_x: 0.03, size_y: 0.0018, size_z: 0.002}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Litre 3
+    guid: b3000000-0000-4000-8000-000000000159
+    transform: {location: [0.625, 0.875, 0.2515]}
+    visual: {kind: primitive, primitive: cube, material: mark.rmat, params: {size_x: 0.03, size_y: 0.0018, size_z: 0.002}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Litre 4
+    guid: b3000000-0000-4000-8000-00000000015a
+    transform: {location: [0.625, 0.883333, 0.2515]}
+    visual: {kind: primitive, primitive: cube, material: mark.rmat, params: {size_x: 0.03, size_y: 0.0018, size_z: 0.002}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Litre 5
+    guid: b3000000-0000-4000-8000-00000000015b
+    transform: {location: [0.6325, 0.891667, 0.2515]}
+    visual: {kind: primitive, primitive: cube, material: mark.rmat, params: {size_x: 0.045, size_y: 0.0018, size_z: 0.002}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Litre 6
+    guid: b3000000-0000-4000-8000-00000000015c
+    transform: {location: [0.625, 0.9, 0.2515]}
+    visual: {kind: primitive, primitive: cube, material: mark.rmat, params: {size_x: 0.03, size_y: 0.0018, size_z: 0.002}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Litre 7
+    guid: b3000000-0000-4000-8000-00000000015d
+    transform: {location: [0.625, 0.908333, 0.2515]}
+    visual: {kind: primitive, primitive: cube, material: mark.rmat, params: {size_x: 0.03, size_y: 0.0018, size_z: 0.002}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Litre 8
+    guid: b3000000-0000-4000-8000-00000000015e
+    transform: {location: [0.625, 0.916667, 0.2515]}
+    visual: {kind: primitive, primitive: cube, material: mark.rmat, params: {size_x: 0.03, size_y: 0.0018, size_z: 0.002}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Litre 9
+    guid: b3000000-0000-4000-8000-00000000015f
+    transform: {location: [0.625, 0.925, 0.2515]}
+    visual: {kind: primitive, primitive: cube, material: mark.rmat, params: {size_x: 0.03, size_y: 0.0018, size_z: 0.002}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Litre 10
+    guid: b3000000-0000-4000-8000-000000000160
+    transform: {location: [0.645, 0.933333, 0.2515]}
+    visual: {kind: primitive, primitive: cube, material: mark.rmat, params: {size_x: 0.07, size_y: 0.0036, size_z: 0.002}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Litre 11
+    guid: b3000000-0000-4000-8000-000000000161
+    transform: {location: [0.625, 0.941667, 0.2515]}
+    visual: {kind: primitive, primitive: cube, material: mark.rmat, params: {size_x: 0.03, size_y: 0.0018, size_z: 0.002}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Litre 12
+    guid: b3000000-0000-4000-8000-000000000162
+    transform: {location: [0.625, 0.95, 0.2515]}
+    visual: {kind: primitive, primitive: cube, material: mark.rmat, params: {size_x: 0.03, size_y: 0.0018, size_z: 0.002}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Litre 13
+    guid: b3000000-0000-4000-8000-000000000163
+    transform: {location: [0.625, 0.958333, 0.2515]}
+    visual: {kind: primitive, primitive: cube, material: mark.rmat, params: {size_x: 0.03, size_y: 0.0018, size_z: 0.002}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Litre 14
+    guid: b3000000-0000-4000-8000-000000000164
+    transform: {location: [0.625, 0.966667, 0.2515]}
+    visual: {kind: primitive, primitive: cube, material: mark.rmat, params: {size_x: 0.03, size_y: 0.0018, size_z: 0.002}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Litre 15
+    guid: b3000000-0000-4000-8000-000000000165
+    transform: {location: [0.6325, 0.975, 0.2515]}
+    visual: {kind: primitive, primitive: cube, material: mark.rmat, params: {size_x: 0.045, size_y: 0.0018, size_z: 0.002}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Litre 16
+    guid: b3000000-0000-4000-8000-000000000166
+    transform: {location: [0.625, 0.983333, 0.2515]}
+    visual: {kind: primitive, primitive: cube, material: mark.rmat, params: {size_x: 0.03, size_y: 0.0018, size_z: 0.002}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Litre 17
+    guid: b3000000-0000-4000-8000-000000000167
+    transform: {location: [0.625, 0.991667, 0.2515]}
+    visual: {kind: primitive, primitive: cube, material: mark.rmat, params: {size_x: 0.03, size_y: 0.0018, size_z: 0.002}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Litre 18
+    guid: b3000000-0000-4000-8000-000000000168
+    transform: {location: [0.625, 1, 0.2515]}
+    visual: {kind: primitive, primitive: cube, material: mark.rmat, params: {size_x: 0.03, size_y: 0.0018, size_z: 0.002}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Litre 19
+    guid: b3000000-0000-4000-8000-000000000169
+    transform: {location: [0.625, 1.00833, 0.2515]}
+    visual: {kind: primitive, primitive: cube, material: mark.rmat, params: {size_x: 0.03, size_y: 0.0018, size_z: 0.002}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Litre 20
+    guid: b3000000-0000-4000-8000-00000000016a
+    transform: {location: [0.645, 1.01667, 0.2515]}
+    visual: {kind: primitive, primitive: cube, material: mark.rmat, params: {size_x: 0.07, size_y: 0.0036, size_z: 0.002}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Litre 21
+    guid: b3000000-0000-4000-8000-00000000016b
+    transform: {location: [0.625, 1.025, 0.2515]}
+    visual: {kind: primitive, primitive: cube, material: mark.rmat, params: {size_x: 0.03, size_y: 0.0018, size_z: 0.002}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Litre 22
+    guid: b3000000-0000-4000-8000-00000000016c
+    transform: {location: [0.625, 1.03333, 0.2515]}
+    visual: {kind: primitive, primitive: cube, material: mark.rmat, params: {size_x: 0.03, size_y: 0.0018, size_z: 0.002}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Litre 23
+    guid: b3000000-0000-4000-8000-00000000016d
+    transform: {location: [0.625, 1.04167, 0.2515]}
+    visual: {kind: primitive, primitive: cube, material: mark.rmat, params: {size_x: 0.03, size_y: 0.0018, size_z: 0.002}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Litre 24
+    guid: b3000000-0000-4000-8000-00000000016e
+    transform: {location: [0.625, 1.05, 0.2515]}
+    visual: {kind: primitive, primitive: cube, material: mark.rmat, params: {size_x: 0.03, size_y: 0.0018, size_z: 0.002}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Litre 25
+    guid: b3000000-0000-4000-8000-00000000016f
+    transform: {location: [0.6325, 1.05833, 0.2515]}
+    visual: {kind: primitive, primitive: cube, material: mark.rmat, params: {size_x: 0.045, size_y: 0.0018, size_z: 0.002}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Litre 26
+    guid: b3000000-0000-4000-8000-000000000170
+    transform: {location: [0.625, 1.06667, 0.2515]}
+    visual: {kind: primitive, primitive: cube, material: mark.rmat, params: {size_x: 0.03, size_y: 0.0018, size_z: 0.002}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Litre 27
+    guid: b3000000-0000-4000-8000-000000000171
+    transform: {location: [0.625, 1.075, 0.2515]}
+    visual: {kind: primitive, primitive: cube, material: mark.rmat, params: {size_x: 0.03, size_y: 0.0018, size_z: 0.002}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Litre 28
+    guid: b3000000-0000-4000-8000-000000000172
+    transform: {location: [0.625, 1.08333, 0.2515]}
+    visual: {kind: primitive, primitive: cube, material: mark.rmat, params: {size_x: 0.03, size_y: 0.0018, size_z: 0.002}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Litre 29
+    guid: b3000000-0000-4000-8000-000000000173
+    transform: {location: [0.625, 1.09167, 0.2515]}
+    visual: {kind: primitive, primitive: cube, material: mark.rmat, params: {size_x: 0.03, size_y: 0.0018, size_z: 0.002}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Litre 30
+    guid: b3000000-0000-4000-8000-000000000174
+    transform: {location: [0.645, 1.1, 0.2515]}
+    visual: {kind: primitive, primitive: cube, material: mark.rmat, params: {size_x: 0.07, size_y: 0.0036, size_z: 0.002}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Litre 31
+    guid: b3000000-0000-4000-8000-000000000175
+    transform: {location: [0.625, 1.10833, 0.2515]}
+    visual: {kind: primitive, primitive: cube, material: mark.rmat, params: {size_x: 0.03, size_y: 0.0018, size_z: 0.002}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Litre 32
+    guid: b3000000-0000-4000-8000-000000000176
+    transform: {location: [0.625, 1.11667, 0.2515]}
+    visual: {kind: primitive, primitive: cube, material: mark.rmat, params: {size_x: 0.03, size_y: 0.0018, size_z: 0.002}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Litre 33
+    guid: b3000000-0000-4000-8000-000000000177
+    transform: {location: [0.625, 1.125, 0.2515]}
+    visual: {kind: primitive, primitive: cube, material: mark.rmat, params: {size_x: 0.03, size_y: 0.0018, size_z: 0.002}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Litre 34
+    guid: b3000000-0000-4000-8000-000000000178
+    transform: {location: [0.625, 1.13333, 0.2515]}
+    visual: {kind: primitive, primitive: cube, material: mark.rmat, params: {size_x: 0.03, size_y: 0.0018, size_z: 0.002}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Litre 35
+    guid: b3000000-0000-4000-8000-000000000179
+    transform: {location: [0.6325, 1.14167, 0.2515]}
+    visual: {kind: primitive, primitive: cube, material: mark.rmat, params: {size_x: 0.045, size_y: 0.0018, size_z: 0.002}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Litre 36
+    guid: b3000000-0000-4000-8000-00000000017a
+    transform: {location: [0.625, 1.15, 0.2515]}
+    visual: {kind: primitive, primitive: cube, material: mark.rmat, params: {size_x: 0.03, size_y: 0.0018, size_z: 0.002}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Litre 37
+    guid: b3000000-0000-4000-8000-00000000017b
+    transform: {location: [0.625, 1.15833, 0.2515]}
+    visual: {kind: primitive, primitive: cube, material: mark.rmat, params: {size_x: 0.03, size_y: 0.0018, size_z: 0.002}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Litre 38
+    guid: b3000000-0000-4000-8000-00000000017c
+    transform: {location: [0.625, 1.16667, 0.2515]}
+    visual: {kind: primitive, primitive: cube, material: mark.rmat, params: {size_x: 0.03, size_y: 0.0018, size_z: 0.002}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Litre 39
+    guid: b3000000-0000-4000-8000-00000000017d
+    transform: {location: [0.625, 1.175, 0.2515]}
+    visual: {kind: primitive, primitive: cube, material: mark.rmat, params: {size_x: 0.03, size_y: 0.0018, size_z: 0.002}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Litre 40
+    guid: b3000000-0000-4000-8000-00000000017e
+    transform: {location: [0.645, 1.18333, 0.2515]}
+    visual: {kind: primitive, primitive: cube, material: mark.rmat, params: {size_x: 0.07, size_y: 0.0036, size_z: 0.002}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Litre 41
+    guid: b3000000-0000-4000-8000-00000000017f
+    transform: {location: [0.625, 1.19167, 0.2515]}
+    visual: {kind: primitive, primitive: cube, material: mark.rmat, params: {size_x: 0.03, size_y: 0.0018, size_z: 0.002}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Litre 42
+    guid: b3000000-0000-4000-8000-000000000180
+    transform: {location: [0.625, 1.2, 0.2515]}
+    visual: {kind: primitive, primitive: cube, material: mark.rmat, params: {size_x: 0.03, size_y: 0.0018, size_z: 0.002}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Litre 43
+    guid: b3000000-0000-4000-8000-000000000181
+    transform: {location: [0.625, 1.20833, 0.2515]}
+    visual: {kind: primitive, primitive: cube, material: mark.rmat, params: {size_x: 0.03, size_y: 0.0018, size_z: 0.002}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Litre 44
+    guid: b3000000-0000-4000-8000-000000000182
+    transform: {location: [0.625, 1.21667, 0.2515]}
+    visual: {kind: primitive, primitive: cube, material: mark.rmat, params: {size_x: 0.03, size_y: 0.0018, size_z: 0.002}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Litre 45
+    guid: b3000000-0000-4000-8000-000000000183
+    transform: {location: [0.6325, 1.225, 0.2515]}
+    visual: {kind: primitive, primitive: cube, material: mark.rmat, params: {size_x: 0.045, size_y: 0.0018, size_z: 0.002}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Crane mast
+    guid: b3000000-0000-4000-8000-000000000184
+    transform: {location: [-1.36, 1.375, -0.4]}
+    visual: {kind: primitive, primitive: cube, material: yellow.rmat, params: {size_x: 0.12, size_y: 3.15, size_z: 0.12}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Crane foot
+    guid: b3000000-0000-4000-8000-000000000185
+    transform: {location: [-1.36, -0.16, -0.4]}
+    visual: {kind: primitive, primitive: cube, material: dark.rmat, params: {size_x: 0.6, size_y: 0.08, size_z: 0.6}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Crane arm
+    guid: b3000000-0000-4000-8000-000000000186
+    transform: {location: [-0.535, 2.89, -0.4]}
+    visual: {kind: primitive, primitive: cube, material: yellow.rmat, params: {size_x: 1.77, size_y: 0.12, size_z: 0.1}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Crane arm out
+    guid: b3000000-0000-4000-8000-000000000187
+    transform: {location: [-0.21, 2.89, -0.145]}
+    visual: {kind: primitive, primitive: cube, material: yellow.rmat, params: {size_x: 0.22, size_y: 0.08, size_z: 0.41}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Crane wheel
+    guid: b3000000-0000-4000-8000-000000000188
+    transform: {location: [-0.2, 2.82, 0], rotation: [1.5708, 0, 0]}
+    visual: {kind: primitive, primitive: cylinder, material: steel.rmat, params: {radius: 0.07, height: 0.05}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Cable
+    guid: b3000000-0000-4000-8000-000000000189
+    transform: {location: [-0.2, 2.5, 0]}
+    visual: {kind: primitive, primitive: cylinder, material: dark.rmat, params: {radius: 0.006, height: 1}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Hook
+    guid: b3000000-0000-4000-8000-00000000018a
+    transform: {location: [-0.2, 2.2, 0]}
+    visual: {kind: primitive, primitive: cylinder, material: steel.rmat, params: {radius: 0.03, height: 0.05}}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Block
+    guid: b3000000-0000-4000-8000-00000000018b
+    transform: {location: [-0.2, 2, 0]}
+    visual: {kind: primitive, primitive: cube, material: block.texture.yaml, params: {size_x: 0.3, size_y: 0.3, size_z: 0.3}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: kinematic}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.15, half-extent-y: 0.15, half-extent-z: 0.15}}
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Hall
+    guid: b3000000-0000-4000-8000-00000000018c
+    transform: {location: [0, 0, 0]}
+    visual: {kind: mesh_asset, asset: brim-floor.mesh.yaml, material: floor.texture.yaml}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Hall wall
+    guid: b3000000-0000-4000-8000-00000000018d
+    transform: {location: [0, 0, 0]}
+    visual: {kind: mesh_asset, asset: brim-wall.mesh.yaml, material: wall.texture.yaml}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Hall dado
+    guid: b3000000-0000-4000-8000-00000000018e
+    transform: {location: [0, 0, 0]}
+    visual: {kind: mesh_asset, asset: brim-dado.mesh.yaml, material: dado.texture.yaml}
+    components:
+      - {type: air-surface3d, props: {solid: false}}
+  - name: Lamp 1
+    guid: b3000000-0000-4000-8000-00000000018f
+    transform: {location: [-0.6, 3.4, 1.6]}
+    visual: {kind: light, params: {light_type: point, intensity: 1.5, range: 6, cast_shadows: true}}
+  - name: Lamp 2
+    guid: b3000000-0000-4000-8000-000000000190
+    transform: {location: [1.8, 2.8, 1.2]}
+    visual: {kind: light, params: {light_type: point, intensity: 0.7, range: 5, cast_shadows: false}}

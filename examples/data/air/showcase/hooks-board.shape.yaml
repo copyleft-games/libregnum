@@ -1,0 +1,11 @@
+# hooks-board.shape.yaml - examples/air-showcase.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A board with hooks.
+version: 1
+shape:
+  type: union
+  children:
+    - {type: box, size: [1.2, 0.08, 0.022], round: 0.005, location: [5.35, 1.9, 4.011]}

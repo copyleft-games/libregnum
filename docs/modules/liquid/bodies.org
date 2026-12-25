@@ -1,0 +1,137 @@
+* LrgBuoyancy: bodies in liquid
+:PROPERTIES:
+:CUSTOM_ID: liquid-bodies
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Liquid]]* > Bodies
+#+end_quote
+
+Lets liquid act on the dynamic bodies of an =LrgDynamicsWorld=, before each of its substeps, by their real shape and mass. Nothing has to be set per body: what is lighter than the liquid floats at the right draft, the right way up.
+
+** Example
+:PROPERTIES:
+:CUSTOM_ID: liquid-bodies-example
+:END:
+#+begin_src c :snippet run
+int
+main (void)
+{
+	const gfloat                down[3] = { 0.0f, -9.81f, 0.0f };
+	const gfloat                low[3] = { -10.0f, -5.0f, -10.0f };
+	const gfloat                high[3] = { 10.0f, 0.0f, 10.0f };
+	const gfloat                above[3] = { 0.0f, 1.0f, 0.0f };
+	g_autoptr(LrgDynamicsWorld) world = lrg_dynamics_world_new ();
+	g_autoptr(LrgLiquidBasin)   lake = lrg_liquid_basin_new (NULL, low, high);
+	g_autoptr(LrgBuoyancy)      buoyancy = lrg_buoyancy_new (world);
+	g_autoptr(LrgPhysicsShape)  raft = lrg_physics_shape_new_box (1.0f, 0.2f, 1.0f);
+	gfloat                      p[3];
+	guint                       id;
+	guint                       i;
+
+	lrg_dynamics_world_set_gravity (world, down, NULL);
+	lrg_buoyancy_add_field (buoyancy, LRG_LIQUID_FIELD (lake));
+	lrg_dynamics_world_add_body (world, raft, LRG_DYNAMICS_BODY_DYNAMIC, 800.0f, above, NULL, &id, NULL);
+	for (i = 0; i < 60 * 60; i++)
+		lrg_dynamics_world_step (world, 1.0f / 60.0f, NULL, NULL);
+
+	/* 800 kg on 4 m2 sink in 0.2 m */
+	lrg_dynamics_world_get_position (world, id, p, NULL);
+	g_assert_cmpfloat_with_epsilon (p[1], 0.0f, 0.005f);
+	return 0;
+}
+#+end_src
+
+** Where liquid is
+:PROPERTIES:
+:CUSTOM_ID: liquid-field
+:END:
+=LrgLiquidField= is an interface with two calls: =lrg_liquid_field_sample()= fills an =LrgLiquidSample= (=lrg_liquid_sample_copy()=, =lrg_liquid_sample_free()=, =lrg_liquid_sample_get_type()=), and =lrg_liquid_field_push()= tells the liquid what a body does to it: impulse and volume taken. What implements it:
+
+- =LrgLiquidBasin=: a box of still liquid (=lrg_liquid_basin_new()=), or the water an =LrgWaterComponent= draws, waves included (=lrg_liquid_basin_new_from_water()=); =lrg_liquid_basin_set_current()= makes it flow, along a river's course where it has one; =lrg_liquid_basin_get_liquid()=.
+- =LrgLiquidFlow=, the [[file:flow.org][flood]], which makes waves and rises when things fall in.
+- =LrgOcean=, the [[file:../ocean/sea.org][open sea]].
+
+In waves the pressure under the surface is not what the height above would give: =excess= says by how many metres of liquid the surface is higher than the pressure tells, and =acceleration= how the liquid itself is pushed about; both are 0 in fields that do not know waves. A field may also take part in how a body floats: in every step of the world =LrgBuoyancy= tells it with =lrg_liquid_field_hold()= how each body lies (=LrgLiquidFloater=, =lrg_liquid_floater_copy()=, =lrg_liquid_floater_free()=, =lrg_liquid_floater_get_type()=) and gets back the force and the torque of the waves that the body makes; =lrg_liquid_field_sample_for()= is the liquid without those waves. Then the estimate for the waves of bobbing bodies is left out.
+
+=lrg_buoyancy_add_field()= takes any number of them, =lrg_buoyancy_remove_field()= takes one away. =lrg_buoyancy_set_body_enabled()= leaves a body out, such as a character a controller moves.
+
+** What acts
+:PROPERTIES:
+:CUSTOM_ID: liquid-bodies-method
+:END:
+- *Lift*: the pressure over the wet part of the skin, cut at the surface. In still liquid that is Archimedes' force at the right place; on a wave it also pushes along the slope. Spheres, capsules and cylinders are bodies of 24 sides with the exact volume; boxes, hulls, closed meshes and compounds are what they are. =lrg_liquid_submerge_shape()= gives this for any level (=LrgLiquidSubmerged=, =lrg_liquid_submerged_copy()=, =lrg_liquid_submerged_free()=, =lrg_liquid_submerged_get_type()=).
+- *Drag* on each wet panel by speed times its part across the panel, scaled so that whole shapes have their published coefficients (White, Fluid Mechanics, table 7.3; spheres by Morrison with the crisis near Re 300000), and skin friction (ITTC 1957, Blasius).
+- *Added mass*: the liquid that has to move along, by DNV-RP-H103's table for blocks and plates, half the volume for spheres.
+- *The blow at entry*: von Karman's (1929): the momentum is shared with the liquid of a disc as wide as the cut.
+- *Waves* carry off what bobs up and down, and turning drags liquid along: both are estimates without a formula behind them.
+
+All of it goes into an implicit solution for the acceleration, so light things are calm at 60 steps a second and final speeds do not depend on the step. A body that comes to rest goes to sleep; it wakes when the surface moves by 2 mm. The world's own damping of a body, which stands for air, does not count while it is in liquid.
+
+** Who takes room
+:PROPERTIES:
+:CUSTOM_ID: liquid-displacement
+:END:
+What goes into liquid pushes as much of it aside, and what leaves lets it back. In a closed place the level rises by the volume over the area; in an open one it runs away or over the rim.
+
+| What | |
+|------+-|
+| dynamic bodies | always, with their real shape |
+| kinematic bodies: a lift, a block on a crane, a person's capsule | always, and they drag liquid along |
+| static bodies | after =lrg_buoyancy_set_body_displaces()=: mostly they are the ground |
+| [[file:../depth/hull.org][hulls]], [[file:../ocean/raft.org][rafts]] | as the bodies they are; water that leaks into a hull is taken from outside |
+| [[file:../ocean/swimmer.org][swimmers]] | what is under water of them |
+| things in a ship | nothing of the sea |
+| walls in the grid of an =LrgLiquidFlow=: doors, pistons, what breaks | by themselves, to a cell; a body in the same place is not counted again |
+| vessels of an =LrgBond=: bells, tanks | by themselves, unless =lrg_bond_set_vessel_displaces()= says no |
+
+| In | |
+|----+-|
+| =LrgLiquidFlow= | makes a wave as high as volume and speed give, and runs over rims |
+| =LrgLiquidBasin= | rises once =lrg_liquid_basin_set_closed()= has given it a rim; =lrg_liquid_basin_get_overflow()= is what ran over |
+| =LrgBond= | =lrg_bond_get_vessels()= is the liquid in all tanks as a field: give it to the =LrgBuoyancy=; =bond3d= does |
+| =LrgLiquidParticles= | by its solver, once the body is a collider |
+| =LrgOcean= | its near water is pressed down under what is as large as two of its cells, and makes the waves (=lrg_liquid_field_hold()=); the sea does not rise |
+
+What a body displaces is spread over two and a half times its shadow at least, so that it does not lift itself, and moves along with it.
+
+=lrg_buoyancy_get_state()= tells what happened in the last substep (=LrgBuoyancyState=, =lrg_buoyancy_state_copy()=, =lrg_buoyancy_state_free()=, =lrg_buoyancy_state_get_type()=). The signal =splash= comes with an =LrgLiquidSplash= (=lrg_liquid_splash_copy()=, =lrg_liquid_splash_free()=, =lrg_liquid_splash_get_type()=) when something falls in faster than 0.25 m/s; =lrg_liquid_sound_add_splash()= takes it.
+
+** Checks
+:PROPERTIES:
+:CUSTOM_ID: liquid-bodies-checks
+:END:
+=tests/test-liquid-body.c=:
+
+| Check | Against | Result |
+|-------+---------+--------|
+| Volume of a ball sunk to twelve depths | \pi h^{2} (3r - h) / 3 | within 0.2 % of the ball |
+| Draft of rafts of 100 to 900 kg/m^{3} | Archimedes | within 1 mm of 400 |
+| Final speed of balls of 4 to 100 mm in water, honey, oil, up and down | the drag curve | within 0.2 % |
+| Final speed of a cube | drag coefficient 1.07 | -0.9 % |
+| First acceleration of a light ball let go under water | added mass of half its volume | -0.1 % |
+| Which way up a square bar floats, seven densities | metacentre: flat below 0.211 and above 0.789 | all right; at 0.5 it lies at 45.0 degrees |
+| 300 boxes that go under, in flat and choppy water | turn no faster than they fell | yes |
+| Largest blow on a ball at entry | von Karman, 4/\pi at 0.29 r | 1.287 at 0.31 r |
+
+=tests/test-liquid-displace.c=, a closed pool of 9 m^{2}, 1 m deep, and others:
+
+| Check | Against | Result |
+|-------+---------+--------|
+| A crate of 250 kg let go in it | Archimedes, +27.83 mm | +27.88, at rest in 20 s |
+| A block of 0.5 m^{3} let down by the game, put there, as a wall of the grid | Archimedes, +55.56 mm | +55.53 to 55.56 |
+| An empty tank under water, a diving bell | the volume of the air | within 0.3 mm |
+| A block 1 m long that sinks at 0.1, 0.3, 0.6 m/s: its wave | long waves (Stoker 1957): 15.8, 46.3, 89.8 mm | 16.3, 48.4, 86.6 |
+| 100 l into a tank that is full to its lip | what runs over | 100.0 l |
+| 4 l into a box of particles | Archimedes, 25 mm | 25.0 |
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: liquid-bodies-limits
+:END:
+- The water of an =LrgWaterComponent= (a lake, a sea, a =water3d= pool) does not rise.
+- What displaces as a wall of the grid does so a cell at a time.
+- A solitary wave needs dispersion, which long waves do not have: tall ones break into a bore instead.
+- A boat needs a hull that is closed as a whole: the inside of an open mesh counts as wet.
+- The surface is sampled at nine points over the shadow of a body: waves shorter than that pass through it.
+- No cavity behind fast bodies, no lift of wings and sails, no planing.
+- Contacts between bodies do not feel the added mass.

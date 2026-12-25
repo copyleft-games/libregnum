@@ -80,6 +80,7 @@ PUBLIC_HEADERS := \
 	src/graphics/lrg-glsl.h \
 	src/graphics/lrg-texture-codec.h \
 	src/graphics/lrg-gpu-caps.h \
+	src/graphics/lrg-gpu-compute.h \
 	src/graphics/lrg-texture-upload.h \
 	src/graphics/lrg-gltf-geometry.h \
 	src/graphics/lrg-meshopt.h \
@@ -609,6 +610,76 @@ PUBLIC_HEADERS := \
 	src/animation/lrg-motion.h \
 	src/person/lrg-person.h \
 	src/person/lrg-person-component.h \
+	src/air/lrg-air-material.h \
+	src/air/lrg-air-surface-component.h \
+	src/air/lrg-air-grid.h \
+	src/air/lrg-air-wave.h \
+	src/air/lrg-air-wind-noise.h \
+	src/air/lrg-air-component.h \
+	src/air/lrg-air-paths.h \
+	src/air/lrg-air-responses.h \
+	src/air/lrg-air-sound.h \
+	src/air/lrg-air-sound-component.h \
+	src/air/lrg-air-pulse.h \
+	src/air/lrg-impact.h \
+	src/air/lrg-shot-profile.h \
+	src/air/lrg-blast.h \
+	src/air/lrg-air-free-field.h \
+	src/air/lrg-air-microphone.h \
+	src/air/lrg-air-sound-bus.h \
+	src/air/lrg-contact-sounds.h \
+	src/air/lrg-air-gun-component.h \
+	src/air/lrg-air-charge-component.h \
+	src/air/lrg-air-gas.h \
+	src/air/lrg-air-layers.h \
+	src/air/lrg-air-breath.h \
+	src/air/lrg-air-wind.h \
+	src/air/lrg-air-flow.h \
+	src/air/lrg-air-forces.h \
+	src/air/lrg-air-follow.h \
+	src/air/lrg-air-smoke.h \
+	src/air/lrg-air-flow-component.h \
+	src/air/lrg-air-smoke-component.h \
+	src/air/lrg-air-pane-component.h \
+	src/air/lrg-air-devices.h \
+	src/air/lrg-air-slice.h \
+	src/air/lrg-air-report.h \
+	src/air/lrg-air-net.h \
+	src/liquid/lrg-liquid.h \
+	src/liquid/lrg-liquid-matter.h \
+	src/liquid/lrg-liquid-field.h \
+	src/liquid/lrg-buoyancy.h \
+	src/liquid/lrg-liquid-flow.h \
+	src/liquid/lrg-liquid-component.h \
+	src/liquid/lrg-liquid-particles.h \
+	src/liquid/lrg-liquid-renderer.h \
+	src/liquid/lrg-liquid-sound.h \
+	src/liquid/lrg-liquid-bubbles.h \
+	src/liquid/lrg-liquid-bubbles-component.h \
+	src/bond/lrg-volatility.h \
+	src/bond/lrg-bond.h \
+	src/bond/lrg-bond-component.h \
+	src/depth/lrg-sea-column.h \
+	src/depth/lrg-depth-ears.h \
+	src/depth/lrg-hull-wall.h \
+	src/depth/lrg-implosion.h \
+	src/depth/lrg-hull.h \
+	src/depth/lrg-hull-sound.h \
+	src/depth/lrg-sea-column-component.h \
+	src/depth/lrg-hull-component.h \
+	src/depth/lrg-hull-mount-component.h \
+	src/depth/lrg-ship-component.h \
+	src/ocean/lrg-sea.h \
+	src/ocean/lrg-sea-patch.h \
+	src/ocean/lrg-surf.h \
+	src/ocean/lrg-ocean-sound.h \
+	src/ocean/lrg-decompression.h \
+	src/ocean/lrg-swimmer.h \
+	src/ocean/lrg-ocean.h \
+	src/ocean/lrg-ocean-component.h \
+	src/ocean/lrg-swimmer-component.h \
+	src/ocean/lrg-deck-water.h \
+	src/ocean/lrg-raft-component.h \
 	src/groom/lrg-groom-shape.h \
 	src/groom/lrg-instance-set.h \
 	src/groom/lrg-scatter.h \
@@ -824,6 +895,7 @@ PUBLIC_HEADERS := \
 	src/lighting/lrg-lightmap-baker.h \
 	src/lighting/lrg-bake-bvh.h \
 	src/lighting/lrg-path-tracer-water.h \
+	src/lighting/lrg-path-tracer-liquid.h \
 	src/lighting/lrg-path-tracer.h \
 	src/lighting/lrg-environment.h \
 	src/lighting/lrg-backdrop.h \
@@ -1050,6 +1122,7 @@ SOURCES := \
 	src/core/lrg-prewarm.c \
 	src/core/lrg-asset-cache.c \
 	src/core/lrg-timer-manager.c \
+	src/core/lrg-worker-team.c \
 	src/graphics/lrg-drawable.c \
 	src/graphics/lrg-window.c \
 	src/graphics/lrg-grl-window.c \
@@ -1083,6 +1156,7 @@ SOURCES := \
 	src/graphics/lrg-glsl.c \
 	src/graphics/lrg-texture-codec.c \
 	src/graphics/lrg-gpu-caps.c \
+	src/graphics/lrg-gpu-compute.c \
 	src/graphics/lrg-texture-upload.c \
 	src/graphics/lrg-gltf-geometry.c \
 	src/graphics/lrg-meshopt.c \
@@ -1090,6 +1164,7 @@ SOURCES := \
 	src/graphics/lrg-static-batch.c \
 	src/graphics/lrg-terrain-detail.c \
 	src/graphics/lrg-water-surface.c \
+	src/graphics/lrg-water-sea.c \
 	src/graphics/lrg-grass-field.c \
 	src/graphics/lrg-tree-mesh.c \
 	src/graphics/lrg-horizon-ring.c \
@@ -1652,6 +1727,103 @@ SOURCES := \
 	src/animation/lrg-motion.c \
 	src/person/lrg-person.c \
 	src/person/lrg-person-component.c \
+	src/air/lrg-air-material.c \
+	src/air/lrg-air-surface-component.c \
+	src/air/lrg-air-snapshot.c \
+	src/air/lrg-air-coarse.c \
+	src/air/lrg-air-rooms.c \
+	src/air/lrg-air-walls.c \
+	src/air/lrg-air-grid.c \
+	src/air/lrg-air-grid-world.c \
+	src/air/lrg-air-wave.c \
+	src/air/lrg-air-share.c \
+	src/air/lrg-air-wind-noise.c \
+	src/air/lrg-air-draught.c \
+	src/air/lrg-air-immersion.c \
+	src/air/lrg-air-component.c \
+	src/air/lrg-air-paths.c \
+	src/air/lrg-air-responses.c \
+	src/air/lrg-air-convolver.c \
+	src/air/lrg-air-sound.c \
+	src/air/lrg-air-sound-component.c \
+	src/air/lrg-air-pulse.c \
+	src/air/lrg-impact.c \
+	src/air/lrg-shot-profile.c \
+	src/air/lrg-blast.c \
+	src/air/lrg-air-free-field.c \
+	src/air/lrg-air-microphone.c \
+	src/air/lrg-air-sound-bus.c \
+	src/air/lrg-contact-sounds.c \
+	src/air/lrg-air-gun-component.c \
+	src/air/lrg-air-charge-component.c \
+	src/air/lrg-air-gas.c \
+	src/air/lrg-air-layers.c \
+	src/air/lrg-air-breath.c \
+	src/air/lrg-air-poisson.c \
+	src/air/lrg-air-wind.c \
+	src/air/lrg-air-flow.c \
+	src/air/lrg-air-forces.c \
+	src/air/lrg-air-follow.c \
+	src/air/lrg-air-smoke.c \
+	src/air/lrg-air-smoke-gpu.c \
+	src/air/lrg-air-smoke-draw.c \
+	src/air/lrg-air-flow-component.c \
+	src/air/lrg-air-smoke-component.c \
+	src/air/lrg-air-pane-component.c \
+	src/air/lrg-air-devices.c \
+	src/air/lrg-air-slice.c \
+	src/air/lrg-air-report.c \
+	src/air/lrg-air-names.c \
+	src/air/lrg-air-net.c \
+	src/liquid/lrg-liquid.c \
+	src/liquid/lrg-liquid-field.c \
+	src/liquid/lrg-buoyancy.c \
+	src/liquid/lrg-liquid-flow.c \
+	src/liquid/lrg-liquid-component.c \
+	src/liquid/lrg-liquid-air.c \
+	src/liquid/lrg-liquid-particles.c \
+	src/liquid/lrg-liquid-box.c \
+	src/liquid/lrg-liquid-viscous.c \
+	src/liquid/lrg-liquid-mix.c \
+	src/liquid/lrg-liquid-matter.c \
+	src/liquid/lrg-liquid-renderer.c \
+	src/liquid/lrg-liquid-sound.c \
+	src/liquid/lrg-liquid-bubbles.c \
+	src/liquid/lrg-liquid-bubbles-component.c \
+	src/bond/lrg-volatility.c \
+	src/bond/lrg-bond.c \
+	src/bond/lrg-bond-life.c \
+	src/bond/lrg-bond-tanks.c \
+	src/bond/lrg-bond-component.c \
+	src/depth/lrg-sea-column.c \
+	src/depth/lrg-depth-ears.c \
+	src/depth/lrg-hull-wall.c \
+	src/depth/lrg-hull-crack.c \
+	src/depth/lrg-implosion.c \
+	src/depth/lrg-hull.c \
+	src/depth/lrg-hull-break.c \
+	src/depth/lrg-hull-flow.c \
+	src/depth/lrg-hull-sound.c \
+	src/depth/lrg-sea-column-component.c \
+	src/depth/lrg-hull-component.c \
+	src/depth/lrg-hull-mount-component.c \
+	src/depth/lrg-ship-component.c \
+	src/depth/lrg-hull-parts.c \
+	src/depth/lrg-hull-shape.c \
+	src/depth/lrg-hull-look.c \
+	src/depth/lrg-hull-spray.c \
+	src/ocean/lrg-sea.c \
+	src/ocean/lrg-sea-patch.c \
+	src/ocean/lrg-surf.c \
+	src/ocean/lrg-ocean-sound.c \
+	src/ocean/lrg-decompression.c \
+	src/ocean/lrg-swimmer.c \
+	src/ocean/lrg-ocean.c \
+	src/ocean/lrg-ocean-component.c \
+	src/ocean/lrg-ocean-effects.c \
+	src/ocean/lrg-swimmer-component.c \
+	src/ocean/lrg-deck-water.c \
+	src/ocean/lrg-raft-component.c \
 	src/groom/lrg-groom-util.c \
 	src/groom/lrg-groom-shape.c \
 	src/groom/lrg-instance-set.c \
@@ -1879,6 +2051,8 @@ SOURCES := \
 	src/lighting/lrg-path-tracer-trace.c \
 	src/lighting/lrg-path-tracer-denoise.c \
 	src/lighting/lrg-path-tracer-water.c \
+	src/lighting/lrg-path-tracer-smoke.c \
+	src/lighting/lrg-path-tracer-liquid.c \
 	src/lighting/lrg-environment.c \
 	src/lighting/lrg-backdrop.c \
 	src/lighting/lrg-backdrop-sky.c \
@@ -2343,6 +2517,8 @@ SOURCES += \
 	src/editor/lrg-editor-voxel-store.c \
 	src/editor/lrg-editor-server-voxel.c \
 	src/editor/lrg-editor-destruction.c \
+	src/editor/lrg-editor-air.c \
+	src/editor/lrg-editor-server-air.c \
 	src/editor/lrg-editor-server-destruction.c \
 	src/editor/lrg-editor-job.c \
 	src/editor/lrg-editor-pixel-document.c \
@@ -2425,6 +2601,7 @@ PUBLIC_HEADERS += \
 	src/editor/ui/lrg-editor-voxel-panel.h \
 	src/editor/ui/lrg-editor-sculpt-panel.h \
 	src/editor/ui/lrg-editor-destruction-panel.h \
+	src/editor/ui/lrg-editor-air-panel.h \
 	src/editor/ui/lrg-editor-render-panel.h \
 	src/editor/ui/data/lrg-editor-pixel-editor.h \
 	src/editor/ui/lrg-editor-mixer-panel.h \
@@ -2491,6 +2668,7 @@ SOURCES += \
 	src/editor/ui/lrg-editor-voxel-panel.c \
 	src/editor/ui/lrg-editor-sculpt-panel.c \
 	src/editor/ui/lrg-editor-destruction-panel.c \
+	src/editor/ui/lrg-editor-air-panel.c \
 	src/editor/ui/lrg-editor-render-panel.c \
 	src/editor/ui/data/lrg-editor-pixel-editor.c \
 	src/editor/ui/lrg-editor-mixer-panel.c \
@@ -3177,6 +3355,13 @@ update-native-golden:
 test-shaders: generate
 	@CC="$(CC)" LRG_SHADER_CFLAGS="$(LIB_CFLAGS)" bash tests/test-shader-glsl.sh
 
+# The numbers of the air and of liquids against formulas and papers, in a table.
+# physics-write puts it into docs/modules/air/physics.org, physics-check says
+# what is stale there.
+.PHONY: physics physics-write physics-check
+physics physics-write physics-check: lib
+	@$(MAKE) --no-print-directory -C tests $@
+
 # Every build-system test: target resolution, directories, clean goals,
 # container dispatch, ShellCheck, plus the native no-regression gate above
 .PHONY: test-build-system
@@ -3539,10 +3724,15 @@ DOCS_CHECK_HEADERS := src/scripting/lrg-script-debugger.h src/scripting/lrg-scri
 	src/shading/lrg-procedural-texture.h src/lighting/lrg-backdrop.h \
 	src/scene/lrg-mesh-data.h src/scene/lrg-mesh-surface.h \
 	$(filter-out %-private.h,$(wildcard src/modelling/*.h)) \
-	src/lighting/lrg-path-tracer.h src/lighting/lrg-path-tracer-water.h \
+	src/lighting/lrg-path-tracer.h src/lighting/lrg-path-tracer-water.h src/lighting/lrg-path-tracer-liquid.h \
 	src/scene/lrg-gltf-writer.h src/scene/lrg-obj-writer.h src/scene/lrg-mesh-painter.h src/scene/lrg-mesh-baker.h src/scene/lrg-auto-rig.h \
 	src/animation/lrg-rig.h src/animation/lrg-motion.h $(filter-out %-private.h,$(wildcard src/person/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/groom/*.h)) \
+	$(filter-out %-private.h,$(wildcard src/air/*.h)) src/graphics/lrg-gpu-compute.h \
+	$(filter-out %-private.h,$(filter-out %-glsl.h,$(wildcard src/liquid/*.h))) \
+	$(filter-out %-private.h,$(wildcard src/bond/*.h)) \
+	$(filter-out %-private.h,$(wildcard src/depth/*.h)) \
+	$(filter-out %-private.h,$(wildcard src/ocean/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/pixelart/*.h)) \
 	src/atlas/lrg-sprite-baker.h \
 	$(filter-out %-private.h,$(wildcard src/cinematic/*.h)) \

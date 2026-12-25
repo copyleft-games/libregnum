@@ -3081,6 +3081,118 @@ test_material_params (void)
 	assert_near (f, 0.7, 1e-6);
 }
 
+/* A room full of even smoke, looked through.  Black smoke leaves exp (-s L) of
+ * an even sky (Beer and Lambert), white smoke all of it: what it takes out of
+ * a way comes from others. */
+static void
+test_smoke (void)
+{
+	const gfloat              min[3] = { -2.0f, -2.0f, -2.0f };
+	const gfloat              size[3] = { 4.0f, 4.0f, 4.0f };
+	const gfloat              center[3] = { 0.0f, 0.0f, 0.0f };
+	g_autoptr(LrgAirGrid)     grid = lrg_air_grid_new (min, size, 0.125f);
+	g_autoptr(LrgAirFlow)     flow = NULL;
+	g_autoptr(LrgAirSmoke)    smoke = NULL;
+	g_autoptr(LrgAirSnapshot) snap = NULL;
+	LrgAirSample              air;
+	guint                     i;
+	guint                     k;
+
+	/* six panes round 2 x 2 x 2 m, which the picture does not know of */
+	for (i = 0; i < 6; i++)
+	{
+		gfloat half[3] = { 1.25f, 1.25f, 1.25f };
+		gfloat m[16];
+
+		lrg_math3d_identity (m);
+		half[i / 2u] = 0.125f;
+		m[12u + i / 2u] = i & 1u ? 1.125f : -1.125f;
+		lrg_air_grid_add_box (grid, half, m, 1);
+	}
+	while (lrg_air_grid_update (grid))
+		;
+	snap = lrg_air_grid_ref_snapshot (grid);
+	flow = lrg_air_flow_new (grid);
+	/* 1e-4 kg/m3 of 8700 m2/kg: 0.87 a metre */
+	lrg_air_gas_get_outside (lrg_air_flow_get_gas (flow), &air);
+	air.content[LRG_AIR_SOOT] = 1e-4f;
+	g_assert_true (lrg_air_gas_fill (lrg_air_flow_get_gas (flow), lrg_air_snapshot_get_room_at (snap, center), &air));
+	lrg_air_flow_step (flow, 0.0);
+	smoke = lrg_air_smoke_new (flow, center, size, 0, LRG_AIR_BACKEND_CPU, NULL, NULL);
+	g_assert_nonnull (smoke);
+	for (k = 0; k < 2; k++)
+	{
+		g_autoptr(LrgPathTracer) pt = new_exact (16, 1024);
+		gdouble                  m[4];
+
+		lrg_air_smoke_set_look (smoke, (gfloat) k, (gfloat) k, (gfloat) k, 48);
+		g_object_set (lrg_path_tracer_get_settings (pt), "max-bounces", 1000u, NULL);
+		lrg_path_tracer_set_sky_color (pt, 1.0f, 1.0f, 1.0f);
+		lrg_path_tracer_set_smoke (pt, smoke);
+		if (k == 0)
+		{
+			/* a cloudy liquid beside the picture leaves the smoke where it is */
+			const gfloat                  low[3] = { 20.0f, 0.0f, 0.0f };
+			const gfloat                  high[3] = { 20.04f, 0.04f, 0.04f };
+			const gfloat                  box[3] = { 0.04f, 0.04f, 0.04f };
+			g_autoptr(LrgLiquid)          water = lrg_liquid_new_preset ("water");
+			g_autoptr(LrgLiquidMatter)    ink = lrg_liquid_matter_new_preset ("ink");
+			g_autoptr(LrgLiquidParticles) liquid = lrg_liquid_particles_new (water, low, box, 0.01f, 2000, LRG_AIR_BACKEND_CPU, NULL, NULL);
+
+			lrg_liquid_particles_add_matter (liquid, ink);
+			lrg_liquid_particles_add_box (liquid, 0, low, high, NULL);
+			lrg_liquid_particles_advance (liquid, 0.01f);
+			g_assert_cmpuint (lrg_path_tracer_add_liquid (pt, liquid), ==, 1);
+		}
+		set_ortho (pt, 0.0f, 0.0f, 5.0f, 1.0f);
+		if (memory_only (pt))
+			continue;
+		render (pt);
+		mean_of (pt, LRG_PATH_TRACER_OUTPUT_COLOR, m);
+		g_test_message ("%s smoke, 2 m: %.4f of the sky, expected %.4f", k == 0 ? "black" : "white", m[0], k == 0 ? exp (-1.74) : 1.0);
+		assert_near (m[0], k == 0 ? exp (-1.74) : 1.0, 0.01);
+		/* the next scene has none unless it says so */
+		lrg_path_tracer_clear (pt);
+		render (pt);
+		mean_of (pt, LRG_PATH_TRACER_OUTPUT_COLOR, m);
+		assert_near (m[0], 1.0, 1e-4);
+	}
+
+	/* a lamp in the middle is dimmed by the metre before it, not by what is
+	 * behind it, and one in front of the smoke not at all */
+	if (g_getenv ("LRG_TEST_MEMCHECK") == NULL)
+	{
+		gdouble lamp[4];
+
+		lrg_air_smoke_set_look (smoke, 0.0f, 0.0f, 0.0f, 48);
+		/* each without smoke and with it */
+		for (k = 0; k < 4; k++)
+		{
+			g_autoptr(LrgPathTracer) pt = new_exact (16, 1024);
+			LrgLight3DDesc           d;
+			gdouble                  m[4];
+
+			lrg_light3d_desc_init (&d);
+			d.kind = LRG_LIGHT3D_POINT;
+			d.position[0] = d.position[1] = 0.0f;
+			d.position[2] = k >= 2 ? 2.0f : 0.0f;
+			d.range = 1000.0f;
+			d.intensity = 0.1f;
+			lrg_path_tracer_add_light (pt, &d, 0.7f);
+			g_object_set (lrg_path_tracer_get_settings (pt), "visible-lights", TRUE, NULL);
+			if (k % 2u == 1)
+				lrg_path_tracer_set_smoke (pt, smoke);
+			set_ortho (pt, 0.0f, 0.0f, 5.0f, 0.1f);
+			render (pt);
+			mean_of (pt, LRG_PATH_TRACER_OUTPUT_COLOR, m);
+			lamp[k] = m[0];
+		}
+		g_test_message ("a lamp in smoke %.4f, expected %.4f; before it %.4f", lamp[1] / lamp[0], exp (-0.87), lamp[3] / lamp[2]);
+		assert_near (lamp[1] / lamp[0], exp (-0.87), 0.02);
+		assert_near (lamp[3] / lamp[2], 1.0, 0.001);
+	}
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -3144,6 +3256,7 @@ main (int   argc,
 	g_test_add_func ("/path-tracer/water/side", test_water_side);
 	g_test_add_func ("/path-tracer/world/shares-meshes", test_world_shares_meshes);
 	g_test_add_func ("/path-tracer/gpu/textures", test_gpu_textures);
+	g_test_add_func ("/path-tracer/smoke", test_smoke);
 
 	result = g_test_run ();
 	if (gpu_ready)

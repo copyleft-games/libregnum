@@ -1,0 +1,22 @@
+# walnut.texture.yaml - examples/air-showcase.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Dark polished wood.
+version: 1
+name: walnut
+seed: 26
+plane_size: 1
+height_scale: 0.0012
+tileable: true
+nodes:
+  - {id: here, type: position}
+  - {id: stretch, type: transform, inputs: {position: here.position, scale: [1.2, 14, 14]}}
+  - {id: fibre, type: fbm, params: {octaves: 6, seed: 3}, inputs: {position: stretch.out, scale: 2}}
+  - {id: broad, type: fbm, params: {octaves: 3, seed: 6}, inputs: {position: here.position, scale: 1.4}}
+  - {id: grain, type: smoothstep, inputs: {edge0: 0.30, edge1: 0.72, x: fibre.out}}
+  - {id: wood, type: blend, inputs: {a: "#2c1a10", b: "#5e3b22", t: grain.out}}
+  - {id: skin, type: blend, params: {mode: overlay}, inputs: {a: wood.out, b: broad.out, t: 0.35}}
+  - {id: gloss, type: lerp, inputs: {a: 0.38, b: 0.26, t: grain.out}}
+  - {id: out, type: pbr_output, inputs: {albedo: skin.out, roughness: gloss.out, height: fibre.out}}

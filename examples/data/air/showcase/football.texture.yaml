@@ -1,0 +1,17 @@
+# football.texture.yaml - examples/air-showcase.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Black and white leather.
+version: 1
+name: football
+seed: 34
+plane_size: 1
+height_scale: 0.003
+tileable: true
+nodes:
+  - {id: here, type: position}
+  - {id: cells, type: checker, inputs: {scale: 3}}
+  - {id: skin, type: blend, inputs: {a: "#1c1c1d", b: "#dcd9cf", t: cells.out}}
+  - {id: out, type: pbr_output, inputs: {albedo: skin.out, roughness: 0.4, height: 0.5}}

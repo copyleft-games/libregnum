@@ -1,0 +1,9 @@
+# pistol-slide.mesh.yaml - examples/air-showcase.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The slide of a pistol: 18.6 cm.
+shape: pistol-slide.shape.yaml
+cell-size: 0.0011
+simplify: 0.0001

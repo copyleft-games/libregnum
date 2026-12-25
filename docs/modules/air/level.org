@@ -1,0 +1,163 @@
+* All of the air in a level
+:PROPERTIES:
+:CUSTOM_ID: air-level
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Air]]* > All of it
+#+end_quote
+
+One component, =air3d= (=LrgAirComponent=), switches the air of a level on: sound that travels, wind, gas in rooms, smoke, on one grid. It is off until a level or a game sets its =quality=. Since 0.36.
+
+** In a level
+:PROPERTIES:
+:CUSTOM_ID: air-level-file
+:END:
+#+begin_src yaml
+  - name: Air                       # in the middle of the bottom of the place
+    transform: {location: [8, -0.4, 3]}
+    components:
+      - {type: air3d, props: {quality: high, size-x: 20, size-y: 6, size-z: 18, wind-speed: 3, wind-heading: 90, temperature: 283}}
+#+end_src
+
+| =quality= | Cells | Waves | Smoke | Sounds at a time |
+|-----------+-------+-------+-------+------------------|
+| off | | | | |
+| low | 25 cm | 50 cm, 10 m around, 4 responses | none | 24 |
+| medium | 12.5 cm | 50 cm, 10 m, 6 | 8 x 4 x 8 m in cells of 25 cm, every second frame | 32 |
+| high | 12.5 cm | 25 cm, 12 m, 8 | 6 x 4 x 6 m in 12.5 cm | 48 |
+| ultra | 12.5 cm | 25 cm, 16 m, 12 | 8 x 4 x 8 m in 12.5 cm | 96 |
+
+The cells of the table are for boxes of up to some 100 x 32 x 100 m. Finding rooms takes 36 bytes for each cell of twice that size, so larger boxes get larger cells, with a message that says which: 1000 x 32 x 1000 m has 0.75 m, where doors are lost. Put the box round the place that is played in.
+
+Smoke wants a graphics card with compute. Without one it runs on the processor, live in cells of twice the size: 9 ms instead of 74 in the worst step of the showcase.
+
+A level has one =air3d= that runs, the first that is switched on; others wait, with a warning, until it is gone or off.
+
+=sound=, =flow= and =smoke= leave parts out, =cell= sets the cells by hand, =follow-all= (on) has everything soft follow the wind, =microphone= and =responses-path= are those of [[file:sound.org][air-sound3d]]. A level that has an =air-sound3d= or =air-flow3d= of its own keeps it with its settings; =air3d= only adds what is missing.
+
+** In code
+:PROPERTIES:
+:CUSTOM_ID: air-level-code
+:END:
+#+begin_src c
+void begin_level (LrgWorld3D *world);
+
+void
+begin_level (LrgWorld3D *world)
+{
+	LrgAirComponent *air = lrg_air_component_find (world);
+
+	if (air == NULL)
+		return;
+	g_object_set (air, "quality", LRG_AIR_QUALITY_MEDIUM, "budget", 3.0f, NULL);
+	/* reads the level and starts the smoke now and not in the first frame */
+	(void) lrg_air_component_prepare (air);
+	g_object_set (air, "wind-speed", 24.0f, NULL);
+}
+#+end_src
+
+- *Budget*: when the thread of the game spends more than =budget= milliseconds a frame on it, the smoke takes longer steps and then fewer places have a response of their own; it takes them up again when there is time (=lrg_air_component_get_thrift()=, =lrg_air_component_get_cost()=). What the graphics card does is not counted.
+- *Another quality while the level runs*, for a menu: the grid, the waves and the smoke are made anew; the gas, pressure and warmth of the rooms, what is in tanks and the sources that loop go on, also when the game stands still behind the menu or is saved between two choices. Another size, =cell=, =sound=, =flow= or =smoke= begins with new air.
+- *Background* (=background=, on): the grid is worked out on a thread of its own, so no frame waits for a door or a hole; rooms know of it two steps later. A large level that was not prepared goes on without walls and rooms until its grid is made (=lrg_air_flow_component_get_flow()= is =NULL= so long).
+- *Films*: =lrg_air_component_set_offline()= waits for everything in each step and ignores the budget; on the processor the level then goes the same way each time. What a graphics card adds up may differ in the last digits, and what flutters shows it after some seconds.
+- *Saved games*: it is an =LrgSaveable=. Rooms, gusts, visible smoke, broken panes and their shards, guns, charges, tanks and the liquid on floors are in it ([[file:multiplayer.org::#air-saving][what exactly]]).
+- *Several machines*: [[file:multiplayer.org][multiplayer]]. =seed= is that of the gusts.
+
+** How the parts meet
+:PROPERTIES:
+:CUSTOM_ID: air-level-joints
+:END:
+| | |
+|-+-|
+| One grid | everybody who asks for cells in a level gets the same =LrgAirGrid=, read once a step. Loose bodies are not in it, or every casing would change the level; what hangs on a joint is: a door |
+| Shots, blows, blasts, splashes | an =LrgAirPulse= on the =LrgAirSoundBus=, which =air-sound3d= plays through the rooms, to the sample (=lrg_air_sound_play_pulse()=, =lrg_air_sound_follow()=) |
+| Muzzles | leave their heat (1.1 of the bullet's energy, Hatcher 1947) and soot where they are: smoke that is seen, a warmer room. The box of smoke comes to them |
+| Charges | push cloth and people with the wind behind the front, heat a room to the pressure measured in closed ones, leave soot, and break panes by the measured chance of windows when the wave gets there |
+| Bullets | take an =air-pane3d= and fly on |
+| Panes | fall in =shards= that the wind carries and that are heard |
+| Wind | on liquid (=lrg_liquid_flow_set_wind()=), cloth, hair, grass, trees (=lrg_foliage_set_wind()=), drawn water, rain, particles, smoke and bodies |
+| Wind that is heard | the rumble in the microphone (=LrgAirWindNoise=), and the rush through an opening (=draughts= of =air-sound3d=) |
+| Doors and holes | change sound, gas and smoke in the same step, two steps after they moved: another thread finds the cells and rooms. Films (=lrg_air_component_set_offline()=) and =background= off have it at once |
+| Deep liquid | from 30 cm on it is a floor to the air: it closes a door it stands above, and rooms get smaller. For that liquid keeps a grid of its own |
+| Warmth and mixture | set the speed of sound of each way, and the notes of rooms (=lrg_air_sound_set_state()=); humidity sets what the air takes |
+
+** Checks
+:PROPERTIES:
+:CUSTOM_ID: air-level-checks
+:END:
+=tests/test-air-join.c=:
+
+| | Found | Expected |
+|-+-------+----------|
+| Two pulses 77.7 ms apart, 34.32 m away | first within 0.4 samples, 3730.0 samples apart | 3729.6 |
+| The same at -20 degrees | 6.8 samples early of 5155 | 319.0 m/s |
+| 150 g on the ground, 20 m away, ground drawn or not | 161.7, 162.0 dB | 162.2 (Swisdak) |
+| Soot of a magazine in all rooms | 0.10368 mg | 0.10368 |
+| Warmth of a magazine, 9.7 kJ in 41 m^{3} | 0.24 K | 0.28, less what walls take |
+| Magazine in the next room, bare concrete | -0.5 dB | -2.3 by S / (A + S), but casings are nearer to the shooter |
+| Through a shut door of wood | 35 dB less | |
+| 10 g in a closed room of 40 m^{3} whose pane goes | 3.0 kPa after a step | 5.7 at once (Weibull) |
+| Water 2.2 m deep over a door of 2 m, one room heated | 2.9 kPa against 0 | apart; with 0.2 m even |
+| Rumble of 5 and 15 m/s, 20 to 630 Hz | within 0.6 dB | van den Berg 2006 |
+| Jet of 13.8 m/s through a window of 1 m^{2}, in the room | 68.6 dB | 69.1: 10 + 50 lg v + 10 lg A |
+| A jet of 31 l/s at 4 m/s, 10 cm wide, on the floor 1.9 m below, bare concrete | 84.4 dB | 79: 76 dB a metre and the square of the drop (Hathway, Kang and Johnson 2014), 4 / A |
+| Saved and loaded | pressure and water the same, propane -0.1 % | |
+| Offline twice, with a pane that goes, papers and a fire | the same to the last bit | |
+
+** The showcase
+:PROPERTIES:
+:CUSTOM_ID: air-showcase
+:END:
+=examples/air-showcase= is a furnished flat with one =air3d=: a magazine in the bathroom, the same round the corner, an old pane that a storm presses in, and a main that bursts.
+
+#+begin_src bash
+make -C examples build/release/examples/air-showcase && cd examples
+build/release/examples/air-showcase                                    # live
+build/release/examples/air-showcase --film /tmp/show.mp4               # picture and sound of the same steps
+build/release/examples/air-showcase --film /tmp/worn.mp4 --microphone body-camera
+build/release/examples/air-showcase --sound /tmp/show.wav              # no window, no card
+build/release/examples/air-showcase --measure --width 1920 --height 1080
+#+end_src
+
+The flat is =data/air/showcase.rlevel=: what is solid is there as plain boxes, which sound, wind and water go by, and what is seen is made from the files in =data/air/showcase/= (shapes, surfaces, a man of [[file:../../examples/photoreal-game.org][photoreal-game]] who holds a pistol in both hands).
+
+In the storm one of two panes breaks. What comes through it is 6 to 9 m^{3} a second: a jet of 6 to 10 m/s behind the hole that throws the curtain beside it and the papers under it about, and leaves by the room across the corridor. The other curtain and the other papers are behind the pane that holds, and hardly stir: that is how it is, not something that is missing.
+
+The sound has *one gain for the shots*, 166 dB for a full sample: the loudest peak in the bathroom stays 0.1 to 0.3 dB below that, and round the corner the peak is 18 dB lower and the loudest 50 ms 15.6 dB. By octave the corner loses 20 dB at 500 Hz, 24 at 2 kHz and 29 at 8 kHz. Storm and water would hardly be heard with it. They have one other, 130 dB, which the caption says: that is as far as it can go before the crack of the pane, 128 dB at 2 m, is cut off. Rain, wind and water make some 75 to 88 dB an octave in the room between 90 and 700 Hz and stay quiet beside that crack, as they are. Below 30 Hz nothing is kept, where wind over an ear makes 108 dB. =--microphone body-camera= has the recorder's own level control instead, which brings the quiet parts up.
+
+*What it costs*, Intel Arc B390, quality photoreal, the card's work and a block of sound included, milliseconds; other programs ran beside it:
+
+| 1920 x 1080 | Frame, median | 99 % | Level's step, shots | worst | storm | worst | water | worst | Air alone |
+|-------------+---------------+------+---------------------+-------+-------+-------+-------+-------+-----------|
+| off | 33.0 | 56.3 | 1.6 | 3.0 | 1.3 | 2.8 | 3.2 | 4.3 | |
+| low | 34.9 | 48.3 | 2.6 | 4.1 | 2.3 | 6.2 | 4.8 | 8.8 | 0.6 |
+| medium | 36.5 | 48.8 | 3.0 | 5.7 | 2.5 | 3.7 | 5.6 | 11.8 | 0.8 |
+| high | 37.5 | 54.5 | 3.8 | 8.4 | 3.5 | 4.8 | 6.4 | 11.7 | 1.4 |
+
+| 1280 x 720 | Frame, median | 99 % | Level's step, shots | worst | storm | worst | water | worst | Air alone |
+|------------+---------------+------+---------------------+-------+-------+-------+-------+-------+-----------|
+| off | 22.5 | 47.2 | 1.5 | 2.3 | 1.3 | 2.2 | 3.3 | 5.1 | |
+| low | 23.5 | 41.7 | 2.0 | 3.1 | 2.5 | 5.9 | 5.0 | 10.0 | 0.6 |
+| medium | 24.3 | 45.1 | 2.6 | 4.2 | 2.6 | 4.5 | 5.6 | 12.0 | 0.8 |
+| high | 25.3 | 41.5 | 3.4 | 6.0 | 3.4 | 4.7 | 6.6 | 13.0 | 1.4 |
+
+"Air alone" is what =lrg_air_component_get_cost()= says of the game's thread. The flat with its people, glass and ray traced reflections takes more than a frame of 16.7 ms by itself at both sizes. The breaking pane is no longer the worst step; the main is, whose 3D water alone takes 1.8 ms of the thread.
+
+** Where it stops being right
+:PROPERTIES:
+:CUSTOM_ID: air-level-limits
+:END:
+- Crates and other loose things do not stop sound, gas or wind in rooms, however large.
+- The rush through openings has the level of a rule for ducts and a spectrum that is an estimate; nothing whistles. Wind in trees and on roofs is silent.
+- A pulse leaves its source as from a point: the crack of a bullet in a small room too.
+- Wind changes how long sound takes, not where it bends to: nothing is heard further downwind.
+- A blast's wind blows from the charge, also round corners.
+- Drawn water gets higher and lower with the wind; its waves keep their direction and length.
+
+** API
+:PROPERTIES:
+:CUSTOM_ID: air-level-api
+:END:
+- =lrg_air_component_new()=, =LrgAirQuality= (=lrg_air_quality_get_type()=), =lrg_air_component_get_sound_component()=, =lrg_air_component_get_flow_component()=
+- =lrg_air_wind_noise_new()=, =lrg_air_wind_noise_set_speed()=, =lrg_air_wind_noise_set_diameter()=, =lrg_air_wind_noise_get_level()=
+- =lrg_foliage_get_wind()=, =lrg_water_surface_get_wave_scale()=

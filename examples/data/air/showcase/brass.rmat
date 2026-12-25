@@ -1,0 +1,11 @@
+# brass.rmat - examples/air-showcase.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Old brass.
+version: 1
+name: brass
+base_color: [0.62, 0.45, 0.2, 1]
+metallic: 1
+roughness: 0.3

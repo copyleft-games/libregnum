@@ -1,0 +1,11 @@
+# lino.mesh.yaml - examples/air-showcase.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Linoleum in the corridor.
+shape: lino.shape.yaml
+cell-size: 0.05
+simplify: 0.0003
+uv-size: 1.2
+sharp: true

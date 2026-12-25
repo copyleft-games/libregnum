@@ -1,0 +1,178 @@
+#+title: Epic: Air
+#+description: Plan and contract of the Air epic: one grid of solid and open space shared by sound propagation, low-frequency pressure, blasts, room gas, smoke and liquids
+#+authors: Ben Doty
+#+categories: libregnum epic
+#+created: 2026-12-23T22:00:00-05:00
+
+* Goal
+Air and liquids that behave: a shot in a small tiled room booms, runs down the corridor and leaves through the window; the same hole in a wall lets sound, pressure, smoke and water through. Based on physics and checked against known results, live at 60 frames a second in ordinary 3D levels, with an exact mode for offline renders.
+
+* Principles
+- One =shared grid= of solid and open space with materials. Every system reads it; doors and destruction change it once for all.
+- Live first: every part has a budget and quality levels. The offline mode is the reference the live one is measured against.
+- Real units (metres, seconds, pascal, kelvin, kilograms). Every solver has tests against analytic or published results, and says where it stops being valid.
+- Reused, not rebuilt: =LrgAudioMixer= and its effects, =LrgAudioSourceComponent=, =LrgReverb=, =LrgFireSystem=, the destruction module, =LrgVoxelFluidSim=, =LrgWaterSurface=, =LrgDynamicsWorld=, =LrgBakeBvh=, volumetric fog, the path tracer, particles.
+
+* Rules
+- New code only adds API. Defaults, output and file formats do not change; nothing runs unless asked for.
+- No new required dependency. GPU compute (OpenGL 4.3, OpenGL ES 3.1) is optional and always has a processor fallback.
+- Nothing blocks the audio thread: no locks, no allocation, no waiting for the GPU.
+- Tests come with the code; processor paths are tested without a display or an audio device.
+- Every public type is in =libregnum.h=, has GIR annotations, =Since= tags and a page under =docs/modules/=.
+- The branch does not bump the version; that happens in the merge commit. It is built on the Studio epic (=epic/studio=) and merges after it.
+
+* Phases
+| Phase | Delivers |
+|-------+----------|
+| 0 Prototype | A bathroom, a corridor and a window: pressure computed on the GPU, drawn, and one shot heard through it. Go or no-go |
+| 1 Shared grid | Any level as solid and open cells with materials, rooms and openings; live updates; GPU compute with a fallback; debug views |
+| 2 Sound propagation | Paths through openings, delay, distance and air losses, walls and corners, echoes and reverb from the space, headphone positioning, smooth change from outdoors to indoors |
+| 3 Low-frequency pressure | The full solver, responses kept per room, blended with phase 2, doors and windows that rattle |
+| 4 Shots, blasts, microphone | Muzzle blast, crack and mechanics apart; shockwaves from published data into the destruction system; a worn camera's microphone; ringing ears |
+| 5 Room gas | Pressure, temperature and mixture per room; flow through openings; forces; vents, tanks, leaks, decompression; oxygen, toxic and flammable gases; speed of sound |
+| 6 Smoke | 3D airflow near the action, heat and swirl, joined to =LrgFireSystem=, pushed by wind and bodies, lit live and path traced |
+| Wind (with 5 and 6) | One wind for the whole scene with real force on what stands in it; see below |
+| 7 Liquids | Buoyancy, drag and currents on bodies; moving water surfaces; splashes and pouring; bubbles, boiling, steam; underwater sound |
+| 8 Tools and proof | Editor panels, level files, scripting, quality levels, saving and network rules, physics test suite, showcase, documentation |
+
+* Wind
+Today cloth, grooms, grass, billboards, fire, rain, clouds and particles each have a wind of their own, and none of them knows of walls. The epic gives a scene one wind that all of them can follow.
+
+- *Three scales*: a cheap field over the whole level, bent around hills and buildings; flow through rooms, driven by the pressure differences between openings (phase 5); detailed airflow near the action (phase 6). A single query gives velocity, pressure, temperature and density of the air at a point.
+- *Shelter and channelling* from the shared grid: calm behind a wall, faster through a gap, a draft when two windows are open that stops when the door closes.
+- *Sources*: weather, fans and vents, pressure differences, heat, blasts, rotors, and the wake of moving bodies.
+- *Force on bodies*: drag, lift and torque on rigid bodies from shape, size and speed relative to the air, so that papers fly, bins roll, doors slam and tall things topple. Tested against terminal velocities and published drag coefficients.
+- *Everything soft follows*: cloth, grooms, foliage, billboards, rain, snow, particles, smoke, fire and water waves.
+- *Sound*: noise at the microphone, whistling gaps, sound that carries further downwind.
+- *Both ways*: bodies block and push the air.
+- The wind settings there are now keep working; following the shared wind is asked for per object or for the scene.
+
+Showcase: a window breaks in a storm. The curtains blow in, papers scatter, the smoke is drawn out and the outside is heard.
+
+* Second half
+After the eight phases seven more tracks were built and joined on 2026-12-24:
+
+| Track | Delivers |
+|-------+----------|
+| 9 Layers | The air of a room by height: heavy gas in cellars, hot air under ceilings, flows both ways in one doorway |
+| 10 Mixtures | Liquids that blend or part, heat and freezing, salt, dye and mud, honey, tar and chocolate, films of oil on floods |
+| 11 Drops | Surface tension that keeps drops round, without weight too; blood that is thicker the slower it flows |
+| 12 Bond | One exchange of air and liquid with a ledger: vessels, pipes, pumps, siphons, trapped air, evaporation, boiling, dew, bubbles, burning oil |
+| 13 Displacement | What goes into liquid pushes it aside; rooms that fill to the roof, found together with the pressure of the air shut in there |
+| 14 Depth | Pressure by depth, walls that creak, bend, crack and fold, hulls that leak and flood, a ship that dives |
+| 15 Ocean | A sea by measured spectra, wakes, surf, rafts from parts, water on deck, swimmers with lungs |
+
+* Status
+All phases and tracks are in =epic/air= and work together (2026-12-24). After the phases were joined six agents hunted bugs in it with broken input, long runs, sanitizers and other loads, and their work is joined too. The sounds were measured, not listened to.
+
+| Phase | State | Partial or missing |
+|-------+-------+--------------------|
+| 0 Prototype | done: *go*, with conditions (below) | |
+| 1 Shared grid | done, [[file:../modules/air/grid.org][grid.org]]. One for everybody in a level, made and followed on a thread of its own; liquids keep one of their own, for deep liquid is a floor to the air | loose bodies are no walls. Large levels get larger cells: 1 km has 0.75 m, where doors are lost, and no box follows the player. The largest take most of a minute to make |
+| 2 Sound propagation | done, [[file:../modules/air/sound.org][sound.org]]; held against waves up to 2.8 kHz in one flat | the rule above the waves is a fit to that flat; behind pillars and two corners there is still a step at the edge of sight; simple outside; no above and below for the ears |
+| 3 Low-frequency pressure | done: live waves on threads or the card, responses baked and kept | double walls, the coincidence dip, gaps under doors; doors do not rattle |
+| 4 Shots, blasts, microphone | done, [[file:../modules/air/shots.org][shots]], [[file:../modules/air/blast.org][blast]], [[file:../modules/air/microphone.org][microphone]]; bullets go through thin things when asked to (=penetrates=) | no published level was found for casings, breaking glass, crates and debris. No Mach stem, a third corner stops a wave. A blast among 200 hidden crates takes 16 to 21 ms in its worst step, twelve rifles in step do not fit into a frame |
+| 5 Room gas | done, [[file:../modules/air/gas.org][gas.org]], and panes that break | one mixture a room; by height it is phase 9, and vapour condenses in phase 12 |
+| 6 Smoke | done, [[file:../modules/air/smoke.org][smoke.org]]; muzzles and charges give some | not in live reflections; one box a level; 2 to 4 m/s in cells that are mostly wall |
+| Wind | done, [[file:../modules/air/wind.org][wind]], [[file:../modules/air/forces.org][forces]]. Followed by cloth, hair, grass, trees, drawn water, rain, particles, smoke, liquid in two and three dimensions; heard in the microphone and through openings | whistling, trees and roofs that are heard, sound that bends in the wind, rotors as sources |
+| 7 Liquids | done, [[file:../modules/liquid/index.org][liquids]]: floods, 3D water in the wind that pushes things, floating, splashes, pours and jets that are heard, bubbles and steam that are seen, hearing under water, saving | floods of 60000 cells take 4 to 18 ms; 3D water is not saved; pours of taps and glasses are carried on from weirs, unchecked |
+| 8 Tools and proof | [[file:../editor/air.org][Air panel]] in the editor, [[file:../modules/air/start.org][a page from zero]], [[file:../modules/air/scripting.org][scripting]], [[file:../modules/air/multiplayer.org][saving and several machines]], =make physics= with [[file:../modules/air/physics.org][its table]], =air3d= with quality levels and a budget ([[file:../modules/air/level.org][level.org]]), showcase | bakes in the editor run on the processor; Lua has properties only; guests in a network game have no prediction, and it was not tried over a real network; the budget does not count the graphics card |
+| 9 Layers | done, [[file:../modules/air/layers.org][layers.org]]; asked for with =layers= of =air-flow3d=. Heat rises as a plume; held against room fires (Steckler 1982) | =air3d= does not switch them on by itself; rooms of a hull have none; guests in a network game get a room without its heights |
+| 10 Mixtures | done, [[file:../modules/liquid/mixing.org][mixing.org]] | one liquid and a film in a flood; honey, oil and tar grow with heat by estimates |
+| 11 Drops | done, [[file:../modules/liquid/particles.org][particles.org]] | honey without weight creeps at 2 to 8 mm/s; drops of 2.5 cells are restless; liquid does not cling to walls; blood does not clot |
+| 12 Bond | done, [[file:../modules/bond/index.org][bond]] | hundreds of pipes in one network are too many; gas and liquid do not share a pipe |
+| 13 Displacement | done, [[file:../modules/liquid/bodies.org::#liquid-displacement][who takes room]] | the water of a =water3d= does not rise; walls of the grid move a cell at a time |
+| 14 Depth | done, [[file:../modules/depth/index.org][depth]] | water in a cabin stands level at once; no currents by depth |
+| 15 Ocean | done, [[file:../modules/ocean/index.org][ocean]] | one ocean at one height, one square of near water; no 3D water in it |
+
+** Numbers
+Intel Arc B390, photoreal, beside other programs (all of it in [[file:../modules/air/level.org::#air-showcase][level.org]]):
+
+| | Goal | 1920 x 1080 | 1280 x 720 |
+|-+------+-------------+------------|
+| What air adds to a frame at medium, median | 2 ms | 3.5 | 1.9 |
+| of it on the game's thread, as the component counts | | 0.8 | 0.8 |
+| Worst step, shots and storm with the breaking pane, medium | 8 ms | 5.7 | 4.5 |
+| Worst step, the main and the flood, medium | 8 ms | *11.8* | *12.0* |
+| The whole frame, median, air off and medium | 16.7 ms | *33.0, 36.5* | *22.5, 24.3* |
+
+So shots and storm hold the budget, the flood with 3D water does not, and the showcase itself is heavier than 60 frames a second allow at photoreal quality, with or without air. Physics: =make physics= checks 562 numbers; what the parts do together is in [[file:../modules/air/level.org::#air-level-checks][level.org]].
+
+Joining found faults that no track could see alone. The first time: a one-off sound lost its first 43 ms of room to a fade; convex hulls, which is what broken things are, ended the program in the wind; contacts rang with several times the energy of the blow; pours were 35 dB louder than weirs were measured; every broken tile cost liquid 36 ms. The second time: three threads for one grid; an =air3d= at no place asked for smoke there; jets of 3D water were silent; and films were another one each time, because which of two walls in one place counted hung on the order in which others were taken away, sums on which thread was first, and wind and smoke on when another thread was done.
+
+** Joined
+What the tracks of the second half do together. =tests/test-air-world.c= goes over it: a house in which gas leaks, petrol burns, water floods in, boils and is pumped out, in uneven frames; a hull that fills in a basin; a swimmer; a ship that goes down in waves beside a raft; each saved and loaded in the middle or taken apart.
+
+- *One ledger*: =lrg_bond_get_ledger()= counts rooms, floors, vessels, pipes, bubbles and the rooms of hulls. In the house it is closed to 10^{-10} kg of a ton of water and 10^{-4} J.
+- *One law of holes* for pipes, vessels and hulls. Water that leaks into a hull is missing outside once; the air it presses out rises in bubbles.
+- *One way of floating*: =LrgBuoyancy= for bodies that float, are moved, stand, or are in a ship. The pressure under waves is the ocean's, the room taken is the flood's, and nothing has two of either.
+- *Height*: the bond gives gas to the layers and takes it from them where it does so, and liquid in a room takes the lower ones away.
+- *Air to breathe*: =lrg_air_flow_sample()= knows rooms, layers and ships; swimmers breathe it.
+- *Thick liquid on the card*: both tracks had cured it of freezing. Kept is the one that costs nothing (two more buffers), for with the pull of the surface pressure comes first in every step.
+- *Names*: the tank of the bond is =vessel3d=, what dives is =ship3d= (it was a =vessel3d= too).
+
+Not joined yet, each a clean seam:
+
+- *Rooms of hulls are no vessels of the bond.* They have the same laws and are in its ledger, but a solution of their own (=lrg-hull-flow.c=), for they tilt and crack within a step. Pipes of the bond cannot end in them, nothing evaporates or burns in them, and they have no layers.
+- *Two temperatures of a flood*: that of the bond and that of a flood that carries heat ([[file:../modules/bond/index.org::#bond-limits][limits]]).
+- *Air for other threads* (=LrgAirState=) and wind do not know of ships, so cloth and smoke in a cabin feel the wind outside.
+- *3D water and the ocean* do not meet: what comes over the side of a boat is a layer in it. A =sea-column3d= with a size is no water to the bond.
+- *Poison*: a swimmer notices missing oxygen, not carbon monoxide.
+
+What the joining found: layers gave the gas back what they had and undid whatever the bond had done in between; a room whose air was taken over got what came in since the last step twice; hulls and vessels without a GUID were lost in saved games; the heat of a flood counted what floats in it; a flood that carried things along was held up by them; and a light stayed on when its entity was switched off.
+
+Costs, by their authors on an Intel Panther Lake beside other programs: 25000 cells in 64 rooms with trapped air 4.0 ms, and 7.5 with the machine busy; drawing a flood with its body on the B390 1.5 ms, 0.9 without; ocean and raft 3 to 9 ms a step.
+
+** Try it
+#+begin_src bash
+make && make -C examples build/release/examples/air-showcase && cd examples
+build/release/examples/air-showcase                                  # live
+build/release/examples/air-showcase --film /tmp/show.mp4             # with its sound
+build/release/examples/air-showcase --film /tmp/worn.mp4 --microphone body-camera
+build/release/examples/air-showcase --measure --width 1920 --height 1080
+make -C .. physics
+#+end_src
+
+The examples of the second half, each =make -C examples build/release/examples/NAME= and then, in =examples/=:
+
+| | |
+|-+-|
+| =build/release/examples/air-layers= | propane, steam and smoke by height in a cellar and two rooms |
+| =build/release/examples/liquid-mix= | a jar of oil and water, honey, blood, mud |
+| =build/release/examples/air-water=, =--numbers= | tanks, siphon, bell, kettle, a cabin that floods, a tank full to its lip |
+| =build/release/examples/submarine=, =--steer=, =--lost= | a boat that goes too deep |
+| =build/release/examples/ocean= | a raft in a growing sea, a swimmer, the way down |
+
+In a level of your own: one entity with ={type: air3d, props: {quality: high}}=, or "Make This Level Breathe" in the editor. The parts by themselves: =air-sound=, =air-range=, =air-storm=, =liquids=.
+
+** Go or no-go
+The physics holds: modes, speed, decay with distance and in time, walls, reciprocity and energy agree with known results ([[file:../modules/air/wave.org::#air-wave-checks][the table]]). A town of 64 x 32 x 64 m at 0.5 m takes 1.0 s of an Intel Arc B390 for a second of sound, a flat 0.07 s. Beside photoreal frames of 15 ms the flat runs in real time without making them longer; the town adds 2 ms at a quarter of real time. So phase 3 is worth building if it
+
+- works around the listener at 0.5 m, not on the whole level, with the edges some metres off (they send back a tenth),
+- keeps responses for places and works them out ahead, by reciprocity from the listener,
+- leaves the first arrival to the paths of phase 2.
+
+A shot in a place nobody has listened in before is a frame or two late in its low part, and a whole town cannot be live.
+
+** How sound has to travel
+:PROPERTIES:
+:CUSTOM_ID: air-sound-travels
+:END:
+Listening to the prototype showed that its upper band is wrong. Above 170 Hz it is noise shaped by rays, which do not bend: a shot round the corner lost 8 dB at 250 Hz and 8 dB at 2 kHz, so it was quieter but not muffled. The rays also gave up to 20 dB more or less when only the cells of the grid changed (12.5 or 6.25 cm), and about 10 dB too little inside the bathroom. The waves agree between 25, 12.5 and 6.25 cm within about 2 dB at 125 Hz.
+
+An experiment (not in the tree) ran the flat with waves to 916 Hz (cells of 6.25 cm, 46 s of the B390 for 1 s of sound) and let everything above follow the envelope of the waves, losing what materials and air take in each octave and 3 dB an octave for what bends first. Loss against the bathroom in a furnished flat:
+
+| Listener | 500 Hz | 2 kHz | 8 kHz | Loudest 50 ms |
+|-------------------------+--------+-------+-------+---------------|
+| Corridor, 3.6 m | -13 dB | -23 dB | -23 dB | -13 dB |
+| Corridor, 8 m | -18 dB | -31 dB | -32 dB | -17 dB |
+| Round the corner, 11 m | -23 dB | -37 dB | -39 dB | -21 dB |
+| Outside | -37 dB | -50 dB | -51 dB | -39 dB |
+
+So phase 2:
+
+- takes level, delay and decay from the waves, kept as responses for places; paths deliver only what is in sight and the first arrival,
+- finds out why the rays lose energy before anything uses them again,
+- needs soft things in levels: an empty flat of brick and tile hardly muffles, and does not in life either.
+
+A test holds it to this at one volume: in a small room loud and dense; further away and round corners quieter at every step, and duller at every step in a furnished place.

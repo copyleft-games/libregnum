@@ -476,6 +476,76 @@ test_cloth_wind (void)
 	g_assert_cmpfloat (out[2], ==, 3.0f);
 }
 
+typedef struct
+{
+	gfloat z;
+	guint  asked;
+	guint  freed;
+} Gale;
+
+/* Wind where x is above the middle, none on the other half. */
+static void
+half_a_gale (const gfloat *point,
+             gfloat       *out_velocity,
+             gpointer      user_data)
+{
+	Gale *gale = user_data;
+
+	out_velocity[0] = out_velocity[1] = 0.0f;
+	out_velocity[2] = point[0] > 0.0f ? gale->z : 0.0f;
+	gale->asked++;
+}
+
+static void
+gale_over (gpointer user_data)
+{
+	((Gale *) user_data)->freed++;
+}
+
+/* A wind that blows on one half of a flag takes that half along; without the
+ * function it hangs again. */
+static void
+test_cloth_wind_func (void)
+{
+	g_autoptr(LrgCloth) cloth = lrg_cloth_new_grid (20, 14, 1.5f, 1.0f);
+	Gale                gale = { 8.0f, 0, 0 };
+	gfloat              mean[2] = { 0.0f, 0.0f };
+	guint               count[2] = { 0, 0 };
+	const gfloat       *p;
+	guint               asked;
+	guint               n;
+	guint               i;
+
+	/* by its upper edge */
+	for (i = 0; i <= 20; i++)
+		lrg_cloth_pin (cloth, lrg_cloth_get_grid_index (cloth, i, 0));
+	lrg_cloth_set_wind_func (cloth, half_a_gale, &gale, gale_over);
+	for (i = 0; i < 60; i++)
+		lrg_cloth_step (cloth, DT);
+	p = lrg_cloth_get_positions (cloth, &n);
+	for (i = 0; i < n; i += 3)
+	{
+		const guint half = p[i] > 0.0f ? 1 : 0;
+
+		mean[half] += p[i + 2];
+		count[half]++;
+	}
+	g_assert_cmpuint (count[0], >, 0);
+	g_assert_cmpuint (count[1], >, 0);
+	mean[0] /= (gfloat) count[0];
+	mean[1] /= (gfloat) count[1];
+	g_test_message ("mean z %.3f in the calm, %.3f in the wind", (gdouble) mean[0], (gdouble) mean[1]);
+	g_assert_cmpfloat (mean[1], >, 0.1f);
+	g_assert_cmpfloat (mean[1], >, 1.5f * mean[0]);
+	g_assert_cmpuint (gale.asked, >, n / 3);
+	g_assert_cmpuint (gale.freed, ==, 0);
+	lrg_cloth_set_wind_func (cloth, NULL, NULL, NULL);
+	g_assert_cmpuint (gale.freed, ==, 1);
+	asked = gale.asked;
+	lrg_cloth_step (cloth, DT);
+	g_assert_cmpuint (gale.asked, ==, asked);
+}
+
 /* Two cloths fed the same way stay bit-identical. */
 static void
 run_scene (LrgCloth *cloth)
@@ -720,6 +790,7 @@ main (int argc, char *argv[])
 	g_test_add_func ("/cloth/bone-attachment", test_cloth_bone_attachment);
 	g_test_add_func ("/cloth/transform-pins", test_cloth_transform_pins);
 	g_test_add_func ("/cloth/wind", test_cloth_wind);
+	g_test_add_func ("/cloth/wind-func", test_cloth_wind_func);
 	g_test_add_func ("/cloth/determinism", test_cloth_determinism);
 	g_test_add_func ("/cloth/readback", test_cloth_readback);
 	g_test_add_func ("/cloth/no-gpu", test_cloth_no_gpu);

@@ -1,0 +1,18 @@
+# small-things.shape.yaml - examples/submarine.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A mug, books and a fire extinguisher on the shelf.
+version: 1
+shape:
+  type: union
+  children:
+    - {type: cylinder, radius: 0.036, height: 0.085, round: 0.004, color: [0.7, 0.7, 0.66], location: [-0.6, -0.053, 1.62]}
+    - {type: torus, radius: 0.026, radius2: 0.006, color: [0.7, 0.7, 0.66], location: [-0.56, -0.053, 1.62], rotation: [1.5708, 0, 0]}
+    - {type: box, size: [0.17, 0.035, 0.24], round: 0.004, color: [0.35, 0.07, 0.06], location: [-0.64, -0.077, 1.92], rotation: [0, 0.2, 0]}
+    - {type: box, size: [0.165, 0.03, 0.225], round: 0.004, color: [0.12, 0.2, 0.25], location: [-0.635, -0.045, 1.925], rotation: [0, -0.1, 0]}
+    - {type: box, size: [0.16, 0.028, 0.21], round: 0.004, color: [0.55, 0.47, 0.28], location: [-0.64, -0.015, 1.915], rotation: [0, 0.35, 0]}
+    - {type: cylinder, radius: 0.05, height: 0.16, round: 0.012, color: [0.55, 0.08, 0.06], location: [-0.66, -0.015, 2.45]}
+    - {type: cylinder, radius: 0.018, height: 0.05, round: 0.004, color: [0.1, 0.105, 0.11], location: [-0.66, 0.09, 2.45]}
+    - {type: capsule, from: [-0.66, 0.1, 2.45], to: [-0.6, 0.11, 2.47], radius: 0.007, color: [0.1, 0.105, 0.11]}

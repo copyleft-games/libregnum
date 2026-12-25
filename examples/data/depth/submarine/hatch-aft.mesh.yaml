@@ -1,0 +1,9 @@
+# hatch-aft.mesh.yaml - examples/submarine.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Wheel, dogs and hinges of the hatch, seen from the aft cabin.
+shape: hatch-aft.shape.yaml
+cell-size: 0.007
+simplify: 0.0003

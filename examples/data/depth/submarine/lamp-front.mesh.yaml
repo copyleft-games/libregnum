@@ -1,0 +1,9 @@
+# lamp-front.mesh.yaml - examples/submarine.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The glass of the lamps ahead.
+shape: lamp-front.shape.yaml
+cell-size: 0.006
+simplify: 0.0003

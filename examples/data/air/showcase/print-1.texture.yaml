@@ -1,0 +1,20 @@
+# print-1.texture.yaml - examples/air-showcase.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A picture on the wall.
+version: 1
+name: print-1
+seed: 40
+plane_size: 1
+height_scale: 0
+tileable: true
+nodes:
+  - {id: here, type: position}
+  - {id: at, type: uv}
+  - {id: on, type: split, inputs: {in: at.uv}}
+  - {id: land, type: fbm, params: {octaves: 5, seed: 2}, inputs: {position: here.position, scale: 2.6}}
+  - {id: line, type: lerp, inputs: {a: on.y, b: land.out, t: 0.45}}
+  - {id: tone, type: ramp, params: {stops: [{at: 0.25, color: "#d8cfb4"}, {at: 0.48, color: "#8b9a83"}, {at: 0.56, color: "#2d3b3a"}, {at: 0.8, color: "#8b9a83"}]}, inputs: {t: line.out}}
+  - {id: out, type: pbr_output, inputs: {albedo: tone.rgb, roughness: 0.25, height: 0.5}}

@@ -1,0 +1,17 @@
+# terry.texture.yaml - examples/air-showcase.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Towelling.
+version: 1
+name: terry
+seed: 32
+plane_size: 1
+height_scale: 0.004
+tileable: true
+nodes:
+  - {id: here, type: position}
+  - {id: loops, type: fbm, params: {octaves: 4, seed: 3}, inputs: {position: here.position, scale: 60}}
+  - {id: tone, type: lerp, inputs: {a: 0.7, b: 1.05, t: loops.out}}
+  - {id: out, type: pbr_output, inputs: {albedo: tone.out, roughness: 0.97, height: loops.out}}

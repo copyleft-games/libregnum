@@ -1,0 +1,16 @@
+# cupboard.shape.yaml - examples/air-showcase.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A cupboard.
+version: 1
+shape:
+  type: subtract
+  children:
+    - type: union
+      children:
+        - {type: box, size: [0.58, 1.98, 1.28], round: 0.01, location: [4.91, 1.01, 8.84]}
+    - {type: box, size: [0.108, 1.82, 0.008], location: [5.246, 1.01, 8.84]}
+    - {type: box, size: [0.108, 1.55, 0.44], round: 0.004, location: [5.246, 1.025, 8.52]}
+    - {type: box, size: [0.108, 1.55, 0.44], round: 0.004, location: [5.246, 1.025, 9.16]}

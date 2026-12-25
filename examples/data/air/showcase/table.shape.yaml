@@ -1,0 +1,15 @@
+# table.shape.yaml - examples/air-showcase.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A table.
+version: 1
+shape:
+  type: union
+  children:
+    - {type: box, size: [1.6, 0.04, 0.9], round: 0.01, location: [12.3, 0.74, 7.65]}
+    - {type: box, size: [0.06, 0.71, 0.06], round: 0.006, location: [11.58, 0.375, 7.28]}
+    - {type: box, size: [0.06, 0.71, 0.06], round: 0.006, location: [11.58, 0.375, 8.02]}
+    - {type: box, size: [0.06, 0.71, 0.06], round: 0.006, location: [13.02, 0.375, 7.28]}
+    - {type: box, size: [0.06, 0.71, 0.06], round: 0.006, location: [13.02, 0.375, 8.02]}

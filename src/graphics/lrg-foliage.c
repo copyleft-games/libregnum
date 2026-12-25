@@ -54,6 +54,7 @@
 #include "../core/lrg-data-loader.h"
 #include "../world3d/lrg-world3d-renderer.h"
 #include "graphics/lrg-glsl-private.h"
+#include "lrg-wind-private.h"
 
 /* ==========================================================================
  * Enums and boxed types
@@ -204,6 +205,7 @@ static const gchar foliage_vs[] =
 	"uniform vec3 sunDir;\n"
 	"uniform float time;\n"
 	"uniform float sway;\n"
+	"uniform vec3 wind;\n"
 	"uniform int lit;\n"
 	LRG_LIGHT_SAMPLE_GLSL
 	"out vec2 fragTexCoord;\n"
@@ -218,6 +220,12 @@ static const gchar foliage_vs[] =
 	"    float ph = dot(root, vec2(0.131, 0.173));\n"
 	"    lp.x += sin(time * 1.3 + ph) * sway * h * h;\n"
 	"    lp.z += cos(time * 1.1 + ph * 1.37) * sway * h * h * 0.6;\n"
+	"    float gust = 1.0 + wind.z * (0.6 * sin(time * 1.7 + ph * 2.3) + 0.4 * sin(time * 4.1 + ph * 5.7));\n"
+	/* a trunk bends and does not get longer, and holds at half of its height */
+	"    vec2 lean = wind.xy * gust * h * h;\n"
+	"    lean /= sqrt(1.0 + dot(lean, lean) / max(0.25 * h * h, 1e-8));\n"
+	"    lp.xz += lean;\n"
+	"    lp.y -= dot(lean, lean) / max(h + sqrt(max(h * h - dot(lean, lean), 0.0)), 1e-6);\n"
 	"    vec4 wp = model * lp;\n"
 	"    vec3 n = normalize(mat3(model) * mat3(instanceTransform) * vertexNormal);\n"
 	"    float lam = 0.55 + 0.45 * max(dot(n, -sunDir), 0.0);\n"
@@ -703,6 +711,10 @@ struct _LrgFoliage
 	gint         loc_sun;
 	gint         loc_time;
 	gint         loc_sway;
+	gint         loc_wind;
+	gfloat       wind[3];         /* lean by the square of the height, 1/m, along x and z; unsteadiness */
+	gfloat       blows[2];        /* m/s it is of */
+	gboolean     has_wind;
 	gint         loc_color;
 	gint         loc_texture;
 	gint         loc_instance;
@@ -1722,6 +1734,7 @@ ensure_shader (LrgFoliage *self)
 	self->loc_sun = GetShaderLocation (self->shader, "sunDir");
 	self->loc_time = GetShaderLocation (self->shader, "time");
 	self->loc_sway = GetShaderLocation (self->shader, "sway");
+	self->loc_wind = GetShaderLocation (self->shader, "wind");
 	self->loc_color = GetShaderLocation (self->shader, "colDiffuse");
 	self->loc_texture = GetShaderLocation (self->shader, "texture0");
 	self->loc_instance = GetShaderLocationAttrib (self->shader, "instanceTransform");
@@ -2080,6 +2093,15 @@ draw_grass (LrgFoliage         *self,
 	if (lights != NULL)
 		lrg_light_set_bind (lights);
 	rlEnableDepthMask ();
+	if (self->has_wind)
+	{
+		const gfloat speed = sqrtf (self->blows[0] * self->blows[0] + self->blows[1] * self->blows[1]);
+
+		/* the stronger the wind the further it swings, at the same pace: that is
+		 * the blade's own, and a pace that changes would make the phase jump by
+		 * all the time that went by */
+		lrg_grass_field_set_wind (layer->grass, MIN (0.016f * speed, 0.3f), 1.6f);
+	}
 	lrg_grass_field_draw (layer->grass, ld->eye, ld->time);
 	rlDrawRenderBatchActive ();
 	rlDisableDepthMask ();
@@ -2147,6 +2169,7 @@ draw_layer (const LrgRenderItem *item,
 	SetShaderValue (self->shader, self->loc_time, &ld->time, SHADER_UNIFORM_FLOAT);
 	sway = layer->kind == LRG_FOLIAGE_KIND_BILLBOARD ? 0.04f : 0.004f;
 	SetShaderValue (self->shader, self->loc_sway, &sway, SHADER_UNIFORM_FLOAT);
+	SetShaderValue (self->shader, self->loc_wind, self->wind, SHADER_UNIFORM_VEC3);
 	lights = renderer != NULL ? lrg_world3d_renderer_get_light_set (renderer) : NULL;
 	lit = lrg_light_set_upload_sample (lights, self->shader, &self->light_locs) ? 1 : 0;
 	SetShaderValue (self->shader, self->loc_lit, &lit, SHADER_UNIFORM_INT);
@@ -2395,4 +2418,64 @@ _lrg_foliage_collect_render (LrgFoliage      *self,
 		item.user_data_destroy = layer_draw_free;
 		lrg_render_list_add (list, &item);
 	}
+}
+
+void
+lrg_foliage_set_wind (LrgFoliage *self,
+                      gfloat      x,
+                      gfloat      z)
+{
+	gfloat speed;
+	gfloat lean;
+
+	g_return_if_fail (LRG_IS_FOLIAGE (self));
+
+	if (!isfinite (x) || !isfinite (z))
+		return;
+	speed = sqrtf (x * x + z * z);
+	/* the drag on a tree goes with the square of the speed until its leaves
+	 * fold, then with the speed: 20 cm at the top of 5 m in 10 m/s */
+	lean = 8e-5f * (speed < 10.0f ? speed : 10.0f);
+	self->blows[0] = x;
+	self->blows[1] = z;
+	self->wind[0] = lean * x;
+	self->wind[1] = lean * z;
+	self->wind[2] = 0.5f;
+	self->has_wind = TRUE;
+}
+
+gboolean
+_lrg_foliage_has_wind (LrgFoliage *self)
+{
+	return self->has_wind;
+}
+
+void
+_lrg_foliage_unset_wind (LrgFoliage *self)
+{
+	guint i;
+
+	self->has_wind = FALSE;
+	memset (self->wind, 0, sizeof self->wind);
+	memset (self->blows, 0, sizeof self->blows);
+	for (i = 0; i < self->layers->len; i++)
+	{
+		LrgFoliageLayer *layer = g_ptr_array_index (self->layers, i);
+
+		/* what a grass field begins with */
+		if (layer->grass != NULL)
+			lrg_grass_field_set_wind (layer->grass, 0.08f, 1.6f);
+	}
+}
+
+void
+lrg_foliage_get_wind (LrgFoliage *self,
+                      gfloat     *out_x,
+                      gfloat     *out_z)
+{
+	g_return_if_fail (LRG_IS_FOLIAGE (self));
+	if (out_x != NULL)
+		*out_x = self->blows[0];
+	if (out_z != NULL)
+		*out_z = self->blows[1];
 }

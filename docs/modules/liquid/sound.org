@@ -1,0 +1,90 @@
+* LrgLiquidSound and LrgLiquidBubbles
+:PROPERTIES:
+:CUSTOM_ID: liquid-sound
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Liquid]]* > Sound
+#+end_quote
+
+Liquid is nearly silent; what is heard are the bubbles it traps. Each is a bell with the note of its size.
+
+** Example
+:PROPERTIES:
+:CUSTOM_ID: liquid-sound-example
+:END:
+#+begin_src c :snippet run
+int
+main (void)
+{
+	g_autoptr(LrgLiquidSound) sink = lrg_liquid_sound_new (NULL, 48000, 1);
+	g_autofree gfloat        *pascal = g_new (gfloat, 48000);
+	gdouble                   sum = 0.0;
+	guint                     i;
+
+	/* a tap: 0.2 l/s, 1 cm wide, falls 30 cm */
+	lrg_liquid_sound_set_pour (sink, 0.0002f, 2.4f, 0.01f, 0.3f);
+	lrg_liquid_sound_render (sink, FALSE, pascal, 48000);
+	for (i = 0; i < 48000; i++)
+		sum += pascal[i] * pascal[i];
+
+	/* about 47 dB a metre away */
+	g_assert_cmpfloat_with_epsilon (10.0 * log10 (sum / 48000.0 / 4e-10), 46.6, 2.0);
+	return 0;
+}
+#+end_src
+
+** What it hears
+:PROPERTIES:
+:CUSTOM_ID: liquid-sound-events
+:END:
+- =lrg_liquid_sound_add_splash()=: an =LrgLiquidSplash= from =LrgBuoyancy::splash=. The blow, the cavity that closes after 2.285 \radic(r/g) (Glasheen and McMahon 1996) and leaves a large bubble, and a cloud of small ones with Deane and Stokes' sizes (2002).
+- =lrg_liquid_sound_set_pour()=: liquid that keeps falling; the air it takes along after Bin (1993). =lrg_liquid_sound_listen_to_flow()= sets it from the falls of an [[file:flow.org][LrgLiquidFlow]] and says where they are.
+- =lrg_liquid_sound_add_bubble()=: one bubble.
+- =lrg_liquid_sound_set_below()=: as an =LrgAudioSource= it gives the pressure in the liquid, not that in the air.
+- =lrg_liquid_sound_set_vessel()=: the air in a glass, whose note rises while it fills, c / 4 (air + 0.6 radius).
+
+=lrg_liquid_sound_render()= gives pressure in pascal at 1 m, in the air or in the liquid. One thread may send events while another renders: it takes no lock and no memory. =lrg_liquid_sound_get_n_bubbles()= says how many sound now, 512 at most; when more would, fewer are louder.
+
+A bubble under the surface moves the surface by its own change of volume, so in the air it is p = \rho_{air} V'' / (2 \pi r).
+
+*What is known and what is not:* note, decay and the way into the air follow from physics. How far a new bubble swings (2 % of its radius), how much air a splash keeps (a fiftieth of the body's volume) and how large the last bubble of the cavity is (0.45 of the radius) are estimates, and the level rests on them. For one bubble that agrees within some 5 dB with what Phillips, Agarwal and Jordan (2018) recorded at a dripping tap, if their microphone was a few centimetres away, which they do not say. A pour is held to what weirs were measured to send out: 74 to 78 dB of sound power for each metre of sheet with some 0.2 m^{2}/s and a drop of 1 m (Hathway, Kang and Johnson 2014), whatever the flow, with the square of the drop. Bubbles that do not hide each other would make 35 dB more. For taps and glasses that is carried on from metres to centimetres, unchecked: 47 dB at 1 m for a tap of 0.2 l/s. An =LrgLiquidSound= is an =LrgAudioSource= in pascal: =lrg_air_sound_play_source()= with 94 dB plays it through a level, and =liquid3d= does so by itself where there is an =air-sound3d=.
+
+=liquids --pool --sound pool.wav=, =--glass=, =--flat= write what is heard. All of them have one scale, 2 Pa for a full sample, and a distance each: 3.5, 1.5 and 10 m in the open, without walls.
+
+** Bubbles that rise
+:PROPERTIES:
+:CUSTOM_ID: liquid-bubbles
+:END:
+=LrgLiquidBubbles= (=lrg_liquid_bubbles_new()=) lets gas into any =LrgLiquidField= (=lrg_liquid_bubbles_add()=). Bubbles rise at the speed of their size, grow as the pressure falls and drift with the current. =lrg_liquid_bubbles_set_boiling()= heats liquid from below: it warms to the boiling point (=lrg_liquid_bubbles_get_temperature()=), and what more heat comes makes vapour in bubbles of Fritz's size (1935). =lrg_liquid_bubbles_advance()= says how much gas and how many kilograms of steam came out at the top; =lrg_liquid_bubbles_get()= lists them; =lrg_liquid_bubbles_set_sound()= makes them heard.
+
+In a level =liquid-bubbles3d= (=LrgLiquidBubblesComponent=, =lrg_liquid_bubbles_component_new()=, =lrg_liquid_bubbles_component_get_bubbles()=, =lrg_liquid_bubbles_component_get_steam()=) does all of it in every liquid that bodies float in; it needs a physics world. =rate= is air in m^{3}/s (gas in the air's own sources is in g/s), =power= in watts; =max-bubbles= (2000) is the most there are at a time.
+
+#+begin_src yaml
+- name: Stove                                 # under a pot of 2 kg
+  transform: {location: [0, 0.9, 0]}
+  components:
+    - {type: liquid-bubbles3d, props: {power: 2000, mass: 2, radius: 0.1}}
+- name: Diver
+  transform: {location: [4, -3, 0]}
+  components:
+    - {type: liquid-bubbles3d, props: {rate: 0.0003, diameter: 0.01, radius: 0.05}}
+#+end_src
+
+Bubbles are drawn as balls that are mirrors at the rim. Steam rises as a plume does, is seen until the air has taken its droplets up, blows with the wind, and goes into the gas of the room. What boils away is taken from =mass=, not from the flood.
+
+** Checks
+:PROPERTIES:
+:CUSTOM_ID: liquid-sound-checks
+:END:
+=tests/test-liquid-sound.c=:
+
+| Check | Against | Result |
+|-------+---------+--------|
+| Note of bubbles of 1, 3 and 20 mm | Minnaert | exact to 0.2 % |
+| Their decay | the damping | within 1 % |
+| Their first swing | \rho V'' / (2 \pi r) | -2 to -4 %, as the damping has it |
+| A litre of air let out 10 m down, in bubbles of 5 mm | Boyle: 1.966 l; Clift, Grace and Weber: 0.235 m/s | 1.966 l; 0.236 m/s |
+| Steam of 2 kW | power / latent heat, 0.886 g/s | 0.886 |
+| A tap of 0.2 l/s | none found | 47 dB, in blocks of any length |
+| A weir 5 m wide, 1 m^{3}/s, drop 0.9 m | 74 to 78 dB of power a metre, put in | 76.4 |
+| A stone of 18 cm at 6 m/s | none found | peak 0.87 Pa, 93 dB |

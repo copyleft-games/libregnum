@@ -1,0 +1,20 @@
+# concrete.texture.yaml - examples/air-water.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Cast concrete.
+version: 1
+name: concrete
+seed: 43
+plane_size: 1
+height_scale: 0.002
+tileable: true
+nodes:
+  - {id: here, type: position}
+  - {id: fine, type: fbm, params: {octaves: 6, seed: 3}, inputs: {position: here.position, scale: 24}}
+  - {id: broad, type: fbm, params: {octaves: 5, seed: 6}, inputs: {position: here.position, scale: 2.4}}
+  - {id: tone, type: blend, inputs: {a: "#8b8a84", b: "#a3a199", t: broad.out}}
+  - {id: skin, type: blend, params: {mode: overlay}, inputs: {a: tone.out, b: fine.out, t: 0.35}}
+  - {id: rough, type: lerp, inputs: {a: 0.92, b: 0.75, t: broad.out}}
+  - {id: out, type: pbr_output, inputs: {albedo: skin.out, roughness: rough.out, height: fine.out}}

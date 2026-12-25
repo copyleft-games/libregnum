@@ -1,0 +1,70 @@
+# outfit.shape.yaml - examples/submarine.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# What is outside on the boat: tower, side tanks, skids, rails, lamps, tail.
+version: 1
+shape:
+  type: subtract
+  children:
+    - type: union
+      smooth: 0.012
+      children:
+        - {type: ellipsoid, radii: [0.34, 0.55, 0.8], color: [0.8, 0.55, 0.07], location: [0, 1.12, -0.55]}
+        - {type: cylinder, radius: 0.27, height: 0.1, round: 0.03, color: [0.8, 0.55, 0.07], location: [0, 1.62, -0.55]}
+        - {type: cylinder, radius: 0.29, height: 0.03, round: 0.01, color: [0.1, 0.105, 0.11], location: [0, 1.68, -0.55]}
+        - {type: torus, radius: 0.12, radius2: 0.012, color: [0.62, 0.07, 0.05], location: [0, 1.73, -0.55]}
+        - {type: cylinder, radius: 0.012, height: 0.55, round: 0.003, color: [0.1, 0.105, 0.11], location: [0.12, 1.95, -0.3]}
+        - {type: cylinder, radius: 0.03, height: 0.1, round: 0.01, color: [0.1, 0.105, 0.11], location: [-0.12, 1.78, -0.25]}
+        - {type: capsule, from: [1.02, -0.55, -1.7], to: [1.02, -0.55, 1.7], radius: 0.2, color: [0.8, 0.55, 0.07]}
+        - {type: box, size: [0.1, 0.3, 0.06], round: 0.01, color: [0.1, 0.105, 0.11], location: [0.93, -0.4, -1.3]}
+        - {type: box, size: [0.1, 0.3, 0.06], round: 0.01, color: [0.1, 0.105, 0.11], location: [0.93, -0.4, -0.4]}
+        - {type: box, size: [0.1, 0.3, 0.06], round: 0.01, color: [0.1, 0.105, 0.11], location: [0.93, -0.4, 0.5]}
+        - {type: box, size: [0.1, 0.3, 0.06], round: 0.01, color: [0.1, 0.105, 0.11], location: [0.93, -0.4, 1.4]}
+        - {type: capsule, from: [0.62, -1.22, -2.1], to: [0.62, -1.22, 2.1], radius: 0.055, color: [0.1, 0.105, 0.11]}
+        - {type: capsule, from: [0.62, -1.22, -2.1], to: [0.6, -1.02, -2.5], radius: 0.055, color: [0.1, 0.105, 0.11]}
+        - {type: capsule, from: [0.62, -1.22, -1.6], to: [0.5, -0.86, -1.6], radius: 0.035, color: [0.1, 0.105, 0.11]}
+        - {type: capsule, from: [0.62, -1.22, -0.5], to: [0.5, -0.86, -0.5], radius: 0.035, color: [0.1, 0.105, 0.11]}
+        - {type: capsule, from: [0.62, -1.22, 0.6], to: [0.5, -0.86, 0.6], radius: 0.035, color: [0.1, 0.105, 0.11]}
+        - {type: capsule, from: [0.62, -1.22, 1.7], to: [0.5, -0.86, 1.7], radius: 0.035, color: [0.1, 0.105, 0.11]}
+        - {type: capsule, from: [0.55, 1.02, -1.9], to: [0.55, 1.02, 1.9], radius: 0.016, color: [0.46, 0.47, 0.46]}
+        - {type: capsule, from: [0.55, 1.02, -1.9], to: [0.5, 0.84, -1.9], radius: 0.014, color: [0.46, 0.47, 0.46]}
+        - {type: capsule, from: [0.55, 1.02, -1], to: [0.5, 0.84, -1], radius: 0.014, color: [0.46, 0.47, 0.46]}
+        - {type: capsule, from: [0.55, 1.02, 1], to: [0.5, 0.84, 1], radius: 0.014, color: [0.46, 0.47, 0.46]}
+        - {type: capsule, from: [0.55, 1.02, 1.9], to: [0.5, 0.84, 1.9], radius: 0.014, color: [0.46, 0.47, 0.46]}
+        - {type: cylinder, radius: 0.075, height: 0.13, round: 0.02, color: [0.1, 0.105, 0.11], location: [0.45, 0.42, -4.02], rotation: [1.5708, 0, 0]}
+        - {type: capsule, from: [0.45, 0.42, -3.95], to: [0.4, 0.52, -3.72], radius: 0.022, color: [0.1, 0.105, 0.11]}
+        - {type: capsule, from: [-1.02, -0.55, -1.7], to: [-1.02, -0.55, 1.7], radius: 0.2, color: [0.8, 0.55, 0.07]}
+        - {type: box, size: [0.1, 0.3, 0.06], round: 0.01, color: [0.1, 0.105, 0.11], location: [-0.93, -0.4, -1.3]}
+        - {type: box, size: [0.1, 0.3, 0.06], round: 0.01, color: [0.1, 0.105, 0.11], location: [-0.93, -0.4, -0.4]}
+        - {type: box, size: [0.1, 0.3, 0.06], round: 0.01, color: [0.1, 0.105, 0.11], location: [-0.93, -0.4, 0.5]}
+        - {type: box, size: [0.1, 0.3, 0.06], round: 0.01, color: [0.1, 0.105, 0.11], location: [-0.93, -0.4, 1.4]}
+        - {type: capsule, from: [-0.62, -1.22, -2.1], to: [-0.62, -1.22, 2.1], radius: 0.055, color: [0.1, 0.105, 0.11]}
+        - {type: capsule, from: [-0.62, -1.22, -2.1], to: [-0.6, -1.02, -2.5], radius: 0.055, color: [0.1, 0.105, 0.11]}
+        - {type: capsule, from: [-0.62, -1.22, -1.6], to: [-0.5, -0.86, -1.6], radius: 0.035, color: [0.1, 0.105, 0.11]}
+        - {type: capsule, from: [-0.62, -1.22, -0.5], to: [-0.5, -0.86, -0.5], radius: 0.035, color: [0.1, 0.105, 0.11]}
+        - {type: capsule, from: [-0.62, -1.22, 0.6], to: [-0.5, -0.86, 0.6], radius: 0.035, color: [0.1, 0.105, 0.11]}
+        - {type: capsule, from: [-0.62, -1.22, 1.7], to: [-0.5, -0.86, 1.7], radius: 0.035, color: [0.1, 0.105, 0.11]}
+        - {type: capsule, from: [-0.55, 1.02, -1.9], to: [-0.55, 1.02, 1.9], radius: 0.016, color: [0.46, 0.47, 0.46]}
+        - {type: capsule, from: [-0.55, 1.02, -1.9], to: [-0.5, 0.84, -1.9], radius: 0.014, color: [0.46, 0.47, 0.46]}
+        - {type: capsule, from: [-0.55, 1.02, -1], to: [-0.5, 0.84, -1], radius: 0.014, color: [0.46, 0.47, 0.46]}
+        - {type: capsule, from: [-0.55, 1.02, 1], to: [-0.5, 0.84, 1], radius: 0.014, color: [0.46, 0.47, 0.46]}
+        - {type: capsule, from: [-0.55, 1.02, 1.9], to: [-0.5, 0.84, 1.9], radius: 0.014, color: [0.46, 0.47, 0.46]}
+        - {type: cylinder, radius: 0.075, height: 0.13, round: 0.02, color: [0.1, 0.105, 0.11], location: [-0.45, 0.42, -4.02], rotation: [1.5708, 0, 0]}
+        - {type: capsule, from: [-0.45, 0.42, -3.95], to: [-0.4, 0.52, -3.72], radius: 0.022, color: [0.1, 0.105, 0.11]}
+        - {type: box, size: [0.3, 0.22, 3.6], round: 0.06, color: [0.1, 0.105, 0.11], location: [0, -1.08, 0]}
+        - {type: box, size: [0.6, 0.03, 2.6], round: 0.01, color: [0.1, 0.105, 0.11], location: [0, 1.005, 0.95]}
+        - {type: box, size: [0.08, 0.14, 0.05], round: 0.015, color: [0.8, 0.55, 0.07], location: [0, 1.06, 2.2]}
+        - {type: box, size: [0.08, 0.14, 0.05], round: 0.015, color: [0.8, 0.55, 0.07], location: [0, 1.06, -1.8]}
+        - {type: cone, radius: 0.46, radius2: 0.12, height: 0.55, round: 0.02, location: [0, 0, 4.12], rotation: [1.5708, 0, 0], color: [0.8, 0.55, 0.07]}
+        - {type: subtract, children: [{type: cylinder, radius: 0.47, height: 0.3, round: 0.03, color: [0.1, 0.105, 0.11], location: [0, 0, 4.52], rotation: [1.5708, 0, 0]}, {type: cylinder, radius: 0.42, height: 0.4, round: 0.002, location: [0, 0, 4.52], rotation: [1.5708, 0, 0]}]}
+        - {type: box, size: [0.62, 0.028, 0.3], round: 0.012, color: [0.8, 0.55, 0.07], location: [0.62, 0, 4.14], rotation: [0, 0, 0]}
+        - {type: box, size: [0.4, 0.02, 0.1], round: 0.008, color: [0.1, 0.105, 0.11], location: [0.1838, 0.1838, 4.44], rotation: [0, 0, 0.7854]}
+        - {type: box, size: [0.62, 0.028, 0.3], round: 0.012, color: [0.8, 0.55, 0.07], location: [0, 0.62, 4.14], rotation: [0, 0, 1.5708]}
+        - {type: box, size: [0.4, 0.02, 0.1], round: 0.008, color: [0.1, 0.105, 0.11], location: [-0.1838, 0.1838, 4.44], rotation: [0, 0, 2.3562]}
+        - {type: box, size: [0.62, 0.028, 0.3], round: 0.012, color: [0.8, 0.55, 0.07], location: [-0.62, 0, 4.14], rotation: [0, 0, 3.1416]}
+        - {type: box, size: [0.4, 0.02, 0.1], round: 0.008, color: [0.1, 0.105, 0.11], location: [-0.1838, -0.1838, 4.44], rotation: [0, 0, 3.927]}
+        - {type: box, size: [0.62, 0.028, 0.3], round: 0.012, color: [0.8, 0.55, 0.07], location: [0, -0.62, 4.14], rotation: [0, 0, 4.7124]}
+        - {type: box, size: [0.4, 0.02, 0.1], round: 0.008, color: [0.1, 0.105, 0.11], location: [0.1838, -0.1838, 4.44], rotation: [0, 0, 5.4978]}
+    - {type: capsule, from: [0, 0, -3], to: [0, 0, 3], radius: 1.03}

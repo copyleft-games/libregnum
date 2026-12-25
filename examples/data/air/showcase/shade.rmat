@@ -1,0 +1,14 @@
+# shade.rmat - examples/air-showcase.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Paper with a lamp behind it.
+version: 1
+name: shade
+base_color: [0.85, 0.75, 0.58, 1]
+metallic: 0
+roughness: 0.9
+emission_color: [1.0, 0.62, 0.3]
+emission_strength: 0.9
+double_sided: true

@@ -16,6 +16,9 @@
 #include <raylib.h>
 #include <rlgl.h>
 #include <string.h>
+#ifdef __GLIBC__
+#include <malloc.h>
+#endif
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -275,6 +278,58 @@ heaviest (const LrgMeshData *mesh,
 			best = k;
 	*out_weight = weights[vertex * 4 + best];
 	return joints[vertex * 4 + best];
+}
+
+/* The right side is as the left one, however many bones there are: whether a bone
+ * says where it ends was read from memory that had just been given back. */
+static void
+test_rig_many_mirrored (void)
+{
+	g_autoptr(GString)     text = g_string_new ("name: many\nmirror: true\nbones:\n  - {name: root, at: [0, 0, 0]}\n");
+	g_autoptr(GError)      error = NULL;
+	g_autoptr(LrgRig)      rig = NULL;
+	g_autoptr(LrgMeshData) mesh = lrg_mesh_data_new ();
+	const guint            n = 60;
+	guint                  i, k;
+
+#ifdef __GLIBC__
+	(void) mallopt (M_PERTURB, 0x5a);
+#endif
+	for (i = 0; i < n; i++)
+	{
+		const gdouble x = 1.0 + i;
+
+		g_string_append_printf (text, "  - {name: b%u.L, parent: root, at: [%g, 1, 0.5], radius: 0.05}\n", i, x);
+		for (k = 0; k < 6; k++)
+		{
+			const gfloat t = 1.0f + 0.05f * (gfloat) (k / 2u);
+
+			lrg_mesh_data_add_vertex (mesh, (gfloat) x * t, t, k % 2u == 0 ? 0.5f * t : -0.5f * t);
+		}
+		/* one on each side */
+		lrg_mesh_data_add_triangle (mesh, i * 6u, i * 6u + 2u, i * 6u + 4u);
+		lrg_mesh_data_add_triangle (mesh, i * 6u + 1u, i * 6u + 3u, i * 6u + 5u);
+	}
+	rig = lrg_rig_new_from_data (text->str, -1, &error);
+#ifdef __GLIBC__
+	(void) mallopt (M_PERTURB, 0);
+#endif
+	g_assert_no_error (error);
+	g_assert_cmpuint (lrg_rig_get_n_bones (rig), ==, 1 + 2 * n);
+	g_assert_true (lrg_rig_bind (rig, mesh, NULL, &error));
+	g_assert_no_error (error);
+	for (i = 0; i < n; i++)
+	{
+		gfloat           left, right;
+		const gchar     *a = lrg_rig_get_bone_name (rig, heaviest (mesh, i * 6u, &left));
+		const gchar     *b = lrg_rig_get_bone_name (rig, heaviest (mesh, i * 6u + 1u, &right));
+		g_autofree gchar *other = g_strdup (a);
+
+		if (g_str_has_suffix (other, ".L"))
+			other[strlen (other) - 1] = 'R';
+		g_assert_cmpstr (b, ==, other);
+		g_assert_cmpfloat_with_epsilon (left, right, 1e-4f);
+	}
 }
 
 static void
@@ -753,6 +808,51 @@ test_walk (void)
 	lrg_person_component_get_bone_position (s.person, "hand.R", b);
 	g_assert_cmpfloat_with_epsilon (a[1], b[1], 0.02f);
 	g_assert_false (lrg_person_component_get_bone_position (s.person, "tail", b));
+	stage_end (&s);
+}
+
+/* Arms that swim: over the head at some time of a crawl, and as before when
+ * the share is 0 again; no number at all does no harm. */
+static void
+test_swim (void)
+{
+	Stage  s;
+	gfloat before[3], p[3], q[3], foot[3];
+	gfloat highest = -10.0f;
+	guint  i;
+
+	stage_begin (&s);
+	run (&s, 0.5f, 0.0f);
+	g_assert_true (lrg_person_component_get_bone_position (s.person, "hand.R", before));
+	for (i = 0; i < 60; i++)
+	{
+		lrg_person_component_set_swim (s.person, LRG_PERSON_SWIM_CRAWL, (gfloat) i / 60.0f, 1.0f);
+		run (&s, 1.0f / 60.0f, 0.0f);
+		lrg_person_component_get_bone_position (s.person, "hand.R", p);
+		lrg_person_component_get_bone_position (s.person, "head", q);
+		highest = MAX (highest, p[1] - q[1]);
+	}
+	g_assert_cmpfloat (highest, >, 0.1f);
+	lrg_person_component_set_swim (s.person, LRG_PERSON_SWIM_DIVE, NAN, NAN);
+	run (&s, 0.1f, 0.0f);
+	lrg_person_component_get_bone_position (s.person, "hand.R", p);
+	g_assert_true (isfinite (p[0]) && isfinite (p[1]) && isfinite (p[2]));
+	/* out of the water: hands on an edge that is as high as the hips, a foot
+	 * upon it when it is as high as the shins */
+	lrg_person_component_get_bone_position (s.person, "head", q);
+	lrg_person_component_set_swim (s.person, LRG_PERSON_SWIM_CLIMB, 0.60f, 1.0f);
+	run (&s, 1.5f, 0.0f);
+	lrg_person_component_get_bone_position (s.person, "hand.R", p);
+	lrg_person_component_get_bone_position (s.person, "foot.L", foot);
+	g_assert_cmpfloat_with_epsilon ((p[1] - foot[1]) / (q[1] - foot[1]), 0.60f / 0.9f, 0.08f);
+	lrg_person_component_set_swim (s.person, LRG_PERSON_SWIM_CLIMB, 0.25f, 1.0f);
+	run (&s, 0.5f, 0.0f);
+	lrg_person_component_get_bone_position (s.person, "foot.L", p);
+	g_assert_cmpfloat (p[1], >, foot[1] + 0.25f);
+	lrg_person_component_set_swim (s.person, LRG_PERSON_SWIM_TREAD, 0.0f, 0.0f);
+	run (&s, 1.0f, 0.0f);
+	lrg_person_component_get_bone_position (s.person, "hand.R", p);
+	g_assert_cmpfloat_with_epsilon (p[1], before[1], 0.03f);
 	stage_end (&s);
 }
 
@@ -1654,12 +1754,14 @@ main (int   argc,
 	}
 
 	g_test_add_func ("/person/rig", test_rig);
+	g_test_add_func ("/person/rig-many-mirrored", test_rig_many_mirrored);
 	g_test_add_func ("/person/bind", test_bind);
 	g_test_add_func ("/person/motion", test_motion);
 	g_test_add_func ("/person/mirrored-motion", test_mirrored_motion);
 	g_test_add_func ("/person/shipped", test_shipped);
 	g_test_add_func ("/person/document", test_person);
 	g_test_add_func ("/person/walk", test_walk);
+	g_test_add_func ("/person/swim", test_swim);
 	g_test_add_func ("/person/seat", test_seat);
 	g_test_add_func ("/person/face", test_face);
 	g_test_add_func ("/person/gaze", test_gaze);

@@ -1,0 +1,10 @@
+# pipes.mesh.yaml - examples/air-showcase.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A main of cast iron, 20 cm wide, with a broken flange, and another pipe.
+shape: pipes.shape.yaml
+cell-size: 0.012
+simplify: 0.0003
+uv-size: 0.5

@@ -358,7 +358,7 @@ test_project_config_and_template (void)
 	g_auto(GStrv) loads = NULL;
 	const LrgProjectTemplateInfo *info;
 
-	g_assert_cmpuint (lrg_project_template_count (), ==, 2);
+	g_assert_cmpuint (lrg_project_template_count (), ==, 3);
 	info = lrg_project_template_get (0);
 	g_assert_nonnull (info);
 	g_assert_cmpstr (info->id, ==, "empty");

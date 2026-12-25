@@ -696,7 +696,7 @@ lrg_clipboard_reader_has_type (LrgClipboardReader *self,
  * Returns: %FALSE where there is no Wayland, or when the window has had no key
  *   or click yet
  *
- * Since: 0.35.5
+ * Since: 0.36.1
  */
 gboolean
 lrg_clipboard_reader_put (LrgClipboardReader *self,

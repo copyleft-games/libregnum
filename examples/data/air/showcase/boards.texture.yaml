@@ -1,0 +1,22 @@
+# boards.texture.yaml - examples/air-showcase.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Oak boards 12 cm wide.
+version: 1
+name: boards
+seed: 29
+plane_size: 1
+height_scale: 0.003
+tileable: true
+nodes:
+  - {id: here, type: position}
+  - {id: board, type: bricks, params: {offset: 0.37}, inputs: {columns: 1, rows: 16, mortar: 0.02, bevel: 0.04}}
+  - {id: stretch, type: transform, inputs: {position: here.position, scale: [1.2, 14, 14]}}
+  - {id: fibre, type: fbm, params: {octaves: 6, seed: 3}, inputs: {position: stretch.out, scale: 3}}
+  - {id: wood, type: blend, inputs: {a: "#573a22", b: "#96683d", t: fibre.out}}
+  - {id: tone, type: lerp, inputs: {a: 0.75, b: 1.1, t: board.id}}
+  - {id: dyed, type: mul, inputs: {a: wood.out, b: tone.out}}
+  - {id: skin, type: blend, inputs: {a: "#1c130c", b: dyed.out, t: board.out}}
+  - {id: out, type: pbr_output, inputs: {albedo: skin.out, roughness: 0.38, height: board.height}}

@@ -1,0 +1,11 @@
+# mirror.shape.yaml - examples/air-showcase.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A mirror over the basin.
+version: 1
+shape:
+  type: union
+  children:
+    - {type: box, size: [0.012, 0.72, 0.52], round: 0.004, location: [4.378, 1.5, 6.5]}

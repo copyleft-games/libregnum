@@ -1,0 +1,16 @@
+# basin.shape.yaml - examples/air-showcase.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A wash basin on its foot.
+version: 1
+shape:
+  type: subtract
+  children:
+    - type: union
+      smooth: 0.03
+      children:
+        - {type: box, size: [0.39, 0.14, 0.6], round: 0.035, location: [4.195, 0.79, 6.5]}
+        - {type: cone, radius: 0.09, radius2: 0.07, height: 0.7, round: 0.02, location: [4.24, 0.37, 6.5]}
+    - {type: ellipsoid, radii: [0.15, 0.11, 0.24], location: [4.17, 0.87, 6.5]}

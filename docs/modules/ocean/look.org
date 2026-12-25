@@ -1,0 +1,63 @@
+* How the ocean looks and sounds
+:PROPERTIES:
+:CUSTOM_ID: ocean-look
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Ocean]]* > Look
+#+end_quote
+
+=ocean3d= draws itself. Without it, =lrg_ocean_update_surface()= gives an [[file:../graphics/world-look.org][LrgWaterSurface]] the water as it is now; then capture the scene and draw it like any other.
+
+[[file:images/below.png]]
+
+Below the raft (=examples/ocean=).
+
+** The surface
+:PROPERTIES:
+:CUSTOM_ID: ocean-look-surface
+:END:
+Rings of cells around the camera, each twice as coarse as the one inside, out to 6 km. The graphics card moves them by the very waves that bodies ride on; near water, surf, ground and foam lie on them as textures, and the waves themselves come as one, for as uniforms they would take more than OpenGL 3.3 promises. Waves too small for a ring still tilt the light, and those too small for a pixel make it rough, so that far water does not sparkle; ripples make up what the wind's slope (Cox and Munk 1954) has more than the waves.
+
+- *Above*: Fresnel's reflection of the environment and of what stands on the water, light that comes back from the ground through the water, the water's own colour, crests that let light through, whitecaps where the surface folds, as much as Monahan and O'Muircheartaigh (1980) counted, and foam that lasts four seconds near the player.
+- *Below*: Snell's window: within 48 degrees of straight up one sees the sky, bent; beyond that the water mirrors what is under it.
+
+** The water
+:PROPERTIES:
+:CUSTOM_ID: ocean-look-water
+:END:
+=lrg_ocean_set_murk()= says what is in it: algae and sediment. From that follow absorption and scattering at three wavelengths (=lrg_ocean_get_optics()=) and how far one sees (=lrg_ocean_get_sight()=): 80 m where nothing is in it, an arm in a river. Red goes first with depth, blue last. Under water everything fades into that colour with distance; the sun's pattern on the ground is drawn by sending light through the ripples, so that its mean stays 1, and it stands in the water as beams.
+
+When the camera comes up, water runs off the lens for six seconds (=lens-drops=). Spray flies where waves come over a side, where things fall in and where hands strike: a crown of drops and torn white water, foam and rings around it, and clouds of air that go down and rise again; breath rises as bubbles. How much of it there is goes with the size and the square of the speed, and is an estimate.
+
+** LrgOceanSound
+:PROPERTIES:
+:CUSTOM_ID: ocean-sound
+:END:
+In a level with an =air-sound3d= or =air3d= the sea is heard: the hiss of whitecaps, surf from where it breaks, water that slaps a hull or comes over it, breath, bubbles, and under water what [[file:../liquid/sound.org][ears hear there]]. By hand: =lrg_ocean_sound_new()=, =lrg_ocean_sound_set_sea()=, =lrg_ocean_sound_set_surf()=, =lrg_ocean_sound_slap()=, =lrg_ocean_sound_set_breath()=, =lrg_ocean_sound_render()= in pascal, neither waiting nor allocating.
+
+The noise of the sea under water is Coates' formula (1990) for Knudsen's curves. How loud whitecaps, surf, slaps and breath are in air is an estimate.
+
+** What it costs
+:PROPERTIES:
+:CUSTOM_ID: ocean-look-cost
+:END:
+=ocean --measure= draws the same frames with and without the ocean by turns, on an Intel Arc B390 at 1920x1080 with =quality= 0.6. A card that has less to do is clocked down by its driver, so the difference is counted in cycles (=--clock FILE= names the file that tells the clock):
+
+| What is seen | Million cycles | ms at 2000 MHz | ms as measured, on a busy machine |
+|-+-+-+-|
+| The raft in small waves | 6.2 | 3.1 | 3.2 |
+| The raft in waves of 1.2 m, with foam | 6.9 | 3.5 | 3.5 |
+| Under water, below the raft | 8.6 | 4.3 | 4.4 |
+
+It stays below 5 ms while the card runs at 1750 MHz or more; its highest clock is 2500 MHz. =quality= below 0.4 leaves out reflections of what is in the frame.
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: ocean-look-limits
+:END:
+- The caustics are of ripples that look like those of the surface, not of the same ones.
+- What stands above the water is seen from below as far as the frame has it.
+- Reflections come from the environment and the frame, not from the path tracer: =LrgPathTracer= does not know this water.
+- Reflections of what is in the frame have ragged edges where a wave turns from one thing to another.
+- White water that flies is drawn as soft pictures, not as sheets that tear.
+- No rainbow, no fog of spray in a storm.

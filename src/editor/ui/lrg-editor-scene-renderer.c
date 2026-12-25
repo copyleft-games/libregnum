@@ -933,6 +933,52 @@ collect_sculpt (LrgEditorSceneRenderer *self,
 	lrg_component_collect_render (LRG_COMPONENT (renderer), list);
 }
 
+/* The size of a primitive, as LrgMeshRendererComponent gives it in the game: the
+ * viewport drew all of them as unit shapes. */
+static void
+primitive_params (LrgNodeVisual    *visual,
+                  LrgPrimitiveType  primitive,
+                  gfloat           *out)
+{
+#define PARAM(name, unset) ((gfloat) lrg_node_visual_get_param_double (visual, name, unset))
+	switch (primitive)
+	{
+	case LRG_PRIMITIVE_CUBE:
+		out[0] = PARAM ("size_x", 1.0);
+		out[1] = PARAM ("size_y", 1.0);
+		out[2] = PARAM ("size_z", 1.0);
+		break;
+	case LRG_PRIMITIVE_UV_SPHERE:
+	case LRG_PRIMITIVE_ICO_SPHERE:
+	case LRG_PRIMITIVE_CIRCLE:
+	case LRG_PRIMITIVE_CIRCLE_2D:
+		out[0] = PARAM ("radius", 0.5);
+		break;
+	case LRG_PRIMITIVE_CYLINDER:
+	case LRG_PRIMITIVE_CONE:
+		out[0] = PARAM ("radius", 0.5);
+		out[1] = PARAM ("height", 1.0);
+		break;
+	case LRG_PRIMITIVE_TORUS:
+		out[0] = PARAM ("major_radius", 0.375);
+		out[1] = PARAM ("minor_radius", 0.125);
+		break;
+	case LRG_PRIMITIVE_PLANE:
+		out[0] = PARAM ("size_x", 1.0);
+		out[1] = PARAM ("size_z", 1.0);
+		break;
+	case LRG_PRIMITIVE_RECTANGLE_2D:
+		out[0] = PARAM ("size_x", 1.0);
+		out[1] = PARAM ("size_y", 1.0);
+		break;
+	case LRG_PRIMITIVE_GRID:
+	case LRG_PRIMITIVE_MESH:
+	default:
+		break;
+	}
+#undef PARAM
+}
+
 static void
 add_node_item (NodeWalk      *walk,
                LrgNode       *node,
@@ -955,6 +1001,7 @@ add_node_item (NodeWalk      *walk,
 	case LRG_NODE_VISUAL_PRIMITIVE:
 		item.kind = LRG_RENDER_ITEM_PRIMITIVE;
 		item.primitive = lrg_node_visual_get_primitive (visual);
+		primitive_params (visual, item.primitive, item.params);
 		/* Lines and flat 2D shapes cast no shadows */
 		if (item.primitive == LRG_PRIMITIVE_GRID || item.primitive == LRG_PRIMITIVE_RECTANGLE_2D ||
 		    item.primitive == LRG_PRIMITIVE_CIRCLE_2D)

@@ -52,6 +52,7 @@
 
 #include "lrg-editor-inspector-panel.h"
 #include "lrg-editor-app-private.h"
+#include "../lrg-editor-air-private.h"
 #include "lrg-editor-hierarchy-panel.h"
 #include "../lrg-editor-node-source.h"
 #include "../../core/lrg-engine.h"
@@ -2406,6 +2407,84 @@ comp_section_free (gpointer data)
 	g_free (sec);
 }
 
+/* A preset of a part of the air, for every inspected node, as one step. */
+static void
+on_air_preset (LrgComboBox *box,
+               gpointer     user_data)
+{
+	LrgEditorInspectorPanel *self = LRG_EDITOR_INSPECTOR_PANEL (user_data);
+	const gchar             *key = g_object_get_data (G_OBJECT (box), "insp-key");
+	g_autoptr(GPtrArray)     nodes = NULL;
+	const EditorAirPreset   *presets;
+	g_autofree gchar        *type = g_strdup (key);
+	gint                     chosen = lrg_combo_box_get_selected (box);
+	guint                    n;
+	guint                    i;
+
+	if (chosen < 0)
+		return;
+	if (strrchr (type, '#') != NULL)
+		*strrchr (type, '#') = '\0';
+	presets = editor_air_presets (type, &n);
+	if (presets == NULL || (guint) chosen >= n)
+		return;
+	/* it is a thing to do, not a state: the values may change afterwards */
+	lrg_combo_box_set_selected (box, -1);
+	nodes = g_ptr_array_new_with_free_func (g_object_unref);
+	for (i = 0; i < self->nodes->len; i++)
+		g_ptr_array_add (nodes, g_object_ref (g_ptr_array_index (self->nodes, i)));
+	lrg_editor_begin_group (self->editor, "Apply Preset");
+	for (i = 0; i < nodes->len; i++)
+	{
+		const gint index = component_index (g_ptr_array_index (nodes, i), key);
+
+		if (index >= 0)
+			(void) editor_air_apply_preset (self->editor, g_ptr_array_index (nodes, i), (guint) index, &presets[chosen]);
+	}
+	lrg_editor_end_group (self->editor);
+}
+
+/* What is wrong with a part of the air, and its presets. */
+static void
+add_air_rows (LrgEditorInspectorPanel *self,
+              LrgVBox                 *box,
+              const gchar             *key)
+{
+	g_autofree gchar      *type = g_strdup (key);
+	const EditorAirPreset *presets;
+	LrgWidget             *row;
+	LrgComboBox           *combo;
+	g_autofree gchar      *name = NULL;
+	guint                  n;
+	guint                  i;
+
+	if (strrchr (type, '#') != NULL)
+		*strrchr (type, '#') = '\0';
+	if (self->app != NULL && editor_air_is_type (type))
+		(void) add_owned (box, editor_air_warning_new (self->app, type));
+	presets = editor_air_presets (type, &n);
+	if (presets == NULL)
+		return;
+	row = add_owned (box, lrg_hbox_new ());
+	lrg_container_set_spacing (LRG_CONTAINER (row), 6.0f);
+	{
+		LrgWidget *label = add_owned (row, lrg_label_new ("Preset"));
+
+		lrg_widget_set_valign (label, LRG_ALIGN_CENTER);
+		lrg_widget_set_min_size (label, 74.0f, 0.0f);
+	}
+	combo = lrg_combo_box_new ();
+	name = g_strdup_printf ("inspector-preset-%s", key);
+	lrg_widget_set_name (LRG_WIDGET (combo), name);
+	lrg_widget_set_fill_weight (LRG_WIDGET (combo), 1.0f);
+	lrg_combo_box_set_placeholder (combo, "as in life...");
+	for (i = 0; i < n; i++)
+		lrg_combo_box_append (combo, presets[i].name);
+	g_object_set_data_full (G_OBJECT (combo), "insp-key", g_strdup (key), g_free);
+	g_signal_connect_object (combo, "changed", G_CALLBACK (on_air_preset), self, 0);
+	(void) add_owned (row, combo);
+}
+
 static CompSection *
 comp_section_get (LrgEditorInspectorPanel *self,
                   const gchar             *key)
@@ -2429,6 +2508,7 @@ comp_section_get (LrgEditorInspectorPanel *self,
 	sec->key = g_strdup (key);
 	box = lrg_vbox_new ();
 	lrg_container_set_spacing (LRG_CONTAINER (box), 4.0f);
+	add_air_rows (self, box, key);
 	name = g_strdup_printf ("inspector-grid-component-%s", key);
 	sec->grid = add_owned (box, make_grid (self, name));
 

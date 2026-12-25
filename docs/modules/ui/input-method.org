@@ -51,7 +51,7 @@ if (lrg_clipboard_reader_has_type (clip, "image/png"))
 
 The program that owns the clipboard writes the content, at its own pace; nothing waits for it, more than the limit is =G_IO_ERROR_MESSAGE_TOO_LARGE=, and it can be cancelled. Treat the bytes like a file from a stranger. Nothing is read before it is asked for. For text use raylib's =GetClipboardText()=.
 
-The other way, since 0.35.5, as the answer to a key or a click:
+The other way, since 0.36.1, as the answer to a key or a click:
 
 #+begin_src c :snippet no
 if (!lrg_clipboard_reader_put (clip, "image/png", png))

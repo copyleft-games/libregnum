@@ -1,0 +1,24 @@
+# ashes.shape.yaml - examples/air-showcase.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Burnt paper.
+version: 1
+shape:
+  type: displace
+  amplitude: 0.014
+  frequency: 22
+  octaves: 2
+  children:
+    - type: union
+      children:
+        - {type: ellipsoid, radii: [0.045, 0.045, 0.045], location: [9.1, 0.3, 5.36], color: [0.5, 0.46, 0.4]}
+        - {type: ellipsoid, radii: [0.053, 0.053, 0.053], location: [9.0705, 0.312, 5.387], color: [0.12, 0.1, 0.09]}
+        - {type: ellipsoid, radii: [0.061, 0.061, 0.061], location: [9.107, 0.324, 5.2803], color: [0.5, 0.46, 0.4]}
+        - {type: ellipsoid, radii: [0.045, 0.045, 0.045], location: [9.1, 0.336, 5.36], color: [0.12, 0.1, 0.09]}
+        - {type: ellipsoid, radii: [0.053, 0.053, 0.053], location: [9.0606, 0.348, 5.353], color: [0.5, 0.46, 0.4]}
+        - {type: ellipsoid, radii: [0.061, 0.061, 0.061], location: [9.1675, 0.36, 5.3171], color: [0.12, 0.1, 0.09]}
+        - {type: ellipsoid, radii: [0.045, 0.045, 0.045], location: [9.1, 0.372, 5.36], color: [0.5, 0.46, 0.4]}
+        - {type: ellipsoid, radii: [0.053, 0.053, 0.053], location: [9.0816, 0.384, 5.3245], color: [0.12, 0.1, 0.09]}
+        - {type: ellipsoid, radii: [0.061, 0.061, 0.061], location: [9.1751, 0.396, 5.3875], color: [0.5, 0.46, 0.4]}

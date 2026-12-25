@@ -1,0 +1,13 @@
+# globe.rmat - examples/air-showcase.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Opal glass that glows.
+version: 1
+name: globe
+base_color: [0.95, 0.93, 0.88, 1]
+metallic: 0
+roughness: 0.25
+emission_color: [1.0, 0.78, 0.5]
+emission_strength: 2.6

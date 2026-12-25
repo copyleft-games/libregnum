@@ -1,0 +1,13 @@
+# charts.shape.yaml - examples/submarine.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A chart, a log and a pencil.
+version: 1
+shape:
+  type: union
+  children:
+    - {type: box, size: [0.46, 0.004, 0.28], round: 0.001, color: [0.72, 0.7, 0.6], location: [-0.55, -0.232, -1.6], rotation: [0, 0.05, 0]}
+    - {type: box, size: [0.2, 0.03, 0.14], round: 0.004, color: [0.1, 0.16, 0.24], location: [-0.62, -0.215, -1.5], rotation: [0, 0.3, 0]}
+    - {type: capsule, from: [-0.45, -0.226, -1.62], to: [-0.36, -0.226, -1.55], radius: 0.004, color: [0.6, 0.4, 0.1]}

@@ -1,0 +1,32 @@
+# panel.shape.yaml - examples/submarine.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The panel of the aft cabin.
+version: 1
+shape:
+  type: union
+  children:
+    - {type: box, size: [0.05, 0.44, 0.62], round: 0.012, color: [0.27, 0.31, 0.3], location: [-0.8, -0.06, 0.76], rotation: [0, 0, -0.12]}
+    - {type: box, size: [0.09, 0.18, 0.3], round: 0.01, color: [0.42, 0.44, 0.42], location: [-0.8, 0.22, 0.98]}
+    - {type: cylinder, radius: 0.078, height: 0.045, round: 0.006, color: [0.1, 0.105, 0.11], location: [-0.765, 0.05, 0.6], rotation: [0, 0, 1.4508]}
+    - {type: torus, radius: 0.0749, radius2: 0.0065, color: [0.66, 0.5, 0.22], location: [-0.741, 0.047, 0.6], rotation: [0, 0, 1.4508]}
+    - {type: cylinder, radius: 0.078, height: 0.045, round: 0.006, color: [0.1, 0.105, 0.11], location: [-0.765, 0.05, 0.8], rotation: [0, 0, 1.4508]}
+    - {type: torus, radius: 0.0749, radius2: 0.0065, color: [0.66, 0.5, 0.22], location: [-0.741, 0.047, 0.8], rotation: [0, 0, 1.4508]}
+    - {type: cylinder, radius: 0.078, height: 0.045, round: 0.006, color: [0.1, 0.105, 0.11], location: [-0.765, 0.05, 0.98], rotation: [0, 0, 1.4508]}
+    - {type: torus, radius: 0.0749, radius2: 0.0065, color: [0.66, 0.5, 0.22], location: [-0.741, 0.047, 0.98], rotation: [0, 0, 1.4508]}
+    - {type: cylinder, radius: 0.044, height: 0.045, round: 0.006, color: [0.1, 0.105, 0.11], location: [-0.775, -0.13, 0.56], rotation: [0, 0, 1.4508]}
+    - {type: torus, radius: 0.0422, radius2: 0.0065, color: [0.66, 0.5, 0.22], location: [-0.751, -0.133, 0.56], rotation: [0, 0, 1.4508]}
+    - {type: cylinder, radius: 0.044, height: 0.045, round: 0.006, color: [0.1, 0.105, 0.11], location: [-0.775, -0.13, 0.68], rotation: [0, 0, 1.4508]}
+    - {type: torus, radius: 0.0422, radius2: 0.0065, color: [0.66, 0.5, 0.22], location: [-0.751, -0.133, 0.68], rotation: [0, 0, 1.4508]}
+    - {type: cylinder, radius: 0.044, height: 0.045, round: 0.006, color: [0.1, 0.105, 0.11], location: [-0.775, -0.13, 0.8], rotation: [0, 0, 1.4508]}
+    - {type: torus, radius: 0.0422, radius2: 0.0065, color: [0.66, 0.5, 0.22], location: [-0.751, -0.133, 0.8], rotation: [0, 0, 1.4508]}
+    - {type: cylinder, radius: 0.01, height: 0.03, round: 0.003, color: [0.62, 0.07, 0.05], location: [-0.765, -0.23, 0.52], rotation: [0, 0, 1.5708]}
+    - {type: cylinder, radius: 0.01, height: 0.03, round: 0.003, color: [0.24, 0.33, 0.27], location: [-0.765, -0.23, 0.59], rotation: [0, 0, 1.5708]}
+    - {type: cylinder, radius: 0.01, height: 0.03, round: 0.003, color: [0.8, 0.55, 0.07], location: [-0.765, -0.23, 0.66], rotation: [0, 0, 1.5708]}
+    - {type: cylinder, radius: 0.01, height: 0.03, round: 0.003, color: [0.78, 0.76, 0.68], location: [-0.765, -0.23, 0.73], rotation: [0, 0, 1.5708]}
+    - {type: cylinder, radius: 0.01, height: 0.03, round: 0.003, color: [0.1, 0.105, 0.11], location: [-0.765, -0.23, 0.8], rotation: [0, 0, 1.5708]}
+    - {type: box, size: [0.02, 0.045, 0.02], round: 0.004, color: [0.1, 0.105, 0.11], location: [-0.762, -0.13, 0.9], rotation: [0, 0, 0.4]}
+    - {type: box, size: [0.02, 0.045, 0.02], round: 0.004, color: [0.1, 0.105, 0.11], location: [-0.762, -0.13, 0.95], rotation: [0, 0, 0.4]}
+    - {type: box, size: [0.02, 0.045, 0.02], round: 0.004, color: [0.1, 0.105, 0.11], location: [-0.762, -0.13, 1], rotation: [0, 0, 0.4]}

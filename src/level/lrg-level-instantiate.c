@@ -26,6 +26,7 @@
 #include "../world3d/lrg-entity3d.h"
 #include "../world3d/lrg-world3d.h"
 #include "../world3d/components/lrg-mesh-renderer-component.h"
+#include "../world3d/components/lrg-mesh-renderer-component-private.h"
 #include "../world3d/components/lrg-light-component.h"
 #include "../world3d/components/lrg-camera-component.h"
 #include "../world3d/components/lrg-audio-source-component.h"
@@ -45,11 +46,14 @@
 #include "../world3d/components/lrg-sculpt-component.h"
 #include "../lighting/lrg-probe-grid.h"
 #include "../postprocess/lrg-post-stack.h"
+#include "../air/lrg-air-sound-component.h"
+#include "../air/lrg-air-component.h"
 #include "../pathfinding/lrg-nav-bake.h"
 #include "../pathfinding/lrg-nav-poly-mesh.h"
 #include "../audio/lrg-audio-manager.h"
 #include "../audio/lrg-mixer-asset.h"
 #include "../core/lrg-asset-manager.h"
+#include "../air/lrg-air-gun-component.h"
 #include "../core/lrg-asset-meta.h"
 #include "../core/lrg-engine.h"
 #include "../core/lrg-registry.h"
@@ -439,7 +443,9 @@ resolve_component_files (Instantiate3D *ctx,
 	const gchar      *property = LRG_IS_SCULPT_COMPONENT (comp) ? "sculpt-path" : LRG_IS_GROOM_COMPONENT (comp) ? "groom-path" :
 	                              LRG_IS_CUTSCENE_COMPONENT (comp) ? "cutscene-path" :
 	                              LRG_IS_LANDSCAPE_COMPONENT (comp) ? "landscape-path" :
-	                              LRG_IS_PERSON_COMPONENT (comp) ? "person-path" : NULL;
+	                              LRG_IS_AIR_SOUND_COMPONENT (comp) || LRG_IS_AIR_COMPONENT (comp) ? "responses-path" :
+	                              LRG_IS_PERSON_COMPONENT (comp) ? "person-path" :
+	                              LRG_IS_AIR_GUN_COMPONENT (comp) ? "profile-path" : NULL;
 	g_autofree gchar *ref = NULL;
 	g_autofree gchar *path = NULL;
 
@@ -1251,9 +1257,15 @@ make_mesh (LrgNodeVisual   *visual,
 	g_autoptr(LrgMeshData)  mesh = NULL;
 	g_autoptr(GError)       error = NULL;
 
-	if (!LRG_IS_MESH_RENDERER_COMPONENT (comp) || !lrg_mesh_recipe_is_mesh_file (asset))
+	if (!LRG_IS_MESH_RENDERER_COMPONENT (comp))
 		return;
 	path = resolve_asset_ref (manager, base_dir, asset);
+	if (!lrg_mesh_recipe_is_mesh_file (asset))
+	{
+		/* the renderer loads a model; the grid of the air reads its file */
+		_lrg_mesh_renderer_component_set_mesh_file (LRG_MESH_RENDERER_COMPONENT (comp), path);
+		return;
+	}
 	if (path != NULL)
 		mesh = lrg_mesh_recipe_load_mesh (path, &error);
 	if (mesh != NULL)

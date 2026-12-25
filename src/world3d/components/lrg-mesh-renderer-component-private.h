@@ -23,6 +23,13 @@ G_BEGIN_DECLS
  * stays. */
 G_GNUC_INTERNAL guint64 _lrg_mesh_renderer_component_get_mesh_data_serial (LrgMeshRendererComponent *self);
 
+/* The file that a level found for the mesh asset it named, for those who read
+ * the triangles themselves; NULL when nobody said.  Forgotten with another
+ * asset. */
+G_GNUC_INTERNAL void          _lrg_mesh_renderer_component_set_mesh_file (LrgMeshRendererComponent *self,
+                                                                          const gchar              *path);
+G_GNUC_INTERNAL const gchar * _lrg_mesh_renderer_component_get_mesh_file (LrgMeshRendererComponent *self);
+
 typedef struct
 {
 	const LrgMeshData * (*get_mesh)   (gpointer data);

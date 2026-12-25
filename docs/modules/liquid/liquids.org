@@ -1,0 +1,110 @@
+* LrgLiquid
+:PROPERTIES:
+:CUSTOM_ID: liquid-liquids
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Liquid]]* > Liquids
+#+end_quote
+
+A plain structure with the numbers of a liquid, all of them free to change (=lrg_liquid_new_preset()=, =lrg_liquid_copy()=, =lrg_liquid_free()=, =lrg_liquid_get_type()=).
+
+#+begin_src c :snippet run
+int
+main (void)
+{
+	g_autoptr(LrgLiquid) water = lrg_liquid_new_preset ("water");
+	gfloat               temperature = water->temperature;
+
+	/* a pebble of 1 cm sinks at 0.74 m/s, a bubble of 5 mm rises at 0.24 */
+	g_assert_cmpfloat_with_epsilon (lrg_liquid_settling_speed (water, 0.01f, 2600.0f, 9.81f), 0.74f, 0.05f);
+	g_assert_cmpfloat_with_epsilon (lrg_liquid_bubble_rise_speed (water, 0.005f, 9.81f), 0.24f, 0.01f);
+
+	/* a litre on 2 kW for a minute: 28.7 degrees warmer, no steam yet */
+	g_assert_cmpfloat (lrg_liquid_boil_rate (water, 1.0f, &temperature, 2000.0f, 101325.0f, 60.0f), ==, 0.0f);
+	g_assert_cmpfloat_with_epsilon (temperature - 293.15f, 28.7f, 0.1f);
+	return 0;
+}
+#+end_src
+
+** Presets
+:PROPERTIES:
+:CUSTOM_ID: liquid-presets
+:END:
+=lrg_liquid_list_presets()=. At 20 °C, lava at 1150 °C, tar at 60 °C and chocolate at 40 °C.
+
+| | kg/m^{3} | mPa s | mN/m | |
+|-+----------+-------+------+-|
+| =water= | 998 | 1.0 | 73 | |
+| =sea-water= | 1025 | 1.1 | 74 | 35 g of salt in a kilogram |
+| =honey= | 1427 | 21300 | 60 | 16.1 % of water |
+| =glycerol= | 1261 | 1412 | 63 | |
+| =oil= | 911 | 80 | 32 | olive oil |
+| =petrol= | 745 | 0.6 | 22 | |
+| =ethanol= | 789 | 1.2 | 22 | |
+| =milk= | 1030 | 2.0 | 47 | whole |
+| =blood= | 1060 | 5.8 | 57 | 4 mPa s at 37 °C, thicker the slower it flows: yields at 4 mPa (Casson) |
+| =mercury= | 13546 | 1.55 | 487 | |
+| =lava= | 2650 | 247000 | 350 | basalt without crystals |
+| =tar= | 1000 | 160000 | 30 | bitumen 70/100 |
+| =chocolate= | 1250 | 2000 | 34 | melted, for coating; stands 10 Pa before it flows |
+| =crude-oil= | 860 | 10 | 28 | a medium one |
+
+** Warmer and colder
+:PROPERTIES:
+:CUSTOM_ID: liquid-warmth
+:END:
+=lrg_liquid_at_temperature()= gives the same liquid at another temperature. Viscosity goes with exp (b / (T - c)) (Vogel, Fulcher, Tammann), fitted to:
+
+| | Source | Range | Furthest off |
+|-+--------+-------+--------------|
+| water | Cheng 2008; density his, tension IAPWS | 0 to 100 °C | 0.5 % |
+| honey | Munro 1943, in FAO agricultural services bulletin 124 | 14 to 71 °C | 4.2 % |
+| glycerol | Cheng 2008 after Segur and Oberstar | 0 to 100 °C | 2.1 % |
+| olive oil | measured at four temperatures | 25 to 55 °C | 0.1 % |
+| ethanol | CRC handbook | 0 to 75 °C | 0.3 % |
+| mercury | CRC handbook | 0 to 100 °C | 0.2 % |
+| lava | the formula of Giordano, Russell and Dingwell 2008 for basalt of Kilauea (BHVO-2) | 1070 to 1230 °C | it is that formula |
+| tar | three points of bitumen 70/100: 47, 60 and 135 °C | | goes through them |
+| chocolate | 36 kJ/mol, the middle of what is published | 25 to 45 °C | |
+| petrol | the fall of heptane | | an estimate |
+| sea water, milk, blood | the fall of water | | an estimate |
+
+Water, sea water, milk, blood, ethanol, mercury, lava and chocolate have a freezing point; =lrg_liquid_get_solid_share()= says how much has set.
+
+Estimates, for want of a table: how honey, tar and chocolate grow with heat, their tension by temperature, the tension of tar and chocolate, all colours but those of water and honey (between the grades light amber and amber of the USDA; other honeys are paler or darker, =absorption= says how much). Lava with crystals and bubbles is ten to a hundred times thicker than this one.
+
+** Two liquids
+:PROPERTIES:
+:CUSTOM_ID: liquid-two
+:END:
+| Function | After | Off |
+|----------+-------+-----|
+| =lrg_liquid_get_interfacial_tension()= | Owens and Wendt 1969 after Fowkes: 51 mN/m between water and petrol, 26 to olive oil, 427 to mercury | 1 to 2 % of what is measured |
+| =lrg_liquid_blend()= | volumes for density; logarithms for viscosity, with Cheng's formula for glycerol, the same with two numbers for honey (Munro), and one for ethanol | 1 to 10 % |
+| =lrg_liquid_mixes_with()= | the =family= | |
+
+See [[file:mixing.org][mixing]] for what they do in a box.
+
+** Laws
+:PROPERTIES:
+:CUSTOM_ID: liquid-laws
+:END:
+| Function | After |
+|----------+-------|
+| =lrg_liquid_sphere_drag()= | Morrison 2013, a fit to Schlichting's data up to Re 10^{6} |
+| =lrg_liquid_settling_speed()= | the same |
+| =lrg_liquid_bubble_rise_speed()= | solid spheres, then Mendelson's wave law (Clift, Grace and Weber), for ordinary water; in very clean water bubbles of 1 to 2 mm are up to twice as fast |
+| =lrg_liquid_bubble_frequency()= | Minnaert 1933 |
+| =lrg_liquid_bubble_damping()= | radiation and friction by theory, heat by a fit; within 15 % of van den Doel's formula |
+| =lrg_liquid_boil_rate()= | heat capacity and latent heat; the boiling point by Clausius and Clapeyron |
+| =lrg_liquid_critical_heat_flux()= | Zuber 1959 |
+
+** Hearing under water
+:PROPERTIES:
+:CUSTOM_ID: liquid-hearing
+:END:
+=lrg_liquid_get_hearing()= fills an =LrgLiquidHearing= (=lrg_liquid_hearing_copy()=, =lrg_liquid_hearing_free()=, =lrg_liquid_hearing_get_type()=) for whatever plays the sound: speed of sound, what the surface does to a pressure that arrives straight (nearly 2 from air into water, 0.0006 out of it), the angle beyond which nothing comes through (13.4 degrees), the largest delay between the ears, and what the ear hears less in each octave.
+
+=liquid3d= does this in a level with an =air-sound3d=: when the listener's head goes under, the sound that comes in over it is louder by the surface and quieter by the ear, the same on both sides, and splashes and falls have their pressure in the liquid (=lrg_air_sound_set_immersion()=). A hum of 500 Hz in the room is 33 dB quieter then. The eight gains are met within 2 dB, at 4 kHz within 4. Delays stay those of air.
+
+The last is =approximate=: 40 dB between 500 Hz and 1 kHz follow from hearing thresholds measured under water; the other octaves are estimated.

@@ -88,6 +88,11 @@ libregnum/
 │   ├── world3d/              # Level3D, Octree, Sector, Portal, Trigger3D, SpawnPoint3D
 │   ├── modelling/            # SdfMesher, SdfShape (YAML), MeshField, MeshProfile (lathe, extrude, sweep, loft), mesh booleans/remesh/smooth/subdivide, MeshSculpt
 │   ├── person/               # LrgPerson (.person.yaml: body, clothes, hair), LrgPersonComponent (walk, sit, drive, look, speak)
+│   ├── air/                  # AirGrid (solid and open cells, rooms, openings), AirSnapshot, AirMaterial, AirWave (low-frequency sound), AirPaths, AirResponses (bakes), AirSound (sound through a level, an AudioSource)
+│   ├── liquid/               # Liquid (data), LiquidField, Buoyancy, LiquidFlow (floods), LiquidParticles (3D), LiquidRenderer, LiquidSound, LiquidBubbles
+│   ├── bond/                 # Bond (all exchange between air and liquid, with a ledger), Volatility, bond3d, vessel3d, pipe3d, hatch3d, dew3d, bond-source3d
+│   ├── depth/                # SeaColumn (pressure by depth), HullWall (what plates and shells hold), Hull (rooms, leaks, floods), Implosion, Ship, DepthEars
+│   ├── ocean/                # Sea (spectra), SeaPatch (wakes), Surf, Ocean (a LiquidField), OceanComponent, RaftComponent + DeckWater, Swimmer(Component), Decompression, OceanSound
 │   ├── groom/                # Groom (.rgroom), GroomLayer, Feather, GroomCoat, GroomComponent, Scatter, InstanceSet
 │   ├── generate/             # AssetGenerator interface (mock, HTTP, ai-glib), AssetRequest, AssetCleanup, validation
 │   ├── scene/                # Scene, SceneObject, SceneSerializer interface
@@ -1444,7 +1449,7 @@ Run with: `make test`
 
 ### Headless Environment Testing
 
-`tests/lrg-test-guard.c` is linked into every test and runs before `main()`. On a live session (`WAYLAND_DISPLAY` is set) it unsets both display variables, so a test started by hand skips its window cases instead of opening on somebody's desktop, and it turns the user's asset cache off. Run window cases through `build-aux/xrun.sh`, which provides a private X server and a throwaway cache. Never work around the guard.
+`tests/lrg-test-guard.c` is linked into every test and runs before `main()`. On a live session (`WAYLAND_DISPLAY` is set) it unsets both display variables, so a test started by hand skips its window cases instead of opening on somebody's desktop; it tells GLFW to use X11 only, because libwayland tries `$XDG_RUNTIME_DIR/wayland-0` even with the variable unset; and it turns the user's asset cache off. Run window cases through `build-aux/xrun.sh`, which provides a private X server and a throwaway cache. Never work around the guard.
 
 For tests that require display or audio (graphics, procedural audio), use skip macros:
 

@@ -1099,6 +1099,16 @@ shadow (const PtScene *s,
 				return FALSE;
 		}
 	}
+	for (w = 0; w < s->n_smokes; w++)
+	{
+		gfloat left = _lrg_pt_smoke_left (s->smokes[w], ray->o, ray->d, t_max);
+
+		for (k = 0; k < 3; k++)
+		{
+			sh.open[k] *= left;
+			sh.tr[k] *= left;
+		}
+	}
 	for (k = 0; k < 3; k++)
 	{
 		/* a lamp inside coloured glass */
@@ -2695,6 +2705,7 @@ typedef struct
 	gboolean       crossed;       /* went through clear glass or water */
 	gboolean       mirrored;      /* was reflected by it */
 	gboolean       unaimed;       /* went through some that shadow rays end at */
+	gboolean       hazed;         /* scattered in smoke, which asked the lamps itself */
 
 	/* the air in front of the camera, and past mirrors and glass */
 	gfloat         air_o[3];      /* where this stretch of it begins */
@@ -3295,6 +3306,7 @@ path_mark_rough (Path       *p,
                  const Surf *f)
 {
 	p->rough = TRUE;
+	p->hazed = FALSE;
 	p->crossed = FALSE;
 	p->mirrored = FALSE;
 	p->unaimed = FALSE;
@@ -3768,6 +3780,10 @@ path_meet_lights (Path           *p,
 
 	if (!p->rough && !p->mirrored && !s->v.visible_lights)
 		return;
+	/* smoke asked the lamps by shadow rays, but for those behind glass where
+	 * such rays end */
+	if (p->hazed && !(p->crossed && (s->v.caustics || p->unaimed)))
+		return;
 	for (i = 0; i < s->n_lights; i++)
 	{
 		const PtLight *l = &s->lights[i];
@@ -3849,6 +3865,188 @@ path_meet_lights (Path           *p,
 	}
 }
 
+/* Light of one lamp, picked by its strength, that smoke at @at scatters towards
+ * the viewer: the share of the phase function with g = 0.6, half of it even. */
+static gfloat
+smoke_phase (gfloat c)
+{
+	return 0.5f * air_phase (0.6f, c) + 0.125f / PT_PI;
+}
+
+static void
+smoke_lamps (Path         *p,
+             const gfloat *at,
+             gfloat       *out)
+{
+	const PtScene *s = p->s;
+	gfloat         total = 0.0f;
+	gfloat         u;
+	guint          i;
+	guint          pass;
+	gint           k;
+
+	out[0] = out[1] = out[2] = 0.0f;
+	u = sample1 (&p->smp);
+	for (pass = 0; pass < 2; pass++)
+	{
+		for (i = 0; i < s->n_lights; i++)
+		{
+			const PtLight *l = &s->lights[i];
+			gfloat         strength[3];
+			gfloat         open[3];
+			gfloat         clear[3];
+			gfloat         w;
+			gfloat         far = PT_FAR;
+			PtRay          ray;
+
+			light_strength (s, l, at, strength);
+			w = luminance (strength);
+			if (pass == 0)
+			{
+				total += w;
+				continue;
+			}
+			if (!(w > 0.0f) || (u -= w) > 0.0f)
+				continue;
+			memset (&ray, 0, sizeof ray);
+			memcpy (ray.o, at, sizeof ray.o);
+			if (l->kind == LRG_LIGHT3D_DIRECTIONAL)
+				for (k = 0; k < 3; k++)
+					ray.d[k] = -l->dir[k];
+			else
+			{
+				for (k = 0; k < 3; k++)
+					ray.d[k] = l->pos[k] - at[k];
+				far = sqrtf (dot3 (ray.d, ray.d));
+				for (k = 0; k < 3; k++)
+					ray.d[k] /= MAX (far, 1e-6f);
+				far = MAX (far - MAX (l->radius, 0.0f) - 1e-3f, 1e-4f);
+			}
+			ray.time = p->ray.time;
+			ray.vis = LRG_PATH_TRACER_VISIBLE_SHADOW;
+			if (!shadow (s, &ray, far, G_MAXUINT, open, clear))
+				return;
+			/* the strength is what a white surface shows: the light over pi */
+			for (k = 0; k < 3; k++)
+				out[k] = strength[k] * PT_PI * smoke_phase (dot3 (ray.d, p->ray.d)) * (open[k] + clear[k]) * total / w;
+			return;
+		}
+		u *= total;
+		if (!(total > 0.0f))
+			return;
+	}
+}
+
+/* Finds out whether the path meets smoke @m before @t, by steps that are as
+ * short as the thickest of it asks (Woodcock 1965): TRUE with the distance and
+ * how hot it is there. */
+static gboolean
+smoke_meets (Path          *p,
+             const PtSmoke *m,
+             gfloat         t,
+             gfloat        *out_way,
+             gfloat        *out_heat)
+{
+	gfloat         from;
+	gfloat         to;
+	guint          i;
+	gfloat         heat;
+	gint           k;
+
+	if (!_lrg_pt_smoke_range (m, p->ray.o, p->ray.d, t, &from, &to))
+		return FALSE;
+	for (i = 0; i < 4096u; i++)
+	{
+		gfloat at[3];
+
+		from -= logf (MAX (1.0f - sample1 (&p->smp), 1e-7f)) / m->most;
+		if (from >= to)
+			return FALSE;
+		for (k = 0; k < 3; k++)
+			at[k] = p->ray.o[k] + p->ray.d[k] * from;
+		if (sample1 (&p->smp) * m->most >= _lrg_pt_smoke_at (m, at, &heat))
+			continue;
+		*out_way = from;
+		*out_heat = heat;
+		return TRUE;
+	}
+	return FALSE;
+}
+
+/* Scatters the path in smoke @m, @way along its ray, where it is @heat hot: it goes
+ * on from there in another direction. */
+static void
+path_smoke (Path          *p,
+            const PtSmoke *m,
+            gfloat         way,
+            gfloat         heat)
+{
+	gfloat         at[3];
+	gfloat         c[3];
+	gfloat         u;
+	gfloat         v;
+	gfloat         cs;
+	gfloat         sn;
+	gfloat         x[3];
+	gfloat         y[3];
+	gfloat         w[3];
+	gint           k;
+
+	for (k = 0; k < 3; k++)
+		at[k] = p->ray.o[k] + p->ray.d[k] * way;
+
+	/* it glows where it is hot, as the live smoke does */
+	heat = CLAMP ((heat - 480.0f) / 900.0f, 0.0f, 1.5f);
+	if (heat > 0.0f)
+	{
+		c[0] = 4.0f * heat * heat * heat;
+		c[1] = 1.3f * heat * heat * heat;
+		c[2] = 0.25f * heat * heat * heat;
+		path_add (p, c, 1.0f);
+	}
+	for (k = 0; k < 3; k++)
+		p->thr[k] *= m->tint[k];
+	p->depth++;
+	p->bounces++;
+	smoke_lamps (p, at, c);
+	path_add (p, c, 1.0f);
+
+	/* the way it goes on */
+	u = sample1 (&p->smp);
+	v = sample1 (&p->smp);
+	if (u < 0.5f)
+		cs = 1.0f - 4.0f * u;
+	else
+	{
+		const gfloat g = 0.6f;
+		gfloat       q = (1.0f - g * g) / (1.0f - g + 2.0f * g * (2.0f * u - 1.0f));
+
+		cs = CLAMP ((1.0f + g * g - q * q) / (2.0f * g), -1.0f, 1.0f);
+	}
+	sn = sqrtf (MAX (1.0f - cs * cs, 0.0f));
+	memcpy (w, p->ray.d, sizeof w);
+	x[0] = fabsf (w[0]) > 0.7f ? 0.0f : 1.0f;
+	x[1] = fabsf (w[0]) > 0.7f ? 1.0f : 0.0f;
+	x[2] = 0.0f;
+	cross3 (w, x, y);
+	normalize3 (y);
+	cross3 (y, w, x);
+	for (k = 0; k < 3; k++)
+	{
+		p->ray.o[k] = at[k];
+		p->ray.d[k] = cs * w[k] + sn * (cosf (2.0f * PT_PI * v) * x[k] + sinf (2.0f * PT_PI * v) * y[k]);
+	}
+	normalize3 (p->ray.d);
+	/* what is not a lamp it meets for the first time, as after a mirror */
+	p->rough = TRUE;
+	p->mirrored = TRUE;
+	p->crossed = FALSE;
+	p->unaimed = FALSE;
+	p->hazed = TRUE;
+	p->layer_bit = G_MAXUINT32;
+	memcpy (p->at, at, sizeof p->at);
+}
+
 static void
 path_trace (Path  *p,
             PtAux *aux)
@@ -3881,6 +4079,8 @@ path_trace (Path  *p,
 		gboolean edge = FALSE;
 		gboolean floor_hit = FALSE;
 		gboolean foamy = FALSE;
+		const PtSmoke *smoky = NULL;
+		gfloat   heat = 0.0f;
 		Start    start;
 		guint    which = 0;
 		guint    i;
@@ -3967,6 +4167,15 @@ path_trace (Path  *p,
 		if (water || floor_hit || edge)
 			solid = FALSE;
 
+		/* smoke on the way: the stretch ends there, and what is before it counts */
+		for (i = 0; i < s->n_smokes && !last; i++)
+			if ((p->n_media > 0) == s->smokes[i]->within &&
+			    smoke_meets (p, s->smokes[i], solid || water || floor_hit || edge || smoky != NULL ? t : PT_FAR, &t, &heat))
+			{
+				smoky = s->smokes[i];
+				solid = water = floor_hit = edge = FALSE;
+			}
+
 		memcpy (start.thr, p->thr, sizeof start.thr);
 		start.air_left = p->air_left;
 		start.air_way = p->air_way;
@@ -4004,10 +4213,25 @@ path_trace (Path  *p,
 			path_sprites (p, &layers, t, tint_seen, veil, &cover, aux);
 
 		if (start.misty)
-			path_air (p, t, !solid && !water && !floor_hit && !edge, tint_seen, veil, aux);
+			path_air (p, t, !solid && !water && !floor_hit && !edge && smoky == NULL, tint_seen, veil, aux);
 
 		if (s->n_lights > 0)
-			path_meet_lights (p, solid || water || floor_hit || edge ? t : PT_FAR, &start, &layers, aux);
+			path_meet_lights (p, solid || water || floor_hit || edge || smoky != NULL ? t : PT_FAR, &start, &layers, aux);
+
+		if (smoky != NULL)
+		{
+			path_smoke (p, smoky, t, heat);
+			if (!seen)
+			{
+				for (k = 0; k < 3; k++)
+					aux->albedo[k] = MIN (veil[k] + tint_seen[k] * smoky->tint[k], 1.0f);
+				aux->typical = !p->unlikely;
+				aux->alpha = 1.0f;
+				seen = TRUE;
+			}
+			last = p->bounces > s->v.max_bounces;
+			continue;
+		}
 
 		if (edge)
 		{

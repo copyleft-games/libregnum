@@ -1,0 +1,25 @@
+# console.shape.yaml - examples/submarine.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The place of whoever steers: desk, wheel, seat, a table for charts.
+version: 1
+shape:
+  type: union
+  children:
+    - {type: box, size: [0.95, 0.4, 0.34], round: 0.03, color: [0.3, 0.33, 0.31], location: [0.16, -0.4, -2.78]}
+    - {type: box, size: [0.95, 0.3, 0.1], round: 0.02, color: [0.26, 0.29, 0.28], location: [0.16, -0.1, -2.86], rotation: [-0.35, 0, 0]}
+    - {type: box, size: [0.5, 0.03, 0.3], round: 0.006, color: [0.42, 0.3, 0.18], location: [-0.55, -0.25, -1.6]}
+    - {type: box, size: [0.03, 0.36, 0.03], round: 0.004, color: [0.42, 0.45, 0.44], location: [-0.36, -0.44, -1.5]}
+    - {type: cylinder, radius: 0.02, height: 0.3, round: 0.004, color: [0.46, 0.47, 0.46], location: [0.1, -0.18, -2.52], rotation: [0.6, 0, 0]}
+    - {type: torus, radius: 0.12, radius2: 0.012, color: [0.1, 0.105, 0.11], location: [0.1, -0.05, -2.43], rotation: [0.6008, 0, 0]}
+    - {type: capsule, from: [-0.02, -0.05, -2.43], to: [0.22, -0.05, -2.43], radius: 0.009, color: [0.1, 0.105, 0.11]}
+    - {type: box, size: [0.4, 0.08, 0.4], round: 0.035, color: [0.16, 0.1, 0.07], location: [0.1, -0.38, -1.95]}
+    - {type: box, size: [0.4, 0.46, 0.08], round: 0.035, color: [0.16, 0.1, 0.07], location: [0.1, -0.1, -1.74], rotation: [0.12, 0, 0]}
+    - {type: cylinder, radius: 0.03, height: 0.22, round: 0.004, color: [0.46, 0.47, 0.46], location: [0.1, -0.52, -1.95]}
+    - {type: cylinder, radius: 0.16, height: 0.02, round: 0.006, color: [0.42, 0.45, 0.44], location: [0.1, -0.61, -1.95]}
+    - {type: cylinder, radius: 0.014, height: 0.02, round: 0.003, color: [0.62, 0.07, 0.05], location: [0.42, -0.02, -2.74], rotation: [1.2208, 0, 0]}
+    - {type: cylinder, radius: 0.014, height: 0.02, round: 0.003, color: [0.8, 0.55, 0.07], location: [0.465, -0.02, -2.74], rotation: [1.2208, 0, 0]}
+    - {type: cylinder, radius: 0.014, height: 0.02, round: 0.003, color: [0.24, 0.33, 0.27], location: [0.51, -0.02, -2.74], rotation: [1.2208, 0, 0]}
+    - {type: cylinder, radius: 0.014, height: 0.02, round: 0.003, color: [0.78, 0.76, 0.68], location: [0.555, -0.02, -2.74], rotation: [1.2208, 0, 0]}

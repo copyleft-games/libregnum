@@ -1,0 +1,9 @@
+# console.mesh.yaml - examples/submarine.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The place of whoever steers: desk, wheel, seat, a table for charts.
+shape: console.shape.yaml
+cell-size: 0.0075
+simplify: 0.0004

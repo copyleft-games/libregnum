@@ -1,0 +1,12 @@
+# fabric.rmat - examples/air-showcase.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Cloth in the colours of the shape.
+version: 1
+name: fabric
+base_color: [1, 1, 1, 1]
+metallic: 0
+roughness: 0.95
+sheen: 0.4

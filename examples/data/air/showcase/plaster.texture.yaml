@@ -1,0 +1,20 @@
+# plaster.texture.yaml - examples/air-showcase.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Painted plaster with the marks of the roller.
+version: 1
+name: plaster
+seed: 24
+plane_size: 1
+height_scale: 0.0016
+tileable: true
+nodes:
+  - {id: here, type: position}
+  - {id: fine, type: fbm, params: {octaves: 6, seed: 3}, inputs: {position: here.position, scale: 40}}
+  - {id: broad, type: fbm, params: {octaves: 4, seed: 5}, inputs: {position: here.position, scale: 2.2}}
+  - {id: tone, type: blend, inputs: {a: "#a7a58c", b: "#b5b39b", t: broad.out}}
+  - {id: rough, type: lerp, inputs: {a: 0.62, b: 0.78, t: fine.out}}
+  - {id: bump, type: lerp, inputs: {a: fine.out, b: broad.out, t: 0.4}}
+  - {id: out, type: pbr_output, inputs: {albedo: tone.out, roughness: rough.out, height: bump.out}}

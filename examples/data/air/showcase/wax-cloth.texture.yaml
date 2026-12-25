@@ -1,0 +1,19 @@
+# wax-cloth.texture.yaml - examples/air-showcase.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A shower curtain with broad stripes.
+version: 1
+name: wax-cloth
+seed: 33
+plane_size: 1
+height_scale: 0.001
+tileable: true
+nodes:
+  - {id: here, type: position}
+  - {id: at, type: uv}
+  - {id: on, type: split, inputs: {in: at.uv}}
+  - {id: stripe, type: stripes, inputs: {in: on.y, scale: 4, width: 0.5}}
+  - {id: skin, type: blend, inputs: {a: "#d9dcd2", b: "#4f7f86", t: stripe.out}}
+  - {id: out, type: pbr_output, inputs: {albedo: skin.out, roughness: 0.35, height: 0.5}}

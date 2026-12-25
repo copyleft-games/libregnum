@@ -1,0 +1,20 @@
+# shelf.shape.yaml - examples/air-showcase.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Book shelves.
+version: 1
+shape:
+  type: union
+  children:
+    - {type: box, size: [0.28, 0.04, 1.4], round: 0.004, location: [13.86, 0.04, 4.6], color: [0.33, 0.2, 0.115]}
+    - {type: box, size: [0.28, 0.04, 1.4], round: 0.004, location: [13.86, 1.93, 4.6], color: [0.33, 0.2, 0.115]}
+    - {type: box, size: [0.025, 1.93, 1.4], location: [13.9875, 0.985, 4.6], color: [0.33, 0.2, 0.115]}
+    - {type: box, size: [0.28, 1.93, 0.0267], round: 0.004, location: [13.86, 0.985, 3.9133], color: [0.33, 0.2, 0.115]}
+    - {type: box, size: [0.28, 1.93, 0.0267], round: 0.004, location: [13.86, 0.985, 4.6001], color: [0.33, 0.2, 0.115]}
+    - {type: box, size: [0.28, 1.93, 0.0267], round: 0.004, location: [13.86, 0.985, 5.2866], color: [0.33, 0.2, 0.115]}
+    - {type: box, size: [0.28, 0.022, 1.4], round: 0.003, location: [13.86, 0.431, 4.6], color: [0.33, 0.2, 0.115]}
+    - {type: box, size: [0.28, 0.022, 1.4], round: 0.003, location: [13.86, 0.801, 4.6], color: [0.33, 0.2, 0.115]}
+    - {type: box, size: [0.28, 0.022, 1.4], round: 0.003, location: [13.86, 1.171, 4.6], color: [0.33, 0.2, 0.115]}
+    - {type: box, size: [0.28, 0.022, 1.4], round: 0.003, location: [13.86, 1.541, 4.6], color: [0.33, 0.2, 0.115]}

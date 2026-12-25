@@ -1,0 +1,314 @@
+# range.rlevel - examples/air-range.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A bare room with a tiled wall to shoot at.  Each tile is glued to the wall
+# in its middle and breaks by itself.  The gun is an air-gun3d component; its
+# casings and the pieces of tile are bodies, heard where they fall.
+type: level
+name: air-range
+default_view: 3d
+nodes:
+  - name: Sun
+    guid: a2000000-0000-4000-8000-000000000001
+    transform: {location: [0, 6, 0], rotation: [-0.95, 0.55, 0]}
+    visual: {kind: light, params: {light_type: directional, cast_shadows: true, intensity: 0.9}}
+  - name: Lamp
+    guid: a2000000-0000-4000-8000-000000000002
+    transform: {location: [-1.2, 2.7, -2.6]}
+    visual: {kind: light, params: {light_type: point, intensity: 1.1, range: 14}}
+  - name: Camera
+    guid: a2000000-0000-4000-8000-000000000003
+    transform: {location: [-0.45, 1.9, 1.9], rotation: [-0.24, -0.2, 0]}
+    visual: {kind: camera, params: {fov: 56}}
+  - name: Tile floor
+    guid: a2000000-0000-4000-8000-000000000004
+    transform: {location: [0, -0.15, -2]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.36, 0.38, 0.4, 1.0]}, params: {size_x: 8, size_y: 0.3, size_z: 12}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [4, 0.15, 6]}]}
+    components:
+      - {type: air-surface3d, props: {material: tile}}
+  - name: Brick wall
+    guid: a2000000-0000-4000-8000-000000000005
+    transform: {location: [0, 1.5, -4.4]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.52, 0.3, 0.24, 1.0]}, params: {size_x: 8, size_y: 3, size_z: 0.3}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [4, 1.5, 0.15]}]}
+    components:
+      - {type: air-surface3d, props: {material: brick}}
+  - name: Left wall
+    guid: a2000000-0000-4000-8000-000000000006
+    transform: {location: [-4.1, 1.5, -2]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.72, 0.7, 0.66, 1.0]}, params: {size_x: 0.2, size_y: 3, size_z: 12}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.1, 1.5, 6]}]}
+    components:
+      - {type: air-surface3d, props: {material: plaster}}
+  - name: Right wall
+    guid: a2000000-0000-4000-8000-000000000007
+    transform: {location: [4.1, 1.5, -2]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.72, 0.7, 0.66, 1.0]}, params: {size_x: 0.2, size_y: 3, size_z: 12}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.1, 1.5, 6]}]}
+    components:
+      - {type: air-surface3d, props: {material: plaster}}
+  - name: Contacts
+    guid: a2000000-0000-4000-8000-000000000008
+    transform: {location: [0, 0, 0]}
+    components:
+      - {type: air-contacts3d}
+  - name: Gun
+    guid: a2000000-0000-4000-8000-000000000009
+    transform: {location: [0.25, 1.5, -0.55]}
+    components:
+      - {type: air-gun3d, props: {profile: pistol-9mm, damage: 1.0, spread: 1.1}}
+  - name: Tile 00
+    guid: a2000000-0000-4000-8000-00000000000a
+    transform: {location: [-1.05, 0.5, -4.24]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.817, 0.86, 0.8772, 1.0]}, params: {size_x: 0.294, size_y: 0.294, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.05 -0.05 -0.02 0.05 0.05 0.0"}
+  - name: Tile 01
+    guid: a2000000-0000-4000-8000-00000000000b
+    transform: {location: [-0.75, 0.5, -4.24]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.76, 0.8, 0.816, 1.0]}, params: {size_x: 0.294, size_y: 0.294, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.05 -0.05 -0.02 0.05 0.05 0.0"}
+  - name: Tile 02
+    guid: a2000000-0000-4000-8000-00000000000c
+    transform: {location: [-0.45, 0.5, -4.24]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.817, 0.86, 0.8772, 1.0]}, params: {size_x: 0.294, size_y: 0.294, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.05 -0.05 -0.02 0.05 0.05 0.0"}
+  - name: Tile 03
+    guid: a2000000-0000-4000-8000-00000000000d
+    transform: {location: [-0.15, 0.5, -4.24]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.76, 0.8, 0.816, 1.0]}, params: {size_x: 0.294, size_y: 0.294, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.05 -0.05 -0.02 0.05 0.05 0.0"}
+  - name: Tile 04
+    guid: a2000000-0000-4000-8000-00000000000e
+    transform: {location: [0.15, 0.5, -4.24]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.817, 0.86, 0.8772, 1.0]}, params: {size_x: 0.294, size_y: 0.294, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.05 -0.05 -0.02 0.05 0.05 0.0"}
+  - name: Tile 05
+    guid: a2000000-0000-4000-8000-00000000000f
+    transform: {location: [0.45, 0.5, -4.24]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.76, 0.8, 0.816, 1.0]}, params: {size_x: 0.294, size_y: 0.294, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.05 -0.05 -0.02 0.05 0.05 0.0"}
+  - name: Tile 06
+    guid: a2000000-0000-4000-8000-000000000010
+    transform: {location: [0.75, 0.5, -4.24]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.817, 0.86, 0.8772, 1.0]}, params: {size_x: 0.294, size_y: 0.294, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.05 -0.05 -0.02 0.05 0.05 0.0"}
+  - name: Tile 07
+    guid: a2000000-0000-4000-8000-000000000011
+    transform: {location: [1.05, 0.5, -4.24]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.76, 0.8, 0.816, 1.0]}, params: {size_x: 0.294, size_y: 0.294, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.05 -0.05 -0.02 0.05 0.05 0.0"}
+  - name: Tile 10
+    guid: a2000000-0000-4000-8000-000000000012
+    transform: {location: [-1.05, 0.8, -4.24]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.76, 0.8, 0.816, 1.0]}, params: {size_x: 0.294, size_y: 0.294, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.05 -0.05 -0.02 0.05 0.05 0.0"}
+  - name: Tile 11
+    guid: a2000000-0000-4000-8000-000000000013
+    transform: {location: [-0.75, 0.8, -4.24]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.817, 0.86, 0.8772, 1.0]}, params: {size_x: 0.294, size_y: 0.294, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.05 -0.05 -0.02 0.05 0.05 0.0"}
+  - name: Tile 12
+    guid: a2000000-0000-4000-8000-000000000014
+    transform: {location: [-0.45, 0.8, -4.24]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.76, 0.8, 0.816, 1.0]}, params: {size_x: 0.294, size_y: 0.294, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.05 -0.05 -0.02 0.05 0.05 0.0"}
+  - name: Tile 13
+    guid: a2000000-0000-4000-8000-000000000015
+    transform: {location: [-0.15, 0.8, -4.24]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.817, 0.86, 0.8772, 1.0]}, params: {size_x: 0.294, size_y: 0.294, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.05 -0.05 -0.02 0.05 0.05 0.0"}
+  - name: Tile 14
+    guid: a2000000-0000-4000-8000-000000000016
+    transform: {location: [0.15, 0.8, -4.24]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.76, 0.8, 0.816, 1.0]}, params: {size_x: 0.294, size_y: 0.294, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.05 -0.05 -0.02 0.05 0.05 0.0"}
+  - name: Tile 15
+    guid: a2000000-0000-4000-8000-000000000017
+    transform: {location: [0.45, 0.8, -4.24]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.817, 0.86, 0.8772, 1.0]}, params: {size_x: 0.294, size_y: 0.294, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.05 -0.05 -0.02 0.05 0.05 0.0"}
+  - name: Tile 16
+    guid: a2000000-0000-4000-8000-000000000018
+    transform: {location: [0.75, 0.8, -4.24]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.76, 0.8, 0.816, 1.0]}, params: {size_x: 0.294, size_y: 0.294, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.05 -0.05 -0.02 0.05 0.05 0.0"}
+  - name: Tile 17
+    guid: a2000000-0000-4000-8000-000000000019
+    transform: {location: [1.05, 0.8, -4.24]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.817, 0.86, 0.8772, 1.0]}, params: {size_x: 0.294, size_y: 0.294, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.05 -0.05 -0.02 0.05 0.05 0.0"}
+  - name: Tile 20
+    guid: a2000000-0000-4000-8000-00000000001a
+    transform: {location: [-1.05, 1.1, -4.24]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.817, 0.86, 0.8772, 1.0]}, params: {size_x: 0.294, size_y: 0.294, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.05 -0.05 -0.02 0.05 0.05 0.0"}
+  - name: Tile 21
+    guid: a2000000-0000-4000-8000-00000000001b
+    transform: {location: [-0.75, 1.1, -4.24]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.76, 0.8, 0.816, 1.0]}, params: {size_x: 0.294, size_y: 0.294, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.05 -0.05 -0.02 0.05 0.05 0.0"}
+  - name: Tile 22
+    guid: a2000000-0000-4000-8000-00000000001c
+    transform: {location: [-0.45, 1.1, -4.24]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.817, 0.86, 0.8772, 1.0]}, params: {size_x: 0.294, size_y: 0.294, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.05 -0.05 -0.02 0.05 0.05 0.0"}
+  - name: Tile 23
+    guid: a2000000-0000-4000-8000-00000000001d
+    transform: {location: [-0.15, 1.1, -4.24]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.76, 0.8, 0.816, 1.0]}, params: {size_x: 0.294, size_y: 0.294, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.05 -0.05 -0.02 0.05 0.05 0.0"}
+  - name: Tile 24
+    guid: a2000000-0000-4000-8000-00000000001e
+    transform: {location: [0.15, 1.1, -4.24]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.817, 0.86, 0.8772, 1.0]}, params: {size_x: 0.294, size_y: 0.294, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.05 -0.05 -0.02 0.05 0.05 0.0"}
+  - name: Tile 25
+    guid: a2000000-0000-4000-8000-00000000001f
+    transform: {location: [0.45, 1.1, -4.24]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.76, 0.8, 0.816, 1.0]}, params: {size_x: 0.294, size_y: 0.294, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.05 -0.05 -0.02 0.05 0.05 0.0"}
+  - name: Tile 26
+    guid: a2000000-0000-4000-8000-000000000020
+    transform: {location: [0.75, 1.1, -4.24]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.817, 0.86, 0.8772, 1.0]}, params: {size_x: 0.294, size_y: 0.294, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.05 -0.05 -0.02 0.05 0.05 0.0"}
+  - name: Tile 27
+    guid: a2000000-0000-4000-8000-000000000021
+    transform: {location: [1.05, 1.1, -4.24]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.76, 0.8, 0.816, 1.0]}, params: {size_x: 0.294, size_y: 0.294, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.05 -0.05 -0.02 0.05 0.05 0.0"}
+  - name: Tile 30
+    guid: a2000000-0000-4000-8000-000000000022
+    transform: {location: [-1.05, 1.4, -4.24]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.76, 0.8, 0.816, 1.0]}, params: {size_x: 0.294, size_y: 0.294, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.05 -0.05 -0.02 0.05 0.05 0.0"}
+  - name: Tile 31
+    guid: a2000000-0000-4000-8000-000000000023
+    transform: {location: [-0.75, 1.4, -4.24]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.817, 0.86, 0.8772, 1.0]}, params: {size_x: 0.294, size_y: 0.294, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.05 -0.05 -0.02 0.05 0.05 0.0"}
+  - name: Tile 32
+    guid: a2000000-0000-4000-8000-000000000024
+    transform: {location: [-0.45, 1.4, -4.24]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.76, 0.8, 0.816, 1.0]}, params: {size_x: 0.294, size_y: 0.294, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.05 -0.05 -0.02 0.05 0.05 0.0"}
+  - name: Tile 33
+    guid: a2000000-0000-4000-8000-000000000025
+    transform: {location: [-0.15, 1.4, -4.24]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.817, 0.86, 0.8772, 1.0]}, params: {size_x: 0.294, size_y: 0.294, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.05 -0.05 -0.02 0.05 0.05 0.0"}
+  - name: Tile 34
+    guid: a2000000-0000-4000-8000-000000000026
+    transform: {location: [0.15, 1.4, -4.24]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.76, 0.8, 0.816, 1.0]}, params: {size_x: 0.294, size_y: 0.294, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.05 -0.05 -0.02 0.05 0.05 0.0"}
+  - name: Tile 35
+    guid: a2000000-0000-4000-8000-000000000027
+    transform: {location: [0.45, 1.4, -4.24]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.817, 0.86, 0.8772, 1.0]}, params: {size_x: 0.294, size_y: 0.294, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.05 -0.05 -0.02 0.05 0.05 0.0"}
+  - name: Tile 36
+    guid: a2000000-0000-4000-8000-000000000028
+    transform: {location: [0.75, 1.4, -4.24]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.76, 0.8, 0.816, 1.0]}, params: {size_x: 0.294, size_y: 0.294, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.05 -0.05 -0.02 0.05 0.05 0.0"}
+  - name: Tile 37
+    guid: a2000000-0000-4000-8000-000000000029
+    transform: {location: [1.05, 1.4, -4.24]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.817, 0.86, 0.8772, 1.0]}, params: {size_x: 0.294, size_y: 0.294, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.05 -0.05 -0.02 0.05 0.05 0.0"}
+  - name: Tile 40
+    guid: a2000000-0000-4000-8000-00000000002a
+    transform: {location: [-1.05, 1.7, -4.24]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.817, 0.86, 0.8772, 1.0]}, params: {size_x: 0.294, size_y: 0.294, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.05 -0.05 -0.02 0.05 0.05 0.0"}
+  - name: Tile 41
+    guid: a2000000-0000-4000-8000-00000000002b
+    transform: {location: [-0.75, 1.7, -4.24]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.76, 0.8, 0.816, 1.0]}, params: {size_x: 0.294, size_y: 0.294, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.05 -0.05 -0.02 0.05 0.05 0.0"}
+  - name: Tile 42
+    guid: a2000000-0000-4000-8000-00000000002c
+    transform: {location: [-0.45, 1.7, -4.24]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.817, 0.86, 0.8772, 1.0]}, params: {size_x: 0.294, size_y: 0.294, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.05 -0.05 -0.02 0.05 0.05 0.0"}
+  - name: Tile 43
+    guid: a2000000-0000-4000-8000-00000000002d
+    transform: {location: [-0.15, 1.7, -4.24]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.76, 0.8, 0.816, 1.0]}, params: {size_x: 0.294, size_y: 0.294, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.05 -0.05 -0.02 0.05 0.05 0.0"}
+  - name: Tile 44
+    guid: a2000000-0000-4000-8000-00000000002e
+    transform: {location: [0.15, 1.7, -4.24]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.817, 0.86, 0.8772, 1.0]}, params: {size_x: 0.294, size_y: 0.294, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.05 -0.05 -0.02 0.05 0.05 0.0"}
+  - name: Tile 45
+    guid: a2000000-0000-4000-8000-00000000002f
+    transform: {location: [0.45, 1.7, -4.24]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.76, 0.8, 0.816, 1.0]}, params: {size_x: 0.294, size_y: 0.294, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.05 -0.05 -0.02 0.05 0.05 0.0"}
+  - name: Tile 46
+    guid: a2000000-0000-4000-8000-000000000030
+    transform: {location: [0.75, 1.7, -4.24]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.817, 0.86, 0.8772, 1.0]}, params: {size_x: 0.294, size_y: 0.294, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.05 -0.05 -0.02 0.05 0.05 0.0"}
+  - name: Tile 47
+    guid: a2000000-0000-4000-8000-000000000031
+    transform: {location: [1.05, 1.7, -4.24]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.76, 0.8, 0.816, 1.0]}, params: {size_x: 0.294, size_y: 0.294, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.05 -0.05 -0.02 0.05 0.05 0.0"}
+  - name: Tile 50
+    guid: a2000000-0000-4000-8000-000000000032
+    transform: {location: [-1.05, 2, -4.24]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.76, 0.8, 0.816, 1.0]}, params: {size_x: 0.294, size_y: 0.294, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.05 -0.05 -0.02 0.05 0.05 0.0"}
+  - name: Tile 51
+    guid: a2000000-0000-4000-8000-000000000033
+    transform: {location: [-0.75, 2, -4.24]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.817, 0.86, 0.8772, 1.0]}, params: {size_x: 0.294, size_y: 0.294, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.05 -0.05 -0.02 0.05 0.05 0.0"}
+  - name: Tile 52
+    guid: a2000000-0000-4000-8000-000000000034
+    transform: {location: [-0.45, 2, -4.24]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.76, 0.8, 0.816, 1.0]}, params: {size_x: 0.294, size_y: 0.294, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.05 -0.05 -0.02 0.05 0.05 0.0"}
+  - name: Tile 53
+    guid: a2000000-0000-4000-8000-000000000035
+    transform: {location: [-0.15, 2, -4.24]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.817, 0.86, 0.8772, 1.0]}, params: {size_x: 0.294, size_y: 0.294, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.05 -0.05 -0.02 0.05 0.05 0.0"}
+  - name: Tile 54
+    guid: a2000000-0000-4000-8000-000000000036
+    transform: {location: [0.15, 2, -4.24]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.76, 0.8, 0.816, 1.0]}, params: {size_x: 0.294, size_y: 0.294, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.05 -0.05 -0.02 0.05 0.05 0.0"}
+  - name: Tile 55
+    guid: a2000000-0000-4000-8000-000000000037
+    transform: {location: [0.45, 2, -4.24]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.817, 0.86, 0.8772, 1.0]}, params: {size_x: 0.294, size_y: 0.294, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.05 -0.05 -0.02 0.05 0.05 0.0"}
+  - name: Tile 56
+    guid: a2000000-0000-4000-8000-000000000038
+    transform: {location: [0.75, 2, -4.24]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.76, 0.8, 0.816, 1.0]}, params: {size_x: 0.294, size_y: 0.294, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.05 -0.05 -0.02 0.05 0.05 0.0"}
+  - name: Tile 57
+    guid: a2000000-0000-4000-8000-000000000039
+    transform: {location: [1.05, 2, -4.24]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.817, 0.86, 0.8772, 1.0]}, params: {size_x: 0.294, size_y: 0.294, size_z: 0.014}}
+    destructible: {material: data/air/tile.rdmat, pattern: radial, chunks: 14, depth: 1, anchors: "-0.05 -0.05 -0.02 0.05 0.05 0.0"}
+  - name: Slide
+    guid: a2000000-0000-4000-8000-00000000003a
+    transform: {location: [0.25, 1.5, -0.44]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.08, 0.08, 0.09, 1.0]}, params: {size_x: 0.026, size_y: 0.03, size_z: 0.19}}
+  - name: Frame
+    guid: a2000000-0000-4000-8000-00000000003b
+    transform: {location: [0.25, 1.475, -0.43]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.13, 0.13, 0.14, 1.0]}, params: {size_x: 0.024, size_y: 0.02, size_z: 0.16}}
+  - name: Grip
+    guid: a2000000-0000-4000-8000-00000000003c
+    transform: {location: [0.25, 1.415, -0.375], rotation: [0.25, 0, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.1, 0.1, 0.1, 1.0]}, params: {size_x: 0.028, size_y: 0.115, size_z: 0.045}}

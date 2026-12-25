@@ -355,7 +355,7 @@ How the theme's SDF font is chosen (=build_paint_font()=):
 | =lrg_paint_font_bind (self, font)= / =lrg_paint_font_lookup (font)= | Route a =GrlFont= to an SDF font | =NULL= self unbinds |
 | =lrg_paint_emoji_*= | Colour emoji | See [[#text-color-emoji][Colour emoji]] (since 0.14.1) |
 | =lrg_paint_text_has_bidi ()= | Built with fribidi? | |
-| =lrg_paint_text_has_shaping ()= | Built with HarfBuzz? | Since 0.35.5 |
+| =lrg_paint_text_has_shaping ()= | Built with HarfBuzz? | Since 0.36.1 |
 | =lrg_paint_text_reorder (text, length, direction, resolved)= | Logical → visual (shaped) text | Identity without fribidi |
 | =lrg_paint_text_style_init (self, color)= / =lrg_paint_text_style_copy (self)= / =lrg_paint_text_style_free (self)= / =lrg_paint_text_style_get_type ()= | =LrgPaintTextStyle= boxed type | |
 | =lrg_paint_list_text_styled (self, font, text, x, y, size, style)= | Styled text through a =GrlFont= binding | See [[file:paint-list.org::#paint-list-text][LrgPaintList text]] |

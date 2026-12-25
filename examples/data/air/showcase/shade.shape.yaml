@@ -1,0 +1,14 @@
+# shade.shape.yaml - examples/air-showcase.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Its shade.
+version: 1
+shape:
+  type: subtract
+  children:
+    - type: union
+      children:
+        - {type: cone, radius: 0.14, radius2: 0.085, height: 0.18, location: [0, 0.32, 0]}
+    - {type: cone, radius: 0.133, radius2: 0.078, height: 0.2, location: [0, 0.32, 0]}
