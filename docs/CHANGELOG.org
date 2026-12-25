@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: libregnum changelog
 #+created: 2026-11-07T12:00:00-05:00
-#+updated: 2026-12-24T12:00:00-05:00
+#+updated: 2026-12-25T15:00:00-05:00
 #+version: 0.1
 
 * Changelog
@@ -15,6 +15,13 @@
 #+end_quote
 
 The annotated git tag is the release. This page is the human notes. =ROADMAP.md= is the same history in milestone order. Nothing here renames or removes a 0.8 symbol.
+
+** 0.36.4
+:PROPERTIES:
+:CUSTOM_ID: changelog-0-36-4
+:END:
+- *Fix* (graylib 0.36.1): closing the audio device, and so quitting a game, could hang for ever when the sound device had stopped taking data. The bundled miniaudio waited for its device thread without waking it; graylib corrects that while it builds raylib (graylib's =docs/api/audio.org=, "Closing a device that is stuck"). A graylib built on a system raylib (=RAYLIB_SHARED=1=) does not have the correction.
+- Building now needs =awk= (Fedora package =gawk=).
 
 ** 0.36.3
 :PROPERTIES:
