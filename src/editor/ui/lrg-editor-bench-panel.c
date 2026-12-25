@@ -1646,7 +1646,7 @@ show_editor (LrgEditorBenchPanel *self)
 			const LrgSubstanceDoubt *doubt = doubt_about (self, p->name);
 			g_autofree gchar        *from = origin_text (s, self->property);
 			g_autofree gchar        *why = doubt != NULL ? g_strdup_printf (" A fifth more or less changes %s of %s by %.0f %%.", doubt->number, doubt->kind, 100.0 * doubt->effect) : g_strdup ("");
-			g_autofree gchar        *all = g_strdup_printf ("%s\nNow %s, %s%s.%s", words, text, lrg_substance_is_guess (s, self->property) ? "a guess: " : "", from, why);
+			g_autofree gchar        *all = g_strdup_printf ("%s\nNow %s, %s%s.%s", words, text, lrg_substance_is_guess (s, self->property) && strstr (from, "guess") == NULL ? "a guess: " : "", from, why);
 
 			editor_bench_note_set (self->about, all, LRG_THEME_COLOR_TEXT);
 			editor_bench_note_set (self->refusal, self->refused != NULL ? self->refused : "", LRG_THEME_COLOR_WARNING);
