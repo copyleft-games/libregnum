@@ -15,6 +15,7 @@
 
 #include "lrg-liquid-component.h"
 #include "lrg-liquid-component-private.h"
+#include "../graphics/lrg-water-surface-private.h"
 #include "lrg-liquid-air-private.h"
 #include "lrg-liquid-flow-private.h"
 #include "lrg-liquid-private.h"
@@ -778,8 +779,10 @@ lrg_liquid_component_update (LrgComponent *component,
 /* What the draw callback needs (the list owns it). */
 typedef struct
 {
-	LrgLiquidComponent *self;
-	gfloat              eye[3];
+	LrgWaterSurface *surface;
+	gfloat           time;
+	gboolean         capture;
+	gfloat           eye[3];
 } LiquidDraw;
 
 static void
@@ -787,7 +790,7 @@ liquid_draw_free (gpointer data)
 {
 	LiquidDraw *d = data;
 
-	g_object_unref (d->self);
+	g_object_unref (d->surface);
 	g_free (d);
 }
 
@@ -797,7 +800,7 @@ draw_liquid (const LrgRenderItem *item,
              gpointer             pass_data)
 {
 	LiquidDraw            *d = item->user_data;
-	LrgWaterSurface       *surface = d->self->surface;
+	LrgWaterSurface       *surface = d->surface;
 	LrgWorld3DRenderer    *renderer = LRG_IS_WORLD3D_RENDERER (pass_data) ? LRG_WORLD3D_RENDERER (pass_data) : NULL;
 	LrgLightSet           *lights = renderer != NULL ? lrg_world3d_renderer_get_light_set (renderer) : NULL;
 	g_autoptr(LrgLightSet) previous = NULL;
@@ -806,7 +809,7 @@ draw_liquid (const LrgRenderItem *item,
 		return;
 	if (renderer != NULL && lrg_world3d_renderer_is_depth_pass (renderer))
 	{
-		lrg_water_surface_draw_depth (surface, (gfloat) d->self->time);
+		lrg_water_surface_draw_depth (surface, d->time);
 		return;
 	}
 	rlDrawRenderBatchActive ();
@@ -818,7 +821,7 @@ draw_liquid (const LrgRenderItem *item,
 		lrg_world3d_renderer_get_sun_direction (renderer, sun);
 		lrg_water_surface_set_sun (surface, sun, &glint);
 	}
-	if (d->self->capture)
+	if (d->capture)
 		lrg_water_surface_capture_scene (surface);
 	else
 		lrg_water_surface_drop_scene (surface);
@@ -826,12 +829,53 @@ draw_liquid (const LrgRenderItem *item,
 		previous = g_object_ref (lrg_light_set_get_bound ());
 	if (lights != NULL)
 		lrg_light_set_bind (lights);
-	lrg_water_surface_draw (surface, d->eye, (gfloat) d->self->time);
+	lrg_water_surface_draw (surface, d->eye, d->time);
 	rlDrawRenderBatchActive ();
 	if (previous != NULL)
 		lrg_light_set_bind (previous);
 	else
 		lrg_light_set_unbind ();
+}
+
+/* The rest of an item whose bounds are known. */
+static void
+collect (LrgRenderItem   *item,
+         LrgWaterSurface *surface,
+         gfloat           time,
+         gboolean         capture,
+         LrgRenderList   *list)
+{
+	LiquidDraw *d = g_new0 (LiquidDraw, 1);
+
+	d->surface = g_object_ref (surface);
+	d->time = time;
+	d->capture = capture;
+	lrg_render_list_get_eye (list, d->eye);
+	item->draw_func = draw_liquid;
+	item->user_data = d;
+	item->user_data_destroy = liquid_draw_free;
+	lrg_render_list_add (list, item);
+}
+
+void
+_lrg_liquid_collect_surface (LrgComponent    *component,
+                             LrgEntity3D     *entity,
+                             LrgWaterSurface *surface,
+                             gfloat           time,
+                             LrgRenderList   *list)
+{
+	LrgRenderItem    item;
+	LrgBoundingBox3D local = { { -1e5f, -1e5f, -1e5f }, { 1e5f, 1e5f, 1e5f } };
+
+	lrg_render_item_init_for_entity (&item, entity, component);
+	memset (item.world_matrix, 0, sizeof item.world_matrix);
+	item.world_matrix[0] = item.world_matrix[5] = item.world_matrix[10] = item.world_matrix[15] = 1.0f;
+	item.kind = LRG_RENDER_ITEM_CUSTOM;
+	item.flags = (LrgRenderItemFlags) (LRG_RENDER_ITEM_FLAG_TRANSPARENT | LRG_RENDER_ITEM_FLAG_DOUBLE_SIDED);
+	item.sort_key = ((guint64) LRG_RENDER_ITEM_CUSTOM << 56) | 0x202u;
+	lrg_render_item_set_local_bounds (&item, &local);
+	if (lrg_render_list_accepts (list, &item))
+		collect (&item, surface, time, TRUE, list);
 }
 
 static void
@@ -842,7 +886,6 @@ lrg_liquid_component_collect_render (LrgComponent  *component,
 	LrgEntity3D        *entity = lrg_component_get_entity (component);
 	LrgRenderItem       item;
 	LrgBoundingBox3D    local;
-	LiquidDraw         *d;
 
 	if (entity == NULL || self->flow == NULL || lrg_liquid_flow_get_n_wet (self->flow, NULL) == 0)
 		return;
@@ -870,13 +913,15 @@ lrg_liquid_component_collect_render (LrgComponent  *component,
 	lrg_render_item_set_local_bounds (&item, &local);
 	if (!lrg_render_list_accepts (list, &item))
 		return;
-	d = g_new0 (LiquidDraw, 1);
-	d->self = g_object_ref (self);
-	lrg_render_list_get_eye (list, d->eye);
-	item.draw_func = draw_liquid;
-	item.user_data = d;
-	item.user_data_destroy = liquid_draw_free;
-	lrg_render_list_add (list, &item);
+	{
+		gfloat          eye[3];
+		LrgLiquidSample s;
+
+		lrg_render_list_get_eye (list, eye);
+		_lrg_water_surface_set_under (self->surface, lrg_liquid_field_sample (LRG_LIQUID_FIELD (self->flow), eye, &s) && eye[1] < s.surface
+		                                             && eye[1] > s.floor);
+	}
+	collect (&item, self->surface, (gfloat) self->time, self->capture, list);
 }
 
 static gboolean

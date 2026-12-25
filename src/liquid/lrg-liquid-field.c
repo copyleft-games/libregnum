@@ -29,6 +29,10 @@ struct _LrgLiquidBasin
 	gfloat     min[3];
 	gfloat     max[3];
 	gfloat     current[3];
+	gboolean   closed;
+	gdouble    rim;            /* world y */
+	gdouble    taken;          /* m3 by what is in it */
+	gdouble    over;           /* m3 that ran over the rim */
 	gboolean   from_water;
 	gfloat     depth;
 	GWeakRef   water;
@@ -82,9 +86,79 @@ lrg_liquid_field_push (LrgLiquidField *self,
 		iface->push (self, point, radius, impulse, volume);
 }
 
+void
+_lrg_liquid_room_leave (LiquidRoom *self)
+{
+	const gfloat none[3] = { 0.0f, 0.0f, 0.0f };
+
+	if (self->field != NULL && self->volume != 0.0)
+		lrg_liquid_field_push (self->field, self->last, self->radius, none, (gfloat) -self->volume);
+	self->field = NULL;
+	self->volume = 0.0;
+}
+
+void
+_lrg_liquid_room_tell (LiquidRoom     *self,
+                       LrgLiquidField *field,
+                       const gfloat   *at,
+                       gfloat          radius,
+                       const gfloat   *impulse,
+                       gdouble         volume)
+{
+	const gfloat none[3] = { 0.0f, 0.0f, 0.0f };
+	gfloat       more;
+
+	/* what moves through liquid takes its room along: it rises before it and falls
+	 * behind it */
+	if (self->field != field || hypotf (at[0] - self->last[0], at[2] - self->last[2]) > 0.02f * self->radius)
+		_lrg_liquid_room_leave (self);
+	if (self->field == NULL)
+	{
+		self->field = field;
+		self->radius = radius;
+		memcpy (self->last, at, sizeof self->last);
+	}
+	self->last[1] = at[1];
+	/* the sum of what was told is what it takes, to the last bit */
+	more = (gfloat) (volume - self->volume);
+	if (more != 0.0f || impulse != NULL)
+		lrg_liquid_field_push (field, self->last, self->radius, impulse != NULL ? impulse : none, more);
+	self->volume += more;
+}
+
 /* ==========================================================================
  * LrgLiquidBasin
  * ========================================================================== */
+
+/* How far a closed one has risen. */
+static gdouble
+basin_rise (LrgLiquidBasin *self)
+{
+	const gdouble area = ((gdouble) self->max[0] - self->min[0]) * ((gdouble) self->max[2] - self->min[2]);
+
+	return self->closed && area > 0.0 ? (self->taken - self->over) / area : 0.0;
+}
+
+static void
+lrg_liquid_basin_push (LrgLiquidField *field,
+                       const gfloat   *point,
+                       gfloat          radius,
+                       const gfloat   *impulse,
+                       gfloat          volume)
+{
+	LrgLiquidBasin *self = LRG_LIQUID_BASIN (field);
+	gdouble         high;
+
+	(void) point;
+	(void) radius;
+	(void) impulse;
+	if (!isfinite (volume))
+		return;
+	self->taken += volume;
+	high = self->max[1] + basin_rise (self) - self->rim;
+	if (self->closed && high > 0.0)
+		self->over += high * ((gdouble) self->max[0] - self->min[0]) * ((gdouble) self->max[2] - self->min[2]);
+}
 
 /* The direction of the river's piece nearest to a point. */
 static void
@@ -185,7 +259,7 @@ lrg_liquid_basin_sample (LrgLiquidField  *field,
 	if (!(point[0] >= self->min[0] && point[0] <= self->max[0] && point[2] >= self->min[2] && point[2] <= self->max[2] &&
 	      point[1] >= self->min[1] - 0.5f))
 		return FALSE;
-	out->surface = self->max[1];
+	out->surface = (gfloat) MAX (self->max[1] + basin_rise (self), (gdouble) self->min[1]);
 	out->floor = self->min[1];
 	return TRUE;
 }
@@ -194,6 +268,7 @@ static void
 lrg_liquid_basin_field_init (LrgLiquidFieldInterface *iface)
 {
 	iface->sample = lrg_liquid_basin_sample;
+	iface->push = lrg_liquid_basin_push;
 }
 
 static void
@@ -264,6 +339,24 @@ lrg_liquid_basin_set_current (LrgLiquidBasin *self,
 	g_return_if_fail (velocity != NULL);
 	if (liquid_is_finite3 (velocity))
 		memcpy (self->current, velocity, sizeof self->current);
+}
+
+void
+lrg_liquid_basin_set_closed (LrgLiquidBasin *self,
+                             gboolean        closed,
+                             gfloat          rim)
+{
+	g_return_if_fail (LRG_IS_LIQUID_BASIN (self));
+	g_return_if_fail (!self->from_water);
+	self->closed = !!closed;
+	self->rim = isnan (rim) ? G_MAXFLOAT : MAX (rim, self->max[1]);
+}
+
+gdouble
+lrg_liquid_basin_get_overflow (LrgLiquidBasin *self)
+{
+	g_return_val_if_fail (LRG_IS_LIQUID_BASIN (self), 0.0);
+	return self->over;
 }
 
 const LrgLiquid *

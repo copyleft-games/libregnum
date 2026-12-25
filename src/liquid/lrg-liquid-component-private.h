@@ -9,6 +9,9 @@
 
 #pragma once
 
+#include "../graphics/lrg-water-surface.h"
+#include "../ecs/lrg-component.h"
+#include "../world3d/lrg-world3d.h"
 #include "lrg-buoyancy.h"
 #include "lrg-liquid-particles.h"
 
@@ -26,6 +29,13 @@ typedef struct
 
 G_GNUC_INTERNAL LrgLiquidFloating * _lrg_liquid_floating_join  (LrgDynamicsWorld  *physics);
 G_GNUC_INTERNAL void                _lrg_liquid_floating_leave (LrgLiquidFloating *self);
+
+/* Draws a surface that is where it is, after what is solid. */
+G_GNUC_INTERNAL void                _lrg_liquid_collect_surface (LrgComponent    *component,
+                                                                 LrgEntity3D     *entity,
+                                                                 LrgWaterSurface *surface,
+                                                                 gfloat           time,
+                                                                 LrgRenderList   *list);
 
 /* lrg_liquid_particles_set_snapshot() for what changed between two corners. */
 G_GNUC_INTERNAL void                _lrg_liquid_particles_set_offline (LrgLiquidParticles *self,

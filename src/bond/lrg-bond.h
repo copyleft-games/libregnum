@@ -166,6 +166,7 @@ void lrg_bond_flow_free (LrgBondFlow *self);
  * @gas_volume: m3 of that
  * @liquid: (array fixed-size=8): kg of each liquid
  * @liquid_volume: m3 of them together
+ * @displaced: m3 that things take in it, see lrg_bond_get_vessels()
  * @surface: height of the surface in the world; its bottom when it is dry
  * @temperature: of the liquid, K
  * @steam: kg/s that leave the liquid as vapour, below 0 for dew
@@ -186,6 +187,7 @@ struct _LrgBondVessel
 	gdouble      gas_volume;
 	gdouble      liquid[LRG_BOND_MAX_LIQUIDS];
 	gdouble      liquid_volume;
+	gdouble      displaced;
 	gdouble      surface;
 	gdouble      temperature;
 	gdouble      steam;
@@ -449,6 +451,38 @@ LRG_AVAILABLE_IN_ALL
 void lrg_bond_move_vessel (LrgBond      *self,
                            guint         vessel,
                            const gfloat *position);
+
+/**
+ * lrg_bond_set_vessel_displaces:
+ * @self: an #LrgBond
+ * @vessel: its number
+ * @displaces: whether it takes room in the liquid around it; it does at first
+ *
+ * A vessel under water pushes away as much as it is large, whether air or water
+ * is in it: that raises the level of a flood or a closed basin.  Not when a solid
+ * body around it does that already.
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_bond_set_vessel_displaces (LrgBond *self,
+                                    guint    vessel,
+                                    gboolean displaces);
+
+/**
+ * lrg_bond_get_vessels:
+ * @self: an #LrgBond
+ *
+ * The liquid in all vessels, for lrg_buoyancy_add_field(): bodies float in tanks
+ * then, raise the level by the room they take, and make a full one run over
+ * through what is open.  A vessel is taken for a square around its middle.
+ *
+ * Returns: (transfer none): liquid; there is none in it once @self is gone
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+LrgLiquidField * lrg_bond_get_vessels (LrgBond *self);
 
 /**
  * lrg_bond_set_heat:

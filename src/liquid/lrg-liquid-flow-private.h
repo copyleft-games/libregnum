@@ -126,6 +126,18 @@ G_GNUC_INTERNAL gboolean _lrg_liquid_flow_get_head (LrgLiquidFlow      *self,
                                                     gdouble            *out_head,
                                                     gdouble            *out_area);
 
+/* Where the liquid is full to a ceiling at a point: how high it would rise in a pipe to the
+ * open, with the air that presses on it.  A body in it is wholly under water, whatever
+ * height the ceiling has.  FALSE where it has a surface. */
+G_GNUC_INTERNAL gboolean _lrg_liquid_flow_is_full  (LrgLiquidFlow      *self,
+                                                    const gfloat       *point,
+                                                    gfloat             *out_head);
+
+/* Whether there is a wall for the flow at a point, or something else that its grid
+ * has. */
+G_GNUC_INTERNAL gboolean _lrg_liquid_flow_is_solid (LrgLiquidFlow      *self,
+                                                    const gfloat       *point);
+
 /* For saved games: every wet column, and back.  Text that is none changes
  * nothing and gives FALSE. */
 G_GNUC_INTERNAL gchar *  _lrg_liquid_flow_to_text   (LrgLiquidFlow *self);

@@ -11,6 +11,7 @@
 
 #include "../air/lrg-air-gas-private.h"
 #include "../liquid/lrg-liquid-flow-private.h"
+#include "../liquid/lrg-liquid-private.h"
 #include "lrg-bond.h"
 
 G_BEGIN_DECLS
@@ -54,6 +55,11 @@ typedef struct
 	gdouble  wet;                   /* m3 of liquid */
 	gdouble  surface;
 	gdouble  over;                  /* Pa that a full one is pressed with besides */
+	gdouble  sunk;                  /* m3 that things take in its liquid */
+	gdouble  swell;                 /* by how much that makes it higher */
+	gboolean apart;                 /* it takes no room itself */
+	gboolean hidden;                /* nothing floats in it: the body it is part of would */
+	LiquidRoom room;                /* that it takes in the liquid around it */
 } BondVessel;
 
 typedef struct
@@ -174,6 +180,7 @@ struct _LrgBond
 	gdouble         gravity;
 
 	GArray         *vessels;        /* BondVessel */
+	LrgLiquidField *tanks;          /* the liquid in them, for who floats */
 	GArray         *pipes;          /* BondPipe */
 	GArray         *clouds;
 	GArray         *slicks;
@@ -287,6 +294,13 @@ G_GNUC_INTERNAL gdouble  _lrg_bond_find_load    (LrgBond       *self,
                                                  gdouble        reach,
                                                  gboolean       liquid,
                                                  gfloat        *out_center);
+
+/* lrg-bond-tanks.c: nobody floats in them any more */
+G_GNUC_INTERNAL void     _lrg_bond_drop_tanks   (LrgBond       *self);
+/* Leaves a vessel out of lrg_bond_get_vessels(). */
+G_GNUC_INTERNAL void     _lrg_bond_hide_vessel  (LrgBond       *self,
+                                                 guint          vessel,
+                                                 gboolean       hidden);
 
 /* lrg-bond-life.c: evaporation, boiling, dew, bubbles, solution, fire */
 G_GNUC_INTERNAL void     _lrg_bond_live         (LrgBond       *self,

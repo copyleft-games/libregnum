@@ -1749,6 +1749,7 @@ SOURCES := \
 	src/bond/lrg-volatility.c \
 	src/bond/lrg-bond.c \
 	src/bond/lrg-bond-life.c \
+	src/bond/lrg-bond-tanks.c \
 	src/bond/lrg-bond-component.c \
 	src/groom/lrg-groom-util.c \
 	src/groom/lrg-groom-shape.c \

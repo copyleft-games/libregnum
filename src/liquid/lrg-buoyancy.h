@@ -217,6 +217,24 @@ void lrg_buoyancy_set_body_enabled (LrgBuoyancy *self,
                                     gboolean     enabled);
 
 /**
+ * lrg_buoyancy_set_body_displaces:
+ * @self: an #LrgBuoyancy
+ * @body: a static body's id
+ * @displaces: whether it takes room in the liquid
+ *
+ * Dynamic and kinematic bodies push liquid aside by themselves, wherever the
+ * grid of an #LrgLiquidFlow does not have them as walls already.  Static ones
+ * are mostly the ground and walls that hold the liquid, and are left out: this
+ * is for a block that is set down in it.
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_buoyancy_set_body_displaces (LrgBuoyancy *self,
+                                      guint        body,
+                                      gboolean     displaces);
+
+/**
  * lrg_buoyancy_get_state:
  * @self: an #LrgBuoyancy
  * @body: a body's id
