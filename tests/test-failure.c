@@ -48,7 +48,7 @@ test_steel_rods (void)
 	{
 		const gdouble share = 0.197 / (0.197 + mark.back_mass);
 
-		physics_check ("bullets", "Speed of rod and plug after 350 m/s", "Recht and Ipson 1963", "m/s",
+		physics_check ("bullets", "Speed of rod and plug after 350 m/s", "the rule itself: Recht and Ipson 1963", "m/s",
 		               share * sqrt (350.0 * 350.0 - mark.limit * mark.limit), mark.speed_out, 1.0);
 	}
 	/* just below: a dent and no hole */
@@ -69,7 +69,25 @@ test_steel_bullets (void)
 	g_assert_true (mark.through);
 	g_assert_cmpint (mark.way, ==, LRG_FAILURE_WAY_HOLE);
 	g_assert_cmpuint (mark.petals, >=, 4);
-	physics_check ("bullets", "9 mm at 370 m/s behind 2 mm of steel", "J. Eng. Sust. Dev. 29 (2025), measured", "m/s", 253.0, mark.speed_out, 38.0);
+	/* the steel of that paper is stronger: 466 + 338 e^0.71 MPa, which necks at 482, and
+	 * 1 + 0.031 ln of the rate, 1.21 at a thousand a second.  The rule of UFC 4-023-07 says 300 m/s for mild
+	 * steel, so what was measured there and that rule do not agree with each other either */
+	{
+		Stuff paper = stuff_mild_steel;
+		guint i;
+
+		for (i = 0; paper.numbers[i].property != NULL; i++)
+			if (g_str_equal (paper.numbers[i].property, "yield-strength"))
+				paper.numbers[i].value = 1.21 * 466e6;
+			else if (g_str_equal (paper.numbers[i].property, "tensile-strength"))
+				paper.numbers[i].value = 1.21 * 482e6;
+			else if (g_str_equal (paper.numbers[i].property, "rate-constant"))
+				paper.numbers[i].value = 1e30;
+		load.mass = 0.0085;
+		mark = strike_one (&paper, 0.002, &load);
+		physics_check ("bullets", "9 mm at 370 m/s behind 2 mm of their steel", "J. Eng. Sust. Dev. 29 (2025), one measured", "m/s", 253.0, mark.speed_out, 45.0);
+		load.mass = 0.008;
+	}
 	/* a pistol bullet flattens on 5 mm and dents it by some millimetres */
 	mark = strike_one (&stuff_mild_steel, 0.005, &load);
 	g_assert_false (mark.through);
@@ -95,7 +113,7 @@ test_steel_bullets (void)
 	physics_check ("bullets", "The same at 159 m/s", "Hub et al. 2012, measured", "m/s", 117.0, mark.speed_out, 20.0);
 	load.speed = 101.0;
 	mark = strike_one (&stuff_2024, 0.0012, &load);
-	physics_check ("bullets", "The same at 101 m/s", "Hub et al. 2012, measured", "m/s", 40.0, mark.speed_out, 25.0);
+	physics_check ("bullets", "The same at 101 m/s", "Hub et al. 2012, measured", "m/s", 40.0, mark.speed_out, 20.0);
 	/* UFC 4-023-07, table 5-3: 14 mm of mild steel stop .308 ball of UL 752 level 5 */
 	load_308 (&load, 838.0);
 	{
@@ -136,7 +154,33 @@ test_wood (void)
 	physics_check ("bullets", ".308 at 828 m/s into spruce", "387 ± 45 mm, BioResources", "mm", 387.0, 1e3 * mark.depth, 45.0);
 	load_223 (&load, 970.8);
 	mark = strike_one (&stuff_pine, 1.0, &load);
-	physics_check ("bullets", ".223 at 971 m/s into spruce", "317 ± 59 mm, BioResources", "mm", 317.0, 1e3 * mark.depth, 85.0);
+	physics_check ("bullets", ".223 at 971 m/s into spruce", "317 ± 59 mm, BioResources", "mm", 317.0, 1e3 * mark.depth, 59.0);
+	/* Balls of steel, 12.7 mm and 8.36 g, into cross-laminated spruce, pine and fir of 455
+	 * kg/m3 and 2690 N (Janka), and southern pine of 548 kg/m3 and 2920 N: Sanborn et al.
+	 * 2019, read off their figure 6.  How hard wood resists was fitted to these; bullets
+	 * and other woods were not looked at for it. */
+	{
+		static const struct { gdouble density; gdouble hardness; gdouble speed; gdouble depth; gdouble spread; const gchar *name; } balls[] = {
+			{ 455.0, 26.9e6, 427.0, 117.0, 25.0, "spruce, pine and fir" }, { 455.0, 26.9e6, 762.0, 262.0, 25.0, "spruce, pine and fir" },
+			{ 548.0, 29.2e6, 762.0, 218.0, 35.0, "southern pine" }, { 548.0, 29.2e6, 1040.0, 298.0, 35.0, "southern pine" }
+		};
+		guint i;
+		guint k;
+
+		for (i = 0; i < G_N_ELEMENTS (balls); i++)
+		{
+			Stuff wood = stuff_pine;
+
+			for (k = 0; wood.numbers[k].property != NULL; k++)
+				if (g_str_equal (wood.numbers[k].property, "density"))
+					wood.numbers[k].value = balls[i].density;
+				else if (g_str_equal (wood.numbers[k].property, "hardness"))
+					wood.numbers[k].value = balls[i].hardness;
+			lrg_load_init_projectile (&load, LRG_LOAD_NOSE_ROUND, 0.00836, 0.0127, balls[i].speed, 0.0);
+			physics_check ("bullets", physics_words ("Ball of steel, 12.7 mm, at %.0f m/s into %s", balls[i].speed, balls[i].name), "Sanborn et al. 2019, measured (fitted to it)",
+			               "mm", balls[i].depth, 1e3 * strike_one (&wood, 1.0, &load).depth, balls[i].spread);
+		}
+	}
 	/* a board: a small hole in front, long splinters behind */
 	load_9mm (&load, 370.0);
 	mark = strike_one (&stuff_pine, 0.02, &load);
@@ -163,7 +207,7 @@ test_concrete (void)
 
 		(void) lrg_failure_panel_add_layer (panel, ask_stuff, (gpointer) &stuff_concrete, 1.0, 0.0);
 		marks = lrg_failure_panel_strike (panel, &load);
-		physics_check ("bullets", "100 kg of steel, 20 cm across, at 100 m/s into 1 m of concrete", "NDRC", "mm", 2.0 * sqrt (g) * 200.0,
+		physics_check ("bullets", "100 kg of steel, 20 cm across, at 100 m/s into 1 m of concrete", "the rule itself: NDRC 1946", "mm", 2.0 * sqrt (g) * 200.0,
 		               1e3 * g_array_index (marks, LrgFailureMark, 0).depth, 1.0);
 	}
 	/* UFC 4-023-07, table 5-3: 100 mm of concrete stop .308 ball, 64 mm the .44 */
@@ -240,7 +284,7 @@ test_glass (void)
 	mark = strike_one (&stuff_tempered, 0.006, &load);
 	g_assert_cmpint (mark.way, ==, LRG_FAILURE_WAY_SHATTER);
 	/* EN 12150-1: at least 40 pieces in 50 x 50 mm */
-	physics_check ("bullets", "Side of a crumb of tempered glass", "EN 12150-1: 40 in 5 x 5 cm", "mm", 7.9, 1e3 * mark.fragment_size, 0.5);
+	physics_check ("bullets", "Side of a crumb of tempered glass", "set by it: EN 12150-1, 40 in 5 x 5 cm", "mm", 7.9, 1e3 * mark.fragment_size, 0.5);
 }
 
 static void
@@ -266,21 +310,41 @@ test_soft (void)
 	g_assert_cmpfloat (mark.turn, >, 3.0);
 }
 
-/* Patents US 7968475: 9 mm FMJ of 124 grain on aramid cloth, V50 of 483 m/s at
- * 4.88 kg/m2 and 488 m/s at 5.23 kg/m2 (the curve was fitted to these). */
+/* US patent 7968475: 9 mm FMJ of 124 grain on aramid cloth, V50 of 483 m/s at 4.88
+ * kg/m2 and 488 m/s at 5.23 kg/m2; the fragment of 17 grain, 558 and 577.  The curve was
+ * fitted to these.  US patent 8443706 was not looked at for it: Kevlar KM2, which is 1.091
+ * times as good by Cunniff's own number (682 for 625 m/s), .44 Magnum and the fragment. */
 static void
 test_cloth (void)
 {
+	static const struct { const gchar *what; gdouble weight; gdouble mass; gdouble wide; LrgLoadNose nose; gdouble strength; gboolean km2; gdouble measured; gdouble allowed; } shots[] = {
+		{ "9 mm on 4.88 kg/m² of aramid, half get through", 4.88, 0.00804, 0.009, LRG_LOAD_NOSE_ROUND, 1e8, FALSE, 483.0, 25.0 },
+		{ "The same, 5.23 kg/m²", 5.23, 0.00804, 0.009, LRG_LOAD_NOSE_ROUND, 1e8, FALSE, 488.0, 25.0 },
+		{ "A fragment of 1.1 g on 4.88 kg/m²", 4.88, 0.0011, 0.00546, LRG_LOAD_NOSE_FLAT, 1e9, FALSE, 558.0, 25.0 },
+		{ "The same, 5.23 kg/m²", 5.23, 0.0011, 0.00546, LRG_LOAD_NOSE_FLAT, 1e9, FALSE, 577.0, 25.0 },
+		{ ".44 Magnum on 5.0 kg/m² of KM2", 5.0, 0.01555, 0.0109, LRG_LOAD_NOSE_ROUND, 6e7, TRUE, 478.0, 40.0 },
+		{ "A fragment of 1.1 g on 5.17 kg/m² of KM2", 5.17, 0.0011, 0.00546, LRG_LOAD_NOSE_FLAT, 1e9, TRUE, 620.0, 25.0 }
+	};
 	LrgLoad        load;
 	LrgFailureMark mark;
+	guint          i;
+	guint          k;
 
+	for (i = 0; i < G_N_ELEMENTS (shots); i++)
+	{
+		Stuff cloth = stuff_aramid;
+
+		for (k = 0; shots[i].km2 && cloth.numbers[k].property != NULL; k++)
+			if (g_str_equal (cloth.numbers[k].property, "tensile-strength"))
+				cloth.numbers[k].value *= pow (682.0 / 625.0, 3.0);
+		lrg_load_init_projectile (&load, shots[i].nose, shots[i].mass, shots[i].wide, 436.0, shots[i].strength);
+		physics_check ("bullets", shots[i].what, shots[i].km2 ? "US patent 8443706, measured" : "US patent 7968475, measured (fitted to it)", "m/s",
+		               shots[i].measured, limit_of (&cloth, shots[i].weight / 800.0, &load), shots[i].allowed);
+	}
 	load_9mm (&load, 436.0);
 	mark = strike_one (&stuff_aramid, 4.88 / 800.0, &load);
 	g_assert_false (mark.through);
 	g_assert_cmpint (mark.way, ==, LRG_FAILURE_WAY_DENT);
-	physics_check ("bullets", "9 mm on 4.88 kg/m² of aramid, half get through", "US patent 7968475, measured (fitted to it)", "m/s", 483.0, mark.limit, 25.0);
-	physics_check ("bullets", "The same, 5.23 kg/m²", "US patent 7968475, measured (fitted to it)", "m/s", 488.0,
-	               limit_of (&stuff_aramid, 5.23 / 800.0, &load), 25.0);
 	/* Cunniff: with the cube root of what the thread takes times the speed of sound */
 	{
 		Stuff strong = stuff_aramid;
@@ -289,7 +353,7 @@ test_cloth (void)
 		for (i = 0; strong.numbers[i].property != NULL; i++)
 			if (g_str_equal (strong.numbers[i].property, "tensile-strength"))
 				strong.numbers[i].value *= 2.0;
-		physics_check ("bullets", "Limit with thread twice as strong, times", "Cunniff 1999", "", cbrt (2.0),
+		physics_check ("bullets", "Limit with thread twice as strong, times", "the rule itself: Cunniff 1999", "", cbrt (2.0),
 		               strike_one (&strong, 4.88 / 800.0, &load).limit / mark.limit, 0.001);
 	}
 }
@@ -324,8 +388,37 @@ test_blow (void)
 		const gdouble energy = 0.5 * force * force * 0.0056 * 0.25 / d;
 		const gdouble moved = 0.25 * 2500.0 * 0.25 * 0.004;
 
-		physics_check ("blows", "Ball of 1 kg that breaks 0.5 x 0.5 m of 4 mm glass", "Timoshenko and Roark, plates", "m/s",
+		physics_check ("blows", "Ball of 1 kg that breaks 0.5 x 0.5 m of 4 mm glass", "the rule itself: Timoshenko and Roark, plates", "m/s",
 		               sqrt (2.0 * energy * (1.0 + moved)), speed, 0.03 * speed + 0.02);
+	}
+	/* a heavy ball that tears a plate of steel: the rule of the Ballistic Research
+	 * Laboratory for missiles, 1.44e9 (h d)^1.5, itself good to some 30 % */
+	{
+		static const gdouble thick[] = { 0.001, 0.002, 0.004, 0.008 };
+		guint                i;
+
+		for (i = 0; i < G_N_ELEMENTS (thick); i++)
+		{
+			LrgLoad       heavy;
+			gdouble       low = 0.0;
+			gdouble       high = 100.0;
+			const gdouble rule = 1.4402e9 * pow (thick[i] * 0.05, 1.5);
+
+			lrg_load_init (&heavy, LRG_LOAD_BLOW);
+			heavy.mass = 50.0;
+			heavy.diameter = 0.05;
+			heavy.nose = LRG_LOAD_NOSE_ROUND;
+			while (high - low > 1e-4)
+			{
+				heavy.speed = 0.5 * (low + high);
+				if (strike_one (&stuff_mild_steel, thick[i], &heavy).through)
+					high = heavy.speed;
+				else
+					low = heavy.speed;
+			}
+			physics_check ("blows", physics_words ("Ball of 50 kg, 5 cm across, that tears %.0f mm of steel", 1e3 * thick[i]), "Ballistic Research Laboratory's rule for missiles", "J",
+			               rule, 25.0 * high * high, 0.5 * rule);
+		}
 	}
 	/* harder: it goes through and pieces fall */
 	ball.speed = 10.0;
@@ -367,7 +460,7 @@ test_pressure (void)
 			else
 				low = load.pressure;
 		}
-		physics_check ("blows", "Pressure that breaks 0.5 x 0.5 m of 4 mm glass, held", "Timoshenko, table 35", "kPa", 1e-3 * breaks, 1e-3 * high,
+		physics_check ("blows", "Pressure that breaks 0.5 x 0.5 m of 4 mm glass, held", "the rule itself: Timoshenko, table 35", "kPa", 1e-3 * breaks, 1e-3 * high,
 		               0.01e-3 * breaks);
 		load.pressure = 1.02 * high;
 		mark = strike_one (&stuff_glass, 0.004, &load);
@@ -379,6 +472,20 @@ test_pressure (void)
 	load.pressure = 1e8;
 	mark = strike_one (&stuff_mild_steel, 0.002, &load);
 	g_assert_cmpint (mark.way, ==, LRG_FAILURE_WAY_TEAR);
+	/* Johns and Clubley 2013 (eprints.soton.ac.uk/359821): sixteen panes of 4 mm behind
+	 * walls, 38.8 kPa and 724 kPa ms as it was thrown back; every one broke within 4 ms.
+	 * How large they were is not in what was read: any size of a window does. */
+	{
+		g_autoptr(LrgFailurePanel) window = lrg_failure_panel_new (1.2, 1.2, TRUE);
+		g_autoptr(GArray)          marks = NULL;
+
+		(void) lrg_failure_panel_add_layer (window, ask_stuff, (gpointer) &stuff_glass, 0.004, 0.0);
+		lrg_load_init (&load, LRG_LOAD_BLAST);
+		load.pressure = 38.8e3;
+		load.duration = 2.0 * 724.0 / 38.8e3;
+		marks = lrg_failure_panel_strike (window, &load);
+		g_assert_cmpint (g_array_index (marks, LrgFailureMark, 0).way, ==, LRG_FAILURE_WAY_SHATTER);
+	}
 	/* a blast: Nurick and Martin 1989 */
 	lrg_load_init (&load, LRG_LOAD_BLAST);
 	load.pressure = 2e7;
@@ -387,7 +494,7 @@ test_pressure (void)
 	{
 		const gdouble number = 0.5 * 2e7 * 1e-4 * 0.25 / (2.0 * 9e-6 * sqrt (0.25 * 7850.0 * 250e6));
 
-		physics_check ("blows", "Dent of a blast of 1 kPa s in 0.5 x 0.5 m of 3 mm steel", "Nurick and Martin 1989, fit to tests", "mm",
+		physics_check ("blows", "Dent of a blast of 1 kPa s in 0.5 x 0.5 m of 3 mm steel", "the rule itself: Nurick and Martin 1989, fit to tests", "mm",
 		               3.0 * (0.480 * number + 0.277), 1e3 * mark.dent_depth, 0.1);
 	}
 }

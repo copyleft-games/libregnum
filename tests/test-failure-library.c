@@ -71,12 +71,73 @@ test_wood (void)
 	 * the library; spruce is its like. */
 	g_assert_true (shoot ("spruce", 0.05, 0.008, 331.0).through);
 	g_assert_true (shoot ("spruce", 0.1, 0.008, 331.0).through);
-	g_assert_true (shoot ("oak", 0.05, 0.008, 331.0).through);
-	mark = shoot ("oak", 0.1, 0.008, 331.0);
+	g_assert_true (shoot ("european-oak", 0.05, 0.008, 331.0).through);
+	mark = shoot ("european-oak", 0.1, 0.008, 331.0);
 	g_assert_false (mark.through);
-	physics_check ("bullets", "9 mm at 331 m/s into oak", "33rd DAAAM Symposium (2022), measured", "mm", 68.5, 1e3 * mark.depth, 20.0);
+	physics_check ("bullets", "9 mm at 331 m/s into European oak", "33rd DAAAM Symposium (2022), measured", "mm", 68.5, 1e3 * mark.depth, 7.0);
 	physics_check ("bullets", "9 mm at 312 m/s into spruce of the library", "cross-laminated panels, 120 to 160 mm, BioResources", "mm", 140.0,
-	               1e3 * shoot ("spruce", 0.4, 0.008, 312.0).depth, 30.0);
+	               1e3 * shoot ("spruce", 0.4, 0.008, 312.0).depth, 20.0);
+}
+
+static LrgFailureMark
+fire (const gchar *name,
+      gdouble      thickness,
+      LrgLoadNose  nose,
+      gdouble      mass,
+      gdouble      diameter,
+      gdouble      length,
+      gdouble      speed,
+      gdouble      strength,
+      gdouble      degrees)
+{
+	g_autoptr(LrgFailurePanel) panel = lrg_failure_panel_new (1.0, 1.0, TRUE);
+	g_autoptr(GArray)          marks = NULL;
+	LrgLoad                    load;
+
+	lrg_load_init_projectile (&load, nose, mass, diameter, speed, strength);
+	load.length = length;
+	load.angle = degrees * G_PI / 180.0;
+	(void) lrg_failure_panel_add_layer (panel, lrg_substance_ask, get (name), thickness, 0.0);
+	marks = lrg_failure_panel_strike (panel, &load);
+	return g_array_index (marks, LrgFailureMark, 0);
+}
+
+/* What the laws were not made with. */
+static void
+test_others (void)
+{
+	LrgFailureMark mark;
+
+	/* pistol bullets of middle calibres lose 40 to 50 ft/s in half an inch of it */
+	mark = shoot ("gypsum-board", 0.0127, 0.008, 360.0);
+	physics_check ("bullets", "What 9 mm at 360 m/s loses in 12.7 mm of gypsum board", "AFTE, Drywall: 12 to 15 m/s", "m/s", 13.5, 360.0 - mark.speed_out, 2.0);
+	mark = fire ("gypsum-board", 0.0127, LRG_LOAD_NOSE_ROUND, 0.0149, 0.01145, 0.0, 260.0, 1e8, 0.0);
+	physics_check ("bullets", "What .45 at 260 m/s loses in it", "AFTE, Drywall: 12 to 15 m/s", "m/s", 13.5, 260.0 - mark.speed_out, 2.0);
+	/* Materials 13 (2020) 5243: 7.62 mm at 845 m/s into a box of sand */
+	mark = fire ("sand", 1.0, LRG_LOAD_NOSE_POINTED, 0.00965, 0.00782, 0.0286, 845.0, 1e8, 0.0);
+	physics_check ("bullets", "7.62 mm M80 at 845 m/s into sand", "Materials 13 (2020) 5243, measured", "mm", 126.0, 1e3 * mark.depth, 35.0);
+	mark = fire ("sand", 1.0, LRG_LOAD_NOSE_POINTED, 0.00975, 0.00782, 0.035, 843.0, 1.9e9, 0.0);
+	physics_check ("bullets", "7.62 mm M61 with a core of steel, the same", "Materials 13 (2020) 5243, measured", "mm", 199.0, 1e3 * mark.depth, 55.0);
+	/* aslant the way through is longer, and a flat hit slides off */
+	g_assert_cmpfloat (fire ("spruce", 0.05, LRG_LOAD_NOSE_ROUND, 0.008, 0.009, 0.0, 360.0, 1e8, 60.0).speed_out, <,
+	                   fire ("spruce", 0.05, LRG_LOAD_NOSE_ROUND, 0.008, 0.009, 0.0, 360.0, 1e8, 0.0).speed_out);
+	mark = fire ("mild-steel", 0.004, LRG_LOAD_NOSE_ROUND, 0.008, 0.009, 0.0, 360.0, 1e8, 80.0);
+	g_assert_false (mark.through);
+	g_assert_cmpfloat (mark.speed_out, >, 200.0);
+	/* what nobody shoots at: a loaf, a pillow, a gold bar, a sandbag, a snowdrift */
+	mark = shoot ("bread", 0.1, 0.008, 360.0);
+	g_assert_true (mark.through);
+	g_assert_cmpfloat (mark.speed_out, >, 280.0);
+	mark = shoot ("down", 0.15, 0.008, 360.0);
+	g_assert_true (mark.through);
+	g_assert_cmpfloat (mark.speed_out, >, 350.0);
+	mark = shoot ("gold", 0.02, 0.008, 360.0);
+	g_assert_false (mark.through);
+	mark = shoot ("sand", 0.3, 0.008, 360.0);
+	g_assert_false (mark.through);
+	mark = shoot ("ice", 0.3, 0.013, 260.0);
+	g_assert_false (mark.through);
+	g_assert_cmpfloat (mark.depth, >, 0.03);
 }
 
 static void
@@ -86,14 +147,12 @@ test_steel (void)
 	static const gdouble thick[] = { 0.002, 0.003, 0.004, 0.006 };
 	guint                i;
 
-	physics_check ("bullets", "9 mm at 370 m/s behind 2 mm of S235 of the library", "J. Eng. Sust. Dev. 29 (2025), measured", "m/s", 253.0,
-	               shoot ("mild-steel", 0.002, 0.008, 370.0).speed_out, 25.0);
 	for (i = 0; i < G_N_ELEMENTS (thick); i++)
 	{
 		const gdouble rule = 1.1275 * pow (thick[i] / 0.009, 0.8) * 27.0 * log10 (130.0) / sqrt (0.008);
 
 		physics_check ("bullets", physics_words ("Limit of 9 mm on %.0f mm of S235", 1e3 * thick[i]), "UFC 4-023-07, equation 5-4", "m/s", rule,
-		               shoot ("mild-steel", thick[i], 0.008, 360.0).limit, 0.12 * rule);
+		               shoot ("mild-steel", thick[i], 0.008, 360.0).limit, 0.1 * rule);
 	}
 }
 
@@ -205,6 +264,7 @@ main (int   argc,
 {
 	g_test_init (&argc, &argv, NULL);
 	g_test_add_func ("/failure-library/wood", test_wood);
+	g_test_add_func ("/failure-library/others", test_others);
 	g_test_add_func ("/failure-library/steel", test_steel);
 	g_test_add_func ("/failure-library/concrete", test_concrete);
 	g_test_add_func ("/failure-library/cloth", test_cloth);
