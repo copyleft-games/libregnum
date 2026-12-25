@@ -1,0 +1,116 @@
+* What years do
+:PROPERTIES:
+:CUSTOM_ID: ageing
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Substance]]* > What years do
+#+end_quote
+
+Metal rusts, wood rots, plastic gets brittle, frost and salt break stone, paint keeps all that off until it is worn. An =LrgAgeing= is a thing of some thickness in a climate. Nothing is reckoned while nobody looks: =lrg_ageing_look()= works out ten years at once, in some 20 µs, and gives what a look in every frame would have given. Since 0.36. What heat does is on [[file:heating.org][a page of its own]].
+
+[[file:images/ageing-years.png]]
+
+Thirty-two years at the sea (=examples/ageing=).
+
+** It is off until you switch it on
+:PROPERTIES:
+:CUSTOM_ID: ageing-settings
+:END:
+No part of this happens in a game that does not ask. Each part has a speed in an =LrgAgeingSettings=: 0 is off, 1 as in life, 10 ten times as fast. Each works without the others. The constants behind the laws are settings too, with the real ones as defaults.
+
+For a project, in =project.ryaml=:
+
+#+begin_src yaml
+ageing:
+  corrosion: 10      # rust, ten times as fast as in life
+  coats: on          # paint keeps it off
+  creep: on          # and it goes under the paint from a scratch
+  water-splash: 6    # a constant: worse where waves wet it
+#+end_src
+
+For a level, a node with =ageing-settings3d=; for a single thing, =ageing3d=, which has all settings for itself:
+
+#+begin_src yaml
+- name: Time
+  components: [{type: ageing-settings3d, props: {corrosion: 1, rot: 1}}]
+- name: Hatch
+  visual: {kind: primitive, primitive: cube}
+  components:
+    - {type: ageing3d, props: {material: mild-steel, thickness: 0.004, climate: sea, years: 20, coat: paint, coats: 1, tints: true}}
+#+end_src
+
+What is not set (-1 in the editor) is as in the level, then as in the project, then off. In code:
+
+#+begin_src c
+static void
+rust_only (void)
+{
+	LrgAgeingSettings            *project = lrg_ageing_settings_get_default ();
+	g_autoptr(LrgAgeingSettings)  relic = lrg_ageing_settings_new (project);
+
+	lrg_ageing_settings_set (project, "corrosion", 1.0);
+	lrg_ageing_settings_set (relic, "corrosion", 0.0);     /* one thing that never rusts */
+}
+#+end_src
+
+=lrg_ageing_settings_set_all()= switches all on or off, =lrg_ageing_settings_unset()= goes back to the parent, =lrg_ageing_settings_is_set()= and =lrg_ageing_settings_get()= ask. =lrg_ageing_settings_load_file()=, =lrg_ageing_settings_load_data()= and =lrg_ageing_settings_to_data()= read and write the block. =lrg_ageing_settings_list_parts()=, =lrg_ageing_settings_list_numbers()= and =lrg_ageing_settings_describe()= list everything with a sentence and a unit. =lrg_ageing_settings_get_for_world()= is what counts in a level. =lrg_ageing_set_settings()= and =lrg_heating_set_settings()= give a thing its own. Switching a part off keeps what it has done.
+
+The parts that go by years: =corrosion=, =pitting=, =rot=, =sun=, =warmth=, =fading=, =chalking=, =rain=, =frost=, =carbonation=, =salting=, =rubbing=, =coats=, =creep=, =galvanic=. A law of your own is a part by its name.
+
+** A thing
+:PROPERTIES:
+:CUSTOM_ID: ageing-thing
+:END:
+#+begin_src c
+static gdouble
+old_plate (LrgSubstance *steel,
+           LrgSubstance *paint)
+{
+	g_autoptr(LrgClimate) sea = lrg_climate_new ("sea");
+	g_autoptr(LrgAgeing)  plate = lrg_ageing_new_of (steel, 0.004, 1);
+	g_autoptr(LrgAgeing)  coat = lrg_ageing_new_of (paint, 160e-6, 1);
+
+	lrg_ageing_set_climate (plate, sea);
+	lrg_ageing_add_coat (plate, coat);
+	lrg_ageing_scratch (plate, 2.0, 1e-3);        /* two metres of scratch on a square metre */
+	lrg_ageing_look (plate, 20.0 * LRG_YEAR);
+	return lrg_ageing_get_creep (plate);          /* m that rust has gone under the paint */
+}
+#+end_src
+
+An aged thing answers =lrg_ageing_ask()= by the common names, as its material does: whoever asks a material for its strength can ask the old thing. =lrg_ageing_get_thickness()= is what is left, =lrg_ageing_get_mass()= the books: what is left, what lies on it as rust, what rain took. =lrg_ageing_save()= and =lrg_ageing_load()= keep it.
+
+- *Coats* are things too, up to four, each of its own material. Zinc goes on protecting steel where it is scratched, for it is the baser metal.
+- *Two metals in one water*: =lrg_ageing_set_partner()=.
+- *Steel in concrete*: =lrg_ageing_set_inside()=. It begins to rust when air or salt have come so deep, and its rust cracks the concrete: =lrg_ageing_get_crack_width()=.
+- *Rubbing*: =lrg_ageing_rub()= (Archard).
+- *A picture of the face*: =lrg_ageing_keep_map()= when it is new, =lrg_ageing_fill_map()= for colours, relief, holes. Where rust is follows the numbers; the patches and the runs below a scratch are made up.
+- *An LrgCondition* is told by =lrg_ageing_tell_condition()= and =lrg_heating_tell_condition()=. Call =lrg_ageing_prepare_kinds()= first, or a thing rusts twice.
+
+** Laws
+:PROPERTIES:
+:CUSTOM_ID: ageing-laws
+:END:
+| Law | By | From |
+|-----+----+------|
+| =corrosion= | humidity, salt, sulphur dioxide, warmth, water, oxygen | ISO 9223 and 9224; EN 1993-5 under water |
+| =pitting= | salt, warmth | cube root of time (Aziz and Godard) |
+| =rot= | moisture, warmth, air | dose of Thelandersson and others 2011, mass lost by Viitanen, strength by Winandy |
+| =sun=, =warmth= | sunlight; Arrhenius | halvings of how far it stretches |
+| =fading=, =chalking= | sunlight | doses |
+| =rain= | rain, its acid, sulphur dioxide | Lipfert 1989 |
+| =frost= | freezing full of water, salt | Fagerlund's critical saturation |
+| =carbonation=, =salting= | humidity; salt | fib Model Code; Fick, Life-365 |
+
+Which law concerns a material is said by its numbers alone. All of them, with units, are described in =lrg-ageing-law.h=. A law of your own is a subclass of =LrgAgeingLaw= that is registered with =lrg_ageing_law_register()=, as the built-in ones are; it gives a rate, how it slows down, and what an amount does to a property.
+
+=lrg_climate_new()= has =country=, =town=, =industry=, =sea=, =splash=, =under-sea=, =under-water=, =sea-floor=, =indoors=, =cellar=, =desert=, =jungle= and =arctic=; =lrg_climate_set_func()= takes the weather of your game.
+
+** How good it is
+:PROPERTIES:
+:CUSTOM_ID: ageing-limits
+:END:
+- The [[file:../air/physics.org::#checks-ageing][checks]] hold the laws against the standards. The standards themselves are good to a third or so for steel and a half for other metals.
+- Sunlight on plastic, creeping rust, pits, frost and all colours are guesses of the right size; the files say so.
+- A law sees the mean of a face. Corners, joints and puddles, where things rust first in life, are not known to it.
+- Magnesium burns as if it were wood: its smoke is counted as gas of carbon and hydrogen.

@@ -118,7 +118,7 @@ First tests that people can judge: one bullet, five materials, three thicknesses
 | 1b Weight | Started 2026-12-24 (=materials/weight=) |
 | 2 What happens | Started 2026-12-24 (=materials/fail=) |
 | 4 Condition | Beads and liquids that cling started (=materials/drops=); soaking waits for phase 0 |
-| 5 Time and heat | Started (=materials/time=) |
+| 5 Time and heat | Built on =materials/time2=: laws, heat, joins, settings, films; what is guessed is on the pages ([[file:../modules/substance/ageing.org][years]], [[file:../modules/substance/heating.org][heat]]) |
 | 6 Direction, joints, change | Started (=materials/make=); loose stuff later |
 | 3, 7 | Not begun |
 

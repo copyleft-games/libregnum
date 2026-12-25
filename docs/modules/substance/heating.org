@@ -1,0 +1,74 @@
+* What heat does
+:PROPERTIES:
+:CUSTOM_ID: heating
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Substance]]* > What heat does
+#+end_quote
+
+An =LrgHeating= is a plate, a bar or a ball that is heated and cooled. It is cut into layers, and heat goes through them. From that and the numbers of its material follows the rest: water boils off, steel gets soft and blue, aluminium melts and runs, wood chars, plastic drips and burns, paper leaves its ash, glass cracks under cold water. Since 0.36.
+
+[[file:images/ageing-fire.png]]
+
+Five materials over burning oil (=examples/ageing --fire=).
+
+** It is off until you switch it on
+:PROPERTIES:
+:CUSTOM_ID: heating-settings
+:END:
+As with [[file:ageing.org::#ageing-settings][what years do]], in the same block, level node, component and class:
+
+| Part | |
+|------+-|
+| =heat= | heat goes through things; the others need it |
+| =melting=, =charring=, =burning=, =glowing= | each by itself: something may char and smoke and never burn |
+| =heat-cracks=, =scale= | glass that breaks; oxide and its colours on steel |
+| =heat-to-fire=, =heat-to-air=, =heat-to-liquid=, =to-condition= | what the thing gives to and takes from the rest of the world |
+
+Fires, air and liquids stay as they are for whatever is not joined to them.
+
+** A thing in a fire
+:PROPERTIES:
+:CUSTOM_ID: heating-thing
+:END:
+#+begin_src c
+static gdouble
+beam_in_a_fire (LrgSubstance *oak)
+{
+	g_autoptr(LrgHeating) beam = lrg_heating_new_of (oak, LRG_HEAT_PLATE, 0.10, 0.0, 293.15);
+	LrgHeatFace           fire;
+
+	lrg_heat_face_init (&fire, 1100.0, 25.0);
+	fire.flame = TRUE;
+	fire.oxygen = 0.5;
+	lrg_heating_set_face (beam, 0, &fire);
+	lrg_heating_advance (beam, 1800.0);           /* half an hour in one call */
+	return lrg_heating_get_sound_thickness (beam);  /* m that still bear */
+}
+#+end_src
+
+- *What it is like*: =lrg_heating_get_temperature()= at a depth, =lrg_heating_get_char_depth()=, =lrg_heating_get_molten_share()=, =lrg_heating_is_burning()=, =lrg_heating_get_tint()=, and =lrg_heating_ask()= by the common names.
+- *What it bears*: =lrg_heating_get_moment()= and =lrg_heating_get_bow()=, layer by layer with the stress and strain of EN 1993-1-2.
+- *The books*: =lrg_heating_get_books()= says to the gram and the joule what became of it. What there was is what is there as solid, char, ash and water, and what went as melt, slag, steam, smoke and gas.
+- *Two that touch*: =lrg_heating_touch()=. *A splash or a laser*: =lrg_heating_give_heat()=.
+
+** Joined to the world
+:PROPERTIES:
+:CUSTOM_ID: heating-joins
+:END:
+| Function | |
+|----------+-|
+| =lrg_heating_join_fire()= | a fire of =LrgFireSystem= heats it, and its flames light that fire |
+| =lrg_heating_join_air()= | a room of =LrgAirGas= gets its heat, steam, soot and gases and gives the oxygen; in a shut room the flames go out. What the thing lost the room has, to the gram and by the elements |
+| =lrg_heating_create_melt()=, =lrg_heating_pour()= | what melts is a liquid of =LrgLiquidParticles= that runs, floats its slag and sets |
+| =lrg_heating_leave()= | after a fire, an =LrgAgeing= goes on as thin as the fire left it |
+
+** How good it is
+:PROPERTIES:
+:CUSTOM_ID: heating-limits
+:END:
+- Heat goes in one direction, through the thickness. A long thing is several =LrgHeating= side by side, as in the example, and they do not warm each other.
+- Flames are a rate and a warmth at the face, no gas that moves; what they look like is up to the game.
+- Unburnt smoke is split into soot, methane, carbon monoxide and dioxide and water so that carbon, hydrogen and oxygen are kept. Four tenths of the oxygen as water and three parts of monoxide to one of dioxide are a guess.
+- Melt runs off as a film that is as thick as gravity and its viscosity leave it (Nusselt). A pool that burns is not reckoned.
+- Yields of soot are Tewarson's from memory; the files say where each number is from.

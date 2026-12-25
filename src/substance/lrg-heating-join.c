@@ -182,6 +182,9 @@ lrg_heating_create_melt (LrgHeating *self,
 	melt->emissivity = (gfloat) ageing_within (ageing_or (_lrg_heating_ask_cold (self, "emissivity"), 0.8), 0.02, 1.0);
 	if (slag)
 		return melt;
+	/* plastic is cloudy when it is molten, wax and fat are clearer: a guess */
+	if (burns > 0.0)
+		melt->absorption[0] = melt->absorption[1] = melt->absorption[2] = 350.0f;
 	melt->color[0] = (gfloat) ageing_within (ageing_or (_lrg_heating_ask_cold (self, "red"), 0.6), 0.0, 1.0);
 	melt->color[1] = (gfloat) ageing_within (ageing_or (_lrg_heating_ask_cold (self, "green"), 0.6), 0.0, 1.0);
 	melt->color[2] = (gfloat) ageing_within (ageing_or (_lrg_heating_ask_cold (self, "blue"), 0.6), 0.0, 1.0);

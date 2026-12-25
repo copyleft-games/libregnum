@@ -96,6 +96,47 @@ A bare number in a file is in the unit of this table. "From" and "to" are what i
 | =electrode-potential= | V | -1.7 V | 0.4 V | in sea water, against calomel; the lower of two is eaten |
 | =rot-rate= | 1/s | 0 1/s | 31.5576 1/year | share of its mass lost when damp, warm and in air |
 |--+--+--+--+--|
+| /burning/ | | | | |
+| =bound-water= |  | 0 | 0.3 | kg of water by kg of dry material that its density and its other numbers have in them |
+| =pyrolysis-heat= | J/kg | -2e6 | 5e6 | to take a hot kilogram apart into gas and char |
+| =pyrolysis-energy= | J/mol | 5e4 | 5e5 | Arrhenius' energy of that |
+| =oxide-growth= | m2/s | 0 | 1e-6 | of the oxide heat makes: half its thickness squared in a second |
+| =oxide-refraction= |  | 1.3 | 4 | refractive index of that oxide |
+| =oxide-absorption= |  | 0 | 3 | its extinction coefficient |
+|--+--+--+--+--|
+| /rust/ | | | | |
+| =corrosion-slowing= |  | 0.2 | 1 | loss goes with time to that power (ISO 9224) |
+| =corrosion-salt-share= |  | 0 | 1 | of its corrosion-rate that is by salt (ISO 9223) |
+| =corrosion-sulphur-power= |  | 0 | 2 | with sulphur dioxide to that power |
+| =corrosion-sulphur-damp= |  | 0 | 0.2 | and by each % of humidity, as an exponent |
+| =corrosion-salt-power= |  | 0 | 2 | with salt to that power |
+| =corrosion-salt-damp= |  | 0 | 0.2 | and by each % of humidity |
+| =corrosion-salt-warm= | 1/K | -0.1 | 0.2 | and by each degree over 10 C |
+| =corrosion-cold= | 1/K | -0.1 | 0.3 | the part by sulphur, for each degree up to 10 C |
+| =corrosion-hot= | 1/K | -0.1 | 0.3 | and how it falls for each degree over that |
+| =pitting-rate= | m/s | 0 | 1e-9 | how deep the deepest pit is after a year in the warm sea |
+| =pitting-point= | K | 250 | 400 | below it there are no pits |
+| =rust-gain= |  | 1 | 4 | kg of rust or patina for a kg of metal |
+| =rust-washes= |  | 0 | 1 | share of it that rain takes along |
+| =rust-turns= | m | 1e-7 | 1e-2 | so much metal lost until its rust has the old colour |
+| =rust-color= | a colour |  |  | of young rust or patina |
+| =old-rust-color= | a colour |  |  | of old rust or patina |
+|--+--+--+--+--|
+| /years/ | | | | |
+| =rot-delay= | s | 0 | 1e10 | damp and warm for so long before rot shows |
+| =sun-dose= | J/m2 | 1e7 | 1e12 | sunlight until it stretches half as far |
+| =sun-energy= | J/mol | 0 | 3e5 | Arrhenius' energy of that |
+| =ageing-life= | s | 1e6 | 1e12 | at 23 C in the air until it stretches half as far |
+| =ageing-energy= | J/mol | 2e4 | 3e5 | Arrhenius' energy of that |
+| =fade-dose= | J/m2 | 1e8 | 1e13 | sunlight until most of its colour is gone |
+| =faded-color= | a colour |  |  | what it fades to |
+| =chalking-rate= | m/s | 0 | 1e-10 | what a full sun takes off paint or bare wood |
+| =creep-rate= | m/s | 0 | 1e-9 | how fast rust goes under a coat of it from a scratch |
+| =rain-loss= |  | 0 | 1e-2 | metres of it that a metre of clean rain takes |
+| =frost-loss= | m | 0 | 1e-3 | what comes off when it freezes full of water |
+| =carbonation-rate= | m | 0 | 0.03 | how deep air takes the lye out of it in a first year |
+| =chloride-diffusivity= | m2/s | 0 | 1e-9 | how fast salt goes into it |
+|--+--+--+--+--|
 | /sound/ | | | | |
 | =sound-speed= | m/s | 1 m/s | 20000 m/s | along a thin bar of it; always sqrt(stiffness / density) |
 | =sound-impedance= | kg/(m2 s) | 1 kg/(m2 s) | 2e+08 kg/(m2 s) | what a wave in it meets; always sqrt(stiffness * density) |

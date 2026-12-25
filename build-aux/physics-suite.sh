@@ -227,7 +227,29 @@ test-ocean-swimmer /ocean/swimmer/speeds
 test-ocean-swimmer /ocean/swimmer/breath
 test-ocean-swimmer /ocean/swimmer/cold
 test-ocean-swimmer /ocean/swimmer/decompression
-test-condition /condition/time/rust"
+test-condition /condition/time/rust
+test-ageing /ageing/air
+test-ageing /ageing/water
+test-ageing /ageing/patina
+test-ageing /ageing/pairs
+test-ageing /ageing/wood-wetness
+test-ageing /ageing/rot
+test-ageing /ageing/brittle
+test-ageing /ageing/stone
+test-ageing /ageing/rubbing
+test-heating /heating/cooling
+test-heating /heating/exact
+test-heating /heating/glass
+test-heating /heating/steel
+test-heating /heating/tint
+test-heating /heating/charring
+test-heating /heating/burning
+test-heating /heating/kinds
+test-heating /heating/melting
+test-heating /heating/steps
+test-heating-join /heating-join/air
+test-heating-join /heating-join/unburnt
+test-ageing-library /ageing-library/eurocodes"
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 

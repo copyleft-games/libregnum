@@ -84,6 +84,9 @@ struct _LrgHeating
 	gfloat              *warmth;          /* J/kg from ROOM, of TABLE */
 	gfloat              *conducts;
 	gfloat              *growth;          /* m2/s of oxide, or NULL */
+	gfloat              *bears;           /* Pa it yields or breaks at, made when it is asked how it bends */
+	gfloat              *stiffs;
+	gdouble              bears_to;        /* the melting and lighting points they are for, in one */
 
 	LrgHeatFace          faces[2];
 	gdouble              skin[2];
@@ -173,6 +176,8 @@ lrg_heating_finalize (GObject *object)
 	g_free (self->warmth);
 	g_free (self->conducts);
 	g_free (self->growth);
+	g_free (self->bears);
+	g_free (self->stiffs);
 	G_OBJECT_CLASS (lrg_heating_parent_class)->finalize (object);
 }
 
@@ -1641,6 +1646,35 @@ typedef struct
 	gdouble across;
 } Section;
 
+/* asks the material once for how strong it is, hot and cold */
+static void
+learn_strength (LrgHeating *self)
+{
+	const gdouble to = MIN (self->melts, 1e6) + 1e7 * MIN (self->lights, 1e6);
+	guint         i;
+
+	if (self->bears != NULL && self->bears_to == to)
+		return;
+	if (self->bears == NULL)
+	{
+		self->bears = g_new (gfloat, TABLE);
+		self->stiffs = g_new (gfloat, TABLE);
+	}
+	self->bears_to = to;
+	for (i = 0; i < TABLE; i++)
+	{
+		const gdouble t = MAX (i * TABLE_STEP, 1.0);
+		gdouble       yields = hot (self, "yield-strength", t);
+
+		if (!isfinite (yields))
+			yields = hot (self, "bending-strength", t);
+		if (!isfinite (yields))
+			yields = hot (self, "tensile-strength", t);
+		self->bears[i] = (gfloat) ageing_within (ageing_or (yields, 0.0), 0.0, 1e15);
+		self->stiffs[i] = (gfloat) ageing_within (ageing_or (hot (self, "stiffness", t), 0.0), 0.0, 1e15);
+	}
+}
+
 static void
 cut (LrgHeating *self,
      Section    *s)
@@ -1649,6 +1683,7 @@ cut (LrgHeating *self,
 	gdouble x = 0.0;
 	guint   j;
 
+	learn_strength (self);
 	measure (self, &p);
 	s->n = self->n;
 	s->across = p.across;
@@ -1656,22 +1691,59 @@ cut (LrgHeating *self,
 	{
 		const Cell   *c = &self->cells[j];
 		const gdouble share = p.wide[j] > 0.0 ? sound (self, j) / volume (self, c) : 0.0;
-		gdouble       yields = hot (self, "yield-strength", c->temperature);
+		const gdouble yields = c->temperature >= self->melts ? 0.0 : look_up (self->bears, c->temperature, NULL);
 		/* the straight part of the curve gets shorter up to 400 degrees C and stays so */
 		const gdouble way = isfinite (self->melts) ? (c->temperature - ROOM) / (self->melts - ROOM) : 0.0;
 
-		if (!isfinite (yields))
-			yields = hot (self, "bending-strength", c->temperature);
-		if (!isfinite (yields))
-			yields = hot (self, "tensile-strength", c->temperature);
 		s->at[j] = x + 0.5 * p.wide[j] - 0.5 * p.across;
 		s->wide[j] = p.wide[j] * share;
-		s->yields[j] = ageing_or (yields, 0.0);
-		s->stiff[j] = ageing_or (hot (self, "stiffness", c->temperature), 0.0);
+		s->yields[j] = MAX (yields, 0.0);
+		s->stiff[j] = c->temperature >= self->melts ? 0.0 : MAX (look_up (self->stiffs, c->temperature, NULL), 0.0);
 		s->even[j] = s->yields[j] * (1.0 - 0.58 * ageing_within ((way - 0.053) / 0.197, 0.0, 1.0));
 		s->grown[j] = self->expansion * (c->temperature - ROOM);
 		x += p.wide[j];
 	}
+}
+
+/* The next try between two that lie on both sides of nothing: by the straight line
+ * between them, where the caller halves an end that stayed twice (Illinois); and every
+ * fourth time the middle. */
+static gdouble
+between_two (gdouble low,
+             gdouble at_low,
+             gdouble high,
+             gdouble at_high,
+             guint   round)
+{
+	const gdouble way = at_high - at_low;
+	const gdouble x = round % 4 == 3 || !(way > 0.0) ? 0.5 * (low + high) : low - at_low * (high - low) / way;
+
+	return x > low && x < high ? x : 0.5 * (low + high);
+}
+
+/* what a bend with a stretch in its middle pulls with, and its moment */
+static gdouble
+pull_and_moment (const Section *s,
+                 gdouble        middle,
+                 gdouble        bend,
+                 gdouble       *out_moment)
+{
+	gdouble force = 0.0;
+	gdouble moment = 0.0;
+	guint   j;
+
+	/* two places in each layer (Gauss), as the stress is not the same all through it */
+	for (j = 0; j < 2 * s->n; j++)
+	{
+		const guint   l = j / 2;
+		const gdouble at = s->at[l] + (j % 2 == 0 ? -0.288675 : 0.288675) * s->wide[l];
+		const gdouble f = 0.5 * s->wide[l] * stress_of (middle + bend * at - s->grown[l], s->stiff[l], s->even[l], s->yields[l]);
+
+		force += f;
+		moment += f * at;
+	}
+	*out_moment = moment;
+	return force;
 }
 
 /* the moment of a bend, with nothing pulling at the ends */
@@ -1681,30 +1753,34 @@ moment_of (const Section *s,
 {
 	gdouble low = -0.2 - fabs (bend) * s->across;
 	gdouble high = -low;
-	gdouble moment = 0.0;
+	gdouble moment;
+	gdouble at_low = pull_and_moment (s, low, bend, &moment);
+	gdouble at_high = pull_and_moment (s, high, bend, &moment);
+	gdouble most = MAX (fabs (at_low), fabs (at_high));
+	gint    side = 0;
 	guint   i;
-	guint   j;
 
-	for (i = 0; i < 50; i++)
+	for (i = 0; i < 60; i++)
 	{
-		const gdouble middle = 0.5 * (low + high);
-		gdouble       force = 0.0;
+		const gdouble middle = between_two (low, at_low, high, at_high, i);
+		const gdouble force = pull_and_moment (s, middle, bend, &moment);
+		const gint    now = force > 0.0 ? 1 : -1;
 
-		moment = 0.0;
-		/* two places in each layer (Gauss), as the stress is not the same all through it */
-		for (j = 0; j < 2 * s->n; j++)
+		if (fabs (force) <= 1e-8 * most || high - low < 1e-12)
+			break;
+		if (now > 0)
 		{
-			const guint   l = j / 2;
-			const gdouble at = s->at[l] + (j % 2 == 0 ? -0.288675 : 0.288675) * s->wide[l];
-			const gdouble f = 0.5 * s->wide[l] * stress_of (middle + bend * at - s->grown[l], s->stiff[l], s->even[l], s->yields[l]);
-
-			force += f;
-			moment += f * at;
-		}
-		if (force > 0.0)
 			high = middle;
+			at_high = force;
+			at_low *= side == now ? 0.5 : 1.0;
+		}
 		else
+		{
 			low = middle;
+			at_low = force;
+			at_high *= side == now ? 0.5 : 1.0;
+		}
+		side = now;
 	}
 	return moment;
 }
@@ -1727,7 +1803,8 @@ lrg_heating_get_bow (LrgHeating *self,
                      gdouble     moment)
 {
 	Section s;
-	gdouble low, high;
+	gdouble low, high, at_low, at_high;
+	gint    side = 0;
 	guint   i;
 
 	g_return_val_if_fail (LRG_IS_HEATING (self), 0.0);
@@ -1740,16 +1817,32 @@ lrg_heating_get_bow (LrgHeating *self,
 		return moment == 0.0 ? 0.0 : HUGE_VAL;
 	high = 0.6 / s.across;
 	low = -high;
-	if (moment >= moment_of (&s, high) || moment <= moment_of (&s, low))
+	at_high = moment_of (&s, high) - moment;
+	at_low = moment_of (&s, low) - moment;
+	if (at_high <= 0.0 || at_low >= 0.0)
 		return moment == 0.0 ? 0.0 : HUGE_VAL;
-	for (i = 0; i < 40; i++)
+	/* where it bears far more, it bends in a straight line, near to nothing */
+	for (i = 0; i < 60 && high - low > 1e-9 / s.across; i++)
 	{
-		const gdouble middle = 0.5 * (low + high);
+		const gdouble middle = between_two (low, at_low, high, at_high, i);
+		const gdouble off = moment_of (&s, middle) - moment;
+		const gint    now = off > 0.0 ? 1 : -1;
 
-		if (moment_of (&s, middle) < moment)
+		if (fabs (off) <= 1e-6 * fabs (moment))
+			return middle;
+		if (now < 0)
+		{
 			low = middle;
+			at_low = off;
+			at_high *= side == now ? 0.5 : 1.0;
+		}
 		else
+		{
 			high = middle;
+			at_high = off;
+			at_low *= side == now ? 0.5 : 1.0;
+		}
+		side = now;
 	}
 	return 0.5 * (low + high);
 }
@@ -1851,11 +1944,17 @@ lrg_heating_ask (gpointer     heating,
 			lrg_heating_get_tint (self, 0, tint);
 			value *= tint[c];
 			coal = charred (self, &self->cells[0]);
-			ash = self->cells[0].ash / MAX (self->cells[0].coal + self->cells[0].ash, 1e-30) * ageing_ramp (coal, 0.5, 1.0);
+			/* fresh char hides the ash that is in it; that shows as the coal glows away */
+			{
+				const gdouble fresh = self->ash_share / MAX (self->ash_share + self->coal_share, 1e-30);
+
+				ash = self->cells[0].ash / MAX (self->cells[0].coal + self->cells[0].ash, 1e-30);
+				ash = ageing_within ((ash - fresh) / MAX (1.0 - fresh, 1e-6), 0.0, 1.0) * ageing_ramp (coal, 0.5, 1.0);
+			}
 			/* it browns before it is black */
 			value *= 1.0 - (0.25 + 0.15 * c) * ageing_ramp (coal, 0.0, 0.15);
 			value += (0.045 - value) * ageing_ramp (coal, 0.05, 0.5);
-			return value + (0.70 - 0.02 * c - value) * ageing_ramp (ash, 0.10, 0.6);
+			return value + (0.70 - 0.02 * c - value) * ageing_ramp (ash, 0.15, 0.8);
 		}
 	for (j = 0; j < self->n; j++)
 	{
