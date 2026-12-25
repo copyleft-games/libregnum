@@ -321,9 +321,9 @@ bench (Stage           *stage,
  * ========================================================================== */
 
 static const Caption bottle_captions[] = {
-	{ 0.0, 804.0, "A bottle at 4 degrees in air of 26 degrees and 70 %: dew, ten times as fast as life" },
-	{ 804.0, 808.0, "Beads grow and join: they cover the same share of the glass all the time" },
-	{ 808.0, 2000.0, "Too heavy for their edge they run, take others along and leave clear lanes" }
+	{ 0.0, 380.0, "A bottle at 4 degrees in air of 26 degrees and 70 %: dew, a hundred times as fast as life" },
+	{ 380.0, 430.0, "Beads grow and join: they cover the same share of the glass all the time" },
+	{ 430.0, 2000.0, "Too heavy for their edge they run, take others along and leave clear lanes" }
 };
 
 static LrgMeshData *

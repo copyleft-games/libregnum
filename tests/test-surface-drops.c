@@ -647,6 +647,148 @@ test_rules (void)
 	}
 }
 
+/* On a tube that is bent by two bones they go where the skin goes; a tube bent
+ * by its corners gives the same. */
+static void
+test_skin (void)
+{
+	g_autoptr(LrgMeshData)     mesh = new_finger (0.02f, 0.3f, 24);
+	const guint                n = lrg_mesh_data_get_n_vertices (mesh);
+	const gfloat              *p = lrg_mesh_data_get_positions (mesh, NULL);
+	g_autofree guint16        *joints = g_new0 (guint16, n * 4);
+	g_autofree gfloat         *weights = g_new0 (gfloat, n * 4);
+	g_autofree gfloat         *posed = g_new0 (gfloat, n * 3);
+	g_autoptr(LrgSurfaceDrops) by_bones = NULL;
+	g_autoptr(LrgSurfaceDrops) by_corners = NULL;
+	const gfloat               at[3] = { 0.02f, 0.28f, 0.0f };
+	const gfloat               z[3] = { 0.0f, 0.0f, 1.0f };
+	const gfloat               one[3] = { 1.0f, 1.0f, 1.0f };
+	const gfloat               none[3] = { 0.0f, 0.0f, 0.0f };
+	gfloat                     bones[32];
+	const LrgSurfaceDrop      *a;
+	const LrgSurfaceDrop      *b;
+	guint                      i;
+	guint                      k;
+	guint                      m;
+
+	for (i = 0; i < n; i++)
+	{
+		const gfloat t = CLAMP ((p[i * 3 + 1] - 0.12f) / 0.04f, 0.0f, 1.0f);
+
+		joints[i * 4 + 1] = 1;
+		weights[i * 4] = 1.0f - t;
+		weights[i * 4 + 1] = t;
+	}
+	g_assert_true (lrg_mesh_data_set_joints (mesh, joints, n * 4));
+	g_assert_true (lrg_mesh_data_set_weights (mesh, weights, n * 4));
+	by_bones = new_drops (mesh, 0.0f, 90.0, 40.0);
+	by_corners = new_drops (mesh, 0.0f, 90.0, 40.0);
+	g_assert_cmpfloat_with_epsilon (lrg_surface_drops_get_area (by_bones), 2.0 * G_PI * 0.02 * 0.3 + 2.0 * G_PI * 0.02 * 0.02, 0.001);
+	g_assert_cmpfloat (lrg_surface_drops_get_liquid (by_bones)->density, >, 990.0f);
+	g_assert_true (lrg_surface_drops_add (by_bones, at, 0.01f, 3e-9, NULL, 0.0f));
+	g_assert_true (lrg_surface_drops_add (by_corners, at, 0.01f, 3e-9, NULL, 0.0f));
+	lrg_math3d_identity (bones);
+	for (i = 0; i <= 60; i++)
+	{
+		gfloat q[4];
+
+		/* the upper half leans over, a right angle in a second */
+		lrg_math3d_quat_from_axis_angle (z, -0.5f * (gfloat) G_PI * (gfloat) i / 60.0f, q);
+		lrg_math3d_compose_quat (none, q, one, &bones[16]);
+		for (k = 0; k < 3; k++)
+			bones[28 + k] = (k == 1 ? 0.14f : 0.0f) - 0.14f * bones[20 + k];
+		for (m = 0; m < n; m++)
+			for (k = 0; k < 3; k++)
+				posed[m * 3 + k] = weights[m * 4] * p[m * 3 + k] +
+				                   weights[m * 4 + 1] * (bones[16 + k] * p[m * 3] + bones[20 + k] * p[m * 3 + 1] + bones[24 + k] * p[m * 3 + 2] + bones[28 + k]);
+		lrg_surface_drops_set_skin (by_bones, bones, 2);
+		g_assert_true (lrg_surface_drops_set_positions (by_corners, posed, n));
+		lrg_surface_drops_advance (by_bones, 1.0 / 60.0);
+		lrg_surface_drops_advance (by_corners, 1.0 / 60.0);
+	}
+	a = lrg_surface_drops_get_drops (by_bones, &k);
+	b = lrg_surface_drops_get_drops (by_corners, &m);
+	g_assert_cmpuint (k, ==, 1);
+	g_assert_cmpuint (m, ==, 1);
+	g_test_message ("it went to %.3f %.3f %.3f", a->position[0], a->position[1], a->position[2]);
+	/* 0.14 m out along +x, under the tube */
+	g_assert_cmpfloat_with_epsilon (a->position[0], 0.14f, 0.01f);
+	g_assert_cmpfloat_with_epsilon (a->position[1], 0.12f, 0.005f);
+	for (i = 0; i < 3; i++)
+		g_assert_cmpfloat_with_epsilon (a->position[i], b->position[i], 1e-3f);
+	g_assert_false (lrg_surface_drops_set_positions (by_corners, posed, n - 1));
+	lrg_surface_drops_set_skin (by_bones, NULL, 0);
+	g_assert_true (lrg_surface_drops_set_positions (by_corners, NULL, 0));
+}
+
+/* Oil on a part of it: there a drop runs that sits beside it. */
+static gdouble
+drink (const gfloat *rest,
+       gdouble       radius,
+       gdouble       amount,
+       gpointer      data)
+{
+	g_assert_cmpfloat (radius, >, 0.0);
+	/* it is nearly full, and says more than it was asked */
+	if (*(gdouble *) data > 2e-6)
+		return 0.0;
+	*(gdouble *) data += amount;
+	return amount;
+}
+
+static void
+test_places (void)
+{
+	g_autoptr(LrgMeshData)     mesh = new_plate (0.2f, 0.2f);
+	g_autoptr(LrgSurfaceDrops) d = new_drops (mesh, 0.01f, 80.0, 30.0);
+	const gfloat               oiled[3] = { 0.0f, 0.0f, 0.05f };
+	gfloat                     m[16];
+	guint                      n;
+	guint                      i;
+	gdouble                    had = 0.0;
+	const LrgSurfaceDrop      *o;
+
+	tilted (40.0, m);
+	lrg_surface_drops_set_matrix (d, m);
+	lrg_surface_drops_jump (d);
+	lrg_surface_drops_set_angles_at (d, oiled, 0.03, 100.0, 95.0);
+	for (i = 0; i < 2; i++)
+	{
+		const gfloat at[3] = { 0.0f, 0.0f, i == 0 ? 0.05f : -0.05f };
+
+		g_assert_true (lrg_surface_drops_add (d, at, 0.01f, 10e-9, NULL, 0.0f));
+	}
+	for (i = 0; i < 30; i++)
+		lrg_surface_drops_advance (d, 1.0 / 60.0);
+	o = lrg_surface_drops_get_drops (d, &n);
+	g_assert_cmpuint (n, >=, 2);
+	{
+		gfloat low[2] = { 0.0f, 0.0f };
+
+		for (i = 0; i < n; i++)
+			low[o[i].position[2] > 0.0f] = MIN (low[o[i].position[2] > 0.0f], o[i].position[1]);
+		g_test_message ("%.1f mm on oil, %.1f beside it", low[1] * 1e3, low[0] * 1e3);
+		g_assert_cmpfloat (low[1], <, -0.005f);
+		g_assert_cmpfloat (low[0], >, -0.001f);
+	}
+	/* somebody else keeps what is drunk, and has room for two milligrams */
+	lrg_surface_drops_set_soaking (d, 0.05, 1.0);
+	lrg_surface_drops_set_drink (d, drink, &had, NULL);
+	for (i = 0; i < 300; i++)
+		lrg_surface_drops_advance (d, 1.0 / 60.0);
+	{
+		LrgSurfaceDropsTotals t;
+
+		lrg_surface_drops_get_totals (d, &t);
+		g_assert_cmpfloat (had, >, 2e-6);
+		g_assert_cmpfloat_with_epsilon (t.drunk * 998.2, had, 1e-9);
+	}
+	check_sum (d);
+	/* 2.7 mm; and half a ball loses 2 pi r D dc */
+	g_assert_cmpfloat_with_epsilon (lrg_sessile_get_capillary_length (lrg_surface_drops_get_liquid (d), 9.81), 0.002727, 2e-6);
+	g_assert_cmpfloat_with_epsilon (lrg_sessile_get_drying (0.001, 90.0, 0.01) / (2.0 * G_PI * 0.001 * 2.5e-5 * 0.01), 1.0, 0.03);
+}
+
 /* Saved in the middle, it goes on as it would have. */
 static void
 wild (LrgSurfaceDrops *d,
@@ -844,6 +986,8 @@ main (int    argc,
 	g_test_add_func ("/surface-drops/drink", test_drink);
 	g_test_add_func ("/surface-drops/dry", test_dry);
 	g_test_add_func ("/surface-drops/rules", test_rules);
+	g_test_add_func ("/surface-drops/skin", test_skin);
+	g_test_add_func ("/surface-drops/places", test_places);
 	g_test_add_func ("/surface-drops/save", test_save);
 	g_test_add_func ("/surface-drops/wild", test_wild);
 	g_test_add_func ("/surface-drops/nonsense", test_nonsense);

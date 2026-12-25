@@ -302,6 +302,7 @@ test_lens (void)
 	UnloadImage (after);
 	{
 		LrgSurfaceDropsRenderer   *look = lrg_surface_drops_component_get_renderer (c);
+		g_autoptr(LrgSurfaceDropsRenderer) other = lrg_surface_drops_renderer_new ();
 		g_autoptr(LrgLiquidMatter) ink = lrg_liquid_matter_new_preset ("ink");
 		Image                      again;
 
@@ -318,6 +319,7 @@ test_lens (void)
 		UnloadImage (again);
 		g_assert_cmpuint (lrg_surface_drops_renderer_draw (look, d, lrg_world3d_renderer_get_light_set (renderer)), <=, 1);
 		lrg_surface_drops_renderer_release_gpu (look);
+		lrg_surface_drops_renderer_release_gpu (other);
 	}
 	lrg_world3d_renderer_release (renderer);
 	g_object_unref (renderer);

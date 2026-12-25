@@ -129,7 +129,6 @@ static const gchar drop_fs[] =
 	"flat in vec4 kind;\n"
 	"flat in float ball;\n"
 	"out vec4 finalColor;\n"
-	"uniform int onlyDepth;\n"
 	/* What is seen along a ray that leaves the water at @w. */
 	"vec3 behind(vec3 w, vec3 d, float gap) {\n"
 	"    vec3 s = on_screen(w + d * gap);\n"
@@ -145,7 +144,6 @@ static const gchar drop_fs[] =
 	"    vec3 n = normalize(normal);\n"
 	"    float shown = smoothstep(0.5 * optics.w, 1.5 * optics.w, kind.w);\n"
 	"    if (shown <= 0.0) discard;\n"
-	"    if (onlyDepth == 1) { finalColor = vec4(0.0); return; }\n"
 	"    float inv = 1.0 / optics.x;\n"
 	"    bool through = dot(n, v) < 0.0;\n"        /* seen through what it sits on */
 	"    if (through && ball < 0.5 && dot(above, v) > 0.0) discard;\n"
@@ -206,6 +204,17 @@ static const gchar drop_fs[] =
 	"    finalColor = vec4(out_color(col), shown);\n"
 	"}\n";
 
+/* Its depth only, for what works by that after. */
+static const gchar depth_fs[] =
+	"in vec3 at;\n"
+	"flat in vec4 kind;\n"
+	"out vec4 finalColor;\n"
+	"uniform float smallest;\n"
+	"void main() {\n"
+	"    if (kind.w < smallest) discard;\n"
+	"    finalColor = vec4(0.0);\n"
+	"}\n";
+
 /* A drop's shadow and the light it gathers, on the surface round it. */
 static const gchar sun_vs[] =
 	LRG_GLSL_HEADER
@@ -263,9 +272,10 @@ static const gchar sun_fs[] =
 	"    c = mix(c, 1.0, smoothstep(0.75, 1.0, edge));\n"
 	"    c = mix(1.0, c, smoothstep(0.05, 0.15, kind.y) * smoothstep(0.5 * smallest, 1.5 * smallest, kind.w));\n"
 	/* of all the light there only the sun's is bent like that */
+	"    if (abs(c - 1.0) < 0.015) discard;\n"
 	"    vec3 q = at - lightOrigin;\n"
-	"    vec3 all_ = max(lrg_light_pbr(q, above, above, vec4(1.0), 0.0, 1.0, 1.0), vec3(1e-4));\n"
 	"    vec3 sun = lrg_to_linear(sunColor) * lrg_sun_shade(q, above) * max(dot(above, -sunDirection), 0.0);\n"
+	"    vec3 all_ = max(sun + (lrg_env_active() ? lrg_env_diffuse(above) : lrg_to_linear(ambientColor)), vec3(1e-4));\n"
 	"    vec3 m = vec3(1.0) + clamp(sun / all_, vec3(0.0), vec3(1.0)) * (c - 1.0);\n"
 	"    finalColor = vec4(out_color(max(m, vec3(0.0))), 1.0);\n"
 	"}\n";
@@ -347,9 +357,11 @@ struct _LrgSurfaceDropsRenderer
 	GrlShader *drop;
 	GrlShader *sun;
 	GrlShader *film;
+	GrlShader *depth;
 	LrgLightSet *known;        /* not a reference: only to tell it from another */
 	guint      vaos[LEVELS + 1];
 	guint      grids[LEVELS + 1];
+	guint      corners_of[LEVELS + 1];
 	gint       n_grid[LEVELS + 1];
 	guint      instances;
 	guint      room;
@@ -490,39 +502,44 @@ static void
 make_grid (LrgSurfaceDropsRenderer *self,
            guint                    level)
 {
-	static const guint rings[LEVELS] = { 3, 6, 12 };
-	static const guint around[LEVELS] = { 8, 16, 36 };
+	static const guint rings[LEVELS] = { 2, 4, 8 };
+	static const guint around[LEVELS] = { 8, 14, 28 };
 	g_autoptr(GArray)  v = g_array_new (FALSE, FALSE, sizeof (gfloat));
+	g_autoptr(GArray)  t = g_array_new (FALSE, FALSE, sizeof (guint16));
 	guint              i;
 	guint              j;
-	guint              k;
 
 	if (level == LEVELS)
 	{
-		static const gfloat quad[12] = { -1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1 };
+		static const gfloat  quad[8] = { -1, -1, 1, -1, 1, 1, -1, 1 };
+		static const guint16 two[6] = { 0, 1, 2, 0, 2, 3 };
 
-		g_array_append_vals (v, quad, 12);
+		g_array_append_vals (v, quad, 8);
+		g_array_append_vals (t, two, 6);
 	}
 	else
-		for (i = 0; i < rings[level]; i++)
-			for (j = 0; j < around[level]; j++)
+	{
+		const guint n = around[level] + 1;
+
+		for (i = 0; i <= rings[level]; i++)
+			for (j = 0; j < n; j++)
 			{
-				static const guint corner[6][2] = { { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 0 }, { 1, 1 }, { 0, 1 } };
+				const gfloat  p[2] = { (gfloat) i / (gfloat) rings[level], 2.0f * (gfloat) G_PI * (gfloat) j / (gfloat) around[level] };
+				const guint16 k = (guint16) (i * n + j);
+				const guint16 two[6] = { k, (guint16) (k + n), (guint16) (k + n + 1), k, (guint16) (k + n + 1), (guint16) (k + 1) };
 
-				for (k = 0; k < 6; k++)
-				{
-					const gfloat p[2] = { (gfloat) (i + corner[k][0]) / (gfloat) rings[level],
-						                  2.0f * (gfloat) G_PI * (gfloat) (j + corner[k][1]) / (gfloat) around[level] };
-
-					g_array_append_vals (v, p, 2);
-				}
+				g_array_append_vals (v, p, 2);
+				if (i < rings[level] && j + 1 < n)
+					g_array_append_vals (t, two, 6);
 			}
-	self->n_grid[level] = (gint) v->len / 2;
+	}
+	self->n_grid[level] = (gint) t->len;
 	self->vaos[level] = rlLoadVertexArray ();
 	rlEnableVertexArray (self->vaos[level]);
 	self->grids[level] = rlLoadVertexBuffer (v->data, (gint) (v->len * sizeof (gfloat)), FALSE);
 	rlSetVertexAttribute (0, 2, RL_FLOAT, FALSE, 0, 0);
 	rlEnableVertexAttribute (0);
+	self->corners_of[level] = rlLoadVertexBufferElement (t->data, (gint) (t->len * sizeof (guint16)), FALSE);
 	rlDisableVertexArray ();
 }
 
@@ -539,7 +556,12 @@ ensure (LrgSurfaceDropsRenderer *self)
 	self->drop = make_shader (drop_vs, drop_fs);
 	self->sun = make_shader (sun_vs, sun_fs);
 	self->film = make_shader (film_vs, film_fs);
-	self->ok = self->drop != NULL && self->sun != NULL && self->film != NULL;
+	{
+		g_autofree gchar *fs = g_strconcat (LRG_GLSL_HEADER, depth_fs, NULL);
+
+		self->depth = grl_shader_new_from_memory (drop_vs, fs, NULL);
+	}
+	self->ok = self->depth != NULL && self->drop != NULL && self->sun != NULL && self->film != NULL;
 	if (!self->ok)
 	{
 		g_warning ("LrgSurfaceDropsRenderer: a shader did not compile");
@@ -718,7 +740,7 @@ sort_drops (LrgSurfaceDropsRenderer *self,
 				for (k = 0; k < 3; k++)
 					o.f[8 + k] /= l;
 			}
-			g_array_append_val (self->sorted[px < 3.0f ? 0 : px < 9.0f ? 1 : 2], o);
+			g_array_append_val (self->sorted[px < 3.0f ? 0 : px < 12.0f ? 1 : 2], o);
 		}
 	}
 }
@@ -769,7 +791,7 @@ draw_grid (LrgSurfaceDropsRenderer *self,
 		rlEnableVertexAttribute (1 + k);
 		rlSetVertexAttributeDivisor (1 + k, 1);
 	}
-	rlDrawVertexArrayInstanced (0, self->n_grid[level], (gint) n);
+	rlDrawVertexArrayElementsInstanced (0, self->n_grid[level], NULL, (gint) n);
 	rlDisableVertexArray ();
 	rlDisableVertexBuffer ();
 }
@@ -817,21 +839,30 @@ draw_lenses (LrgSurfaceDropsRenderer *self,
              const Frame             *f,
              gboolean                 only_depth)
 {
-	const guint id = ((Shader *) grl_shader_get_handle (self->drop))->id;
-	const gint  unit = bind (self, self->drop, f);
+	const guint id = ((Shader *) grl_shader_get_handle (only_depth ? self->depth : self->drop))->id;
+	const gint  unit = only_depth ? 0 : bind (self, self->drop, f);
 	guint       from = 0;
 	guint       i;
 
-	set_texture (id, "sceneTex", self->scene.color, unit);
-	set_texture (id, "sceneDepth", self->scene.depth, unit + 1);
-	set_int (id, "onlyDepth", only_depth ? 1 : 0);
+	if (only_depth)
+	{
+		rlEnableShader (id);
+		rlSetUniformMatrix (rlGetLocationUniform (id, "view"), f->view);
+		rlSetUniformMatrix (rlGetLocationUniform (id, "projection"), f->projection);
+		set_floats (id, "smallest", &self->smallest, RL_SHADER_UNIFORM_FLOAT);
+	}
+	else
+	{
+		set_texture (id, "sceneTex", self->scene.color, unit);
+		set_texture (id, "sceneDepth", self->scene.depth, unit + 1);
+	}
 	rlEnableDepthMask ();
 	for (i = 0; i < LEVELS; i++)
 	{
 		draw_grid (self, i, from, self->n_drawn[i]);
 		from += self->n_drawn[i];
 	}
-	for (i = 0; i < 2; i++)
+	for (i = 0; i < 2 && !only_depth; i++)
 	{
 		rlActiveTextureSlot (unit + (gint) i);
 		rlDisableTexture ();
@@ -977,13 +1008,16 @@ lrg_surface_drops_renderer_release_gpu (LrgSurfaceDropsRenderer *self)
 	g_clear_object (&self->drop);
 	g_clear_object (&self->sun);
 	g_clear_object (&self->film);
+	g_clear_object (&self->depth);
 	for (i = 0; i <= LEVELS; i++)
 	{
 		if (self->vaos[i] != 0)
 			rlUnloadVertexArray (self->vaos[i]);
 		if (self->grids[i] != 0)
 			rlUnloadVertexBuffer (self->grids[i]);
-		self->vaos[i] = self->grids[i] = 0;
+		if (self->corners_of[i] != 0)
+			rlUnloadVertexBuffer (self->corners_of[i]);
+		self->vaos[i] = self->grids[i] = self->corners_of[i] = 0;
 	}
 	if (self->film_vao != 0)
 		rlUnloadVertexArray (self->film_vao);

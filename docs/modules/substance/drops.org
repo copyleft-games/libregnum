@@ -164,13 +164,20 @@ Dripping from a finger of 8 mm radius gives drops of 49 ul; a tap gives some 50.
 :PROPERTIES:
 :CUSTOM_ID: surface-drops-cost
 :END:
-COST
+On an Intel Arc B390 at 1280 x 720 with the quality =photoreal=, with other work on the machine:
+
+| | Drops | Processor | Picture |
+|-+-------+-----------+---------|
+| An arm from 30 cm, moving | 2800 | 1.1 ms | 1.7 ms |
+| A bottle that fills a third of the picture | 5700 | 2.1 ms | 3.5 ms |
+
+Two thirds of the picture's share is the light of each lens under all lamps, so it goes with how much of the picture drops cover. That is more than the one millisecond that was wished for when they are near. A thing that nobody sees takes ten steps a second, a dry one none.
 
 ** Limits
 :PROPERTIES:
 :CUSTOM_ID: surface-drops-limits
 :END:
-- The drops are worked out on the processor; the card only draws them.
+- The drops are worked out on the processor, on one thread; the card only draws them.
 - One =LrgSurfaceDrops= has one liquid. Drops of two of them do not see each other.
 - How many holes a film gets (three a second and cm^{2}), how much the grip differs from spot to spot, and what hangs from the edge of a sheet are guesses.
 - Contact angles for liquids other than water are worked out; liquid metals come out rounder than they are.
