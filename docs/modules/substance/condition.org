@@ -6,7 +6,7 @@
 *[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > Substance > Condition
 #+end_quote
 
-What a thing /is/ made of is its material. What it has been /through/ is an =LrgCondition= (a boxed type, =lrg_condition_get_type()=): how warm and wet it is, what lies on it, how much of its thickness is gone, and whatever a game adds. An =LrgConditionStore= holds the conditions of all things of a world: spot by spot where somebody looks, in a few bytes where nobody does, not at all where nothing happened. Since 0.36. All of it is off until somebody [[#condition-switch][switches it on]]: a game that does not makes no store, remembers nothing and pays nothing.
+What a thing /is/ made of is its material. What it has been /through/ is an =LrgCondition= (a boxed type, =lrg_condition_get_type()=): how warm and wet it is, what lies on it, how much of its thickness is gone, and whatever a game adds. An =LrgConditionStore= holds the conditions of all things of a world: spot by spot where somebody looks, in a few bytes where nobody does, not at all where nothing happened. Since 0.36. All of it is off until the parts =soaking= or =decay= are [[#condition-switch][switched on]]: a game that does not say so has no store, remembers nothing and pays nothing.
 
 *Headers* - =substance/lrg-condition*.h= (through =<libregnum.h>=)
 
@@ -32,6 +32,9 @@ main (void)
 	const gfloat                   where[3] = { 0.4f, -0.3f, 0.0f };
 	LrgConditionThing              shirt = { 0 };
 	const LrgCondition            *now;
+
+	/* the whole game, for this once */
+	lrg_substance_parts_set (lrg_substance_parts_get_default (), "soaking", LRG_SUBSTANCE_SWITCH_ON);
 
 	/* a shirt on a line, in a yard */
 	shirt.surface = shape;
@@ -60,30 +63,52 @@ main (void)
 :PROPERTIES:
 :CUSTOM_ID: condition-switch
 :END:
-=LrgConditionSettings= (=lrg_condition_settings_new()=) say whether anything is remembered (=enabled=), what of it (=kinds=: names of channels, liquids and layers, or =all=) and by which numbers. At first =enabled= is off and =kinds= is empty.
+As every [[file:parts.org][part of the material system]]: in =materials:= of a project or a level, with =material-parts3d= for a thing and all below it, or from code.
+
+#+begin_src yaml
+materials:
+  soaking: on
+  decay: 10        # rust, ten times as fast
+#+end_src
+
+| Part | What is remembered | Its factor |
+|------+--------------------+------------|
+| =soaking= | =water= and =film=, other liquids, layers | how fast the time goes for drying, going in and spreading; what runs down runs as in life |
+| =decay= | =rust= and its streaks, =wear=, =rot=; =paint= and =oil= too, which keep rust off | how fast the time goes for rust |
+| =heat= | =temperature=, =char= | how fast it comes to the warmth of the air |
+| =breaking= | =dent=, =crack= | none: others make them |
+
+A channel of a game's own is there with any of them. What is off is neither added, nor changed, nor saved, nor sent. Switched off later, what was remembered waits in the store until it is on again; the time between counts as if it had been on.
+
+A store asks for each thing it is given: for its =owner= (an =LrgEntity3D= or =LrgWorld3D=), or what the game as a whole says; =lrg_condition_store_add()= does not take a thing for which nothing is on. An =LrgCondition= made by hand, without a store, does all it is told.
+
+*In a level* a =condition3d= (=LrgConditionComponent=, =lrg_condition_component_new()=) makes a thing remember, with a =material= and a =thickness=. It finds its shape in the mesh renderer beside it and its number in its path (=lrg_condition_component_get_id()=). =lrg_condition_component_happen()= does something to it at a place in the world, =lrg_condition_component_get_condition()= tells what it has been through. A =condition-world3d= (=LrgConditionWorldComponent=, =lrg_condition_world_component_new()=) need not be there: it has the weather, how fast time goes, and settings for the level; =lrg_condition_world_component_get_store()= is for saves and other players. The components draw nothing yet.
+
+*** Settings
+:PROPERTIES:
+:CUSTOM_ID: condition-settings
+:END:
+=LrgConditionSettings= (=lrg_condition_settings_new()=) have the constants, how finely and in how much memory things are remembered, and =kinds=: which of those that the parts switch on (=all=; =water, mud=; =all, -mud=; =none=). They switch nothing on.
 
 | For | How |
 |-----+-----|
 | a project | a block =condition:= at the root of =project.ryaml=; code reads it with =lrg_condition_settings_new_for_project()= |
-| a level | a =condition-world3d= (=LrgConditionWorldComponent=, =lrg_condition_world_component_new()=): =kinds=, =settings=, the weather, how fast time goes. Empty it takes over what the project says; =none= is off |
-| a thing | =kinds= and =settings= of its =condition3d= (=LrgConditionComponent=, =lrg_condition_component_new()=), or =settings= of its =LrgConditionThing= |
-| code, scripts | the properties of the object, =lrg_condition_settings_set_kind()=, =lrg_condition_settings_apply_data()=, then =lrg_condition_store_set_settings()=; =lrg_condition_set_settings()= for one without a store |
+| a level | =kinds= and =settings= of its =condition-world3d= |
+| a thing | =kinds= and =settings= of its =condition3d=, or =settings= of its =LrgConditionThing= |
+| code, scripts | the properties of the object, =lrg_condition_settings_set_kind()=, =lrg_condition_settings_has_kind()=, =lrg_condition_settings_apply_data()=, then =lrg_condition_store_set_settings()=; =lrg_condition_set_settings()= for a condition without a store |
 
-What is nearer wins: a thing can be on in a level that is off. A store made in code without settings remembers all kinds of the things it is given: to add them is the switch there (=lrg_condition_store_get_settings()= is then %NULL; =lrg_condition_store_get_kinds()= are its kinds).
+What is nearer wins. =lrg_condition_settings_copy()= and =lrg_condition_settings_to_data()= do what they say, =lrg_condition_store_get_settings()= and =lrg_condition_store_get_kinds()= tell what a store has.
 
-#+begin_example
+#+begin_src yaml
 condition:
-  enabled: true
   kinds: [water, rust, mud]
-  rust-speed: 10
   budget-bytes: 1000000
-#+end_example
-
-=water= is what is in a thing and what lies on it, =rust= also the streaks below it. A kind that is off is neither added, nor changed, nor saved, nor sent; =lrg_condition_settings_has_kind()= tells. =lrg_condition_settings_copy()= and =lrg_condition_settings_to_data()= do what they say.
+  drip-time: 3
+#+end_src
 
 | Number | At first | |
 |--------+----------+--|
-| =drying-speed=, =soaking-speed=, =wicking-speed=, =running-speed=, =washing-speed=, =warming-speed=, =rust-speed= | 1 | times as fast as in life; ten times the rust is that of ten times the years |
+| =drying-speed=, =soaking-speed=, =wicking-speed=, =running-speed=, =washing-speed=, =warming-speed=, =rust-speed= | 1 | times as fast as in life, on top of the factor of the part; ten times the rust is that of ten times the years |
 | =rust-creep= | 60 | how far rust goes under paint, by what the bare spot beside it lost |
 | =rust-streaks=, =streak-length= | 0.3, 0.35 m | share of new rust that rain takes, and the way on which two thirds of it stay |
 | =fastest-run=, =drip-time= | 0.5 m/s, 1.5 s | |
@@ -93,8 +118,6 @@ condition:
 | =budget-bytes=, =budget-spots=, =budget-waking=, =awake-share= | 4 MiB, 16384, 8192, 8 | see [[#condition-forget][below]] |
 
 Any law can be replaced: a channel of the same name with =LRG_CONDITION_LAW_CUSTOM=.
-
-In a level a thing finds its shape in the mesh renderer beside it and its number in its path (=lrg_condition_component_get_id()=). =lrg_condition_component_happen()= does something to it at a place in the world, =lrg_condition_component_get_condition()= tells what it has been through, =lrg_condition_world_component_get_store()= is for saves and other players. The components draw nothing yet.
 
 ** The verdict of phase 0
 :PROPERTIES:
@@ -129,7 +152,8 @@ In a level a thing finds its shape in the mesh renderer beside it and its number
 | =film= | kg/m2 | water on it: rain adds; it runs, stands, drips, goes in |
 | =rust= | m of thickness gone | grows while damp, d = A t^{b}, b = 0.523 for steel |
 | =wear=, =char= | m of thickness gone | stay |
-| =rot=, =crack= | 0 .. 1 | stay |
+| =rot= | 0 .. 1 | share of the /strength/ that is gone; stays, until somebody adds to it. =rot-rate= of the library is lost /mass/: do not add one to the other |
+| =crack= | 0 .. 1 | stays |
 | =dent= | m | stays |
 
 - =lrg_condition_kinds_add_channel()= adds one, or changes one by name: a law can be a half-life (=LRG_CONDITION_LAW_FADE=) or a function of the game (=LrgConditionLawFunc=), and =LrgConditionWeather= has four numbers of the game's own for it, such as radiation. Nonsense is refused with a reason (=lrg_condition_error_quark()=).

@@ -72,7 +72,19 @@ gboolean                   _lrg_condition_settings_channel (LrgConditionSettings
 gboolean                   _lrg_condition_settings_layer   (LrgConditionSettings *settings,
                                                             LrgConditionKinds    *kinds,
                                                             guint                 layer);
-gboolean                   _lrg_condition_settings_on      (LrgConditionSettings *settings);
+/* What the parts of LrgSubstanceParts that have to do with conditions are, as bits. */
+#define LRG_CONDITION_PART_SOAKING  (1u << 0)
+#define LRG_CONDITION_PART_DECAY    (1u << 1)
+#define LRG_CONDITION_PART_HEAT     (1u << 2)
+#define LRG_CONDITION_PART_BREAKING (1u << 3)
+#define LRG_CONDITION_PART_ALL      (15u)
+
+/* @self (or the usual ones) as the parts have it for @thing: only the kinds that are on,
+ * with their factors; NULL when none is. */
+LrgConditionSettings      *_lrg_condition_settings_for     (LrgConditionSettings *self,
+                                                            GObject              *thing);
+gboolean                   _lrg_condition_settings_equal   (LrgConditionSettings *a,
+                                                            LrgConditionSettings *b);
 /* Another one for each change of any kinds. */
 guint64                    _lrg_condition_kinds_stamp      (LrgConditionKinds    *kinds);
 

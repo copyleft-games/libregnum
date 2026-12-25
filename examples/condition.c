@@ -164,6 +164,8 @@ yard_open (Yard        *yard,
 		g_printerr ("condition: %s\n", error->message);
 		return FALSE;
 	}
+	/* cloth that gets wet, steel that rusts */
+	(void) lrg_substance_parts_set_text (lrg_substance_parts_get_default (), "soaking, decay", NULL);
 	yard->kinds = lrg_condition_kinds_new ();
 	yard->water = (guint) lrg_condition_kinds_find_channel (yard->kinds, LRG_CONDITION_WATER);
 	yard->film = (guint) lrg_condition_kinds_find_channel (yard->kinds, LRG_CONDITION_FILM);
