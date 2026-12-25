@@ -520,8 +520,21 @@ side_of (LrgTouchSide *side,
 	g_assert_true (lrg_touch_side_init (side, l, 293.15, 0.0, 0.0));
 }
 
-/* a blow, step by step: Hertz up to the pressure of yielding, then that pressure over
- * the middle of the patch, and back by Hertz with the flatter dent (Thornton 1997) */
+/* Pa under a patch of half width @a: 1.1 Y when it first yields, 2.8 Y when it yields all
+ * through, and by the logarithm between (Johnson 1985, figure 6.20) */
+static gdouble
+bears (gdouble a,
+       gdouble modulus,
+       gdouble yield,
+       gdouble radius)
+{
+	const gdouble first = 0.75 * G_PI * 1.1;
+	const gdouble x = modulus * a / (yield * radius);
+
+	return yield * MIN (1.1 + 1.7 * log (x / first) / log (40.0 / first), 2.8);
+}
+
+/* a blow, step by step: work into the dent, and Hertz' work that comes back */
 static gdouble
 blow (gdouble modulus,
       gdouble pressure,
@@ -529,28 +542,21 @@ blow (gdouble modulus,
       gdouble radius,
       gdouble speed)
 {
-	const gdouble yield = pow (G_PI * pressure / (2.0 * modulus), 2.0) * radius;
-	const gdouble at_yield = 4.0 / 3.0 * modulus * sqrt (radius) * pow (yield, 1.5);
-	gdouble       x = 0.0, v = speed, f = 0.0;
-	const gdouble dt = 1e-4 * yield / speed;
-	gdouble       most, dent, flat, load;
+	const gdouble y = pressure / 2.8;
+	const gdouble all = 0.5 * mass * speed * speed;
+	gdouble       a = 0.75 * G_PI * 1.1 * y * radius / modulus;
+	gdouble       dent = 0.0, spent = 0.0, back = 0.0;
 
-	while (v > 0.0)
+	for (; spent + back < all; a *= 1.0001)
 	{
-		f = x < yield ? 4.0 / 3.0 * modulus * sqrt (radius) * pow (x, 1.5) : at_yield + G_PI * pressure * radius * (x - yield);
-		v -= f / mass * dt;
-		x += v * dt;
+		const gdouble p = bears (a, modulus, y, radius), f = G_PI * a * a * p;
+		const gdouble holds = 0.25 * G_PI * pow (a, 4.0) * (1.0 / radius - 0.75 * G_PI * p / (modulus * a));
+
+		spent += p * MAX (holds - dent, 0.0);
+		dent = MAX (holds, dent);
+		back = 0.3 * f * f / (a * modulus);
 	}
-	if (x <= yield)
-		return 1.0;
-	most = x;
-	load = f;
-	/* the elastic part of it: the ball that fits the dent has a larger radius, by the
-	 * force there is over that which Hertz would have */
-	flat = radius * (4.0 / 3.0 * modulus * sqrt (radius) * pow (most, 1.5)) / load;
-	dent = most - pow (3.0 * load / (4.0 * modulus * sqrt (flat)), 2.0 / 3.0);
-	/* energy that comes back: 2/5 F x */
-	return sqrt (2.0 * 0.4 * load * (most - dent) / mass) / speed;
+	return sqrt (back / all);
 }
 
 static void
@@ -577,9 +583,15 @@ test_bounce (void)
 		physics_check ("weight", "Slowest blow of a steel ball that marks mild steel", "Hertz: work to first yield", "m/s",
 		               sqrt (16.0 / 15.0 * pow (G_PI / 2.0, 5.0) * pow (1.5e9, 5.0) * r * r * r / (pow (modulus, 4.0) * m)), lrg_touch_get_yield_speed (&t, m, r), 1e-3);
 		t.bounce = 1.0;
-		e = lrg_touch_get_restitution (&t, 100.0 * lrg_touch_get_yield_speed (&t, m, r), m, r);
-		physics_check ("weight", "What comes back at a hundred times that speed", "Thornton 1997: 1.185 (Vy / V)^1/4", "1", 1.185 * pow (0.01, 0.25), e, 0.01);
-		near (lrg_touch_get_restitution (&t, 0.99 * lrg_touch_get_yield_speed (&t, m, r), m, r), 1.0, 1e-9);
+		t.most = 1.0;
+		{
+			/* 3.8 (Y / E)^1/2 (m V^2 / 2 Y R^3)^-1/8, with Y a 2.8th of the hardness */
+			const gdouble v = 300.0 * lrg_touch_get_yield_speed (&t, m, r), y = 1.5e9 / 2.8;
+
+			physics_check ("weight", "What comes back at three hundred times that speed", "Johnson 1985, 11.47", "1",
+			               3.8 * sqrt (y / modulus) * pow (0.5 * m * v * v / (y * r * r * r), -0.125), lrg_touch_get_restitution (&t, v, m, r), 0.04);
+		}
+		near (lrg_touch_get_restitution (&t, 0.24 * lrg_touch_get_yield_speed (&t, m, r), m, r), 1.0, 1e-9);
 	}
 	for (i = 1; i < 60; i++)
 	{
@@ -591,19 +603,23 @@ test_bounce (void)
 		const gdouble slow = lrg_touch_get_yield_speed (&t, m, r);
 
 		for (i = 2; i <= 50; i *= 5)
-			physics_check ("weight", physics_words ("What comes back at %u times that speed", i), "the blow integrated step by step", "1", blow (t.modulus, t.hardness, m, r, i * slow),
+			physics_check ("weight", physics_words ("What comes back at %u times that speed", i), "the blow integrated step by step (Johnson 1985, 11.4)", "1", blow (t.modulus, t.hardness, m, r, i * slow),
 			               lrg_touch_get_restitution (&t, i * slow, m, r), 0.01);
 	}
-	/* a measured bounce is a limit, not one more loss */
+	/* a measured bounce is one more loss of what is hard, and a limit for what is soft,
+	 * which had its dents when it was measured */
 	{
-		const gdouble slow = lrg_touch_get_restitution (&t, 0.01, m, r), fast = lrg_touch_get_restitution (&t, 20.0, m, r);
+		gdouble slow, fast;
 
+		slow = lrg_touch_get_restitution (&t, 0.001, m, r);
+		fast = lrg_touch_get_restitution (&t, 20.0, m, r);
 		steel.bounce = 0.5;
 		lrg_touch_init (&t, &hard, &steel);
 		t.bounce = 1.0;
-		g_assert_cmpfloat (slow, >, 0.5);
-		near (lrg_touch_get_restitution (&t, 0.01, m, r), 0.5, 1e-12);
-		near (lrg_touch_get_restitution (&t, 20.0, m, r), fast, 1e-12);
+		near (lrg_touch_get_restitution (&t, 0.001, m, r), 0.5 * slow, 1e-12);
+		near (lrg_touch_get_restitution (&t, 20.0, m, r), 0.5 * fast, 1e-12);
+		t.hardness = 2e7;
+		near (lrg_touch_get_restitution (&t, 1e-5, m, r), 0.5, 1e-12);
 	}
 	/* by materials: a steel ball at 4 m/s on tile and on wood, one of rubber on both */
 	lrg_touch_init (&t, &hard, &tile);

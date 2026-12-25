@@ -191,7 +191,8 @@ void lrg_touch_init (LrgTouch           *self,
  * @mass: of what strikes, kg; of two that move m1 m2 / (m1 + m2)
  * @radius: how round it is where it strikes, m
  *
- * The slowest blow that leaves a mark, by Hertz.
+ * The slowest blow that leaves a mark one sees, by Hertz: where the middle would bear all
+ * of the hardness.  Metal yields inside from a quarter of that on.
  *
  * Returns: m/s, infinite when it is not known
  *
@@ -209,8 +210,9 @@ gdouble lrg_touch_get_yield_speed (const LrgTouch *self,
  * @mass: of what strikes, kg
  * @radius: how round it is where it strikes, m
  *
- * What comes back of a blow: less than all by the loss factor, and falling with
- * speed to the power of a quarter once the softer one yields (Thornton 1997).
+ * What comes back of a blow: less than all by the loss factor and the bounce of the
+ * material, and falling with speed once the softer one yields, in the end to the power of
+ * a quarter (Johnson 1985).
  * What thin plates take, see lrg_touch_get_plate_loss().
  *
  * Returns: speed after by speed before, 0 to 1

@@ -801,12 +801,18 @@ test_bounce (void)
 		gdouble      room;
 		const gchar *who;
 	} balls[] = {
-		{ "mild-steel", "concrete", 0.0127, 4.248, 0.597, 0.02, "Bennett and Meepagala 2006, The Physics Factbook" },
+		/* the law has no number from those without a word on it.  0.06: on brass and granite a
+		 * ball that is ground rough comes back 0.05 to 0.08 less than a smooth one (Materials
+		 * 13, 814, table 2), and nobody says how smooth these were */
+		{ "mild-steel", "concrete", 0.0127, 4.248, 0.597, 0.06, "Bennett and Meepagala 2006, The Physics Factbook" },
 		{ "window-glass", "concrete", 0.008, 4.248, 0.658, 0.10, "Bennett and Meepagala 2006, The Physics Factbook" },
-		{ "hard-steel", "stainless-steel", 0.001, 1.74, 0.69, 0.02, "Sandeep and others 2019, table 2" },
-		{ "hard-steel", "stainless-steel", 0.001, 2.43, 0.63, 0.03, "Sandeep and others 2019, table 2" },
-		{ "hard-steel", "brass", 0.001, 1.74, 0.54, 0.10, "Sandeep and others 2019, table 2" },
-		{ "window-glass", "stainless-steel", 0.001, 2.17, 0.83, 0.13, "Sandeep and others 2019, table 2" },
+		{ "hard-steel", "stainless-steel", 0.001, 1.74, 0.69, 0.06, "Sandeep and others 2019, table 2" },
+		{ "hard-steel", "stainless-steel", 0.001, 2.43, 0.63, 0.06, "Sandeep and others 2019, table 2" },
+		{ "hard-steel", "brass", 0.001, 1.74, 0.54, 0.12, "Sandeep and others 2019, table 2" },
+		{ "window-glass", "stainless-steel", 0.001, 2.17, 0.83, 0.06, "Sandeep and others 2019, table 2" },
+		{ "window-glass", "brass", 0.001, 1.74, 0.80, 0.06, "Sandeep and others 2020, Materials 13, 814, table 2" },
+		{ "window-glass", "brass", 0.001, 2.43, 0.76, 0.06, "Sandeep and others 2020, Materials 13, 814, table 2" },
+		{ "window-glass", "brass", 0.002, 2.43, 0.75, 0.06, "Sandeep and others 2020, Materials 13, 814, table 2" },
 		{ "window-glass", "granite", 0.001, 1.93, 0.95, 0.01, "Sandeep and others 2019, the bounce of glass is from there" },
 		{ "oak", "concrete", 0.0127, 4.248, 0.603, 0.01, "The Physics Factbook, the bounce of wood is from there" },
 		{ "rubber", "concrete", 0.0127, 4.248, 0.828, 0.01, "The Physics Factbook, the bounce of rubber is from there" }
