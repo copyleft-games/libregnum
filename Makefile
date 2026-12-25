@@ -680,6 +680,10 @@ PUBLIC_HEADERS := \
 	src/ocean/lrg-swimmer-component.h \
 	src/ocean/lrg-deck-water.h \
 	src/ocean/lrg-raft-component.h \
+	src/substance/lrg-substance-ask.h \
+	src/substance/lrg-layers.h \
+	src/substance/lrg-mass.h \
+	src/substance/lrg-weight.h \
 	src/groom/lrg-groom-shape.h \
 	src/groom/lrg-instance-set.h \
 	src/groom/lrg-scatter.h \
@@ -1823,6 +1827,10 @@ SOURCES := \
 	src/ocean/lrg-swimmer-component.c \
 	src/ocean/lrg-deck-water.c \
 	src/ocean/lrg-raft-component.c \
+	src/substance/lrg-layers.c \
+	src/substance/lrg-mass.c \
+	src/substance/lrg-weight-solid.c \
+	src/substance/lrg-weight.c \
 	src/groom/lrg-groom-util.c \
 	src/groom/lrg-groom-shape.c \
 	src/groom/lrg-instance-set.c \
@@ -3731,6 +3739,7 @@ DOCS_CHECK_HEADERS := src/scripting/lrg-script-debugger.h src/scripting/lrg-scri
 	$(filter-out %-private.h,$(wildcard src/bond/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/depth/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/ocean/*.h)) \
+	$(filter-out %-private.h,$(wildcard src/substance/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/pixelart/*.h)) \
 	src/atlas/lrg-sprite-baker.h \
 	$(filter-out %-private.h,$(wildcard src/cinematic/*.h)) \

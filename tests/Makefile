@@ -217,6 +217,7 @@ TEST_SOURCES := \
 	test-ocean-sound.c \
 	test-ocean-level.c \
 	test-ocean-api.c \
+	test-weight.c \
 	test-asset-generation.c \
 	test-studio.c \
 	test-studio-api.c \
