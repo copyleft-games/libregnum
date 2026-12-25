@@ -16,6 +16,15 @@
 
 The annotated git tag is the release. This page is the human notes. =ROADMAP.md= is the same history in milestone order. Nothing here renames or removes a 0.8 symbol.
 
+** 0.36.1
+:PROPERTIES:
+:CUSTOM_ID: changelog-0-36-1
+:END:
+- *Shaped text* ([[file:modules/paint/text.org::#text-shaping][Shaping]]): with HarfBuzz (=harfbuzz-devel=, found by itself) Arabic is joined by the font's own rules, the Indic scripts are stacked and ordered, and marks of Hebrew, Thai and Latin sit on their letters, in =LrgPaintFont=, =LrgTextLayout= and every widget on them. =lrg_paint_text_has_shaping()= says whether a build has it. Other text is drawn as before.
+- =lrg_clipboard_reader_put()= puts a picture, or anything else with a MIME type, on the clipboard ([[file:modules/ui/input-method.org::#clipboard-reader][Clipboard]]); on Wayland, like the rest of =LrgClipboardReader=.
+- =lrg_clipboard_reader_get_drag_position()=: where files were dropped, which raylib does not know on Wayland.
+- =lrg_text_layout_set_tab_width()=: how many digits a tab is wide in =LrgTextLayout=; it was four narrow spaces.
+- The system fallback chain knows Noto's fonts for twenty more scripts.
 ** 0.36.0
 :PROPERTIES:
 :CUSTOM_ID: changelog-0-36-0

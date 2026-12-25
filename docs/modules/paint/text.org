@@ -16,7 +16,7 @@
 
 UI text in the paint pipeline is drawn from *signed distance field (SDF) font atlases*. An =LrgPaintFont= opens a TrueType/OpenType face, generates a distance field per glyph on demand, packs it into an atlas shared by every font, and records one =LRG_PAINT_PRIM_GLYPH= instance per glyph. The paint shader turns the sampled distance into coverage with an anti-aliasing ramp one screen pixel wide, so text is crisp at 1x, under a zoomed canvas, inside group transforms (appear animations) and at any size, and it batches with every other UI shape. The same distance gives outlines, glows and soft drop shadows for free.
 
-On top of that sit *fallback chains* (each codepoint drawn by the first font that has it: symbols, emoji, Arabic, Hebrew, CJK) and *bidirectional text* (fribidi reorders right-to-left runs and shapes Arabic).
+On top of that sit *fallback chains* (each codepoint drawn by the first font that has it: symbols, emoji, Arabic, Hebrew, CJK) and *bidirectional text* (fribidi reorders right-to-left runs), and *shaping*: HarfBuzz joins, stacks and places the letters of the scripts that need it (Arabic, the Indic scripts, Thai, marks on letters).
 
 Existing widgets need no change: the theme binds its SDF font to its UI =GrlFont=, and =lrg_paint_list_text()= / =lrg_paint_measure_text()= follow the binding.
 
@@ -48,6 +48,7 @@ lrg_paint_font_draw_text (font, list, "Level up! \xe2\x98\x85", -1, x, y, 32.0f,
 | =LRG_PAINT_PRIM_GLYPH= | =lrg-paint-renderer.c= (=shade_glyph=) | Distance → coverage, outline, glow, softness |
 | =LrgPaintTextStyle= | =lrg-paint-types.h= | Colour, spacing, outline, glow, shadow, base direction |
 | Bidi | =lrg-paint-font.c= (=to_visual=) | fribidi: UAX #9 reordering, mirroring, Arabic joining and shaping |
+| Shaping | =lrg-paint-font.c= (=layout_shaped=), =lrg-paint-outline.c= | HarfBuzz: glyphs by number, and their distance fields |
 | Binding | =lrg_paint_font_bind()= | Routes =lrg_paint_list_text()= for a given =GrlFont= to an SDF font |
 | Theme settings | =lrg-theme.{h,c}= | =font=, =font-family=, =font-fallbacks=, =font-size=, =sdf-text= |
 
@@ -58,7 +59,7 @@ lrg_paint_font_draw_text (font, list, "Level up! \xe2\x98\x85", -1, x, y, 32.0f,
 Per =lrg_paint_font_draw_text()= call:
 
 1. *Lines.* The text is split at ='\n'=. Each line is one bidi paragraph.
-2. *Visual order.* Each line goes through =to_visual()=: pure left-to-right lines (no right-to-left character and no forced RTL base) are passed through untouched; others run through fribidi (see [[#text-bidi][Bidirectional text]]).
+2. *Visual order.* Each line goes through =to_visual()=: pure left-to-right lines (no right-to-left character and no forced RTL base) are passed through untouched; others run through fribidi (see [[#text-bidi][Bidirectional text]]). A line with a script that needs it takes another way through steps 2 and 3 (see [[#text-shaping][Shaping]]).
 3. *Layout* (=layout_line()=). Each visual codepoint is resolved through the fallback chain, gets its unrounded advance from the face's =hmtx= table scaled to the primary font's em, plus pair kerning against its left neighbour when both come from the same face, plus the style's spacing. Invisible format characters (ZWSP/ZWJ/ZWNJ, bidi controls, variation selectors, BOM, soft hyphen) take no room; a tab is four spaces; a codepoint no font has gets 0.6 em and is drawn as an empty box.
 4. *Rasterise missing glyphs* (=rasterise()=), all of them before any texture id is taken, so an atlas page that grows does so before this call references it.
 5. *Upload* each atlas page at most once (=atlas_page_texture()=): created on first use, otherwise only the dirty rows are sent.
@@ -354,6 +355,7 @@ How the theme's SDF font is chosen (=build_paint_font()=):
 | =lrg_paint_font_bind (self, font)= / =lrg_paint_font_lookup (font)= | Route a =GrlFont= to an SDF font | =NULL= self unbinds |
 | =lrg_paint_emoji_*= | Colour emoji | See [[#text-color-emoji][Colour emoji]] (since 0.14.1) |
 | =lrg_paint_text_has_bidi ()= | Built with fribidi? | |
+| =lrg_paint_text_has_shaping ()= | Built with HarfBuzz? | Since 0.36.1 |
 | =lrg_paint_text_reorder (text, length, direction, resolved)= | Logical → visual (shaped) text | Identity without fribidi |
 | =lrg_paint_text_style_init (self, color)= / =lrg_paint_text_style_copy (self)= / =lrg_paint_text_style_free (self)= / =lrg_paint_text_style_get_type ()= | =LrgPaintTextStyle= boxed type | |
 | =lrg_paint_list_text_styled (self, font, text, x, y, size, style)= | Styled text through a =GrlFont= binding | See [[file:paint-list.org::#paint-list-text][LrgPaintList text]] |
@@ -362,6 +364,19 @@ How the theme's SDF font is chosen (=build_paint_font()=):
 
 Properties: =LrgPaintFont:path= and =LrgPaintFont:base-size= (read-only).
 
+** Shaping
+:PROPERTIES:
+:CUSTOM_ID: text-shaping
+:END:
+Letters of many scripts change with their neighbours: Arabic joins them, the Indic scripts stack them and write some vowels before the letter they follow, Thai and Hebrew put signs above and below. When libregnum is built with HarfBuzz (=LRG_HAS_HARFBUZZ=; =config.mk= detects 7.0 or newer, =HARFBUZZ=0= turns it off), a line with a character of such a script, or with a combining mark, goes through =layout_shaped()=. Every other line keeps the way above: Latin, Greek, Cyrillic and CJK text costs what it did.
+
+1. *Fonts.* Each character gets the first font of the chain that has it; a mark stays with the font of its letter when that has it too.
+2. *Runs.* The line is split where the direction (fribidi's levels), the font, the script or an emoji changes, and the runs are put in visual order (UAX #9, rule L2).
+3. *Glyphs.* HarfBuzz shapes each run with the whole line around it, so letters join across a run's edge. It answers in glyph numbers with offsets and advances.
+4. *Fields.* raylib rasterises codepoints only, and most of these glyphs have none. =lrg-paint-outline.c= takes the outline from HarfBuzz and measures the distance of every pixel to it. =/paint/text/gpu/shaped-like-plain= checks that both ways put a letter in the same place.
+
+=LrgTextLayout=, =lrg_paint_font_measure_text()= and everything on top of them follow by themselves. A caret inside of a joined word is placed by the width of what is before it, shaped by itself: close, not exact, where the last letter's form changes.
+
 ** Fedora packages
 :PROPERTIES:
 :CUSTOM_ID: text-packages
@@ -369,12 +384,14 @@ Properties: =LrgPaintFont:path= and =LrgPaintFont:base-size= (read-only).
 | Package | Needed for |
 |---------+------------|
 | =fribidi-devel= (build), =fribidi= (run) | Bidi reordering and Arabic shaping (optional; without it text is drawn in logical order) |
+| =harfbuzz-devel= (build, 7.0 or newer), =harfbuzz= (run) | Shaping (optional; without it Arabic is joined by its presentation forms, and marks and the Indic scripts are set letter by letter) |
 | =fontconfig= | Run-time font discovery through =libfontconfig.so.1= (optional; known paths otherwise) |
 | =google-noto-sans-vf-fonts= or =google-noto-sans-fonts= | Noto Sans, the default sans-serif face |
 | =adwaita-sans-fonts= | Adwaita Sans, the theme's first-choice UI face |
 | =dejavu-sans-fonts= | DejaVu Sans: wide symbol, Hebrew and Arabic presentation-form coverage |
 | =google-noto-sans-symbols-2-fonts=, =google-noto-sans-symbols-vf-fonts= | Arrows, dingbats, technical symbols |
 | =google-noto-sans-arabic-vf-fonts=, =google-noto-sans-hebrew-vf-fonts= | Arabic and Hebrew |
+| =google-noto-sans-devanagari-vf-fonts=, =-bengali-=, =-tamil-=, =-thai-=, ... | The other scripts of the fallback chain, each where its people need it |
 | =google-noto-emoji-fonts= | *Monochrome* Noto Emoji (=NotoEmoji-Regular.ttf=), the fallback for emoji when colour emoji are unavailable |
 | =google-noto-color-emoji-fonts= | Colour emoji (=Noto-COLRv1.ttf=), drawn outside the SDF chain (since 0.14.1) |
 | =cairo= (1.18+ for COLRv1), =harfbuzz= | Run-time only, for colour emoji; already on any desktop |
