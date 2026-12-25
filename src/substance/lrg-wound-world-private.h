@@ -55,7 +55,7 @@ const gfloat *_lrg_wound_world_get_gravity (WoundWorld     *self);
 G_GNUC_INTERNAL
 gboolean    _lrg_wound_world_is_weightless (WoundWorld     *self);
 /* kg/(m2 s) that a wet face loses to the air of the level, by its warmth, damp and wind
- * (the weather of conditions3d); without it a still room of 22 degrees. */
+ * (the weather of condition-world3d); without it a still room of 22 degrees. */
 G_GNUC_INTERNAL
 gdouble     _lrg_wound_world_get_drying (WoundWorld       *self);
 /* m/s of rain, 0 for none. */

@@ -1533,6 +1533,16 @@ make_palette (LrgPersonComponent *self,
 	lrg_skinned_model_component_set_palette (self->model, self->palette, n);
 }
 
+/* How large an entity makes what is on it, by its x; 1 within a thousandth. */
+static gfloat
+scale_of (LrgEntity3D *entity)
+{
+	const gfloat *m = entity != NULL ? lrg_entity3d_peek_world_matrix (entity) : NULL;
+	const gfloat  s = m != NULL ? sqrtf (m[0] * m[0] + m[1] * m[1] + m[2] * m[2]) : 1.0f;
+
+	return fabsf (s - 1.0f) < 1e-3f ? 1.0f : s;
+}
+
 /* The hands that were sent somewhere, or come back from there. */
 static void
 update_reaches (LrgPersonComponent *self,
@@ -1566,15 +1576,26 @@ update_reaches (LrgPersonComponent *self,
 			continue;
 		limb = &g_array_index (self->rig->limbs, LrgRigLimb, reach->limb);
 		end = limb->bones[2];
-		/* the middle of the palm gets there, not the wrist */
-		for (k = 0; k < 3; k++)
-			palm[k] = bones[end].to[k] - bones[end].at[k];
-		quat_rotate (&self->world[end].rotation_x, palm, palm);
-		quat_rotate (&inverse.rotation_x, reach->at, at);
-		at[0] += inverse.position_x - palm[0];
-		at[1] += inverse.position_y - palm[1];
-		at[2] += inverse.position_z - palm[2];
-		_lrg_rig_reach (self->rig, reach->limb, at, NULL, NULL, ease (reach->weight), self->local, self->world);
+		{
+			/* the wrist stays as straight as the animation has it, and the middle of the palm
+			 * gets there: where that is hangs on how the arm lies then, so twice */
+			const LrgBonePose was = self->local[end];
+			guint             turn;
+
+			for (turn = 0; turn < 2; turn++)
+			{
+				for (k = 0; k < 3; k++)
+					palm[k] = bones[end].to[k] - bones[end].at[k];
+				quat_rotate (&self->world[end].rotation_x, palm, palm);
+				quat_rotate (&inverse.rotation_x, reach->at, at);
+				at[0] += inverse.position_x - palm[0];
+				at[1] += inverse.position_y - palm[1];
+				at[2] += inverse.position_z - palm[2];
+				_lrg_rig_reach (self->rig, reach->limb, at, NULL, NULL, ease (reach->weight), self->local, self->world);
+				memcpy (&self->local[end].rotation_x, &was.rotation_x, 4 * sizeof (gfloat));
+				_lrg_rig_to_world (self->rig, self->local, self->world, (guint) end);
+			}
+		}
 	}
 }
 
@@ -1608,6 +1629,13 @@ update_limp (LrgPersonComponent *self,
 
 		if (self->limp_failed)
 			return;
+		if (scale_of (entity) != 1.0f)
+		{
+			/* bodies of physics have no scale: a rig of that size has */
+			self->limp_failed = TRUE;
+			g_warning ("person3d: nobody falls who is made larger or smaller by their entity; use a rig of that size");
+			return;
+		}
 		self->limp = _lrg_person_limp_new (self->rig, self->body_mass, self->local, &self->root, self->way, physics, &error);
 		if (self->limp == NULL)
 		{
@@ -2256,6 +2284,19 @@ lrg_person_component_get_bone_position (LrgPersonComponent *self,
 		return FALSE;
 	pose_compose (&self->root, &self->world[b], &pose);
 	memcpy (out_position, &pose.position_x, 3 * sizeof (gfloat));
+	if (scale_of (lrg_component_get_entity (LRG_COMPONENT (self))) != 1.0f)
+	{
+		/* where it is drawn: a body is as large as its entity */
+		const gfloat *m = lrg_entity3d_peek_world_matrix (lrg_component_get_entity (LRG_COMPONENT (self)));
+		LrgBonePose   home, back;
+		guint         k;
+
+		entity_pose (lrg_component_get_entity (LRG_COMPONENT (self)), &home);
+		pose_inverse (&home, &back);
+		pose_compose (&back, &pose, &pose);
+		for (k = 0; k < 3; k++)
+			out_position[k] = m[k] * pose.position_x + m[4 + k] * pose.position_y + m[8 + k] * pose.position_z + m[12 + k];
+	}
 	return TRUE;
 }
 

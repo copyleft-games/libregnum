@@ -372,6 +372,17 @@ lrg_outfit_add (LrgOutfit    *self,
 		g_set_error (error, LRG_ANATOMY_ERROR, LRG_ANATOMY_ERROR_PARSE, "\"%s\": every layer of what is worn needs a thickness", layers);
 		return -1;
 	}
+	{
+		/* what nobody knows would hold nothing, and nobody would see why */
+		guint k;
+
+		for (k = 0; k < lrg_layers_get_n (made); k++)
+			if (lrg_layers_get_substance (made, k) == NULL)
+			{
+				g_set_error (error, LRG_ANATOMY_ERROR, LRG_ANATOMY_ERROR_PARSE, "there is no material \"%s\"", lrg_layers_get_name (made, k));
+				return -1;
+			}
+	}
 	garment = g_new0 (Garment, 1);
 	garment->name = g_strdup (name != NULL ? name : "");
 	garment->part = g_strdup (part);
@@ -1977,7 +1988,8 @@ _lrg_anatomy_shoot_within (LrgAnatomy       *self,
 		big = MAX (volume->radii[0], volume->radii[1]) * MAX (volume->flat, 1.0f);
 		for (k = 0; k < 3; k++)
 			big += fabsf (volume->to[k] - volume->from[k]);
-		end = MAX (end, (gdouble) (dot (q, ray->way) + big));
+		/* in metres of the world, of which a larger body has more */
+		end = MAX (end, ((gdouble) dot (q, ray->way) + big * sqrtf (dot (ray->way, ray->way))) / MAX (dot (ray->way, ray->way), 1e-12f));
 	}
 	stuff_init (stuff, settings);
 	end = MIN (end, within);

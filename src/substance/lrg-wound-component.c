@@ -1065,7 +1065,7 @@ sink_down (LrgWoundComponent *self,
 
 	if (!self->falls || self->person == NULL || left >= self->strength)
 		return;
-	self->strength = MAX (left, self->strength - 0.30f * (gfloat) real_dt);
+	self->strength = MAX (left, self->strength - 0.25f * (gfloat) real_dt);
 	g_object_set (self->person, "strength", self->strength, "body-mass", MAX (1.0f, self->body_mass > 0.0f ? self->body_mass : (gfloat) lrg_anatomy_get_mass (get_anatomy (self))), NULL);
 }
 

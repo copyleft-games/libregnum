@@ -201,6 +201,7 @@ TEST_SOURCES := \
 	test-blood.c \
 	test-wound-cloth.c \
 	test-wound-level.c \
+	test-wound-more.c \
 	test-surface-drops.c \
 	test-surface-drops-join.c \
 	test-surface-drops-level.c \

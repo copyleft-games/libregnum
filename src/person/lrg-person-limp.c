@@ -30,6 +30,7 @@ struct _PersonLimp
 	gint             *kind;        /* a bone: 0 none, 1 thigh, 2 shank, 3 back */
 	gfloat            strength;    /* as the motors have it */
 	gfloat           *torque;      /* N m of each part at full strength */
+	gboolean         *upper;       /* a part: of trunk or head */
 };
 
 /* What joints of a person allow, radians, and what the muscles over them pull with, N m:
@@ -253,9 +254,14 @@ _lrg_person_limp_new (LrgRig            *rig,
 	lrg_ragdoll_set_mode (self->ragdoll, LRG_RAGDOLL_POWERED);
 	lrg_ragdoll_set_linear_velocity (self->ragdoll, velocity);
 	self->torque = g_new0 (gfloat, lrg_ragdoll_get_part_count (self->ragdoll));
+	self->upper = g_new0 (gboolean, lrg_ragdoll_get_part_count (self->ragdoll));
 	for (i = 0; i < lrg_ragdoll_get_part_count (self->ragdoll); i++)
 	{
+		LrgBodySegment segment;
+
 		self->torque[i] = lrg_physics_asset_get_part (asset, i)->motor_max_torque;
+		self->upper[i] = lrg_body_segment_from_bone (lrg_physics_asset_get_part (asset, i)->bone, &segment)
+		                 && (segment == LRG_BODY_SEGMENT_TRUNK || segment == LRG_BODY_SEGMENT_HEAD);
 		if (lrg_ragdoll_get_part_parent (self->ragdoll, i) < 0 && self->hips < 0)
 			self->hips = (gint) i;
 	}
@@ -274,6 +280,7 @@ _lrg_person_limp_free (PersonLimp *self)
 	g_clear_object (&self->wanted);
 	g_free (self->kind);
 	g_free (self->torque);
+	g_free (self->upper);
 	g_free (self);
 }
 
@@ -303,7 +310,7 @@ _lrg_person_limp_drive (PersonLimp        *self,
 	LrgDynamicsWorld *world = lrg_ragdoll_get_world (self->ragdoll);
 	const guint       n_parts = lrg_ragdoll_get_part_count (self->ragdoll);
 	/* half of the strength gone, and nobody stands any more */
-	const gfloat      gives = CLAMP (2.0f * (1.0f - strength), 0.0f, 1.0f);
+	const gfloat      gives = isfinite (strength) ? CLAMP (2.0f * (1.0f - strength), 0.0f, 1.0f) : 1.0f;
 	guint             i;
 	guint             k;
 
@@ -338,30 +345,43 @@ _lrg_person_limp_drive (PersonLimp        *self,
 				lrg_joint_set_motor (joint, (LrgJointAxis) k, LRG_JOINT_MOTOR_POSITION, self->torque[i] * strength);
 		}
 	}
-	if (self->hips >= 0 && strength > 0.0f)
+	if (strength <= 0.0f)
+		return;
+	/* legs that still take a part of the weight: nobody who faints that way drops */
+	for (i = 0; i < n_parts; i++)
 	{
-		const guint  body = lrg_ragdoll_get_body (self->ragdoll, (guint) self->hips);
-		const gfloat slowest = 0.12f + 0.75f * (1.0f - strength);
-		const gfloat steady = 0.12f * strength;
+		const guint  body = lrg_ragdoll_get_body (self->ragdoll, i);
+		const gfloat down = 0.15f + 0.45f * (1.0f - strength);
+		const gfloat aside = 0.20f + 0.70f * (1.0f - strength);
 		gfloat       v[3];
-		gfloat       q[4];
-		gfloat       w[3];
+		gfloat       across;
 
-		if (lrg_dynamics_world_get_linear_velocity (world, body, v, NULL) && lrg_dynamics_world_get_orientation (world, body, q, NULL)
-		    && lrg_dynamics_world_get_angular_velocity (world, body, w, NULL))
+		if (!self->upper[i] || !lrg_dynamics_world_get_linear_velocity (world, body, v, NULL))
+			continue;
+		across = sqrtf (v[0] * v[0] + v[2] * v[2]);
+		if (v[1] >= -down && across <= aside)
+			continue;
+		v[1] = MAX (v[1], -down);
+		if (across > aside)
 		{
-			/* up of the hips, by where it leans to */
-			const gfloat up[3] = { 2.0f * (q[0] * q[1] - q[3] * q[2]), 1.0f - 2.0f * (q[0] * q[0] + q[2] * q[2]), 2.0f * (q[1] * q[2] + q[3] * q[0]) };
-			const gfloat lean[3] = { up[2], 0.0f, -up[0] };
-			gfloat       torque[3];
+			v[0] *= aside / across;
+			v[2] *= aside / across;
+		}
+		lrg_dynamics_world_set_linear_velocity (world, body, v, NULL);
+	}
+	if (self->hips >= 0)
+	{
+		const guint body = lrg_ragdoll_get_body (self->ragdoll, (guint) self->hips);
+		gfloat      q[4];
+		gfloat      w[3];
 
-			v[0] *= 1.0f - steady;
-			v[2] *= 1.0f - steady;
-			v[1] = MAX (v[1], -slowest);
-			lrg_dynamics_world_set_linear_velocity (world, body, v, NULL);
-			for (k = 0; k < 3; k++)
-				torque[k] = -strength * (900.0f * lean[k] + 90.0f * w[k]);
-			/* lean is up x y: the turn that would bring it upright is y x up */
+		if (lrg_dynamics_world_get_orientation (world, body, q, NULL) && lrg_dynamics_world_get_angular_velocity (world, body, w, NULL))
+		{
+			/* up of the hips, by where it leans to; the turn that brings it upright is
+			 * that times the vertical.  So weak that no step makes it swing */
+			const gfloat up[3] = { 2.0f * (q[0] * q[1] - q[3] * q[2]), 1.0f - 2.0f * (q[0] * q[0] + q[2] * q[2]), 2.0f * (q[1] * q[2] + q[3] * q[0]) };
+			const gfloat torque[3] = { strength * (-150.0f * up[2] - 4.0f * w[0]), -4.0f * strength * w[1], strength * (150.0f * up[0] - 4.0f * w[2]) };
+
 			lrg_dynamics_world_apply_torque (world, body, torque, NULL);
 		}
 	}
