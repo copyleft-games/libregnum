@@ -178,7 +178,9 @@ test_words (void)
 
 static const gchar *const parts[] = {
 	"air-surface3d", "air3d", "air-sound3d", "air-contacts3d", "air-gun3d", "air-charge3d", "air-flow3d", "air-follow3d", "air-smoke3d",
-	"air-pane3d", "air-vent3d", "air-tank3d", "air-source3d", "liquid3d", "liquid-source3d", "liquid-particles3d", "liquid-bubbles3d"
+	"air-pane3d", "air-vent3d", "air-tank3d", "air-source3d", "liquid3d", "liquid-source3d", "liquid-particles3d", "liquid-bubbles3d",
+	"bond3d", "vessel3d", "pipe3d", "hatch3d", "dew3d", "bond-source3d", "sea-column3d", "ship3d", "hull3d", "hull-room3d", "hull-part3d",
+	"hull-mount3d", "ocean3d", "raft3d", "raft-part3d", "swimmer3d"
 };
 
 static GType
@@ -325,6 +327,15 @@ test_nonsense (gconstpointer data)
 	guint                   f;
 
 	g_test_log_set_fatal_handler (only_the_worst, NULL);
+	if (g_str_equal (part, "hull3d"))
+	{
+		/* a hull is its rooms */
+		g_autoptr(LrgEntity3D)  below = lrg_entity3d_new_with_name ("Cabin");
+		g_autoptr(LrgComponent) room = g_object_new (LRG_TYPE_HULL_ROOM_COMPONENT, NULL);
+
+		lrg_entity3d_add_component (below, room);
+		lrg_entity3d_add_child (entity, below);
+	}
 	lrg_entity3d_add_component (entity, component);
 	if (g_str_equal (part, "air3d"))
 	{

@@ -26,7 +26,12 @@ typedef struct
 	LrgAirGas      *gas;
 	LrgLiquidFlow  *flow;
 	LrgBond        *bond;
+	gboolean        dirty;          /* its water carries mud, salt and heat */
 } Place;
+
+#define MUD  (5.0f)                 /* kg/m3 */
+#define SALT (20.0f)
+#define WARM (330.0f)               /* K */
 
 static guint
 box (LrgAirGrid *grid,
@@ -58,6 +63,39 @@ place_finish (Place *p)
 	p->bond = lrg_bond_new ();
 	lrg_bond_set_air (p->bond, p->gas);
 	lrg_bond_set_flow (p->bond, p->flow, NULL);
+	if (p->dirty)
+	{
+		g_autoptr(LrgLiquidMatter) mud = lrg_liquid_matter_new_preset ("mud");
+		g_autoptr(LrgLiquidMatter) salt = lrg_liquid_matter_new_preset ("salt");
+		const gfloat               with[3] = { MUD, SALT, 0.0f };
+
+		g_assert_cmpuint (lrg_liquid_flow_add_matter (p->flow, mud), ==, 0);
+		g_assert_cmpuint (lrg_liquid_flow_add_matter (p->flow, salt), ==, 1);
+		lrg_liquid_flow_set_added (p->flow, WARM, with);
+	}
+}
+
+/* All that came brought so much mud, salt and warmth, and has it still or took it
+ * along, whatever presses on it and wherever it was squeezed. */
+static void
+check_cargo (Place       *p,
+             const gchar *when)
+{
+	LrgLiquidTotals now;
+	LrgLiquidTotals left;
+	gdouble         added;
+	gdouble         out;
+	gdouble         spilled;
+
+	if (!p->dirty)
+		return;
+	lrg_liquid_flow_get_totals (p->flow, &now, &left);
+	lrg_liquid_flow_get_passed_volume (p->flow, &added, &out, &spilled);
+	g_test_message ("%s: %.6f kg of mud for %.6f, %.6f of salt for %.6f, %.3f K", when, now.matter[0] + left.matter[0], MUD * added,
+	                now.matter[1] + left.matter[1], SALT * added, now.temperature);
+	g_assert_cmpfloat (fabs (now.matter[0] + left.matter[0] - MUD * added), <, 1e-6 * MUD * added);
+	g_assert_cmpfloat (fabs (now.matter[1] + left.matter[1] - SALT * added), <, 1e-6 * SALT * added);
+	g_assert_cmpfloat (fabs (now.temperature - WARM), <, 0.01);
 }
 
 static void
@@ -116,8 +154,9 @@ motion_of (Place        *p,
 /* The cabin of examples/air-water in its basin: open below, with a vent of 7 cm in the roof,
  * already half full. */
 static void
-cabin_begin (Place  *p,
-             gfloat  vent)
+cabin_begin (Place    *p,
+             gfloat    vent,
+             gboolean  dirty)
 {
 	const gfloat min[3] = { -4.25f, 0.0f, -2.25f };
 	const gfloat size[3] = { 9.0f, 4.5f, 4.5f };
@@ -128,6 +167,7 @@ cabin_begin (Place  *p,
 	LrgBondWay   way;
 
 	memset (p, 0, sizeof *p);
+	p->dirty = dirty;
 	p->grid = lrg_air_grid_new (min, size, 0.125f);
 	lrg_air_grid_set_open_sides (p->grid, LRG_AIR_SIDE_Y_MAX);
 	(void) box (p->grid, -4.0f, 0.0f, -2.0f, 4.5f, 3.75f, -1.75f);
@@ -190,7 +230,7 @@ test_vent (void)
 		gdouble         before;
 		gdouble         basin[2] = { 1e9, 0.0 };
 
-		cabin_begin (&p, 2.499f);
+		cabin_begin (&p, 2.499f, k == 1 || k == 3);
 		room = lrg_air_snapshot_get_room_at (p.snap, inside);
 		before = water_of (&p);
 		for (t = 0.0; t < 40.0; t += steps[k])
@@ -213,6 +253,7 @@ test_vent (void)
 		g_assert_cmpfloat (high, <, 1.35 * P0);
 		g_assert_cmpfloat (motion, <, 200.0);
 		g_assert_cmpfloat (fabs (water_of (&p) - before), <, 0.05);
+		check_cargo (&p, "the cabin");
 		g_assert_true (lrg_liquid_field_sample (LRG_LIQUID_FIELD (p.flow), floor, &s));
 		/* a vent of 7 cm is slower when it is only asked twice a second */
 		g_assert_cmpfloat (s.surface, >, steps[k] > 0.3 ? 2.35f : 2.49f);
@@ -387,6 +428,7 @@ random_place (guint   seed,
 	guint                      k;
 
 	memset (&p, 0, sizeof p);
+	p.dirty = (seed & 1u) != 0;
 	p.grid = lrg_air_grid_new (min, size, 0.125f);
 	lrg_air_grid_set_open_sides (p.grid, LRG_AIR_SIDE_Y_MAX);
 	/* a basin, and in it a box 2 m long with a hole in its floor and one in its side that has a door */
@@ -482,6 +524,7 @@ random_place (guint   seed,
 	/* it dies away, and waves in a basin take their time: 200 J in 20 tons are 14 cm/s */
 	g_assert_cmpfloat (motion[1], <, MAX (motion[0], 200.0));
 	g_assert_cmpfloat (fabs (water_of (&p) - before), <, 1e-6 * 48.0 * RHO);
+	check_cargo (&p, "a place at random");
 	lrg_buoyancy_remove_field (buoyancy, LRG_LIQUID_FIELD (p.flow));
 	place_end (&p);
 }

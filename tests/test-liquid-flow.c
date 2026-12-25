@@ -557,7 +557,6 @@ test_patches (void)
 	guint                    shapes[40];
 	gboolean                 on[40];
 	guint                    i;
-	gdouble                  apart = 0.0;
 	guint                    round;
 
 	for (i = 0; i < 40; i++)
@@ -601,22 +600,14 @@ test_patches (void)
 		}
 		run (flow, 5.0);
 		run (fresh, 5.0);
-		/* 60 m3 that fall over blocks end up elsewhere when one drop falls elsewhere: with a
-		 * millionth more in one place some spot is off by 3 cm after these five seconds.  The
-		 * two have their links in another order, so they are the same only on the whole. */
 		for (i = 0; i < 4000; i++)
 		{
-			const gfloat  x = (gfloat) g_rand_double_range (rand, 0.1, 15.9);
-			const gfloat  y = (gfloat) g_rand_double_range (rand, 0.0, 5.9);
-			const gfloat  z = (gfloat) g_rand_double_range (rand, 0.1, 15.9);
-			const gdouble one = depth_at (flow, x, y, z, NULL);
-			const gdouble other = depth_at (fresh, x, y, z, NULL);
+			const gfloat x = (gfloat) g_rand_double_range (rand, 0.1, 15.9);
+			const gfloat y = (gfloat) g_rand_double_range (rand, 0.0, 5.9);
+			const gfloat z = (gfloat) g_rand_double_range (rand, 0.1, 15.9);
 
-			g_assert_cmpfloat (fabs (one - other), <, 0.05);
-			apart += fabs (one - other) / 4000.0;
+			g_assert_cmpfloat_with_epsilon (depth_at (flow, x, y, z, NULL), depth_at (fresh, x, y, z, NULL), 1e-4);
 		}
-		g_test_message ("%.2g m apart on average", apart);
-		g_assert_cmpfloat (apart, <, 5e-4);
 		check_books (flow);
 	}
 }

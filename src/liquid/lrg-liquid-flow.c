@@ -5014,6 +5014,10 @@ lrg_liquid_flow_get_totals (LrgLiquidFlow   *self,
 	{
 		memset (out, 0, sizeof *out);
 		out->volume[0] = lrg_liquid_flow_get_volume (self);
+		/* a depth in which a body takes room is as warm all over, but the body's
+		 * part of it is no liquid */
+		if (out->volume[0] + self->displaced > 0.0)
+			sum[CARGO_HEAT] *= MAX (out->volume[0], 0.0) / (out->volume[0] + self->displaced);
 		out->volume[1] = sum[CARGO_FILM];
 		for (q = 0; q < MATTERS; q++)
 			out->matter[q] = sum[CARGO_MATTER + q] + sum[CARGO_BED + q];

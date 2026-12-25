@@ -172,13 +172,13 @@ test_alike (gconstpointer gpu)
 static void
 test_drop (gconstpointer gpu)
 {
-	const gfloat                  size[3] = { 0.05f, 0.11f, 0.05f };
+	const gfloat                  size[3] = { 0.045f, 0.10f, 0.045f };
 	/* ten cells across hold a drop together; five, which the processor does in
 	 * time, let it tear */
 	const gfloat                  cell = gpu != NULL ? 0.00125f : 0.0025f;
-	const gint                    across = (gint) (0.05f / (0.5f * cell) + 0.5f);
-	const gint                    top = (gint) (0.08f / (0.5f * cell) + 0.5f);
-	const gfloat                  middle[3] = { 0.025f, 0.02f, 0.025f };
+	const gint                    across = (gint) (0.045f / (0.5f * cell) + 0.5f);
+	const gint                    top = (gint) (0.075f / (0.5f * cell) + 0.5f);
+	const gfloat                  middle[3] = { 0.0225f, 0.02f, 0.0225f };
 	g_autoptr(LrgLiquid)          water = lrg_liquid_new_preset (NULL);
 	g_autoptr(LrgLiquid)          petrol = lrg_liquid_new_preset ("petrol");
 	g_autoptr(LrgLiquidParticles) p = new_box (water, size[0], size[1], size[2], cell, gpu);
@@ -232,7 +232,7 @@ test_drop (gconstpointer gpu)
 		t += 0.05;
 		q = lrg_liquid_particles_read (p, &n);
 		for (i = 0; i < n; i += 8)
-			if ((guint) q[i + 3] == other && q[i + 1] < 0.072f)
+			if ((guint) q[i + 3] == other && q[i + 1] < 0.067f)
 			{
 				sum += q[i + 1];
 				m++;
@@ -260,7 +260,7 @@ test_drop (gconstpointer gpu)
 		physics_check ("mixing", physics_words ("Drop of petrol of %.1f mm rises in water", d * 1e3), "Clift, Grace and Weber 1978", "m/s", want, speed,
 		               0.15 * want);
 	/* and joins the layer */
-	run (p, 1.0, 1.0 / 60.0);
+	run (p, 0.8, 1.0 / 60.0);
 	g_assert_cmpfloat (mixed (p, other), <, 0.02);
 }
 
