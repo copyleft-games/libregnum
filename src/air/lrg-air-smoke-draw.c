@@ -348,7 +348,8 @@ make_volume (LrgAirSmoke  *self,
 		{
 			picture = _lrg_air_smoke_picture (self, to_sun);
 			d->gl.BindTexture (TEXTURE_3D, id);
-			d->gl.PixelStorei (0x0CF5, 4);
+			/* GL_UNPACK_ALIGNMENT, as raylib leaves it and counts on */
+			d->gl.PixelStorei (0x0CF5, 1);
 			d->gl.TexImage3D (TEXTURE_3D, 0, RGBA16F, self->n[0], self->n[1], self->n[2], 0, RGBA, FLOAT, picture);
 			d->version = self->version;
 		}

@@ -198,6 +198,32 @@ check_all (LrgGpuCompute *c)
 		g_assert_cmpfloat (cells[i], ==, (gfloat) i * 4.0f + 1.0f);
 }
 
+/* More work groups than any context allows are refused aloud; the driver alone
+ * would do nothing and say nothing. */
+static void
+check_too_many (LrgGpuCompute *c)
+{
+	const gchar              *source = "layout(local_size_x = 1) in;\n"
+	                                   "layout(std430, binding = 0) buffer Count { uint n; };\n"
+	                                   "void main () { atomicAdd (n, 1u); }\n";
+	g_autoptr(GError)         error = NULL;
+	g_autoptr(LrgGpuProgram)  count = lrg_gpu_program_new (c, "count", source, NULL, &error);
+	g_autoptr(LrgGpuBuffer)   buffer = NULL;
+	guint32                   n = 0;
+
+	g_assert_no_error (error);
+	buffer = lrg_gpu_buffer_new (c, 4, NULL, &error);
+	g_assert_no_error (error);
+	lrg_gpu_buffer_bind (buffer, 0);
+	g_test_expect_message (NULL, G_LOG_LEVEL_CRITICAL, "*work groups*");
+	lrg_gpu_compute_dispatch (c, count, G_MAXUINT, 1, 1);
+	g_test_assert_expected_messages ();
+	lrg_gpu_compute_dispatch (c, count, 65535, 1, 1);
+	lrg_gpu_compute_barrier (c, LRG_GPU_BARRIER_TRANSFER);
+	g_assert_true (lrg_gpu_buffer_read (buffer, 0, 4, &n));
+	g_assert_cmpuint (n, ==, 65535);
+}
+
 static void
 test_reasons (void)
 {
@@ -227,6 +253,35 @@ test_windowless (void)
 		return;
 	}
 	check_all (c);
+	check_too_many (c);
+}
+
+/* As a small device has it: OpenGL ES 3.1.  Mesa can be told to have no more,
+ * before it makes its first context, so a process of its own does it. */
+static void
+test_es (void)
+{
+	g_autoptr(GError)        error = NULL;
+	g_autoptr(LrgGpuCompute) c = NULL;
+
+	if (!g_test_subprocess ())
+	{
+		g_setenv ("MESA_GL_VERSION_OVERRIDE", "3.3", TRUE);
+		g_setenv ("MESA_GLES_VERSION_OVERRIDE", "3.1", TRUE);
+		g_test_trap_subprocess (NULL, 0, G_TEST_SUBPROCESS_INHERIT_STDERR);
+		g_unsetenv ("MESA_GL_VERSION_OVERRIDE");
+		g_unsetenv ("MESA_GLES_VERSION_OVERRIDE");
+		g_test_trap_assert_passed ();
+		return;
+	}
+	c = lrg_gpu_compute_new_windowless (&error);
+	if (c == NULL || !lrg_gpu_compute_get_version (c, NULL, NULL))
+	{
+		g_test_skip (c == NULL ? error->message : "this driver has only desktop OpenGL");
+		return;
+	}
+	check_all (c);
+	check_too_many (c);
 }
 
 static gpointer
@@ -241,6 +296,33 @@ static void
 test_windowless_thread (void)
 {
 	g_thread_join (g_thread_new ("compute", other_thread, NULL));
+}
+
+/* raylib sends rows without gaps between them, also after a 3D texture was
+ * written: it says so to GL only when it makes a texture. */
+static void
+check_unpacking (LrgGpuCompute *c)
+{
+	const gfloat               cell[1] = { 1.0f };
+	guint8                     gray[32] = { 0 };
+	const Image                image = { gray, 5, 3, 1, PIXELFORMAT_UNCOMPRESSED_GRAYSCALE };
+	const Texture2D            texture = LoadTextureFromImage (image);
+	g_autoptr(GError)          error = NULL;
+	g_autoptr(LrgGpuTexture3D) cells = NULL;
+	Image                      back;
+	guint                      i;
+
+	cells = lrg_gpu_texture3d_new (c, LRG_GPU_TEXEL_R32F, 1, 1, 1, &error);
+	g_assert_no_error (error);
+	lrg_gpu_texture3d_write (cells, cell, sizeof cell);
+	for (i = 0; i < 15; i++)
+		gray[i] = (guint8) (10 + i);
+	UpdateTexture (texture, gray);
+	back = LoadImageFromTexture (texture);
+	for (i = 0; i < 15; i++)
+		g_assert_cmpint (((guint8 *) back.data)[i], ==, 10 + (gint) i);
+	UnloadImage (back);
+	UnloadTexture (texture);
 }
 
 static void
@@ -268,6 +350,7 @@ test_window (void)
 	}
 	check_all (c);
 	g_assert_true (lrg_gpu_compute_is_available (NULL));
+	check_unpacking (c);
 
 	/* drawing goes on as if nothing had happened */
 	BeginDrawing ();
@@ -284,6 +367,115 @@ test_window (void)
 	CloseWindow ();
 }
 
+#define N_OF_EACH (16)
+
+/* What is let go after its window was closed leaves the next window's things
+ * alone, which have the same numbers. */
+static void
+test_window_again (void)
+{
+	const gfloat                   min[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat                   size[3] = { 0.2f, 0.2f, 0.2f };
+	const Camera3D                 camera = { { 0.1f, 0.3f, 0.8f }, { 0.1f, 0.1f, 0.1f }, { 0.0f, 1.0f, 0.0f }, 45.0f, CAMERA_PERSPECTIVE };
+	const gchar                   *source = "layout(local_size_x = 1) in;\nvoid main () { }\n";
+	g_autoptr(LrgLiquidParticles)  liquid = NULL;
+	g_autoptr(LrgLiquidRenderer)   renderer = lrg_liquid_renderer_new ();
+	g_autoptr(LrgLiquidRenderer)   dropped = lrg_liquid_renderer_new ();
+	g_autoptr(GError)              error = NULL;
+	g_autoptr(LrgGpuCompute)       c = NULL;
+	LrgGpuBuffer                  *buffers[N_OF_EACH];
+	LrgGpuProgram                 *programs[N_OF_EACH];
+	LrgGpuTexture3D               *textures[N_OF_EACH];
+	LrgGpuReadback                *later;
+	guint                          new_buffers[N_OF_EACH * 4];
+	guint                          new_programs[N_OF_EACH * 2];
+	Texture2D                      new_textures[N_OF_EACH * 4];
+	Image                          image;
+	guint8                       (*is_buffer) (guint id);
+	guint8                       (*is_program) (guint id);
+	guint8                       (*is_texture) (guint id);
+	guint                          i;
+
+	SKIP_IF_NO_DISPLAY ();
+	SetTraceLogLevel (LOG_ERROR);
+	InitWindow (64, 64, "first");
+	if (!IsWindowReady () || (c = lrg_gpu_compute_new (&error)) == NULL)
+	{
+		g_test_skip (error != NULL ? error->message : "No window");
+		if (IsWindowReady ())
+			CloseWindow ();
+		return;
+	}
+	for (i = 0; i < N_OF_EACH; i++)
+	{
+		buffers[i] = lrg_gpu_buffer_new (c, 64, NULL, &error);
+		g_assert_no_error (error);
+		programs[i] = lrg_gpu_program_new (c, "nothing", source, NULL, &error);
+		g_assert_no_error (error);
+		textures[i] = lrg_gpu_texture3d_new (c, LRG_GPU_TEXEL_R32F, 2, 2, 2, &error);
+		g_assert_no_error (error);
+	}
+	later = lrg_gpu_buffer_read_later (buffers[0], 0, 64);
+	(void) lrg_gpu_readback_is_ready (later);
+	liquid = lrg_liquid_particles_new (NULL, min, size, 0.02f, 9000, LRG_AIR_BACKEND_CPU, NULL, &error);
+	g_assert_no_error (error);
+	lrg_liquid_particles_add_box (liquid, 0, min, size, NULL);
+	BeginDrawing ();
+	BeginMode3D (camera);
+	g_assert_true (lrg_liquid_renderer_draw (renderer, liquid, NULL));
+	g_assert_true (lrg_liquid_renderer_draw (dropped, liquid, NULL));
+	EndMode3D ();
+	EndDrawing ();
+	CloseWindow ();
+
+	InitWindow (64, 64, "second");
+	g_assert_true (IsWindowReady ());
+	is_buffer = (guint8 (*) (guint)) rlGetProcAddress ("glIsBuffer");
+	is_program = (guint8 (*) (guint)) rlGetProcAddress ("glIsProgram");
+	is_texture = (guint8 (*) (guint)) rlGetProcAddress ("glIsTexture");
+	image = GenImageColor (4, 4, RED);
+	for (i = 0; i < G_N_ELEMENTS (new_textures); i++)
+		new_textures[i] = LoadTextureFromImage (image);
+	for (i = 0; i < G_N_ELEMENTS (new_buffers); i++)
+		new_buffers[i] = rlLoadVertexBuffer (NULL, 64, TRUE);
+	for (i = 0; i < G_N_ELEMENTS (new_programs); i++)
+		new_programs[i] = LoadShaderFromMemory (NULL, "#version 330\nout vec4 c;\nvoid main () { c = vec4 (0.5); }\n").id;
+	UnloadImage (image);
+
+	g_assert_cmpuint (lrg_gpu_buffer_get_gl_id (buffers[0]), ==, 0);
+	g_assert_cmpuint (lrg_gpu_texture3d_get_gl_id (textures[0]), ==, 0);
+	g_assert_false (lrg_gpu_compute_make_current (c));
+	g_object_unref (later);
+	for (i = 0; i < N_OF_EACH; i++)
+	{
+		g_object_unref (buffers[i]);
+		g_object_unref (programs[i]);
+		g_object_unref (textures[i]);
+	}
+	g_clear_object (&dropped);
+	/* this one is used on, with all of it made anew */
+	BeginDrawing ();
+	BeginMode3D (camera);
+	g_assert_true (lrg_liquid_renderer_draw (renderer, liquid, NULL));
+	EndMode3D ();
+	EndDrawing ();
+	lrg_liquid_renderer_release_gpu (renderer);
+	for (i = 0; i < G_N_ELEMENTS (new_textures); i++)
+		g_assert_true (is_texture (new_textures[i].id));
+	for (i = 0; i < G_N_ELEMENTS (new_buffers); i++)
+		g_assert_true (is_buffer (new_buffers[i]));
+	for (i = 0; i < G_N_ELEMENTS (new_programs); i++)
+		g_assert_true (is_program (new_programs[i]));
+
+	/* and one made here computes */
+	g_clear_object (&c);
+	c = lrg_gpu_compute_new (&error);
+	g_assert_no_error (error);
+	check_too_many (c);
+	g_clear_object (&c);
+	CloseWindow ();
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -295,6 +487,8 @@ main (int   argc,
 	g_test_add_func ("/gpu-compute/reasons", test_reasons);
 	g_test_add_func ("/gpu-compute/windowless", test_windowless);
 	g_test_add_func ("/gpu-compute/windowless-thread", test_windowless_thread);
+	g_test_add_func ("/gpu-compute/es", test_es);
 	g_test_add_func ("/gpu-compute/window", test_window);
+	g_test_add_func ("/gpu-compute/window-again", test_window_again);
 	return g_test_run ();
 }

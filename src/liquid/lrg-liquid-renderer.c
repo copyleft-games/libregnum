@@ -27,6 +27,7 @@
 #include "../core/lrg-math3d.h"
 #include "../graphics/lrg-depth-prepass-private.h"
 #include "../graphics/lrg-glsl-private.h"
+#include "../graphics/lrg-gpu-thread-private.h"
 #include "../graphics/lrg-light-set-private.h"
 #include "../lighting/lrg-environment-glsl-private.h"
 #include "../world3d/lrg-entity3d.h"
@@ -395,6 +396,7 @@ struct _LrgLiquidRenderer
 	gfloat   foam;
 	gfloat   sun[3];
 
+	gconstpointer context;   /* whose the names below are */
 	gboolean tried;
 	gboolean ok;
 	Shader   depth_shader;
@@ -521,13 +523,35 @@ ensure_targets (LrgLiquidRenderer *self,
 	return TRUE;
 }
 
+/* Whether its context is there.  What it had in a window that was closed went
+ * with that: the names are forgotten, for in the next they are others'. */
+static gboolean
+has_context (LrgLiquidRenderer *self)
+{
+	const gconstpointer now = _lrg_gpu_window_context ();
+	const Target        none = { 0, 0, 0 };
+
+	if (now == NULL)
+		return FALSE;
+	if (self->context == now)
+		return TRUE;
+	self->context = now;
+	self->balls = self->other = self->amounts = self->sprays = self->tints = self->heats = none;
+	self->scene_fbo = self->scene = self->scene_depth = 0;
+	self->vao = self->screen_vao = 0;
+	self->vbo = self->vbo_room = self->load_vbo = self->load_room = 0;
+	self->w = self->h = 0;
+	self->tried = self->ok = self->drawn = FALSE;
+	return TRUE;
+}
+
 static gboolean
 ensure_shaders (LrgLiquidRenderer *self)
 {
+	if (!has_context (self))
+		return FALSE;
 	if (self->tried)
 		return self->ok;
-	if (!IsWindowReady ())
-		return FALSE;
 	self->tried = TRUE;
 	self->depth_shader = lrg_glsl_load_shader (ball_vs, depth_fs);
 	self->loss_shader = lrg_glsl_load_shader (ball_vs, loss_fs);
@@ -621,7 +645,12 @@ bind_particles (LrgLiquidRenderer  *self,
 	guint         i;
 
 	if (on_card != NULL)
+	{
 		buffer = lrg_gpu_buffer_get_gl_id (on_card);
+		/* they were in a window that is closed */
+		if (buffer == 0)
+			return 0;
+	}
 	else
 	{
 		const gfloat *q = lrg_liquid_particles_read (particles, &n);
@@ -874,10 +903,7 @@ clean_units (void)
 static void
 lrg_liquid_renderer_finalize (GObject *object)
 {
-	LrgLiquidRenderer *self = LRG_LIQUID_RENDERER (object);
-
-	if (IsWindowReady ())
-		lrg_liquid_renderer_release_gpu (self);
+	lrg_liquid_renderer_release_gpu (LRG_LIQUID_RENDERER (object));
 	G_OBJECT_CLASS (lrg_liquid_renderer_parent_class)->finalize (object);
 }
 
@@ -1043,6 +1069,8 @@ void
 lrg_liquid_renderer_release_gpu (LrgLiquidRenderer *self)
 {
 	g_return_if_fail (LRG_IS_LIQUID_RENDERER (self));
+	if (!has_context (self))
+		return;
 	drop_targets (self);
 	if (self->tried)
 	{
@@ -1650,7 +1678,7 @@ draw_particles (const LrgRenderItem *item,
 		return;
 	if (renderer != NULL && lrg_world3d_renderer_is_depth_pass (renderer))
 	{
-		if (self->renderer->drawn && rlGetFramebufferWidth () == self->renderer->w &&
+		if (has_context (self->renderer) && self->renderer->drawn && rlGetFramebufferWidth () == self->renderer->w &&
 		    rlGetFramebufferHeight () == self->renderer->h)
 		{
 			rlDrawRenderBatchActive ();
