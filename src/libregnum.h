@@ -707,6 +707,7 @@
 #include "substance/lrg-joined-beam.h"
 #include "substance/lrg-fastening-component.h"
 #include "substance/lrg-strap-component.h"
+#include "substance/lrg-change-component.h"
 
 /* Ocean: open water and people in it */
 #include "ocean/lrg-sea.h"

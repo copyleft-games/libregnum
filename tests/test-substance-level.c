@@ -405,11 +405,70 @@ test_rust (void)
 	lrg_stuff_set_condition_reader (NULL, NULL, NULL);
 }
 
+static void
+on_became (LrgChangeComponent *component,
+           const gchar        *name,
+           GString            *story)
+{
+	g_string_append_printf (story, "%s ", name);
+}
+
+/* A roll in an oven, saved half done. */
+static void
+test_oven (void)
+{
+	g_autoptr(LrgWorld3D)     world = lrg_world3d_new ();
+	LrgEntity3D              *roll = add_box (world, "roll", 0.0f, 0.04f, 0.03f, 0.04f, 0.0f, 0.0f, 0.0f);
+	LrgChangeComponent       *change = lrg_change_component_new (NULL);
+	LrgMeshRendererComponent *mesh = lrg_mesh_renderer_component_new ();
+	LrgChangeComponent       *again = lrg_change_component_new (NULL);
+	g_autoptr(GString)        story = g_string_new (NULL);
+	g_autoptr(LrgSaveContext) out = lrg_save_context_new_for_save ();
+	g_autoptr(LrgSaveContext) in = NULL;
+	g_autofree gchar         *text = NULL;
+	g_autofree gchar         *now = NULL;
+	gfloat                    color[2][4];
+	gfloat                    surface;
+	guint                     i;
+
+	g_assert_null (lrg_change_component_get_changing (change));
+	g_object_set (change, "rule-path", "../data/changes/bread.change.yaml", "shape", (guint) LRG_CHANGING_BALL, "size", 0.06f, "cells", 10u, "temperature", 493.0f, "film", 20.0f,
+	              "time-scale", 60.0f, NULL);
+	g_signal_connect (change, "became", G_CALLBACK (on_became), story);
+	give (roll, change);
+	give (roll, mesh);
+	lrg_world3d_step (world, STEP);
+	lrg_mesh_renderer_component_get_color (mesh, color[0]);
+	for (i = 0; i < 10 * 60; i++)
+		lrg_world3d_step (world, STEP);
+	lrg_save_context_begin_section (out, "roll");
+	g_assert_true (lrg_saveable_save (LRG_SAVEABLE (change), out, NULL));
+	lrg_save_context_end_section (out);
+	for (i = 0; i < 12 * 60; i++)
+		lrg_world3d_step (world, STEP);
+	g_assert_cmpstr (story->str, ==, "bread ");
+	g_object_get (change, "is-now", &now, "surface-temperature", &surface, NULL);
+	g_assert_cmpstr (now, ==, "bread");
+	g_assert_cmpfloat (surface, >, 400.0f);
+	lrg_mesh_renderer_component_get_color (mesh, color[1]);
+	g_test_message ("from %.2f %.2f %.2f to %.2f %.2f %.2f", color[0][0], color[0][1], color[0][2], color[1][0], color[1][1], color[1][2]);
+	g_assert_cmpfloat (color[1][0], <, 0.9f * color[0][0]);
+	text = lrg_save_context_to_string (out, NULL);
+	in = lrg_save_context_new_for_load (text, NULL);
+	g_assert_true (lrg_save_context_enter_section (in, "roll"));
+	g_assert_true (lrg_saveable_load (LRG_SAVEABLE (again), in, NULL));
+	g_object_set (again, "rule-path", "../data/changes/bread.change.yaml", "shape", (guint) LRG_CHANGING_BALL, "size", 0.06f, "cells", 10u, NULL);
+	g_assert_cmpfloat (lrg_changing_get_temperature (lrg_change_component_get_changing (again), 1.0), >, 320.0);
+	lrg_change_component_restart (again);
+	g_assert_cmpfloat (lrg_changing_get_temperature (lrg_change_component_get_changing (again), 1.0), <, 294.0);
+	g_object_unref (again);
+}
+
 /* Everything about them can be written into a level and comes out again. */
 static void
 test_types (void)
 {
-	static const gchar *const names[] = { "fastening3d", "strap3d" };
+	static const gchar *const names[] = { "fastening3d", "strap3d", "change3d" };
 	guint                     n;
 
 	for (n = 0; n < G_N_ELEMENTS (names); n++)
@@ -438,7 +497,7 @@ test_types (void)
 			if (G_VALUE_HOLDS_FLOAT (&value))
 				g_value_set_float (&value, 0.75f);
 			else if (G_VALUE_HOLDS_UINT (&value))
-				g_value_set_uint (&value, 5);
+				g_value_set_uint (&value, MAX (G_PARAM_SPEC_UINT (specs[i])->minimum, 3));
 			else if (G_VALUE_HOLDS_BOOLEAN (&value))
 				g_value_set_boolean (&value, FALSE);
 			else
@@ -461,6 +520,7 @@ main (int   argc,
 	g_test_add_func ("/substance/level/shelf", test_shelf);
 	g_test_add_func ("/substance/level/saved", test_saved);
 	g_test_add_func ("/substance/level/rust", test_rust);
+	g_test_add_func ("/substance/level/oven", test_oven);
 	g_test_add_func ("/substance/level/types", test_types);
 	return g_test_run ();
 }
