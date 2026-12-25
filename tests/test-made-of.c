@@ -900,6 +900,62 @@ test_typed_touch (void)
 	g_assert_cmpfloat (high[1], >, 0.3f);
 }
 
+/* the older descriptions by hand, in any state, also in one that is nonsense */
+static void
+test_fill (void)
+{
+	static const gdouble odd[] = { NAN, INFINITY, -INFINITY, -1.0, 0.0, 1e-300, 1e30, 293.15 };
+	static const gchar *const words[] = { "pine", "mild-steel 1 mm", "plaster 12 mm, brick", "cotton", "gypsum-board 12 mm, mineral-wool 50 mm, gypsum-board 12 mm" };
+	guint i, k, m, b;
+
+	for (i = 0; i < G_N_ELEMENTS (words); i++)
+		for (k = 0; k < G_N_ELEMENTS (odd); k++)
+			for (m = 0; m < G_N_ELEMENTS (odd); m++)
+			{
+				g_autoptr(LrgMadeOf)              made = lrg_made_of_new (words[i], odd[k], NULL);
+				g_autoptr(LrgMadeOf)              same = NULL;
+				g_autoptr(LrgAirMaterial)         air = NULL;
+				g_autoptr(LrgDestructionMaterial) solid = NULL;
+				g_autoptr(LrgFireProfile)         fire = NULL;
+				LrgHullMaterial                   hull;
+
+				g_assert_nonnull (made);
+				same = lrg_made_of_ref (made);
+				g_assert_true (same == made);
+				lrg_made_of_set_state (made, odd[m], odd[k], odd[m]);
+				air = lrg_made_of_make_air_material (made, NULL, TRUE, TRUE);
+				for (b = 0; b < LRG_AIR_N_BANDS; b++)
+				{
+					const gfloat through = lrg_air_material_get_transmission (air, b);
+
+					g_assert_true (through >= 0.0f && through <= 1.0f);
+				}
+				solid = lrg_made_of_make_destruction_material (made);
+				g_assert_true (isfinite (lrg_destruction_material_get_density (solid)) && lrg_destruction_material_get_density (solid) >= 0.0);
+				fire = lrg_made_of_make_fire_profile (made);
+				g_assert_nonnull (fire);
+				(void) lrg_made_of_fill_hull_material (made, &hull);
+				g_assert_true (isfinite (lrg_made_of_get_area_mass (made)) && lrg_made_of_get_sound_loss (made, odd[m]) >= 0.0);
+			}
+	{
+		g_autoptr(LrgMadeOf)      steel = lrg_made_of_new ("mild-steel", 0.02, NULL);
+		g_autoptr(LrgAirMaterial) wall = lrg_air_material_new ("wall");
+		const gfloat              bands[8] = { 0.5f, 0.25f, 0.1f, 0.0f, 2.0f, -1.0f, NAN, 1.0f };
+		LrgHullMaterial           hull;
+		gfloat                    law;
+
+		g_assert_true (lrg_made_of_fill_hull_material (steel, &hull));
+		g_assert_cmpfloat (hull.density, ==, 7850.0);
+		law = lrg_air_material_get_transmission (wall, 1);
+		lrg_air_material_set_transmission (wall, bands);
+		near (lrg_air_material_get_transmission (wall, 1), 0.25, 1e-6);
+		for (b = 0; b < LRG_AIR_N_BANDS; b++)
+			g_assert_true (lrg_air_material_get_transmission (wall, b) >= 0.0f && lrg_air_material_get_transmission (wall, b) <= 1.0f);
+		lrg_air_material_set_transmission (wall, NULL);
+		g_assert_true (lrg_air_material_get_transmission (wall, 1) == law);
+	}
+}
+
 /* ==========================================================================
  * Looks and steps
  * ========================================================================== */
@@ -1073,6 +1129,7 @@ main (int    argc,
 	g_test_add_func ("/made-of/dries", test_dries);
 	g_test_add_func ("/made-of/bounce", test_bounce);
 	g_test_add_func ("/made-of/typed-touch", test_typed_touch);
+	g_test_add_func ("/made-of/fill", test_fill);
 	g_test_add_func ("/made-of/look", test_look);
 	g_test_add_func ("/made-of/model", test_model);
 	return g_test_run ();
