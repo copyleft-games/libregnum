@@ -14,16 +14,26 @@ There is cloth, rope, straps, sections that bend, hair that sways by a formula a
 - Checked against known results before it is shown: a bending beam, the frequency of a spring, a twisted rod, a ball that is pressed.
 - Near is worked out, far is cheap, asleep is free. Every part says what it costs.
 - What is guessed is called a guess. Shortcuts are named.
+- Research comes first and is written down with its sources.
 
 * Phases
 | Phase | What | Needs |
 |-------+------+-------|
 | 1 Solver | rods that bend and twist, springs (coil, leaf, torsion) that sag and snap, soft bodies; contact with bodies, cloth and each other; threads | - |
-| 2 Bodies that live | ragdolls with muscles of limited strength: they brace, stagger, catch themselves, shield the head, get up; tired or hurt ones do it worse | - |
-| 3 Hair | guide strands by the solver, the others follow; off the body, in the wind of Air, wet and heavy; fur, manes, tails, feathers; the sway of today far away | 1 |
+| 2 Bodies that live | ragdolls with muscles of limited strength: they sway, take as many steps as it needs to stay up, and fall when the next foot cannot get there in time; hands go out, the head is kept off the ground, they get up; tired or hurt ones do it worse | - |
+| 3 Hair | guide strands by the solver, the others follow; off the body, in the wind of Air; fur, manes, tails, feathers; the sway of today far away. How a coat takes water needs no solver and comes first | 1 |
 | 4 Soft things | cushions, mattresses, foam, rubber, inflatables; covers with a filling that comes out; dents that recover slowly | 1 |
 | 5 Flesh | belly, cheeks and muscle that move and are pressed; soft landings | 1, 2 |
 | 6 Tools and proof | panel, test bench, scripting, network rules, saving; the showcase | all |
+
+* Where somebody is hit decides
+Three causes, kept apart:
+- /Momentum/, which is small for a bullet and large for a door or a car. Nobody is thrown back by a shot, unless a game turns up a factor that is called cinematic.
+- /What fails/: head or upper spine take all strength at once, and he drops where he stands; a broken leg gives way; an arm hangs; loss of blood weakens over time.
+- /What he does himself/: he flinches, twists, reaches for the place, stumbles. This turns somebody hit in the shoulder more than the bullet does. It is behaviour that a game chooses, from stoic to dramatic, and is named as such.
+
+* Water on hair, fur and feathers
+No switch says "waterproof". Whether drops stand, roll off, hang between the hairs or run in follows from the fibre, how dense it stands and how greasy it is: a duck's wing holds air until soap takes the grease, the underfur of an otter stays dry, a dog gets soaked and shakes, hair repels at first, then drinks, gets heavy and clumps.
 
 * The scene that ties it together
 A bed. Somebody stumbles, falls on it, the mattress gives and pushes back, the pillow dents, the blanket folds, hair spreads out; they get up and the shape stays for a while.
@@ -36,4 +46,5 @@ Suspension and tyres; hair that grows, is cut and becomes yarn, rope and cloth; 
 |-------+-------|
 | 1 | started 2026-12-25 |
 | 2 | started 2026-12-25 |
-| 3 to 6 | wait for 1 and 2 |
+| 3 | research and the law of water started 2026-12-25; strands wait for 1 |
+| 4 to 6 | wait for 1 and 2 |
