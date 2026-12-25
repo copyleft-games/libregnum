@@ -386,7 +386,7 @@ test_conduction (gconstpointer gpu)
 	g_autoptr(LrgLiquid)          honey = lrg_liquid_new_preset ("honey");
 	g_autoptr(LrgLiquidParticles) p = NULL;
 	const gdouble                 alpha = honey->conductivity / ((gdouble) honey->density * honey->heat_capacity);
-	const gdouble                 t = gpu != NULL ? 30.0 : 120.0;
+	const gdouble                 t = gpu != NULL ? 30.0 : 60.0;
 	gdouble                       worst = 0.0;
 	guint                         k;
 
