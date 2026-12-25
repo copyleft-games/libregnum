@@ -1788,6 +1788,37 @@ test_too_far (void)
 	}
 }
 
+/* One that a language binding makes, without lrg_air_sound_new(). */
+static void
+test_made_by_type (void)
+{
+	const gfloat           listener[3] = { 0.0f, 1.6f, 0.0f };
+	const gfloat           source[3] = { 0.0f, 1.6f, -1.0f };
+	const gfloat           click[1] = { 1.0f };
+	g_autoptr(LrgAirSound) sound = g_object_new (LRG_TYPE_AIR_SOUND, NULL);
+	g_autoptr(LrgAirSound) small = lrg_air_sound_new (44100, 3);
+	gfloat                 out[2400] = { 0.0f };
+	gfloat                 peak = 0.0f;
+	guint                  rate;
+	guint                  most;
+	guint                  i;
+
+	g_object_get (sound, "rate", &rate, "max-sources", &most, NULL);
+	g_assert_cmpuint (rate, ==, 48000);
+	g_assert_cmpuint (most, ==, 32);
+	g_object_get (small, "rate", &rate, "max-sources", &most, NULL);
+	g_assert_cmpuint (rate, ==, 44100);
+	g_assert_cmpuint (most, ==, 3);
+	lrg_air_sound_set_offline (sound, TRUE);
+	lrg_air_sound_set_listener (sound, listener, NULL, NULL);
+	g_assert_cmpuint (lrg_air_sound_play (sound, click, 1, TRUE, source), !=, 0);
+	lrg_air_sound_update (sound);
+	lrg_air_sound_render_pressure (sound, out, 2400, 1);
+	for (i = 0; i < 2400; i++)
+		peak = MAX (peak, fabsf (out[i]));
+	g_assert_cmpfloat (peak, >, 0.1f);
+}
+
 /* Ears: later by Woodworth's way round the head, duller by its shadow, and
  * the same in front. */
 static void
@@ -2966,6 +2997,7 @@ main (int   argc,
 	g_test_add_func ("/air-sound/steady-pitch", test_steady_pitch);
 	g_test_add_func ("/air-sound/far-ways", test_far_ways);
 	g_test_add_func ("/air-sound/too-far", test_too_far);
+	g_test_add_func ("/air-sound/made-by-type", test_made_by_type);
 	g_test_add_func ("/air-sound/ears", test_ears);
 	g_test_add_func ("/air-sound/no-clicks", test_no_clicks);
 	g_test_add_func ("/air-sound/many", test_many);

@@ -408,6 +408,16 @@ struct _LrgAirSound
 	gint             load_worst;
 };
 
+enum
+{
+	PROP_0,
+	PROP_RATE,
+	PROP_MAX_SOURCES,
+	N_PROPS
+};
+
+static GParamSpec *properties[N_PROPS];
+
 static void lrg_air_sound_source_init (LrgAudioSourceInterface *iface);
 
 G_DEFINE_FINAL_TYPE_WITH_CODE (LrgAirSound, lrg_air_sound, G_TYPE_OBJECT,
@@ -2696,10 +2706,71 @@ lrg_air_sound_finalize (GObject *object)
 }
 
 static void
+lrg_air_sound_get_property (GObject    *object,
+                            guint       prop_id,
+                            GValue     *value,
+                            GParamSpec *pspec)
+{
+	LrgAirSound *self = LRG_AIR_SOUND (object);
+
+	switch (prop_id)
+	{
+	case PROP_RATE:        g_value_set_uint (value, self->rate); break;
+	case PROP_MAX_SOURCES: g_value_set_uint (value, self->max_sounds); break;
+	default:
+		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
+	}
+}
+
+static void
+lrg_air_sound_set_property (GObject      *object,
+                            guint         prop_id,
+                            const GValue *value,
+                            GParamSpec   *pspec)
+{
+	LrgAirSound *self = LRG_AIR_SOUND (object);
+
+	switch (prop_id)
+	{
+	case PROP_RATE:        self->rate = g_value_get_uint (value); break;
+	case PROP_MAX_SOURCES: self->max_sounds = g_value_get_uint (value); break;
+	default:
+		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
+	}
+}
+
+static void lrg_air_sound_constructed (GObject *object);
+
+static void
 lrg_air_sound_class_init (LrgAirSoundClass *klass)
 {
-	G_OBJECT_CLASS (klass)->dispose = lrg_air_sound_dispose;
-	G_OBJECT_CLASS (klass)->finalize = lrg_air_sound_finalize;
+	GObjectClass     *object_class = G_OBJECT_CLASS (klass);
+	const GParamFlags once = G_PARAM_READWRITE | G_PARAM_CONSTRUCT_ONLY | G_PARAM_STATIC_STRINGS;
+
+	object_class->constructed = lrg_air_sound_constructed;
+	object_class->dispose = lrg_air_sound_dispose;
+	object_class->finalize = lrg_air_sound_finalize;
+	object_class->get_property = lrg_air_sound_get_property;
+	object_class->set_property = lrg_air_sound_set_property;
+
+	/**
+	 * LrgAirSound:rate:
+	 *
+	 * Samples a second it works with.
+	 *
+	 * Since: 0.36
+	 */
+	properties[PROP_RATE] = g_param_spec_uint ("rate", NULL, "Samples a second", 8000, 192000, 48000, once);
+
+	/**
+	 * LrgAirSound:max-sources:
+	 *
+	 * Sounds it plays at a time.
+	 *
+	 * Since: 0.36
+	 */
+	properties[PROP_MAX_SOURCES] = g_param_spec_uint ("max-sources", NULL, "Sounds at a time", 1, MAX_SOUNDS, 32, once);
+	g_object_class_install_properties (object_class, N_PROPS, properties);
 }
 
 static void
@@ -2722,21 +2793,19 @@ lrg_air_sound_init (LrgAirSound *self)
 	self->full_scale = 20.0f;
 }
 
-LrgAirSound *
-lrg_air_sound_new (guint rate,
-                   guint max_sources)
+/* What the rate and the number of sounds decide: also for one that a binding
+ * made with g_object_new(). */
+static void
+lrg_air_sound_constructed (GObject *object)
 {
-	LrgAirSound *self;
+	LrgAirSound *self = LRG_AIR_SOUND (object);
+	const guint  rate = self->rate;
 	guint        p;
 	guint        i;
 	gint         k;
 
-	g_return_val_if_fail (rate >= 8000 && rate <= 192000, NULL);
-
-	self = g_object_new (LRG_TYPE_AIR_SOUND, NULL);
-	self->rate = rate;
+	G_OBJECT_CLASS (lrg_air_sound_parent_class)->constructed (object);
 	self->behind = 0.035f * (gfloat) rate;
-	self->max_sounds = max_sources == 0 ? 32u : MIN (max_sources, MAX_SOUNDS);
 	/* the way it can be late: 230 m */
 	(void) sinc_table ();
 	self->line_size = 1024;
@@ -2775,7 +2844,15 @@ lrg_air_sound_new (guint rate,
 	}
 	self->planner = g_thread_new ("air planner", planner_main, self);
 	self->solver = g_thread_new ("air solver", solver_main, self);
-	return self;
+}
+
+LrgAirSound *
+lrg_air_sound_new (guint rate,
+                   guint max_sources)
+{
+	g_return_val_if_fail (rate >= 8000 && rate <= 192000, NULL);
+
+	return g_object_new (LRG_TYPE_AIR_SOUND, "rate", rate, "max-sources", max_sources == 0 ? 32u : MIN (max_sources, MAX_SOUNDS), NULL);
 }
 
 void
