@@ -1,0 +1,137 @@
+#+title: Hair, fur and feathers: what is known
+#+description: What other hair systems do and cost, how water and fibres get on, why ducks and otters stay dry and dogs do not, and what of it libregnum takes
+
+* Hair, fur and feathers: what is known
+:PROPERTIES:
+:CUSTOM_ID: groom-research
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Groom]]* > Research
+#+end_quote
+
+Written before the building, so that the laws are chosen by sources and the checks are set before their results. How a source was used stands beside it: *read* (the text itself, or the pages named), *in part* (abstract, search extract or quoted by another), *memory* (not opened for this).
+
+** How others move hair
+:PROPERTIES:
+:CUSTOM_ID: groom-research-systems
+:END:
+| System | What it does | What it costs | Source |
+|--------+--------------+---------------+--------|
+| Frostbite strands (Tafuri, SIGGRAPH 2019) | every strand is a row of points with constraints; what strands do to each other (friction, volume, air) goes over a grid | on a PS4: 10000 strands with 240000 points 4.7 ms, 15000 short ones with 75000 points 0.4 ms; five times faster when a tenth is worked out and the rest follows | read (slides) |
+| Unreal Groom | guides, 5 to 10 % of the strands, by XPBD on the card (Cosserat rods or angular springs); all strands follow the guides; cards and meshes for lower levels | not said | in part |
+| TressFX 4 | guides and followers; shape constraints near and far; distance fields of the skinned body, made anew each frame; a pass that carries sudden motion of the head down the strand | not said | in part |
+| HairWorks | guides on the corners of a mesh, one each; the card adds strands between them (64 a triangle at density 1) and points along them | grows with density and points | in part |
+| Follow the leader (Mueller, Kim and Chentanez 2012) | one pass from root to tip that keeps each segment its length; the velocity is mended by the push on the next point; hair on hair by density and mean velocity on a grid (after Petrovic) | GTX 480: 47000 hairs with 776000 points at 25 pictures a second with drawing, 1.9 million points at 8 | read |
+| ADMM rods (Daviet 2023) | discrete elastic rods with real friction, a local and a global step; 10 % simulated in its barbershop | RTX 3080 Ti, one frame of film (4 steps): 10000 long hairs 0.28 s, 47100 hairs 3.5 s | read |
+| Daviet 2020 | the same splitting for contact | hours for film | in part (through the 2023 paper) |
+| Position-based Cosserat rods (Kugelstadt and Schoemer 2016) | points and orientations; bends and twists | some microseconds a rod | memory |
+| Density field (Petrovic, Henne and Anderson 2005; McAdams and others 2009) | hair as a stuff on a grid that resists being pressed; McAdams joins it with contacts of single hairs | a grid pass | memory; Petrovic's is described in Mueller's paper |
+| Shading (Marschner and others 2003) | a white highlight off the surface (R), a coloured one from within (TRT), light through (TT) | | memory |
+
+What libregnum takes:
+- *Guides and followers*, some 2 to 10 % worked out. Everyone who runs in a frame does that; the ones who move every strand say so as a limit.
+- *The rods of the soft solver of this engine* (=src/soft/=), not a second solver. Follow the leader is not taken as the law: its masses are uneven and its damping comes from the method, so a wet strand that weighs twice as much would hardly fall otherwise.
+- *A density field* for hair on hair. Contacts of single hairs cost ten times more (Daviet) and are not seen at 5 % guides.
+- *A coarse distance field* for the head and capsules for the rest.
+- *Cards stay* far away, and strands beside them near.
+- Of the shading only what water does: the surface gets smooth (the first highlight narrow and strong) and less light comes back from within (darker). The two highlights are a setting of the material as it is.
+
+** Water in a fibre
+:PROPERTIES:
+:CUSTOM_ID: groom-research-fibre
+:END:
+| Number | Value | Source |
+|--------+-------+--------|
+| Water in hair by humidity, 21 C, by dry weight | 12 %: 3.09, 44 %: 7.29, 65 %: 12.55, 75 %: 15.82, 85 %: 18.07 % (spread 0.3 to 0.8) | "A simple method for measurement of hair volume", J. Soc. Cosmet. Chem. 33 (1982) 89, table IV; read |
+| the same at 95 % | about 25 % (Caucasian), 23 % (Asian) | Cosmetics 12 (2025) 193; read |
+| in water | 31.1 %; 31.18 % at 100 % humidity (Chamberlain and Speakman) | J. Soc. Cosmet. Chem. 3 (1952) 110; read |
+| Density of the fibre | 1.32, hardly changes | the 1982 paper |
+| Swelling | the volume grows as fast as the water above 75 %; the diameter by about 14 to 16 % in water | the 1982 paper; J. Soc. Cosmet. Chem. 38 (1987) 264; read |
+| How fast water moves inside | D = 4.5e-9 cm2/s at 40 % and 25 C; 2780 s to the middle of a hair of 100 um; even after 3 h | J. Cosmet. Sci. 71 (2020) 313; 32 (1981) 29; read |
+| Stiffness | dry two to three times that of wet (Young's modulus); wool in water 1.7 to 2.0 GPa, quite dry 2.7 times that | J. Cosmet. Sci. 72 (2021) 673; 38 (1987) 265; read |
+| Angle of water, untreated hair | on it 102 +- 5, off it 55 +- 4 degrees | J. Soc. Cosmet. Chem. 45 (1994) 191, table III; read |
+| rubbed with sandpaper | 85, 18 | the same |
+| chlorinated 3, 6, 10 % | 68, 54, 48; off it 12, 11, 0 | the same |
+| from root to tip of one long hair | 103, 101, 99, 67, 73, 72 | Kamath and others, table I ("Wettability of keratin fiber surfaces"); read |
+| With its fatty layer (18-MEA), without it, bleached, bleached with a rinse | 88, 83, 78, 83.5 | J. Cosmet. Sci. 63 (2012) 35; read |
+
+So healthy hair turns water away at first (above 90 degrees) and lets it stay once it is wet (55 degrees going off): water that has come between the hairs is held there. Damaged hair and tips drink at once. That difference of the two angles is why hair is "hydrophobic to a degree but then gets wet and heavy".
+
+** Water between fibres
+:PROPERTIES:
+:CUSTOM_ID: groom-research-between
+:END:
+- *Clumps.* Two bundles of N/2 hairs stick together where the surface that disappears is worth more than the bending (Bico, Roman, Moulin and Boudaoud, Nature 432 (2004) 690; Py and others, EPL 77 (2007) 44005). Neither paper could be opened; extracts give for plates L^4 ~ N^3 d^2 Lec^2 and a mean of 0.67 of the largest. The law for hairs is worked out here: two bundles of radius r root (N / 2 f), root (N/2) d apart, that merge into a round one save 2 pi r g root (N / f) (root 2 - 1) a metre; bending both by half the way, clamped at both ends, costs 3 (N/2) E I (N/2) d^2 / L^3. So L^4 = 9/4 N^{3/2} E I d^2 / (g r 2 pi 0.414 / root f). Nothing in it is fitted. It is the /largest/ lock, for straight hairs that stand side by side.
+- *How much stays between them.* Hairs pressed side by side fill a share f of a lock and water the rest. f = 0.6 is a guess: 0.91 for straight ones in the best order, less for hair that waves.
+- Of a soaked tress hung up to dry 62 % of the water is there after an hour (US patent 11273120, in part: not in which air).
+- *Liquid bridges as forces* between two strands (Fei and others 2017) and hair as a wet sponge on a grid (Rungjiratananon and others 2012) are laws for film: minutes a frame. Read (Fei) and in part (the thesis of Rungjiratananon). Ward and others 2004 and 2007 make wet strands heavier and stiffer groups; from memory. Taken: the thought that water makes a strand heavier, softer and one with its lock.
+
+** Coats that keep water out
+:PROPERTIES:
+:CUSTOM_ID: groom-research-repel
+:END:
+Srinivasan, Chhatre, Guardado, Park, Parker, Rubner, McKinley and Cohen, J. R. Soc. Interface 11 (2014) 20140287 (read) join Cassie and Baxter, Rijke and Elowson: a feather is a row of cylinders of radius R, half a gap D apart, with D* = (R + D) / R.
+
+- Drops stand on it at an angle by Cassie and Baxter: cos t* = ((pi - t) cos t + sin t) / D* - 1.
+- Such a state is the best one, to which it comes back by itself after a dive, only when t is above a critical angle: 95 to 105 degrees for six birds. Below it any push that lets water in at one place lets it in everywhere, and it stays.
+- Water is pushed through where g sin (t - v) / (R + D - R sin v) is largest. For barbules of 5 um they work out 12 to 40 kPa, 1 to 4 m of water, for the birds. Those pressures are a theory; nobody pushed.
+
+*Pushed it was* by Stephenson and Andrews, Can. J. Zool. 75 (1997) 288 (in part: abstract): 1690 +- 128 Pa for lesser scaup, 2199 +- 173 for canvasback, 2096 +- 115 for Canada geese. Six times less than the barbules bear. And below 40 mN/m of surface tension a feather is wet at once, below 50 in use. So a coat gives way at its weak places, wider than the gaps between barbules, and they behave as pores with straight walls: p = - 2 g cos t / w. That falls to nothing when the angle falls to 90 degrees, which for wax with 105 degrees against water happens at a tension of 40 mN/m: a law with a number of its own to be held against. Srinivasan's paper finds wide places, too.
+
+Birds and mammals that are taken as materials:
+
+| | Built as | Source |
+|-+----------+--------|
+| Mallard | D* 1.84, t = 105 | Srinivasan, tables 1 and 2 |
+| Cormorant | D* 1.57, 117 | the same; it wets on purpose, in part |
+| Sea otter | 77500 to 165000 hairs a cm2, 118900 on one skin; underhair 10.3 um thick, 1.5 to 26 mm long; over 80 % of the pelt is air; 0.3 m2 K/W in water | Care and Handling of Oiled Sea Otters, ch. 6; read. Fish and others 2002, abstract; read |
+| Air as buoyancy | sea otter 83 N/m2, opossum 10.4 | Fish and others 2002, abstract |
+| Dog | 35 g of hair to a kilogram with a thick undercoat, 4 without one | Wikipedia (German handbooks), in part |
+| Sheep | some 60 fibres a mm2 in Merinos; much wax | memory: a guess in the file |
+
+- *Grease and soap.* Soap lowers the tension and takes the grease. Three months without the preen gland make mallards take up more water (Giraudeau and others 2010, abstract), ten days do not: the build of the feather does most, grease keeps it in order.
+- *Oil* wets everything here. On feathers of shearwaters (Murphy, Jessopp and Darby 2022, read) sheens of 0.1 and 3 um add 8 and 78 % of weight, a slick of 25 um 399 %; barbules stick in clumps and water runs through; a thin sheen of 3 um harms most.
+- *Otters* have no blubber: an oiled otter loses its air and freezes.
+- *Polar bear, dog, person*: long hairs, few to the area. Water parts them; what keeps them dry is a skin that soon warms and a good shake.
+- *Wool* turns drops away by its scales and wax and still takes a third of its weight of vapour inside.
+- *Down* (body feathers without hooks) has no lattice that would hold its gaps: wet, it falls together and stays so. The insulation goes with the air.
+
+*** Shaking dry
+:PROPERTIES:
+:CUSTOM_ID: groom-research-shake
+:END:
+Dickerson, Mills and Hu, J. R. Soc. Interface 9 (2012) 3208 (read): 33 animals from a mouse of 10 g (31.5 Hz) to a bear of 260 kg (4 Hz); f goes with M^{-0.22}, so that the skin feels 10 to 70 g. Left is C / (R w^2) + D, C = 14.2 m/s2, D = 0.3 (deer skin on a wheel, 2 to 35 g); live rats kept 0.31 +- 0.12. A soaked animal carries 0.047 M^{0.97} kg of water. A drop that is thrown weighs 0.4 x 2 pi s R0 / (R w^2), R0 the radius of a lock.
+
+** The checks, set before their results
+:PROPERTIES:
+:CUSTOM_ID: groom-research-checks
+:END:
+What is allowed was written here before the engine had any of the laws. Two were looked at by hand while the law was chosen and are no blind test: the pressures of Srinivasan and the tension at which feathers get wet. The clusters of pillars, too.
+
+| Check | Expected | Allowed |
+|-------+----------+---------|
+| Water in hair at 12, 44, 65, 75, 85 % (the curve is fitted to these) | above | 0.8 % |
+| at 95 % (not fitted) | 25 % | 2.5 |
+| at 100 % (not fitted) | 31.2 % | 4 |
+| Share a hair of 80 um has after 3 h | 1 | 0.05 |
+| Diameter gained in water | 15 % | 2 |
+| Pressure through barbules, six birds | Srinivasan, table 2 | 20 % |
+| Critical angle, six birds | table 3 | 2 degrees |
+| Drop on a mallard's wing against that on a plain | 131 degrees by the formula | 1 |
+| Pressure that wets a goose (the weak places are set by it), canvasback, scaup by the same number | 2096, 2199, 1690 Pa | 15 % |
+| Tension below which a feather is wet at once | 44 mN/m (38 to 50) | 6 |
+| Buoyancy of sea otter fur | 83 N/m2 | 20 |
+| Its insulation in water | 0.3 m2 K/W | 0.09 |
+| Pillars in a cluster (Wei and Mahadevan 2014: L 4.5 um, r 150 nm, 2 um apart, 0.2 GPa, 22 mN/m) | 4 | 2 |
+| Water on a soaked dog of 30 kg after dripping | 1.27 kg | 0.5 |
+| Shaking of mouse, rat, cat, Labrador, bear (the factor is fitted to all) | table 1 | 30 % |
+| Left on a rat after shaking | 0.31 | 0.12 |
+| Water left in a hung tress after an hour | 0.62 | 0.15 |
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: groom-research-see-also
+:END:
+- [[file:index.org][Groom]]
+- [[file:../substance/drops.org][Drops on surfaces]], [[file:../substance/condition.org][What a thing has been through]]
+- [[file:../air/physics.org][The physics in numbers]]
