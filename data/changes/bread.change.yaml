@@ -1,0 +1,55 @@
+# A loaf of wheat dough, 0.7 kg of water a kg of dry flour, risen.
+#
+# Crumb: starch swells by first order with 2.8e18 a second and 138 kJ/mol (Zanoni,
+# Peri and Bruno 1995).  Browning and burning: energies of the usual size, rates
+# set so that a crust takes a quarter of an hour at 160 C; guesses.
+type: change
+name: bread
+starts-as: dough
+water: 0.7
+phases:
+  dough:
+    density: 330                # dry flour in a m3 of risen dough
+    heat-capacity: 1500
+    conductivity: 0.1
+    stiffness: 1.0e4
+    tensile-strength: 1000
+    strain-at-break: 1.0
+    water-diffusivity: 1.0e-9
+    holds-water: 0.08
+    color: [0.72, 0.62, 0.42]
+  crumb:
+    becomes: bread
+    density: 330
+    heat-capacity: 1500
+    conductivity: 0.08
+    stiffness: 3.0e4
+    tensile-strength: 5000
+    strain-at-break: 0.4
+    water-diffusivity: 1.0e-9
+    holds-water: 0.08
+    color: [0.76, 0.66, 0.44]
+  crust:
+    density: 400
+    heat-capacity: 1500
+    conductivity: 0.07
+    stiffness: 2.0e7
+    tensile-strength: 4.0e5
+    strain-at-break: 0.02
+    water-diffusivity: 1.0e-10
+    holds-water: 0.08
+    color: [0.36, 0.14, 0.03]
+  char:
+    becomes: charcoal
+    density: 250
+    heat-capacity: 1000
+    conductivity: 0.07
+    stiffness: 1.0e7
+    tensile-strength: 1.0e5
+    strain-at-break: 0.004
+    color: [0.012, 0.010, 0.009]
+steps:
+  - { from: dough, to: crumb, law: arrhenius, factor: 2.8e+18, energy: 138000, needs-water: 0.2, heat: 10000 }
+  - { from: crumb, to: crust, law: arrhenius, rate: 0.0011, at: 433, energy: 64000, most-water: 0.15 }
+  - { from: dough, to: crust, law: arrhenius, rate: 0.0011, at: 433, energy: 64000, most-water: 0.15 }   # a skin that dried first
+  - { from: crust, to: char, law: arrhenius, rate: 0.0011, at: 523, energy: 110000, gas: 0.35, water: 0.2, heat: -200000 }

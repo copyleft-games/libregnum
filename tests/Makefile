@@ -212,6 +212,7 @@ TEST_SOURCES := \
 	test-substance-joints.c \
 	test-substance-strap.c \
 	test-substance-level.c \
+	test-substance-change.c \
 	test-ocean-sea.c \
 	test-ocean-patch.c \
 	test-ocean-surf.c \

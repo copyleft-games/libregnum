@@ -678,6 +678,8 @@ PUBLIC_HEADERS := \
 	src/substance/lrg-fastening.h \
 	src/substance/lrg-fastened.h \
 	src/substance/lrg-strap.h \
+	src/substance/lrg-change.h \
+	src/substance/lrg-changing.h \
 	src/substance/lrg-fastening-component.h \
 	src/substance/lrg-strap-component.h \
 	src/ocean/lrg-sea.h \
@@ -1827,6 +1829,9 @@ SOURCES := \
 	src/substance/lrg-fastening-laws.c \
 	src/substance/lrg-fastened.c \
 	src/substance/lrg-strap.c \
+	src/substance/lrg-change-laws.c \
+	src/substance/lrg-change.c \
+	src/substance/lrg-changing.c \
 	src/substance/lrg-make-condition.c \
 	src/substance/lrg-make-level.c \
 	src/substance/lrg-fastening-component.c \
