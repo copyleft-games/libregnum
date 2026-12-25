@@ -991,7 +991,7 @@ test_together (void)
 	static const gfloat waist[3] = { 2.0f, 1.0f, 2.0f };
 	guint               turn;
 
-	for (turn = 0; turn < 3; turn++)
+	for (turn = 0; turn < 4; turn++)
 	{
 		House        h;
 		LrgAirSample floor;
@@ -1012,6 +1012,12 @@ test_together (void)
 		}
 		else if (turn == 1)
 			(void) lrg_air_gas_add_source (h.gas, waist, LRG_AIR_CARBON_DIOXIDE, 0.005, 900.0, 0.0);
+		else if (turn == 3)
+		{
+			/* what a charge leaves on the floor of a room */
+			lrg_air_layers_heat (h.layers, h.room[0], 0.3, 2e6);
+			(void) lrg_air_layers_release (h.layers, h.room[0], 0.3, LRG_AIR_SOOT, 0.05, first);
+		}
 		else
 		{
 			g_object_set (h.gas, "wall-heat", TRUE, NULL);
@@ -1022,7 +1028,7 @@ test_together (void)
 		g_assert_true (lrg_air_layers_get_at (h.layers, h.room[0], 0.2, &floor));
 		g_assert_true (lrg_air_layers_get_at (h.layers, h.room[0], 2.8, &ceiling));
 		g_test_message ("%s: %+.1f K at the floor, %+.1f K under the ceiling; propane %.4f and %.4f, carbon dioxide %.4f and %.4f",
-		                turn == 0 ? "a heater and a leak" : turn == 1 ? "hot exhaust" : "a fire between walls",
+		                turn == 0 ? "a heater and a leak" : turn == 1 ? "hot exhaust" : turn == 2 ? "a fire between walls" : "a charge",
 		                (gdouble) floor.temperature - first, (gdouble) ceiling.temperature - first,
 		                (gdouble) floor.content[LRG_AIR_PROPANE], (gdouble) ceiling.content[LRG_AIR_PROPANE],
 		                (gdouble) floor.content[LRG_AIR_CARBON_DIOXIDE], (gdouble) ceiling.content[LRG_AIR_CARBON_DIOXIDE]);
@@ -1030,6 +1036,8 @@ test_together (void)
 		g_assert_cmpfloat (floor.temperature, >, first - 0.5);
 		if (turn == 0)
 			g_assert_cmpfloat (floor.content[LRG_AIR_PROPANE], >, 5.0f * ceiling.content[LRG_AIR_PROPANE]);
+		if (turn == 3)
+			g_assert_cmpfloat (ceiling.content[LRG_AIR_SOOT], >, 2.0f * floor.content[LRG_AIR_SOOT]);
 		if (turn == 1)
 			g_assert_cmpfloat (ceiling.content[LRG_AIR_CARBON_DIOXIDE], >, 1.5f * floor.content[LRG_AIR_CARBON_DIOXIDE]);
 		clear_house (&h);

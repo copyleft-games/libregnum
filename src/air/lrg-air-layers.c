@@ -2238,6 +2238,15 @@ lrg_air_layers_release (LrgAirLayers  *self,
 	}
 	layer->mass[species] = MAX (before + mass, 0.0);
 	layer->energy += (layer->mass[species] - before) * _lrg_air_species_energy (species, MIN (temperature, HOTTEST));
+	/* soot is no gas and lies where it is, unless heat that is given at the same
+	 * height takes it along in the next step */
+	if (mass > 0.0 && _lrg_air_species_molar (species) <= 0.0)
+	{
+		gdouble with[LRG_AIR_N_SPECIES] = { 0.0 };
+
+		with[species] = layer->mass[species] - before;
+		let_rise (found, height, with, with[species] * _lrg_air_species_energy (species, MIN (temperature, HOTTEST)));
+	}
 	settle_layer (layer, found->pressure);
 	/* the gas is told at once, so that its pressure knows of it */
 	write_rooms (self);
