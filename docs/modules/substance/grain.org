@@ -111,6 +111,20 @@ main (void)
 :END:
 =LrgSection= is a strip cut into thin fibres (=lrg_section_add_layer()=, =lrg_section_add_bars()=, or =lrg_laminate_make_section()=). =lrg_section_bend()= bends it to a curvature and keeps what that does: steel yields and stays bent (=lrg_section_get_curvature()= with no moment), glass cracks through, a crack in concrete stops at the bars, laminated glass holds on by its film. Something brittle breaks where a flaw makes the stress too much for its toughness, so a hardened blade snaps long before its tensile strength.
 
+** Laws nearer to life
+:PROPERTIES:
+:CUSTOM_ID: substance-section-laws
+:END:
+As it stands a section pulls straight along its stiffness, and what stretches before it tears bears as much pressed as pulled. That is right for steel and wrong for rubber and wood. =lrg_section_set_laws()= (=lrg_section_get_laws()=) gives what is put in from then on other laws, and the part =bending= ([[file:parts.org][parts]]) gives them to every section of a game: plywood, planks, bread, what =lrg_laminate_ask()= says of strength. Off until then, for it changes results.
+
+| =LrgSectionLaws= | Setting of =bending= | What goes by it | Law | Held against |
+|------------------+----------------------+-----------------+-----+--------------|
+| =RUBBER= | =rubber=, =mooney= (1) | soft, keeps its volume, tears late; also what gets stiffer as it is stretched (skin, leather, foam) | Mooney and Rivlin from =stiffness=, both constants alike; Gent's limit (1996) so that =tensile-strength= is reached at =strain-at-break=; pressed as neo-Hooke | Treloar 1944, 22 points up to 650 %: 2 % off on the mean, with the first and last point given (99 % along the straight line) |
+| =PRESSED= | =pressed= | bears less pressed than pulled, and is not brittle | crumples at =compressive-strength= and goes on bearing that; the pulled side bears what gives the whole its =bending-strength= | Wood Handbook, clear wood at 12 %: modulus of rupture within 1 % (17 to 24 % too much without the law); work to maximum load of oak 84 of 102 kJ/m^{3}, pine 34 of 49, spruce 33 of 65 |
+| =LOCKED= | =locked= | has a =locked-stress= | the skins are pressed by it, the middle pulled by half | tempered glass 153 MPa, measured 165 (Pilkington ATS-129); 53 without |
+
+The second constant by the first is measured to be often near 1, and none is left when rubber is pressed (L. A. Wood, J. Res. NBS 82 (1977) 57). For rubber with soot in it that is a guess. Wood that crumples bears less and less in truth, and slides along its grain: the energy it takes in is a fifth to a half too small here.
+
 ** Limits
 :PROPERTIES:
 :CUSTOM_ID: substance-grain-limits

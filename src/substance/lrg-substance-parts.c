@@ -117,8 +117,11 @@ static const struct
 	{ "heat", "warmth goes through things; they soften, melt, char", "melting temperature" },
 	{ "joints", "glue, nails, screws and seams hold as much as they can", "fastening fastenings glue" },
 	{ "change", "one material becomes another: clay brick, dough bread", "changing" },
-	{ "loose", "sand, soil and snow slide, bear and keep footprints", "heap heaps sand" }
+	{ "loose", "sand, soil and snow slide, bear and keep footprints", "heap heaps sand" },
+	{ "bending", "what is bent goes by real laws: rubber stretches in a curve, wood crumples, tempered glass has a pressed skin", "sections laws" }
 };
+
+#define NO_DROPS "nothing yet: this version draws none"
 
 /* What each costs a game, for whoever switches it on: from the tables "Speed" and "Cost"
  * under docs/modules/substance/. */
@@ -134,13 +137,14 @@ static const struct
 	{ "sinking", "a little more for each contact with something soft" },
 	{ "impacts", "a sound for each blow that is loud enough, where air-contacts3d lets blows sound" },
 	{ "breaking", "3 to 10 us for a blow that leaves nothing; a new scar takes 3 to 8 ms, on another thread" },
-	{ "drops", "nothing yet: no part of the engine goes by it" },
+	{ "drops", NO_DROPS },
 	{ "soaking", "20 to 100 us a step for a thing that is wet and near, next to nothing for others; up to 1.3 kB for each" },
 	{ "decay", "worked out when somebody looks, some 0.3 ms for a year of a finely kept thing" },
 	{ "heat", "that of soaking, for things that are not as warm as the air" },
 	{ "joints", "1.3 us a step for a joint of four nails; a strap that swings 0.35 ms, at rest 1 us" },
 	{ "change", "0.2 ms for each tenth of a second of its time while a loaf bakes, else nothing" },
-	{ "loose", "0.2 ms a step for a heap of 100 x 100 columns while it slides, at rest nothing" }
+	{ "loose", "0.2 ms a step for a heap of 100 x 100 columns while it slides, at rest nothing" },
+	{ "bending", "nothing in a level that runs; a plate or a beam that is worked out takes up to twice as long" }
 };
 
 static KnownPart *
@@ -334,6 +338,10 @@ lrg_substance_part_describe_cost (const gchar *part)
 	g_rec_mutex_lock (&lock);
 	p = find_known (g_quark_try_string (part));
 	text = p != NULL ? g_strdup (p->cost) : NULL;
+	/* As soon as something draws them the line is another one, without a hand here: whoever
+	 * does has settings, or its type is known.  Measured on materials/drops2. */
+	if (g_strcmp0 (text, NO_DROPS) == 0 && (p->settings->len > 0 || g_type_from_name ("LrgSurfaceDropsComponent") != 0))
+		g_set_str (&text, "1 to 2 ms a frame for an arm full of beads from near by, for things that have surface-drops3d");
 	g_rec_mutex_unlock (&lock);
 	return text;
 }
