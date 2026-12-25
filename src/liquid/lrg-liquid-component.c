@@ -351,7 +351,6 @@ struct _LrgLiquidComponent
 	gfloat           rain;
 	gfloat           warmth[5];     /* of what is there, then of the air and what goes there, and of the floors */
 	gboolean         warm_new;
-	gchar           *names[LRG_LIQUID_FLOW_MAX_MATTERS];      /* the presets the flow's matters are */
 	gboolean         capture;
 
 	Making          *making;        /* a flow that a thread works on */
@@ -529,11 +528,7 @@ forget_making (LrgLiquidComponent *self)
 static void
 reset (LrgLiquidComponent *self)
 {
-	guint k;
-
 	forget_making (self);
-	for (k = 0; k < LRG_LIQUID_FLOW_MAX_MATTERS; k++)
-		g_clear_pointer (&self->names[k], g_free);
 	self->warm_new = TRUE;
 	if (self->sources == NULL)
 		return;         /* disposed of */
@@ -740,6 +735,21 @@ is_film (LrgLiquidComponent       *self,
 	return what != NULL && !lrg_liquid_mixes_with (what, own) && what->density < own->density;
 }
 
+/* Tells the flow only what changed. */
+static void
+set_rate (LrgLiquidComponent       *self,
+          LrgLiquidSourceComponent *source,
+          gfloat                    rate)
+{
+	const guint number = GPOINTER_TO_UINT (g_hash_table_lookup (self->sources, source));
+	gfloat     *last = g_object_get_data (G_OBJECT (source), "lrg-liquid-rate");
+
+	if (number == 0 || last == NULL || *last == rate)
+		return;
+	*last = rate;
+	lrg_liquid_flow_set_source_rate (self->flow, number - 1, rate);
+}
+
 /* Springs, baths and drains in the box. */
 static void
 ensure_sources (LrgLiquidComponent *self,
@@ -769,12 +779,16 @@ ensure_sources (LrgLiquidComponent *self,
 		gfloat                    rate;
 		guint                     number;
 
-		if (entity == NULL || is_film (self, s))
+		if (entity == NULL)
 			continue;
 		lrg_entity3d_get_world_position (entity, p);
-		if (p[0] < self->min[0] || p[0] > self->max[0] || p[1] < self->min[1] || p[1] > self->max[1] ||
+		if (is_film (self, s) || p[0] < self->min[0] || p[0] > self->max[0] || p[1] < self->min[1] || p[1] > self->max[1] ||
 		    p[2] < self->min[2] || p[2] > self->max[2])
+		{
+			/* one that was here pours no more where it was */
+			set_rate (self, s, 0.0f);
 			continue;
+		}
 		rate = lrg_component_get_enabled (LRG_COMPONENT (s)) && lrg_entity3d_is_active_in_hierarchy (entity) ? s->rate : 0.0f;
 		number = GPOINTER_TO_UINT (g_hash_table_lookup (self->sources, s));
 		/* a jet comes out as particles; where nobody has any, for they cost too much
@@ -808,16 +822,9 @@ ensure_sources (LrgLiquidComponent *self,
 		}
 		else
 		{
-			gfloat *last = g_object_get_data (G_OBJECT (s), "lrg-liquid-rate");
-
 			lrg_liquid_flow_set_source_point (self->flow, number - 1, p);
 			_lrg_liquid_flow_shape_source (self->flow, number - 1, s->radius, s->velocity);
-
-			if (last != NULL && *last != rate)
-			{
-				*last = rate;
-				lrg_liquid_flow_set_source_rate (self->flow, number - 1, rate);
-			}
+			set_rate (self, s, rate);
 		}
 	}
 }
@@ -919,6 +926,7 @@ bring_matter (LrgLiquidComponent *self,
 		LrgLiquidSourceComponent *s = g_ptr_array_index (all, i);
 		LrgEntity3D              *entity = lrg_component_get_entity (LRG_COMPONENT (s));
 		const gboolean            film = is_film (self, s);
+		g_autoptr(LrgLiquidMatter) matter = NULL;
 		gfloat                    p[3];
 		guint                     k;
 
@@ -943,17 +951,10 @@ bring_matter (LrgLiquidComponent *self,
 			(void) lrg_liquid_flow_give_heat (self->flow, p, s->radius, (gdouble) s->heat * step);
 		if (!(s->matter_rate > 0.0f) || s->matter == NULL || *s->matter == '\0')
 			continue;
-		for (k = 0; k < LRG_LIQUID_FLOW_MAX_MATTERS && self->names[k] != NULL && strcmp (self->names[k], s->matter) != 0; k++)
-			;
-		if (k < LRG_LIQUID_FLOW_MAX_MATTERS && self->names[k] == NULL)
-		{
-			g_autoptr(LrgLiquidMatter) matter = lrg_liquid_matter_new_preset (s->matter);
-
-			if (matter == NULL || lrg_liquid_flow_add_matter (self->flow, matter) != k)
-				continue;
-			self->names[k] = g_strdup (s->matter);
-		}
-		if (k < LRG_LIQUID_FLOW_MAX_MATTERS)
+		/* a loaded flood has kinds of its own, in the order they came */
+		matter = lrg_liquid_matter_new_preset (s->matter);
+		k = matter != NULL ? lrg_liquid_flow_add_matter (self->flow, matter) : G_MAXUINT;
+		if (k != G_MAXUINT)
 			(void) lrg_liquid_flow_give_matter (self->flow, p, s->radius, k, (gdouble) s->matter_rate * step);
 	}
 }
@@ -1305,10 +1306,6 @@ lrg_liquid_component_dispose (GObject *object)
 static void
 lrg_liquid_component_finalize (GObject *object)
 {
-	guint k;
-
-	for (k = 0; k < LRG_LIQUID_FLOW_MAX_MATTERS; k++)
-		g_free (LRG_LIQUID_COMPONENT (object)->names[k]);
 	g_free (LRG_LIQUID_COMPONENT (object)->liquid);
 	g_free (LRG_LIQUID_COMPONENT (object)->saved);
 	g_free (LRG_LIQUID_COMPONENT (object)->save_id);

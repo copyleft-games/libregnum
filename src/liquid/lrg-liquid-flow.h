@@ -253,7 +253,8 @@ void lrg_liquid_load_free (LrgLiquidLoad *self);
  * @matter: what the liquid can carry from now on
  *
  * Mud, salt, dye: it goes where the liquid goes, sinks to the floor where that
- * is slow, and is stirred up where it is fast.
+ * is slow, and is stirred up where it is fast.  One that is known already, also
+ * from a saved game, keeps its number.
  *
  * Returns: its number, or %G_MAXUINT when there are
  *   %LRG_LIQUID_FLOW_MAX_MATTERS already

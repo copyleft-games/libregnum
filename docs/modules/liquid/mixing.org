@@ -106,7 +106,7 @@ Density, viscosity and tension follow (=lrg_liquid_at_temperature()=, [[file:liq
 | =lrg_liquid_flow_get_load()= | what is at a place (=LrgLiquidLoad=, =lrg_liquid_load_copy()=, =lrg_liquid_load_free()=, =lrg_liquid_load_get_type()=) |
 | =lrg_liquid_flow_get_totals()= | the books: what is there, and what left |
 
-All of it is saved with the level, and falls that become particles have it with them.
+A matter that is added again keeps the number it has, also the one a loaded flood gave it. All of it is saved with the level, what lies on dry floors too, and falls that become particles have it with them.
 
 ** In a level
 :PROPERTIES:
