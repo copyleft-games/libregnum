@@ -34,6 +34,11 @@ gboolean             lrg_clipboard_reader_has_type    (LrgClipboardReader  *self
                                                        const gchar         *mime_type);
 
 LRG_AVAILABLE_IN_ALL
+gboolean             lrg_clipboard_reader_get_drag_position (LrgClipboardReader *self,
+                                                       gdouble             *x,
+                                                       gdouble             *y);
+
+LRG_AVAILABLE_IN_ALL
 gboolean             lrg_clipboard_reader_put         (LrgClipboardReader  *self,
                                                        const gchar         *mime_type,
                                                        GBytes              *content);

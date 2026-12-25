@@ -757,6 +757,31 @@ test_clipboard_put (void)
 	world_down (&w);
 }
 
+/* Where something is dragged over the window, which its own pointer does not say */
+static void
+test_drag_position (void)
+{
+	gdouble x = -1.0;
+	gdouble y = -1.0;
+	World   w;
+
+	world_up (&w);
+	g_assert_false (lrg_clipboard_reader_get_drag_position (w.clip, &x, &y));
+	g_assert_cmpfloat (x, ==, -1.0);
+	wl_data_device_send_enter (w.server.device, 5, w.server.surface, wl_fixed_from_double (10.0), wl_fixed_from_double (20.5), NULL);
+	turn (&w);
+	g_assert_true (lrg_clipboard_reader_get_drag_position (w.clip, &x, &y));
+	g_assert_cmpfloat (x, ==, 10.0);
+	g_assert_cmpfloat (y, ==, 20.5);
+	wl_data_device_send_motion (w.server.device, 6, wl_fixed_from_double (300.0), wl_fixed_from_double (40.0));
+	wl_data_device_send_drop (w.server.device);
+	wl_data_device_send_leave (w.server.device);
+	turn (&w);
+	g_assert_true (lrg_clipboard_reader_get_drag_position (w.clip, &x, NULL));
+	g_assert_cmpfloat (x, ==, 300.0);
+	world_down (&w);
+}
+
 static void
 test_no_window (void)
 {
@@ -779,6 +804,7 @@ main (int   argc,
 	g_test_add_func ("/ui/wayland-input/targets", test_targets);
 	g_test_add_func ("/ui/wayland-input/clipboard", test_clipboard);
 	g_test_add_func ("/ui/wayland-input/clipboard-put", test_clipboard_put);
+	g_test_add_func ("/ui/wayland-input/drag-position", test_drag_position);
 	g_test_add_func ("/ui/wayland-input/no-window", test_no_window);
 	return g_test_run ();
 }

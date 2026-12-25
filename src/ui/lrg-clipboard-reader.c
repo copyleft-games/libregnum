@@ -63,6 +63,9 @@ struct _LrgClipboardReader
 	guint32                        serial;    /* of the user's last deed, 0 for none yet */
 	struct wl_data_source         *source;    /* what we put on the clipboard */
 	gchar                         *put_type;
+	gboolean                       dragged;   /* something was dragged over the window */
+	gdouble                        drag_x;    /* where it was last */
+	gdouble                        drag_y;
 	GBytes                        *put;
 #endif
 	GPtrArray *types;             /* the clipboard's MIME types */
@@ -122,13 +125,15 @@ on_drag_enter (void                  *data,
                wl_fixed_t             y,
                struct wl_data_offer  *offer)
 {
-	(void) data;
+	LrgClipboardReader *self = data;
+
 	(void) device;
 	(void) serial;
 	(void) surface;
-	(void) x;
-	(void) y;
 	(void) offer;
+	self->dragged = TRUE;
+	self->drag_x = wl_fixed_to_double (x);
+	self->drag_y = wl_fixed_to_double (y);
 }
 
 static void
@@ -146,11 +151,12 @@ on_drag_motion (void                  *data,
                 wl_fixed_t             x,
                 wl_fixed_t             y)
 {
-	(void) data;
+	LrgClipboardReader *self = data;
+
 	(void) device;
 	(void) time;
-	(void) x;
-	(void) y;
+	self->drag_x = wl_fixed_to_double (x);
+	self->drag_y = wl_fixed_to_double (y);
 }
 
 static void
@@ -676,6 +682,42 @@ lrg_clipboard_reader_has_type (LrgClipboardReader *self,
 	for (i = 0; i < self->types->len; i++)
 		if (g_strcmp0 (self->types->pdata[i], mime_type) == 0)
 			return TRUE;
+	return FALSE;
+}
+
+/**
+ * lrg_clipboard_reader_get_drag_position:
+ * @self: an #LrgClipboardReader
+ * @x: (out) (optional): where it was, in the window's own units
+ * @y: (out) (optional): the same, down
+ *
+ * Where another program's drag was last over the window. The window library
+ * gives the files that were dropped but, on Wayland, not the place: its
+ * pointer stays where it was before the drag. Call it when IsFileDropped()
+ * says so.
+ *
+ * Returns: %FALSE where the pointer's own position is right, or nothing was
+ *   dragged
+ *
+ * Since: 0.36.1
+ */
+gboolean
+lrg_clipboard_reader_get_drag_position (LrgClipboardReader *self,
+                                        gdouble            *x,
+                                        gdouble            *y)
+{
+	g_return_val_if_fail (LRG_IS_CLIPBOARD_READER (self), FALSE);
+
+#ifdef LRG_HAS_WAYLAND_INPUT
+	if (self->dragged)
+	{
+		if (x != NULL)
+			*x = self->drag_x;
+		if (y != NULL)
+			*y = self->drag_y;
+		return TRUE;
+	}
+#endif
 	return FALSE;
 }
 
