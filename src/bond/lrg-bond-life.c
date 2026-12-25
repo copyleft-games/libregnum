@@ -156,7 +156,14 @@ turn (LrgBond *self,
 	s->mass[k] -= kg;
 	capacity = _lrg_bond_capacity (self, s->mass);
 	if (capacity > 0.0)
-		*s->temperature -= kg * (with - _lrg_bond_enthalpy (self, k, *s->temperature)) / capacity;
+	{
+		const gdouble takes = kg * (with - _lrg_bond_enthalpy (self, k, *s->temperature));
+		/* the last drop of a pan over a great fire has not that much: the pan gives the rest */
+		const gdouble gives = MIN (takes, MAX (*s->temperature - 100.0, 0.0) * capacity);
+
+		*s->temperature -= gives / capacity;
+		self->heat += takes - gives;
+	}
 	else
 		/* the last of it: what heat is missing comes from what it lay on */
 		self->heat += kg * (with - _lrg_bond_enthalpy (self, k, *s->temperature));
@@ -1815,6 +1822,7 @@ lrg_bond_remove_pane (LrgBond *self,
 		self->liquid_left[0] += p.dew * p.area;
 		self->energy_left += p.dew * p.area * _lrg_bond_enthalpy (self, 0, BOND_COLD);
 		g_array_remove_index (self->panes, i);
+		g_hash_table_remove (self->keys, GUINT_TO_POINTER (pane));
 		return;
 	}
 }

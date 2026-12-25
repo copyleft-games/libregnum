@@ -27,6 +27,8 @@
 #define HOLE_LOSS   2.687           /* 1 / 0.61^2 */
 #define PIPE_LOSS   1.5             /* a sharp entry and the speed that is lost at the end */
 #define STIFF       2e8             /* Pa: what a full vessel that is pressed together has against it */
+#define MOST_PRESSURE 1e11          /* Pa: a saved game with more is a damaged one */
+#define MOST_DENSITY  1e6           /* kg/m3 of gas: the same */
 #define SOFT        1e-3            /* Pa, below which flow is linear */
 #define LEAST       1e-12           /* kg */
 
@@ -1029,6 +1031,24 @@ set_liquid_side (LrgBond *self,
 	s->viscosity = MAX (s->viscosity, 1e-6);
 }
 
+/* What is at the beginning (0) or the end (1) of a way. */
+static void
+find_way_end (LrgBond          *self,
+              const LrgBondWay *w,
+              guint             side,
+              BondEnd          *out)
+{
+	const guint vessel = side == 0 ? w->from : w->to;
+	const gint  other = index_of (self, side == 0 ? w->to : w->from);
+	gfloat      at[3];
+	guint       i;
+
+	memcpy (at, side == 0 ? w->from_point : w->to_point, sizeof at);
+	for (i = 0; i < 3 && w->follows && vessel == 0 && other >= 0; i++)
+		at[i] += bond_vessel (self, other)->at[i];
+	_lrg_bond_find_end (self, vessel, at, out);
+}
+
 /* What there can be through way @number. */
 static void
 add_streams (LrgBond *self,
@@ -1049,14 +1069,7 @@ add_streams (LrgBond *self,
 	pipe->drop = 0.0;
 	for (k = 0; k < 2; k++)
 	{
-		const guint   vessel = k == 0 ? w->from : w->to;
-		const gint    other = index_of (self, k == 0 ? w->to : w->from);
-		gfloat        at[3];
-
-		memcpy (at, k == 0 ? w->from_point : w->to_point, sizeof at);
-		for (i = 0; i < 3 && w->follows && vessel == 0 && other >= 0; i++)
-			at[i] += bond_vessel (self, other)->at[i];
-		_lrg_bond_find_end (self, vessel, at, &end[k]);
+		find_way_end (self, w, k, &end[k]);
 	}
 	g_array_append_vals (ends, end, 2);
 	if (open < 1e-4 || w->area <= 0.0f)
@@ -2391,6 +2404,40 @@ lrg_bond_step (LrgBond *self,
  * Making and changing it
  * ========================================================================== */
 
+/* What hulls have, all together. */
+static void
+sum_books (LrgBond   *self,
+           BondBooks *out)
+{
+	GHashTableIter iter;
+	gpointer       data;
+	gpointer       func;
+
+	memset (out, 0, sizeof *out);
+	g_hash_table_iter_init (&iter, self->books);
+	while (g_hash_table_iter_next (&iter, &data, &func))
+		((BondBooksFunc) func) (out, data);
+}
+
+/* What the sums of the ledger are less, or more, than before counts as gone, or as come
+ * from outside: they stay what they were. */
+static void
+book_change (LrgBond             *self,
+             const LrgBondLedger *before)
+{
+	LrgBondLedger now;
+	guint         k;
+
+	lrg_bond_get_ledger (self, &now);
+	for (k = 0; k < BOND_K; k++)
+		self->liquid_left[k] += before->liquid[k] - now.liquid[k] + (before->liquid_left[k] - now.liquid_left[k])
+		                        - (before->liquid_made[k] - now.liquid_made[k]);
+	for (k = 0; k < BOND_N; k++)
+		self->gas_left[k] += before->gas[k] - now.gas[k] + (before->gas_left[k] - now.gas_left[k]) - (before->gas_made[k] - now.gas_made[k]);
+	self->energy_left += before->energy - now.energy + (before->energy_left - now.energy_left) - (before->heat - now.heat)
+	                     - (before->work - now.work);
+}
+
 void
 lrg_bond_set_air (LrgBond   *self,
                   LrgAirGas *gas)
@@ -2400,7 +2447,17 @@ lrg_bond_set_air (LrgBond   *self,
 	if (gas == self->gas)
 		return;
 	if (self->gas != NULL)
+	{
+		LrgBondLedger before;
+
+		/* its rooms go, with the fog in them and the water on their walls */
+		lrg_bond_get_ledger (self, &before);
 		_lrg_air_gas_flood (self->gas, NULL, NULL);
+		g_clear_object (&self->gas);
+		self->film = 0.0;
+		g_hash_table_remove_all (self->fog);
+		book_change (self, &before);
+	}
 	g_set_object (&self->gas, gas);
 	self->marked_flow = NULL;
 	g_clear_pointer (&self->place, lrg_air_snapshot_unref);
@@ -2425,7 +2482,8 @@ lrg_bond_set_flow (LrgBond       *self,
                    LrgLiquidFlow *flow,
                    const gchar   *liquid)
 {
-	gint number;
+	LrgBondLedger before;
+	gint          number;
 
 	g_return_if_fail (LRG_IS_BOND (self) && (flow == NULL || LRG_IS_LIQUID_FLOW (flow)));
 
@@ -2435,11 +2493,25 @@ lrg_bond_set_flow (LrgBond       *self,
 		return;
 	if (self->flow != NULL)
 	{
+		/* the floors go, with what is in their water */
+		lrg_bond_get_ledger (self, &before);
 		_lrg_liquid_flow_set_pockets (self->flow, NULL, NULL, NULL, NULL, 0);
 		leave_field (self, LRG_LIQUID_FIELD (self->flow));
+		g_clear_object (&self->flow);
+		memset (self->flow_solved, 0, sizeof self->flow_solved);
+		book_change (self, &before);
 	}
 	g_set_object (&self->flow, flow);
 	self->flow_liquid = number;
+	/* what hulls count as the liquid of the floors is another one from now on */
+	if (flow != NULL && self->books != NULL && number != 0)
+	{
+		BondBooks books;
+
+		sum_books (self, &books);
+		self->liquid_left[0] += books.water + books.water_left;
+		self->liquid_left[number] -= books.water + books.water_left;
+	}
 	self->flow_temperature = self->liquids[number].liquid->temperature;
 	memset (self->flow_mixed, 0, sizeof self->flow_mixed);
 	self->flow_given = flow != NULL ? lrg_liquid_flow_get_volume (flow) : 0.0;
@@ -2573,6 +2645,7 @@ lrg_bond_remove_vessel (LrgBond *self,
 			c->vessel--;
 	}
 	g_array_remove_index (self->vessels, (guint) at);
+	g_hash_table_remove (self->keys, GUINT_TO_POINTER (vessel));
 }
 
 void
@@ -2746,7 +2819,7 @@ lrg_bond_add_way (LrgBond          *self,
 		gdouble rho;
 		gdouble share[BOND_K];
 
-		_lrg_bond_find_end (self, way->from, way->from_point, &from);
+		find_way_end (self, way, 0, &from);
 		rho = liquid_at (self, &from, from.point[1], share);
 		if (from.surface > from.point[1] && rho > 0.0)
 			(void) take_liquid (self, &from, from.point[1], rho * way->area * way->length, 0.5 * p.diameter, p.content, &p.temperature);
@@ -2790,7 +2863,7 @@ empty_pipe (LrgBond  *self,
 		moved[k] = p->content[k] * (1.0 - keep / volume);
 		p->content[k] -= moved[k];
 	}
-	_lrg_bond_find_end (self, p->w.to, p->w.to_point, &to);
+	find_way_end (self, &p->w, 1, &to);
 	_lrg_bond_give_liquid (self, &to, moved, p->temperature, 0.5 * p->diameter, NULL);
 }
 
@@ -2827,6 +2900,44 @@ lrg_bond_remove_way (LrgBond *self,
 		return;
 	empty_pipe (self, p, 0.0);
 	g_array_remove_index (self->pipes, at);
+	g_hash_table_remove (self->keys, GUINT_TO_POINTER (number));
+}
+
+static void
+free_key (gpointer data)
+{
+	BondKey *key = data;
+
+	g_free (key->key);
+	g_free (key->name);
+	g_free (key);
+}
+
+void
+lrg_bond_set_key (LrgBond     *self,
+                  guint        number,
+                  const gchar *key,
+                  const gchar *name)
+{
+	BondKey *now;
+	gboolean is_pane = FALSE;
+	guint    i;
+
+	g_return_if_fail (LRG_IS_BOND (self));
+
+	for (i = 0; i < self->panes->len && !is_pane; i++)
+		is_pane = g_array_index (self->panes, BondPane, i).id == number;
+	if (!is_pane && index_of (self, number) < 0 && find_pipe (self, number, NULL) == NULL)
+		return;
+	if (key == NULL && name == NULL)
+	{
+		g_hash_table_remove (self->keys, GUINT_TO_POINTER (number));
+		return;
+	}
+	now = g_new0 (BondKey, 1);
+	now->key = g_strdup (key);
+	now->name = g_strdup (name);
+	g_hash_table_insert (self->keys, GUINT_TO_POINTER (number), now);
 }
 
 gboolean
@@ -2945,12 +3056,19 @@ _lrg_bond_set_books (LrgBond       *self,
                      gpointer       data,
                      BondBooksFunc  func)
 {
+	LrgBondLedger before;
+
 	if (self->books == NULL)
 		self->books = g_hash_table_new (NULL, NULL);
 	if (func != NULL)
+	{
 		g_hash_table_insert (self->books, data, func);
-	else
-		(void) g_hash_table_remove (self->books, data);
+		return;
+	}
+	/* what it has leaves with it */
+	lrg_bond_get_ledger (self, &before);
+	if (g_hash_table_remove (self->books, data))
+		book_change (self, &before);
 }
 
 void
@@ -3049,13 +3167,9 @@ lrg_bond_get_ledger (LrgBond       *self,
 	}
 	if (self->books != NULL)
 	{
-		gpointer  data;
 		BondBooks books;
 
-		memset (&books, 0, sizeof books);
-		g_hash_table_iter_init (&iter, self->books);
-		while (g_hash_table_iter_next (&iter, &data, &value))
-			((BondBooksFunc) value) (&books, data);
+		sum_books (self, &books);
 		/* it is the water of the floors, where there are any */
 		k = self->flow != NULL ? (guint) self->flow_liquid : 0u;
 		out->liquid[k] += books.water;
@@ -3118,6 +3232,28 @@ write_numbers (GString       *out,
 		write_number (out, v[i]);
 }
 
+/* A key as one word, "=" for none. */
+void
+_lrg_bond_write_word (GString     *out,
+                      const gchar *word)
+{
+	g_autofree gchar *safe = word != NULL ? g_uri_escape_string (word, NULL, FALSE) : NULL;
+
+	g_string_append_c (out, ' ');
+	g_string_append (out, safe != NULL ? safe : "=");
+}
+
+static void
+write_key (LrgBond *self,
+           GString *out,
+           guint    number)
+{
+	const BondKey *key = g_hash_table_lookup (self->keys, GUINT_TO_POINTER (number));
+
+	_lrg_bond_write_word (out, key != NULL ? key->key : NULL);
+	_lrg_bond_write_word (out, key != NULL ? key->name : NULL);
+}
+
 gchar *
 lrg_bond_save (LrgBond *self)
 {
@@ -3131,7 +3267,6 @@ lrg_bond_save (LrgBond *self)
 	g_return_val_if_fail (LRG_IS_BOND (self), NULL);
 
 	out = g_string_new ("bond 1");
-	g_string_append_printf (out, " %u %u %u", self->vessels->len, self->pipes->len, self->panes->len);
 	for (k = 0; k < self->n_liquids; k++)
 		g_string_append_printf (out, "\nliquid %s", self->liquids[k].name);
 	for (i = 0; i < self->vessels->len; i++)
@@ -3139,6 +3274,7 @@ lrg_bond_save (LrgBond *self)
 		const BondVessel *v = bond_vessel (self, (gint) i);
 
 		g_string_append (out, "\nvessel");
+		write_key (self, out, v->id);
 		for (k = 0; k < 3; k++)
 			write_number (out, v->at[k]);
 		write_number (out, v->energy);
@@ -3155,7 +3291,10 @@ lrg_bond_save (LrgBond *self)
 		const BondPipe *p = &g_array_index (self->pipes, BondPipe, i);
 
 		g_string_append (out, "\nway");
+		write_key (self, out, p->id);
 		write_number (out, p->w.open);
+		write_number (out, p->w.pump_pressure);
+		write_number (out, p->w.pump_flow);
 		write_number (out, p->temperature);
 		write_number (out, p->start);
 		write_number (out, p->speed);
@@ -3166,6 +3305,7 @@ lrg_bond_save (LrgBond *self)
 		const BondPane *p = &g_array_index (self->panes, BondPane, i);
 
 		g_string_append (out, "\npane");
+		write_key (self, out, p->id);
 		write_number (out, p->temperature);
 		write_number (out, p->dew);
 	}
@@ -3248,102 +3388,173 @@ none_below_0 (const gdouble *v,
 }
 
 gboolean
-lrg_bond_load (LrgBond     *self,
-               const gchar *text)
+_lrg_bond_read_word (const gchar **at,
+                     gchar       **out)
 {
-	g_auto(GStrv)      lines = NULL;
-	g_autoptr(GArray)  vessels = NULL;
-	g_autoptr(GArray)  pipes = NULL;
-	g_autoptr(GArray)  panes = NULL;
-	g_autoptr(GArray)  clouds = NULL;
-	g_autoptr(GArray)  slicks = NULL;
-	g_autoptr(GArray)  fogs = NULL;
-	gint               number[BOND_K];
-	gdouble            head[4];
-	gdouble            v[9 + 2 * BOND_N + BOND_K];
-	gdouble            floors[2 + BOND_N];
-	gboolean           has_floors = FALSE;
-	guint              n[3] = { 0, 0, 0 };
-	guint              n_liquids = 0;
-	guint              i;
-	guint              k;
+	const gchar *end;
 
-	g_return_val_if_fail (LRG_IS_BOND (self), FALSE);
+	g_clear_pointer (out, g_free);
+	while (**at == ' ')
+		(*at)++;
+	end = *at + strcspn (*at, " \n");
+	if (end == *at)
+		return FALSE;
+	if (!(end - *at == 1 && **at == '='))
+	{
+		*out = g_uri_unescape_segment (*at, end, NULL);
+		if (*out == NULL)
+			return FALSE;
+	}
+	*at = end;
+	return TRUE;
+}
 
-	if (text == NULL || !g_str_has_prefix (text, "bond "))
+/* What a text has of a vessel, way or pane. */
+typedef struct
+{
+	BondKey key;
+	gint    to;                     /* which one here it is, -1: none */
+	gdouble v[8 + 2 * BOND_N + BOND_K];
+} SavedThing;
+
+typedef enum
+{
+	SAVED_VESSEL,
+	SAVED_WAY,
+	SAVED_PANE,
+	N_SAVED
+} SavedKind;
+
+static const struct
+{
+	const gchar *word;
+	guint        n;                 /* numbers */
+} saved_kinds[N_SAVED] = {
+	{ "vessel", 8 + 2 * BOND_N + BOND_K },
+	{ "way", 6 + BOND_K },
+	{ "pane", 2 }
+};
+
+typedef struct
+{
+	GArray  *things[N_SAVED];       /* SavedThing */
+	GArray  *clouds;
+	GArray  *slicks;
+	GArray  *fogs;                  /* gdouble, two each */
+	gint     number[BOND_K];        /* of its liquids, here */
+	guint    n_liquids;
+	gdouble  floors[2 + BOND_N];
+	gboolean has_floors;
+} BondSave;
+
+static void
+clear_thing (gpointer data)
+{
+	SavedThing *thing = data;
+
+	g_free (thing->key.key);
+	g_free (thing->key.name);
+}
+
+static void
+clear_save (BondSave *save)
+{
+	guint i;
+
+	for (i = 0; i < N_SAVED; i++)
+		g_array_unref (save->things[i]);
+	g_array_unref (save->clouds);
+	g_array_unref (save->slicks);
+	g_array_unref (save->fogs);
+}
+
+G_DEFINE_AUTO_CLEANUP_CLEAR_FUNC (BondSave, clear_save)
+
+static gboolean
+is_warm (gdouble temperature)
+{
+	return temperature > 0.0 && temperature < 1e5;
+}
+
+static gboolean
+read_thing (const gchar *line,
+            SavedKind    kind,
+            SavedThing  *out)
+{
+	const gdouble *v = out->v;
+
+	if (!_lrg_bond_read_word (&line, &out->key.key) || !_lrg_bond_read_word (&line, &out->key.name)
+	    || !read_numbers (line, out->v, saved_kinds[kind].n))
+		return FALSE;
+	switch (kind)
+	{
+	case SAVED_VESSEL:
+		return none_below_0 (v + 8, 2 * BOND_N + BOND_K) && v[3] >= 0.0 && is_warm (v[4]) && v[6] >= 0.0;
+	case SAVED_WAY:
+		return none_below_0 (v, 3) && is_warm (v[3]) && none_below_0 (v + 6, BOND_K);
+	default:
+		return is_warm (v[0]) && v[1] >= 0.0;
+	}
+}
+
+/* Reads all of it and changes nothing here. */
+static gboolean
+read_save (LrgBond     *self,
+           const gchar *text,
+           BondSave    *out)
+{
+	g_auto(GStrv) lines = NULL;
+	gdouble       v[9 + BOND_N];
+	guint         i;
+	guint         k;
+
+	memset (out, 0, sizeof *out);
+	for (k = 0; k < N_SAVED; k++)
+	{
+		out->things[k] = g_array_new (FALSE, TRUE, sizeof (SavedThing));
+		g_array_set_clear_func (out->things[k], clear_thing);
+	}
+	out->clouds = g_array_new (FALSE, TRUE, sizeof (BondCloud));
+	out->slicks = g_array_new (FALSE, TRUE, sizeof (BondSlick));
+	out->fogs = g_array_new (FALSE, FALSE, 2 * sizeof (gdouble));
+	if (text == NULL || !g_str_has_prefix (text, "bond 1\n"))
 		return FALSE;
 	lines = g_strsplit (text, "\n", -1);
-	if (!read_numbers (lines[0] + 5, head, 4) || head[0] != 1.0 || head[1] != self->vessels->len || head[2] != self->pipes->len
-	    || head[3] != self->panes->len)
-		return FALSE;
-	vessels = g_array_copy (self->vessels);
-	pipes = g_array_copy (self->pipes);
-	panes = g_array_copy (self->panes);
-	clouds = g_array_new (FALSE, TRUE, sizeof (BondCloud));
-	slicks = g_array_new (FALSE, TRUE, sizeof (BondSlick));
-	fogs = g_array_new (FALSE, FALSE, 2 * sizeof (gdouble));
 	for (i = 1; lines[i] != NULL; i++)
 	{
 		const gchar *line = lines[i];
+		const gsize  word = strcspn (line, " ");
 
 		if (*line == '\0')
 			continue;
-		if (g_str_has_prefix (line, "liquid "))
+		for (k = 0; k < N_SAVED; k++)
+			if (strlen (saved_kinds[k].word) == word && strncmp (line, saved_kinds[k].word, word) == 0)
+				break;
+		if (k < N_SAVED)
 		{
-			if (n_liquids == BOND_K || (number[n_liquids] = lrg_bond_find_liquid (self, line + 7)) < 0)
-				return FALSE;
-			n_liquids++;
-		}
-		else if (g_str_has_prefix (line, "vessel ") && n[0] < vessels->len)
-		{
-			BondVessel *to = &g_array_index (vessels, BondVessel, n[0]++);
+			SavedThing thing;
 
-			if (!read_numbers (line + 7, v, 8 + 2 * BOND_N + BOND_K) || !none_below_0 (v + 8, 2 * BOND_N + BOND_K) || v[3] < 0.0
-			    || !(v[4] > 0.0 && v[4] < 1e5) || v[6] < 0.0)
+			memset (&thing, 0, sizeof thing);
+			thing.to = -1;
+			if (!read_thing (line + word, k, &thing))
+			{
+				clear_thing (&thing);
 				return FALSE;
-			for (k = 0; k < 3; k++)
-				to->at[k] = (gfloat) v[k];
-			to->energy = v[3];
-			to->temperature = v[4];
-			to->watts = v[5];
-			to->wall = v[6];
-			to->burning = v[7] != 0.0;
-			memcpy (to->gas, v + 8, sizeof to->gas);
-			memcpy (to->solved, v + 8 + BOND_N, sizeof to->solved);
-			memset (to->liquid, 0, sizeof to->liquid);
-			for (k = 0; k < n_liquids; k++)
-				to->liquid[number[k]] = v[8 + 2 * BOND_N + k];
-			to->mix.volume = 0.0;
+			}
+			g_array_append_val (out->things[k], thing);
 		}
-		else if (g_str_has_prefix (line, "way ") && n[1] < pipes->len)
+		else if (g_str_has_prefix (line, "liquid "))
 		{
-			BondPipe *to = &g_array_index (pipes, BondPipe, n[1]++);
-
-			if (!read_numbers (line + 4, v, 4 + BOND_K) || !none_below_0 (v + 4, BOND_K) || !(v[1] > 0.0 && v[1] < 1e5))
+			if (out->n_liquids == BOND_K || (out->number[out->n_liquids] = lrg_bond_find_liquid (self, line + 7)) < 0)
 				return FALSE;
-			to->w.open = (gfloat) CLAMP (v[0], 0.0, 1.0);
-			to->temperature = v[1];
-			to->start = CLAMP (v[2], 0.0, (gdouble) to->w.length);
-			to->speed = v[3];
-			memset (to->content, 0, sizeof to->content);
-			for (k = 0; k < n_liquids; k++)
-				to->content[number[k]] = v[4 + k];
-		}
-		else if (g_str_has_prefix (line, "pane ") && n[2] < panes->len)
-		{
-			BondPane *to = &g_array_index (panes, BondPane, n[2]++);
-
-			if (!read_numbers (line + 5, v, 2) || !(v[0] > 0.0 && v[0] < 1e5) || v[1] < 0.0)
-				return FALSE;
-			to->temperature = v[0];
-			to->dew = v[1];
+			out->n_liquids++;
 		}
 		else if (g_str_has_prefix (line, "cloud "))
 		{
 			BondCloud c;
 
-			if (!read_numbers (line + 6, v, 9 + BOND_N) || !none_below_0 (v + 3, 5) || !none_below_0 (v + 9, BOND_N)
-			    || !(v[3] > 0.0 && v[3] < 1e5) || !(v[4] > 0.0) || !(v[5] > 0.0) || v[8] < -1.0 || v[8] >= vessels->len)
+			if (!read_numbers (line + 6, v, 9 + BOND_N) || !none_below_0 (v + 3, 5) || !none_below_0 (v + 9, BOND_N) || !is_warm (v[3])
+			    || !(v[4] > 0.0) || !(v[5] > 0.0) || v[8] < -1.0 || v[8] >= out->things[SAVED_VESSEL]->len)
 				return FALSE;
 			memset (&c, 0, sizeof c);
 			for (k = 0; k < 3; k++)
@@ -3355,69 +3566,274 @@ lrg_bond_load (LrgBond     *self,
 			c.age = v[7];
 			c.vessel = (gint) v[8];
 			memcpy (c.gas, v + 9, sizeof c.gas);
-			g_array_append_val (clouds, c);
+			g_array_append_val (out->clouds, c);
 		}
 		else if (g_str_has_prefix (line, "slick "))
 		{
 			BondSlick s;
 
-			if (!read_numbers (line + 6, v, 9) || !none_below_0 (v + 3, 6) || v[3] >= n_liquids || !(v[5] > 0.0 && v[5] < 1e5)
-			    || !(v[6] > 0.0))
+			if (!read_numbers (line + 6, v, 9) || !none_below_0 (v + 3, 6) || v[3] >= out->n_liquids || !is_warm (v[5]) || !(v[6] > 0.0))
 				return FALSE;
 			memset (&s, 0, sizeof s);
 			for (k = 0; k < 3; k++)
 				s.at[k] = (gfloat) v[k];
-			s.liquid = (guint) number[(guint) v[3]];
+			s.liquid = (guint) out->number[(guint) v[3]];
 			s.mass = v[4];
 			s.temperature = v[5];
 			s.radius = v[6];
 			s.burning = v[7] != 0.0;
 			s.on_water = v[8] != 0.0;
-			s.id = ++self->next_id;
-			g_array_append_val (slicks, s);
+			g_array_append_val (out->slicks, s);
 		}
-		else if (g_str_has_prefix (line, "floors ") && !has_floors)
+		else if (g_str_has_prefix (line, "floors ") && !out->has_floors)
 		{
-			if (!read_numbers (line + 7, floors, 2 + BOND_N) || !none_below_0 (floors, 2 + BOND_N) || !(floors[0] > 0.0 && floors[0] < 1e5))
+			if (!read_numbers (line + 7, out->floors, 2 + BOND_N) || !none_below_0 (out->floors, 2 + BOND_N) || !is_warm (out->floors[0]))
 				return FALSE;
-			has_floors = TRUE;
+			out->has_floors = TRUE;
 		}
 		else if (g_str_has_prefix (line, "fog "))
 		{
 			if (!read_numbers (line + 4, v, 2) || v[0] < 1.0 || v[0] > G_MAXUINT || v[1] < 0.0)
 				return FALSE;
-			g_array_append_vals (fogs, v, 1);
+			g_array_append_vals (out->fogs, v, 1);
 		}
 		else
 			return FALSE;
 	}
-	if (n[0] != vessels->len || n[1] != pipes->len || n[2] != panes->len || !has_floors)
-		return FALSE;
-	/* the books begin anew with what there is now */
-	g_array_unref (self->vessels);
-	g_array_unref (self->pipes);
-	g_array_unref (self->panes);
-	g_array_unref (self->clouds);
-	g_array_unref (self->slicks);
-	self->vessels = g_steal_pointer (&vessels);
-	self->pipes = g_steal_pointer (&pipes);
-	self->panes = g_steal_pointer (&panes);
-	self->clouds = g_steal_pointer (&clouds);
-	self->slicks = g_steal_pointer (&slicks);
-	self->flow_temperature = floors[0];
-	self->film = floors[1];
-	memcpy (self->flow_solved, floors + 2, sizeof self->flow_solved);
-	g_hash_table_remove_all (self->fog);
-	for (i = 0; i < fogs->len; i++)
+	return out->has_floors;
+}
+
+gboolean
+_lrg_bond_is_save (LrgBond     *self,
+                   const gchar *text)
+{
+	g_auto(BondSave) save;
+
+	return read_save (self, text, &save);
+}
+
+/* The number of thing @i of a kind. */
+static guint
+id_of (LrgBond  *self,
+       SavedKind kind,
+       guint     i)
+{
+	switch (kind)
 	{
-		const gdouble *f = (const gdouble *) (gpointer) fogs->data + 2u * i;
+	case SAVED_VESSEL: return bond_vessel (self, (gint) i)->id;
+	case SAVED_WAY:    return g_array_index (self->pipes, BondPipe, i).id;
+	default:           return g_array_index (self->panes, BondPane, i).id;
+	}
+}
+
+static gchar *
+describe (SavedKind      kind,
+          const BondKey *key,
+          guint          i)
+{
+	const gchar *name = key == NULL ? NULL : key->name != NULL ? key->name : key->key;
+
+	return name != NULL ? g_strdup_printf ("%s %s", saved_kinds[kind].word, name) : g_strdup_printf ("%s %u", saved_kinds[kind].word, i + 1u);
+}
+
+/* Finds out which is which: by key, else by name, and those that have neither one after
+ * the other.  What is only on one side gets into @unfit. */
+static void
+match_things (LrgBond  *self,
+              SavedKind kind,
+              GArray   *things,
+              GPtrArray *unfit)
+{
+	const guint          n = kind == SAVED_VESSEL ? self->vessels->len : kind == SAVED_WAY ? self->pipes->len : self->panes->len;
+	g_autofree gboolean *taken = g_new0 (gboolean, n + 1u);
+	guint                pass;
+	guint                i;
+	guint                k;
+
+	/* all keys first: a name may belong to one that another has the key of */
+	for (pass = 0; pass < 3; pass++)
+		for (i = 0; i < things->len; i++)
+		{
+			SavedThing  *thing = &g_array_index (things, SavedThing, i);
+			const gchar *want = pass == 0 ? thing->key.key : thing->key.name;
+
+			if (thing->to >= 0 || (pass < 2) != (want != NULL) || (pass == 2 && thing->key.key != NULL))
+				continue;
+			for (k = 0; k < n && thing->to < 0; k++)
+			{
+				const BondKey *key = g_hash_table_lookup (self->keys, GUINT_TO_POINTER (id_of (self, kind, k)));
+
+				if (taken[k] || (pass == 2 ? key != NULL : key == NULL || g_strcmp0 (want, pass == 0 ? key->key : key->name) != 0))
+					continue;
+				thing->to = (gint) k;
+				taken[k] = TRUE;
+			}
+		}
+	for (i = 0; i < things->len; i++)
+		if (g_array_index (things, SavedThing, i).to < 0)
+			g_ptr_array_add (unfit, describe (kind, &g_array_index (things, SavedThing, i).key, i));
+	for (k = 0; k < n; k++)
+		if (!taken[k])
+			g_ptr_array_add (unfit, describe (kind, g_hash_table_lookup (self->keys, GUINT_TO_POINTER (id_of (self, kind, k))), k));
+}
+
+/* Puts what a text has of a liquid into @out, no more of it than @volume has room for. */
+static void
+take_saved (LrgBond        *self,
+            const BondSave *save,
+            const gdouble  *v,
+            gdouble         volume,
+            gdouble        *out)
+{
+	gdouble has;
+	guint   k;
+
+	memset (out, 0, BOND_K * sizeof *out);
+	for (k = 0; k < save->n_liquids; k++)
+		out[save->number[k]] = v[k];
+	has = volume_of (self, out);
+	for (k = 0; k < BOND_K && has > volume * (1.0 + 1e-6); k++)
+		out[k] *= volume / has;
+}
+
+/* FALSE when no gas is like that. */
+static gboolean
+load_vessel (LrgBond        *self,
+             const BondSave *save,
+             const gdouble  *v,
+             BondVessel     *vessel)
+{
+	BondVessel to = *vessel;
+	AirMix     mix;
+	gdouble    liquid;
+	gdouble    solved = 0.0;
+	guint      k;
+
+	for (k = 0; k < 3; k++)
+		to.at[k] = (gfloat) v[k];
+	to.energy = v[3];
+	to.temperature = v[4];
+	to.watts = CLAMP (v[5], -1e12, 1e12);
+	to.wall = CLAMP (v[6], 0.0, 1e6);
+	to.burning = v[7] != 0.0;
+	memcpy (to.gas, v + 8, sizeof to.gas);
+	memcpy (to.solved, v + 8 + BOND_N, sizeof to.solved);
+	take_saved (self, save, v + 8 + 2 * BOND_N, to.volume, to.liquid);
+	/* no liquid holds more gas than itself */
+	liquid = mass_of (self, to.liquid);
+	for (k = 0; k < BOND_N; k++)
+		solved += to.solved[k];
+	for (k = 0; k < BOND_N && solved > liquid; k++)
+		to.solved[k] *= liquid / solved;
+	_lrg_air_mix (to.gas, to.energy, MAX (to.volume - volume_of (self, to.liquid), BOND_LEAST_GAS * to.volume), &mix);
+	if (mix.total > 0.0 && !(is_warm (mix.temperature) && mix.pressure >= 0.0 && mix.pressure <= MOST_PRESSURE && mix.density <= MOST_DENSITY))
+		return FALSE;
+	to.mix.volume = 0.0;
+	*vessel = to;
+	return TRUE;
+}
+
+gboolean
+lrg_bond_load (LrgBond     *self,
+               const gchar *text,
+               GStrv       *out_unfit)
+{
+	g_auto(BondSave)     save;
+	g_autoptr(GPtrArray) unfit = NULL;
+	LrgBondLedger        before;
+	gboolean             fine;
+	guint                i;
+	guint                k;
+
+	g_return_val_if_fail (LRG_IS_BOND (self), FALSE);
+
+	if (out_unfit != NULL)
+		*out_unfit = NULL;
+	fine = read_save (self, text, &save);
+	if (!fine)
+		return FALSE;
+	unfit = g_ptr_array_new_with_free_func (g_free);
+	lrg_bond_get_ledger (self, &before);
+	for (i = 0; i < N_SAVED; i++)
+		match_things (self, i, save.things[i], unfit);
+	for (i = 0; i < save.things[SAVED_VESSEL]->len; i++)
+	{
+		SavedThing *thing = &g_array_index (save.things[SAVED_VESSEL], SavedThing, i);
+
+		if (thing->to < 0 || load_vessel (self, &save, thing->v, bond_vessel (self, thing->to)))
+			continue;
+		g_ptr_array_add (unfit, describe (SAVED_VESSEL, &thing->key, i));
+		thing->to = -1;
+	}
+	for (i = 0; i < save.things[SAVED_WAY]->len; i++)
+	{
+		const SavedThing *thing = &g_array_index (save.things[SAVED_WAY], SavedThing, i);
+		const gdouble    *v = thing->v;
+		BondPipe         *to;
+
+		if (thing->to < 0)
+			continue;
+		to = &g_array_index (self->pipes, BondPipe, thing->to);
+		to->w.open = (gfloat) MIN (v[0], 1.0);
+		to->w.pump_pressure = (gfloat) v[1];
+		to->w.pump_flow = (gfloat) v[2];
+		to->temperature = v[3];
+		to->speed = v[5];
+		take_saved (self, &save, v + 6, (gdouble) to->w.area * to->w.length, to->content);
+		to->start = CLAMP (v[4], 0.0, (gdouble) to->w.length);
+	}
+	for (i = 0; i < save.things[SAVED_PANE]->len; i++)
+	{
+		const SavedThing *thing = &g_array_index (save.things[SAVED_PANE], SavedThing, i);
+
+		if (thing->to < 0)
+			continue;
+		g_array_index (self->panes, BondPane, thing->to).temperature = thing->v[0];
+		/* what is more than drops that hang there has run down */
+		g_array_index (self->panes, BondPane, thing->to).dew = MIN (thing->v[1], 1.0);
+	}
+	g_array_set_size (self->clouds, 0);
+	for (i = 0; i < save.clouds->len; i++)
+	{
+		BondCloud c = g_array_index (save.clouds, BondCloud, i);
+
+		if (c.vessel >= 0)
+			c.vessel = g_array_index (save.things[SAVED_VESSEL], SavedThing, c.vessel).to;
+		else
+			c.vessel = -2;
+		/* bubbles in a vessel that is not here are not here either */
+		if (c.vessel == -1)
+			continue;
+		c.vessel = MAX (c.vessel, -1);
+		g_array_append_val (self->clouds, c);
+	}
+	g_array_set_size (self->slicks, 0);
+	for (i = 0; i < save.slicks->len; i++)
+	{
+		g_array_index (save.slicks, BondSlick, i).id = ++self->next_id;
+		g_array_append_val (self->slicks, g_array_index (save.slicks, BondSlick, i));
+	}
+	self->flow_temperature = save.floors[0];
+	self->film = save.floors[1];
+	memcpy (self->flow_solved, save.floors + 2, sizeof self->flow_solved);
+	g_hash_table_remove_all (self->fog);
+	for (i = 0; i < save.fogs->len; i++)
+	{
+		const gdouble *f = (const gdouble *) (gpointer) save.fogs->data + 2u * i;
 		BondFog       *fog = g_new0 (BondFog, 1);
 
 		fog->mass = f[1];
 		g_hash_table_insert (self->fog, GUINT_TO_POINTER ((guint) f[0]), fog);
 	}
-	for (i = 0; i < self->vessels->len; i++)
-		_lrg_bond_settle (self, bond_vessel (self, (gint) i));
+	for (k = 0; k < self->vessels->len; k++)
+		_lrg_bond_settle (self, bond_vessel (self, (gint) k));
+	/* what was there before has gone, and this has come */
+	book_change (self, &before);
+	if (out_unfit != NULL && unfit->len > 0)
+	{
+		g_ptr_array_add (unfit, NULL);
+		*out_unfit = (GStrv) g_ptr_array_free (g_steal_pointer (&unfit), FALSE);
+	}
 	return TRUE;
 }
 
@@ -3457,6 +3873,7 @@ lrg_bond_finalize (GObject *object)
 	g_hash_table_unref (self->ties);
 	g_array_unref (self->storeys);
 	g_hash_table_unref (self->fog);
+	g_hash_table_unref (self->keys);
 	for (k = 0; k < self->n_liquids; k++)
 	{
 		g_free (self->liquids[k].name);
@@ -3540,6 +3957,7 @@ lrg_bond_init (LrgBond *self)
 	self->ties = g_hash_table_new_full (NULL, NULL, NULL, g_free);
 	self->storeys = g_array_new (FALSE, FALSE, sizeof (BondStorey));
 	self->fog = g_hash_table_new_full (NULL, NULL, NULL, g_free);
+	self->keys = g_hash_table_new_full (NULL, NULL, NULL, free_key);
 	self->gravity = 9.81;
 	self->flow_temperature = 293.15;
 	lrg_air_sample_init_standard (&air, 101325.0, 293.15, 0.5);

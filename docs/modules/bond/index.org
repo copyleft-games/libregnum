@@ -118,6 +118,21 @@ The tests hold vessels to 10^{-9} of the mass over hours of steps from 1 ms to 0
 
 A [[file:../depth/hull.org][hull]] keeps books of its own, for its rooms tilt and its cracks come and go within a step, but what flows through its holes follows the same laws, and =lrg_bond_get_ledger()= counts it: what leaks in is missing outside once, and air that is pressed out comes up in bubbles and is in the room above, or gone. In a basin with a hull that fills, a house that burns, floods, boils and is pumped out, and a ship that sinks in waves the ledger is closed (=tests/test-air-world.c=).
 
+The books outlast what joins them. Air, floors or a hull that join put in what they have; when they are taken away, switched off or made anew, what they had is entered as left, and a hull that is made anew from the same entities carries its entries over. =lrg_bond_load()= enters as come from outside what a saved game has more than there was, and as left what it has less.
+
+** Saved games
+:PROPERTIES:
+:CUSTOM_ID: bond-saving
+:END:
+=lrg_bond_save()= gives what is in vessels and pipes, how far these are open and what their pumps do, slicks, dew, bubbles and what is dissolved; rooms and floors save themselves. Give each vessel, way and pane a key and a name with =lrg_bond_set_key()=. =lrg_bond_load()= looks for the same key, then for the same name, and takes what has neither one after the other, so nothing depends on the order in which things were made. It loads what fits and returns in =out_unfit= what does not:
+
+- what is only in the saved game or only in the plant stays as it was;
+- a vessel that has become too small for its liquid is full;
+- a vessel with more than 10^{11} Pa in it, or temperatures that cannot be, is left out;
+- text that is damaged is refused as a whole and changes nothing.
+
+In a level =bond3d= does all of this by itself ([[file:level.org::#bond-level-saving][saved games in a level]]).
+
 ** Checks
 :PROPERTIES:
 :CUSTOM_ID: bond-checks
@@ -178,4 +193,4 @@ What hangs together is solved in one piece, which grows with the cube of the num
 :PROPERTIES:
 :CUSTOM_ID: bond-api
 :END:
-=lrg_bond_new()=, =lrg_bond_fill()=, =lrg_bond_save()=, =lrg_bond_load()=; =lrg_bond_way_init()=, =lrg_bond_way_copy()=, =lrg_bond_way_free()=, =lrg_bond_way_get_type()=, =lrg_bond_flow_copy()=, =lrg_bond_flow_free()=, =lrg_bond_flow_get_type()=, =lrg_bond_vessel_copy()=, =lrg_bond_vessel_free()=, =lrg_bond_vessel_get_type()=, =lrg_bond_slick_copy()=, =lrg_bond_slick_free()=, =lrg_bond_slick_get_type()=, =lrg_bond_ledger_copy()=, =lrg_bond_ledger_free()=, =lrg_bond_ledger_get_type()=
+=lrg_bond_new()=, =lrg_bond_fill()=, =lrg_bond_set_key()=, =lrg_bond_save()=, =lrg_bond_load()=; =lrg_bond_way_init()=, =lrg_bond_way_copy()=, =lrg_bond_way_free()=, =lrg_bond_way_get_type()=, =lrg_bond_flow_copy()=, =lrg_bond_flow_free()=, =lrg_bond_flow_get_type()=, =lrg_bond_vessel_copy()=, =lrg_bond_vessel_free()=, =lrg_bond_vessel_get_type()=, =lrg_bond_slick_copy()=, =lrg_bond_slick_free()=, =lrg_bond_slick_get_type()=, =lrg_bond_ledger_copy()=, =lrg_bond_ledger_free()=, =lrg_bond_ledger_get_type()=
