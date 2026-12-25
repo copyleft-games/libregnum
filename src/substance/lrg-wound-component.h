@@ -1,0 +1,276 @@
+/* lrg-wound-component.h
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * Somebody in a level who can be wounded (`wound3d`, beside a `person3d`), and what
+ * holds for all of the level (`wounds3d`).
+ */
+
+#pragma once
+
+#if !defined(LIBREGNUM_INSIDE) && !defined(LIBREGNUM_COMPILATION)
+#error "Only <libregnum.h> can be included directly."
+#endif
+
+#include <glib-object.h>
+#include "../lrg-version.h"
+#include "../ecs/lrg-component.h"
+#include "lrg-anatomy.h"
+#include "lrg-bleeding.h"
+#include "lrg-blood.h"
+#include "lrg-wound-settings.h"
+
+G_BEGIN_DECLS
+
+#define LRG_TYPE_WOUND_COMPONENT (lrg_wound_component_get_type ())
+
+/**
+ * LrgWoundComponent:
+ *
+ * `wound3d` in levels.  It has the switches, factors and limits of #LrgWoundSettings as
+ * properties of its own, for this one person, and does nothing while nobody switches
+ * anything on.  Bullets of `air-gun3d` find it; lrg_wound_component_strike() is for
+ * others.
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+G_DECLARE_FINAL_TYPE (LrgWoundComponent, lrg_wound_component, LRG, WOUND_COMPONENT, LrgComponent)
+
+LRG_AVAILABLE_IN_ALL
+LrgWoundComponent * lrg_wound_component_new (void);
+
+/**
+ * lrg_wound_component_strike:
+ * @self: an #LrgWoundComponent
+ * @from: (array fixed-size=3): where the bullet is, in the world
+ * @direction: (array fixed-size=3): where it flies
+ * @load: (inout): the bullet; afterwards what is left of it, with a speed of 0 when it
+ *   stayed
+ *
+ * Sends a bullet through this person.
+ *
+ * Returns: how many ways in there are; 0 for a miss, or while wounds are off
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+guint lrg_wound_component_strike (LrgWoundComponent *self,
+                                  const gfloat      *from,
+                                  const gfloat      *direction,
+                                  LrgLoad           *load);
+
+/**
+ * lrg_wound_component_add_track:
+ * @self: an #LrgWoundComponent
+ * @track: how somebody was hit
+ * @seed: for the drops of the hit
+ *
+ * What a host tells: this player makes of it what he sees himself.  Also for wounds a
+ * game makes in another way.
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_wound_component_add_track (LrgWoundComponent   *self,
+                                    const LrgWoundTrack *track,
+                                    guint32              seed);
+
+/**
+ * lrg_wound_component_get_bleeding:
+ * @self: an #LrgWoundComponent
+ *
+ * Returns: (transfer none): the blood of this person: pressure, stage, each wound
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+LrgBleeding * lrg_wound_component_get_bleeding (LrgWoundComponent *self);
+
+/**
+ * lrg_wound_component_get_anatomy:
+ * @self: an #LrgWoundComponent
+ *
+ * Returns: (transfer none): the body
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+LrgAnatomy * lrg_wound_component_get_anatomy (LrgWoundComponent *self);
+
+/**
+ * lrg_wound_component_get_outfit:
+ * @self: an #LrgWoundComponent
+ *
+ * Returns: (transfer none): what is worn
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+LrgOutfit * lrg_wound_component_get_outfit (LrgWoundComponent *self);
+
+/**
+ * lrg_wound_component_set_outfit:
+ * @self: an #LrgWoundComponent
+ * @outfit: (nullable): what is worn
+ *
+ * Clothes that were soaked go with the old one.
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_wound_component_set_outfit (LrgWoundComponent *self,
+                                     LrgOutfit         *outfit);
+
+/**
+ * lrg_wound_component_get_settings:
+ * @self: an #LrgWoundComponent
+ *
+ * Returns: (transfer none): what is said for this person alone
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+LrgWoundSettings * lrg_wound_component_get_settings (LrgWoundComponent *self);
+
+typedef struct _LrgWoundLedger LrgWoundLedger;
+
+/**
+ * LrgWoundLedger:
+ * @lost: kg of blood that left the vessels
+ * @inside: kg that stayed under the skin or in chest and belly
+ * @clothes: kg in what is worn, water and all
+ * @skin: kg on the skin, drops and film
+ * @air: kg of drops that fall
+ * @floor: kg on floors, from this person and all others of the level
+ * @dried: kg of water that went into the air
+ * @unseen: kg that a switch keeps from being shown, that landed on nothing, or that was
+ *   wiped away
+ *
+ * Where the blood is.
+ *
+ * Since: 0.36
+ */
+struct _LrgWoundLedger
+{
+	gdouble lost;
+	gdouble inside;
+	gdouble clothes;
+	gdouble skin;
+	gdouble air;
+	gdouble floor;
+	gdouble dried;
+	gdouble unseen;
+};
+
+/**
+ * lrg_wound_component_get_ledger:
+ * @self: an #LrgWoundComponent
+ * @ledger: (out caller-allocates): where the blood is
+ *
+ * With one person in the level @lost is the sum of all others, times the `amount` of
+ * the settings.
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_wound_component_get_ledger (LrgWoundComponent *self,
+                                     LrgWoundLedger    *ledger);
+
+/**
+ * lrg_wound_component_save:
+ * @self: an #LrgWoundComponent
+ *
+ * Returns: (transfer full): wounds, blood and stained clothes, for a save or a player
+ *   who joins
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+GBytes * lrg_wound_component_save (LrgWoundComponent *self);
+
+/**
+ * lrg_wound_component_load:
+ * @self: an #LrgWoundComponent
+ * @bytes: from lrg_wound_component_save()
+ * @error: (nullable): return location for a #GError
+ *
+ * Returns: %FALSE when it makes no sense
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_wound_component_load (LrgWoundComponent  *self,
+                                   GBytes             *bytes,
+                                   GError            **error);
+
+#define LRG_TYPE_WOUND_LEVEL_COMPONENT (lrg_wound_level_component_get_type ())
+
+/**
+ * LrgWoundLevelComponent:
+ *
+ * `wounds3d` in levels: the switches, factors and limits of #LrgWoundSettings for all of
+ * the level, and what its floors are made of.
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+G_DECLARE_FINAL_TYPE (LrgWoundLevelComponent, lrg_wound_level_component, LRG, WOUND_LEVEL_COMPONENT, LrgComponent)
+
+LRG_AVAILABLE_IN_ALL
+LrgWoundLevelComponent * lrg_wound_level_component_new (void);
+
+/**
+ * lrg_wound_level_component_get_settings:
+ * @self: an #LrgWoundLevelComponent
+ *
+ * Returns: (transfer none): what is said for the level
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+LrgWoundSettings * lrg_wound_level_component_get_settings (LrgWoundLevelComponent *self);
+
+/**
+ * lrg_wound_level_component_get_n_floors:
+ * @self: an #LrgWoundLevelComponent
+ *
+ * Returns: how many floors and walls have blood on them
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+guint lrg_wound_level_component_get_n_floors (LrgWoundLevelComponent *self);
+
+/**
+ * lrg_wound_level_component_get_floor:
+ * @self: an #LrgWoundLevelComponent
+ * @floor: a number
+ *
+ * Returns: (transfer none) (nullable): what lies on it
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+LrgBloodFloor * lrg_wound_level_component_get_floor (LrgWoundLevelComponent *self,
+                                                     guint                   floor);
+
+/**
+ * lrg_wound_level_component_save:
+ * @self: an #LrgWoundLevelComponent
+ *
+ * Returns: (transfer full): what lies on the floors
+ *
+ * Since: 0.36
+ */
+LRG_AVAILABLE_IN_ALL
+GBytes * lrg_wound_level_component_save (LrgWoundLevelComponent *self);
+
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_wound_level_component_load (LrgWoundLevelComponent  *self,
+                                         GBytes                  *bytes,
+                                         GError                 **error);
+
+G_END_DECLS

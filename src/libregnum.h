@@ -720,6 +720,7 @@
 #include "substance/lrg-anatomy.h"
 #include "substance/lrg-bleeding.h"
 #include "substance/lrg-blood.h"
+#include "substance/lrg-wound-component.h"
 
 /* Ocean: open water and people in it */
 #include "ocean/lrg-sea.h"

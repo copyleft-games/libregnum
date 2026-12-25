@@ -17,6 +17,7 @@
 #include <string.h>
 
 #include "lrg-person-component.h"
+#include "lrg-person-component-private.h"
 #include "lrg-person-private.h"
 #include "../animation/lrg-animation-layer.h"
 #include "../animation/lrg-animation-state-machine.h"
@@ -86,6 +87,14 @@ typedef struct
 	gfloat at[3];
 	gfloat way[3];     /* metres a second */
 } Swing;
+
+/* A bone that was pushed, and comes back. */
+typedef struct
+{
+	guint  bone;
+	gfloat turn[3];    /* degrees */
+	gfloat spin[3];    /* degrees a second */
+} Push;
 
 struct _LrgPersonComponent
 {
@@ -160,6 +169,10 @@ struct _LrgPersonComponent
 	GArray                   *words;         /* Mouth, evenly over the time */
 	gfloat                    speech_time, speech_length;
 	Mouth                     mouth;         /* eased */
+
+	/* wounds */
+	GPtrArray                *own_materials; /* by part, nullable: instead of the shared ones */
+	GArray                   *pushes;        /* Push, nullable */
 
 	/* chains */
 	gboolean                  swing;
@@ -365,6 +378,8 @@ drop_body (LrgPersonComponent *self)
 	self->tried = FALSE;
 	self->has_last = FALSE;
 	self->swings_fresh = FALSE;
+	g_clear_pointer (&self->own_materials, g_ptr_array_unref);
+	g_clear_pointer (&self->pushes, g_array_unref);
 }
 
 static gboolean
@@ -531,6 +546,15 @@ ensure_level (LrgPersonComponent *self,
 	return self->levels[level] != NULL;
 }
 
+static LrgMaterial *
+part_material (LrgPersonComponent *self,
+               guint               part)
+{
+	LrgMaterial *own = self->own_materials != NULL && part < self->own_materials->len ? g_ptr_array_index (self->own_materials, part) : NULL;
+
+	return own != NULL ? own : lrg_person_get_part_material (self->person, part);
+}
+
 static void
 show_level (LrgPersonComponent *self,
             guint               level)
@@ -544,7 +568,7 @@ show_level (LrgPersonComponent *self,
 		lrg_skinned_model_component_set_submesh_material (
 			self->model, i,
 			i < self->parts[level]->len
-				? lrg_person_get_part_material (self->person, g_array_index (self->parts[level], guint, i)) : NULL);
+				? part_material (self, g_array_index (self->parts[level], guint, i)) : NULL);
 	self->level = (gint) level;
 	/* mirrors show the simplest */
 	if (ensure_level (self, LRG_PERSON_LEVELS - 1))
@@ -553,7 +577,7 @@ show_level (LrgPersonComponent *self,
 		g_autoptr(GPtrArray)  materials = g_ptr_array_new_with_free_func (g_object_unref);
 
 		for (i = 0; i < parts->len; i++)
-			g_ptr_array_add (materials, g_object_ref (lrg_person_get_part_material (self->person, g_array_index (parts, guint, i))));
+			g_ptr_array_add (materials, g_object_ref (part_material (self, g_array_index (parts, guint, i))));
 		_lrg_skinned_model_component_set_stand_in (self->model, lrg_model_animator_get_model (self->levels[LRG_PERSON_LEVELS - 1]),
 		                                           materials);
 	}
@@ -727,6 +751,38 @@ move_bone (LrgPersonComponent *self,
 	self->local[bone].position_x += x * 0.001f;
 	self->local[bone].position_y += y * 0.001f;
 	self->local[bone].position_z += z * 0.001f;
+}
+
+/* Bones that were pushed give way and swing back within half a second. */
+static void
+update_pushes (LrgPersonComponent *self,
+               gfloat              delta)
+{
+	guint i;
+	guint k;
+
+	for (i = self->pushes != NULL ? self->pushes->len : 0; i-- > 0;)
+	{
+		Push  *push = &g_array_index (self->pushes, Push, i);
+		gfloat left = 0.0f;
+		gfloat time;
+
+		for (time = delta; time > 0.0f; time -= 1.0f / 240.0f)
+		{
+			const gfloat h = MIN (time, 1.0f / 240.0f);
+
+			for (k = 0; k < 3; k++)
+			{
+				push->spin[k] += (-110.0f * push->turn[k] - 13.0f * push->spin[k]) * h;
+				push->turn[k] += push->spin[k] * h;
+			}
+		}
+		for (k = 0; k < 3; k++)
+			left += fabsf (push->turn[k]) + 0.1f * fabsf (push->spin[k]);
+		turn_bone (self, (gint) push->bone, push->turn[0], push->turn[1], push->turn[2]);
+		if (left < 0.02f)
+			g_array_remove_index_fast (self->pushes, i);
+	}
 }
 
 /* Yaw and pitch from the chest's straight ahead to the thing looked at. */
@@ -1493,6 +1549,8 @@ lrg_person_component_update (LrgComponent *component,
 	}
 	else
 		_lrg_rig_rest (self->rig, self->local);
+	if (self->pushes != NULL && self->pushes->len > 0)
+		update_pushes (self, delta);
 	_lrg_rig_to_world (self->rig, self->local, self->world, 0);
 	update_gaze (self, delta);
 	update_mouth (self, delta);
@@ -2035,4 +2093,56 @@ lrg_person_component_get_bone_position (LrgPersonComponent *self,
 	pose_compose (&self->root, &self->world[b], &pose);
 	memcpy (out_position, &pose.position_x, 3 * sizeof (gfloat));
 	return TRUE;
+}
+
+static void
+unref_if (gpointer object)
+{
+	if (object != NULL)
+		g_object_unref (object);
+}
+
+const gfloat *
+_lrg_person_component_get_palette (LrgPersonComponent *self,
+                                   guint              *out_n_bones)
+{
+	*out_n_bones = self->has_last ? self->n_bones : 0;
+	return self->has_last ? self->palette : NULL;
+}
+
+void
+_lrg_person_component_set_part_material (LrgPersonComponent *self,
+                                         guint               part,
+                                         LrgMaterial        *material)
+{
+	if (self->own_materials == NULL)
+		self->own_materials = g_ptr_array_new_with_free_func (unref_if);
+	while (self->own_materials->len <= part)
+		g_ptr_array_add (self->own_materials, NULL);
+	if (g_ptr_array_index (self->own_materials, part) == material)
+		return;
+	if (g_ptr_array_index (self->own_materials, part) != NULL)
+		g_object_unref (g_ptr_array_index (self->own_materials, part));
+	self->own_materials->pdata[part] = material != NULL ? g_object_ref (material) : NULL;
+	/* it is shown again with the next picture */
+	self->level = -1;
+}
+
+void
+_lrg_person_component_push_bone (LrgPersonComponent *self,
+                                 guint               bone,
+                                 const gfloat       *spin)
+{
+	Push  push = { 0, { 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f } };
+	guint k;
+
+	if (bone >= self->n_bones || !isfinite (spin[0] + spin[1] + spin[2]))
+		return;
+	push.bone = bone;
+	for (k = 0; k < 3; k++)
+		push.spin[k] = CLAMP (spin[k] * 57.29578f, -900.0f, 900.0f);
+	if (self->pushes == NULL)
+		self->pushes = g_array_new (FALSE, FALSE, sizeof (Push));
+	if (self->pushes->len < 64)
+		g_array_append_val (self->pushes, push);
 }

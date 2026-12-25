@@ -32,6 +32,7 @@ typedef struct _LrgBleedingFlow LrgBleedingFlow;
  * @front: m3 that came out where the bullet went in, in the last step
  * @back: m3 that came out where it left, in the last step
  * @lost: m3 this wound has lost in all
+ * @kept: m3 of these that are still under the skin or in chest and belly
  * @age: s since it was made
  * @clot: how far small vessels are shut, 0 to 1
  *
@@ -47,6 +48,7 @@ struct _LrgBleedingFlow
 	gdouble front;
 	gdouble back;
 	gdouble lost;
+	gdouble kept;
 	gdouble age;
 	gdouble clot;
 };

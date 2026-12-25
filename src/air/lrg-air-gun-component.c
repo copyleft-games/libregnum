@@ -31,6 +31,7 @@
 #include "../substance/lrg-failure-component.h"
 #include "../substance/lrg-failure-pieces-private.h"
 #include "../substance/lrg-failure-settings-private.h"
+#include "../substance/lrg-wound-world-private.h"
 #include "../substance/lrg-substance-bridge.h"
 
 #define FLASH_TIME  (0.030)     /* s a flash is seen: two frames at 60 Hz */
@@ -322,6 +323,32 @@ meet_panel (LrgFailureComponent *panel,
 	return MEET_GOES_ON;
 }
 
+/* The first thing in the way.  Somebody whose wounds are on is not that: bullets go by
+ * the body, not by the capsule physics have for it. */
+static gboolean
+cast (LrgWorld3D       *world,
+      LrgDynamicsWorld *physics,
+      const gfloat     *from,
+      const gfloat     *d,
+      gdouble           left,
+      guint             ignore,
+      LrgRayHit        *hit)
+{
+	g_autoptr(GArray) all = NULL;
+	guint             i;
+
+	if (_lrg_wound_world_peek (world) == NULL)
+		return lrg_dynamics_world_raycast (physics, from, d, (gfloat) left, G_MAXUINT32, ignore, hit);
+	all = lrg_dynamics_world_raycast_all (physics, from, d, (gfloat) left, G_MAXUINT32, ignore);
+	for (i = 0; i < all->len; i++)
+	{
+		*hit = g_array_index (all, LrgRayHit, i);
+		if (!_lrg_wound_is_somebody (lrg_world3d_find_body_entity (world, hit->body)))
+			return TRUE;
+	}
+	return FALSE;
+}
+
 /* one bullet from the muzzle to where it stops; returns how far it flies
  * first */
 static gdouble
@@ -370,12 +397,25 @@ fly (LrgAirGunComponent *self,
 		gfloat    out[3];
 		guint     n;
 		gboolean  struck = FALSE;      /* a panel has had its part of it */
+		gboolean  met;
 
 		/* until it is too slow: exp (range / reach) has no end otherwise */
 		left = MIN (left, reach * log (v / SLOWEST));
 		if (!(left > 1e-3))
 			break;
-		if (!lrg_dynamics_world_raycast (physics, from, d, (gfloat) left, G_MAXUINT32, bounce == 0 ? shooter : G_MAXUINT, &hit))
+		met = cast (world, physics, from, d, left, bounce == 0 ? shooter : G_MAXUINT, &hit);
+		if (_lrg_wound_world_peek (world) != NULL && !_lrg_air_net_is_guest (world))
+		{
+			load.speed = v;
+			load.mass = mass;
+			if (_lrg_wound_meet (world, from, d, met ? hit.fraction : left, reach, &load) || !still_there (self, world, entity))
+				break;
+			v = load.speed;
+			mass = load.mass;
+			if (!(v > SLOWEST) || !(mass > 0.0))
+				break;
+		}
+		if (!met)
 			break;
 		length = hit.fraction;
 		left -= length;

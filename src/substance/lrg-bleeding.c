@@ -23,7 +23,7 @@
 #define ORGANS       (10.0)        /* how much more than muscle an organ bleeds: a guess */
 #define DRY          (1e-10)       /* m3/s that are nothing any more */
 #define MOST_WOUNDS  (256u)
-#define SAVE_WOUND   "(" LRG_WOUND_TRACK_VARIANT "dddd)"
+#define SAVE_WOUND   "(" LRG_WOUND_TRACK_VARIANT "ddddd)"
 #define SAVE_FORMAT  "(yddda" SAVE_WOUND ")"
 
 typedef struct
@@ -326,6 +326,7 @@ bleed (LrgBleeding *self,
 	wound->flow.arterial = artery * cut;
 	wound->flow.clot = 1.0 - open_small;
 	wound->flow.inside += all * cut * dt - out;
+	wound->flow.kept += all * cut * dt - out;
 	wound->flow.back += in2 + out2 > 0.0 ? out * out2 / (in2 + out2) : 0.0;
 	wound->flow.front += in2 + out2 > 0.0 ? out * in2 / (in2 + out2) : out;
 	wound->flow.lost += all * cut * dt;
@@ -461,8 +462,8 @@ lrg_bleeding_save (LrgBleeding *self)
 	{
 		const Wound *wound = wound_at (self, i);
 
-		g_variant_builder_add (&builder, "(@" LRG_WOUND_TRACK_VARIANT "dddd)", _lrg_wound_track_to_variant (&wound->track),
-		                       wound->flow.age, wound->flow.lost, wound->pressed, wound->dressed);
+		g_variant_builder_add (&builder, "(@" LRG_WOUND_TRACK_VARIANT "ddddd)", _lrg_wound_track_to_variant (&wound->track),
+		                       wound->flow.age, wound->flow.lost, wound->flow.kept, wound->pressed, wound->dressed);
 	}
 	all = g_variant_ref_sink (g_variant_new (SAVE_FORMAT, (guchar) 1, self->normal, self->volume, self->beat, &builder));
 	return g_variant_get_data_as_bytes (all);
@@ -493,10 +494,10 @@ lrg_bleeding_load (LrgBleeding  *self,
 	good = good && version == 1 && isfinite (normal) && normal > 0.0 && isfinite (volume) && volume >= 0.0 && volume <= normal
 	       && isfinite (beat) && beat >= 0.0 && beat <= 1.0;
 	memset (&wound, 0, sizeof wound);
-	while (good && g_variant_iter_next (iter, "(@" LRG_WOUND_TRACK_VARIANT "dddd)", &track, &wound.flow.age, &wound.flow.lost, &wound.pressed, &wound.dressed))
+	while (good && g_variant_iter_next (iter, "(@" LRG_WOUND_TRACK_VARIANT "ddddd)", &track, &wound.flow.age, &wound.flow.lost, &wound.flow.kept, &wound.pressed, &wound.dressed))
 	{
 		good = _lrg_wound_track_from_variant (&wound.track, track) && isfinite (wound.flow.age) && wound.flow.age >= 0.0 && isfinite (wound.flow.lost)
-		       && wound.flow.lost >= 0.0 && isfinite (wound.pressed) && wound.pressed >= 0.0 && wound.dressed >= 0.0 && wound.dressed <= 1.0
+		       && wound.flow.lost >= 0.0 && isfinite (wound.flow.kept) && wound.flow.kept >= 0.0 && isfinite (wound.pressed) && wound.pressed >= 0.0 && wound.dressed >= 0.0 && wound.dressed <= 1.0
 		       && wounds->len < MOST_WOUNDS;
 		g_variant_unref (track);
 		if (good)

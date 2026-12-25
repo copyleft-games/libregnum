@@ -142,4 +142,11 @@ GBytes  *_lrg_condition_translate (GBytes            *bytes,
                                    const guint       *channels,
                                    const guint       *layers);
 
+/* All spots of a channel, to be changed; they are there afterwards.  NULL for a thing
+ * without spots.  Say when it is done, and never keep them. */
+gfloat *_lrg_condition_edit   (LrgCondition *self,
+                               guint         channel);
+void    _lrg_condition_edited (LrgCondition *self,
+                               guint         channel);
+
 G_END_DECLS

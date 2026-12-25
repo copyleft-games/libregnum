@@ -21,6 +21,11 @@ G_GNUC_INTERNAL
 gboolean  _lrg_wound_track_from_variant (LrgWoundTrack       *track,
                                          GVariant            *variant);
 
+/* The bone of the rig a place of the body as it was made moves with, -1 without a rig. */
+G_GNUC_INTERNAL
+gint      _lrg_anatomy_find_bone        (LrgAnatomy          *self,
+                                         const gfloat        *rest);
+
 /* How fast blood soaks into something, by water: the root of tension by viscosity
  * (Washburn 1921), 56.8 by 72.8 mN/m and 5.8 by 1.0 mPa s. */
 #define LRG_BLOOD_BY_WATER (0.367)

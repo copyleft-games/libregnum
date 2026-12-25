@@ -692,6 +692,7 @@ PUBLIC_HEADERS := \
 	src/substance/lrg-anatomy.h \
 	src/substance/lrg-bleeding.h \
 	src/substance/lrg-blood.h \
+	src/substance/lrg-wound-component.h \
 	src/substance/lrg-failure-sheet.h \
 	src/substance/lrg-failure-component.h \
 	src/ocean/lrg-sea.h \
@@ -1871,6 +1872,9 @@ SOURCES := \
 	src/substance/lrg-bleeding.c \
 	src/substance/lrg-blood.c \
 	src/substance/lrg-blood-floor.c \
+	src/substance/lrg-wound-cloth.c \
+	src/substance/lrg-wound-world.c \
+	src/substance/lrg-wound-component.c \
 	src/substance/lrg-failure.c \
 	src/substance/lrg-failure-ways.c \
 	src/substance/lrg-failure-loads.c \

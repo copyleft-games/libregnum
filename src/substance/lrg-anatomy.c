@@ -1439,6 +1439,31 @@ lrg_anatomy_get_tissue_at (LrgAnatomy   *self,
 	return in == NULL || !(far < 0.0f) ? LRG_TISSUE_NONE : tissue_in (in, rest, -far, rays, self->volumes->len, 0.0);
 }
 
+gint
+_lrg_anatomy_find_bone (LrgAnatomy   *self,
+                        const gfloat *rest)
+{
+	gfloat least = G_MAXFLOAT;
+	gint   bone = -1;
+	guint  i;
+
+	for (i = 0; i < self->volumes->len; i++)
+	{
+		const Volume *volume = g_ptr_array_index (self->volumes, i);
+		gfloat        far;
+
+		if (volume->kind != VOLUME_REGION)
+			continue;
+		far = outside (volume, rest, NULL);
+		if (far < least)
+		{
+			least = far;
+			bone = volume->at_bone;
+		}
+	}
+	return bone;
+}
+
 /* Through what is worn over @region: from the outside in, or out again.  Returns the
  * garment that stopped it, or -1. */
 static gint

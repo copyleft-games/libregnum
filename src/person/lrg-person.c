@@ -1187,6 +1187,16 @@ give_image (LrgMaterial     *material,
 	lrg_material_set_texture (material, slot, texture);
 }
 
+GrlImage *
+_lrg_person_get_part_image (LrgPerson *self,
+                            guint      part,
+                            guint      which)
+{
+	Part *p = get_part (self, part);
+
+	return p != NULL && which < G_N_ELEMENTS (p->images) ? p->images[which] : NULL;
+}
+
 LrgMaterial *
 lrg_person_get_part_material (LrgPerson *self,
                               guint      part)

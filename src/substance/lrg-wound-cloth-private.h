@@ -1,0 +1,102 @@
+/* lrg-wound-cloth-private.h
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * A piece of clothing, or bare skin, that blood soaks into: an LrgCondition carries it
+ * along the threads and down, this knows what is peculiar to blood: part of it stays
+ * where it is, it sets, dries to a stain, and turns brown.  And its picture.
+ */
+
+#pragma once
+
+#include "../person/lrg-person.h"
+#include "lrg-condition.h"
+#include "lrg-layers.h"
+#include "lrg-wound-settings.h"
+
+G_BEGIN_DECLS
+
+typedef struct _WoundCloth WoundCloth;
+
+typedef struct
+{
+	gdouble wet;        /* kg of water in it */
+	gdouble solid;      /* kg of the rest */
+	gdouble dried;      /* kg of water that went into the air, since it was made */
+} WoundClothTotals;
+
+/* @part: of @person, for its shape.  @layers: what it is made of, NULL for skin.
+ * NULL when that part has no shape. */
+G_GNUC_INTERNAL
+WoundCloth *_lrg_wound_cloth_new        (LrgPerson        *person,
+                                         guint             part,
+                                         LrgLayers        *layers,
+                                         LrgWoundSettings *settings);
+/* For a shape without a person: tests. */
+G_GNUC_INTERNAL
+WoundCloth *_lrg_wound_cloth_new_on     (LrgConditionSurface *surface,
+                                         LrgLayers           *layers,
+                                         LrgWoundSettings    *settings);
+G_GNUC_INTERNAL
+void        _lrg_wound_cloth_free       (WoundCloth       *self);
+G_GNUC_INTERNAL
+void        _lrg_wound_cloth_set_settings (WoundCloth       *self,
+                                           LrgWoundSettings *settings);
+
+/* Whether blood goes into it at all; wax and leather shed it. */
+G_GNUC_INTERNAL
+gboolean    _lrg_wound_cloth_drinks     (WoundCloth       *self);
+/* kg of blood at a place of the shape as it was made; age in s.  Returns what it took. */
+G_GNUC_INTERNAL
+gdouble     _lrg_wound_cloth_add        (WoundCloth       *self,
+                                         const gfloat     *rest,
+                                         gdouble           radius,
+                                         gdouble           mass,
+                                         gdouble           age);
+/* Lets the time pass.  @drying: kg/(m2 s) of a wide wet face.  What drips off goes to
+ * @out_dripped, and where to @out_at (on the shape as it was made). */
+G_GNUC_INTERNAL
+void        _lrg_wound_cloth_advance    (WoundCloth       *self,
+                                         gdouble           dt,
+                                         gdouble           drying,
+                                         gdouble          *out_dripped,
+                                         gfloat           *out_at);
+/* What touches: from the wetter spots of @self into @over, which lies on it. */
+G_GNUC_INTERNAL
+void        _lrg_wound_cloth_pass       (WoundCloth       *self,
+                                         WoundCloth       *over,
+                                         gdouble           dt);
+/* A hole of a bullet; @out: it came out there. */
+G_GNUC_INTERNAL
+void        _lrg_wound_cloth_add_hole   (WoundCloth       *self,
+                                         const gfloat     *rest,
+                                         gdouble           radius,
+                                         gboolean          out,
+                                         guint32           seed);
+G_GNUC_INTERNAL
+void        _lrg_wound_cloth_get_totals (WoundCloth       *self,
+                                         WoundClothTotals *totals);
+/* m2 on which more than @mass kg/m2 of fresh blood are to be seen. */
+G_GNUC_INTERNAL
+gdouble     _lrg_wound_cloth_get_area   (WoundCloth       *self,
+                                         gdouble           mass);
+/* The material of its part with the stains in it, up to date; @side: of its picture.
+ * NULL without a window, without a picture of its own, or where nothing is. */
+G_GNUC_INTERNAL
+LrgMaterial *_lrg_wound_cloth_draw      (WoundCloth       *self,
+                                         guint             side);
+/* The same as bytes, for tests: 4 a pixel, @side times @side. */
+G_GNUC_INTERNAL
+gboolean    _lrg_wound_cloth_paint      (WoundCloth       *self,
+                                         guint             side,
+                                         guint8           *color);
+
+G_GNUC_INTERNAL
+GVariant   *_lrg_wound_cloth_save       (WoundCloth       *self);
+G_GNUC_INTERNAL
+gboolean    _lrg_wound_cloth_load       (WoundCloth       *self,
+                                         GVariant         *variant);
+
+G_END_DECLS
