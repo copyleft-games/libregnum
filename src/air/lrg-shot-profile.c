@@ -440,7 +440,7 @@ add_blast (gdouble *fine,
 			continue;
 		if (t < positive)
 			p = blast * (1.0 - t / positive) * exp (-DECAY * t / positive);
-		else
+		else if (below > 0.0)       /* nothing above needs nothing below */
 			p = -negative * (t - positive) / below * exp (1.0 - (t - positive) / below);
 		p += spike * exp (-t / SPIKE_TIME);
 		fine[i] += p;
