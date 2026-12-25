@@ -4435,6 +4435,12 @@ lrg_liquid_particles_read_loads (LrgLiquidParticles *self,
 	return (const gfloat *) (gpointer) self->loadout->data;
 }
 
+gboolean
+_lrg_liquid_particles_get_clings (LrgLiquidParticles *self)
+{
+	return self->clings;
+}
+
 LrgGpuBuffer *
 _lrg_liquid_particles_get_load_buffer (LrgLiquidParticles *self)
 {
