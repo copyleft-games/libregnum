@@ -457,7 +457,7 @@ lrg_hull_mount_component_class_init (LrgHullMountComponentClass *klass)
 	 *
 	 * Since: 0.36
 	 */
-	properties[PROP_HOLDS] = g_param_spec_float ("holds", NULL, "Metres until it comes off", 0.0f, 100.0f, 0.05f, flags);
+	properties[PROP_HOLDS] = g_param_spec_float ("holds", NULL, "How far it gives until it comes off, metres", 0.0f, 100.0f, 0.05f, flags);
 
 	g_object_class_install_properties (object_class, N_PROPS, properties);
 }

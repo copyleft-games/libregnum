@@ -1129,7 +1129,7 @@ lrg_hull_part_component_class_init (LrgHullPartComponentClass *klass)
 	 *
 	 * Since: 0.36
 	 */
-	part_props[PART_HOLDS] = g_param_spec_float ("holds", NULL, "Pascal at which it fails when that is known", 0.0f, 1e10f, 0.0f, flags);
+	part_props[PART_HOLDS] = g_param_spec_float ("holds", NULL, "Pressure at which it fails when that is known, Pa", 0.0f, 1e10f, 0.0f, flags);
 
 	/**
 	 * LrgHullPartComponent:out-of-round:

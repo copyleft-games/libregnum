@@ -853,7 +853,7 @@ lrg_liquid_bubbles_component_class_init (LrgLiquidBubblesComponentClass *klass)
 	 *
 	 * Since: 0.36
 	 */
-	props[PROP_RATE] = g_param_spec_float ("rate", NULL, "Cubic metres of air a second", 0.0f, 100.0f, 0.0f, rw);
+	props[PROP_RATE] = g_param_spec_float ("rate", NULL, "Cubic metres of air a second (m3/s)", 0.0f, 100.0f, 0.0f, rw);
 
 	/**
 	 * LrgLiquidBubblesComponent:diameter:

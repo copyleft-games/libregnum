@@ -1217,7 +1217,7 @@ lrg_bond_source_component_class_init (LrgBondSourceComponentClass *klass)
 	 *
 	 * Since: 0.36
 	 */
-	leak_props[LEAK_RATE] = g_param_spec_float ("rate", NULL, "g/s", 0.0f, 1e9f, 0.0f, rw);
+	leak_props[LEAK_RATE] = g_param_spec_float ("rate", NULL, "Grams a second", 0.0f, 1e9f, 0.0f, rw);
 
 	/**
 	 * LrgBondSourceComponent:temperature:
