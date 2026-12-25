@@ -195,6 +195,69 @@ test_lua_menu_and_repl (void)
 	g_ptr_array_unref (bag.lines);
 }
 
+/* A script asks for something that takes long and is called back with the answer,
+ * as one undo step; one that is gone by then is not. */
+static void
+test_lua_call_later (void)
+{
+	static const gchar code[] =
+		"function heard(result, why)\n"
+		"  if result == nil then editor:log('no: ' .. why) return end\n"
+		"  editor:log('yes: ' .. result)\n"
+		"  editor:call('node.create', '{\"name\":\"One\"}')\n"
+		"  editor:call('node.create', '{\"name\":\"Two\"}')\n"
+		"end\n"
+		"editor:call_later('air.info', nil, 'heard')\n";
+	g_autoptr(LrgEditor)          editor = NULL;
+	g_autoptr(LrgEditorScriptApi) api = NULL;
+	g_autoptr(GError)             error = NULL;
+	guint                         before;
+	guint                         i;
+	OutBag                        bag;
+
+	if (!have_lang (LRG_SCRIPT_LANGUAGE_LUA))
+	{
+		g_test_skip ("Lua is not built");
+		return;
+	}
+	editor = lrg_editor_new ();
+	api = lrg_editor_script_api_new (editor);
+	bag.lines = g_ptr_array_new_with_free_func (g_free);
+	g_signal_connect (api, "output", G_CALLBACK (on_output), &bag);
+
+	g_assert_true (lrg_editor_script_api_run_string (api, LRG_SCRIPT_LANGUAGE_LUA, code, NULL, NULL, &error));
+	g_assert_no_error (error);
+	before = lrg_editor_get_undo_count (editor);
+	g_assert_cmpuint (bag.lines->len, ==, 0);
+	while (bag.lines->len == 0)
+		g_main_context_iteration (NULL, TRUE);
+	g_assert_true (g_str_has_prefix (g_ptr_array_index (bag.lines, 0), "yes: {"));
+	g_assert_nonnull (lrg_editor_find_node (editor, "Two"));
+	g_assert_cmpuint (lrg_editor_get_undo_count (editor), ==, before + 1);
+
+	/* an error of the method; and what is no call at all */
+	g_ptr_array_set_size (bag.lines, 0);
+	g_assert_true (lrg_editor_script_api_run_string (api, LRG_SCRIPT_LANGUAGE_LUA,
+	                                                "editor:call_later('no.such', nil, 'heard')", NULL, NULL, &error));
+	g_assert_no_error (error);
+	while (bag.lines->len == 0)
+		g_main_context_iteration (NULL, TRUE);
+	g_assert_true (g_str_has_prefix (g_ptr_array_index (bag.lines, 0), "no: "));
+	g_assert_false (lrg_editor_script_api_call_later (api, "ping", NULL, "heard", &error));
+	g_assert_error (error, LRG_EDITOR_SERVER_ERROR, LRG_EDITOR_SERVER_ERROR_FAILED);
+
+	/* gone */
+	g_ptr_array_set_size (bag.lines, 0);
+	g_assert_true (lrg_editor_script_api_run_string (api, LRG_SCRIPT_LANGUAGE_LUA,
+	                                                "editor:call_later('ping', nil, 'heard')", NULL, NULL, NULL));
+	g_signal_handlers_disconnect_by_data (api, &bag);
+	g_clear_object (&api);
+	for (i = 0; i < 20; i++)
+		g_main_context_iteration (NULL, FALSE);
+	g_assert_cmpuint (bag.lines->len, ==, 0);
+	g_ptr_array_unref (bag.lines);
+}
+
 static void
 test_python_repl (void)
 {
@@ -439,6 +502,7 @@ main (int argc, char *argv[])
 	g_test_add_func ("/toolscript/set-run-in-editor-undo", test_set_run_in_editor_undo);
 	g_test_add_func ("/toolscript/lua-create-undo", test_lua_create_undo);
 	g_test_add_func ("/toolscript/lua-menu-repl", test_lua_menu_and_repl);
+	g_test_add_func ("/toolscript/lua-call-later", test_lua_call_later);
 	g_test_add_func ("/toolscript/python-repl", test_python_repl);
 	g_test_add_func ("/toolscript/editor-scripts-order", test_editor_scripts_order);
 	g_test_add_func ("/toolscript/run-in-editor", test_run_in_editor);

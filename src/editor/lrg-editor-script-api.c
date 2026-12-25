@@ -109,6 +109,15 @@ typedef struct
 	gchar *message;
 } ScriptFailure;
 
+/* A script that waits for an IPC method (call_later) */
+typedef struct
+{
+	LrgEditorScriptApi *api;      /* NULL once it is gone */
+	HeldContext        *owner;    /* NULL once that context is gone */
+	gchar              *method;
+	gchar              *function;
+} Wait;
+
 struct _LrgEditorScriptApi
 {
 	GObject parent_instance;
@@ -125,6 +134,7 @@ struct _LrgEditorScriptApi
 	GPtrArray  *tools; /* Tool*, registration order, never compacted */
 	GMenu      *menu;
 	GPtrArray  *frames; /* RunFrame* */
+	GPtrArray  *waits;  /* Wait*, borrowed: the reply frees them */
 	gint        undo_depth;
 
 	GHashTable *editor_runs; /* LrgScriptBinding* -> EditorRun* */
@@ -452,6 +462,22 @@ context_open (LrgEditorScriptApi *self,
 	return scripting;
 }
 
+/* Nobody is there any more to be called back. */
+static void
+forget_waits (LrgEditorScriptApi *self,
+              HeldContext        *held)
+{
+	guint i;
+
+	for (i = 0; i < self->waits->len; i++)
+	{
+		Wait *wait = (Wait *) g_ptr_array_index (self->waits, i);
+
+		if (wait->owner == held)
+			wait->owner = NULL;
+	}
+}
+
 static void
 held_free (gpointer data)
 {
@@ -462,6 +488,7 @@ held_free (gpointer data)
 	{
 		guint i;
 
+		forget_waits (held->api, held);
 		for (i = 0; i < held->api->tools->len; i++)
 		{
 			Tool *tool = (Tool *) g_ptr_array_index (held->api->tools, i);
@@ -837,6 +864,7 @@ editor_run_free (gpointer data)
 	{
 		guint i;
 
+		forget_waits (run->api, &run->held);
 		for (i = 0; i < run->api->tools->len; i++)
 		{
 			Tool *tool = (Tool *) g_ptr_array_index (run->api->tools, i);
@@ -2209,33 +2237,15 @@ lrg_editor_script_api_toast (LrgEditorScriptApi *self,
 	emit_line (self, G_LOG_LEVEL_MESSAGE, (message != NULL) ? message : "");
 }
 
-gchar *
-lrg_editor_script_api_call (LrgEditorScriptApi *self,
-                            const gchar        *method,
-                            const gchar        *params_json,
-                            GError            **error)
+/* The request line for a call of @method; NULL when @params_json is no object. */
+static gchar *
+call_line (const gchar  *method,
+           const gchar  *params_json,
+           GError      **error)
 {
-	LrgEditorServer     *server;
-	g_autoptr(JsonObject) req = NULL;
+	g_autoptr(JsonObject)    req = NULL;
 	g_autoptr(JsonGenerator) gen = NULL;
-	g_autofree gchar    *line = NULL;
-	g_autofree gchar    *response = NULL;
-	g_autoptr(JsonParser) parser = NULL;
-	JsonNode            *root;
-	JsonObject          *obj;
-	JsonNode            *result;
 
-	g_return_val_if_fail (LRG_IS_EDITOR_SCRIPT_API (self), NULL);
-	g_return_val_if_fail (method != NULL, NULL);
-	g_return_val_if_fail (error == NULL || *error == NULL, NULL);
-
-	server = lrg_editor_script_api_get_server (self);
-	if (server == NULL)
-	{
-		g_set_error_literal (error, LRG_EDITOR_SERVER_ERROR, LRG_EDITOR_SERVER_ERROR_FAILED,
-		                     "No editor server");
-		return NULL;
-	}
 	req = json_object_new ();
 	json_object_set_int_member (req, "id", 1);
 	json_object_set_string_member (req, "method", method);
@@ -2272,14 +2282,19 @@ lrg_editor_script_api_call (LrgEditorScriptApi *self,
 		json_generator_set_root (gen, n);
 		json_node_unref (n);
 	}
-	line = json_generator_to_data (gen, NULL);
-	response = lrg_editor_server_dispatch (server, line);
-	if (response == NULL)
-	{
-		g_set_error_literal (error, LRG_EDITOR_SERVER_ERROR, LRG_EDITOR_SERVER_ERROR_FAILED,
-		                     "IPC dispatch returned nothing");
-		return NULL;
-	}
+	return json_generator_to_data (gen, NULL);
+}
+
+/* The result in a response line, as text. */
+static gchar *
+call_result (const gchar  *response,
+             GError      **error)
+{
+	g_autoptr(JsonParser) parser = NULL;
+	JsonNode             *root;
+	JsonObject           *obj;
+	JsonNode             *result;
+
 	parser = json_parser_new ();
 	if (!json_parser_load_from_data (parser, response, -1, error))
 		return NULL;
@@ -2310,6 +2325,120 @@ lrg_editor_script_api_call (LrgEditorScriptApi *self,
 		json_generator_set_root (rg, result);
 		return json_generator_to_data (rg, NULL);
 	}
+}
+
+gchar *
+lrg_editor_script_api_call (LrgEditorScriptApi  *self,
+                            const gchar         *method,
+                            const gchar         *params_json,
+                            GError             **error)
+{
+	LrgEditorServer  *server;
+	g_autofree gchar *line = NULL;
+	g_autofree gchar *response = NULL;
+
+	g_return_val_if_fail (LRG_IS_EDITOR_SCRIPT_API (self), NULL);
+	g_return_val_if_fail (method != NULL, NULL);
+	g_return_val_if_fail (error == NULL || *error == NULL, NULL);
+
+	server = lrg_editor_script_api_get_server (self);
+	if (server == NULL)
+	{
+		g_set_error_literal (error, LRG_EDITOR_SERVER_ERROR, LRG_EDITOR_SERVER_ERROR_FAILED,
+		                     "No editor server");
+		return NULL;
+	}
+	line = call_line (method, params_json, error);
+	if (line == NULL)
+		return NULL;
+	response = lrg_editor_server_dispatch (server, line);
+	if (response == NULL)
+	{
+		g_set_error_literal (error, LRG_EDITOR_SERVER_ERROR, LRG_EDITOR_SERVER_ERROR_FAILED,
+		                     "IPC dispatch returned nothing");
+		return NULL;
+	}
+	return call_result (response, error);
+}
+
+/* Calls the function of the script that waited, if both are still there. */
+static void
+on_call_reply (GObject      *source,
+               GAsyncResult *result,
+               gpointer      user_data)
+{
+	Wait               *wait = (Wait *) user_data;
+	LrgEditorScriptApi *self = wait->api;
+	g_autoptr(GError)   error = NULL;
+	g_autofree gchar   *line = lrg_editor_server_dispatch_finish (LRG_EDITOR_SERVER (source), result, &error);
+	g_autofree gchar   *text = line != NULL ? call_result (line, &error) : NULL;
+	GValue              args[2] = { G_VALUE_INIT, G_VALUE_INIT };
+
+	if (self != NULL)
+		g_ptr_array_remove (self->waits, wait);
+	if (self != NULL && wait->owner != NULL && wait->owner->scripting != NULL)
+	{
+		HeldContext               *owner = wait->owner;
+		g_autoptr(LrgScripting)    scripting = g_object_ref (owner->scripting);
+		g_autoptr(GError)          failed = NULL;
+
+		g_object_ref (self);
+		g_value_init (&args[0], G_TYPE_STRING);
+		g_value_set_string (&args[0], text);
+		g_value_init (&args[1], G_TYPE_STRING);
+		g_value_set_string (&args[1], error != NULL ? error->message : NULL);
+		run_enter (self, owner, wait->method);
+		if (!lrg_scripting_call_function (scripting, wait->function, NULL, 2, args, &failed))
+		{
+			prefix_location (scripting, &failed);
+			if (failed != NULL)
+				emit_line (self, G_LOG_LEVEL_WARNING, failed->message);
+		}
+		run_leave (self);
+		g_value_unset (&args[0]);
+		g_value_unset (&args[1]);
+		g_object_unref (self);
+	}
+	g_free (wait->method);
+	g_free (wait->function);
+	g_free (wait);
+}
+
+gboolean
+lrg_editor_script_api_call_later (LrgEditorScriptApi  *self,
+                                  const gchar         *method,
+                                  const gchar         *params_json,
+                                  const gchar         *function,
+                                  GError             **error)
+{
+	LrgEditorServer  *server;
+	RunFrame         *frame;
+	Wait             *wait;
+	g_autofree gchar *line = NULL;
+
+	g_return_val_if_fail (LRG_IS_EDITOR_SCRIPT_API (self), FALSE);
+	g_return_val_if_fail (method != NULL, FALSE);
+	g_return_val_if_fail (error == NULL || *error == NULL, FALSE);
+
+	frame = frame_top (self);
+	server = lrg_editor_script_api_get_server (self);
+	if (server == NULL || frame == NULL || frame->held == NULL || function == NULL || *function == '\0')
+	{
+		g_set_error_literal (error, LRG_EDITOR_SERVER_ERROR, LRG_EDITOR_SERVER_ERROR_FAILED,
+		                     server == NULL ? "No editor server" : "call_later is for a running script, and needs the name of its function");
+		return FALSE;
+	}
+	line = call_line (method, params_json, error);
+	if (line == NULL)
+		return FALSE;
+	wait = g_new0 (Wait, 1);
+	wait->api = self;
+	wait->owner = frame->held;
+	wait->method = g_strdup (method);
+	wait->function = g_strdup (function);
+	g_ptr_array_add (self->waits, wait);
+	lrg_editor_server_dispatch_async (server, line, NULL, on_call_reply, wait);
+	return TRUE;
 }
 
 /* --------------------------------------------------------------------------
@@ -3481,6 +3610,17 @@ sm_call (LrgScriptable *obj, guint n, const GValue *args, GValue *ret, GError **
 }
 
 static gboolean
+sm_call_later (LrgScriptable *obj, guint n, const GValue *args, GValue *ret, GError **error)
+{
+	if (n < 3 || arg_string (&args[0]) == NULL || arg_string (&args[2]) == NULL)
+		return type_error (error, "call_later expects a method name, params and the name of a function");
+	if (!lrg_editor_script_api_call_later (LRG_EDITOR_SCRIPT_API (obj), arg_string (&args[0]), arg_string (&args[1]),
+	                                       arg_string (&args[2]), error))
+		return FALSE;
+	return ret_bool (ret, TRUE);
+}
+
+static gboolean
 sm_add_menu_item (LrgScriptable *obj, guint n, const GValue *args, GValue *ret, GError **error)
 {
 	const gchar *name;
@@ -3562,6 +3702,7 @@ static const LrgScriptMethod api_methods[] = {
 	LRG_SCRIPT_METHOD ("warn", sm_warn, "Console warning", 1),
 	LRG_SCRIPT_METHOD ("toast", sm_toast, "message, level", -1),
 	LRG_SCRIPT_METHOD ("call", sm_call, "IPC method, params JSON", -1),
+	LRG_SCRIPT_METHOD ("call_later", sm_call_later, "IPC method, params JSON, function", -1),
 	LRG_SCRIPT_METHOD ("add_menu_item", sm_add_menu_item, "name, label, function, shortcut", -1),
 	LRG_SCRIPT_METHOD ("get_tools", sm_get_tools, "Active tool ids", 0),
 	LRG_SCRIPT_METHOD ("run_tool", sm_run_tool, "Run a tool by id or name", 1),
@@ -3638,6 +3779,13 @@ lrg_editor_script_api_dispose (GObject *object)
 	LrgEditorScriptApi *self = LRG_EDITOR_SCRIPT_API (object);
 
 	self->finalizing = TRUE;
+	{
+		guint i;
+
+		for (i = 0; i < self->waits->len; i++)
+			((Wait *) g_ptr_array_index (self->waits, i))->api = NULL;
+		g_ptr_array_set_size (self->waits, 0);
+	}
 	lrg_editor_script_api_stop_editor_scripts (self);
 	g_clear_pointer (&self->editor_runs, g_hash_table_unref);
 	g_clear_pointer (&self->files, g_hash_table_unref);
@@ -3662,6 +3810,7 @@ lrg_editor_script_api_finalize (GObject *object)
 
 	g_clear_pointer (&self->tools, g_ptr_array_unref);
 	g_clear_pointer (&self->frames, g_ptr_array_unref);
+	g_clear_pointer (&self->waits, g_ptr_array_unref);
 	g_clear_pointer (&self->failures, g_ptr_array_unref);
 	for (i = 0; i < self->captures->len; i++)
 		g_string_free ((GString *) g_ptr_array_index (self->captures, i), TRUE);
@@ -3727,6 +3876,7 @@ lrg_editor_script_api_init (LrgEditorScriptApi *self)
 	self->tools = g_ptr_array_new_with_free_func (tool_free);
 	self->menu = g_menu_new ();
 	self->frames = g_ptr_array_new_with_free_func (g_free);
+	self->waits = g_ptr_array_new ();
 	self->editor_runs = g_hash_table_new_full (g_direct_hash, g_direct_equal, NULL, editor_run_free);
 	self->failures = g_ptr_array_new_with_free_func (failure_free);
 	self->captures = g_ptr_array_new ();
