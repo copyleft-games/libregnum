@@ -19,6 +19,7 @@
 #include <string.h>
 
 #include "lrg-text-area.h"
+#include "lrg-text-layout-private.h"
 #include "lrg-theme.h"
 #include "lrg-canvas.h"
 #include "lrg-scrollbar-private.h"
@@ -42,6 +43,9 @@ struct _LrgTextArea
 
 	LrgTextLayout *layout;
 	LrgTextLayout *hint;            /* the placeholder */
+	LrgTextLayout *composed;        /* the text with the preedit in it, or NULL */
+	gchar         *preedit;         /* what an input method is composing */
+	gint           preedit_cursor;  /* bytes into it, -1 for no caret */
 	gsize          cursor;
 	gsize          anchor;          /* the other end of the selection */
 	gfloat         goal_x;          /* column kept by Up / Down, < 0 none */
@@ -128,6 +132,41 @@ is_focused (LrgTextArea *self)
 	return (lrg_widget_get_state_flags (LRG_WIDGET (self)) & LRG_WIDGET_STATE_FOCUSED) != 0;
 }
 
+/* shown_layout: what is on screen: the text, or that with the preedit */
+static LrgTextLayout *
+shown_layout (LrgTextArea *self)
+{
+	return self->composed != NULL ? self->composed : self->layout;
+}
+
+/* shown_caret: where the caret is in shown_layout(); -1 for nowhere */
+static gssize
+shown_caret (LrgTextArea *self)
+{
+	if (self->composed == NULL)
+		return (gssize) self->cursor;
+	return self->preedit_cursor < 0 ? -1 : (gssize) self->cursor + self->preedit_cursor;
+}
+
+/* compose: (re)makes the layout with the preedit, underlined */
+static void
+compose (LrgTextArea *self)
+{
+	const gchar       *text = lrg_text_layout_get_text (self->layout);
+	g_autoptr(GString) all = NULL;
+
+	g_clear_object (&self->composed);
+	if (self->preedit == NULL)
+		return;
+	all = g_string_new_len (text, (gssize) self->cursor);
+	g_string_append (all, self->preedit);
+	g_string_append (all, text + self->cursor);
+	self->composed = lrg_text_layout_new (all->str);
+	_lrg_text_layout_copy_look (self->composed, self->layout);
+	lrg_text_layout_add_span (self->composed, self->cursor, self->cursor + strlen (self->preedit),
+	                          LRG_TEXT_LAYOUT_STYLE_UNDERLINE, NULL, NULL, 1.0f, NULL);
+}
+
 /*
  * sync_layout:
  *
@@ -143,7 +182,9 @@ sync_layout (LrgTextArea *self)
 	lrg_text_layout_set_width (self->layout, MAX (1.0f, w));
 	lrg_text_layout_set_width (self->hint, MAX (1.0f, w));
 	lrg_text_layout_set_font_size (self->hint, lrg_text_layout_get_font_size (self->layout));
-	lrg_text_layout_get_size (self->layout, NULL, &th);
+	if (self->composed != NULL)
+		_lrg_text_layout_copy_look (self->composed, self->layout);
+	lrg_text_layout_get_size (shown_layout (self), NULL, &th);
 	lrg_scroll_axis_set_extent (&self->scroll, th,
 	                            MAX (0.0f, lrg_widget_get_height (LRG_WIDGET (self)) - self->padding * 2.0f));
 }
@@ -155,7 +196,7 @@ wanted_height (LrgTextArea *self)
 	gfloat h = 0.0f;
 
 	sync_layout (self);
-	lrg_text_layout_get_size (self->layout, NULL, &h);
+	lrg_text_layout_get_size (shown_layout (self), NULL, &h);
 	h += self->padding * 2.0f;
 	return self->max_height > 0.0f ? MIN (h, self->max_height) : h;
 }
@@ -182,6 +223,7 @@ cursor_moved (LrgTextArea *self,
 		self->goal_x = -1.0f;
 	self->blink_from = self->clock;
 	self->follow = TRUE;
+	compose (self);
 	g_signal_emit (self, signals[SIGNAL_CURSOR_MOVED], 0);
 }
 
@@ -477,7 +519,8 @@ lrg_text_area_step (LrgWidget *widget,
 		gfloat h;
 
 		self->follow = FALSE;
-		lrg_text_layout_get_cursor (self->layout, self->cursor, NULL, &y, &h);
+		lrg_text_layout_get_cursor (shown_layout (self), (gsize) MAX (shown_caret (self), (gssize) self->cursor), NULL,
+		                            &y, &h);
 		if (y < self->scroll.pos.target)
 			lrg_scroll_axis_scroll_to (&self->scroll, y, FALSE);
 		else if (y + h > self->scroll.pos.target + self->scroll.viewport)
@@ -543,7 +586,7 @@ lrg_text_area_paint (LrgWidget    *widget,
 		r.color = &look.background;
 		lrg_text_layout_foreach_rect (self->layout, start, end, paint_selection, &r);
 	}
-	if (lrg_text_layout_get_text (self->layout)[0] == '\0')
+	if (lrg_text_layout_get_text (shown_layout (self))[0] == '\0')
 	{
 		lrg_widget_resolve_look (widget, LRG_UI_PART_HEADER, &look);
 		lrg_text_layout_set_max_lines (self->hint, 1);
@@ -552,11 +595,11 @@ lrg_text_area_paint (LrgWidget    *widget,
 	else
 	{
 		lrg_widget_resolve_look (widget, LRG_UI_PART_LABEL, &look);
-		lrg_text_layout_paint (self->layout, list, tx, ty, &look.foreground);
+		lrg_text_layout_paint (shown_layout (self), list, tx, ty, &look.foreground);
 	}
 
 	/* The caret: solid right after a move, then blinking */
-	if (self->editable && is_focused (self) &&
+	if (self->editable && is_focused (self) && shown_caret (self) >= 0 &&
 	    fmod (self->clock - self->blink_from, BLINK_PERIOD) < BLINK_PERIOD * 0.5)
 	{
 		gfloat cx;
@@ -564,7 +607,7 @@ lrg_text_area_paint (LrgWidget    *widget,
 		gfloat ch;
 
 		lrg_widget_resolve_look (widget, LRG_UI_PART_MARK, &look);
-		lrg_text_layout_get_cursor (self->layout, self->cursor, &cx, &cy, &ch);
+		lrg_text_layout_get_cursor (shown_layout (self), (gsize) shown_caret (self), &cx, &cy, &ch);
 		lrg_paint_list_rect (list, roundf (tx + cx), ty + cy + ch * 0.12f, MAX (1.0f, look.size), ch * 0.76f,
 		                     1.0f, &look.foreground);
 	}
@@ -839,6 +882,8 @@ lrg_text_area_finalize (GObject *object)
 	g_clear_pointer (&self->redo, g_ptr_array_unref);
 	g_clear_pointer (&self->pressed_link, g_free);
 
+	g_clear_object (&self->composed);
+	g_free (self->preedit);
 	G_OBJECT_CLASS (lrg_text_area_parent_class)->finalize (object);
 }
 
@@ -1530,9 +1575,69 @@ lrg_text_area_get_cursor_rect (LrgTextArea *self,
 	g_return_if_fail (LRG_IS_TEXT_AREA (self));
 
 	sync_layout (self);
-	lrg_text_layout_get_cursor (self->layout, self->cursor, x, y, height);
+	lrg_text_layout_get_cursor (shown_layout (self), (gsize) MAX (shown_caret (self), (gssize) self->cursor), x, y,
+	                            height);
 	if (x != NULL)
 		*x += lrg_widget_get_world_x (LRG_WIDGET (self)) + self->padding;
 	if (y != NULL)
 		*y += lrg_widget_get_world_y (LRG_WIDGET (self)) + self->padding - lrg_scroll_axis_get_value (&self->scroll);
+}
+
+/**
+ * lrg_text_area_set_preedit:
+ * @self: an #LrgTextArea
+ * @text: (nullable): what an input method is composing, or %NULL for nothing
+ * @cursor: the caret within it in bytes, -1 to hide it
+ *
+ * Shows text that is not entered yet at the caret, underlined. It is no
+ * part of lrg_text_area_get_text(), of undo, or of what is submitted.
+ * #LrgInputMethod calls this.
+ *
+ * Since: 0.35.4
+ */
+void
+lrg_text_area_set_preedit (LrgTextArea *self,
+                           const gchar *text,
+                           gint         cursor)
+{
+	g_autofree gchar *clean = NULL;
+
+	g_return_if_fail (LRG_IS_TEXT_AREA (self));
+
+	if (text != NULL && *text != '\0' && self->editable)
+		clean = clean_text (text);
+	if (g_strcmp0 (clean, self->preedit) == 0 && cursor == self->preedit_cursor)
+		return;
+	g_free (self->preedit);
+	self->preedit = g_steal_pointer (&clean);
+	self->preedit_cursor = cursor;
+	/* never inside of a character, nor past the end */
+	if (self->preedit != NULL && cursor >= 0)
+	{
+		gsize at = MIN ((gsize) cursor, strlen (self->preedit));
+
+		while (at > 0 && ((guchar) self->preedit[at] & 0xC0) == 0x80)
+			at--;
+		self->preedit_cursor = (gint) at;
+	}
+	compose (self);
+	self->blink_from = self->clock;
+	self->follow = TRUE;
+	check_height (self);
+}
+
+/**
+ * lrg_text_area_get_preedit:
+ * @self: an #LrgTextArea
+ *
+ * Returns: (transfer none) (nullable): what is being composed, or %NULL
+ *
+ * Since: 0.35.4
+ */
+const gchar *
+lrg_text_area_get_preedit (LrgTextArea *self)
+{
+	g_return_val_if_fail (LRG_IS_TEXT_AREA (self), NULL);
+
+	return self->preedit;
 }

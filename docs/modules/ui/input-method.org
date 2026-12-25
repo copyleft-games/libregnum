@@ -1,0 +1,58 @@
+#+title: Input Methods and the Clipboard
+#+description: LrgInputMethod composes Chinese, Japanese and Korean text in entries on Wayland; LrgClipboardReader reads pictures from the clipboard
+#+authors: Zach Podbielniak
+#+categories: libregnum ui
+#+created: 2026-12-24T19:30:00-05:00
+#+updated: 2026-12-24T19:30:00-05:00
+#+version: 0.1
+
+* Input Methods and the Clipboard
+:PROPERTIES:
+:CUSTOM_ID: input-method
+:END:
+raylib's window library reports the finished characters of a keyboard and a clipboard of text. These two objects add what an application with real text needs on Wayland. Both use the window's own connection with an event queue of theirs, so the window library is not patched and notices nothing. Both do nothing on X11 (where the window library talks to the input method itself, without showing what is composed) and in a build without Wayland.
+
+** Input methods
+:PROPERTIES:
+:CUSTOM_ID: input-method-use
+:END:
+#+begin_src c :snippet no
+LrgInputMethod *im = lrg_input_method_new ();     /* after the window opened */
+
+while (!WindowShouldClose ())
+{
+	PollInputEvents ();
+	lrg_input_method_update (im, canvas, 1.0f);  /* then the frame, as ever */
+	...
+}
+g_object_unref (im);                              /* before the window closes */
+#+end_src
+
+The entry with the focus is served: an editable =LrgTextArea= or an =LrgTextInput=. What is being composed (the /preedit/) stands at the caret, underlined, and is no part of the text until it is entered. The last argument is window units per canvas unit, for the place of the candidate window.
+
+- *A password entry never has one.* An input method could learn or suggest what is typed. It is switched off while =password-mode= has the focus, and whatever it sends all the same is dropped.
+- *The text around the caret is not sent* to it. It can still take back what it entered.
+- =lrg_input_method_get_composing()= says whether keys like Escape and Enter belong to it at the moment.
+- =lrg_input_method_get_available()= is =FALSE= for the first frames, until the compositor announced what it has, and for good where it has no =zwp_text_input_manager_v3=.
+
+An entry of your own can show a preedit too: see =lrg_text_area_set_preedit()= and =lrg_text_input_set_preedit()=.
+
+** Pictures from the clipboard
+:PROPERTIES:
+:CUSTOM_ID: clipboard-reader
+:END:
+#+begin_src c :snippet no
+LrgClipboardReader *clip = lrg_clipboard_reader_new ();
+
+lrg_clipboard_reader_update (clip);               /* once a frame, like above */
+if (lrg_clipboard_reader_has_type (clip, "image/png"))
+	lrg_clipboard_reader_read_async (clip, "image/png", 32 * 1024 * 1024, cancellable, on_picture, app);
+#+end_src
+
+The program that owns the clipboard writes the content, at its own pace; nothing waits for it, more than the limit is =G_IO_ERROR_MESSAGE_TOO_LARGE=, and it can be cancelled. Treat the bytes like a file from a stranger. Nothing is read before it is asked for. For text use raylib's =GetClipboardText()=.
+
+** Building
+:PROPERTIES:
+:CUSTOM_ID: input-method-building
+:END:
+Needs what raylib's Wayland support needs and the protocol descriptions (Fedora: =wayland-protocols-devel=). Without them the objects exist and do nothing. =tests/test-ui-wayland-input.c= runs both against a small compositor inside the test program.

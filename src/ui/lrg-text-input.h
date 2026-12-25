@@ -464,4 +464,15 @@ LRG_AVAILABLE_IN_ALL
 void lrg_text_input_set_padding (LrgTextInput *self,
                                  gfloat        padding);
 
+LRG_AVAILABLE_IN_ALL
+void lrg_text_input_set_preedit (LrgTextInput *self,
+                                 const gchar  *text,
+                                 gint          cursor);
+
+LRG_AVAILABLE_IN_ALL
+void lrg_text_input_get_cursor_rect (LrgTextInput *self,
+                                     gfloat       *x,
+                                     gfloat       *y,
+                                     gfloat       *height);
+
 G_END_DECLS

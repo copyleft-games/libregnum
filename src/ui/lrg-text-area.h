@@ -127,4 +127,12 @@ void            lrg_text_area_get_cursor_rect (LrgTextArea *self,
                                                gfloat      *y,
                                                gfloat      *height);
 
+LRG_AVAILABLE_IN_ALL
+void            lrg_text_area_set_preedit     (LrgTextArea *self,
+                                               const gchar *text,
+                                               gint         cursor);
+
+LRG_AVAILABLE_IN_ALL
+const gchar *   lrg_text_area_get_preedit     (LrgTextArea *self);
+
 G_END_DECLS

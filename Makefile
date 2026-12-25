@@ -290,6 +290,8 @@ PUBLIC_HEADERS := \
 	src/ui/lrg-switcher.h \
 	src/ui/lrg-size-box.h \
 	src/ui/lrg-text-area.h \
+	src/ui/lrg-input-method.h \
+	src/ui/lrg-clipboard-reader.h \
 	src/ui/lrg-text-editor.h \
 	src/ui/lrg-text-layout.h \
 	src/ui/lrg-syntax.h \
@@ -1375,6 +1377,9 @@ SOURCES := \
 	src/ui/lrg-switcher.c \
 	src/ui/lrg-size-box.c \
 	src/ui/lrg-text-area.c \
+	src/ui/lrg-input-method.c \
+	src/ui/lrg-clipboard-reader.c \
+	src/ui/lrg-wayland.c \
 	src/ui/lrg-text-editor.c \
 	src/ui/lrg-text-layout.c \
 	src/ui/lrg-syntax.c \
@@ -3984,6 +3989,19 @@ $(OPENXR_STAMP): | $(OBJDIR)
 	@rm -f $(OBJDIR)/.openxr-*
 	@touch $@
 $(OBJDIR)/src/vr/lrg-openxr-service.o: $(OPENXR_STAMP)
+
+# The Wayland protocol of input methods, generated from the description
+# wayland-protocols installs (config.mk, HAS_WAYLAND_INPUT)
+ifeq ($(HAS_WAYLAND_INPUT),1)
+PROTOCOL_DIR := $(BUILDDIR)/protocol
+$(PROTOCOL_DIR)/text-input-unstable-v3-client-protocol.h: $(LRG_TEXT_INPUT_XML)
+	@$(MKDIR_P) $(dir $@)
+	@wayland-scanner client-header $< $@
+$(PROTOCOL_DIR)/text-input-unstable-v3-protocol.c: $(LRG_TEXT_INPUT_XML)
+	@$(MKDIR_P) $(dir $@)
+	@wayland-scanner private-code $< $@
+$(OBJDIR)/src/ui/lrg-input-method.o: $(PROTOCOL_DIR)/text-input-unstable-v3-client-protocol.h $(PROTOCOL_DIR)/text-input-unstable-v3-protocol.c
+endif
 
 # Explicit rules for each source file (for proper dependency tracking)
 

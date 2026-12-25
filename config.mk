@@ -28,7 +28,7 @@ include $(PROJECT_ROOT)/build-aux/mk/target.mk
 # "Versioning". API_VERSION and SO_VERSION below are separate.
 VERSION_MAJOR := 0
 VERSION_MINOR := 35
-VERSION_MICRO := 3
+VERSION_MICRO := 4
 VERSION := $(VERSION_MAJOR).$(VERSION_MINOR).$(VERSION_MICRO)
 
 # API version for parallel installability (bump on ABI breaks)
@@ -532,6 +532,11 @@ else
     endif
     ifeq ($(LRG_WAYLAND),1)
         PLATFORM_LIBS += $(shell $(PKG_CONFIG) --libs $(LRG_WAYLAND_PKGS))
+        # Input methods and the clipboard's pictures (src/ui/lrg-wayland.c)
+        # speak a protocol whose description wayland-protocols installs
+        LRG_WL_PROTOCOLS := $(shell $(PKG_CONFIG) --variable=pkgdatadir wayland-protocols 2>/dev/null)
+        LRG_TEXT_INPUT_XML := $(wildcard $(LRG_WL_PROTOCOLS)/unstable/text-input/text-input-unstable-v3.xml)
+        HAS_WAYLAND_INPUT := $(if $(LRG_TEXT_INPUT_XML),1,0)
     endif
     # Unix shared library linker flags
     LIB_LDFLAGS_PLATFORM = -shared -Wl,-soname,$(LIB_SHARED_SONAME)
@@ -864,6 +869,9 @@ ifeq ($(HAS_LUAJIT),1)
 endif
 ifeq ($(HAS_FRIBIDI),1)
     OPT_CFLAGS += -DLRG_HAS_FRIBIDI=1
+endif
+ifeq ($(HAS_WAYLAND_INPUT),1)
+    OPT_CFLAGS += -DLRG_HAS_WAYLAND_INPUT=1 -I$(CURDIR)/$(BUILDDIR)/protocol
 endif
 ifeq ($(HAS_PYTHON),1)
     OPT_CFLAGS += -DLRG_HAS_PYTHON=1

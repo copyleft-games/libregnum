@@ -246,6 +246,7 @@ TEST_SOURCES := \
 	test-ui-widgets.c \
 	test-ui-chat-text.c \
 	test-ui-secret-entry.c \
+	$(if $(filter 1,$(HAS_WAYLAND_INPUT)),test-ui-wayland-input.c) \
 	test-ui-new-widgets.c \
 	test-ui-layout.c \
 	test-ui-popups.c \
@@ -945,6 +946,20 @@ $(TEST_BUILDDIR)/test-%$(EXE_EXT): test-%.c $(GENERATED_HEADERS) | $(TEST_BUILDD
 	@$(CC) $(TEST_CFLAGS) -MMD -MP -MF $@.d -o $@ $< $(TEST_LDFLAGS) $(TEST_LIBS)
 
 -include $(wildcard $(TEST_BUILDDIR)/*.d)
+
+# A compositor of its own: the server side of the protocol, and libwayland-server
+ifeq ($(HAS_WAYLAND_INPUT),1)
+WL_TEST_PROTOCOL := $(TEST_BUILDDIR)/protocol
+$(WL_TEST_PROTOCOL)/text-input-unstable-v3-server-protocol.h: $(LRG_TEXT_INPUT_XML)
+	@$(MKDIR_P) $(dir $@)
+	@wayland-scanner server-header $< $@
+$(WL_TEST_PROTOCOL)/text-input-unstable-v3-protocol.c: $(LRG_TEXT_INPUT_XML)
+	@$(MKDIR_P) $(dir $@)
+	@wayland-scanner private-code $< $@
+$(TEST_BUILDDIR)/test-ui-wayland-input$(EXE_EXT): TEST_CFLAGS += -I$(WL_TEST_PROTOCOL)
+$(TEST_BUILDDIR)/test-ui-wayland-input$(EXE_EXT): TEST_LIBS += $(shell $(PKG_CONFIG) --libs wayland-server wayland-client)
+$(TEST_BUILDDIR)/test-ui-wayland-input$(EXE_EXT): | $(WL_TEST_PROTOCOL)/text-input-unstable-v3-server-protocol.h $(WL_TEST_PROTOCOL)/text-input-unstable-v3-protocol.c
+endif
 
 # The contact-state test calls G_GNUC_INTERNAL functions of lrg-dynamics.c
 # (lrg_dyn_save/check/load_contact_state), which the shared library hides:
