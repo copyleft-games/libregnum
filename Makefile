@@ -615,6 +615,7 @@ PUBLIC_HEADERS := \
 	src/substance/lrg-substance.h \
 	src/substance/lrg-substance-pair.h \
 	src/substance/lrg-substance-library.h \
+	src/substance/lrg-substance-parts.h \
 	src/substance/lrg-substance-bridge.h \
 	src/air/lrg-air-material.h \
 	src/air/lrg-air-surface-component.h \
@@ -1761,6 +1762,7 @@ SOURCES := \
 	src/substance/lrg-substance.c \
 	src/substance/lrg-substance-pair.c \
 	src/substance/lrg-substance-library.c \
+	src/substance/lrg-substance-parts.c \
 	src/substance/lrg-substance-bridge.c \
 	src/air/lrg-air-material.c \
 	src/air/lrg-air-surface-component.c \

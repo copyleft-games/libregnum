@@ -67,6 +67,8 @@ static const Symbol symbols[] = {
 	{ "degrees", 1.0, { 0, 0, 0, 0, 0, 2 }, FALSE, 0.0 },
 	{ "deg", 1.0, { 0, 0, 0, 0, 0, 2 }, FALSE, 0.0 },
 	{ "\302\260", 1.0, { 0, 0, 0, 0, 0, 2 }, FALSE, 0.0 },
+	/* a count, like any other */
+	{ "mol", 1.0, { 0 }, FALSE, 0.0 },
 	{ "rad", 57.29577951308232, { 0, 0, 0, 0, 0, 2 }, FALSE, 0.0 }
 };
 
@@ -269,6 +271,29 @@ read_product (Reader        *r,
 	}
 }
 
+/* "gpa" is GPa and "KG" kg: the unit that is written alike but for large and small. */
+static gchar *
+meant_unit (const gchar *text)
+{
+	const guint n = (guint) strlen (text);
+	guint       i;
+	guint       k;
+
+	for (i = 0; i < G_N_ELEMENTS (symbols); i++)
+	{
+		if (g_ascii_strcasecmp (symbols[i].symbol, text) == 0)
+			return g_strdup (symbols[i].symbol);
+		for (k = 0; symbols[i].prefixes && k < G_N_ELEMENTS (prefixes); k++)
+		{
+			g_autofree gchar *whole = g_strconcat (prefixes[k].symbol, symbols[i].symbol, NULL);
+
+			if (strlen (whole) == n && g_ascii_strcasecmp (whole, text) == 0)
+				return g_steal_pointer (&whole);
+		}
+	}
+	return NULL;
+}
+
 gboolean
 _lrg_substance_unit_parse (const gchar    *text,
                            SubstanceUnit  *out,
@@ -283,7 +308,12 @@ _lrg_substance_unit_parse (const gchar    *text,
 	if (good)
 		return TRUE;
 	if (unknown != NULL)
-		g_set_error (error, LRG_SUBSTANCE_ERROR, LRG_SUBSTANCE_ERROR_UNIT, "there is no unit \"%s\"", unknown);
+	{
+		g_autofree gchar *meant = meant_unit (unknown);
+
+		g_set_error (error, LRG_SUBSTANCE_ERROR, LRG_SUBSTANCE_ERROR_UNIT, "there is no unit \"%s\"%s%s%s", unknown, meant != NULL ? "; did you mean \"" : "",
+		             meant != NULL ? meant : "", meant != NULL ? "\"?" : "");
+	}
 	else
 		g_set_error (error, LRG_SUBSTANCE_ERROR, LRG_SUBSTANCE_ERROR_UNIT, "\"%.40s\" is no unit", text);
 	return FALSE;
@@ -318,7 +348,8 @@ lrg_substance_parse_number (const gchar  *text,
 	v = g_ascii_strtod (at, &end);
 	if (!isfinite (v) || *end == ',' || *end == '_')
 	{
-		g_set_error (error, LRG_SUBSTANCE_ERROR, LRG_SUBSTANCE_ERROR_PARSE, "\"%.40s\" is no number", text);
+		g_set_error (error, LRG_SUBSTANCE_ERROR, LRG_SUBSTANCE_ERROR_PARSE, "\"%.40s\" is no number%s", text,
+		             isfinite (v) ? "; write 3200 or 3.2, without commas" : "");
 		return FALSE;
 	}
 	while (*end == ' ')
