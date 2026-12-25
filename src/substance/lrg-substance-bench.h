@@ -229,9 +229,12 @@ GPtrArray * lrg_substance_bench_find_curves (LrgSubstanceBench *self,
  * @test: a test that was done
  * @curve: a measured curve
  *
- * Returns: how far the first curve of @test is from the measured one: the mean of the
- *   distances by the largest value that was measured, 0.1 for a tenth; %NAN when they
- *   have nothing in common
+ * The curve of @test is taken whose axes are called as those of the measured one:
+ * "strain" and "stress".
+ *
+ * Returns: how far that is from the measured one: the mean of the distances by the
+ *   largest value that was measured, 0.1 for a tenth; %NAN when they have nothing in
+ *   common
  *
  * Since: 0.36
  */

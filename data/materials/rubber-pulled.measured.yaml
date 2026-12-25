@@ -1,0 +1,37 @@
+type: measured-curve
+title: Natural rubber with 8 % of sulphur, without filler, pulled
+source: L. R. G. Treloar, Trans. Faraday Soc. 40 (1944) 59, as tabulated in arXiv:1608.05801, equations 3.1 and 3.2
+note: >-
+  Treloar's rubber has no soot in it and is softer than that of tyres. Stress is by the
+  section it had at first. The table there says N/mm2, but its numbers are Treloar's
+  kg/cm2 and were taken as such (1 kg/cm2 is 0.0980665 MPa).
+test: pull
+material: rubber
+x: "strain, %"
+y: "stress, MPa"
+points:
+  - [0, 0]
+  - [2, 0.0255]
+  - [12, 0.1344]
+  - [24, 0.2256]
+  - [39, 0.3168]
+  - [58, 0.408]
+  - [90, 0.5001]
+  - [118, 0.5884]
+  - [142, 0.6767]
+  - [202, 0.863]
+  - [257, 1.049]
+  - [303, 1.226]
+  - [376, 1.589]
+  - [436, 1.952]
+  - [475, 2.314]
+  - [515, 2.687]
+  - [540, 3.04]
+  - [560, 3.413]
+  - [585, 3.776]
+  - [605, 4.129]
+  - [615, 4.491]
+  - [625, 4.864]
+  - [640, 5.227]
+  - [650, 5.59]
+  - [660, 6.315]

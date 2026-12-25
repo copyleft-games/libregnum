@@ -67,6 +67,14 @@ const gchar * _lrg_substance_axis_unit (const gchar *unit,
                                         gdouble     *out_factor,
                                         gdouble     *out_offset);
 
+/* The curve of @test a measured one belongs to, by what its axes are called; -1: none.
+ * @out_scale: four numbers: x here is x there times the first and plus the second, y
+ * likewise with the others. */
+G_GNUC_INTERNAL
+gint _lrg_substance_bench_match (LrgSubstanceTest *test,
+                                 LrgMeasuredCurve *curve,
+                                 gdouble          *out_scale);
+
 /* the tests of the engine: lrg-substance-bench-tests.c, lrg-substance-bench-time.c */
 G_GNUC_INTERNAL
 void _lrg_substance_bench_register_tests (void);

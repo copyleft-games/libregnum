@@ -303,6 +303,30 @@ draw_pulled (LrgSubstanceTest *test,
 	}
 }
 
+/* what warmth does to a property, when the material says anything of that */
+static void
+add_warmth (LrgSubstanceTest *test,
+            LrgSubstance     *s,
+            const gchar      *property,
+            const gchar      *title,
+            const gchar      *what)
+{
+	const guint handle = lrg_substance_property_find (property);
+	const gdouble hottest = 1373.15;
+	guint       curve;
+	guint       i;
+
+	if (handle == 0 || !lrg_substance_has_curve (s, handle, LRG_SUBSTANCE_AXIS_TEMPERATURE))
+		return;
+	curve = lrg_substance_test_add_curve (test, title, "warmth", "K", what, "Pa");
+	for (i = 0; i <= 80; i++)
+	{
+		const gdouble warm = 253.15 + (hottest - 253.15) * i / 80.0;
+
+		lrg_substance_test_add_point (test, curve, warm, lrg_substance_get_along (s, handle, LRG_SUBSTANCE_AXIS_TEMPERATURE, warm));
+	}
+}
+
 static gboolean
 test_pull (LrgSubstanceBench  *bench,
            LrgSubstance       *s,
@@ -323,6 +347,8 @@ test_pull (LrgSubstanceBench  *bench,
 	g_autofree gchar   *t_mass = NULL;
 	g_autofree gchar   *t_strain = NULL;
 	gdouble             last;
+	/* what bears a twentieth of its stiffness is rubber: it comes back from anything */
+	const gboolean      springs = strength > 0.05 * stiffness;
 	Pulled              pulled;
 
 	if (!needs (s, "stiffness", error) || !needs (s, way > 0 ? "tensile-strength" : "compressive-strength", error))
@@ -347,7 +373,7 @@ test_pull (LrgSubstanceBench  *bench,
 		return FALSE;
 	}
 	lrg_substance_test_add_number (test, "strength", pulled.most / pulled.area, "Pa", way > 0 ? "the most it bears" : "the most it bears when pressed");
-	if (isfinite (pulled.first) && pulled.first < 0.98 * pulled.most_at)
+	if (!springs && isfinite (pulled.first) && pulled.first < 0.98 * pulled.most_at)
 	{
 		lrg_substance_test_add_number (test, "gives-at", lrg_substance_test_read_curve (test, 0, 100.0 * pulled.first), "Pa",
 		                               way > 0 ? "from here on it stays longer" : "from here on it stays shorter");
@@ -370,9 +396,11 @@ test_pull (LrgSubstanceBench  *bench,
 	if (way > 0 && isfinite (pulled.first) && isfinite (lrg_substance_test_get_number (test, "gives-at")))
 		say (test, FALSE, "Stays longer for good from %s on, and tears at %s, %s %% longer than it was. This piece holds %s, a weight of %s.", t_first, t_most, t_strain, t_force,
 		     t_mass);
+	else if (way > 0 && springs)
+		say (test, FALSE, "Springs back from any stretch until it tears at %s, %s %% longer than it was. This piece holds %s, a weight of %s.", t_most, t_strain, t_force, t_mass);
 	else if (way > 0)
 	{
-		const gdouble whole = lrg_stuff_ask_or (stuff, "tensile-strength", 0.0) + 0.0;
+		const gdouble whole = lrg_stuff_ask_or (stuff, "tensile-strength", 0.0);
 		const gboolean flawed = pulled.most / pulled.area < 0.9 * whole;
 
 		say (test, FALSE, "Springs back until it snaps without a warning at %s, %s %% longer than it was%s. This piece holds %s, a weight of %s.", t_most, t_strain,
@@ -385,6 +413,13 @@ test_pull (LrgSubstanceBench  *bench,
 	else
 		say (test, TRUE, "Can be pressed to %s %% less than it was, and comes back.", t_strain);
 	draw_pulled (test, &pulled, lrg_stuff_ask_or (stuff, "poisson-ratio", 0.3), way);
+	if (way > 0)
+	{
+		if (tears >= 0.01)
+			add_warmth (test, s, "yield-strength", "where it gives, by warmth", "yield strength");
+		add_warmth (test, s, "tensile-strength", "strength by warmth", "tensile strength");
+		add_warmth (test, s, "stiffness", "stiffness by warmth", "stiffness");
+	}
 	return TRUE;
 }
 
@@ -659,11 +694,26 @@ test_bend (LrgSubstanceBench  *bench,
 	else if (breaks)
 		say (test, FALSE, "%s under %s: it bears %s, for its lowest fibre %s at %s. %s would hold.", bent.snaps ? "Breaks" : "Folds up", t_mass, t_most,
 		     bent.snaps ? "tears" : "gives", t_stress, t_needed);
-	else if (stays > 0.01 * sag)
+	else if (stays > 0.002 * sag)
 		say (test, FALSE, "Bent for good, by %s: its lowest fibre gives at %s. %s would have held.", t_stays, t_stress, t_needed);
 	else
 		say (test, TRUE, "Sags by %s under %s and springs back; it bears %s before it %s.", t_sag, t_mass, t_most, bent.snaps ? "breaks" : "folds up");
 	draw_bent (test, &bent, span, thickness, MIN (moment, bent.most), sag, stays, breaks || hangs);
+	if (lrg_substance_has_curve (s, lrg_substance_property_find ("tensile-strength"), LRG_SUBSTANCE_AXIS_WETNESS))
+	{
+		/* the same bar, wetter and wetter; "modulus of rupture" is the stress a spring
+		 * would have in its lowest fibre when it breaks */
+		const guint curve = lrg_substance_test_add_curve (test, "bending strength by water", "water", "%", "bending strength", "Pa");
+
+		for (i = 0; i <= 6; i++)
+		{
+			g_autoptr(LrgSection) wet = NULL;
+
+			lrg_stuff_set_state (stuff, say_number (bench, test, "temperature"), 0.04 * i, 0.0);
+			wet = new_strip (stuff, thickness, width);
+			lrg_substance_test_add_point (test, curve, 4.0 * i, 6.0 * lrg_section_get_strength (wet, NULL) / (width * thickness * thickness));
+		}
+	}
 	g_array_unref (bent.path);
 	return TRUE;
 }
@@ -1526,6 +1576,11 @@ test_scratch (LrgSubstanceBench  *bench,
 	theirs = layers_of (other);
 	(void) lrg_touch_side_init (&a, ours, say_number (bench, test, "temperature"), 0.0, 0.0);
 	(void) lrg_touch_side_init (&b, theirs, 293.15, 0.0, 0.0);
+	if (!(a.hardness > 0.0) || !(b.hardness > 0.0) || !isfinite (a.hardness) || !isfinite (b.hardness))
+	{
+		g_set_error (error, LRG_SUBSTANCE_ERROR, LRG_SUBSTANCE_ERROR_RANGE, "%s is not hard any more as warm as this: there is nothing to scratch", lrg_substance_get_title (s));
+		return FALSE;
+	}
 	lrg_touch_init (&touch, &a, &b);
 	pair = lrg_substance_library_get_pair (lrg_substance_library_get_default (), s, other);
 	friction = lrg_substance_pair_get_friction (pair, 0.0, say_number (bench, test, "temperature"));
@@ -1555,7 +1610,11 @@ test_scratch (LrgSubstanceBench  *bench,
 	t_deep = _lrg_substance_say (deep, "m");
 	t_ratio = _lrg_substance_say (ratio < 1.0 ? 1.0 / ratio : ratio, NULL);
 	t_worn = _lrg_substance_say (worn[0], "m");
-	t_friction = _lrg_substance_say (friction, NULL);
+	{
+		g_autofree gchar *number = _lrg_substance_say (friction, NULL);
+
+		t_friction = isfinite (friction) ? g_strdup_printf (" Friction %s.", number) : g_strdup ("");
+	}
 	{
 		const gboolean   marks = deep > 1e-7;
 		g_autofree gchar *title = g_strdup (lrg_substance_get_title (other));
@@ -1565,14 +1624,14 @@ test_scratch (LrgSubstanceBench  *bench,
 		{
 			g_autofree gchar *who = ratio < 1.0 ? g_strdup ("It") : g_steal_pointer (&title);
 
-			say (test, TRUE, "%s %s.%s Friction %s.", who, threads ? "has threads, and a point that goes between them leaves no groove" : "gives way under a point and comes back; no groove stays", rub, t_friction);
+			say (test, TRUE, "%s %s.%s%s", who, threads ? "has threads, and a point that goes between them leaves no groove" : "gives way under a point and comes back; no groove stays", rub, t_friction);
 		}
 		else if (fabs (ratio - 1.0) < 0.05)
-			say (test, !marks, "As hard as %s: they scratch each other, %s deep with %s.%s Friction %s.", title, t_deep, t_load, rub, t_friction);
+			say (test, !marks, "As hard as %s: they scratch each other, %s deep with %s.%s%s", title, t_deep, t_load, rub, t_friction);
 		else if (ratio < 1.0)
-			say (test, !marks, "%s, %s times as hard, %s with %s.%s Friction %s.", title, t_ratio, marks ? "scratches it" : "leaves no mark on it", t_load, rub, t_friction);
+			say (test, !marks, "%s, %s times as hard, %s with %s.%s%s", title, t_ratio, marks ? "scratches it" : "leaves no mark on it", t_load, rub, t_friction);
 		else
-			say (test, TRUE, "Is %s times as hard as %s and %s with %s.%s Friction %s.", t_ratio, title, marks ? "scratches it" : "leaves no mark on it", t_load, rub, t_friction);
+			say (test, TRUE, "Is %s times as hard as %s and %s with %s.%s%s", t_ratio, title, marks ? "scratches it" : "leaves no mark on it", t_load, rub, t_friction);
 	}
 	for (i = 0; i <= N_FRAMES; i++)
 	{

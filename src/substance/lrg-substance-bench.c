@@ -608,6 +608,46 @@ lrg_substance_bench_find_curves (LrgSubstanceBench *self,
 	return out;
 }
 
+gint
+_lrg_substance_bench_match (LrgSubstanceTest *test,
+                            LrgMeasuredCurve *curve,
+                            gdouble          *out_scale)
+{
+	const gchar  *names[2];
+	const gchar  *units[2];
+	SubstanceUnit theirs[2];
+	guint         n;
+	guint         i;
+	guint         k;
+
+	(void) lrg_measured_curve_get_points (curve, &n, &names[0], &units[0], &names[1], &units[1]);
+	for (k = 0; k < 2; k++)
+		if (!_lrg_substance_unit_parse (units[k], &theirs[k], NULL))
+			return -1;
+	for (i = 0; i < lrg_substance_test_get_n_curves (test); i++)
+	{
+		const gchar  *ours_names[2];
+		const gchar  *ours_units[2];
+		SubstanceUnit ours[2];
+		gboolean      fits = TRUE;
+
+		(void) lrg_substance_test_describe_curve (test, i, &ours_names[0], &ours_units[0], &ours_names[1], &ours_units[1]);
+		for (k = 0; fits && k < 2; k++)
+			fits = strcmp (names[k], ours_names[k]) == 0 && _lrg_substance_unit_parse (ours_units[k], &ours[k], NULL) &&
+			       memcmp (ours[k].dims, theirs[k].dims, sizeof ours[k].dims) == 0;
+		if (!fits)
+			continue;
+		/* x and y of the file times the first and third, plus the second and fourth */
+		for (k = 0; k < 2; k++)
+		{
+			out_scale[2 * k] = theirs[k].factor / ours[k].factor;
+			out_scale[2 * k + 1] = (theirs[k].offset - ours[k].offset) / ours[k].factor;
+		}
+		return (gint) i;
+	}
+	return -1;
+}
+
 gdouble
 lrg_substance_bench_compare (LrgSubstanceBench *self,
                              LrgSubstanceTest  *test,
@@ -615,31 +655,26 @@ lrg_substance_bench_compare (LrgSubstanceBench *self,
 {
 	const LrgSubstancePoint *points;
 	const LrgSubstancePoint *ours;
-	const gchar             *units[4];
-	SubstanceUnit            unit[4];
+	gdouble                  scale[4];
 	gdouble                  sum = 0.0;
 	gdouble                  most = 0.0;
 	guint                    n_ours;
 	guint                    n;
 	guint                    used = 0;
 	guint                    i;
+	gint                     which;
 
 	g_return_val_if_fail (LRG_IS_SUBSTANCE_BENCH (self), NAN);
 	g_return_val_if_fail (LRG_IS_SUBSTANCE_TEST (test) && LRG_IS_MEASURED_CURVE (curve), NAN);
-	ours = lrg_substance_test_get_curve (test, 0, &n_ours);
-	points = lrg_measured_curve_get_points (curve, &n, NULL, &units[0], NULL, &units[1]);
-	if (ours == NULL || lrg_substance_test_describe_curve (test, 0, NULL, &units[2], NULL, &units[3]) == NULL)
+	which = _lrg_substance_bench_match (test, curve, scale);
+	if (which < 0)
 		return NAN;
-	for (i = 0; i < 4; i++)
-		if (!_lrg_substance_unit_parse (units[i], &unit[i], NULL))
-			return NAN;
-	if (memcmp (unit[0].dims, unit[2].dims, sizeof unit[0].dims) != 0 || memcmp (unit[1].dims, unit[3].dims, sizeof unit[1].dims) != 0)
-		return NAN;
+	ours = lrg_substance_test_get_curve (test, (guint) which, &n_ours);
+	points = lrg_measured_curve_get_points (curve, &n, NULL, NULL, NULL, NULL);
 	for (i = 0; i < n; i++)
 	{
-		const gdouble x = (points[i].x * unit[0].factor + unit[0].offset - unit[2].offset) / unit[2].factor;
-		const gdouble y = (points[i].y * unit[1].factor + unit[1].offset - unit[3].offset) / unit[3].factor;
-		const gdouble here = _lrg_substance_points_read (ours, n_ours, x);
+		const gdouble y = points[i].y * scale[2] + scale[3];
+		const gdouble here = _lrg_substance_points_read (ours, n_ours, points[i].x * scale[0] + scale[1]);
 
 		most = MAX (most, fabs (y));
 		if (!isfinite (here))

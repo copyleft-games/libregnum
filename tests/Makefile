@@ -201,6 +201,7 @@ TEST_SOURCES := \
 	test-liquid-extreme.c \
 	test-liquid-life.c \
 	test-substance.c \
+	test-substance-bench.c \
 	test-substance-library.c \
 	test-substance-parts.c \
 	test-substance-use.c \
