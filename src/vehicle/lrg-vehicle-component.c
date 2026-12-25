@@ -118,7 +118,8 @@ weigh (LrgVehicleComponent *self,
 	own = _lrg_weight_component_get_matter (weight);
 	/* what is filled into it is no part of what its engine was made for */
 	self->load = MAX (self->stands, 0.0) + packed (entity) + MAX (lrg_weight_component_get_mass (weight) - own, 0.0);
-	lrg_vehicle_set_mass (self->vehicle, (gfloat) own);
+	/* a material nobody knows weighs nothing: then it is as heavy as somebody said */
+	lrg_vehicle_set_mass (self->vehicle, (gfloat) (own > 0.0 && isfinite (own) ? own : self->mass));
 	lrg_vehicle_set_load (self->vehicle, (gfloat) self->load);
 }
 

@@ -853,6 +853,53 @@ test_splash (void)
 	}
 }
 
+/* A name nobody knows, everywhere: things go on as they are without weight, and nothing
+ * is told to weigh nothing. */
+static void
+test_unknown (void)
+{
+	static const gchar things[] =
+		"  - name: Truck\n"
+		"    transform: {location: [0, 1, 0]}\n"
+		"    components:\n"
+		"      - {type: rigid-body3d, props: {body-kind: kinematic}}\n"
+		"      - {type: collider3d, props: {kind: box, half-extent-x: 1, half-extent-y: 0.1, half-extent-z: 1}}\n"
+		"      - {type: weight3d, props: {made-of: unobtainium}}\n"
+		"      - {type: vehicle3d, props: {mass: 900}}\n"
+		"  - name: Shelf\n"
+		"    transform: {location: [5, 1, 0]}\n"
+		"    components:\n"
+		"      - {type: rigid-body3d, props: {body-kind: static}}\n"
+		"      - {type: collider3d, props: {kind: box, half-extent-x: 0.6, half-extent-y: 0.009, half-extent-z: 0.12}}\n"
+		"      - {type: weight3d, props: {made-of: unobtainium}}\n"
+		"      - {type: shelf3d}\n"
+		"  - name: Crate\n"
+		"    transform: {location: [5, 1.06, 0]}\n"
+		"    components:\n"
+		"      - {type: rigid-body3d, props: {body-kind: dynamic}}\n"
+		"      - {type: collider3d, props: {kind: box, half-extent-x: 0.05, half-extent-y: 0.05, half-extent-z: 0.05}}\n"
+		"      - {type: weight3d, props: {made-of: unobtainium}}\n"
+		"  - name: Flag\n"
+		"    transform: {location: [0, 4, 0]}\n"
+		"    components:\n"
+		"      - {type: cloth3d, props: {width: 1.5, height: 1.0, columns: 16, rows: 11, pin-edges: top}}\n"
+		"      - {type: weight3d, props: {made-of: unobtainium 1 mm}}\n";
+	Place  place;
+	gfloat density;
+	gfloat mass;
+
+	enter (&place, "materials: {weight: on, friction: on, fillings: on, sinking: on}\n", things);
+	run (&place, 0.5);
+	mass = lrg_vehicle_get_mass (lrg_vehicle_component_get_vehicle (part (&place, "Truck", LRG_TYPE_VEHICLE_COMPONENT)));
+	near (mass, 900.0, 0.0);
+	near (mass_of (&place, lrg_rigid_body_component_get_body_id (part (&place, "Crate", LRG_TYPE_RIGID_BODY_COMPONENT))), 1.0, 0.0);
+	near (lrg_shelf_component_get_sag (part (&place, "Shelf", LRG_TYPE_SHELF_COMPONENT)), 0.0, 0.0);
+	g_assert_false (lrg_shelf_component_is_broken (part (&place, "Shelf", LRG_TYPE_SHELF_COMPONENT)));
+	g_object_get (lrg_cloth_component_get_cloth (part (&place, "Flag", LRG_TYPE_CLOTH_COMPONENT)), "density", &density, NULL);
+	near (density, 0.25, 0.0);
+	leave (&place);
+}
+
 /* The same made in code: no level file, no names. */
 static void
 test_code (void)
@@ -933,6 +980,7 @@ main (int   argc,
 	g_test_add_func ("/weight-joined/person", test_person);
 	g_test_add_func ("/weight-joined/rope", test_rope);
 	g_test_add_func ("/weight-joined/splash", test_splash);
+	g_test_add_func ("/weight-joined/unknown", test_unknown);
 	g_test_add_func ("/weight-joined/code", test_code);
 	return g_test_run ();
 }
