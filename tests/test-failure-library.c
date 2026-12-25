@@ -174,7 +174,7 @@ test_cloth (void)
 {
 	LrgFailureMark mark;
 
-	physics_check ("bullets", "9 mm on 4.88 kg/m² of aramid cloth of the library, half get through", "US patent 7968475, measured", "m/s", 483.0,
+	physics_check ("bullets", "9 mm on 4.88 kg/m² of aramid cloth of the library, half get through", "US patent 7968475, measured (fitted to it)", "m/s", 483.0,
 	               shoot ("aramid-cloth", 4.88 / lrg_substance_ask (get ("aramid-cloth"), "density", 293.15, 0.0, 0.0), 0.00804, 480.0).limit, 30.0);
 	/* a laminate has as much fibre and is no cloth */
 	mark = shoot ("carbon-fibre", 0.004, 0.008, 360.0);
