@@ -214,6 +214,7 @@ TEST_SOURCES := \
 	test-depth-level.c \
 	test-failure.c \
 	test-failure-sheet.c \
+	test-failure-library.c \
 	test-ocean-sea.c \
 	test-ocean-patch.c \
 	test-ocean-surf.c \

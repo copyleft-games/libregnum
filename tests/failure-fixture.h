@@ -42,6 +42,10 @@ static const Stuff stuff_weldox = { "Weldox 460 E", {
 static const Stuff stuff_aluminium = { "aluminium 6061-T6", {
 	{ "density", 2710 }, { "stiffness", 68.9e9 }, { "poisson-ratio", 0.33 }, { "yield-strength", 276e6 }, { "tensile-strength", 310e6 },
 	{ "strain-at-break", 0.12 }, { "toughness", 29e6 }, { "hardness", 1.05e9 }, { "damping", 0.002 }, { "expansion", 23.6e-6 } } };
+/* 2024-T3: ASM; sheets of aeroplanes */
+static const Stuff stuff_2024 = { "aluminium 2024-T3", {
+	{ "density", 2780 }, { "stiffness", 73.1e9 }, { "poisson-ratio", 0.33 }, { "yield-strength", 345e6 }, { "tensile-strength", 483e6 },
+	{ "strain-at-break", 0.18 }, { "toughness", 34e6 }, { "hardness", 1.2e9 } } };
 /* spruce and pine, dry: Wood Handbook (FPL 2010), tables 5-3 and 5-5; density of the
  * tests it is compared with */
 static const Stuff stuff_pine = { "pine", {
@@ -76,7 +80,7 @@ static const Stuff stuff_acrylic = { "acrylic", {
 	{ "compressive-strength", 110e6 }, { "toughness", 1.0e6 } } };
 
 G_GNUC_UNUSED static const Stuff *const all_stuff[] = {
-	&stuff_mild_steel, &stuff_weldox, &stuff_aluminium, &stuff_pine, &stuff_concrete, &stuff_glass, &stuff_tempered, &stuff_rubber,
+	&stuff_mild_steel, &stuff_weldox, &stuff_aluminium, &stuff_2024, &stuff_pine, &stuff_concrete, &stuff_glass, &stuff_tempered, &stuff_rubber,
 	&stuff_aramid, &stuff_acrylic
 };
 

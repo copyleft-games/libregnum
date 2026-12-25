@@ -247,7 +247,19 @@ test-weight-level /weight-level/file
 test-weight-level /weight-level/handling
 test-weight-level /weight-level/shelf
 test-weight-level /weight-level/others
-test-weight-level /weight-level/condition"
+test-weight-level /weight-level/condition
+test-failure /failure/steel-rods
+test-failure /failure/steel-bullets
+test-failure /failure/wood
+test-failure /failure/concrete
+test-failure /failure/glass
+test-failure /failure/cloth
+test-failure /failure/blow
+test-failure /failure/pressure
+test-failure /failure/heat
+test-failure-library /failure-library/wood
+test-failure-library /failure-library/steel
+test-failure-library /failure-library/concrete"
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 

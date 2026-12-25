@@ -81,6 +81,21 @@ test_steel_bullets (void)
 	mark = strike_one (&stuff_mild_steel, 0.03, &load);
 	g_assert_false (mark.through);
 	g_assert_cmpfloat (mark.dent_depth, <, 0.0003);
+	/* Hub, Komenda and Novak, Advances in Military Technology 7 (2012): 7.5 g of
+	 * 9 mm Luger on 1.2 mm of 2024-T3, by a high-speed camera; the bullet hardly
+	 * deforms.  Below 95 m/s (worked out there) it sticks. */
+	load.mass = 0.0075;
+	load.speed = 390.0;
+	mark = strike_one (&stuff_2024, 0.0012, &load);
+	physics_check ("bullets", "9 mm at 390 m/s behind 1.2 mm of 2024-T3", "Hub et al. 2012, measured", "m/s", 375.0, mark.speed_out, 10.0);
+	g_assert_cmpfloat (mark.diameter_out, <, 0.0095);
+	physics_check ("bullets", "Limit of the same", "Hub et al. 2012, worked out there", "m/s", 95.0, mark.limit, 15.0);
+	load.speed = 159.0;
+	mark = strike_one (&stuff_2024, 0.0012, &load);
+	physics_check ("bullets", "The same at 159 m/s", "Hub et al. 2012, measured", "m/s", 117.0, mark.speed_out, 20.0);
+	load.speed = 101.0;
+	mark = strike_one (&stuff_2024, 0.0012, &load);
+	physics_check ("bullets", "The same at 101 m/s", "Hub et al. 2012, measured", "m/s", 40.0, mark.speed_out, 25.0);
 	/* UFC 4-023-07, table 5-3: 14 mm of mild steel stop .308 ball of UL 752 level 5 */
 	load_308 (&load, 838.0);
 	{
@@ -207,6 +222,18 @@ test_glass (void)
 	physics_check ("bullets", "Cracks in 1 mm of acrylic at 120 m/s", "Vandenberghe et al. 2013, measured", "", 11.0, mark.cracks, 2.0);
 	load.speed = 56.7;
 	physics_check ("bullets", "The same at 204 km/h", "Vandenberghe et al. 2013, measured", "", 8.0, strike_one (&stuff_acrylic, 0.001, &load).cracks, 1.0);
+	/* 4 cm of glass stop it, and are marked: a lead bullet splashes and does not
+	 * bounce, its ring of tension cracks a cone */
+	load_9mm (&load, 370.0);
+	mark = strike_one (&stuff_glass, 0.04, &load);
+	g_assert_false (mark.through);
+	g_assert_cmpint (mark.way, ==, LRG_FAILURE_WAY_CRACK);
+	g_assert_cmpfloat (mark.speed_out, <, 0.1 * load.speed);
+	/* a marble that falls half a metre leaves it whole and does */
+	lrg_load_init_projectile (&load, LRG_LOAD_NOSE_ROUND, 0.005, 0.016, 1.0, 0.0);
+	mark = strike_one (&stuff_glass, 0.04, &load);
+	g_assert_cmpint (mark.way, ==, LRG_FAILURE_WAY_NOTHING);
+	g_assert_cmpfloat (mark.speed_out, >, 0.3 * load.speed);
 	/* a bullet leaves a large pane of annealed glass standing, a tempered one never */
 	load_9mm (&load, 370.0);
 	g_assert_cmpint (strike_one (&stuff_glass, 0.01, &load).way, ==, LRG_FAILURE_WAY_CRACK);

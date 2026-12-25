@@ -142,7 +142,8 @@ stop (const LrgFailureCase *about,
 	{
 		const gdouble along = load->speed * sin (load->angle);
 		const gdouble into = load->speed * cos (load->angle);
-		const gdouble back = spring * into;
+		/* what flattened does not spring: lead that hits steel drops */
+		const gdouble back = into * MIN (spring, spring * load->diameter / MAX (mark->diameter_out, load->diameter) * exp (-3.0 * (mark->diameter_out / load->diameter - 1.0)));
 		const gdouble slid = MAX (along - 0.3 * (into + back), 0.0);
 
 		mark->speed_out = sqrt (slid * slid + back * back);
@@ -245,6 +246,49 @@ hold_ductile (const LrgFailureCase *about,
 }
 
 /* The material is pushed aside: E = A h p.  Recht and Ipson without a plug. */
+/* J to push a hole of radius @r into a sheet: it is not squeezed aside as in the depth
+ * of a plate but bent and torn open (Woodward 1978, dishing). */
+static gdouble
+sheet_work (gdouble flow,
+            gdouble thick,
+            gdouble r)
+{
+	return 0.5 * G_PI * flow * r * thick * (r + 0.5 * G_PI * thick);
+}
+
+/* A bullet flattens on a sheet until the sheet presses no harder than it bears itself:
+ * how much larger its face is then, up to three times. */
+static gdouble
+sheet_ratio (const LrgLoad *load,
+             gdouble        flow,
+             gdouble        thick)
+{
+	const gdouble own = 0.5 * load->diameter;
+	const gdouble bears = MIN (load->strength, front_pressure (load));
+	gdouble       low = 1.0;
+	gdouble       high = 3.0;
+	guint         i;
+
+	if (!(load->strength > 0.0))
+		return 1.0;
+	for (i = 0; i < 24; i++)
+	{
+		const gdouble ratio = i == 0 ? high : 0.5 * (low + high);
+		const gdouble r = own * sqrt (ratio);
+		const gdouble pressure = sheet_work (flow, thick, r) / (G_PI * r * r * (r + thick));
+
+		if (pressure > bears)
+		{
+			low = ratio;
+			if (i == 0)
+				return high;
+		}
+		else
+			high = ratio;
+	}
+	return low;
+}
+
 static gboolean
 way_hole (const LrgFailureCase *about,
           LrgFailureMark       *mark,
@@ -256,6 +300,7 @@ way_hole (const LrgFailureCase *about,
 	gdouble        cavity;
 	gdouble        ratio;
 	gdouble        energy;
+	gdouble        along = 0.0;     /* kg of petals, as if all went as fast as the tip */
 
 	if (load->kind != LRG_LOAD_PROJECTILE)
 		return FALSE;
@@ -268,6 +313,25 @@ way_hole (const LrgFailureCase *about,
 	mark->cost = cavity * face (load) * ratio * about->path;
 	if (about->backed)
 		mark->cost *= 1.5;       /* nowhere to go */
+	else
+	{
+		/* What is thinner than half the radius of what comes is a sheet, from a
+		 * whole one on a plate; what is between is between (a guess: tests say
+		 * nothing about the passage).  Above a thousand a second the heat takes
+		 * back what the haste gives. */
+		const gdouble plate = CLAMP (4.0 * thick / load->diameter - 1.0, 0.0, 1.0);
+
+		if (plate < 1.0)
+		{
+			const gdouble flow = MAX (stuff.tensile, stuff.yield * _lrg_failure_get_rate_factor (about, MIN (load->speed / load->diameter, 1000.0)));
+			const gdouble spread = sheet_ratio (load, flow, about->path);
+
+			ratio = spread + plate * (ratio - spread);
+			mushroom (load, spread, mark);
+			mark->cost = plate * mark->cost + (1.0 - plate) * (sheet_work (flow, about->path, 0.5 * load->diameter * sqrt (spread)) + mark->energy_projectile);
+			along = (1.0 - plate) * 0.5 * stuff.density * face (load) * ratio * about->path;
+		}
+	}
 	energy = lrg_load_get_energy (load);
 	mark->limit = sqrt (2.0 * mark->cost / MAX (load->mass, 1e-12));
 	if (energy <= mark->cost)
@@ -279,7 +343,8 @@ way_hole (const LrgFailureCase *about,
 	mark->energy_projectile = MIN (mark->energy_projectile, 0.5 * mark->cost);
 	mark->way = LRG_FAILURE_WAY_HOLE;
 	mark->through = TRUE;
-	mark->speed_out = sqrt (2.0 * (energy - mark->cost) / load->mass);
+	/* the petals have to be brought to speed (Recht and Ipson 1963) */
+	mark->speed_out = sqrt (2.0 * (energy - mark->cost) / load->mass) * load->mass / (load->mass + along);
 	mark->depth = thick;
 	mark->radius = 0.5 * mark->diameter_out;
 	mark->exit_radius = 1.15 * mark->radius;
@@ -740,11 +805,14 @@ way_star (const LrgFailureCase *about,
 	}
 	mushroom (load, ratio, mark);
 	mark->energy_projectile = MIN (mark->energy_projectile, 0.5 * energy);
-	/* A plate holds a slow one without a crack: Roark's stress under it. */
+	/* A plate holds a slow one without a crack: Roark's stress under it, and round
+	 * what presses on its skin a ring that pulls with (1 - 2 nu) / 2 of the pressure
+	 * (Hertz).  A soft one presses as hard as it flows against it. */
 	{
-		gdouble stress = _lrg_failure_get_blow_stress (about, &stuff, NULL);
+		const gdouble bends = _lrg_failure_get_blow_stress (about, &stuff, NULL);
+		const gdouble rings = load->strength > 0.0 ? 0.5 * (1.0 - 2.0 * stuff.poisson) * MIN (front_pressure (load), stuff.compressive) : 0.0;
 
-		if (stress < stuff.tensile + stuff.locked)
+		if (MAX (bends, rings) < stuff.tensile + stuff.locked)
 		{
 			mark->way = LRG_FAILURE_WAY_NOTHING;
 			mark->cracks = mark->rings = 0;
@@ -753,10 +821,15 @@ way_star (const LrgFailureCase *about,
 			return TRUE;
 		}
 	}
-	/* the cone of Hertz breaks out behind without letting it through */
-	mark->depth = thick * sqrt (energy / MAX (mark->cost, 1e-12)) * 0.5;
-	mark->crater_radius = MIN (a * 1.5, half);
-	mark->crater_depth = MIN (0.3 * a, 0.5 * thick);
+	/* It crushes its way in as far as its energy goes, and a cone as steep as that of
+	 * a hole flakes off round it.  Nothing holds a bullet in glass: it falls. */
+	{
+		const gdouble deep = MIN (thick * energy / MAX (mark->cost, 1e-12), 0.5 * thick);
+
+		mark->crater_depth = MIN (0.5 * deep, 0.5 * thick);
+		mark->crater_radius = MIN (a + 1.5 * mark->crater_depth, half);
+		mark->depth = 0.0;
+	}
 	mark->front_mass = stuff.density * G_PI * mark->crater_radius * mark->crater_radius * mark->crater_depth / 3.0;
 	mark->front_speed = 0.05 * load->speed;
 	if (mark->way == LRG_FAILURE_WAY_SHATTER)
@@ -764,7 +837,7 @@ way_star (const LrgFailureCase *about,
 		mark->back_mass = stuff.density * thick * about->width * about->height - mark->front_mass;
 		mark->back_speed = 0.02 * load->speed;
 	}
-	mark->piece_size = 0.4 * thick;
+	mark->piece_size = MIN (0.4 * thick, 0.5 * mark->crater_radius);
 	stop (about, mark, 0.1);
 	return TRUE;
 }
