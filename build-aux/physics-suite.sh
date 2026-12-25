@@ -283,7 +283,9 @@ test-wound /wound/clotting
 test-wound /wound/stages
 test-blood /blood/drops
 test-blood /blood/pool
-test-blood /blood/drying"
+test-blood /blood/drying
+test-wound-cloth /wound-cloth/drop
+test-wound-cloth /wound-cloth/drying"
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 

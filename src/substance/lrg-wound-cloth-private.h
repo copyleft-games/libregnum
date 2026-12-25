@@ -12,6 +12,7 @@
 #pragma once
 
 #include "../person/lrg-person.h"
+#include "lrg-anatomy.h"
 #include "lrg-condition.h"
 #include "lrg-layers.h"
 #include "lrg-wound-settings.h"
@@ -45,9 +46,16 @@ G_GNUC_INTERNAL
 void        _lrg_wound_cloth_set_settings (WoundCloth       *self,
                                            LrgWoundSettings *settings);
 
+/* Cloth of a model has an inside too, which nobody sees: blood is put on the outside. */
+G_GNUC_INTERNAL
+void        _lrg_wound_cloth_find_inside (WoundCloth       *self,
+                                          LrgAnatomy       *anatomy);
 /* Whether blood goes into it at all; wax and leather shed it. */
 G_GNUC_INTERNAL
 gboolean    _lrg_wound_cloth_drinks     (WoundCloth       *self);
+/* kg/m2 it holds. */
+G_GNUC_INTERNAL
+gdouble     _lrg_wound_cloth_get_hold   (WoundCloth       *self);
 /* kg of blood at a place of the shape as it was made; age in s.  Returns what it took. */
 G_GNUC_INTERNAL
 gdouble     _lrg_wound_cloth_add        (WoundCloth       *self,

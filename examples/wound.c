@@ -85,6 +85,7 @@ typedef struct
 	gfloat                  aim[3];
 	gfloat                  way[3];
 	gdouble                 since;      /* s since the hit, on the clock of the wounds */
+	gdouble                 times;      /* how much faster than life blood goes */
 } Scene;
 
 /* ==========================================================================
@@ -165,13 +166,15 @@ close_scene (Scene *scene)
 	g_clear_object (&scene->field);
 }
 
-/* The level goes on by @seconds; wounds by @times as much. */
+/* The level goes on by @seconds; blood by @times as much: the factor of its part. */
 static void
 advance (Scene   *scene,
          gdouble  seconds,
          gdouble  times)
 {
-	g_object_set (scene->rules, "speed", times, NULL);
+	if (times != scene->times)
+		lrg_substance_parts_set_factor (lrg_substance_parts_ensure (G_OBJECT (scene->world)), "bleeding", times);
+	scene->times = times;
 	lrg_world3d_set_fixed_step (scene->world, (gfloat) seconds);
 	lrg_world3d_step (scene->world, (gfloat) seconds);
 	if (scene->hit)
@@ -242,7 +245,7 @@ load_font (gint size)
 	Font              font = GetFontDefault ();
 
 	/* any sans serif of the system; without one the plain one */
-	if (g_spawn_command_line_sync ("fc-match -f %{file} sans-serif:bold=0", &name, NULL, NULL, NULL) && name != NULL && FileExists (name))
+	if (g_spawn_command_line_sync ("fc-match -f %{file} 'Liberation Sans'", &name, NULL, NULL, NULL) && name != NULL && FileExists (name))
 		font = LoadFontEx (name, size, NULL, 0);
 	SetTextureFilter (font.texture, TEXTURE_FILTER_BILINEAR);
 	return font;

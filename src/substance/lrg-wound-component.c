@@ -69,6 +69,7 @@ typedef struct
 	gfloat   at[3];       /* as it was made */
 	gfloat   normal[3];
 	Gather   gather;
+	gdouble  came;        /* kg into cloth so far */
 } Mouth;
 
 typedef struct
@@ -302,6 +303,8 @@ get_cloth (LrgWoundComponent *self,
 		shape = find_part (person, lrg_outfit_get_part (self->outfit, k));
 	if (shape >= 0)
 		garment->cloth = _lrg_wound_cloth_new (person, (guint) shape, lrg_outfit_get_layers (self->outfit, i), self->rules);
+	if (garment->cloth != NULL)
+		_lrg_wound_cloth_find_inside (garment->cloth, get_anatomy (self));
 	return garment->cloth;
 }
 
@@ -540,7 +543,10 @@ come_out (LrgWoundComponent *self,
 		cloth = get_cloth (self, i);
 		if (cloth == NULL || !_lrg_wound_cloth_drinks (cloth))
 			continue;
-		mass -= _lrg_wound_cloth_add (cloth, mouth->at, 0.007, mass, 0.0);
+		/* it is a film between cloth and skin that grows with what there is: some a
+		 * third of what it will wet, no more than a hand wide (guesses) */
+		mouth->came += mass;
+		mass -= _lrg_wound_cloth_add (cloth, mouth->at, CLAMP (0.6 * sqrt (mouth->came / (G_PI * _lrg_wound_cloth_get_hold (cloth))), 0.006, 0.045), mass, 0.0);
 		if (mass <= 0.0)
 			return;
 	}

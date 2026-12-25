@@ -18,7 +18,7 @@ shape:
           smooth: 0.040
           children:
             - {type: box, name: chest, size: [0.262, 0.390, 0.390], round: 0.112, location: [-0.012, 1.250, 0]}
-            - {type: capsule, name: shoulders, from: [-0.022, 1.396, -0.118], to: [-0.022, 1.396, 0.118], radius: 0.060}
+            - {type: capsule, name: shoulders, from: [-0.024, 1.400, -0.140], to: [-0.024, 1.400, 0.140], radius: 0.066}
             - {type: cone, name: skirt, radius: 0.190, radius2: 0.176, height: 0.330, round: 0.02, location: [0.000, 0.985, 0], scale: [0.80, 1, 1]}
             - {type: ellipsoid, name: belly, radii: [0.108, 0.150, 0.155], location: [0.036, 1.080, 0]}
             - {type: ellipsoid, name: yoke, radii: [0.076, 0.036, 0.096], location: [-0.034, 1.434, 0]}
@@ -29,9 +29,9 @@ shape:
                 - type: union
                   smooth: 0.018
                   children:
-                    - {type: round-cone, name: sleeve, from: [-0.022, 1.384, 0.170], to: [-0.022, 1.222, 0.303], radius: 0.066, radius2: 0.062}
-                    - {type: torus, name: fold 1, radius: 0.050, radius2: 0.014, location: [-0.020, 1.300, 0.240], rotation: [0.95, 0, 0.30]}
-                    - {type: torus, name: fold 2, radius: 0.050, radius2: 0.013, location: [-0.024, 1.345, 0.206], rotation: [0.60, 0, -0.25]}
+                    - {type: round-cone, name: sleeve, from: [-0.024, 1.394, 0.176], to: [-0.024, 1.200, 0.322], radius: 0.068, radius2: 0.068}
+                    - {type: torus, name: fold 1, radius: 0.058, radius2: 0.012, location: [-0.022, 1.300, 0.245], rotation: [0.95, 0, 0.30]}
+                    - {type: torus, name: fold 2, radius: 0.060, radius2: 0.011, location: [-0.024, 1.345, 0.210], rotation: [0.60, 0, -0.25]}
         - type: subtract
           smooth: 0.004
           name: collar
@@ -43,5 +43,5 @@ shape:
     - type: mirror
       axis: z
       children:
-        - {type: round-cone, name: inside of the sleeve, from: [-0.022, 1.262, 0.270], to: [-0.022, 1.130, 0.379], radius: 0.0555, radius2: 0.0600}
-        - {type: box, name: end of the sleeve, size: [0.3, 0.12, 0.3], location: [-0.022, 1.150, 0.362], rotation: [0.687, 0, 0]}
+        - {type: round-cone, name: inside of the sleeve, from: [-0.024, 1.270, 0.269], to: [-0.024, 1.130, 0.375], radius: 0.0600, radius2: 0.0625}
+        - {type: box, name: end of the sleeve, size: [0.3, 0.12, 0.24], location: [-0.024, 1.172, 0.343], rotation: [-0.646, 0, 0]}

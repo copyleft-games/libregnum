@@ -62,6 +62,7 @@ static const struct
 	{ "clot-time-vein", 600.0, 1.0, 1e6, "s, the same for a vein (a guess)" },
 	{ "clot-power", 3.0, 0.5, 10.0, "how suddenly they shut (a guess)" },
 	{ "gel-time", 300.0, 1.0, 1e6, "s after which blood outside of the body sets and runs no more (2 to 8 minutes; Smith et al. 2020)" },
+	{ "cloth-spread", 1.0, 0.0, 1000.0, "how fast blood spreads in cloth, by what follows from the way water climbs in it and from how thick both are" },
 	{ "outside-limb", 0.7, 0.0, 1.0, "of the blood of a limb that comes out; the rest stays under the skin (a guess)" },
 	{ "outside-trunk", 0.15, 0.0, 1.0, "of the blood of organs that comes out; the rest stays in chest and belly (a guess)" },
 	{ "solids", 0.23, 0.0, 0.9, "of the mass of blood that is left when it has dried (Smith et al. 2020)" },

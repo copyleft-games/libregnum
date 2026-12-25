@@ -1439,6 +1439,32 @@ lrg_anatomy_get_tissue_at (LrgAnatomy   *self,
 	return in == NULL || !(far < 0.0f) ? LRG_TISSUE_NONE : tissue_in (in, rest, -far, rays, self->volumes->len, 0.0);
 }
 
+void
+_lrg_anatomy_get_outward (LrgAnatomy   *self,
+                          const gfloat *rest,
+                          gfloat       *normal)
+{
+	gfloat least = G_MAXFLOAT;
+	guint  i;
+
+	normal[0] = normal[1] = normal[2] = 0.0f;
+	for (i = 0; i < self->volumes->len; i++)
+	{
+		const Volume *volume = g_ptr_array_index (self->volumes, i);
+		gfloat        n[3];
+		gfloat        far;
+
+		if (volume->kind != VOLUME_REGION)
+			continue;
+		far = outside (volume, rest, n);
+		if (far < least)
+		{
+			least = far;
+			memcpy (normal, n, sizeof n);
+		}
+	}
+}
+
 gint
 _lrg_anatomy_find_bone (LrgAnatomy   *self,
                         const gfloat *rest)

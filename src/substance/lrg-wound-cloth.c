@@ -24,7 +24,7 @@
 
 #define SPOTS       (22000)     /* of a part: some 5 to 7 mm each */
 #define TILE        (32)        /* pixels: what is painted at a time */
-#define STAYS       (0.55f)     /* of what cloth holds clings to the threads and spreads no further: a guess */
+#define STAYS       (0.80f)     /* of what cloth holds clings to the threads and spreads no further: its edge is sharp */
 #define SEEN        (1e-3f)     /* kg/m2: less is not seen */
 #define MOST_HOLES  (32)
 #define DRY_WATER   (1e-4f)
@@ -50,6 +50,7 @@ typedef struct
 	gint     n[3];
 	gint32  *first;
 	gint32  *next;
+	guint8  *inside;            /* nullable: a spot faces the body */
 	Map     *map;               /* nullable */
 } Shape;
 
@@ -119,6 +120,7 @@ shape_free (gpointer data)
 	g_clear_object (&shape->surface);
 	g_free (shape->first);
 	g_free (shape->next);
+	g_free (shape->inside);
 	map_free (shape->map);
 	g_free (shape);
 }
@@ -394,7 +396,8 @@ read_layers (WoundCloth *self,
 		self->hold = 0.35f;
 		return;
 	}
-	self->tight = lrg_layers_get_n (layers) > 0 && ask (layers, 0, "water-angle", 60.0) > 100.0;
+	/* wax sheds it; wool turns it away too, but has room for it when it is pressed in */
+	self->tight = lrg_layers_get_n (layers) > 0 && ask (layers, 0, "water-angle", 60.0) > 100.0 && ask (layers, 0, "water-capacity", 0.0) < 0.5;
 	for (i = 0; i < lrg_layers_get_n (layers); i++)
 	{
 		const gdouble thick = lrg_layers_get_thickness (layers, i);
@@ -411,7 +414,7 @@ read_layers (WoundCloth *self,
 	self->traits.thickness = MAX (thickness, 1e-5);
 	self->traits.capacity = MAX (capacity * (1.0 - STAYS), 1e-3);
 	self->hold = (gfloat) MAX (capacity * STAYS, 2e-3);
-	self->traits.spread = CLAMP (by * LRG_BLOOD_BY_WATER * LRG_BLOOD_BY_WATER, 0.0, 1e-4);
+	self->traits.spread = CLAMP (by * LRG_BLOOD_BY_WATER * LRG_BLOOD_BY_WATER * _lrg_wound_settings_k (self->settings, WOUND_K_CLOTH_SPREAD), 0.0, 1e-4);
 	self->traits.uptake = uptakes * LRG_BLOOD_BY_WATER;
 	/* a little clings to threads that are full */
 	self->traits.film = self->traits.puddle = 0.01;
@@ -453,6 +456,14 @@ cloth_new (Shape            *shape,
 	self->solid = at[2];
 	self->age = at[3];
 	self->condition = lrg_condition_new_on (self->kinds, shape->surface, 0.0);
+	{
+		/* a film of blood runs as much slower than water as it is thicker */
+		g_autoptr(LrgConditionSettings) slow = lrg_condition_settings_new ();
+
+		g_object_set (slow, "enabled", TRUE, "running-speed", 1.0 / 5.8, "fastest-run", 0.12, NULL);
+		lrg_condition_settings_set_kind (slow, "all", TRUE);
+		lrg_condition_set_settings (self->condition, slow);
+	}
 	read_layers (self, layers);
 	self->all_dirty = TRUE;
 	return self;
@@ -518,6 +529,31 @@ _lrg_wound_cloth_set_settings (WoundCloth       *self,
 		self->all_dirty = TRUE;
 }
 
+void
+_lrg_wound_cloth_find_inside (WoundCloth *self,
+                              LrgAnatomy *anatomy)
+{
+	const LrgConditionLevel *level = self->shape->level;
+	guint                    i;
+
+	if (self->shape->inside != NULL)
+		return;
+	self->shape->inside = g_new0 (guint8, level->n);
+	for (i = 0; i < level->n; i++)
+	{
+		gfloat out[3];
+
+		_lrg_anatomy_get_outward (anatomy, level->position + 3 * i, out);
+		self->shape->inside[i] = out[0] * level->normal[3 * i] + out[1] * level->normal[3 * i + 1] + out[2] * level->normal[3 * i + 2] < -0.25f;
+	}
+}
+
+gdouble
+_lrg_wound_cloth_get_hold (WoundCloth *self)
+{
+	return self->hold + self->traits.capacity;
+}
+
 gboolean
 _lrg_wound_cloth_drinks (WoundCloth *self)
 {
@@ -541,7 +577,7 @@ nearest (const Shape  *shape,
 
 	for (k = 0; k < 3; k++)
 		b[k] = bucket_of (shape, (gint) k, p[k]);
-	for (reach = 1; reach <= 2 && best < 0; reach++)
+	for (reach = 1; reach <= 4 && best < 0; reach++)
 		for (x = MAX (b[0] - reach, 0); x <= MIN (b[0] + reach, shape->n[0] - 1); x++)
 			for (y = MAX (b[1] - reach, 0); y <= MIN (b[1] + reach, shape->n[1] - 1); y++)
 				for (z = MAX (b[2] - reach, 0); z <= MIN (b[2] + reach, shape->n[2] - 1); z++)
@@ -553,7 +589,7 @@ nearest (const Shape  *shape,
 						const gfloat *q = shape->level->position + 3 * i;
 						const gfloat  d = (q[0] - p[0]) * (q[0] - p[0]) + (q[1] - p[1]) * (q[1] - p[1]) + (q[2] - p[2]) * (q[2] - p[2]);
 
-						if (d < least)
+						if (d < least && (shape->inside == NULL || shape->inside[i] == 0))
 						{
 							least = d;
 							best = i;
@@ -637,7 +673,7 @@ _lrg_wound_cloth_advance (WoundCloth *self,
 	const guint       n = self->shape->level->n;
 	const gfloat      solids = (gfloat) _lrg_wound_settings_k (self->settings, WOUND_K_SOLIDS);
 	const gfloat      gel = (gfloat) _lrg_wound_settings_k (self->settings, WOUND_K_GEL_TIME);
-	const gfloat      off = (gfloat) (drying * dt * (self->skin ? 1.0 : MAX (self->traits.sides, 1.0)));
+	const gfloat      off = (gfloat) (drying * dt);      /* outwards: the other side lies on somebody */
 	const gfloat      critical = MAX (0.25f * self->hold, 5e-3f);
 	LrgConditionFlows flows;
 	gfloat           *runs;
@@ -710,13 +746,22 @@ _lrg_wound_cloth_advance (WoundCloth *self,
 			solid[i] += more * solids;
 		}
 	}
+	/* traces of what runs that the condition gave up as dry: their solids stay */
+	if (flows.dried > 0.0)
+	{
+		guint most = 0;
+
+		for (i = 1; i < n; i++)
+			if (solid[i] > solid[most])
+				most = i;
+		solid[most] += (gfloat) (flows.dried * solids) / area[most];
+	}
 	_lrg_condition_edited (self->condition, self->runs);
 	_lrg_condition_edited (self->condition, self->water);
 	_lrg_condition_edited (self->condition, self->solid);
 	_lrg_condition_edited (self->condition, self->age);
-	/* nothing of the law of the channel itself dries: its rate is 0 */
 	self->dried += dried + flows.dried * (1.0 - solids);
-	*out_dripped = flows.dripped + flows.dried * solids;
+	*out_dripped = flows.dripped;
 	for (i = 0; i < n && *out_dripped > 0.0 && lowest == G_MAXFLOAT; i++)
 		if (solid[i] > 0.0f && height_of (self, i) < lowest)
 		{

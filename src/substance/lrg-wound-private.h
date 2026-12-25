@@ -26,6 +26,12 @@ G_GNUC_INTERNAL
 gint      _lrg_anatomy_find_bone        (LrgAnatomy          *self,
                                          const gfloat        *rest);
 
+/* Which way is out of the body next to a place of it. */
+G_GNUC_INTERNAL
+void      _lrg_anatomy_get_outward      (LrgAnatomy          *self,
+                                         const gfloat        *rest,
+                                         gfloat              *normal);
+
 /* How fast blood soaks into something, by water: the root of tension by viscosity
  * (Washburn 1921), 56.8 by 72.8 mN/m and 5.8 by 1.0 mPa s. */
 #define LRG_BLOOD_BY_WATER (0.367)

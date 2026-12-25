@@ -6,7 +6,7 @@
 version: 1
 name: shirt
 seed: 9
-height_scale: 0.0030
+height_scale: 0.0016
 nodes:
   - {id: here, type: position}
   - {id: tone, type: vertex_color}

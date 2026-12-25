@@ -3,11 +3,12 @@
 # Copyright 2026 Zach Podbielniak
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-# Somebody stands on a carpet.  What a bullet does to them is switched on by one line in
-# "What happens"; without it this is a level with a person in it.
+# Somebody stands on a carpet.  What a bullet does to them is switched on by the line
+# "materials:"; without it this is a level with a person in it.
 type: level
 name: wound on carpet
 default_view: 3d
+materials: {wounds: on, bleeding: on}
 environment:
   sky: {source: equirect, path: ../liquid/day.backdrop.yaml}
   ibl: {enabled: true, resolution: 256}
@@ -21,7 +22,7 @@ nodes:
   - name: Floor
     guid: f2000000-0000-4000-8000-000000000002
     transform: {location: [0, -0.1, 0]}
-    visual: {kind: primitive, primitive: cube, material: carpet.texture.yaml, params: {size_x: 14, size_y: 0.2, size_z: 14}}
+    visual: {kind: mesh_asset, asset: floor.mesh.yaml, material: carpet.texture.yaml}
     physics: {body: static, shapes: [{kind: box, half_extents: [7, 0.1, 7]}]}
     components:
       - {type: weight3d, props: {made-of: carpet}}
@@ -36,7 +37,7 @@ nodes:
     guid: f2000000-0000-4000-8000-000000000004
     transform: {location: [0, 0, 0]}
     components:
-      - {type: wounds3d, props: {wounds: on, bleeding: on, drops: on, soaking: on, pools: on, smears: on, ground: carpet, joint-x: 0}}
+      - {type: wounds3d, props: {ground: carpet, joint-x: 0}}
   - name: Gun
     guid: f2000000-0000-4000-8000-000000000005
     transform: {location: [6, 1.3, 0], rotation: [0, 1.5708, 0]}
