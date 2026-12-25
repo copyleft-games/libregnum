@@ -152,6 +152,14 @@ lrg_ageing_fill_traits (LrgAgeing           *self,
 	/* it counts the time that it is damp; hardly ever is hardly to be told */
 	traits->corrosion = first * pow (ageing_within (damp, 0.02, 1.0), -slowing);
 	traits->corrosion_power = slowing;
+	/* another metal beside it, or zinc on it, which spares what is open; an open spot has
+	 * to lose something for rust to go on from it */
+	first = MAX (_lrg_ageing_get_spared (self), 0.02);
+	traits->corrosion *= first * _lrg_ageing_get_beside (self);
+	/* its own paint, how good that is, and zinc under it, against ordinary paint */
+	if (lrg_ageing_get_coat (self, 0) != NULL)
+		traits->creep = _lrg_ageing_get_creep_rate (self) * LRG_YEAR / (12.0 * MAX (_lrg_ageing_get_values (self)[SET_CREEP_LOSS], 1e-3) * 1e-6) *
+		                _lrg_ageing_get_creep_slowed (self) / first;
 }
 
 /* kg/m2 of coats that are there */

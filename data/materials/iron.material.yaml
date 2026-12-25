@@ -15,7 +15,7 @@ expansion: 11.3e-6 1/K
 melting-point: 1540 C
 melting-heat: 247 kJ/kg
 emissivity: 0.94
-corrosion-rate: 25 um/year
+corrosion-rate: 21.9 um/year
 corrosion-rate-sea: 0.135 mm/year
 electrode-potential: -0.66 V
 resistivity: 1.4e-7 ohm m

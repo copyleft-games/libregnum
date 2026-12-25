@@ -1733,7 +1733,7 @@ advance_corrode (LrgCondition              *self,
 	}
 	{
 		const LrgConditionLevel *level = level_of (self);
-		const gdouble            creep = open != NULL ? numbers->rust_creep : 0.0;
+		const gdouble            creep = open != NULL ? numbers->rust_creep * traits->creep : 0.0;
 		/* what bare metal loses in a first year of some 4000 damp hours, and with that the
 		 * way it creeps in a second of being damp; in steps of a third of a spot */
 		const gdouble            speed = creep * numbers->rust_speed * traits->corrosion * pow (DAMP_HOURS / 8766.0, power) / (DAMP_HOURS * 3600.0);
@@ -1919,6 +1919,7 @@ sane_traits (const LrgConditionTraits *given,
 	SANE (corrosion, 0.0, 1e3, 0.0);
 	SANE (corrosion_power, 0.05, 1.0, 0.523);
 	SANE (sides, 0.0, 2.0, 1.0);
+	SANE (creep, 0.0, 1e3, 1.0);
 #undef SANE
 }
 

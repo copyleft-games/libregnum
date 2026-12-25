@@ -18,7 +18,7 @@ melting-heat: 230 kJ/kg
 emissivity: 0.22
 friction: 0.44
 friction-at-rest: 0.51
-corrosion-rate: 0.6 um/year
+corrosion-rate: 1.0 um/year
 corrosion-rate-sea: 53 um/year
 electrode-potential: -0.35 V
 resistivity: 6.0e-8 ohm m

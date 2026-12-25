@@ -93,7 +93,7 @@ All parts of the epic use these names and SI units. A module that needs one that
 A number is asked for in a state: temperature (K), wetness (kg of water by kg of dry material) and rate of loading (1/s, 0 for slowly).
 - *Wetness 0 is as dry as things get in a room*, not oven-dry: wood then has its 12 % of water, and its weight and strengths are those of the handbooks. What is wetter counts from there, and =water-capacity= too.
 - =swelling= is the share of volume gained when =water-capacity= is reached.
-- =corrosion-rate= is what an open face loses in its first year outdoors, inland, in a mild climate with rain (ISO 9223, border of C2 and C3); =rot-rate= the share of its mass lost by a thing that is always damp, in air and earth at 15 to 25 C.
+- =corrosion-rate= is what an open face loses in its first year outdoors, inland, in a mild climate with rain (ISO 9223 at 10 °C, 75 % humidity, 5 mg/m² of sulphur dioxide and 3 of salt a day); =rot-rate= the share of its mass lost by a thing that is always damp, in air and earth at 15 to 25 C.
 - Strengths, stiffness and =toughness= are along the grain; across it they are to be multiplied by =grain-ratio= and =grain-stiffness=.
 
 =lrg_substance_ask()= is a function of the shape below, for an =LrgSubstance=; =lrg_substance_get_at()= with a handle of =lrg_substance_property_find()= is the fast one. Until =LrgSubstance= is joined, parts take a function of this shape, and their tests give it numbers with sources:

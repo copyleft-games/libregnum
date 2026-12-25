@@ -74,7 +74,8 @@ LrgHeating * lrg_heating_new_of (LrgSubstance *substance,
  * How fast it rusts is said by its material and its climate (ISO 9223, by salt, sulphur
  * and warmth); where on its face the rust is, how it creeps under paint and runs down,
  * by its #LrgCondition.  This sets how fast the condition rusts so that a bare spot of
- * it loses in a year, damp as often as between @from and @to, what this thing would.
+ * it loses in a year, damp as often as between @from and @to, what this thing would.  Paint
+ * and zinc on @self say how fast rust goes under the paint (#LrgConditionTraits.creep).
  *
  * Since: 0.36
  */

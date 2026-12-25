@@ -517,12 +517,6 @@ worn_share (LrgAgeing *coat)
 	return MAX (0.5 * erfc ((coat->thickness - gone) / (coat->thickness * MAX (set[SET_COAT_SPREAD], 1e-6) * G_SQRT2)) - holes, 0.0) / (1.0 - holes);
 }
 
-static gdouble
-scratched_share (LrgAgeing *self)
-{
-	return ageing_within (self->scratches * (self->scratch_width + 2.0 * self->creep), 0.0, 1.0);
-}
-
 /* How far below @self is what lies on it or touches it, as a share of what drives
  * all the current there is: 0 for nothing, below 0 when it is above. */
 static gdouble
@@ -537,6 +531,93 @@ pull (LrgAgeing *self,
 	if (!isfinite (volts))
 		return 0.0;
 	return volts >= 0.0 ? ageing_ramp (volts, set[SET_GALVANIC_LOW], set[SET_GALVANIC_FULL]) : -ageing_ramp (-volts, set[SET_GALVANIC_LOW], set[SET_GALVANIC_FULL]);
+}
+
+/* The share of it that lies open under its coats from @from on outwards, worn as @worn
+ * says.  A scratch goes through all of them at one place.  Beside it rust has lifted the
+ * paint, and a coat of a baser metal is still there. */
+static gdouble
+open_share (LrgAgeing     *self,
+            guint          from,
+            const gdouble *worn)
+{
+	const gdouble cut = ageing_within (self->scratches * self->scratch_width, 0.0, 1.0);
+	const gdouble lifted = ageing_within (self->scratches * 2.0 * self->creep, 0.0, 1.0 - cut);
+	gdouble       all = 1.0;
+	gdouble       metal = 1.0;
+	guint         k;
+
+	for (k = from; k < n_coats (self); k++)
+	{
+		all *= worn[k];
+		if (lifted > 0.0 && pull (self, self->coats[k]) > 0.0)
+			metal *= worn[k];
+	}
+	return from >= n_coats (self) ? 1.0 : cut + lifted * metal + (1.0 - cut - lifted) * all;
+}
+
+/* How fast rust goes under the paint, in m/s where bare metal loses "creep-loss" in its
+ * first year: that of the outermost coat that has a "creep-rate", as good as it is. */
+gdouble
+_lrg_ageing_get_creep_rate (LrgAgeing *self)
+{
+	const gdouble *set = _lrg_ageing_get_values (self);
+	guint          k;
+
+	for (k = n_coats (self); k-- > 0;)
+	{
+		const gdouble rate = ask_new (self->coats[k], "creep-rate");
+
+		if (isfinite (rate))
+			return MAX (rate, 0.0) * set[SET_CREEP] * pow (MAX (set[SET_CREEP_SPREAD], 1.0), 1.0 - 2.0 * CLAMP (set[SET_CREEP_QUALITY], 0.0, 1.0));
+	}
+	return 0.0;
+}
+
+/* How much faster it rusts for another metal beside it, or how much slower. */
+gdouble
+_lrg_ageing_get_beside (LrgAgeing *self)
+{
+	const gdouble *set = _lrg_ageing_get_values (self);
+	gdouble        p;
+
+	if (self->partner == NULL || !(self->partner->thickness > 0.0) || !(set[SET_GALVANIC] > 0.0))
+		return 1.0;
+	p = pull (self, self->partner);
+	if (p < 0.0)
+		return 1.0 - p * self->ratio * set[SET_GALVANIC];
+	/* spared as far as the other is large enough */
+	return lrg_ageing_get_thickness (self->partner) > 0.0 ? 1.0 - set[SET_CATHODE] * p * ageing_within (self->ratio * 20.0, 0.0, 1.0) : 1.0;
+}
+
+/* What a coat of a baser metal leaves of the rust of an open spot, as long as there is some
+ * near: 0 for nothing. */
+gdouble
+_lrg_ageing_get_spared (LrgAgeing *self)
+{
+	gdouble left = 1.0;
+	guint   k;
+
+	if (!(_lrg_ageing_get_values (self)[SET_GALVANIC] > 0.0))
+		return 1.0;
+	for (k = 0; k < n_coats (self); k++)
+	{
+		const gdouble p = pull (self, self->coats[k]);
+
+		if (p > 0.0)
+			left *= 1.0 - p * ageing_ramp (1.0 - worn_share (self->coats[k]), 0.02, 0.15);
+	}
+	return left;
+}
+
+/* How much zinc between paint and steel leaves of the creep: it slows it for as long as it
+ * is there, and does not stop it. */
+gdouble
+_lrg_ageing_get_creep_slowed (LrgAgeing *self)
+{
+	const gdouble left = ageing_within (_lrg_ageing_get_values (self)[SET_CREEP_ZINC], 0.0, 1.0);
+
+	return left + (1.0 - left) * _lrg_ageing_get_spared (self);
 }
 
 static void advance_piece (LrgAgeing             *self,
@@ -623,10 +704,12 @@ advance_piece (LrgAgeing             *self,
 	Entry        *entry = find_entry (self, (guint) slot, FALSE);
 	LrgAgeingLaw *corrosion = _lrg_ageing_law_at ((guint) slot);
 	LrgAgeingRate rate = { 0.0, 1.0, 0.0 };
-	const gdouble scratched = scratched_share (self);
 	const gdouble *set = _lrg_ageing_get_values (self);
+	const gdouble slowed = _lrg_ageing_get_creep_slowed (self);
+	gdouble       worn[LRG_AGEING_MAX_COATS];
 	gdouble       bare = 1.0;
 	gdouble       corroded = 1.0;
+	gdouble       beside;
 	guint         k;
 
 	if (entry != NULL && entry->concerned && corrosion != NULL && entry->allowed > 0.0)
@@ -635,31 +718,22 @@ advance_piece (LrgAgeing             *self,
 	/* the coats, from the outermost in */
 	for (k = n_coats (self); k-- > 0;)
 	{
-		LrgAgeing    *coat = self->coats[k];
-		const gdouble was = worn_share (coat);
-		gdouble       open;
+		LrgAgeing *coat = self->coats[k];
+
+		worn[k] = worn_share (coat);
 
 		prepare (coat, FALSE);
 		grow (coat, at, n, month, years * self->speed, bare, 1.0);
-		open = 0.5 * (was + worn_share (coat));
-		open = 1.0 - (1.0 - open) * (1.0 - scratched);
+		worn[k] = 0.5 * (worn[k] + worn_share (coat));
 		/* a baser metal goes on in its stead for as long as there is some near */
 		if (set[SET_GALVANIC] > 0.0 && pull (self, coat) > 0.0)
 			corroded *= 1.0 - pull (self, coat) * ageing_ramp (1.0 - worn_share (coat), 0.02, 0.15);
-		bare *= open;
+		bare = open_share (self, k, worn);
 	}
 
 	/* a neighbour of another metal, where one water wets both */
-	if (self->partner != NULL && self->partner->thickness > 0.0 && set[SET_GALVANIC] > 0.0)
-	{
-		const gdouble p = pull (self, self->partner);
-
-		if (p < 0.0)
-			corroded *= 1.0 - p * self->ratio * set[SET_GALVANIC];
-		else if (lrg_ageing_get_thickness (self->partner) > 0.0)
-			/* spared as far as the other is large enough */
-			corroded *= 1.0 - set[SET_CATHODE] * p * ageing_within (self->ratio * 20.0, 0.0, 1.0);
-	}
+	beside = _lrg_ageing_get_beside (self);
+	corroded *= beside;
 
 	/* what an open spot goes through, for maps; and the rust that creeps under what
 	 * is around it, as fast as there is any */
@@ -668,13 +742,13 @@ advance_piece (LrgAgeing             *self,
 		const gdouble y = years * self->speed * entry->speed * entry->allowed;
 		const gdouble usual = MAX (set[SET_CREEP_LOSS], 1e-3) * 1e-6;
 
+		if (n_coats (self) > 0)
+			self->creep += _lrg_ageing_get_creep_rate (self) * LRG_YEAR * MIN (rate.first * beside / usual, 100.0) * slowed * y;
+		self->creep = MIN (self->creep, 1e3);
 		rate.first *= corroded;
 		rate.least *= corroded;
 		self->dose += pow (rate.first, 1.0 / rate.slowing) * y;
 		self->loss = lrg_ageing_rate_after (&rate, self->loss, y);
-		if (n_coats (self) > 0)
-			self->creep += ageing_or (ask_new (self->coats[0], "creep-rate"), 0.0) * LRG_YEAR * MIN (rate.first / usual, 100.0) * y * set[SET_CREEP];
-		self->creep = MIN (self->creep, 1e3);
 	}
 
 	grow (self, at, n, month, years, bare, corroded);
@@ -1024,13 +1098,13 @@ lrg_ageing_rub (LrgAgeing *self,
 gdouble
 lrg_ageing_get_bare_share (LrgAgeing *self)
 {
-	gdouble bare = 1.0;
+	gdouble worn[LRG_AGEING_MAX_COATS];
 	guint   k;
 
 	g_return_val_if_fail (LRG_IS_AGEING (self), 1.0);
 	for (k = 0; k < n_coats (self); k++)
-		bare *= worn_share (self->coats[k]);
-	return n_coats (self) == 0 ? 1.0 : 1.0 - (1.0 - bare) * (1.0 - scratched_share (self));
+		worn[k] = worn_share (self->coats[k]);
+	return open_share (self, 0, worn);
 }
 
 gdouble
@@ -1091,17 +1165,22 @@ lrg_ageing_ask (gpointer     ageing,
 		if (strcmp (property, c == 0 ? "red" : c == 1 ? "green" : "blue") == 0)
 		{
 			/* the outermost of it that is seen, each over what is under it */
-			const gdouble scratched = scratched_share (self);
-			guint         k;
+			gdouble worn[LRG_AGEING_MAX_COATS];
+			gdouble open;
+			guint   k;
 
-			value = ageing_within (changed_by_laws (self, property, own_color (self, c), TRUE), 0.0, 1.0);
+			for (k = 0; k < n_coats (self); k++)
+				worn[k] = worn_share (self->coats[k]);
+			open = open_share (self, 0, worn);
+			value = open * ageing_within (changed_by_laws (self, property, own_color (self, c), TRUE), 0.0, 1.0);
 			for (k = 0; k < n_coats (self); k++)
 			{
-				const gdouble open = 1.0 - (1.0 - worn_share (self->coats[k])) * (1.0 - scratched);
+				const gdouble above = open_share (self, k + 1, worn);
 
-				value = value * open + (1.0 - open) * ageing_within (changed_by_laws (self->coats[k], property, own_color (self->coats[k], c), TRUE), 0.0, 1.0);
+				value += MAX (above - open, 0.0) * ageing_within (changed_by_laws (self->coats[k], property, own_color (self->coats[k], c), TRUE), 0.0, 1.0);
+				open = above;
 			}
-			return value;
+			return MIN (value, 1.0);
 		}
 	value = self->ask (self->substance, property, temperature, wetness, rate);
 	return isfinite (value) ? changed_by_laws (self, property, value, FALSE) : value;

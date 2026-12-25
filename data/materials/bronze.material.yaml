@@ -18,7 +18,7 @@ melting-point: 967 C
 melting-heat: 230 kJ/kg
 friction: 0.3
 friction-at-rest: 0.35
-corrosion-rate: 0.6 um/year
+corrosion-rate: 1.0 um/year
 corrosion-rate-sea: 33 um/year
 electrode-potential: -0.28 V
 resistivity: 1.3e-7 ohm m

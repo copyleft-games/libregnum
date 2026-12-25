@@ -18,7 +18,7 @@ melting-heat: 396 kJ/kg
 emissivity: 0.09
 friction: 0.47
 friction-at-rest: 0.61
-corrosion-rate: 0.22 um/year
+corrosion-rate: 0.13 um/year
 corrosion-rate-sea: 36 um/year
 electrode-potential: -0.88 V
 resistivity: 2.82e-8 ohm m
@@ -44,7 +44,7 @@ sources:
   engineeringtoolbox.com/fusion-heat-metals-d_1266.html: melting-heat
   engineeringtoolbox.com/emissivity-coefficients-d_447.html, commercial sheet: emissivity
   engineeringtoolbox.com/friction-coefficients-d_778.html, on mild steel: friction, friction-at-rest
-  "ISO 9223:2012 table 2, border of C2 and C3, 0.6 g/m2": corrosion-rate
+  "ISO 9223:2012 equation 4 at 10 C, 75 %, 5 mg/m2 of SO2 and 3 of salt a day; 53 years in the open lost as much as it says, one by one between a third and three times (Panchenko and others 2018, AIMS Materials Science 5, 624, tables 2 and 3)": corrosion-rate
   "Reinhart 1969, NCEL N-1023 (archive.org) table 3, 1100-H14 at 1.5 m deep, 1.4 mil/year in the first half year": corrosion-rate-sea
   "corrosion.com.au, corrosion potentials in flowing sea water against calomel, aluminium alloys, middle of -0.76 to -1.00": electrode-potential
   azom.com/article.aspx?ArticleID=2798, 1050 H14, printed there ten times as large: resistivity

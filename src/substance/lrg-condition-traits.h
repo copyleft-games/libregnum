@@ -37,6 +37,8 @@ typedef struct _LrgConditionTraits LrgConditionTraits;
  * @corrosion: m of thickness lost in the first year of being damp all the time
  * @corrosion_power: of the years, with which that goes on (ISO 9224)
  * @sides: how many sides dry, 1 or 2
+ * @creep: how much faster rust goes under its paint than "rust-creep" of
+ *   #LrgConditionSettings has it: 1 as fast, 0 not at all, 0.35 over zinc
  *
  * What a condition has to know of a material at the thickness of the thing.
  *
@@ -56,6 +58,7 @@ struct _LrgConditionTraits
 	gdouble corrosion;
 	gdouble corrosion_power;
 	gdouble sides;
+	gdouble creep;
 };
 
 /**

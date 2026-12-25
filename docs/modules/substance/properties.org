@@ -165,7 +165,7 @@ Made by =examples/materials properties=.
 - *Along the grain*: stiffness, strengths and =toughness=. Across it, multiply by =grain-stiffness= and =grain-ratio=.
 - *With its pores and air*: density and strengths of foam, cloth, snow and loose stuff are those of the heap or piece, not of a thread or grain.
 - =swelling= is volume gained when =water-capacity= is reached.
-- =corrosion-rate= is lost in the first year outdoors, inland, in a mild climate with rain (ISO 9223, border of C2 and C3). Rust slows down later and depends on the place; that is not the material's.
+- =corrosion-rate= is lost in the first year outdoors, inland, in a mild climate with rain (ISO 9223, equations 1 to 4 at 10 °C, 75 % humidity, 5 mg/m² of sulphur dioxide and 3 of salt a day). Rust slows down later and depends on the place; that is not the material's.
 - =rot-rate= is for a thing that is always damp, in air and earth at 15 to 25 C.
 - =friction= is sliding on something hard and dry; two that touch are asked as [[file:pairs.org][a pair]].
 - =hardness= of wood is Janka's force over the 1 cm2 of the ball, of metals Brinell's.

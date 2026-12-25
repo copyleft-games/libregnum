@@ -297,6 +297,133 @@ test_creep (void)
 	}
 }
 
+/* What coatings did elsewhere, none of which the law was fitted to alone: scratched panels
+ * by the sea in New Jersey, sprayed every day, two years (FHWA-RD-03-032, table 11): ten
+ * without zinc and four with it; and how much slower it is over zinc after six years. */
+static void
+test_creep_elsewhere (void)
+{
+	static const gdouble     without[] = { 5.2, 6.9, 2.2, 3.0, 4.0, 3.2, 10.0, 3.0, 11.8, 6.0 };
+	g_autoptr(LrgSubstance)  steel = NULL;
+	g_autoptr(LrgClimate)    shore = lrg_climate_new ("country");
+	g_autoptr(GError)        error = NULL;
+	LrgSurroundings          mean;
+	gdouble                  crept[4], bare[2], middle = 0.0, least = HUGE_VAL, most = 0.0;
+	guint                    i;
+
+	/* it is not said there what bare steel lost; as much as on the ship of Pelissier */
+	steel = lrg_substance_new_from_data (lrg_substance_library_get_default (), "steel-shore",
+	                                     "type: material\nbased-on: mild-steel\ncorrosion-rate: 199 um/year\n", -1, &error);
+	g_assert_no_error (error);
+	lrg_surroundings_init (&mean);
+	mean.sun = mean.rain = 0.0;
+	lrg_climate_set_mean (shore, &mean, 0.0);
+	lrg_climate_set_temperature (shore, 283.15, 0.0, 0.0);
+	for (i = 0; i < 4; i++)
+	{
+		g_autoptr(LrgAgeing)         plate = lrg_ageing_new_of (steel, 0.004, 1);
+		g_autoptr(LrgAgeing)         zinc = lrg_ageing_new_of (get ("zinc"), 75e-6, 1);
+		g_autoptr(LrgAgeing)         paint = lrg_ageing_new_of (get ("paint"), 3e-4, 1);
+		g_autoptr(LrgAgeingSettings) own = lrg_ageing_settings_new (NULL);
+
+		/* ordinary, over zinc, a good one, a poor one */
+		lrg_ageing_settings_set (own, "decay", 1.0);
+		if (i > 1)
+			lrg_ageing_settings_set (own, "creep-quality", i == 2 ? 1.0 : 0.0);
+		lrg_ageing_set_settings (plate, own);
+		lrg_ageing_set_climate (plate, shore);
+		if (i == 1)
+			g_assert_true (lrg_ageing_add_coat (plate, zinc));
+		g_assert_true (lrg_ageing_add_coat (plate, paint));
+		lrg_ageing_scratch (plate, 1.0, 1e-3);
+		lrg_ageing_look (plate, (i == 1 ? 6.0 : 2.0) * LRG_YEAR);
+		crept[i] = 1e3 * lrg_ageing_get_creep (plate);
+		if (i < 2)
+		{
+			(void) lrg_ageing_get_amount (plate, "corrosion", &bare[i]);
+			/* where it is lifted off zinc, there is zinc */
+			g_assert_cmpfloat_with_epsilon (lrg_ageing_get_bare_share (plate), 1e-3 + (i == 0 ? 2e-3 * crept[0] : 0.0), 2e-4);
+		}
+	}
+	for (i = 0; i < G_N_ELEMENTS (without); i++)
+	{
+		middle += log (without[i]) / G_N_ELEMENTS (without);
+		least = MIN (least, without[i]);
+		most = MAX (most, without[i]);
+	}
+	middle = exp (middle);
+	physics_check ("ageing", "Rust under ten coatings without zinc, 2 years by the sea, their middle", "FHWA-RD-03-032, table 11", "mm", middle, crept[0], 0.5 * middle);
+	physics_check ("ageing", "What zinc under the paint leaves of that after 6 years", "Pelissier and others 2022, 0.28 and 0.43", "", 0.355,
+	               crept[1] / (3.0 * crept[0]), 0.08);
+	/* most of them are between a good one and a poor one */
+	g_test_message ("%.1f mm, good %.1f, poor %.1f; measured %.1f to %.1f", crept[0], crept[2], crept[3], least, most);
+	g_assert_cmpfloat_with_epsilon (crept[2], 0.5 * crept[0], 1e-6);
+	g_assert_cmpfloat_with_epsilon (crept[3], 2.0 * crept[0], 1e-6);
+	for (i = middle = 0; i < G_N_ELEMENTS (without); i++)
+		middle += without[i] >= 0.9 * crept[2] && without[i] <= 1.1 * crept[3] ? 1.0 : 0.0;
+	g_assert_cmpfloat (middle, >=, 7.0);
+	/* steel in the scratch rusts without zinc and is spared with it */
+	g_assert_cmpfloat (bare[1], <, 0.05 * bare[0]);
+}
+
+/* First years outdoors at places that nobody chose for the formula of ISO 9223 or for the
+ * library: UN/ECE (Panchenko and Marshakov 2017, Materials 10, 422, table 2; Panchenko and
+ * others 2018, AIMS Materials Science 5, 624, table 1), the first year at all that have the
+ * three metals, and for aluminium twelve in the cold of Russia (there, table 3).  SO2 is
+ * 0.8 mg/(m2 day) for each ug/m3 (ISO 9223).  The standard promises -33 to +50 %, and -50
+ * to +100 % for aluminium. */
+static void
+test_places (void)
+{
+	static const struct { gdouble t, rh, so2, lost[3]; } europe[] = {
+		{ 9.5, 79, 77.5, { 438, 14.89, 10.87 } }, { 7.0, 77, 19.7, { 224, 8.95, 15.04 } }, { 9.6, 73, 83.3, { 557, 16.41, 27.59 } },
+		{ 3.1, 78, 6.3, { 132, 8.92, 11.87 } }, { 8.0, 82, 9.4, { 133, 8.35, 11.42 } }, { 9.9, 83, 10.1, { 232, 9.93, 13.37 } },
+		{ 7.6, 78, 16.8, { 264, 10.36, 5.33 } }, { 7.6, 78, 19.6, { 263, 9.76, 4.40 } }, { 6.0, 83, 3.3, { 147, 8.31, 10.71 } },
+		{ 14.1, 66, 18.4, { 222, 7.74, 3.12 } }, { 14.0, 64, 3.3, { 45, 3.37, 3.54 } }, { 5.5, 73, 19.2, { 181, 10.32, 4.14 } },
+		{ 5.5, 83, 0.9, { 185, 7.18, 11.47 } }, { 5.5, 75, 3.3, { 149, 9.88, 14.68 } }, { 14.6, 69, 9.6, { 176, 10.72, 15.48 } },
+		{ 12.3, 67, 58.1, { 214, 13.61, 18.96 } }
+	};
+	static const gdouble russia[][4] = {
+		{ -12.2, 80, 3, 0.177 }, { -16.6, 71, 3, 0.189 }, { -11, 70, 5, 0.242 }, { -12, 72, 3, 0.164 }, { -13.2, 71, 10, 0.474 }, { -6.5, 72, 5, 0.280 },
+		{ 1.4, 69, 3, 0.310 }, { -6.2, 72, 5, 0.205 }, { -0.9, 77, 3, 0.285 }, { 2.5, 70, 3, 0.259 }, { 3.6, 67, 3, 0.258 }, { -0.7, 76, 10, 0.285 }
+	};
+	static const gchar * const metals[] = { "mild-steel", "zinc", "copper", "aluminium" };
+	guint                      m, i;
+
+	for (m = 0; m < 4; m++)
+	{
+		const guint   n = m < 3 ? G_N_ELEMENTS (europe) : G_N_ELEMENTS (russia);
+		LrgSubstance *metal = get (metals[m]);
+		const gdouble density = lrg_substance_ask (metal, "density", 293.15, 0.0, 0.0);
+		gdouble       mean = 0.0;
+
+		for (i = 0; i < n; i++)
+		{
+			g_autoptr(LrgAgeing)  plate = lrg_ageing_new_of (metal, 0.01, 1);
+			g_autoptr(LrgClimate) place = lrg_climate_new ("country");
+			LrgSurroundings       s;
+			gdouble               lost;
+
+			lrg_surroundings_init (&s);
+			s.temperature = 273.15 + (m < 3 ? europe[i].t : russia[i][0]);
+			s.humidity = 0.01 * (m < 3 ? europe[i].rh : russia[i][1]);
+			s.sulphur = 0.8 * MAX (m < 3 ? europe[i].so2 : russia[i][2], 1.0);
+			/* inland, less than 1.5 */
+			s.salt = 1.5;
+			lrg_climate_set_mean (place, &s, 0.0);
+			lrg_climate_set_temperature (place, s.temperature, 0.0, 0.0);
+			lrg_ageing_set_climate (plate, place);
+			lrg_ageing_look (plate, LRG_YEAR);
+			lost = 1e3 * density * lrg_ageing_get_amount (plate, "corrosion", NULL);
+			mean += log (lost / (m < 3 ? europe[i].lost[m] : russia[i][3])) / n;
+			g_test_message ("%s at %.1f C: %.3g g/m2, measured %.3g", metals[m], s.temperature - 273.15, lost, m < 3 ? europe[i].lost[m] : russia[i][3]);
+		}
+		mean = exp (mean);
+		physics_check ("ageing", physics_words ("%s, first years at %u places, lost by what was measured", metals[m], n),
+		               m < 3 ? "UN/ECE; Panchenko and others 2017, 2018" : "Panchenko and others 2018, table 3", "", 1.0, mean, m < 3 ? 0.33 : 0.5);
+	}
+}
+
 /* A painted plate with a scratch: rust is where the numbers say, no more. */
 static void
 test_map (void)
@@ -368,6 +495,8 @@ main (int   argc,
 	g_test_add_func ("/ageing-library/eurocodes", test_eurocodes);
 	g_test_add_func ("/ageing-library/condition", test_condition);
 	g_test_add_func ("/ageing-library/creep", test_creep);
+	g_test_add_func ("/ageing-library/creep-elsewhere", test_creep_elsewhere);
+	g_test_add_func ("/ageing-library/places", test_places);
 	g_test_add_func ("/ageing-library/map", test_map);
 	return g_test_run ();
 }

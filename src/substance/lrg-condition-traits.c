@@ -83,5 +83,6 @@ lrg_condition_traits_init (LrgConditionTraits  *traits,
 	traits->corrosion_power = CLAMP (v[6], 0.05, 1.0);
 	traits->corrosion = v[5] * 365.25 * 86400.0 * pow (8766.0 / 4000.0, traits->corrosion_power);
 	traits->sides = drinks && thickness < THIN ? 2.0 : 1.0;
+	traits->creep = 1.0;
 	return known;
 }

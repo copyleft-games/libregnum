@@ -138,6 +138,17 @@ G_GNUC_INTERNAL
 void _lrg_ageing_get_shade (LrgAgeing *self,
                             gdouble    loss,
                             gdouble   *out_color);
+/* how fast rust goes under its paint where bare metal loses "creep-loss" in a year, m/s; what
+ * zinc under that leaves of the speed, and of the rust of open spots; and what another metal
+ * beside it makes of that */
+G_GNUC_INTERNAL
+gdouble _lrg_ageing_get_creep_rate (LrgAgeing *self);
+G_GNUC_INTERNAL
+gdouble _lrg_ageing_get_creep_slowed (LrgAgeing *self);
+G_GNUC_INTERNAL
+gdouble _lrg_ageing_get_spared (LrgAgeing *self);
+G_GNUC_INTERNAL
+gdouble _lrg_ageing_get_beside (LrgAgeing *self);
 /* m that a bare face of it loses in a first year in its climate, without the factor of the
  * part, and the power of time it goes on with */
 G_GNUC_INTERNAL
