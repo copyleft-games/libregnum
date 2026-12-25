@@ -143,6 +143,11 @@ G_GNUC_INTERNAL void          _lrg_air_gas_set_room_state (LrgAirGas        *sel
                                                            const gdouble    *mass,
                                                            gdouble           energy);
 
+/* m3 of a room that are full of liquid; @out_whole: with its air. */
+G_GNUC_INTERNAL gdouble       _lrg_air_gas_get_liquid    (LrgAirGas        *self,
+                                                          guint             room,
+                                                          gdouble          *out_whole);
+
 /* What came into a room since the last call that no flow brought: sources,
  * fires, lrg_air_gas_release() and the like.  @out_height is the height it
  * came in at for each species, or a number that is none where that is not
@@ -188,12 +193,29 @@ G_GNUC_INTERNAL void     _lrg_air_mix              (const gdouble *mass,
 G_GNUC_INTERNAL gboolean _lrg_air_gas_get_mix      (LrgAirGas     *self,
                                                     guint          room,
                                                     AirMix        *out);
-/* Gives a room mass and energy, or takes them.  Outside they go to what has left
- * (FALSE). */
+/* Gives a room mass and energy, or takes them, at a height; NAN: all over it.
+ * Outside they go to what has left (FALSE). */
 G_GNUC_INTERNAL gboolean _lrg_air_gas_exchange     (LrgAirGas     *self,
                                                     guint          room,
+                                                    gdouble        height,
                                                     const gdouble *mass,         /* one of each species, or NULL */
                                                     gdouble        energy);
+/* What @kg of the air at a height of a room are made of, for who takes them with
+ * _lrg_air_gas_exchange(); returns the enthalpy they have.  It is that of the layer
+ * there when an LrgAirLayers knows better than the room. */
+G_GNUC_INTERNAL gdouble  _lrg_air_gas_look_at      (LrgAirGas     *self,
+                                                    guint          room,
+                                                    gdouble        height,
+                                                    gdouble        kg,
+                                                    gdouble       *out_mass);
+typedef gboolean (*AirLookFunc) (guint          room,
+                                 gdouble        height,
+                                 gdouble       *out_part,        /* of each species, by mass */
+                                 gdouble       *out_enthalpy,    /* J/kg */
+                                 gpointer       data);
+G_GNUC_INTERNAL void     _lrg_air_gas_set_look     (LrgAirGas     *self,
+                                                    AirLookFunc    func,
+                                                    gpointer       data);
 /* How many m3 of a room are full of liquid.  Its air is pressed together or drawn
  * apart: returns the joules that did. */
 G_GNUC_INTERNAL gdouble  _lrg_air_gas_set_liquid   (LrgAirGas     *self,

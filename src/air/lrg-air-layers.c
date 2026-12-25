@@ -77,9 +77,11 @@ typedef struct
 {
 	gdouble mass[LRG_AIR_N_SPECIES];
 	gdouble energy;
-	gdouble volume;                      /* m3 of the room at that height */
+	gdouble volume;                      /* m3 of the air of the room at that height */
 	gdouble low;                         /* in the world */
 	gdouble high;
+	gdouble whole;                       /* m3, and @low, without liquid in it */
+	gdouble base;
 	/* follow from those */
 	gdouble total;
 	gdouble temperature;
@@ -101,8 +103,11 @@ typedef struct
 typedef struct
 {
 	guint   room;
-	guint   first;                       /* in self->layers */
+	guint   first;                       /* in self->layers, of those over the liquid */
 	guint   n;
+	guint   all_first;                   /* and with those that are full of it */
+	guint   all_n;
+	gdouble liquid;                      /* m3 that these layers know of */
 	gdouble volume;                      /* of the room, as the gas has it */
 	gdouble height;                      /* of its middle, as the gas has it */
 	gdouble pressure;                    /* of the room, as the gas has it */
@@ -361,6 +366,117 @@ layers_for (LrgAirLayers     *self,
 	return (guint) CLAMP (ceil (want), 1.0, (gdouble) MOST_LAYERS);
 }
 
+static void fill_from_gas (LrgAirLayers *self,
+                           Room         *room);
+
+/* Liquid fills a room from below: the layers under it are none, and the one it
+ * reaches into is thinner. */
+static void
+drown_layers (LrgAirLayers *self,
+              Room         *room,
+              gdouble       liquid)
+{
+	gdouble left = liquid;
+	gdouble spare = 0.0;
+	guint   drowned = 0;
+	guint   k;
+
+	for (k = 0; k < room->all_n; k++)
+	{
+		Layer        *layer = &g_array_index (self->layers, Layer, room->all_first + k);
+		const gdouble take = CLAMP (left, 0.0, layer->whole);
+		const gdouble dry = layer->whole - take;
+
+		left -= take;
+		layer->low = layer->base + (layer->whole > 0.0 ? take / layer->whole : 0.0) * (layer->high - layer->base);
+		/* the last film of one counts with the next */
+		if (take > 0.0 && k + 1u < room->all_n && dry < 0.02 * layer->whole)
+		{
+			spare += dry;
+			layer->volume = 0.0;
+			drowned++;
+			continue;
+		}
+		layer->volume = MAX (dry + spare, 1e-9 * layer->whole);
+		spare = 0.0;
+	}
+	room->first = room->all_first + drowned;
+	room->n = room->all_n - drowned;
+	room->liquid = liquid;
+}
+
+/* The liquid in a room has risen or fallen: its air moves up or down like a
+ * piston, no layer passes another, and all of it is there afterwards.  The work
+ * of that comes with what the gas was given. */
+static void
+follow_liquid (LrgAirLayers *self,
+               Room         *room)
+{
+	Layer         old[MOST_LAYERS];
+	gdouble       whole;
+	const gdouble liquid = _lrg_air_gas_get_liquid (self->gas, room->room, &whole);
+	const guint   first = room->first;
+	const guint   n = room->n;
+	gdouble       had = 0.0;
+	gdouble       has = 0.0;
+	gdouble       at = 0.0;
+	guint         i;
+	guint         k;
+	guint         s;
+
+	if (!(whole > 0.0) || fabs (liquid - room->liquid) <= 1e-7 * whole)
+		return;
+	for (i = 0; i < n; i++)
+	{
+		old[i] = *layer_of (self, room, i);
+		had += old[i].volume;
+	}
+	drown_layers (self, room, liquid);
+	room->volume = whole - liquid;
+	for (k = 0; k < room->all_n; k++)
+	{
+		Layer *layer = &g_array_index (self->layers, Layer, room->all_first + k);
+
+		memset (layer->mass, 0, sizeof layer->mass);
+		layer->energy = 0.0;
+	}
+	for (k = 0; k < room->n; k++)
+		has += layer_of (self, room, k)->volume;
+	if (!(had > 0.0) || !(has > 0.0))
+	{
+		fill_from_gas (self, room);
+		return;
+	}
+	for (k = 0; k < room->n; k++)
+	{
+		Layer        *layer = layer_of (self, room, k);
+		const gdouble low = at / has;
+		const gdouble high = k + 1u < room->n ? (at + layer->volume) / has : 1.0;
+		gdouble       from = 0.0;
+
+		for (i = 0; i < n; i++)
+		{
+			const gdouble to = i + 1u < n ? from + old[i].volume / had : 1.0;
+			const gdouble both = MIN (high, to) - MAX (low, from);
+
+			if (both > 0.0)
+			{
+				const gdouble part = both / (to - from);
+
+				for (s = 0; s < LRG_AIR_N_SPECIES; s++)
+					layer->mass[s] += part * old[i].mass[s];
+				layer->energy += part * old[i].energy;
+			}
+			from = to;
+		}
+		at += layer->volume;
+		settle_layer (layer, room->pressure);
+	}
+	/* a flame is in the same air as before, or near it */
+	room->burn_from = (guint) CLAMP ((gint) (room->burn_from + first) - (gint) room->first, 0, (gint) room->n - 1);
+	room->burn_to = (guint) CLAMP ((gint) (room->burn_to + first) - (gint) room->first, (gint) room->burn_from, (gint) room->n - 1);
+}
+
 /* The air of a room from the gas, the same at every height. */
 static void
 fill_from_gas (LrgAirLayers *self,
@@ -510,6 +626,19 @@ air_before (LrgAirLayers *self,
 	return FALSE;
 }
 
+/* Who takes a room as the gas has it has all that came into it. */
+static void
+forget_given (LrgAirLayers *self,
+              const Room   *room)
+{
+	gdouble mass[LRG_AIR_N_SPECIES];
+	gdouble height[LRG_AIR_N_SPECIES];
+	gdouble energy;
+	gdouble at;
+
+	_lrg_air_gas_take_given (self->gas, room->room, mass, height, &energy, &at);
+}
+
 void
 lrg_air_layers_set_snapshot (LrgAirLayers   *self,
                              LrgAirSnapshot *snapshot)
@@ -578,7 +707,14 @@ lrg_air_layers_set_snapshot (LrgAirLayers   *self,
 		}
 		g_array_index (self->index, gint, known->id) = (gint) self->rooms->len;
 		for (k = 0; k < room.n; k++)
+		{
+			fresh[k].whole = fresh[k].volume;
+			fresh[k].base = fresh[k].low;
 			g_array_append_val (self->layers, fresh[k]);
+		}
+		room.all_first = room.first;
+		room.all_n = room.n;
+		drown_layers (self, &room, _lrg_air_gas_get_liquid (self->gas, known->id, &height));
 		g_array_append_val (self->rooms, room);
 	}
 	/* what each room had at that height before, then held to what the gas has */
@@ -604,6 +740,7 @@ lrg_air_layers_set_snapshot (LrgAirLayers   *self,
 			}
 			settle_layer (layer, room->pressure);
 		}
+		forget_given (self, room);
 		if (found <= 0.0)
 			fill_from_gas (self, room);
 		/* a room that was parted or joined keeps the shape of its profile and
@@ -1586,7 +1723,10 @@ one_part (LrgAirLayers *self,
 	lrg_air_gas_get_outside (self->gas, &outside);
 	read_rooms (self);
 	for (i = 0; first && i < self->rooms->len; i++)
+	{
+		follow_liquid (self, &g_array_index (self->rooms, Room, i));
 		take_given (self, &g_array_index (self->rooms, Room, i), whole);
+	}
 	for (i = 0; i < self->ways->len; i++)
 		through_way (self, &g_array_index (self->ways, Way, i), &outside, dt);
 	/* what is blown in through a way stirs the room it comes into: the whole
@@ -1649,6 +1789,8 @@ lrg_air_layers_take_from_gas (LrgAirLayers *self)
 		Room *room = &g_array_index (self->rooms, Room, i);
 
 		room->pressure = room->pressure > 0.0 ? room->pressure : 101325.0;
+		follow_liquid (self, room);
+		forget_given (self, room);
 		match_gas (self, room);
 	}
 	/* what a saved game or a host put there is no loss of ours */
@@ -2107,6 +2249,8 @@ lrg_air_layers_finalize (GObject *object)
 	LrgAirLayers *self = LRG_AIR_LAYERS (object);
 
 	g_clear_pointer (&self->snap, lrg_air_snapshot_unref);
+	if (self->gas != NULL)
+		_lrg_air_gas_set_look (self->gas, NULL, NULL);
 	g_clear_object (&self->gas);
 	g_array_unref (self->layers);
 	g_array_unref (self->rooms);
@@ -2224,6 +2368,30 @@ lrg_air_layers_init (LrgAirLayers *self)
 	self->gravity = 9.81;
 }
 
+/* For who takes air out of a room at a height (AirLookFunc). */
+static gboolean
+look_at (guint     room,
+         gdouble   height,
+         gdouble  *out_part,
+         gdouble  *out_enthalpy,
+         gpointer  data)
+{
+	LrgAirLayers *self = data;
+	const Room   *found = room_of (self, room);
+	const Layer  *layer;
+	guint         s;
+
+	if (found == NULL || found->n == 0)
+		return FALSE;
+	layer = layer_of (self, found, layer_at (self, found, height));
+	if (!(layer->total > 0.0))
+		return FALSE;
+	for (s = 0; s < LRG_AIR_N_SPECIES; s++)
+		out_part[s] = layer->mass[s] / layer->total;
+	*out_enthalpy = layer->enthalpy;
+	return TRUE;
+}
+
 LrgAirLayers *
 lrg_air_layers_new (LrgAirGas *gas)
 {
@@ -2233,5 +2401,6 @@ lrg_air_layers_new (LrgAirGas *gas)
 
 	self = g_object_new (LRG_TYPE_AIR_LAYERS, NULL);
 	self->gas = g_object_ref (gas);
+	_lrg_air_gas_set_look (gas, look_at, self);
 	return self;
 }

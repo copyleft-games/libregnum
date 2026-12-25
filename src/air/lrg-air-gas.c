@@ -89,6 +89,11 @@ typedef struct
 	gdouble  energy;
 	gdouble  energy_moment;
 	gdouble  energy_placed;
+	/* between which heights those were: what comes in high and goes out low has its
+	 * mean anywhere */
+	gboolean any;
+	gdouble  least;
+	gdouble  most;
 } Given;
 
 typedef struct
@@ -212,6 +217,8 @@ struct _LrgAirGas
 
 	/* for the solver, one number a zone */
 	GArray             *work;
+	AirLookFunc     look;          /* LrgAirLayers knows its air by height */
+	gpointer        look_data;
 };
 
 G_DEFINE_FINAL_TYPE (LrgAirGas, lrg_air_gas, G_TYPE_OBJECT)
@@ -508,6 +515,12 @@ note_given (Zone          *zone,
 	gdouble energy = zone->energy - before->energy;
 	guint   s;
 
+	if (isfinite (height))
+	{
+		zone->given.least = zone->given.any ? MIN (zone->given.least, height) : height;
+		zone->given.most = zone->given.any ? MAX (zone->given.most, height) : height;
+		zone->given.any = TRUE;
+	}
 	for (s = 0; s < LRG_AIR_N_SPECIES; s++)
 	{
 		gdouble mass = zone->mass[s] - before->mass[s];
@@ -1886,11 +1899,13 @@ _lrg_air_gas_get_mix (LrgAirGas *self,
 gboolean
 _lrg_air_gas_exchange (LrgAirGas     *self,
                        guint          room,
+                       gdouble        height,
                        const gdouble *mass,
                        gdouble        energy)
 {
 	const gint number = zone_of_room (self, room);
 	Zone      *z = zone_at (self, number);
+	ZoneSum    before;
 	guint      i;
 
 	if (number == OUTSIDE)
@@ -1900,11 +1915,52 @@ _lrg_air_gas_exchange (LrgAirGas     *self,
 		self->lost_energy += energy;
 		return FALSE;
 	}
+	zone_sum (z, &before);
 	for (i = 0; mass != NULL && i < LRG_AIR_N_SPECIES; i++)
 		z->mass[i] = MAX (z->mass[i] + mass[i], 0.0);
 	z->energy = MAX (z->energy + energy, 0.0);
 	settle (z);
+	note_given (z, &before, height);
 	return TRUE;
+}
+
+gdouble
+_lrg_air_gas_look_at (LrgAirGas *self,
+                      guint      room,
+                      gdouble    height,
+                      gdouble    kg,
+                      gdouble   *out_mass)
+{
+	const gint  number = zone_of_room (self, room);
+	const Zone *z = zone_at (self, number);
+	gdouble     enthalpy;
+	guint       i;
+
+	if (number != OUTSIDE && self->look != NULL && isfinite (height) &&
+	    self->look (room, height, out_mass, &enthalpy, self->look_data))
+	{
+		for (i = 0; i < LRG_AIR_N_SPECIES; i++)
+		{
+			out_mass[i] *= kg;
+			/* a thin layer that has not enough of it: the room gives the rest */
+			if (out_mass[i] > 0.5 * z->mass[i])
+				break;
+		}
+		if (i == LRG_AIR_N_SPECIES && kg * enthalpy < 0.5 * z->energy)
+			return kg * enthalpy;
+	}
+	for (i = 0; i < LRG_AIR_N_SPECIES; i++)
+		out_mass[i] = z->total > 0.0 ? kg * z->mass[i] / z->total : 0.0;
+	return kg * z->enthalpy;
+}
+
+void
+_lrg_air_gas_set_look (LrgAirGas   *self,
+                       AirLookFunc  func,
+                       gpointer     data)
+{
+	self->look = func;
+	self->look_data = data;
 }
 
 gdouble
@@ -1915,6 +1971,7 @@ _lrg_air_gas_set_liquid (LrgAirGas *self,
 	const gint    number = zone_of_room (self, room);
 	Zone         *z = zone_at (self, number);
 	const gdouble whole = z->volume + z->liquid;
+	ZoneSum       sum;
 	gboolean      fresh;
 	gdouble       before;
 	gdouble       had;
@@ -1922,6 +1979,7 @@ _lrg_air_gas_set_liquid (LrgAirGas *self,
 
 	if (number == OUTSIDE)
 		return 0.0;
+	zone_sum (z, &sum);
 	fresh = z->fresh;
 	z->fresh = FALSE;
 	if (fabs (volume - z->liquid) < 1e-12 * whole)
@@ -1945,11 +2003,13 @@ _lrg_air_gas_set_liquid (LrgAirGas *self,
 		self->lost_energy += less * z->energy;
 		z->energy -= less * z->energy;
 		settle (z);
+		note_given (z, &sum, (gdouble) NAN);
 		return 0.0;
 	}
 	if (z->pressure > 0.0)
 		z->energy = MIN (z->energy * pow (before / z->volume, z->gamma - 1.0), MAX (z->energy, z->total * energy_of (0, HOTTEST)));
 	settle (z);
+	note_given (z, &sum, (gdouble) NAN);
 	return z->energy - had;
 }
 
@@ -2872,6 +2932,23 @@ _lrg_air_gas_get_ways (LrgAirGas *self,
 		way.high = MAX (link->high, link->low);
 		way.area = link->area;
 		way.net = link->ab - link->ba;
+		/* liquid that stands in it leaves less of it; once it is over it, air comes
+		 * through only as bubbles, at the height where they come up */
+		if (link->weight > 0.0 && (link->kind == LINK_OPENING || link->kind == LINK_CRACK))
+		{
+			const gdouble wet = MAX (link->wet[0], link->wet[1]);
+
+			if (wet >= link->high - 1e-3)
+			{
+				way.kind = AIR_WAY_FAN;
+				way.low = way.high = wet;
+			}
+			else if (wet > way.low)
+			{
+				way.area *= (way.high - wet) / (way.high - way.low);
+				way.low = wet;
+			}
+		}
 		if (way.room[0] != 0 || way.room[1] != 0)
 			g_array_append_val (out, way);
 	}
@@ -2909,6 +2986,23 @@ _lrg_air_gas_get_room_state (LrgAirGas *self,
 	*out_volume = zone->volume;
 	*out_height = zone->height;
 	return TRUE;
+}
+
+gdouble
+_lrg_air_gas_get_liquid (LrgAirGas *self,
+                         guint      room,
+                         gdouble   *out_whole)
+{
+	const gint  number = zone_of_room (self, room);
+	const Zone *zone = zone_at (self, number);
+
+	if (number == OUTSIDE)
+	{
+		*out_whole = 0.0;
+		return 0.0;
+	}
+	*out_whole = zone->volume + zone->liquid;
+	return zone->liquid;
 }
 
 void
@@ -2962,11 +3056,11 @@ _lrg_air_gas_take_given (LrgAirGas *self,
 	{
 		out_mass[s] = zone->given.mass[s];
 		if (fabs (zone->given.placed[s]) > 1e-12 * MAX (fabs (zone->given.mass[s]), 1e-9))
-			out_height[s] = zone->given.moment[s] / zone->given.placed[s];
+			out_height[s] = CLAMP (zone->given.moment[s] / zone->given.placed[s], zone->given.least, zone->given.most);
 	}
 	*out_energy = zone->given.energy;
 	if (fabs (zone->given.energy_placed) > 1e-12 * MAX (fabs (zone->given.energy), 1.0))
-		*out_energy_height = zone->given.energy_moment / zone->given.energy_placed;
+		*out_energy_height = CLAMP (zone->given.energy_moment / zone->given.energy_placed, zone->given.least, zone->given.most);
 	memset (&zone->given, 0, sizeof zone->given);
 }
 

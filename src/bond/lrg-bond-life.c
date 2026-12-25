@@ -1072,7 +1072,7 @@ wet_wall (AirWall *wall,
 	heat = _lrg_air_species_enthalpy (LRG_AIR_WATER_VAPOUR, mix.temperature) - _lrg_bond_enthalpy (w->self, 0, BOND_COLD);
 	kg = CLAMP (kg, -10.0 * wall->capacity * wall->area / heat, 10.0 * wall->capacity * wall->area / heat);
 	gas[LRG_AIR_WATER_VAPOUR] = -kg;
-	(void) _lrg_air_gas_exchange (w->self->gas, wall->room, gas, -kg * _lrg_air_species_enthalpy (LRG_AIR_WATER_VAPOUR, mix.temperature));
+	(void) _lrg_air_gas_exchange (w->self->gas, wall->room, (gdouble) NAN, gas, -kg * _lrg_air_species_enthalpy (LRG_AIR_WATER_VAPOUR, mix.temperature));
 	w->self->gas_made[LRG_AIR_WATER_VAPOUR] -= kg;
 	w->self->liquid_made[0] += kg;
 	w->self->film += kg;
@@ -1193,7 +1193,7 @@ live_fog (LrgBond *self,
 			g_hash_table_insert (self->fog, GUINT_TO_POINTER (room), fog);
 		}
 		gas[LRG_AIR_WATER_VAPOUR] = -kg;
-		(void) _lrg_air_gas_exchange (self->gas, room, gas, -kg * with);
+		(void) _lrg_air_gas_exchange (self->gas, room, (gdouble) NAN, gas, -kg * with);
 		fog->mass += kg;
 		self->gas_made[LRG_AIR_WATER_VAPOUR] -= kg;
 		self->liquid_made[0] += kg;
@@ -1269,7 +1269,7 @@ live_floors (LrgBond *self,
 		joules = afford (joules, NULL, finite ? &mix : NULL);
 		self->flow_temperature -= joules / (_lrg_bond_flow_mass (self) * self->liquids[k].vol->heat_capacity);
 		if (finite)
-			(void) _lrg_air_gas_exchange (self->gas, r->room, NULL, joules);
+			(void) _lrg_air_gas_exchange (self->gas, r->room, r->point[1], NULL, joules);
 		else
 			self->heat -= joules;
 		{
@@ -1279,6 +1279,8 @@ live_floors (LrgBond *self,
 			over.vessel = -1;
 			over.room = r->room;
 			over.finite = finite;
+			over.surface = r->point[1];
+			over.point[1] = (gfloat) r->point[1];
 			over.mix = mix;
 			dissolve (self, &over, self->flow_solved, lrg_liquid_flow_get_volume (self->flow), r->area, self->flow_temperature, dt);
 			mix = over.mix;
@@ -1319,7 +1321,7 @@ live_floors (LrgBond *self,
 		with = _lrg_air_species_enthalpy (vapour, kg > 0.0 ? self->flow_temperature : mix.temperature);
 		self->flow_given -= r->most;
 		gas[vapour] = kg;
-		(void) _lrg_air_gas_exchange (self->gas, r->room, gas, kg * with);
+		(void) _lrg_air_gas_exchange (self->gas, r->room, r->point[1], gas, kg * with);
 		_lrg_bond_flood_room (self, r->room, -r->most);
 		self->liquid_made[k] -= kg;
 		self->gas_made[vapour] += kg;

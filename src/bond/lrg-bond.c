@@ -553,7 +553,7 @@ _lrg_bond_give_gas (LrgBond       *self,
 	if (self->gas != NULL)
 	{
 		/* its books have what goes outside */
-		(void) _lrg_air_gas_exchange (self->gas, end->room, mass, energy);
+		(void) _lrg_air_gas_exchange (self->gas, end->room, MAX ((gdouble) end->point[1], end->surface), mass, energy);
 		return;
 	}
 	for (i = 0; i < BOND_N; i++)
@@ -1503,6 +1503,7 @@ carry (LrgBond *self,
 	{
 		AirMix  mix;
 		gdouble part;
+		gdouble heat;
 		gdouble mass[BOND_N];
 		gdouble less[BOND_N];
 
@@ -1520,15 +1521,18 @@ carry (LrgBond *self,
 		if (a->vessel < 0 && a->finite && mix.volume < BOND_FILM * mix.liquid)
 			return;
 		for (k = 0; k < BOND_N; k++)
-		{
 			mass[k] = part * mix.mass[k];
+		heat = part * mix.total * mix.enthalpy;
+		/* out of a room goes what is at that height */
+		if (a->vessel < 0 && self->gas != NULL)
+			heat = _lrg_air_gas_look_at (self->gas, a->room, s->y[from], part * mix.total, mass);
+		for (k = 0; k < BOND_N; k++)
 			less[k] = -mass[k];
-		}
-		_lrg_bond_give_gas (self, a, less, -part * mix.total * mix.enthalpy);
+		_lrg_bond_give_gas (self, a, less, -heat);
 		if (s->under[to] && b->vessel < 0)
-			_lrg_bond_add_cloud (self, b, mass, part * mix.total * mix.enthalpy, 0.0);
+			_lrg_bond_add_cloud (self, b, mass, heat, 0.0);
 		else
-			_lrg_bond_give_gas (self, b, mass, part * mix.total * mix.enthalpy);
+			_lrg_bond_give_gas (self, b, mass, heat);
 		pipe->gas += sign * part * mix.total;
 		for (k = 0; k < 3; k++)
 			self->impulse[k] += part * mix.total * velocity[k];
@@ -1620,6 +1624,7 @@ gurgle (LrgBond        *self,
 		gdouble       volume;
 		gdouble       moved[BOND_K];
 		gdouble       temperature;
+		gdouble       heat;
 		AirMix        mix;
 		gdouble       mass[BOND_N];
 		gdouble       less[BOND_N];
@@ -1647,12 +1652,14 @@ gurgle (LrgBond        *self,
 			mix = self->outside;
 		part = MIN (volume / mix.volume, b->finite ? 0.5 : 1e9);
 		for (k = 0; k < BOND_N; k++)
-		{
 			mass[k] = part * mix.mass[k];
+		heat = part * mix.total * mix.enthalpy;
+		if (b->vessel < 0 && self->gas != NULL)
+			heat = _lrg_air_gas_look_at (self->gas, b->room, b->point[1], part * mix.total, mass);
+		for (k = 0; k < BOND_N; k++)
 			less[k] = -mass[k];
-		}
-		_lrg_bond_give_gas (self, b, less, -part * mix.total * mix.enthalpy);
-		_lrg_bond_give_gas (self, a, mass, part * mix.total * mix.enthalpy);
+		_lrg_bond_give_gas (self, b, less, -heat);
+		_lrg_bond_give_gas (self, a, mass, heat);
 		((BondPipe *) pipe)->liquid += (up == 0 ? 1.0 : -1.0) * volume;
 		((BondPipe *) pipe)->gas -= (up == 0 ? 1.0 : -1.0) * part * mix.total;
 	}
