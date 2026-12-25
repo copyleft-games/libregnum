@@ -15,6 +15,7 @@
 
 #include "../core/lrg-worker-team-private.h"
 #include "../graphics/lrg-gpu-compute.h"
+#include "lrg-liquid-box-private.h"
 #include "lrg-liquid.h"
 #include "lrg-liquid-matter.h"
 
@@ -30,6 +31,9 @@ G_BEGIN_DECLS
 #define LIQUID_MIX_WEIGHT  (11)
 #define LIQUID_MIX_THICK   (15)
 #define LIQUID_MIX_TENSION (19)
+
+/* A liquid that stands more than this before it flows, in Pa, is treated so. */
+#define LIQUID_YIELDS (0.1f)
 
 typedef struct _LiquidMix LiquidMix;
 
@@ -62,6 +66,7 @@ G_GNUC_INTERNAL LiquidMix *    _lrg_liquid_mix_new         (const gint    *n,
                                                             gfloat         dx,
                                                             guint          max,
                                                             LrgGpuCompute *compute,
+                                                            LiquidBox     *box,
                                                             GError       **error);
 G_GNUC_INTERNAL void           _lrg_liquid_mix_free        (LiquidMix *self);
 
@@ -114,6 +119,9 @@ G_GNUC_INTERNAL void           _lrg_liquid_mix_pull        (LiquidMix     *self,
                                                             gfloat        *u,
                                                             const gfloat  *blend,
                                                             gfloat         dt);
+
+/* Makes the programs that are needed by now, on the graphics card. */
+G_GNUC_INTERNAL void           _lrg_liquid_mix_get_ready   (LiquidMix *self);
 
 /* The same on the graphics card.  @u and @cell are of the last step. */
 G_GNUC_INTERNAL void           _lrg_liquid_mix_step_gpu    (LiquidMix    *self,

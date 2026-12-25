@@ -1751,6 +1751,7 @@ SOURCES := \
 	src/liquid/lrg-liquid-component.c \
 	src/liquid/lrg-liquid-air.c \
 	src/liquid/lrg-liquid-particles.c \
+	src/liquid/lrg-liquid-box.c \
 	src/liquid/lrg-liquid-viscous.c \
 	src/liquid/lrg-liquid-mix.c \
 	src/liquid/lrg-liquid-matter.c \

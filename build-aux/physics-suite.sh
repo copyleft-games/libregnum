@@ -111,6 +111,8 @@ test-liquid-laws /liquid/laws/matter
 test-liquid-thick /liquid/thick/film
 test-liquid-thick /liquid/thick/drop
 test-liquid-thick /liquid/thick/free
+test-liquid-thick /liquid/thick/thrown
+test-liquid-thick /liquid/thick/stands
 test-liquid-mix /liquid/mix/oil
 test-liquid-mix /liquid/mix/petrol
 test-liquid-mix /liquid/mix/mercury

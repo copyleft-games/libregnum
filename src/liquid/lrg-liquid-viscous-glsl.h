@@ -66,8 +66,8 @@
 	"	if (mine) atomicOr(used, 1u);\n" \
 	"	memoryBarrierShared();\n" \
 	"	barrier();\n" \
-	"	if (gl_LocalInvocationIndex == 0u && used != 0u)\n" \
-	"		list[atomicAdd(count, 1)] = gl_WorkGroupID.x | (gl_WorkGroupID.y << 10) | (gl_WorkGroupID.z << 20);\n" \
+	"	uvec3 g = uvec3(gl_WorkGroupID);\n" \
+	"	if (gl_LocalInvocationIndex == 0u && used != 0u) list[atomicAdd(count, 1)] = g.x | (g.y << 10) | (g.z << 20);\n" \
 	"}\n"
 
 /* apply_at() */
@@ -287,6 +287,56 @@ static const gchar viscous_count_glsl[] =
 	"	alpha = beta = gamma = error = 0.0;\n"
 	"}\n";
 
+/* What friction inside of a block of 4 x 4 x 4 nodes makes of the forces left
+ * over, by a few rounds of Chebyshev's that no other block has to wait for.  It
+ * is a better guess of where to go than each node alone has, and halves the
+ * rounds that all of them take part in.  No number of the block's equations by
+ * their diagonal is larger than 4: an edge holds four speeds, (a - b + c - d)2
+ * is at most 4 (a2 + b2 + c2 + d2).  So the guess is always one downhill. */
+#define VISCOUS_BLOCK \
+	"#ifdef BLOCKS\n" \
+	"layout(std430, binding = 8) readonly buffer Tight { vec4 hold[]; };\n" \
+	"shared vec4 zb[216];\n" \
+	"shared vec4 hb[216];\n" \
+	"vec3 guess(vec3 r, vec3 d, vec4 h) {\n" \
+	"	const float middle = 0.5 * (4.0 + LEAST);\n" \
+	"	const float reach = 0.5 * (4.0 - LEAST);\n" \
+	"	ivec3 l = ivec3(gl_LocalInvocationID) + 1;\n" \
+	"	int k = l.x + 6 * (l.y + 6 * l.z);\n" \
+	"	for (int j = int(gl_LocalInvocationIndex); j < 216; j += 64) { zb[j] = vec4(0.0); hb[j] = vec4(0.0); }\n" \
+	"	memoryBarrierShared();\n" \
+	"	barrier();\n" \
+	"	vec3 own = vec3(d.x > 0.0 ? 1.0 / d.x : 0.0, d.y > 0.0 ? 1.0 / d.y : 0.0, d.z > 0.0 ? 1.0 / d.z : 0.0);\n" \
+	"	vec3 way = r * d / middle;\n" \
+	"	vec3 v = way;\n" \
+	"	float last = reach / middle;\n" \
+	"	hb[k] = h;\n" \
+	"	zb[k].xyz = v;\n" \
+	"	for (int i = 1; i < SWEEPS; i++) {\n" \
+	"		memoryBarrierShared();\n" \
+	"		barrier();\n" \
+	"		vec3 xm = zb[k - 1].xyz, ym = zb[k - 6].xyz, zm = zb[k - 36].xyz;\n" \
+	"		vec3 xp = zb[k + 1].xyz, yp = zb[k + 6].xyz, zp = zb[k + 36].xyz;\n" \
+	"		vec4 hx = hb[k + 1], hy = hb[k + 6], hz = hb[k + 36];\n" \
+	"		vec3 f = own * v;\n" \
+	"		f.x -= 2.0 * (h.x * xp.x + hb[k - 1].x * xm.x) + hy.w * (yp.x + yp.y - zb[k + 5].y) + hz.z * (zp.x + zp.z - zb[k + 35].z)\n" \
+	"		     + h.w * (ym.x - v.y + xm.y) + h.z * (zm.x - v.z + xm.z);\n" \
+	"		f.y -= 2.0 * (h.x * yp.y + hb[k - 6].x * ym.y) + hx.w * (xp.x - zb[k - 5].x + xp.y) + hz.y * (zp.y + zp.z - zb[k + 30].z)\n" \
+	"		     + h.w * (xm.y - v.x + ym.x) + h.y * (zm.y - v.z + ym.z);\n" \
+	"		f.z -= 2.0 * (h.x * zp.z + hb[k - 36].x * zm.z) + hx.z * (xp.x - zb[k - 35].x + xp.z) + hy.y * (yp.y - zb[k - 30].y + yp.z)\n" \
+	"		     + h.z * (xm.z - v.x + zm.x) + h.y * (ym.z - v.y + zm.y);\n" \
+	"		float next = 1.0 / (2.0 * middle / reach - last);\n" \
+	"		way = next * last * way + 2.0 * next / reach * d * (r - f);\n" \
+	"		last = next;\n" \
+	"		v += way;\n" \
+	"		memoryBarrierShared();\n" \
+	"		barrier();\n" \
+	"		zb[k].xyz = v;\n" \
+	"	}\n" \
+	"	return v;\n" \
+	"}\n" \
+	"#endif\n"
+
 /* The first way to go: along the weight, or as the forces left over say. */
 static const gchar viscous_begin_glsl[] =
 	"layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;\n"
@@ -296,17 +346,27 @@ static const gchar viscous_begin_glsl[] =
 	"layout(std430, binding = 2) readonly buffer Rest { vec4 r[]; };\n"
 	VISCOUS_LISTED
 	VISCOUS_SUMS
+	VISCOUS_BLOCK
 	"uniform int fall;\n"
 	"uniform vec3 push;\n"
 	"void main() {\n"
 	"	ivec3 c = node();\n"
 	"	vec4 s = vec4(0.0);\n"
+	"#ifdef BLOCKS\n"
+	"	bool there = all(lessThanEqual(c, n));\n"
+	"	int at_ = there ? at(c) : 0;\n"
+	"	vec3 ahead = guess(there ? r[at_].xyz : vec3(0.0), there ? diagonal[at_].xyz : vec3(0.0), there ? hold[at_] : vec4(0.0));\n"
+	"#endif\n"
 	"	if (all(lessThanEqual(c, n))) {\n"
 	"		int i = at(c);\n"
 	"#ifdef PRESS\n"
 	"		vec4 q = vec4(diagonal[i].w > 0.0 ? r[i].x / diagonal[i].w : 0.0, 0.0, 0.0, 0.0);\n"
 	"#else\n"
+	"#ifdef BLOCKS\n"
+	"		vec4 q = vec4(ahead, 0.0);\n"
+	"#else\n"
 	"		vec4 q = r[i] * diagonal[i];\n"
+	"#endif\n"
 	"		if (fall == 1) q = vec4(push * vec3(greaterThan(diagonal[i].xyz, vec3(0.0))), 0.0);\n"
 	"#endif\n"
 	"		z[i] = q;\n"
@@ -499,28 +559,36 @@ static const gchar viscous_move_glsl[] =
 	"layout(std430, binding = 3) buffer Result { vec4 x[]; };\n"
 	"#endif\n"
 	VISCOUS_SUMS
+	VISCOUS_BLOCK
 	"void main() {\n"
 	"	ivec3 c = node();\n"
 	"	vec4 s = vec4(0.0);\n"
-	"	if (all(lessThanEqual(c, n))) {\n"
-	"		int i = at(c);\n"
+	"	bool there = all(lessThanEqual(c, n));\n"
+	"	int i = there ? at(c) : 0;\n"
+	"	vec4 d = vec4(0.0);\n"
+	"	vec4 left = vec4(0.0);\n"
+	"	if (there) {\n"
 	"#ifdef PRESS\n"
-	"		vec4 d = vec4(diagonal[i].w > 0.0 ? 1.0 / diagonal[i].w : 0.0, 0.0, 0.0, 0.0);\n"
+	"		if (diagonal[i].w > 0.0) d.x = 1.0 / diagonal[i].w;\n"
 	"#else\n"
-	"		vec4 d = diagonal[i];\n"
+	"		d = diagonal[i];\n"
 	"#endif\n"
-	"		if (d.x + d.y + d.z > 0.0) {\n"
-	"			vec4 left = r[i] - alpha * w[i];\n"
-	"			vec4 q = left * d;\n"
-	"			r[i] = left;\n"
-	"			z[i] = q;\n"
+	"		if (d.x + d.y + d.z > 0.0) left = r[i] - alpha * w[i];\n"
+	"	}\n"
+	"#ifdef BLOCKS\n"
+	"	vec4 q = vec4(guess(left.xyz, d.xyz, there ? hold[i] : vec4(0.0)), 0.0);\n"
+	"#else\n"
+	"	vec4 q = left * d;\n"
+	"#endif\n"
+	"	if (d.x + d.y + d.z > 0.0) {\n"
+	"		r[i] = left;\n"
+	"		z[i] = q;\n"
 	"#ifdef PRESS\n"
-	"			x[(n.x + 1) * (n.y + 1) * (n.z + 1) + i] += alpha * p[i].x;\n"
+	"		x[(n.x + 1) * (n.y + 1) * (n.z + 1) + i] += alpha * p[i].x;\n"
 	"#else\n"
-	"			x[i].xyz += alpha * p[i].xyz;\n"
+	"		x[i].xyz += alpha * p[i].xyz;\n"
 	"#endif\n"
-	"			s = vec4(dot(left.xyz, q.xyz), 0.0, dot(left.xyz, left.xyz), 0.0);\n"
-	"		}\n"
+	"		s = vec4(dot(left.xyz, q.xyz), 0.0, dot(left.xyz, left.xyz), 0.0);\n"
 	"	}\n"
 	"	add_up(s);\n"
 	"}\n";

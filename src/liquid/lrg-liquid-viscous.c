@@ -138,6 +138,8 @@ struct _LiquidViscous
 
 	/* graphics card */
 	LrgGpuCompute *compute;
+	LiquidBox     *box;            /* of who has this */
+	gboolean       blocks;         /* a guess for each block of nodes, not for each node */
 	LrgGpuProgram *programs[N_GPU];
 	LrgGpuBuffer  *buffers[N_KEEP];
 	guint          size[3];        /* groups of nodes */
@@ -883,9 +885,14 @@ _lrg_liquid_viscous_press (LiquidViscous *self,
 LiquidViscous *
 _lrg_liquid_viscous_new_gpu (LrgGpuCompute  *compute,
                              const gint     *n,
+                             LiquidBox      *box,
                              GError        **error)
 {
+	/* those that go over nodes, not over blocks that are listed */
+	static const gboolean over[N_GPU] = { [GPU_CELLS] = TRUE, [GPU_EDGES] = TRUE, [GPU_DIAGONAL] = TRUE, [GPU_CLEAR] = TRUE, [GPU_MARK] = TRUE,
+	                                      [GPU_WAYS] = TRUE };
 	static const gchar * const press[] = { "PRESS 1", NULL };
+	static const gchar * const blocks[] = { "BLOCKS 1", "SWEEPS 6", "LEAST 0.15", NULL };
 	const struct { const gchar *name; const gchar *source; gboolean press; } sources[N_GPU] = {
 		{ "liquid cells", viscous_cells_glsl, FALSE }, { "liquid edges", viscous_edges_glsl, FALSE },
 		{ "liquid diagonal", viscous_diagonal_glsl, FALSE }, { "liquid start", viscous_start_glsl, FALSE },
@@ -903,6 +910,9 @@ _lrg_liquid_viscous_new_gpu (LrgGpuCompute  *compute,
 	self->tolerance = 0.005f;
 	self->rounds = 300;
 	self->compute = g_object_ref (compute);
+	self->box = box;
+	/* one buffer more than everybody has */
+	self->blocks = lrg_gpu_compute_get_max_buffers (compute) >= 9;
 	self->friction.order = self->volume.order = self->crowd.order = self->rounds;
 	g_queue_init (&self->friction.told);
 	g_queue_init (&self->volume.told);
@@ -912,7 +922,9 @@ _lrg_liquid_viscous_new_gpu (LrgGpuCompute  *compute,
 	groups = self->size[0] * self->size[1] * self->size[2];
 	for (i = 0; i < N_GPU; i++)
 	{
-		self->programs[i] = lrg_gpu_program_new (compute, sources[i].name, sources[i].source, sources[i].press ? press : NULL, error);
+		const gchar * const *defines = sources[i].press ? press : self->blocks && (i == GPU_BEGIN || i == GPU_MOVE) ? blocks : NULL;
+
+		self->programs[i] = _lrg_liquid_box_program (over[i] ? box : NULL, compute, sources[i].name, sources[i].source, defines, error);
 		if (self->programs[i] == NULL)
 			goto failed;
 		if (i < GPU_COUNT)
@@ -942,8 +954,7 @@ static void
 run_nodes (LiquidViscous *self,
            guint          program)
 {
-	lrg_gpu_compute_dispatch (self->compute, self->programs[program], self->size[0], self->size[1], self->size[2]);
-	lrg_gpu_compute_barrier (self->compute, LRG_GPU_BARRIER_STORAGE);
+	_lrg_liquid_box_run (self->box, self->compute, self->programs[program], self->n);
 }
 
 static void
@@ -972,7 +983,9 @@ sum_up (LiquidViscous *self,
 		lrg_gpu_program_set_float (p, "tolerance", self->tolerance);
 	}
 	lrg_gpu_compute_dispatch_indirect (self->compute, p, course->state, G_STRUCT_OFFSET (CardState, one));
-	lrg_gpu_compute_barrier (self->compute, LRG_GPU_BARRIER_STORAGE | LRG_GPU_BARRIER_VERTEX);
+	/* only the end of a round says who is called next: to wait for that costs
+	 * as much as the round */
+	lrg_gpu_compute_barrier (self->compute, phase == 3 ? LRG_GPU_BARRIER_STORAGE : LRG_GPU_BARRIER_STORAGE | LRG_GPU_BARRIER_VERTEX);
 }
 
 /* A program that lists the blocks with liquid runs between these two. */
@@ -1015,7 +1028,7 @@ hear (LiquidViscous *self,
 	LrgGpuReadback *told;
 
 	while ((told = g_queue_peek_head (&course->told)) != NULL &&
-	       (wait || g_queue_get_length (&course->told) > 6 || lrg_gpu_readback_is_ready (told)))
+	       (wait || g_queue_get_length (&course->told) > 64 || lrg_gpu_readback_is_ready (told)))
 	{
 		GBytes *bytes = lrg_gpu_readback_get_bytes (told);
 
@@ -1027,12 +1040,11 @@ hear (LiquidViscous *self,
 			course->used = used;
 			course->error = s->error;
 			/* what is ordered and not needed costs little, what is missing
-			 * is made up for later: take back slowly.  Nothing to do says
-			 * nothing about the next time */
+			 * is made up for later: take back slowly */
 			if (!s->done)
 				course->order = self->rounds;
-			else if (used > 0)
-				course->order = CLAMP (MAX (used + used / 4 + 4, course->order * 9 / 10), 6, self->rounds);
+			else
+				course->order = CLAMP (MAX (used + used / 4 + 4, course->order * 3 / 4), 6, self->rounds);
 		}
 		g_object_unref (g_queue_pop_head (&course->told));
 	}
@@ -1068,6 +1080,8 @@ go_down_gpu (LiquidViscous *self,
 	guint           i;
 
 	hear (self, course, FALSE);
+	if (self->blocks && !pressure)
+		bind (self, KEEP_HOLD, 8);
 	bind (self, KEEP_WAY, 0);
 	bind (self, KEEP_AHEAD, 1);
 	bind (self, KEEP_SECOND, 2);
