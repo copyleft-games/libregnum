@@ -1085,7 +1085,7 @@ run_sleeve (Stage *stage)
 
 static const Caption jacket_captions[] = {
 	{ 0.0, 5.0, "Rain on a jacket of waxed cotton, and on a coat of wool" },
-	{ 5.0, 12.0, "A minute later: on wax it stands as beads until they are too heavy, and runs off" },
+	{ 5.0, 12.0, "Half a minute later: on wax it stands as beads until they are too heavy, and runs off" },
 	{ 12.0, 100.0, "Wool holds the drops for a while, then drinks them: it darkens and gets heavy" }
 };
 
@@ -1180,7 +1180,7 @@ run_jackets (Stage *stage)
 		{
 			guint i;
 
-			for (i = 0; i < 60 * 60; i++)
+			for (i = 0; i < 25 * 60; i++)
 				lrg_world3d_step (stage->world, 1.0f / 60.0f);
 		}
 		if (stage->frame > 1)
