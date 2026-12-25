@@ -1,0 +1,42 @@
+type: material
+title: Polystyrene, clear and solid (PS)
+class: plastic
+density: 1045 kg/m3
+stiffness: 3.3 GPa
+poisson-ratio: 0.33
+tensile-strength: 50 MPa
+strain-at-break: 0.035
+toughness: 0.9 MPa m^1/2
+hardness: 25 HB
+friction: 0.3
+friction-at-rest: 0.33
+refraction: 1.6
+conductivity: 0.14 W/(m K)
+heat-capacity: 1250 J/(kg K)
+expansion: 70e-6 1/K
+softening-point: 95 C
+ignition-point: 356 C
+burning-heat: 27.9 MJ/kg
+char-share: 0
+water-angle: 88 degrees
+water-angle-spread: 10 degrees
+water-capacity: 0.0006
+color: "#e4e8ea"
+sources:
+  Lyon and Janssens, Polymer Flammability, DOT/FAA/AR-05/14, table A-3, PS: density, conductivity, heat-capacity
+  en.wikipedia.org/wiki/Polystyrene, 3.0 to 3.6: stiffness
+  amesweb.info/Materials/Poissons_Ratio_of_Polymers.aspx: poisson-ratio
+  en.wikipedia.org/wiki/Polystyrene, 46 to 60: tensile-strength
+  en.wikipedia.org/wiki/Polystyrene: strain-at-break, refraction
+  en.wikipedia.org/wiki/Fracture_toughness, 0.7 to 1.1: toughness
+  engineeringtoolbox.com/polymer-properties-d_1222.html: hardness
+  engineeringtoolbox.com/friction-coefficients-d_778.html, on steel, 0.3 to 0.35: friction-at-rest
+  engineeringtoolbox.com/linear-expansion-coefficients-d_95.html: expansion
+  en.wikipedia.org/wiki/Glass_transition: softening-point
+  Lyon and Janssens, Polymer Flammability, DOT/FAA/AR-05/14, table A-1, PS: ignition-point
+  Lyon and Janssens, Polymer Flammability, DOT/FAA/AR-05/14, table A-5, PS, as it burns in a flame: burning-heat
+  Lyon and Janssens, Polymer Flammability, DOT/FAA/AR-05/14, table A-2, PS: char-share
+  accudynetest.com/polytable_01.html, polystyrene: water-angle, water-angle-spread
+  en.wikipedia.org/wiki/Polystyrene, 0.03 to 0.1 %: water-capacity
+  "guess: a little less than at rest": friction
+  guess: color

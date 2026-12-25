@@ -1,0 +1,29 @@
+type: material
+title: Bamboo (Moso), the wall of the cane, dry as in a room
+class: wood
+about: With 12 % of water in it; wetness counts from there. The outer skin is several times stronger than the inside.
+density: 680 kg/m3
+stiffness: { value: 10.9 GPa, wetness: { 0: 1, 0.098: 0.83 } }
+tensile-strength: { value: 150 MPa, temperature: { 20 C: 1, 100 C: 0.65, 300 C: 0 }, wetness: { 0: 1, 0.098: 0.8 } }
+compressive-strength: { value: 66 MPa, wetness: { 0: 1, 0.098: 0.59 } }
+bending-strength: { value: 103 MPa, wetness: { 0: 1, 0.098: 0.68 } }
+shear-strength: { value: 16.9 MPa, wetness: { 0: 1, 0.098: 0.66 } }
+strain-at-break: 0.018
+toughness: 16 MPa m^1/2
+hardness: 60 MPa
+grain-ratio: 0.03
+burning-rate: 0.0057 kg/(m2 s)
+swelling: 0.08
+rot-rate: 0.4 1/year
+color: "#cdb163"
+sources:
+  Xu et al. 2014, BioResources 9(2) 2026, average: density
+  Jiang et al. 2012, BioResources 7(4) 5048, from the change by 1 % of water and its share at 12 %: stiffness, compressive-strength, shear-strength
+  pmc.ncbi.nlm.nih.gov/articles/PMC4233722, air-dry, 70 MPa when green: bending-strength
+  Xu et al. 2014, BioResources 9(2) 2026, across the fibres: toughness
+  "guess: middle of the wall, 13.5 MPa of shear are 9 % of it (pmc.ncbi.nlm.nih.gov/articles/PMC9268990), heat as wood": tensile-strength
+  "guess: as oak": hardness
+  "guess: it splits along the cane": grain-ratio
+  "guess: chars as fast as a hard wood, 0.5 mm by the minute": burning-rate
+  "guess: full of sugar and starch, in the ground 2 to 3 years": rot-rate
+  guess: strain-at-break, swelling, color

@@ -89,6 +89,7 @@ libregnum/
 │   ├── modelling/            # SdfMesher, SdfShape (YAML), MeshField, MeshProfile (lathe, extrude, sweep, loft), mesh booleans/remesh/smooth/subdivide, MeshSculpt
 │   ├── person/               # LrgPerson (.person.yaml: body, clothes, hair), LrgPersonComponent (walk, sit, drive, look, speak)
 │   ├── air/                  # AirGrid (solid and open cells, rooms, openings), AirSnapshot, AirMaterial, AirWave (low-frequency sound), AirPaths, AirResponses (bakes), AirSound (sound through a level, an AudioSource)
+│   ├── substance/            # LrgSubstance (what a thing is made of: *.material.yaml, sources, guesses, curves), property registry, LrgSubstancePair, LrgSubstanceLibrary, bridge to the older material types
 │   ├── liquid/               # Liquid (data), LiquidField, Buoyancy, LiquidFlow (floods), LiquidParticles (3D), LiquidRenderer, LiquidSound, LiquidBubbles
 │   ├── substance/            # SurfaceDrops (drops and film on a mesh, skin or cloth), SurfaceDropsRenderer (lenses), sessile (shapes and forces of a drop)
 │   ├── bond/                 # Bond (all exchange between air and liquid, with a ledger), Volatility, bond3d, vessel3d, pipe3d, hatch3d, dew3d, bond-source3d

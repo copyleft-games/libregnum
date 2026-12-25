@@ -169,13 +169,16 @@ EXAMPLES += cinematic-render
 EXAMPLES += air-prototype
 EXAMPLES += air-sound
 EXAMPLES += air-range
+EXAMPLES += materials
 EXAMPLES += air-storm
 EXAMPLES += air-layers
 EXAMPLES += air-showcase
 EXAMPLES += liquids liquid-mix surface-drops
+EXAMPLES += condition
 EXAMPLES += air-water
 EXAMPLES += submarine
 EXAMPLES += ocean
+EXAMPLES += weight
 EXAMPLES += cutscene-demo photoreal-game
 
 # Editor standalone (only built when BUILD_EDITOR_UI=1)
@@ -309,6 +312,10 @@ $(EXAMPLES_BUILDDIR)/air-range$(EXE_EXT): air-range.c | $(EXAMPLES_BUILDDIR)
 	$(call print_compile,$<)
 	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
 
+$(EXAMPLES_BUILDDIR)/materials$(EXE_EXT): materials.c | $(EXAMPLES_BUILDDIR)
+	$(call print_compile,$<)
+	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
+
 $(EXAMPLES_BUILDDIR)/air-storm$(EXE_EXT): air-storm.c | $(EXAMPLES_BUILDDIR)
 	$(call print_compile,$<)
 	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
@@ -325,6 +332,10 @@ $(EXAMPLES_BUILDDIR)/liquids$(EXE_EXT): liquids.c | $(EXAMPLES_BUILDDIR)
 	$(call print_compile,$<)
 	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
 
+$(EXAMPLES_BUILDDIR)/weight$(EXE_EXT): weight.c | $(EXAMPLES_BUILDDIR)
+	$(call print_compile,$<)
+	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
+
 $(EXAMPLES_BUILDDIR)/liquid-mix$(EXE_EXT): liquid-mix.c | $(EXAMPLES_BUILDDIR)
 	$(call print_compile,$<)
 	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
@@ -338,6 +349,10 @@ $(EXAMPLES_BUILDDIR)/air-water$(EXE_EXT): air-water.c | $(EXAMPLES_BUILDDIR)
 	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
 
 $(EXAMPLES_BUILDDIR)/submarine$(EXE_EXT): submarine.c | $(EXAMPLES_BUILDDIR)
+	$(call print_compile,$<)
+	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
+
+$(EXAMPLES_BUILDDIR)/condition$(EXE_EXT): condition.c | $(EXAMPLES_BUILDDIR)
 	$(call print_compile,$<)
 	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
 

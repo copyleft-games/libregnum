@@ -380,6 +380,41 @@ make_dynamics (void)
 	return dyn;
 }
 
+/* the same blow, taken for a hundredth of what it is, does nothing; for all of it, it does */
+static void
+test_contact_scale (void)
+{
+	guint n;
+
+	for (n = 0; n < 2; n++)
+	{
+		g_autoptr(LrgDestructionWorld) w = lrg_destruction_world_new ();
+		g_autoptr(LrgDynamicsWorld) dyn = make_dynamics ();
+		TestBox *target = add_box (w, box_at ("target", 0, 0.5, 0, 0.5));
+		const gfloat pos_t[3] = { 0.0f, 0.5f, 0.0f };
+		const gfloat pos_b[3] = { 0.0f, 3.0f, 0.0f };
+		const gfloat vel[3] = { 0.0f, -40.0f, 0.0f };
+		gdouble scale;
+		guint body_t = 0;
+		guint body_b = 0;
+		guint i;
+
+		lrg_destruction_world_set_dynamics (w, dyn);
+		g_object_get (w, "contact-scale", &scale, NULL);
+		g_assert_cmpfloat (scale, ==, 1.0);
+		g_object_set (w, "contact-threshold", 500.0, NULL);
+		if (n == 0)
+			g_object_set (w, "contact-scale", 0.01, NULL);
+		g_assert_true (lrg_dynamics_world_add_sphere (dyn, LRG_DYNAMICS_BODY_STATIC, 0.0f, 0.5f, pos_t, NULL, &body_t, NULL));
+		g_assert_true (lrg_dynamics_world_add_sphere (dyn, LRG_DYNAMICS_BODY_DYNAMIC, 200.0f, 0.4f, pos_b, NULL, &body_b, NULL));
+		g_assert_true (lrg_dynamics_world_set_linear_velocity (dyn, body_b, vel, NULL));
+		lrg_destruction_world_bind_body (w, body_t, LRG_DESTRUCTIBLE (target));
+		for (i = 0; i < 60 && lrg_destruction_world_get_pending_count (w) == 0; i++)
+			lrg_dynamics_world_step (dyn, 1.0f / 60.0f, NULL, NULL);
+		g_assert_true ((lrg_destruction_world_get_pending_count (w) > 0) == (n == 1));
+	}
+}
+
 static void
 test_contact_damage (void)
 {
@@ -844,6 +879,7 @@ main (int   argc,
 	g_test_add_func ("/destruction/world/remove-during-delivery", test_remove_during_delivery);
 	g_test_add_func ("/destruction/world/queue-and-budget", test_queue_and_budget);
 	g_test_add_func ("/destruction/world/contact-damage", test_contact_damage);
+	g_test_add_func ("/destruction/world/contact-scale", test_contact_scale);
 	g_test_add_func ("/destruction/world/debris-forwarding", test_debris_forwarding);
 	g_test_add_func ("/destruction/world/log-replay", test_log_replay);
 	g_test_add_func ("/destruction/world/state-round-trip", test_state_round_trip);

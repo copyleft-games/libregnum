@@ -44,6 +44,7 @@ struct _LrgRigidBodyComponent
 	/* Settings */
 	LrgDynamicsBodyKind  kind;
 	gfloat               mass;
+	gboolean             mass_typed;      /* somebody said it */
 	gfloat               friction;
 	gfloat               restitution;
 	gfloat               linear_damping;
@@ -997,7 +998,15 @@ lrg_rigid_body_component_set_mass (LrgRigidBodyComponent *self,
                                    gfloat                 mass)
 {
 	g_return_if_fail (LRG_IS_RIGID_BODY_COMPONENT (self));
+	self->mass_typed = TRUE;
 	set_setting (self, &self->mass, MAX (mass, 0.001f), PROP_MASS);
+}
+
+gboolean
+lrg_rigid_body_component_get_mass_given (LrgRigidBodyComponent *self)
+{
+	g_return_val_if_fail (LRG_IS_RIGID_BODY_COMPONENT (self), FALSE);
+	return self->mass_typed;
 }
 
 gfloat

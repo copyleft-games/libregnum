@@ -1,0 +1,36 @@
+type: material
+title: Lead
+class: metal
+density: 11340 kg/m3
+stiffness: 14 GPa
+poisson-ratio: 0.44
+yield-strength: 8 MPa
+tensile-strength: 18 MPa
+strain-at-break: 0.45
+toughness: 10 MPa m^1/2
+hardness: 4.2 HB
+damping: 0.1
+bounce: 0.15
+conductivity: 35 W/(m K)
+heat-capacity: 127 J/(kg K)
+expansion: 28.9e-6 1/K
+melting-point: 327 C
+melting-heat: 23 kJ/kg
+emissivity: 0.43
+friction: 0.43
+corrosion-rate: 1 um/year
+corrosion-rate-sea: 20 um/year
+electrode-potential: -0.22 V
+resistivity: 2.1e-7 ohm m
+color: "#6e7278"
+sources:
+  periodictable.com/Elements/082/data.html: density, poisson-ratio, conductivity, heat-capacity, expansion, melting-point, resistivity
+  azom.com/article.aspx?ArticleID=9100: stiffness, tensile-strength, hardness
+  "azom.com/properties.aspx?ArticleID=613, middle of 4 to 12 MPa, 0.3 to 0.6, 5 to 15, 0.065 to 0.14": yield-strength, strain-at-break, toughness, damping
+  engineeringtoolbox.com/fusion-heat-metals-d_1266.html: melting-heat
+  engineeringtoolbox.com/emissivity-coefficients-d_447.html, oxidized: emissivity
+  engineeringtoolbox.com/friction-coefficients-d_778.html, on cast iron: friction
+  "Reinhart 1969, NCEL N-1023 (archive.org) table 24, chemical lead 1.5 m deep, 0.8 mil/year in the first half year": corrosion-rate-sea
+  "corrosion.com.au, corrosion potentials in flowing sea water against calomel, -0.19 to -0.25": electrode-potential
+  "guess: roofs of it last for centuries": corrosion-rate
+  guess: bounce, color

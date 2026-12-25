@@ -1,0 +1,79 @@
+* Substance Module
+:PROPERTIES:
+:CUSTOM_ID: substance-module
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > Substance
+#+end_quote
+
+What things are made of, in one place: weight, strength, warmth, water, sound. A material is a small text file; everybody says "material" and so do the files (=type: material=), in code it is an =LrgSubstance=, because =LrgMaterial= is how a thing looks. Phase 1 of [[file:../../epics/materials.org][the Materials epic]], since 0.36. Nothing reads a file unless somebody asks for a material.
+
+- [[file:files.org][Files]]: everything a file can say, where files are searched, reading them again
+- [[file:properties.org][Properties]]: all of them with units, and your own
+- [[file:pairs.org][Two that touch]]: friction, wear, sticking, wetting, corrosion
+- [[file:weight.org][Weight]]: things weigh what they are made of, layer by layer; friction and bounce of two; what people can push
+- [[file:code.org][From code and scripts]]: asking fast, laws, changing, the older descriptions
+- [[file:library.org][The library]]: 128 materials
+- [[file:differences.org][How far the numbers of today are from the library]]
+
+*Headers* - =substance/*.h= (through =<libregnum.h>=)
+
+** A new material in three lines
+:PROPERTIES:
+:CUSTOM_ID: substance-start
+:END:
+Save this as =materials/my-crystal.material.yaml= in your project:
+
+#+begin_src yaml
+type: material
+based-on: window-glass
+density: 3200
+#+end_src
+
+That is all. It weighs 3200 kg/m3 and is glass in everything else: it rings, shatters, conducts and wets like glass. Nothing is built or restarted. Change the file while the game runs and the material changes (in the editor at once; in a game after =lrg_substance_library_refresh()= or with =lrg_substance_library_set_watching()=).
+
+A little more of it, with a property nobody has heard of:
+
+#+begin_src yaml
+type: material
+title: Singing crystal
+based-on: window-glass
+density: 3.2 g/cm3
+toughness: 4 MPa m^1/2
+color: "#9fe8ff"
+glows-when-struck: 0.8     # a property of this game
+#+end_src
+
+- Write units or leave them out: a bare number is in the unit of [[file:properties.org][the table]] (kg/m3, Pa, K, ...).
+- What you do not write is taken over from =based-on=, else worked out by a rule, else guessed from the class.
+- A name the engine does not know is kept, can be asked for and is saved. When it looks like a misspelling, the log says so.
+- Nonsense is refused: =my-crystal.material.yaml:4: density: nothing has -3 kg/m3; it is from 0.001 kg/m3 to 1e+06 kg/m3 (dry, with its pores)=. Lighter than air is unusual, but allowed.
+
+In the editor: panel *Materials*, choose what it is like, type a name, *Make one like this*.
+
+[[file:images/panel.png]]
+
+** Where a number comes from
+:PROPERTIES:
+:CUSTOM_ID: substance-origins
+:END:
+| Origin | Means |
+|--------+-------|
+| given | written in its own file, with its source |
+| taken over | written in the file of what it is based on |
+| worked out | follows from other numbers, by a law (sound from stiffness and density) or a rule of thumb (strength from hardness) |
+| guessed | usual in its class, or for anything |
+
+Whatever rests on no source is marked as a guess: numbers whose file says so, all from a class, rules of thumb, and laws fed with a guess. =examples/materials show oak= prints all of it.
+
+** Look around
+:PROPERTIES:
+:CUSTOM_ID: substance-example
+:END:
+#+begin_src bash
+make -C examples build/release/examples/materials && cd examples
+build/release/examples/materials list
+build/release/examples/materials show oak 100 0.18     # at 100 C and wet
+build/release/examples/materials order toughness
+build/release/examples/materials pair rubber ice
+#+end_src

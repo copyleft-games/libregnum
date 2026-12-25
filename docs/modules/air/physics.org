@@ -823,4 +823,93 @@ runs the tests that have some.  Do not edit between the two marks.
 | How fast one cools in water of 15 degrees | Hayward and others 1975 | 1.65 | 1.567 | -0.083 | 0.45 | K an hour |
 | Nitrogen in a tissue after its half-time at 30 m | Haldane 1908, half way | 194.3 | 194.3 | +0 | 0.1 | kPa |
 
+** Weight
+:PROPERTIES:
+:CUSTOM_ID: checks-weight
+:END:
+
+| What | Source | Expected | Measured | Error | Allowed | Unit |
+|-+-+-+-+-+-+-|
+| Oak beam 0.4 x 0.6 x 1 m | a b c times density | 168 | 168 | +0 | 0.0001 | kg |
+| Its inertia about x | m (b2 + c2) / 12 | 19.04 | 19.04 | +0 | 0.0001 | kg m2 |
+| The same as a box of 2 cm boards | outer less inner | 32.52 | 32.52 | +0 | 0.0001 | kg |
+| Its inertia about x | outer less inner | 5.095 | 5.095 | +0 | 0.0001 | kg m2 |
+| Steel ball 0.5 m across: inertia | 2/5 m r2 | 12.84 | 12.84 | +0 | 0.00051 | kg m2 |
+| A thin hollow ball: inertia by m r2 | 2/3 | 0.6667 | 0.6666 | -2.7e-05 | 0.0001 | 1 |
+| Cylinder across its axis | m (3 r2 + h2) / 12 | 4.618 | 4.618 | +0 | 1e-05 | kg m2 |
+| Cylinder about its axis | m r2 / 2 | 0.1885 | 0.1885 | +0 | 1e-06 | kg m2 |
+| The oak beam as twelve triangles | divergence theorem | 168 | 168 | +0 | 0.001 | kg |
+| The box of boards as triangles | outer less inner | 32.52 | 32.52 | +0 | 0.001 | kg |
+| Its inertia about z | outer less inner | 2.276 | 2.276 | +0 | 0.001 | kg m2 |
+| A hollow ball of 9000 triangles, 0.1 of 0.5 m thick | 4/3 pi (R3 - r3) | 255.5 | 255.2 | -0.28 | 1 | kg |
+| Two halves of a block about the balance point | Huygens and Steiner | 200 | 200 | +0 | 1e-09 | kg m2 |
+| A door of oak veneer over paper honeycomb | layer by layer | 3.501 | 3.501 | +0 | 0.0001 | kg |
+| Pine beam with half its weight in water | sum | 13.5 | 13.5 | +0 | 1e-05 | kg |
+| The beam, 1 cm burnt away and 2 cm turned to char | char keeps a fifth | 2.258 | 2.258 | +0 | 0.0001 | kg |
+| Steel plate after 0.1 mm of rust from each face | what is left | 76.9 | 76.9 | +0 | 0.0001 | kg |
+| Half a cubic metre of water | 998.2 kg/m3 | 499.1 | 499.1 | -0.003 | 0.01 | kg |
+| Its balance point when the tank leans 10 degrees | trapezium: b2 tan a / (12 h) | 29.39 | 29.39 | +0 | 0.01 | mm |
+| How much it rises | b2 tan2 a / (24 h) | 2.591 | 2.591 | +0.0005 | 0.01 | mm |
+| Balance point of half a ball of water | 3/8 r | 187.5 | 186.5 | -1 | 1.5 | mm |
+| Momentum of a truck and the load it loses | as before | 5.55e+04 | 5.55e+04 | +0 | 0.056 | kg m/s |
+| Energy of both | as before | 361.2 | 361.2 | -0.001 | 0.00072 | kJ |
+| Momentum when rain at 8 m/s fills a moving truck | sum of both | -6157 | -6157 | +0 | 0.042 | kg m/s |
+| Spin of a truck whose load slides, in the air | as before | 1.518e+05 | 1.518e+05 | +0 | 2.2 | kg m2/s |
+| How far a bucket swings after it has leaked empty | as before | 0.5343 | 0.5308 | -0.0036 | 0.016 | m |
+| Water 0.1 m deep swings in a tank of 1 m | Lamb: w2 = g q tanh (q h) | 0.5854 | 0.5853 | -0.00014 | 0.012 | Hz |
+| Water 0.5 m deep swings in a tank of 1 m | Lamb: w2 = g q tanh (q h) | 0.846 | 0.8461 | +7.4e-05 | 0.017 | Hz |
+| Water 1.0 m deep swings in a tank of 1 m | Lamb: w2 = g q tanh (q h) | 0.8817 | 0.8819 | +0.00015 | 0.018 | Hz |
+| Water 0.6 m deep swings in a tank of 3 m | Lamb: w2 = g q tanh (q h) | 0.3806 | 0.3805 | -8.5e-05 | 0.0076 | Hz |
+| Water in a tank that stands on a slope of 10 degrees | trapezium: b2 tan a / (12 h) | 29.39 | 29.14 | -0.24 | 0.6 | mm |
+| Momentum of a tumbling tank with water, after 10 s | as before | 809.7 | 809.7 | +0 | 1 | kg m/s |
+| The same with sand | as before | 1192 | 1192 | +0 | 1 | kg m/s |
+| Slowest blow of a steel ball that marks mild steel | Hertz: work to first yield | 0.1168 | 0.1168 | +2e-06 | 0.001 | m/s |
+| What comes back at a hundred times that speed | Thornton 1997: 1.185 (Vy / V)^1/4 | 0.3747 | 0.3743 | -0.00043 | 0.01 | 1 |
+| What comes back at 2 times that speed | the blow integrated step by step | 0.9306 | 0.9306 | +1.1e-05 | 0.01 | 1 |
+| What comes back at 10 times that speed | the blow integrated step by step | 0.6586 | 0.6586 | +8e-06 | 0.01 | 1 |
+| What comes back at 50 times that speed | the blow integrated step by step | 0.4446 | 0.4446 | +5e-06 | 0.01 | 1 |
+| Oak on oak (0.45 at rest) on a slope of 23 degrees, 2 s | tan a below it: it stays | 0 | 1.536e-08 | +1.5e-08 | 0.005 | m |
+| The same at 25.5 degrees | g (sin a - 0.35 cos a) t2 / 2 | 2.248 | 2.208 | -0.039 | 0.11 | m |
+| The same at 30.0 degrees | g (sin a - 0.35 cos a) t2 / 2 | 3.862 | 3.856 | -0.0061 | 0.19 | m |
+| A ball of hard-steel from 1 m on tile comes back up | e2 h | 0.9899 | 0.9898 | -9.9e-05 | 0.003 | m |
+| A ball of hard-steel from 1 m on oak comes back up | e2 h | 0.01845 | 0.01753 | -0.00092 | 0.003 | m |
+| A ball of rubber from 1 m on tile comes back up | e2 h | 0.6243 | 0.6241 | -0.00014 | 0.003 | m |
+| A ball of rubber from 1 m on oak comes back up | e2 h | 0.6244 | 0.6242 | -0.00014 | 0.003 | m |
+| A ball of lead from 1 m on tile comes back up | e2 h | 0.02131 | 0.02058 | -0.00073 | 0.003 | m |
+| A cube of steel from 0.89 m on oak, steps of 1/60 s | e2 h | 1.69 | 1.541 | -0.15 | 0.25 | cm |
+| A cube of oak from 0.89 m on oak, steps of 1/60 s | e2 h | 5.835 | 5.699 | -0.14 | 0.25 | cm |
+| Rolling rubber ball of 10 cm loses speed | 5/7 g b / r, b by Greenwood et al. 1961 | 0.0314 | 0.03134 | -6.1e-05 | 0.0016 | m/s2 |
+| Steel ball of 20 cm (323 N) sinks into rubber | Hertz | 2.382 | 2.382 | +0 | 1e-06 | mm |
+| A foot of 1 dm2 with 100 N on 10 cm of foam | F h / (E A) | 4.995 | 4.995 | +0 | 1e-06 | mm |
+| Draft of a steel pontoon with sand that moves in it | Archimedes | 0.3287 | 0.3287 | +5.6e-05 | 0.005 | m |
+| A card of balsa, 1 mm thick, floats down at | drag equals weight | 2.113 | 2.113 | +0 | 0.11 | m/s |
+| A card of steel, 1 mm thick, floats down at | drag equals weight | 14.8 | 14.8 | -0.0008 | 0.74 | m/s |
+| Door on its hinges after 4 N m for 1/4 s | M t / I, I about the hinges | 0.4306 | 0.4306 | -7e-06 | 0.01 | rad/s |
+| A steel cube of 20 cm in a level | volume by density | 62.8 | 62.8 | +0 | 0.001 | kg |
+| A hammer balances near its head | sum of steel and oak | 173.8 | 173.8 | +0 | 0.01 | mm |
+| Push at 1.5 m that tips a wardrobe 0.6 m deep | m g b / h | 142.6 | 142.6 | +0 | 0.001 | N |
+| Slope on which it falls by itself | atan (b / h) | 18.43 | 18.43 | +0 | 1e-06 | degrees |
+| Load anybody may lift at its best | NIOSH 1993: 23 kg | 23 | 23 | +0 | 1e-09 | kg |
+| The same from the floor, at arm's length, to 1.2 m | NIOSH 1993 | 7.642 | 7.642 | +0 | 1e-09 | kg |
+| All parts of a man | de Leva 1996 | 100 | 100 | +0 | 0.05 | % |
+| All parts of a woman | de Leva 1996 | 100 | 99.99 | -0.01 | 0.05 | % |
+| Oak shelf of 0.8 m, 18 mm thick, under 40 kg of books | 5 w L4 / (384 E I) | 1.907 | 1.907 | +0 | 1e-09 | mm |
+| Pull at the end of a chain of 10 m and 20 kg over 8 m | catenary | 118.4 | 118.4 | +0 | 0.0001 | N |
+| Thigh of a man of 80 kg in a ragdoll | de Leva 1996: 14.16 % | 11.33 | 11.33 | +0 | 0.01 | kg |
+| The cube, 0.05 mm rusted, wet and with 0.5 kg of mud on it | sum | 63.23 | 63.23 | +0 | 0.002 | kg |
+| Rubber slides on asphalt under ice at -5 C and loses | 0.1 g, pair rubber on ice | 0.9807 | 0.9839 | +0.0033 | 0.029 | m/s2 |
+| Steel does and loses | 0.02 g, pair metal on ice | 0.1961 | 0.1978 | +0.0016 | 0.0059 | m/s2 |
+| Rubber slides on the asphalt itself and loses | 0.75 g, pair rubber on asphalt | 7.355 | 7.379 | +0.024 | 0.22 | m/s2 |
+
+** Condition
+:PROPERTIES:
+:CUSTOM_ID: checks-condition
+:END:
+
+| What | Source | Expected | Measured | Error | Allowed | Unit |
+|-+-+-+-+-+-+-|
+| Steel that is damp 4000 hours of its first year (C3) loses | ISO 9223, 25 to 50 um | 37.5 | 39.89 | +2.4 | 12 | um |
+| Rust of ten years by that of the first, worked out in one step | ISO 9224, t^0.523 | 3.334 | 3.334 | +0.00026 | 0.01 |  |
+| Rust of twenty years, in ten steps more | the same | 4.791 | 4.791 | +0.00014 | 0.02 |  |
+
 # END physics

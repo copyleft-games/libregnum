@@ -1,0 +1,21 @@
+type: material
+title: Fat under the skin
+class: tissue
+density: 911 kg/m3
+stiffness: 10 kPa
+tensile-strength: 5 kPa
+strain-at-break: 0.5
+toughness: 500 Pa m^1/2
+hardness: 10 kPa
+damping: 0.5
+conductivity: 0.211 W/(m K)
+heat-capacity: 2348 J/(kg K)
+burning-heat: 35 MJ/kg
+ignition-point: 350 C
+water-capacity: 0
+water-angle: 95 degrees
+resistivity: 15 ohm m
+color: "#e8cf8f"
+sources:
+  "IT'IS Foundation, database of tissue properties, version 5.0": density, conductivity, heat-capacity
+  guess: stiffness, tensile-strength, strain-at-break, toughness, hardness, damping, burning-heat, ignition-point, water-capacity, water-angle, resistivity, color

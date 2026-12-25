@@ -1,0 +1,19 @@
+type: material
+title: Waxed cotton, as of a rain jacket
+based-on: cotton
+about: The wax fills the cloth. Water rolls off, until it is pressed in or the wax is worn off.
+density: 800 kg/m3
+porosity: 0.35
+friction: 0.35
+water-capacity: 0.15
+water-uptake: 0.001 kg/(m2 s^1/2)
+water-angle: 120 degrees
+water-angle-spread: 30 degrees
+ignition-point: 300 C
+burning-heat: 23 MJ/kg
+color: "#4a4a36"
+sources:
+  "guess: a third of its weight is wax, with 41.5 MJ/kg": density, porosity, burning-heat, ignition-point
+  "guess: cloth coated with chitosan and wax had 120 to 158 (Nitayaphat and others), paper with paraffin 103 (PMC11926751)": water-angle, water-angle-spread
+  "guess: only what gets past the wax": water-capacity, water-uptake
+  guess: friction, color

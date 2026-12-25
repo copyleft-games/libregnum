@@ -1,0 +1,41 @@
+type: material-class
+about: What is usual for burnt clay and hard ceramics.
+density: 2400 kg/m3
+porosity: 0.05
+stiffness: 70 GPa
+poisson-ratio: 0.22
+yield-strength: = tensile-strength
+tensile-strength: { value: 40 MPa, rule: 0.08 * compressive-strength }
+compressive-strength: = 12 * tensile-strength
+bending-strength: = 1.5 * tensile-strength
+shear-strength: = tensile-strength
+strain-at-break: = tensile-strength / stiffness
+toughness: 1.2 MPa m^1/2
+hardness: 6 GPa
+fatigue-strength: = 0.6 * tensile-strength
+strength-scatter: 10
+damping: 0.003
+bounce: 0.6
+friction: 0.45
+friction-wet: 0.3
+wear: 1e-4
+roughness-depth: 1 um
+conductivity: 1.5 W/(m K)
+heat-capacity: 900 J/(kg K)
+expansion: 6e-6 1/K
+softening-point: 1100 C
+melting-point: 1600 C
+melting-heat: 500 kJ/kg
+melts-into: none
+emissivity: 0.92
+water-angle: 40 degrees
+water-angle-spread: 20 degrees
+surface-energy-apolar: 0.045 J/m2
+resistivity: 1e11 ohm m
+sound-absorption: { frequency: { 125 Hz: 0.01, 1000 Hz: 0.01, 4000 Hz: 0.02 } }
+sound-scattering: 0.05
+color: "#e6e1d7"
+dust-color: "#e6e1d7"
+break-pattern: radial
+chunk-size: 0.05 m
+sound-family: glass

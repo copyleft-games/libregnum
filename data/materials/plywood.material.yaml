@@ -1,0 +1,28 @@
+type: material
+title: Plywood of Douglas-fir
+class: wood
+about: Sheets of wood glued crosswise, dry as in a room.
+density: 590 kg/m3
+layers: 5
+stiffness: { value: 7.45 GPa, temperature: { 20 C: 1, 100 C: 0.5, 300 C: 0 } }
+tensile-strength: { value: 41 MPa, temperature: { 20 C: 1, 100 C: 0.65, 300 C: 0 } }
+compressive-strength: { value: 28 MPa, temperature: { 20 C: 1, 100 C: 0.25, 300 C: 0 } }
+shear-strength: { value: 3.8 MPa, temperature: { 20 C: 1, 100 C: 0.4, 300 C: 0 } }
+grain-ratio: 0.6
+grain-stiffness: 0.4
+conductivity: 0.13 W/(m K)
+ignition-point: 331 C
+burning-rate: 0.0086 kg/(m2 s)
+swelling: 0.08
+color: "#c9a06c"
+sources:
+  Wood Handbook FPL-GTR-190 table 12-2, plywood of Douglas-fir, weighed with 12 % of water: density
+  Wood Handbook FPL-GTR-190 table 12-2, plywood of Douglas-fir, heat by König, on whom EN 1995-1-2 rests, as drawn in doi.org/10.52202/080513-0572 figure 2d: stiffness
+  Wood Handbook FPL-GTR-190 table 12-2, plywood of Douglas-fir, modulus of rupture, heat by EN 1995-1-2 as drawn in doi.org/10.52202/080513-0572 figure 1: tensile-strength
+  Wood Handbook FPL-GTR-190 table 12-2, plywood of Douglas-fir, rail shear, heat by EN 1995-1-2 as drawn in doi.org/10.52202/080513-0572 figure 1: shear-strength
+  engineeringtoolbox.com/thermal-conductivity-d_429.html: conductivity
+  Wood Handbook FPL-GTR-190 table 18-2, Douglas-fir plywood (ASTM): ignition-point
+  Blass and Sandhaas, Timber Engineering 2017, table G1-2 (EN 1995-1-2), 1.0 mm charred by the minute, by the density: burning-rate
+  "guess: half of its sheets lie along the load, heat as wood": compressive-strength
+  "guess: crosswise in the sheet": grain-ratio, grain-stiffness
+  guess: layers, swelling, color
