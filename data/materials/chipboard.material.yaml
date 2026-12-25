@@ -13,7 +13,7 @@ toughness: 1 MPa m^1/2
 hardness: 40 MPa
 grain-ratio: 0.087
 conductivity: 0.14 W/(m K)
-ignition-point: 290 C
+ignition-point: 354 C
 burning-rate: 0.0087 kg/(m2 s)
 burning-heat: 11.1 MJ/kg
 char-share: 0.19
@@ -26,7 +26,7 @@ sources:
   Wood Handbook FPL-GTR-190 table 12-4, mean of nine mills, weighed with 9 % of water: density
   Wood Handbook FPL-GTR-190 table 12-4, mean of nine mills: stiffness, tensile-strength, bending-strength
   Wood Handbook FPL-GTR-190 table 12-4, mean of nine mills, internal bond by tensile strength: grain-ratio
-  Wood Handbook FPL-GTR-190 table 18-2, particleboard: ignition-point
+  "mean of 290 (Wood Handbook FPL-GTR-190 table 18-2, particleboard), 382 and 390 (Quintiere and Harkleroad 1984, NBSIR 84-2943 table 2, Douglas fir particle board and chipboard)": ignition-point
   Blass and Sandhaas, Timber Engineering 2017, table G1-2 (EN 1995-1-2), 0.9 mm charred by the minute, by the density: burning-rate
   FSRI Materials and Products Database (materials.fsri.org), Particleboard, worked out here from the files of the micro calorimeter as its scripts do, 9.3 to 12.6 MJ/kg, 18 to 21 % left without air: burning-heat, char-share
   "guess: drinks through its edges": water-uptake

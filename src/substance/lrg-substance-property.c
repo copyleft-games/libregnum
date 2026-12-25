@@ -578,6 +578,7 @@ static const struct
 	} },
 	{ "burning", {
 		{ "bound-water", "1", 0, 10, 0, 6, 0.0, NULL, "kg of water by kg of dry material that its density and its other numbers have in them", NULL },
+		{ "bound-water-heat", "J/kg", 0, 1e8, 2.2e6, 4e6, NAN, NULL, "to drive a kilogram of its bound water off, boiling with it", NULL },
 		{ "pyrolysis-heat", "J/kg", -1e8, 1e9, -2e6, 5e6, NAN, NULL, "to take a hot kilogram apart into gas and char", NULL },
 		{ "pyrolysis-energy", "J/mol", 1, 1e7, 5e4, 5e5, NAN, NULL, "Arrhenius' energy of that", NULL },
 		{ "oxide-growth", "m2/s", 0, 1, 0, 1e-6, NAN, NULL, "of the oxide heat makes: half its thickness squared in a second", NULL },

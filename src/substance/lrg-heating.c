@@ -69,6 +69,7 @@ struct _LrgHeating
 	gdouble              melts_at;        /* as the material has it */
 	gdouble              lights_at;
 	gdouble              melting_heat;
+	gdouble              boil_heat;       /* J/kg to drive its water off: more than boiling where it is held */
 	gdouble              lights;          /* K; HUGE_VAL: does not burn */
 	gdouble              burning_heat;
 	gdouble              coal_share;
@@ -446,7 +447,7 @@ state (const LrgHeating *self,
 		/* the lower of the two points first */
 		const gboolean water = (i == 0) == (BOILS < self->melts);
 		const gdouble  point = water ? BOILS : self->melts;
-		const gdouble  takes = water ? c->water * WATER_HEAT : c->dry * self->melting_heat;
+		const gdouble  takes = water ? c->water * self->boil_heat : c->dry * self->melting_heat;
 		const gdouble  mass = water ? c->water : c->dry;
 		gdouble        at, share;
 
@@ -601,6 +602,18 @@ _lrg_heating_get_settings (LrgHeating *self)
 	return self->settings;
 }
 
+/* J/kg to drive off @wetness kg of water by kg: what is bound in crystals ("bound-water")
+ * takes more than what is only in the pores ("bound-water-heat"). */
+static gdouble
+boil_heat_of (LrgHeating *self,
+              gdouble     wetness)
+{
+	const gdouble bound = MIN (ageing_within (ageing_or (ask_at (self, "bound-water", ROOM), 0.0), 0.0, 10.0), wetness);
+	const gdouble held = ageing_within (ageing_or (ask_at (self, "bound-water-heat", ROOM), WATER_HEAT), 0.0, 2e7);
+
+	return wetness > 0.0 ? WATER_HEAT + bound / wetness * (held - WATER_HEAT) : WATER_HEAT;
+}
+
 LrgHeating *
 lrg_heating_new (LrgSubstanceAskFunc ask,
                  gpointer            substance,
@@ -627,6 +640,7 @@ lrg_heating_new (LrgSubstanceAskFunc ask,
 	self->settings = g_object_ref (lrg_ageing_settings_get_default ());
 	learn (self);
 	attend (self);
+	self->boil_heat = boil_heat_of (self, wetness);
 	across = self->shape == LRG_HEAT_PLATE ? self->thickness : 0.5 * self->thickness;
 	/* what conducts badly is hot outside and cold inside: layers of 1.5 mm, and of 0.8
 	 * for what burns, or its flames would pulse as layer after layer goes */
@@ -650,7 +664,7 @@ lrg_heating_new (LrgSubstanceAskFunc ask,
 		if (temperature > self->melts)
 			c->heat += c->dry * self->melting_heat;
 		if (temperature > BOILS)
-			c->heat += c->water * WATER_HEAT;
+			c->heat += c->water * self->boil_heat;
 		outer = inner;
 	}
 	lrg_heat_face_init (&self->faces[0], temperature, 5.0);
@@ -716,6 +730,7 @@ lrg_heating_wet (LrgHeating *self,
 
 	g_return_if_fail (LRG_IS_HEATING (self));
 	wetness = ageing_within (wetness, 0.0, 100.0);
+	self->boil_heat = boil_heat_of (self, wetness);
 	for (j = 0; j < self->n; j++)
 	{
 		Cell         *c = &self->cells[j];
@@ -1475,7 +1490,8 @@ step (LrgHeating *self,
 		if (boiled > 0.0 && c->water > 0.0)
 		{
 			const gdouble mass = c->water * boiled;
-			const gdouble along = mass * (WATER_HEAT + WATER_WARMTH * (BOILS - ROOM));
+			/* what broke its bonds is gone too, though it warms no steam */
+			const gdouble along = mass * (self->boil_heat + WATER_WARMTH * (BOILS - ROOM));
 
 			c->water -= mass;
 			c->heat -= along;

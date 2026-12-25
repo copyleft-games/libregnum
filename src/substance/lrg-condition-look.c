@@ -164,8 +164,10 @@ lrg_condition_look_init (LrgConditionLook   *self,
 	{
 		gfloat  fresh[4] = { 0.50f, 0.25f, 0.11f, 1.0f };
 		gfloat  old[4] = { 0.29f, 0.16f, 0.11f, 1.0f };
-		gfloat  color[3];
-		gdouble turns = 2e-5;
+		/* what no file says is no iron: a dull skin, as an ageing3d has it */
+		const gfloat dull[4] = { 0.62f, 0.63f, 0.64f, 1.0f };
+		gfloat       color[3];
+		gdouble      turns = 2e-5;
 
 		v = amount_at (condition, kinds, LRG_CONDITION_RUST, cell, &cover);
 		if (v > 0.0)
@@ -174,8 +176,10 @@ lrg_condition_look_init (LrgConditionLook   *self,
 
 			if (substance != NULL)
 			{
-				(void) lrg_substance_get_color (substance, lrg_substance_property_find ("rust-color"), fresh);
-				(void) lrg_substance_get_color (substance, lrg_substance_property_find ("old-rust-color"), old);
+				if (!lrg_substance_get_color (substance, lrg_substance_property_find ("rust-color"), fresh))
+					memcpy (fresh, dull, sizeof fresh);
+				if (!lrg_substance_get_color (substance, lrg_substance_property_find ("old-rust-color"), old))
+					memcpy (old, fresh, sizeof old);
 				by = lrg_substance_get (substance, lrg_substance_property_find ("rust-turns"));
 				turns = by > 0.0 && isfinite (by) ? by : turns;
 			}
