@@ -19,7 +19,7 @@
 #include <string.h>
 
 #include "lrg-text-area.h"
-#include "lrg-wayland-private.h"
+#include "lrg-clipboard-reader.h"
 #include "lrg-text-layout-private.h"
 #include "lrg-theme.h"
 #include "lrg-canvas.h"
@@ -1373,34 +1373,25 @@ lrg_text_area_cut (LrgTextArea *self)
 	return self->editable && lrg_text_area_copy (self) && delete_selection (self);
 }
 
-static void
-on_pasted (GObject     *widget,
-           const gchar *text)
-{
-	if (LRG_TEXT_AREA (widget)->editable)
-		lrg_text_area_insert (LRG_TEXT_AREA (widget), text);
-}
-
 /**
  * lrg_text_area_paste:
  * @self: an #LrgTextArea
  *
- * Inserts the clipboard's text: at once, or a moment later where it comes
- * through an #LrgClipboardReader.
+ * Inserts the clipboard's text.
  *
  * Returns: %FALSE when there is none or the text is read-only
  */
 gboolean
 lrg_text_area_paste (LrgTextArea *self)
 {
-	const gchar *text;
+	g_autofree gchar *text = NULL;
 
 	g_return_val_if_fail (LRG_IS_TEXT_AREA (self), FALSE);
 
-	if (self->editable && _lrg_clipboard_request_text (G_OBJECT (self), on_pasted))
-		return TRUE;
-	text = IsWindowReady () ? GetClipboardText () : fallback_clipboard;
-	if (!self->editable || text == NULL || text[0] == '\0')
+	if (!self->editable)
+		return FALSE;
+	text = IsWindowReady () ? lrg_clipboard_dup_text () : g_strdup (fallback_clipboard);
+	if (text == NULL || text[0] == '\0')
 		return FALSE;
 	lrg_text_area_insert (self, text);
 	return TRUE;

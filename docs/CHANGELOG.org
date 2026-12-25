@@ -21,7 +21,7 @@ The annotated git tag is the release. This page is the human notes. =ROADMAP.md=
 :CUSTOM_ID: changelog-0-37-1
 :END:
 - *A title bar of one's own* ([[file:modules/ui/window-frame.org][page]]): =lrg_window_frame_is_ours()= says whether the desktop leaves the frame to the program, as GNOME does; =lrg_window_frame_start_move()=, =lrg_window_frame_start_resize()= and =lrg_window_frame_show_menu()= do what only the compositor can.
-- *Fix*: text could not be pasted on GNOME while there was an =LrgClipboardReader= ([[file:modules/ui/input-method.org::#clipboard-text][page]]). The text widgets paste through it; =lrg_clipboard_reader_has_text()= and =lrg_clipboard_reader_read_text_async()= are for applications.
+- *Fix*: text could not be pasted on GNOME while there was an =LrgClipboardReader= ([[file:modules/ui/input-method.org::#clipboard-text][page]]). =lrg_clipboard_dup_text()= is the text to paste, wherever it comes from; the text widgets, the property grid, the immediate-mode GUI and the editor use it. A program that does not hand its text over is given up after a second instead of never.
 
 ** 0.37.0
 :PROPERTIES:

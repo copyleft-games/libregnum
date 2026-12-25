@@ -368,6 +368,7 @@ typedef struct
 	LrgInputMethod     *im;
 	LrgClipboardReader *clip;
 	guint               changes;      /* updates that had something to draw */
+	gint                serving;      /* atomic: the server has a thread */
 } World;
 
 static void
@@ -691,7 +692,39 @@ test_clipboard (void)
 	world_down (&w);
 }
 
-/* Text, by the best of the names that programs give it, and only as UTF-8 */
+/* The server answers by itself: the client waits meanwhile */
+static gpointer
+serve (gpointer data)
+{
+	World *w = data;
+
+	while (g_atomic_int_get (&w->serving) != 0)
+	{
+		wl_event_loop_dispatch (wl_display_get_event_loop (w->server.display), 5);
+		wl_display_flush_clients (w->server.display);
+	}
+	return NULL;
+}
+
+static gchar *
+read_text (World   *w,
+           gsize    max,
+           guint    timeout,
+           GError **error)
+{
+	GThread *thread;
+	gchar   *got;
+
+	g_atomic_int_set (&w->serving, 1);
+	thread = g_thread_new ("compositor", serve, w);
+	got = lrg_clipboard_reader_read_text (w->clip, max, timeout, error);
+	g_atomic_int_set (&w->serving, 0);
+	g_thread_join (thread);
+	return got;
+}
+
+/* Text, by the best of the names that programs give it, and only as UTF-8;
+ * a program that does not answer is not waited for for ever */
 static void
 test_clipboard_text (void)
 {
@@ -700,20 +733,16 @@ test_clipboard_text (void)
 	static const gchar *const none[] = { "image/png", NULL };
 	g_autoptr(GError) error = NULL;
 	g_autofree gchar *got = NULL;
-	GAsyncResult     *result = NULL;
+	gint64            began;
 	World             w;
 
 	world_up (&w);
 	server_offer (&w.server, none);
 	turn (&w);
 	g_assert_false (lrg_clipboard_reader_has_text (w.clip));
-	lrg_clipboard_reader_read_text_async (w.clip, 100, NULL, on_read, &result);
-	while (result == NULL)
-		turn (&w);
-	g_assert_null (lrg_clipboard_reader_read_text_finish (w.clip, result, &error));
+	g_assert_null (lrg_clipboard_reader_read_text (w.clip, 100, 100, &error));
 	g_assert_error (error, G_IO_ERROR, G_IO_ERROR_NOT_FOUND);
 	g_clear_error (&error);
-	g_clear_object (&result);
 
 	server_offer (&w.server, plain);
 	turn (&w);
@@ -721,13 +750,22 @@ test_clipboard_text (void)
 	w.server.wants = "text/plain;charset=utf-8";
 	w.server.clipboard = "gr\xc3\xbc\xc3\x9f\0";
 	w.server.clipboard_size = 7;
-	lrg_clipboard_reader_read_text_async (w.clip, 100, NULL, on_read, &result);
-	while (result == NULL)
-		turn (&w);
-	got = lrg_clipboard_reader_read_text_finish (w.clip, result, &error);
+	got = read_text (&w, 100, 5000, &error);
 	g_assert_no_error (error);
 	g_assert_cmpstr (got, ==, "gr\xc3\xbc\xc3\x9f");
-	g_clear_object (&result);
+	g_assert_null (read_text (&w, 6, 5000, &error));
+	g_assert_error (error, G_IO_ERROR, G_IO_ERROR_MESSAGE_TOO_LARGE);
+	g_clear_error (&error);
+
+	/* one that takes the pipe and says nothing */
+	w.server.keep_open = TRUE;
+	began = g_get_monotonic_time ();
+	g_assert_null (read_text (&w, 100, 120, &error));
+	g_assert_error (error, G_IO_ERROR, G_IO_ERROR_TIMED_OUT);
+	g_assert_cmpint (g_get_monotonic_time () - began, >=, 100 * 1000);
+	g_clear_error (&error);
+	close (w.server.kept);
+	w.server.keep_open = FALSE;
 
 	/* another name for it, and bytes that are no text */
 	server_offer (&w.server, old);
@@ -735,12 +773,8 @@ test_clipboard_text (void)
 	w.server.wants = "UTF8_STRING";
 	w.server.clipboard = "\xff\xfe";
 	w.server.clipboard_size = 2;
-	lrg_clipboard_reader_read_text_async (w.clip, 100, NULL, on_read, &result);
-	while (result == NULL)
-		turn (&w);
-	g_assert_null (lrg_clipboard_reader_read_text_finish (w.clip, result, &error));
+	g_assert_null (read_text (&w, 100, 5000, &error));
 	g_assert_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA);
-	g_clear_object (&result);
 	world_down (&w);
 }
 
@@ -1052,6 +1086,7 @@ test_no_window (void)
 	g_assert_false (lrg_input_method_get_available (im));
 	g_assert_false (lrg_clipboard_reader_has_type (clip, "image/png"));
 
+	g_assert_null (lrg_clipboard_dup_text ());
 	/* nobody's frame is ours, and nothing can be asked for */
 	g_assert_false (lrg_window_frame_is_ours ());
 	g_assert_false (lrg_window_frame_start_move ());

@@ -60,15 +60,12 @@ LRG_AVAILABLE_IN_ALL
 gboolean             lrg_clipboard_reader_has_text    (LrgClipboardReader  *self);
 
 LRG_AVAILABLE_IN_ALL
-void                 lrg_clipboard_reader_read_text_async  (LrgClipboardReader  *self,
+gchar *              lrg_clipboard_reader_read_text   (LrgClipboardReader  *self,
                                                        gsize                max_bytes,
-                                                       GCancellable        *cancellable,
-                                                       GAsyncReadyCallback  callback,
-                                                       gpointer             user_data);
+                                                       guint                timeout_ms,
+                                                       GError             **error);
 
 LRG_AVAILABLE_IN_ALL
-gchar *              lrg_clipboard_reader_read_text_finish (LrgClipboardReader  *self,
-                                                       GAsyncResult        *result,
-                                                       GError             **error);
+gchar *              lrg_clipboard_dup_text           (void);
 
 G_END_DECLS

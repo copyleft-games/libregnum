@@ -24,6 +24,7 @@
 #include <glib.h>
 
 #include "lrg-window-frame.h"
+#include "lrg-wayland-private.h"
 
 #ifdef LRG_HAS_WAYLAND_INPUT
 
@@ -61,6 +62,12 @@ let_go (_GLFWwindow *window)
 			_glfwInputMouseClick (window, button, GLFW_RELEASE, 0);
 }
 
+const gchar *
+_lrg_wayland_own_text (void)
+{
+	return wayland_window () != NULL && _glfw.wl.selectionSource != NULL ? _glfw.wl.clipboardString : NULL;
+}
+
 #endif /* LRG_HAS_WAYLAND_INPUT */
 
 /**
@@ -69,7 +76,7 @@ let_go (_GLFWwindow *window)
  * Whether the window has no frame unless the program draws one: a Wayland
  * compositor that leaves it to the programs. Everywhere else (X11, Windows,
  * macOS, and compositors that draw frames) the window should stay decorated.
- * Known once there is a window.
+ * Known once there is a window, and while it is not hidden.
  *
  * A program that draws its own opens the window with `FLAG_WINDOW_UNDECORATED`
  * and, when this says %FALSE, clears that flag again.

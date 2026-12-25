@@ -27,6 +27,7 @@
 
 #include "lrg-clipboard-reader.h"
 #include "lrg-wayland-private.h"
+#include "../lrg-log.h"
 
 #ifdef LRG_HAS_WAYLAND_INPUT
 #include <errno.h>
@@ -34,6 +35,7 @@
 #include <gio/gunixinputstream.h>
 #include <gio/gunixoutputstream.h>
 #include <glib-unix.h>
+#include <poll.h>
 #include <signal.h>
 #include <unistd.h>
 #include <wayland-client.h>
@@ -869,6 +871,9 @@ lrg_clipboard_reader_read_finish (LrgClipboardReader  *self,
 /* The most a text widget pastes */
 #define PASTE_MAX (16u * 1024u * 1024u)
 
+/* How long a program may take to hand it over */
+#define PASTE_WAIT_MS (1000)
+
 /* The best of what programs call text, or NULL */
 static const gchar *
 text_type (LrgClipboardReader *self)
@@ -899,125 +904,154 @@ lrg_clipboard_reader_has_text (LrgClipboardReader *self)
 	return text_type (self) != NULL;
 }
 
-static void
-on_text_read (GObject      *source,
-              GAsyncResult *result,
-              gpointer      user_data)
+#ifdef LRG_HAS_WAYLAND_INPUT
+/* Everything until the other end closes, or the time is over */
+static GByteArray *
+read_until (gint     fd,
+            gsize    max_bytes,
+            guint    timeout_ms,
+            GError **error)
 {
-	g_autoptr(GTask)  task = user_data;
-	g_autoptr(GBytes) bytes = NULL;
-	GError           *error = NULL;
-	const gchar      *data;
-	gsize             size;
+	g_autoptr(GByteArray) data = g_byte_array_new ();
+	g_autofree guint8    *chunk = g_malloc (CHUNK);
+	gint64                end = g_get_monotonic_time () + (gint64) timeout_ms * 1000;
 
-	bytes = lrg_clipboard_reader_read_finish (LRG_CLIPBOARD_READER (source), result, &error);
-	if (bytes == NULL)
+	for (;;)
 	{
-		g_task_return_error (task, error);
-		return;
+		struct pollfd wait = { fd, POLLIN, 0 };
+		gint64        left = end - g_get_monotonic_time ();
+		gssize        n;
+
+		if (left <= 0 || poll (&wait, 1, (gint) ((left + 999) / 1000)) == 0)
+		{
+			g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_TIMED_OUT, "the program that has the clipboard does not answer");
+			return NULL;
+		}
+		n = read (fd, chunk, CHUNK);
+		if (n == 0)
+			return g_steal_pointer (&data);
+		if (n < 0)
+		{
+			if (errno == EINTR || errno == EAGAIN)
+				continue;
+			g_set_error (error, G_IO_ERROR, g_io_error_from_errno (errno), "the clipboard: %s", g_strerror (errno));
+			return NULL;
+		}
+		if (data->len + (gsize) n > max_bytes)
+		{
+			g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_MESSAGE_TOO_LARGE, "the clipboard has more than is wanted");
+			return NULL;
+		}
+		g_byte_array_append (data, chunk, (guint) n);
 	}
-	data = g_bytes_get_data (bytes, &size);
-	/* some programs send the terminating zero as well */
-	while (size > 0 && data[size - 1] == '\0')
-		size--;
-	if (!g_utf8_validate (data, (gssize) size, NULL))
-	{
-		g_task_return_new_error (task, G_IO_ERROR, G_IO_ERROR_INVALID_DATA, "the clipboard's text is not UTF-8");
-		return;
-	}
-	g_task_return_pointer (task, g_strndup (data, size), g_free);
 }
+#endif
 
 /**
- * lrg_clipboard_reader_read_text_async:
+ * lrg_clipboard_reader_read_text:
  * @self: an #LrgClipboardReader
  * @max_bytes: the most to read; more is an error
- * @cancellable: (nullable): a #GCancellable
- * @callback: (scope async): called when done
- * @user_data: user data for @callback
- *
- * As lrg_clipboard_reader_read_async(), for the text, whatever the program
- * that has it calls it. The main loop goes on meanwhile: the program may be
- * this one.
- *
- * Since: 0.37.1
- */
-void
-lrg_clipboard_reader_read_text_async (LrgClipboardReader  *self,
-                                      gsize                max_bytes,
-                                      GCancellable        *cancellable,
-                                      GAsyncReadyCallback  callback,
-                                      gpointer             user_data)
-{
-	const gchar *type;
-	GTask       *task;
-
-	g_return_if_fail (LRG_IS_CLIPBOARD_READER (self));
-
-	task = g_task_new (self, cancellable, callback, user_data);
-	g_task_set_source_tag (task, lrg_clipboard_reader_read_text_async);
-	type = text_type (self);
-	lrg_clipboard_reader_read_async (self, type != NULL ? type : "text/plain", max_bytes, cancellable, on_text_read, task);
-}
-
-/**
- * lrg_clipboard_reader_read_text_finish:
- * @self: an #LrgClipboardReader
- * @result: the result
+ * @timeout_ms: how long the program that has it may take
  * @error: return location for a #GError
  *
+ * The clipboard's text, whatever the program that has it calls it. This
+ * waits for that program, so that what is typed after a paste comes after
+ * it; @timeout_ms bounds the wait. It must not be this program:
+ * lrg_clipboard_dup_text() looks at that first.
+ *
  * Returns: (transfer full) (nullable): the text, valid UTF-8, or %NULL with
- *   the errors of lrg_clipboard_reader_read_finish() or
- *   %G_IO_ERROR_INVALID_DATA
+ *   %G_IO_ERROR_NOT_FOUND, %G_IO_ERROR_TIMED_OUT,
+ *   %G_IO_ERROR_MESSAGE_TOO_LARGE, %G_IO_ERROR_INVALID_DATA or an error of
+ *   the pipe
  *
  * Since: 0.37.1
  */
 gchar *
-lrg_clipboard_reader_read_text_finish (LrgClipboardReader  *self,
-                                       GAsyncResult        *result,
-                                       GError             **error)
+lrg_clipboard_reader_read_text (LrgClipboardReader  *self,
+                                gsize                max_bytes,
+                                guint                timeout_ms,
+                                GError             **error)
 {
-	g_return_val_if_fail (g_task_is_valid (result, self), NULL);
+	const gchar *type;
 
-	return g_task_propagate_pointer (G_TASK (result), error);
+	g_return_val_if_fail (LRG_IS_CLIPBOARD_READER (self), NULL);
+
+	type = text_type (self);
+	if (type == NULL)
+	{
+		g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_NOT_FOUND, "the clipboard has no text");
+		return NULL;
+	}
+#ifdef LRG_HAS_WAYLAND_INPUT
+	{
+		g_autoptr(GByteArray) data = NULL;
+		gsize                 size;
+		gint                  ends[2];
+
+		if (!g_unix_open_pipe (ends, O_CLOEXEC, error))
+			return NULL;
+		wl_data_offer_receive (self->offer, type, ends[1]);
+		/* the compositor has it once this went out */
+		wl_display_flush (self->display);
+		close (ends[1]);
+		data = read_until (ends[0], MIN (max_bytes, (gsize) G_MAXUINT / 2), timeout_ms, error);
+		close (ends[0]);
+		if (data == NULL)
+			return NULL;
+		/* some programs send the terminating zero as well */
+		size = data->len;
+		while (size > 0 && data->data[size - 1] == '\0')
+			size--;
+		if (!g_utf8_validate ((const gchar *) data->data, (gssize) size, NULL))
+		{
+			g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA, "the clipboard's text is not UTF-8");
+			return NULL;
+		}
+		return g_strndup ((const gchar *) data->data, size);
+	}
+#else
+	(void) max_bytes;
+	(void) timeout_ms;
+	return NULL;
+#endif
 }
 
-typedef struct
+/**
+ * lrg_clipboard_dup_text:
+ *
+ * The text to paste: what this program copied itself, what the window's
+ * #LrgClipboardReader gets from another one (within a second), or raylib's
+ * GetClipboardText() where there is no reader or it knows of no text. The
+ * text widgets paste this.
+ *
+ * Returns: (transfer full) (nullable): the text, or %NULL when there is none
+ *   or no window
+ *
+ * Since: 0.37.1
+ */
+gchar *
+lrg_clipboard_dup_text (void)
 {
-	GWeakRef             widget;
-	LrgClipboardTextFunc func;
-} TextRequest;
+	const gchar *text;
 
-static void
-on_text_for_widget (GObject      *source,
-                    GAsyncResult *result,
-                    gpointer      user_data)
-{
-	TextRequest       *request = user_data;
-	g_autoptr(GObject) widget = g_weak_ref_get (&request->widget);
-	g_autoptr(GError)  error = NULL;
-	g_autofree gchar  *text = NULL;
+	if (!IsWindowReady ())
+		return NULL;
+#ifdef LRG_HAS_WAYLAND_INPUT
+	/* asked for its own text through a pipe, the window library would write
+	 * into it and wait for us to read */
+	text = _lrg_wayland_own_text ();
+	if (text != NULL)
+		return g_strdup (text);
+	if (window_reader != NULL && lrg_clipboard_reader_has_text (window_reader))
+	{
+		g_autoptr(GError) error = NULL;
+		gchar            *got = lrg_clipboard_reader_read_text (window_reader, PASTE_MAX, PASTE_WAIT_MS, &error);
 
-	text = lrg_clipboard_reader_read_text_finish (LRG_CLIPBOARD_READER (source), result, &error);
-	if (text == NULL)
-		g_debug ("nothing pasted: %s", error->message);
-	else if (widget != NULL && text[0] != '\0')
-		request->func (widget, text);
-	g_weak_ref_clear (&request->widget);
-	g_free (request);
-}
-
-gboolean
-_lrg_clipboard_request_text (GObject              *widget,
-                             LrgClipboardTextFunc  func)
-{
-	TextRequest *request;
-
-	if (window_reader == NULL || !lrg_clipboard_reader_has_text (window_reader))
-		return FALSE;
-	request = g_new0 (TextRequest, 1);
-	g_weak_ref_init (&request->widget, widget);
-	request->func = func;
-	lrg_clipboard_reader_read_text_async (window_reader, PASTE_MAX, NULL, on_text_for_widget, request);
-	return TRUE;
+		if (got == NULL)
+			lrg_debug (LRG_LOG_DOMAIN_UI, "nothing pasted: %s", error->message);
+		return got;
+	}
+#endif
+	text = GetClipboardText ();
+	return g_strdup (text);
 }

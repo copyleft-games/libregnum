@@ -93,9 +93,9 @@ The content stays until another program, or a copied text, takes the clipboard. 
 :PROPERTIES:
 :CUSTOM_ID: clipboard-text
 :END:
-Since 0.37.1 the text widgets paste through the reader when there is one. GNOME's compositor tells a program with two listeners for the clipboard only through one of them, so with a reader raylib's =GetClipboardText()= has no answer there. Elsewhere, and where the reader knows of no text, the widgets go on using it. The text comes a moment later, from the main loop.
+=lrg_clipboard_dup_text()= (since 0.37.1) is the text to paste, and what the text widgets use: the text this program copied itself, else what the window's reader gets from the program that has it, else raylib's =GetClipboardText()=. The last alone is not enough: GNOME's compositor tells a program with two listeners for the clipboard only through one of them, so with a reader the window library hears of nothing there.
 
-An application that pastes by itself does the same: =lrg_clipboard_reader_has_text()=, then =lrg_clipboard_reader_read_text_async()=, else =GetClipboardText()=. The text is valid UTF-8 or an error.
+It waits for the other program, for a second at most, so that what is typed after a paste comes after it, and nothing arrives in a field that belongs to something else by then. =lrg_clipboard_reader_read_text()= is the part that asks, with limits of the caller's; it must not be used while the text is this program's own, which would have to answer while it waits. The text is valid UTF-8 or an error.
 
 ** Where files were dropped
 

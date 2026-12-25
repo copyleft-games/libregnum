@@ -35,7 +35,7 @@ What only the compositor can do is asked of it, while the mouse button is down:
 | =lrg_window_frame_start_resize(edges)= | an edge, or the corner of two (=LrgWindowEdges=), goes with the pointer; opposite edges are refused |
 | =lrg_window_frame_show_menu(x, y)= | the desktop's menu for the window, on a right click |
 
-From then on the compositor has the pointer. The window does not hear the button being let go, so it counts as released at once, and no widget keeps it. Start the move when the pointer has gone a few pixels, not at the press, or a double click can never maximize. All of them return =FALSE= where they do not apply (not on Wayland, no window, no button down).
+From then on the compositor has the pointer. The window does not hear the button being let go, so it counts as released at once, and no widget keeps it. Start the move when the pointer has gone a few pixels, not at the press, or a double click can never maximize. All of them return =FALSE= where they do not apply: not on Wayland, no window, or it is hidden; moving and resizing also with no button down.
 
 Under a tiling window manager a title bar is in the way; whether there is one is for the program to find out.
 

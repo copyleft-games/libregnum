@@ -28,7 +28,7 @@
 #define LRG_LOG_DOMAIN LRG_LOG_DOMAIN_UI
 
 #include "lrg-text-input.h"
-#include "lrg-wayland-private.h"
+#include "lrg-clipboard-reader.h"
 #include "lrg-canvas.h"
 #include "../lrg-log.h"
 #include "../core/lrg-platform.h"
@@ -510,10 +510,11 @@ clipboard_get (void)
 {
     if (IsWindowReady ())
     {
-        const char *sys = GetClipboardText ();
+        gchar *sys = lrg_clipboard_dup_text ();
 
         if (sys != NULL && sys[0] != '\0')
-            return g_strdup (sys);
+            return sys;
+        g_free (sys);
     }
     return g_strdup (fallback_clipboard);
 }
@@ -1814,13 +1815,6 @@ lrg_text_input_cut_clipboard (LrgTextInput *self)
     lrg_text_input_delete_selection (self);
 }
 
-static void
-on_pasted (GObject     *widget,
-           const gchar *text)
-{
-    lrg_text_input_insert_text (LRG_TEXT_INPUT (widget), text);
-}
-
 void
 lrg_text_input_paste_clipboard (LrgTextInput *self)
 {
@@ -1828,8 +1822,6 @@ lrg_text_input_paste_clipboard (LrgTextInput *self)
 
     g_return_if_fail (LRG_IS_TEXT_INPUT (self));
 
-    if (_lrg_clipboard_request_text (G_OBJECT (self), on_pasted))
-        return;
     clip = clipboard_get ();
     if (clip != NULL && clip[0] != '\0')
         lrg_text_input_insert_text (self, clip);
