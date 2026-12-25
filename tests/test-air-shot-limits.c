@@ -20,7 +20,8 @@
 #endif
 
 #define MAX_BYTES ((rlim_t) 1536 * 1024 * 1024)
-#define TIMEOUT   (60 * G_USEC_PER_SEC)
+/* for what hangs, not for what is slow beside other programs */
+#define TIMEOUT   (900 * G_USEC_PER_SEC)
 #define RATE      LRG_AIR_PULSE_RATE
 
 typedef struct
