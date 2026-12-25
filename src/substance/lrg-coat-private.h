@@ -1,0 +1,34 @@
+/* lrg-coat-private.h
+ *
+ * Copyright 2026 Ben Doty
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * What the files of the water in coats share.  Not installed.
+ */
+
+#pragma once
+
+#include "lrg-coat-law.h"
+
+G_BEGIN_DECLS
+
+#define COAT_PART      "coats"
+#define COAT_OIL_OPENS (9.0)
+
+/* registers the part "coats" and its constants */
+G_GNUC_INTERNAL
+void    _lrg_coat_know            (void);
+G_GNUC_INTERNAL
+void    _lrg_coat_law_get_wetting (const LrgCoatTraits *traits,
+                                   gdouble              grease,
+                                   gdouble              soap,
+                                   gdouble              oil,
+                                   gdouble              oil_opens,
+                                   LrgCoatWetting      *w);
+G_GNUC_INTERNAL
+gdouble _lrg_coat_law_soak_on     (const LrgCoatTraits *traits,
+                                   gdouble              soaked,
+                                   gdouble              seconds);
+
+G_END_DECLS

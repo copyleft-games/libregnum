@@ -1,0 +1,27 @@
+type: material
+title: Sea otter, the densest fur there is
+based-on: fur
+fibre-radius: 5.15 um
+fibre-count: 1.1888e9 1/m2
+fibre-length: 12 mm
+coat-depth: 9.7 mm
+coat-wet-depth: 0.5
+coat-gap: 10 um
+water-angle: 100 degrees
+water-angle-spread: 8 degrees
+water-angle-bare: 78 degrees
+water-angle-bare-spread: 55 degrees
+fibre-soaks: 0.312
+swelling: 0.32
+fibre-density: 1310 kg/m3
+fibre-stiffness: 4 GPa
+fibre-stiffness-wet: 1.6 GPa
+water-diffusivity: 4.5e-13 m2/s
+sources:
+  "Care and Handling of Oiled Sea Otters, ch. 6: underhair 10.3 um thick, 1.5 to 26 mm long": fibre-radius, fibre-length
+  "Fish and others 2002 (abstract): 1188.8 hairs a mm2": fibre-count
+  "set by the buoyancy of that fur in the same paper, 83.13 N/m2": coat-depth
+  "guess: its hairs lock into a felt; a coat that bears a quarter of a metre of water": coat-gap
+  "guess: its grease is squalene; as wax that has been worn": water-angle, water-angle-spread
+  "guess: as human hair, which is the same stuff": water-angle-bare, water-angle-bare-spread, fibre-soaks, swelling, fibre-density, fibre-stiffness, fibre-stiffness-wet, water-diffusivity
+  guess: coat-wet-depth

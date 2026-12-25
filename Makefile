@@ -691,6 +691,8 @@ PUBLIC_HEADERS := \
 	src/substance/lrg-condition-surface.h \
 	src/substance/lrg-condition-settings.h \
 	src/substance/lrg-condition-traits.h \
+	src/substance/lrg-coat-law.h \
+	src/substance/lrg-coat-water.h \
 	src/substance/lrg-condition.h \
 	src/substance/lrg-condition-store.h \
 	src/substance/lrg-condition-component.h \
@@ -1927,6 +1929,8 @@ SOURCES := \
 	src/substance/lrg-condition-flow.c \
 	src/substance/lrg-condition-settings.c \
 	src/substance/lrg-condition-traits.c \
+	src/substance/lrg-coat-law.c \
+	src/substance/lrg-coat-water.c \
 	src/substance/lrg-condition.c \
 	src/substance/lrg-condition-store.c \
 	src/substance/lrg-condition-component.c \
