@@ -517,7 +517,7 @@ GArray * lrg_anatomy_shoot (LrgAnatomy       *self,
 
 /**
  * lrg_load_go_through_tissue:
- * @self: (inout): a bullet; it comes out slower, and lighter when it broke
+ * @self: a bullet; it comes out slower, and lighter when it broke
  * @settings: (nullable): constants of the laws
  * @tissue: what it goes through
  * @length: m of it

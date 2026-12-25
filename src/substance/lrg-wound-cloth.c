@@ -150,6 +150,15 @@ struct _WoundCloth
 	GArray             *painted;    /* Painted */
 	gboolean            has_orm;
 	gboolean            has_normal;
+	/* the same, handed out to whoever draws: the thread for cloth does not touch it */
+	struct
+	{
+		gboolean renew;
+		GArray  *painted;
+		guint    side;
+		gboolean has_orm;
+		gboolean has_normal;
+	}                   out;
 	gconstpointer       window;     /* whose the textures are */
 	GrlTexture         *color;
 	GrlTexture         *orm;
@@ -582,6 +591,7 @@ cloth_new (Shape            *shape,
 	self->gravity[1] = -9.81f;
 	self->new_holes = g_array_new (FALSE, FALSE, sizeof (Hole));
 	self->painted = g_array_new (FALSE, FALSE, sizeof (Painted));
+	self->out.painted = g_array_new (FALSE, FALSE, sizeof (Painted));
 	self->kinds = lrg_condition_kinds_new ();
 	for (i = 0; i < 4; i++)
 	{
@@ -639,8 +649,9 @@ drop_picture (WoundCloth *self)
 {
 	guint i;
 
-	self->renew = FALSE;
+	self->renew = self->out.renew = FALSE;
 	g_array_set_size (self->painted, 0);
+	g_array_set_size (self->out.painted, 0);
 	self->has_orm = self->has_normal = FALSE;
 	if (self->window != NULL && self->window != _lrg_gpu_window_context ())
 	{
@@ -675,6 +686,7 @@ _lrg_wound_cloth_free (WoundCloth *self)
 	g_free (self->there_next);
 	g_array_unref (self->new_holes);
 	g_array_unref (self->painted);
+	g_array_unref (self->out.painted);
 	g_free (self->over_spot);
 	lrg_condition_free (self->condition);
 	g_object_unref (self->kinds);
@@ -2176,10 +2188,28 @@ send_tile (GrlTexture   *texture,
 	                 RL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, pixels);
 }
 
+void
+_lrg_wound_cloth_hand_out (WoundCloth *self)
+{
+	if (!self->renew && self->painted->len == 0)
+		return;
+	if (self->renew)
+	{
+		g_array_set_size (self->out.painted, 0);
+		self->out.renew = TRUE;
+		self->out.side = self->side;
+		self->out.has_orm = self->has_orm;
+		self->out.has_normal = self->has_normal;
+	}
+	g_array_append_vals (self->out.painted, self->painted->data, self->painted->len);
+	g_array_set_size (self->painted, 0);
+	self->renew = FALSE;
+}
+
 gboolean
 _lrg_wound_cloth_is_new (WoundCloth *self)
 {
-	return self->renew;
+	return self->out.renew;
 }
 
 LrgMaterial *
@@ -2191,27 +2221,27 @@ _lrg_wound_cloth_draw (WoundCloth *self)
 		return NULL;
 	if (self->window != NULL && self->window != _lrg_gpu_window_context ())
 		drop_picture (self);
-	if (self->renew || (self->painted->len > 0 && self->color != NULL))
+	if (self->out.renew || (self->out.painted->len > 0 && self->color != NULL))
 	{
 		static const LrgMaterialSlot slots[3] = { LRG_MATERIAL_SLOT_ALBEDO, LRG_MATERIAL_SLOT_ORM, LRG_MATERIAL_SLOT_NORMAL };
 		static const guint           images[3] = { 0, 2, 1 };
 		GrlTexture                 **textures[3] = { &self->color, &self->orm, &self->normal };
-		const gboolean               wanted[3] = { TRUE, self->has_orm, self->has_normal };
+		const gboolean               wanted[3] = { TRUE, self->out.has_orm, self->out.has_normal };
 		const BlitFn                 blit = (BlitFn) rlGetProcAddress ("glBlitFramebuffer");
 		const guint                  active = rlGetActiveFramebuffer ();
 		const guint                  buffers[2] = { rlLoadFramebuffer (), rlLoadFramebuffer () };
-		const guint                  tiles = self->side / TILE;
+		const guint                  tiles = self->out.side / TILE;
 		gint                         box[4] = { G_MAXINT, G_MAXINT, 0, 0 };
 		guint                        j;
 
-		if (self->renew)
+		if (self->out.renew)
 		{
 			g_clear_object (&self->material);
 			self->material = lrg_material_new_instance (lrg_person_get_part_material (self->person, self->part));
 		}
-		for (i = 0; i < self->painted->len; i++)
+		for (i = 0; i < self->out.painted->len; i++)
 		{
-			const Painted *tile = &g_array_index (self->painted, Painted, i);
+			const Painted *tile = &g_array_index (self->out.painted, Painted, i);
 
 			box[0] = MIN (box[0], (gint) (tile->t % tiles * TILE));
 			box[1] = MIN (box[1], (gint) (tile->t / tiles * TILE));
@@ -2224,35 +2254,35 @@ _lrg_wound_cloth_draw (WoundCloth *self)
 			const gint  part = j == 1 ? 2 : 1;
 			const gint  mine[4] = { box[0] / part, box[1] / part, box[2] / part, box[3] / part };
 
-			if (self->renew)
+			if (self->out.renew)
 			{
 				g_clear_object (textures[j]);
 				if (wanted[j])
-					*textures[j] = clean_picture (self, blit, buffers, slots[j], _lrg_person_get_part_image (self->person, self->part, images[j]), self->side / (guint) part);
+					*textures[j] = clean_picture (self, blit, buffers, slots[j], _lrg_person_get_part_image (self->person, self->part, images[j]), self->out.side / (guint) part);
 			}
 			if (*textures[j] == NULL)
 				continue;
-			for (i = 0; i < self->painted->len; i++)
+			for (i = 0; i < self->out.painted->len; i++)
 			{
-				const Painted *tile = &g_array_index (self->painted, Painted, i);
+				const Painted *tile = &g_array_index (self->out.painted, Painted, i);
 
 				send_tile (*textures[j], size, tile->t % tiles, tile->t / tiles, j == 0 ? tile->color : j == 1 ? tile->orm : tile->normal);
 			}
-			if (self->renew)
+			if (self->out.renew)
 			{
 				grl_texture_gen_mipmaps (*textures[j]);
 				grl_texture_set_filter (*textures[j], GRL_TEXTURE_FILTER_ANISOTROPIC_8X);
 				lrg_material_set_texture (self->material, slots[j], *textures[j]);
 			}
-			else if (self->painted->len > 0)
+			else if (self->out.painted->len > 0)
 				shrink_box (*textures[j], blit, buffers, mine);
 		}
 		rlEnableFramebuffer (active);
 		rlUnloadFramebuffer (buffers[0]);
 		rlUnloadFramebuffer (buffers[1]);
 		rlEnableFramebuffer (active);
-		g_array_set_size (self->painted, 0);
-		self->renew = FALSE;
+		g_array_set_size (self->out.painted, 0);
+		self->out.renew = FALSE;
 		self->window = _lrg_gpu_window_context ();
 	}
 	return self->material;
@@ -2261,7 +2291,7 @@ _lrg_wound_cloth_draw (WoundCloth *self)
 gboolean
 _lrg_wound_cloth_has_news (WoundCloth *self)
 {
-	return self->renew || self->painted->len > 0 || (self->window != NULL && self->window != _lrg_gpu_window_context ());
+	return self->out.renew || self->out.painted->len > 0 || (self->window != NULL && self->window != _lrg_gpu_window_context ());
 }
 
 LrgMaterial *

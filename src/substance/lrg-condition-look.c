@@ -147,7 +147,7 @@ blood_coat (LrgConditionLook *self,
 	gfloat        color[3];
 	guint         i;
 
-	if (settings != NULL && lrg_wound_settings_get_level (settings) == LRG_WOUND_LEVEL_NONE)
+	if (settings != NULL && (lrg_wound_settings_get_level (settings) == LRG_WOUND_LEVEL_NONE || g_strcmp0 (lrg_wound_settings_get_color (settings), "dust") == 0))
 		return;
 	if (substance != NULL)
 		(void) lrg_substance_get_color (substance, lrg_substance_property_find ("color"), under);

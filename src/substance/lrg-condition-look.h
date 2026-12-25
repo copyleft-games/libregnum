@@ -149,7 +149,7 @@ void lrg_condition_look_init (LrgConditionLook   *self,
  *
  * Like lrg_condition_look_init(), and the layer `blood` has the colour lrg_blood_get_color()
  * gives it with those settings: another colour is another colour on things too, and at the
- * level "none" there is no blood on them to be seen.  `condition3d` does this with the
+ * level "none", or with "dust" for its colour, there is no blood on them to be seen.  `condition3d` does this with the
  * settings of its level.
  *
  * Since: 0.36

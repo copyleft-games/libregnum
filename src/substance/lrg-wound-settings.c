@@ -522,7 +522,8 @@ gboolean
 lrg_wound_settings_is_shown (LrgWoundSettings *self,
                              LrgWoundPart      part)
 {
-	return lrg_wound_settings_is_on (self, part) && self->level != LRG_WOUND_LEVEL_NONE;
+	/* with dust instead of blood there is none to be seen */
+	return lrg_wound_settings_is_on (self, part) && self->level != LRG_WOUND_LEVEL_NONE && !_lrg_wound_settings_dusty (self);
 }
 
 void

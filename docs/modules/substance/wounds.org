@@ -44,7 +44,7 @@ Finer choices, on =wounds3d= for a level, on =wound3d= for one person, or in =pr
 |----------+-|
 | =drops=, =soaking=, =pools=, =smears= | =on=, =off=, =as-above= |
 | =level= | =none= (only numbers and signals), =little= (a quarter of the blood, no spatter), =full= |
-| =color= | =real=, ="#rrggbb"= of a thick layer, or =dust= for dust at the hit; another colour does not turn brown |
+| =color= | =real=, ="#rrggbb"= of a thick layer, or =dust= for dust at the hit and no blood to be seen anywhere, also while =bleeding= is on; another colour does not turn brown |
 | =most-drops=, =most-stains=, =most-pools=, =most-people= | limits: 512, 4096, 64 tiles, 12 people with fine pictures. The oldest are simplified first |
 
 On =wound3d= alone: =body-mass= (kg; 0: as the anatomy has it, by the size of the rig), and =falls= (whether somebody who has lost much sinks down).

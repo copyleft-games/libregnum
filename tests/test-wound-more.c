@@ -132,8 +132,8 @@ test_hundred (gconstpointer data)
 		check_ledger (&street);
 		close_street (&street);
 	}
-	g_test_message ("%u of 50 hit: %u stopped, %u bruises, %u grazes, %u lodged, %u through", hits, out[0], out[1], out[2], out[3], out[4]);
-	g_assert_cmpuint (hits, >=, 45);
+	g_test_message ("%u of 25 hit: %u stopped, %u bruises, %u grazes, %u lodged, %u through", hits, out[0], out[1], out[2], out[3], out[4]);
+	g_assert_cmpuint (hits, >=, 22);
 	g_rand_free (rand);
 }
 

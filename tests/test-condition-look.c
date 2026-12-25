@@ -266,7 +266,10 @@ test_blood (void)
 	g_object_set (rules, "color", "#20c040", NULL);
 	lrg_condition_look_init_with_blood (&look, condition, cotton, 0, LRG_CONDITION_SHOWS_LAYERS, rules);
 	g_assert_cmpfloat (look.color[1], >, 2.0f * look.color[0]);
-	g_object_set (rules, "level", LRG_WOUND_LEVEL_NONE, NULL);
+	g_object_set (rules, "color", "dust", NULL);
+	lrg_condition_look_init_with_blood (&look, condition, cotton, 0, LRG_CONDITION_SHOWS_LAYERS, rules);
+	near (look.color[3], 0.0, 0.0);
+	g_object_set (rules, "color", "real", "level", LRG_WOUND_LEVEL_NONE, NULL);
 	lrg_condition_look_init_with_blood (&look, condition, cotton, 0, LRG_CONDITION_SHOWS_LAYERS, rules);
 	near (look.color[3], 0.0, 0.0);
 }

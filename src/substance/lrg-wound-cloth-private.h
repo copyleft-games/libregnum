@@ -98,6 +98,10 @@ G_GNUC_INTERNAL
 void        _lrg_wound_cloth_set_apart  (WoundCloth       *self);
 G_GNUC_INTERNAL
 void        _lrg_wound_cloth_hand_over  (WoundCloth       *self);
+/* The other way: gives what _lrg_wound_cloth_prepare() painted to who draws, while nobody
+ * works on the cloth.  Drawing itself may go on at any time. */
+G_GNUC_INTERNAL
+void        _lrg_wound_cloth_hand_out   (WoundCloth       *self);
 /* Makes the shape of a part before anybody is hit, on any thread; @anatomy for one that is
  * worn, NULL for skin; @picture: also where the pixels of its picture are. */
 G_GNUC_INTERNAL

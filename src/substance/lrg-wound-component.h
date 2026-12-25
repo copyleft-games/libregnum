@@ -54,7 +54,7 @@ LrgWoundComponent * lrg_wound_component_new (void);
  * @self: an #LrgWoundComponent
  * @from: (array fixed-size=3): where the bullet is, in the world
  * @direction: (array fixed-size=3): where it flies
- * @load: (inout): the bullet; afterwards what is left of it, with a speed of 0 when it
+ * @load: the bullet; afterwards, in place, what is left of it, with a speed of 0 when it
  *   stayed
  *
  * Sends a bullet through this person.

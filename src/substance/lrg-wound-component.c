@@ -16,6 +16,7 @@
 #include "../person/lrg-person-component.h"
 #include "../world3d/lrg-entity3d.h"
 #include "../world3d/lrg-world3d-renderer.h"
+#include "../graphics/lrg-gpu-thread-private.h"
 #include "lrg-substance-library.h"
 #include "lrg-substance-parts.h"
 #include "lrg-surface-drops-private.h"
@@ -189,6 +190,7 @@ struct _LrgWoundComponent
 
 	ClothJob         *job;            /* nullable: cloth that is worked out beside us */
 	gdouble           coarse;         /* 1: as near as can be .. 0: nobody looks */
+	gconstpointer     window;         /* the pictures are of, of _lrg_gpu_window_context() */
 	gdouble           real_clock;     /* s, whatever the speed of the blood */
 	gdouble           seen_at;        /* the same when it was drawn last, below 0: never */
 	gboolean          warm;           /* shapes were asked for */
@@ -847,6 +849,7 @@ wait_for_cloth (LrgWoundComponent *self)
 	{
 		const ClothWork *work = &g_array_index (job->work, ClothWork, i);
 
+		_lrg_wound_cloth_hand_out (work->cloth);
 		self->unseen += work->washed;
 		if (work->garment == G_MAXUINT)
 			self->unseen += work->drip;
@@ -1450,11 +1453,11 @@ lrg_wound_component_add_track (LrgWoundComponent   *self,
 		if (track->hole_out > 0.0)
 			make_holes (self, track, TRUE, seed ^ 0x5bd1e995u);
 	}
-	if (lrg_wound_settings_is_shown (self->rules, LRG_WOUND_PART_DROPS))
+	if (lrg_wound_settings_is_on (self->rules, LRG_WOUND_PART_DROPS) && lrg_wound_settings_get_level (self->rules) != LRG_WOUND_LEVEL_NONE)
 	{
 		if (_lrg_wound_settings_dusty (self->rules) || track->outcome == LRG_WOUND_OUTCOME_STOPPED)
 			_lrg_wound_world_add_dust (self->world, track->entry, in, track->outcome == LRG_WOUND_OUTCOME_STOPPED ? 1.0f : 0.8f, seed);
-		if (wound >= 0 && !_lrg_wound_settings_dusty (self->rules) && _lrg_wound_settings_bleeds (self->rules)
+		if (wound >= 0 && lrg_wound_settings_is_shown (self->rules, LRG_WOUND_PART_DROPS) && _lrg_wound_settings_bleeds (self->rules)
 		    && lrg_wound_settings_get_level (self->rules) == LRG_WOUND_LEVEL_FULL)
 		{
 			g_autoptr(GArray) drops = lrg_blood_make_spatter (self->rules, track, in, out, seed, 60);
@@ -1672,6 +1675,8 @@ lrg_wound_component_world_entered (LrgComponent *component,
 	LrgWoundComponent *self = LRG_WOUND_COMPONENT (component);
 
 	self->home = world;
+	/* what was found out without a world, or in another, is no longer so */
+	memset (self->serials, 0xff, sizeof self->serials);
 	if (world != NULL)
 		self->world = _lrg_wound_world_join (world, self);
 }
@@ -1686,6 +1691,7 @@ lrg_wound_component_world_exited (LrgComponent *component,
 		_lrg_wound_world_leave (self->world, self);
 	self->world = NULL;
 	self->home = NULL;
+	memset (self->serials, 0xff, sizeof self->serials);
 }
 
 typedef struct
@@ -1883,7 +1889,6 @@ lrg_wound_component_collect_render (LrgComponent  *component,
 	LrgWoundComponent *self = LRG_WOUND_COMPONENT (component);
 	LrgEntity3D       *entity = lrg_component_get_entity (component);
 	const gfloat      *entity_at = entity != NULL ? lrg_entity3d_peek_world_matrix (entity) + 12 : NULL;
-	gboolean           news;
 	guint              i;
 	guint              k;
 
@@ -1891,7 +1896,7 @@ lrg_wound_component_collect_render (LrgComponent  *component,
 		return;
 	if (_lrg_wound_world_is_led_by (self->world, self))
 		_lrg_wound_world_collect (self->world, component, list);
-	if (_lrg_wound_world_is_weightless (self->world) && self->anatomy != NULL && self->mouths->len > 0)
+	if (lrg_wound_settings_is_shown (self->rules, LRG_WOUND_PART_DROPS) && _lrg_wound_world_is_weightless (self->world) && self->anatomy != NULL && self->mouths->len > 0)
 	{
 		guint              n = 0;
 		g_autofree gfloat *pose = NULL;
@@ -1934,8 +1939,13 @@ lrg_wound_component_collect_render (LrgComponent  *component,
 			self->seen_at = self->real_clock;
 		}
 	}
-	/* new pictures only while nobody paints; the last ones stay until then */
-	news = cloth_rests (self);
+	if (self->window != _lrg_gpu_window_context ())
+		wait_for_cloth (self);
+	self->window = _lrg_gpu_window_context ();
+	/* what is painted is there already, before its drops are asked for */
+	if (cloth_rests (self))
+		for (i = 0; self->job != NULL && i < self->job->work->len; i++)
+			_lrg_wound_cloth_hand_out (g_array_index (self->job->work, ClothWork, i).cloth);
 	for (i = 0; i < self->garments->len + self->skins->len; i++)
 	{
 		Garment     *garment = i < self->garments->len ? &g_array_index (self->garments, Garment, i) : NULL;
@@ -1945,7 +1955,7 @@ lrg_wound_component_collect_render (LrgComponent  *component,
 
 		if (cloth == NULL || (garment != NULL && garment->part < 0))
 			continue;
-		material = news && (!_lrg_wound_cloth_is_new (cloth) || _lrg_wound_world_may_make (self->world)) ? _lrg_wound_cloth_draw (cloth) : _lrg_wound_cloth_get_material (cloth);
+		material = _lrg_wound_cloth_has_news (cloth) && (!_lrg_wound_cloth_is_new (cloth) || _lrg_wound_world_may_make (self->world)) ? _lrg_wound_cloth_draw (cloth) : _lrg_wound_cloth_get_material (cloth);
 		if (material != NULL)
 			_lrg_person_component_set_part_material (self->person, garment != NULL ? (guint) garment->part : skin->part, material);
 	}

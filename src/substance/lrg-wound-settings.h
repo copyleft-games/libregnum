@@ -193,7 +193,7 @@ gboolean lrg_wound_settings_is_on (LrgWoundSettings *self,
  * @self: (nullable): settings, as a rule resolved ones
  * @part: a part
  *
- * Returns: whether it is on and the level is not "none"
+ * Returns: whether it is on, the level is not "none", and the colour is not "dust"
  *
  * Since: 0.36
  */

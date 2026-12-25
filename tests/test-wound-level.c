@@ -119,6 +119,33 @@ test_choices (void)
 		check_ledger (&street);
 		close_street (&street);
 	}
+	/* bleeding goes on, and nothing of it is to be seen */
+	for (i = 0; i < 3; i++)
+	{
+		Street         street;
+		LrgWoundLedger l;
+
+		open_street (&street, 1, TRUE);
+		if (i == 0)
+			g_object_set (street.rules, "level", LRG_WOUND_LEVEL_NONE, NULL);
+		else if (i == 1)
+			g_object_set (street.rules, "color", "dust", NULL);
+		(void) shoot (&street, 0);
+		let_go_on (&street, 20.0, 0.1);
+		lrg_wound_component_get_ledger (street.who[0], &l);
+		g_assert_cmpfloat (l.lost, >, 0.001);
+		if (i < 2)
+		{
+			g_assert_cmpfloat (l.clothes + l.dried, ==, 0.0);
+			/* less than a drop of 0.05 ml gathers at each end of it, and is not drawn */
+			g_assert_cmpfloat (l.skin, <, 2.0 * 0.053e-3);
+		}
+		else
+			g_assert_cmpfloat (l.clothes + l.skin, >, 0.0);
+		g_assert_cmpuint (lrg_wound_level_component_get_n_floors (street.rules) > 0, ==, i == 2);
+		check_ledger (&street);
+		close_street (&street);
+	}
 }
 
 static void

@@ -8,13 +8,13 @@
  * instrumented and locks with futexes of its own, so without this every use of a GMutex
  * looks like a race.  To be preloaded:
  *
- *   gcc -shared -fPIC tsan-glib.c -o tsan-glib.so $(pkg-config --cflags --libs glib-2.0) -ldl
+ *   gcc -shared -fPIC tsan-glib.c -o tsan-glib.so $(pkg-config --cflags --libs gobject-2.0) -ldl
  *   LD_PRELOAD=./tsan-glib.so a-program-built-with-TSAN=1
  */
 
 #define _GNU_SOURCE
 #include <dlfcn.h>
-#include <glib.h>
+#include <glib-object.h>
 
 /* weak: also a program without the runtime can be started with this */
 void __tsan_acquire (void *address) __attribute__ ((weak));
@@ -131,6 +131,31 @@ void
 	REAL (void, "g_once_init_leave_pointer", void *, gpointer);
 	release (location);
 	real (location, result);
+}
+
+/* The class of a type is made by the first who needs it, before anybody else has one: said
+ * once for each type, or it would order all who make things of one kind. */
+gpointer
+(g_object_new) (GType        type,
+                const gchar *first,
+                ...)
+{
+	static GMutex      lock;
+	static GHashTable *known = NULL;
+	va_list            args;
+	gpointer           made;
+
+	va_start (args, first);
+	made = g_object_new_valist (type, first, args);
+	va_end (args);
+	g_mutex_lock (&lock);
+	if (known == NULL)
+		known = g_hash_table_new (NULL, NULL);
+	if (g_hash_table_add (known, (gpointer) type))
+		release ((void *) (type + 1));
+	g_mutex_unlock (&lock);
+	acquire ((void *) (type + 1));
+	return made;
 }
 
 /* What is pushed into a pool happens before it is worked on. */
