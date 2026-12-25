@@ -1813,6 +1813,7 @@ SOURCES := \
 	src/substance/lrg-substance-pair.c \
 	src/substance/lrg-substance-library.c \
 	src/substance/lrg-substance-parts.c \
+	src/substance/lrg-substance-level.c \
 	src/substance/lrg-substance-bridge.c \
 	src/substance/lrg-made-of.c \
 	src/substance/lrg-made-of-fire.c \
@@ -4003,8 +4004,9 @@ ifeq ($(BUILD_EDITOR_UI),1)
 endif
 endif
 	# The materials of the engine: text files that games and mods may build on
-	@$(MKDIR_P) $(DESTDIR)$(DATADIR)/libregnum/materials
+	@$(MKDIR_P) $(DESTDIR)$(DATADIR)/libregnum/materials $(DESTDIR)$(DATADIR)/libregnum/changes
 	$(INSTALL_DATA) data/materials/*.yaml $(DESTDIR)$(DATADIR)/libregnum/materials/
+	$(INSTALL_DATA) data/changes/*.yaml $(DESTDIR)$(DATADIR)/libregnum/changes/
 ifeq ($(BUILD_EDITOR),1)
 	@$(MAKE) --no-print-directory lrgeditorctl
 	@$(MKDIR_P) $(DESTDIR)$(BINDIR)
@@ -4052,7 +4054,7 @@ uninstall:
 	$(RM) $(DESTDIR)$(BINDIR)/lrgmaterial$(EXE_EXT)
 	$(RM) $(DESTDIR)$(BINDIR)/lrgeditor$(EXE_EXT)
 	$(RM) $(DESTDIR)$(DATADIR)/emacs/site-lisp/libregnum.el
-	$(RM) -r $(DESTDIR)$(DATADIR)/libregnum/materials
+	$(RM) -r $(DESTDIR)$(DATADIR)/libregnum/materials $(DESTDIR)$(DATADIR)/libregnum/changes
 	$(RM) $(DESTDIR)$(DATADIR)/libregnum/editor/themes/catppuccin-macchiato.yaml $(DESTDIR)$(DATADIR)/libregnum/editor/themes/catppuccin-frappe.yaml
 	$(RM) $(DESTDIR)$(BINDIR)/lrgeditorctl$(EXE_EXT)
 	$(RM) $(DESTDIR)$(DATADIR)/bash-completion/completions/lrgeditorctl
@@ -4183,10 +4185,6 @@ $(ALSA_STAMP): | $(OBJDIR)
 	@rm -f $(OBJDIR)/.alsa-*
 	@touch $@
 $(OBJDIR)/src/audio/lrg-midi-output-alsa.o: $(ALSA_STAMP)
-
-# lrg-substance-bench-time.c looks with __has_include() for the classes of time and heat;
-# the compiler's list of headers does not name one that is not there yet.
-$(OBJDIR)/src/substance/lrg-substance-bench-time.o: $(wildcard src/substance/lrg-ageing-join.h src/substance/lrg-heating.h)
 
 # The OpenXR backend compiles to a stub without OPENXR=1, so it must rebuild
 # when the flag flips; the stamp's name carries the value.

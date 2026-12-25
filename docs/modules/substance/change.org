@@ -41,7 +41,7 @@ Each step may take or give =heat= (J/kg, below 0: given), =water= (below 0: boun
 
 =gas-share= is how much of its volume is gas at first. Such a thing rises: its bubbles grow by their warmth, by the vapour that joins them, and by the gas of a step that goes from a phase to itself (yeast), until its walls are firm (=sets: 1= of a phase). Water in it freezes at 273.15 K and melts again, with the heat that takes.
 
-The rules that come along are in =data/changes=: =bread=, =concrete=, =brick=, =steel=, =caramel=, =iron=. Their comments say what is from where, and what is a guess.
+The rules that come along are in =data/changes= (=share/libregnum/changes= once installed; copy what a level needs beside it, =rule-path= is looked for from there): =bread=, =concrete=, =brick=, =steel=, =caramel=, =iron=. Their comments say what is from where, and what is a guess.
 
 ** A thing that changes
 :PROPERTIES:

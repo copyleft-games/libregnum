@@ -5,10 +5,6 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
  * The tests "heat" and "age", by LrgHeating and LrgAgeing.
- *
- * Those two come with another branch of the epic (materials/time2).  Until their headers
- * lie beside this file it holds nothing, and the two tests are in no list; the build
- * finds them by itself (see the rule for this file in the Makefile).
  */
 
 #include "config.h"
@@ -16,13 +12,10 @@
 #include <math.h>
 #include <string.h>
 
-#include "lrg-substance-bench-private.h"
-#include "lrg-substance-private.h"
-
-#if __has_include("lrg-ageing-join.h") && __has_include("lrg-heating.h")
-
 #include "lrg-ageing-join.h"
 #include "lrg-climate.h"
+#include "lrg-substance-bench-private.h"
+#include "lrg-substance-private.h"
 
 #define N_FRAMES (60u)
 
@@ -335,12 +328,3 @@ _lrg_substance_bench_register_time (void)
 	lrg_substance_test_register_word ("age", "place", "country", places, "where it stands");
 	lrg_substance_test_register_option ("age", "time", "s", 50.0 * LRG_YEAR, 86400.0, 1000.0 * LRG_YEAR, "how long");
 }
-
-#else
-
-void
-_lrg_substance_bench_register_time (void)
-{
-}
-
-#endif
