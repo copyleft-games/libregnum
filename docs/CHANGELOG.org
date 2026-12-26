@@ -35,6 +35,18 @@ The annotated git tag is the release. This page is the human notes. =ROADMAP.md=
 - *Things weigh what they are made of* ([[file:modules/substance/weight.org][weight]]), once a project, a level or a thing switches =weight= and =friction= on (=materials:=; all off, and then nothing changes): =weight3d= beside a rigid body says "oak 0.6 mm, cardboard" and the body has the mass, balance and inertia that follow from its shape, layers and filling; it gets heavier when it is soaked and lighter when it leaks, rusts or burns, without a jolt; water swings in its tank and calms down by its walls; friction, bounce and rolling follow from both materials, and what stands on something soft sinks in. Cloth, pieces that break off, ropes of links, vehicles (=vehicle3d=), bodies that fall (=ragdoll3d=) and shelves that bend and break (=shelf3d=) weigh by themselves in a level. =LrgWeight= says what a thing weighs and why, the panel /Weight/ of the editor shows it, =LrgHandling= what it takes to push, tip and lift it. A mass that is typed in wins, and what says nothing is as it was. =examples/weight=.
 - *What things have been through* ([[file:modules/substance/condition.org][condition]]): =LrgCondition= remembers how warm, wet, dirty, bloody, painted or rusty a thing is, spot by spot near the player and in a few bytes elsewhere, and works out in one step what years did to it; =LrgConditionStore= does so for a town, within a budget, with saves and for other players. Water soaks in, spreads, runs down in tongues, stands in hollows, and knows which way is down for a thing that is turned and for a body; rust creeps under paint and runs down in streaks. =condition3d= makes a thing of a level remember, where the parts =soaking= and =decay= are on. =examples/condition=.
 - *What things are made of* ([[file:modules/substance/index.org][substance]]): =LrgSubstance=, materials as text files of three lines or more, with units, curves by heat, wetness and speed, rules, and a source for each number or the word "guess"; properties of a game's own; =LrgSubstancePair= for friction and what else belongs to two; a library of materials; a panel in the editor; exported games take them along. [[file:modules/substance/parts.org][Every part]] of the system (weight, decay, heat, ...) is off until a project, a level or a thing switches it on (=LrgSubstanceParts=, =material-parts3d=). The older descriptions stay as they are and can be filled from it. =examples/materials=.
+** 0.37.3
+:PROPERTIES:
+:CUSTOM_ID: changelog-0-37-3
+:END:
+- *A window says whose it is* ([[file:modules/ui/window-frame.org::#window-app-id][page]]): =lrg_window_frame_set_app_id()=, so that a dock shows it with the program's name and icon on Wayland.
+
+** 0.37.2
+:PROPERTIES:
+:CUSTOM_ID: changelog-0-37-2
+:END:
+- *Fix: water vanished at a distance* ([[file:modules/voxel/rendering.org][rendering]]). With =lrg_voxel_renderer_set_lod()= a thin top layer of water was dropped or drawn at the wrong height, and lakes had walls of water between chunks. Fluids now keep their surface at every level, see-through blocks go on across chunks, thin layers of ice and grass show, roofs one voxel thick stay, and far chunks are lit like near ones.
+
 ** 0.37.1
 :PROPERTIES:
 :CUSTOM_ID: changelog-0-37-1

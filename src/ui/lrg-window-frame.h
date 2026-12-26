@@ -33,4 +33,7 @@ LRG_AVAILABLE_IN_ALL
 gboolean lrg_window_frame_show_menu    (gint x,
                                         gint y);
 
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_window_frame_set_app_id   (const gchar *app_id);
+
 G_END_DECLS
