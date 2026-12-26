@@ -57,6 +57,14 @@ const GroomField * _lrg_hair_region_fields (guint *n);
 G_GNUC_INTERNAL
 const GroomField * _lrg_hair_tie_fields    (guint *n);
 
+/* a file of data/hair, wherever the engine is installed; nullable */
+G_GNUC_INTERNAL
+gchar * _lrg_hair_style_find_data (const gchar *name);
+
+/* what a style can say, in order; name and title first */
+G_GNUC_INTERNAL
+const GroomField * _lrg_hair_style_fields  (guint *n);
+
 /* Whether the style says this property itself, and does not have it from what it is built on. */
 G_GNUC_INTERNAL
 gboolean _lrg_hair_style_says (LrgHairStyle *self,

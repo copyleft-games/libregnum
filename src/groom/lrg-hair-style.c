@@ -968,13 +968,19 @@ lrg_hair_style_save_to_file (LrgHairStyle  *self,
 }
 
 /* beside the engine's materials */
-static gchar *
-preset_file (void)
+gchar *
+_lrg_hair_style_find_data (const gchar *name)
 {
 	g_autofree gchar *materials = _lrg_substance_library_find_engine_folder ();
 	g_autofree gchar *data = materials != NULL ? g_path_get_dirname (materials) : NULL;
 
-	return data != NULL ? g_build_filename (data, "hair", "styles.hair.yaml", NULL) : NULL;
+	return data != NULL ? g_build_filename (data, "hair", name, NULL) : NULL;
+}
+
+static gchar *
+preset_file (void)
+{
+	return _lrg_hair_style_find_data ("styles.hair.yaml");
 }
 
 LrgHairStyle *
@@ -993,15 +999,21 @@ lrg_hair_style_new_preset (const gchar  *name,
 }
 
 gchar **
-lrg_hair_style_list_presets (void)
+lrg_hair_style_list_file (const gchar  *path,
+                          GError      **error)
 {
-	g_autofree gchar        *path = preset_file ();
-	g_autoptr(LrgDataLoader) loader = new_loader ();
-	g_autoptr(HairStyles)    all = path != NULL ? (HairStyles *) lrg_data_loader_load_composite_file (loader, path, HAIR_TYPE_STYLES, NULL) : NULL;
-	GPtrArray               *names = g_ptr_array_new ();
+	g_autoptr(LrgDataLoader) loader = NULL;
+	g_autoptr(HairStyles)    all = NULL;
+	GPtrArray               *names;
 	guint                    i;
 
-	for (i = 0; all != NULL && i < g_list_model_get_n_items (G_LIST_MODEL (all->styles)); i++)
+	g_return_val_if_fail (path != NULL, NULL);
+	loader = new_loader ();
+	all = (HairStyles *) lrg_data_loader_load_composite_file (loader, path, HAIR_TYPE_STYLES, error);
+	if (all == NULL)
+		return NULL;
+	names = g_ptr_array_new ();
+	for (i = 0; i < g_list_model_get_n_items (G_LIST_MODEL (all->styles)); i++)
 	{
 		g_autoptr(LrgHairStyle) one = (LrgHairStyle *) g_list_model_get_item (G_LIST_MODEL (all->styles), i);
 
@@ -1009,6 +1021,15 @@ lrg_hair_style_list_presets (void)
 	}
 	g_ptr_array_add (names, NULL);
 	return (gchar **) g_ptr_array_free (names, FALSE);
+}
+
+gchar **
+lrg_hair_style_list_presets (void)
+{
+	g_autofree gchar *path = preset_file ();
+	gchar           **names = path != NULL ? lrg_hair_style_list_file (path, NULL) : NULL;
+
+	return names != NULL ? names : g_new0 (gchar *, 1);
 }
 
 /* "style:NAME" for a preset, "FILE#NAME" for one of a file, with a folder before the first */
@@ -2129,4 +2150,13 @@ lrg_hair_style_grow (LrgHairStyle       *self,
 	g_return_val_if_fail (LRG_IS_HAIR_STYLE (self) && head != NULL, NULL);
 	groom = lrg_hair_style_to_groom (self, head, &skin, error);
 	return groom != NULL ? lrg_groom_grow (groom, skin, error) : NULL;
+}
+
+/* ---- for those who edit it ---- */
+
+const GroomField *
+_lrg_hair_style_fields (guint *n)
+{
+	*n = G_N_ELEMENTS (fields);
+	return fields;
 }

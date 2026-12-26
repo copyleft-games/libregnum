@@ -93,6 +93,19 @@ LRG_AVAILABLE_IN_ALL
 gchar ** lrg_hair_style_list_presets (void);
 
 /**
+ * lrg_hair_style_list_file:
+ * @path: (type filename): a file of styles
+ * @error: (nullable): return location for a #GError
+ *
+ * Returns: (transfer full) (nullable) (array zero-terminated=1): the names of those in it
+ *
+ * Since: 0.40
+ */
+LRG_AVAILABLE_IN_ALL
+gchar ** lrg_hair_style_list_file (const gchar  *path,
+                                   GError      **error);
+
+/**
  * lrg_hair_style_new_from_file:
  * @path: (type filename): a file of styles
  * @name: (nullable): which one; %NULL for the first

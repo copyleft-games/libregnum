@@ -40,6 +40,10 @@ G_GNUC_INTERNAL gchar *               editor_bench_make        (LrgEditor *edito
 /* Changes a line of its file, as a step that can be undone. */
 G_GNUC_INTERNAL gboolean              editor_bench_change      (LrgEditor *editor, LrgSubstance *substance, const gchar *property,
                                                                 const gchar *value, const gchar *source, GError **error);
+/* The same for any other file that an editor writes: @after where @before was, NULL for no file,
+ * as a step that can be undone. */
+G_GNUC_INTERNAL gboolean              editor_bench_write       (LrgEditor *editor, const gchar *path, const gchar *before, const gchar *after,
+                                                                const gchar *label, GError **error);
 /* Who is told in words of what could not be done when a step was undone. */
 typedef void (*EditorBenchTell) (const gchar *words, gpointer user_data);
 G_GNUC_INTERNAL void                  editor_bench_set_teller  (LrgEditor *editor, EditorBenchTell tell, gpointer user_data);

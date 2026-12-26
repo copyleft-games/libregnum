@@ -1,0 +1,7 @@
+# head.mesh.yaml - the head that hair styles are shown on in the editor
+#
+# Copyright 2026 Ben Doty
+# SPDX-License-Identifier: AGPL-3.0-or-later
+shape: head.shape.yaml
+cell-size: 0.0018
+simplify: 0.0003

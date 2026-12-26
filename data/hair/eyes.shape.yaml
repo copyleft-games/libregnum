@@ -1,0 +1,12 @@
+# eyes.shape.yaml - eyes for head.shape.yaml
+#
+# Copyright 2026 Ben Doty
+# SPDX-License-Identifier: AGPL-3.0-or-later
+version: 1
+shape:
+  type: mirror
+  axis: z
+  color: [0.80, 0.79, 0.76]
+  children:
+    - {type: sphere, name: eye, radius: 0.0122, location: [0.0745, 1.62, 0.0315]}
+    - {type: sphere, name: iris, radius: 0.0060, location: [0.0812, 1.62, 0.0315], color: [0.10, 0.07, 0.05]}

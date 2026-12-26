@@ -2809,6 +2809,9 @@ SOURCES += \
 	src/editor/lrg-editor-server-air.c \
 	src/editor/lrg-editor-bench.c \
 	src/editor/lrg-editor-bench-work.c \
+	src/editor/lrg-editor-hair.c \
+	src/editor/lrg-editor-hair-head.c \
+	src/editor/lrg-editor-server-hair.c \
 	src/editor/lrg-editor-server-bench.c \
 	src/editor/lrg-editor-server-destruction.c \
 	src/editor/lrg-editor-job.c \
@@ -2896,6 +2899,7 @@ PUBLIC_HEADERS += \
 	src/editor/ui/lrg-editor-materials-panel.h \
 	src/editor/ui/lrg-editor-weight-panel.h \
 	src/editor/ui/lrg-editor-bench-panel.h \
+	src/editor/ui/lrg-editor-hair-panel.h \
 	src/editor/ui/lrg-editor-render-panel.h \
 	src/editor/ui/data/lrg-editor-pixel-editor.h \
 	src/editor/ui/lrg-editor-mixer-panel.h \
@@ -2966,6 +2970,7 @@ SOURCES += \
 	src/editor/ui/lrg-editor-materials-panel.c \
 	src/editor/ui/lrg-editor-weight-panel.c \
 	src/editor/ui/lrg-editor-bench-panel.c \
+	src/editor/ui/lrg-editor-hair-panel.c \
 	src/editor/ui/lrg-editor-bench-plot.c \
 	src/editor/ui/lrg-editor-render-panel.c \
 	src/editor/ui/data/lrg-editor-pixel-editor.c \
