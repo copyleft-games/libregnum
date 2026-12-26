@@ -284,7 +284,7 @@ void lrg_soft_body_smooth_out (LrgSoftBody *self);
  *
  * Returns: (transfer full) (nullable): it; %NULL for sizes that cannot be
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 LrgSoftBody * lrg_soft_body_new_pillow (const LrgStuff *stuff,
@@ -302,7 +302,7 @@ LrgSoftBody * lrg_soft_body_new_pillow (const LrgStuff *stuff,
  *
  * Returns: %FALSE for a height that cannot be, or more than 16 layers
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_soft_body_add_filling (LrgSoftBody    *self,
@@ -315,7 +315,7 @@ gboolean lrg_soft_body_add_filling (LrgSoftBody    *self,
  *
  * Returns: how many layers are in it
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_soft_body_get_n_fillings (LrgSoftBody *self);
@@ -328,7 +328,7 @@ guint lrg_soft_body_get_n_fillings (LrgSoftBody *self);
  * Returns: (transfer none) (nullable): that one, with what is left of it and how flat it is
  *   on the whole
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 LrgSoftFilling * lrg_soft_body_get_filling (LrgSoftBody *self,
@@ -342,7 +342,7 @@ LrgSoftFilling * lrg_soft_body_get_filling (LrgSoftBody *self,
  *
  * Returns: (transfer full) (nullable): what was taken out; %NULL when nothing can be
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 LrgSoftFilling * lrg_soft_body_take_filling (LrgSoftBody *self,
@@ -357,7 +357,7 @@ LrgSoftFilling * lrg_soft_body_take_filling (LrgSoftBody *self,
  *
  * Returns: %FALSE when that does not mix
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_soft_body_put_filling (LrgSoftBody    *self,
@@ -377,7 +377,7 @@ gboolean lrg_soft_body_put_filling (LrgSoftBody    *self,
  *
  * Returns: %FALSE when that cannot be
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_soft_body_set_cover (LrgSoftBody    *self,
@@ -392,7 +392,7 @@ gboolean lrg_soft_body_set_cover (LrgSoftBody    *self,
  *
  * Returns: N/m by which its cover is pulled where that is most
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_soft_body_get_tightness (LrgSoftBody *self,
@@ -405,7 +405,7 @@ gdouble lrg_soft_body_get_tightness (LrgSoftBody *self,
  *
  * Shakes it up: loose filling lies evenly again and lofts, dents are gone.
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_soft_body_shake (LrgSoftBody *self,
@@ -424,7 +424,7 @@ void lrg_soft_body_shake (LrgSoftBody *self,
  *
  * Returns: %FALSE when there is nothing to rip
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_soft_body_rip (LrgSoftBody  *self,
@@ -439,7 +439,7 @@ gboolean lrg_soft_body_rip (LrgSoftBody  *self,
  *
  * Returns: m of slits in its cover
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_soft_body_get_hole (LrgSoftBody *self,
@@ -451,7 +451,7 @@ gdouble lrg_soft_body_get_hole (LrgSoftBody *self,
  *
  * Closes all slits and leaks.  What came out stays out.
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_soft_body_sew (LrgSoftBody *self);
@@ -465,7 +465,7 @@ void lrg_soft_body_sew (LrgSoftBody *self);
  *
  * Returns: kg, dry, that came out since this was asked last
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_soft_body_take_spilled (LrgSoftBody *self,
@@ -481,7 +481,7 @@ gdouble lrg_soft_body_take_spilled (LrgSoftBody *self,
  *
  * Returns: Pa in the cube of its cage that is nearest to there
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_soft_body_probe (LrgSoftBody  *self,
@@ -494,7 +494,7 @@ gdouble lrg_soft_body_probe (LrgSoftBody  *self,
  *
  * Returns: K m2/W that it holds back from top to bottom, on the whole, as thick as it is now
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_soft_body_get_warmth (LrgSoftBody *self);
@@ -505,7 +505,7 @@ gdouble lrg_soft_body_get_warmth (LrgSoftBody *self);
  *
  * Returns: how many springs stand in it
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_soft_body_get_n_springs (LrgSoftBody *self);
@@ -517,7 +517,7 @@ guint lrg_soft_body_get_n_springs (LrgSoftBody *self);
  *
  * Returns: (transfer none) (nullable): that spring, with its own wear
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 LrgSoftSpring * lrg_soft_body_get_spring (LrgSoftBody *self,
@@ -530,7 +530,7 @@ LrgSoftSpring * lrg_soft_body_get_spring (LrgSoftBody *self,
  *
  * Returns: N by which all that touches it presses it, the floor included, in the last step
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_soft_body_get_load (LrgSoftBody *self,
@@ -543,7 +543,7 @@ gdouble lrg_soft_body_get_load (LrgSoftBody *self,
  *
  * Gas gets out as through a sharp edge, 0.61 of the hole, no faster than sound.
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_soft_body_set_leak (LrgSoftBody *self,
@@ -555,7 +555,7 @@ void lrg_soft_body_set_leak (LrgSoftBody *self,
  *
  * Returns: m2 that gas gets out by, slits in its cover included
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_soft_body_get_leak (LrgSoftBody *self);
@@ -566,7 +566,7 @@ gdouble lrg_soft_body_get_leak (LrgSoftBody *self);
  *
  * Returns: kg of air in it, at 20 C
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_soft_body_get_gas (LrgSoftBody *self);
@@ -578,7 +578,7 @@ gdouble lrg_soft_body_get_gas (LrgSoftBody *self);
  *
  * Returns: %FALSE when that cannot be
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_soft_body_pump (LrgSoftBody *self,
@@ -596,7 +596,7 @@ gboolean lrg_soft_body_pump (LrgSoftBody *self,
  *
  * Returns: %FALSE when that cannot be
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_soft_body_set_skin (LrgSoftBody *self,
@@ -615,7 +615,7 @@ gboolean lrg_soft_body_set_skin (LrgSoftBody *self,
  *
  * Returns: %FALSE when that cannot be
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_soft_body_set_film (LrgSoftBody *self,
@@ -632,7 +632,7 @@ gboolean lrg_soft_body_set_film (LrgSoftBody *self,
  *
  * Returns: %FALSE when that cannot be
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_soft_body_inflate (LrgSoftBody *self,
@@ -647,7 +647,7 @@ gboolean lrg_soft_body_inflate (LrgSoftBody *self,
  * Weighs it with its gas against the air it pushes away, and lets wind and air act on it: for
  * balloons and beach balls.  0 and 0, as at first: neither.
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_soft_body_set_lift (LrgSoftBody *self,

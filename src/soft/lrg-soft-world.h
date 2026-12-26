@@ -408,7 +408,7 @@ gboolean lrg_soft_world_move_collider (LrgSoftWorld *self,
  *
  * Returns: %FALSE when it is gone
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_soft_world_get_collider_push (LrgSoftWorld *self,
