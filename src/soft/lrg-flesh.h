@@ -340,9 +340,11 @@ gboolean lrg_flesh_is_quiet (LrgFlesh *self);
  * @at: (array fixed-size=3): where, on the body as it was made
  * @impulse: (array fixed-size=3): N s, along the axes of the body as it was made
  *
- * A blow by something that is no body in physics, a bullet or a stick: the flesh there takes
- * it first and hands it on to its neighbours and the bone.  Who also pushes the ragdoll by it
- * counts it twice.
+ * A blow by something that is no body in physics, a bullet or a stick: a wave goes through
+ * the flesh.  Of itself this moves nobody: what the flesh swings with comes from the bone and
+ * goes back to it.  Push the ragdoll by the same impulse, as lrg_living_body_push() does:
+ * then the flesh has its share of it first, the bone all of it in the end, and none of it is
+ * there twice.
  *
  * Since: 0.39
  */

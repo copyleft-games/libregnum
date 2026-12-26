@@ -645,6 +645,22 @@ to_world (const gfloat *m,
 	memcpy (out, r, sizeof r);
 }
 
+static void
+let_go (LrgFlesh *self,
+        FleshPad *pad)
+{
+	/* What pressed it gave the bone all it had, and the bone heard nothing of how fast the skin
+	 * went meanwhile: so it sets out from rest, and what throws it back is its own spring. */
+	if (pad->touches && self->ragdoll != NULL)
+	{
+		memset (pad->v, 0, sizeof pad->v);
+		memset (pad->lag, 0, sizeof pad->lag);
+	}
+	pad->touches = FALSE;
+	pad->by = 0;
+	pad->force = 0.0f;
+}
+
 /* Finds what presses a column; the skin goes there.  FALSE when nothing does. */
 static gboolean
 look (LrgFlesh     *self,
@@ -703,9 +719,7 @@ look (LrgFlesh     *self,
 	}
 	if (t >= most || -dot3 (normal, way) < SLANT)
 	{
-		pad->touches = FALSE;
-		pad->by = 0;
-		pad->force = 0.0f;
+		let_go (self, pad);
 		return FALSE;
 	}
 	/* Pressed at a slant, the skin goes the way it is pressed and not along its column: what
@@ -797,13 +811,30 @@ look (LrgFlesh     *self,
 		const gfloat left = pad->left;
 		gfloat       slope;
 		const gfloat press = MAX (_lrg_flesh_press (pad->mu, alpha, left, &slope), 0.0f);
-		const gfloat stiff = slope * pad->area * slant / pad->high;
+		gfloat       stiff = slope * pad->area * slant / pad->high;
 		/* what it resists fast: by its loss, at the pace it swings with */
-		const gfloat brake = stiff * pad->loss / (2.0f * (gfloat) G_PI * pad->frequency);
+		gfloat       brake;
+		gfloat       drawn = 0.0f, holds = 0.0f;
 		const gfloat side = pad->k_along;
 		const gfloat side_brake = side * pad->loss / (2.0f * (gfloat) G_PI * pad->frequency);
 
-		pad->force = press * pad->area * slant;
+		/* the flesh beside it is drawn along, and holds against that */
+		for (i = 0; i < 4; i++)
+			if (pad->next[i] >= 0)
+			{
+				const FleshPad *other = &self->pads[pad->next[i]];
+				const gfloat    both = 0.25f * (pad->mu * pad->high * pad->taper * pad->edge[i] + other->mu * other->high * other->taper * other->edge[i ^ 1u]);
+				gfloat          aside = 0.0f;
+
+				for (k = 0; k < 3; k++)
+					aside += (pad->u[k] - other->u[k]) * pad->plane[k];
+				drawn += both * aside;
+				holds += both;
+			}
+		drawn += 0.5f * pad->mu * pad->high * pad->taper * pad->fixed * deep;
+		stiff += holds + 0.5f * pad->mu * pad->high * pad->taper * pad->fixed;
+		brake = stiff * pad->loss / (2.0f * (gfloat) G_PI * pad->frequency);
+		pad->force = MAX (press * pad->area * slant + drawn, 0.0f);
 		out->bias[0] = -pad->force / (brake + dt * stiff);
 		out->soft[0] = 1.0f / (dt * (brake + dt * stiff));
 		/* where nobody is pushed this is all there is; else it is worked out */
@@ -908,8 +939,7 @@ _lrg_flesh_touch (LrgFlesh         *self,
 
 			if (movers->len == first && near->len == 0)
 			{
-				self->pads[i].touches = FALSE;
-				self->pads[i].force = 0.0f;
+				let_go (self, &self->pads[i]);
 				continue;
 			}
 			if (look (self, &self->pads[i], movers, first, faces, (const guint *) (gpointer) near->data, near->len, dt, &touch))

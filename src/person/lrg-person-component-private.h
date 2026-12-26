@@ -10,6 +10,7 @@
 #pragma once
 
 #include "../animation/lrg-rig-private.h"
+#include "../world3d/components/lrg-skinned-model-component.h"
 #include "lrg-person-component.h"
 
 G_BEGIN_DECLS
@@ -52,5 +53,28 @@ LrgRig       *_lrg_person_component_peek              (LrgPersonComponent *self,
 /* The entity was put where the body is: nobody walked there. */
 G_GNUC_INTERNAL
 void          _lrg_person_component_settle            (LrgPersonComponent *self);
+
+
+/* Somebody who moves the skin on the bones: @moved comes at the end of each update, with
+ * all bones where they are drawn; @shown before each picture, with the model that will be
+ * drawn, its parts (guint for each mesh) and how far it is from the eye. */
+typedef struct
+{
+	void (*moved) (LrgPersonComponent *self,
+	               gfloat              delta,
+	               gpointer            data);
+	void (*shown) (LrgPersonComponent *self,
+	               GrlModel           *model,
+	               guint               level,
+	               gfloat              distance,
+	               gpointer            data);
+} LrgPersonSkinClass;
+G_GNUC_INTERNAL
+void          _lrg_person_component_set_skin          (LrgPersonComponent       *self,
+                                                       const LrgPersonSkinClass *klass,
+                                                       gpointer                  data);
+/* the component that draws them; nullable */
+G_GNUC_INTERNAL
+LrgSkinnedModelComponent *_lrg_person_component_get_model (LrgPersonComponent *self);
 
 G_END_DECLS

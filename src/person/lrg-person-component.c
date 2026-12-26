@@ -199,6 +199,8 @@ struct _LrgPersonComponent
 	GArray                   *reaches;       /* Reach, nullable */
 
 	PersonHair               *hair;          /* strands that swing, nullable */
+	const LrgPersonSkinClass *skin;          /* flesh, nullable */
+	gpointer                  skin_data;
 
 	/* chains */
 	gboolean                  swing;
@@ -1805,6 +1807,8 @@ lrg_person_component_update (LrgComponent *component,
 	make_palette (self, entity);
 	_lrg_person_hair_follow (&self->hair, entity, self->person, self->palette, self->n_bones,
 	                         self->bone[BONE_HEAD] >= 0 ? self->palette + 16 * (gsize) self->bone[BONE_HEAD] : NULL, self->wind);
+	if (self->skin != NULL)
+		self->skin->moved (self, delta, self->skin_data);
 }
 
 /* The cards of hair that swings are left out, those of others are there. */
@@ -1857,6 +1861,8 @@ lrg_person_component_collect_render (LrgComponent  *component,
 	{
 		show_level (self, level);
 		show_cards (self);
+		if (self->skin != NULL)
+			self->skin->shown (self, lrg_model_animator_get_model (self->levels[level]), level, d, self->skin_data);
 	}
 }
 
@@ -2572,4 +2578,19 @@ _lrg_person_component_settle (LrgPersonComponent *self)
 {
 	/* as after it was put somewhere: the next way is measured from there */
 	self->has_last = FALSE;
+}
+
+void
+_lrg_person_component_set_skin (LrgPersonComponent       *self,
+                                const LrgPersonSkinClass *klass,
+                                gpointer                  data)
+{
+	self->skin = klass;
+	self->skin_data = data;
+}
+
+LrgSkinnedModelComponent *
+_lrg_person_component_get_model (LrgPersonComponent *self)
+{
+	return self->model;
 }

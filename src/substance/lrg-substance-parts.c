@@ -146,7 +146,8 @@ static const struct
 	{ "coats", "hair, fur, wool and feathers keep water out or let it in, clump, get heavy, drip and dry", "coat fur feathers wool plumage" },
 	{ "strands", "hair, manes and tails near by swing by the soft solver; the others follow", "hair mane tail guides" },
 	{ "soft", "what gives springs back or stays bent: rods, springs, cushions, balls", "springs spring rods cushions elastic softbody" },
-	{ "living", "people brace, stumble, catch themselves and get up", "balance ragdolls stumbling" }
+	{ "living", "people brace, stumble, catch themselves and get up", "balance ragdolls stumbling" },
+	{ "flesh", "the soft parts of people come after their bones, are pressed flat and soften falls", "fat muscles belly cheeks wobble" }
 };
 
 /* What each costs a game, for whoever switches it on: from the tables "Speed" and "Cost"

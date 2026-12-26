@@ -461,14 +461,6 @@ man_begin (Man         *man,
 	{
 		man->flesh = lrg_flesh_new (man->rig, how->mass, 0.0, &error);
 		g_assert_no_error (error);
-		if (g_getenv ("DBG") != NULL)
-		{
-			g_auto(GStrv) w = g_strsplit (g_getenv ("DBG"), ",", -1);
-			guint i;
-
-			for (i = 0; w[i] != NULL && w[i + 1] != NULL; i += 2)
-				lrg_flesh_set_setting (man->flesh, w[i], g_ascii_strtod (w[i + 1], NULL));
-		}
 		lrg_flesh_set_ragdoll (man->flesh, man->ragdoll);
 	}
 }
@@ -767,6 +759,266 @@ test_numbers_landings (void)
 	physics_off ("flesh", "peak force of a landing from 0.60 m, with flesh", "Hou et al. 2005, table 1", "N/kg", FLESH_LAND_60, pushes[1][1], 0.25 * FLESH_LAND_60, 30.0);
 }
 
+/* ==== a wave, a dent, a ball ==== */
+
+/* A blow on the thigh is seen beside it later than where it was, and farther away later still. */
+static void
+test_wave (void)
+{
+	g_autoptr(LrgFlesh) flesh = flesh_of (110.0, 1.0);
+	const guint         n = bones_of (), at = pad_of (flesh, "thigh.L", -1, 0, 0, 0.81f);
+	g_autofree gfloat  *palette = g_new (gfloat, 16 * n);
+	const gfloat        heights[3] = { 0.756f, 0.698f, 0.641f };
+	guint               beside[3], when[3] = { 0, 0, 0 }, i, k;
+	gdouble             most[3] = { 0.0, 0.0, 0.0 };
+	LrgFleshPad         pad;
+	gfloat              blow[3];
+
+	for (k = 0; k < 3; k++)
+		beside[k] = pad_of (flesh, "thigh.L", -1, 0, 0, heights[k]);
+	stand (palette, n, 0.0, 0.0, 0.0);
+	lrg_flesh_step (flesh, palette, n, NULL, 0.001);
+	lrg_flesh_get_pad (flesh, at, &pad);
+	for (k = 0; k < 3; k++)
+		blow[k] = -0.1f * pad.normal[k];
+	lrg_flesh_hit (flesh, pad.rest, blow);
+	g_assert_false (lrg_flesh_is_quiet (flesh));
+	for (i = 0; i < 120; i++)
+	{
+		lrg_flesh_step (flesh, palette, n, NULL, 0.001);
+		for (k = 0; k < 3; k++)
+		{
+			gdouble far;
+
+			lrg_flesh_get_pad (flesh, beside[k], &pad);
+			far = sqrt (pad.moved[0] * pad.moved[0] + pad.moved[1] * pad.moved[1] + pad.moved[2] * pad.moved[2]);
+			if (far > most[k])
+			{
+				most[k] = far;
+				when[k] = i;
+			}
+		}
+	}
+	g_test_message ("a wave: %.2f mm after %u ms, %.2f after %u, %.2f after %u", 1000.0 * most[0], when[0], 1000.0 * most[1], when[1], 1000.0 * most[2], when[2]);
+	for (k = 1; k < 3; k++)
+	{
+		g_assert_cmpuint (when[k], >, when[k - 1]);
+		g_assert_cmpfloat (most[k], <, most[k - 1]);
+		g_assert_cmpfloat (most[k], >, 0.0);
+	}
+	for (i = 0; i < 180; i++)
+		lrg_flesh_step (flesh, palette, n, NULL, STEP);
+	g_assert_true (lrg_flesh_is_quiet (flesh));
+}
+
+/* A fist against the belly: less deep and harder when that is tensed; the skin is never in
+ * the fist, comes out beside it, and all of it comes back. */
+static void
+test_dent (void)
+{
+	g_autoptr(LrgFlesh)        flesh = flesh_of (75.0, 0.0);
+	g_autoptr(LrgPhysicsShape) fist = lrg_physics_shape_new_sphere (0.05f);
+	const guint                n = bones_of (), at = pad_of (flesh, "belly", 1, 0, 0, 1.13f);
+	g_autofree gfloat         *palette = g_new (gfloat, 16 * n);
+	gfloat                     m[16], push[2][3], rest[3 * 441], moved[3 * 441];
+	guint                      presser, i, k, a, b;
+	gdouble                    beyond = 0.0, beside = 0.0;
+	LrgFleshPad                pad;
+
+	stand (palette, n, 0.0, 0.0, 0.0);
+	lrg_flesh_get_pad (flesh, at, &pad);
+	for (k = 0; k < 2; k++)
+	{
+		lrg_flesh_set_tension (flesh, "belly", k);
+		lrg_flesh_settle (flesh);
+		place (m, pad.rest[0] + 0.05f - 0.04f, pad.rest[1], pad.rest[2]);
+		presser = lrg_flesh_add_presser (flesh, fist, m);
+		for (i = 0; i < 60; i++)
+			lrg_flesh_step (flesh, palette, n, NULL, STEP);
+		g_assert_true (lrg_flesh_get_presser_push (flesh, presser, push[k]));
+		if (k == 0)
+		{
+			/* the skin of the belly, as a grid */
+			for (a = 0; a < 21; a++)
+				for (b = 0; b < 21; b++)
+				{
+					gfloat *p = rest + 3 * (21 * a + b);
+
+					p[1] = pad.rest[1] - 0.06f + 0.006f * a;
+					p[2] = pad.rest[2] - 0.06f + 0.006f * b;
+					p[0] = pad.rest[0] - 0.107f + 0.107f * sqrtf (MAX (1.0f - p[2] * p[2] / (0.149f * 0.149f), 0.0f));
+				}
+			lrg_flesh_move_points (flesh, rest, moved, G_N_ELEMENTS (rest), 0.0);
+			for (i = 0; i < 441; i++)
+			{
+				const gfloat d[3] = { moved[3 * i] - m[12], moved[3 * i + 1] - m[13], moved[3 * i + 2] - m[14] };
+
+				beyond = MAX (beyond, 0.05 - sqrt (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]));
+			}
+			lrg_flesh_get_pad (flesh, at + 1, &pad);
+			beside = pad.moved[0] * pad.normal[0] + pad.moved[2] * pad.normal[2];
+			/* without what is pressed out of the way */
+			lrg_flesh_set_setting (flesh, "bulges", 0.0);
+			for (i = 0; i < 60; i++)
+				lrg_flesh_step (flesh, palette, n, NULL, STEP);
+			lrg_flesh_get_pad (flesh, at + 1, &pad);
+			beside -= pad.moved[0] * pad.normal[0] + pad.moved[2] * pad.normal[2];
+			lrg_flesh_set_setting (flesh, "bulges", 1.0);
+			lrg_flesh_get_pad (flesh, at, &pad);
+			g_test_message ("a fist 40 mm deep: %.0f N; the skin is %.1f mm in it at most, and comes out by %.1f mm beside it", push[0][0], 1000.0 * beyond, 1000.0 * beside);
+			g_assert_cmpfloat (beyond, <, 0.004);
+			g_assert_cmpfloat (beside, >, 0.0005);
+		}
+		g_assert_true (lrg_flesh_remove_presser (flesh, presser));
+	}
+	g_test_message ("tensed: %.0f N", push[1][0]);
+	g_assert_cmpfloat (push[0][0], >, 1.0);
+	g_assert_cmpfloat (push[1][0], >, 2.0 * push[0][0]);
+	for (i = 0; i < 300; i++)
+		lrg_flesh_step (flesh, palette, n, NULL, STEP);
+	g_assert_true (lrg_flesh_is_quiet (flesh));
+	g_assert_false (lrg_flesh_remove_presser (flesh, presser));
+	g_assert_false (lrg_flesh_move_presser (flesh, presser, m));
+	g_assert_false (lrg_flesh_get_presser_push (flesh, presser, push[0]));
+}
+
+/* A ball against the belly of somebody who floats: both together keep the momentum the ball
+ * came with, and it comes back slower than from bones. */
+static void
+test_ball (void)
+{
+	const Setup how = { 75.0, 0.0, { 0.0, 0.0, 0.0 }, FALSE, TRUE, FALSE };
+	const gfloat still[3] = { 0.0f, 0.0f, 0.0f }, at[3] = { 0.6f, 1.12f, 0.0f }, v[3] = { -6.0f, 0.0f, 0.0f };
+	g_autoptr(LrgPhysicsShape) round = lrg_physics_shape_new_sphere (0.11f);
+	Man     man;
+	gdouble all[3], deep = 0.0;
+	gfloat  now[3];
+	guint   ball, i;
+
+	man_begin (&man, &how);
+	lrg_dynamics_world_set_gravity (man.world, still, NULL);
+	g_assert_true (lrg_dynamics_world_add_body (man.world, round, LRG_DYNAMICS_BODY_DYNAMIC, 3.0f, at, NULL, &ball, NULL));
+	lrg_dynamics_world_set_linear_velocity (man.world, ball, v, NULL);
+	/* bodies lose some of their speed by themselves: not here */
+	for (i = 0; i < lrg_ragdoll_get_part_count (man.ragdoll); i++)
+		lrg_dynamics_world_set_damping (man.world, lrg_ragdoll_get_body (man.ragdoll, i), 0.0f, 0.0f, NULL);
+	lrg_dynamics_world_set_damping (man.world, ball, 0.0f, 0.0f, NULL);
+	for (i = 0; i < 90; i++)
+	{
+		man_step (&man);
+		deep = MAX (deep, pressed_most (man.flesh, "belly"));
+	}
+	(void) momentum_of (&man, all);
+	lrg_dynamics_world_get_linear_velocity (man.world, ball, now, NULL);
+	g_test_message ("a ball of 3 kg at 6 m/s: %.0f %% deep, goes on with %.2f m/s; momentum %.2f of -18", 100.0 * deep, now[0], all[0] + 3.0 * now[0]);
+	g_assert_cmpfloat (deep, >, 0.1);
+	g_assert_cmpfloat (now[0], >, -1.5);
+	g_assert_cmpfloat (now[0], <, 4.0);
+	g_assert_cmpfloat (fabs (all[0] + 3.0 * now[0] + 18.0), <, 0.9);
+	man_end (&man);
+}
+
+/* ==== bytes, settings ==== */
+
+static void
+test_save (void)
+{
+	g_autoptr(LrgFlesh) one = flesh_of (90.0, 0.0), two = flesh_of (90.0, 0.0), other = flesh_of (60.0, 0.0);
+	const guint         n = bones_of ();
+	g_autofree gfloat  *palette = g_new (gfloat, 16 * n);
+	g_autoptr(GBytes)   half = NULL, a = NULL, b = NULL, cut = NULL;
+	g_autoptr(GError)   error = NULL;
+	guint               i;
+
+	for (i = 0; i < 60; i++)
+	{
+		if (i == 30)
+		{
+			half = lrg_flesh_save (one);
+			g_assert_true (lrg_flesh_load (two, half, &error));
+			g_assert_no_error (error);
+		}
+		stand (palette, n, 0.0, 0.1 * sin (0.4 * i), 0.0);
+		lrg_flesh_step (one, palette, n, NULL, STEP);
+		if (i >= 30)
+			lrg_flesh_step (two, palette, n, NULL, STEP);
+	}
+	a = lrg_flesh_save (one);
+	b = lrg_flesh_save (two);
+	g_assert_true (g_bytes_equal (a, b));
+	cut = g_bytes_new_from_bytes (a, 0, g_bytes_get_size (a) - 3);
+	g_assert_false (lrg_flesh_load (other, cut, &error));
+	g_assert_error (error, LRG_RAGDOLL_ERROR, LRG_RAGDOLL_ERROR_FORMAT);
+}
+
+static void
+test_settings (void)
+{
+	g_autoptr(LrgFlesh)       flesh = flesh_of (75.0, 0.5);
+	const gchar *const       *names = lrg_flesh_list_settings ();
+	const guint               at = pad_of (flesh, "thigh.L", 1, 0, 0, 0.70f);
+	LrgFleshPad               pad;
+	g_autoptr(LrgFleshPad)    copy = NULL;
+	gfloat                    before;
+	guint                     i;
+
+	for (i = 0; names[i] != NULL; i++)
+	{
+		const gchar *unit, *meaning;
+		gdouble      real;
+
+		meaning = lrg_flesh_describe_setting (names[i], &unit, &real);
+		g_assert_nonnull (meaning);
+		g_assert_nonnull (unit);
+		g_assert_cmpfloat (lrg_flesh_get_setting (flesh, names[i]), ==, real);
+	}
+	g_assert_null (lrg_flesh_describe_setting ("smell", NULL, NULL));
+	g_assert_true (isnan (lrg_flesh_get_setting (flesh, "smell")));
+	g_assert_false (lrg_flesh_set_setting (flesh, "smell", 1.0));
+	lrg_flesh_get_pad (flesh, at, &pad);
+	copy = lrg_flesh_pad_copy (&pad);
+	g_assert_cmpstr (copy->region, ==, "thigh.L");
+	before = pad.frequency;
+	g_assert_cmpuint (lrg_flesh_find_pad (flesh, pad.rest), ==, at);
+	g_assert_true (lrg_flesh_set_setting (flesh, "stiffness", 4.0));
+	lrg_flesh_get_pad (flesh, at, &pad);
+	g_assert_cmpfloat (pad.frequency, >, 1.9f * before);
+	g_assert_false (lrg_flesh_get_pad (flesh, 100000, &pad));
+}
+
+/* What it costs: somebody who lies, and somebody who walks. */
+static void
+test_cost (void)
+{
+	const Setup         how = { 75.0, 0.30, { G_PI / 2.0, 0.0, 0.0 }, FALSE, TRUE, TRUE };
+	g_autoptr(LrgFlesh) flesh = flesh_of (75.0, 0.0);
+	const guint         n = bones_of ();
+	g_autofree gfloat  *palette = g_new (gfloat, 16 * n);
+	Man                 man;
+	gint64              t;
+	gdouble             lies, moves;
+	guint               i;
+
+	man_begin (&man, &how);
+	for (i = 0; i < 120; i++)
+		man_step (&man);
+	t = g_get_monotonic_time ();
+	for (i = 0; i < 300; i++)
+		lrg_flesh_step (man.flesh, NULL, 0, NULL, STEP);
+	lies = (g_get_monotonic_time () - t) / 300.0;
+	man_end (&man);
+	t = g_get_monotonic_time ();
+	for (i = 0; i < 300; i++)
+	{
+		stand (palette, n, 0.0, 0.02 * sin (0.2 * i), 0.0);
+		lrg_flesh_step (flesh, palette, n, NULL, STEP);
+	}
+	moves = (g_get_monotonic_time () - t) / 300.0;
+	g_test_message ("a step: %.0f us lying on a floor, %.0f us moving", lies, moves);
+	g_assert_cmpfloat (lies, <, 20000.0);
+	g_assert_cmpfloat (moves, <, 20000.0);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -779,5 +1031,11 @@ main (int   argc,
 	g_test_add_func ("/flesh/numbers/hip", test_numbers_hip);
 	g_test_add_func ("/flesh/numbers/landings", test_numbers_landings);
 	g_test_add_func ("/flesh/lie", test_lie);
+	g_test_add_func ("/flesh/wave", test_wave);
+	g_test_add_func ("/flesh/dent", test_dent);
+	g_test_add_func ("/flesh/ball", test_ball);
+	g_test_add_func ("/flesh/save", test_save);
+	g_test_add_func ("/flesh/settings", test_settings);
+	g_test_add_func ("/flesh/cost", test_cost);
 	return g_test_run ();
 }
