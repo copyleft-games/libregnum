@@ -191,6 +191,10 @@ struct _LrgPersonComponent
 	/* strength that goes */
 	gfloat                    strength;
 	gfloat                    body_mass;
+	gfloat                    belly;        /* where what they weigh more or less sits */
+	gfloat                    hips;
+	gfloat                    shoulders;
+	gfloat                    muscle;
 	PersonLimp               *limp;          /* nullable */
 	gboolean                  limp_failed;
 	LrgPersonTakeFunc         taken;         /* nullable: a living body has it */
@@ -239,6 +243,10 @@ enum
 	PROP_WAIT,
 	PROP_STRENGTH,
 	PROP_BODY_MASS,
+	PROP_BELLY,
+	PROP_HIPS,
+	PROP_SHOULDERS,
+	PROP_MUSCLE,
 	N_PROPS
 };
 
@@ -1966,6 +1974,10 @@ lrg_person_component_get_property (GObject    *object,
 	case PROP_WAIT:              g_value_set_boolean (value, self->wait); break;
 	case PROP_STRENGTH:          g_value_set_float (value, self->strength); break;
 	case PROP_BODY_MASS:         g_value_set_float (value, self->body_mass); break;
+	case PROP_BELLY:             g_value_set_float (value, self->belly); break;
+	case PROP_HIPS:              g_value_set_float (value, self->hips); break;
+	case PROP_SHOULDERS:         g_value_set_float (value, self->shoulders); break;
+	case PROP_MUSCLE:            g_value_set_float (value, self->muscle); break;
 	default:                     G_OBJECT_WARN_INVALID_PROPERTY_ID (object, id, pspec);
 	}
 }
@@ -2023,6 +2035,10 @@ lrg_person_component_set_property (GObject      *object,
 	case PROP_WAIT:              self->wait = g_value_get_boolean (value); break;
 	case PROP_STRENGTH:          self->strength = g_value_get_float (value); break;
 	case PROP_BODY_MASS:         self->body_mass = g_value_get_float (value); break;
+	case PROP_BELLY:             self->belly = g_value_get_float (value); break;
+	case PROP_HIPS:              self->hips = g_value_get_float (value); break;
+	case PROP_SHOULDERS:         self->shoulders = g_value_get_float (value); break;
+	case PROP_MUSCLE:            self->muscle = g_value_get_float (value); break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, id, pspec);
 		return;
@@ -2261,6 +2277,45 @@ lrg_person_component_class_init (LrgPersonComponentClass *klass)
 	 */
 	properties[PROP_BODY_MASS] = g_param_spec_float ("body-mass", NULL, "Kilograms, when it falls", 1.0f, 1000.0f, 75.0f, rw);
 
+	/**
+	 * LrgPersonComponent:belly:
+	 *
+	 * How much of what they weigh more or less than a mean body of their height (24.2 kg/m2)
+	 * sits in the trunk, times what it is in people.  #LrgLivingComponent goes by this and the
+	 * next three (#LrgBodyBuild); how they are drawn does not change.
+	 *
+	 * Since: 0.40
+	 */
+	properties[PROP_BELLY] = g_param_spec_float ("belly", NULL, "Times what sits in the trunk of who is heavy or thin", 0.0f, 100.0f, 1.0f, rw);
+
+	/**
+	 * LrgPersonComponent:hips:
+	 *
+	 * The same for thighs and shanks.
+	 *
+	 * Since: 0.40
+	 */
+	properties[PROP_HIPS] = g_param_spec_float ("hips", NULL, "Times what sits at the legs of who is heavy or thin", 0.0f, 100.0f, 1.0f, rw);
+
+	/**
+	 * LrgPersonComponent:shoulders:
+	 *
+	 * The same for arms, head and the chest.
+	 *
+	 * Since: 0.40
+	 */
+	properties[PROP_SHOULDERS] = g_param_spec_float ("shoulders", NULL, "Times what sits at arms and chest of who is heavy or thin", 0.0f, 100.0f, 1.0f, rw);
+
+	/**
+	 * LrgPersonComponent:muscle:
+	 *
+	 * How much of what they weigh more is muscle: 0 as much as in people of that weight, 1
+	 * all of it.  They are stronger by it.
+	 *
+	 * Since: 0.40
+	 */
+	properties[PROP_MUSCLE] = g_param_spec_float ("muscle", NULL, "How much of what they weigh more is muscle", 0.0f, 1.0f, 0.0f, rw);
+
 	g_object_class_install_properties (object_class, N_PROPS, properties);
 }
 
@@ -2276,6 +2331,7 @@ lrg_person_component_init (LrgPersonComponent *self)
 	self->wait = TRUE;
 	self->strength = 1.0f;
 	self->body_mass = 75.0f;
+	self->belly = self->hips = self->shoulders = 1.0f;
 	self->middle_distance = 9.0f;
 	self->far_distance = 28.0f;
 	self->lid_closed = 34.0f;
