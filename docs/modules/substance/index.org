@@ -23,6 +23,7 @@ materials: {weight: on, heat: 10}      # in project.ryaml or a level; heat ten t
 | let things weigh | [[file:weight.org][Weight]]: layer by layer; friction and bounce; what people can push |
 | let things break | [[file:failure.org][What happens under a load]]: bullets, blows, blasts, heat; [[file:grain.org][Grain and layers]]: wood along and across, plywood, reinforced concrete |
 | let two strike each other | [[file:striking.org][Hammers, nails and whatever else]]: one blow, worked out for both; nails and stakes that are driven, bend and hold |
+| have people stay up, stumble and get up | [[file:../physics/living.org][Bodies that live]]: muscles of limited strength, balance, steps, falls, hits by place |
 | let things get wet and old | [[file:condition.org][What a thing has been through]]: soaked, dirty, rusty, spot by spot; [[file:drops.org][Drops on surfaces]]; [[file:ageing.org][What years do]] |
 | let things fly and glance off | [[file:ballistics.org][What flies and what glances off]]: bullets that turn over, keyholes, ricochets, skipping stones |
 | let somebody be hit | [[file:wounds.org][Wounds and blood]]: a bullet through somebody, what bleeds, clothes, floors |
@@ -121,6 +122,7 @@ Off, each costs one comparison where it would be asked. On, by step of 1/60 s, a
 | =striking= | 5 to 13 us for a blow between two things, 40 for one on a nail, a millisecond more when somebody hears it; a look at what is near each nail |
 | =coats= | 20 us a step for a wet coat of 256 spots, 80 for 1024; a dry one next to nothing; what looks different is drawn anew, 0.1 to 1 ms for a patch |
 | =strands= | 120 guides some 3 ms a step while they move, 9 at worst, asleep 0.2 ms, and half a second to 1.5 s once to come to rest; what follows them is moved on the card |
+| =living= | a look at what is near them; some 60 us a step for each who is pushed, stumbles or gets up, solver and all; 3 standing at rest |
 | =sinking= | a little more for each contact with something soft |
 | =impacts= | a sound for each blow that is loud enough, where air-contacts3d lets blows sound |
 | =soft= | some 90 us a step for a strand of 16 pieces that moves, 2 ms for a cushion of 100 cubes that a crate lands on, shared by up to eight threads; 0.2 to 0.4 us for a spring; what is at rest next to nothing |

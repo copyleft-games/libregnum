@@ -89,6 +89,8 @@ one_shot (LrgWoundComponent *somebody)
 
 Somebody whose =falls= is on sinks down as =lrg_bleeding_get_strength()= goes (all of their strength up to a loss of 40 %, none from 50): =LrgPersonComponent:strength= puts the body into the physics of the level as an =LrgRagdoll= with the weight of each part, whose muscles pull towards the animation as strongly as the strength says and whose knees and hips give way. A game that has its own way of falling leaves =falls= off and sets =strength= itself; =lrg_person_component_reach()= sends a hand somewhere.
 
+With the part =living= on and a =living3d= on the entity, a hit goes to [[file:../physics/living.org::#living-hits][the living body]] instead: the momentum that stayed, what fails by what was hit, and what they do about it; they stumble or drop, and get up while they can.
+
 Bullets of =air-gun3d= do this by themselves, go by the body and not by its capsule, and fly on with what is left. Signals: =hit= of =wound3d= (an =LrgWoundTrack=), =stage= and =stopped= of =LrgBleeding=, =landed= of =wounds3d= for the sound of drops. Health, fainting and care belong to the game: =lrg_bleeding_press()=, =lrg_bleeding_dress()= and =lrg_bleeding_give()= are for its medics.
 
 Each piece works without a level: =lrg_anatomy_shoot()= gives the tracks, =LrgBleeding= the flow, =LrgBloodFloor= the stains and pools with their pictures.

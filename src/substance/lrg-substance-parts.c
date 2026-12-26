@@ -145,7 +145,8 @@ static const struct
 	{ "striking", "two that strike each other share one blow; nails and stakes can be driven", "strike strikes blows hammering nailing" },
 	{ "coats", "hair, fur, wool and feathers keep water out or let it in, clump, get heavy, drip and dry", "coat fur feathers wool plumage" },
 	{ "strands", "hair, manes and tails near by swing by the soft solver; the others follow", "hair mane tail guides" },
-	{ "soft", "what gives springs back or stays bent: rods, springs, cushions, balls", "springs spring rods cushions elastic softbody" }
+	{ "soft", "what gives springs back or stays bent: rods, springs, cushions, balls", "springs spring rods cushions elastic softbody" },
+	{ "living", "people brace, stumble, catch themselves and get up", "balance ragdolls stumbling" }
 };
 
 /* What each costs a game, for whoever switches it on: from the tables "Speed" and "Cost"
@@ -177,7 +178,8 @@ static const struct
 	{ "striking", "5 to 13 us for a blow between two things, 40 for one on a nail, a millisecond more when somebody hears it; a look at what is near each nail" },
 	{ "coats", "20 us a step for a wet coat of 256 spots, 80 for 1024; a dry one next to nothing; what looks different is drawn anew, 0.1 to 1 ms for a patch" },
 	{ "strands", "120 guides some 3 ms a step while they move, 9 at worst, asleep 0.2 ms, and half a second to 1.5 s once to come to rest; what follows them is moved on the card" },
-	{ "soft", "some 90 us a step for a strand of 16 pieces that moves, 2 ms for a cushion of 100 cubes that a crate lands on, shared by up to eight threads; 0.2 to 0.4 us for a spring; what is at rest next to nothing" }
+	{ "soft", "some 90 us a step for a strand of 16 pieces that moves, 2 ms for a cushion of 100 cubes that a crate lands on, shared by up to eight threads; 0.2 to 0.4 us for a spring; what is at rest next to nothing" },
+	{ "living", "a look at what is near them; some 60 us a step for each who is pushed, stumbles or gets up, solver and all; 3 standing at rest" }
 };
 
 static KnownPart *

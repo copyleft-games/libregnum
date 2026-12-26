@@ -12,6 +12,7 @@
 #include <raylib.h>
 
 #include "../animation/lrg-rig-private.h"
+#include "../person/lrg-living-component.h"
 #include "../person/lrg-person-component-private.h"
 #include "../person/lrg-person-component.h"
 #include "../world3d/lrg-entity3d.h"
@@ -1409,10 +1410,14 @@ give_way (LrgWoundComponent   *self,
 	const gint    chest = person != NULL ? lrg_rig_find_bone (lrg_person_get_rig (person), "chest") : -1;
 	gfloat        d[3];
 	gfloat        spin[3];
+	LrgComponent *living = lrg_entity3d_get_component (entity, LRG_TYPE_LIVING_COMPONENT);
 	const gfloat  hard = self->flinch * (gfloat) CLAMP ((track->energy_body + track->energy_worn) / 150.0, 0.3, 1.6);
 	guint         k;
 
 	if (self->person == NULL || !(hard > 0.0f) || track->bone_in < 0)
+		return;
+	/* one who lives does so by themselves */
+	if (living != NULL && lrg_living_component_get_body ((LrgLivingComponent *) living) != NULL)
 		return;
 	for (k = 0; k < 3; k++)
 		d[k] = m[4 * k] * way[0] + m[4 * k + 1] * way[1] + m[4 * k + 2] * way[2];
@@ -1511,6 +1516,7 @@ strike_within (LrgWoundComponent *self,
 	g_autoptr(GArray)  tracks = NULL;
 	g_autofree gfloat *pose = NULL;
 	LrgEntity3D       *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	LrgLivingComponent *living = entity != NULL ? (LrgLivingComponent *) lrg_entity3d_get_component (entity, LRG_TYPE_LIVING_COMPONENT) : NULL;
 	guint              n = 0;
 	guint              i;
 	guint              k;
@@ -1556,6 +1562,8 @@ strike_within (LrgWoundComponent *self,
 		const LrgWoundTrack *track = &g_array_index (tracks, LrgWoundTrack, i);
 
 		self->seed = self->seed * 1664525u + 1013904223u;
+		if (living != NULL)
+			(void) lrg_living_component_strike (living, track, load->mass, direction, self->seed);
 		lrg_wound_component_add_track (self, track, self->seed);
 		load->speed = track->speed_out;
 		if (track->broke && load->mass > 0.0)

@@ -1,0 +1,108 @@
+#+title: Bodies that stay up: what others do, and what is measured
+#+description: Research behind LrgLivingBody: Bodycam, Euphoria, simulation that reacts to hits, capture point and stepping, the momentum of a bullet, reactions by the place of a hit, and measurements of people
+#+categories: libregnum physics research
+
+* Bodies that stay up: the research
+:PROPERTIES:
+:CUSTOM_ID: living-research
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > [[file:index.org][Physics]] > The research behind living bodies
+#+end_quote
+
+What =LrgLivingBody= is built on, looked up in December 2026, before and while it was written. The column /Read/ says how much of a source was: /text/ (the paper itself), /table/ (the numbers used here, in the paper), /abstract/, or /about/ (only what others say of it). Nothing here is for medical use.
+
+** Games
+:PROPERTIES:
+:CUSTOM_ID: living-research-games
+:END:
+| What | What is public | Read |
+|------+----------------+------|
+| *Bodycam* (Reissad Studio) | Version 0.8 of September 2026 has "procedural stumbling physics": characters have a balance system, lose their balance, stumble and try to catch themselves after damage or when they run into things. A teaser in May 2026 called it a "self-balancing ragdoll system", "fully procedural". | [[https://www.gamespress.com/Reissad-Studio-Releases-Locked-and-Loaded-Update-For-Ultra-Realistic-F][press release, 3 September 2026]]; [[https://80.lv/articles/ultra-realistic-fps-bodycam-reveals-advanced-self-balancing-ragdolls][80.lv, 20 May 2026]] |
+| *Euphoria* (NaturalMotion), in Grand Theft Auto IV, Red Dead Redemption and others | Motion is made at run time from a simulation of body, muscles and motor nervous system, and differs each time. No longer licensed since 2017. | [[https://en.wikipedia.org/wiki/Euphoria_(software)][Wikipedia]] (about) |
+
+*How either is made is not public.* What is known is how they look. That look is the aim here: somebody tries to stay up, takes as many steps as it needs, and falls when the next foot does not get there in time. No code, data or assets of theirs were seen or used.
+
+** Simulation that reacts
+:PROPERTIES:
+:CUSTOM_ID: living-research-simulation
+:END:
+| Source | What it does | Taken over | Read |
+|--------+--------------+------------+------|
+| Zordan and Hodgins 2002, /Motion capture-driven simulations that hit and react/ | A simulated body follows recorded motion, a balance controller keeps it up; at a hit its stiffness changes, so that it gives way and comes back | muscles that pull towards the animation while nothing is wrong | abstract |
+| Zordan, Majkowska, Chiu, Fast 2005, /Dynamic response for motion capture animation/ | A simulation answers the blow, then a search finds the recorded motion to go on with | the way back: standing, then blended into the animation. No recorded motion is searched | abstract |
+| Yin, Loken, van de Panne 2007, [[https://www.cs.ubc.ca/~van/papers/2007-siggraph-simbicon.pdf][SIMBICON]] | Poses in a row, the trunk held against the world, and the swinging hip corrected by distance and speed of the centre of mass from the standing foot. Steps of 0.0001 s in two dimensions | the idea that the next foot goes by where the weight is going. Not the law: ours runs at 1/60 s, inside the solver | text, in parts |
+| Pratt, Carff, Drakunov, Goswami 2006, /Capture point/ | Where a foot has to stand for the body to come to rest over it: x + v sqrt (h / g) for a pendulum of constant height | all of it: when to step, where to, and when it cannot be reached | about; the formula was derived again |
+| Kenwright 2013, [[https://arxiv.org/abs/2210.14730][Watch your step]] | Stepping by an upside down pendulum with a torque at the ankle, as wide as the foot | the pressure under the foot stays within the sole and within what the calf can bear | abstract |
+
+A search for the capture point also finds patents on it for robots (US 7949430, US 8195332, "foot placement for humanoid push recovery"). Whether they matter for a game engine was *not* looked into; that is a question for somebody who knows the law.
+
+** What a bullet's momentum does
+:PROPERTIES:
+:CUSTOM_ID: living-research-momentum
+:END:
+Next to nothing. Karger and Kneubuehl 1996, /On the physics of momentum in ballistics: can the human body be displaced or knocked down by a small arms projectile?/, Int J Legal Med 109, 147 (text), table 1, for a body of 80 kg in which it stays:
+
+| Cartridge | Momentum, N s | The body then moves with, m/s |
+|-----------+---------------+-------------------------------|
+| .22 lr | 0.8 | 0.01 |
+| 9 mm Luger | 2.8 | 0.035 |
+| .45 ACP | 3.9 | 0.049 |
+| .308 Winchester | 7.9 | 0.099 |
+| 12/70 shotgun | 12 | 0.15 |
+| .375 H&H Magnum | 14.6 | 0.18 |
+
+Somebody who walks has 1 to 2 m/s. They call "the alleged backwards hurling of a person shot" a myth. Of big game they write that if it moves at all it is an impulsive reaction of the animal to the wound; of people, that numerous reports tell of some who did not even notice at first that they had been hit.
+
+A turn is more, but not much. 20 cm beside the axis of a body that stands (about 1.3 kg m2, *our estimate*) 2.8 N s give 0.4 rad/s, and 12 N s give 1.8: a quarter of a turn in one to four seconds, if the feet did not hold it, and they do. So whoever is spun round by a hit in the shoulder does most of that themselves.
+
+** So there are three causes, kept apart
+:PROPERTIES:
+:CUSTOM_ID: living-research-causes
+:END:
+| Cause | Where it comes from | In code |
+|-------+---------------------+---------|
+| 1. Momentum | mass times speed that stayed, at the place. More only by the setting =cinematic= | =lrg_living_body_push()= |
+| 2. What fails | the way of the bullet through bones and tissues that [[file:../substance/wounds.org][LrgAnatomy]] finds | =lrg_living_loss_of_track()=, =lrg_living_body_lose()= |
+| 3. What they do | *chosen behaviour, no physics*: after 0.15 to 0.3 s, by seed and by the setting =drama=, with their own muscles and feet | =lrg_living_body_flinch()= |
+
+| Hit | Fails at once | Then |
+|-----+---------------+------|
+| brain, spine of the neck | everything | drops where they stand; the head is moved by the blow |
+| spine of the back | both legs | falls, the arms still work |
+| bone of thigh or shin | that leg | goes down over it |
+| bone of shoulder or arm | that arm, and what it held | may turn away, stumble, hold the place |
+| flesh | nothing | flinches; loss of blood takes strength over seconds to minutes |
+| a vest that holds | nothing | the same momentum, a smaller flinch |
+
+The table of what fails is common knowledge of anatomy put into rules, *not* a measurement of how often it goes so. No source with numbers was found for what people do when they are hit; times and sizes of the third cause are guesses.
+
+** What is measured of people
+:PROPERTIES:
+:CUSTOM_ID: living-research-people
+:END:
+| What | Number | Source | Read | Used for |
+|------+--------+--------+------+----------|
+| Largest torque of hip, knee and ankle by angle and speed | table 3, 18 to 25 years | Anderson, Madigan, Nussbaum 2007, J Biomech 40, 3105 ([[https://pmc.ncbi.nlm.nih.gov/articles/PMC6820133][PMC6820133]]) | table | the muscles of the legs |
+| Elbow and wrist, people over 65 | 46 to 54 N m, 14 | Vidt et al. 2012 ([[https://pmc.ncbi.nlm.nih.gov/articles/PMC3246044][PMC3246044]]) | table | the muscles of the arms |
+| Trunk, people with a painful back | up to 240 N m back, 175 ahead | Reyes-Ferrada et al. 2021 ([[https://pmc.ncbi.nlm.nih.gov/articles/PMC7967351][PMC7967351]]) | about | trunk: a guess in between |
+| Getting tired and resting, by joint | table 1 | Frey-Law, Looft, Heitsman 2012, J Biomech 45, 1803 ([[https://pmc.ncbi.nlm.nih.gov/articles/PMC3397684][PMC3397684]]) | table | tiredness |
+| Muscles begin after the ground was moved | 73 to 110 ms | Horak and Nashner 1986, J Neurophysiol | abstract | reaction time, 90 ms |
+| Largest push met with the pressure under the feet, with the trunk, with steps | 52, 59, 77 ms of body weight | McGreavy et al. 2020, ICRA, [[https://homepages.inf.ed.ac.uk/svijayak/publications/mcgreavy-ICRA2020.pdf][table II]] (4 people) | table | a check |
+| Unexpected step back: begins, takes | 0.32 s, 0.20 s | Hasegawa et al. 2021, [[https://www.frontiersin.org/articles/10.3389/fnhum.2021.674960][Front Hum Neurosci 15]], table 2 | table | a check |
+| Largest lean caught with one step, young men | 32.5 degrees | Thelen et al. 1997, J Gerontol 52A, M8 | abstract | a check |
+| Landing from 0.30 and 0.60 m on a hard floor | 26.4, 34.1 N/kg | Hou et al. 2005, ISBS Beijing, p. 191, table 1 | table | a check |
+| Landing from 1.28 m, recreational athletes | 9.1 times the weight | McNitt-Gray, as told by Niu et al. 2014 ([[https://pmc.ncbi.nlm.nih.gov/articles/PMC4160626][PMC4160626]]) | about | a check |
+
+How far off each check may be was written into =tests/test-living.c= before any of them had been measured here.
+
+*Guesses*, because no number was found or read: how strong shoulders push ahead (as much as a push-up needs), hips and feet to the side, all turns, the neck; how fast a muscle comes on and lets go; how far joints go in their last digits.
+
+** Not found, or not read
+:PROPERTIES:
+:CUSTOM_ID: living-research-open
+:END:
+- The papers of Pratt et al., Zordan et al. and Thelen et al. in full; the notes on Steam to version 0.8 of Bodycam.
+- Robert et al. 2018 on when a push of given force makes people step: the server did not answer.
+- Peak forces of landings from 2 m.
+- Anything measured on how people get up from the floor.

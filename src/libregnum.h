@@ -523,6 +523,7 @@
 #include "physics/lrg-island.h"
 #include "physics/lrg-joint.h"
 #include "physics/lrg-ragdoll.h"
+#include "physics/lrg-living-body.h"
 #include "physics/lrg-cloth.h"
 #include "physics/lrg-fracture.h"
 
@@ -637,6 +638,7 @@
 #include "animation/lrg-motion.h"
 #include "person/lrg-person.h"
 #include "person/lrg-person-component.h"
+#include "person/lrg-living-component.h"
 #include "substance/lrg-substance-property.h"
 #include "substance/lrg-substance-ask.h"
 #include "substance/lrg-substance.h"

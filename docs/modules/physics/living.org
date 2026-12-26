@@ -1,0 +1,167 @@
+#+title: Bodies that live
+#+description: LrgLivingBody and living3d: ragdolls with muscles of limited strength that keep their balance, step, land, fall, are hit and get up; what is worked out, what is a pose as a goal, and what is chosen
+#+categories: libregnum physics person
+
+* Bodies that live
+:PROPERTIES:
+:CUSTOM_ID: living
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > [[file:index.org][Physics]] > Bodies that live
+#+end_quote
+
+A [[file:ragdoll.org][ragdoll]] is limp or pulled towards an animation. =LrgLivingBody= puts muscles on one: as strong as those of people, joint by joint, and used to stay up. What holds them up goes through their feet and hands; nothing else does unless a game asks for it.
+
+What others do and what is measured of people is on [[file:living-research.org][a page of its own]]. Not for medical use.
+
+** In a level
+:PROPERTIES:
+:CUSTOM_ID: living-level
+:END:
+#+begin_src yaml
+materials: {living: on, weight: on, friction: on}
+nodes:
+  - name: Sam
+    components:
+      - {type: person3d, props: {person-path: people/sam.person.yaml}}
+      - {type: living3d, props: {strength: 1, female: 0}}
+#+end_src
+
+The part =living= is off until =materials:= of a project, a level or a thing [[file:../substance/parts.org][switches it on]]; then people fall as they did before. With it the animation has them until something fast or heavy is about to touch them. Physics takes them over just before that and gives them back when they have stood quietly for 0.9 s, over 0.45 s. =weight= and =friction= are for the floor: soles are rubber, and what they stand on is its =made-of=.
+
+| Constant of =living= | Real | What |
+|----------------------+------+------|
+| the factor | 1 | how strong everybody is |
+| =drama= | 1 | what they do themselves when they are hit: 0 of stone, 2 for the stage |
+| =reaction= | 0.09 s | until something unexpected is felt |
+| =help= | 0 N m | that hold the hips upright out of nowhere |
+| =rise-help= | 0.3 | share of the effort of getting up that comes from nowhere |
+| =tires= | 1 | whether muscles get tired |
+| =cinematic= | 1 | times the momentum of a bullet; more than 1 is for films |
+| =rises= | 1 | whether who lies tries to get up |
+
+For one person: =strength=, =female=, =drama=, =load= and =load-back= (kg on the back, and how far behind the chest; children with a =weight3d= count as well), =rises=, and =always= (physics has them all the time, for what pushes without touching). Signals: =changed= with the =LrgLivingState=, =stepped=, =landed=, =let-go= when a hand drops what it held.
+
+** In code
+:PROPERTIES:
+:CUSTOM_ID: living-code
+:END:
+#+begin_src c
+#include <libregnum.h>
+
+/* somebody of 75 kg in @world, who is pushed from behind */
+LrgLivingBody *push_somebody (LrgDynamicsWorld *world, LrgRig *rig, GError **error);
+
+LrgLivingBody *
+push_somebody (LrgDynamicsWorld  *world,
+               LrgRig            *rig,
+               GError           **error)
+{
+	g_autoptr(LrgSkeleton)     bones = lrg_rig_create_skeleton (rig);
+	g_autoptr(LrgPhysicsAsset) asset = lrg_physics_asset_new_for_person (rig, 75.0, 0.0, error);
+	g_autoptr(LrgRagdoll)      doll = asset != NULL ? lrg_ragdoll_new (asset, bones, error) : NULL;
+	const gfloat               push[3] = { 40.0f, 0.0f, 0.0f };      /* N s */
+	LrgLivingBody             *body;
+
+	if (doll == NULL || !lrg_ragdoll_add_to_world (doll, world, error))
+		return NULL;
+	body = lrg_living_body_new (doll, error);
+	if (body != NULL)
+		lrg_living_body_push (body, "chest", push, NULL);
+	return body;
+}
+#+end_src
+
+A push is an impulse and nothing more; a ball, a crate, a door or a car that is an ordinary rigid body does the same by touching. A ragdoll nobody made a =LrgLivingBody= for is the same to the last bit as before there were any (=tests/test-living-off.c=).
+
+** What is worked out, and what is not
+:PROPERTIES:
+:CUSTOM_ID: living-what
+:END:
+| | How |
+|-+-----|
+| Muscles | each joint and direction has the largest torque people of that mass have at that angle and speed (Hill's curve with the numbers of Anderson et al. 2007 for the legs), comes on and lets go over time, and tires (Frey-Law et al. 2012) |
+| Standing, swaying | the pressure under the feet goes past the point where the body would come to rest; at most to the edge of the sole and as far as the calf bears; then the trunk leans the other way |
+| Steps | a foot goes to where that point will be when it lands. As many as it takes. They fall when the next foot cannot get there in time; no timer and no dice |
+| Friction | the ground gives as much along itself as its friction lets it |
+| Landing | legs brake over the way they have, as hard as they are strong |
+| Limp | no muscle at all |
+| *Goals of poses* | the arms while falling (to where the ground comes) and swinging for balance, the head away from it, rolling over, hands and knees: a pose is wanted, muscles of limited strength pull towards it. No recorded animation |
+| *Fitted* | the gains of the balance and of getting up, and the poses of rolling over: found by a search that rewarded staying up, coming to rest and getting onto the feet. Not fitted to the measurements below |
+| *No physics* | =help= (0) and =rise-help= (0.3 while somebody gets up, 0 when they stand); the blend from the animation and back into it |
+
+** Getting up
+:PROPERTIES:
+:CUSTOM_ID: living-rise
+:END:
+Over onto the belly, flat, up on hands and knees, both feet in under the body, the hips up and the trunk after them. Once all of it is over flat soles, the balance takes over and nothing helps any more. *Muscles alone do not manage it yet*; how many do, by the help they get:
+
+| =rise-help= | Standing again and still 3 s later, of 96 who fell to all sides on floors with a friction of 0.27 to 0.8 |
+|-------------+------------------------------------------------------------------------------------------|
+| 0 | 0 |
+| 0.1 | 2 |
+| 0.15 | 31 |
+| 0.2 | 51 |
+| 0.3 | 74 |
+
+It is that share of the force and torque that would hold the trunk where it is to be, from nowhere and not from the hands; =lrg_living_body_get_rise_help_used()= has how much it was. Who is too weak, or lies under something, tries four times, longer apart each time, and stays down.
+
+** Hits
+:PROPERTIES:
+:CUSTOM_ID: living-hits
+:END:
+With a [[file:../substance/wounds.org][=wound3d=]] beside it, a bullet does three things, one after the other and [[file:living-research.org::#living-research-causes][kept apart]]:
+
+1. *Momentum*: what stayed in the body, at the place. Next to nothing: 9 mm moves 80 kg by 3.5 cm/s.
+2. *What fails*, by the bones and tissues =LrgAnatomy= found and the cord in the spine: brain or neck everything, the back both legs, a broken thigh or shin that leg, a broken shoulder or arm that arm. Loss of blood takes strength over time.
+3. *What they do*: a flinch after 0.15 to 0.3 s, a twist, a hand to the place, a step or two. It is *chosen behaviour, no physics*, by =drama= and a seed; it goes through their own muscles and feet, so it can make them fall.
+
+** All of it
+:PROPERTIES:
+:CUSTOM_ID: living-api
+:END:
+| =LrgLivingBody= | What |
+|-----------------+------|
+| =lrg_physics_asset_new_for_person()= | a ragdoll with the mass, joints and shares of a man's or a woman's body |
+| =lrg_living_body_new()=, =lrg_living_body_get_ragdoll()= | muscles for a ragdoll that is in a world |
+| =lrg_living_body_get_state()= | =LRG_LIVING_STANDS=, =LRG_LIVING_STEPS=, =LRG_LIVING_FLIES=, =LRG_LIVING_FALLS=, =LRG_LIVING_LIES=, =LRG_LIVING_RISES=, =LRG_LIVING_LIMP= |
+| =lrg_living_body_push()= | an impulse at a bone or a place |
+| =lrg_living_body_set_pose()= | what arms and back do while nothing is wrong |
+| =lrg_living_body_set_region_strength()=, =lrg_living_body_get_region_strength()= | a share for =LRG_LIVING_REGION_TRUNK=, =LRG_LIVING_REGION_NECK=, =LRG_LIVING_REGION_ARM_L=, =LRG_LIVING_REGION_ARM_R=, =LRG_LIVING_REGION_LEG_L=, =LRG_LIVING_REGION_LEG_R= |
+| =lrg_living_body_set_tiredness()=, =lrg_living_body_get_tiredness()= | how tired those are |
+| =lrg_living_loss_of_track()=, =lrg_living_body_lose()= | what fails: =LrgLivingLoss= |
+| =lrg_living_body_flinch()= | what they do about it, chosen |
+| =lrg_living_body_get_balance()=, =lrg_living_body_get_foot_force()=, =lrg_living_body_get_joint_torque()=, =lrg_living_body_get_n_steps()=, =lrg_living_body_is_busy()= | numbers of the moment |
+| =lrg_living_body_get_help_used()=, =lrg_living_body_get_rise_help_used()= | what came from nowhere |
+| =lrg_living_body_save()=, =lrg_living_body_load()= | bytes |
+
+| =LrgLivingComponent= | What |
+|----------------------+------|
+| =lrg_living_component_new()=, =lrg_living_component_get_body()= | =living3d=, and its body while physics has it |
+| =lrg_living_component_wake()= | physics takes them now |
+| =lrg_living_component_push()=, =lrg_living_component_strike()= | a push; a shot with all three causes |
+| =lrg_living_component_save()=, =lrg_living_component_load()= | bytes |
+
+** Saving and playing together
+:PROPERTIES:
+:CUSTOM_ID: living-save
+:END:
+=lrg_living_component_save()= and =_load()= (about 2 KB, the same bytes on every machine). What the solver remembers of its contacts is not in it, so it goes on nearly as it would have, not to the last bit. In a game for several the host decides: it runs the bodies and sends these bytes, or only =LrgLivingState= and the pose; a guest does not work out falls of its own that matter.
+
+** Against people
+:PROPERTIES:
+:CUSTOM_ID: living-checks
+:END:
+[[file:../air/physics.org::#checks-living][The table of checks]] has the numbers, those that are off as well. How far off each may be was fixed before the first measurement. The largest push without a step and what a bullet's momentum does agree. When a step begins and how long it takes (the toe drags, so the foot is hardly ever free of the ground), the largest lean that is caught, and the peaks of landings do not.
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: living-limits
+:END:
+- Two arms and two legs of a rig whose bones =lrg_body_segment_from_bone()= knows; no animals.
+- It is no person: pushed in the same way twice it does the same twice, and near the edge a little more or less decides between a step and a fall.
+- Hands do not grab: a rail or an edge is no hold yet. They break a fall on what is below.
+- Walking and running are the animation's; a push takes over with the speed they had.
+- Fingers, toes and face are the animation's.
+- Entities with a scale have no body; use a rig of that size.
+- Steps of 1/60 s with the iterations of the world: peaks of a landing are means over that time.

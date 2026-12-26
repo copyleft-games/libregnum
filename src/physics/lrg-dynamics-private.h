@@ -96,6 +96,13 @@ G_GNUC_INTERNAL gboolean lrg_dyn_load_contact_state (LrgDynamicsWorld *self, con
                                                      const guint8 *data, gsize size, LrgDynPartnerFindFunc find,
                                                      gpointer user_data, guint *dropped, GError **error);
 
+/* What touches one body after the last substep, up to @max of them in the order the solver
+ * walks: a living body (lrg-living-body.c) feels its feet with it each substep, and would
+ * have to look through all contacts of the world twice otherwise.  @frictions gets that of
+ * each contact.  Returns how many were written. */
+G_GNUC_INTERNAL guint lrg_dyn_get_body_contacts (LrgDynamicsWorld *self, guint body_id, LrgDynamicsContact *contacts,
+                                                 gfloat *frictions, guint max);
+
 /* Refresh body->inv_inertia = R * inv_inertia_local * R^T. */
 G_GNUC_INTERNAL void lrg_dyn_solver_body_update_inertia (LrgSolverBody *body);
 
