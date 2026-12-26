@@ -332,6 +332,62 @@ shape_strand (GroomLive *self,
 	return n;
 }
 
+/* Whom a strand follows: its own four guides, and as far as it is drawn into a lock those of
+ * the hair in the middle of that, or the lock would fray where it bends. */
+static void
+follows_whom (GroomLive *self,
+              guint      strand,
+              guint8    *guides,
+              gfloat    *much)
+{
+	guint8   who[8];
+	gfloat   weight[8], sum = 0.0f;
+	GroomWet wet = { 0 };
+	guint    n = 4, i, k;
+
+	lrg_groom_motion_get_guides (self->motion, strand, who, weight);
+	if (self->locks != NULL && self->locks->lead[strand] != strand)
+		_lrg_groom_wet_at (self->water, self->locks->cell[strand], &wet);
+	if (!(wet.clump > 0.0f))
+	{
+		memcpy (guides, who, 4);
+		memcpy (much, weight, 4 * sizeof (gfloat));
+		return;
+	}
+	lrg_groom_motion_get_guides (self->motion, self->locks->lead[strand], who + 4, weight + 4);
+	for (i = 0; i < 4; i++)
+		weight[i] *= 1.0f - MIN (wet.clump, 1.0f);
+	for (i = 4; i < 8; i++)
+	{
+		const gfloat w = weight[i] * MIN (wet.clump, 1.0f);
+
+		for (k = 0; k < n && who[k] != who[i]; k++)
+			;
+		if (k == n)
+		{
+			who[n] = who[i];
+			weight[n++] = 0.0f;
+		}
+		weight[k] += w;
+	}
+	/* the four that count most */
+	for (i = 0; i < 4; i++)
+	{
+		guint best = i;
+
+		for (k = i + 1; k < n; k++)
+			if (weight[k] > weight[best])
+				best = k;
+		guides[i] = who[best];
+		much[i] = weight[best];
+		who[best] = who[i];
+		weight[best] = weight[i];
+		sum += much[i];
+	}
+	for (i = 0; i < 4; i++)
+		much[i] /= MAX (sum, 1e-9f);
+}
+
 /* a layer texture (feathers) has coloured the mesh already: colours are of the mesh */
 static LrgMeshData *
 build_chunk (GroomLive *self,
@@ -395,7 +451,7 @@ build_chunk (GroomLive *self,
 			gfloat      much[4];
 			guint       v, j;
 
-			lrg_groom_motion_get_guides (self->motion, strand, guides, much);
+			follows_whom (self, strand, guides, much);
 			for (v = self->place[strand]; v < self->place[strand] + m; v++)
 				for (j = 0; j < 4; j++)
 				{
@@ -517,7 +573,7 @@ _lrg_groom_live_new (LrgGroomCoat   *coat,
 		}
 		if (self->motion != NULL)
 			send_guides (&chunk, mesh);
-		self->size += (gsize) n * 28;
+		self->size += (gsize) n * (chunk.buffers[1] != 0 ? 48 : 28);
 		g_array_append_val (self->chunks, chunk);
 		first = i;
 	}
@@ -568,8 +624,9 @@ static gsize
 send_changed (GroomLive    *self,
               const guint8 *changed)
 {
-	gsize bytes = 0;
-	guint c, i, k, j;
+	g_autoptr(GArray) whom = g_array_new (FALSE, FALSE, 4), much = g_array_new (FALSE, FALSE, 4 * sizeof (gfloat));
+	gsize             bytes = 0;
+	guint             c, i, k, j;
 
 	for (c = 0; c < self->chunks->len; c++)
 	{
@@ -586,6 +643,8 @@ send_changed (GroomLive    *self,
 				continue;
 			}
 			from = to = self->place[self->order[i]];
+			g_array_set_size (whom, 0);
+			g_array_set_size (much, 0);
 			for (; i < chunk->first + chunk->n && changed[self->order[i]]; i++)
 			{
 				const guint   n = shape_strand (self, self->order[i]);
@@ -601,7 +660,25 @@ send_changed (GroomLive    *self,
 					for (j = 0; j < 4; j++)
 						mesh->colors[((gsize) to + k) * 4 + j] = to_byte (display[j]);
 				}
+				if (chunk->buffers[1] != 0 && self->locks != NULL)
+				{
+					guint8 guides[4];
+					gfloat weights[4];
+
+					follows_whom (self, self->order[i], guides, weights);
+					for (k = 0; k < n; k++)
+					{
+						g_array_append_vals (whom, guides, 1);
+						g_array_append_vals (much, weights, 1);
+					}
+				}
 				to += n;
+			}
+			if (whom->len > 0)
+			{
+				rlUpdateVertexBuffer (chunk->buffers[0], whom->data, (gint) whom->len * 4, (gint) from * 4);
+				rlUpdateVertexBuffer (chunk->buffers[1], much->data, (gint) (much->len * 4 * sizeof (gfloat)), (gint) (from * 4 * sizeof (gfloat)));
+				bytes += (gsize) whom->len * 20;
 			}
 			/* raylib's places: 0 positions, 2 normals, 3 colours */
 			UpdateMeshBuffer (*mesh, 0, mesh->vertices + (gsize) from * 3, (gint) ((to - from) * 3 * sizeof (gfloat)), (gint) (from * 3 * sizeof (gfloat)));

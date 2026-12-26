@@ -226,7 +226,7 @@ The law alone, without a coat: =lrg_coat_traits_init()= reads a material; =lrg_c
 :PROPERTIES:
 :CUSTOM_ID: groom-motion
 :END:
-With the part =strands= on, a few strands of long hair, a mane or a tail are worked out as what they are, rods of keratin clamped in the skin, by the [[file:../soft/index.org][soft solver]]; the others follow the four that grow near them and lie the same way. They lie on the head and not in it, stand apart, bend in the wind of the level and drift under water; wet ones are heavier and softer. Since 0.38.
+With the part =strands= on, a few strands of long hair, a mane or a tail are worked out as what they are, rods of keratin clamped in the skin, by the [[file:../soft/index.org][soft solver]]; the others follow the four that grow near them and lie the same way, and hairs of a wet lock the one in its middle. They lie on the head and not in it, stand apart, bend in the wind of the level, which goes round the head, and drift under water; wet ones are heavier and softer. Since 0.38.
 
 | Property of =groom3d= | Meaning |
 |-----------------------+---------|
@@ -249,6 +249,7 @@ From code: =lrg_groom_motion_new()= takes a coat, a layer and a material, =lrg_g
 | =substeps= (4) | parts of a step; with fewer than 4 hair gets into a head that turns fast |
 | =damping= (1) | how fast its bending dies away, by its material; a hundred times that for half a second when a strand gets faster than wind, head and its own fall can make it |
 | =comb-holds= (1) | how much a coat at rest looks as it was grown; 0: as it hangs by itself, on whatever is below |
+| =goes-round= (1) | how much what blows goes round the skin, as it does round a ball, and is slow behind it (how slow is a guess); 0: it blows through |
 
 Settings of =coats=:
 
@@ -469,7 +470,7 @@ A solid that keeps an area free, cuts strands or attracts them: =lrg_groom_shape
 :CUSTOM_ID: groom-limitations
 :END:
 - Where [[#groom-motion][the part =strands=]] is off, and far away, wind and motion bend strands by a formula: they do not collide with the body, and a strong wind stretches long hair.
-- Of a coat one layer swings. Guides lie on balls that fill the skin, so between two of them they can sink in by a centimetre or two; what is drawn is pushed out again by a coarse distance field. A thin ear or an open mouth is finer than that. Strands of one coat do not know those of another one.
+- Of a coat one layer swings, on cards that know vertex arrays (OpenGL 3.3, ES 3). =lrg_groom_motion_move_mesh()= moves each strand by its own guides, also in a wet lock. Guides lie on balls that fill the skin, so between two of them they can sink in a little; what is drawn is pushed out again by a coarse distance field. A thin ear or an open mouth is finer than that. Strands of one coat do not know those of another one.
 - Water knows spots, not strands: a lock is wet as a whole. Between locks the skin does not get darker, rain does not know of a roof, and a =coat-water3d= is not saved by itself (=lrg_coat_water_save()= is there for the game).
 - Layers do not know of each other. Exclude the area under a wing if the coat shows through it.
 - Shadows and the debug views show a swaying coat at rest.

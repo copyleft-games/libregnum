@@ -10,7 +10,7 @@ seed: 8
 layers:
   - name: hair
     kind: hair
-    density: 230000
+    density: 340000
     length: 0.17
     length-random: 0.18
     segments: 14
