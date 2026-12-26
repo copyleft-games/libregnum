@@ -5,4 +5,6 @@ import LrgProofs.Contact
 import LrgProofs.Damping
 import LrgProofs.Compliance
 import LrgProofs.Step
+import LrgProofs.Mass
+import LrgProofs.Balance
 import LrgProofs.Check

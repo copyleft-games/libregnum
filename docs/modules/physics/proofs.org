@@ -1,0 +1,49 @@
+#+title: Proofs and books
+#+description: What of the physics is proved, what was found to be false, and a test that keeps books of energy and momentum
+#+authors: Ben Doty
+#+categories: libregnum physics testing
+#+created: 2026-12-26T11:00:00-05:00
+#+updated: 2026-12-26T11:00:00-05:00
+#+version: 0.1
+
+* Proofs and books
+:PROPERTIES:
+:CUSTOM_ID: proofs
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > [[file:index.org][Physics]] > Proofs and books
+#+end_quote
+
+The proofs are about real numbers. The engine works with floats and doubles, and nothing here proves that the C is the formula. They check the calculations; the engine does not need them.
+
+- =tests/proofs/= has the formulas of the solvers in Lean 4: impulses, contact and friction, damping, one constraint, a whole step, mass, and when a step can still save somebody. =make -C tests proofs= checks them where =lake= is, and says "skipped: no lake" elsewhere. Its =README.org= has a table of every law, with the C function, whether it holds, and whether the C was asked.
+- =tests/test-proofs-match.c= puts the same formulas beside the library.
+- =tests/test-physics-ledger.c= runs small scenes and keeps books: energy, momentum, spin, and how deep one thing is in another.
+
+** Laws that do not hold
+:PROPERTIES:
+:CUSTOM_ID: proofs-false
+:END:
+Each has a counterexample in Lean. The first six are shown in the library as well.
+
+- A touch of soft things gives back more than it got: up to 1.25 times the speed, 1.56 times the energy.
+- When the number of substeps gets smaller, a push that has just ended goes on for half of the longer step. The other way round it is less.
+- Strong damping of soft things turns a motion round, once it brakes to less than a quarter in one step. It never adds energy to their books.
+- Friction of rigid bodies turns both by the depth one is in the other times the push. Contacts may rest up to 2 cm deep (=penetration-slop=).
+- A body that tumbles freely keeps its angular velocity and not its spin: there is no gyroscopic term.
+- =LrgRope= keeps the way of the last step and not a speed, so it jumps when =delta= changes. And a compliance of =LrgCloth= is stiffer with more substeps.
+- Friction can add energy from one round of the solver to the next, and leave its cone when the last round takes push away.
+- Somebody whose point of rest is up to 4.5 cm outside of the feet does not step yet, though standing cannot save them any more.
+
+** The books
+:PROPERTIES:
+:CUSTOM_ID: proofs-ledger
+:END:
+The limits are the same for all scenes, and are not to be loosened: 2 % of the energy that a scene begins with, 0.1 % of momentum in empty space, 1 cm of depth (2 mm for hair). What is known to fail stands in a table in the test, with its number.
+
+- =LRG_LEDGER_STRICT=1=: what is known to fail fails.
+- =LRG_LEDGER_TABLE=file=: a line for each number, to compare two branches.
+- =LRG_LEDGER_STEPS=1=: the energies of every step.
+- =LRG_LEDGER_SUBSTEPS=n=: substeps of soft things in each frame.
+
+=lrg_soft_thing_get_energy()= says too much for filling that is pressed beyond 0.6 of its height: the push at the end is counted for all of the way. The test takes that out, and has it as a line of its own.

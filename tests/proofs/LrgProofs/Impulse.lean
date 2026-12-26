@@ -121,6 +121,17 @@ theorem shared_push {ι : Type*} (s : Finset ι) (w : ι → ℝ) (x : ι → V3
       ← Finset.sum_sub_distrib]
     exact Finset.sum_congr rfl fun i _ => by ring
 
+/-- FALSE for a body that turns freely.  `integrate_positions` of src/physics/lrg-dynamics.c turns it
+and its inertia and keeps `angular_velocity`, where nature keeps `inertia * angular_velocity`.  A
+body of inertia 1, 2, 3 that spins about the way between its first and third axis: after half a turn
+those two have changed places. -/
+theorem free_turning_changes_spin :
+    ∃ (i i' : Sym3) (w : V3), i = ⟨1, 2, 3, 0, 0, 0⟩ ∧ i' = ⟨3, 2, 1, 0, 0, 0⟩ ∧
+      w = ⟨1, 0, 1⟩ ∧ i.mul w ≠ i'.mul w := by
+  refine ⟨_, _, _, rfl, rfl, rfl, fun h => ?_⟩
+  have := congrArg V3.x h
+  norm_num [Sym3.mul] at this
+
 /-- `solve_edges` of cloth: both ends move along the edge by their inverse masses, and their
 common centre stays. -/
 theorem edge_keeps_centre (m0 m1 w0 w1 x0 x1 d s : ℝ) (h0 : m0 * w0 = 1) (h1 : m1 * w1 = 1) :

@@ -34,6 +34,7 @@ The annotated git tag is the release. This page is the human notes. =ROADMAP.md=
 - *Fix*: a joint between a body and the level, in a world with somebody who lives (=living3d=), crashed.
 - *Fix*: settings of a part that were asked for before anything else had used the parts were not found.
 - *Bodies that live* ([[file:modules/physics/living.org][page]], [[file:modules/physics/living-research.org][research]]), once =living= is switched on: =living3d= beside a person, or =LrgLivingBody= on any ragdoll of a person, has muscles of limited strength by joint, angle and speed, which tire; keeps its balance by its feet alone, steps to where its weight is going, lands on bending legs, falls with its hands out and gets up again, with a help that is named and counted. A hit is three things kept apart: momentum, what fails by the bones and nerves that were hit, and what they do about it. New: =LrgLivingBody=, =LrgLivingComponent=, =lrg_physics_asset_new_for_person()=, =lrg_living_loss_of_track()=. Ragdolls are the same to the last bit without it.
+- *Proofs of the physics* ([[file:modules/physics/proofs.org][page]]): the formulas of the solvers in Lean 4, with a counterexample where a law does not hold. =make -C tests proofs= checks them; nothing else needs Lean. =test-physics-ledger= keeps books of energy, momentum and depth in small scenes.
 
 ** 0.39.0
 :PROPERTIES:

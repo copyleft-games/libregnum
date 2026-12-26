@@ -28,6 +28,7 @@ The Physics module consists of three main components:
 - *[[file:joint.org][LrgJoint]]*: fixed, point, hinge, slider, distance (spring/damper), cone, swing-twist and 6-DOF joints for LrgDynamicsWorld (limits, soft limits, friction, motors, breaking)
 - *[[file:ragdoll.org][LrgRagdoll / .rphysasset]]*: ragdolls from an LrgSkeleton and a physics asset (passive or powered, per-bone blend, pose write-back)
 - *[[file:living.org][LrgLivingBody]]*: ragdolls with muscles of limited strength that keep their balance, step, land, fall, are hit and get up; with [[file:living-research.org][the research]] behind them
+- *[[file:proofs.org][Proofs and books]]*: what of the formulas is proved, what does not hold, and a test that keeps books of energy, momentum and depth
 
 ** Core Concepts
 :PROPERTIES:
