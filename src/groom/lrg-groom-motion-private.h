@@ -36,4 +36,10 @@ gfloat              _lrg_groom_motion_get_length (LrgGroomMotion *self);
 G_GNUC_INTERNAL
 void                _lrg_groom_motion_know      (void);
 
+/* Where the nodes of the guides come to rest, 3 a node in the space of the skin; strand i of the
+ * coat is guide i.  NULL before the first step. */
+const gfloat * _lrg_groom_motion_get_rests (LrgGroomMotion *self,
+                                            guint          *n_guides,
+                                            guint          *n_nodes);
+
 G_END_DECLS

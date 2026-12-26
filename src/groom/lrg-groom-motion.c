@@ -25,9 +25,9 @@
 #define PART    "strands"
 #define FEWEST  (5u)      /* nodes of a guide */
 #define MOST    (14u)
-#define FIELD   (48u)     /* cells of the distance field along its longest side */
-#define BALLS    (28u)     /* most of them in a skin */
-#define SMALLEST (0.012f)  /* m, of a ball worth having */
+#define FIELD   (64u)     /* cells of the distance field along its longest side */
+#define BALLS    (40u)     /* most of them in a skin */
+#define SMALLEST (0.006f)  /* m, of a ball worth having */
 #define CELLS   (40u)     /* most cells of the density along a side */
 #define WATER   (998.0)
 #define WATER_THICK (1.0e-3)   /* Pa s */
@@ -250,6 +250,16 @@ field_at (const GroomField3 *f,
 			out[k] += w * v[k];
 	}
 	return TRUE;
+}
+
+const gfloat *
+_lrg_groom_motion_get_rests (LrgGroomMotion *self,
+                             guint          *n_guides,
+                             guint          *n_nodes)
+{
+	*n_guides = self->n;
+	*n_nodes = self->m;
+	return self->settled ? self->rests : NULL;
 }
 
 const GroomField3 *

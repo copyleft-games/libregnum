@@ -188,6 +188,8 @@ void
 _lrg_person_hair_follow (PersonHair  **where,
                          LrgEntity3D  *entity,
                          LrgPerson    *person,
+                         const gfloat *pose,
+                         guint         n_joints,
                          const gfloat *head,
                          const gfloat *wind)
 {
@@ -222,6 +224,7 @@ _lrg_person_hair_follow (PersonHair  **where,
 		Tuft *t = &g_array_index (hair->tufts, Tuft, i);
 
 		lrg_entity3d_set_local_matrix (t->entity, head);
+		_lrg_groom_component_bend_skin (t->fur, pose, n_joints, head);
 		lrg_groom_motion_set_wind (lrg_groom_component_get_motion (t->fur), wind[0], wind[1], wind[2]);
 	}
 }
