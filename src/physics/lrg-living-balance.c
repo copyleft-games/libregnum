@@ -27,35 +27,35 @@
 
 /* Found by a search that rewarded staying up, coming to rest and landing on the feet, from
  * many stances: fitted to that, not measured of anybody, and good together only. */
-#define BACK        (4.735f)    /* how far past the point of rest the pressure goes, 1/s */
-#define HIGH_STIFF  (53.67f)    /* 1/s2, back to the height of standing */
-#define HIGH_DAMP   (12.51f)    /* 1/s */
-#define TRUNK_STIFF (674.0f)    /* N m/rad */
-#define TRUNK_DAMP  (227.4f)    /* N m s/rad */
-#define OUTSIDE     (0.03386f)  /* m the point of rest may be outside of the feet before a step */
-#define LIFT_TIME   (0.1149f)   /* s a foot goes up before it travels */
-#define SWING_TIME  (0.2784f)   /* s of a step */
-#define SWING_STIFF (510.1f)    /* N m/rad of the leg that swings */
-#define SWING_DAMP  (26.13f)    /* N m s/rad */
-#define STEP_PAST   (0.008634f) /* m a step goes past where it has to */
-#define STEP_ASIDE  (0.1733f)   /* m to its own side */
-#define STEP_APART  (0.1783f)   /* m between the feet at least */
-#define PRESS_AT    (-0.04628f) /* of the split of the load between the feet */
-#define SOLE_STIFF  (0.3362f)   /* N m/rad that keep a sole flat */
-#define SWING_LEAD  (0.02533f)  /* s the foot is ahead of its path */
-#define SWING_HIGH  (0.05f)     /* m the ankle is lifted, besides what the toes need */
-#define LEG_STIFF   (84.08f)    /* N m/rad of a leg that bears, besides what it carries */
-#define LEG_DAMP    (6.487f)    /* N m s/rad */
-#define SWING_SOFT  (0.5f)      /* 0 for a foot that is fastest at once, 1 for one that starts gently */
-#define TOES_CLEAR  (0.06f)     /* m the toes are over the ground on their way */
-#define DORSI       (0.30f)     /* rad an ankle bends up from a right angle */
-#define LAND_BEND   (0.24f)     /* m the legs give in a landing, if they are strong enough: set knowing the forces of people */
-#define LAND_HOLD   (0.15f)     /* of the holding of a leg, while it brakes a landing */
-#define CALM_TIME   (0.45f)     /* s of a step in peace */
-#define SHIFTED     (0.045f)    /* m the weight may be from the foot that stays when the other is lifted in peace */
+#define BACK        (4.762f)    /* how far past the point of rest the pressure goes, 1/s */
+#define HIGH_STIFF  (80.83f)    /* 1/s2, back to the height of standing */
+#define HIGH_DAMP   (7.391f)    /* 1/s */
+#define TRUNK_STIFF (199.7f)    /* N m/rad */
+#define TRUNK_DAMP  (265.1f)    /* N m s/rad */
+#define OUTSIDE     (0.04446f)  /* m the point of rest may be outside of the feet before a step */
+#define LIFT_TIME   (0.07865f)  /* s a foot goes up before it travels */
+#define SWING_TIME  (0.2931f)   /* s of a step */
+#define SWING_STIFF (1190.0f)   /* N m/rad of the leg that swings */
+#define SWING_DAMP  (47.64f)    /* N m s/rad */
+#define STEP_PAST   (-0.0008895f)/* m a step goes past where it has to */
+#define STEP_ASIDE  (0.2301f)   /* m to its own side */
+#define STEP_APART (0.14f)     /* m between the feet at least */
+#define PRESS_AT    (-0.02499f) /* of the split of the load between the feet */
+#define SOLE_STIFF  (0.03999f)  /* N m/rad that keep a sole flat */
+#define SWING_LEAD  (0.03361f)  /* s the foot is ahead of its path */
+#define SWING_HIGH  (0.01f)     /* m the ankle is lifted, besides what the toes need */
+#define LEG_STIFF   (124.3f)    /* N m/rad of a leg that bears, besides what it carries */
+#define LEG_DAMP    (9.105f)    /* N m s/rad */
+#define SWING_SOFT  (0.8062f)   /* 0 for a foot that is fastest at once, 1 for one that starts gently */
+#define TOES_CLEAR  (0.1102f)   /* m the toes are over the ground on their way */
+#define DORSI       (0.3f)      /* rad an ankle bends up from a right angle */
+#define LAND_BEND (0.24f)   /* m the legs give in a landing, if they are strong enough: set knowing the forces of people */
+#define LAND_HOLD (0.15f)     /* of the holding of a leg, while it brakes a landing */
+#define CALM_TIME   (0.2474f)   /* s of a step in peace */
+#define SHIFTED     (0.09108f)  /* m the weight may be from the foot that stays when the other is lifted in peace */
 #define LANDS_FROM  (0.6f)      /* share of a step from which touching the ground is landing */
-#define LEAN_GAIN   (0.1336f)   /* rad the trunk goes against each m */
-#define STOOP       (1.561f)    /* rad bent over, by how low the hips are */
+#define LEAN_GAIN   (0.2623f)   /* rad the trunk goes against each m */
+#define STOOP       (-0.5366f)  /* rad bent over, by how low the hips are */
 
 /* how far the legs stand short of straight */
 #define KNEES (0.985f)

@@ -51,6 +51,8 @@ static guint signals[N_SIGNALS];
 
 /* s until a muscle does what it is told, and s until it lets go: round numbers of
  * physiology (guesses) */
+/* rounds of the solver more than the rest has, so that a load gets through all joints at once */
+#define ROUNDS (10)
 #define RISE_TIME (0.045f)
 #define LET_GO_TIME (0.055f)
 /* s of muscles that knew what comes and were tense before a landing (a guess) */
@@ -306,7 +308,7 @@ feel (LrgLivingBody *self,
 	{
 		const gfloat odd = self->vel[k] - self->last_vel[k] - self->expected[k] * dt;
 
-		self->surprise[self->surprises % LIVING_DELAY][k] = self->since < 0.0f ? 0.0f : odd;
+		self->surprise[self->surprises % LIVING_DELAY][k] = self->surprises == 0 ? 0.0f : odd;
 		self->last_vel[k] = self->vel[k];
 	}
 	self->surprises++;
@@ -499,6 +501,9 @@ tell (LrgLivingBody *self,
 				want = 0.0f;
 			want = CLAMP (want, muscle->most[a][0], muscle->most[a][1]);
 			step = dt / (dt + (fabsf (want) > fabsf (part->act[a]) ? (self->crouch > 0.5f ? TENSE_TIME : RISE_TIME) : LET_GO_TIME));
+			/* who has been standing already bears already */
+			if (self->surprises == 1 && !limp)
+				step = 1.0f;
 			part->act[a] += (want - part->act[a]) * step;
 			muscle->torque[a] = part->act[a];
 			muscle->stiffness[a] = limp ? 0.0f : part->stiff;
@@ -756,6 +761,8 @@ lrg_living_body_new (LrgRagdoll  *ragdoll,
 	self->ahead[0] = 1.0f;
 	lrg_dyn_quat_rotate (&root.rotation_x, self->ahead, self->ahead);
 	lrg_living_body_set_pose (self, NULL);
+	for (i = 0; i < self->n; i++)
+		lrg_dyn_set_careful (self->world, self->parts[i].body, ROUNDS);
 	self->since = -1.0f;
 	self->before = g_signal_connect (self->world, "pre-substep", G_CALLBACK (before_substep), self);
 	return g_steal_pointer (&self);
