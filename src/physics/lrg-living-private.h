@@ -18,6 +18,7 @@ G_BEGIN_DECLS
 
 #define LIVING_MAX_PARTS (32)
 #define RISE_POSES (6)
+#define RISE_AGAIN (3)
 /* s; hip, knee and ankle of the upper leg (that of the side that comes over in a roll)
  * and of the other; legs apart, back ahead, back turned, hips to the side, arms ahead of
  * down, arms out, elbows; rad */
@@ -210,6 +211,7 @@ struct _LrgLivingBody
 	gfloat   rise_flat;                /* 0 .. 1: how much of the roll is over */
 	gfloat   rise_feet[2][3];          /* and the feet */
 	gfloat   rise_time;
+	gboolean rise_again;               /* once more, from the side */
 	guint    rise_front;               /* the leg that goes ahead */
 	gfloat   rise_from[3];             /* where the weight was as that began */
 	gfloat   rise_high;                /* m the weight is to be over the foot */

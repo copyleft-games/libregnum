@@ -188,6 +188,7 @@ walk (LrgLivingBody *self,
 	WHOLE (self->rise_pose, 0, RISE_POSES);
 	WHOLE (self->rise_stage, 0, RISE_STAGES);
 	WHOLE (self->rise_front, 0, 1);
+	WHOLE (self->rise_again, 0, 1);
 	number (s, self->rise_from, 3);
 	number (s, &self->rise_high, 1);
 	number (s, &self->rise_hands[0][0], 6);

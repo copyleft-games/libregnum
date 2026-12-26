@@ -145,6 +145,20 @@ static const gfloat _living_roll[RISE_POSES][RISE_NUMBERS] = {
 	{ 0.699f, 0.540f, 0.044f, -0.244f, 0.792f, 0.804f, 0.541f, -0.067f, -0.117f, 0.069f, -0.579f, 1.619f, 0.127f, 1.689f }
 };
 
+/* The same for who lies on the side and did not get over: a swing back and one ahead. Found by a search
+ * over 98 who had got stuck like that. */
+static const gfloat _living_roll_again[RISE_AGAIN][RISE_NUMBERS] = {
+	{ 0.15f, 1.872f, 0.2087f, 0.1893f, 0.8503f, 0.9793f, -0.1635f, -0.1087f, 0.5587f, -0.5827f, -0.3979f, 0.631f, -0.2863f, 0.5384f },
+	{ 0.1543f, 0.6595f, 1.812f, 0.5038f, -0.1521f, 0.07871f, -0.1079f, 0.04069f, 0.2793f, 0.5438f, 0.6f, 0.1902f, -0.4249f, 0.1489f },
+	{ 0.6444f, -0.2767f, 0.4471f, -0.03783f, -0.1401f, 0.202f, -0.1483f, -0.04423f, -0.06642f, 0.3985f, 0.07778f, 0.4612f, -0.5f, 0.6915f }
+};
+#ifdef RISE_DEV
+__thread const gfloat *_roll_k;
+#define AGAIN_POSES (_roll_k != NULL ? (const gfloat (*)[RISE_NUMBERS]) (gconstpointer) _roll_k : _living_roll_again)
+#else
+#define AGAIN_POSES _living_roll_again
+#endif
+
 /* flat on the belly, arms beside the body */
 static const gfloat flat[RISE_NUMBERS] = { 0.0f, 0.05f, 0.1f, -0.4f, 0.05f, 0.1f, -0.4f, 0.08f, -0.15f, 0.0f, 0.0f, FLAT_ARM_UP, FLAT_ARM_OUT, FLAT_ELBOW };
 
@@ -1181,6 +1195,7 @@ _living_rise_begin (LrgLivingBody *self)
 	/* over the side it half lies on, else over either */
 	self->rise_mirrored = fabsf (side) > 0.2f ? side < 0.0f : (self->steps & 1u) != 0u;
 	self->rise_pose = 0;
+	self->rise_again = FALSE;
 	self->rise_time = 0.0f;
 	self->steady = 0.0f;
 	self->rise_stage = STAGE_ROLL;
@@ -1194,6 +1209,7 @@ _living_rise (LrgLivingBody *self,
               gfloat         dt)
 {
 	const gfloat (*poses)[RISE_NUMBERS];
+	guint         n_poses;
 	const gfloat *now;
 	gfloat        pose[RISE_NUMBERS];
 	gfloat        trunk[4];
@@ -1205,6 +1221,9 @@ _living_rise (LrgLivingBody *self,
 	guint         k;
 
 	faces = faces_up (self, &side);
+#ifdef RISE_DEV
+	if (g_getenv ("DBGR")) g_print ("R st%u p%u t%.2f faces %.2f side %.2f mir %d flat %.2f since %.2f\n", self->rise_stage, self->rise_pose, self->rise_time, faces, side, self->rise_mirrored, self->rise_flat, self->since);
+#endif
 	if (self->rise_stage == STAGE_ROLL)
 	{
 		/* flat on the belly and not turning any more: arms that go to their places while
@@ -1225,26 +1244,28 @@ _living_rise (LrgLivingBody *self,
 			on_fours (self, dt);
 		return;
 	}
-	poses = _living_roll;
+	poses = self->rise_again ? AGAIN_POSES : _living_roll;
+	n_poses = self->rise_again ? RISE_AGAIN : RISE_POSES;
 	self->rise_time += dt;
-	if (!_rise_old && self->rise_pose >= RISE_POSES && self->rise_time > ROLL_AGAIN && faces > -0.45f)
+	if (!_rise_old && self->rise_pose >= n_poses && self->rise_time > (self->rise_again ? 0.05f : ROLL_AGAIN) && faces > -0.45f)
 	{
 		/* half over and no further: with a swing once more, over the side it lies on */
 		if (fabsf (side) > 0.2f)
 			self->rise_mirrored = side < 0.0f;
 		else
 			self->rise_mirrored = !self->rise_mirrored;
+		self->rise_again = fabsf (side) > 0.6f && !self->rise_again;
 		self->rise_pose = 0;
 		self->rise_time = 0.0f;
 	}
-	while (self->rise_pose < RISE_POSES && self->rise_time > poses[self->rise_pose][0])
+	while (self->rise_pose < n_poses && self->rise_time > poses[self->rise_pose][0])
 	{
 		self->rise_time -= poses[self->rise_pose][0];
 		self->rise_pose++;
 	}
-	k = MIN (self->rise_pose, RISE_POSES - 1);
+	k = MIN (self->rise_pose, n_poses - 1);
 	now = poses[k];
-	t = self->rise_pose < RISE_POSES ? CLAMP (1.4f * self->rise_time / MAX (now[0], 0.05f), 0.0f, 1.0f) : 1.0f;
+	t = self->rise_pose < n_poses ? CLAMP (1.4f * self->rise_time / MAX (now[0], 0.05f), 0.0f, 1.0f) : 1.0f;
 	t = t * t * (3.0f - 2.0f * t);
 	for (i = 0; i < RISE_NUMBERS; i++)
 	{
