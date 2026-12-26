@@ -244,4 +244,125 @@ gboolean lrg_soft_thing_load_state (LrgSoftThing    *self,
                                     LrgStateBuffer  *buffer,
                                     GError         **error);
 
+typedef struct _LrgSoftWarmth LrgSoftWarmth;
+
+/**
+ * LrgSoftWarmth:
+ * @damped: J that swings and pressed fillings took by the loss factor of the material
+ * @bent: J that went into what stays bent or dented
+ * @rubbed: J of rubbing that this thing got
+ * @torn: J that tearing took
+ * @handed: J of rubbing that went to what it rubbed on, where that has no books of its own
+ * @gone: J that went into the air; below 0: it took so much from warmer air
+ * @held: J that are in it now, above what it had when it began to be counted
+ *
+ * Where the energy went that a soft thing lost.  @held is @damped + @bent + @rubbed + @torn
+ * less @gone.
+ *
+ * Since: 0.40
+ */
+struct _LrgSoftWarmth
+{
+	gdouble damped;
+	gdouble bent;
+	gdouble rubbed;
+	gdouble torn;
+	gdouble handed;
+	gdouble gone;
+	gdouble held;
+};
+
+LRG_AVAILABLE_IN_ALL
+GType lrg_soft_warmth_get_type (void) G_GNUC_CONST;
+#define LRG_TYPE_SOFT_WARMTH (lrg_soft_warmth_get_type ())
+
+/**
+ * lrg_soft_warmth_copy:
+ * @self: (nullable): an #LrgSoftWarmth
+ *
+ * Returns: (transfer full) (nullable): another one like it
+ *
+ * Since: 0.40
+ */
+LRG_AVAILABLE_IN_ALL
+LrgSoftWarmth * lrg_soft_warmth_copy (const LrgSoftWarmth *self);
+
+/**
+ * lrg_soft_warmth_free:
+ * @self: (transfer full) (nullable): an #LrgSoftWarmth
+ *
+ * Since: 0.40
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_soft_warmth_free (LrgSoftWarmth *self);
+
+G_DEFINE_AUTOPTR_CLEANUP_FUNC (LrgSoftWarmth, lrg_soft_warmth_free)
+
+/**
+ * lrg_soft_thing_set_warms:
+ * @self: an #LrgSoftThing
+ * @share: of what its material loses that warms it, 0 to 1; 0, as at first: that is gone
+ *
+ * What damping, bending, pressing and rubbing take makes it warmer where it happens.
+ * From there warmth goes on through the thing and off into the air, and its material
+ * answers for the warmth of the whole as after lrg_soft_thing_set_state().  How it moves
+ * does not change otherwise.  What a step of the solver loses by itself is no heat.
+ *
+ * The setting `from-losses` of the part "heat" of #LrgSubstanceParts says it for a level.
+ * How warm it is by places is not saved.
+ *
+ * Since: 0.40
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_soft_thing_set_warms (LrgSoftThing *self,
+                               gdouble       share);
+
+/**
+ * lrg_soft_thing_get_warms:
+ * @self: an #LrgSoftThing
+ *
+ * Returns: what lrg_soft_thing_set_warms() said
+ *
+ * Since: 0.40
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_soft_thing_get_warms (LrgSoftThing *self);
+
+/**
+ * lrg_soft_thing_set_surroundings:
+ * @self: an #LrgSoftThing that is warmed by its losses
+ * @temperature: K of the air about it; 293.15 at first
+ *
+ * Since: 0.40
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_soft_thing_set_surroundings (LrgSoftThing *self,
+                                      gdouble       temperature);
+
+/**
+ * lrg_soft_thing_get_temperature:
+ * @self: an #LrgSoftThing
+ * @out_warmest: (out) (optional): K at its warmest place
+ * @out_place: (out caller-allocates) (array fixed-size=3) (optional): where that is
+ *
+ * Returns: K, a mean by what each part of it holds
+ *
+ * Since: 0.40
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_soft_thing_get_temperature (LrgSoftThing *self,
+                                        gfloat       *out_warmest,
+                                        gfloat       *out_place);
+
+/**
+ * lrg_soft_thing_get_warmth:
+ * @self: an #LrgSoftThing
+ * @out: (out caller-allocates): where what it lost went; zeros when nobody counts
+ *
+ * Since: 0.40
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_soft_thing_get_warmth (LrgSoftThing  *self,
+                                LrgSoftWarmth *out);
+
 G_END_DECLS

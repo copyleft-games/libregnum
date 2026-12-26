@@ -2029,6 +2029,7 @@ SOURCES := \
 	src/soft/lrg-soft-filling.c \
 	src/soft/lrg-soft-stuffed.c \
 	src/soft/lrg-soft-level.c \
+	src/soft/lrg-soft-heat.c \
 	src/soft/lrg-soft-net.c \
 	src/soft/lrg-rod-component.c \
 	src/soft/lrg-rope-component.c \

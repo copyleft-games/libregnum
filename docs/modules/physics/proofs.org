@@ -1,0 +1,68 @@
+#+title: Proofs and books
+#+description: What of the physics is proved, what was found to be false, and a test that keeps books of energy and momentum
+#+authors: Ben Doty
+#+categories: libregnum physics testing
+#+created: 2026-12-26T11:00:00-05:00
+#+updated: 2026-12-26T11:00:00-05:00
+#+version: 0.1
+
+* Proofs and books
+:PROPERTIES:
+:CUSTOM_ID: proofs
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > [[file:index.org][Physics]] > Proofs and books
+#+end_quote
+
+The proofs are about real numbers. The engine works with floats and doubles, and nothing here proves that the C is the formula. They check the calculations; the engine does not need them.
+
+- =tests/proofs/= has the formulas of the solvers in Lean 4: impulses, contact and friction, damping, one constraint, a whole step, mass, and when a step can still save somebody. =make -C tests proofs= checks them where =lake= is, and says "skipped: no lake" elsewhere. Its =README.org= has a table of every law, with the C function, whether it holds, and whether the C was asked.
+- =tests/test-proofs-match.c= puts the same formulas beside the library.
+- =tests/test-physics-ledger.c= runs small scenes and keeps books: energy, momentum, spin, and how deep one thing is in another.
+
+** Laws that do not hold
+:PROPERTIES:
+:CUSTOM_ID: proofs-false
+:END:
+Each has a counterexample in Lean. The first three are shown in the library as well.
+
+- Friction of rigid bodies turns both by the depth one is in the other times the push. Contacts may rest up to 2 cm deep (=penetration-slop=). Right with [[file:dynamics.org::#true-laws][=dynamics=]] on.
+- A body that tumbles freely keeps its angular velocity and not its spin. Right with =dynamics= on.
+- =LrgRope= keeps the way of the last step and not a speed, so it jumps when =delta= changes. And a compliance of =LrgCloth= is stiffer with more substeps. Right with =soft= on, or by =lrg_rope_set_keeps_speed()= and =steady-compliance=.
+- A touch of two soft things pushes at two places that need not lie on one line with the push: their spin is off by 0.5 % in the ledger. It is not friction, for without that it is more, and hardly the step.
+- Friction can add energy from one round of the solver to the next, and leave its cone when the last round takes push away.
+- Somebody whose point of rest is up to 4.5 cm outside of the feet does not step yet, though standing cannot save them any more.
+
+** What was put right
+:PROPERTIES:
+:CUSTOM_ID: proofs-mended
+:END:
+Soft things went by differences of two steps. A touch gave back up to 1.25 times the speed, a push went on after it was over when the substeps got fewer, and strong damping turned a motion round. Since they begin afresh where something touches, where substeps change and where they are braked hard, none of that is left; =test-proofs-match= asks for it. Lean has why: such a step loses at least m dv^2 / 2 (=touching_step=), and what is paid back of that goes only to those that lost it, and is never more (=touching_step_gives_no_more=). That is for springs and touches with one convex potential during the step. How much is paid back when the motion does not all go one way is a chosen number, 1.5; the proof holds for any.
+
+** The books
+:PROPERTIES:
+:CUSTOM_ID: proofs-ledger
+:END:
+The limits are the same for all scenes, and are not to be loosened: 2 % of the energy that a scene begins with, 0.1 % of momentum in empty space, 1 cm of depth (2 mm for hair). What is known to fail stands in a table in the test, with its number.
+
+- =LRG_LEDGER_STRICT=1=: what is known to fail fails.
+- =LRG_LEDGER_TABLE=file=: a line for each number, to compare two branches.
+- =LRG_LEDGER_STEPS=1=: the energies of every step.
+- =LRG_LEDGER_KEPT=1=: with the laws on that are off at first.
+- =LRG_LEDGER_SUBSTEPS=n=: substeps of soft things in each frame.
+
+*Heat* is in the books too: motion, height, strain and heat together have to stay what they were, both ways, within the same 2 %. For each scene the test says what took how much and what nobody explains. Rigid bodies, cloth, rope and a swinging rod balance. These do not, and stand in the table of what is known to fail:
+
+| Scene | At the end | Why |
+|-------+------------+-----|
+| ball on jelly | 49 % of what was lost is not in the heat | the steps of the solver took it: 36 % at 16 substeps, 24 % at 32 |
+| two soft balls | 20 % | the same: 14 % and 13 % |
+| hair after a head turn | 29 % | the same: 11 % and 7 % |
+| limp body on a mattress | 21 to 24 % | steps of the solver and the hand-over; 9 % at 16 substeps |
+| living body on a mattress | 46 % (177 J) | the same |
+
+Of the 177 J of the living body 111 went inside the soft solver and 66 at the hand-over: soft things and bodies are solved one after the other, and joints pull at a body after the bed has worked out where it goes. Of the limp one that is 36 and 17 J, and with 16 substeps 4 and 18: more substeps help the solver, not the hand-over. At rest nothing is fed and nothing is lost, less than 0.4 W.
+
+The ledger once had it that joints take 11 to 41 W of somebody who lies still. That was the ledger: it weighed each impulse by the speeds between two pushes of one step. By the speeds before the first and after the last the order does not matter (=impulses_work_by_the_mean=).
+
+=lrg_soft_thing_get_energy()= says too much for filling that is pressed beyond 0.6 of its height: the push at the end is counted for all of the way. The test takes that out, and has it as a line of its own.

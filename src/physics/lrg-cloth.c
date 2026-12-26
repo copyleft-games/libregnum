@@ -54,6 +54,7 @@
 #include "physics/lrg-dynamics-private.h"
 #include "physics/lrg-collide.h"
 
+#define USUAL_SUBSTEP (1.0f / 480.0f)    /* s: 8 in a sixtieth, as it has them at first */
 #define CLOTH_MAX_GRID        (1024u)
 #define CLOTH_MAX_VERTICES    (1048576u)
 #define CLOTH_MESH_MAX_VERTS  (65535u)
@@ -235,12 +236,15 @@ struct _LrgCloth
 	gfloat     stretch_compliance;
 	gfloat     shear_compliance;
 	gfloat     bend_compliance;
+	gboolean   steady;          /* those are what they are with USUAL_SUBSTEP, for any other */
+	gfloat     soften;          /* what multiplies them in this step, 1 without that */
 	LrgClothBendMode bend_mode;
 	LrgClothLraMode  lra_mode;
 	gfloat     lra_multiplier;
 	gfloat     damping;
 	gfloat     drag;
 	gfloat     friction;
+	gdouble    rubbed;          /* J that contacts took of its motion, over all */
 	gfloat     thickness;
 	gfloat     density;
 	gboolean   self_collision;
@@ -271,6 +275,7 @@ enum
 	PROP_SELF_COLLISION_DISTANCE,
 	PROP_MAX_SPEED,
 	PROP_SHEAR_EDGES,
+	PROP_STEADY_COMPLIANCE,
 	PROP_VERTEX_COUNT,
 	N_PROPS
 };
@@ -597,6 +602,13 @@ lrg_cloth_set_property (GObject      *object,
 			g_object_notify_by_pspec (object, pspec);
 		}
 		break;
+	case PROP_STEADY_COMPLIANCE:
+		if (self->steady != g_value_get_boolean (value))
+		{
+			self->steady = g_value_get_boolean (value);
+			g_object_notify_by_pspec (object, pspec);
+		}
+		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 		break;
@@ -660,6 +672,9 @@ lrg_cloth_get_property (GObject    *object,
 		break;
 	case PROP_SHEAR_EDGES:
 		g_value_set_boolean (value, self->shear_edges);
+		break;
+	case PROP_STEADY_COMPLIANCE:
+		g_value_set_boolean (value, self->steady);
 		break;
 	case PROP_VERTEX_COUNT:
 		g_value_set_uint (value, self->n_vertices);
@@ -829,6 +844,21 @@ lrg_cloth_class_init (LrgClothClass *klass)
 	 */
 	properties[PROP_SHEAR_EDGES] =
 		g_param_spec_boolean ("shear-edges", NULL, NULL, FALSE, rw);
+
+	/**
+	 * LrgCloth:steady-compliance:
+	 *
+	 * Cloth gives by as much whatever #LrgCloth:substeps are and however long
+	 * a step is.  Off, as at first, it gets stiffer with the square of the
+	 * substeps of a second: each of them takes its share of what is too long.
+	 * On, the compliances mean what they mean with 8 substeps in a sixtieth
+	 * of a second, and with those nothing changes.  The part "soft" of
+	 * #LrgSubstanceParts switches it on for cloth of a level.
+	 *
+	 * Since: 0.40
+	 */
+	properties[PROP_STEADY_COMPLIANCE] =
+		g_param_spec_boolean ("steady-compliance", NULL, NULL, FALSE, rw);
 
 	/**
 	 * LrgCloth:vertex-count:
@@ -2515,7 +2545,7 @@ solve_bends (LrgCloth *self)
 		 * mesh resolution and particle masses.
 		 */
 		denom = (w0 * v3_dot (d0c, d0c) + w1 * v3_dot (d1c, d1c) + w2 * v3_dot (d2c, d2c)
-		         + w3 * v3_dot (d3c, d3c)) * (1.0f + b->compliance);
+		         + w3 * v3_dot (d3c, d3c)) * (1.0f + b->compliance * self->soften);
 		if (denom < 1.0e-12f)
 			continue;
 		lambda = c / denom;
@@ -2605,7 +2635,7 @@ solve_edges (LrgCloth *self)
 		v3_sub (x1, x0, d);
 		len = v3_len (d);
 		/* Relative compliance: 1 / (1 + c) of the violation per projection. */
-		denom = len * (w0 + w1) * (1.0f + e->compliance);
+		denom = len * (w0 + w1) * (1.0f + e->compliance * self->soften);
 		if (denom < 1.0e-12f)
 			continue;
 		s = (len - e->rest) / denom;
@@ -3071,6 +3101,7 @@ collide_and_update_velocities (LrgCloth *self,
 		gfloat  *v = self->vel + 3 * i;
 		gboolean touched = FALSE;
 		guint    met = 0;
+		gfloat   brought[3];
 
 		if (self->inv_mass[i] <= 0.0f)
 		{
@@ -3080,6 +3111,7 @@ collide_and_update_velocities (LrgCloth *self,
 		}
 		for (k = 0; k < 3; k++)
 			v[k] = (p[k] - self->prev[3 * i + k]) * inv_h;
+		memcpy (brought, v, sizeof brought);
 
 		for (c = 0; c < self->colliders->len; c++)
 		{
@@ -3149,6 +3181,16 @@ collide_and_update_velocities (LrgCloth *self,
 			if (self->crowd != NULL && self->crowd->len > 0 && stand_between_bodies (self, i, p, v, h))
 				touched = TRUE;
 		}
+		if (touched && v3_dot (v, v) > 0.0f)
+		{
+			/* What it lost along the way that it still slides: friction.  Being stopped against something is
+			 * left out, for the constraints make some of that motion themselves; and what lies on soft
+			 * things rubs there by their books. */
+			const gfloat slides = v3_len (v);
+			const gfloat lost = MAX (v3_dot (brought, v) / slides - slides, 0.0f);
+
+			self->rubbed += lost * (slides + 0.5f * lost) / self->inv_mass[i];
+		}
 		if (G_UNLIKELY (self->grounds != NULL && is_pinched (self, i, left)))
 			touched = TRUE;
 		else
@@ -3159,7 +3201,9 @@ collide_and_update_velocities (LrgCloth *self,
 				touched = stay_on_ground (self, self->grounds + 7 * i, p, v, h, left) || touched;
 		}
 		if (touched)
+		{
 			self->contact_count++;
+		}
 	}
 }
 
@@ -3550,6 +3594,9 @@ lrg_cloth_step (LrgCloth *self,
 
 	look_at_air (self);
 	h = dt / (gfloat) self->substeps;
+	/* a spring that takes 1 / (1 + c) of what is too long in USUAL_SUBSTEP takes less in a shorter
+	 * one, by the square of it (tests/proofs/, steady_stretch_is_the_same) */
+	self->soften = self->steady ? (USUAL_SUBSTEP / h) * (USUAL_SUBSTEP / h) : 1.0f;
 	self->contact_count = 0;
 	update_collider_cache (self);
 	if (self->world != NULL)
@@ -3900,6 +3947,13 @@ lrg_cloth_get_kinetic_energy (LrgCloth *self)
 			e += 0.5 * (gdouble) (1.0f / self->inv_mass[i]) * (gdouble) v3_dot (self->vel + 3 * i, self->vel + 3 * i);
 	}
 	return e;
+}
+
+gdouble
+lrg_cloth_get_rubbed (LrgCloth *self)
+{
+	g_return_val_if_fail (LRG_IS_CLOTH (self), 0.0);
+	return self->rubbed;
 }
 
 gfloat

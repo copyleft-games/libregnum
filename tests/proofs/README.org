@@ -1,0 +1,140 @@
+#+title: Proofs of the formulas of the physics
+#+SPDX-License-Identifier: AGPL-3.0-or-later
+
+*What this does not say.* The proofs are about real numbers. The engine works with floats and doubles, it stops its solvers before they are done, and nothing here proves that the C is the formula: somebody read the C and wrote down what it does. =tests/test-proofs-match.c= looks at places where the two can be compared, at random numbers and through the public API. A theorem here is a reason to trust a formula, not a program.
+
+Nothing of the engine needs this. It is a check of the calculations, in [[https://lean-lang.org][Lean 4]] with Mathlib.
+
+* How to run it
+#+begin_src sh
+make -C tests proofs          # "skipped: no lake" where there is none
+make -C tests                 # builds the tests, among them test-proofs-match and test-physics-ledger
+#+end_src
+
+=lake= comes with elan (Homebrew: =elan-init=). The first run fetches Lean and Mathlib already built, never to be compiled here: 2 to 3 minutes, and 11 GB in =~/.elan= and =tests/proofs/.lake=. After that a run takes 7 seconds, 22 when all files of this folder are checked anew. =LEAN_NUM_THREADS= is 4 unless it is set.
+
+The check fails on =sorry=, and on any theorem that leans on an axiom other than the three of Lean itself (=LrgProofs/Check.lean= asks for the axioms of every one of them).
+
+* The table
+/Holds/: the law is proved. /False/: the law does not hold for the formula, and the theorem is the counterexample. /C/: *real*, a function of the library was asked; *formula*, the formula alone was tried, for the function is static; *no*, not tried.
+
+** Impulses (=Impulse.lean=)
+| In words                                                        |       | Theorem                                       | C function                                         | C       |
+|-----------------------------------------------------------------+-------+-----------------------------------------------+----------------------------------------------------+---------|
+| A pair of impulses keeps momentum                               | Holds | =pair_keeps_momentum=                         | =lrg_solver_body_apply_impulse=, =cs_row_apply=    | real    |
+| What a pair adds to the spin: the way between its places x push | Holds | =pair_angular=                                | the same                                           | real    |
+| The normal row keeps the spin                                   | Holds | =normal_pair_keeps_angular=                   | =lrg_dyn_manifold_setup=                           | real    |
+| Friction keeps the spin                                         | False | =friction_pair_can_turn=                      | =lrg_dyn_manifold_setup= (=r_a=, =r_b=)            | real    |
+| A push on a place in a cube is the same push on its corners     | Holds | =shared_push=                                 | =add_push=, lrg-soft-world.c                       | no      |
+| An edge of cloth leaves the common centre where it is           | Holds | =edge_keeps_centre=                           | =solve_edges=, lrg-cloth.c                         | real    |
+| A body that turns freely keeps its spin                         | False | =free_turning_changes_spin=                   | =integrate_positions=, lrg-dynamics.c              | real    |
+
+** Contact and friction (=Contact.lean=)
+| In words                                                        |       | Theorem                                       | C function                                         | C       |
+|-----------------------------------------------------------------+-------+-----------------------------------------------+----------------------------------------------------+---------|
+| A contact of rigid bodies only pushes, and takes energy         | Holds | =normal_only_pushes=, =normal_takes_energy=   | =lrg_dyn_manifold_solve_velocity=                  | formula |
+| A bounce with restitution 0 to 1 takes energy                   | Holds | =bounce_takes_energy=                         | =lrg_dyn_manifold_setup=                           | formula |
+| Friction is in its cone when it was worked out                  | Holds | =friction_in_cone=                            | =lrg_dyn_manifold_solve_velocity=                  | formula |
+| ... and still is at the end of the round                        | False | =friction_can_leave_cone=                     | the same: normal rows come last                    | no      |
+| Friction that starts from nothing takes energy                  | Holds | =fresh_friction_takes_energy=                 | the same                                           | formula |
+| ... and so does each later round                                | False | =later_friction_can_add_energy=               | the same: cut to a circle                          | formula |
+| Friction of cloth brakes and does not turn a motion round       | Holds | =cloth_friction_brakes=                       | =hold_off=, =collide_and_update_velocities=        | no      |
+| A soft touch pushes where one is in the other                   | Holds | =touch_pushes=                                | =look_at_touch=, lrg-soft-world.c                  | no      |
+| A soft touch only pushes                                        | False | =touch_can_pull=, =solved_touch_can_pull=     | =look_at_touch= (=stays=); one look and a solution | no      |
+| Friction of a soft touch is in its cone at the look             | Holds | =touch_friction_in_cone=                      | =look_at_touch=                                    | formula |
+
+** Damping, and steps that change (=Damping.lean=)
+| In words                                                        |       | Theorem                                       | C function                                         | C       |
+|-----------------------------------------------------------------+-------+-----------------------------------------------+----------------------------------------------------+---------|
+| Damping of bodies and cloth never adds, never turns round       | Holds | =keep_brakes=, =keep_takes_energy=            | =integrate_velocities=, =integrate= of lrg-cloth.c | real    |
+| Damping of rope as well                                         | Holds | =rope_keep_brakes=                            | =substep=, lrg-rope.c                              | no      |
+| Rope keeps its speed when the step changes                      | False | =rope_speed_jumps=                            | =substep=: it keeps a way                          | real    |
+| Damping of soft things never adds to their books, at any step   | Holds | =soft_damping_takes=                          | =predict_guest=, =_lrg_soft_body_predict= ...      | formula |
+| ... and never turns a motion round                              | False | =soft_damping_can_reverse= ...                | two steps back; mended since                       | real    |
+| ... but not in a first step                                     | Holds | =first_step_brakes=                           | =step->first=: what is braked hard goes so         | real    |
+| A push is worth the same whatever the number of substeps after  | False | =coast_closed=, =push_is_worth= ...           | two steps back; mended since                       | real    |
+
+** One constraint (=Compliance.lean=)
+| In words                                                        |       | Theorem                                       | C function                                         | C       |
+|-----------------------------------------------------------------+-------+-----------------------------------------------+----------------------------------------------------+---------|
+| An edge is left with c / (1 + c) of its error, no overshoot     | Holds | =edge_leaves=, =edge_share=                   | =solve_edges=                                      | no      |
+| Stiff: all of it is put right.  Soft: nothing                   | Holds | =edge_stiff=, =edge_soft=                     | =solve_edges=, =substep= of rope                   | no      |
+| A compliance says how far cloth stretches                       | False | =edge_compliance_fades=                       | =solve_edges=: more substeps, stiffer              | real    |
+| The spring of a joint is an implicit step, and takes energy     | Holds | =joint_is_implicit=, =implicit_spring_takes_energy= | =spring_with_stiffness=, =axis_solve_velocity= | formula |
+| A soft touch does not overshoot; its limits                     | Holds | =pressed_does_not_overshoot= ...              | =look_at_touch= with =solve=                       | no      |
+
+** A whole step (=Step.lean=)
+| In words                                                        |       | Theorem                                       | C function                                         | C       |
+|-----------------------------------------------------------------+-------+-----------------------------------------------+----------------------------------------------------+---------|
+| A weight on a spring is stable for every step                   | Holds | =spring_step_is_stable=                       | =predict_guest=, =finish_substep=                  | formula |
+| ... and its plain energy never grows                            | False | =spring_energy_can_grow=                      | the same                                           | no      |
+| A touch gives back no more than it got                          | False | =stopped=, =leaves_is_limit=, =touch_throws_iff=, =firm_touch_adds_energy= | two steps back; mended since | real |
+| Less =ease= costs nothing                                       | False | =less_ease_adds_energy=                       | =start_touch=                                      | no      |
+| One-step differences never give back more, for any potential    | Holds | =safe_step=, =safe_step_takes=, =touch_is_convex= | =step->first=                                  | formula |
+| What that costs                                                 | Holds | =safe_step_shrinks=, =euler_keeps=, =safe_step_bounce= | the same                                  | formula |
+
+** Mass (=Mass.lean=)
+| In words                                                        |       | Theorem                                       | C function                                         | C       |
+|-----------------------------------------------------------------+-------+-----------------------------------------------+----------------------------------------------------+---------|
+| Loose filling that wanders is neither lost nor less than none   | Holds | =moves_keep=, =move_leaves_some=              | =wander=, lrg-soft-stuffed.c                       | no      |
+| Water that runs down a coat, and into its fibres                | Holds | =runs_keep=, =runs_leave_enough=, =soaks_keep= | =run_down=, =soak_and_dry=, lrg-coat-water.c      | real    |
+| Filling that is taken out and put back, and what is mixed       | Holds | =take_and_add=, =mixing_keeps=                | =lrg_soft_filling_take=, =_add=                    | real    |
+
+** To step or to fall (=Balance.lean=)
+A weight on a leg without mass, at one height. People are not that.
+| In words                                                        |       | Theorem                                       | C function                                         | C       |
+|-----------------------------------------------------------------+-------+-----------------------------------------------+----------------------------------------------------+---------|
+| Where the point of rest goes                                    | Holds | =capture_moves=, =expected_solves=            | =balance=, =aim_step=, lrg-living-balance.c        | formula |
+| Outside of the feet nobody is saved without a step              | Holds | =without_step_runs_away=, =without_step_falls= | =balance=                                         | formula |
+| Within the feet somebody can come to rest                       | Holds | =within_feet_rests=                           | =press_at=                                         | no      |
+| A step saves exactly when the point is within reach by then     | Holds | =step_saves_iff=                              | =aim_step=                                         | no      |
+| Who does not step yet stands                                    | False | =waiting_is_no_standing=                      | =OUTSIDE=, 4.5 cm                                  | no      |
+
+** Off at first (=Kept.lean=)
+What was put right after these proofs; all of it is off until it is switched on.
+| In words                                                        |       | Theorem                                       | C function                                         | C       |
+|-----------------------------------------------------------------+-------+-----------------------------------------------+----------------------------------------------------+---------|
+| A body that turns freely keeps energy and spin, at any step     | Holds | =gyro_keeps_energy=, =gyro_keeps_spin=, =quat_is_cayley= | =turn_freely=, lrg-dynamics.c           | real    |
+| Friction half way between two surfaces turns nobody             | Holds | =one_place_keeps_angular=, =one_place_same_normal= | =setup_at_one_place=, lrg-dynamics.c          | real    |
+| Rope goes on as fast when the step changes                      | Holds | =rope_keeps_speed=                            | =substep= of rope with =keeps_speed=               | real    |
+| An edge that hangs is as long whatever the substeps             | Holds | =steady_stretch_is_the_same=, =steady_is_a_spring= | =soften=, lrg-cloth.c                         | real    |
+| ... and was not: it fades with the square of them               | False | =old_stretch_fades=                           | the same without it                                | real    |
+
+That there is a =w'= as =turn_freely= looks for, and that Newton's method finds it, is not proved: where it does not, the body goes on as it did.
+
+** How soft things touch now, and how a rope lies (=Given.lean=)
+| In words                                                        |       | Theorem                                       | C function                                         | C       |
+|-----------------------------------------------------------------+-------+-----------------------------------------------+----------------------------------------------------+---------|
+| A step with touches loses m dv^2 / 2 and more, at any step      | Holds | =touching_step=                               | =run_island=, =_lrg_soft_body_assemble= (=back=)   | real    |
+| ... unless springs push by more than half from where it began   | False | =more_than_half_adds_energy=                  | =BACK= is below a half                             | no      |
+| What is paid back goes only to those that lost it               | Holds | =given_only_to_them=                          | =pay_back_all=, lrg-soft-world.c                   | no      |
+| With that there is no more than before the step                 | Holds | =given_is_owed=, =touching_step_gives_no_more= | =pay_back_all=                                    | real    |
+| Whatever =COMMON= is, it is a share; a flutter gets nothing     | Holds | =common_is_a_share=, =flutter_gets_nothing=, =two_thirds_get_all= | =pay_back_all=                 | no      |
+| Two soft things that touch keep their spin                      | False | =slid_pair_turns=                             | =look_at_touch=: two places                        | real    |
+| A rope lies still where friction holds, at any step             | Holds | =slid_rests=, =slope_rests=, =slid_brakes=    | =rest_on=, lrg-rope.c                              | real    |
+| ... and did when it was only braked                             | False | =braked_never_rests=                          | =hold_off=, lrg-rope.c                             | real    |
+| Being moved out of something is no speed                        | Holds | =lift_is_no_speed=                            | =take_lift=                                        | no      |
+
+** What is lost becomes warmth (=Heat.lean=)
+| In words                                                        |       | Theorem                                       | C function                                         | C       |
+|-----------------------------------------------------------------+-------+-----------------------------------------------+----------------------------------------------------+---------|
+| What pieces hold and what went into the air is what was given   | Holds | =heat_books_balance=, =move_balances=         | =_lrg_soft_heat_advance=, lrg-soft-heat.c          | real    |
+| Two pieces come nearer in warmth and never pass each other      | Holds | =exchange_fades=, =exchange_stays_between=    | =exchange=                                         | real    |
+| The air takes no more than all of it                            | Holds | =air_never_overshoots=                        | =_lrg_soft_heat_advance=                           | real    |
+| Impulses work by the mean of the speeds before and after all    | Holds | =impulses_work_by_the_mean=, =impulse_works_by_the_mean=, =resting_loses_nothing= | =count_losses=, lrg-dynamics.c              | real    |
+| Counted from the speed its weight gave it, what rests gets warm | Holds | =counted_from_the_fall=                       | what =count_losses= does not do                    | no      |
+| Two that rub get all of it between them                         | Holds | =rubbing_is_shared=                           | =count_losses=, =_lrg_soft_heat_rub=               | real    |
+
+These say that no joule goes missing between the books and the pieces. They do not say that the right joules come in: that is what the ledger measures, and it says how many are missing.
+
+* The one that mattered most
+Soft things went by differences of two steps. A weight that met a touch when a step began left it with 5/4 - 9 / (4 (1 + k)) of the speed it came with, k the firmness of the touch times b^2 by its mass: more than it brought from k = 8 on, and =FIRM= makes k 30 at least against something that does not move. In the solver a stiff rod left the floor with 1.25 times its speed. Now they go one step back wherever something touches, and that form is proved never to do so.
+
+It asks for one convex potential during the step. A touch is one, and springs with up to half of their push from where the step began. Not covered: =ease= that gets less, a push of friction from the look before, gas and filling whose push is no straight line, cubes that turn, rounds that stop early, the pay-back of a body that floats (=pay_back= of lrg-soft-cage.c, which leaves out what it has as a whole), and two-step differences that go on afterwards while something is still strained.
+
+* What is not here
+- Whether many contacts at once settle, and how fast. Rounding. Finding what touches.
+- Fibres that are bent and turned: rods, the solve of a whole island, cubes that turn with their space.
+- The laws of filling, gas and film; yielding and tearing.
+- =bear_heavy= of lrg-dynamics.c, which lets those who carry much count as heavier: momentum by their true mass is not kept meanwhile.
+- Heights of the centre of mass that change, hips that turn, and slipping feet in the balance.

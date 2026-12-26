@@ -18,11 +18,15 @@
 #include "../physics/lrg-rope-private.h"
 #include "../save/lrg-save-context.h"
 #include "../save/lrg-saveable.h"
+#include "../substance/lrg-made-of.h"
+#include "../substance/lrg-substance-library.h"
 #include "../substance/lrg-substance-parts.h"
 #include "../world3d/components/lrg-mesh-renderer-component.h"
 #include "lrg-rope-component.h"
 #include "lrg-soft-level-private.h"
 #include "lrg-soft-private.h"
+
+#define HOLDS (0.5f)     /* friction where one of the two does not say what it is made of; chosen */
 
 struct _LrgRopeComponent
 {
@@ -46,6 +50,9 @@ struct _LrgRopeComponent
 	LrgPhysicsShape *probe;
 	MakeSwitch       power;
 	gdouble          seen;           /* what it was drawn as */
+	SoftLump         warmth;         /* what it rubs off, all through it alike */
+	LrgSubstance    *beside;         /* not owned, to compare: what it touched last, and how that holds */
+	gfloat           holds;
 	gchar           *past;
 	gchar           *save_id;
 };
@@ -63,6 +70,7 @@ enum
 	PROP_SEGMENTS,
 	PROP_COLLIDES,
 	PROP_TENSION,
+	PROP_TEMPERATURE,
 	PROP_FROM_X,
 	PROP_FROM_Y,
 	PROP_FROM_Z,
@@ -101,6 +109,7 @@ put_away (LrgRopeComponent *self)
 	g_clear_object (&self->rope);
 	g_clear_object (&self->probe);
 	g_clear_pointer (&self->stuff, lrg_stuff_free);
+	_lrg_soft_lump_clear (&self->warmth);
 	self->seen = NAN;
 }
 
@@ -157,6 +166,44 @@ make_rope (LrgRopeComponent *self,
 	self->seen = NAN;
 }
 
+/* how the rope holds on to a body: by what both are made of, unless somebody said */
+static gfloat
+find_holds (LrgRopeComponent *self,
+            guint             body)
+{
+	LrgSubstanceLibrary        *library;
+	LrgEntity3D                *entity;
+	LrgSubstance               *mine = NULL, *its;
+	g_autoptr(LrgMadeOf)        made = NULL, own = NULL;
+	g_autoptr(LrgSubstancePair) pair = NULL;
+	gdouble                     friction;
+
+	if (self->friction >= 0.0f)
+		return self->friction;
+	entity = lrg_world3d_find_body_entity (self->world, body);
+	made = entity != NULL ? lrg_made_of_find (entity) : NULL;
+	its = made != NULL ? lrg_made_of_get_outside (made) : NULL;
+	if (its == NULL)
+		return HOLDS;
+	if (its == self->beside)
+		return self->holds;
+	library = lrg_substance_library_get_default ();
+	if (self->material != NULL && *self->material != '\0')
+		mine = lrg_substance_library_get (library, self->material, NULL);
+	if (mine == NULL)
+	{
+		own = lrg_made_of_find (lrg_component_get_entity (LRG_COMPONENT (self)));
+		mine = own != NULL ? lrg_made_of_get_outside (own) : NULL;
+	}
+	if (mine == NULL)
+		mine = lrg_substance_library_get (library, "hemp-rope", NULL);
+	pair = mine != NULL ? lrg_substance_library_get_pair (library, mine, its) : NULL;
+	friction = pair != NULL ? lrg_substance_pair_get_friction_at_rest (pair, 0.0, NAN) : NAN;
+	self->beside = its;
+	self->holds = isfinite (friction) && friction >= 0.0 ? (gfloat) MIN (friction, 10.0) : HOLDS;
+	return self->holds;
+}
+
 /* What of the bodies it lies on: a plane for each of its points, as of cloth. */
 static void
 lie_on_bodies (LrgRopeComponent *self,
@@ -187,11 +234,10 @@ lie_on_bodies (LrgRopeComponent *self,
 	for (i = 1; i + 1 < n; i++)
 	{
 		gfloat best = -G_MAXFLOAT, plane[4] = { 0.0f, 0.0f, 0.0f, 0.0f }, at[16];
+		guint    whose = LRG_PHYSICS_NO_BODY;
+		gboolean several = FALSE;
 		guint  m, q;
 
-		/* what is soft there was asked already, in the same step as everything soft */
-		if (_lrg_rope_has_plane (self->rope, i))
-			continue;
 		lrg_math3d_identity (at);
 		memcpy (at + 12, p + 3 * i, 3 * sizeof *at);
 		for (b = 0; b < found->len; b++)
@@ -211,16 +257,26 @@ lie_on_bodies (LrgRopeComponent *self,
 				const LrgContactManifold *touch = &g_array_index (touches, LrgContactManifold, m);
 
 				for (q = 0; q < touch->n_points; q++)
+				{
+					gfloat own[4];
+
+					memcpy (own, touch->normal, 3 * sizeof *own);
+					own[3] = own[0] * p[3 * i] + own[1] * p[3 * i + 1] + own[2] * p[3 * i + 2] + touch->depths[q];
+					several = _lrg_rope_set_point_ground (self->rope, i, own, find_holds (self, body)) || several;
+				}
+				for (q = 0; q < touch->n_points; q++)
 					if (touch->depths[q] > best)
 					{
 						best = touch->depths[q];
+						whose = body;
 						memcpy (plane, touch->normal, 3 * sizeof *plane);
 						plane[3] = plane[0] * p[3 * i] + plane[1] * p[3 * i + 1] + plane[2] * p[3 * i + 2] + best;
 					}
 			}
 		}
-		if (best > -G_MAXFLOAT)
-			(void) lrg_rope_set_point_plane (self->rope, i, plane, best > 0.0f ? self->friction : 0.0f);
+		/* one that does not rest has room for one, and what is soft there was asked already */
+		if (best > -G_MAXFLOAT && !several && !_lrg_rope_has_plane (self->rope, i))
+			(void) lrg_rope_set_point_plane (self->rope, i, plane, best > 0.0f ? MIN (find_holds (self, whose), 1.0f) : 0.0f);
 	}
 }
 
@@ -257,12 +313,21 @@ lrg_rope_component_fixed_update (LrgComponent *component,
 		self->joined = g_object_ref (lrg_soft_world_get_for_level (self->world));
 		lrg_soft_world_add_rope (self->joined, self->rope, density * G_PI * self->radius * self->radius, self->radius);
 	}
+	/* a rope of a level is there with the part "soft" alone */
+	lrg_rope_set_keeps_speed (self->rope, TRUE);
+	lrg_rope_set_rests (self->rope, TRUE);
 	lrg_rope_set_damping (self->rope, self->damping);
 	lrg_rope_set_anchors (self->rope, ends[0], ends[1]);
 	physics = lrg_world3d_get_physics (self->world);
 	if (self->collides && physics != NULL)
 		lie_on_bodies (self, physics, step);
 	lrg_rope_step (self->rope, step);
+	{
+		const gdouble mass = lrg_stuff_ask_or (self->stuff, "density", 900.0) * G_PI * self->radius * self->radius * lrg_rope_get_length (self->rope);
+
+		_lrg_soft_lump_follow (&self->warmth, G_OBJECT (entity), mass * lrg_stuff_ask_or (self->stuff, "heat-capacity", 1500.0),
+		                       2.0 * G_PI * self->radius * lrg_rope_get_length (self->rope), mass * lrg_rope_get_rubbed (self->rope), step);
+	}
 }
 
 static void
@@ -403,6 +468,7 @@ lrg_rope_component_get_property (GObject    *object,
 	case PROP_TARGET_GUID: g_value_set_string (value, self->guid); break;
 	case PROP_SEGMENTS: g_value_set_uint (value, self->segments); break;
 	case PROP_COLLIDES: g_value_set_boolean (value, self->collides); break;
+	case PROP_TEMPERATURE: g_value_set_float (value, (gfloat) _lrg_soft_lump_get_temperature (&self->warmth)); break;
 	case PROP_TENSION: g_value_set_float (value, self->rope != NULL ? lrg_rope_get_tension (self->rope) : 0.0f); break;
 	case PROP_FROM_X: g_value_set_float (value, self->from[0]); break;
 	case PROP_FROM_Y: g_value_set_float (value, self->from[1]); break;
@@ -441,7 +507,7 @@ lrg_rope_component_set_property (GObject      *object,
 	case PROP_FRICTION: self->friction = g_value_get_float (value); return;
 	case PROP_COLLIDES: self->collides = g_value_get_boolean (value); return;
 	case PROP_TARGET_GUID: g_free (self->guid); self->guid = g_value_dup_string (value); _lrg_make_forget_target (&self->bodies); return;
-	case PROP_MATERIAL: g_free (self->material); self->material = g_value_dup_string (value); break;
+	case PROP_MATERIAL: g_free (self->material); self->material = g_value_dup_string (value); self->beside = NULL; break;
 	case PROP_SEGMENTS: self->segments = g_value_get_uint (value); break;
 	case PROP_LENGTH: self->length = g_value_get_float (value); break;
 	case PROP_RADIUS: self->radius = g_value_get_float (value); break;
@@ -524,6 +590,16 @@ lrg_rope_component_class_init (LrgRopeComponentClass *klass)
 	 * Since: 0.40
 	 */
 	properties[PROP_TENSION] = g_param_spec_float ("tension", NULL, "1: it is taut", 0.0f, 1.0f, 0.0f, G_PARAM_READABLE | G_PARAM_STATIC_STRINGS);
+
+	/**
+	 * LrgRopeComponent:temperature:
+	 *
+	 * K, warmer than the air by what it rubbed off, where the setting `from-losses` of the
+	 * part "heat" has it so.  All through it alike.
+	 *
+	 * Since: 0.40
+	 */
+	properties[PROP_TEMPERATURE] = g_param_spec_float ("temperature", NULL, "K", 0.0f, G_MAXFLOAT, 293.15f, G_PARAM_READABLE | G_PARAM_STATIC_STRINGS);
 
 	/**
 	 * LrgRopeComponent:from-x:
@@ -609,11 +685,13 @@ lrg_rope_component_class_init (LrgRopeComponentClass *klass)
 	/**
 	 * LrgRopeComponent:friction:
 	 *
-	 * Share of its sliding over a body that is stopped in a step.
+	 * How it holds on to bodies: a coefficient of friction.  Below 0: that of the two
+	 * materials, and 0.5 where one of them is not known.  On what is soft it has that of the
+	 * #LrgSoftWorld.
 	 *
 	 * Since: 0.40
 	 */
-	properties[PROP_FRICTION] = g_param_spec_float ("friction", NULL, "Sliding that is stopped in a step", 0.0f, 1.0f, 0.5f, flags);
+	properties[PROP_FRICTION] = g_param_spec_float ("friction", NULL, "Friction on bodies; below 0: by materials", -1.0f, 10.0f, -1.0f, flags);
 
 	g_object_class_install_properties (object_class, N_PROPS, properties);
 }
@@ -624,7 +702,7 @@ lrg_rope_component_init (LrgRopeComponent *self)
 	self->to[0] = 1.0f;
 	self->radius = 0.008f;
 	self->damping = 0.2f;
-	self->friction = 0.5f;
+	self->friction = -1.0f;
 	self->segments = 24;
 	self->collides = TRUE;
 	self->seen = NAN;
