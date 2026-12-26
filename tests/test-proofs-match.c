@@ -226,44 +226,92 @@ look_at_spin (LrgDynamicsWorld *world,
 	return energy;
 }
 
-/* gyro_keeps_energy, gyro_keeps_spin: any brick, any spin, long steps and short ones */
+/* 600 steps of a brick of 6 kg that nobody touches: how far its spin was off, and its energy more, at most */
+static void
+spin_brick (const gdouble *half,
+            const gdouble *fast,
+            gdouble        dt,
+            gdouble       *worst_spin,
+            gdouble       *worst_energy)
+{
+	g_autoptr(LrgDynamicsWorld) world = lrg_dynamics_world_new ();
+	const gdouble               a = half[0], b = half[1], c = half[2];
+	const gdouble               inertia[3] = { 2.0 * (b * b + c * c), 2.0 * (a * a + c * c), 2.0 * (a * a + b * b) };
+	const gfloat                spin[3] = { (gfloat) fast[0], (gfloat) fast[1], (gfloat) fast[2] };
+	const guint                 id = soft_box (world, 6.0, a, b, c, 0.0, 0.0, 0.0);
+	gdouble                     first[3], now[3], had, has;
+	guint                       i, k;
+
+	g_assert_false (lrg_dynamics_world_get_keeps_spin (world));
+	lrg_dynamics_world_set_keeps_spin (world, TRUE);
+	g_assert_true (lrg_dynamics_world_set_step_limits (world, (gfloat) dt, 1, NULL));
+	g_assert_true (lrg_dynamics_world_set_inertia_diagonal (world, id, (gfloat) inertia[0], (gfloat) inertia[1], (gfloat) inertia[2], NULL));
+	g_assert_true (lrg_dynamics_world_set_damping (world, id, 0.0f, 0.0f, NULL));
+	g_assert_true (lrg_dynamics_world_set_angular_velocity (world, id, spin, NULL));
+	had = look_at_spin (world, id, inertia, first);
+	for (i = 0; i < 600; i++)
+	{
+		gdouble off = 0.0;
+
+		lrg_dynamics_world_step (world, (gfloat) dt, NULL, NULL);
+		has = look_at_spin (world, id, inertia, now);
+		for (k = 0; k < 3; k++)
+			off += pow (now[k] - first[k], 2.0);
+		*worst_spin = MAX (*worst_spin, sqrt (off / (first[0] * first[0] + first[1] * first[1] + first[2] * first[2])));
+		*worst_energy = MAX (*worst_energy, has / had - 1.0);
+	}
+}
+
+/* gyro_keeps_energy, gyro_keeps_spin: any brick, any spin, long steps and short ones; twenty seeds that
+ * stay and one that does not.  A quarter of the bricks turn by up to eleven times in a step. */
 static void
 test_gyro (void)
 {
-	gdouble worst_spin = 0.0, worst_energy = 0.0;
-	guint   n, i, k;
+	/* thin ones that turn by two or three radians in a step of 50 ms, by I and by w: no new spin was found
+	 * for them at once, and they went on as if there were no such law */
+	static const gdouble stubborn[4][6] = {
+		{ 0.1207, 1.5703, 1.6787, 35.1, 39.2, 34.8 },
+		{ 0.1213, 1.8169, 1.9162, -23.5, -39.9, 25.1 },
+		{ 1.0015, 0.0945, 1.0680, 34.9, 39.4, 39.6 },
+		{ 0.0400, 1.9000, 1.9300, 38.0, 39.0, 39.0 },
+	};
+	const guint32 other = g_random_int ();
+	gdouble       worst_spin = 0.0, worst_energy = 0.0;
+	guint         seed, n, k;
 
-	for (n = 0; n < 60; n++)
+	for (n = 0; n < G_N_ELEMENTS (stubborn); n++)
 	{
-		g_autoptr(LrgDynamicsWorld) world = lrg_dynamics_world_new ();
-		const gdouble               a = exp (dice (-3.0, 0.0)), b = exp (dice (-3.0, 0.0)), c = exp (dice (-3.0, 0.0)), dt = n % 3u == 0 ? 0.05 : FRAME;
-		const gdouble               inertia[3] = { 2.0 * (b * b + c * c), 2.0 * (a * a + c * c), 2.0 * (a * a + b * b) }, most = n % 2u == 0 ? 5.0 : 40.0;
-		const gfloat                spin[3] = { (gfloat) dice (-most, most), (gfloat) dice (-most, most), (gfloat) dice (-most, most) };
-		const guint                 id = soft_box (world, 6.0, a, b, c, 0.0, 0.0, 0.0);
-		gdouble                     first[3], now[3], had, has;
+		const gdouble *it = stubborn[n], all = 0.25 * (it[0] + it[1] + it[2]);
+		gdouble        half[3];
 
-		g_assert_false (lrg_dynamics_world_get_keeps_spin (world));
-		lrg_dynamics_world_set_keeps_spin (world, TRUE);
-		g_assert_true (lrg_dynamics_world_set_step_limits (world, (gfloat) dt, 1, NULL));
-		g_assert_true (lrg_dynamics_world_set_inertia_diagonal (world, id, (gfloat) inertia[0], (gfloat) inertia[1], (gfloat) inertia[2], NULL));
-		g_assert_true (lrg_dynamics_world_set_damping (world, id, 0.0f, 0.0f, NULL));
-		g_assert_true (lrg_dynamics_world_set_angular_velocity (world, id, spin, NULL));
-		had = look_at_spin (world, id, inertia, first);
-		for (i = 0; i < 600; i++)
-		{
-			gdouble off = 0.0;
-
-			lrg_dynamics_world_step (world, (gfloat) dt, NULL, NULL);
-			has = look_at_spin (world, id, inertia, now);
-			for (k = 0; k < 3; k++)
-				off += pow (now[k] - first[k], 2.0);
-			worst_spin = MAX (worst_spin, sqrt (off / (first[0] * first[0] + first[1] * first[1] + first[2] * first[2])));
-			worst_energy = MAX (worst_energy, has / had - 1.0);
-		}
+		for (k = 0; k < 3; k++)
+			half[k] = sqrt (all - 0.5 * it[k]);
+		spin_brick (half, it + 3, 0.05, &worst_spin, &worst_energy);
 	}
-	g_test_message ("60 bricks, up to 70 rad/s, 600 steps of 17 and 50 ms: spin off by %.2g at most, energy more by %.2g at most", worst_spin, worst_energy);
+	g_test_message ("thin and fast: spin off by %.2g at most, energy more by %.2g at most", worst_spin, worst_energy);
 	g_assert_cmpfloat (worst_spin, <, 2e-3);
 	g_assert_cmpfloat (worst_energy, <, 1e-4);
+	for (seed = 1; seed <= 21; seed++)
+	{
+		GRand *dice_of = g_rand_new_with_seed (seed <= 20 ? seed : other);
+
+		worst_spin = worst_energy = 0.0;
+		for (n = 0; n < 60; n++)
+		{
+			const gdouble most = n % 4u == 3u ? 400.0 : n % 2u == 0 ? 5.0 : 40.0;
+			gdouble       half[3], fast[3];
+
+			for (k = 0; k < 3; k++)
+				half[k] = exp (g_rand_double_range (dice_of, -3.0, 0.0));
+			for (k = 0; k < 3; k++)
+				fast[k] = g_rand_double_range (dice_of, -most, most);
+			spin_brick (half, fast, n % 3u == 0 ? 0.05 : FRAME, &worst_spin, &worst_energy);
+		}
+		g_rand_free (dice_of);
+		g_test_message ("seed %u: 60 bricks, 600 steps of 17 and 50 ms: spin off by %.2g at most, energy more by %.2g at most", seed <= 20 ? seed : other, worst_spin, worst_energy);
+		g_assert_cmpfloat (worst_spin, <, 2e-3);
+		g_assert_cmpfloat (worst_energy, <, 1e-4);
+	}
 }
 
 /* a book that spins about its middle axis turns over (Dzhanibekov); a ball does as ever */
