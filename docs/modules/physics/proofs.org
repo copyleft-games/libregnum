@@ -65,4 +65,6 @@ Of the 177 J of the living body 111 went inside the soft solver and 66 at the ha
 
 The ledger once had it that joints take 11 to 41 W of somebody who lies still. That was the ledger: it weighed each impulse by the speeds between two pushes of one step. By the speeds before the first and after the last the order does not matter (=impulses_work_by_the_mean=).
 
+A rope much heavier than the pillow it lies on (17 kg of steel) wanders there and gains up to 26 J in a step: rope and pillow answer each other a frame late. It hangs on millimetres, so the test asks from six places. Hemp rope lies still.
+
 =lrg_soft_thing_get_energy()= says too much for filling that is pressed beyond 0.6 of its height: the push at the end is counted for all of the way. The test takes that out, and has it as a line of its own.

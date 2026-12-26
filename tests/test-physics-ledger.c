@@ -580,8 +580,23 @@ static const Known known[] = {
 	{ "limp, 3 cm under it", "with heat", 64.29 },
 	{ "limp, 4 cm under it", "with heat", 65.47 },
 	{ "living, 2.5 cm under it", "with heat", 176.7 },
-	/* since soft/contact 296db7d8: with what friction gives to island->spare as before that, 0.4 mm */
+	/* The rope is much heavier than the pillow, and each answers the other a frame late: the plane that a
+	 * point is given turns by more than 30 degrees from one frame to the next, or jumps out by up to 4 cm.
+	 * With planes that follow by a fiftieth in each frame all of them lie still, but then a rope is a
+	 * second behind a pillow that moves.  A rope of hemp lies still from all 24 places. */
 	{ "steel rope over a pillow", "lies still", 0.03021 },
+	{ "steel rope, placing 5", "energy", 5.793 },
+	{ "steel rope, placing 5", "with heat", 6.256 },
+	{ "steel rope, placing 5", "lies still", 0.05999 },
+	{ "steel rope, placing 8", "energy", 5.828 },
+	{ "steel rope, placing 8", "with heat", 7.994 },
+	{ "steel rope, placing 8", "lies still", 0.06552 },
+	{ "steel rope, placing 13", "energy", 26.43 },
+	{ "steel rope, placing 13", "with heat", 29.41 },
+	{ "steel rope, placing 13", "lies still", 0.06302 },
+	{ "steel rope, placing 22", "energy", 6.214 },
+	{ "steel rope, placing 22", "with heat", 7.677 },
+	{ "steel rope, placing 22", "lies still", 0.08985 },
 	{ NULL, NULL, 0.0 }
 };
 
@@ -1199,10 +1214,12 @@ static void
 lie_there (const gchar *name,
            const gchar *what,
            const gchar *material,
-           gdouble      radius)
+           gdouble      radius,
+           gdouble      aside,
+           gdouble      along)
 {
 	static const gchar *const over[] = {
-		"  - name: Under\n    transform: {location: [0, 0.1, 0]}\n    components:\n    - {type: mesh-renderer, props: {}}\n    - {type: cushion3d, props: {sounds: false}}\n",
+		"",
 		"  - name: Under\n    transform: {location: [0, 0.12, 0]}\n    physics: {body: static, shapes: [{kind: box, half_extents: [0.25, 0.12, 0.3]}]}\n", ""
 	};
 	const guint                   which = g_str_equal (what, "pillow") ? 0 : g_str_equal (what, "box") ? 1 : 2;
@@ -1213,6 +1230,7 @@ lie_there (const gchar *name,
 	g_autoptr(GArray)             ids = NULL;
 	g_autoptr(GError)             error = NULL;
 	g_autofree gchar             *text = NULL;
+	g_autofree gchar             *under = NULL;
 	LrgRopeComponent             *rope;
 	guint                         i;
 
@@ -1223,12 +1241,14 @@ lie_there (const gchar *name,
 	scene->kept = g_ptr_array_new_with_free_func (g_object_unref);
 	scene->floor = scene->held = TRUE;
 	scene->level = lrg_world3d_new ();
+	/* the pillow is put aside a little, for what a rope does there hangs on millimetres */
+	under = which == 0 ? g_strdup_printf ("  - name: Under\n    transform: {location: [%g, 0.1, %g]}\n    components:\n    - {type: mesh-renderer, props: {}}\n    - {type: cushion3d, props: {sounds: false}}\n", aside, along) : g_strdup (over[which]);
 	text = g_strdup_printf ("type: level\nname: t\nmaterials: {soft: on, heat: {from-losses: 1}}\nnodes:\n"
 	                        "  - name: Floor\n    transform: {location: [0, -0.5, 0]}\n"
 	                        "    physics: {body: static, shapes: [{kind: box, half_extents: [20, 0.5, 20]}]}\n%s"
 	                        "  - name: Rope\n    transform: {location: [0, 0.4, 0.02]}\n    components:\n    - {type: mesh-renderer, props: {}}\n"
 	                        "    - {type: rope3d, props: {from-x: -0.6, from-y: 0.8, to-x: 0.6, to-y: 1.2, to-z: 0.02, length: 1.7, radius: %g, segments: 32, material: %s}}\n",
-	                        over[which], radius, material);
+	                        under, radius, material);
 	level = lrg_level_serializer_load_from_data (reader, text, -1, &error);
 	g_assert_no_error (error);
 	g_assert_true (lrg_level_instantiate_3d (level, scene->level, NULL, &error));
@@ -1267,13 +1287,18 @@ lie_there (const gchar *name,
 static void
 test_rope (void)
 {
-	lie_there ("rope on the floor", "floor", "hemp-rope", 0.006);
-	lie_there ("rope over a box", "box", "hemp-rope", 0.006);
-	lie_there ("steel rope over a box", "box", "mild-steel", 0.02);
-	lie_there ("rope over a pillow", "pillow", "hemp-rope", 0.006);
-	/* 16.8 kg of it: it squashes the pillow to the floor and lies there.  From other places over the
-	 * pillow it may still wander: three of twelve did, by 1 to 5 cm in a quarter of a second */
-	lie_there ("steel rope over a pillow", "pillow", "mild-steel", 0.02);
+	lie_there ("rope on the floor", "floor", "hemp-rope", 0.006, 0.0, 0.0);
+	lie_there ("rope over a box", "box", "hemp-rope", 0.006, 0.0, 0.0);
+	lie_there ("steel rope over a box", "box", "mild-steel", 0.02, 0.0, 0.0);
+	lie_there ("rope over a pillow", "pillow", "hemp-rope", 0.006, 0.0, 0.0);
+	/* 16.8 kg of it, from places a centimetre or so apart: of 24 such, 20 crept by more than 1 mm, and in
+	 * 12 the books of heat were over the limit */
+	lie_there ("steel rope over a pillow", "pillow", "mild-steel", 0.02, 0.0, 0.0);
+	lie_there ("steel rope, placing 5", "pillow", "mild-steel", 0.02, 0.060, 0.0);
+	lie_there ("steel rope, placing 8", "pillow", "mild-steel", 0.02, 0.024, 0.017);
+	lie_there ("steel rope, placing 13", "pillow", "mild-steel", 0.02, 0.012, 0.034);
+	lie_there ("steel rope, placing 20", "pillow", "mild-steel", 0.02, 0.024, 0.051);
+	lie_there ("steel rope, placing 22", "pillow", "mild-steel", 0.02, 0.048, 0.051);
 }
 
 /* a rod that hangs by one end and swings, without damping */
