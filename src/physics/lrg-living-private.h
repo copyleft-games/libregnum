@@ -111,6 +111,43 @@ typedef struct
 	gfloat   twist;                /* N m about up */
 } LivingLeg;
 
+/* what a hand holds with: at a place, no harder than it can */
+#define LRG_TYPE_GRIP (_lrg_grip_get_type ())
+G_DECLARE_FINAL_TYPE (LrgGrip, _lrg_grip, LRG, GRIP, LrgPhysicsConstraint)
+
+struct _LrgGrip
+{
+	LrgPhysicsConstraint parent_instance;
+
+	gfloat local[2][3];                /* the place in the hand, and in what it holds */
+	gfloat way_local[3];               /* of the bar, there */
+	gfloat most;                       /* N across it */
+	gfloat slipped;                    /* m */
+	gfloat force[3];                   /* N the hand pulls it with */
+
+	gfloat arm[2][3];
+	gfloat axis[3][3];
+	gfloat off[3];
+	gfloat mass[3];
+	gfloat soft[3];
+	gfloat bias[3];
+	gfloat impulse[3];
+};
+
+typedef struct
+{
+	gboolean      reaches;             /* is on its way */
+	guint         body;
+	gfloat        at_local[3];
+	gfloat        way_local[3];
+	gfloat        share;               /* of what a hand holds on a round bar */
+	gfloat        looked;              /* s until it looks again */
+	gfloat        wait;                /* s after it lost it */
+	gfloat        calm;                /* s nothing has needed it */
+	LrgMuscleRest rest;
+	LrgGrip      *hold;                /* nullable: it holds */
+} LivingGrip;
+
 struct _LrgLivingBody
 {
 	GObject parent_instance;
@@ -131,6 +168,8 @@ struct _LrgLivingBody
 	gfloat   body_mass;                /* its own, for the strength */
 	gfloat   reaction;
 	gfloat   help;                     /* N m at most about the hips, 0 */
+	gfloat   grip;                     /* times a person's grip, 0: hands hold nothing */
+	LivingGrip grips[2];
 	gfloat   rise_help;                /* share of holding up while getting up, 0 */
 	gfloat   rise_lifted;              /* N s of it, this time */
 	gfloat   region[LRG_LIVING_N_REGIONS];
@@ -308,11 +347,18 @@ G_GNUC_INTERNAL void     _living_reach_ground (LrgLivingBody *self, gfloat much)
 G_GNUC_INTERNAL void     _living_point_arm    (LrgLivingBody *self, guint arm, const gfloat *way, const gfloat *toward, gfloat elbow,
                                                 gfloat stiff);
 G_GNUC_INTERNAL void     _living_put_hand     (LrgLivingBody *self, guint arm, const gfloat *at, const gfloat *elbow, gfloat stiff);
+/* --- lrg-living-grip.c --- */
+G_GNUC_INTERNAL void     _living_grip         (LrgLivingBody *self, gfloat dt);
+G_GNUC_INTERNAL void     _living_let_go       (LrgLivingBody *self, guint hand);
+/* where that hand holds on, and N it can at most */
+G_GNUC_INTERNAL gboolean _living_holds        (LrgLivingBody *self, guint hand, gfloat *at, gfloat *most);
 /* --- lrg-living-hit.c --- */
 G_GNUC_INTERNAL void     _living_flinch       (LrgLivingBody *self, gfloat dt);
 G_GNUC_INTERNAL void     _living_flinch_hand  (LrgLivingBody *self);
 /* --- lrg-living-rise.c --- */
 G_GNUC_INTERNAL void     _living_rise_begin   (LrgLivingBody *self);
+/* somebody who gets up is where a hand on something helps */
+G_GNUC_INTERNAL gboolean _living_rise_wants_hold (LrgLivingBody *self);
 G_GNUC_INTERNAL gfloat   _living_air_below    (LrgLivingBody *self);
 G_GNUC_INTERNAL void     _living_read         (LrgLivingBody *self);
 G_GNUC_INTERNAL void     _living_rise         (LrgLivingBody *self, gfloat dt);

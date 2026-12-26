@@ -1202,6 +1202,7 @@ _living_decide (LrgLivingBody *self,
 		balance (self, dt);
 		break;
 	}
+	_living_grip (self, dt);
 }
 
 gboolean

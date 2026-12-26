@@ -48,7 +48,7 @@ struct _LrgLivingComponent
 	guint64             generation;
 	gboolean            on;
 	gfloat              factor;
-	gfloat              settings[7];
+	gfloat              settings[8];
 
 	LrgLivingBody      *body;      /* nullable: the animation has them */
 	LrgRagdoll         *ragdoll;
@@ -66,7 +66,7 @@ struct _LrgLivingComponent
 
 G_DEFINE_FINAL_TYPE (LrgLivingComponent, lrg_living_component, LRG_TYPE_COMPONENT)
 
-enum { SAYS_DRAMA, SAYS_REACTION, SAYS_HELP, SAYS_TIRES, SAYS_CINEMATIC, SAYS_RISES, SAYS_RISE_HELP };
+enum { SAYS_DRAMA, SAYS_REACTION, SAYS_HELP, SAYS_TIRES, SAYS_CINEMATIC, SAYS_RISES, SAYS_RISE_HELP, SAYS_GRIP };
 
 static const struct
 {
@@ -81,7 +81,8 @@ static const struct
 	[SAYS_TIRES] = { "tires", "1", 1.0, "whether muscles get tired (Frey-Law, Looft, Heitsman 2012)" },
 	[SAYS_CINEMATIC] = { "cinematic", "1", 1.0, "times the momentum of a bullet; more than 1 is for films: nobody is thrown back in life (Karger and Kneubuehl 1996)" },
 	[SAYS_RISES] = { "rises", "1", 1.0, "whether who lies gets up again" },
-	[SAYS_RISE_HELP] = { "rise-help", "1", 0.3, "force from nowhere while somebody gets up, at most this share of their weight; 0 for muscles alone (fitted)" }
+	[SAYS_RISE_HELP] = { "rise-help", "1", 0.3, "force from nowhere while somebody gets up, at most this share of their weight; 0 for muscles alone (fitted)" },
+	[SAYS_GRIP] = { "grip", "1", 1.0, "times a person's grip that hands hold on to a rail or an edge with when somebody stumbles or gets up; 0: they do not" }
 };
 
 enum
@@ -660,7 +661,8 @@ client_pre_step (GObject          *client,
 		g_object_get (self->person, "strength", &strength, NULL);
 	g_object_set (self->body, "strength", self->strength * self->factor * strength, "reaction-time", CLAMP (self->settings[SAYS_REACTION], 0.0f, 0.5f), "help",
 	              MAX (self->settings[SAYS_HELP], 0.0f), "tires", self->settings[SAYS_TIRES] > 0.0f,
-	              "rise-help", CLAMP (self->settings[SAYS_RISE_HELP], 0.0f, 1.0f), NULL);
+	              "rise-help", CLAMP (self->settings[SAYS_RISE_HELP], 0.0f, 1.0f), "grip",
+	              CLAMP (self->settings[SAYS_GRIP], 0.0f, 100.0f), NULL);
 	{
 		const gboolean rises = self->rises && self->settings[SAYS_RISES] > 0.0f;
 		gboolean       now;
