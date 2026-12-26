@@ -58,3 +58,11 @@ What decides is a heavy thing on a small stiff one. A step of XPBD passes on at 
 | torsion spring | k = E d^4 / (64 D n) in N m by radian | derived: a wire of length pi D n that is bent |
 
 /Chosen/: a law of one dimension by these formulas for what a game has many of, and a rod wound to a coil where somebody looks. The second has none of these formulas in it, so that each checks the other.
+
+** What is in a cushion
+:PROPERTIES:
+:CUSTOM_ID: soft-research-fillings
+:END:
+Feathers, wadding, foam, covers and gas have [[file:fillings.org][a page of their own]], with what was read, what is fitted and what is off.
+
+/Chosen/: the cage of cubes stays, and each cube gets a measured curve of push by strain in place of one modulus, drawn from the layers that lie in it. A cover is a net of threads in the same system. Particles for the filling would show lumps better and cost a hundred times as much; a cloth around a gas would leave out what makes down and foam differ.

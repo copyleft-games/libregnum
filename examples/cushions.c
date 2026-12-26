@@ -667,7 +667,7 @@ step_shake (Studio *studio)
 		if (studio->in > 1.6)
 		{
 			set.stage = 1;
-			set.weights[0] = add_box (studio, "Crate", studio->woods[0], "wood", 14.0f, 0.42f, 0.16f, 0.34f, 0.0f, (gfloat) BENCH + 0.42f, 0.0f);
+			set.weights[0] = add_box (studio, "Crate", studio->woods[0], "wood", 14.0f, 0.42f, 0.16f, 0.34f, 0.0f, (gfloat) (BENCH + set.at[0] + 0.09), 0.0f);
 		}
 	}
 	if (set.stage == 1 && studio->in > 4.6)
@@ -787,7 +787,15 @@ step_beds (Studio *studio)
 			gfloat hips[3] = { (gfloat) bed_x[i], 0.4f, 0.0f };
 
 			(void) lrg_person_component_get_bone_position (set.people[i], "hips", hips);
-			set.last[i] = push_at (lrg_cushion_component_get_body (set.cushions[i]), hips[0], 0.36, hips[2]);
+			{
+				/* over a hand's breadth and half a second, as a mat would show it */
+				gdouble sum = 0.0;
+				guint   k;
+
+				for (k = 0; k < 25; k++)
+					sum += push_at (lrg_cushion_component_get_body (set.cushions[i]), hips[0] + 0.04 * ((gint) (k % 5u) - 2), 0.36, hips[2] + 0.04 * ((gint) (k / 5u) - 2)) / 25.0;
+				set.last[i] += (sum - set.last[i]) / 30.0;
+			}
 			set.most[i] = hips[1];
 			set.at[i] = hips[2];
 		}
@@ -821,12 +829,12 @@ look_beds (Studio *studio,
 	eye[1] = 1.75f;
 	eye[2] = 2.75f * cosf (round);
 	/* down to the edge of the beds, where a dent shows */
-	eye[1] -= by * 1.13f;
-	eye[2] -= by * 0.9f;
+	eye[1] -= by * 0.95f;
+	eye[2] += by * 0.1f;
 	target[0] = 0.0f;
-	target[1] = 0.32f + 0.08f * by;
+	target[1] = 0.32f + 0.05f * by;
 	target[2] = -0.05f;
-	*fov = 46.0f;
+	*fov = 46.0f - 8.0f * by;
 }
 
 static void
@@ -841,7 +849,7 @@ write_beds (Studio *studio)
 		const gfloat x = 90.0f + 900.0f * (gfloat) i;
 
 		write_text (studio, FALSE, x, 862.0f, amber, bed_name[i]);
-		write_line (studio, FALSE, x, 902.0f, white, "%.0f kg, %u springs", ask (set.cushions[i], "weight"), lrg_soft_body_get_n_springs (lrg_cushion_component_get_body (set.cushions[i])));
+		write_line (studio, FALSE, x, 902.0f, white, lrg_soft_body_get_n_springs (lrg_cushion_component_get_body (set.cushions[i])) > 0 ? "%.0f kg, %u springs" : "%.0f kg, no springs", ask (set.cushions[i], "weight"), lrg_soft_body_get_n_springs (lrg_cushion_component_get_body (set.cushions[i])));
 		if (set.stage == 2)
 			write_line (studio, FALSE, x, 942.0f, white, "%.1f kPa under the hips", 1e-3 * set.last[i]);
 		if (set.stage == 3)
@@ -879,7 +887,7 @@ step_blanket (Studio *studio)
 		lrg_entity3d_set_rotation (entity, flat);
 		lrg_cloth_component_set_grid (cloth, 65, 52, 1.9f, 1.5f);
 		lrg_cloth_component_set_pin_edges (cloth, 0);
-		g_object_set (cloth, "density", 0.45f, "friction", 0.7f, "thickness", 0.022f, "color-r", 0.13f, "color-g", 0.035f, "color-b", 0.04f, NULL);
+		g_object_set (cloth, "density", 0.45f, "friction", 0.7f, "thickness", 0.04f, "color-r", 0.13f, "color-g", 0.035f, "color-b", 0.04f, NULL);
 		give (entity, cloth);
 		set.who[0] = entity;
 	}

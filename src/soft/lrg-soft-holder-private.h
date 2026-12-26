@@ -24,6 +24,7 @@ typedef struct
 	guint    n;
 	gdouble  time;           /* of the first of them */
 	gdouble  loads[3];       /* N, in the last steps */
+	gdouble  age;            /* s since it was put there */
 	gdouble  volumes[3];
 	gdouble  hush;           /* W of rustling, smoothed */
 	gdouble  hiss;           /* Pa at 1 m */

@@ -258,6 +258,34 @@ test_bed (void)
 	g_assert_true (lrg_soft_body_rip (lrg_inflatable_component_get_body (bed), side, 0.1, FALSE));
 }
 
+/* A pillow that condition3d says is wet weighs more, keeps less warm, and its cotton packs. */
+static void
+test_wet (void)
+{
+	g_autoptr(LrgWorld3D)  world = new_world ();
+	LrgCushionComponent   *pillow = lrg_cushion_component_new ();
+	LrgConditionComponent *past = lrg_condition_component_new ("cotton-filling", 0.1);
+	gfloat                 dry, warm, high;
+	gfloat                 low[3], top[3];
+
+	switch_on ("soft, soaking");
+	g_object_set (pillow, "filling", "cotton-filling", "mass", 1.0f, NULL);
+	(void) add (world, "sky", lrg_condition_world_component_new (), NULL, 0, 0, 0);
+	(void) add (world, "pillow", pillow, past, 0, 0.1, 0);
+	run (world, 2.0);
+	dry = ask (pillow, "weight");
+	warm = ask (pillow, "warmth");
+	g_assert_true (lrg_soft_thing_get_bounds (LRG_SOFT_THING (lrg_cushion_component_get_body (pillow)), low, top));
+	high = top[1];
+	g_assert_cmpfloat (lrg_condition_component_happen (past, LRG_CONDITION_WATER, NULL, 0.0, 1.0), >, 0.0);
+	run (world, 3.0);
+	g_assert_true (lrg_soft_thing_get_bounds (LRG_SOFT_THING (lrg_cushion_component_get_body (pillow)), low, top));
+	g_test_message ("dry %.2f kg, %.1f K m2/W, %.0f mm; wet %.2f kg, %.1f, %.0f", dry, warm, 1e3 * high, ask (pillow, "weight"), ask (pillow, "warmth"), 1e3 * top[1]);
+	g_assert_cmpfloat (ask (pillow, "weight"), >, 1.2f * dry);
+	g_assert_cmpfloat (ask (pillow, "warmth"), <, 0.5f * warm);
+	g_assert_cmpfloat (top[1], <, high - 0.003f);
+}
+
 /* An air bed that empties lets down what lies on it, and does not throw it off. */
 static void
 test_sag (void)
@@ -662,6 +690,7 @@ main (int    argc,
 	g_test_add_func ("/soft-things/pillow", test_pillow);
 	g_test_add_func ("/soft-things/layers", test_layers);
 	g_test_add_func ("/soft-things/bed", test_bed);
+	g_test_add_func ("/soft-things/wet", test_wet);
 	g_test_add_func ("/soft-things/sag", test_sag);
 	g_test_add_func ("/soft-things/fall", test_fall);
 	g_test_add_func ("/soft-things/blanket", test_blanket);

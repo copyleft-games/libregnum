@@ -91,4 +91,5 @@ Each is a named constant with its unit at the top of =lrg-soft-filling.c= or =lr
 - A slit is a line in the net; the picture shows no gap in the cloth.
 - A cover does not crease more finely than its cubes.
 - A cloth that lies on a cushion presses it by its weight but does not hold it down at its edges.
+- A hard corner that falls on a thin filling can go through it to what is below, and is heard there.
 - What is wet is so evenly: a cushion has one wetness, that of its =condition3d=.
