@@ -26,9 +26,11 @@
 #define STREAMS       (0.4)       /* m/s through a hole at 200 Pa */
 #define OPENS         (0.25)      /* how wide a slit gapes, by its length */
 #define WIDEST        (0.05)      /* m */
+#define SHAKEN_OUT    (0.3)       /* of what is in it, by a slit as long as its cover is wide, each time */
 #define TEARS_AT      (1.5)       /* m/s */
-#define COVER_FIRM    (30.0)      /* a thread of the cover is at most so many times as firm as a cube */
-#define COVER_GIVES   (0.05)      /* and at least so firm that gas stretches it by no more */
+#define COVER_FIRM    (10.0)      /* a thread of the cover is at most so many times as firm as a cube */
+#define RUBS          (0.005)     /* s: what a thread that is stretched loses */
+#define TOUCHES       (0.6)       /* a strain from where walls touch each other: a corner of the curve */
 #define NEWS          (0.01)      /* of loft: the curve is drawn again */
 
 /* ==== laying it out ==== */
@@ -48,6 +50,7 @@ clear_layout (SoftStuffed *in)
 	g_clear_pointer (&in->push, g_free);
 	g_clear_pointer (&in->rest, g_free);
 	g_clear_pointer (&in->sunk, g_free);
+	g_clear_pointer (&in->brace, g_free);
 	g_clear_pointer (&in->least, g_free);
 	g_clear_pointer (&in->shape, g_free);
 	g_clear_pointer (&in->beside, g_free);
@@ -255,9 +258,10 @@ draw_curve (LrgSoftBody *self,
 		SoftStuffing law;
 
 		law_of (self, &parts[j], &law);
-		in->loss[cell] += parts[j].share * law.loss;
+		/* what comes back late is lost by that already */
+		in->loss[cell] += parts[j].share * MAX (law.loss - law.slow, 0.0);
 		in->slow[cell] += parts[j].share * law.slow;
-		in->time[cell] += parts[j].share * law.time;
+		in->time[cell] += parts[j].share * law.time * (1.0 - law.slow);
 		shape += parts[j].share * (law.kind == LRG_SOFT_FILLING_FOAM ? SHAPE_FOAM : law.kind == LRG_SOFT_FILLING_FIBRES ? SHAPE_FIBRES : SHAPE_SPRINGS);
 		parts[j].built = parts[j].use;
 		parts[j].built_mass = parts[j].mass;
@@ -327,6 +331,19 @@ _lrg_soft_stuffed_turn (const SoftStuffed *in,
 	return CLAMP (in->way[cell] + (pressed - in->last[cell]) / (SOFT_TURNS_IN * MAX (1.0 - in->last[cell], 0.05)), -1.0, 1.0);
 }
 
+static gdouble
+read_curve (const SoftStuffed *in,
+            guint              cell,
+            gdouble            strain,
+            gdouble           *out_slope)
+{
+	const gfloat *table = in->table + SOFT_TABLE * cell;
+	const guint   i = (guint) CLAMP ((strain - SOFT_TABLE_LOW) / SOFT_TABLE_STEP, 0.0, SOFT_TABLE - 1.001);
+
+	*out_slope = ((gdouble) table[i + 1u] - table[i]) / SOFT_TABLE_STEP;
+	return table[i] + *out_slope * (strain - SOFT_TABLE_LOW - SOFT_TABLE_STEP * i);
+}
+
 gdouble
 _lrg_soft_stuffed_ask (const SoftStuffed *in,
                        guint              cell,
@@ -334,15 +351,23 @@ _lrg_soft_stuffed_ask (const SoftStuffed *in,
                        gdouble            pressed,
                        gdouble           *out_slope)
 {
-	const gfloat *table = in->table + SOFT_TABLE * cell;
-	const gdouble at = CLAMP ((strain - SOFT_TABLE_LOW) / SOFT_TABLE_STEP, 0.0, SOFT_TABLE - 1.001);
-	const guint   i = (guint) at;
-	const gdouble slope = ((gdouble) table[i + 1u] - table[i]) / SOFT_TABLE_STEP;
-
-	const gdouble push = table[i] + slope * (strain - SOFT_TABLE_LOW - SOFT_TABLE_STEP * i);
 	const gdouble way = _lrg_soft_stuffed_turn (in, cell, pressed);
-	gdouble       ease;
+	gdouble       slope, ease;
+	gdouble       push = read_curve (in, cell, strain, &slope);
 
+	/* However slowly it gave in: once its walls touch there is no more room to give. */
+	if (pressed > TOUCHES && pressed > strain)
+	{
+		const gfloat *table = in->table + SOFT_TABLE * cell;
+		gdouble       steep;
+		const gdouble hard = read_curve (in, cell, pressed, &steep) - table[(guint) ((TOUCHES - SOFT_TABLE_LOW) / SOFT_TABLE_STEP + 0.5)];
+
+		if (hard > push)
+		{
+			push = hard;
+			slope = steep;
+		}
+	}
 	/* what comes back pushes less; what is stretched beyond its rest does not know that, or
 	 * it would gain by each swing */
 	if (push <= 0.0)
@@ -386,6 +411,8 @@ _lrg_soft_stuffed_stiffen (LrgSoftBody *self,
 	in->soft[cell] += (goal - in->soft[cell]) * MIN (dt / STIFFENS, 1.0);
 	self->fill[cell] = (gfloat) (in->soft[cell] / self->numbers.stiffness * MAX (self->solid[cell], 0.02f));
 }
+
+static void weave (LrgSoftBody *self);
 
 static void
 lay_out (LrgSoftBody *self)
@@ -434,6 +461,7 @@ lay_out (LrgSoftBody *self)
 	in->push = g_new0 (gfloat, self->n_cells);
 	in->rest = g_new0 (gdouble, self->n_cells);
 	in->sunk = g_new0 (gdouble, self->n_cells);
+	in->brace = g_new0 (gfloat, self->n_cells);
 	in->least = g_new0 (gdouble, self->n_cells);
 	in->shape = g_new0 (gdouble, self->n_cells);
 	/* springs stand in rows, as evenly as their number lets them */
@@ -533,6 +561,8 @@ lay_out (LrgSoftBody *self)
 		draw_curve (self, c);
 	memset (self->set, 0, 6 * self->n_cells * sizeof *self->set);
 	self->pace = 0.0;
+	if (in->cover != NULL)
+		weave (self);
 	_lrg_soft_body_refresh (self);
 	self->asleep = FALSE;
 	self->quiet = 0;
@@ -575,7 +605,7 @@ weave (LrgSoftBody *self)
 	g_autofree gint     *at_corner = g_new (gint, (gsize) room[0] * room[1] * room[2]);
 	g_autofree gint     *sheets = g_new (gint, 2 * (gsize) room[0] * room[2] + 2u);
 	gdouble              all = 0.0, area = 0.0, heavy;
-	guint                c, i, j, k, s;
+	guint                i, j, k, s;
 
 	g_clear_pointer (&in->links, g_free);
 	g_clear_pointer (&in->cover_mass, g_free);
@@ -651,28 +681,21 @@ weave (LrgSoftBody *self)
 
 				if (one >= 0 && other >= 0)
 					add_link (links, self->rest, (guint) one, (guint) other, self->size, TRUE, faces);
+				/* and along the sides, between top and bottom */
+				if (one < 0 || one == here[0] || one == here[1])
+					continue;
+				for (s = 0; s < 2; s++)
+				{
+					const guint to[2] = { i + (s == 0), j + (s == 1u) };
+					const gint  next = to[0] < room[0] && to[1] < room[2] ? at_corner[to[0] + room[0] * (k + room[1] * to[1])] : -1;
+
+					if (next >= 0 && (to[0] == 0 || to[1] == 0 || to[0] + 1u == room[0] || to[1] + 1u == room[2]))
+						add_link (links, self->rest, (guint) one, (guint) next, self->size, FALSE, faces);
+				}
 			}
 		}
 	for (i = 0; i < self->n; i++)
 		all += faces[i];
-	if (in->tied)
-		for (c = 0; c < self->n_cells; c++)
-		{
-			gint     at[3], top;
-			SoftLink link = { 0 };
-
-			find_grid (self, c, at);
-			if (at[1] != 0 || at[0] == 0 || at[2] == 0 || at[0] % 2 != 0)
-				continue;
-			for (top = 0; cell_of (self, at[0], top + 1, at[2]) >= 0;)
-				top++;
-			link.a = self->cells[8 * c];
-			link.b = self->cells[8 * (guint) cell_of (self, at[0], top, at[2]) + 2u];
-			link.rest = self->size * (top + 1);
-			link.wide = self->size;
-			link.tie = TRUE;
-			g_array_append_val (links, link);
-		}
 	in->n_links = links->len;
 	in->links = g_new (SoftLink, MAX (links->len, 1u));
 	memcpy (in->links, links->data, links->len * sizeof (SoftLink));
@@ -682,22 +705,11 @@ weave (LrgSoftBody *self)
 		in->cover_mass[i] = heavy * faces[i] / all;
 }
 
-/* its area by m of slit, and what of it is open */
+/* m2 of it that are open */
 static gdouble
 find_opening (const SoftHole *hole)
 {
 	return hole->length * MIN (OPENS * hole->length, WIDEST);
-}
-
-static void
-find_leak (LrgSoftBody *self)
-{
-	guint i;
-
-	if (self->shell <= 0.0)
-		return;
-	for (i = 0; i < self->stuffed->holes->len; i++)
-		self->hole = MAX (self->hole, find_opening (&g_array_index (self->stuffed->holes, SoftHole, i)));
 }
 
 /* the threads that a hole goes through: the nearest, until they are as wide as it is long */
@@ -719,8 +731,6 @@ cut_links (LrgSoftBody    *self,
 			SoftLink *link = &in->links[i];
 			gdouble   off[3];
 
-			if (link->tie)
-				continue;
 			for (k = 0; k < 3; k++)
 				off[k] = 0.5 * (self->rest[3 * link->a + k] + self->rest[3 * link->b + k]) - hole->rest[k];
 			if (hole->seam && !link->seam)
@@ -766,7 +776,6 @@ add_hole (LrgSoftBody   *self,
 	g_array_append_val (in->holes, hole);
 	in->n_ripped++;
 	cut_links (self, &hole);
-	find_leak (self);
 }
 
 /* N/m that it bears there, whole or beside a slit */
@@ -820,7 +829,7 @@ let_rip (LrgSoftBody *self,
 		SoftLink *link = &in->links[i];
 		gdouble   tight, by;
 
-		if (link->cut || link->tie)
+		if (link->cut)
 			continue;
 		tight = link->pull / link->wide + hoop;
 		in->tightest = MAX (in->tightest, tight);
@@ -838,8 +847,7 @@ let_rip (LrgSoftBody *self,
 	{
 		hole->length += TEARS_AT * dt;
 		cut_links (self, &(SoftHole) { { hole->rest[0], hole->rest[1], hole->rest[2] }, TEARS_AT * dt, hole->seam, 0, 0 });
-		find_leak (self);
-	}
+		}
 	else
 	{
 		gdouble middle[3];
@@ -854,38 +862,51 @@ void
 _lrg_soft_stuffed_assemble_links (LrgSoftBody *self)
 {
 	SoftStuffed *in = self->stuffed;
+	gdouble      firm, rubs;
 	guint        i, k, j;
 
 	for (i = 0; i < in->n_links; i++)
 	{
 		SoftLink *link = &in->links[i];
-		gdouble   way[3], size;
+		gdouble   way[3], size, rate = 0.0;
 
 		link->pull = 0.0;
 		if (link->cut)
+		{
+			link->on = FALSE;
 			continue;
+		}
 		for (k = 0; k < 3; k++)
 			way[k] = self->x[3 * link->b + k] - self->x[3 * link->a + k];
 		size = soft_length (way);
-		if (size <= link->rest)
+		/* It may get tight while a substep is solved, and not loose again before the next one:
+		 * threads that are both by turns would never settle, and the cover would hum. */
+		link->on = size > link->rest || (link->on && !in->fresh);
+		if (!link->on)
 			continue;
-		link->pull = self->tame * link->firm * (size - link->rest);
-		link->side = link->pull / size;
+		for (k = 0; k < 3; k++)
+			rate += way[k] / size * ((way[k] - (self->xs[3 * link->b + k] - self->xs[3 * link->a + k])) / self->b);
+		/* cloth rubs in itself: without that a thread that is tight by turns never comes to rest */
+		rubs = RUBS;
+		link->pull = self->tame * link->firm * (size - link->rest + rubs * rate);
+		link->side = MAX (link->pull, 0.0) / size;
 		for (k = 0; k < 3; k++)
 		{
 			link->way[k] = way[k] / size;
 			self->g[3 * link->a + k] -= link->pull * link->way[k];
 			self->g[3 * link->b + k] += link->pull * link->way[k];
 		}
+		link->along = firm = self->tame * link->firm * (1.0 + rubs / self->b);
 		for (k = 0; k < 3; k++)
 			for (j = 0; j < 3; j++)
 			{
-				const gdouble h = (self->tame * link->firm - link->side) * link->way[k] * link->way[j] + (k == j ? link->side : 0.0);
+				const gdouble h = (firm - link->side) * link->way[k] * link->way[j] + (k == j ? link->side : 0.0);
 
 				self->block[9 * link->a + 3 * k + j] += h;
 				self->block[9 * link->b + 3 * k + j] += h;
 			}
 	}
+	in->fresh = FALSE;
 }
 
 void
@@ -902,11 +923,11 @@ _lrg_soft_stuffed_apply_links (const LrgSoftBody *self,
 		const gdouble  *a = p + 3 * link->a, *b = p + 3 * link->b;
 		gdouble         by[3], along;
 
-		if (link->pull <= 0.0)
+		if (!link->on)
 			continue;
 		for (k = 0; k < 3; k++)
 			by[k] = b[k] - a[k];
-		along = (self->tame * link->firm - link->side) * soft_dot (by, link->way);
+		along = (link->along - link->side) * soft_dot (by, link->way);
 		for (k = 0; k < 3; k++)
 		{
 			const gdouble h = along * link->way[k] + link->side * by[k];
@@ -963,8 +984,6 @@ _lrg_soft_stuffed_refresh (LrgSoftBody *self)
 		for (i = 6; i < 18; i++)
 			firm = MAX (firm, (in->table[SOFT_TABLE * c + i + 1u] - in->table[SOFT_TABLE * c + i]) / SOFT_TABLE_STEP);
 	}
-	if (self->shell > 0.0)
-		firm = MAX (firm, 3.0 * MAX (self->pressure, 0.0));
 	for (i = 0; i < self->n && in->cover_mass != NULL; i++)
 		self->mass[i] += in->cover_mass[i] * (1.0 + wetness);
 	for (i = 0; i < self->n; i++)
@@ -979,7 +998,7 @@ _lrg_soft_stuffed_refresh (LrgSoftBody *self)
 	m->shear = 0.5 * firm;
 	m->density = MAX (all / MAX (self->volume, 1e-9), 0.1);
 	m->wetness = 0.0;
-	m->damping = 0.15;
+	m->damping = 0.4;
 	m->yields = G_MAXDOUBLE;
 	m->porosity = 0.0;
 	m->strain = G_MAXDOUBLE;
@@ -988,8 +1007,6 @@ _lrg_soft_stuffed_refresh (LrgSoftBody *self)
 	if (in->cover == NULL)
 		return;
 	cloth = MIN (lrg_stuff_ask_or (in->cover, "stiffness", 2e8) * in->thickness, COVER_FIRM * firm * self->size);
-	if (self->shell > 0.0 && in->area > 0.0)
-		cloth = MAX (cloth, MAX (self->pressure, 0.0) * 1.5 * self->volume / in->area / COVER_GIVES);
 	for (i = 0; i < in->n_links; i++)
 		in->links[i].firm = cloth * in->links[i].wide / in->links[i].rest;
 }
@@ -1047,7 +1064,8 @@ wander (LrgSoftBody *self,
 {
 	SoftStuffed        *in = self->stuffed;
 	const SoftStuffing *law = _lrg_soft_filling_look (g_ptr_array_index (in->fillings, layer));
-	const gdouble       grips = GRIPS + law->lumps;
+	/* where it can get out there is room to move in */
+	const gdouble       grips = (GRIPS + law->lumps) * (in->holes->len > 0 ? 0.3 : 1.0);
 	guint               i;
 
 	for (i = 0; i < in->n_beside; i++)
@@ -1079,12 +1097,16 @@ spill (LrgSoftBody *self,
        gdouble      dt)
 {
 	SoftStuffed *in = self->stuffed;
+	gdouble      whole = 0.0;
 	guint        h, i;
 
+	/* the cover hands on what presses it anywhere: the mean of all counts as well */
+	for (i = 0; i < self->n_cells; i++)
+		whole += MAX (in->push[i], 0.0) / self->n_cells;
 	for (h = 0; h < in->holes->len; h++)
 	{
 		const SoftHole *hole = &g_array_index (in->holes, SoftHole, h);
-		const gdouble   push = MAX (in->push[hole->cell], 0.0);
+		const gdouble   push = MAX (in->push[hole->cell], whole);
 
 		for (i = in->first[hole->cell]; i < in->first[hole->cell + 1u]; i++)
 		{
@@ -1303,7 +1325,7 @@ lrg_soft_body_add_filling (LrgSoftBody    *self,
 	SoftStuffed *in;
 
 	g_return_val_if_fail (LRG_IS_SOFT_BODY (self) && LRG_IS_SOFT_FILLING (filling), FALSE);
-	if (!isfinite (height) || height < 0.0 || (self->stuffed != NULL && self->stuffed->fillings->len >= 16u))
+	if (!isfinite (height) || height < 0.0 || self->shell > 0.0 || (self->stuffed != NULL && self->stuffed->fillings->len >= 16u))
 		return FALSE;
 	in = ensure (self);
 	g_ptr_array_add (in->fillings, g_object_ref (filling));
@@ -1399,20 +1421,18 @@ gboolean
 lrg_soft_body_set_cover (LrgSoftBody    *self,
                          const LrgStuff *stuff,
                          gdouble         thickness,
-                         gdouble         seam,
-                         gboolean        tied)
+                         gdouble         seam)
 {
 	SoftStuffed *in;
 
 	g_return_val_if_fail (LRG_IS_SOFT_BODY (self), FALSE);
-	if (stuff != NULL && (!(thickness > 0.0) || !isfinite (thickness) || thickness > self->size || !(seam >= 0.0) || !isfinite (seam)))
+	if (self->shell > 0.0 || (stuff != NULL && (!(thickness > 0.0) || !isfinite (thickness) || thickness > self->size || !(seam >= 0.0) || !isfinite (seam))))
 		return FALSE;
 	in = ensure (self);
 	g_clear_pointer (&in->cover, lrg_stuff_free);
 	in->cover = stuff != NULL ? lrg_stuff_copy (stuff) : NULL;
 	in->thickness = stuff != NULL ? thickness : 0.0;
 	in->seam = seam;
-	in->tied = tied;
 	if (in->first == NULL)
 		lay_out (self);
 	weave (self);
@@ -1441,7 +1461,7 @@ lrg_soft_body_get_tightness (LrgSoftBody *self,
 
 		*out_bears = G_MAXDOUBLE;
 		for (i = 0; i < in->n_links; i++)
-			if (!in->links[i].cut && !in->links[i].tie)
+			if (!in->links[i].cut)
 				*out_bears = MIN (*out_bears, find_strength (self, &in->links[i], &hole));
 	}
 	return in->tightest;
@@ -1483,6 +1503,20 @@ lrg_soft_body_shake (LrgSoftBody *self,
 				in->parts[i].mass += how_well * (1.0 - 0.5 * law->lumps) * (all * in->parts[i].room / room - in->parts[i].mass);
 				_lrg_soft_stuffing_shake (law, &in->parts[i].use, how_well);
 			}
+		/* and out it flies, the more the longer the slit is */
+		if (in->holes->len > 0 && all > 0.0)
+		{
+			const gdouble out = MIN (SHAKEN_OUT * how_well * lrg_soft_body_get_hole (self, NULL) / sqrt (MAX (in->area, 1e-6)), 0.5);
+
+			for (i = 0; i < in->n_parts; i++)
+				if (in->parts[i].layer == l)
+					in->parts[i].mass *= 1.0 - out;
+			_lrg_soft_filling_set_dry (g_ptr_array_index (in->fillings, l), all * (1.0 - out));
+			in->spilled += all * out;
+			in->spilled_ever += all * out;
+			in->spilled_hole = 0;
+			in->spilled_layer = l;
+		}
 	}
 	for (c = 0; c < self->n_cells; c++)
 	{
@@ -1508,14 +1542,23 @@ lrg_soft_body_rip (LrgSoftBody  *self,
 
 	g_return_val_if_fail (LRG_IS_SOFT_BODY (self) && place != NULL, FALSE);
 	in = self->stuffed;
-	if (in == NULL || in->n_links == 0 || !(length > 0.0) || !isfinite (length))
+	if (!(length > 0.0) || !isfinite (length))
+		return FALSE;
+	if (self->shell > 0.0)
+	{
+		self->hole += length * MIN (OPENS * length, WIDEST);
+		self->ripped++;
+		stir (self);
+		return TRUE;
+	}
+	if (in == NULL || in->n_links == 0)
 		return FALSE;
 	for (i = 0; i < in->n_links; i++)
 	{
 		const SoftLink *link = &in->links[i];
 		gdouble         off[3];
 
-		if (link->tie || (seam && !link->seam))
+		if ((seam && !link->seam))
 			continue;
 		for (k = 0; k < 3; k++)
 			off[k] = 0.5 * (self->x[3 * link->a + k] + self->x[3 * link->b + k]) - place[k];
@@ -1543,10 +1586,10 @@ lrg_soft_body_get_hole (LrgSoftBody *self,
 	if (out_ripped != NULL)
 		*out_ripped = 0;
 	g_return_val_if_fail (LRG_IS_SOFT_BODY (self), 0.0);
+	if (out_ripped != NULL)
+		*out_ripped = self->stuffed != NULL ? self->stuffed->n_ripped : self->ripped;
 	if (self->stuffed == NULL)
 		return 0.0;
-	if (out_ripped != NULL)
-		*out_ripped = self->stuffed->n_ripped;
 	for (i = 0; i < self->stuffed->holes->len; i++)
 		all += g_array_index (self->stuffed->holes, SoftHole, i).length;
 	return all;
@@ -1640,7 +1683,7 @@ lrg_soft_body_probe (LrgSoftBody  *self,
 		_lrg_soft_find_stretch (self, best, f);
 		*out_strain = 1.0 - (f[0] * (f[4] * f[8] - f[5] * f[7]) - f[1] * (f[3] * f[8] - f[5] * f[6]) + f[2] * (f[3] * f[7] - f[4] * f[6]));
 	}
-	return self->stuffed != NULL ? self->stuffed->push[best] : self->press;
+	return self->stuffed != NULL ? self->stuffed->push[best] : lrg_soft_body_get_pressure (self);
 }
 
 gdouble
@@ -1653,12 +1696,14 @@ lrg_soft_body_get_warmth (LrgSoftBody *self)
 	g_return_val_if_fail (LRG_IS_SOFT_BODY (self), 0.0);
 	in = self->stuffed;
 	find_bounds (self, low, high);
+	/* gas turns round by itself */
+	if (self->shell > 0.0)
+		return 0.18;
 	if (in == NULL || in->fillings->len == 0)
 	{
 		const LrgStuff *stuff = _lrg_soft_thing_look (LRG_SOFT_THING (self))->stuff;
 
-		/* gas turns round by itself: as between two panes */
-		return self->shell > 0.0 || in != NULL ? 0.18 : (high[1] - low[1]) / MAX (lrg_stuff_ask_or (stuff, "conductivity", 0.2), 1e-4);
+		return in != NULL ? 0.18 : (high[1] - low[1]) / MAX (lrg_stuff_ask_or (stuff, "conductivity", 0.2), 1e-4);
 	}
 	for (i = 0; i < in->fillings->len; i++)
 		all += lrg_soft_filling_get_warmth (g_ptr_array_index (in->fillings, i), g_array_index (in->heights, gdouble, i));
@@ -1687,11 +1732,11 @@ lrg_soft_body_get_spring (LrgSoftBody *self,
 typedef struct
 {
 	GArray    *parts;            /* gdouble: mass and SoftUse of each */
-	gdouble   *cells;            /* way and last */
+	gdouble   *cells;            /* way, last and soft */
 	GArray    *holes;
 	guint8    *cut;
 	GPtrArray *springs, *fillings;
-	gdouble    spilled[2];
+	gdouble    spilled[2];     /* now and ever */
 	guint      ripped;
 } Read;
 
@@ -1735,6 +1780,7 @@ _lrg_soft_stuffed_save (LrgSoftBody    *self,
 	}
 	_lrg_soft_write (buffer, in->way, self->n_cells);
 	_lrg_soft_write (buffer, in->last, self->n_cells);
+	_lrg_soft_write (buffer, in->soft, self->n_cells);
 	for (i = 0; i < in->holes->len; i++)
 	{
 		const SoftHole *hole = &g_array_index (in->holes, SoftHole, i);
@@ -1778,11 +1824,11 @@ _lrg_soft_stuffed_read (LrgSoftBody    *self,
 	for (i = 0; i < in->n_parts; i++)
 		if (g_array_index (read->parts, gdouble, BY_PART * i) < 0.0 || !_lrg_soft_use_is_good ((const SoftUse *) (gpointer) &g_array_index (read->parts, gdouble, BY_PART * i + 1u)))
 			goto bad;
-	read->cells = g_new (gdouble, 2 * self->n_cells);
-	if (!_lrg_soft_read (buffer, read->cells, 2 * self->n_cells))
+	read->cells = g_new (gdouble, 3 * self->n_cells);
+	if (!_lrg_soft_read (buffer, read->cells, 3 * self->n_cells))
 		goto bad;
-	for (i = 0; i < 2 * self->n_cells; i++)
-		if (fabs (read->cells[i]) > (i < self->n_cells ? 1.0 : 1e3))
+	for (i = 0; i < 3 * self->n_cells; i++)
+		if (fabs (read->cells[i]) > (i < self->n_cells ? 1.0 : i < 2 * self->n_cells ? 1e3 : 1e12) || (i >= 2 * self->n_cells && read->cells[i] <= 0.0))
 			goto bad;
 	for (i = 0; i < n_holes; i++)
 	{
@@ -1878,6 +1924,7 @@ _lrg_soft_stuffed_take (LrgSoftBody *self,
 	for (c = 0; c < self->n_cells; c++)
 	{
 		draw_curve (self, c);
+		in->soft[c] = read->cells[2 * self->n_cells + c];
 	}
 	_lrg_soft_stuffed_forget (read);
 }

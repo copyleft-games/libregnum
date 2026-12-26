@@ -8,7 +8,7 @@ stiffness: { value: 28 kPa, temperature: { -20 C: 58, 0 C: 20, 20 C: 1, 40 C: 0.
 yield-strength: { value: 1.4 kPa, temperature: { -20 C: 58, 0 C: 20, 20 C: 1, 40 C: 0.7 } }
 compressive-strength: = yield-strength
 press-loss: { temperature: { 0 C: 0.9, 20 C: 0.8, 40 C: 0.6 } }
-slow-share: 0.6
+slow-share: 0.75
 slow-time: { temperature: { 0 C: 60 s, 20 C: 8 s, 30 C: 3 s, 40 C: 1 s } }
 damping: 0.8
 bounce: 0.05

@@ -424,11 +424,13 @@ lrg_soft_filling_press (LrgSoftFilling *self,
 		(void) lrg_soft_spring_step (self->spring, self->law.length * (1.0 - strain), dt);
 		return ask_at (self, whole, strain, NULL);
 	}
+	/* let go, it has no push: then that much slower than under a load that stays (Zener) */
 	if (self->law.time > 0.0)
-		self->use.slow += (self->law.slow * MAX (strain, 0.0) - self->use.slow) * -expm1 (-dt / self->law.time);
+		self->use.slow += (self->law.slow * MAX (strain, 0.0) - self->use.slow) * -expm1 (-dt / (self->law.time * (1.0 - self->law.slow)));
 	self->use.way = CLAMP (self->use.way + (strain - self->use.last) / (SOFT_TURNS_IN * MAX (1.0 - strain, 0.005)), -1.0, 1.0);
 	_lrg_soft_stuffing_use (&self->law, &self->use, strain, self->pace);
-	eased = 1.0 - 0.5 * self->law.loss * (1.0 - self->use.way);
+	/* what comes back late is lost by that already */
+	eased = 1.0 - 0.5 * MAX (self->law.loss - self->law.slow, 0.0) * (1.0 - self->use.way);
 	return MAX (eased * ask_at (self, whole, strain - self->use.slow, NULL), 0.0);
 }
 

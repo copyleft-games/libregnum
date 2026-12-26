@@ -16,6 +16,7 @@
 
 #define MOST_CELLS  (32768u)
 #define MOST_FRAMES (4096u)
+#define LIMP        (300.0)         /* Pa: film that lies in folds, a guess */
 #define RAYS        (4u)            /* across a cube each way */
 
 G_DEFINE_FINAL_TYPE (LrgSoftBody, lrg_soft_body, LRG_TYPE_SOFT_THING)
@@ -385,23 +386,15 @@ set_error (GError      **error,
 	g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT, why);
 }
 
-/* what fills it: all of it, or a skin */
+/* what share of each cube is skin */
 static void
-set_fill (LrgSoftBody *self)
+spread_shell (const LrgSoftBody *self,
+              gfloat            *out)
 {
 	g_autofree gdouble *points = g_new (gdouble, 3 * self->n_vertices);
 	guint               i, c, k;
 
-	/* what is in a cover says it itself */
-	if (self->stuffed != NULL)
-		return;
-	if (self->shell <= 0.0)
-	{
-		for (c = 0; c < self->n_cells; c++)
-			self->fill[c] = MAX (self->solid[c], 0.02f);
-		return;
-	}
-	memset (self->fill, 0, self->n_cells * sizeof *self->fill);
+	memset (out, 0, self->n_cells * sizeof *out);
 	for (i = 0; i < self->n_vertices; i++)
 		for (k = 0; k < 3; k++)
 		{
@@ -433,9 +426,27 @@ set_fill (LrgSoftBody *self)
 				for (k = 0; k < 3; k++)
 					at[k] = points[3 * t[0] + k] + u * a[k] + v * b[k];
 				c = find_cell (self, self->low_rest, at, shares);
-				self->fill[c] += (gfloat) (0.5 * soft_length (n) * self->shell / (parts * parts) / pow (self->size, 3.0));
+				out[c] += (gfloat) (0.5 * soft_length (n) * self->shell / (parts * parts) / pow (self->size, 3.0));
 			}
 	}
+}
+
+/* what fills it: all of it, or a skin */
+static void
+set_fill (LrgSoftBody *self)
+{
+	guint c;
+
+	/* what is in a cover says it itself */
+	if (self->stuffed != NULL)
+		return;
+	if (self->shell <= 0.0)
+	{
+		for (c = 0; c < self->n_cells; c++)
+			self->fill[c] = MAX (self->solid[c], 0.02f);
+		return;
+	}
+	spread_shell (self, self->fill);
 	/* cubes with nothing but gas still have to hang together a little */
 	for (c = 0; c < self->n_cells; c++)
 		self->fill[c] = CLAMP (self->fill[c], 1e-3f, 1.0f);
@@ -930,6 +941,7 @@ lrg_soft_body_set_gas (LrgSoftBody *self,
 	self->leak = leak;
 	self->gas = 1.0;
 	self->hole = 0.0;
+	g_clear_pointer (&self->film, g_free);
 	set_fill (self);
 	self->pace = 0.0;
 	_lrg_soft_body_refresh (self);
@@ -995,6 +1007,98 @@ lrg_soft_body_pump (LrgSoftBody *self,
 	if (pressure <= -101325.0 || pressure > 1e8)
 		return FALSE;
 	self->pressure = pressure;
+	self->gas = 1.0;
+	if (self->stuffed != NULL)
+		_lrg_soft_body_refresh (self);
+	wake_body (self);
+	return TRUE;
+}
+
+gboolean
+lrg_soft_body_set_skin (LrgSoftBody *self,
+                        gdouble      keeps,
+                        gdouble      eats)
+{
+	g_return_val_if_fail (LRG_IS_SOFT_BODY (self), FALSE);
+	if (!(keeps >= 0.0) || !isfinite (keeps) || !isfinite (eats) || (eats != 0.0 && !(eats > keeps)))
+		return FALSE;
+	self->keeps = keeps;
+	self->eats = eats;
+	return TRUE;
+}
+
+/* m: pressure x this is what pulls at a metre of skin */
+static gdouble
+find_bend (LrgSoftBody *self)
+{
+	gdouble all = 0.0;
+	guint   c;
+
+	/* the skin is as large as what of the cubes it fills */
+	for (c = 0; c < self->n_cells; c++)
+		all += self->film[c];
+	return 1.5 * self->volume * self->shell / MAX (all * pow (self->size, 3.0), 1e-12);
+}
+
+/* film: as firm as the pressure makes it */
+static void
+tighten (LrgSoftBody *self,
+         gdouble      by)
+{
+	const gdouble pull = MAX (lrg_soft_body_get_pressure (self), 0.0) * find_bend (self);
+	const gdouble firm = MIN (pull / self->gives / (self->numbers.stiffness * self->shell), 1.0);
+	const gdouble least = LIMP / self->numbers.stiffness;
+	guint         c;
+
+	for (c = 0; c < self->n_cells; c++)
+	{
+		const gdouble goal = MAX (firm * self->film[c], least);
+
+		self->fill[c] += (gfloat) ((goal - self->fill[c]) * by);
+	}
+	if (pull > self->numbers.breaks * self->shell)
+	{
+		/* it bursts: a slit as long as it is wide */
+		self->ripped++;
+		self->hole = MAX (self->hole, 0.1 * pow (self->volume, 2.0 / 3.0));
+	}
+}
+
+gboolean
+lrg_soft_body_set_film (LrgSoftBody *self,
+                        gdouble      gives)
+{
+	g_return_val_if_fail (LRG_IS_SOFT_BODY (self), FALSE);
+	if (self->shell <= 0.0 || !(gives >= 0.0) || gives > 1.0)
+		return FALSE;
+	g_clear_pointer (&self->film, g_free);
+	set_fill (self);
+	self->gives = gives;
+	if (gives > 0.0)
+	{
+		self->film = g_new (gfloat, self->n_cells);
+		spread_shell (self, self->film);
+		tighten (self, 1.0);
+	}
+	_lrg_soft_body_refresh (self);
+	wake_body (self);
+	return TRUE;
+}
+
+gboolean
+lrg_soft_body_inflate (LrgSoftBody *self,
+                       gdouble      pressure)
+{
+	gdouble rest, now;
+
+	g_return_val_if_fail (LRG_IS_SOFT_BODY (self), FALSE);
+	if (self->shell <= 0.0 || !(pressure > -101325.0) || !(pressure < 1e8))
+		return FALSE;
+	now = MAX (_lrg_soft_body_measure_volume (self), 0.05 * self->volume);
+	rest = (101325.0 + pressure) * pow (now / self->volume, 1.4) - 101325.0;
+	if (rest <= -101325.0 || rest > 1e8)
+		return FALSE;
+	self->pressure = rest;
 	self->gas = 1.0;
 	if (self->stuffed != NULL)
 		_lrg_soft_body_refresh (self);
@@ -1184,12 +1288,42 @@ lrg_soft_body_smooth_out (LrgSoftBody *self)
 	wake_body (self);
 }
 
+/* Through a sharp edge: 0.61 of the hole, as fast as Saint-Venant and Wantzel have it, and no
+ * faster than sound (known).  Also while it sleeps. */
+static void
+blow_off (LrgSoftBody *self,
+          gdouble      dt)
+{
+	const gdouble inner = 101325.0 + lrg_soft_body_get_pressure (self), outer = 101325.0;
+	const gdouble by = MAX (MIN (inner, outer) / MAX (inner, outer), 0.5283);
+	const gdouble flow = 0.61 * self->hole * MAX (inner, outer) * sqrt (2.0 * 3.5 / (AIR_CONSTANT * ROOM) * MAX (pow (by, 2.0 / 1.4) - pow (by, 2.4 / 1.4), 0.0));
+	const gdouble whole = (101325.0 + self->pressure) * self->volume / (AIR_CONSTANT * ROOM);
+	const gdouble before = self->gas;
+	/* no further than to where nothing drives it any more */
+	const gdouble even = self->gas * outer / inner;
+
+	if (inner >= outer)
+		self->gas = MAX (self->gas - flow * dt / whole, MIN (even, self->gas));
+	else
+		self->gas = MIN (self->gas + flow * dt / whole, MIN (even, 1.0));
+	self->lost += fabs (self->gas - before) / MAX (before, 1e-9);
+	if (self->asleep && self->lost > 1e-4)
+	{
+		self->lost = 0.0;
+		wake_body (self);
+	}
+}
+
 void
 _lrg_soft_body_end_step (LrgSoftBody *self,
                          gdouble      dt)
 {
 	guint i;
 
+	if (self->shell > 0.0 && self->hole > 0.0)
+		blow_off (self, dt);
+	if (self->film != NULL && !self->asleep)
+		tighten (self, MIN (dt / 0.1, 1.0));
 	if (self->stuffed != NULL)
 		_lrg_soft_stuffed_end (self, dt);
 
@@ -1312,7 +1446,7 @@ body_save (LrgSoftThing   *thing,
 	const gdouble own[] = { self->shell, self->pressure, self->leak, self->gas, self->pace, self->h, self->swing[0], self->swing[1] };
 	guint         i;
 
-	const gboolean more = self->stuffed != NULL || self->hole > 0.0 || self->lifts;
+	const gboolean more = self->stuffed != NULL || self->hole > 0.0 || self->film != NULL;
 
 	lrg_state_buffer_write_uint32 (buffer, more ? 3u : 2u);
 	lrg_state_buffer_write_uint32 (buffer, self->n);
@@ -1346,6 +1480,8 @@ body_save (LrgSoftThing   *thing,
 	if (!more)
 		return;
 	_lrg_soft_write (buffer, &self->hole, 1);
+	_lrg_soft_write (buffer, &self->gives, 1);
+	lrg_state_buffer_write_uint32 (buffer, self->ripped);
 	lrg_state_buffer_write_boolean (buffer, self->stuffed != NULL);
 	if (self->stuffed != NULL)
 		_lrg_soft_stuffed_save (self, buffer);
@@ -1365,7 +1501,8 @@ body_load (LrgSoftThing   *thing,
 	guint               n_frames, i, k;
 	guint8              flags;
 	guint               version;
-	gdouble             hole = 0.0;
+	gdouble             hole = 0.0, gives = 0.0;
+	guint               ripped = 0;
 	gpointer            stuffed = NULL;
 
 	if (lrg_state_buffer_get_remaining (buffer) < 21u)
@@ -1415,7 +1552,10 @@ body_load (LrgSoftThing   *thing,
 	}
 	if (version == 3u)
 	{
-		if (!_lrg_soft_read (buffer, &hole, 1) || hole < 0.0 || lrg_state_buffer_get_remaining (buffer) < 1u || lrg_state_buffer_read_boolean (buffer) != (self->stuffed != NULL))
+		if (!_lrg_soft_read (buffer, &hole, 1) || hole < 0.0 || !_lrg_soft_read (buffer, &gives, 1) || gives < 0.0 || gives > 1.0 || lrg_state_buffer_get_remaining (buffer) < 5u)
+			return FALSE;
+		ripped = lrg_state_buffer_read_uint32 (buffer);
+		if (lrg_state_buffer_read_boolean (buffer) != (self->stuffed != NULL))
 			return FALSE;
 		if (self->stuffed != NULL && (stuffed = _lrg_soft_stuffed_read (self, buffer)) == NULL)
 			return FALSE;
@@ -1427,6 +1567,7 @@ body_load (LrgSoftThing   *thing,
 	if (own[0] != self->shell)
 	{
 		self->shell = own[0];
+		g_clear_pointer (&self->film, g_free);
 		set_fill (self);
 	}
 	self->pressure = own[1];
@@ -1461,7 +1602,11 @@ body_load (LrgSoftThing   *thing,
 	g_array_set_size (self->frames, 0);
 	if (frames->len > 0)
 		g_array_append_vals (self->frames, frames->data, frames->len);
+	self->ripped = ripped;
+	if (self->shell > 0.0 && gives != self->gives)
+		(void) lrg_soft_body_set_film (self, gives);
 	_lrg_soft_body_refresh (self);
+	self->asleep = (flags & 2u) != 0;
 	return TRUE;
 }
 
@@ -1517,6 +1662,7 @@ lrg_soft_body_finalize (GObject *object)
 	g_free (self->inside);
 	g_free (self->cell_at);
 	g_free (self->gas_way);
+	g_free (self->film);
 	g_free (self->g);
 	g_free (self->block);
 	g_clear_pointer (&self->touches, g_array_unref);

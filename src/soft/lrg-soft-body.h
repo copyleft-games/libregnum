@@ -371,10 +371,9 @@ gboolean lrg_soft_body_put_filling (LrgSoftBody    *self,
  *   `tear-strength`; %NULL: none
  * @thickness: m
  * @seam: N/m that its seam bears, round the middle of its height; 0: as much as the cloth
- * @tied: whether threads or webs within hold top and bottom together, as in an air bed
  *
- * It pulls when it is stretched and lies in folds otherwise.  With lrg_soft_body_set_gas(),
- * before or after, it is what holds the gas.
+ * It pulls when it is stretched and lies in folds otherwise.  Gas needs none: its skin is
+ * said by lrg_soft_body_set_gas().
  *
  * Returns: %FALSE when that cannot be
  *
@@ -384,8 +383,7 @@ LRG_AVAILABLE_IN_ALL
 gboolean lrg_soft_body_set_cover (LrgSoftBody    *self,
                                   const LrgStuff *stuff,
                                   gdouble         thickness,
-                                  gdouble         seam,
-                                  gboolean        tied);
+                                  gdouble         seam);
 
 /**
  * lrg_soft_body_get_tightness:
@@ -415,7 +413,7 @@ void lrg_soft_body_shake (LrgSoftBody *self,
 
 /**
  * lrg_soft_body_rip:
- * @self: an #LrgSoftBody with a cover
+ * @self: an #LrgSoftBody with a cover, or with gas in it
  * @place: (array fixed-size=3): where, about, in the world
  * @length: m
  * @seam: whether along the seam
@@ -585,6 +583,60 @@ gdouble lrg_soft_body_get_gas (LrgSoftBody *self);
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_soft_body_pump (LrgSoftBody *self,
                              gdouble      mass);
+
+/**
+ * lrg_soft_body_set_skin:
+ * @self: an #LrgSoftBody with gas in it
+ * @keeps: Pa that its skin is worth by itself, 5500 for a basketball
+ * @eats: Pa that a bounce takes besides, 32200 for that; 0: it loses by its `damping`, as at
+ *   first
+ *
+ * How high a ball bounces goes by its pressure p then: it comes back with
+ * sqrt ((p + @keeps) / (p + @eats)) of its speed (Allen and Allen 2022, who measured it).
+ *
+ * Returns: %FALSE when that cannot be
+ *
+ * Since: 0.38
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_soft_body_set_skin (LrgSoftBody *self,
+                                 gdouble      keeps,
+                                 gdouble      eats);
+
+/**
+ * lrg_soft_body_set_film:
+ * @self: an #LrgSoftBody with gas in it
+ * @gives: share that its gas stretches it by, 0.05 to 0.2; 0: its skin is as firm as its
+ *   material says and holds its shape without gas, as at first
+ *
+ * For air beds, beach balls and balloons: film that lies in folds as soon as no gas holds it
+ * up.  How firm it is goes by the pressure then, and no longer by its `stiffness`.  Pulled by
+ * more than its `tensile-strength` bears it bursts.
+ *
+ * Returns: %FALSE when that cannot be
+ *
+ * Since: 0.38
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_soft_body_set_film (LrgSoftBody *self,
+                                 gdouble      gives);
+
+/**
+ * lrg_soft_body_inflate:
+ * @self: an #LrgSoftBody with gas in it
+ * @pressure: Pa above the air outside
+ *
+ * Pumps or lets out as much as it takes to have that pressure in it as large as it is now.
+ * What stretches gives way then: a pump goes on for some steps, until lrg_soft_body_get_pressure()
+ * stays there.
+ *
+ * Returns: %FALSE when that cannot be
+ *
+ * Since: 0.38
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_soft_body_inflate (LrgSoftBody *self,
+                                gdouble      pressure);
 
 /**
  * lrg_soft_body_set_lift:

@@ -218,7 +218,7 @@ test_pillows (void)
 
 		g_assert_nonnull (pillow);
 		g_assert_true (lrg_soft_body_add_filling (pillow, filling, 0.0));
-		g_assert_true (lrg_soft_body_set_cover (pillow, cotton, 2.5e-4, 0.0, FALSE));
+		g_assert_true (lrg_soft_body_set_cover (pillow, cotton, 2.5e-4, 0.0));
 		g_test_message ("%u cubes, %.3f kg, %.1f litres", lrg_soft_body_get_cage (pillow, NULL), lrg_soft_thing_get_mass (LRG_SOFT_THING (pillow)), 1e3 * lrg_soft_body_get_volume (pillow));
 		add_floor (world);
 		soft_matrix (0, 0.5 * rows[i].high, 0, matrix);

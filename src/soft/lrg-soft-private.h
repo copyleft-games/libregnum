@@ -619,9 +619,10 @@ typedef struct
 	gdouble  way[3];
 	gdouble  pull;           /* N, now */
 	gdouble  side;           /* N/m across it, by that */
+	gdouble  along;          /* N/m along it, with what rubs in it */
 	gboolean seam;
 	gboolean cut;
-	gboolean tie;            /* within, from top to bottom */
+	gboolean on;             /* counts in the matrix */
 } SoftLink;
 
 typedef struct
@@ -648,6 +649,7 @@ typedef struct
 	gfloat    *push;         /* Pa, now */
 	gdouble   *least;        /* the least of @soft */
 	gdouble   *shape;        /* that by the slope of the curve */
+	gfloat    *brace;        /* @fill for the matrix, with a bound on what is left out of it */
 	gdouble   *rest;         /* Pa that the cover holds in */
 	gdouble   *sunk;         /* strain of its height: it is not full */
 	GArray    *rooms;        /* gdouble: m3 of each layer */
@@ -659,9 +661,9 @@ typedef struct
 	LrgStuff  *cover;
 	gdouble    thickness;
 	gdouble    seam;         /* N/m that its seams bear; 0: as much as the cloth */
-	gboolean   tied;
 	SoftLink  *links;
 	guint      n_links;
+	gboolean   fresh;        /* a substep begins */
 	gdouble   *cover_mass;   /* by corner */
 	gdouble    area;         /* m2 of the mesh as it was made */
 	gdouble    tightest;     /* N/m, now */
@@ -771,7 +773,12 @@ struct _LrgSoftBody
 	gboolean  recovers;
 
 	SoftStuffed *stuffed;    /* NULL: it is of one material all through */
+	gfloat   *film;          /* what of each cube is skin, when that is only as firm as its gas makes it; else NULL */
+	gdouble   gives;         /* strain that the gas gives it */
+	guint     ripped;
 	gdouble   hole;          /* m2 that gas gets out by */
+	gdouble   lost;          /* share of the gas since it was woken for that */
+	gdouble   keeps, eats;   /* Pa that its skin adds to the gas, and that a bounce takes; 0: not said */
 	gboolean  lifts;         /* it is weighed against the air */
 	gdouble   gas_density;   /* kg/m3 of its gas under 1 bar */
 	gdouble   drag;
@@ -780,6 +787,9 @@ struct _LrgSoftBody
 	gdouble   rubbed;        /* W that rubbing took */
 };
 
+/* of a ball that is dropped 1 m, -ln e^2 = 0.09 + 1.3 x loss factor: fitted to runs */
+#define SOFT_BALL_FREE    (0.09)
+#define SOFT_BALL_LOSS    (1.3)
 /* the share of its deflection that a load that stays takes from a spring for good in each ten
  * times as long: a guess */
 #define SOFT_SAGGING      (0.02)
