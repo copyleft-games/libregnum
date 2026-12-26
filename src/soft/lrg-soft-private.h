@@ -771,6 +771,7 @@ typedef struct
 	gdouble  ahead;          /* m of it before the front */
 	gdouble  owes;           /* J of breaking the skin, still to be paid */
 	gboolean moved;          /* in this frame */
+	gboolean near;           /* what made it was near the body in this frame */
 	gdouble  pays;           /* m along which it pays them */
 } SoftWay;
 

@@ -2939,6 +2939,8 @@ detect (gpointer data,
 			                         lrg_physics_shape_get_kind (partner->guest->shape) == LRG_PHYSICS_SHAPE_KIND_SPHERE;
 			SoftWay       *way = goes_in ? _lrg_soft_body_find_way (body, partner->guest->number) : NULL;
 
+			if (way != NULL)
+				way->near = TRUE;
 			if (way != NULL && way->age->len > 1u && way->alone > 0.03 && !_lrg_soft_way_has (body, way, partner->guest))
 			{
 				way->done = way->moved = TRUE;
