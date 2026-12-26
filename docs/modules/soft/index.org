@@ -187,12 +187,55 @@ In a level, =lrg_soft_world_get_for_level()= is the world that all share: what i
 :CUSTOM_ID: soft-step
 :END:
 1. The bodies that are near come in with place, speed, mass and inertia, and with what else pushed them in the step before.
-2. A frame is cut into substeps (4 at first). In each, all unknowns that touch are one system: 6 for a node of a rod, 3 for a corner of a cage, 6 for a rigid body. Backward differences of second order (BDF2) keep a swing going; a step of implicit Euler follows whatever jumps.
+2. A frame is cut into substeps (4 at first). In each, all unknowns that touch are one system: 6 for a node of a rod, 3 for a corner of a cage, 6 for a rigid body. Backward differences of second order (BDF2) keep a swing going; a step of implicit Euler follows whatever jumps, and is taken as long as something touches: [[#soft-touch][why]].
 3. A strand is solved exactly, as a chain, and with it the bodies that hold it or that it touches: no rounds. Soft bodies are cages of cubes that carry their mesh, and are solved by conjugate gradients, 60 rounds at most. The turns of both are solved again until what touches is settled, up to 16 times for strands and 6 for bodies. Each step of a strand that is whipped about has to lower its energy, or it is taken shorter, and it goes on (up to 60 times, seldom) until what is left is less than a hundred thousandth of what it moves with: hair that is left half way gets faster by itself.
 4. Bodies get the impulse that takes them where the solver had them, and the rest of it after the step of the dynamics world: momentum is kept to rounding.
-5. While something strikes, or a pressed body springs back, there are more substeps, one for each 1.2 radians of its lowest swing, up to 32; and never fewer than a stiff cage needs to be safe. What has not moved for half a second sleeps until it is touched.
+5. While something strikes, or a pressed body springs back, there are more substeps, one for each 1.2 radians of its lowest swing, up to 48; and never fewer than a stiff cage needs to be safe. What has not moved for half a second sleeps until it is touched.
 
 =examples/springs= shows bars, coils, blocks, a cushion, a pressed ball and a hundred strands, with their numbers.
+
+** What touches gives back no more than it got
+:PROPERTIES:
+:CUSTOM_ID: soft-touch
+:END:
+A push may take energy, never make some. It did: a rod that fell flat left the floor with 5/4 of its speed, for the step before was carried on into the one with the blow. The rules since then:
+
+- A step in which something touches goes from where things are, not by the step before. Such a step makes no energy, as long as the springs push by at most half from where it began: proved, for one convex potential in each step. That does not cover what turns and what is found anew in each frame; there it is measured, by the ledger of energy in the tests, and no proof.
+- The spring of a touch begins as tight as it ended. What is found deeper than that, because a cube or the way out is another now, is /let in/ and not thrown out. It comes out by as much as was lost beside it. Things that somebody places inside each other are the exception: they come out with up to 1.5 m/s, and that energy is made.
+- Such steps lose something by themselves. It is taken off the damping of the material, and what is left of it goes back into the swing. That is measured and not proved, for the turning of cubes above all. It goes back only as far as everything goes one way: a pillow fluttered for good by it.
+- Joints of a limp body that lies on something soft are springs in the same system. Without that an arm rocked from end to end. Their limits, muscles and friction still come a frame late.
+- A place that is inside knows the cube it is in, and one outside the nearest. What came in from above leaves above.
+- What comes fast is looked for where it will be.
+
+*Known and left:* limbs that hit a mattress are 16 to 20 mm deep in it for some hundredths of a second. Two soft balls that meet off their middles lose or win half a per cent of their spin. With cubes as large as a quarter of a ball, touches are few. A steel rope of 17 kg squashes a pillow to the floor and is thrown about there.
+
+** What goes into jelly
+:PROPERTIES:
+:CUSTOM_ID: soft-tears
+:END:
+=tears= of =softbody3d=, or =lrg_soft_body_set_tearing()=, lets balls into a solid body of one material. It is off unless it is said. =examples/data/soft/jelly.rlevel= has four of 4 cm that fall as far: one as light as water stays in its dent, one of aluminium gets stuck, one of steel lies on the table; and gelatine of twice the strength throws the one of steel back.
+
+What the material bears of a ball with radius /R/ and speed /v/, in Pa on its cross-section, is
+
+: (5 E / 6 + 2 K^2 / (E pi R)) sqrt (1 + v / (R r)) + 0.30 rho v^2 / 2
+
+from =stiffness= (/E/), =toughness= (/K/) and =tear-rate= (/r/); =tensile-strength= in place of 5 E / 6 where that is more, until it is in. What is smaller than a cube first needs the work of breaking the skin, 320 /E/ for each cubic metre of the ball. What gives way is lost, and nothing is cut out: the body keeps its weight.
+
+| Steel ball | Measured | Here |
+|------------+----------+------|
+| 7 mm into 7.5 % gelatine, from | 20 m/s (Swain et al. 2014) | 19.8 |
+| 11 mm, from | 20 | 16.1 |
+| 4.5 mm into 10 % at 50 m/s | 9 mm (DoP = 0.584 v - 20.12) | 4.5 and 7, cubes of 20 and 12.5 mm |
+| at 75 m/s | 24 | 16 and 21 |
+| at 100 m/s | 38 | 42 and 53 |
+
+Two numbers were fitted to this same table: 320 to where the balls begin to go in, =tear-rate= to the depth at 100 m/s. For balls of centimetres on jelly no measurement was found. That a channel closes to 0.35 of its width, in 0.12 s, and that torn cubes are half as stiff, are guesses. Only balls go in, not what has corners.
+
+** How long things ring
+:PROPERTIES:
+:CUSTOM_ID: soft-rings
+:END:
+RINGTABLE
 
 ** For whoever builds on it
 :PROPERTIES:
@@ -294,9 +337,15 @@ Making a cushion takes 7 to 12 ms once, a mattress some 45. Beds are for a few a
 | when something rests | slower than 12 mm/s, within 0.3 mm, for 30 steps | chosen |
 | substeps while something strikes or springs back | one for each 1.2 rad | fitted to the bounce of a rubber ball that no longer changes |
 | damping | the loss factor at the pace that it swings with now | by the energy in it |
+| springs in a step with a touch push from its beginning by | a third, 0.45 in a blow | chosen; at most a half is safe |
+| way out of a dent, how fast it turns | a fifth of the way in a frame | chosen |
+| loss of a step goes back as far as the motion is a common one | all from two thirds on | chosen |
+| free share and loss of a thrown ball's skin | 0.22 and 1.6 | *a fit* to four basketballs: bounces of 0.56 to 0.91 against 0.58 to 0.87 measured |
+| work of breaking a jelly's skin | 320 times the stiffness for each m3 of the ball | fitted, see [[#soft-tears][jelly]] |
+| substeps of what sags under its own weight and loses little | 8 at least | measured: with 4 jelly wobbles twice as long; the cause is not known |
 
 ** Whoever goes on
 :PROPERTIES:
 :CUSTOM_ID: soft-next
 :END:
-Open: tearing of bodies of one solid material, stiffness by direction (wood, muscle), sounds of rods and of =softbody3d=, compute shaders.
+Open: tearing of solid bodies by what has corners, stiffness by direction (wood, muscle), sounds of rods and of =softbody3d=, compute shaders.
