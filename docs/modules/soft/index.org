@@ -223,8 +223,13 @@ In frames of 1/60 s in which everything moves, by the clock, on a laptop with 16
 | 30 of them | 65 ms | 17 ms |
 | 8 cushions of 256 cubes | 36 ms | 8.6 ms |
 | 1000 springs between bodies | 0.3 ms | |
+| a pillow of 105 cubes, a head of 5 kg lands on it; lies on it | 5 ms; 1.6 ms | |
+| a seat cushion of 162, 40 kg | 4 ms; 4.6 ms | |
+| a mattress of 360 and 450 springs, 75 kg | 11 ms; 5 ms | |
+| one of foam, 75 kg | 8 ms; 7 ms | |
+| an air bed of 360, 75 kg | 13 ms; 6 ms | |
 
-Making a cushion takes 7 to 12 ms once. All that touches is one island, and an island is worked on by one thread: a heap of cushions gains nothing by threads. The result is the same to the bit on any number of them.
+Making a cushion takes 7 to 12 ms once, a mattress some 45. Beds are for a few at a time: what sleeps costs nothing, and =cell= makes them coarser. All that touches is one island, and an island is worked on by one thread: a heap of cushions gains nothing by threads. The result is the same to the bit on any number of them.
 
 ** Where it is off
 :PROPERTIES:

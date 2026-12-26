@@ -223,9 +223,9 @@ make_inside (LrgSoftBody   *self,
 	gint              x, y, z;
 	guint             i, k;
 
-	/* Twice for each cube, and as often as every 2.5 cm: between two samples an edge is cut off,
+	/* Twice for each cube, and as often as every 3.4 cm: between two samples an edge is cut off,
 	 * and the edge of a mattress came through its blanket. */
-	while (per < 8 && self->size / per > 0.0251 && (per + 1.0) * self->cage[0] * (per + 1.0) * self->cage[1] * (per + 1.0) * self->cage[2] < 3e5)
+	while (per < 8 && self->size / per > 0.0341 && (per + 1.0) * self->cage[0] * (per + 1.0) * self->cage[1] * (per + 1.0) * self->cage[2] < 3e5)
 		per++;
 	self->grain = self->size / per;
 	for (k = 0; k < 3; k++)
@@ -239,12 +239,15 @@ make_inside (LrgSoftBody   *self,
 	for (i = 0; i < mesh->n_triangles; i++)
 	{
 		const gfloat *t[3];
+		gdouble       box[2][3];
 		gint          from[3], to[3];
 
 		for (k = 0; k < 3; k++)
 			t[k] = mesh->points + 3 * mesh->triangles[3 * i + k];
 		for (k = 0; k < 3; k++)
 		{
+			box[0][k] = MIN (t[0][k], MIN (t[1][k], t[2][k]));
+			box[1][k] = MAX (t[0][k], MAX (t[1][k], t[2][k]));
 			from[k] = MAX ((gint) floor ((MIN (t[0][k], MIN (t[1][k], t[2][k])) - far - self->origin[k]) / self->grain), 0);
 			to[k] = MIN ((gint) ceil ((MAX (t[0][k], MAX (t[1][k], t[2][k])) + far - self->origin[k]) / self->grain), self->room[k] - 1);
 		}
@@ -254,7 +257,17 @@ make_inside (LrgSoftBody   *self,
 				{
 					const gdouble p[3] = { self->origin[0] + x * self->grain, self->origin[1] + y * self->grain, self->origin[2] + z * self->grain };
 					gfloat       *value = &self->inside[x + self->room[0] * (y + self->room[1] * z)];
+					gdouble       least = 0.0;
 
+					/* most are farther than what is known already, by the box around them alone */
+					for (k = 0; k < 3; k++)
+					{
+						const gdouble off = MAX (MAX (box[0][k] - p[k], p[k] - box[1][k]), 0.0);
+
+						least += off * off;
+					}
+					if (least > (gdouble) *value * *value * (1.0 + 1e-6))
+						continue;
 					*value = MIN (*value, (gfloat) find_distance (p, t[0], t[1], t[2]));
 				}
 	}
