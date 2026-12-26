@@ -8,8 +8,8 @@
  * x, h above the ground and moving with v, it comes to rest over the point x + v sqrt (h / g),
  * the capture point (Pratt, Carff, Drakunov, Goswami 2006).  As long as that is within the
  * feet the ankles do: the pressure under the feet goes past it and pushes the body back.
- * A little outside of them the trunk is thrown the other way (the hips).  Further out a
- * foot has to go there, and when that one stands, and the point has run on, the next.
+ * Further out a foot has to go there, and when that one stands, and the point has run on,
+ * the next.
  *
  * The ground gives what the feet ask of it, and no more than its friction: a force and the
  * place it presses at, for each foot.  What each joint of a leg has to give for it is that
@@ -27,12 +27,12 @@
 
 /* Found by a search that rewarded staying up, coming to rest and landing on the feet, from
  * many stances: fitted to that, not measured of anybody, and good together only. */
-#define BACK        (5.19f)     /* how far past the point of rest the pressure goes, 1/s */
-#define HIGH_STIFF  (117.9f)    /* 1/s2, back to the height of standing */
+#define BACK (5.19f)     /* how far past the point of rest the pressure goes, 1/s */
+#define HIGH_STIFF (117.9f)    /* 1/s2, back to the height of standing */
 #define HIGH_DAMP   (25.75f)    /* 1/s */
 #define TRUNK_STIFF (118.6f)    /* N m/rad */
 #define TRUNK_DAMP  (308.9f)    /* N m s/rad */
-#define OUTSIDE     (0.034f)    /* m the point of rest may be outside of the feet before a step */
+#define OUTSIDE     (0.045f)    /* m the point of rest may be outside of the feet before a step */
 #define LIFT_TIME (0.04f)     /* s a foot goes up before it travels */
 #define SWING_TIME  (0.2913f)   /* s of a step */
 #define SWING_STIFF (3452.0f)   /* N m/rad of the leg that swings */
@@ -40,8 +40,8 @@
 #define STEP_PAST (-0.01817f) /* m a step goes past where it has to */
 #define STEP_ASIDE  (0.2747f)   /* m to its own side */
 #define STEP_APART (0.14f)     /* m between the feet at least */
-#define PRESS_AT    (-0.04119f) /* of the split of the load between the feet */
-#define SOLE_STIFF  (0.2241f)   /* N m/rad that keep a sole flat */
+#define PRESS_AT (-0.0412f) /* of the split of the load between the feet */
+#define SOLE_STIFF (0.2241f)   /* N m/rad that keep a sole flat */
 #define SWING_LEAD  (0.01331f)  /* s the foot is ahead of its path */
 #define SWING_HIGH (0.01911f)  /* m the ankle is lifted, besides what the toes need */
 #define LEG_STIFF   (121.1f)    /* N m/rad of a leg that bears, besides what it carries */
@@ -50,13 +50,11 @@
 #define TOES_CLEAR  (0.09081f)  /* m the toes are over the ground on their way */
 #define DORSI       (0.3f)      /* rad an ankle bends up from a right angle */
 #define LAND_BEND (0.24f)     /* m the legs give in a landing, if they are strong enough: set knowing the forces of people */
-#define LAND_HOLD   (0.15f)     /* of the holding of a leg, while it brakes a landing */
+#define LAND_HOLD (0.15f)     /* of the holding of a leg, while it brakes a landing */
 #define CALM_TIME   (0.5093f)   /* s of a step in peace */
 #define SHIFT_TIME  (0.6f)      /* s the weight takes to go over one foot in peace */
 #define SHIFTED     (0.06654f)  /* m the weight may be from the foot that stays when the other is lifted in peace */
 #define LANDS_FROM  (0.6f)      /* share of a step from which touching the ground is landing */
-#define LEAN_GAIN   (0.0f)  /* rad the trunk goes against each m */
-#define LEAN_BACK   (0.08f)     /* rad it leans back at most */
 #define STOOP       (0.2336f)   /* rad bent over, by how low the hips are */
 
 /* how far the legs stand short of straight */
@@ -847,7 +845,7 @@ balance (LrgLivingBody *self,
 	if (self->shift >= 0 && self->swing < 0)
 	{
 		/* gently: who throws himself onto a foot falls over it */
-		self->shifted = MIN (self->shifted + dt / SHIFT_TIME, 1.0f);
+		self->shifted = MIN (self->shifted + dt / (self->turn_wish != 0.0f ? 0.4f * SHIFT_TIME : SHIFT_TIME), 1.0f);
 		v3_sub (self->legs[self->shift].sole, self->stand, way);
 		v3_level (way, self->up);
 		v3_add (self->stand, way, self->shifted, self->stand);
@@ -859,16 +857,11 @@ balance (LrgLivingBody *self,
 	if (v3_length (self->need) < 0.002f)
 		memset (self->need, 0, sizeof self->need);
 
-	/* the trunk is thrown to where it falls, which pushes the hips and all below back; hardly
-	 * so backwards, where the hips would be at their stop and no foot could go back */
-	{
-		const gfloat ease = dt / (dt + 0.07f);
-		const gfloat most = 0.65f;
-
-		self->stooped = MAX (self->stooped - 1.8f * dt, 0.0f);
-		self->lean[0] += (CLAMP (LEAN_GAIN * v3_dot (self->need, self->ahead), -LEAN_BACK, most) + self->stooped - self->lean[0]) * ease;
-		self->lean[1] += (CLAMP (LEAN_GAIN * v3_dot (self->need, side), -0.6f * most, 0.6f * most) - self->lean[1]) * ease;
-	}
+	/* the trunk stays upright, but for how bent it still is from a landing.  Throwing it to
+	 * where he falls, as people are said to, was tried and caught nobody who fell without it. */
+	self->stooped = MAX (self->stooped - 1.8f * dt, 0.0f);
+	self->lean[0] += (self->stooped - self->lean[0]) * dt / (dt + 0.07f);
+	self->lean[1] -= self->lean[1] * dt / (dt + 0.07f);
 	/* arms go out as it gets serious, and down to the ground when it will not do */
 	{
 		const gfloat worry = CLAMP ((v3_length (self->need) - 0.03f) / 0.15f, 0.0f, 1.0f);
@@ -896,10 +889,10 @@ balance (LrgLivingBody *self,
 			_living_flinch_hand (self);
 	}
 
-	/* a foot that is needed elsewhere */
+	/* a foot that is needed elsewhere; one that only turns goes as in peace */
 	if (self->swing < 0 && self->crouch > 0.0f && v3_dot (self->vel, self->up) - v3_dot (self->ground, self->up) < -0.35f && v3_length (self->need) < 0.25f)
 		;	/* it takes both to stop a landing */
-	else if (self->swing < 0 && (v3_length (self->need) > OUTSIDE || fabsf (self->turn_wish) > 0.4f))
+	else if (self->swing < 0 && v3_length (self->need) > OUTSIDE)
 		begin_step (self, capture, omega);
 	else if (self->swing < 0)
 		stand_better (self, dt);
