@@ -26,6 +26,7 @@
 #define LEVEL    (0u)         /* of detail: that of who is near */
 #define UNDER    (0.022f)     /* m: skin that has clothes this near over it is not met */
 #define UNDER_HAIR (0.012f)   /* m: and for hair */
+#define LIMB (0.12f)          /* m: thicker is no arm */
 #define HEM      (0.07f)      /* m */
 #define LONGEST  (0.05f)      /* m: of an edge; a face is found by its corners, within REACH */
 #define WELD     (1e-4f)      /* m */
@@ -74,6 +75,7 @@ struct _PersonSkin
 	guint16  *most;           /* the bone that moves each place most */
 	gfloat   *reach;          /* m from the joint of each bone to its farthest place */
 	guint8   *is_out;         /* places that are nowhere near */
+	gfloat   *round;          /* m: half as thick as a limb or a finger is there, 0: flat enough */
 };
 
 static void
@@ -366,6 +368,8 @@ find_normals (const PersonSkin *self,
 		(void) unit (normals + 3 * f);
 }
 
+static void find_round (PersonSkin *self, LrgMeshSurface *all);
+
 static PersonSkin *
 skin_new (LrgPerson *person,
           LrgRig    *rig,
@@ -457,6 +461,8 @@ skin_new (LrgPerson *person,
 		list_faces (self);
 		self->rest_normals = g_new (gfloat, 3 * (gsize) self->n);
 		find_normals (self, self->rest, self->rest_normals);
+		if (for_hair)
+			find_round (self, surface);
 		self->moved = g_new0 (gfloat, 3 * (gsize) self->n);
 		self->at = g_new0 (gfloat, 3 * (gsize) self->n);
 		self->velocity = g_new0 (gfloat, 3 * (gsize) self->n);
@@ -480,6 +486,82 @@ _lrg_person_skin_new (LrgPerson *person,
                       gfloat     swell)
 {
 	return skin_new (person, flesh->rig, flesh, swell, FALSE);
+}
+
+/* How thick somebody is at place @v, through skin and clothes, m; 0 when that is more than a
+ * limb is. */
+static gfloat
+find_thickness (const PersonSkin *self,
+                LrgMeshSurface   *all,
+                guint             v)
+{
+	gfloat from[3], way[3], went = 0.0f, last = 0.0f;
+	guint  k, turn;
+
+	for (k = 0; k < 3; k++)
+	{
+		way[k] = -self->rest_normals[3 * v + k];
+		from[k] = self->rest[3 * v + k] + 5e-4f * way[k];
+	}
+	for (turn = 0; turn < 8 && went < LIMB; turn++)
+	{
+		LrgMeshPoint hit;
+
+		if (!lrg_mesh_surface_ray_cast (all, from, way, LIMB - went, &hit))
+			break;
+		went += hit.distance + 5e-4f;
+		if (hit.backface)
+			last = went;
+		for (k = 0; k < 3; k++)
+			from[k] = hit.position[k] + 5e-4f * way[k];
+	}
+	return last;
+}
+
+/* Fingers and arms are round: hair goes round them, where before a chest or a collar what is
+ * near is as good as flat.  Round is what bends as much as it is thick. */
+static void
+find_round (PersonSkin     *self,
+            LrgMeshSurface *all)
+{
+	guint v, i, k;
+
+	self->round = g_new0 (gfloat, MAX (self->n, 1u));
+	for (v = 0; v < self->n; v++)
+	{
+		gfloat       bent = 0.0f, thick;
+		guint        n = 0;
+
+		for (i = self->first[v]; i < self->first[v + 1]; i++)
+			for (k = 0; k < 3; k++)
+			{
+				const guint32 o = self->faces[3 * (gsize) self->around[i] + k];
+				gfloat        x[3], m[3], l;
+				guint         c;
+
+				if (o == v)
+					continue;
+				for (c = 0; c < 3; c++)
+				{
+					x[c] = self->rest[3 * o + c] - self->rest[3 * v + c];
+					m[c] = self->rest_normals[3 * o + c] - self->rest_normals[3 * v + c];
+				}
+				l = sqrtf (dot (x, x));
+				if (l < 1e-5f)
+					continue;
+				bent += sqrtf (dot (m, m)) / l;
+				n++;
+			}
+		if (n == 0)
+			continue;
+		/* round one way and straight the other: two thirds of it in the mean */
+		bent *= 1.57f / (gfloat) n;
+		if (!(bent > 1.5f / LIMB))
+			continue;
+		thick = find_thickness (self, all, v);
+		if (thick > 0.0f && bent * 0.5f * thick > 0.4f && bent * 0.5f * thick < 3.0f)
+			self->round[v] = CLAMP (0.5f * thick, 0.005f, 0.5f * LIMB);
+	}
 }
 
 PersonSkin *
@@ -543,6 +625,7 @@ _lrg_person_skin_free (PersonSkin *self)
 	g_free (self->most);
 	g_free (self->reach);
 	g_free (self->is_out);
+	g_free (self->round);
 	g_free (self);
 }
 
@@ -776,6 +859,7 @@ _lrg_person_skin_get_net (PersonSkin   *self,
 	out->first = self->first;
 	out->around = self->around;
 	out->leave = self->is_out;
+	out->round = self->round;
 	out->n = self->n;
 	out->n_triangles = self->n_faces;
 	return TRUE;

@@ -263,6 +263,10 @@ near_shape (GroomSpots      *spots,
 					/* the probe has a millimetre */
 					touch.normal = gv_load (one->normal);
 					touch.at = gv_mad (p, touch.normal, deep - 0.001f);
+					/* triangles have two sides and nothing within: hair stays on the one it is on */
+					if ((kind == LRG_PHYSICS_SHAPE_KIND_TRIANGLE_MESH || kind == LRG_PHYSICS_SHAPE_KIND_HEIGHTFIELD) &&
+					    gv_dot (gv_sub (gv_load (spots->from + 3 * (gsize) i), touch.at), touch.normal) < 0.0f)
+						touch.normal = gv_scale (touch.normal, -1.0f);
 					touch.radius = 0.0f;
 					touch.velocity = speed_at (going, touch.at, own, dt);
 					_lrg_groom_spots_add (spots, i, &touch);
@@ -715,6 +719,14 @@ _lrg_groom_near_net (GroomSpots     *spots,
 			touch.normal = gv_unit_or (away, touch.normal);
 		touch.at = gv_mad (touch.at, touch.normal, net->thick);
 		touch.grip = net->grip;
+		if (net->round != NULL && face != G_MAXUINT)
+		{
+			const guint32 *t = net->triangles + 3 * (gsize) face;
+
+			/* all of it round */
+			if (net->round[t[0]] > 0.0f && net->round[t[1]] > 0.0f && net->round[t[2]] > 0.0f)
+				touch.radius = MIN (net->round[t[0]], MIN (net->round[t[1]], net->round[t[2]]));
+		}
 		_lrg_groom_spots_add (spots, i, &touch);
 	}
 	table_clear (&table);
@@ -795,6 +807,17 @@ level_free (gpointer data)
 	g_free (level);
 }
 
+/* somebody new may be in the middle of the hair before the next look */
+static void
+look_again (LrgWorld3D  *world,
+            LrgEntity3D *entity,
+            gpointer     data)
+{
+	(void) world;
+	(void) entity;
+	((Level *) data)->looked = -1.0;
+}
+
 static Level *
 level_of (LrgWorld3D *world)
 {
@@ -807,6 +830,7 @@ level_of (LrgWorld3D *world)
 	level->planes = g_array_new (FALSE, FALSE, sizeof (guint));
 	level->hair = g_ptr_array_new ();
 	g_object_set_data_full (G_OBJECT (world), WORLD_KEY, level, level_free);
+	g_signal_connect (world, "entity-added", G_CALLBACK (look_again), level);
 	return level;
 }
 

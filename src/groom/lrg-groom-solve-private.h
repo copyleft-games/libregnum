@@ -127,7 +127,8 @@ typedef struct
 typedef struct
 {
 	guint       n;
-	gfloat     *points;     /* 3 each, in the world */
+	gfloat     *points;     /* 3 each, in the world: where they will be, about */
+	gfloat     *from;       /* 3 each: where they are */
 	gfloat     *reach;      /* m, how far away something still counts */
 	GroomTouch *touches;    /* GROOM_TOUCHES each */
 	gfloat     *over;       /* how far over each of them it is */

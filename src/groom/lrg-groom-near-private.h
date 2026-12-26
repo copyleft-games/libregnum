@@ -37,6 +37,7 @@ typedef struct
 	const guint32 *around;
 	const guint8  *leave;
 	const guint8  *rims;         /* by corner: at the edge of a sheet, nullable */
+	const gfloat  *round;        /* by corner: m, how round it is there, 0: flat; nullable */
 	guint          n;
 	guint          n_triangles;
 	gfloat         thick;        /* m that it is thicker than it is drawn */

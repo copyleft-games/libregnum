@@ -70,6 +70,7 @@ void
 _lrg_groom_spots_clear (GroomSpots *spots)
 {
 	g_free (spots->points);
+	g_free (spots->from);
 	g_free (spots->reach);
 	g_free (spots->touches);
 	g_free (spots->over);
@@ -566,6 +567,7 @@ _lrg_groom_solve_ask (GroomSolve       *self,
 		spots->n = self->n * per;
 		spots->per = per;
 		spots->points = g_new0 (gfloat, (gsize) spots->n * 3);
+		spots->from = g_new0 (gfloat, (gsize) spots->n * 3);
 		spots->reach = g_new0 (gfloat, spots->n);
 		spots->touches = g_new0 (GroomTouch, (gsize) spots->n * GROOM_TOUCHES);
 		spots->over = g_new0 (gfloat, (gsize) spots->n * GROOM_TOUCHES);
@@ -594,6 +596,9 @@ _lrg_groom_solve_ask (GroomSolve       *self,
 			out[0] = (gfloat) (next.x + self->origin[0]);
 			out[1] = (gfloat) (next.y + self->origin[1]);
 			out[2] = (gfloat) (next.z + self->origin[2]);
+			spots->from[(gsize) at * 3] = (gfloat) (p.x + self->origin[0]);
+			spots->from[(gsize) at * 3 + 1] = (gfloat) (p.y + self->origin[1]);
+			spots->from[(gsize) at * 3 + 2] = (gfloat) (p.z + self->origin[2]);
 			/* those that follow a guide are as far from it as this */
 			spots->reach[at] = 0.045f + 0.6f * (gv_len (own) + gv_len (taken));
 			for (k = 0; k < 3; k++)

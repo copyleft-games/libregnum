@@ -65,6 +65,16 @@ near_free (gpointer data)
 	g_free (near_by);
 }
 
+static void
+look_again (LrgWorld3D  *world,
+            LrgEntity3D *entity,
+            gpointer     data)
+{
+	(void) world;
+	(void) entity;
+	((Crowd *) data)->looked = -1.0;
+}
+
 static GPtrArray *
 people_of (LrgWorld3D *world)
 {
@@ -76,8 +86,9 @@ people_of (LrgWorld3D *world)
 	{
 		crowd = g_new0 (Crowd, 1);
 		g_object_set_data_full (G_OBJECT (world), WORLD_KEY, crowd, crowd_free);
+		g_signal_connect (world, "entity-added", G_CALLBACK (look_again), crowd);
 	}
-	if (crowd->people != NULL && now >= crowd->looked && now < crowd->looked + AGAIN)
+	if (crowd->people != NULL && crowd->looked >= 0.0 && now >= crowd->looked && now < crowd->looked + AGAIN)
 		return crowd->people;
 	crowd->looked = now;
 	g_clear_pointer (&crowd->people, g_ptr_array_unref);
