@@ -984,6 +984,54 @@ test_clothes (void)
 	free_who (&who);
 }
 
+/* Hair that was drawn once and that nobody looks at any more is worked out as coarsely as from afar.
+ * It hangs on: when somebody looks again it is where it would have been.  Where nothing is ever drawn
+ * it is as fine as in every picture. */
+static void
+test_unseen (void)
+{
+	g_autofree gfloat *was[3] = { NULL };
+	gdouble            took[3] = { 0.0 }, off[2] = { 0.0 };
+	guint              n = 0, i, k, f;
+
+	/* 0: never drawn, 1: in every picture, 2: in the first one and the last few */
+	for (i = 0; i < 3; i++)
+	{
+		g_autoptr(LrgWorld3D)    world = lrg_world3d_new ();
+		g_autoptr(LrgRenderList) list = lrg_render_list_new ();
+		g_autoptr(LrgCamera3D)   camera = lrg_camera3d_new ();
+		LrgGroomMotionReport     r;
+		Head                     h;
+
+		new_head (&h, world, 0.2f);
+		lrg_camera3d_set_position_xyz (camera, 0.0f, 1.5f, 1.0f);
+		for (f = 0; f < 240; f++)
+		{
+			if (i == 1 || (i == 2 && (f == 0 || f >= 200)))
+				lrg_world3d_collect_render (world, LRG_CAMERA (camera), list);
+			put_head (&h, 0.0f, 1.5f, 0.0f, 0.5f * sinf (0.05f * f) * (f < 180));
+			lrg_world3d_step (world, 1.0f / 60.0f);
+			lrg_groom_motion_get_report (h.motion, &r);
+			took[i] += f >= 80 && f < 180 ? r.milliseconds / 100.0 : 0.0;
+		}
+		{
+			g_autoptr(LrgMeshData) mesh = drawn (&h);
+			const gfloat          *p = lrg_mesh_data_get_positions (mesh, NULL);
+
+			n = 3 * lrg_mesh_data_get_n_vertices (mesh);
+			was[i] = g_memdup2 (p, n * sizeof (gfloat));
+		}
+		free_head (&h);
+	}
+	for (i = 1; i < 3; i++)
+		for (k = 0; k < n; k++)
+			off[i - 1u] = MAX (off[i - 1u], (gdouble) fabsf (was[i][k] - was[0][k]));
+	g_test_message ("a step takes %.2f ms never drawn, %.2f in every picture, %.2f unseen; off by %.4f and %.4f m", took[0], took[1], took[2], off[0], off[1]);
+	g_assert_cmpfloat (off[0], ==, 0.0);
+	g_assert_cmpfloat (off[1], >, 0.0);
+	g_assert_cmpfloat (off[1], <, 0.03);
+}
+
 int
 main (int    argc,
       char **argv)
@@ -1001,5 +1049,6 @@ main (int    argc,
 	g_test_add_func ("/hair-contact/still", test_still);
 	g_test_add_func ("/hair-contact/own-hand", test_own_hand);
 	g_test_add_func ("/hair-contact/other-hand", test_other_hand);
+	g_test_add_func ("/hair-contact/unseen", test_unseen);
 	return g_test_run ();
 }
