@@ -1309,6 +1309,31 @@ test_level (void)
 	level_end (&level);
 }
 
+/* Who lay there limp, by the older way, before a living body had them: the body they walk
+ * about in stays off as long as physics has them, whoever switched it off. */
+static void
+test_level_was_limp (void)
+{
+	LrgComponent *walks = LRG_COMPONENT (lrg_rigid_body_component_new (LRG_DYNAMICS_BODY_KINEMATIC));
+	Level         level;
+
+	level_begin (&level, FALSE);
+	g_object_ref_sink (walks);
+	lrg_entity3d_add_component (level.entity, walks);
+	level_wait (&level, 0.1);
+	g_assert_true (lrg_component_get_enabled (walks));
+	g_object_set (level.person, "strength", 0.5f, NULL);
+	level_wait (&level, 0.1);
+	g_assert_false (lrg_component_get_enabled (walks));
+	lrg_substance_parts_set (lrg_substance_parts_get_default (), "living", LRG_SUBSTANCE_SWITCH_ON);
+	g_assert_true (lrg_living_component_wake (level.living));
+	level_wait (&level, 0.2);
+	g_assert_nonnull (lrg_living_component_get_body (level.living));
+	g_assert_false (lrg_component_get_enabled (walks));
+	g_object_unref (walks);
+	level_end (&level);
+}
+
 /* A shot through the arm bone, with all three causes, and the same with the part off. */
 static void
 test_level_strike (void)
@@ -1388,6 +1413,35 @@ test_level_ice (void)
 	g_test_message ("38 N s: the head at %.2f m at the lowest on concrete, %.2f on ice", low[0], low[1]);
 	g_assert_cmpfloat (low[0], >, 1.1);
 	g_assert_cmpfloat (low[1], <, 0.7);
+}
+
+/* Dropped onto concrete with soles of rubber, by the numbers of the library: the soles do
+ * not throw him up again as a ball of rubber would, and he comes to stand. */
+static void
+test_level_drop (void)
+{
+	guint stood = 0;
+	guint i;
+
+	for (i = 0; i < 5; i++)
+	{
+		g_autoptr(LrgLayers) layers = lrg_layers_new_from_text ("concrete", NULL);
+		const gfloat         at[3] = { 0.0f, 0.3f + 0.05f * i, 0.0f };
+		gfloat               head[3];
+		Level                level;
+
+		level_begin (&level, TRUE);
+		g_assert_true (lrg_touches_set_body_layers (lrg_touches_get (level.physics), level.ground, layers, 293.15, 0.0, 0.0));
+		lrg_entity3d_set_position (level.entity, at);
+		level_wait (&level, 1.0 / 60.0);
+		g_assert_true (lrg_living_component_wake (level.living));
+		level_wait (&level, 3.0);
+		g_assert_true (lrg_person_component_get_bone_position (level.person, "head", head));
+		stood += head[1] > 1.3f;
+		level_end (&level);
+	}
+	g_test_message ("%u of 5 stand after a drop from 0.3 to 0.5 m onto concrete", stood);
+	g_assert_cmpuint (stood, >=, 4);
 }
 
 /* ==========================================================================
@@ -1477,8 +1531,10 @@ main (int   argc,
 	g_test_add_func ("/living/getting-up", test_getting_up);
 	g_test_add_func ("/living/things", test_things);
 	g_test_add_func ("/living/level", test_level);
+	g_test_add_func ("/living/level/was-limp", test_level_was_limp);
 	g_test_add_func ("/living/level/strike", test_level_strike);
 	g_test_add_func ("/living/level/ice", test_level_ice);
+	g_test_add_func ("/living/level/drop", test_level_drop);
 	g_test_add_func ("/living/cost", test_cost);
 	return g_test_run ();
 }

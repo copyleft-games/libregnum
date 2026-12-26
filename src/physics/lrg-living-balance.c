@@ -49,9 +49,9 @@
 #define SWING_SOFT  (0.5444f)   /* 0 for a foot that is fastest at once, 1 for one that starts gently */
 #define TOES_CLEAR  (0.09081f)  /* m the toes are over the ground on their way */
 #define DORSI       (0.3f)      /* rad an ankle bends up from a right angle */
-#define LAND_BEND   (0.05f)     /* m the legs give in a landing, or as deep as they have to: fitted, the forces of people in the score */
-#define LAND_HOLD   (0.5f)      /* of the holding of a leg, while it brakes a landing: fitted with it */
-#define LAND_STEP   (0.25f)     /* m of need from which on a step is worth more than both legs braking: fitted with them */
+#define LAND_BEND   (0.018f)    /* m the legs give in a landing, or as deep as they have to: fitted, the forces of people in the score */
+#define LAND_HOLD   (0.484f)    /* of the holding of a leg, while it brakes a landing: fitted with it */
+#define LAND_STEP   (0.35f)     /* m of need from which on a step is worth more than both legs braking: fitted with them */
 #define CALM_TIME   (0.5093f)   /* s of a step in peace */
 #define SHIFT_TIME  (0.6f)      /* s the weight takes to go over one foot in peace */
 #define SHIFTED     (0.06654f)  /* m the weight may be from the foot that stays when the other is lifted in peace */

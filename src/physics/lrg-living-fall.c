@@ -20,9 +20,9 @@
 /* Found by a search that rewarded landing on the feet from up to 1.5 m, on floors that
  * bounce and that do not, with the published forces of landings from 0.3 and 0.6 m in the
  * score: fitted to all of that, not measured of anybody. */
-#define TOES_FIRST  (1.3f)     /* rad the toes point down in the air; the ankle ends it before */
-#define REACH_DOWN  (1.0f)     /* of the leg, hip to ankle */
-#define REACH_AHEAD (-0.05f)   /* m the feet are ahead of the weight then */
+#define TOES_FIRST  (0.92f)     /* rad the toes point down in the air; the ankle ends it before */
+#define REACH_DOWN  (1.015f)    /* of the leg, hip to ankle: straight */
+#define REACH_AHEAD (-0.036f)   /* m the feet are ahead of the weight then */
 
 /* an arm points along @way, its elbow bent by @elbow rad, the forearm going to @toward
  * (nullable: as the shoulder turns least) */

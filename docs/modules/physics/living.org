@@ -85,7 +85,7 @@ A push is an impulse and nothing more; a ball, a crate, a door or a car that is 
 | Steps | the foot goes that can catch it: with it down, the point where the body will come to rest lies between the two. The ankle travels there, the foot no more level than an ankle bends, lifted by what the toes need. As many as it takes. They fall when the next foot cannot get there in time; no timer and no dice |
 | Standing better | the weight goes over one foot first, then the other is put beside it |
 | Friction | the ground gives as much along itself as its friction lets it |
-| Landing | legs straight, toes first; then the legs brake over 5 cm, or as deep as they have to, as hard as they are strong. No step before that is done |
+| Landing | legs straight, toes first; then the legs brake over 2 cm, or as deep as they have to, as hard as they are strong. No step before that is done, unless it is far off. Soles do not bounce, an assumption: the library's rubber alone would throw them back up with 0.83 of the speed |
 | Limp | no muscle at all |
 | *Goals of poses* | the arms while falling (to where the ground comes) and swinging for balance, the head away from it, rolling over, hands and knees: a pose is wanted, muscles of limited strength pull towards it. No recorded animation |
 | *Fitted* | the gains of the balance and of getting up, and the poses of rolling over: found by a search that rewarded staying up after pushes, leans of up to 35 degrees and drops, coming to rest and getting onto the feet. How the legs meet the ground was set knowing the forces of people |
@@ -101,9 +101,9 @@ Over onto the belly, flat, up on hands and knees, both feet in under the body, t
 |-------------+------------------------------------------------+--------------------|
 | 0 to 0.15 | 0 | - |
 | 0.2 | 16 | 480 N s |
-| 0.25 | 36 | 490 N s |
-| 0.3 | 43 | 610 N s |
-| 0.35 | 60 | 650 N s |
+| 0.25 | 36 | 500 N s |
+| 0.3 | 42 | 620 N s |
+| 0.35 | 60 | 660 N s |
 
 =lrg_living_body_get_rise_help_used()= has how much it was. Who is too weak, or lies under something, tries four times, longer apart each time, and stays down.
 
@@ -153,7 +153,7 @@ With a [[file:../substance/wounds.org][=wound3d=]] beside it, a bullet does thre
 :PROPERTIES:
 :CUSTOM_ID: living-checks
 :END:
-[[file:../air/physics.org::#checks-living][The table of checks]] has the numbers, those that are off as well. How far off each may be was fixed before the first measurement. When a step back begins and how long it takes, the peaks of landings from 0.30 and 0.60 m (the bend of the legs was chosen knowing them) and what a bullet's momentum does agree. The largest push without a step is just under what is allowed, the largest lean caught with one step is 20 degrees and not 32, and from 1.28 m, where people take more than nine times their weight, his legs give in.
+[[file:../air/physics.org::#checks-living][The table of checks]] has the numbers, those that are off as well. How far off each may be was fixed before the first measurement. When a step back begins and how long it takes, the peaks of landings from 0.30 and 0.60 m (the bend of the legs was chosen knowing them) and what a bullet's momentum does agree. Two of these drops onto a hard floor without bounce agree; over many stances, floors and sideways speeds the mean peaks are 34 and 45 N/kg, a little more than is allowed. The largest push without a step is just under what is allowed, the largest lean caught with one step is 20 degrees and not 32, and from 1.28 m, where people take more than nine times their weight, his legs give in.
 
 ** Limits
 :PROPERTIES:
