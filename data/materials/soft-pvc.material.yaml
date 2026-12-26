@@ -1,0 +1,24 @@
+type: material
+title: PVC, soft, as of beach balls and air beds
+class: plastic
+about: The film of whatever is blown up. Plasticiser makes it a rubber.
+density: 1250 kg/m3
+stiffness: 12 MPa
+poisson-ratio: 0.45
+yield-strength: 14 MPa
+tensile-strength: 16 MPa
+strain-at-break: 2.5
+toughness: 1 MPa m^1/2
+hardness: 8 MPa
+tear-strength: 15 N
+damping: 0.3
+bounce: 0.3
+friction: 0.5
+conductivity: 0.16 W/(m K)
+heat-capacity: 1500 J/(kg K)
+softening-point: 80 C
+water-capacity: 0.003
+sound-family: none
+color: "#5a7fb0"
+sources:
+  guess: density, stiffness, poisson-ratio, yield-strength, tensile-strength, strain-at-break, toughness, hardness, tear-strength, damping, bounce, friction, conductivity, heat-capacity, softening-point, water-capacity, sound-family, color

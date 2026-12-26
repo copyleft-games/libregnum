@@ -5,6 +5,7 @@ density: 556 kg/m3
 porosity: 0.64
 tensile-strength: { value: 40 MPa, wetness: { 0: 1, 0.2: 1.2 } }
 strain-at-break: 0.15
+tear-strength: 18 N
 friction: 0.27
 friction-at-rest: 0.3
 conductivity: { value: 0.04 W/(m K), wetness: { 0: 1, 1: 8 } }
@@ -22,6 +23,7 @@ rot-rate: 7 1/year
 rot-delay: 10 day
 color: "#e8e4da"
 sources:
+  "Nurunnabi et al. 2020, Textile and Leather Review 3(4), 226, figure 1, cotton sheeting 60 x 60 / 20 x 20: 19.6 and 16.5 N": tear-strength
   FSRI Materials and Products Database (materials.fsri.org), Cotton Sheet: density
   "FSRI Materials and Products Database, Cotton Sheet, micro calorimeter: gives burning gas from 305 C (CSIRO in Wool Facts has 255), 14.2 to 14.7 MJ/kg, 6.6 % is left without air": ignition-point, burning-heat, char-share
   engineeringtoolbox.com/thermal-conductivity-d_429.html; wet a guess: conductivity

@@ -400,6 +400,22 @@ gboolean lrg_soft_world_move_collider (LrgSoftWorld *self,
                                        const gfloat *matrix);
 
 /**
+ * lrg_soft_world_get_collider_push:
+ * @self: an #LrgSoftWorld
+ * @collider: its number
+ * @out_push: (out caller-allocates) (array fixed-size=3): N on it by what is soft, a mean over
+ *   the last step in which that moved
+ *
+ * Returns: %FALSE when it is gone
+ *
+ * Since: 0.38
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_soft_world_get_collider_push (LrgSoftWorld *self,
+                                           guint         collider,
+                                           gfloat       *out_push);
+
+/**
  * lrg_soft_world_remove_collider:
  * @self: an #LrgSoftWorld
  * @collider: its number

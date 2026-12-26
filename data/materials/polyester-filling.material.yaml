@@ -1,0 +1,31 @@
+type: material
+title: Polyester filling, hollow, crimped fibres
+class: fibre
+about: The white wadding of pillows and toys. Springs back by itself and hardly minds water. Numbers of the fibres with the air between them.
+density: 14 kg/m3
+porosity: 0.99
+stiffness: 2 kPa
+tensile-strength: 1 kPa
+strain-at-break: 1
+toughness: 200 Pa m^1/2
+hardness: 500 Pa
+fibre-density: 1380 kg/m3
+loft: 0.119 m3/kg
+loft-power: 2.22
+loft-lost: 0.13
+lumps: 0.1
+press-loss: 0.47
+conductivity: { value: 0.040 W/(m K), wetness: { 0: 1, 5: 5 } }
+heat-capacity: 1030 J/(kg K)
+water-capacity: 8
+water-angle: 80 degrees
+bound-water: 0.004
+damping: 0.3
+bounce: 0.05
+color: "#fbfbf8"
+sources:
+  "EP 0 067 684 (Du Pont), total bulk range: 20 g on 15.2 x 15.2 cm stand 14.5 cm high under 6.9 Pa and 1.33 cm under 1379 Pa": loft, loft-power
+  "US 7 682 693, comparative example A: 215.5 mm high the first time and 195.8 the second; 53.3 % of the work comes back": loft-lost, press-loss
+  Morton and Hearle, Physical Properties of Textile Fibres: fibre-density
+  "guess: usual for polyester (PET)": heat-capacity, bound-water
+  guess: density, porosity, stiffness, tensile-strength, strain-at-break, toughness, hardness, lumps, conductivity, water-capacity, water-angle, damping, bounce, color

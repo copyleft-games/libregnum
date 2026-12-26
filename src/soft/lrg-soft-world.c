@@ -44,6 +44,7 @@ typedef struct
 	LrgPhysicsShape *shape;
 	gdouble          x[3], q[4], x0[3], q0[4];
 	SoftGuest        guest;
+	gdouble          push[3];     /* N on it in the last frame that something touched it */
 } Collider;
 
 typedef struct
@@ -501,6 +502,11 @@ find_firmness (const SoftSide *side,
 		for (c = 0; c < 8; c++)
 			mass += 0.125 * body->mass[corners[c]];
 		/* foam that is pressed flat is a good deal harder */
+		if (body->stuffed != NULL)
+		{
+			/* as firm as its curve is there while it is pressed: not by whether it just comes back */
+			return mass / (b * b) + _lrg_soft_stuffed_firmness (body->stuffed, side->on.cell.cell) * body->size;
+		}
 		if (body->numbers.porosity > 0.3 && body->fill[side->on.cell.cell] > 0.0f)
 			more = MAX (body->firm[side->on.cell.cell] / (body->fill[side->on.cell.cell] * body->size * body->size * body->size) - body->tame * body->lame, 0.0);
 		return mass / (b * b) + (body->numbers.stiffness + more) * body->size * MAX (body->fill[side->on.cell.cell], 0.05f);
@@ -1599,6 +1605,10 @@ finish_substep (System         *sys,
 			{
 				sides[s]->on.cell.body->ridden = MAX (sides[s]->on.cell.body->ridden, add);
 				sides[s]->on.cell.body->leans = TRUE;
+				sides[s]->on.cell.body->borne += soft_length (touch->force) * step->h;
+				if (touch->slides && touch->went > 0.0)
+					/* what friction takes: J */
+					sides[s]->on.cell.body->rubbed += touch->slide * soft_length (touch->force) * touch->went;
 			}
 			else if (sides[s]->kind == SOFT_SIDE_STRAND)
 			{
@@ -1765,6 +1775,7 @@ run_island (gpointer data,
 		else
 		{
 			unit->body->at = sys.n;
+			unit->body->borne = unit->body->rubbed = 0.0;
 			sys.n += 3 * unit->body->n;
 			fresh = fresh || unit->body->fresh;
 		}
@@ -1832,6 +1843,19 @@ run_island (gpointer data,
 		if (!do_substep (&sys, &step, run, looks))
 			island->broke = TRUE;
 		finish_substep (&sys, &step);
+	}
+	for (i = 0; i < island->still->len; i++)
+		for (s = 0; s < 3; s++)
+			((SoftGuest *) g_ptr_array_index (island->still, i))->push[s] *= (gdouble) MAX (island->solves, 1u) / n;
+	for (i = 0; i < island->units->len; i++)
+	{
+		LrgSoftBody *body = sys.units[g_array_index (island->units, guint, i)].body;
+
+		if (body != NULL)
+		{
+			body->borne /= run->dt;
+			body->rubbed /= run->dt;
+		}
 	}
 	g_free (sys.schur);
 	g_free (sys.g);
@@ -3182,6 +3206,25 @@ find_drag (LrgSoftWorld *self,
 	}
 }
 
+/* the wind where a soft body is */
+static void
+find_blow (LrgSoftWorld *self,
+           LrgSoftBody  *body)
+{
+	const SoftThing *it = _lrg_soft_thing_look (LRG_SOFT_THING (body));
+	gfloat           at[3], wind[3] = { 0.0f, 0.0f, 0.0f };
+	guint            k;
+
+	for (k = 0; k < 3; k++)
+		at[k] = (gfloat) (0.5 * (it->low[k] + it->high[k]));
+	if (self->blow != NULL)
+		self->blow (at, wind, 3, self->blow_data);
+	else
+		memcpy (wind, self->wind, sizeof wind);
+	for (k = 0; k < 3; k++)
+		body->blown[k] = isfinite (wind[k]) ? wind[k] : 0.0;
+}
+
 static void
 add_unit (GArray       *units,
           LrgSoftThing *thing,
@@ -3627,6 +3670,8 @@ do_frame (LrgSoftWorld *self,
 				lrg_soft_thing_wake (thing);
 			if (body->asleep)
 				continue;
+			if (body->lifts)
+				find_blow (self, body);
 			add_unit (units, thing, NULL, partners, reach, dt);
 			self->report.n_awake++;
 			self->report.n_points += body->n;
@@ -3750,6 +3795,21 @@ do_frame (LrgSoftWorld *self,
 		if (self->physics != NULL)
 			give_back (self, island, dt);
 	}
+	for (t = 0; t < self->colliders->len; t++)
+	{
+		Collider *collider = g_ptr_array_index (self->colliders, t);
+		guint     k;
+
+		memset (collider->push, 0, sizeof collider->push);
+		for (i = 0; i < islands->len; i++)
+		{
+			const Island *island = g_ptr_array_index (islands, i);
+
+			for (j = 0; j < island->still_of->len; j++)
+				for (k = 0; g_ptr_array_index (island->still_of, j) == &collider->guest && k < 3; k++)
+					collider->push[k] += ((const SoftGuest *) g_ptr_array_index (island->still, j))->push[k] / MAX (island->solves, 1u);
+		}
+	}
 	give_back_grains (islands);
 	g_array_unref (self->cross);
 	self->cross = cross;
@@ -3769,7 +3829,7 @@ out:
 		if (LRG_IS_SOFT_RODS (thing))
 			_lrg_soft_rods_end_step (LRG_SOFT_RODS (thing));
 		else
-			_lrg_soft_body_end_step (LRG_SOFT_BODY (thing));
+			_lrg_soft_body_end_step (LRG_SOFT_BODY (thing), dt);
 	}
 	if (self->friction != NULL && self->frame % 64u == 0)
 		g_hash_table_foreach_remove (self->frictions, friction_is_old, self);
@@ -4222,6 +4282,25 @@ lrg_soft_world_move_collider (LrgSoftWorld *self,
 	if (c == NULL)
 		return FALSE;
 	_lrg_soft_read_matrix (matrix, c->x, c->q);
+	return TRUE;
+}
+
+gboolean
+lrg_soft_world_get_collider_push (LrgSoftWorld *self,
+                                  guint         collider,
+                                  gfloat       *out_push)
+{
+	const Collider *c;
+	guint           i, k;
+
+	g_return_val_if_fail (out_push != NULL, FALSE);
+	out_push[0] = out_push[1] = out_push[2] = 0.0f;
+	g_return_val_if_fail (LRG_IS_SOFT_WORLD (self), FALSE);
+	c = find_collider (self, collider, &i);
+	if (c == NULL)
+		return FALSE;
+	for (k = 0; k < 3; k++)
+		out_push[k] = (gfloat) c->push[k];
 	return TRUE;
 }
 

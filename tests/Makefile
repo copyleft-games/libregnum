@@ -250,6 +250,7 @@ TEST_SOURCES := \
 	test-soft-rods.c \
 	test-soft-bodies.c \
 	test-soft-springs.c \
+	test-soft-fillings.c \
 	test-soft-world.c \
 	test-soft-level.c \
 	test-substance-level.c \

@@ -1,0 +1,17 @@
+type: material
+title: Foam, polyurethane, firm, as in seats
+based-on: soft-foam
+about: Buckles at some 3 kPa and gives far at hardly more. What it does when pressed was measured at 38.8 kg/m3.
+density: 38.8 kg/m3
+porosity: 0.968
+stiffness: 59.2 kPa
+yield-strength: 2.96 kPa
+compressive-strength: 2.96 kPa
+press-loss: 0.35
+slow-share: 0.12
+slow-time: 1.5 s
+color: "#ead9a0"
+sources:
+  "Li et al. 2023, BioResources 18(4), 7731, foam FB: density, and 59.2 kPa up to a strain of 0.05, where it buckles": density, stiffness, yield-strength, compressive-strength
+  "guess: solid polyurethane weighs 1200 kg/m3": porosity
+  guess: press-loss, slow-share, slow-time, color

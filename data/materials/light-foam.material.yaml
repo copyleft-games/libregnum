@@ -1,0 +1,17 @@
+type: material
+title: Foam, polyurethane, light and soft
+based-on: soft-foam
+about: As on top of a cheap mattress. What it does when pressed was measured at 24.9 kg/m3.
+density: 24.9 kg/m3
+porosity: 0.979
+stiffness: 26.4 kPa
+yield-strength: 1.32 kPa
+compressive-strength: 1.32 kPa
+press-loss: 0.4
+slow-share: 0.15
+slow-time: 1.5 s
+color: "#f4ecc8"
+sources:
+  "Li et al. 2023, BioResources 18(4), 7731, foam FA: density, and 26.4 kPa up to a strain of 0.05, where it buckles": density, stiffness, yield-strength, compressive-strength
+  "guess: solid polyurethane weighs 1200 kg/m3": porosity
+  guess: press-loss, slow-share, slow-time, color

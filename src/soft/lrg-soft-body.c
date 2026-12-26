@@ -392,6 +392,9 @@ set_fill (LrgSoftBody *self)
 	g_autofree gdouble *points = g_new (gdouble, 3 * self->n_vertices);
 	guint               i, c, k;
 
+	/* what is in a cover says it itself */
+	if (self->stuffed != NULL)
+		return;
 	if (self->shell <= 0.0)
 	{
 		for (c = 0; c < self->n_cells; c++)
@@ -712,6 +715,56 @@ lrg_soft_body_new_ball (const LrgStuff *stuff,
 	return lrg_soft_body_new (stuff, (const gfloat *) points->data, points->len, (const guint32 *) triangles->data, triangles->len, cell, NULL);
 }
 
+LrgSoftBody *
+lrg_soft_body_new_pillow (const LrgStuff *stuff,
+                          const gfloat   *half,
+                          gdouble         cell)
+{
+	g_autoptr(GArray) points = g_array_new (FALSE, FALSE, sizeof (gfloat));
+	g_autoptr(GArray) triangles = g_array_new (FALSE, FALSE, sizeof (guint32));
+	guint             n[2], side, i, j, k;
+
+	g_return_val_if_fail (stuff != NULL && half != NULL, NULL);
+	for (k = 0; k < 3; k++)
+		if (!(half[k] > 0.0f) || !isfinite (half[k]))
+			return NULL;
+	if (!(cell > 0.0) || !isfinite (cell))
+		cell = MAX (half[0], half[2]) / 4.0;
+	for (k = 0; k < 2; k++)
+		n[k] = CLAMP (2u * (guint) ceil (half[2 * k] / (0.4 * cell)), 8u, 64u);
+	for (side = 0; side < 2; side++)
+	{
+		const guint32 first = points->len / 3u;
+
+		for (j = 0; j <= n[1]; j++)
+			for (i = 0; i <= n[0]; i++)
+			{
+				/* closer to each other near the seam, where it is round */
+				const gdouble u = -cos (G_PI * i / n[0]), v = -cos (G_PI * j / n[1]);
+				const gdouble high = pow ((1.0 - pow (fabs (u), 3.0)) * (1.0 - pow (fabs (v), 3.0)), 0.5);
+				/* filled, its sides are drawn in between the corners */
+				const gdouble in = 0.06;
+				const gdouble x = half[0] * u * (1.0 - in * (1.0 - v * v)), z = half[2] * v * (1.0 - in * (1.0 - u * u));
+				gfloat        p[3];
+
+				p[0] = (gfloat) x;
+				p[1] = i == 0 || j == 0 || i == n[0] || j == n[1] ? 0.0f : (gfloat) (side == 0 ? -high * half[1] : high * half[1]);
+				p[2] = (gfloat) z;
+				g_array_append_vals (points, p, 3);
+			}
+		for (j = 0; j < n[1]; j++)
+			for (i = 0; i < n[0]; i++)
+			{
+				const guint32 p = first + i + (n[0] + 1u) * j, q = p + n[0] + 1u;
+				const guint32 up[6] = { p, q + 1u, p + 1u, p, q, q + 1u };
+				const guint32 down[6] = { p, p + 1u, q + 1u, p, q + 1u, q };
+
+				g_array_append_vals (triangles, side == 1u ? up : down, 6);
+			}
+	}
+	return lrg_soft_body_new (stuff, (const gfloat *) points->data, points->len, (const guint32 *) triangles->data, triangles->len, cell, NULL);
+}
+
 /* ==== where it is ==== */
 
 static void
@@ -876,6 +929,7 @@ lrg_soft_body_set_gas (LrgSoftBody *self,
 	self->pressure = skin > 0.0 ? pressure : 0.0;
 	self->leak = leak;
 	self->gas = 1.0;
+	self->hole = 0.0;
 	set_fill (self);
 	self->pace = 0.0;
 	_lrg_soft_body_refresh (self);
@@ -897,6 +951,80 @@ lrg_soft_body_get_volume (LrgSoftBody *self)
 {
 	g_return_val_if_fail (LRG_IS_SOFT_BODY (self), 0.0);
 	return _lrg_soft_body_measure_volume (self);
+}
+
+void
+lrg_soft_body_set_leak (LrgSoftBody *self,
+                        gdouble      area)
+{
+	g_return_if_fail (LRG_IS_SOFT_BODY (self));
+	g_return_if_fail (area >= 0.0 && isfinite (area));
+	self->hole = area;
+	if (area > 0.0)
+		wake_body (self);
+}
+
+gdouble
+lrg_soft_body_get_leak (LrgSoftBody *self)
+{
+	g_return_val_if_fail (LRG_IS_SOFT_BODY (self), 0.0);
+	return self->hole;
+}
+
+/* J/(kg K) of air, and a room: known */
+#define AIR_CONSTANT (287.05)
+#define ROOM         (293.15)
+
+gdouble
+lrg_soft_body_get_gas (LrgSoftBody *self)
+{
+	g_return_val_if_fail (LRG_IS_SOFT_BODY (self), 0.0);
+	return self->shell > 0.0 ? (101325.0 + self->pressure) * self->gas * self->volume / (AIR_CONSTANT * ROOM) : 0.0;
+}
+
+gboolean
+lrg_soft_body_pump (LrgSoftBody *self,
+                    gdouble      mass)
+{
+	gdouble pressure;
+
+	g_return_val_if_fail (LRG_IS_SOFT_BODY (self), FALSE);
+	if (self->shell <= 0.0 || !isfinite (mass) || self->volume <= 0.0)
+		return FALSE;
+	pressure = (101325.0 + self->pressure) * self->gas + mass * AIR_CONSTANT * ROOM / self->volume - 101325.0;
+	if (pressure <= -101325.0 || pressure > 1e8)
+		return FALSE;
+	self->pressure = pressure;
+	self->gas = 1.0;
+	if (self->stuffed != NULL)
+		_lrg_soft_body_refresh (self);
+	wake_body (self);
+	return TRUE;
+}
+
+void
+lrg_soft_body_set_lift (LrgSoftBody *self,
+                        gdouble      density,
+                        gdouble      drag)
+{
+	g_return_if_fail (LRG_IS_SOFT_BODY (self));
+	g_return_if_fail (density >= 0.0 && isfinite (density) && drag >= 0.0 && isfinite (drag));
+	self->lifts = density > 0.0 || drag > 0.0;
+	self->gas_density = density;
+	self->drag = drag;
+	wake_body (self);
+}
+
+gdouble
+lrg_soft_body_get_load (LrgSoftBody *self,
+                        gdouble     *out_rubbed)
+{
+	if (out_rubbed != NULL)
+		*out_rubbed = 0.0;
+	g_return_val_if_fail (LRG_IS_SOFT_BODY (self), 0.0);
+	if (out_rubbed != NULL && !self->asleep)
+		*out_rubbed = self->rubbed;
+	return self->borne;
 }
 
 /* ==== what holds it ==== */
@@ -1057,9 +1185,13 @@ lrg_soft_body_smooth_out (LrgSoftBody *self)
 }
 
 void
-_lrg_soft_body_end_step (LrgSoftBody *self)
+_lrg_soft_body_end_step (LrgSoftBody *self,
+                         gdouble      dt)
 {
 	guint i;
+
+	if (self->stuffed != NULL)
+		_lrg_soft_stuffed_end (self, dt);
 
 	for (i = 0; i < self->frames->len; i++)
 	{
@@ -1180,7 +1312,9 @@ body_save (LrgSoftThing   *thing,
 	const gdouble own[] = { self->shell, self->pressure, self->leak, self->gas, self->pace, self->h, self->swing[0], self->swing[1] };
 	guint         i;
 
-	lrg_state_buffer_write_uint32 (buffer, 2);
+	const gboolean more = self->stuffed != NULL || self->hole > 0.0 || self->lifts;
+
+	lrg_state_buffer_write_uint32 (buffer, more ? 3u : 2u);
 	lrg_state_buffer_write_uint32 (buffer, self->n);
 	lrg_state_buffer_write_uint32 (buffer, self->n_cells);
 	lrg_state_buffer_write_uint32 (buffer, self->frames->len);
@@ -1209,6 +1343,12 @@ body_save (LrgSoftThing   *thing,
 		_lrg_soft_write (buffer, f->q, 4);
 		lrg_state_buffer_write_boolean (buffer, f->known);
 	}
+	if (!more)
+		return;
+	_lrg_soft_write (buffer, &self->hole, 1);
+	lrg_state_buffer_write_boolean (buffer, self->stuffed != NULL);
+	if (self->stuffed != NULL)
+		_lrg_soft_stuffed_save (self, buffer);
 }
 
 static gboolean
@@ -1224,9 +1364,14 @@ body_load (LrgSoftThing   *thing,
 	gdouble             own[8];
 	guint               n_frames, i, k;
 	guint8              flags;
+	guint               version;
+	gdouble             hole = 0.0;
+	gpointer            stuffed = NULL;
 
-	if (lrg_state_buffer_get_remaining (buffer) < 21u || lrg_state_buffer_read_uint32 (buffer) != 2u || lrg_state_buffer_read_uint32 (buffer) != self->n ||
-	    lrg_state_buffer_read_uint32 (buffer) != self->n_cells)
+	if (lrg_state_buffer_get_remaining (buffer) < 21u)
+		return FALSE;
+	version = lrg_state_buffer_read_uint32 (buffer);
+	if ((version != 2u && version != 3u) || (version == 2u && self->stuffed != NULL) || lrg_state_buffer_read_uint32 (buffer) != self->n || lrg_state_buffer_read_uint32 (buffer) != self->n_cells)
 		return FALSE;
 	n_frames = lrg_state_buffer_read_uint32 (buffer);
 	(void) lrg_state_buffer_read_uint32 (buffer);
@@ -1268,7 +1413,17 @@ body_load (LrgSoftThing   *thing,
 		memcpy (f.q0, f.q, sizeof f.q);
 		g_array_append_val (frames, f);
 	}
+	if (version == 3u)
+	{
+		if (!_lrg_soft_read (buffer, &hole, 1) || hole < 0.0 || lrg_state_buffer_get_remaining (buffer) < 1u || lrg_state_buffer_read_boolean (buffer) != (self->stuffed != NULL))
+			return FALSE;
+		if (self->stuffed != NULL && (stuffed = _lrg_soft_stuffed_read (self, buffer)) == NULL)
+			return FALSE;
+	}
 	/* all good */
+	self->hole = hole;
+	if (stuffed != NULL)
+		_lrg_soft_stuffed_take (self, stuffed);
 	if (own[0] != self->shell)
 	{
 		self->shell = own[0];
@@ -1366,6 +1521,7 @@ lrg_soft_body_finalize (GObject *object)
 	g_free (self->block);
 	g_clear_pointer (&self->touches, g_array_unref);
 	g_array_unref (self->frames);
+	_lrg_soft_stuffed_free (self->stuffed);
 	G_OBJECT_CLASS (lrg_soft_body_parent_class)->finalize (object);
 }
 

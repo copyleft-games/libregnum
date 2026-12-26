@@ -521,6 +521,16 @@ static const struct
 		{ "strength-scatter", "1", 0.1, 1e4, 1, 200, NAN, NULL, "Weibull's modulus: how much alike pieces of it are", "weibull-modulus" },
 		{ "strength-by-decade", "1", 0, 1, 0, 0.3, NAN, NULL, "share of its strength lost for each ten times longer it is loaded", NULL },
 	} },
+	{ "filling", {
+		{ "loft", "m3/kg", 1e-6, 1e3, 0.002, 1, NAN, NULL, "room that a kilogram takes when it is shaken up, under 14.8 Pa", "fill-power" },
+		{ "loft-power", "1", 0.1, 20, 1, 5, NAN, NULL, "what it presses back with grows as its density to this power; 3 for straight fibres (van Wyk)", NULL },
+		{ "loft-lost", "1", 0, 0.95, 0, 0.6, NAN, NULL, "share of its height that is gone after it was pressed flat, until it is shaken", NULL },
+		{ "lumps", "1", 0, 1, 0, 1, NAN, NULL, "share of that which shaking does not bring back", NULL },
+		{ "press-loss", "1", 0, 1, 0, 0.95, NAN, NULL, "share of the work that is gone when it is pressed and let go", "hysteresis" },
+		{ "slow-share", "1", 0, 0.95, 0, 0.9, NAN, NULL, "share of a dent that comes and goes slowly", NULL },
+		{ "slow-time", "s", 0, 1e9, 0.01, 1e5, NAN, NULL, "how long two thirds of that take", "recovery-time" },
+		{ "tear-strength", "N", 0, 1e9, 0.5, 1e4, NAN, NULL, "what a sheet with a slit bears before it tears on", "tear-force" },
+	} },
 	{ "surface", {
 		{ "friction", "1", 0, 100, 0.001, 3, 0.5, NULL, "sliding on something hard and dry; see pairs", "friction-coefficient" },
 		{ "friction-wet", "1", 0, 100, 0.001, 3, NAN, "0.7 * friction", "the same with a film of water between them", "wet-friction" },

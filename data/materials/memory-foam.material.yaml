@@ -1,0 +1,22 @@
+type: material
+title: Memory foam
+based-on: soft-foam
+about: Polyurethane near the point where it turns to glass, hard when cold; warm skin sinks in, and the dent takes its time to go.
+density: 86 kg/m3
+porosity: 0.93
+stiffness: { value: 28 kPa, temperature: { -20 C: 58, 0 C: 20, 20 C: 1, 40 C: 0.7 } }
+yield-strength: { value: 1.4 kPa, temperature: { -20 C: 58, 0 C: 20, 20 C: 1, 40 C: 0.7 } }
+compressive-strength: = yield-strength
+press-loss: { temperature: { 0 C: 0.9, 20 C: 0.8, 40 C: 0.6 } }
+slow-share: 0.6
+slow-time: { temperature: { 0 C: 60 s, 20 C: 8 s, 30 C: 3 s, 40 C: 1 s } }
+damping: 0.8
+bounce: 0.05
+color: "#f3efe2"
+sources:
+  "Polymers 18(2) 174 (mdpi.com/2073-4360/18/2/174), foam of 86 kg/m3: some 145, 50, 2.5 and 1.75 kPa at a strain of 0.4 and -20, 0, 20 and 40 C, worked back to where it buckles by the law of lrg_soft_filling_get_pressure()": density, yield-strength
+  "Polymers 18(2) 174, share of the work that is lost, above 0.9 when cold, 0.8 and 0.6": press-loss
+  "guess within the 1 to 20 s that Polymers 18(2) 174 names": slow-time
+  "guess: buckles at a strain of 0.05, as the foams of Li et al. 2023": stiffness
+  "guess: solid polyurethane weighs 1200 kg/m3": porosity
+  guess: slow-share, damping, bounce, color

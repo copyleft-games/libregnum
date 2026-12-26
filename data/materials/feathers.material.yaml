@@ -1,0 +1,34 @@
+type: material
+title: Feathers with some down, as in a cheap pillow
+class: fibre
+about: Small curled feathers with quills, 70 of 100, and down between them. Flattens and has to be shaken.
+density: 15 kg/m3
+porosity: 0.985
+stiffness: 1.5 kPa
+tensile-strength: 500 Pa
+strain-at-break: 1
+toughness: 100 Pa m^1/2
+hardness: 500 Pa
+fibre-density: 1270 kg/m3
+loft: 0.2 m3/kg
+loft-power: 1.5
+loft-lost: 0.22
+lumps: 0.03
+press-loss: 0.47
+conductivity: { value: 0.034 W/(m K), wetness: { 0: 1, 5: 5 } }
+water-capacity: 10
+water-angle: 110 degrees
+damping: 0.4
+bounce: 0.02
+color: "#e6dfd0"
+burning-heat: 17.7 MJ/kg
+char-share: 0.20
+ignition-point: 221 C
+sources:
+  engineeringtoolbox.com/thermal-conductivity-d_429.html, feathers; wet a guess: conductivity
+  "Filshie and Rogers, as quoted by Fuller, thesis, Leeds 2015: keratin of feathers": fibre-density
+  "US 7 682 693, comparative example B (30 % down): 210.4 mm high the first time and 174.4 the second; 53.2 % of the work comes back": loft-lost, press-loss
+  FSRI Materials and Products Database (materials.fsri.org), Feather Pillow Feathers: burning-heat, char-share, ignition-point
+  "guess: as down": loft-power
+  "guess: half the loft of down": loft
+  guess: density, porosity, stiffness, tensile-strength, strain-at-break, toughness, hardness, lumps, water-capacity, water-angle, damping, bounce, color

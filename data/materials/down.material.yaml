@@ -8,6 +8,12 @@ tensile-strength: 500 Pa
 strain-at-break: 1
 toughness: 100 Pa m^1/2
 hardness: 500 Pa
+fibre-density: 1260 kg/m3
+loft: { value: 0.4046 m3/kg, wetness: { 0: 1, 1: 0.4, 5: 0.1 } }
+loft-power: 1.5
+loft-lost: 0.17
+lumps: 0
+press-loss: 0.53
 conductivity: { value: 0.034 W/(m K), wetness: { 0: 1, 5: 5 } }
 water-capacity: 10
 water-angle: 120 degrees
@@ -19,6 +25,10 @@ burning-heat: 17.7 MJ/kg
 char-share: 0.20
 ignition-point: 221 C
 sources:
+  "Fuller, The structure and properties of down feathers, thesis, Leeds 2015, table 3-2, 7.2 and 7.1.5: fill power of 404.6 cm3/g under 14.8 Pa (wet a guess); all of it is back after shaking": fibre-density, loft, lumps
+  "fitted: 1.8 g of goose down pressed to 1.5 mm push back with 2847 Pa (the same thesis, table 7-2)": loft-power
+  "the same thesis, table 7-2: 53 % of the work is lost": press-loss
+  "US 7 682 693, comparative example C (90 % down): 235.2 mm high the first time and 207.9 the second": loft-lost
   engineeringtoolbox.com/thermal-conductivity-d_429.html, feathers; wet a guess: conductivity
   FSRI Materials and Products Database (materials.fsri.org), Feather Pillow Feathers, worked out here from the files of the micro calorimeter as its scripts do, 16.8 to 18.4 MJ/kg, 20 to 21 % left without air: burning-heat, char-share
   FSRI Materials and Products Database (materials.fsri.org), Feather Pillow Feathers, a tenth of its greatest heat in the micro calorimeter from 217 to 225 C: ignition-point
