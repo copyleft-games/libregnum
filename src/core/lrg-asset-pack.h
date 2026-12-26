@@ -13,7 +13,9 @@
  * The rres format is a raylib resource format that supports:
  * - Multiple asset types (textures, sounds, music, raw data)
  * - Optional central directory for name-based lookups
- * - Compression and encryption support
+ *
+ * Compressed and encrypted resources are not read: loading one fails with
+ * %GRL_RESOURCE_PACK_ERROR_NOT_SUPPORTED.
  */
 
 #pragma once
@@ -42,6 +44,8 @@ G_DECLARE_FINAL_TYPE (LrgAssetPack, lrg_asset_pack, LRG, ASSET_PACK, GObject)
  * @LRG_ASSET_PACK_ERROR_RESOURCE_NOT_FOUND: Resource not found in pack
  * @LRG_ASSET_PACK_ERROR_LOAD_FAILED: Failed to load resource
  * @LRG_ASSET_PACK_ERROR_DECRYPT_FAILED: Failed to decrypt resource
+ * @LRG_ASSET_PACK_ERROR_NOT_SUPPORTED: The pack is encrypted, which is not
+ *   supported (since 0.37.4)
  *
  * Error codes for #LrgAssetPack operations.
  */
@@ -51,7 +55,8 @@ typedef enum
     LRG_ASSET_PACK_ERROR_INVALID_FORMAT,
     LRG_ASSET_PACK_ERROR_RESOURCE_NOT_FOUND,
     LRG_ASSET_PACK_ERROR_LOAD_FAILED,
-    LRG_ASSET_PACK_ERROR_DECRYPT_FAILED
+    LRG_ASSET_PACK_ERROR_DECRYPT_FAILED,
+    LRG_ASSET_PACK_ERROR_NOT_SUPPORTED
 } LrgAssetPackError;
 
 LRG_AVAILABLE_IN_ALL
@@ -80,7 +85,10 @@ LrgAssetPack * lrg_asset_pack_new (const gchar  *path,
  * @password: the decryption password
  * @error: (nullable): return location for a #GError
  *
- * Opens an encrypted rres resource pack file.
+ * Opens an rres resource pack file with a password. Decryption is not
+ * supported: a pack with an encrypted resource fails to open with
+ * %LRG_ASSET_PACK_ERROR_NOT_SUPPORTED. One without opens as with
+ * lrg_asset_pack_new().
  *
  * Returns: (transfer full) (nullable): A new #LrgAssetPack, or %NULL on error
  */

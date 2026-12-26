@@ -12,6 +12,7 @@
  */
 
 #include <glib.h>
+#include <glib/gstdio.h>
 #include <libregnum.h>
 
 /* ==========================================================================
@@ -45,6 +46,71 @@ test_asset_pack_new_encrypted_missing (void)
     /* Should fail and return NULL with error set */
     g_assert_null (pack);
     g_assert_nonnull (error);
+}
+
+/*
+ * A pack as LrgPackWriter makes it, and the same with its first resource
+ * marked encrypted or compressed. Neither is undone, so such a resource is
+ * an error, never its packed bytes. In the file the marks are bytes 24
+ * (compression) and 25 (cipher): 16 bytes of header, then type and id.
+ */
+static void
+test_asset_pack_packed_resources (void)
+{
+    static const guint8      text[] = "hello: world\n";
+    g_autoptr(LrgPackWriter) writer = lrg_pack_writer_new ();
+    g_autoptr(LrgAssetPack)  plain = NULL;
+    g_autoptr(GError)        error = NULL;
+    g_autofree gchar        *dir = g_dir_make_tmp ("lrg-asset-pack-XXXXXX", NULL);
+    g_autofree gchar        *path = g_build_filename (dir, "a.rres", NULL);
+    g_autofree gchar        *contents = NULL;
+    g_autofree guint8       *raw = NULL;
+    gsize                    length = 0;
+    gsize                    size = 0;
+    guint                    i;
+
+    lrg_pack_writer_set_cook (writer, FALSE);
+    g_assert_true (lrg_pack_writer_add_bytes (writer, "a.yaml", text, sizeof (text) - 1, &error));
+    g_assert_true (lrg_pack_writer_write_rres (writer, path, &error));
+    g_assert_no_error (error);
+
+    /* A password for a pack that needs none does no harm */
+    plain = lrg_asset_pack_new_encrypted (path, "secret", &error);
+    g_assert_no_error (error);
+    raw = lrg_asset_pack_load_raw (plain, "a.yaml", &size, &error);
+    g_assert_no_error (error);
+    g_assert_cmpmem (raw, size, text, sizeof (text) - 1);
+
+    g_assert_true (g_file_get_contents (path, &contents, &length, NULL));
+    g_assert_cmpuint (length, >, 26);
+    for (i = 24; i <= 25; i++)
+    {
+        g_autoptr(LrgAssetPack) pack = NULL;
+        guint8                 *data;
+
+        g_assert_cmpint (contents[i], ==, 0);
+        contents[i] = 1;
+        g_assert_true (g_file_set_contents (path, contents, (gssize) length, NULL));
+        contents[i] = 0;
+
+        pack = lrg_asset_pack_new_encrypted (path, "secret", &error);
+        if (i == 25)
+        {
+            g_assert_null (pack);
+            g_assert_error (error, LRG_ASSET_PACK_ERROR, LRG_ASSET_PACK_ERROR_NOT_SUPPORTED);
+            g_clear_error (&error);
+            pack = lrg_asset_pack_new (path, &error);
+        }
+        g_assert_no_error (error);
+        g_assert_nonnull (pack);
+
+        data = lrg_asset_pack_load_raw (pack, "a.yaml", &size, &error);
+        g_assert_null (data);
+        g_assert_error (error, GRL_RESOURCE_PACK_ERROR, GRL_RESOURCE_PACK_ERROR_NOT_SUPPORTED);
+        g_clear_error (&error);
+    }
+    g_remove (path);
+    g_rmdir (dir);
 }
 
 static void
@@ -112,6 +178,7 @@ main (int   argc,
 
     g_test_add_func ("/asset-pack/new-missing", test_asset_pack_new_missing);
     g_test_add_func ("/asset-pack/new-encrypted-missing", test_asset_pack_new_encrypted_missing);
+    g_test_add_func ("/asset-pack/packed-resources", test_asset_pack_packed_resources);
     g_test_add_func ("/asset-pack/type-registration", test_asset_pack_type_registration);
     g_test_add_func ("/asset-pack/load-raw-missing", test_asset_pack_load_raw_missing);
     g_test_add_func ("/asset-pack/contains-missing", test_asset_pack_contains_missing);

@@ -27,6 +27,7 @@ The annotated git tag is the release. This page is the human notes. =ROADMAP.md=
 - *Fix*: the MCP tools for mouse buttons, gamepad buttons and axes said that a name they do not know was pressed.
 - *A DLC that is not owned does not load* ([[file:modules/mod/mod.org::#lrg_mod_load][page]]): =lrg_mod_load()= asks =lrg_mod_can_load()=. The =ownership: method:= of a manifest is read as documented; only =ownership_method:= was, so such a DLC counted as owned. Ownership by license file works; it always failed.
 - *min_version of a mod's dependency counts* ([[file:modules/mod/mod-manager.org::#lrg_mod_manager_load_all][page]]): a mod whose required dependency is older is not loaded.
+- *Encrypted and compressed asset packs say that they are not supported* ([[file:modules/core/asset-pack.org::#encrypted-pack][page]]), =LRG_ASSET_PACK_ERROR_NOT_SUPPORTED= and =GRL_RESOURCE_PACK_ERROR_NOT_SUPPORTED=, instead of handing out bytes nothing can read.
 
 ** 0.37.3
 :PROPERTIES:
