@@ -264,6 +264,7 @@ TEST_SOURCES := \
 	test-flesh-level.c \
 	test-skin-ground.c \
 	test-soft-bench.c \
+	test-soft-start.c \
 	test-soft-things.c \
 	test-soft-world.c \
 	test-soft-level.c \

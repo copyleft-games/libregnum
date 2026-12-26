@@ -21,6 +21,7 @@
 #include "../save/lrg-save-context.h"
 #include "../save/lrg-saveable.h"
 #include "../soft/lrg-flesh-private.h"
+#include "../soft/lrg-soft-body.h"
 #include "../soft/lrg-soft-level.h"
 #include "../substance/lrg-make-level-private.h"
 #include "../substance/lrg-substance-parts.h"
@@ -103,6 +104,7 @@ struct _LrgFleshComponent
 	gfloat             *palette;
 	PersonSkin         *ground;      /* what cloth and hair lie on; NULL until something does */
 	gdouble             posed_at;    /* s of the steps of the level, when that was last posed */
+	gdouble             beds_at;     /* s, when it was last asked what is soft there */
 	gboolean            carries;     /* the cloth that is about to step */
 	gchar              *save_id;
 	GBytes             *past;        /* a save that waits for the body */
@@ -510,6 +512,84 @@ is_part (guint    body,
 	return FALSE;
 }
 
+/* what is soft in the level, and takes room */
+static void
+find_beds (LrgFleshComponent *self)
+{
+	g_autoptr(GArray) beds = NULL;
+	LrgSoftWorld     *soft = lrg_substance_part_is_on (G_OBJECT (lrg_component_get_entity (LRG_COMPONENT (self))), "soft") ? lrg_soft_world_get_for_level (self->world) : NULL;
+	guint             i, k;
+
+	self->beds_at = lrg_world3d_get_fixed_time (self->world);
+	for (i = 0; soft != NULL && i < lrg_soft_world_get_n_things (soft); i++)
+	{
+		LrgSoftThing *thing = lrg_soft_world_get_thing (soft, i);
+		gfloat        both[6];
+
+		if (!LRG_IS_SOFT_BODY (thing) || !lrg_soft_thing_get_bounds (thing, both, both + 3))
+			continue;
+		if (beds == NULL)
+			beds = g_array_new (FALSE, FALSE, 6 * sizeof (gfloat));
+		for (k = 0; k < 3; k++)
+		{
+			both[k] -= 0.04f;
+			both[3 + k] += 0.04f;
+		}
+		g_array_append_vals (beds, both, 1);
+	}
+	_lrg_person_skin_set_beds (self->ground, beds);
+}
+
+/* A corner of cloth that got through a mattress while somebody fell on both comes to the top
+ * again.  It would lie below, and all of the cloth be drawn after it. */
+static void
+free_corners (LrgFleshComponent *self,
+              LrgCloth          *cloth)
+{
+	LrgSoftWorld *soft = self->ground != NULL && lrg_substance_part_is_on (G_OBJECT (lrg_component_get_entity (LRG_COMPONENT (self))), "soft") ? lrg_soft_world_get_for_level (self->world) : NULL;
+	guint         i, v, q;
+
+	for (i = 0; soft != NULL && i < lrg_soft_world_get_n_things (soft); i++)
+	{
+		LrgSoftThing *thing = lrg_soft_world_get_thing (soft, i);
+		const gfloat *at, *p, *n;
+		gfloat        low[3], high[3];
+		guint         many, n_spots;
+
+		if (!LRG_IS_SOFT_BODY (thing) || !lrg_soft_thing_get_bounds (thing, low, high))
+			continue;
+		p = lrg_soft_thing_get_points (thing, &n_spots);
+		n = lrg_soft_body_get_normals (LRG_SOFT_BODY (thing), NULL);
+		at = lrg_cloth_get_positions (cloth, &many);
+		for (v = 0; p != NULL && n != NULL && v + 2 < many; v += 3)
+		{
+			gfloat  best = 0.15f * 0.15f, by[3] = { 0.0f, 0.0f, 0.0f };
+			gfloat *plane;
+
+			/* what hangs down beside it is where it belongs */
+			if (at[v] < low[0] + 0.03f || at[v] > high[0] - 0.03f || at[v + 2] < low[2] + 0.03f || at[v + 2] > high[2] - 0.03f ||
+			    at[v + 1] < low[1] - 0.03f || at[v + 1] > low[1] + 0.5f * (high[1] - low[1]) || lrg_cloth_is_pinned (cloth, v / 3))
+				continue;
+			for (q = 0; q + 2 < n_spots; q += 3)
+			{
+				const gfloat x = p[q] - at[v], z = p[q + 2] - at[v + 2];
+
+				if (n[q + 1] < 0.4f || x * x + z * z >= best)
+					continue;
+				best = x * x + z * z;
+				by[1] = p[q + 1] - at[v + 1];
+			}
+			if (by[1] <= 0.04f)
+				continue;
+			_lrg_cloth_shift_vertex (cloth, v / 3, by);
+			/* what holds it off the lower side would take it back there */
+			plane = _lrg_cloth_peek_vertex_plane (cloth, v / 3);
+			if (plane != NULL)
+				memset (plane, 0, 4 * sizeof *plane);
+		}
+	}
+}
+
 /* the bodies of somebody whose skin keeps the cloth off */
 static gboolean
 passes_body (guint    body,
@@ -551,8 +631,12 @@ _lrg_flesh_component_hold_cloth (LrgWorld3D *world,
 		/* nobody is longer than this from the hips on */
 		for (k = 0; k < 3 && is_near; k++)
 			is_near = (&root.position_x)[k] > low[k] - 2.2f && (&root.position_x)[k] < high[k] + 2.2f;
-		self->carries = is_near && ensure_ground (self) != NULL &&
+		if (is_near && ensure_ground (self) != NULL && self->beds_at != lrg_world3d_get_fixed_time (world))
+			find_beds (self);
+		self->carries = is_near && self->ground != NULL &&
 		                _lrg_person_skin_hold (self->ground, cloth, (gfloat) (lrg_world3d_get_fixed_time (world) - self->posed_at) + step);
+		if (self->carries)
+			free_corners (self, cloth);
 		any = any || self->carries;
 	}
 	if (any)
@@ -980,6 +1064,7 @@ lrg_flesh_component_init (LrgFleshComponent *self)
 	self->tension = -1.0f;
 	self->generation = G_MAXUINT64;
 	self->unseen = 2.0f * UNSEEN;
+	self->beds_at = -1.0;
 	for (i = 0; i < N_SAYS; i++)
 		self->settings[i] = (gfloat) says[i].real;
 }

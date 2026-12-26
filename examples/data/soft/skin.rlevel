@@ -3,7 +3,7 @@
 #
 # Copyright 2026 Ben Doty
 #
-# A blanket falls on somebody of 105 kg who lies on a bed, and a ball on both.
+# A blanket falls on somebody of 105 kg who lies on a bench, and a ball on both.
 type: level
 name: skin
 default_view: 3d
@@ -22,27 +22,21 @@ nodes:
     transform: {location: [0, -0.1, 0]}
     visual: {kind: primitive, primitive: cube, material: {color: [0.42, 0.29, 0.18, 1], roughness: 0.7}, params: {size_x: 8, size_y: 0.2, size_z: 8}}
     physics: {body: static, shapes: [{kind: box, half_extents: [4, 0.1, 4]}]}
-  - name: Bedstead
-    transform: {location: [0.9, 0.14, 0]}
-    visual: {kind: primitive, primitive: cube, material: {color: [0.30, 0.20, 0.12, 1], roughness: 0.6}, params: {size_x: 2.04, size_y: 0.28, size_z: 1.04}}
-    physics: {body: static, shapes: [{kind: box, half_extents: [1.02, 0.14, 0.52]}]}
-  - name: Mattress
-    transform: {location: [0.9, 0.38, 0]}
-    components:
-      - {type: mesh-renderer, props: {color-r: 0.66, color-g: 0.67, color-b: 0.70, roughness: 0.92}}
-      - {type: cushion3d, props: {shape: box, layers: "springs 0.14, seat-foam 0.04, wool-filling", size-x: 2.0, size-y: 0.2, size-z: 1.0, held: bottom}}
+  - name: Bench
+    transform: {location: [0.9, 0.24, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.36, 0.25, 0.15, 1], roughness: 0.6}, params: {size_x: 2.1, size_y: 0.48, size_z: 1.1}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [1.05, 0.24, 0.55]}]}
   - name: Sam
     transform: {location: [1.78, 0.66, 0], rotation: [0, 0, 1.5708]}
     components:
-      - {type: person3d, props: {person-path: ../wound/shirt.person.yaml, body-mass: 105}}
-      - {type: living3d, props: {female: 0, rises: false, always: true, strength: 0}}
+      - {type: person3d, props: {person-path: ../wound/shirt.person.yaml, body-mass: 105, strength: 0}}
       - {type: flesh3d, props: {female: 0, swell: 1}}
   - name: Blanket
-    transform: {location: [0.42, 1.6, -0.75], rotation: [-1.5708, 0, 0]}
+    transform: {location: [0.42, 4.2, -0.75], rotation: [-1.5708, 0, 0]}
     components:
-      - {type: cloth3d, props: {columns: 65, rows: 65, width: 1.5, height: 1.5, pin-edges: none, thickness: 0.018, density: 0.45, friction: 0.6, drag: 0.5, bend-compliance: 0.2, color-r: 0.13, color-g: 0.05, color-b: 0.05}}
+      - {type: cloth3d, props: {columns: 65, rows: 65, width: 1.5, height: 1.5, pin-edges: none, thickness: 0.018, density: 0.45, friction: 0.25, drag: 0.5, bend-compliance: 0.2, color-r: 0.13, color-g: 0.05, color-b: 0.05}}
   - name: Ball
-    transform: {location: [0.68, 4.6, 0]}
+    transform: {location: [0.72, 6.6, 0]}
     components:
       - {type: mesh-renderer, props: {primitive: uv-sphere, radius: 0.12, color-r: 0.10, color-g: 0.25, color-b: 0.45, roughness: 0.5}}
       - {type: collider3d, props: {kind: sphere, radius: 0.12}}

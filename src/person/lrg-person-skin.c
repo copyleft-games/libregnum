@@ -24,9 +24,13 @@
 
 #define REACH    LRG_PERSON_SKIN_REACH
 #define LEVEL    (0u)         /* of detail: that of who is near */
-#define UNDER    (0.04f)      /* m: skin that has clothes this near over it is not met */
+#define UNDER    (0.022f)     /* m: skin that has clothes this near over it is not met */
+#define HEM      (0.07f)      /* m */
+#define LONGEST  (0.05f)      /* m: of an edge; a face is found by its corners, within REACH */
 #define WELD     (1e-4f)      /* m */
+#define LAIN_ON  (G_MAXUINT32 - 1u)  /* a mark: they lie on it, or it is between two of their limbs */
 #define THROUGH  (0.2f)       /* m: as far as something may be in a body and still belong on it */
+#define HARDLY   (0.04f)      /* m */
 #define AROUND   (0.45f)      /* m from a bone at which its skin may be */
 #define FASTEST  (8.0f)       /* m/s of skin that takes cloth along: more is a jump */
 
@@ -60,6 +64,7 @@ struct _PersonSkin
 	gfloat   *normals;        /* 3 */
 	gfloat    low[3];         /* of the grid */
 	guint     size[3];
+	GArray   *beds;           /* nullable */
 	GArray   *cells;          /* guint32: first of each in @listed */
 	guint32  *listed;
 };
@@ -132,6 +137,133 @@ sew (Sewn              *in,
 	return number;
 }
 
+/* the place half way between two, once for each pair */
+static guint32
+halve (Sewn       *in,
+       GHashTable *halves,
+       guint32     a,
+       guint32     b)
+{
+	const guint64 key = ((guint64) MIN (a, b) << 32) | MAX (a, b);
+	const guint32 ends[2] = { a, b };
+	guint16       joints[8], out_joints[4] = { 0, 0, 0, 0 };
+	gfloat        weights[8], out_weights[4] = { 0.0f, 0.0f, 0.0f, 0.0f }, p[3], all = 0.0f;
+	gint64       *own;
+	guint         number = GPOINTER_TO_UINT (g_hash_table_lookup (halves, &key)), n = 0, e, i, k;
+
+	if (number > 0)
+		return number - 1;
+	for (k = 0; k < 3; k++)
+		p[k] = 0.5f * (g_array_index (in->rest, gfloat, 3 * a + k) + g_array_index (in->rest, gfloat, 3 * b + k));
+	for (e = 0; e < 2; e++)
+		for (k = 0; k < 4; k++)
+		{
+			const guint16 joint = g_array_index (in->joints, guint16, 4 * ends[e] + k);
+			const gfloat  w = g_array_index (in->weights, gfloat, 4 * ends[e] + k);
+
+			for (i = 0; i < n && joints[i] != joint; i++)
+				;
+			if (i == n)
+			{
+				joints[n] = joint;
+				weights[n++] = 0.0f;
+			}
+			weights[i] += 0.5f * w;
+		}
+	/* the four that hold it most */
+	for (k = 0; k < 4 && k < n; k++)
+	{
+		guint most = 0;
+
+		for (i = 1; i < n; i++)
+			if (weights[i] > weights[most])
+				most = i;
+		out_joints[k] = joints[most];
+		out_weights[k] = MAX (weights[most], 0.0f);
+		weights[most] = -1.0f;
+		all += out_weights[k];
+	}
+	for (k = 0; k < 4 && all > 0.0f; k++)
+		out_weights[k] /= all;
+	number = in->rest->len / 3;
+	g_array_append_vals (in->rest, p, 3);
+	g_array_append_vals (in->joints, out_joints, 4);
+	g_array_append_vals (in->weights, out_weights, 4);
+	own = g_new (gint64, 1);
+	memcpy (own, &key, sizeof *own);
+	g_hash_table_insert (halves, own, GUINT_TO_POINTER (number + 1));
+	return number;
+}
+
+/* Trousers have faces as long as a thigh.  Whether an edge is halved goes by the edge alone,
+ * so that both of its faces agree and no slit opens. */
+static void
+halve_long_edges (Sewn *in)
+{
+	guint turn, f, k, j;
+
+	for (turn = 0; turn < 5; turn++)
+	{
+		g_autoptr(GHashTable) halves = g_hash_table_new_full (g_int64_hash, g_int64_equal, g_free, NULL);
+		GArray               *faces = g_array_sized_new (FALSE, FALSE, sizeof (guint32), in->faces->len);
+
+		for (f = 0; f + 2 < in->faces->len; f += 3)
+		{
+			guint32  t[3], half[3];
+			gboolean is_long[3];
+			guint    many = 0;
+
+			for (k = 0; k < 3; k++)
+				t[k] = g_array_index (in->faces, guint32, f + k);
+			for (k = 0; k < 3; k++)
+			{
+				gfloat d = 0.0f;
+
+				for (j = 0; j < 3; j++)
+				{
+					const gfloat x = g_array_index (in->rest, gfloat, 3 * t[k] + j) - g_array_index (in->rest, gfloat, 3 * t[(k + 1) % 3] + j);
+
+					d += x * x;
+				}
+				is_long[k] = d > LONGEST * LONGEST;
+				many += is_long[k];
+				half[k] = is_long[k] ? halve (in, halves, t[k], t[(k + 1) % 3]) : 0;
+			}
+			if (many == 0)
+				g_array_append_vals (faces, t, 3);
+			else if (many == 3)
+			{
+				const guint32 own[12] = { t[0], half[0], half[2], half[0], t[1], half[1], half[2], half[1], t[2], half[0], half[1], half[2] };
+
+				g_array_append_vals (faces, own, 12);
+			}
+			else
+			{
+				/* turned so that edge 0 is halved, and with two of them edge 1 as well */
+				for (k = 0; !(is_long[k] && (many == 1 || is_long[(k + 1) % 3])); k++)
+					;
+				if (many == 1)
+				{
+					const guint32 own[6] = { t[k], half[k], t[(k + 2) % 3], half[k], t[(k + 1) % 3], t[(k + 2) % 3] };
+
+					g_array_append_vals (faces, own, 6);
+				}
+				else
+				{
+					const guint32 a = t[k], b = t[(k + 1) % 3], c = t[(k + 2) % 3], ab = half[k], bc = half[(k + 1) % 3];
+					const guint32 own[9] = { ab, b, bc, a, ab, bc, a, bc, c };
+
+					g_array_append_vals (faces, own, 9);
+				}
+			}
+		}
+		g_array_unref (in->faces);
+		in->faces = faces;
+		if (g_hash_table_size (halves) == 0)
+			break;
+	}
+}
+
 /* Something of the body lies between this face and the open: a shirt over skin, or the
  * inside of a shirt.  From below whatever is outermost, one looks at the back of it. */
 static gboolean
@@ -154,7 +286,29 @@ is_under (LrgMeshSurface *all,
 		return TRUE;
 	for (k = 0; k < 3; k++)
 		from[k] = (a[k] + b[k] + c[k]) / 3.0f + 5e-4f * n[k];
-	return lrg_mesh_surface_ray_cast (all, from, n, UNDER, &hit) && (hit.backface || hit.distance < 0.4f * UNDER);
+	return lrg_mesh_surface_ray_cast (all, from, n, UNDER, &hit) && (hit.backface || hit.distance < 0.6f * UNDER);
+}
+
+/* Whether what is seen of this part comes as near as a hem goes up when somebody bends or
+ * lies down: then it is bare. */
+static gboolean
+is_at_hem (const gfloat  *p,
+           const guint32 *t,
+           gsize          n_t,
+           const guint8  *under,
+           const gfloat  *at)
+{
+	gsize f;
+
+	/* one of three is enough: they are millimetres apart */
+	for (f = 0; f + 2 < n_t; f += 9)
+	{
+		const gfloat *q = p + 3 * (gsize) t[f];
+
+		if (!under[f / 3] && (q[0] - at[0]) * (q[0] - at[0]) + (q[1] - at[1]) * (q[1] - at[1]) + (q[2] - at[2]) * (q[2] - at[2]) < HEM * HEM)
+			return TRUE;
+	}
+	return FALSE;
 }
 
 static void
@@ -231,6 +385,7 @@ _lrg_person_skin_new (LrgPerson *person,
 			gfloat             low[3], high[3];
 			gsize              n_t, f;
 			guint              layer;
+			g_autofree guint8 *under = NULL;
 
 			if (mesh == NULL || lrg_mesh_data_get_n_vertices (mesh) == 0)
 				mesh = lrg_person_get_part_mesh (person, i, 0);
@@ -250,11 +405,14 @@ _lrg_person_skin_new (LrgPerson *person,
 				continue;
 			}
 			in.known = g_hash_table_new_full (g_int64_hash, g_int64_equal, g_free, NULL);
+			under = g_new0 (guint8, n_t / 3 + 1);
+			for (f = 0; f + 2 < n_t; f += 3)
+				under[f / 3] = is_under (surface, p + 3 * (gsize) t[f], p + 3 * (gsize) t[f + 1], p + 3 * (gsize) t[f + 2]);
 			for (f = 0; f + 2 < n_t; f += 3)
 			{
 				guint32 own[3];
 
-				if (is_under (surface, p + 3 * (gsize) t[f], p + 3 * (gsize) t[f + 1], p + 3 * (gsize) t[f + 2]))
+				if (under[f / 3] && !is_at_hem (p, t, n_t, under, p + 3 * (gsize) t[f]))
 					continue;
 				for (k = 0; k < 3; k++)
 					own[k] = sew (&in, mesh, t[f + k]);
@@ -268,6 +426,7 @@ _lrg_person_skin_new (LrgPerson *person,
 	}
 	if (in.faces->len > 0)
 	{
+		halve_long_edges (&in);
 		self = g_new0 (PersonSkin, 1);
 		self->flesh = g_object_ref (flesh);
 		self->swell = swell;
@@ -308,6 +467,7 @@ _lrg_person_skin_free (PersonSkin *self)
 		return;
 	g_object_unref (self->flesh);
 	g_array_unref (self->cells);
+	g_clear_pointer (&self->beds, g_array_unref);
 	g_free (self->rest);
 	g_free (self->rest_normals);
 	g_free (self->joints);
@@ -643,8 +803,11 @@ find (PersonSkin   *self,
 	{
 		gfloat       q[3], n[3], v[3];
 		const gfloat d = look_at_face (self, *mark, point, q, n, v);
+		/* one that is out of all of them went round, unless it is hardly through */
+		const gfloat most = face != G_MAXUINT && (point[0] - on[0]) * normal[0] + (point[1] - on[1]) * normal[1] + (point[2] - on[2]) * normal[2] > 0.0f ? HARDLY : THROUGH;
 
-		if (unit (n) > 1e-6f && d < THROUGH * THROUGH && (point[0] - q[0]) * n[0] + (point[1] - q[1]) * n[1] + (point[2] - q[2]) * n[2] < 0.0f &&
+		if (unit (n) > 1e-6f && d < most * most && (point[0] - q[0]) * n[0] + (point[1] - q[1]) * n[1] + (point[2] - q[2]) * n[2] < 0.0f &&
+		    /* another side */
 		    (face == G_MAXUINT || dot (n, normal) < 0.3f * sqrtf (dot (normal, normal))))
 		{
 			memcpy (out_plane, n, sizeof n);
@@ -653,8 +816,9 @@ find (PersonSkin   *self,
 			return TRUE;
 		}
 	}
+	/* what is in there is on no side yet */
 	if (mark != NULL)
-		*mark = face;
+		*mark = face != G_MAXUINT && (point[0] - on[0]) * normal[0] + (point[1] - on[1]) * normal[1] + (point[2] - on[2]) * normal[2] > -0.005f ? face : G_MAXUINT32;
 	if (face == G_MAXUINT)
 		return FALSE;
 	if (unit (normal) < 1e-6f)
@@ -667,6 +831,100 @@ find (PersonSkin   *self,
 		memcpy (normal, away, sizeof normal);
 	memcpy (out_plane, normal, sizeof normal);
 	out_plane[3] = dot (normal, on);
+	return TRUE;
+}
+
+void
+_lrg_person_skin_set_beds (PersonSkin *self,
+                           GArray     *beds)
+{
+	g_clear_pointer (&self->beds, g_array_unref);
+	self->beds = beds != NULL ? g_array_ref (beds) : NULL;
+}
+
+/* whether skin that looks down at @point lies on something soft */
+static gboolean
+is_lain_on (PersonSkin   *self,
+            const gfloat *point,
+            const gfloat *plane)
+{
+	guint i;
+
+	if (self->beds == NULL || plane[1] > -0.1f)
+		return FALSE;
+	for (i = 0; i < self->beds->len; i++)
+	{
+		const gfloat *b = (const gfloat *) (gconstpointer) self->beds->data + 6 * i;
+
+		if (point[0] > b[0] && point[0] < b[3] && point[1] > b[1] && point[1] < b[4] && point[2] > b[2] && point[2] < b[5])
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/* Whether there is less room than @room at @point between the skin with the normal @plane and
+ * what looks at it: between two legs, below an arm.  Cloth that thick stays where it opens,
+ * and gets no deeper than it is: @plane becomes that. */
+static gboolean
+is_crevice (PersonSkin   *self,
+            const gfloat *point,
+            gfloat        room,
+            gfloat       *plane,
+            gfloat       *velocity)
+{
+	const guint32 *cells = (const guint32 *) (gconstpointer) self->cells->data;
+	const gfloat   over = dot (plane, point) - plane[3];
+	const gfloat   reach = MIN (room - over, REACH);
+	gfloat         best = reach * reach, out[3];
+	gint           from[3], to[3], c[3];
+	guint          facing = G_MAXUINT, i, k;
+
+	/* what is in one of the two, or lies on it more closely than it is thick, comes off first */
+	if (!(reach > 0.0f) || over < 0.4f * room)
+		return FALSE;
+	for (k = 0; k < 3; k++)
+	{
+		const gint in = (gint) floorf ((point[k] - self->low[k]) / REACH);
+
+		from[k] = MAX (in - 1, 0);
+		to[k] = MIN (in + 1, (gint) self->size[k] - 1);
+		if (from[k] > to[k])
+			return FALSE;
+	}
+	for (c[2] = from[2]; c[2] <= to[2]; c[2]++)
+		for (c[1] = from[1]; c[1] <= to[1]; c[1]++)
+		{
+			const guint row = ((guint) c[2] * self->size[1] + (guint) c[1]) * self->size[0];
+
+			for (i = cells[row + (guint) from[0]]; i < cells[row + (guint) to[0] + 1u]; i++)
+			{
+				const gfloat *q = self->at + 3 * (gsize) self->listed[i], *n = self->normals + 3 * (gsize) self->listed[i];
+				const gfloat  x = q[0] - point[0], y = q[1] - point[1], z = q[2] - point[2];
+				const gfloat  d = x * x + y * y + z * z;
+
+				/* it looks here, and lies on the other side of the point */
+				if (d < best && dot (n, plane) < -0.3f && x * plane[0] + y * plane[1] + z * plane[2] > 0.0f)
+				{
+					best = d;
+					facing = self->listed[i];
+				}
+			}
+		}
+	if (facing == G_MAXUINT)
+		return FALSE;
+	for (k = 0; k < 3; k++)
+	{
+		out[k] = plane[k] + self->normals[3 * (gsize) facing + k];
+		velocity[k] = 0.5f * (velocity[k] + self->velocity[3 * (gsize) facing + k]);
+	}
+	/* straight between two walls: against its weight */
+	if (unit (out) < 0.3f)
+	{
+		out[0] = out[2] = 0.0f;
+		out[1] = 1.0f;
+	}
+	memcpy (plane, out, sizeof out);
+	plane[3] = dot (out, point);
 	return TRUE;
 }
 
@@ -732,8 +990,22 @@ _lrg_person_skin_hold (PersonSkin *self,
 
 		if (lrg_cloth_is_pinned (cloth, i / 3) || !find (self, at + i, &marks[i / 3], plane, velocity))
 			continue;
+		if (is_lain_on (self, at + i, plane))
+		{
+			/* skin that looks down would push it into the bed: there it is the bed's alone */
+			marks[i / 3] = LAIN_ON;
+			continue;
+		}
+		if (is_crevice (self, at + i, 2.0f * thickness, plane, velocity))
+		{
+			plane[3] += ahead * dot (plane, velocity);
+			(void) _lrg_cloth_set_vertex_ground (cloth, i / 3, plane, velocity);
+			marks[i / 3] = LAIN_ON;
+			continue;
+		}
 		plane[3] += thickness + ahead * dot (plane, velocity);
-		_lrg_cloth_set_vertex_ground (cloth, i / 3, plane, velocity);
+		if (!_lrg_cloth_set_vertex_ground (cloth, i / 3, plane, velocity))
+			marks[i / 3] = LAIN_ON;
 	}
 	return TRUE;
 }
@@ -755,15 +1027,20 @@ _lrg_person_skin_push (PersonSkin *self,
 	for (i = 0; i + 2 < n; i += 3)
 	{
 		gfloat plane[4], velocity[3], by[3], deep;
+		guint  tries;
 
-		if (lrg_cloth_is_pinned (cloth, i / 3) || !find (self, at + i, &marks[i / 3], plane, velocity))
+		if (marks[i / 3] == LAIN_ON || lrg_cloth_is_pinned (cloth, i / 3))
 			continue;
-		deep = plane[3] + thickness - dot (plane, at + i);
-		if (deep <= 0.0f)
-			continue;
-		for (k = 0; k < 3; k++)
-			by[k] = deep * plane[k];
-		_lrg_cloth_shift_vertex (cloth, i / 3, by);
+		/* skin is not flat: what was far in may need more than one */
+		for (tries = 0; tries < 4 && find (self, at + i, &marks[i / 3], plane, velocity); tries++)
+		{
+			deep = plane[3] + thickness - dot (plane, at + i);
+			if (deep <= (tries == 0 ? 0.0f : 1e-3f) || is_lain_on (self, at + i, plane))
+				break;
+			for (k = 0; k < 3; k++)
+				by[k] = deep * plane[k];
+			_lrg_cloth_shift_vertex (cloth, i / 3, by);
+		}
 	}
 }
 

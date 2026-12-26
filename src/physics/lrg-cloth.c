@@ -2768,6 +2768,35 @@ stay_on_ground (LrgCloth     *self,
 	return touched;
 }
 
+/* Between somebody and what they lie on there is less room than the cloth is thick: it goes
+ * half way, and slides.  Held by both, each step would draw more of it in and let none out. */
+static gboolean
+is_pinched (LrgCloth *self,
+            guint     i,
+            gfloat    left)
+{
+	const gfloat *ground = self->grounds + 7 * i;
+	const gfloat *other = self->world_has != NULL && self->world_has[i] ? self->world_planes + 4 * i : NULL;
+	gfloat       *p = self->pos + 3 * i, *v = self->vel + 3 * i;
+	gfloat        d, room, over, vn;
+	guint         k;
+
+	if (other == NULL || v3_dot (ground, ground) < 0.5f || v3_dot (ground, other) > -0.3f)
+		return FALSE;
+	d = ground[3] - left * v3_dot (ground, ground + 4);
+	/* how far it is over each of the two */
+	over = v3_dot (ground, p) - d;
+	room = over + v3_dot (other, p) - other[3];
+	if (room >= 0.0f)
+		return FALSE;
+	for (k = 0; k < 3; k++)
+		p[k] += (0.5f * room - over) * ground[k];
+	vn = v3_dot (v, ground) - v3_dot (ground + 4, ground);
+	for (k = 0; k < 3; k++)
+		v[k] -= vn * ground[k];
+	return TRUE;
+}
+
 /*
  * Jolt ApplyCollisionConstraintsAndUpdateVelocities, static-collider
  * branch: the XPBD velocity update, then every collider the particle
@@ -2862,10 +2891,15 @@ collide_and_update_velocities (LrgCloth *self,
 						v[k] -= vn * pl[k];
 			}
 		}
-		if (G_UNLIKELY (self->own_planes != NULL))
-			touched = hold_off (self, self->own_planes + 4 * i, p, v, h) || touched;
-		if (G_UNLIKELY (self->grounds != NULL))
-			touched = stay_on_ground (self, self->grounds + 7 * i, p, v, h, left) || touched;
+		if (G_UNLIKELY (self->grounds != NULL && is_pinched (self, i, left)))
+			touched = TRUE;
+		else
+		{
+			if (G_UNLIKELY (self->own_planes != NULL))
+				touched = hold_off (self, self->own_planes + 4 * i, p, v, h) || touched;
+			if (G_UNLIKELY (self->grounds != NULL))
+				touched = stay_on_ground (self, self->grounds + 7 * i, p, v, h, left) || touched;
+		}
 		if (touched)
 			self->contact_count++;
 	}
@@ -3013,18 +3047,50 @@ _lrg_cloth_set_passes (LrgCloth         *self,
 	self->passes_data = data;
 }
 
-void
+static void
+set_ground (LrgCloth     *self,
+            guint         index,
+            const gfloat *plane,
+            const gfloat *velocity)
+{
+	if (self->grounds == NULL)
+		self->grounds = g_new0 (gfloat, 7 * (gsize) self->n_vertices);
+	memcpy (self->grounds + 7 * index, plane, 4 * sizeof (gfloat));
+	memcpy (self->grounds + 7 * index + 4, velocity, 3 * sizeof (gfloat));
+}
+
+gboolean
 _lrg_cloth_set_vertex_ground (LrgCloth     *self,
                               guint         index,
                               const gfloat *plane,
                               const gfloat *velocity)
 {
 	if (index >= self->n_vertices || !v3_finite (plane) || !isfinite (plane[3]) || !v3_finite (velocity))
-		return;
-	if (self->grounds == NULL)
-		self->grounds = g_new0 (gfloat, 7 * (gsize) self->n_vertices);
-	memcpy (self->grounds + 7 * index, plane, 4 * sizeof (gfloat));
-	memcpy (self->grounds + 7 * index + 4, velocity, 3 * sizeof (gfloat));
+		return FALSE;
+	if (self->own_planes != NULL && v3_dot (self->own_planes + 4 * index, self->own_planes + 4 * index) > 0.5f && v3_dot (self->own_planes + 4 * index, plane) < 0.2f)
+	{
+		const gfloat *under = self->own_planes + 4 * index;
+		gfloat        out[4], length;
+		guint         k;
+
+		/* on a bed beside somebody it is the bed that holds it */
+		if (under[1] > 0.3f)
+			return FALSE;
+		/* It gets no deeper between the two: what it lies on is a hollow there, and all of
+		 * the cloth would slide into it. */
+		for (k = 0; k < 3; k++)
+			out[k] = under[k] + plane[k];
+		length = v3_len (out);
+		if (length < 0.2f)
+			return FALSE;
+		for (k = 0; k < 3; k++)
+			out[k] /= length;
+		out[3] = v3_dot (out, self->pos + 3 * index);
+		set_ground (self, index, out, velocity);
+		return FALSE;
+	}
+	set_ground (self, index, plane, velocity);
+	return TRUE;
 }
 
 guint32 *
@@ -3039,6 +3105,13 @@ _lrg_cloth_get_ground_marks (LrgCloth      *self,
 		self->marks_owner = owner;
 	}
 	return self->marks;
+}
+
+gfloat *
+_lrg_cloth_peek_vertex_plane (LrgCloth *self,
+                              guint     index)
+{
+	return self->own_planes != NULL && index < self->n_vertices ? self->own_planes + 4 * index : NULL;
 }
 
 void

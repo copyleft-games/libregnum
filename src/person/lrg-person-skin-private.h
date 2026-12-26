@@ -43,6 +43,12 @@ gboolean     _lrg_person_skin_find    (PersonSkin     *self,
                                        const gfloat   *point,
                                        gfloat         *out_plane,
                                        gfloat         *out_velocity);
+/* The room that beds, cushions and the like take: 6 numbers each, low and high.  Cloth is not
+ * pushed out of somebody down into one: it would get through to the ground below, a corner here
+ * and there, and all of it be drawn after. */
+G_GNUC_INTERNAL
+void         _lrg_person_skin_set_beds (PersonSkin    *self,
+                                       GArray         *beds);
 /* Gives each vertex of @cloth that is near the ground it has, for a step that ends @ahead s
  * after the pose.  FALSE: it is nowhere near. */
 G_GNUC_INTERNAL
