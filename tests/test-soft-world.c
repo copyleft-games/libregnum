@@ -944,6 +944,76 @@ test_flat (void)
 	}
 }
 
+/* Two soft balls that meet at 2 m/s, not quite head on: neither goes into the other, and with finer
+ * cubes no more than with coarse ones.  They were seen when they were in each other. */
+static void
+test_meet (void)
+{
+	static const gdouble cubes[3] = { 0.05, 0.025, 0.0125 };
+	gdouble              leaves[3];
+	guint                n, i, k, f, count;
+
+	for (n = 0; n < 3; n++)
+	{
+		g_autoptr(LrgStuff)     stuff = soft_stuff (1000.0, 5e4, 0.4, 0.2);
+		g_autoptr(LrgSoftWorld) world = soft_world (0.0, 4);
+		g_autoptr(LrgSoftBody)  left = lrg_soft_body_new_ball (stuff, 0.1, cubes[n]), right = lrg_soft_body_new_ball (stuff, 0.1, cubes[n]);
+		LrgSoftBody            *balls[2] = { left, right };
+		gdouble                 most = 0.0;
+
+		for (i = 0; i < 2; i++)
+		{
+			const gfloat fast[3] = { i == 0 ? 1.0f : -1.0f, 0.0f, 0.0f };
+			gfloat       m[16];
+
+			soft_matrix (i == 0 ? -0.2 : 0.2, i == 0 ? -0.03 : 0.03, 0.0, m);
+			lrg_soft_body_place (balls[i], m);
+			lrg_soft_body_set_velocity (balls[i], fast, NULL);
+			lrg_soft_world_add (world, LRG_SOFT_THING (balls[i]));
+		}
+		for (f = 0; f < 18; f++)
+		{
+			gdouble middle[2][3] = { { 0.0 } }, way[3], size = 0.0, side[2] = { -1.0, 1.0 };
+
+			lrg_soft_world_step (world, FRAME);
+			for (i = 0; i < 2; i++)
+			{
+				const gfloat *p = lrg_soft_thing_get_points (LRG_SOFT_THING (balls[i]), &count);
+
+				for (k = 0; k < count; k++)
+					middle[i][k % 3u] += 3.0 * p[k] / count;
+			}
+			for (k = 0; k < 3; k++)
+				way[k] = middle[1][k] - middle[0][k];
+			size = sqrt (way[0] * way[0] + way[1] * way[1] + way[2] * way[2]);
+			/* how far each reaches along the line between them, near that */
+			for (i = 0; i < 2; i++)
+			{
+				const gfloat *p = lrg_soft_thing_get_points (LRG_SOFT_THING (balls[i]), &count);
+
+				for (k = 0; k < count; k += 3)
+				{
+					const gdouble off[3] = { p[k] - middle[0][0], p[k + 1] - middle[0][1], p[k + 2] - middle[0][2] };
+					const gdouble along = (off[0] * way[0] + off[1] * way[1] + off[2] * way[2]) / size;
+
+					if (off[0] * off[0] + off[1] * off[1] + off[2] * off[2] - along * along < 0.015 * 0.015)
+						side[i] = i == 0 ? MAX (side[i], along) : MIN (side[i], along);
+				}
+			}
+			most = MAX (most, side[0] - side[1]);
+		}
+		{
+			const gfloat *v = lrg_soft_thing_get_velocities (LRG_SOFT_THING (balls[0]), &count);
+
+			for (k = 0, leaves[n] = 0.0; k < count; k += 3)
+				leaves[n] -= 3.0 * v[k] / count;
+		}
+		g_test_message ("cubes of %.1f mm: %.1f mm in each other at most, leave at %.3f m/s", 1000.0 * cubes[n], 1000.0 * most, leaves[n]);
+		g_assert_cmpfloat (most, <, 0.004);
+		g_assert_cmpfloat_with_epsilon (leaves[n], leaves[0], 0.05);
+	}
+}
+
 int
 main (int    argc,
       char **argv)
@@ -967,5 +1037,6 @@ main (int    argc,
 	g_test_add_func ("/soft-world/cut", test_cut);
 	g_test_add_func ("/soft-world/braked", test_braked);
 	g_test_add_func ("/soft-world/flat", test_flat);
+	g_test_add_func ("/soft-world/meet", test_meet);
 	return g_test_run ();
 }

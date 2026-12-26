@@ -985,6 +985,7 @@ typedef struct
 {
 	GObject *owner;
 	guint    index;
+	guint    number;         /* the same in each frame, whoever else is near */
 	gdouble  mass;
 	gdouble  x[3], v[3], xs[3], vh[3], x1[3], v1[3];
 	gdouble  block[9];       /* its block, then the inverse of that */
@@ -1017,6 +1018,7 @@ typedef struct
 	gdouble  found[3];       /* the same in the world, when it was found; of bodies */
 	gdouble  thick;          /* m between the two when they touch */
 	gdouble  apart;          /* m that they were apart when they were found; only of grains */
+	gdouble  ahead;          /* m that its first place was off the second when it was found: that was sought ahead */
 	gdouble  firm;           /* N/m */
 	gdouble  hold;           /* friction */
 	gdouble  slide;
