@@ -368,7 +368,8 @@ LrgTouches * lrg_touches_get (LrgDynamicsWorld *world);
  * @user_data: data
  *
  * Another law of touching, or a change to this one.  It is asked once for two bodies,
- * and again when one of them has changed.
+ * and again when one of them has changed.  That is in the middle of a step: it must not
+ * add, change or remove bodies, constraints, entities or components.
  *
  * Since: 0.38
  */

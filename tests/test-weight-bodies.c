@@ -949,6 +949,69 @@ test_elsewhere (void)
 	}
 }
 
+typedef struct
+{
+	LrgWeightLink *link;
+	LrgWeight     *weight;
+	guint          asked;
+	gboolean       lives;
+} LetGo;
+
+/* what a law is told not to do: it lets go of what a constraint of the step goes by */
+static void
+let_go (const LrgTouchSide *a,
+        const LrgTouchSide *b,
+        LrgTouch           *touch,
+        gpointer            user_data)
+{
+	LetGo *it = user_data;
+
+	(void) a;
+	(void) b;
+	(void) touch;
+	if (it->asked++ > 0)
+		return;
+	/* the world cannot take it out now, and says so */
+	g_test_expect_message (NULL, G_LOG_LEVEL_WARNING, "*during a substep*");
+	g_clear_object (&it->link);
+	g_test_assert_expected_messages ();
+	it->lives = it->weight != NULL;
+}
+
+/* A filling that a world has to keep until its step is over keeps what it is of. */
+static void
+test_let_go (void)
+{
+	g_autoptr(LrgDynamicsWorld) world = new_world (G);
+	g_autoptr(LrgPhysicsShape)  tank = lrg_physics_shape_new_box (0.5f, 0.5f, 0.5f);
+	g_autoptr(LrgPhysicsShape)  ground = lrg_physics_shape_new_box (5.0f, 0.5f, 5.0f);
+	g_autoptr(LrgLayers)        steel = lrg_layers_new_from_text ("steel", NULL);
+	const guint                 floor_body = add_body (world, ground, LRG_DYNAMICS_BODY_STATIC, 0.0f, -0.5f, 0.0f);
+	const guint                 body = add_body (world, tank, LRG_DYNAMICS_BODY_DYNAMIC, 0.0f, 0.5f, 0.0f);
+	LetGo                       it = { NULL, NULL, 0, FALSE };
+	gfloat                      at[3];
+	guint                       i;
+
+	it.weight = lrg_weight_new_simple (tank, "steel 2 mm", NULL);
+	lrg_weight_set_filling (it.weight, 0, "water", 0.5, LRG_WEIGHT_FILLING_LIQUID);
+	it.link = lrg_weight_link_new (it.weight, world, body);
+	g_assert_cmpuint (lrg_weight_link_get_n_fillings (it.link), ==, 1);
+	g_object_add_weak_pointer (G_OBJECT (it.weight), (gpointer *) &it.weight);
+	g_object_unref (it.weight);
+	g_assert_true (lrg_touches_set_body_layers (lrg_touches_get (world), floor_body, steel, 293.15, 0, 0));
+	g_assert_true (lrg_touches_set_body_layers (lrg_touches_get (world), body, steel, 293.15, 0, 0));
+	lrg_touches_set_law (lrg_touches_get (world), let_go, &it, NULL);
+	for (i = 0; i < 120; i++)
+		lrg_dynamics_world_step (world, 1.0f / 60.0f, NULL, NULL);
+	g_assert_cmpuint (it.asked, >, 0);
+	g_assert_true (it.lives);
+	lrg_dynamics_world_get_position (world, body, at, NULL);
+	near (at[1], 0.5, 0.02);
+	lrg_touches_set_law (lrg_touches_get (world), NULL, NULL, NULL);
+	g_clear_object (&world);
+	g_assert_null (it.weight);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -966,5 +1029,6 @@ main (int   argc,
 	g_test_add_func ("/weight-bodies/balls", test_balls);
 	g_test_add_func ("/weight-bodies/depth", test_depth);
 	g_test_add_func ("/weight-bodies/elsewhere", test_elsewhere);
+	g_test_add_func ("/weight-bodies/let-go", test_let_go);
 	return g_test_run ();
 }

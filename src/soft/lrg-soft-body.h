@@ -27,7 +27,7 @@ G_BEGIN_DECLS
  * A closed mesh in a cage of cubes.  The cubes bend, keep their volume as Poisson's ratio
  * says, and carry the mesh along.  It is solid, or a skin with gas in it.
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgSoftBody, lrg_soft_body, LRG, SOFT_BODY, LrgSoftThing)
@@ -48,7 +48,7 @@ G_DECLARE_FINAL_TYPE (LrgSoftBody, lrg_soft_body, LRG, SOFT_BODY, LrgSoftThing)
  * Returns: (transfer full) (nullable): it, at rest where the mesh is; %NULL for a mesh
  *   that is not closed or a cage of more than 32768 cubes
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 LrgSoftBody * lrg_soft_body_new (const LrgStuff *stuff,
@@ -69,7 +69,7 @@ LrgSoftBody * lrg_soft_body_new (const LrgStuff *stuff,
  *
  * Returns: (transfer full) (nullable): it; %NULL for sizes that cannot be
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 LrgSoftBody * lrg_soft_body_new_box (const LrgStuff *stuff,
@@ -86,7 +86,7 @@ LrgSoftBody * lrg_soft_body_new_box (const LrgStuff *stuff,
  *
  * Returns: (transfer full) (nullable): it; %NULL for sizes that cannot be
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 LrgSoftBody * lrg_soft_body_new_ball (const LrgStuff *stuff,
@@ -101,7 +101,7 @@ LrgSoftBody * lrg_soft_body_new_ball (const LrgStuff *stuff,
  *
  * Puts it there at once, at rest and without load.  What stayed bent stays.
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_soft_body_place (LrgSoftBody  *self,
@@ -113,7 +113,7 @@ void lrg_soft_body_place (LrgSoftBody  *self,
  * @out_matrix: (out caller-allocates) (array fixed-size=16): how it lies as a whole, by
  *   columns: the turn and place that fit its corners best
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_soft_body_get_place (LrgSoftBody *self,
@@ -125,7 +125,7 @@ void lrg_soft_body_get_place (LrgSoftBody *self,
  * @velocity: (array fixed-size=3): m/s of its middle
  * @spin: (array fixed-size=3) (nullable): rad/s about that
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_soft_body_set_velocity (LrgSoftBody  *self,
@@ -144,7 +144,7 @@ void lrg_soft_body_set_velocity (LrgSoftBody  *self,
  *
  * Returns: %FALSE when that cannot be
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_soft_body_set_gas (LrgSoftBody *self,
@@ -158,7 +158,7 @@ gboolean lrg_soft_body_set_gas (LrgSoftBody *self,
  *
  * Returns: Pa in it above the air outside, now; 0 for one that is solid
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_soft_body_get_pressure (LrgSoftBody *self);
@@ -169,7 +169,7 @@ gdouble lrg_soft_body_get_pressure (LrgSoftBody *self);
  *
  * Returns: m3 within its mesh, now
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_soft_body_get_volume (LrgSoftBody *self);
@@ -182,7 +182,7 @@ gdouble lrg_soft_body_get_volume (LrgSoftBody *self);
  *
  * As lrg_soft_rods_set_frame().
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_soft_body_set_frame (LrgSoftBody  *self,
@@ -201,7 +201,7 @@ void lrg_soft_body_set_frame (LrgSoftBody  *self,
  *
  * Returns: how many corners that were
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_soft_body_hold (LrgSoftBody  *self,
@@ -217,7 +217,7 @@ guint lrg_soft_body_hold (LrgSoftBody  *self,
  * Returns: (transfer none) (array length=out_n_indices): corners of
  *   lrg_soft_thing_get_points(); they stay
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 const guint32 * lrg_soft_body_get_triangles (LrgSoftBody *self,
@@ -231,7 +231,7 @@ const guint32 * lrg_soft_body_get_triangles (LrgSoftBody *self,
  * Returns: (transfer none) (array length=out_n_floats): which way the mesh looks at each
  *   corner, now
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 const gfloat * lrg_soft_body_get_normals (LrgSoftBody *self,
@@ -244,7 +244,7 @@ const gfloat * lrg_soft_body_get_normals (LrgSoftBody *self,
  *
  * Returns: how many cubes it has
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_soft_body_get_cage (LrgSoftBody *self,
@@ -256,7 +256,7 @@ guint lrg_soft_body_get_cage (LrgSoftBody *self,
  *
  * Returns: the largest strain that stayed in it; 0: it has the shape it was made with
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_soft_body_get_dent (LrgSoftBody *self);
@@ -267,7 +267,7 @@ gdouble lrg_soft_body_get_dent (LrgSoftBody *self);
  *
  * Forgets what stayed bent, as somebody who shakes up a cushion does.
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_soft_body_smooth_out (LrgSoftBody *self);

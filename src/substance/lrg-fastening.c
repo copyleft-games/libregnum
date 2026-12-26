@@ -186,6 +186,21 @@ lrg_fastening_new (const gchar *law)
 	return self;
 }
 
+LrgFastening *
+_lrg_fastening_copy (LrgFastening *self)
+{
+	LrgFastening *copy = g_object_new (LRG_TYPE_FASTENING, NULL);
+	guint         i;
+
+	copy->law = g_strdup (self->law);
+	copy->stuff_name = g_strdup (self->stuff_name);
+	lrg_stuff_free (copy->stuff);
+	copy->stuff = lrg_stuff_copy (self->stuff);
+	for (i = 0; i < self->numbers->len; i++)
+		lrg_fastening_set_number (copy, g_array_index (self->numbers, Number, i).name, g_array_index (self->numbers, Number, i).value);
+	return copy;
+}
+
 const gchar *
 lrg_fastening_get_law (LrgFastening *self)
 {

@@ -1594,41 +1594,18 @@ remove_all_bodies (LrgDestructibleMesh *self)
  * Spawning falling bodies
  * ========================================================================== */
 
-typedef struct
-{
-	GHashTable *chunks;      /* static body -> number of the chunk + 1 */
-	gdouble    *load;        /* N by chunk, along gravity */
-	gfloat      down[3];
-} Carried;
-
-static void
-add_carried (guint         on,
-             guint         by,
-             const gfloat *force,
-             const gfloat *point,
-             gfloat        closing,
-             gpointer      user_data)
-{
-	Carried    *sum = user_data;
-	const guint chunk = GPOINTER_TO_UINT (g_hash_table_lookup (sum->chunks, GUINT_TO_POINTER (on)));
-
-	(void) by;
-	(void) point;
-	(void) closing;
-	if (chunk != 0)
-		sum->load[chunk - 1u] += force[0] * sum->down[0] + force[1] * sum->down[1] + force[2] * sum->down[2];
-}
-
 void
 lrg_destructible_mesh_weigh_private (LrgDestructibleMesh *self,
                                      guint                part,
                                      gdouble              density,
-                                     gdouble              elapsed)
+                                     gdouble              elapsed,
+                                     LrgChunkPressFunc    press,
+                                     gpointer             user_data)
 {
 	Part             *p;
 	LrgDynamicsWorld *dyn;
-	Carried           sum;
 	gfloat            gravity[3] = { 0.0f, 0.0f, 0.0f };
+	gfloat            down[3] = { 0.0f, 0.0f, 0.0f };
 	gdouble           g = 0.0;
 	guint             i;
 	guint             k;
@@ -1644,27 +1621,13 @@ lrg_destructible_mesh_weigh_private (LrgDestructibleMesh *self,
 		return;
 	density = lrg_destruction_material_get_density (p->material);
 	dyn = dynamics_of (self);
-	if (dyn != NULL && elapsed > 0.0)
+	if (dyn != NULL && press != NULL && elapsed > 0.0)
 	{
 		lrg_dyn_world_get_gravity (dyn, gravity);
 		g = sqrt ((gdouble) gravity[0] * gravity[0] + (gdouble) gravity[1] * gravity[1] + (gdouble) gravity[2] * gravity[2]);
 	}
-	memset (&sum, 0, sizeof sum);
-	if (g > 0.0)
-	{
-		sum.chunks = g_hash_table_new (g_direct_hash, g_direct_equal);
-		sum.load = g_new0 (gdouble, p->count + 1u);
-		for (k = 0; k < 3; k++)
-			sum.down[k] = (gfloat) (gravity[k] / g);
-		for (i = 0; i < p->count; i++)
-		{
-			const Chunk *c = chunk_at (self, p->first + i);
-
-			if (c->has_static && c->state == LRG_DESTRUCTION_CHUNK_ATTACHED)
-				g_hash_table_insert (sum.chunks, GUINT_TO_POINTER (c->static_body), GUINT_TO_POINTER (i + 1u));
-		}
-		lrg_dyn_world_foreach_press (dyn, add_carried, &sum);
-	}
+	for (k = 0; k < 3 && g > 0.0; k++)
+		down[k] = (gfloat) (gravity[k] / g);
 	for (i = 0; i < p->count; i++)
 	{
 		Chunk        *c = chunk_at (self, p->first + i);
@@ -1675,7 +1638,11 @@ lrg_destructible_mesh_weigh_private (LrgDestructibleMesh *self,
 			continue;
 		c->mass = own;
 		if (g > 0.0)
-			c->carries += (MAX (sum.load[i] / g, 0.0) - c->carries) * MIN (elapsed / 0.1, 1.0);
+		{
+			const gdouble load = c->has_static ? press (c->static_body, down, user_data) : 0.0;
+
+			c->carries += (MAX (load / g, 0.0) - c->carries) * MIN (elapsed / 0.1, 1.0);
+		}
 		now = lrg_stress_solver_get_node_mass (self->solver, p->first + i);
 		if (fabs (own + c->carries - now) <= 0.01 * now)
 			continue;
@@ -1683,8 +1650,6 @@ lrg_destructible_mesh_weigh_private (LrgDestructibleMesh *self,
 		self->dirty = TRUE;
 		self->settle = self->settle_steps;
 	}
-	g_clear_pointer (&sum.chunks, g_hash_table_unref);
-	g_free (sum.load);
 }
 
 /* spawn_cluster:

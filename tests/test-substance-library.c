@@ -9,6 +9,7 @@
  * better than glass.
  */
 
+#include <glib/gstdio.h>
 #include <math.h>
 #include <string.h>
 #include <libregnum.h>
@@ -345,12 +346,94 @@ test_friction (void)
 	g_assert_cmpfloat (rub ("oak", "ice", 0), ==, rub ("ice", "oak", 0));
 }
 
+#define BESIDE "LRG_TEST_BESIDE"
+
+/* A program may have a folder materials/ of its own beside it, with none of the engine's
+ * in it: that is not where the engine's are.  A copy of this one is run beside such a
+ * folder; it answers with 0 when it knows oak. */
+static void
+test_beside (void)
+{
+	g_autoptr(GError)          error = NULL;
+	g_autofree gchar          *folder = NULL;
+	g_autofree gchar          *oak = lrg_substance_get_path (get ("oak"));
+	g_autofree gchar          *engine = g_path_get_dirname (oak);
+	g_autofree gchar          *self = g_file_read_link ("/proc/self/exe", NULL);
+	g_autofree gchar          *maps = NULL;
+	g_autofree gchar          *path = NULL;
+	g_auto(GStrv)              lines = NULL;
+	static const gchar *const  parts[] = { "bin", "bin/materials", "data", "data/materials", "bin/program" };
+	gchar                     *made[G_N_ELEMENTS (parts)];
+	g_autoptr(GFile)           from = NULL;
+	g_autoptr(GFile)           to = NULL;
+	g_autoptr(GSubprocessLauncher) launcher = NULL;
+	g_autoptr(GSubprocess)     run = NULL;
+	guint                      i;
+
+	if (self == NULL || !g_file_get_contents ("/proc/self/maps", &maps, NULL, NULL))
+	{
+		g_test_skip ("no /proc here");
+		return;
+	}
+	folder = g_dir_make_tmp ("lrg-beside-XXXXXX", &error);
+	g_assert_no_error (error);
+	for (i = 0; i < G_N_ELEMENTS (parts); i++)
+		made[i] = g_build_filename (folder, parts[i], NULL);
+	for (i = 0; i < 3; i++)
+		g_assert_cmpint (g_mkdir (made[i], 0755), ==, 0);
+	from = g_file_new_for_path (engine);
+	to = g_file_new_for_path (made[3]);
+	g_assert_true (g_file_make_symbolic_link (to, engine, NULL, &error));
+	g_assert_no_error (error);
+	g_clear_object (&from);
+	g_clear_object (&to);
+	from = g_file_new_for_path (self);
+	to = g_file_new_for_path (made[4]);
+	g_assert_true (g_file_copy (from, to, G_FILE_COPY_NONE, NULL, NULL, NULL, &error));
+	g_assert_no_error (error);
+
+	/* the copy finds the library where this one has it */
+	launcher = g_subprocess_launcher_new (G_SUBPROCESS_FLAGS_STDERR_SILENCE);
+	lines = g_strsplit (maps, "\n", -1);
+	for (i = 0; lines[i] != NULL && path == NULL; i++)
+	{
+		const gchar *file = strchr (lines[i], '/');
+
+		if (file != NULL && strstr (file, "/liblibregnum.so") != NULL)
+			path = g_path_get_dirname (file);
+	}
+	if (path != NULL)
+	{
+		const gchar      *was = g_getenv ("LD_LIBRARY_PATH");
+		g_autofree gchar *all = was != NULL && *was != '\0' ? g_strconcat (path, ":", was, NULL) : g_strdup (path);
+
+		g_subprocess_launcher_setenv (launcher, "LD_LIBRARY_PATH", all, TRUE);
+	}
+	g_subprocess_launcher_setenv (launcher, BESIDE, "1", TRUE);
+	g_subprocess_launcher_unsetenv (launcher, "LRG_MATERIAL_PATH");
+	run = g_subprocess_launcher_spawn (launcher, &error, made[4], NULL);
+	g_assert_no_error (error);
+	g_assert_true (g_subprocess_wait (run, NULL, &error));
+	g_assert_no_error (error);
+	g_assert_true (g_subprocess_get_if_exited (run));
+	g_assert_cmpint (g_subprocess_get_exit_status (run), ==, 0);
+	for (i = G_N_ELEMENTS (parts); i > 0; i--)
+	{
+		g_assert_cmpint (g_remove (made[i - 1]), ==, 0);
+		g_free (made[i - 1]);
+	}
+	g_rmdir (folder);
+}
+
 int
 main (int   argc,
       char *argv[])
 {
 	gint result;
 
+	/* the copy that test_beside() runs */
+	if (g_getenv (BESIDE) != NULL)
+		return lrg_substance_library_get (lrg_substance_library_get_default (), "oak", NULL) != NULL ? 0 : 3;
 	g_test_init (&argc, &argv, NULL);
 	library = lrg_substance_library_get_default ();
 	names = lrg_substance_library_list (library);
@@ -359,6 +442,7 @@ main (int   argc,
 	g_test_add_func ("/substance-library/complete", test_complete);
 	g_test_add_func ("/substance-library/sense", test_sense);
 	g_test_add_func ("/substance-library/order", test_order);
+	g_test_add_func ("/substance-library/beside", test_beside);
 	g_test_add_func ("/substance-library/worked-out", test_worked_out);
 	g_test_add_func ("/substance-library/pairs", test_pairs_known);
 	g_test_add_func ("/substance-library/friction", test_friction);

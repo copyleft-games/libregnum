@@ -1,4 +1,4 @@
-/* test-wound-script.c
+/* test-scripting-wound.c
  *
  * Copyright 2026 Zach Podbielniak
  *
@@ -38,7 +38,7 @@ main (int    argc,
 	lrg_engine_startup (lrg_engine_get_default (), NULL);
 	lrg_registry_register_builtin (lrg_engine_get_registry (lrg_engine_get_default ()));
 #if defined (LRG_HAS_PYTHON) && defined (LRG_HAS_GI)
-	g_test_add_func ("/wound/script/python", test_python);
+	g_test_add_func ("/scripting/wound/python", test_python);
 #endif
 	return g_test_run ();
 }

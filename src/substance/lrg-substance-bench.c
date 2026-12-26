@@ -19,7 +19,6 @@
 #include "../lrg-log.h"
 
 #define ENDING_MEASURED ".measured.yaml"
-#define MOST_DEEP       (8u)
 #define MOST_FILES      (512u)
 
 /* A measured curve as it was read, or that it could not be. */
@@ -35,6 +34,8 @@ struct _LrgSubstanceBench
 	GObject     parent_instance;
 	GHashTable *said;            /* "thickness" or "drop.height" -> what was said */
 	GHashTable *files;           /* path -> Read */
+	gdouble     patience;        /* s, for the search for doubts */
+	gboolean    complete;        /* the last of them got to its end */
 };
 
 G_DEFINE_FINAL_TYPE (LrgSubstanceBench, lrg_substance_bench, G_TYPE_OBJECT)
@@ -69,6 +70,8 @@ lrg_substance_bench_init (LrgSubstanceBench *self)
 {
 	self->said = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, g_free);
 	self->files = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, read_free);
+	self->patience = INFINITY;
+	self->complete = TRUE;
 }
 
 LrgSubstanceBench *
@@ -498,6 +501,32 @@ by_effect (gconstpointer a,
 	return x->effect > y->effect ? -1 : x->effect < y->effect ? 1 : strcmp (x->property, y->property);
 }
 
+void
+lrg_substance_bench_set_patience (LrgSubstanceBench *self,
+                                  gdouble            seconds)
+{
+	g_return_if_fail (LRG_IS_SUBSTANCE_BENCH (self));
+	g_return_if_fail (seconds >= 0.0);
+	self->patience = seconds;
+}
+
+gboolean
+lrg_substance_bench_get_complete (LrgSubstanceBench *self)
+{
+	g_return_val_if_fail (LRG_IS_SUBSTANCE_BENCH (self), TRUE);
+	return self->complete;
+}
+
+/* Whether there is time for one test more; otherwise the search is no longer complete. */
+static gboolean
+has_time (LrgSubstanceBench *self,
+          gint64             begun)
+{
+	if (self->complete && (gdouble) (g_get_monotonic_time () - begun) * 1e-6 >= self->patience)
+		self->complete = FALSE;
+	return self->complete;
+}
+
 GPtrArray *
 lrg_substance_bench_find_doubts (LrgSubstanceBench *self,
                                  LrgSubstance      *substance,
@@ -505,6 +534,7 @@ lrg_substance_bench_find_doubts (LrgSubstanceBench *self,
 {
 	g_autoptr(GPtrArray) tests = g_ptr_array_new_with_free_func (g_object_unref);
 	g_auto(GStrv)        all = NULL;
+	const gint64         begun = g_get_monotonic_time ();
 	GPtrArray           *out;
 	guint                i;
 	guint                k;
@@ -513,14 +543,15 @@ lrg_substance_bench_find_doubts (LrgSubstanceBench *self,
 	g_return_val_if_fail (LRG_IS_SUBSTANCE_BENCH (self) && LRG_IS_SUBSTANCE (substance), NULL);
 	out = g_ptr_array_new_with_free_func ((GDestroyNotify) lrg_substance_doubt_free);
 	all = lrg_substance_test_list_kinds ();
-	for (i = 0; all[i] != NULL; i++)
+	self->complete = TRUE;
+	for (i = 0; all[i] != NULL && has_time (self, begun); i++)
 	{
 		LrgSubstanceTest *test = kind == NULL || strcmp (kind, all[i]) == 0 ? lrg_substance_bench_run (self, all[i], substance, NULL) : NULL;
 
 		if (test != NULL)
 			g_ptr_array_add (tests, test);
 	}
-	for (i = 1; i <= lrg_substance_property_get_count (); i++)
+	for (i = 1; i <= lrg_substance_property_get_count () && self->complete; i++)
 	{
 		const LrgSubstanceProperty  *property = lrg_substance_property_get (i);
 		const gdouble                value = lrg_substance_get (substance, i);
@@ -538,7 +569,7 @@ lrg_substance_bench_find_doubts (LrgSubstanceBench *self,
 			g_ascii_dtostr (text, sizeof text, CLAMP (other, property->minimum, property->maximum));
 			tried = _lrg_substance_new_with (substance, property->name, text);
 
-			for (k = 0; tried != NULL && k < tests->len; k++)
+			for (k = 0; tried != NULL && k < tests->len && has_time (self, begun); k++)
 			{
 				LrgSubstanceTest           *before = g_ptr_array_index (tests, k);
 				g_autoptr(LrgSubstanceTest) after = lrg_substance_bench_run (self, lrg_substance_test_get_kind (before), tried, NULL);
@@ -594,10 +625,10 @@ curve_of (LrgSubstanceBench *self,
 	return read->curve;
 }
 
+/* the files right in @folder; the library knows the folders */
 static void
 search (LrgSubstanceBench *self,
         const gchar       *folder,
-        guint              deep,
         const gchar       *kind,
         GPtrArray         *out,
         guint             *most)
@@ -607,18 +638,16 @@ search (LrgSubstanceBench *self,
 
 	while (dir != NULL && *most > 0 && (name = g_dir_read_name (dir)) != NULL)
 	{
-		g_autofree gchar *path = g_build_filename (folder, name, NULL);
+		g_autofree gchar *path = NULL;
 		LrgMeasuredCurve *curve;
 
-		if (g_str_has_suffix (name, ENDING_MEASURED))
-		{
-			(*most)--;
-			curve = curve_of (self, path);
-			if (curve != NULL && strcmp (lrg_measured_curve_get_kind (curve), kind) == 0 && !g_ptr_array_find (out, curve, NULL))
-				g_ptr_array_add (out, g_object_ref (curve));
-		}
-		else if (deep > 0 && *name != '.' && strchr (name, '.') == NULL && g_file_test (path, G_FILE_TEST_IS_DIR) && !g_file_test (path, G_FILE_TEST_IS_SYMLINK))
-			search (self, path, deep - 1, kind, out, most);
+		if (!g_str_has_suffix (name, ENDING_MEASURED))
+			continue;
+		(*most)--;
+		path = g_build_filename (folder, name, NULL);
+		curve = curve_of (self, path);
+		if (curve != NULL && strcmp (lrg_measured_curve_get_kind (curve), kind) == 0 && !g_ptr_array_find (out, curve, NULL))
+			g_ptr_array_add (out, g_object_ref (curve));
 	}
 }
 
@@ -638,9 +667,9 @@ lrg_substance_bench_find_curves (LrgSubstanceBench *self,
 	g_return_val_if_fail (LRG_IS_SUBSTANCE_BENCH (self) && kind != NULL && LRG_IS_SUBSTANCE (substance), NULL);
 	out = g_ptr_array_new_with_free_func (g_object_unref);
 	found = g_ptr_array_new_with_free_func (g_object_unref);
-	folders = lrg_substance_library_get_folders (lrg_substance_library_get_default ());
+	folders = _lrg_substance_library_list_searched (lrg_substance_library_get_default ());
 	for (i = 0; folders[i] != NULL; i++)
-		search (self, folders[i], MOST_DEEP, kind, found, &most);
+		search (self, folders[i], kind, found, &most);
 	/* the nearest relation first; the class, which is the last, is none */
 	lineage = lrg_substance_get_lineage (substance);
 	for (i = 0; lineage[i] != NULL && (i == 0 || lineage[i + 1] != NULL); i++)
@@ -826,9 +855,11 @@ lrg_substance_bench_report (LrgSubstanceBench *self,
 	}
 	g_string_append (out, "** Only guessed, and it matters\n");
 	doubts = lrg_substance_bench_find_doubts (self, substance, NULL);
-	if (doubts->len == 0)
+	if (!self->complete)
+		g_string_append_printf (out, "The search was stopped after %.3g s: guesses that are not listed here may matter too.\n\n", self->patience);
+	if (doubts->len == 0 && self->complete)
 		g_string_append (out, "Nothing: no test hangs on a guess.\n\n");
-	else
+	if (doubts->len > 0)
 	{
 		g_string_append (out, "What changes when the guess is a fifth larger or smaller (a temperature by 20 degrees), the worst first.\n\n| Property | Value | Changes | By |\n|----------+-------+---------+----|\n");
 		for (i = 0; i < doubts->len; i++)

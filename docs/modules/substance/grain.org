@@ -66,6 +66,8 @@ Shorter, as [[file:weight.org::#weight-layers][LrgLayers]] writes it, with the w
 
 *One list for all.* Saved as =materials/my-door.material.yaml= it is a material like any other: =made-of: my-door= weighs a thing by it, a nail holds in it as it does in its layers, a wall insulates by it. What the file says of the whole (=density:=) wins; what it does not is worked out from the parts, and only then guessed from a =class:=. In code =lrg_laminate_new_from_layers()= and =lrg_laminate_get_layers()= go from one to the other.
 
+Its parts are looked for in the library it is in itself. A part that is missing is told of once, and until it is there the whole has what its file, its class or everything has; a part that comes later, or is changed, counts from then on. A part may be put together from others too, 16 in each other at most, but nothing is made of itself: a door of gates whose gate is of doors is refused, both of them, and so is what is made of either.
+
 =fibres: { of: e-glass, in: epoxy, share: 0.55 }= is something with fibres in it. =LrgLaminate= (=lrg_laminate_new_from_file()=, or =lrg_laminate_add_layer()= and the like) works out the whole and answers to the same names as any material (=lrg_laminate_ask()=); =lrg_laminate_get_stuff()= makes it one, which may be a layer itself.
 
 #+begin_src c :snippet run
@@ -129,7 +131,42 @@ The second constant by the first is measured to be often near 1, and none is lef
 :PROPERTIES:
 :CUSTOM_ID: substance-grain-limits
 :END:
+- 128 layers and bars in a file, and 256 KiB.
 - Layers do not come apart from each other (delamination), and do not slide in shear when bent; planks that do are an [[file:joints.org::#substance-planks][LrgJoinedBeam]].
 - A crack is as wide as the strip: no crack grows sideways.
 - Asking is for the main thread.
 - The compressive strength of fibres in resin is a guess (0.6 of what they are torn at).
+
+** Functions
+:PROPERTIES:
+:CUSTOM_ID: substance-grain-functions
+:END:
+Those that are not explained above.
+
+*LrgStuff, LrgGrain*
+
+| Function | What it is for |
+|----------+----------------|
+| =lrg_stuff_get_state()=, =lrg_stuff_get_rot()=, =lrg_stuff_set_rate()= | how warm, wet and worn it is; the share of its strength that is gone; how fast it is strained when numbers are asked |
+| =lrg_stuff_copy()=, =lrg_stuff_free()=, =lrg_stuff_get_type()= | the boxed type; a copy has a state of its own |
+| =lrg_grain_copy()=, =lrg_grain_free()=, =lrg_grain_get_type()=, =lrg_grain_break_get_type()= | the types of grain |
+
+*LrgLaminate, LrgLayers*
+
+| Function | What it is for |
+|----------+----------------|
+| =lrg_laminate_to_data()= | the YAML that =lrg_laminate_new_from_data()= reads |
+| =lrg_laminate_add_bars()=, =lrg_laminate_set_fibres()= | bars in the place of what is there; fibres that all run one way in something else |
+| =lrg_laminate_set_number()= | a measured number in the place of what is worked out, NaN to take it back |
+| =lrg_laminate_get_n_layers()=, =lrg_laminate_get_thickness()= | how many layers it has without bars and fibres, and metres of all of them |
+| =lrg_layers_set_angle()=, =lrg_layers_get_angle()= | how the grain of a layer runs against that of the whole, in radians |
+| =lrg_laminate_error_quark()= | errors |
+
+*LrgSection*
+
+| Function | What it is for |
+|----------+----------------|
+| =lrg_section_new()= | one without anything in it |
+| =lrg_section_stretch()= | stretches or presses it evenly and keeps what that does to it: the test of a pulling machine |
+| =lrg_section_get_thickness()=, =lrg_section_get_stiffness()=, =lrg_section_get_strength()= | metres of all layers, N m2 of what is still whole, and the largest moment it takes |
+| =lrg_section_copy()=, =lrg_section_free()=, =lrg_section_get_type()=, =lrg_section_laws_get_type()= | the types; a copy is as bent and cracked |

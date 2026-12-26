@@ -865,6 +865,65 @@ mad_weather (gdouble          time,
 }
 
 static void
+count_weather (gdouble          time,
+               LrgSurroundings *s,
+               gpointer         count)
+{
+	(void) time;
+	(void) s;
+	(*(guint *) count)++;
+}
+
+/* A game's own weather over a million years, as in a level with a number too many: it is
+ * asked for a year now and then, and what has rusted is what rusts in one.  A save of a time
+ * that no life has is refused. */
+static void
+test_ages (void)
+{
+	guint way;
+
+	for (way = 0; way < 2; way++)
+	{
+		g_autoptr(LrgClimate) climate = lrg_climate_new ("country");
+		g_autoptr(LrgClimate) same = lrg_climate_new ("country");
+		g_autoptr(LrgAgeing)  a = thing (numbers_steel, 50.0, 1);
+		g_autoptr(LrgAgeing)  b = thing (numbers_steel, 50.0, 1);
+		const gdouble         years = way == 0 ? 1e4 : 1e6;
+		guint                 count = 0;
+
+		lrg_climate_set_func (climate, count_weather, &count, NULL);
+		lrg_ageing_set_climate (a, climate);
+		lrg_ageing_set_climate (b, same);
+		lrg_ageing_look (a, years * LRG_YEAR);
+		lrg_ageing_look (b, years * LRG_YEAR);
+		g_test_message ("%g years: asked %u times; %.4f m are gone, %.4f where it is the same each year", years, count, 50.0 - lrg_ageing_get_thickness (a), 50.0 - lrg_ageing_get_thickness (b));
+		/* two thousand years by the month at most */
+		g_assert_cmpuint (count, <, 3000000);
+		g_assert_cmpfloat (50.0 - lrg_ageing_get_thickness (b), >, 0.0);
+		g_assert_cmpfloat (fabs (lrg_ageing_get_thickness (a) - lrg_ageing_get_thickness (b)), <, 0.02 * (50.0 - lrg_ageing_get_thickness (b)));
+	}
+	{
+		g_autoptr(LrgAgeing) a = thing (numbers_steel, 0.01, 1);
+		g_autoptr(GVariant)  saved = NULL;
+		g_autoptr(GVariant)  values = NULL;
+		g_autofree gchar    *text = NULL;
+		g_autofree gchar    *number = NULL;
+		g_autofree gchar    *wrong = NULL;
+		const gchar         *at;
+		gchar                digits[G_ASCII_DTOSTR_BUF_SIZE];
+
+		lrg_ageing_look (a, 12345678.0);
+		text = lrg_ageing_save (a);
+		g_assert_true (lrg_ageing_load (a, text));
+		number = g_strdup (g_ascii_dtostr (digits, sizeof digits, 12345678.0));
+		at = strstr (text, number);
+		g_assert_nonnull (at);
+		wrong = g_strdup_printf ("%.*s-1e30%s", (gint) (at - text), text, at + strlen (number) + (g_str_has_prefix (at + strlen (number), ".0") ? 2 : 0));
+		g_assert_false (lrg_ageing_load (a, wrong));
+	}
+}
+
+static void
 test_extreme (void)
 {
 	static const gchar * const asked[] = { "thickness", "red", "crack-width", "bare-share", "density", "pit-depth", "crust", "tensile-strength" };
@@ -959,6 +1018,7 @@ main (int   argc,
 	g_test_add_func ("/ageing/saving", test_saving);
 	g_test_add_func ("/ageing/own-law", test_own_law);
 	g_test_add_func ("/ageing/extreme", test_extreme);
+	g_test_add_func ("/ageing/ages", test_ages);
 	g_test_add_func ("/ageing/cost", test_cost);
 	return g_test_run ();
 }

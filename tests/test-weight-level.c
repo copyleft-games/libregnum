@@ -694,6 +694,137 @@ test_steps (void)
 	}
 }
 
+static const LrgTouchSide *
+known (LrgWorld3D  *world,
+       const gchar *name)
+{
+	LrgRigidBodyComponent *body = LRG_RIGID_BODY_COMPONENT (lrg_entity3d_get_component (lrg_world3d_find_by_name (world, name), LRG_TYPE_RIGID_BODY_COMPONENT));
+
+	return lrg_touches_get_body (lrg_touches_get (lrg_world3d_get_physics (world)), lrg_rigid_body_component_get_body_id (body));
+}
+
+/* A body that is made of nothing any more, by any of three ways, weighs and touches as
+ * if it had never been said. */
+static void
+test_taken_back (void)
+{
+	gdouble without;
+	guint   i;
+
+	for (i = 0; i < 4; i++)
+	{
+		g_autoptr(LrgWorld3D) world = NULL;
+		g_autoptr(LrgLevel)   level = load (&world);
+		LrgWeightComponent   *weight = weight_of (world, "Cube");
+
+		if (i == 0)
+		{
+			/* what it is without */
+			g_object_set (weight, "made-of", NULL, NULL);
+			run (world, 0.1);
+			without = body_mass (world, "Cube");
+			g_assert_cmpfloat (without, <, 30.0);
+			continue;
+		}
+		run (world, 0.1);
+		near (body_mass (world, "Cube"), 7850.0 * 0.008, 0.5);
+		g_assert_nonnull (known (world, "Cube"));
+		if (i == 1)
+			g_object_set (weight, "made-of", NULL, NULL);
+		else if (i == 2)
+			lrg_component_set_enabled (LRG_COMPONENT (weight), FALSE);
+		else
+			g_assert_true (lrg_entity3d_remove_component (lrg_world3d_find_by_name (world, "Cube"), LRG_COMPONENT (weight)));
+		run (world, 0.1);
+		near (body_mass (world, "Cube"), without, 1e-6 * without);
+		g_assert_null (known (world, "Cube"));
+		if (i == 3)
+			continue;
+		/* and it comes back */
+		if (i == 1)
+			g_object_set (weight, "made-of", "steel", NULL);
+		else
+			lrg_component_set_enabled (LRG_COMPONENT (weight), TRUE);
+		run (world, 0.1);
+		near (body_mass (world, "Cube"), 7850.0 * 0.008, 0.5);
+		g_assert_nonnull (known (world, "Cube"));
+	}
+}
+
+/* Of two settings in a level the first counts, and when that is gone the other. */
+static void
+test_two_settings (void)
+{
+	g_autoptr(LrgWorld3D)        world = lrg_world3d_new ();
+	g_autoptr(LrgEntity3D)       entity = lrg_entity3d_new_with_name ("settings");
+	g_autoptr(LrgWeightSettings) one = lrg_weight_settings_new ();
+	g_autoptr(LrgWeightSettings) two = lrg_weight_settings_new ();
+
+	lrg_world3d_add_entity (world, entity);
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (one));
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (two));
+	g_assert_true (lrg_weight_settings_get (world) == one);
+	g_assert_true (lrg_entity3d_remove_component (entity, LRG_COMPONENT (one)));
+	g_assert_true (lrg_weight_settings_get (world) == two);
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (one));
+	g_assert_true (lrg_weight_settings_get (world) == two);
+	lrg_world3d_remove_entity (world, entity);
+	g_assert_true (lrg_weight_settings_get (world) == lrg_weight_settings_get_project ());
+}
+
+static void
+hear (const gchar    *domain,
+      GLogLevelFlags  level,
+      const gchar    *message,
+      gpointer        user_data)
+{
+	guint *heard = user_data;
+
+	(void) domain;
+	(void) level;
+	g_assert_nonnull (strstr (message, "weight block ignored"));
+	(*heard)++;
+}
+
+/* A project whose constants cannot be read has those of nature, not of the one before. */
+static void
+test_project (void)
+{
+	static const gchar *const blocks[] = { "weight: {weight-scale: 3}\n", "weight: {weight-scale: 2, no-such-thing: 1}\n" };
+	g_autofree gchar         *dir = g_dir_make_tmp ("weight-XXXXXX", NULL);
+	g_autofree gchar         *manifest = g_build_filename (dir, "project.ryaml", NULL);
+	g_autofree gchar         *path = g_build_filename (dir, "store.rlevel", NULL);
+	GLogLevelFlags            fatal = g_log_set_always_fatal (G_LOG_FATAL_MASK);
+	guint                     heard = 0;
+	guint                     handler;
+	guint                     i;
+
+	g_assert_true (g_file_set_contents (path, text, -1, NULL));
+	/* a level says other things too while it loads, which an expected message has no room for */
+	handler = g_log_set_handler (NULL, G_LOG_LEVEL_WARNING, hear, &heard);
+	for (i = 0; i < G_N_ELEMENTS (blocks); i++)
+	{
+		g_autoptr(LrgWorld3D) world = lrg_world3d_new ();
+		g_autoptr(LrgLevel)   level = NULL;
+		g_autoptr(GError)     error = NULL;
+		g_autofree gchar     *said = g_strconcat ("name: P\n", blocks[i], NULL);
+		gdouble               scale;
+
+		g_assert_true (g_file_set_contents (manifest, said, -1, NULL));
+		level = lrg_level_load_world3d (path, world, &error);
+		g_assert_no_error (error);
+		g_assert_cmpuint (heard, ==, i);
+		g_object_get (lrg_weight_settings_get_project (), "weight-scale", &scale, NULL);
+		g_assert_cmpfloat (scale, ==, i == 0 ? 3.0 : 1.0);
+	}
+	g_log_remove_handler (NULL, handler);
+	g_log_set_always_fatal (fatal);
+	lrg_weight_settings_reset (lrg_weight_settings_get_project ());
+	g_unlink (path);
+	g_unlink (manifest);
+	g_rmdir (dir);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -710,6 +841,9 @@ main (int   argc,
 	g_test_add_func ("/weight-level/others", test_others);
 	g_test_add_func ("/weight-level/condition", test_condition);
 	g_test_add_func ("/weight-level/by-hand", test_by_hand);
+	g_test_add_func ("/weight-level/taken-back", test_taken_back);
+	g_test_add_func ("/weight-level/two-settings", test_two_settings);
+	g_test_add_func ("/weight-level/project", test_project);
 	g_test_add_func ("/weight-level/library", test_library);
 	g_test_add_func ("/weight-level/steps", test_steps);
 	return g_test_run ();

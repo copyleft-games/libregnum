@@ -675,6 +675,14 @@ rings (const LrgStrikeCase *about,
 	(*asked)++;
 	g_assert_cmpfloat (about->radius, >, 0.0);
 	g_assert_cmpfloat (lrg_strike_case_get_pressure (about), >, 0.0);
+	g_assert_cmpfloat (lrg_strike_case_get_pressure (about), ==, about->pressure);
+	{
+		/* a binding copies what it is given */
+		LrgStrikeCase *copy = g_boxed_copy (LRG_TYPE_STRIKE_CASE, about);
+
+		g_assert_cmpfloat (lrg_strike_case_get_pressure (copy), ==, about->pressure);
+		g_boxed_free (LRG_TYPE_STRIKE_CASE, copy);
+	}
 	g_assert_cmpfloat (lrg_strike_case_ask (about, "no-such-thing", 0.0, 7.0), ==, 7.0);
 	if (!(lrg_strike_case_ask (about, "density", 0.0, 0.0) > 7000.0))
 		return FALSE;

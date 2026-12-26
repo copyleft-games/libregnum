@@ -57,6 +57,9 @@ struct _LrgLaminate
 	gboolean    asking;             /* a composite within itself */
 };
 
+/* layers and bars of a file; as many as LrgLayers takes from a text, with their far side */
+#define MAX_PARTS (128u)
+
 G_DEFINE_FINAL_TYPE (LrgLaminate, lrg_laminate, G_TYPE_OBJECT)
 
 G_DEFINE_QUARK (lrg-laminate-error-quark, lrg_laminate_error)
@@ -980,6 +983,12 @@ read_parts (LrgLaminate       *self,
 
 	if (list == NULL)
 		return FALSE;
+	/* working out the strength of the whole goes by the square of their number */
+	if (yaml_sequence_get_length (list) > MAX_PARTS || self->parts->len + yaml_sequence_get_length (list) > MAX_PARTS)
+	{
+		g_set_error (error, LRG_LAMINATE_ERROR, LRG_LAMINATE_ERROR_INVALID, "%s: more than %u layers and bars are too many", bars ? "bars" : "layers", MAX_PARTS);
+		return FALSE;
+	}
 	for (i = 0; i < yaml_sequence_get_length (list); i++)
 	{
 		YamlMapping        *map = lrg_voxel_yaml_mapping (yaml_sequence_get_element (list, i), "a layer", error);
@@ -1154,11 +1163,12 @@ lrg_laminate_new_from_file (const gchar       *path,
                             GError           **error)
 {
 	g_autofree gchar *text = NULL;
-	gsize             length;
+	gsize             length = 0;
 	LrgLaminate      *self;
 
 	g_return_val_if_fail (path != NULL, NULL);
-	if (!g_file_get_contents (path, &text, &length, error))
+	text = _lrg_substance_read_file (path, &length, error);
+	if (text == NULL)
 		return NULL;
 	self = lrg_laminate_new_from_data (text, (gssize) length, find, user_data, error);
 	if (self == NULL)

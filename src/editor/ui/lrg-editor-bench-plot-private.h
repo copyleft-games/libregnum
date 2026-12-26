@@ -1,4 +1,4 @@
-/* lrg-editor-bench-plot.h
+/* lrg-editor-bench-plot-private.h
  *
  * Copyright 2026 Ben Doty
  *

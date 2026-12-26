@@ -172,7 +172,7 @@ The three whose loss is known or can be taken from another agree within a half, 
 
 Which law concerns a material is said by its numbers alone. All of them, with units, are described in =lrg-ageing-law.h=. A law of your own is a subclass of =LrgAgeingLaw= that is registered with =lrg_ageing_law_register()=, as the built-in ones are; it gives a rate, how it slows down, and what an amount does to a property.
 
-=lrg_climate_new()= has =country=, =town=, =industry=, =sea=, =splash=, =under-sea=, =under-water=, =sea-floor=, =indoors=, =cellar=, =desert=, =jungle= and =arctic=; =lrg_climate_set_func()= takes the weather of your game.
+=lrg_climate_new()= has =country=, =town=, =industry=, =sea=, =splash=, =under-sea=, =under-water=, =sea-floor=, =indoors=, =cellar=, =desert=, =jungle= and =arctic=; =lrg_climate_set_func()= takes the weather of your game. It is asked for each month; of more than two thousand years at once, for a year now and then, which stands for those after it.
 
 ** How good it is
 :PROPERTIES:
@@ -183,3 +183,50 @@ Which law concerns a material is said by its numbers alone. All of them, with un
 - Sunlight on plastic, frost and all colours are guesses of the right size; the files say so. A fibre of polypropylene without stabiliser was half as strong after 1.5 GJ/m2 in Florida.
 - How fast wool, silk, leather, paper and hemp rot is guessed from cotton, which was measured.
 - A law sees the mean of a face. Corners, joints and puddles, where things rust first in life, are not known to it.
+
+** Functions
+:PROPERTIES:
+:CUSTOM_ID: ageing-functions
+:END:
+Those that are not explained above.
+
+*LrgAgeing*
+
+| Function | What it is for |
+|----------+----------------|
+| =lrg_ageing_look()=, =lrg_ageing_exchange()= | lets time go on to a date; the second asks and tells what the thing is like by functions of yours, for a thing whose state is kept elsewhere |
+| =lrg_ageing_start()=, =lrg_ageing_get_time()= | says when it is without anything getting older; the time of the last look, in seconds since the first of January of the year 0 |
+| =lrg_ageing_set_speed()= | how fast one law works here, or all with =NULL=: 1 as in life, 0 never |
+| =lrg_ageing_get_amount()=, =lrg_ageing_set_amount()= | how much a law has done, on the mean and where it is worst, in its own unit; the second makes a thing old at once, or new |
+| =lrg_ageing_get_new_thickness()=, =lrg_ageing_take()= | metres it had when new; takes something off that no law took: a file, a chisel. Coats go first |
+| =lrg_ageing_set_color()= | what it looks like when new; without it the colour of its material |
+| =lrg_ageing_get_coat()=, =lrg_ageing_remove_coats()=, =lrg_ageing_get_bare_share()= | a coat, 0 for the lowest; strips it; the share of the face that no coat protects |
+| =lrg_ageing_get_climate()= | where it is |
+
+*LrgAgeingLaw, LrgAgeingRate*
+
+| Function | What it is for |
+|----------+----------------|
+| =lrg_ageing_law_find()=, =lrg_ageing_law_list()=, =lrg_ageing_law_unregister()= | a law by its name, all of them in the order they came, and away with one: what it did to things stays in them until it is back |
+| =lrg_ageing_law_get_name()=, =lrg_ageing_law_get_unit()=, =lrg_ageing_law_get_properties()= | what it is called, what its amounts are in, and the numbers of a material it goes by; the first one decides whether a material is left alone |
+| =lrg_ageing_rate_after()= | how much there is after so many years more; two halves of a time give what the whole gives |
+| =lrg_ageing_rate_copy()=, =lrg_ageing_rate_free()=, =lrg_ageing_rate_get_type()= | the boxed type |
+
+*LrgClimate, LrgSurroundings*
+
+| Function | What it is for |
+|----------+----------------|
+| =lrg_climate_list_names()= | the names that =lrg_climate_new()= knows |
+| =lrg_climate_set_temperature()= | kelvin in the mean of the year, how much warmer July is and how much warmer the afternoon |
+| =lrg_climate_set_mean()=, =lrg_climate_get_mean()= | rain, salt, sun and all the others in the mean of a year |
+| =lrg_climate_sample()= | what it is like there at one moment |
+| =lrg_surroundings_init()= | fills in the reference surroundings, those that =corrosion-rate= is for |
+| =lrg_surroundings_get_wood_wetness()= | kg of water by kg that wood, cloth or paper takes there from air and rain |
+| =lrg_surroundings_copy()=, =lrg_surroundings_free()=, =lrg_surroundings_get_type()= | the boxed type |
+
+*LrgAgeingComponent (=ageing3d=)*
+
+| Function | What it is for |
+|----------+----------------|
+| =lrg_ageing_component_new()= | a new one; it does nothing until =decay= or =heat= is on for its entity |
+| =lrg_ageing_component_get_ageing()=, =lrg_ageing_component_get_heating()= | the thing as it ages, up to date to the day, and as it is heated; =NULL= while that part is off |

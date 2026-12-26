@@ -20,6 +20,7 @@
 #define PACKED   0.64                   /* of its room that grains fill when they are shaken: no more */
 #define HARDENS  4.0                    /* how strength grows with density: guess, see crush() */
 #define SLICES   16u
+#define HIGHEST  1e4                    /* m */
 
 typedef struct
 {
@@ -219,7 +220,7 @@ lrg_heap_fill (LrgHeap *self,
 	guint i;
 
 	g_return_if_fail (LRG_IS_HEAP (self));
-	height = make_within (height, 0.0, 1e4);
+	height = make_within (height, 0.0, HIGHEST);
 	for (i = 0; i < self->n[0] * self->n[1]; i++)
 		put (self, &self->columns[i], height * self->density);
 	touched (self);
@@ -867,8 +868,9 @@ lrg_heap_load_state (LrgHeap         *self,
 			columns[i].mass = lrg_state_buffer_read_float (buffer);
 			columns[i].height = lrg_state_buffer_read_float (buffer);
 			columns[i].borne = lrg_state_buffer_read_float (buffer);
-			good = good && columns[i].mass >= 0.0 && columns[i].height >= 0.0 && columns[i].borne >= 0.0 && isfinite (columns[i].mass) &&
-			       isfinite (columns[i].height) && isfinite (columns[i].borne) && (columns[i].mass > 0.0) == (columns[i].height > 0.0);
+			/* no higher than lrg_heap_fill() goes, of nothing denser than there is */
+			good = good && columns[i].mass >= 0.0 && columns[i].height >= 0.0 && columns[i].borne >= 0.0 && columns[i].mass <= 1e9 &&
+			       columns[i].height <= HIGHEST && isfinite (columns[i].borne) && (columns[i].mass > 0.0) == (columns[i].height > 0.0);
 		}
 		if (!lrg_state_buffer_check (buffer, error))
 			return FALSE;

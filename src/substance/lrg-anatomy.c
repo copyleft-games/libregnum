@@ -213,11 +213,20 @@ track_numbers (LrgWoundTrack *t,
 			v[n] = (gdouble) t->field; \
 		n++; \
 	} G_STMT_END
+/* a number of a file that a whole one cannot be is the nearest that it can */
+#define WHOLE(type, field, low, high) \
+	G_STMT_START { \
+		if (write) \
+			t->field = (type) CLAMP (v[n], (low), (high)); \
+		else \
+			v[n] = (gdouble) t->field; \
+		n++; \
+	} G_STMT_END
 #define PASS3(field) for (k = 0; k < 3; k++) PASS (gfloat, field[k])
 
-	PASS (LrgWoundOutcome, outcome);
-	PASS (gint, bone_in);
-	PASS (gint, bone_out);
+	WHOLE (LrgWoundOutcome, outcome, 0.0, (gdouble) LRG_WOUND_OUTCOME_THROUGH);
+	WHOLE (gint, bone_in, -1.0, 65535.0);
+	WHOLE (gint, bone_out, -1.0, 65535.0);
 	PASS3 (entry);
 	PASS3 (entry_rest);
 	PASS3 (entry_normal);
@@ -238,20 +247,21 @@ track_numbers (LrgWoundTrack *t,
 	PASS (gdouble, hole_out);
 	PASS (gdouble, yaw_out);
 	PASS (gdouble, dent);
-	PASS (guint, garments_in);
-	PASS (guint, garments_out);
-	PASS (gint, stopped_by);
-	PASS (gboolean, broke);
-	PASS (gboolean, bone_hit);
+	WHOLE (guint, garments_in, 0.0, 65535.0);
+	WHOLE (guint, garments_out, 0.0, 65535.0);
+	WHOLE (gint, stopped_by, -1.0, 65535.0);
+	WHOLE (gboolean, broke, 0.0, 1.0);
+	WHOLE (gboolean, bone_hit, 0.0, 1.0);
 	PASS (gdouble, artery_radius);
 	PASS (gdouble, artery_opening);
 	PASS (gdouble, vein_opening);
 	PASS (gdouble, torn);
 	PASS (gdouble, organ_torn);
-	PASS (gboolean, trunk);
+	WHOLE (gboolean, trunk, 0.0, 1.0);
 	PASS (gdouble, mass_out);
 	PASS3 (lie_in);
 	PASS3 (lie_out);
+#undef WHOLE
 #undef PASS3
 #undef PASS
 	return n;
@@ -925,11 +935,40 @@ lrg_anatomy_new_from_file (const gchar  *path,
 LrgAnatomy *
 lrg_anatomy_new (void)
 {
-	g_autoptr(GError) error = NULL;
-	LrgAnatomy       *self = load_anatomy (default_data, -1, "adult", &error);
+	static gsize       once = 0;
+	static LrgAnatomy *adult = NULL;
+	LrgAnatomy        *self;
+	guint              i;
 
-	if (self == NULL)
-		g_error ("the engine's own body: %s", error->message);
+	/* everybody in a level has one: its text is read once, and each gets a copy that is
+	 * fitted to their own rig */
+	if (g_once_init_enter (&once))
+	{
+		g_autoptr(GError) error = NULL;
+
+		adult = load_anatomy (default_data, -1, "adult", &error);
+		if (adult == NULL)
+			g_error ("the engine's own body: %s", error->message);
+		g_once_init_leave (&once, 1);
+	}
+	self = g_object_new (LRG_TYPE_ANATOMY, NULL);
+	self->height = adult->height;
+	self->mass = adult->mass;
+	for (i = 0; i < adult->volumes->len; i++)
+	{
+		Volume *volume = g_memdup2 (g_ptr_array_index (adult->volumes, i), sizeof (Volume));
+
+		volume->name = g_strdup (volume->name);
+		volume->bone = g_strdup (volume->bone);
+		g_ptr_array_add (self->volumes, volume);
+	}
+	for (i = 0; i < adult->joints->len; i++)
+	{
+		Joint *joint = g_memdup2 (g_ptr_array_index (adult->joints, i), sizeof (Joint));
+
+		joint->name = g_strdup (joint->name);
+		g_ptr_array_add (self->joints, joint);
+	}
 	return self;
 }
 

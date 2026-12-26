@@ -37,7 +37,7 @@ G_DECLARE_FINAL_TYPE (LrgCoatWaterComponent, lrg_coat_water_component, LRG, COAT
  *
  * Returns: (transfer full): a new component
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 LrgCoatWaterComponent * lrg_coat_water_component_new (const gchar *material);
@@ -49,7 +49,7 @@ LrgCoatWaterComponent * lrg_coat_water_component_new (const gchar *material);
  * Returns: (transfer none) (nullable): what is known of the coat; %NULL before the first
  *   update, and while the part `coats` is off
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 LrgCoatWater * lrg_coat_water_component_get_water (LrgCoatWaterComponent *self);
@@ -66,7 +66,7 @@ LrgCoatWater * lrg_coat_water_component_get_water (LrgCoatWaterComponent *self);
  *
  * Returns: kg that went in
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_coat_water_component_splash (LrgCoatWaterComponent *self,
@@ -84,7 +84,7 @@ gdouble lrg_coat_water_component_splash (LrgCoatWaterComponent *self,
  *
  * Returns: kg that flew off
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_coat_water_component_shake (LrgCoatWaterComponent *self);

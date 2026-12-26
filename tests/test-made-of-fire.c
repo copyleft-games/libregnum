@@ -354,6 +354,59 @@ test_saved (void)
 	}
 }
 
+/* a saved game that was tampered with, or written by what had gone wrong: how fast it burns is no number */
+static void
+test_saved_nonsense (void)
+{
+	static const gchar        was[] = "|0.5|1.5";
+	static const gchar        is[] = "|nan|nan";
+	g_autofree gchar         *strip = box ("Strip", 0, 0.05, 0.05, 1.6, 0.0127, 0.1, "static", "plywood", NULL);
+	g_autoptr(LrgWorld3D)     world = open_level ("materials: {heat: {factor: 0.5, spreads: 1.5}}", strip);
+	g_autoptr(LrgFireSystem)  fire = lrg_fire_system_new (lrg_world3d_get_destruction (world));
+	g_autoptr(LrgFireSystem)  other = lrg_fire_system_new (lrg_world3d_get_destruction (world));
+	g_autoptr(LrgStateBuffer) buffer = lrg_state_buffer_new ();
+	g_autoptr(LrgStateBuffer) read = NULL;
+	g_autoptr(GBytes)         bytes = NULL;
+	g_autoptr(GBytes)         nonsense = NULL;
+	g_autoptr(GError)         error = NULL;
+	const gdouble             at[3] = { -0.75, 0.05, 0.05 };
+	guint8                   *data;
+	gsize                     n;
+	gsize                     k;
+	guint                     found = 0;
+	guint                     i;
+
+	g_object_set (fire, "cell-size", 0.1, "ambient-temperature", 473.15, NULL);
+	(void) lrg_fire_system_ignite (fire, at, 0.0, 1000.0);
+	for (i = 0; i < 70; i++)
+		lrg_fire_system_step (fire, 1.0);
+	lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (fire), buffer);
+	bytes = lrg_state_buffer_to_bytes (buffer);
+	data = g_memdup2 (g_bytes_get_data (bytes, &n), g_bytes_get_size (bytes));
+	for (k = 0; k + strlen (was) <= n; k++)
+		if (memcmp (data + k, was, strlen (was)) == 0)
+		{
+			memcpy (data + k, is, strlen (is));
+			found++;
+		}
+	g_assert_cmpuint (found, >, 0);
+	nonsense = g_bytes_new_take (data, n);
+	read = lrg_state_buffer_new_from_bytes (nonsense);
+	g_assert_true (lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (other), read, &error));
+	g_assert_no_error (error);
+	for (i = 0; i < 300; i++)
+	{
+		Look look;
+
+		lrg_fire_system_step (other, 1.0);
+		look = look_at (other, 0.0, 0.1);
+		g_assert_true (isfinite (look.fuel) && isfinite (look.hottest));
+	}
+	/* it burns as if nothing had been said */
+	g_assert_cmpuint (look_at (other, 0.0, 0.1).burning, >, 0);
+	g_assert_cmpfloat (look_at (other, 0.0, 0.1).farthest, >, -0.6);
+}
+
 int
 main (int    argc,
       char **argv)
@@ -364,5 +417,6 @@ main (int    argc,
 	g_test_add_func ("/made-of-fire/floor", test_floor);
 	g_test_add_func ("/made-of-fire/up", test_up);
 	g_test_add_func ("/made-of-fire/saved", test_saved);
+	g_test_add_func ("/made-of-fire/saved-nonsense", test_saved_nonsense);
 	return g_test_run ();
 }

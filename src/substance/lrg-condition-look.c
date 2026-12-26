@@ -383,6 +383,7 @@ struct _ConditionSkin
 	LrgEntity3D   *entity;       /* the skin itself, below the thing */
 	gconstpointer  mesh;         /* of what it was made, only to compare */
 	guint          corners;
+	gboolean       failed;       /* there is no skin for that mesh: not before it is another one */
 	guint          size;         /* pixels a side */
 	guint32       *cells;        /* of each pixel, or NOWHERE */
 	guint          n_cells;
@@ -460,6 +461,7 @@ skin_undo (ConditionSkin *self)
 	g_clear_pointer (&self->pixels[0], g_free);
 	g_clear_pointer (&self->pixels[1], g_free);
 	self->mesh = NULL;
+	self->failed = FALSE;
 	self->seen = FALSE;
 }
 
@@ -602,13 +604,14 @@ take_joints (ConditionSkin     *self,
 	}
 }
 
+/* FALSE when it cannot be made of @mesh. @rigged: it goes with the joints of @mesh. */
 static gboolean
 skin_make (ConditionSkin       *self,
            LrgEntity3D         *entity,
-           const LrgMeshData   *over,
+           LrgMeshData         *mesh,
+           gboolean             rigged,
            LrgConditionSurface *surface)
 {
-	g_autoptr(LrgMeshData)              mesh = over != NULL ? lrg_mesh_data_copy (over) : _lrg_condition_mesh_of (entity);
 	g_autoptr(LrgUvMesh)                bare = NULL;
 	g_autoptr(LrgUvMesh)                laid = NULL;
 	g_autoptr(LrgUvUnwrap)              unwrap = lrg_uv_unwrap_new ();
@@ -623,8 +626,6 @@ skin_make (ConditionSkin       *self,
 	gfloat                             *moved;
 	gsize                               i;
 
-	if (mesh == NULL)
-		return FALSE;
 	at = lrg_mesh_data_get_positions (mesh, &n_floats);
 	indices = lrg_mesh_data_get_indices (mesh, &n_indices);
 	/* a mesh of a million corners is no thing to lay out in a frame */
@@ -673,9 +674,9 @@ skin_make (ConditionSkin       *self,
 	moved = lrg_mesh_data_edit_positions (out);
 	for (i = 0; i < n_floats; i++)
 		moved[i] += ABOVE * normals[i];
-	if (over != NULL)
+	if (rigged)
 	{
-		take_joints (self, over, at, (guint) (n_floats / 3));
+		take_joints (self, mesh, at, (guint) (n_floats / 3));
 		if (self->joints != NULL)
 			self->rest = (gfloat *) g_memdup2 (moved, n_floats * sizeof (gfloat));
 	}
@@ -706,9 +707,10 @@ mesh_mark (LrgEntity3D *entity,
 {
 	LrgComponent      *drawn = lrg_entity3d_get_component (entity, LRG_TYPE_MESH_RENDERER_COMPONENT);
 	const LrgMeshData *mesh = drawn != NULL ? lrg_mesh_renderer_component_get_mesh_data (LRG_MESH_RENDERER_COMPONENT (drawn)) : NULL;
+	gconstpointer      model = drawn != NULL && mesh == NULL ? lrg_mesh_renderer_component_get_model (LRG_MESH_RENDERER_COMPONENT (drawn)) : NULL;
 
 	*out_corners = mesh != NULL ? lrg_mesh_data_get_n_vertices (mesh) : 0;
-	return mesh != NULL ? (gconstpointer) mesh : (gconstpointer) drawn;
+	return mesh != NULL ? (gconstpointer) mesh : model != NULL ? model : (gconstpointer) drawn;
 }
 
 /* @over: the mesh it lies on, NULL for that of @entity; @n: spots, 0 when there is nothing */
@@ -765,15 +767,28 @@ skin_update (ConditionSkin       **slot,
 	}
 	else
 		mesh = mesh_mark (entity, &corners);
+	if (self->failed && mesh == self->mesh && corners == self->corners && self->window == _lrg_gpu_window_context ())
+		return;
 	if (self->entity == NULL || mesh != self->mesh || corners != self->corners)
 	{
+		g_autoptr(LrgMeshData) shape = NULL;
+
 		skin_undo (self);
-		self->corners = corners;
-		if (!skin_make (self, entity, over, surface))
+		shape = over != NULL ? lrg_mesh_data_copy (over) : _lrg_condition_mesh_of (entity);
+		if (shape == NULL)
 		{
 			/* ask again when there is a mesh, now and then */
-			skin_undo (self);
 			self->next = now + 2.0;
+			return;
+		}
+		self->corners = corners;
+		if (!skin_make (self, entity, shape, over != NULL, surface))
+		{
+			/* to lay it out takes long, and would fail again */
+			skin_undo (self);
+			self->failed = TRUE;
+			self->mesh = mesh;
+			self->window = _lrg_gpu_window_context ();
 			return;
 		}
 		self->mesh = mesh;

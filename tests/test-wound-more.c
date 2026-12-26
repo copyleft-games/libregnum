@@ -553,6 +553,35 @@ test_falls (gconstpointer data)
 	close_street (&street);
 }
 
+/* The body somebody walks about in is switched off while they lie.  It is on again when
+ * they have their strength back, also when they became somebody else meanwhile. */
+static void
+test_stands_again (void)
+{
+	Street                             street;
+	LrgPersonComponent                *person;
+	LrgEntity3D                       *entity;
+	g_autoptr(LrgRigidBodyComponent)   body = NULL;
+	g_autofree gchar                  *path = NULL;
+
+	open_level (&street, 1, GROUND, "");
+	entity = lrg_component_get_entity (LRG_COMPONENT (street.who[0]));
+	person = LRG_PERSON_COMPONENT (lrg_entity3d_get_component (entity, LRG_TYPE_PERSON_COMPONENT));
+	body = g_object_new (LRG_TYPE_RIGID_BODY_COMPONENT, NULL);
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (body));
+	let_go_on (&street, 0.1, 1.0 / 60.0);
+	g_object_set (person, "strength", 0.2f, NULL);
+	let_go_on (&street, 0.1, 1.0 / 60.0);
+	g_assert_nonnull (lrg_person_component_get_ragdoll (person));
+	g_assert_false (lrg_component_get_enabled (LRG_COMPONENT (body)));
+	g_object_get (person, "person-path", &path, NULL);
+	g_object_set (person, "person-path", NULL, NULL);
+	g_object_set (person, "person-path", path, "strength", 1.0f, NULL);
+	let_go_on (&street, 0.1, 1.0 / 60.0);
+	g_assert_true (lrg_component_get_enabled (LRG_COMPONENT (body)));
+	close_street (&street);
+}
+
 /* A hand on it holds some of it back, and leaves its print on a wall. */
 static void
 test_hand (void)
@@ -664,6 +693,7 @@ main (int    argc,
 	g_test_add_data_func ("/wound-more/falls-240", GUINT_TO_POINTER (240), test_falls);
 	g_test_add_data_func ("/wound-more/falls-60", GUINT_TO_POINTER (60), test_falls);
 	g_test_add_data_func ("/wound-more/falls-30", GUINT_TO_POINTER (30), test_falls);
+	g_test_add_func ("/wound-more/stands-again", test_stands_again);
 	g_test_add_func ("/wound-more/hand", test_hand);
 	g_test_add_func ("/wound-more/levels", test_levels);
 	status = g_test_run ();

@@ -36,9 +36,13 @@ struct _LrgSubstance
 	GMutex         lock;          /* of what follows */
 	SubstanceDoc  *doc;
 
-	GRecMutex            parts_lock;    /* of what follows */
-	LrgLaminate         *laminate;      /* of what it is put together from; NULL: not asked for */
-	guint64              laminate_of;   /* stamp of its table */
+	/* of these the lock is parts_lock, which all materials share */
+	LrgLaminate         *laminate;          /* of what it is put together from; NULL: not asked for, or it cannot be */
+	guint64              laminate_of;       /* stamp of its table */
+	guint                laminate_changes;  /* of all materials, when it was made */
+	guint                laminate_deep;     /* how many stand in each other, it included */
+	gboolean             laminate_bad;      /* it is made of itself, or stands on one that is */
+	gchar               *laminate_error;    /* what was told last */
 };
 
 G_DEFINE_FINAL_TYPE (LrgSubstance, lrg_substance, G_TYPE_OBJECT)
@@ -103,7 +107,7 @@ lrg_substance_finalize (GObject *object)
 	g_free (self->name);
 	g_mutex_clear (&self->lock);
 	g_clear_object (&self->laminate);
-	g_rec_mutex_clear (&self->parts_lock);
+	g_free (self->laminate_error);
 	G_OBJECT_CLASS (lrg_substance_parent_class)->finalize (object);
 }
 
@@ -129,7 +133,6 @@ lrg_substance_init (LrgSubstance *self)
 {
 	g_weak_ref_init (&self->library, NULL);
 	g_mutex_init (&self->lock);
-	g_rec_mutex_init (&self->parts_lock);
 }
 
 /* ==========================================================================
@@ -392,6 +395,42 @@ static gdouble value_at (LrgSubstance         *self,
                          const SubstanceValue *v,
                          const gdouble        *at);
 
+/* Laws of what is put together from others ask each other while they are worked out:
+ * what they follow from is not known before.  Those in a circle would do so for ever,
+ * those that ask two others which ask two others nearly so.  This counts, a thread and a
+ * question at a time. */
+#define MAX_LAWS_DEEP (16u)
+#define MAX_LAWS      (256u)
+
+typedef struct
+{
+	guint deep;
+	guint n;
+} Laws;
+
+static __thread Laws laws;
+
+static gdouble
+run_law (const SubstanceRule *rule,
+         SubstanceRuleAsk     ask,
+         Asked               *asked)
+{
+	gdouble value;
+
+	/* the tables of all others were counted when they were made */
+	if (asked->data->parts == NULL)
+		return _lrg_substance_rule_run (rule, ask, asked);
+	if (laws.deep == 0)
+		laws.n = 0;
+	if (laws.deep >= MAX_LAWS_DEEP || laws.n >= MAX_LAWS)
+		return NAN;
+	laws.deep++;
+	laws.n++;
+	value = _lrg_substance_rule_run (rule, ask, asked);
+	laws.deep--;
+	return value;
+}
+
 static gdouble
 ask_at (guint    property,
         gpointer user_data)
@@ -415,8 +454,172 @@ value_at (LrgSubstance         *self,
 	if (v->kind != LRG_SUBSTANCE_KIND_NUMBER)
 		return NAN;
 	if (v->rule != NULL)
-		return _lrg_substance_rule_run (v->rule, ask_at, &asked);
+		return run_law (v->rule, ask_at, &asked);
 	return v->base * _lrg_substance_value_curves (v, at);
+}
+
+/* ==========================================================================
+ * What is put together from others
+ *
+ * A material may be a layer of another one, which is a layer of a third.  Whoever asks
+ * the third asks the others from within, so all share one lock: with one each, two
+ * threads that begin at different ends would wait for each other.  Whatever changes
+ * among the materials has the laminate made anew: a part that was missing may be there
+ * now, or stand on the very material that is made of it.
+ * ========================================================================== */
+
+#define MAX_LAMINATES_DEEP (16u)      /* in each other */
+#define MAX_BUILDING       (128u)     /* at once, before that is known */
+
+typedef struct _Building Building;
+
+struct _Building
+{
+	LrgSubstance        *self;
+	const Building      *outer;       /* the one it is a part of, nullable */
+	LrgSubstanceLibrary *library;     /* nullable: the default one */
+	guint                n;           /* of those around it, it included */
+	guint                deep;        /* of its parts */
+	gchar               *bad;         /* the part that cannot be, nullable */
+};
+
+static GRecMutex parts_lock;
+
+static void update_laminate (LrgSubstance        *self,
+                             const SubstanceData *data,
+                             const Building      *outer);
+
+/* FALSE when @part stands on what is being made, or too much stands on each other. */
+static gboolean
+may_be_part (LrgSubstance *part,
+             Building     *b)
+{
+	const Building *each;
+	gpointer        reader;
+	gboolean        good = TRUE;
+
+	for (each = b; each != NULL; each = each->outer)
+		if (each->self == part)
+			return FALSE;
+	if (b->n >= MAX_BUILDING)
+		return FALSE;
+	reader = _lrg_substance_enter ();
+	{
+		const SubstanceData *data = _lrg_substance_get_data (part);
+
+		if (data->parts != NULL)
+		{
+			update_laminate (part, data, b);
+			good = !part->laminate_bad && part->laminate_deep < MAX_LAMINATES_DEEP;
+			b->deep = MAX (b->deep, part->laminate_deep);
+		}
+	}
+	_lrg_substance_leave (reader);
+	return good;
+}
+
+/* A part by its name, from the library of the whole: a project's oak is no other one in
+ * its doors. */
+static gpointer
+find_named (Building            *b,
+            const gchar         *name,
+            LrgSubstanceAskFunc *out_ask,
+            GDestroyNotify      *out_release)
+{
+	gpointer found = _lrg_layers_find_in (b->library, name, out_ask, out_release);
+
+	if (found == NULL || *out_ask != lrg_substance_ask || may_be_part (found, b))
+		return found;
+	g_set_str (&b->bad, name);
+	if (*out_release != NULL)
+		(*out_release) (found);
+	return NULL;
+}
+
+/* As lrg_stuff_find(), which knows the default library alone. */
+static LrgStuff *
+find_part (const gchar *name,
+           gpointer     user_data)
+{
+	Building              *b = user_data;
+	LrgSubstanceAskFunc    ask = NULL;
+	GDestroyNotify         release = NULL;
+	gpointer               found;
+	g_autoptr(LrgLayers)   layers = NULL;
+	g_autoptr(LrgLayers)   given = NULL;
+	g_autoptr(LrgLaminate) laminate = NULL;
+	guint                  i;
+
+	if (name == NULL || *name == '\0')
+		return NULL;
+	if (strpbrk (name, " ,") == NULL)
+	{
+		found = find_named (b, name, &ask, &release);
+		return found != NULL ? lrg_stuff_new_asking (ask, found, release) : NULL;
+	}
+	/* a list of layers: "oak 3 mm, cardboard 30 mm, oak 3 mm" */
+	layers = lrg_layers_new_from_text (name, NULL);
+	if (layers == NULL)
+		return NULL;
+	given = lrg_layers_new ();
+	for (i = 0; i < lrg_layers_get_n (layers); i++)
+	{
+		const gchar *each = lrg_layers_get_name (layers, i);
+
+		found = find_named (b, each, &ask, &release);
+		if (found == NULL && b->bad == NULL)
+			found = _lrg_layers_find_liquid (each, &ask, &release);
+		if (found == NULL)
+			return NULL;
+		lrg_layers_add_asking (given, each, lrg_layers_get_thickness (layers, i), lrg_layers_get_share (layers, i), ask, found, release);
+		lrg_layers_set_angle (given, i, lrg_layers_get_angle (layers, i));
+	}
+	laminate = lrg_laminate_new_from_layers (given, 0.0);
+	return lrg_laminate_get_stuff (laminate);
+}
+
+/* The laminate of @data, the table of @self, as the materials are now.  With the lock
+ * held; @outer: what @self is about to be a part of, nullable. */
+static void
+update_laminate (LrgSubstance        *self,
+                 const SubstanceData *data,
+                 const Building      *outer)
+{
+	const guint                    now = _lrg_substance_get_changes ();
+	const gboolean                 is_new = self->laminate_of != data->stamp;
+	g_autoptr(LrgSubstanceLibrary) library = NULL;
+	g_autoptr(LrgLaminate)         laminate = NULL;
+	g_autoptr(GError)              error = NULL;
+	g_autofree gchar              *text = NULL;
+	g_autofree gchar              *wrong = NULL;
+	Building                       mine = { self, outer, NULL, outer != NULL ? outer->n + 1 : 1, 0, NULL };
+
+	if (self->laminate_of == data->stamp && self->laminate_changes == now)
+		return;
+	/* first of all: whoever is told of something on the way may ask again */
+	self->laminate_of = data->stamp;
+	self->laminate_changes = now;
+	mine.library = library = _lrg_substance_ref_library (self);
+	text = g_strconcat ("type: material\n", data->parts, NULL);
+	laminate = lrg_laminate_new_from_data (text, -1, find_part, &mine, &error);
+	self->laminate_deep = mine.deep + 1;
+	self->laminate_bad = mine.bad != NULL;
+	if (mine.bad != NULL)
+		wrong = g_strdup_printf ("\"%s\" is made of it in turn, or more than %u stand in each other", mine.bad, MAX_LAMINATES_DEEP);
+	else if (laminate == NULL)
+		wrong = g_strdup (error->message);
+	/* once, however often others change */
+	if (wrong != NULL && (is_new || g_strcmp0 (wrong, self->laminate_error) != 0))
+	{
+		/* a circle is said as the library says one of based-on */
+		if (mine.bad != NULL)
+			lrg_message (LRG_LOG_DOMAIN_CORE, "Materials: %s: what it is put together from: %s", self->name, wrong);
+		else
+			lrg_warning (LRG_LOG_DOMAIN_CORE, "Materials: %s: what it is put together from: %s", self->name, wrong);
+	}
+	g_set_str (&self->laminate_error, wrong);
+	g_set_object (&self->laminate, laminate);
+	g_free (mine.bad);
 }
 
 /* What is put together from others knows what follows from them; what its own file, or
@@ -432,6 +635,9 @@ ask_parts (LrgSubstance         *self,
            gdouble               rate,
            gdouble              *out_value)
 {
+	g_autoptr(LrgLaminate) laminate = NULL;
+	Laws                   outside;
+
 	if (data->parts == NULL || property == NULL ||
 	    (v != NULL && (v->origin == LRG_SUBSTANCE_ORIGIN_GIVEN || v->origin == LRG_SUBSTANCE_ORIGIN_TAKEN_OVER ||
 	                   (v->rule != NULL && !_lrg_laminate_works_out (property)))))
@@ -445,24 +651,21 @@ ask_parts (LrgSubstance         *self,
 		const gdouble  at[SUBSTANCE_AXES] = { temperature, wetness, rate, NAN };
 		Asked          asked = { data, at, self };
 
-		*out_value = rule != NULL ? _lrg_substance_rule_run (rule, ask_at, &asked) : NAN;
+		*out_value = rule != NULL ? run_law (rule, ask_at, &asked) : NAN;
 		if (isfinite (*out_value))
 			return TRUE;
 	}
-	g_rec_mutex_lock (&self->parts_lock);
-	if (self->laminate_of != data->stamp)
-	{
-		g_autofree gchar  *text = g_strconcat ("type: material\n", data->parts, NULL);
-		g_autoptr(GError)  error = NULL;
-
-		self->laminate_of = data->stamp;
-		g_clear_object (&self->laminate);
-		self->laminate = lrg_laminate_new_from_data (text, -1, NULL, NULL, &error);
-		if (self->laminate == NULL)
-			lrg_warning (LRG_LOG_DOMAIN_CORE, "Materials: %s: what it is put together from: %s", self->name, error->message);
-	}
-	*out_value = self->laminate != NULL ? lrg_laminate_ask (self->laminate, property, temperature, wetness, rate) : NAN;
-	g_rec_mutex_unlock (&self->parts_lock);
+	g_rec_mutex_lock (&parts_lock);
+	update_laminate (self, data, NULL);
+	/* held: when a material changes meanwhile, a part that asks may have it made anew */
+	g_set_object (&laminate, self->laminate);
+	/* what its parts are asked for is a question of its own, and is kept: it must not
+	 * depend on how much was counted before */
+	outside = laws;
+	memset (&laws, 0, sizeof laws);
+	*out_value = laminate != NULL ? lrg_laminate_ask (laminate, property, temperature, wetness, rate) : NAN;
+	laws = outside;
+	g_rec_mutex_unlock (&parts_lock);
 	return isfinite (*out_value);
 }
 
@@ -617,10 +820,13 @@ lrg_substance_ask (gpointer     self,
 	if (number == 0 && LRG_IS_SUBSTANCE (self))
 	{
 		/* a name only parts know: "first-crack", "bending-stiffness" */
-		const SubstanceData *data = _lrg_substance_get_data (self);
-		gdouble              value;
+		gpointer reader = _lrg_substance_enter ();
+		gdouble  value;
 
-		return ask_parts (self, data, NULL, property, temperature, wetness, rate, &value) ? value : NAN;
+		if (!ask_parts (self, _lrg_substance_get_data (self), NULL, property, temperature, wetness, rate, &value))
+			value = NAN;
+		_lrg_substance_leave (reader);
+		return value;
 	}
 	return lrg_substance_get_at (self, number, temperature, wetness, rate);
 }

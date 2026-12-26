@@ -90,7 +90,21 @@ read_past (LrgHeapComponent *self)
 	buffer = _lrg_make_from_text (self->past);
 	if (!lrg_heap_load_state (self->heap, buffer, &error))
 		lrg_warning (LRG_LOG_DOMAIN_WORLD3D, "a heap was saved otherwise: %s", error->message);
+	/* what stands there stands on another heap now */
+	g_array_set_size (self->stood, 0);
 	g_clear_pointer (&self->past, g_free);
+}
+
+/* The next step makes another one, as it is at first. */
+static void
+drop_heap (LrgHeapComponent *self)
+{
+	drop_body (self);
+	g_clear_pointer (&self->built, g_free);
+	g_clear_object (&self->heap);
+	g_array_set_size (self->stood, 0);
+	self->failed = FALSE;
+	self->power.asked = FALSE;
 }
 
 static gboolean
@@ -610,6 +624,9 @@ lrg_heap_component_load (LrgSaveable     *saveable,
 	(void) error;
 	g_free (self->past);
 	self->past = g_strdup (lrg_save_context_read_string (context, "past", NULL));
+	/* it was saved before anybody had touched it */
+	if (self->past == NULL)
+		drop_heap (self);
 	read_past (self);
 	return TRUE;
 }
@@ -674,11 +691,7 @@ lrg_heap_component_set_property (GObject      *object,
 	default: G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec); return;
 	}
 	/* another heap than before */
-	drop_body (self);
-	g_clear_pointer (&self->built, g_free);
-	g_clear_object (&self->heap);
-	self->failed = FALSE;
-	self->power.asked = FALSE;
+	drop_heap (self);
 }
 
 static void

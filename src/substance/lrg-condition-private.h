@@ -192,6 +192,14 @@ gboolean _lrg_condition_history_read  (LrgConditionHistory  *self,
                                        const guint8         *end);
 gsize    _lrg_condition_history_memory (LrgConditionHistory *self);
 
+/* The time it has: goes back only when another world is loaded. */
+G_GNUC_INTERNAL
+gdouble  _lrg_condition_store_get_time (LrgConditionStore    *self);
+/* As lrg_condition_store_load() of a world in which nothing has happened yet, at @time. */
+G_GNUC_INTERNAL
+void     _lrg_condition_store_forget   (LrgConditionStore    *self,
+                                        gdouble               time);
+
 /* Numbers in as few bytes as they need. */
 void     _lrg_condition_put_uint (GByteArray    *out,
                                   guint64        value);

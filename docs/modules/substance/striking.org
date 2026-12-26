@@ -161,7 +161,7 @@ It is asked for each of the two, has to say the same for the same case, and may 
 :PROPERTIES:
 :CUSTOM_ID: striking-net
 :END:
-A save carries how deep and how bent each nail is, whether it split its board or snapped, and the joint it became. The host strikes; at a guest nothing is worked out, and a nail there follows what the game sends it: =lrg_driven_save_state()= of the host's, =lrg_driven_load_state()= at the guest. Chance goes by seed.
+A save carries how deep and how bent each nail is, whether it split its board or snapped, and the joint it became; of one that was pulled out, where it lies. A load puts each back: one that is out into its hole again if it was in when the game was saved, and one that nobody had struck yet as deep as its =depth= says. The host strikes; at a guest nothing is worked out, and a nail there follows what the game sends it: =lrg_driven_save_state()= of the host's, =lrg_driven_load_state()= at the guest. Chance goes by seed.
 
 ** Its constants
 :PROPERTIES:
@@ -232,3 +232,49 @@ They are in [[file:../air/physics.org][the table of the physics]] as well.
 - What is fast and thin may pass through at a coarse step, as anywhere in the solver. Bullets are not the business of this part.
 - A moving thing that =breaking= opens without =striking= keeps an unseen body, as before this part. With =striking= that is mended.
 - Nobody measured a whole swing with hammer, nail and depth that we could find with its speed given; how far one blow drives a nail follows from the force above and energy, and was not held against anything.
+
+** Functions
+:PROPERTIES:
+:CUSTOM_ID: striking-functions
+:END:
+Those that are not explained above.
+
+*LrgStrike: one blow*
+
+| Function | What it is for |
+|----------+----------------|
+| =lrg_strike_get_energy()= | where its joules went: motion, the first, the second, pieces and heat |
+| =lrg_strike_get_speed_after()=, =lrg_strike_get_time()=, =lrg_strike_get_radius()= | m/s the two still come together with when one broke, below 0 when they go apart; about how long it took; metres of the face they touched with in the end |
+| =lrg_strike_get_n_ways()=, =lrg_strike_get_way()=, =lrg_strike_find_way()= | the ways there were for the two to give, one of them, and how one side gave, =NULL= when it did not |
+| =lrg_strike_fill_mark()= | what one of the two looks like after it, as an =LrgFailureSheet= keeps it |
+| =lrg_strike_is_on()= | whether =striking= holds for two things of a level |
+| =lrg_strike_copy()=, =lrg_strike_free()=, =lrg_strike_get_type()=, =lrg_striker_copy()=, =lrg_striker_free()=, =lrg_striker_get_type()=, =lrg_striker_form_get_type()= | the types: =LrgStrike=, =LrgStriker= and its form |
+
+*Ways to give*
+
+| Function | What it is for |
+|----------+----------------|
+| =lrg_strike_list()=, =lrg_strike_unregister()=, =lrg_strike_restore()= | their names in the order they are asked, away with one, and the built-in ones and no others |
+| =lrg_strike_case_get_pressure()= | pascals on the face between the two at which the one asked about gives way |
+| =lrg_strike_case_get_type()=, =lrg_strike_way_get_type()= | the types |
+
+*LrgDriven: a nail or a stake*
+
+| Function | What it is for |
+|----------+----------------|
+| =lrg_driven_new()= | one with a usual head and point, of a material, a diameter and a length |
+| =lrg_driven_set_number()=, =lrg_driven_get_number()= | =head=, =point=, =hole=, =edge-distance=, =end-distance=, =grip= and =mass=; the second knows =diameter= and =length= too |
+| =lrg_driven_add_layer()=, =lrg_driven_set_thing()= | what it goes through, one after the other; the thing or level whose settings of =striking= count |
+| =lrg_driven_strike()= | one blow on its head: it goes in, bends, snaps, or does none of these |
+| =lrg_driven_fill_striker()= | it as one of the two of =lrg_strike_new()= |
+| =lrg_driven_set_depth()=, =lrg_driven_get_depth()=, =lrg_driven_get_free_length()= | metres its point is in, and metres of its shank that stand out |
+| =lrg_driven_set_bend()=, =lrg_driven_get_bend()= | radians that what stands out is bent by |
+| =lrg_driven_is_home()=, =lrg_driven_is_split()=, =lrg_driven_is_snapped()=, =lrg_driven_get_blows()= | in up to its head, the wood split, broken off; how many blows it took |
+| =lrg_driven_get_resistance()=, =lrg_driven_get_hold()=, =lrg_driven_pull()= | newtons to push it further at a speed, newtons to pull it out, and a pull at it: how far it came |
+| =lrg_driven_make_fastened()= | the joint it is between the first two things it goes through ([[file:joints.org::#substance-fastened][LrgFastened]]) |
+
+*LrgDrivenComponent (=driven3d=)*
+
+| Function | What it is for |
+|----------+----------------|
+| =lrg_driven_component_new()=, =lrg_driven_component_get_driven()= | a new one of a material; the nail, =NULL= until it is in a level |

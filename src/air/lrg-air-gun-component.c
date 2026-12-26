@@ -82,7 +82,7 @@ struct _LrgAirGunComponent
 	gdouble         flash_until;
 	LrgBallistics  *rules;           /* of @rules_in, as they were at @rules_of; or NULL */
 	guint           rules_of;
-	gpointer        rules_in;
+	LrgWorld3D     *rules_in;        /* weak */
 };
 
 G_DEFINE_FINAL_TYPE (LrgAirGunComponent, lrg_air_gun_component, LRG_TYPE_COMPONENT)
@@ -278,6 +278,8 @@ meet_panel (LrgFailureComponent *panel,
             gfloat              *d,
             const LrgRayHit     *hit)
 {
+	/* whoever hears of the hit may take the thing away */
+	g_autoptr(LrgFailureComponent) keep = g_object_ref (panel);
 	LrgFailureSettings *rules = _lrg_failure_component_get_rules (panel);
 	const gboolean      fares = lrg_failure_settings_is_on (rules, LRG_FAILURE_PART_OUTCOMES);
 	const gboolean      goes_on = lrg_failure_settings_is_on (rules, LRG_FAILURE_PART_THROUGH);
@@ -611,7 +613,9 @@ let_fly (LrgAirGunComponent  *self,
 	{
 		g_autoptr(LrgSubstance) made = NULL;
 		g_autoptr(GArray)       fragments = NULL;
-		LrgFailureComponent    *panel;
+		/* who hears of the hit may take away what was hit */
+		g_autoptr(LrgFailureComponent) panel = NULL;
+		g_autoptr(LrgComponent) pane = NULL;
 		LrgGlanceCase           about;
 		LrgGlance               glance;
 		LrgRayHit               hit;
@@ -627,7 +631,6 @@ let_fly (LrgAirGunComponent  *self,
 		gdouble                 thick = 0.0;
 		gfloat                  density = 0.0f;
 		gboolean                met;
-		LrgComponent           *pane = NULL;
 		guint                   n;
 		guint                   k;
 
@@ -663,6 +666,9 @@ let_fly (LrgAirGunComponent  *self,
 				if (!still_there (self, world, entity))
 					return FALSE;
 				shot.time += lrg_flight_advance (&shot.flight, to, shot.reach, LRG_FLIGHT_AIR, rules);
+				/* across it is slowed more than nose first: it fell before it was there */
+				if (!(shot.flight.load.speed > SLOWEST))
+					break;
 				for (k = 0; k < 3; k++)
 					shot.from[k] += d[k] * (gfloat) to;
 				shot.left -= to;
@@ -696,6 +702,8 @@ let_fly (LrgAirGunComponent  *self,
 				*first = MIN (length, wet);
 			shot.time += lrg_flight_advance (&shot.flight, MIN (length, wet), shot.reach, LRG_FLIGHT_AIR, rules);
 			shot.left -= MIN (length, wet);
+			if (!(shot.flight.load.speed > SLOWEST))
+				break;
 		}
 		if (wet < G_MAXDOUBLE)
 		{
@@ -753,15 +761,8 @@ let_fly (LrgAirGunComponent  *self,
 		for (k = 0; k < 3; k++)
 			normal[k] = hit.normal[k];
 		into = -(d[0] * hit.normal[0] + d[1] * hit.normal[1] + d[2] * hit.normal[2]);
-		panel = panel_of (self, world, hit.body);
+		g_set_object (&panel, panel_of (self, world, hit.body));
 		made = find_made (self, world, hit.body, hit.point, d);
-		{
-			LrgEntity3D *thing = lrg_world3d_find_body_entity (world, hit.body);
-
-			pane = thing != NULL ? lrg_entity3d_get_component (thing, LRG_TYPE_AIR_PANE_COMPONENT) : NULL;
-			if (pane != NULL && !lrg_component_get_enabled (pane))
-				pane = NULL;
-		}
 		lrg_impact_init (&blow, LRG_IMPACT_BODY_BULLET, LRG_IMPACT_MATERIAL_LEAD, _lrg_air_body_material (world, hit.body));
 		if (panel != NULL && made != NULL)
 			blow.surface = lrg_substance_get_impact_material (made);
@@ -780,6 +781,14 @@ let_fly (LrgAirGunComponent  *self,
 		g_signal_emit (self, signals[SIGNAL_HIT], 0, &blow, hit.point, hit.normal, hit.body, shot.time);
 		if (!still_there (self, world, entity) || panel_of (self, world, hit.body) != panel)
 			return still_there (self, world, entity);
+		{
+			/* only now: the handlers may have taken it away */
+			LrgEntity3D  *thing = lrg_world3d_find_body_entity (world, hit.body);
+			LrgComponent *there = thing != NULL ? lrg_entity3d_get_component (thing, LRG_TYPE_AIR_PANE_COMPONENT) : NULL;
+
+			if (there != NULL && lrg_component_get_enabled (there))
+				pane = g_object_ref (there);
+		}
 
 		/* does it glance off? */
 		(void) _lrg_glance_case_init_with (&about, &load, NULL, made, 0.0);
@@ -998,7 +1007,7 @@ rules_for (LrgAirGunComponent *self,
 		g_clear_pointer (&self->rules, lrg_ballistics_unref);
 		self->rules = lrg_ballistics_new_for (G_OBJECT (world));
 		self->rules_of = now;
-		self->rules_in = world;
+		g_set_weak_pointer (&self->rules_in, world);
 	}
 	return lrg_ballistics_is_on (self->rules) ? self->rules : NULL;
 }
@@ -1708,6 +1717,7 @@ lrg_air_gun_component_finalize (GObject *object)
 	LrgAirGunComponent *self = LRG_AIR_GUN_COMPONENT (object);
 
 	g_clear_pointer (&self->rules, lrg_ballistics_unref);
+	g_clear_weak_pointer (&self->rules_in);
 	g_queue_clear_full (&self->casings, (GDestroyNotify) free_casing);
 	g_clear_object (&self->flash_entity);
 	g_clear_object (&self->profile);

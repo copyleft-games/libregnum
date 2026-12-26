@@ -105,5 +105,18 @@ void      _lrg_blood_picture_paint      (const BloodPicture  *self,
                                          guint8              *color,
                                          guint8              *normal,
                                          guint8              *orm);
+/* A name of a tile that it keeps while others come and go, and that no other one of the
+ * floor ever has; 0 when there is none of that number. */
+G_GNUC_INTERNAL
+guint64   _lrg_blood_floor_get_tile_name (LrgBloodFloor      *self,
+                                          guint               tile);
+/* Gives back stains and tiles on which there is nothing to be seen; it does so by itself
+ * every few seconds. */
+G_GNUC_INTERNAL
+void      _lrg_blood_floor_tidy         (LrgBloodFloor       *self);
+/* Gives back the tile that no blood came to for longest, with what is on it.  FALSE when
+ * there is none. */
+G_GNUC_INTERNAL
+gboolean  _lrg_blood_floor_let_go_oldest (LrgBloodFloor      *self);
 
 G_END_DECLS

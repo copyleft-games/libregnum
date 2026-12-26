@@ -48,6 +48,7 @@
 #include "lrg-rigid-body-component.h"
 #include "../lrg-entity3d.h"
 #include "../lrg-world3d.h"
+#include "../lrg-world3d-physics-private.h"
 #include "../../core/lrg-math3d.h"
 #include "../../core/lrg-asset-manager.h"
 #include "../../destruction/lrg-destruction-world.h"
@@ -373,6 +374,23 @@ apply_anchors (LrgDestructibleMeshComponent *self,
 	}
 }
 
+/* press_on:
+ * What presses on a static body of a chunk, from the list that the world makes once a
+ * step for all who ask: a building of many parts asks for each of them. */
+static gdouble
+press_on (guint         body,
+          const gfloat *down,
+          gpointer      user_data)
+{
+	LrgWorld3D     *world = user_data;
+	const LrgPress *press;
+	gdouble         sum = 0.0;
+
+	for (press = _lrg_world3d_get_presses (world, body); press != NULL; press = _lrg_world3d_next_press (world, press))
+		sum += press->force[0] * down[0] + press->force[1] * down[1] + press->force[2] * down[2];
+	return sum;
+}
+
 /* weigh:
  * With weight on, the chunks weigh their share of what the entity is made
  * of, wet or dry, and carry what stands on them. */
@@ -390,7 +408,8 @@ weigh (LrgDestructibleMeshComponent *self,
 	for (i = 0; i < lrg_fracture_get_chunk_count (fracture); i++)
 		volume += lrg_fracture_chunk_get_volume (lrg_fracture_get_chunk (fracture, i));
 	if (volume > 0.0)
-		lrg_destructible_mesh_weigh_private (self->mesh, self->part, _lrg_weight_component_get_matter (weight) / volume, elapsed);
+		lrg_destructible_mesh_weigh_private (self->mesh, self->part, _lrg_weight_component_get_matter (weight) / volume, elapsed,
+		                                     self->world != NULL ? press_on : NULL, self->world);
 }
 
 gboolean

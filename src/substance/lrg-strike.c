@@ -315,8 +315,7 @@ gdouble
 lrg_strike_case_get_pressure (const LrgStrikeCase *self)
 {
 	g_return_val_if_fail (self != NULL, 0.0);
-	/* those that are given to a way are the first part of one of these */
-	return ((const StrikeSide *) self)->pressure;
+	return self->pressure;
 }
 
 /* ==========================================================================
@@ -874,6 +873,7 @@ lrg_strike_new (const LrgStriker *first,
 		const gdouble     wide = own->form == LRG_STRIKER_ROD ? 2.0 * own->radius : MIN (own->width, own->height);
 
 		side->pressure = _lrg_firmness_get_pressure (&side->about, &side->stuff, wide, size, rules.k[STRIKE_K_NARROW], rate);
+		side->open.pressure = side->pressure;
 		side->compliance = own_stiffness[0] + own_stiffness[1];
 		side->open.radius = springs.radius;
 		side->open.curve = springs.curve;

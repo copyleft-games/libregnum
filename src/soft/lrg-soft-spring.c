@@ -940,7 +940,7 @@ lrg_soft_spring_class_init (LrgSoftSpringClass *klass)
 	 *
 	 * It is in two, and pushes no more.
 	 *
-	 * Since: 0.38
+	 * Since: 0.39
 	 */
 	signals[SIGNAL_SNAPPED] = g_signal_new ("snapped", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 0);
 }

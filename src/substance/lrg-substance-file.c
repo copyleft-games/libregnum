@@ -247,6 +247,77 @@ refuse (GError      **error,
 	return FALSE;
 }
 
+/* Adds the names of properties in @rule that nobody knows yet to @fresh. */
+static void
+note_fresh_of_rule (GHashTable  *fresh,
+                    const gchar *rule)
+{
+	const gchar *at = rule;
+
+	while (at != NULL && *at != '\0')
+	{
+		const gchar      *start = at;
+		g_autofree gchar *name = NULL;
+
+		if (!g_ascii_isalnum (*at))
+		{
+			at++;
+			continue;
+		}
+		/* as the reader of rules takes them; 1e6 is no name, nor is sqrt( */
+		while (g_ascii_isalnum (*at) || (*at == '-' && g_ascii_isalnum (at[1])))
+			at++;
+		if (!g_ascii_isalpha (*start) || at[strspn (at, " ")] == '(')
+			continue;
+		name = g_strndup (start, (gsize) (at - start));
+		if (lrg_substance_property_find (name) == 0)
+			g_hash_table_add (fresh, g_steal_pointer (&name));
+	}
+}
+
+static void
+note_fresh_of_entries (GHashTable *fresh,
+                       GPtrArray  *entries)
+{
+	guint i;
+
+	for (i = 0; i < entries->len; i++)
+	{
+		const SubstanceEntry *entry = g_ptr_array_index (entries, i);
+
+		if (lrg_substance_property_find (entry->name) == 0)
+			g_hash_table_add (fresh, g_strdup (entry->name));
+		note_fresh_of_rule (fresh, entry->rule);
+	}
+}
+
+/* A name that was read once is known for ever, and there is room for so many: one file
+ * must not take the room of all others.  Before any of them is kept. */
+static gboolean
+check_fresh (const SubstanceDoc  *self,
+             const gchar         *path,
+             GError             **error)
+{
+	g_autoptr(GHashTable) fresh = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+	guint                 i;
+
+	note_fresh_of_entries (fresh, self->entries);
+	for (i = 0; i < self->pairs->len; i++)
+		note_fresh_of_entries (fresh, ((const SubstancePairDoc *) g_ptr_array_index (self->pairs, i))->entries);
+	for (i = 0; i < self->properties->len; i++)
+	{
+		const LrgSubstanceProperty *p = ((const SubstancePropertyDoc *) g_ptr_array_index (self->properties, i))->property;
+
+		if (lrg_substance_property_find (p->name) == 0)
+			g_hash_table_add (fresh, g_strdup (p->name));
+		note_fresh_of_rule (fresh, p->rule);
+	}
+	if (g_hash_table_size (fresh) <= SUBSTANCE_MAX_FRESH)
+		return TRUE;
+	return refuse (error, path, 0, "%u names of properties nobody knows are too many; %u are allowed in one file", g_hash_table_size (fresh),
+	               SUBSTANCE_MAX_FRESH);
+}
+
 /* { 20 C: 210 GPa, 600 C: 65 GPa } */
 static gchar **
 read_points (YamlNode     *node,
@@ -634,10 +705,11 @@ read_name (YamlNode      *node,
 SubstanceDoc *
 _lrg_substance_doc_new_from_data (const gchar  *name,
                                   const gchar  *path,
-                                  const gchar  *data,
+                                  const gchar  *bytes,
                                   gsize         length,
                                   GError      **error)
 {
+	g_autofree gchar       *data = NULL;
 	g_autoptr(YamlParser)   parser = NULL;
 	g_autoptr(SubstanceDoc) self = NULL;
 	g_autoptr(GError)       local = NULL;
@@ -654,7 +726,9 @@ _lrg_substance_doc_new_from_data (const gchar  *name,
 		refuse (error, where, 0, "%" G_GSIZE_FORMAT " bytes are too many for a material; %u are allowed", length, SUBSTANCE_MAX_BYTES);
 		return NULL;
 	}
-	if (!g_utf8_validate (data, (gssize) length, NULL))
+	/* what follows looks for the end of the text, and those of a pack have none */
+	data = g_strndup (bytes != NULL ? bytes : "", length);
+	if (bytes == NULL || !g_utf8_validate (bytes, (gssize) length, NULL))
 	{
 		refuse (error, where, 0, "this is no text (UTF-8)");
 		return NULL;
@@ -755,6 +829,8 @@ _lrg_substance_doc_new_from_data (const gchar  *name,
 	}
 	if (sources != NULL && !read_sources (self, sources, where, line_of (data, "sources", FALSE), error))
 		return NULL;
+	if (!check_fresh (self, where, error))
+		return NULL;
 	if (!of_pairs && !of_properties && self->based_on == NULL && self->class_name == NULL && self->parts == NULL && strcmp (self->type, "material") == 0)
 	{
 		refuse (error, where, 0, "what is it like? \"based-on: oak\" or \"class: wood\" is missing");
@@ -763,10 +839,10 @@ _lrg_substance_doc_new_from_data (const gchar  *name,
 	return g_steal_pointer (&self);
 }
 
-SubstanceDoc *
-_lrg_substance_doc_new_from_file (const gchar  *name,
-                                  const gchar  *path,
-                                  GError      **error)
+gchar *
+_lrg_substance_read_file (const gchar  *path,
+                          gsize        *out_length,
+                          GError      **error)
 {
 	g_autoptr(GFile)            file = g_file_new_for_path (path);
 	g_autoptr(GFileInputStream) stream = NULL;
@@ -787,8 +863,25 @@ _lrg_substance_doc_new_from_file (const gchar  *name,
 		g_set_error (error, LRG_SUBSTANCE_ERROR, LRG_SUBSTANCE_ERROR_IO, "%s: %s", path, local->message);
 		return NULL;
 	}
+	if (n > SUBSTANCE_MAX_BYTES)
+	{
+		refuse (error, path, 0, "more than %u bytes are too many", SUBSTANCE_MAX_BYTES);
+		return NULL;
+	}
 	data[n] = '\0';
-	return _lrg_substance_doc_new_from_data (name, path, data, n, error);
+	*out_length = n;
+	return g_steal_pointer (&data);
+}
+
+SubstanceDoc *
+_lrg_substance_doc_new_from_file (const gchar  *name,
+                                  const gchar  *path,
+                                  GError      **error)
+{
+	gsize             n = 0;
+	g_autofree gchar *data = _lrg_substance_read_file (path, &n, error);
+
+	return data != NULL ? _lrg_substance_doc_new_from_data (name, path, data, n, error) : NULL;
 }
 
 /* ==========================================================================

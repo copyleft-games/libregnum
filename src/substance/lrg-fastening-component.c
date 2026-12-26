@@ -20,6 +20,7 @@
 #include "../world3d/lrg-entity3d.h"
 #include "../world3d/lrg-world3d-physics-private.h"
 #include "lrg-fastening-component.h"
+#include "lrg-fastening-private.h"
 #include "lrg-make-level-private.h"
 #include "lrg-strike-level-private.h"
 #include "lrg-substance-parts.h"
@@ -222,7 +223,8 @@ make_fastened (LrgFasteningComponent *self)
 	g_autoptr(GError)       error = NULL;
 
 	if (self->kind != NULL)
-		fastening = g_object_ref (self->kind);
+		/* the settings go into it below, which would add up in the one that is kept */
+		fastening = _lrg_fastening_copy (self->kind);
 	else if (self->path != NULL && *self->path != '\0')
 	{
 		fastening = lrg_fastening_new_from_file (self->path, NULL, NULL, &error);
@@ -929,6 +931,9 @@ lrg_fastening_component_load (LrgSaveable     *saveable,
 	(void) error;
 	g_free (self->past);
 	self->past = g_strdup (lrg_save_context_read_string (context, "past", NULL));
+	/* it was saved before it had borne anything: it is new */
+	if (self->past == NULL)
+		lrg_fastening_component_repair (self);
 	read_past (self);
 	return TRUE;
 }

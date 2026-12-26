@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 type: measured-curve
 title: Annealed float glass, stiffness when hot
 source: M. Malewski and others, Materials 16 (2023) 397, doi 10.3390/ma16010397, by resonance
