@@ -39,6 +39,7 @@
 #define MOST_PLACES    (512u)
 #define FARTHEST       (4.0)        /* radii from the side of a hole to where its push goes */
 #define SLOWEST        (0.05)       /* m/s: what is slower goes in where its weight takes it, if it does */
+#define LEAVES         (0.5)        /* of its radius: further from the end of its way it is out of it; chosen */
 #define NOTHING        (1.0)        /* m */
 #define FORGETS        (30u)        /* frames without a touch after which it lets go of what made it */
 
@@ -448,6 +449,53 @@ _lrg_soft_body_meet (LrgSoftBody     *self,
 	return way;
 }
 
+/* Whether @guest is still in its way.  One that jumped out and came down beside the hole was held by
+ * nothing there.  One that rolled about in its hole is where the way ends now, or it slid on through
+ * the jelly and out through the side. */
+gboolean
+_lrg_soft_way_has (LrgSoftBody     *self,
+                   SoftWay         *way,
+                   const SoftGuest *guest)
+{
+	const gdouble *end = &g_array_index (way->at, gdouble, way->at->len - 3u);
+	gfloat         shares[8];
+	gdouble        off[3];
+	const guint    cell = _lrg_soft_body_find_cell (self, end, shares);
+	guint          c, k;
+
+	for (k = 0; k < 3; k++)
+	{
+		off[k] = -guest->place[k];
+		for (c = 0; c < 8; c++)
+			off[k] += shares[c] * self->x[3 * self->cells[8 * cell + c] + k];
+	}
+	if (soft_length (off) < LEAVES * way->radius)
+		return TRUE;
+	{
+		const gdouble age = 0.0;
+		gdouble       depth, normal[3], at[3] = { 0.0, 0.0, 0.0 };
+		guint         in;
+
+		if (!_lrg_soft_body_probe (self, guest->place, 0.0, -1, TRUE, &in, shares, &depth, normal) || depth <= 0.0)
+			return FALSE;
+		for (c = 0; c < 8; c++)
+			for (k = 0; k < 3; k++)
+				at[k] += shares[c] * self->rest[3 * self->cells[8 * in + c] + k];
+		if (way->age->len < MOST_PLACES)
+		{
+			g_array_append_vals (way->at, at, 3);
+			g_array_append_val (way->age, age);
+		}
+		else
+			memcpy (&g_array_index (way->at, gdouble, way->at->len - 3u), at, sizeof at);
+	}
+	way->moved = TRUE;
+	way->idle = 0;
+	way->alone = 0.0;
+	place_front (self, way);
+	return TRUE;
+}
+
 /* the touch at place @i of its front, as that lies now */
 void
 _lrg_soft_way_set_touch (const SoftWay *way,
@@ -526,12 +574,18 @@ _lrg_soft_body_go_in (LrgSoftBody *self)
 		{
 			const guint    n = way->age->len;
 			const gdouble *last = &g_array_index (way->at, gdouble, 3u * (n - 1u));
-			const gdouble  most = way->ahead + 2.0 * way->radius + 0.25 * self->size, by = MIN (size, most) / size, turns = MIN (size / way->radius, 1.0), age = 0.0;
+			const gdouble  turns = MIN (size / way->radius, 1.0), age = 0.0;
 			gdouble        next[3], from[3] = { 0.0, 0.0, 0.0 };
 
+			/* Where there is nothing before it any more it goes no further that way: over a table the
+			 * end of its hole was below that, and the ball slid out through the side. */
+			size = soft_dot (step, way->way) - way->ahead - 0.1 * way->radius;
+			for (k = 0; k < 3 && size > 0.0; k++)
+				step[k] -= size * way->way[k];
+			size = MAX (soft_length (step), 1e-12);
 			for (k = 0; k < 3; k++)
 			{
-				next[k] = last[k] + by * step[k];
+				next[k] = last[k] + step[k];
 				/* its front looks where it goes, but does not turn at once */
 				way->way[k] = (1.0 - turns) * way->way[k] + turns * step[k] / size;
 				if (n >= 2u)
@@ -580,6 +634,7 @@ _lrg_soft_body_tear (LrgSoftBody *self,
 
 		another = another || way->moved;
 		way->moved = FALSE;
+		way->alone = way->idle > 0 ? way->alone + dt : 0.0;
 		if (!way->done && way->idle++ > FORGETS)
 		{
 			/* it is out, or was taken away */

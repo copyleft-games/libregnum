@@ -760,6 +760,7 @@ typedef struct
 	gdouble  way[3];         /* which way it goes */
 	gboolean done;           /* it is out */
 	guint    idle;           /* frames without a touch */
+	gdouble  alone;          /* s without one */
 	guint    n_front;        /* places at its front, to be touched: 0 or SOFT_FRONT */
 	guint    front_cell[SOFT_FRONT];
 	gfloat   front_shares[8 * SOFT_FRONT];
@@ -1122,6 +1123,9 @@ typedef struct
 G_GNUC_INTERNAL SoftWay * _lrg_soft_body_meet        (LrgSoftBody     *self,
                                                       const SoftGuest *guest,
                                                       gdouble          dt);
+G_GNUC_INTERNAL gboolean  _lrg_soft_way_has          (LrgSoftBody     *self,
+                                                      SoftWay         *way,
+                                                      const SoftGuest *guest);
 G_GNUC_INTERNAL void      _lrg_soft_way_set_touch    (const SoftWay   *way,
                                                       guint            i,
                                                       SoftTouch       *touch);

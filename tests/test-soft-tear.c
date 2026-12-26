@@ -112,6 +112,7 @@ typedef struct
 	gdouble           lowest;       /* m from the table to the ball */
 	gdouble           ends;
 	gdouble           most;         /* the most energy, by what it began with */
+	gdouble           aside;        /* m that it lies off the middle at the end */
 } Table;
 
 /* A ball falls on a block of jelly, 14 by 14 by 10 cm. */
@@ -165,6 +166,7 @@ drop_on_jelly (Table       *table,
 		table->lowest = MIN (table->lowest, at[1] - radius);
 	}
 	table->ends = at[1] - radius;
+	table->aside = hypot (at[0], at[2]);
 }
 
 static void
@@ -196,12 +198,15 @@ test_table (void)
 		{
 			Table table;
 
-			drop_on_jelly (&table, balls[i].material, cubes[c], balls[i].radius, balls[i].density, balls[i].speed, 1.0, 1.5);
+			drop_on_jelly (&table, balls[i].material, cubes[c], balls[i].radius, balls[i].density, balls[i].speed, 1.0, 2.0);
 			g_test_message ("%s, cubes of %.0f mm: lowest %.1f mm above the table, ends at %.1f; energy at most %.4f of the first", balls[i].what, 1e3 * cubes[c], 1e3 * table.lowest,
 			                1e3 * table.ends, table.most);
 			g_assert_cmpfloat (table.ends, >=, balls[i].least);
 			g_assert_cmpfloat (table.ends, <=, balls[i].most);
 			g_assert_cmpfloat (table.most, <, 1.01);
+			/* what is in it is held: one slid on through the jelly with 5 cm/s */
+			if (balls[i].most < 0.05)
+				g_assert_cmpfloat (table.aside, <, 0.035);
 			clear_table (&table);
 		}
 }
@@ -264,6 +269,32 @@ test_hole (void)
 	clear_table (&table);
 }
 
+/* It jumps up from gelatine and comes down beside the hole that it began: that is no way through
+ * whole gel, into which it sank. */
+static void
+test_beside (void)
+{
+	const gfloat aside[3] = { 0.8f, 0.6f, 0.0f }, still[3] = { 0.0f, 0.0f, 0.0f };
+	Table        table;
+	gfloat       at[3];
+	guint        i;
+
+	drop_on_jelly (&table, "gelatine", 0.02, 0.02, 7800.0, 3.0, 1.0, 0.1);
+	g_assert_cmpuint (lrg_soft_body_get_n_channels (table.block), ==, 1);
+	for (i = 0; i < 3; i++)
+	{
+		g_assert_true (lrg_dynamics_world_set_linear_velocity (table.physics, table.ball, aside, NULL));
+		soft_run (table.world, table.physics, FRAME);
+	}
+	g_assert_true (lrg_dynamics_world_set_linear_velocity (table.physics, table.ball, still, NULL));
+	for (i = 0; i < 20; i++)
+		soft_run (table.world, table.physics, FRAME);
+	lrg_dynamics_world_get_position (table.physics, table.ball, at, NULL);
+	g_test_message ("it lies at %.0f mm, %.0f above the table", 1e3 * at[0], 1e3 * (at[1] - 0.02));
+	g_assert_cmpfloat (at[1] - 0.02, >, 0.07);
+	clear_table (&table);
+}
+
 int
 main (int    argc,
       char **argv)
@@ -273,5 +304,6 @@ main (int    argc,
 	g_test_add_func ("/soft-tear/depth", test_depth);
 	g_test_add_func ("/soft-tear/table", test_table);
 	g_test_add_func ("/soft-tear/hole", test_hole);
+	g_test_add_func ("/soft-tear/beside", test_beside);
 	return g_test_run ();
 }
