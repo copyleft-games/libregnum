@@ -225,6 +225,7 @@ typedef struct
 	gfloat              roll_impulse[3];
 	gfloat              carried;     /* N, a mean over a few substeps */
 	gfloat              sink;        /* how far one lies in the other where that is soft, m; 0 without a pair function */
+	gfloat              apart;       /* m of cloth between the two (0.40), 0: none; for one step, not saved */
 } LrgDynManifold;
 
 /* Velocity-level setup of one manifold for a substep of @dt. */
@@ -307,6 +308,13 @@ G_GNUC_INTERNAL gboolean lrg_dyn_world_bend_shape (LrgDynamicsWorld *self,
  * was given counts. */
 G_GNUC_INTERNAL void     lrg_dyn_world_bear (LrgDynamicsWorld *self,
                                              gfloat            ratio);
+
+/* Leaves @distance m, 2 cm at most, between two bodies in the next substep: there is a cloth.
+ * It has to be said anew for each; of several the largest counts. */
+G_GNUC_INTERNAL void     lrg_dyn_world_keep_apart (LrgDynamicsWorld *self,
+                                                   guint             body_a,
+                                                   guint             body_b,
+                                                   gfloat            distance);
 
 /* The acceleration that everything falls with. */
 G_GNUC_INTERNAL void     lrg_dyn_world_get_gravity (LrgDynamicsWorld *self,
