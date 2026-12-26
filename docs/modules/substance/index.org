@@ -121,4 +121,4 @@ Off, each costs one comparison where it would be asked. On, by step of 1/60 s, a
 | =striking= | 5 to 13 us for a blow between two things, 40 for one on a nail, a millisecond more when somebody hears it; a look at what is near each nail |
 | =sinking= | a little more for each contact with something soft |
 | =impacts= | a sound for each blow that is loud enough, where air-contacts3d lets blows sound |
-| =soft= | 70 us a step for a strand of 16 pieces that moves, 2 ms for a cushion of 100 cubes that a crate lands on, shared by up to eight threads; 0.2 to 0.4 us for a spring; what is at rest next to nothing |
+| =soft= | some 90 us a step for a strand of 16 pieces that moves, 2 ms for a cushion of 100 cubes that a crate lands on, shared by up to eight threads; 0.2 to 0.4 us for a spring; what is at rest next to nothing |

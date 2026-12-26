@@ -174,21 +174,21 @@ How a rod sways each player works out alone. What stays the host decides: =LrgSo
 :PROPERTIES:
 :CUSTOM_ID: soft-costs
 :END:
-Measured on a laptop with 16 threads that others used too, in frames of 1/60 s in which everything moves, by the clock:
+In frames of 1/60 s in which everything moves, by the clock, on a laptop with 16 threads /that worked on other things at the same time/: take them for how much there is to do, not for the best it can be. They have to be measured again on a quiet machine.
 
 | What | One thread | Eight |
 |------+------------+-------|
-| 100 strands of 16 nodes on a head that turns | 7.0 ms | |
-| 300 of them | 21 ms | 4.9 ms |
-| 300 with 2 substeps in place of 4 | 13 ms | |
-| 1000 | | 17 ms; 11 with 2 substeps |
-| 100 that touch each other as well | | 5.4 ms |
-| 300 that do | | 35 ms |
-| a cushion of 108 cubes that a crate lands on | 1.9 ms | 1.9 ms |
-| 8 of them | 16 ms | 3.4 ms |
-| 30 of them | 58 ms | 11 ms |
-| 8 cushions of 256 cubes | 30 ms | 6.6 ms |
-| 1000 springs between bodies | 0.2 ms | |
+| 100 strands of 16 nodes on a head that turns | 9 ms | |
+| 300 of them | 34 ms | 7.7 ms |
+| 300 with 2 substeps in place of 4 | 14 ms | |
+| 1000 | | 27 ms; 12 with 2 substeps |
+| 100 that touch each other as well | | 7.3 ms |
+| 300 that do | | 39 ms |
+| a cushion of 108 cubes that a crate lands on | 2.2 ms | 2.1 ms |
+| 8 of them | 17 ms | 4.0 ms |
+| 30 of them | 65 ms | 17 ms |
+| 8 cushions of 256 cubes | 36 ms | 8.6 ms |
+| 1000 springs between bodies | 0.3 ms | |
 
 Making a cushion takes 7 to 12 ms once. All that touches is one island, and an island is worked on by one thread: a heap of cushions gains nothing by threads. The result is the same to the bit on any number of them.
 
