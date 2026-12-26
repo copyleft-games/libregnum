@@ -260,6 +260,8 @@ TEST_SOURCES := \
 	test-soft-fillings.c \
 	test-soft-cushions.c \
 	test-flesh.c \
+	test-flesh-off.c \
+	test-flesh-level.c \
 	test-soft-things.c \
 	test-soft-world.c \
 	test-soft-level.c \
@@ -907,7 +909,7 @@ PHYSICS_BINARIES := $(filter $(addprefix %/test-,air-gas air-layers air-tools ai
 	weight-joined weight-faults ballistics failure failure-library made-of made-of-fire wound blood wound-cloth \
 	substance-layers substance-joints substance-strap substance-level substance-change \
 	substance-join substance-heap strike \
-	soft-rods soft-bodies soft-springs soft-world soft-level soft-fillings soft-cushions soft-things living),$(TEST_BINARIES))
+	soft-rods soft-bodies soft-springs soft-world soft-level soft-fillings soft-cushions soft-things living flesh),$(TEST_BINARIES))
 
 physics physics-write physics-check: $(PHYSICS_BINARIES)
 	@LD_LIBRARY_PATH="$(MCP_LD_PATH)../$(LIBOUTDIR):$$LD_LIBRARY_PATH" G_TEST_SRCDIR="$(CURDIR)" \
