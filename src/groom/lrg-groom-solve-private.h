@@ -135,6 +135,7 @@ typedef struct
 	guint8     *many;
 	gfloat      low[3];     /* of all, with their reach */
 	gfloat      high[3];
+	guint       turn;       /* how often it was asked */
 	guint       per;        /* of these belong to one strand, one after the other */
 } GroomSpots;
 
@@ -238,6 +239,10 @@ typedef struct
 	GroomV3    *x;         /* from @origin */
 	GroomV3    *v;
 	GroomV3    *was;
+	GroomV3    *seen;      /* what others may look at: x at the beginning of the last step, from @seen_from */
+	GroomV3    *seen_v;
+	gdouble     seen_from[3];
+	gboolean    is_seen;
 	GroomQ     *turn;      /* by node: of the piece from there on, from rest to now */
 	GroomV3    *push;      /* m/s2: what else acts on each */
 	GroomV3    *air;       /* m/s2: by drag, @air = how fast it blows times how much it takes hold */
@@ -252,6 +257,8 @@ typedef struct
 	GArray     *pairs;     /* GroomPair */
 	guint       quiet;     /* steps in which nothing moved */
 	gfloat      fastest;   /* m/s, in the last step */
+	gfloat      busy;      /* m/s: the root of the mean square of all */
+	guint       paired;    /* steps since it was asked who is beside whom */
 	gfloat      deepest;   /* m */
 } GroomSolve;
 
@@ -289,6 +296,14 @@ void         _lrg_groom_solve_step  (GroomSolve        *self,
                                      const GroomField3 *field,
                                      const GroomSpots  *spots,
                                      gfloat             dt);
+/* Others see it as it is now until this is called again. */
+void         _lrg_groom_solve_publish (GroomSolve      *self);
+static inline GroomV3
+_lrg_groom_solve_get_seen (const GroomSolve *self,
+                           guint             node)
+{
+	return gv ((gfloat) (self->seen[node].x + self->seen_from[0]), (gfloat) (self->seen[node].y + self->seen_from[1]), (gfloat) (self->seen[node].z + self->seen_from[2]));
+}
 static inline GroomV3
 _lrg_groom_solve_get (const GroomSolve *self,
                       guint             node)

@@ -34,6 +34,7 @@
 #define EDGE      (0.004f)    /* m: how round an edge is taken for */
 #define GRIP      (0.3f)      /* of hair on most things (a guess) */
 #define FOLLOWS   (0.05f)     /* m that something may go through hair in a step and still have it on its side */
+#define THIN      (0.05f)     /* m */
 #define TABLE     (2048u)     /* a power of two */
 
 /* ==========================================================================
@@ -370,14 +371,28 @@ table_find (const Table  *table,
             const gfloat *p,
             guint        *out_other)
 {
-	const gint at[3] = { (gint) floorf (p[0] / table->size), (gint) floorf (p[1] / table->size), (gint) floorf (p[2] / table->size) };
-	gfloat     best = table->size * table->size;
-	guint      who = G_MAXUINT, c, i;
+	/* its own cell first: then most others are farther off than what was found there */
+	static const guint8 order[27] = { 13, 4, 10, 12, 14, 16, 22, 1, 3, 5, 7, 9, 11, 15, 17, 19, 21, 23, 25, 0, 2, 6, 8, 18, 20, 24, 26 };
+	const gint          at[3] = { (gint) floorf (p[0] / table->size), (gint) floorf (p[1] / table->size), (gint) floorf (p[2] / table->size) };
+	gfloat              best = table->size * table->size, away[3][3];
+	guint               who = G_MAXUINT, c, i, k;
 
+	for (k = 0; k < 3; k++)
+	{
+		const gfloat in = p[k] - (gfloat) at[k] * table->size;
+
+		away[k][0] = in * in;
+		away[k][1] = 0.0f;
+		away[k][2] = (table->size - in) * (table->size - in);
+	}
 	for (c = 0; c < 27; c++)
 	{
-		const guint cell = place_of (at[0] + (gint) (c % 3u) - 1, at[1] + (gint) (c / 3u % 3u) - 1, at[2] + (gint) (c / 9u) - 1);
+		const guint o = order[c], x_ = o % 3u, y_ = o / 3u % 3u, z_ = o / 9u;
+		guint       cell;
 
+		if (away[0][x_] + away[1][y_] + away[2][z_] >= best)
+			continue;
+		cell = place_of (at[0] + (gint) x_ - 1, at[1] + (gint) y_ - 1, at[2] + (gint) z_ - 1);
 		for (i = table->first[cell]; i < table->first[cell + 1u]; i++)
 		{
 			const gfloat *q = points + 3 * (gsize) table->listed[i];
@@ -390,16 +405,21 @@ table_find (const Table  *table,
 			}
 		}
 	}
+	/* a wall that is farther off than this is on one side of it only */
 	if (normals != NULL)
 	{
-		const gfloat *n = who != G_MAXUINT ? normals + 3 * (gsize) who : NULL;
+		const gfloat *n = who != G_MAXUINT && best < THIN * THIN ? normals + 3 * (gsize) who : NULL;
 
 		*out_other = G_MAXUINT;
 		best = table->size * table->size;
 		for (c = 0; n != NULL && c < 27; c++)
 		{
-			const guint cell = place_of (at[0] + (gint) (c % 3u) - 1, at[1] + (gint) (c / 3u % 3u) - 1, at[2] + (gint) (c / 9u) - 1);
+			const guint o = order[c], x_ = o % 3u, y_ = o / 3u % 3u, z_ = o / 9u;
+			guint       cell;
 
+			if (away[0][x_] + away[1][y_] + away[2][z_] >= best)
+				continue;
+			cell = place_of (at[0] + (gint) x_ - 1, at[1] + (gint) y_ - 1, at[2] + (gint) z_ - 1);
 			for (i = table->first[cell]; i < table->first[cell + 1u]; i++)
 			{
 				const gfloat *q = points + 3 * (gsize) table->listed[i], *m = normals + 3 * (gsize) table->listed[i];
@@ -464,6 +484,44 @@ nearest_on (GroomV3 p,
 	}
 }
 
+/* From corner @at to the nearest one to @p, along the faces. */
+static guint
+climb (const GroomNet *net,
+       guint           at,
+       GroomV3         p)
+{
+	guint turn;
+
+	if (at >= net->n || (net->leave != NULL && net->leave[at]))
+		return G_MAXUINT;
+	for (turn = 0; turn < 12; turn++)
+	{
+		const GroomV3 own = gv_sub (gv_load (net->points + 3 * (gsize) at), p);
+		gfloat        best = gv_dot (own, own);
+		guint         next = at, f, k;
+
+		for (f = net->first[at]; f < net->first[at + 1u]; f++)
+			for (k = 0; k < 3; k++)
+			{
+				const guint32 to = net->triangles[3 * (gsize) net->around[f] + k];
+				GroomV3       off;
+
+				if (to == at || (net->leave != NULL && net->leave[to]))
+					continue;
+				off = gv_sub (gv_load (net->points + 3 * (gsize) to), p);
+				if (gv_dot (off, off) < best)
+				{
+					best = gv_dot (off, off);
+					next = to;
+				}
+			}
+		if (next == at)
+			break;
+		at = next;
+	}
+	return at;
+}
+
 /* Whether the way from @a to @b goes through a triangle of @net round the corner @near_by, from
  * its outer side or, of a sheet, from either: where, and the way back. */
 static gboolean
@@ -518,12 +576,12 @@ _lrg_groom_near_net (GroomSpots     *spots,
                      gfloat          dt)
 {
 	const gboolean is_sheet = net->rims != NULL;
-	guint32       *faces = is_sheet ? NULL : marks;
+	guint32       *faces = is_sheet ? NULL : marks, *places = is_sheet ? NULL : (guint32 *) marks + spots->n;
 	gboolean       wrong = FALSE;        /* this far along the strand it is on the other side than its root */
 	gfloat low[3] = { G_MAXFLOAT, G_MAXFLOAT, G_MAXFLOAT }, high[3] = { -G_MAXFLOAT, -G_MAXFLOAT, -G_MAXFLOAT };
 	gfloat fast = 0.0f, longest = 0.0f, size = 0.0f;
 	Table  table;
-	guint  i, k, f, before = G_MAXUINT;
+	guint  i, k, f, before = G_MAXUINT, often;
 
 	for (i = 0; i < net->n; i++)
 	{
@@ -534,7 +592,7 @@ _lrg_groom_near_net (GroomSpots     *spots,
 			low[k] = MIN (low[k], net->points[3 * (gsize) i + k]);
 			high[k] = MAX (high[k], net->points[3 * (gsize) i + k]);
 		}
-		if (net->velocities != NULL && is_sheet)
+		if (net->velocities != NULL)
 			fast = MAX (fast, gv_dot (gv_load (net->velocities + 3 * (gsize) i), gv_load (net->velocities + 3 * (gsize) i)));
 	}
 	if (net->n == 0 || is_away (spots, low, high))
@@ -550,6 +608,9 @@ _lrg_groom_near_net (GroomSpots     *spots,
 			longest = MAX (longest, gv_len (gv_sub (gv_load (net->points + 3 * (gsize) t[0]), gv_load (net->points + 3 * (gsize) t[1]))));
 		}
 	size = MIN (MAX (size + (is_sheet ? MIN (sqrtf (fast) * dt, 0.1f) : 0.0f), longest) + net->thick, 0.2f);
+	/* On skin that goes slowly each place is looked for among all corners now and then, and between
+	 * among those round the last one: nothing gets farther than 2 cm in the meantime. */
+	often = faces != NULL ? (guint) CLAMP (0.02f / MAX (sqrtf (fast) * dt, 1e-6f), 1.0f, 4.0f) : 1u;
 	table_make (&table, spots, net->points, net->leave, net->n, size);
 	for (i = 0; i < spots->n && table.n > 0; i++)
 	{
@@ -568,7 +629,20 @@ _lrg_groom_near_net (GroomSpots     *spots,
 		}
 		if (i % spots->per == 0)
 			continue;
-		nearest = table_find (&table, net->points, is_sheet ? NULL : net->normals, spots->points + 3 * (gsize) i, &other);
+		if (faces != NULL && often > 1u && (i / spots->per + spots->turn) % often != 0 && places[2 * i] != 0)
+		{
+			nearest = climb (net, places[2 * i] - 1u, p);
+			other = places[2 * i + 1u] != 0 ? climb (net, places[2 * i + 1u] - 1u, p) : G_MAXUINT;
+		}
+		else
+			nearest = table_find (&table, net->points, is_sheet ? NULL : net->normals, spots->points + 3 * (gsize) i, &other);
+		if (faces != NULL)
+		{
+			places[2 * i] = nearest + 1u;
+			places[2 * i + 1u] = other + 1u;
+		}
+		if (nearest != G_MAXUINT && nearest == other)
+			other = G_MAXUINT;
 		if (nearest == G_MAXUINT)
 		{
 			if (faces != NULL)
@@ -1099,7 +1173,7 @@ static void
 near_hair (GroomSpots     *spots,
            LrgGroomMotion *other)
 {
-	const GroomSolve  *s = _lrg_groom_motion_get_solve (other);
+	const GroomSolve  *s = _lrg_groom_motion_peek_solve (other);
 	const guint        n = s->n * s->m;
 	const gfloat       radius = 0.5f * (gfloat) _lrg_groom_motion_get_room (other);
 	g_autofree gfloat *points = NULL;
@@ -1107,12 +1181,13 @@ near_hair (GroomSpots     *spots,
 	Table              table;
 	guint              i, k, e;
 
-	if (s->frame.scale <= 0.0f)
+	/* one that nobody has seen yet */
+	if (!s->is_seen)
 		return;
 	points = g_new (gfloat, 3 * (gsize) MAX (n, 1u));
 	for (i = 0; i < n; i++)
 	{
-		gv_store (points + 3 * (gsize) i, _lrg_groom_solve_get (s, i));
+		gv_store (points + 3 * (gsize) i, _lrg_groom_solve_get_seen (s, i));
 		for (k = 0; k < 3; k++)
 		{
 			low[k] = MIN (low[k], points[3 * (gsize) i + k]);
@@ -1152,7 +1227,7 @@ near_hair (GroomSpots     *spots,
 			best = d;
 			touch.normal = gv_unit_or (gv_sub (p, on), gv (0.0f, 1.0f, 0.0f));
 			touch.at = gv_mad (on, touch.normal, radius);
-			touch.velocity = gv_mix (s->v[a], s->v[a + 1u], t);
+			touch.velocity = gv_mix (s->seen_v[a], s->seen_v[a + 1u], t);
 		}
 		if (!(best < G_MAXFLOAT))
 			continue;
@@ -1193,7 +1268,7 @@ near_soft (GroomSpots     *spots,
 		net.first = around->first;
 		net.around = around->around;
 		net.grip = GRIP;
-		_lrg_groom_near_net (spots, &net, _lrg_groom_motion_get_marks (motion, thing, 4 * spots->n), dt);
+		_lrg_groom_near_net (spots, &net, _lrg_groom_motion_get_marks (motion, thing, 12 * spots->n), dt);
 	}
 	else if (LRG_IS_SOFT_RODS (thing))
 	{

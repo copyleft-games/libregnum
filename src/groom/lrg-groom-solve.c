@@ -24,6 +24,7 @@
 #include "../core/lrg-math3d.h"
 
 #define PARTNERS  (4u)        /* strands round a node that rub on it */
+#define PAIRED    (2u)        /* steps for which it is good who is beside whom */
 #define CELLS     (4096u)     /* of the table of places; a power of two */
 #define FASTEST   (25.0f)     /* m/s of a hair: a whip is slower, a jump is not */
 #define SAG_FROM  (0.010f)    /* m from the style at which it begins to let go (a guess) */
@@ -161,6 +162,8 @@ _lrg_groom_solve_new (guint         n,
 	self->x = g_new0 (GroomV3, all);
 	self->v = g_new0 (GroomV3, all);
 	self->was = g_new0 (GroomV3, all);
+	self->seen = g_new0 (GroomV3, all);
+	self->seen_v = g_new0 (GroomV3, all);
 	self->turn = g_new0 (GroomQ, all);
 	self->push = g_new0 (GroomV3, all);
 	self->air = g_new0 (GroomV3, all);
@@ -220,6 +223,8 @@ _lrg_groom_solve_free (GroomSolve *self)
 	g_free (self->x);
 	g_free (self->v);
 	g_free (self->was);
+	g_free (self->seen);
+	g_free (self->seen_v);
 	g_free (self->turn);
 	g_free (self->push);
 	g_free (self->air);
@@ -228,6 +233,17 @@ _lrg_groom_solve_free (GroomSolve *self)
 	g_free (self->dense_rest);
 	g_array_unref (self->pairs);
 	g_free (self);
+}
+
+void
+_lrg_groom_solve_publish (GroomSolve *self)
+{
+	const gsize all = (gsize) self->n * self->m;
+
+	memcpy (self->seen, self->x, all * sizeof *self->x);
+	memcpy (self->seen_v, self->v, all * sizeof *self->v);
+	memcpy (self->seen_from, self->origin, sizeof self->seen_from);
+	self->is_seen = TRUE;
 }
 
 static inline GroomV3
@@ -574,7 +590,7 @@ _lrg_groom_solve_learn (GroomSolve      *self,
 		mean = 0.0f;
 		for (i = 0; i < all; i++)
 			mean += self->dense[i] / (gfloat) all;
-		if (mean < 4.0f || now < 0.004f)
+		if (mean < 3.0f || now < 0.004f)
 			break;
 		self->reach = 0.8f * now;
 		find_pairs (self, laws);
@@ -626,6 +642,7 @@ _lrg_groom_solve_ask (GroomSolve       *self,
 		spots->high[k] = -G_MAXFLOAT;
 	}
 	memset (spots->many, 0, spots->n);
+	spots->turn++;
 	for (i = 0; i < self->n; i++)
 		for (j = 0; j < per; j++)
 		{
@@ -1137,7 +1154,10 @@ _lrg_groom_solve_step (GroomSolve        *self,
 		now.turn.z = -now.turn.z;
 		now.turn.w = -now.turn.w;
 	}
-	find_pairs (self, laws);
+	/* who is beside whom changes slowly */
+	if (self->paired == 0 || self->pairs->len == 0)
+		find_pairs (self, laws);
+	self->paired = (self->paired + 1u) % PAIRED;
 	for (a = 0; a < all && !tied; a++)
 		tied = self->tail[a] != 0 && self->tail_on[a] > 0.0f;
 	if (tied)
@@ -1191,7 +1211,7 @@ _lrg_groom_solve_step (GroomSolve        *self,
 			keep_lengths (self, i, 2);
 			touch_all (self, laws, &part, field, spots, safe + (gsize) i * per, went + (gsize) i * per, met + (gsize) i * per, i, FALSE);
 		}
-		self->fastest = 0.0f;
+		self->fastest = self->busy = 0.0f;
 		for (a = 0; a < all; a++)
 		{
 			gfloat fast;
@@ -1212,8 +1232,10 @@ _lrg_groom_solve_step (GroomSolve        *self,
 				fast = 0.0f;
 			}
 			self->fastest = MAX (self->fastest, fast);
+			self->busy += fast;
 		}
 		self->fastest = sqrtf (self->fastest);
+		self->busy = sqrtf (self->busy / (gfloat) MAX (all, 1u));
 		part.before = part.frame;
 	}
 	/* what is handed on is turned as the hair lies in the end */

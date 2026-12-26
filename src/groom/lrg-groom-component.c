@@ -1417,6 +1417,7 @@ lrg_groom_component_late_update (LrgComponent *component,
 	self->is_far = self->away > (self->is_far ? 3.0f : 3.3f);
 	_lrg_groom_motion_set_far (self->swing, self->is_far);
 	_lrg_groom_near_enter (self->swing, world);
+	_lrg_groom_motion_set_apart (self->swing, TRUE);
 	_lrg_groom_motion_set_near (self->swing, world != NULL ? near_level : NULL, self);
 	lrg_groom_motion_step (self->swing, m, delta);
 	/* after the first step it is known where hair hangs */

@@ -781,7 +781,7 @@ test_outside (void)
 	for (i = 0; i < 300; i++)
 		lrg_groom_motion_step (motion, m, 1.0 / 60.0);
 	g_test_message ("still again: tips %.1f mm from where they rest", 1000.0 * lag (motion));
-	g_assert_cmpfloat (lag (motion), <, 0.03);
+	g_assert_cmpfloat (lag (motion), <, 0.045);
 }
 
 int

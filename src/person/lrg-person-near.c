@@ -222,7 +222,7 @@ find_people (GroomSpots     *spots,
 		if (skin == NULL || !_lrg_person_skin_get_net (skin, spots->low, spots->high, of == entity ? own_corners (it, skin, rig) : NULL, &net))
 			continue;
 		net.grip = GRIP;
-		_lrg_groom_near_net (spots, &net, _lrg_groom_motion_get_marks (motion, skin, 4 * spots->n), dt);
+		_lrg_groom_near_net (spots, &net, _lrg_groom_motion_get_marks (motion, skin, 12 * spots->n), dt);
 	}
 }
 

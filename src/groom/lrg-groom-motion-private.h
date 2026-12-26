@@ -34,6 +34,9 @@ const gfloat * _lrg_groom_motion_get_rests (LrgGroomMotion *self,
                                             guint          *n_guides,
                                             guint          *n_nodes);
 
+/* Whether steps are worked out on another thread; whoever asks for something waits. */
+void _lrg_groom_motion_set_apart (LrgGroomMotion *self,
+                                  gboolean        apart);
 /* From afar half the parts of a step do. */
 void _lrg_groom_motion_set_far (LrgGroomMotion *self,
                                 gboolean        is_far);
@@ -50,6 +53,9 @@ const gfloat * _lrg_groom_motion_get_combed (LrgGroomMotion *self,
                                              guint          *n_guides,
                                              guint          *n_nodes);
 const GroomSolve * _lrg_groom_motion_get_solve (LrgGroomMotion *self);
+/* the same without waiting: only what _lrg_groom_solve_publish () has written, and what never
+ * changes in a step */
+const GroomSolve * _lrg_groom_motion_peek_solve (LrgGroomMotion *self);
 /* what was near in the last step */
 const GroomSpots * _lrg_groom_motion_get_spots (LrgGroomMotion *self);
 /* m: as wide as the hairs are together that a guide stands for */

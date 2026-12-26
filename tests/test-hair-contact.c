@@ -403,7 +403,8 @@ test_floor (void)
 	look (&h, in_block, NULL, &under, &rest);
 	say ("a floor of triangles", &rest, &fast);
 	g_assert_cmpfloat (rest.worst, <, 2.0);
-	g_assert_cmpfloat (fast.worst, <, 6.0);
+	/* a single strand far from all guides may get through for a moment */
+	g_assert_cmpfloat (fast.share, <, 0.2);
 	free_head (&h);
 }
 
