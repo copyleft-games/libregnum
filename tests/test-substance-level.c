@@ -557,6 +557,96 @@ test_oven (void)
 	g_object_unref (again);
 }
 
+static void
+begin_anew (LrgChangeComponent *change,
+            const gchar        *name,
+            guint              *times)
+{
+	(*times)++;
+	lrg_change_component_restart (change);
+}
+
+static LrgChangeComponent *
+add_dough (LrgWorld3D *world)
+{
+	LrgEntity3D        *roll = add_box (world, "roll", 0.0f, 0.04f, 0.03f, 0.04f, 0.0f, 0.0f, 0.0f);
+	LrgChangeComponent *change = lrg_change_component_new (NULL);
+
+	g_object_set (change, "rule-path", "../data/changes/bread.change.yaml", "shape", (guint) LRG_CHANGING_BALL, "size", 0.06f, "cells", 10u, "temperature", 493.0f, "film", 20.0f,
+	              "time-scale", 60.0f, "grows", TRUE, NULL);
+	give (roll, change);
+	give (roll, lrg_mesh_renderer_component_new ());
+	return change;
+}
+
+static gfloat
+height_of (LrgChangeComponent *change)
+{
+	gfloat scale[3];
+
+	lrg_entity3d_get_scale (lrg_component_get_entity (LRG_COMPONENT (change)), scale);
+	return scale[1];
+}
+
+/* A game loaded over one that went on: dough that had not been in the oven is dough
+ * again, and what had risen does not rise from there once more. */
+static void
+test_oven_again (void)
+{
+	g_autoptr(LrgWorld3D)     world = lrg_world3d_new ();
+	g_autoptr(LrgWorld3D)     second = lrg_world3d_new ();
+	LrgChangeComponent       *change = add_dough (world);
+	LrgChangeComponent       *copy = add_dough (second);
+	g_autoptr(LrgSaveContext) out = lrg_save_context_new_for_save ();
+	g_autoptr(LrgSaveContext) in = NULL;
+	g_autofree gchar         *text = NULL;
+	const gfloat              flat = height_of (change);
+	gfloat                    risen;
+	gfloat                    scale[3];
+	guint                     times = 0;
+	guint                     i;
+
+	lrg_save_context_begin_section (out, "before");
+	g_assert_true (lrg_saveable_save (LRG_SAVEABLE (change), out, NULL));
+	lrg_save_context_end_section (out);
+	for (i = 0; i < 10 * 60; i++)
+		lrg_world3d_step (world, STEP);
+	risen = height_of (change);
+	g_assert_cmpfloat (risen, >, 1.05f * flat);
+	lrg_save_context_begin_section (out, "risen");
+	g_assert_true (lrg_saveable_save (LRG_SAVEABLE (change), out, NULL));
+	lrg_save_context_end_section (out);
+	text = lrg_save_context_to_string (out, NULL);
+	in = lrg_save_context_new_for_load (text, NULL);
+
+	/* another game, whose roll was saved as high as it was */
+	lrg_entity3d_get_scale (lrg_component_get_entity (LRG_COMPONENT (copy)), scale);
+	scale[1] = risen;
+	lrg_entity3d_set_scale (lrg_component_get_entity (LRG_COMPONENT (copy)), scale);
+	g_assert_true (lrg_save_context_enter_section (in, "risen"));
+	g_assert_true (lrg_saveable_load (LRG_SAVEABLE (copy), in, NULL));
+	lrg_save_context_leave_section (in);
+	for (i = 0; i < 60; i++)
+	{
+		lrg_world3d_step (world, STEP);
+		lrg_world3d_step (second, STEP);
+	}
+	g_assert_cmpfloat_with_epsilon (height_of (copy), height_of (change), 0.01f * flat);
+
+	g_assert_true (lrg_save_context_enter_section (in, "before"));
+	g_assert_true (lrg_saveable_load (LRG_SAVEABLE (change), in, NULL));
+	lrg_save_context_leave_section (in);
+	g_assert_cmpfloat (lrg_changing_get_temperature (lrg_change_component_get_changing (change), 1.0), <, 294.0);
+	g_assert_cmpfloat_with_epsilon (height_of (change), flat, 1e-6f);
+
+	/* somebody takes the bread out and puts new dough in when told of it */
+	g_signal_connect (change, "became", G_CALLBACK (begin_anew), &times);
+	for (i = 0; i < 60 * 60 && times == 0; i++)
+		lrg_world3d_step (world, STEP);
+	g_assert_cmpuint (times, ==, 1);
+	g_assert_cmpfloat (lrg_changing_get_temperature (lrg_change_component_get_changing (change), 1.0), <, 294.0);
+}
+
 /* Everything about them can be written into a level and comes out again. */
 /* A loaf in a closed kitchen: its steam is in the air of the kitchen. */
 static void
@@ -664,6 +754,58 @@ test_types (void)
 	}
 }
 
+/* Saved before the level had made them, a strap and a joint are whole when that is
+ * loaded, whatever became of them since.  How a strap is turned is for the eye, and mends
+ * nothing. */
+static void
+test_anew (void)
+{
+	g_autoptr(LrgSaveContext) out = lrg_save_context_new_for_save ();
+	g_autoptr(LrgSaveContext) in = NULL;
+	g_autofree gchar         *text = NULL;
+	Hold                      hold;
+	LrgFasteningComponent    *nails = lrg_fastening_component_new ("nail");
+	LrgEntity3D              *shelf;
+
+	open_hold (&hold, 0.0);
+	shelf = add_box (hold.world, "shelf", 1.0f, 0.1f, 0.1f, 0.1f, 0.0f, 5.0f, 0.0f);
+	give (shelf, nails);
+	lrg_save_context_begin_section (out, "strap");
+	g_assert_true (lrg_saveable_save (LRG_SAVEABLE (hold.straps[0]), out, NULL));
+	lrg_save_context_end_section (out);
+	lrg_save_context_begin_section (out, "nails");
+	g_assert_true (lrg_saveable_save (LRG_SAVEABLE (nails), out, NULL));
+	lrg_save_context_end_section (out);
+	text = lrg_save_context_to_string (out, NULL);
+	in = lrg_save_context_new_for_load (text, NULL);
+
+	lrg_world3d_step (hold.world, STEP);
+	lrg_strap_cut (lrg_strap_component_get_strap (hold.straps[0]), 0.5, 0.5);
+	g_assert_cmpfloat (lrg_strap_get_whole (lrg_strap_component_get_strap (hold.straps[0])), <, 0.9);
+	g_object_set (hold.straps[0], "turn", 30.0f, NULL);
+	lrg_world3d_step (hold.world, STEP);
+	g_assert_cmpfloat (lrg_strap_get_whole (lrg_strap_component_get_strap (hold.straps[0])), <, 0.9);
+	g_assert_nonnull (lrg_fastening_component_get_fastened (nails));
+	{
+		const gdouble pull[3] = { 1e7, 0.0, 0.0 };
+		const gdouble still[3] = { 0.0, 0.0, 0.0 };
+
+		g_assert_cmpuint (lrg_fastened_load (lrg_fastening_component_get_fastened (nails), pull, still, STEP), >, 0);
+		g_assert_cmpuint (lrg_fastened_get_left (lrg_fastening_component_get_fastened (nails)), ==, 0);
+	}
+
+	g_assert_true (lrg_save_context_enter_section (in, "strap"));
+	g_assert_true (lrg_saveable_load (LRG_SAVEABLE (hold.straps[0]), in, NULL));
+	lrg_save_context_leave_section (in);
+	g_assert_true (lrg_save_context_enter_section (in, "nails"));
+	g_assert_true (lrg_saveable_load (LRG_SAVEABLE (nails), in, NULL));
+	lrg_save_context_leave_section (in);
+	lrg_world3d_step (hold.world, STEP);
+	g_assert_cmpfloat (lrg_strap_get_whole (lrg_strap_component_get_strap (hold.straps[0])), ==, 1.0);
+	g_assert_cmpuint (lrg_fastened_get_left (lrg_fastening_component_get_fastened (nails)), >, 0);
+	g_object_unref (hold.world);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -678,8 +820,10 @@ main (int   argc,
 	g_test_add_func ("/substance/level/shelf", test_shelf);
 	g_test_add_func ("/substance/level/mended", test_mended);
 	g_test_add_func ("/substance/level/saved", test_saved);
+	g_test_add_func ("/substance/level/anew", test_anew);
 	g_test_add_func ("/substance/level/rust", test_rust);
 	g_test_add_func ("/substance/level/oven", test_oven);
+	g_test_add_func ("/substance/level/oven-again", test_oven_again);
 	g_test_add_func ("/substance/level/air", test_air);
 	g_test_add_func ("/substance/level/types", test_types);
 	return g_test_run ();

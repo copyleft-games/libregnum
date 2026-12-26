@@ -142,6 +142,21 @@ test_basin (void)
 	g_test_message ("out of the bath with %.2f ml", (t.drops + t.film) * 1e6);
 	g_assert_cmpfloat (t.drops + t.film, >, 1e-6);
 	check_sum (d);
+	/* let the water out of the level: where it was nothing gets wet any more */
+	(void) lrg_world3d_remove_entity (world, lrg_world3d_find_by_name (world, "Water"));
+	for (i = 0; i < 30; i++)
+		lrg_world3d_step (world, 1.0f / 60.0f);
+	lrg_surface_drops_get_totals (d, &t);
+	landed[0] = t.added;
+	for (i = 0; i < 120; i++)
+	{
+		const gfloat at[3] = { 0.0f, -0.8f * sinf ((gfloat) G_PI * (gfloat) i / 119.0f), 0.0f };
+
+		lrg_entity3d_set_position (pane, at);
+		lrg_world3d_step (world, 1.0f / 60.0f);
+	}
+	lrg_surface_drops_get_totals (d, &t);
+	g_assert_cmpfloat (t.added, ==, landed[0]);
 }
 
 /* On cloth, which bends under them. */
@@ -268,6 +283,145 @@ test_save (void)
 	g_assert_cmpuint (n[0], >, 10);
 	g_assert_cmpuint (n[0], ==, n[1]);
 	g_assert_cmpfloat_with_epsilon (t[0].drops, t[1].drops, 1e-12);
+}
+
+/* Puts another number of drops, which makes them anew. */
+static void
+on_landed_change (LrgSurfaceDropsComponent *c,
+                  gdouble                   x,
+                  gdouble                   y,
+                  gdouble                   z,
+                  gdouble                   volume,
+                  gdouble                   speed,
+                  guint                    *n)
+{
+	g_object_set (c, "max-drops", 1000u + ++*n, NULL);
+}
+
+/* Who hears of a drop that lands may change the thing it comes from; and drops that
+ * somebody still holds do not call a component that let them go. */
+static void
+test_landed (void)
+{
+	g_autoptr(LrgWorld3D)           world = lrg_world3d_new ();
+	LrgSurfaceDropsComponent       *c = add_pane (world, NULL, 0.2f);
+	g_autoptr(LrgEntity3D)          floor_ = lrg_entity3d_new ();
+	g_autoptr(LrgRigidBodyComponent) body = lrg_rigid_body_component_new (LRG_DYNAMICS_BODY_STATIC);
+	g_autoptr(LrgColliderComponent3D) box = g_object_new (LRG_TYPE_COLLIDER_COMPONENT3D, "kind", LRG_COLLIDER3D_BOX, NULL);
+	g_autoptr(LrgSurfaceDrops)      kept = NULL;
+	const gfloat                    under[3] = { 0.0f, -1.0f, 0.0f };
+	guint                           n = 0;
+	guint                           i;
+
+	lrg_entity3d_add_component (floor_, LRG_COMPONENT (body));
+	lrg_entity3d_add_component (floor_, LRG_COMPONENT (box));
+	lrg_entity3d_set_position (floor_, under);
+	lrg_world3d_add_entity (world, floor_);
+	lrg_world3d_ensure_physics (world);
+	g_object_set (c, "film", 0.5f, "advancing-angle", 60.0f, "receding-angle", 20.0f, NULL);
+	g_signal_connect (c, "landed", G_CALLBACK (on_landed_change), &n);
+	for (i = 0; i < 60 * 8 && n < 2; i++)
+	{
+		lrg_world3d_step (world, 1.0f / 60.0f);
+		if (kept == NULL)
+			g_set_object (&kept, lrg_surface_drops_component_get_drops (c));
+	}
+	g_assert_cmpuint (n, >=, 2);
+	g_assert_nonnull (kept);
+	g_assert_true (kept != lrg_surface_drops_component_get_drops (c));
+	/* the old ones go on by themselves, and nobody is told */
+	n = 0;
+	for (i = 0; i < 60 * 5; i++)
+		lrg_surface_drops_advance (kept, 1.0 / 60.0);
+	g_assert_cmpuint (n, ==, 0);
+}
+
+/* The water in the air of the room, kg. */
+static gdouble
+steam_in (LrgWorld3D *world)
+{
+	gdouble all[LRG_AIR_N_SPECIES];
+
+	lrg_air_gas_get_total (lrg_air_flow_get_gas (lrg_air_flow_component_get_flow (lrg_air_flow_component_find (world))), all, NULL);
+	return all[LRG_AIR_WATER_VAPOUR];
+}
+
+/* What had dried before a game was saved does not come into the air once more, whether
+ * there are drops when it is loaded or they are made after that. */
+static void
+test_steam (void)
+{
+	static const gdouble walls[][6] = {
+		{ -0.2, -0.2, -0.2, 2.2, 0.0, 2.2 }, { -0.2, 2.0, -0.2, 2.2, 2.2, 2.2 }, { -0.2, 0.0, -0.2, 0.0, 2.0, 2.2 },
+		{ 0.0, 0.0, -0.2, 2.2, 2.0, 0.0 }, { 0.0, 0.0, 2.0, 2.2, 2.0, 2.2 }, { 2.0, 0.0, 0.0, 2.2, 2.0, 2.0 }
+	};
+	g_autoptr(GString)        s = g_string_new ("type: level\nname: room\nnodes:\n  - name: Air\n    transform: {location: [1, -1, 1]}\n    components:\n"
+	                                            "      - {type: air-flow3d, props: {size-x: 5, size-y: 5, size-z: 5, cell: 0.125}}\n");
+	g_autofree gchar         *dir = g_dir_make_tmp ("drops-XXXXXX", NULL);
+	g_autofree gchar         *path = g_build_filename (dir, "room.rlevel", NULL);
+	g_autoptr(LrgWorld3D)     world = lrg_world3d_new ();
+	g_autoptr(LrgLevel)       level = NULL;
+	g_autoptr(GError)         error = NULL;
+	g_autoptr(LrgSaveContext) out = lrg_save_context_new_for_save ();
+	g_autofree gchar         *text = NULL;
+	const gfloat              middle[3] = { 1.0f, 1.0f, 1.0f };
+	LrgEntity3D              *pane;
+	LrgSurfaceDropsComponent *c;
+	LrgSurfaceDropsTotals     saved;
+	LrgSurfaceDropsTotals     t;
+	guint                     i;
+	guint                     k;
+
+	for (i = 0; i < G_N_ELEMENTS (walls); i++)
+	{
+		const gdouble *w = walls[i];
+
+		g_string_append_printf (s, "  - name: Wall %u\n    transform: {location: [%.3f, %.3f, %.3f]}\n"
+		                           "    visual: {kind: primitive, primitive: cube, params: {size_x: %.3f, size_y: %.3f, size_z: %.3f}}\n"
+		                           "    components:\n      - {type: air-surface3d, props: {material: concrete}}\n",
+		                        i, 0.5 * (w[0] + w[3]), 0.5 * (w[1] + w[4]), 0.5 * (w[2] + w[5]), w[3] - w[0], w[4] - w[1], w[5] - w[2]);
+	}
+	g_assert_true (g_file_set_contents (path, s->str, -1, NULL));
+	level = lrg_level_load_world3d (path, world, &error);
+	g_assert_no_error (error);
+	(void) g_remove (path);
+	(void) g_rmdir (dir);
+	c = add_pane (world, &pane, 0.2f);
+	lrg_entity3d_set_position (pane, middle);
+	g_object_set (c, "film", 0.05f, "transfer", 0.05f, "humidity", 0.2f, NULL);
+	for (i = 0; i < 120; i++)
+		lrg_world3d_step (world, 1.0f / 60.0f);
+	g_assert_true (lrg_saveable_save (LRG_SAVEABLE (c), out, &error));
+	g_assert_no_error (error);
+	lrg_surface_drops_get_totals (lrg_surface_drops_component_get_drops (c), &saved);
+	g_assert_cmpfloat (saved.dried, >, 1e-9);
+	text = lrg_save_context_to_string (out, &error);
+	g_assert_no_error (error);
+	for (k = 0; k < 2; k++)
+	{
+		g_autoptr(LrgSaveContext) in = NULL;
+		gdouble                   before;
+		gdouble                   dried;
+		gdouble                   came;
+
+		for (i = 0; i < 60; i++)
+			lrg_world3d_step (world, 1.0f / 60.0f);
+		/* the second time there are none */
+		if (k == 1)
+			g_object_set (c, "max-drops", 2000, NULL);
+		in = lrg_save_context_new_for_load (text, &error);
+		g_assert_no_error (error);
+		g_assert_true (lrg_saveable_load (LRG_SAVEABLE (c), in, &error));
+		before = steam_in (world);
+		for (i = 0; i < 6; i++)
+			lrg_world3d_step (world, 1.0f / 60.0f);
+		came = steam_in (world) - before;
+		lrg_surface_drops_get_totals (lrg_surface_drops_component_get_drops (c), &t);
+		dried = (t.dried - saved.dried) * 998.2;
+		g_test_message ("%.4f mg dried, %.4f mg came into the room; %.4f mg had dried before", dried * 1e6, came * 1e6, saved.dried * 998.2e6);
+		g_assert_cmpfloat (dried, >, 0.0);
+		g_assert_cmpfloat (fabs (came - dried), <, 0.05 * dried);
+	}
 }
 
 /* A ball of water flies against a pane and is drops there; what falls off the pane
@@ -600,6 +754,8 @@ main (int    argc,
 	g_test_add_func ("/surface-drops/level/props", test_props);
 	g_test_add_func ("/surface-drops/level/switch", test_switch);
 	g_test_add_func ("/surface-drops/level/save", test_save);
+	g_test_add_func ("/surface-drops/level/landed", test_landed);
+	g_test_add_func ("/surface-drops/level/steam", test_steam);
 	g_test_add_func ("/surface-drops/level/splashes", test_splashes);
 	g_test_add_func ("/surface-drops/level/condition", test_condition);
 	g_test_add_func ("/surface-drops/level/weight", test_weight);

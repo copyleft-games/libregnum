@@ -1114,6 +1114,7 @@ test_no_window (void)
 	g_assert_false (lrg_window_frame_start_resize (LRG_WINDOW_EDGE_TOP | LRG_WINDOW_EDGE_LEFT));
 	g_assert_false (lrg_window_frame_start_resize (LRG_WINDOW_EDGE_LEFT | LRG_WINDOW_EDGE_RIGHT));
 	g_assert_false (lrg_window_frame_show_menu (1, 1));
+	g_assert_false (lrg_window_frame_set_app_id ("org.example.Game"));
 }
 
 int

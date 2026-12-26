@@ -628,6 +628,28 @@ test_particles (void)
 	g_assert_cmpfloat (lrg_liquid_particles_take (p, min, max, 0.0, take_all, &took), ==, 0.0);
 }
 
+/* What lies under a thing does not lie on it as well. */
+static void
+test_ring (void)
+{
+	g_autoptr(LrgMeshData)     mesh = new_wall (0.1f, 0.0f);
+	g_autoptr(LrgSurfaceDrops) a = lrg_surface_drops_new (mesh, NULL, 0.02f, 10, NULL);
+	g_autoptr(LrgSurfaceDrops) b = lrg_surface_drops_new (mesh, NULL, 0.02f, 10, NULL);
+	g_autoptr(LrgSurfaceDrops) c = lrg_surface_drops_new (mesh, NULL, 0.02f, 10, NULL);
+	gpointer                   gone = a;
+
+	g_object_add_weak_pointer (G_OBJECT (a), &gone);
+	lrg_surface_drops_set_under (a, b, 0.002);
+	lrg_surface_drops_set_under (b, c, 0.002);
+	g_test_expect_message (NULL, G_LOG_LEVEL_CRITICAL, "*below != self*");
+	lrg_surface_drops_set_under (c, a, 0.002);
+	g_test_assert_expected_messages ();
+	g_assert_cmpfloat (lrg_surface_drops_get_touching (c), ==, 0.0);
+	g_assert_cmpfloat (lrg_surface_drops_get_touching (a), >, 0.9);
+	g_clear_object (&a);
+	g_assert_null (gone);
+}
+
 static void
 test_component (void)
 {
@@ -664,6 +686,7 @@ main (int    argc,
 	g_test_add_func ("/surface-drops/join/patches", test_patches);
 	g_test_add_func ("/surface-drops/join/pull", test_pull);
 	g_test_add_func ("/surface-drops/join/particles", test_particles);
+	g_test_add_func ("/surface-drops/join/ring", test_ring);
 	g_test_add_func ("/surface-drops/join/component", test_component);
 	return g_test_run ();
 }

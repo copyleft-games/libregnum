@@ -222,9 +222,11 @@ lrg_fastened_set_rot (LrgFastened *self,
                       gdouble      near,
                       gdouble      far)
 {
-	const gdouble was[2] = { lrg_stuff_get_rot (self->near), lrg_stuff_get_rot (self->far) };
+	gdouble was[2];
 
 	g_return_if_fail (LRG_IS_FASTENED (self));
+	was[0] = lrg_stuff_get_rot (self->near);
+	was[1] = lrg_stuff_get_rot (self->far);
 	lrg_stuff_set_rot (self->near, near);
 	lrg_stuff_set_rot (self->far, far);
 	if (was[0] != lrg_stuff_get_rot (self->near) || was[1] != lrg_stuff_get_rot (self->far))

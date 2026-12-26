@@ -227,10 +227,12 @@ setup_dlc_ownership (LrgDlc         *dlc,
     }
     else if (g_strcmp0 (ownership_method, "license") == 0)
     {
-        g_autofree gchar *license_path = NULL;
-
-        license_path = g_build_filename (path, "license.dat", NULL);
-        checker = LRG_DLC_OWNERSHIP (lrg_dlc_ownership_license_new (license_path));
+        /* The checker takes a file name and looks for it in the folder each
+         * DLC is registered with */
+        checker = LRG_DLC_OWNERSHIP (lrg_dlc_ownership_license_new ("license.dat"));
+        lrg_dlc_ownership_license_register_dlc (LRG_DLC_OWNERSHIP_LICENSE (checker),
+                                                lrg_mod_manifest_get_id (manifest),
+                                                path);
     }
     else if (g_strcmp0 (ownership_method, "manifest") == 0)
     {

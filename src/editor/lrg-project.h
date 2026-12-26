@@ -275,16 +275,19 @@ void lrg_project_set_audio_mixer (LrgProject  *self,
 /**
  * lrg_project_get_material_parts:
  * @self: an #LrgProject
+ * @error: return location for a #GError
  *
  * Which parts of the material system the project switches on (`materials:`), in the
  * words of lrg_substance_parts_set_text().
  *
- * Returns: (transfer full): "" when it says nothing
+ * Returns: (transfer full) (nullable): "" when it says nothing, %NULL with @error set when
+ *   what is written there makes no sense
  *
  * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
-gchar * lrg_project_get_material_parts (LrgProject *self);
+gchar * lrg_project_get_material_parts (LrgProject  *self,
+                                        GError     **error);
 
 /**
  * lrg_project_set_material_parts:

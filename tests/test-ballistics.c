@@ -563,6 +563,22 @@ test_through (void)
 	g_test_message ("5.56 behind a twig of 1 cm: %.2f degrees, turned by %.0f after 5 m", one, yaw);
 }
 
+/* Without a flight one is told so, once, and of the function that was called. */
+static void
+test_no_flight (void)
+{
+	if (g_test_subprocess ())
+	{
+		g_log_set_always_fatal (G_LOG_FATAL_MASK);
+		g_assert_false (lrg_flight_is_tumbling (NULL, 1.2, NULL));
+		return;
+	}
+	g_test_trap_subprocess (NULL, 0, G_TEST_SUBPROCESS_DEFAULT);
+	g_test_trap_assert_passed ();
+	g_test_trap_assert_stderr ("*lrg_flight_is_tumbling*self != NULL*");
+	g_test_trap_assert_stderr_unmatched ("*lrg_flight_get_yaw*");
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -572,6 +588,7 @@ main (int   argc,
 	g_test_add_func ("/ballistics/hard", test_hard);
 	g_test_add_func ("/ballistics/sheet", test_sheet);
 	g_test_add_func ("/ballistics/soft", test_soft);
+	g_test_add_func ("/ballistics/no-flight", test_no_flight);
 	g_test_add_func ("/ballistics/rise", test_rise);
 	g_test_add_func ("/ballistics/turned", test_turned);
 	g_test_add_func ("/ballistics/stability", test_stability);

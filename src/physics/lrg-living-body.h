@@ -35,7 +35,7 @@ G_BEGIN_DECLS
  *
  * What a living body is doing.
  *
- * Since: 0.38
+ * Since: 0.39
  */
 typedef enum
 {
@@ -63,7 +63,7 @@ GType lrg_living_state_get_type (void) G_GNUC_CONST;
  *
  * Muscles that are hurt, tired or strong together.
  *
- * Since: 0.38
+ * Since: 0.39
  */
 typedef enum
 {
@@ -84,7 +84,7 @@ GType lrg_living_region_get_type (void) G_GNUC_CONST;
  *
  * How many there are.
  *
- * Since: 0.38
+ * Since: 0.39
  */
 #define LRG_LIVING_N_REGIONS (6)
 
@@ -101,7 +101,7 @@ GType lrg_living_region_get_type (void) G_GNUC_CONST;
  * Returns: (transfer full) (nullable): the asset, or %NULL when the bones are none of a
  *   person's
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 LrgPhysicsAsset * lrg_physics_asset_new_for_person (LrgRig   *rig,
@@ -126,7 +126,7 @@ G_DECLARE_FINAL_TYPE (LrgLivingBody, lrg_living_body, LRG, LIVING_BODY, GObject)
  * Returns: (transfer full) (nullable): the living body, or %NULL when hips, legs or feet
  *   are missing, or the ragdoll is in no world
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 LrgLivingBody * lrg_living_body_new (LrgRagdoll  *ragdoll,
@@ -138,7 +138,7 @@ LrgLivingBody * lrg_living_body_new (LrgRagdoll  *ragdoll,
  *
  * Returns: (transfer none): what it moves
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 LrgRagdoll * lrg_living_body_get_ragdoll (LrgLivingBody *self);
@@ -149,7 +149,7 @@ LrgRagdoll * lrg_living_body_get_ragdoll (LrgLivingBody *self);
  *
  * Returns: what it is doing
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 LrgLivingState lrg_living_body_get_state (LrgLivingBody *self);
@@ -162,7 +162,7 @@ LrgLivingState lrg_living_body_get_state (LrgLivingBody *self);
  * What the muscles over the hips pull towards while nothing is wrong.  Legs go by where
  * the feet are.
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_living_body_set_pose (LrgLivingBody *self,
@@ -179,7 +179,7 @@ void lrg_living_body_set_pose (LrgLivingBody *self,
  *
  * Returns: %FALSE when there is no such part
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_living_body_push (LrgLivingBody *self,
@@ -195,7 +195,7 @@ gboolean lrg_living_body_push (LrgLivingBody *self,
  *
  * A broken leg, a trained arm.
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_living_body_set_region_strength (LrgLivingBody   *self,
@@ -209,7 +209,7 @@ void lrg_living_body_set_region_strength (LrgLivingBody   *self,
  *
  * Returns: the share that was set
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_living_body_get_region_strength (LrgLivingBody   *self,
@@ -228,7 +228,7 @@ gfloat lrg_living_body_get_region_strength (LrgLivingBody   *self,
  * What a body cannot do any more, at once.  What the loss of blood takes comes over time
  * and is #LrgLivingBody:strength.
  *
- * Since: 0.38
+ * Since: 0.39
  */
 typedef enum /*< flags >*/
 {
@@ -255,7 +255,7 @@ GType lrg_living_loss_get_type (void) G_GNUC_CONST;
  *
  * Returns: what is lost at once
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 LrgLivingLoss lrg_living_loss_of_track (const LrgWoundTrack *track,
@@ -269,7 +269,7 @@ LrgLivingLoss lrg_living_loss_of_track (const LrgWoundTrack *track,
  * It stays so until lrg_living_body_set_region_strength() or #LrgLivingBody:awake says
  * something else.
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_living_body_lose (LrgLivingBody *self,
@@ -289,7 +289,7 @@ void lrg_living_body_lose (LrgLivingBody *self,
  * step or two follow; with their own muscles, over their own feet, so it can make them
  * fall.  What the blow itself does is lrg_living_body_push().
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_living_body_flinch (LrgLivingBody *self,
@@ -309,7 +309,7 @@ void lrg_living_body_flinch (LrgLivingBody *self,
  *
  * Returns: how far the capture point is outside of the feet, m; 0 within them
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_living_body_get_balance (LrgLivingBody *self,
@@ -324,7 +324,7 @@ gfloat lrg_living_body_get_balance (LrgLivingBody *self,
  *
  * Returns: N the ground gave it in the last step of the world, across the ground
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_living_body_get_foot_force (LrgLivingBody *self,
@@ -339,7 +339,7 @@ gfloat lrg_living_body_get_foot_force (LrgLivingBody *self,
  *
  * Returns: %FALSE when there is no such joint
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_living_body_get_joint_torque (LrgLivingBody *self,
@@ -353,7 +353,7 @@ gboolean lrg_living_body_get_joint_torque (LrgLivingBody *self,
  * Returns: whether it is still about something: a flinch, a turn, a foot that stands
  *   badly
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_living_body_is_busy (LrgLivingBody *self);
@@ -365,7 +365,7 @@ gboolean lrg_living_body_is_busy (LrgLivingBody *self);
  *
  * Returns: 0 when they are fresh, 1 when nothing is left in the most tired of them
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_living_body_get_tiredness (LrgLivingBody   *self,
@@ -379,7 +379,7 @@ gfloat lrg_living_body_get_tiredness (LrgLivingBody   *self,
  *
  * Somebody who comes from a long run.  It rests from there.
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_living_body_set_tiredness (LrgLivingBody   *self,
@@ -395,7 +395,7 @@ void lrg_living_body_set_tiredness (LrgLivingBody   *self,
  *
  * Returns: 0 .. 1; 0 without that help
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_living_body_get_help_used (LrgLivingBody *self);
@@ -407,7 +407,7 @@ gfloat lrg_living_body_get_help_used (LrgLivingBody *self);
  * Returns: N s that came from nowhere the last time they got up
  *   (#LrgLivingBody:rise-help); 0 without that help
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_living_body_get_rise_help_used (LrgLivingBody *self);
@@ -421,7 +421,7 @@ gfloat lrg_living_body_get_rise_help_used (LrgLivingBody *self);
  *
  * Returns: (transfer full): for lrg_living_body_load()
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 GBytes * lrg_living_body_save (LrgLivingBody *self);
@@ -437,7 +437,7 @@ GBytes * lrg_living_body_save (LrgLivingBody *self);
  *
  * Returns: %FALSE with @error set and nothing changed when it is no such data
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_living_body_load (LrgLivingBody  *self,
@@ -450,7 +450,7 @@ gboolean lrg_living_body_load (LrgLivingBody  *self,
  *
  * Returns: steps taken so far
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_living_body_get_n_steps (LrgLivingBody *self);

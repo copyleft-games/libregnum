@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 type: material
 title: High-tensile structural steel (S355)
 based-on: mild-steel

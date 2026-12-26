@@ -765,11 +765,34 @@ then
 	check 'substance get' "$(ctl substance get smoke-glass density -o json)" '2600'
 	check 'substance test' "$(ctl substance test bend smoke-glass,oak thickness='4 mm' -o json)" '"results"'
 	check 'substance guesses' "$(ctl substance guesses smoke-glass bend -o json)" '"guesses"'
+	check 'substance guesses says whether it is all' "$(ctl substance guesses smoke-glass bend -o json)" '"complete"'
 	check 'substance report' "$(ctl substance report smoke-glass -o json)" 'Smoke glass'
 	check 'substance parts' "$(ctl substance parts -o json)" '"costs"'
 	check 'substance switch' "$(ctl substance switch weight on -o json)" 'weight'
 else
 	skip 'substance'
+fi
+# the same without an editor: what is typed and not understood is said, with exit status 2
+material="${build}/lrgmaterial"
+if [[ -x "${material}" ]]
+then
+	check 'lrgmaterial --help has examples' "$("${material}" --help)" 'Examples:'
+	check 'lrgmaterial --license' "$("${material}" --license)" 'AGPL-3.0-or-later'
+	check 'lrgmaterial test' "$("${material}" test bend oak thickness=4mm)" 'holds'
+	for typed in 'test bend oak --helt' 'list oak' 'guesses' 'guesses oak pine' "new Slab oak ${work}/slabs more" 'report oak thick'
+	do
+		read -ra words <<<"${typed}"
+		out="$("${material}" "${words[@]}" 2>&1)" && status=0 || status=$?
+		check "lrgmaterial ${typed}: exit status" "status=${status}" 'status=2'
+		check "lrgmaterial ${typed}: says why" "${out}" 'lrgmaterial'
+	done
+	made="$("${material}" new 'Smoke slab' oak "${work}/slabs")"
+	check 'lrgmaterial new' "${made}" 'smoke-slab.material.yaml'
+	check 'lrgmaterial set title says nothing of a property' \
+		"[$("${material}" set "${made}" title 'Old slab' 2>&1)]" '[]'
+	check 'lrgmaterial set title' "$(cat "${made}")" 'title: Old slab'
+else
+	skip 'lrgmaterial'
 fi
 
 if has_method foley.new
@@ -981,6 +1004,15 @@ else
 	check 'mcp song tools' "${out}" '"name":"song_apply"'
 	check 'mcp song_import_audio' "${out}" '"name":"song_import_audio"'
 	check 'mcp substance tools' "${out}" '"name":"substance_test"'
+	check 'mcp substance_compare' "${out}" '"name":"substance_compare"'
+	check 'mcp substance_show' "${out}" '"name":"substance_show"'
+	# it writes a file when wav is given; the hint is left out where it is false
+	check 'mcp substance_test is not read-only' \
+		"$(grep -F '"id":2,' <<<"${out}" | sed 's/{"name":/\n&/g' | grep -F '"name":"substance_test"' | grep -vc readOnlyHint) without" \
+		'1 without'
+	check 'mcp substance_compare is read-only' \
+		"$(grep -F '"id":2,' <<<"${out}" | sed 's/{"name":/\n&/g' | grep -F '"name":"substance_compare"' | grep -c readOnlyHint) hints" \
+		'1 hints'
 	check 'mcp foley tools' "${out}" '"name":"foley_add_layer"'
 	check 'mcp audio_formats' "${out}" '"name":"audio_formats"'
 	check 'mcp audio tools' "${out}" '"name":"audio_curve"'

@@ -25,7 +25,8 @@ G_BEGIN_DECLS
 /**
  * LRG_FAILURE_SHEET_MAX_SCARS:
  *
- * Most places a sheet remembers; with another one the one that shows least goes.
+ * Most places a sheet remembers; with another one an eighth of them goes, those that show
+ * least among the older half.
  *
  * Since: 0.38
  */
@@ -142,6 +143,14 @@ guint lrg_failure_sheet_add_layer (LrgFailureSheet     *self,
                                    LrgSubstanceAskFunc  ask,
                                    gpointer             substance);
 
+/**
+ * lrg_failure_sheet_get_n_layers:
+ * @self: an #LrgFailureSheet
+ *
+ * Returns: how many layers it has, 1 when it is of one piece
+ *
+ * Since: 0.38
+ */
 LRG_AVAILABLE_IN_ALL
 guint lrg_failure_sheet_get_n_layers (LrgFailureSheet *self);
 
@@ -305,6 +314,14 @@ gdouble lrg_failure_sheet_get_open_area (LrgFailureSheet *self,
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_failure_sheet_is_gone (LrgFailureSheet *self);
 
+/**
+ * lrg_failure_sheet_get_n_scars:
+ * @self: an #LrgFailureSheet
+ *
+ * Returns: how many scars all of its layers have together
+ *
+ * Since: 0.38
+ */
 LRG_AVAILABLE_IN_ALL
 guint lrg_failure_sheet_get_n_scars (LrgFailureSheet *self);
 

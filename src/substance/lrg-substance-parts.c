@@ -177,7 +177,7 @@ static const struct
 	{ "ballistics", "2 us for 100 m of a bullet its spin holds, some 350 for one that turns over; 1 to 50 us for each thing it glances off; nothing while nobody shoots" },
 	{ "striking", "5 to 13 us for a blow between two things, 40 for one on a nail, a millisecond more when somebody hears it; a look at what is near each nail" },
 	{ "coats", "20 us a step for a wet coat of 256 spots, 80 for 1024; a dry one next to nothing; what looks different is drawn anew, 0.1 to 1 ms for a patch" },
-	{ "strands", "120 guides some 3 ms a step while they move, 9 at worst, asleep 0.2 ms, and half a second to 1.5 s once to come to rest; what follows them is moved on the card" },
+	{ "strands", "120 guides 3 to 5 ms a step while they move, beside other work, a third less beyond 3 m, asleep 0.2 ms, and half a second to 1.5 s once to come to rest; what follows them is moved on the card" },
 	{ "soft", "some 90 us a step for a strand of 16 pieces that moves, 2 ms for a cushion of 100 cubes that a crate lands on, shared by up to eight threads; 0.2 to 0.4 us for a spring; what is at rest next to nothing" },
 	{ "living", "a look at what is near them; some 80 us a step for each who is pushed, stumbles or gets up, solver and all; 3 standing at rest" }
 };
@@ -517,6 +517,8 @@ read_setting (GQuark        part,
 {
 	const KnownSetting *s;
 	g_autofree gchar   *unit = NULL;
+	SubstanceUnit       any;
+	gchar              *end = NULL;
 
 	enter ();
 	s = find_known_setting (part, setting);
@@ -524,14 +526,16 @@ read_setting (GQuark        part,
 	g_rec_mutex_unlock (&lock);
 	if (unit != NULL)
 		return lrg_substance_parse_number (text, unit, out, error);
-	/* when it is registered the unit is looked at; now it only has to be a number */
-	if (!g_ascii_isdigit (text[strspn (text, "+-. ")]))
+	/* when it is registered the unit is looked at; now it has to be a number, and one of
+	 * some unit if there is more */
+	*out = g_ascii_strtod (text, &end);
+	end += strspn (end, " \t");
+	if (!g_ascii_isdigit (text[strspn (text, "+-. ")]) || !isfinite (*out) || (*end != '\0' && !_lrg_substance_unit_parse (end, &any, NULL)))
 	{
 		*out = NAN;
 		g_set_error (error, LRG_SUBSTANCE_ERROR, LRG_SUBSTANCE_ERROR_PARSE, "\"%.40s\" is no number", text);
 		return FALSE;
 	}
-	*out = g_ascii_strtod (text, NULL);
 	return TRUE;
 }
 
@@ -964,7 +968,8 @@ lrg_substance_parts_get_text (LrgSubstanceParts *self)
 		{
 			const Setting *s = &g_array_index (entry->settings, Setting, k);
 
-			g_string_append_printf (out, ", %s: %s", g_quark_to_string (s->name), s->text);
+			g_string_append_printf (out, ", %s: ", g_quark_to_string (s->name));
+			_lrg_substance_append_text (out, s->text, TRUE);
 		}
 		g_string_append (out, " }");
 	}

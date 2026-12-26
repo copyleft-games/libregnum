@@ -1225,12 +1225,25 @@ scan_dir (LrgPackWriter  *self,
 	return TRUE;
 }
 
+/* whether @item has a line that begins with "materials:", which is what a project and a
+ * level say of the parts; other files may have a key of that name that means another thing */
+static gboolean
+says_materials (const PackItem *item)
+{
+	static const gchar  key[] = "materials:";
+	const gchar        *text = (const gchar *) item->data;
+
+	if (strcmp (item->name, "project.ryaml") != 0 && !g_str_has_suffix (item->name, ".rlevel"))
+		return FALSE;
+	return (item->size >= sizeof key - 1 && memcmp (text, key, sizeof key - 1) == 0) || g_strstr_len (text, (gssize) item->size, "\nmaterials:") != NULL;
+}
+
 /* Whether what was scanned speaks of materials (src/substance/): it has files of them,
  * switches a part on, or says what a thing is made of. */
 static gboolean
 uses_materials (LrgPackWriter *self)
 {
-	static const gchar *const words[] = { "\nmaterials:", "material-parts3d", "made-of" };
+	static const gchar *const words[] = { "material-parts3d", "made-of" };
 	guint                     i;
 	guint                     k;
 
@@ -1242,6 +1255,8 @@ uses_materials (LrgPackWriter *self)
 			return TRUE;
 		if (!g_str_has_suffix (item->name, ".rlevel") && !g_str_has_suffix (item->name, ".rprefab") && !g_str_has_suffix (item->name, ".ryaml"))
 			continue;
+		if (says_materials (item))
+			return TRUE;
 		for (k = 0; k < G_N_ELEMENTS (words); k++)
 			if (g_strstr_len ((const gchar *) item->data, (gssize) item->size, words[k]) != NULL)
 				return TRUE;

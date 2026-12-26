@@ -126,11 +126,13 @@ lrg_touch_init (LrgTouch           *self,
                 const LrgTouchSide *a,
                 const LrgTouchSide *b)
 {
-	const gdouble ga = give (a);
-	const gdouble gb = give (b);
-	gdouble       bounce;
+	gdouble ga;
+	gdouble gb;
+	gdouble bounce;
 
 	g_return_if_fail (self != NULL && a != NULL && b != NULL);
+	ga = give (a);
+	gb = give (b);
 	self->friction = MIN (a->friction, b->friction);
 	self->friction_at_rest = MIN (a->friction_at_rest, b->friction_at_rest);
 	if (isnan (a->friction) || isnan (b->friction))

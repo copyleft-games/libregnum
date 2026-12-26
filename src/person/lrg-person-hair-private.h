@@ -25,6 +25,8 @@ G_GNUC_INTERNAL
 void     _lrg_person_hair_follow (PersonHair  **hair,
                                   LrgEntity3D  *entity,
                                   LrgPerson    *person,
+                                  const gfloat *pose,
+                                  guint         n_joints,
                                   const gfloat *head,
                                   const gfloat *wind);
 /* Before a picture: strands in the finest level, else cards.  Whether the cards of part

@@ -362,6 +362,101 @@ test_water (void)
 	g_checksum_free (seen.sum);
 }
 
+/* Takes what is hit out of the level at once: of a pane only what makes it one. */
+static void
+take_away (LrgAirGunComponent *gun,
+           LrgImpact          *blow,
+           gfloat             *point,
+           gfloat             *normal,
+           guint               body,
+           gdouble             time,
+           LrgWorld3D         *world)
+{
+	LrgEntity3D  *what = lrg_world3d_find_body_entity (world, body);
+	LrgComponent *pane = what != NULL ? lrg_entity3d_get_component (what, LRG_TYPE_AIR_PANE_COMPONENT) : NULL;
+
+	if (pane != NULL)
+		lrg_entity3d_remove_component (what, pane);
+	else if (what != NULL)
+		(void) lrg_world3d_remove_entity (world, what);
+}
+
+static void
+count_broke (LrgAirPaneComponent *pane,
+             gdouble              pressure,
+             guint               *n)
+{
+	*n += 1;
+}
+
+/* A pane or a board that is gone when the shot has been heard of. */
+static void
+test_gone (void)
+{
+	static const gchar *text =
+		"type: level\nname: gone\ndefault_view: 3d\nmaterials: {breaking: on, ballistics: on}\nnodes:\n"
+		"  - {name: Pane, transform: {location: [0, 1, -3]}, visual: {kind: primitive, primitive: cube, params: {size_x: 1, size_y: 1, size_z: 0.02}},\n"
+		"     physics: {body: static, shapes: [{kind: box, half_extents: [0.5, 0.5, 0.01]}]},\n"
+		"     components: [{type: air-surface3d, props: {material: glass}}, {type: air-pane3d, props: {size-x: 1, size-y: 1, size-z: 0.02}}]}\n"
+		"  - {name: Board, transform: {location: [0, 1, -5]}, visual: {kind: primitive, primitive: cube, params: {size_x: 2, size_y: 1.5, size_z: 0.012}},\n"
+		"     physics: {body: static, shapes: [{kind: box, half_extents: [1, 0.75, 0.006]}]}, components: [{type: failure-panel3d, props: {made-of: pine}}]}\n"
+		"  - {name: Gun, transform: {location: [0, 1, 0]}, components: [{type: air-gun3d, props: {profile: pistol-9mm, max-casings: 0}}]}\n";
+	g_autoptr(LrgLevel)   level = NULL;
+	LrgAirGunComponent   *gun;
+	Seen                  seen;
+	g_autoptr(LrgWorld3D) world = open_level (text, &level, &gun, &seen);
+	g_autoptr(LrgComponent) pane = NULL;
+	guint                 broke = 0;
+	guint                 i;
+
+	g_set_object (&pane, lrg_entity3d_get_component (lrg_world3d_find_by_name (world, "Pane"), LRG_TYPE_AIR_PANE_COMPONENT));
+	g_assert_nonnull (pane);
+	g_signal_connect (pane, "broke", G_CALLBACK (count_broke), &broke);
+	g_signal_connect (gun, "hit", G_CALLBACK (take_away), world);
+	fire (world, gun, 0.0f);
+	g_assert_cmpuint (seen.hits, >=, 1);
+	g_assert_null (lrg_component_get_entity (pane));
+	/* what is no pane any more does not break */
+	g_assert_cmpuint (broke, ==, 0);
+	for (i = 0; i < 3; i++)
+		fire (world, gun, 0.0f);
+	g_assert_null (lrg_world3d_find_by_name (world, "Pane"));
+	g_assert_null (lrg_world3d_find_by_name (world, "Board"));
+	g_checksum_free (seen.sum);
+}
+
+/* A bullet that turns over on its way is slowed more than one that flies nose first:
+ * where it has fallen long before, it hits nothing. */
+static void
+test_spent (void)
+{
+	static const gchar *text =
+		"type: level\nname: far\ndefault_view: 3d\nmaterials: {ballistics: on}\nnodes:\n"
+		"  - {name: Wall, transform: {location: [0, 0, -720]}, physics: {body: static, shapes: [{kind: box, half_extents: [200, 200, 1]}]}}\n"
+		"  - {name: Gun, transform: {location: [0, 1, 0]}, components: [{type: air-gun3d, props: {profile: pistol-9mm, max-casings: 0, range: 2000}}]}\n";
+	g_autoptr(LrgLevel)       level = NULL;
+	LrgAirGunComponent       *gun;
+	Seen                      seen;
+	g_autoptr(LrgWorld3D)     world = open_level (text, &level, &gun, &seen);
+	g_autoptr(LrgShotProfile) smooth = lrg_shot_profile_new_preset ("pistol-9mm");
+	guint                     i;
+
+	lrg_shot_profile_set (smooth, "spread", 0.0);
+	lrg_shot_profile_set (smooth, "bullet-speed", 360.0);
+	lrg_shot_profile_set (smooth, "bullet-reach", 300.0);
+	lrg_air_gun_component_set_shot_profile (gun, smooth);
+	/* with its spin it comes there */
+	fire (world, gun, 0.0f);
+	g_assert_cmpuint (seen.hits, ==, 1);
+	g_assert_cmpfloat (seen.speeds[0], >, 30.0);
+	seen.hits = 0;
+	lrg_shot_profile_set (smooth, "barrel-wear", 1.0);
+	for (i = 0; i < 8; i++)
+		fire (world, gun, 0.0f);
+	g_assert_cmpuint (seen.hits, ==, 0);
+	g_checksum_free (seen.sum);
+}
+
 static void
 keep_track (LrgWoundComponent   *who,
             const LrgWoundTrack *track,
@@ -798,6 +893,8 @@ main (int   argc,
 	g_test_add_func ("/ballistics-level/floor", test_floor);
 	g_test_add_func ("/ballistics-level/fragments", test_fragments);
 	g_test_add_func ("/ballistics-level/water", test_water);
+	g_test_add_func ("/ballistics-level/gone", test_gone);
+	g_test_add_func ("/ballistics-level/spent", test_spent);
 	g_test_add_func ("/ballistics-level/somebody", test_somebody);
 	g_test_add_func ("/ballistics-level/border", test_border);
 	g_test_add_func ("/ballistics-level/others", test_others);

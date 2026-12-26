@@ -64,6 +64,7 @@ struct _LrgAgeingComponent
 	gfloat       liquid_at[3], liquid_size[3];
 	gdouble      weighed[2];
 	LrgMeltPool *pool;
+	gchar       *pool_waits;       /* what was saved of it, until there is a world */
 	LrgEntity3D *pool_seen;
 	gfloat       pool_at[3];
 	gdouble      cold_moment;      /* Nm/m it bore when it was made; NaN: not asked yet */

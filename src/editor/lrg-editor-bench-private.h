@@ -26,7 +26,12 @@ typedef struct
 	gchar *what;              /* the property that names it */
 } EditorBenchUser;
 
-/* The default library, told of the project; @project: nullable. */
+/* s: how long an answer or a panel looks for guesses that matter before it says that it
+ * stopped; the window stands still for as long */
+#define EDITOR_BENCH_PATIENCE (4.0)
+
+/* The default library, told of the project, with the files as they are now; @project:
+ * nullable, then nothing is told. */
 G_GNUC_INTERNAL LrgSubstanceLibrary * editor_bench_library     (const gchar *project);
 /* Writes a file of three lines, as a step that can be undone; its name in @out_name. */
 G_GNUC_INTERNAL gchar *               editor_bench_make        (LrgEditor *editor, const gchar *project, const gchar *title,

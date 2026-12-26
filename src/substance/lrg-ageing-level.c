@@ -713,13 +713,20 @@ void
 _lrg_ageing_level_load_pool (LrgAgeingComponent *self,
                              const gchar        *text)
 {
+	g_autofree gchar *waited = self->pool_waits;     /* may be @text */
+
+	self->pool_waits = NULL;
 	g_clear_object (&self->pool);
 	if (text != NULL)
 	{
 		LrgWorld3D *world = lrg_component_get_world3d (LRG_COMPONENT (self));
 
 		if (self->stuff == NULL || self->settings == NULL || world == NULL)
+		{
+			/* it lies on a floor, and there is none yet */
+			self->pool_waits = g_strdup (text);
 			return;
+		}
 		self->pool = lrg_melt_pool_new (self->stuff, 0.0);
 		lrg_melt_pool_set_settings (self->pool, self->settings);
 		if (!lrg_melt_pool_load (self->pool, text))
@@ -1006,7 +1013,7 @@ _lrg_ageing_level_leave (LrgAgeingComponent *self)
 	}
 	g_clear_object (&self->pool);
 	self->in_fire[0] = self->in_fire[1] = FALSE;
-	self->fire_took = self->told[1] = 0.0;
+	/* what the fire took it is told once: that stays for as long as the heating does */
 	self->weighed[0] = self->weighed[1] = 0.0;
 	self->cold_moment = NAN;
 	self->melt = self->slag = 0;

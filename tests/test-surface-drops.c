@@ -1069,6 +1069,97 @@ test_save (void)
 	}
 }
 
+/* What a file says of the state of @d, with the @n bytes at @was of it changed to @is. */
+static gboolean
+load_changed (LrgSurfaceDrops *d,
+              gconstpointer    was,
+              gconstpointer    is,
+              gsize            n)
+{
+	g_autoptr(LrgStateBuffer) out = lrg_state_buffer_new ();
+	g_autoptr(LrgStateBuffer) in = NULL;
+	g_autoptr(GError)         error = NULL;
+	g_autofree guint8        *copy = NULL;
+	const guint8             *data;
+	gsize                     size;
+	gsize                     i;
+	gboolean                  ok;
+
+	lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (d), out);
+	data = lrg_state_buffer_get_data (out, &size);
+	copy = g_memdup2 (data, size);
+	for (i = 0; i + n <= size && memcmp (copy + i, was, n) != 0; i++)
+		;
+	g_assert_cmpuint (i + n, <=, size);
+	memcpy (copy + i, is, n);
+	in = lrg_state_buffer_new_from_data (copy, size);
+	ok = lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (d), in, &error);
+	g_assert_true (ok == (error == NULL));
+	return ok;
+}
+
+/* A file that names a point twice, or has numbers that are none, is refused, and the
+ * surface can be used after that. */
+static void
+test_forged (void)
+{
+	g_autoptr(LrgMeshData)     mesh = new_plate (0.1f, 0.1f);
+	g_autoptr(LrgSurfaceDrops) d = new_drops (mesh, 0.01f, 70.0, 30.0);
+	const gfloat               pull[3] = { 0.123f, -9.7f, 0.456f };
+	const gfloat               bad[3] = { 0.123f, NAN, 0.456f };
+	const guint32              each[6] = { 0, 1, 2, 3, 4, 5 };
+	const guint32              twice[6] = { 0, 0, 0, 0, 0, 0 };
+	LrgSurfaceDropsTotals      t;
+	guint                      i;
+
+	/* on every point, in their order */
+	g_assert_cmpfloat (lrg_surface_drops_add_film (d, NULL, 0.0f, 1e-5, 0.0f), >, 0.0);
+	g_assert_true (load_changed (d, each, each, sizeof each));
+	g_assert_false (load_changed (d, each, twice, sizeof each));
+	lrg_surface_drops_get_totals (d, &t);
+	g_assert_cmpfloat (t.film, ==, 0.0);
+
+	lrg_surface_drops_set_gravity (d, pull);
+	g_assert_cmpfloat (lrg_surface_drops_add_film (d, NULL, 0.0f, 1e-4, 0.0f), >, 0.0);
+	g_assert_false (load_changed (d, pull, bad, sizeof pull));
+	g_assert_cmpfloat (lrg_surface_drops_add_film (d, NULL, 0.0f, 1e-4, 0.0f), >, 0.0);
+	for (i = 0; i < 60; i++)
+		lrg_surface_drops_advance (d, 1.0 / 60.0);
+	check_sum (d);
+	/* it pulls as it did before the file */
+	g_assert_true (load_changed (d, pull, pull, sizeof pull));
+}
+
+/* A triangle without area leaves its tip to no triangle: dew stays there, and does not
+ * become a drop of another place. */
+static void
+test_tip (void)
+{
+	/* the tip is before the others, so that it is not the last of the points */
+	const gfloat               p[15] = { 0.0f, 0.0f, 0.0f, 0.3f, 0.3f, 0.3f, 0.1f, 0.0f, 0.0f, 0.1f, 0.0f, -0.1f, 0.0f, 0.0f, -0.1f };
+	const guint32              t[9] = { 0, 0, 1, 0, 2, 3, 0, 3, 4 };
+	g_autoptr(LrgMeshData)     mesh = lrg_mesh_data_new_from_triangles (p, 15, t, 9, NULL);
+	g_autoptr(LrgSurfaceDrops) d = new_drops (mesh, 0.0f, 90.0, 60.0);
+	gdouble                    before = 0.0;
+	guint                      i;
+
+	lrg_surface_drops_add_film (d, NULL, 0.0f, 3e-6, 0.0f);
+	lrg_surface_drops_set_air (d, -0.02, 0.02);
+	for (i = 0; i < 60 * 120; i++)
+	{
+		lrg_surface_drops_advance (d, 1.0 / 60.0);
+		if (i % 60 == 59)
+		{
+			const gdouble now = lrg_surface_drops_get_film_at (d, p + 3, NULL);
+
+			g_assert_cmpfloat (now, >=, before);
+			before = now;
+		}
+	}
+	/* 4e-7 m of water a second */
+	g_assert_cmpfloat_with_epsilon (before, 3e-6 + 120.0 * 4e-7, 1e-6);
+}
+
 /* Long, with steps of every length, and nothing gets lost. */
 static void
 test_wild (void)
@@ -1222,6 +1313,8 @@ main (int    argc,
 	g_test_add_func ("/surface-drops/skin", test_skin);
 	g_test_add_func ("/surface-drops/places", test_places);
 	g_test_add_func ("/surface-drops/save", test_save);
+	g_test_add_func ("/surface-drops/forged", test_forged);
+	g_test_add_func ("/surface-drops/tip", test_tip);
 	g_test_add_func ("/surface-drops/wild", test_wild);
 	g_test_add_func ("/surface-drops/liquids", test_liquids);
 	g_test_add_func ("/surface-drops/nonsense", test_nonsense);

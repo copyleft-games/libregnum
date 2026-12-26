@@ -1356,13 +1356,20 @@ run_off (LrgHeating   *self,
 	}
 }
 
+/* m3 of a layer of @layers, on the average, when it is @thickness thick */
+static gdouble
+layer_of (LrgHeatShape shape,
+          gdouble      thickness,
+          guint        layers)
+{
+	return (shape == LRG_HEAT_PLATE ? thickness : shape == LRG_HEAT_BAR ? 0.25 * G_PI * thickness * thickness : G_PI / 6.0 * thickness * thickness * thickness) / layers;
+}
+
 /* Layers of which next to nothing is left join the next one, or are gone. */
 static void
 join (LrgHeating *self)
 {
-	const gdouble whole = (self->shape == LRG_HEAT_PLATE ? self->thickness :
-	                       self->shape == LRG_HEAT_BAR ? 0.25 * G_PI * self->thickness * self->thickness :
-	                       G_PI / 6.0 * self->thickness * self->thickness * self->thickness) / self->n_begun;
+	const gdouble whole = layer_of (self->shape, self->thickness, self->n_begun);
 	guint j;
 
 	for (j = 0; j < self->n;)
@@ -2444,7 +2451,7 @@ lrg_heating_get_books (LrgHeating   *self,
  * Saving
  * ========================================================================== */
 
-#define SAVED_TYPE "(suuadad)"
+#define SAVED_TYPE "(sduuadad)"
 
 static guint
 collect (LrgHeating *self,
@@ -2489,7 +2496,7 @@ lrg_heating_save (LrgHeating *self)
 	n = collect (self, slots);
 	for (i = 0; i < n; i++)
 		values[i] = *slots[i];
-	saved = g_variant_new ("(suu@ad@ad)", "heating-1", self->n_begun,
+	saved = g_variant_new ("(sduu@ad@ad)", "heating-2", self->thickness, self->n_begun,
 	                       (self->flaming[0] ? 1u : 0u) | (self->flaming[1] ? 2u : 0u) | (self->cracked ? 4u : 0u),
 	                       g_variant_new_fixed_array (G_VARIANT_TYPE_DOUBLE, values, n, sizeof (gdouble)),
 	                       g_variant_new_fixed_array (G_VARIANT_TYPE_DOUBLE, self->cells, self->n * 6, sizeof (gdouble)));
@@ -2508,6 +2515,7 @@ lrg_heating_load (LrgHeating  *self,
 	const gdouble      *v;
 	const Cell         *c;
 	gdouble            *slots[80];
+	gdouble             thickness, least;
 	gsize               n_values, n_cells;
 	guint               begun, flags;
 	guint               n;
@@ -2519,19 +2527,22 @@ lrg_heating_load (LrgHeating  *self,
 	saved = g_variant_parse (G_VARIANT_TYPE (SAVED_TYPE), text, NULL, NULL, NULL);
 	if (saved == NULL)
 		return FALSE;
-	g_variant_get (saved, "(&suu@ad@ad)", &kind, &begun, &flags, &values, &cells);
+	g_variant_get (saved, "(&sduu@ad@ad)", &kind, &thickness, &begun, &flags, &values, &cells);
 	v = g_variant_get_fixed_array (values, &n_values, sizeof (gdouble));
 	c = g_variant_get_fixed_array (cells, &n_cells, sizeof (gdouble));
 	n = collect (self, slots);
-	if (strcmp (kind, "heating-1") != 0 || begun != self->n_begun || n_values != n || n_cells % 6 != 0 || n_cells / 6 > begun)
+	if (strcmp (kind, "heating-2") != 0 || begun < 4 || begun > MAX_CELLS || !(thickness > 0.0 && thickness <= 1e3) || n_values != n ||
+	    n_cells % 6 != 0 || n_cells / 6 > begun)
 		return FALSE;
+	/* a layer with nothing in it is as hot as one likes; join() lets none get near this */
+	least = 1e-9 * layer_of (self->shape, thickness, begun);
 	for (i = 0; i < n; i++)
 		if (!isfinite (v[i]) || fabs (v[i]) > 1e20)
 			return FALSE;
 	n_cells /= 6;
 	for (i = 0; i < n_cells; i++)
 		if (!isfinite (c[i].heat) || fabs (c[i].heat) > 1e18 || !(c[i].dry >= 0.0 && c[i].coal >= 0.0 && c[i].ash >= 0.0 && c[i].water >= 0.0) ||
-		    !(c[i].dry + c[i].coal > 0.0) || !(c[i].dry + c[i].coal + c[i].ash + c[i].water < 1e12) || !(c[i].temperature > 0.0 && c[i].temperature < 1e5))
+		    !(volume (self, &c[i]) > least) || !(c[i].dry + c[i].coal + c[i].ash + c[i].water < 1e12) || !(c[i].temperature > 0.0 && c[i].temperature < 1e5))
 			return FALSE;
 	for (i = 0; i < n; i++)
 		*slots[i] = v[i];
@@ -2542,6 +2553,17 @@ lrg_heating_load (LrgHeating  *self,
 		self->oxide[i] = ageing_within (self->oxide[i], 0.0, 1.0);
 		self->film[i] = ageing_within (self->film[i], 0.0, 1e6);
 		self->film_heat[i] = ageing_within (self->film_heat[i], -self->film[i] * WATER_WARMTH * 20.0, self->film[i] * WATER_WARMTH * (BOILS - ROOM));
+		self->pending[i] = CLAMP (self->pending[i], -1e15, 1e15);
+		self->watts[i] = ageing_within (self->watts[i], 0.0, 1e12);
+		self->ready[i] = ageing_within (self->ready[i], 0.0, 1e12);
+	}
+	self->ready_temperature = ageing_within (self->ready_temperature, 0.0, 1e5);
+	self->thickness = thickness;
+	if (begun != self->n_begun)
+	{
+		g_free (self->cells);
+		self->cells = g_new0 (Cell, begun);
+		self->n_begun = begun;
 	}
 	if (n_cells > 0)
 		memcpy (self->cells, c, n_cells * sizeof *c);

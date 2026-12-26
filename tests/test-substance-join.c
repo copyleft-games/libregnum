@@ -791,6 +791,46 @@ stand (const gchar *law,
 }
 
 static void
+drop_it (LrgJoinery  *joinery,
+         guint        bond,
+         guint        gone,
+         LrgJoinery **held)
+{
+	(void) joinery;
+	(void) bond;
+	(void) gone;
+	g_clear_object (held);
+}
+
+/* Whoever hears that something gave may have been the last who had it. */
+static void
+test_dropped (void)
+{
+	g_autoptr(LrgStressSolver) solver = lrg_stress_solver_new ();
+	g_autoptr(LrgFastened)     joint = nailed ("screw", "pine", 2, 2, 0.05);
+	LrgJoinery                *joinery = lrg_joinery_new (solver);
+	LrgJoinery                *held = joinery;
+	const gdouble              top[3] = { 0.0, 1.0, 0.0 };
+	const gdouble              middle[3] = { 0.0, 0.5, 0.0 };
+	const gdouble              low[3] = { 0.0, 0.0, 0.0 };
+	const gdouble              up[3] = { 0.0, 1.0, 0.0 };
+	const gdouble              gravity[3] = { 0.0, -9.81, 0.0 };
+	guint                      nodes[2];
+	guint                      bond;
+
+	lrg_stress_solver_set_gravity (solver, gravity);
+	nodes[0] = lrg_stress_solver_add_node (solver, top, 1.0, 1.0, TRUE);
+	nodes[1] = lrg_stress_solver_add_node (solver, low, 10.0 * lrg_fastened_get_strength (joint, TRUE) / 9.81, 10.0, FALSE);
+	bond = lrg_stress_solver_add_bond (solver, nodes[0], nodes[1], middle, up, 0.01, 1.0, 1.0, 1.0);
+	lrg_joinery_set_joint (joinery, bond, joint);
+	g_signal_connect (joinery, "gave", G_CALLBACK (drop_it), &held);
+	g_object_add_weak_pointer (G_OBJECT (joinery), (gpointer *) &joinery);
+	g_assert_cmpuint (lrg_joinery_step (joinery, STEP), >, 0);
+	g_assert_null (held);
+	g_assert_null (joinery);
+}
+
+static void
 test_building (void)
 {
 	guint light;
@@ -1135,6 +1175,7 @@ main (int   argc,
 	g_test_add_func ("/substance/join/lashed", test_lashed);
 	g_test_add_func ("/substance/join/edge", test_edge);
 	g_test_add_func ("/substance/join/building", test_building);
+	g_test_add_func ("/substance/join/dropped", test_dropped);
 	g_test_add_func ("/substance/join/handed-on", test_handed_on);
 	g_test_add_func ("/substance/join/switches", test_switches);
 	return g_test_run ();

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 type: material-class
 about: What is usual for a woven cloth. Density and strengths are those of the cloth with the air in it.
 density: 400 kg/m3

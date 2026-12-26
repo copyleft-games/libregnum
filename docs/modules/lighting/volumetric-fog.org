@@ -37,7 +37,7 @@ for each step:  t_i = (i + jitter) dt,  p = eye + rd t_i
 :PROPERTIES:
 :CUSTOM_ID: volumetric-fog-upsample
 :END:
-The march runs into an RGBA16F target (in-scattered light in RGB, transmittance in alpha) at =resolution_scale= of the screen (0.5 by default: a quarter of the pixels). The composite pass reconstructs each full-resolution pixel from the four nearest march texels, weighting each by its bilinear weight times =1 / (0.001 + |d_texel - d_pixel| / d_pixel)=, where d is the distance from the eye to the surface seen through that texel: fog does not bleed across silhouettes. The composite blends with =ONE, SRC_ALPHA= (=rlSetBlendFactors()=), i.e. =dst x T + S= with S encoded for display.
+The march runs into an RGBA16F target (in-scattered light in RGB, transmittance in alpha) at =resolution_scale= of the screen (0.5 by default: a quarter of the pixels). The composite pass reconstructs each full-resolution pixel from the four nearest march texels, weighting each by its bilinear weight times =1 / (0.001 + |d_texel - d_pixel| / d_pixel)=, where d is the distance from the eye to the surface seen through that texel: fog does not bleed across silhouettes. The middle of a march texel is where four depths meet, so both passes fetch the same one of them (=lrg_coarse_depth()= in =lrg-glsl-private.h=): =texture()= there may take another one in each pass. The composite blends with =ONE, SRC_ALPHA= (=rlSetBlendFactors()=), i.e. =dst x T + S= with S encoded for display.
 
 *** Relation to the light set's air and the environment
 :PROPERTIES:

@@ -1399,9 +1399,9 @@ What things are made of ([[file:../modules/substance/bench.org][Test bench]]). R
 | =substance.make= | =title=, =like= | ={name, path}=; three lines in =materials/= of the project |
 | =substance.set= | =material=, =property=, =value= (=null= takes the line out), =source?= | ={now?, text}= |
 | =substance.tests= |  | ={tests: [{test, title, meaning, options: [{option, usual, meaning, unit?, from?, to?, choices?}]}]}= |
-| =substance.test= | =test=, =material= (several with commas), =points?= (60; 0: no curves), =wav?=, options of the test | ={results: [...], wav?}= |
+| =substance.test= | =test=, =material= (up to 16 with commas), =points?= (60; 0: no curves), =wav?=, options of the test | ={results: [...], wav?}= |
 | =substance.report= | =material=, =output?= (=.org=, =.txt=, =.md=), options | ={text}= or ={output}= |
-| =substance.guesses= | =material=, =test?= | ={guesses: [{property, now, test, number, effect}]}=, the one that matters most first |
+| =substance.guesses= | =material=, =test?= | ={guesses: [{property, now, test, number, effect}], complete}=, the one that matters most first; =complete= is false when the search was stopped after four seconds |
 | =substance.users= | =material= | ={things: [{node, name, property}], materials: [name]}= |
 | =substance.give= | =material=, =node?= (the selected one) | ={node, material}= |
 | =substance.compare= | =x=, =y= (properties) | ={materials: [{material, class, x, y}]}= |

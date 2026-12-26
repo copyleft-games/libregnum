@@ -30,6 +30,14 @@
 #define STILL     (12u)
 #define WET       (0.02f)                        /* kg/m2: less is not a pool */
 #define MOST_TILES (256u)
+#define MOST_ROOM  (16)                          /* tiles that older blood makes room for at once */
+#define FARTHEST   (1e5f)                        /* m from the middle of the plane: beyond it spots cannot be counted */
+#define LARGEST    (5.0f)                        /* m, half of the longest print */
+#define LARGEST_DROP (0.5f)                      /* m, half of the widest stain of a drop */
+#define CLEAN      (1e-4f)                       /* kg/m2 of a spot that nobody can see */
+#define FAINT      (2e-5f)                       /* the same of a stain */
+#define TIDIES     (5.0)                         /* s between two looks for tiles with nothing on them */
+#define FADES      (0.02)                        /* of its red: less is no other picture */
 #define SAVE_FORMAT "(yddddda(iiayayayayay)a(dddddddddyyu))"
 
 typedef struct
@@ -52,6 +60,9 @@ typedef struct
 	gdouble owed;             /* s of drying not worked out yet */
 	gboolean flat;            /* over the limit: it dries, and flows no more */
 	guint64 born;
+	guint64 touched;          /* the turn blood came to it last: whose is lowest makes room first */
+	gdouble faded;            /* how brown its youngest blood was when the version changed */
+	gboolean full;            /* there is something on it; only while tiles are looked through */
 } Tile;
 
 typedef enum { STAIN_DROP, STAIN_SOLE, STAIN_HAND, STAIN_SMEAR } StainKind;
@@ -99,6 +110,9 @@ struct _LrgBloodFloor
 	guint             first_stain;    /* the oldest, when the ring is full */
 	gdouble           clock;
 	guint64           last;
+	guint64           turn;           /* counts what came, for Tile.touched */
+	guint             versions;       /* no two pictures of any two tiles have the same */
+	gdouble           tidied;         /* on the clock: when tiles were looked through last */
 	LrgBloodTotals    totals;
 };
 
@@ -471,7 +485,8 @@ tile_at (LrgBloodFloor *self,
 	tile->ix = ix;
 	tile->iz = iz;
 	tile->born = ++self->last;
-	tile->version = 1;
+	tile->version = ++self->versions;
+	tile->touched = ++self->turn;
 	tile->owed = 0.02 * (gdouble) (tile->born % 5);
 	lay_floor (self, tile);
 	g_ptr_array_add (self->tiles, tile);
@@ -492,6 +507,14 @@ onto_plane (LrgBloodFloor *self,
 		q[k] = p[k] - self->origin[k];
 	*u = q[0] * self->along[0] + q[1] * self->along[1] + q[2] * self->along[2];
 	*v = q[0] * self->across[0] + q[1] * self->across[1] + q[2] * self->across[2];
+}
+
+/* Whether spots and tiles can be counted there: beyond, numbers no longer go into ours. */
+static gboolean
+is_within (gfloat u,
+           gfloat v)
+{
+	return fabsf (u) <= FARTHEST && fabsf (v) <= FARTHEST;
 }
 
 /* The spot (x, y) counted over all tiles. */
@@ -527,6 +550,7 @@ add_to_spot (LrgBloodFloor *self,
 	tile->solid[cell] += solid;
 	tile->row[cell / N] = 1;
 	tile->quiet = 0.0;
+	tile->touched = ++self->turn;
 	tile->awake = STILL;
 	tile->moves[cell / N] = STILL;
 }
@@ -578,30 +602,273 @@ add_disc (LrgBloodFloor *self,
  * Stains
  * ========================================================================== */
 
+/* The tiles round a place: the first and the last along, the first and the last across. */
+static void
+box_of (gfloat  u,
+        gfloat  v,
+        gfloat  reach,
+        gint   *box)
+{
+	box[0] = (gint) floorf ((u - reach) / (gfloat) LRG_BLOOD_TILE);
+	box[1] = (gint) floorf ((u + reach) / (gfloat) LRG_BLOOD_TILE);
+	box[2] = (gint) floorf ((v - reach) / (gfloat) LRG_BLOOD_TILE);
+	box[3] = (gint) floorf ((v + reach) / (gfloat) LRG_BLOOD_TILE);
+}
+
+/* The tiles a stain is seen on. */
+static gfloat
+reach_of (const Stain *stain)
+{
+	return 1.6f * MAX (stain->half[0], stain->half[1]) + 0.004f;
+}
+
+static gboolean
+is_in_box (const Tile *tile,
+           const gint *box)
+{
+	return tile->ix >= box[0] && tile->ix <= box[1] && tile->iz >= box[2] && tile->iz <= box[3];
+}
+
 static void
 touch_around (LrgBloodFloor *self,
               const Stain   *stain,
               gboolean       make)
 {
-	const gfloat reach = 1.6f * MAX (stain->half[0], stain->half[1]) + 0.004f;
-	const gint   x0 = (gint) floorf ((stain->u - reach) / (gfloat) LRG_BLOOD_TILE);
-	const gint   x1 = (gint) floorf ((stain->u + reach) / (gfloat) LRG_BLOOD_TILE);
-	const gint   y0 = (gint) floorf ((stain->v - reach) / (gfloat) LRG_BLOOD_TILE);
-	const gint   y1 = (gint) floorf ((stain->v + reach) / (gfloat) LRG_BLOOD_TILE);
-	gint         x;
-	gint         y;
+	gint box[4];
+	gint x;
+	gint y;
 
-	for (y = y0; y <= y1; y++)
-		for (x = x0; x <= x1; x++)
+	box_of (stain->u, stain->v, reach_of (stain), box);
+	for (y = box[2]; y <= box[3]; y++)
+		for (x = box[0]; x <= box[1]; x++)
 		{
 			Tile *tile = tile_at (self, x, y, make);
 
 			if (tile != NULL)
 			{
-				tile->version++;
+				tile->version = ++self->versions;
 				tile->shown_for = 0.0;
+				if (make)
+					tile->touched = ++self->turn;
 			}
 		}
+}
+
+/* Takes stains away: those that reach onto @under, or without one those that nobody sees
+ * any more.  The others stay in the order they came in. */
+static void
+drop_stains (LrgBloodFloor *self,
+             const Tile    *under)
+{
+	const guint n = self->stains->len;
+	GArray     *kept = NULL;
+	guint       i;
+
+	for (i = 0; i < n; i++)
+	{
+		/* a full ring has its oldest somewhere in the middle */
+		const Stain *stain = &g_array_index (self->stains, Stain, (self->first_stain + i) % n);
+		gint         box[4];
+		gboolean     goes;
+
+		if (under != NULL)
+		{
+			box_of (stain->u, stain->v, reach_of (stain), box);
+			goes = is_in_box (under, box);
+		}
+		else
+			goes = stain->water + stain->solid < FAINT * (gfloat) G_PI * stain->half[0] * stain->half[1];
+		if (goes && kept == NULL)
+		{
+			guint k;
+
+			kept = g_array_new (FALSE, FALSE, sizeof (Stain));
+			for (k = 0; k < i; k++)
+				g_array_append_val (kept, g_array_index (self->stains, Stain, (self->first_stain + k) % n));
+		}
+		if (goes)
+		{
+			self->totals.taken += stain->water + stain->solid;
+			touch_around (self, stain, FALSE);
+		}
+		else if (kept != NULL)
+			g_array_append_vals (kept, stain, 1);
+	}
+	if (kept == NULL)
+		return;
+	g_array_unref (self->stains);
+	self->stains = kept;
+	self->first_stain = 0;
+}
+
+/* Gives a tile back; what is still on it counts as taken away. */
+static void
+let_go_of (LrgBloodFloor *self,
+           guint          number)
+{
+	Tile        *tile = g_ptr_array_index (self->tiles, number);
+	const gint64 key = ((gint64) tile->ix << 32) | (guint32) tile->iz;
+	gdouble      sum = 0.0;
+	guint        i;
+
+	for (i = 0; i < N * N; i++)
+		sum += tile->water[i] + tile->solid[i] + tile->sunk_water[i] + tile->sunk_solid[i];
+	self->totals.taken += sum * CELL_AREA;
+	g_hash_table_remove (self->index, &key);
+	g_ptr_array_remove_index (self->tiles, number);
+}
+
+/* Whether a spot of the field has something on it or in it; @wet: that may still run on. */
+static gboolean
+has_any (const Tile *tile,
+         gboolean    wet)
+{
+	guint i;
+
+	for (i = 0; i < N * N; i++)
+	{
+		if (tile->row[i / N] == 0)
+		{
+			i += N - 1;
+			continue;
+		}
+		if (tile->water[i] + tile->sunk_water[i] + (wet ? 0.0f : tile->solid[i] + tile->sunk_solid[i]) > CLEAN)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/* Whether a pool beside it may still come over. */
+static gboolean
+is_awaited (LrgBloodFloor *self,
+            const Tile    *tile)
+{
+	gint x;
+	gint y;
+
+	for (y = -1; y <= 1; y++)
+		for (x = -1; x <= 1; x++)
+		{
+			const Tile *other = tile_at (self, tile->ix + x, tile->iz + y, FALSE);
+
+			if (other != NULL && other != tile && has_any (other, TRUE))
+				return TRUE;
+		}
+	return FALSE;
+}
+
+void
+_lrg_blood_floor_tidy (LrgBloodFloor *self)
+{
+	guint i;
+
+	self->tidied = self->clock;
+	drop_stains (self, NULL);
+	for (i = 0; i < self->tiles->len; i++)
+	{
+		Tile *tile = g_ptr_array_index (self->tiles, i);
+
+		tile->full = has_any (tile, FALSE);
+	}
+	for (i = 0; i < self->stains->len; i++)
+	{
+		const Stain *stain = &g_array_index (self->stains, Stain, i);
+		gint         box[4];
+		gint         x;
+		gint         y;
+
+		box_of (stain->u, stain->v, reach_of (stain), box);
+		for (y = box[2]; y <= box[3]; y++)
+			for (x = box[0]; x <= box[1]; x++)
+			{
+				Tile *tile = tile_at (self, x, y, FALSE);
+
+				if (tile != NULL)
+					tile->full = TRUE;
+			}
+	}
+	for (i = self->tiles->len; i-- > 0;)
+	{
+		const Tile *tile = g_ptr_array_index (self->tiles, i);
+
+		if (!tile->full && !is_awaited (self, tile))
+			let_go_of (self, i);
+	}
+}
+
+/* Gives back the tile that no blood came to for longest, and the stains on it.  One within
+ * @box is needed. */
+static gboolean
+let_go_oldest (LrgBloodFloor *self,
+               const gint    *box)
+{
+	gint  oldest = -1;
+	guint i;
+
+	for (i = 0; i < self->tiles->len; i++)
+	{
+		const Tile *tile = g_ptr_array_index (self->tiles, i);
+
+		if ((box == NULL || !is_in_box (tile, box))
+		    && (oldest < 0 || tile->touched < ((const Tile *) g_ptr_array_index (self->tiles, oldest))->touched))
+			oldest = (gint) i;
+	}
+	if (oldest < 0)
+		return FALSE;
+	drop_stains (self, g_ptr_array_index (self->tiles, oldest));
+	let_go_of (self, (guint) oldest);
+	return TRUE;
+}
+
+gboolean
+_lrg_blood_floor_let_go_oldest (LrgBloodFloor *self)
+{
+	return let_go_oldest (self, NULL);
+}
+
+guint64
+_lrg_blood_floor_get_tile_name (LrgBloodFloor *self,
+                                guint          tile)
+{
+	return tile < self->tiles->len ? ((const Tile *) g_ptr_array_index (self->tiles, tile))->born : 0;
+}
+
+static guint
+count_missing (LrgBloodFloor *self,
+               const gint    *box)
+{
+	guint n = 0;
+	gint  x;
+	gint  y;
+
+	for (y = box[2]; y <= box[3]; y++)
+		for (x = box[0]; x <= box[1]; x++)
+			n += tile_at (self, x, y, FALSE) == NULL;
+	return n;
+}
+
+/* Room for tiles at a place where blood is about to come, or it would never be seen there:
+ * of tiles with nothing on them, else of the oldest.  Stains and tiles may be gone after
+ * this: call it before pointers to them are taken. */
+static void
+make_room (LrgBloodFloor *self,
+           gfloat         u,
+           gfloat         v,
+           gfloat         reach)
+{
+	gint box[4];
+
+	if (self->tiles->len + MOST_ROOM <= MOST_TILES)
+		return;
+	box_of (u, v, reach, box);
+	/* something as large as that does without */
+	if ((box[1] - box[0] + 1) * (box[3] - box[2] + 1) > MOST_ROOM || self->tiles->len + count_missing (self, box) <= MOST_TILES)
+		return;
+	if (self->clock > self->tidied + 1.0)
+		_lrg_blood_floor_tidy (self);
+	while (self->tiles->len + count_missing (self, box) > MOST_TILES)
+		if (!let_go_oldest (self, box))
+			break;
 }
 
 static void
@@ -610,6 +877,7 @@ add_stain (LrgBloodFloor *self,
 {
 	const guint most = _lrg_wound_settings_limit (self->settings, WOUND_LIMIT_STAINS);
 
+	make_room (self, stain->u, stain->v, reach_of (stain));
 	if (self->stains->len < most)
 	{
 		g_array_append_val (self->stains, *stain);
@@ -661,10 +929,14 @@ lrg_blood_floor_add_drop (LrgBloodFloor *self,
 	if (!(volume > 0.0) || !isfinite (volume) || !isfinite (position[0] + position[1] + position[2]))
 		return;
 	volume = MIN (volume, 1.0);
-	mass = (gfloat) (volume * DENSITY);
-	self->totals.added += mass;
 	memset (&stain, 0, sizeof stain);
 	onto_plane (self, position, &stain.u, &stain.v);
+	if (!is_within (stain.u, stain.v))
+		return;
+	mass = (gfloat) (volume * DENSITY);
+	self->totals.added += mass;
+	/* before stains are gone through: some may have to go for it */
+	make_room (self, stain.u, stain.v, 0.05f);
 	fast = sqrtf (velocity[0] * velocity[0] + velocity[1] * velocity[1] + velocity[2] * velocity[2]);
 	if (!isfinite (fast))
 		fast = 0.0f;
@@ -717,8 +989,8 @@ lrg_blood_floor_add_drop (LrgBloodFloor *self,
 	}
 	lrg_blood_get_stain (volume, fast, asin (CLAMP (down, 0.0f, 1.0f)), &width, &length);
 	/* threads take from the edge: a stain on cloth or a rough floor is smaller */
-	stain.half[0] = 0.5f * (gfloat) (length * (1.0 - 0.25 * self->rough));
-	stain.half[1] = 0.5f * (gfloat) (width * (1.0 - 0.25 * self->rough));
+	stain.half[0] = MIN (0.5f * (gfloat) (length * (1.0 - 0.25 * self->rough)), LARGEST_DROP);
+	stain.half[1] = MIN (0.5f * (gfloat) (width * (1.0 - 0.25 * self->rough)), LARGEST_DROP);
 	stain.turn = atan2f (b, a);
 	stain.speed = fast * down;
 	stain.skew = (guint8) (255.0f * CLAMP (1.0f - down, 0.0f, 1.0f));
@@ -745,6 +1017,9 @@ lrg_blood_floor_pour (LrgBloodFloor *self,
 		return;
 	volume = MIN (volume, 1.0);
 	onto_plane (self, position, &u, &v);
+	if (!is_within (u, v))
+		return;
+	make_room (self, u, v, isfinite (radius) ? (gfloat) CLAMP (radius, 0.002, 0.5) : 0.005f);
 	self->totals.added += volume * DENSITY;
 	add_disc (self, u, v, isfinite (radius) ? (gfloat) CLAMP (radius, 0.002, 0.5) : 0.005f, (gfloat) (volume * DENSITY * (1.0 - solids)),
 	          (gfloat) (volume * DENSITY * solids), 0.0f);
@@ -824,6 +1099,8 @@ lrg_blood_floor_press (LrgBloodFloor *self,
 		return;
 	memset (&stain, 0, sizeof stain);
 	onto_plane (self, position, &stain.u, &stain.v);
+	if (!is_within (stain.u, stain.v))
+		return;
 	a = direction[0] * self->along[0] + direction[1] * self->along[1] + direction[2] * self->along[2];
 	b = direction[0] * self->across[0] + direction[1] * self->across[1] + direction[2] * self->across[2];
 	stain.kind = (guint8) (STAIN_SOLE + print);
@@ -868,7 +1145,7 @@ lrg_blood_floor_press (LrgBloodFloor *self,
 			tile->solid[cell] = MAX (tile->solid[cell] - (gfloat) (take / CELL_AREA) * tile->solid[cell] / all, 0.0f);
 			tile->quiet = 0.0;
 			tile->shown_for = 0.0;
-			tile->version++;
+			tile->version = ++self->versions;
 		}
 	/* and leaves two fifths of what it brought */
 	leaves = 0.4 * have;
@@ -962,7 +1239,7 @@ lrg_blood_floor_rain (LrgBloodFloor *self,
 			}
 		if (any)
 		{
-			tile->version++;
+			tile->version = ++self->versions;
 			tile->shown_for = 0.0;
 		}
 	}
@@ -1408,6 +1685,51 @@ dry_stains (LrgBloodFloor *self,
 	}
 }
 
+/* Whether a tile where nothing moved looks otherwise than some time ago: as long as
+ * something on it is wet, and then each time its youngest blood is browner by what an eye
+ * sees.  Without this all pictures were made again for ever. */
+static gboolean
+looks_otherwise (LrgBloodFloor *self,
+                 Tile          *tile)
+{
+	gboolean wet = FALSE;
+	gdouble  youngest = G_MAXDOUBLE;
+	gdouble  fade;
+	guint    i;
+
+	for (i = 0; i < N * N && !wet; i++)
+	{
+		if (tile->row[i / N] == 0)
+		{
+			i += N - 1;
+			continue;
+		}
+		wet = tile->water[i] + tile->sunk_water[i] > CLEAN;
+		if (tile->solid[i] + tile->sunk_solid[i] > CLEAN)
+			youngest = MIN (youngest, tile->age[i]);
+	}
+	for (i = 0; i < self->stains->len && !wet; i++)
+	{
+		const Stain *stain = &g_array_index (self->stains, Stain, i);
+		gint         box[4];
+
+		box_of (stain->u, stain->v, reach_of (stain), box);
+		if (!is_in_box (tile, box))
+			continue;
+		wet = stain->water > 0.0f;
+		youngest = MIN (youngest, self->clock - stain->born);
+	}
+	if (wet)
+		return TRUE;
+	if (youngest == G_MAXDOUBLE)
+		return FALSE;
+	fade = lrg_blood_get_fade (self->settings, youngest);
+	if (fabs (fade - tile->faded) < FADES)
+		return FALSE;
+	tile->faded = fade;
+	return TRUE;
+}
+
 static void
 keep_limits (LrgBloodFloor *self)
 {
@@ -1479,11 +1801,14 @@ lrg_blood_floor_advance (LrgBloodFloor *self,
 		/* moving: at once; drying: now and then */
 		if (tile->quiet <= dt || tile->shown_for > 20.0)
 		{
-			tile->version++;
+			if (tile->quiet <= dt || looks_otherwise (self, tile))
+				tile->version = ++self->versions;
 			tile->shown_for = 0.0;
 		}
 	}
 	dry_stains (self, dt);
+	if (self->clock - self->tidied > TIDIES)
+		_lrg_blood_floor_tidy (self);
 }
 
 void
@@ -2202,6 +2527,8 @@ lrg_blood_floor_load (LrgBloodFloor  *self,
 	g_autoptr(GVariantIter) stains = NULL;
 	g_autoptr(GPtrArray)    made = g_ptr_array_new_with_free_func (g_free);
 	g_autoptr(GArray)       marks = g_array_new (FALSE, FALSE, sizeof (Stain));
+	g_autoptr(GHashTable)   places = g_hash_table_new_full (g_int64_hash, g_int64_equal, g_free, NULL);
+	const guint             most = _lrg_wound_settings_limit (self->settings, WOUND_LIMIT_STAINS);
 	GVariant               *f[5];
 	gdouble                 v[9];
 	gdouble                 head[5] = { 0 };
@@ -2225,21 +2552,24 @@ lrg_blood_floor_load (LrgBloodFloor  *self,
 		good = good && isfinite (head[i]) && head[i] >= 0.0;
 	while (good && g_variant_iter_next (tiles, "(ii@ay@ay@ay@ay@ay)", &ix, &iz, &f[0], &f[1], &f[2], &f[3], &f[4]))
 	{
-		Tile   *tile = g_new0 (Tile, 1);
-		gfloat *to[5] = { tile->water, tile->solid, tile->sunk_water, tile->sunk_solid, tile->age };
+		const gint64 place = ((gint64) ix << 32) | (guint32) iz;
+		Tile        *tile = g_new0 (Tile, 1);
+		gfloat      *to[5] = { tile->water, tile->solid, tile->sunk_water, tile->sunk_solid, tile->age };
 
 		tile->ix = ix;
 		tile->iz = iz;
-		tile->version = 1;
 		for (i = 0; i < 5; i++)
 		{
 			good = good && unpack (f[i], to[i]);
 			g_variant_unref (f[i]);
 		}
 		memset (tile->row, 1, sizeof tile->row);
-		lay_floor (self, tile);
 		g_ptr_array_add (made, tile);
-		good = good && made->len <= MOST_TILES;
+		/* each place once, and none so far off that its spots have no number */
+		good = good && made->len <= MOST_TILES && fabs ((gdouble) ix) * LRG_BLOOD_TILE <= FARTHEST && fabs ((gdouble) iz) * LRG_BLOOD_TILE <= FARTHEST
+		       && g_hash_table_add (places, g_memdup2 (&place, sizeof place));
+		if (good)
+			lay_floor (self, tile);
 	}
 	while (good && g_variant_iter_next (stains, "(dddddddddyyu)", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7], &v[8], &kind, &skew, &seed))
 	{
@@ -2247,7 +2577,12 @@ lrg_blood_floor_load (LrgBloodFloor  *self,
 
 		for (i = 0; i < 9; i++)
 			good = good && isfinite (v[i]) && fabs (v[i]) < 1e12;
-		good = good && v[2] > 0.0 && v[3] > 0.0 && v[5] >= 0.0 && v[6] >= 0.0 && kind <= STAIN_SMEAR && marks->len < 65536;
+		/* none is larger than what lrg_blood_floor_press() and drops leave: a stain is gone
+		 * through spot by spot */
+		good = good && fabs (v[0]) <= FARTHEST && fabs (v[1]) <= FARTHEST && kind <= STAIN_SMEAR && marks->len < 65536;
+		for (i = 2; i < 4; i++)
+			good = good && (gfloat) v[i] > 0.0f && v[i] <= (kind == STAIN_DROP ? LARGEST_DROP : LARGEST);
+		good = good && v[5] >= 0.0 && v[6] >= 0.0;
 		if (!good)
 			break;
 		memset (&stain, 0, sizeof stain);
@@ -2270,6 +2605,9 @@ lrg_blood_floor_load (LrgBloodFloor  *self,
 		g_set_error_literal (error, LRG_ANATOMY_ERROR, LRG_ANATOMY_ERROR_PARSE, "this is no floor with blood on it");
 		return FALSE;
 	}
+	/* as many as may be here; the first of them are the oldest */
+	if (marks->len > most)
+		g_array_remove_range (marks, 0, marks->len - most);
 	g_ptr_array_set_size (self->tiles, 0);
 	g_hash_table_remove_all (self->index);
 	for (i = 0; i < made->len; i++)
@@ -2278,6 +2616,8 @@ lrg_blood_floor_load (LrgBloodFloor  *self,
 		const gint64 key = ((gint64) tile->ix << 32) | (guint32) tile->iz;
 
 		tile->born = ++self->last;
+		tile->version = ++self->versions;
+		tile->touched = ++self->turn;
 		tile->awake = STILL;
 		memset (tile->moves, STILL, sizeof tile->moves);
 		g_ptr_array_add (self->tiles, tile);
@@ -2287,7 +2627,7 @@ lrg_blood_floor_load (LrgBloodFloor  *self,
 	g_array_unref (self->stains);
 	self->stains = g_steal_pointer (&marks);
 	self->first_stain = 0;
-	self->clock = head[0];
+	self->clock = self->tidied = head[0];
 	self->totals.added = head[1];
 	self->totals.dried = head[2];
 	self->totals.taken = head[3];

@@ -219,11 +219,14 @@ guint
 lrg_joinery_step (LrgJoinery *self,
                   gdouble     seconds)
 {
-	guint all = 0;
-	guint round;
-	guint i;
+	g_autoptr(LrgJoinery) keep = NULL;
+	guint                 all = 0;
+	guint                 round;
+	guint                 i;
 
 	g_return_val_if_fail (LRG_IS_JOINERY (self), 0);
+	/* whoever hears that something gave may let go of it */
+	keep = g_object_ref (self);
 	/* each round some let go, and there are only so many */
 	for (round = 0; round < 64u; round++)
 	{

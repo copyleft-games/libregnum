@@ -49,7 +49,7 @@ Gets the required mod ID.
 const gchar *lrg_mod_dependency_get_min_version(const LrgModDependency *self);
 #+end_src
 
-Gets minimum required version (nullable).
+Gets minimum required version (nullable). The mod manager does not load a mod whose required dependency is older ([[file:mod-manager.org::#lrg_mod_manager_load_all][how versions compare]]).
 
 *** lrg_mod_dependency_is_optional
 :PROPERTIES:

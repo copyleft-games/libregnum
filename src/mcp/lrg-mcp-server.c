@@ -126,6 +126,9 @@ static guint signals[N_SIGNALS];
 /* Singleton instance */
 static LrgMcpServer *default_server = NULL;
 
+/* Where the HTTP transport listens unless told otherwise */
+#define DEFAULT_HTTP_HOST "127.0.0.1"
+
 /* ==========================================================================
  * Tool Handler Callback
  *
@@ -440,13 +443,15 @@ lrg_mcp_server_class_init (LrgMcpServerClass *klass)
 	/**
 	 * LrgMcpServer:http-host:
 	 *
-	 * The HTTP host/address to bind to.
+	 * The HTTP host/address to bind to: this machine only at first.
+	 * Anything else, %NULL for all interfaces included, needs a token
+	 * (lrg_mcp_server_set_http_auth()).
 	 */
 	properties[PROP_HTTP_HOST] =
 		g_param_spec_string ("http-host",
 		                     "HTTP Host",
-		                     "HTTP host/address to bind to (NULL = all interfaces)",
-		                     NULL,
+		                     "HTTP host/address to bind to (NULL = all interfaces, needs a token)",
+		                     DEFAULT_HTTP_HOST,
 		                     G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
 
 	g_object_class_install_properties (object_class, N_PROPS, properties);
@@ -488,7 +493,7 @@ lrg_mcp_server_init (LrgMcpServer *self)
 	self->server_name = g_strdup ("libregnum");
 	self->transport_type = LRG_MCP_TRANSPORT_STDIO;
 	self->http_port = 8080;
-	self->http_host = NULL;
+	self->http_host = g_strdup (DEFAULT_HTTP_HOST);
 	self->http_require_auth = FALSE;
 	self->http_auth_token = NULL;
 	self->running = FALSE;
@@ -652,7 +657,9 @@ lrg_mcp_server_get_http_host (LrgMcpServer *self)
  * @self: an #LrgMcpServer
  * @host: (nullable): the host/address to bind to (%NULL = all interfaces)
  *
- * Sets the HTTP host binding. Must be called before starting the server.
+ * Sets the HTTP host binding, 127.0.0.1 at first. Must be called before
+ * starting the server, which refuses a host other machines can reach
+ * unless lrg_mcp_server_set_http_auth() gave a token.
  */
 void
 lrg_mcp_server_set_http_host (LrgMcpServer *self,
@@ -673,6 +680,8 @@ lrg_mcp_server_set_http_host (LrgMcpServer *self,
  *
  * Configures HTTP authentication. When enabled, clients must provide
  * the token in the Authorization header as "Bearer <token>".
+ * lrg_mcp_server_start() fails when @require_auth is %TRUE and @token is
+ * %NULL or empty.
  *
  * Must be called before starting the server.
  */
@@ -716,6 +725,55 @@ lrg_mcp_server_get_actual_http_port (LrgMcpServer *self)
  * ========================================================================== */
 
 /*
+ * is_loopback:
+ *
+ * Whether only this machine reaches a server bound to @host. A name other
+ * than localhost is not looked up: what it resolves to may change.
+ */
+static gboolean
+is_loopback (const gchar *host)
+{
+	g_autoptr(GInetAddress) address = NULL;
+
+	if (host == NULL)
+		return FALSE;
+	if (g_ascii_strcasecmp (host, "localhost") == 0)
+		return TRUE;
+	address = g_inet_address_new_from_string (host);
+	return address != NULL && g_inet_address_get_is_loopback (address);
+}
+
+/*
+ * check_http_access:
+ *
+ * The tools press keys, take pictures of the screen and delete saves, so
+ * the network gets at them only with a token, and a token that was asked
+ * for but not given is a mistake, not a wish for none.
+ */
+static gboolean
+check_http_access (LrgMcpServer  *self,
+                   GError       **error)
+{
+	gboolean has_token = self->http_auth_token != NULL && self->http_auth_token[0] != '\0';
+
+	if (self->http_require_auth && !has_token)
+	{
+		g_set_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT,
+		             "HTTP authentication is on, but there is no token");
+		return FALSE;
+	}
+	if (!self->http_require_auth && !is_loopback (self->http_host))
+	{
+		g_set_error (error, G_IO_ERROR, G_IO_ERROR_PERMISSION_DENIED,
+		             "%s can be reached from other machines: HTTP needs a token there "
+		             "(lrg_mcp_server_set_http_auth()), or the host 127.0.0.1",
+		             self->http_host != NULL ? self->http_host : "all interfaces");
+		return FALSE;
+	}
+	return TRUE;
+}
+
+/*
  * lrg_mcp_server_start:
  * @self: an #LrgMcpServer
  * @error: (nullable): return location for a #GError
@@ -740,6 +798,12 @@ lrg_mcp_server_start (LrgMcpServer  *self,
 	{
 		g_set_error (error, G_IO_ERROR, G_IO_ERROR_EXISTS,
 		             "MCP server is already running");
+		return FALSE;
+	}
+
+	/* Before anything runs */
+	if (self->transport_type != LRG_MCP_TRANSPORT_STDIO && !check_http_access (self, error))
+	{
 		return FALSE;
 	}
 
@@ -782,7 +846,7 @@ lrg_mcp_server_start (LrgMcpServer  *self,
 		self->http_transport = mcp_http_server_transport_new_full (
 			self->http_host, self->http_port);
 
-		if (self->http_require_auth && self->http_auth_token != NULL)
+		if (self->http_require_auth)
 		{
 			mcp_http_server_transport_set_require_auth (self->http_transport, TRUE);
 			mcp_http_server_transport_set_auth_token (self->http_transport,

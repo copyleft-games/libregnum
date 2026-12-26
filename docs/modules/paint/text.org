@@ -252,7 +252,7 @@ Since 0.14.1, text drawn through the paint layer shows emoji in colour: both the
 | =lrg_paint_emoji_measure (cluster, length, size, advance, ascent)= | Shaped advance and ascent at a text size; =FALSE= when not drawn in colour. No window needed |
 | =lrg_paint_emoji_rasterize (cluster, length, pixel_size, width, height)= | The emoji as straight RGBA8 pixels (=g_free()=). No window needed |
 
-*Costs.* The first sight of an emoji at a bucket costs one HarfBuzz shape and one cairo render (well under a millisecond for a single emoji at 64 px) and one texture upload; after that it is a hash lookup and one instance per frame. Each emoji is its own texture, so a line with emoji breaks the text batch at each one. The cache holds up to 2048 cluster-and-size textures, then starts again; textures follow the GL context like the glyph atlas does.
+*Costs.* The first sight of an emoji at a bucket costs one HarfBuzz shape and one cairo render (well under a millisecond for a single emoji at 64 px) and one texture upload; after that it is a hash lookup and one instance per frame. Each emoji is its own texture, so a line with emoji breaks the text batch at each one. The cache holds up to 2048 cluster-and-size textures, then starts again (a list that shows an emoji of the old cache keeps it until it is cleared); textures follow the GL context like the glyph atlas does.
 
 *Limits.* Clusters are found by Unicode block and presentation rules, not the full UTS #51 tables, so an unusual sequence may be drawn as its parts; anything the face cannot shape falls back to text. In right-to-left lines the visual reordering runs first, so a multi-code-point emoji inside RTL text may be split.
 

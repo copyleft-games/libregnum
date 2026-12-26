@@ -31,8 +31,13 @@ gdouble _lrg_coat_law_soak_on     (const LrgCoatTraits *traits,
                                    gdouble              soaked,
                                    gdouble              seconds);
 
-/* what lrg_coat_water_set_bath() said */
+/* how much darker the skin at a spot is than a dry one, 0 .. 1 */
 struct _LrgCoatWater;
+G_GNUC_INTERNAL
+gdouble _lrg_coat_water_get_skin_dark (struct _LrgCoatWater *self,
+                                       guint                 cell);
+
+/* what lrg_coat_water_set_bath() said */
 G_GNUC_INTERNAL
 void    _lrg_coat_water_get_bath  (struct _LrgCoatWater *self,
                                    gdouble              *level,

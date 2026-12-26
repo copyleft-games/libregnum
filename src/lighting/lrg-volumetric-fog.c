@@ -375,7 +375,9 @@ static const gchar *fullscreen_vs =
 	"vec3 fog_world(vec2 uv, float depth) {\n" \
 	"    vec4 w = invViewProj * vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);\n" \
 	"    return w.xyz / w.w;\n" \
-	"}\n"
+	"}\n" \
+	"uniform vec2 scatterSize;\n" \
+	LRG_GLSL_COARSE_DEPTH
 
 static const gchar *march_fs_head =
 	LRG_GLSL_HEADER
@@ -398,7 +400,7 @@ static const gchar *march_fs_body =
 	"    return (1.0 - g * g) / (4.0 * FOG_PI * pow(max(d, 1e-6), 1.5));\n"
 	"}\n"
 	"void main() {\n"
-	"    float depth = texture(depthMap, fragUv).r;\n"
+	"    float depth = lrg_coarse_depth(depthMap, ivec2(gl_FragCoord.xy), ivec2(scatterSize));\n"
 	"    vec3 end = fog_world(fragUv, depth);\n"
 	"    vec3 rd = end - eye;\n"
 	"    float len = length(rd);\n"
@@ -433,11 +435,11 @@ static const gchar *composite_fs =
 	"out vec4 finalColor;\n"
 	FOG_COMMON_GLSL
 	"uniform sampler2D scatterMap;\n"
-	"uniform vec2 scatterSize;\n"
 	"uniform int outputLinear;\n"
-	"float fog_dist(vec2 uv) { return length(fog_world(uv, texture(depthMap, uv).r) - eye); }\n"
+	"float fog_dist(vec2 uv, float depth) { return length(fog_world(uv, depth) - eye); }\n"
 	"void main() {\n"
-	"    float d0 = fog_dist(fragUv);\n"
+	"    float d0 = fog_dist(fragUv, texture(depthMap, fragUv).r);\n"
+	"    ivec2 size = ivec2(scatterSize);\n"
 	"    vec2 f = fragUv * scatterSize - 0.5;\n"
 	"    vec2 b = floor(f);\n"
 	"    vec2 w = f - b;\n"
@@ -445,12 +447,12 @@ static const gchar *composite_fs =
 	"    float wsum = 0.0;\n"
 	"    for (int j = 0; j < 2; j++) {\n"
 	"        for (int i = 0; i < 2; i++) {\n"
-	"            vec2 c = (b + vec2(float(i), float(j)) + 0.5) / scatterSize;\n"
-	"            c = clamp(c, vec2(0.0), vec2(1.0));\n"
+	"            ivec2 c = clamp(ivec2(b) + ivec2(i, j), ivec2(0), size - 1);\n"
+	"            vec2 uv = (vec2(c) + 0.5) / scatterSize;\n"
 	"            float bw = (i == 0 ? 1.0 - w.x : w.x) * (j == 0 ? 1.0 - w.y : w.y);\n"
-	"            float dw = 1.0 / (1e-3 + abs(fog_dist(c) - d0) / max(d0, 1e-3));\n"
+	"            float dw = 1.0 / (1e-3 + abs(fog_dist(uv, lrg_coarse_depth(depthMap, c, size)) - d0) / max(d0, 1e-3));\n"
 	"            float k = bw * dw + 1e-5;\n"
-	"            acc += texture(scatterMap, c) * k;\n"
+	"            acc += texelFetch(scatterMap, c, 0) * k;\n"
 	"            wsum += k;\n"
 	"        }\n"
 	"    }\n"
@@ -652,6 +654,9 @@ lrg_volumetric_fog_render (LrgVolumetricFog  *self,
 	SetShaderValue (self->march, GetShaderLocation (self->march, "fogAmbient"), self->ambient, SHADER_UNIFORM_VEC3);
 	SetShaderValue (self->march, GetShaderLocation (self->march, "fogTint"), self->tint, SHADER_UNIFORM_VEC3);
 	SetShaderValue (self->march, GetShaderLocation (self->march, "fogJitter"), &jitter, SHADER_UNIFORM_FLOAT);
+	ssize[0] = (gfloat)hw;
+	ssize[1] = (gfloat)hh;
+	SetShaderValue (self->march, GetShaderLocation (self->march, "scatterSize"), ssize, SHADER_UNIFORM_VEC2);
 	lrg_shadow_renderer_upload (shadows, self->march, &self->shadow_locs);
 	rlActiveTextureSlot (FOG_DEPTH_UNIT);
 	rlEnableTexture (depth_texture);
@@ -675,8 +680,6 @@ lrg_volumetric_fog_render (LrgVolumetricFog  *self,
 	SetShaderValue (self->composite, GetShaderLocation (self->composite, "scatterMap"), &unit, SHADER_UNIFORM_INT);
 	SetShaderValueMatrix (self->composite, GetShaderLocation (self->composite, "invViewProj"), to_matrix (inv));
 	SetShaderValue (self->composite, GetShaderLocation (self->composite, "eye"), eye, SHADER_UNIFORM_VEC3);
-	ssize[0] = (gfloat)hw;
-	ssize[1] = (gfloat)hh;
 	SetShaderValue (self->composite, GetShaderLocation (self->composite, "scatterSize"), ssize, SHADER_UNIFORM_VEC2);
 	SetShaderValue (self->composite, GetShaderLocation (self->composite, "outputLinear"), &linear, SHADER_UNIFORM_INT);
 	rlActiveTextureSlot (FOG_DEPTH_UNIT);

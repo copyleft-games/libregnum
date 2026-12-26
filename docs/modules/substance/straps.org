@@ -68,7 +68,7 @@ main (void)
 
 It hums with its note, which rises with its load, where something shakes it or strikes it; and it creaks: it sticks in its buckle until its pull has changed by a hundredth (setting =strap-creaks=, a guess; =lrg_strap_set_creaks()=) and slips on with a knock. Its mesh has texture coordinates, in widths across and along, for a woven look.
 
-Signal: =snapped=. It is saved. =examples/making --scene straps= is a crate of two tonnes on four of them.
+Signal: =snapped=. It is saved; a save from before it had pulled makes it new again. =turn= may be changed at any time and mends nothing. =examples/making --scene straps= is a crate of two tonnes on four of them.
 
 ** Over a thing
 :PROPERTIES:
@@ -92,3 +92,38 @@ On one core of a laptop, for a picture of 1/60 s: a lively strap of 2 m 0.35 ms,
 - It pulls with one force on all of its length: that a strap sticks to the crate it lies on, and is slacker behind it, is not counted.
 - It does not lie on other straps, nor on what is hollow; a mesh or a heightfield is not gone over.
 - The swish of an end that flies is not heard. Chains are ropes: no links are seen.
+
+** Functions
+:PROPERTIES:
+:CUSTOM_ID: substance-straps-functions
+:END:
+Those that are not explained above.
+
+*LrgStrap: what it is and where*
+
+| Function | What it is for |
+|----------+----------------|
+| =lrg_strap_set_length()=, =lrg_strap_get_length()= | metres without load; winds it in or lets it out, as a ratchet or a winch does |
+| =lrg_strap_set_segments()=, =lrg_strap_set_lively()= | how finely it is cut, 4 to 128, 16 at first; whether it moves by itself, =FALSE= for those far away |
+| =lrg_strap_set_pace()= | how fast swinging dies away, loads that stay wear it out and an edge saws through it; 1, 1 and 1 at first |
+| =lrg_strap_set_gravity()=, =lrg_strap_set_air()=, =lrg_strap_set_shaking()= | which way is down, how dense what it moves in is, and an engine or a road that shakes its start |
+| =lrg_strap_set_box()= | one of up to eight boxes it cannot go through and slaps against |
+| =lrg_strap_set_normal()= | how the plate at one end lies, for how loud it is |
+
+*LrgStrap: how it is*
+
+| Function | What it is for |
+|----------+----------------|
+| =lrg_strap_get_strength()=, =lrg_strap_get_whole()=, =lrg_strap_get_snapped()= | newtons the strands it still has bear for some minutes, the share that hold where it is weakest, and whether it is in two |
+| =lrg_strap_get_note()=, =lrg_strap_get_energy()= | hertz it hums with under its tension; joules in it, of stretch and of motion |
+| =lrg_strap_get_n_points()=, =lrg_strap_get_point()=, =lrg_strap_get_break()= | its line, point by point, and the last point of its first piece when it has snapped |
+| =lrg_strap_repair()= | a new one in its place |
+| =lrg_strap_save_state()=, =lrg_strap_load_state()= | strands, line and age; what does not fit is refused and nothing is changed |
+
+*LrgStrapComponent (=strap3d=)*
+
+| Function | What it is for |
+|----------+----------------|
+| =lrg_strap_component_new()= | a new one |
+| =lrg_strap_component_set_stuff()= | what it is made of, for a material that has no name |
+| =lrg_strap_component_get_strap()=, =lrg_strap_component_repair()= | the strap, =NULL= until both ends are there; a new one in its place, as it is described |

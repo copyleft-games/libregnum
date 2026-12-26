@@ -2405,8 +2405,8 @@ static void
 bead_at (LrgSurfaceDrops *self,
          guint            i)
 {
-	const guint32 pick = self->tri_first[i] + self->chance[i] % MAX (self->tri_first[i + 1] - self->tri_first[i], 1);
-	const guint32 tri = self->tri_of[pick];
+	const guint32 beside = self->tri_first[i + 1] - self->tri_first[i];
+	const guint32 tri = beside > 0 ? self->tri_of[self->tri_first[i] + self->chance[i] % beside] : 0;
 	const gdouble volume = self->film[i];
 	const gdouble stain = self->stain[i];
 	const gfloat  x = 0.5f * (gfloat) (self->chance[i] >> 20) / 4096.0f;
@@ -2414,6 +2414,9 @@ bead_at (LrgSurfaceDrops *self,
 	gfloat        b[3];
 	guint         k;
 
+	/* the tip of a triangle without area belongs to none: no drop can lie there */
+	if (beside == 0)
+		return;
 	for (k = 0; k < 3; k++)
 		b[k] = self->tris[tri * 3 + k] == i ? 1.0f - x - y : self->tris[tri * 3 + (k + 1) % 3] == i ? x : y;
 	self->film[i] = self->stain[i] = 0.0;
@@ -5030,8 +5033,28 @@ dry_off (LrgSurfaceDrops *self)
 static gboolean
 is_state_sane (const LrgSurfaceDrops *self)
 {
-	guint i;
+	const gdouble numbers[] = {
+		self->unevenness, self->uptake, self->capacity, self->difference, self->transfer, self->dew, self->stain_added, self->stain_left,
+		self->residue, self->added, self->dewed, self->drunk, self->dried, self->left
+	};
+	guint         i;
 
+	for (i = 0; i < G_N_ELEMENTS (numbers); i++)
+		if (!isfinite (numbers[i]))
+			return FALSE;
+	/* dice that are 0 fall on 0 for ever */
+	if (self->dice == 0 || self->n_poses == 0 || !is_sane (self->gravity, 3) || isnan (self->bath) || isnan (self->bath_was))
+		return FALSE;
+	for (i = 0; i < G_N_ELEMENTS (self->times); i++)
+		if (!(self->times[i] >= 0.0) || !isfinite (self->times[i]))
+			return FALSE;
+	for (i = 0; i < POSES; i++)
+	{
+		const Pose *p = &self->poses[i];
+
+		if (!is_sane (p->matrix, 16) || (p->n_bones > 0 && !is_sane (p->bones, p->n_bones * 16)) || (p->posed && !is_sane (p->positions, self->n_vertices * 3)))
+			return FALSE;
+	}
 	for (i = 0; i < self->n; i++)
 	{
 		const Drop *d = &self->drops[i];
@@ -5039,21 +5062,41 @@ is_state_sane (const LrgSurfaceDrops *self)
 		if (d->tri < 0 || (guint) d->tri >= self->n_tris || !(d->volume > 0.0) || !isfinite (d->volume) || !isfinite (d->stain) || !is_sane (d->b, 3) || !is_sane (d->v, 2) ||
 		    !is_sane (d->way, 2) || !is_sane (d->acc, 3) || !is_sane (d->wind, 3) || !isfinite (d->radius) || !isfinite (d->height))
 			return FALSE;
+		if (!(d->b[0] + d->b[1] + d->b[2] > 0.0f) || !isfinite (d->stretch) || !isfinite (d->lean) || !isfinite (d->angle) || !isfinite (d->age) || !isfinite (d->shed) ||
+		    !isfinite (d->shed_stain) || !isfinite (d->ran) || !isfinite (d->made_volume) || !isfinite (d->made_length) || !isfinite (d->seen))
+			return FALSE;
 	}
 	for (i = 0; i < self->n_fall; i++)
-		if (!(self->fall[i].volume > 0.0) || !is_sane (self->fall[i].p, 3) || !is_sane (self->fall[i].v, 3))
+		if (!(self->fall[i].volume > 0.0) || !isfinite (self->fall[i].volume) || !isfinite (self->fall[i].stain) || !isfinite (self->fall[i].age) || !is_sane (self->fall[i].p, 3) || !is_sane (self->fall[i].v, 3))
 			return FALSE;
 	for (i = 0; i < self->n_wets; i++)
-		if (!(self->film[self->wets[i]] >= 0.0) || !isfinite (self->film[self->wets[i]]))
+		if (!(self->film[self->wets[i]] >= 0.0) || !isfinite (self->film[self->wets[i]]) || !isfinite (self->stain[self->wets[i]]) || !isfinite (self->fog[self->wets[i]]))
 			return FALSE;
 	for (i = 0; i < self->n_points; i++)
-		if (!(self->crust[i] >= 0.0) || !isfinite (self->crust[i]))
+		if (!(self->crust[i] >= 0.0) || !isfinite (self->crust[i]) || !isfinite (self->soaked[i]) || !(self->advancing[i] >= 0.0f && self->advancing[i] <= 180.0f) ||
+		    !(self->receding[i] >= 0.0f && self->receding[i] <= 180.0f))
 			return FALSE;
 	for (i = 0; i < N_LAWS; i++)
 		if (!(self->law[i] >= laws[i].least && self->law[i] <= laws[i].most))
 			return FALSE;
 	if (!(self->solids >= 0.0 && self->solids <= self->rho))
 		return FALSE;
+	return TRUE;
+}
+
+/* Marks the points of the list that was read.  One that is in it twice would leave
+ * another without its mark, and the list then grows beyond its room. */
+static gboolean
+mark_wets (LrgSurfaceDrops *self)
+{
+	guint i;
+
+	for (i = 0; i < self->n_wets; i++)
+	{
+		if (self->wet[self->wets[i]])
+			return FALSE;
+		self->wet[self->wets[i]] = 1;
+	}
 	return TRUE;
 }
 
@@ -5067,6 +5110,7 @@ lrg_surface_drops_load_state (LrgSimStateful  *stateful,
 	const guint32    points = lrg_state_buffer_read_uint32 (buffer);
 	const guint32    tris = lrg_state_buffer_read_uint32 (buffer);
 	g_autoptr(GBytes) bytes = lrg_state_buffer_read_data (buffer);
+	const LrgSurfaceDrops was = *self;
 	Input            in = { NULL, 0 };
 	guint            i;
 
@@ -5081,9 +5125,25 @@ lrg_surface_drops_load_state (LrgSimStateful  *stateful,
 	if (bytes != NULL)
 		in.at = g_bytes_get_data (bytes, &in.left);
 	dry_off (self);
-	if (!pass_state (self, pass_in, &in) || in.left != 0 || !is_state_sane (self))
+	if (!pass_state (self, pass_in, &in) || in.left != 0 || !is_state_sane (self) || !mark_wets (self))
 	{
 		dry_off (self);
+		memset (self->soaked, 0, sizeof (gfloat) * self->n_points);
+		memset (self->torn, 0, self->n_points);
+		memset (self->under, 0, self->n_points);
+		/* what was read of these may be anything: they are as they were */
+		memcpy (self->gravity, was.gravity, sizeof self->gravity);
+		memcpy (self->times, was.times, sizeof self->times);
+		self->unevenness = was.unevenness;
+		self->uptake = was.uptake;
+		self->capacity = was.capacity;
+		self->difference = was.difference;
+		self->transfer = was.transfer;
+		self->dice = was.dice;
+		self->dew = 0.0;
+		self->n_poses = 1;
+		self->pose_round++;
+		memset (self->pose_at, 0, sizeof self->pose_at);
 		for (i = 0; i < POSES; i++)
 		{
 			self->poses[i].n_bones = 0;
@@ -5101,8 +5161,6 @@ lrg_surface_drops_load_state (LrgSimStateful  *stateful,
 	self->fresh_pose = FALSE;
 	self->pose_round++;
 	memset (self->pose_at, 0, sizeof self->pose_at);
-	for (i = 0; i < self->n_wets; i++)
-		self->wet[self->wets[i]] = 1;
 	for (i = 0; i < self->n_points; i++)
 	{
 		/* patches are not saved: what is there now is the whole */

@@ -390,6 +390,86 @@ test_shelf_breaks (void)
 	}
 }
 
+static LrgShelfComponent *
+plank (LrgWorld3D *world)
+{
+	g_autoptr(LrgEntity3D)              board = lrg_entity3d_new_with_name ("Plank");
+	g_autoptr(LrgShelfComponent)        shelf = lrg_shelf_component_new ();
+	g_autoptr(LrgMeshRendererComponent) looks = lrg_mesh_renderer_component_new_primitive (LRG_PRIMITIVE_CUBE);
+	g_autoptr(LrgColliderComponent3D)   box = lrg_collider_component3d_new_box (0.5f, 0.01f, 0.15f);
+
+	lrg_mesh_renderer_component_set_size (looks, 1.0f, 0.02f, 0.3f);
+	lrg_entity3d_add_component (board, LRG_COMPONENT (looks));
+	lrg_entity3d_add_component (board, LRG_COMPONENT (box));
+	lrg_entity3d_add_component (board, LRG_COMPONENT (shelf));
+	lrg_world3d_add_entity (world, board);
+	return shelf;
+}
+
+/* A shelf that broke is broken again where a save is read before the level runs; and it is
+ * put back also when something of it went meanwhile. */
+static void
+test_shelf_kept (void)
+{
+	g_autoptr(LrgWorld3D)     world = lrg_world3d_new ();
+	g_autoptr(LrgWorld3D)     next = lrg_world3d_new ();
+	g_autoptr(LrgSaveContext) context = lrg_save_context_new_for_save ();
+	g_autoptr(LrgSaveContext) again = lrg_save_context_new_for_save ();
+	g_autoptr(LrgSaveContext) back = NULL;
+	g_autofree gchar         *yaml = NULL;
+	g_autofree gchar         *twice = NULL;
+	g_autoptr(GError)         error = NULL;
+	LrgShelfComponent        *shelf = plank (world);
+	LrgShelfComponent        *read = plank (next);
+	LrgComponent             *looks;
+
+	lrg_world3d_ensure_physics (world);
+	lrg_world3d_step (world, STEP);
+	g_assert_true (lrg_shelf_component_break (shelf, 0.3));
+	lrg_save_context_begin_section (context, "shelf");
+	g_assert_true (lrg_saveable_save (LRG_SAVEABLE (shelf), context, &error));
+	lrg_save_context_end_section (context);
+	yaml = lrg_save_context_to_string (context, &error);
+	g_assert_no_error (error);
+
+	/* nothing runs there yet */
+	g_assert_null (lrg_world3d_get_physics (next));
+	back = lrg_save_context_new_for_load (yaml, &error);
+	g_assert_no_error (error);
+	g_assert_true (lrg_save_context_enter_section (back, "shelf"));
+	g_assert_true (lrg_saveable_load (LRG_SAVEABLE (read), back, &error));
+	lrg_save_context_leave_section (back);
+	/* saved at once it is the same */
+	lrg_save_context_begin_section (again, "shelf");
+	g_assert_true (lrg_saveable_save (LRG_SAVEABLE (read), again, &error));
+	lrg_save_context_end_section (again);
+	twice = lrg_save_context_to_string (again, &error);
+	g_assert_nonnull (strstr (twice, "broken-at"));
+	lrg_world3d_step (next, STEP);
+	g_assert_true (lrg_shelf_component_is_broken (read));
+	g_assert_nonnull (lrg_world3d_find_by_name (next, "Plank (first half)"));
+
+	/* what it switched off goes */
+	looks = lrg_entity3d_get_component (lrg_component_get_entity (LRG_COMPONENT (shelf)), LRG_TYPE_MESH_RENDERER_COMPONENT);
+	g_assert_false (lrg_component_get_enabled (looks));
+	g_object_add_weak_pointer (G_OBJECT (looks), (gpointer *) &looks);
+	(void) lrg_entity3d_remove_component (lrg_component_get_entity (LRG_COMPONENT (shelf)), looks);
+	g_assert_null (looks);
+	lrg_shelf_component_restore (shelf);
+	g_assert_false (lrg_shelf_component_is_broken (shelf));
+	g_assert_null (lrg_world3d_find_by_name (world, "Plank (first half)"));
+	/* and one that left the level and comes back takes its halves with it */
+	g_assert_true (lrg_shelf_component_break (shelf, 0.5));
+	{
+		g_autoptr(LrgEntity3D) board = g_object_ref (lrg_component_get_entity (LRG_COMPONENT (shelf)));
+
+		(void) lrg_world3d_remove_entity (world, board);
+		lrg_world3d_add_entity (world, board);
+		lrg_shelf_component_restore (shelf);
+		g_assert_null (lrg_world3d_find_by_name (world, "Plank (first half)"));
+	}
+}
+
 /* --- vehicles --- */
 
 /* m it takes to stop from 10 m/s */
@@ -974,6 +1054,7 @@ main (int   argc,
 	g_test_add_func ("/weight-joined/flag", test_flag);
 	g_test_add_func ("/weight-joined/shelf", test_shelf);
 	g_test_add_func ("/weight-joined/shelf-breaks", test_shelf_breaks);
+	g_test_add_func ("/weight-joined/shelf-kept", test_shelf_kept);
 	g_test_add_func ("/weight-joined/truck", test_truck);
 	g_test_add_func ("/weight-joined/pieces", test_pieces);
 	g_test_add_func ("/weight-joined/wall", test_wall);

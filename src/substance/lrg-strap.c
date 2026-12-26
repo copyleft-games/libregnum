@@ -254,6 +254,14 @@ lrg_strap_set_segments (LrgStrap *self,
 {
 	g_return_if_fail (LRG_IS_STRAP (self));
 	self->n = CLAMP (segments, 4u, MOST);
+	/* each edge has a piece on both sides of it: with fewer pieces than that it hangs
+	 * free until it is led over them again */
+	if (self->n_bends > self->n - 1u)
+	{
+		self->n_bends = 0;
+		memset (self->sawn, 0, sizeof self->sawn);
+		self->cut_there = 0;
+	}
 	self->laid = FALSE;
 }
 
@@ -1697,7 +1705,8 @@ lrg_strap_load_state (LrgStrap        *self,
 		if (!lrg_state_buffer_check (buffer, error))
 			return FALSE;
 	}
-	if (n != self->n || !good || !(numbers[0] > 0.0) || numbers[1] < 0.0 || numbers[1] > 1.0)
+	/* as long as lrg_strap_set_length() lets it be */
+	if (n != self->n || !good || !(numbers[0] >= 1e-3) || numbers[0] > 1e5 || numbers[1] < 0.0 || numbers[1] > 1.0)
 	{
 		g_set_error_literal (error, LRG_FASTENING_ERROR, LRG_FASTENING_ERROR_INVALID, "this is not the state of such a strap");
 		return FALSE;

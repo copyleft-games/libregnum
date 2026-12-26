@@ -123,7 +123,8 @@ gdouble lrg_surface_drops_get_condition_temperature (LrgSurfaceDrops *self);
  *
  * Two surfaces that touch.  Where they do, cloth that is not full drinks from what is
  * under it, cloth that is nearly full wets it, drops between them are pressed flat, and
- * films even out.  It follows both as they move.
+ * films even out.  It follows both as they move.  What lies under @self may not lie
+ * on it, too, however many are between them.
  *
  * Since: 0.38
  */

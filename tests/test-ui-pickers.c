@@ -1273,6 +1273,18 @@ test_markdown_blocks (void)
 		g_assert_cmpstr (lrg_markdown_label_get_block_text (md, 0), ==, "both *not* a * b");
 	}
 	g_assert_cmpuint (lrg_markdown_label_get_n_links (md), ==, 0);
+
+	/* markers beyond three are text, once: the rest of a long run was read
+	 * again and again, which made its square of it */
+	lrg_markdown_label_set_markdown (md, "x ****y");
+	g_assert_cmpstr (lrg_markdown_label_get_block_text (md, 0), ==, "x *y");
+	{
+		g_autofree gchar *stars = g_strnfill (20000, '*');
+		g_autofree gchar *many = g_strconcat ("x", stars, NULL);
+
+		lrg_markdown_label_set_markdown (md, many);
+		g_assert_cmpuint (strlen (lrg_markdown_label_get_block_text (md, 0)), ==, 20001 - 3);
+	}
 	g_assert_false (lrg_widget_get_focusable (LRG_WIDGET (md)));
 
 	lrg_markdown_label_set_markdown (md, NULL);

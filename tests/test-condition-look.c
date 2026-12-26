@@ -337,6 +337,25 @@ paint_blue (LrgConditionComponent *component,
 	lrg_condition_look_put (look, blue, 1.0, 0.5);
 }
 
+/* a painter that lays hands on what it paints */
+static void
+paint_and_change (LrgConditionComponent *component,
+                  const LrgCondition    *condition,
+                  guint                  cell,
+                  LrgConditionLook      *look,
+                  gpointer               user_data)
+{
+	const gdouble area = lrg_condition_get_area (condition);
+
+	(void) look;
+	(void) cell;
+	g_assert_cmpfloat (lrg_condition_component_happen (component, "film", NULL, 0.0, 0.1), ==, 0.0);
+	g_object_set (component, "thickness", 1e-3 * (1.0 + *(guint *) user_data), "spots", 100u + *(guint *) user_data, NULL);
+	(*(guint *) user_data)++;
+	/* it is still there */
+	g_assert_cmpfloat (lrg_condition_get_area (condition), ==, area);
+}
+
 static void
 gone (gpointer data)
 {
@@ -360,6 +379,27 @@ test_painter (void)
 		g_assert_cmpuint (count, ==, 1);
 	}
 	g_assert_cmpuint (count, ==, 1000000);
+	/* what it changes counts when it is done */
+	count = 0;
+	{
+		g_autofree gchar      *shirt = box ("Shirt", 0, 1, 0, 0.6, 0.6, 0.01, "static", "cotton", NULL);
+		g_autoptr(LrgWorld3D)  world = open_level ("materials: {soaking: {on: on, shows: 0.5}}", shirt);
+		LrgConditionComponent *thing = NULL;
+		LrgConditionLook       look;
+		guint                  round;
+
+		run (world, 0.1);
+		thing = condition_of (world, "Shirt");
+		lrg_condition_component_set_painter (thing, paint_and_change, &count, NULL);
+		for (round = 0; round < 3; round++)
+		{
+			(void) hides (world, "Shirt", 0.0, 1.0, 0.005, &look);
+			run (world, 0.1);
+		}
+		g_assert_cmpuint (count, >=, 3);
+		lrg_condition_component_set_painter (thing, NULL, NULL, NULL);
+		g_assert_cmpfloat (lrg_condition_component_happen (thing, "film", NULL, 0.0, 0.1), >, 0.0);
+	}
 }
 
 /* the mean of a patch of a picture, 0 .. 255 */

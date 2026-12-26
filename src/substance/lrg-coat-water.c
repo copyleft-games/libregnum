@@ -41,6 +41,8 @@ typedef enum
 	K_OIL_OPENS,
 	K_RINSES,
 	K_DARKER,
+	K_OPENS,
+	K_SKIN,
 	N_K
 } CoatK;
 
@@ -62,7 +64,9 @@ static const struct
 	{ "oil-fouls", "kg/m2", 1e-3, 1e-9, 100.0, "of oil that cover two thirds of the fibres (a guess: sheens of 3 um spoil feathers, Murphy and others 2022)" },
 	{ "oil-opens", "1", 9.0, 0.0, 1e3, "how much wider the gaps get where oil glues the fibres, by what they are (a guess)" },
 	{ "rinses", "1", 1.0, 0.0, 1e3, "how well water that runs through takes soap along, by what the coat holds (a guess)" },
-	{ "darker", "1", 0.6, 0.0, 1.0, "how much darker wet hair is (a guess)" }
+	{ "darker", "1", 0.6, 0.0, 1.0, "how much darker wet hair is (a guess)" },
+	{ "opens-in", "s", 1.0, 0.01, 1e4, "in which hair that fell together stands up under water, where nothing draws it together (a guess)" },
+	{ "skin-darker", "1", 0.25, 0.0, 1.0, "how much darker wet skin is that one sees between the locks (a guess)" }
 };
 
 struct _LrgCoatWater
@@ -781,7 +785,7 @@ soak_and_dry (LrgCoatWater *self,
 		/* it falls together, and stands up when it is dry */
 		{
 			const gdouble to = under ? 0.0 : CLAMP (w / MAX (0.5 * held, 1e-9), 0.0, 1.0);
-			const gdouble in = to > self->flat[i] ? self->k[K_FALLS] : self->k[K_RISES];
+			const gdouble in = to > self->flat[i] ? self->k[K_FALLS] : under ? MIN (self->k[K_OPENS], self->k[K_RISES]) : self->k[K_RISES];
 
 			self->flat[i] += (gfloat) ((to - self->flat[i]) * (1.0 - exp (-dt / in)));
 		}
@@ -1026,6 +1030,18 @@ lrg_coat_water_get_wetting (LrgCoatWater   *self,
 	g_return_if_fail (LRG_IS_COAT_WATER (self) && wetting != NULL);
 	g_return_if_fail (cell < self->n);
 	*wetting = *wetting_at (self, cell);
+}
+
+gdouble
+_lrg_coat_water_get_skin_dark (LrgCoatWater *self,
+                               guint         cell)
+{
+	const gdouble held = MAX (lrg_coat_law_get_held (&self->traits), 1e-9);
+
+	/* below water nobody sees a wet spot: all of it is */
+	if (cell >= self->n || self->height[cell] < self->bath)
+		return 0.0;
+	return self->k[K_SKIN] * sqrt (CLAMP (self->between[cell] / held, 0.0, 1.0));
 }
 
 void

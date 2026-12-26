@@ -90,9 +90,36 @@ ask_liquid (gpointer     substance,
 }
 
 gpointer
+_lrg_layers_find_liquid (const gchar         *name,
+                         LrgSubstanceAskFunc *out_ask,
+                         GDestroyNotify      *out_release)
+{
+	const gchar * const *presets = lrg_liquid_list_presets ();
+	guint                i;
+
+	for (i = 0; presets != NULL && presets[i] != NULL; i++)
+		if (g_str_equal (presets[i], name))
+		{
+			*out_ask = ask_liquid;
+			*out_release = (GDestroyNotify) lrg_liquid_free;
+			return lrg_liquid_new_preset (name);
+		}
+	return NULL;
+}
+
+gpointer
 _lrg_layers_find (const gchar         *name,
                   LrgSubstanceAskFunc *out_ask,
                   GDestroyNotify      *out_release)
+{
+	return _lrg_layers_find_in (NULL, name, out_ask, out_release);
+}
+
+gpointer
+_lrg_layers_find_in (LrgSubstanceLibrary *library,
+                     const gchar         *name,
+                     LrgSubstanceAskFunc *out_ask,
+                     GDestroyNotify      *out_release)
 {
 	LrgSubstance *substance;
 
@@ -107,7 +134,7 @@ _lrg_layers_find (const gchar         *name,
 			return found;
 		}
 	}
-	substance = lrg_substance_library_get (lrg_substance_library_get_default (), name, NULL);
+	substance = lrg_substance_library_get (library != NULL ? library : lrg_substance_library_get_default (), name, NULL);
 	if (substance == NULL)
 		return NULL;
 	*out_ask = lrg_substance_ask;
@@ -118,8 +145,6 @@ _lrg_layers_find (const gchar         *name,
 static void
 look_up (Layer *layer)
 {
-	guint i;
-
 	if (layer->given || (layer->generation == finder.generation && (layer->ask != NULL || layer->changes == _lrg_substance_get_changes ())))
 		return;
 	if (layer->destroy != NULL)
@@ -129,16 +154,8 @@ look_up (Layer *layer)
 	layer->generation = finder.generation;
 	layer->changes = _lrg_substance_get_changes ();
 	layer->substance = _lrg_layers_find (layer->name, &layer->ask, &layer->destroy);
-	if (layer->substance != NULL)
-		return;
-	for (i = 0; lrg_liquid_list_presets () != NULL && lrg_liquid_list_presets ()[i] != NULL; i++)
-		if (g_str_equal (lrg_liquid_list_presets ()[i], layer->name))
-		{
-			layer->substance = lrg_liquid_new_preset (layer->name);
-			layer->ask = ask_liquid;
-			layer->destroy = (GDestroyNotify) lrg_liquid_free;
-			return;
-		}
+	if (layer->substance == NULL)
+		layer->substance = _lrg_layers_find_liquid (layer->name, &layer->ask, &layer->destroy);
 }
 
 static void

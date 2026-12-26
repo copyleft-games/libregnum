@@ -121,9 +121,25 @@ LRG_AVAILABLE_IN_ALL
 GType lrg_load_get_type (void) G_GNUC_CONST;
 #define LRG_TYPE_LOAD (lrg_load_get_type ())
 
+/**
+ * lrg_load_copy:
+ * @self: (nullable): an #LrgLoad
+ *
+ * Returns: (transfer full) (nullable): the same load, %NULL for %NULL
+ *
+ * Since: 0.38
+ */
 LRG_AVAILABLE_IN_ALL
 LrgLoad * lrg_load_copy (const LrgLoad *self);
 
+/**
+ * lrg_load_free:
+ * @self: (nullable) (transfer full): an #LrgLoad
+ *
+ * Frees it; %NULL does nothing.
+ *
+ * Since: 0.38
+ */
 LRG_AVAILABLE_IN_ALL
 void lrg_load_free (LrgLoad *self);
 
@@ -412,9 +428,25 @@ LRG_AVAILABLE_IN_ALL
 GType lrg_failure_mark_get_type (void) G_GNUC_CONST;
 #define LRG_TYPE_FAILURE_MARK (lrg_failure_mark_get_type ())
 
+/**
+ * lrg_failure_mark_copy:
+ * @self: (nullable): an #LrgFailureMark
+ *
+ * Returns: (transfer full) (nullable): the same mark, %NULL for %NULL
+ *
+ * Since: 0.38
+ */
 LRG_AVAILABLE_IN_ALL
 LrgFailureMark * lrg_failure_mark_copy (const LrgFailureMark *self);
 
+/**
+ * lrg_failure_mark_free:
+ * @self: (nullable) (transfer full): an #LrgFailureMark
+ *
+ * Frees it; %NULL does nothing.
+ *
+ * Since: 0.38
+ */
 LRG_AVAILABLE_IN_ALL
 void lrg_failure_mark_free (LrgFailureMark *self);
 
@@ -521,9 +553,27 @@ LrgFailurePanel * lrg_failure_panel_new (gdouble  width,
                                          gdouble  height,
                                          gboolean held);
 
+/**
+ * lrg_failure_panel_copy:
+ * @self: (nullable): an #LrgFailurePanel
+ *
+ * The settings are shared with @self, and so is whatever its layers ask.
+ *
+ * Returns: (transfer full) (nullable): a panel of the same layers, %NULL for %NULL
+ *
+ * Since: 0.38
+ */
 LRG_AVAILABLE_IN_ALL
 LrgFailurePanel * lrg_failure_panel_copy (const LrgFailurePanel *self);
 
+/**
+ * lrg_failure_panel_free:
+ * @self: (nullable) (transfer full): an #LrgFailurePanel
+ *
+ * Frees it; %NULL does nothing.
+ *
+ * Since: 0.38
+ */
 LRG_AVAILABLE_IN_ALL
 void lrg_failure_panel_free (LrgFailurePanel *self);
 
@@ -593,6 +643,14 @@ void lrg_failure_panel_set_state (LrgFailurePanel *self,
                                   gdouble          temperature,
                                   gdouble          wetness);
 
+/**
+ * lrg_failure_panel_get_n_layers:
+ * @self: an #LrgFailurePanel
+ *
+ * Returns: how many layers it has
+ *
+ * Since: 0.38
+ */
 LRG_AVAILABLE_IN_ALL
 guint lrg_failure_panel_get_n_layers (const LrgFailurePanel *self);
 

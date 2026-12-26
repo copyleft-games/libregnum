@@ -655,7 +655,15 @@ check_strengths (Build        *b,
 		follows = high;
 	else
 		follows = low;
-	follows->base *= (follows == high ? low : high)->plain / follows->plain;
+	if (follows->plain > 0.0)
+		follows->base *= (follows == high ? low : high)->plain / follows->plain;
+	else
+	{
+		/* none at all has no share to go by, and no curve to keep */
+		for (i = 0; i < SUBSTANCE_AXES; i++)
+			g_clear_pointer (&follows->curves[i], free_curve);
+		follows->base = (follows == high ? low : high)->plain;
+	}
 	follows->plain = (follows == high ? low : high)->plain;
 	follows->guess = TRUE;
 	follows->origin = LRG_SUBSTANCE_ORIGIN_WORKED_OUT;

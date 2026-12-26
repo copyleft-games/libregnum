@@ -428,6 +428,80 @@ test_extremes (void)
 	}
 }
 
+/* no heap is as high or as heavy as that, whatever a file says */
+static void
+test_odd_state (void)
+{
+	static const gfloat odd[][3] = { { 1600.0f, 1e20f, 0.0f }, { 1e30f, 1.0f, 0.0f }, { 1600.0f, 2e4f, 0.0f } };
+	guint               i;
+
+	for (i = 0; i < G_N_ELEMENTS (odd); i++)
+	{
+		g_autoptr(LrgHeap)        heap = heap_of ("sand", 4, 0.1, 0.0);
+		g_autoptr(LrgStateBuffer) buffer = lrg_state_buffer_new ();
+		g_autoptr(GError)         error = NULL;
+		guint                     k;
+
+		lrg_state_buffer_write_uint32 (buffer, 4);
+		lrg_state_buffer_write_uint32 (buffer, 4);
+		lrg_state_buffer_write_double (buffer, 0.0);
+		for (k = 0; k < 16; k++)
+		{
+			lrg_state_buffer_write_float (buffer, odd[i][0]);
+			lrg_state_buffer_write_float (buffer, odd[i][1]);
+			lrg_state_buffer_write_float (buffer, odd[i][2]);
+		}
+		lrg_state_buffer_rewind (buffer);
+		g_assert_false (lrg_heap_load_state (heap, buffer, &error));
+		g_assert_error (error, LRG_FASTENING_ERROR, LRG_FASTENING_ERROR_INVALID);
+		g_assert_cmpfloat (lrg_heap_get_mass (heap, NULL), ==, 0.0);
+	}
+}
+
+/* Saved before the level had made it, it is as deep as at first when that is loaded,
+ * whatever sank into it or was poured on it since. */
+static void
+test_anew (void)
+{
+	g_autoptr(LrgWorld3D)             world = lrg_world3d_new ();
+	g_autoptr(LrgEntity3D)            pit = lrg_entity3d_new_with_name ("pit");
+	g_autoptr(LrgEntity3D)            crate = lrg_entity3d_new_with_name ("crate");
+	g_autoptr(LrgHeapComponent)       sand = lrg_heap_component_new ("sand");
+	g_autoptr(LrgRigidBodyComponent)  body = lrg_rigid_body_component_new (LRG_DYNAMICS_BODY_DYNAMIC);
+	g_autoptr(LrgColliderComponent3D) box = lrg_collider_component3d_new_box (0.2f, 0.2f, 0.2f);
+	g_autoptr(LrgSaveContext)         out = lrg_save_context_new_for_save ();
+	g_autoptr(LrgSaveContext)         in = NULL;
+	g_autofree gchar                 *said = NULL;
+	const gfloat                      above[3] = { 0.0f, 0.62f, 0.0f };
+	gdouble                           first;
+	guint                             i;
+
+	lrg_substance_parts_set_text (lrg_substance_parts_get_default (), "loose", NULL);
+	lrg_world3d_ensure_physics (world);
+	g_object_set (sand, "size-x", 2.0f, "size-z", 2.0f, "cell", 0.05f, "depth", 0.4f, "walls", TRUE, NULL);
+	g_object_set (body, "mass", 5000.0f, NULL);
+	lrg_entity3d_add_component (pit, LRG_COMPONENT (sand));
+	lrg_world3d_add_entity (world, pit);
+	g_assert_true (lrg_saveable_save (LRG_SAVEABLE (sand), out, NULL));
+	said = lrg_save_context_to_string (out, NULL);
+	in = lrg_save_context_new_for_load (said, NULL);
+	lrg_world3d_step (world, 1.0f / 60.0f);
+	first = lrg_heap_get_mass (lrg_heap_component_get_heap (sand), NULL);
+	lrg_entity3d_add_component (crate, LRG_COMPONENT (box));
+	lrg_entity3d_add_component (crate, LRG_COMPONENT (body));
+	lrg_entity3d_set_position (crate, above);
+	lrg_world3d_add_entity (world, crate);
+	for (i = 0; i < 180; i++)
+		lrg_world3d_step (world, 1.0f / 60.0f);
+	g_assert_cmpfloat (lrg_heap_get_height (lrg_heap_component_get_heap (sand), 0.0, 0.0), <, 0.399);
+	g_assert_cmpfloat_with_epsilon (lrg_heap_pour (lrg_heap_component_get_heap (sand), 0.8, 0.8, 0.1, 50.0), 50.0, 1e-9);
+	g_assert_true (lrg_saveable_load (LRG_SAVEABLE (sand), in, NULL));
+	lrg_world3d_step (world, 1.0f / 60.0f);
+	g_assert_nonnull (lrg_heap_component_get_heap (sand));
+	g_assert_cmpfloat_with_epsilon (lrg_heap_get_mass (lrg_heap_component_get_heap (sand), NULL), first, 1e-6 * first);
+	lrg_substance_parts_set_text (lrg_substance_parts_get_default (), "", NULL);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -438,6 +512,8 @@ main (int   argc,
 	g_test_add_func ("/substance/heap/foot", test_foot);
 	g_test_add_func ("/substance/heap/saved", test_saved);
 	g_test_add_func ("/substance/heap/level", test_level);
+	g_test_add_func ("/substance/heap/odd-state", test_odd_state);
+	g_test_add_func ("/substance/heap/anew", test_anew);
 	g_test_add_func ("/substance/heap/covered", test_covered);
 	g_test_add_func ("/substance/heap/extremes", test_extremes);
 	return g_test_run ();

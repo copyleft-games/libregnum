@@ -440,7 +440,7 @@ struct _LrgSurfaceDropsRenderer
 	guint32    film_serial;       /* of what they were made */
 	guint32    film_pose;
 	guint      film_age;          /* pictures since */
-	gconstpointer film_of;        /* only to compare */
+	LrgSurfaceDrops *film_of;     /* weak: others may be made where these were */
 	GrlShader *plain;             /* for drops of which none is large enough to see through */
 	guint      table;
 	SceneCopy  scene;
@@ -520,6 +520,20 @@ follow_sun (gdouble  angle,
 		}
 }
 
+/* A number that is not below 0, as half a float; what is too large is the largest. */
+static guint16
+to_half (gfloat f)
+{
+	gint     e;
+	gdouble  m = frexp (f, &e);      /* 0.5 .. 1 */
+
+	if (!(f > 6.2e-5f))
+		return 0;
+	if (f >= 65504.0f)
+		return 0x7bff;
+	return (guint16) (((guint) (e + 14) << 10) + (guint) ((2.0 * m - 1.0) * 1024.0));
+}
+
 static guint
 make_table (void)
 {
@@ -545,8 +559,22 @@ make_table (void)
 		g_once_init_leave (&once, 1);
 	}
 	{
-		const guint t = rlLoadTexture (all, SUN_ANGLES * SUN_TILE, SUN_HEIGHTS * SUN_TILE, RL_PIXELFORMAT_UNCOMPRESSED_R32, 1);
+		const guint         w = SUN_ANGLES * SUN_TILE;
+		const guint         n = w * SUN_HEIGHTS * SUN_TILE;
+		g_autofree guint16 *halves = NULL;
+		guint               t;
+		guint               i;
 
+		/* OpenGL ES mixes texels of half floats, but not of whole ones: a texture
+		 * of those would be black there */
+		if (lrg_glsl_is_es ())
+		{
+			halves = g_new (guint16, n);
+			for (i = 0; i < n; i++)
+				halves[i] = to_half (all[i]);
+		}
+		t = rlLoadTexture (halves != NULL ? (gconstpointer) halves : all, (gint) w, SUN_HEIGHTS * SUN_TILE,
+		                   halves != NULL ? RL_PIXELFORMAT_UNCOMPRESSED_R16 : RL_PIXELFORMAT_UNCOMPRESSED_R32, 1);
 		rlTextureParameters (t, RL_TEXTURE_MIN_FILTER, RL_TEXTURE_FILTER_LINEAR);
 		rlTextureParameters (t, RL_TEXTURE_MAG_FILTER, RL_TEXTURE_FILTER_LINEAR);
 		rlTextureParameters (t, RL_TEXTURE_WRAP_S, RL_TEXTURE_WRAP_CLAMP);
@@ -978,7 +1006,7 @@ gather_film (LrgSurfaceDropsRenderer *self,
 		return;
 	(void) _lrg_surface_drops_collect_film (drops, self->corners);
 	self->film_n = self->corners->len;
-	self->film_of = drops;
+	g_set_weak_pointer (&self->film_of, drops);
 	self->film_pose = points.pose;
 	self->film_serial = serial;
 	self->film_age = 0;
@@ -1195,7 +1223,7 @@ lrg_surface_drops_renderer_release_gpu (LrgSurfaceDropsRenderer *self)
 	_lrg_scene_copy_free (&self->scene);
 	self->film_vao = self->film_vbo = self->instances = self->table = 0;
 	self->room = self->film_room = self->film_n = 0;
-	self->film_of = NULL;
+	g_clear_weak_pointer (&self->film_of);
 	self->tried = self->ok = FALSE;
 	memset (self->n_drawn, 0, sizeof self->n_drawn);
 }
@@ -1207,6 +1235,7 @@ lrg_surface_drops_renderer_finalize (GObject *object)
 	guint                    i;
 
 	lrg_surface_drops_renderer_release_gpu (self);
+	g_clear_weak_pointer (&self->film_of);
 	for (i = 0; i < LEVELS; i++)
 		g_array_unref (self->sorted[i]);
 	g_array_unref (self->corners);

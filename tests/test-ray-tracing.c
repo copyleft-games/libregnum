@@ -1302,8 +1302,8 @@ test_gpu_forest (void)
 	g_autoptr(LrgFoliage)         plants = lrg_foliage_new ();
 	g_autoptr(LrgFoliageLayer)    trees = lrg_foliage_layer_new ("trees", LRG_FOLIAGE_KIND_MESH);
 	g_autoptr(LrgWorld3DRenderer) r = lrg_world3d_renderer_new ();
-	LrgFoliageComponent          *forest = lrg_foliage_component_new ();
-	LrgRenderList                *list = lrg_render_list_new ();
+	LrgFoliageComponent          *forest;
+	LrgRenderList                *list;
 	LrgFoliageInstance            in;
 	LrgEntity3D                  *entity;
 	gfloat                        far[2] = { 0.0f, 0.0f };
@@ -1311,6 +1311,8 @@ test_gpu_forest (void)
 	gint                          x, z;
 
 	NEED_GPU ();
+	forest = lrg_foliage_component_new ();
+	list = lrg_render_list_new ();
 	lrg_foliage_set_grid (plants, 100, 100, 1.0f);
 	lrg_foliage_layer_set_mesh (trees, "builtin:conifer");
 	lrg_foliage_add_layer (plants, trees);
@@ -1364,7 +1366,7 @@ test_gpu_gallery (void)
 	g_autoptr(GError)             error = NULL;
 	g_auto(Pic)                   a = { NULL, 0, 0 };
 	LrgSkinnedModelComponent     *character;
-	LrgFoliageComponent          *forest = lrg_foliage_component_new ();
+	LrgFoliageComponent          *forest;
 	LrgMeshRendererComponent     *body;
 	LrgGroomComponent            *fur;
 	LrgFoliageInstance            in;
@@ -1381,6 +1383,7 @@ test_gpu_gallery (void)
 	gint                          i, x, y;
 
 	NEED_GPU ();
+	forest = lrg_foliage_component_new ();
 	mirror = paint (0.95f, 0.95f, 0.95f, 1.0f, 0.02f);
 	add_shape (world, LRG_PRIMITIVE_CUBE, 0.0f, 0.0f, -2.5f, 40.0f, 20.0f, 1.0f, mirror);
 	add_sky (world, 0.7f);

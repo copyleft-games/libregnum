@@ -49,7 +49,7 @@ typedef struct _LrgCoatTraits LrgCoatTraits;
  *
  * What the laws of a coat need to know.
  *
- * Since: 0.38
+ * Since: 0.39
  */
 struct _LrgCoatTraits
 {
@@ -84,7 +84,7 @@ struct _LrgCoatTraits
  *
  * What becomes of a drop on a coat.
  *
- * Since: 0.38
+ * Since: 0.39
  */
 typedef enum
 {
@@ -114,7 +114,7 @@ typedef struct _LrgCoatWetting LrgCoatWetting;
  *
  * How a coat stands to water.
  *
- * Since: 0.38
+ * Since: 0.39
  */
 struct _LrgCoatWetting
 {
@@ -143,7 +143,7 @@ struct _LrgCoatWetting
  * Returns: whether the material is a coat: %FALSE when it does not say how thick its
  *   fibres and how deep it is
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_coat_traits_init (LrgCoatTraits       *traits,
@@ -162,7 +162,7 @@ gboolean lrg_coat_traits_init (LrgCoatTraits       *traits,
  * and Baxter 1944) until a pressure bends it through between them (Srinivasan and others
  * 2014); it comes first at the weak places, which are pores with straight walls.
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_coat_law_get_wetting (const LrgCoatTraits *traits,
@@ -179,7 +179,7 @@ void lrg_coat_law_get_wetting (const LrgCoatTraits *traits,
  * Returns: the slope at which the drop begins to run, degrees; 90 when it holds on
  *   upright, too
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_coat_law_get_tilt (const LrgCoatWetting *wetting,
@@ -192,7 +192,7 @@ gdouble lrg_coat_law_get_tilt (const LrgCoatWetting *wetting,
  *
  * Returns: what becomes of the drop when it is laid on the coat
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 LrgCoatManner lrg_coat_law_get_manner (const LrgCoatWetting *wetting,
@@ -205,7 +205,7 @@ LrgCoatManner lrg_coat_law_get_manner (const LrgCoatWetting *wetting,
  *
  * Returns: kg of water by kg of quite dry fibre that it comes to in such air
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_coat_law_get_regain (const LrgCoatTraits *traits,
@@ -218,7 +218,7 @@ gdouble lrg_coat_law_get_regain (const LrgCoatTraits *traits,
  *
  * Returns: share of the way to what they come to, 0 .. 1
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_coat_law_get_soaked (const LrgCoatTraits *traits,
@@ -230,7 +230,7 @@ gdouble lrg_coat_law_get_soaked (const LrgCoatTraits *traits,
  *
  * Returns: kg/m2 of water that fill it to its tips when all air is gone
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_coat_law_get_room (const LrgCoatTraits *traits);
@@ -241,7 +241,7 @@ gdouble lrg_coat_law_get_room (const LrgCoatTraits *traits);
  *
  * Returns: kg/m2 of water that stay between its fibres when it has dripped
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_coat_law_get_held (const LrgCoatTraits *traits);
@@ -258,7 +258,7 @@ gdouble lrg_coat_law_get_held (const LrgCoatTraits *traits);
  *
  * Returns: how many hairs are in one, 1 when they stay apart
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_coat_law_get_lock (const LrgCoatTraits  *traits,
@@ -273,7 +273,7 @@ gdouble lrg_coat_law_get_lock (const LrgCoatTraits  *traits,
  *
  * Returns: Young's modulus of a fibre that has so much water in it, Pa
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_coat_law_get_stiffness (const LrgCoatTraits *traits,
@@ -287,7 +287,7 @@ gdouble lrg_coat_law_get_stiffness (const LrgCoatTraits *traits,
  *
  * Returns: how well it keeps warm, m2 K/W
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_coat_law_get_insulation (const LrgCoatTraits *traits,
@@ -304,7 +304,7 @@ gdouble lrg_coat_law_get_insulation (const LrgCoatTraits *traits,
  *
  * Returns: Hz
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_coat_law_get_shake (gdouble  mass,
@@ -317,7 +317,7 @@ gdouble lrg_coat_law_get_shake (gdouble  mass,
  *
  * Returns: share of the water between its hairs that is left after a good shake
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_coat_law_get_shaken (const LrgCoatWetting *wetting,

@@ -28,7 +28,7 @@ G_BEGIN_DECLS
  * @LRG_SOFT_SPRING_LEAF: strips that are held at one end and bent at the other
  * @LRG_SOFT_SPRING_TORSION: wire wound to a coil, that is turned about its axis
  *
- * Since: 0.38
+ * Since: 0.39
  */
 typedef enum
 {
@@ -51,7 +51,7 @@ GType lrg_soft_spring_kind_get_type (void) G_GNUC_CONST;
  * length is that along its way: of a leaf how far its loaded end is from where it would be
  * bent flat, of a torsion spring an angle in radians, and its force is a moment then, N m.
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgSoftSpring, lrg_soft_spring, LRG, SOFT_SPRING, GObject)
@@ -67,7 +67,7 @@ G_DECLARE_FINAL_TYPE (LrgSoftSpring, lrg_soft_spring, LRG, SOFT_SPRING, GObject)
  *
  * Returns: (transfer full) (nullable): it; %NULL for a shape that cannot be
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 LrgSoftSpring * lrg_soft_spring_new_coil (const LrgStuff *stuff,
@@ -87,7 +87,7 @@ LrgSoftSpring * lrg_soft_spring_new_coil (const LrgStuff *stuff,
  *
  * Returns: (transfer full) (nullable): it; %NULL for a shape that cannot be
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 LrgSoftSpring * lrg_soft_spring_new_leaf (const LrgStuff *stuff,
@@ -107,7 +107,7 @@ LrgSoftSpring * lrg_soft_spring_new_leaf (const LrgStuff *stuff,
  *
  * Returns: (transfer full) (nullable): it; %NULL for a shape that cannot be
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 LrgSoftSpring * lrg_soft_spring_new_torsion (const LrgStuff *stuff,
@@ -122,7 +122,7 @@ LrgSoftSpring * lrg_soft_spring_new_torsion (const LrgStuff *stuff,
  *
  * Returns: what it is
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 LrgSoftSpringKind lrg_soft_spring_get_kind (LrgSoftSpring *self);
@@ -134,7 +134,7 @@ LrgSoftSpringKind lrg_soft_spring_get_kind (LrgSoftSpring *self);
  *
  * A slender coil goes aside when it is pressed far, unless it is guided.  %FALSE at first.
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_soft_spring_set_guided (LrgSoftSpring *self,
@@ -151,7 +151,7 @@ void lrg_soft_spring_set_guided (LrgSoftSpring *self,
  *
  * 1, 1, 1 and 0.02 at first; the last is a guess.
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_soft_spring_set_pace (LrgSoftSpring *self,
@@ -166,7 +166,7 @@ void lrg_soft_spring_set_pace (LrgSoftSpring *self,
  *
  * Returns: N/m, or N m by radian
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_soft_spring_get_rate (LrgSoftSpring *self);
@@ -177,7 +177,7 @@ gdouble lrg_soft_spring_get_rate (LrgSoftSpring *self);
  *
  * Returns: its length without load, now: less than at first when it has a set
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_soft_spring_get_length (LrgSoftSpring *self);
@@ -188,7 +188,7 @@ gdouble lrg_soft_spring_get_length (LrgSoftSpring *self);
  *
  * Returns: m at which its coils touch, or its leaves lie flat; 0 for a torsion spring
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_soft_spring_get_shortest (LrgSoftSpring *self);
@@ -199,7 +199,7 @@ gdouble lrg_soft_spring_get_shortest (LrgSoftSpring *self);
  *
  * Returns: N, or N m, that it bears before it keeps a set
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_soft_spring_get_most (LrgSoftSpring *self);
@@ -211,7 +211,7 @@ gdouble lrg_soft_spring_get_most (LrgSoftSpring *self);
  * Returns: m by which it can be pressed before it goes aside, with both ends held level;
  *   0: it never does
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_soft_spring_get_buckling (LrgSoftSpring *self);
@@ -223,7 +223,7 @@ gdouble lrg_soft_spring_get_buckling (LrgSoftSpring *self);
  * Returns: Hz, its own first note with both ends held; a load that swings a tenth as fast
  *   or faster sees more than its rate
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_soft_spring_get_note (LrgSoftSpring *self);
@@ -234,7 +234,7 @@ gdouble lrg_soft_spring_get_note (LrgSoftSpring *self);
  *
  * Returns: kg
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_soft_spring_get_mass (LrgSoftSpring *self);
@@ -245,7 +245,7 @@ gdouble lrg_soft_spring_get_mass (LrgSoftSpring *self);
  *
  * Returns: 0: new, 1: it snaps
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_soft_spring_get_tired (LrgSoftSpring *self);
@@ -256,7 +256,7 @@ gdouble lrg_soft_spring_get_tired (LrgSoftSpring *self);
  *
  * Returns: whether it is in two
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_soft_spring_get_snapped (LrgSoftSpring *self);
@@ -271,7 +271,7 @@ gboolean lrg_soft_spring_get_snapped (LrgSoftSpring *self);
  *
  * Returns: N, or N m, with which it pushes its ends apart; below 0: it pulls
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_soft_spring_get_force (LrgSoftSpring *self,
@@ -289,7 +289,7 @@ gdouble lrg_soft_spring_get_force (LrgSoftSpring *self,
  *
  * Returns: the force it has there
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_soft_spring_step (LrgSoftSpring *self,
@@ -313,7 +313,7 @@ gdouble lrg_soft_spring_step (LrgSoftSpring *self,
  *
  * Returns: %FALSE when a body is missing
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_soft_spring_fit (LrgSoftSpring    *self,
@@ -330,7 +330,7 @@ gboolean lrg_soft_spring_fit (LrgSoftSpring    *self,
  *
  * Takes it out from between its bodies.
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_soft_spring_take_out (LrgSoftSpring *self);
@@ -347,7 +347,7 @@ void lrg_soft_spring_take_out (LrgSoftSpring *self);
  *
  * Returns: (transfer full): one strand
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 LrgSoftRods * lrg_soft_spring_make_rods (LrgSoftSpring *self,
@@ -361,7 +361,7 @@ LrgSoftRods * lrg_soft_spring_make_rods (LrgSoftSpring *self,
  *
  * What it went through.
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_soft_spring_save_state (LrgSoftSpring  *self,
@@ -375,7 +375,7 @@ void lrg_soft_spring_save_state (LrgSoftSpring  *self,
  *
  * Returns: %FALSE when that is no state of a spring; nothing is changed then
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_soft_spring_load_state (LrgSoftSpring  *self,

@@ -25,11 +25,9 @@
 #define PART    "strands"
 #define FEWEST  (5u)      /* nodes of a guide */
 #define MOST    (14u)
-#define FIELD   (48u)     /* cells of the distance field along its longest side */
-#define BALLS    (28u)     /* most of them in a skin */
-#define CALM     (100.0)   /* damping while a strand is faster than it can be */
-#define CALMING  (0.5)     /* s, and so long after */
-#define SMALLEST (0.012f)  /* m, of a ball worth having */
+#define FIELD   (64u)     /* cells of the distance field along its longest side */
+#define BALLS    (40u)     /* most of them in a skin */
+#define SMALLEST (0.006f)  /* m, of a ball worth having */
 #define CELLS   (40u)     /* most cells of the density along a side */
 #define WATER   (998.0)
 #define WATER_THICK (1.0e-3)   /* Pa s */
@@ -121,7 +119,6 @@ struct _LrgGroomMotion
 	gdouble         bath;
 	gfloat          flow[3];
 	gboolean        under;        /* most of it, in the last step */
-	gdouble         calming;      /* s for which bending dies away at once */
 
 	gfloat         *force;
 	gfloat         *at_rest;      /* density at each node at rest */
@@ -131,6 +128,7 @@ struct _LrgGroomMotion
 	gsize           grid_size;
 	guint           stamp;        /* another one after each step that moved something */
 	gdouble         took;
+	gboolean        is_far;       /* half the parts of a step do */
 };
 
 G_DEFINE_FINAL_TYPE (LrgGroomMotion, lrg_groom_motion, G_TYPE_OBJECT)
@@ -253,6 +251,16 @@ field_at (const GroomField3 *f,
 			out[k] += w * v[k];
 	}
 	return TRUE;
+}
+
+const gfloat *
+_lrg_groom_motion_get_rests (LrgGroomMotion *self,
+                             guint          *n_guides,
+                             guint          *n_nodes)
+{
+	*n_guides = self->n;
+	*n_nodes = self->m;
+	return self->settled ? self->rests : NULL;
 }
 
 const GroomField3 *
@@ -964,31 +972,6 @@ width_for (LrgGroomMotion *self,
 	return exp (0.5 * (low + high));
 }
 
-/* Nothing gives a hair more speed than what blows, the skin it grows from and a fall by its
- * own length.  A short stiff strand that a storm bent double gets more out of the solver, and
- * keeps it: from the moment one does until a while after, bending dies away at once. */
-static void
-calm (LrgGroomMotion *self,
-      const gfloat   *v,
-      guint           n,
-      gdouble         dt)
-{
-	const gdouble most = 1.5 * gv_len (gv_load (self->under ? self->flow : self->wind)) + 2.0 * sqrt (2.0 * 9.81 * self->longest);
-	const gdouble was = self->calming;
-	guint         i;
-
-	self->calming = MAX (self->calming - dt, 0.0);
-	/* the root goes with the skin; the tip of what is swung round goes faster */
-	for (i = 0; i < n; i++)
-		if (gv_len (gv_load (v + (gsize) i * 3)) > most + 3.0 * gv_len (gv_load (v + (gsize) (i - i % self->m) * 3)))
-		{
-			self->calming = CALMING;
-			break;
-		}
-	if ((was > 0.0) != (self->calming > 0.0))
-		lrg_soft_world_set_laws (self->world, self->calming > 0.0 ? MAX (self->k[K_DAMPING], CALM) : self->k[K_DAMPING], 0.0, 0.0);
-}
-
 /* What blows, at each place: air stops before a head and goes round it.  Nothing goes into
  * the skin and it is faster along it, as in the flow round a ball; behind, where that
  * flow does not hold, it is slow.  How large the ball is says how deep the skin is. */
@@ -1060,8 +1043,6 @@ one_step (LrgGroomMotion *self,
 			self->force[i * 3 + 1] += (gfloat) (WATER * G_PI * self->radius * self->radius * 9.81);
 	if (!settling && self->has_rest)
 		push_apart (self, p, v, n, FALSE);
-	if (!settling)
-		calm (self, v, n, dt);
 	(void) lrg_soft_rods_set_force (self->rods, self->force, self->n * self->m * 3);
 	/* hair stands behind hair.  A coat feels the wind as a body of its size does, and that
 	 * is shared by all its hairs */
@@ -1103,6 +1084,25 @@ read_guides (LrgGroomMotion *self,
 		for (j = 0; j < self->m; j++)
 			lrg_math3d_transform_point (inverse, p + (gsize) (first + MIN (j, many - 1)) * 3, out + ((gsize) i * self->m + j) * 3);
 	}
+}
+
+static void
+set_quality (LrgGroomMotion *self)
+{
+	const guint parts = (guint) (self->k[K_SUBSTEPS] + 0.5);
+
+	lrg_soft_world_set_quality (self->world, self->is_far ? MAX (parts / 2, 1) : parts, 60);
+}
+
+void
+_lrg_groom_motion_set_far (LrgGroomMotion *self,
+                           gboolean        is_far)
+{
+	if (self->is_far == is_far)
+		return;
+	self->is_far = is_far;
+	if (self->settled)
+		set_quality (self);
 }
 
 static void
@@ -1156,9 +1156,8 @@ settle (LrgGroomMotion *self)
 	for (i = 0; i < self->n; i++)
 		self->wet_shown[i * 3] = -1.0f;
 	/* a rod that settles does not yield: hair is too thin for that */
-	self->calming = 0.0;
 	lrg_soft_world_set_laws (self->world, self->k[K_DAMPING], 0.0, 0.0);
-	lrg_soft_world_set_quality (self->world, (guint) (self->k[K_SUBSTEPS] + 0.5), 60);
+	set_quality (self);
 }
 
 void

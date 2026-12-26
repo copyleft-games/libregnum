@@ -107,6 +107,33 @@ test_files (void)
 	g_assert_cmpuint (i, >, 30);
 	g_assert_false (lrg_failure_settings_set_constant (b, "none", 1.0));
 	g_assert_false (lrg_failure_settings_set_constant (b, "crack-most", INFINITY));
+	/* the same from a file; one that is not there or makes no sense changes nothing */
+	{
+		g_autoptr(LrgFailureSettings) c = lrg_failure_settings_new ();
+		g_autofree gchar             *folder = g_dir_make_tmp ("lrg-failure-XXXXXX", &error);
+		g_autofree gchar             *path = NULL;
+		g_autofree gchar             *read = NULL;
+		g_autofree gchar             *kept = NULL;
+
+		g_assert_no_error (error);
+		path = g_build_filename (folder, "failure.yaml", NULL);
+		g_assert_false (lrg_failure_settings_load_from_file (c, path, &error));
+		g_assert_error (error, G_FILE_ERROR, G_FILE_ERROR_NOENT);
+		g_clear_error (&error);
+		g_assert_true (g_file_set_contents (path, text, -1, NULL));
+		g_assert_true (lrg_failure_settings_load_from_file (c, path, &error));
+		g_assert_no_error (error);
+		read = lrg_failure_settings_to_data (c);
+		g_assert_cmpstr (read, ==, text);
+		g_assert_true (g_file_set_contents (path, wrong[0], -1, NULL));
+		g_assert_false (lrg_failure_settings_load_from_file (c, path, &error));
+		g_assert_nonnull (error);
+		g_clear_error (&error);
+		kept = lrg_failure_settings_to_data (c);
+		g_assert_cmpstr (kept, ==, text);
+		g_assert_cmpint (g_unlink (path), ==, 0);
+		g_assert_cmpint (g_rmdir (folder), ==, 0);
+	}
 }
 
 /* A panel twice as strong takes more, one with other constants breaks otherwise; the

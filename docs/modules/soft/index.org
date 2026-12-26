@@ -6,7 +6,7 @@
 *[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > Soft
 #+end_quote
 
-What bends springs back, by what it is made of: rods, strands, springs, cushions, balls. One solver for all of it. Since 0.38. [[file:research.org][What was compared, and why this]].
+What bends springs back, by what it is made of: rods, strands, springs, cushions, balls. One solver for all of it. Since 0.39. [[file:research.org][What was compared, and why this]].
 
 Off until =soft= is [[file:../substance/parts.org][switched on]] for a project, a level or a thing. Off, nothing is made and a level gives the same to the bit. The classes themselves are for code that calls them and need no switch.
 
