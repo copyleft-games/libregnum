@@ -18,6 +18,7 @@
 #include "lrg-coat-private.h"
 #include "lrg-condition-private.h"
 #include "lrg-substance-parts.h"
+#include "../core/lrg-math3d.h"
 
 #define WATER_DENSITY  (998.0)
 #define WATER_THICK    (1.0e-3)    /* Pa s */
@@ -865,6 +866,62 @@ stamp (LrgCoatWater *self)
 	}
 }
 
+/* A drop gives what lies over the middle of it.  Where hair is soaked drops run together to
+ * a sheet wider than many spots; that goes in wherever it lies, all at once when there is
+ * room for all of it. */
+static void
+sheets_go_in (LrgCoatWater *self,
+              gdouble       dt)
+{
+	const LrgSurfaceDrop *drops;
+	g_autofree gfloat    *wide = NULL;
+	gfloat                inverse[16];
+	guint                 n = 0, many = 0, i, k;
+
+	if (self->drops == NULL || !lrg_math3d_invert (self->matrix, inverse))
+		return;
+	drops = lrg_surface_drops_get_drops (self->drops, &n);
+	for (i = 0; i < n; i++)
+		if (drops[i].radius > 0.01f)
+		{
+			if (wide == NULL)
+				wide = g_new (gfloat, (gsize) n * 5);
+			memcpy (wide + many * 5, drops[i].position, 3 * sizeof (gfloat));
+			wide[many * 5 + 3] = drops[i].radius;
+			wide[many * 5 + 4] = drops[i].volume;
+			many++;
+		}
+	for (i = 0; i < many; i++)
+	{
+		g_autofree guint  *cells = NULL;
+		g_autofree gfloat *shares = NULL;
+		gfloat             at[3];
+		gdouble            all = 0.0, amount = wide[i * 5 + 4] * WATER_DENSITY;
+		guint              c;
+
+		lrg_math3d_transform_point (inverse, wide + i * 5, at);
+		c = patch (self, at, wide[i * 5 + 3], &cells, &shares);
+		for (k = 0; k < c; k++)
+		{
+			const guint           j = cells[k];
+			const LrgCoatWetting *w = wetting_at (self, j);
+			gdouble               draws = -w->pressure;
+
+			if (self->between[j] > 0.0f && !w->returns)
+				draws = MAX (draws, 30.0);
+			shares[k] = draws > 0.0 ? (gfloat) (MIN (seeps (self, draws, MAX (self->between[j] / WATER_DENSITY, 1e-3)) * WATER_DENSITY * dt, room_at (self, j)) * self->level->area[j]) : 0.0f;
+			all += shares[k];
+		}
+		if (!(all >= amount) || !(amount > 0.0))
+			continue;
+		amount = lrg_surface_drops_wipe (self->drops, wide + i * 5, 1e-5f) * WATER_DENSITY;
+		for (k = 0; k < c; k++)
+			self->between[cells[k]] += (gfloat) (MIN (amount / all, 1.0) * shares[k] / self->level->area[cells[k]]);
+		self->arrived += MIN (amount, all);
+		self->quiet = FALSE;
+	}
+}
+
 void
 lrg_coat_water_advance (LrgCoatWater *self,
                         gdouble       dt)
@@ -911,6 +968,7 @@ lrg_coat_water_advance (LrgCoatWater *self,
 		run_down (self, h);
 		soak_and_dry (self, h);
 	}
+	sheets_go_in (self, dt);
 	stamp (self);
 	damp = MIN (lrg_coat_law_get_regain (&self->traits, self->weather.humidity), self->traits.soaks);
 	for (i = 0; i < self->n && quiet; i++)
@@ -1083,8 +1141,9 @@ lrg_coat_water_set_drops (LrgCoatWater    *self,
 	if (drops == NULL)
 		return;
 	self->drops = (LrgSurfaceDrops *) g_object_ref (drops);
-	/* what it drinks is for the coat to say, spot by spot */
-	lrg_surface_drops_set_soaking (drops, 10.0, 1e4);
+	/* what it drinks is for the coat to say, spot by spot; the drops would have it drink
+	 * ever slower, as a brick does, while a coat hands on what it got */
+	lrg_surface_drops_set_soaking (drops, 1e3, 1e6);
 	lrg_surface_drops_set_drink (drops, drink, self, NULL);
 	for (i = 0; i < self->n * 2; i++)
 		self->told[i] = -1000.0f;
