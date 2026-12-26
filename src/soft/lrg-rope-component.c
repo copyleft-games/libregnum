@@ -257,6 +257,8 @@ lrg_rope_component_fixed_update (LrgComponent *component,
 		self->joined = g_object_ref (lrg_soft_world_get_for_level (self->world));
 		lrg_soft_world_add_rope (self->joined, self->rope, density * G_PI * self->radius * self->radius, self->radius);
 	}
+	/* a rope of a level is there with the part "soft" alone */
+	lrg_rope_set_keeps_speed (self->rope, TRUE);
 	lrg_rope_set_damping (self->rope, self->damping);
 	lrg_rope_set_anchors (self->rope, ends[0], ends[1]);
 	physics = lrg_world3d_get_physics (self->world);

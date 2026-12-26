@@ -28,6 +28,7 @@ Every part of the material system is off until you switch it on. A game that say
 | =coats= | hair, fur, wool and feathers [[file:../groom/index.org::#groom-water][keep water out or let it in]], clump, get heavy, drip and dry |
 | =strands= | hair, manes and tails near by [[file:../groom/index.org::#groom-motion][swing by the soft solver]]; the others follow |
 | =living= | [[file:../physics/living.org][people]] with a =living3d= brace, stumble, catch themselves and get up; the factor is how strong they are |
+| =dynamics= | what [[file:../physics/dynamics.org::#true-laws][tumbles keeps its spin]], and two that rub push each other at one place |
 | =flesh= | [[file:../soft/flesh.org][the soft parts of people]] with a =flesh3d= come after their bones, are pressed flat and take a part of falls; the factor is how soft they are |
 | =bending= | what is bent goes by [[file:grain.org::#substance-section-laws][laws nearer to life]]: rubber in a curve, wood crumples |
 | =soft= | [[file:../soft/index.org][what gives springs back]] or stays bent: =rod3d=, =spring3d=, =softbody3d=, =cushion3d=, =inflatable3d=, =rope3d= |

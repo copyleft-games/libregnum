@@ -22,6 +22,7 @@
 #include "physics/lrg-rope-private.h"
 
 #define MAX_STEP (0.05f)
+#define USUAL    (1.0f / 60.0f)     /* s that lie between previous and points with keeps_speed */
 
 struct _LrgRope
 {
@@ -40,6 +41,7 @@ struct _LrgRope
     guint     iterations;
     gboolean  floor_on;
     gfloat    floor_y;
+    gboolean  keeps_speed;
 };
 
 G_DEFINE_FINAL_TYPE (LrgRope, lrg_rope, G_TYPE_OBJECT)
@@ -170,6 +172,21 @@ lrg_rope_set_damping (LrgRope *self,
 }
 
 void
+lrg_rope_set_keeps_speed (LrgRope *self,
+                          gboolean keeps)
+{
+    g_return_if_fail (LRG_IS_ROPE (self));
+    self->keeps_speed = keeps != FALSE;
+}
+
+gboolean
+lrg_rope_get_keeps_speed (LrgRope *self)
+{
+    g_return_val_if_fail (LRG_IS_ROPE (self), FALSE);
+    return self->keeps_speed;
+}
+
+void
 lrg_rope_set_iterations (LrgRope *self,
                          guint    iterations)
 {
@@ -234,6 +251,7 @@ substep (LrgRope *self,
     guint n = self->segments + 1;
     gfloat rest = self->length / (gfloat)self->segments;
     gfloat keep = powf (self->damping, dt);   /* the share of velocity kept over dt */
+    const gfloat by = dt / USUAL;
     guint i;
     guint pass;
 
@@ -245,6 +263,14 @@ substep (LrgRope *self,
         gfloat vx = (p[0] - q[0]) * keep;
         gfloat vy = (p[1] - q[1]) * keep;
         gfloat vz = (p[2] - q[2]) * keep;
+
+        if (self->keeps_speed)
+        {
+            /* what was gone in the usual time, for the time of this step */
+            vx *= by;
+            vy *= by;
+            vz *= by;
+        }
 
         q[0] = p[0];
         q[1] = p[1];
@@ -297,6 +323,9 @@ substep (LrgRope *self,
     }
     memcpy (self->points, self->anchor_a, 3 * sizeof (gfloat));
     memcpy (self->points + self->segments * 3, self->anchor_b, 3 * sizeof (gfloat));
+    if (self->keeps_speed)
+        for (i = 0; i < 3 * n; i++)
+            self->previous[i] = self->points[i] - (self->points[i] - self->previous[i]) / by;
 }
 
 void
@@ -307,6 +336,16 @@ lrg_rope_step (LrgRope *self,
 
     if (!self->anchored || !(delta > 0.0f) || !isfinite (delta))
         return;
+    if (self->keeps_speed)
+    {
+        /* in equal pieces: a rest of next to nothing would make much of the last digits */
+        const guint n = (guint) ceilf (delta / MAX_STEP);
+        guint i;
+
+        for (i = 0; i < n; i++)
+            substep (self, delta / (gfloat) n);
+        delta = 0.0f;
+    }
     while (delta > 1e-6f)
     {
         gfloat dt = MIN (delta, MAX_STEP);

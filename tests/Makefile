@@ -267,6 +267,8 @@ TEST_SOURCES := \
 	test-soft-start.c \
 	test-soft-things.c \
 	test-soft-world.c \
+	test-physics-ledger.c \
+	test-proofs-match.c \
 	test-soft-level.c \
 	test-substance-level.c \
 	test-substance-change.c \
@@ -1152,6 +1154,12 @@ $(TEST_BUILDDIR)/test-scripting-native: test-scripting-native.c $(GENERATED_HEAD
 # Create test build directory
 $(TEST_BUILDDIR):
 	@$(MKDIR_P) $@
+
+# The proofs of the formulas of the physics, in Lean (tests/proofs/README.org).  Nothing depends
+# on them, and without lake they are skipped.
+.PHONY: proofs
+proofs:
+	@./proofs/check.sh
 
 clean:
 	$(call print_status,"Cleaning test artifacts...")

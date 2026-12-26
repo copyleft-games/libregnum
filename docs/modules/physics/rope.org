@@ -13,6 +13,8 @@
 
 A Gauss-Seidel chain is only as stiff as its iterations: an exactly taut rope of five metres keeps a 0.1 m sag at 64 passes (0.3 percent stretch); raise the passes for stiffer chains.
 
+A point keeps the way of its last step, not its speed. With steps that are all alike that is the same; where =delta= changes it is not: a rope that swings in steps of 10 ms and then of 2.5 ms swings 3.1 times as far. =set_keeps_speed()= puts that right. It is off at first, and off is the same to the bit; =rope3d= switches it on, which is there with the part =soft= alone.
+
 ** API
 :PROPERTIES:
 :CUSTOM_ID: api
@@ -22,6 +24,7 @@ A Gauss-Seidel chain is only as stiff as its iterations: an exactly taut rope of
 | =new (segments, length)= | the rope hanging from the origin |
 | =set_anchors (start, end)= | pin the ends |
 | =set_gravity()=, =set_damping()=, =set_iterations()=, =set_floor()= | the parameters |
+| =set_keeps_speed()=, =get_keeps_speed()= | go on as fast, and not as far, when =delta= changes; off at first |
 | =step (delta)= | advance |
 | =reset()= | forget the shape; the next =set_anchors()= lays it out |
 | =get_points (&count)= | 3 floats a point, the first at the start anchor |

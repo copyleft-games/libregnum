@@ -226,6 +226,8 @@ struct _LrgDynamicsWorld
 	guint               bearing;      /* who asked for it; 0: nobody */
 	guint               careful;      /* more rounds for the bodies marked with it; 0: nobody */
 	gfloat              bear_ratio;
+	gboolean            keeps_spin;   /* lrg_dynamics_world_set_keeps_spin () */
+	gboolean            one_place;    /* lrg_dynamics_world_set_pushes_at_one_place () */
 	GArray             *borne;        /* Bearer: those that count as heavier now */
 	GArray             *bear_mass;    /* Row by slot, scratch */
 	LrgDynamicsPairFunc pair_func;
@@ -3561,6 +3563,92 @@ integrate_velocities (LrgDynamicsWorld *self,
 	}
 }
 
+/* The spin of a body that turns freely, for a step of @dt: what stays is its inertia by its angular
+ * velocity, seen from the world, and its energy.  In the space of the body
+ *
+ *     I (w' - w) = - dt m x I m,   m = (w + w') / 2
+ *
+ * keeps both, however long the step (tests/proofs/, gyro_keeps_energy and gyro_keeps_spin), when the body
+ * turns by m: lrg_dyn_quat_add_rotation () is the very turn that asks for.  FALSE for what turns alike
+ * about all its axes, or where no such w' was found: then it goes on as it did. */
+static gboolean
+turn_freely (LrgSolverBody *sb,
+             gfloat         dt)
+{
+	gfloat  inertia[9], back[4], now[3], world[3], theta[3];
+	gdouble w[3], from[3], m[3], l[3], was = 0.0, is = 0.0, size = 0.0;
+	guint   i, k, round;
+
+	if (!lrg_dyn_mat3_invert (sb->inv_inertia_local, inertia))
+		return FALSE;
+	if (inertia[0] == inertia[4] && inertia[4] == inertia[8] && inertia[1] == 0.0f && inertia[2] == 0.0f && inertia[5] == 0.0f)
+		return FALSE;
+	for (k = 0; k < 3u; k++)
+		back[k] = -sb->orientation[k];
+	back[3] = sb->orientation[3];
+	lrg_dyn_quat_rotate (back, sb->angular_velocity, now);
+	for (k = 0; k < 3u; k++)
+		w[k] = from[k] = now[k];
+	for (i = 0; i < 3u; i++)
+		for (k = 0; k < 3u; k++)
+		{
+			was += from[i] * inertia[3u * k + i] * from[k];
+			size += fabs (inertia[3u * k + i] * from[k]);
+		}
+	/* Newton's method; it takes two or three rounds */
+	for (round = 0; round < 12u; round++)
+	{
+		gdouble f[3], j[9], off = 0.0, det;
+
+		for (k = 0; k < 3u; k++)
+			m[k] = 0.5 * (from[k] + w[k]);
+		for (i = 0; i < 3u; i++)
+			l[i] = inertia[i] * m[0] + inertia[3u + i] * m[1] + inertia[6u + i] * m[2];
+		for (i = 0; i < 3u; i++)
+		{
+			const guint a = (i + 1u) % 3u, b = (i + 2u) % 3u;
+
+			f[i] = dt * (m[a] * l[b] - m[b] * l[a]);
+			for (k = 0; k < 3u; k++)
+			{
+				f[i] += inertia[3u * k + i] * (w[k] - from[k]);
+				/* m x I m, by w */
+				j[3u * i + k] = inertia[3u * k + i] + 0.5 * dt * (m[a] * inertia[3u * k + b] - m[b] * inertia[3u * k + a]);
+			}
+			j[3u * i + b] += 0.5 * dt * l[a] * -1.0;
+			j[3u * i + a] += 0.5 * dt * l[b];
+			off += fabs (f[i]);
+		}
+		if (off <= 1e-10 * size)
+			break;
+		det = j[0] * (j[4] * j[8] - j[5] * j[7]) - j[1] * (j[3] * j[8] - j[5] * j[6]) + j[2] * (j[3] * j[7] - j[4] * j[6]);
+		if (!(fabs (det) > 0.0) || !isfinite (det))
+			return FALSE;
+		w[0] -= (f[0] * (j[4] * j[8] - j[5] * j[7]) - j[1] * (f[1] * j[8] - j[5] * f[2]) + j[2] * (f[1] * j[7] - j[4] * f[2])) / det;
+		w[1] -= (j[0] * (f[1] * j[8] - j[5] * f[2]) - f[0] * (j[3] * j[8] - j[5] * j[6]) + j[2] * (j[3] * f[2] - f[1] * j[6])) / det;
+		w[2] -= (j[0] * (j[4] * f[2] - f[1] * j[7]) - j[1] * (j[3] * f[2] - f[1] * j[6]) + f[0] * (j[3] * j[7] - j[4] * j[6])) / det;
+	}
+	for (i = 0; i < 3u; i++)
+		for (k = 0; k < 3u; k++)
+			is += w[i] * inertia[3u * k + i] * w[k];
+	/* what is solved has the same energy but for the last digits; anything else is no solution */
+	if (round == 12u || !isfinite (is) || fabs (is - was) > 1e-4 * was)
+		return FALSE;
+	if (is > was)
+		for (k = 0; k < 3u; k++)
+			w[k] *= sqrt (was / is);
+	for (k = 0; k < 3u; k++)
+		now[k] = (gfloat) (0.5 * (from[k] + w[k]) * dt);
+	lrg_dyn_quat_rotate (sb->orientation, now, theta);
+	lrg_dyn_quat_add_rotation (sb->orientation, theta);
+	for (k = 0; k < 3u; k++)
+		now[k] = (gfloat) w[k];
+	lrg_dyn_quat_rotate (sb->orientation, now, world);
+	memcpy (sb->angular_velocity, world, sizeof world);
+	lrg_dyn_solver_body_update_inertia (sb);
+	return TRUE;
+}
+
 static void
 integrate_positions (LrgDynamicsWorld *self,
                      gfloat            dt)
@@ -3582,6 +3670,8 @@ integrate_positions (LrgDynamicsWorld *self,
 		body->sb.position[0] += body->sb.linear_velocity[0] * dt;
 		body->sb.position[1] += body->sb.linear_velocity[1] * dt;
 		body->sb.position[2] += body->sb.linear_velocity[2] * dt;
+		if (G_UNLIKELY (self->keeps_spin) && body_dynamic (body) && dot3 (body->sb.angular_velocity, body->sb.angular_velocity) > 1e-8f && turn_freely (&body->sb, dt))
+			continue;
 		theta[0] = body->sb.angular_velocity[0] * dt;
 		theta[1] = body->sb.angular_velocity[1] * dt;
 		theta[2] = body->sb.angular_velocity[2] * dt;
@@ -3637,6 +3727,34 @@ stands_on (LrgDynamicsWorld     *self,
 	*lower = up > 0.0f ? m->a : m->b;
 	*upper = up > 0.0f ? m->b : m->a;
 	return (m->flags & LRG_DYN_MANIFOLD_SENSOR) == 0u && m->n_points > 0 && fabsf (up) >= 0.5f && self->bodies[*upper].sb.inv_mass > 0.0f;
+}
+
+/* Two that touch are pushed at their own surfaces.  Where one is in the other by d, friction f turns
+ * both by d f with nothing to hold against (tests/proofs/, friction_pair_can_turn).  Half way between
+ * the two places is one place.  For the push along the normal it is the same. */
+static void
+setup_at_one_place (LrgDynManifold                 *m,
+                    const LrgContactSolverSettings *settings,
+                    gfloat                          dt)
+{
+	gfloat at[LRG_DYN_MAX_POINTS][2][3];
+	guint  i, k;
+
+	for (i = 0; i < m->n_points; i++)
+	{
+		LrgDynContactPoint *p = &m->points[i];
+
+		copy3 (at[i][0], p->world_a);
+		copy3 (at[i][1], p->world_b);
+		for (k = 0; k < 3u; k++)
+			p->world_a[k] = p->world_b[k] = 0.5f * (at[i][0][k] + at[i][1][k]);
+	}
+	lrg_dyn_manifold_setup (m, settings, dt);
+	for (i = 0; i < m->n_points; i++)
+	{
+		copy3 (m->points[i].world_a, at[i][0]);
+		copy3 (m->points[i].world_b, at[i][1]);
+	}
 }
 
 /* lets those that carry much count as heavier until let_go_heavy () */
@@ -3876,7 +3994,10 @@ substep (LrgDynamicsWorld *self,
 		}
 		if (self->pair_func != NULL)
 			apply_pair (self, m, dt);
-		lrg_dyn_manifold_setup (m, st, dt);
+		if (G_UNLIKELY (self->one_place))
+			setup_at_one_place (m, st, dt);
+		else
+			lrg_dyn_manifold_setup (m, st, dt);
 		lrg_dyn_manifold_warm_start (m, 1.0f);
 	}
 	active = g_ptr_array_new ();
@@ -9032,6 +9153,36 @@ lrg_dyn_world_bend_shape (LrgDynamicsWorld *self,
 	drop_proxy (self, body);
 	sync_proxy (self, body, 0.0f);
 	return TRUE;
+}
+
+void
+lrg_dynamics_world_set_keeps_spin (LrgDynamicsWorld *self,
+                                   gboolean          keeps)
+{
+	g_return_if_fail (LRG_IS_DYNAMICS_WORLD (self));
+	self->keeps_spin = keeps != FALSE;
+}
+
+gboolean
+lrg_dynamics_world_get_keeps_spin (LrgDynamicsWorld *self)
+{
+	g_return_val_if_fail (LRG_IS_DYNAMICS_WORLD (self), FALSE);
+	return self->keeps_spin;
+}
+
+void
+lrg_dynamics_world_set_pushes_at_one_place (LrgDynamicsWorld *self,
+                                            gboolean          one)
+{
+	g_return_if_fail (LRG_IS_DYNAMICS_WORLD (self));
+	self->one_place = one != FALSE;
+}
+
+gboolean
+lrg_dynamics_world_get_pushes_at_one_place (LrgDynamicsWorld *self)
+{
+	g_return_val_if_fail (LRG_IS_DYNAMICS_WORLD (self), FALSE);
+	return self->one_place;
 }
 
 void

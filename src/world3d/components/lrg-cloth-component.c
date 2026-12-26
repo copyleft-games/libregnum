@@ -79,6 +79,8 @@ struct _LrgClothComponent
 	LrgMaterial      *material;      /* somebody's, nullable */
 	LrgMaterial      *own;           /* by roughness and sheen, nullable */
 	guint             parts_seen;    /* generation of the switches */
+	guint             laws_seen;     /* the same, for how it gives */
+	gboolean          steady;        /* it was the part "soft" that said so */
 	gboolean          matt;
 	guint             columns;
 	guint             rows;
@@ -423,6 +425,15 @@ lrg_cloth_component_fixed_update (LrgComponent *component,
 		return;
 
 	sync_cloth (self);
+	if (self->laws_seen != lrg_substance_parts_get_generation ())
+	{
+		const gboolean on = lrg_substance_part_is_on (G_OBJECT (lrg_component_get_entity (component)), "soft");
+
+		self->laws_seen = lrg_substance_parts_get_generation ();
+		if (on != self->steady)
+			g_object_set (self->cloth, "steady-compliance", on, NULL);
+		self->steady = on;
+	}
 	if (self->skeleton != NULL)
 		lrg_cloth_set_bone_matrices_from_skeleton (self->cloth, self->skeleton);
 	if (self->collide_physics && world != NULL)
@@ -1139,6 +1150,7 @@ lrg_cloth_component_init (LrgClothComponent *self)
 	self->f[F_ROUGHNESS] = -1.0f;
 	self->f[F_SHEEN] = -1.0f;
 	self->parts_seen = G_MAXUINT;
+	self->laws_seen = G_MAXUINT;
 	self->collide_physics = TRUE;
 	self->collision_mask = G_MAXUINT32;
 	self->cast_shadows = TRUE;
