@@ -86,7 +86,7 @@ A push is an impulse and nothing more; a ball, a crate, a door or a car that is 
 | Muscles | each joint and direction has the largest torque people of that mass have at that angle and speed (Hill's curve with the numbers of Anderson et al. 2007 for the legs), comes on and lets go over time, and tires (Frey-Law et al. 2012). Stretched faster than the 1.2 rad/s that was measured, a leg holds what it held there: an assumption |
 | Standing, swaying | the pressure under the feet goes past the point where the body would come to rest; at most to the edge of the sole and as far as the calf bears; then the trunk leans the other way |
 | Steps | the foot goes that can catch it: with it down, the point where the body will come to rest lies between the two. The ankle travels there, the foot no more level than an ankle bends, lifted by what the toes need. As many as it takes. They fall when the next foot cannot get there in time; no timer and no dice |
-| Steps over the other foot | pushed aside, the leg goes that bears nothing, past the other one, in front or behind. *Simplified*: while one leg crosses, and until they are clear, the two legs of one person do not stop each other. The path goes round the other foot, so shins are in each other in most such steps, by 2 cm for 0.05 s in half of them (109 mm at the most); thighs by 6 cm, where people have flesh that gives |
+| Steps over the other foot | pushed aside, the leg goes that bears nothing, past the other one, in front or behind. *Simplified*: while its foot is on the way past, the two legs of one person do not stop each other; each two limbs that are clear do so again, and those that are not after 0.15 s press each other apart. Of 223 recorded pushes aside with steps, shins were in each other by more than 1 cm in 179, half of them by less than 2 cm and for 0.03 s; for longer than 0.15 s in 5 (0.6 s at the most), deeper than 5 cm in 8. Thighs go 6 cm into each other, where people have flesh that gives |
 | Pressure under a foot | no further from the ankle than that can hold: far for the ball of the foot, little for the heel and the edges |
 | Trunk | held firm while it hardly moves, and goes along with a push from 0.05 rad/s on |
 | Standing better | the weight goes over one foot first, then the other is put beside it |
@@ -111,12 +111,12 @@ As [[file:living-research.org::#living-research-rise][people do it]]: over onto 
 |-------------+------------------------------------------------+--------------------+----------------------------+--------------------|
 | 0 | 0 | - | 0 | - |
 | 0.05 | 0 | - | 0 | - |
-| 0.1 | 53 | 217 N s | 0 | - |
-| 0.15 | 60 | 269 N s | 0 | - |
-| 0.2 | 71 | 321 N s | 16 | 476 N s |
-| 0.25 | 70 | 333 N s | 36 | 497 N s |
-| 0.3 | 76 | 359 N s | 42 | 568 N s |
-| 0.35 | 75 | 362 N s | 60 | 655 N s |
+| 0.1 | 46 | 224 N s | 0 | - |
+| 0.15 | 62 | 276 N s | 0 | - |
+| 0.2 | 72 | 311 N s | 16 | 476 N s |
+| 0.25 | 71 | 336 N s | 36 | 497 N s |
+| 0.3 | 75 | 350 N s | 42 | 568 N s |
+| 0.35 | 76 | 363 N s | 60 | 655 N s |
 
 The 80 falls are the same in both columns, and no search saw them. From 0.2 on it holds for all bodies: with 0.3 a man's strength has 77 of them up, a woman's 70, and somebody of 90 kg 76; below that it hangs on whose muscles they are (with 0.1: 18, 40, and 53 for the one in between). On the way up the knee ahead gives 10 % of weight times height at the most, people 6.9 +- 2.1: ours hurries. Without any help an arm gives in while the trunk is still low, and they topple to that side. =lrg_living_body_get_rise_help_used()= has how much it was. Where a foot has no room ahead of the knees, before a bed or a wall, they turn on their knees to the freer side first. Who is too weak, or lies under something, tries four times, longer apart each time, and stays down.
 
@@ -128,7 +128,7 @@ Somebody who stumbles, falls or gets up looks for something in reach: a round ba
 
 =grip= is that strength by a person's, 1; 0, and nothing holds. For =LrgLivingBody= by itself it is 0 until a game sets it. =lrg_living_body_get_hold()= has what a hand holds, where, and how hard.
 
-Pushed towards a hold 40 to 55 cm beside them, 252 of 720 stay up who hold on, 193 who do not. Hands pull with 200 to 310 N on average at their peak; people with 136 to 309 (18.5 to 41.8 % of 75 kg).
+Pushed towards a hold 40 to 55 cm beside them, 348 of 720 stay up who hold on, 255 who do not; beside a rail at 45 cm it made no difference in 120 pushes. Hands pull with 200 to 310 N on average at their peak; people with 136 to 309 (18.5 to 41.8 % of 75 kg).
 
 ** Hits
 :PROPERTIES:

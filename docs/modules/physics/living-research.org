@@ -141,21 +141,23 @@ That last pair decides it. For 75 kg and 1.76 m it is 175 N m against 89, and th
 
 | | People | Ours before | Ours, =dynamics= on | off |
 |-+--------+-------------+---------------------+-----|
-| Pushed ahead with 0.55 to 0.70: stay up | all | 97 % | 100 % | 97 % |
-| - feet apart after a step | 0.22 m | 0.56 | 0.29 | 0.30 |
-| - steps | 2.4 | 4.4 | 3.3 | 3.4 |
-| - the first begins after, takes, is long | 0.52 s, 0.41 s, 0.60 m | 0.60, 0.40, 0.53 | 0.60, 0.33, 0.50 | the same |
-| Pushed aside with 0.40 to 0.55: stay up | all | 36 % | 91 % | 90 % |
-| - with 0.55 to 0.70 | all | 2 % | 52 % | 55 % |
-| - the free leg goes first | 84 % | 49 % | 100 % | 100 % |
-| - feet apart after such a step | -0.26 m, crossed | 0.32 | 0.09 | 0.09 |
+| Pushed ahead with 0.55 to 0.70: stay up | all | 97 % | 98 % | 97 % |
+| - feet apart after a step | 0.22 m | 0.56 | 0.28 | 0.27 |
+| - the first begins after, takes, is long | 0.52 s, 0.41 s, 0.60 m | 0.60, 0.40, 0.53 | about the same | |
+| Pushed aside with 0.40 to 0.55: stay up | all | 36 % | 91 % | 94 % |
+| - with 0.55 to 0.70 | all | 2 % | 37 % | 50 % |
+| - the free leg goes first | 84 % | 49 % | about all | about all |
+| - feet apart after steps aside, the middle of all steps | 0.23 m, first step -0.26: crossed | 0.32 | 0.14 | 0.14 |
 | Slight pushes ahead, 0.2 to 0.4: a step all the same | 68 % | 1 % | 0 | 0 |
+
+*A fifth that the last search did not see*, drawn at random (earlier searches had drawn from all): ahead 17 of 17 stay up, aslant 21 of 21 with 0.40 to 0.55, aside 34 of 36 with 0.40 to 0.55 and 4 of 11 with more. The other four fifths: 98 to 100 %, 98, 90 and 37 %.
 
 What was wrong: 0.27 m were added to the side of every step; a leg could not cross; the pressure was counted on at the edge of the foot, where an ankle has a third of what that takes; and the trunk was held so firm that a push at the chest was passed on to the hips.
 
-- Hard pushes to the side still fell half of ours, and nobody of theirs. People have moved 6 cm after half a second, ours 10: they lean against it sooner.
+- *Open*: pushes aside of 0.55 to 0.70 N s/kg fell more than half of ours, and nobody of theirs. People have moved 6 cm after half a second, ours 10: they lean against it sooner.
+- *Open*: people stand still with their feet together after 1.3 s; ours stay astride for a second or two more.
 - People step long before they have to. Ours do not.
-- At these strengths people hardly move their arms: elbows by 3 to 6 degrees. Let go from a steep lean they do, each arm its own way (Graham et al. 2017, [[https://pmc.ncbi.nlm.nih.gov/articles/PMC5656315][PMC5656315]]). Ours do it by how much is missing, and with some 25 degrees of elbow too much for a push.
+- At these strengths people hardly move their arms: elbows by 3 to 6 degrees. Let go from a steep lean they do, each arm its own way (Graham et al. 2017, [[https://pmc.ncbi.nlm.nih.gov/articles/PMC5656315][PMC5656315]]). Ours do a little of that by how much is missing.
 - The recordings are not part of this repository; one curve of 24 numbers in =tests/test-living.c= is taken from them.
 
 ** Who is no longer there

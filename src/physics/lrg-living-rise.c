@@ -953,8 +953,9 @@ _living_rise (LrgLivingBody *self,
 	{
 		/* flat on the belly and not turning any more: arms that go to their places while
 		 * the body still rolls get under it */
-		if (faces < -0.7f && fabsf (side) < FLAT && v3_length (self->parts[self->top].w) < 0.8f && v3_length (self->vel) < 0.3f)
-			self->steady += dt;
+		if (faces < -0.7f && v3_length (self->parts[self->top].w) < 0.8f && v3_length (self->vel) < 0.3f)
+			/* a bed gives, and who lies still on it may lie aslant */
+			self->steady += fabsf (side) < FLAT ? dt : 0.25f * dt;
 		else
 			self->steady = 0.0f;
 		if ((self->steady > 0.2f && self->rise_flat >= 1.0f) || (faces < -0.7f && self->since > ROLL_FOR))

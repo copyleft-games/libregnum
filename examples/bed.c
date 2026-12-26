@@ -46,7 +46,7 @@ static const gchar *license_text =
 
 #define STEP (1.0f / 60.0f)
 #define WALKS_Z (-0.45f)
-#define STOOL_X (-1.05f)        /* in room.rlevel */
+#define STOOL_X (-1.10f)        /* in room.rlevel */
 
 typedef struct
 {
@@ -184,7 +184,7 @@ open_stage (Stage           *stage,
 		lrg_world3d_add_entity (stage->world, blanket);
 	}
 	stage->x = -2.75;
-	stage->speed = 1.8;
+	stage->speed = 1.7;
 	stage->kim = lrg_entity3d_new ();
 	stage->person = lrg_person_component_new ("data/bed/kim.person.yaml");
 	stage->living = lrg_living_component_new ();
@@ -420,10 +420,10 @@ typedef struct
 } Take;
 
 static const Take takes[] = {
-	{ "A foot meets a stool", "One take. Nothing pushes him: he comes in at 1.8 m/s, and all from the stool on is worked out.",
+	{ "A foot meets a stool", "One take. Nothing pushes him: he comes in at 1.7 m/s, and all from the stool on is worked out.",
 	  0, 0.0, 10.5, 1, { { -1.75f, 1.55f, 2.70f }, { -1.35f, 1.50f, 2.45f } }, { { -0.45f, 0.80f, -0.45f }, { -0.15f, 0.70f, -0.55f } }, 44.0f, FALSE },
-	{ "The same fall, half as fast", "The same run, seen from the other side of the bed.",
-	  0, 0.6, 3.4, 2, { { 1.72f, 1.30f, 0.75f }, { 1.72f, 1.18f, 0.55f } }, { { -0.25f, 0.72f, -0.50f }, { 0.35f, 0.50f, -0.60f } }, 50.0f, FALSE },
+	{ "The same fall, half as fast", "The same run, seen from the foot of the bed.",
+	  0, 0.6, 3.4, 2, { { 0.75f, 1.45f, 2.05f }, { 0.75f, 1.30f, 1.85f } }, { { -0.35f, 0.70f, -0.55f }, { 0.20f, 0.45f, -0.60f } }, 50.0f, FALSE },
 	{ "The same steps onto a mattress of foam", "Seat foam under memory foam in place of springs: another fall, for no two are alike.",
 	  1, 0.0, 10.5, 1, { { -1.75f, 1.55f, 2.70f }, { -1.35f, 1.50f, 2.45f } }, { { -0.45f, 0.80f, -0.45f }, { -0.15f, 0.70f, -0.55f } }, 44.0f, FALSE },
 	{ "What is what", NULL, 0, 0.0, 14.0, 1, { { 0.0f } }, { { 0.0f } }, 40.0f, TRUE }
@@ -438,7 +438,7 @@ static const gchar *const words[] = {
 	"      The hair lies on two boxes that are as high as mattress and pillow are under the head.",
 	"From nowhere: while he gets up, a force of at most 0.3 of his weight (rise-help). By muscles alone nobody gets up yet.",
 	"Fitted: how he goes about getting up, by a search over falls on a floor. Never on a bed.",
-	"Off: the side of a hip is too soft in a fast blow; on a cushion flesh does not swing.",
+	"Simplified: while one leg crosses the other the two do not stop each other. On a cushion flesh does not swing.",
 	"      Clothes are a part of the body and do not fold; fingers do not close. The mattress shows through the blanket in places."
 };
 

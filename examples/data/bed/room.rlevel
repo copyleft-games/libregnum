@@ -127,7 +127,7 @@ nodes:
     visual: {kind: primitive, primitive: cube, material: {color: [0.62, 0.55, 0.45, 1], roughness: 0.6}, params: {size_x: 0.38, size_y: 0.14, size_z: 0.012}}
   - name: Stool
     guid: be000000-0000-4000-8000-00000000000f
-    transform: {location: [-1.05, 0.085, -0.45]}
+    transform: {location: [-1.1, 0.085, -0.45]}
     visual: {kind: primitive, primitive: cube, material: {color: [0.46, 0.3, 0.16, 1], roughness: 0.55}, params: {size_x: 0.3, size_y: 0.17, size_z: 0.4}}
     components:
       - {type: rigid-body3d, props: {body-kind: dynamic, mass: 5}}
