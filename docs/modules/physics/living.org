@@ -39,6 +39,7 @@ The part =living= is off until =materials:= of a project, a level or a thing [[f
 | =grip= | 1 | times a person's grip that hands hold on with; 0: they do not |
 | =tone-time= | 0.2 s | in which muscles let go of who is limp; 0: at once. A guess: [[file:living-research.org::#living-research-limp][why]] |
 | =tissue= | 1 | times what tendons, ligaments and slack muscles pull back with in the joints of who is limp; 0: nothing does |
+| =build= | 1 | parts as heavy and thick as height and weight say, muscles as strong as what is no fat ([[#living-build][below]]); 0: a mean body made heavier |
 | =tires= | 1 | whether muscles get tired |
 | =cinematic= | 1 | times the momentum of a bullet; more than 1 is for films |
 | =rises= | 1 | whether who lies tries to get up |
@@ -98,6 +99,57 @@ A push is an impulse and nothing more; a ball, a crate, a door or a car that is 
 | *Goals of poses* | the arms while falling (to where the ground comes) and swinging for balance, the head away from it, rolling over, the way up over one knee: a pose is wanted, muscles of limited strength pull towards it. No recorded animation |
 | *Fitted* | the gains of the balance and of getting up, and the poses of rolling over: found by a search that rewarded staying up after pushes, leans of up to 35 degrees and drops, coming to rest and getting onto the feet. How the legs meet the ground was set knowing the forces of people |
 | *No physics* | =help= (0) and =rise-help= (0.3 while somebody gets up, 0 when they stand); the blend from the animation and back into it |
+
+** How somebody is built
+:PROPERTIES:
+:CUSTOM_ID: living-build
+:END:
+Two people of one weight are not one body. =body-mass= of =person3d= and the height of its rig say how heavy and how thick each part is; the mean body, 24.2 kg/m2 or 75 kg at 1.76 m, has the numbers it always had. What somebody weighs more sits where it was [[file:living-research.org::#living-research-build][measured]] to sit.
+
+| Property of =person3d= | As people | What |
+|------------------------+-----------+------|
+| =body-mass= | 75 | kg, without what they carry |
+| =belly= | 1 | times what of it sits in the trunk |
+| =hips= | 1 | at thighs and shanks |
+| =shoulders= | 1 | at arms, head and chest |
+| =muscle= | 0 | how much of what they weigh more is muscle; 1 all of it, and they are stronger by it |
+
+None of these changes how they are drawn; =flesh3d= with =swell= does that, by weight alone.
+
+What they wear and carry is in the balance point as well: a child with a =weight3d= counts where it is, a helmet on the head and a sack held up over it; at the origin of the person, which says nothing, it is on the back with =load=. It is placed when physics takes them over, and goes with that part from then on. A child with a rigid body of its own is not added.
+
+In code: =LrgBodyBuild=, =lrg_body_build_init()=, =lrg_physics_asset_new_for_build()=, and =lrg_body_build_get_muscle_mass()= for =LrgLivingBody:body-mass=. =lrg_rig_new_scaled()= makes the same bones smaller or taller.
+
+The same push is worth less on somebody heavy. Largest push at the hips within 0.2 s, N s, from a grid of 36 pushes for each number (steps of 0.1 N s/kg, so within about 5):
+
+| Body | Balance point | No step: ahead, back, aside | A pendulum, ahead | With steps: ahead, back, aside |
+|------+---------------+-----------------------------+-------------------+--------------------------------|
+| 1.76 m, 75 kg | 0.93 m | 33, 21, 27 | 39 | 90, 65, 40 |
+| 1.55 m, 95 kg | 0.82 m | 39, 24, 30 | 46 | 76, 35, 28 |
+| 1.95 m, 65 kg | 1.02 m | 31, 21, 25 | 35 | 82, 67, 35 |
+| 1.76 m, 110 kg | 0.94 m | 49, 31, 39 | - | 99, 66, 44 |
+| 1.80 m, 100 kg, muscle above | 0.97 m | 46, 28, 32 | 52 | 117, 110, 63 |
+| the same with 25 kg on the shoulders | 1.07 m | 60, 38, 49 | 61 | 146, 88, 58 |
+
+Without a step it is the pendulum. *With steps the short and heavy one does worse than the mean one*, and that is his strength: with as much muscle for each kg as a lean man he bears 73 N s back and not 35. Less muscle for each kg is measured, how much worse such people step is not. Longer or shorter steps change little of it.
+
+** Limbs on each other
+:PROPERTIES:
+:CUSTOM_ID: living-limbs
+:END:
+Somebody's own limbs stop each other as two bodies do. An upper arm and the ribs, which are joined, and two legs while one goes past the other press on each other softly in place of that: 4 kN/m up to 3 cm, where flesh is flat, and 100 kN/m from there on (guesses). Each stays on the side of the other it came from. As it is solved with the joints, momentum is kept to the last digit and spin to 3 % in 1.5 s; on ice without friction swinging limbs carry nobody.
+
+Deepest, mm, 75 kg, 12 pushes of 0.5 N s/kg to all sides, then 6 times getting up:
+
+| | Before | Now |
+|-+--------+-----|
+| thigh in thigh, pushed | 92 | 43 |
+| lower legs, pushed | 84 | 62 |
+| upper arm in the ribs, pushed | 28 | 41 |
+| thigh in thigh, getting up | 132 | 34 |
+| upper arm in the ribs, getting up | 102 | 52 |
+
+What is left of the lower legs is a foot that comes down on the other foot: where it is planned to go, not how it touches. Of 60 recorded pushes from the side 33 are caught now, 48 when legs went through each other; from behind, aslant and from the front none is lost.
 
 ** Getting up
 :PROPERTIES:
@@ -190,5 +242,7 @@ With a [[file:../substance/wounds.org][=wound3d=]] beside it, a bullet does thre
 - Walking and running are the animation's; a push takes over with the speed they had.
 - Fingers, toes and face are the animation's.
 - Entities with a scale have no body; use a rig of that size.
+- Builds are those of grown-ups. A rig of a child stands, but with the shares of a thin adult: heads of children are heavier.
+- Fat that hangs, and a belly that presses on the thighs, are hard shapes that got thicker.
 - What touches a living body is solved for ten rounds more than the rest of the world: a load from the ground takes about one for each joint on its way, and it begins each step with all of the load of the last one, however light the foot is. Nothing changes for a world without one.
 - Steps of 1/60 s: peaks of a landing are means over that time.
