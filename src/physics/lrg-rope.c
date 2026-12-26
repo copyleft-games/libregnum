@@ -30,6 +30,7 @@ struct _LrgRope
     gfloat    length;
     gfloat   *points;       /* 3 per point */
     gfloat   *previous;     /* 3 per point */
+    gfloat   *planes;       /* 5 per point, for one step: lrg_rope_set_point_plane () */
     gfloat    anchor_a[3];
     gfloat    anchor_b[3];
     gboolean  anchored;     /* the anchors were set and the rope laid out */
@@ -49,6 +50,7 @@ lrg_rope_finalize (GObject *object)
 
     g_free (self->points);
     g_free (self->previous);
+    g_free (self->planes);
 
     G_OBJECT_CLASS (lrg_rope_parent_class)->finalize (object);
 }
@@ -193,6 +195,36 @@ lrg_rope_reset (LrgRope *self)
     hang (self);
 }
 
+/* the planes of lrg_rope_set_point_plane () */
+static void
+hold_off (LrgRope *self)
+{
+    guint i;
+    guint k;
+
+    for (i = 0; i <= self->segments; i++)
+    {
+        const gfloat *plane = self->planes + i * 5;
+        gfloat *p = self->points + i * 3;
+        gfloat *q = self->previous + i * 3;
+        gfloat depth = plane[3] - plane[0] * p[0] - plane[1] * p[1] - plane[2] * p[2];
+        gfloat along = 0.0f;
+
+        if (plane[0] == 0.0f && plane[1] == 0.0f && plane[2] == 0.0f)
+            continue;
+        if (depth <= 0.0f)
+            continue;
+        for (k = 0; k < 3; k++)
+        {
+            p[k] += plane[k] * depth;
+            along += (p[k] - q[k]) * plane[k];
+        }
+        /* where it was goes along, so that it neither jumps off nor slides on for ever */
+        for (k = 0; k < 3; k++)
+            q[k] += along * plane[k] + plane[4] * (p[k] - q[k] - along * plane[k]);
+    }
+}
+
 /* one substep of @dt seconds */
 static void
 substep (LrgRope *self,
@@ -259,6 +291,8 @@ substep (LrgRope *self,
             for (i = 0; i < n; i++)
                 self->points[i * 3 + 1] = MAX (self->points[i * 3 + 1], self->floor_y);
         }
+        if (G_UNLIKELY (self->planes != NULL))
+            hold_off (self);
     }
     memcpy (self->points, self->anchor_a, 3 * sizeof (gfloat));
     memcpy (self->points + self->segments * 3, self->anchor_b, 3 * sizeof (gfloat));
@@ -279,6 +313,8 @@ lrg_rope_step (LrgRope *self,
         substep (self, dt);
         delta -= dt;
     }
+    if (G_UNLIKELY (self->planes != NULL))
+        memset (self->planes, 0, (gsize)(self->segments + 1) * 5 * sizeof (gfloat));
 }
 
 guint
@@ -315,4 +351,24 @@ lrg_rope_get_tension (LrgRope *self)
 
     chord = distance3 (self->anchor_a, self->anchor_b);
     return CLAMP (chord / self->length, 0.0f, 1.0f);
+}
+
+gboolean
+lrg_rope_set_point_plane (LrgRope      *self,
+                          guint         point,
+                          const gfloat *plane,
+                          gfloat        holds)
+{
+    gfloat size;
+
+    g_return_val_if_fail (LRG_IS_ROPE (self), FALSE);
+    g_return_val_if_fail (plane != NULL, FALSE);
+    size = plane[0] * plane[0] + plane[1] * plane[1] + plane[2] * plane[2];
+    if (point > self->segments || !isfinite (size) || !isfinite (plane[3]) || !isfinite (holds) || size < 0.98f || size > 1.02f)
+        return FALSE;
+    if (self->planes == NULL)
+        self->planes = g_new0 (gfloat, (gsize)(self->segments + 1) * 5);
+    memcpy (self->planes + point * 5, plane, 4 * sizeof (gfloat));
+    self->planes[point * 5 + 4] = CLAMP (holds, 0.0f, 1.0f);
+    return TRUE;
 }

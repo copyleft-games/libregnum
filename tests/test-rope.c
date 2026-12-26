@@ -207,6 +207,33 @@ test_reset_and_limits (void)
     lrg_rope_step (rope, 0.1f);
 }
 
+/* a rope over something that somebody else knows */
+static void
+test_rope_plane (void)
+{
+    g_autoptr(LrgRope) rope = lrg_rope_new (16, 1.2f);
+    const gfloat a[3] = { -0.4f, 1.0f, 0.0f }, b[3] = { 0.4f, 1.0f, 0.0f };
+    const gfloat plane[4] = { 0.0f, 1.0f, 0.0f, 0.9f }, none[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+    const gfloat *p;
+    guint i;
+
+    lrg_rope_set_anchors (rope, a, b);
+    g_assert_false (lrg_rope_set_point_plane (rope, 17, plane, 0.5f));
+    g_assert_false (lrg_rope_set_point_plane (rope, 8, none, 0.5f));
+    for (i = 0; i < 300; i++)
+    {
+        g_assert_true (lrg_rope_set_point_plane (rope, 8, plane, 0.5f));
+        lrg_rope_step (rope, 1.0f / 60.0f);
+    }
+    p = lrg_rope_get_points (rope, NULL);
+    g_assert_cmpfloat (p[8 * 3 + 1], >, 0.895f);
+    g_assert_cmpfloat (p[4 * 3 + 1], <, 0.9f);
+    /* it counts for one step */
+    for (i = 0; i < 300; i++)
+        lrg_rope_step (rope, 1.0f / 60.0f);
+    g_assert_cmpfloat (lrg_rope_get_points (rope, NULL)[8 * 3 + 1], <, 0.8f);
+}
+
 int
 main (int    argc,
       char **argv)
@@ -219,5 +246,6 @@ main (int    argc,
     g_test_add_func ("/rope/floor", test_floor);
     g_test_add_func ("/rope/follows-the-anchor", test_follows_the_anchor);
     g_test_add_func ("/rope/reset-and-limits", test_reset_and_limits);
+    g_test_add_func ("/rope/point-plane", test_rope_plane);
     return g_test_run ();
 }

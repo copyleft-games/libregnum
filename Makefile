@@ -745,6 +745,16 @@ PUBLIC_HEADERS := \
 	src/substance/lrg-strap-component.h \
 	src/substance/lrg-change-component.h \
 	src/substance/lrg-heap-component.h \
+	src/soft/lrg-soft-thing.h \
+	src/soft/lrg-soft-rods.h \
+	src/soft/lrg-soft-body.h \
+	src/soft/lrg-soft-world.h \
+	src/soft/lrg-soft-spring.h \
+	src/soft/lrg-soft-level.h \
+	src/soft/lrg-soft-net.h \
+	src/soft/lrg-rod-component.h \
+	src/soft/lrg-spring-component.h \
+	src/soft/lrg-soft-body-component.h \
 	src/ocean/lrg-sea.h \
 	src/ocean/lrg-sea-patch.h \
 	src/ocean/lrg-surf.h \
@@ -1979,6 +1989,18 @@ SOURCES := \
 	src/substance/lrg-strap-component.c \
 	src/substance/lrg-change-component.c \
 	src/substance/lrg-heap-component.c \
+	src/soft/lrg-soft-thing.c \
+	src/soft/lrg-soft-chain.c \
+	src/soft/lrg-soft-rods.c \
+	src/soft/lrg-soft-cage.c \
+	src/soft/lrg-soft-body.c \
+	src/soft/lrg-soft-world.c \
+	src/soft/lrg-soft-spring.c \
+	src/soft/lrg-soft-level.c \
+	src/soft/lrg-soft-net.c \
+	src/soft/lrg-rod-component.c \
+	src/soft/lrg-spring-component.c \
+	src/soft/lrg-soft-body-component.c \
 	src/depth/lrg-hull-parts.c \
 	src/depth/lrg-hull-shape.c \
 	src/depth/lrg-hull-look.c \
@@ -3965,6 +3987,7 @@ DOCS_CHECK_HEADERS := src/scripting/lrg-script-debugger.h src/scripting/lrg-scri
 	$(filter-out %-private.h,$(wildcard src/bond/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/depth/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/ocean/*.h)) \
+	$(filter-out %-private.h,$(wildcard src/soft/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/pixelart/*.h)) \
 	src/atlas/lrg-sprite-baker.h \
 	$(filter-out %-private.h,$(wildcard src/cinematic/*.h)) \

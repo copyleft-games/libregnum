@@ -55,7 +55,14 @@ _lrg_make_know_parts (void)
 		{ "decay", "shows", "1", 0.0, "what is rusty looks so; off until it is said" },
 		{ "heat", "shows", "1", 0.0, "what is charred looks so; off until it is said" },
 		{ "loose", "angle", "1", 1.0, "how steep sand and snow stand, by what their material says" },
-		{ "loose", "bearing", "1", 1.0, "how hard sand and snow are to press in" }
+		{ "loose", "bearing", "1", 1.0, "how hard sand and snow are to press in" },
+		{ "soft", "damping", "1", 1.0, "how fast swings die away, by what their material loses" },
+		{ "soft", "yielding", "1", 1.0, "how readily things stay bent and dented, up to 1; 0: never, and nothing snaps" },
+		{ "soft", "comes-back", "s", 1.5, "how long foam and flesh take to come back from a dent (a guess); 0: they do not" },
+		{ "soft", "tiring", "1", 1.0, "how fast springs tire of loads that go to and fro" },
+		{ "soft", "sagging", "1", 1.0, "how far springs give in to loads that stay (2 % for each ten times as long at their most: a guess)" },
+		{ "soft", "steps", "1", 4.0, "in how many parts a step of the level is worked out" },
+		{ "soft", "near", "m", 10.0, "up to where all of them are; what is twice as far takes fewer" }
 	};
 	guint i;
 

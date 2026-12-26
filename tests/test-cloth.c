@@ -775,6 +775,29 @@ test_cloth_component_physics (void)
 	g_assert_cmpfloat (closest, >=, 0.4f + 0.01f - 5e-3f);
 }
 
+/* a corner that somebody else keeps off something, for one step */
+static void
+test_vertex_plane (void)
+{
+	g_autoptr(LrgCloth) cloth = lrg_cloth_new_grid (4, 4, 0.3f, 0.3f);
+	const gfloat        plane[4] = { 0.0f, 1.0f, 0.0f, -0.5f }, none[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+	guint               i, k;
+
+	g_assert_false (lrg_cloth_set_vertex_plane (cloth, 16, plane));
+	g_assert_false (lrg_cloth_set_vertex_plane (cloth, 0, none));
+	for (i = 0; i < 120; i++)
+	{
+		for (k = 0; k < 16; k++)
+			g_assert_true (lrg_cloth_set_vertex_plane (cloth, k, plane));
+		lrg_cloth_step (cloth, 1.0f / 60.0f);
+	}
+	for (k = 0; k < 16; k++)
+		g_assert_cmpfloat (lrg_cloth_get_positions (cloth, NULL)[3 * k + 1], >, -0.501f);
+	for (i = 0; i < 30; i++)
+		lrg_cloth_step (cloth, 1.0f / 60.0f);
+	g_assert_cmpfloat (lrg_cloth_get_positions (cloth, NULL)[1], <, -0.6f);
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -797,5 +820,6 @@ main (int argc, char *argv[])
 	g_test_add_func ("/cloth/perf", test_cloth_perf);
 	g_test_add_func ("/cloth/component", test_cloth_component);
 	g_test_add_func ("/cloth/component/physics", test_cloth_component_physics);
+	g_test_add_func ("/cloth/vertex-plane", test_vertex_plane);
 	return g_test_run ();
 }

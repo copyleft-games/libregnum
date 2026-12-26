@@ -170,6 +170,7 @@ struct _LrgCloth
 	guint32    world_mask;
 	gfloat    *world_planes;   /* nx, ny, nz, d per particle */
 	guint8    *world_has;
+	gfloat    *own_planes;     /* 0.38: the same from lrg_cloth_set_vertex_plane (), for one step; no normal: none */
 	LrgPhysicsShape *probe;
 
 	/* self collision scratch */
@@ -423,6 +424,7 @@ free_geometry (LrgCloth *self)
 	g_clear_pointer (&self->hash_entries, g_free);
 	g_clear_pointer (&self->world_planes, g_free);
 	g_clear_pointer (&self->world_has, g_free);
+	g_clear_pointer (&self->own_planes, g_free);
 	self->hash_size = 0;
 	self->n_vertices = 0;
 	self->n_indices = 0;
@@ -2702,6 +2704,35 @@ solve_self_collision (LrgCloth *self)
 	}
 }
 
+/* What a plane of lrg_cloth_set_vertex_plane () does to a particle: as that of a body. */
+static gboolean
+hold_off (LrgCloth     *self,
+          const gfloat *plane,
+          gfloat       *p,
+          gfloat       *v,
+          gfloat        h)
+{
+	const gfloat depth = plane[3] - v3_dot (plane, p);
+	const gfloat vn = v3_dot (v, plane);
+	gfloat       vt[3];
+	gfloat       vt_len;
+	guint        k;
+
+	if (v3_dot (plane, plane) < 0.5f || depth <= 0.0f)
+		return FALSE;
+	for (k = 0; k < 3; k++)
+	{
+		p[k] += plane[k] * depth;
+		vt[k] = v[k] - vn * plane[k];
+	}
+	vt_len = v3_len (vt);
+	for (k = 0; k < 3 && vt_len > 0.0f; k++)
+		v[k] -= vt[k] * MIN (self->friction * depth / (vt_len * h), 1.0f);
+	for (k = 0; k < 3 && vn < 0.0f; k++)
+		v[k] -= vn * plane[k];
+	return TRUE;
+}
+
 /*
  * Jolt ApplyCollisionConstraintsAndUpdateVelocities, static-collider
  * branch: the XPBD velocity update, then every collider the particle
@@ -2795,6 +2826,8 @@ collide_and_update_velocities (LrgCloth *self,
 						v[k] -= vn * pl[k];
 			}
 		}
+		if (G_UNLIKELY (self->own_planes != NULL))
+			touched = hold_off (self, self->own_planes + 4 * i, p, v, h) || touched;
 		if (touched)
 			self->contact_count++;
 	}
@@ -2912,6 +2945,26 @@ find_world_planes (LrgCloth *self,
 	}
 }
 
+gboolean
+lrg_cloth_set_vertex_plane (LrgCloth     *self,
+                            guint         index,
+                            const gfloat *plane)
+{
+	gfloat length;
+
+	g_return_val_if_fail (LRG_IS_CLOTH (self), FALSE);
+	g_return_val_if_fail (plane != NULL, FALSE);
+	if (index >= self->n_vertices || !v3_finite (plane) || !isfinite (plane[3]))
+		return FALSE;
+	length = v3_len (plane);
+	if (length < 0.99f || length > 1.01f)
+		return FALSE;
+	if (self->own_planes == NULL)
+		self->own_planes = g_new0 (gfloat, 4 * (gsize) self->n_vertices);
+	memcpy (self->own_planes + 4 * index, plane, 4 * sizeof (gfloat));
+	return TRUE;
+}
+
 void
 lrg_cloth_set_dynamics_world (LrgCloth         *self,
                               LrgDynamicsWorld *world,
@@ -3023,6 +3076,9 @@ lrg_cloth_step (LrgCloth *self,
 			solve_self_collision (self);
 		collide_and_update_velocities (self, h);
 	}
+
+	if (G_UNLIKELY (self->own_planes != NULL))
+		memset (self->own_planes, 0, 4 * sizeof (gfloat) * self->n_vertices);
 
 	/* The step consumed the motion of the frame and the bones. */
 	memcpy (self->prev_xf, self->xf, sizeof (self->xf));

@@ -1,0 +1,766 @@
+/* lrg-soft-private.h
+ *
+ * Copyright 2026 Ben Doty
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * What the files of src/soft/ share.  Not installed.
+ *
+ * All of it is one implicit step: with x* what backward differences make of the two steps
+ * before, and b = 2h/3 (x* = x, b = h in a first step), the next place x solves
+ *
+ *     M (x - x^) / b^2 = forces (x),   x^ = x* + b v^,   v = (x - x*) / b
+ *
+ * by Newton's method with symmetric, positive matrices.
+ */
+
+#pragma once
+
+#include <math.h>
+#include <string.h>
+
+#include "lrg-soft-body.h"
+#include "lrg-soft-rods.h"
+#include "lrg-soft-thing.h"
+#include "lrg-soft-world.h"
+
+G_BEGIN_DECLS
+
+/* ==== small mathematics: columns are not used, matrices go by rows; quaternions x y z w ==== */
+
+static inline gdouble
+soft_dot (const gdouble *a,
+          const gdouble *b)
+{
+	return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+}
+
+static inline gdouble
+soft_length (const gdouble *a)
+{
+	return sqrt (soft_dot (a, a));
+}
+
+static inline void
+soft_cross (const gdouble *a,
+            const gdouble *b,
+            gdouble       *out)
+{
+	const gdouble x = a[1] * b[2] - a[2] * b[1];
+	const gdouble y = a[2] * b[0] - a[0] * b[2];
+
+	out[2] = a[0] * b[1] - a[1] * b[0];
+	out[0] = x;
+	out[1] = y;
+}
+
+static inline void
+soft_quat_multiply (const gdouble *a,
+                    const gdouble *b,
+                    gdouble       *out)
+{
+	const gdouble x = a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1];
+	const gdouble y = a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0];
+	const gdouble z = a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3];
+
+	out[3] = a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2];
+	out[0] = x;
+	out[1] = y;
+	out[2] = z;
+}
+
+static inline void
+soft_quat_normalize (gdouble *q)
+{
+	const gdouble size = sqrt (q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
+
+	if (size > 0.0)
+	{
+		q[0] /= size;
+		q[1] /= size;
+		q[2] /= size;
+		q[3] /= size;
+	}
+	else
+		q[3] = 1.0;
+}
+
+/* for what was saved: as it is, to the last bit, unless it is no turn at all */
+static inline gboolean
+soft_quat_is_good (const gdouble *q)
+{
+	const gdouble size = q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3];
+
+	return fabs (size - 1.0) < 1e-9;
+}
+
+/* the turn by the vector @r, radians */
+static inline void
+soft_quat_exp (const gdouble *r,
+               gdouble       *out)
+{
+	const gdouble h = 0.25 * soft_dot (r, r);       /* half the angle, squared */
+	gdouble       s, c;
+
+	if (h < 0.02)
+	{
+		/* mostly it is little: series, good to the last digits there */
+		s = 0.5 * (1.0 - h / 6.0 * (1.0 - h / 20.0 * (1.0 - h / 42.0 * (1.0 - h / 72.0))));
+		c = 1.0 - h / 2.0 * (1.0 - h / 12.0 * (1.0 - h / 30.0 * (1.0 - h / 56.0 * (1.0 - h / 90.0))));
+	}
+	else
+	{
+		const gdouble half = sqrt (h);
+
+		s = 0.5 * sin (half) / half;
+		c = cos (half);
+	}
+	out[0] = s * r[0];
+	out[1] = s * r[1];
+	out[2] = s * r[2];
+	out[3] = c;
+}
+
+/* the shorter way round */
+static inline void
+soft_quat_log (const gdouble *q,
+               gdouble       *out)
+{
+	const gdouble sign = q[3] < 0.0 ? -1.0 : 1.0;
+	const gdouble h = soft_dot (q, q);
+	gdouble       s;
+
+	if (h < 0.01)
+		/* the series of the arc sine */
+		s = sign * 2.0 * (1.0 + h * (1.0 / 6.0 + h * (3.0 / 40.0 + h * (15.0 / 336.0 + h * (105.0 / 3456.0 + h * (945.0 / 42240.0 + h * 10395.0 / 599040.0))))));
+	else
+		s = sign * 2.0 * atan2 (sqrt (h), sign * q[3]) / sqrt (h);
+
+	out[0] = s * q[0];
+	out[1] = s * q[1];
+	out[2] = s * q[2];
+}
+
+/* log (a b^-1): the turn in the world that takes b to a */
+static inline void
+soft_quat_between (const gdouble *a,
+                   const gdouble *b,
+                   gdouble       *out)
+{
+	const gdouble back[4] = { -b[0], -b[1], -b[2], b[3] };
+	gdouble       q[4];
+
+	soft_quat_multiply (a, back, q);
+	soft_quat_log (q, out);
+}
+
+/* q <- exp (r) q */
+static inline void
+soft_quat_turn (gdouble       *q,
+                const gdouble *r)
+{
+	gdouble by[4];
+
+	soft_quat_exp (r, by);
+	soft_quat_multiply (by, q, q);
+	soft_quat_normalize (q);
+}
+
+static inline void
+soft_quat_to_matrix (const gdouble *q,
+                     gdouble       *m)
+{
+	const gdouble x = q[0], y = q[1], z = q[2], w = q[3];
+
+	m[0] = 1.0 - 2.0 * (y * y + z * z);
+	m[1] = 2.0 * (x * y - z * w);
+	m[2] = 2.0 * (x * z + y * w);
+	m[3] = 2.0 * (x * y + z * w);
+	m[4] = 1.0 - 2.0 * (x * x + z * z);
+	m[5] = 2.0 * (y * z - x * w);
+	m[6] = 2.0 * (x * z - y * w);
+	m[7] = 2.0 * (y * z + x * w);
+	m[8] = 1.0 - 2.0 * (x * x + y * y);
+}
+
+static inline void
+soft_matrix_apply (const gdouble *m,
+                   const gdouble *v,
+                   gdouble       *out)
+{
+	const gdouble x = v[0], y = v[1], z = v[2];
+
+	out[0] = m[0] * x + m[1] * y + m[2] * z;
+	out[1] = m[3] * x + m[4] * y + m[5] * z;
+	out[2] = m[6] * x + m[7] * y + m[8] * z;
+}
+
+static inline void
+soft_matrix_apply_back (const gdouble *m,
+                        const gdouble *v,
+                        gdouble       *out)
+{
+	const gdouble x = v[0], y = v[1], z = v[2];
+
+	out[0] = m[0] * x + m[3] * y + m[6] * z;
+	out[1] = m[1] * x + m[4] * y + m[7] * z;
+	out[2] = m[2] * x + m[5] * y + m[8] * z;
+}
+
+static inline void
+soft_quat_apply (const gdouble *q,
+                 const gdouble *v,
+                 gdouble       *out)
+{
+	gdouble t[3];
+	gdouble u[3];
+
+	soft_cross (q, v, t);
+	t[0] *= 2.0;
+	t[1] *= 2.0;
+	t[2] *= 2.0;
+	soft_cross (q, t, u);
+	out[0] = v[0] + q[3] * t[0] + u[0];
+	out[1] = v[1] + q[3] * t[1] + u[1];
+	out[2] = v[2] + q[3] * t[2] + u[2];
+}
+
+static inline void
+soft_quat_apply_back (const gdouble *q,
+                      const gdouble *v,
+                      gdouble       *out)
+{
+	const gdouble back[4] = { -q[0], -q[1], -q[2], q[3] };
+
+	soft_quat_apply (back, v, out);
+}
+
+/* a 4 x 4 matrix by columns, as everybody else has it */
+G_GNUC_INTERNAL void _lrg_soft_read_matrix (const gfloat *matrix,
+                                            gdouble      *out_place,
+                                            gdouble      *out_turn);
+
+/* ==== things ==== */
+
+typedef struct _SoftNumbers SoftNumbers;
+
+/* what each kind of thing does its own way */
+typedef struct
+{
+	const gfloat * (*get_points)     (LrgSoftThing *self, guint *out_n_floats);
+	const gfloat * (*get_velocities) (LrgSoftThing *self, guint *out_n_floats);
+	gdouble        (*get_mass)       (LrgSoftThing *self);
+	void           (*get_energy)     (LrgSoftThing *self, gdouble *out_moving, gdouble *out_strained);
+	gboolean       (*push)           (LrgSoftThing *self, guint point, const gdouble *impulse);
+	gboolean       (*is_asleep)      (LrgSoftThing *self);
+	void           (*wake)           (LrgSoftThing *self);
+	void           (*renew)          (LrgSoftThing *self);      /* its material answers otherwise */
+	void           (*save)           (LrgSoftThing *self, LrgStateBuffer *buffer);
+	gboolean       (*load)           (LrgSoftThing *self, LrgStateBuffer *buffer);
+} SoftKind;
+
+typedef struct
+{
+	const SoftKind *kind;
+	LrgStuff       *stuff;
+	LrgSoftWorld   *world;           /* not owned */
+	gdouble         detail;
+	gboolean        others;
+	gboolean        itself;
+	gboolean        measured;        /* those are known */
+	gdouble         low[3], high[3];
+	guint           beside;          /* of the bodies beside it: another one when others are */
+} SoftThing;
+
+/* the largest strain that stays in rods */
+G_GNUC_INTERNAL gdouble     _lrg_soft_rods_get_set (LrgSoftRods *self);
+G_GNUC_INTERNAL SoftThing * _lrg_soft_thing_look (LrgSoftThing *self);
+G_GNUC_INTERNAL void        _lrg_soft_write      (LrgStateBuffer *buffer,
+                                                  const gdouble  *numbers,
+                                                  gsize           n);
+/* FALSE when there are not so many, or one of them is no number */
+G_GNUC_INTERNAL gboolean    _lrg_soft_read       (LrgStateBuffer *buffer,
+                                                  gdouble        *out_numbers,
+                                                  gsize           n);
+
+/* ==== one step ==== */
+
+typedef struct
+{
+	gdouble h;               /* s of a substep */
+	gdouble b;               /* 2h/3, or h in a first step */
+	gboolean first;          /* no step before this one to go by */
+	gdouble gravity[3];
+	gdouble air;             /* kg/m3 */
+	gdouble damping;         /* factors of the laws */
+	gdouble yielding;
+	gdouble comes_back;
+	gdouble at;              /* where in the step of the frame this substep ends, 0 to 1 */
+} SoftStep;
+
+/* A rigid body, or a collider, as the solver has it. */
+typedef struct
+{
+	guint    id;             /* LRG_DYNAMICS_WORLD_BODY: a collider */
+	gboolean moves;          /* is pushed by what it touches */
+	gboolean asleep;
+	gdouble  mass;
+	gdouble  inertia[9];     /* in the world, as at the start of the frame */
+	gdouble  x[3], q[4];     /* centre of mass */
+	gdouble  v[3], w[3];
+	gdouble  x1[3], q1[4];   /* a substep earlier */
+	gdouble  v1[3], w1[3];
+	gdouble  xs[3], qs[4];   /* x* */
+	gdouble  vh[3], wh[3];   /* v^ */
+	gdouble  start_x[3], start_q[4], start_v[3], start_w[3];
+	gdouble  gravity[3];
+	gdouble  outer[3], outer_w[3];   /* by the second, what others gave it in the frame before */
+	gdouble  last[3], last_w[3];     /* and before that */
+	gdouble  said_x[3], said_q[4], said_v[3], said_w[3];    /* what it was left with */
+	gdouble  later[3], later_w[3];   /* m/s, to be given after the step of the bodies */
+	gdouble  push[3];        /* N on it, a mean over the frame */
+	LrgPhysicsShape *shape;  /* not owned */
+	gdouble  place[3], turn[4];      /* of the shape */
+	guint    seen;           /* in which frame */
+	guint    number;         /* the same as long as it is known */
+	guint    at;             /* its six unknowns in the island */
+	gdouble  h;
+	gboolean gone_on;        /* there is a substep before this one */
+	gdouble  d[36];          /* its block */
+	gdouble  g[6];
+} SoftGuest;
+
+/* Rayleigh's quotient of how it moves, as the means of its two parts: over a swing that is
+ * the square of its pace, whatever hangs on it and wherever it is dented.  A loss factor says
+ * what is lost in a swing, however long that takes. */
+static inline gdouble
+soft_find_pace (gdouble *swing,
+                gdouble  strained,
+                gdouble  moving,
+                gdouble  lowest)
+{
+	swing[0] += 0.15 * (strained - swing[0]);
+	swing[1] += 0.15 * (moving - swing[1]);
+	return swing[1] > 0.0 ? CLAMP (swing[0] / swing[1], 1e-4 * lowest * lowest, 1e4 * lowest * lowest) : lowest * lowest;
+}
+
+/* ==== strands ==== */
+
+typedef struct
+{
+	LrgSoftHold how;
+	guint       frame;
+	guint       body;        /* LRG_DYNAMICS_WORLD_BODY: a frame */
+	gdouble     x[3];        /* in the space of what holds it */
+	gdouble     q[4];
+} SoftHold;
+
+typedef struct
+{
+	guint    first;
+	guint    n;              /* 0: gone */
+	SoftHold hold[2];
+	gdouble  bending;
+	gdouble  curl;
+	gdouble  flat;           /* width by thickness */
+	gboolean boxed;
+	gdouble  pace;           /* (rad/s)^2 it swings with now */
+	gdouble  swing[2];       /* what that is the quotient of, means over some substeps */
+	gdouble  lowest;         /* rad/s, about its lowest note */
+	gboolean fresh;          /* no step before */
+	gboolean asleep;
+	guint    quiet;          /* frames */
+	SoftGuest *guest[2];     /* only within a step */
+	gdouble  h;              /* s of the substep before */
+	gdouble  busy;           /* (m/s)^2 at its fastest in this frame */
+	gdouble  ridden;         /* J, twice: of bodies that lie on it */
+	gboolean leans;          /* on something that does not move */
+	guint    at;             /* its unknowns in the island */
+	guint    unit;           /* in this frame */
+	GArray  *touches;        /* SoftTouch; those of the frame before, for friction */
+	gboolean snaps;          /* at @snap_at, after the step */
+	guint    snap_at;
+} SoftStrand;
+
+typedef struct
+{
+	gdouble x[3];
+	gdouble q[4];
+	gdouble x0[3];           /* at the start of the frame */
+	gdouble q0[4];
+	gboolean known;
+} SoftFrame;
+
+/* numbers of the material as it is now */
+struct _SoftNumbers
+{
+	gdouble density;
+	gdouble stiffness;
+	gdouble shear;
+	gdouble poisson;
+	gdouble damping;
+	gdouble yields;          /* Pa, G_MAXDOUBLE: never */
+	gdouble breaks;
+	gdouble strain;          /* at break */
+	gdouble porosity;
+	gdouble wetness;
+};
+
+G_GNUC_INTERNAL void _lrg_soft_read_numbers (const LrgStuff *stuff,
+                                             SoftNumbers    *out);
+
+struct _LrgSoftRods
+{
+	LrgSoftThing parent_instance;
+
+	GArray   *strands;       /* SoftStrand */
+	GArray   *frames;        /* SoftFrame */
+	guint     n;             /* nodes in use, those of strands that are gone too */
+	guint     room;
+	guint     layout;
+	gdouble   drag;
+
+	/* by node */
+	gdouble  *x, *q, *v, *w;
+	gdouble  *x1, *q1, *v1, *w1;
+	gdouble  *xs, *qs, *vh, *wh;     /* x*, v^ */
+	gdouble  *radius;
+	gdouble  *extra;         /* kg/m */
+	gdouble  *mass;          /* kg of the node */
+	gdouble  *turns;         /* kg m2, three, in its own space */
+	gdouble  *force;         /* N/m */
+	gdouble  *air;           /* wind, m/s */
+	gdouble  *drags;         /* N s/m across, along */
+	gdouble  *still;         /* where it was when it began to be quiet */
+
+	/* by the piece after a node */
+	gdouble  *length;
+	gdouble  *stiff;         /* six: shear, shear, pull; bend, bend, twist */
+	gdouble  *made;          /* six: strain at rest, with its curl */
+	gdouble  *set;           /* six: what stayed */
+	gdouble  *strain;        /* six: now */
+	gdouble  *strain1;       /* a substep earlier */
+	gdouble  *stress;        /* six: N and N m */
+
+	/* the system */
+	gdouble  *d;             /* 36: K (i, i) */
+	gdouble  *e;             /* 36: K (i, i - 1) */
+	gdouble  *f;             /* 36: factors of the first */
+	gdouble  *l;             /* 36: of the second */
+	gdouble  *g;             /* 6 */
+	gdouble  *move;          /* 6: where to, while it is moved */
+
+	gfloat   *out_x, *out_v, *out_q, *out_r;
+	gboolean  told;          /* those are up to date */
+	SoftNumbers numbers;
+};
+
+/* masses and stiffness, when material, thickness or water changed */
+G_GNUC_INTERNAL void     _lrg_soft_rods_refresh     (LrgSoftRods      *self);
+/* at a new substep: x*, v^, first guess, ends that are held */
+G_GNUC_INTERNAL void     _lrg_soft_strand_predict   (LrgSoftRods      *self,
+                                                     SoftStrand       *strand,
+                                                     const SoftStep   *step);
+/* its matrix and gradient at x, without what touches it */
+G_GNUC_INTERNAL void     _lrg_soft_strand_assemble  (LrgSoftRods      *self,
+                                                     SoftStrand       *strand,
+                                                     const SoftStep   *step);
+/* what its ends add to the bodies that hold them: into d and g of those */
+G_GNUC_INTERNAL void     _lrg_soft_strand_load      (LrgSoftRods      *self,
+                                                     SoftStrand       *strand);
+/* FALSE when the matrix was no good */
+G_GNUC_INTERNAL gboolean _lrg_soft_strand_factor    (LrgSoftRods      *self,
+                                                     SoftStrand       *strand);
+/* solves in place; held unknowns come out as 0 */
+G_GNUC_INTERNAL void     _lrg_soft_strand_solve     (const LrgSoftRods *self,
+                                                     const SoftStrand *strand,
+                                                     gdouble          *r,
+                                                     guint             columns);
+/* out += K p, with bodies that hold it: @bodies [2] are their six numbers, NULL for none */
+G_GNUC_INTERNAL void     _lrg_soft_strand_apply     (const LrgSoftRods *self,
+                                                     const SoftStrand *strand,
+                                                     const gdouble    *p,
+                                                     const gdouble    *bodies[2],
+                                                     gdouble          *out,
+                                                     gdouble          *out_bodies[2]);
+/* the columns of K for the body at @end, six for each unknown */
+G_GNUC_INTERNAL void     _lrg_soft_strand_port      (const LrgSoftRods *self,
+                                                     const SoftStrand *strand,
+                                                     guint             end,
+                                                     gdouble          *out);
+/* what the body at @end feels of a displacement with @columns columns */
+G_GNUC_INTERNAL void     _lrg_soft_strand_port_back (const LrgSoftRods *self,
+                                                     const SoftStrand *strand,
+                                                     guint             end,
+                                                     const gdouble    *u,
+                                                     guint             columns,
+                                                     gdouble          *out);
+G_GNUC_INTERNAL gdouble  _lrg_soft_strand_move      (LrgSoftRods      *self,
+                                                     SoftStrand       *strand,
+                                                     const gdouble    *by,
+                                                     const SoftStep   *step);
+/* held ends go where their bodies are */
+G_GNUC_INTERNAL void     _lrg_soft_strand_follow    (LrgSoftRods      *self,
+                                                     SoftStrand       *strand,
+                                                     const SoftStep   *step);
+/* speeds, what stays bent, its pace; FALSE when it became nonsense and was put back */
+G_GNUC_INTERNAL gboolean _lrg_soft_strand_finish    (LrgSoftRods      *self,
+                                                     SoftStrand       *strand,
+                                                     const SoftStep   *step);
+/* the six strains of a piece between two nodes */
+G_GNUC_INTERNAL void     _lrg_soft_measure_piece    (const gdouble    *x1,
+                                                     const gdouble    *q1,
+                                                     const gdouble    *x2,
+                                                     const gdouble    *q2,
+                                                     gdouble           length,
+                                                     gdouble          *out);
+/* how a node may move by itself: bit 0 its place, bit 1 its turn */
+static inline guint
+_lrg_soft_strand_free (const SoftStrand *strand,
+                       guint             node)
+{
+	const LrgSoftHold how = node == 0 ? strand->hold[0].how : node == strand->n - 1u ? strand->hold[1].how : LRG_SOFT_HOLD_FREE;
+
+	return how == LRG_SOFT_HOLD_FREE ? 3u : how == LRG_SOFT_HOLD_PINNED ? 2u : 0u;
+}
+
+/* ==== soft bodies ==== */
+
+#define SOFT_NO_FRAME  (G_MAXUINT)
+#define SOFT_CUBE_MOST (128u)
+
+struct _LrgSoftBody
+{
+	LrgSoftThing parent_instance;
+
+	/* the cage: cubes of one size */
+	gdouble   size;
+	guint     n;             /* corners */
+	guint     n_cells;
+	guint    *cells;         /* eight corners for each: x fastest, then y, then z */
+	gdouble  *rest;          /* 3 for each corner */
+	gdouble  *x, *v, *x1, *v1, *xs, *vh;
+	gdouble  *still;         /* where it was when it began to be quiet */
+	gdouble  *mass;
+	guint    *held;          /* by which frame, SOFT_NO_FRAME */
+	gdouble  *held_at;       /* where in it */
+	GArray   *frames;        /* SoftFrame */
+
+	/* by cell */
+	gfloat   *solid;         /* how much of it is within the mesh */
+	gfloat   *fill;          /* how much of it is there, as stiffness counts it */
+	gdouble  *turn;          /* quaternion */
+	gfloat   *matrix;        /* the same, 9, by rows */
+	gfloat   *strained;      /* 24: displacement in its own space, now; and a step earlier */
+	gfloat   *strained1;
+	gdouble  *set;           /* six: strain that stayed; xx yy zz yz zx xy */
+	gfloat   *swell;         /* 24: dJ/dx */
+	gfloat   *firm;          /* what multiplies swell swell^T */
+	/* of one cell of stiffness 1 and size 1, less its even swelling: the few numbers that are
+	 * not 0 when the corners are put as sums and differences along x, y and z */
+	gfloat    cube[SOFT_CUBE_MOST];
+	guint8    cube_at[2 * SOFT_CUBE_MOST];     /* row and column */
+	guint     n_cube;
+	gfloat    corner[2];     /* and of the block of one corner: along itself, and between two ways */
+	gdouble   lame;          /* Pa, of even swelling */
+
+	/* the mesh */
+	guint     n_vertices;
+	guint     n_triangles;
+	guint    *triangles;
+	guint    *in_cell;
+	gfloat   *shares;        /* eight for each vertex */
+	gfloat   *out_x, *out_v, *out_n;
+	gboolean  told;
+
+	/* its skin, for touching: places spread over the mesh */
+	guint     n_skin;
+	guint    *skin_cell;
+	gfloat   *skin_shares;
+	gfloat   *skin_way;      /* which way it looks at rest */
+
+	/* how far inside, in the shape at rest */
+	gint      room[3];
+	gdouble   origin[3];
+	gdouble   low_rest[3];   /* of the cage */
+	gdouble   grain;         /* m between two samples */
+	gfloat   *inside;        /* m, above 0 within */
+	gint      cage[3];
+	gint     *cell_at;       /* of each cube of the grid, -1 */
+
+	/* gas */
+	gdouble   volume;        /* at rest, m3 */
+	gdouble   shell;         /* m; 0: solid */
+	gdouble   pressure;      /* Pa above the air outside, at rest */
+	gdouble   leak;          /* 1/s */
+	gdouble   gas;           /* share of what was in it at first */
+	gdouble   press;         /* now, above the air */
+	gdouble   gas_firm;      /* Pa/m3 */
+	gdouble  *gas_way;       /* dV/dx, 3 for each corner */
+
+	/* the system */
+	gdouble  *g;
+	gdouble  *block;         /* 9: its diagonal, then the inverse of that */
+
+	gdouble   pace;
+	gdouble   swing[2];
+	gdouble   lowest;
+	gdouble   h;
+	gboolean  let_go;        /* what it leaned on is gone since the last frame, or going */
+	gdouble   tame;          /* its stiffness by that of its material, 1 unless that is too much */
+	gdouble   b;             /* of this step */
+	gdouble   slow;          /* damping by stiffness in this step */
+	gdouble   busy;
+	gdouble   ridden;
+	gboolean  leans;
+	gboolean  leant;         /* a substep earlier */
+	gfloat   *boxes;         /* six for each cell: where it is, for probes */
+	gdouble   low[3], high[3];
+	gboolean  fresh;
+	gboolean  asleep;
+	guint     quiet;
+	guint     at;            /* its unknowns in the island */
+	guint     unit;          /* in this frame */
+	GArray   *touches;
+	SoftNumbers numbers;
+	gboolean  crumples;      /* a foam: yields when pressed together */
+	gboolean  recovers;
+};
+
+/* the share of its deflection that a load that stays takes from a spring for good in each ten
+ * times as long: a guess */
+#define SOFT_SAGGING      (0.02)
+/* measured with blocks that tumble: 20 cubes a step hold, 30 mostly */
+#define SOFT_MOST_CELLS   (20.0)
+/* the largest Poisson's ratio that is worked out */
+#define SOFT_MOST_POISSON (0.49)
+
+/* mass and the matrix of a cube, when the material or what is in it changed */
+G_GNUC_INTERNAL void     _lrg_soft_body_refresh      (LrgSoftBody    *self);
+/* the turn nearest to a matrix, from @q on */
+G_GNUC_INTERNAL void     _lrg_soft_find_turn         (const gdouble  *f,
+                                                      gdouble        *q);
+G_GNUC_INTERNAL gdouble  _lrg_soft_body_measure_volume (LrgSoftBody  *self);
+G_GNUC_INTERNAL gdouble  _lrg_soft_body_measure_energy (LrgSoftBody  *self);
+G_GNUC_INTERNAL void     _lrg_soft_body_predict      (LrgSoftBody    *self,
+                                                      const SoftStep *step);
+G_GNUC_INTERNAL void     _lrg_soft_body_assemble     (LrgSoftBody    *self,
+                                                      const SoftStep *step);
+/* once what touches it is in its blocks */
+G_GNUC_INTERNAL gboolean _lrg_soft_body_factor       (LrgSoftBody    *self);
+G_GNUC_INTERNAL void     _lrg_soft_body_precondition (LrgSoftBody    *self,
+                                                      const gdouble  *r,
+                                                      gdouble        *out);
+G_GNUC_INTERNAL void     _lrg_soft_body_apply        (LrgSoftBody    *self,
+                                                      const gdouble  *p,
+                                                      gdouble        *out);
+G_GNUC_INTERNAL gdouble  _lrg_soft_body_move         (LrgSoftBody    *self,
+                                                      const gdouble  *by);
+G_GNUC_INTERNAL gboolean _lrg_soft_body_finish       (LrgSoftBody    *self,
+                                                      const SoftStep *step);
+G_GNUC_INTERNAL void     _lrg_soft_body_end_step     (LrgSoftBody    *self);
+/* a place in the world against its skin: FALSE when it is further out than @reach.  The
+ * depth is above 0 within; the normal goes out. */
+G_GNUC_INTERNAL gboolean _lrg_soft_body_probe        (LrgSoftBody    *self,
+                                                      const gdouble  *place,
+                                                      gdouble         reach,
+                                                      gint            not_near,     /* a skin place, or -1 */
+                                                      guint          *out_cell,
+                                                      gfloat         *out_shares,
+                                                      gdouble        *out_depth,
+                                                      gdouble        *out_normal);
+/* the way out at a place of the shape at rest */
+G_GNUC_INTERNAL void     _lrg_soft_body_find_way_out (const LrgSoftBody *self,
+                                                      const gdouble  *rest,
+                                                      gfloat         *out);
+/* before a frame of probes: where its cells are now */
+G_GNUC_INTERNAL void     _lrg_soft_body_sort_cells   (LrgSoftBody    *self);
+
+/* ==== what touches ==== */
+
+typedef enum
+{
+	SOFT_SIDE_NONE,
+	SOFT_SIDE_STRAND,
+	SOFT_SIDE_CELL,
+	SOFT_SIDE_BODY,
+	SOFT_SIDE_GRAIN
+} SoftSideKind;
+
+/* a point of cloth or rope */
+typedef struct
+{
+	GObject *owner;
+	guint    index;
+	gdouble  mass;
+	gdouble  x[3], v[3], xs[3], vh[3], x1[3], v1[3];
+	gdouble  block[9];       /* its block, then the inverse of that */
+	gdouble  g[12];          /* what pulls at it, and its block as it was */
+	guint    at;
+	gdouble  weight[3];      /* gravity as it has it */
+	gfloat   plane[4];       /* what it is kept off: the nearest of all it may run into */
+	gdouble  near;           /* m from there to that thing itself */
+	gdouble  holds;
+	gboolean kept;
+} SoftGrain;
+
+typedef struct
+{
+	SoftSideKind  kind;
+	union
+	{
+		struct { LrgSoftRods *rods; SoftStrand *strand; guint node; gdouble share; } strand;   /* share: of the node after */
+		struct { LrgSoftBody *body; guint cell; const gfloat *shares; gfloat own[8]; } cell;
+		struct { SoftGuest *guest; gdouble at[3]; } body;                                     /* in its space */
+		SoftGrain *grain;
+	} on;
+} SoftSide;
+
+typedef struct
+{
+	guint64  key;            /* who with whom, for the frame after */
+	SoftSide a, b;
+	gdouble  normal[3];      /* from b to a; in the space of a body that is b */
+	gdouble  thick;          /* m between the two when they touch */
+	gdouble  apart;          /* m that they were apart when they were found; only of grains */
+	gdouble  firm;           /* N/m */
+	gdouble  hold;           /* friction */
+	gdouble  slide;
+	gdouble  slip[3];        /* m that they are strained along each other */
+	gdouble  slipped[3];     /* the same at the start of the substep */
+	gdouble  before[3];      /* a - b then */
+	gdouble  ease;           /* m let through, so that what starts inside comes out slowly */
+	gdouble  kept;           /* m let through because it was not so deep a frame ago */
+	gdouble  gap;            /* m, when it was looked at last */
+	gboolean slides;
+	gboolean on;
+	gboolean stays;          /* it would still be pressed where the last solution takes it */
+	gdouble  went;           /* m it had slid when it was looked at; 0: it holds */
+	gboolean lone;           /* the other side does not move, and the matrix of the first has it */
+	gdouble  force[3];       /* N on a */
+	gdouble  h[9];           /* its matrix */
+	gdouble  now[3];         /* normal in the world */
+	gdouble  arms[2][3];     /* from what turns to where it touches, for each side */
+} SoftTouch;
+
+/* the frames are where they were to go; what snapped is cut */
+G_GNUC_INTERNAL void     _lrg_soft_rods_end_step    (LrgSoftRods      *self);
+
+/* ==== the world, for things ==== */
+
+/* the centre of mass of a body and how it is turned; FALSE when there is none */
+G_GNUC_INTERNAL gboolean _lrg_soft_world_get_pose   (LrgSoftWorld     *self,
+                                                     guint             body,
+                                                     gdouble          *out_x,
+                                                     gdouble          *out_q);
+
+/* the symmetric 6 x 6 matrix as L L^T; FALSE when it has none */
+G_GNUC_INTERNAL gboolean _lrg_soft_factor   (const gdouble *a,
+                                             gdouble       *out,
+                                             guint          n);
+G_GNUC_INTERNAL void     _lrg_soft_solve    (const gdouble *l,
+                                             guint          n,
+                                             gdouble       *r,
+                                             guint          columns);
+
+G_END_DECLS
