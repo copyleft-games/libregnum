@@ -1,0 +1,20 @@
+type: material
+title: Down on a duck, below the feathers
+based-on: down
+fibre-radius: 5 um
+coat-depth: 20 mm
+coat-wet-depth: 0.12
+coat-mass: 0.2 kg/m2
+water-angle: 100 degrees
+water-angle-spread: 45 degrees
+water-angle-bare: 78 degrees
+water-angle-bare-spread: 50 degrees
+fibre-soaks: 0.3
+swelling: 0.32
+fibre-density: 1310 kg/m3
+fibre-stiffness: 2.5 GPa
+water-diffusivity: 4.5e-13 m2/s
+sources:
+  "guess: as the density of down; wet it falls together": coat-depth, coat-mass, coat-wet-depth
+  "guess: as the barbules of feathers, but for the wax": fibre-radius, water-angle, water-angle-spread, water-angle-bare, water-angle-bare-spread
+  "guess: as hair, which is nearly the same stuff": fibre-soaks, swelling, fibre-density, water-diffusivity, fibre-stiffness

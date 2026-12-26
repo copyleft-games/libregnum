@@ -45,4 +45,8 @@ G_GNUC_INTERNAL gboolean _lrg_groom_component_get_tint (LrgGroomComponent *self,
 G_GNUC_INTERNAL void _lrg_groom_coat_get_tint (LrgGroomCoat *coat,
                                                gfloat       *out);
 
+/* Draws the coat without one of its layers. */
+G_GNUC_INTERNAL void _lrg_groom_component_leave_out (LrgGroomComponent *self,
+                                                     guint              layer);
+
 G_END_DECLS

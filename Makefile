@@ -691,6 +691,8 @@ PUBLIC_HEADERS := \
 	src/substance/lrg-condition-surface.h \
 	src/substance/lrg-condition-settings.h \
 	src/substance/lrg-condition-traits.h \
+	src/substance/lrg-coat-law.h \
+	src/substance/lrg-coat-water.h \
 	src/substance/lrg-condition.h \
 	src/substance/lrg-condition-store.h \
 	src/substance/lrg-condition-component.h \
@@ -784,7 +786,9 @@ PUBLIC_HEADERS := \
 	src/groom/lrg-groom-layer.h \
 	src/groom/lrg-groom-coat.h \
 	src/groom/lrg-groom.h \
+	src/groom/lrg-groom-motion.h \
 	src/groom/lrg-groom-component.h \
+	src/groom/lrg-coat-water-component.h \
 	src/scripting/lrg-scripting.h \
 	src/scripting/lrg-scripting-manager.h \
 	src/scripting/lrg-script-module.h \
@@ -1831,6 +1835,7 @@ SOURCES := \
 	src/animation/lrg-motion.c \
 	src/person/lrg-person.c \
 	src/person/lrg-person-component.c \
+	src/person/lrg-person-hair.c \
 	src/person/lrg-person-limp.c \
 	src/substance/lrg-substance-unit.c \
 	src/substance/lrg-substance-rule.c \
@@ -1937,6 +1942,8 @@ SOURCES := \
 	src/substance/lrg-condition-flow.c \
 	src/substance/lrg-condition-settings.c \
 	src/substance/lrg-condition-traits.c \
+	src/substance/lrg-coat-law.c \
+	src/substance/lrg-coat-water.c \
 	src/substance/lrg-condition.c \
 	src/substance/lrg-condition-store.c \
 	src/substance/lrg-condition-component.c \
@@ -2062,8 +2069,11 @@ SOURCES := \
 	src/groom/lrg-groom-layer.c \
 	src/groom/lrg-groom-grow.c \
 	src/groom/lrg-groom-coat.c \
+	src/groom/lrg-groom-live.c \
+	src/groom/lrg-groom-motion.c \
 	src/groom/lrg-groom.c \
 	src/groom/lrg-groom-component.c \
+	src/groom/lrg-coat-water-component.c \
 	src/scripting/lrg-scripting.c \
 	src/scripting/lrg-scriptable.c \
 	src/scripting/lrg-scripting-manager.c \

@@ -1622,6 +1622,60 @@ test_hair_material (void)
 
 /* A mirror shows the body in its pose and where it is: on a bench behind the
  * camera, and not at rest where its entity stands. */
+/* the hair that swings below @entity, NULL when there is none */
+static LrgGroomMotion *
+find_swinging (LrgEntity3D *entity)
+{
+	g_autoptr(GPtrArray) children = lrg_entity3d_get_children (entity);
+	guint                i;
+
+	for (i = 0; i < children->len; i++)
+	{
+		LrgComponent *fur = lrg_entity3d_get_component (g_ptr_array_index (children, i), LRG_TYPE_GROOM_COMPONENT);
+
+		if (fur != NULL && lrg_groom_component_get_motion (LRG_GROOM_COMPONENT (fur)) != NULL)
+			return lrg_groom_component_get_motion (LRG_GROOM_COMPONENT (fur));
+	}
+	return NULL;
+}
+
+/* with the part "strands" on, long hair of a person is worked out; off, it is cards as before */
+static void
+test_strands (void)
+{
+	LrgSubstanceParts   *parts = lrg_substance_parts_get_default ();
+	Stage                s;
+	LrgGroomMotion      *hair;
+	LrgGroomMotionReport r;
+	gdouble              still;
+
+	stage_begin (&s);
+	run (&s, 0.5f, 0.0f);
+	g_assert_nonnull (lrg_person_component_get_person (s.person));
+	g_assert_null (find_swinging (s.entity));
+
+	lrg_substance_parts_set (parts, "strands", LRG_SUBSTANCE_SWITCH_ON);
+	run (&s, 0.5f, 0.0f);
+	hair = find_swinging (s.entity);
+	g_assert_nonnull (hair);
+	lrg_groom_motion_get_report (hair, &r);
+	g_assert_cmpuint (r.guides, >, 0);
+	g_assert_cmpuint (r.strands, >=, r.guides);
+	still = r.lag;
+	/* the wind of the person reaches it */
+	g_object_set (s.person, "wind", "0 0 12", NULL);
+	run (&s, 0.7f, 0.0f);
+	lrg_groom_motion_get_report (hair, &r);
+	g_test_message ("%u guides for %u strands: tips %.2f mm away in still air, %.2f in 12 m/s", r.guides, r.strands, 1000.0 * still, 1000.0 * r.lag);
+	g_assert_cmpfloat (r.lag, >, still + 0.0005);
+
+	lrg_substance_parts_set (parts, "strands", LRG_SUBSTANCE_SWITCH_OFF);
+	run (&s, 0.1f, 0.0f);
+	g_assert_null (find_swinging (s.entity));
+	lrg_substance_parts_set (parts, "strands", LRG_SUBSTANCE_SWITCH_UNSAID);
+	stage_end (&s);
+}
+
 static void
 test_mirror (void)
 {
@@ -1770,6 +1824,7 @@ main (int   argc,
 	g_test_add_func ("/person/ride", test_ride);
 	g_test_add_func ("/person/no-wait", test_no_wait);
 	g_test_add_func ("/person/hair-material", test_hair_material);
+	g_test_add_func ("/person/strands", test_strands);
 	g_test_add_func ("/person/cache", test_cache);
 	g_test_add_func ("/person/rig-changes", test_rig_changes);
 	g_test_add_func ("/person/dropped", test_dropped);

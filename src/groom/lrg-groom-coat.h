@@ -17,6 +17,7 @@
 
 #include <glib-object.h>
 #include <graylib.h>
+#include "../substance/lrg-coat-water.h"
 #include "../lrg-version.h"
 #include "../lrg-types.h"
 #include "../graphics/lrg-material.h"
@@ -205,6 +206,27 @@ LRG_AVAILABLE_IN_ALL
 LrgMeshData * lrg_groom_coat_layer_to_mesh (LrgGroomCoat   *self,
                                             guint           layer,
                                             LrgGroomDetail  detail);
+
+/**
+ * lrg_groom_coat_layer_to_wet_mesh:
+ * @self: an #LrgGroomCoat
+ * @layer: a layer of the coat
+ * @detail: how finely
+ * @water: where it is wet; its surface is the skin the coat grew on
+ *
+ * lrg_groom_coat_layer_to_mesh() as water makes it look: hairs gathered into locks,
+ * lying down, darker.  The alpha of the colours is 1 where it is dry and 0.6 where it
+ * shines most, for the shader of #LrgGroomComponent.
+ *
+ * Returns: (transfer full) (nullable): the mesh
+ *
+ * Since: 0.38
+ */
+LRG_AVAILABLE_IN_ALL
+LrgMeshData * lrg_groom_coat_layer_to_wet_mesh (LrgGroomCoat   *self,
+                                                guint           layer,
+                                                LrgGroomDetail  detail,
+                                                LrgCoatWater   *water);
 
 /**
  * lrg_groom_coat_layer_to_instances:

@@ -1,0 +1,31 @@
+# portrait.rlevel - examples/strands.c
+#
+# Copyright 2026 Ben Doty
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Somebody before a wall.
+type: level
+name: strands-portrait
+default_view: 3d
+environment:
+  sky: {source: equirect, path: day.backdrop.yaml}
+  ibl: {enabled: true, resolution: 256, diffuse_intensity: 0.7, specular_intensity: 0.7}
+  ambient: {color: [0.50, 0.52, 0.55], intensity: 0.3}
+  render_quality: {level: photoreal, exposure_compensation: 0.0, dynamic_resolution: false}
+nodes:
+  - name: Sun
+    guid: d5000000-0000-4000-8000-000000000301
+    transform: {rotation: [-0.80, 0.70, 0]}
+    visual: {kind: light, params: {light_type: directional, cast_shadows: true, intensity: 2.6}}
+  - name: Camera
+    guid: d5000000-0000-4000-8000-000000000302
+    transform: {location: [0, 1.6, 1.0]}
+    visual: {kind: camera, params: {fov: 30, near: 0.02}}
+  - name: Floor
+    guid: d5000000-0000-4000-8000-000000000403
+    transform: {location: [0, -0.05, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.16, 0.15, 0.14, 1.0], roughness: 0.7}, params: {size_x: 40, size_y: 0.1, size_z: 40}}
+  - name: Wall
+    guid: d5000000-0000-4000-8000-000000000404
+    transform: {location: [0, 2.0, -3.0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.16, 0.19, 0.20, 1.0], roughness: 0.9}, params: {size_x: 40, size_y: 6, size_z: 0.1}}

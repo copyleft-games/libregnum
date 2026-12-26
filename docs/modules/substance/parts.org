@@ -25,6 +25,8 @@ Every part of the material system is off until you switch it on. A game that say
 | =bleeding= | wounds bleed: clothes soak, floors get pools |
 | =ballistics= | what flies keeps its balance or turns over, and [[file:ballistics.org][glances off]] what it meets at a slant |
 | =striking= | [[file:striking.org][two that strike each other]] share one blow by what both are made of; nails can be driven |
+| =coats= | hair, fur, wool and feathers [[file:../groom/index.org::#groom-water][keep water out or let it in]], clump, get heavy, drip and dry |
+| =strands= | hair, manes and tails near by [[file:../groom/index.org::#groom-motion][swing by the soft solver]]; the others follow |
 | =bending= | what is bent goes by [[file:grain.org::#substance-section-laws][laws nearer to life]]: rubber in a curve, wood crumples |
 | =soft= | [[file:../soft/index.org][what gives springs back]] or stays bent: =rod3d=, =spring3d=, =softbody3d= |
 

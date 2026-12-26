@@ -46,5 +46,6 @@ Suspension and tyres; hair that grows, is cut and becomes yarn, rope and cloth; 
 |-------+-------|
 | 1 | done 2026-12-25: [[file:../modules/soft/index.org][the module]]; tearing of soft bodies is open |
 | 2 | started 2026-12-25 |
-| 3 | research and the law of water started 2026-12-25; strands wait for 1 |
-| 4 to 6 | wait for 1 and 2 |
+| 3 | done 2026-12-25: [[file:../modules/groom/index.org::#groom-water][water]] and [[file:../modules/groom/index.org::#groom-motion][motion]] of hair, fur and feathers; open: clothes that move under hair, saving of =coat-water3d= |
+| 4 | started 2026-12-25 |
+| 5, 6 | wait for 2 and 4 |

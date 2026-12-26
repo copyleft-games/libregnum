@@ -120,6 +120,7 @@
 #include "../substance/lrg-condition-component.h"
 #include "../world3d/components/lrg-lamp-component.h"
 #include "../groom/lrg-groom-component.h"
+#include "../groom/lrg-coat-water-component.h"
 #include "../landscape/lrg-landscape-component.h"
 #include "../world3d/components/lrg-destructible-terrain-component.h"
 #include "../world3d/components/lrg-ai-component.h"
@@ -605,6 +606,7 @@ static const LrgRegistryBuiltin builtin_catalog[] = {
     { "deformable3d",              lrg_deformable_component_get_type },
     { "sculpt3d",                  lrg_sculpt_component_get_type },
     { "groom3d",                   lrg_groom_component_get_type },
+    { "coat-water3d",              lrg_coat_water_component_get_type },
     { "material-parts3d",          lrg_substance_parts_component_get_type },
     { "air-surface3d",             lrg_air_surface_component_get_type },
     { "air3d",                     lrg_air_component_get_type },
