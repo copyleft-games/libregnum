@@ -5,7 +5,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
  * LrgGroomMotion: hair that swings.  A few strands of a coat, its guides, are worked out
- * as rods by the soft solver; all others follow the guides round them.
+ * one by one; all others follow the guides round them.
  */
 
 #pragma once
@@ -119,8 +119,8 @@ LrgSoftRods * lrg_groom_motion_get_rods (LrgGroomMotion *self);
  * @self: an #LrgGroomMotion
  * @skin: (nullable): the mesh it grew on; %NULL for none that is in the way
  *
- * Keeps the strands off the skin: a coarse field of the distance to it, 32 cells along
- * its longest side, for those that follow, and balls that fill it for the guides.
+ * Keeps the strands off the skin: guides and those that follow go by a field of the
+ * distance to it.
  *
  * Since: 0.40
  */

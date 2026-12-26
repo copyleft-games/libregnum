@@ -797,6 +797,7 @@ PUBLIC_HEADERS := \
 	src/groom/lrg-groom-coat.h \
 	src/groom/lrg-groom.h \
 	src/groom/lrg-groom-motion.h \
+	src/groom/lrg-hair-style.h \
 	src/groom/lrg-groom-component.h \
 	src/groom/lrg-coat-water-component.h \
 	src/scripting/lrg-scripting.h \
@@ -1857,6 +1858,7 @@ SOURCES := \
 	src/person/lrg-person.c \
 	src/person/lrg-person-component.c \
 	src/person/lrg-person-hair.c \
+	src/person/lrg-person-near.c \
 	src/person/lrg-person-skin.c \
 	src/person/lrg-living-component.c \
 	src/person/lrg-flesh-component.c \
@@ -2109,6 +2111,10 @@ SOURCES := \
 	src/groom/lrg-groom-coat.c \
 	src/groom/lrg-groom-live.c \
 	src/groom/lrg-groom-motion.c \
+	src/groom/lrg-groom-near.c \
+	src/groom/lrg-groom-solve.c \
+	src/groom/lrg-groom-body.c \
+	src/groom/lrg-hair-style.c \
 	src/groom/lrg-groom.c \
 	src/groom/lrg-groom-component.c \
 	src/groom/lrg-coat-water-component.c \
@@ -4129,9 +4135,10 @@ ifeq ($(BUILD_EDITOR_UI),1)
 endif
 endif
 	# The materials of the engine: text files that games and mods may build on
-	@$(MKDIR_P) $(DESTDIR)$(DATADIR)/libregnum/materials $(DESTDIR)$(DATADIR)/libregnum/changes
+	@$(MKDIR_P) $(DESTDIR)$(DATADIR)/libregnum/materials $(DESTDIR)$(DATADIR)/libregnum/changes $(DESTDIR)$(DATADIR)/libregnum/hair
 	$(INSTALL_DATA) data/materials/*.yaml $(DESTDIR)$(DATADIR)/libregnum/materials/
 	$(INSTALL_DATA) data/changes/*.yaml $(DESTDIR)$(DATADIR)/libregnum/changes/
+	$(INSTALL_DATA) data/hair/*.yaml $(DESTDIR)$(DATADIR)/libregnum/hair/
 ifeq ($(BUILD_EDITOR),1)
 	@$(MAKE) --no-print-directory lrgeditorctl
 	@$(MKDIR_P) $(DESTDIR)$(BINDIR)
@@ -4179,7 +4186,7 @@ uninstall:
 	$(RM) $(DESTDIR)$(BINDIR)/lrgmaterial$(EXE_EXT)
 	$(RM) $(DESTDIR)$(BINDIR)/lrgeditor$(EXE_EXT)
 	$(RM) $(DESTDIR)$(DATADIR)/emacs/site-lisp/libregnum.el
-	$(RM) -r $(DESTDIR)$(DATADIR)/libregnum/materials $(DESTDIR)$(DATADIR)/libregnum/changes
+	$(RM) -r $(DESTDIR)$(DATADIR)/libregnum/materials $(DESTDIR)$(DATADIR)/libregnum/changes $(DESTDIR)$(DATADIR)/libregnum/hair
 	$(RM) $(DESTDIR)$(DATADIR)/libregnum/editor/themes/catppuccin-macchiato.yaml $(DESTDIR)$(DATADIR)/libregnum/editor/themes/catppuccin-frappe.yaml
 	$(RM) $(DESTDIR)$(BINDIR)/lrgeditorctl$(EXE_EXT)
 	$(RM) $(DESTDIR)$(DATADIR)/bash-completion/completions/lrgeditorctl

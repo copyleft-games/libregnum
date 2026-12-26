@@ -10,9 +10,11 @@
 
 #pragma once
 
+#include "../groom/lrg-groom-near-private.h"
 #include "../physics/lrg-cloth-private.h"
 #include "../soft/lrg-flesh.h"
 #include "../world3d/lrg-world3d.h"
+#include "lrg-flesh-component.h"
 #include "lrg-person.h"
 
 G_BEGIN_DECLS
@@ -27,8 +29,22 @@ G_GNUC_INTERNAL
 PersonSkin * _lrg_person_skin_new     (LrgPerson      *person,
                                        LrgFlesh       *flesh,
                                        gfloat          swell);
+/* The same for hair: all of it, with what lies below clothes and their inner sides, and
+ * corners as they are drawn.  @flesh: nullable.  Only _lrg_person_skin_pose () and
+ * _lrg_person_skin_look_later () are for it. */
+G_GNUC_INTERNAL
+PersonSkin * _lrg_person_skin_new_for_hair (LrgPerson *person,
+                                       LrgRig         *rig,
+                                       LrgFlesh       *flesh,
+                                       gfloat          swell);
 G_GNUC_INTERNAL
 void         _lrg_person_skin_free    (PersonSkin     *self);
+/* Hair at @points, 3 numbers each on the body as it was made: cloth lies on it, so much above
+ * the skin. */
+G_GNUC_INTERNAL
+void         _lrg_person_skin_pad     (PersonSkin     *self,
+                                       const gfloat   *points,
+                                       guint           n);
 /* The bones as they are from now on, 16 numbers each, from the body as it was made to the
  * world; @dt: s since the last time.  Nothing is worked out until somebody asks. */
 G_GNUC_INTERNAL
@@ -76,11 +92,28 @@ void         _lrg_person_skin_get     (PersonSkin     *self,
 G_GNUC_INTERNAL
 gfloat       _lrg_person_skin_get_room (PersonSkin    *self,
                                        const gfloat   *point);
+/* Finds what of one made for hair is near the places of @spots, on the thread that works out
+ * @motion and with a copy of how it stands.  @leave: (nullable): 1 for each corner that does not
+ * count.  mark (): 1 for each corner that one of @bones moves most; to be freed. */
+G_GNUC_INTERNAL
+void         _lrg_person_skin_look_later (PersonSkin     *self,
+                                          LrgGroomMotion *motion,
+                                          GroomSpots     *spots,
+                                          const guint8   *leave,
+                                          gfloat          grip);
+G_GNUC_INTERNAL
+guint8 *     _lrg_person_skin_mark    (PersonSkin     *self,
+                                       const gboolean *bones);
 G_GNUC_INTERNAL
 guint        _lrg_person_skin_get_n   (PersonSkin     *self,
                                        guint          *out_triangles);
 
 /* ==== lrg-flesh-component.c ==== */
+
+/* whether a body in physics is a part of them, or what they walk about in */
+G_GNUC_INTERNAL
+gboolean     _lrg_flesh_component_is_part   (LrgFleshComponent *self,
+                                             guint              body);
 
 /* What the people of a level do to a cloth3d before it steps by @step.  Returns at once when
  * nobody there has flesh. */

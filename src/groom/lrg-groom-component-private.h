@@ -57,4 +57,8 @@ G_GNUC_INTERNAL void _lrg_groom_component_bend_skin (LrgGroomComponent *self,
                                                      guint              n_joints,
                                                      const gfloat      *frame);
 
+/* Hair on an entity of its own belongs to @whose: their bodies are no obstacles to it. */
+G_GNUC_INTERNAL void _lrg_groom_component_set_whose (LrgGroomComponent *self,
+                                                     LrgEntity3D       *whose);
+
 G_END_DECLS

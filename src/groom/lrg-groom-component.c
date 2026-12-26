@@ -24,6 +24,8 @@
 #include "../substance/lrg-condition-look-private.h"
 #include "../substance/lrg-coat-private.h"
 #include "lrg-groom-component-private.h"
+#include "lrg-groom-motion-private.h"
+#include "lrg-groom-near-private.h"
 #include "../core/lrg-math3d.h"
 #include "../graphics/lrg-draw-cull-private.h"
 #include "../graphics/lrg-shader-asset.h"
@@ -99,6 +101,7 @@ struct _LrgGroomComponent
 
 	/* hair that swings */
 	LrgGroomMotion *swing;
+	LrgEntity3D    *whose;            /* it belongs to, when not the one it is on; weak */
 	gboolean        own_motion;       /* made here, for the part "strands" */
 	gboolean        motion_failed;
 	guint           guides;
@@ -110,6 +113,7 @@ struct _LrgGroomComponent
 	guint           asked;            /* generation of the parts */
 	gboolean        swings;           /* the part is on */
 	gboolean        is_far;
+	guint           thin;             /* one guide in this many is worked out */
 	guint64         without;          /* layers that are left out, as bits */
 	GrlTexture     *shifts;
 	GrlTexture     *field;
@@ -178,19 +182,12 @@ static const gchar sway_vertex[] =
 	"    gl_Position = mvp * vec4(p, 1.0);\n"
 	"}\n";
 
-/* The strands that follow guides: lrg_groom_motion_move_mesh() has the same, keep them in
- * step.  The four guides of a vertex come where a body has its bones. */
+/* The strands that follow guides: carry_place () in lrg-groom-motion.c has the same, keep them
+ * in step.  The four guides of a vertex come where a body has its bones. */
 #define MOTION_GLSL \
-	"vec3 groomShift(float t) {\n" \
-	"    float f = clamp(t, 0.0, 1.0) * (groomNodes - 1.0);\n" \
-	"    int at = int(min(f, groomNodes - 2.0));\n" \
-	"    float q = f - float(at);\n" \
-	"    vec3 d = vec3(0.0);\n" \
-	"    for (int k = 0; k < 4; k++) {\n" \
-	"        int g = int(vertexBoneIndices[k] + 0.5);\n" \
-	"        d += vertexBoneWeights[k] * mix(texelFetch(groomShifts, ivec2(at, g), 0).xyz, texelFetch(groomShifts, ivec2(at + 1, g), 0).xyz, q);\n" \
-	"    }\n" \
-	"    return d;\n" \
+	"vec4 groomNode(int row, int at, float q, int g) {\n" \
+	"    int y = row * int(groomGuides + 0.5) + g;\n" \
+	"    return mix(texelFetch(groomShifts, ivec2(at, y), 0), texelFetch(groomShifts, ivec2(at + 1, y), 0), q);\n" \
 	"}\n" \
 	"vec4 groomField(vec3 p) {\n" \
 	"    vec3 q = (p - groomFieldLow) / groomFieldCell;\n" \
@@ -207,20 +204,52 @@ static const gchar sway_vertex[] =
 	"    return s;\n" \
 	"}\n" \
 	"void groomMove(inout vec3 p, inout vec3 n) {\n" \
-	"    vec3 d = groomShift(vertexTexCoord.x) * groomMotion;\n" \
-	"    vec3 e = (groomShift(vertexTexCoord.x + 0.05) - groomShift(vertexTexCoord.x - 0.05)) * groomMotion / (0.1 * groomLength);\n" \
-	"    vec3 way = vertexTangent.xyz;\n" \
-	"    vec3 now = way + e;\n" \
-	"    now = dot(now, now) > 1e-12 ? normalize(now) : way;\n" \
-	"    float c = dot(way, now);\n" \
-	"    if (c > -0.99) {\n" \
-	"        vec3 w = cross(way, now);\n" \
-	"        n = n * c + cross(w, n) + w * dot(w, n) / (1.0 + c);\n" \
+	"    vec3 was = p, d = vec3(0.0), rest = vec3(0.0);\n" \
+	"    vec4 turn = vec4(0.0);\n" \
+	"    float f = clamp(vertexTexCoord.x, 0.0, 1.0) * (groomNodes - 1.0);\n" \
+	"    int at = int(min(f, groomNodes - 2.0));\n" \
+	"    float q = f - float(at);\n" \
+	"    vec3 went[4], here[4];\n" \
+	"    float w[4], sum = 0.0;\n" \
+	"    for (int k = 0; k < 4; k++) {\n" \
+	"        int g = int(vertexBoneIndices[k] + 0.5);\n" \
+	"        went[k] = groomNode(0, at, q, g).xyz;\n" \
+	"        here[k] = groomNode(2, at, q, g).xyz;\n" \
+	"        w[k] = vertexBoneWeights[k] * (1.0 - smoothstep(0.08, 0.20, length(went[k] - went[0])));\n" \
+	"        sum += w[k];\n" \
 	"    }\n" \
-	"    p += d;\n" \
+	"    for (int k = 0; k < 4; k++) {\n" \
+	"        w[k] /= max(sum, 1e-6);\n" \
+	"        d += w[k] * went[k];\n" \
+	"        rest += w[k] * here[k];\n" \
+	"        turn += w[k] * groomNode(1, at, q, int(vertexBoneIndices[k] + 0.5));\n" \
+	"    }\n" \
+	"    turn /= max(length(turn), 1e-6);\n" \
+	"    turn.xyz *= groomMotion;\n" \
+	"    vec3 off = p - rest;\n" \
+	"    p += 2.0 * cross(turn.xyz, cross(turn.xyz, off) + off * turn.w) + d * groomMotion;\n" \
+	"    n += 2.0 * cross(turn.xyz, cross(turn.xyz, n) + n * turn.w);\n" \
+	"    if (groomTouches > 0.5 && vertexTexCoord.x > 0.0) {\n" \
+	"        float grows = min(vertexTexCoord.x / 0.12, 1.0) * groomMotion;\n" \
+	"        for (int s = 0; s < 2; s++)\n" \
+	"            for (int k = 0; k < 4; k++) {\n" \
+	"                float counts = grows * (1.0 - smoothstep(0.05, 0.09, length(p - here[k] - went[k])));\n" \
+	"                if (w[k] <= 0.02 || counts <= 0.0) continue;\n" \
+	"                int y = (3 + s) * int(groomGuides + 0.5) + int(vertexBoneIndices[k] + 0.5);\n" \
+	"                for (int c = 0; c < 2; c++) {\n" \
+	"                    vec4 ball = texelFetch(groomShifts, ivec2(at + c, y), 0);\n" \
+	"                    vec3 way = p - ball.xyz;\n" \
+	"                    float far = length(way), deep = ball.w + 0.003 - far;\n" \
+	"                    if (ball.w > 0.0 && deep > 0.0 && far > 1e-6) p += way * (counts * deep / far);\n" \
+	"                }\n" \
+	"            }\n" \
+	"    }\n" \
 	"    if (groomFieldCell > 0.0) {\n" \
 	"        vec4 skin = groomField(p);\n" \
-	"        if (skin.w < 0.003) p += skin.xyz * min(0.003 - skin.w, length(d));\n" \
+	"        if (skin.w < 0.003) {\n" \
+	"            float keep = min(groomField(was).w, 0.003);\n" \
+	"            if (skin.w < keep) p += skin.xyz / max(length(skin.xyz), 1e-6) * (keep - skin.w);\n" \
+	"        }\n" \
 	"    }\n" \
 	"}\n"
 
@@ -458,7 +487,7 @@ typedef struct
 static const Wanted wanted[] = {
 	{ "groomWind", LRG_SHADER_UNIFORM_VEC3 }, { "groomGusts", LRG_SHADER_UNIFORM_FLOAT },
 	/* those that move */
-	{ "groomMotion", LRG_SHADER_UNIFORM_FLOAT }, { "groomNodes", LRG_SHADER_UNIFORM_FLOAT }, { "groomLength", LRG_SHADER_UNIFORM_FLOAT },
+	{ "groomMotion", LRG_SHADER_UNIFORM_FLOAT }, { "groomNodes", LRG_SHADER_UNIFORM_FLOAT }, { "groomGuides", LRG_SHADER_UNIFORM_FLOAT }, { "groomTouches", LRG_SHADER_UNIFORM_FLOAT },
 	{ "groomFieldLow", LRG_SHADER_UNIFORM_VEC3 }, { "groomFieldCell", LRG_SHADER_UNIFORM_FLOAT }, { "groomFieldSize", LRG_SHADER_UNIFORM_VEC3 },
 	{ "groomShifts", LRG_SHADER_UNIFORM_SAMPLER2D }, { "groomSkin", LRG_SHADER_UNIFORM_SAMPLER2D },
 	/* those that cast shadows */
@@ -501,7 +530,7 @@ ensure_shader (LrgGroomComponent *self)
 	if (is_live (self))
 	{
 		if (!self->wet_shader_tried)
-			self->wet_shader = make_shader ("groom-live", move_vertex, wet_fragment, 10, TRUE);
+			self->wet_shader = make_shader ("groom-live", move_vertex, wet_fragment, G_N_ELEMENTS (wanted) - 2, TRUE);
 		self->wet_shader_tried = TRUE;
 		return self->wet_shader;
 	}
@@ -515,7 +544,7 @@ static LrgShaderAsset *
 ensure_cast_shader (LrgGroomComponent *self)
 {
 	if (!self->cast_shader_tried)
-		self->cast_shader = make_shader ("groom-cast", move_vertex, cast_fragment, 12, FALSE);
+		self->cast_shader = make_shader ("groom-cast", move_vertex, cast_fragment, G_N_ELEMENTS (wanted), FALSE);
 	self->cast_shader_tried = TRUE;
 	return self->cast_shader;
 }
@@ -543,16 +572,17 @@ send_motion (LrgGroomComponent *self)
 {
 	const GroomField3 *field = _lrg_groom_motion_get_field (self->swing);
 	guint              n, m;
-	const gfloat      *shifts = lrg_groom_motion_get_shifts (self->swing, &n, &m);
+	const gfloat      *carry = _lrg_groom_motion_get_carry (self->swing, NULL);
 
+	(void) lrg_groom_motion_get_shifts (self->swing, &n, &m);
 	if (self->shifts == NULL)
 	{
-		self->shifts = new_numbers (shifts, (gint) m, (gint) n);
+		self->shifts = new_numbers (carry, (gint) m, (gint) (n * GROOM_CARRY_ROWS));
 		self->shown_stamp = _lrg_groom_motion_get_stamp (self->swing);
 	}
 	else if (self->shown_stamp != _lrg_groom_motion_get_stamp (self->swing))
 	{
-		UpdateTexture (*(Texture2D *) grl_texture_get_handle (self->shifts), shifts);
+		UpdateTexture (*(Texture2D *) grl_texture_get_handle (self->shifts), carry);
 		self->shown_stamp = _lrg_groom_motion_get_stamp (self->swing);
 	}
 	if (self->field == NULL && field->data != NULL)
@@ -566,6 +596,7 @@ set_motion (LrgGroomComponent *self,
             GroomLive         *live,
             guint              layer)
 {
+	gboolean           touches = FALSE;
 	const GroomField3 *field;
 	guint              n, m;
 
@@ -579,7 +610,9 @@ set_motion (LrgGroomComponent *self,
 	(void) lrg_groom_motion_get_shifts (self->swing, &n, &m);
 	lrg_shader_asset_set_uniform_float (asset, "groomMotion", self->moves);
 	lrg_shader_asset_set_uniform_float (asset, "groomNodes", (gfloat) m);
-	lrg_shader_asset_set_uniform_float (asset, "groomLength", MAX (_lrg_groom_motion_get_length (self->swing), 1e-4f));
+	(void) _lrg_groom_motion_get_carry (self->swing, &touches);
+	lrg_shader_asset_set_uniform_float (asset, "groomGuides", (gfloat) n);
+	lrg_shader_asset_set_uniform_float (asset, "groomTouches", touches ? 1.0f : 0.0f);
 	lrg_shader_asset_set_uniform_vec3 (asset, "groomFieldLow", field->low[0], field->low[1], field->low[2]);
 	lrg_shader_asset_set_uniform_float (asset, "groomFieldCell", self->field != NULL ? field->cell : 0.0f);
 	lrg_shader_asset_set_uniform_vec3 (asset, "groomFieldSize", (gfloat) field->n[0], (gfloat) field->n[1], (gfloat) field->n[2]);
@@ -1319,6 +1352,40 @@ ensure_motion (LrgGroomComponent *self,
 	self->motion_failed = FALSE;
 }
 
+/* GroomNearFunc: hair touches all there is in the level */
+static void
+near_level (LrgGroomMotion *motion,
+            GroomSpots     *spots,
+            gfloat          dt,
+            gpointer        data)
+{
+	LrgGroomComponent *self = LRG_GROOM_COMPONENT (data);
+	LrgWorld3D        *world = lrg_component_get_world3d (LRG_COMPONENT (self));
+
+	if (world != NULL)
+		_lrg_groom_near_world (spots, world, motion, self->whose != NULL ? self->whose : lrg_component_get_entity (LRG_COMPONENT (self)), dt);
+}
+
+static gboolean
+watch_level (LrgGroomMotion *motion,
+             const gfloat   *low,
+             const gfloat   *high,
+             gpointer        data)
+{
+	LrgGroomComponent *self = LRG_GROOM_COMPONENT (data);
+	LrgWorld3D        *world = lrg_component_get_world3d (LRG_COMPONENT (self));
+
+	(void) motion;
+	return world != NULL && _lrg_groom_near_comes (world, self->whose != NULL ? self->whose : lrg_component_get_entity (LRG_COMPONENT (self)), low, high);
+}
+
+void
+_lrg_groom_component_set_whose (LrgGroomComponent *self,
+                                LrgEntity3D       *whose)
+{
+	g_set_weak_pointer (&self->whose, whose);
+}
+
 static void
 lrg_groom_component_late_update (LrgComponent *component,
                                  gfloat        delta)
@@ -1362,7 +1429,12 @@ lrg_groom_component_late_update (LrgComponent *component,
 	}
 	/* 3 m, and a little more to go back */
 	self->is_far = self->away > (self->is_far ? 3.0f : 3.3f);
-	_lrg_groom_motion_set_far (self->swing, self->is_far);
+	self->thin = self->away > (self->thin > 2u ? 4.7f : 5.0f) ? 4u : self->away > (self->thin > 1u ? 3.0f : 3.3f) ? 2u : 1u;
+	_lrg_groom_motion_set_far (self->swing, self->is_far, self->thin);
+	_lrg_groom_near_enter (self->swing, world);
+	_lrg_groom_motion_set_apart (self->swing, TRUE);
+	_lrg_groom_motion_set_near (self->swing, world != NULL ? near_level : NULL, self);
+	_lrg_groom_motion_set_watch (self->swing, world != NULL ? watch_level : NULL, self);
 	lrg_groom_motion_step (self->swing, m, delta);
 	/* after the first step it is known where hair hangs */
 	show_damp_skin (self, entity);
@@ -1380,6 +1452,12 @@ lrg_groom_component_dispose (GObject *object)
 	g_clear_object (&self->wet_shader);
 	g_clear_object (&self->cast_shader);
 	drop_scalp (self);
+	if (self->swing != NULL)
+	{
+		_lrg_groom_motion_set_near (self->swing, NULL, NULL);
+		_lrg_groom_motion_set_watch (self->swing, NULL, NULL);
+	}
+	g_clear_weak_pointer (&self->whose);
 	g_clear_object (&self->swing);
 	drop_numbers (&self->shifts);
 	drop_numbers (&self->field);
@@ -1764,6 +1842,11 @@ lrg_groom_component_set_motion (LrgGroomComponent *self,
 	g_return_if_fail (motion == NULL || LRG_IS_GROOM_MOTION (motion));
 	g_return_if_fail (motion == NULL || lrg_groom_motion_get_coat (motion) == self->coat);
 	self->own_motion = FALSE;
+	if (self->swing != NULL && self->swing != motion)
+	{
+		_lrg_groom_motion_set_near (self->swing, NULL, NULL);
+		_lrg_groom_motion_set_watch (self->swing, NULL, NULL);
+	}
 	if (!g_set_object (&self->swing, motion))
 		return;
 	drop_numbers (&self->shifts);

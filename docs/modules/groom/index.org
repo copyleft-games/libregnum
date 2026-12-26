@@ -12,6 +12,7 @@ Hair, short fur and feathers on any [[file:../graphics/mesh-data.org][LrgMeshDat
 - *Enums* - =LrgGroomKind= (=LRG_TYPE_GROOM_KIND=), =LrgGroomDetail= (=LRG_TYPE_GROOM_DETAIL=), =LrgFeatherPreset= (=LRG_TYPE_FEATHER_PRESET=), =LrgGroomShapeKind= (=LRG_TYPE_GROOM_SHAPE_KIND=)
 - *GTypes* - =lrg_groom_kind_get_type()=, =lrg_groom_detail_get_type()=, =lrg_feather_preset_get_type()=, =lrg_groom_shape_kind_get_type()=
 - *Headers* - =groom/*.h= (through =<libregnum.h>=)
+- *Hair styles* have their own page: [[file:styles.org][LrgHairStyle]]
 - *Scattering* has its own page: [[file:scatter.org][LrgScatter and LrgInstanceSet]]
 
 ** Example
@@ -226,7 +227,7 @@ The law alone, without a coat: =lrg_coat_traits_init()= reads a material; =lrg_c
 :PROPERTIES:
 :CUSTOM_ID: groom-motion
 :END:
-With the part =strands= on, a few strands of long hair, a mane or a tail are worked out as what they are, rods of keratin clamped in the skin, by the [[file:../soft/index.org][soft solver]]; the others follow the four that grow near them and lie the same way, and hairs of a wet lock the one in its middle. They lie on the head and not in it, stand apart, bend in the wind of the level, which goes round the head, and drift under water; wet ones are heavier and softer. Since 0.40.
+With the part =strands= on, a few strands of long hair, a mane or a tail are worked out as what they are, hairs of keratin clamped in the skin; the others follow the four that grow near them and lie the same way, turned with them as a lock is, and hairs of a wet lock the one in its middle. They rub on each other, take up room, lie on whatever is near, bend in the wind of the level, which goes round the head, and drift under water; wet ones are heavier and softer. Since 0.40.
 
 | Property of =groom3d= | Meaning |
 |-----------------------+---------|
@@ -235,21 +236,77 @@ With the part =strands= on, a few strands of long hair, a mane or a tail are wor
 | =motion-layer= | the layer that swings; else the first of hair |
 | =motion-distance= | from three quarters of it (8 m) to all of it they pass into the sway of [[#groom-component][the component]] |
 
-A [[file:../person/index.org][person]] whose hair is 4 cm or longer has it without another word: strands near by, the cards farther away, off collar and shoulders. With [[file:../soft/flesh.org::#flesh-skin][flesh]] these are the skin and the clothes as they stand at the moment, else as they are at rest; and hair spreads on the pillow or the floor that the head is laid on.
+A [[file:../person/index.org][person]] whose hair is 4 cm or longer has it without another word: strands near by, the cards farther away.
 
-From code: =lrg_groom_motion_new()= takes a coat, a layer and a material, =lrg_groom_component_set_motion()= gives it to a component (=lrg_groom_component_get_motion()=). =lrg_groom_motion_set_skin()= is what they lie on: a distance field for those that follow, balls that fill it for the guides. =lrg_groom_motion_add_collider()= and =lrg_groom_motion_move_collider()= add shapes; two that lie in each other push hair to and fro between them. =lrg_groom_motion_set_wind()=, =lrg_groom_motion_set_wind_func()=, =lrg_groom_motion_set_bath()=, =lrg_groom_motion_set_water()= and =lrg_groom_motion_set_owner()= say what acts on them; =lrg_groom_motion_step()= moves them. =lrg_groom_motion_get_report()= tells how far tips are from rest, =lrg_groom_motion_get_shifts()=, =lrg_groom_motion_get_guides()= and =lrg_groom_motion_get_coat()= what follows whom, =lrg_groom_motion_move_mesh()= moves a mesh of the coat on the processor. =lrg_groom_motion_get_rods()= is the =LrgSoftRods=: =lrg_soft_rods_cut()= cuts a guide anywhere, and what follows it hangs on its last node.
+*** How it moves
+:PROPERTIES:
+:CUSTOM_ID: groom-motion-laws
+:END:
+- /Friction/ is what brings hair to rest. Hairs that lie beside each other can only bend together by sliding along each other. A free tress of 18 cm and 4 g swings at 1.48 Hz and keeps a third of each swing (logarithmic decrement 1.06, J. Cosmet. Sci. 69 (2018) 335); here it is 1.48 Hz and 1.08. Without that friction it swings for 15 s.
+- /Roots/: hairs stand beside each other in the skin and all grow one way, so what was thrown forwards does not stay in the face (=roots-hold=, a guess). After a quick turn and back 0.2 to 0.3 % of long hair and curls is before it, 1.2 to 1.4 % without.
+- /Tails and braids/ are one mass: each slice keeps its shape across, less so towards the ends.
+- /Room/: a guide stands for some thousand hairs, and those keep others off as a mass of fibres does, by the third power of how dense it is (van Wyk; with the number that Goldstein, Warren and Ball found for ponytails).
+- /Weight/: at rest hair looks as it was grown, for hair lies on hair (=comb-holds=). That goes within some centimetres, and what is shaken off its place falls by its whole weight.
+- /Length/ is kept, but what a strand touches comes first: in quick turns of 70 degrees in a turned-up collar the worst guide gets 0.5 % longer.
+
+*** What it touches
+:PROPERTIES:
+:CUSTOM_ID: groom-motion-touch
+:END:
+All that is in the level, without being told: bodies of any shape, soft things, cloth, ropes, the skin and clothes of everybody as they stand now, with or without [[file:../soft/flesh.org::#flesh-skin][flesh]], and the hair of others. What is measured is all hair that is drawn, against the thing itself (=tests/test-hair-contact.c=); before is the version that knew the own head and, with flesh, the own skin.
+
+| Hair and | at rest, share of it in / strands through | when it comes fast | before: at rest | fast |
+|----------+-------------------------------------------+--------------------+-----------------+------|
+| a wall, back to it at 1.5 m/s | 0 % | 0 % | 0 % | 21.7 % in, 100 mm |
+| a ball of 10 cm at 4 m/s | 0 % | 0 % | 2.2 % in, 40 mm | 2.3 % in, 38 mm |
+| a floor of triangles | 0 % | 0 % | 24.5 % in, 97 mm | 24.5 % in |
+| a pillow the head sinks into | 0.03 % in, 0.2 % through | 0.2 % in, 3.4 % through | 13.5 % in, 67 % through | 14.0 % in |
+| a blanket that falls on it | 0 % through | 1.6 % through | 19 % through | 71 % through |
+| a rope of 4 cm | 0.02 % in | 0.3 % in, 18 mm | 1.1 % in | 1.3 % in |
+| the hair of somebody else, how much is over a centimetre beyond the middle | 2.6 % | 3.2 % | 0 % | 15.7 % |
+| the own clothes, long hair, a quick turn | 0.3 % in, 2.8 % through | 0.7 % in, 4 % through | 9.3 % in, 30 % through | 14.8 % in, 57 % through |
+| the own hand in it | 0.03 % in, 0.4 % through | 0.2 % in, 3 % through | 0.7 % in, 4 % through | 0.8 % in, 5 % through |
+| the hand of somebody else | 0.5 % in, 6 % through | 0.9 % in, 15 % through | 3.3 % in, 32 % through | 6.7 % in, 44 % through |
+
+The hair of two heads that are 4 cm apart mixes, and more than before: it stands as far from the skin as it was combed, and there is no room for that twice. With =comb-holds= at 0, when it hangs flat, 0.01 % is over the middle.
+
+What was in something when a step began comes out at 5 cm/s and gets no swing from it (a guess): hair that lies across a collar would else be thrown to and fro between the two sides of it. Some of it still trembles by a millimetre.
+
+What is caught between the head and a pillow or a hand goes with the head. Hair pushes nothing back, but for one thing: a =cloth3d= lies 14 mm off skin that carries hair of somebody with flesh (a guess).
+
+*** From code
+:PROPERTIES:
+:CUSTOM_ID: groom-motion-code
+:END:
+=lrg_groom_motion_new()= takes a coat, a layer and a material, =lrg_groom_component_set_motion()= gives it to a component (=lrg_groom_component_get_motion()=), which finds what is near. =lrg_groom_motion_set_skin()= is what they grew on, a distance field. =lrg_groom_motion_add_collider()= and =lrg_groom_motion_move_collider()= add shapes that are in no level. =lrg_groom_motion_set_wind()=, =lrg_groom_motion_set_wind_func()=, =lrg_groom_motion_set_bath()=, =lrg_groom_motion_set_water()= and =lrg_groom_motion_set_owner()= say what acts on them; =lrg_groom_motion_step()= moves them. =lrg_groom_motion_get_report()= tells how far tips are from rest, =lrg_groom_motion_get_shifts()=, =lrg_groom_motion_get_guides()= and =lrg_groom_motion_get_coat()= what follows whom, =lrg_groom_motion_move_mesh()= moves a mesh of the coat on the processor. =lrg_groom_motion_get_rods()= has the guides as =LrgSoftRods=: =lrg_soft_rods_cut()= cuts one anywhere, and what follows it hangs on its last node; what falls off touches nothing.
 
 | Setting of =strands= | |
 |----------------------+-|
+| =friction= (0.15), =friction-wet= (0.34) | of hair on hair (Schwartz and Knowles, J. Soc. Cosmet. Chem. 14 (1963) 455, table I) |
+| =rubs= (0.021 m2/s) | how much more hair rubs the faster it slides, by its density; fitted to the tress above |
+| =pressed= (0.03 m2/s2) | what presses the hairs of a lock together, by its density: 3 mm of hair on top; fitted with it |
+| =grip= (0.3) | friction on the skin it grew on; 0.3 on all else, too (a guess) |
+| =comb-holds= (1) | how much of its weight a coat at rest carries itself; 0: it hangs on its roots alone |
+| =roots-hold= (6) | the same at the root alone, over 7 cm; 0 for a tress in a clamp, that has no neighbours (how hard is a guess) |
+| =comes-back= (0) | how hard hair without a product is drawn back to how it was combed, by its weight |
 | =wind-reaches= (0.5) | how much of its skin a coat shows the wind; that divided by all the shadows of its hairs is what one of them feels, as they stand behind each other (a guess) |
-| =keeps-apart= (15 m/s2) | how hard hair that is pressed together to twice its density pushes apart (a guess) |
-| =keeps-apart-from= (1.1) | density by that at rest from which on it does (a guess) |
-| =rubs= (0.12 s) | in which hairs that slide past each other come to the same speed (a guess) |
 | =takes-along= (3) | water that goes along with a hair under water, by the room it takes itself; 1 for one alone (a guess) |
-| =substeps= (4) | parts of a step; with fewer than 4 hair gets into a head that turns fast; beyond 3 m half of them |
-| =damping= (1) | how fast its bending dies away, by its material |
-| =comb-holds= (1) | how much a coat at rest looks as it was grown; 0: as it hangs by itself, on whatever is below |
+| =substeps= (8) | parts of a step; half of them, and of the guides, beyond 3 m, a quarter of those beyond 5 m, half of the parts for hair that hardly moves |
 | =goes-round= (1) | how much what blows goes round the skin, as it does round a ball, and is slow behind it (how slow is a guess); 0: it blows through |
+
+*** What it costs
+:PROPERTIES:
+:CUSTOM_ID: groom-motion-cost
+:END:
+What one level pays for 120 guides a head, at 60 steps a second as a game has them, on a laptop of 16 threads with 6 to 8 other things to do. The thread of the level only takes down where things are; looking at them and all the rest is done on other threads, each head beside the others. A picture shows the step before, so it never waits.
+
+| | work on the thread of the level | its step, waiting included: median, 95 of 100 | all threads together |
+|-+---------------------------------+----------------------------------------------+----------------------|
+| one person, hair of 30 cm, turning | 0.2 ms | 0.2, 0.4 ms | 5 to 9 ms |
+| five who stand 75 cm apart, all turning | 0.9 ms | 0.95 to 3.7, 3.8 to 13 ms | 45 to 50 ms |
+| the same, standing | 0.9 ms | 1.0, 3.8 to 6.5 ms | 20 to 25 ms |
+
+A step waits when the threads have not done the one before, as when other programs want the cores. Beyond 3 m one guide in two is worked out, beyond 5 m one in four; the others lie beside those. Hair at rest beside its head goes with that, looks round in every fourth step, and wakes when a body comes. The first step takes 0.3 to 0.7 s.
 
 Settings of =coats=:
 
@@ -268,7 +325,7 @@ Settings of =coats=:
 | =opens-in= (1 s) | in which hair that fell together stands up under water, where nothing draws it together (a guess) |
 | =skin-darker= (0.25) | how much darker wet skin is that one sees between the locks (a guess) |
 
-=examples/coat-water= pours the same water on five coats and lets a dog shake; =examples/strands= turns a head in still air, in wind, wet and under water, from three sides, with the numbers of the run.
+=examples/coat-water= pours the same water on five coats and lets a dog shake; =examples/strands= turns a head in still air, in wind, wet and under water, shows eight [[file:styles.org][styles]], and a hand, a ball, a wall, a pillow and a blanket in hair (=--shot=), with the numbers of the run.
 
 ** Files
 :PROPERTIES:
@@ -363,6 +420,31 @@ Styling:
 | =gravity-direction= | x y z      | 0 -1 0  | Down                                                               |
 | =collide=           | bool       | true    | Keep strands out of the skin                                       |
 | =skin-offset=       | 0 ..       | 0.01    | Distance strands and feathers keep from the skin                   |
+| =guide-lengths=     | bool       | false   | Strands are as long as the hand-made guides round them, not as =length= says; a guide with a point for each of theirs keeps its points |
+| =keep-parting=      | 0 .. 1     | 0       | How little a strand follows guides that go another way than the nearest, and joins a lock over there |
+
+Locks of two sizes, and the light on them:
+
+| Property | Range | Default | Meaning |
+|----------+-------+---------+---------|
+| =lock-size= | 0 .. | 0 | Distance between large locks, of which those of =clump-size= are parts; 0: none |
+| =lock-pull= | 0 .. 1 | 0.6 | How far tips gather into the large ones |
+| =lock-stray= | 0 .. | 0 | How far a large lock goes its own way, over and under others |
+| =tip-random= | 0 .. 1 | 0 | How much shorter some locks are |
+| =stray=, =stray-share= | 0 .. | 0, 0.012 | How far the few hairs stand off that belong to no lock, and how many do |
+| =guide-places= | 0 .. 1 | 0 | How much a strand goes where its guides are, and not beside them as its root is: for what is tied |
+| =body= | 0 .. 1 | 0 | How much hair is lit as one body: round where that is, and darker deep in it |
+| =body-depth= | 0 .. | 0.005 | How deep light gets into it |
+
+With =body= the density of the grown layer says which way it faces at each point and how much light gets there. That stays with the strand when it swings: hair that is thrown apart shows what lay below as dark as it was. An =LrgGroomGuide= has a =group=: hair is no mix of guides of two groups, as the strands of a braid are three.
+
+When it swings ([[#groom-motion][motion]]):
+
+| Property | Range | Default | Meaning |
+|----------+-------+---------+---------|
+| =hold=   | 0 .. 20 | 0 | How hard it is drawn back to how it was combed, by its weight: gel, spray |
+| =tied=   | none, tail, braid, bun | none | What holds it besides its roots (=LrgGroomTied=, =lrg_groom_tied_get_type()=) |
+| =tie-at= | x y z | 0 0 0 | Where |
 
 Feathers:
 
@@ -472,9 +554,11 @@ A solid that keeps an area free, cuts strands or attracts them: =lrg_groom_shape
 :CUSTOM_ID: groom-limitations
 :END:
 - Where [[#groom-motion][the part =strands=]] is off, and far away, wind and motion bend strands by a formula: they do not collide with the body, and a strong wind stretches long hair.
-- Of a coat one layer swings, on cards that know vertex arrays (OpenGL 3.3, ES 3). =lrg_groom_motion_move_mesh()= moves each strand by its own guides, also in a wet lock. Guides lie on balls that fill the skin, so between two of them they can sink in a little; what is drawn is pushed out again by a coarse distance field. A thin ear or an open mouth is finer than that. Strands of one coat do not know those of another one.
+- Of a coat one layer swings, on cards that know vertex arrays (OpenGL 3.3, ES 3). =lrg_groom_motion_move_mesh()= moves each strand by its own guides, also in a wet lock.
+- The guides are off everything they touch; those that follow are kept off what their guides met, within 6 cm of them. Between the fingers of a hand or at an ear some go through. An ear is finer than the distance field of a head.
+- A hat that is a part of a person does not press their hair, and hair does not push what it lies on. Layers of one coat do not know of each other.
 - Water knows spots, not strands: a lock is wet as a whole. Skin with joints gets dark between locks on a [[file:../person/index.org][person]], not yet on an animal with a =skinned-model3d=. Rain does not know of a roof.
-- Layers do not know of each other. Exclude the area under a wing if the coat shows through it.
+- Layers do not see each other when they grow. Exclude the area under a wing if the coat shows through it.
 - Shadows and the debug views show a swaying coat at rest.
 - The two highlights of hair are a setting of the layer's material (=hair:= in an =.rmat=, [[file:../../guides/materials-and-pbr.org::#layers][layers]]) and need layered shading. [[file:../lighting/path-tracer.org][LrgPathTracer]] lights strands as thin solids. A layer material with =translucency= lets light through feathers in both.
 - Setting a new coat uploads its meshes again. Move an animated body by skinning, not by posing the coat every frame.
@@ -486,6 +570,7 @@ A solid that keeps an area free, cuts strands or attracts them: =lrg_groom_shape
 :PROPERTIES:
 :CUSTOM_ID: groom-see-also
 :END:
+- [[file:styles.org][Hair styles]]
 - [[file:scatter.org][LrgScatter]]
 - [[file:../graphics/mesh-data.org][LrgMeshData]]
 - [[file:../graphics/material.org][LrgMaterial]]

@@ -192,7 +192,7 @@ Where physics has the bones flesh is worked out in full, seen or not: whom it ho
 :END:
 A =cloth3d= that comes near somebody with =flesh3d= lies on the outermost skin or clothes, moved by the bones and the flesh, and not on the hard shapes of the ragdoll. Each corner of the cloth goes by the nearest place there, keeps its thickness from it, is taken along by friction, and stays on the side where it was when a limb moves by more than its own thickness in a step. In a blow that throws somebody over, a sheet of 442 corners that lay on them came 1.0 mm nearer than it is thick at worst (=tests/test-skin-ground.c=).
 
-[[file:../groom/index.org::#groom-motion][Hair that swings]] grows from the moved skin and lies on it, on collar and shoulders too, and on a pillow or a floor where the head is laid on one.
+[[file:../groom/index.org::#groom-motion][Hair that swings]] grows from the moved skin and lies on it and on the clothes. A =cloth3d= stays 14 mm off skin that carries such hair, about what pressed hair takes (a guess).
 
 It costs about 2 ms a step for a blanket of 33 by 33 corners on one person, nothing for cloth and people that are farther apart than 2 m, and nothing where =flesh= is off: cloth and hair are then the same to the last bit as without the component.
 

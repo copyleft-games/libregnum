@@ -25,6 +25,10 @@
 #define REACH    LRG_PERSON_SKIN_REACH
 #define LEVEL    (0u)         /* of detail: that of who is near */
 #define UNDER    (0.022f)     /* m: skin that has clothes this near over it is not met */
+#define UNDER_HAIR (0.012f)   /* m: and for hair */
+#define HAIR_NEAR  (0.040f)   /* m from skin within which hair lies on it */
+#define HAIR_THICK (0.014f)   /* m that hair is thick where cloth lies on it (a guess: 100000 hairs of 25 cm pressed to a tenth of their room) */
+#define LIMB (0.12f)          /* m: thicker is no arm */
 #define HEM      (0.07f)      /* m */
 #define LONGEST  (0.05f)      /* m: of an edge; a face is found by its corners, within REACH */
 #define WELD     (1e-4f)      /* m */
@@ -36,7 +40,9 @@
 
 struct _PersonSkin
 {
-	LrgFlesh *flesh;
+	gint      others;         /* who use it besides its owner */
+	LrgFlesh *flesh;          /* nullable */
+	LrgRig   *rig;
 	gfloat    swell;
 	guint     n;              /* places */
 	guint     n_faces;
@@ -67,6 +73,14 @@ struct _PersonSkin
 	GArray   *beds;           /* nullable */
 	GArray   *cells;          /* guint32: first of each in @listed */
 	guint32  *listed;
+
+	gfloat   *pad;            /* m that hair holds cloth off, nullable */
+
+	/* of one made for hair */
+	guint16  *most;           /* the bone that moves each place most */
+	gfloat   *reach;          /* m from the joint of each bone to its farthest place */
+	guint8   *is_out;         /* places that are nowhere near */
+	gfloat   *round;          /* m: half as thick as a limb or a finger is there, 0: flat enough */
 };
 
 static void
@@ -270,7 +284,8 @@ static gboolean
 is_under (LrgMeshSurface *all,
           const gfloat   *a,
           const gfloat   *b,
-          const gfloat   *c)
+          const gfloat   *c,
+          gfloat          room)
 {
 	gfloat       u[3], v[3], n[3], from[3];
 	LrgMeshPoint hit;
@@ -286,7 +301,7 @@ is_under (LrgMeshSurface *all,
 		return TRUE;
 	for (k = 0; k < 3; k++)
 		from[k] = (a[k] + b[k] + c[k]) / 3.0f + 5e-4f * n[k];
-	return lrg_mesh_surface_ray_cast (all, from, n, UNDER, &hit) && (hit.backface || hit.distance < 0.6f * UNDER);
+	return lrg_mesh_surface_ray_cast (all, from, n, room, &hit) && (hit.backface || hit.distance < 0.6f * room);
 }
 
 /* Whether what is seen of this part comes as near as a hem goes up when somebody bends or
@@ -358,10 +373,14 @@ find_normals (const PersonSkin *self,
 		(void) unit (normals + 3 * f);
 }
 
-PersonSkin *
-_lrg_person_skin_new (LrgPerson *person,
-                      LrgFlesh  *flesh,
-                      gfloat     swell)
+static void find_round (PersonSkin *self, LrgMeshSurface *all);
+
+static PersonSkin *
+skin_new (LrgPerson *person,
+          LrgRig    *rig,
+          LrgFlesh  *flesh,
+          gfloat     swell,
+          gboolean   for_hair)
 {
 	const guint               n_parts = lrg_person_get_n_parts (person);
 	g_autoptr(LrgMeshData)    everything = lrg_mesh_data_new ();
@@ -406,13 +425,14 @@ _lrg_person_skin_new (LrgPerson *person,
 			}
 			in.known = g_hash_table_new_full (g_int64_hash, g_int64_equal, g_free, NULL);
 			under = g_new0 (guint8, n_t / 3 + 1);
+			/* hair gets behind a collar that stands off, but not into a shirt that lies on */
 			for (f = 0; f + 2 < n_t; f += 3)
-				under[f / 3] = is_under (surface, p + 3 * (gsize) t[f], p + 3 * (gsize) t[f + 1], p + 3 * (gsize) t[f + 2]);
+				under[f / 3] = is_under (surface, p + 3 * (gsize) t[f], p + 3 * (gsize) t[f + 1], p + 3 * (gsize) t[f + 2], for_hair ? UNDER_HAIR : UNDER);
 			for (f = 0; f + 2 < n_t; f += 3)
 			{
 				guint32 own[3];
 
-				if (under[f / 3] && !is_at_hem (p, t, n_t, under, p + 3 * (gsize) t[f]))
+				if (under[f / 3] && (for_hair || !is_at_hem (p, t, n_t, under, p + 3 * (gsize) t[f])))
 					continue;
 				for (k = 0; k < 3; k++)
 					own[k] = sew (&in, mesh, t[f + k]);
@@ -426,9 +446,11 @@ _lrg_person_skin_new (LrgPerson *person,
 	}
 	if (in.faces->len > 0)
 	{
-		halve_long_edges (&in);
+		if (!for_hair)
+			halve_long_edges (&in);
 		self = g_new0 (PersonSkin, 1);
-		self->flesh = g_object_ref (flesh);
+		self->flesh = flesh != NULL ? g_object_ref (flesh) : NULL;
+		self->rig = g_object_ref (rig);
 		self->swell = swell;
 		self->n = in.rest->len / 3;
 		self->n_faces = in.faces->len / 3;
@@ -439,17 +461,20 @@ _lrg_person_skin_new (LrgPerson *person,
 		self->faces = (guint32 *) (gpointer) g_array_free (g_steal_pointer (&in.faces), FALSE);
 		self->who = g_new (gint16, 4 * (gsize) self->n);
 		self->share = g_new (gfloat, 4 * (gsize) self->n);
-		_lrg_flesh_bind (flesh, self->rest, self->n, self->who, self->share);
+		if (flesh != NULL)
+			_lrg_flesh_bind (flesh, self->rest, self->n, self->who, self->share);
 		list_faces (self);
 		self->rest_normals = g_new (gfloat, 3 * (gsize) self->n);
 		find_normals (self, self->rest, self->rest_normals);
+		if (for_hair)
+			find_round (self, surface);
 		self->moved = g_new0 (gfloat, 3 * (gsize) self->n);
 		self->at = g_new0 (gfloat, 3 * (gsize) self->n);
 		self->velocity = g_new0 (gfloat, 3 * (gsize) self->n);
 		self->normals = g_new0 (gfloat, 3 * (gsize) self->n);
 		self->listed = g_new (guint32, self->n);
 		self->cells = g_array_new (FALSE, TRUE, sizeof (guint32));
-		self->n_bones = lrg_rig_get_n_bones (flesh->rig);
+		self->n_bones = lrg_rig_get_n_bones (rig);
 		self->palette = g_new0 (gfloat, 16 * (gsize) self->n_bones);
 		self->before = g_new0 (gfloat, 16 * (gsize) self->n_bones);
 	}
@@ -460,12 +485,133 @@ _lrg_person_skin_new (LrgPerson *person,
 	return self;
 }
 
+PersonSkin *
+_lrg_person_skin_new (LrgPerson *person,
+                      LrgFlesh  *flesh,
+                      gfloat     swell)
+{
+	return skin_new (person, flesh->rig, flesh, swell, FALSE);
+}
+
+/* How thick somebody is at place @v, through skin and clothes, m; 0 when that is more than a
+ * limb is. */
+static gfloat
+find_thickness (const PersonSkin *self,
+                LrgMeshSurface   *all,
+                guint             v)
+{
+	gfloat from[3], way[3], went = 0.0f, last = 0.0f;
+	guint  k, turn;
+
+	for (k = 0; k < 3; k++)
+	{
+		way[k] = -self->rest_normals[3 * v + k];
+		from[k] = self->rest[3 * v + k] + 5e-4f * way[k];
+	}
+	for (turn = 0; turn < 8 && went < LIMB; turn++)
+	{
+		LrgMeshPoint hit;
+
+		if (!lrg_mesh_surface_ray_cast (all, from, way, LIMB - went, &hit))
+			break;
+		went += hit.distance + 5e-4f;
+		if (hit.backface)
+			last = went;
+		for (k = 0; k < 3; k++)
+			from[k] = hit.position[k] + 5e-4f * way[k];
+	}
+	return last;
+}
+
+/* Fingers and arms are round: hair goes round them, where before a chest or a collar what is
+ * near is as good as flat.  Round is what bends as much as it is thick. */
+static void
+find_round (PersonSkin     *self,
+            LrgMeshSurface *all)
+{
+	guint v, i, k;
+
+	self->round = g_new0 (gfloat, MAX (self->n, 1u));
+	for (v = 0; v < self->n; v++)
+	{
+		gfloat       bent = 0.0f, thick;
+		guint        n = 0;
+
+		for (i = self->first[v]; i < self->first[v + 1]; i++)
+			for (k = 0; k < 3; k++)
+			{
+				const guint32 o = self->faces[3 * (gsize) self->around[i] + k];
+				gfloat        x[3], m[3], l;
+				guint         c;
+
+				if (o == v)
+					continue;
+				for (c = 0; c < 3; c++)
+				{
+					x[c] = self->rest[3 * o + c] - self->rest[3 * v + c];
+					m[c] = self->rest_normals[3 * o + c] - self->rest_normals[3 * v + c];
+				}
+				l = sqrtf (dot (x, x));
+				if (l < 1e-5f)
+					continue;
+				bent += sqrtf (dot (m, m)) / l;
+				n++;
+			}
+		if (n == 0)
+			continue;
+		/* round one way and straight the other: two thirds of it in the mean */
+		bent *= 1.57f / (gfloat) n;
+		if (!(bent > 1.5f / LIMB))
+			continue;
+		thick = find_thickness (self, all, v);
+		if (thick > 0.0f && bent * 0.5f * thick > 0.4f && bent * 0.5f * thick < 3.0f)
+			self->round[v] = CLAMP (0.5f * thick, 0.005f, 0.5f * LIMB);
+	}
+}
+
+PersonSkin *
+_lrg_person_skin_new_for_hair (LrgPerson *person,
+                               LrgRig    *rig,
+                               LrgFlesh  *flesh,
+                               gfloat     swell)
+{
+	PersonSkin      *self = skin_new (person, rig, flesh, swell, TRUE);
+	const LrgRigBone *bones;
+	guint             n, v, j, k;
+
+	if (self == NULL)
+		return NULL;
+	/* how far from the joint of each bone its skin is */
+	bones = _lrg_rig_get_bones (rig, &n);
+	self->most = g_new (guint16, self->n);
+	self->reach = g_new0 (gfloat, MAX (self->n_bones, 1u));
+	self->is_out = g_new0 (guint8, MAX (self->n, 1u));
+	for (v = 0; v < self->n; v++)
+	{
+		gfloat d = 0.0f;
+		guint  most = 0;
+
+		for (j = 1; j < 4; j++)
+			if (self->weights[4 * v + j] > self->weights[4 * v + most])
+				most = j;
+		self->most[v] = MIN (self->joints[4 * v + most], (guint16) (self->n_bones - 1u));
+		for (k = 0; k < 3; k++)
+			d += (self->rest[3 * v + k] - bones[self->most[v]].at[k]) * (self->rest[3 * v + k] - bones[self->most[v]].at[k]);
+		self->reach[self->most[v]] = MAX (self->reach[self->most[v]], sqrtf (d));
+	}
+	return self;
+}
+
 void
 _lrg_person_skin_free (PersonSkin *self)
 {
 	if (self == NULL)
 		return;
-	g_object_unref (self->flesh);
+	/* somebody still looks at it: they free it */
+	if (g_atomic_int_add (&self->others, -1) > 0)
+		return;
+	g_clear_object (&self->flesh);
+	g_object_unref (self->rig);
 	g_array_unref (self->cells);
 	g_clear_pointer (&self->beds, g_array_unref);
 	g_free (self->rest);
@@ -484,6 +630,11 @@ _lrg_person_skin_free (PersonSkin *self)
 	g_free (self->velocity);
 	g_free (self->normals);
 	g_free (self->listed);
+	g_free (self->pad);
+	g_free (self->most);
+	g_free (self->reach);
+	g_free (self->is_out);
+	g_free (self->round);
 	g_free (self);
 }
 
@@ -568,7 +719,10 @@ work_out (PersonSkin *self)
 	guint    v, k, n = 1;
 
 	self->stale = FALSE;
-	_lrg_flesh_move (self->flesh, self->rest, self->who, self->share, self->moved, self->n, self->swell);
+	if (self->flesh != NULL)
+		_lrg_flesh_move (self->flesh, self->rest, self->who, self->share, self->moved, self->n, self->swell);
+	else
+		memcpy (self->moved, self->rest, 3 * (gsize) self->n * sizeof *self->moved);
 	self->low[0] = self->low[1] = self->low[2] = G_MAXFLOAT;
 	for (v = 0; v < self->n; v++)
 	{
@@ -591,6 +745,14 @@ work_out (PersonSkin *self)
 		}
 	}
 	find_normals (self, self->at, self->normals);
+	/* cloth lies on the hair and not on the skin below it */
+	for (v = 0; self->pad != NULL && v < self->n; v++)
+		for (k = 0; k < 3 && self->pad[v] > 0.0f; k++)
+		{
+			self->at[3 * v + k] += self->pad[v] * self->normals[3 * v + k];
+			high[k] = MAX (high[k], self->at[3 * v + k]);
+			self->low[k] = MIN (self->low[k], self->at[3 * v + k]);
+		}
 	/* somebody whose bones flew apart is no ground */
 	for (k = 0; k < 3; k++)
 	{
@@ -624,6 +786,224 @@ work_out (PersonSkin *self)
 	for (v = 0; v < n; v++)
 		cells[v] = cells[v + 1];
 	cells[n] = self->n;
+}
+
+void
+_lrg_person_skin_pad (PersonSkin   *self,
+                      const gfloat *points,
+                      guint         n)
+{
+	guint v, i;
+
+	for (v = 0; v < self->n; v++)
+	{
+		const gfloat *at = self->rest + 3 * v, *normal = self->rest_normals + 3 * v;
+		gfloat        best = HAIR_NEAR * HAIR_NEAR;
+
+		for (i = 0; i < n; i++)
+		{
+			const gfloat x = points[3 * i] - at[0], y = points[3 * i + 1] - at[1], z = points[3 * i + 2] - at[2], d = x * x + y * y + z * z;
+
+			if (d < best && x * normal[0] + y * normal[1] + z * normal[2] > -0.002f)
+				best = d;
+		}
+		if (!(best < HAIR_NEAR * HAIR_NEAR))
+			continue;
+		if (self->pad == NULL)
+			self->pad = g_new0 (gfloat, self->n);
+		/* thinner where it ends */
+		self->pad[v] = HAIR_THICK * MIN (2.0f * (1.0f - sqrtf (best) / HAIR_NEAR), 1.0f);
+	}
+	self->stale = TRUE;
+}
+
+static gboolean
+get_net (PersonSkin   *self,
+                          const gfloat *low,
+                          const gfloat *high,
+                          const guint8 *leave,
+                          GroomNet     *out)
+{
+	g_autofree guint8 *near_by = NULL;
+	const LrgRigBone  *bones;
+	gboolean           any = FALSE;
+	guint              n, i, k, f, v;
+
+	bones = _lrg_rig_get_bones (self->rig, &n);
+	near_by = g_new0 (guint8, MAX (self->n_bones, 1u));
+	for (i = 0; i < MIN (n, self->n_bones); i++)
+	{
+		const gfloat *m = self->palette + 16 * (gsize) i, *p = bones[i].at;
+		const gfloat  reach = self->reach[i] * 1.1f + 0.03f;
+
+		for (k = 0; k < 3 && self->reach[i] > 0.0f; k++)
+		{
+			const gfloat x = m[k] * p[0] + m[4 + k] * p[1] + m[8 + k] * p[2] + m[12 + k];
+
+			if (!(x > low[k] - reach && x < high[k] + reach))
+				break;
+		}
+		near_by[i] = k == 3;
+		any = any || near_by[i];
+	}
+	if (!any)
+		return FALSE;
+	if (out == NULL)
+		return TRUE;
+	for (v = 0; v < self->n; v++)
+	{
+		const gfloat *p = (self->flesh != NULL ? self->moved : self->rest) + 3 * v;
+		gfloat        was[3], *way = self->velocity + 3 * v, *at = self->at + 3 * v;
+
+		self->is_out[v] = !near_by[self->most[v]] || (leave != NULL && leave[v]);
+		if (self->is_out[v])
+		{
+			at[0] = at[1] = at[2] = G_MAXFLOAT;
+			continue;
+		}
+		carry (self, self->palette, v, p, 1.0f, at);
+		memset (way, 0, 3 * sizeof *way);
+		memset (self->normals + 3 * v, 0, 3 * sizeof *self->normals);
+		if (self->dt > 0.0f)
+		{
+			carry (self, self->before, v, p, 1.0f, was);
+			for (k = 0; k < 3; k++)
+				way[k] = (at[k] - was[k]) / self->dt;
+			if (!(dot (way, way) < FASTEST * FASTEST))
+				memset (way, 0, 3 * sizeof *way);
+		}
+	}
+	/* a face with a corner that is out of it counts for the others as it was a moment ago: the
+	 * border is where no hair is */
+	for (f = 0; f < self->n_faces; f++)
+	{
+		const guint32 *t = self->faces + 3 * f;
+		gfloat         a[3], b[3], c[3];
+
+		if (self->is_out[t[0]] || self->is_out[t[1]] || self->is_out[t[2]])
+			continue;
+		for (k = 0; k < 3; k++)
+		{
+			a[k] = self->at[3 * t[1] + k] - self->at[3 * t[0] + k];
+			b[k] = self->at[3 * t[2] + k] - self->at[3 * t[0] + k];
+		}
+		cross (a, b, c);
+		for (i = 0; i < 3; i++)
+			for (k = 0; k < 3; k++)
+				self->normals[3 * t[i] + k] += c[k];
+	}
+	for (v = 0; v < self->n; v++)
+		if (!self->is_out[v])
+			(void) unit (self->normals + 3 * v);
+	memset (out, 0, sizeof *out);
+	out->points = self->at;
+	out->normals = self->normals;
+	out->velocities = self->velocity;
+	out->triangles = self->faces;
+	out->first = self->first;
+	out->around = self->around;
+	out->leave = self->is_out;
+	out->round = self->round;
+	out->n = self->n;
+	out->n_triangles = self->n_faces;
+	return TRUE;
+}
+
+/* a skin as it stood, for a thread that looks at it later */
+typedef struct
+{
+	PersonSkin  view;       /* what stays is of @of, the rest its own */
+	PersonSkin *of;
+	guint8     *leave;
+	gfloat      low[3];
+	gfloat      high[3];
+	gfloat      grip;
+	gpointer    marks;
+} SkinThen;
+
+static void
+skin_then_free (gpointer data)
+{
+	SkinThen *it = data;
+
+	g_free (it->view.palette);
+	g_free (it->view.before);
+	g_free (it->view.moved);
+	g_free (it->leave);
+	_lrg_person_skin_free (it->of);
+	g_free (it);
+}
+
+static void
+skin_then_run (GroomSpots *spots,
+               gpointer    data,
+               gfloat      dt)
+{
+	SkinThen *it = data;
+	GroomNet  net;
+
+	if (!get_net (&it->view, it->low, it->high, it->leave, &net))
+		return;
+	net.grip = it->grip;
+	_lrg_groom_near_net (spots, &net, it->marks, dt);
+}
+
+void
+_lrg_person_skin_look_later (PersonSkin     *self,
+                             LrgGroomMotion *motion,
+                             GroomSpots     *spots,
+                             const guint8   *leave,
+                             gfloat          grip)
+{
+	const gsize n = self->n, bones = 16 * (gsize) MAX (self->n_bones, 1u) * sizeof (gfloat);
+	SkinThen   *it;
+	gfloat     *room;
+
+	if (!self->posed || self->most == NULL || !get_net (self, spots->low, spots->high, leave, NULL))
+		return;
+	it = g_new0 (SkinThen, 1);
+	it->view = *self;
+	it->of = self;
+	g_atomic_int_inc (&self->others);
+	it->view.palette = g_memdup2 (self->palette, bones);
+	it->view.before = g_memdup2 (self->before, bones);
+	it->view.moved = NULL;
+	if (self->flesh != NULL)
+	{
+		it->view.moved = g_new (gfloat, 3 * MAX (n, 1u));
+		_lrg_flesh_move (self->flesh, self->rest, self->who, self->share, it->view.moved, self->n, self->swell);
+	}
+	it->leave = leave != NULL ? g_memdup2 (leave, n) : NULL;
+	/* room to work in that is there from step to step */
+	room = _lrg_groom_motion_get_marks (motion, (guint8 *) self + 1, (guint) (n * (9 * sizeof (gfloat) + 1)));
+	it->view.at = room;
+	it->view.velocity = room + 3 * n;
+	it->view.normals = room + 6 * n;
+	it->view.is_out = (guint8 *) (room + 9 * n);
+	memcpy (it->low, spots->low, sizeof it->low);
+	memcpy (it->high, spots->high, sizeof it->high);
+	it->grip = grip;
+	it->marks = _lrg_groom_motion_get_marks (motion, self, 12 * spots->n);
+	_lrg_groom_motion_later (motion, skin_then_run, it, skin_then_free);
+}
+
+guint8 *
+_lrg_person_skin_mark (PersonSkin     *self,
+                       const gboolean *bones)
+{
+	guint8 *marks = g_new0 (guint8, MAX (self->n, 1u));
+	guint   v, j;
+
+	for (v = 0; v < self->n; v++)
+	{
+		guint most = 0;
+
+		for (j = 1; j < 4; j++)
+			if (self->weights[4 * v + j] > self->weights[4 * v + most])
+				most = j;
+		marks[v] = self->joints[4 * v + most] < self->n_bones && bones[self->joints[4 * v + most]];
+	}
+	return marks;
 }
 
 /* the nearest place of a triangle, as shares of its corners (Ericson 2005, 5.1.5) */
@@ -941,7 +1321,7 @@ is_near (PersonSkin *self,
 	if (!self->posed || !lrg_cloth_get_bounds (cloth, low, high))
 		return FALSE;
 	/* by the bones, before all of the skin is */
-	bones = _lrg_rig_get_bones (self->flesh->rig, &n);
+	bones = _lrg_rig_get_bones (self->rig, &n);
 	for (i = 0; i < MIN (n, self->n_bones) && !near_by; i++)
 	{
 		const gfloat *b = self->palette + 16 * (gsize) i, *p = bones[i].at;

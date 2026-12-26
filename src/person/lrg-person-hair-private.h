@@ -17,13 +17,7 @@
 
 G_BEGIN_DECLS
 
-struct _PersonSkin;
-
 typedef struct _PersonHair PersonHair;
-
-/* whether a body in physics is a part of them, or what they walk about in */
-typedef gboolean (*PersonOwnFunc) (guint    body,
-                                   gpointer data);
 
 /* Makes it, moves it with the head, or takes it away.  @head: what the skin of the head is
  * moved with, in the space of @entity.  @wind: m/s in the world. */
@@ -43,20 +37,11 @@ void     _lrg_person_hair_show   (PersonHair   *hair,
 G_GNUC_INTERNAL
 gboolean _lrg_person_hair_covers (PersonHair   *hair,
                                   guint         part);
-/* Whether there are strands that could lie on moved skin; then with each frame, once flesh and
- * bones are where they are drawn, _lrg_person_hair_lie (): on that skin, and on the pillows
- * and bodies of the level that are near.  Without it they lie on collar and shoulders as those
- * are at rest, and on nothing else. */
+/* Where hair that swings was combed to, 3 numbers a point on the body as it was made; to be
+ * freed, NULL when there is none. */
 G_GNUC_INTERNAL
-gboolean _lrg_person_hair_wants_skin (PersonHair         *hair);
-G_GNUC_INTERNAL
-void     _lrg_person_hair_lie        (PersonHair         *hair,
-                                      LrgEntity3D        *entity,
-                                      struct _PersonSkin *skin,
-                                      PersonOwnFunc       is_own,
-                                      gpointer            own_data);
-G_GNUC_INTERNAL
-void     _lrg_person_hair_leave_skin (PersonHair         *hair);
+gfloat * _lrg_person_hair_get_points (PersonHair   *hair,
+                                      guint        *out_n);
 /* a material that draws nothing, for those */
 G_GNUC_INTERNAL
 LrgMaterial * _lrg_person_hair_get_nothing (PersonHair *hair);

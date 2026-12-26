@@ -26,7 +26,7 @@ Every part of the material system is off until you switch it on. A game that say
 | =ballistics= | what flies keeps its balance or turns over, and [[file:ballistics.org][glances off]] what it meets at a slant |
 | =striking= | [[file:striking.org][two that strike each other]] share one blow by what both are made of; nails can be driven |
 | =coats= | hair, fur, wool and feathers [[file:../groom/index.org::#groom-water][keep water out or let it in]], clump, get heavy, drip and dry |
-| =strands= | hair, manes and tails near by [[file:../groom/index.org::#groom-motion][swing by the soft solver]]; the others follow |
+| =strands= | hair, manes and tails near by [[file:../groom/index.org::#groom-motion][swing, rub and lie on what is near]]; the others follow |
 | =living= | [[file:../physics/living.org][people]] with a =living3d= brace, stumble, catch themselves and get up; the factor is how strong they are |
 | =dynamics= | what [[file:../physics/dynamics.org::#true-laws][tumbles keeps its spin]], and two that rub push each other at one place |
 | =flesh= | [[file:../soft/flesh.org][the soft parts of people]] with a =flesh3d= come after their bones, are pressed flat and take a part of falls; the factor is how soft they are |
