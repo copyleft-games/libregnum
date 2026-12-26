@@ -985,6 +985,7 @@ typedef struct
 {
 	GObject *owner;
 	guint    index;
+	guint    number;         /* the same in each frame, whoever else is near */
 	gdouble  mass;
 	gdouble  x[3], v[3], xs[3], vh[3], x1[3], v1[3];
 	gdouble  block[9];       /* its block, then the inverse of that */
