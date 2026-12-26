@@ -1043,7 +1043,7 @@ _lrg_soft_stuffed_measure_energy (LrgSoftBody *self)
 		gdouble       slope, sum = 0.0;
 
 		for (i = 0; i <= 8; i++)
-			sum += (i == 0 || i == 8 ? 0.5 : 1.0) * (_lrg_soft_stuffed_ask (in, c, step * i, in->last[c], &slope) - in->soft[c] * step * i);
+			sum += (i == 0 || i == 8 ? 0.5 : 1.0) * (_lrg_soft_stuffed_ask (in, c, step * i, MIN (step * i, in->last[c]), &slope) - in->soft[c] * step * i);
 		all += sum * step * cube * self->solid[c];
 	}
 	for (i = 0; i < in->n_links; i++)

@@ -292,6 +292,8 @@ typedef struct
 	gdouble h;               /* s of a substep */
 	gdouble b;               /* 2h/3, or h in a first step */
 	gboolean first;          /* no step before this one to go by */
+	gboolean known;          /* but there is one, to guess by */
+	gdouble back;            /* then: share by which springs push from where the step began, below 0.5 */
 	gdouble gravity[3];
 	gdouble air;             /* kg/m3 */
 	gdouble damping;         /* factors of the laws */
@@ -379,6 +381,23 @@ soft_find_pace (gdouble *swing,
 	swing[0] += 0.15 * (strained - swing[0]);
 	swing[1] += 0.15 * (moving - swing[1]);
 	return swing[1] > 0.0 ? CLAMP (swing[0] / swing[1], 1e-4 * lowest * lowest, 1e4 * lowest * lowest) : lowest * lowest;
+}
+
+/* What is strained is put at the end of a step, times 1 + this for how far it went in it: damping, by
+ * a loss factor.  A step that goes by the one before keeps swings by itself.  One that begins
+ * afresh loses a swing's energy times its pace and h, which counts as damping: half of that by the
+ * speeds it goes from and to, half by the springs, which push by where they end.  So much is
+ * taken off, but no more than @back of the step.  With a half they would push by the middle between
+ * both ends and give back all they got, and less would throw things; but then what is too fast for
+ * the steps would go to and fro for ever.  With a third each step leaves half of that. */
+static inline gdouble
+soft_find_slow (const SoftStep *step,
+                gdouble         loss,
+                gdouble         pace)
+{
+	const gdouble slow = step->damping * loss / sqrt (MAX (pace, 1e-12)) / step->b;
+
+	return step->first ? MAX (slow - 1.0, -step->back) : slow;
 }
 
 /* ==== strands ==== */
@@ -751,6 +770,9 @@ struct _LrgSoftBody
 	gdouble  *set;           /* six: strain that stayed; xx yy zz yz zx xy */
 	gfloat   *swell;         /* 24: dJ/dx */
 	gfloat   *firm;          /* what multiplies swell swell^T */
+	gdouble  *was_even;      /* its volume by that at rest when the step began */
+	gdouble   was_press;     /* Pa of the gas then */
+	gdouble   back;          /* that of this step; 0: they push by where it ends */
 	/* of one cell of stiffness 1 and size 1, less its even swelling: the few numbers that are
 	 * not 0 when the corners are put as sums and differences along x, y and z */
 	gfloat    cube[SOFT_CUBE_MOST];
@@ -1001,6 +1023,8 @@ typedef struct
 	gdouble  went;           /* m it had slid when it was looked at; 0: it holds */
 	gboolean lone;           /* the other side does not move, and the matrix of the first has it */
 	gdouble  force[3];       /* N on a */
+	gboolean placed;         /* it began inside */
+	gdouble  held;           /* N that its spring is tight with where the last substep ended */
 	gdouble  h[9];           /* its matrix */
 	gdouble  now[3];         /* normal in the world */
 	gdouble  arms[2][3];     /* from what turns to where it touches, for each side */

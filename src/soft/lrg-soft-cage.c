@@ -377,6 +377,27 @@ find_loss (const LrgSoftBody *self)
 	return CLAMP ((-log ((p + self->keeps) / (p + self->eats)) - SOFT_BALL_FREE) / SOFT_BALL_LOSS, 0.0, 3.0);
 }
 
+static gdouble measure_volume (LrgSoftBody *self, gdouble *out_way);
+
+/* Pa in it at a volume: p V^1.4 stays; 1.013 bar outside (known) */
+static gdouble
+find_gas (const LrgSoftBody *self,
+          gdouble            volume)
+{
+	return (101325.0 + self->pressure) * self->gas * pow (self->volume / MAX (volume, 0.05 * self->volume), 1.4);
+}
+
+/* the volume of a cube by that at rest */
+static gdouble
+find_even (const LrgSoftBody *self,
+           guint              cell)
+{
+	gdouble f[9];
+
+	_lrg_soft_find_stretch (self, cell, f);
+	return f[0] * (f[4] * f[8] - f[5] * f[7]) - f[1] * (f[3] * f[8] - f[5] * f[6]) + f[2] * (f[3] * f[7] - f[4] * f[6]);
+}
+
 void
 _lrg_soft_body_predict (LrgSoftBody    *self,
                         const SoftStep *step)
@@ -387,6 +408,14 @@ _lrg_soft_body_predict (LrgSoftBody    *self,
 
 	self->h = step->h;
 	self->b = step->b;
+	self->back = step->first ? step->back : 0.0;
+	if (self->back > 0.0)
+	{
+		if (self->shell > 0.0)
+			self->was_press = find_gas (self, measure_volume (self, NULL)) - 101325.0;
+		for (i = 0; i < self->n_cells; i++)
+			self->was_even[i] = find_even (self, i);
+	}
 	if (self->stuffed != NULL)
 		self->stuffed->fresh = TRUE;
 	/* what is too hard for the steps there are is taken for softer than it is, or it would
@@ -397,7 +426,7 @@ _lrg_soft_body_predict (LrgSoftBody    *self,
 		self->xs[i] = step->first ? self->x[i] : self->x[i] + (self->x[i] - self->x1[i]) * third;
 		self->vh[i] = step->first ? self->v[i] : self->v[i] + (self->v[i] - self->v1[i]) * third;
 		/* the first guess: it gets faster as it did */
-		more = step->first ? step->gravity[i % 3u] : 3.0 * third * (self->v[i] - self->v1[i]) / step->h;
+		more = step->first && !step->known ? step->gravity[i % 3u] : 3.0 * third * (self->v[i] - self->v1[i]) / step->h;
 		self->x1[i] = self->x[i];
 		self->v1[i] = self->v[i];
 		self->x[i] = self->xs[i] + step->b * (self->vh[i] + step->b * more);
@@ -431,7 +460,7 @@ _lrg_soft_body_predict (LrgSoftBody    *self,
 		for (k = 0; k < 3; k++)
 			self->x[3 * i + k] = way[k] + frame->x0[k] + step->at * (frame->x[k] - frame->x0[k]);
 	}
-	self->slow = step->damping * find_loss (self) / sqrt (MAX (self->pace, 1e-12)) / step->b;
+	self->slow = soft_find_slow (step, find_loss (self), self->pace);
 }
 
 /* volume within the mesh, and which way each corner of the cage makes it larger */
@@ -509,14 +538,14 @@ _lrg_soft_body_assemble (LrgSoftBody    *self,
 	}
 	if (self->shell > 0.0)
 	{
-		/* p V^1.4 stays; 1.013 bar outside (known) */
 		const gdouble volume = MAX (measure_volume (self, self->gas_way), 0.05 * self->volume);
-		const gdouble all = (101325.0 + self->pressure) * self->gas * pow (self->volume / volume, 1.4);
+		const gdouble all = find_gas (self, volume);
 
 		self->press = all - 101325.0;
 		self->gas_firm = 1.4 * all / volume;
+		self->gas_firm *= 1.0 - self->back;
 		for (i = 0; i < 3 * self->n; i++)
-			self->g[i] -= self->press * self->gas_way[i];
+			self->g[i] -= (self->press + self->back * (self->was_press - self->press)) * self->gas_way[i];
 	}
 	for (c = 0; c < self->n_cells; c++)
 	{
@@ -541,8 +570,8 @@ _lrg_soft_body_assemble (LrgSoftBody    *self,
 				cofactor[3 * i + j] = f[3 * ((i + 1u) % 3u) + (j + 1u) % 3u] * f[3 * ((i + 2u) % 3u) + (j + 2u) % 3u] -
 				                      f[3 * ((i + 1u) % 3u) + (j + 2u) % 3u] * f[3 * ((i + 2u) % 3u) + (j + 1u) % 3u];
 		even = f[0] * cofactor[0] + f[1] * cofactor[1] + f[2] * cofactor[2];
-		press = lame * (even - 1.0 - self->set[6 * c] - self->set[6 * c + 1] - self->set[6 * c + 2]);
-		self->firm[c] = (gfloat) (lame * cube * self->fill[c]);
+		press = lame * (even + self->back * (self->was_even[c] - even) - 1.0 - self->set[6 * c] - self->set[6 * c + 1] - self->set[6 * c + 2]);
+		self->firm[c] = (gfloat) ((1.0 - self->back) * lame * cube * self->fill[c]);
 		if (self->stuffed != NULL)
 		{
 			/* what is in it pushes back by a curve; the matrix has a part of that already */

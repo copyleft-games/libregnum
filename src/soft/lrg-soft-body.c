@@ -612,6 +612,7 @@ lrg_soft_body_new (const LrgStuff *stuff,
 	self->swell = g_new0 (gfloat, 24 * self->n_cells);
 	self->set = g_new0 (gdouble, 6 * self->n_cells);
 	self->firm = g_new0 (gfloat, self->n_cells);
+	self->was_even = g_new0 (gdouble, self->n_cells);
 	self->boxes = g_new0 (gfloat, 6 * self->n_cells);
 	/* the mesh in it */
 	self->n_vertices = mesh.n_points;
@@ -1688,6 +1689,7 @@ lrg_soft_body_finalize (GObject *object)
 	g_free (self->set);
 	g_free (self->swell);
 	g_free (self->firm);
+	g_free (self->was_even);
 	g_free (self->boxes);
 	g_free (self->triangles);
 	g_free (self->in_cell);
