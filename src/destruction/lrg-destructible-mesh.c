@@ -72,6 +72,7 @@ typedef struct
 	gdouble                  max_health;
 	gdouble                  volume;
 	gdouble                  mass;
+	gdouble                  carries;      /* kg that stand on it, when that is asked for */
 	gfloat                   com[3];       /* world, at rest */
 	gdouble                  lo[3];        /* world bounds at rest */
 	gdouble                  hi[3];
@@ -1593,6 +1594,64 @@ remove_all_bodies (LrgDestructibleMesh *self)
  * Spawning falling bodies
  * ========================================================================== */
 
+void
+lrg_destructible_mesh_weigh_private (LrgDestructibleMesh *self,
+                                     guint                part,
+                                     gdouble              density,
+                                     gdouble              elapsed,
+                                     LrgChunkPressFunc    press,
+                                     gpointer             user_data)
+{
+	Part             *p;
+	LrgDynamicsWorld *dyn;
+	gfloat            gravity[3] = { 0.0f, 0.0f, 0.0f };
+	gfloat            down[3] = { 0.0f, 0.0f, 0.0f };
+	gdouble           g = 0.0;
+	guint             i;
+	guint             k;
+
+	g_return_if_fail (LRG_IS_DESTRUCTIBLE_MESH (self));
+	if (part >= self->parts->len)
+		return;
+	p = part_at (self, part);
+	/* what breaks off later takes it from the material, shards too */
+	if (density > 0.0 && isfinite (density) && fabs (density - lrg_destruction_material_get_density (p->material)) > 1e-3 * density)
+		g_object_set (p->material, "density", density, NULL);
+	if (!self->prepared)
+		return;
+	density = lrg_destruction_material_get_density (p->material);
+	dyn = dynamics_of (self);
+	if (dyn != NULL && press != NULL && elapsed > 0.0)
+	{
+		lrg_dyn_world_get_gravity (dyn, gravity);
+		g = sqrt ((gdouble) gravity[0] * gravity[0] + (gdouble) gravity[1] * gravity[1] + (gdouble) gravity[2] * gravity[2]);
+	}
+	for (k = 0; k < 3 && g > 0.0; k++)
+		down[k] = (gfloat) (gravity[k] / g);
+	for (i = 0; i < p->count; i++)
+	{
+		Chunk        *c = chunk_at (self, p->first + i);
+		const gdouble own = MAX (density * c->volume, 1.0e-6);
+		gdouble       now;
+
+		if (c->state != LRG_DESTRUCTION_CHUNK_ATTACHED)
+			continue;
+		c->mass = own;
+		if (g > 0.0)
+		{
+			const gdouble load = c->has_static ? press (c->static_body, down, user_data) : 0.0;
+
+			c->carries += (MAX (load / g, 0.0) - c->carries) * MIN (elapsed / 0.1, 1.0);
+		}
+		now = lrg_stress_solver_get_node_mass (self->solver, p->first + i);
+		if (fabs (own + c->carries - now) <= 0.01 * now)
+			continue;
+		lrg_stress_solver_set_node_mass (self->solver, p->first + i, own + c->carries);
+		self->dirty = TRUE;
+		self->settle = self->settle_steps;
+	}
+}
+
 /* spawn_cluster:
  * Turns the chunks in @list (attached, or members of a body being
  * split, given their current matrices) into one dynamic body moving at
@@ -1632,6 +1691,10 @@ spawn_cluster (LrgDestructibleMesh *self,
 		 * cluster: the cluster still carries itself, and breaks where it
 		 * cannot (see evaluate_clusters ()) */
 		lrg_stress_solver_set_node_anchored (self->solver, g_array_index (list, guint, i), FALSE);
+		/* what stood on it goes its own way */
+		if (c->carries > 0.0)
+			lrg_stress_solver_set_node_mass (self->solver, g_array_index (list, guint, i), c->mass);
+		c->carries = 0.0;
 		remove_static (self, c);
 		mass += c->mass;
 		volume += c->volume;
@@ -2354,6 +2417,14 @@ evaluate_clusters (LrgDestructibleMesh *self)
 			spawn_cluster (self, list, (const gfloat *) lm->data, v);
 		}
 	}
+}
+
+void
+_lrg_destructible_mesh_disturb (LrgDestructibleMesh *self)
+{
+	g_return_if_fail (LRG_IS_DESTRUCTIBLE_MESH (self));
+	self->dirty = TRUE;
+	self->settle = self->settle_steps;
 }
 
 static void

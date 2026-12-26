@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: measured-curve
+title: Annealed float glass, stiffness when hot
+source: M. Malewski and others, Materials 16 (2023) 397, doi 10.3390/ma16010397, by resonance
+note: >-
+  Two points only, the two the text gives (295 K and 773 K); the curve between them is in
+  figure 6 there and was not read off.
+test: pull
+material: window-glass
+x: "warmth, C"
+y: "stiffness, GPa"
+points:
+  - [21.85, 74]
+  - [499.9, 68]

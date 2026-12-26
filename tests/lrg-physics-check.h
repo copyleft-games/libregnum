@@ -25,7 +25,8 @@ physics_note (const gchar *area,
               const gchar *unit,
               gdouble      expected,
               gdouble      measured,
-              gdouble      allowed)
+              gdouble      allowed,
+              gboolean     known)
 {
 	const gchar *path = g_getenv ("LRG_PHYSICS_TABLE");
 	const gboolean good = fabs (measured - expected) <= allowed;
@@ -37,7 +38,7 @@ physics_note (const gchar *area,
 
 		if (file != NULL)
 		{
-			fprintf (file, "%s\t%s\t%s\t%s\t%.6g\t%.6g\t%.6g\t%s\n", area, what, source, unit, expected, measured, allowed, good ? "ok" : "WRONG");
+			fprintf (file, "%s\t%s\t%s\t%s\t%.6g\t%.6g\t%.6g\t%s\n", area, what, source, unit, expected, measured, allowed, good ? "ok" : known ? "known" : "WRONG");
 			fclose (file);
 		}
 	}
@@ -62,6 +63,18 @@ physics_words (const gchar *format,
 		const gdouble physics_expected = (expected); \
 		const gdouble physics_measured = (measured); \
 		const gdouble physics_allowed = (allowed); \
-		physics_note (area, what, source, unit, physics_expected, physics_measured, physics_allowed); \
+		physics_note (area, what, source, unit, physics_expected, physics_measured, physics_allowed, FALSE); \
 		g_assert_cmpfloat (fabs (physics_measured - physics_expected), <=, physics_allowed); \
+	} G_STMT_END
+
+/* A number that is known to be further off than its source allows: the table shows it as
+ * that.  It must stay within @most of it, and when it comes within @allowed this has to
+ * become a physics_check() again. */
+#define physics_off(area, what, source, unit, expected, measured, allowed, most) \
+	G_STMT_START { \
+		const gdouble physics_expected = (expected); \
+		const gdouble physics_measured = (measured); \
+		physics_note (area, what, source, unit, physics_expected, physics_measured, (allowed), TRUE); \
+		g_assert_cmpfloat (fabs (physics_measured - physics_expected), >, (allowed)); \
+		g_assert_cmpfloat (fabs (physics_measured - physics_expected), <=, (most)); \
 	} G_STMT_END

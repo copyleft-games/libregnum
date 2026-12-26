@@ -14,15 +14,21 @@
 #include <string.h>
 
 #include "lrg-contact-sounds-private.h"
-#include "lrg-air-surface-component.h"
+#include "lrg-air-surface-component-private.h"
+#include "lrg-impact-private.h"
 #include "../destruction/lrg-destruction-material.h"
 #include "../destruction/lrg-destruction-world.h"
 #include "../physics/lrg-dynamics-private.h"
+#include "../substance/lrg-failure-component.h"
+#include "../substance/lrg-made-of.h"
+#include "../substance/lrg-substance-bridge.h"
 
 /* a body somebody said what it is */
 typedef struct
 {
 	LrgImpact as;
+	ImpactStuff stuff;
+	gboolean  made;          /* @stuff is known */
 	gfloat    v[3];          /* after the last step */
 	gboolean  moving;        /* whether that is known */
 	gboolean  heard;         /* the physics reported a contact since */
@@ -31,6 +37,8 @@ typedef struct
 typedef struct
 {
 	LrgImpact blow;
+	ImpactStuff stuff[2];    /* of what hits and of what is hit */
+	gboolean  made[2];
 	gfloat    at[3];
 	gdouble   time;
 	gdouble   strength;
@@ -82,12 +90,27 @@ now (LrgContactSounds *self)
 	return self->world != NULL ? lrg_world3d_get_fixed_time (self->world) : self->time;
 }
 
+gboolean
+_lrg_air_surface_is_said (LrgEntity3D *entity)
+{
+	for (; entity != NULL; entity = lrg_entity3d_get_parent (entity))
+	{
+		LrgComponent             *surface = lrg_entity3d_get_component (entity, LRG_TYPE_AIR_SURFACE_COMPONENT);
+		g_autoptr(LrgAirMaterial) said = surface != NULL ? lrg_air_surface_component_ref_material (LRG_AIR_SURFACE_COMPONENT (surface)) : NULL;
+
+		if (said != NULL && !_lrg_air_surface_component_is_made (LRG_AIR_SURFACE_COMPONENT (surface)))
+			return TRUE;
+	}
+	return FALSE;
+}
+
 LrgImpactMaterial
 _lrg_air_body_material (LrgWorld3D *world,
                         guint       body)
 {
 	LrgEntity3D *entity = lrg_world3d_find_body_entity (world, body);
 	LrgEntity3D *up;
+	g_autoptr(LrgMadeOf) made = entity != NULL ? lrg_made_of_find_for (entity, "impacts") : NULL;
 
 	for (up = entity; up != NULL; up = lrg_entity3d_get_parent (up))
 	{
@@ -97,10 +120,23 @@ _lrg_air_body_material (LrgWorld3D *world,
 		{
 			g_autoptr(LrgAirMaterial) m = lrg_air_surface_component_ref_material (LRG_AIR_SURFACE_COMPONENT (surface));
 
-			if (m != NULL)
+			if (m != NULL && (made == NULL || !_lrg_air_surface_component_is_made (LRG_AIR_SURFACE_COMPONENT (surface))))
 				return lrg_impact_material_from_name (lrg_air_material_get_name (m));
 		}
 	}
+	if (made != NULL)
+		return lrg_substance_get_impact_material (lrg_made_of_get_outside (made));
+	/* a thing that breaks by what it is made of sounds like that when it is hit, also where
+	 * the air knows it by other means than the surface that breaking gives it */
+	{
+		LrgComponent *panel = entity != NULL ? lrg_entity3d_get_component (entity, LRG_TYPE_FAILURE_COMPONENT) : NULL;
+
+		/* one whose choices are all off is as if it were not there */
+		if (panel != NULL && lrg_failure_component_get_sheet (LRG_FAILURE_COMPONENT (panel)) != NULL)
+			made = lrg_made_of_find_for (entity, "breaking");
+	}
+	if (made != NULL)
+		return lrg_impact_material_from_name (lrg_substance_get_name (lrg_made_of_get_main (made)));
 	if (lrg_world3d_has_destruction (world))
 	{
 		LrgDestructible *owner = lrg_destruction_world_get_body_owner (lrg_world3d_get_destruction (world), body);
@@ -206,10 +242,26 @@ is_news (LrgContactSounds *self,
 	return strength > HARDER * last->strength;
 }
 
-/* One blow of @a against @b.  @b's mass is 0 when it cannot move. */
+static void
+find_stuff (LrgContactSounds *self,
+            guint             id,
+            ImpactStuff      *out,
+            gboolean         *made)
+{
+	const Known *known = g_hash_table_lookup (self->bodies, GUINT_TO_POINTER (id));
+
+	*made = known != NULL && known->made;
+	if (*made)
+		*out = known->stuff;
+	else
+		memset (out, 0, sizeof *out);
+}
+
+/* One blow of @a against @b, bodies @id and @other.  @b's mass is 0 when it cannot move. */
 static void
 add_blow (LrgContactSounds *self,
           guint             id,
+          guint             other,
           const LrgImpact  *a,
           const LrgImpact  *b,
           const gfloat     *at,
@@ -231,6 +283,9 @@ add_blow (LrgContactSounds *self,
 	p.time = time;
 	p.strength = p.blow.mass * speed * speed;
 	p.others = 0.0;
+	/* before @b was looked up it was as good as anything */
+	find_stuff (self, id, &p.stuff[0], &p.made[0]);
+	find_stuff (self, other, &p.stuff[1], &p.made[1]);
 	if (!(p.strength > 0.0) || !isfinite (p.strength) || !isfinite (time) || !isfinite (at[0] + at[1] + at[2]))
 		return;
 	if (last == NULL)
@@ -292,9 +347,9 @@ on_contact (LrgDynamicsWorld         *dynamics,
 	find_out (self, contact->body_a, &a);
 	find_out (self, contact->body_b, &b);
 	if (first)
-		add_blow (self, id, &a, &b, contact->point, speed, time);
+		add_blow (self, id, contact->body_b, &a, &b, contact->point, speed, time);
 	else
-		add_blow (self, id, &b, &a, contact->point, speed, time);
+		add_blow (self, id, contact->body_a, &b, &a, contact->point, speed, time);
 }
 
 /* Fast small bodies swept through a step (CCD) turn round before they touch,
@@ -366,7 +421,7 @@ look_for_turns (LrgContactSounds *self)
 		find_out (self, hit.body, &b);
 		if (!is_news (self, id, (b.mass > 0.0 ? a.mass * b.mass / (a.mass + b.mass) : a.mass) * speed * speed, time))
 			continue;
-		add_blow (self, id, &a, &b, hit.point, speed, time);
+		add_blow (self, id, hit.body, &a, &b, hit.point, speed, time);
 	}
 }
 
@@ -442,7 +497,10 @@ lrg_contact_sounds_flush (LrgContactSounds *self)
 	g_array_sort (blows, strongest_first);
 	for (n = 0; n < MIN (blows->len, self->max_per_step); n++)
 	{
-		work += _lrg_impact_count_samples (&g_array_index (blows, Pending, n).blow);
+		const Pending *p = &g_array_index (blows, Pending, n);
+
+		work += p->made[0] || p->made[1] ? _lrg_impact_count_samples_of (&p->blow, p->made[0] ? &p->stuff[0] : NULL, p->made[1] ? &p->stuff[1] : NULL)
+		                                 : _lrg_impact_count_samples (&p->blow);
 		if (n > 0 && work > MAX_SAMPLES)
 			break;
 	}
@@ -451,7 +509,9 @@ lrg_contact_sounds_flush (LrgContactSounds *self)
 	{
 		const Pending         *p = &g_array_index (blows, Pending, i);
 		guint                  n_samples;
-		g_autofree gfloat     *samples = lrg_impact_synthesize (&p->blow, &n_samples);
+		g_autofree gfloat     *samples = p->made[0] || p->made[1]
+		                                     ? _lrg_impact_synthesize_of (&p->blow, p->made[0] ? &p->stuff[0] : NULL, p->made[1] ? &p->stuff[1] : NULL, &n_samples)
+		                                     : lrg_impact_synthesize (&p->blow, &n_samples);
 		g_autoptr(LrgAirPulse) sound = NULL;
 
 		if (samples == NULL)
@@ -572,6 +632,22 @@ lrg_contact_sounds_set_body (LrgContactSounds *self,
 		known->as = *as;
 		g_hash_table_insert (self->bodies, GUINT_TO_POINTER (body_id), known);
 	}
+}
+
+void
+_lrg_contact_sounds_set_stuff (LrgContactSounds  *self,
+                               guint              body_id,
+                               const LrgImpact   *as,
+                               const ImpactStuff *stuff)
+{
+	Known *known;
+
+	lrg_contact_sounds_set_body (self, body_id, as);
+	known = g_hash_table_lookup (self->bodies, GUINT_TO_POINTER (body_id));
+	if (known == NULL)
+		return;
+	known->stuff = *stuff;
+	known->made = TRUE;
 }
 
 void

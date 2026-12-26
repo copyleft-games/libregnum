@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: material
+title: Denim, 480 g/m2
+based-on: cotton
+density: 595 kg/m3
+porosity: 0.61
+tensile-strength: { value: 45 MPa, wetness: { 0: 1, 0.2: 1.2 } }
+water-capacity: 1.0
+water-uptake: 0.2 kg/(m2 s^1/2)
+color: "#3d5273"
+sources:
+  "textileschool.com, denim: 3/1 twill, 480 g/m2, 0.807 mm": density
+  "guess: fibres of 1540 kg/m3; full of water": porosity, water-capacity
+  "guess: woven closer than a sheet, drinks slower": tensile-strength, water-uptake
+  guess: color

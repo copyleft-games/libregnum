@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: material
+title: Tile, porcelain stoneware, for floors
+class: ceramic
+density: 2380 kg/m3
+porosity: 0.03
+stiffness: 67 GPa
+poisson-ratio: 0.18
+tensile-strength: 23 MPa
+bending-strength: 35 MPa
+expansion: 5.9e-6 1/K
+emissivity: 0.97
+water-capacity: 0.001
+color: "#cfc8bb"
+dust-color: "#ddd8ce"
+chunk-size: 0.08 m
+sources:
+  iris.cnr.it/handle/20.500.14243/121168, industrial bodies, 2330 to 2430; 63 to 71 GPa; 30 to 40 MPa; 1.6 to 4.1 % of closed pores; 0.07 to 0.12 % of water: density, stiffness, poisson-ratio, bending-strength, porosity, water-capacity
+  engineeringtoolbox.com/linear-expansion-coefficients-d_95.html, clay tile: expansion
+  engineeringtoolbox.com/emissivity-coefficients-d_447.html: emissivity
+  "guess: two thirds of the bending strength": tensile-strength
+  guess: color, dust-color, chunk-size

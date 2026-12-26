@@ -1,0 +1,8 @@
+# vest.mesh.yaml - examples/wound.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+shape: vest.shape.yaml
+cell-size: 0.0050
+simplify: 0.0008

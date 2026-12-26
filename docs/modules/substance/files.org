@@ -1,0 +1,120 @@
+* Material files
+:PROPERTIES:
+:CUSTOM_ID: substance-files
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Substance]]* > Files
+#+end_quote
+
+** Everything a file can say
+:PROPERTIES:
+:CUSTOM_ID: substance-format
+:END:
+#+begin_src yaml
+type: material
+title: Mild steel (S235)            # what people read; the name is that of the file
+class: metal                        # or based-on: another material; one of the two is needed
+about: A sentence for whoever opens this file.
+density: 7850 kg/m3
+poisson-ratio: 0.3
+stiffness:                          # a curve in the unit of the property
+  temperature: { 20 C: 210 GPa, 400 C: 147 GPa, 600 C: 65 GPa }
+yield-strength:                     # a value; the points of curves are shares of it
+  value: 235 MPa
+  temperature: { 400 C: 1, 600 C: 0.47, 1200 C: 0 }
+  rate: { 0.001 1/s: 1, 100 1/s: 1.96 }
+shear-strength: = 0.58 * yield-strength     # a rule
+damping: { value: 0.002, source: guess }    # its source beside it
+color: "#7a7c7e"                    # colours need the quotes
+sources:                            # or all sources here, each with what it gives
+  EN 1991-1-1 table A.4: density
+  EN 1993-1-2 table 3.1: stiffness, yield-strength
+  "guess: polished": color
+#+end_src
+
+*Units.* Products of symbols with the usual prefixes: =7.85 g/cm3=, =210 GPa=, =W/(m K)=, =MPa m^1/2=, =mm/year=, =%=. Temperatures in =C=, =F= or =K=, hardness also in =HB= and =HV=. A unit of something else is refused.
+
+*Curves* go by =temperature=, =wetness= (kg of water by kg of dry material), =rate= (strain by second) or =frequency= (of sound). Between the points it is straight, for rate and frequency by the logarithm; outside, the last value holds. One curve may stand alone, in the unit of the property, and leave out what it goes by when its units say it: =stiffness: { 20 C: 210 GPa, 600 C: 65 GPa }=; with more than one there has to be a =value=, and the points are shares of it. A material that only writes a number keeps the curves of what it is based on: a stiffer steel softens like steel.
+
+*Rules* begin with ~=~. They know =+ - * / ^=, brackets, =sqrt=, =exp=, =log=, =min=, =max= and the names of properties; put blanks round a minus, for names have dashes in them. A rule runs on the values in the state that is asked for.
+
+=none= says that a material does not have something its class or what it is based on has: =ignition-point: none= does not burn, =melting-point: none= falls apart first. It is then =NAN= for whoever asks.
+
+*Sources* that begin with =guess= mark a guess.
+
+** Classes are files too
+:PROPERTIES:
+:CUSTOM_ID: substance-classes
+:END:
+=NAME.material-class.yaml=, =type: material-class=, says what is usual for a kind: metal, wood, stone, glass, ceramic, plastic, rubber, composite, cloth, fibre, tissue, food, ice, loose. Write one for "plasma" and =class: plasma= works. In a class, a value and a rule may stand together: ={ value: 350 MPa, rule: hardness / 2.9 }= takes the rule when the material says how hard it is, else the value.
+
+What is asked for is answered in this order: the file, what it is based on (and what that is based on), a rule whose numbers are known, the class, a rule on what the class says, what is usual for anything.
+
+** Properties of your own
+:PROPERTIES:
+:CUSTOM_ID: substance-property-files
+:END:
+A name in a material is enough. Say what it is, in any file =NAME.material-properties.yaml= in the usual folders, when files should be checked against it and when materials without it should have a value too:
+
+#+begin_src yaml
+type: material-properties
+magic: { unit: J/kg, from: 0, to: 1 MJ/kg, otherwise: 5, meaning: how much magic is in it }
+luck: { from: 0, to: 1, rule: 1 / (1 + magic) }
+aura: { kind: color }
+#+end_src
+
+| Key | |
+|-----+-|
+| =unit= | of a bare number; none for a plain number |
+| =kind= | =number= (the usual), =color= or =text= |
+| =from=, =to= | what is outside is refused |
+| =usual-from=, =usual-to= | the log says a word about what is outside |
+| =otherwise= | for materials that say nothing, and whose class does not either |
+| =rule=, =always= | how it follows from others; =always: true=: it is never written |
+| =meaning=, =group= | for people |
+| =also= | other names people may write, to be told the right one |
+
+They are read before the materials, also again while the game runs. Those of the engine, and what the game's code has registered, stay as they are.
+
+** Where files are searched
+:PROPERTIES:
+:CUSTOM_ID: substance-places
+:END:
+The first that has the name wins:
+
+| Place | Folder |
+|-------+--------|
+| beside the level | the folder of the level that was last begun, not those in it |
+| mods | the whole folder of each mod that is loaded, the last one first |
+| the project | =materials/= and =assets/materials/= in the folder of =project.ryaml= |
+| =$LRG_MATERIAL_PATH= | folders, separated like =$PATH= |
+| the user | =~/.local/share/libregnum/materials= |
+| the engine | =libregnum/materials/= in a pack, =materials/= beside the program (when =metal.material-class.yaml= is in it: a folder of that name may be the game's own), =share/libregnum/materials= above it or in the system, =data/materials= of a source tree |
+
+- *Change one number of the engine's oak:* =oak.material.yaml= in your mod with =based-on: oak= and that number. Its own name means the oak below.
+- When a mod or level goes, whoever uses its oak goes on with the next one; when there is none, with the last values.
+- Folders are searched eight deep; links to folders in them are not followed.
+- *Games that are handed out:* [[file:../../editor/assets-and-export.org::#export-ipc][the exporter]] takes the engine's files along, into the pack under =libregnum/materials/=, when the project uses materials: it has a file of them, or a level or =project.ryaml= speaks of them. A game that only does so in its code says =lrgpack export --materials on=, or =lrg_pack_writer_set_materials()=.
+- *In a pack* materials are found as in a folder: =materials/=, =assets/materials/= and its root. The default library looks into every pack that was opened with =lrg_asset_pack_new()= once somebody asks for a material, also when it is closed again; one of your own is told with =lrg_substance_library_add_pack()= and =lrg_substance_library_remove_pack()=. =materials:= of the =project.ryaml= in the pack counts for levels that have no folder.
+
+** Curves somebody measured
+:PROPERTIES:
+:CUSTOM_ID: substance-measured
+:END:
+Files ending in =.measured.yaml= in the same folders lie over the curves of [[file:bench.org::#bench-measured][the test bench]]. No game reads them.
+
+** Reading again
+:PROPERTIES:
+:CUSTOM_ID: substance-reload
+:END:
+=lrg_substance_library_refresh()= looks at all folders and reads what is another file now; a material that changed, or is based on one that did, emits =changed=, and so does the library. A file that makes no sense leaves the material as it was; the library emits =problem= once and lists it in =lrg_substance_library_get_problems()=. Threads that read a material meanwhile see the old or the new numbers, never a mixture.
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: substance-limits
+:END:
+- 256 KiB and 512 properties a file, 64 points a curve, 32 materials in a chain of =based-on=, 8192 names of properties.
+- One file brings 256 names of properties at most that nobody knew before it, those its rules ask for among them; more, and it is refused. A name stays for as long as the program runs.
+- A rule that would ask more than 256 others is not worked out. Those of a material that is [[file:grain.org::#substance-layers][put together from others]] run when it is asked: 256 for one number, and 16 on each other. In a circle there is no number.
+- Old numbers of a material are freed as soon as no thread can be looking at them. Words it has handed out (names, sources, texts) stay in memory for ever: do not make up a new source each frame.
+- =lrg_substance_save()= loses comments; =lrg_substance_library_change()= keeps them.

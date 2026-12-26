@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: material
+title: Paraffin wax, as of candles
+class: food
+density: 900 kg/m3
+porosity: 0
+stiffness: { value: 0.5 GPa, temperature: { 20 C: 1, 40 C: 0.3, 55 C: 0 } }
+poisson-ratio: 0.4
+tensile-strength: { value: 1 MPa, temperature: { 20 C: 1, 40 C: 0.3, 55 C: 0 } }
+shear-strength: 1 MPa
+strain-at-break: 0.01
+toughness: 100 kPa m^1/2
+hardness: 5 MPa
+friction: 0.2
+heat-capacity: 2900 J/(kg K)
+conductivity: 0.25 W/(m K)
+expansion: 300e-6 1/K
+softening-point: 45 C
+melting-point: 55 C
+melting-heat: 147 kJ/kg
+ignition-point: 245 C
+burning-heat: 41.5 MJ/kg
+char-share: 0
+ash-share: 0
+water-capacity: 0
+water-uptake: 0
+water-angle: 103 degrees
+water-angle-spread: 10 degrees
+surface-energy-apolar: 0.025 J/m2
+rot-rate: 0 1/s
+resistivity: 1e14 ohm m
+color: "#f1ede2"
+sources:
+  engineeringtoolbox.com/density-solids-d_1265.html: density
+  "IOP Conf. Series Mat. Sci. Eng. 1327 (2025) 012204, table of pure paraffin wax": stiffness, tensile-strength, shear-strength, expansion
+  engineeringtoolbox.com/specific-heat-solids-d_154.html: heat-capacity
+  engineeringtoolbox.com/thermal-conductivity-d_429.html: conductivity
+  engineeringtoolbox.com/latent-heat-melting-solids-d_96.html, paraffin: melting-heat
+  engineeringtoolbox.com/fuels-higher-calorific-values-d_169.html, paraffin wax, lower value: burning-heat
+  "paper coated with waxes, pmc.ncbi.nlm.nih.gov/articles/PMC11926751, paraffin 103": water-angle
+  "guess: 46 to 68 C, by its kind": melting-point, softening-point
+  guess: porosity, poisson-ratio, strain-at-break, toughness, hardness, friction, ignition-point, char-share, ash-share, water-capacity, water-uptake, water-angle-spread, surface-energy-apolar, rot-rate, resistivity, color

@@ -1,0 +1,46 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: material
+title: Polyurethane foam, rigid, as in insulating boards
+class: plastic
+about: Numbers of the foam with its gas. The soft foam of cushions is another thing.
+density: 40 kg/m3
+porosity: 0.97
+stiffness: 7.5 MPa
+poisson-ratio: 0.3
+yield-strength: 0.2 MPa
+tensile-strength: 0.255 MPa
+compressive-strength: 0.32 MPa
+shear-strength: 0.19 MPa
+bending-strength: 0.4 MPa
+strain-at-break: 0.06
+toughness: 0.03 MPa m^1/2
+hardness: 0.35 MPa
+conductivity: 0.027 W/(m K)
+heat-capacity: 1400 J/(kg K)
+expansion: 65e-6 1/K
+softening-point: 150 C
+melting-point: none
+ignition-point: 378 C
+burning-heat: 16.3 MJ/kg
+char-share: 0.13
+water-angle: 83 degrees
+water-angle-spread: 47 degrees
+water-capacity: 0.75
+sound-family: none
+chunk-size: 0.05 m
+color: "#dcc98a"
+sources:
+  puren.com data sheet Foradur 40, PU rigid foam: density, stiffness, tensile-strength, shear-strength, bending-strength, heat-capacity, expansion
+  puren.com data sheet Foradur 40, PU rigid foam, at 10 %: compressive-strength
+  puren.com data sheet Foradur 40, PU rigid foam, aged: conductivity
+  Lyon and Janssens, Polymer Flammability, DOT/FAA/AR-05/14, table A-1, PU (rigid): ignition-point
+  Lyon and Janssens, Polymer Flammability, DOT/FAA/AR-05/14, table A-5, PU, as it burns in a flame: burning-heat
+  Lyon and Janssens, Polymer Flammability, DOT/FAA/AR-05/14, table A-2, PU: char-share
+  accudynetest.com/polytable_01.html, polyurethanes: water-angle, water-angle-spread
+  puren.com data sheet Foradur 40, PU rigid foam, 3 % of its volume: water-capacity
+  "guess: by the 1265 kg/m3 of the solid": porosity
+  "guess: little before it breaks": yield-strength
+  "guess: as it is crushed": hardness
+  "guess: used up to 120 C": softening-point
+  "guess: it never melts, it falls apart": melting-point
+  guess: poisson-ratio, strain-at-break, toughness, sound-family, chunk-size, color

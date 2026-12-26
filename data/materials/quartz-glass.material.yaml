@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: material
+title: Quartz glass (fused quartz)
+class: glass
+density: 2200 kg/m3
+stiffness: 72 GPa
+poisson-ratio: 0.17
+tensile-strength: 48 MPa
+compressive-strength: 1100 MPa
+hardness: 5.7 GPa
+refraction: 1.46
+conductivity: 1.4 W/(m K)
+heat-capacity: 670 J/(kg K)
+expansion: 0.55e-6 1/K
+softening-point: 1215 C
+melting-point: 1700 C
+emissivity: 0.93
+resistivity: 7.5e17 ohm m
+color: "#eef3f6"
+sources:
+  momentivetech.com, fused quartz, mechanical properties: density, stiffness, poisson-ratio, tensile-strength, compressive-strength, conductivity, heat-capacity
+  uqgoptics.com, Fused Quartz, 580 of Knoop: hardness
+  uqgoptics.com, Fused Quartz: refraction, expansion
+  uqgoptics.com, Fused Quartz, annealing point: softening-point
+  uqgoptics.com, Fused Quartz, softening point; it has no real melting point: melting-point
+  engineeringtoolbox.com/emissivity-coefficients-d_447.html: emissivity
+  en.wikipedia.org/wiki/Electrical_resistivity_and_conductivity: resistivity
+  guess: color

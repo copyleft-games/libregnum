@@ -29,6 +29,7 @@
 #include <glib-object.h>
 #include "../lrg-version.h"
 #include "../lrg-types.h"
+#include "../substance/lrg-substance-parts.h"
 
 G_BEGIN_DECLS
 
@@ -116,6 +117,23 @@ void lrg_pack_writer_set_app_id (LrgPackWriter *self,
 LRG_AVAILABLE_IN_ALL
 void lrg_pack_writer_set_cook (LrgPackWriter *self,
                                gboolean       cook);
+
+/**
+ * lrg_pack_writer_set_materials:
+ * @self: a writer
+ * @take: %LRG_SUBSTANCE_SWITCH_ON to take the materials of the engine along,
+ *   %LRG_SUBSTANCE_SWITCH_OFF not to; %LRG_SUBSTANCE_SWITCH_UNSAID, as it is at first,
+ *   when the project uses materials: it has files of its own, or a level or
+ *   project.ryaml speaks of them
+ *
+ * They are some 150 small text files, in the pack under libregnum/materials.  A game
+ * whose code asks for materials by name, and whose files never mention any, says ON.
+ *
+ * Since: 0.38
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_pack_writer_set_materials (LrgPackWriter      *self,
+                                    LrgSubstanceSwitch  take);
 
 /**
  * lrg_pack_writer_add_bytes:

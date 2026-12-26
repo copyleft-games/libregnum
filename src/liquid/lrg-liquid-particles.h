@@ -451,6 +451,70 @@ guint lrg_liquid_particles_add_ball (LrgLiquidParticles *self,
                                      const gfloat       *velocity);
 
 /**
+ * lrg_liquid_particles_add_drop:
+ * @self: an #LrgLiquidParticles
+ * @liquid: the number of a liquid
+ * @center: (array fixed-size=3): the middle
+ * @volume: m3
+ * @velocity: (array fixed-size=3) (nullable): m/s
+ *
+ * Adds as many particles as are in @volume, round @center.  What is less than one
+ * is for the caller to keep for the next.
+ *
+ * Returns: m3 that were added, 0 outside of the box
+ *
+ * Since: 0.38
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_liquid_particles_add_drop (LrgLiquidParticles *self,
+                                       guint               liquid,
+                                       const gfloat       *center,
+                                       gdouble             volume,
+                                       const gfloat       *velocity);
+
+/**
+ * LrgLiquidParticlesMeetFunc:
+ * @from: (array fixed-size=3): where a particle was
+ * @to: (array fixed-size=3): where it is
+ * @volume: m3
+ * @velocity: (array fixed-size=3): m/s
+ * @user_data: what was given with the function
+ *
+ * Returns: %TRUE to take it: it is gone from the particles then
+ *
+ * Since: 0.38
+ */
+typedef gboolean (*LrgLiquidParticlesMeetFunc) (const gfloat *from,
+                                                const gfloat *to,
+                                                gdouble       volume,
+                                                const gfloat *velocity,
+                                                gpointer      user_data);
+
+/**
+ * lrg_liquid_particles_take:
+ * @self: an #LrgLiquidParticles
+ * @min: (array fixed-size=3): smallest corner of a box, in the world
+ * @max: (array fixed-size=3): largest corner
+ * @dt: seconds back that count as the way of a particle
+ * @func: (scope call) (closure user_data): asked of each particle in the box
+ * @user_data: data for @func
+ *
+ * Lets something that is no collider take what splashes on it: a mesh, a sponge, a
+ * drain.  On the graphics card it waits for the card and reads all particles.
+ *
+ * Returns: m3 that were taken
+ *
+ * Since: 0.38
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_liquid_particles_take (LrgLiquidParticles         *self,
+                                   const gfloat               *min,
+                                   const gfloat               *max,
+                                   gdouble                     dt,
+                                   LrgLiquidParticlesMeetFunc  func,
+                                   gpointer                    user_data);
+
+/**
  * lrg_liquid_particles_add_jet:
  * @self: an #LrgLiquidParticles
  * @liquid: the number of a liquid
@@ -531,6 +595,28 @@ gboolean lrg_liquid_particles_take_push (LrgLiquidParticles *self,
                                          guint               collider,
                                          gfloat             *out_impulse,
                                          gfloat             *out_torque);
+
+/**
+ * lrg_liquid_particles_set_wetting:
+ * @self: an #LrgLiquidParticles
+ * @collider: the number of a collider, %G_MAXUINT for the walls and the box
+ * @advancing: contact angle in degrees before the liquid moves on
+ * @receding: before it draws back; the difference is what holds a drop on a
+ *   slope
+ *
+ * How the liquid wets what is solid: it stands on wax at 110 degrees, lies flat
+ * on clean glass, climbs between plates, hangs under a ledge.  Until the first
+ * call nothing clings, and all meets walls at a right angle.  It acts where
+ * surface tension does, in cells smaller than 2 cm.
+ * lrg_sessile_get_angle_of() has the angle of another liquid than water.
+ *
+ * Since: 0.38
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_liquid_particles_set_wetting (LrgLiquidParticles *self,
+                                       guint               collider,
+                                       gdouble             advancing,
+                                       gdouble             receding);
 
 /**
  * lrg_liquid_particles_set_open_sides:

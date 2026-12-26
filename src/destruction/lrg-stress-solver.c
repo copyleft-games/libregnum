@@ -28,6 +28,7 @@
 #include <math.h>
 #include <string.h>
 
+#include "lrg-destructible-private.h"
 #include "lrg-stress-solver.h"
 #include "lrg-destruction-types.h"
 
@@ -60,6 +61,7 @@ typedef struct
 	gdouble  compressive;
 	gdouble  shear;
 	gboolean broken;
+	gboolean held;            /* by joints: not judged here */
 	gdouble  j[3];            /* accumulated linear impulse on b */
 	gdouble  l[3];            /* accumulated angular impulse on b */
 	gdouble  load;
@@ -400,6 +402,32 @@ lrg_stress_solver_set_node_position (LrgStressSolver *self,
 }
 
 void
+lrg_stress_solver_set_node_mass (LrgStressSolver *self,
+                                 guint            node,
+                                 gdouble          mass)
+{
+	Node *n;
+
+	g_return_if_fail (LRG_IS_STRESS_SOLVER (self));
+	if ((n = get_node (self, node)) == NULL || !(mass > 0.0) || !isfinite (mass))
+		return;
+	n->inertia *= mass / n->mass;
+	n->mass = mass;
+	node_refresh (n);
+}
+
+gdouble
+lrg_stress_solver_get_node_mass (LrgStressSolver *self,
+                                 guint            node)
+{
+	const Node *n;
+
+	g_return_val_if_fail (LRG_IS_STRESS_SOLVER (self), 0.0);
+	n = get_node (self, node);
+	return n != NULL ? n->mass : 0.0;
+}
+
+void
 lrg_stress_solver_set_node_anchored (LrgStressSolver *self,
                                      guint            node,
                                      gboolean         anchored)
@@ -634,6 +662,16 @@ lrg_stress_solver_break_bond (LrgStressSolver *self,
 	bd->tension = 0.0;
 	bd->compression = 0.0;
 	bd->shear_stress = 0.0;
+}
+
+void
+_lrg_stress_solver_set_bond_held (LrgStressSolver *self,
+                                  guint            bond,
+                                  gboolean         held)
+{
+	g_return_if_fail (LRG_IS_STRESS_SOLVER (self));
+	if (bond < self->bonds->len)
+		g_array_index (self->bonds, Bond, bond).held = held;
 }
 
 guint
@@ -1048,7 +1086,7 @@ lrg_stress_solver_break_overloaded (LrgStressSolver *self,
 		const Bond *bd = &g_array_index (self->bonds, Bond, i);
 		Overload    o;
 
-		if (bd->broken || !(bd->load > 1.0))
+		if (bd->broken || bd->held || !(bd->load > 1.0))
 			continue;
 		o.index = i;
 		o.load = bd->load;

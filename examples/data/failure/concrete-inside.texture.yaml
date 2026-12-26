@@ -1,0 +1,35 @@
+# concrete-inside.texture.yaml - examples/one-bullet.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Broken concrete: stones of 4 to 16 mm in grey mortar, some torn out, some broken through.
+version: 1
+name: failure-concrete-inside
+seed: 12
+plane_size: 1
+height_scale: 0.010
+tileable: true
+nodes:
+  - {id: here, type: position}
+  - {id: bent, type: warp, params: {octaves: 3, seed: 8}, inputs: {position: here.position, amount: 0.012, scale: 30}}
+  - {id: big, type: cellular, params: {seed: 5}, inputs: {position: bent.out, scale: 36, jitter: 0.9}}
+  - {id: small, type: cellular, params: {seed: 6}, inputs: {position: bent.out, scale: 95, jitter: 1}}
+  - {id: sand, type: noise_simplex, params: {seed: 4}, inputs: {position: here.position, scale: 260}}
+  - {id: rough, type: fbm, params: {octaves: 5, seed: 2}, inputs: {position: here.position, scale: 60}}
+  - {id: stone, type: smoothstep, inputs: {edge0: 0.12, edge1: 0.20, x: big.edge}}
+  - {id: chosen, type: smoothstep, inputs: {edge0: 0.34, edge1: 0.38, x: big.id}}
+  - {id: isbig, type: mul, inputs: {a: stone.out, b: chosen.out}}
+  - {id: gravel, type: smoothstep, inputs: {edge0: 0.14, edge1: 0.26, x: small.edge}}
+  - {id: few, type: smoothstep, inputs: {edge0: 0.55, edge1: 0.6, x: small.id}}
+  - {id: issmall, type: mul, inputs: {a: gravel.out, b: few.out}}
+  - {id: colours, type: ramp, params: {stops: [{at: 0.0, color: "#6d665c"}, {at: 0.45, color: "#7d6f5f"}, {at: 0.62, color: "#a59a88"}, {at: 0.78, color: "#5b5a5c"}, {at: 0.9, color: "#8f7a66"}, {at: 1.0, color: "#b9b2a4"}]}, inputs: {t: big.id}}
+  - {id: grey, type: ramp, params: {stops: [{at: 0.0, color: "#77716a"}, {at: 0.7, color: "#8e8576"}, {at: 0.85, color: "#676568"}, {at: 1.0, color: "#a89f90"}]}, inputs: {t: small.id}}
+  - {id: mortar, type: blend, params: {mode: overlay}, inputs: {a: "#a7a49c", b: sand.out, t: 0.55}}
+  - {id: withsmall, type: blend, inputs: {a: mortar.out, b: grey.rgb, t: issmall.out}}
+  - {id: withbig, type: blend, inputs: {a: withsmall.out, b: colours.rgb, t: isbig.out}}
+  - {id: worn, type: blend, params: {mode: overlay}, inputs: {a: withbig.out, b: rough.out, t: 0.45}}
+  - {id: h1, type: lerp, inputs: {a: rough.out, b: big.id, t: isbig.out}}
+  - {id: h2, type: lerp, inputs: {a: h1.out, b: 0.7, t: issmall.out}}
+  - {id: high, type: lerp, inputs: {a: h2.out, b: sand.out, t: 0.12}}
+  - {id: out, type: pbr_output, inputs: {albedo: worn.out, roughness: 0.96, height: high.out}}

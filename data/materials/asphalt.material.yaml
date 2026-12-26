@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: material
+title: Asphalt, of a road
+class: stone
+about: Stones and sand in 5 % of bitumen; brittle in frost, soft in summer.
+density: 2360 kg/m3
+porosity: 0.05
+stiffness: { value: 4.5 GPa, temperature: { -20 C: 4, 0 C: 2.4, 20 C: 1, 40 C: 0.3, 60 C: 0.08, 100 C: 0 } }
+poisson-ratio: { temperature: { 10 C: 0.24, 42 C: 0.46 } }
+tensile-strength: { temperature: { -30 C: 4.3 MPa, -18 C: 4.4 MPa, -6 C: 3.6 MPa, 20 C: 1 MPa, 40 C: 0.3 MPa, 100 C: 1 kPa } }
+compressive-strength: { temperature: { -20 C: 25 MPa, 20 C: 6 MPa, 40 C: 2 MPa, 100 C: 1 kPa } }
+strain-at-break: { temperature: { -20 C: 0.001, 20 C: 0.01, 40 C: 0.03 } }
+toughness: { temperature: { -30 C: 0.83 MPa m^1/2, -18 C: 0.73 MPa m^1/2, -6 C: 0.40 MPa m^1/2 } }
+damping: 0.3
+grain-size: 8 mm
+conductivity: 0.75 W/(m K)
+heat-capacity: 920 J/(kg K)
+expansion: 25e-6 1/K
+softening-point: 60 C
+melting-point: 130 C
+melts-into: none
+ignition-point: 430 C
+burning-heat: 2 MJ/kg
+ash-share: 0.95
+smoke-color: "#1e1c1a"
+emissivity: 0.93
+water-capacity: 0.01
+water-uptake: 0.005 kg/(m2 s^1/2)
+water-angle: 90 degrees
+color: "#3a3a3b"
+sources:
+  engineeringtoolbox.com/density-solids-d_1265.html, compacted: density
+  TxDOT Pavement Manual, dense-graded hot mix, 500 to 850 ksi; its change with heat is a guess: stiffness
+  macsphere.mcmaster.ca/handle/11375/8976: poisson-ratio
+  Minnesota DOT 2009-42 table 7, mean of mixtures A, G, H, K, M; above 0 C a guess: tensile-strength
+  Minnesota DOT 2009-42 table 5, mean of mixtures A, G, H, K, L: toughness
+  engineeringtoolbox.com/thermal-conductivity-d_429.html: conductivity
+  engineeringtoolbox.com/specific-heat-solids-d_154.html, with aggregate: heat-capacity
+  engineeringtoolbox.com/emissivity-coefficients-d_447.html: emissivity
+  "guess: bitumen lights by itself above 400 C and burns with some 40 MJ/kg, 5 % of it": ignition-point, burning-heat, ash-share
+  guess: porosity, compressive-strength, strain-at-break, damping, grain-size, expansion, softening-point, melting-point, melts-into, smoke-color, water-capacity, water-uptake, water-angle, color

@@ -18,6 +18,7 @@
 #include "lrg-terrain-component.h"
 #include "../lrg-entity3d.h"
 #include "../lrg-world3d.h"
+#include "../../substance/lrg-made-of-private.h"
 #include "../../destruction/lrg-destruction-world.h"
 #include "../../destruction/lrg-destruction-material.h"
 #include "../../destruction/lrg-destructible.h"
@@ -27,6 +28,7 @@ struct _LrgDestructibleTerrainComponent
 	LrgComponent                parent_instance;
 
 	gchar                      *material;
+	gboolean           material_given;
 	gdouble                     crater_scale;
 	gdouble                     max_depth;
 	gint                        scorch_material;
@@ -79,10 +81,21 @@ lrg_destructible_terrain_component_join (LrgDestructibleTerrainComponent  *self,
 		                     "destructible-terrain3d needs a terrain3d component with an asset on its entity");
 		return FALSE;
 	}
-	material = g_str_has_suffix (self->material, ".rdmat") ? lrg_destruction_material_new_from_file (self->material, error)
-	                                                      : lrg_destruction_material_new_preset (self->material, error);
+	/* a material given by hand counts, then what the entity is made of */
+	if (!self->material_given)
+	{
+		material = _lrg_made_of_breaks_as (entity);
+		/* The energy of a blast is what digs here, all of it.  What is loose falls apart at
+		 * nothing, but has to be thrown out: no less than of the preset "dirt", 30 kJ/m3. */
+		if (material != NULL && lrg_destruction_material_get_toughness (material) < 3e4)
+			g_object_set (material, "toughness", 3e4, NULL);
+	}
+	if (material == NULL)
+		material = g_str_has_suffix (self->material, ".rdmat") ? lrg_destruction_material_new_from_file (self->material, error)
+		                                                       : lrg_destruction_material_new_preset (self->material, error);
 	if (material == NULL)
 		return FALSE;
+	_lrg_made_of_note_entity (G_OBJECT (material), entity);
 	id = g_strdup_printf ("terrain/%s", lrg_entity3d_get_guid (entity) != NULL ? lrg_entity3d_get_guid (entity)
 	                                                                              : "entity");
 	hf = lrg_destructible_heightfield_new (id, asset, material);
@@ -175,6 +188,7 @@ lrg_destructible_terrain_component_set_property (GObject      *object,
 	case PROP_MATERIAL:
 		g_free (self->material);
 		self->material = g_value_dup_string (value);
+		self->material_given = self->material != NULL && *self->material != '\0';
 		if (self->material == NULL)
 			self->material = g_strdup ("dirt");
 		break;

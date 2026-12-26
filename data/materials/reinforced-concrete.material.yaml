@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: material
+title: Reinforced concrete, 1 % of steel
+based-on: concrete
+about: Concrete C25/30 with 1 % of its volume of steel bars along the pull. The concrete cracks at the yield strength, then the bars hold alone.
+density: 2450 kg/m3
+stiffness: { value: 33 GPa, temperature: { 20 C: 1, 100 C: 0.63, 200 C: 0.43, 300 C: 0.3, 400 C: 0.19, 500 C: 0.1, 600 C: 0.05, 800 C: 0.015, 1100 C: 0 } }
+yield-strength: { value: 2.6 MPa, temperature: { 100 C: 1, 600 C: 0 } }
+tensile-strength:
+  value: 5 MPa
+  temperature: { 400 C: 1, 500 C: 0.78, 600 C: 0.47, 700 C: 0.23, 800 C: 0.11, 900 C: 0.06, 1000 C: 0.04, 1200 C: 0 }
+compressive-strength:
+  value: 38 MPa
+  temperature: { 100 C: 1, 200 C: 0.95, 300 C: 0.85, 400 C: 0.75, 500 C: 0.6, 600 C: 0.45, 700 C: 0.3, 800 C: 0.15, 900 C: 0.08, 1000 C: 0.04, 1200 C: 0 }
+strain-at-break: 0.03
+toughness: 10 MPa m^1/2
+chunk-size: 0.5 m
+sources:
+  eurocodeapplied.com, concrete design properties by EN 1992-1-1, mean tensile strength of C25/30, heat by EN 1992-1-2 3.2.2.2: yield-strength
+  "guess: 99 parts of concrete and 1 part of steel (7850 kg/m3, 200 GPa, 500 MPa), heat by EN 1992-1-2 tables 3.1 and 3.2a": density, stiffness, tensile-strength, compressive-strength
+  "guess: the bars bridge the cracks and stretch": strain-at-break, toughness, chunk-size

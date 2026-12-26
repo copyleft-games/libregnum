@@ -242,6 +242,21 @@ gfloat lrg_air_material_get_transmission (LrgAirMaterial *self,
                                           guint           band);
 
 /**
+ * lrg_air_material_set_transmission:
+ * @self: an #LrgAirMaterial
+ * @bands: (array fixed-size=8) (nullable): shares of the energy, 0 .. 1; %NULL to go by
+ *   the mass again
+ *
+ * Says what lrg_air_material_get_transmission() gives instead of the law of mass, for
+ * walls that are stiff or double.  What leaks still comes on top.
+ *
+ * Since: 0.38
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_air_material_set_transmission (LrgAirMaterial *self,
+                                        const gfloat   *bands);
+
+/**
  * lrg_air_material_get_wall_mass:
  * @self: an #LrgAirMaterial
  *

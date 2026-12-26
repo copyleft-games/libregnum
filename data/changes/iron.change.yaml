@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Ore with charcoal in a bloomery: 85 % of it Fe2O3 + 3/2 C -> 2 Fe + 3/2 CO2, the rest
+# stone.  By kg: 0.53 iron, 0.32 gas, 0.15 slag; it takes 234 kJ by mol of ore, from
+# heats of formation (824.2 and 393.5 kJ/mol).  The rate is a guess: hours at 1100 C.
+type: change
+name: iron
+starts-as: ore
+phases:
+  ore: { density: 2600, heat-capacity: 800, conductivity: 1.0, color: [0.24, 0.06, 0.03] }
+  iron: { becomes: iron, density: 7800, heat-capacity: 600, conductivity: 30, yield-strength: 1.8e8, tensile-strength: 3.0e8, strain-at-break: 0.25, color: [0.2, 0.2, 0.21] }
+  slag: { becomes: slag, density: 3500, heat-capacity: 1000, conductivity: 1.0, tensile-strength: 1.0e7, strain-at-break: 0.0005, color: [0.03, 0.03, 0.03] }
+steps:
+  - { from: ore, to: iron, law: arrhenius, rate: 0.0003, at: 1373, energy: 150000, also: slag, also-share: 0.15, gas: 0.32, heat: 1.12e+6 }

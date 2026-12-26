@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: material
+title: Cardboard, corrugated, as of boxes
+class: fibre
+density: 161 kg/m3
+porosity: 0.89
+stiffness: { value: 300 MPa, wetness: { 0: 1, 0.15: 0.5, 1: 0.03 } }
+tensile-strength: { value: 6 MPa, wetness: { 0: 1, 0.15: 0.5, 1: 0.05 } }
+compressive-strength: { value: 1 MPa, wetness: { 0: 1, 0.15: 0.5, 1: 0.05 } }
+strain-at-break: 0.02
+toughness: 0.5 MPa m^1/2
+hardness: 0.3 MPa
+grain-ratio: 0.5
+layers: 3
+friction: 0.35
+conductivity: 0.06 W/(m K)
+heat-capacity: 1340 J/(kg K)
+ignition-point: 273 C
+burning-heat: 13.6 MJ/kg
+char-share: 0.19
+water-capacity: 2
+water-uptake: 0.05 kg/(m2 s^1/2)
+water-angle: 85 degrees
+bound-water: 0.08
+rot-rate: 4 1/year
+rot-delay: 14 day
+color: "#b08d5c"
+break-pattern: slice
+sources:
+  "FSRI Materials and Products Database (materials.fsri.org), Corrugated Cardboard, samples of the cone calorimeter, 5.96 g of 100 x 101 x 3.6 mm": density
+  "FSRI Materials and Products Database, Corrugated Cardboard, micro calorimeter": ignition-point, burning-heat, char-share
+  engineeringtoolbox.com/specific-heat-solids-d_154.html, paper: heat-capacity
+  "guess: three sheets of paper with a hollow between": stiffness, tensile-strength, compressive-strength, layers, conductivity, porosity, water-capacity
+  guess: strain-at-break, toughness, hardness, grain-ratio, friction, water-uptake, water-angle, color, break-pattern
+  "guess: 5 to 9 % at 50 % humidity": bound-water
+  "guess: slower than paper for its lignin": rot-rate, rot-delay

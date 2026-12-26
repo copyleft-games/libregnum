@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: material
+title: Mortar, cement and lime
+class: stone
+density: 1970 kg/m3
+porosity: 0.25
+stiffness: 14 GPa
+tensile-strength: 1.2 MPa
+compressive-strength: 8 MPa
+bending-strength: 2.5 MPa
+toughness: 0.4 MPa m^1/2
+grain-size: 0.5 mm
+conductivity: 1.0 W/(m K)
+expansion: 10e-6 1/K
+softening-point: 600 C
+emissivity: 0.87
+water-capacity: 0.12
+water-uptake: 0.13 kg/(m2 s^1/2)
+color: "#b3afa5"
+break-pattern: voronoi
+chunk-size: 0.05 m
+sources:
+  pmc.ncbi.nlm.nih.gov/articles/PMC9000811 table 10, masonry mortars with lime, 1970 and 1989; 7.8 and 8.6 MPa: density, compressive-strength
+  pmc.ncbi.nlm.nih.gov/articles/PMC9000811 table 10, 2.3 and 2.7 MPa there called tensile, taken as bent: bending-strength
+  engineeringtoolbox.com/linear-expansion-coefficients-d_95.html, 7.3 to 13.5: expansion
+  engineeringtoolbox.com/emissivity-coefficients-d_447.html: emissivity
+  Mukhopadhyaya and others 2007, Buildings X (web.ornl.gov), table 4, type O of 1661 kg/m3; type K has 0.27: water-uptake
+  "guess: less than the 17 to 18 GPa measured by sound (PMC9000811)": stiffness
+  "guess: half of the bending strength": tensile-strength
+  "guess: pores left when its solids weigh 2620 kg/m3, full of water": porosity, water-capacity
+  "guess: engineeringtoolbox.com has 1.73, much for so light a stuff": conductivity
+  guess: toughness, grain-size, softening-point, color, break-pattern, chunk-size

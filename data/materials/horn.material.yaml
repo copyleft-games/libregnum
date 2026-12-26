@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: material
+title: Horn
+class: tissue
+density: 1300 kg/m3
+stiffness: { wetness: { 0: 6.1 GPa, 0.2: 4.3 GPa, 0.4: 1.8 GPa } }
+poisson-ratio: 0.35
+tensile-strength: { wetness: { 0: 137 MPa, 0.2: 122 MPa, 0.4: 56 MPa } }
+strain-at-break: 0.05
+toughness: 4 MPa m^1/2
+hardness: 150 MPa
+damping: 0.05
+bounce: 0.5
+friction: 0.35
+friction-wet: 0.25
+grain-ratio: 0.5
+conductivity: 0.25 W/(m K)
+heat-capacity: 1500 J/(kg K)
+water-capacity: 0.4
+water-angle: 80 degrees
+ignition-point: 300 C
+burning-heat: 18 MJ/kg
+char-share: 0.25
+rot-rate: 0.05 1/year
+color: "#6d5a45"
+break-pattern: splinter
+sound-family: wood
+sources:
+  "JOM 64, 2012 (10.1007/s11837-012-0302-8), table II, horn of oryx with 0, 20 and 40 % of water": stiffness, tensile-strength
+  "guess: keratin, as wool and hair": density, heat-capacity, ignition-point, burning-heat, char-share
+  guess: poisson-ratio, strain-at-break, toughness, hardness, damping, bounce, friction, friction-wet, grain-ratio, conductivity, water-capacity, water-angle, rot-rate, color, break-pattern, sound-family

@@ -1,0 +1,45 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: material
+title: Paper, for writing
+class: fibre
+density: 800 kg/m3
+porosity: 0.47
+stiffness: { value: 4 GPa, wetness: { 0: 1, 0.15: 0.4, 0.6: 0.05 } }
+tensile-strength: { value: 50 MPa, wetness: { 0: 1, 0.15: 0.5, 0.6: 0.05 } }
+strain-at-break: 0.02
+toughness: 3 MPa m^1/2
+hardness: 20 MPa
+grain-ratio: 0.5
+friction: 0.3
+conductivity: { value: 0.05 W/(m K), wetness: { 0: 1, 0.6: 6 } }
+heat-capacity: 1340 J/(kg K)
+ignition-point: 232 C
+burning-heat: 14 MJ/kg
+char-share: 0.15
+ash-share: 0.1
+emissivity: 0.93
+water-capacity: 0.6
+water-uptake: 0.05 kg/(m2 s^1/2)
+water-angle: 90 degrees
+water-angle-spread: 60 degrees
+bound-water: 0.07
+rot-rate: 6 1/year
+rot-delay: 14 day
+color: "#f4f2ea"
+break-pattern: slice
+fade-dose: 3 GJ/m2
+faded-color: "#e2cf9a"
+sources:
+  engineeringtoolbox.com/density-solids-d_1265.html, 700 to 1150: density
+  "Cepi-CTS handbook 5:1 (2026), papers of 85 to 105 g/m2 bear some 4.5 to 5.8 kN/m; by 0.1 mm of thickness; wet a guess": tensile-strength
+  "Cepi-CTS handbook 5:1 (2026), 1 to 2 %": strain-at-break
+  "guess: arXiv 2012.08597 has 4.5 GPa for its fibres when dry, falling as they get damp": stiffness, fade-dose, faded-color
+  engineeringtoolbox.com/thermal-conductivity-d_429.html; wet a guess: conductivity
+  engineeringtoolbox.com/specific-heat-solids-d_154.html: heat-capacity
+  engineeringtoolbox.com/fuels-ignition-temperatures-d_171.html, 218 to 246 C: ignition-point
+  engineeringtoolbox.com/emissivity-coefficients-d_447.html: emissivity
+  "guess: as cardboard and cotton": burning-heat, char-share
+  "guess: fibres of 1500 kg/m3; most of the pores fill": porosity, water-capacity
+  guess: toughness, hardness, grain-ratio, friction, ash-share, water-uptake, water-angle, water-angle-spread, color, break-pattern
+  "guess: 5 to 8 % at 50 % humidity": bound-water
+  "guess: nearly as cotton, that is cellulose too": rot-rate, rot-delay

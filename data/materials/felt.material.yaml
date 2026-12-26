@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: material
+title: Felt, of wool
+based-on: wool
+density: 220 kg/m3
+porosity: 0.83
+tensile-strength: { value: 3 MPa, wetness: { 0: 1, 0.3: 0.7 } }
+strain-at-break: 0.4
+conductivity: { value: 0.07 W/(m K), wetness: { 0: 1, 1: 5 } }
+heat-capacity: 1380 J/(kg K)
+damping: 0.3
+water-capacity: 3.8
+color: "#8f8678"
+sources:
+  engineeringtoolbox.com/thermal-conductivity-d_429.html, wool, felt; wet a guess: conductivity
+  engineeringtoolbox.com/specific-heat-solids-d_154.html, wool, felt: heat-capacity
+  "guess: as thick as the wool rug of FSRI, with 219; full of water": density, porosity, water-capacity
+  guess: tensile-strength, strain-at-break, damping, color

@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: material
+title: Naval steel HY-100 (quenched and tempered)
+based-on: hy-80
+yield-strength:
+  value: 745 MPa
+  temperature: { 400 C: 1, 500 C: 0.78, 600 C: 0.47, 700 C: 0.23, 800 C: 0.11, 900 C: 0.06, 1000 C: 0.04, 1200 C: 0 }
+tensile-strength:
+  value: 850 MPa
+  temperature: { 400 C: 1, 500 C: 0.78, 600 C: 0.47, 700 C: 0.23, 800 C: 0.11, 900 C: 0.06, 1000 C: 0.04, 1200 C: 0 }
+strain-at-break: 0.20
+toughness: 190 MPa m^1/2
+hardness: 250 HB
+sources:
+  "Sandia SAND code 1212, Fe-Ni-Cr-Mo steels 2005, table 1.1.3, yield 730 and 765, tensile 845 and 855 MPa (689 by azom.com), falling with heat as EN 1993-1-2 has it for carbon steel": yield-strength, tensile-strength
+  Sandia SAND code 1212, Fe-Ni-Cr-Mo steels 2005, table 3.1.1.1, in helium: strain-at-break
+  "guess: between HY-80 and HY-130 (170 to 185)": toughness
+  "guess: 2.9 times the tensile strength": hardness

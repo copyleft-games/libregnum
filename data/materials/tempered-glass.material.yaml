@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: material
+title: Tempered glass (toughened, soda-lime)
+based-on: window-glass
+about: Its skin is pressed together, so it bears four times as much; once broken it falls into crumbs.
+tensile-strength: { value: 165 MPa, temperature: { 250 C: 1, 500 C: 0.27, 600 C: 0 } }
+locked-stress: 100 MPa
+chunk-size: 0.01 m
+break-pattern: voronoi
+sources:
+  Pilkington ATS-129 (2025), mean of fully tempered glass, 41 when annealed; the loss of temper with heat is a guess: tensile-strength
+  "guess: falls into crumbs all over": chunk-size, break-pattern
+  "guess: about what it bears more than glass that is not tempered": locked-stress

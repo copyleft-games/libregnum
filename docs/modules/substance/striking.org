@@ -1,0 +1,280 @@
+* Hammers, nails and whatever else
+:PROPERTIES:
+:CUSTOM_ID: substance-striking
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Substance]]* > Striking
+#+end_quote
+
+A hammer of ice breaks on a steel nail. One of iron drives the nail in, or bends it if its steel is soft. Nobody wrote down who wins: the blow is worked out once, for both, from what they are made of, their shape, mass and speed. Since 0.38.
+
+[[file:images/striking.png]]
+
+- =LrgStrike= is one blow between two =LrgStriker=.
+- =LrgDriven= is a nail or a stake that is driven, bends, splits its board, holds and is pulled.
+- =driven3d= is one in a level.
+- =examples/hammers= shows both.
+
+** It is off until you switch it on
+:PROPERTIES:
+:CUSTOM_ID: striking-on
+:END:
+It is the part =striking= of [[file:parts.org][the switches of the material system]]:
+
+#+begin_src yaml
+materials: {weight: on, breaking: on, striking: on, joints: on}
+#+end_src
+
+- Its factor is how hard blows count, by their energy.
+- For two things it is on when it is on for one of them and the other does not say =off=.
+- Scars, cracks and pieces on things with a =failure-panel3d= need =breaking= too. With =breaking= alone everything stays as it was: what strikes is taken for a rock.
+- The joint a nail leaves behind needs =joints= too.
+
+It is a part of its own and no setting of =breaking=: driving nails needs no scars, and what =breaking= gives today must not change under a game that has it on.
+
+** How a blow is worked out
+:PROPERTIES:
+:CUSTOM_ID: striking-law
+:END:
+There is one force between two things, the same for both. It rises as they press into each other until one of them gives way; then it stays, rises more slowly or falls. Each way to give says at which force it begins and what it takes to go on. The energy of the blow is spent along that until it is used up, and what was only wound up sends the two apart.
+
+| Way | Who | At |
+|-----+-----+----|
+| =dent= | metal and what else flows | its hardness on the face between them (Tabor); a post as wide as that face only its strength |
+| =crumble= | what is brittle | the same, to dust |
+| =crack= | what is brittle | the pull at the rim of the contact (Hertz), or cracks that run from a dent (Anstis) |
+| =split= | a brittle or fibrous lump | a dent that wedges it apart, as the test on concrete cylinders does |
+| =squash= | a lump or a post | strength by cross section |
+| =buckle= | a rod | Johnson and Euler, by what stands out |
+| =bend= | a rod struck aslant or beside its middle, a plate | when all of its cross section flows |
+| =fissure= | a plate that is brittle, or wood | the pull at its back gets to its strength: the first crack |
+| =break= | the same | twice that force, tempered glass at once; wood takes three times the energy, as in =breaking= |
+| =goes in=, =seat= | a nail; its head | see below |
+
+Energy adds up: before = after + what each of the two took + pieces that fly + sound and warmth. The tests hold that for every pair of sixteen materials, in nine shapes and at four speeds. It is the same to the last bit whoever is called first.
+
+What is only hard to say is guessed, and [[#striking-constants][the table]] says where.
+
+** Nails and stakes
+:PROPERTIES:
+:CUSTOM_ID: striking-nails
+:END:
+The wood holds against a nail along two straight lines: steep while its point goes in, less steep as the shank follows (Arima, Hayamura and Maruyama 1989). The force goes with the diameter and with the square of the density of the wood. A blow meets some more than slow pressing does; how much more is a guess.
+
+- It /goes in/ as far as the energy of the blow takes it.
+- It /buckles/ when what stands out is too slender for the force the wood asks for: a soft nail bends where a hard one goes in. A blow aslant bends it sooner. One that is bent goes on bending.
+- It /splits/ a board near its edge or end, unless it was drilled.
+- /Home/ it is an ordinary =LrgFastened=, as strong as [[file:joints.org][joints]] say. Half driven it holds by what is in.
+- It can be /pulled/ out again.
+- A /stake/ goes by the strength of the soil on its point and what rubs on it. That is from memory of cone tests and was held against nothing.
+
+In a level:
+
+#+begin_src yaml
+- name: Nail
+  transform: {location: [0, 0.80, 0]}
+  components:
+    - type: driven3d
+      props: {made-of: nail-wire, diameter: 0.0031, length: 0.08, depth: 0.02, near-material: pine, near-thickness: 0.1}
+#+end_src
+
+It stands at its origin on the face it goes into and points down its own -y. Any body with a material that comes at its head drives it: a hammer on a hinge, a stone that falls. =near-guid= and =target-guid= name the two things it holds together.
+
+| Property | What |
+|----------+------|
+| =made-of= | what it is of; empty: nail wire |
+| =diameter=, =length=, =head=, =point= | m; -1: usual for a nail of that size |
+| =depth= | m it is in already |
+| =near-guid=, =near-material=, =near-thickness= | the first thing it goes into; empty: what is there, and what that says it is made of |
+| =target-guid=, =far-material=, =far-thickness= | the second |
+| =into-end=, =hole=, =edge-distance=, =end-distance= | end grain, a drilled hole, how near to the edge |
+| =holds= | joins the two when home |
+| =sounds= | is heard where the level has [[file:../air/index.org][air]] |
+| =bend=, =home=, =hold= | to be read: degrees, whether it is in, N to pull it |
+
+Signals: =struck= with the blow, =home=, =out=.
+
+** From code
+:PROPERTIES:
+:CUSTOM_ID: striking-code
+:END:
+#+begin_src c
+g_autoptr(LrgStrike)  blow = NULL;
+LrgSubstanceLibrary  *library = lrg_substance_library_get_default ();
+LrgStriker            hammer;
+LrgStriker            tile;
+
+lrg_striker_init (&hammer, LRG_STRIKER_LUMP, NULL, NULL, 0.04, 0.10, 0.8);
+lrg_striker_set_substance (&hammer, lrg_substance_library_get (library, "ice", NULL));
+lrg_striker_init (&tile, LRG_STRIKER_PLATE, NULL, NULL, 0.20, 0.01, 0.0);
+lrg_striker_set_substance (&tile, lrg_substance_library_get (library, "steel", NULL));
+
+blow = lrg_strike_new (&hammer, &tile, 5.0, NULL);
+if (lrg_strike_is_broken (blow, 0))
+	g_print ("the hammer breaks at %.0f N\n", lrg_strike_get_force (blow));
+#+end_src
+
+=lrg_strike_between()= strikes one thing of a level with another without a solver, for a swing that is only animated. =lrg_strike_fill_from_entity()= reads a striker from a thing. =lrg_driven_component_strike()= and =lrg_driven_component_pull()= do so for a nail.
+
+Scripts have the same:
+
+#+begin_src python
+nail = Lrg.Driven.new(Lrg.Stuff.find("nail-wire"), 0.0031, 0.08)
+nail.add_layer(Lrg.Stuff.find("pine"), 0.1, False)
+nail.set_depth(0.02)
+hammer = Lrg.Striker.init(Lrg.StrikerForm.LUMP, None, None, 0.04, 0.1, 0.8)
+hammer.set_substance(Lrg.SubstanceLibrary.get_default().get("ice"))
+blow = nail.strike(hammer, 5.0, 0.0, 0.0)
+print(nail.get_depth(), blow.is_broken(0))
+#+end_src
+
+** A way of your own
+:PROPERTIES:
+:CUSTOM_ID: striking-own
+:END:
+A game may add a way to give, replace a built-in one by its name or take it out:
+
+#+begin_src c
+/* armour with a crumple layer: gives at 5 kN for 3 cm */
+static gboolean
+crumples (const LrgStrikeCase *about,
+          LrgStrikeWay        *way,
+          gpointer             user_data)
+{
+	if (lrg_strike_case_ask (about, "crumple-layer", 0.0, 0.0) <= 0.0)
+		return FALSE;
+	way->force = 5000.0;
+	way->travel = 0.03;
+	return TRUE;
+}
+
+static void
+add_crumpling (void)
+{
+	lrg_strike_register ("crumples", crumples, NULL, NULL);
+}
+#+end_src
+
+It is asked for each of the two, has to say the same for the same case, and may be called from any thread.
+
+** Saves and other players
+:PROPERTIES:
+:CUSTOM_ID: striking-net
+:END:
+A save carries how deep and how bent each nail is, whether it split its board or snapped, and the joint it became; of one that was pulled out, where it lies. A load puts each back: one that is out into its hole again if it was in when the game was saved, and one that nobody had struck yet as deep as its =depth= says. The host strikes; at a guest nothing is worked out, and a nail there follows what the game sends it: =lrg_driven_save_state()= of the host's, =lrg_driven_load_state()= at the guest. Chance goes by seed.
+
+** Its constants
+:PROPERTIES:
+:CUSTOM_ID: striking-constants
+:END:
+Settings of the part, as in =striking: {haste: 0.2}=. The laws of textbooks (Hertz, Johnson, Tabor, Anstis, Euler) and numbers "from memory" were not looked up again. Papers that were read for this: Arima et al. 1989, Kirk 2004, Hill et al. 2015 (which quotes Higa), Deckers and Teiser 2016.
+
+| Name | Unit | Unless said | What, and from where |
+|------+------+-------------+----------------------|
+| =narrow= | 1 | 3 | how much wider than the face it is touched with a thing has to be to be as hard as its hardness; as wide as that it is as strong as a post (a guess) |
+| =yields-at= | 1 | 1.6 | pressure in the middle of a round contact at which metal begins to flow, by its yield strength (Hertz; Johnson, Contact Mechanics, 6.1) |
+| =haste= | 1 | 0.2 | how fast what is dented is strained: this times the speed by the radius of the dent (after Tabor's strain of 0.2 a / R) |
+| =haste-most= | 1/s | 1000 | from which on heat takes back what haste gives, as rate-most of breaking (a guess) |
+| =alike= | 1 | 1.2 | how much harder one has to be so that the other alone is dented (Tabor: what scratches; from memory) |
+| =ring= | 1 | 0.78 | how much of the pull beside a contact opens a crack there (fitted to balls of ice of 2.8 mm, Higa et al. 1998) |
+| =radial= | 1 | 0.016 | of cracks that run from a dent, by the root of stiffness by hardness (Anstis et al. 1981, from memory) |
+| =deep= | 1 | 1 | how much better a hole splits a thing the deeper it is, by its radius (a guess) |
+| =covers= | 1 | 0.9 | how much of two flat faces really touch, across: what is pressed all over is crushed and does not split (a guess) |
+| =edge= | 1 | 0.05 | radius of an edge, by the width of the thing (a guess) |
+| =corner= | 1 | 0.02 | the same of a corner or a point (a guess) |
+| =head-held= | 1 | 0.7 | length by which a nail that is struck straight buckles, by that which stands out: held in the wood, and by rubbing at its head (Euler's third case) |
+| =foot= | 1 | 4 | how much longer the part of a nail is that bends than what stands out, by its thickness: wood gives way round it as deep as that (where Johansen has its hinge in pine) |
+| =folds= | 1 | 35 | radians a nail bends before it snaps, by how far its steel stretches: drawn wire can be laid flat (a guess) |
+| =fling= | 1 | 0.5 | share of what was wound up in a thing that breaks which its pieces fly off with (a guess) |
+| =faces= | 1 | 6 | new faces when a thing falls to pieces, by its cross section (a guess) |
+| =nail-point= | Pa | 8.88e+07 | of a nail whose point goes into wood across the grain, by metre, diameter and the square of the density in kg/l (Arima et al. 1989, read off figure 8) |
+| =nail-rubs= | Pa | 5.49e+07 | the same of its shank after that (there, figure 4) |
+| =nail-point-length= | 1 | 1.6 | how deep the one goes over into the other, by the length of the point (there, 3.3) |
+| =nail-into-end= | 1 | 0.6 | how much of that rubbing there is in the end of a board (there: about half; as when it is pulled) |
+| =nail-haste= | 1 | 0.063 | how much more wood holds against it for each ten times faster (Gerhards 1977, for wood under a load; that it holds for blows is a guess) |
+| =nail-splits= | 1 | 0.5 | wood splits below this share of the distance to edge and end that Eurocode 5 asks for (a guess) |
+| =stake-rubs= | 1 | 0.01 | what rubs on a stake in soil, by what its point bears (cone tests in sand: a half to one in a hundred; from memory) |
+| =stone-rubs= | 1 | 0.02 | the same on a nail in brick and stone (a guess) |
+| =slowest= | m/s | 0.3 | blows slower than this are left to the solver |
+| =loudness= | 1 | 1 | how loud a nail sounds that is struck, where a level has air |
+
+** What it was held against
+:PROPERTIES:
+:CUSTOM_ID: striking-checks
+:END:
+What is allowed was written down before the first run of the checks, from the scatter of the sources. The two constants of a nail had been read off figures of the same paper by then, so its rows say that the law fits, not that it foretells.
+
+| What | Measured | Here | Allowed | |
+|------+----------+------+---------+-|
+| Force on a CN75 nail 60 mm deep, wood of 400, 500 and 600 kg/m^{3} (Arima et al. 1989) | 2059, 3383, 4707 N | 2194, 3428, 4936 N | 15 % | ok |
+| The same, CN65, 47 mm | 2236 N | 1959 N | 15 % | ok |
+| Dent of a steel ball of 17.46 mm at 1.98 m/s in mild steel (Kirk 2004) | 1.064 mm | 1.149 mm | 25 % | ok |
+| Share of its energy that ball loses | 0.75 | 0.48 | 0.15 | *off* |
+| Dent of a ball of 1.94 mm under 18 g dropped 0.2 m | 0.523 mm | 0.727 mm | 35 % | *off* |
+| Speed at which an ice ball of 2.8 mm cracks (Higa et al. 1998, by Hill et al. 2015) | 1.24 m/s | 1.24 m/s | | fitted |
+| The same of 8 mm | 0.702 m/s | 0.454 m/s | 50 % | ok |
+| An ice ball of 20 mm loses a twentieth (Deckers and Teiser 2016) | 2.92 m/s | 3.39 m/s | 50 % | ok |
+
+- The dent of the big ball missed at first, by 26 % where 25 % is allowed. The haste of loading had been put on the hardness; the rest of the engine puts it on the yield strength only, and so does this now. The allowance was left alone.
+- Balls spring back too well: what is lost to waves in the plate and to work beside the dent is not reckoned.
+- The small ball: the rule of that paper itself gives 0.691 mm.
+
+They are in [[file:../air/physics.org][the table of the physics]] as well.
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: striking-limits
+:END:
+- Chisels, wedges, axes and splitting mauls are not done: nothing follows an edge into wood. Struck, they are lumps.
+- A rod counts along its length only. One that is struck across, a broomstick over a knee, goes as a lump.
+- Two touch at one point at a time, and a plate is as strong one way as the other: grain counts in nails and in splitting.
+- Edges and corners have the roundness of the table, a guess; any shape but balls, cylinders, capsules and boxes counts as round.
+- What is fast and thin may pass through at a coarse step, as anywhere in the solver. Bullets are not the business of this part.
+- A moving thing that =breaking= opens without =striking= keeps an unseen body, as before this part. With =striking= that is mended.
+- Nobody measured a whole swing with hammer, nail and depth that we could find with its speed given; how far one blow drives a nail follows from the force above and energy, and was not held against anything.
+
+** Functions
+:PROPERTIES:
+:CUSTOM_ID: striking-functions
+:END:
+Those that are not explained above.
+
+*LrgStrike: one blow*
+
+| Function | What it is for |
+|----------+----------------|
+| =lrg_strike_get_energy()= | where its joules went: motion, the first, the second, pieces and heat |
+| =lrg_strike_get_speed_after()=, =lrg_strike_get_time()=, =lrg_strike_get_radius()= | m/s the two still come together with when one broke, below 0 when they go apart; about how long it took; metres of the face they touched with in the end |
+| =lrg_strike_get_n_ways()=, =lrg_strike_get_way()=, =lrg_strike_find_way()= | the ways there were for the two to give, one of them, and how one side gave, =NULL= when it did not |
+| =lrg_strike_fill_mark()= | what one of the two looks like after it, as an =LrgFailureSheet= keeps it |
+| =lrg_strike_is_on()= | whether =striking= holds for two things of a level |
+| =lrg_strike_copy()=, =lrg_strike_free()=, =lrg_strike_get_type()=, =lrg_striker_copy()=, =lrg_striker_free()=, =lrg_striker_get_type()=, =lrg_striker_form_get_type()= | the types: =LrgStrike=, =LrgStriker= and its form |
+
+*Ways to give*
+
+| Function | What it is for |
+|----------+----------------|
+| =lrg_strike_list()=, =lrg_strike_unregister()=, =lrg_strike_restore()= | their names in the order they are asked, away with one, and the built-in ones and no others |
+| =lrg_strike_case_get_pressure()= | pascals on the face between the two at which the one asked about gives way |
+| =lrg_strike_case_get_type()=, =lrg_strike_way_get_type()= | the types |
+
+*LrgDriven: a nail or a stake*
+
+| Function | What it is for |
+|----------+----------------|
+| =lrg_driven_new()= | one with a usual head and point, of a material, a diameter and a length |
+| =lrg_driven_set_number()=, =lrg_driven_get_number()= | =head=, =point=, =hole=, =edge-distance=, =end-distance=, =grip= and =mass=; the second knows =diameter= and =length= too |
+| =lrg_driven_add_layer()=, =lrg_driven_set_thing()= | what it goes through, one after the other; the thing or level whose settings of =striking= count |
+| =lrg_driven_strike()= | one blow on its head: it goes in, bends, snaps, or does none of these |
+| =lrg_driven_fill_striker()= | it as one of the two of =lrg_strike_new()= |
+| =lrg_driven_set_depth()=, =lrg_driven_get_depth()=, =lrg_driven_get_free_length()= | metres its point is in, and metres of its shank that stand out |
+| =lrg_driven_set_bend()=, =lrg_driven_get_bend()= | radians that what stands out is bent by |
+| =lrg_driven_is_home()=, =lrg_driven_is_split()=, =lrg_driven_is_snapped()=, =lrg_driven_get_blows()= | in up to its head, the wood split, broken off; how many blows it took |
+| =lrg_driven_get_resistance()=, =lrg_driven_get_hold()=, =lrg_driven_pull()= | newtons to push it further at a speed, newtons to pull it out, and a pull at it: how far it came |
+| =lrg_driven_make_fastened()= | the joint it is between the first two things it goes through ([[file:joints.org::#substance-fastened][LrgFastened]]) |
+
+*LrgDrivenComponent (=driven3d=)*
+
+| Function | What it is for |
+|----------+----------------|
+| =lrg_driven_component_new()=, =lrg_driven_component_get_driven()= | a new one of a material; the nail, =NULL= until it is in a level |

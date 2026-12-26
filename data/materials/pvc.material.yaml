@@ -1,0 +1,40 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: material
+title: PVC, rigid (PVC-U)
+class: plastic
+density: 1415 kg/m3
+stiffness: 3.0 GPa
+poisson-ratio: 0.38
+tensile-strength: { value: 56 MPa, temperature: { 21 C: 1, 27 C: 0.9, 32 C: 0.8, 38 C: 0.6, 43 C: 0.5, 49 C: 0.4, 54 C: 0.3, 60 C: 0.2 } }
+compressive-strength: 70 MPa
+bending-strength: 80 MPa
+strain-at-break: 0.15
+toughness: 2.5 MPa m^1/2
+hardness: 120 MPa
+conductivity: 0.19 W/(m K)
+heat-capacity: 980 J/(kg K)
+expansion: 75e-6 1/K
+softening-point: 75 C
+ignition-point: 395 C
+burning-heat: 9.3 MJ/kg
+char-share: 0.09
+emissivity: 0.92
+water-angle: 92 degrees
+water-angle-spread: 17 degrees
+water-capacity: 0.002
+color: "#8c9196"
+soot-share: 0.065
+sources:
+  Lyon and Janssens, Polymer Flammability, DOT/FAA/AR-05/14, table A-3, PVC (rigid): density, conductivity, heat-capacity
+  roechling.com data sheet Trovidur PN, PVC-U: stiffness, compressive-strength, bending-strength, strain-at-break, expansion, water-capacity
+  amesweb.info/Materials/Poissons_Ratio_of_Polymers.aspx: poisson-ratio
+  roechling.com data sheet Trovidur PN, PVC-U, heat by engineeringtoolbox.com/thermoplastic-pipes-temperature-strength-d_794.html (pipes): tensile-strength
+  roechling.com data sheet Trovidur PN, PVC-U, ball: hardness
+  roechling.com data sheet Trovidur PN, PVC-U, Vicat: softening-point
+  Lyon and Janssens, Polymer Flammability, DOT/FAA/AR-05/14, table A-1, PVC (rigid): ignition-point
+  Lyon and Janssens, Polymer Flammability, DOT/FAA/AR-05/14, table A-5, PVC (rigid), as it burns in a flame: burning-heat
+  Lyon and Janssens, Polymer Flammability, DOT/FAA/AR-05/14, table A-2, PVC (rigid): char-share
+  engineeringtoolbox.com/emissivity-coefficients-d_447.html, PVC: emissivity
+  accudynetest.com/polytable_01.html, PVC, advancing 91.9, receding 75.3: water-angle, water-angle-spread
+  guess: toughness, color
+  "Tewarson 2008, Fire Safety Science 9, 1153, table 2, 0.168 of its carbon": soot-share

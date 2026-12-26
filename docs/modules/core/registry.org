@@ -140,6 +140,7 @@ Names are kebab-case: the type's C prefix without =lrg_= (=lrg_point_light2d= be
 |                        | audio-source                | LrgAudioSourceComponent       |
 |                        | audio-listener              | LrgAudioListenerComponent     |
 |                        | air-surface3d (0.36)        | LrgAirSurfaceComponent        |
+|                        | material-parts3d (0.38)     | LrgSubstancePartsComponent    |
 |                        | air3d (0.36)                | LrgAirComponent               |
 |                        | air-sound3d (0.36)          | LrgAirSoundComponent          |
 |                        | low-pass                    | LrgLowPass                    |
@@ -169,6 +170,26 @@ Names are kebab-case: the type's C prefix without =lrg_= (=lrg_point_light2d= be
 |                        | collider3d                  | LrgColliderComponent3D        |
 |                        | joint3d                     | LrgJointComponent             |
 |                        | cloth3d                     | LrgClothComponent             |
+|                        | weight3d                    | LrgWeightComponent            |
+|                        | weight-settings3d           | LrgWeightSettings             |
+|                        | pusher3d                    | LrgPusherComponent            |
+|                        | shelf3d                     | LrgShelfComponent             |
+|                        | vehicle3d                   | LrgVehicleComponent           |
+|                        | ragdoll3d                   | LrgRagdollComponent           |
+|                        | condition3d                 | LrgConditionComponent         |
+|                        | condition-world3d           | LrgConditionWorldComponent    |
+|                        | ageing3d                    | LrgAgeingComponent            |
+|                        | fire3d                      | LrgFireComponent              |
+|                        | surface-drops3d             | LrgSurfaceDropsComponent      |
+|                        | failure-panel3d             | LrgFailureComponent           |
+|                        | failure3d                   | LrgFailureLevelComponent      |
+|                        | wound3d                     | LrgWoundComponent             |
+|                        | wounds3d                    | LrgWoundLevelComponent        |
+|                        | fastening3d                 | LrgFasteningComponent         |
+|                        | driven3d                    | LrgDrivenComponent            |
+|                        | strap3d                     | LrgStrapComponent             |
+|                        | heap3d                      | LrgHeapComponent              |
+|                        | change3d                    | LrgChangeComponent            |
 |                        | destructible3d              | LrgDestructibleComponent      |
 |                        | ai                          | LrgAiComponent                |
 |                        | rule-tile                   | LrgRuleTile                   |

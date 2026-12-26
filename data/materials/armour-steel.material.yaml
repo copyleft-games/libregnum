@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: material
+title: Armour steel (rolled, MIL-DTL-12560)
+based-on: mild-steel
+yield-strength:
+  value: 1000 MPa
+  temperature: { 400 C: 1, 500 C: 0.78, 600 C: 0.47, 700 C: 0.23, 800 C: 0.11, 900 C: 0.06, 1000 C: 0.04, 1200 C: 0 }
+tensile-strength:
+  value: 1170 MPa
+  temperature: { 400 C: 1, 500 C: 0.78, 600 C: 0.47, 700 C: 0.23, 800 C: 0.11, 900 C: 0.06, 1000 C: 0.04, 1200 C: 0 }
+strain-at-break: 0.13
+toughness: 120 MPa m^1/2
+hardness: 355 HB
+corrosion-rate: 20 um/year
+color: "#5f6264"
+sources:
+  "MIL-DTL-12560K table II (emilspec.com), class 1, plate of 16 to 29 mm, 330 to 380 HB": hardness
+  "guess: a third of the hardness; a like plate of 400 HB has 1000 and 1250 MPa (Masteel, azom.com/article.aspx?ArticleID=14297); heat as EN 1993-1-2 has it for carbon steel": yield-strength, tensile-strength
+  guess: strain-at-break, toughness, corrosion-rate, color

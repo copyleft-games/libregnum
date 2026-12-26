@@ -46,6 +46,8 @@
 #include "../destruction/lrg-destructible.h"
 #include "../destruction/lrg-destructible-mesh.h"
 #include "../destruction/lrg-stress-solver.h"
+#include "../substance/lrg-made-of-private.h"
+#include "../substance/lrg-substance-parts.h"
 
 /* the saved piece list: "LBD1", then a format version */
 #define SAVE_MAGIC   (0x3144424cu)
@@ -554,6 +556,23 @@ resolve_material (LrgBuildingDestruction  *self,
 	material = lrg_destruction_material_new_preset (name, NULL);
 	if (material == NULL)
 	{
+		/* no preset: a material of the library, "pine 20 mm", while breaking is on */
+		LrgWorld3D          *world = _lrg_made_of_get_world (G_OBJECT (self->world));
+		const gdouble        thick = cfg->kind == LRG_BUILDING_PIECE_FLOOR ? cfg->height : MIN (cfg->thickness, cfg->height);
+		g_autofree gchar    *key = g_strdup_printf ("%s|%g", name, thick);
+		g_autoptr(LrgMadeOf) made = NULL;
+
+		material = g_hash_table_lookup (self->materials, key);
+		if (material != NULL)
+			return material;
+		if (lrg_substance_parts_get_generation () != 0 && lrg_substance_part_is_on (world != NULL ? G_OBJECT (world) : NULL, "breaking"))
+			made = lrg_made_of_new (name, thick, NULL);
+		if (made != NULL)
+		{
+			material = lrg_made_of_make_destruction_material (made);
+			g_hash_table_insert (self->materials, g_steal_pointer (&key), material);
+			return material;
+		}
 		g_set_error (error, LRG_DESTRUCTION_ERROR, LRG_DESTRUCTION_ERROR_NOT_FOUND,
 		             "Unknown destruction material preset '%s'", name);
 		return NULL;

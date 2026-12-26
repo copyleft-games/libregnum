@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: material
+title: Nylon 6.6, as it is in a room
+class: plastic
+density: 1140 kg/m3
+stiffness: 2.4 GPa
+poisson-ratio: 0.39
+tensile-strength: 60 MPa
+strain-at-break: 0.9
+toughness: 3 MPa m^1/2
+hardness: 10 HB
+friction: 0.35
+friction-at-rest: 0.4
+conductivity: 0.23 W/(m K)
+heat-capacity: 1570 J/(kg K)
+expansion: 80e-6 1/K
+softening-point: 230 C
+melting-point: 260 C
+ignition-point: 456 C
+burning-heat: 25.2 MJ/kg
+char-share: 0.04
+water-angle: 69 degrees
+water-angle-spread: 28 degrees
+water-capacity: 0.06
+color: "#e4dfd0"
+soot-share: 0.041
+sources:
+  Lyon and Janssens, Polymer Flammability, DOT/FAA/AR-05/14, table A-3, PA66: density, conductivity, heat-capacity
+  engineeringtoolbox.com/polymer-properties-d_1222.html: stiffness, tensile-strength, strain-at-break, hardness
+  amesweb.info/Materials/Poissons_Ratio_of_Polymers.aspx: poisson-ratio
+  engineeringtoolbox.com/friction-coefficients-d_778.html, on steel: friction-at-rest
+  engineeringtoolbox.com/linear-expansion-coefficients-d_95.html, type 6/6: expansion
+  ensinger.ltd.uk data sheet TECAMID 66 GF 30, of the same nylon: melting-point
+  Lyon and Janssens, Polymer Flammability, DOT/FAA/AR-05/14, table A-1, PA66: ignition-point
+  Lyon and Janssens, Polymer Flammability, DOT/FAA/AR-05/14, table A-5, PA66, as it burns in a flame: burning-heat
+  Lyon and Janssens, Polymer Flammability, DOT/FAA/AR-05/14, table A-2, PA66: char-share
+  accudynetest.com/polytable_01.html, nylon 6.6: water-angle, water-angle-spread
+  "guess: 0.4 at rest": friction
+  "guess: it holds past its glass transition (72 C when dry) and nearly till it melts": softening-point
+  "guess: 0.085 under water, less the 0.025 of a room": water-capacity
+  guess: toughness, color
+  "Tewarson 2008, Fire Safety Science 9, 1153, table 2, 0.065 of its carbon": soot-share

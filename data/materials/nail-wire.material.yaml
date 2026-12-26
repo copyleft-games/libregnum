@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: material
+title: Nail wire, drawn
+based-on: mild-steel
+about: Bright round wire that nails are cut from. Thin wire is drawn harder.
+yield-strength: 550 MPa
+tensile-strength: 600 MPa
+shear-strength: 346 MPa
+strain-at-break: 0.05
+sources:
+  EN 1995-1-1, 8.3.1.1 (4), wire of at least 600 MPa: tensile-strength
+  Wood Handbook FPL-GTR-190 page 8-7, common nails 551 to 689 MPa in bending: yield-strength
+  "guess: tensile strength by root 3": shear-strength
+  "guess: drawn wire": strain-at-break

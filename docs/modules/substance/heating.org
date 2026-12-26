@@ -1,0 +1,140 @@
+* What heat does
+:PROPERTIES:
+:CUSTOM_ID: heating
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Substance]]* > What heat does
+#+end_quote
+
+An =LrgHeating= is a plate, a bar or a ball that is heated and cooled. It is cut into layers, and heat goes through them. From that and the numbers of its material follows the rest: water boils off, steel gets soft and blue, aluminium melts and runs, wood chars, plastic drips and burns, paper leaves its ash, glass cracks under cold water. Since 0.38.
+
+[[file:images/ageing-fire.png]]
+
+Five materials over burning oil (=examples/ageing --fire=).
+
+** It is off until you switch it on
+:PROPERTIES:
+:CUSTOM_ID: heating-settings
+:END:
+All of this is the part =heat= of [[file:parts.org][the switches of the material system]]; the factor is how fast. What may come of heat are settings of it, 1 when nobody says anything:
+
+#+begin_src yaml
+materials:
+  heat: { factor: 2, burning: 0 }    # twice as fast; things char and smoke and never burn
+#+end_src
+
+| Setting | 0 for |
+|---------+-------|
+| =melting=, =charring=, =burning=, =glowing= | nothing of that kind; =charring= and =glowing= are speeds |
+| =heat-cracks=, =scale= | glass that does not break; no oxide and none of its colours on steel |
+| =heat-to-fire=, =heat-to-air=, =heat-to-liquid= | what the thing gives to and takes from the rest of the world |
+| =fires=, =neighbours=, =melt-runs=, =pools=, =heat-weakens= | [[#heating-level][things of a level]]; these are 0 until you say so |
+| =fire-point=, =flame-air=, =glow-rate= and others | constants |
+
+Fires, air and liquids stay as they are for whatever is not joined to them. [[file:ageing.org::#ageing-settings][More on settings]].
+
+** A thing in a fire
+:PROPERTIES:
+:CUSTOM_ID: heating-thing
+:END:
+#+begin_src c
+static gdouble
+beam_in_a_fire (LrgSubstance *oak)
+{
+	g_autoptr(LrgHeating) beam = lrg_heating_new_of (oak, LRG_HEAT_PLATE, 0.10, 0.0, 293.15);
+	LrgHeatFace           fire;
+
+	lrg_heat_face_init (&fire, 1100.0, 25.0);
+	fire.flame = TRUE;
+	fire.oxygen = 0.5;
+	lrg_heating_set_face (beam, 0, &fire);
+	lrg_heating_advance (beam, 1800.0);           /* half an hour in one call */
+	return lrg_heating_get_sound_thickness (beam);  /* m that still bear */
+}
+#+end_src
+
+- *What it is like*: =lrg_heating_get_temperature()= at a depth, =lrg_heating_get_char_depth()=, =lrg_heating_get_molten_share()=, =lrg_heating_is_burning()=, =lrg_heating_get_tint()=, and =lrg_heating_ask()= by the common names.
+- *What it bears*: =lrg_heating_get_moment()= and =lrg_heating_get_bow()=, layer by layer with the stress and strain of EN 1993-1-2.
+- *The books*: =lrg_heating_get_books()= says to the gram and the joule what became of it. What there was is what is there as solid, char, ash and water, and what went as melt, slag, steam, smoke and gas.
+- *Two that touch*: =lrg_heating_touch()=. *A laser*: =lrg_heating_give_heat()=.
+- *Cold water*: =lrg_heating_splash()=. It takes up to 1.26 MW/m2 at some 30 degrees over its boiling point and fifty times less where it floats on its steam (Leidenfrost), so it lasts ten times longer on steel of 300 °C than of 150. =lrg_heating_get_film()= says what is still there.
+- *More of it*: =lrg_heating_add()=.
+- *Metals that burn* have a =burning-gain= above 1, the kilograms of oxide by that of metal: magnesium. No gas comes out of them; their vapour burns at the face as fast as oxygen gets there, to a white crust and white smoke (=oxide=, =oxide_smoke= in the books), also in air in which wood goes out. Water on it gives up its oxygen at once: it burns twelve times as bright. Metals without that number do not burn.
+
+*** Pools
+:PROPERTIES:
+:CUSTOM_ID: heating-pools
+:END:
+An =LrgMeltPool= (=lrg_melt_pool_new()=) is what has melted off and lies below: =lrg_melt_pool_add()=, =lrg_melt_pool_set_around()=, =lrg_melt_pool_advance()=. It runs apart as fast as its viscosity lets it (Huppert 1982) until it is as thin as its surface tension leaves it, 9 mm for aluminium, 3 for plastic, or fills its tray, and sets, chars or burns on as an =LrgHeating= does, which it is inside: =lrg_melt_pool_get_heating()=, for a square metre, with =lrg_melt_pool_get_area()=. The rest: =lrg_melt_pool_get_depth()=, =lrg_melt_pool_get_mass()=, =lrg_melt_pool_set_settings()=, =lrg_melt_pool_save()=, =lrg_melt_pool_load()=.
+
+** Joined to the world
+:PROPERTIES:
+:CUSTOM_ID: heating-joins
+:END:
+| Function | |
+|----------+-|
+| =lrg_heating_join_fire()= | a fire of =LrgFireSystem= heats it, and its flames light that fire |
+| =lrg_heating_join_air()= | a room of =LrgAirGas= gets its heat, steam, soot and gases and gives the oxygen; in a shut room the flames go out. What the thing lost the room has, to the gram and by the elements |
+| =lrg_heating_create_melt()=, =lrg_heating_pour()= | what melts is a liquid of =LrgLiquidParticles= that runs, floats its slag and sets |
+| =lrg_heating_leave()= | after a fire, an =LrgAgeing= goes on as thin as the fire left it |
+
+** In a level
+:PROPERTIES:
+:CUSTOM_ID: heating-level
+:END:
+An =ageing3d= where =heat= is on stands in the air of its room when the level has an =air-flow3d=. The rest are choices of their own:
+
+| Setting of =heat= | With 1 |
+|-------------------+--------|
+| =fires= | the fire of the level heats both its faces, each by what is right before it, and it lights that fire when it burns. A fire is there with a =fire3d= (=LrgFireComponent=, =lrg_fire_component_new()=: =lit=, =temperature=, =radius=, =draws=, =cell-size=, =air-power=), or when the game shares its own with =lrg_fire_component_share()=; =lrg_fire_component_find()= is for whoever asks |
+| =neighbours= | things that touch conduct (=touching=, 300 W/(m2 K)), those that stand closer than =reach= shine at each other, also with their flames (=flame-share=); what goes from one to the other the air does not get |
+| =melt-runs= | what melts runs into the =liquid-particles3d= below it, as a liquid of its own that is made when the first of it falls |
+| =pools= | what melts and is not taken by that lies on the floor below in an =LrgMeltPool=, which is seen when the thing is |
+| =heat-weakens= | a =shelf3d= bends and breaks by what is left of it, layer by layer as warm and as charred as they are; =weight3d= gets lighter |
+
+=fall= has to say how far melt runs until it is off, half the width of a board that lies or the height of a sheet that stands; at 0 it stays. When a fire is over, the thing goes on ageing as thin as it left it, without its coat.
+
+#+begin_src yaml
+materials: { weight: on, heat: { fires: 1, neighbours: 1, pools: 1, heat-weakens: 1 } }
+nodes:
+  - name: Brazier
+    components: [{type: fire3d, props: {temperature: 1150, radius: 0.4}}]
+#+end_src
+
+** How good it is
+:PROPERTIES:
+:CUSTOM_ID: heating-limits
+:END:
+- Heat goes in one direction, through the thickness. A long thing is several =LrgHeating= side by side, as in the example; they warm each other only where somebody says =lrg_heating_touch()= or =neighbours=. Neighbours are boxes that face each other or not: a corner behind a third one is not known.
+- Flames are a rate and a warmth at the face, no gas that moves; what they look like is up to the game.
+- Unburnt smoke is split into soot, methane, carbon monoxide and dioxide and water so that carbon, hydrogen and oxygen are kept. Four tenths of the oxygen as water and three parts of monoxide to one of dioxide are a guess.
+- Melt runs off as a film that is as thick as gravity and its viscosity leave it (Nusselt). Pools are round and their floor is flat and at room temperature; small pools of plastic burn slowly, for flames shine at them as in small tests.
+- Boards of plywood and chipboard keep a standard fire off their backs as long as EN 1995-1-2 has it, to a tenth. Gypsum boards do so for 11 minutes of 17.5 at 12.5 mm and 21 of 28 at 20 mm, also with the heat that breaks the water out of the crystals (=bound-water-heat=); why the rest is missing is not known. Where a board has to hold as long as the standard says, make it that much thicker.
+- A shelf that breaks in a fire burns no more: its halves have the weight, not the heat.
+- How much of the oxide of magnesium is smoke, and how much air its flame draws, are guesses; it does not burn in nitrogen or carbon dioxide here, which it does in life.
+- Soot is by Tewarson 2008. Density and viscosity of molten steel and aluminium are as Assael and others 2006 are quoted: their paper could not be read.
+
+** Functions
+:PROPERTIES:
+:CUSTOM_ID: heating-functions
+:END:
+Those that are not explained above.
+
+*LrgHeating*
+
+| Function | What it is for |
+|----------+----------------|
+| =lrg_heating_get_face()=, =lrg_heating_get_face_temperature()= | what is at face 0 or 1, and how hot its skin is, in kelvin |
+| =lrg_heating_get_thickness()= | metres that are there, with char and with what is molten and has not run off |
+| =lrg_heating_wet()= | soaks it, with water of its own temperature |
+| =lrg_heating_get_stress()=, =lrg_heating_is_cracked()= | the largest pull that uneven warmth makes in it, and where; whether that was ever more than something brittle holds |
+| =lrg_heating_take_melt()= | kg that ran off since this was last asked, the slag with it and how hot both are |
+| =lrg_heating_save()=, =lrg_heating_load()= | its state as a text, with how thick it was and in how many layers; what is no such text is refused and nothing is changed |
+
+*Types*
+
+| Function | What it is for |
+|----------+----------------|
+| =lrg_heat_face_copy()=, =lrg_heat_face_free()=, =lrg_heat_face_get_type()= | =LrgHeatFace=, what is at a face |
+| =lrg_heat_books_copy()=, =lrg_heat_books_free()=, =lrg_heat_books_get_type()= | =LrgHeatBooks=, where the heat went |
+| =lrg_heat_shape_get_type()= | =LrgHeatShape= |

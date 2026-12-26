@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: material
+title: Slate
+class: stone
+about: Strengths are along the sheets; it splits between them.
+density: 2800 kg/m3
+porosity: 0.003
+stiffness: 60 GPa
+poisson-ratio: 0.28
+tensile-strength: 12 MPa
+compressive-strength: 150 MPa
+grain-ratio: 0.3
+grain-size: 0.01 mm
+conductivity: 2.0 W/(m K)
+heat-capacity: 760 J/(kg K)
+expansion: 10e-6 1/K
+water-capacity: 0.001
+water-uptake: 0.001 kg/(m2 s^1/2)
+resistivity: 1.5e6 ohm m
+color: "#4c5258"
+dust-color: "#8a9096"
+break-pattern: slice
+sources:
+  engineeringtoolbox.com/grading-terms-d_1721.html, 175 lb/ft3: density
+  TU Freiberg, Konietzky, Useful numbers for geotechnical engineers 2022, 0.1 to 0.5 %: porosity
+  University of Hawaii GG454, Martel, lecture 3, 20 to 90 GPa: stiffness
+  University of Hawaii GG454, Martel, lecture 3, 0.23 to 0.36: poisson-ratio
+  University of Hawaii GG454, Martel, lecture 3, 7 to 20 MPa: tensile-strength
+  Penn State GEOL 615, Some useful numbers, 100 to 200 MPa: compressive-strength
+  engineeringtoolbox.com/thermal-conductivity-d_429.html: conductivity
+  engineeringtoolbox.com/specific-heat-solids-d_154.html: heat-capacity
+  engineeringtoolbox.com/linear-expansion-coefficients-d_95.html: expansion
+  Penn State GEOL 615, Some useful numbers, 1e6 to 2e6: resistivity
+  "guess: its pores full of water": water-capacity
+  "guess: hardly drinks, a roof is made of it": water-uptake
+  guess: grain-ratio, grain-size, color, dust-color, break-pattern

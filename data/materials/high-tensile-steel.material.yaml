@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: material
+title: High-tensile structural steel (S355)
+based-on: mild-steel
+yield-strength:
+  value: 355 MPa
+  temperature: { 400 C: 1, 500 C: 0.78, 600 C: 0.47, 700 C: 0.23, 800 C: 0.11, 900 C: 0.06, 1000 C: 0.04, 1200 C: 0 }
+tensile-strength:
+  value: 490 MPa
+  temperature: { 400 C: 1, 500 C: 0.78, 600 C: 0.47, 700 C: 0.23, 800 C: 0.11, 900 C: 0.06, 1000 C: 0.04, 1200 C: 0 }
+strain-at-break: 0.22
+toughness: 120 MPa m^1/2
+hardness: 150 HB
+corrosion-rate-sea: 0.25 mm/year
+sources:
+  EN 1993-1-1 table 3.1, S 355 up to 40 mm thick, falling with heat by EN 1993-1-2 table 3.1: yield-strength, tensile-strength
+  "Reinhart 1969, NCEL N-1023 (archive.org) table 12, high-strength low-alloy steels 1.5 m deep, 6.8 to 11 mil/year in the first half year": corrosion-rate-sea
+  "guess: a little less tough than mild steel with 140; engineeringtoolbox has none, efunda.com 50 to 154 for high-strength steels": toughness
+  "guess: 2.9 times the tensile strength": hardness
+  guess: strain-at-break

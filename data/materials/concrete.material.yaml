@@ -1,0 +1,45 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: material
+title: Concrete (C25/30), without steel
+class: stone
+density: 2400 kg/m3
+porosity: 0.13
+stiffness: { value: 31 GPa, temperature: { 20 C: 1, 100 C: 0.63, 200 C: 0.43, 300 C: 0.3, 400 C: 0.19, 500 C: 0.1, 600 C: 0.05, 800 C: 0.015, 1100 C: 0 } }
+poisson-ratio: 0.2
+tensile-strength:
+  value: 2.6 MPa
+  temperature: { 100 C: 1, 600 C: 0 }
+  rate: { 1e-6 1/s: 1, 0.001 1/s: 1, 1 1/s: 1.3, 100 1/s: 3.8 }
+compressive-strength:
+  value: 33 MPa
+  temperature: { 100 C: 1, 200 C: 0.95, 300 C: 0.85, 400 C: 0.75, 500 C: 0.6, 600 C: 0.45, 700 C: 0.3, 800 C: 0.15, 900 C: 0.08, 1000 C: 0.04, 1200 C: 0 }
+toughness: 1.0 MPa m^1/2
+strength-by-decade: 0.07
+conductivity: { temperature: { 20 C: 1.95 W/(m K), 200 C: 1.55 W/(m K), 400 C: 1.19 W/(m K), 600 C: 0.91 W/(m K), 800 C: 0.72 W/(m K), 1200 C: 0.60 W/(m K) } }
+heat-capacity: { temperature: { 100 C: 900 J/(kg K), 200 C: 1000 J/(kg K), 400 C: 1100 J/(kg K) } }
+expansion: 10e-6 1/K
+softening-point: 600 C
+friction-wet: 0.55
+emissivity: 0.85
+water-capacity: 0.055
+water-uptake: 0.019 kg/(m2 s^1/2)
+sound-absorption: { frequency: { 125 Hz: 0.01, 250 Hz: 0.01, 500 Hz: 0.015, 1000 Hz: 0.02, 4000 Hz: 0.02 } }
+color: "#9b9b94"
+carbonation-rate: 4 mm
+chloride-diffusivity: 2e-12 m2/s
+frost-loss: 2 um
+sources:
+  "CEB-FIP Model Code 1990, (rate by 30e-6 1/s)^(1.026 / (5 + 0.9 x 33 MPa)) up to 30 1/s, as printed in backend.orbit.dtu.dk DIF_HPC_FraMCoS": strength-by-decade
+  engineeringtoolbox.com/concrete-properties-d_1223.html, 2240 to 2400: density
+  eurocodeapplied.com, concrete design properties by EN 1992-1-1, falling with heat as strength by strain in EN 1992-1-2 table 3.1: stiffness
+  eurocodeapplied.com, concrete design properties by EN 1992-1-1: poisson-ratio, expansion
+  eurocodeapplied.com, concrete design properties by EN 1992-1-1 (mean), heat by EN 1992-1-2 3.2.2.2; its change with speed is a guess: tensile-strength
+  eurocodeapplied.com, concrete design properties by EN 1992-1-1 (mean), heat by EN 1992-1-2 table 3.1, siliceous stones: compressive-strength
+  en.wikipedia.org/wiki/Fracture_toughness, upper half of 0.2 to 1.4: toughness
+  EN 1992-1-2 3.3.3, upper limit: conductivity
+  EN 1992-1-2 3.3.2: heat-capacity
+  engineeringtoolbox.com/emissivity-coefficients-d_447.html: emissivity
+  sengpielaudio.com/calculator-RT60Coeff.htm, unpainted: sound-absorption
+  Mukhopadhyaya and others 2007, Buildings X (web.ornl.gov), table 4, reinforced concrete of 2330 kg/m3: water-uptake
+  "guess: 0.13 of pores in usual concrete, full of water": porosity, water-capacity
+  guess: softening-point, friction-wet, color, carbonation-rate, chloride-diffusivity, frost-loss

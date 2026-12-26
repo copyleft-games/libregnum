@@ -72,6 +72,7 @@
 #include "../person/lrg-person-component.h"
 #include "../world3d/components/lrg-sculpt-component.h"
 #include "../air/lrg-air-surface-component.h"
+#include "../substance/lrg-substance-parts.h"
 #include "../air/lrg-air-component.h"
 #include "../air/lrg-air-sound-component.h"
 #include "../air/lrg-shot-profile.h"
@@ -82,18 +83,38 @@
 #include "../air/lrg-air-follow.h"
 #include "../air/lrg-air-smoke-component.h"
 #include "../air/lrg-air-pane-component.h"
+#include "../substance/lrg-failure-component.h"
+#include "../substance/lrg-failure-level-component.h"
+#include "../substance/lrg-wound-component.h"
+#include "../substance/lrg-wound-settings-private.h"
 #include "../air/lrg-air-devices.h"
 #include "../liquid/lrg-liquid-component.h"
 #include "../liquid/lrg-liquid-renderer.h"
 #include "../liquid/lrg-liquid-bubbles-component.h"
+#include "../substance/lrg-surface-drops-component.h"
 #include "../bond/lrg-bond-component.h"
 #include "../depth/lrg-hull-component.h"
 #include "../depth/lrg-hull-mount-component.h"
+#include "../substance/lrg-change-component.h"
+#include "../substance/lrg-heap-component.h"
+#include "../substance/lrg-fastening-component.h"
+#include "../substance/lrg-driven-component.h"
+#include "../substance/lrg-strap-component.h"
 #include "../depth/lrg-sea-column-component.h"
 #include "../depth/lrg-ship-component.h"
+#include "../substance/lrg-ageing-component.h"
+#include "../destruction/lrg-fire-component.h"
+#include "../substance/lrg-ageing-settings-private.h"
 #include "../ocean/lrg-ocean-component.h"
 #include "../ocean/lrg-swimmer-component.h"
 #include "../ocean/lrg-raft-component.h"
+#include "../substance/lrg-weight-component.h"
+#include "../substance/lrg-weight-settings.h"
+#include "../substance/lrg-pusher-component.h"
+#include "../substance/lrg-shelf-component.h"
+#include "../vehicle/lrg-vehicle-component.h"
+#include "../world3d/components/lrg-ragdoll-component.h"
+#include "../substance/lrg-condition-component.h"
 #include "../world3d/components/lrg-lamp-component.h"
 #include "../groom/lrg-groom-component.h"
 #include "../landscape/lrg-landscape-component.h"
@@ -581,6 +602,7 @@ static const LrgRegistryBuiltin builtin_catalog[] = {
     { "deformable3d",              lrg_deformable_component_get_type },
     { "sculpt3d",                  lrg_sculpt_component_get_type },
     { "groom3d",                   lrg_groom_component_get_type },
+    { "material-parts3d",          lrg_substance_parts_component_get_type },
     { "air-surface3d",             lrg_air_surface_component_get_type },
     { "air3d",                     lrg_air_component_get_type },
     { "air-sound3d",               lrg_air_sound_component_get_type },
@@ -592,12 +614,17 @@ static const LrgRegistryBuiltin builtin_catalog[] = {
     { "air-follow3d",              lrg_air_follow_component_get_type },
     { "air-smoke3d",               lrg_air_smoke_component_get_type },
     { "air-pane3d",                lrg_air_pane_component_get_type },
+    { "failure-panel3d",           lrg_failure_component_get_type },
+    { "failure3d",                 lrg_failure_level_component_get_type },
+    { "wound3d",                   lrg_wound_component_get_type },
+    { "wounds3d",                  lrg_wound_level_component_get_type },
     { "air-vent3d",                lrg_air_vent_component_get_type },
     { "air-tank3d",                lrg_air_tank_component_get_type },
     { "air-source3d",              lrg_air_source_component_get_type },
     { "liquid3d",                  lrg_liquid_component_get_type },
     { "liquid-source3d",           lrg_liquid_source_component_get_type },
     { "liquid-particles3d",        lrg_liquid_particles_component_get_type },
+    { "surface-drops3d",           lrg_surface_drops_component_get_type },
     { "liquid-bubbles3d",          lrg_liquid_bubbles_component_get_type },
     { "bond3d",                    lrg_bond_component_get_type },
     { "vessel3d",                  lrg_vessel_component_get_type },
@@ -606,15 +633,30 @@ static const LrgRegistryBuiltin builtin_catalog[] = {
     { "dew3d",                     lrg_dew_component_get_type },
     { "bond-source3d",             lrg_bond_source_component_get_type },
     { "sea-column3d",              lrg_sea_column_component_get_type },
+    { "ageing3d",                  lrg_ageing_component_get_type },
+    { "fire3d",                    lrg_fire_component_get_type },
     { "ship3d",                    lrg_ship_component_get_type },
     { "hull3d",                    lrg_hull_component_get_type },
     { "hull-room3d",               lrg_hull_room_component_get_type },
     { "hull-part3d",               lrg_hull_part_component_get_type },
     { "hull-mount3d",              lrg_hull_mount_component_get_type },
+    { "fastening3d",               lrg_fastening_component_get_type },
+    { "driven3d",                  lrg_driven_component_get_type },
+    { "strap3d",                   lrg_strap_component_get_type },
+    { "heap3d",                    lrg_heap_component_get_type },
+    { "change3d",                  lrg_change_component_get_type },
     { "ocean3d",                   lrg_ocean_component_get_type },
     { "swimmer3d",                 lrg_swimmer_component_get_type },
     { "raft3d",                    lrg_raft_component_get_type },
     { "raft-part3d",               lrg_raft_part_component_get_type },
+    { "weight3d",                  lrg_weight_component_get_type },
+    { "weight-settings3d",         lrg_weight_settings_get_type },
+    { "pusher3d",                  lrg_pusher_component_get_type },
+    { "shelf3d",                   lrg_shelf_component_get_type },
+    { "ragdoll3d",                 lrg_ragdoll_component_get_type },
+    { "vehicle3d",                 lrg_vehicle_component_get_type },
+    { "condition-world3d",         lrg_condition_world_component_get_type },
+    { "condition3d",               lrg_condition_component_get_type },
     { "lamp3d",                    lrg_lamp_component_get_type },
     { "person3d",                  lrg_person_component_get_type },
     { "landscape3d",               lrg_landscape_component_get_type },
@@ -743,6 +785,9 @@ lrg_registry_register_builtin (LrgRegistry *self)
 
     g_return_if_fail (LRG_IS_REGISTRY (self));
 
+    /* what can be set of the parts "decay" and "heat", for whoever lists it */
+    _lrg_ageing_settings_learn ();
+
     /* Fill only the gaps; existing names win. */
     added = 0;
     for (i = 0; i < G_N_ELEMENTS (builtin_catalog); i++)
@@ -753,6 +798,9 @@ lrg_registry_register_builtin (LrgRegistry *self)
                                builtin_catalog[i].get_type ());
         added++;
     }
+
+    /* files may set the constants of a part before anything of it is made */
+    _lrg_wound_settings_register ();
 
     lrg_debug (LRG_LOG_DOMAIN_CORE,
                "Built-in types registered (added: %u, total: %u)",

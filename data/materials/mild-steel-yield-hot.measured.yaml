@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: measured-curve
+title: ASTM A36 steel, yield strength when hot
+source: J. M. Holt, progress report 57.19-901(1), United States Steel 1964, as tabulated in NIST Technical Note 1714 (2011), table 10, reference 26
+note: Strength at 0.2 % of offset, pulled at 8.33e-5 1/s. ASTM A36 is near to S235, and a little stronger.
+test: pull
+material: mild-steel
+x: "warmth, C"
+y: "yield strength, MPa"
+points:
+  - [27, 248]
+  - [93, 228]
+  - [204, 239]
+  - [316, 216]
+  - [427, 219]
+  - [538, 181]
+  - [649, 90]
+  - [760, 50]
+  - [871, 37]
+  - [1038, 11]

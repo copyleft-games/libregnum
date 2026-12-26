@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: material
+title: Down, as in a jacket
+class: fibre
+density: 10 kg/m3
+porosity: 0.99
+stiffness: 1 kPa
+tensile-strength: 500 Pa
+strain-at-break: 1
+toughness: 100 Pa m^1/2
+hardness: 500 Pa
+conductivity: { value: 0.034 W/(m K), wetness: { 0: 1, 5: 5 } }
+water-capacity: 10
+water-angle: 120 degrees
+water-angle-spread: 40 degrees
+damping: 0.4
+bounce: 0.02
+color: "#efece4"
+burning-heat: 17.7 MJ/kg
+char-share: 0.20
+ignition-point: 221 C
+sources:
+  engineeringtoolbox.com/thermal-conductivity-d_429.html, feathers; wet a guess: conductivity
+  FSRI Materials and Products Database (materials.fsri.org), Feather Pillow Feathers, worked out here from the files of the micro calorimeter as its scripts do, 16.8 to 18.4 MJ/kg, 20 to 21 % left without air: burning-heat, char-share
+  FSRI Materials and Products Database (materials.fsri.org), Feather Pillow Feathers, a tenth of its greatest heat in the micro calorimeter from 217 to 225 C: ignition-point
+  "guess: loft of a good jacket, pressed a little; wet it falls together": density, porosity, water-capacity
+  guess: stiffness, tensile-strength, strain-at-break, toughness, hardness, water-angle, water-angle-spread, damping, bounce, color

@@ -1,0 +1,22 @@
+# floor.texture.yaml - examples/house.c
+#
+# Copyright 2026 Ben Doty
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Oak boards 17 cm wide, over the whole floor.
+version: 1
+name: house-floor
+seed: 29
+plane_size: 4
+height_scale: 0.002
+tileable: true
+nodes:
+  - {id: here, type: position}
+  - {id: board, type: bricks, params: {offset: 0.37}, inputs: {columns: 3, rows: 52, mortar: 0.025, bevel: 0.03}}
+  - {id: stretch, type: transform, inputs: {position: here.position, scale: [1.0, 30, 30]}}
+  - {id: fibre, type: fbm, params: {octaves: 6, seed: 3}, inputs: {position: stretch.out, scale: 3}}
+  - {id: wood, type: blend, inputs: {a: "#7d5a38", b: "#a98256", t: fibre.out}}
+  - {id: tone, type: lerp, inputs: {a: 0.82, b: 1.08, t: board.id}}
+  - {id: dyed, type: mul, inputs: {a: wood.out, b: tone.out}}
+  - {id: skin, type: blend, inputs: {a: "#2a1c11", b: dyed.out, t: board.out}}
+  - {id: out, type: pbr_output, inputs: {albedo: skin.out, roughness: 0.45, height: board.height}}

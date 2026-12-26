@@ -1,0 +1,45 @@
+# yard.rlevel - examples/condition.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A clothes line in a yard.
+type: level
+name: condition-yard
+default_view: 3d
+environment:
+  sky: {source: gradient, zenith: [0.30, 0.46, 0.72], horizon: [0.74, 0.80, 0.86], ground: [0.30, 0.32, 0.24]}
+  ambient: {color: [0.52, 0.56, 0.62], intensity: 1.0}
+nodes:
+  - name: Sun
+    guid: c4000000-0000-4000-8000-000000000001
+    transform: {rotation: [-0.75, 0.55, 0]}
+    visual: {kind: light, params: {light_type: directional, cast_shadows: true, intensity: 1.1}}
+  - name: Camera
+    guid: c4000000-0000-4000-8000-000000000002
+    transform: {location: [0, 1.35, 2.6]}
+    visual: {kind: camera, params: {fov: 45, near: 0.05, far: 600}}
+  - name: Ground
+    guid: c4000000-0000-4000-8000-000000000003
+    transform: {location: [0, -0.5, 60]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.24, 0.33, 0.14, 1], roughness: 0.95}, params: {size_x: 400, size_y: 1, size_z: 400}}
+  - name: Path
+    guid: c4000000-0000-4000-8000-000000000004
+    transform: {location: [0, 0.005, 60]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.50, 0.46, 0.38, 1], roughness: 0.95}, params: {size_x: 2.6, size_y: 0.02, size_z: 130}}
+  - name: House
+    guid: c4000000-0000-4000-8000-000000000005
+    transform: {location: [0, 2.0, -5]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.78, 0.71, 0.60, 1], roughness: 0.9}, params: {size_x: 13, size_y: 4, size_z: 6}}
+  - name: Post left
+    guid: c4000000-0000-4000-8000-000000000006
+    transform: {location: [-1.6, 1.0, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.34, 0.24, 0.16, 1], roughness: 0.9}, params: {size_x: 0.09, size_y: 2.0, size_z: 0.09}}
+  - name: Post right
+    guid: c4000000-0000-4000-8000-000000000007
+    transform: {location: [1.6, 1.0, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.34, 0.24, 0.16, 1], roughness: 0.9}, params: {size_x: 0.09, size_y: 2.0, size_z: 0.09}}
+  - name: Line
+    guid: c4000000-0000-4000-8000-000000000008
+    transform: {location: [0, 1.905, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.85, 0.84, 0.80, 1], roughness: 0.8}, params: {size_x: 3.2, size_y: 0.008, size_z: 0.008}}

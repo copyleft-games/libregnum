@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: material
+title: Fur, the hair of a coat with the air in it
+class: fibre
+density: 50 kg/m3
+porosity: 0.96
+stiffness: 10 kPa
+tensile-strength: 5 kPa
+strain-at-break: 1
+toughness: 1 kPa m^1/2
+hardness: 5 kPa
+conductivity: { value: 0.045 W/(m K), wetness: { 0: 1, 3: 8 } }
+heat-capacity: 1360 J/(kg K)
+water-capacity: 6
+water-angle: 100 degrees
+water-angle-spread: 40 degrees
+damping: 0.4
+bounce: 0.05
+color: "#7a5a3c"
+sources:
+  "guess: a twenty-fifth of it is hair of 1310 kg/m3; the rest is air, and much of it fills with water": density, porosity, water-capacity
+  "guess: as artificial wool in engineeringtoolbox.com/specific-heat-solids-d_154.html": heat-capacity
+  "guess: between hair felt, 0.05, and feathers, 0.034": conductivity
+  guess: stiffness, tensile-strength, strain-at-break, toughness, hardness, water-angle, water-angle-spread, damping, bounce, color

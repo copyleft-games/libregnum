@@ -89,6 +89,11 @@ libregnum/
 │   ├── modelling/            # SdfMesher, SdfShape (YAML), MeshField, MeshProfile (lathe, extrude, sweep, loft), mesh booleans/remesh/smooth/subdivide, MeshSculpt
 │   ├── person/               # LrgPerson (.person.yaml: body, clothes, hair), LrgPersonComponent (walk, sit, drive, look, speak)
 │   ├── air/                  # AirGrid (solid and open cells, rooms, openings), AirSnapshot, AirMaterial, AirWave (low-frequency sound), AirPaths, AirResponses (bakes), AirSound (sound through a level, an AudioSource)
+│   ├── substance/            # What things are made of; all parts are off until "materials:" of a project, level or thing says so (LrgSubstanceParts)
+│   │                         # LrgSubstance (*.material.yaml: sources, guesses, curves), library, pairs, bridge to the older material types, LrgMadeOf
+│   │                         # LrgWeight, LrgFailurePanel/Sheet (bullets, blows), LrgCondition(Store) (wet, dirty, rusty), LrgAgeing (years), LrgHeating (fire)
+│   │                         # SurfaceDrops (beads, film), fastenings, straps, change (dough to bread), heaps, SubstanceBench (tests of materials)
+│   │                         # Anatomy + Outfit (a bullet through somebody), Bleeding, BloodFloor, WoundSettings, WoundComponent (wound3d, wounds3d)
 │   ├── liquid/               # Liquid (data), LiquidField, Buoyancy, LiquidFlow (floods), LiquidParticles (3D), LiquidRenderer, LiquidSound, LiquidBubbles
 │   ├── bond/                 # Bond (all exchange between air and liquid, with a ledger), Volatility, bond3d, vessel3d, pipe3d, hatch3d, dew3d, bond-source3d
 │   ├── depth/                # SeaColumn (pressure by depth), HullWall (what plates and shells hold), Hull (rooms, leaks, floods), Implosion, Ship, DepthEars

@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Sugar in a pan.  It melts at 186 C and takes 134 kJ/kg (sucrose, 46 kJ/mol); how
+# fast it browns and burns is a guess: some minutes at 180 and at 215 C.
+type: change
+name: caramel
+starts-as: sugar
+phases:
+  sugar: { density: 1580, heat-capacity: 1240, conductivity: 0.4, tensile-strength: 1.0e6, strain-at-break: 0.001, color: [0.85, 0.85, 0.83] }
+  syrup: { density: 1500, heat-capacity: 2000, conductivity: 0.35, color: [0.75, 0.55, 0.22] }
+  caramel: { density: 1450, heat-capacity: 2000, conductivity: 0.35, color: [0.33, 0.09, 0.01] }
+  char: { becomes: charcoal, density: 500, heat-capacity: 1000, conductivity: 0.1, color: [0.01, 0.01, 0.01] }
+steps:
+  - { from: sugar, to: syrup, law: above, at: 459, heat: 134000 }
+  - { from: syrup, to: caramel, law: arrhenius, rate: 0.005, at: 453, energy: 120000, water: 0.08 }
+  - { from: caramel, to: char, law: arrhenius, rate: 0.005, at: 488, energy: 140000, water: 0.2, gas: 0.25 }

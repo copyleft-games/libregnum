@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: material
+title: Silk cloth
+class: cloth
+density: 500 kg/m3
+porosity: 0.62
+tensile-strength: { value: 60 MPa, wetness: { 0: 1, 0.3: 0.85 } }
+strain-at-break: 0.18
+friction: 0.22
+friction-at-rest: 0.25
+heat-capacity: 1380 J/(kg K)
+water-capacity: 1.2
+bound-water: 0.11
+rot-rate: 1.5 1/year
+rot-delay: 30 day
+color: "#efe6d2"
+sources:
+  "pmc.ncbi.nlm.nih.gov/articles/PMC6947416, table of silks and other fibres, cocoon silk of B. mori": strain-at-break
+  engineeringtoolbox.com/specific-heat-solids-d_154.html: heat-capacity
+  engineeringtoolbox.com/friction-coefficients-d_778.html, silk on silk, at rest: friction-at-rest
+  "guess: fibres of 1300 kg/m3 (the same table) fill two fifths; full of water": density, porosity, water-capacity
+  "guess: cocoon silk has 600 MPa; half of the threads lie along, and a cloth has half of what they bear; weaker when wet": tensile-strength
+  guess: color
+  "guess: some nine tenths of what it is at rest": friction
+  "guess: the usual moisture regain of the trade; the table of ASTM D1909 was not to be had": bound-water
+  "guess: as wool": rot-rate, rot-delay

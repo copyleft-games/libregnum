@@ -1,0 +1,123 @@
+* Substance Module
+:PROPERTIES:
+:CUSTOM_ID: substance-module
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > Substance
+#+end_quote
+
+Say once what a thing is made of, and it weighs, falls, rings, breaks, burns, gets wet, rusts and muffles as that material does. A material is a small text file; some 140 come along, each number with its source or the word "guess", and a new one takes three lines. In files and to everybody it is a "material"; in code it is an =LrgSubstance=, because =LrgMaterial= is how a thing looks. Since 0.38.
+
+*All of it is off.* A game that says nothing looks, sounds, saves and costs as before; no file is read. Each part (weight, friction, breaking, sound, heat, ...) is switched on by itself, for a project, a level or one thing, with one line:
+
+#+begin_src yaml
+materials: {weight: on, heat: 10}      # in project.ryaml or a level; heat ten times as fast as in life
+#+end_src
+
+*Begin with [[file:start.org][Materials from zero]]*: a level in which wood burns and steel rings, in ten minutes.
+
+| To | Read |
+|----+------|
+| switch parts on | [[file:parts.org][Switching parts on]], [[file:takes.org][What a module takes from a material]] and how to bring a level you have over |
+| make materials | [[file:files.org][Files]], [[file:properties.org][Properties]], [[file:pairs.org][Two that touch]], [[file:library.org][The library]], [[file:bench.org][Test bench]]: pull, bend, drop, strike and shoot it, and change it until it is right |
+| let things weigh | [[file:weight.org][Weight]]: layer by layer; friction and bounce; what people can push |
+| let things break | [[file:failure.org][What happens under a load]]: bullets, blows, blasts, heat; [[file:grain.org][Grain and layers]]: wood along and across, plywood, reinforced concrete |
+| let two strike each other | [[file:striking.org][Hammers, nails and whatever else]]: one blow, worked out for both; nails and stakes that are driven, bend and hold |
+| let things get wet and old | [[file:condition.org][What a thing has been through]]: soaked, dirty, rusty, spot by spot; [[file:drops.org][Drops on surfaces]]; [[file:ageing.org][What years do]] |
+| let things fly and glance off | [[file:ballistics.org][What flies and what glances off]]: bullets that turn over, keyholes, ricochets, skipping stones |
+| let somebody be hit | [[file:wounds.org][Wounds and blood]]: a bullet through somebody, what bleeds, clothes, floors |
+| burn and melt things | [[file:heating.org][What heat does]]; [[file:takes.org::#takes-fire][how fire goes by it]] |
+| build and change things | [[file:joints.org][Joints]], [[file:straps.org][Straps, ropes and cables]], [[file:change.org][Change]]: dough to bread, clay to brick; [[file:loose.org][Loose stuff]]: sand, soil, snow |
+| write code | [[file:code.org][From code and scripts]], [[file:extend.org][Adding your own]] joints, changes and flaws |
+| see how right it is | the limits at the foot of each page, [[file:../air/physics.org][the table of the physics]], [[file:differences.org][how far the numbers of today are from the library]] |
+
+*Headers* - =substance/*.h= (through =<libregnum.h>=)
+
+** A new material in three lines
+:PROPERTIES:
+:CUSTOM_ID: substance-start
+:END:
+Save this as =materials/my-crystal.material.yaml= in your project:
+
+#+begin_src yaml
+type: material
+based-on: window-glass
+density: 3200
+#+end_src
+
+That is all. It weighs 3200 kg/m3 and is glass in everything else: it rings, shatters, conducts and wets like glass. Nothing is built or restarted. Change the file while the game runs and the material changes (in the editor at once; in a game after =lrg_substance_library_refresh()= or with =lrg_substance_library_set_watching()=).
+
+A little more of it, with a property nobody has heard of:
+
+#+begin_src yaml
+type: material
+title: Singing crystal
+based-on: window-glass
+density: 3.2 g/cm3
+toughness: 4 MPa m^1/2
+color: "#9fe8ff"
+glows-when-struck: 0.8     # a property of this game
+#+end_src
+
+- Write units or leave them out: a bare number is in the unit of [[file:properties.org][the table]] (kg/m3, Pa, K, ...).
+- What you do not write is taken over from =based-on=, else worked out by a rule, else guessed from the class.
+- A name the engine does not know is kept, can be asked for and is saved. [[file:files.org::#substance-property-files][A second small file]] gives it a unit, a range and a value for all other materials. When it looks like a misspelling, the log says so.
+- Nonsense is refused: =my-crystal.material.yaml:4: density: nothing has -3 kg/m3; it is from 0.001 kg/m3 to 1e+06 kg/m3 (dry, with its pores)=. Lighter than air is unusual, but allowed.
+
+In the editor: panel *Test Bench*, choose what it is like, type a name, *Make One Like It*; and [[file:bench.org::#bench-start][test it at once]]. The panel *Materials* lists and compares what there is.
+
+[[file:images/panel.png]]
+
+** Where a number comes from
+:PROPERTIES:
+:CUSTOM_ID: substance-origins
+:END:
+| Origin | Means |
+|--------+-------|
+| given | written in its own file, with its source |
+| taken over | written in the file of what it is based on |
+| worked out | follows from other numbers, by a law (sound from stiffness and density) or a rule of thumb (strength from hardness) |
+| guessed | usual in its class, or for anything |
+
+Whatever rests on no source is marked as a guess: numbers whose file says so, all from a class, rules of thumb, and laws fed with a guess. =examples/materials show oak= prints all of it.
+
+** Look around
+:PROPERTIES:
+:CUSTOM_ID: substance-example
+:END:
+#+begin_src bash
+make -C examples build/release/examples/materials && cd examples
+build/release/examples/materials list
+build/release/examples/materials show oak 100 0.18     # at 100 C and wet
+build/release/examples/materials order toughness
+build/release/examples/materials pair rubber ice
+#+end_src
+
+** What each part costs
+:PROPERTIES:
+:CUSTOM_ID: substance-costs
+:END:
+Off, each costs one comparison where it would be asked. On, by step of 1/60 s, as measured on the pages of the parts; =lrg_substance_part_describe_cost()= and the page /Switches/ of the test bench say the same:
+
+| Part | Costs |
+|------+-------|
+| =weight= | 1 to 3 us once for a thing, then 0.02 us a step; 0.3 us a step while it gets wetter or lighter |
+| =friction= | up to 1 us a step for each body that lies on something |
+| =breaking= | 3 to 10 us for a blow that leaves nothing; a new scar takes 3 to 8 ms, on another thread |
+| =drops= | for a wet arm or bottle near by 2 to 3 ms on the processor and 1 to 6 ms on the card; a dry thing nothing |
+| =soaking= | 20 to 100 us a step for a thing that is wet and near, next to nothing for others; up to 1.3 kB for each |
+| =decay= | nothing until somebody looks; then some 0.3 ms for a year of a finely kept thing |
+| =heat= | as much as soaking, for things that are not as warm as the air |
+| =joints= | 1.3 us a step for a joint of four nails; a strap that swings 0.35 ms, at rest 1 us |
+| =change= | 0.2 ms for each tenth of a second of its time while a loaf bakes, else nothing |
+| =loose= | 0.2 ms a step for a heap of 100 x 100 columns while it slides, at rest nothing |
+| =sound= | 7 to 14 us once for each wall, when the air of a level is made and when what it is made of changes; then nothing |
+| =wounds= | 0.2 to 0.6 ms for a bullet through somebody; without one nothing |
+| =bleeding= | for a person who bleeds near by 25 us a step of the level, their cloth on a thread, and some 0.2 ms of the processor to draw what is stained and the floor |
+| =bending= | nothing in a level that runs; a plate or a beam that is worked out takes up to twice as long |
+| =ballistics= | 2 us for 100 m of a bullet its spin holds, some 350 for one that turns over; 1 to 50 us for each thing it glances off; nothing while nobody shoots |
+| =fillings= | 1.4 us a step for a tank that swings, 3.4 for a round one |
+| =pushing= | a look at each thing that somebody walks against |
+| =striking= | 5 to 13 us for a blow between two things, 40 for one on a nail, a millisecond more when somebody hears it; a look at what is near each nail |
+| =sinking= | a little more for each contact with something soft |
+| =impacts= | a sound for each blow that is loud enough, where air-contacts3d lets blows sound |

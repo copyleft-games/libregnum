@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: material
+title: Weld metal for mild steel
+based-on: mild-steel
+yield-strength: 380 MPa
+tensile-strength: 460 MPa
+shear-strength: 265 MPa
+strain-at-break: 0.2
+sources:
+  "guess: an electrode E 38 of EN ISO 2560, 380 MPa and 470 to 600; shear by root 3": yield-strength, tensile-strength, shear-strength, strain-at-break

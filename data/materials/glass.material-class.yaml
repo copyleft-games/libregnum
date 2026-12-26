@@ -1,0 +1,45 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: material-class
+about: What is usual for glass.
+density: 2500 kg/m3
+porosity: 0
+stiffness: 70 GPa
+poisson-ratio: 0.22
+yield-strength: = tensile-strength
+tensile-strength: 45 MPa
+compressive-strength: 800 MPa
+bending-strength: = tensile-strength
+shear-strength: = tensile-strength
+strain-at-break: = tensile-strength / stiffness
+toughness: 0.75 MPa m^1/2
+hardness: 5.5 GPa
+fatigue-strength: = 0.4 * tensile-strength
+strength-by-decade: 0.13
+strength-scatter: 7
+damping: 0.002
+bounce: 0.95      # balls of glass on granite at 2 m/s
+friction: 0.4
+friction-wet: 0.3
+wear: 1e-4
+roughness-depth: 0.01 um
+refraction: 1.52
+conductivity: 1 W/(m K)
+heat-capacity: 750 J/(kg K)
+expansion: 9e-6 1/K
+softening-point: 550 C
+melting-point: 1300 C
+melts-into: none
+emissivity: 0.9
+water-angle: 30 degrees
+water-angle-spread: 20 degrees
+surface-energy-apolar: 0.045 J/m2
+resistivity: 1e11 ohm m
+sound-absorption: { frequency: { 125 Hz: 0.35, 250 Hz: 0.25, 500 Hz: 0.18, 1000 Hz: 0.12, 2000 Hz: 0.07, 4000 Hz: 0.04 } }
+sound-scattering: 0.02
+color: "#c8e1eb"
+dust-color: "#e6f0f5"
+break-pattern: radial
+chunk-size: 0.1 m
+sound-family: glass
+melt-viscosity: { temperature: { 720 C: 4e6 Pa s, 820 C: 2e5 Pa s, 1030 C: 1000 Pa s, 1200 C: 100 Pa s, 1450 C: 10 Pa s } }
+melt-tension: 0.3 N/m

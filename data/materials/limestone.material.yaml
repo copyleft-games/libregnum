@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: material
+title: Limestone, dense, for building
+class: stone
+density: 2560 kg/m3
+porosity: 0.055
+stiffness: 40 GPa
+poisson-ratio: 0.27
+tensile-strength: 6 MPa
+compressive-strength: 80 MPa
+toughness: 1.0 MPa m^1/2
+conductivity: 1.3 W/(m K)
+heat-capacity: 910 J/(kg K)
+expansion: 8e-6 1/K
+emissivity: 0.92
+water-capacity: 0.021
+water-uptake: 0.021 kg/(m2 s^1/2)
+color: "#c9c0aa"
+dust-color: "#ddd6c6"
+rain-loss: 18.8e-6
+sources:
+  engineeringtoolbox.com/dirt-mud-densities-d_1727.html: density
+  TU Freiberg, Konietzky, Useful numbers for geotechnical engineers 2022, 5 to 30 %, low as it is dense: porosity
+  TU Freiberg, Konietzky, Useful numbers for geotechnical engineers 2022, 15 to 70 GPa: stiffness
+  TU Freiberg, Konietzky, Useful numbers for geotechnical engineers 2022, 0.2 to 0.35: poisson-ratio
+  Penn State GEOL 615, Some useful numbers, low in 5 to 25 MPa; engineeringtoolbox.com has 2.1: tensile-strength
+  TU Freiberg, Konietzky, Useful numbers for geotechnical engineers 2022, 30 to 250 MPa; engineeringtoolbox.com has 60: compressive-strength
+  TU Freiberg, Konietzky, Useful numbers for geotechnical engineers 2022: toughness
+  engineeringtoolbox.com/thermal-conductivity-d_429.html, 1.26 to 1.33: conductivity
+  engineeringtoolbox.com/specific-heat-solids-d_154.html: heat-capacity
+  engineeringtoolbox.com/linear-expansion-coefficients-d_95.html: expansion
+  engineeringtoolbox.com/emissivity-coefficients-d_447.html, 0.90 to 0.93: emissivity
+  Mukhopadhyaya and others 2007, Buildings X (web.ornl.gov), table 4, Tyndall limestone of 2338 kg/m3: water-uptake
+  "guess: its pores full of water": water-capacity
+  guess: color, dust-color
+  Lipfert 1989, 18.8 um for a metre of rain: rain-loss

@@ -1,0 +1,44 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: material
+title: Polyethylene, high density (HDPE)
+class: plastic
+density: 959 kg/m3
+stiffness: 1.1 GPa
+poisson-ratio: 0.42
+tensile-strength: { value: 26 MPa, temperature: { 21 C: 1, 38 C: 0.8, 49 C: 0.7, 54 C: 0.5, 60 C: 0.4, 66 C: 0.2 } }
+strain-at-break: 5
+toughness: 2 MPa m^1/2
+hardness: 50 MPa
+friction: 0.18
+friction-at-rest: 0.2
+conductivity: 0.43 W/(m K)
+heat-capacity: 2000 J/(kg K)
+expansion: 150e-6 1/K
+softening-point: 120 C
+melting-point: 132 C
+ignition-point: 380 C
+burning-heat: 40.3 MJ/kg
+char-share: 0
+emissivity: 0.92
+water-angle: 97 degrees
+water-angle-spread: 14 degrees
+color: "#e6e8e6"
+soot-share: 0.06
+sources:
+  Lyon and Janssens, Polymer Flammability, DOT/FAA/AR-05/14, table A-3, PE (HD): density, conductivity, heat-capacity
+  roechling.com data sheet Play-Tec, PE-HD, at least 1.1; en.wikipedia.org/wiki/Young%27s_modulus 0.97 to 1.38: stiffness
+  pmc.ncbi.nlm.nih.gov/articles/PMC9088909 table 1, 3200 to 4500 psi, heat by engineeringtoolbox.com/thermoplastic-pipes-temperature-strength-d_794.html (pipes): tensile-strength
+  engineeringtoolbox.com/friction-coefficients-d_778.html, on steel and on itself: friction-at-rest
+  engineeringtoolbox.com/linear-expansion-coefficients-d_95.html, 108 to 200: expansion
+  roechling.com data sheet Play-Tec, PE-HD, 130 to 135: melting-point
+  Lyon and Janssens, Polymer Flammability, DOT/FAA/AR-05/14, table A-1, PE HD: ignition-point
+  Lyon and Janssens, Polymer Flammability, DOT/FAA/AR-05/14, table A-5, PE HD, as it burns in a flame: burning-heat
+  Lyon and Janssens, Polymer Flammability, DOT/FAA/AR-05/14, table A-2, PE HD: char-share
+  engineeringtoolbox.com/emissivity-coefficients-d_447.html, black polyethylene: emissivity
+  accudynetest.com/polytable_01.html, polyethylene: water-angle, water-angle-spread
+  "guess: 7 to 10 (engineeringtoolbox.com) when pulled slowly, sheets less": strain-at-break
+  "guess: some 60 Shore D": hardness
+  "guess: a little less than at rest": friction
+  "guess: little before it melts, though soft from 70 C on": softening-point
+  guess: poisson-ratio, toughness, color
+  "guess: as polypropylene, which is made up alike, in Tewarson 2008": soot-share

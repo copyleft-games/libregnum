@@ -159,9 +159,9 @@ restore_to_base () {
 # exclude_added_files <root> <base> <log>
 #
 # For a branch that adds sources: remove every mention of a .c/.h file
-# added since <base> (the file, its object, dependency file and test
-# binary) from <log>, then reduce <log> to its sorted distinct lines.  What
-# is left compares the build commands of everything both trees share; a
+# added since <base> (the file, its object, dependency file, test binary
+# and launcher program) from <log>, then reduce <log> to its sorted
+# distinct lines.  What is left compares the build commands of everything both trees share; a
 # changed flag or path still shows, the extra compile of a new file does
 # not.  Line order and repeat counts are no longer compared.
 exclude_added_files () {
@@ -174,6 +174,7 @@ exclude_added_files () {
 	local base="${2}"
 	local log="${3}"
 	local stem
+	local program
 	local sed_args=()
 
 	while IFS= read -r stem
@@ -192,6 +193,16 @@ exclude_added_files () {
 		# an example's link line is about that example alone (examples/
 		# compiles and links each program in one command, without -c)
 		sed_args+=(-e "\\#-o [^ ]*/examples/$(basename -- "${stem}")\\b#d")
+		# a new program of src/launcher/: its link line, its "LINK" line and
+		# the sub-make that builds it.  The whole name, so that what is done
+		# for lrgpack still shows when an lrgpack-gui is added
+		if [[ "${stem}" == src/launcher/* ]]
+		then
+			program="${stem##*/}"
+			sed_args+=(-e "\\#-o [^ ]*/${program}(\\.exe)?([[:space:]]|\$)#d")
+			sed_args+=(-e "\\#^[[:space:]]*printf .*LINK.*[[:space:]]\"?${program}\"?[[:space:]]*\$#d")
+			sed_args+=(-e "\\#^[[:space:]]*[^ ]*make +--no-print-directory +${program}[[:space:]]*\$#d")
+		fi
 	done < <({
 		git -C "${root}" diff --name-only --diff-filter=A "${base}" -- '*.c' '*.h'
 		git -C "${root}" ls-files --others --exclude-standard -- '*.c' '*.h'

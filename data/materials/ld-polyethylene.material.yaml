@@ -1,0 +1,40 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: material
+title: Polyethylene, low density (LDPE)
+class: plastic
+density: 925 kg/m3
+stiffness: 0.2 GPa
+poisson-ratio: 0.45
+yield-strength: { value: 11 MPa, temperature: { 21 C: 1, 38 C: 0.8, 49 C: 0.7, 54 C: 0.5, 60 C: 0.4, 66 C: 0.2 } }
+tensile-strength: { value: 20 MPa, temperature: { 21 C: 1, 38 C: 0.8, 49 C: 0.7, 54 C: 0.5, 60 C: 0.4, 66 C: 0.2 } }
+strain-at-break: 5
+toughness: 1.5 MPa m^1/2
+hardness: 25 MPa
+friction: 0.25
+conductivity: 0.38 W/(m K)
+heat-capacity: 1550 J/(kg K)
+expansion: 200e-6 1/K
+softening-point: 93 C
+melting-point: 123 C
+ignition-point: 377 C
+burning-heat: 40.3 MJ/kg
+char-share: 0
+water-angle: 97 degrees
+water-angle-spread: 14 degrees
+color: "#e2e6e8"
+sources:
+  Lyon and Janssens, Polymer Flammability, DOT/FAA/AR-05/14, table A-3, PE (LD): density, conductivity, heat-capacity
+  oadbyplastics.co.uk PE-LD technical datasheet: stiffness
+  oadbyplastics.co.uk PE-LD technical datasheet, heat by engineeringtoolbox.com/thermoplastic-pipes-temperature-strength-d_794.html (pipes): yield-strength
+  pmc.ncbi.nlm.nih.gov/articles/PMC9088909 table 1, 1900 to 4000 psi, heat by engineeringtoolbox.com/thermoplastic-pipes-temperature-strength-d_794.html (pipes): tensile-strength
+  oadbyplastics.co.uk PE-LD technical datasheet, more than 5: strain-at-break
+  engineeringtoolbox.com/linear-expansion-coefficients-d_95.html, polyethylene 108 to 200, the soft sort at the top: expansion
+  oadbyplastics.co.uk PE-LD technical datasheet, Vicat: softening-point
+  pmc.ncbi.nlm.nih.gov/articles/PMC9088909 table 1, 122 to 124: melting-point
+  Lyon and Janssens, Polymer Flammability, DOT/FAA/AR-05/14, table A-1, PE LD: ignition-point
+  Lyon and Janssens, Polymer Flammability, DOT/FAA/AR-05/14, table A-5, PE LD, as it burns in a flame: burning-heat
+  Lyon and Janssens, Polymer Flammability, DOT/FAA/AR-05/14, table A-2, PE LD: char-share
+  accudynetest.com/polytable_01.html, polyethylene: water-angle, water-angle-spread
+  "guess: 49 Shore D": hardness
+  "guess: a little more than the harder sort": friction
+  guess: poisson-ratio, toughness, color

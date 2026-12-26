@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: material
+title: Naval steel HY-80 (quenched and tempered)
+based-on: mild-steel
+density: 7870 kg/m3
+poisson-ratio: 0.28
+yield-strength:
+  value: 620 MPa
+  temperature: { 400 C: 1, 500 C: 0.78, 600 C: 0.47, 700 C: 0.23, 800 C: 0.11, 900 C: 0.06, 1000 C: 0.04, 1200 C: 0 }
+tensile-strength:
+  value: 735 MPa
+  temperature: { 400 C: 1, 500 C: 0.78, 600 C: 0.47, 700 C: 0.23, 800 C: 0.11, 900 C: 0.06, 1000 C: 0.04, 1200 C: 0 }
+strain-at-break: 0.23
+toughness: 200 MPa m^1/2
+hardness: 220 HB
+conductivity: 36 W/(m K)
+melting-point: 1424 C
+corrosion-rate: 20 um/year
+corrosion-rate-sea: 0.216 mm/year
+electrode-potential: -0.60 V
+resistivity: 3e-7 ohm m
+color: "#66696c"
+sources:
+  azom.com/article.aspx?ArticleID=6720: density, poisson-ratio, melting-point
+  "Sandia SAND code 1212, Fe-Ni-Cr-Mo steels 2005, table 1.1.3, yield 585 to 655, tensile 690 to 780 MPa (at least 552 by azom.com), falling with heat as EN 1993-1-2 has it for carbon steel": yield-strength, tensile-strength
+  Sandia SAND code 1212, Fe-Ni-Cr-Mo steels 2005, table 3.1.1.1, in helium: strain-at-break
+  "Reinhart 1969, NCEL N-1023 (archive.org) table 12, HSLA 12, a steel of the same make-up, 1.5 m deep, 8.5 mil/year in the first half year": corrosion-rate-sea
+  "corrosion.com.au, corrosion potentials in flowing sea water against calomel, low-alloy steel, -0.57 to -0.63": electrode-potential
+  "guess: above HY-130 with 170 to 185 (efunda.com, Sandia); the 125 of Sandia for HY-80 was no standard test": toughness
+  "guess: 2.9 times the tensile strength": hardness
+  "guess: lower end of the low-alloy steels, 34 to 55 (Ashby and Ansys 2021)": conductivity
+  guess: corrosion-rate, resistivity, color

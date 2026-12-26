@@ -1,0 +1,53 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: material
+title: Cork
+class: wood
+about: "The bark of the cork oak: closed cells full of air, nearly the same every way."
+density: 180 kg/m3
+stiffness: 14 MPa
+poisson-ratio: 0
+yield-strength: 0.7 MPa
+tensile-strength: 1.05 MPa
+compressive-strength: 0.7 MPa
+shear-strength: 0.9 MPa
+strain-at-break: 0.07
+toughness: 0.1 MPa m^1/2
+hardness: 1 MPa
+damping: 0.15
+bounce: 0.6
+grain-ratio: 0.9
+grain-stiffness: 1
+friction: 0.77
+friction-wet: 0.5
+conductivity: 0.045 W/(m K)
+heat-capacity: 1900 J/(kg K)
+expansion: 40e-6 1/K
+burning-rate: 0.004 kg/(m2 s)
+water-capacity: 0.3
+water-uptake: 2e-4 kg/(m2 s^1/2)
+water-angle: 90 degrees
+swelling: 0.05
+rot-rate: 0.01 1/year
+resistivity: 8.3e9 ohm m
+break-pattern: voronoi
+chunk-size: 0.03 m
+sound-family: none
+borer-rate: 0 1/year
+color: "#b78d5e"
+sources:
+  Duarte and Bordado 2015, Frontiers in Materials 2:2, table 1, 120 to 240: density
+  Duarte and Bordado 2015, Frontiers in Materials 2:2, table 2, pressed, 8 to 20: stiffness
+  engineeringtoolbox.com/poissons-ratio-d_1224.html: poisson-ratio
+  Duarte and Bordado 2015, Frontiers in Materials 2:2, table 2: tensile-strength, grain-ratio, grain-stiffness
+  Duarte and Bordado 2015, Frontiers in Materials 2:2, table 2, where its cells buckle, 0.6 to 0.8: compressive-strength
+  Duarte and Bordado 2015, Frontiers in Materials 2:2, table 2, 0.05 to 0.09: strain-at-break
+  Duarte and Bordado 2015, Frontiers in Materials 2:2, table 1, cork on cork, 0.97 on its other faces: friction
+  Duarte and Bordado 2015, Frontiers in Materials 2:2, table 1: conductivity, resistivity
+  engineeringtoolbox.com/specific-heat-solids-d_154.html, cork: heat-capacity
+  "guess: as it is crushed": yield-strength
+  "guess: little more than it is crushed at": hardness
+  "guess: chars slowly": burning-rate
+  "guess: closed cells": water-capacity, water-uptake
+  "guess: waxy": water-angle
+  guess: shear-strength, toughness, damping, bounce, friction-wet, expansion, swelling, rot-rate, break-pattern, chunk-size, sound-family, color
+  "guess: nothing to eat in it": borer-rate

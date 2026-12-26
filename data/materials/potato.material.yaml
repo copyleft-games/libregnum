@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: material
+title: Potato, raw
+class: food
+density: 1080 kg/m3
+porosity: 0.01
+stiffness: 3.5 MPa
+tensile-strength: 600 kPa
+compressive-strength: 1.3 MPa
+strain-at-break: 0.2
+toughness: 25 kPa m^1/2
+hardness: 1.3 MPa
+heat-capacity: 3430 J/(kg K)
+conductivity: 0.55 W/(m K)
+water-capacity: 0.05
+rot-rate: 3 1/year
+burning-heat: 17 MJ/kg
+bound-water: 3.76
+color: "#e6d58f"
+sources:
+  engineeringtoolbox.com/specific-heat-capacity-food-d_295.html: heat-capacity
+  engineeringtoolbox.com/thermal-conductivity-d_429.html, raw flesh: conductivity
+  "guess: it sinks in water": density, porosity
+  "guess: Int. Agrophysics 2004, 18, 269, a study of modified potatoes, tells of some 1.1 to 1.4 MPa where it breaks when pressed and 5 MPa for its stiffness": stiffness, compressive-strength, hardness
+  guess: tensile-strength, strain-at-break, toughness, water-capacity, rot-rate, color
+  "engineeringtoolbox.com/water-content-d_131.html, 79 % of it is water": bound-water
+  "guess: of its dry matter, as starch, protein and fat burn": burning-heat

@@ -1,0 +1,172 @@
+* Grain and layers
+:PROPERTIES:
+:CUSTOM_ID: substance-grain
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Substance]]* > Grain and layers
+#+end_quote
+
+What is not the same every way (wood, carbon fibre, cloth), and what is made of others (plywood, reinforced concrete, laminated glass, padded cloth, insulated walls). Since 0.38. Part of [[file:../../epics/materials.org][the Materials epic]]; beside it: [[file:joints.org][joints]], [[file:straps.org][straps]], [[file:change.org][change]], [[file:extend.org][adding your own]].
+
+** Numbers by name: LrgStuff
+:PROPERTIES:
+:CUSTOM_ID: substance-stuff
+:END:
+Everything here asks an =LrgStuff= for numbers by the [[file:../../epics/materials.org::#materials-names][common names]], and never knows which material it is. It is a material in a state: warm, wet, and with some of its surface gone.
+
+- =lrg_stuff_find()= finds one by its name: in [[file:library.org][the library]], or first where =lrg_stuff_set_finder()= says (the same place as =lrg_layers_set_finder()=). A name may be a list of layers, "oak 3 mm, cardboard 30 mm, oak 3 mm"
+- =lrg_stuff_new_asking()= takes any function of the shape =LrgSubstanceAskFunc=, such as =lrg_substance_ask= with an =LrgSubstance=
+- =lrg_stuff_new()= and =lrg_stuff_set_number()= make one by hand; a number that is set wins over that of the material
+- =lrg_stuff_set_state()=, =lrg_stuff_set_rot()= and =lrg_stuff_set_condition()= say what it has been through; rot takes its share of all strength
+- joints and straps of a level know what a thing is made of and how warm, wet and rusty it is from the [[file:condition.org][condition3d]] beside it, or its [[file:weight.org][weight3d]], or from whoever =lrg_stuff_set_condition_reader()= names; they ask once a second
+- =lrg_stuff_ask()= gives NaN for what nobody knows, =lrg_stuff_ask_or()= something else instead
+
+Names that are asked for beside those of the table: =grain-stiffness= (stiffness across by that along), =shear-stiffness=, =strength-scatter= (Weibull's modulus of threads), =strength-by-decade= (share of its strength something loses for each ten times longer it is loaded). Without them a guess is taken; the header of each function says which.
+
+** Grain
+:PROPERTIES:
+:CUSTOM_ID: substance-grain-rules
+:END:
+=LrgGrain= has the nine numbers of something with a grain (=lrg_grain_read()= asks for them).
+
+| Function | Rule |
+|----------+------|
+| =lrg_grain_hankinson()= | strength at an angle, P Q / (P sin^n + Q cos^n) (Hankinson 1921) |
+| =lrg_grain_get_stiffness()= | 1/E = cos^4/E1 + (1/G - 2v/E1) sin^2 cos^2 + sin^4/E2 |
+| =lrg_grain_get_load()= | how much of its strength three stresses use (Tsai and Hill), and whether it would tear across, split or shear |
+| =lrg_grain_get_strength()= | the same for one load at an angle |
+| =lrg_grain_get_crack()= | which way a crack runs on: along the grain of wood, straight on in steel (Buczek and Herakovich 1985) |
+
+** Layers
+:PROPERTIES:
+:CUSTOM_ID: substance-layers
+:END:
+A composite is a list of layers in a file:
+
+#+begin_src yaml
+type: material
+name: plywood-9
+layers:
+  - { of: birch, thickness: 0.003 }
+  - { of: birch, thickness: 0.003, angle: 90 }
+  - { of: birch, thickness: 0.003 }
+density: 680          # measured: wins over what is worked out
+#+end_src
+
+#+begin_src yaml
+type: material
+name: slab
+layers:
+  - { of: concrete, thickness: 0.2 }
+bars:
+  - { of: rebar, diameter: 0.012, spacing: 0.15, height: 0.03 }
+#+end_src
+
+Shorter, as [[file:weight.org::#weight-layers][LrgLayers]] writes it, with the way the grain runs: =layers: birch 3 mm, birch 3 mm 90 deg, birch 3 mm=. When the last layer has no thickness it fills the rest, the others come again on the far side, and =thickness:= says how thick all of it is.
+
+*One list for all.* Saved as =materials/my-door.material.yaml= it is a material like any other: =made-of: my-door= weighs a thing by it, a nail holds in it as it does in its layers, a wall insulates by it. What the file says of the whole (=density:=) wins; what it does not is worked out from the parts, and only then guessed from a =class:=. In code =lrg_laminate_new_from_layers()= and =lrg_laminate_get_layers()= go from one to the other.
+
+Its parts are looked for in the library it is in itself. A part that is missing is told of once, and until it is there the whole has what its file, its class or everything has; a part that comes later, or is changed, counts from then on. A part may be put together from others too, 16 in each other at most, but nothing is made of itself: a door of gates whose gate is of doors is refused, both of them, and so is what is made of either.
+
+=fibres: { of: e-glass, in: epoxy, share: 0.55 }= is something with fibres in it. =LrgLaminate= (=lrg_laminate_new_from_file()=, or =lrg_laminate_add_layer()= and the like) works out the whole and answers to the same names as any material (=lrg_laminate_ask()=); =lrg_laminate_get_stuff()= makes it one, which may be a layer itself.
+
+#+begin_src c :snippet run
+static LrgStuff *
+find (const gchar *name, gpointer data)
+{
+	LrgStuff *pine = lrg_stuff_new ();
+
+	lrg_stuff_set_number (pine, "stiffness", 11e9);
+	lrg_stuff_set_number (pine, "grain-ratio", 0.05);
+	lrg_stuff_set_number (pine, "grain-stiffness", 0.034);
+	lrg_stuff_set_number (pine, "tensile-strength", 50e6);
+	return pine;
+}
+
+int
+main (void)
+{
+	g_autoptr(LrgLaminate) board = lrg_laminate_new_from_data ("type: material\nlayers:\n  - { of: pine, thickness: 0.003 }\n"
+	                                                           "  - { of: pine, thickness: 0.003, angle: 90 }\n  - { of: pine, thickness: 0.003 }\n",
+	                                                           -1, find, NULL, NULL);
+
+	/* two layers along, one across: stiffer when it is bent than when it is pulled */
+	g_assert_cmpfloat (lrg_laminate_ask (board, "stiffness", 293.0, 0.0, 0.0), <, 7.6e9);
+	g_assert_cmpfloat (lrg_laminate_ask (board, "bending-stiffness", 293.0, 0.0, 0.0), >, 10e9);
+	return 0;
+}
+#+end_src
+
+| What | How |
+|------+-----|
+| =stiffness=, =poisson-ratio=, =shear-stiffness=, =grain-stiffness=, =bending-stiffness=, =expansion= | classical lamination theory |
+| =tensile-strength= and the like | loaded until nothing more is borne: layers that split keep their fibres, those whose fibres tear are gone. =first-crack= is where it begins |
+| =bending-strength= | a strip of it is bent, see below |
+| =conductivity= | through it, resistances in a row; =conductivity-along= side by side |
+| =density= | by volume; bars take the place of what is there |
+| =hardness=, =water-angle=, =water-uptake=, =ignition-point= ... | those of the outer layer |
+| anything else, yours too | the mean by mass |
+
+** What is bent: LrgSection
+:PROPERTIES:
+:CUSTOM_ID: substance-section
+:END:
+=LrgSection= is a strip cut into thin fibres (=lrg_section_add_layer()=, =lrg_section_add_bars()=, or =lrg_laminate_make_section()=). =lrg_section_bend()= bends it to a curvature and keeps what that does: steel yields and stays bent (=lrg_section_get_curvature()= with no moment), glass cracks through, a crack in concrete stops at the bars, laminated glass holds on by its film. Something brittle breaks where a flaw makes the stress too much for its toughness, so a hardened blade snaps long before its tensile strength.
+
+** Laws nearer to life
+:PROPERTIES:
+:CUSTOM_ID: substance-section-laws
+:END:
+As it stands a section pulls straight along its stiffness, and what stretches before it tears bears as much pressed as pulled. That is right for steel and wrong for rubber and wood. =lrg_section_set_laws()= (=lrg_section_get_laws()=) gives what is put in from then on other laws, and the part =bending= ([[file:parts.org][parts]]) gives them to every section of a game: plywood, planks, bread, what =lrg_laminate_ask()= says of strength. Off until then, for it changes results.
+
+| =LrgSectionLaws= | Setting of =bending= | What goes by it | Law | Held against |
+|------------------+----------------------+-----------------+-----+--------------|
+| =RUBBER= | =rubber=, =mooney= (1) | soft, keeps its volume, tears late; also what gets stiffer as it is stretched (skin, leather, foam) | Mooney and Rivlin from =stiffness=, both constants alike; Gent's limit (1996) so that =tensile-strength= is reached at =strain-at-break=; pressed as neo-Hooke | Treloar 1944, 22 points up to 650 %: 2 % off on the mean, with the first and last point given (99 % along the straight line) |
+| =PRESSED= | =pressed= | bears less pressed than pulled, and is not brittle | crumples at =compressive-strength= and goes on bearing that; the pulled side bears what gives the whole its =bending-strength= | Wood Handbook, clear wood at 12 %: modulus of rupture within 1 % (17 to 24 % too much without the law); work to maximum load of oak 84 of 102 kJ/m^{3}, pine 34 of 49, spruce 33 of 65 |
+| =LOCKED= | =locked= | has a =locked-stress= | the skins are pressed by it, the middle pulled by half | tempered glass 153 MPa, measured 165 (Pilkington ATS-129); 53 without |
+
+The second constant by the first is measured to be often near 1, and none is left when rubber is pressed (L. A. Wood, J. Res. NBS 82 (1977) 57). For rubber with soot in it that is a guess. Wood that crumples bears less and less in truth, and slides along its grain: the energy it takes in is a fifth to a half too small here.
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: substance-grain-limits
+:END:
+- 128 layers and bars in a file, and 256 KiB.
+- Layers do not come apart from each other (delamination), and do not slide in shear when bent; planks that do are an [[file:joints.org::#substance-planks][LrgJoinedBeam]].
+- A crack is as wide as the strip: no crack grows sideways.
+- Asking is for the main thread.
+- The compressive strength of fibres in resin is a guess (0.6 of what they are torn at).
+
+** Functions
+:PROPERTIES:
+:CUSTOM_ID: substance-grain-functions
+:END:
+Those that are not explained above.
+
+*LrgStuff, LrgGrain*
+
+| Function | What it is for |
+|----------+----------------|
+| =lrg_stuff_get_state()=, =lrg_stuff_get_rot()=, =lrg_stuff_set_rate()= | how warm, wet and worn it is; the share of its strength that is gone; how fast it is strained when numbers are asked |
+| =lrg_stuff_copy()=, =lrg_stuff_free()=, =lrg_stuff_get_type()= | the boxed type; a copy has a state of its own |
+| =lrg_grain_copy()=, =lrg_grain_free()=, =lrg_grain_get_type()=, =lrg_grain_break_get_type()= | the types of grain |
+
+*LrgLaminate, LrgLayers*
+
+| Function | What it is for |
+|----------+----------------|
+| =lrg_laminate_to_data()= | the YAML that =lrg_laminate_new_from_data()= reads |
+| =lrg_laminate_add_bars()=, =lrg_laminate_set_fibres()= | bars in the place of what is there; fibres that all run one way in something else |
+| =lrg_laminate_set_number()= | a measured number in the place of what is worked out, NaN to take it back |
+| =lrg_laminate_get_n_layers()=, =lrg_laminate_get_thickness()= | how many layers it has without bars and fibres, and metres of all of them |
+| =lrg_layers_set_angle()=, =lrg_layers_get_angle()= | how the grain of a layer runs against that of the whole, in radians |
+| =lrg_laminate_error_quark()= | errors |
+
+*LrgSection*
+
+| Function | What it is for |
+|----------+----------------|
+| =lrg_section_new()= | one without anything in it |
+| =lrg_section_stretch()= | stretches or presses it evenly and keeps what that does to it: the test of a pulling machine |
+| =lrg_section_get_thickness()=, =lrg_section_get_stiffness()=, =lrg_section_get_strength()= | metres of all layers, N m2 of what is still whole, and the largest moment it takes |
+| =lrg_section_copy()=, =lrg_section_free()=, =lrg_section_get_type()=, =lrg_section_laws_get_type()= | the types; a copy is as bent and cracked |

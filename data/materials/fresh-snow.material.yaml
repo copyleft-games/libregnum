@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: material
+title: Snow, freshly fallen
+class: ice
+density: 60 kg/m3
+stiffness: 0.1 MPa
+poisson-ratio: 0.23
+tensile-strength: 500 Pa
+compressive-strength: 1 kPa
+shear-strength: 500 Pa
+strain-at-break: 0.005
+toughness: 100 Pa m^1/2
+hardness: 2 kPa
+friction: 0.05
+friction-wet: 0.1
+grain-size: 1 mm
+rest-angle: 45 degrees
+cohesion: 500 Pa
+conductivity: 0.05 W/(m K)
+emissivity: 0.97
+water-capacity: 0.5
+water-uptake: 0.1 kg/(m2 s^1/2)
+sound-absorption: { frequency: { 125 Hz: 0.15, 500 Hz: 0.6, 1000 Hz: 0.8, 4000 Hz: 0.9 } }
+color: "#f4f8fc"
+dust-color: "#f8fbfe"
+sound-family: none
+sources:
+  sciencelearn.org.nz/resources/1391-snow-and-ice-density (Paterson 1994), 50 to 70: density
+  Frontiers Mech. Eng. 2021, 10.3389/fmech.2021.690425, lower end, for 100 kg/m3: stiffness, poisson-ratio
+  engineeringtoolbox.com/thermal-conductivity-d_429.html, 0.05 to 0.25: conductivity
+  engineeringtoolbox.com/emissivity-coefficients-d_447.html, 0.96 to 0.98: emissivity
+  Frontiers Mech. Eng. 2021, 10.3389/fmech.2021.690425, 0.1 J/m2 to break it, worked out with the stiffness: toughness
+  engineeringtoolbox.com/friction-coefficients-d_778.html, waxed wood on dry snow 0.04, on wet 0.1: friction, friction-wet
+  "guess: less than the 10 kPa of snow of 100 kg/m3 (Frontiers 2021)": tensile-strength, compressive-strength, shear-strength, cohesion
+  guess: strain-at-break, hardness, grain-size, rest-angle, water-capacity, water-uptake, sound-absorption, color, dust-color, sound-family

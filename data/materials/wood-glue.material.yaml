@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: material
+title: Wood glue, white (PVA)
+class: plastic
+about: Polyvinyl acetate from water, set. As strong as the wood while it is dry; it gets soft when it is wet or hot. Wetness is that of the wood it holds.
+density: 1190 kg/m3
+stiffness: { value: 1.5 GPa, temperature: { 20 C: 1, 40 C: 0.5, 80 C: 0.05 }, wetness: { 0: 1, 0.16: 0.1 } }
+poisson-ratio: 0.35
+tensile-strength: { value: 12 MPa, temperature: { 20 C: 1, 40 C: 0.6, 80 C: 0.15, 200 C: 0 }, wetness: { 0: 1, 0.16: 0.2 } }
+shear-strength: { value: 10 MPa, temperature: { 20 C: 1, 40 C: 0.6, 80 C: 0.15, 200 C: 0 }, wetness: { 0: 1, 0.16: 0.2 } }
+strain-at-break: 0.03
+sources:
+  EN 204, class D3, 10 MPa dry and 2 after four days in cold water: shear-strength
+  "guess: polyvinyl acetate, whose glass point is near 35 C": density, stiffness, tensile-strength, strain-at-break, poisson-ratio

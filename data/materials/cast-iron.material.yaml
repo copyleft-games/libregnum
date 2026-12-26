@@ -1,0 +1,58 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: material
+title: Cast iron, grey (GJL-250)
+class: metal
+density: 7200 kg/m3
+stiffness: 110 GPa
+poisson-ratio: 0.26
+yield-strength: { value: 165 MPa, temperature: { 200 C: 1, 300 C: 0.99, 400 C: 0.92, 500 C: 0.76, 600 C: 0.41, 1150 C: 0 } }
+tensile-strength: { value: 250 MPa, temperature: { 200 C: 1, 300 C: 0.99, 400 C: 0.92, 500 C: 0.76, 600 C: 0.41, 1150 C: 0 } }
+compressive-strength: 850 MPa
+strain-at-break: 0.0045
+toughness: 17 MPa m^1/2
+hardness: 200 HB
+damping: 0.02
+conductivity: 52 W/(m K)
+heat-capacity: 460 J/(kg K)
+expansion: 10.8e-6 1/K
+melting-point: 1165 C
+melting-heat: 272 kJ/kg
+emissivity: 0.65
+friction: 0.23
+friction-wet: 0.2
+friction-at-rest: 0.4
+corrosion-rate: 20 um/year
+corrosion-rate-sea: 0.23 mm/year
+electrode-potential: -0.66 V
+resistivity: 7.4e-7 ohm m
+magnetic-permeability: 200
+color: "#55565a"
+break-pattern: voronoi
+corrosion-slowing: 0.523
+rust-gain: 1.59
+rust-washes: 0.3
+rust-turns: 90 um
+rust-color: "#a85421"
+old-rust-color: "#4a281a"
+oxide-growth: { temperature: { 20 C: 4.53e-31 m2/s, 100 C: 8.93e-26 m2/s, 150 C: 1.75e-23 m2/s, 200 C: 1.12e-21 m2/s, 225 C: 6.59e-21 m2/s, 250 C: 3.26e-20 m2/s, 275 C: 1.4e-19 m2/s, 300 C: 5.26e-19 m2/s, 325 C: 1.77e-18 m2/s, 350 C: 5.42e-18 m2/s, 375 C: 1.52e-17 m2/s, 400 C: 3.96e-17 m2/s, 425 C: 9.6e-17 m2/s, 450 C: 2.19e-16 m2/s, 475 C: 4.74e-16 m2/s, 500 C: 9.73e-16 m2/s, 525 C: 1.91e-15 m2/s, 550 C: 3.61e-15 m2/s, 570 C: 5.83e-15 m2/s, 571 C: 9.39e-15 m2/s, 600 C: 2.09e-14 m2/s, 650 C: 7.37e-14 m2/s, 700 C: 2.28e-13 m2/s, 750 C: 6.33e-13 m2/s, 800 C: 1.6e-12 m2/s, 850 C: 3.71e-12 m2/s, 900 C: 8.03e-12 m2/s, 950 C: 1.63e-11 m2/s, 1000 C: 3.13e-11 m2/s, 1050 C: 5.72e-11 m2/s, 1100 C: 1e-10 m2/s, 1150 C: 1.68e-10 m2/s, 1200 C: 2.73e-10 m2/s, 1250 C: 4.3e-10 m2/s, 1300 C: 6.56e-10 m2/s } }
+oxide-refraction: 2.5
+oxide-absorption: 0.25
+sources:
+  engineeringtoolbox.com/density-solids-d_1265.html: density
+  "Ashby and Ansys, Material property data 2021, middle of 80 to 140 GPa": stiffness
+  "pmc.ncbi.nlm.nih.gov/articles/PMC7999906 table 7, G25, by heat read off the diagram of engineeringtoolbox.com/metal-temperature-strength-d_1353.html": yield-strength, tensile-strength
+  "azom.com/properties.aspx?ArticleID=783, middle of 0.0017 to 0.007, 10 to 24, 0.9 to 3.1 GPa, 0.01 to 0.035, 0.62 to 0.86e-6": poisson-ratio, strain-at-break, toughness, hardness, damping, melting-heat, resistivity
+  engineeringtoolbox.com/thermal-conductivity-metals-d_858.html: conductivity
+  engineeringtoolbox.com/specific-heat-metals-d_152.html: heat-capacity
+  engineeringtoolbox.com/linear-expansion-coefficients-d_95.html: expansion
+  engineeringtoolbox.com/melting-temperature-metals-d_860.html, 1127 to 1204 C: melting-point
+  engineeringtoolbox.com/emissivity-coefficients-d_447.html, turned and heated: emissivity
+  engineeringtoolbox.com/friction-coefficients-d_778.html, on steel: friction, friction-at-rest
+  "Reinhart 1969, NCEL N-1023 (archive.org) table 15, nickel and ductile cast irons 1.5 m deep, 6.7 to 10 mil/year in the first half year": corrosion-rate-sea
+  "corrosion.com.au, corrosion potentials in flowing sea water against calomel, -0.60 to -0.72": electrode-potential
+  "guess: three to four times the tensile strength": compressive-strength, rust-washes, rust-turns, rust-color, old-rust-color, oxide-refraction, oxide-absorption
+  "guess: a little less than mild steel": corrosion-rate
+  guess: friction-wet, magnetic-permeability, color, break-pattern
+  ISO 9224:2012 table 2, B1: corrosion-slowing
+  FeOOH by Fe, molar masses: rust-gain
+  NBS Letter Circular 630, blue after 3 or 4 h at 260 C and a minute at 370 C, and from 571 C on FeO of Paidassi 1957 in Mi and others 2021: oxide-growth

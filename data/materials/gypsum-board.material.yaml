@@ -1,0 +1,45 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: material
+title: Gypsum board, 12.5 mm, with paper
+class: stone
+about: The paper carries the pull; strengths are along the sheet as it was made.
+density: 650 kg/m3
+porosity: 0.72
+stiffness: 2 GPa
+tensile-strength: { value: 1.5 MPa, wetness: { 0: 1, 0.31: 0.26 } }
+compressive-strength: { value: 4 MPa, wetness: { 0: 1, 0.31: 0.26 } }
+bending-strength: { value: 4.7 MPa, wetness: { 0: 1, 0.31: 0.26 } }
+strain-at-break: 0.005
+toughness: 0.2 MPa m^1/2
+grain-ratio: 0.55
+conductivity: { value: 0.17 W/(m K), temperature: { 20 C: 1, 90 C: 1, 130 C: 0.7, 400 C: 0.7, 800 C: 1.5 } }
+hardness: 10 MPa
+sound-absorption: { frequency: { 125 Hz: 0.29, 250 Hz: 0.10, 500 Hz: 0.05, 1000 Hz: 0.04, 2000 Hz: 0.07, 4000 Hz: 0.09 } }
+heat-capacity: 1090 J/(kg K)
+softening-point: 150 C
+melts-into: none
+emissivity: 0.91
+water-capacity: 0.47
+water-uptake: 0.18 kg/(m2 s^1/2)
+bound-water: 0.2
+bound-water-heat: 2.65 MJ/kg
+color: "#e4e0d6"
+dust-color: "#f4f2ec"
+chunk-size: 0.15 m
+sources:
+  "sengpielaudio.com/calculator-RT60Coeff.htm, on studs, as in src/air/lrg-air-material.c": sound-absorption
+  pmc.ncbi.nlm.nih.gov/articles/PMC7288319 table 2, board A: density
+  pmc.ncbi.nlm.nih.gov/articles/PMC7288319 table 4, board A, 4.74 MPa along and 2.62 across, 1.24 with 31 % of water: bending-strength, grain-ratio
+  pmc.ncbi.nlm.nih.gov/articles/PMC7288319, up to 47 % in the most open board: water-capacity
+  "engineeringtoolbox.com/thermal-conductivity-d_429.html; guess: a third less when it has lost its water, more when it shrinks and cracks, as fire tests of boards are reckoned with": conductivity
+  engineeringtoolbox.com/specific-heat-solids-d_154.html, gypsum: heat-capacity
+  engineeringtoolbox.com/emissivity-coefficients-d_447.html, plaster board: emissivity
+  Mukhopadhyaya and others 2007, Buildings X (web.ornl.gov), table 4, exterior grade, 625 kg/m3: water-uptake
+  "Thermochimica Acta 1995, the thermal dehydration of synthetic gypsum (summary): 377 and 420 J/g where 13.7 and 16.5 % went, 2.75 and 2.55 MJ by the kilogram of water": bound-water-heat
+  "guess: pores left when solid gypsum weighs 2300 kg/m3": porosity
+  "guess: from 900 to 1800 m/s of sound in it (PMC7288319)": stiffness
+  "guess: a third of the bending strength, wet as that": tensile-strength
+  "guess: wet as when bent": compressive-strength
+  "guess: gypsum loses its water between 100 and 150 C": softening-point
+  guess: hardness, strain-at-break, toughness, melts-into, color, dust-color, chunk-size
+  "guess: gypsum is 21 % water by its formula, CaSO4 2H2O; a board of it has paper and dry fillers too": bound-water

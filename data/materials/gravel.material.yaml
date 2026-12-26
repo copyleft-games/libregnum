@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: material
+title: Gravel
+class: loose
+density: 1680 kg/m3
+porosity: 0.37
+stiffness: 100 MPa
+poisson-ratio: 0.25
+tensile-strength: 100 Pa
+grain-size: 20 mm
+rest-angle: 40 degrees
+cohesion: 0 Pa
+conductivity: 0.7 W/(m K)
+water-capacity: 0.04
+water-uptake: 0.02 kg/(m2 s^1/2)
+roughness-depth: 15 mm
+color: "#8f8b83"
+dust-color: "#aaa69c"
+sources:
+  engineeringtoolbox.com/dirt-mud-densities-d_1727.html, dry: density
+  TU Freiberg, Konietzky, Useful numbers for geotechnical engineers 2022, 30 to 40 %: porosity
+  Penn State GEOL 615, Some useful numbers, 70 to 170 MPa: stiffness
+  Penn State GEOL 615, Some useful numbers, 0.15 to 0.35: poisson-ratio
+  engineeringtoolbox.com/earth-soil-weight-d_1349.html, 2 to 60 mm: grain-size
+  engineeringtoolbox.com/dumping-angles-d_1531.html: rest-angle
+  engineeringtoolbox.com/thermal-conductivity-d_429.html: conductivity
+  "guess: nothing holds the stones together": tensile-strength, cohesion
+  "guess: wet stones only, the rest runs through": water-capacity, water-uptake
+  guess: roughness-depth, color, dust-color

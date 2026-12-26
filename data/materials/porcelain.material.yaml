@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: material
+title: Porcelain, glazed
+class: ceramic
+density: 2400 kg/m3
+porosity: 0.01
+stiffness: 59 GPa
+tensile-strength: 17 MPa
+compressive-strength: 260 MPa
+bending-strength: 33 MPa
+conductivity: 1.5 W/(m K)
+heat-capacity: 1070 J/(kg K)
+expansion: 5.8e-6 1/K
+emissivity: 0.92
+color: "#f3f1ea"
+dust-color: "#f3f1ea"
+sources:
+  engineeringtoolbox.com/density-solids-d_1265.html, 2300 to 2500: density
+  engineeringtoolbox.com/ceramics-properties-d_1227.html, 7 to 10e6 psi: stiffness
+  engineeringtoolbox.com/ceramics-properties-d_1227.html, upper end of 1500 to 2500 psi: tensile-strength
+  engineeringtoolbox.com/ceramics-properties-d_1227.html, 25000 to 50000 psi: compressive-strength
+  engineeringtoolbox.com/ceramics-properties-d_1227.html, 3500 to 6000 psi: bending-strength
+  engineeringtoolbox.com/ceramics-properties-d_1227.html, 5.0 to 6.5: expansion
+  engineeringtoolbox.com/thermal-conductivity-d_429.html: conductivity
+  engineeringtoolbox.com/specific-heat-solids-d_154.html: heat-capacity
+  engineeringtoolbox.com/emissivity-coefficients-d_447.html, glazed: emissivity
+  guess: porosity, color, dust-color

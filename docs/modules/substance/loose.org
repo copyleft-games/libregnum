@@ -1,0 +1,72 @@
+* Loose stuff
+:PROPERTIES:
+:CUSTOM_ID: substance-loose
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Substance]]* > Loose stuff
+#+end_quote
+
+Sand, gravel, soil, grain, ash, snow: neither solid nor liquid. It lies in heaps that stand as steep as it can, gives way under a foot, and keeps the print. Since 0.38. Off until =loose= is [[file:parts.org][switched on]].
+
+#+begin_src c :snippet run
+int
+main (void)
+{
+	g_autoptr(LrgStuff) sand = lrg_stuff_find ("sand");
+	g_autoptr(LrgHeap)  pit = lrg_heap_new (sand, 41, 41, 0.05);    /* 2 x 2 m */
+	gdouble             lost;
+
+	lrg_heap_pour (pit, 0.0, 0.0, 0.1, 200.0);                      /* 200 kg on one spot */
+	while (lrg_heap_step (pit, 1.0 / 60.0))
+		;
+	g_assert_cmpfloat (lrg_heap_get_height (pit, 0.0, 0.0), >, 0.35);
+	/* somebody treads on it, 70 kg on one foot */
+	lrg_heap_press (pit, 0.3, 0.0, 0.15, 0.05, 0.0, 700.0);
+	g_assert_cmpfloat_with_epsilon (lrg_heap_get_mass (pit, &lost) + lost, 200.0, 1e-6);
+	return 0;
+}
+#+end_src
+
+** What it goes by
+:PROPERTIES:
+:CUSTOM_ID: substance-loose-laws
+:END:
+| What | Numbers of the material | Law |
+|------+------------------------+-----|
+| how steep it stands | =rest-angle=, by wetness | it slides from two degrees above that angle down to it |
+| a cut that stands upright | =cohesion=, =density= | Rankine: 4 c / (rho g) tan (45 + phi / 2); damp sand has some, dry and drowned sand none |
+| what bears a foot | =rest-angle=, =cohesion=, =density= | Terzaghi's sum with the factors of Prandtl, Reissner (1924) and Meyerhof (1963): =lrg_heap_get_bearing()= |
+| how far it is squeezed | =compressive-strength=, =porosity= | as strong as the fourth power of its density (a guess that fits snow from 60 to 500 kg/m3), until 0.64 of its room is full |
+
+What cannot be squeezed is pushed out sideways and stands up round the print. What has borne a load once bears it again: a trodden path is firm. =lrg_heap_strike()= is for what falls: it digs in until its energy is gone. Each kilogram is accounted for; what slides over the edge is in the second number of =lrg_heap_get_mass()=, unless there are walls (=lrg_heap_set_walls()=).
+
+The rest: =lrg_heap_fill()=, =lrg_heap_set_state()= (rain), =lrg_heap_set_scales()=, =lrg_heap_set_gravity()=, =lrg_heap_get_size()=, =lrg_heap_get_column()=, =lrg_heap_get_angle()=, =lrg_heap_get_steepest()=, =lrg_heap_get_revision()=, =lrg_heap_cover()= and =lrg_heap_uncover()= (nothing slides in under what stands there), =lrg_heap_save_state()=, =lrg_heap_load_state()=.
+
+** In a level
+:PROPERTIES:
+:CUSTOM_ID: substance-heap3d
+:END:
+#+begin_src yaml
+- name: Sandpit
+  components:
+    - {type: heap3d, props: {material: sand, size-x: 3, size-z: 3, cell: 0.05, depth: 0.4, walls: true}}
+    - {type: mesh-renderer, props: {color: "#d9c7a2"}}
+#+end_src
+
+=heap3d= (=LrgHeapComponent=, =lrg_heap_component_new()=, =lrg_heap_component_get_heap()=) lies on the floor its entity is at. Bodies stand on it, sink in by their weight and leave prints; =lrg_heap_component_tread()= is for a character that is no body, =lrg_heap_component_pour()= for a shovel. It is saved; a save from before the level had made it lays it out anew.
+
+** Cost
+:PROPERTIES:
+:CUSTOM_ID: substance-loose-cost
+:END:
+At rest a comparison a step. While it slides, or something sinks in, the work goes with the number of columns; see [[file:joints.org::#substance-joints-cost][the table of speeds]].
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: substance-loose-limits
+:END:
+- One height at each place: no caves, no overhang, and what is buried is not in it.
+- All of a heap is as wet and as warm as the rest of it, and of one material.
+- Nothing flies: sand that is thrown, dust and drifting snow are for particles.
+- Its floor is flat. It does not slide down a slope of the ground.
+- Something that rolls or is dragged leaves a row of prints, not a furrow.

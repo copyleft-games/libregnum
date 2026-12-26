@@ -26,6 +26,8 @@ struct _LrgAirMaterial
 	gfloat  conductivity;
 	gfloat  density;
 	gfloat  heat_capacity;
+	gfloat  transmission[LRG_AIR_N_BANDS];     /* when it is @known */
+	gboolean known;
 };
 
 G_DEFINE_FINAL_TYPE (LrgAirMaterial, lrg_air_material, G_TYPE_OBJECT)
@@ -257,6 +259,8 @@ lrg_air_material_copy (LrgAirMaterial *self)
 	copy->conductivity = self->conductivity;
 	copy->density = self->density;
 	copy->heat_capacity = self->heat_capacity;
+	copy->known = self->known;
+	memcpy (copy->transmission, self->transmission, sizeof self->transmission);
 	return copy;
 }
 
@@ -272,7 +276,8 @@ lrg_air_material_equal (LrgAirMaterial *self,
 	           && memcmp (self->scattering, other->scattering, sizeof self->scattering) == 0
 	           && self->mass == other->mass && self->leakage == other->leakage
 	           && self->conductivity == other->conductivity && self->density == other->density
-	           && self->heat_capacity == other->heat_capacity);
+	           && self->heat_capacity == other->heat_capacity && self->known == other->known
+	           && (!self->known || memcmp (self->transmission, other->transmission, sizeof self->transmission) == 0));
 }
 
 const gchar *
@@ -345,9 +350,21 @@ lrg_air_material_get_transmission (LrgAirMaterial *self,
 	gfloat loss;
 
 	g_return_val_if_fail (LRG_IS_AIR_MATERIAL (self) && band < LRG_AIR_N_BANDS, 0.0f);
+	if (self->known)
+		return MIN (self->leakage + self->transmission[band], 1.0f);
 	loss = 20.0f * log10f (self->mass * lrg_air_band_frequency (band)) - 47.0f;
 	/* what leaks passes whatever the mass */
 	return MIN (self->leakage + powf (10.0f, -0.1f * MAX (loss, 0.0f)), 1.0f);
+}
+
+void
+lrg_air_material_set_transmission (LrgAirMaterial *self,
+                                   const gfloat   *bands)
+{
+	g_return_if_fail (LRG_IS_AIR_MATERIAL (self));
+	self->known = bands != NULL;
+	if (bands != NULL)
+		set_bands (self->transmission, bands);
 }
 
 gfloat

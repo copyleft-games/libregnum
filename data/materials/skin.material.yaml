@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: material
+title: Skin, of people
+class: tissue
+about: Soft when it is pressed (stiffness); a thousand times stiffer when its fibres are drawn straight (stretched-stiffness).
+density: 1109 kg/m3
+stiffness: 85 kPa
+stretched-stiffness: 83 MPa
+tensile-strength: 21.6 MPa
+strain-at-break: 0.54
+toughness: 12 kPa m^1/2
+hardness: 30 kPa
+friction: 0.5
+friction-wet: 0.8
+conductivity: 0.372 W/(m K)
+heat-capacity: 3390 J/(kg K)
+water-capacity: 0.05
+water-angle: 90 degrees
+water-angle-spread: 40 degrees
+bound-water: 1.86
+color: "#c99b7e"
+sources:
+  "IT'IS Foundation, database of tissue properties, version 5.0": density, conductivity, heat-capacity
+  "Derler, as told in Fibres and Textiles in Eastern Europe 2017 25 2, dry skin on cloth 0.3 to 0.5, wet 0.9 to 1.3; a little lower here": friction, friction-wet
+  McKee and others 2011, PMC3099446, table 4, mean when pressed, 6 to 222 kPa: stiffness
+  "Annaidh and others, arXiv 1302.3022, back, mean of 56 samples: 83.3, 21.6 MPa, 54 %; 1.18 MPa when it begins to be pulled": stretched-stiffness, tensile-strength, strain-at-break
+  "guess: clean skin less, oily skin more": water-angle, water-angle-spread
+  guess: water-capacity, color
+  "guess: from 0.4 to 2.6 kJ/m2 to cut it, by its stiffness": toughness
+  "guess: a third of its stiffness": hardness
+  "guess: 65, 74 and 15 % of skin, cartilage and fat are water in handbooks of physiology": bound-water

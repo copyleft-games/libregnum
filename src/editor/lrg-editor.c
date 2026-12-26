@@ -12,18 +12,18 @@
  *    and records it either on the undo stack or, while a group is open, in
  *    the pending group (begin_group / end_group).
  *
- *  - Dirty tracking compares the serial of the command on top of the undo
- *    stack with the serial recorded when the document was last loaded or
- *    saved.  Serials are unique and refreshed on merge, so a merge into the
- *    saved command, an undo past the save point, or history truncation all
- *    correctly read as "dirty" without extra bookkeeping.
+ *  - Dirty tracking compares the serial of the last command on the undo
+ *    stack that changed the level with the serial recorded when the document
+ *    was last loaded or saved.  Serials are unique and refreshed on merge, so
+ *    a merge into the saved command or an undo past the save point reads as
+ *    "dirty".  base_serial stands for what history truncation dropped.
  *
  *  - The level's node-removed signal prunes the selection, so undoing an add
  *    or deleting a parent never leaves a dangling selected node.
  */
 
 #include "lrg-editor.h"
-#include "lrg-editor-command.h"
+#include "lrg-editor-command-private.h"
 #include "lrg-editor-selection.h"
 #include "lrg-editor-math.h"
 #include "lrg-editor-sculptor.h"
@@ -60,6 +60,7 @@ struct _LrgEditor
 
 	/* Dirty tracking (see file comment). */
 	guint64             clean_serial;
+	guint64             base_serial;   /* state below the oldest step that is kept */
 	gboolean            last_dirty;
 
 	gchar              *clipboard;
@@ -381,14 +382,21 @@ lrg_editor_new (void)
  * Internal: dirty state, history, selection pruning
  * ========================================================================== */
 
+/* The last step that changed the level; steps beside it (a material, project.ryaml)
+ * leave it as clean or as unsaved as it was. */
 static guint64
 current_serial (LrgEditor *self)
 {
-	if (self->undo_stack->len == 0)
-		return 0;
+	guint i;
 
-	return lrg_editor_command_get_serial (
-		g_ptr_array_index (self->undo_stack, self->undo_stack->len - 1));
+	for (i = self->undo_stack->len; i > 0; i--)
+	{
+		LrgEditorCommand *cmd = g_ptr_array_index (self->undo_stack, i - 1);
+
+		if (_lrg_editor_command_changes_level (cmd))
+			return lrg_editor_command_get_serial (cmd);
+	}
+	return self->base_serial;
 }
 
 /* Re-evaluates the dirty flag and notifies when it flips. */
@@ -416,11 +424,20 @@ static void
 enforce_history_limit (LrgEditor *self)
 {
 	guint excess;
+	guint i;
 
 	if (self->history_limit == 0 || self->undo_stack->len <= self->history_limit)
 		return;
 
 	excess = self->undo_stack->len - self->history_limit;
+	/* what is forgotten here has changed the level all the same */
+	for (i = 0; i < excess; i++)
+	{
+		LrgEditorCommand *cmd = g_ptr_array_index (self->undo_stack, i);
+
+		if (_lrg_editor_command_changes_level (cmd))
+			self->base_serial = lrg_editor_command_get_serial (cmd);
+	}
 	g_ptr_array_remove_range (self->undo_stack, 0, excess);
 }
 
@@ -553,6 +570,7 @@ attach_level (LrgEditor *self,
 		g_signal_connect (self->level, "node-removed",
 		                  G_CALLBACK (on_level_node_removed), self);
 
+	self->base_serial = 0;
 	self->clean_serial = 0;
 }
 
@@ -739,8 +757,7 @@ lrg_editor_is_dirty (LrgEditor *self)
 {
 	g_return_val_if_fail (LRG_IS_EDITOR (self), FALSE);
 
-	if (self->open_group != NULL &&
-	    lrg_editor_command_group_get_n_children (self->open_group) > 0)
+	if (self->open_group != NULL && _lrg_editor_command_changes_level (self->open_group))
 		return TRUE;
 
 	return current_serial (self) != self->clean_serial || lrg_editor_sculptor_is_dirty (self);
@@ -2441,6 +2458,7 @@ lrg_editor_clear_history (LrgEditor *self)
 
 	/* With no history the current state is serial 0; keep the dirty flag
 	 * meaningful by moving the clean marker accordingly. */
+	self->base_serial = 0;
 	self->clean_serial = was_dirty ? G_MAXUINT64 : 0;
 	emit_changed (self);
 }

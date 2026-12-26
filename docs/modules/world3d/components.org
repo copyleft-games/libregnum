@@ -1273,6 +1273,18 @@ Registry name =air-sound3d=, since 0.36. Gives a level air that carries sound: a
 :END:
 Registry name =air-surface3d=, since 0.36. What an entity and everything below it is made of for sound, heat and air (=material=), and whether air stops at it at all (=solid=). It does nothing by itself: an =LrgAirGrid= reads it. See [[file:../air/materials.org::#air-surface-component][Air materials]].
 
+** LrgSubstancePartsComponent
+:PROPERTIES:
+:CUSTOM_ID: substance-parts-component
+:END:
+Registry name =material-parts3d=, since 0.38. Which parts of the material system (weight, decay, heat, ...) are on for an entity and everything below it, and how strong: =parts: "weight, decay: 10, heat: off"=. See [[file:../substance/parts.org][Parts]].
+
+** LrgWeightComponent and what goes with it
+:PROPERTIES:
+:CUSTOM_ID: weight-component
+:END:
+Since 0.38, and only where =weight=, =friction= and the like are [[file:../substance/parts.org][switched on]]. =weight3d= says what an entity is made of, so that it weighs, slides and bounces by that; =shelf3d= makes a static board bend and break under what stands on it; =pusher3d= lets somebody push with a person's strength; =weight-settings3d= holds the constants of a level. =vehicle3d= is an =LrgVehicle= in a level that carries what stands on it, =ragdoll3d= a body that falls, from a physics asset or a skeleton; both also work without weight. See [[file:../substance/weight.org::#weight-others][Weight]].
+
 ** LrgAirGunComponent
 :PROPERTIES:
 :CUSTOM_ID: air-gun-component
@@ -1290,7 +1302,7 @@ Registry name =air-charge3d=, since 0.36. The entity is an explosive with a fuse
 :CUSTOM_ID: air-contacts-component
 :END:
 Registry name =air-contacts3d=, since 0.36. One anywhere in a level, and things that touch are heard by material, mass, size and speed. See [[file:../air/shots.org::#air-contact-sounds][Contacts]].
-=hull3d=, =hull-room3d= and =hull-part3d= make [[file:../depth/hull.org][hulls]] that leak, flood and fold up, =ship3d= has them [[file:../depth/ship.org][dive]], and =sea-column3d= is the sea with its depth. =air3d= switches all of the air on by quality ([[file:../air/level.org][All of the air in a level]]). =air-pane3d= breaks a window under pressure ([[file:../air/pane.org][Windows that break]]). =air-flow3d=, =air-follow3d= and =air-smoke3d= give a level wind, air in its rooms, forces on its bodies, and smoke: [[file:../air/flow.org::#air-flow-component][The air of a level]], [[file:../air/smoke.org::#air-smoke-level][Smoke]].
+=hull3d=, =hull-room3d= and =hull-part3d= make [[file:../depth/hull.org][hulls]] that leak, flood and fold up, =ship3d= has them [[file:../depth/ship.org][dive]], and =sea-column3d= is the sea with its depth. =condition3d= lets a thing remember that it was wet, dirty or left in the rain, =condition-world3d= has the weather for it ([[file:../substance/condition.org::#condition-switch][Switching it on]]). =ageing3d=, =fire3d= is a thing that rusts, rots, fades and burns ([[file:../substance/ageing.org][What years do]]) as soon as the parts =decay= or =heat= are on for it. =surface-drops3d= lets drops cling to a thing, run and fall ([[file:../substance/drops.org::#surface-drops-level][Drops]]); =failure-panel3d= keeps what bullets and blows do to a thing and =failure3d= has the settings of a level for that ([[file:../substance/failure.org::#failure-switches][Failure]]); =wound3d= and =wounds3d= do the same for bodies ([[file:../substance/wounds.org][Wounds]]). =fastening3d= joins two bodies by nails, screws, welds or glue ([[file:../substance/joints.org::#substance-fastening3d][Joints]]), =driven3d= is a nail or stake that hammers drive ([[file:../substance/striking.org::#striking-nails][Nails and stakes]]), =strap3d= a strap, rope or cable that pulls and tears ([[file:../substance/straps.org::#substance-strap3d][Straps]]), =heap3d= sand or snow that is stepped into ([[file:../substance/loose.org::#substance-heap3d][Loose stuff]]) and =change3d= something that turns into something else, as dough into bread ([[file:../substance/change.org::#substance-change3d][Change]]); all of them do nothing until their part is switched on. =air3d= switches all of the air on by quality ([[file:../air/level.org][All of the air in a level]]). =air-pane3d= breaks a window under pressure ([[file:../air/pane.org][Windows that break]]). =air-flow3d=, =air-follow3d= and =air-smoke3d= give a level wind, air in its rooms, forces on its bodies, and smoke: [[file:../air/flow.org::#air-flow-component][The air of a level]], [[file:../air/smoke.org::#air-smoke-level][Smoke]].
 
 ** LrgLampComponent
 :PROPERTIES:

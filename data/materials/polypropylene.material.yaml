@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: material
+title: Polypropylene (PP)
+class: plastic
+density: 905 kg/m3
+stiffness: 1.3 GPa
+poisson-ratio: 0.42
+tensile-strength: 34 MPa
+strain-at-break: 3
+toughness: 3 MPa m^1/2
+hardness: 10 HB
+friction: 0.28
+friction-at-rest: 0.30
+conductivity: 0.19 W/(m K)
+heat-capacity: 1880 J/(kg K)
+expansion: 90e-6 1/K
+softening-point: 152 C
+melting-point: 162 C
+melting-heat: 88 kJ/kg
+ignition-point: 367 C
+burning-heat: 41.9 MJ/kg
+char-share: 0
+emissivity: 0.97
+water-angle: 107 degrees
+water-angle-spread: 20 degrees
+water-capacity: 0.0001
+color: "#dfe2e0"
+soot-share: 0.059
+pyrolysis-energy: 220 kJ/mol
+sun-dose: 2 GJ/m2
+sources:
+  ineos.com, Typical Engineering Properties of Polypropylene, homopolymer: density, stiffness, poisson-ratio, melting-heat
+  totalenergies.com data sheet PPH 2060, at yield: tensile-strength
+  engineeringtoolbox.com/physical-properties-thermoplastics-d_808.html, 1 to 6: strain-at-break
+  engineeringtoolbox.com/polymer-properties-d_1222.html: hardness
+  ineos.com, Typical Engineering Properties of Polypropylene, on steel: friction, friction-at-rest
+  ineos.com, Typical Engineering Properties of Polypropylene, 0.17 to 0.22: conductivity
+  Lyon and Janssens, Polymer Flammability, DOT/FAA/AR-05/14, table A-3, PP: heat-capacity
+  ineos.com, Typical Engineering Properties of Polypropylene, 80 to 100: expansion
+  ineos.com, Typical Engineering Properties of Polypropylene, Vicat: softening-point
+  ineos.com, Typical Engineering Properties of Polypropylene, 160 to 165: melting-point
+  Lyon and Janssens, Polymer Flammability, DOT/FAA/AR-05/14, table A-1, PP: ignition-point
+  Lyon and Janssens, Polymer Flammability, DOT/FAA/AR-05/14, table A-5, PP, as it burns in a flame: burning-heat
+  Lyon and Janssens, Polymer Flammability, DOT/FAA/AR-05/14, table A-2, PP: char-share
+  engineeringtoolbox.com/emissivity-coefficients-d_447.html, polypropylene: emissivity
+  accudynetest.com/polytable_01.html, polypropylene: water-angle, water-angle-spread
+  ineos.com, Typical Engineering Properties of Polypropylene, a day under water, less than that: water-capacity
+  guess: toughness, color, pyrolysis-energy
+  "Tewarson 2008, Fire Safety Science 9, 1153, table 2, 0.069 of its carbon": soot-share
+  "guess: without a stabiliser a thin fibre has half of its strength after 36 kLy, 1.5 GJ/m2, in Florida (US patent 4208522, table III); a solid piece takes longer": sun-dose

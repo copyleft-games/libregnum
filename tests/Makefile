@@ -173,6 +173,9 @@ TEST_SOURCES := \
 	test-air-sound.c \
 	test-air-shot.c \
 	test-air-gun.c \
+	test-ballistics.c \
+	test-ballistics-level.c \
+	test-ballistics-off.c \
 	test-air-shot-limits.c \
 	test-air-gas.c \
 	test-air-layers.c \
@@ -196,18 +199,57 @@ TEST_SOURCES := \
 	test-liquid-level.c \
 	test-liquid-particles.c \
 	test-liquid-tension.c \
+	test-liquid-cling.c \
+	test-wound.c \
+	test-blood.c \
+	test-wound-cloth.c \
+	test-wound-level.c \
+	test-wound-more.c \
+	test-surface-drops.c \
+	test-surface-drops-join.c \
+	test-surface-drops-level.c \
 	test-liquid-sound.c \
 	test-liquid-look.c \
 	test-liquid-extreme.c \
 	test-liquid-life.c \
+	test-ageing.c \
+	test-heating.c \
+	test-heating-join.c \
+	test-ageing-library.c \
+	test-ageing-settings.c \
+	test-ageing-level.c \
+	test-heating-cases.c \
+	test-substance.c \
+	test-substance-bench.c \
+	test-substance-library.c \
+	test-substance-parts.c \
+	test-substance-use.c \
 	test-bond.c \
 	test-bond-rooms.c \
 	test-bond-level.c \
 	test-bond-extreme.c \
 	test-bond-full.c \
 	test-liquid-displace.c \
+	test-condition.c \
+	test-condition-water.c \
+	test-condition-switch.c \
 	test-depth.c \
 	test-depth-level.c \
+	test-failure.c \
+	test-failure-sheet.c \
+	test-failure-library.c \
+	test-failure-settings.c \
+	test-failure-shapes.c \
+	test-failure-net.c \
+	test-strike.c \
+	test-strike-level.c \
+	test-substance-layers.c \
+	test-substance-joints.c \
+	test-substance-strap.c \
+	test-substance-level.c \
+	test-substance-change.c \
+	test-substance-join.c \
+	test-substance-heap.c \
 	test-ocean-sea.c \
 	test-ocean-patch.c \
 	test-ocean-surf.c \
@@ -217,6 +259,18 @@ TEST_SOURCES := \
 	test-ocean-sound.c \
 	test-ocean-level.c \
 	test-ocean-api.c \
+	test-weight.c \
+	test-weight-bodies.c \
+	test-weight-level.c \
+	test-weight-off.c \
+	test-weight-joined.c \
+	test-made-of.c \
+	test-made-of-levels.c \
+	test-condition-look.c \
+	test-made-of-fire.c \
+	test-house.c \
+	test-materials-whole.c \
+	test-weight-faults.c \
 	test-asset-generation.c \
 	test-studio.c \
 	test-studio-api.c \
@@ -463,6 +517,7 @@ TEST_SOURCES := \
 	test-editor-app-destruction.c \
 	test-editor-app-studio.c \
 	test-editor-app-air.c \
+	test-editor-app-bench.c \
 	test-editor-app-audio.c \
 	test-editor-app-music.c \
 	test-editor-app-2d.c \
@@ -580,6 +635,9 @@ TEST_SOURCES := \
 
 # Each of its scripts runs where its language is built in
 TEST_SOURCES += test-scripting-air.c
+TEST_SOURCES += test-scripting-substance.c
+TEST_SOURCES += test-scripting-drops.c
+TEST_SOURCES += test-scripting-wound.c
 
 # Match the optional scripting sources selected by the library build.
 ifeq ($(HAS_LUAJIT),1)
@@ -772,7 +830,7 @@ check-glsl-script:
 # every public function new in this release is called by a test, and
 # every C example of the destruction pages compiles (docs/modules/
 # destruction, the destruction guides; 0.16 quality bar)
-DOC_SNIPPET_PAGES := $(wildcard ../docs/modules/destruction/*.org ../docs/guides/destruction*.org ../docs/modules/input/steam-controller.org ../docs/modules/input/controller.org ../docs/modules/steam/index.org ../docs/modules/graphics/mesh-data.org ../docs/modules/modelling/*.org ../docs/modules/shading/procedural-texture.org ../docs/modules/lighting/backdrop.org ../docs/modules/graphics/gltf-writer.org ../docs/modules/graphics/mesh-painting.org ../docs/modules/animation/auto-rig.org ../docs/modules/groom/*.org ../docs/modules/air/*.org ../docs/modules/liquid/*.org ../docs/modules/ocean/*.org ../docs/modules/depth/*.org ../docs/modules/bond/*.org ../docs/modules/cinematic/index.org ../docs/modules/generate/*.org)
+DOC_SNIPPET_PAGES := $(wildcard ../docs/modules/destruction/*.org ../docs/guides/destruction*.org ../docs/modules/input/steam-controller.org ../docs/modules/input/controller.org ../docs/modules/steam/index.org ../docs/modules/graphics/mesh-data.org ../docs/modules/modelling/*.org ../docs/modules/shading/procedural-texture.org ../docs/modules/lighting/backdrop.org ../docs/modules/graphics/gltf-writer.org ../docs/modules/graphics/mesh-painting.org ../docs/modules/animation/auto-rig.org ../docs/modules/groom/*.org ../docs/modules/air/*.org ../docs/modules/substance/*.org ../docs/modules/liquid/*.org ../docs/modules/ocean/*.org ../docs/modules/depth/*.org ../docs/modules/bond/*.org ../docs/modules/cinematic/index.org ../docs/modules/generate/*.org)
 # `:snippet run` blocks (whole programs) are linked with these and run
 DOC_SNIPPET_LDFLAGS = -L$(CURDIR)/../$(LIBOUTDIR) -Wl,-rpath,$(CURDIR)/../$(LIBOUTDIR) $(TEST_LIBS)
 check-api-coverage:
@@ -793,9 +851,10 @@ check-api-coverage:
 	@bash $(CURDIR)/test-api-coverage.sh --since 0.33 $(CURDIR)/..
 	@bash $(CURDIR)/test-api-coverage.sh --since 0.34 $(CURDIR)/..
 	@bash $(CURDIR)/test-api-coverage.sh --since 0.36 $(CURDIR)/..
+	@bash $(CURDIR)/test-api-coverage.sh --since 0.38 $(CURDIR)/..
 
 check-doc-snippets: $(GENERATED_HEADERS)
-	@$(if $(DOC_SNIPPET_PAGES),bash $(CURDIR)/test-doc-snippets.sh --cc "$(CC)" --cflags "$(TEST_CFLAGS)" \
+	@$(if $(DOC_SNIPPET_PAGES),LRG_MATERIAL_PATH="$(CURDIR)/../data/materials" bash $(CURDIR)/test-doc-snippets.sh --cc "$(CC)" --cflags "$(TEST_CFLAGS)" \
 		--ldflags "$(DOC_SNIPPET_LDFLAGS)" --exec "$(LRG_EXEC_WRAPPER)" $(DOC_SNIPPET_PAGES),true)
 
 # libregnum and the bundled graylib share MAJOR.MINOR (AGENTS.md, Versioning)
@@ -825,8 +884,11 @@ endif
 # there.
 PHYSICS_BINARIES := $(filter $(addprefix %/test-,air-gas air-layers air-tools air-wind air-forces air-pane air-smoke air-sound \
 	air-wave air-join air-shot liquid-flow liquid-body liquid-sound liquid-particles liquid-laws liquid-mix liquid-thick \
-	liquid-tension liquid-cargo liquid-displace bond bond-rooms bond-level bond-full depth depth-level \
-	ocean-sea ocean-patch ocean-surf ocean-bodies ocean-swimmer ocean-raft ocean-sound),$(TEST_BINARIES))
+	liquid-tension liquid-cling surface-drops surface-drops-join surface-drops-level liquid-cargo liquid-displace bond bond-rooms bond-level bond-full depth depth-level \
+	ocean-sea ocean-patch ocean-surf ocean-bodies ocean-swimmer ocean-raft ocean-sound ageing ageing-library ageing-level heating heating-join heating-cases condition condition-water weight weight-bodies weight-level \
+	weight-joined weight-faults ballistics failure failure-library made-of made-of-fire wound blood wound-cloth \
+	substance-layers substance-joints substance-strap substance-level substance-change \
+	substance-join substance-heap strike),$(TEST_BINARIES))
 
 physics physics-write physics-check: $(PHYSICS_BINARIES)
 	@LD_LIBRARY_PATH="$(MCP_LD_PATH)../$(LIBOUTDIR):$$LD_LIBRARY_PATH" G_TEST_SRCDIR="$(CURDIR)" \
@@ -968,8 +1030,8 @@ endif
 # (lrg_dyn_save/check/load_contact_state), which the shared library hides:
 # it links the static library instead, and never the shared one, so the
 # process holds one copy of every GType.  So does the test of the ray traced
-# reflections (LrgRayScene is internal).
-$(TEST_BUILDDIR)/test-dynamics-contact-state$(EXE_EXT) $(TEST_BUILDDIR)/test-ray-tracing$(EXE_EXT): $(TEST_BUILDDIR)/test-%$(EXE_EXT): test-%.c $(GENERATED_HEADERS) | $(TEST_BUILDDIR)
+# reflections (LrgRayScene is internal), and that of blood in cloth.
+$(TEST_BUILDDIR)/test-dynamics-contact-state$(EXE_EXT) $(TEST_BUILDDIR)/test-ray-tracing$(EXE_EXT) $(TEST_BUILDDIR)/test-wound-cloth$(EXE_EXT): $(TEST_BUILDDIR)/test-%$(EXE_EXT): test-%.c $(GENERATED_HEADERS) | $(TEST_BUILDDIR)
 	$(call print_compile,$<)
 	@$(CC) $(TEST_CFLAGS) -MMD -MP -MF $@.d -o $@ $< $(TEST_GUARD_OBJ) -Wl,--allow-multiple-definition $(LIBREGNUM_STATIC) $(DEP_LIBS) $(PLATFORM_LIBS) $(filter-out -l$(LIB_NAME),$(TEST_LIBS))
 

@@ -39,6 +39,7 @@ struct _LrgLevel
 
 	/* optional `audio: mixer:` (.rmixer), loaded on instantiate */
 	gchar      *audio_mixer;
+	LrgSubstanceParts *material_parts;   /* NULL until somebody asks */
 };
 
 G_DEFINE_FINAL_TYPE (LrgLevel, lrg_level, G_TYPE_OBJECT)
@@ -82,6 +83,7 @@ lrg_level_finalize (GObject *object)
 	g_clear_pointer (&self->nav_settings_ref, g_free);
 	g_clear_pointer (&self->nav_data_ref, g_free);
 	g_clear_pointer (&self->audio_mixer, g_free);
+	g_clear_object (&self->material_parts);
 
 	G_OBJECT_CLASS (lrg_level_parent_class)->finalize (object);
 }
@@ -747,4 +749,13 @@ lrg_level_set_audio_mixer (LrgLevel    *self,
 
 	g_free (self->audio_mixer);
 	self->audio_mixer = (path != NULL && *path != '\0') ? g_strdup (path) : NULL;
+}
+
+LrgSubstanceParts *
+lrg_level_get_material_parts (LrgLevel *self)
+{
+	g_return_val_if_fail (LRG_IS_LEVEL (self), NULL);
+	if (self->material_parts == NULL)
+		self->material_parts = lrg_substance_parts_new ();
+	return self->material_parts;
 }

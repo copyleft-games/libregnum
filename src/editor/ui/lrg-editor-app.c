@@ -21,6 +21,7 @@
 
 #include "lrg-editor-app-private.h"
 #include "../lrg-editor-air-private.h"
+#include "../lrg-editor-bench-private.h"
 #include "../lrg-editor-export.h"
 #include "../lrg-editor-plugin.h"
 #include "lrg-editor-hierarchy-panel.h"
@@ -30,6 +31,11 @@
 #include "lrg-editor-tiles-panel.h"
 #include "lrg-editor-environment-panel.h"
 #include "lrg-editor-air-panel.h"
+#include "lrg-editor-materials-panel.h"
+#include "lrg-editor-weight-panel.h"
+#include "lrg-editor-bench-panel.h"
+#include "../../substance/lrg-substance-private.h"
+#include "../../ui/lrg-dock-area-private.h"
 #include "lrg-editor-bake-panel.h"
 #include "lrg-editor-physics-panel.h"
 #include "lrg-editor-mixer-panel.h"
@@ -119,6 +125,8 @@ lrg_editor_app_dispose (GObject *object)
 	{
 		g_signal_handlers_disconnect_by_data (self->editor, self);
 		editor_pixel_documents_set_opened_func (self->editor, NULL, NULL);
+		/* the editor may live on, and undo materials without us */
+		editor_bench_set_teller (self->editor, NULL, NULL);
 	}
 	if (self->settings != NULL)
 		g_signal_handlers_disconnect_by_data (self->settings, self);
@@ -268,6 +276,9 @@ create_panels (LrgEditorApp *self)
 	            LRG_WIDGET (lrg_editor_destruction_panel_new (self)), TRUE);
 	make_panel (self, LRG_EDITOR_RENDER_PANEL_ID, "Render", "eye", LRG_WIDGET (lrg_editor_render_panel_new (self)), TRUE);
 	make_panel (self, LRG_EDITOR_AIR_PANEL_ID, "Air", "volume", LRG_WIDGET (lrg_editor_air_panel_new (self)), TRUE);
+	make_panel (self, LRG_EDITOR_MATERIALS_PANEL_ID, "Materials", "list", LRG_WIDGET (lrg_editor_materials_panel_new (self)), TRUE);
+	make_panel (self, LRG_EDITOR_WEIGHT_PANEL_ID, "Weight", "download", LRG_WIDGET (lrg_editor_weight_panel_new (self)), TRUE);
+	make_panel (self, LRG_EDITOR_BENCH_PANEL_ID, "Test Bench", "chart", LRG_WIDGET (lrg_editor_bench_panel_new (self)), TRUE);
 	make_panel (self, LRG_EDITOR_BAKE_PANEL_ID, "Lighting", "refresh", LRG_WIDGET (lrg_editor_bake_panel_new (self)), TRUE);
 	make_panel (self, LRG_EDITOR_NAV_PANEL_ID, "Navigation", "arrow-right", LRG_WIDGET (lrg_editor_nav_panel_new (self)), TRUE);
 	make_panel (self, LRG_EDITOR_PHYSICS_PANEL_ID, "Physics", "download", LRG_WIDGET (lrg_editor_physics_panel_new (self)), TRUE);
@@ -343,6 +354,9 @@ dock_default (LrgEditorApp *self,
 		{ "destruction", "terrain", LRG_DOCK_POSITION_CENTER, 0.0f },
 		{ "render", "terrain", LRG_DOCK_POSITION_CENTER, 0.0f },
 		{ "air", "terrain", LRG_DOCK_POSITION_CENTER, 0.0f },
+		{ "materials", "assets", LRG_DOCK_POSITION_CENTER, 0.0f },
+		{ "weight", "assets", LRG_DOCK_POSITION_CENTER, 0.0f },
+		{ "bench", "viewport", LRG_DOCK_POSITION_CENTER, 0.0f },
 		{ "sources", "assets", LRG_DOCK_POSITION_CENTER, 0.0f },
 		{ "inspector-2", "inspector", LRG_DOCK_POSITION_CENTER, 0.0f },
 		{ "vcs", "inspector", LRG_DOCK_POSITION_CENTER, 0.0f },
@@ -382,7 +396,7 @@ editor_app_reset_layout (LrgEditorApp *self)
 		"viewport", "hierarchy", "inspector", "assets", "console", "problems", "history",
 		"timeline", "sequencer", "profiler", "frame", "code", "debug", "memory", "network",
 		"mixer", "terrain", "tiles", "environment", "navigation", "bake", "physics", "ai", "voxels", "sculpt", "destruction", "render",
-		"air", "sources",
+		"air", "materials", "weight", "bench", "sources",
 		"inspector-2", "vcs", "game-view", "scenes", NULL
 	};
 	LrgDockArea   *dock = lrg_editor_window_get_dock (self->window);
@@ -392,6 +406,7 @@ editor_app_reset_layout (LrgEditorApp *self)
 	gpointer       key;
 	guint          i;
 
+	_lrg_dock_area_hold (dock);
 	for (l = docked; l != NULL; l = l->next)
 		lrg_dock_area_remove_panel (dock, l->data);
 	g_list_free (docked);
@@ -408,6 +423,7 @@ editor_app_reset_layout (LrgEditorApp *self)
 	 * be the front tab. Hierarchy stays in front; Scenes is one click away. */
 	lrg_dock_area_present_panel (dock, panel (self, "hierarchy"));
 	lrg_dock_area_present_panel (dock, panel (self, "viewport"));
+	_lrg_dock_area_let_go (dock);
 }
 
 gboolean
@@ -833,6 +849,49 @@ editor_app_relative_path (LrgEditorApp *self,
 
 /* Builds the canvas theme from the settings: a theme file, else a preset,
  * with every metric scaled by ui-scale x font-size / 16. */
+/* A layout that was saved before a panel existed does not speak of it, and the dock puts
+ * those into its first stack, a narrow column at the left as a rule.  They go where new
+ * users have them, and what was in front stays there. */
+static void
+place_unmentioned (LrgEditorApp *self,
+                   const gchar  *layout)
+{
+	LrgDockArea     *dock = lrg_editor_window_get_dock (self->window);
+	g_autoptr(GList) docked = lrg_dock_area_get_panels (dock);
+	g_autoptr(GList) front = NULL;
+	g_autoptr(GList) homeless = NULL;
+	LrgDockPanel    *active = lrg_dock_area_get_active_panel (dock);
+	GList           *l;
+
+	for (l = docked; l != NULL; l = l->next)
+	{
+		const gchar      *id = lrg_dock_panel_get_id (l->data);
+		g_autofree gchar *word = g_strdup_printf ("(?<![\\w-])%s(?![\\w-])", id);
+		g_autofree gchar *ahead = g_strdup_printf ("active: *['\"]?%s(?![\\w-])", id);
+
+		if (g_regex_match_simple (word, layout, 0, 0))
+		{
+			if (g_regex_match_simple (ahead, layout, 0, 0))
+				front = g_list_prepend (front, l->data);
+		}
+		else if (!lrg_dock_area_is_panel_floating (dock, l->data))
+			homeless = g_list_prepend (homeless, l->data);
+	}
+	if (homeless == NULL)
+		return;
+	for (l = homeless; l != NULL; l = l->next)
+	{
+		g_autoptr(LrgDockPanel) kept = g_object_ref (l->data);
+
+		lrg_dock_area_remove_panel (dock, kept);
+		dock_default (self, lrg_dock_panel_get_id (kept));
+	}
+	for (l = front; l != NULL; l = l->next)
+		lrg_dock_area_present_panel (dock, l->data);
+	if (active != NULL && lrg_dock_panel_get_dock_area (active) != NULL)
+		lrg_dock_area_present_panel (dock, active);
+}
+
 static void
 apply_theme (LrgEditorApp *self)
 {
@@ -903,6 +962,8 @@ editor_app_apply_settings (LrgEditorApp *self)
 			lrg_editor_log_append (self->log, G_LOG_LEVEL_WARNING, "editor", error->message);
 		if (lrg_dock_area_get_panel (dock, "viewport") == NULL)
 			dock_default (self, "viewport");
+		else if (error == NULL)
+			place_unmentioned (self, layout);
 		g_signal_handlers_unblock_by_func (dock, on_layout_changed, self);
 	}
 }
@@ -1152,6 +1213,10 @@ set_project_dir (LrgEditorApp *self,
 
 	g_free (self->project_dir);
 	self->project_dir = g_canonicalize_filename (dir, NULL);
+	/* what was played in the one before is over; both are names kept, and nothing is read
+	 * unless somebody uses materials */
+	_lrg_substance_library_note_project (NULL);
+	_lrg_substance_library_note_project (self->project_dir);
 	lrg_external_editor_set_project_dir (self->external, self->project_dir);
 	lrg_editor_server_set_project_dir (self->server, self->project_dir);
 	lrg_editor_export_register (self->server, self->project_dir);
@@ -1660,7 +1725,11 @@ editor_app_perform_pending (LrgEditorApp  *self,
 		g_clear_object (&self->project);
 		g_clear_pointer (&self->project_dir, g_free);
 		if (!lrg_editor_app_open_project (self, path, &error))
+		{
+			/* the old one is closed all the same, and its materials go with it */
+			_lrg_substance_library_note_project (NULL);
 			editor_app_notify (self, EDITOR_NOTIFY_ERROR, "Cannot open project: %s", error->message);
+		}
 		break;
 	case EDITOR_PENDING_RELOAD:
 		if (!lrg_editor_reload (self->editor, &error))

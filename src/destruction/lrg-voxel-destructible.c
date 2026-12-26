@@ -72,6 +72,8 @@
 #include "../replay/lrg-state-buffer.h"
 #include "../core/lrg-detmath-private.h"
 #include "../lrg-log.h"
+#include "../substance/lrg-made-of-private.h"
+#include "../substance/lrg-substance-parts.h"
 
 #define STATE_MAGIC   (0x4c524456u)   /* "LRDV" */
 
@@ -113,6 +115,8 @@ struct _LrgVoxelDestructible
 	LrgVoxelWorld          *world;
 	LrgDestructionMaterial *material;
 	GHashTable             *block_material;   /* GUINT_TO_POINTER (id) -> material */
+	GHashTable             *made;             /* the same, of what a block is made of */
+	guint                   said;             /* of the parts of materials, when @made was filled */
 	GHashTable             *bedrock;          /* GUINT_TO_POINTER (id) -> TRUE */
 	GHashTable             *damage;           /* gint64* key -> gdouble* */
 	GArray                 *checks;           /* Check */
@@ -209,8 +213,24 @@ mat_of (LrgVoxelDestructible *self,
         guint16               id)
 {
 	LrgDestructionMaterial *m = g_hash_table_lookup (self->block_material, GUINT_TO_POINTER ((guint) id));
+	gpointer                known;
 
-	return m != NULL ? m : self->material;
+	if (m != NULL || lrg_substance_parts_get_generation () == 0)
+		return m != NULL ? m : self->material;
+	/* what the block is made of, looked up once until something is switched */
+	if (self->said != lrg_substance_parts_get_generation ())
+	{
+		g_hash_table_remove_all (self->made);
+		self->said = lrg_substance_parts_get_generation ();
+	}
+	if (!g_hash_table_lookup_extended (self->made, GUINT_TO_POINTER ((guint) id), NULL, &known))
+	{
+		known = _lrg_made_of_make_block (self->world, id, self->material);
+		if (known == NULL)
+			known = g_object_ref (self->material);
+		g_hash_table_insert (self->made, GUINT_TO_POINTER ((guint) id), known);
+	}
+	return known;
 }
 
 static gboolean
@@ -1076,6 +1096,7 @@ lrg_voxel_destructible_finalize (GObject *object)
 	g_clear_pointer (&self->edited, g_hash_table_unref);
 	g_clear_pointer (&self->bedrock, g_hash_table_unref);
 	g_clear_pointer (&self->block_material, g_hash_table_unref);
+	g_clear_pointer (&self->made, g_hash_table_unref);
 	g_clear_object (&self->material);
 	g_free (self->id);
 	G_OBJECT_CLASS (lrg_voxel_destructible_parent_class)->finalize (object);
@@ -1323,6 +1344,7 @@ lrg_voxel_destructible_init (LrgVoxelDestructible *self)
 {
 	self->state = LRG_DESTRUCTIBLE_STATE_INTACT;
 	self->block_material = g_hash_table_new_full (g_direct_hash, g_direct_equal, NULL, g_object_unref);
+	self->made = g_hash_table_new_full (g_direct_hash, g_direct_equal, NULL, g_object_unref);
 	self->bedrock = g_hash_table_new (g_direct_hash, g_direct_equal);
 	self->damage = g_hash_table_new_full (g_int64_hash, g_int64_equal, g_free, g_free);
 	self->edited = g_hash_table_new_full (g_int64_hash, g_int64_equal, g_free, edited_free);

@@ -33,6 +33,7 @@ typedef struct _LrgVehiclePrivate
 
     /* Vehicle properties */
     gfloat mass;
+    gfloat load;            /* kg carried on top of it */
     gfloat max_speed;
     gfloat acceleration;
     gfloat braking;
@@ -473,7 +474,7 @@ lrg_vehicle_real_update_physics (LrgVehicle *self,
     drag_force = DRAG_COEFFICIENT * speed * speed;
 
     /* Rolling resistance (proportional to speed) */
-    rolling_force = ROLLING_RESISTANCE * priv->mass * 10.0f;
+    rolling_force = ROLLING_RESISTANCE * (priv->mass + priv->load) * 10.0f;
 
     /*
      * Net force calculation
@@ -489,7 +490,7 @@ lrg_vehicle_real_update_physics (LrgVehicle *self,
     /* Acceleration */
     if (priv->mass > 0.0f)
     {
-        gfloat accel = net_force / priv->mass;
+        gfloat accel = net_force / (priv->mass + priv->load);
 
         /* Update velocity in forward direction */
         priv->vel_x += forward_x * accel * delta;
@@ -816,6 +817,29 @@ lrg_vehicle_set_mass (LrgVehicle *self,
         priv->mass = mass;
         g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_MASS]);
     }
+}
+
+gfloat
+lrg_vehicle_get_load (LrgVehicle *self)
+{
+    LrgVehiclePrivate *priv;
+
+    g_return_val_if_fail (LRG_IS_VEHICLE (self), 0.0f);
+
+    priv = lrg_vehicle_get_instance_private (self);
+    return priv->load;
+}
+
+void
+lrg_vehicle_set_load (LrgVehicle *self,
+                      gfloat      load)
+{
+    LrgVehiclePrivate *priv;
+
+    g_return_if_fail (LRG_IS_VEHICLE (self));
+
+    priv = lrg_vehicle_get_instance_private (self);
+    priv->load = isfinite (load) ? MAX (load, 0.0f) : 0.0f;
 }
 
 gfloat

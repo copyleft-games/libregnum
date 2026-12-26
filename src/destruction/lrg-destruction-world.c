@@ -69,6 +69,7 @@ struct _LrgDestructionWorld
 	gulong            contact_handler;
 	gboolean          contact_damage;
 	gdouble           contact_threshold;
+	gdouble           contact_scale;
 	gdouble           contact_radius;
 
 	LrgDebrisManager *debris;
@@ -92,6 +93,7 @@ enum
 	PROP_DYNAMICS,
 	PROP_CONTACT_DAMAGE,
 	PROP_CONTACT_THRESHOLD,
+	PROP_CONTACT_SCALE,
 	PROP_CONTACT_RADIUS,
 	PROP_EVENT_BUDGET,
 	PROP_RECORDING,
@@ -512,6 +514,7 @@ lrg_destruction_world_get_property (GObject    *object,
 	case PROP_DYNAMICS:          g_value_set_object (value, self->dynamics); break;
 	case PROP_CONTACT_DAMAGE:    g_value_set_boolean (value, self->contact_damage); break;
 	case PROP_CONTACT_THRESHOLD: g_value_set_double (value, self->contact_threshold); break;
+	case PROP_CONTACT_SCALE:     g_value_set_double (value, self->contact_scale); break;
 	case PROP_CONTACT_RADIUS:    g_value_set_double (value, self->contact_radius); break;
 	case PROP_EVENT_BUDGET:      g_value_set_uint (value, self->event_budget); break;
 	case PROP_RECORDING:         g_value_set_boolean (value, self->recording); break;
@@ -553,6 +556,9 @@ lrg_destruction_world_set_property (GObject      *object,
 		break;
 	case PROP_CONTACT_THRESHOLD:
 		self->contact_threshold = g_value_get_double (value);
+		break;
+	case PROP_CONTACT_SCALE:
+		self->contact_scale = g_value_get_double (value);
 		break;
 	case PROP_CONTACT_RADIUS:
 		self->contact_radius = g_value_get_double (value);
@@ -614,6 +620,19 @@ lrg_destruction_world_class_init (LrgDestructionWorldClass *klass)
 	 */
 	properties[PROP_CONTACT_THRESHOLD] =
 		g_param_spec_double ("contact-threshold", "Contact threshold", "N·s", 0.0, G_MAXDOUBLE, 50.0,
+		                     G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
+
+	/**
+	 * LrgDestructionWorld:contact-scale:
+	 *
+	 * Times the damage contacts do: their impulse is taken by it before it is held
+	 * against #LrgDestructionWorld:contact-threshold.  Bodies that weigh what they are
+	 * made of hit as hard as they are heavy; this makes them more or less harmful.
+	 *
+	 * Since: 0.38
+	 */
+	properties[PROP_CONTACT_SCALE] =
+		g_param_spec_double ("contact-scale", "Contact scale", "Times the impulse of contacts", 0.0, 1e6, 1.0,
 		                     G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
 
 	/**
@@ -745,6 +764,7 @@ lrg_destruction_world_init (LrgDestructionWorld *self)
 	self->log = g_ptr_array_new_with_free_func ((GDestroyNotify) lrg_damage_event_free);
 	self->contact_damage = TRUE;
 	self->contact_threshold = 50.0;
+	self->contact_scale = 1.0;
 	self->contact_radius = 0.5;
 	self->cell_size = 16.0;
 	self->debris = lrg_debris_manager_new ();
@@ -773,7 +793,7 @@ queue_contact_impact (LrgDestructionWorld      *self,
 		pos[i] = (gdouble) c->point[i];
 		dir[i] = sign * (gdouble) c->normal[i];
 	}
-	ev = lrg_damage_event_new_impact (pos, dir, (gdouble) c->normal_impulse,
+	ev = lrg_damage_event_new_impact (pos, dir, (gdouble) c->normal_impulse * self->contact_scale,
 	                                  MAX ((gdouble) c->relative_speed, 0.1), self->contact_radius);
 	if (ev == NULL)
 		return;
@@ -797,7 +817,7 @@ on_contact_added (LrgDynamicsWorld   *dynamics,
 	Item *a;
 	Item *b;
 
-	if (!self->contact_damage || contact->normal_impulse < self->contact_threshold)
+	if (!self->contact_damage || contact->normal_impulse * self->contact_scale < self->contact_threshold)
 		return;
 	a = g_hash_table_lookup (self->bodies, GUINT_TO_POINTER (contact->body_a));
 	b = g_hash_table_lookup (self->bodies, GUINT_TO_POINTER (contact->body_b));

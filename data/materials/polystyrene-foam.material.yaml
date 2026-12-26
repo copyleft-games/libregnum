@@ -1,0 +1,48 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: material
+title: Polystyrene foam, white beads (EPS 100)
+class: plastic
+about: Numbers of the foam with its air.
+density: 20 kg/m3
+porosity: 0.98
+stiffness: 6 MPa
+poisson-ratio: 0.1
+yield-strength: 0.1 MPa
+tensile-strength: { value: 0.25 MPa, temperature: { -170 C: 1.07, -60 C: 1.07, 20 C: 1, 70 C: 0.7 } }
+compressive-strength: 0.1 MPa
+bending-strength: 0.15 MPa
+strain-at-break: 0.05
+toughness: 0.05 MPa m^1/2
+hardness: 0.12 MPa
+friction: 0.45
+friction-at-rest: 0.5
+conductivity: 0.036 W/(m K)
+heat-capacity: 1300 J/(kg K)
+expansion: 70e-6 1/K
+softening-point: 95 C
+ignition-point: 356 C
+burning-heat: 27.9 MJ/kg
+char-share: 0
+water-angle: 88 degrees
+water-capacity: 1
+sound-family: none
+chunk-size: 0.05 m
+color: "#f2f4f4"
+sources:
+  bewi.com EPS datasheet, EPS 100: density, bending-strength, conductivity
+  EUMEPS, EPS White Book, table 15: stiffness
+  EUMEPS, EPS White Book, table 3, between 14 and 23 kg/m3: tensile-strength
+  bewi.com EPS datasheet, EPS 100, at 10 %: compressive-strength
+  engineeringtoolbox.com/friction-coefficients-d_778.html, polystyrene on itself: friction-at-rest
+  engineeringtoolbox.com/specific-heat-solids-d_154.html, polystyrene and foamed plastics: heat-capacity
+  engineeringtoolbox.com/linear-expansion-coefficients-d_95.html, polystyrene: expansion
+  en.wikipedia.org/wiki/Glass_transition, polystyrene: softening-point
+  Lyon and Janssens, Polymer Flammability, DOT/FAA/AR-05/14, table A-1, PS: ignition-point
+  Lyon and Janssens, Polymer Flammability, DOT/FAA/AR-05/14, table A-5, PS, as it burns in a flame: burning-heat
+  Lyon and Janssens, Polymer Flammability, DOT/FAA/AR-05/14, table A-2, PS: char-share
+  accudynetest.com/polytable_01.html, polystyrene: water-angle
+  "guess: by the 1045 kg/m3 of solid polystyrene": porosity
+  "guess: as it is crushed": yield-strength, hardness
+  "guess: a little less than at rest": friction
+  "guess: 2 % of its volume after long under water": water-capacity
+  guess: poisson-ratio, strain-at-break, toughness, sound-family, chunk-size, color

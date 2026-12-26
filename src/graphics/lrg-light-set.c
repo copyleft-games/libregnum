@@ -3777,6 +3777,12 @@ lrg_light_set_bind_glass_private (LrgLightSet  *self,
     return TRUE;
 }
 
+gint
+lrg_light_set_get_next_unit_private (LrgLightSet *self)
+{
+    return self->next_unit;
+}
+
 void
 lrg_light_set_set_screen_private (LrgLightSet          *self,
                                   const LrgScreenLight *screen)

@@ -15,6 +15,7 @@
 #include <string.h>
 
 #include "../core/lrg-math3d.h"
+#include "../substance/lrg-made-of-private.h"
 #include "../world3d/lrg-entity3d.h"
 #include "../world3d/components/lrg-collider-component3d.h"
 #include "../world3d/components/lrg-mesh-renderer-component.h"
@@ -580,6 +581,22 @@ _lrg_hull_part_component_plan (LrgHullPartComponent *self,
 		out->own_material = TRUE;
 		if (!lrg_hull_material_init_preset (&w->material, self->material))
 			g_warning ("hull-part3d: there is no material \"%s\"; it is mild steel now", self->material);
+	}
+	else
+	{
+		/* nobody said it for the hull: it is what the part, or what it hangs on, is made of */
+		g_autoptr(LrgMadeOf) made = lrg_made_of_find_for (lrg_component_get_entity (LRG_COMPONENT (self)), "breaking");
+
+		if (made != NULL && lrg_made_of_fill_hull_material (made, &w->material))
+		{
+			gboolean hollow;
+
+			out->made = TRUE;
+			out->made_thickness = _lrg_made_of_get_wall (made, &hollow);
+			/* "steel" of a boiler does not say how thick it is */
+			if (!hollow && (self->shape == LRG_HULL_CYLINDER || self->shape == LRG_HULL_SPHERE))
+				out->made_thickness = 0.0;
+		}
 	}
 	switch (self->shape)
 	{

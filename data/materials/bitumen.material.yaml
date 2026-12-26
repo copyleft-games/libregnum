@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: material
+title: Bitumen, tar for coats
+class: plastic
+about: Keeps water off; soft in the sun, runs when it is hot.
+density: 1030 kg/m3
+stiffness: 100 MPa
+tensile-strength: 2 MPa
+strain-at-break: 0.5
+hardness: 5 MPa
+softening-point: 50 C
+melting-point: 100 C
+melting-heat: none
+melt-viscosity: { temperature: { 100 C: 3 Pa s, 135 C: 0.4 Pa s, 180 C: 0.08 Pa s } }
+burning-heat: 40 MJ/kg
+ignition-point: 400 C
+char-share: 0.15
+sun-dose: 8 GJ/m2
+chalking-rate: 2e-13 m/s
+creep-rate: 0.3 mm/year
+color: "#1c1a18"
+sources:
+  "guess": density, stiffness, tensile-strength, strain-at-break, hardness, softening-point, melting-point, melting-heat, melt-viscosity, burning-heat, ignition-point, char-share, sun-dose, chalking-rate, creep-rate, color

@@ -1516,10 +1516,16 @@ lrg_node_physics_apply (LrgNodePhysics        *self,
 	g_return_if_fail (LRG_IS_RIGID_BODY_COMPONENT (body));
 
 	lrg_rigid_body_component_set_body_kind (body, self->body_kind);
-	lrg_rigid_body_component_set_mass (body, self->mass);
+	/* A file always has these three, also when nobody chose them.  What is as it is at first
+	 * is left alone, or it would count as said by hand and win over what the thing is made
+	 * of (lrg_rigid_body_component_get_mass_given ()). */
+	if (self->mass != lrg_rigid_body_component_get_mass (body))
+		lrg_rigid_body_component_set_mass (body, self->mass);
 	lrg_rigid_body_component_set_layer (body, self->layer);
-	lrg_rigid_body_component_set_friction (body, self->friction);
-	lrg_rigid_body_component_set_restitution (body, self->restitution);
+	if (self->friction != lrg_rigid_body_component_get_friction (body))
+		lrg_rigid_body_component_set_friction (body, self->friction);
+	if (self->restitution != lrg_rigid_body_component_get_restitution (body))
+		lrg_rigid_body_component_set_restitution (body, self->restitution);
 	lrg_rigid_body_component_set_damping (body, self->linear_damping, self->angular_damping);
 	lrg_rigid_body_component_set_gravity_factor (body, self->gravity_factor);
 	lrg_rigid_body_component_set_ccd (body, self->ccd);

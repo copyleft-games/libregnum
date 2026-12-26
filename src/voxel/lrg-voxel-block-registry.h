@@ -594,6 +594,39 @@ lrg_voxel_block_registry_get_material (LrgVoxelBlockRegistry *self,
                                        gfloat                *out_metallic);
 
 /**
+ * lrg_voxel_block_registry_set_made_of:
+ * @self: an #LrgVoxelBlockRegistry
+ * @id: a block id
+ * @made_of: (nullable): materials of the library from the outside in, as
+ *   #LrgWeightComponent:made-of has them: "oak", "plaster 12 mm, brick"
+ *
+ * Says what a block is made of; in files it is `made-of`. Breaking, burning and sound
+ * go by it while those parts of the material system are on (#LrgSubstanceParts) and
+ * nobody gave the block a material by hand.
+ *
+ * Since: 0.38
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_voxel_block_registry_set_made_of (LrgVoxelBlockRegistry *self,
+                                      guint16                id,
+                                      const gchar           *made_of);
+
+/**
+ * lrg_voxel_block_registry_get_made_of:
+ * @self: an #LrgVoxelBlockRegistry
+ * @id: a block id
+ *
+ * Returns: (nullable): what was said of it
+ *
+ * Since: 0.38
+ */
+LRG_AVAILABLE_IN_ALL
+const gchar *
+lrg_voxel_block_registry_get_made_of (LrgVoxelBlockRegistry *self,
+                                      guint16                id);
+
+/**
  * lrg_voxel_block_registry_set_atlas:
  * @self: an #LrgVoxelBlockRegistry
  * @path: (nullable): the atlas image path (relative paths resolve

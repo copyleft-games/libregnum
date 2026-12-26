@@ -16,4 +16,9 @@ G_BEGIN_DECLS
 /* Another number after each change of the material. */
 G_GNUC_INTERNAL guint _lrg_air_surface_component_get_version (LrgAirSurfaceComponent *self);
 
+/* A surface nobody put there: a panel that knows what it is made of made it, for its holes.
+ * It is not what somebody said by hand. */
+G_GNUC_INTERNAL void     _lrg_air_surface_component_set_made (LrgAirSurfaceComponent *self);
+G_GNUC_INTERNAL gboolean _lrg_air_surface_component_is_made  (LrgAirSurfaceComponent *self);
+
 G_END_DECLS

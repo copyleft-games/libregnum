@@ -24,6 +24,8 @@
 #include "lrg-air-net-private.h"
 #include "lrg-air-save-private.h"
 #include "lrg-air-surface-component.h"
+#include "../substance/lrg-made-of.h"
+#include "../substance/lrg-substance-parts.h"
 
 #define POISSON 0.22        /* glass */
 #define TERMS   60u
@@ -35,6 +37,12 @@ struct _LrgAirPaneComponent
 	gfloat        size[3];
 	gfloat        thickness;
 	gfloat        strength;         /* MPa */
+	gboolean      thickness_given;  /* somebody said it */
+	gboolean      strength_given;
+	guint         said;             /* of the parts of materials, when these were looked up: */
+	gfloat        by_thickness;     /* what counts, m */
+	gfloat        by_strength;      /* MPa */
+	gfloat        by_density;       /* kg/m3 */
 	guint         shards;
 	GPtrArray    *unknown;          /* LrgEntity3D: shards the contact sounds do not know yet */
 	GPtrArray    *pieces;           /* LrgEntity3D: all of its shards */
@@ -105,6 +113,38 @@ lrg_air_pane_get_strength (gdouble width,
 }
 
 
+/* How thick, strong and heavy it is: as somebody said, else, while breaking is on for it, as
+ * what it is made of, else a pane of float glass. */
+static void
+look_up (LrgAirPaneComponent *self)
+{
+	LrgEntity3D         *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	g_autoptr(LrgMadeOf) made = NULL;
+
+	if (self->by_thickness > 0.0f && self->said == lrg_substance_parts_get_generation ())
+		return;
+	self->said = lrg_substance_parts_get_generation ();
+	self->by_thickness = self->thickness;
+	self->by_strength = self->strength;
+	self->by_density = 2500.0f;
+	made = entity != NULL ? lrg_made_of_find_for (entity, "breaking") : NULL;
+	if (made != NULL)
+	{
+		LrgSubstance *of = lrg_made_of_get_main (made);
+		const gdouble thick = lrg_made_of_get_thickness (made);
+		const gdouble holds = lrg_substance_get (of, lrg_substance_property_find ("bending-strength"));
+		const gdouble mass = lrg_made_of_get_area_mass (made);
+
+		if (!self->thickness_given && thick > 0.0)
+			self->by_thickness = (gfloat) CLAMP (thick, 1e-4, 1.0);
+		if (!self->strength_given && holds > 0.0 && isfinite (holds))
+			self->by_strength = (gfloat) CLAMP (1e-6 * holds, 0.01, 10000.0);
+		if (mass > 0.0 && thick > 0.0)
+			self->by_density = (gfloat) (mass / thick);
+	}
+	self->holds = -1.0;
+}
+
 /* The middle, the axes with their lengths, which of them goes through, and the
  * sizes in metres. */
 static gboolean
@@ -118,6 +158,7 @@ measure (LrgAirPaneComponent *self,
 
 	if (entity == NULL)
 		return FALSE;
+	look_up (self);
 	lrg_entity3d_get_world_matrix (entity, m);
 	*out_thin = 0;
 	for (k = 0; k < 3; k++)
@@ -158,7 +199,7 @@ _lrg_air_pane_component_describe (LrgAirPaneComponent *self,
 	height = size[(thin + 2u) % 3u];
 	*out_area = width * height;
 	*out_weaker = lrg_air_pane_get_strength (width, height, 0.004, 45e6)
-	              / lrg_air_pane_get_strength (width, height, self->thickness, 1e6 * self->strength);
+	              / lrg_air_pane_get_strength (width, height, self->by_thickness, 1e6 * self->by_strength);
 	return TRUE;
 }
 
@@ -226,7 +267,7 @@ crack_of (LrgAirPaneComponent *self,
 	static GMutex       lock;
 	static GHashTable  *all = NULL;
 	const gint          large = (gint) floor (log (CLAMP (area, 1e-4, 1e4)) / log (1.5) + 0.5);
-	const gint          thick = (gint) floor (log (self->thickness) / log (1.5) + 0.5);
+	const gint          thick = (gint) floor (log (self->by_thickness) / log (1.5) + 0.5);
 	const guint         which = own_number (self) & 3u;
 	const guint         key = ((guint) (large + 64) & 0xffu) << 16 | ((guint) (thick + 64) & 0xffu) << 8 | which;
 	gfloat             *crack;
@@ -266,6 +307,7 @@ on_stepped (LrgWorld3D          *world,
 	guint i;
 
 	(void) delta;
+	look_up (self);
 	for (i = self->unknown->len; i > 0; i--)
 	{
 		LrgEntity3D  *shard = g_ptr_array_index (self->unknown, i - 1u);
@@ -280,8 +322,8 @@ on_stepped (LrgWorld3D          *world,
 		if (lrg_rigid_body_component_get_physics (LRG_RIGID_BODY_COMPONENT (body)) == NULL)
 			continue;
 		lrg_impact_init (&as, LRG_IMPACT_BODY_SHARD, LRG_IMPACT_MATERIAL_GLASS, LRG_IMPACT_MATERIAL_CONCRETE);
-		as.wall = self->thickness;
-		as.size = sqrt (lrg_rigid_body_component_get_mass (LRG_RIGID_BODY_COMPONENT (body)) / (2500.0 * self->thickness));
+		as.wall = self->by_thickness;
+		as.size = sqrt (lrg_rigid_body_component_get_mass (LRG_RIGID_BODY_COMPONENT (body)) / ((gdouble) self->by_density * self->by_thickness));
 		lrg_contact_sounds_set_body (lrg_contact_sounds_get (world), lrg_rigid_body_component_get_body_id (LRG_RIGID_BODY_COMPONENT (body)),
 		                             &as);
 		g_ptr_array_remove_index_fast (self->unknown, i - 1u);
@@ -367,7 +409,7 @@ make_shards (LrgAirPaneComponent *self,
 			gfloat       w[3];
 			gfloat       turned[16];
 
-			piece[thin] = MAX (self->thickness, 0.004f);
+			piece[thin] = MAX (self->by_thickness, 0.004f);
 			piece[a] = MAX ((end - edge) * size[a] * 0.97f, 0.01f);
 			piece[b] = size[b] / (gfloat) rows * 0.97f;
 			edge = end;
@@ -379,7 +421,7 @@ make_shards (LrgAirPaneComponent *self,
 			}
 			for (k = 0; k < 3 && velocity != NULL; k++)
 				v[k] = velocity[k] * (0.7f + 0.6f * (gfloat) lrg_dsp_rng_unit (rng));
-			add_shard (self, world, turned, piece, 2500.0f * piece[a] * piece[b] * self->thickness, velocity != NULL ? v : NULL, w);
+			add_shard (self, world, turned, piece, self->by_density * piece[a] * piece[b] * self->by_thickness, velocity != NULL ? v : NULL, w);
 		}
 	}
 }
@@ -522,7 +564,7 @@ find_strength (LrgAirPaneComponent *self,
 	self->held[0] = width;
 	self->held[1] = height;
 	(void) crack_of (self, (gdouble) width * height);
-	self->holds = lrg_air_pane_get_strength (width, height, self->thickness, 1e6 * self->strength);
+	self->holds = lrg_air_pane_get_strength (width, height, self->by_thickness, 1e6 * self->by_strength);
 }
 
 void
@@ -643,8 +685,8 @@ lrg_air_pane_component_set_property (GObject      *object,
 	case PROP_SIZE_X:    self->size[0] = g_value_get_float (value); break;
 	case PROP_SIZE_Y:    self->size[1] = g_value_get_float (value); break;
 	case PROP_SIZE_Z:    self->size[2] = g_value_get_float (value); break;
-	case PROP_THICKNESS: self->thickness = g_value_get_float (value); break;
-	case PROP_STRENGTH:  self->strength = g_value_get_float (value); break;
+	case PROP_THICKNESS: self->thickness = g_value_get_float (value); self->thickness_given = TRUE; break;
+	case PROP_STRENGTH:  self->strength = g_value_get_float (value); self->strength_given = TRUE; break;
 	case PROP_SHARDS:    self->shards = g_value_get_uint (value); break;
 	case PROP_BROKEN:
 		/* one that is broken when a level begins has been so for long */
@@ -657,6 +699,7 @@ lrg_air_pane_component_set_property (GObject      *object,
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
 	self->holds = -1.0;
+	self->by_thickness = 0.0f;
 }
 
 static void

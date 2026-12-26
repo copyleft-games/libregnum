@@ -12,6 +12,7 @@
 #include "lrg-pack-writer.h"
 #include "lrg-asset-meta.h"
 #include "lrg-asset-pack.h"
+#include "../substance/lrg-substance-private.h"
 
 #include <gio/gio.h>
 #include <glib/gstdio.h>
@@ -64,6 +65,7 @@ struct _LrgPackWriter
 	gchar     *project;
 	gchar     *module_path;
 	gchar     *launcher_path;
+	LrgSubstanceSwitch materials;     /* those of the engine */
 	gchar     *app_id;
 	gboolean   cook;
 	GPtrArray *items;   /* PackItem *, free with item_free */
@@ -1223,6 +1225,80 @@ scan_dir (LrgPackWriter  *self,
 	return TRUE;
 }
 
+/* whether @item has a line that begins with "materials:", which is what a project and a
+ * level say of the parts; other files may have a key of that name that means another thing */
+static gboolean
+says_materials (const PackItem *item)
+{
+	static const gchar  key[] = "materials:";
+	const gchar        *text = (const gchar *) item->data;
+
+	if (strcmp (item->name, "project.ryaml") != 0 && !g_str_has_suffix (item->name, ".rlevel"))
+		return FALSE;
+	return (item->size >= sizeof key - 1 && memcmp (text, key, sizeof key - 1) == 0) || g_strstr_len (text, (gssize) item->size, "\nmaterials:") != NULL;
+}
+
+/* Whether what was scanned speaks of materials (src/substance/): it has files of them,
+ * switches a part on, or says what a thing is made of. */
+static gboolean
+uses_materials (LrgPackWriter *self)
+{
+	static const gchar *const words[] = { "material-parts3d", "made-of" };
+	guint                     i;
+	guint                     k;
+
+	for (i = 0; i < self->items->len; i++)
+	{
+		const PackItem *item = g_ptr_array_index (self->items, i);
+
+		if (_lrg_substance_is_file_name (item->name))
+			return TRUE;
+		if (!g_str_has_suffix (item->name, ".rlevel") && !g_str_has_suffix (item->name, ".rprefab") && !g_str_has_suffix (item->name, ".ryaml"))
+			continue;
+		if (says_materials (item))
+			return TRUE;
+		for (k = 0; k < G_N_ELEMENTS (words); k++)
+			if (g_strstr_len ((const gchar *) item->data, (gssize) item->size, words[k]) != NULL)
+				return TRUE;
+	}
+	return FALSE;
+}
+
+static gboolean
+add_engine_materials (LrgPackWriter  *self,
+                      GError        **error)
+{
+	g_autofree gchar *folder = _lrg_substance_library_find_engine_folder ();
+	g_autoptr(GDir)   dir = folder != NULL ? g_dir_open (folder, 0, NULL) : NULL;
+	const gchar      *name;
+	guint             n = 0;
+
+	if (dir == NULL)
+	{
+		log_line (self, "materials: those of the engine were not found (data/materials); the game will not have them");
+		return TRUE;
+	}
+	while ((name = g_dir_read_name (dir)) != NULL)
+	{
+		g_autofree gchar *path = g_build_filename (folder, name, NULL);
+		g_autofree gchar *inside = g_strconcat (SUBSTANCE_PACK_PREFIX, name, NULL);
+		g_autofree gchar *data = NULL;
+		gsize             size = 0;
+
+		if (!_lrg_substance_is_file_name (name))
+			continue;
+		if (!g_file_get_contents (path, &data, &size, error) || !lrg_pack_writer_add_bytes (self, inside, (const guint8 *) data, size, error))
+			return FALSE;
+		n++;
+	}
+	{
+		g_autofree gchar *line = g_strdup_printf ("materials: %u files of the engine taken along", n);
+
+		log_line (self, line);
+	}
+	return TRUE;
+}
+
 /* -------------------------------------------------------------------------- */
 /* Type                                                                       */
 /* -------------------------------------------------------------------------- */
@@ -1301,6 +1377,14 @@ lrg_pack_writer_set_module (LrgPackWriter *self,
 }
 
 void
+lrg_pack_writer_set_materials (LrgPackWriter      *self,
+                               LrgSubstanceSwitch  take)
+{
+	g_return_if_fail (LRG_IS_PACK_WRITER (self));
+	self->materials = take;
+}
+
+void
 lrg_pack_writer_set_launcher (LrgPackWriter *self,
                               const gchar   *path)
 {
@@ -1363,7 +1447,11 @@ lrg_pack_writer_scan (LrgPackWriter  *self,
 		return FALSE;
 	}
 	g_ptr_array_set_size (self->items, 0);
-	return scan_dir (self, self->project, "", error);
+	if (!scan_dir (self, self->project, "", error))
+		return FALSE;
+	if (self->materials == LRG_SUBSTANCE_SWITCH_ON || (self->materials == LRG_SUBSTANCE_SWITCH_UNSAID && uses_materials (self)))
+		return add_engine_materials (self, error);
+	return TRUE;
 }
 
 guint

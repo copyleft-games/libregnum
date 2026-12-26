@@ -12,7 +12,7 @@
  * keeps the outliner order and the serialized file stable across undo/redo.
  */
 
-#include "lrg-editor-command.h"
+#include "lrg-editor-command-private.h"
 #include <glib/gstdio.h>
 #include "lrg-level.h"
 #include "lrg-node.h"
@@ -63,6 +63,8 @@ struct _LrgEditorCommand
 	gboolean  file_create;  /* prefab-file: undo deletes the file (0.9.0) */
 
 	GPtrArray *marks;       /* OverrideMark*: override-set changes (nullable) */
+
+	gboolean  beside;       /* changes no level, see _lrg_editor_command_set_beside() */
 };
 
 /*
@@ -1004,6 +1006,25 @@ lrg_editor_command_set_label (LrgEditorCommand *self,
 
 	g_free (self->label);
 	self->label = g_strdup (label);
+}
+
+void
+_lrg_editor_command_set_beside (LrgEditorCommand *self)
+{
+	self->beside = TRUE;
+}
+
+gboolean
+_lrg_editor_command_changes_level (LrgEditorCommand *self)
+{
+	guint i;
+
+	if (self->kind != LRG_EDITOR_CMD_GROUP)
+		return !self->beside;
+	for (i = 0; i < self->children->len; i++)
+		if (_lrg_editor_command_changes_level (g_ptr_array_index (self->children, i)))
+			return TRUE;
+	return FALSE;
 }
 
 guint64

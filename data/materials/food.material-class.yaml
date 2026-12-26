@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: material-class
+about: What is usual for something to eat.
+density: 900 kg/m3
+stiffness: 500 kPa
+poisson-ratio: 0.35
+yield-strength: = 0.7 * tensile-strength
+tensile-strength: 50 kPa
+compressive-strength: = 2 * tensile-strength
+strain-at-break: 0.2
+toughness: 5 kPa m^1/2
+hardness: 100 kPa
+damping: 0.3
+bounce: 0.1
+friction: 0.4
+friction-wet: 0.3
+wear: 1e-2
+roughness-depth: 0.1 mm
+conductivity: 0.4 W/(m K)
+heat-capacity: 3000 J/(kg K)
+expansion: 100e-6 1/K
+ignition-point: 350 C
+burning-heat: 12 MJ/kg
+char-share: 0.15
+ash-share: 0.01
+melts-into: none
+emissivity: 0.95
+water-capacity: 0.2
+water-uptake: 0.05 kg/(m2 s^1/2)
+water-angle: 70 degrees
+water-angle-spread: 40 degrees
+rot-rate: 5 1/year
+resistivity: 10 ohm m
+sound-absorption: 0.1
+sound-scattering: 0.3
+color: "#d2b478"
+dust-color: "#d2be8c"
+flame-color: "#ffaa3c"
+smoke-color: "#5a554f"
+break-pattern: voronoi
+chunk-size: 0.03 m
+sound-family: none

@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: material
+title: Fat under the skin
+class: tissue
+density: 911 kg/m3
+stiffness: 3.25 kPa
+stretched-stiffness: 10 kPa
+tensile-strength: 5 kPa
+strain-at-break: 0.5
+toughness: 300 Pa m^1/2
+hardness: 2 kPa
+damping: 0.5
+conductivity: 0.211 W/(m K)
+heat-capacity: 2348 J/(kg K)
+burning-heat: 35 MJ/kg
+ignition-point: 350 C
+water-capacity: 0
+water-angle: 95 degrees
+resistivity: 15 ohm m
+bound-water: 0.18
+color: "#e8cf8f"
+sources:
+  "IT'IS Foundation, database of tissue properties, version 5.0": density, conductivity, heat-capacity
+  Samani and others 2007, fat of the breast, small strains, as told in PMC10106631, table 2: stiffness
+  guess: tensile-strength, strain-at-break, toughness, hardness, damping, burning-heat, ignition-point, water-capacity, water-angle, resistivity, color
+  "guess: its strength by how far it stretches": stretched-stiffness
+  "guess: 65, 74 and 15 % of skin, cartilage and fat are water in handbooks of physiology": bound-water

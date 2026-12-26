@@ -48,12 +48,17 @@
 #include "lrg-rigid-body-component.h"
 #include "../lrg-entity3d.h"
 #include "../lrg-world3d.h"
+#include "../lrg-world3d-physics-private.h"
 #include "../../core/lrg-math3d.h"
 #include "../../core/lrg-asset-manager.h"
 #include "../../destruction/lrg-destruction-world.h"
 #include "../../destruction/lrg-destruction-material.h"
 #include "../../destruction/lrg-destructible-structure.h"
+#include "../../destruction/lrg-destructible-private.h"
 #include "../../graphics/lrg-gpu-thread-private.h"
+#include "../../substance/lrg-made-of-private.h"
+#include "../../substance/lrg-substance-parts.h"
+#include "../../substance/lrg-weight-component-private.h"
 
 #define STRUCTURES_KEY "lrg-destruction-structures"
 
@@ -79,6 +84,9 @@ struct _LrgDestructibleMeshComponent
 	gchar               *member;          /* its member name in the structure */
 	LrgDestructibleStructure *watched;    /* owned ref: the structure state_handler is on */
 	gulong               state_handler;   /* its member-state-changed handler, 0 = none */
+	gboolean             material_given;  /* somebody said it */
+	gboolean             by_made;         /* its material is what the entity is made of */
+	guint                generation;      /* what was said of the parts when that was asked */
 	gboolean             join_failed;     /* latched until a property changes */
 	LrgWorld3D          *world;           /* weak pointer */
 	GPtrArray           *gpu;             /* GrlMesh per chunk of the part */
@@ -366,6 +374,44 @@ apply_anchors (LrgDestructibleMeshComponent *self,
 	}
 }
 
+/* press_on:
+ * What presses on a static body of a chunk, from the list that the world makes once a
+ * step for all who ask: a building of many parts asks for each of them. */
+static gdouble
+press_on (guint         body,
+          const gfloat *down,
+          gpointer      user_data)
+{
+	LrgWorld3D     *world = user_data;
+	const LrgPress *press;
+	gdouble         sum = 0.0;
+
+	for (press = _lrg_world3d_get_presses (world, body); press != NULL; press = _lrg_world3d_next_press (world, press))
+		sum += press->force[0] * down[0] + press->force[1] * down[1] + press->force[2] * down[2];
+	return sum;
+}
+
+/* weigh:
+ * With weight on, the chunks weigh their share of what the entity is made
+ * of, wet or dry, and carry what stands on them. */
+static void
+weigh (LrgDestructibleMeshComponent *self,
+       gdouble                       elapsed)
+{
+	LrgWeightComponent *weight = _lrg_weight_component_of (lrg_component_get_entity (LRG_COMPONENT (self)));
+	LrgFracture        *fracture = weight != NULL ? lrg_destructible_mesh_get_part_fracture (self->mesh, self->part) : NULL;
+	gdouble             volume = 0.0;
+	guint               i;
+
+	if (fracture == NULL)
+		return;
+	for (i = 0; i < lrg_fracture_get_chunk_count (fracture); i++)
+		volume += lrg_fracture_chunk_get_volume (lrg_fracture_get_chunk (fracture, i));
+	if (volume > 0.0)
+		lrg_destructible_mesh_weigh_private (self->mesh, self->part, _lrg_weight_component_get_matter (weight) / volume, elapsed,
+		                                     self->world != NULL ? press_on : NULL, self->world);
+}
+
 gboolean
 lrg_destructible_mesh_component_join (LrgDestructibleMeshComponent  *self,
                                       GError                       **error)
@@ -393,8 +439,17 @@ lrg_destructible_mesh_component_join (LrgDestructibleMeshComponent  *self,
 		                     "destructible-mesh3d joins once its entity is in a world");
 		return FALSE;
 	}
-	if ((material = load_material (self->material, error)) == NULL ||
-	    (fracture = build_fracture (self, entity, material, error)) == NULL)
+	/* a material given by hand counts, then what the entity is made of */
+	if (!self->material_given)
+		material = _lrg_made_of_breaks_as (entity);
+	self->by_made = material != NULL;
+	self->generation = lrg_substance_parts_get_generation ();
+	if (material == NULL)
+		material = load_material (self->material, error);
+	if (material == NULL)
+		return FALSE;
+	_lrg_made_of_note_entity (G_OBJECT (material), entity);
+	if ((fracture = build_fracture (self, entity, material, error)) == NULL)
 		return FALSE;
 	rigid_matrix (entity, rigid, scale);
 	dw = lrg_world3d_get_destruction (world);
@@ -473,6 +528,7 @@ lrg_destructible_mesh_component_join (LrgDestructibleMeshComponent  *self,
 		}
 	}
 
+	weigh (self, 0.0);
 	/* the chunks draw and collide instead */
 	off[0] = LRG_TYPE_MESH_RENDERER_COMPONENT;
 	off[1] = LRG_TYPE_RIGID_BODY_COMPONENT;
@@ -520,6 +576,9 @@ release (LrgDestructibleMeshComponent *self)
 	self->world = NULL;
 }
 
+static void leave (LrgDestructibleMeshComponent *self,
+                   LrgWorld3D                   *world);
+
 static void
 lrg_destructible_mesh_component_fixed_update (LrgComponent *component,
                                               gfloat        delta)
@@ -538,6 +597,22 @@ lrg_destructible_mesh_component_fixed_update (LrgComponent *component,
 		}
 		return;
 	}
+	if (!self->material_given && self->generation != lrg_substance_parts_get_generation ())
+	{
+		LrgEntity3D         *entity = lrg_component_get_entity (component);
+		g_autoptr(LrgMadeOf) made = lrg_made_of_find_for (entity, "breaking");
+
+		/* switched while nothing has happened to it: begin anew.  Members of a structure
+		 * stand as they stood when it was built. */
+		self->generation = lrg_substance_parts_get_generation ();
+		if ((made != NULL) != self->by_made && !self->in_structure &&
+		    lrg_destructible_get_state (LRG_DESTRUCTIBLE (self->mesh)) == LRG_DESTRUCTIBLE_STATE_INTACT)
+		{
+			leave (self, self->world);
+			return;
+		}
+	}
+	weigh (self, delta);
 	if (self->in_structure && self->world != NULL)
 	{
 		Structure *st = g_hash_table_lookup (structures (self->world), self->structure);
@@ -809,6 +884,7 @@ lrg_destructible_mesh_component_set_property (GObject      *object,
 	case PROP_MATERIAL:
 		g_free (self->material);
 		self->material = g_value_dup_string (value);
+		self->material_given = self->material != NULL && *self->material != '\0';
 		break;
 	case PROP_PATTERN:
 		self->pattern = (LrgFracturePattern) g_value_get_enum (value);

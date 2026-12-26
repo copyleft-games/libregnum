@@ -258,6 +258,10 @@ static const gchar *description =
 	"                                   hair, fur and feathers on a model\n"
 	"  air info|materials|breathe [QUALITY]|create KIND [location=[x,y,z]]|material M --node N|preset NAME --node N|\n"
 	"      sounds|bake* [OUT.rair] [level=0..2]|show [PAGE] [overlay=[...]]|slice QUANTITY [axis=y] [at=1.2]\n"
+	"  substance list [SEARCH]|get M|make TITLE LIKE|set M PROPERTY VALUE [SOURCE]|tests|test TEST M[,M...] [thickness=\"4 mm\"] [wav=F]|\n"
+	"      report M [OUT.org]|guesses M [TEST]|users M|give M [--node N]|compare X Y|parts [--node N]|switch PART on|off|unsaid [whose=project]\n"
+	"      [factor=F] [--node N]|show [tests|values|chart|switches] [M[,M...]] [test=T]\n"
+	"                                   what things are made of: test, change and switch on (Test Bench panel)\n"
 	"  render still* OUT.png [camera=NODE] [samples=N] | render sequence* FILE.rseq OUT [path_traced=N] | render show\n"
 	"                                   path traced pictures of the level, films (.mp4 .webm .mov .gif or a directory)\n"
 	"  texture presets | texture bake* PRESET|FILE DIR [size=N] [mesh=MODEL]   procedural textures and their .rmat\n"
@@ -4096,6 +4100,25 @@ static const M67Verb m67_air_verbs[] = {
 	{ "slice", "air.slice", { "quantity", NULL }, NULL, { NULL }, FALSE },
 };
 
+/* substance list|get|make|set|tests|test|report|guesses|users|compare|parts|switch|show (0.36; the substance.*
+ * methods of lrg-editor-server-bench.c and the test bench) */
+static const M67Verb m67_substance_verbs[] = {
+	{ "list", "substance.list", { "search", NULL }, NULL, { NULL }, FALSE },
+	{ "get", "substance.get", { "material", "property", NULL }, NULL, { NULL }, FALSE },
+	{ "make", "substance.make", { "title", "like", NULL }, NULL, { NULL }, FALSE },
+	{ "set", "substance.set", { "material", "property", "value", "source", NULL }, NULL, { NULL }, FALSE },
+	{ "tests", "substance.tests", { NULL }, NULL, { NULL }, FALSE },
+	{ "test", "substance.test", { "test", "material", NULL }, NULL, { NULL }, FALSE },
+	{ "report", "substance.report", { "material", "@output", NULL }, NULL, { NULL }, FALSE },
+	{ "guesses", "substance.guesses", { "material", "test", NULL }, NULL, { NULL }, FALSE },
+	{ "users", "substance.users", { "material", NULL }, NULL, { NULL }, FALSE },
+	{ "give", "substance.give", { "material", NULL }, NULL, { NULL }, TRUE },
+	{ "compare", "substance.compare", { "x", "y", NULL }, NULL, { NULL }, FALSE },
+	{ "parts", "substance.parts", { NULL }, NULL, { NULL }, TRUE },
+	{ "switch", "substance.switch", { "part", "state", NULL }, NULL, { NULL }, TRUE },
+	{ "show", "substance.show", { "page", "material", NULL }, NULL, { NULL }, FALSE },
+};
+
 /* texture presets|bake (procedural textures) */
 static const M67Verb m67_texture_verbs[] = {
 	{ "presets", "texture.presets", { NULL }, NULL, { NULL }, FALSE },
@@ -4179,6 +4202,7 @@ static const struct
 	{ "groom", m67_groom_verbs, G_N_ELEMENTS (m67_groom_verbs) },
 	{ "render", m67_render_verbs, G_N_ELEMENTS (m67_render_verbs) },
 	{ "air", m67_air_verbs, G_N_ELEMENTS (m67_air_verbs) },
+	{ "substance", m67_substance_verbs, G_N_ELEMENTS (m67_substance_verbs) },
 	{ "texture", m67_texture_verbs, G_N_ELEMENTS (m67_texture_verbs) },
 	{ "backdrop", m67_backdrop_verbs, G_N_ELEMENTS (m67_backdrop_verbs) },
 	{ "pixel", m67_pixel_verbs, G_N_ELEMENTS (m67_pixel_verbs) },

@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: material
+title: Clay, as dug
+class: loose
+about: As dug it has 0.2 (stiff) to 0.45 (soft) of water; at wetness 0 it is a dry, hard lump.
+density: 1600 kg/m3
+porosity: 0.41
+stiffness: { wetness: { 0: 100 MPa, 0.22: 10 MPa, 0.45: 2 MPa } }
+poisson-ratio: 0.41
+tensile-strength: { wetness: { 0: 150 kPa, 0.22: 40 kPa, 0.45: 10 kPa } }
+compressive-strength: { wetness: { 0: 1 MPa, 0.22: 300 kPa, 0.45: 75 kPa } }
+shear-strength: { wetness: { 0: 500 kPa, 0.22: 150 kPa, 0.45: 37 kPa } }
+strain-at-break: { wetness: { 0: 0.005, 0.22: 0.15, 0.45: 0.3 } }
+toughness: { wetness: { 0: 50 kPa m^1/2, 0.22: 20 kPa m^1/2, 0.45: 5 kPa m^1/2 } }
+friction-wet: 0.25
+grain-size: 1 um
+rest-angle: 45 degrees
+cohesion: { wetness: { 0: 500 kPa, 0.22: 150 kPa, 0.45: 37 kPa } }
+conductivity: { wetness: { 0: 0.4 W/(m K), 0.22: 1.1 W/(m K), 0.45: 1.5 W/(m K) } }
+heat-capacity: 920 J/(kg K)
+emissivity: 0.91
+water-capacity: 0.45
+water-uptake: 0.01 kg/(m2 s^1/2)
+swelling: 0.3
+resistivity: { wetness: { 0.22: 150 ohm m, 0.45: 50 ohm m } }
+color: "#8a6a4c"
+dust-color: "#b59a7c"
+sources:
+  engineeringtoolbox.com/dirt-mud-densities-d_1727.html, dry: density
+  TU Freiberg, Konietzky, Useful numbers for geotechnical engineers 2022, 30 to 60 %: porosity
+  TU Freiberg, Konietzky, Useful numbers for geotechnical engineers 2022, hard 6 to 14 MPa, soft 1 to 3; dry a guess: stiffness
+  engineeringtoolbox.com/poissons-ratio-d_1224.html: poisson-ratio
+  Penn State GEOL 615, Some useful numbers, shear strength of stiff clay 100 to 200 kPa, soft 25 to 50; dry a guess: shear-strength, cohesion
+  engineeringtoolbox.com/dumping-angles-d_1531.html: rest-angle
+  engineeringtoolbox.com/thermal-conductivity-d_429.html, dry to moist 0.15 to 1.8, soil of clay 1.1, saturated 0.6 to 2.5: conductivity
+  engineeringtoolbox.com/specific-heat-solids-d_154.html: heat-capacity
+  engineeringtoolbox.com/emissivity-coefficients-d_447.html: emissivity
+  engineeringtoolbox.com/soil-resistivity-d_1865.html, compacted 100 to 200, soft 50: resistivity
+  Iowa DOT Design Manual 200E-1 table 1, soft glacial clay 76 lb/ft3 dry and 110 wet: water-capacity
+  "guess: twice the shear strength": compressive-strength
+  "guess: smaller than silt, which begins at 2 um": grain-size
+  "guess: room for the water that its dry pores cannot hold": swelling
+  guess: tensile-strength, strain-at-break, toughness, friction-wet, water-uptake, color, dust-color

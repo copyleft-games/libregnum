@@ -1,0 +1,37 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: material
+title: Rubber foam, closed cells (neoprene sponge)
+class: rubber
+about: Numbers of the foam with its air.
+density: 122 kg/m3
+porosity: 0.91
+stiffness: 0.25 MPa
+poisson-ratio: 0.3
+tensile-strength: 0.5 MPa
+compressive-strength: 0.112 MPa
+strain-at-break: 1.8
+toughness: 0.02 MPa m^1/2
+bounce: 0.4
+damping: 0.2
+conductivity: 0.045 W/(m K)
+heat-capacity: 1120 J/(kg K)
+softening-point: 100 C
+ignition-point: 406 C
+burning-heat: 17.6 MJ/kg
+char-share: 0.13
+emissivity: 0.90
+water-capacity: 0.008
+color: "#2a2a2c"
+sources:
+  RS 733-6735 data sheet, neoprene sponge: density, tensile-strength, strain-at-break, water-capacity
+  RS 733-6735 data sheet, neoprene sponge, at half its thickness: compressive-strength
+  engineeringtoolbox.com/thermal-conductivity-d_429.html, cellular rubber: conductivity
+  Lyon and Janssens, Polymer Flammability, DOT/FAA/AR-05/14, table A-3, CR: heat-capacity
+  RS 733-6735 data sheet, neoprene sponge, highest for a short time: softening-point
+  Lyon and Janssens, Polymer Flammability, DOT/FAA/AR-05/14, table A-1, polychloroprene: ignition-point
+  Lyon and Janssens, Polymer Flammability, DOT/FAA/AR-05/14, table A-5, CR, as it burns in a flame: burning-heat
+  Lyon and Janssens, Polymer Flammability, DOT/FAA/AR-05/14, table A-2, CR: char-share
+  engineeringtoolbox.com/emissivity-coefficients-d_447.html, rubber, foam: emissivity
+  "guess: by the 1418 kg/m3 of solid neoprene": porosity
+  "guess: 43 kPa press it together by a quarter": stiffness
+  guess: poisson-ratio, toughness, bounce, damping, color

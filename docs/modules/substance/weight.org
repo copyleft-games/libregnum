@@ -1,0 +1,299 @@
+#+title: Weight: things weigh what they are made of
+#+description: Mass, balance and inertia from shape, layers and condition; friction and bounce from pairs of materials; what people can lift and push
+#+categories: libregnum substance
+
+* Weight
+:PROPERTIES:
+:CUSTOM_ID: weight
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Substance]]* > Weight
+#+end_quote
+
+Say what a thing is made of, and it weighs what follows from its shape: balances where it should, turns as it should, gets heavier when it is soaked and lighter when it leaks, slides, bounces and tips by its materials. A mass that is typed into a rigid body still wins (=lrg_rigid_body_component_get_mass_given()=), and so do a friction and a bounce typed into it or its collider: the pair then has that number, two typed ones go together as in the solver.
+
+Nothing of this is on by itself. [[#weight-switches][Switch on]] what a game wants.
+
+** Switches and settings
+:PROPERTIES:
+:CUSTOM_ID: weight-switches
+:END:
+There is one place for all switches of the material system, [[file:parts.org][LrgSubstanceParts]]. These are the parts of this page, all off, and each works without the others:
+
+| Part | What it does | Its settings |
+|------+--------------+--------------|
+| =weight= | bodies, cloth, pieces, vehicles and ragdolls have the mass, balance and inertia of their material; =factor= times as heavy | =keep-up=, =bears= |
+| =friction= | friction, bounce and rolling of the pair; =factor= times the friction | =bounce=, =rolling=, =bounce-from=, =wet-from= |
+| =fillings= | water and gravel move in their tank; without =weight= they are a part of the mass the body has | =damping=, =speed=, =rest-angle= |
+| =pushing= | whoever walks (=pusher3d=) pushes with a person's strength; =factor= times as strong | =slippery=, =usual=, =rough=, =braced= |
+| =sinking= | what stands on something soft goes in, needs =friction= too | |
+| =impacts= | blows sound by the material, where =air-contacts3d= lets them sound at all | |
+
+A project says it in =project.ryaml=, a level at the root of its file, a thing (and all below it) with a =material-parts3d=, and the nearest wins:
+
+#+begin_src yaml
+materials:
+  weight: on
+  friction: { bounce: 0.5 }     # on, and things come back up half as fast
+#+end_src
+
+Code and scripts say =lrg_substance_parts_set_text()= and its like, at any time: a switch that is turned holds from the next step on. The panel [[#weight-editor][Weight]] of the editor has them for the level and the project.
+
+=LrgWeightSettings= holds the same constants, and only those: it switches nothing on. It is there for a game that keeps its numbers together, as =weight-settings3d= on any entity of a level, or as a block of the project. The first of a level counts; when it leaves, the next. A block of the project that cannot be read is left out with a warning, and nature holds. What is said beside a switch goes before it.
+
+#+begin_src yaml
+project:
+  name: my-game
+  weight:
+    weight-scale: 0.5     # things weigh half, where they weigh
+materials:
+  weight: on
+#+end_src
+
+=lrg_weight_settings_get()= gives those of a level, =lrg_weight_settings_get_project()= those of the project; =lrg_weight_settings_new()=, =lrg_weight_settings_load()=, =lrg_weight_settings_load_project()=, =lrg_weight_settings_to_text()= and =lrg_weight_settings_reset()= do the rest.
+
+| Setting | Default | |
+|---------+---------+-|
+| =weight-scale= | 1 | times as heavy as in nature |
+| =friction-scale=, =bounce-scale=, =rolling-scale= | 1 | times what the pair says |
+| =bounce-from= | 0.5 m/s | slower blows do not bounce |
+| =wet-from= | 0.1 kg/m^{2} | water on a surface with which it counts as quite wet: a film of a tenth of a millimetre. Tyres lose their grip on films of 0.025 to 0.23 mm (Kulakowski and Harwood, ASTM STP 1031) |
+| =moving-damping= | 1 | times as fast as a liquid in a smooth tank calms down |
+| =moving-speed= | 1 | how fast it swings by nature, 0.1 to 1 |
+| =rest-angle= | 35 degrees | for loose stuff whose material does not say |
+| =push-scale= | 1 | times as strong as people are |
+| =push-slippery=, =push-usual=, =push-rough=, =push-braced= | 100, 200, 300, 500 N | what one person pushes with (=lrg_weight_settings_get_push_force()=) |
+| =keep-up= | 0.001 | share by which a weight has to change before its body does |
+| =bears= | 2 | times its own mass a thing bears before the solver helps it, see [[#weight-stacks][stacks]]; 0: never |
+
+- What contacts /damage/ goes by the mass a body has, as it always did: =contact-damage=, =contact-threshold= and =contact-scale= of =LrgDestructionWorld= are its switch, limit and factor.
+- Another law of touching: =lrg_touches_set_law()= has the last word on every pair (it is asked within a step, and must not change the world or its things), =lrg_dynamics_world_set_pair_func()= takes the place of all of it.
+- Calls in code do what they say without a switch: =lrg_weight_link_new()=, =lrg_touches_set_body_layers()= (with =lrg_touches_set_settings()=), =lrg_pusher_push()=.
+- With all of it off, a game goes on bit for bit as before, also when its things say what they are made of; =tests/test-weight-off.c= holds stacks, slopes, hinges, floating bodies, a level and a vehicle against sums from before.
+
+** In a level
+:PROPERTIES:
+:CUSTOM_ID: weight-level
+:END:
+Put a =weight3d= (=LrgWeightComponent=, =lrg_weight_component_new()=) beside the rigid body and its colliders:
+
+#+begin_src yaml
+- name: Crate
+  transform: {location: [0, 0.4, 0]}
+  components:
+    - {type: rigid-body3d, props: {body-kind: dynamic}}
+    - {type: collider3d, props: {kind: box, half-extent-x: 0.4, half-extent-y: 0.4, half-extent-z: 0.4}}
+    - {type: weight3d, props: {made-of: pine 20 mm, filling: water, filling-level: 0.5}}
+- name: Floor
+  transform: {location: [0, -0.1, 0]}
+  components:
+    - {type: rigid-body3d, props: {body-kind: static}}
+    - {type: collider3d, props: {kind: box, half-extent-x: 5, half-extent-y: 0.1, half-extent-z: 5}}
+    - {type: weight3d, props: {made-of: oak}}
+#+end_src
+
+| Property | Default | |
+|----------+---------+-|
+| =made-of= | | materials from the outside in, see [[#weight-layers][layers]]; with =;= between, one list for each collider |
+| =filling=, =filling-level=, =filling-kind= | none, 1, =liquid= | what is in the first collider, how full it is, and whether it is =fixed=, =liquid= or =loose= |
+| =wetness= | 0 | kg of water by kg of the dry thing |
+| =lost=, =charred= | 0 | m of thickness that rust, wear or fire took all round, and m below that which are char |
+| =load= | 0 | kg that lie all over it: snow, mud |
+| =temperature=, =ice= | 293.15 K, 0 | count for how it touches |
+| =mass=, =explanation= | | read only: what it weighs and [[#weight-why][why]] |
+
+=lrg_weight_component_get_weight()= gives the =LrgWeight= behind it. A [[file:condition.org][condition3d]] beside it says what the thing has been through, and it weighs that, a frame later, for what is switched on: water in it, the film that stands on it, mud and the like (=soaking=), rust and wear (=decay=), char and heat (=heat=). The film makes it slippery. For a condition of your own =lrg_weight_component_set_condition()= and =lrg_weight_set_condition()= do the same.
+
+The state (=filling-level=, =wetness=, =lost=, =charred=, =load=, =temperature=, =ice=) is saved. A wave that is in a tank at that moment is not: the liquid is level when the game goes on.
+
+** Layers
+:PROPERTIES:
+:CUSTOM_ID: weight-layers
+:END:
+=LrgLayers= is a list from the outside in, written with commas (=lrg_layers_new_from_text()=, =lrg_layers_to_text()=) or built with =lrg_layers_add()= and =lrg_layers_add_asking()=:
+
+| Text | What it is |
+|------+------------|
+| =oak= | solid |
+| =steel 0.8 mm= | hollow: all layers have a thickness, so the inside is empty |
+| =oak 0.6 mm, cardboard= | the last one has none and fills the rest |
+| =cotton 1 mm, wool 10 mm 20 %, cotton 1 mm= | a layer of which a fifth is wool and the rest air |
+
+Names are looked up in the library of materials; =lrg_layers_set_finder()= puts another place before it. Names of liquids work too. =lrg_layers_ask()= asks a layer for any number, =lrg_layers_get_substance()= gives its material, =lrg_layers_is_known()= says whether there is one. A composite known as one material, such as plywood with its strength by the theory of layers, is one layer here. =lrg_layers_get_area_mass()= is what a square metre weighs, for cloth, walls and sheets; set it as the =density= of an =LrgCloth=. The rest: =lrg_layers_get_n()=, =lrg_layers_get_name()=, =lrg_layers_get_thickness()=, =lrg_layers_get_share()=, =lrg_layers_get_wall()=, =lrg_layers_new()=, =lrg_layers_ref()=, =lrg_layers_unref()=.
+
+** In code
+:PROPERTIES:
+:CUSTOM_ID: weight-code
+:END:
+#+begin_src c :snippet run
+int
+main (void)
+{
+	g_autoptr(LrgPhysicsShape) drum = lrg_physics_shape_new_cylinder (0.3f, 0.45f);
+	g_autoptr(GError)          error = NULL;
+	g_autoptr(LrgWeight)       weight = lrg_weight_new_simple (drum, "mild-steel 1 mm", &error);
+	g_autofree gchar          *why = NULL;
+	LrgMass                    mass;
+
+	g_assert_no_error (error);
+	lrg_weight_set_filling (weight, 0, "water", 0.5, LRG_WEIGHT_FILLING_LIQUID);
+	g_assert_true (lrg_weight_get_mass (weight, &mass));
+	/* 126 kg of water in 18 kg of steel, and it balances low */
+	g_assert_cmpfloat_with_epsilon (mass.mass, 143.6, 0.5);
+	g_assert_cmpfloat (mass.center[1], <, -0.15);
+	/* ten kilograms leak out */
+	g_assert_cmpfloat_with_epsilon (lrg_weight_pour (weight, 0, -10.0), -10.0, 1e-6);
+	why = lrg_weight_to_text (weight);
+	g_print ("%s", why);
+	return 0;
+}
+#+end_src
+
+=LrgWeight= has parts: =lrg_weight_add_part()= takes any =LrgPhysicsShape=, =lrg_weight_add_mesh()= triangles, =lrg_weight_add_item()= something of known mass, such as the =LrgMass= of another =LrgWeight= that is put in (=lrg_weight_set_item()= when it moves). What happens to a part: =lrg_weight_set_water()=, =lrg_weight_set_wetness()=, =lrg_weight_set_loss()=, =lrg_weight_set_load()=, =lrg_weight_set_dented()=; to the whole: =lrg_weight_take_away()= when a piece breaks off. Fillings: =lrg_weight_set_filling()=, =lrg_weight_set_filling_layers()=, =lrg_weight_pour()=, =lrg_weight_get_room()=, =lrg_weight_get_level()=, =lrg_weight_get_filling()=, and =lrg_weight_set_down()= for a thing that is held askew without a body. The others: =lrg_weight_new()=, =lrg_weight_remove_part()=, =lrg_weight_get_n_parts()=, =lrg_weight_set_layers()=, =lrg_weight_get_layers()=, =lrg_weight_get_water()=, =lrg_weight_get_water_capacity()=, =lrg_weight_get_part_mass()=, =lrg_weight_get_version()=.
+
+=LrgMass= is the value all of it comes to: =mass=, =volume=, =center= and the six numbers of the =inertia=. =lrg_mass_init_shape()=, =lrg_mass_init_mesh()=, =lrg_mass_init_point()=, =lrg_mass_add()=, =lrg_mass_subtract()=, =lrg_mass_scale()=, =lrg_mass_transform()=, =lrg_mass_get_inertia_about()= (a door about its hinges), =lrg_mass_is_real()=, =lrg_mass_new()=, =lrg_mass_copy()=, =lrg_mass_free()=.
+
+*** How volume is found
+:PROPERTIES:
+:CUSTOM_ID: weight-volume
+:END:
+Boxes, balls, cylinders, capsules and compounds of them have exact formulas, solid and hollow: a layer is what is inside its outer face less what is inside its inner one. Colliders of a compound that overlap count twice where they do.
+
+Meshes and hulls go by the divergence theorem. Corners at the same place are one, faces that look the wrong way are turned. Under a wall every corner moves inwards so that the faces at it sink by the thickness, which is exact for boxes and prisms until a face has shrunk to nothing.
+
+| Mesh | =LrgMassMesh= | Solid | With thicknesses |
+|------+---------------+-------+------------------|
+| closed | =closed= | exact | wall inside the surface |
+| closed, looking inwards | =inside-out= | turned round, with a warning | the same |
+| with holes: a cup, a box without its lid | =capped= | holes closed with flat fans, with a warning | area times thickness, no lid |
+| a sheet | =flat= | nothing, with a warning | area times thickness |
+
+** What it weighs and why
+:PROPERTIES:
+:CUSTOM_ID: weight-why
+:END:
+=lrg_weight_explain()= gives an array of =LrgWeightLine= (=lrg_weight_line_copy()=, =lrg_weight_line_free()=): parts, their layers with thickness, volume, density and mass, water, loads, fillings, what broke off, and warnings. Everything that is not a part adds up to the parts. =lrg_weight_to_text()= is the same to read, =lrg_weight_component_explain()= and the property =explanation= the same for a thing in a level:
+
+#+begin_example
+Drum                          143.6 kg  128.4 l of 1119 kg/m3
+  steel                          17.7 kg  2.255 l of 7850 kg/m3, 1 mm thick
+  water                         125.9 kg  126.1 l of 998.2 kg/m3
+all                           143.6 kg, 1408 N; balances at 0, -0.1968, 0 m
+#+end_example
+
+It warns of a solid thing above a tonne that may be meant hollow, a shell without a thickness, a wall as thick as the thing, a material nobody knows or that has no density, more than 23000 kg/m^{3}, more water than fits, a filling without room, a mesh with holes, sizes that cannot be metres, and a typed mass that is less than half or more than twice what follows from the material.
+
+** Bodies whose weight changes
+:PROPERTIES:
+:CUSTOM_ID: weight-changes
+:END:
+=lrg_dynamics_world_change_mass()= changes mass, balance point and inertia of a body that moves:
+
+| =LrgDynamicsMassChange= | For | What stays |
+|-------------------------+-----+------------|
+| =leaves= | a load that is lost, a leak, a piece that breaks off | every point goes on as fast as it was; body and what left have together the momentum, spin and energy they had |
+| =joins= | rain, snow, a crate put on; give its velocity | momentum and spin are the sum; energy is lost as in any blow after which two stay together |
+| =shifts= | a dent, a load that slid | momentum and spin; in free flight the balance point stays and the hull gives way |
+
+=LrgWeightLink= (=lrg_weight_link_new()=, =lrg_weight_link_update()=) does it for a body and an =LrgWeight=; the component has one (=lrg_weight_component_get_link()=). Changes below a thousandth wait until they add up. =lrg_weight_component_joins()= says how fast what comes is.
+
+*** Fillings that move
+:PROPERTIES:
+:CUSTOM_ID: weight-fillings
+:END:
+A =liquid= or =loose= filling that leaves some room free becomes an =LrgFilling=, a constraint of the world: its balance point runs on the surface where that of a level liquid lies for each way the thing can be held, so at rest it is exact for any tilt. A liquid swings there as its first standing wave does, \omega^{2} = g q tanh (q h) with q = \pi / L, and calms down by the friction at its walls, as measured in smooth cylinders (Stephens, Leonard and Perry, NASA TN D-1367, 1962): the thicker the liquid and the smaller the tank, the sooner; other shapes go by a cylinder as wide (=lrg_filling_get_frequency()=, =lrg_filling_get_center()=, =lrg_filling_get_velocity()=, =lrg_filling_get_mass()=). Loose stuff holds up to its =rest-angle=. It does not splash, spill or rise up a wall. =lrg_dynamics_world_get_mass()= leaves it out; =lrg_weight_link_get_mass()= and =lrg_weight_component_get_mass()= do not. See also =lrg_weight_link_get_n_fillings()=, =lrg_weight_link_get_filling()=.
+
+** Touching
+:PROPERTIES:
+:CUSTOM_ID: weight-touch
+:END:
+=LrgTouches= (=lrg_touches_get()=, one for each world) makes the bodies it knows touch by their materials: =lrg_touches_set_body_layers()=, =lrg_touches_set_body()=, =lrg_touches_get_body()=, =lrg_touches_set_pair()= for something measured. It uses =lrg_dynamics_world_set_pair_func()=, which a game may use for rules of its own; bodies it does not know keep the numbers of their rigid bodies.
+
+- /Friction/ is the pair's, from the library, and no mean of two numbers: it holds up to =friction-at-rest= and then slides with =friction=. Water changes it, and where one side has =ice= on it the pair with ice is asked, so rubber slides on an icy road as rubber does on ice.
+- /Bounce/ falls with speed: =lrg_touch_get_restitution()=. A gentle blow gives back what the loss factor and the =bounce= of the material leave; that of the one that gives more counts. Wood is pressed across its grain (=grain= of =LrgTouchSide=). Where the softer one yields, inside from a quarter of =lrg_touch_get_yield_speed()= on, a dent takes the rest: its pressure rises from 1.1 to 2.8 times the strength, and in the end the bounce falls with the fourth root of the speed (Johnson, /Contact Mechanics/, 1985, 6.3 and 11.4). Of what is softer than 400 MPa (wood, plastic) =bounce= was measured with its dents, and is a limit; what is as hard as a third of its stiffness (rubber) has none. In a plate or a board the blow also runs away as a wave: =lrg_touch_get_plate_loss()= has what is left by Zener (1941), for layers with a thickness and for boxes thinner than they are wide.
+- /Rolling/: =lrg_touch_get_rolling()= after Greenwood, Minshall and Tabor.
+- /Pressing in/: =lrg_touch_get_depth()= for round things, =lrg_touch_side_get_depth()= for a foot on a mat. They are answers. With =sinking= on, a body goes into what is softer than itself under its own weight, by pressure and stiffness; the shape of the soft one stays, draw the hollow yourself.
+- /How easily it is moved/: =lrg_touch_side_get_mobility()=, metres a second that a blow leaves by newton, for a board that is hit.
+
+=LrgTouchSide= and =LrgTouch= are the numbers of one side (=lrg_touch_side_init()=, =lrg_touch_side_copy()=, =lrg_touch_side_free()=) and of two (=lrg_touch_init()=, =lrg_touch_copy()=, =lrg_touch_free()=).
+
+*** Stacks and heaps
+:PROPERTIES:
+:CUSTOM_ID: weight-stacks
+:END:
+With =weight= on, masses differ by thousands, and a solver that goes from contact to contact does not carry a tonne on a cardboard box: it sank in or was shot out. So where a body stands on a much lighter one (more than =bears= times), the solver counts the light one as heavier for that step; what it weighs for everybody who asks, and what the floor bears, stay true. A tonne of steel on an empty cardboard box, the box on the steel, steel on foam and foam on steel hold at steps from 1/30 to 1/240 s; ten blocks one on the other from 1/60 s.
+
+Bounce is worked out for each point that touches, and only for the blow: things in a heap gain no energy from it.
+
+** Handling
+:PROPERTIES:
+:CUSTOM_ID: weight-handling
+:END:
+=lrg_handling_init()=, or =lrg_weight_component_get_handling()= for a thing in a level, tells what it takes: weight in newtons, the push that makes it slide and that which keeps it sliding, the push at the height of the hands that tips it, which of the two comes first, the slope on which it falls and the work to get it there (=LrgHandling=, =lrg_handling_copy()=, =lrg_handling_free()=).
+
+What people can do: =lrg_handling_get_push_force()= (by the grip of their shoes), =lrg_handling_get_lift_limit()= (NIOSH 1993), =lrg_handling_get_shift()= (how far a load moves the balance). =LrgPusher= (=lrg_pusher_new()=, =lrg_pusher_push()=, =lrg_pusher_release()=, =lrg_pusher_get_force()=) pushes a body with no more than that: a cardboard box goes along, a safe stays. In a level =pusher3d= (=LrgPusherComponent=, =lrg_pusher_component_new()=) on whoever walks does that; =traction=, =body-mass=, =braced= or a =force= say how strong they are, =hands= and =reach= where. A character that is held up says where it wants to go with =lrg_pusher_component_walk()=; =lrg_pusher_component_get_body()= is what they push.
+
+** Others that weigh
+:PROPERTIES:
+:CUSTOM_ID: weight-others
+:END:
+| What | How |
+|------+-----|
+| pieces that break off | a =weight3d= beside =destructible3d= or =destructible-mesh3d=: each has its share, and the rest is lighter |
+| structures | =lrg_layers_fill_destruction_material()= sets the density; =lrg_stress_solver_set_node_mass()=, =lrg_stress_solver_get_node_mass()= when a part is soaked, burnt or loaded |
+| shelves in a level | =shelf3d= (=LrgShelfComponent=, =lrg_shelf_component_new()=) beside a static body that is a box: it bends under what stands and falls on it and breaks. =ends= (=LrgShelfEnds=) =lie= on pegs, are =held= or only =one= is; =bends=, =breaks=, =bend-scale=, =strength-scale=; =lrg_shelf_component_get_load()=, =lrg_shelf_component_get_sag()=, =lrg_shelf_component_get_strain()=, =lrg_shelf_component_is_broken()=, =lrg_shelf_component_break()=, =lrg_shelf_component_restore()=; the signal =broke= |
+| shelves and boards in code | =lrg_shelf_init()= (=LrgShelf=, =lrg_shelf_copy()=, =lrg_shelf_free()=): sag, stress, and what breaks it |
+| ropes and chains | =lrg_handling_get_rope_pull()=: what one that hangs pulls at its higher end |
+| cloth | a =weight3d= beside =cloth3d= in a level; in code =lrg_layers_get_area_mass()= as its =density= |
+| vehicles | =vehicle3d= (=LrgVehicleComponent=, =lrg_vehicle_component_new()=, =lrg_vehicle_component_get_vehicle()=) carries what stands on it (=lrg_vehicle_component_get_load()=); in code =lrg_vehicle_set_load()=, =lrg_vehicle_get_load()=: slower to start and to stop |
+| ragdolls | =ragdoll3d= (=LrgRagdollComponent=, =lrg_ragdoll_component_new()=, =lrg_ragdoll_component_get_ragdoll()=) with =body-mass= and =female=; in code =lrg_physics_asset_set_person_mass()=: each part by de Leva (1996); =lrg_body_segment_get_share()=, =lrg_body_segment_from_bone()= |
+
+The first four and =shelf3d= need =weight= on. A shelf bends as a beam does (Euler and Bernoulli) under loads where they stand. What falls on it presses 1 + \sqrt{1 + v^{2} / (g \delta)} times as hard as it weighs (Roark), \delta being how far it would hang under the thing at rest.
+
+** In the editor
+:PROPERTIES:
+:CUSTOM_ID: weight-editor
+:END:
+The panel /Weight/ (=LrgEditorWeightPanel=, =View > Panels=, action =weight.show-panel=) shows for the selected thing what it weighs and why: parts, layers, volumes, water, fillings and warnings, also while =weight= is off, which it then says. Below are the switches of the level and of the project (=lrg_editor_weight_panel_set_switch()=, =lrg_editor_weight_panel_get_switch()=; =lrg_editor_weight_panel_new()=, =lrg_editor_weight_panel_get_mass()=, =lrg_editor_weight_panel_get_lines()= and =lrg_editor_weight_panel_get_advice()= for tools); all can be undone, and those of the project are written to =project.ryaml= at once (=lrg_project_set_material_parts()=, =lrg_project_get_material_parts()=).
+
+** What it costs
+:PROPERTIES:
+:CUSTOM_ID: weight-cost
+:END:
+Nothing where it is not used. The numbers are in [[#weight-speed][Speed]] below; a thing whose state does not change costs a comparison a step, one that slides or bounces a look into a table for each contact.
+
+** Speed
+:PROPERTIES:
+:CUSTOM_ID: weight-speed
+:END:
+=weight --bench= (=examples/=), 2000 boxes that lie on a floor, by body and step of 1/60 s, on a machine that also did other things:
+
+| | \mu{}s |
+|-+----|
+| the step of a body whose mass is typed in | 1.6 to 3.7 |
+| keeping up with a weight that does not change | 0.023 |
+| the same, wetter at every step | 0.26 |
+| friction and bounce from materials, for each body that lies on something | up to 1 |
+| making the weight of a thing, once | 1 to 3 |
+| half a box of water that swings | 1.4 |
+| half a drum of water that swings | 3.4 |
+
+The first row depends on the numbers and not on the work: in a pile that comes to rest speeds shrink to 10^{-40} m/s, and processors take a hundred times as long for numbers that small. While =weight= or =friction= is on, the solver takes speeds below 10^{-15} for none, and the step takes 1.5 to 1.6 \mu{}s with friction from materials included. With both off nothing is changed, not even that. A whole level of 1000 boxes, with everything else a level does, took 10 to 15 \mu{}s a box, with and without weight.
+
+** What it does not do
+:PROPERTIES:
+:CUSTOM_ID: weight-limits
+:END:
+- /How far things come back/ is within 0.03 of what was measured for 2 and 4 mm balls of glass on stainless steel and brass, within 0.03 for steel on concrete and stainless steel (Sandeep and others 2019, 2020; [[https://hypertextbook.com/facts/2006/restitution.shtml][The Physics Factbook]]), and nothing in the law comes from these. Too lively are a marble on concrete, 0.72 for 0.66 (one series of a school, concrete whose hardness nobody gave), and hard steel on brass, 0.62 for 0.54. The hardness of granite in the library is a rule and low, so that steel on granite comes back less than it should. Nothing published was found for steel on wood. A pair that was measured goes in with =bounce= of the pair or =lrg_touches_set_pair()=.
+- A shelf breaks at the strength of a slow test, also under a blow, where wood holds somewhat more. How hard a surface is for a blow, which is over a million times sooner than a test, follows from =strength-by-decade= where a material has it.
+- A broken shelf of a save is broken again with the first step after it was read. A shelf breaks across, at one place, and its halves are straight; a shelf that is soaked is not weaker unless its material says so.
+- Ten blocks one on the other fall over at steps of 1/30 s.
+- A body that rolls down into =sinking= stuff meets no hollow: the resistance of rolling on mud is that of the pair.
+- Rust that stays on is heavier than the steel it was; here what is =lost= is gone.
+- A closed tank that is quite full of water turns as if it were frozen; one that is not turns as if the water did not turn at all. The truth is between.
+- Friction of rolling cylinders and capsules is that of a ball of their radius.
+- The 2D physics takes masses as before.
+
+=lrg_touch_get_time()= says how long two things touch when they meet at a speed: a short blow sounds bright, a long one dull.
+
+GTypes: =lrg_shelf_ends_get_type()=, =lrg_layers_get_type()=, =lrg_mass_get_type()=, =lrg_mass_mesh_get_type()=, =lrg_weight_filling_get_type()=, =lrg_weight_line_get_type()=, =lrg_weight_line_kind_get_type()=, =lrg_touch_get_type()=, =lrg_touch_side_get_type()=, =lrg_handling_get_type()=, =lrg_shelf_get_type()=, =lrg_body_segment_get_type()=, =lrg_dynamics_mass_change_get_type()=; errors of texts: =lrg_layers_error_quark()=, =lrg_weight_settings_error_quark()=.

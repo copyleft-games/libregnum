@@ -57,6 +57,9 @@ typedef struct
 	gdouble action_time;     /* ms until it is closed again */
 	gdouble rate;            /* rounds a minute */
 	gdouble magazine;
+	gdouble bullet_strength; /* MPa */
+	gdouble twist;           /* mm for one turn, to the right */
+	gdouble wear;            /* 0 a good barrel, 1 one that turns nothing */
 } Numbers;
 
 struct _LrgShotProfile
@@ -102,7 +105,10 @@ static const Field fields[] = {
 	{ "action-speed", "With which it hits its stop, in m/s", F (action_speed), 0.0, 50.0 },
 	{ "action-time", "Until it has closed again, in ms", F (action_time), 1.0, 5000.0 },
 	{ "rate", "Rounds a minute it can fire", F (rate), 1.0, 10000.0 },
-	{ "magazine", "Rounds it holds", F (magazine), 1.0, 100000.0 }
+	{ "magazine", "Rounds it holds", F (magazine), 1.0, 100000.0 },
+	{ "bullet-strength", "At which its body begins to flow, in MPa: 100 for a jacketed lead core, 2000 for one of hard steel, 0 for one that never does", F (bullet_strength), 0.0, 1e5 },
+	{ "twist", "In which its barrel turns a bullet round once, in mm; below 0 to the left, 0 for a smooth one", F (twist), -1e5, 1e5 },
+	{ "barrel-wear", "Share of that turning it no longer gives: 0 for a good barrel; worn out, or bored for a wider bullet, near 1", F (wear), 0.0, 1.0 }
 };
 
 #define N_FIELDS G_N_ELEMENTS (fields)
@@ -120,25 +126,26 @@ typedef struct
  * Audiology 57, 2018) measured at the ear, slower and rounder; their shape is
  * an estimate.  Bullets, casings and actions are the usual ones of the
  * cartridge and weapon; "bullet-reach" from the makers' tables of speed at
- * 100 m; masses and speeds of actions are estimates.
+ * 100 m; masses and speeds of actions are estimates, and so is the strength of
+ * the bullets.  Twists are the usual ones: one turn in 10, 16, 18.75, 7 and 12 inches.
  */
 static const Preset presets[] = {
 	{ "pistol-9mm", { 1900.0, 4300.0, 0.42, 1100.0, 15.0, 0.0, 0.7,
-	    8.0, 9.01, 15.0, 360.0, 480.0, 1.0, 0.0, 3.9, 9.6, 19.0, 0.35, 0.35, 4.5, 45.0, 1100.0, 17.0 } },
+	    8.0, 9.01, 15.0, 360.0, 480.0, 1.0, 0.0, 3.9, 9.6, 19.0, 0.35, 0.35, 4.5, 45.0, 1100.0, 17.0, 100.0, 250.0, 0.0 } },
 	{ "pistol-45", { 2700.0, 5400.0, 0.42, 900.0, 12.0, 0.0, 0.7,
-	    14.9, 11.5, 17.0, 253.0, 900.0, 1.0, 0.0, 5.7, 11.9, 22.8, 0.33, 0.40, 4.5, 50.0, 900.0, 8.0 } },
+	    14.9, 11.5, 17.0, 253.0, 900.0, 1.0, 0.0, 5.7, 11.9, 22.8, 0.33, 0.40, 4.5, 50.0, 900.0, 8.0, 100.0, 406.0, 0.0 } },
 	{ "revolver-357", { 3500.0, 7000.0, 0.55, 1900.0, 6.0, 0.55, 0.7,
-	    8.1, 9.07, 15.5, 440.0, 420.0, 1.0, 0.0, 0.0, 9.6, 33.0, 0.35, 0.0, 0.0, 100.0, 200.0, 6.0 } },
+	    8.1, 9.07, 15.5, 440.0, 420.0, 1.0, 0.0, 0.0, 9.6, 33.0, 0.35, 0.0, 0.0, 100.0, 200.0, 6.0, 100.0, 476.0, 0.0 } },
 	{ "rifle-556", { 4200.0, 6500.0, 0.55, 1400.0, 20.0, 0.0, 0.7,
-	    4.0, 5.70, 23.0, 930.0, 950.0, 1.0, 0.0, 6.0, 9.6, 44.7, 0.45, 0.30, 5.5, 60.0, 750.0, 30.0 } },
+	    4.0, 5.70, 23.0, 930.0, 950.0, 1.0, 0.0, 6.0, 9.6, 44.7, 0.45, 0.30, 5.5, 60.0, 750.0, 30.0, 100.0, 178.0, 0.0 } },
 	{ "rifle-308", { 4500.0, 7500.0, 0.65, 900.0, 20.0, 0.0, 0.7,
-	    11.3, 7.82, 32.0, 800.0, 1300.0, 1.0, 0.0, 11.5, 11.9, 51.2, 0.45, 0.45, 5.0, 70.0, 650.0, 20.0 } },
+	    11.3, 7.82, 32.0, 800.0, 1300.0, 1.0, 0.0, 11.5, 11.9, 51.2, 0.45, 0.45, 5.0, 70.0, 650.0, 20.0, 100.0, 305.0, 0.0 } },
 	{ "shotgun-12", { 3300.0, 6500.0, 1.05, 1000.0, 7.0, 0.0, 0.7,
-	    3.5, 8.4, 8.4, 400.0, 190.0, 9.0, 1.7, 9.0, 20.3, 60.0, 0.60, 0.0, 0.0, 400.0, 100.0, 6.0 } },
+	    3.5, 8.4, 8.4, 400.0, 190.0, 9.0, 1.7, 9.0, 20.3, 60.0, 0.60, 0.0, 0.0, 400.0, 100.0, 6.0, 30.0, 0.0, 0.0 } },
 	{ "pistol-9mm-suppressed", { 150.0, 210.0, 0.7, 70.0, 6.0, 0.0, 1.0,
-	    9.5, 9.01, 16.5, 300.0, 900.0, 1.0, 0.0, 3.9, 9.6, 19.0, 0.35, 0.35, 4.0, 48.0, 1000.0, 17.0 } },
+	    9.5, 9.01, 16.5, 300.0, 900.0, 1.0, 0.0, 3.9, 9.6, 19.0, 0.35, 0.35, 4.0, 48.0, 1000.0, 17.0, 100.0, 250.0, 0.0 } },
 	{ "rifle-556-suppressed", { 330.0, 480.0, 1.0, 110.0, 8.0, 0.0, 1.0,
-	    4.0, 5.70, 23.0, 930.0, 950.0, 1.0, 0.0, 6.0, 9.6, 44.7, 0.45, 0.30, 6.0, 55.0, 800.0, 30.0 } }
+	    4.0, 5.70, 23.0, 930.0, 950.0, 1.0, 0.0, 6.0, 9.6, 44.7, 0.45, 0.30, 6.0, 55.0, 800.0, 30.0, 100.0, 178.0, 0.0 } }
 };
 
 static const gchar *const preset_names[] = {

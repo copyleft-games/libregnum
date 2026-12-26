@@ -1,0 +1,40 @@
+# first.rlevel - the yard at the start of docs/modules/substance/start.org, which shows
+# this file; tests/test-materials-whole.c compares the two and plays it.
+#
+# Copyright 2026 Ben Doty
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: level
+name: first
+default_view: 3d
+materials: {weight: on, impacts: on, heat: {factor: 30, on: on, shows: 1}}
+nodes:
+  - name: Air
+    transform: {location: [0, 1.4, 0]}
+    components: [{type: air3d, props: {quality: low, size-x: 8, size-y: 4, size-z: 8, microphone: phone}}]
+  - name: Everything that falls
+    components: [{type: air-contacts3d}]
+  - name: Camera
+    transform: {location: [0, 1.5, 3.6], rotation: [-0.2, 0, 0]}
+    visual: {kind: camera}
+    components: [{type: audio-listener}]
+  - name: Sun
+    transform: {location: [0, 5, 0], rotation: [-0.8, 0.6, 0]}
+    visual: {kind: light, params: {light_type: directional, intensity: 1.2}}
+  - name: Ground
+    transform: {location: [0, -0.1, 0]}
+    visual: {kind: primitive, primitive: cube, params: {size_x: 8, size_y: 0.2, size_z: 8}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [4, 0.1, 4]}]}
+    components: [{type: weight3d, props: {made-of: concrete}}]
+  - name: Brazier
+    transform: {location: [-1.2, 0.2, 0]}
+    components: [{type: fire3d, props: {temperature: 1100, radius: 0.3}}]
+  - name: Log
+    transform: {location: [-1.2, 0.7, 0]}
+    visual: {kind: primitive, primitive: cube, params: {size_x: 0.9, size_y: 0.12, size_z: 0.12}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.45, 0.06, 0.06]}]}
+    components: [{type: weight3d, props: {made-of: pine}}]
+  - name: Bar
+    transform: {location: [0.9, 1.6, 0], rotation: [0.2, 0.3, 0.1]}
+    visual: {kind: primitive, primitive: cube, params: {size_x: 0.6, size_y: 0.02, size_z: 0.04}}
+    physics: {body: dynamic, shapes: [{kind: box, half_extents: [0.3, 0.01, 0.02]}]}
+    components: [{type: weight3d, props: {made-of: mild-steel}}]

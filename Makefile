@@ -161,6 +161,7 @@ PUBLIC_HEADERS := \
 	src/destruction/lrg-debris-manager.h \
 	src/destruction/lrg-fire-profile.h \
 	src/destruction/lrg-fire-system.h \
+	src/destruction/lrg-fire-component.h \
 	src/destruction/lrg-destruction-world.h \
 	src/destruction/lrg-destruction-effects.h \
 	src/destruction/lrg-stress-solver.h \
@@ -570,6 +571,7 @@ PUBLIC_HEADERS := \
 	src/world3d/components/lrg-animator-component3d.h \
 	src/world3d/components/lrg-sequence-component.h \
 	src/world3d/components/lrg-rigid-body-component.h \
+	src/world3d/components/lrg-ragdoll-component.h \
 	src/world3d/components/lrg-collider-component3d.h \
 	src/world3d/components/lrg-joint-component.h \
 	src/world3d/components/lrg-cloth-component.h \
@@ -612,6 +614,14 @@ PUBLIC_HEADERS := \
 	src/animation/lrg-motion.h \
 	src/person/lrg-person.h \
 	src/person/lrg-person-component.h \
+	src/substance/lrg-substance-property.h \
+	src/substance/lrg-substance-ask.h \
+	src/substance/lrg-substance.h \
+	src/substance/lrg-substance-pair.h \
+	src/substance/lrg-substance-library.h \
+	src/substance/lrg-substance-parts.h \
+	src/substance/lrg-substance-bridge.h \
+	src/substance/lrg-made-of.h \
 	src/air/lrg-air-material.h \
 	src/air/lrg-air-surface-component.h \
 	src/air/lrg-air-grid.h \
@@ -658,9 +668,33 @@ PUBLIC_HEADERS := \
 	src/liquid/lrg-liquid-sound.h \
 	src/liquid/lrg-liquid-bubbles.h \
 	src/liquid/lrg-liquid-bubbles-component.h \
+	src/substance/lrg-sessile.h \
+	src/substance/lrg-surface-drops.h \
+	src/substance/lrg-surface-drops-join.h \
+	src/substance/lrg-surface-drops-renderer.h \
+	src/substance/lrg-surface-drops-component.h \
+	src/substance/lrg-climate.h \
+	src/substance/lrg-ageing-settings.h \
+	src/substance/lrg-ageing-component.h \
+	src/substance/lrg-melt-pool.h \
+	src/substance/lrg-ageing-law.h \
+	src/substance/lrg-ageing.h \
+	src/substance/lrg-heating.h \
+	src/substance/lrg-heating-join.h \
+	src/substance/lrg-ageing-join.h \
+	src/substance/lrg-ageing-map.h \
 	src/bond/lrg-volatility.h \
 	src/bond/lrg-bond.h \
 	src/bond/lrg-bond-component.h \
+	src/substance/lrg-condition-kinds.h \
+	src/substance/lrg-condition-history.h \
+	src/substance/lrg-condition-surface.h \
+	src/substance/lrg-condition-settings.h \
+	src/substance/lrg-condition-traits.h \
+	src/substance/lrg-condition.h \
+	src/substance/lrg-condition-store.h \
+	src/substance/lrg-condition-component.h \
+	src/substance/lrg-condition-look.h \
 	src/depth/lrg-sea-column.h \
 	src/depth/lrg-depth-ears.h \
 	src/depth/lrg-hull-wall.h \
@@ -671,6 +705,46 @@ PUBLIC_HEADERS := \
 	src/depth/lrg-hull-component.h \
 	src/depth/lrg-hull-mount-component.h \
 	src/depth/lrg-ship-component.h \
+	src/substance/lrg-failure-settings.h \
+	src/substance/lrg-failure.h \
+	src/substance/lrg-failure-level-component.h \
+	src/substance/lrg-ballistics.h \
+	src/substance/lrg-flight.h \
+	src/substance/lrg-glance.h \
+	src/substance/lrg-wound-settings.h \
+	src/substance/lrg-anatomy.h \
+	src/substance/lrg-bleeding.h \
+	src/substance/lrg-blood.h \
+	src/substance/lrg-wound-component.h \
+	src/substance/lrg-failure-sheet.h \
+	src/substance/lrg-failure-component.h \
+	src/substance/lrg-failure-voxels.h \
+	src/substance/lrg-failure-net.h \
+	src/substance/lrg-stuff.h \
+	src/substance/lrg-grain.h \
+	src/substance/lrg-measured-curve.h \
+	src/substance/lrg-section.h \
+	src/substance/lrg-substance-bench.h \
+	src/substance/lrg-substance-edit.h \
+	src/substance/lrg-substance-test.h \
+	src/substance/lrg-laminate.h \
+	src/substance/lrg-sounding-plate.h \
+	src/substance/lrg-fastening.h \
+	src/substance/lrg-fastened.h \
+	src/substance/lrg-strike.h \
+	src/substance/lrg-driven.h \
+	src/substance/lrg-driven-component.h \
+	src/substance/lrg-strike-level.h \
+	src/substance/lrg-strap.h \
+	src/substance/lrg-change.h \
+	src/substance/lrg-changing.h \
+	src/substance/lrg-joined-beam.h \
+	src/substance/lrg-joinery.h \
+	src/substance/lrg-heap.h \
+	src/substance/lrg-fastening-component.h \
+	src/substance/lrg-strap-component.h \
+	src/substance/lrg-change-component.h \
+	src/substance/lrg-heap-component.h \
 	src/ocean/lrg-sea.h \
 	src/ocean/lrg-sea-patch.h \
 	src/ocean/lrg-surf.h \
@@ -682,6 +756,17 @@ PUBLIC_HEADERS := \
 	src/ocean/lrg-swimmer-component.h \
 	src/ocean/lrg-deck-water.h \
 	src/ocean/lrg-raft-component.h \
+	src/substance/lrg-layers.h \
+	src/substance/lrg-mass.h \
+	src/substance/lrg-weight.h \
+	src/substance/lrg-touch.h \
+	src/substance/lrg-filling.h \
+	src/substance/lrg-handling.h \
+	src/substance/lrg-weight-component.h \
+	src/substance/lrg-weight-settings.h \
+	src/substance/lrg-pusher-component.h \
+	src/substance/lrg-shelf-component.h \
+	src/substance/lrg-weight-condition.h \
 	src/groom/lrg-groom-shape.h \
 	src/groom/lrg-instance-set.h \
 	src/groom/lrg-scatter.h \
@@ -766,6 +851,7 @@ PUBLIC_HEADERS := \
 	src/building/lrg-building-ui.h \
 	src/vehicle/lrg-wheel.h \
 	src/vehicle/lrg-vehicle.h \
+	src/vehicle/lrg-vehicle-component.h \
 	src/vehicle/lrg-vehicle-controller.h \
 	src/vehicle/lrg-vehicle-camera.h \
 	src/vehicle/lrg-vehicle-audio.h \
@@ -1249,6 +1335,7 @@ SOURCES := \
 	src/destruction/lrg-debris-manager.c \
 	src/destruction/lrg-fire-profile.c \
 	src/destruction/lrg-fire-system.c \
+	src/destruction/lrg-fire-component.c \
 	src/destruction/lrg-destruction-world.c \
 	src/destruction/lrg-destruction-effects.c \
 	src/destruction/lrg-stress-solver.c \
@@ -1657,6 +1744,7 @@ SOURCES := \
 	src/world3d/lrg-level3d.c \
 	src/world3d/lrg-entity3d.c \
 	src/world3d/lrg-world3d.c \
+	src/world3d/lrg-world3d-presses.c \
 	src/world3d/lrg-world3d-renderer.c \
 	src/world3d/lrg-render-quality.c \
 	src/world3d/lrg-realtime.c \
@@ -1675,6 +1763,7 @@ SOURCES := \
 	src/world3d/components/lrg-animator-component3d.c \
 	src/world3d/components/lrg-sequence-component.c \
 	src/world3d/components/lrg-rigid-body-component.c \
+	src/world3d/components/lrg-ragdoll-component.c \
 	src/world3d/components/lrg-collider-component3d.c \
 	src/world3d/components/lrg-joint-component.c \
 	src/world3d/components/lrg-cloth-component.c \
@@ -1732,6 +1821,20 @@ SOURCES := \
 	src/animation/lrg-motion.c \
 	src/person/lrg-person.c \
 	src/person/lrg-person-component.c \
+	src/person/lrg-person-limp.c \
+	src/substance/lrg-substance-unit.c \
+	src/substance/lrg-substance-rule.c \
+	src/substance/lrg-substance-property.c \
+	src/substance/lrg-substance-file.c \
+	src/substance/lrg-substance-value.c \
+	src/substance/lrg-substance.c \
+	src/substance/lrg-substance-pair.c \
+	src/substance/lrg-substance-library.c \
+	src/substance/lrg-substance-parts.c \
+	src/substance/lrg-substance-level.c \
+	src/substance/lrg-substance-bridge.c \
+	src/substance/lrg-made-of.c \
+	src/substance/lrg-made-of-fire.c \
 	src/air/lrg-air-material.c \
 	src/air/lrg-air-surface-component.c \
 	src/air/lrg-air-snapshot.c \
@@ -1793,13 +1896,41 @@ SOURCES := \
 	src/liquid/lrg-liquid-matter.c \
 	src/liquid/lrg-liquid-renderer.c \
 	src/liquid/lrg-liquid-sound.c \
+	src/graphics/lrg-scene-copy.c \
+	src/substance/lrg-sessile.c \
+	src/substance/lrg-surface-drops.c \
+	src/substance/lrg-surface-drops-join.c \
+	src/substance/lrg-surface-drops-renderer.c \
+	src/substance/lrg-surface-drops-component.c \
 	src/liquid/lrg-liquid-bubbles.c \
 	src/liquid/lrg-liquid-bubbles-component.c \
+	src/substance/lrg-climate.c \
+	src/substance/lrg-ageing-settings.c \
+	src/substance/lrg-ageing-component.c \
+	src/substance/lrg-melt-pool.c \
+	src/substance/lrg-ageing-level.c \
+	src/substance/lrg-ageing-law.c \
+	src/substance/lrg-ageing-laws.c \
+	src/substance/lrg-ageing.c \
+	src/substance/lrg-heating.c \
+	src/substance/lrg-heating-join.c \
+	src/substance/lrg-ageing-join.c \
+	src/substance/lrg-ageing-map.c \
 	src/bond/lrg-volatility.c \
 	src/bond/lrg-bond.c \
 	src/bond/lrg-bond-life.c \
 	src/bond/lrg-bond-tanks.c \
 	src/bond/lrg-bond-component.c \
+	src/substance/lrg-condition-kinds.c \
+	src/substance/lrg-condition-history.c \
+	src/substance/lrg-condition-surface.c \
+	src/substance/lrg-condition-flow.c \
+	src/substance/lrg-condition-settings.c \
+	src/substance/lrg-condition-traits.c \
+	src/substance/lrg-condition.c \
+	src/substance/lrg-condition-store.c \
+	src/substance/lrg-condition-component.c \
+	src/substance/lrg-condition-look.c \
 	src/depth/lrg-sea-column.c \
 	src/depth/lrg-depth-ears.c \
 	src/depth/lrg-hull-wall.c \
@@ -1813,10 +1944,70 @@ SOURCES := \
 	src/depth/lrg-hull-component.c \
 	src/depth/lrg-hull-mount-component.c \
 	src/depth/lrg-ship-component.c \
+	src/substance/lrg-make-parts.c \
+	src/substance/lrg-stuff.c \
+	src/substance/lrg-grain.c \
+	src/substance/lrg-measured-curve.c \
+	src/substance/lrg-section.c \
+	src/substance/lrg-substance-bench.c \
+	src/substance/lrg-substance-bench-tests.c \
+	src/substance/lrg-substance-bench-time.c \
+	src/substance/lrg-substance-edit.c \
+	src/substance/lrg-substance-test.c \
+	src/substance/lrg-laminate.c \
+	src/substance/lrg-sounding-plate.c \
+	src/substance/lrg-fastening.c \
+	src/substance/lrg-fastening-laws.c \
+	src/substance/lrg-fastened.c \
+	src/substance/lrg-firmness.c \
+	src/substance/lrg-strike.c \
+	src/substance/lrg-driven.c \
+	src/substance/lrg-driven-component.c \
+	src/substance/lrg-strike-level.c \
+	src/substance/lrg-strike-ways.c \
+	src/substance/lrg-strike-settings.c \
+	src/substance/lrg-strap.c \
+	src/substance/lrg-change-laws.c \
+	src/substance/lrg-change.c \
+	src/substance/lrg-changing.c \
+	src/substance/lrg-joined-beam.c \
+	src/substance/lrg-joinery.c \
+	src/substance/lrg-heap.c \
+	src/substance/lrg-make-condition.c \
+	src/substance/lrg-make-level.c \
+	src/substance/lrg-fastening-component.c \
+	src/substance/lrg-strap-component.c \
+	src/substance/lrg-change-component.c \
+	src/substance/lrg-heap-component.c \
 	src/depth/lrg-hull-parts.c \
 	src/depth/lrg-hull-shape.c \
 	src/depth/lrg-hull-look.c \
 	src/depth/lrg-hull-spray.c \
+	src/substance/lrg-failure-settings.c \
+	src/substance/lrg-failure-level-component.c \
+	src/substance/lrg-ballistics.c \
+	src/substance/lrg-flight.c \
+	src/substance/lrg-glance.c \
+	src/substance/lrg-glance-world.c \
+	src/substance/lrg-wound-settings.c \
+	src/substance/lrg-anatomy.c \
+	src/substance/lrg-bleeding.c \
+	src/substance/lrg-blood.c \
+	src/substance/lrg-blood-floor.c \
+	src/substance/lrg-wound-cloth.c \
+	src/substance/lrg-wound-world.c \
+	src/substance/lrg-wound-component.c \
+	src/substance/lrg-failure.c \
+	src/substance/lrg-failure-ways.c \
+	src/substance/lrg-failure-loads.c \
+	src/substance/lrg-failure-sheet-mesh.c \
+	src/substance/lrg-failure-sheet.c \
+	src/substance/lrg-failure-skin.c \
+	src/substance/lrg-failure-pieces.c \
+	src/substance/lrg-failure-component.c \
+	src/substance/lrg-failure-voxels.c \
+	src/substance/lrg-failure-net.c \
+	src/substance/lrg-failure-coupling.c \
 	src/ocean/lrg-sea.c \
 	src/ocean/lrg-sea-patch.c \
 	src/ocean/lrg-surf.c \
@@ -1829,6 +2020,18 @@ SOURCES := \
 	src/ocean/lrg-swimmer-component.c \
 	src/ocean/lrg-deck-water.c \
 	src/ocean/lrg-raft-component.c \
+	src/substance/lrg-layers.c \
+	src/substance/lrg-mass.c \
+	src/substance/lrg-weight-solid.c \
+	src/substance/lrg-weight.c \
+	src/substance/lrg-touch.c \
+	src/substance/lrg-filling.c \
+	src/substance/lrg-handling.c \
+	src/substance/lrg-weight-component.c \
+	src/substance/lrg-weight-settings.c \
+	src/substance/lrg-pusher-component.c \
+	src/substance/lrg-shelf-component.c \
+	src/substance/lrg-weight-condition.c \
 	src/groom/lrg-groom-util.c \
 	src/groom/lrg-groom-shape.c \
 	src/groom/lrg-instance-set.c \
@@ -1915,6 +2118,7 @@ SOURCES := \
 	src/building/lrg-building-ui.c \
 	src/vehicle/lrg-wheel.c \
 	src/vehicle/lrg-vehicle.c \
+	src/vehicle/lrg-vehicle-component.c \
 	src/vehicle/lrg-vehicle-controller.c \
 	src/vehicle/lrg-vehicle-camera.c \
 	src/vehicle/lrg-vehicle-audio.c \
@@ -2525,6 +2729,8 @@ SOURCES += \
 	src/editor/lrg-editor-destruction.c \
 	src/editor/lrg-editor-air.c \
 	src/editor/lrg-editor-server-air.c \
+	src/editor/lrg-editor-bench.c \
+	src/editor/lrg-editor-server-bench.c \
 	src/editor/lrg-editor-server-destruction.c \
 	src/editor/lrg-editor-job.c \
 	src/editor/lrg-editor-pixel-document.c \
@@ -2608,6 +2814,9 @@ PUBLIC_HEADERS += \
 	src/editor/ui/lrg-editor-sculpt-panel.h \
 	src/editor/ui/lrg-editor-destruction-panel.h \
 	src/editor/ui/lrg-editor-air-panel.h \
+	src/editor/ui/lrg-editor-materials-panel.h \
+	src/editor/ui/lrg-editor-weight-panel.h \
+	src/editor/ui/lrg-editor-bench-panel.h \
 	src/editor/ui/lrg-editor-render-panel.h \
 	src/editor/ui/data/lrg-editor-pixel-editor.h \
 	src/editor/ui/lrg-editor-mixer-panel.h \
@@ -2675,6 +2884,10 @@ SOURCES += \
 	src/editor/ui/lrg-editor-sculpt-panel.c \
 	src/editor/ui/lrg-editor-destruction-panel.c \
 	src/editor/ui/lrg-editor-air-panel.c \
+	src/editor/ui/lrg-editor-materials-panel.c \
+	src/editor/ui/lrg-editor-weight-panel.c \
+	src/editor/ui/lrg-editor-bench-panel.c \
+	src/editor/ui/lrg-editor-bench-plot.c \
 	src/editor/ui/lrg-editor-render-panel.c \
 	src/editor/ui/data/lrg-editor-pixel-editor.c \
 	src/editor/ui/lrg-editor-mixer-panel.c \
@@ -2806,6 +3019,7 @@ ifeq ($(BUILD_TOOLS),1)
 ifeq ($(BUILD_SHARED),1)
 	@$(MAKE) --no-print-directory lrgldr
 	@$(MAKE) --no-print-directory lrgpack
+	@$(MAKE) --no-print-directory lrgmaterial
 ifeq ($(BUILD_EDITOR_UI),1)
 	@$(MAKE) --no-print-directory lrgeditor
 endif
@@ -3525,6 +3739,17 @@ $(LRGPACK_BIN): src/launcher/lrgpack.c $(LIBOUTDIR)/$(LIB_SHARED)
 	@$(MKDIR_P) $(dir $@)
 	@$(CC) $(LRGLDR_CFLAGS) -o $@ $< $(LRGLDR_LIBS)
 
+# lrgmaterial: tests and reports of material files. Same linkage as lrgldr.
+LRGMATERIAL_BIN := $(BUILDDIR)/lrgmaterial$(EXE_EXT)
+
+.PHONY: lrgmaterial
+lrgmaterial: lib-shared $(LRGMATERIAL_BIN)
+
+$(LRGMATERIAL_BIN): src/launcher/lrgmaterial.c $(LIBOUTDIR)/$(LIB_SHARED)
+	$(call print_link,lrgmaterial)
+	@$(MKDIR_P) $(dir $@)
+	@$(CC) $(LRGLDR_CFLAGS) -o $@ $< $(LRGLDR_LIBS)
+
 # =============================================================================
 # lrgeditor (the level / scene / world editor application)
 # =============================================================================
@@ -3670,7 +3895,7 @@ test-emacs: lrgeditor
 # lrgeditorctl against a headless lrgeditor: every verb, apply/edit,
 # events, and both MCP servers (bridge and in-process).
 .PHONY: test-editorctl
-test-editorctl: lrgeditor lrgeditorctl
+test-editorctl: lrgeditor lrgeditorctl lrgmaterial
 	@tests/editorctl-smoke.sh $(BUILDDIR)
 
 # Drives a real lrgeditor window with real X events (Xvfb + xdotool) and
@@ -3736,6 +3961,7 @@ DOCS_CHECK_HEADERS := src/scripting/lrg-script-debugger.h src/scripting/lrg-scri
 	$(filter-out %-private.h,$(wildcard src/groom/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/air/*.h)) src/graphics/lrg-gpu-compute.h \
 	$(filter-out %-private.h,$(filter-out %-glsl.h,$(wildcard src/liquid/*.h))) \
+	$(filter-out %-private.h,$(wildcard src/substance/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/bond/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/depth/*.h)) \
 	$(filter-out %-private.h,$(wildcard src/ocean/*.h)) \
@@ -3801,9 +4027,11 @@ endif
 ifeq ($(BUILD_SHARED),1)
 	@$(MAKE) --no-print-directory lrgldr
 	@$(MAKE) --no-print-directory lrgpack
+	@$(MAKE) --no-print-directory lrgmaterial
 	@$(MKDIR_P) $(DESTDIR)$(BINDIR)
 	$(INSTALL_PROGRAM) $(LRGLDR_BIN) $(DESTDIR)$(BINDIR)/
 	$(INSTALL_PROGRAM) $(LRGPACK_BIN) $(DESTDIR)$(BINDIR)/
+	$(INSTALL_PROGRAM) $(LRGMATERIAL_BIN) $(DESTDIR)$(BINDIR)/
 ifeq ($(BUILD_EDITOR_UI),1)
 	@$(MAKE) --no-print-directory lrgeditor
 	$(INSTALL_PROGRAM) $(LRG_EDITOR_BIN) $(DESTDIR)$(BINDIR)/
@@ -3813,6 +4041,10 @@ ifeq ($(BUILD_EDITOR_UI),1)
 	$(INSTALL_DATA) data/editor/themes/catppuccin-macchiato.yaml data/editor/themes/catppuccin-frappe.yaml $(DESTDIR)$(DATADIR)/libregnum/editor/themes/
 endif
 endif
+	# The materials of the engine: text files that games and mods may build on
+	@$(MKDIR_P) $(DESTDIR)$(DATADIR)/libregnum/materials $(DESTDIR)$(DATADIR)/libregnum/changes
+	$(INSTALL_DATA) data/materials/*.yaml $(DESTDIR)$(DATADIR)/libregnum/materials/
+	$(INSTALL_DATA) data/changes/*.yaml $(DESTDIR)$(DATADIR)/libregnum/changes/
 ifeq ($(BUILD_EDITOR),1)
 	@$(MAKE) --no-print-directory lrgeditorctl
 	@$(MKDIR_P) $(DESTDIR)$(BINDIR)
@@ -3857,8 +4089,10 @@ uninstall:
 	$(RM) $(DESTDIR)$(PKGCONFIGDIR)/$(PC_FILE)
 	$(RM) $(DESTDIR)$(BINDIR)/lrgldr$(EXE_EXT)
 	$(RM) $(DESTDIR)$(BINDIR)/lrgpack$(EXE_EXT)
+	$(RM) $(DESTDIR)$(BINDIR)/lrgmaterial$(EXE_EXT)
 	$(RM) $(DESTDIR)$(BINDIR)/lrgeditor$(EXE_EXT)
 	$(RM) $(DESTDIR)$(DATADIR)/emacs/site-lisp/libregnum.el
+	$(RM) -r $(DESTDIR)$(DATADIR)/libregnum/materials $(DESTDIR)$(DATADIR)/libregnum/changes
 	$(RM) $(DESTDIR)$(DATADIR)/libregnum/editor/themes/catppuccin-macchiato.yaml $(DESTDIR)$(DATADIR)/libregnum/editor/themes/catppuccin-frappe.yaml
 	$(RM) $(DESTDIR)$(BINDIR)/lrgeditorctl$(EXE_EXT)
 	$(RM) $(DESTDIR)$(DATADIR)/bash-completion/completions/lrgeditorctl

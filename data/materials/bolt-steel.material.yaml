@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: material
+title: Steel of bolts, class 8.8
+based-on: hard-steel
+about: Quenched and tempered. The first number of the class is a hundredth of its strength in MPa, the second a tenth of what of it is yield strength.
+yield-strength: 640 MPa
+tensile-strength: 800 MPa
+shear-strength: 480 MPa
+strain-at-break: 0.12
+sources:
+  ISO 898-1, class 8.8: yield-strength, tensile-strength, strain-at-break
+  EN 1993-1-8 table 3.4, 0.6 of its tensile strength: shear-strength

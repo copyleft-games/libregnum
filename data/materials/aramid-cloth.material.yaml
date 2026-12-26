@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: material
+title: Aramid cloth (Kevlar 29), as in a vest
+class: cloth
+density: 800 kg/m3
+porosity: 0.44
+fibre-share: 0.56
+fibre-density: 1440 kg/m3
+tensile-strength: 650 MPa
+strain-at-break: 0.036
+toughness: 10 MPa m^1/2
+friction: 0.25
+ignition-point: 650 C
+burning-heat: 25 MJ/kg
+char-share: 0.4
+softening-point: 450 C
+water-capacity: 0.5
+water-uptake: 0.1 kg/(m2 s^1/2)
+water-angle: 60 degrees
+color: "#d8bd62"
+sources:
+  "DuPont, Kevlar Aramid Fiber Technical Guide, table II-1, of the yarn": strain-at-break, fibre-density
+  "DuPont, Kevlar Aramid Fiber Technical Guide, falls apart at 427 to 482 C in air": softening-point
+  "guess: yarn of 1440 kg/m3 and 2920 MPa (DuPont) fills five ninths of it, half of that along; four fifths of its strength are left when woven": density, porosity, fibre-share, tensile-strength, water-capacity
+  guess: toughness, friction, ignition-point, burning-heat, char-share, water-uptake, water-angle, color

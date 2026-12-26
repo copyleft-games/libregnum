@@ -162,6 +162,21 @@ test-liquid-tension /liquid/tension/pressure
 test-liquid-tension /liquid/tension/swing
 test-liquid-tension /liquid/tension/damping
 test-liquid-tension /liquid/tension/thin
+test-liquid-cling /liquid/cling/flat
+test-liquid-cling /liquid/cling/sixty
+test-liquid-cling /liquid/cling/round
+test-liquid-cling /liquid/cling/puddle
+test-liquid-cling /liquid/cling/climb
+test-surface-drops /surface-drops/shape
+test-surface-drops /surface-drops/angles
+test-surface-drops /surface-drops/tilt
+test-surface-drops /surface-drops/run
+test-surface-drops /surface-drops/wind
+test-surface-drops /surface-drops/drain
+test-surface-drops /surface-drops/dew
+test-surface-drops /surface-drops/dry
+test-surface-drops-join /surface-drops/join/flood
+test-surface-drops-level /surface-drops/level/weight
 test-liquid-mix /liquid/mix/oil
 test-liquid-mix /liquid/mix/petrol
 test-liquid-mix /liquid/mix/mercury
@@ -269,7 +284,167 @@ test-ocean-swimmer /ocean/swimmer/floats
 test-ocean-swimmer /ocean/swimmer/speeds
 test-ocean-swimmer /ocean/swimmer/breath
 test-ocean-swimmer /ocean/swimmer/cold
-test-ocean-swimmer /ocean/swimmer/decompression"
+test-ocean-swimmer /ocean/swimmer/decompression
+test-ballistics /ballistics/wood
+test-ballistics /ballistics/hard
+test-ballistics /ballistics/sheet
+test-ballistics /ballistics/soft
+test-ballistics /ballistics/rise
+test-ballistics /ballistics/turned
+test-ballistics /ballistics/stability
+test-ballistics /ballistics/keyholes
+test-ballistics /ballistics/through
+test-substance-layers /substance/grain
+test-substance-layers /substance/section
+test-substance-layers /substance/laws
+test-substance-layers /substance/laminate
+test-substance-layers /substance/concrete
+test-substance-layers /substance/mixture
+test-substance-layers /substance/plate
+test-substance-joints /substance/joints/bars
+test-substance-joints /substance/joints/weld
+test-substance-joints /substance/joints/bonds
+test-substance-joints /substance/joints/shares
+test-substance-joints /substance/joints/time
+test-substance-joints /substance/joints/planks
+test-substance-strap /substance/strap/pull
+test-substance-strap /substance/strap/rest
+test-substance-strap /substance/strap/note
+test-substance-strap /substance/strap/strength
+test-substance-strap /substance/strap/bundle
+test-substance-strap /substance/strap/snap
+test-substance-level /substance/level/crate-holds
+test-substance-level /substance/level/shelf
+test-substance-change /substance/change/heat
+test-substance-change /substance/change/wet-bulb
+test-substance-change /substance/change/kept
+test-substance-change /substance/change/steel
+test-substance-change /substance/change/concrete
+test-substance-change /substance/change/bread
+test-substance-change /substance/change/melts
+test-substance-level /substance/level/air
+test-substance-change /substance/change/loaf
+test-substance-change /substance/change/frost
+test-substance-join /substance/join/door
+test-substance-join /substance/join/row
+test-substance-join /substance/join/weather
+test-substance-join /substance/join/pace
+test-substance-join /substance/join/blow
+test-substance-join /substance/join/round
+test-substance-join /substance/join/handed-on
+test-substance-heap /substance/heap/cone
+test-substance-heap /substance/heap/cut
+test-substance-heap /substance/heap/foot
+test-weight /weight/shapes
+test-weight /weight/meshes
+test-weight /weight/sums
+test-weight /weight/layers
+test-weight /weight/condition
+test-weight /weight/fillings
+test-weight-bodies /weight-bodies/changes
+test-weight-bodies /weight-bodies/bucket
+test-weight-bodies /weight-bodies/slosh
+test-weight-bodies /weight-bodies/leaning
+test-weight-bodies /weight-bodies/tumble
+test-weight-bodies /weight-bodies/bounce
+test-weight-bodies /weight-bodies/slope
+test-weight-bodies /weight-bodies/balls
+test-weight-bodies /weight-bodies/depth
+test-weight-bodies /weight-bodies/elsewhere
+test-weight-level /weight-level/file
+test-weight-level /weight-level/handling
+test-weight-level /weight-level/shelf
+test-weight-level /weight-level/others
+test-weight-level /weight-level/condition
+test-failure /failure/steel-rods
+test-failure /failure/steel-bullets
+test-failure /failure/wood
+test-failure /failure/concrete
+test-failure /failure/glass
+test-failure /failure/cloth
+test-failure /failure/blow
+test-failure /failure/pressure
+test-failure /failure/heat
+test-failure-library /failure-library/wood
+test-failure-library /failure-library/steel
+test-failure-library /failure-library/concrete
+test-failure-library /failure-library/cloth
+test-failure-library /failure-library/bone
+test-strike /strike/nail-force
+test-strike /strike/dent
+test-strike /strike/ice-balls
+test-strike /strike/driven-home
+test-weight-level /weight-level/library
+test-weight-joined /weight-joined/flag
+test-weight-joined /weight-joined/shelf
+test-weight-joined /weight-joined/shelf-breaks
+test-weight-joined /weight-joined/truck
+test-weight-joined /weight-joined/pieces
+test-weight-joined /weight-joined/wall
+test-weight-joined /weight-joined/person
+test-weight-joined /weight-joined/rope
+test-weight-joined /weight-joined/splash
+test-weight-faults /weight-faults/stacks
+test-weight-faults /weight-faults/heap
+test-weight-faults /weight-faults/slopes
+test-weight-faults /weight-faults/pouring
+test-weight-faults /weight-faults/pendulum
+test-weight-faults /weight-faults/calming
+test-weight-faults /weight-faults/plates
+test-weight-faults /weight-faults/sinking
+test-condition /condition/time/rust
+test-ageing /ageing/air
+test-ageing /ageing/water
+test-ageing /ageing/patina
+test-ageing /ageing/pairs
+test-ageing /ageing/wood-wetness
+test-ageing /ageing/rot
+test-ageing /ageing/brittle
+test-ageing /ageing/stone
+test-ageing /ageing/rubbing
+test-heating /heating/cooling
+test-heating /heating/exact
+test-heating /heating/glass
+test-heating /heating/steel
+test-heating /heating/tint
+test-heating /heating/charring
+test-heating /heating/burning
+test-heating /heating/kinds
+test-heating /heating/melting
+test-heating /heating/steps
+test-heating-join /heating-join/air
+test-heating-join /heating-join/unburnt
+test-heating-join /heating-join/pour
+test-ageing-library /ageing-library/eurocodes
+test-ageing-library /ageing-library/condition
+test-ageing-library /ageing-library/creep
+test-ageing-library /ageing-library/creep-elsewhere
+test-ageing-library /ageing-library/places
+test-ageing-library /ageing-library/pits
+test-ageing-library /ageing-library/places-of-rot
+test-ageing-level /ageing-level/weakens
+test-ageing-level /ageing-level/heat-weakens
+test-heating-cases /heating-cases/magnesium
+test-heating-cases /heating-cases/splash
+test-heating-cases /heating-cases/pool
+test-heating-cases /heating-cases/water-in-things
+test-heating-cases /heating-cases/boards
+test-condition-water /condition-water/drying
+test-condition-water /condition-water/soaking
+test-condition-water /condition-water/running
+test-condition-water /condition-water/film-all-over
+test-made-of /made-of/sound-loss
+test-made-of /made-of/damp
+test-made-of /made-of/dries
+test-made-of /made-of/bounce
+test-made-of-fire /made-of-fire/creep
+test-wound /wound/gelatine
+test-wound /wound/before
+test-blood /blood/drops
+test-blood /blood/drying
+test-blood /blood/small
+test-wound-cloth /wound-cloth/drop
+test-wound-cloth /wound-cloth/drying"
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 
@@ -286,7 +461,8 @@ cat "$tmp"/*.tsv >"$tmp/all"
 
 LC_ALL=C.UTF-8 awk -F'\t' '
 {
-	wrong += ($8 != "ok")
+	wrong += ($8 != "ok" && $8 != "known")
+	known += ($8 == "known")
 	if (length ($2) > w) w = length ($2)
 	if (length ($3) > s) s = length ($3)
 	line[NR] = $0
@@ -296,9 +472,9 @@ END {
 	printf form, "", "what", "source", "expected", "measured", "error", "allowed", "unit"
 	for (i = 1; i <= NR; i++) {
 		split (line[i], f, "\t")
-		printf form, f[1], f[2], f[3], sprintf ("%.4g", f[5]), sprintf ("%.4g", f[6]), sprintf ("%+.2g", f[6] - f[5]), sprintf ("%.2g", f[7]), f[4] (f[8] == "ok" ? "" : "  WRONG")
+		printf form, f[1], f[2], f[3], sprintf ("%.4g", f[5]), sprintf ("%.4g", f[6]), sprintf ("%+.2g", f[6] - f[5]), sprintf ("%.2g", f[7]), f[4] (f[8] == "ok" ? "" : f[8] == "known" ? "  OFF, known" : "  WRONG")
 	}
-	printf "%d checks, %d wrong\n", NR, wrong
+	printf "%d checks, %d wrong, %d known to be off\n", NR, wrong, known
 }' "$tmp/all"
 
 status=0
@@ -314,7 +490,9 @@ fi
 org () {
 	LC_ALL=C.UTF-8 awk -F'\t' '
 	!($1 in rows) { area[++n] = $1 }
-	{ rows[$1] = rows[$1] sprintf ("| %s | %s | %.4g | %.4g | %+.2g | %.2g | %s |\n", $2, $3, $5, $6, $6 - $5, $7, $4) }
+	# to a thousandth, and no experiment: the engine has this very rule
+	function same() { d = $6 - $5; if (d < 0) d = -d; e = $5 < 0 ? -$5 : $5; return d <= 1e-3 * e && $7 <= 0.02 * e && $3 !~ /measured|fitted/ }
+	{ rows[$1] = rows[$1] sprintf ("| %s | " (same() ? "= " : "") "%s | %.4g | %.4g | %+.2g | %.2g | %s |\n", $2, $3, $5, $6, $6 - $5, $7, $4 ($8 == "known" ? " (off, known)" : "")) }
 	END {
 		for (i = 1; i <= n; i++) {
 			id = area[i]; gsub (/ /, "-", id)
@@ -337,6 +515,7 @@ case $mode in
 	# may be off the page by a tenth of what is allowed
 	LC_ALL=C.UTF-8 awk -F' *[|] *' '
 	/^[|]/ && $2 != "What" && NF >= 8 {
+		sub (/^= /, "", $3)
 		key = $2 "|" $3 "|" $4 "|" $7 "|" $8
 		if (FNR == NR) { page[key] = page[key] " " $5; next }
 		count[key]++

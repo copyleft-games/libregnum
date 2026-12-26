@@ -1,0 +1,48 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: material-class
+about: What is usual for fibres in resin.
+density: 1700 kg/m3
+porosity: 0.01
+stiffness: 30 GPa
+poisson-ratio: 0.3
+yield-strength: = tensile-strength
+tensile-strength: 300 MPa
+compressive-strength: = 0.7 * tensile-strength
+shear-strength: = 0.2 * tensile-strength
+strain-at-break: = tensile-strength / stiffness
+toughness: 25 MPa m^1/2
+hardness: 400 MPa
+fatigue-strength: = 0.3 * tensile-strength
+damping: 0.01
+bounce: 0.6
+grain-ratio: 1
+friction: 0.35
+friction-wet: 0.25
+wear: 1e-5
+layers: 8
+roughness-depth: 5 um
+conductivity: 0.5 W/(m K)
+heat-capacity: 1100 J/(kg K)
+expansion: 15e-6 1/K
+softening-point: 120 C
+melts-into: none
+ignition-point: 400 C
+burning-heat: 12 MJ/kg
+burning-rate: 0.012 kg/(m2 s)
+char-share: 0.6
+ash-share: 0.5
+emissivity: 0.9
+water-capacity: 0.01
+water-angle: 75 degrees
+water-angle-spread: 25 degrees
+surface-energy-apolar: 0.04 J/m2
+resistivity: 1e12 ohm m
+sound-absorption: 0.03
+sound-scattering: 0.05
+color: "#3c3c3c"
+dust-color: "#5a5a5a"
+flame-color: "#ffa03c"
+smoke-color: "#1e1b18"
+break-pattern: splinter
+chunk-size: 0.1 m
+sound-family: wood

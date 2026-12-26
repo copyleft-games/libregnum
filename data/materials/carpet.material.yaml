@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: material
+title: Carpet, low pile, of polyolefin
+class: cloth
+density: 214 kg/m3
+porosity: 0.77
+tensile-strength: 3 MPa
+strain-at-break: 0.3
+conductivity: { value: 0.055 W/(m K), wetness: { 0: 1, 1: 5 } }
+heat-capacity: 1250 J/(kg K)
+friction: 0.5
+ignition-point: 360 C
+burning-heat: 21.2 MJ/kg
+char-share: 0.31
+softening-point: 140 C
+melting-point: 160 C
+water-capacity: 2
+water-uptake: 0.05 kg/(m2 s^1/2)
+water-angle: 95 degrees
+sound-absorption: { frequency: { 125 Hz: 0.02, 250 Hz: 0.06, 500 Hz: 0.14, 1000 Hz: 0.37, 2000 Hz: 0.60, 4000 Hz: 0.65 } }
+sound-scattering: 0.2
+color: "#7d7468"
+sources:
+  FSRI Materials and Products Database (materials.fsri.org), Polyolefin Carpet Low Pile: density
+  "FSRI Materials and Products Database, Polyolefin Carpet Low Pile, at 15 C; wet a guess": conductivity
+  "FSRI Materials and Products Database, Polyolefin Carpet Low Pile, 0.260 to 0.276 MJ/(m3 K) by its density": heat-capacity
+  "FSRI Materials and Products Database, Polyolefin Carpet Low Pile, micro calorimeter, with its backing": ignition-point, burning-heat, char-share
+  "sengpielaudio.com/calculator-RT60Coeff.htm, heavy carpet on concrete, as in src/air/lrg-air-material.c": sound-absorption
+  "guess: polypropylene": melting-point, softening-point, water-angle
+  guess: porosity, tensile-strength, strain-at-break, friction, water-capacity, water-uptake, sound-scattering, color

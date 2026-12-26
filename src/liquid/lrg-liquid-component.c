@@ -418,6 +418,14 @@ _lrg_liquid_floating_join (LrgDynamicsWorld *physics)
 	return self;
 }
 
+LrgBuoyancy *
+_lrg_liquid_floating_peek (LrgDynamicsWorld *physics)
+{
+	LrgLiquidFloating *self = g_object_get_data (G_OBJECT (physics), "lrg-liquid-floating");
+
+	return self != NULL ? self->buoyancy : NULL;
+}
+
 void
 _lrg_liquid_floating_leave (LrgLiquidFloating *self)
 {

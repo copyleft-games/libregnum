@@ -272,4 +272,38 @@ LRG_AVAILABLE_IN_ALL
 void lrg_project_set_audio_mixer (LrgProject  *self,
                                   const gchar *path);
 
+/**
+ * lrg_project_get_material_parts:
+ * @self: an #LrgProject
+ * @error: return location for a #GError
+ *
+ * Which parts of the material system the project switches on (`materials:`), in the
+ * words of lrg_substance_parts_set_text().
+ *
+ * Returns: (transfer full) (nullable): "" when it says nothing, %NULL with @error set when
+ *   what is written there makes no sense
+ *
+ * Since: 0.38
+ */
+LRG_AVAILABLE_IN_ALL
+gchar * lrg_project_get_material_parts (LrgProject  *self,
+                                        GError     **error);
+
+/**
+ * lrg_project_set_material_parts:
+ * @self: an #LrgProject
+ * @text: (nullable): as in lrg_substance_parts_set_text(), %NULL to say nothing
+ * @error: return location for a #GError
+ *
+ * lrg_project_save() writes it.
+ *
+ * Returns: %FALSE when @text makes no sense
+ *
+ * Since: 0.38
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_project_set_material_parts (LrgProject   *self,
+                                         const gchar  *text,
+                                         GError      **error);
+
 G_END_DECLS

@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: material
+title: Marble, white
+class: stone
+density: 2700 kg/m3
+porosity: 0.01
+stiffness: 50 GPa
+poisson-ratio: 0.23
+tensile-strength: 7.5 MPa
+compressive-strength: 80 MPa
+toughness: 1.6 MPa m^1/2
+conductivity: 2.5 W/(m K)
+heat-capacity: 880 J/(kg K)
+expansion: 9e-6 1/K
+emissivity: 0.95
+water-capacity: 0.004
+water-uptake: 0.002 kg/(m2 s^1/2)
+resistivity: 1e8 ohm m
+color: "#e8e5de"
+dust-color: "#f0eeea"
+rain-loss: 18.8e-6
+sources:
+  engineeringtoolbox.com/density-solids-d_1265.html, 2600 to 2800: density
+  TU Freiberg, Konietzky, Useful numbers for geotechnical engineers 2022, 0.5 to 2 %: porosity
+  TU Freiberg, Konietzky, Useful numbers for geotechnical engineers 2022, 30 to 70 GPa: stiffness
+  University of Hawaii GG454, Martel, lecture 3, 0.17 to 0.30: poisson-ratio
+  TU Freiberg, Konietzky, Useful numbers for geotechnical engineers 2022, 5 to 10 MPa: tensile-strength
+  University of Hawaii GG454, Martel, lecture 3, 55 to 274 MPa; TU Freiberg has 35 to 60: compressive-strength
+  TU Freiberg, Konietzky, Useful numbers for geotechnical engineers 2022, 1.5 to 2.5: toughness
+  engineeringtoolbox.com/thermal-conductivity-d_429.html, 2.08 to 2.94: conductivity
+  engineeringtoolbox.com/specific-heat-solids-d_154.html: heat-capacity
+  engineeringtoolbox.com/linear-expansion-coefficients-d_95.html, 5.5 to 14.1: expansion
+  engineeringtoolbox.com/emissivity-coefficients-d_447.html, white: emissivity
+  Penn State GEOL 615, Some useful numbers, 5e7 to 1e9: resistivity
+  "guess: its pores full of water": water-capacity
+  "guess: hardly drinks, far less than sandstone": water-uptake
+  guess: color, dust-color
+  Lipfert 1989, 18.8 um for a metre of rain: rain-loss

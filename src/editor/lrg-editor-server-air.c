@@ -721,7 +721,8 @@ m_presets (LrgEditorServer  *server,
 {
 	static const gchar *const types[] = { "air3d", "air-gun3d", "air-charge3d", "air-pane3d", "air-smoke3d", "air-vent3d", "air-tank3d",
 		                                  "air-source3d", "air-surface3d", "liquid3d", "liquid-source3d", "vessel3d", "pipe3d",
-		                                  "dew3d", "bond-source3d", "hull3d", "hull-room3d", "hull-part3d" };
+		                                  "dew3d", "bond-source3d", "hull3d", "hull-room3d", "hull-part3d",
+		                                  "fastening3d", "driven3d", "strap3d", "change3d", "heap3d" };
 	const gchar              *only;
 	JsonObject               *o;
 	guint                     t;

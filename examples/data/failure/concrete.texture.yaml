@@ -1,0 +1,26 @@
+# concrete.texture.yaml - examples/one-bullet.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Cast concrete from near by: cement skin with sand in it, pores, a few stains.  Half a metre.
+version: 1
+name: failure-concrete
+seed: 43
+plane_size: 1
+height_scale: 0.0016
+tileable: true
+nodes:
+  - {id: here, type: position}
+  - {id: sand, type: noise_simplex, params: {seed: 4}, inputs: {position: here.position, scale: 210}}
+  - {id: fine, type: fbm, params: {octaves: 5, seed: 3}, inputs: {position: here.position, scale: 40}}
+  - {id: broad, type: fbm, params: {octaves: 4, seed: 6}, inputs: {position: here.position, scale: 3}}
+  - {id: holes, type: cellular, params: {seed: 9}, inputs: {position: here.position, scale: 26, jitter: 1}}
+  - {id: pore, type: smoothstep, inputs: {edge0: 0.05, edge1: 0.10, x: holes.f1}}
+  - {id: tone, type: blend, inputs: {a: "#8d8a83", b: "#a8a59d", t: broad.out}}
+  - {id: grit, type: blend, params: {mode: overlay}, inputs: {a: tone.out, b: sand.out, t: 0.28}}
+  - {id: skin, type: blend, params: {mode: overlay}, inputs: {a: grit.out, b: fine.out, t: 0.30}}
+  - {id: dark, type: blend, inputs: {a: "#4a4843", b: skin.out, t: pore.out}}
+  - {id: flat, type: lerp, inputs: {a: fine.out, b: sand.out, t: 0.35}}
+  - {id: high, type: mul, inputs: {a: flat.out, b: pore.out}}
+  - {id: out, type: pbr_output, inputs: {albedo: dark.out, roughness: 0.93, height: high.out}}

@@ -521,7 +521,7 @@ Cross builds start from the top-level directory, where =GNUmakefile= decides abo
 | =STEAM=            | 0              | Steam SDK integration                                                |
 | =DEBUG=            | 0              | debug build with symbols                                             |
 | =BUILD_GIR=        | 1              | GIR files; forced to 0 for every cross target                        |
-| =BUILD_TOOLS=      | 1              | =lrgldr=, =lrgpack=, =lrgeditor=, =lrgeditorctl= in =make all=; 0 on Android |
+| =BUILD_TOOLS=      | 1              | =lrgldr=, =lrgpack=, =lrgmaterial=, =lrgeditor=, =lrgeditorctl= in =make all=; 0 on Android |
 | =SOUP=             | 1              | libsoup for the HTTP analytics backend; 0 builds it as a stub (Android) |
 | =LIBPQ=            | 1              | libpq for the MMO PostgreSQL store; 0 builds it as a stub (Android)  |
 | =NO_BUILD_CONTAINER= | 0            | =1= builds a cross target on the host                                |

@@ -1,0 +1,22 @@
+# carpet.texture.yaml - examples/wound.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+version: 1
+name: carpet
+seed: 41
+plane_size: 1
+height_scale: 0.006
+tileable: true
+nodes:
+  - {id: here, type: position}
+  - {id: tuft, type: cellular, params: {seed: 5}, inputs: {position: here.position, scale: 170, jitter: 0.8}}
+  - {id: loops, type: fbm, params: {octaves: 4, seed: 3}, inputs: {position: here.position, scale: 90}}
+  - {id: worn, type: fbm, params: {octaves: 4, seed: 8}, inputs: {position: here.position, scale: 3}}
+  - {id: top, type: smoothstep, inputs: {edge0: 0.75, edge1: 0.10, x: tuft.f1}}
+  - {id: tone, type: blend, inputs: {a: "#5d6468", b: "#8d9497", t: top.out}}
+  - {id: shade, type: remap, inputs: {in: worn.out, in_min: 0.3, in_max: 0.7, out_min: 0.88, out_max: 1.08}}
+  - {id: skin, type: mul, inputs: {a: tone.out, b: shade.out}}
+  - {id: bump, type: lerp, inputs: {a: top.out, b: loops.out, t: 0.4}}
+  - {id: out, type: pbr_output, inputs: {albedo: skin.out, roughness: 0.98, height: bump.out}}

@@ -15,6 +15,8 @@
 #include "../air/lrg-air-devices.h"
 #include "../air/lrg-air-pane-component.h"
 #include "../depth/lrg-hull-wall.h"
+#include "../substance/lrg-fastening.h"
+#include "../substance/lrg-substance-library.h"
 #include "../air/lrg-air-material.h"
 #include "../air/lrg-blast.h"
 #include "../air/lrg-shot-profile.h"
@@ -27,6 +29,8 @@
 #include "../level/lrg-node-visual.h"
 #include "../liquid/lrg-liquid.h"
 #include "../liquid/lrg-liquid-matter.h"
+#include "../substance/lrg-climate.h"
+#include "../substance/lrg-substance-library.h"
 #include "../ui/lrg-property-source.h"
 
 /* ==========================================================================
@@ -408,7 +412,12 @@ editor_air_create (LrgEditor    *editor,
 #define POURED    "@poured"
 #define MATTERS   "@matters"
 #define HULLS     "@hulls"
+#define STUFFS    "@stuffs"
+#define COATS     "@coats"
+#define CLIMATES  "@climates"
 #define GASES     "@gases"
+#define JOINTS    "@joints"
+#define SUBSTANCES "@substances"
 
 static const EditorAirField fields[] = {
 	{ "air3d", "quality", "Quality", "Air", NULL },
@@ -632,6 +641,62 @@ static const EditorAirField fields[] = {
 	{ "liquid-particles3d", "wall-transfer", "Into walls (W/m\302\262K)", "Heat", "range:0,10000,10" },
 	{ "liquid-particles3d", "smoothing", "Smooth over (cells)", "Look", "range:0,20,0.1" },
 	{ "liquid-particles3d", "foam", "Foam", "Look", "range:0,1,0.05" },
+	{ "liquid-particles3d", "advancing-angle", "Wets walls at (degrees, 0: does not cling)", "Wetting", "range:0,180,1" },
+	{ "liquid-particles3d", "receding-angle", "Lets go at (degrees)", "Wetting", "range:0,180,1" },
+	{ "surface-drops3d", "liquid", "Liquid", "Drops", LIQUIDS },
+	{ "surface-drops3d", "advancing-angle", "Moves on at (degrees)", "Drops", "range:0,178,1" },
+	{ "surface-drops3d", "receding-angle", "Lets go at (degrees)", "Drops", "range:0,178,1" },
+	{ "surface-drops3d", "unevenness", "Unevenness", "Drops", "range:0,1,0.05" },
+	{ "surface-drops3d", "patches", "Differs from patch to patch", "Drops", "range:0,1,0.05" },
+	{ "surface-drops3d", "patch-size", "Patches (m)", "Drops", "range:0.001,10,0.005" },
+	{ "surface-drops3d", "thickness", "Material (m thick)", "Drops", "range:0,1000,0.0005" },
+	{ "surface-drops3d", "solids", "Leaves when dry (kg/m\302\263)", "Drops", "range:0,20000,10" },
+	{ "surface-drops3d", "rain", "Rain (mm an hour)", "Comes and goes", "range:0,10000,1" },
+	{ "surface-drops3d", "sweat", "Sweat (litres an hour, a person)", "Comes and goes", "range:0,100,0.1" },
+	{ "surface-drops3d", "film", "Wet at first (mm)", "Comes and goes", "range:0,10,0.05" },
+	{ "surface-drops3d", "uptake", "Drinks (kg/m\302\262 s\302\275)", "Comes and goes", "range:0,100,0.01" },
+	{ "surface-drops3d", "capacity", "Holds (kg/m\302\262)", "Comes and goes", "range:0,10000,0.1" },
+	{ "surface-drops3d", "surface-temperature", "Surface (K, 0: as the air)", "Air", "range:0,3000,1" },
+	{ "surface-drops3d", "air-temperature", "Air (K)", "Air", "range:1,3000,1" },
+	{ "surface-drops3d", "humidity", "Humidity", "Air", "range:0,1,0.01" },
+	{ "surface-drops3d", "transfer", "Air carries steam (m/s, 0: none)", "Air", "range:0,10,0.001" },
+	{ "surface-drops3d", "spacing", "Film points apart (m)", "Detail", "range:0,1000,0.001" },
+	{ "surface-drops3d", "max-drops", "Most drops", "Detail", "range:1,65536,256" },
+	{ "surface-drops3d", "submesh", "Part of the mesh (-1: all)", "Detail", "range:-1,1000,1" },
+	{ "surface-drops3d", "smallest", "Smallest drop drawn (pixels)", "Detail", "range:0.1,1000,0.5" },
+	{ "surface-drops3d", "sleeps", "Works less unseen", "Detail", NULL },
+	{ "surface-drops3d", "shelter", "Roofs keep rain off", "Comes and goes", NULL },
+	{ "surface-drops3d", "splashes", "Takes splashes of particles", "Comes and goes", NULL },
+	{ "wound3d", "outfit-path", "Wears", "Body", NULL },
+	{ "wound3d", "anatomy-path", "Anatomy", "Body", NULL },
+	{ "wound3d", "body-mass", "Mass (kg)", "Body", "range:0,1000,1" },
+	{ "wound3d", "flinch", "Gives way", "Body", "range:0,10,0.1" },
+	{ "wound3d", "falls", "Sinks down", "Body", NULL },
+	{ "wound3d", "level", "How much", "Seen", NULL },
+	{ "wound3d", "color", "Colour", "Seen", NULL },
+	{ "wound3d", "drops", "Drops, spatter", "Seen", NULL },
+	{ "wound3d", "soaking", "Soaked clothes", "Seen", NULL },
+	{ "wound3d", "pools", "Pools on floors", "Seen", NULL },
+	{ "wound3d", "smears", "Prints, smears", "Seen", NULL },
+	{ "wound3d", "most-people", "Fine pictures", "Limits (0: as usual)", "range:0,1000,1" },
+	{ "wound3d", "most-pools", "Tiles that flow", "Limits (0: as usual)", "range:0,4096,8" },
+	{ "wound3d", "most-stains", "Stains of drops", "Limits (0: as usual)", "range:0,65536,256" },
+	{ "wound3d", "most-drops", "Drops in the air", "Limits (0: as usual)", "range:0,65536,64" },
+	{ "wounds3d", "level", "How much", "Seen", NULL },
+	{ "wounds3d", "color", "Colour", "Seen", NULL },
+	{ "wounds3d", "drops", "Drops, spatter", "Seen", NULL },
+	{ "wounds3d", "soaking", "Soaked clothes", "Seen", NULL },
+	{ "wounds3d", "pools", "Pools on floors", "Seen", NULL },
+	{ "wounds3d", "smears", "Prints, smears", "Seen", NULL },
+	{ "wounds3d", "ground", "Else made of", "Floors", NULL },
+	{ "wounds3d", "ground-height", "Ground at (m)", "Floors", "range:-1000,1000,0.1" },
+	{ "wounds3d", "joint-x", "Joints, x (m)", "Floors", "range:0,100,0.01" },
+	{ "wounds3d", "joint-z", "Joints, z (m)", "Floors", "range:0,100,0.01" },
+	{ "wounds3d", "joint-width", "Joint wide (m)", "Floors", "range:0,0.1,0.001" },
+	{ "wounds3d", "most-people", "Fine pictures", "Limits (0: as usual)", "range:0,1000,1" },
+	{ "wounds3d", "most-pools", "Tiles that flow", "Limits (0: as usual)", "range:0,4096,8" },
+	{ "wounds3d", "most-stains", "Stains of drops", "Limits (0: as usual)", "range:0,65536,256" },
+	{ "wounds3d", "most-drops", "Drops in the air", "Limits (0: as usual)", "range:0,65536,64" },
 	{ "bond3d", "push-bodies", "Presses on hatches, carries bells", "Bond", NULL },
 	{ "bond3d", "sounds", "Bubbles and leaks are heard", "Bond", NULL },
 	{ "vessel3d", "area", "Across (m\302\262)", "Vessel", "range:0.0001,1000000,0.01" },
@@ -671,6 +736,23 @@ static const EditorAirField fields[] = {
 	{ "dew3d", "capacity", "Warms with (J/(m\302\262 K))", "Pane", "range:1,1000000000,100" },
 	{ "dew3d", "depth", "Air on both sides at (m)", "Pane", "range:0.01,100,0.05" },
 	{ "dew3d", "show", "Seen on the mesh", "Pane", NULL },
+	{ "ageing3d", "material", "Made of", "Thing", STUFFS },
+	{ "ageing3d", "thickness", "Thickness when new (m)", "Thing", "range:0.000001,100,0.001" },
+	{ "ageing3d", "faces", "Sides that are attacked", "Thing", "range:1,2,1" },
+	{ "ageing3d", "area", "Area (m\302\262, 0: its largest side)", "Thing", "range:0,1000000,0.1" },
+	{ "ageing3d", "climate", "Where it stands", "Years", CLIMATES },
+	{ "ageing3d", "years", "Years old at the start", "Years", "range:0,100000,1" },
+	{ "ageing3d", "years-per-second", "Years in a second", "Years", "range:0,10000,0.01" },
+	{ "ageing3d", "coat", "Coat", "Years", COATS },
+	{ "ageing3d", "coat-thickness", "Coat (m)", "Years", "range:0,1,0.00001" },
+	{ "ageing3d", "fall", "Melt runs off after (m, 0: stays)", "Heat", "range:0,1000,0.05" },
+	{ "ageing3d", "tints", "Colours what is drawn", "Look", NULL },
+	{ "fire3d", "lit", "Burns", "Fire", NULL },
+	{ "fire3d", "temperature", "Temperature (K)", "Fire", "range:0,5000,10" },
+	{ "fire3d", "radius", "Radius (m)", "Fire", "range:0,100,0.05" },
+	{ "fire3d", "cell-size", "Cell (m; the first in a level counts)", "Fire", "range:0.05,10,0.05" },
+	{ "fire3d", "air-power", "Into the air (0: none, 0.2 for wood)", "Fire", "range:0,100,0.05" },
+	{ "fire3d", "draws", "Is drawn", "Look", NULL },
 	{ "bond-source3d", "what", "Gas or liquid", "Leak", "enum-strings:air,propane,methane,oxygen,carbon-dioxide,helium,water,oil,petrol,ethanol,crude-oil" },
 	{ "bond-source3d", "mass", "At the start (kg)", "Leak", "range:0,100000000,0.1" },
 	{ "bond-source3d", "rate", "Goes on (g/s)", "Leak", "range:0,1000000000,0.1" },
@@ -735,14 +817,114 @@ static const EditorAirField fields[] = {
 	{ "raft-part3d", "size-x", "Size x (m)", "Part", "range:0.01,100,0.1" },
 	{ "raft-part3d", "size-y", "Size y (m)", "Part", "range:0.01,100,0.05" },
 	{ "raft-part3d", "size-z", "Size z (m)", "Part", "range:0.01,100,0.05" },
-	{ "raft-part3d", "density", "Density (kg/m\302\263, 0: of its kind)", "Part", "range:0,25000,10" }
+	{ "raft-part3d", "density", "Density (kg/m\302\263, 0: of its kind)", "Part", "range:0,25000,10" },
+	{ "fastening3d", "law", "What holds", "Joint", JOINTS },
+	{ "fastening3d", "file-path", "Its file (.fastening.yaml)", "Joint", NULL },
+	{ "fastening3d", "near-material", "Its own entity is of (empty: by its weight)", "Materials", SUBSTANCES },
+	{ "fastening3d", "far-material", "The other is of (empty: by its weight)", "Materials", SUBSTANCES },
+	{ "fastening3d", "near-thickness", "Thickness under the heads (m)", "Materials", "range:0,100,0.001" },
+	{ "fastening3d", "far-thickness", "Thickness it goes into (m)", "Materials", "range:0,100,0.001" },
+	{ "fastening3d", "grain-near", "Its grain (\302\260 from the columns)", "Materials", "range:-360,360,5" },
+	{ "fastening3d", "grain-far", "The other's grain (\302\260)", "Materials", "range:-360,360,5" },
+	{ "fastening3d", "into-end", "Into the end of a board", "Materials", NULL },
+	{ "fastening3d", "target-guid", "Held to (empty: the level)", "Joint", NULL },
+	{ "fastening3d", "columns", "In a row", "Layout", "range:1,256,1" },
+	{ "fastening3d", "rows", "Rows", "Layout", "range:1,256,1" },
+	{ "fastening3d", "width", "Width (m)", "Layout", "range:0.0001,1000,0.01" },
+	{ "fastening3d", "height", "Height (m)", "Layout", "range:0.0001,1000,0.01" },
+	{ "fastening3d", "anchor-x", "Middle x (m)", "Layout", "range:-1000,1000,0.01" },
+	{ "fastening3d", "anchor-y", "Middle y (m)", "Layout", "range:-1000,1000,0.01" },
+	{ "fastening3d", "anchor-z", "Middle z (m)", "Layout", "range:-1000,1000,0.01" },
+	{ "fastening3d", "axis-x", "Driven along x", "Layout", "range:-1,1,0.1" },
+	{ "fastening3d", "axis-y", "Driven along y", "Layout", "range:-1,1,0.1" },
+	{ "fastening3d", "axis-z", "Driven along z", "Layout", "range:-1,1,0.1" },
+	{ "fastening3d", "diameter", "Diameter (m, 0: usual)", "Size", "range:0,1,0.0005" },
+	{ "fastening3d", "length", "Length (m, 0: usual)", "Size", "range:0,10,0.005" },
+	{ "fastening3d", "hole", "Hole (m, 0: it fits)", "Size", "range:0,1,0.0005" },
+	{ "fastening3d", "edge-distance", "To the edge of the wood (m, 0: far)", "Size", "range:0,100,0.005" },
+	{ "fastening3d", "end-distance", "To the end of the board (m, 0: far)", "Size", "range:0,100,0.005" },
+	{ "fastening3d", "quality", "Workmanship (1: good)", "Life", "range:0,10,0.1" },
+	{ "fastening3d", "time-scale", "Ages faster by", "Life", "range:0,1000000000,1" },
+	{ "fastening3d", "sounds", "Creaks and cracks", "Life", NULL },
+	{ "driven3d", "made-of", "Made of (empty: nail wire)", "Nail", SUBSTANCES },
+	{ "driven3d", "diameter", "Diameter (m)", "Nail", "range:0.0001,1,0.0001" },
+	{ "driven3d", "length", "Length (m)", "Nail", "range:0.001,10,0.005" },
+	{ "driven3d", "head", "Head (m across; 0: none, -1: usual)", "Nail", "range:-1,1,0.001" },
+	{ "driven3d", "point", "Point (m long; -1: usual)", "Nail", "range:-1,1,0.001" },
+	{ "driven3d", "depth", "In already (m)", "Nail", "range:0,10,0.005" },
+	{ "driven3d", "near-guid", "Goes into (empty: what is above it)", "Into", NULL },
+	{ "driven3d", "near-material", "That is of (empty: by its weight)", "Into", SUBSTANCES },
+	{ "driven3d", "near-thickness", "Thickness of it (m)", "Into", "range:0,100,0.001" },
+	{ "driven3d", "target-guid", "And then into (empty: nothing)", "Into", NULL },
+	{ "driven3d", "far-material", "That is of (empty: by its weight)", "Into", SUBSTANCES },
+	{ "driven3d", "far-thickness", "Thickness of it (m)", "Into", "range:0,100,0.001" },
+	{ "driven3d", "into-end", "Into the end of a board", "Into", NULL },
+	{ "driven3d", "hole", "Drilled before (m across, 0: no)", "Into", "range:0,1,0.0005" },
+	{ "driven3d", "edge-distance", "To the edge of the wood (m, 0: far)", "Into", "range:0,100,0.005" },
+	{ "driven3d", "end-distance", "To the end of the board (m, 0: far)", "Into", "range:0,100,0.005" },
+	{ "driven3d", "holds", "Holds the two when it is home", "Life", NULL },
+	{ "driven3d", "sounds", "Is heard", "Life", NULL },
+	{ "strap3d", "material", "Material (empty: polyester)", "Strap", SUBSTANCES },
+	{ "strap3d", "width", "Width (m)", "Strap", "range:0.000001,10,0.005" },
+	{ "strap3d", "thickness", "Thickness (m; as wide: round)", "Strap", "range:0.000001,10,0.0005" },
+	{ "strap3d", "turn", "Turned about its line (degrees)", "Strap", "range:-180,180,5" },
+	{ "strap3d", "stiffness-share", "Stiffness by that of its threads", "Strap", "range:0.000001,10,0.05" },
+	{ "strap3d", "strength-share", "Strength by that of its threads", "Strap", "range:0.000001,10,0.05" },
+	{ "strap3d", "mass-share", "Mass by that of its threads", "Strap", "range:0.000001,10,0.05" },
+	{ "strap3d", "target-guid", "Goes to (empty: the level)", "Way", NULL },
+	{ "strap3d", "over-guid", "Goes over", "Way", NULL },
+	{ "strap3d", "edge-radius", "Edges it goes over are round by (m)", "Way", "range:0.00001,100,0.001" },
+	{ "strap3d", "from-x", "From x (m)", "Way", "range:-10000,10000,0.01" },
+	{ "strap3d", "from-y", "From y (m)", "Way", "range:-10000,10000,0.01" },
+	{ "strap3d", "from-z", "From z (m)", "Way", "range:-10000,10000,0.01" },
+	{ "strap3d", "to-x", "To x (m)", "Way", "range:-10000,10000,0.01" },
+	{ "strap3d", "to-y", "To y (m)", "Way", "range:-10000,10000,0.01" },
+	{ "strap3d", "to-z", "To z (m)", "Way", "range:-10000,10000,0.01" },
+	{ "strap3d", "length", "Length without load (m, 0: by the preload)", "Load", "range:0,100000,0.01" },
+	{ "strap3d", "preload", "Drawn tight with (N)", "Load", "range:0,10000000,100" },
+	{ "strap3d", "frayed", "Share that is frayed", "Load", "range:0,1,0.05" },
+	{ "strap3d", "frayed-at", "Frayed at (0 to 1)", "Load", "range:0,1,0.05" },
+	{ "strap3d", "segments", "Pieces it is cut into", "Motion", "range:4,128,1" },
+	{ "strap3d", "lively", "Swings by itself", "Motion", NULL },
+	{ "strap3d", "collides", "Slaps against boxes", "Motion", NULL },
+	{ "strap3d", "shaking", "Shaken by (m/s\302\262)", "Motion", "range:0,100000,1" },
+	{ "strap3d", "shaking-low", "Shaken from (Hz)", "Motion", "range:0.5,5000,1" },
+	{ "strap3d", "shaking-high", "Shaken to (Hz)", "Motion", "range:0.5,5000,1" },
+	{ "strap3d", "sounds", "Hums, creaks and snaps", "Sound", NULL },
+	{ "strap3d", "panel-size", "Wall it pulls at (m, 0: by its box)", "Sound", "range:0,1000,0.1" },
+	{ "strap3d", "panel-thickness", "That wall's thickness (m)", "Sound", "range:0.0001,10,0.001" },
+	{ "strap3d", "panel-material", "That wall is of", "Sound", SUBSTANCES },
+	{ "change3d", "rule-path", "Rule (.change.yaml)", "Change", NULL },
+	{ "change3d", "shape", "Shape (0 plate, 1 layer, 2 bar, 3 ball)", "Shape", "range:0,3,1" },
+	{ "change3d", "size", "Thickness (m)", "Shape", "range:0.000001,1000,0.005" },
+	{ "change3d", "cells", "Cells through it", "Shape", "range:1,64,1" },
+	{ "change3d", "dry-mass", "Mass without water (kg, 0: by its weight)", "Shape", "range:0,1000000000,0.1" },
+	{ "change3d", "temperature", "Surroundings (K, 0: the air there)", "Surroundings", "range:0,100000,5" },
+	{ "change3d", "film", "Heat from there (W/(m\302\262 K))", "Surroundings", "range:0,10000000,5" },
+	{ "change3d", "emissivity", "Radiates (0 to 1)", "Surroundings", "range:0,1,0.05" },
+	{ "change3d", "vapour", "Vapour there (Pa, below 0: wrapped up)", "Surroundings", NULL },
+	{ "change3d", "below-temperature", "Below it (K, 0: nothing)", "Surroundings", "range:0,100000,5" },
+	{ "change3d", "below-film", "Heat from below (W/(m\302\262 K))", "Surroundings", "range:0,10000000,5" },
+	{ "change3d", "to-air", "Steam and gas go into the air", "Surroundings", NULL },
+	{ "change3d", "mixing", "Kneaded with (W/kg)", "Change", NULL },
+	{ "change3d", "press", "Pressed with (Pa)", "Change", NULL },
+	{ "change3d", "time-scale", "Faster by", "Change", "range:0,1000000000,1" },
+	{ "change3d", "colors", "Shows its colour and glow", "Look", NULL },
+	{ "change3d", "grows", "Gets higher as it rises", "Look", NULL },
+	{ "heap3d", "material", "Material", "Heap", SUBSTANCES },
+	{ "heap3d", "size-x", "Room along x (m)", "Heap", "range:0.01,5000,0.5" },
+	{ "heap3d", "size-z", "Room along z (m)", "Heap", "range:0.01,5000,0.5" },
+	{ "heap3d", "cell", "Cell (m)", "Heap", "range:0.001,100,0.01" },
+	{ "heap3d", "depth", "Depth at first (m)", "Heap", "range:0,1000,0.05" },
+	{ "heap3d", "wetness", "Water (kg by kg)", "Heap", "range:0,100,0.01" },
+	{ "heap3d", "walls", "Walls all round", "Heap", NULL }
 };
 
 gboolean
 editor_air_is_type (const gchar *type)
 {
 	static const gchar *const others[] = { "audio-source", "bond3d", "vessel3d", "pipe3d", "hatch3d", "dew3d", "bond-source3d",
-		                                      "sea-column3d", "ship3d", "ocean3d", "swimmer3d", "raft3d", "raft-part3d", NULL };
+		                                      "sea-column3d", "ship3d", "ocean3d", "swimmer3d", "raft3d", "raft-part3d", "fastening3d", "driven3d", "strap3d", "change3d", "heap3d", "ageing3d", "fire3d", NULL };
 
 	return type != NULL && (g_str_has_prefix (type, "air") || g_str_has_prefix (type, "liquid") || g_str_has_prefix (type, "hull") ||
 	                        g_strv_contains (others, type));
@@ -783,6 +965,26 @@ editor_air_field_hint (const EditorAirField *field)
 	}
 	else if (strcmp (field->hint, HULLS) == 0)
 		names = lrg_hull_material_list_presets ();
+	else if (strcmp (field->hint, JOINTS) == 0 || strcmp (field->hint, SUBSTANCES) == 0)
+	{
+		/* those of the game are among them; empty is a choice */
+		g_auto(GStrv) known = strcmp (field->hint, JOINTS) == 0 ? lrg_fastening_list_laws () : lrg_substance_library_list (lrg_substance_library_get_default ());
+
+		list = g_strjoinv (",", known);
+		return g_strconcat ("enum-strings:", strcmp (field->hint, JOINTS) == 0 ? "" : ",", list, NULL);
+	}
+	else if (strcmp (field->hint, STUFFS) == 0)
+	{
+		g_auto(GStrv) all = lrg_substance_library_list (lrg_substance_library_get_default ());
+
+		list = g_strjoinv (",", all);
+		return g_strconcat ("enum-strings:", list, NULL);
+	}
+	else if (strcmp (field->hint, COATS) == 0)
+		/* those of the library that are put on others; any name can be typed into the file */
+		return g_strdup ("enum-strings:,paint,zinc,grease,bitumen,wax,tin,nickel");
+	else if (strcmp (field->hint, CLIMATES) == 0)
+		names = lrg_climate_list_names ();
 	else
 		return g_strdup ("enum-strings:air,nitrogen,oxygen,carbon-dioxide,water-vapour,carbon-monoxide,methane,propane,hydrogen-sulphide,"
 		                 "chlorine,helium,petrol-vapour,ethanol-vapour");
@@ -833,6 +1035,34 @@ static const EditorAirPreset presets[] = {
 	{ "air-surface3d", "Carpet", "material=carpet" },
 	{ "air-surface3d", "Curtain", "material=curtain;solid=TRUE" },
 	{ "air-surface3d", "No wall for the air", "solid=FALSE" },
+	{ "fastening3d", "Four nails 3.1 x 80", "law=nail;columns=2;rows=2;diameter=0.0031;length=0.08" },
+	{ "fastening3d", "Two screws 5 x 80", "law=screw;columns=2;rows=1;diameter=0.005;length=0.08" },
+	{ "fastening3d", "Bolt M12", "law=bolt;columns=1;rows=1;diameter=0.012" },
+	{ "fastening3d", "Weld, 10 cm", "law=weld;columns=4;rows=1;width=0.1" },
+	{ "fastening3d", "White glue, 10 x 10 cm", "law=glue;columns=4;rows=4;width=0.1;height=0.1" },
+	{ "driven3d", "Common nail 3.1 x 80", "made-of=nail-wire;diameter=0.0031;length=0.08;head=-1;point=-1;depth=0.01" },
+	{ "driven3d", "Large nail 5 x 150", "made-of=nail-wire;diameter=0.005;length=0.15;head=-1;point=-1;depth=0.015" },
+	{ "driven3d", "Masonry nail 3.5 x 50", "made-of=hard-steel;diameter=0.0035;length=0.05;head=-1;point=-1;depth=0.005" },
+	{ "driven3d", "Stake of oak 4 x 60 cm", "made-of=oak;diameter=0.04;length=0.6;head=0;point=0.08;depth=0.05;near-material=soil;near-thickness=2" },
+	{ "fastening3d", "Frozen to it", "law=ice;columns=4;rows=4" },
+	{ "strap3d", "Cargo strap 50 mm, 5 t", "width=0.05;thickness=0.0025;stiffness-share=0.4;strength-share=0.4;mass-share=0.7;preload=2500" },
+	{ "strap3d", "Cargo strap 25 mm, half torn", "width=0.025;thickness=0.002;frayed=0.5;preload=1000" },
+	{ "strap3d", "Steel cable 10 mm", "material=high-tensile-steel;width=0.01;thickness=0.01;stiffness-share=0.35;strength-share=1.5;mass-share=0.6;preload=1000" },
+	{ "strap3d", "Hemp rope 20 mm", "material=hemp-rope;width=0.02;thickness=0.02;stiffness-share=1;strength-share=1;mass-share=1" },
+	{ "change3d", "Roll in the oven", "shape=3;size=0.06;cells=16;temperature=493;film=20;time-scale=60" },
+	{ "change3d", "Loaf on a stone", "shape=1;size=0.06;cells=40;temperature=493;film=20;below-temperature=493;time-scale=60;grows=TRUE" },
+	{ "change3d", "Blade in the fire", "shape=0;size=0.005;cells=6;temperature=1150;film=60" },
+	{ "change3d", "Blade in water", "shape=0;size=0.005;cells=6;temperature=293;film=6000" },
+	{ "heap3d", "Sandpit", "material=sand;depth=0.4;walls=TRUE;cell=0.05" },
+	{ "heap3d", "New snow, 30 cm", "material=fresh-snow;depth=0.3;size-x=10;size-z=10;cell=0.05" },
+	{ "heap3d", "Damp earth", "material=soil;wetness=0.15;depth=0.3" },
+	{ "ageing3d", "Rusty plate, 4 mm", "material=mild-steel;thickness=0.004;climate=sea;years=20;tints=TRUE" },
+	{ "ageing3d", "Painted railing", "material=mild-steel;thickness=0.003;climate=town;years=15;coat=paint;tints=TRUE" },
+	{ "ageing3d", "Copper roof", "material=copper;thickness=0.0007;faces=1;climate=town;years=40;tints=TRUE" },
+	{ "ageing3d", "Oak board in the rain", "material=oak;thickness=0.04;climate=country;years=25;tints=TRUE" },
+	{ "fire3d", "Brazier", "temperature=1150;radius=0.3" },
+	{ "fire3d", "Burning oil", "temperature=1350;radius=0.6" },
+	{ "fire3d", "Hearth that warms its room", "temperature=1100;radius=0.3;air-power=0.05" },
 	{ "hull3d", "Diving boat, 10 mm steel", "material=mild-steel;thickness=0.01;spacing=0.5;rib-height=0.08;rib-thickness=0.01" },
 	{ "hull3d", "Attack boat, 30 mm HY-80", "material=hy-80;thickness=0.03;spacing=0.6;rib-height=0.2;rib-thickness=0.025" },
 	{ "hull3d", "Deep sea, 76 mm titanium", "material=titanium;thickness=0.076;spacing=0" },

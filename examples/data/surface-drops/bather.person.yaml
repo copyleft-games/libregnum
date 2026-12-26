@@ -1,0 +1,11 @@
+# bather.person.yaml - examples/surface-drops.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Alex' left arm out of the coat, for a bath.
+version: 1
+name: Bather
+rig: ../photoreal-game/people/person.rig.yaml
+parts:
+  - {name: arm, mesh: arm.mesh.yaml, material: ../photoreal-game/people/skin.rmat, texture: ../photoreal-game/people/skin.texture.yaml, texture_size: 2048, at: [0.006, 0.985, -0.474], turn: [35, 0, 0], bones: upper_arm.L lower_arm* hand.L thumb*.L index*.L middle*.L ring*.L pinky*.L, levels: [1, 0.4, 0.1]}

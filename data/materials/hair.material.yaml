@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: material
+title: Hair, of people, the single thread
+class: fibre
+density: 1320 kg/m3
+stiffness: { value: 4 GPa, wetness: { 0: 1, 0.15: 0.4 } }
+yield-strength: 150 MPa
+tensile-strength: 225 MPa
+strain-at-break: 0.4
+toughness: 5 MPa m^1/2
+friction: 0.2
+conductivity: 0.2 W/(m K)
+heat-capacity: 1360 J/(kg K)
+grain-ratio: 0.3
+water-capacity: 0.2
+swelling: 0.14
+water-angle: 95 degrees
+water-angle-spread: 25 degrees
+ignition-point: 230 C
+burning-heat: 20 MJ/kg
+char-share: 0.25
+bound-water: 0.14
+rot-rate: 0.3 1/year
+rot-delay: 100 day
+color: "#3b2a1e"
+sources:
+  en.wikipedia.org/wiki/Ultimate_tensile_strength, human hair, 140 to 160 and 200 to 250 MPa: density, yield-strength, tensile-strength
+  "guess: JOM 64, 2012, table II has 1.5 GPa in damp air (70 %), other keratin 2 to 9; wet much softer": stiffness
+  "guess: as wool, which is the same stuff": heat-capacity, burning-heat, char-share
+  guess: strain-at-break, toughness, friction, conductivity, grain-ratio, water-capacity, swelling, water-angle, water-angle-spread, ignition-point, color
+  "guess: as wool": bound-water
+  "guess: outlasts wool, for it is thicker": rot-rate, rot-delay

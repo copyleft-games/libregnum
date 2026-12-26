@@ -1,0 +1,11 @@
+# locker.rmat - examples/house.c
+#
+# Copyright 2026 Ben Doty
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Steel, painted grey green.
+version: 1
+name: house-locker
+base_color: [0.36, 0.44, 0.42, 1]
+metallic: 0.55
+roughness: 0.38

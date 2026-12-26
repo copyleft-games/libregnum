@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: material
+title: Tungsten (rolled sheet)
+class: metal
+about: Brittle in the cold, strong when it glows.
+density: 19250 kg/m3
+stiffness: 410 GPa
+poisson-ratio: 0.28
+tensile-strength: { temperature: { 20 C: 1300 MPa, 300 C: 1060 MPa, 700 C: 820 MPa, 1000 C: 640 MPa, 1270 C: 470 MPa, 1500 C: 150 MPa, 1700 C: 50 MPa, 3400 C: 1 MPa } }
+strain-at-break: 0.02
+toughness: 15 MPa m^1/2
+hardness: 460 HV
+conductivity: { temperature: { 0 C: 182 W/(m K), 127 C: 162 W/(m K), 327 C: 139 W/(m K), 927 C: 115 W/(m K) } }
+heat-capacity: 132 J/(kg K)
+expansion: 4.5e-6 1/K
+softening-point: 1500 C
+melting-point: 3422 C
+melting-heat: 190 kJ/kg
+emissivity: 0.04
+corrosion-rate: 0 um/year
+corrosion-rate-sea: 7.6 um/year
+electrode-potential: -0.3 V
+resistivity: 5.6e-8 ohm m
+color: "#7d7f82"
+sources:
+  periodictable.com/Elements/074/data.html: density, poisson-ratio, heat-capacity, expansion, melting-point
+  Wieland Duro, Tungsten technical datasheet: stiffness, hardness
+  "Wieland Duro, Tungsten technical datasheet, 1 mm sheet, over 1300 MPa, by heat read off its diagram, stress relieved": tensile-strength, softening-point
+  engineeringtoolbox.com/thermal-conductivity-metals-d_858.html: conductivity
+  engineeringtoolbox.com/fusion-heat-metals-d_1266.html: melting-heat
+  engineeringtoolbox.com/emissivity-coefficients-d_447.html, polished: emissivity
+  "Reinhart 1969, NCEL N-1023 (archive.org) table 24, 1.5 m deep, 0.3 mil/year in the first half year": corrosion-rate-sea
+  en.wikipedia.org/wiki/Electrical_resistivity_and_conductivity: resistivity
+  "guess: pure tungsten is brittle at room temperature (en.wikipedia.org/wiki/Tungsten); the 120 to 150 of azom.com is not believed": toughness, strain-at-break
+  "guess: near tin and lead, as in the order of en.wikipedia.org/wiki/Galvanic_series": electrode-potential
+  guess: corrosion-rate, color

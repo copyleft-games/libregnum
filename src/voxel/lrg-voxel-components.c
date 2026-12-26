@@ -28,6 +28,7 @@
 #include "../world3d/lrg-world3d-physics-private.h"
 #include "../graphics/lrg-skinned-mesh.h"
 #include "../lrg-log.h"
+#include "../substance/lrg-made-of-private.h"
 
 /* ==========================================================================
  * LrgVoxelWorldComponent
@@ -84,6 +85,8 @@ set_world (LrgVoxelWorldComponent *self,
 	g_clear_object (&self->renderer);
 	g_set_object (&self->generator, generator);
 	g_set_object (&self->world, world);
+	if (world != NULL && lrg_component_get_entity (LRG_COMPONENT (self)) != NULL)
+		_lrg_made_of_note_entity (G_OBJECT (world), lrg_component_get_entity (LRG_COMPONENT (self)));
 	self->has_viewer = FALSE;
 
 	self->renderer = lrg_voxel_renderer_new (world);
@@ -451,6 +454,8 @@ lrg_voxel_world_component_world_entered (LrgComponent *component,
 	LrgVoxelWorldComponent *self = LRG_VOXEL_WORLD_COMPONENT (component);
 
 	self->world3d = world;
+	if (self->world != NULL)
+		_lrg_made_of_note_entity (G_OBJECT (self->world), lrg_component_get_entity (component));
 	_lrg_world3d_physics_add_client (world, G_OBJECT (self), LRG_PHYSICS_CLIENT_COLLIDER, &voxel_world_client);
 }
 

@@ -1,0 +1,195 @@
+#+title: Epic: Materials
+#+description: Plan and contract of the Materials epic: one description of what things are made of, read by every module, and what the world remembers of each thing
+#+authors: Ben Doty
+#+categories: libregnum epic
+#+created: 2026-12-24T22:25:00-05:00
+
+* Goal
+One honest description of what a thing is made of. From it, its shape and its load follows what happens: wood gets a hole with splinters, thick steel a dent, concrete a crater, a shirt a dark wet spot that dries. The same numbers count for bullets, pressure, heat, water, air and sound. No rule says "bullet against wood".
+
+* Why
+Today the same material is described apart, with numbers of its own, by =LrgMaterial= (looks), =LrgDestructionMaterial=, =LrgFireProfile=, =LrgAirMaterial=, =LrgImpact=, =LrgHullMaterial=, panes, voxel types and the friction of bodies. "Glass" weighs, breaks and rings differently depending on who asks. Liquids have one good description (=LrgLiquid=, by temperature); solids get the same.
+
+* Principles
+- *Open to everybody.* A material is a small text file; =based-on= names what it resembles and only what differs is written. The built-in ones are such files too, with no special place in the code. Somebody new makes a working material in two minutes with three lines.
+- *Any property.* Games and mods add their own properties, ways to fail, decay and react, which are saved, edited and sent like the built-in ones.
+- *Any number* may be a constant or a curve (by temperature, wetness, rate).
+- *Guesses are marked.* What is not given is taken from what it is based on or from its class, and says so. Every number of the library names its source or is marked as a guess.
+- *Worked out, never typed in*: weight, buoyancy, stopping power, the note when struck, muffling by mass.
+- *A thing has a state* apart from its material: temperature, wetness, wear, what lies on it. What it is, and what it has been through.
+- *Off until switched on, and all of it adjustable.* No part of this is the default. Each part (weight, friction by pairs, outcomes under load, wetting and drops, soaking, rust and rot, heat, joints, change) has a switch of its own, for a project, a level and a single thing, from files, code, scripts and the editor; one works without the others. A game that switches nothing on behaves, looks, sounds, saves and costs exactly as before. Every law has its constants as settings with the real value as their default, a strength or a speed where that makes sense (rust ten times as fast, half the weight), and can be replaced.
+- Nothing that is there changes: old files, defaults and results stay; modules read the new description only when asked to.
+- Pay for what is used: a game without materials pays nothing; far and unseen things cost next to nothing.
+
+* Rules
+- New code only adds API. No new required dependency. Processor paths are tested without a display.
+- Physics is tested against published results, in =make physics=.
+- Every public type is in =libregnum.h=, has GIR annotations, =Since= tags and a page under =docs/modules/=.
+- The branch does not bump the version. It is built on the Air epic (=epic/air=) and merges after it.
+
+* Names
+=LrgMaterial= is how a thing looks and stays so. What a thing is made of is an =LrgSubstance= (=src/substance/=), in files =*.material.yaml= with =type: material=, for that is what people call it. What a thing has been through is an =LrgCondition=.
+
+* Common names
+:PROPERTIES:
+:CUSTOM_ID: materials-names
+:END:
+All parts of the epic use these names and SI units. A module that needs one that is missing adds it to the registry and to this table. Whoever needs a number asks for it by name and by the state of the thing, and never keeps a table of materials of its own.
+
+| Property | Unit | Meaning |
+|----------+------+---------|
+| =class= | | metal, wood, stone, glass, ceramic, plastic, rubber, composite, cloth, fibre, tissue, food, ice, loose |
+| =density= | kg/m3 | dry, with its pores |
+| =stiffness=, =poisson-ratio= | Pa, 1 | Young's modulus |
+| =yield-strength=, =tensile-strength=, =compressive-strength=, =shear-strength= | Pa | where it stays bent; where it breaks |
+| =strain-at-break= | 1 | below 0.01: brittle |
+| =toughness= | Pa m^1/2 | critical stress intensity |
+| =hardness= | Pa | indentation |
+| =damping= | 1 | loss factor |
+| =grain-ratio= | 1 | strength across the grain by that along it; 1: the same every way |
+| =conductivity=, =heat-capacity=, =expansion= | W/(m K), J/(kg K), 1/K | |
+| =softening-point=, =melting-point=, =melting-heat=, =melts-into= | K, K, J/kg, name | name of an =LrgLiquid= or none |
+| =ignition-point=, =burning-heat=, =char-share=, =ash-share= | K, J/kg, 1, 1 | |
+| =water-capacity=, =water-uptake= | kg/kg, kg/(m2 s^1/2) | most it holds; sorptivity |
+| =water-angle=, =water-angle-spread= | degrees | contact angle of water; advancing less receding |
+| =swelling= | 1 | when full of water |
+| =corrosion-rate=, =rot-rate= | m/s, 1/s | in the reference surroundings of [[file:../modules/substance/index.org][the module]] |
+| =roughness-depth= | m | |
+|----------+------+---------|
+| =shear-stiffness=, =bulk-stiffness= | Pa | by law from stiffness and Poisson's ratio when not given |
+| =bending-strength=, =fatigue-strength= | Pa | |
+| =stretched-stiffness= | Pa | just before it tears: skin, flesh; =stiffness= is for small strains; =stiffness= when not given |
+| =break-energy= | J/m2 | by law, toughness squared by stiffness |
+| =grain-stiffness= | 1 | stiffness across the grain by that along it; =grain-ratio= when it is not known |
+| =porosity=, =layers=, =grain-size= | 1, 1, m | |
+| =bounce= | 1 | speed after a small hit on something hard by that before |
+| =friction=, =friction-wet=, =friction-at-rest=, =wear= | 1 | of one thing on something hard; two that touch are asked as a pair |
+| =surface-energy-apolar= | J/m2 | with =water-angle= it gives the angle of any liquid |
+| =emissivity=, =burning-rate= | 1, kg/(m2 s) | |
+| =corrosion-rate-sea=, =electrode-potential= | m/s, V | in sea water; against calomel |
+| =sound-absorption=, =sound-scattering= | 1 | curves by frequency |
+| =bound-water= | 1 | kg of water by kg of dry stuff that is in it at wetness 0 and counted in its density: 0.12 in wood, 3.8 in a potato, 0.2 in gypsum; it boils off in a fire |
+| =bound-water-heat= | J/kg | to drive a kilogram of that off, boiling with it: 2.65 MJ in gypsum; 2.26 when not given |
+| =pyrolysis-heat=, =pyrolysis-energy= | J/kg, J/mol | to take a hot kilogram apart into gas and char; Arrhenius' energy of that |
+| =oxide-growth=, =oxide-refraction=, =oxide-absorption= | m2/s, 1, 1 | of the oxide that heat makes on metal |
+| =corrosion-slowing=, =corrosion-salt-share= and others | 1, 1/K | how rust depends on time, salt, sulphur, damp and warmth (ISO 9223, 9224) |
+| =pitting-rate=, =pitting-point=, =pitting-air-share= | m/s, K, 1 | deepest pit after a year in the warm sea; colder than this none; how much of that salty air makes |
+| =rust-gain=, =rust-washes=, =rust-turns= | 1, 1, m | kg of rust by kg of metal; share that rain takes; metal lost until it has the old colour |
+| =rust-color=, =old-rust-color=, =faded-color= | colours | |
+| =burning-gain=, =oxide-smoke-share= | 1, 1 | kg of oxide by kg of a metal that burns to it, above 1 for those that do; share of it that is smoke |
+| =borer-rate= | 1/s | share of wood that shipworms eat in the warm sea |
+| =rot-delay=, =sun-dose=, =sun-energy=, =ageing-life=, =ageing-energy= | s, J/m2, J/mol, s, J/mol | until rot shows; until sun or air have made it stretch half as far |
+| =fade-dose=, =chalking-rate=, =creep-rate= | J/m2, m/s, m/s | sun until it is pale; what sun takes off paint; how fast rust goes under a coat |
+| =rain-loss=, =frost-loss=, =carbonation-rate=, =chloride-diffusivity= | 1, m, m, m2/s | stone and concrete outdoors |
+| =resistivity=, =magnetic-permeability= | ohm m, 1 | |
+| =rest-angle=, =cohesion= | degrees, Pa | of loose stuff |
+| =color=, =dust-color=, =flame-color=, =smoke-color=, =look=, =refraction= | colours, name, 1 | |
+| =break-pattern=, =chunk-size=, =sound-family= | word, m, word | as in =.rdmat= |
+| =brittle-below= | K | colder than this it breaks without bending |
+| =fibre-share=, =fibre-density= | 1, kg/m3 | of cloth and laminates |
+| =locked-stress= | Pa | stress shut in when it was made: tempered glass |
+| =strength-scatter=, =strength-by-decade= | 1 | Weibull's modulus; share of strength lost for each ten times longer load |
+| =expansion-across= | 1/K | across the grain |
+| =melt-viscosity=, =melt-density=, =melt-tension= | Pa s, kg/m3, N/m | when it has melted and =melts-into= names no liquid |
+| =soot-share=, =slag-share= | 1 | of its mass: into smoke; what a melt leaves as slag |
+| =sound-speed=, =sound-impedance=, =heat-diffusivity=, =heat-effusivity= | m/s, kg/(m2 s), m2/s, J/(m2 K s^1/2) | always worked out, never written |
+
+A number is asked for in a state: temperature (K), wetness (kg of water by kg of dry material) and rate of loading (1/s, 0 for slowly).
+- *Wetness 0 is as dry as things get in a room*, not oven-dry: wood then has its 12 % of water, and its weight and strengths are those of the handbooks. What is wetter counts from there, and =water-capacity= too.
+- =swelling= is the share of volume gained when =water-capacity= is reached.
+- =corrosion-rate= is what an open face loses in its first year outdoors, inland, in a mild climate with rain (ISO 9223 at 10 °C, 75 % humidity, 5 mg/m² of sulphur dioxide and 3 of salt a day); =rot-rate= the share of its mass lost by a thing that is always damp, in air and earth at 15 to 25 C.
+- Strengths, stiffness and =toughness= are along the grain; across it they are to be multiplied by =grain-ratio= and =grain-stiffness=.
+
+=lrg_substance_ask()= is a function of the shape below, for an =LrgSubstance=; =lrg_substance_get_at()= with a handle of =lrg_substance_property_find()= is the fast one. Parts that a game may use without the library (=lrg_ageing_new()=, =lrg_heating_new()=, =lrg_stuff_new_asking()=, =lrg_layers_add_asking()=) take a function of this shape:
+
+#+begin_example
+typedef gdouble (*LrgSubstanceAskFunc) (gpointer     substance,
+                                        const gchar *property,
+                                        gdouble      temperature,
+                                        gdouble      wetness,
+                                        gdouble      rate);        /* NaN: not known */
+#+end_example
+
+* Phases
+| Phase | Delivers |
+|-------+----------|
+| 0 Memory (go or no-go) | How much state a spot, a thing, a level and a city can keep, near and far, saved and sent, in bytes and microseconds |
+| 1 Description and library | =LrgSubstance=, files, =based-on=, curves, guesses, own properties, pairs of materials; about 120 materials with sources |
+| 1b Weight | Bodies, cloth, pieces, shelves, vehicles, ragdolls and conditions weigh in a level by one switch |
+| 2 What happens | From material, thickness and load to bend, dent, crack, shatter, chip, tear, buckle, melt or char: one answer for bullets, pressure, blasts, blows and heat |
+| 3 Everybody reads it | Destruction, fire, sound, impacts, hulls, panes, bodies, voxels: old descriptions filled from the new one on request |
+| 5 Time and heat | Rust, rot, brittle plastic, frost; melting, charring, ash and slag; paint and oil that protect |
+| 6 Direction, joints, change | Grain and layers; glue, welds, seams; dough to bread, clay to brick, steel by tempering; loose stuff (sand, snow) |
+| 7 Tools and proof | Test bench in the editor (pull, bend, drop, soak, heat, strike) beside measured curves; scripting; network rules; showcase |
+
+The scene that ties it together (=materials/wound=): somebody in clothes is hit. Where the bullet strikes and what it goes through decide what follows: cloth, skin, fat, muscle, bone, large vessels or none. Blood may spray, run or only seep; it soaks into the cloth from inside, spreads, darkens and dries to a stain, runs down skin, drips, pools on the floor by what the floor is made of, and is smeared by hands and soles. Off until switched on, with levels from none to full.
+
+First tests that people can judge: one bullet, five materials, three thicknesses; a glass of water over a cotton, a wool and a waxed jacket; a face with dust, then sweat, then rain.
+
+* Status
+:PROPERTIES:
+:CUSTOM_ID: materials-status
+:END:
+As of 2026-12-26, all tracks joined on master 0.37.3 (=epic/materials=), to be released as 0.38.0. What is measured below was held against 0.36.1.
+
+| Phase | State |
+|-------+-------|
+| 0 Memory | Done: go, with limits. A thing 84 bytes, what is remembered of one some 100 to 1300, a town of 20000 things 2.6 MB and 0.1 ms a frame, a day of play 0.18 MB saved, 1.2 kB/s for each of 16 players ([[file:../modules/substance/condition.org][numbers, limits and what was rejected]]) |
+| 1 Description and library | Done: 142 materials, [[file:../modules/substance/pairs.org][pairs]], [[file:../modules/substance/code.org::#substance-bridge][bridge]], a panel, one switch for each part ([[file:../modules/substance/parts.org][parts]]) |
+| 1b Weight | Done: [[file:../modules/substance/weight.org][weight]], friction and bounce of pairs, fillings, pushing, shelves, vehicles, ragdolls |
+| 2 What happens | Done: [[file:../modules/substance/failure.org][failure]]: bullets, blows, blasts, pressure and heat on panels, any shape and worlds of blocks; for several players |
+| 2b Two that strike | Done: [[file:../modules/substance/striking.org][striking]]: one blow worked out for both, nails and stakes that are driven, bend, hold and are pulled. Off: how well steel springs back, dents of balls of 2 mm. Not done: chisels, wedges, rods struck across |
+| 3 Everybody reads it | Done: [[file:../modules/substance/takes.org][what a module takes]]. Open: procgen, 2D, steps of people, cloth that gets holes |
+| 4 Condition | Done: [[file:../modules/substance/condition.org][soaking, running, drying, dirt, rust]] and [[file:../modules/substance/drops.org][drops]]; [[file:../modules/liquid/particles.org::#liquid-particles-cling][liquid that clings]]. Open: smears by hands and soles |
+| 5 Time and heat | Done: [[file:../modules/substance/ageing.org][years]], [[file:../modules/substance/heating.org][heat]], and a fire that burns what a level is made of |
+| 6 Direction, joints, change | Done as a first piece: [[file:../modules/substance/grain.org][grain and layers]], [[file:../modules/substance/joints.org][joints]], [[file:../modules/substance/straps.org][straps]], [[file:../modules/substance/change.org][change]], [[file:../modules/substance/loose.org][loose stuff]] |
+| 7 Tools and proof | [[file:../modules/substance/bench.org][The test bench]] in the editor, on the command line, from scripts; [[file:../modules/substance/start.org][materials from zero]]; the house as a showcase. Open: a network rule for conditions that a game need not wire itself, more measured curves |
+| Glancing | Done: [[file:../modules/substance/ballistics.org][what flies and what glances off]]: one law for two materials that meet at a slant and one state of what flies, for bullets, for their fragments and for pieces that breaking throws. Open: a component for arrows, knives and thrown stones; thin sheets that bend into a ramp; splashes |
+| Wounds and blood | Done: [[file:../modules/substance/wounds.org][wounds]]: what a bullet meets in a body, clothes that stop or drink, floors, pools, prints; two switches of their own. Open: the depth of slow heavy bullets and of fragments, blood on wet cloth and its prints on clothes |
+| Two that hit each other | Done as a first piece: [[file:../modules/substance/striking.org][one blow for both]], whatever gives way first, and nails that are driven, bend or split the board; [[file:../modules/substance/ballistics.org][what flies]] keeps its balance or tumbles, makes keyholes and glances off by what both are made of. Open: chisels, wedges and axes; things that are thrown have no component of their own; both read the same hardness by a formula each |
+
+* That it is off
+:PROPERTIES:
+:CUSTOM_ID: materials-off
+:END:
+Held against a build of master 0.36.1, x86-64, the same compiler:
+- *The tests of master*: its own 513 test programs, as built against it, run with the library of this branch: 9133 cases pass, and the one that does not (=test-video-player=) is only for a build with =FFMPEG=1=: in a build without, the same 13 of its 19 cases fail with either library.
+- *Pictures*: 21 examples of master, frame 40, drawn in software with either library: the same to the last bit, but for seven that show a clock or a frame rate and are not the same twice on master.
+- *Bits*: =tests/test-weight-off.c= and =tests/test-house.c= hold stacks, slopes, hinges, floats, a vehicle, a shot, sounds and the air of a room against sums from before there were materials, also when all things say what they are made of.
+- *Cost*: a level with 500 bodies takes 0.6 % more instructions a frame, which cannot be told from noise in time (1.52 to 1.59 ms for both); to start and load it 0.4 % more; 59 kB more of heap and 1.2 MB more of the library in memory. The editor opens its window's panels in 38 ms where master takes 56.
+
+* What is guessed
+:PROPERTIES:
+:CUSTOM_ID: materials-guessed
+:END:
+Two numbers in five of the library, each marked in its file and in the editor. In the laws, by how much hangs on it:
+- What of a blow on a box goes into its boards, 0.4 % by ear; no measurement was found.
+- How much flames give to what is beside and above them; the creep of flames is fitted to one plywood and held against acrylic and chipboard.
+- Thickness of a thing whose size nobody knows, 10 cm; how wet, char and rust look.
+- Colours of rust; how much of a metal's oxide is smoke; how split gases of a fire are shared out.
+- Energies of =LrgDestructionMaterial= from the bridge: they want a look in play.
+
+* What is missing or off
+:PROPERTIES:
+:CUSTOM_ID: materials-missing
+:END:
+Each page has its limits; these are the ones a game meets first.
+- A gypsum board holds a standard fire for 11 minutes of 17.5 ([[file:../modules/substance/heating.org::#heating-limits][heat]]).
+- Walls muffle one to four decibels too well; thick ones most, for they shear at high pitch and that is not reckoned ([[file:../modules/substance/takes.org::#takes-walls][walls]]).
+- Bullets glance off boards of glued wood at up to 5 to 8 degrees steeper than was measured, and off thin steel at too flat angles only ([[file:../modules/substance/ballistics.org::#ballistics-checks][glancing]]).
+- Bone stops a 9 mm bullet too soon at the bench; rubber and cloth bend without a number.
+- A ball of steel springs back from steel too well: it loses 0.48 of its energy where 0.75 was measured ([[file:../modules/substance/striking.org::#striking-checks][striking]]).
+- Burning fronts do not leave a board that would go out by itself.
+- What things have been through is saved by a =condition-world3d= (=LrgSaveable=); a level without one calls =lrg_condition_store_save()= itself. Scars are saved with the destruction world. Where bodies, a =ragdoll3d= and a =vehicle3d= are, and a =fire3d=, are the game's to save, as before.
+- Two that burn, =ageing3d= (through its thickness) and the fire system (over its face), are two reckonings on purpose; =fires= of =heat= joins them.
+- A =physics:= block that says mass 1, friction 0.5 or restitution 0 counts as one that says nothing, for the editor writes them anyway. Who means exactly that uses a =rigid-body3d=.
+
+* For the maintainer to decide
+:PROPERTIES:
+:CUSTOM_ID: materials-decide
+:END:
+1. *Presets.* The numbers of =LrgDestructionMaterial=, =LrgFireProfile=, =LrgAirMaterial=, =LrgImpact= and =LrgHullMaterial= were left as they are; [[file:../modules/substance/differences.org::#substance-differences-proposals][six proposals]] say what could be done.
+2. *The base contact solver makes energy* in heaps when restitution is above 0: blows are warm started and strike again in the next substep. With =friction= on that is mended (=apply_pair()= in =lrg-dynamics.c=); without it nothing was touched, for it would change every stack of every game. Mend it for all?
+3. *Two holders of copyright.* Files of this epic name their author in the header as the older ones do; whether that shall be one name for all is not for the branch to say.
+4. *What of it is public.* Some 80 headers in =src/substance/=. A smaller first step would be to keep =LrgSection=, =LrgLaminate=, =LrgJoinedBeam= and =LrgMeltPool= private until somebody asks for them.
+5. *Defaults.* All parts are off. A template for new projects could switch =weight=, =friction= and =impacts= on; existing ones must not.

@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: measured-curve
+title: Red spruce, bent as wet as it is
+source: H. D. Tiemann, Effect of moisture upon the strength and stiffness of wood, U.S. Forest Service Bulletin 70 (1906), table 19
+note: >-
+  Modulus of rupture, from the mean curve of 67 tests; single ones lie up to 18 % above
+  and 35 % below it. Water is counted here from 12 %, as dry as wood is in a room.
+test: bend
+material: spruce
+x: "water, %"
+y: "bending strength, MPa"
+points:
+  - [0, 68.95]
+  - [1, 66.19]
+  - [2, 63.43]
+  - [3, 60.67]
+  - [4, 58.26]
+  - [5, 55.85]
+  - [6, 54.12]
+  - [7, 52.06]
+  - [8, 49.99]
+  - [9, 48.26]
+  - [10, 46.88]
+  - [11, 45.16]
+  - [12, 43.78]
+  - [13, 42.4]
+  - [14, 41.02]
+  - [15, 39.64]
+  - [16, 38.61]
+  - [17, 37.23]
+  - [18, 36.2]
+  - [18.5, 35.65]

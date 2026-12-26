@@ -1,0 +1,177 @@
+* Properties of materials
+:PROPERTIES:
+:CUSTOM_ID: substance-properties
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Substance]]* > Properties
+#+end_quote
+
+A bare number in a file is in the unit of this table. "From" and "to" are what is usual; the log says a word about what lies outside, and far outside it is refused. What nobody gives follows by law, by a rule of thumb, from the class, or is not known. Your own: [[file:files.org::#substance-property-files][from a file]], [[file:code.org::#substance-register][from code]] or by [[file:index.org::#substance-start][writing the name]].
+
+| Property | Unit | From | To | Meaning |
+|--+--+--+--+--|
+| /general/ | | | | |
+| =class= | a word |  |  | what kind of thing it is: metal, wood, stone, ... |
+| =density= | kg/m3 | 5 kg/m3 | 23000 kg/m3 | dry, with its pores |
+| =porosity= |  | 0 | 0.995 | share of it that is air |
+| =layers= |  | 1 | 100 | how many layers are glued upon each other |
+| =grain-size= | m | 0.1 um | 200 mm | of the grains of loose stuff and stone |
+|--+--+--+--+--|
+| /strength/ | | | | |
+| =stiffness= | Pa | 100 Pa | 1300 GPa | Young's modulus, along the grain, as long as it is hardly bent |
+| =stretched-stiffness= | Pa | 100 Pa | 1300 GPa | the same just before it tears: skin and rubber stiffen; else guessed as stiffness |
+| =poisson-ratio= |  | -0.5 | 0.5 | how much thinner it gets when it is pulled |
+| =shear-stiffness= | Pa | 30 Pa | 600 GPa | shear modulus; else by law stiffness / (2 * (1 + poisson-ratio)) |
+| =bulk-stiffness= | Pa | 30 Pa | 1000 GPa | how it resists being pressed from all sides; else by law stiffness / (3 * (1 - 2 * poisson-ratio)) |
+| =yield-strength= | Pa | 100 Pa | 12 GPa | where it stays bent |
+| =tensile-strength= | Pa | 100 Pa | 12 GPa | where it breaks when pulled, along the grain |
+| =compressive-strength= | Pa | 100 Pa | 12 GPa | where it is crushed |
+| =shear-strength= | Pa | 100 Pa | 10 GPa | where it shears off; else guessed as 0.6 * tensile-strength |
+| =bending-strength= | Pa | 100 Pa | 12 GPa | where a bent bar of it breaks; else guessed as tensile-strength |
+| =strain-at-break= |  | 0.0001 | 15 | how far it stretches; below 0.01: brittle |
+| =toughness= | Pa m^1/2 | 100 Pa m^1/2 | 500 MPa m^1/2 | critical stress intensity, what a crack needs to run |
+| =break-energy= | J/m2 | 0.1 J/m2 | 5e+06 J/m2 | to make a crack one square metre larger; else by law toughness ^ 2 / stiffness |
+| =hardness= | Pa | 100 Pa | 120 GPa | the pressure under a point that is pushed in |
+| =fatigue-strength= | Pa | 100 Pa | 5 GPa | what it bears ten million times |
+| =damping= |  | 1e-06 | 3 | loss factor: how fast it stops ringing |
+| =bounce= |  | 0 | 1 | speed after a small hit on something hard by that before |
+| =grain-ratio= |  | 0.005 | 1 | strength across the grain by that along it; 1: the same every way |
+| =grain-stiffness= |  | 0.005 | 1 | stiffness across the grain by that along it; else guessed as grain-ratio |
+| =brittle-below= | K | -223.15 C | 326.85 C | colder than this it breaks without bending |
+| =fibre-share= |  | 0 | 1 | share of its volume that is fibre |
+| =fibre-density= | kg/m3 | 500 kg/m3 | 8000 kg/m3 | of the fibre alone |
+| =locked-stress= | Pa | 0 Pa | 1 GPa | stress shut in when it was made, as in tempered glass |
+| =strength-scatter= |  | 1 | 200 | Weibull's modulus: how much alike pieces of it are |
+| =strength-by-decade= |  | 0 | 0.3 | share of its strength lost for each ten times longer it is loaded |
+|--+--+--+--+--|
+| /surface/ | | | | |
+| =friction= |  | 0.001 | 3 | sliding on something hard and dry; see pairs |
+| =friction-wet= |  | 0.001 | 3 | the same with a film of water between them; else guessed as 0.7 * friction |
+| =friction-at-rest= |  | 0.001 | 4 | until it begins to slide; else guessed as 1.2 * friction |
+| =wear= |  | 1e-09 | 0.1 | Archard's number: volume lost by load, way and hardness |
+| =roughness-depth= | m | 0.0001 um | 50 mm | from valley to top of its surface |
+| =refraction= |  | 1 | 4.1 | refractive index |
+| =color= | a colour |  |  | what it looks like from afar |
+| =dust-color= | a colour |  |  | of what comes off it |
+| =look= | a word |  |  | the picture material it is drawn with |
+| =break-pattern= | a word |  |  | voronoi, slice, radial, splinter or brick |
+| =chunk-size= | m | 5 mm | 2 m | of the pieces it breaks into |
+| =sound-family= | a word |  |  | stone, wood, metal, glass, dirt or none |
+|--+--+--+--+--|
+| /heat/ | | | | |
+| =conductivity= | W/(m K) | 0.003 W/(m K) | 2500 W/(m K) | how well it conducts heat |
+| =heat-capacity= | J/(kg K) | 100 J/(kg K) | 5000 J/(kg K) | to warm a kilogram by a degree |
+| =expansion= | 1/K | -2e-05 1/K | 0.0005 1/K | how much longer it gets by a degree |
+| =expansion-across= | 1/K | -2e-05 1/K | 0.0005 1/K | the same across the grain |
+| =softening-point= | K | -73.15 C | 3726.85 C | from here on it has no strength to speak of |
+| =melting-point= | K | -73.15 C | 4026.85 C | where it is liquid |
+| =melting-heat= | J/kg | 1 kJ/kg | 3 MJ/kg | to melt a kilogram that is hot enough |
+| =melts-into= | a word |  |  | name of an LrgLiquid, or none |
+| =melt-viscosity= | Pa s | 0.0001 Pa s | 1e+12 Pa s | of what it melts into, when no liquid is named |
+| =melt-density= | kg/m3 | 500 kg/m3 | 20000 kg/m3 | the same |
+| =melt-tension= | N/m | 0.01 N/m | 3 N/m | surface tension of the same |
+| =emissivity= |  | 0.01 | 1 | how much heat it sends out and takes in as light |
+| =heat-diffusivity= | m2/s | 1e-09 m2/s | 0.002 m2/s | how fast warmth goes through; always conductivity / (density * heat-capacity) |
+| =heat-effusivity= | J/(m2 K s^1/2) | 1 J/(m2 K s^1/2) | 100000 J/(m2 K s^1/2) | how cold it feels to a hand; always sqrt(conductivity * density * heat-capacity) |
+|--+--+--+--+--|
+| /fire/ | | | | |
+| =ignition-point= | K | 26.85 C | 2226.85 C | burns from here on; not given: does not burn |
+| =burning-heat= | J/kg | 100 kJ/kg | 150 MJ/kg | what a kilogram gives when it burns |
+| =burning-rate= | kg/(m2 s) | 0.0001 kg/(m2 s) | 0.2 kg/(m2 s) | what a burning face loses |
+| =char-share= |  | 0 | 1 | of its mass that stays as char |
+| =ash-share= |  | 0 | 1 | of its mass that stays when all is burnt |
+| =burning-gain= |  | 1 | 4 | kg of oxide by kg of a metal that burns to it; above 1: it burns as metals do |
+| =oxide-smoke-share= |  | 0 | 1 | of that oxide that goes off as smoke |
+| =soot-share= |  | 0 | 0.3 | of its mass that goes off as soot |
+| =slag-share= |  | 0 | 1 | of its mass that stays as slag when it melts |
+| =flame-color= | a colour |  |  | of its flames |
+| =smoke-color= | a colour |  |  | of its smoke |
+|--+--+--+--+--|
+| /water/ | | | | |
+| =water-capacity= |  | 0 | 60 | kg it holds by kg of it |
+| =water-uptake= | kg/(m2 s^1/2) | 0 kg/(m2 s^1/2) | 10 kg/(m2 s^1/2) | sorptivity: how fast it drinks |
+| =water-angle= | degrees | 0 degrees | 170 degrees | contact angle of water, advancing |
+| =water-angle-spread= | degrees | 0 degrees | 120 degrees | advancing less receding angle: what holds a drop |
+| =surface-energy-apolar= | J/m2 | 0.005 J/m2 | 0.1 J/m2 | the part of its surface energy that oil feels too |
+| =swelling= |  | 0 | 5 | volume gained when full of water |
+| =corrosion-rate= | m/s | 0 m/s | 3.15576 mm/year | lost from a face outdoors inland in the first year |
+| =corrosion-rate-sea= | m/s | 0 m/s | 31.5576 mm/year | the same under sea water; else guessed as 4.5 * corrosion-rate |
+| =electrode-potential= | V | -1.7 V | 0.4 V | in sea water, against calomel; the lower of two is eaten |
+| =rot-rate= | 1/s | 0 1/s | 31.5576 1/year | share of its mass lost when damp, warm and in air |
+|--+--+--+--+--|
+| /burning/ | | | | |
+| =bound-water= |  | 0 | 6 | kg of water by kg of dry material that its density and its other numbers have in them |
+| =bound-water-heat= | J/kg | 2.2e+06 | 4e+06 | to drive a kilogram of its bound water off, boiling with it |
+| =pyrolysis-heat= | J/kg | -2 MJ/kg | 5 MJ/kg | to take a hot kilogram apart into gas and char |
+| =pyrolysis-energy= | J/mol | 50000 J/mol | 500000 J/mol | Arrhenius' energy of that |
+| =oxide-growth= | m2/s | 0 m2/s | 1e-06 m2/s | of the oxide heat makes: half its thickness squared in a second |
+| =oxide-refraction= |  | 1.3 | 4 | refractive index of that oxide |
+| =oxide-absorption= |  | 0 | 3 | its extinction coefficient |
+|--+--+--+--+--|
+| /rust/ | | | | |
+| =corrosion-slowing= |  | 0.2 | 1 | loss goes with time to that power (ISO 9224) |
+| =corrosion-salt-share= |  | 0 | 1 | of its corrosion-rate that is by salt (ISO 9223) |
+| =corrosion-sulphur-power= |  | 0 | 2 | with sulphur dioxide to that power |
+| =corrosion-sulphur-damp= |  | 0 | 0.2 | and by each % of humidity, as an exponent |
+| =corrosion-salt-power= |  | 0 | 2 | with salt to that power |
+| =corrosion-salt-damp= |  | 0 | 0.2 | and by each % of humidity |
+| =corrosion-salt-warm= | 1/K | -0.1 1/K | 0.2 1/K | and by each degree over 10 C |
+| =corrosion-cold= | 1/K | -0.1 1/K | 0.3 1/K | the part by sulphur, for each degree up to 10 C |
+| =corrosion-hot= | 1/K | -0.1 1/K | 0.3 1/K | and how it falls for each degree over that |
+| =pitting-rate= | m/s | 0 m/s | 31.5576 mm/year | how deep the deepest pit is after a year in the warm sea |
+| =pitting-point= | K | -23.15 C | 126.85 C | below it there are no pits |
+| =pitting-air-share= |  | 0 | 1 | how much of that salty air makes of it |
+| =rust-gain= |  | 1 | 4 | kg of rust or patina for a kg of metal |
+| =rust-washes= |  | 0 | 1 | share of it that rain takes along |
+| =rust-turns= | m | 0.1 um | 10 mm | so much metal lost until its rust has the old colour |
+| =rust-color= | a colour |  |  | of young rust or patina |
+| =old-rust-color= | a colour |  |  | of old rust or patina |
+|--+--+--+--+--|
+| /years/ | | | | |
+| =rot-delay= | s | 0 s | 1e+10 s | damp and warm for so long before rot shows |
+| =borer-rate= | 1/s | 0 1/s | 31.5576 1/year | share of it that shipworms eat in the warm sea |
+| =sun-dose= | J/m2 | 1e+07 J/m2 | 1e+12 J/m2 | sunlight until it stretches half as far |
+| =sun-energy= | J/mol | 0 J/mol | 300000 J/mol | Arrhenius' energy of that |
+| =ageing-life= | s | 1e+06 s | 1e+12 s | at 23 C in the air until it stretches half as far |
+| =ageing-energy= | J/mol | 20000 J/mol | 300000 J/mol | Arrhenius' energy of that |
+| =fade-dose= | J/m2 | 1e+08 J/m2 | 1e+13 J/m2 | sunlight until most of its colour is gone |
+| =faded-color= | a colour |  |  | what it fades to |
+| =chalking-rate= | m/s | 0 m/s | 3.15576 mm/year | what a full sun takes off paint or bare wood |
+| =creep-rate= | m/s | 0 m/s | 31.5576 mm/year | how fast rust goes under a coat of it from a scratch |
+| =rain-loss= |  | 0 | 0.01 | metres of it that a metre of clean rain takes |
+| =frost-loss= | m | 0 m | 1 mm | what comes off when it freezes full of water |
+| =carbonation-rate= | m | 0 m | 30 mm | how deep air takes the lye out of it in a first year |
+| =chloride-diffusivity= | m2/s | 0 m2/s | 1e-09 m2/s | how fast salt goes into it |
+|--+--+--+--+--|
+| /sound/ | | | | |
+| =sound-speed= | m/s | 1 m/s | 20000 m/s | along a thin bar of it; always sqrt(stiffness / density) |
+| =sound-impedance= | kg/(m2 s) | 1 kg/(m2 s) | 2e+08 kg/(m2 s) | what a wave in it meets; always sqrt(stiffness * density) |
+| =sound-absorption= |  | 0 | 1 | share of sound a usual wall or layer of it swallows, at 1 kHz or by frequency |
+| =sound-scattering= |  | 0 | 1 | share it throws back every way |
+|--+--+--+--+--|
+| /electricity/ | | | | |
+| =resistivity= | ohm m | 1e-09 ohm m | 1e+24 ohm m | electric resistance of a metre cube |
+| =magnetic-permeability= |  | 0.99 | 100000 | relative; far above 1: a magnet holds it |
+|--+--+--+--+--|
+| /loose/ | | | | |
+| =rest-angle= | degrees | 5 degrees | 60 degrees | slope of a heap of it |
+| =cohesion= | Pa | 0 Pa | 1 MPa | what holds its grains together |
+
+Made by =examples/materials properties=.
+
+** What is meant
+:PROPERTIES:
+:CUSTOM_ID: substance-properties-meaning
+:END:
+- *Wetness 0* is as dry as things get in a room, not oven-dry: wood then has its 12 % of water, and its weight and strengths are those of the handbooks. What is wetter counts from there, and =water-capacity= too.
+- =water-capacity= and wetness are by kilogram of the thing as it is in a room; =heat-capacity= at a wetness is by kilogram of the wet thing, water and all. =heat-diffusivity= and =sound-speed= take the dry weight.
+- =stiffness= is that of a thing that is hardly bent, stretched or pressed, also of skin and flesh: a finger on an arm, a blow, a note. Skin, muscle, liver and cartilage become ten to a thousand times stiffer before they tear; that is =stretched-stiffness=, and =tensile-strength= belongs to it.
+- =burning-heat= is for each kilogram that burns away in air, as flames give it, without the char that stays (=char-share=); fuels like charcoal and wax have their lower heating value.
+- *Along the grain*: stiffness, strengths and =toughness=. Across it, multiply by =grain-stiffness= and =grain-ratio=.
+- *With its pores and air*: density and strengths of foam, cloth, snow and loose stuff are those of the heap or piece, not of a thread or grain.
+- =swelling= is volume gained when =water-capacity= is reached.
+- =corrosion-rate= is lost in the first year outdoors, inland, in a mild climate with rain (ISO 9223, equations 1 to 4 at 10 °C, 75 % humidity, 5 mg/m² of sulphur dioxide and 3 of salt a day). Rust slows down later and depends on the place; that is not the material's.
+- =rot-rate= is for a thing that is always damp, in air and earth at 15 to 25 C.
+- =friction= is sliding on something hard and dry; two that touch are asked as [[file:pairs.org][a pair]].
+- =hardness= of wood is Janka's force over the 1 cm2 of the ball, of metals Brinell's.
+- =sound-absorption= belongs to a usual wall or layer more than to the stuff: a thin carpet swallows less than a thick one.

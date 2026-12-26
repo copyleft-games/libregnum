@@ -208,7 +208,7 @@ What each target builds, by default:
 | Feature                                   | Linux (native, aarch64) | Windows | Android |
 |-------------------------------------------+-------------------------+---------+---------|
 | library (static and shared)               | yes                     | yes (=libregnum.dll=) | yes |
-| tools: =lrgldr=, =lrgpack=, =lrgeditor=, =lrgeditorctl= (=BUILD_TOOLS=) | yes | yes (=.exe=) | no |
+| tools: =lrgldr=, =lrgpack=, =lrgmaterial=, =lrgeditor=, =lrgeditorctl= (=BUILD_TOOLS=) | yes | yes (=.exe=) | no |
 | editor library module (=BUILD_EDITOR=)    | yes                     | yes     | yes     |
 | GObject Introspection, gjs, pygobject     | native only             | no      | no      |
 | crispy scripting                          | yes                     | no      | no      |
@@ -254,6 +254,19 @@ wired through =LSAN_OPTIONS=suppressions==. Leak suppressions go in
 =test-scripting*= binaries and =test-editor-app-toolscript= are excluded from the sanitize run by default (see =SANITIZE_BINARIES= in =tests/Makefile=): CPython keeps its objects in =mmap()=ed arenas that LeakSanitizer does not scan, so whatever only Python points at looks leaked. valgrind scans them and covers =test-editor-app-toolscript=. CPython's own allocations and ALSA's plugin configuration are suppressed in =lsan.supp= for the same reasons as in =valgrind.supp=.
 
 The sanitize run sets =LRG_TEST_MEMCHECK=1= like the valgrind run (self-timing tests skip their ceilings) and points =LRG_TYPELIB_PATH= at the release build's typelib for the Gjs suites: =g-ir-scanner= cannot run its dumper against the ASan library, and a typelib does not depend on build flags.
+
+**** =TSAN=1=: ThreadSanitizer
+
+=make TSAN=1 lib= builds into =build/tsan/=. There is no target for the suite: this is for the tests of what works on threads. A GLib of a distribution is not instrumented, so its locks, pools and one-time inits have to be told to the sanitizer with a small library that is preloaded, and =build-aux/tsan-report.py= sums up what was found: what is wholly inside GLib is counted apart.
+
+#+begin_src sh
+gcc -shared -fPIC build-aux/tsan-glib.c -o tsan-glib.so $(pkg-config --cflags --libs gobject-2.0) -ldl
+make TSAN=1 lib && make -C tests TSAN=1 build/tsan/tests/test-wound-level
+cd tests && LRG_TEST_MEMCHECK=1 LD_LIBRARY_PATH=../build/tsan/lib LD_PRELOAD=$PWD/../tsan-glib.so \
+  ../build-aux/xrun.sh setarch -R build/tsan/tests/test-wound-level > log 2>&1; ../build-aux/tsan-report.py log
+#+end_src
+
+=libtsan= is a package of its own (Fedora: =libtsan=); =TSAN_LIBDIR== names a folder that has it.
 
 **** =make test-valgrind=
 

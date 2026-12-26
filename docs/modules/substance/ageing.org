@@ -1,0 +1,232 @@
+* What years do
+:PROPERTIES:
+:CUSTOM_ID: ageing
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Substance]]* > What years do
+#+end_quote
+
+Metal rusts, wood rots, plastic gets brittle, frost and salt break stone, paint keeps all that off until it is worn. An =LrgAgeing= is a thing of some thickness in a climate. Nothing is reckoned while nobody looks: =lrg_ageing_look()= works out ten years at once, in some 20 µs, and gives what a look in every frame would have given. Since 0.38. What heat does is on [[file:heating.org][a page of its own]].
+
+[[file:images/ageing-years.png]]
+
+Thirty-two years at the sea (=examples/ageing=).
+
+** It is off until you switch it on
+:PROPERTIES:
+:CUSTOM_ID: ageing-settings
+:END:
+All of this is the part =decay= of [[file:parts.org][the switches of the material system]]: nothing happens in a game that does not say so, in a project, a level or beside a single thing. The factor is how fast: 10 is ten times as fast as in life. The laws and their constants are settings of the part, each law with its own speed, 1 when nobody says anything and 0 for never, so that each works without the others.
+
+#+begin_src yaml
+materials:
+  decay: { factor: 10, rot: 0, water-splash: 6 }   # rust ten times as fast, no rot, worse in the spray
+#+end_src
+
+A thing in a level is an =ageing3d=. It asks for its entity, the ones above it, the level, the game and the project:
+
+#+begin_src yaml
+nodes:
+  - name: Hatch
+    visual: {kind: primitive, primitive: cube}
+    components:
+      - {type: ageing3d, props: {material: mild-steel, thickness: 0.004, climate: sea, years: 20, coat: paint, tints: true}}
+      - {type: material-parts3d, props: {parts: "decay: { creep: 2 }"}}
+#+end_src
+
+| Setting | |
+|---------+-|
+| =corrosion=, =pitting=, =rot=, =sun=, =warmth=, =fading=, =chalking=, =rain=, =frost=, =carbonation=, =salting=, =borers= | the speed of [[#ageing-laws][a law]]; so is one of your own by its name |
+| =rubbing=, =creep=, =galvanic= | how much rubbing takes, how fast rust creeps under paint, how much more two metals do to each other |
+| =coats=, =to-condition= | 0: paint and zinc do not count; an =LrgCondition= is not told |
+| =creep-quality=, =creep-spread=, =creep-zinc= | how good the paint is, 0 to 1 (0.5), how far paints are apart (2), and what zinc under it leaves of the speed (0.35) |
+| =weakens=, =own-condition= | [[#ageing-level][for things of a level]]; 0 until you say so |
+| =water-splash=, =rot-warm=, =coat-spread= and others | constants of the laws |
+
+=lrg_substance_part_list_settings()= has all of them and =lrg_substance_part_describe()= says what each is. For things without an entity there is =LrgAgeingSettings=: the same switches and constants, asked for any object.
+
+#+begin_src c
+static void
+slow_relic (LrgAgeing *relic)
+{
+	g_autoptr(LrgAgeingSettings) own = lrg_ageing_settings_new (NULL);
+
+	lrg_ageing_settings_set (own, "decay", 0.1);          /* a tenth as fast */
+	lrg_ageing_settings_set (own, "water-splash", 6.0);
+	lrg_ageing_set_settings (relic, own);
+}
+#+end_src
+
+=lrg_ageing_settings_new()= takes an entity, a level or nothing; =lrg_ageing_settings_get()= and =lrg_ageing_settings_unset()= do what they say; =lrg_ageing_settings_get_default()= is the game as a whole, which every new thing goes by. =lrg_ageing_set_settings()= and =lrg_heating_set_settings()= hand them to a thing. What is switched off keeps what it has done.
+
+The same from Python:
+
+#+begin_src python
+Libregnum.SubstanceParts.get_default().set_text("decay: 10")
+plate = Libregnum.Ageing.new_of(Libregnum.SubstanceLibrary.get_default().get("mild-steel"), 0.004, 2)
+plate.look(5 * Libregnum.YEAR)
+#+end_src
+
+** In a level
+:PROPERTIES:
+:CUSTOM_ID: ageing-level
+:END:
+An =ageing3d= has =material=, =thickness=, =faces=, =climate=, =years=, =years-per-second=, =coat=, =coat-thickness=, =area= (0: its largest side), =fall= ([[file:heating.org::#heating-level][for heat]]) and =tints=. Beside a =weight3d= it needs no =material= and no =thickness=: it is then of the layer that bears of what =made-of= says. The editor has rows and presets for all of them. What it has been through is in the saves of the game. What it does to the things beside it are choices of their own, each off until somebody says so:
+
+| Setting of =decay= | With 1 |
+|--------------------+--------|
+| =weakens= | a =shelf3d= beside it bends and breaks by what the years left of its thickness, edges, stiffness and strength; a =weight3d= weighs what is left. Another number is the power by which that counts |
+| =own-condition= | it goes by how wet and warm its =condition3d= is, in steps of up to a day, and that one rusts, creeps and streaks as fast as it does |
+
+#+begin_src yaml
+materials: { weight: on, decay: { weakens: 1 } }
+nodes:
+  - name: Old plank
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.75, half-extent-y: 0.019, half-extent-z: 0.1}}
+      - {type: weight3d, props: {made-of: oak}}
+      - {type: shelf3d, props: {ends: lie}}
+      - {type: ageing3d, props: {material: oak, thickness: 0.038, climate: sea, years: 40}}
+#+end_src
+
+Under a =condition3d= the weight follows that and not the =ageing3d=.
+
+** A thing
+:PROPERTIES:
+:CUSTOM_ID: ageing-thing
+:END:
+#+begin_src c
+static gdouble
+old_plate (LrgSubstance *steel,
+           LrgSubstance *paint)
+{
+	g_autoptr(LrgClimate) sea = lrg_climate_new ("sea");
+	g_autoptr(LrgAgeing)  plate = lrg_ageing_new_of (steel, 0.004, 1);
+	g_autoptr(LrgAgeing)  coat = lrg_ageing_new_of (paint, 160e-6, 1);
+
+	lrg_ageing_set_climate (plate, sea);
+	lrg_ageing_add_coat (plate, coat);
+	lrg_ageing_scratch (plate, 2.0, 1e-3);        /* two metres of scratch on a square metre */
+	lrg_ageing_look (plate, 20.0 * LRG_YEAR);
+	return lrg_ageing_get_creep (plate);          /* m that rust has gone under the paint */
+}
+#+end_src
+
+An aged thing answers =lrg_ageing_ask()= by the common names, as its material does: whoever asks a material for its strength can ask the old thing. =lrg_ageing_get_thickness()= is what is left, =lrg_ageing_get_mass()= the books: what is left, what lies on it as rust, what rain took. =lrg_ageing_save()= and =lrg_ageing_load()= keep it.
+
+- *Coats* are things too, up to four, each of its own material. Zinc goes on protecting steel where it is scratched, for it is the baser metal.
+- *Two metals in one water*: =lrg_ageing_set_partner()=.
+- *Steel in concrete*: =lrg_ageing_set_inside()=. It begins to rust when air or salt have come so deep, and its rust cracks the concrete: =lrg_ageing_get_crack_width()=.
+- *Rubbing*: =lrg_ageing_rub()= (Archard).
+- *A picture of the face*: =lrg_ageing_fill_map()= gives colours, relief and holes. For a thing with an =LrgCondition= it draws the rust, the paint and the streaks that are there, spot by spot. Without one it makes a picture up that fits the numbers; call =lrg_ageing_keep_map()= when the thing is new, or paint has gone all at once.
+
+** With a condition
+:PROPERTIES:
+:CUSTOM_ID: ageing-condition
+:END:
+How fast a thing rusts, rots and its coats chalk is said here, by its metal, salt, sulphur and warmth. Where on its face the rust is, how it creeps under paint and runs down is said by its [[file:condition.org][condition]]. =lrg_ageing_advance_condition()= is =lrg_condition_advance()= for a thing that has both: the condition rusts as fast as the metal does in its climate, loses the paint that has chalked, and learns of rot and of what frost and rain took. In steps of up to a day the thing goes by how warm and wet its condition is, over longer ones by its climate. =lrg_ageing_fill_traits()= does the first of that alone. After a fire =lrg_heating_tell_condition()= writes warmth, water and char.
+
+** Creep under paint
+:PROPERTIES:
+:CUSTOM_ID: ageing-creep
+:END:
+One law for both, from Pelissier and others (Coatings 2022, 12, 1758): eleven coatings with a scratch, six years outdoors.
+
+| | bare steel, first year | without zinc, most | primer of zinc, most |
+|-+-+-+-|
+| Brest | 660 g/m2, 84 um | 7.6 mm | 2.1 mm |
+| a ship at sea | 1560 g/m2, 199 um | 11.3 mm | 4.9 mm |
+
+By the year and by that loss it is 15 and 9.5 without zinc, 4.2 and 4.1 with it. So rust goes on evenly by 12 times what bare metal loses in its first year (=creep-rate= of =paint=, 0.3 mm a year for 25 um; =rust-creep= of a condition). That it goes evenly was seen by Li (DTU 2023) and by the Federal Highway Administration too.
+
+Why 12, when others found more than twice as much or hardly any:
+
+| Who | Coats without zinc | mm a year | by the first year's loss |
+|-----+--------------------+-----------+--------------------------|
+| Pelissier, Brest, 6 years | 7, the most along each scratch | 1.3 | 15 |
+| Pelissier, a ship, 6 years | the same | 1.9 | 9.5 |
+| FHWA-RD-03-032, table 11, New Jersey, 2 years, sprayed with sea water every day | 10, 2.2 to 11.8 mm, mean of the most on each centimetre | 2.8 | 14, if steel lost there what it did on the ship; it is not said |
+| FHWA-HRT-11-046, table 16, the same place, 2 years, not sprayed | 7, 0.9 to 30.5 mm, their means; the middle one 1.3 | 0.65 | not said |
+| Li, Hundested, 15 months | one, 50 to 80 um thin | 11.9 | not said |
+
+The three whose loss is known or can be taken from another agree within a half, thin paint is ten times faster, and at one place one coat is five times better than the next. Two thirds of the ten are within a factor of two of their middle: that is =creep-spread=, and =creep-quality= (0 poor, 0.5 as most, 1 good) says where between them a paint is. =creep-rate= in a material file is for a paint you know.
+
+*Zinc* under the paint keeps the steel in the scratch, and slows the creep without stopping it: to 0.28 in Brest and 0.43 on the ship after six years, to a tenth and less in the first two (FHWA: three coats of four not at all; Li: 0.024 for 0.23 mm a week). =creep-zinc= is 0.35, for a game looks at years. Where the paint is lifted there is zinc to be seen, not steel, until that is eaten.
+
+** Laws
+:PROPERTIES:
+:CUSTOM_ID: ageing-laws
+:END:
+| Law | By | From |
+|-----+----+------|
+| =corrosion= | humidity, salt, sulphur dioxide, warmth, water, oxygen | ISO 9223 and 9224; EN 1993-5 under water |
+| =pitting= | salt, warmth | cube root of time (Aziz and Godard) |
+| =borers= | salt, warmth, oxygen of the sea | shipworms: more than half of a panel in 7 months (Can and Sivrikaya 2020), none below 8 parts of salt in a thousand |
+| =rot= | moisture, warmth, air | dose of Thelandersson and others 2011, mass lost by Viitanen, strength by Winandy |
+| =sun=, =warmth= | sunlight; Arrhenius | halvings of how far it stretches |
+| =fading=, =chalking= | sunlight | doses |
+| =rain= | rain, its acid, sulphur dioxide | Lipfert 1989 |
+| =frost= | freezing full of water, salt | Fagerlund's critical saturation |
+| =carbonation=, =salting= | humidity; salt | fib Model Code; Fick, Life-365 |
+
+Which law concerns a material is said by its numbers alone. All of them, with units, are described in =lrg-ageing-law.h=. A law of your own is a subclass of =LrgAgeingLaw= that is registered with =lrg_ageing_law_register()=, as the built-in ones are; it gives a rate, how it slows down, and what an amount does to a property.
+
+=lrg_climate_new()= has =country=, =town=, =industry=, =sea=, =splash=, =under-sea=, =under-water=, =sea-floor=, =indoors=, =cellar=, =desert=, =jungle= and =arctic=; =lrg_climate_set_func()= takes the weather of your game. It is asked for each month; of more than two thousand years at once, for a year now and then, which stands for those after it.
+
+** How good it is
+:PROPERTIES:
+:CUSTOM_ID: ageing-limits
+:END:
+- The [[file:../air/physics.org::#checks-ageing][checks]] hold the laws against the standards. The standards themselves are good to a third or so for steel and a half for other metals.
+- First years outdoors were held against 16 places of UN/ECE that have steel, zinc and copper (Panchenko and others 2017, 2018): on the mean it takes 0.8 of what was measured, single places are off by up to a factor of three. Aluminium takes 0.65 of what it lost at 12 places in Russia. =corrosion-rate= of the library was the border of two classes of the standard before, half as much for zinc and copper.
+- Sunlight on plastic, frost and all colours are guesses of the right size; the files say so. A fibre of polypropylene without stabiliser was half as strong after 1.5 GJ/m2 in Florida.
+- How fast wool, silk, leather, paper and hemp rot is guessed from cotton, which was measured.
+- A law sees the mean of a face. Corners, joints and puddles, where things rust first in life, are not known to it.
+
+** Functions
+:PROPERTIES:
+:CUSTOM_ID: ageing-functions
+:END:
+Those that are not explained above.
+
+*LrgAgeing*
+
+| Function | What it is for |
+|----------+----------------|
+| =lrg_ageing_look()=, =lrg_ageing_exchange()= | lets time go on to a date; the second asks and tells what the thing is like by functions of yours, for a thing whose state is kept elsewhere |
+| =lrg_ageing_start()=, =lrg_ageing_get_time()= | says when it is without anything getting older; the time of the last look, in seconds since the first of January of the year 0 |
+| =lrg_ageing_set_speed()= | how fast one law works here, or all with =NULL=: 1 as in life, 0 never |
+| =lrg_ageing_get_amount()=, =lrg_ageing_set_amount()= | how much a law has done, on the mean and where it is worst, in its own unit; the second makes a thing old at once, or new |
+| =lrg_ageing_get_new_thickness()=, =lrg_ageing_take()= | metres it had when new; takes something off that no law took: a file, a chisel. Coats go first |
+| =lrg_ageing_set_color()= | what it looks like when new; without it the colour of its material |
+| =lrg_ageing_get_coat()=, =lrg_ageing_remove_coats()=, =lrg_ageing_get_bare_share()= | a coat, 0 for the lowest; strips it; the share of the face that no coat protects |
+| =lrg_ageing_get_climate()= | where it is |
+
+*LrgAgeingLaw, LrgAgeingRate*
+
+| Function | What it is for |
+|----------+----------------|
+| =lrg_ageing_law_find()=, =lrg_ageing_law_list()=, =lrg_ageing_law_unregister()= | a law by its name, all of them in the order they came, and away with one: what it did to things stays in them until it is back |
+| =lrg_ageing_law_get_name()=, =lrg_ageing_law_get_unit()=, =lrg_ageing_law_get_properties()= | what it is called, what its amounts are in, and the numbers of a material it goes by; the first one decides whether a material is left alone |
+| =lrg_ageing_rate_after()= | how much there is after so many years more; two halves of a time give what the whole gives |
+| =lrg_ageing_rate_copy()=, =lrg_ageing_rate_free()=, =lrg_ageing_rate_get_type()= | the boxed type |
+
+*LrgClimate, LrgSurroundings*
+
+| Function | What it is for |
+|----------+----------------|
+| =lrg_climate_list_names()= | the names that =lrg_climate_new()= knows |
+| =lrg_climate_set_temperature()= | kelvin in the mean of the year, how much warmer July is and how much warmer the afternoon |
+| =lrg_climate_set_mean()=, =lrg_climate_get_mean()= | rain, salt, sun and all the others in the mean of a year |
+| =lrg_climate_sample()= | what it is like there at one moment |
+| =lrg_surroundings_init()= | fills in the reference surroundings, those that =corrosion-rate= is for |
+| =lrg_surroundings_get_wood_wetness()= | kg of water by kg that wood, cloth or paper takes there from air and rain |
+| =lrg_surroundings_copy()=, =lrg_surroundings_free()=, =lrg_surroundings_get_type()= | the boxed type |
+
+*LrgAgeingComponent (=ageing3d=)*
+
+| Function | What it is for |
+|----------+----------------|
+| =lrg_ageing_component_new()= | a new one; it does nothing until =decay= or =heat= is on for its entity |
+| =lrg_ageing_component_get_ageing()=, =lrg_ageing_component_get_heating()= | the thing as it ages, up to date to the day, and as it is heated; =NULL= while that part is off |

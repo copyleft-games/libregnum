@@ -1,0 +1,98 @@
+* Adding your own
+:PROPERTIES:
+:CUSTOM_ID: substance-extend
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Substance]]* > Adding your own
+#+end_quote
+
+The built-in joints, changes and flaws came in by the doors that are open to games. A name that is registered may be used in files at once; a name that is there already is replaced. All of it on the main thread. Since 0.38.
+
+| What | Door | Gets | Says |
+|------+------+------+------|
+| a joint | =lrg_fastening_register_law()= | =LrgFasteningCase=: both materials, thickness, angles, area | =LrgFasteningHold=: what one nail or patch holds, how stiff, how it goes |
+| a change | =lrg_change_register_law()= | =LrgChangeCase=: temperature, water, pressure, how far it is | the part that changes in so many seconds |
+| a flaw | =lrg_change_register_flaw()= | =LrgFlawCase=: stress, strength, steam, ice, depth | 1 and more: it goes wrong |
+| a material | a [[file:files.org][file]]; or =lrg_stuff_set_finder()= | a name | an =LrgStuff= |
+| a test for the bench | =lrg_substance_test_register()= ([[file:bench.org::#bench-own][how]]) | an =LrgSubstanceBench= and a material | a sentence, numbers, curves, a picture |
+| what a thing has been through | =lrg_stuff_set_condition_reader()= | an entity | temperature, wetness, loss, rot |
+
+Numbers in a file that no built-in law knows are kept for yours (=lrg_fastening_get_number()=, =lrg_change_get_number()=, =lrg_change_get_flaw_number()=).
+
+** From a script
+:PROPERTIES:
+:CUSTOM_ID: substance-extend-script
+:END:
+A magnet, in Python (parts of =tests/fixtures/substance.py=, which the tests run):
+
+#+begin_src python
+def hold_magnet(what, *data):
+    """A fastening of this game: it holds iron, and nothing else."""
+    calls.append("magnet")
+    hold = Lrg.FasteningHold.new()
+    if what.far.ask_or("density", 0.0) > 7000.0:
+        hold.pull = what.fastening.get_number("force", 50.0)
+        hold.shear = 0.2 * hold.pull
+    hold.set_ways("lets go", "slides off")
+    return hold
+
+
+Lrg.Fastening.register_law("magnet", hold_magnet)
+#+end_src
+
+And something that grows:
+
+#+begin_src python
+def grow(what, *data):
+    """Something that grows in the warm, a share of what is left each second."""
+    calls.append("grow")
+    if what.temperature < 290.0:
+        return 0.0
+    return min(what.change.get_number(what.step, "speed", 0.01) * what.seconds, 1.0)
+
+
+Lrg.Change.register_law("growing", grow)
+#+end_src
+
+Lua sees objects and their properties, which is enough to work a level (=tests/fixtures/substance.lua=):
+
+#+begin_src lua
+-- nothing of it is on until somebody says so
+rules.parts = "joints: 2, change: { factor: 30 }, loose: on"
+
+screws.quality = 0.8                 -- somebody was in a hurry
+rope.length = 1.9                    -- wound in
+roll.temperature = 500               -- into the oven
+pit.wetness = 0.1                    -- after the rain
+#+end_src
+
+A law is asked often (a change some thousand times for an hour of time); one that is slow is better written in C.
+
+** From C
+:PROPERTIES:
+:CUSTOM_ID: substance-extend-c
+:END:
+#+begin_src c :snippet run
+static LrgFasteningHold *
+hold_velcro (const LrgFasteningCase *what, gpointer data)
+{
+	LrgFasteningHold *hold = lrg_fastening_hold_new ();
+
+	/* tears off easily, slides hardly; the more often, the worse */
+	hold->pull = 5e3 * what->area;
+	hold->shear = 80e3 * what->area;
+	hold->loosens = lrg_fastening_get_number (what->fastening, "wears", 0.01);
+	return hold;
+}
+
+int
+main (void)
+{
+	g_autoptr(LrgFastening) velcro = NULL;
+
+	lrg_fastening_register_law ("velcro", hold_velcro, NULL, NULL);
+	velcro = lrg_fastening_new_from_data ("type: fastening\nlaw: velcro\nwears: 0.02\n", -1, NULL, NULL, NULL);
+	g_assert_nonnull (velcro);
+	return 0;
+}
+#+end_src

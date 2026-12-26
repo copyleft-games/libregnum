@@ -1,0 +1,45 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Concrete of 350 kg cement and 175 kg water a m3, about C30/37.
+#
+# Strength over time: hyperbola k t / (1 + k t) with k = 0.25 a day at 23 C (Carino,
+# NISTIR 4819), waiting time 5 h; activation energy 40 kJ/mol (ASTM C1074).
+# Heat of setting 350 kJ and 0.23 kg of water bound by kg of cement (Powers).
+type: change
+name: concrete
+starts-as: wet
+water: 0.08
+strain-free: 293.15
+phases:
+  wet:
+    density: 2175
+    heat-capacity: 850
+    conductivity: 1.4
+    stiffness: 1.0e8
+    poisson-ratio: 0.45
+    compressive-strength: 1000
+    tensile-strength: 100
+    strain-at-break: 0.5
+    water-diffusivity: 2.0e-9
+    color: [0.16, 0.16, 0.15]
+  stone:
+    becomes: concrete
+    density: 2250
+    heat-capacity: 880
+    conductivity: 1.5
+    stiffness: 3.6e10
+    poisson-ratio: 0.2
+    expansion: 10.0e-6
+    compressive-strength: 3.43e7        # reached by the hyperbola at 28 days: 30 MPa
+    tensile-strength: 3.3e6
+    strain-at-break: 0.0001
+    toughness: 1.0e6
+    shrinks: 0.012              # 0.0005 when half its water is gone (Eurocode 2)
+    water-diffusivity: 1.0e-10
+    holds-water: 0.02
+    color: [0.42, 0.41, 0.39]
+steps:
+  - { from: wet, to: stone, law: arrhenius, order: 2, rate: 2.894e-6, at: 296.15, energy: 40000, waits: 18000, water: -0.037, heat: -56000, needs-water: 0.02, from-kelvin: 263.15 }     # below -10 C nothing sets (Saul)
+flaws:
+  - { name: cracked, law: strain }
+  - { name: frozen, law: frost, needs: 3.5e6, leaves: 0.5 }      # up to half of its strength is lost for good (PCA)

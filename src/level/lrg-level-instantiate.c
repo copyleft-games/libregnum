@@ -25,6 +25,7 @@
 #include "../ecs/lrg-component.h"
 #include "../world3d/lrg-entity3d.h"
 #include "../world3d/lrg-world3d.h"
+#include "../world3d/components/lrg-ragdoll-component.h"
 #include "../world3d/components/lrg-mesh-renderer-component.h"
 #include "../world3d/components/lrg-mesh-renderer-component-private.h"
 #include "../world3d/components/lrg-light-component.h"
@@ -58,6 +59,9 @@
 #include "../core/lrg-engine.h"
 #include "../core/lrg-registry.h"
 #include "../world3d/components/lrg-terrain-component.h"
+#include "../substance/lrg-change-component.h"
+#include "../substance/lrg-fastening-component.h"
+#include "../substance/lrg-substance-private.h"
 #include "../cinematic/lrg-cutscene-component.h"
 #include "../world3d/components/lrg-water-component.h"
 #include "../voxel/lrg-voxel-components.h"
@@ -445,12 +449,25 @@ resolve_component_files (Instantiate3D *ctx,
 	                              LRG_IS_LANDSCAPE_COMPONENT (comp) ? "landscape-path" :
 	                              LRG_IS_AIR_SOUND_COMPONENT (comp) || LRG_IS_AIR_COMPONENT (comp) ? "responses-path" :
 	                              LRG_IS_PERSON_COMPONENT (comp) ? "person-path" :
+	                              LRG_IS_RAGDOLL_COMPONENT (comp) ? "asset-path" :
+	                              LRG_IS_CHANGE_COMPONENT (comp) ? "rule-path" :
+	                              LRG_IS_FASTENING_COMPONENT (comp) ? "file-path" :
 	                              LRG_IS_AIR_GUN_COMPONENT (comp) ? "profile-path" : NULL;
 	g_autofree gchar *ref = NULL;
 	g_autofree gchar *path = NULL;
 
 	if (property == NULL)
 		return;
+	if (LRG_IS_RAGDOLL_COMPONENT (comp))
+	{
+		g_autofree gchar *file = NULL;
+		g_autofree gchar *found = NULL;
+
+		g_object_get (comp, "skeleton-path", &file, NULL);
+		found = file != NULL ? resolve_asset_ref (ctx->assets, ctx->base_dir, file) : NULL;
+		if (found != NULL)
+			g_object_set (comp, "skeleton-path", found, NULL);
+	}
 	g_object_get (comp, property, &ref, NULL);
 	path = ref != NULL ? resolve_asset_ref (ctx->assets, ctx->base_dir, ref) : NULL;
 	if (path != NULL)
@@ -2024,6 +2041,25 @@ apply_level_lighting (Instantiate3D *ctx,
 	}
 }
 
+/* The project.ryaml of the level: its own project first, then the game's project root. */
+static gchar *
+find_manifest (Instantiate3D *ctx)
+{
+	g_autofree gchar *path = NULL;
+
+	if (ctx->base_dir != NULL)
+		path = lrg_physics_settings_find_project (ctx->base_dir);
+	if (path == NULL && ctx->assets != NULL && lrg_asset_manager_get_project_root (ctx->assets) != NULL)
+	{
+		g_autofree gchar *candidate = g_build_filename (lrg_asset_manager_get_project_root (ctx->assets),
+		                                                "project.ryaml", NULL);
+
+		if (g_file_test (candidate, G_FILE_TEST_IS_REGULAR))
+			path = g_steal_pointer (&candidate);
+	}
+	return g_steal_pointer (&path);
+}
+
 /*
  * apply_project_physics:
  *
@@ -2045,17 +2081,7 @@ apply_project_physics (Instantiate3D *ctx)
 	if (lrg_world3d_get_physics_settings (ctx->world) != NULL || lrg_world3d_get_physics (ctx->world) != NULL)
 		return;
 
-	/* the level's own project first, then the game's project root */
-	if (ctx->base_dir != NULL)
-		path = lrg_physics_settings_find_project (ctx->base_dir);
-	if (path == NULL && ctx->assets != NULL && lrg_asset_manager_get_project_root (ctx->assets) != NULL)
-	{
-		g_autofree gchar *candidate = g_build_filename (lrg_asset_manager_get_project_root (ctx->assets),
-		                                                "project.ryaml", NULL);
-
-		if (g_file_test (candidate, G_FILE_TEST_IS_REGULAR))
-			path = g_steal_pointer (&candidate);
-	}
+	path = find_manifest (ctx);
 	if (path == NULL)
 		return;
 
@@ -2217,6 +2243,9 @@ instantiate_level (LrgLevel              *level,
 
 	instantiate_3d_init (&ctx, world, engine);
 	ctx.base_dir = base_dir;
+	/* where materials of the level are, should anybody ask for one */
+	if (base_dir != NULL)
+		_lrg_substance_library_note_level (base_dir);
 	world_root = lrg_world3d_get_root (world);
 
 	/* what takes time, on all processors; the nodes then find it made */
@@ -2247,6 +2276,12 @@ instantiate_level (LrgLevel              *level,
 
 	/* the project's physics settings before any body is made */
 	apply_project_physics (&ctx);
+	/* what things are made of: what the project and the level say of it */
+	{
+		g_autofree gchar *manifest = find_manifest (&ctx);
+
+		_lrg_substance_level_enter (world, manifest, lrg_level_get_material_parts (level));
+	}
 
 	/* The level's implicit root is not an entity: its children are the
 	 * world's top-level entities. */
