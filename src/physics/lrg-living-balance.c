@@ -831,7 +831,7 @@ _living_sway (LrgLivingBody *self,
 		self->sway_at[0][k] += (self->sway_at[1][k] - self->sway_at[0][k]) * dt / (dt + SWAY_SMOOTH);
 		v3_add (self->felt_com, k == 0 ? self->ahead : side, self->sway * self->sway_at[0][k], self->felt_com);
 	}
-	self->sway_seed++;
+	self->sway_seed = (self->sway_seed + 1u) & (guint) G_MAXINT;
 }
 
 /* arms, trunk and head: towards the pose, and bearing themselves */

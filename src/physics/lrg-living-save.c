@@ -136,7 +136,7 @@ walk (LrgLivingBody *self,
 	number (s, &self->tone_time, 1);
 	number (s, &self->tissue, 1);
 	number (s, &self->sway, 1);
-	WHOLE (self->sway_seed, 0, G_MAXUINT);
+	WHOLE (self->sway_seed, 0, G_MAXINT);
 	number (s, &self->sway_at[0][0], 4);
 	number (s, &self->rise_lifted, 1);
 	number (s, self->region, LRG_LIVING_N_REGIONS);
