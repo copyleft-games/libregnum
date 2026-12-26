@@ -181,7 +181,7 @@ static const struct
 	{ "coats", "20 us a step for a wet coat of 256 spots, 80 for 1024; a dry one next to nothing; what looks different is drawn anew, 0.1 to 1 ms for a patch" },
 	{ "strands", "120 guides 3 to 5 ms a step while they move, beside other work, a third less beyond 3 m, asleep 0.2 ms, and half a second to 1.5 s once to come to rest; what follows them is moved on the card" },
 	{ "soft", "some 90 us a step for a strand of 16 pieces that moves, 2 ms for a cushion of 100 cubes that a crate lands on, 5 for a pillow, 8 to 13 for a mattress or an air bed that somebody falls on, shared by up to eight threads; 0.2 to 0.4 us for a spring; what is at rest next to nothing" },
-	{ "dynamics", "0.2 us a step for each body that turns, but for balls" },
+	{ "dynamics", "0.15 us a step for each body that turns, but for balls" },
 	{ "living", "a look at what is near them; some 80 us a step for each who is pushed, stumbles or gets up, solver and all; 3 standing at rest" },
 	{ "flesh", "some 120 us a step for somebody who moves and is seen, 210 for one who lies on a floor in physics, and near by 0.6 ms a picture to move and shade their skin; 12 ms once; who stands unseen nothing; a blanket or strands of hair on somebody 2 to 15 ms a step, by how fine they are" }
 };

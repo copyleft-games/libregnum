@@ -45,6 +45,17 @@ Every body has a friction and a restitution. Bodies made by =lrg_dynamics_world_
 
 =lrg_dynamics_world_set_damping()= scales the velocities by max(0, 1 - damping * dt) each substep (shape bodies start at 0.05 linear and angular, the 0.8 primitives at 0). =lrg_dynamics_world_set_gravity_factor()= scales the world gravity per body (0 makes a body float, 2 makes it fall twice as fast).
 
+*** Two laws that are off at first
+:PROPERTIES:
+:CUSTOM_ID: true-laws
+:END:
+Both change how old games go, so nobody gets them without asking: =materials: {dynamics: on}= in a project or a level, or by hand for one world. Off is the same as before, to the bit. A world whose laws were set by hand is left alone while the part is off.
+
+- =lrg_dynamics_world_set_keeps_spin()=: a body that turns freely keeps its spin (inertia by angular velocity) and its energy. Without it, it keeps its angular velocity: a brick goes round one axis for ever, and its spin is off by up to 96 % within a second. With it bricks tumble, a book that spins about its middle axis turns over, and neither spin nor energy drifts, however long the step (60 bricks at up to 70 rad/s for 600 steps: 3e-5 and 5e-5). Balls turn as before.
+- =lrg_dynamics_world_set_pushes_at_one_place()=: two that touch push each other half way between their surfaces. Without it each is pushed at its own, and friction turns both by the depth one is in the other times the push.
+
+People of =living3d= were tuned without these. With either on they still pass every check of =test-living=, but keep their balance less well: largest push from behind that they catch about 80 N s instead of 99; with both, leaning by 25 degrees they fall where they were caught.
+
 *** Layers and pair filters
 :PROPERTIES:
 :CUSTOM_ID: layers
@@ -203,6 +214,8 @@ Users: [[file:../destruction/destructible-mesh.org][LrgDestructibleMesh]], [[fil
 | =lrg_dynamics_world_set_step_limits()= | fixed substep (0, 0.1] s and the substep cap 1 .. =LRG_DYNAMICS_MAX_SUBSTEPS= |
 | =lrg_dynamics_world_set_material()= | default restitution and friction of bodies without their own material |
 | =lrg_dynamics_world_set_iterations()= | velocity iterations 1 .. 32 (same as the contact solver setting) |
+| =lrg_dynamics_world_set_keeps_spin()=, =lrg_dynamics_world_get_keeps_spin()= | [[#true-laws][a body that turns freely keeps its spin]]; off at first |
+| =lrg_dynamics_world_set_pushes_at_one_place()=, =lrg_dynamics_world_get_pushes_at_one_place()= | [[#true-laws][two that touch push at one place]]; off at first |
 | =lrg_dynamics_world_set_sleep()= | sleep speed² threshold and quiet substeps |
 | =lrg_dynamics_world_apply_settings()= | a project's =physics:= block in one call: gravity, step limits, iterations, sleep and (optionally) the layer table from an =LrgPhysicsSettings= (=NULL= = the defaults); validated first, nothing changes on error ([[file:physics-layers.org::#settings][Physics Settings]]) |
 | =lrg_dynamics_world_get_settings()= | reads gravity, step limits, iterations and sleep back into an =LrgPhysicsSettings= |

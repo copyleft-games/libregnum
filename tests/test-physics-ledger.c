@@ -18,6 +18,8 @@
  * and does not stop the suite, unless LRG_LEDGER_STRICT is set.  LRG_LEDGER_TABLE=file gets a line
  * for each number, to compare one branch with another; LRG_LEDGER_SUBSTEPS=32 has soft things go
  * by as many substeps in every frame as they take when something strikes (4 are usual).
+ * LRG_LEDGER_KEPT=1 has bodies keep their spin and push at one place, and cloth give steadily:
+ * what the parts "dynamics" and "soft" switch on.
  *
  * What the public API does not say, and where it is taken from here (nothing is guessed):
  *
@@ -36,13 +38,18 @@
  *    to be read.  Looked at with a changed copy of the solver it was less than 0.15 J in
  *    the largest case here (two soft balls), which had 0.65 J too much.  Would do: a number
  *    `touching`, J, in LrgSoftReport;
- *  - what soft bodies lost to friction and damping: lost is what is missing.
+ *  - what soft bodies lost to friction and damping: lost is what is missing;
+ *  - what muscles put in.  lrg_living_body_get_joint_torque () has the torque at the end of a step
+ *    about axes that are not said.  Here it counts for as much as it could have done: its size by
+ *    that of the turning.  Would do: lrg_living_body_get_work (self), J since it was made;
+ *  - what flesh3d has strained and moving beside the bones: it is not in the books.
  *
  * And what it says is not always so: lrg_soft_thing_get_energy() counts filling that is pressed
  * beyond 0.6 as if it had pushed that hard from the start.  See find_too_much().
  */
 
 #include "lrg-soft-test.h"
+#include "lrg-living-scene.h"
 #include "../src/soft/lrg-soft-private.h"
 
 #define G 9.81
@@ -95,6 +102,9 @@ typedef struct
 	guint             from;           /* step from which energy is counted */
 	guint             steps;
 	void            (*turn) (gpointer scene, guint step);
+	LrgWorld3D       *level;          /* it is stepped, and the rest with it */
+	LrgLivingComponent *living;
+	gdouble           put_in;         /* J, by muscles, at most */
 	GPtrArray        *kept;           /* objects */
 } Scene;
 
@@ -368,7 +378,7 @@ name_of (const Scene *scene,
 	for (i = 0; i < scene->n_statics; i++)
 		if (scene->statics[i] == id)
 			return scene->static_names[i];
-	return "?";
+	return "a body that is not in the books";
 }
 
 static void
@@ -525,6 +535,9 @@ static const Known known[] = {
 	{ "two soft balls", "energy", 0.6864 },
 	{ "two soft balls", "spin", 0.014 },
 	{ "two soft balls", "overlap", 0.01712 },
+	{ "living, 2.5 cm under it", "energy", 1.403e+12 },
+	{ "living, 2.5 cm under it", "energy said", 1.27e+05 },
+	{ "living, 2.5 cm under it", "overlap", 0.6241 },
 	{ NULL, NULL, 0.0 }
 };
 
@@ -644,6 +657,35 @@ scene_thing (Scene       *scene,
 	g_ptr_array_add (scene->kept, thing);
 }
 
+/* what the muscles of somebody can have done in the last step at most, J */
+static gdouble
+find_work (Scene *scene)
+{
+	LrgLivingBody *body = lrg_living_component_get_body (scene->living);
+	LrgRagdoll    *ragdoll = body != NULL ? lrg_living_body_get_ragdoll (body) : NULL;
+	gdouble        all = 0.0;
+	guint          i, k;
+
+	for (i = 0; ragdoll != NULL && i < lrg_ragdoll_get_part_count (ragdoll); i++)
+	{
+		const gint parent = lrg_ragdoll_get_part_parent (ragdoll, i);
+		gfloat     torque[3], w[2][3];
+		gdouble    t[3], turns[3];
+
+		if (parent < 0 || !lrg_living_body_get_joint_torque (body, scene->body_names[i], torque))
+			continue;
+		lrg_dynamics_world_get_angular_velocity (scene->physics, lrg_ragdoll_get_body (ragdoll, i), w[0], NULL);
+		lrg_dynamics_world_get_angular_velocity (scene->physics, lrg_ragdoll_get_body (ragdoll, (guint) parent), w[1], NULL);
+		for (k = 0; k < 3; k++)
+		{
+			t[k] = torque[k];
+			turns[k] = (gdouble) w[0][k] - w[1][k];
+		}
+		all += soft_length (t) * soft_length (turns) * FRAME;
+	}
+	return all;
+}
+
 static void
 scene_run (Scene *scene)
 {
@@ -654,19 +696,31 @@ scene_run (Scene *scene)
 
 	/* nothing is to be put to rest: that would take from the books */
 	g_assert_true (lrg_dynamics_world_set_sleep (scene->physics, 0.0f, 100000, NULL));
+	if (g_getenv ("LRG_LEDGER_KEPT") != NULL)
+	{
+		lrg_dynamics_world_set_keeps_spin (scene->physics, TRUE);
+		lrg_dynamics_world_set_pushes_at_one_place (scene->physics, TRUE);
+		if (scene->cloth != NULL)
+			g_object_set (scene->cloth, "steady-compliance", TRUE, NULL);
+	}
 	sum_up (scene, &before);
 	least = before.moving + before.high + before.strained;
 	for (i = 1; i <= scene->steps; i++)
 	{
-		gdouble all, was = before.moving + before.high + before.strained, off[3], far_off[3];
+		gdouble all, was = before.moving + before.high + before.strained - scene->put_in, off[3], far_off[3];
 
 		if (scene->turn != NULL)
 			scene->turn (scene, i);
-		lrg_dynamics_world_step (scene->physics, (gfloat) FRAME, NULL, NULL);
+		if (scene->level != NULL)
+			lrg_world3d_step (scene->level, (gfloat) FRAME);
+		else
+			lrg_dynamics_world_step (scene->physics, (gfloat) FRAME, NULL, NULL);
+		if (scene->living != NULL)
+			scene->put_in += find_work (scene);
 		if (scene->cloth != NULL)
 			lrg_cloth_step (scene->cloth, (gfloat) FRAME);
 		sum_up (scene, &now);
-		all = now.moving + now.high + now.strained;
+		all = now.moving + now.high + now.strained - scene->put_in;
 		if (i <= scene->from)
 			least = all;
 		else
@@ -717,7 +771,7 @@ scene_run (Scene *scene)
 		look_for_depth (scene, i, &deep);
 		before = now;
 	}
-	g_test_message ("%s: began with %.4g J to lose, lost %.4g J; at most %.4g J in motion; most in one step: %+.4g J at step %u", scene->name, scene->scale, lost, highest, jump, jumped);
+	g_test_message ("%s: began with %.4g J to lose, lost %.4g J; at most %.4g J in motion; most in one step: %+.4g J at step %u; muscles gave %.4g J at most", scene->name, scene->scale, lost, highest, jump, jumped, scene->put_in);
 	judge (scene, "energy", "J", &energy, MORE_ENERGY * scene->scale);
 	if (scene->n_things > 0)
 		judge (scene, "energy said", "J", &said, MORE_ENERGY * scene->scale);
@@ -733,6 +787,7 @@ scene_run (Scene *scene)
 		g_free (scene->own_names[i]);
 	g_clear_object (&scene->soft);
 	g_clear_object (&scene->physics);
+	g_clear_object (&scene->level);
 	g_ptr_array_unref (scene->kept);
 	g_free (scene->cloth_mass);
 	g_free (scene);
@@ -870,6 +925,90 @@ test_mattress_gap (void)
 	fall_on_mattress ("limp, 4 cm under it", 0.04);
 }
 
+/* somebody who lives, with muscles and flesh, is pushed onto a mattress of coarse cells that is held
+ * at its underside, 2.5 cm over the bedstead.  Its hands press on it as they catch the fall.  Of twelve
+ * such pushes three flung somebody away on epic/soft at 5d37402e; this is one of them. */
+static void
+test_living (void)
+{
+	Scene                        *scene = g_new0 (Scene, 1);
+	gchar                        *dir = living_write_person ();
+	g_autoptr(LrgLevelSerializer) reader = lrg_level_serializer_new ();
+	g_autoptr(LrgLevel)           level = NULL;
+	g_autoptr(GArray)             ids = NULL;
+	g_autoptr(GPtrArray)          found = NULL;
+	g_autoptr(GError)             error = NULL;
+	const gfloat                  push[3] = { -80.75f, 0.0f, -6.0f };
+	LrgRagdoll                   *ragdoll;
+	guint                         i;
+
+	g_assert_true (lrg_engine_startup (lrg_engine_get_default (), NULL));
+	scene->name = "living, 2.5 cm under it";
+	scene->gravity = G;
+	scene->steps = 200;
+	scene->kept = g_ptr_array_new_with_free_func (g_object_unref);
+	scene->floor = scene->held = TRUE;
+	scene->level = lrg_world3d_new ();
+	level = lrg_level_serializer_load_from_data (reader,
+	                                             "type: level\nname: t\nmaterials: {flesh: on, living: on, soft: on}\nnodes:\n"
+	                                             "  - name: Floor\n    transform: {location: [0, -0.5, 0]}\n"
+	                                             "    physics: {body: static, shapes: [{kind: box, half_extents: [20, 0.5, 20]}]}\n"
+	                                             "  - name: Bedstead\n    transform: {location: [-0.95, 0.1275, 0]}\n"
+	                                             "    physics: {body: static, shapes: [{kind: box, half_extents: [0.62, 0.1275, 0.97]}]}\n"
+	                                             "  - name: Mattress\n    transform: {location: [-0.95, 0.38, 0]}\n    components:\n"
+	                                             "    - {type: mesh-renderer, props: {}}\n"
+	                                             "    - {type: cushion3d, props: {shape: box, layers: \"springs 0.14, seat-foam 0.04, wool-filling\", size-x: 1.2, size-y: 0.2, size-z: 1.9, held: bottom, cell: 0.24, sounds: false}}\n"
+	                                             "  - name: Sam\n    components:\n"
+	                                             "      - {type: person3d, props: {person-path: p.person.yaml, body-mass: 68, wait: true}}\n"
+	                                             "      - {type: living3d, props: {female: 0.5, rises: false}}\n"
+	                                             "      - {type: flesh3d, props: {female: 0.5}}\n",
+	                                             -1, &error);
+	g_assert_no_error (error);
+	g_assert_true (lrg_level_instantiate_3d_with_base_dir (level, scene->level, NULL, dir, &error));
+	scene->physics = g_object_ref (lrg_world3d_ensure_physics (scene->level));
+	scene->soft = g_object_ref (lrg_soft_world_get_for_level (scene->level));
+	found = lrg_world3d_find_with_component (scene->level, LRG_TYPE_LIVING_COMPONENT);
+	g_assert_cmpuint (found->len, ==, 1);
+	scene->living = LRG_LIVING_COMPONENT (lrg_entity3d_get_component (g_ptr_array_index (found, 0), LRG_TYPE_LIVING_COMPONENT));
+	ids = lrg_dynamics_world_get_body_ids (scene->physics);
+	for (i = 0; i < ids->len && scene->n_statics < 2; i++)
+	{
+		const guint         id = g_array_index (ids, guint, i);
+		LrgDynamicsBodyKind kind;
+
+		if (lrg_dynamics_world_get_body_kind (scene->physics, id, &kind, NULL) && kind == LRG_DYNAMICS_BODY_STATIC)
+		{
+			gfloat at[3];
+
+			soft_place (scene->physics, id, at);
+			scene->static_names[scene->n_statics] = at[1] < 0.0f ? "floor" : "bedstead";
+			scene->statics[scene->n_statics++] = id;
+		}
+	}
+	for (i = 0; i < 5; i++)
+		lrg_world3d_step (scene->level, (gfloat) FRAME);
+	g_assert_true (lrg_living_component_push (scene->living, "chest", push, NULL));
+	for (i = 0; i < 8; i++)
+		lrg_world3d_step (scene->level, (gfloat) FRAME);
+	g_assert_nonnull (lrg_living_component_get_body (scene->living));
+	ragdoll = lrg_living_body_get_ragdoll (lrg_living_component_get_body (scene->living));
+	for (i = 0; i < lrg_ragdoll_get_part_count (ragdoll); i++)
+	{
+		scene->own_names[i] = g_strdup (lrg_physics_asset_get_part (lrg_ragdoll_get_asset (ragdoll), i)->bone);
+		scene_body (scene, lrg_ragdoll_get_body (ragdoll, i), scene->own_names[i]);
+	}
+	{
+		LrgCushionComponent *bed = LRG_CUSHION_COMPONENT (lrg_entity3d_get_component (lrg_world3d_find_by_name (scene->level, "Mattress"), LRG_TYPE_CUSHION_COMPONENT));
+
+		scene->things[0] = LRG_SOFT_THING (lrg_cushion_component_get_body (bed));
+		scene->thing_names[0] = "mattress";
+		scene->n_things = 1;
+	}
+	scene->scale = 68.0 * G * 0.5;
+	scene_run (scene);
+	living_remove_person (dir);
+}
+
 /* a rod that hangs by one end and swings, without damping */
 static void
 test_rod (void)
@@ -981,6 +1120,7 @@ main (int    argc,
 	g_test_add_func ("/physics-ledger/ball-on-cloth", test_ball_on_cloth);
 	g_test_add_func ("/physics-ledger/mattress", test_mattress);
 	g_test_add_func ("/physics-ledger/mattress-gap", test_mattress_gap);
+	g_test_add_func ("/physics-ledger/living", test_living);
 	g_test_add_func ("/physics-ledger/rod", test_rod);
 	g_test_add_func ("/physics-ledger/two-soft", test_two_soft);
 	g_test_add_func ("/physics-ledger/hair", test_hair);

@@ -29,9 +29,9 @@ Each has a counterexample in Lean. The first six are shown in the library as wel
 - A touch of soft things gives back more than it got: up to 1.25 times the speed, 1.56 times the energy.
 - When the number of substeps gets smaller, a push that has just ended goes on for half of the longer step. The other way round it is less.
 - Strong damping of soft things turns a motion round, once it brakes to less than a quarter in one step. It never adds energy to their books.
-- Friction of rigid bodies turns both by the depth one is in the other times the push. Contacts may rest up to 2 cm deep (=penetration-slop=).
-- A body that tumbles freely keeps its angular velocity and not its spin: there is no gyroscopic term.
-- =LrgRope= keeps the way of the last step and not a speed, so it jumps when =delta= changes. And a compliance of =LrgCloth= is stiffer with more substeps.
+- Friction of rigid bodies turns both by the depth one is in the other times the push. Contacts may rest up to 2 cm deep (=penetration-slop=). Right with [[file:dynamics.org::#true-laws][=dynamics=]] on.
+- A body that tumbles freely keeps its angular velocity and not its spin. Right with =dynamics= on.
+- =LrgRope= keeps the way of the last step and not a speed, so it jumps when =delta= changes. And a compliance of =LrgCloth= is stiffer with more substeps. Right with =soft= on, or by =lrg_rope_set_keeps_speed()= and =steady-compliance=.
 - Friction can add energy from one round of the solver to the next, and leave its cone when the last round takes push away.
 - Somebody whose point of rest is up to 4.5 cm outside of the feet does not step yet, though standing cannot save them any more.
 
@@ -44,6 +44,7 @@ The limits are the same for all scenes, and are not to be loosened: 2 % of the e
 - =LRG_LEDGER_STRICT=1=: what is known to fail fails.
 - =LRG_LEDGER_TABLE=file=: a line for each number, to compare two branches.
 - =LRG_LEDGER_STEPS=1=: the energies of every step.
+- =LRG_LEDGER_KEPT=1=: with the laws on that are off at first.
 - =LRG_LEDGER_SUBSTEPS=n=: substeps of soft things in each frame.
 
 =lrg_soft_thing_get_energy()= says too much for filling that is pressed beyond 0.6 of its height: the push at the end is counted for all of the way. The test takes that out, and has it as a line of its own.

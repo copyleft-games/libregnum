@@ -195,6 +195,252 @@ test_tumble (void)
 	g_assert_cmpfloat (worst, >, 0.3);
 }
 
+/* spin and energy of a body: Nms by three, J */
+static gdouble
+look_at_spin (LrgDynamicsWorld *world,
+              guint             id,
+              const gdouble    *inertia,
+              gdouble          *l)
+{
+	gfloat  q[4], w[3];
+	gdouble energy = 0.0;
+	guint   j, k;
+
+	lrg_dynamics_world_get_orientation (world, id, q, NULL);
+	lrg_dynamics_world_get_angular_velocity (world, id, w, NULL);
+	l[0] = l[1] = l[2] = 0.0;
+	{
+		const gdouble x = q[0], y = q[1], z = q[2], s = q[3];
+		const gdouble r[9] = { 1 - 2 * (y * y + z * z), 2 * (x * y - z * s), 2 * (x * z + y * s), 2 * (x * y + z * s), 1 - 2 * (x * x + z * z), 2 * (y * z - x * s),
+			                   2 * (x * z - y * s), 2 * (y * z + x * s), 1 - 2 * (x * x + y * y) };
+
+		for (j = 0; j < 3; j++)
+		{
+			const gdouble own = r[j] * w[0] + r[3 + j] * w[1] + r[6 + j] * w[2];
+
+			energy += 0.5 * inertia[j] * own * own;
+			for (k = 0; k < 3; k++)
+				l[k] += r[3 * k + j] * inertia[j] * own;
+		}
+	}
+	return energy;
+}
+
+/* gyro_keeps_energy, gyro_keeps_spin: any brick, any spin, long steps and short ones */
+static void
+test_gyro (void)
+{
+	gdouble worst_spin = 0.0, worst_energy = 0.0;
+	guint   n, i, k;
+
+	for (n = 0; n < 60; n++)
+	{
+		g_autoptr(LrgDynamicsWorld) world = lrg_dynamics_world_new ();
+		const gdouble               a = exp (dice (-3.0, 0.0)), b = exp (dice (-3.0, 0.0)), c = exp (dice (-3.0, 0.0)), dt = n % 3u == 0 ? 0.05 : FRAME;
+		const gdouble               inertia[3] = { 2.0 * (b * b + c * c), 2.0 * (a * a + c * c), 2.0 * (a * a + b * b) }, most = n % 2u == 0 ? 5.0 : 40.0;
+		const gfloat                spin[3] = { (gfloat) dice (-most, most), (gfloat) dice (-most, most), (gfloat) dice (-most, most) };
+		const guint                 id = soft_box (world, 6.0, a, b, c, 0.0, 0.0, 0.0);
+		gdouble                     first[3], now[3], had, has;
+
+		g_assert_false (lrg_dynamics_world_get_keeps_spin (world));
+		lrg_dynamics_world_set_keeps_spin (world, TRUE);
+		g_assert_true (lrg_dynamics_world_set_step_limits (world, (gfloat) dt, 1, NULL));
+		g_assert_true (lrg_dynamics_world_set_inertia_diagonal (world, id, (gfloat) inertia[0], (gfloat) inertia[1], (gfloat) inertia[2], NULL));
+		g_assert_true (lrg_dynamics_world_set_damping (world, id, 0.0f, 0.0f, NULL));
+		g_assert_true (lrg_dynamics_world_set_angular_velocity (world, id, spin, NULL));
+		had = look_at_spin (world, id, inertia, first);
+		for (i = 0; i < 600; i++)
+		{
+			gdouble off = 0.0;
+
+			lrg_dynamics_world_step (world, (gfloat) dt, NULL, NULL);
+			has = look_at_spin (world, id, inertia, now);
+			for (k = 0; k < 3; k++)
+				off += pow (now[k] - first[k], 2.0);
+			worst_spin = MAX (worst_spin, sqrt (off / (first[0] * first[0] + first[1] * first[1] + first[2] * first[2])));
+			worst_energy = MAX (worst_energy, has / had - 1.0);
+		}
+	}
+	g_test_message ("60 bricks, up to 70 rad/s, 600 steps of 17 and 50 ms: spin off by %.2g at most, energy more by %.2g at most", worst_spin, worst_energy);
+	g_assert_cmpfloat (worst_spin, <, 2e-3);
+	g_assert_cmpfloat (worst_energy, <, 1e-4);
+}
+
+/* a book that spins about its middle axis turns over (Dzhanibekov); a ball does as ever */
+static void
+test_turns_over (void)
+{
+	guint on;
+
+	for (on = 0; on < 2; on++)
+	{
+		g_autoptr(LrgDynamicsWorld) world = lrg_dynamics_world_new ();
+		const guint                 book = soft_box (world, 1.0, 0.15, 0.1, 0.02, 0.0, 0.0, 0.0);
+		const gfloat                spin[3] = { 0.01f, 8.0f, 0.01f };
+		gfloat                      w[3];
+		gdouble                     least = 1.0;
+		guint                       i;
+
+		lrg_dynamics_world_set_keeps_spin (world, on == 1);
+		g_assert_true (lrg_dynamics_world_set_inertia_diagonal (world, book, 1.0f, 2.0f, 3.0f, NULL));
+		g_assert_true (lrg_dynamics_world_set_damping (world, book, 0.0f, 0.0f, NULL));
+		g_assert_true (lrg_dynamics_world_set_angular_velocity (world, book, spin, NULL));
+		for (i = 0; i < 300; i++)
+		{
+			gfloat       q[4], up[3];
+			const gfloat axis[3] = { 0.0f, 1.0f, 0.0f };
+
+			lrg_dynamics_world_step (world, (gfloat) FRAME, NULL, NULL);
+			lrg_dynamics_world_get_orientation (world, book, q, NULL);
+			lrg_math3d_quat_rotate_vector (q, axis, up);
+			least = MIN (least, up[1]);
+		}
+		lrg_dynamics_world_get_angular_velocity (world, book, w, NULL);
+		g_test_message ("%s: its middle axis gets to %.2f of where it was", on ? "keeps its spin" : "as ever", least);
+		if (on)
+			g_assert_cmpfloat (least, <, -0.9);
+		else
+			g_assert_cmpfloat (least, >, 0.99);
+	}
+}
+
+/* rope_keeps_speed: the middle of a rope of two pieces swings in steps of 10 ms.  As it comes through
+ * the lowest place they become @then.  How far it swings after that, by how far before */
+static gdouble
+swing_rope (gboolean keeps,
+            gdouble  then)
+{
+	g_autoptr(LrgRope) rope = lrg_rope_new (2, 2.0f);
+	gdouble            t = 0.0, before = 0.0, after = 0.0, dt = 0.01, was = 0.0;
+	gboolean           changed = FALSE;
+
+	g_assert_false (lrg_rope_get_keeps_speed (rope));
+	lrg_rope_set_keeps_speed (rope, keeps);
+	g_assert_true (lrg_rope_get_keeps_speed (rope) == keeps);
+	lrg_rope_set_damping (rope, 1.0f);
+	lrg_rope_set_iterations (rope, 60);
+	while (t < 12.0)
+	{
+		/* what holds it is moved aside at first, and stays there */
+		const gfloat z = 0.3f * (gfloat) MIN (t / 0.2, 1.0), from[3] = { -0.5f, 0.0f, z }, to[3] = { 0.5f, 0.0f, z };
+		gdouble      off;
+
+		lrg_rope_set_anchors (rope, from, to);
+		lrg_rope_step (rope, (gfloat) dt);
+		t += dt;
+		off = lrg_rope_get_points (rope, NULL)[5] - z;
+		if (t > 3.0 && !changed)
+		{
+			before = MAX (before, fabs (off));
+			if (t > 6.0 && was * off <= 0.0)
+			{
+				changed = TRUE;
+				dt = then;
+				after = 0.0;
+				t = 6.0;
+			}
+		}
+		/* the first swing to one side */
+		else if (changed && t < 6.6)
+			after = MAX (after, fabs (off));
+		was = off;
+	}
+	return after / before;
+}
+
+static void
+test_rope_keeps (void)
+{
+	const gdouble even = swing_rope (FALSE, 0.01);
+	guint         i;
+
+	for (i = 0; i < 3; i++)
+	{
+		static const gdouble then[] = { 0.0025, 0.005, 0.02 };
+		const gdouble        off = swing_rope (FALSE, then[i]), on = swing_rope (TRUE, then[i]);
+
+		g_test_message ("steps of 10 ms and then %.1f: a rope swings on by %.2f of before, %.2f with the switch; %.2f in even steps", 1000.0 * then[i], off, on, even);
+		g_assert_cmpfloat_with_epsilon (on, even, 0.1);
+		g_assert_cmpfloat (fabs (off - even), >, 0.3);
+	}
+}
+
+/* old_stretch_fades, steady_stretch_is_the_same: how much cloth is too long, that hangs in @substeps */
+static gdouble
+hang_cloth (gboolean steady,
+            guint    rows,
+            guint    substeps,
+            gdouble  dt)
+{
+	g_autoptr(LrgCloth) cloth = lrg_cloth_new_grid (6, rows, 0.5f, 0.1f * (rows - 1));
+	const gfloat        down[3] = { 0.0f, (gfloat) -G, 0.0f };
+	guint               i;
+
+	lrg_cloth_set_gravity (cloth, down);
+	lrg_cloth_set_compliance (cloth, 20.0f, 1e9f, 1e9f);
+	lrg_cloth_set_substeps (cloth, substeps);
+	g_object_set (cloth, "lra-mode", 0, "damping", 3.0f, "steady-compliance", steady, NULL);
+	for (i = 0; i < 6; i++)
+		g_assert_true (lrg_cloth_pin (cloth, i));
+	for (i = 0; i * dt < 6.0; i++)
+		lrg_cloth_step (cloth, (gfloat) dt);
+	return lrg_cloth_get_max_stretch (cloth) - 1.0;
+}
+
+static void
+test_cloth_steady (void)
+{
+	static const struct { guint substeps; gdouble dt; } ways[] = { { 4, FRAME }, { 8, FRAME }, { 16, FRAME }, { 32, FRAME }, { 8, 0.5 * FRAME } };
+	static const guint                                  rows[] = { 2, 11 };
+	guint                                               i, r;
+
+	for (r = 0; r < 2; r++)
+	{
+		gdouble off[5], on[5];
+
+		for (i = 0; i < 5; i++)
+		{
+			off[i] = hang_cloth (FALSE, rows[r], ways[i].substeps, ways[i].dt);
+			on[i] = hang_cloth (TRUE, rows[r], ways[i].substeps, ways[i].dt);
+			g_test_message ("%u rows, %2u substeps in %.1f ms: %.3f %% too long, and %.3f %% with steady-compliance", rows[r], ways[i].substeps, 1000.0 * ways[i].dt, 100.0 * off[i], 100.0 * on[i]);
+		}
+		/* with what it has at first nothing changes but digits */
+		g_assert_cmpfloat_with_epsilon (on[1], off[1], 1e-2 * off[1] + 1e-5);
+		g_assert_cmpfloat (off[0], >, 30.0 * off[3]);
+		/* one row hangs as the theorem has it.  Where one hangs on the other, one round a substep
+		 * is not all that it takes, and coarse steps leave them a little longer. */
+		for (i = 0; i < 5; i++)
+			g_assert_cmpfloat_with_epsilon (on[i], on[3], (r == 0 ? 0.05 : 0.25) * on[3]);
+	}
+}
+
+/* the part "dynamics" of a level, and that a world somebody set by hand is left alone */
+static void
+test_part (void)
+{
+	g_autoptr(LrgWorld3D) level = lrg_world3d_new ();
+	LrgDynamicsWorld     *physics = lrg_world3d_ensure_physics (level);
+	LrgSubstanceParts    *parts = lrg_substance_parts_get_default ();
+
+	lrg_world3d_step (level, (gfloat) FRAME);
+	g_assert_false (lrg_dynamics_world_get_keeps_spin (physics));
+	g_assert_false (lrg_dynamics_world_get_pushes_at_one_place (physics));
+	lrg_dynamics_world_set_keeps_spin (physics, TRUE);
+	lrg_substance_parts_set (parts, "soft", LRG_SUBSTANCE_SWITCH_ON);
+	lrg_world3d_step (level, (gfloat) FRAME);
+	g_assert_true (lrg_dynamics_world_get_keeps_spin (physics));
+	g_assert_false (lrg_dynamics_world_get_pushes_at_one_place (physics));
+	lrg_substance_parts_set (parts, "dynamics", LRG_SUBSTANCE_SWITCH_ON);
+	lrg_world3d_step (level, (gfloat) FRAME);
+	g_assert_true (lrg_dynamics_world_get_keeps_spin (physics));
+	g_assert_true (lrg_dynamics_world_get_pushes_at_one_place (physics));
+	lrg_substance_parts_set (parts, "dynamics", LRG_SUBSTANCE_SWITCH_UNSAID);
+	lrg_substance_parts_set (parts, "soft", LRG_SUBSTANCE_SWITCH_UNSAID);
+	lrg_world3d_step (level, (gfloat) FRAME);
+	g_assert_false (lrg_dynamics_world_get_keeps_spin (physics));
+	g_assert_false (lrg_dynamics_world_get_pushes_at_one_place (physics));
+}
+
 /* a rod of three nodes that is pushed evenly for one frame of @n1 substeps, and then goes on
  * with @n2: m/s, of 1 */
 static gdouble
@@ -356,11 +602,11 @@ test_reverse (void)
 static void
 test_friction_turns (void)
 {
-	const gdouble deep[2] = { 0.0, 0.015 };
-	gdouble       off[2];
+	const gdouble deep[3] = { 0.0, 0.015, 0.015 };
+	gdouble       off[3];
 	guint         n;
 
-	for (n = 0; n < 2; n++)
+	for (n = 0; n < 3; n++)
 	{
 		g_autoptr(LrgDynamicsWorld) world = lrg_dynamics_world_new ();
 		g_autoptr(LrgPhysicsShape)  round = lrg_physics_shape_new_sphere (0.2f);
@@ -368,6 +614,7 @@ test_friction_turns (void)
 		guint                       ids[2], s, i;
 		gdouble                     l[2], slid = 0.0;
 
+		lrg_dynamics_world_set_pushes_at_one_place (world, n == 2);
 		ids[0] = soft_box (world, 5.0, 0.5, 0.1, 0.5, 0.0, 0.0, 0.0);
 		g_assert_true (lrg_dynamics_world_add_body (world, round, LRG_DYNAMICS_BODY_DYNAMIC, 2.0f, at, NULL, &ids[1], NULL));
 		for (i = 0; i < 2; i++)
@@ -392,7 +639,7 @@ test_friction_turns (void)
 				lrg_dynamics_world_step (world, (gfloat) FRAME, NULL, NULL);
 		}
 		off[n] = l[1] - l[0];
-		g_test_message ("%.3f m deep: friction gave %.4f N s, the two got %.6f kg m2/s of spin from nowhere; the formula has %.6f", deep[n], slid, off[n], deep[n] * slid);
+		g_test_message ("%.3f m deep%s: friction gave %.4f N s, the two got %.6f kg m2/s of spin from nowhere; the formula has %.6f", deep[n], n == 2 ? ", pushed at one place" : "", slid, off[n], n == 2 ? 0.0 : deep[n] * slid);
 		if (n == 1)
 		{
 			g_assert_cmpfloat (slid, >, 0.01);
@@ -400,6 +647,7 @@ test_friction_turns (void)
 		}
 	}
 	g_assert_cmpfloat (fabs (off[1]), >, 5.0 * fabs (off[0]));
+	g_assert_cmpfloat (fabs (off[2]), <, 1e-3 * fabs (off[1]));
 }
 
 /* edge_keeps_centre: a cloth that nobody holds; and edge_compliance_fades: a counterexample, one
@@ -658,6 +906,11 @@ main (int    argc,
 	g_test_add_func ("/proofs/real/touch-throws", test_leaves);
 	g_test_add_func ("/proofs/real/damping-reverses", test_reverse);
 	g_test_add_func ("/proofs/real/friction-turns", test_friction_turns);
+	g_test_add_func ("/proofs/switch/gyro", test_gyro);
+	g_test_add_func ("/proofs/switch/turns-over", test_turns_over);
+	g_test_add_func ("/proofs/switch/rope", test_rope_keeps);
+	g_test_add_func ("/proofs/switch/cloth", test_cloth_steady);
+	g_test_add_func ("/proofs/switch/part", test_part);
 	g_test_add_func ("/proofs/real/cloth-edges", test_cloth);
 	g_test_add_func ("/proofs/real/water", test_water);
 	g_test_add_func ("/proofs/real/filling", test_filling);

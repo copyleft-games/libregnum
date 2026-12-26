@@ -90,6 +90,18 @@ A weight on a leg without mass, at one height. People are not that.
 | A step saves exactly when the point is within reach by then     | Holds | =step_saves_iff=                              | =aim_step=                                         | no      |
 | Who does not step yet stands                                    | False | =waiting_is_no_standing=                      | =OUTSIDE=, 4.5 cm                                  | no      |
 
+** Off at first (=Kept.lean=)
+What was put right after these proofs; all of it is off until it is switched on.
+| In words                                                        |       | Theorem                                       | C function                                         | C       |
+|-----------------------------------------------------------------+-------+-----------------------------------------------+----------------------------------------------------+---------|
+| A body that turns freely keeps energy and spin, at any step     | Holds | =gyro_keeps_energy=, =gyro_keeps_spin=, =quat_is_cayley= | =turn_freely=, lrg-dynamics.c           | real    |
+| Friction half way between two surfaces turns nobody             | Holds | =one_place_keeps_angular=, =one_place_same_normal= | =setup_at_one_place=, lrg-dynamics.c          | real    |
+| Rope goes on as fast when the step changes                      | Holds | =rope_keeps_speed=                            | =substep= of rope with =keeps_speed=               | real    |
+| An edge that hangs is as long whatever the substeps             | Holds | =steady_stretch_is_the_same=, =steady_is_a_spring= | =soften=, lrg-cloth.c                         | real    |
+| ... and was not: it fades with the square of them               | False | =old_stretch_fades=                           | the same without it                                | real    |
+
+That there is a =w'= as =turn_freely= looks for, and that Newton's method finds it, is not proved: where it does not, the body goes on as it did.
+
 * The one that matters most
 Soft things go by differences of two steps. A weight that meets a touch when a step begins leaves it with 5/4 - 9 / (4 (1 + k)) of the speed it came with, where k is the firmness of the touch times b^2 by its mass. From k = 8 on that is more than it brought, and =FIRM= makes k 30 at least against something that does not move. A stiff rod that falls flat on a floor with 1 m/s leaves it with 1.25 m/s in the real solver, and 1.56 times its energy.
 
