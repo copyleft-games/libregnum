@@ -43,7 +43,6 @@ typedef struct
 	LrgGroomComponent  *fur;       /* of the hair, once it is there */
 	LrgCoatWater       *water;
 	gfloat              yaw;
-	guint               shoulders;
 	gdouble             worst, spent;
 	guint               spent_n;
 } Stage;
@@ -89,26 +88,11 @@ look (Stage        *stage,
 	lrg_entity3d_set_local_matrix (camera, m);
 }
 
-/* the shoulders, which hair must not go through */
-static void
-shoulders_at (Stage  *stage,
-              gfloat *m)
-{
-	const gfloat axis[3] = { 1.0f, 0.0f, 0.0f }, one[3] = { 1.0f, 1.0f, 1.0f }, at[3] = { -0.02f, 1.345f, 0.0f };
-	gfloat       q[4], local[16];
-
-	lrg_math3d_quat_from_axis_angle (axis, 0.5f * (gfloat) G_PI, q);
-	lrg_math3d_compose_quat (at, q, one, local);
-	lrg_math3d_multiply (lrg_entity3d_peek_world_matrix (stage->kim), local, m);
-}
-
 static void
 find_hair (Stage *stage)
 {
-	g_autoptr(GPtrArray)       children = lrg_entity3d_get_children (stage->kim);
-	g_autoptr(LrgPhysicsShape) shoulders = lrg_physics_shape_new_capsule (0.105f, 0.12f);
-	gfloat                     m[16];
-	guint                      i;
+	g_autoptr(GPtrArray) children = lrg_entity3d_get_children (stage->kim);
+	guint                i;
 
 	for (i = 0; i < children->len && stage->fur == NULL; i++)
 	{
@@ -119,8 +103,6 @@ find_hair (Stage *stage)
 	}
 	if (stage->fur == NULL)
 		return;
-	shoulders_at (stage, m);
-	stage->shoulders = lrg_groom_motion_add_collider (lrg_groom_component_get_motion (stage->fur), shoulders, m);
 	/* where it is wet: spots on the head */
 	{
 		LrgPerson                     *who = lrg_person_component_get_person (stage->person);
@@ -161,7 +143,7 @@ show (Stage *stage)
 {
 	const gfloat  axis[3] = { 0.0f, 1.0f, 0.0f };
 	const gdouble time = stage->frame++ / 30.0;
-	gfloat        q[4], m[16];
+	gfloat        q[4];
 	Image         shot;
 	guint         k;
 
@@ -169,11 +151,6 @@ show (Stage *stage)
 	{
 		lrg_math3d_quat_from_axis_angle (axis, stage->yaw, q);
 		lrg_entity3d_set_rotation (stage->kim, q);
-		if (stage->fur != NULL)
-		{
-			shoulders_at (stage, m);
-			(void) lrg_groom_motion_move_collider (lrg_groom_component_get_motion (stage->fur), stage->shoulders, m);
-		}
 		lrg_world3d_step (stage->world, 1.0f / 60.0f);
 		if (stage->fur == NULL)
 			find_hair (stage);
@@ -324,11 +301,11 @@ static void
 run (Stage *stage)
 {
 	const gfloat from[3] = { 0.55f, 1.62f, 1.05f }, to[3] = { 0.0f, 1.52f, 0.0f };
-	gdouble      dry, wet, wind[3];
+	gdouble      dry, wet, wind[3], still = 0.0, blown = 0.0;
 	guint        n, i;
 
 	look (stage, from, to);
-	stage->yaw = -0.9f;
+	stage->yaw = -1.0f;
 	/* the first pictures: the body is made, the hair settles */
 	for (n = 0; n < 20; n++)
 		show (stage);
@@ -352,14 +329,19 @@ run (Stage *stage)
 			const gfloat         gust = 1.0f + 0.35f * sinf (n * 0.17f) + 0.2f * sinf (n * 0.41f + 1.0f);
 
 			set_wind (stage, speeds[i] * gust);
-			wind[i] = report (stage, &r);
+			/* the mean of the second half */
+			if (n == 0)
+				wind[i] = 0.0;
+			(void) report (stage, &r);
+			if (n >= (i == 2 ? 30u : 55u))
+				wind[i] += r.lag / (i == 2 ? 30.0 : 55.0);
 			hush (stage);
 			say (stage, 0, i == 2 ? "Still air again" : "Wind of %.0f m/s from the side, in gusts", speeds[i]);
 			say (stage, 1, "The hair of a head stands in its own lee: a hair feels a hundredth of what one alone would (a guess, by area)");
 			say (stage, 2, "tips %3.0f mm from where they rest   %.1f ms a step", 1000.0 * r.lag, r.milliseconds);
 			show (stage);
 		}
-		g_print ("wind %.0f: tips %.0f mm away\n", speeds[i], 1000.0 * wind[i]);
+		g_print ("wind %.0f: tips %.0f mm away in the mean\n", speeds[i], 1000.0 * wind[i]);
 	}
 
 	/* a bucket */
@@ -381,20 +363,34 @@ run (Stage *stage)
 		show (stage);
 	}
 	hush (stage);
-	wet = turn (stage, "The same turn, wet", "Twice as heavy and softer, in locks: it swings later and hangs closer");
+	wet = turn (stage, "The same turn, wet", "Heavier and softer, in locks; behind is counted from where dry hair rests");
 	g_print ("wet: tips up to %.0f mm behind\n", 1000.0 * wet);
 	hush (stage);
+	for (n = 0; n < 45 && stage->on; n++)
+	{
+		LrgGroomMotionReport r;
+
+		(void) report (stage, &r);
+		if (n >= 30)
+			still += r.lag / 15.0;
+		say (stage, 0, "Wet, in still air");
+		say (stage, 2, "tips %3.0f mm from where dry hair rests", 1000.0 * r.lag);
+		show (stage);
+	}
 	for (n = 0; n < 100 && stage->on; n++)
 	{
 		LrgGroomMotionReport r;
 
 		set_wind (stage, 8.0f * (1.0f + 0.35f * sinf (n * 0.17f) + 0.2f * sinf (n * 0.41f + 1.0f)));
 		(void) report (stage, &r);
+		if (n >= 50)
+			blown += r.lag / 50.0;
 		say (stage, 0, "Wind of 8 m/s on wet hair");
-		say (stage, 2, "tips %3.0f mm from where they rest; dry they were %.0f", 1000.0 * r.lag, 1000.0 * wind[1]);
+		say (stage, 2, "tips %3.0f mm from where dry hair rests; wet in still air %.0f, dry in this wind %.0f", 1000.0 * r.lag, 1000.0 * still, 1000.0 * wind[1]);
 		show (stage);
 	}
 	set_wind (stage, 0.0f);
+	g_print ("wet: %.0f mm in still air, %.0f in 8 m/s\n", 1000.0 * still, 1000.0 * blown);
 
 	/* under water */
 	hush (stage);
@@ -407,7 +403,7 @@ run (Stage *stage)
 		lrg_groom_motion_set_bath (lrg_groom_component_get_motion (stage->fur), 5.0, flow);
 		lrg_coat_water_set_bath (stage->water, 5.0, 0.2);
 		stage->tint = 0.45f * MIN (n / 15.0f, 1.0f);
-		stage->yaw = -0.9f + 1.0f * (gfloat) (t * t * (3.0 - 2.0 * t));
+		stage->yaw = -1.0f + 1.0f * (gfloat) (t * t * (3.0 - 2.0 * t));
 		(void) report (stage, &r);
 		say (stage, 0, "Under water (the water itself is not drawn, only its colour)");
 		say (stage, 1, n > 130 ? "A stream of 0.25 m/s: a quarter of its weight is left, and the water takes it along" : "It weighs a quarter and takes water along: it floats after the head");

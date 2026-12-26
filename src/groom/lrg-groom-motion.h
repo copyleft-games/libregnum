@@ -41,7 +41,7 @@ typedef struct _LrgGroomMotionReport LrgGroomMotionReport;
  * @strands: that follow them
  * @nodes: of all guides
  * @asleep: whether nothing moves
- * @lag: how far the tips are from where they rest, m, the mean
+ * @lag: how far the tips are from where they rest dry in still air, m, the mean
  * @stretch: how much longer a guide is than at rest, the most of all, 0.01 for 1 %
  * @inside: how deep a guide is in the skin or a collider at the worst place, m
  * @milliseconds: that the last step took
@@ -134,7 +134,8 @@ void lrg_groom_motion_set_skin (LrgGroomMotion    *self,
  * @shape: such as a capsule for a neck and shoulders
  * @matrix: (array fixed-size=16): where it is in the world
  *
- * The hair settles once more in the next step, for it rests on this now.
+ * The hair settles once more in the next step, for it rests on this now.  Colliders that
+ * lie in each other, or in the skin, where hair hangs push it to and fro between them.
  *
  * Returns: its number
  *

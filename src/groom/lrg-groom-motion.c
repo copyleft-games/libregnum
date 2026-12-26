@@ -1244,6 +1244,8 @@ lrg_groom_motion_get_report (LrgGroomMotion       *self,
 				report->inside = MAX (report->inside, -skin[3]);
 		}
 		report->stretch = MAX (report->stretch, is / MAX (was, 1e-9) - 1.0);
-		report->lag += gv_len (gv_load (self->shifts + ((gsize) (i + 1) * self->m - 1) * 4)) / self->n;
+		/* from where it hangs by itself, not from how it was combed */
+		if (self->settled)
+			report->lag += gv_len (gv_sub (gv_load (a + (self->m - 1) * 3), gv_load (self->rests + ((gsize) (i + 1) * self->m - 1) * 3))) / self->n;
 	}
 }
