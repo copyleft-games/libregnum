@@ -194,7 +194,7 @@ lrg_living_body_flinch (LrgLivingBody *self,
 	arm = CLAMP (v3_dot (inverse, self->up) / 0.16f, -1.0f, 1.0f);
 	self->flinch.twist = 0.75f * hard * arm * (chance[3] < 0.12f ? -0.8f : 1.0f);
 	if (role == ROLE_UPPER_ARM || role == ROLE_UPPER_ARM_R || role == ROLE_TRUNK)
-		self->flinch.turn = fabsf (arm) > 0.4f && hard > 0.7f ? 1.2f * self->flinch.twist : 0.0f;
+		self->flinch.turn = fabsf (arm) > 0.4f && hard > 1.0f ? 0.9f * self->flinch.twist : 0.0f;
 	/* a step or two the way it flew, or whichever way */
 	v3_add (way, side, 0.8f * (chance[4] - 0.5f), self->flinch.drift);
 	v3_add (self->flinch.drift, self->flinch.drift, 0.12f * hard * (0.4f + chance[5]) - 1.0f, self->flinch.drift);
