@@ -465,8 +465,11 @@ typedef struct
 {
 	Man     *man;
 	gdouble  last[2];      /* s when that foot last bore anything */
+	gdouble  off[2];       /* s since when it bears nothing */
+	gdouble  up[2][2];     /* the last time it was off for longer than a step of the world: from, to */
 	gdouble  begins;
 	gdouble  ends;
+	gint     foot;
 } FirstStep;
 
 static void
@@ -479,14 +482,17 @@ first_step (LrgLivingBody *body,
 		return;
 	step->begins = step->last[foot];
 	step->ends = step->man->time + 1.0 / 60.0;
+	step->foot = (gint) foot;
 }
 
-/* A push that needs a step: when the foot that lands left the ground, and for how long. */
+/* A push that needs a step: when the foot that lands left the ground, and for how long.
+ * Once more as it was measured first, from the last time that foot bore anything: that took
+ * the first touch of the landing itself for a foot that had not left yet. */
 static void
 test_step_numbers (void)
 {
 	Man       man;
-	FirstStep step = { NULL, { 0.0, 0.0 }, -1.0, -1.0 };
+	FirstStep step = { NULL, { 0.0, 0.0 }, { -1.0, -1.0 }, { { 0.0, 0.0 }, { 0.0, 0.0 } }, -1.0, -1.0, -1 };
 	guint     i;
 	guint     foot;
 
@@ -496,19 +502,30 @@ test_step_numbers (void)
 	g_signal_connect (man.body, "stepped", G_CALLBACK (first_step), &step);
 	for (i = 0; i < 180 && step.ends < 0.0; i++)
 	{
-		for (foot = 0; foot < 2; foot++)
-			if (lrg_living_body_get_foot_force (man.body, foot) > 5.0f)
-				step.last[foot] = man.time;
 		if (i < 6)
 			man_push (&man, "hips", -45.0 / 6.0, 0.0, 1.0 / 60.0);
 		else
 			man_step (&man);
+		for (foot = 0; foot < 2; foot++)
+			if (lrg_living_body_get_foot_force (man.body, foot) > 5.0f)
+			{
+				step.last[foot] = man.time;
+				if (step.off[foot] > 0.0 && man.time - step.off[foot] > 1.5 / 60.0)
+				{
+					step.up[foot][0] = step.off[foot];
+					step.up[foot][1] = man.time;
+				}
+				step.off[foot] = -1.0;
+			}
+			else if (step.off[foot] < 0.0)
+				step.off[foot] = man.time;
 	}
 	man_end (&man);
-	g_assert_cmpfloat (step.ends, >, step.begins);
-	g_assert_cmpfloat (step.begins, >, 1.0);
-	physics_off ("living", "a step back begins after a push", "Hasegawa et al. 2021, table 2", "s", STEP_BEGINS, step.begins - 1.0, STEP_BEGINS_ALLOWED, 0.25);
-	physics_off ("living", "that step takes", "Hasegawa et al. 2021, table 2", "s", STEP_TAKES, step.ends - step.begins, STEP_TAKES_ALLOWED, 0.20);
+	g_assert_cmpint (step.foot, >=, 0);
+	g_test_message ("as it was measured before: the step begins after %.3f s and takes %.3f", step.begins - 1.0, step.ends - step.begins);
+	g_test_message ("the foot is off the ground from %.3f to %.3f s after the push began", step.up[step.foot][0] - 1.0, step.up[step.foot][1] - 1.0);
+	physics_check ("living", "a step back begins after a push", "Hasegawa et al. 2021, table 2", "s", STEP_BEGINS, step.up[step.foot][0] - 1.0, STEP_BEGINS_ALLOWED);
+	physics_check ("living", "that step takes", "Hasegawa et al. 2021, table 2", "s", STEP_TAKES, step.up[step.foot][1] - step.up[step.foot][0], STEP_TAKES_ALLOWED);
 }
 
 /* Let go leaning ahead, stiff: the largest angle from which it does not end on the floor
@@ -527,6 +544,7 @@ test_lean_numbers (void)
 		setup.pitch = -angle * G_PI / 180.0;
 		man_begin (&man, &setup);
 		man_wait (&man, 4.0);
+		g_test_message ("%.1f degrees: %s, %u steps", angle, man_height (&man) > 0.75 ? "caught" : "down", lrg_living_body_get_n_steps (man.body));
 		if (man_height (&man) > 0.75 && lrg_living_body_get_n_steps (man.body) <= 2)
 			most = angle;
 		man_end (&man);

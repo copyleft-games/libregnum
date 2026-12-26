@@ -19,11 +19,11 @@
 
 /* Found by a search that rewarded staying up, coming to rest and landing on the feet, from
  * many stances: fitted to that, not measured of anybody, and good together only. */
-#define REACH_DOWN (0.94f)    /* of the leg, hip to ankle, as it meets the ground: knees bent by some 40 degrees */
-#define DRAW_FOR (0.08f)  /* s before the ground comes */
-#define DRAW_IN (0.9f)   /* of the speed of the fall */
-#define TOES_FIRST (0.45f)   /* rad the toes point down then */
-#define REACH_AHEAD (0.04f)  /* m the feet are ahead of the weight then */
+#define REACH_DOWN (0.94f)     /* of the leg, hip to ankle, as it meets the ground: knees bent by some 40 degrees */
+#define DRAW_FOR (0.08f)     /* s before the ground comes */
+#define DRAW_IN (0.9f)      /* of the speed of the fall */
+#define TOES_FIRST (0.45f)     /* rad the toes point down then */
+#define REACH_AHEAD (0.097f)    /* m the feet are ahead of the weight then */
 
 /* an arm points along @way, its elbow bent by @elbow rad, the forearm going to @toward
  * (nullable: as the shoulder turns least) */
