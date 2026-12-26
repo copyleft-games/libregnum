@@ -47,14 +47,29 @@ For one person: =strength=, =female=, =drama=, =load= and =load-back= (kg on the
 :CUSTOM_ID: living-code
 :END:
 #+begin_src c
-g_autoptr(LrgPhysicsAsset) asset = lrg_physics_asset_new_for_person (rig, 75.0, 0.0, &error);
-g_autoptr(LrgRagdoll)      doll = lrg_ragdoll_new (asset, skeleton, &error);
-g_autoptr(LrgLivingBody)   body = NULL;
-const gfloat               push[3] = { 40.0f, 0.0f, 0.0f };
+#include <libregnum.h>
 
-lrg_ragdoll_add_to_world (doll, world, &error);
-body = lrg_living_body_new (doll, &error);
-lrg_living_body_push (body, "chest", push, NULL);   /* N s */
+/* somebody of 75 kg in @world, who is pushed from behind */
+LrgLivingBody *push_somebody (LrgDynamicsWorld *world, LrgRig *rig, GError **error);
+
+LrgLivingBody *
+push_somebody (LrgDynamicsWorld  *world,
+               LrgRig            *rig,
+               GError           **error)
+{
+	g_autoptr(LrgSkeleton)     bones = lrg_rig_create_skeleton (rig);
+	g_autoptr(LrgPhysicsAsset) asset = lrg_physics_asset_new_for_person (rig, 75.0, 0.0, error);
+	g_autoptr(LrgRagdoll)      doll = asset != NULL ? lrg_ragdoll_new (asset, bones, error) : NULL;
+	const gfloat               push[3] = { 40.0f, 0.0f, 0.0f };      /* N s */
+	LrgLivingBody             *body;
+
+	if (doll == NULL || !lrg_ragdoll_add_to_world (doll, world, error))
+		return NULL;
+	body = lrg_living_body_new (doll, error);
+	if (body != NULL)
+		lrg_living_body_push (body, "chest", push, NULL);
+	return body;
+}
 #+end_src
 
 A push is an impulse and nothing more; a ball, a crate, a door or a car that is an ordinary rigid body does the same by touching. A ragdoll nobody made a =LrgLivingBody= for is the same to the last bit as before there were any (=tests/test-living-off.c=).
@@ -100,6 +115,32 @@ With a [[file:../substance/wounds.org][=wound3d=]] beside it, a bullet does thre
 1. *Momentum*: what stayed in the body, at the place. Next to nothing: 9 mm moves 80 kg by 3.5 cm/s.
 2. *What fails*, by the bones and tissues =LrgAnatomy= found and the cord in the spine: brain or neck everything, the back both legs, a broken thigh or shin that leg, a broken shoulder or arm that arm. Loss of blood takes strength over time.
 3. *What they do*: a flinch after 0.15 to 0.3 s, a twist, a hand to the place, a step or two. It is *chosen behaviour, no physics*, by =drama= and a seed; it goes through their own muscles and feet, so it can make them fall.
+
+** All of it
+:PROPERTIES:
+:CUSTOM_ID: living-api
+:END:
+| =LrgLivingBody= | What |
+|-----------------+------|
+| =lrg_physics_asset_new_for_person()= | a ragdoll with the mass, joints and shares of a man's or a woman's body |
+| =lrg_living_body_new()=, =lrg_living_body_get_ragdoll()= | muscles for a ragdoll that is in a world |
+| =lrg_living_body_get_state()= | =LRG_LIVING_STANDS=, =LRG_LIVING_STEPS=, =LRG_LIVING_FLIES=, =LRG_LIVING_FALLS=, =LRG_LIVING_LIES=, =LRG_LIVING_RISES=, =LRG_LIVING_LIMP= |
+| =lrg_living_body_push()= | an impulse at a bone or a place |
+| =lrg_living_body_set_pose()= | what arms and back do while nothing is wrong |
+| =lrg_living_body_set_region_strength()=, =lrg_living_body_get_region_strength()= | a share for =LRG_LIVING_REGION_TRUNK=, =LRG_LIVING_REGION_NECK=, =LRG_LIVING_REGION_ARM_L=, =LRG_LIVING_REGION_ARM_R=, =LRG_LIVING_REGION_LEG_L=, =LRG_LIVING_REGION_LEG_R= |
+| =lrg_living_body_set_tiredness()=, =lrg_living_body_get_tiredness()= | how tired those are |
+| =lrg_living_loss_of_track()=, =lrg_living_body_lose()= | what fails: =LrgLivingLoss= |
+| =lrg_living_body_flinch()= | what they do about it, chosen |
+| =lrg_living_body_get_balance()=, =lrg_living_body_get_foot_force()=, =lrg_living_body_get_joint_torque()=, =lrg_living_body_get_n_steps()=, =lrg_living_body_is_busy()= | numbers of the moment |
+| =lrg_living_body_get_help_used()=, =lrg_living_body_get_rise_help_used()= | what came from nowhere |
+| =lrg_living_body_save()=, =lrg_living_body_load()= | bytes |
+
+| =LrgLivingComponent= | What |
+|----------------------+------|
+| =lrg_living_component_new()=, =lrg_living_component_get_body()= | =living3d=, and its body while physics has it |
+| =lrg_living_component_wake()= | physics takes them now |
+| =lrg_living_component_push()=, =lrg_living_component_strike()= | a push; a shot with all three causes |
+| =lrg_living_component_save()=, =lrg_living_component_load()= | bytes |
 
 ** Saving and playing together
 :PROPERTIES:

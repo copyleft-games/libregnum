@@ -899,6 +899,53 @@ test_weak (void)
 	man_end (&man);
 }
 
+/* Arms go where a game wants them while nothing is wrong, by muscles, and down again. */
+static void
+test_pose (void)
+{
+	g_autoptr(LrgSkeleton) pose = NULL;
+	gfloat                 hand[3][3];
+	Man                    man;
+	LrgBone               *bone;
+	LrgBonePose            up;
+
+	man_begin (&man, &usual);
+	man_wait (&man, 1.0);
+	lrg_dynamics_world_get_position (man.world, man_part (&man, "hand.L"), hand[0], NULL);
+	pose = lrg_rig_create_skeleton (man.rig);
+	bone = lrg_skeleton_get_bone_by_name (pose, "lower_arm.L");
+	up = *lrg_bone_get_local_pose (bone);
+	{
+		LrgBonePose turn;
+		LrgBonePose was = up;
+
+		/* the forearm by 90 degrees about its own x */
+		lrg_bone_pose_set_identity (&turn);
+		turn.rotation_x = sinf (0.25f * (gfloat) G_PI);
+		turn.rotation_w = cosf (0.25f * (gfloat) G_PI);
+		up.rotation_x = was.rotation_w * turn.rotation_x + was.rotation_x * turn.rotation_w;
+		up.rotation_y = was.rotation_y * turn.rotation_w + was.rotation_z * turn.rotation_x;
+		up.rotation_z = was.rotation_z * turn.rotation_w - was.rotation_y * turn.rotation_x;
+		up.rotation_w = was.rotation_w * turn.rotation_w - was.rotation_x * turn.rotation_x;
+	}
+	lrg_bone_set_local_pose (bone, &up);
+	lrg_skeleton_calculate_world_poses (pose);
+	lrg_living_body_set_pose (man.body, pose);
+	lrg_living_body_push (man.body, "chest", (const gfloat[3]) { 0.5f, 0.0f, 0.0f }, NULL);
+	man_wait (&man, 2.0);
+	lrg_dynamics_world_get_position (man.world, man_part (&man, "hand.L"), hand[1], NULL);
+	lrg_living_body_set_pose (man.body, NULL);
+	lrg_living_body_push (man.body, "chest", (const gfloat[3]) { 0.5f, 0.0f, 0.0f }, NULL);
+	man_wait (&man, 2.0);
+	lrg_dynamics_world_get_position (man.world, man_part (&man, "hand.L"), hand[2], NULL);
+	g_test_message ("the hand goes %.2f m, and is %.2f m from where it was after it", hypot (hypot (hand[1][0] - hand[0][0], hand[1][1] - hand[0][1]), hand[1][2] - hand[0][2]),
+	                hypot (hypot (hand[2][0] - hand[0][0], hand[2][1] - hand[0][1]), hand[2][2] - hand[0][2]));
+	g_assert_cmpfloat (hypot (hypot (hand[1][0] - hand[0][0], hand[1][1] - hand[0][1]), hand[1][2] - hand[0][2]), >, 0.15);
+	g_assert_cmpfloat (hypot (hypot (hand[2][0] - hand[0][0], hand[2][1] - hand[0][1]), hand[2][2] - hand[0][2]), <, 0.1);
+	g_assert_cmpfloat (man_height (&man), >, 0.9);
+	man_end (&man);
+}
+
 static void
 test_save (void)
 {
@@ -1353,6 +1400,7 @@ main (int   argc,
 	g_test_add_func ("/living/hand", test_hand);
 	g_test_add_func ("/living/loss-of-track", test_loss_of_track);
 	g_test_add_func ("/living/weak", test_weak);
+	g_test_add_func ("/living/pose", test_pose);
 	g_test_add_func ("/living/save", test_save);
 	g_test_add_func ("/living/getting-up", test_getting_up);
 	g_test_add_func ("/living/things", test_things);
