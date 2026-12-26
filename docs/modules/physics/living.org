@@ -153,7 +153,7 @@ With a [[file:../substance/wounds.org][=wound3d=]] beside it, a bullet does thre
 :PROPERTIES:
 :CUSTOM_ID: living-checks
 :END:
-[[file:../air/physics.org::#checks-living][The table of checks]] has the numbers, those that are off as well. How far off each may be was fixed before the first measurement. When a step back begins and how long it takes, the peaks of landings from 0.30 and 0.60 m (the bend of the legs was chosen knowing them) and what a bullet's momentum does agree. Two of these drops onto a hard floor without bounce agree; over many stances, floors and sideways speeds the mean peaks are 34 and 45 N/kg, a little more than is allowed. The largest push without a step is just under what is allowed, the largest lean caught with one step is 20 degrees and not 32, and from 1.28 m, where people take more than nine times their weight, his legs give in.
+[[file:../air/physics.org::#checks-living][The table of checks]] has the numbers, those that are off as well. How far off each may be was fixed before the first measurement. When a step back begins and how long it takes, the peaks of landings from 0.30 and 0.60 m (what the legs do was searched for with them in the score: fitted) and what a bullet's momentum does agree. The drops that are checked begin at rest, in one stance. Of 140 others from 0.2 to 0.6 m, in many stances, with up to 0.8 m/s sideways, 139 stand; their peaks are 33.9 and 42.8 N/kg on average from 0.30 and 0.60 m, just above what is allowed (33.0 and 42.6). The largest push without a step is just under what is allowed, the largest lean caught with one step is 20 degrees and not 32, and from 1.28 m, where people take more than nine times their weight, the ground pushes less and his legs often give in.
 
 ** Limits
 :PROPERTIES:
