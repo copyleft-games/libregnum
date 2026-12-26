@@ -23,7 +23,7 @@ G_BEGIN_DECLS
  * and of the other; legs apart, back ahead, back turned, hips to the side, arms ahead of
  * down, arms out, elbows; rad */
 #define RISE_NUMBERS (14)
-#define RISE_STAGES (10)       /* the last one of lrg-living-rise.c */
+#define RISE_STAGES (6)       /* the last one of lrg-living-rise.c */
 #define MOST_TRIES (4)         /* to get up, then it stays down */
 #define LIVING_DELAY (32)      /* substeps that are remembered */
 
@@ -248,7 +248,6 @@ struct _LrgLivingBody
 	guint    rise_stage;
 	gfloat   rise_hands[2][3];         /* where the hands are to stand */
 	gfloat   rise_flat;                /* 0 .. 1: how much of the roll is over */
-	gfloat   rise_feet[2][3];          /* and the feet */
 	gfloat   rise_time;
 	gboolean rise_again;               /* once more, from the side */
 	guint    rise_front;               /* the leg that goes ahead */

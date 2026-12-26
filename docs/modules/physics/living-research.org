@@ -98,6 +98,39 @@ How far off each check may be was written into =tests/test-living.c= before any 
 
 *Guesses*, because no number was found or read: how strong shoulders push ahead (as much as a push-up needs), hips and feet to the side, all turns, the neck; how fast a muscle comes on and lets go; how far joints go in their last digits.
 
+** How people get up from the floor
+:PROPERTIES:
+:CUSTOM_ID: living-research-rise
+:END:
+Looked up in December 2026, before the way up over one knee was written.
+
+| What | Number | Source | Read |
+|------+--------+--------+------|
+| Young adults, on their back: straight ahead through sitting and squatting | 8 of 32 people of 20 to 35 years; the others in many ways | VanSant 1988, told in the [[https://pmc.ncbi.nlm.nih.gov/articles/PMC7460168][review PMC7460168]] | about |
+| How long that takes | 2.6 s at 23 years, 5.5 s at 73, 17.1 s at 81 in homes (Ulbrich et al. 2000); 3.7 s and 5.7 s (Schwickert et al. 2015) | the same review | about |
+| From four ways of lying | 4.2 s (3.8 to 5.2) for people of 20 to 50, 6.0 s for those over 60 | Schwickert et al. 2016, [[https://pmc.ncbi.nlm.nih.gov/articles/PMC5017442][PMC5017442]] | text |
+| Over a half kneel; off hands and feet; by a roll ahead | 17, 11 and 6 of 34 older people, by their own choice; 4.0, 6.3 and 3.7 s | Floor-to-stand transfers 2025, [[https://pmc.ncbi.nlm.nih.gov/articles/PMC12452367][PMC12452367]] | text |
+| Sit up, turn over onto the knees or into a push-up, one knee ahead | 12 of 20 people of 73 years; hips bend by 97 degrees, knees by 129; 6.0 s | [[https://pmc.ncbi.nlm.nih.gov/articles/PMC9958992][PMC9958992]] | text |
+| Largest torque at the knee, rising from both knees at once | 13.5 +- 2.2 % of weight times height | Nagura et al. 2002, J Orthop Res 20, 881, table 1 | table |
+| The same with one foot ahead | 6.9 +- 2.1 %: *half of it*, as much as on stairs | the same | table |
+
+That last pair decides it. For 75 kg and 1.76 m it is 175 N m against 89, and the muscles over a knee that is bent by 120 degrees have 76 N m left of their 211 (Anderson et al. 2007): both feet at once out of a deep squat is what strength does not reach, one foot ahead with the knee at a right angle it does.
+
+** What a hand holds
+:PROPERTIES:
+:CUSTOM_ID: living-research-grip
+:END:
+| What | Number | Source | Read |
+|------+--------+--------+------|
+| Grip, both sexes at their best (30 to 39 years) | 49.7 kg men, 29.7 kg women | review of 2.4 million adults of 69 countries, 2025 | summary |
+| Pulled off a round bar across the fingers | 1.58 +- 0.25 times the grip, slippery 1.26 +- 0.19 | Young et al. 2009, Hum Factors 51, 705 | abstract |
+| Across the bar against along it | 75 to 94 % more | Young et al. 2012, Hum Factors | abstract |
+| On a handrail after a loss of balance | 18.5 to 41.8 % of the weight at the most, 0.21 to 0.26 s after the hand is there | [[https://www.biorxiv.org/content/10.1101/2021.01.14.426667v1.full][bioRxiv 2021.01.14.426667]] | text |
+| On a handrail, young people | 24 to 238 N | Use of handrails for balance and stability 2019, Appl Ergon | abstract |
+| The shoulder begins | 90 to 140 ms after the ground moved | Maki and McIlroy, as told by a thesis | about |
+
+/Guesses/: what fingers hold on an edge they only hook over (0.4 of a bar), how fast a hand may be to catch, from which weight on a thing is a hold.
+
 ** Not found, or not read
 :PROPERTIES:
 :CUSTOM_ID: living-research-open
@@ -105,4 +138,5 @@ How far off each check may be was written into =tests/test-living.c= before any 
 - The papers of Pratt et al., Zordan et al. and Thelen et al. in full; the notes on Steam to version 0.8 of Bodycam.
 - Robert et al. 2018 on when a push of given force makes people step: the server did not answer.
 - Peak forces of landings from 2 m.
-- Anything measured on how people get up from the floor.
+- Torques in the joints of young people who get up from the floor over one knee, as numbers and not as a figure; forces under their hands.
+- The papers of VanSant, Ulbrich et al. and Alexander et al. themselves: the servers refused.

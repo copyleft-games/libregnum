@@ -193,7 +193,6 @@ walk (LrgLivingBody *self,
 	number (s, &self->rise_high, 1);
 	number (s, &self->rise_hands[0][0], 6);
 	number (s, &self->rise_flat, 1);
-	number (s, &self->rise_feet[0][0], 6);
 	number (s, &self->rise_time, 1);
 	WHOLE (self->tries, 0, MOST_TRIES);
 }

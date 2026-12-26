@@ -1097,6 +1097,87 @@ get_up (gfloat   help,
 	return up;
 }
 
+/* A rail beside him.  @out_force: the most a hand pulled with, @out_held: whether one held on. */
+static gboolean
+stumble_at_rail (gfloat    grip,
+                 gdouble   way,
+                 gdouble   push,
+                 gfloat   *out_force,
+                 gboolean *out_held)
+{
+	g_autoptr(LrgPhysicsShape) bar = lrg_physics_shape_new_capsule (0.02f, 1.5f);
+	const gfloat               at[3] = { 0.0f, 0.92f, 0.45f };
+	const gfloat               along_x[4] = { 0.0f, 0.0f, 0.70710678f, 0.70710678f };
+	Man                        man;
+	guint                      rail, i, hand;
+	gboolean                   up;
+
+	man_begin (&man, &usual);
+	g_assert_true (lrg_dynamics_world_add_body (man.world, bar, LRG_DYNAMICS_BODY_STATIC, 0.0f, at, along_x, &rail, NULL));
+	g_object_set (man.body, "grip", grip, "rises", FALSE, NULL);
+	*out_force = 0.0f;
+	*out_held = FALSE;
+	man_wait (&man, 0.3);
+	man_push (&man, "chest", push * cos (way), push * sin (way), 0.15);
+	for (i = 0; i < 300; i++)
+	{
+		man_step (&man);
+		for (hand = 0; hand < 2; hand++)
+		{
+			gfloat place[3], force;
+			guint  what;
+
+			if (!lrg_living_body_get_hold (man.body, hand, &what, place, &force))
+				continue;
+			*out_held = TRUE;
+			*out_force = MAX (*out_force, force);
+			g_assert_cmpuint (what, ==, rail);
+			/* on the rail, and nowhere else */
+			g_assert_cmpfloat (hypot (place[1] - at[1], place[2] - at[2]), <, 0.12);
+		}
+	}
+	up = man_height (&man) > 0.7;
+	man_end (&man);
+	return up;
+}
+
+/* Hands that hold: a rail in reach keeps up some who would fall, no hand pulls harder than a hand
+ * can, a weak one slips off, and without the setting there is nothing of it. */
+static void
+test_holds (void)
+{
+	/* 487 N of a hand, 1.26 times that on a bar */
+	const gfloat most = 487.0f * 1.26f;
+	guint        up[2] = { 0, 0 }, held[2] = { 0, 0 };
+	gfloat       largest = 0.0f, weak = 0.0f;
+	guint        i, k;
+
+	for (i = 0; i < 24; i++)
+		for (k = 0; k < 2; k++)
+		{
+			gfloat   force;
+			gboolean holds;
+
+			up[k] += stumble_at_rail ((gfloat) k, (30.0 + 5.0 * i) * G_PI / 180.0, 45.0 + 5.0 * (i % 4), &force, &holds);
+			held[k] += holds;
+			largest = MAX (largest, force);
+		}
+	for (i = 0; i < 6; i++)
+	{
+		gfloat   force;
+		gboolean holds;
+
+		(void) stumble_at_rail (0.15f, (50.0 + 10.0 * i) * G_PI / 180.0, 55.0, &force, &holds);
+		weak = MAX (weak, force);
+	}
+	g_test_message ("beside a rail %u of 24 stay up with hands that hold (%u took hold, with at most %.0f N) and %u without; a hand of 0.15 of the strength %.0f N", up[1], held[1], largest, up[0], weak);
+	g_assert_cmpuint (held[0], ==, 0);
+	g_assert_cmpuint (held[1], >=, 10);
+	g_assert_cmpuint (up[1], >=, up[0]);
+	g_assert_cmpfloat (largest, <, 1.02f * most);
+	g_assert_cmpfloat (weak, <, 0.15f * 1.02f * most);
+}
+
 /* Getting up: with the help a level gives most do, by muscles alone few, and who is weak
  * does not even with it. */
 static void
@@ -1585,6 +1666,7 @@ main (int   argc,
 	g_test_add_func ("/living/weak", test_weak);
 	g_test_add_func ("/living/pose", test_pose);
 	g_test_add_func ("/living/save", test_save);
+	g_test_add_func ("/living/holds", test_holds);
 	g_test_add_func ("/living/getting-up", test_getting_up);
 	g_test_add_func ("/living/things", test_things);
 	g_test_add_func ("/living/level", test_level);

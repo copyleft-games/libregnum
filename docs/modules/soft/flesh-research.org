@@ -83,6 +83,7 @@ Ultrasound of some 2000 people, mean +- standard deviation in mm ([[https://pmc.
 | the same, sitting upright | 64.2 +- 9.1 % | the same | text |
 | muscle and fat below the sit bone when one sits down | give 17.7 +- 4.8 and 4.3 +- 5.6 mm | Clin Biomech 2017 | summary |
 | hip that is let fall by 5 cm onto its side | 1004 +- 115 N, 26.3 mm deep | [[https://pubmed.ncbi.nlm.nih.gov/20398905/][Pubmed 20398905]] | summary |
+| a pelvis alone, pressed from the side | 201 to 423 N/mm; whole hips of the dead 51 and 80 N/mm up to 1000 N, 246 and 473 near what breaks them | Fleps et al. 2018, [[https://pmc.ncbi.nlm.nih.gov/articles/PMC6057661][PMC6057661]] | text |
 | each mm of flesh on the hip in a hard fall | 71 N less in the bone; in living people about 30 % of that | [[https://pmc.ncbi.nlm.nih.gov/articles/PMC6057661][PMC6057661]], Pretty 2024 | about |
 | cheek | E 4.0 and 9.9 kPa with a plate of 9 mm, 3 mm deep; others 1.6 to 4.4 | [[https://pmc.ncbi.nlm.nih.gov/articles/PMC11313372][PMC11313372]] | text |
 

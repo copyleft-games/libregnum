@@ -17,13 +17,6 @@
 #include "lrg-dynamics-private.h"
 #include "lrg-living-private.h"
 
-#ifdef RISE_DEV
-#include <stdlib.h>
-static float dv (int i, float d) { const char *e = g_getenv ("DV"); int k; for (k = 0; e != NULL && k < i; k++) { e = strchr (e, ','); if (e) e++; } return e != NULL ? atof (e) : d; }
-#define DV(i, d) dv (i, d)
-#else
-#define DV(i, d) (d)
-#endif
 /* N that a hand closes with: 49.7 kg for men, 29.7 kg for women, the pooled peak of 2.4
  * million adults of 69 countries (at 30 to 39 years) */
 #define GRIP_MAN    (487.0f)
@@ -44,10 +37,10 @@ static float dv (int i, float d) { const char *e = g_getenv ("DV"); int k; for (
 #define LETS_GO     (0.7f)     /* s of calm, then it lets go (a guess) */
 #define LOOKS       (0.08f)    /* s from one look to the next */
 #define HAND_STIFFNESS (3e4f)  /* N/m of what is soft on a hand (a guess) */
-#define PULL_BACK   DV (0, 1.5f)       /* times what is missing under the feet */
-#define PULL_SLOW   DV (1, 1.0f)       /* 1/s */
-#define PULL_UP     DV (2, 3.0f)       /* 1/s */
-#define HOLD_STIFF  DV (3, 120.0f)     /* N m/rad of an arm that holds */
+#define PULL_BACK   (1.5f)       /* times what is missing under the feet */
+#define PULL_SLOW   (1.0f)       /* 1/s */
+#define PULL_UP     (3.0f)       /* 1/s */
+#define HOLD_STIFF  (120.0f)     /* N m/rad of an arm that holds */
 #define LEAST_MASS  (12.0f)    /* kg: what is lighter comes along and is no hold (a guess) */
 
 /* ==========================================================================
