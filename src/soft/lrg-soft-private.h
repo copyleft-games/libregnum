@@ -1111,7 +1111,8 @@ typedef struct
 	gdouble  tight;          /* J in its spring at the end of it */
 	gdouble  unpaid;         /* J that its spring had more when the substep began than at the end of the one before:
 	                          * nobody's work, for only how the touch was found is another */
-	gdouble  worked;         /* J that its push did in it on the bodies that it has: by the way of the place where it
+	gdouble  worked;         /* not all that the step does to a body: its own loss and what is paid back are beside it;
+	                          * J that its push did in it on the bodies that it has: by the way of the place where it
 	                          * pushes; above 0 it gives them energy.  Of joints as well */
 	gdouble  went;           /* m it had slid when it was looked at; 0: it holds */
 	gboolean lone;           /* the other side does not move, and the matrix of the first has it */

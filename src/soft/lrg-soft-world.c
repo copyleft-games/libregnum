@@ -5621,6 +5621,9 @@ _lrg_soft_world_get_worked (LrgSoftWorld *self,
 {
 	const SoftGuest *guest = g_hash_table_lookup (self->guests, GUINT_TO_POINTER (body));
 
+	/* it is kept for some frames after it has left */
+	if (guest != NULL && guest->seen != self->frame)
+		guest = NULL;
 	out[0] = guest != NULL ? guest->worked[0] : 0.0;
 	out[1] = guest != NULL ? guest->worked[1] : 0.0;
 	out[2] = guest != NULL ? guest->worked[2] : 0.0;
