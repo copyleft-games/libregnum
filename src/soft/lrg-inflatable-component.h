@@ -29,7 +29,7 @@ G_BEGIN_DECLS
  * (#LrgSubstanceParts).  It loses gas through a hole by its size, sags, bursts, and is patched
  * and pumped up again.  It moves its entity, which wants a `mesh-renderer` beside it.
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgInflatableComponent, lrg_inflatable_component, LRG, INFLATABLE_COMPONENT, LrgComponent)
@@ -39,7 +39,7 @@ G_DECLARE_FINAL_TYPE (LrgInflatableComponent, lrg_inflatable_component, LRG, INF
  *
  * Returns: (transfer full): a new component: an air bed
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 LrgInflatableComponent * lrg_inflatable_component_new (void);
@@ -50,7 +50,7 @@ LrgInflatableComponent * lrg_inflatable_component_new (void);
  *
  * Returns: (transfer none) (nullable): the body, %NULL until it is made
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 LrgSoftBody * lrg_inflatable_component_get_body (LrgInflatableComponent *self);
@@ -62,7 +62,7 @@ LrgSoftBody * lrg_inflatable_component_get_body (LrgInflatableComponent *self);
  *
  * Pumps it up, or lets some out, to that; it takes a second.
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_inflatable_component_inflate (LrgInflatableComponent *self,
@@ -73,7 +73,7 @@ void lrg_inflatable_component_inflate (LrgInflatableComponent *self,
  * @self: an #LrgInflatableComponent
  * @area: m2 of the hole, in addition to those there are
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_inflatable_component_puncture (LrgInflatableComponent *self,
@@ -85,7 +85,7 @@ void lrg_inflatable_component_puncture (LrgInflatableComponent *self,
  *
  * Closes all holes.  What got out stays out.
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_inflatable_component_patch (LrgInflatableComponent *self);
@@ -96,7 +96,7 @@ void lrg_inflatable_component_patch (LrgInflatableComponent *self);
  *
  * A new one in its place, as it is described.
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_inflatable_component_repair (LrgInflatableComponent *self);

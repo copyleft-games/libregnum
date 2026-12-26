@@ -30,7 +30,7 @@ G_BEGIN_DECLS
  * the renderer beside it.  It moves its entity, and the mesh is drawn as it is dented, once
  * `soft` is switched on (#LrgSubstanceParts).  It needs no collider and no body.
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgSoftBodyComponent, lrg_soft_body_component, LRG, SOFT_BODY_COMPONENT, LrgComponent)
@@ -40,7 +40,7 @@ G_DECLARE_FINAL_TYPE (LrgSoftBodyComponent, lrg_soft_body_component, LRG, SOFT_B
  *
  * Returns: (transfer full): a new component
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 LrgSoftBodyComponent * lrg_soft_body_component_new (void);
@@ -52,7 +52,7 @@ LrgSoftBodyComponent * lrg_soft_body_component_new (void);
  *
  * For materials that have no name.
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_soft_body_component_set_stuff (LrgSoftBodyComponent *self,
@@ -64,7 +64,7 @@ void lrg_soft_body_component_set_stuff (LrgSoftBodyComponent *self,
  *
  * Returns: (transfer none) (nullable): the body, %NULL until it is made
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 LrgSoftBody * lrg_soft_body_component_get_body (LrgSoftBodyComponent *self);
@@ -75,7 +75,7 @@ LrgSoftBody * lrg_soft_body_component_get_body (LrgSoftBodyComponent *self);
  *
  * A new one in its place, as it is described.
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_soft_body_component_repair (LrgSoftBodyComponent *self);

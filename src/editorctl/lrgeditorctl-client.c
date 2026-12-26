@@ -128,7 +128,10 @@ reply_result (JsonObject  *reply,
 gboolean
 lrg_ctl_takes_long (const gchar *method)
 {
-	static const gchar *const names[] = { "air.info", "air.materials", "air.breathe", "air.sounds", "air.bake", "air.show", NULL };
+	static const gchar *const names[] = {
+		"air.info", "air.materials", "air.breathe", "air.sounds", "air.bake", "air.show",
+		"substance.test", "substance.report", "substance.guesses", "substance.show", NULL
+	};
 
 	return method != NULL && g_strv_contains (names, method);
 }

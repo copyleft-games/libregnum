@@ -683,7 +683,7 @@ lrg_rod_component_class_init (LrgRodComponentClass *klass)
 	 * What it is made of, by name (lrg_stuff_find()); empty for what its entity says it is made
 	 * of, or else mild steel.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_MATERIAL] = g_param_spec_string ("material", NULL, "What it is made of", NULL, flags);
 
@@ -692,7 +692,7 @@ lrg_rod_component_class_init (LrgRodComponentClass *klass)
 	 *
 	 * The entity its far end is held by, when it is held; empty for the level itself.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_TARGET_GUID] = g_param_spec_string ("target-guid", NULL, "The other entity", NULL, flags);
 
@@ -701,7 +701,7 @@ lrg_rod_component_class_init (LrgRodComponentClass *klass)
 	 *
 	 * Its start in the space of its entity, x in metres.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_FROM_X] = g_param_spec_float ("from-x", NULL, "Its start, x", -G_MAXFLOAT, G_MAXFLOAT, 0.0f, flags);
 
@@ -710,7 +710,7 @@ lrg_rod_component_class_init (LrgRodComponentClass *klass)
 	 *
 	 * Its start, y.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_FROM_Y] = g_param_spec_float ("from-y", NULL, "Its start, y", -G_MAXFLOAT, G_MAXFLOAT, 0.0f, flags);
 
@@ -719,7 +719,7 @@ lrg_rod_component_class_init (LrgRodComponentClass *klass)
 	 *
 	 * Its start, z.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_FROM_Z] = g_param_spec_float ("from-z", NULL, "Its start, z", -G_MAXFLOAT, G_MAXFLOAT, 0.0f, flags);
 
@@ -729,7 +729,7 @@ lrg_rod_component_class_init (LrgRodComponentClass *klass)
 	 * Its end, x in metres: in the space of the target or of the level when it is held there, in
 	 * that of its own entity when it is free.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_TO_X] = g_param_spec_float ("to-x", NULL, "Its end, x", -G_MAXFLOAT, G_MAXFLOAT, 0.0f, flags);
 
@@ -738,7 +738,7 @@ lrg_rod_component_class_init (LrgRodComponentClass *klass)
 	 *
 	 * Its end, y.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_TO_Y] = g_param_spec_float ("to-y", NULL, "Its end, y", -G_MAXFLOAT, G_MAXFLOAT, 1.0f, flags);
 
@@ -747,7 +747,7 @@ lrg_rod_component_class_init (LrgRodComponentClass *klass)
 	 *
 	 * Its end, z.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_TO_Z] = g_param_spec_float ("to-z", NULL, "Its end, z", -G_MAXFLOAT, G_MAXFLOAT, 0.0f, flags);
 
@@ -756,7 +756,7 @@ lrg_rod_component_class_init (LrgRodComponentClass *klass)
 	 *
 	 * How its start is held: `clamped`, `pinned` (it may turn) or `free`.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_START] = g_param_spec_string ("start", NULL, "How its start is held", "clamped", flags);
 
@@ -765,7 +765,7 @@ lrg_rod_component_class_init (LrgRodComponentClass *klass)
 	 *
 	 * How its far end is held.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_END] = g_param_spec_string ("end", NULL, "How its end is held", "free", flags);
 
@@ -774,7 +774,7 @@ lrg_rod_component_class_init (LrgRodComponentClass *klass)
 	 *
 	 * Metres: half of its thickness at the start.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_RADIUS] = g_param_spec_float ("radius", NULL, "Half its thickness, m", 0.000001f, 10.0f, 0.005f, flags);
 
@@ -783,7 +783,7 @@ lrg_rod_component_class_init (LrgRodComponentClass *klass)
 	 *
 	 * Metres: half of its thickness at the end; 0: as at the start.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_END_RADIUS] = g_param_spec_float ("end-radius", NULL, "The same at its end", 0.0f, 10.0f, 0.0f, flags);
 
@@ -792,7 +792,7 @@ lrg_rod_component_class_init (LrgRodComponentClass *klass)
 	 *
 	 * How many times wider than thick it is.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_FLAT] = g_param_spec_float ("flat", NULL, "Width by thickness", 1.0f, 1000.0f, 1.0f, flags);
 
@@ -801,7 +801,7 @@ lrg_rod_component_class_init (LrgRodComponentClass *klass)
 	 *
 	 * Whether it is cut square, as a slat, and not round.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_BOXED] = g_param_spec_boolean ("boxed", NULL, "Cut square", FALSE, flags);
 
@@ -810,7 +810,7 @@ lrg_rod_component_class_init (LrgRodComponentClass *klass)
 	 *
 	 * Degrees that its width is turned about its line; at 0 it lies flat.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_TURN] = g_param_spec_float ("turn", NULL, "Degrees about its line", -180.0f, 180.0f, 0.0f, flags);
 
@@ -819,7 +819,7 @@ lrg_rod_component_class_init (LrgRodComponentClass *klass)
 	 *
 	 * How finely it is cut.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_SEGMENTS] = g_param_spec_uint ("segments", NULL, "Pieces", 1, 512, 16, flags);
 
@@ -828,7 +828,7 @@ lrg_rod_component_class_init (LrgRodComponentClass *klass)
 	 *
 	 * How many of them stand beside each other.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_STRANDS] = g_param_spec_uint ("strands", NULL, "How many", 1, 4096, 1, flags);
 
@@ -837,7 +837,7 @@ lrg_rod_component_class_init (LrgRodComponentClass *klass)
 	 *
 	 * Metres: how far from the middle one the starts of the others are at most.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_SPREAD] = g_param_spec_float ("spread", NULL, "Metres round the start", 0.0f, 100.0f, 0.02f, flags);
 
@@ -846,7 +846,7 @@ lrg_rod_component_class_init (LrgRodComponentClass *klass)
 	 *
 	 * How much farther apart their ends are than their starts; 0: they are parallel.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_FAN] = g_param_spec_float ("fan", NULL, "How far they fan out", -1.0f, 1000.0f, 0.0f, flags);
 
@@ -855,7 +855,7 @@ lrg_rod_component_class_init (LrgRodComponentClass *klass)
 	 *
 	 * Metres: how far it winds round its own line, at rest.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_CURL] = g_param_spec_float ("curl", NULL, "Metres it winds by", 0.0f, 10.0f, 0.0f, flags);
 
@@ -864,7 +864,7 @@ lrg_rod_component_class_init (LrgRodComponentClass *klass)
 	 *
 	 * How many times it winds.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_CURL_TURNS] = g_param_spec_float ("curl-turns", NULL, "Turns", 0.0f, 1000.0f, 3.0f, flags);
 
@@ -873,7 +873,7 @@ lrg_rod_component_class_init (LrgRodComponentClass *klass)
 	 *
 	 * How hard it is to bend by what a solid one of its thickness is: little for a rope.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_BENDING_SHARE] = g_param_spec_float ("bending-share", NULL, "Bending by that of a solid one", 0.0001f, 100.0f, 1.0f, flags);
 
@@ -882,7 +882,7 @@ lrg_rod_component_class_init (LrgRodComponentClass *klass)
 	 *
 	 * Whether it touches bodies and other soft things.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_COLLIDES] = g_param_spec_boolean ("collides", NULL, "Touches others", TRUE, flags);
 
@@ -891,7 +891,7 @@ lrg_rod_component_class_init (LrgRodComponentClass *klass)
 	 *
 	 * Whether its strands touch each other.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_TOUCHES_ITSELF] = g_param_spec_boolean ("touches-itself", NULL, "Touches itself", FALSE, flags);
 
@@ -900,7 +900,7 @@ lrg_rod_component_class_init (LrgRodComponentClass *klass)
 	 *
 	 * The largest stress at its start by what it yields at; 1: it stays bent.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_LOAD] = g_param_spec_float ("load", NULL, "Stress by what yields", 0.0f, G_MAXFLOAT, 0.0f, G_PARAM_READABLE | G_PARAM_STATIC_STRINGS);
 
@@ -912,7 +912,7 @@ lrg_rod_component_class_init (LrgRodComponentClass *klass)
 	 *
 	 * One of its strands is in two.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	signals[SIGNAL_SNAPPED] = g_signal_new ("snapped", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 0);
 }

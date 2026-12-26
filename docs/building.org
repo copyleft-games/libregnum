@@ -122,6 +122,7 @@ Enables debug symbols (=-g3=) and disables optimization (=-O0=).
 | =make test-examples= | Build the examples and run most of them small, checking their output; those with a window on a private X server (=tests/test-examples-smoke.sh=) |
 | =make docs=      | Build documentation             |
 | =make install=   | Install to PREFIX               |
+| =make test-install= | Install into a scratch prefix and run a program elsewhere that has to find the materials and themes (=tests/test-install.sh=). Links the library for that prefix and again for its own |
 | =make clean=     | Clean build artifacts (cross targets' directories are kept) |
 | =make clean-targets= | Clean every cross target's build directories |
 | =make distclean= | Clean everything including deps |
@@ -154,7 +155,10 @@ PREFIX      := /usr/local
 EXEC_PREFIX := $(PREFIX)
 LIBDIR      := $(EXEC_PREFIX)/lib
 INCLUDEDIR  := $(PREFIX)/include
+DATADIR     := $(PREFIX)/share
 #+end_src
+
+The library is compiled with the last one: see [[#custom-prefix][Custom Prefix]].
 
 *** Build Options
 :PROPERTIES:
@@ -380,13 +384,28 @@ Default installation locations:
 make install PREFIX=/opt/libregnum
 #+end_src
 
+The library knows its prefix. =DATADIR= is compiled into it as =LRG_DATADIR=, and there it finds what is installed under =libregnum/=, wherever the program lies and without =XDG_DATA_DIRS=:
+
+| Files | Under =DATADIR= | Order of the search |
+|-------+-----------------+---------------------|
+| the engine's materials | =libregnum/materials= | [[file:modules/substance/files.org::#substance-places][Where files are searched]] |
+| the editor's themes | =libregnum/editor/themes= | [[file:editor/editor-app.org::#settings-migration-theme][Theme names]] |
+
+- *Another =PREFIX= than the last time* compiles the two files that know it and links the library again; =make= without it then does so once more. Give =make= and =make install= the same =PREFIX= to build once.
+- *A relative =PREFIX=* is taken from libregnum's folder and made absolute.
+- *Moved after it was installed*, the library no longer finds them by =LRG_DATADIR=. Programs in =bin/= still do, by the =share/= above them; others need =XDG_DATA_DIRS= or =LRG_MATERIAL_PATH=.
+- *Windows and Android* builds have no =LRG_DATADIR=: a path of the build machine means nothing there. They look beside the program or in its package.
+
 *** Staged Installation (for packaging)
 :PROPERTIES:
 :CUSTOM_ID: staged-installation-for-packaging
 :END:
 #+begin_src sh
-make install DESTDIR=/path/to/staging
+make PREFIX=/usr
+make install PREFIX=/usr DESTDIR=/path/to/staging
 #+end_src
+
+=DESTDIR= is where the files wait to be packed. It is neither in the library nor in the =.pc= file: both name =PREFIX=, where the files are once the package is installed.
 
 ** Using Libregnum
 :PROPERTIES:
@@ -560,4 +579,4 @@ Include order: =Makefile= → =config.mk= → =target.mk= → (cross only) =targ
 :PROPERTIES:
 :CUSTOM_ID: build-system-tests
 :END:
-=make test-build-system= checks the build system itself, without compiling: target resolution and build directories for every target and spelling (=tests/test-build-targets.sh=), what each clean goal removes (=tests/test-build-clean.sh=), ShellCheck on the build scripts, and the native no-regression gate. The gate (=tests/test-native-unchanged.sh=, also =make test-native-unchanged [BASE=ref]=) hard-links the tree, puts every file that differs from the base ref back to its base content (submodules included) and diffs =make -Bn= for =all=, =tests= and =examples=; it needs a native =make all= first. =make test= runs the first three as part of the suite.
+=make test-build-system= checks the build system itself, without compiling: target resolution and build directories for every target and spelling (=tests/test-build-targets.sh=), what each clean goal removes (=tests/test-build-clean.sh=), the install folder the library is compiled with (=tests/test-build-datadir.sh=), ShellCheck on the build scripts, and the native no-regression gate. The gate (=tests/test-native-unchanged.sh=, also =make test-native-unchanged [BASE=ref]=) hard-links the tree, puts every file that differs from the base ref back to its base content (submodules included) and diffs =make -Bn= for =all=, =tests= and =examples=; it needs a native =make all= first. =make test= runs all but the gate as part of the suite.

@@ -735,7 +735,7 @@ lrg_cushion_component_class_init (LrgCushionComponentClass *klass)
 	 *
 	 * `pillow`: two sheets sewn together and blown up; or `box`.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_SHAPE] = g_param_spec_string ("shape", NULL, "pillow or box", "pillow", flags);
 
@@ -744,7 +744,7 @@ lrg_cushion_component_class_init (LrgCushionComponentClass *klass)
 	 *
 	 * Metres along x.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_SIZE_X] = g_param_spec_float ("size-x", NULL, "Metres along x", 0.01f, 100.0f, 0.6f, flags);
 
@@ -753,7 +753,7 @@ lrg_cushion_component_class_init (LrgCushionComponentClass *klass)
 	 *
 	 * Metres from bottom to top.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_SIZE_Y] = g_param_spec_float ("size-y", NULL, "Metres high", 0.005f, 100.0f, 0.18f, flags);
 
@@ -762,7 +762,7 @@ lrg_cushion_component_class_init (LrgCushionComponentClass *klass)
 	 *
 	 * Metres along z.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_SIZE_Z] = g_param_spec_float ("size-z", NULL, "Metres along z", 0.01f, 100.0f, 0.4f, flags);
 
@@ -772,7 +772,7 @@ lrg_cushion_component_class_init (LrgCushionComponentClass *klass)
 	 * Metres: the edge of the cubes it is worked out with; 0: by its size.  Half as large costs some
 	 * sixteen times as much.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_CELL] = g_param_spec_float ("cell", NULL, "Edge of a cube, m; 0: by its size", 0.0f, 10.0f, 0.0f, flags);
 
@@ -781,7 +781,7 @@ lrg_cushion_component_class_init (LrgCushionComponentClass *klass)
 	 *
 	 * The cloth of its cover, by name; empty: none.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_COVER] = g_param_spec_string ("cover", NULL, "Cloth of its cover", "cotton", flags);
 
@@ -790,7 +790,7 @@ lrg_cushion_component_class_init (LrgCushionComponentClass *klass)
 	 *
 	 * Metres.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_COVER_THICKNESS] = g_param_spec_float ("cover-thickness", NULL, "Thickness of its cover, m", 0.00001f, 0.05f, 0.0003f, flags);
 
@@ -800,7 +800,7 @@ lrg_cushion_component_class_init (LrgCushionComponentClass *klass)
 	 * Newton that a metre of its seam bears; 0: a lockstitch of polyester, by the law of seams
 	 * (#LrgFastening).
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_SEAM] = g_param_spec_float ("seam", NULL, "N/m that its seam bears; 0: a lockstitch", 0.0f, 1000000000.0f, 0.0f, flags);
 
@@ -810,7 +810,7 @@ lrg_cushion_component_class_init (LrgCushionComponentClass *klass)
 	 * What is in it, by name: `down`, `feathers`, `cotton-filling`, `polyester-filling`,
 	 * `wool-filling`, `fur`, `seat-foam`, `memory-foam` or any other.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_FILLING] = g_param_spec_string ("filling", NULL, "What is in it", "down", flags);
 
@@ -819,7 +819,7 @@ lrg_cushion_component_class_init (LrgCushionComponentClass *klass)
 	 *
 	 * Kilograms of that; 0: as much as fills it.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_MASS] = g_param_spec_float ("mass", NULL, "kg in it; 0: until it is full", 0.0f, 10000.0f, 0.0f, flags);
 
@@ -830,7 +830,7 @@ lrg_cushion_component_class_init (LrgCushionComponentClass *klass)
 	 * metres: `springs 0.15, seat-foam 0.04, wool-filling 0.01`.  One without a height takes what
 	 * is left.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_LAYERS] = g_param_spec_string ("layers", NULL, "Layers from below, with their heights", NULL, flags);
 
@@ -839,7 +839,7 @@ lrg_cushion_component_class_init (LrgCushionComponentClass *klass)
 	 *
 	 * The wire of the layer `springs`.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_SPRING_MATERIAL] = g_param_spec_string ("spring-material", NULL, "What springs are made of", "hard-steel", flags);
 
@@ -848,7 +848,7 @@ lrg_cushion_component_class_init (LrgCushionComponentClass *klass)
 	 *
 	 * Metres: how thick that is.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_WIRE] = g_param_spec_float ("wire", NULL, "Wire of the springs, m", 0.0001f, 0.1f, 0.0019f, flags);
 
@@ -857,7 +857,7 @@ lrg_cushion_component_class_init (LrgCushionComponentClass *klass)
 	 *
 	 * Metres across a coil, from the middle of the wire to the middle opposite.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_COIL_WIDTH] = g_param_spec_float ("coil-width", NULL, "Width of the springs, m", 0.001f, 1.0f, 0.055f, flags);
 
@@ -866,7 +866,7 @@ lrg_cushion_component_class_init (LrgCushionComponentClass *klass)
 	 *
 	 * How many turns of a spring work.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_TURNS] = g_param_spec_float ("turns", NULL, "Turns that work", 0.5f, 100.0f, 5.0f, flags);
 
@@ -875,7 +875,7 @@ lrg_cushion_component_class_init (LrgCushionComponentClass *klass)
 	 *
 	 * How many springs stand on a square metre.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_SPRINGS_BY_AREA] = g_param_spec_float ("springs-by-area", NULL, "Springs on a square metre", 0.1f, 10000.0f, 250.0f, flags);
 
@@ -885,7 +885,7 @@ lrg_cushion_component_class_init (LrgCushionComponentClass *klass)
 	 * Which side its entity holds: `none`, `bottom` or `all`, for a cushion on a chair.  What is held
 	 * goes with its entity, and does not move it.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_HELD] = g_param_spec_string ("held", NULL, "What holds it", "none", flags);
 
@@ -894,7 +894,7 @@ lrg_cushion_component_class_init (LrgCushionComponentClass *klass)
 	 *
 	 * Whether it is heard.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_SOUNDS] = g_param_spec_boolean ("sounds", NULL, "Is heard", TRUE, flags);
 
@@ -903,7 +903,7 @@ lrg_cushion_component_class_init (LrgCushionComponentClass *klass)
 	 *
 	 * Newton that press it, the floor included.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_LOAD] = g_param_spec_float ("load", NULL, "N that press it", -G_MAXFLOAT, G_MAXFLOAT, 0.0f, seen);
 
@@ -912,7 +912,7 @@ lrg_cushion_component_class_init (LrgCushionComponentClass *klass)
 	 *
 	 * Share of the loft of its loose filling that is gone until it is shaken.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_FLAT] = g_param_spec_float ("flat", NULL, "Share of its loft that is gone", -G_MAXFLOAT, G_MAXFLOAT, 0.0f, seen);
 
@@ -921,7 +921,7 @@ lrg_cushion_component_class_init (LrgCushionComponentClass *klass)
 	 *
 	 * The largest share of its height that any of its layers lost for good.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_WORN] = g_param_spec_float ("worn", NULL, "Share that is gone for good", -G_MAXFLOAT, G_MAXFLOAT, 0.0f, seen);
 
@@ -930,7 +930,7 @@ lrg_cushion_component_class_init (LrgCushionComponentClass *klass)
 	 *
 	 * Metres of slits in its cover.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_HOLE] = g_param_spec_float ("hole", NULL, "m of slits", -G_MAXFLOAT, G_MAXFLOAT, 0.0f, seen);
 
@@ -939,7 +939,7 @@ lrg_cushion_component_class_init (LrgCushionComponentClass *klass)
 	 *
 	 * Kilograms, with the water in it.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_WEIGHT] = g_param_spec_float ("weight", NULL, "kg of all of it", -G_MAXFLOAT, G_MAXFLOAT, 0.0f, seen);
 
@@ -948,7 +948,7 @@ lrg_cushion_component_class_init (LrgCushionComponentClass *klass)
 	 *
 	 * K m2/W that it holds back from top to bottom.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_WARMTH] = g_param_spec_float ("warmth", NULL, "K m2/W", -G_MAXFLOAT, G_MAXFLOAT, 0.0f, seen);
 
@@ -957,7 +957,7 @@ lrg_cushion_component_class_init (LrgCushionComponentClass *klass)
 	 *
 	 * Kilograms that came out of it and lie or fly about.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_SPILLED] = g_param_spec_float ("spilled", NULL, "kg that lie about", -G_MAXFLOAT, G_MAXFLOAT, 0.0f, seen);
 
@@ -970,7 +970,7 @@ lrg_cushion_component_class_init (LrgCushionComponentClass *klass)
 	 *
 	 * Its cover ripped somewhere.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	signals[SIGNAL_RIPPED] = g_signal_new ("ripped", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 1, G_TYPE_DOUBLE);
 }

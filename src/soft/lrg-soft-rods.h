@@ -24,7 +24,7 @@ G_BEGIN_DECLS
  *
  * No strand at all.
  *
- * Since: 0.39
+ * Since: 0.40
  */
 #define LRG_SOFT_NO_STRAND (G_MAXUINT)
 
@@ -35,7 +35,7 @@ G_BEGIN_DECLS
  *
  * The two ends of a strand.
  *
- * Since: 0.39
+ * Since: 0.40
  */
 typedef enum
 {
@@ -56,7 +56,7 @@ GType lrg_soft_end_get_type (void) G_GNUC_CONST;
  *
  * How an end is held.
  *
- * Since: 0.39
+ * Since: 0.40
  */
 typedef enum
 {
@@ -80,7 +80,7 @@ GType lrg_soft_hold_get_type (void) G_GNUC_CONST;
  * also when others are cut or removed.  Their nodes lie one strand after the other in the
  * arrays that are handed out.
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgSoftRods, lrg_soft_rods, LRG, SOFT_RODS, LrgSoftThing)
@@ -93,7 +93,7 @@ G_DECLARE_FINAL_TYPE (LrgSoftRods, lrg_soft_rods, LRG, SOFT_RODS, LrgSoftThing)
  *
  * Returns: (transfer full): no strands yet
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 LrgSoftRods * lrg_soft_rods_new (const LrgStuff *stuff);
@@ -113,7 +113,7 @@ LrgSoftRods * lrg_soft_rods_new (const LrgStuff *stuff);
  *
  * Returns: the number of the new strand, %LRG_SOFT_NO_STRAND for one that cannot be
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_soft_rods_add (LrgSoftRods  *self,
@@ -129,7 +129,7 @@ guint lrg_soft_rods_add (LrgSoftRods  *self,
  *
  * Returns: %FALSE when there is no such strand
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_soft_rods_remove (LrgSoftRods *self,
@@ -141,7 +141,7 @@ gboolean lrg_soft_rods_remove (LrgSoftRods *self,
  *
  * Returns: how many numbers were given out; some may be of strands that are gone
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_soft_rods_get_n_strands (LrgSoftRods *self);
@@ -155,7 +155,7 @@ guint lrg_soft_rods_get_n_strands (LrgSoftRods *self);
  *
  * Returns: %FALSE when it is gone
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_soft_rods_get_strand (LrgSoftRods *self,
@@ -170,7 +170,7 @@ gboolean lrg_soft_rods_get_strand (LrgSoftRods *self,
  * Returns: another number whenever nodes were added, taken away or moved in the arrays,
  *   for whoever keeps what lrg_soft_rods_get_strand() said
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_soft_rods_get_layout (LrgSoftRods *self);
@@ -182,7 +182,7 @@ guint lrg_soft_rods_get_layout (LrgSoftRods *self);
  *
  * Returns: m at rest, along it
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_soft_rods_get_length (LrgSoftRods *self,
@@ -200,7 +200,7 @@ gdouble lrg_soft_rods_get_length (LrgSoftRods *self,
  *
  * Returns: %FALSE when that cannot be
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_soft_rods_place (LrgSoftRods  *self,
@@ -218,7 +218,7 @@ gboolean lrg_soft_rods_place (LrgSoftRods  *self,
  *
  * Returns: %FALSE when that cannot be
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_soft_rods_set_flat (LrgSoftRods  *self,
@@ -238,7 +238,7 @@ gboolean lrg_soft_rods_set_flat (LrgSoftRods  *self,
  * Where a frame is at the end of the coming step; on the way it goes there evenly.  Set
  * for the first time it is there at once.  Frames nobody set are the world itself.
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_soft_rods_set_frame (LrgSoftRods  *self,
@@ -254,7 +254,7 @@ void lrg_soft_rods_set_frame (LrgSoftRods  *self,
  * Takes a frame and all strands that it holds elsewhere at once, as they are: for somebody
  * who is put to another place.
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_soft_rods_jump_frame (LrgSoftRods  *self,
@@ -274,7 +274,7 @@ void lrg_soft_rods_jump_frame (LrgSoftRods  *self,
  *
  * Returns: %FALSE when there is no such strand
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_soft_rods_hold (LrgSoftRods *self,
@@ -296,7 +296,7 @@ gboolean lrg_soft_rods_hold (LrgSoftRods *self,
  *
  * Returns: %FALSE when there is no such strand
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_soft_rods_hold_body (LrgSoftRods *self,
@@ -318,7 +318,7 @@ gboolean lrg_soft_rods_hold_body (LrgSoftRods *self,
  *
  * Returns: %FALSE when that cannot be
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_soft_rods_set_extra_mass (LrgSoftRods  *self,
@@ -339,7 +339,7 @@ gboolean lrg_soft_rods_set_extra_mass (LrgSoftRods  *self,
  *
  * Returns: %FALSE when there is no such strand
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_soft_rods_set_softness (LrgSoftRods *self,
@@ -359,7 +359,7 @@ gboolean lrg_soft_rods_set_softness (LrgSoftRods *self,
  *
  * Returns: %FALSE when that is not as many as there are nodes
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_soft_rods_set_force (LrgSoftRods  *self,
@@ -373,7 +373,7 @@ gboolean lrg_soft_rods_set_force (LrgSoftRods  *self,
  *
  * What the air of the #LrgSoftWorld does to it.
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_soft_rods_set_drag (LrgSoftRods *self,
@@ -393,7 +393,7 @@ void lrg_soft_rods_set_drag (LrgSoftRods *self,
  * Returns: the number of the piece that came off, %LRG_SOFT_NO_STRAND when @at is not
  *   on it
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_soft_rods_cut (LrgSoftRods *self,
@@ -411,7 +411,7 @@ guint lrg_soft_rods_cut (LrgSoftRods *self,
  *
  * Returns: %FALSE when that cannot be
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_soft_rods_join (LrgSoftRods *self,
@@ -430,7 +430,7 @@ gboolean lrg_soft_rods_join (LrgSoftRods *self,
  * Returns: (transfer none) (array length=out_n_floats) (nullable): quaternions, x, y, z
  *   and w, in the order of lrg_soft_thing_get_points()
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 const gfloat * lrg_soft_rods_get_frames (LrgSoftRods *self,
@@ -444,7 +444,7 @@ const gfloat * lrg_soft_rods_get_frames (LrgSoftRods *self,
  * Returns: (transfer none) (array length=out_n_floats) (nullable): m, half of its
  *   thickness
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 const gfloat * lrg_soft_rods_get_radii (LrgSoftRods *self,
@@ -462,7 +462,7 @@ const gfloat * lrg_soft_rods_get_radii (LrgSoftRods *self,
  * Returns: the largest stress there by what yields, 1: it stays bent; 0 for a strand
  *   that is gone
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_soft_rods_get_load (LrgSoftRods *self,

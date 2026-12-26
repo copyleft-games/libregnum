@@ -13,6 +13,7 @@
 #include <string.h>
 
 #include "lrg-ageing-join.h"
+#include "lrg-ageing-private.h"
 #include "lrg-climate.h"
 #include "lrg-substance-bench-private.h"
 #include "lrg-substance-private.h"
@@ -71,8 +72,8 @@ test_age (LrgSubstanceBench  *bench,
 	g_autoptr(LrgAgeing)         ageing = lrg_ageing_new_of (s, thickness, 2);
 	g_autoptr(LrgClimate)        climate = lrg_climate_new (place);
 	g_autoptr(GPtrArray)         laws = lrg_ageing_law_list ();
-	const gdouble                strong = lrg_ageing_ask (ageing, "tensile-strength", 293.15, 0.0, 0.0);
-	const gdouble                stretch = lrg_ageing_ask (ageing, "strain-at-break", 293.15, 0.0, 0.0);
+	gdouble                      strong;
+	gdouble                      stretch;
 	const gchar                 *worst = NULL;
 	gdouble                      gone = NAN;
 	gdouble                      left = thickness;
@@ -101,7 +102,10 @@ test_age (LrgSubstanceBench  *bench,
 			return FALSE;
 		}
 	}
+	/* before anything is asked: those of the game are for its own thread */
 	lrg_ageing_set_settings (ageing, settings);
+	strong = lrg_ageing_ask (ageing, "tensile-strength", 293.15, 0.0, 0.0);
+	stretch = lrg_ageing_ask (ageing, "strain-at-break", 293.15, 0.0, 0.0);
 	lrg_ageing_set_climate (ageing, climate);
 	lrg_ageing_start (ageing, 0.0);
 	(void) lrg_substance_test_add_curve (test, "what is left by time", "time", "s", "thickness", "m");
@@ -112,6 +116,8 @@ test_age (LrgSubstanceBench  *bench,
 		gdouble       now;
 		gdouble       eaten;
 
+		if (lrg_substance_bench_is_cancelled (bench))
+			return FALSE;
 		lrg_ageing_look (ageing, time);
 		left = lrg_ageing_get_thickness (ageing);
 		now = lrg_ageing_ask (ageing, "tensile-strength", 293.15, 0.0, 0.0);
@@ -212,8 +218,7 @@ test_heat (LrgSubstanceBench  *bench,
 		g_set_error (error, LRG_SUBSTANCE_ERROR, LRG_SUBSTANCE_ERROR_NOT_FOUND, "%s: nobody knows how heat goes through it", lrg_substance_get_title (s));
 		return FALSE;
 	}
-	heating = lrg_heating_new_of (s, LRG_HEAT_PLATE, thickness, 0.0, 293.15);
-	lrg_heating_set_settings (heating, settings);
+	heating = _lrg_heating_new_of_apart (s, LRG_HEAT_PLATE, thickness, 0.0, 293.15, settings);
 	cold = lrg_heating_get_moment (heating);
 	/* flames on both faces, then the air of a room; what melts runs off */
 	lrg_heat_face_init (&hot, fire, 25.0);
@@ -239,7 +244,10 @@ test_heat (LrgSubstanceBench  *bench,
 
 			for (k = 0; k < 2; k++)
 				lrg_heating_set_face (heating, k, around);
-			lrg_heating_advance (heating, last / N_FRAMES);
+			/* a metre of steel for a day is half a second and more */
+			_lrg_heating_advance (heating, last / N_FRAMES, _lrg_substance_bench_get_cancellable (bench));
+			if (lrg_substance_bench_is_cancelled (bench))
+				return FALSE;
 		}
 		whole = lrg_heating_get_thickness (heating);
 		middle = lrg_heating_get_temperature (heating, 0.5 * whole);

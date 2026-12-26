@@ -220,7 +220,7 @@ LrgMeshData * lrg_groom_coat_layer_to_mesh (LrgGroomCoat   *self,
  *
  * Returns: (transfer full) (nullable): the mesh
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 LrgMeshData * lrg_groom_coat_layer_to_wet_mesh (LrgGroomCoat   *self,

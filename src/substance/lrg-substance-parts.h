@@ -52,7 +52,9 @@
  * A component that is there for one part alone and was put on a thing by hand may take
  * lrg_substance_part_get_state(): LRG_SUBSTANCE_SWITCH_UNSAID tells that nobody forbids it.
  *
- * All of it belongs to the thread that steps the world; hand workers the answers.
+ * Switching belongs to the thread that steps the world.  What is on, by which factor and
+ * with which settings may be asked on any thread for no thing (%NULL) or for one that is
+ * the asker's own; for the things of a world hand workers the answers.
  */
 
 #pragma once

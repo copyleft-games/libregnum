@@ -29,7 +29,7 @@ G_BEGIN_DECLS
  * while it is in an #LrgSoftWorld.  All functions belong to the thread that steps
  * that world.
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_DERIVABLE_TYPE (LrgSoftThing, lrg_soft_thing, LRG, SOFT_THING, GObject)
@@ -54,7 +54,7 @@ struct _LrgSoftThingClass
  * Returns: (transfer none) (array length=out_n_floats) (nullable): x, y and z of each in
  *   the world, m; good until the next step or change
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 const gfloat * lrg_soft_thing_get_points (LrgSoftThing *self,
@@ -68,7 +68,7 @@ const gfloat * lrg_soft_thing_get_points (LrgSoftThing *self,
  * Returns: (transfer none) (array length=out_n_floats) (nullable): m/s of what lrg_soft_thing_get_points()
  *   gives, in the same order
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 const gfloat * lrg_soft_thing_get_velocities (LrgSoftThing *self,
@@ -82,7 +82,7 @@ const gfloat * lrg_soft_thing_get_velocities (LrgSoftThing *self,
  *
  * Returns: %FALSE when there is nothing in it
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_soft_thing_get_bounds (LrgSoftThing *self,
@@ -95,7 +95,7 @@ gboolean lrg_soft_thing_get_bounds (LrgSoftThing *self,
  *
  * Returns: kg, with the water in it
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_soft_thing_get_mass (LrgSoftThing *self);
@@ -106,7 +106,7 @@ gdouble lrg_soft_thing_get_mass (LrgSoftThing *self);
  * @out_moving: (out) (optional): J of its motion
  * @out_strained: (out) (optional): J of what is bent, stretched or pressed in it
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_soft_thing_get_energy (LrgSoftThing *self,
@@ -123,7 +123,7 @@ void lrg_soft_thing_get_energy (LrgSoftThing *self,
  *
  * Returns: %FALSE when there is no such point
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_soft_thing_push (LrgSoftThing *self,
@@ -136,7 +136,7 @@ gboolean lrg_soft_thing_push (LrgSoftThing *self,
  *
  * Returns: (transfer none): what it is made of
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 const LrgStuff * lrg_soft_thing_get_stuff (LrgSoftThing *self);
@@ -150,7 +150,7 @@ const LrgStuff * lrg_soft_thing_get_stuff (LrgSoftThing *self);
  * Its material answers for that warmth and wetness from the next step on: steel gets
  * soft, wet hair heavy and limp.
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_soft_thing_set_state (LrgSoftThing *self,
@@ -164,7 +164,7 @@ void lrg_soft_thing_set_state (LrgSoftThing *self,
  *
  * How much work it is worth: fewer substeps, and none with itself.  1 at first.
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_soft_thing_set_detail (LrgSoftThing *self,
@@ -176,7 +176,7 @@ void lrg_soft_thing_set_detail (LrgSoftThing *self,
  *
  * Returns: 0 to 1
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_soft_thing_get_detail (LrgSoftThing *self);
@@ -189,7 +189,7 @@ gdouble lrg_soft_thing_get_detail (LrgSoftThing *self);
  *
  * %TRUE and %FALSE at first.
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_soft_thing_set_touches (LrgSoftThing *self,
@@ -202,7 +202,7 @@ void lrg_soft_thing_set_touches (LrgSoftThing *self,
  *
  * Returns: whether it rests and costs nothing
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_soft_thing_is_asleep (LrgSoftThing *self);
@@ -211,7 +211,7 @@ gboolean lrg_soft_thing_is_asleep (LrgSoftThing *self);
  * lrg_soft_thing_wake:
  * @self: an #LrgSoftThing
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_soft_thing_wake (LrgSoftThing *self);
@@ -223,7 +223,7 @@ void lrg_soft_thing_wake (LrgSoftThing *self);
  *
  * Shape, motion, what stayed bent and what was cut.
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_soft_thing_save_state (LrgSoftThing   *self,
@@ -237,7 +237,7 @@ void lrg_soft_thing_save_state (LrgSoftThing   *self,
  *
  * Returns: %FALSE when that is no state of such a thing; nothing is changed then
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_soft_thing_load_state (LrgSoftThing    *self,

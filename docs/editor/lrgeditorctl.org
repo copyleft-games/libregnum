@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: libregnum editor cli mcp
 #+created: 2026-10-25T03:10:00-04:00
-#+updated: 2026-11-08T18:00:00-05:00
+#+updated: 2026-12-26T04:58:40-05:00
 #+version: 1.0
 
 * lrgeditorctl and the Editor MCP Server
@@ -47,7 +47,7 @@ Editors listen on =$XDG_RUNTIME_DIR/libregnum/editor-PID.sock= (or =--socket=, =
 |--------------------------+-------------------------------------------------------------------------|
 | =-s=, =--session SESSION= | Socket path, PID, or any substring of the project or level path        |
 | =-o=, =--output FORMAT=  | =yaml=, =json=, =table=, =wide= (extra columns such as GUIDs), =name= (=node/PATH=) |
-| =--timeout SEC=          | Reply timeout (default 10; 300 for =air= verbs that look at the level)   |
+| =--timeout SEC=          | Reply timeout (default 10; 300 for =air= verbs that look at the level, and for =substance test=, =report=, =guesses= and =show=) |
 | =-n=, =--node NODE=, =--target NODE= | Node and joint target of the =physics= verbs (0.9.0)       |
 | =-h=, =--help=, =--license=, =-v=, =--version= |                                                  |
 
@@ -621,7 +621,7 @@ Sound, wind, gas, smoke and liquids of a level ([[file:air.org][Air]]; parameter
 :PROPERTIES:
 :CUSTOM_ID: verbs-substance
 :END:
-What things are made of ([[file:../modules/substance/bench.org][Test bench]]; parameters in the [[file:ipc-protocol.org::#ipc-substance][IPC protocol]]). Without an editor, =lrgmaterial= does most of it.
+What things are made of ([[file:../modules/substance/bench.org][Test bench]]; parameters in the [[file:ipc-protocol.org::#ipc-substance][IPC protocol]]). Without an editor, =lrgmaterial= does most of it. =substance test=, =report= and =guesses= may take seconds, a thick piece in a fire longer; the editor goes on meanwhile, =job list= shows them and =job cancel JOB= stops them.
 
 | Command | Method |
 |---------+--------|
