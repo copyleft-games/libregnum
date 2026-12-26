@@ -177,7 +177,7 @@ static const struct
 	{ "striking", "5 to 13 us for a blow between two things, 40 for one on a nail, a millisecond more when somebody hears it; a look at what is near each nail" },
 	{ "coats", "20 us a step for a wet coat of 256 spots, 80 for 1024; a dry one next to nothing; what looks different is drawn anew, 0.1 to 1 ms for a patch" },
 	{ "strands", "120 guides 2 to 5 ms a step on one processor while they move, asleep 0.2 ms, and up to 1.5 s once to come to rest; what follows them is moved on the card" },
-	{ "soft", "70 us a step for a strand of 16 pieces that moves, 2 ms for a cushion of 100 cubes that a crate lands on, shared by up to eight threads; 0.2 to 0.4 us for a spring; what is at rest next to nothing" }
+	{ "soft", "some 90 us a step for a strand of 16 pieces that moves, 2 ms for a cushion of 100 cubes that a crate lands on, shared by up to eight threads; 0.2 to 0.4 us for a spring; what is at rest next to nothing" }
 };
 
 static KnownPart *

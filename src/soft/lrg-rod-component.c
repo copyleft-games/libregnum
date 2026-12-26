@@ -263,14 +263,16 @@ make_rods (LrgRodComponent   *self,
 		/* evenly over a round patch, as the seeds of a sunflower */
 		const gdouble about = 2.399963229728653 * s;
 		const gdouble out = self->strands > 1u ? self->spread * sqrt ((s + 0.5) / self->strands) : 0.0;
+		/* each begins its curl elsewhere */
+		const gdouble own = 2.0 * G_PI * fmod (0.7548776662466927 * s, 1.0);
 		guint         strand;
 
 		for (i = 0; i <= self->segments; i++)
 		{
 			const gdouble t = (gdouble) i / self->segments;
-			const gdouble wound = 2.0 * G_PI * self->curl_turns * t;
-			const gdouble x = out * cos (about) * (1.0 + self->fan * t) + self->curl * (cos (wound + about) - cos (about));
-			const gdouble y = out * sin (about) * (1.0 + self->fan * t) + self->curl * (sin (wound + about) - sin (about));
+			const gdouble wound = 2.0 * G_PI * self->curl_turns * t + own;
+			const gdouble x = out * cos (about) * (1.0 + self->fan * t) + self->curl * (cos (wound) - cos (own));
+			const gdouble y = out * sin (about) * (1.0 + self->fan * t) + self->curl * (sin (wound) - sin (own));
 
 			for (k = 0; k < 3; k++)
 				points[3u * i + k] = (gfloat) (a[k] + t * way[k] + x * side[k] + y * up[k]);

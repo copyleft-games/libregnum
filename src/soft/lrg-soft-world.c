@@ -59,6 +59,7 @@ typedef struct
 	SoftGuest *guest;
 	gdouble    hold, slide;
 	gdouble    speed;           /* m/s of its fastest point, about */
+	gboolean   beside;          /* near enough to lean on */
 } Partner;
 
 /* what is solved: a strand or a soft body */
@@ -1649,10 +1650,32 @@ find_velocity (const SoftSide *side,
 
 /* A ball that strikes the floor is there for less than a frame.  How many substeps it
  * takes to see that: one for each 1.2 radians of the swing that it is. */
+/* Whether a soft body is about to throw itself about by what is stored in it. */
+static gboolean
+is_springing (LrgSoftBody *body)
+{
+	const SoftKind *kind = _lrg_soft_thing_look (LRG_SOFT_THING (body))->kind;
+	gdouble         mean[3] = { 0.0, 0.0, 0.0 }, mass = 0.0, own = 0.0, moving, strained;
+	guint           i, k;
+
+	kind->get_energy (LRG_SOFT_THING (body), &moving, &strained);
+	for (i = 0; i < body->n; i++)
+	{
+		mass += body->mass[i];
+		for (k = 0; k < 3; k++)
+			mean[k] += body->mass[i] * body->v[3 * i + k];
+	}
+	if (strained < 0.5 * mass * HIT_SPEED * HIT_SPEED)
+		return FALSE;
+	own = moving - 0.5 * soft_dot (mean, mean) / mass;
+	return body->let_go || own > 0.5 * mass * HIT_SPEED * HIT_SPEED;
+}
+
 static guint
-count_substeps (Island *island,
-                guint   usual,
-                gdouble dt)
+count_substeps (Island     *island,
+                const Unit *units,
+                guint       usual,
+                gdouble     dt)
 {
 	gdouble fastest = 0.0;
 	guint   i, s, k;
@@ -1691,6 +1714,14 @@ count_substeps (Island *island,
 				fastest = MAX (fastest, pace);
 			}
 	}
+	/* and what was pressed and is let go does as much by itself */
+	for (i = 0; i < island->units->len; i++)
+	{
+		LrgSoftBody *body = units[g_array_index (island->units, guint, i)].body;
+
+		if (body != NULL && body->lowest * body->lowest > fastest && is_springing (body))
+			fastest = body->lowest * body->lowest;
+	}
 	return CLAMP ((guint) ceil (dt * sqrt (fastest) / 1.2), usual, MAX (usual, MOST_IN_HIT));
 }
 
@@ -1718,7 +1749,7 @@ run_island (gpointer data,
 			n = MAX (n, (guint) MIN (ceil (run->dt * sqrt (body->numbers.stiffness / body->numbers.density) / (MOST_CELLS_A_STEP * body->size)), 16.0));
 	}
 	if (island->detail > 0.5)
-		n = count_substeps (island, n, run->dt);
+		n = count_substeps (island, (const Unit *) (gpointer) run->units->data, n, run->dt);
 	sys.island = island;
 	sys.units = (Unit *) run->units->data;
 	for (i = 0; i < island->units->len; i++)
@@ -1822,6 +1853,7 @@ probe_shape (LrgPhysicsShape *shape,
              gdouble          r,
              gdouble          reach,
              const gdouble   *looks,
+             gdouble          wide,
              gdouble         *out_depth,
              gdouble         *out_normal)
 {
@@ -1847,6 +1879,7 @@ probe_shape (LrgPhysicsShape *shape,
 		{
 			gfloat  half[3];
 			gdouble in[3], own[3] = { 0.0, 0.0, 0.0 };
+			gdouble nearest = G_MAXDOUBLE;
 			guint   best = 0;
 
 			lrg_physics_shape_get_half_extents (shape, half);
@@ -1856,6 +1889,7 @@ probe_shape (LrgPhysicsShape *shape,
 			{
 				in[k] = half[k] - fabs (at[k]);
 				n[k] = at[k] - CLAMP (at[k], -(gdouble) half[k], (gdouble) half[k]);
+				nearest = MIN (nearest, in[k]);
 				/* a face it does not look at is no way out */
 				if (looks != NULL && in[k] >= 0.0 && (at[k] < 0.0 ? -own[k] : own[k]) > -0.35)
 					in[k] += 1e3;
@@ -1871,7 +1905,9 @@ probe_shape (LrgPhysicsShape *shape,
 			}
 			else
 			{
-				if (in[best] >= 1e3)
+				/* The side of a cushion that dips into the floor by a hair looks at the far
+				 * end of the floor: that is not where it came in. */
+				if (in[best] >= 1e3 || (in[best] > nearest && in[best] > wide))
 					return FALSE;
 				depth = r + in[best];
 				for (k = 0; k < 3; k++)
@@ -2043,7 +2079,7 @@ detect (gpointer data,
 				}
 				for (k = 0; k < 3; k++)
 					p[k] = (i & 1u) != 0 ? 0.5 * (x[k] + x[3 + k]) : x[k];
-				if (!probe_shape (partner->guest->shape, partner->guest->place, partner->guest->turn, p, r, reach, NULL, &depth, normal))
+				if (!probe_shape (partner->guest->shape, partner->guest->place, partner->guest->turn, p, r, reach, NULL, 0.0, &depth, normal))
 					continue;
 				touch.a.kind = SOFT_SIDE_STRAND;
 				touch.a.on.strand.rods = rods;
@@ -2072,7 +2108,7 @@ detect (gpointer data,
 				find_place (&touch.a, p);
 				for (k = 0; k < 3; k++)
 					looks[k] = m[3 * k] * w[0] + m[3 * k + 1] * w[1] + m[3 * k + 2] * w[2];
-				if (probe_shape (partner->guest->shape, partner->guest->place, partner->guest->turn, p, 0.0, reach, looks, &depth, normal))
+				if (probe_shape (partner->guest->shape, partner->guest->place, partner->guest->turn, p, 0.0, reach, looks, body->size, &depth, normal))
 					add_body_touch (touches, unit->before, &touch, partner, i, p, 0.0, depth, normal);
 			}
 			/* and what sticks out of the body, for it may fit between those */
@@ -2439,6 +2475,7 @@ find_partners (LrgSoftWorld *self,
 			}
 			if (!boxes_meet (it->low, it->high, from, to, reach + partner.speed * dt))
 				continue;
+			partner.beside = boxes_meet (it->low, it->high, from, to, 0.02);
 			find_friction (self, thing, NULL, id, &partner.hold, &partner.slide);
 			g_array_append_val (partners, partner);
 		}
@@ -2446,7 +2483,7 @@ find_partners (LrgSoftWorld *self,
 	for (i = 0; i < self->colliders->len; i++)
 	{
 		Collider *collider = g_ptr_array_index (self->colliders, i);
-		Partner   partner = { &collider->guest, 0.0, 0.0, soft_length (collider->guest.start_v) };
+		Partner   partner = { &collider->guest, 0.0, 0.0, soft_length (collider->guest.start_v), TRUE };
 
 		partner.speed += soft_length (collider->guest.start_w) * 2.0;
 		find_friction (self, thing, NULL, LRG_DYNAMICS_WORLD_BODY, &partner.hold, &partner.slide);
@@ -3422,19 +3459,25 @@ rest (LrgSoftWorld *self,
 /* something moves that is near a thing which sleeps */
 static gboolean
 is_disturbed (const GArray *partners,
-              const SoftThing *it,
-              gdouble dt)
+              SoftThing    *it,
+              gdouble       dt)
 {
-	guint i;
+	const guint was = it->beside;
+	guint       i;
+	gboolean    fast = FALSE;
 
+	(void) dt;
+	it->beside = 0;
 	for (i = 0; i < partners->len; i++)
 	{
 		const Partner *partner = &g_array_index (partners, Partner, i);
 
-		if (partner->speed > 2.0 * QUIET_SPEED && !partner->guest->asleep)
-			return TRUE;
+		fast = fast || (partner->speed > 2.0 * QUIET_SPEED && !partner->guest->asleep);
+		if (partner->beside)
+			it->beside += partner->guest->number * 2654435761u;
 	}
-	return FALSE;
+	/* what it lay on or under may be gone */
+	return fast || (was != 0 && it->beside != was);
 }
 
 /* cloth or a rope is there */
@@ -3579,7 +3622,8 @@ do_frame (LrgSoftWorld *self,
 			reach = find_speed (body->v, body->n) * dt + 2.0 * fall;
 			partners = find_partners (self, thing, it, reach, dt);
 			g_ptr_array_add (lists, partners);
-			if (is_disturbed (partners, it, dt))
+			body->let_go = is_disturbed (partners, it, dt);
+			if (body->let_go)
 				lrg_soft_thing_wake (thing);
 			if (body->asleep)
 				continue;

@@ -269,6 +269,7 @@ typedef struct
 	gboolean        itself;
 	gboolean        measured;        /* those are known */
 	gdouble         low[3], high[3];
+	guint           beside;          /* of the bodies beside it: another one when others are */
 } SoftThing;
 
 /* the largest strain that stays in rods */
@@ -605,6 +606,7 @@ struct _LrgSoftBody
 	gdouble   swing[2];
 	gdouble   lowest;
 	gdouble   h;
+	gboolean  let_go;        /* what it leaned on is gone since the last frame, or going */
 	gdouble   tame;          /* its stiffness by that of its material, 1 unless that is too much */
 	gdouble   b;             /* of this step */
 	gdouble   slow;          /* damping by stiffness in this step */

@@ -681,6 +681,78 @@ test_things (void)
 	g_assert_null (lrg_soft_world_get_physics (world));
 }
 
+/* A ball that sleeps between a table and a plate jumps up when the plate is taken away. */
+static void
+test_let_go (void)
+{
+	g_autoptr(LrgStuff)         rubber = soft_stuff (1000.0, 1e6, 0.45, 0.1);
+	g_autoptr(LrgSoftWorld)     world = soft_world (9.81, 4);
+	g_autoptr(LrgDynamicsWorld) physics = soft_bodies (world, 9.81);
+	g_autoptr(LrgSoftBody)      ball = lrg_soft_body_new_ball (rubber, 0.1, 0.03);
+	gfloat                      m[16];
+	gdouble                     high = 0.0;
+	guint                       plate, f;
+
+	(void) soft_box (physics, 0.0, 1.0, 0.5, 1.0, 0.0, -0.5, 0.0);
+	plate = soft_box (physics, 0.0, 0.2, 0.02, 0.2, 0.0, 0.17, 0.0);
+	soft_matrix (0.0, 0.1, 0.0, m);
+	lrg_soft_body_place (ball, m);
+	lrg_soft_world_add (world, LRG_SOFT_THING (ball));
+	soft_run (world, physics, 4.0);
+	g_assert_true (lrg_soft_thing_is_asleep (LRG_SOFT_THING (ball)));
+	g_assert_true (lrg_dynamics_world_remove_body (physics, plate, NULL));
+	for (f = 0; f < 60; f++)
+	{
+		soft_run (world, physics, FRAME);
+		lrg_soft_body_get_place (ball, m);
+		high = MAX (high, m[13]);
+	}
+	g_test_message ("a ball pressed by a quarter jumps %.2f m", high - 0.1);
+	g_assert_cmpfloat (high, >, 0.25);
+}
+
+/* Wherever on a floor it lies, a block lies still there: far from its middle and beside its
+ * edge, straight and turned. */
+static void
+test_anywhere (void)
+{
+	static const gdouble places[5][3] = { { 0.0, 0.0, 0.0 }, { 2.0, 0.0, 0.0 }, { -1.3, 1.1, 0.0 }, { 4.6, -4.6, 0.0 }, { 0.7, -3.0, 0.5 } };
+	g_autoptr(LrgStuff)  foam = lrg_stuff_find ("soft-foam");
+	guint                i, k;
+
+	for (i = 0; i < 10; i++)
+	{
+		g_autoptr(LrgStuff)         firm = soft_stuff (1000.0, 1e5, 0.3, 0.1);
+		g_autoptr(LrgSoftWorld)     world = soft_world (9.81, 4);
+		g_autoptr(LrgDynamicsWorld) physics = soft_bodies (world, 9.81);
+		g_autoptr(LrgSoftBody)      block = NULL;
+		const gfloat                half[3] = { 0.3f, 0.12f, 0.3f };
+		const gdouble              *place = places[i / 2u];
+		gfloat                      m[16];
+
+		(void) soft_box (physics, 0.0, 5.0, 0.1, 5.0, 0.0, -0.1, 0.0);
+		block = lrg_soft_body_new_box (i % 2u == 0 ? firm : foam, half, 0.06);
+		soft_matrix (place[0], 0.125, place[1], m);
+		m[0] = m[10] = (gfloat) cos (place[2]);
+		m[8] = (gfloat) sin (place[2]);
+		m[2] = -m[8];
+		lrg_soft_body_place (block, m);
+		lrg_soft_world_add (world, LRG_SOFT_THING (block));
+		for (k = 0; k < 60; k++)
+		{
+			gdouble moving, bent;
+
+			soft_run (world, physics, FRAME);
+			lrg_soft_thing_get_energy (LRG_SOFT_THING (block), &moving, &bent);
+			/* it falls by 5 mm and is bent by its own weight */
+			g_assert_cmpfloat (moving + bent, <, 0.05 * 9.81 * lrg_soft_thing_get_mass (LRG_SOFT_THING (block)) * 0.24);
+		}
+		lrg_soft_body_get_place (block, m);
+		g_assert_cmpfloat_with_epsilon (m[12], place[0], 1e-3);
+		g_assert_cmpfloat_with_epsilon (m[14], place[1], 1e-3);
+	}
+}
+
 /* What comes flying at something that lies still is met where it lies, and does not jump off
  * faster than it came. */
 static void
@@ -744,6 +816,8 @@ main (int    argc,
 	g_test_add_func ("/soft-world/threads", test_threads);
 	g_test_add_func ("/soft-world/saved", test_saved);
 	g_test_add_func ("/soft-world/things", test_things);
+	g_test_add_func ("/soft-world/anywhere", test_anywhere);
+	g_test_add_func ("/soft-world/let-go", test_let_go);
 	g_test_add_func ("/soft-world/fast", test_fast);
 	return g_test_run ();
 }

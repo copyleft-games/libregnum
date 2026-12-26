@@ -137,7 +137,9 @@ In a level, =lrg_soft_world_get_for_level()= is the world that all share: what i
 2. A frame is cut into substeps (4 at first). In each, all unknowns that touch are one system: 6 for a node of a rod, 3 for a corner of a cage, 6 for a rigid body. Backward differences of second order (BDF2) keep a swing going; a step of implicit Euler follows whatever jumps.
 3. A strand is solved exactly, as a chain, and with it the bodies that hold it or that it touches: no rounds. Soft bodies are cages of cubes that carry their mesh, and are solved by conjugate gradients, 60 rounds at most. The turns of both are solved again until what touches is settled, up to 16 times for strands and 6 for bodies.
 4. Bodies get the impulse that takes them where the solver had them, and the rest of it after the step of the dynamics world: momentum is kept to rounding.
-5. While something strikes there are more substeps, one for each 1.2 radians of the swing on what is struck, up to 32; and never fewer than a stiff cage needs to be safe. What has not moved for half a second sleeps until it is touched.
+5. While something strikes, or a pressed body springs back, there are more substeps, one for each 1.2 radians of its lowest swing, up to 32; and never fewer than a stiff cage needs to be safe. What has not moved for half a second sleeps until it is touched.
+
+=examples/springs= shows bars, coils, blocks, a cushion, a pressed ball and a hundred strands, with their numbers.
 
 ** For whoever builds on it
 :PROPERTIES:
@@ -172,21 +174,21 @@ How a rod sways each player works out alone. What stays the host decides: =LrgSo
 :PROPERTIES:
 :CUSTOM_ID: soft-costs
 :END:
-Measured on a laptop with 16 threads that others used too, in frames of 1/60 s in which everything moves, by the clock:
+In frames of 1/60 s in which everything moves, by the clock, on a laptop with 16 threads /that worked on other things at the same time/: take them for how much there is to do, not for the best it can be. They have to be measured again on a quiet machine.
 
 | What | One thread | Eight |
 |------+------------+-------|
-| 100 strands of 16 nodes on a head that turns | 7.0 ms | |
-| 300 of them | 21 ms | 4.9 ms |
-| 300 with 2 substeps in place of 4 | 13 ms | |
-| 1000 | | 17 ms; 11 with 2 substeps |
-| 100 that touch each other as well | | 5.4 ms |
-| 300 that do | | 35 ms |
-| a cushion of 108 cubes that a crate lands on | 1.9 ms | 1.9 ms |
-| 8 of them | 16 ms | 3.4 ms |
-| 30 of them | 58 ms | 11 ms |
-| 8 cushions of 256 cubes | 30 ms | 6.6 ms |
-| 1000 springs between bodies | 0.2 ms | |
+| 100 strands of 16 nodes on a head that turns | 9 ms | |
+| 300 of them | 34 ms | 7.7 ms |
+| 300 with 2 substeps in place of 4 | 14 ms | |
+| 1000 | | 27 ms; 12 with 2 substeps |
+| 100 that touch each other as well | | 7.3 ms |
+| 300 that do | | 39 ms |
+| a cushion of 108 cubes that a crate lands on | 2.2 ms | 2.1 ms |
+| 8 of them | 17 ms | 4.0 ms |
+| 30 of them | 65 ms | 17 ms |
+| 8 cushions of 256 cubes | 36 ms | 8.6 ms |
+| 1000 springs between bodies | 0.3 ms | |
 
 Making a cushion takes 7 to 12 ms once. All that touches is one island, and an island is worked on by one thread: a heap of cushions gains nothing by threads. The result is the same to the bit on any number of them.
 
@@ -196,10 +198,12 @@ Making a cushion takes 7 to 12 ms once. All that touches is one island, and an i
 :END:
 [[file:../air/physics.org][The table of known results]] has the checks. Known and left as it is:
 
-- A ball between two plates with 10 cubes across bears 15 % more than Hertz has it, with finer ones 13 % less: the ring where it touches is one cube wide.
+- A ball between two plates with 10 cubes across bears 15 % more than Hertz has it, with 6 cubes 13 % less: the ring where it touches is one cube wide.
 - Poisson's ratio is at most 0.49: rubber (0.499) loses 1 % of its volume when it is pressed by a third.
 - A cage of cubes too small for a stiff material is worked out softer, or it would fly apart: at 5 cm a cube sound may go through 20 cubes in a substep of 1 ms. =stiffness= of =LrgSoftReport= says by how much. A soft body of steel is none; take a rigid one, or rods.
 - What touches is held by a contact 30 times as stiff as itself: it goes in by about 1/30 of what it gives.
+- How high a pressed ball jumps when it is let go depends on the step still: pressed by 30 %, 2.1 m at 60 Hz and 2.9 m with steps of 1 ms.
+- A spring is as strong up to where it yields and no stronger beyond: a load that stays above that pulls it out until it snaps. Real wire gets harder first.
 - Something small and heavy presses very soft foam (24 kPa) flat until there is less of it than the contact gives, and may come out below: an iron ball of 2 kg from 35 cm on 14 cm of seat foam does with 64 substeps, not with 4.
 - Strands touch each other as round, slats too. A cloth lies on soft things and does not push them down by more than its weight.
 - Air drags at strands by their width; it does not lift a flat one.
@@ -215,7 +219,7 @@ Making a cushion takes 7 to 12 ms once. All that touches is one island, and an i
 | where foam is as dense as it gets | (1 - porosity) / 0.6 | after Ashby 2006 |
 | firmness of a contact | 30 times | chosen, so that it is stable at 60 Hz |
 | when something rests | slower than 12 mm/s, within 0.3 mm, for 30 steps | chosen |
-| substeps while something strikes | one for each 1.2 rad | fitted to the bounce of a rubber ball that no longer changes |
+| substeps while something strikes or springs back | one for each 1.2 rad | fitted to the bounce of a rubber ball that no longer changes |
 | damping | the loss factor at the pace that it swings with now | by the energy in it |
 
 ** Whoever goes on
