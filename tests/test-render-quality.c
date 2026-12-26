@@ -1076,7 +1076,9 @@ test_gpu_flicker (void)
 	add_shape (world, LRG_PRIMITIVE_CUBE, -1.6f, 0.1f, 0.4f, 1.6f, 0.2f, 1.6f, gloss);
 	front_view (&view);
 	r = renderer_with ("high");
-	a = shoot (r, world, &view, 60, "flicker");
+	/* two seconds: while the exposure still settles, a frame now and then is
+	 * one of 255 brighter all over, which is no flicker */
+	a = shoot (r, world, &view, 120, "flicker");
 	for (i = 0; i < 64; i++)
 	{
 		g_auto(Pic) b = shoot (r, world, &view, 1, NULL);
@@ -1268,6 +1270,118 @@ test_gpu_indirect (void)
 	g_assert_cmpfloat_with_epsilon (far_occluded[1] / far_plain[1], 1.0f, 0.03f);
 	g_assert_cmpfloat (lit[0], >, occluded[0] * 1.15f);
 	g_assert_cmpfloat (lit[0] - occluded[0], >, 4.0f * (lit[1] - occluded[1]));
+}
+
+/* Whether the pixel at @i along the axis shows a plate: its edges are at even
+ * and at odd pixels, and at an odd one a texel of half the resolution has a
+ * pixel of the plate and one of the wall behind it. */
+static gboolean
+is_near (gint i)
+{
+	return (i >= 20 && i < 41) || (i >= 61 && i < 90);
+}
+
+/* Not a power of two: the middle of a texel is no exact number then, and
+ * rounds to one side or the other. */
+#define EDGE_SIZE (150)
+
+/* the edge between the pixels @i - 1 and @i, 4 away */
+static gfloat
+edge_at (gint i)
+{
+	return ((gfloat) i - EDGE_SIZE / 2) * 4.0f / EDGE_SIZE;
+}
+
+/* A box from @from to @to along the axis and across it. */
+static void
+edge_box (LrgWorld3D  *world,
+          guint        axis,
+          gfloat       from,
+          gfloat       to,
+          gfloat       across_from,
+          gfloat       across_to,
+          gfloat       z,
+          LrgMaterial *material)
+{
+	const gfloat c = 0.5f * (from + to), s = to - from;
+	const gfloat d = 0.5f * (across_from + across_to), t = across_to - across_from;
+
+	add_shape (world, LRG_PRIMITIVE_CUBE, axis == 0 ? c : d, axis == 0 ? d : c, z - 0.005f,
+	           axis == 0 ? s : t, axis == 0 ? t : s, 0.01f, material);
+}
+
+/* Occlusion searched at half the resolution keeps to the edges of things: a
+ * plate far before a wall with dark grooves is open up to its last pixel.
+ * (The last pass took texels of both through the filter of the texture.) */
+static void
+test_gpu_indirect_edges (void)
+{
+	static const gchar * const names[] = { "full", "half", "half, over frames" };
+	guint                      axis;
+
+	NEED_GPU ();
+	for (axis = 0; axis < 2; axis++)
+	{
+		g_autoptr(LrgWorld3D)         world = lrg_world3d_new ();
+		g_autoptr(LrgMaterial)        white = paint (0.8f, 0.8f, 0.8f, 0.0f, 1.0f);
+		g_autoptr(LrgWorld3DRenderer) none = renderer_with ("{hdr_lighting: true, shadows: false}");
+		g_auto(Pic)                   plain = { NULL, 0, 0 };
+		LrgWorld3DView                view;
+		gint                          i, x, y;
+		guint                         kind;
+
+		edge_box (world, axis, edge_at (20), edge_at (41), -3.0f, 3.0f, -4.0f, white);
+		edge_box (world, axis, edge_at (61), edge_at (90), -3.0f, 3.0f, -4.0f, white);
+		edge_box (world, axis, -6.0f, 6.0f, -6.0f, 6.0f, -8.0f, white);
+		for (i = -12; i < 12; i++)
+			edge_box (world, axis, -6.0f, 6.0f, (gfloat) i * 0.5f, (gfloat) i * 0.5f + 0.25f, -7.7f, white);
+		add_sky (world, 0.7f);
+		lrg_world3d_view_init (&view, EDGE_SIZE, EDGE_SIZE);
+		view.position[0] = view.position[1] = view.position[2] = 0.0f;
+		view.target[0] = view.target[1] = 0.0f;
+		view.target[2] = -1.0f;
+		view.fovy = 53.130102f;
+		view.near_plane = 0.1f;
+		view.far_plane = 100.0f;
+		lrg_world3d_renderer_set_fallback_sun (none, FALSE);
+		plain = shoot (none, world, &view, 3, axis == 0 ? "edges-upright-off" : "edges-level-off");
+
+		for (kind = 0; kind < G_N_ELEMENTS (names); kind++)
+		{
+			g_autoptr(LrgWorld3DRenderer) r = NULL;
+			g_autofree gchar             *yaml = NULL;
+			g_autofree gchar             *name = NULL;
+			g_autofree gchar             *sum = NULL;
+			g_auto(Pic)                   p = { NULL, 0, 0 };
+			gint                          worst = 0, wall = 0;
+
+			yaml = g_strdup_printf ("{ambient_occlusion: ground-truth, occlusion_radius: 0.5, occlusion_intensity: 2.0, "
+			                        "indirect_samples: 8, indirect_half_resolution: %s, temporal_antialiasing: %s, shadows: false}",
+			                        kind > 0 ? "true" : "false", kind == 2 ? "true" : "false");
+			name = g_strdup_printf ("edges-%s-%u", axis == 0 ? "upright" : "level", kind);
+			r = renderer_with (yaml);
+			lrg_world3d_renderer_set_fallback_sun (r, FALSE);
+			p = shoot (r, world, &view, kind == 2 ? 30 : 3, name);
+			for (y = 0; y < p.h; y++)
+				for (x = 0; x < p.w; x++)
+				{
+					const gsize at = ((gsize) y * (gsize) p.w + (gsize) x) * 4;
+					const gint  darker = (gint) plain.px[at + 1] - (gint) p.px[at + 1];
+					const gint  along = axis == 0 ? x : p.h - 1 - y;
+
+					if (!is_near (along))
+						wall = MAX (wall, darker);
+					/* over the frames, an edge pixel has some of the wall in it */
+					else if (kind < 2 || (is_near (along - 1) && is_near (along + 1)))
+						worst = MAX (worst, darker);
+				}
+			sum = g_compute_checksum_for_data (G_CHECKSUM_MD5, p.px, (gsize) p.w * (gsize) p.h * 4);
+			g_test_message ("%s edges, %s: plates darker by up to %d of 255, the wall by up to %d (%s)",
+			                axis == 0 ? "upright" : "level", names[kind], worst, wall, sum);
+			g_assert_cmpint (wall, >, 25);
+			g_assert_cmpint (worst, <, 4);
+		}
+	}
 }
 
 /* Under an even sky, the corner of a red wall and a floor against the path
@@ -2308,6 +2422,7 @@ main (int   argc,
 	g_test_add_func ("/render-quality/gpu/cut", test_gpu_cut);
 	g_test_add_func ("/render-quality/gpu/reflections", test_gpu_reflections);
 	g_test_add_func ("/render-quality/gpu/indirect", test_gpu_indirect);
+	g_test_add_func ("/render-quality/gpu/indirect-edges", test_gpu_indirect_edges);
 	g_test_add_func ("/render-quality/gpu/indirect-traced", test_gpu_indirect_traced);
 	g_test_add_func ("/render-quality/gpu/soft-shadows", test_gpu_soft_shadows);
 	g_test_add_func ("/render-quality/gpu/contact", test_gpu_contact);

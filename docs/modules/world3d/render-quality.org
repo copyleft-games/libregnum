@@ -236,6 +236,12 @@ With =render-scale= below 1 the scene is drawn smaller. Each frame looks at othe
 :END:
 The passes, their order and their cost are in [[file:../../guides/rendering-pipeline.org::#photoreal][The rendering pipeline]], the surfaces in [[file:../../guides/materials-and-pbr.org::#layers][Materials and PBR]].
 
+*** Occlusion and bounced light at half the resolution
+:PROPERTIES:
+:CUSTOM_ID: render-quality-half-indirect
+:END:
+With =indirect-half-resolution= one texel of the search covers four pixels, and its middle is the corner where they meet: reading a depth there gives any of the four, another one on another card. So one of the four stands for the texel, and the search, the average over the frames and both smoothing passes read the depth and the normal of that one (=lrg_coarse_shift()= in =lrg-glsl-private.h=). The last pass, which draws the full resolution, takes whole texels, each weighed by how far it is from the pixel and by whether it shows the same surface. The filter of the texture would mix two surfaces between texels: until 0.39 a plate before a dark wall was darker along its edge for that, by up to 10 of 255. With equal sizes every shift is exactly 0, and full resolution draws what it did before.
+
 ** Limits
 :PROPERTIES:
 :CUSTOM_ID: limits

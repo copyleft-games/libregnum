@@ -46,6 +46,12 @@ The kernel and noise are generated on the CPU from a seed (identical on every ma
 :END:
 The kernel is =kernel-size= vectors in the +Z hemisphere (tangent space, +Z along the normal). Directions are random with z / length >= 0.15 (grazing samples only test the surface itself); sample /i/ has length =0.1 + 0.9 * ((i + 1) / n)^2=, so most samples sit close to the point where small creases are, and the last reaches the full radius. The noise is 16 unit vectors in the tangent plane. Both come from =GRand= (Mersenne Twister) seeded with =seed= (the noise from =seed ^ 0x9e3779b9=, so changing the kernel size does not change it). Inspect them with =lrg_ssao_get_kernel_sample()= and =lrg_ssao_get_noise_sample()=.
 
+*** Half resolution
+:PROPERTIES:
+:CUSTOM_ID: ssao-half
+:END:
+At half resolution the middle of a texel is the corner where four pixels of the prepass meet, and a card may answer with the depth of any of them. One of the four stands for the texel (=lrg_coarse_shift()= in =lrg-glsl-private.h=): the occlusion pass takes position and normal there, and the blur weighs by the same depth, so a texel on an edge is on the same side in both passes and on every card. The lit shader still filters the result between texels, so occlusion is a little soft at silhouettes; for hard ones use full resolution, which is not affected by any of this.
+
 *** How the lit shader reads it
 :PROPERTIES:
 :CUSTOM_ID: concepts-hook
