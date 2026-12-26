@@ -22,6 +22,7 @@
 /* The next two were searched for with the published forces of landings from 0.3 and 0.6 m
  * in the score: fitted to those as well. */
 #define TOES_FIRST  (1.3f)     /* rad the toes point down in the air; the ankle ends it before */
+#define REACH_DOWN  (1.0f)     /* of the leg, hip to ankle */
 #define REACH_AHEAD (-0.05f)   /* m the feet are ahead of the weight then */
 
 /* an arm points along @way, its elbow bent by @elbow rad, the forearm going to @toward
@@ -367,7 +368,7 @@ _living_fly (LrgLivingBody *self,
 		v3_add (self->com, way, 0.22f, ankle);
 		v3_add (ankle, side, i == 0 ? -0.11f : 0.11f, ankle);
 		v3_add (ankle, self->ahead, REACH_AHEAD, ankle);
-		v3_add (ankle, self->up, v3_dot (hip, self->up) - v3_dot (ankle, self->up) - leg->reach, ankle);
+		v3_add (ankle, self->up, v3_dot (hip, self->up) - v3_dot (ankle, self->up) - REACH_DOWN * leg->reach, ankle);
 		/* and the toes first */
 		for (k = 0; k < 3; k++)
 		{

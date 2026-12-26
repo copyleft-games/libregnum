@@ -51,6 +51,7 @@
 #define DORSI       (0.3f)      /* rad an ankle bends up from a right angle */
 #define LAND_BEND   (0.05f)     /* m the legs give in a landing, or as deep as they have to: fitted, the forces of people in the score */
 #define LAND_HOLD   (0.5f)      /* of the holding of a leg, while it brakes a landing: fitted with it */
+#define LAND_STEP   (0.25f)     /* m of need from which on a step is worth more than both legs braking: fitted with them */
 #define CALM_TIME   (0.5093f)   /* s of a step in peace */
 #define SHIFT_TIME  (0.6f)      /* s the weight takes to go over one foot in peace */
 #define SHIFTED     (0.06654f)  /* m the weight may be from the foot that stays when the other is lifted in peace */
@@ -890,7 +891,7 @@ balance (LrgLivingBody *self,
 	}
 
 	/* a foot that is needed elsewhere; one that only turns goes as in peace */
-	if (self->swing < 0 && self->crouch > 0.0f && v3_dot (self->vel, self->up) - v3_dot (self->ground, self->up) < -0.35f && v3_length (self->need) < 0.25f)
+	if (self->swing < 0 && self->crouch > 0.0f && v3_dot (self->vel, self->up) - v3_dot (self->ground, self->up) < -0.35f && v3_length (self->need) < LAND_STEP)
 		;	/* it takes both to stop a landing */
 	else if (self->swing < 0 && v3_length (self->need) > OUTSIDE)
 		begin_step (self, capture, omega);
