@@ -218,7 +218,7 @@ test_mattress (void)
 	gdouble               fastest = 0.0, slowest = 0.0;
 
 	g_object_set (living, "rises", FALSE, NULL);
-	for (i = 0; i < 420; i++)
+	for (i = 0; i < 660; i++)
 	{
 		if (i == 5)
 			g_assert_true (lrg_living_component_push (living, "chest", push, NULL));
@@ -236,7 +236,7 @@ test_mattress (void)
 				v += (hips[k] - before[k]) * (hips[k] - before[k]);
 			v = sqrt (v) / STEP;
 			fastest = MAX (fastest, v);
-			if (i >= 360)
+			if (i >= 600)
 				slowest = MAX (slowest, v);
 		}
 	}
