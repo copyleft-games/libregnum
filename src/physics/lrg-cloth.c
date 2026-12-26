@@ -150,6 +150,7 @@ typedef struct
 #define MOST_WALLS     (12u)
 #define FACING         (-0.3f)    /* of two normals: the cloth is between those two */
 #define FLATTEST       (0.1f)     /* of its thickness that stays over what lies under it */
+#define FLAT_ON_SOFT   (0.7f)     /* the same over what is soft, which is where it was a step ago */
 #define PRESSED        (0.5f)     /* of its thickness under a load: blankets and knits give in by 40 to 60 % from 0.05 to 5 kPa (a guess for all) */
 
 struct _LrgCloth
@@ -2768,6 +2769,7 @@ static void
 squeeze (LrgCloth   *self,
          const Wall *under,
          const Wall *over,
+         gfloat      flattest,
          gfloat     *p,
          gfloat     *v,
          gfloat      h)
@@ -2776,7 +2778,7 @@ squeeze (LrgCloth   *self,
 	const gfloat  against = v3_dot (n, over->plane);
 	const gfloat  least = under->plane[3] - v3_dot (n, p);                         /* so far to be clear of the one */
 	const gfloat  most = (over->plane[3] - v3_dot (over->plane, p)) / against;     /* and no farther for the other */
-	const gfloat  by = MAX (0.5f * (least + most), least - (1.0f - FLATTEST) * self->thickness);
+	const gfloat  by = MAX (0.5f * (least + most), least - (1.0f - flattest) * self->thickness);
 	const gfloat  pressed = MAX (least - most, 0.0f);
 	const gfloat  vn = v3_dot (v, n);
 	gfloat        vt[3], vt_len;
@@ -2871,9 +2873,9 @@ stand_between (LrgCloth   *self,
 		if (other != NULL)
 		{
 			if (lies_under (self, worst, other))
-				squeeze (self, worst, other, p, v, h);
+				squeeze (self, worst, other, FLATTEST, p, v, h);
 			else
-				squeeze (self, other, worst, p, v, h);
+				squeeze (self, other, worst, FLATTEST, p, v, h);
 			break;
 		}
 		(void) hold_off (self, worst->plane, p, v, h);
@@ -3039,9 +3041,9 @@ lie_on_soft (LrgCloth *self,
 		if (v3_dot (walls[1].plane, p) < walls[1].plane[3])
 		{
 			if (lies_under (self, &walls[0], &walls[1]))
-				squeeze (self, &walls[0], &walls[1], p, v, h);
+				squeeze (self, &walls[0], &walls[1], FLAT_ON_SOFT, p, v, h);
 			else
-				squeeze (self, &walls[1], &walls[0], p, v, h);
+				squeeze (self, &walls[1], &walls[0], FLAT_ON_SOFT, p, v, h);
 		}
 	}
 	return TRUE;
