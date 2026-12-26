@@ -29,6 +29,8 @@
 #define MOST_BODIES (64u)
 /* s after which somebody who is no longer near a cushion has the smaller cores again */
 #define SOFT_STAYS  (1.0f)
+/* m from a cushion at which they are given up */
+#define SOFT_AHEAD  (0.5f)
 
 typedef struct
 {
@@ -504,6 +506,28 @@ gather (LrgFlesh         *self,
 	}
 }
 
+/* whether there is a cushion they may come to lie on soon */
+static gboolean
+is_near_soft (LrgFlesh     *self,
+              const gfloat *low,
+              const gfloat *high)
+{
+	guint i, k;
+
+	for (i = 0; self->soft != NULL && i < lrg_soft_world_get_n_things (self->soft); i++)
+	{
+		LrgSoftThing *thing = lrg_soft_world_get_thing (self->soft, i);
+		gfloat        a[3], b[3];
+		gboolean      near = LRG_IS_SOFT_BODY (thing) && lrg_soft_thing_get_bounds (thing, a, b);
+
+		for (k = 0; k < 3 && near; k++)
+			near = a[k] < high[k] + SOFT_AHEAD && b[k] > low[k] - SOFT_AHEAD;
+		if (near)
+			return TRUE;
+	}
+	return FALSE;
+}
+
 /* the skins of all that is soft and near, as faces in the world */
 static void
 gather_faces (LrgFlesh     *self,
@@ -919,7 +943,10 @@ _lrg_flesh_touch (LrgFlesh         *self,
 	gfloat             high[3] = { -G_MAXFLOAT, -G_MAXFLOAT, -G_MAXFLOAT };
 	gfloat             gravity[3] = { 0.0f, 0.0f, 0.0f };
 	guint              first, r, i, j, k;
+	gboolean           lies_hard = FALSE;
 
+	for (i = 0; i < self->n; i++)
+		lies_hard = lies_hard || (self->pads[i].touches && self->pads[i].by != 0);
 	for (i = 0; i < self->n; i++)
 		for (k = 0; k < 3; k++)
 		{
@@ -935,8 +962,12 @@ _lrg_flesh_touch (LrgFlesh         *self,
 		/* A cushion is solved together with what lies on it, and flesh is not in that: what
 		 * two solvers tell each other from step to step shakes them.  So there the bones bear
 		 * with the shapes they have without flesh, and flesh is pressed for its looks. */
-		self->near_soft = faces->len > 0 ? SOFT_STAYS : MAX (self->near_soft - dt, 0.0f);
-		use_cores (self, self->near_soft <= 0.0f);
+		self->near_soft = is_near_soft (self, low, high) ? SOFT_STAYS : MAX (self->near_soft - dt, 0.0f);
+		/* larger ones only in time: grown into a floor they would be thrown out of it */
+		if (self->near_soft <= 0.0f)
+			use_cores (self, TRUE);
+		else if (!lies_hard)
+			use_cores (self, FALSE);
 	}
 
 	for (r = 0; r < self->regions->len; r++)
@@ -1007,7 +1038,8 @@ _lrg_flesh_touch (LrgFlesh         *self,
 		const gfloat *m = self->world + 16 * pad->bone;
 		gfloat        change[3];
 
-		if (pad->part >= 0 && !pad->touches)
+		/* beside what lies on a cushion the pull of a neighbour has nobody who answers for it */
+		if (pad->part >= 0 && !pad->touches && self->cores)
 		{
 			Mover *bone = &g_array_index (movers, Mover, pad->part);
 

@@ -42,3 +42,5 @@
 /* landings, as in test-living.c, with the same bounds: 26.4 and 34.1 N/kg (Hou et al. 2005) */
 #define FLESH_LAND_30               (26.4)
 #define FLESH_LAND_60               (34.1)
+/* 9.1 times the weight from 1.28 m (McNitt-Gray, as told by Niu et al. 2014) */
+#define FLESH_LAND_128              (89.27)

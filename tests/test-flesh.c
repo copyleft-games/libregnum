@@ -738,25 +738,29 @@ land (gdouble  high,
 static void
 test_numbers_landings (void)
 {
-	const gdouble high[2] = { 0.30, 0.60 };
-	gdouble       pushes[2][2];
-	guint         i, k;
+	static const gdouble high[3] = { 0.30, 0.60, 1.28 };
+	static const gdouble people[3] = { FLESH_LAND_30, FLESH_LAND_60, FLESH_LAND_128 };
+	gdouble              pushes[3][2];
+	guint                i, k;
 
-	for (i = 0; i < 2; i++)
+	for (i = 0; i < 3; i++)
+	{
 		for (k = 0; k < 2; k++)
 		{
-			gboolean      stood;
-			const gdouble most = pushes[i][k] = land (high[i], k == 1, &stood);
+			gboolean stood;
 
-			g_test_message ("landing from %.2f m, %s: %.1f N/kg, stands %d", high[i], k == 1 ? "flesh" : "bare", most, stood);
-			g_assert_true (stood);
+			pushes[i][k] = land (high[i], k == 1, &stood);
+			g_test_message ("landing from %.2f m, %s: %.1f N/kg of %.1f, stands %d", high[i], k == 1 ? "flesh" : "bare", pushes[i][k], people[i], stood);
+			g_assert_true (stood || i == 2);
 		}
-	/* what comes down later takes a little off the top; the heels, which matter most (Pain and
-	 * Challis 2004), are the living body's */
-	g_assert_cmpfloat (pushes[0][1], <, pushes[0][0]);
-	g_assert_cmpfloat (pushes[1][1], <, pushes[1][0]);
+		/* The legs of a living body bend as published peaks have it, with the flesh of the people
+		 * who jumped in them: flesh must not make them softer once more.  On its feet nobody has
+		 * a column, so what it does here is its swing, and that is little. */
+		g_assert_cmpfloat (fabs (pushes[i][1] - pushes[i][0]), <, 0.1 * pushes[i][0]);
+	}
 	physics_off ("flesh", "peak force of a landing from 0.30 m, with flesh", "Hou et al. 2005, table 1", "N/kg", FLESH_LAND_30, pushes[0][1], 0.25 * FLESH_LAND_30, 25.0);
-	physics_off ("flesh", "peak force of a landing from 0.60 m, with flesh", "Hou et al. 2005, table 1", "N/kg", FLESH_LAND_60, pushes[1][1], 0.25 * FLESH_LAND_60, 30.0);
+	physics_check ("flesh", "peak force of a landing from 0.60 m, with flesh", "Hou et al. 2005, table 1", "N/kg", FLESH_LAND_60, pushes[1][1], 0.25 * FLESH_LAND_60);
+	physics_check ("flesh", "peak force of a landing from 1.28 m, with flesh", "McNitt-Gray, in Niu et al. 2014", "N/kg", FLESH_LAND_128, pushes[2][1], 0.25 * FLESH_LAND_128);
 }
 
 /* ==== a wave, a dent, a ball ==== */

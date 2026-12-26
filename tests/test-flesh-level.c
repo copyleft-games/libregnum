@@ -114,6 +114,56 @@ test_falls (void)
 	living_remove_person (dir);
 }
 
+/* Whatever way they are knocked over, on a floor with a crate in the way: nobody is shot away
+ * by their own flesh. */
+static void
+test_all_ways (void)
+{
+	gchar  *dir = living_write_person ();
+	gdouble fastest = 0.0, last = 0.0;
+	guint   way, i, k;
+
+	for (way = 0; way < 10; way++)
+	{
+		g_autoptr(LrgWorld3D) world = open_level (dir, FALSE,
+		                                          "  - name: Crate\n"
+		                                          "    transform: {location: [0.9, 0.2, 0]}\n"
+		                                          "    physics: {body: dynamic, mass: 15, shapes: [{kind: box, half_extents: [0.2, 0.2, 0.3]}]}\n");
+		LrgLivingComponent   *living = part_of (world, LRG_TYPE_LIVING_COMPONENT);
+		const gfloat          turn = (gfloat) way * 0.628f, much = 90.0f + 25.0f * (gfloat) (way % 4);
+		const gfloat          push[3] = { much * cosf (turn), way % 3 == 0 ? 60.0f : 0.0f, much * sinf (turn) };
+
+		if (way % 2 == 0)
+			g_object_set (living, "rises", FALSE, NULL);
+		for (i = 0; i < 300; i++)
+		{
+			LrgLivingBody *body;
+
+			if (i == 5)
+				g_assert_true (lrg_living_component_push (living, way % 5 == 0 ? "head" : "chest", push, NULL));
+			if (i == 40 && way % 2 == 0)
+				g_object_set (part_of (world, LRG_TYPE_PERSON_COMPONENT), "strength", 0.0f, NULL);
+			lrg_world3d_step (world, STEP);
+			body = lrg_living_component_get_body (living);
+			last = 0.0;
+			for (k = 0; body != NULL && k < lrg_ragdoll_get_part_count (lrg_living_body_get_ragdoll (body)); k++)
+			{
+				gfloat v[3];
+
+				lrg_dynamics_world_get_linear_velocity (lrg_world3d_get_physics (world), lrg_ragdoll_get_body (lrg_living_body_get_ragdoll (body), k), v, NULL);
+				last = MAX (last, sqrt (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]));
+			}
+			if (i > 8)
+				fastest = MAX (fastest, last);
+		}
+		if (way % 2 == 0)
+			g_assert_cmpfloat (last, <, 0.5);
+	}
+	g_test_message ("knocked over ten ways: no part of them faster than %.1f m/s", fastest);
+	g_assert_cmpfloat (fastest, <, 25.0);
+	living_remove_person (dir);
+}
+
 /* settings of the level get to the flesh, a switch takes it away and gives it back */
 static void
 test_switch (void)
@@ -359,6 +409,7 @@ main (int   argc,
 	g_test_init (&argc, &argv, NULL);
 	g_assert_true (lrg_engine_startup (lrg_engine_get_default (), NULL));
 	g_test_add_func ("/flesh-level/falls", test_falls);
+	g_test_add_func ("/flesh-level/all-ways", test_all_ways);
 	g_test_add_func ("/flesh-level/switch", test_switch);
 	g_test_add_func ("/flesh-level/save", test_save);
 	g_test_add_func ("/flesh-level/mattress", test_mattress);
