@@ -63,10 +63,10 @@ typedef struct
 	GPtrArray *settings;      /* KnownSetting */
 } KnownPart;
 
-static GRecMutex          lock;            /* of what is known */
+static GRecMutex          lock;            /* of what is known and of what is said: workers ask, too */
 static GPtrArray         *known;
 static guint              generation;      /* atomic */
-static LrgSubstanceParts *of_game;
+static LrgSubstanceParts *of_game;         /* atomic; stays once it is there */
 static LrgSubstanceParts *of_project;
 
 GType
@@ -604,7 +604,9 @@ lrg_substance_parts_set (LrgSubstanceParts  *self,
 {
 	g_return_if_fail (LRG_IS_SUBSTANCE_PARTS (self));
 	g_return_if_fail (_lrg_substance_name_is_good (part));
+	g_rec_mutex_lock (&lock);
 	ensure_entry (self->entries, part)->state = state;
+	g_rec_mutex_unlock (&lock);
 	changed ();
 }
 
@@ -627,7 +629,9 @@ lrg_substance_parts_set_factor (LrgSubstanceParts *self,
 	g_return_if_fail (LRG_IS_SUBSTANCE_PARTS (self));
 	g_return_if_fail (_lrg_substance_name_is_good (part));
 	g_return_if_fail (isnan (factor) || (factor >= 0.0 && isfinite (factor)));
+	g_rec_mutex_lock (&lock);
 	ensure_entry (self->entries, part)->factor = factor;
+	g_rec_mutex_unlock (&lock);
 	changed ();
 }
 
@@ -650,6 +654,7 @@ lrg_substance_parts_set_setting (LrgSubstanceParts  *self,
 		g_prefix_error (error, "materials: %s: %s: ", part, setting);
 		return FALSE;
 	}
+	g_rec_mutex_lock (&lock);
 	entry = ensure_entry (self->entries, part);
 	if (value != NULL)
 		put_setting (entry, setting, value);
@@ -657,6 +662,7 @@ lrg_substance_parts_set_setting (LrgSubstanceParts  *self,
 		for (i = entry->settings->len; i > 0; i--)
 			if (g_array_index (entry->settings, Setting, i - 1).name == g_quark_from_string (setting))
 				g_array_remove_index (entry->settings, i - 1);
+	g_rec_mutex_unlock (&lock);
 	changed ();
 	return TRUE;
 }
@@ -805,8 +811,15 @@ lrg_substance_parts_load_yaml (LrgSubstanceParts  *self,
 	}
 	if (entries->len == 0 && self->entries->len == 0)
 		return TRUE;
-	g_ptr_array_unref (self->entries);
-	self->entries = g_steal_pointer (&entries);
+	{
+		/* the old ones are freed by who came in with the new ones */
+		GPtrArray *old = self->entries;
+
+		g_rec_mutex_lock (&lock);
+		self->entries = g_steal_pointer (&entries);
+		g_rec_mutex_unlock (&lock);
+		g_ptr_array_unref (old);
+	}
 	changed ();
 	return TRUE;
 }
@@ -969,8 +982,8 @@ static G_DEFINE_QUARK (lrg-substance-parts-of-file, own_of_file)
 LrgSubstanceParts *
 lrg_substance_parts_get_default (void)
 {
-	if (of_game == NULL)
-		of_game = lrg_substance_parts_new ();
+	if (g_once_init_enter_pointer (&of_game))
+		g_once_init_leave_pointer (&of_game, lrg_substance_parts_new ());
 	return of_game;
 }
 
@@ -1007,7 +1020,14 @@ _lrg_substance_parts_set_of_file (GObject           *thing,
 	if (thing != NULL)
 		g_object_set_qdata_full (thing, own_of_file_quark (), parts != NULL ? g_object_ref (parts) : NULL, g_object_unref);
 	else
-		g_set_object (&of_project, parts);
+	{
+		LrgSubstanceParts *old = of_project;
+
+		g_rec_mutex_lock (&lock);
+		of_project = parts != NULL ? g_object_ref (parts) : NULL;
+		g_rec_mutex_unlock (&lock);
+		g_clear_object (&old);
+	}
 	changed ();
 }
 
@@ -1028,7 +1048,7 @@ typedef struct
 	gdouble            number;
 } Question;
 
-/* TRUE when @self has the answer. */
+/* With the lock held: TRUE when @self has the answer. */
 static gboolean
 answer (LrgSubstanceParts *self,
         Question          *q)
@@ -1081,8 +1101,8 @@ answer_of (GObject  *thing,
 }
 
 static gboolean
-ask (GObject  *thing,
-     Question *q)
+ask_along (GObject  *thing,
+           Question *q)
 {
 	LrgWorld3D *world = NULL;
 
@@ -1099,7 +1119,24 @@ ask (GObject  *thing,
 		return TRUE;
 	if (world != NULL && answer_of (G_OBJECT (world), q))
 		return TRUE;
-	return answer (of_game, q) || answer (of_project, q);
+	return answer (g_atomic_pointer_get (&of_game), q) || answer (of_project, q);
+}
+
+/* From any thread, while the thread of the world may say something else. */
+static gboolean
+ask (GObject  *thing,
+     Question *q)
+{
+	gboolean told;
+
+	/* a setting is read by its unit, for which enter() is needed */
+	if (q->asking == ASK_SETTING)
+		enter ();
+	else
+		g_rec_mutex_lock (&lock);
+	told = ask_along (thing, q);
+	g_rec_mutex_unlock (&lock);
+	return told;
 }
 
 LrgSubstanceSwitch

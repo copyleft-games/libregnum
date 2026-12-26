@@ -18,6 +18,7 @@
 
 #include "lrg-editor-job.h"
 #include "lrg-editor.h"
+#include "lrg-editor-job-private.h"
 #include "../graphics/lrg-gpu-thread-private.h"
 
 #define JOBS_KEY      "lrg-editor-jobs"
@@ -37,6 +38,7 @@ struct _LrgEditorJob
 	GCancellable      *cancellable;
 	gint64             started;
 	gint64             ended;
+	gboolean           aside;        /* editor_job_start_aside() */
 
 	/* threaded jobs */
 	LrgEditorJobFunc   func;
@@ -136,6 +138,21 @@ job_set (LrgEditor *editor)
 	return set;
 }
 
+/* Jobs aside that have ended are nobody's business any more. */
+static void
+forget_aside (JobSet *set)
+{
+	guint i;
+
+	for (i = set->jobs->len; i > 0; i--)
+	{
+		LrgEditorJob *job = g_ptr_array_index (set->jobs, i - 1);
+
+		if (job->aside && job->state != LRG_EDITOR_JOB_RUNNING)
+			g_ptr_array_remove_index (set->jobs, i - 1);
+	}
+}
+
 void
 lrg_editor_job_abandon_all (LrgEditor *editor)
 {
@@ -155,31 +172,32 @@ lrg_editor_job_abandon_all (LrgEditor *editor)
 	g_free (set);
 }
 
-LrgEditorJob *
-lrg_editor_job_begin (LrgEditor    *editor,
-                      const gchar  *kind,
-                      const gchar  *label,
-                      GError      **error)
+static LrgEditorJob *
+begin (LrgEditor    *editor,
+       const gchar  *kind,
+       const gchar  *label,
+       gboolean      aside,
+       GError      **error)
 {
-	JobSet       *set;
+	JobSet       *set = job_set (editor);
 	LrgEditorJob *job;
 	guint         running = 0;
 	guint         finished = 0;
 	guint         i;
 
-	g_return_val_if_fail (LRG_IS_EDITOR (editor), NULL);
-	g_return_val_if_fail (kind != NULL, NULL);
-	g_return_val_if_fail (error == NULL || *error == NULL, NULL);
-
-	set = job_set (editor);
+	forget_aside (set);
 	for (i = 0; i < set->jobs->len; i++)
 	{
-		if (((LrgEditorJob *) g_ptr_array_index (set->jobs, i))->state == LRG_EDITOR_JOB_RUNNING)
+		const LrgEditorJob *other = g_ptr_array_index (set->jobs, i);
+
+		if (other->aside != aside)
+			continue;
+		if (other->state == LRG_EDITOR_JOB_RUNNING)
 			running++;
 		else
 			finished++;
 	}
-	if (running >= LRG_EDITOR_JOB_MAX_RUNNING)
+	if (running >= (aside ? EDITOR_JOB_MAX_ASIDE : LRG_EDITOR_JOB_MAX_RUNNING))
 	{
 		g_set_error (error, G_IO_ERROR, G_IO_ERROR_BUSY, "%u jobs are running: wait for one or cancel it", running);
 		return NULL;
@@ -199,8 +217,22 @@ lrg_editor_job_begin (LrgEditor    *editor,
 	job->id = set->next_id++;
 	job->kind = g_strdup (kind);
 	job->label = g_strdup (label != NULL ? label : kind);
+	job->aside = aside;
 	g_ptr_array_add (set->jobs, job);
 	return job;
+}
+
+LrgEditorJob *
+lrg_editor_job_begin (LrgEditor    *editor,
+                      const gchar  *kind,
+                      const gchar  *label,
+                      GError      **error)
+{
+	g_return_val_if_fail (LRG_IS_EDITOR (editor), NULL);
+	g_return_val_if_fail (kind != NULL, NULL);
+	g_return_val_if_fail (error == NULL || *error == NULL, NULL);
+
+	return begin (editor, kind, label, FALSE, error);
 }
 
 GList *
@@ -213,6 +245,7 @@ lrg_editor_job_list (LrgEditor *editor)
 	g_return_val_if_fail (LRG_IS_EDITOR (editor), NULL);
 
 	set = job_set (editor);
+	forget_aside (set);
 	for (i = set->jobs->len; i > 0; i--)
 		out = g_list_prepend (out, g_ptr_array_index (set->jobs, i - 1));
 	return out;
@@ -228,8 +261,14 @@ lrg_editor_job_find (LrgEditor *editor,
 	g_return_val_if_fail (LRG_IS_EDITOR (editor), NULL);
 
 	set = job_set (editor);
+	forget_aside (set);
 	if (id == 0)
+	{
+		for (i = set->jobs->len; i > 0; i--)
+			if (!((LrgEditorJob *) g_ptr_array_index (set->jobs, i - 1))->aside)
+				return g_ptr_array_index (set->jobs, i - 1);
 		return set->jobs->len > 0 ? g_ptr_array_index (set->jobs, set->jobs->len - 1) : NULL;
+	}
 	for (i = 0; i < set->jobs->len; i++)
 	{
 		LrgEditorJob *job = g_ptr_array_index (set->jobs, i);
@@ -312,7 +351,7 @@ job_thread (gpointer data)
 
 	/* the editor's window belongs to the main thread */
 	_lrg_gpu_forbid_thread ();
-	if (!g_cancellable_set_error_if_cancelled (self->cancellable, &self->thread_error) &&
+	if ((self->aside || !g_cancellable_set_error_if_cancelled (self->cancellable, &self->thread_error)) &&
 	    !self->func (self, self->cancellable, self->data, &self->thread_error) && self->thread_error == NULL)
 		g_set_error (&self->thread_error, G_IO_ERROR, G_IO_ERROR_FAILED, "%s failed", self->label);
 
@@ -329,22 +368,20 @@ job_thread (gpointer data)
 	return NULL;
 }
 
-LrgEditorJob *
-lrg_editor_job_start (LrgEditor         *editor,
-                      const gchar       *kind,
-                      const gchar       *label,
-                      LrgEditorJobFunc   func,
-                      gpointer           user_data,
-                      GDestroyNotify     destroy,
-                      GError           **error)
+static LrgEditorJob *
+start (LrgEditor         *editor,
+       const gchar       *kind,
+       const gchar       *label,
+       gboolean           aside,
+       LrgEditorJobFunc   func,
+       gpointer           user_data,
+       GDestroyNotify     destroy,
+       GError           **error)
 {
 	LrgEditorJob *job;
 	GThread      *thread;
 
-	g_return_val_if_fail (LRG_IS_EDITOR (editor), NULL);
-	g_return_val_if_fail (func != NULL, NULL);
-
-	job = lrg_editor_job_begin (editor, kind, label, error);
+	job = begin (editor, kind, label, aside, error);
 	if (job == NULL)
 	{
 		if (destroy != NULL)
@@ -359,6 +396,35 @@ lrg_editor_job_start (LrgEditor         *editor,
 	thread = g_thread_new ("lrg-editor-job", job_thread, g_object_ref (job));
 	g_thread_unref (thread);
 	return job;
+}
+
+LrgEditorJob *
+lrg_editor_job_start (LrgEditor         *editor,
+                      const gchar       *kind,
+                      const gchar       *label,
+                      LrgEditorJobFunc   func,
+                      gpointer           user_data,
+                      GDestroyNotify     destroy,
+                      GError           **error)
+{
+	g_return_val_if_fail (LRG_IS_EDITOR (editor), NULL);
+	g_return_val_if_fail (kind != NULL, NULL);
+	g_return_val_if_fail (func != NULL, NULL);
+	g_return_val_if_fail (error == NULL || *error == NULL, NULL);
+
+	return start (editor, kind, label, FALSE, func, user_data, destroy, error);
+}
+
+LrgEditorJob *
+editor_job_start_aside (LrgEditor         *editor,
+                        const gchar       *kind,
+                        const gchar       *label,
+                        LrgEditorJobFunc   func,
+                        gpointer           user_data,
+                        GDestroyNotify     destroy,
+                        GError           **error)
+{
+	return start (editor, kind, label, TRUE, func, user_data, destroy, error);
 }
 
 gboolean

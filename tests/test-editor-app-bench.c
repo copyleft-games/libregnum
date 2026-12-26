@@ -1285,6 +1285,715 @@ test_outlives (EditorAppFixture *f,
 	}
 }
 
+/* ==========================================================================
+ * What is worked out beside the window
+ * ========================================================================== */
+
+/* A way to fail that never applies, and that holds up every shot on a worker while it is
+ * shut: so a test takes as long as is wanted here, and its numbers are what they are. */
+static struct
+{
+	GMutex   lock;
+	GCond    cond;
+	gboolean shut;
+	guint    waiting;                 /* workers that stand before it */
+	GThread *window;
+} gate;
+
+static gboolean
+stand_before_gate (const LrgFailureCase *about,
+                   LrgFailureMark       *mark,
+                   gpointer              user_data)
+{
+	if (g_thread_self () == gate.window)
+		return FALSE;
+	g_mutex_lock (&gate.lock);
+	gate.waiting++;
+	g_cond_broadcast (&gate.cond);
+	while (gate.shut)
+		g_cond_wait (&gate.cond, &gate.lock);
+	gate.waiting--;
+	g_mutex_unlock (&gate.lock);
+	return FALSE;
+}
+
+static void
+open_gate (void)
+{
+	g_mutex_lock (&gate.lock);
+	gate.shut = FALSE;
+	g_cond_broadcast (&gate.cond);
+	g_mutex_unlock (&gate.lock);
+}
+
+static void
+shut_gate (void)
+{
+	gate.window = g_thread_self ();
+	lrg_failure_register ("gate", stand_before_gate, NULL, NULL);
+	g_mutex_lock (&gate.lock);
+	gate.shut = TRUE;
+	g_mutex_unlock (&gate.lock);
+}
+
+/* until @n workers stand there */
+static void
+await_gate (guint n)
+{
+	const gint64 until = g_get_monotonic_time () + 60 * G_USEC_PER_SEC;
+
+	g_mutex_lock (&gate.lock);
+	while (gate.waiting < n)
+		g_assert_true (g_cond_wait_until (&gate.cond, &gate.lock, until));
+	g_mutex_unlock (&gate.lock);
+}
+
+/* what a note says */
+static const gchar *
+words_of (EditorAppFixture *f,
+          const gchar      *note)
+{
+	return g_object_get_data (G_OBJECT (efx_find (f, note)), "bench-words");
+}
+
+static void
+gated_teardown (EditorAppFixture *f,
+                gconstpointer     data)
+{
+	open_gate ();
+	efx_teardown (f, data);
+	(void) lrg_failure_unregister ("gate");
+}
+
+/* frames until @widget is shown, or is not */
+static void
+await_widget (EditorAppFixture *f,
+              const gchar      *name,
+              gboolean          shown)
+{
+	const gint64 until = g_get_monotonic_time () + 60 * G_USEC_PER_SEC;
+
+	while (lrg_widget_get_visible (efx_find (f, name)) != shown)
+	{
+		g_assert_cmpint (g_get_monotonic_time (), <, until);
+		efx_frame (f);
+		g_usleep (2000);
+	}
+}
+
+/* frames until no job of the bench is left */
+static void
+await_jobs (EditorAppFixture *f)
+{
+	const gint64 until = g_get_monotonic_time () + 60 * G_USEC_PER_SEC;
+
+	while (lrg_editor_job_find_running (f->editor, "bench.") != NULL)
+	{
+		g_assert_cmpint (g_get_monotonic_time (), <, until);
+		efx_frame (f);
+		g_usleep (2000);
+	}
+	efx_frames (f, 3);
+}
+
+/* the same test on this thread, by a bench of its own */
+static LrgSubstanceTest *
+by_hand (const gchar *kind,
+         const gchar *material,
+         const gchar *option,
+         const gchar *value)
+{
+	g_autoptr(LrgSubstanceBench) bench = lrg_substance_bench_new ();
+	g_autoptr(GError)            error = NULL;
+	LrgSubstance                *s = lrg_substance_library_get (lrg_substance_library_get_default (), material, &error);
+	LrgSubstanceTest            *test;
+
+	g_assert_no_error (error);
+	if (option != NULL)
+		g_assert_true (lrg_substance_bench_set (bench, option, value, &error));
+	g_assert_no_error (error);
+	test = lrg_substance_bench_run (bench, kind, s, &error);
+	g_assert_no_error (error);
+	return test;
+}
+
+/* every number to the last bit, and the words */
+static void
+same_tests (LrgSubstanceTest *a,
+            LrgSubstanceTest *b)
+{
+	g_auto(GStrv) names = NULL;
+	guint         i;
+
+	g_assert_nonnull (a);
+	g_assert_nonnull (b);
+	g_assert_cmpstr (lrg_substance_test_get_sentence (a), ==, lrg_substance_test_get_sentence (b));
+	names = lrg_substance_test_list_numbers (a);
+	g_assert_cmpuint (g_strv_length (names), >, 0);
+	for (i = 0; names[i] != NULL; i++)
+	{
+		const gdouble x = lrg_substance_test_get_number (a, names[i]);
+		const gdouble y = lrg_substance_test_get_number (b, names[i]);
+
+		g_assert_true (x == y || (isnan (x) && isnan (y)));
+	}
+}
+
+static LrgEditorBenchPanel *
+bench_with (EditorAppFixture *f,
+            const gchar      *kind,
+            const gchar      *material)
+{
+	const gchar *const   all[] = { material, NULL };
+	LrgEditorBenchPanel *bench = show_bench (f);
+	g_autoptr(GError)    error = NULL;
+
+	g_assert_true (lrg_editor_bench_panel_set_test (bench, kind, &error));
+	g_assert_no_error (error);
+	g_assert_true (lrg_editor_bench_panel_set_materials (bench, all, &error));
+	g_assert_no_error (error);
+	return bench;
+}
+
+/* a request that is answered later */
+typedef struct
+{
+	gchar    *line;                   /* nullable */
+	GError   *error;                  /* nullable: the server was stopped */
+	gboolean  answered;
+} Answer;
+
+static void
+on_answer (GObject      *source,
+           GAsyncResult *result,
+           gpointer      data)
+{
+	Answer *self = data;
+
+	self->line = lrg_editor_server_dispatch_finish (LRG_EDITOR_SERVER (source), result, &self->error);
+	self->answered = TRUE;
+}
+
+static void
+ask_beside (EditorAppFixture *f,
+            const gchar      *request,
+            Answer           *answer)
+{
+	g_autofree gchar *json = g_strdelimit (g_strdup (request), "'", '"');
+
+	memset (answer, 0, sizeof *answer);
+	lrg_editor_server_dispatch_async (lrg_editor_app_get_server (f->app), json, NULL, on_answer, answer);
+}
+
+static void
+await_answer (EditorAppFixture *f,
+              Answer           *answer)
+{
+	const gint64 until = g_get_monotonic_time () + 120 * G_USEC_PER_SEC;
+
+	while (!answer->answered)
+	{
+		g_assert_cmpint (g_get_monotonic_time (), <, until);
+		efx_frame (f);
+		g_usleep (2000);
+	}
+}
+
+static void
+answer_clear (Answer *self)
+{
+	g_clear_pointer (&self->line, g_free);
+	g_clear_error (&self->error);
+}
+
+/* The window goes on while a test takes its time, says so, and shows the numbers it would
+ * have shown before. */
+static void
+test_beside (EditorAppFixture *f,
+             gconstpointer     data)
+{
+	LrgEditorBenchPanel        *bench;
+	g_autoptr(LrgSubstanceTest) mine = NULL;
+	g_autoptr(JsonNode)         keep = NULL;
+	JsonArray                  *jobs;
+	LrgEditorJob               *job;
+
+	open_room (f);
+	shut_gate ();
+	bench = bench_with (f, "shoot", "oak");
+	efx_frames (f, 2);
+	await_gate (1);
+	/* what lies there is not shown with the numbers of something else */
+	g_assert_nonnull (strstr (words_of (f, "bench-sentence-0"), "being tested"));
+	/* one that takes this long can be stopped, and is a job like any other */
+	await_widget (f, "bench-stop", TRUE);
+	efx_frames (f, 30);
+	job = lrg_editor_job_find_running (f->editor, "bench.test");
+	g_assert_nonnull (job);
+	g_assert_true (lrg_editor_app_needs_frame (f->app));
+	jobs = json_object_get_array_member (ask (f, "{'id':1,'method':'job.list'}", &keep), "jobs");
+	g_assert_cmpuint (json_array_get_length (jobs), ==, 1);
+
+	open_gate ();
+	await_jobs (f);
+	g_assert_false (lrg_widget_get_visible (efx_find (f, "bench-stop")));
+	mine = by_hand ("shoot", "oak", NULL, NULL);
+	same_tests (lrg_editor_bench_panel_get_result (bench, 0), mine);
+	g_assert_nonnull (strstr (words_of (f, "bench-sentence-0"), lrg_substance_test_get_sentence (mine)));
+	/* it leaves no trace among the renders */
+	jobs = json_object_get_array_member (ask (f, "{'id':1,'method':'job.list'}", &keep), "jobs");
+	g_assert_cmpuint (json_array_get_length (jobs), ==, 0);
+}
+
+/* A test is stopped by hand; Again does it. */
+static void
+test_stopped (EditorAppFixture *f,
+              gconstpointer     data)
+{
+	LrgEditorBenchPanel        *bench;
+	g_autoptr(LrgSubstanceTest) mine = NULL;
+
+	open_room (f);
+	shut_gate ();
+	bench = bench_with (f, "shoot", "oak");
+	await_widget (f, "bench-stop", TRUE);
+	await_gate (1);
+	efx_click_widget (f, efx_find (f, "bench-stop"));
+	open_gate ();
+	await_jobs (f);
+	g_assert_null (lrg_editor_bench_panel_get_result (bench, 0));
+	g_assert_nonnull (strstr (words_of (f, "bench-sentence-0"), "stopped"));
+	g_assert_false (lrg_widget_get_visible (efx_find (f, "bench-stop")));
+	/* it is not begun again by itself */
+	efx_frames (f, 10);
+	g_assert_null (lrg_editor_bench_panel_get_result (bench, 0));
+
+	efx_click_widget (f, efx_find (f, "bench-play"));
+	efx_frames (f, 2);
+	await_jobs (f);
+	mine = by_hand ("shoot", "oak", NULL, NULL);
+	same_tests (lrg_editor_bench_panel_get_result (bench, 0), mine);
+}
+
+/* Whatever changes under a test, what is shown is of what lies there now. */
+static void
+test_outdated (EditorAppFixture *f,
+               gconstpointer     data)
+{
+	static const gchar *const   pine[] = { "pine", NULL };
+	LrgEditorBenchPanel        *bench;
+	g_autoptr(GError)           error = NULL;
+	g_autoptr(LrgSubstanceTest) before = NULL;
+	guint                       i;
+
+	open_room (f);
+	put (f, "materials/slab.material.yaml", "type: material\nbased-on: oak\ndensity: 600\n");
+	efx_ipc_ok (f, "{'id':1,'method':'substance.list'}");
+	before = by_hand ("shoot", "slab", NULL, NULL);
+	for (i = 0; i < 3; i++)
+	{
+		g_autoptr(LrgSubstanceTest) mine = NULL;
+
+		shut_gate ();
+		bench = bench_with (f, "shoot", i == 0 ? "slab" : "oak");
+		if (i == 1)
+			g_assert_true (lrg_editor_bench_panel_set_option (bench, "thickness", "7 mm", &error));
+		efx_frames (f, 2);
+		await_gate (1);
+		switch (i)
+		{
+		case 0:                       /* the material */
+			efx_ipc_ok (f, "{'id':2,'method':'substance.set','params':{'material':'slab','property':'density','value':'1900'}}");
+			break;
+		case 1:                       /* an option */
+			g_assert_true (lrg_editor_bench_panel_set_option (bench, "thickness", "9 mm", &error));
+			break;
+		default:                      /* what lies there */
+			g_assert_true (lrg_editor_bench_panel_set_materials (bench, pine, &error));
+			break;
+		}
+		g_assert_no_error (error);
+		/* the new one stands there as well, beside the old one that is dropped */
+		efx_frames (f, 3);
+		open_gate ();
+		await_jobs (f);
+		mine = by_hand ("shoot", i == 0 ? "slab" : i == 1 ? "oak" : "pine", i > 0 ? "thickness" : NULL, "9 mm");
+		same_tests (lrg_editor_bench_panel_get_result (bench, 0), mine);
+	}
+	/* the case is one: another weight gives another result */
+	{
+		g_autoptr(LrgSubstanceTest) after = by_hand ("shoot", "slab", NULL, NULL);
+		g_auto(GStrv)               names = lrg_substance_test_list_numbers (after);
+		gboolean                    differs = FALSE;
+
+		for (i = 0; names[i] != NULL; i++)
+			differs = differs || lrg_substance_test_get_number (after, names[i]) != lrg_substance_test_get_number (before, names[i]);
+		g_assert_true (differs);
+	}
+}
+
+/* The old test gets to its end between a change and the next frame: its numbers are not
+ * shown as those of what lies there now. */
+static void
+test_too_late (EditorAppFixture *f,
+               gconstpointer     data)
+{
+	static const gchar *const   pine[] = { "pine", NULL };
+	const gint64                until = g_get_monotonic_time () + 60 * G_USEC_PER_SEC;
+	LrgEditorBenchPanel        *bench;
+	g_autoptr(GError)           error = NULL;
+	g_autoptr(LrgSubstanceTest) mine = NULL;
+
+	open_room (f);
+	shut_gate ();
+	bench = bench_with (f, "shoot", "oak");
+	efx_frames (f, 2);
+	await_gate (1);
+	g_assert_true (lrg_editor_bench_panel_set_materials (bench, pine, &error));
+	g_assert_no_error (error);
+	open_gate ();
+	/* done, and no frame has been since */
+	while (lrg_editor_job_find_running (f->editor, "bench.") != NULL)
+	{
+		g_assert_cmpint (g_get_monotonic_time (), <, until);
+		if (!g_main_context_iteration (NULL, FALSE))
+			g_usleep (1000);
+	}
+	shut_gate ();
+	efx_frame (f);
+	g_assert_nonnull (strstr (words_of (f, "bench-sentence-0"), "being tested"));
+	open_gate ();
+	await_jobs (f);
+	mine = by_hand ("shoot", "pine", NULL, NULL);
+	same_tests (lrg_editor_bench_panel_get_result (bench, 0), mine);
+}
+
+/* Another project, the window and the editor go while a test and a search are under way. */
+static void
+test_closed (EditorAppFixture *f,
+             gconstpointer     data)
+{
+	g_autofree gchar *other = g_build_filename (f->dir, "other", NULL);
+	g_autoptr(GError) error = NULL;
+	Answer            answer;
+
+	open_room (f);
+	put (f, "materials/slab.material.yaml", "type: material\nbased-on: oak\n");
+	efx_ipc_ok (f, "{'id':1,'method':'substance.list'}");
+	shut_gate ();
+	(void) bench_with (f, "shoot", "slab");
+	efx_frames (f, 2);
+	await_gate (1);
+	g_assert_cmpint (g_mkdir_with_parents (other, 0755), ==, 0);
+	g_assert_true (lrg_editor_app_open_project (f->app, other, &error));
+	g_assert_no_error (error);
+	efx_frames (f, 3);
+	g_assert_false (is_there ("slab"));
+
+	/* and now the window, with somebody waiting for an answer */
+	(void) bench_with (f, "shoot", "oak");
+	lrg_editor_bench_panel_set_page (bench_of (f), LRG_EDITOR_BENCH_PAGE_VALUES);
+	efx_frames (f, 2);
+	ask_beside (f, "{'id':3,'method':'substance.test','params':{'test':'shoot','material':'pine'}}", &answer);
+	await_gate (2);
+	g_assert_false (answer.answered);
+	g_clear_object (&f->app);
+	while (g_main_context_iteration (NULL, FALSE))
+		;
+	g_assert_true (answer.answered);
+	g_assert_null (answer.line);
+	g_assert_nonnull (answer.error);
+	answer_clear (&answer);
+	/* the jobs still stand there: the editor waits for them when it goes */
+	open_gate ();
+	g_clear_object (&f->editor);
+	while (g_main_context_iteration (NULL, FALSE))
+		;
+}
+
+/* The answer to a report or a search for guesses is what a bench on this thread says of
+ * the slab, which has all the time it needs: a request that is waited for has not. */
+static void
+same_search (const gchar *line)
+{
+	g_autoptr(LrgSubstanceBench) bench = lrg_substance_bench_new ();
+	g_autoptr(JsonParser)        parser = json_parser_new ();
+	LrgSubstance                *slab = lrg_substance_library_get (lrg_substance_library_get_default (), "slab", NULL);
+	JsonObject                  *result;
+
+	g_assert_true (json_parser_load_from_data (parser, line, -1, NULL));
+	result = json_object_get_object_member (json_node_get_object (json_parser_get_root (parser)), "result");
+	if (json_object_has_member (result, "text"))
+	{
+		g_autofree gchar *report = lrg_substance_bench_report (bench, slab);
+
+		g_assert_cmpstr (json_object_get_string_member (result, "text"), ==, report);
+	}
+	else
+	{
+		g_autoptr(GPtrArray) doubts = lrg_substance_bench_find_doubts (bench, slab, "shoot");
+		JsonArray           *guesses = json_object_get_array_member (result, "guesses");
+		guint                i;
+
+		g_assert_true (json_object_get_boolean_member (result, "complete"));
+		g_assert_cmpuint (json_array_get_length (guesses), ==, doubts->len);
+		for (i = 0; i < doubts->len; i++)
+		{
+			const LrgSubstanceDoubt *doubt = g_ptr_array_index (doubts, i);
+			JsonObject              *guess = json_array_get_object_element (guesses, i);
+
+			g_assert_cmpstr (json_object_get_string_member (guess, "property"), ==, doubt->property);
+			g_assert_cmpstr (json_object_get_string_member (guess, "number"), ==, doubt->number);
+			g_assert_cmpfloat_with_epsilon (json_object_get_double_member (guess, "effect"), doubt->effect, 1e-12);
+		}
+	}
+}
+
+/* A request is worked out beside the window, can be cancelled, and is answered with the
+ * materials as they are in the end. */
+static void
+test_asked_beside (EditorAppFixture *f,
+                   gconstpointer     data)
+{
+	static const gchar  test[] = "{'id':5,'method':'substance.test','params':{'test':'shoot','material':'slab, pine','points':8}}";
+	static const gchar  guesses[] = "{'id':6,'method':'substance.guesses','params':{'material':'slab','test':'shoot'}}";
+	static const gchar  report[] = "{'id':7,'method':'substance.report','params':{'material':'slab'}}";
+	const gchar *const  all[] = { test, guesses, report };
+	g_autoptr(JsonNode) keep = NULL;
+	Answer              answer;
+	guint               i;
+
+	open_room (f);
+	put (f, "materials/slab.material.yaml", "type: material\nbased-on: oak\ndensity: 600\n");
+	efx_ipc_ok (f, "{'id':1,'method':'substance.list'}");
+	for (i = 0; i < G_N_ELEMENTS (all); i++)
+	{
+		g_autofree gchar *cancel = NULL;
+		LrgEditorJob     *job;
+
+		/* cancelled */
+		shut_gate ();
+		ask_beside (f, all[i], &answer);
+		await_gate (1);
+		efx_frames (f, 10);
+		g_assert_false (answer.answered);
+		job = lrg_editor_job_find_running (f->editor, "bench.");
+		g_assert_nonnull (job);
+		cancel = g_strdup_printf ("{'id':8,'method':'job.cancel','params':{'job':%u}}", lrg_editor_job_get_id (job));
+		efx_ipc_ok (f, cancel);
+		open_gate ();
+		await_answer (f, &answer);
+		if (i == 1)
+			g_assert_nonnull (strstr (answer.line, "\"complete\":false"));
+		else
+			g_assert_nonnull (strstr (answer.line, "cancelled"));
+		answer_clear (&answer);
+
+		/* changed on the way: the answer is what one gets who asks afterwards */
+		shut_gate ();
+		ask_beside (f, all[i], &answer);
+		await_gate (1);
+		efx_ipc_ok (f, i % 2 == 0 ? "{'id':2,'method':'substance.set','params':{'material':'slab','property':'density','value':'1900'}}"
+		                          : "{'id':2,'method':'substance.set','params':{'material':'slab','property':'density','value':'700'}}");
+		efx_frames (f, 3);
+		open_gate ();
+		await_answer (f, &answer);
+		g_assert_null (strstr (answer.line, "\"error\""));
+		if (i == 0)
+		{
+			g_autofree gchar *at_once = efx_ipc (f, all[i]);
+
+			g_assert_cmpstr (answer.line, ==, at_once);
+		}
+		else
+			same_search (answer.line);
+		answer_clear (&answer);
+	}
+}
+
+/* The search on the page of values: beside the window, stopped, and begun again. */
+static void
+test_search (EditorAppFixture *f,
+             gconstpointer     data)
+{
+	LrgEditorBenchPanel *bench;
+
+	open_room (f);
+	shut_gate ();
+	bench = bench_with (f, "bend", "oak");
+	lrg_editor_bench_panel_set_page (bench, LRG_EDITOR_BENCH_PAGE_VALUES);
+	efx_frames (f, 2);
+	efx_click_widget (f, efx_find (f, "bench-show-3"));
+	efx_frames (f, 2);
+	await_gate (1);
+	g_assert_nonnull (strstr (words_of (f, "bench-follows"), "Looking for guesses"));
+	await_widget (f, "bench-stop", TRUE);
+	efx_click_widget (f, efx_find (f, "bench-stop"));
+	open_gate ();
+	await_jobs (f);
+	g_assert_nonnull (strstr (words_of (f, "bench-follows"), "was stopped"));
+	/* the whole of it when it is asked for again */
+	efx_click_widget (f, efx_find (f, "bench-show-3"));
+	efx_frames (f, 2);
+	await_jobs (f);
+	g_assert_null (strstr (words_of (f, "bench-follows"), "was stopped"));
+	/* gone to other lines: nobody waits for it */
+	shut_gate ();
+	efx_ipc_ok (f, "{'id':2,'method':'substance.switch','params':{'part':'weight','state':'on'}}");
+	lrg_editor_bench_panel_set_materials (bench, (const gchar *const[]) { "pine", NULL }, NULL);
+	efx_frames (f, 2);
+	await_gate (1);
+	efx_click_widget (f, efx_find (f, "bench-show-0"));
+	open_gate ();
+	await_jobs (f);
+	g_assert_null (strstr (words_of (f, "bench-follows"), "guesses"));
+}
+
+static gboolean
+on_window_only (LrgSubstanceBench  *bench,
+                LrgSubstance       *substance,
+                LrgSubstanceTest   *result,
+                gpointer            user_data,
+                GError            **error)
+{
+	guint *asked = user_data;
+
+	/* a script of a game stands behind it */
+	g_assert_true (g_thread_self () == gate.window);
+	(*asked)++;
+	lrg_substance_test_add_number (result, "weighed", lrg_substance_get (substance, lrg_substance_property_find ("density")), "kg/m3", "what it weighs");
+	lrg_substance_test_set_sentence (result, "It was weighed.", TRUE);
+	return TRUE;
+}
+
+/* A test of a game runs where it always did, whoever asks for it. */
+static void
+test_of_game (EditorAppFixture *f,
+              gconstpointer     data)
+{
+	static guint         asked = 0;
+	LrgEditorBenchPanel *bench;
+	LrgSubstanceTest    *test;
+	Answer               answer;
+
+	gate.window = g_thread_self ();
+	open_room (f);
+	lrg_substance_test_register ("weigh", "Weigh", "It is weighed.", on_window_only, &asked, NULL);
+	bench = bench_with (f, "weigh", "oak");
+	efx_frames (f, 3);
+	await_jobs (f);
+	test = lrg_editor_bench_panel_get_result (bench, 0);
+	g_assert_nonnull (test);
+	g_assert_cmpfloat (lrg_substance_test_get_number (test, "weighed"), ==, density ("oak"));
+	g_assert_cmpuint (asked, >, 0);
+
+	efx_ipc_ok (f, "{'id':1,'method':'substance.guesses','params':{'material':'oak','test':'weigh'}}");
+	ask_beside (f, "{'id':2,'method':'substance.test','params':{'test':'weigh','material':'pine'}}", &answer);
+	await_answer (f, &answer);
+	g_assert_nonnull (strstr (answer.line, "It was weighed."));
+	answer_clear (&answer);
+
+	/* the job asks for it, and is not waited for any more */
+	ask_beside (f, "{'id':3,'method':'substance.test','params':{'test':'weigh','material':'pine'}}", &answer);
+	g_clear_object (&f->app);
+	g_clear_object (&f->editor);
+	while (g_main_context_iteration (NULL, FALSE))
+		;
+	g_assert_true (answer.answered);
+	answer_clear (&answer);
+	g_assert_true (lrg_substance_test_unregister ("weigh"));
+}
+
+#define TEST_TYPE_WATCH (test_watch_get_type ())
+G_DECLARE_FINAL_TYPE (TestWatch, test_watch, TEST, WATCH, LrgAgeingLaw)
+
+struct _TestWatch
+{
+	LrgAgeingLaw parent_instance;
+};
+
+G_DEFINE_FINAL_TYPE (TestWatch, test_watch, LRG_TYPE_AGEING_LAW)
+
+static guint watched = 0;
+
+static void
+watch_get_rate (LrgAgeingLaw          *self,
+                LrgAgeing             *a,
+                const gdouble         *numbers,
+                guint                  n_numbers,
+                const LrgSurroundings *around,
+                gdouble                amount,
+                LrgAgeingRate         *out)
+{
+	g_assert_true (g_thread_self () == gate.window);
+	watched++;
+}
+
+static void
+test_watch_class_init (TestWatchClass *klass)
+{
+	LRG_AGEING_LAW_CLASS (klass)->get_rate = watch_get_rate;
+}
+
+static void
+test_watch_init (TestWatch *self)
+{
+}
+
+/* A law of a game by which things age is for the main thread as well: the test that asks
+ * it goes there, and comes back with the same numbers. */
+static void
+test_law_of_game (EditorAppFixture *f,
+                  gconstpointer     data)
+{
+	static const gchar *const   wants[] = { "density", NULL };
+	g_autoptr(TestWatch)        law = g_object_new (TEST_TYPE_WATCH, "name", "watch", "properties", wants, NULL);
+	g_autoptr(LrgSubstanceTest) mine = NULL;
+	LrgEditorBenchPanel        *bench;
+
+	gate.window = g_thread_self ();
+	open_room (f);
+	g_assert_true (lrg_ageing_law_register (LRG_AGEING_LAW (law)));
+	bench = bench_with (f, "age", "mild-steel");
+	efx_frames (f, 3);
+	await_jobs (f);
+	g_assert_cmpuint (watched, >, 0);
+	mine = by_hand ("age", "mild-steel", NULL, NULL);
+	same_tests (lrg_editor_bench_panel_get_result (bench, 0), mine);
+	g_assert_true (lrg_ageing_law_unregister ("watch"));
+}
+
+/* A render is still "the newest job", and has its place, whatever the bench does. */
+static void
+test_beside_renders (EditorAppFixture *f,
+                     gconstpointer     data)
+{
+	g_autoptr(GError)  error = NULL;
+	LrgEditorJob      *render;
+	Answer             answers[LRG_EDITOR_JOB_MAX_RUNNING + 2];
+	guint              i;
+
+	open_room (f);
+	render = lrg_editor_job_begin (f->editor, "render.test", "A film", &error);
+	g_assert_no_error (error);
+	shut_gate ();
+	for (i = 0; i < G_N_ELEMENTS (answers); i++)
+		ask_beside (f, "{'id':1,'method':'substance.test','params':{'test':'shoot','material':'oak'}}", &answers[i]);
+	await_gate (G_N_ELEMENTS (answers));
+	g_assert_true (lrg_editor_job_find (f->editor, 0) == render);
+	for (i = 1; i < LRG_EDITOR_JOB_MAX_RUNNING; i++)
+		g_assert_nonnull (lrg_editor_job_begin (f->editor, "render.test", "A film", &error));
+	g_assert_no_error (error);
+	open_gate ();
+	for (i = 0; i < G_N_ELEMENTS (answers); i++)
+	{
+		await_answer (f, &answers[i]);
+		g_assert_cmpstr (answers[i].line, ==, answers[0].line);
+	}
+	for (i = 0; i < G_N_ELEMENTS (answers); i++)
+		answer_clear (&answers[i]);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -1314,5 +2023,15 @@ main (int   argc,
 	ADD ("moved-on", test_moved_on);
 	ADD ("outlives", test_outlives);
 	ADD ("readable", test_readable);
+	g_test_add ("/editor-app-bench/beside", EditorAppFixture, NULL, efx_setup, test_beside, gated_teardown);
+	g_test_add ("/editor-app-bench/stopped", EditorAppFixture, NULL, efx_setup, test_stopped, gated_teardown);
+	g_test_add ("/editor-app-bench/outdated", EditorAppFixture, NULL, efx_setup, test_outdated, gated_teardown);
+	g_test_add ("/editor-app-bench/too-late", EditorAppFixture, NULL, efx_setup, test_too_late, gated_teardown);
+	g_test_add ("/editor-app-bench/closed", EditorAppFixture, NULL, efx_setup, test_closed, gated_teardown);
+	g_test_add ("/editor-app-bench/asked-beside", EditorAppFixture, NULL, efx_setup, test_asked_beside, gated_teardown);
+	g_test_add ("/editor-app-bench/search", EditorAppFixture, NULL, efx_setup, test_search, gated_teardown);
+	g_test_add ("/editor-app-bench/beside-renders", EditorAppFixture, NULL, efx_setup, test_beside_renders, gated_teardown);
+	ADD ("of-game", test_of_game);
+	ADD ("law-of-game", test_law_of_game);
 	return g_test_run ();
 }

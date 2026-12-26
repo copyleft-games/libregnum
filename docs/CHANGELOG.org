@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: libregnum changelog
 #+created: 2026-11-07T12:00:00-05:00
-#+updated: 2026-12-26T03:36:16-05:00
+#+updated: 2026-12-26T05:29:01-05:00
 #+version: 0.1
 
 * Changelog
@@ -15,6 +15,15 @@
 #+end_quote
 
 The annotated git tag is the release. This page is the human notes. =ROADMAP.md= is the same history in milestone order. Nothing here renames or removes a 0.8 symbol.
+
+** Unreleased
+:PROPERTIES:
+:CUSTOM_ID: changelog-unreleased
+:END:
+- *The test bench for materials works beside the window* ([[file:modules/substance/bench.org::#bench-beside][page]]). Tests, the search for guesses that matter and reports are jobs now, in the panel and for =substance.test=, =substance.report=, =substance.guesses= and =substance.show=. The editor used to stand still for up to four seconds, and without a limit for one heavy test. *Stop* in the panel and =job.cancel= end them; what is out of date is dropped and worked out again; panel, project and editor may be closed at any time. The numbers are the same. The search has no limit of four seconds any more where it can run beside the window.
+- *lrg_substance_bench_set_cancellable()* and =lrg_substance_bench_is_cancelled()=: a test or a search can be stopped from any thread. The tests of the engine may run on any thread; those of a game, and its ageing laws, are still called on the main thread only.
+- =lrg_substance_part_is_on()=, =lrg_substance_part_get_factor()= and =lrg_substance_part_get_setting()= may be asked for no thing on any thread, also while the main thread switches something ([[file:modules/substance/parts.org][page]]).
+- =lrgeditorctl= waits up to 300 seconds for =substance test=, =report=, =guesses= and =show=.
 
 ** 0.38.1
 :PROPERTIES:

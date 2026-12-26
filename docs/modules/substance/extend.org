@@ -6,7 +6,7 @@
 *[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Substance]]* > Adding your own
 #+end_quote
 
-The built-in joints, changes and flaws came in by the doors that are open to games. A name that is registered may be used in files at once; a name that is there already is replaced. All of it on the main thread. Since 0.38.
+The built-in joints, changes and flaws came in by the doors that are open to games. A name that is registered may be used in files at once; a name that is there already is replaced. Register all of it on the main thread. Ways to fail, to strike and to glance are called on any thread, also by the editor's test bench ([[file:bench.org::#bench-beside][what takes long]]); ageing laws and tests of the bench on the main thread. Since 0.38.
 
 | What | Door | Gets | Says |
 |------+------+------+------|

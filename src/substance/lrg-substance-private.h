@@ -258,6 +258,10 @@ SubstanceEntry * _lrg_substance_read_value (const gchar  *property,
                                             const gchar  *value,
                                             const gchar  *source,
                                             GError      **error);
+/* For a worker, about the thread that calls: problems that libraries find from now on are
+ * emitted by the main context, where those who listen are. */
+G_GNUC_INTERNAL
+void _lrg_substance_library_tell_later (gboolean later);
 G_GNUC_INTERNAL
 gboolean _lrg_substance_library_is_foreign (LrgSubstanceLibrary *self,
                                             const gchar         *path);
@@ -288,11 +292,13 @@ G_GNUC_INTERNAL
 LrgSubstance * _lrg_substance_new_with (LrgSubstance *substance,
                                         const gchar  *property,
                                         const gchar  *value);
-/* takes @data; FALSE when it says the same as before */
+/* takes @data; FALSE when it says the same as before.  @quiet: nobody has seen @self yet,
+ * so no answer that is kept anywhere hangs on it. */
 G_GNUC_INTERNAL
 gboolean _lrg_substance_replace (LrgSubstance  *self,
                                  SubstanceDoc  *doc,
-                                 SubstanceData *data);
+                                 SubstanceData *data,
+                                 gboolean       quiet);
 G_GNUC_INTERNAL
 SubstanceDoc * _lrg_substance_ref_doc (LrgSubstance *self);
 G_GNUC_INTERNAL

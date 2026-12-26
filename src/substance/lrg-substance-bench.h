@@ -118,6 +118,40 @@ LrgSubstanceTest * lrg_substance_bench_run (LrgSubstanceBench  *self,
                                             LrgSubstance       *substance,
                                             GError            **error);
 
+/**
+ * lrg_substance_bench_set_cancellable:
+ * @self: an #LrgSubstanceBench
+ * @cancellable: (nullable): stops what the bench does once it is cancelled, from any
+ *   thread; %NULL for none
+ *
+ * A test that is stopped gives no result: lrg_substance_bench_run() fails with
+ * %G_IO_ERROR_CANCELLED, also when the test had got to its end.
+ * lrg_substance_bench_find_doubts() gives what it has found by then, and
+ * lrg_substance_bench_get_complete() is %FALSE.
+ *
+ * A bench is for one thread at a time.  The tests of the engine may run on any thread;
+ * those a game has registered may not.
+ *
+ * Since: 0.38
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_substance_bench_set_cancellable (LrgSubstanceBench *self,
+                                          GCancellable      *cancellable);
+
+/**
+ * lrg_substance_bench_is_cancelled:
+ * @self: an #LrgSubstanceBench
+ *
+ * For a test that takes long: asks for it now and then, and returns %FALSE when it is so.
+ * No error has to be set.
+ *
+ * Returns: whether nobody waits for the result any more
+ *
+ * Since: 0.38
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_substance_bench_is_cancelled (LrgSubstanceBench *self);
+
 typedef struct _LrgSubstanceDoubt LrgSubstanceDoubt;
 
 /**
