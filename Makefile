@@ -1693,6 +1693,8 @@ SOURCES := \
 	src/physics/lrg-living-fall.c \
 	src/physics/lrg-living-grip.c \
 	src/physics/lrg-living-limp.c \
+	src/physics/lrg-living-touch.c \
+	src/physics/lrg-limb-touch.c \
 	src/physics/lrg-living-hit.c \
 	src/physics/lrg-living-save.c \
 	src/physics/lrg-living-rise.c \

@@ -827,6 +827,8 @@ lrg_living_body_new (LrgRagdoll  *ragdoll,
 	}
 	self->height = 1.76f * self->legs[0].reach / 0.831f;
 	self->top = self->role[ROLE_UPPER_ARM] >= 0 ? self->parts[self->role[ROLE_UPPER_ARM]].parent : self->role[ROLE_HIPS];
+	if (!_living_touch_begin (self, error))
+		return NULL;
 	lrg_ragdoll_get_root_transform (ragdoll, &root);
 	self->ahead[0] = 1.0f;
 	lrg_dyn_quat_rotate (&root.rotation_x, self->ahead, self->ahead);
@@ -851,6 +853,7 @@ lrg_living_body_dispose (GObject *object)
 	for (i = 0; i < 2; i++)
 		if (self->world != NULL)
 			_living_let_go (self, i);
+	_living_touch_end (self);
 	for (i = 0; i < self->n; i++)
 	{
 		if (self->parts[i].muscle != NULL && self->world != NULL
