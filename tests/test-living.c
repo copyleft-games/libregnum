@@ -50,6 +50,42 @@ people_rig (void)
 	return rig;
 }
 
+/* feet flat again under somebody who leans by @pitch */
+static void
+flat_feet (LrgSkeleton *skeleton,
+           gdouble      pitch)
+{
+	static const gchar *const feet[] = { "foot.L", "foot.R" };
+	guint i;
+
+	lrg_skeleton_calculate_world_poses (skeleton);
+	for (i = 0; i < 2; i++)
+	{
+		LrgBone           *bone = lrg_skeleton_get_bone_by_name (skeleton, feet[i]);
+		LrgBonePose        pose = *lrg_bone_get_local_pose (bone);
+		const LrgBonePose *world = lrg_bone_get_world_pose (bone);
+		const gfloat       half = -0.5f * (gfloat) pitch;
+		/* about z of the world, put behind the local turn as the foot has it */
+		const gfloat       q[4] = { world->rotation_x, world->rotation_y, world->rotation_z, world->rotation_w };
+		gfloat             z[3];
+		gfloat             b[4];
+		gfloat             a[4] = { pose.rotation_x, pose.rotation_y, pose.rotation_z, pose.rotation_w };
+
+		z[0] = 2.0f * (q[0] * q[2] - q[3] * q[1]);
+		z[1] = 2.0f * (q[1] * q[2] + q[3] * q[0]);
+		z[2] = 1.0f - 2.0f * (q[0] * q[0] + q[1] * q[1]);
+		b[0] = z[0] * sinf (half);
+		b[1] = z[1] * sinf (half);
+		b[2] = z[2] * sinf (half);
+		b[3] = cosf (half);
+		pose.rotation_x = a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1];
+		pose.rotation_y = a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0];
+		pose.rotation_z = a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3];
+		pose.rotation_w = a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2];
+		lrg_bone_set_local_pose (bone, &pose);
+	}
+}
+
 static void
 man_begin (Man         *man,
            const Setup *how)
@@ -78,6 +114,8 @@ man_begin (Man         *man,
 	root.rotation_z = sinf (0.5f * (gfloat) how->pitch);
 	root.rotation_w = cosf (0.5f * (gfloat) how->pitch);
 	lrg_ragdoll_set_root_transform (man->ragdoll, &root);
+	if (how->pitch != 0.0)
+		flat_feet (man->skeleton, how->pitch);
 	g_assert_true (lrg_ragdoll_add_to_world (man->ragdoll, man->world, &error));
 	for (i = 0; i < lrg_ragdoll_get_part_count (man->ragdoll); i++)
 		lrg_dynamics_world_set_body_material (man->world, lrg_ragdoll_get_body (man->ragdoll, i), (gfloat) how->friction, 0.0f, NULL);
@@ -188,6 +226,9 @@ man_part (Man         *man,
 #define SHOT_SLUG (0.15)
 #define SHOT_SLUG_ALLOWED (0.012)
 
+/* of 20 falls, how many get onto hands and feet by themselves: what it does today */
+#define GETS_UP (4)
+
 /* ==========================================================================
  * Standing and stepping
  * ========================================================================== */
@@ -285,7 +326,7 @@ test_slope_and_load (void)
 	Setup setup = usual;
 	Man   man;
 	guint chest;
-	gfloat inertia[9];
+	gfloat inertia[6];
 	const gfloat behind[3] = { -0.09f, 0.0f, 0.0f };
 
 	setup.slope = 0.14;
@@ -299,8 +340,8 @@ test_slope_and_load (void)
 	man_begin (&man, &usual);
 	chest = man_part (&man, "chest");
 	g_assert_true (lrg_dynamics_world_get_inertia (man.world, chest, inertia, NULL));
-	inertia[4] += 0.7f;
-	inertia[8] += 0.7f;
+	inertia[1] += 0.7f;
+	inertia[2] += 0.7f;
 	g_assert_true (lrg_dynamics_world_change_mass (man.world, chest, LRG_DYNAMICS_MASS_JOINS, 32.0f, behind, inertia, NULL, NULL));
 	man_wait (&man, 3.0);
 	g_assert_cmpint (lrg_living_body_get_state (man.body), <=, LRG_LIVING_STEPS);
@@ -396,4 +437,691 @@ test_same (void)
 		man_end (&man);
 	}
 	g_assert_cmpmem (end[0], sizeof end[0], end[1], sizeof end[1]);
+}
+
+/* ==========================================================================
+ * Against people: the numbers
+ * ========================================================================== */
+
+#define MS(ns) (1000.0 * (ns) / (75.0 * G))   /* a push as ms of the body's weight */
+
+/* The largest push at the hips that is met without a step, and that ends upright. */
+static void
+test_push_numbers (void)
+{
+	const gdouble feet = MS (largest_push (1.0, 0.0, FALSE, 0.8));
+	const gdouble all = MS (largest_push (1.0, 0.0, TRUE, 0.8));
+
+	g_test_message ("without a step %.0f ms of the weight, with steps %.0f", feet, all);
+	physics_check ("living", "largest push at the hips without a step (ankles and trunk)", "McGreavy et al. 2020, table II", "ms", PUSH_TRUNK, feet, PUSH_ALLOWED);
+	/* all of their pushes were met, up to this one: so at least that */
+	g_assert_cmpfloat (all, >, PUSH_STEPS);
+}
+
+/* A push that needs one step: when the foot leaves the ground, and for how long. */
+static void
+test_step_numbers (void)
+{
+	Man      man;
+	gdouble  begins = -1.0;
+	gdouble  ends = -1.0;
+	guint    foot = 0;
+	guint    i;
+
+	man_begin (&man, &usual);
+	man_wait (&man, 1.0);
+	man_push (&man, "hips", -45.0, 0.0, 0.1);
+	for (i = 0; i < 120 && ends < 0.0; i++)
+	{
+		const gdouble since = man.time - 1.0;
+
+		if (begins < 0.0)
+		{
+			for (foot = 0; foot < 2; foot++)
+				if (lrg_living_body_get_foot_force (man.body, foot) < 5.0f)
+				{
+					begins = since;
+					break;
+				}
+		}
+		else if (lrg_living_body_get_foot_force (man.body, foot) > 20.0f)
+			ends = since;
+		man_step (&man);
+	}
+	man_end (&man);
+	g_assert_cmpfloat (begins, >, 0.0);
+	g_assert_cmpfloat (ends, >, begins);
+	physics_check ("living", "a step back begins after a push", "Hasegawa et al. 2021, table 2", "s", STEP_BEGINS, begins, STEP_BEGINS_ALLOWED);
+	physics_check ("living", "that step takes", "Hasegawa et al. 2021, table 2", "s", STEP_TAKES, ends - begins, STEP_TAKES_ALLOWED);
+}
+
+/* Let go leaning ahead, stiff: the largest angle from which it does not end on the floor
+ * after one step, and the other foot beside it. */
+static void
+test_lean_numbers (void)
+{
+	gdouble most = 0.0;
+	gdouble angle;
+
+	for (angle = 5.0; angle < 50.0; angle += 2.5)
+	{
+		Setup setup = usual;
+		Man   man;
+
+		setup.pitch = -angle * G_PI / 180.0;
+		man_begin (&man, &setup);
+		man_wait (&man, 4.0);
+		if (man_height (&man) > 0.75 && lrg_living_body_get_n_steps (man.body) <= 2)
+			most = angle;
+		man_end (&man);
+	}
+	physics_check ("living", "largest lean caught with one step", "Thelen et al. 1997, young men", "degrees", LEAN, most, LEAN_ALLOWED);
+}
+
+/* the peak of the ground's force after a drop, N/kg */
+static gdouble
+landing (gdouble   high,
+         gboolean *stood)
+{
+	Setup   setup = usual;
+	Man     man;
+	gdouble peak = 0.0;
+	guint   i;
+
+	setup.high = high;
+	man_begin (&man, &setup);
+	for (i = 0; i < 240; i++)
+	{
+		man_step (&man);
+		peak = MAX (peak, lrg_living_body_get_foot_force (man.body, 0) + lrg_living_body_get_foot_force (man.body, 1));
+	}
+	*stood = man_height (&man) > 0.75;
+	man_end (&man);
+	return peak / 75.0;
+}
+
+static void
+test_landing_numbers (void)
+{
+	gboolean      stood[3];
+	const gdouble low = landing (0.30, &stood[0]);
+	const gdouble middle = landing (0.60, &stood[1]);
+	const gdouble high = landing (1.28, &stood[2]);
+
+	g_test_message ("landings from 0.30, 0.60, 1.28 m: %.1f, %.1f, %.1f N/kg, stood %d %d %d", low, middle, high, stood[0], stood[1], stood[2]);
+	g_assert_true (stood[0]);
+	physics_check ("living", "peak force of a landing from 0.30 m", "Hou et al. 2005, table 1", "N/kg", LAND_30, low, 0.25 * LAND_30);
+	physics_check ("living", "peak force of a landing from 0.60 m", "Hou et al. 2005, table 1", "N/kg", LAND_60, middle, 0.25 * LAND_60);
+	physics_check ("living", "peak force of a landing from 1.28 m", "McNitt-Gray, in Niu et al. 2014", "N/kg", LAND_128, high, 0.25 * LAND_128);
+}
+
+/* Cause one of a hit: nothing but the momentum.  Nobody's muscles have a say. */
+static void
+test_shot_numbers (void)
+{
+	static const gdouble shots[2] = { 2.8, 12.0 };
+	gdouble              speed[2];
+	gdouble              spin[2];
+	guint                i;
+
+	for (i = 0; i < 2; i++)
+	{
+		Setup        setup = usual;
+		const gfloat one[3] = { (gfloat) -shots[i], 0.0f, 0.0f };
+		gfloat       v[3];
+		gfloat       at[3];
+		gfloat       w[3];
+		Man          man;
+
+		setup.mass = 80.0;
+		setup.high = 1.0;
+		man_begin (&man, &setup);
+		lrg_dynamics_world_get_position (man.world, man_part (&man, "chest"), at, NULL);
+		at[2] -= 0.2f;
+		g_object_set (man.body, "awake", FALSE, NULL);
+		g_assert_true (lrg_living_body_push (man.body, "chest", one, at));
+		lrg_living_body_get_balance (man.body, NULL, v, NULL);
+		speed[i] = fabs (v[0]);
+		lrg_dynamics_world_get_angular_velocity (man.world, man_part (&man, "chest"), w, NULL);
+		spin[i] = shots[i] * 0.2 / 1.3;
+		g_test_message ("%.1f N s, 20 cm beside the axis: all of him %.3f m/s, a stiff body would turn with %.2f rad/s; the chest alone begins with %.1f", shots[i], speed[i], spin[i], fabsf (w[1]));
+		man_end (&man);
+	}
+	physics_check ("living", "9 mm that stays in 80 kg", "Karger and Kneubuehl 1996, table 1", "m/s", SHOT_9MM, speed[0], SHOT_9MM_ALLOWED);
+	physics_check ("living", "12/70 slug that stays in 80 kg", "Karger and Kneubuehl 1996, table 1", "m/s", SHOT_SLUG, speed[1], SHOT_SLUG_ALLOWED);
+}
+
+/* ==========================================================================
+ * Books
+ * ========================================================================== */
+
+/* No force from nowhere: in the air, whatever the muscles do, somebody alive has the
+ * momentum somebody limp has who was pushed the same, and lands at the same place.  (Both
+ * lose a little to the damping ragdolls have.) */
+static void
+test_books (void)
+{
+	Setup   setup = usual;
+	Man     men[2];
+	gfloat  v[2][3];
+	gfloat  at[2][3];
+	guint   i;
+	guint   k;
+	gdouble worst = 0.0;
+
+	setup.high = 30.0;
+	for (k = 0; k < 2; k++)
+	{
+		man_begin (&men[k], &setup);
+		if (k == 1)
+			g_object_set (men[k].body, "awake", FALSE, NULL);
+		man_push (&men[k], "chest", 30.0, 12.0, 0.1);
+	}
+	for (i = 0; i < 90; i++)
+	{
+		for (k = 0; k < 2; k++)
+		{
+			man_step (&men[k]);
+			lrg_living_body_get_balance (men[k].body, at[k], v[k], NULL);
+		}
+		for (k = 0; k < 3; k++)
+			worst = MAX (worst, 75.0 * fabs (v[0][k] - v[1][k]));
+	}
+	g_test_message ("%.3f N s of 1100 apart after 1.6 s in the air", worst);
+	g_assert_cmpfloat (worst, <, 1.0);
+	g_assert_cmpfloat (lrg_living_body_get_help_used (men[0].body), ==, 0.0f);
+	for (k = 0; k < 2; k++)
+		man_end (&men[k]);
+}
+
+/* No muscle gives more than it has, whatever happens to him; somebody of half the strength
+ * has half. */
+static void
+test_torques (void)
+{
+	static const struct { const gchar *bone; gfloat most; } joints[] = {
+		{ "upper_leg.L", 330.0f }, { "lower_leg.L", 330.0f }, { "foot.L", 210.0f }, { "lower_arm.L", 90.0f }, { "head", 60.0f }
+	};
+	Man    man;
+	gfloat most[G_N_ELEMENTS (joints)] = { 0.0f };
+	gfloat t[3];
+	guint  i;
+	guint  j;
+
+	man_begin (&man, &usual);
+	man_wait (&man, 0.5);
+	man_push (&man, "chest", 70.0, 30.0, 0.15);
+	for (i = 0; i < 240; i++)
+	{
+		man_step (&man);
+		for (j = 0; j < G_N_ELEMENTS (joints); j++)
+		{
+			g_assert_true (lrg_living_body_get_joint_torque (man.body, joints[j].bone, t));
+			most[j] = MAX (most[j], fabsf (t[0]));
+		}
+	}
+	for (j = 0; j < G_N_ELEMENTS (joints); j++)
+	{
+		g_test_message ("%s: %.0f N m at most", joints[j].bone, most[j]);
+		g_assert_cmpfloat (most[j], <=, joints[j].most);
+	}
+	g_assert_false (lrg_living_body_get_joint_torque (man.body, "no such bone", t));
+	man_end (&man);
+}
+
+/* ==========================================================================
+ * Hits by place
+ * ========================================================================== */
+
+typedef struct
+{
+	guint fell;
+	guint stepped;
+	gdouble soonest;    /* s until the first was down */
+	gdouble latest;
+} Outcome;
+
+static void
+hit (const gchar   *bone,
+     LrgLivingLoss  loss,
+     gdouble        drama,
+     guint          seeds,
+     Outcome       *out)
+{
+	guint seed;
+
+	memset (out, 0, sizeof *out);
+	out->soonest = 99.0;
+	for (seed = 0; seed < seeds; seed++)
+	{
+		const gfloat way[3] = { -1.0f, 0.0f, 0.0f };
+		const gfloat one[3] = { -2.8f, 0.0f, 0.0f };
+		gfloat       at[3];
+		Man          man;
+		guint        i;
+
+		man_begin (&man, &usual);
+		man_wait (&man, 0.5);
+		lrg_dynamics_world_get_position (man.world, man_part (&man, bone), at, NULL);
+		g_assert_true (lrg_living_body_push (man.body, bone, one, at));
+		lrg_living_body_lose (man.body, loss);
+		lrg_living_body_flinch (man.body, bone, at, way, (gfloat) drama, 40 + seed);
+		for (i = 0; i < 240; i++)
+		{
+			man_step (&man);
+			if (man_height (&man) < 0.6)
+				break;
+		}
+		if (i < 240)
+		{
+			out->fell++;
+			out->soonest = MIN (out->soonest, i / 60.0);
+			out->latest = MAX (out->latest, i / 60.0);
+		}
+		out->stepped += lrg_living_body_get_n_steps (man.body) > 0;
+		man_end (&man);
+	}
+}
+
+/* Each place its own outcome, over many seeds; and a shot in the arm never drops anybody
+ * as one in the head does. */
+static void
+test_places (void)
+{
+	Outcome head;
+	Outcome legs;
+	Outcome thigh;
+	Outcome arm;
+	Outcome stone;
+
+	hit ("head", LRG_LIVING_LOSS_ALL, 1.0, 12, &head);
+	hit ("spine", LRG_LIVING_LOSS_LEGS, 1.0, 12, &legs);
+	hit ("upper_leg.L", LRG_LIVING_LOSS_LEG_L, 1.0, 12, &thigh);
+	hit ("upper_arm.L", LRG_LIVING_LOSS_ARM_L, 1.0, 24, &arm);
+	hit ("upper_arm.L", LRG_LIVING_LOSS_ARM_L, 0.0, 12, &stone);
+	g_test_message ("of 12 head: %u down after %.2f to %.2f s; spine: %u after %.2f to %.2f; thigh: %u after %.2f to %.2f", head.fell, head.soonest, head.latest, legs.fell, legs.soonest, legs.latest, thigh.fell, thigh.soonest, thigh.latest);
+	g_test_message ("of 24 arm: %u down (soonest %.2f s), %u stepped; of 12 of stone %u down, %u stepped", arm.fell, arm.soonest, arm.stepped, stone.fell, stone.stepped);
+	g_assert_cmpuint (head.fell, ==, 12);
+	g_assert_cmpfloat (head.latest, <, 1.2);
+	g_assert_cmpuint (legs.fell, ==, 12);
+	g_assert_cmpuint (thigh.fell, >=, 9);
+	g_assert_cmpuint (arm.stepped, >, 3);
+	g_assert_cmpfloat (arm.soonest, >, head.latest);
+	g_assert_cmpuint (arm.fell, <=, 6);
+	g_assert_cmpuint (stone.fell, ==, 0);
+}
+
+/* What fails, by what the bullet went through. */
+static void
+test_loss_of_track (void)
+{
+	LrgWoundTrack track;
+
+	memset (&track, 0, sizeof track);
+	g_strlcpy (track.region, "upper-arm.L", sizeof track.region);
+	track.outcome = LRG_WOUND_OUTCOME_LODGED;
+	track.through[LRG_TISSUE_MUSCLE] = 0.06;
+	g_assert_cmpuint (lrg_living_loss_of_track (&track, 0.0), ==, LRG_LIVING_LOSS_NONE);
+	track.bone_hit = TRUE;
+	track.through[LRG_TISSUE_BONE] = 0.01;
+	/* away from the spine */
+	track.entry_rest[2] = track.exit_rest[2] = -0.3f;
+	track.entry_rest[1] = track.exit_rest[1] = 1.2f;
+	g_assert_cmpuint (lrg_living_loss_of_track (&track, 0.0), ==, LRG_LIVING_LOSS_ARM_L);
+	g_strlcpy (track.region, "thigh.R", sizeof track.region);
+	g_assert_cmpuint (lrg_living_loss_of_track (&track, 0.0), ==, LRG_LIVING_LOSS_LEG_R);
+}
+
+/* ==========================================================================
+ * Weak, tired, limp, down
+ * ========================================================================== */
+
+static void
+test_weak (void)
+{
+	Man   man;
+	guint i;
+
+	/* a fifth of the strength does not hold anybody up */
+	man_begin (&man, &usual);
+	g_object_set (man.body, "strength", 0.12f, NULL);
+	man_wait (&man, 3.0);
+	g_assert_cmpfloat (man_height (&man), <, 0.6);
+	/* and does not get anybody up */
+	for (i = 0; i < 480; i++)
+	{
+		man_step (&man);
+		g_assert_false (lrg_living_body_is_on_feet (man.body));
+	}
+	man_end (&man);
+
+	/* limp: down at once, and nothing after it */
+	man_begin (&man, &usual);
+	g_object_set (man.body, "awake", FALSE, NULL);
+	man_wait (&man, 3.0);
+	g_assert_cmpint (lrg_living_body_get_state (man.body), ==, LRG_LIVING_LIMP);
+	g_assert_cmpfloat (man_height (&man), <, 0.35);
+	man_end (&man);
+
+	/* what is set is what it says */
+	man_begin (&man, &usual);
+	lrg_living_body_set_region_strength (man.body, LRG_LIVING_REGION_ARM_L, 0.4f);
+	g_assert_cmpfloat (lrg_living_body_get_region_strength (man.body, LRG_LIVING_REGION_ARM_L), ==, 0.4f);
+	lrg_living_body_set_tiredness (man.body, LRG_LIVING_REGION_LEG_L, 0.5f);
+	g_assert_cmpfloat_with_epsilon (lrg_living_body_get_tiredness (man.body, LRG_LIVING_REGION_LEG_L), 0.5f, 0.05f);
+	man_wait (&man, 2.0);
+	g_assert_cmpfloat (lrg_living_body_get_tiredness (man.body, LRG_LIVING_REGION_LEG_L), >, 0.0f);
+	g_assert_false (lrg_living_body_is_busy (man.body));
+	man_end (&man);
+}
+
+static void
+test_save (void)
+{
+	g_autoptr(GBytes) bytes = NULL;
+	g_autoptr(GBytes) again = NULL;
+	g_autoptr(GBytes) wrong = g_bytes_new_static ("nonsense", 8);
+	g_autoptr(GError) error = NULL;
+	gfloat            a[3];
+	gfloat            b[3];
+	Man               one;
+	Man               other;
+
+	man_begin (&one, &usual);
+	man_wait (&one, 0.5);
+	man_push (&one, "chest", 45.0, 20.0, 0.2);
+	man_wait (&one, 0.3);
+	bytes = lrg_living_body_save (one.body);
+	man_begin (&other, &usual);
+	g_assert_false (lrg_living_body_load (other.body, wrong, &error));
+	g_assert_nonnull (error);
+	g_clear_error (&error);
+	g_assert_true (lrg_living_body_load (other.body, bytes, &error));
+	g_assert_no_error (error);
+	again = lrg_living_body_save (other.body);
+	g_assert_cmpuint (g_bytes_get_size (bytes), ==, g_bytes_get_size (again));
+	g_assert_cmpint (lrg_living_body_get_state (one.body), ==, lrg_living_body_get_state (other.body));
+	man_wait (&one, 0.25);
+	man_wait (&other, 0.25);
+	lrg_living_body_get_balance (one.body, a, NULL, NULL);
+	lrg_living_body_get_balance (other.body, b, NULL, NULL);
+	g_test_message ("a quarter of a second on, %.1f mm apart", 1000.0 * sqrtf ((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2])));
+	g_assert_cmpfloat_with_epsilon (a[0], b[0], 0.03f);
+	g_assert_cmpfloat_with_epsilon (a[1], b[1], 0.03f);
+	man_end (&one);
+	man_end (&other);
+}
+
+/* How far those who lie get, of 20 starts from belly, back and side. */
+static void
+test_getting_up (void)
+{
+	guint up = 0;
+	guint i;
+
+	for (i = 0; i < 20; i++)
+	{
+		Man   man;
+		guint k;
+
+		man_begin (&man, &usual);
+		man_wait (&man, 0.3);
+		man_push (&man, "chest", 110.0 * cos (0.314 * i), 110.0 * sin (0.314 * i), 0.15);
+		for (k = 0; k < 900; k++)
+		{
+			man_step (&man);
+			if (lrg_living_body_is_on_feet (man.body))
+			{
+				up++;
+				break;
+			}
+		}
+		man_end (&man);
+	}
+	g_test_message ("%u of 20 got onto hands and feet within 15 s of a fall", up);
+	g_assert_cmpuint (up, >=, GETS_UP);
+}
+
+/* ==========================================================================
+ * In a level
+ * ========================================================================== */
+
+typedef struct
+{
+	gchar              *dir;
+	LrgDynamicsWorld   *physics;
+	LrgWorld3D         *world;
+	LrgEntity3D        *entity;
+	LrgPersonComponent *person;
+	LrgLivingComponent *living;
+	guint               changes;
+	guint               steps;
+} Level;
+
+static void
+level_changed (LrgLivingComponent *living,
+               LrgLivingState      state,
+               gpointer            data)
+{
+	((Level *) data)->changes++;
+}
+
+static void
+level_stepped (LrgLivingComponent *living,
+               guint               foot,
+               gfloat              force,
+               gpointer            data)
+{
+	g_assert_cmpuint (foot, <, 2);
+	((Level *) data)->steps++;
+}
+
+static void
+level_begin (Level    *level,
+             gboolean  on)
+{
+	g_autofree gchar *path = NULL;
+	const gfloat      gravity[3] = { 0.0f, (gfloat) -G, 0.0f };
+
+	memset (level, 0, sizeof *level);
+	level->dir = living_write_person ();
+	path = g_build_filename (level->dir, "p.person.yaml", NULL);
+	level->physics = lrg_dynamics_world_new ();
+	level->world = lrg_world3d_new ();
+	level->entity = lrg_entity3d_new ();
+	level->person = lrg_person_component_new (path);
+	level->living = lrg_living_component_new ();
+	lrg_dynamics_world_set_gravity (level->physics, gravity, NULL);
+	living_ground (level->physics);
+	lrg_world3d_set_physics (level->world, level->physics);
+	lrg_substance_parts_set (lrg_substance_parts_get_default (), "living", on ? LRG_SUBSTANCE_SWITCH_ON : LRG_SUBSTANCE_SWITCH_OFF);
+	lrg_entity3d_add_component (level->entity, LRG_COMPONENT (level->person));
+	lrg_entity3d_add_component (level->entity, LRG_COMPONENT (level->living));
+	lrg_world3d_add_entity (level->world, level->entity);
+	g_signal_connect (level->living, "changed", G_CALLBACK (level_changed), level);
+	g_signal_connect (level->living, "stepped", G_CALLBACK (level_stepped), level);
+}
+
+static void
+level_wait (Level   *level,
+            gdouble  seconds)
+{
+	guint n = (guint) (seconds * 60.0 + 0.5);
+
+	while (n-- > 0)
+		lrg_world3d_step (level->world, 1.0f / 60.0f);
+}
+
+static void
+level_end (Level *level)
+{
+	lrg_substance_parts_set (lrg_substance_parts_get_default (), "living", LRG_SUBSTANCE_SWITCH_UNSAID);
+	g_clear_object (&level->world);
+	g_clear_object (&level->entity);
+	g_clear_object (&level->person);
+	g_clear_object (&level->living);
+	g_clear_object (&level->physics);
+	living_remove_person (level->dir);
+}
+
+/* A crate thrown at them, by nothing but the solver: physics has them before it touches,
+ * and the animation has them again when they are well. */
+static void
+test_level (void)
+{
+	g_autoptr(LrgPhysicsShape) box = lrg_physics_shape_new_box (0.18f, 0.18f, 0.18f);
+	const gfloat               at[3] = { -2.5f, 1.2f, 0.05f };
+	const gfloat               fast[3] = { 5.0f, 1.8f, 0.0f };
+	const gfloat               push[3] = { 25.0f, 0.0f, 0.0f };
+	Level                      level;
+	guint                      crate;
+	gfloat                     head[3];
+
+	level_begin (&level, TRUE);
+	level_wait (&level, 0.2);
+	g_assert_null (lrg_living_component_get_body (level.living));
+	g_assert_true (lrg_dynamics_world_add_body (level.physics, box, LRG_DYNAMICS_BODY_DYNAMIC, 6.0f, at, NULL, &crate, NULL));
+	lrg_dynamics_world_set_linear_velocity (level.physics, crate, fast, NULL);
+	level_wait (&level, 0.55);
+	g_assert_nonnull (lrg_living_component_get_body (level.living));
+	level_wait (&level, 6.0);
+	g_assert_null (lrg_living_component_get_body (level.living));
+	g_assert_true (lrg_person_component_get_bone_position (level.person, "head", head));
+	g_assert_cmpfloat (head[1], >, 1.4f);
+	g_assert_cmpuint (level.changes, >, 0);
+
+	/* the call, and by hand */
+	g_assert_true (lrg_living_component_push (level.living, "chest", push, NULL));
+	g_assert_nonnull (lrg_living_component_get_body (level.living));
+	{
+		g_autoptr(GBytes) bytes = lrg_living_component_save (level.living);
+		g_autoptr(GError) error = NULL;
+
+		level_wait (&level, 0.3);
+		g_assert_true (lrg_living_component_load (level.living, bytes, &error));
+		g_assert_no_error (error);
+	}
+	level_wait (&level, 6.0);
+	g_assert_true (lrg_living_component_wake (level.living));
+	level_end (&level);
+}
+
+/* A shot through the arm bone, with all three causes, and the same with the part off. */
+static void
+test_level_strike (void)
+{
+	const gfloat  way[3] = { -1.0f, 0.0f, 0.0f };
+	LrgWoundTrack track;
+	Level         level;
+	guint         on;
+	gint          upper_arm;
+	{
+		g_autoptr(LrgRig)      rig = people_rig ();
+		g_autoptr(LrgSkeleton) bones = lrg_rig_create_skeleton (rig);
+
+		upper_arm = lrg_bone_get_index (lrg_skeleton_get_bone_by_name (bones, "upper_arm.L"));
+	}
+
+	for (on = 0; on < 2; on++)
+	{
+		level_begin (&level, on != 0);
+		level_wait (&level, 0.2);
+		memset (&track, 0, sizeof track);
+		g_strlcpy (track.region, "upper-arm.L", sizeof track.region);
+		track.outcome = LRG_WOUND_OUTCOME_LODGED;
+		track.bone_in = track.bone_out = upper_arm;
+		track.entry_rest[1] = track.exit_rest[1] = 1.3f;
+		track.entry_rest[2] = track.exit_rest[2] = -0.2f;
+		track.speed_in = track.speed_skin = 350.0;
+		track.through[LRG_TISSUE_MUSCLE] = 0.05;
+		track.through[LRG_TISSUE_BONE] = 0.01;
+		track.bone_hit = TRUE;
+		track.entry[0] = 0.05f;
+		track.entry[1] = 1.3f;
+		track.entry[2] = -0.2f;
+		g_assert_cmpint (lrg_living_component_strike (level.living, &track, 0.008, way, 7), ==, on != 0);
+		g_assert_true ((lrg_living_component_get_body (level.living) != NULL) == (on != 0));
+		if (on)
+		{
+			level_wait (&level, 0.5);
+			g_assert_cmpfloat (lrg_living_body_get_region_strength (lrg_living_component_get_body (level.living), LRG_LIVING_REGION_ARM_L), <, 0.05f);
+		}
+		level_end (&level);
+	}
+}
+
+/* ==========================================================================
+ * What it costs
+ * ========================================================================== */
+
+static void
+test_cost (void)
+{
+	static const guint many[] = { 1, 10, 50 };
+	guint              i;
+
+	for (i = 0; i < G_N_ELEMENTS (many); i++)
+	{
+		g_autofree Man *men = g_new0 (Man, many[i]);
+		gdouble         busy;
+		gdouble         rest;
+		gint64          t;
+		guint           k;
+		guint           n;
+
+		for (k = 0; k < many[i]; k++)
+		{
+			man_begin (&men[k], &usual);
+			man_wait (&men[k], 0.3);
+			{
+				const gfloat one[3] = { 45.0f * cosf ((gfloat) k), 0.0f, 45.0f * sinf ((gfloat) k) };
+
+				lrg_living_body_push (men[k].body, "chest", one, NULL);
+			}
+		}
+		t = g_get_monotonic_time ();
+		for (n = 0; n < 60; n++)
+			for (k = 0; k < many[i]; k++)
+				man_step (&men[k]);
+		busy = (gdouble) (g_get_monotonic_time () - t) / 60.0;
+		for (k = 0; k < many[i]; k++)
+			man_wait (&men[k], 8.0);
+		t = g_get_monotonic_time ();
+		for (n = 0; n < 60; n++)
+			for (k = 0; k < many[i]; k++)
+				man_step (&men[k]);
+		rest = (gdouble) (g_get_monotonic_time () - t) / 60.0;
+		g_test_message ("%u stumbling: %.0f us a step with the solver; 10 s later %.0f", many[i], busy, rest);
+		for (k = 0; k < many[i]; k++)
+			man_end (&men[k]);
+	}
+}
+
+int
+main (int   argc,
+      char *argv[])
+{
+	g_test_init (&argc, &argv, NULL);
+	g_test_add_func ("/living/stands", test_stands);
+	g_test_add_func ("/living/pushes", test_pushes);
+	g_test_add_func ("/living/slope-and-load", test_slope_and_load);
+	g_test_add_func ("/living/moving-floor", test_moving_floor);
+	g_test_add_func ("/living/ball", test_ball);
+	g_test_add_func ("/living/same", test_same);
+	g_test_add_func ("/living/numbers/pushes", test_push_numbers);
+	g_test_add_func ("/living/numbers/step", test_step_numbers);
+	g_test_add_func ("/living/numbers/lean", test_lean_numbers);
+	g_test_add_func ("/living/numbers/landings", test_landing_numbers);
+	g_test_add_func ("/living/numbers/shots", test_shot_numbers);
+	g_test_add_func ("/living/books", test_books);
+	g_test_add_func ("/living/torques", test_torques);
+	g_test_add_func ("/living/places", test_places);
+	g_test_add_func ("/living/loss-of-track", test_loss_of_track);
+	g_test_add_func ("/living/weak", test_weak);
+	g_test_add_func ("/living/save", test_save);
+	g_test_add_func ("/living/getting-up", test_getting_up);
+	g_test_add_func ("/living/level", test_level);
+	g_test_add_func ("/living/level/strike", test_level_strike);
+	g_test_add_func ("/living/cost", test_cost);
+	return g_test_run ();
 }

@@ -914,7 +914,9 @@ lrg_living_body_class_init (LrgLivingBodyClass *klass)
 	/**
 	 * LrgLivingBody:rises:
 	 *
-	 * Whether somebody who lies gets up again.
+	 * Whether somebody who lies tries to get up: over onto the belly, onto hands and knees,
+	 * and onto hands and feet.  To stand from there is not in here
+	 * (lrg_living_body_is_on_feet()).
 	 *
 	 * Since: 0.38
 	 */
@@ -1107,25 +1109,46 @@ lrg_living_body_get_balance (LrgLivingBody *self,
                              gfloat        *velocity,
                              gfloat        *capture)
 {
+	gfloat com[3] = { 0.0f, 0.0f, 0.0f };
+	gfloat vel[3] = { 0.0f, 0.0f, 0.0f };
+	gfloat mass = 0.0f;
+	guint  i;
+	guint  k;
+
 	g_return_val_if_fail (LRG_IS_LIVING_BODY (self), 0.0f);
+	/* as it is now, not as it was felt before the last step */
+	for (i = 0; i < self->n; i++)
+	{
+		LrgSolverBody body;
+
+		if (!lrg_dynamics_world_get_solver_body (self->world, self->parts[i].body, &body, NULL) || !(body.inv_mass > 0.0f))
+			continue;
+		mass += 1.0f / body.inv_mass;
+		v3_add (com, body.position, 1.0f / body.inv_mass, com);
+		v3_add (vel, body.linear_velocity, 1.0f / body.inv_mass, vel);
+	}
+	for (k = 0; k < 3; k++)
+	{
+		com[k] /= MAX (mass, 1e-6f);
+		vel[k] /= MAX (mass, 1e-6f);
+	}
 	if (center != NULL)
-		memcpy (center, self->com, sizeof self->com);
+		memcpy (center, com, sizeof com);
 	if (velocity != NULL)
-		memcpy (velocity, self->vel, sizeof self->vel);
+		memcpy (velocity, vel, sizeof vel);
 	if (capture != NULL)
 	{
 		gfloat way[3];
 		gfloat high = 0.0f;
-		guint  i;
 
 		for (i = 0; i < 2; i++)
 		{
-			v3_sub (self->com, self->legs[i].sole, way);
+			v3_sub (com, self->legs[i].sole, way);
 			high = MAX (high, v3_dot (way, self->up));
 		}
-		v3_sub (self->vel, self->ground, way);
+		v3_sub (vel, self->ground, way);
 		v3_level (way, self->up);
-		v3_add (self->com, way, sqrtf (MAX (high, 0.05f) / MAX (self->gravity, 0.1f)), capture);
+		v3_add (com, way, sqrtf (MAX (high, 0.05f) / MAX (self->gravity, 0.1f)), capture);
 		v3_add (capture, self->up, -high, capture);
 	}
 	return v3_length (self->need);
@@ -1204,6 +1227,13 @@ lrg_living_body_get_help_used (LrgLivingBody *self)
 {
 	g_return_val_if_fail (LRG_IS_LIVING_BODY (self), 0.0f);
 	return self->help_used > 0.0f ? self->help_used / (self->help_used + self->muscles_used) : 0.0f;
+}
+
+gboolean
+lrg_living_body_is_on_feet (LrgLivingBody *self)
+{
+	g_return_val_if_fail (LRG_IS_LIVING_BODY (self), FALSE);
+	return _living_is_bent (self);
 }
 
 guint

@@ -12,6 +12,7 @@
 
 #include "../animation/lrg-bone-pose-private.h"
 #include "../substance/lrg-substance-parts.h"
+#include "../substance/lrg-touch.h"
 #include "../substance/lrg-weight-component.h"
 #include "../world3d/components/lrg-rigid-body-component.h"
 #include "../world3d/lrg-entity3d.h"
@@ -27,6 +28,8 @@
 /* s they stand quietly before the animation has them again, and s that takes */
 #define CALM (0.9f)
 #define BACK (0.45f)
+/* s from hands and feet to standing: no physics, a blend into the animation */
+#define UNBEND (1.1f)
 
 struct _LrgLivingComponent
 {
@@ -56,6 +59,7 @@ struct _LrgLivingComponent
 	LrgComponent       *upright;   /* the rigid body they walk about in, off meanwhile */
 	gfloat              calm;
 	gfloat              shown;     /* 0 .. 1: how much of what is seen is physics' */
+	gfloat              back_in;   /* s that takes */
 	LrgBonePose        *last;      /* the pose they were given back in */
 	LrgBonePose         last_root;
 	guint               n_bones;
@@ -192,13 +196,26 @@ body_landed (LrgLivingBody      *body,
 }
 
 static void
+forget_touches (LrgLivingComponent *self)
+{
+	LrgDynamicsWorld *physics = lrg_ragdoll_get_world (self->ragdoll);
+	guint             i;
+
+	for (i = 0; i < lrg_ragdoll_get_part_count (self->ragdoll); i++)
+		lrg_touches_set_body (lrg_touches_get (physics), lrg_ragdoll_get_body (self->ragdoll, i), NULL, 0.0);
+}
+
+static void
 drop_body (LrgLivingComponent *self)
 {
 	if (self->body != NULL)
 		g_signal_handlers_disconnect_by_data (self->body, self);
 	g_clear_object (&self->body);
 	if (self->ragdoll != NULL && lrg_ragdoll_get_world (self->ragdoll) != NULL)
+	{
+		forget_touches (self);
 		lrg_ragdoll_remove_from_world (self->ragdoll);
+	}
 	g_clear_object (&self->ragdoll);
 	g_clear_object (&self->seen);
 	g_clear_object (&self->wanted);
@@ -267,6 +284,28 @@ put_on_load (LrgLivingComponent *self,
 	(void) lrg_dynamics_world_change_mass (physics, body, LRG_DYNAMICS_MASS_JOINS, mass + load, center, inertia, NULL, NULL);
 }
 
+/* What they touch with: soles of rubber, and cloth.  The friction on a floor that says
+ * what it is made of is then that of the pair in the library; on others as before. */
+static void
+tell_touches (LrgLivingComponent *self,
+              LrgDynamicsWorld   *physics)
+{
+	g_autoptr(LrgLayers) soles = lrg_layers_new_from_text ("rubber 10 mm", NULL);
+	g_autoptr(LrgLayers) cloth = lrg_layers_new_from_text ("cotton 1 mm", NULL);
+	LrgPhysicsAsset     *asset = lrg_ragdoll_get_asset (self->ragdoll);
+	guint                i;
+
+	for (i = 0; i < lrg_ragdoll_get_part_count (self->ragdoll); i++)
+	{
+		LrgBodySegment segment;
+		const gchar   *bone = lrg_physics_asset_get_part (asset, i)->bone;
+		LrgLayers     *layers = lrg_body_segment_from_bone (bone, &segment) && segment == LRG_BODY_SEGMENT_FOOT ? soles : cloth;
+
+		if (layers != NULL)
+			(void) lrg_touches_set_body_layers (lrg_touches_get (physics), lrg_ragdoll_get_body (self->ragdoll, i), layers, 293.15, 0.0, 0.0);
+	}
+}
+
 static gboolean
 take (LrgLivingComponent *self)
 {
@@ -328,6 +367,7 @@ take (LrgLivingComponent *self)
 		drop_body (self);
 		return FALSE;
 	}
+	tell_touches (self, physics);
 	put_on_load (self, physics, get_load (self));
 	g_object_set (self->body, "female", self->female, NULL);
 	g_signal_connect (self->body, "changed", G_CALLBACK (body_changed), self);
@@ -352,9 +392,11 @@ take (LrgLivingComponent *self)
 	return TRUE;
 }
 
-/* they stand again: the entity goes to where they are, and the animation goes on there */
+/* they stand again, or are bent over on hands and feet: the entity goes to where they are,
+ * and the animation goes on there within @seconds */
 static void
-give_back (LrgLivingComponent *self)
+give_back (LrgLivingComponent *self,
+           gfloat              seconds)
 {
 	LrgEntity3D *entity = lrg_component_get_entity (LRG_COMPONENT (self));
 	const gint   hips = lrg_physics_asset_find_part (lrg_ragdoll_get_asset (self->ragdoll), "hips");
@@ -393,7 +435,10 @@ give_back (LrgLivingComponent *self)
 	lrg_entity3d_set_world_rotation (entity, &at.rotation_x);
 	if (self->person != NULL)
 		_lrg_person_component_settle (self->person);
+	self->back_in = seconds;
+	self->shown = 1.0f;
 	drop_body (self);
+	g_signal_emit (self, signals[SIGNAL_CHANGED], 0, LRG_LIVING_STANDS);
 }
 
 /* @out = the pose @share of the way from @a to @b */
@@ -455,7 +500,7 @@ taken (LrgPersonComponent *person,
 		*root = self->root;
 		return;
 	}
-	self->shown = MAX (self->shown - delta / BACK, 0.0f);
+	self->shown = MAX (self->shown - delta / MAX (self->back_in, 0.01f), 0.0f);
 	if (self->shown > 0.0f && self->last != NULL)
 	{
 		const gfloat share = 1.0f - self->shown * self->shown * (3.0f - 2.0f * self->shown);
@@ -612,7 +657,10 @@ client_pre_step (GObject          *client,
 	else
 		self->calm = 0.0f;
 	if (!self->always && self->calm > CALM && strength >= 1.0f && is_well (self->body) && !lrg_living_body_is_busy (self->body))
-		give_back (self);
+		give_back (self, BACK);
+	/* the last piece of getting up is the animation's */
+	else if (!self->always && strength >= 1.0f && is_well (self->body) && lrg_living_body_is_on_feet (self->body))
+		give_back (self, UNBEND);
 }
 
 static void

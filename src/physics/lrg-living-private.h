@@ -198,6 +198,7 @@ struct _LrgLivingBody
 	guint    rise_pose;
 	guint    rise_stage;
 	gfloat   rise_hands[2][3];         /* where the hands are to stand */
+	gfloat   rise_flat;                /* 0 .. 1: how much of the roll is over */
 	gfloat   rise_feet[2][3];          /* and the feet */
 	gfloat   rise_time;
 	guint    tries;
@@ -300,10 +301,9 @@ G_GNUC_INTERNAL void     _living_flinch_hand  (LrgLivingBody *self);
 /* --- lrg-living-rise.c --- */
 G_GNUC_INTERNAL void     _living_rise_begin   (LrgLivingBody *self);
 G_GNUC_INTERNAL void     _living_rise         (LrgLivingBody *self, gfloat dt);
+G_GNUC_INTERNAL gboolean _living_is_bent      (LrgLivingBody *self);
 /* --- lrg-living-balance.c again --- */
 G_GNUC_INTERNAL gboolean _living_foot_flat    (LrgLivingBody *self, guint leg);
-/* from a squat, weight over the feet, to upright */
-G_GNUC_INTERNAL void     _living_stand_up     (LrgLivingBody *self);
 /* --- lrg-living-body.c --- */
 G_GNUC_INTERNAL void     _living_set_state   (LrgLivingBody *self, LrgLivingState state);
 G_GNUC_INTERNAL void     _living_aim_world   (LrgLivingBody *self, guint part, const gfloat *orientation);

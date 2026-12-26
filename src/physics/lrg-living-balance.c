@@ -666,7 +666,7 @@ balance (LrgLivingBody *self,
 		const gfloat ease = dt / (dt + 0.07f);
 		const gfloat most = 0.65f;
 
-		self->stooped = MIN (self->stooped, 2.2f * self->low);
+		self->stooped = MAX (self->stooped - 1.8f * dt, 0.0f);
 		self->lean[0] += (CLAMP (_living_k[20] * v3_dot (self->need, self->ahead), -0.5f * most, most) + self->stooped - self->lean[0]) * ease;
 		self->lean[1] += (CLAMP (_living_k[20] * v3_dot (self->need, side), -0.6f * most, 0.6f * most) - self->lean[1]) * ease;
 	}
@@ -926,7 +926,7 @@ _living_decide (LrgLivingBody *self,
 	case LRG_LIVING_STEPS:
 		if (high < (self->low > 0.0f || self->crouch > 0.0f ? 0.30f : 0.62f) * self->high)
 			fall_over (self);
-		else if (tilt > MAX (1.15f, self->stooped + 0.5f))
+		else if (tilt > 1.15f)
 			fall_over (self);
 		else if (self->airborne > 0.05f && air_below (self) > 0.08f)
 		{
@@ -1001,29 +1001,4 @@ _living_foot_flat (LrgLivingBody *self,
 	lrg_dyn_quat_mul (self->parts[foot].q, turn, turn);
 	lrg_dyn_quat_rotate (turn, y, top);
 	return self->legs[leg].down && v3_dot (top, self->legs[leg].normal) > 0.93f;
-}
-
-void
-_living_stand_up (LrgLivingBody *self)
-{
-	gfloat lower = 0.0f;
-	guint  i;
-
-	for (i = 0; i < 2; i++)
-	{
-		const LivingLeg *leg = &self->legs[i];
-		gfloat           way[3];
-
-		v3_sub (self->parts[leg->thigh].pivot, self->parts[leg->foot].pivot, way);
-		lower += 0.5f * (KNEES * leg->reach - v3_dot (way, self->up));
-	}
-	self->low = MAX (lower, 0.01f);
-	self->stooped = MIN (tilt_of (self), 1.8f);
-	self->lean[0] = self->stooped;
-	self->lean[1] = 0.0f;
-	self->swing = -1;
-	self->steady = self->lost = self->worry = 0.0f;
-	self->tries = 0;
-	self->crouch = 0.0f;
-	_living_set_state (self, LRG_LIVING_STANDS);
 }
