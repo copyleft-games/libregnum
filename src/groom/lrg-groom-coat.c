@@ -9,6 +9,7 @@
 
 #include "lrg-groom-component-private.h"
 #include "lrg-groom-private.h"
+#include "lrg-hair-style-private.h"
 #include "lrg-groom-live-private.h"
 #include <raylib.h>
 #include "../scene/lrg-mesh-data-bytes-private.h"
@@ -1445,6 +1446,9 @@ coat_from_bytes (GBytes            *bytes,
 		l->soften = from->soften;
 		l->roughness = from->roughness;
 		l->flex = from->flex;
+		l->hold = from->hold;
+		l->tied = from->tied;
+		memcpy (l->tie_at, from->tie_at, sizeof l->tie_at);
 		n = (gsize) l->n_strands * l->n_points * 3;
 		l->strands = (GroomStrand *) take_list (lists, k, "strands", (gsize) l->n_strands * (sizeof (GroomStrand) / 4));
 		l->points = (GroomV3 *) take_list (lists, k, "points", n);
@@ -1478,17 +1482,40 @@ _lrg_groom_grow_file (const gchar       *path,
 {
 	LrgAssetCache          *cache = lrg_asset_cache_get_default ();
 	g_autoptr(LrgAssetKey)  key = lrg_asset_key_new ("groom", COAT_VERSION);
-	g_autoptr(LrgGroom)     groom = lrg_groom_new_from_file (path, error);
+	g_autoptr(LrgMeshData)  combed = NULL;
+	g_autoptr(LrgHairStyle) style = NULL;
+	g_autoptr(LrgGroom)     groom = NULL;
 	g_autoptr(GBytes)       ground = NULL;
 	g_autoptr(GBytes)       bytes = NULL;
 	LrgGroomCoat           *coat = NULL;
-	gboolean                known;
+	GError                 *problem = NULL;
+	gboolean                known, is_style = FALSE;
 
+	/* "style:bob" or "my.hair.yaml#bob": hair laid on this head */
+	style = _lrg_hair_style_new_for_path (path, &is_style, &problem);
+	if (style != NULL)
+		groom = lrg_hair_style_to_groom (style, skin, &combed, &problem);
+	else if (!is_style)
+		groom = lrg_groom_new_from_file (path, &problem);
 	if (groom == NULL)
+	{
+		g_propagate_error (error, problem);
 		return NULL;
+	}
+	if (combed != NULL)
+		skin = combed;
 	ground = _lrg_mesh_data_encode_plain (skin, NULL, 0);
 	lrg_asset_key_add_data (key, g_bytes_get_data (ground, NULL), g_bytes_get_size (ground));
-	known = lrg_asset_key_add_file (key, path);
+	if (is_style)
+	{
+		g_autofree gchar *text = lrg_groom_save_to_data (groom, NULL, NULL);
+
+		known = text != NULL;
+		if (known)
+			lrg_asset_key_add_data (key, text, strlen (text));
+	}
+	else
+		known = lrg_asset_key_add_file (key, path);
 	if (known)
 		bytes = lrg_asset_cache_load (cache, key);
 	if (bytes != NULL)

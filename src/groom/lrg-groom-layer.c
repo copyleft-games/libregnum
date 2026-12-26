@@ -31,6 +31,27 @@ lrg_groom_kind_get_type (void)
 	return (GType) type_id;
 }
 
+GType
+lrg_groom_tied_get_type (void)
+{
+	static gsize type_id = 0;
+
+	if (g_once_init_enter (&type_id))
+	{
+		static const GEnumValue values[] = {
+			{ LRG_GROOM_TIED_NONE, "LRG_GROOM_TIED_NONE", "none" },
+			{ LRG_GROOM_TIED_TAIL, "LRG_GROOM_TIED_TAIL", "tail" },
+			{ LRG_GROOM_TIED_BRAID, "LRG_GROOM_TIED_BRAID", "braid" },
+			{ LRG_GROOM_TIED_BUN, "LRG_GROOM_TIED_BUN", "bun" },
+			{ 0, NULL, NULL }
+		};
+		GType type = g_enum_register_static ("LrgGroomTied", values);
+
+		g_once_init_leave (&type_id, type);
+	}
+	return (GType) type_id;
+}
+
 /* ==========================================================================
  * LrgGroomGuide
  * ========================================================================== */
@@ -313,6 +334,12 @@ static const GroomField fields[] = {
 	{ "gravity-direction", GROOM_FIELD_VEC3, F (gravity_direction), -1e6, 1e6, 0, -1, 0, NULL, "Down" },
 	{ "collide", GROOM_FIELD_BOOLEAN, F (collide), 0, 1, 1, 0, 0, NULL, "Keep strands out of the skin" },
 	{ "skin-offset", GROOM_FIELD_FLOAT, F (skin_offset), 0, 1e6, 0.01, 0, 0, NULL, "Distance strands and feathers keep from the skin" },
+	{ "guide-lengths", GROOM_FIELD_BOOLEAN, F (guide_lengths), 0, 1, 0, 0, 0, NULL, "Strands are as long as the hand-made guides round them, not as length says" },
+	{ "keep-parting", GROOM_FIELD_FLOAT, F (keep_parting), 0, 1, 0, 0, 0, NULL, "How little a strand follows guides that go another way than the nearest" },
+
+	{ "hold", GROOM_FIELD_FLOAT, F (hold), 0, 20, 0, 0, 0, NULL, "How hard hair that swings is drawn back to how it was combed, by its weight: gel, spray" },
+	{ "tied", GROOM_FIELD_ENUM, F (tied), 0, 0, LRG_GROOM_TIED_NONE, 0, 0, lrg_groom_tied_get_type, "What holds hair that swings besides its roots" },
+	{ "tie-at", GROOM_FIELD_VEC3, F (tie_at), -1e6, 1e6, 0, 0, 0, NULL, "Where it is tied" },
 
 	{ "overlap", GROOM_FIELD_FLOAT, F (overlap), 0.1, 100, 8, 0, 0, NULL, "Feathers over each point of the skin" },
 	{ "loft", GROOM_FIELD_FLOAT, F (loft), 0, 2, 0.09, 0, 0, NULL, "Height of a feather's tip over the skin, as a part of its length" },

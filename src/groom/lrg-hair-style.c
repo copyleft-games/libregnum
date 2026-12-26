@@ -1,0 +1,951 @@
+/* lrg-hair-style.c
+ *
+ * Copyright 2026 Ben Doty
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * Lays hair on a head.  The hairline is known by the angles at which one sees it from the
+ * middle of the skull; from each place above it a guide is led as hair goes: over the skull,
+ * on top of what grows further down, then by its weight, or to where it is tied.
+ */
+
+#include "config.h"
+
+#include <math.h>
+#include <string.h>
+
+#include "lrg-groom-private.h"
+#include "lrg-hair-style-private.h"
+#include "../core/lrg-data-loader.h"
+#include "../core/lrg-registry.h"
+#include "../substance/lrg-substance-private.h"
+
+#define GUIDES   (520u)      /* directions looked at round the skull */
+#define DEG      (0.017453293f)
+#define STEP     (0.006f)    /* m */
+#define LONGEST  (1.2f)      /* m */
+#define SITS     (0.045f)    /* m in which gravity turns a tail down: (E I / weight)^(1/3) of a hair, Goldstein and others 2012 */
+#define LINE     (260u)      /* most points of a guide on its way */
+
+GType
+lrg_hair_fall_get_type (void)
+{
+	static gsize type_id = 0;
+
+	if (g_once_init_enter (&type_id))
+	{
+		static const GEnumValue values[] = {
+			{ LRG_HAIR_FALL_DOWN, "LRG_HAIR_FALL_DOWN", "down" },
+			{ LRG_HAIR_FALL_BACK, "LRG_HAIR_FALL_BACK", "back" },
+			{ LRG_HAIR_FALL_TAIL, "LRG_HAIR_FALL_TAIL", "tail" },
+			{ LRG_HAIR_FALL_BRAID, "LRG_HAIR_FALL_BRAID", "braid" },
+			{ LRG_HAIR_FALL_BUN, "LRG_HAIR_FALL_BUN", "bun" },
+			{ 0, NULL, NULL }
+		};
+		GType type = g_enum_register_static ("LrgHairFall", values);
+
+		g_once_init_leave (&type_id, type);
+	}
+	return (GType) type_id;
+}
+
+struct _LrgHairStyle
+{
+	GObject  parent_instance;
+	gchar   *name;
+	gchar   *title;
+	gint     fall;
+	gfloat   ends;
+	gfloat   part;
+	gfloat   sweep;
+	gfloat   layers;
+	gfloat   volume;
+	gfloat   lift;
+	gfloat   fringe;
+	gfloat   fringe_length;
+	gfloat   top_length;
+	gfloat   side_length;
+	gfloat   tie_height;
+	gfloat   tail_length;
+	gfloat   wave;
+	gfloat   wave_length;
+	gfloat   wave_random;
+	gfloat   clump;
+	gfloat   clump_size;
+	gfloat   frizz;
+	gfloat   hold;
+	guint    strands;
+	gfloat   width;
+	guint    segments;
+	gfloat   root_color[3];
+	gfloat   tip_color[3];
+	gfloat   color_random;
+	gfloat   roughness;
+	guint    seed;
+};
+
+#define F(member) G_STRUCT_OFFSET (LrgHairStyle, member)
+
+static const GroomField fields[] = {
+	{ "name", GROOM_FIELD_STRING, F (name), 0, 0, 0, 0, 0, NULL, "What it is asked for by" },
+	{ "title", GROOM_FIELD_STRING, F (title), 0, 0, 0, 0, 0, NULL, "What it is called" },
+	{ "fall", GROOM_FIELD_ENUM, F (fall), 0, 0, LRG_HAIR_FALL_DOWN, 0, 0, lrg_hair_fall_get_type, "Where hair goes" },
+	{ "ends", GROOM_FIELD_FLOAT, F (ends), 0.02, 2, 0.36, 0, 0, NULL, "m below the top of the head at which it is cut" },
+	{ "part", GROOM_FIELD_FLOAT, F (part), -1, 1, 0, 0, 0, NULL, "Where it is parted: 0 the middle, 1 above the right ear" },
+	{ "sweep", GROOM_FIELD_FLOAT, F (sweep), -1, 1, 0.35, 0, 0, NULL, "How far it is combed out of the face" },
+	{ "layers", GROOM_FIELD_FLOAT, F (layers), 0, 1, 0.15, 0, 0, NULL, "How much shorter hair from the top is; 0: all ends at one height" },
+	{ "volume", GROOM_FIELD_FLOAT, F (volume), 0, 0.2, 0.016, 0, 0, NULL, "m that the hair from the top lies above the head" },
+	{ "lift", GROOM_FIELD_FLOAT, F (lift), 0, 85, 30, 0, 0, NULL, "Degrees at which it leaves the skin" },
+	{ "fringe", GROOM_FIELD_FLOAT, F (fringe), 0, 1, 0, 0, 0, NULL, "How wide a fringe is, 1: from temple to temple" },
+	{ "fringe-length", GROOM_FIELD_FLOAT, F (fringe_length), 0.01, 0.3, 0.06, 0, 0, NULL, "m that it hangs below the hairline" },
+	{ "top-length", GROOM_FIELD_FLOAT, F (top_length), 0.003, 1, 0.09, 0, 0, NULL, "Length on top of hair that is combed back" },
+	{ "side-length", GROOM_FIELD_FLOAT, F (side_length), 0.003, 1, 0.03, 0, 0, NULL, "And at the sides" },
+	{ "tie-height", GROOM_FIELD_FLOAT, F (tie_height), 0, 1, 0.4, 0, 0, NULL, "Where it is tied: 0 at the nape, 1 on the crown" },
+	{ "tail-length", GROOM_FIELD_FLOAT, F (tail_length), 0.02, 1, 0.32, 0, 0, NULL, "m from there on" },
+	{ "wave", GROOM_FIELD_FLOAT, F (wave), 0, 0.05, 0, 0, 0, NULL, "m that a wave or a curl swings out" },
+	{ "wave-length", GROOM_FIELD_FLOAT, F (wave_length), 0.005, 1, 0.1, 0, 0, NULL, "m from wave to wave" },
+	{ "wave-random", GROOM_FIELD_FLOAT, F (wave_random), 0, 1, 0.12, 0, 0, NULL, "0: whole locks wave together, 1: each hair" },
+	{ "clump", GROOM_FIELD_FLOAT, F (clump), 0, 1, 0.45, 0, 0, NULL, "How far ends gather into locks" },
+	{ "clump-size", GROOM_FIELD_FLOAT, F (clump_size), 0, 0.2, 0.014, 0, 0, NULL, "m between locks" },
+	{ "frizz", GROOM_FIELD_FLOAT, F (frizz), 0, 0.05, 0.001, 0, 0, NULL, "m that single hairs stray" },
+	{ "hold", GROOM_FIELD_FLOAT, F (hold), 0, 20, 0, 0, 0, NULL, "What a product does: draws hair back to the style, by its weight" },
+	{ "strands", GROOM_FIELD_UINT, F (strands), 100, 500000, 34000, 0, 0, NULL, "Strands that are drawn" },
+	{ "width", GROOM_FIELD_FLOAT, F (width), 0.00002, 0.01, 0.00045, 0, 0, NULL, "Their width, m; a hair has 0.00007" },
+	{ "segments", GROOM_FIELD_UINT, F (segments), 4, 128, 24, 0, 0, NULL, "Pieces of a strand" },
+	{ "root-color", GROOM_FIELD_VEC3, F (root_color), 0, 1, 0.016, 0.0075, 0.0038, NULL, "Linear colour at the root" },
+	{ "tip-color", GROOM_FIELD_VEC3, F (tip_color), 0, 1, 0.038, 0.018, 0.0085, NULL, "At the tip" },
+	{ "color-random", GROOM_FIELD_FLOAT, F (color_random), 0, 1, 0.22, 0, 0, NULL, "How much hairs differ in brightness" },
+	{ "roughness", GROOM_FIELD_FLOAT, F (roughness), 0, 1, 0.42, 0, 0, NULL, "0.3 shines, 0.6 is dull" },
+	{ "seed", GROOM_FIELD_UINT, F (seed), 0, G_MAXUINT32, 1, 0, 0, NULL, "Another one gives another head of the same style" },
+};
+
+#undef F
+
+G_DEFINE_FINAL_TYPE (LrgHairStyle, lrg_hair_style, G_TYPE_OBJECT)
+
+static void
+lrg_hair_style_get_property (GObject    *object,
+                             guint       prop_id,
+                             GValue     *value,
+                             GParamSpec *pspec)
+{
+	if (prop_id >= 1 && prop_id <= G_N_ELEMENTS (fields))
+		_lrg_groom_field_get (object, &fields[prop_id - 1], value);
+	else
+		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
+}
+
+static void
+lrg_hair_style_set_property (GObject      *object,
+                             guint         prop_id,
+                             const GValue *value,
+                             GParamSpec   *pspec)
+{
+	if (prop_id >= 1 && prop_id <= G_N_ELEMENTS (fields))
+		_lrg_groom_field_set (object, &fields[prop_id - 1], value, pspec);
+	else
+		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
+}
+
+static void
+lrg_hair_style_finalize (GObject *object)
+{
+	_lrg_groom_fields_clear (object, fields, G_N_ELEMENTS (fields));
+	G_OBJECT_CLASS (lrg_hair_style_parent_class)->finalize (object);
+}
+
+static void
+lrg_hair_style_class_init (LrgHairStyleClass *klass)
+{
+	GObjectClass *object_class = G_OBJECT_CLASS (klass);
+
+	object_class->get_property = lrg_hair_style_get_property;
+	object_class->set_property = lrg_hair_style_set_property;
+	object_class->finalize = lrg_hair_style_finalize;
+	_lrg_groom_fields_install (object_class, fields, G_N_ELEMENTS (fields), 1);
+}
+
+static void
+lrg_hair_style_init (LrgHairStyle *self)
+{
+	_lrg_groom_fields_init (self, fields, G_N_ELEMENTS (fields));
+}
+
+LrgHairStyle *
+lrg_hair_style_new (void)
+{
+	return (LrgHairStyle *) g_object_new (LRG_TYPE_HAIR_STYLE, NULL);
+}
+
+/* ==========================================================================
+ * Files: a list of styles
+ * ========================================================================== */
+
+#define HAIR_TYPE_STYLES (hair_styles_get_type ())
+G_DECLARE_FINAL_TYPE (HairStyles, hair_styles, HAIR, STYLES, GObject)
+
+struct _HairStyles
+{
+	GObject     parent_instance;
+	GListStore *styles;
+};
+
+G_DEFINE_FINAL_TYPE (HairStyles, hair_styles, G_TYPE_OBJECT)
+
+static void
+hair_styles_get_property (GObject    *object,
+                          guint       prop_id,
+                          GValue     *value,
+                          GParamSpec *pspec)
+{
+	if (prop_id == 1)
+		g_value_set_object (value, HAIR_STYLES (object)->styles);
+	else
+		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
+}
+
+static void
+hair_styles_finalize (GObject *object)
+{
+	g_object_unref (HAIR_STYLES (object)->styles);
+	G_OBJECT_CLASS (hair_styles_parent_class)->finalize (object);
+}
+
+static void
+hair_styles_class_init (HairStylesClass *klass)
+{
+	GObjectClass *object_class = G_OBJECT_CLASS (klass);
+	GParamSpec   *spec = g_param_spec_object ("styles", NULL, NULL, G_TYPE_LIST_MODEL, G_PARAM_READABLE | G_PARAM_STATIC_STRINGS);
+
+	object_class->get_property = hair_styles_get_property;
+	object_class->finalize = hair_styles_finalize;
+	lrg_data_loader_set_param_item_type (spec, LRG_TYPE_HAIR_STYLE);
+	g_object_class_install_property (object_class, 1, spec);
+}
+
+static void
+hair_styles_init (HairStyles *self)
+{
+	self->styles = g_list_store_new (LRG_TYPE_HAIR_STYLE);
+}
+
+static LrgDataLoader *
+new_loader (void)
+{
+	g_autoptr(LrgRegistry)  registry = lrg_registry_new ();
+	LrgDataLoader          *loader = lrg_data_loader_new ();
+
+	lrg_registry_register (registry, "hair-styles", HAIR_TYPE_STYLES);
+	lrg_registry_register (registry, "hair-style", LRG_TYPE_HAIR_STYLE);
+	lrg_data_loader_set_registry (loader, registry);
+	return loader;
+}
+
+static LrgHairStyle *
+pick (HairStyles   *all,
+      const gchar  *source,
+      const gchar  *name,
+      GError      **error)
+{
+	const guint n = g_list_model_get_n_items (G_LIST_MODEL (all->styles));
+	guint       i;
+
+	for (i = 0; i < n; i++)
+	{
+		g_autoptr(LrgHairStyle) one = (LrgHairStyle *) g_list_model_get_item (G_LIST_MODEL (all->styles), i);
+
+		if (_lrg_groom_fields_problem (one) != NULL)
+		{
+			g_set_error (error, LRG_DATA_LOADER_ERROR, LRG_DATA_LOADER_ERROR_PROPERTY, "%s: /styles/%u/%s", source, i, _lrg_groom_fields_problem (one));
+			return NULL;
+		}
+		if (name == NULL || g_strcmp0 (one->name, name) == 0)
+			return (LrgHairStyle *) g_steal_pointer (&one);
+	}
+	g_set_error (error, LRG_DATA_LOADER_ERROR, LRG_DATA_LOADER_ERROR_PROPERTY, "%s: there is no hair style \"%s\"", source, name != NULL ? name : "");
+	return NULL;
+}
+
+LrgHairStyle *
+lrg_hair_style_new_from_file (const gchar  *path,
+                              const gchar  *name,
+                              GError      **error)
+{
+	g_autoptr(LrgDataLoader) loader = NULL;
+	g_autoptr(HairStyles)    all = NULL;
+
+	g_return_val_if_fail (path != NULL, NULL);
+	loader = new_loader ();
+	all = (HairStyles *) lrg_data_loader_load_composite_file (loader, path, HAIR_TYPE_STYLES, error);
+	return all != NULL ? pick (all, path, name, error) : NULL;
+}
+
+LrgHairStyle *
+lrg_hair_style_new_from_data (const gchar  *data,
+                              gssize        length,
+                              const gchar  *name,
+                              GError      **error)
+{
+	g_autoptr(LrgDataLoader) loader = NULL;
+	g_autoptr(HairStyles)    all = NULL;
+
+	g_return_val_if_fail (data != NULL, NULL);
+	loader = new_loader ();
+	all = (HairStyles *) lrg_data_loader_load_composite_data (loader, data, length, HAIR_TYPE_STYLES, NULL, error);
+	return all != NULL ? pick (all, "hair styles", name, error) : NULL;
+}
+
+gchar *
+lrg_hair_style_save_to_data (LrgHairStyle  *self,
+                             GError       **error)
+{
+	g_autoptr(LrgDataLoader) loader = NULL;
+	g_autoptr(HairStyles)    all = NULL;
+
+	g_return_val_if_fail (LRG_IS_HAIR_STYLE (self), NULL);
+	loader = new_loader ();
+	all = (HairStyles *) g_object_new (HAIR_TYPE_STYLES, NULL);
+	g_list_store_append (all->styles, self);
+	return lrg_data_loader_save_to_data (loader, G_OBJECT (all), NULL, error);
+}
+
+/* beside the engine's materials */
+static gchar *
+preset_file (void)
+{
+	g_autofree gchar *materials = _lrg_substance_library_find_engine_folder ();
+	g_autofree gchar *data = materials != NULL ? g_path_get_dirname (materials) : NULL;
+
+	return data != NULL ? g_build_filename (data, "hair", "styles.hair.yaml", NULL) : NULL;
+}
+
+LrgHairStyle *
+lrg_hair_style_new_preset (const gchar  *name,
+                           GError      **error)
+{
+	g_autofree gchar *path = preset_file ();
+
+	g_return_val_if_fail (name != NULL, NULL);
+	if (path == NULL)
+	{
+		g_set_error (error, LRG_DATA_LOADER_ERROR, LRG_DATA_LOADER_ERROR_PROPERTY, "The hair styles of the engine are not there (data/hair/styles.hair.yaml)");
+		return NULL;
+	}
+	return lrg_hair_style_new_from_file (path, name, error);
+}
+
+gchar **
+lrg_hair_style_list_presets (void)
+{
+	g_autofree gchar        *path = preset_file ();
+	g_autoptr(LrgDataLoader) loader = new_loader ();
+	g_autoptr(HairStyles)    all = path != NULL ? (HairStyles *) lrg_data_loader_load_composite_file (loader, path, HAIR_TYPE_STYLES, NULL) : NULL;
+	GPtrArray               *names = g_ptr_array_new ();
+	guint                    i;
+
+	for (i = 0; all != NULL && i < g_list_model_get_n_items (G_LIST_MODEL (all->styles)); i++)
+	{
+		g_autoptr(LrgHairStyle) one = (LrgHairStyle *) g_list_model_get_item (G_LIST_MODEL (all->styles), i);
+
+		g_ptr_array_add (names, g_strdup (one->name != NULL ? one->name : ""));
+	}
+	g_ptr_array_add (names, NULL);
+	return (gchar **) g_ptr_array_free (names, FALSE);
+}
+
+/* "style:NAME" for a preset, "FILE#NAME" for one of a file, with a folder before the first */
+LrgHairStyle *
+_lrg_hair_style_new_for_path (const gchar  *path,
+                              gboolean     *out_is_style,
+                              GError      **error)
+{
+	const gchar *slash = strrchr (path, G_DIR_SEPARATOR), *last = slash != NULL ? slash + 1 : path;
+	const gchar *hash = strrchr (last, '#');
+
+	*out_is_style = TRUE;
+	if (g_str_has_prefix (last, "style:"))
+		return lrg_hair_style_new_preset (last + strlen ("style:"), error);
+	if (hash != NULL)
+	{
+		g_autofree gchar *file = g_strndup (path, (gsize) (hash - path));
+
+		return lrg_hair_style_new_from_file (file, hash + 1, error);
+	}
+	*out_is_style = FALSE;
+	return NULL;
+}
+
+/* ==========================================================================
+ * A head
+ * ========================================================================== */
+
+typedef struct
+{
+	LrgMeshSurface *surface;
+	GroomV3         middle;     /* of the skull */
+	gfloat          top;
+	gfloat          size;       /* 1 for a head 20 cm deep */
+} Skull;
+
+/* degrees from the front, and how high above the middle of the skull hair begins there; read
+ * off heads of the examples, a guess for others */
+static const gfloat hairline[][2] = {
+	{ 0.0f, 33.0f }, { 22.0f, 35.0f }, { 42.0f, 27.0f }, { 58.0f, 15.0f }, { 72.0f, 5.0f }, { 88.0f, 2.0f },
+	{ 104.0f, -4.0f }, { 118.0f, -22.0f }, { 140.0f, -36.0f }, { 180.0f, -42.0f }
+};
+
+static gfloat
+hairline_at (gfloat round)
+{
+	guint i;
+
+	round = fabsf (round);
+	for (i = 1; i + 1 < G_N_ELEMENTS (hairline) && hairline[i][0] < round; i++)
+		;
+	return hairline[i - 1][1] + (hairline[i][1] - hairline[i - 1][1]) * CLAMP ((round - hairline[i - 1][0]) / (hairline[i][0] - hairline[i - 1][0]), 0.0f, 1.0f);
+}
+
+/* degrees above the hairline, below 0 beneath it; and the two angles */
+static gfloat
+above_hairline (const Skull *skull,
+                GroomV3      p,
+                gfloat      *out_round,
+                gfloat      *out_high)
+{
+	const GroomV3 d = gv_unit_or (gv_sub (p, skull->middle), gv (0.0f, 1.0f, 0.0f));
+	const gfloat  round = atan2f (d.z, d.x) / DEG, high = asinf (CLAMP (d.y, -1.0f, 1.0f)) / DEG;
+
+	if (out_round != NULL)
+		*out_round = round;
+	if (out_high != NULL)
+		*out_high = high;
+	return high - hairline_at (round);
+}
+
+static gboolean
+find_skull (Skull             *skull,
+            const LrgMeshData *head,
+            GError           **error)
+{
+	const gfloat *p = lrg_mesh_data_get_positions (head, NULL);
+	const guint   n = lrg_mesh_data_get_n_vertices (head);
+	gfloat        front = -G_MAXFLOAT, back = G_MAXFLOAT, left = G_MAXFLOAT, right = -G_MAXFLOAT;
+	guint         i;
+
+	memset (skull, 0, sizeof *skull);
+	skull->top = -G_MAXFLOAT;
+	for (i = 0; i < n; i++)
+		skull->top = MAX (skull->top, p[3 * i + 1]);
+	/* as deep as it is 7 to 11 cm below the top: forehead to the back of the head */
+	for (i = 0; i < n; i++)
+		if (p[3 * i + 1] < skull->top - 0.06f && p[3 * i + 1] > skull->top - 0.10f)
+		{
+			front = MAX (front, p[3 * i]);
+			back = MIN (back, p[3 * i]);
+			right = MAX (right, p[3 * i + 2]);
+			left = MIN (left, p[3 * i + 2]);
+		}
+	if (!(front - back > 0.05f) || !(front - back < 0.6f))
+	{
+		g_set_error (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_INVALID, "A hair style needs a head in metres with its top up");
+		return FALSE;
+	}
+	skull->size = 0.5f * (front - back) / 0.1f;
+	skull->middle = gv (0.5f * (front + back), skull->top - 0.095f * skull->size, 0.5f * (left + right));
+	skull->surface = lrg_mesh_surface_new (head, NULL, error);
+	return skull->surface != NULL;
+}
+
+/* ==========================================================================
+ * Guides
+ * ========================================================================== */
+
+typedef struct
+{
+	GroomV3 at[LINE];
+	guint   n;
+	guint   tie;         /* the point at which it is tied, 0: nowhere */
+} Way;
+
+typedef struct
+{
+	LrgHairStyle *style;
+	Skull         skull;
+	GroomV3       tie;
+	GroomV3       tie_out;    /* away from the head there */
+	GArray       *tail;       /* GroomV3: the middle of the tail, STEP apart */
+} Laying;
+
+static GroomV3
+nearest_skin (const Laying *l,
+              GroomV3       p,
+              GroomV3      *out_normal,
+              gfloat       *out_over)
+{
+	gfloat       q[3];
+	LrgMeshPoint near;
+
+	gv_store (q, p);
+	if (!lrg_mesh_surface_closest_point (l->skull.surface, q, G_MAXFLOAT, &near))
+	{
+		*out_normal = gv (0.0f, 1.0f, 0.0f);
+		*out_over = 1.0f;
+		return p;
+	}
+	*out_normal = gv_load (near.normal);
+	*out_over = near.backface ? -near.distance : near.distance;
+	/* beside an edge the way out is straight away from it */
+	if (!near.backface && near.distance > 1e-4f)
+		*out_normal = gv_scale (gv_sub (p, gv_load (near.position)), 1.0f / near.distance);
+	return gv_load (near.position);
+}
+
+static void
+add_point (Way    *way,
+           GroomV3 p)
+{
+	if (way->n < LINE)
+		way->at[way->n++] = p;
+}
+
+/* the nearest place on the line of the parting, that ends at the whorl */
+static GroomV3
+parting_at (const Laying *l,
+            GroomV3       root)
+{
+	const gfloat s = l->skull.size;
+
+	return gv (MAX (root.x, l->skull.middle.x - 0.045f * s), l->skull.top, l->skull.middle.z + l->style->part * 0.055f * s);
+}
+
+/* Leads a hair from @p on: @wish says where it wants to go, by the normal of the skin below;
+ * it lies @over the skin.  Returns the new direction. */
+static GroomV3
+go_on (const Laying *l,
+       GroomV3      *p,
+       GroomV3       dir,
+       GroomV3       wish,
+       gfloat        bend,
+       gfloat        over)
+{
+	GroomV3 normal;
+	gfloat  now;
+
+	(void) nearest_skin (l, *p, &normal, &now);
+	/* near the head it goes along it */
+	if (now < over + 0.02f && gv_dot (wish, normal) < 0.0f)
+		wish = gv_unit_or (gv_reject (wish, normal), wish);
+	dir = gv_unit_or (gv_mix (dir, gv_unit_or (wish, dir), bend), wish);
+	*p = gv_mad (*p, dir, STEP);
+	(void) nearest_skin (l, *p, &normal, &now);
+	if (now < over)
+	{
+		*p = gv_mad (*p, normal, MIN (over - now, now < 0.002f ? 1.0f : 0.5f * STEP));
+		if (gv_dot (dir, normal) < 0.0f)
+			dir = gv_unit_or (gv_reject (dir, normal), dir);
+	}
+	return dir;
+}
+
+static void
+lay_down (const Laying *l,
+          GroomV3       root,
+          GroomV3       normal,
+          guint32       key,
+          Way          *way)
+{
+	const LrgHairStyle *s = l->style;
+	const gfloat        size = l->skull.size;
+	const GroomV3       from = parting_at (l, root);
+	GroomV3             out = gv (root.x - from.x, 0.0f, root.z - from.z), p = root, dir;
+	gfloat              round, high, inside = above_hairline (&l->skull, root, &round, &high), gone = 0.0f, end, upper;
+	/* 1 at the parting, 0 at the hairline of neck and sides: what grows higher lies on top */
+	gfloat              top;
+	const gboolean      fringe = s->fringe > 0.0f && fabsf (round) < 58.0f * s->fringe && inside < 30.0f;
+
+	top = 1.0f - CLAMP (gv_len (gv_sub (root, from)) / (0.15f * size), 0.0f, 1.0f);
+	out = gv_unit_or (out, gv (0.0f, 0.0f, root.z >= from.z ? 1.0f : -1.0f));
+	upper = 0.0025f + s->volume * (0.25f + 0.75f * top);
+	end = l->skull.top - s->ends + s->layers * 0.55f * s->ends * top + 0.004f * groom_rnd2 (key, 2);
+	if (fringe)
+	{
+		/* forwards and down, to the eyebrows or where one wants it */
+		out = gv (1.0f, 0.0f, 0.25f * out.z);
+		end = l->skull.middle.y + sinf (33.0f * DEG) * 0.095f * size - s->fringe_length + 0.003f * groom_rnd2 (key, 3);
+		upper = 0.003f + 0.6f * s->volume * CLAMP (inside / 30.0f, 0.0f, 1.0f);
+	}
+	else
+		out = gv_unit_or (gv_add (out, gv (-s->sweep * (0.4f + 0.6f * top), 0.0f, 0.0f)), out);
+	dir = gv_unit_or (gv_add (gv_scale (gv_unit_or (gv_reject (out, normal), out), cosf (s->lift * DEG)), gv_scale (normal, sinf (s->lift * DEG))), normal);
+	add_point (way, p);
+	while (gone < LONGEST && way->n < LINE)
+	{
+		const gfloat still = expf (-gone / (0.05f * size));
+		GroomV3      wish = gv_mad (gv (0.0f, -1.0f, 0.0f), out, 1.6f * still);
+
+		/* past the temples and not over the eyes: on the forehead it goes aside and back, below
+		 * that it keeps out of the face */
+		if (!fringe && p.x > l->skull.middle.x + 0.03f * size && fabsf (p.z - l->skull.middle.z) < 0.078f * size)
+		{
+			const gfloat aside = out.z >= 0.0f ? 1.0f : -1.0f;
+
+			wish = p.y > l->skull.middle.y - 0.02f * size ? gv (-0.35f - 1.1f * MAX (s->sweep, 0.0f), -0.22f, aside) :
+			       gv_add (wish, gv (-1.4f * MAX (s->sweep, 0.0f), 0.0f, 1.3f * aside));
+		}
+		dir = go_on (l, &p, dir, wish, 0.28f, upper * groom_smooth (0.0f, 0.03f, gone));
+		gone += STEP;
+		add_point (way, p);
+		if (p.y < end)
+			break;
+	}
+}
+
+static void
+lay_back (const Laying *l,
+          GroomV3       root,
+          GroomV3       normal,
+          guint32       key,
+          Way          *way)
+{
+	const LrgHairStyle *s = l->style;
+	gfloat              round, high, length, gone = 0.0f, upper, top;
+	GroomV3             p = root, dir, wish;
+
+	(void) above_hairline (&l->skull, root, &round, &high);
+	top = groom_smooth (18.0f, 48.0f, high);
+	length = (s->side_length + (s->top_length - s->side_length) * top) * (1.0f - 0.12f * groom_rnd (key, 2));
+	upper = 0.002f + s->volume * top * (0.55f + 0.45f * cosf (round * DEG));
+	/* back over the top, down at the sides and at the back */
+	wish = gv (-1.0f * (0.35f + 0.65f * top) * (fabsf (round) > 120.0f ? 0.3f : 1.0f), -0.75f * (1.0f - 0.7f * top), -s->part * top * 0.9f);
+	dir = gv_unit_or (gv_add (gv_scale (gv_unit_or (gv_reject (wish, normal), wish), cosf (s->lift * DEG)), gv_scale (normal, sinf (s->lift * DEG))), normal);
+	add_point (way, p);
+	while (gone < length && way->n < LINE)
+	{
+		dir = go_on (l, &p, dir, gv_mad (wish, gv (0.0f, -1.0f, 0.0f), gone / 0.2f), 0.16f, upper * groom_smooth (0.0f, 0.035f, gone));
+		gone += STEP;
+		add_point (way, p);
+	}
+}
+
+/* The middle of a tail: away from the head and then down, by the length in which the weight
+ * of a hair wins over its stiffness; and off the neck. */
+static void
+lay_tail (Laying *l)
+{
+	const LrgHairStyle *s = l->style;
+	const gfloat        e = (-22.0f + 84.0f * s->tie_height) * DEG, far = 0.5f;
+	const gfloat        wide = s->fall == LRG_HAIR_FALL_BRAID ? 0.017f : 0.014f;
+	gfloat              from[3], way[3], gone = 0.0f;
+	LrgMeshPoint        hit;
+	GroomV3             p, dir;
+
+	/* from outside, for from within one meets the ears first */
+	gv_store (way, gv (cosf (e), -sinf (e), 0.0f));
+	gv_store (from, gv_mad (l->skull.middle, gv_load (way), -far));
+	if (lrg_mesh_surface_ray_cast (l->skull.surface, from, way, far, &hit))
+	{
+		l->tie = gv_load (hit.position);
+		l->tie_out = gv_scale (gv_load (way), -1.0f);
+	}
+	else
+	{
+		l->tie = gv_mad (l->skull.middle, gv_load (way), -0.1f * l->skull.size);
+		l->tie_out = gv_scale (gv_load (way), -1.0f);
+	}
+	l->tie = gv_mad (l->tie, l->tie_out, 0.008f + 0.5f * s->volume);
+	l->tail = g_array_new (FALSE, FALSE, sizeof (GroomV3));
+	p = l->tie;
+	dir = gv_unit_or (gv_add (l->tie_out, gv (0.0f, 0.15f, 0.0f)), l->tie_out);
+	g_array_append_val (l->tail, p);
+	while (gone < s->tail_length)
+	{
+		GroomV3 normal;
+		gfloat  now;
+
+		dir = gv_unit_or (gv_mad (dir, gv (0.0f, -1.0f, 0.0f), STEP / SITS * 1.4f), dir);
+		p = gv_mad (p, dir, STEP);
+		(void) nearest_skin (l, p, &normal, &now);
+		if (now < wide)
+		{
+			p = gv_mad (p, normal, wide - now);
+			dir = gv_unit_or (gv_reject (dir, normal), dir);
+		}
+		g_array_append_val (l->tail, p);
+		gone += STEP;
+	}
+}
+
+static void
+lay_tied (const Laying *l,
+          GroomV3       root,
+          GroomV3       normal,
+          guint32       key,
+          Way          *way)
+{
+	const LrgHairStyle *s = l->style;
+	GroomV3             p = root, dir, side, up, middle, before;
+	gfloat              gone = 0.0f, round, high, inside = above_hairline (&l->skull, root, &round, &high);
+	gfloat              come, r;
+	const gfloat        upper = 0.003f + s->volume * CLAMP (inside / 40.0f, 0.15f, 1.0f);
+	guint               i, strand;
+
+	dir = gv_unit_or (gv_add (gv_unit_or (gv_reject (gv_sub (l->tie, root), normal), normal), gv_scale (normal, tanf (MIN (s->lift, 60.0f) * DEG))), normal);
+	add_point (way, p);
+	while (gone < 0.45f && way->n < LINE - 100u)
+	{
+		const GroomV3 to = gv_sub (l->tie, p);
+		const gfloat  left = gv_len (to);
+
+		if (left < 1.2f * STEP)
+			break;
+		/* the last centimetres it comes down to the tie */
+		dir = go_on (l, &p, dir, gv_scale (to, 1.0f / left), left < 0.03f ? 0.6f : 0.4f, MIN (upper * groom_smooth (0.0f, 0.03f, gone), 0.004f + 0.4f * left));
+		gone += STEP;
+		add_point (way, p);
+	}
+	way->tie = way->n;
+	/* round the tie each stays on the side from which it came */
+	side = gv_unit_or (gv_cross (gv (0.0f, 1.0f, 0.0f), l->tie_out), gv (0.0f, 0.0f, 1.0f));
+	up = gv_cross (l->tie_out, side);
+	{
+		const GroomV3 came = gv_sub (root, l->tie);
+
+		come = atan2f (gv_dot (came, up), gv_dot (came, side)) + 0.25f * groom_rnd2 (key, 4);
+	}
+	r = 0.35f + 0.65f * sqrtf (groom_rnd (key, 5));
+	/* three strands of a braid, each from its own third of the head */
+	strand = come > 0.5236f && come < 2.6180f ? 1u : cosf (come) > 0.0f ? 0u : 2u;
+	before = l->tie_out;
+	/* no two are as long: it ends in a point, while a braid is tied once more */
+	for (i = 1; i < (guint) ((gfloat) l->tail->len * (s->fall == LRG_HAIR_FALL_TAIL ? 1.0f - 0.38f * groom_rnd (key, 8) * groom_rnd (key, 8) - 0.12f * r : 1.0f)) && way->n < LINE; i++)
+	{
+		const gfloat  t = (gfloat) i * STEP;
+		const GroomV3 now = g_array_index (l->tail, GroomV3, i), last = g_array_index (l->tail, GroomV3, i - 1);
+		const GroomV3 ahead = gv_unit_or (gv_sub (now, last), before);
+		GroomV3       at;
+
+		side = gv_carry (side, before, ahead);
+		up = gv_carry (up, before, ahead);
+		before = ahead;
+		middle = now;
+		if (s->fall == LRG_HAIR_FALL_BUN)
+		{
+			/* wound round the axis of the bun, each turn on the outside of the last */
+			const gfloat  wide = 0.020f + 0.010f * t / MAX (s->tail_length, 0.01f), thick = 0.0125f;
+			const gfloat  a = come + t / 0.026f, b = 2.4f * (gfloat) strand + 6.2831853f * groom_rnd (key, 6) + 0.9f * t / 0.026f;
+			const GroomV3 s0 = gv_unit_or (gv_cross (gv (0.0f, 1.0f, 0.0f), l->tie_out), gv (0.0f, 0.0f, 1.0f)), u0 = gv_cross (l->tie_out, s0);
+			const GroomV3 aside = gv_add (gv_scale (s0, cosf (a)), gv_scale (u0, sinf (a)));
+			const gfloat  in = groom_smooth (0.0f, 0.03f, t);
+
+			at = gv_mad (l->tie, l->tie_out, 0.012f * in);
+			at = gv_mad (at, aside, in * (wide + thick * r * cosf (b)));
+			at = gv_mad (at, l->tie_out, in * thick * r * sinf (b));
+		}
+		else if (s->fall == LRG_HAIR_FALL_BRAID)
+		{
+			/* over and under: one swing to the side, two to the front and back */
+			const gfloat left = s->tail_length - t, a = 6.2831853f * (t / 0.075f + (gfloat) strand / 3.0f);
+			const gfloat in = groom_smooth (0.0f, 0.035f, t) * groom_smooth (0.0f, 0.03f, left - 0.035f);
+			const gfloat slim = 1.0f - 0.35f * t / s->tail_length, round_ = 0.0075f * slim * (left < 0.045f ? 0.55f + 0.65f * (0.045f - left) / 0.045f : 1.0f);
+
+			at = gv_mad (middle, side, in * 0.0115f * slim * sinf (a) + r * round_ * cosf (come * 2.0f + 6.28f * groom_rnd (key, 7)));
+			at = gv_mad (at, up, in * 0.0065f * slim * sinf (2.0f * a) + r * round_ * sinf (come * 2.0f + 6.28f * groom_rnd (key, 7)));
+		}
+		else
+		{
+			/* it swells from the tie on: by 17 degrees at first, over as long as gravity takes to
+			 * bend it (Goldstein and others 2012) */
+			const gfloat wide = 0.007f + 0.6f * tanf (17.0f * DEG) * SITS * (1.0f - expf (-t / SITS)) + 0.012f * t / MAX (s->tail_length, 0.01f) * s->volume / 0.016f;
+
+			at = gv_mad (gv_mad (middle, side, wide * r * cosf (come)), up, wide * r * sinf (come));
+		}
+		{
+			GroomV3 n;
+			gfloat  over;
+
+			(void) nearest_skin (l, at, &n, &over);
+			if (over < 0.003f)
+				at = gv_mad (at, n, 0.003f - over);
+		}
+		add_point (way, at);
+	}
+}
+
+static gfloat
+way_length (const Way *way,
+            guint      from,
+            guint      to)
+{
+	gfloat l = 0.0f;
+	guint  i;
+
+	for (i = from + 1; i < to; i++)
+		l += gv_len (gv_sub (way->at[i], way->at[i - 1]));
+	return l;
+}
+
+/* @n points evenly along the points @from .. @to of @way */
+static void
+even_out (const Way *way,
+          guint      from,
+          guint      to,
+          guint      n,
+          gfloat    *out)
+{
+	const gfloat all = way_length (way, from, to);
+	gfloat       walked = 0.0f;
+	guint        i, k = from;
+
+	for (i = 0; i < n; i++)
+	{
+		const gfloat want = all * (gfloat) i / (gfloat) MAX (n - 1, 1u);
+		gfloat       piece = 0.0f;
+
+		while (k + 1 < to)
+		{
+			piece = gv_len (gv_sub (way->at[k + 1], way->at[k]));
+			if (walked + piece >= want || k + 2 >= to)
+				break;
+			walked += piece;
+			k++;
+		}
+		gv_store (out + 3 * (gsize) i, k + 1 < to ? gv_mix (way->at[k], way->at[k + 1], piece > 0.0f ? CLAMP ((want - walked) / piece, 0.0f, 1.0f) : 0.0f) : way->at[to - 1]);
+	}
+}
+
+LrgGroom *
+lrg_hair_style_to_groom (LrgHairStyle       *self,
+                         const LrgMeshData  *head,
+                         LrgMeshData       **out_skin,
+                         GError            **error)
+{
+	const gboolean           tied = self != NULL && self->fall >= LRG_HAIR_FALL_TAIL;
+	Laying                   l;
+	LrgGroom                *groom;
+	g_autoptr(LrgGroomLayer) layer = NULL;
+	g_autofree gfloat       *line = NULL, *mask = NULL;
+	g_autofree Way          *way = NULL;
+	guint                    i, n_points, n = 0, v;
+	gdouble                  all = 0.0;
+	gfloat                   mean;
+
+	g_return_val_if_fail (LRG_IS_HAIR_STYLE (self) && head != NULL, NULL);
+	memset (&l, 0, sizeof l);
+	l.style = self;
+	if (!find_skull (&l.skull, head, error))
+		return NULL;
+	if (tied)
+		lay_tail (&l);
+	groom = lrg_groom_new (self->name != NULL ? self->name : "hair");
+	g_object_set (groom, "seed", self->seed, NULL);
+	layer = lrg_groom_layer_new ("hair", LRG_GROOM_KIND_HAIR);
+	n_points = self->segments + 1;
+	line = g_new (gfloat, 3 * (gsize) n_points);
+	way = g_new (Way, 1);
+	for (i = 0; i < GUIDES; i++)
+	{
+		/* evenly round the skull (Fibonacci) */
+		const gfloat  y = 1.0f - 1.72f * ((gfloat) i + 0.5f) / (gfloat) GUIDES, w = sqrtf (MAX (1.0f - y * y, 0.0f)), a = 2.3999632f * (gfloat) i;
+		const GroomV3 d = gv (w * cosf (a), y, w * sinf (a));
+		const guint32 key = lrg_hash_mix (self->seed * 0x9e3779b9u ^ (i + 1u));
+		gfloat        from[3], back[3];
+		LrgMeshPoint  hit;
+		GroomV3       root;
+
+		gv_store (from, gv_mad (l.skull.middle, d, 0.5f));
+		gv_store (back, gv_scale (d, -1.0f));
+		if (!lrg_mesh_surface_ray_cast (l.skull.surface, from, back, 0.5f, &hit))
+			continue;
+		root = gv_load (hit.position);
+		if (above_hairline (&l.skull, root, NULL, NULL) < -1.5f)
+			continue;
+		way->n = way->tie = 0;
+		if (tied)
+			lay_tied (&l, root, gv_load (hit.normal), key, way);
+		else if (self->fall == LRG_HAIR_FALL_BACK)
+			lay_back (&l, root, gv_load (hit.normal), key, way);
+		else
+			lay_down (&l, root, gv_load (hit.normal), key, way);
+		if (way->n < 3)
+			continue;
+		/* all come to the tie at the same point, or a lock would be a mix of what is before it
+		 * and what is behind */
+		if (way->tie > 2 && way->tie + 2 < way->n)
+		{
+			const guint before = MAX (n_points / 4u, 5u);
+
+			even_out (way, 0, way->tie, before, line);
+			even_out (way, way->tie - 1, way->n, n_points - before + 1u, line + 3 * (gsize) (before - 1u));
+		}
+		else
+			even_out (way, 0, way->n, n_points, line);
+		{
+			g_autoptr(LrgGroomGuide) guide = lrg_groom_guide_new (line, 3 * (gsize) n_points);
+			const gfloat             length = way_length (way, 0, way->n);
+
+			if (guide == NULL)
+				continue;
+			lrg_groom_layer_add_guide (layer, guide);
+			all += length;
+			n++;
+		}
+	}
+	if (n < 8)
+	{
+		g_set_error (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_INVALID, "A hair style needs a head that looks along x");
+		g_clear_object (&l.skull.surface);
+		g_clear_pointer (&l.tail, g_array_unref);
+		g_object_unref (groom);
+		return NULL;
+	}
+	mean = (gfloat) (all / n);
+	g_object_set (layer, "count", self->strands, "length", mean, "length-random", tied ? 0.0f : self->fall == LRG_HAIR_FALL_BACK ? 0.15f : 0.06f, "segments", self->segments,
+	              "width", self->width, "tip-width", 0.45f, "root-depth", 0.0008f, "skin-offset", 0.0022f, "comb-random", tied ? 0.0f : 3.0f, "clump", self->clump, "clump-size", self->clump_size,
+	              "clump-shape", 0.8f, "frizz", self->frizz, "frizz-frequency", MAX (mean / 0.09f, 1.0f), "color-random", self->color_random, "soften", 0.25f,
+	              "roughness", self->roughness, "mask-layer", "hairline", "guide-lengths", TRUE, "keep-parting", tied ? 0.0f : 1.0f, "hold", self->hold, NULL);
+	if (self->wave > 0.0f)
+		g_object_set (layer, "curl-radius", self->wave, "curl-turns", mean / self->wave_length, "curl-random", self->wave_random, NULL);
+	lrg_groom_layer_set_vector (layer, "root-color", self->root_color[0], self->root_color[1], self->root_color[2]);
+	lrg_groom_layer_set_vector (layer, "tip-color", self->tip_color[0], self->tip_color[1], self->tip_color[2]);
+	if (tied)
+	{
+		g_object_set (layer, "tied", self->fall == LRG_HAIR_FALL_BUN ? LRG_GROOM_TIED_BUN : self->fall == LRG_HAIR_FALL_BRAID ? LRG_GROOM_TIED_BRAID : LRG_GROOM_TIED_TAIL, NULL);
+		lrg_groom_layer_set_vector (layer, "tie-at", l.tie.x, l.tie.y, l.tie.z);
+	}
+	lrg_groom_add_layer (groom, layer);
+	if (out_skin != NULL)
+	{
+		const gfloat *p = lrg_mesh_data_get_positions (head, NULL);
+		const guint   many = lrg_mesh_data_get_n_vertices (head);
+
+		*out_skin = lrg_mesh_data_copy (head);
+		mask = g_new (gfloat, MAX (many, 1u));
+		for (v = 0; v < many; v++)
+		{
+			const GroomV3 at = gv_load (p + 3 * (gsize) v);
+			GroomV3       off = gv_sub (at, l.skull.middle);
+
+			/* thinner towards the edge; ears stand off the skull and have none */
+			mask[v] = groom_smooth (-1.0f, 7.0f, above_hairline (&l.skull, at, NULL, NULL));
+			if (fabsf (off.z) > 0.077f * l.skull.size && off.y < 0.012f * l.skull.size)
+				mask[v] = 0.0f;
+		}
+		(void) lrg_mesh_data_set_layer (*out_skin, "hairline", 1, mask, many);
+	}
+	g_clear_object (&l.skull.surface);
+	g_clear_pointer (&l.tail, g_array_unref);
+	return groom;
+}
+
+LrgGroomCoat *
+lrg_hair_style_grow (LrgHairStyle       *self,
+                     const LrgMeshData  *head,
+                     GError            **error)
+{
+	g_autoptr(LrgMeshData) skin = NULL;
+	g_autoptr(LrgGroom)    groom = NULL;
+
+	g_return_val_if_fail (LRG_IS_HAIR_STYLE (self) && head != NULL, NULL);
+	groom = lrg_hair_style_to_groom (self, head, &skin, error);
+	return groom != NULL ? lrg_groom_grow (groom, skin, error) : NULL;
+}

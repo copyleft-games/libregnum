@@ -208,13 +208,20 @@ static const gchar sway_vertex[] =
 	"    float f = clamp(vertexTexCoord.x, 0.0, 1.0) * (groomNodes - 1.0);\n" \
 	"    int at = int(min(f, groomNodes - 2.0));\n" \
 	"    float q = f - float(at);\n" \
+	"    vec3 went[4], here[4];\n" \
+	"    float w[4], sum = 0.0;\n" \
 	"    for (int k = 0; k < 4; k++) {\n" \
 	"        int g = int(vertexBoneIndices[k] + 0.5);\n" \
-	"        float w = vertexBoneWeights[k];\n" \
-	"        if (w <= 0.0) continue;\n" \
-	"        d += w * groomNode(0, at, q, g).xyz;\n" \
-	"        turn += w * groomNode(1, at, q, g);\n" \
-	"        rest += w * groomNode(2, at, q, g).xyz;\n" \
+	"        went[k] = groomNode(0, at, q, g).xyz;\n" \
+	"        here[k] = groomNode(2, at, q, g).xyz;\n" \
+	"        w[k] = vertexBoneWeights[k] * (1.0 - smoothstep(0.03, 0.09, length(went[k] - went[0])));\n" \
+	"        sum += w[k];\n" \
+	"    }\n" \
+	"    for (int k = 0; k < 4; k++) {\n" \
+	"        w[k] /= max(sum, 1e-6);\n" \
+	"        d += w[k] * went[k];\n" \
+	"        rest += w[k] * here[k];\n" \
+	"        turn += w[k] * groomNode(1, at, q, int(vertexBoneIndices[k] + 0.5));\n" \
 	"    }\n" \
 	"    turn /= max(length(turn), 1e-6);\n" \
 	"    turn.xyz *= groomMotion;\n" \
@@ -225,13 +232,14 @@ static const gchar sway_vertex[] =
 	"        float grows = min(vertexTexCoord.x / 0.12, 1.0) * groomMotion;\n" \
 	"        for (int s = 0; s < 2; s++)\n" \
 	"            for (int k = 0; k < 4; k++) {\n" \
-	"                if (vertexBoneWeights[k] <= 0.02) continue;\n" \
+	"                float counts = grows * (1.0 - smoothstep(0.035, 0.06, length(p - here[k] - went[k])));\n" \
+	"                if (w[k] <= 0.02 || counts <= 0.0) continue;\n" \
 	"                int y = (3 + s) * int(groomGuides + 0.5) + int(vertexBoneIndices[k] + 0.5);\n" \
 	"                for (int c = 0; c < 2; c++) {\n" \
 	"                    vec4 ball = texelFetch(groomShifts, ivec2(at + c, y), 0);\n" \
 	"                    vec3 way = p - ball.xyz;\n" \
 	"                    float far = length(way), deep = ball.w + 0.003 - far;\n" \
-	"                    if (ball.w > 0.0 && deep > 0.0 && far > 1e-6) p += way * (grows * deep / far);\n" \
+	"                    if (ball.w > 0.0 && deep > 0.0 && far > 1e-6) p += way * (counts * deep / far);\n" \
 	"                }\n" \
 	"            }\n" \
 	"    }\n" \

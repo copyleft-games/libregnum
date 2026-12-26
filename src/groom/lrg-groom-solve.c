@@ -338,6 +338,53 @@ _lrg_groom_solve_place (GroomSolve        *self,
 }
 
 void
+_lrg_groom_solve_drape (GroomSolve       *self,
+                        const GroomLaws  *laws,
+                        guint             node,
+                        const GroomSpots *spots)
+{
+	const guint   per = 2u * self->m - 1u;
+	const GroomV3 down = gv_unit_or (gv ((gfloat) laws->gravity[0], (gfloat) laws->gravity[1], (gfloat) laws->gravity[2]), gv (0.0f, -1.0f, 0.0f));
+	const gfloat  above = (gfloat) laws->above;
+	guint         i, j, t, turn;
+
+	for (i = 0; i < self->n; i++)
+	{
+		const gsize  first = (gsize) i * self->m;
+		const guint  spot = i * per + 2u * node;
+		const gfloat l = self->length[first + node - 1];
+		GroomV3      from = self->x[first + node - 1], p = self->x[first + node], way;
+		gboolean     any = FALSE;
+
+		if (self->bound[first + node] >= 1.0f)
+			continue;
+		for (turn = 0; turn < 3; turn++)
+			for (t = 0; t < spots->many[spot]; t++)
+			{
+				const GroomTouch *touch = spots->touches + (gsize) spot * GROOM_TOUCHES + t;
+				const GroomV3     at = gv ((gfloat) (touch->at.x - self->origin[0]), (gfloat) (touch->at.y - self->origin[1]), (gfloat) (touch->at.z - self->origin[2]));
+				const gfloat      deep = above - gv_dot (gv_sub (p, at), touch->normal);
+
+				if (!(deep > 0.0f))
+					continue;
+				any = TRUE;
+				p = gv_mad (p, touch->normal, deep);
+				p = gv_mad (from, gv_unit_or (gv_sub (p, from), touch->normal), l);
+			}
+		if (!any)
+			continue;
+		self->x[first + node] = p;
+		/* and from there on it goes on as it lies now, more and more down */
+		way = gv_unit_or (gv_sub (p, from), down);
+		for (j = node + 1; j < self->m; j++)
+		{
+			way = gv_unit_or (gv_mad (way, down, 0.5f), down);
+			self->x[first + j] = gv_mad (self->x[first + j - 1], way, self->length[first + j - 1]);
+		}
+	}
+}
+
+void
 _lrg_groom_solve_jump (GroomSolve       *self,
                        const GroomFrame *frame)
 {

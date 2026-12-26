@@ -47,6 +47,29 @@ LRG_AVAILABLE_IN_ALL
 GType lrg_groom_kind_get_type (void) G_GNUC_CONST;
 #define LRG_TYPE_GROOM_KIND (lrg_groom_kind_get_type ())
 
+/**
+ * LrgGroomTied:
+ * @LRG_GROOM_TIED_NONE: it hangs on its roots alone
+ * @LRG_GROOM_TIED_TAIL: tied together at a place and loose beyond it
+ * @LRG_GROOM_TIED_BRAID: tied and held together to its end
+ * @LRG_GROOM_TIED_BUN: all of it is fastened to the head
+ *
+ * What holds the strands of a layer that swings (#LrgGroomMotion) besides their roots.
+ *
+ * Since: 0.40
+ */
+typedef enum
+{
+	LRG_GROOM_TIED_NONE,
+	LRG_GROOM_TIED_TAIL,
+	LRG_GROOM_TIED_BRAID,
+	LRG_GROOM_TIED_BUN
+} LrgGroomTied;
+
+LRG_AVAILABLE_IN_ALL
+GType lrg_groom_tied_get_type (void) G_GNUC_CONST;
+#define LRG_TYPE_GROOM_TIED (lrg_groom_tied_get_type ())
+
 /* ==========================================================================
  * LrgGroomGuide
  * ========================================================================== */

@@ -465,6 +465,14 @@ struct _LrgGroomLayer
 	gboolean collide;
 	gfloat   skin_offset;
 
+	gboolean guide_lengths;
+	gfloat   keep_parting;
+
+	/* when it swings */
+	gfloat   hold;
+	gint     tied;
+	gfloat   tie_at[3];
+
 	/* feathers */
 	gfloat   overlap;
 	gfloat   loft;
@@ -639,6 +647,9 @@ typedef struct
 	gfloat       soften;
 	gfloat       roughness;
 	gfloat       flex;
+	gfloat       hold;
+	gint         tied;
+	gfloat       tie_at[3];
 	LrgProceduralTexture *texture;   /* colours the strands, nullable */
 } GroomCoatLayer;
 

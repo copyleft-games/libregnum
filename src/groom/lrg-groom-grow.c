@@ -233,7 +233,10 @@ take_guides (Grow *g)
 			continue;
 		site.key = lrg_hash_mix (g->seed ^ (i + 1));
 		shift = gv_sub (gv_load (site.point.position), gv_load (raw));
-		for (j = 0; j < g->n_points; j++)
+		/* one that says where each point of a strand is keeps them */
+		for (j = 0; g->layer->guide_lengths && count == g->n_points && j < count; j++)
+			points[j] = gv_add (shift, gv_load (raw + j * 3));
+		for (; j < g->n_points; j++)
 		{
 			gfloat  want = total * (gfloat) j / (gfloat) g->segs;
 			gfloat  seg = 0.0f;
@@ -298,7 +301,24 @@ grow_children_range (guint    first,
 			gfloat f = n > 1 ? 1.0f - dist[k] / far : 1.0f;
 
 			weight[k] = f * f / (dist[k] / far + 0.05f);
+			if (k > 0 && l->keep_parting > 0.0f)
+			{
+				/* on this side of a parting: guides that go another way are left alone */
+				const GroomV3 *first = g->guide_points + (gsize) near[0] * g->n_points, *other = g->guide_points + (gsize) near[k] * g->n_points;
+				const GroomV3  a = gv_unit_or (gv_sub (first[g->n_points / 3u], first[0]), s->normal), b = gv_unit_or (gv_sub (other[g->n_points / 3u], other[0]), s->normal);
+
+				weight[k] *= 1.0f - l->keep_parting * (1.0f - groom_smooth (0.2f, 0.75f, gv_dot (a, b)));
+			}
 			sum += weight[k];
+		}
+		if (l->guide_lengths)
+		{
+			gfloat mean = 0.0f;
+
+			for (k = 0; k < n; k++)
+				mean += weight[k] / sum * g->guide_lengths[near[k]];
+			/* shorter by as much as others of the layer are */
+			s->length *= mean / MAX (l->length, 1e-9f);
 		}
 		for (j = 0; j < g->n_points; j++)
 		{
@@ -1145,6 +1165,9 @@ _lrg_groom_grow_layer (LrgGroomLayer   *l,
 	coat->soften = l->soften;
 	coat->roughness = l->roughness;
 	coat->flex = l->flex;
+	coat->hold = l->hold;
+	coat->tied = l->tied;
+	memcpy (coat->tie_at, l->tie_at, sizeof coat->tie_at);
 
 	if (n_rows > 0)
 	{

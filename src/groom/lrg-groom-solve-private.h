@@ -265,6 +265,12 @@ void         _lrg_groom_solve_place (GroomSolve        *self,
                                      const GroomFrame  *frame,
                                      const GroomLaws   *laws,
                                      const GroomField3 *field);
+/* Lays node @node of all strands on what @spots found there, from roots to tips one after
+ * the other: hair that was combed without knowing of shoulders comes to lie on them. */
+void         _lrg_groom_solve_drape (GroomSolve        *self,
+                                     const GroomLaws   *laws,
+                                     guint              node,
+                                     const GroomSpots  *spots);
 /* the skin was put elsewhere, and its hair with it */
 void         _lrg_groom_solve_jump  (GroomSolve        *self,
                                      const GroomFrame  *frame);
