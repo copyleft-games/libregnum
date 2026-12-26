@@ -1028,6 +1028,7 @@ typedef struct
 	gdouble  went;           /* m it had slid when it was looked at; 0: it holds */
 	gboolean lone;           /* the other side does not move, and the matrix of the first has it */
 	gdouble  force[3];       /* N on a */
+	gboolean joint;          /* it is none: a joint of the bodies, which holds the two places together */
 	gboolean placed;         /* it began inside */
 	gdouble  held;           /* N that its spring is tight with where the last substep ended */
 	gdouble  h[9];           /* its matrix */
