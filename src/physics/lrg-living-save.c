@@ -176,6 +176,9 @@ walk (LrgLivingBody *self,
 	}
 	number (s, &self->shifted, 1);
 	WHOLE (self->swing_calm, 0, 1);
+	WHOLE (self->follow, -1, 1);
+	number (s, &self->follow_time, 1);
+	WHOLE (self->closing, 0, 1);
 	number (s, &self->swing_time, 1);
 	number (s, &self->swing_lift, 1);
 	number (s, &self->swing_all, 1);

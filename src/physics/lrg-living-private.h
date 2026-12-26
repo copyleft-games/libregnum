@@ -229,6 +229,9 @@ struct _LrgLivingBody
 	gfloat   swing_from[3];
 	gfloat   swing_to[3];
 	gboolean swing_calm;               /* only to stand better */
+	gint     follow;                   /* the leg that comes after the one that caught him, -1 */
+	gfloat   follow_time;              /* s since that one landed */
+	gboolean closing;                  /* the leg in the air is that one */
 	gfloat   missing;                  /* m the step will be short of where it is needed */
 	gfloat   airborne;                 /* s without ground */
 	gfloat   steady;                   /* s without need */

@@ -1131,7 +1131,7 @@ lrg_living_body_init (LrgLivingBody *self)
 	self->female = 0.5f;
 	self->reaction = 0.09f;
 	self->awake = self->tires = self->rises = TRUE;
-	self->swing = self->shift = -1;
+	self->swing = self->shift = self->follow = -1;
 	self->up[1] = 1.0f;
 	self->gravity = 9.81f;
 	for (i = 0; i < LRG_LIVING_N_REGIONS; i++)
