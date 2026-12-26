@@ -329,6 +329,7 @@ test-soft-rods /soft-rods/fineness
 test-soft-rods /soft-rods/coil
 test-soft-rods /soft-rods/coil-buckles
 test-soft-rods /soft-rods/flat
+test-soft-rods /soft-rods/left-alone
 test-soft-bodies /soft-bodies/cube
 test-soft-bodies /soft-bodies/volume
 test-soft-bodies /soft-bodies/board

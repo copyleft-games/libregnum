@@ -1115,8 +1115,8 @@ runs the tests that have some.  Do not edit between the two marks.
 | and how much wider, for a Poisson's ratio of 0.3 | n d | 0.6 | 0.6013 | +0.0013 | 0.03 | mm |
 | rubber of 0.499 pressed to two thirds: volume that is lost | nearly none | 0 | 1.076 | +1.1 | 1.5 | % |
 | and how much wider | 1 / sqrt (0.67) | 22.17 | 21.36 | -0.81 | 1.1 | mm |
-| a bar of 5 x 5 x 50 cm held at one end, one cube thick | w L^4 / 8 E I and shear | 37.17 | 36.62 | -0.55 | 3 | mm |
-| the same, two cubes thick | w L^4 / 8 E I and shear | 37.17 | 35.87 | -1.3 | 1.9 | mm |
+| a bar of 5 x 5 x 50 cm held at one end, one cube thick | w L^4 / 8 E I and shear | 37.17 | 36.63 | -0.54 | 3 | mm |
+| the same, two cubes thick | w L^4 / 8 E I and shear | 37.17 | 35.9 | -1.3 | 1.9 | mm |
 | a ball of 10 cm, 1 MPa, pressed by 8 mm between plates, 10 cubes across | Hertz | 82.88 | 95.54 | +13 | 12 | N (off, known) |
 | a ball of 10 cm, 1 MPa, pressed by 8 mm between plates, 6 cubes across | Hertz | 82.88 | 72.53 | -10 | 21 | N |
 | a rubber ball dropped from 1 m, loss factor 0.1: speed after by speed before | exp (- pi n / 2) | 0.8546 | 0.7988 | -0.056 | 0.08 | 1 |
@@ -1142,12 +1142,45 @@ runs the tests that have some.  Do not edit between the two marks.
 | what that coil bears before it stays shorter | = all of the wire yields: 4/3 pi d^3 t / 8 D K | 310.9 | 310.9 | +0 | 1 | N |
 | the wire of that coil in a world, pressed by 10 mm | G d^4 / 8 D^3 n, 10 turns | 29.94 | 29.37 | -0.57 | 3 | N |
 | a rod on a slope of 0.6 rad with 0.4 of friction: its way after a second | g (sin a - f cos a) t^2 / 2 | 1.15 | 1.138 | -0.013 | 0.03 | m |
-| and on one of 0.3 rad with 0.45 at rest | it stays | 0 | 0.001547 | +0.0015 | 0.5 | mm |
+| and on one of 0.3 rad with 0.45 at rest | it stays | 0 | -0.0047 | -0.0047 | 0.5 | mm |
 | a table of 200 kg on four legs of 3 cm, pushed by 100 N | F L^3 / 48 E I / (1 - P / Euler's load) | 1.914 | 2.004 | +0.09 | 0.096 | mm |
 | bars and blocks that fall askew and tumble, undamped: the most they ever have, by what they had | = no more than at first | 1 | 1 | +0 | 0.01 | 1 |
 | rod3d of steel, 8 mm, 1 m out of a wall: its sag | w L^4 / 8 E I | 11.46 | 11.46 | -0.0004 | 0.23 | mm |
 | rubber band of 10 mm, 1 m, with a crate of 1 kg: how much longer | m g L / E A | 64.86 | 64.86 | +0.0059 | 6 | mm |
 | spring3d under a crate of 5 kg: how far it is pressed | m g / k | 13.16 | 13.21 | +0.045 | 2 | mm |
+| 1.8 g of goose down pressed to 1.5 mm push back with | Fuller 2015, table 7-2 (its power is fitted to this) | 2847 | 2604 | -2.4e+02 | 2.8e+02 | Pa |
+| the work that takes, by fill power and that number | Fuller 2015, table 7-2 | 105.2 | 93.66 | -12 | 15 | mJ |
+| share of it that is lost | Fuller 2015, table 7-2 (put in) | 0.532 | 0.5378 | +0.0058 | 0.1 |  |
+| seat-foam pressed by 50 % | Li et al. 2023, BioResources 18(4), table 2, three straight lines | 4.99 | 6.211 | +1.2 | 1.2 | kPa |
+| seat-foam pressed by 70 % | Li et al. 2023, BioResources 18(4), table 2, three straight lines | 10.3 | 11.08 | +0.78 | 2.6 | kPa |
+| light-foam pressed by 50 % | Li et al. 2023, BioResources 18(4), table 2, three straight lines | 2.09 | 2.722 | +0.63 | 0.52 | kPa (off, known) |
+| light-foam pressed by 70 % | Li et al. 2023, BioResources 18(4), table 2, three straight lines | 8.4 | 4.735 | -3.7 | 2.1 | kPa (off, known) |
+| memory foam at 20 C, 65 % by 25 % | Polymers 18(2) 174: about 2.5 | 2.5 | 2.605 | +0.1 | 0.5 |  |
+| memory foam at -20 C, pressed by 40 % | Polymers 18(2) 174 (fitted to it) | 145 | 145.9 | +0.85 | 45 | kPa |
+| foam of 38 kg/m3 and 4.5 kPa: a disc of 200 mm pushed in by 40 % | Hornbach data sheets, ISO 3386 and ISO 2439 | 205 | 211.2 | +6.2 | 31 | N |
+| foam of 26 kg/m3 and 4.0 kPa: a disc of 200 mm pushed in by 40 % | Hornbach data sheets, ISO 3386 and ISO 2439 | 180 | 187.5 | +7.5 | 27 | N |
+| pillow of 504 g of polyester-filling: height under a disc of 102 mm with 44 N | US 3 772 137, table 1A | 71 | 57 | -14 | 15 | mm |
+| pillow of 600 g of polyester-filling: height under a disc of 202 mm with 30 N | US 7 682 693, example A | 144.5 | 93.47 | -51 | 29 | mm (off, known) |
+| pillow of 600 g of polyester-filling: height under a disc of 202 mm with 100 N | US 7 682 693, example A | 88 | 63.47 | -25 | 18 | mm (off, known) |
+| pillow of 600 g of feathers: height under a disc of 202 mm with 30 N | US 7 682 693, example B | 94.9 | 70.4 | -24 | 19 | mm (off, known) |
+| pillow of 600 g of feathers: height under a disc of 202 mm with 100 N | US 7 682 693, example B | 40.6 | 36.23 | -4.4 | 8.1 | mm |
+| pillow of 600 g of down: height under a disc of 202 mm with 30 N | US 7 682 693, example C (what a cover hands on is fitted to it) | 137.3 | 122.2 | -15 | 27 | mm |
+| pillow of 600 g of down: height under a disc of 202 mm with 100 N | US 7 682 693, example C (what a cover hands on is fitted to it) | 64 | 71.4 | +7.4 | 13 | mm |
+| seat of two foams, wadding and a cover: a disc of 350 mm pushed in by 25 % | Li et al. 2023, BioResources 18(4), table 6 | 6.66 | 2.052 | -4.6 | 2 | kPa (off, known) |
+| seat of two foams, wadding and a cover: a disc of 350 mm pushed in by 40 % | Li et al. 2023, BioResources 18(4), table 6 | 9.51 | 3.842 | -5.7 | 2.9 | kPa (off, known) |
+| seat of two foams, wadding and a cover: a disc of 350 mm pushed in by 65 % | Li et al. 2023, BioResources 18(4), table 6 | 14.25 | 6.946 | -7.3 | 4.3 | kPa (off, known) |
+| 75 kg lie on pocket springs and 5 cm of foam: mean pressure | mats under people on beds of foam, 2.3 to 5.1 kPa (PubMed 32732440 and a study of 38, read in summaries only) | 4 | 2.343 | -1.7 | 2 | kPa |
+| 75 kg lie on 20 cm of foam: mean pressure | mats under people on beds of foam, 2.3 to 5.1 kPa (PubMed 32732440 and a study of 38, read in summaries only) | 4 | 2.307 | -1.7 | 2 | kPa |
+| basketball at 7 kPa: share of its speed after a bounce | Allen and Allen 2022 (arXiv 2202.03034), table I; its loss is put in by their two numbers | 0.582 | 0.5397 | -0.042 | 0.08 |  |
+| basketball at 21 kPa: share of its speed after a bounce | Allen and Allen 2022 (arXiv 2202.03034), table I; its loss is put in by their two numbers | 0.718 | 0.6587 | -0.059 | 0.08 |  |
+| basketball at 55 kPa: share of its speed after a bounce | Allen and Allen 2022 (arXiv 2202.03034), table I; its loss is put in by their two numbers | 0.824 | 0.7938 | -0.03 | 0.08 |  |
+| basketball at 90 kPa: share of its speed after a bounce | Allen and Allen 2022 (arXiv 2202.03034), table I; its loss is put in by their two numbers | 0.869 | 0.8668 | -0.0022 | 0.08 |  |
+| a ripped pillow and what came out of it | = nothing is lost | 691.8 | 691.8 | +0 | 6.3 | g |
+| pillow of 600 g of down: share of its height that one press takes until it is shaken | US 7 682 693, example C: 235 and 208 mm | 0.116 | 0.1261 | +0.01 | 0.06 |  |
+| air in a ball of 60 cm at 3 kPa | = p V = m R T | 136.1 | 136.1 | +0 | 0.5 | g |
+| a hole of 10 mm2 in it: seconds from 3 kPa to a tenth of that | Torricelli with 0.61: 2 V sqrt (rho p / 2) / (P C A) x (1 - sqrt (0.1)) | 10.3 | 10.33 | +0.03 | 0.75 | s |
+| a balloon with breath in it falls with | terminal velocity, drag coefficient 0.47 | 1.381 | 1.409 | +0.027 | 0.15 | m/s |
+| a pillow, its cover and all that flew out of it | = nothing is lost | 594 | 594 | +0 | 0.5 | g |
 
 ** Change
 :PROPERTIES:
