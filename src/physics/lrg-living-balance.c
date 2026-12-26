@@ -42,6 +42,8 @@
 #define STEP_PAST (-0.01569f) /* m a step goes past where it has to */
 #define STEP_ASIDE  (0.1508f)   /* m to its own side */
 #define STEP_APART (0.123f)     /* m between the feet at least */
+#define WIDE        (0.24f)     /* m between the feet, from which on */
+#define PAST_IT     (0.05f)     /* a foot goes only so far past the weight, m */
 #define CROSS_OVER  (0.55f)     /* m past the other foot that a leg may cross to */
 #define CROSS_MORE  (0.03872f)     /* m further than the weight goes */
 #define CROSS_FROM  (0.04356f)     /* m that it has to be past it, to cross and not to stay beside */
@@ -71,8 +73,7 @@
 #define CLOSE_TIME  (0.42f)     /* s the other foot takes that follows: of the recordings, as the next two */
 #define CLOSE_APART (0.19f)     /* m beside the first it lands */
 #define CLOSE_NEAR  (0.10f)     /* m the point of rest may be from the first along it when the other leaves */
-#define CLOSE_BY    (0.10f)     /* the same for it to leave at all */
-#define CLOSE_ASIDE (0.05f)     /* and across */
+#define CLOSE_OUT   (0.02f)     /* m the weight may be from between the two when it lands */
 #define CLOSE_WAITS (1.0f)      /* s until he gives that up, and stands as he does (a guess) */
 #define CALM_TIME   (0.3562f)   /* s of a step in peace */
 #define SHIFT_TIME  (0.6711f)      /* s the weight takes to go over one foot in peace */
@@ -438,6 +439,9 @@ aim_step (LrgLivingBody *self,
 		z = MAX (past - (self->size * CROSS_MORE), -(self->size * CROSS_OVER));
 		x = x > (self->size * CROSS_AHEAD) ? MAX (x, (self->size * CROSS_LANDS)) : MIN (x, -(self->size * CROSS_LANDS));
 	}
+	else if (self->again && z > self->size * WIDE)
+		/* wide enough already: no further out than the weight goes */
+		z = MAX (self->size * WIDE, MIN (z, past + self->size * PAST_IT));
 	else if (z < (self->size * STEP_APART))
 		z = (self->size * STEP_APART);
 	v3_add (other->sole, self->ahead, x, to);
@@ -479,6 +483,7 @@ begin_step (LrgLivingBody *self,
 	 * missing grows to four times as much */
 	const gfloat time = self->follow >= 0 ? (self->pace * SWING_AGAIN) : (self->pace * SWING_TIME);
 	gfloat       best = G_MAXFLOAT;
+	const gboolean again = self->follow >= 0;
 	guint  i;
 
 	for (i = 0; i < 2; i++)
@@ -495,6 +500,7 @@ begin_step (LrgLivingBody *self,
 
 		if (!other->down)
 			continue;
+		self->again = again;
 		out = aim_step (self, i, capture, omega, lift + time, to);
 		v3_sub (to, leg->sole, off);
 		cost = 4.0f * out + 0.3f * v3_length (off) + lift + LOADED * CLAMP (2.0f * leg->force / weight - 1.0f, 0.0f, 1.0f);
@@ -511,6 +517,7 @@ begin_step (LrgLivingBody *self,
 	}
 	if (best == G_MAXFLOAT)
 		return;
+	self->again = again;
 	self->shift = -1;
 	self->swing_time = 0.0f;
 	self->swing_calm = FALSE;
@@ -563,7 +570,9 @@ stand_better (LrgLivingBody *self,
 	v3_sub (self->felt_com, self->legs[self->shift].sole, way);
 	v3_add (way, self->felt_vel, 0.3f, way);
 	v3_level (way, self->up);
-	if (v3_length (way) > (self->size * SHIFTED) && self->steady < 0.45f + 2.0f)
+	/* over it, or the other one bears nothing any more */
+	if (v3_length (way) > (self->size * SHIFTED) && self->steady < 0.45f + 2.0f
+	    && !(self->legs[i].force < 0.12f * self->mass * self->gravity && v3_length (way) < 2.0f * self->size * SHIFTED))
 		return;
 	self->shift = -1;
 	self->steady = 0.0f;
@@ -618,19 +627,38 @@ _living_step_beside (LrgLivingBody *self,
  * lands to 0.05 after). */
 static void
 close_up (LrgLivingBody *self,
-          const gfloat  *capture)
+          const gfloat  *capture,
+          gfloat         omega)
 {
-	const LivingLeg *first = &self->legs[1 - self->follow];
+	const guint      index = (guint) self->follow;
+	const LivingLeg *first = &self->legs[1 - index];
+	const LivingLeg *leg = &self->legs[index];
 	gfloat           side[3];
-	gfloat           way[3];
+	gfloat           now[3];
+	gfloat           then[3];
+	gfloat           to[3];
+	gfloat           out;
 
-	v3_cross (self->ahead, self->up, side);
-	v3_sub (capture, first->sole, way);
-	if (!first->down || fabsf (v3_dot (way, self->ahead)) > (self->size * CLOSE_BY) || fabsf (v3_dot (way, side)) > (self->size * CLOSE_ASIDE))
+	if (!first->down)
 		return;
+	/* He may if his weight will be between the two when it lands, and if they are nearer to each
+	 * other then.  Not only when he is over the first: two straight legs far apart do not let him
+	 * get there. */
+	self->closing = TRUE;
+	out = aim_step (self, index, capture, omega, self->pace * (LIFT_TIME + CLOSE_TIME), to);
+	v3_cross (self->ahead, self->up, side);
+	v3_sub (leg->sole, first->sole, now);
+	v3_sub (to, first->sole, then);
+	v3_level (now, self->up);
+	v3_level (then, self->up);
+	if (out > self->size * CLOSE_OUT || (v3_length (then) > v3_length (now) - 0.05f * self->size && v3_dot (now, side) * (index == 0 ? -1.0f : 1.0f) > 0.1f * self->size))
+	{
+		self->closing = FALSE;
+		return;
+	}
 	self->swing = self->follow;
 	self->shift = -1;
-	self->swing_lift = (self->pace * LIFT_TIME);
+	self->swing_lift = self->pace * LIFT_TIME;
 	self->swing_time = 0.0f;
 	self->swing_calm = FALSE;
 	self->swing_off = self->crossing = FALSE;
@@ -638,10 +666,9 @@ close_up (LrgLivingBody *self,
 	self->swing_dropped = FALSE;
 	self->swing_done = 0.0f;
 	self->missing = 0.0f;
-	self->swing_all = (self->pace * LIFT_TIME) + (self->pace * CLOSE_TIME);
-	self->closing = TRUE;
-	memcpy (self->swing_from, self->legs[self->swing].sole, sizeof self->swing_from);
-	v3_add (first->sole, side, self->swing == 0 ? -self->size * CLOSE_APART : (self->size * CLOSE_APART), self->swing_to);
+	self->swing_all = self->pace * (LIFT_TIME + CLOSE_TIME);
+	memcpy (self->swing_from, leg->sole, sizeof self->swing_from);
+	memcpy (self->swing_to, to, sizeof self->swing_to);
 	_living_set_state (self, LRG_LIVING_STEPS);
 }
 
@@ -1068,11 +1095,12 @@ balance (LrgLivingBody *self,
 	v3_add (capture, self->up, v3_dot (feet, self->up) - v3_dot (capture, self->up), capture);
 	v3_add (feet, self->ahead, -0.02f, self->stand);
 	v3_add (self->stand, self->flinch.drift, 0.45f * self->flinch.now, self->stand);
+	if (self->swing < 0)
+		self->follow_time = MIN (self->follow_time + dt, 10.0f);
 	if (self->follow >= 0 && self->swing < 0)
 	{
 		/* on over the foot that caught him, and not back between the two */
 		memcpy (self->stand, self->legs[1 - self->follow].sole, sizeof self->stand);
-		self->follow_time += dt;
 		if (self->follow_time > CLOSE_WAITS)
 			self->follow = -1;
 	}
@@ -1147,10 +1175,10 @@ balance (LrgLivingBody *self,
 	/* a foot that is needed elsewhere; one that only turns goes as in peace */
 	if (self->swing < 0 && self->crouch > 0.0f && v3_dot (self->vel, self->up) - v3_dot (self->ground, self->up) < -0.35f && v3_length (self->need) < (self->size * LAND_STEP))
 		;	/* it takes both to stop a landing */
-	else if (self->swing < 0 && (v3_length (self->need) > (self->size * OUTSIDE) || (soon && self->follow < 0 && self->turn_wish == 0.0f)))
+	else if (self->swing < 0 && (v3_length (self->need) > (self->size * OUTSIDE) || (soon && self->follow < 0 && self->turn_wish == 0.0f && (self->steps == 0 || self->follow_time > CLOSE_WAITS))))
 		begin_step (self, capture, omega);
 	else if (self->swing < 0 && self->follow >= 0)
-		close_up (self, capture);
+		close_up (self, capture, omega);
 	else if (self->swing < 0)
 		stand_better (self, dt);
 	if (self->swing >= 0)

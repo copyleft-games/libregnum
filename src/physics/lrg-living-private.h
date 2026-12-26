@@ -230,8 +230,9 @@ struct _LrgLivingBody
 	gfloat   swing_to[3];
 	gboolean swing_calm;               /* only to stand better */
 	gint     follow;                   /* the leg that comes after the one that caught him, -1 */
-	gfloat   follow_time;              /* s since that one landed */
+	gfloat   follow_time;              /* s since a foot landed last */
 	gboolean closing;                  /* the leg in the air is that one */
+	gboolean again;                    /* the leg in the air had to go right after another */
 	gfloat   hips_turn;                /* rad to the left that the hips go round with a leg that crosses */
 	gfloat   hips_turn_to;
 	gfloat   missing;                  /* m the step will be short of where it is needed */
