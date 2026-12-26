@@ -25,55 +25,56 @@
 #include "lrg-dynamics-private.h"
 #include "lrg-living-private.h"
 
-/* Found by a search that rewarded staying up, coming to rest and landing on the feet, from
- * many stances: fitted to that, not measured of anybody, and good together only. */
+/* Found by searches: standing and landing by one that rewarded staying up and coming to rest, steps
+ * (EARLY to CROSS_AHEAD, HIPS_TURN, the swing) by one that rewarded moving as 17 recorded people did in
+ * 663 pushes (Chatagnon et al. 2023, Zenodo 10512652, CC BY 4.0).  Fitted, and good together only. */
 #define BACK (5.451f)     /* how far past the point of rest the pressure goes, 1/s */
 #define HIGH_STIFF (72.78f)    /* 1/s2, back to the height of standing */
 #define HIGH_DAMP   (23.24f)    /* 1/s */
 #define TRUNK_STIFF (162.2f)    /* N m/rad */
 #define TRUNK_DAMP  (60.25f)    /* N m s/rad */
 #define OUTSIDE     (0.03321f)    /* m the point of rest may be outside of the feet before a step */
-#define EARLY       (0.03f)    /* m inside of the edge of the feet, where he steps already if he goes out */
+#define EARLY       (0.03936f)    /* m inside of the edge of the feet, where he steps already if he goes out */
 #define EARLY_SPEED (0.12f)     /* faster than that, m/s */
-#define LIFT_TIME (0.03249f)     /* s a foot goes up before it travels */
-#define SWING_TIME  (0.40f)   /* s of a step */
-#define SWING_STIFF (3082.0f)   /* N m/rad of the leg that swings */
-#define SWING_DAMP (111.7f)    /* N m s/rad */
-#define STEP_PAST (-0.01569f) /* m a step goes past where it has to */
-#define STEP_ASIDE  (0.1508f)   /* m to its own side */
-#define STEP_APART (0.123f)     /* m between the feet at least */
-#define WIDE        (0.24f)     /* m between the feet, from which on */
-#define PAST_IT     (0.05f)     /* a foot goes only so far past the weight, m */
-#define CROSS_OVER  (0.55f)     /* m past the other foot that a leg may cross to */
-#define CROSS_MORE  (0.03872f)     /* m further than the weight goes */
-#define CROSS_FROM  (0.04356f)     /* m that it has to be past it, to cross and not to stay beside */
-#define CROSS_ROUND (0.2941f)     /* m ahead of that foot, or behind it, that it goes round it */
-#define CROSS_LANDS (0.265f)     /* the same where it comes down */
-#define CROSS_AHEAD (0.04561f)     /* m that the weight has to go ahead for it to be in front */
-#define LOADED      (0.4657f)     /* of cost that a leg that bears everything has to be freed first */
+#define LIFT_TIME (0.02175f)     /* s a foot goes up before it travels */
+#define SWING_TIME  (0.3533f)   /* s of a step */
+#define SWING_STIFF (3428.0f)   /* N m/rad of the leg that swings */
+#define SWING_DAMP (85.95f)    /* N m s/rad */
+#define STEP_PAST (0.009897f) /* m a step goes past where it has to */
+#define STEP_ASIDE  (0.1941f)   /* m to its own side */
+#define STEP_APART (0.1101f)     /* m between the feet at least */
+#define WIDE        (0.4246f)     /* m between the feet, from which on */
+#define PAST_IT     (0.1214f)     /* a foot goes only so far past the weight, m */
+#define CROSS_OVER  (0.617f)     /* m past the other foot that a leg may cross to */
+#define CROSS_MORE  (0.07257f)     /* m further than the weight goes */
+#define CROSS_FROM  (0.1468f)     /* m that it has to be past it, to cross and not to stay beside */
+#define CROSS_ROUND (0.2692f)     /* m ahead of that foot, or behind it, that it goes round it */
+#define CROSS_LANDS (0.3746f)     /* the same where it comes down */
+#define CROSS_AHEAD (0.04181f)     /* m that the weight has to go ahead for it to be in front */
+#define LOADED      (0.2502f)     /* of cost that a leg that bears everything has to be freed first */
 #define SOLE_STIFF (0.2411f)   /* N m/rad that keep a sole flat */
-#define SWING_LEAD  (0.01629f)  /* s the foot is ahead of its path */
-#define SWING_HIGH (0.01786f)  /* m the ankle is lifted, besides what the toes need */
+#define SWING_LEAD  (0.01102f)  /* s the foot is ahead of its path */
+#define SWING_HIGH (0.02403f)  /* m the ankle is lifted, besides what the toes need */
 #define LEG_STIFF   (158.0f)    /* N m/rad of a leg that bears, besides what it carries */
 #define LEG_DAMP    (12.5f)    /* N m s/rad */
-#define SWING_SOFT  (0.6814f)   /* 0 for a foot that is fastest at once, 1 for one that starts gently */
-#define TOES_CLEAR  (0.08875f)  /* m the toes are over the ground on their way */
-#define RAISES (3.0f)       /* how early in a swing they are that high: in a third of it, */
-#define SETS (3.0f)         /* and how late they come down */
+#define SWING_SOFT  (0.635f)   /* 0 for a foot that is fastest at once, 1 for one that starts gently */
+#define TOES_CLEAR  (0.0602f)  /* m the toes are over the ground on their way */
+#define RAISES (2.645f)       /* how early in a swing they are that high: in a third of it, */
+#define SETS (2.809f)         /* and how late they come down */
 #define DORSI       (0.488f)      /* rad an ankle bends up from a right angle */
 #define LAND_BEND   (0.018f)    /* m the legs give in a landing, or as deep as they have to: fitted, the forces of people in the score */
 #define LAND_HOLD   (0.484f)    /* of the holding of a leg, while it brakes a landing: fitted with it */
 #define LAND_STEP   (0.35f)     /* m of need from which on a step is worth more than both legs braking: fitted with them */
-#define HIPS_TURN   (0.50f)     /* rad that it is asked for; 20 degrees come of it, as in the recordings */
+#define HIPS_TURN   (0.5213f)     /* rad that it is asked for; 20 degrees come of it, as in the recordings */
 #define HIPS_TURN_IN (0.03f)    /* s (a guess) */
-#define REACHES     (0.985f)    /* of the leg, that it is straight when it lands */
-#define LOWERS_FOR  (0.20f)     /* s in which the hips come down for that, */
-#define LOWERS_LAST (0.08f)     /* and before it (guesses) */
-#define SWING_AGAIN (0.28f)     /* s of a step that has to come right after another */
-#define CLOSE_TIME  (0.42f)     /* s the other foot takes that follows: of the recordings, as the next two */
-#define CLOSE_APART (0.19f)     /* m beside the first it lands */
-#define CLOSE_NEAR  (0.10f)     /* m the point of rest may be from the first along it when the other leaves */
-#define CLOSE_OUT   (0.02f)     /* m the weight may be from between the two when it lands */
+#define REACHES     (0.9791f)    /* of the leg, that it is straight when it lands */
+#define LOWERS_FOR  (0.2413f)     /* s in which the hips come down for that, */
+#define LOWERS_LAST (0.06547f)     /* and before it (guesses) */
+#define SWING_AGAIN (0.3288f)     /* s of a step that has to come right after another */
+#define CLOSE_TIME  (0.3f)     /* s the other foot takes that follows; people 0.4 to 0.5: slower, ours falls more often */
+#define CLOSE_APART (0.2335f)     /* m beside the first it lands; people 0.19 */
+#define CLOSE_NEAR  (0.1562f)     /* m the weight may be ahead of the first or behind, for it to land just beside */
+#define CLOSE_OUT   (0.003408f)     /* m the weight may be from between the two when it lands */
 #define CLOSE_WAITS (1.0f)      /* s until he gives that up, and stands as he does (a guess) */
 #define CALM_TIME   (0.3562f)   /* s of a step in peace */
 #define SHIFT_TIME  (0.6711f)      /* s the weight takes to go over one foot in peace */
@@ -94,7 +95,7 @@
 #define STRAIGHTENS (1.0f)      /* of the height that is missing, in the angles that the leg is held at */
 #define STRAIGHT_BY (2.0f)      /* by the share of the weight that it bears: one that bears nothing would push him over */
 /* of the leg, how far a step goes */
-#define LONGEST (0.5798f)
+#define LONGEST (0.5964f)
 
 /* How wrongly one feels where one is, m and s, so that the pressure under the feet wanders as
  * it did under 14 people of 20 to 35 on a force plate (Santos and Duarte 2016). */
