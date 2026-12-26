@@ -1062,9 +1062,9 @@ endif
 # (lrg_dyn_save/check/load_contact_state), which the shared library hides:
 # it links the static library instead, and never the shared one, so the
 # process holds one copy of every GType.  So does the test of the ray traced
-# reflections (LrgRayScene is internal), that of blood in cloth, and that of
-# warmth from losses.
-$(TEST_BUILDDIR)/test-dynamics-contact-state$(EXE_EXT) $(TEST_BUILDDIR)/test-ray-tracing$(EXE_EXT) $(TEST_BUILDDIR)/test-wound-cloth$(EXE_EXT) $(TEST_BUILDDIR)/test-skin-ground$(EXE_EXT) $(TEST_BUILDDIR)/test-soft-heat$(EXE_EXT): $(TEST_BUILDDIR)/test-%$(EXE_EXT): test-%.c $(GENERATED_HEADERS) | $(TEST_BUILDDIR)
+# reflections (LrgRayScene is internal), that of blood in cloth, that of
+# warmth from losses, and the ledger.  They are linked anew when that library is.
+$(TEST_BUILDDIR)/test-dynamics-contact-state$(EXE_EXT) $(TEST_BUILDDIR)/test-ray-tracing$(EXE_EXT) $(TEST_BUILDDIR)/test-wound-cloth$(EXE_EXT) $(TEST_BUILDDIR)/test-skin-ground$(EXE_EXT) $(TEST_BUILDDIR)/test-soft-heat$(EXE_EXT) $(TEST_BUILDDIR)/test-physics-ledger$(EXE_EXT): $(TEST_BUILDDIR)/test-%$(EXE_EXT): test-%.c $(GENERATED_HEADERS) $(wildcard $(LIBREGNUM_STATIC)) | $(TEST_BUILDDIR)
 	$(call print_compile,$<)
 	@$(CC) $(TEST_CFLAGS) -MMD -MP -MF $@.d -o $@ $< $(TEST_GUARD_OBJ) -Wl,--allow-multiple-definition $(LIBREGNUM_STATIC) $(DEP_LIBS) $(PLATFORM_LIBS) $(filter-out -l$(LIB_NAME),$(TEST_LIBS))
 

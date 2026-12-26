@@ -58,9 +58,11 @@ The limits are the same for all scenes, and are not to be loosened: 2 % of the e
 | ball on jelly | 49 % of what was lost is not in the heat | the steps of the solver took it: 36 % at 16 substeps, 24 % at 32 |
 | two soft balls | 20 % | the same: 14 % and 13 % |
 | hair after a head turn | 29 % | the same: 11 % and 7 % |
-| limp body on a mattress | 12 to 15 % | the same, less what comes in at the seam below: at 16 substeps there is 4 % too much |
-| living body on a mattress | 212 J too much | the seam between the two solvers |
+| limp body on a mattress | 21 to 24 % | steps of the solver and the hand-over; 9 % at 16 substeps |
+| living body on a mattress | 46 % (177 J) | the same |
 
-The seam: soft things and jointed bodies are solved one after the other. In each substep the bed pushes a body up, its weight and its joints take that from it again, and the bed, which has not moved, has not paid. So joints seem to take 4 W of a limp body at rest and 11 to 41 W of a living one. That this is the way it comes in was found by leaving out the others (forces from outside, the pass that puts joints right, the push that comes after the step), not by measuring it. =lrg_dynamics_world_get_joint_losses()= has it in it on soft things; it warms nothing.
+Of the 177 J of the living body 111 went inside the soft solver and 66 at the hand-over: soft things and bodies are solved one after the other, and joints pull at a body after the bed has worked out where it goes. Of the limp one that is 36 and 17 J, and with 16 substeps 4 and 18: more substeps help the solver, not the hand-over. At rest nothing is fed and nothing is lost, less than 0.4 W.
+
+The ledger once had it that joints take 11 to 41 W of somebody who lies still. That was the ledger: it weighed each impulse by the speeds between two pushes of one step. By the speeds before the first and after the last the order does not matter (=impulses_work_by_the_mean=).
 
 =lrg_soft_thing_get_energy()= says too much for filling that is pressed beyond 0.6 of its height: the push at the end is counted for all of the way. The test takes that out, and has it as a line of its own.

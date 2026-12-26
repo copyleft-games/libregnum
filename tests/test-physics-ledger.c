@@ -68,6 +68,8 @@ typedef struct
 	gdouble early;                /* J: bodies go by where a step leaves their speed, so that the work of
 	                               * weight comes half a step early: m g v dt / 2, and back when they stop */
 	gdouble heat;                 /* J that materials, rubbing and blows took, since the scene began */
+	gdouble on_bodies;            /* J of rigid bodies: motion and height, less early */
+	gdouble took;                 /* J of the heat that is of the world of bodies: contacts, joints, muscles */
 	gdouble p[3], spin[3];
 	gdouble size, spin_size;      /* the same without signs */
 	gdouble mass;
@@ -110,6 +112,8 @@ typedef struct
 	gfloat           *rope_lay;       /* and a quarter of a second ago */
 	gdouble           rope_mass, rope_radius;
 	gdouble           heat_before;    /* J that were counted before it began */
+	gdouble           worked[3];      /* J: what the soft solver says it did on bodies, by touching and by joints, and unpaid */
+	gdouble           frame[MOST_THINGS][3];
 	gdouble           put_in;         /* J, by muscles, at most */
 	GPtrArray        *kept;           /* objects */
 } Scene;
@@ -166,6 +170,7 @@ add_body (Sum              *sum,
 		w[k] = own[k] = b.angular_velocity[k];
 	}
 	add_point (sum, mass, x, v, gravity);
+	sum->on_bodies += mass * gravity * x[1] + 0.5 * mass * (soft_dot (v, v) - gravity * v[1] * FRAME);
 	sum->early += 0.5 * mass * gravity * v[1] * FRAME;
 	sum->moving += 0.5 * mass * soft_dot (v, v);
 	/* own = I w */
@@ -200,6 +205,7 @@ add_body (Sum              *sum,
 		sum->spin[k] += own[k];
 	sum->spin_size += soft_length (own);
 	sum->moving += 0.5 * soft_dot (w, own);
+	sum->on_bodies += 0.5 * soft_dot (w, own);
 	g_assert_true (lrg_dynamics_world_get_body_aabb (physics, id, low, high, NULL));
 	sum->lowest = MIN (sum->lowest, low[1]);
 }
@@ -324,6 +330,23 @@ add_rope (Sum   *sum,
 	}
 }
 
+/* what is counted in the world of bodies, muscles below 0 */
+static gdouble
+find_taken (Scene *scene)
+{
+	gdouble all = lrg_dynamics_world_get_joint_losses (scene->physics);
+	guint   i;
+
+	for (i = 0; i < scene->n_bodies + scene->n_statics; i++)
+	{
+		gdouble rubbed, struck;
+
+		g_assert_true (lrg_dynamics_world_get_body_losses (scene->physics, i < scene->n_bodies ? scene->bodies[i] : scene->statics[i - scene->n_bodies], &rubbed, &struck));
+		all += rubbed + struck;
+	}
+	return all;
+}
+
 /* All that anybody says of where energy went.  Nobody counts: the damping of cloth and rope, what
  * stretching those costs, air, flesh3d, the pull on places that is left when a step ends. */
 static gdouble
@@ -373,6 +396,7 @@ sum_up (Scene *scene,
 	if (scene->rope != NULL)
 		add_rope (sum, scene);
 	sum->heat = find_heat (scene) - scene->heat_before;
+	sum->took = find_taken (scene);
 }
 
 /* ==== how deep ==== */
@@ -549,14 +573,13 @@ static const Known known[] = {
 	{ "ball on soft block", "with heat", 4.202 },
 	{ "two soft balls", "with heat", 0.5852 },
 	{ "hair after a head turn", "with heat", 1.96e-06 },
-	/* Jointed bodies on something soft: that, and the other way the seam between the two solvers.  The bed
-	 * pushes bodies up in each substep, weight and joints take it from them, and the bed that did not move
-	 * has not paid: joints seem to take 4 W of one that lies there limp, 11 to 41 W of a living one. */
-	{ "limp on mattress", "with heat", 42.09 },
-	{ "limp, 2.5 cm under it", "with heat", 48.32 },
-	{ "limp, 3 cm under it", "with heat", 52.69 },
-	{ "limp, 4 cm under it", "with heat", 54.95 },
-	{ "living, 2.5 cm under it", "with heat", 212.1 },
+	/* Jointed bodies on something soft: that, and what is lost where the soft solver and the bodies hand over
+	 * to each other: 17 J of the limp one, 66 of the living, whatever the substeps. */
+	{ "limp on mattress", "with heat", 53.19 },
+	{ "limp, 2.5 cm under it", "with heat", 60.17 },
+	{ "limp, 3 cm under it", "with heat", 64.29 },
+	{ "limp, 4 cm under it", "with heat", 65.47 },
+	{ "living, 2.5 cm under it", "with heat", 176.7 },
 	/* since soft/contact 296db7d8: with what friction gives to island->spare as before that, 0.4 mm */
 	{ "steel rope over a pillow", "lies still", 0.03021 },
 	{ NULL, NULL, 0.0 }
@@ -730,6 +753,48 @@ look_at_rest (Scene *scene,
 	memcpy (scene->rope_was, p, 3 * n * sizeof *p);
 }
 
+/* What the soft solver did on the bodies in this step.  One that has left its reach keeps its numbers for two
+ * frames more: the same three to the bit are old ones. */
+static void
+add_worked (Scene *scene)
+{
+	guint i, k;
+
+	for (i = 0; scene->soft != NULL && i < scene->n_bodies; i++)
+	{
+		gdouble one[3];
+
+		if (!_lrg_soft_world_get_worked (scene->soft, scene->bodies[i], one) || memcmp (one, scene->frame[i], sizeof one) == 0)
+			continue;
+		memcpy (scene->frame[i], one, sizeof one);
+		for (k = 0; k < 3; k++)
+			scene->worked[k] += one[k];
+	}
+}
+
+/* Where what is not explained comes in, exactly; J, above 0: gone.  @worked: since @then.
+ *  soft side: what soft things lost, less their heat and what they did on bodies;
+ *  their joints: those that the soft solver has in its own system;
+ *  the rest: what it did on bodies by itself, beside touches (its steps, what it pays back), and what was
+ *  lost when it handed them over. */
+static void
+say_seam (Scene         *scene,
+          const gchar   *when,
+          const Sum     *then,
+          const Sum     *now,
+          const gdouble *was)
+{
+	const gdouble touched = scene->worked[0] - was[0], joined = scene->worked[1] - was[1];
+	const gdouble all = now->moving + now->high + now->strained - now->early - then->moving - then->high - then->strained + then->early;
+	const gdouble bodies = now->on_bodies - then->on_bodies, took = now->took - then->took;
+	const gdouble soft = -(all - bodies) - (now->heat - then->heat - took) - touched;
+
+	if (scene->n_things == 0 || scene->n_bodies == 0 || scene->rope != NULL || scene->cloth != NULL)
+		return;
+	g_test_message ("%s, %s: not explained %+.4g J = soft side %+.4g, its joints %+.4g, steps and hand-over on bodies %+.4g; bodies got %.4g J by touching (%.4g unpaid), contacts, joints and muscles took %.4g", scene->name, when,
+	                -all - (now->heat - then->heat), soft, -joined, touched + joined - (bodies + took), touched, scene->worked[2] - was[2], took);
+}
+
 /* by what took it */
 static void
 say_heat (Scene *scene)
@@ -764,7 +829,8 @@ say_heat (Scene *scene)
 static void
 scene_run (Scene *scene)
 {
-	Sum     before, now;
+	Sum     before, now, first, late;
+	gdouble none[3] = { 0.0, 0.0, 0.0 }, late_worked[3] = { 0.0, 0.0, 0.0 };
 	Worst   energy = { 0.0, 0, "" }, linear = { 0.0, 0, "" }, angular = { 0.0, 0, "" }, deep = { 0.0, 0, "" }, goes = { 0.0, 0, "" }, balance = { 0.0, 0, "" };
 	gdouble had = 0.0, missing = 0.0;
 	gdouble least = 0.0, lost = 0.0, size = 0.0, spin_size = 0.0, jump = 0.0, highest = 0.0;
@@ -793,6 +859,7 @@ scene_run (Scene *scene)
 	scene->heat_before = find_heat (scene);
 	sum_up (scene, &before);
 	had = before.moving + before.high + before.strained - before.early;
+	first = late = before;
 	least = before.moving + before.high + before.strained;
 	for (i = 1; i <= scene->steps; i++)
 	{
@@ -804,6 +871,7 @@ scene_run (Scene *scene)
 			lrg_world3d_step (scene->level, (gfloat) FRAME);
 		else
 			lrg_dynamics_world_step (scene->physics, (gfloat) FRAME, NULL, NULL);
+		add_worked (scene);
 		if (scene->living != NULL)
 			scene->put_in += find_work (scene);
 		if (scene->cloth != NULL)
@@ -830,12 +898,20 @@ scene_run (Scene *scene)
 		{
 			scene->heat_before += now.heat;
 			had = now.moving + now.high + now.strained - now.early;
+			first = now;
+			first.heat = 0.0;
+			memset (scene->worked, 0, sizeof scene->worked);
 		}
 		else if (i > scene->from)
 		{
 			/* above 0: gone, and nobody says where; below: there is more than there was */
 			missing = had - now.moving - now.high - now.strained + now.early - now.heat;
 			note (&balance, fabs (missing), i, missing > 0.0 ? "gone without heat" : "more than there was", NULL);
+		}
+		if (i + 60u == scene->steps)
+		{
+			late = now;
+			memcpy (late_worked, scene->worked, sizeof late_worked);
 		}
 		highest = MAX (highest, now.moving);
 		if (scene->rope != NULL)
@@ -876,6 +952,8 @@ scene_run (Scene *scene)
 	g_test_message ("%s: %.4g J of heat; in the end %+.4g J (%.1f %% of what was lost) are not explained", scene->name, before.heat, missing,
 	                100.0 * missing / MAX (fabs (before.heat + missing), 1e-12));
 	say_heat (scene);
+	say_seam (scene, "all of it", &first, &before, none);
+	say_seam (scene, "the last second", &late, &before, late_worked);
 	judge (scene, "energy", "J", &energy, MORE_ENERGY * scene->scale);
 	judge (scene, "with heat", "J", &balance, MORE_ENERGY * scene->scale);
 	if (!scene->held)
