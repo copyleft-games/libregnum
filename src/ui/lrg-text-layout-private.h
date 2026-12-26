@@ -18,4 +18,9 @@ G_GNUC_INTERNAL
 void _lrg_text_layout_copy_look (LrgTextLayout *self,
                                  LrgTextLayout *from);
 
+/* Bytes given to a font to measure since @self was made. Exported, but for
+ * the tests only: they count work, not time */
+LRG_AVAILABLE_IN_ALL
+guint64 _lrg_text_layout_get_measured (LrgTextLayout *self);
+
 G_END_DECLS

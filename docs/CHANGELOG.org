@@ -16,6 +16,12 @@
 
 The annotated git tag is the release. This page is the human notes. =ROADMAP.md= is the same history in milestone order. Nothing here renames or removes a 0.8 symbol.
 
+** 0.37.4
+:PROPERTIES:
+:CUSTOM_ID: changelog-0-37-4
+:END:
+- *Fix: a long word froze the window* ([[file:modules/ui/widgets/text-layout.org::#text-layout-pitfalls][page]]). =LrgTextLayout= measured the rest of the word again for each line it broke it into, so 60 KB without a space, or as many soft hyphens, took seconds. The work grows with the text now, stops at =lrg_text_layout_set_max_lines()= inside a paragraph too, and =lrg_text_layout_index_at()= halves its way along a line. A soft hyphen draws nothing and takes no room.
+
 ** 0.37.3
 :PROPERTIES:
 :CUSTOM_ID: changelog-0-37-3

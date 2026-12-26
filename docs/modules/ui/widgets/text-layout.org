@@ -63,6 +63,8 @@ lrg_text_layout_paint (layout, list, x, y, &white);
 :CUSTOM_ID: text-layout-pitfalls
 :END:
 - Control characters and bidi controls (=U+202E= and kin) take no room and draw nothing, so a name cannot turn the text around it backwards.
+- Laying out costs in proportion to the text, one word of 60000 letters included (since 0.37.4), and stops at =lrg_text_layout_set_max_lines()=. It is still work on the thread that asks: set a limit where a stranger's text of any length is only previewed.
+- A soft hyphen (=U+00AD=) takes no room and is no place to break.
 - A paragraph's direction follows its first strong letter; right-to-left paragraphs align right when a width is set. Mixed directions inside one stretch of the same style are drawn correctly, but a caret inside the smaller part is only approximate.
 - Shaping is that of [[file:../../paint/text.org][painted text]]: no Indic scripts.
 - =lrg_text_layout_paint()= skips lines outside the paint list's clip, so a very long text is cheap to scroll.
