@@ -139,6 +139,79 @@ test_skin (void)
 	g_assert_cmpfloat (high[1], <, 0.95f);
 }
 
+typedef struct
+{
+	guint sounds, knocks;
+} Heard;
+
+static void
+on_sound (LrgAirSoundBus *bus,
+          gpointer        sound,
+          Heard          *heard)
+{
+	(void) bus;
+	(void) sound;
+	heard->sounds++;
+}
+
+static void
+on_contact (LrgDynamicsWorld         *physics,
+            const LrgDynamicsContact *contact,
+            Heard                    *heard)
+{
+	(void) physics;
+	heard->knocks += contact->relative_speed > 0.6f;
+}
+
+/* Somebody limp falls through empty space, and with a floor below: their limbs strike each
+ * other in silence, the floor is heard. */
+static void
+test_own_limbs (void)
+{
+	guint floor;
+
+	for (floor = 0; floor < 2; floor++)
+	{
+		g_autofree gchar *text = g_strdup_printf (
+			"type: level\nname: limp\ndefault_view: 3d\nmaterials: {living: on, weight: on, impacts: on}\nnodes:\n"
+			"  - name: Contacts\n    components: [{type: air-contacts3d}]\n"
+			"%s"
+			"  - name: Sam\n    transform: {location: [0, 1.0, 0]}\n    components:\n"
+			"      - {type: person3d, props: {person-path: ../wound/shirt.person.yaml}}\n"
+			"      - {type: living3d, props: {strength: 0}}\n",
+			floor ? "  - name: Floor\n    transform: {location: [0, -0.1, 0]}\n    physics: {body: static, shapes: [{kind: box, half_extents: [4, 0.1, 4]}]}\n    components: [{type: weight3d, props: {made-of: oak}}]\n" : "");
+		g_autoptr(LrgLevelSerializer) reader = lrg_level_serializer_new ();
+		g_autoptr(GError)             error = NULL;
+		g_autoptr(LrgLevel)           level = lrg_level_serializer_load_from_data (reader, text, -1, &error);
+		g_autoptr(LrgWorld3D)         world = lrg_world3d_new ();
+		const gfloat                  aside[3] = { 60.0f, 0.0f, 40.0f }, back[3] = { -60.0f, 0.0f, -40.0f };
+		Heard                         heard = { 0, 0 };
+		guint                         i;
+
+		g_assert_no_error (error);
+		g_assert_true (lrg_level_instantiate_3d_with_base_dir (level, world, NULL, "../examples/data/soft", &error));
+		g_assert_no_error (error);
+		g_signal_connect (lrg_world3d_ensure_physics (world), "contact-added", G_CALLBACK (on_contact), &heard);
+		g_signal_connect (lrg_air_sound_bus_get (world), "sound", G_CALLBACK (on_sound), &heard);
+		g_object_set (part_of (world, "Sam", LRG_TYPE_PERSON_COMPONENT), "wait", TRUE, NULL);
+		for (i = 0; i < 150; i++)
+		{
+			if (i == 5)
+			{
+				(void) lrg_living_component_push (part_of (world, "Sam", LRG_TYPE_LIVING_COMPONENT), "chest", aside, NULL);
+				(void) lrg_living_component_push (part_of (world, "Sam", LRG_TYPE_LIVING_COMPONENT), "head", back, NULL);
+			}
+			lrg_world3d_step (world, STEP);
+		}
+		g_test_message ("%s: %u knocks, %u sounds", floor ? "a floor" : "no floor", heard.knocks, heard.sounds);
+		g_assert_cmpuint (heard.knocks, >, 0);
+		if (floor)
+			g_assert_cmpuint (heard.sounds, >, 0);
+		else
+			g_assert_cmpuint (heard.sounds, ==, 0);
+	}
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -152,5 +225,6 @@ main (int   argc,
 	g_test_add_func ("/soft-start/first", test_first);
 	g_test_add_func ("/soft-start/off", test_off);
 	g_test_add_func ("/soft-start/skin", test_skin);
+	g_test_add_func ("/soft-start/own-limbs", test_own_limbs);
 	return g_test_run ();
 }
