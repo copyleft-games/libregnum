@@ -265,6 +265,7 @@ TEST_SOURCES := \
 	test-skin-ground.c \
 	test-soft-bench.c \
 	test-soft-start.c \
+	test-soft-tear.c \
 	test-soft-things.c \
 	test-soft-world.c \
 	test-physics-ledger.c \

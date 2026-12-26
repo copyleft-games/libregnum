@@ -325,6 +325,14 @@ find_cell (const LrgSoftBody *self,
 	return (guint) best;
 }
 
+guint
+_lrg_soft_body_find_cell (const LrgSoftBody *self,
+                          const gdouble     *p,
+                          gfloat            *out_shares)
+{
+	return find_cell (self, self->low_rest, p, out_shares);
+}
+
 typedef struct
 {
 	gdouble place[3];
@@ -1483,7 +1491,9 @@ body_save (LrgSoftThing   *thing,
 
 	const gboolean more = self->stuffed != NULL || self->hole > 0.0 || self->film != NULL;
 
-	lrg_state_buffer_write_uint32 (buffer, more ? 3u : 2u);
+	const gboolean torn = self->ways != NULL;
+
+	lrg_state_buffer_write_uint32 (buffer, (more ? 3u : 2u) | (torn ? 8u : 0u));
 	lrg_state_buffer_write_uint32 (buffer, self->n);
 	lrg_state_buffer_write_uint32 (buffer, self->n_cells);
 	lrg_state_buffer_write_uint32 (buffer, self->frames->len);
@@ -1512,6 +1522,8 @@ body_save (LrgSoftThing   *thing,
 		_lrg_soft_write (buffer, f->q, 4);
 		lrg_state_buffer_write_boolean (buffer, f->known);
 	}
+	if (torn)
+		_lrg_soft_body_save_ways (self, buffer);
 	if (!more)
 		return;
 	_lrg_soft_write (buffer, &self->hole, 1);
@@ -1540,10 +1552,14 @@ body_load (LrgSoftThing   *thing,
 	gdouble             hole = 0.0, gives = 0.0, tuned = 0.0;
 	guint               ripped = 0;
 	gpointer            stuffed = NULL;
+	gboolean            torn;
+	g_autoptr(GPtrArray) ways = NULL;
 
 	if (lrg_state_buffer_get_remaining (buffer) < 21u)
 		return FALSE;
 	version = lrg_state_buffer_read_uint32 (buffer);
+	torn = (version & 8u) != 0;
+	version &= ~8u;
 	if ((version != 2u && version != 3u) || (version == 2u && self->stuffed != NULL) || lrg_state_buffer_read_uint32 (buffer) != self->n || lrg_state_buffer_read_uint32 (buffer) != self->n_cells)
 		return FALSE;
 	n_frames = lrg_state_buffer_read_uint32 (buffer);
@@ -1586,6 +1602,8 @@ body_load (LrgSoftThing   *thing,
 		memcpy (f.q0, f.q, sizeof f.q);
 		g_array_append_val (frames, f);
 	}
+	if (torn && (ways = _lrg_soft_body_read_ways (buffer)) == NULL)
+		return FALSE;
 	if (version == 3u)
 	{
 		if (!_lrg_soft_read (buffer, &hole, 1) || hole < 0.0 || !_lrg_soft_read (buffer, &gives, 1) || gives < 0.0 || gives > 1.0 || !_lrg_soft_read (buffer, &tuned, 1) || !(tuned >= 0.0) || lrg_state_buffer_get_remaining (buffer) < 5u)
@@ -1646,6 +1664,7 @@ body_load (LrgSoftThing   *thing,
 	self->pumped = FALSE;
 	if (self->film != NULL)
 		tighten (self, 1.0);
+	_lrg_soft_body_take_ways (self, g_steal_pointer (&ways));
 	_lrg_soft_body_refresh (self);
 	self->asleep = (flags & 2u) != 0;
 	return TRUE;
@@ -1701,6 +1720,11 @@ lrg_soft_body_finalize (GObject *object)
 	g_free (self->skin_cell);
 	g_free (self->skin_shares);
 	g_free (self->skin_way);
+	g_free (self->skin_gone);
+	g_free (self->whole_points);
+	g_free (self->whole_triangles);
+	g_clear_pointer (&self->ways, g_ptr_array_unref);
+	g_clear_pointer (&self->tries, g_ptr_array_unref);
 	g_free (self->inside);
 	g_free (self->cell_at);
 	g_free (self->gas_way);

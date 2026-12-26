@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: material
+title: Jelly, as on a table
+class: food
+about: Gelatine, a twentieth of it by weight, with sugar and juice.
+density: 1060 kg/m3
+porosity: 0
+stiffness: 3.1 kPa
+poisson-ratio: 0.49
+yield-strength: = tensile-strength
+tensile-strength: 3.9 kPa
+compressive-strength: 3.9 kPa
+strain-at-break: 0.8
+toughness: 40 Pa m^1/2
+tear-rate: 0.7 1/s
+hardness: 4 kPa
+damping: 0.05
+friction: 0.1
+friction-wet: 0.05
+conductivity: 0.55 W/(m K)
+heat-capacity: 3800 J/(kg K)
+softening-point: 25 C
+melting-point: 28 C
+bound-water: 9
+color: "#b3202c"
+sources:
+  "Forte, D'Amico, Charalambides, Dini and Williams 2015, Food Hydrocolloids 46, 180, table 1, 5 %, without sugar": stiffness
+  "guess: as gelatine, by its stiffness": tensile-strength, compressive-strength, strain-at-break
+  "guess: some 0.5 J/m2, half of what a gel twice as strong has": toughness
+  "guess: as gelatine": tear-rate
+  "guess: 50 to 500 Pa lost by 2000 to 10000 kept, as summaries of measurements in gels have it; none of those was read": damping
+  guess: density, porosity, yield-strength, poisson-ratio, friction, friction-wet, hardness, conductivity, heat-capacity, softening-point, melting-point, bound-water, color
