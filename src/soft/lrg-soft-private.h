@@ -426,6 +426,7 @@ typedef struct
 	gdouble  swing[2];       /* what that is the quotient of, means over some substeps */
 	gdouble  lowest;         /* rad/s, about its lowest note */
 	gboolean fresh;          /* no step before */
+	gboolean lately;         /* the last step went from where it was: a blow, or water that braked it, was in it */
 	gboolean asleep;
 	guint    quiet;          /* frames */
 	SoftGuest *guest[2];     /* only within a step */
@@ -779,6 +780,7 @@ struct _LrgSoftBody
 	gdouble   eaten;         /* J that the last substep took by itself, and did not give back */
 	gdouble   refund;        /* share of what the step takes by its speeds that is no loss of the material */
 	gboolean  aloft;         /* something that moves touches it: what they have together stays */
+	gboolean  lately;        /* the last step went from where it was: a blow may have been in it */
 	gdouble   back;          /* that of this step; 0: they push by where it ends */
 	/* of one cell of stiffness 1 and size 1, less its even swelling: the few numbers that are
 	 * not 0 when the corners are put as sums and differences along x, y and z */

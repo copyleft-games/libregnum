@@ -2360,7 +2360,7 @@ run_island (gpointer data,
 	System        sys = { 0 };
 	guint         n = MAX ((guint) ceil (island->detail * self->substeps - 1e-9), 1u);
 	const guint   looks = island->detail > 0.5 ? 2u : 1u;
-	gboolean      again = FALSE, one = FALSE, meets;
+	gboolean      again = FALSE, one = FALSE, lately = FALSE, meets;
 	gboolean      fresh = FALSE;
 	guint         i, s;
 
@@ -2456,7 +2456,11 @@ run_island (gpointer data,
 		const gdouble loss = step.damping * (unit->strand != NULL ? unit->rods->numbers.damping : unit->body->numbers.damping);
 
 		again = again || (before > 0.0 && fabs (step.h - before) > 1e-6 * before);
+		lately = lately || (unit->strand != NULL ? unit->strand->lately : unit->body->lately);
 		one = one || loss * sqrt (MAX (pace, 0.0)) * step.h > 1.0;
+		/* water that stands still brakes a wire as hard */
+		for (s = 0; unit->strand != NULL && s < unit->strand->n && !one; s++)
+			one = unit->rods->drags[2 * (unit->strand->first + s)] * step.h > 0.5 * unit->rods->mass[unit->strand->first + s];
 	}
 	for (i = 0; i < island->guests->len; i++)
 	{
@@ -2479,7 +2483,9 @@ run_island (gpointer data,
 		 * it came with.  One step back never does (proved for one convex potential in a step), but
 		 * eats more of a swing. */
 		meets = will_meet (island, step.h);
-		step.first = ((fresh || again) && s == 0) || one || meets;
+		/* one more after that, or the next would carry on what was in the last */
+		step.first = ((fresh || again) && s == 0) || one || meets || lately;
+		lately = one || meets;
 		step.known = !fresh || s > 0;
 		step.back = !meets || one ? 0.0 : n >= BACK_FROM * self->substeps ? BACK_IN_HIT : BACK;
 		step.b = step.first ? step.h : step.h * 2.0 / 3.0;
@@ -2492,8 +2498,13 @@ run_island (gpointer data,
 			((SoftGuest *) g_ptr_array_index (island->still, i))->push[s] *= (gdouble) MAX (island->solves, 1u) / n;
 	for (i = 0; i < island->units->len; i++)
 	{
-		LrgSoftBody *body = sys.units[g_array_index (island->units, guint, i)].body;
+		Unit        *unit = &sys.units[g_array_index (island->units, guint, i)];
+		LrgSoftBody *body = unit->body;
 
+		if (unit->strand != NULL)
+			unit->strand->lately = lately;
+		if (body != NULL)
+			body->lately = lately;
 		if (body != NULL)
 		{
 			body->borne /= run->dt;
