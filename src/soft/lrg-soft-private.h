@@ -1101,6 +1101,8 @@ typedef struct
 	gboolean slides;
 	gboolean on;
 	gboolean stays;          /* it would still be pressed where the last solution takes it */
+	gdouble  rubbed;         /* J that friction took in the last substep, for good */
+	gdouble  torn;           /* J that giving way took in it, of what something goes into */
 	gdouble  went;           /* m it had slid when it was looked at; 0: it holds */
 	gboolean lone;           /* the other side does not move, and the matrix of the first has it */
 	gdouble  force[3];       /* N on a */

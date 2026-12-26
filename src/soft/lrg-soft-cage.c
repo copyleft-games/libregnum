@@ -1280,7 +1280,7 @@ _lrg_soft_body_probe (LrgSoftBody   *self,
 	const gfloat p[3] = { (gfloat) place[0], (gfloat) place[1], (gfloat) place[2] };
 	const gfloat r = (gfloat) reach;
 	gboolean     found = FALSE;
-	gdouble      beside = G_MAXDOUBLE;       /* 0 when it is in the best cube so far, 1 when beside it */
+	gdouble      beside = G_MAXDOUBLE;       /* m to the nearest cube so far; 0: it is in one */
 	guint        c, i, j, k;
 
 	for (k = 0; k < 3; k++)
@@ -1341,9 +1341,26 @@ _lrg_soft_body_probe (LrgSoftBody   *self,
 		 * lay on a mattress was told to leave it by the underside. */
 		for (k = 0; k < 3; k++)
 			out_of = MAX (out_of, MAX (-at[k], at[k] - 1.0));
-		/* outside of all of them the nearest skin counts, as ever */
-		out_of = !within || out_of < 1e-3 ? 0.0 : 1.0;
-		if (out_of > beside)
+		/* Outside of all of them the nearest one knows, in metres: that below it carried on upwards
+		 * said of a limb over a mattress that it was in it, and that the way out was down. */
+		if (!within || out_of < 1e-3)
+			out_of = 0.0;
+		else
+		{
+			gdouble off[3] = { -place[0], -place[1], -place[2] };
+
+			for (j = 0; j < 8; j++)
+			{
+				gdouble share = 1.0;
+
+				for (k = 0; k < 3; k++)
+					share *= (j >> k & 1u) != 0 ? CLAMP (at[k], 0.0, 1.0) : 1.0 - CLAMP (at[k], 0.0, 1.0);
+				for (k = 0; k < 3; k++)
+					off[k] += share * self->x[3 * self->cells[8 * c + j] + k];
+			}
+			out_of = MAX (soft_length (off), 1e-9);
+		}
+		if (out_of > beside + (beside > 0.0 ? 0.02 * self->size : 0.0))
 			continue;
 		for (k = 0; k < 3; k++)
 			rest[k] = self->rest[3 * self->cells[8 * c] + k] + self->size * at[k];
@@ -1373,12 +1390,12 @@ _lrg_soft_body_probe (LrgSoftBody   *self,
 		if (whole <= 0.0 || size < 1e-9)
 			continue;
 		depth /= size * self->size;
-		if (depth < -reach || (found && out_of >= beside && depth <= *out_depth))
+		if (depth < -reach || (found && out_of >= beside - (out_of > 0.0 ? 0.02 * self->size : 0.0) && depth <= *out_depth))
 			continue;
 		for (k = 0; k < 3; k++)
 			normal[k] /= size;
 		found = TRUE;
-		beside = out_of;
+		beside = MIN (beside, out_of);
 		*out_depth = depth;
 		*out_cell = c;
 		memcpy (out_normal, normal, sizeof normal);
