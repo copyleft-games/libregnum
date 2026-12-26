@@ -40,6 +40,17 @@
 #define STILL   (0.03f)   /* m/s of all hair of one that is left alone, the mean */
 /* the shader has the same four */
 #define LONG        (0.08f)   /* m, at least so round is what followers see of a rope (a guess) */
+/* GLib is built without the thread sanitizer, which does not see the locks in its pool: these
+ * say where one thread is done with a motion and another goes on.  Nothing in other builds. */
+#ifdef __SANITIZE_THREAD__
+#include <sanitizer/tsan_interface.h>
+#define HANDS_OVER(it) __tsan_release (it)
+#define TAKES_OVER(it) __tsan_acquire (it)
+#else
+#define HANDS_OVER(it) ((void) (it))
+#define TAKES_OVER(it) ((void) (it))
+#endif
+
 #define PARTS_FROM  (0.08f)   /* m that two guides went differently from which on they part a lock */
 #define PARTS_TO    (0.20f)
 #define COUNTS_FROM (0.050f)  /* m from a guide up to which it speaks for others of what it touches */
@@ -1430,7 +1441,9 @@ work_in_pool (gpointer motion,
 	LrgGroomMotion *self = motion;
 
 	(void) data;
+	TAKES_OVER (self);
 	work (self);
+	HANDS_OVER (self);
 	g_mutex_lock (&self->lock);
 	self->done = TRUE;
 	g_cond_signal (&self->is_done);
@@ -1442,6 +1455,7 @@ begin_work (LrgGroomMotion *self)
 {
 	self->done = FALSE;
 	self->working = TRUE;
+	HANDS_OVER (self);
 	if (!g_thread_pool_push (workers (), self, NULL))
 	{
 		self->working = FALSE;
@@ -1459,6 +1473,7 @@ finish (LrgGroomMotion *self)
 		while (!self->done)
 			g_cond_wait (&self->is_done, &self->lock);
 		g_mutex_unlock (&self->lock);
+		TAKES_OVER (self);
 		self->working = FALSE;
 	}
 	drop_laters (self);
