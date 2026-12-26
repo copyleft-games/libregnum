@@ -60,6 +60,13 @@ typedef struct
 
 typedef struct
 {
+	SoftCoverFunc func;
+	gpointer      data;
+	guint         index;
+} CoverIn;
+
+typedef struct
+{
 	SoftGuest *guest;
 	gdouble    hold, slide;
 	gdouble    speed;           /* m/s of its fastest point, about */
@@ -127,6 +134,7 @@ struct _LrgSoftWorld
 	GArray           *ropes;        /* RopeIn */
 
 	GHashTable       *guests;       /* id -> SoftGuest */
+	GHashTable       *covers;       /* nullable: id -> CoverIn */
 	guint             next_number;
 	GArray           *cross;        /* SoftTouch between soft things, and with cloth and rope */
 	GArray           *owed;         /* guint: ids that get something after the step */
@@ -592,6 +600,12 @@ start_touch (SoftTouch      *touch,
 		touch->before[k] = a[k] - b[k];
 	gap = soft_dot (touch->now, touch->before) - touch->thick;
 	touch->ease = MAX (-gap - DEEP_SPEED * step->h, touch->kept);
+	if (touch->covered)
+	{
+		/* flesh that is pressed is where it belongs */
+		touch->ease = MAX (-gap - DEEP_SPEED * step->h - 1.5 * touch->cover.deep[SOFT_COVER_STEPS - 1u], touch->kept);
+		touch->began = MAX (-gap - touch->ease, 0.0);
+	}
 	memcpy (touch->slipped, touch->slip, sizeof touch->slipped);
 	touch->on = FALSE;
 	touch->stays = FALSE;
@@ -619,6 +633,58 @@ find_slip (SoftTouch *touch,
 		out[k] -= size * touch->now[k];
 }
 
+/* What is soft and what it touches, one behind the other: the slower of the two has the say. */
+static void
+set_cover (SoftTouch      *touch,
+           const SoftStep *step)
+{
+	const gdouble hard = touch->firm;
+	gdouble       before = 0.0, went = 0.0, slope = 0.0;
+	guint         i;
+
+	for (i = 0; i <= SOFT_COVER_STEPS; i++)
+	{
+		const gdouble own = i < SOFT_COVER_STEPS ? 1.0 / (1.0 / hard + 1.0 / touch->cover.stiff[i]) : hard;
+
+		if (i == 0)
+			touch->firm = own;
+		else
+			touch->more[i - 1u] = MAX (own - slope, 0.0);
+		slope = MAX (own, slope);
+		if (i == SOFT_COVER_STEPS)
+			break;
+		went += (touch->cover.deep[i] - before) * touch->cover.stiff[i] / slope;
+		before = touch->cover.deep[i];
+		touch->bends[i] = went;
+	}
+	touch->drag = touch->cover.brake / step->h * (touch->firm / touch->cover.stiff[0]) * (touch->firm / touch->cover.stiff[0]);
+}
+
+/* N that it presses with at @gap, and N/m; both only grow with how deep it is */
+static gdouble
+find_press (const SoftTouch *touch,
+            gdouble          gap,
+            gdouble         *out_stiff)
+{
+	gdouble press = -touch->firm * gap, stiff = touch->firm;
+	guint   i;
+
+	if (touch->covered)
+	{
+		for (i = 0; i < SOFT_COVER_STEPS; i++)
+			if (-gap > touch->bends[i])
+			{
+				press += touch->more[i] * (-gap - touch->bends[i]);
+				stiff += touch->more[i];
+			}
+		press += touch->drag * (-gap - touch->began);
+		stiff += touch->drag;
+	}
+	if (out_stiff != NULL)
+		*out_stiff = stiff;
+	return press;
+}
+
 /* what the two do to each other where they are now, into blocks and gradients */
 static void
 look_at_touch (SoftTouch      *touch,
@@ -627,13 +693,15 @@ look_at_touch (SoftTouch      *touch,
 {
 	gdouble a[3], b[3], way[3], along[3], push[3];
 	gdouble (*arms)[3] = touch->arms;
-	gdouble gap, press, size, grip, pull, most;
+	gdouble gap, press, size, grip, pull, most, stiff;
 	guint   i, j, k;
 
 	if (touch->firm <= 0.0)
 	{
 		touch->firm = FIRM * MIN (find_firmness (&touch->a, step->b), find_firmness (&touch->b, step->b));
 		touch->lone = !moves (&touch->b) && is_kept (&touch->a);
+		if (touch->covered)
+			set_cover (touch, step);
 	}
 	find_normal (touch);
 	find_place (&touch->a, a);
@@ -647,7 +715,13 @@ look_at_touch (SoftTouch      *touch,
 	touch->on = gap < 0.0 || (touch->stays && gap < STAYS_WAY);
 	if (!touch->on)
 		return;
-	press = -touch->firm * gap;
+	press = find_press (touch, gap, &stiff);
+	if (touch->covered && press <= 0.0)
+	{
+		/* flesh comes back slower than what pressed it goes away */
+		touch->on = FALSE;
+		return;
+	}
 	find_arm (touch, &touch->a, arms[0]);
 	find_arm (touch, &touch->b, arms[1]);
 	find_slip (touch, arms, along);
@@ -669,7 +743,7 @@ look_at_touch (SoftTouch      *touch,
 		touch->force[i] = press * touch->now[i] - pull * along[i];
 		push[i] = -touch->force[i];
 		for (j = 0; j < 3; j++)
-			touch->h[3 * i + j] = (i == j ? grip : 0.0) + (touch->firm - grip) * touch->now[i] * touch->now[j];
+			touch->h[3 * i + j] = (i == j ? grip : 0.0) + (stiff - grip) * touch->now[i] * touch->now[j];
 	}
 	add_push (&touch->a, arms[0], push, g);
 	add_push (&touch->b, arms[1], touch->force, g);
@@ -692,9 +766,9 @@ is_settled (SoftTouch *touch,
 	for (k = 0; k < 3; k++)
 		gap += touch->now[k] * (a[k] - b[k]);
 	if (!touch->on)
-		return gap > -1e-7;
+		return gap > -1e-7 || (touch->covered && find_press (touch, gap, NULL) <= 1e-7 * touch->firm);
 	was = soft_dot (touch->force, touch->now);
-	now = -touch->firm * gap;
+	now = find_press (touch, gap, NULL);
 	if (!strict)
 		return gap < 1e-7 || touch->stays;
 	if (touch->went > 0.0)
@@ -2176,6 +2250,13 @@ remember (SoftTouch    *touch,
 	}
 }
 
+/* m2 that a place on its skin stands for */
+static gdouble
+find_area (const LrgSoftBody *body)
+{
+	return body->size * body->size;
+}
+
 static void
 add_body_touch (GArray        *touches,
                 const GArray  *before,
@@ -2201,6 +2282,8 @@ add_body_touch (GArray        *touches,
 	touch->hold = partner->hold;
 	touch->slide = partner->slide;
 	touch->key = ((guint64) guest->number << 32) | index;
+	if (guest->cover != NULL && touch->a.kind == SOFT_SIDE_CELL)
+		touch->covered = guest->cover (guest->place, guest->turn, p, normal, find_area (touch->a.on.cell.body), &touch->cover, guest->cover_data, guest->cover_index);
 	remember (touch, before, -depth);
 	g_array_append_val (touches, *touch);
 }
@@ -2333,6 +2416,13 @@ detect (gpointer data,
 				touch.hold = partner->hold;
 				touch.slide = partner->slide;
 				touch.key = ((guint64) partner->guest->number << 32) | (0x40000000u + i);
+				if (partner->guest->cover != NULL)
+				{
+					const gdouble out[3] = { -normal[0], -normal[1], -normal[2] };
+
+					touch.covered = partner->guest->cover (partner->guest->place, partner->guest->turn, p, out, find_area (body), &touch.cover, partner->guest->cover_data,
+					                                       partner->guest->cover_index);
+				}
 				remember (&touch, unit->before, -touch.thick);
 				g_array_append_val (touches, touch);
 			}
@@ -2450,6 +2540,13 @@ invite (LrgSoftWorld *self,
 	guest->moves = kind == LRG_DYNAMICS_BODY_DYNAMIC && !sleeping && body.inv_mass > 0.0f;
 	guest->mass = body.inv_mass > 0.0f ? 1.0 / body.inv_mass : 0.0;
 	guest->shape = lrg_dynamics_world_get_shape (self->physics, id);
+	{
+		const CoverIn *cover = self->covers != NULL ? g_hash_table_lookup (self->covers, GUINT_TO_POINTER (id)) : NULL;
+
+		guest->cover = cover != NULL ? cover->func : NULL;
+		guest->cover_data = cover != NULL ? cover->data : NULL;
+		guest->cover_index = cover != NULL ? cover->index : 0;
+	}
 	_lrg_soft_read_matrix (matrix, guest->place, guest->turn);
 	/* it was here a step ago, and moves on as it did but for what others did to it */
 	if (guest->gone_on && guest->seen + 1u == self->frame && guest->moves)
@@ -2532,6 +2629,30 @@ _lrg_soft_world_get_pose (LrgSoftWorld *self,
 		out_q[k] = b.orientation[k];
 	soft_quat_normalize (out_q);
 	return TRUE;
+}
+
+void
+_lrg_soft_world_set_cover (LrgSoftWorld  *self,
+                           guint          body,
+                           SoftCoverFunc  func,
+                           gpointer       data,
+                           guint          index)
+{
+	CoverIn *it;
+
+	if (func == NULL)
+	{
+		if (self->covers != NULL)
+			g_hash_table_remove (self->covers, GUINT_TO_POINTER (body));
+		return;
+	}
+	if (self->covers == NULL)
+		self->covers = g_hash_table_new_full (NULL, NULL, NULL, g_free);
+	it = g_new0 (CoverIn, 1);
+	it->func = func;
+	it->data = data;
+	it->index = index;
+	g_hash_table_insert (self->covers, GUINT_TO_POINTER (body), it);
 }
 
 static void
@@ -4111,6 +4232,7 @@ lrg_soft_world_finalize (GObject *object)
 	g_array_unref (self->cross);
 	g_array_unref (self->owed);
 	g_hash_table_unref (self->guests);
+	g_clear_pointer (&self->covers, g_hash_table_unref);
 	g_hash_table_unref (self->frictions);
 	G_OBJECT_CLASS (lrg_soft_world_parent_class)->finalize (object);
 }

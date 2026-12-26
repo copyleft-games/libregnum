@@ -20,6 +20,7 @@
 #include "../world3d/lrg-world3d-physics-private.h"
 #include "lrg-flesh-private.h"
 #include "lrg-soft-body.h"
+#include "lrg-soft-private.h"
 
 #define ROUNDS      (8u)
 /* what a column can be pressed to: its hard parts */
@@ -262,11 +263,99 @@ use_cores (LrgFlesh *self,
 	}
 }
 
+/* m from a column within which what is asked for lies over it */
+#define COVER_REACH (0.09f)
+
+/* What a cushion that presses at @p of part @index finds between it and the bone.  Asked while the
+ * cushions are solved, from their threads: it only reads. */
+static gboolean
+cover_part (const gdouble *place,
+            const gdouble *turn,
+            const gdouble *p,
+            const gdouble *way,
+            gdouble        area,
+            SoftCover     *out,
+            gpointer       data,
+            guint          index)
+{
+	/* where Ogden's curve is followed by straight pieces, as shares of the thickness */
+	static const gfloat  shares[SOFT_COVER_STEPS] = { 0.35f, 0.55f, 0.65f };
+	const LrgFlesh      *self = data;
+	const FleshPart     *part = &g_array_index (self->parts, FleshPart, index);
+	const FleshPad      *best = NULL;
+	const gfloat         alpha = (gfloat) self->settings[FLESH_STIFFENS];
+	const gfloat         core = (gfloat) self->settings[FLESH_CORE];
+	gfloat               q[4], back[4], at[3], n[3], least = COVER_REACH * COVER_REACH, before = 0.0f, was = 0.0f;
+	guint                i, k;
+
+	if (self->settings[FLESH_CUSHIONS] <= 0.0)
+		return FALSE;
+	for (k = 0; k < 4; k++)
+		q[k] = (gfloat) turn[k];
+	quat_mul (q, part->back, q);
+	quat_conjugate (q, back);
+	for (k = 0; k < 3; k++)
+	{
+		at[k] = (gfloat) (p[k] - place[k]);
+		n[k] = (gfloat) way[k];
+	}
+	quat_rotate (back, at, at);
+	quat_rotate (back, n, n);
+	for (k = 0; k < 3; k++)
+		at[k] += part->middle[k];
+	for (i = 0; i < self->n; i++)
+	{
+		const FleshPad *pad = &self->pads[i];
+		gfloat          off[3], far;
+
+		if (pad->part != (gint) index || dot3 (pad->normal, n) < 0.3f)
+			continue;
+		for (k = 0; k < 3; k++)
+			off[k] = pad->rest[k] - at[k];
+		/* how far beside it, not how deep */
+		far = dot3 (off, pad->normal);
+		for (k = 0; k < 3; k++)
+			off[k] -= far * pad->normal[k];
+		far = dot3 (off, off);
+		if (far < least)
+		{
+			least = far;
+			best = pad;
+		}
+	}
+	if (best == NULL || !(best->mu > 0.0f) || !(best->high > 0.004f))
+		return FALSE;
+	for (i = 0; i < SOFT_COVER_STEPS; i++)
+	{
+		const gfloat to = shares[i] / shares[SOFT_COVER_STEPS - 1u] * core;
+		const gfloat press = _lrg_flesh_press (best->mu, alpha, 1.0f - to, NULL);
+
+		out->deep[i] = to * best->high;
+		out->stiff[i] = MAX ((press - was) * (gfloat) area / ((to - before) * best->high), i > 0 ? (gfloat) out->stiff[i - 1u] : 1.0f);
+		was = press;
+		before = to;
+	}
+	out->brake = best->frequency > 0.0f ? out->stiff[0] * best->loss / (2.0f * (gfloat) G_PI * best->frequency) : 0.0;
+	return TRUE;
+}
+
+void
+_lrg_flesh_cover_parts (LrgFlesh *self,
+                        gboolean  covers)
+{
+	guint i;
+
+	for (i = 0; self->soft != NULL && i < self->parts->len; i++)
+		_lrg_soft_world_set_cover (self->soft, g_array_index (self->parts, FleshPart, i).body, covers ? cover_part : NULL, self, i);
+}
+
 void
 _lrg_flesh_leave_parts (LrgFlesh *self)
 {
 	LrgDynamicsWorld *world = self->ragdoll != NULL ? lrg_ragdoll_get_world (self->ragdoll) : NULL;
 	guint             i;
+
+	_lrg_flesh_cover_parts (self, FALSE);
 
 	for (i = 0; i < self->parts->len; i++)
 	{
@@ -350,6 +439,7 @@ lrg_flesh_set_ragdoll (LrgFlesh   *self,
 	}
 	self->near_soft = 0.0f;
 	use_cores (self, TRUE);
+	_lrg_flesh_cover_parts (self, TRUE);
 	self->stale = TRUE;
 }
 

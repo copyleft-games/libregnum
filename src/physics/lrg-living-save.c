@@ -186,7 +186,10 @@ walk (LrgLivingBody *self,
 	number (s, self->flinch.place, 3);
 	WHOLE (self->rise_mirrored, 0, 1);
 	WHOLE (self->rise_pose, 0, RISE_POSES);
-	WHOLE (self->rise_stage, 0, 4);
+	WHOLE (self->rise_stage, 0, RISE_STAGES);
+	WHOLE (self->rise_front, 0, 1);
+	number (s, self->rise_from, 3);
+	number (s, &self->rise_high, 1);
 	number (s, &self->rise_hands[0][0], 6);
 	number (s, &self->rise_flat, 1);
 	number (s, &self->rise_feet[0][0], 6);

@@ -22,6 +22,7 @@ G_BEGIN_DECLS
  * and of the other; legs apart, back ahead, back turned, hips to the side, arms ahead of
  * down, arms out, elbows; rad */
 #define RISE_NUMBERS (14)
+#define RISE_STAGES (10)       /* the last one of lrg-living-rise.c */
 #define MOST_TRIES (4)         /* to get up, then it stays down */
 #define LIVING_DELAY (32)      /* substeps that are remembered */
 
@@ -209,6 +210,9 @@ struct _LrgLivingBody
 	gfloat   rise_flat;                /* 0 .. 1: how much of the roll is over */
 	gfloat   rise_feet[2][3];          /* and the feet */
 	gfloat   rise_time;
+	guint    rise_front;               /* the leg that goes ahead */
+	gfloat   rise_from[3];             /* where the weight was as that began */
+	gfloat   rise_high;                /* m the weight is to be over the foot */
 	guint    tries;
 	gfloat   low;                      /* m it stands lower than it will, as it gets up */
 	gfloat   stooped;                  /* rad it is bent ahead then */
@@ -311,6 +315,8 @@ G_GNUC_INTERNAL gfloat   _living_air_below    (LrgLivingBody *self);
 G_GNUC_INTERNAL void     _living_read         (LrgLivingBody *self);
 G_GNUC_INTERNAL void     _living_rise         (LrgLivingBody *self, gfloat dt);
 /* --- lrg-living-balance.c again --- */
+/* somebody who stands on one foot, half up: the other one goes beside it */
+G_GNUC_INTERNAL void     _living_step_beside (LrgLivingBody *self, guint leg);
 G_GNUC_INTERNAL gboolean _living_foot_flat    (LrgLivingBody *self, guint leg);
 /* --- lrg-living-body.c --- */
 G_GNUC_INTERNAL void     _living_set_state   (LrgLivingBody *self, LrgLivingState state);

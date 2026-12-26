@@ -48,7 +48,8 @@ static const FleshConstant constants[N_FLESH_SETTINGS] = {
 	[FLESH_BULGES] = { "bulges", "1", 1.0, "share of what is pressed away that comes out beside it: flesh is as good as incompressible" },
 	[FLESH_CORE] = { "core", "1", 0.65, "share of its thickness flesh can be pressed by before bone bears on the ground (seated people: 0.64, Mogale et al. 2023)" },
 	[FLESH_MOST_MASS] = { "most-mass", "1", 0.6, "the most of a part of the body that may swing" },
-	[FLESH_SWINGS] = { "swings", "1", 1.0, "how far it swings, by nature; 0: it is pressed and never swings" }
+	[FLESH_SWINGS] = { "swings", "1", 1.0, "how far it swings, by nature; 0: it is pressed and never swings" },
+	[FLESH_CUSHIONS] = { "cushions", "1", 1.0, "1: flesh gives between bone and cushion, solved together with the cushion; 0: bones sink in as if there were none" }
 };
 
 const FleshConstant *
@@ -826,7 +827,11 @@ lrg_flesh_set_soft_world (LrgFlesh     *self,
 {
 	g_return_if_fail (LRG_IS_FLESH (self));
 	g_return_if_fail (world == NULL || LRG_IS_SOFT_WORLD (world));
+	if (self->soft == world)
+		return;
+	_lrg_flesh_cover_parts (self, FALSE);
 	g_set_object (&self->soft, world);
+	_lrg_flesh_cover_parts (self, TRUE);
 }
 
 void
