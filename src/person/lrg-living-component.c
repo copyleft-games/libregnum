@@ -80,7 +80,7 @@ static const struct
 	[SAYS_TIRES] = { "tires", "1", 1.0, "whether muscles get tired (Frey-Law, Looft, Heitsman 2012)" },
 	[SAYS_CINEMATIC] = { "cinematic", "1", 1.0, "times the momentum of a bullet; more than 1 is for films: nobody is thrown back in life (Karger and Kneubuehl 1996)" },
 	[SAYS_RISES] = { "rises", "1", 1.0, "whether who lies gets up again" },
-	[SAYS_RISE_HELP] = { "rise-help", "1", 0.3, "share of holding up that comes from nowhere while somebody gets up; 0 for muscles alone, which do not do it yet (fitted)" }
+	[SAYS_RISE_HELP] = { "rise-help", "1", 0.3, "force from nowhere while somebody gets up, at most this share of their weight; 0 for muscles alone (fitted)" }
 };
 
 enum

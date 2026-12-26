@@ -907,13 +907,14 @@ lrg_living_body_class_init (LrgLivingBodyClass *klass)
 	/**
 	 * LrgLivingBody:rise-help:
 	 *
-	 * The share of holding up and levelling the trunk that comes from nowhere while
-	 * somebody pushes up from the floor.  It is no physics.  With 0 all of it goes through
-	 * hands, knees and feet, and they do not get up yet; with 0.3 most do.
+	 * What comes from nowhere while somebody pushes up from the floor: a force of at most
+	 * this share of their weight, and a torque of at most this share of 160 N m for 75 kg.
+	 * It is no physics; lrg_living_body_get_rise_help_used() has how much it was.  With 0
+	 * all of it goes through hands, knees and feet.
 	 *
 	 * Since: 0.38
 	 */
-	properties[PROP_RISE_HELP] = g_param_spec_float ("rise-help", NULL, "Share of the effort of getting up that comes from nowhere", 0.0f, 1.0f, 0.0f, rw);
+	properties[PROP_RISE_HELP] = g_param_spec_float ("rise-help", NULL, "Share of the weight that comes from nowhere while getting up", 0.0f, 1.0f, 0.0f, rw);
 	/**
 	 * LrgLivingBody:awake:
 	 *

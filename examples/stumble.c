@@ -94,7 +94,7 @@ static const struct
 
 /* Where the camera stands for one, for two side by side and for three. */
 #define ONE   { 1.3f, 1.35f, 4.9f }, { 0.15f, 0.62f, 0.0f }
-#define AHEAD { 2.2f, 1.45f, 5.6f }, { 1.05f, 0.62f, 0.0f }
+#define AHEAD { 2.6f, 1.50f, 6.0f }, { 1.25f, 0.62f, 0.0f }
 #define TWO   { 6.4f, 1.55f, 0.5f }, { 0.0f, 0.62f, 0.0f }
 #define THREE { 9.0f, 2.0f, 0.7f }, { 0.0f, 1.15f, 0.0f }
 #define LOOK_SAM  "wound/shirt"
@@ -114,26 +114,26 @@ static const Take takes[] = {
 	  "hall", 0.5f, 4.5f, FALSE, TWO, 2, {
 		{ LOOK_SAM, NULL, 0.9f, 0.0f, TRUE, 1.0f, DO_BALL, 7.0f, { 0.0f, 0.0f, 0.0f }, NULL, NULL, 0.0f, 1.0f },
 		{ LOOK_SAM, NULL, -0.9f, 0.0f, FALSE, 1.0f, DO_BALL, 7.0f, { 0.0f, 0.0f, 0.0f }, NULL, NULL, 0.0f, 1.0f }, NOBODY } },
-	{ "A push from behind: 20 N s", "Within 0.2 s at the chest. A sway and a small step.", WORKED_OUT,
+	{ "A push from behind: 20 N s", "Within 0.2 s at the chest. A sway, and a foot put right.", WORKED_OUT,
 	  "hall", 0.5f, 3.0f, FALSE, ONE, 1, { PUSHED (0.0f, 1.0f, 20.0f, 1.0f, 0.0f), NOBODY, NOBODY } },
 	{ "40 N s", "The point where he would come to rest is outside of his feet: he has to step.", WORKED_OUT,
 	  "hall", 0.5f, 3.5f, FALSE, ONE, 1, { PUSHED (0.0f, 1.0f, 40.0f, 1.0f, 0.0f), NOBODY, NOBODY } },
-	{ "55 N s", "One step does not do. The next foot goes where the weight is going.", WORKED_OUT,
+	{ "55 N s", "One step does not do. Each foot goes where the weight is going.", WORKED_OUT,
 	  "hall", 0.5f, 4.5f, FALSE, ONE, 1, { PUSHED (0.0f, 1.0f, 55.0f, 1.0f, 0.0f), NOBODY, NOBODY } },
-	{ "60 N s, from behind and the side: caught", "Four steps, each to where the weight is going when it lands.", WORKED_OUT,
-	  "hall", 0.5f, 4.5f, FALSE, ONE, 1, { PUSHED (0.0f, 1.0f, 60.0f, 0.878f, 0.479f), NOBODY, NOBODY } },
-	{ "76 N s: a long stumble, and a fall", "He falls when the next foot does not get there in time. No timer and no dice. The hands go to where the ground comes.", WORKED_OUT,
-	  "hall", 0.5f, 4.5f, FALSE, AHEAD, 1, { PUSHED (0.0f, 1.0f, 76.0f, 1.0f, 0.0f), NOBODY, NOBODY } },
+	{ "75 N s, from behind and the side: caught", "The leg goes that can catch it, to where the weight will be when it lands.", WORKED_OUT,
+	  "hall", 0.5f, 4.5f, FALSE, ONE, 1, { PUSHED (0.0f, 1.0f, 75.0f, 0.878f, 0.479f), NOBODY, NOBODY } },
+	{ "82 N s: a long stumble, and a fall", "He falls when the next foot does not get there in time. No timer and no dice. The hands go to where the ground comes.", WORKED_OUT,
+	  "hall", 0.5f, 4.5f, FALSE, AHEAD, 1, { PUSHED (0.0f, 1.0f, 82.0f, 1.0f, 0.0f), NOBODY, NOBODY } },
 	{ "The same push on ice and on concrete: 35 N s", "Soles of rubber: friction 0.75 on concrete, 0.05 on ice, both from the library of materials.", WORKED_OUT,
 	  "ice", 0.5f, 4.0f, FALSE, TWO, 2, { PUSHED (0.9f, 1.0f, 35.0f, 1.0f, 0.0f), PUSHED (-0.9f, 1.0f, 35.0f, 1.0f, 0.0f), NOBODY } },
-	{ "Let go 0.5, 1 and 2 m above the floor", "The legs bend and brake as hard as they are strong.", WORKED_OUT,
+	{ "Let go 0.5, 1 and 2 m above the floor", "Toes first, knees bent; the legs brake over a quarter of a metre, as hard as they are strong.", WORKED_OUT,
 	  "hall", 0.1f, 3.5f, FALSE, THREE, 3, {
 		{ LOOK_SAM, NULL, 1.5f, 0.0f, FALSE, 1.0f, DO_DROP, 0.5f, { 0.0f, 0.0f, 0.0f }, NULL, NULL, 0.0f, 1.0f },
 		{ LOOK_SAM, NULL, 0.0f, 0.0f, FALSE, 1.0f, DO_DROP, 1.0f, { 0.0f, 0.0f, 0.0f }, NULL, NULL, 0.0f, 1.0f },
 		{ LOOK_SAM, NULL, -1.5f, 0.0f, FALSE, 1.0f, DO_DROP, 2.0f, { 0.0f, 0.0f, 0.0f }, NULL, NULL, 0.0f, 1.0f } } },
-	{ "Getting up", "Over, onto hands and knees, feet under the body, up. Put in: 0.3 of the effort comes from nowhere (rise-help); without it he stays down.",
+	{ "Getting up", "Over, onto hands and knees, feet under the body, up. Put in: a force from nowhere, at most 0.3 of his weight (rise-help); without it he stays down.",
 	  "Goals of poses, no recorded animation. Once he stands nothing helps any more: his own feet.",
-	  "hall", 0.3f, 9.5f, FALSE, AHEAD, 1, { PUSHED (0.0f, 1.0f, 110.0f, 1.0f, 0.0f), NOBODY, NOBODY } },
+	  "hall", 0.3f, 10.0f, FALSE, AHEAD, 1, { PUSHED (0.0f, 1.0f, 115.0f, 1.0f, 0.0f), NOBODY, NOBODY } },
 	{ "The same push, rested and with 40 % of the strength", "45 N s. Tired or hurt: the same laws, less torque.", WORKED_OUT,
 	  "hall", 0.5f, 4.5f, FALSE, TWO, 2, { PUSHED (0.9f, 1.0f, 45.0f, 1.0f, 0.0f), PUSHED (-0.9f, 0.4f, 45.0f, 1.0f, 0.0f), NOBODY } },
 	{ "9 mm, upper arm", "What is seen beyond the few cm/s of its momentum he does himself, after 0.15 to 0.3 s (drama 1).", CHOSEN,
@@ -433,7 +433,7 @@ advance (Scene *scene)
 			who->up_at = scene->time - scene->take->begin;
 		who->peak = MAX (who->peak, lrg_living_body_get_foot_force (body, 0) + lrg_living_body_get_foot_force (body, 1));
 		lrg_living_body_get_balance (body, at, NULL, NULL);
-		if (scene->begun && !who->down && at[1] < 0.55f)
+		if (scene->begun && !who->down && (lrg_living_body_get_state (body) == LRG_LIVING_FALLS || lrg_living_body_get_state (body) == LRG_LIVING_LIES || (lrg_living_body_get_state (body) == LRG_LIVING_LIMP && at[1] < 0.55f)))
 		{
 			who->down = TRUE;
 			who->down_at = scene->time - scene->take->begin;

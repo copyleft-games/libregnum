@@ -26,38 +26,38 @@
 #include "lrg-living-private.h"
 
 /* Found by a search that rewarded getting onto the feet, from falls to all sides, on
- * floors with a friction from 0.27 to 0.8, with a rise-help of 0.3: fitted to that, not
- * measured of anybody, and good together only. */
-#define FOURS_LEAN    (1.31f)     /* rad */
-#define FOURS_HIGH    (0.2923f)   /* m of the weight over the place */
-#define PUSH_OFF      (0.1427f)   /* s the toes push */
-#define FOLD_FOR      (0.09f)     /* s the legs fold */
-#define BEHIND_HANDS  (0.2229f)   /* m the weight stays behind the hands */
-#define LEVEL_STIFF   (1286.0f)   /* N m/rad that level the trunk */
-#define HANDS_AHEAD   (-0.08947f) /* m before the shoulders */
-#define HANDS_ASIDE   (0.1316f)   /* m */
-#define GATHER_FOR    (0.3413f)   /* s */
-#define HAND_STIFF    (97.96f)    /* N m/rad */
-#define GATHER_HIP    (1.626f)    /* rad */
-#define GATHER_KNEE   (2.416f)    /* rad */
-#define OVER_STIFF    (391.0f)    /* 1/s2, the weight to where it is to be */
-#define UP_STIFF      (0.05425f)  /* 1/s2 */
-#define HOP_LEAN      (3.471f)    /* rad */
-#define HOP_HIGH      (-0.1103f)  /* m of the weight over the place */
-#define HANDS_THROUGH (0.08511f)  /* m */
-#define PUSH_HIP      (1.429f)    /* rad */
-#define PUSH_KNEE     (2.115f)    /* rad */
-#define FOLD_KNEE     (1.166f)    /* rad */
-#define HOP_STIFF     (-4.556f)   /* N m/rad */
-#define UNFOLD_FOR    (0.2832f)   /* s */
-#define HIPS_HIGH     (1.893f)    /* m */
-#define HIPS_BACK     (0.01042f)  /* m */
-#define UP_LEAN       (-0.1162f)  /* rad */
-#define UP_HIGH       (0.05163f)  /* m of the weight over the place */
-#define UP_LEGS       (505.4f)    /* N m/rad */
-#define FLAT_ARM_UP   (-0.07467f) /* rad, 0 beside the body */
-#define FLAT_ARM_OUT  (1.381f)    /* rad */
-#define FLAT_ELBOW    (0.3068f)   /* rad */
+ * floors with a friction from 0.27 to 0.8, with a rise-help of 0.1 to 0.35: fitted to that,
+ * not measured of anybody, and good together only. */
+#define FOURS_LEAN    (1.145f)    /* rad */
+#define FOURS_HIGH    (0.4276f)   /* m of the weight over the place */
+#define PUSH_OFF      (0.2628f)   /* s the toes push */
+#define FOLD_FOR      (-0.07242f) /* s the legs fold */
+#define BEHIND_HANDS  (0.1853f)   /* m the weight stays behind the hands */
+#define LEVEL_STIFF   (218.2f)    /* N m/rad that level the trunk */
+#define HANDS_AHEAD   (-0.0733f)  /* m before the shoulders */
+#define HANDS_ASIDE   (0.121f)    /* m */
+#define GATHER_FOR    (0.5279f)   /* s */
+#define HAND_STIFF    (110.1f)    /* N m/rad */
+#define GATHER_HIP    (3.364f)    /* rad */
+#define GATHER_KNEE   (4.428f)    /* rad */
+#define OVER_STIFF    (142.5f)    /* 1/s2, the weight to where it is to be */
+#define UP_STIFF      (0.00138f)  /* 1/s2 */
+#define HOP_LEAN      (3.025f)    /* rad */
+#define HOP_HIGH      (-0.1778f)  /* m of the weight over the place */
+#define HANDS_THROUGH (0.06043f)  /* m */
+#define PUSH_HIP      (2.23f)     /* rad */
+#define PUSH_KNEE     (-0.3038f)  /* rad */
+#define FOLD_KNEE     (2.581f)    /* rad */
+#define HOP_STIFF     (2.119f)    /* N m/rad */
+#define UNFOLD_FOR    (0.09516f)  /* s */
+#define HIPS_HIGH     (1.071f)    /* m */
+#define HIPS_BACK     (-0.05576f) /* m */
+#define UP_LEAN       (0.06424f)  /* rad */
+#define UP_HIGH       (0.02457f)  /* m of the weight over the place */
+#define UP_LEGS       (877.5f)    /* N m/rad */
+#define FLAT_ARM_UP   (-0.1576f)  /* rad, 0 beside the body */
+#define FLAT_ARM_OUT  (0.7935f)   /* rad */
+#define FLAT_ELBOW    (-0.2155f)  /* rad */
 
 enum { STAGE_ROLL, STAGE_GATHER, STAGE_FOURS, STAGE_HOP, STAGE_UP };
 #define FLAT (0.25f)      /* sine of how far over the side somebody may still lie to push up */

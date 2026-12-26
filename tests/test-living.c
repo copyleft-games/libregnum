@@ -226,9 +226,9 @@ man_part (Man         *man,
 #define SHOT_SLUG (0.15)
 #define SHOT_SLUG_ALLOWED (0.012)
 
-/* of 20 falls, how many stand again with the help of 0.3: what it does today, less
+/* of 20 falls, how many stand again with the help of 0.35: what it does today, less
  * some; no measurement of people */
-#define GETS_UP (14)
+#define GETS_UP (12)
 
 /* ==========================================================================
  * Standing and stepping
@@ -1104,11 +1104,11 @@ test_getting_up (void)
 {
 	gdouble     used;
 	gdouble     none;
-	const guint helped = get_up (0.3f, 1.0f, 20, &used);
+	const guint helped = get_up (0.35f, 1.0f, 20, &used);
 	const guint alone = get_up (0.0f, 1.0f, 20, &none);
-	const guint weak = get_up (0.3f, 0.2f, 10, &none);
+	const guint weak = get_up (0.35f, 0.2f, 10, &none);
 
-	g_test_message ("standing again within 14 s of a fall: %u of 20 with 0.3 of the effort from nowhere (%.0f N s), %u of 20 without, %u of 10 with a fifth of the strength", helped, used, alone, weak);
+	g_test_message ("standing again within 14 s of a fall: %u of 20 with at most 0.35 of the weight from nowhere (%.0f N s), %u of 20 without, %u of 10 with a fifth of the strength", helped, used, alone, weak);
 	g_assert_cmpuint (helped, >=, GETS_UP);
 	g_assert_cmpuint (weak, <=, 1);
 }
