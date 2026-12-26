@@ -193,10 +193,12 @@ struct _LrgLivingBody
 	} flinch;
 	gfloat   turn_wish;                /* rad about up the feet are still to turn */
 
-	guint    rise_from;
 	gboolean rise_mirrored;            /* over the left side and not over the right */
 	const gfloat *rise_table;          /* DEBUG */
 	guint    rise_pose;
+	guint    rise_stage;
+	gfloat   rise_hands[2][3];         /* where the hands are to stand */
+	gfloat   rise_feet[2][3];          /* and the feet */
 	gfloat   rise_time;
 	guint    tries;
 	gfloat   low;                      /* m it stands lower than it will, as it gets up */
@@ -291,6 +293,7 @@ G_GNUC_INTERNAL void     _living_fly          (LrgLivingBody *self, gfloat dt);
 G_GNUC_INTERNAL void     _living_reach_ground (LrgLivingBody *self, gfloat much);
 G_GNUC_INTERNAL void     _living_point_arm    (LrgLivingBody *self, guint arm, const gfloat *way, const gfloat *toward, gfloat elbow,
                                                 gfloat stiff);
+G_GNUC_INTERNAL void     _living_put_hand     (LrgLivingBody *self, guint arm, const gfloat *at, const gfloat *elbow, gfloat stiff);
 /* --- lrg-living-hit.c --- */
 G_GNUC_INTERNAL void     _living_flinch       (LrgLivingBody *self, gfloat dt);
 G_GNUC_INTERNAL void     _living_flinch_hand  (LrgLivingBody *self);

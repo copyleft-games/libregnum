@@ -279,61 +279,20 @@ _living_flinch (LrgLivingBody *self,
 void
 _living_flinch_hand (LrgLivingBody *self)
 {
-	const LivingPart *part;
 	const gint        hand = self->flinch.hand;
-	gint              upper;
-	gint              lower;
+	const LivingPart *part;
 	gfloat            at[3];
-	gfloat            way[3];
-	gfloat            length;
-	gfloat            one;
-	gfloat            two;
-	gfloat            elbow;
+	gfloat            elbow[3];
+	gfloat            side[3];
 
 	if (hand < 0 || self->flinch.wait > 0.0f || self->flinch.hold <= 0.0f)
-		return;
-	upper = self->role[ROLE_UPPER_ARM + hand];
-	lower = self->role[ROLE_FOREARM + hand];
-	if (upper < 0 || lower < 0)
 		return;
 	part = &self->parts[self->flinch.part];
 	lrg_dyn_quat_rotate (part->q, self->flinch.place, at);
 	v3_add (part->at, at, 1.0f, at);
-	v3_sub (at, self->parts[upper].pivot, way);
-	length = v3_length (way);
-	/* upper arm and forearm are a triangle over it, the elbow down and out */
-	v3_sub (self->parts[lower].pivot, self->parts[upper].pivot, at);
-	one = v3_length (at);
-	two = 0.95f * one;
-	length = CLAMP (length, 0.35f * one, 0.99f * (one + two));
-	elbow = (gfloat) G_PI - acosf (CLAMP ((one * one + two * two - length * length) / (2.0f * one * two), -1.0f, 1.0f));
-	{
-		const gfloat lift = acosf (CLAMP ((one * one + length * length - two * two) / (2.0f * one * length), -1.0f, 1.0f));
-		gfloat       across[3];
-		gfloat       turn[4];
-		gfloat       vector[3];
-		gfloat       side[3];
-
-		v3_cross (self->ahead, self->up, side);
-		v3_unit (way);
-		/* the elbow hangs: the upper arm is turned down from the straight line */
-		v3_add (self->up, side, hand == 0 ? 0.4f : -0.4f, across);
-		/* and ahead, so that the forearm comes round the belly */
-		v3_add (across, self->ahead, -0.8f, across);
-		v3_cross (across, way, vector);
-		if (!v3_unit (vector))
-			return;
-		v3_add (vector, vector, lift - 1.0f, vector);
-		_living_quat_from (vector, turn);
-		lrg_dyn_quat_rotate (turn, way, way);
-	}
-	{
-		gfloat fore[3];
-
-		lrg_dyn_quat_rotate (part->q, self->flinch.place, at);
-		v3_add (part->at, at, 1.0f, at);
-		v3_add (self->parts[upper].pivot, way, one, fore);
-		v3_sub (at, fore, fore);
-		_living_point_arm (self, (guint) hand, way, fore, MIN (elbow, 2.4f), 70.0f);
-	}
+	/* the elbow hangs, and is ahead, so that the forearm comes round the belly */
+	v3_cross (self->ahead, self->up, side);
+	v3_add (self->ahead, side, hand == 0 ? -0.5f : 0.5f, elbow);
+	v3_add (elbow, self->up, -1.2f, elbow);
+	_living_put_hand (self, (guint) hand, at, elbow, 70.0f);
 }

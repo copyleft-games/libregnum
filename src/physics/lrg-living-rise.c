@@ -4,11 +4,15 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * Getting up.  A row of poses is wanted one after the other, by muscles as strong as they
- * are; floor, hands, knees and feet do the rest: over onto the belly, up on hands and
- * knees, the hips up and back until the feet lie flat.  When those have the weight and it
- * is over them, standing up is the matter of lrg-living-balance.c.  Who is too weak or lies
- * under something does not get there, rests and tries again.
+ * Getting up, as most do it: over onto the belly, up on hands and knees, one foot ahead,
+ * the weight over it.  From there standing up is the matter of lrg-living-balance.c.
+ *
+ * Rolling over and pushing off are rows of poses that are wanted, by muscles as strong as
+ * they are.  From hands and knees on it is the law of standing with more than two feet: a
+ * force and a moment that would bring the body where it is to be, shared out to what
+ * touches the ground, which only pushes and only as hard as its friction lets it; and the
+ * torques in arms and legs that make it so.  Who is too weak or lies under something does
+ * not get there, rests and tries again.
  */
 
 #include "config.h"
@@ -19,27 +23,539 @@
 #include "lrg-dynamics-private.h"
 #include "lrg-living-private.h"
 
-enum { ROLL, PUSH, N_ROWS };
+enum { STAGE_ROLL, STAGE_GATHER, STAGE_FOURS, STAGE_HOP, STAGE_PIKE, STAGE_STEP };
+#define PROPS (6)     /* hands, knees, feet */
+
+/* what an arm or a leg stands on */
+typedef struct
+{
+	gboolean down;
+	gint     part;         /* what touches: a hand, a forearm, a shin, a foot */
+	gfloat   at[3];
+	gfloat   normal[3];
+	gfloat   grip;
+	gfloat   most;         /* N it is let press with */
+	gfloat   force[3];
+} Prop;
+
 
 /*TUNE*/
-gfloat _living_rises[N_ROWS][RISE_POSES][RISE_NUMBERS] = {
-	{
-		{ 0.45f, 1.00f, 1.40f, 0.00f, 0.00f, 0.10f, 0.00f, 0.10f, 0.20f, -0.20f, 0.20f, 1.20f, 0.30f, 0.60f },
-		{ 0.45f, 1.30f, 1.20f, 0.00f, 0.00f, 0.10f, 0.00f, 0.10f, 0.20f, 0.50f, -0.50f, 1.60f, -0.20f, 0.30f },
-		{ 0.45f, 0.90f, 1.00f, 0.00f, 0.00f, 0.10f, 0.00f, 0.10f, 0.10f, 0.50f, -0.50f, 1.60f, -0.20f, 0.50f },
-		{ 0.40f, 0.30f, 0.40f, 0.00f, 0.10f, 0.20f, 0.00f, 0.10f, 0.00f, 0.20f, 0.00f, 1.20f, 0.20f, 1.20f },
-		{ 0.40f, 0.10f, 0.30f, 0.20f, 0.10f, 0.30f, 0.20f, 0.10f, 0.00f, 0.00f, 0.00f, 0.90f, 0.40f, 1.90f },
-		{ 0.40f, 0.10f, 0.30f, 0.20f, 0.10f, 0.30f, 0.20f, 0.10f, 0.00f, 0.00f, 0.00f, 0.90f, 0.40f, 1.90f }
-	},
-	{
-		{ 0.50f, 0.10f, 0.30f, 0.40f, 0.10f, 0.30f, 0.40f, 0.10f, 0.00f, 0.00f, 0.00f, 0.90f, 0.50f, 2.00f },
-		{ 0.70f, 1.30f, 1.50f, 0.50f, 1.30f, 1.50f, 0.50f, 0.10f, 0.10f, 0.00f, 0.00f, 1.40f, 0.30f, 1.00f },
-		{ 0.50f, 1.60f, 1.60f, 0.50f, 1.60f, 1.60f, 0.50f, 0.10f, 0.10f, 0.00f, 0.00f, 1.60f, 0.20f, 0.20f },
-		{ 0.70f, 2.00f, 0.90f, 0.40f, 2.00f, 0.90f, 0.40f, 0.12f, 0.20f, 0.00f, 0.00f, 2.00f, 0.20f, 0.10f },
-		{ 0.60f, 2.10f, 1.10f, 0.50f, 2.10f, 1.10f, 0.50f, 0.12f, 0.30f, 0.00f, 0.00f, 2.40f, 0.20f, 0.10f },
-		{ 0.60f, 2.10f, 1.20f, 0.50f, 2.10f, 1.20f, 0.50f, 0.12f, 0.30f, 0.00f, 0.00f, 2.40f, 0.20f, 0.10f }
-	}
+gfloat _living_roll[RISE_POSES][RISE_NUMBERS] = {
+
+	{ 0.357f, 0.727f, 1.008f, 0.134f, -0.161f, 1.327f, -0.647f, -0.199f, 0.228f, 0.593f, 0.596f, 0.977f, 0.273f, 0.031f },
+	{ 0.229f, 1.009f, 0.013f, 0.505f, 1.935f, 0.040f, 0.546f, 0.014f, 0.592f, 0.574f, -0.492f, 0.586f, -0.454f, 1.427f },
+	{ 0.246f, -0.055f, 0.712f, 0.291f, -0.264f, 1.725f, -0.058f, -0.125f, -0.143f, -0.177f, -0.426f, 0.625f, -0.460f, 1.481f },
+	{ 0.604f, 0.541f, 0.814f, 0.527f, 0.547f, 0.507f, 0.535f, -0.150f, 0.386f, 0.585f, -0.390f, 2.525f, 1.209f, 2.268f },
+	{ 0.171f, -0.150f, 2.302f, 0.215f, 0.025f, 0.085f, 0.459f, 0.418f, 0.594f, 0.301f, -0.542f, 1.687f, 0.464f, 2.202f },
+	{ 0.699f, 0.540f, 0.044f, -0.244f, 0.792f, 0.804f, 0.541f, -0.067f, -0.117f, 0.069f, -0.579f, 1.619f, 0.127f, 1.689f }
 };
+
+static void turn_of (LrgLivingBody *self, gint part, gfloat *turn);
+
+/* what holds up the body there, if anything does: the contact with the largest force */
+static void
+feel_prop (LrgLivingBody *self,
+           gint           part,
+           Prop          *prop)
+{
+	LrgDynamicsContact contacts[6];
+	gfloat             grips[6];
+	guint              n;
+	guint              i;
+	guint              k;
+	gfloat             best = -1.0f;
+
+	if (part < 0)
+		return;
+	n = lrg_dyn_get_body_contacts (self->world, self->parts[part].body, contacts, grips, G_N_ELEMENTS (contacts));
+	for (i = 0; i < n; i++)
+	{
+		const guint  own = self->parts[part].body;
+		const gfloat sign = contacts[i].body_a == own ? -1.0f : 1.0f;
+		const guint  other = contacts[i].body_a == own ? contacts[i].body_b : contacts[i].body_a;
+
+		for (k = 0; k < self->n && self->parts[k].body != other; k++)
+			;
+		if (k < self->n || sign * v3_dot (contacts[i].normal, self->up) < 0.5f || contacts[i].normal_impulse <= best)
+			continue;
+		best = contacts[i].normal_impulse;
+		prop->down = TRUE;
+		prop->part = part;
+		prop->grip = grips[i];
+		memcpy (prop->at, contacts[i].point, sizeof prop->at);
+		for (k = 0; k < 3; k++)
+			prop->normal[k] = sign * contacts[i].normal[k];
+	}
+}
+
+/* Shares @force and @moment (about the centre of mass) out to the props, which only push:
+ * the least squares of both, a few rounds from one prop to the next. */
+static void
+share_out (LrgLivingBody *self,
+           Prop          *props,
+           const gfloat  *force,
+           const gfloat  *moment)
+{
+	const gfloat turn = 1.0f / (0.3f * 0.3f);
+	gfloat       f[3] = { -force[0], -force[1], -force[2] };
+	gfloat       m[3] = { -moment[0], -moment[1], -moment[2] };
+	guint        round;
+	guint        i;
+	guint        k;
+
+	for (i = 0; i < PROPS; i++)
+		memset (props[i].force, 0, sizeof props[i].force);
+	for (round = 0; round < 24; round++)
+		for (i = 0; i < PROPS; i++)
+		{
+			Prop  *prop = &props[i];
+			gfloat arm[3];
+			gfloat lever[3];
+			gfloat now[3];
+			gfloat step;
+			gfloat into;
+			gfloat along;
+
+			if (!prop->down || prop->most <= 0.0f)
+				continue;
+			v3_sub (prop->at, self->com, arm);
+			v3_cross (m, arm, lever);
+			step = 1.0f / (1.02f + turn * v3_dot (arm, arm));
+			for (k = 0; k < 3; k++)
+				now[k] = prop->force[k] - step * (f[k] + turn * lever[k] + 0.02f * prop->force[k]);
+			into = CLAMP (v3_dot (now, prop->normal), 0.0f, prop->most);
+			v3_level (now, prop->normal);
+			along = v3_length (now);
+			if (along > 0.7f * prop->grip * into)
+				v3_add (now, now, 0.7f * prop->grip * into / MAX (along, 1e-6f) - 1.0f, now);
+			v3_add (now, prop->normal, into, now);
+			v3_sub (now, prop->force, lever);
+			memcpy (prop->force, now, sizeof now);
+			v3_add (f, lever, 1.0f, f);
+			v3_cross (arm, lever, now);
+			v3_add (m, now, 1.0f, m);
+		}
+}
+
+/* N on a hand and its forearm */
+static gfloat
+contact_of (LrgLivingBody *self,
+            guint          arm)
+{
+	const gint         parts[2] = { self->role[ROLE_HAND + arm], self->role[ROLE_FOREARM + arm] };
+	LrgDynamicsContact contacts[6];
+	gfloat             grips[6];
+	gfloat             sum = 0.0f;
+	guint              i;
+	guint              k;
+
+	for (i = 0; i < 2; i++)
+		if (parts[i] >= 0)
+		{
+			const guint n = lrg_dyn_get_body_contacts (self->world, self->parts[parts[i]].body, contacts, grips, G_N_ELEMENTS (contacts));
+
+			for (k = 0; k < n; k++)
+				sum += contacts[k].normal_impulse;
+		}
+	return sum;
+}
+
+/* on hands, knees and feet */
+static void
+on_fours (LrgLivingBody *self,
+          gfloat         dt)
+{
+	const gfloat scale = self->body_mass / 75.0f;
+	const gfloat x[3] = { 1.0f, 0.0f, 0.0f };
+	const gfloat y[3] = { 0.0f, 1.0f, 0.0f };
+	Prop         props[PROPS];
+	gfloat       side[3];
+	gfloat       to[3];
+	gfloat       off[3];
+	gfloat       wish[4];
+	gfloat       turn[4];
+	gfloat       force[3];
+	gfloat       moment[3];
+	gfloat       tilt[3];
+	gfloat       spin[3];
+	gfloat       floor_at;
+	gfloat       lean;
+	gfloat       high;
+	gfloat       bent[2];
+	guint        i;
+	guint        k;
+
+	v3_cross (self->ahead, self->up, side);
+	memset (props, 0, sizeof props);
+	for (i = 0; i < 2; i++)
+	{
+		feel_prop (self, self->role[ROLE_HAND + i], &props[i]);
+		if (!props[i].down)
+			feel_prop (self, self->role[ROLE_FOREARM + i], &props[i]);
+		props[i].most = 0.6f * self->mass * self->gravity;
+		bent[i] = 0.0f;
+		if (props[i].down && self->role[ROLE_FOREARM + i] >= 0)
+		{
+			/* no more than elbow and shoulder hold, by how far each is beside the force */
+			const LivingPart *upper = &self->parts[self->role[ROLE_UPPER_ARM + i]];
+			const LivingPart *lower = &self->parts[self->role[ROLE_FOREARM + i]];
+
+			bent[i] = lower->angle[0];
+			v3_sub (lower->pivot, props[i].at, off);
+			v3_level (off, self->up);
+			props[i].most = MIN (props[i].most, 0.9f * MIN (-lower->muscle->most[0][0], lower->muscle->most[0][1]) / MAX (v3_length (off), 0.03f));
+			v3_sub (upper->pivot, props[i].at, off);
+			v3_level (off, self->up);
+			props[i].most = MIN (props[i].most, 0.9f * upper->muscle->most[1][1] / MAX (v3_length (off), 0.03f));
+			props[i].grip *= 0.6f;
+		}
+		/* the foot, and the knee unless the foot lies flat */
+		feel_prop (self, self->legs[i].foot, &props[4 + i]);
+		if (!_living_foot_flat (self, i))
+			feel_prop (self, self->legs[i].shank, &props[2 + i]);
+		props[2 + i].most = 1.5f * self->mass * self->gravity;
+		/* toes that press lift the knees: only as much as keeps them from tipping back */
+		props[4 + i].most = (_living_foot_flat (self, i) ? 1.5f : 0.0f) * self->mass * self->gravity;
+	}
+	floor_at = G_MAXFLOAT;
+	memset (to, 0, sizeof to);
+	{
+		gfloat sum = 0.0f;
+
+		for (i = 0; i < PROPS; i++)
+			if (props[i].down)
+			{
+				/* bent arms bear little: the weight stays over the knees until they are straight */
+				const gfloat share = i < 2 ? 1.1f * CLAMP (1.25f - bent[i], 0.15f, 1.0f) : i < 4 ? 1.0f : 0.0f;
+
+				floor_at = MIN (floor_at, v3_dot (props[i].at, self->up));
+				v3_add (to, props[i].at, share, to);
+				sum += share;
+			}
+		if (sum <= 0.0f)
+		{
+			memcpy (to, self->com, sizeof to);
+			floor_at = v3_dot (self->com, self->up) - 0.3f;
+		}
+		else
+			for (k = 0; k < 3; k++)
+				to[k] /= sum;
+	}
+	lean = _living_k[24];
+	high = _living_k[25];
+
+	switch (self->rise_stage)
+	{
+	case STAGE_GATHER:
+		/* the knees come under the belly, the hands beside the shoulders */
+		if (self->rise_time > _living_k[34])
+		{
+			self->rise_stage = STAGE_FOURS;
+			self->rise_time = 0.0f;
+		}
+		break;
+	case STAGE_FOURS:
+		if (self->rise_time > 0.25f && v3_dot (self->com, self->up) - floor_at > 0.80f * high && v3_length (self->vel) < 0.25f && props[0].down && props[1].down && MAX (bent[0], bent[1]) < 0.65f)
+			self->steady += dt;
+		else
+			self->steady = 0.0f;
+		if (self->steady > 0.10f)
+		{
+			self->rise_stage = STAGE_HOP;
+			self->rise_pose = 0;
+			self->rise_time = 0.0f;
+			self->steady = 0.0f;
+		}
+		break;
+	case STAGE_HOP:
+	{
+		/* both feet at once in under the body: the toes push off, the hands bear, the legs
+		 * fold and come down flat behind the hands */
+		const gfloat off_at = _living_k[26];
+		const gfloat down_at = off_at + _living_k[27];
+
+		lean = _living_k[40];
+		high = _living_k[41];
+		for (k = 0; k < 3; k++)
+			to[k] = 0.5f * (props[0].at[k] + props[1].at[k]);
+		if (!props[0].down || !props[1].down)
+			for (k = 0; k < 3; k++)
+				to[k] = 0.5f * (self->rise_hands[0][k] + self->rise_hands[1][k]);
+		v3_add (to, self->ahead, -_living_k[28], to);
+		for (i = 0; i < 2; i++)
+		{
+			props[2 + i].most = 0.0f;
+			if (!_living_foot_flat (self, i))
+				props[4 + i].most = self->rise_time < off_at ? 0.6f * self->mass * self->gravity : 0.0f;
+		}
+		if (self->rise_time > down_at)
+		{
+			self->rise_stage = STAGE_PIKE;
+			self->rise_time = 0.0f;
+			for (i = 0; i < 2; i++)
+				for (k = 0; k < 3; k++)
+					self->rise_feet[i][k] = self->legs[i].sole[k];
+		}
+		break;
+	}
+	case STAGE_PIKE:
+	{
+		/* the hips up and back until the soles lie flat; the hands push the weight over them */
+		const gfloat go = CLAMP (self->rise_time / _living_k[47], 0.0f, 1.0f);
+		gfloat       between[3];
+		gfloat       press = 0.0f;
+
+		for (i = 0; i < 2; i++)
+		{
+			props[2 + i].most *= MAX (1.0f - 3.0f * go, 0.0f);
+			props[4 + i].most = (_living_foot_flat (self, i) ? 1.5f : 0.8f) * self->mass * self->gravity;
+			if (_living_foot_flat (self, i))
+				press += self->legs[i].force;
+		}
+		for (k = 0; k < 3; k++)
+			between[k] = 0.5f * (self->legs[0].sole[k] + self->legs[1].sole[k]);
+		for (k = 0; k < 3; k++)
+			to[k] = self->com[k] + (between[k] - self->com[k]) * MIN (1.5f * go, 1.0f);
+		lean = _living_k[40] + (_living_k[50] - _living_k[40]) * go;
+		high = _living_k[41] + (_living_k[51] - _living_k[41]) * go;
+		if (go >= 1.0f && press > 0.2f * self->mass * self->gravity && v3_length (self->vel) < 0.35f)
+			self->steady += dt;
+		else
+			self->steady = 0.0f;
+		if (self->steady > 0.08f)
+		{
+			/* the hands walk back to the feet, the lighter one first */
+			self->rise_mirrored = props[0].down && (!props[1].down || contact_of (self, 0) > contact_of (self, 1));
+			self->rise_stage = STAGE_STEP;
+			self->rise_time = 0.0f;
+			self->steady = 0.0f;
+		}
+		if (press > _living_k[29] * self->mass * self->gravity)
+		{
+			v3_sub (self->com, between, off);
+			v3_add (off, self->vel, 0.24f, off);
+			v3_level (off, self->up);
+			if (fabsf (v3_dot (off, self->ahead)) < 0.13f)
+			{
+				_living_stand_up (self);
+				return;
+			}
+		}
+		break;
+	}
+	case STAGE_STEP:
+	{
+		const guint  hand = self->rise_mirrored ? 1 : 0;
+		const gfloat go = CLAMP (self->rise_time / _living_k[53], 0.0f, 1.0f);
+		gfloat       between[3];
+
+		lean = _living_k[50];
+		high = _living_k[51];
+		for (i = 0; i < 2; i++)
+		{
+			props[2 + i].most = 0.0f;
+			props[4 + i].most = 1.5f * self->mass * self->gravity;
+		}
+		for (k = 0; k < 3; k++)
+			between[k] = to[k] = 0.5f * (self->legs[0].sole[k] + self->legs[1].sole[k]);
+		v3_add (to, self->ahead, 0.05f, to);
+		if (go < 0.8f)
+			props[hand].most = 0.0f;
+		if (go >= 1.0f)
+		{
+			self->rise_mirrored = !self->rise_mirrored;
+			self->rise_time = 0.0f;
+		}
+		else if (self->rise_time <= dt * 1.5f)
+			v3_add (self->rise_hands[hand], self->ahead, -_living_k[54], self->rise_hands[hand]);
+		/* over the soles: up */
+		v3_sub (self->com, between, off);
+		v3_add (off, self->vel, 0.30f, off);
+		v3_level (off, self->up);
+		if (v3_dot (off, self->ahead) < _living_k[55] && self->legs[0].force + self->legs[1].force > 0.6f * self->mass * self->gravity)
+		{
+			_living_stand_up (self);
+			return;
+		}
+		break;
+	}
+	default:
+		break;
+	}
+
+	if (self->since > 9.0f || (self->rise_stage > STAGE_GATHER && self->rise_time > 0.6f && v3_dot (self->com, self->up) - floor_at < 0.17f)
+	    || (self->rise_stage == STAGE_PIKE && self->rise_time > 3.0f))
+	{
+		/* it does not work out: rest, and once more */
+		self->tries++;
+		self->steady = 0.0f;
+		_living_set_state (self, LRG_LIVING_LIES);
+		return;
+	}
+
+	/* the trunk: as far ahead as it is to lean, and level from side to side */
+	for (k = 0; k < 3; k++)
+		tilt[k] = -side[k] * lean;
+	_living_quat_from (tilt, turn);
+	_living_quat_between (y, x, self->up, self->ahead, wish);
+	lrg_dyn_quat_mul (turn, wish, wish);
+	_living_quat_conj (wish, wish);
+	memset (tilt, 0, sizeof tilt);
+	memset (spin, 0, sizeof spin);
+	for (i = 0; i < 2; i++)
+	{
+		const gint part = i == 0 ? self->role[ROLE_HIPS] : self->top;
+		gfloat     one[3];
+
+		turn_of (self, part, turn);
+		lrg_dyn_quat_mul (turn, wish, turn);
+		_living_quat_vector (turn, one);
+		v3_add (tilt, one, 0.5f, tilt);
+		v3_add (spin, self->parts[part].w, 0.5f, spin);
+	}
+	v3_sub (to, self->com, off);
+	for (k = 0; k < 3; k++)
+	{
+		moment[k] = scale * (-_living_k[30] * tilt[k] - 38.0f * spin[k]);
+		force[k] = self->mass * (_living_k[38] * off[k] - 1.7f * sqrtf (_living_k[38]) * self->vel[k]);
+	}
+	v3_level (force, self->up);
+	v3_add (force, self->up, self->mass * MAX (self->gravity + _living_k[39] * (high + floor_at - v3_dot (self->com, self->up)) - 11.0f * v3_dot (self->vel, self->up), 0.0f), force);
+	if (self->rise_stage == STAGE_GATHER)
+		for (i = 0; i < PROPS; i++)
+			props[i].down = FALSE;
+	share_out (self, props, force, moment);
+
+	if (g_getenv ("LIVING_DEBUG") != NULL)	/* DEBUG */
+	{
+		g_print ("R st %u t %.2f h %.2f/%.2f com-to %.2f %.2f tilt %.2f %.2f %.2f |", self->rise_stage, self->rise_time, v3_dot (self->com, self->up) - floor_at, high, v3_dot (off, self->ahead), v3_dot (off, side), v3_dot (tilt, self->ahead), v3_dot (tilt, self->up), v3_dot (tilt, side));
+		for (i = 0; i < PROPS; i++)
+			g_print (" %d:%s %.0f(%.0f %.0f)", props[i].down, props[i].down ? lrg_physics_asset_get_part (lrg_ragdoll_get_asset (self->ragdoll), (guint) props[i].part)->bone : "-", v3_dot (props[i].force, self->up), v3_dot (props[i].force, self->ahead), v3_dot (props[i].force, side));
+		for (i = 0; i < 2; i++)
+			g_print (" arm %.0f %.0f %.0f el %.0f/%.0f", self->parts[self->role[ROLE_UPPER_ARM + i]].muscle->gave[0], self->parts[self->role[ROLE_UPPER_ARM + i]].muscle->gave[1], self->parts[self->role[ROLE_UPPER_ARM + i]].muscle->gave[2], self->parts[self->role[ROLE_FOREARM + i]].torque[0], self->parts[self->role[ROLE_FOREARM + i]].muscle->gave[0]);
+		g_print ("\n");
+	}
+	/* arms and legs: towards a shape, and with the force each has to give */
+	for (i = 0; i < self->n; i++)
+	{
+		LivingPart *part = &self->parts[i];
+
+		if (part->muscle == NULL)
+			continue;
+		_living_carry (self, i, NULL, NULL, 0.0f, part->torque);
+		memset (part->aim, 0, 3 * sizeof *part->aim);
+		part->aim[3] = 1.0f;
+		_living_hold (self, i, part->role == ROLE_TRUNK ? 800.0f : 60.0f, part->role == ROLE_TRUNK ? 55.0f : 4.0f);
+	}
+	for (i = 0; i < 2; i++)
+	{
+		const gint chain[2][3] = { { self->role[ROLE_UPPER_ARM + i], self->role[ROLE_FOREARM + i], self->role[ROLE_HAND + i] },
+			                       { self->legs[i].thigh, self->legs[i].shank, self->legs[i].foot } };
+		gfloat     arm[3];
+		guint      limb;
+
+			/* the hands stay where they are; on the way there they are lifted */
+			memcpy (off, self->rise_hands[i], sizeof off);
+			if (self->rise_stage == STAGE_GATHER)
+				v3_add (off, self->up, 0.10f * CLAMP (1.0f - self->rise_time / 0.45f, 0.0f, 1.0f), off);
+			else
+				/* through the floor, which is what straightens an arm; or over it, on its way */
+				v3_add (off, self->up, self->rise_stage == STAGE_STEP && i == (self->rise_mirrored ? 1u : 0u) && self->rise_time < 0.6f * _living_k[53] ? 0.07f : -_living_k[42], off);
+			/* elbows back and out */
+			v3_add (self->up, self->ahead, -0.6f, arm);
+			v3_add (arm, side, i == 0 ? -0.8f : 0.8f, arm);
+			_living_put_hand (self, i, off, arm, _living_k[35]);
+		if (self->rise_stage == STAGE_HOP)
+		{
+			const gfloat t = self->rise_time - _living_k[26];
+
+			if (t < _living_k[27])
+			{
+				/* off with the toes, then folded as far as it goes */
+				const gfloat hip[3] = { t < 0.0f ? _living_k[43] : 2.1f, 0.0f, i == 0 ? 0.10f : -0.10f };
+				const gfloat knee[3] = { t < 0.0f ? -_living_k[44] : -_living_k[45], 0.0f, 0.0f };
+				const gfloat ankle[3] = { t < 0.0f ? -0.5f : 0.5f, 0.0f, 0.0f };
+
+				_living_quat_from (hip, self->parts[chain[1][0]].aim);
+				_living_quat_from (knee, self->parts[chain[1][1]].aim);
+				_living_quat_from (ankle, self->parts[chain[1][2]].aim);
+				_living_hold (self, (guint) chain[1][0], _living_k[46] * scale, 0.05f * _living_k[46] * scale);
+				_living_hold (self, (guint) chain[1][1], _living_k[46] * scale, 0.04f * _living_k[46] * scale);
+				_living_hold (self, (guint) chain[1][2], 70.0f * scale, 3.0f * scale);
+			}
+		}
+		else if (self->rise_stage >= STAGE_PIKE)
+		{
+			/* the legs as they are when the hips are where they are to be */
+			const gfloat go = self->rise_stage == STAGE_STEP ? 1.0f : CLAMP (self->rise_time / _living_k[47], 0.0f, 1.0f);
+			const gfloat *now = self->parts[chain[1][0]].pivot;
+			gfloat       hip[3];
+			gfloat       goal[3];
+			gfloat       sole[3];
+
+			/* that foot, and the hips beside it: the other one may be on its way */
+			memcpy (goal, self->rise_feet[i], sizeof goal);
+			v3_add (goal, self->ahead, -_living_k[49], goal);
+			v3_add (goal, self->up, floor_at + _living_k[48] - v3_dot (goal, self->up), goal);
+			for (k = 0; k < 3; k++)
+				hip[k] = now[k] + (goal[k] - now[k]) * go;
+			memcpy (sole, self->rise_feet[i], sizeof sole);
+			v3_add (sole, self->up, floor_at - v3_dot (sole, self->up), sole);
+			_living_place_foot (self, i, hip, sole, self->up, self->ahead, _living_k[52] * scale, 0.055f * _living_k[52] * scale);
+		}
+		else
+		{
+			/* a thigh that stands on its knee, the toes tucked */
+			const gfloat knee[3] = { self->rise_stage == STAGE_GATHER ? -_living_k[37] : -1.45f, 0.0f, 0.0f };
+			const gfloat ankle[3] = { 0.35f, 0.0f, 0.0f };
+
+			if (self->rise_stage == STAGE_GATHER)
+			{
+				const gfloat hip[3] = { _living_k[36] * CLAMP (self->rise_time / (0.8f * _living_k[34]), 0.0f, 1.0f), 0.0f, 0.0f };
+
+				_living_quat_from (hip, self->parts[chain[1][0]].aim);
+			}
+			else
+			{
+				/* upright over the knee */
+				_living_quat_between (y, x, self->up, self->ahead, turn);
+				_living_aim_world (self, (guint) chain[1][0], turn);
+			}
+			_living_quat_from (knee, self->parts[chain[1][1]].aim);
+			_living_quat_from (ankle, self->parts[chain[1][2]].aim);
+			_living_hold (self, (guint) chain[1][0], (self->rise_stage == STAGE_GATHER ? 260.0f : 90.0f) * scale, (self->rise_stage == STAGE_GATHER ? 24.0f : 9.0f) * scale);
+			_living_hold (self, (guint) chain[1][1], (self->rise_stage == STAGE_GATHER ? 180.0f : 60.0f) * scale, (self->rise_stage == STAGE_GATHER ? 15.0f : 5.0f) * scale);
+			_living_hold (self, (guint) chain[1][2], 30.0f * scale, 2.0f * scale);
+		}
+		for (limb = 0; limb < 3; limb++)
+		{
+			const Prop *prop = &props[2 * limb + i];
+			const gint *links = chain[MIN (limb, 1)];
+
+			for (k = 0; k < 3 && prop->down; k++)
+			{
+				if (links[k] < 0)
+					break;
+				/* a leg may stand on two: what hangs on the joint weighs once */
+				if (limb == 2 && props[2 + i].down)
+				{
+					gfloat arm_of[3];
+					gfloat about[3];
+					gfloat own[3];
+
+					v3_sub (prop->at, self->parts[links[k]].pivot, arm_of);
+					v3_cross (arm_of, prop->force, about);
+					lrg_dyn_quat_inv_rotate (self->parts[links[k]].wa, about, own);
+					v3_add (self->parts[links[k]].torque, own, -1.0f, self->parts[links[k]].torque);
+				}
+				else
+					_living_carry (self, (guint) links[k], prop->force, prop->at, 0.0f, self->parts[links[k]].torque);
+				if (links[k] == prop->part)
+					break;
+			}
+		}
+	}
+}
 
 /* the turn of a part from the bind pose */
 static void
@@ -69,12 +585,40 @@ faces_up (LrgLivingBody *self,
 	return v3_dot (front, self->up);
 }
 
+/* on the belly: which way it will go, and where the hands go */
 static void
-begin_row (LrgLivingBody *self,
-           guint          row)
+gather (LrgLivingBody *self)
 {
-	self->rise_from = row;
-	self->rise_pose = 0;
+	const gfloat y[3] = { 0.0f, 1.0f, 0.0f };
+	gfloat       turn[4];
+	gfloat       way[3];
+	gfloat       side[3];
+	guint        i;
+
+	/* the head is ahead of it */
+	turn_of (self, self->top, turn);
+	lrg_dyn_quat_rotate (turn, y, way);
+	v3_level (way, self->up);
+	if (v3_unit (way))
+		memcpy (self->ahead, way, sizeof self->ahead);
+	v3_cross (self->ahead, self->up, side);
+	for (i = 0; i < 2; i++)
+	{
+		const gint   upper = self->role[ROLE_UPPER_ARM + i];
+		const gfloat down[3] = { -1.2f * self->up[0], -1.2f * self->up[1], -1.2f * self->up[2] };
+		LrgRayHit    hit;
+
+		if (upper < 0)
+			continue;
+		v3_add (self->parts[upper].pivot, self->ahead, _living_k[32], self->rise_hands[i]);
+		v3_add (self->rise_hands[i], side, i == 0 ? -_living_k[33] : _living_k[33], self->rise_hands[i]);
+		v3_add (self->rise_hands[i], self->up, 0.3f, self->rise_hands[i]);
+		lrg_ray_hit_reset (&hit);
+		if (lrg_dynamics_world_raycast (self->world, self->rise_hands[i], down, 1.0f, ~(1u << LRG_PHYSICS_LAYER_RAGDOLL), LRG_DYNAMICS_WORLD_BODY, &hit))
+			memcpy (self->rise_hands[i], hit.point, sizeof hit.point);
+		v3_add (self->rise_hands[i], self->up, 0.03f, self->rise_hands[i]);
+	}
+	self->rise_stage = STAGE_GATHER;
 	self->rise_time = 0.0f;
 	self->steady = 0.0f;
 }
@@ -87,7 +631,12 @@ _living_rise_begin (LrgLivingBody *self)
 
 	/* over the side it half lies on, else over either */
 	self->rise_mirrored = fabsf (side) > 0.2f ? side < 0.0f : (self->steps & 1u) != 0u;
-	begin_row (self, faces < -0.55f ? PUSH : ROLL);
+	self->rise_pose = 0;
+	self->rise_time = 0.0f;
+	self->steady = 0.0f;
+	self->rise_stage = STAGE_ROLL;
+	if (faces < -0.55f)
+		gather (self);
 	_living_set_state (self, LRG_LIVING_RISES);
 }
 
@@ -100,9 +649,6 @@ _living_rise (LrgLivingBody *self,
 	gfloat        pose[RISE_NUMBERS];
 	gfloat        trunk[4];
 	gfloat        axes[3][3];
-	gfloat        feet[3];
-	gfloat        off[3];
-	gfloat        weight;
 	gfloat        faces;
 	gfloat        side;
 	gfloat        t;
@@ -110,9 +656,15 @@ _living_rise (LrgLivingBody *self,
 	guint         k;
 
 	faces = faces_up (self, &side);
-	if (self->rise_from == ROLL && faces < -0.7f)
-		begin_row (self, PUSH);
-	poses = (const gfloat (*)[RISE_NUMBERS]) (self->rise_table != NULL ? self->rise_table + self->rise_from * RISE_POSES * RISE_NUMBERS : &_living_rises[self->rise_from][0][0]);
+	if (self->rise_stage == STAGE_ROLL && faces < -0.7f)
+		gather (self);
+	if (self->rise_stage != STAGE_ROLL)
+	{
+		self->rise_time += dt;
+		on_fours (self, dt);
+		return;
+	}
+	poses = (const gfloat (*)[RISE_NUMBERS]) (self->rise_table != NULL ? self->rise_table : &_living_roll[0][0]);
 	self->rise_time += dt;
 	while (self->rise_pose < RISE_POSES && self->rise_time > poses[self->rise_pose][0])
 	{
@@ -130,24 +682,8 @@ _living_rise (LrgLivingBody *self,
 		pose[i] = before + (now[i] - before) * t;
 	}
 
-	/* over the feet, they lie flat and bear: up */
-	for (k = 0; k < 3; k++)
-		feet[k] = 0.5f * (self->legs[0].sole[k] + self->legs[1].sole[k]);
-	v3_sub (self->com, feet, off);
-	v3_add (off, self->vel, 0.3f, off);
-	v3_level (off, self->up);
-	weight = (self->legs[0].force + self->legs[1].force) / MAX (self->mass * self->gravity, 1.0f);
-	if (_living_foot_flat (self, 0) && _living_foot_flat (self, 1) && weight > 0.6f && v3_length (off) < 0.15f && _living_height (self) > 0.3f * self->high)
-		self->steady += dt;
-	else
-		self->steady = 0.0f;
-	if (self->steady > 0.03f)
-	{
-		_living_stand_up (self);
-		return;
-	}
 	/* it does not work out: rest, and once more */
-	if (self->since > 7.0f)
+	if (self->since > 11.0f)
 	{
 		self->tries++;
 		self->steady = 0.0f;
@@ -206,7 +742,7 @@ _living_rise (LrgLivingBody *self,
 		case ROLE_UPPER_ARM_R:
 		{
 			/* the arms of a roll go over with it */
-			const gfloat aside = pose[12] + (self->rise_from == ROLL ? -out * way * pose[9] : 0.0f);
+			const gfloat aside = pose[12] - out * way * pose[9];
 			gfloat       to[3];
 
 			for (k = 0; k < 3; k++)
@@ -240,4 +776,11 @@ _living_debug_table (LrgLivingBody *self,	/* DEBUG */
                      const gfloat  *table)
 {
 	self->rise_table = table;
+}
+
+__attribute__((visibility("default"))) guint _living_debug_stage (LrgLivingBody *self);
+guint
+_living_debug_stage (LrgLivingBody *self)	/* DEBUG */
+{
+	return self->rise_stage;
 }

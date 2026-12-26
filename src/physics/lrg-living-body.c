@@ -977,15 +977,6 @@ lrg_living_body_init (LrgLivingBody *self)
 				_living_k[i] = (gfloat) g_ascii_strtod (v[i], NULL);
 		g_strfreev (v);
 	}
-	if (g_getenv ("LIVING_R") != NULL)	/* DEBUG */
-	{
-		extern gfloat _living_rises[];
-		gchar **v = g_strsplit (g_getenv ("LIVING_R"), ",", -1);
-		for (i = 0; v[i] != NULL; i++)
-			if (*v[i] != '\0')
-				_living_rises[i] = (gfloat) g_ascii_strtod (v[i], NULL);
-		g_strfreev (v);
-	}
 	self->strength = 1.0f;
 	self->female = 0.5f;
 	self->reaction = 0.09f;

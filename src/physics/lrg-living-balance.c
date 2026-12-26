@@ -26,7 +26,7 @@
 #include "lrg-living-private.h"
 
 /*TUNE*/
-gfloat _living_k[32] = { 2.6f, 90, 15, 420, 65, 0.02f, 0.15f, 0.24f, 900, 30, 0.05f, 0.04f, 0.13f, 0.02f, 220, 0.04f, 0.07f, 30, 5, 0.12f, 1.5f, 1.6f, 0.955f, 0.02f };
+gfloat _living_k[64] = { 2.6f, 90, 15, 420, 65, 0.02f, 0.15f, 0.24f, 900, 30, 0.05f, 0.04f, 0.13f, 0.02f, 220, 0.04f, 0.07f, 30, 5, 0.12f, 1.5f, 1.6f, 0.955f, 0.02f, 1.25f, 0.42f, 0.45f, 0.8f, 0.7f, 0.35f, 330.0f, 0.40f, 0.04f, 0.13f, 0.95f, 110.0f, 1.95f, 1.9f, 28.0f, 45.0f, 1.2f, 0.40f, 0.08f, 0.42f, 2.1f, 2.15f };
 #define BACK _living_k[0]
 #define HIGH_STIFF _living_k[1]
 #define HIGH_DAMP _living_k[2]
@@ -425,7 +425,7 @@ stand_better (LrgLivingBody *self,
 	gfloat           z;
 	guint            i;
 
-	if (!l->down || !r->down || v3_length (self->need) > 0.0f || v3_length (self->vel) > 0.18f)
+	if (!l->down || !r->down || self->low > 0.0f || v3_length (self->need) > 0.0f || v3_length (self->vel) > 0.18f)
 	{
 		self->steady = 0.0f;
 		return;

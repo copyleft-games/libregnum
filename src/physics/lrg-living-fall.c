@@ -83,6 +83,47 @@ _living_point_arm (LrgLivingBody *self,
 	}
 }
 
+/* The wrist of an arm at @at, the elbow off the straight line towards @elbow. */
+void
+_living_put_hand (LrgLivingBody *self,
+                  guint          arm,
+                  const gfloat  *at,
+                  const gfloat  *elbow,
+                  gfloat         stiff)
+{
+	const gint upper = self->role[ROLE_UPPER_ARM + arm];
+	const gint lower = self->role[ROLE_FOREARM + arm];
+	const gint hand = self->role[ROLE_HAND + arm];
+	gfloat     way[3];
+	gfloat     axis[3];
+	gfloat     fore[3];
+	gfloat     turn[4];
+	gfloat     length;
+	gfloat     one;
+	gfloat     two;
+
+	if (upper < 0 || lower < 0 || hand < 0)
+		return;
+	v3_sub (self->parts[lower].pivot, self->parts[upper].pivot, way);
+	one = v3_length (way);
+	v3_sub (self->parts[hand].pivot, self->parts[lower].pivot, way);
+	two = v3_length (way);
+	v3_sub (at, self->parts[upper].pivot, way);
+	length = CLAMP (v3_length (way), 0.35f * one, 0.995f * (one + two));
+	if (!v3_unit (way))
+		return;
+	v3_cross (way, elbow, axis);
+	if (!v3_unit (axis))
+		return;
+	v3_add (axis, axis, acosf (CLAMP ((one * one + length * length - two * two) / (2.0f * one * length), -1.0f, 1.0f)) - 1.0f, axis);
+	_living_quat_from (axis, turn);
+	v3_add (self->parts[upper].pivot, way, length, fore);
+	lrg_dyn_quat_rotate (turn, way, way);
+	v3_add (fore, way, -one, fore);
+	v3_sub (fore, self->parts[upper].pivot, fore);
+	_living_point_arm (self, arm, way, fore, (gfloat) G_PI - acosf (CLAMP ((one * one + two * two - length * length) / (2.0f * one * two), -1.0f, 1.0f)), stiff);
+}
+
 /* head and neck turn their top to @way, as far as they go */
 static void
 hold_head (LrgLivingBody *self,
