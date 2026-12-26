@@ -2112,7 +2112,9 @@ pay_back_all (System *sys)
 			for (s = 0; s < 3; s++)
 				mean[s] += body->mass[k] * body->v[3 * k + s];
 		}
-		common += all > 0.0 ? 0.5 * soft_dot (mean, mean) / all : 0.0;
+		/* a cushion counts by what swings on it: a light pillow that hops about by itself has all of
+		 * it in its mean, and hopped for good */
+		common += all > 0.0 && body->stuffed == NULL ? 0.5 * soft_dot (mean, mean) / all : 0.0;
 	}
 	for (i = 0; i < island->guests->len; i++)
 	{
@@ -3021,7 +3023,7 @@ detect (gpointer data,
 				soft_quat_apply (partner->guest->turn, local, p);
 				for (k = 0; k < 3; k++)
 					p[k] += partner->guest->place[k];
-				if (!_lrg_soft_body_probe (body, p, r + reach, -1, TRUE, &cell, touch.b.on.cell.own, &depth, normal))
+				if (!_lrg_soft_body_probe (body, p, r + reach, -1, TRUE, TRUE, &cell, touch.b.on.cell.own, &depth, normal))
 					continue;
 				touch.a.kind = SOFT_SIDE_BODY;
 				touch.a.on.body.guest = partner->guest;
@@ -3045,7 +3047,7 @@ detect (gpointer data,
 
 					for (k = 0; k < 3; k++)
 						skin[k] = p[k] + depth * normal[k];
-					if (_lrg_soft_body_probe (body, skin, 0.25 * body->size, -1, TRUE, &other, own, &there, way) && soft_dot (way, normal) > 0.5)
+					if (_lrg_soft_body_probe (body, skin, 0.25 * body->size, -1, TRUE, TRUE, &other, own, &there, way) && soft_dot (way, normal) > 0.5)
 					{
 						touch.b.on.cell.cell = other;
 						memcpy (touch.b.on.cell.own, own, sizeof own);
@@ -3736,7 +3738,7 @@ probe_ahead (LrgSoftBody   *body,
              SoftTouch     *touch,
              gdouble       *out_depth)
 {
-	const gboolean near = _lrg_soft_body_probe (body, p, reach, -1, TRUE, &touch->b.on.cell.cell, touch->b.on.cell.own, out_depth, touch->normal);
+	const gboolean near = _lrg_soft_body_probe (body, p, reach, -1, TRUE, FALSE, &touch->b.on.cell.cell, touch->b.on.cell.own, out_depth, touch->normal);
 	const gdouble  far = soft_length (way);
 	const guint    n = (guint) MIN (ceil (2.0 * far / body->size), 32.0);
 	guint          i, k;
@@ -3752,7 +3754,7 @@ probe_ahead (LrgSoftBody   *body,
 
 		for (k = 0; k < 3; k++)
 			skin[k] = p[k] + *out_depth * touch->normal[k];
-		if (_lrg_soft_body_probe (body, skin, 0.25 * body->size, -1, TRUE, &cell, own, &depth, normal) && soft_dot (normal, touch->normal) > 0.5)
+		if (_lrg_soft_body_probe (body, skin, 0.25 * body->size, -1, TRUE, FALSE, &cell, own, &depth, normal) && soft_dot (normal, touch->normal) > 0.5)
 		{
 			touch->b.on.cell.cell = cell;
 			memcpy (touch->b.on.cell.own, own, sizeof own);
@@ -3771,7 +3773,7 @@ probe_ahead (LrgSoftBody   *body,
 
 		for (k = 0; k < 3; k++)
 			there[k] = p[k] + way[k] * i / n;
-		if (!_lrg_soft_body_probe (body, there, 0.5 * body->size, -1, TRUE, &touch->b.on.cell.cell, touch->b.on.cell.own, &depth, touch->normal) || depth < 0.0)
+		if (!_lrg_soft_body_probe (body, there, 0.5 * body->size, -1, TRUE, FALSE, &touch->b.on.cell.cell, touch->b.on.cell.own, &depth, touch->normal) || depth < 0.0)
 			continue;
 		if (soft_dot (way, touch->normal) >= 0.0)
 			return FALSE;
@@ -3858,7 +3860,7 @@ detect_skin_in_body (LrgSoftWorld *self,
 			for (c = 0; c < 8; c++)
 				way[k] += dt * touch.a.on.cell.shares[c] * one->body->v[3 * one->body->cells[8 * touch.a.on.cell.cell + c] + k];
 		}
-		if (one == other ? !_lrg_soft_body_probe (other->body, p, 0.0, (gint) i, FALSE, &touch.b.on.cell.cell, touch.b.on.cell.own, &depth, touch.normal) :
+		if (one == other ? !_lrg_soft_body_probe (other->body, p, 0.0, (gint) i, FALSE, FALSE, &touch.b.on.cell.cell, touch.b.on.cell.own, &depth, touch.normal) :
 		                   !probe_ahead (other->body, p, way, one->reach + other->reach, &touch, &depth))
 			continue;
 		touch.b.kind = SOFT_SIDE_CELL;

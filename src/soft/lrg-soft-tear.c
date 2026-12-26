@@ -398,7 +398,7 @@ _lrg_soft_body_meet (LrgSoftBody     *self,
 
 		for (k = 0; k < 3; k++)
 			p[k] = guest->place[k] + (radius + way_there) * v[k];
-		in = _lrg_soft_body_probe (self, p, 0.0, -1, TRUE, &cell, shares, &depth, normal) && depth >= 0.0;
+		in = _lrg_soft_body_probe (self, p, 0.0, -1, TRUE, FALSE, &cell, shares, &depth, normal) && depth >= 0.0;
 		if (in && i <= n)
 			i = n;
 		if (in)
@@ -416,7 +416,7 @@ _lrg_soft_body_meet (LrgSoftBody     *self,
 
 		for (k = 0; k < 3; k++)
 			p[k] = guest->place[k] + (radius + high) * v[k];
-		if (!_lrg_soft_body_probe (self, p, 0.0, -1, TRUE, &cell, shares, &depth, normal))
+		if (!_lrg_soft_body_probe (self, p, 0.0, -1, TRUE, FALSE, &cell, shares, &depth, normal))
 			return NULL;
 	}
 	if (soft_dot (normal, v) >= 0.0 || !turn_back (self, cell, v, out))
@@ -480,7 +480,7 @@ _lrg_soft_way_has (LrgSoftBody     *self,
 		gdouble       depth, normal[3], at[3] = { 0.0, 0.0, 0.0 };
 		guint         in;
 
-		if (!_lrg_soft_body_probe (self, guest->place, 0.0, -1, TRUE, &in, shares, &depth, normal) || depth <= 0.0)
+		if (!_lrg_soft_body_probe (self, guest->place, 0.0, -1, TRUE, FALSE, &in, shares, &depth, normal) || depth <= 0.0)
 			return FALSE;
 		for (c = 0; c < 8; c++)
 			for (k = 0; k < 3; k++)

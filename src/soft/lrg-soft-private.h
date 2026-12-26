@@ -1021,6 +1021,7 @@ G_GNUC_INTERNAL gboolean _lrg_soft_body_probe        (LrgSoftBody    *self,
                                                       gdouble         reach,
                                                       gint            not_near,     /* a skin place, or -1 */
                                                       gboolean        within,       /* a cube that holds the place goes before the deepest */
+                                                      gboolean        nearest,      /* and when none does, the nearest one */
                                                       guint          *out_cell,
                                                       gfloat         *out_shares,
                                                       gdouble        *out_depth,

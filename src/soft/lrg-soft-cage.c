@@ -1272,6 +1272,7 @@ _lrg_soft_body_probe (LrgSoftBody   *self,
                       gdouble        reach,
                       gint           not_near,
                       gboolean       within,
+                      gboolean       nearest,
                       guint         *out_cell,
                       gfloat        *out_shares,
                       gdouble       *out_depth,
@@ -1345,6 +1346,10 @@ _lrg_soft_body_probe (LrgSoftBody   *self,
 		 * said of a limb over a mattress that it was in it, and that the way out was down. */
 		if (!within || out_of < 1e-3)
 			out_of = 0.0;
+		else if (!nearest)
+			/* the skin of a rope or of cloth lies so close that neighbours take turns in being nearer, and
+			 * it crept: there the deepest answer counts */
+			out_of = 1.0;
 		else
 		{
 			gdouble off[3] = { -place[0], -place[1], -place[2] };
