@@ -36,6 +36,7 @@
 #define FRICTION_PAYS (0.5)         /* of what rubbing takes, what may push out what is let in; chosen */
 #define PULLED        (0.5)         /* m/s^2 that others give a body beside its weight; chosen */
 #define SWINGS        (0.1)         /* m/s, a mean by weight: slower ones get nothing back; chosen */
+#define TURNS         (0.2)         /* of the new way out that counts in a frame; chosen */
 #define DEEP_SPEED    (1.5)         /* m/s at which what starts inside comes out */
 #define ENOUGH        (1e-5)        /* of the square of what is left over */
 #define HIT_SPEED     (0.3)         /* m/s: slower ones are no blow */
@@ -2578,6 +2579,20 @@ remember (SoftTouch    *touch,
 			touch->held = was->held;
 			touch->placed = was->placed;
 			touch->slides = was->slides;
+			/* The way out of a dent goes by the cube that a place is in, and in the next one it is another:
+			 * an arm that lay still was pushed at from all sides by turns, with ten times its weight.
+			 * So it turns there by a part of that in each frame. */
+			if (was->on && touch->a.kind == SOFT_SIDE_BODY && touch->b.kind == SOFT_SIDE_CELL && was->b.kind == SOFT_SIDE_CELL && soft_dot (was->normal, touch->normal) > 0.0)
+			{
+				gdouble way[3], size;
+				guint   k;
+
+				for (k = 0; k < 3; k++)
+					way[k] = was->normal[k] + TURNS * (touch->normal[k] - was->normal[k]);
+				size = soft_length (way);
+				for (k = 0; k < 3; k++)
+					touch->normal[k] = way[k] / size;
+			}
 			if (was->on)
 				touch->pressed = MAX (-was->gap, 0.0);
 			if (was->on)
