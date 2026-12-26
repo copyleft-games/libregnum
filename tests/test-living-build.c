@@ -9,6 +9,8 @@
  */
 
 #include "lrg-build-scene.h"
+#include "lrg-living-scene.h"
+#include "lrg-test-substances.h"
 
 static const Build mean = { "1.76 m, 75 kg", 1.76, 75.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0.0, FALSE };
 static const Build stout = { "1.55 m, 95 kg", 1.55, 95.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0.0, FALSE };
@@ -310,6 +312,272 @@ test_rig (void)
 	}
 }
 
+/* kg m2/s about the balance point of all of it, and N s */
+static void
+spin_of (Somebody *who,
+         gdouble  *spin,
+         gdouble  *momentum)
+{
+	gfloat center[3];
+	gfloat velocity[3];
+	guint  i;
+	guint  k;
+
+	lrg_living_body_get_balance (who->body, center, velocity, NULL);
+	memset (spin, 0, 3 * sizeof *spin);
+	memset (momentum, 0, 3 * sizeof *momentum);
+	for (i = 0; i < lrg_ragdoll_get_part_count (who->ragdoll); i++)
+	{
+		const guint id = lrg_ragdoll_get_body (who->ragdoll, i);
+		gdouble     mass;
+		gfloat      at[3], v[3], w[3], m[16], own[3];
+		gdouble     r[3], p[3];
+
+		g_assert_true (lrg_dynamics_world_get_center_of_mass (who->world, id, at, NULL));
+		g_assert_true (lrg_dynamics_world_get_linear_velocity (who->world, id, v, NULL));
+		g_assert_true (lrg_dynamics_world_get_angular_velocity (who->world, id, w, NULL));
+		g_assert_true (lrg_dynamics_world_get_transform (who->world, id, m, NULL));
+		g_assert_true (lrg_dynamics_world_get_inertia (who->world, id, own, NULL));
+		mass = lrg_dynamics_world_get_mass (who->world, id);
+		for (k = 0; k < 3; k++)
+		{
+			r[k] = at[k] - center[k];
+			p[k] = mass * (v[k] - velocity[k]);
+			momentum[k] += mass * v[k];
+		}
+		spin[0] += r[1] * p[2] - r[2] * p[1];
+		spin[1] += r[2] * p[0] - r[0] * p[2];
+		spin[2] += r[0] * p[1] - r[1] * p[0];
+		for (k = 0; k < 3; k++)
+		{
+			const gdouble about = own[k] * (w[0] * m[4 * k] + w[1] * m[4 * k + 1] + w[2] * m[4 * k + 2]);
+			guint         j;
+
+			for (j = 0; j < 3; j++)
+				spin[j] += about * m[4 * k + j];
+		}
+	}
+}
+
+/* In the air nobody can turn or carry themselves on, whatever arms and legs do: spin and momentum
+ * of all of it stay, but for the weight. */
+static void
+test_books_in_the_air (void)
+{
+	const Build *all[] = { &mean, &stout, &lanky, &strong };
+	guint        i;
+	guint        k;
+
+	for (i = 0; i < G_N_ELEMENTS (all); i++)
+	{
+		Somebody     who;
+		gdouble      was[3], p_was[3], is[3], p_is[3];
+		gdouble      off = 0.0, p_off = 0.0, all_spin = 0.0;
+		const gfloat still[3] = { 0.0f, 0.0f, 0.0f };
+
+		somebody_begin (&who, all[i], 0.8, 60.0);
+		lrg_dynamics_world_set_gravity (who.world, still, NULL);
+		for (k = 0; k < 12; k++)
+		{
+			const gfloat chest[3] = { (gfloat) (0.05 * all[i]->mass), 0.0f, (gfloat) (0.04 * all[i]->mass) };
+			const gfloat leg[3] = { 0.0f, 0.0f, (gfloat) (0.004 * all[i]->mass) };
+			const gfloat arm[3] = { 0.0f, 0.0f, (gfloat) (0.002 * all[i]->mass) };
+
+			/* turned over, one leg against the other and an arm against the ribs */
+			g_assert_true (lrg_living_body_push (who.body, "chest", chest, NULL));
+			g_assert_true (lrg_living_body_push (who.body, "lower_leg.L", leg, NULL));
+			g_assert_true (lrg_living_body_push (who.body, "lower_arm.L", arm, NULL));
+			somebody_step (&who);
+		}
+		spin_of (&who, was, p_was);
+		for (k = 0; k < 90; k++)
+		{
+			guint j;
+
+			somebody_step (&who);
+			spin_of (&who, is, p_is);
+			for (j = 0; j < 3; j++)
+			{
+				off = MAX (off, fabs (is[j] - was[j]));
+				p_off = MAX (p_off, fabs (p_is[j] - p_was[j]));
+			}
+		}
+		all_spin = sqrt (was[0] * was[0] + was[1] * was[1] + was[2] * was[2]);
+		g_test_message ("%s: spin %.2f kg m2/s, off by %.3f after 1.5 s of moving limbs; momentum off by %.3f N s", all[i]->name, all_spin, off, p_off);
+		g_assert_cmpfloat (all_spin, >, 1.0);
+		g_assert_cmpfloat (off, <, 0.05 * all_spin);
+		g_assert_cmpfloat (p_off, <, 0.005 * all[i]->mass);
+		somebody_end (&who);
+	}
+}
+
+/* A floor that gives nothing along itself: they slip, step and fall on it, and all of them goes
+ * on as it went, for limbs that swing carry nobody. */
+static void
+test_books_on_ice (void)
+{
+	const Build *all[] = { &mean, &stout, &lanky, &strong };
+	guint        i;
+	guint        k;
+
+	for (i = 0; i < G_N_ELEMENTS (all); i++)
+	{
+		const gfloat one[3] = { (gfloat) (0.3 * all[i]->mass / 12.0), 0.0f, (gfloat) (0.2 * all[i]->mass / 12.0) };
+		Somebody     who;
+		gdouble      spin[3], was[3], is[3], off = 0.0;
+
+		somebody_begin (&who, all[i], 0.0, 0.0);
+		for (k = 0; k < 12; k++)
+		{
+			g_assert_true (lrg_living_body_push (who.body, "chest", one, NULL));
+			somebody_step (&who);
+		}
+		spin_of (&who, spin, was);
+		for (k = 0; k < 150; k++)
+		{
+			somebody_step (&who);
+			spin_of (&who, spin, is);
+			off = MAX (off, hypot (is[0] - was[0], is[2] - was[2]));
+		}
+		g_test_message ("%s on ice: %.1f N s along the floor, off by %.3f after 2.5 s; %u steps", all[i]->name, hypot (was[0], was[2]), off, lrg_living_body_get_n_steps (who.body));
+		g_assert_cmpfloat (off, <, 0.01 * hypot (was[0], was[2]));
+		somebody_end (&who);
+	}
+}
+
+/* Pushed about, falling and getting up: no two limbs of theirs stay in each other. */
+static void
+test_limbs (void)
+{
+	static const struct { const gchar *one, *other; gdouble skip; } pairs[] = {
+		{ "upper_arm.L", "chest", 0.45 }, { "upper_arm.R", "chest", 0.45 }, { "upper_leg.L", "upper_leg.R", 0.0 }, { "lower_leg.L", "lower_leg.R", 0.0 },
+		{ "lower_arm.L", "chest", 0.0 }, { "lower_arm.R", "chest", 0.0 }, { "lower_arm.L", "spine", 0.0 }, { "hand.L", "spine", 0.0 }, { "hand.R", "upper_leg.R", 0.0 }
+	};
+	const Build *all[] = { &mean, &stout, &strong };
+	guint        i;
+
+	for (i = 0; i < G_N_ELEMENTS (all); i++)
+	{
+		gdouble deepest[G_N_ELEMENTS (pairs)] = { 0.0 };
+		guint   deep = 0, n = 0, way, p, k;
+
+		for (way = 0; way < 8; way++)
+		{
+			const gdouble hard = way % 2 == 0 ? 0.5 : 1.0, turned = 0.25 * G_PI * way + 0.1;
+			const gfloat  one[3] = { (gfloat) (hard * all[i]->mass / 12.0 * cos (turned)), 0.0f, (gfloat) (hard * all[i]->mass / 12.0 * sin (turned)) };
+			Somebody      who;
+
+			somebody_begin (&who, all[i], 0.8, 0.0);
+			g_object_set (who.body, "rise-help", 0.3f, NULL);
+			somebody_wait (&who, 0.5);
+			for (k = 0; k < 360; k++)
+			{
+				if (k < 12)
+					g_assert_true (lrg_living_body_push (who.body, "chest", one, NULL));
+				somebody_step (&who);
+				for (p = 0; p < G_N_ELEMENTS (pairs); p++)
+				{
+					const gdouble in = somebody_depth (&who, (guint) lrg_physics_asset_find_part (who.asset, pairs[p].one), (guint) lrg_physics_asset_find_part (who.asset, pairs[p].other), pairs[p].skip);
+
+					deepest[p] = MAX (deepest[p], in);
+					deep += in > 0.04;
+					n++;
+				}
+			}
+			somebody_end (&who);
+		}
+		for (p = 0; p < G_N_ELEMENTS (pairs); p++)
+		{
+			g_test_message ("%s: %s in %s, %.0f mm at most", all[i]->name, pairs[p].one, pairs[p].other, 1000.0 * deepest[p]);
+			/* flesh is flat after 3 cm */
+			g_assert_cmpfloat (deepest[p], <, 0.065);
+		}
+		g_assert_cmpfloat ((gdouble) deep / n, <, 0.01);
+	}
+}
+
+/* m over the floor of the balance point of somebody in a level as physics gets them, with something
+ * of steel at @at of theirs; its kg into @kg */
+static gdouble
+with_something (const gfloat *at,
+                gfloat        body_mass,
+                gfloat        belly,
+                gdouble      *kg)
+{
+	gchar                        *dir = living_write_person ();
+	g_autofree gchar             *path = g_build_filename (dir, "p.person.yaml", NULL);
+	g_autoptr(LrgDynamicsWorld)   physics = lrg_dynamics_world_new ();
+	g_autoptr(LrgWorld3D)         world = lrg_world3d_new ();
+	g_autoptr(LrgEntity3D)        entity = lrg_entity3d_new ();
+	g_autoptr(LrgPersonComponent) person = lrg_person_component_new (path);
+	g_autoptr(LrgLivingComponent) living = lrg_living_component_new ();
+	const gfloat                  gravity[3] = { 0.0f, (gfloat) -G, 0.0f };
+	gfloat                        center[3];
+	gfloat                        is;
+
+	lrg_dynamics_world_set_gravity (physics, gravity, NULL);
+	(void) living_ground (physics);
+	lrg_world3d_set_physics (world, physics);
+	lrg_substance_parts_set (lrg_substance_parts_get_default (), "living", LRG_SUBSTANCE_SWITCH_ON);
+	lrg_substance_parts_set (lrg_substance_parts_get_default (), "weight", LRG_SUBSTANCE_SWITCH_ON);
+	g_object_set (person, "body-mass", body_mass, "belly", belly, "hips", 1.0f, "shoulders", 1.0f, "muscle", 0.0f, "wait", TRUE, NULL);
+	g_object_get (person, "belly", &is, NULL);
+	g_assert_cmpfloat (is, ==, belly);
+	g_object_set (living, "female", 0.0f, NULL);
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (person));
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (living));
+	if (at != NULL)
+	{
+		g_autoptr(LrgEntity3D)              thing = lrg_entity3d_new ();
+		g_autoptr(LrgColliderComponent3D)   seen = lrg_collider_component3d_new_box (0.06f, 0.06f, 0.06f);
+		g_autoptr(LrgWeightComponent)       weight = lrg_weight_component_new ("steel");
+
+		lrg_entity3d_set_position (thing, at);
+		lrg_entity3d_add_component (thing, LRG_COMPONENT (seen));
+		lrg_entity3d_add_component (thing, LRG_COMPONENT (weight));
+		lrg_entity3d_add_child (entity, thing);
+		lrg_world3d_add_entity (world, entity);
+		*kg = lrg_weight_component_get_mass (weight);
+	}
+	else
+		lrg_world3d_add_entity (world, entity);
+	lrg_world3d_step (world, 1.0f / 60.0f);
+	g_assert_true (lrg_living_component_wake (living));
+	lrg_living_body_get_balance (lrg_living_component_get_body (living), center, NULL, NULL);
+	living_remove_person (dir);
+	return center[1];
+}
+
+/* What they wear or hold up is in the balance point where it is, and what says nothing of where
+ * is on the back, at the height of the chest. */
+static void
+test_things_worn (void)
+{
+	static const struct { const gchar *name; gfloat at[3]; } things[] = {
+		{ "a helmet", { 0.0f, 1.72f, 0.0f } }, { "held up", { 0.10f, 2.0f, 0.0f } }, { "at the ankle", { 0.0f, 0.15f, 0.10f } }, { "nowhere", { 0.0f, 0.0f, 0.0f } }
+	};
+	gdouble own, kg = 0.0;
+	guint   i;
+
+	test_substances_use ();
+	own = with_something (NULL, 75.0f, 1.0f, NULL);
+	for (i = 0; i < G_N_ELEMENTS (things); i++)
+	{
+		const gdouble with = with_something (things[i].at, 75.0f, 1.0f, &kg);
+		const gdouble high = i < 3 ? things[i].at[1] : 1.31;
+		const gdouble wants = (75.0 * own + kg * high) / (75.0 + kg);
+
+		g_test_message ("%.1f kg %s: balance point %.3f m, by the lever %.3f, without %.3f", kg, things[i].name, with, wants, own);
+		g_assert_cmpfloat (kg, >, 3.0);
+		g_assert_cmpfloat_with_epsilon (with, wants, 0.02);
+	}
+	/* a heavier one, and where that sits, get here from a level */
+	g_assert_cmpfloat (fabs (with_something (NULL, 110.0f, 1.0f, NULL) - own), <, 0.04);
+	g_assert_cmpfloat (with_something (NULL, 110.0f, 4.0f, NULL), >, with_something (NULL, 110.0f, 1.0f, NULL));
+	lrg_substance_parts_set (lrg_substance_parts_get_default (), "living", LRG_SUBSTANCE_SWITCH_OFF);
+	lrg_substance_parts_set (lrg_substance_parts_get_default (), "weight", LRG_SUBSTANCE_SWITCH_OFF);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -323,5 +591,9 @@ main (int   argc,
 	g_test_add_func ("/living-build/rig", test_rig);
 	g_test_add_func ("/living-build/heights", test_heights);
 	g_test_add_func ("/living-build/pushes", test_pushes);
+	g_test_add_func ("/living-build/books-in-the-air", test_books_in_the_air);
+	g_test_add_func ("/living-build/books-on-ice", test_books_on_ice);
+	g_test_add_func ("/living-build/limbs", test_limbs);
+	g_test_add_func ("/living-build/things-worn", test_things_worn);
 	return g_test_run ();
 }

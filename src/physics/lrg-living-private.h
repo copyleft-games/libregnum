@@ -12,6 +12,7 @@
 #pragma once
 
 #include "lrg-living-body.h"
+#include "lrg-limb-touch-private.h"
 #include "lrg-muscle-private.h"
 
 G_BEGIN_DECLS
@@ -217,6 +218,8 @@ struct _LrgLivingBody
 	guint    legs_pass;                /* bits: which limbs of one leg go through which of the other */
 	gboolean crossing;                 /* the foot that swings is not past the other one yet */
 	gfloat   passing;                  /* s since they began to */
+	LrgLimbTouch *leg_touch[9];        /* by the bits of legs_pass */
+	LrgLimbTouch *arm_touch[2];        /* upper arms on the ribs; nullable */
 	gboolean swing_dropped;            /* just down again, where it is */
 	gfloat   shifted;                  /* 0 .. 1 of the way over that foot */
 	gfloat   swing_done;               /* 0 .. 1 of its way */
@@ -353,12 +356,18 @@ G_GNUC_INTERNAL void _living_quat_from    (const gfloat *turn, gfloat *out);
 G_GNUC_INTERNAL void     _living_decide      (LrgLivingBody *self, gfloat dt);
 G_GNUC_INTERNAL void     _living_feel_feet   (LrgLivingBody *self, gfloat dt);
 G_GNUC_INTERNAL void     _living_sway        (LrgLivingBody *self, gfloat dt);
-G_GNUC_INTERNAL void     _living_let_legs_pass (LrgLivingBody *self, guint pairs);
 /* the joints of a leg so that its sole is at @sole and points along @ahead */
 G_GNUC_INTERNAL void     _living_place_foot  (LrgLivingBody *self, guint leg, const gfloat *hip, const gfloat *sole, const gfloat *normal, const gfloat *ahead,
                                               gfloat stiff, gfloat damp);
 /* m, of the centre of mass over the lower foot or what is under it */
 G_GNUC_INTERNAL gfloat   _living_height      (LrgLivingBody *self);
+/* --- lrg-living-touch.c --- */
+/* the parts of one body that press on each other in place of a hard contact */
+G_GNUC_INTERNAL gboolean _living_touch_begin   (LrgLivingBody *self, GError **error);
+G_GNUC_INTERNAL void     _living_touch_end     (LrgLivingBody *self);
+G_GNUC_INTERNAL void     _living_touch_self    (LrgLivingBody *self, gfloat dt);
+/* @pairs: which limbs of the left leg by which of the right press softly and do not stop each other */
+G_GNUC_INTERNAL void     _living_let_legs_pass (LrgLivingBody *self, guint pairs);
 /* --- lrg-living-fall.c --- */
 G_GNUC_INTERNAL void     _living_fall         (LrgLivingBody *self, gfloat dt);
 G_GNUC_INTERNAL void     _living_lie          (LrgLivingBody *self, gfloat dt);

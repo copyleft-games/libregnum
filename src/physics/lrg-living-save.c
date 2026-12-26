@@ -166,6 +166,13 @@ walk (LrgLivingBody *self,
 		number (s, &self->passing, 1);
 		if (s->out == NULL && !s->bad)
 			_living_let_legs_pass (self, pass);
+		{
+			guint i;
+
+			/* on which side of the other each is */
+			for (i = 0; i < 9; i++)
+				number (s, self->leg_touch[i]->normal, 3);
+		}
 	}
 	number (s, &self->shifted, 1);
 	WHOLE (self->swing_calm, 0, 1);

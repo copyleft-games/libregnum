@@ -44,9 +44,6 @@
 #define CROSS_MORE  (0.03872f)     /* m further than the weight goes */
 #define CROSS_FROM  (0.04356f)     /* m that it has to be past it, to cross and not to stay beside */
 #define CROSS_ROUND (0.2941f)     /* m ahead of that foot, or behind it, that it goes round it */
-#define PASSES_FOR (0.15f)      /* s that a leg has to pass the other */
-#define PARTS_STIFF (4000.0f)   /* N/m by which they push each other apart then, if they are in each other */
-#define PARTS_MOST  (120.0f)    /* N, at the most (guesses, all three) */
 #define CROSS_LANDS (0.265f)     /* the same where it comes down */
 #define CROSS_AHEAD (0.04561f)     /* m that the weight has to go ahead for it to be in front */
 #define LOADED      (0.4657f)     /* of cost that a leg that bears everything has to be freed first */
@@ -96,192 +93,6 @@ static gfloat tilt_of (LrgLivingBody *self);
  * Feet
  * ========================================================================== */
 
-/* a limb of a leg as a line with a thickness, the foot along its sole */
-static void
-find_limb (LrgLivingBody *self,
-           guint          leg,
-           guint          which,
-           gfloat         ends[2][3],
-           gfloat        *radius)
-{
-	const LivingLeg  *l = &self->legs[leg];
-	const LivingPart *part = &self->parts[which == 0 ? l->thigh : which == 1 ? l->shank : l->foot];
-	gfloat            way[3] = { 0.0f, 1.0f, 0.0f };
-	gfloat            half;
-	guint             k;
-
-	if (which == 2)
-	{
-		way[0] = 1.0f;
-		way[1] = 0.0f;
-		*radius = MIN (l->half[1], l->half[2]);
-		half = l->half[0] - *radius;
-		lrg_dyn_quat_rotate (part->q, way, way);
-		memcpy (way, l->ahead, sizeof way);
-	}
-	else
-	{
-		LrgPhysicsShape *shape = lrg_dynamics_world_get_shape (self->world, part->body);
-		gfloat           matrix[16];
-
-		*radius = lrg_physics_shape_get_radius (shape);
-		half = lrg_physics_shape_get_half_height (shape);
-		if (lrg_dynamics_world_get_transform (self->world, part->body, matrix, NULL))
-			memcpy (way, matrix + 4, sizeof way);
-	}
-	for (k = 0; k < 3; k++)
-	{
-		ends[0][k] = part->at[k] + half * way[k];
-		ends[1][k] = part->at[k] - half * way[k];
-	}
-}
-
-/* m between two limbs, below 0 when they are in each other; the places on their lines that are nearest */
-static gfloat
-find_gap (LrgLivingBody *self,
-          guint          pair,
-          gfloat        *on_one,
-          gfloat        *on_other)
-{
-	gfloat a[2][3];
-	gfloat b[2][3];
-	gfloat r[2];
-	gfloat d1[3];
-	gfloat d2[3];
-	gfloat off[3];
-	gfloat aa;
-	gfloat bb;
-	gfloat ab;
-	gfloat ao;
-	gfloat bo;
-	gfloat den;
-	gfloat s;
-	gfloat t;
-	guint  k;
-
-	find_limb (self, 0, pair % 3, a, &r[0]);
-	find_limb (self, 1, pair / 3, b, &r[1]);
-	v3_sub (a[1], a[0], d1);
-	v3_sub (b[1], b[0], d2);
-	v3_sub (a[0], b[0], off);
-	aa = MAX (v3_dot (d1, d1), 1e-6f);
-	bb = MAX (v3_dot (d2, d2), 1e-6f);
-	ab = v3_dot (d1, d2);
-	ao = v3_dot (d1, off);
-	bo = v3_dot (d2, off);
-	den = aa * bb - ab * ab;
-	s = den > 1e-8f ? CLAMP ((ab * bo - ao * bb) / den, 0.0f, 1.0f) : 0.0f;
-	t = (ab * s + bo) / bb;
-	if (t < 0.0f || t > 1.0f)
-	{
-		t = CLAMP (t, 0.0f, 1.0f);
-		s = CLAMP ((t * ab - ao) / aa, 0.0f, 1.0f);
-	}
-	for (k = 0; k < 3; k++)
-	{
-		on_one[k] = a[0][k] + s * d1[k];
-		on_other[k] = b[0][k] + t * d2[k];
-	}
-	v3_sub (on_one, on_other, off);
-	return v3_length (off) - r[0] - r[1];
-}
-
-static void
-let_pair_pass (LrgLivingBody *self,
-               guint          pair,
-               gboolean       pass)
-{
-	const gint one[3] = { self->legs[0].thigh, self->legs[0].shank, self->legs[0].foot };
-	const gint other[3] = { self->legs[1].thigh, self->legs[1].shank, self->legs[1].foot };
-
-	if (one[pair % 3] >= 0 && other[pair / 3] >= 0)
-		(void) lrg_dynamics_world_set_collision_between (self->world, self->parts[one[pair % 3]].body, self->parts[other[pair / 3]].body, !pass, NULL);
-}
-
-/* A leg that crosses the other goes by it closer than these hard capsules can: thighs of people give,
- * and their hips turn with the step.  So while its foot is on the way past, the two legs of one person
- * do not stop each other.  A simplification.  @pairs: a bit for each two limbs, thigh, shank and foot
- * of the left leg by those of the right. */
-void
-_living_let_legs_pass (LrgLivingBody *self,
-                       guint          pairs)
-{
-	guint i;
-
-	for (i = 0; i < 9; i++)
-		if (((self->legs_pass ^ pairs) >> i & 1u) != 0)
-			let_pair_pass (self, i, (pairs >> i & 1u) != 0);
-	self->legs_pass = pairs;
-}
-
-/* Each two that are clear of each other stop each other again; those that are not after a moment
- * push each other apart, both as much. */
-static void
-part_legs (LrgLivingBody *self,
-           gfloat         dt)
-{
-	guint pairs = self->legs_pass;
-	guint i;
-	guint k;
-
-	if (pairs == 0)
-	{
-		self->passing = 0.0f;
-		return;
-	}
-	self->passing += dt;
-	/* not past it yet */
-	if (self->crossing && self->swing >= 0)
-	{
-		const LivingLeg *leg = &self->legs[self->swing];
-		const LivingLeg *other = &self->legs[1 - self->swing];
-		gfloat           side[3];
-		gfloat           now[3];
-		gfloat           then[3];
-
-		v3_cross (self->ahead, self->up, side);
-		v3_sub (leg->sole, other->sole, now);
-		v3_sub (self->swing_to, other->sole, then);
-		if (v3_dot (now, side) * v3_dot (then, side) < 0.0f && self->passing < 2.0f * PASSES_FOR)
-			return;
-	}
-	self->crossing = FALSE;
-	for (i = 0; i < 9; i++)
-	{
-		gfloat one[3];
-		gfloat other[3];
-		gfloat way[3];
-		gfloat gap;
-
-		if ((pairs >> i & 1u) == 0)
-			continue;
-		gap = find_gap (self, i, one, other);
-		if (gap > 0.002f)
-		{
-			pairs &= ~(1u << i);
-			continue;
-		}
-		v3_sub (one, other, way);
-		if (self->passing < PASSES_FOR || !v3_unit (way))
-			continue;
-		{
-			const guint bodies[2] = { self->parts[i % 3 == 0 ? self->legs[0].thigh : i % 3 == 1 ? self->legs[0].shank : self->legs[0].foot].body,
-				                      self->parts[i / 3 == 0 ? self->legs[1].thigh : i / 3 == 1 ? self->legs[1].shank : self->legs[1].foot].body };
-			const gfloat push = MIN (-gap * PARTS_STIFF, PARTS_MOST) * dt;
-			gfloat       impulse[3];
-			guint        b;
-
-			for (b = 0; b < 2; b++)
-			{
-				for (k = 0; k < 3; k++)
-					impulse[k] = (b == 0 ? push : -push) * way[k];
-				(void) lrg_dynamics_world_apply_impulse (self->world, bodies[b], impulse, b == 0 ? one : other, NULL);
-			}
-		}
-	}
-	_living_let_legs_pass (self, pairs);
-}
-
 void
 _living_feel_feet (LrgLivingBody *self,
                    gfloat         dt)
@@ -289,7 +100,7 @@ _living_feel_feet (LrgLivingBody *self,
 	guint i;
 	guint k;
 
-	part_legs (self, dt);
+	_living_touch_self (self, dt);
 	/* a bed bears who is still about to step: how fast he came is asked for before it is a fall */
 	self->sank = MAX (self->sank * (1.0f - dt / (dt + 0.5f)), -v3_dot (self->vel, self->up));
 	memset (self->ground, 0, sizeof self->ground);
