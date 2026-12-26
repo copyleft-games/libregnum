@@ -54,6 +54,8 @@
 #define LEG_DAMP    (12.5f)    /* N m s/rad */
 #define SWING_SOFT  (0.6814f)   /* 0 for a foot that is fastest at once, 1 for one that starts gently */
 #define TOES_CLEAR  (0.08875f)  /* m the toes are over the ground on their way */
+#define RAISES (3.0f)       /* how early in a swing they are that high: in a third of it, */
+#define SETS (3.0f)         /* and how late they come down */
 #define DORSI       (0.488f)      /* rad an ankle bends up from a right angle */
 #define LAND_BEND   (0.018f)    /* m the legs give in a landing, or as deep as they have to: fitted, the forces of people in the score */
 #define LAND_HOLD   (0.484f)    /* of the holding of a leg, while it brakes a landing: fitted with it */
@@ -63,9 +65,11 @@
 #define REACHES     (0.985f)    /* of the leg, that it is straight when it lands */
 #define LOWERS_FOR  (0.20f)     /* s in which the hips come down for that, */
 #define LOWERS_LAST (0.08f)     /* and before it (guesses) */
+#define SWING_AGAIN (0.28f)     /* s of a step that has to come right after another */
 #define CLOSE_TIME  (0.42f)     /* s the other foot takes that follows: of the recordings, as the next two */
 #define CLOSE_APART (0.19f)     /* m beside the first it lands */
 #define CLOSE_NEAR  (0.10f)     /* m the point of rest may be from the first along it when the other leaves */
+#define CLOSE_BY    (0.10f)     /* the same for it to leave at all */
 #define CLOSE_ASIDE (0.05f)     /* and across */
 #define CLOSE_WAITS (1.0f)      /* s until he gives that up, and stands as he does (a guess) */
 #define CALM_TIME   (0.3562f)   /* s of a step in peace */
@@ -418,7 +422,14 @@ aim_step (LrgLivingBody *self,
 	/* where the weight itself will be, past the other foot: width would only draw it back */
 	v3_sub (then, other->sole, off);
 	past = v3_dot (off, side) * side_of;
-	if (past < -CROSS_FROM)
+	if (self->closing)
+	{
+		/* beside the first, on its own side again, and as far on as he still goes */
+		z = MAX (past, CLOSE_APART);
+		x = v3_dot (off, self->ahead);
+		x = fabsf (x) < CLOSE_NEAR ? 0.0f : x - (x < 0.0f ? -CLOSE_NEAR : CLOSE_NEAR);
+	}
+	else if (past < -CROSS_FROM)
 	{
 		/* Past it: pushed aside, people do that with the leg that is free, in front or, more often
 		 * when it is a hard push, behind (recordings of Chatagnon et al. 2023). */
@@ -462,7 +473,10 @@ begin_step (LrgLivingBody *self,
             const gfloat  *capture,
             gfloat         omega)
 {
-	gfloat best = G_MAXFLOAT;
+	/* one that has to come right after another goes quicker: in the time that a step takes, what is
+	 * missing grows to four times as much */
+	const gfloat time = self->follow >= 0 ? SWING_AGAIN : SWING_TIME;
+	gfloat       best = G_MAXFLOAT;
 	guint  i;
 
 	for (i = 0; i < 2; i++)
@@ -479,7 +493,7 @@ begin_step (LrgLivingBody *self,
 
 		if (!other->down)
 			continue;
-		out = aim_step (self, i, capture, omega, lift + SWING_TIME, to);
+		out = aim_step (self, i, capture, omega, lift + time, to);
 		v3_sub (to, leg->sole, off);
 		cost = 4.0f * out + 0.3f * v3_length (off) + lift + LOADED * CLAMP (2.0f * leg->force / weight - 1.0f, 0.0f, 1.0f);
 		/* nobody stands on a leg that does not bear */
@@ -502,7 +516,7 @@ begin_step (LrgLivingBody *self,
 	self->swing_aimed = FALSE;
 	self->swing_dropped = FALSE;
 	self->swing_done = 0.0f;
-	self->swing_all = self->swing_lift + SWING_TIME;
+	self->swing_all = self->swing_lift + time;
 	memcpy (self->swing_from, self->legs[self->swing].sole, sizeof self->swing_from);
 	_living_set_state (self, LRG_LIVING_STEPS);
 }
@@ -610,7 +624,7 @@ close_up (LrgLivingBody *self,
 
 	v3_cross (self->ahead, self->up, side);
 	v3_sub (capture, first->sole, way);
-	if (!first->down || fabsf (v3_dot (way, self->ahead)) > CLOSE_NEAR || fabsf (v3_dot (way, side)) > CLOSE_ASIDE)
+	if (!first->down || fabsf (v3_dot (way, self->ahead)) > CLOSE_BY || fabsf (v3_dot (way, side)) > CLOSE_ASIDE)
 		return;
 	self->swing = self->follow;
 	self->shift = -1;
@@ -924,7 +938,7 @@ swing_leg (LrgLivingBody *self,
 		_living_quat_between (y, x, down, ahead, turn);
 		lrg_dyn_quat_rotate (turn, local, off);
 		v3_add (ankle, off, -1.0f, sole);
-		short_of = floor_at + TOES_CLEAR * MIN (1.0f, MIN (7.0f * t, 5.0f * (1.0f - t))) - v3_dot (sole, self->up) - leg->half[0] * v3_dot (ahead, self->up);
+		short_of = floor_at + TOES_CLEAR * MIN (1.0f, MIN (RAISES * t, SETS * (1.0f - t))) - v3_dot (sole, self->up) - leg->half[0] * v3_dot (ahead, self->up);
 		if (short_of <= 0.0f || late > 0.0f)
 			break;
 		v3_add (ankle, self->up, short_of, ankle);
