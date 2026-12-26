@@ -14,6 +14,7 @@
 #include "../substance/lrg-substance-parts.h"
 #include "../substance/lrg-touch.h"
 #include "../substance/lrg-weight-component.h"
+#include "../substance/lrg-weight-settings-private.h"
 #include "../world3d/components/lrg-rigid-body-component.h"
 #include "../world3d/lrg-entity3d.h"
 #include "../world3d/lrg-world3d-physics-private.h"
@@ -80,7 +81,7 @@ static const struct
 	[SAYS_TIRES] = { "tires", "1", 1.0, "whether muscles get tired (Frey-Law, Looft, Heitsman 2012)" },
 	[SAYS_CINEMATIC] = { "cinematic", "1", 1.0, "times the momentum of a bullet; more than 1 is for films: nobody is thrown back in life (Karger and Kneubuehl 1996)" },
 	[SAYS_RISES] = { "rises", "1", 1.0, "whether who lies gets up again" },
-	[SAYS_RISE_HELP] = { "rise-help", "1", 0.3, "share of holding up that comes from nowhere while somebody gets up; 0 for muscles alone, which do not do it yet (fitted)" }
+	[SAYS_RISE_HELP] = { "rise-help", "1", 0.3, "force from nowhere while somebody gets up, at most this share of their weight; 0 for muscles alone (fitted)" }
 };
 
 enum
@@ -286,7 +287,11 @@ put_on_load (LrgLivingComponent *self,
 }
 
 /* What they touch with: soles of rubber, bare hands, and cloth.  The friction on a floor that says
- * what it is made of is then that of the pair in the library; on others as before. */
+ * what it is made of is then that of the pair in the library; on others as before.
+ *
+ * A sole does not throw them back up, as the library's rubber alone would, with 0.83 of the
+ * speed: what springs in a leg are its joints and muscles, which are worked out.  That it is
+ * nothing at all is an assumption.  A bounce typed in for the floor counts. */
 static void
 tell_touches (LrgLivingComponent *self,
               LrgDynamicsWorld   *physics)
@@ -307,6 +312,22 @@ tell_touches (LrgLivingComponent *self,
 
 		if (layers != NULL)
 			(void) lrg_touches_set_body_layers (lrg_touches_get (physics), lrg_ragdoll_get_body (self->ragdoll, i), layers, 293.15, 0.0, 0.0);
+		if (segment == LRG_BODY_SEGMENT_FOOT)
+			_lrg_touches_set_body_typed (lrg_touches_get (physics), lrg_ragdoll_get_body (self->ragdoll, i), NAN, 0.0f);
+	}
+}
+
+/* the body they walk about in would stand in the middle of them */
+static void
+hold_upright (LrgLivingComponent *self,
+              LrgEntity3D        *entity)
+{
+	LrgComponent *body = entity != NULL ? lrg_entity3d_get_component (entity, LRG_TYPE_RIGID_BODY_COMPONENT) : NULL;
+
+	if (self->upright == NULL && body != NULL && lrg_component_get_enabled (body))
+	{
+		self->upright = g_object_ref (body);
+		lrg_component_set_enabled (body, FALSE);
 	}
 }
 
@@ -318,7 +339,6 @@ take (LrgLivingComponent *self)
 	LrgEntity3D               *entity = lrg_component_get_entity (LRG_COMPONENT (self));
 	LrgDynamicsWorld          *physics = self->world != NULL ? lrg_world3d_get_physics (self->world) : NULL;
 	LrgPersonComponent        *person;
-	LrgComponent              *upright;
 	const LrgBonePose         *local;
 	LrgRig                    *rig;
 	gfloat                     velocity[3];
@@ -377,12 +397,7 @@ take (LrgLivingComponent *self)
 	g_signal_connect (self->body, "changed", G_CALLBACK (body_changed), self);
 	g_signal_connect (self->body, "stepped", G_CALLBACK (body_stepped), self);
 	g_signal_connect (self->body, "landed", G_CALLBACK (body_landed), self);
-	upright = lrg_entity3d_get_component (entity, LRG_TYPE_RIGID_BODY_COMPONENT);
-	if (upright != NULL && lrg_component_get_enabled (upright))
-	{
-		self->upright = g_object_ref (upright);
-		lrg_component_set_enabled (upright, FALSE);
-	}
+	hold_upright (self, entity);
 	if (self->person != person)
 	{
 		if (self->person != NULL)
@@ -487,6 +502,8 @@ taken (LrgPersonComponent *person,
 	{
 		const LrgLivingState state = lrg_living_body_get_state (self->body);
 
+		/* a person who lay there limp before gives it back only now */
+		hold_upright (self, lrg_component_get_entity (LRG_COMPONENT (self)));
 		/* arms and back do what the animation does as long as nothing is wrong */
 		if (state == LRG_LIVING_STANDS)
 		{

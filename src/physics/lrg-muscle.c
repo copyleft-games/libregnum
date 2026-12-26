@@ -230,6 +230,9 @@ static const gdouble others[LRG_N_MUSCLES][2] = {
 
 #define GRAVITY (9.81)
 
+/* rad/s, between the 60 and the 75 degrees a second of the eccentric trials */
+#define STRETCH_MEASURED (1.2)
+
 static gdouble
 leg_strength (const gdouble *c,
               gdouble        angle,
@@ -237,12 +240,14 @@ leg_strength (const gdouble *c,
 {
 	const gdouble reach = CLAMP (c[1] * (angle - c[2]), -1.45, 1.45);
 	const gdouble hold = cos (reach);
-	const gdouble fast = MIN (fabs (speed), 20.0);
+	/* As it is stretched they measured one speed, 60 or 75 degrees a second, and their
+	 * curve falls to nothing at 9 rad/s, which no muscle does that is pulled: beyond what
+	 * was measured it stays as it was there. An assumption, not their finding. */
+	const gdouble fast = speed >= 0.0 ? MIN (speed, 20.0) : MIN (-speed, STRETCH_MEASURED);
 	const gdouble share = MAX ((2.0 * c[3] * c[4] + fast * (c[4] - 3.0 * c[3])) / (2.0 * c[3] * c[4] + fast * (2.0 * c[4] - 4.0 * c[3])), 0.0);
 
 	if (speed >= 0.0)
 		return c[0] * hold * share;
-	/* as it is stretched.  The fit goes to 5 rad/s or so; nobody has more than 1.4 times */
 	return c[0] * hold * MIN (share * (1.0 + c[5] * fast), 1.4);
 }
 

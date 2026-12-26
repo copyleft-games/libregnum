@@ -35,7 +35,7 @@ The part =living= is off until =materials:= of a project, a level or a thing [[f
 | =drama= | 1 | what they do themselves when they are hit: 0 of stone, 2 for the stage |
 | =reaction= | 0.09 s | until something unexpected is felt |
 | =help= | 0 N m | that hold the hips upright out of nowhere |
-| =rise-help= | 0.3 | share of the effort of getting up that comes from nowhere |
+| =rise-help= | 0.3 | force from nowhere while somebody gets up, at most this share of their weight |
 | =tires= | 1 | whether muscles get tired |
 | =cinematic= | 1 | times the momentum of a bullet; more than 1 is for films |
 | =rises= | 1 | whether who lies tries to get up |
@@ -80,31 +80,32 @@ A push is an impulse and nothing more; a ball, a crate, a door or a car that is 
 :END:
 | | How |
 |-+-----|
-| Muscles | each joint and direction has the largest torque people of that mass have at that angle and speed (Hill's curve with the numbers of Anderson et al. 2007 for the legs), comes on and lets go over time, and tires (Frey-Law et al. 2012) |
+| Muscles | each joint and direction has the largest torque people of that mass have at that angle and speed (Hill's curve with the numbers of Anderson et al. 2007 for the legs), comes on and lets go over time, and tires (Frey-Law et al. 2012). Stretched faster than the 1.2 rad/s that was measured, a leg holds what it held there: an assumption |
 | Standing, swaying | the pressure under the feet goes past the point where the body would come to rest; at most to the edge of the sole and as far as the calf bears; then the trunk leans the other way |
-| Steps | a foot goes to where that point will be when it lands. As many as it takes. They fall when the next foot cannot get there in time; no timer and no dice |
+| Steps | the foot goes that can catch it: with it down, the point where the body will come to rest lies between the two. The ankle travels there, the foot no more level than an ankle bends, lifted by what the toes need. As many as it takes. They fall when the next foot cannot get there in time; no timer and no dice |
+| Standing better | the weight goes over one foot first, then the other is put beside it |
 | Friction | the ground gives as much along itself as its friction lets it |
-| Landing | legs brake over the way they have, as hard as they are strong |
+| Landing | legs straight, toes first; then the legs brake over 2 cm, or as deep as they have to, as hard as they are strong. No step before that is done, unless it is far off. Soles do not bounce, an assumption: the library's rubber alone would throw them back up with 0.83 of the speed |
 | Limp | no muscle at all |
 | *Goals of poses* | the arms while falling (to where the ground comes) and swinging for balance, the head away from it, rolling over, hands and knees: a pose is wanted, muscles of limited strength pull towards it. No recorded animation |
-| *Fitted* | the gains of the balance and of getting up, and the poses of rolling over: found by a search that rewarded staying up, coming to rest and getting onto the feet. Not fitted to the measurements below |
+| *Fitted* | the gains of the balance and of getting up, and the poses of rolling over: found by a search that rewarded staying up after pushes, leans of up to 35 degrees and drops, coming to rest and getting onto the feet. How the legs meet the ground was set knowing the forces of people |
 | *No physics* | =help= (0) and =rise-help= (0.3 while somebody gets up, 0 when they stand); the blend from the animation and back into it |
 
 ** Getting up
 :PROPERTIES:
 :CUSTOM_ID: living-rise
 :END:
-Over onto the belly, flat, up on hands and knees, both feet in under the body, the hips up and the trunk after them. Once all of it is over flat soles, the balance takes over and nothing helps any more. *Muscles alone do not manage it yet*; how many do, by the help they get:
+Over onto the belly, flat, up on hands and knees, both feet in under the body, the hips up and the trunk after them. Once all of it is over flat soles, the balance takes over and nothing helps any more. *Muscles alone do not manage it yet*. =rise-help= is a force from nowhere of at most that share of the weight, and a torque of at most that share of 160 N m, while they push up; of 80 who fell to all sides on floors with a friction of 0.3 to 0.8:
 
-| =rise-help= | Standing again and still 3 s later, of 96 who fell to all sides on floors with a friction of 0.27 to 0.8 |
-|-------------+------------------------------------------------------------------------------------------|
-| 0 | 0 |
-| 0.1 | 2 |
-| 0.15 | 31 |
-| 0.2 | 51 |
-| 0.3 | 74 |
+| =rise-help= | Standing again within 13 s and still 2 s later | From nowhere, each |
+|-------------+------------------------------------------------+--------------------|
+| 0 to 0.15 | 0 | - |
+| 0.2 | 16 | 480 N s |
+| 0.25 | 36 | 500 N s |
+| 0.3 | 42 | 620 N s |
+| 0.35 | 60 | 660 N s |
 
-It is that share of the force and torque that would hold the trunk where it is to be, from nowhere and not from the hands; =lrg_living_body_get_rise_help_used()= has how much it was. Who is too weak, or lies under something, tries four times, longer apart each time, and stays down.
+=lrg_living_body_get_rise_help_used()= has how much it was. Who is too weak, or lies under something, tries four times, longer apart each time, and stays down.
 
 ** Hits
 :PROPERTIES:
@@ -152,7 +153,7 @@ With a [[file:../substance/wounds.org][=wound3d=]] beside it, a bullet does thre
 :PROPERTIES:
 :CUSTOM_ID: living-checks
 :END:
-[[file:../air/physics.org::#checks-living][The table of checks]] has the numbers, those that are off as well. How far off each may be was fixed before the first measurement. The largest push without a step and what a bullet's momentum does agree. When a step begins and how long it takes (the toe drags, so the foot is hardly ever free of the ground), the largest lean that is caught, and the peaks of landings do not.
+[[file:../air/physics.org::#checks-living][The table of checks]] has the numbers, those that are off as well. How far off each may be was fixed before the first measurement. When a step back begins and how long it takes, the peaks of landings from 0.30 and 0.60 m (what the legs do was searched for with them in the score: fitted) and what a bullet's momentum does agree. The drops that are checked begin at rest, in one stance. Of 140 others from 0.2 to 0.6 m, in many stances, with up to 0.8 m/s sideways, 139 stand; their peaks are 33.9 and 42.8 N/kg on average from 0.30 and 0.60 m, just above what is allowed (33.0 and 42.6). The largest push without a step is just under what is allowed, the largest lean caught with one step is 20 degrees and not 32, and from 1.28 m, where people take more than nine times their weight, the ground pushes less and his legs often give in.
 
 ** Limits
 :PROPERTIES:
@@ -164,4 +165,5 @@ With a [[file:../substance/wounds.org][=wound3d=]] beside it, a bullet does thre
 - Walking and running are the animation's; a push takes over with the speed they had.
 - Fingers, toes and face are the animation's.
 - Entities with a scale have no body; use a rig of that size.
-- Steps of 1/60 s with the iterations of the world: peaks of a landing are means over that time.
+- What touches a living body is solved for ten rounds more than the rest of the world: a load from the ground takes about one for each joint on its way, and it begins each step with all of the load of the last one, however light the foot is. Nothing changes for a world without one.
+- Steps of 1/60 s: peaks of a landing are means over that time.

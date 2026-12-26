@@ -91,6 +91,7 @@ typedef struct
 	gboolean             sensor;
 	gboolean             material_set;
 	gboolean             is_plane;
+	gboolean             careful;         /* solved with more rounds than the rest */
 	guint                quiet;
 	guint                sleep_group;
 	guint                order;           /* canonical rank; the slot until a contact state is imported */
@@ -223,6 +224,7 @@ struct _LrgDynamicsWorld
 	/* What two bodies are to each other (0.38); NULL: the mean of both. */
 	gfloat              pressed_dt;   /* of the substep the impulses are of */
 	guint               bearing;      /* who asked for it; 0: nobody */
+	guint               careful;      /* more rounds for the bodies marked with it; 0: nobody */
 	gfloat              bear_ratio;
 	GArray             *borne;        /* Bearer: those that count as heavier now */
 	GArray             *bear_mass;    /* Row by slot, scratch */
@@ -1495,8 +1497,10 @@ apply_pair (LrgDynamicsWorld *self,
 	 * the speed of touching.  Steps that change the speed first and then the place are
 	 * half a step's fall off the parabola, down and up. */
 	/* one who counted as heavy a moment ago and no longer does would be shot away by what
-	 * he bore then: nobody begins with more than sixteen times the weight he has now */
-	if (self->bearing > 0 && begins > 32.0f * least)
+	 * he bore then: nobody begins with more than sixteen times the weight he has now.  But
+	 * for a foot of somebody who lives: it weighs a kilogram and bears the rest of him by
+	 * its joints, and would begin each step with half of that and sink into the ground */
+	if (self->bearing > 0 && begins > 32.0f * least && !self->bodies[m->a].careful && !self->bodies[m->b].careful)
 	{
 		const gfloat part = 32.0f * least / begins;
 
@@ -3732,6 +3736,70 @@ let_go_heavy (LrgDynamicsWorld *self)
 	g_array_set_size (self->borne, 0);
 }
 
+/* A load that goes from the ground through a dozen joints takes a dozen rounds to arrive,
+ * so somebody who stands on his own muscles (lrg-living-body.c) would feel the floor 50 ms
+ * late.  What touches a body that asked for it is solved for as many rounds more; without
+ * such a body nothing here runs. */
+static void
+solve_careful (LrgDynamicsWorld *self,
+               GPtrArray        *active,
+               GArray           *ends,
+               gfloat            dt)
+{
+	g_autoptr(GPtrArray) touch = g_ptr_array_new ();
+	g_autofree guint    *which = g_new (guint, MAX (active->len, 1u));
+	guint                n = 0;
+	guint                it;
+	guint                i;
+
+	for (i = 0; i < self->manifolds->len; i++)
+	{
+		LrgDynManifold *m = &g_array_index (self->manifolds, LrgDynManifold, MANIFOLD_AT (i));
+
+		if ((m->flags & LRG_DYN_MANIFOLD_ACTIVE) != 0u && (self->bodies[m->a].careful || self->bodies[m->b].careful))
+			g_ptr_array_add (touch, m);
+	}
+	for (i = 0; i < active->len; i++)
+	{
+		guint sa;
+		guint sb;
+		LrgSolverBody *a;
+		LrgSolverBody *b;
+
+		if (constraint_bodies (self, g_ptr_array_index (active, i), &a, &b, &sa, &sb) && (self->bodies[sa].careful || self->bodies[sb].careful))
+			which[n++] = i;
+	}
+	for (it = 0; it < self->careful && (touch->len > 0 || n > 0); it++)
+	{
+		for (i = 0; i < touch->len; i++)
+			lrg_dyn_manifold_solve_velocity (g_ptr_array_index (touch, i), (it & 1u) != 0u);
+		for (i = 0; i < n; i++)
+		{
+			LrgPhysicsConstraint      *c = g_ptr_array_index (active, which[i]);
+			LrgPhysicsConstraintClass *klass = LRG_PHYSICS_CONSTRAINT_GET_CLASS (c);
+
+			if (klass->solve_velocity != NULL)
+				klass->solve_velocity (c, g_array_index (ends, LrgSolverBody *, 2u * which[i]), g_array_index (ends, LrgSolverBody *, 2u * which[i] + 1u), dt);
+		}
+	}
+}
+
+/* @rounds more for what touches @body_id; 0: as the rest again.  The world has one number,
+ * the last that was asked for. */
+void
+lrg_dyn_set_careful (LrgDynamicsWorld *self,
+                     guint             body_id,
+                     guint             rounds)
+{
+	DynBody *body = alive_known (self, body_id, NULL);
+
+	if (body == NULL)
+		return;
+	body->careful = rounds > 0;
+	if (rounds > 0)
+		self->careful = MIN (rounds, 64u);
+}
+
 static void
 substep (LrgDynamicsWorld *self,
          gfloat            dt)
@@ -3862,6 +3930,9 @@ substep (LrgDynamicsWorld *self,
 				                       g_array_index (ends, LrgSolverBody *, 2u * i + 1u), dt);
 		}
 	}
+
+	if (G_UNLIKELY (self->careful > 0))
+		solve_careful (self, active, ends, dt);
 
 	if (self->pair_func != NULL || self->bearing > 0)
 		quiet_down (self);
