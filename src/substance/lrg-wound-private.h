@@ -119,4 +119,25 @@ void      _lrg_blood_floor_tidy         (LrgBloodFloor       *self);
 G_GNUC_INTERNAL
 gboolean  _lrg_blood_floor_let_go_oldest (LrgBloodFloor      *self);
 
+/* --- for flesh --- */
+
+/* A region by its name: a cone from @out_from to @out_to with a radius at each end, all on the
+ * body as it was made; @out_flat: depth by width.  FALSE when there is none. */
+G_GNUC_INTERNAL
+gboolean  _lrg_anatomy_get_region       (LrgAnatomy          *self,
+                                         const gchar         *name,
+                                         gfloat              *out_from,
+                                         gfloat              *out_to,
+                                         gfloat              *out_radii,
+                                         gfloat              *out_flat,
+                                         gfloat              *out_skin,
+                                         gfloat              *out_fat,
+                                         gint                *out_bone);
+/* m from a place at the skin along @way until there is bone, at most @most. */
+G_GNUC_INTERNAL
+gfloat    _lrg_anatomy_get_way_to_bone  (LrgAnatomy          *self,
+                                         const gfloat        *rest,
+                                         const gfloat        *way,
+                                         gfloat               most);
+
 G_END_DECLS

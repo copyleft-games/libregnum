@@ -1641,6 +1641,66 @@ _lrg_anatomy_get_ball (LrgAnatomy   *self,
 	*radius = 0.5f * sqrtf (sum);
 }
 
+gboolean
+_lrg_anatomy_get_region (LrgAnatomy  *self,
+                         const gchar *name,
+                         gfloat      *out_from,
+                         gfloat      *out_to,
+                         gfloat      *out_radii,
+                         gfloat      *out_flat,
+                         gfloat      *out_skin,
+                         gfloat      *out_fat,
+                         gint        *out_bone)
+{
+	guint i;
+
+	for (i = 0; i < self->volumes->len; i++)
+	{
+		const Volume *volume = g_ptr_array_index (self->volumes, i);
+
+		if (volume->kind != VOLUME_REGION || !g_str_equal (volume->name, name))
+			continue;
+		memcpy (out_from, volume->from, sizeof volume->from);
+		memcpy (out_to, volume->to, sizeof volume->to);
+		memcpy (out_radii, volume->radii, sizeof volume->radii);
+		*out_flat = volume->flat > 0.0f ? volume->flat : 1.0f;
+		*out_skin = volume->skin;
+		*out_fat = volume->fat;
+		*out_bone = volume->at_bone;
+		return TRUE;
+	}
+	return FALSE;
+}
+
+gfloat
+_lrg_anatomy_get_way_to_bone (LrgAnatomy   *self,
+                              const gfloat *rest,
+                              const gfloat *way,
+                              gfloat        most)
+{
+	gfloat at = 0.0f;
+	guint  i;
+
+	/* on the way by steps as long as there is nothing for certain */
+	while (at < most)
+	{
+		const gfloat p[3] = { rest[0] + at * way[0], rest[1] + at * way[1], rest[2] + at * way[2] };
+		gfloat       least = most;
+
+		for (i = 0; i < self->volumes->len; i++)
+		{
+			const Volume *volume = g_ptr_array_index (self->volumes, i);
+
+			if (volume->kind == VOLUME_BONE)
+				least = MIN (least, outside (volume, p, NULL));
+		}
+		if (least < 0.0005f)
+			break;
+		at += least;
+	}
+	return MIN (at, most);
+}
+
 gint
 _lrg_anatomy_find_bone (LrgAnatomy   *self,
                         const gfloat *rest)

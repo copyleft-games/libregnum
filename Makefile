@@ -763,6 +763,7 @@ PUBLIC_HEADERS := \
 	src/soft/lrg-soft-fluff.h \
 	src/soft/lrg-cushion-component.h \
 	src/soft/lrg-inflatable-component.h \
+	src/soft/lrg-flesh.h \
 	src/ocean/lrg-sea.h \
 	src/ocean/lrg-sea-patch.h \
 	src/ocean/lrg-surf.h \
@@ -2030,6 +2031,9 @@ SOURCES := \
 	src/soft/lrg-soft-holder.c \
 	src/soft/lrg-cushion-component.c \
 	src/soft/lrg-inflatable-component.c \
+	src/soft/lrg-flesh.c \
+	src/soft/lrg-flesh-touch.c \
+	src/soft/lrg-flesh-skin.c \
 	src/depth/lrg-hull-parts.c \
 	src/depth/lrg-hull-shape.c \
 	src/depth/lrg-hull-look.c \
