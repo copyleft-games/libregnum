@@ -891,7 +891,7 @@ lrg_living_body_class_init (LrgLivingBodyClass *klass)
 	 *
 	 * The share of holding up and levelling the trunk that comes from nowhere while
 	 * somebody pushes up from the floor.  It is no physics.  With 0 all of it goes through
-	 * hands, knees and feet, and they get up far less often.
+	 * hands, knees and feet, and they do not get up yet; with 0.3 most do.
 	 *
 	 * Since: 0.38
 	 */

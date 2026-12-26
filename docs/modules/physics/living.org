@@ -81,11 +81,13 @@ A push is an impulse and nothing more; a ball, a crate, a door or a car that is 
 :END:
 Over onto the belly, flat, up on hands and knees, both feet in behind the hands. There =lrg_living_body_is_on_feet()= is true and =living3d= blends into the animation. *Standing up from there by muscles does not work yet*, and the way there needs help:
 
-| =rise-help= | On hands and feet, of 90 who lay on back, belly or side |
-|-------------+---------------------------------------------------------|
-| 0 | 1 |
-| 0.15 | 60 |
-| 0.3 | 81 |
+| =rise-help= | On hands and feet, of 96 who fell to all sides on floors with a friction of 0.27 to 0.8 |
+|-------------+------------------------------------------------------------------------------------------|
+| 0 | 0 |
+| 0.1 | 10, all of them on the roughest floor |
+| 0.15 | 41 |
+| 0.2 | 63 |
+| 0.3 | 84 |
 
 It is that share of the force and torque that would hold the trunk where it is to be, from nowhere and not from the hands; =lrg_living_body_get_rise_help_used()= has how much it was. Who is too weak, or lies under something, tries four times, longer apart each time, and stays down.
 
