@@ -31,6 +31,8 @@ enum
 	PROP_HELP,
 	PROP_RISE_HELP,
 	PROP_GRIP,
+	PROP_TONE_TIME,
+	PROP_TISSUE,
 	PROP_AWAKE,
 	PROP_TIRES,
 	PROP_RISES,
@@ -456,14 +458,17 @@ tell (LrgLivingBody *self,
       gfloat         dt)
 {
 	const gboolean limp = !self->awake;
+	/* nothing steers them from now on, but what they were at runs out by and by */
+	const gfloat   left = !limp ? 1.0f : self->tone_time > 0.0f && self->since < 7.0f * self->tone_time ? expf (-self->since / self->tone_time) : 0.0f;
 	guint          i;
 	guint          a;
 
+	_living_slacken (self);
 	for (i = 0; i < self->n; i++)
 	{
 		LivingPart *part = &self->parts[i];
 		LrgMuscle  *muscle = part->muscle;
-		const gfloat has = limp ? 0.0f : self->strength * self->region[part->region];
+		const gfloat has = left * self->strength * self->region[part->region];
 
 		if (muscle == NULL)
 			continue;
@@ -505,10 +510,13 @@ tell (LrgLivingBody *self,
 			/* who has been standing already bears already */
 			if (self->surprises == 1 && !limp)
 				step = 1.0f;
-			part->act[a] += (want - part->act[a]) * step;
+			if (limp && left > 0.0f)
+				part->act[a] = CLAMP (part->act[a] * expf (-dt / self->tone_time), muscle->most[a][0], muscle->most[a][1]);
+			else
+				part->act[a] += (want - part->act[a]) * step;
 			muscle->torque[a] = part->act[a];
-			muscle->stiffness[a] = limp ? 0.0f : part->stiff;
-			muscle->damping[a] = limp ? 0.0f : part->damp;
+			muscle->stiffness[a] = left * part->stiff;
+			muscle->damping[a] = left * part->damp;
 		}
 	}
 }
@@ -810,6 +818,8 @@ lrg_living_body_get_property (GObject    *object,
 	case PROP_HELP:          g_value_set_float (value, self->help); break;
 	case PROP_RISE_HELP:     g_value_set_float (value, self->rise_help); break;
 	case PROP_GRIP:          g_value_set_float (value, self->grip); break;
+	case PROP_TONE_TIME:     g_value_set_float (value, self->tone_time); break;
+	case PROP_TISSUE:        g_value_set_float (value, self->tissue); break;
 	case PROP_AWAKE:         g_value_set_boolean (value, self->awake); break;
 	case PROP_TIRES:         g_value_set_boolean (value, self->tires); break;
 	case PROP_RISES:         g_value_set_boolean (value, self->rises); break;
@@ -835,6 +845,8 @@ lrg_living_body_set_property (GObject      *object,
 	case PROP_HELP:          self->help = g_value_get_float (value); break;
 	case PROP_RISE_HELP:     self->rise_help = g_value_get_float (value); break;
 	case PROP_GRIP:          self->grip = g_value_get_float (value); break;
+	case PROP_TONE_TIME:     self->tone_time = g_value_get_float (value); break;
+	case PROP_TISSUE:        self->tissue = g_value_get_float (value); break;
 	case PROP_AWAKE:
 		if (self->awake != g_value_get_boolean (value))
 		{
@@ -931,6 +943,28 @@ lrg_living_body_class_init (LrgLivingBodyClass *klass)
 	 * Since: 0.40
 	 */
 	properties[PROP_GRIP] = g_param_spec_float ("grip", NULL, "Times a person's grip that hands hold on with", 0.0f, 100.0f, 0.0f, rw);
+
+	/**
+	 * LrgLivingBody:tone-time:
+	 *
+	 * Seconds in which the muscles of somebody who is no longer awake let go, to 1/e of what they
+	 * gave; 0 for at once.  Nothing is aimed at from the first moment on.  How long it takes is not
+	 * known: 0.2 is a guess that fits how long falls last, and a thigh whose nerves fall silent
+	 * needs 0.087 at least.
+	 *
+	 * Since: 0.40
+	 */
+	properties[PROP_TONE_TIME] = g_param_spec_float ("tone-time", NULL, "Seconds in which muscles let go of who is limp", 0.0f, 10.0f, 0.0f, rw);
+
+	/**
+	 * LrgLivingBody:tissue:
+	 *
+	 * Times what tendons, ligaments, skin and slack muscles about the joints of a person pull back
+	 * with, more towards the ends of a joint.  Only of somebody who is not awake; 0 for none.
+	 *
+	 * Since: 0.40
+	 */
+	properties[PROP_TISSUE] = g_param_spec_float ("tissue", NULL, "Times what the tissue about the joints of who is limp pulls with", 0.0f, 100.0f, 0.0f, rw);
 	/**
 	 * LrgLivingBody:awake:
 	 *

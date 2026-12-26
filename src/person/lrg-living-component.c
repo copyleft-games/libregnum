@@ -48,7 +48,7 @@ struct _LrgLivingComponent
 	guint64             generation;
 	gboolean            on;
 	gfloat              factor;
-	gfloat              settings[8];
+	gfloat              settings[10];
 
 	LrgLivingBody      *body;      /* nullable: the animation has them */
 	LrgRagdoll         *ragdoll;
@@ -66,7 +66,7 @@ struct _LrgLivingComponent
 
 G_DEFINE_FINAL_TYPE (LrgLivingComponent, lrg_living_component, LRG_TYPE_COMPONENT)
 
-enum { SAYS_DRAMA, SAYS_REACTION, SAYS_HELP, SAYS_TIRES, SAYS_CINEMATIC, SAYS_RISES, SAYS_RISE_HELP, SAYS_GRIP };
+enum { SAYS_DRAMA, SAYS_REACTION, SAYS_HELP, SAYS_TIRES, SAYS_CINEMATIC, SAYS_RISES, SAYS_RISE_HELP, SAYS_GRIP, SAYS_TONE_TIME, SAYS_TISSUE };
 
 static const struct
 {
@@ -82,7 +82,9 @@ static const struct
 	[SAYS_CINEMATIC] = { "cinematic", "1", 1.0, "times the momentum of a bullet; more than 1 is for films: nobody is thrown back in life (Karger and Kneubuehl 1996)" },
 	[SAYS_RISES] = { "rises", "1", 1.0, "whether who lies gets up again" },
 	[SAYS_RISE_HELP] = { "rise-help", "1", 0.3, "force from nowhere while somebody gets up, at most this share of their weight; 0 for muscles alone (fitted)" },
-	[SAYS_GRIP] = { "grip", "1", 1.0, "times a person's grip that hands hold on to a rail or an edge with when somebody stumbles or gets up; 0: they do not" }
+	[SAYS_GRIP] = { "grip", "1", 1.0, "times a person's grip that hands hold on to a rail or an edge with when somebody stumbles or gets up; 0: they do not" },
+	[SAYS_TONE_TIME] = { "tone-time", "s", 0.2, "in which muscles let go when nothing steers them any more; no measurement was found: a guess by how long falls last (0.087 at least, PMC7884370); 0: at once" },
+	[SAYS_TISSUE] = { "tissue", "1", 1.0, "times what tendons, ligaments and slack muscles pull back with in the joints of who is limp (Silder 2007, McGill 1994; shoulders and what goes aside are guesses); 0: nothing does" }
 };
 
 enum
@@ -662,7 +664,8 @@ client_pre_step (GObject          *client,
 	g_object_set (self->body, "strength", self->strength * self->factor * strength, "reaction-time", CLAMP (self->settings[SAYS_REACTION], 0.0f, 0.5f), "help",
 	              MAX (self->settings[SAYS_HELP], 0.0f), "tires", self->settings[SAYS_TIRES] > 0.0f,
 	              "rise-help", CLAMP (self->settings[SAYS_RISE_HELP], 0.0f, 1.0f), "grip",
-	              CLAMP (self->settings[SAYS_GRIP], 0.0f, 100.0f), NULL);
+	              CLAMP (self->settings[SAYS_GRIP], 0.0f, 100.0f), "tone-time", CLAMP (self->settings[SAYS_TONE_TIME], 0.0f, 10.0f), "tissue",
+	              CLAMP (self->settings[SAYS_TISSUE], 0.0f, 100.0f), NULL);
 	{
 		const gboolean rises = self->rises && self->settings[SAYS_RISES] > 0.0f;
 		gboolean       now;

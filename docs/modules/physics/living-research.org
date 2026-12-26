@@ -131,6 +131,29 @@ That last pair decides it. For 75 kg and 1.76 m it is 175 N m against 89, and th
 
 /Guesses/: what fingers hold on an edge they only hook over (0.4 of a bar), how fast a hand may be to catch, from which weight on a thing is a hold.
 
+** Who is no longer there
+:PROPERTIES:
+:CUSTOM_ID: living-research-limp
+:END:
+
+What steers the muscles stops in one moment. Somebody whose joints then are empty as well falls almost like a stone: the centre of mass at 0.55 m after 0.33 s, the knees bent by 111 degrees after 0.3 s with the trunk upright above them. People take longer: from the start of the descent to the pelvis on the ground 0.58 s, and 1.27 from the first imbalance (Choi, Wakeling, Robinovitch 2015, older people, real falls). Two things are in it now:
+
+| What | Number | Source |
+|------+--------+--------|
+| muscles let go within =tone-time= | 0.2 s | *a guess* that fits how long falls last. No measurement was found. A thigh whose nerves fall silent in the middle of full strength loses 11.5 of its force by the second, so 0.087 s at least ([[https://pmc.ncbi.nlm.nih.gov/articles/PMC7884370][PMC7884370]], 12 men) |
+| hip, knee, ankle | sums of exponentials, 2 to 5 N m about the middle, 25 and 14 N m for hip and knee bent all the way | Silder et al. 2007 ([[https://pmc.ncbi.nlm.nih.gov/articles/PMC2020832][PMC2020832]], 20 people), scaled by weight |
+| trunk | 0.29 N m/degree at 2 degrees ahead to 1.34 at 16 | McGill, Seguin, Bennett 1994, 37 people, as tabled in [[https://pmc.ncbi.nlm.nih.gov/articles/PMC9293810][PMC9293810]] |
+| neck | 10 N m at 50 degrees | McGill, Jones, Bennett, Bishop 1994 for the 10 N m (abstract); angle and shape are guesses |
+| elbow, wrist | 1.1 and 1.7 N m/rad | Wiegner and Watts 1986 (0.4 to 1.8, 19 people); [[https://pmc.ncbi.nlm.nih.gov/articles/PMC7739808][PMC7739808]] |
+| brake of the knee | 0.24 N m s/rad | Valle et al. 2006 ([[https://pmc.ncbi.nlm.nih.gov/articles/PMC1693559][PMC1693559]]) |
+| shoulder; hip and ankle to the side; brakes of all other joints | | *guesses* |
+
+So the centre of mass is at 0.55 m after 0.70 s. Tissue does not slow a fall; it takes the clack out of the ends of the joints: the hip turned by up to 1300 degrees a second when it met its stop, and by 290 with it. A lower leg that is let go swings to and fro by three halves, as people's do (3 to 7).
+
+- The numbers of Silder et al. came through a reader of web pages, not from the printed page. The calf muscle that goes over the knee is left out, for the sign of its term came out against its anatomy.
+- People who are awake have none of it: the torques measured of them at full strength contain it.
+- Somebody who faints falls stiff about as often as limp (Lempert, Bauer, Schmidt 1994: 52 and 48 % of 42). Only the limp kind is here.
+
 ** Not found, or not read
 :PROPERTIES:
 :CUSTOM_ID: living-research-open

@@ -37,6 +37,12 @@ struct _LrgMuscle
 	gfloat damping[3];      /* N m s/rad */
 	gfloat most[3][2];      /* N m: the least (negative) and the most */
 
+	/* the tissue about it, of who is limp: the torque where it is now, how that grows, a brake */
+	gboolean slack;
+	gfloat tissue[3];
+	gfloat firm[3];
+	gfloat brake[3];
+
 	/* what came of it */
 	gfloat gave[3];         /* N m in the last step */
 
@@ -48,6 +54,10 @@ struct _LrgMuscle
 	gfloat least[3];
 	gfloat largest[3];
 	gfloat impulse[3];
+	gfloat slack_mass[3];
+	gfloat slack_soft[3];
+	gfloat slack_bias[3];
+	gfloat slack_impulse[3];
 };
 
 G_GNUC_INTERNAL LrgMuscle * _lrg_muscle_new (LrgJoint *joint);

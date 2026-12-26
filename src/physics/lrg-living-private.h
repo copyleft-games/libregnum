@@ -170,6 +170,8 @@ struct _LrgLivingBody
 	gfloat   help;                     /* N m at most about the hips, 0 */
 	gfloat   grip;                     /* times a person's grip, 0: hands hold nothing */
 	LivingGrip grips[2];
+	gfloat   tone_time;                /* s in which muscles let go of who is limp, 0: at once */
+	gfloat   tissue;                   /* times what the tissue of a limp body pulls with, 0 */
 	gfloat   rise_help;                /* share of holding up while getting up, 0 */
 	gfloat   rise_lifted;              /* N s of it, this time */
 	gfloat   region[LRG_LIVING_N_REGIONS];
@@ -353,6 +355,8 @@ G_GNUC_INTERNAL void     _living_grip         (LrgLivingBody *self, gfloat dt);
 G_GNUC_INTERNAL void     _living_let_go       (LrgLivingBody *self, guint hand);
 /* where that hand holds on, and N it can at most */
 G_GNUC_INTERNAL gboolean _living_holds        (LrgLivingBody *self, guint hand, gfloat *at, gfloat *most);
+/* --- lrg-living-limp.c --- */
+G_GNUC_INTERNAL void     _living_slacken      (LrgLivingBody *self);
 /* --- lrg-living-hit.c --- */
 G_GNUC_INTERNAL void     _living_flinch       (LrgLivingBody *self, gfloat dt);
 G_GNUC_INTERNAL void     _living_flinch_hand  (LrgLivingBody *self);

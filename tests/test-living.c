@@ -911,6 +911,116 @@ test_loss_of_track (void)
 	g_assert_cmpuint (lrg_living_loss_of_track (&track, 0.0), ==, LRG_LIVING_LOSS_LEG_R);
 }
 
+/* rad and rad/s that a part is turned by against the one it hangs on, about the axis across */
+static gdouble
+limp_speed (Man         *man,
+            const gchar *upper,
+            const gchar *lower)
+{
+	const guint a = lrg_ragdoll_get_body (man->ragdoll, (guint) lrg_physics_asset_find_part (man->asset, upper));
+	const guint b = lrg_ragdoll_get_body (man->ragdoll, (guint) lrg_physics_asset_find_part (man->asset, lower));
+	gfloat      w[2][3];
+
+	g_assert_true (lrg_dynamics_world_get_angular_velocity (man->world, a, w[0], NULL));
+	g_assert_true (lrg_dynamics_world_get_angular_velocity (man->world, b, w[1], NULL));
+	/* they look along x: knees and hips bend about z */
+	return w[1][2] - w[0][2];
+}
+
+/* Who loses consciousness does not fold like an empty suit.  Bounds from before the first run: how
+ * long falls last (Choi, Wakeling, Robinovitch 2015), and no clack at the end of a joint. */
+static void
+test_collapse (void)
+{
+	gdouble there[2] = { 0.0, 0.0 }, jolt[2] = { 0.0, 0.0 }, early = 0.0;
+	guint   k, i, j;
+
+	for (k = 0; k < 2; k++)
+	{
+		Man     man;
+		gdouble last[4] = { 0.0 };
+
+		man_begin (&man, &usual);
+		if (k == 1)
+			g_object_set (man.body, "tone-time", 0.2f, "tissue", 1.0f, NULL);
+		man_wait (&man, 1.0);
+		g_object_set (man.body, "awake", FALSE, NULL);
+		for (i = 0; i < 120; i++)
+		{
+			const gdouble now[4] = { limp_speed (&man, "hips", "upper_leg.L"), limp_speed (&man, "hips", "upper_leg.R"),
+				                     limp_speed (&man, "upper_leg.L", "lower_leg.L"), limp_speed (&man, "upper_leg.R", "lower_leg.R") };
+
+			/* until he is half way down: then the ground has its part in it */
+			for (j = 0; j < 4 && i > 0 && there[k] == 0.0; j++)
+				jolt[k] = MAX (jolt[k], fabs (now[j] - last[j]));
+			memcpy (last, now, sizeof last);
+			man_step (&man);
+			if (i == 11 && k == 1)
+				early = man_height (&man);
+			if (there[k] == 0.0 && man_height (&man) < 0.55)
+				there[k] = (i + 1) / 60.0;
+		}
+		man_end (&man);
+	}
+	g_test_message ("limp from standing: centre of mass at 0.55 m after %.2f s, and %.2f s when all lets go at once; at most %.1f and %.1f rad/s in one step at hip and knee; %.3f m after 0.2 s",
+	                there[1], there[0], jolt[1], jolt[0], early);
+	g_assert_cmpfloat (there[1], >=, 0.5);
+	g_assert_cmpfloat (there[1], <=, 1.0);
+	g_assert_cmpfloat (early, >, 0.90);
+	g_assert_cmpfloat (jolt[1], <, 5.0);
+	g_assert_cmpfloat (there[0], <, 0.5);
+}
+
+/* The leg of somebody limp who sits, let go when it is held out straight: it swings some times and
+ * hangs still (3 to 7 half swings: Valle et al. 2006 have a relaxation index of 1.8). */
+static void
+test_pendulum (void)
+{
+	Setup   high = usual;
+	Man     man;
+	guint   shank, i, turns = 0;
+	gdouble was = 0.0, top = 0.0;
+
+	high.high = 2.0;
+	man_begin (&man, &high);
+	g_object_set (man.body, "tone-time", 0.0f, "tissue", 1.0f, "awake", FALSE, NULL);
+	/* nothing but one lower leg moves */
+	for (i = 0; i < lrg_ragdoll_get_part_count (man.ragdoll); i++)
+	{
+		const gchar *bone = lrg_physics_asset_get_part (man.asset, i)->bone;
+
+		if (g_strcmp0 (bone, "lower_leg.L") != 0 && g_strcmp0 (bone, "foot.L") != 0)
+			g_assert_true (lrg_dynamics_world_set_body_kind (man.world, lrg_ragdoll_get_body (man.ragdoll, i), LRG_DYNAMICS_BODY_KINEMATIC, 0.0f, NULL));
+	}
+	shank = lrg_ragdoll_get_body (man.ragdoll, (guint) lrg_physics_asset_find_part (man.asset, "lower_leg.L"));
+	/* he stands in the air: the leg is bent by a quarter turn and let go, which is the same swing
+	 * about the place where it hangs */
+	for (i = 0; i < 60; i++)
+	{
+		const gfloat back[3] = { 0.0f, 0.0f, -60.0f };
+
+		g_assert_true (lrg_dynamics_world_apply_torque (man.world, shank, back, NULL));
+		man_step (&man);
+	}
+	for (i = 0; i < 600; i++)
+	{
+		const gdouble now = limp_speed (&man, "upper_leg.L", "lower_leg.L");
+
+		if (now * was < 0.0 && top > 0.15)
+		{
+			turns++;
+			top = 0.0;
+		}
+		top = MAX (top, fabs (now));
+		was = now;
+		man_step (&man);
+	}
+	g_test_message ("a limp lower leg swings %u times to and fro by halves before it hangs still", turns);
+	g_assert_cmpuint (turns, >=, 3);
+	g_assert_cmpuint (turns, <=, 7);
+	man_end (&man);
+}
+
 /* ==========================================================================
  * Weak, tired, limp, down
  * ========================================================================== */
@@ -1725,6 +1835,8 @@ main (int   argc,
 	g_test_add_func ("/living/rising-knee", test_rising_knee);
 	g_test_add_func ("/living/things", test_things);
 	g_test_add_func ("/living/level", test_level);
+	g_test_add_func ("/living/collapse", test_collapse);
+	g_test_add_func ("/living/pendulum", test_pendulum);
 	g_test_add_func ("/living/level/was-limp", test_level_was_limp);
 	g_test_add_func ("/living/level/strike", test_level_strike);
 	g_test_add_func ("/living/level/ice", test_level_ice);

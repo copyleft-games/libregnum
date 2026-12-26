@@ -16,7 +16,7 @@
 #include "lrg-dynamics-private.h"
 #include "lrg-living-private.h"
 
-#define MAGIC (0x31564c4cu)    /* "LLV1" */
+#define MAGIC (0x32564c4cu)    /* "LLV2" */
 
 typedef struct
 {
@@ -133,6 +133,8 @@ walk (LrgLivingBody *self,
 	number (s, &self->reaction, 1);
 	number (s, &self->help, 1);
 	number (s, &self->rise_help, 1);
+	number (s, &self->tone_time, 1);
+	number (s, &self->tissue, 1);
 	number (s, &self->rise_lifted, 1);
 	number (s, self->region, LRG_LIVING_N_REGIONS);
 	WHOLE (self->awake, 0, 1);

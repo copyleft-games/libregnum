@@ -37,6 +37,8 @@ The part =living= is off until =materials:= of a project, a level or a thing [[f
 | =help= | 0 N m | that hold the hips upright out of nowhere |
 | =rise-help= | 0.3 | force from nowhere while somebody gets up, at most this share of their weight |
 | =grip= | 1 | times a person's grip that hands hold on with; 0: they do not |
+| =tone-time= | 0.2 s | in which muscles let go of who is limp; 0: at once. A guess: [[file:living-research.org::#living-research-limp][why]] |
+| =tissue= | 1 | times what tendons, ligaments and slack muscles pull back with in the joints of who is limp; 0: nothing does |
 | =tires= | 1 | whether muscles get tired |
 | =cinematic= | 1 | times the momentum of a bullet; more than 1 is for films |
 | =rises= | 1 | whether who lies tries to get up |
@@ -88,7 +90,7 @@ A push is an impulse and nothing more; a ball, a crate, a door or a car that is 
 | Friction | the ground gives as much along itself as its friction lets it |
 | Landing | legs straight, toes first; then the legs brake over 2 cm, or as deep as they have to, as hard as they are strong. No step before that is done, unless it is far off. Soles do not bounce, an assumption: the library's rubber alone would throw them back up with 0.83 of the speed |
 | Falls | with a [[file:../soft/flesh.org::#flesh-falls][=flesh3d=]] beside them they lie on their flesh and not on hard shapes; landings on the feet stay as they are |
-| Limp | no muscle at all |
+| Limp | nothing is aimed at any more; what the muscles gave runs out within =tone-time=, and tissue pulls back at the ends of the joints |
 | *Goals of poses* | the arms while falling (to where the ground comes) and swinging for balance, the head away from it, rolling over, the way up over one knee: a pose is wanted, muscles of limited strength pull towards it. No recorded animation |
 | *Fitted* | the gains of the balance and of getting up, and the poses of rolling over: found by a search that rewarded staying up after pushes, leans of up to 35 degrees and drops, coming to rest and getting onto the feet. How the legs meet the ground was set knowing the forces of people |
 | *No physics* | =help= (0) and =rise-help= (0.3 while somebody gets up, 0 when they stand); the blend from the animation and back into it |
