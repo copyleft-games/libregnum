@@ -60,8 +60,19 @@ typedef enum
 	RIGHT_ALT_IS_LEVEL3    /* AltGr: picks characters, no modifier of shortcuts */
 } RightAlt;
 
+/* Where the pointer was when a button went down or up */
+typedef struct
+{
+	gboolean known;
+	guint    button;
+	gfloat   x;       /* before the pointer transform, as the device has it */
+	gfloat   y;
+} LatchEdge;
+
 static gboolean            latch_enabled = TRUE;
 static guint               latch_button_presses[LATCH_BUTTONS];
+static LatchEdge           latch_first_press;      /* where the pointer was at the first press ... */
+static LatchEdge           latch_first_release;    /* ... and at the first release since the last frame */
 static LrgCanvasInputEvent latch_events[LATCH_MAX_EVENTS];   /* oldest first */
 static guint               latch_n_events = 0;
 static gboolean            latch_scrolled = FALSE;
@@ -490,6 +501,25 @@ lrg_canvas_input_latch_button (GrlMouseButton button,
 	latch_button_presses[button]++;
 }
 
+void
+lrg_canvas_input_latch_button_at (GrlMouseButton button,
+                                  gboolean       pressed,
+                                  gfloat         x,
+                                  gfloat         y)
+{
+	LatchEdge *edge = pressed ? &latch_first_press : &latch_first_release;
+
+	if ((gint) button < 0 || (gint) button >= LATCH_BUTTONS)
+		return;
+	lrg_canvas_input_latch_button (button, pressed);
+	if (edge->known)
+		return;
+	edge->known = TRUE;
+	edge->button = (guint) button;
+	edge->x = x;
+	edge->y = y;
+}
+
 /* latch_push: one more event in the order the platform delivered them */
 static void
 latch_push (LrgCanvasInputEventType type,
@@ -600,6 +630,7 @@ void
 lrg_canvas_input_clear_latch (void)
 {
 	memset (latch_button_presses, 0, sizeof latch_button_presses);
+	latch_first_press.known = latch_first_release.known = FALSE;
 	latch_n_events = 0;
 	latch_scrolled = FALSE;
 	latch_wheel_x = latch_wheel_y = 0.0f;
@@ -704,6 +735,38 @@ apply_events (LrgCanvasInput *self,
 	self->modifiers = (LrgInputModifiers) (self->modifiers | chord);
 }
 
+/*
+ * apply_edge:
+ *
+ * A frame has one pointer position, and the canvas moves the pointer there
+ * before it hands out presses and releases. So a frame with an edge says
+ * where the pointer was at the edge: with the last position instead, a slow
+ * frame drags a scrollbar along with motion from after its release, and
+ * presses what the pointer reached by the end of the frame. Motion after the
+ * edge is not lost: the next frame has the last position.
+ *
+ * With both a press and a release the press counts, so that a click shorter
+ * than a frame is one where the button went down.
+ */
+static void
+apply_edge (LrgCanvasInput *self)
+{
+	const LatchEdge *edge = NULL;
+
+	if (latch_first_press.known && (self->buttons_pressed & LRG_CANVAS_BUTTON_MASK (latch_first_press.button)))
+		edge = &latch_first_press;
+	else if (latch_first_release.known && self->buttons_pressed == 0 &&
+	         (self->buttons_released & LRG_CANVAS_BUTTON_MASK (latch_first_release.button)))
+		edge = &latch_first_release;
+	if (edge != NULL)
+	{
+		self->pointer_x = edge->x;
+		self->pointer_y = edge->y;
+		_lrg_canvas_apply_pointer_transform (&self->pointer_x, &self->pointer_y);
+	}
+	latch_first_press.known = latch_first_release.known = FALSE;
+}
+
 static void
 apply_latch (LrgCanvasInput *self,
              gboolean        whole)
@@ -726,6 +789,7 @@ apply_latch (LrgCanvasInput *self,
 			self->buttons_released |= bit;
 	}
 	memset (latch_button_presses, 0, sizeof latch_button_presses);
+	apply_edge (self);
 
 	/* Wheel: the device's value is only the last of the events summed here */
 	if (latch_scrolled)
@@ -821,8 +885,12 @@ latch_glfw_button (GLFWwindow *window,
                    int         action,
                    int         mods)
 {
+	/* raylib's position is that of the last motion delivered before this
+	 * event, in the scale the poll reads. glfwGetCursorPos() would ask an X
+	 * server where the pointer is now, which is what it must not be. */
 	if (action == LATCH_GLFW_PRESS || action == LATCH_GLFW_RELEASE)
-		lrg_canvas_input_latch_button ((GrlMouseButton) button, action == LATCH_GLFW_PRESS);
+		lrg_canvas_input_latch_button_at ((GrlMouseButton) button, action == LATCH_GLFW_PRESS,
+		                                  (gfloat) grl_input_get_mouse_x (), (gfloat) grl_input_get_mouse_y ());
 	if (action == LATCH_GLFW_PRESS)
 		learn_right_alt (from_glfw_mods (mods));
 	if (latch_button_chain != NULL)

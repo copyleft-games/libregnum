@@ -1226,6 +1226,60 @@ test_flow_at_end_notify (void)
 	flow_down (&f);
 }
 
+/* A frame of a slow program: what happened to the button since the last one,
+ * and where the pointer is by now */
+static void
+slow_frame (LrgCanvas *canvas,
+            gfloat     x,
+            gfloat     y,
+            gboolean   down,
+            gboolean   released)
+{
+	LrgCanvasInput input;
+
+	lrg_canvas_input_init (&input);
+	input.pointer_x = x;
+	input.pointer_y = y;
+	input.delta_time = 1.0f / 60.0f;
+	if (down)
+		input.buttons_down = LRG_CANVAS_BUTTON_MASK (GRL_MOUSE_BUTTON_LEFT);
+	if (released)
+		input.buttons_released = LRG_CANVAS_BUTTON_MASK (GRL_MOUSE_BUTTON_LEFT);
+	lrg_canvas_input_apply_latch (&input);
+	lrg_canvas_process_input (canvas, &input);
+}
+
+/* The thumb goes where the button was let go, not where the pointer went
+ * afterwards, and is taken where the button went down */
+static void
+test_flow_slow_release (void)
+{
+	Flow  f;
+	guint first, last, at;
+
+	flow_up (&f, 100, TRUE);
+	lrg_canvas_input_clear_latch ();
+
+	/* pressed on the thumb, and off the list by the end of the frame */
+	lrg_canvas_input_latch_button_at (GRL_MOUSE_BUTTON_LEFT, TRUE, 296.0f, 390.0f);
+	slow_frame (f.canvas, 100.0f, 390.0f, TRUE, FALSE);
+	slow_frame (f.canvas, 296.0f, 100.0f, TRUE, FALSE);
+	frames (f.canvas, 1);
+	g_assert_false (lrg_flow_list_get_at_end (f.list));
+	g_assert_true (lrg_flow_list_get_visible_range (f.list, &first, &last));
+	g_assert_cmpuint (first, >, 5);
+
+	/* up to the top, let go, down to the bottom: all in one frame */
+	lrg_canvas_input_latch_button_at (GRL_MOUSE_BUTTON_LEFT, FALSE, 296.0f, 5.0f);
+	slow_frame (f.canvas, 296.0f, 395.0f, FALSE, TRUE);
+	slow_frame (f.canvas, 296.0f, 395.0f, FALSE, FALSE);
+	frames (f.canvas, 2);
+	g_assert_true (lrg_flow_list_get_visible_range (f.list, &at, &last));
+	g_assert_cmpuint (at, ==, 0);
+	g_assert_false (lrg_flow_list_get_at_end (f.list));
+	flow_down (&f);
+}
+
 static void
 test_flow_rebind (void)
 {
@@ -1343,6 +1397,7 @@ main (int   argc,
 	g_test_add_func ("/ui/flow-list/anchor", test_flow_anchor);
 	g_test_add_func ("/ui/flow-list/older-below-divider", test_flow_older_below_divider);
 	g_test_add_func ("/ui/flow-list/at-end-notify", test_flow_at_end_notify);
+	g_test_add_func ("/ui/flow-list/slow-release", test_flow_slow_release);
 	g_test_add_func ("/ui/flow-list/rebind", test_flow_rebind);
 	g_test_add_func ("/ui/flow-list/few-rows", test_flow_few_rows);
 	g_test_add_func ("/ui/flow-list/glide", test_flow_glide);

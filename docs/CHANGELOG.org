@@ -21,6 +21,7 @@ The annotated git tag is the release. This page is the human notes. =ROADMAP.md=
 :CUSTOM_ID: changelog-0-39-0
 :END:
 - *A buyer gets the deed it saw* ([[file:modules/mmo/holdings.org::#holdings-buy-seen][page]]): =lrg_mmo_holdings_buy_seen()= takes the =terms= that =lrg_mmo_holdings_get_deed()= now gives, and refuses when the owner or the lease of the deed changed since. A seller could cancel a sale, lease the deed to a friend for years and offer it again at the same price just before the buyer confirmed. =lrg_mmo_holdings_buy()= is as before and compares only the price; *hosts whose players confirm a purchase on a screen should change to the new call.*
+- *Fix: a slow frame dragged on after the button was let go* ([[file:modules/ui/input-and-focus.org::#input-edge-position][page]]). A frame in which a button goes down or up has the pointer where it was at that moment, not where it got to by the end of the frame; the rest of the motion comes with the next frame. A list jumped when its scrollbar was let go and the pointer moved on. =lrg_canvas_input_latch_button_at()= tells the place for other sources of events.
 
 ** 0.38.1
 :PROPERTIES:

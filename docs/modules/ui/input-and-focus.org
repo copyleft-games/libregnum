@@ -76,6 +76,14 @@ What =lrg_canvas_input_poll()= reads:
 - raylib's character queue (composed codepoints);
 - gamepad 0: D-pad up/down/left/right become =nav=, the bottom face button (A / Cross) =activate=, the right face button (B / Circle) =cancel=; when the D-pad gave nothing, the left stick becomes =nav= once it passes 0.6 on an axis (dominant axis wins), and it must return below 0.3 before it can navigate again (latched, so holding the stick moves one step).
 
+*** Where the pointer was when a button moved
+:PROPERTIES:
+:CUSTOM_ID: input-edge-position
+:END:
+A frame has one pointer position. On a slow frame a button can go down or up and the pointer move on before the frame is polled, and with the last position a scrollbar followed the pointer after it was let go, and a press landed where the pointer was by the end of the frame. So on a desktop (since 0.39) a frame with a press has the position of the first press, and a frame with only a release that of the first release. What moved after that arrives with the next frame, which has the last position. A press and its release within one frame are a click where the button went down.
+
+This needs the /latch/ described below. With it turned off (=lrg_canvas_input_set_latch_enabled (FALSE)=) and on Android, the position is that of the end of the frame. A program with an event source of its own says where with =lrg_canvas_input_latch_button_at (button, pressed, x, y)=, in the coordinates before the pointer transform; =lrg_canvas_input_latch_button()= leaves the frame's position alone.
+
 *** The order of keys and characters
 :PROPERTIES:
 :CUSTOM_ID: input-order
