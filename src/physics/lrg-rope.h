@@ -176,22 +176,25 @@ LRG_AVAILABLE_IN_ALL
 gfloat lrg_rope_get_tension (LrgRope *self);
 
 /**
- * lrg_rope_push:
+ * lrg_rope_set_point_plane:
  * @self: an #LrgRope
  * @point: which of its points; its ends are held and feel nothing
- * @change: (array fixed-size=3): units per second that are added to its speed
- * @delta: seconds of the steps it is taken in
+ * @plane: (array fixed-size=4): the normal, of length 1, and how far along it from the
+ *   origin the plane is
+ * @holds: share of its sliding along the plane that is stopped in a step, 0 to 1
  *
- * For what a rope runs into.
+ * Keeps a point on the side of a plane that its normal points to, for the coming
+ * lrg_rope_step() alone.  For whoever knows what the rope lies on: #LrgSoftWorld does it
+ * for what is soft.
  *
- * Returns: %FALSE when it has no such point
+ * Returns: %FALSE when it has no such point, or that is no plane
  *
  * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
-gboolean lrg_rope_push (LrgRope      *self,
-                        guint         point,
-                        const gfloat *change,
-                        gfloat        delta);
+gboolean lrg_rope_set_point_plane (LrgRope      *self,
+                                   guint         point,
+                                   const gfloat *plane,
+                                   gfloat        holds);
 
 G_END_DECLS

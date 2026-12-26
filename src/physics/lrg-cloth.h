@@ -662,6 +662,26 @@ gboolean lrg_cloth_get_collider_kind (LrgCloth             *self,
                                       LrgClothColliderKind *kind);
 
 /**
+ * lrg_cloth_set_vertex_plane:
+ * @self: an #LrgCloth
+ * @index: a vertex
+ * @plane: (array fixed-size=4): the normal, of length 1, and how far along it from the
+ *   origin the plane is
+ *
+ * Keeps a vertex on the side of a plane that its normal points to, with the friction of the
+ * cloth, for the coming lrg_cloth_step() alone.  For whoever knows better what the cloth
+ * lies on: #LrgSoftWorld does it for what is soft.
+ *
+ * Returns: %FALSE when there is no such vertex, or that is no plane
+ *
+ * Since: 0.38
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_cloth_set_vertex_plane (LrgCloth     *self,
+                                     guint         index,
+                                     const gfloat *plane);
+
+/**
  * lrg_cloth_set_dynamics_world:
  * @self: an #LrgCloth
  * @world: (nullable): an #LrgDynamicsWorld to collide with, %NULL for none

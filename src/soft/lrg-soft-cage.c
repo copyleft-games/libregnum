@@ -355,6 +355,9 @@ _lrg_soft_body_predict (LrgSoftBody    *self,
 
 	self->h = step->h;
 	self->b = step->b;
+	/* what is too hard for the steps there are is taken for softer than it is, or it would
+	 * fly apart: sound may go through SOFT_MOST_CELLS cubes in one of them */
+	self->tame = MIN (pow (SOFT_MOST_CELLS * self->size / step->h, 2.0) * self->numbers.density / self->numbers.stiffness, 1.0);
 	for (i = 0; i < 3 * self->n; i++)
 	{
 		self->xs[i] = step->first ? self->x[i] : self->x[i] + (self->x[i] - self->x1[i]) * third;
@@ -455,7 +458,8 @@ _lrg_soft_body_assemble (LrgSoftBody    *self,
 {
 	const SoftNumbers *m = &self->numbers;
 	const gdouble      by = 1.0 / (step->b * step->b);
-	const gdouble      firm = m->stiffness * self->size;
+	const gdouble      firm = self->tame * m->stiffness * self->size;
+	const gdouble      lame = self->tame * self->lame;
 	const gdouble      cube = self->size * self->size * self->size;
 	const gdouble      locked = m->porosity > 0.3 ? MIN ((1.0 - m->porosity) / 0.6, 0.9) : 0.0;     /* Ashby 2006 */
 	guint              i, j, c, k;
@@ -503,13 +507,13 @@ _lrg_soft_body_assemble (LrgSoftBody    *self,
 				cofactor[3 * i + j] = f[3 * ((i + 1u) % 3u) + (j + 1u) % 3u] * f[3 * ((i + 2u) % 3u) + (j + 2u) % 3u] -
 				                      f[3 * ((i + 1u) % 3u) + (j + 2u) % 3u] * f[3 * ((i + 2u) % 3u) + (j + 1u) % 3u];
 		even = f[0] * cofactor[0] + f[1] * cofactor[1] + f[2] * cofactor[2];
-		press = self->lame * (even - 1.0 - self->set[6 * c] - self->set[6 * c + 1] - self->set[6 * c + 2]);
-		self->firm[c] = (gfloat) (self->lame * cube * self->fill[c]);
+		press = lame * (even - 1.0 - self->set[6 * c] - self->set[6 * c + 1] - self->set[6 * c + 2]);
+		self->firm[c] = (gfloat) (lame * cube * self->fill[c]);
 		if (even < locked)
 		{
 			/* its cells touch: as stiff as what they are made of, or nearly */
-			press += 20.0 * m->stiffness * (even - locked);
-			self->firm[c] += (gfloat) (20.0 * m->stiffness * cube * self->fill[c]);
+			press += 20.0 * self->tame * m->stiffness * (even - locked);
+			self->firm[c] += (gfloat) (20.0 * self->tame * m->stiffness * cube * self->fill[c]);
 		}
 		press *= cube * self->fill[c];
 		for (k = 0; k < 8; k++)
@@ -593,7 +597,7 @@ _lrg_soft_body_apply (LrgSoftBody    *self,
                       gdouble        *out)
 {
 	const gdouble by = 1.0 / (self->b * self->b);
-	const gfloat  firm = (gfloat) (self->numbers.stiffness * self->size * (1.0 + self->slow));
+	const gfloat  firm = (gfloat) (self->tame * self->numbers.stiffness * self->size * (1.0 + self->slow));
 	guint         c, i, k;
 
 	for (i = 0; i < 3 * self->n; i++)
@@ -735,7 +739,7 @@ let_yield (LrgSoftBody    *self,
 		for (k = 0; k < 3; k++)
 			e[k] -= even / 3.0;
 	for (k = 0; k < 6; k++)
-		s[k] = 2.0 * m->shear * e[k] + (self->crumples && k < 3 ? self->lame * even : 0.0);
+		s[k] = self->tame * (2.0 * m->shear * e[k] + (self->crumples && k < 3 ? self->lame * even : 0.0));
 	much = s[0] * s[0] + s[1] * s[1] + s[2] * s[2] + 2.0 * (s[3] * s[3] + s[4] * s[4] + s[5] * s[5]);
 	much = sqrt (self->crumples ? much : 1.5 * much);       /* von Mises, for what does not crumple */
 	if (much <= m->yields)
@@ -840,7 +844,7 @@ _lrg_soft_body_finish (LrgSoftBody    *self,
 		memcpy (self->strained + 24 * c, now, sizeof now);
 		let_yield (self, step, c);
 	}
-	strained *= self->numbers.stiffness * self->size;
+	strained *= self->tame * self->numbers.stiffness * self->size;
 	/* something begins to hold it: all of its motion counts from now on, and nothing is
 	 * strained yet.  It starts with the pace of a body that stands on a small part of itself,
 	 * 0.4 of its lowest note (between a ball, 0.33, and a block, 0.5), less for what lies on it. */
@@ -877,7 +881,7 @@ _lrg_soft_body_measure_energy (LrgSoftBody *self)
 		find_stretch (self, c, f);
 		even = f[0] * (f[4] * f[8] - f[5] * f[7]) - f[1] * (f[3] * f[8] - f[5] * f[6]) + f[2] * (f[3] * f[7] - f[4] * f[6]) - 1.0 -
 		       self->set[6 * c] - self->set[6 * c + 1] - self->set[6 * c + 2];
-		all += 0.5 * self->fill[c] * (self->numbers.stiffness * self->size * sum + self->lame * cube * even * even);
+		all += 0.5 * self->tame * self->fill[c] * (self->numbers.stiffness * self->size * sum + self->lame * cube * even * even);
 	}
 	if (self->shell > 0.0)
 	{
@@ -1036,8 +1040,9 @@ _lrg_soft_body_probe (LrgSoftBody   *self,
 					at[k] = CLAMP (at[k] - step[k] / whole, -1.0, 2.0);
 			}
 		}
+		/* a cell further off does not know; the one beside does */
 		for (k = 0; k < 3; k++)
-			good = good && at[k] > -1e-3 - reach / self->size && at[k] < 1.0 + 1e-3 + reach / self->size;
+			good = good && at[k] > -0.999 && at[k] < 1.999 && at[k] > -1e-3 - reach / self->size && at[k] < 1.0 + 1e-3 + reach / self->size;
 		if (!good)
 			continue;
 		for (k = 0; k < 3; k++)

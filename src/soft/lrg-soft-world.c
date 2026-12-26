@@ -27,8 +27,14 @@
 #define DEEP_SPEED    (1.5)         /* m/s at which what starts inside comes out */
 #define ENOUGH        (1e-5)        /* of the square of what is left over */
 #define HIT_SPEED     (0.3)         /* m/s: slower ones are no blow */
-#define MOST_IN_HIT   (24u)         /* substeps of a frame with a blow */
+#define MOST_IN_HIT   (32u)         /* substeps of a frame with a blow */
 #define QUIET_ERROR   (2e-3)        /* m/s that a point may be off */
+#define STAYS_WAY     (1e-2)        /* m */
+#define SLIP_WAY      (1e-5)        /* m */
+#define MOST_LOOKS    (16u)         /* at an island that is solved at once */
+#define MOST_ROUGH    (6u)          /* and at others */
+#define MOST_CELLS_A_STEP (10.0)
+#define FINE_SPEED    (0.1)         /* m/s that such a stretch may be worth */
 #define MOST_DENSE    (24u)         /* bodies that are solved at once */
 #define AIR_THICKNESS (1.8e-5)      /* Pa s: known */
 
@@ -481,7 +487,8 @@ find_firmness (const SoftSide *side,
 		const guint        piece = i + 1u < side->on.strand.strand->first + side->on.strand.strand->n ? i : i - 1u;
 		const gdouble      l = rods->length[piece];
 
-		return rods->mass[i] / (b * b) + 12.0 * MAX (rods->stiff[6 * piece + 3], rods->stiff[6 * piece + 4]) / (l * l * l);
+		/* a bar gives by less than its own bending anyway; more only makes it chatter */
+		return rods->mass[i] / (b * b) + 12.0 / FIRM * MAX (rods->stiff[6 * piece + 3], rods->stiff[6 * piece + 4]) / (l * l * l);
 	}
 	case SOFT_SIDE_CELL:
 	{
@@ -565,9 +572,10 @@ start_touch (SoftTouch      *touch,
 	for (k = 0; k < 3; k++)
 		touch->before[k] = a[k] - b[k];
 	gap = soft_dot (touch->now, touch->before) - touch->thick;
-	touch->ease = MAX (-gap - DEEP_SPEED * step->h, 0.0);
+	touch->ease = MAX (-gap - DEEP_SPEED * step->h, touch->kept);
 	memcpy (touch->slipped, touch->slip, sizeof touch->slipped);
 	touch->on = FALSE;
+	touch->stays = FALSE;
 	touch->firm = 0.0;
 }
 
@@ -600,7 +608,7 @@ look_at_touch (SoftTouch      *touch,
 {
 	gdouble a[3], b[3], way[3], along[3], push[3];
 	gdouble (*arms)[3] = touch->arms;
-	gdouble gap, press, size, grip, most;
+	gdouble gap, press, size, grip, pull, most;
 	guint   i, j, k;
 
 	if (touch->firm <= 0.0)
@@ -614,7 +622,10 @@ look_at_touch (SoftTouch      *touch,
 	for (k = 0; k < 3; k++)
 		way[k] = a[k] - b[k];
 	gap = soft_dot (touch->now, way) - touch->thick + touch->ease;
-	touch->on = gap < 0.0;
+	touch->gap = gap;
+	/* A stiff rod that turns lands a hair beside where the solution had it.  That is no
+	 * parting: taken for one, it would fall in again at the next look, and so on for ever. */
+	touch->on = gap < 0.0 || (touch->stays && gap < STAYS_WAY);
 	if (!touch->on)
 		return;
 	press = -touch->firm * gap;
@@ -622,13 +633,21 @@ look_at_touch (SoftTouch      *touch,
 	find_arm (touch, &touch->b, arms[1]);
 	find_slip (touch, arms, along);
 	size = soft_length (along);
-	most = (touch->slides ? touch->slide : touch->hold) * press;
-	grip = touch->firm;
+	most = (touch->slides ? touch->slide : touch->hold) * MAX (press, 0.0);
+	pull = grip = touch->firm;
+	touch->went = 0.0;
 	if (grip * size > most)
-		grip = touch->slide * press / size;
+	{
+		/* it slides.  A push that stays the same however far it goes would throw light
+		 * things to and fro, so its matrix is that of a spring to there; not of one shorter
+		 * than SLIP_WAY, or it could only get going bit by bit. */
+		pull = touch->slide * MAX (press, 0.0) / size;
+		grip = touch->slide * MAX (press, 0.0) / MAX (size, SLIP_WAY);
+		touch->went = size;
+	}
 	for (i = 0; i < 3; i++)
 	{
-		touch->force[i] = press * touch->now[i] - grip * along[i];
+		touch->force[i] = press * touch->now[i] - pull * along[i];
 		push[i] = -touch->force[i];
 		for (j = 0; j < 3; j++)
 			touch->h[3 * i + j] = (i == j ? grip : 0.0) + (touch->firm - grip) * touch->now[i] * touch->now[j];
@@ -637,6 +656,36 @@ look_at_touch (SoftTouch      *touch,
 	add_push (&touch->b, arms[1], touch->force, g);
 	add_to_block (&touch->a, arms[0], touch->h);
 	add_to_block (&touch->b, arms[1], touch->h);
+}
+
+/* Whether it is as it was taken for: one that was pressed and has parted would have pulled,
+ * one that was apart and is in the other did not push.  @strict: and friction goes by how
+ * hard it was pressed. */
+static gboolean
+is_settled (SoftTouch *touch,
+            gboolean   strict)
+{
+	gdouble a[3], b[3], gap = touch->ease - touch->thick, was, now;
+	guint   k;
+
+	find_place (&touch->a, a);
+	find_place (&touch->b, b);
+	for (k = 0; k < 3; k++)
+		gap += touch->now[k] * (a[k] - b[k]);
+	if (!touch->on)
+		return gap > -1e-7;
+	was = soft_dot (touch->force, touch->now);
+	now = -touch->firm * gap;
+	if (!strict)
+		return gap < 1e-7 || touch->stays;
+	if (touch->went > 0.0)
+	{
+		/* and how far it slides, which its push was taken by */
+		find_slip (touch, touch->arms, a);
+		if (fabs (soft_length (a) - touch->went) > 0.2 * touch->went + 1e-7)
+			return FALSE;
+	}
+	return gap < 1e-7 && fabs (now - was) <= 0.1 * MAX (now, was) + 1e-7 * touch->firm;
 }
 
 static void
@@ -653,7 +702,7 @@ finish_touch (SoftTouch *touch)
 		touch->slides = FALSE;
 		return;
 	}
-	press = soft_dot (touch->force, touch->now);
+	press = MAX (soft_dot (touch->force, touch->now), 0.0);
 	find_normal (touch);
 	find_arm (touch, &touch->a, arms[0]);
 	find_arm (touch, &touch->b, arms[1]);
@@ -676,12 +725,13 @@ typedef struct
 	gdouble       dt;
 } Run;
 
-/* what a strand that hangs on bodies does to them, solved out */
+/* a strand and a body that hold or touch each other, with the strand solved out */
 typedef struct
 {
 	const SoftStrand *strand;
-	const LrgSoftRods *rods;
-	gdouble          *w[2];     /* Kss^-1 Ksb for each end */
+	SoftGuest        *guest;
+	gdouble          *k;        /* Ksb: six columns for each unknown of the strand */
+	gdouble          *w;        /* Kss^-1 Ksb */
 } Hang;
 
 typedef struct
@@ -693,8 +743,10 @@ typedef struct
 	gboolean  dense;
 	gboolean  direct;           /* the preconditioner is the inverse */
 	gboolean  floats;           /* nothing that does not move holds any of it */
+	GArray   *by_strand;        /* SoftTouch *: strands with bodies that move */
 	gdouble  *schur;            /* factor of all bodies at once, or six by six each */
 	GArray   *hangs;
+	gdouble   fine;             /* how far things may still go at the last look, by their cells */
 	gdouble   aim;              /* what the first look at this substep began with */
 	gdouble  *g, *x, *r, *z, *p, *ap;
 } System;
@@ -704,8 +756,8 @@ clear_hang (gpointer data)
 {
 	Hang *hang = data;
 
-	g_free (hang->w[0]);
-	g_free (hang->w[1]);
+	g_free (hang->k);
+	g_free (hang->w);
 }
 
 static void
@@ -792,7 +844,7 @@ precondition (System        *sys,
               gdouble       *z)
 {
 	const guint nb = sys->island->guests->len;
-	guint       i, j, k, e;
+	guint       i, j, k;
 
 	memcpy (z, r, sys->n * sizeof *z);
 	for (i = 0; i < sys->island->units->len; i++)
@@ -812,17 +864,13 @@ precondition (System        *sys,
 	}
 	for (i = 0; i < sys->hangs->len; i++)
 	{
-		const Hang *hang = &g_array_index (sys->hangs, Hang, i);
+		const Hang    *hang = &g_array_index (sys->hangs, Hang, i);
+		const gdouble *from = z + hang->strand->at;
+		gdouble       *to = z + hang->guest->at;
 
-		for (e = 0; e < 2; e++)
-			if (hang->w[e] != NULL)
-			{
-				gdouble f[6] = { 0.0 };
-
-				_lrg_soft_strand_port_back (hang->rods, hang->strand, e, z + hang->strand->at, 1, f);
-				for (k = 0; k < 6; k++)
-					z[hang->strand->guest[e]->at + k] -= f[k];
-			}
+		for (j = 0; j < 6 * hang->strand->n; j++)
+			for (k = 0; k < 6; k++)
+				to[k] -= hang->k[6 * j + k] * from[j];
 	}
 	if (sys->dense && nb > 0)
 		_lrg_soft_solve (sys->schur, 6 * nb, z + sys->bodies, 1);
@@ -831,12 +879,13 @@ precondition (System        *sys,
 			_lrg_soft_solve (sys->schur + 36 * i, 6, z + sys->bodies + 6 * i, 1);
 	for (i = 0; i < sys->hangs->len; i++)
 	{
-		const Hang *hang = &g_array_index (sys->hangs, Hang, i);
+		const Hang    *hang = &g_array_index (sys->hangs, Hang, i);
+		const gdouble *from = z + hang->guest->at;
+		gdouble       *to = z + hang->strand->at;
 
-		for (e = 0; e < 2; e++)
-			for (j = 0; hang->w[e] != NULL && j < 6 * hang->strand->n; j++)
-				for (k = 0; k < 6; k++)
-					z[hang->strand->at + j] -= hang->w[e][6 * j + k] * z[hang->strand->guest[e]->at + k];
+		for (j = 0; j < 6 * hang->strand->n; j++)
+			for (k = 0; k < 6; k++)
+				to[j] -= hang->w[6 * j + k] * from[k];
 	}
 }
 
@@ -908,13 +957,68 @@ multiply (System        *sys,
 	}
 }
 
+static Hang *
+find_hang (System     *sys,
+           guint       first,
+           SoftStrand *strand,
+           SoftGuest  *guest)
+{
+	Hang  hang = { strand, guest, NULL, NULL };
+	guint i;
+
+	for (i = first; i < sys->hangs->len; i++)
+		if (g_array_index (sys->hangs, Hang, i).guest == guest)
+			return &g_array_index (sys->hangs, Hang, i);
+	hang.k = g_new0 (gdouble, 36 * strand->n);
+	g_array_append_val (sys->hangs, hang);
+	return &g_array_index (sys->hangs, Hang, sys->hangs->len - 1u);
+}
+
+/* - Ja^T H Jb of a strand that touches a body */
+static void
+add_touch_columns (const SoftTouch *touch,
+                   gdouble         *out)
+{
+	const SoftStrand *strand = touch->a.on.strand.strand;
+	const guint       node = touch->a.on.strand.node - strand->first;
+	guint             c, i, k;
+
+	for (c = 0; c < 6; c++)
+	{
+		gdouble way[3] = { 0.0, 0.0, 0.0 }, one[3] = { 0.0, 0.0, 0.0 }, f[3], t[3];
+
+		if (c < 3)
+			way[c] = 1.0;
+		else
+		{
+			one[c - 3] = 1.0;
+			soft_cross (one, touch->arms[1], way);
+		}
+		soft_matrix_apply (touch->h, way, f);
+		soft_cross (touch->arms[0], f, t);
+		for (i = 0; i < 2; i++)
+		{
+			const gdouble w = i == 0 ? 1.0 - touch->a.on.strand.share : touch->a.on.strand.share;
+			const guint   own = w > 0.0 ? _lrg_soft_strand_free (strand, node + i) : 0u;
+
+			for (k = 0; k < 3; k++)
+			{
+				if ((own & 1u) != 0)
+					out[6 * (6 * (node + i) + k) + c] -= w * f[k];
+				if ((own & 2u) != 0)
+					out[6 * (6 * (node + i) + 3 + k) + c] -= w * t[k];
+			}
+		}
+	}
+}
+
 /* FALSE when a matrix was no good */
 static gboolean
 factor (System *sys)
 {
 	const guint nb = sys->island->guests->len;
 	gdouble    *s = sys->schur;
-	guint       i, j, k, e, f;
+	guint       i, i2, j, k, e, f, first, held;
 
 	g_array_set_size (sys->hangs, 0);
 	memset (s, 0, (sys->dense ? 36 * nb * nb : 36 * nb) * sizeof *s);
@@ -940,8 +1044,6 @@ factor (System *sys)
 	for (i = 0; i < sys->island->units->len; i++)
 	{
 		Unit *unit = &sys->units[g_array_index (sys->island->units, guint, i)];
-		Hang  hang = { unit->strand, unit->rods, { NULL, NULL } };
-
 		if (unit->strand == NULL)
 		{
 			if (!_lrg_soft_body_factor (unit->body))
@@ -950,31 +1052,47 @@ factor (System *sys)
 		}
 		if (!_lrg_soft_strand_factor (unit->rods, unit->strand))
 			return FALSE;
-		for (e = 0; e < 2; e++)
+		first = sys->hangs->len;
+		for (e = 0, held = 0; e < 2; e++)
 			if (unit->strand->hold[e].how != LRG_SOFT_HOLD_FREE && unit->strand->guest[e] != NULL && unit->strand->guest[e]->moves)
 			{
-				hang.w[e] = g_new (gdouble, 36 * unit->strand->n);
-				_lrg_soft_strand_port (unit->rods, unit->strand, e, hang.w[e]);
-				_lrg_soft_strand_solve (unit->rods, unit->strand, hang.w[e], 6);
-			}
-		if (hang.w[0] == NULL && hang.w[1] == NULL)
-			continue;
-		g_array_append_val (sys->hangs, hang);
-		if (hang.w[0] != NULL && hang.w[1] != NULL && unit->strand->n == 2)
-			sys->direct = FALSE;
-		for (e = 0; e < 2; e++)
-			for (f = 0; f < 2; f++)
-			{
-				gdouble     back[36] = { 0.0 };
-				const guint a = hang.w[e] != NULL ? (unit->strand->guest[e]->at - sys->bodies) / 6u : 0u;
-				const guint b = hang.w[f] != NULL ? (unit->strand->guest[f]->at - sys->bodies) / 6u : 0u;
+				Hang               *hang = find_hang (sys, first, unit->strand, unit->strand->guest[e]);
+				g_autofree gdouble *port = g_new (gdouble, 36 * unit->strand->n);
 
-				if (hang.w[e] == NULL || hang.w[f] == NULL || (!sys->dense && a != b))
+				_lrg_soft_strand_port (unit->rods, unit->strand, e, port);
+				for (j = 0; j < 36 * unit->strand->n; j++)
+					hang->k[j] += port[j];
+				held++;
+			}
+		/* two bodies with nothing between them that moves by itself */
+		if (held == 2 && unit->strand->n == 2)
+			sys->direct = FALSE;
+		for (j = 0; j < sys->by_strand->len; j++)
+		{
+			const SoftTouch *touch = g_array_index (sys->by_strand, SoftTouch *, j);
+
+			if (touch->on && touch->a.on.strand.strand == unit->strand)
+				add_touch_columns (touch, find_hang (sys, first, unit->strand, touch->b.on.body.guest)->k);
+		}
+		for (i2 = first; i2 < sys->hangs->len; i2++)
+		{
+			Hang *hang = &g_array_index (sys->hangs, Hang, i2);
+
+			hang->w = g_memdup2 (hang->k, 36 * unit->strand->n * sizeof (gdouble));
+			_lrg_soft_strand_solve (unit->rods, unit->strand, hang->w, 6);
+		}
+		for (e = first; e < sys->hangs->len; e++)
+			for (f = first; f < sys->hangs->len; f++)
+			{
+				const Hang *one = &g_array_index (sys->hangs, Hang, e), *other = &g_array_index (sys->hangs, Hang, f);
+				const guint a = (one->guest->at - sys->bodies) / 6u, b = (other->guest->at - sys->bodies) / 6u;
+
+				if (!sys->dense && a != b)
 					continue;
-				_lrg_soft_strand_port_back (unit->rods, unit->strand, e, hang.w[f], 6, back);
-				for (j = 0; j < 6; j++)
-					for (k = 0; k < 6; k++)
-						s[sys->dense ? 6 * nb * (6 * a + j) + 6 * b + k : 36 * a + 6 * j + k] -= back[6 * j + k];
+				for (i2 = 0; i2 < 6 * unit->strand->n; i2++)
+					for (j = 0; j < 6; j++)
+						for (k = 0; k < 6; k++)
+							s[sys->dense ? 6 * nb * (6 * a + j) + 6 * b + k : 36 * a + 6 * j + k] -= one->k[6 * i2 + j] * other->w[6 * i2 + k];
 			}
 	}
 	if (sys->dense)
@@ -1028,7 +1146,18 @@ is_enough (const System *sys,
 		off = MAX (off, fabs (sys->z[i]));
 		way = MAX (way, fabs (sys->x[i]));
 	}
-	return off < MAX (QUIET_ERROR * b, 3e-3 * way);
+	if (off >= MAX (QUIET_ERROR * b, 3e-3 * way))
+		return FALSE;
+	/* a body is heavy and what it lies on is hard: what is left over there is held against
+	 * its mass alone */
+	for (i = 0; i < sys->island->guests->len; i++)
+	{
+		const SoftGuest *guest = g_array_index (sys->island->guests, SoftGuest *, i);
+
+		if (soft_length (sys->r + guest->at) * b * b / guest->mass > MAX (QUIET_ERROR * b, 3e-3 * way))
+			return FALSE;
+	}
+	return TRUE;
 }
 
 /* x = - A^-1 g */
@@ -1340,7 +1469,7 @@ do_substep (System         *sys,
 			SoftTouch *touch = g_array_index (island->touches, SoftTouch *, i);
 
 			look_at_touch (touch, step, sys->g);
-			if (touch->on && !touch->lone)
+			if (touch->on && !touch->lone && !(touch->a.kind == SOFT_SIDE_STRAND && touch->b.kind == SOFT_SIDE_BODY))
 				sys->direct = FALSE;
 		}
 		for (i = 0; i < island->units->len; i++)
@@ -1364,10 +1493,36 @@ do_substep (System         *sys,
 		if (!factor (sys))
 			return FALSE;
 		solve (sys, run->world->rounds, step->b);
+		for (i = 0; i < island->touches->len; i++)
+		{
+			SoftTouch *touch = g_array_index (island->touches, SoftTouch *, i);
+			gdouble    a[3], b[3];
+
+			if (!touch->on)
+			{
+				touch->stays = FALSE;
+				continue;
+			}
+			find_way (&touch->a, touch->arms[0], sys->x, a);
+			find_way (&touch->b, touch->arms[1], sys->x, b);
+			touch->stays = touch->gap + soft_dot (touch->now, a) - soft_dot (touch->now, b) < 0.0;
+		}
 		keep_momentum (sys, step);
 		by = move_all (sys, step);
-		if (by < 1e-5)
+		if (look + 1u < looks && by < 1e-5)
 			break;
+		/* who touches whom has to be right, or things would stick together and be thrown
+		 * aside.  Strands and bodies are hardest on each other, and there a few more looks are
+		 * cheap, for all is solved at once. */
+		if (look + 1u == looks && looks < (sys->direct ? MOST_LOOKS : MOST_ROUGH) && looks > 1u)
+		{
+			for (i = 0; i < island->touches->len && is_settled (g_array_index (island->touches, SoftTouch *, i), sys->direct); i++)
+				;
+			/* and what is turned by a solution is stretched by the square of that, which is a
+			 * lot to something hard */
+			if (i < island->touches->len || by > sys->fine)
+				looks++;
+		}
 	}
 	return TRUE;
 }
@@ -1487,7 +1642,7 @@ find_velocity (const SoftSide *side,
 }
 
 /* A ball that strikes the floor is there for less than a frame.  How many substeps it
- * takes to see that: one for each 1.5 radians of the swing that it is. */
+ * takes to see that: one for each 1.2 radians of the swing that it is. */
 static guint
 count_substeps (Island *island,
                 guint   usual,
@@ -1530,7 +1685,7 @@ count_substeps (Island *island,
 				fastest = MAX (fastest, pace);
 			}
 	}
-	return CLAMP ((guint) ceil (dt * sqrt (fastest) / 1.5), usual, MAX (usual, MOST_IN_HIT));
+	return CLAMP ((guint) ceil (dt * sqrt (fastest) / 1.2), usual, MAX (usual, MOST_IN_HIT));
 }
 
 static void
@@ -1547,6 +1702,15 @@ run_island (gpointer data,
 	gboolean      fresh = FALSE;
 	guint         i, s;
 
+	/* however far away: a stiff cage is no longer safe when sound goes through more than
+	 * MOST_CELLS_A_STEP of its cubes in one of them (measured: 14 throw it about) */
+	for (i = 0; i < island->units->len; i++)
+	{
+		const LrgSoftBody *body = g_array_index (run->units, Unit, g_array_index (island->units, guint, i)).body;
+
+		if (body != NULL)
+			n = MAX (n, (guint) MIN (ceil (run->dt * sqrt (body->numbers.stiffness / body->numbers.density) / (MOST_CELLS_A_STEP * body->size)), 16.0));
+	}
 	if (island->detail > 0.5)
 		n = count_substeps (island, n, run->dt);
 	sys.island = island;
@@ -1589,7 +1753,23 @@ run_island (gpointer data,
 			sys.floats = sys.floats && unit->strand->hold[s].how == LRG_SOFT_HOLD_FREE;
 	}
 	sys.dense = island->guests->len <= MOST_DENSE;
+	sys.fine = G_MAXDOUBLE;
+	for (i = 0; i < island->units->len; i++)
+	{
+		const LrgSoftBody *body = sys.units[g_array_index (island->units, guint, i)].body;
+
+		if (body != NULL)
+			sys.fine = MIN (sys.fine, sqrt (FINE_SPEED / sqrt (body->numbers.stiffness / body->numbers.density)));
+	}
 	sys.schur = g_new (gdouble, MAX (36 * island->guests->len * (sys.dense ? island->guests->len : 1u), 1u));
+	sys.by_strand = g_array_new (FALSE, FALSE, sizeof (SoftTouch *));
+	for (i = 0; i < island->touches->len; i++)
+	{
+		SoftTouch *touch = g_array_index (island->touches, SoftTouch *, i);
+
+		if (touch->a.kind == SOFT_SIDE_STRAND && touch->b.kind == SOFT_SIDE_BODY && touch->b.on.body.guest->moves)
+			g_array_append_val (sys.by_strand, touch);
+	}
 	sys.hangs = g_array_new (FALSE, FALSE, sizeof (Hang));
 	g_array_set_clear_func (sys.hangs, clear_hang);
 	sys.g = g_new (gdouble, 6 * (gsize) sys.n);
@@ -1599,6 +1779,14 @@ run_island (gpointer data,
 	sys.p = sys.z + sys.n;
 	sys.ap = sys.p + sys.n;
 	step.h = run->dt / n;
+	/* cloth and rope come with a place and a speed alone: as if they had flown on evenly */
+	for (i = 0; i < island->grains->len; i++)
+		for (s = 0; s < 3; s++)
+		{
+			SoftGrain *grain = g_array_index (island->grains, SoftGrain *, i);
+
+			grain->x1[s] = grain->x[s] - step.h * grain->v[s];
+		}
 	for (s = 0; s < n; s++)
 	{
 		step.at = (s + 1.0) / n;
@@ -1611,6 +1799,7 @@ run_island (gpointer data,
 	g_free (sys.schur);
 	g_free (sys.g);
 	g_array_unref (sys.hangs);
+	g_array_unref (sys.by_strand);
 }
 
 /* ==== finding what touches ==== */
@@ -1748,10 +1937,13 @@ compare_touches (gconstpointer a,
 	return x < y ? -1 : x > y;
 }
 
-/* what it knew of itself in the frame before */
+/* What it knew of itself in the frame before.  @gap is what it is by how it lies now: for
+ * what is bent that is found anew each frame and never quite the same, and a touch that
+ * was suddenly deeper would throw the two apart with more than they came with. */
 static void
 remember (SoftTouch    *touch,
-          const GArray *before)
+          const GArray *before,
+          gdouble       gap)
 {
 	guint low = 0, high = before != NULL ? before->len : 0;
 
@@ -1768,6 +1960,8 @@ remember (SoftTouch    *touch,
 		{
 			memcpy (touch->slip, was->slip, sizeof touch->slip);
 			touch->slides = was->slides;
+			if (was->on)
+				touch->kept = MAX (0.9 * (MIN (was->gap, 0.0) - gap), 0.0);
 			return;
 		}
 	}
@@ -1798,7 +1992,7 @@ add_body_touch (GArray        *touches,
 	touch->hold = partner->hold;
 	touch->slide = partner->slide;
 	touch->key = ((guint64) guest->number << 32) | index;
-	remember (touch, before);
+	remember (touch, before, -depth);
 	g_array_append_val (touches, *touch);
 }
 
@@ -1919,7 +2113,7 @@ detect (gpointer data,
 				touch.hold = partner->hold;
 				touch.slide = partner->slide;
 				touch.key = ((guint64) partner->guest->number << 32) | (0x40000000u + i);
-				remember (&touch, unit->before);
+				remember (&touch, unit->before, -touch.thick);
 				g_array_append_val (touches, touch);
 			}
 		}
@@ -2285,8 +2479,10 @@ free_cell (gpointer data)
 	g_array_unref (data);
 }
 
+/* @least: how long what is looked up in it is, at least */
 static Grid *
-make_grid (GArray *units)
+make_grid (GArray  *units,
+           gdouble  least)
 {
 	Grid   *grid = g_new0 (Grid, 1);
 	guint   u, i, k, index = 0;
@@ -2313,7 +2509,7 @@ make_grid (GArray *units)
 			g_array_append_val (grid->bits, bit);
 		}
 	}
-	grid->size = MAX (grid->size, 1e-4);
+	grid->size = MAX (0.5 * grid->size + 0.5 * least, MAX (grid->size, 1e-4));
 	for (i = 0; i < grid->bits->len; i++)
 	{
 		const Bit *bit = &g_array_index (grid->bits, Bit, i);
@@ -2392,9 +2588,10 @@ side_of_bit (const Bit *bit,
 static void
 keep_touch (LrgSoftWorld *self,
             GArray       *cross,
-            SoftTouch    *touch)
+            SoftTouch    *touch,
+            gdouble       gap)
 {
-	remember (touch, self->cross);
+	remember (touch, self->cross, gap);
 	g_array_append_val (cross, *touch);
 }
 
@@ -2447,7 +2644,7 @@ detect_strands (LrgSoftWorld *self,
 				touch.thick = room;
 				find_friction (self, LRG_SOFT_THING (a->rods), LRG_SOFT_THING (b->rods), 0, &touch.hold, &touch.slide);
 				touch.key = ((guint64) (1u + a->index) << 32) | (1u + b->index);
-				keep_touch (self, cross, &touch);
+				keep_touch (self, cross, &touch, far - room);
 			}
 		}
 	}
@@ -2488,7 +2685,7 @@ detect_strand_in_body (LrgSoftWorld *self,
 		touch.thick = rods->radius[node] + depth;
 		find_friction (self, one->thing, other->thing, 0, &touch.hold, &touch.slide);
 		touch.key = ((guint64) (0x40000000u + node) << 32) | (other->body->unit << 8);
-		keep_touch (self, cross, &touch);
+		keep_touch (self, cross, &touch, -touch.thick);
 	}
 }
 
@@ -2519,7 +2716,7 @@ detect_skin_in_body (LrgSoftWorld *self,
 		touch.thick = depth;
 		find_friction (self, one->thing, other->thing, 0, &touch.hold, &touch.slide);
 		touch.key = ((guint64) (0x80000000u + (one->body->unit << 16) + i) << 32) | other->body->unit;
-		keep_touch (self, cross, &touch);
+		keep_touch (self, cross, &touch, -touch.thick);
 	}
 }
 
@@ -2551,10 +2748,11 @@ detect_grain (LrgSoftWorld *self,
 		touch.b.kind = SOFT_SIDE_CELL;
 		touch.b.on.cell.body = unit->body;
 		touch.thick = radius + depth;
+		touch.apart = -depth - radius;
 		touch.hold = self->hold;
 		touch.slide = self->slide;
 		touch.key = ((guint64) (0xC0000000u + number) << 32) | u;
-		keep_touch (self, cross, &touch);
+		keep_touch (self, cross, &touch, -touch.thick);
 	}
 	for (c = 0; grid != NULL && c < 27; c++)
 	{
@@ -2581,6 +2779,7 @@ detect_grain (LrgSoftWorld *self,
 				off[k] -= share * way[k];
 			far = soft_length (off);
 			touch.thick = radius + bit->rods->radius[bit->node];
+			touch.apart = far - touch.thick;
 			if (far > touch.thick + reach || far < 1e-9)
 				continue;
 			touch.a.kind = SOFT_SIDE_GRAIN;
@@ -2591,7 +2790,64 @@ detect_grain (LrgSoftWorld *self,
 			touch.hold = self->hold;
 			touch.slide = self->slide;
 			touch.key = ((guint64) (0xE0000000u + number) << 32) | bit->index;
-			keep_touch (self, cross, &touch);
+			keep_touch (self, cross, &touch, touch.apart);
+		}
+	}
+}
+
+/* A rope has points far apart, and a rod fits between them: both ends of a piece that runs
+ * into one are kept off it. */
+static void
+detect_rope_piece (LrgSoftWorld *self,
+                   SoftGrain    *one,
+                   SoftGrain    *other,
+                   gdouble       radius,
+                   gdouble       reach,
+                   Grid         *grid,
+                   guint         number,
+                   GArray       *cross)
+{
+	gdouble p[6], middle[3];
+	guint   c, i, k, e;
+
+	memcpy (p, one->x, sizeof one->x);
+	memcpy (p + 3, other->x, sizeof other->x);
+	for (k = 0; k < 3; k++)
+		middle[k] = 0.5 * (p[k] + p[3 + k]);
+	for (c = 0; c < 27; c++)
+	{
+		const guint64 name = name_cell ((gint) floor (middle[0] / grid->size) + (gint) (c % 3u) - 1, (gint) floor (middle[1] / grid->size) + (gint) (c / 3u % 3u) - 1,
+		                                (gint) floor (middle[2] / grid->size) + (gint) (c / 9u) - 1);
+		const GArray *cell = g_hash_table_lookup (grid->cells, &name);
+
+		for (i = 0; cell != NULL && i < cell->len; i++)
+		{
+			const Bit *bit = &g_array_index (grid->bits, Bit, g_array_index (cell, guint, i));
+			gdouble    way[3], s, t, far, room;
+
+			if (!_lrg_soft_thing_look (LRG_SOFT_THING (bit->rods))->others)
+				continue;
+			far = find_nearest (p, bit->rods->x + 3 * bit->node, &s, &t, way);
+			room = radius + bit->rods->radius[bit->node];
+			/* its points are looked at by themselves */
+			if (far > room + reach || far < 1e-9 || s <= 0.0 || s >= 1.0)
+				continue;
+			for (e = 0; e < 2; e++)
+			{
+				SoftTouch touch = { 0 };
+
+				touch.a.kind = SOFT_SIDE_GRAIN;
+				touch.a.on.grain = e == 0 ? one : other;
+				side_of_bit (bit, t, &touch.b);
+				for (k = 0; k < 3; k++)
+					touch.normal[k] = way[k] / far;
+				touch.thick = room;
+				touch.apart = far - room;
+				touch.hold = self->hold;
+				touch.slide = self->slide;
+				touch.key = ((guint64) (0xF0000000u + 2u * number + e) << 32) | bit->index;
+				keep_touch (self, cross, &touch, touch.apart);
+			}
 		}
 	}
 }
@@ -2930,7 +3186,7 @@ gather_grains (LrgSoftWorld *self,
 			for (k = 0; k < 3; k++)
 			{
 				grain.x[k] = x[3 * i + k];
-				grain.v[k] = grain.v1[k] = grain.start_v[k] = v[3 * i + k];
+				grain.v[k] = grain.v1[k] = v[3 * i + k];
 				grain.weight[k] = gravity[k];
 			}
 			g_array_append_val (grains, grain);
@@ -2957,7 +3213,7 @@ gather_grains (LrgSoftWorld *self,
 			for (k = 0; k < 3; k++)
 			{
 				grain.x[k] = x[3 * i + k];
-				grain.v[k] = grain.v1[k] = grain.start_v[k] = known ? (x[3 * i + k] - g_array_index (in->last, gfloat, 3 * i + k)) / dt : 0.0;
+				grain.v[k] = grain.v1[k] = known ? (x[3 * i + k] - g_array_index (in->last, gfloat, 3 * i + k)) / dt : 0.0;
 				grain.weight[k] = self->gravity[k];
 			}
 			g_array_append_val (grains, grain);
@@ -2968,9 +3224,10 @@ gather_grains (LrgSoftWorld *self,
 	return grains;
 }
 
+/* What a point of cloth or rope runs into.  Cloth keeps itself off that: it is stiff, and a
+ * push for one corner alone is gone after a few of its own substeps. */
 static void
-give_back_grains (GPtrArray *islands,
-                  gdouble    dt)
+give_back_grains (GPtrArray *islands)
 {
 	guint i, j, k;
 
@@ -2978,23 +3235,34 @@ give_back_grains (GPtrArray *islands,
 	{
 		const Island *island = g_ptr_array_index (islands, i);
 
+		for (j = 0; j < island->touches->len; j++)
+		{
+			const SoftTouch *touch = g_array_index (island->touches, SoftTouch *, j);
+			SoftGrain       *grain = touch->a.on.grain;
+			gdouble          b[3];
+
+			if (touch->a.kind != SOFT_SIDE_GRAIN)
+				continue;
+			if (grain->kept && touch->apart >= grain->near)
+				continue;
+			find_place (&touch->b, b);
+			grain->kept = TRUE;
+			grain->near = touch->apart;
+			grain->holds = MIN (touch->slide, 1.0);
+			for (k = 0; k < 3; k++)
+				grain->plane[k] = (gfloat) touch->now[k];
+			grain->plane[3] = (gfloat) (soft_dot (touch->now, b) + touch->thick);
+		}
 		for (j = 0; j < island->grains->len; j++)
 		{
 			const SoftGrain *grain = g_array_index (island->grains, SoftGrain *, j);
-			gfloat           change[3];
 
-			for (k = 0; k < 3; k++)
-				change[k] = (gfloat) (grain->v[k] - grain->start_v[k] - grain->weight[k] * dt);
-			if (!isfinite (change[0]) || !isfinite (change[1]) || !isfinite (change[2]))
+			if (!grain->kept)
 				continue;
 			if (LRG_IS_CLOTH (grain->owner))
-			{
-				for (k = 0; k < 3; k++)
-					change[k] *= (gfloat) grain->mass;
-				lrg_cloth_apply_impulse (LRG_CLOTH (grain->owner), grain->index, change);
-			}
+				(void) lrg_cloth_set_vertex_plane (LRG_CLOTH (grain->owner), grain->index, grain->plane);
 			else
-				lrg_rope_push (LRG_ROPE (grain->owner), grain->index, change, (gfloat) dt);
+				(void) lrg_rope_set_point_plane (LRG_ROPE (grain->owner), grain->index, grain->plane, (gfloat) grain->holds);
 		}
 	}
 }
@@ -3052,7 +3320,7 @@ rest (LrgSoftWorld *self,
       GArray       *units,
       Island       *island)
 {
-	gboolean quiet = !island->broke;
+	gboolean quiet = !island->broke && island->grains->len == 0;       /* cloth and rope never sleep */
 	guint    i, k;
 
 	for (i = 0; i < island->units->len; i++)
@@ -3132,6 +3400,36 @@ is_disturbed (const GArray *partners,
 	return FALSE;
 }
 
+/* cloth or a rope is there */
+static gboolean
+is_draped (LrgSoftWorld    *self,
+           const SoftThing *it)
+{
+	guint c, i, k;
+
+	for (c = 0; c < self->cloths->len + self->ropes->len; c++)
+	{
+		gdouble low[3] = { G_MAXDOUBLE, G_MAXDOUBLE, G_MAXDOUBLE }, high[3] = { -G_MAXDOUBLE, -G_MAXDOUBLE, -G_MAXDOUBLE };
+		guint   n = 0;
+		const gfloat *x = c < self->cloths->len ? lrg_cloth_get_positions (g_ptr_array_index (self->cloths, c), &n) : NULL;
+
+		if (c >= self->cloths->len)
+		{
+			x = lrg_rope_get_points (g_array_index (self->ropes, RopeIn, c - self->cloths->len).rope, &n);
+			n *= 3;
+		}
+		for (i = 0; x != NULL && i < n; i++)
+		{
+			k = i % 3u;
+			low[k] = MIN (low[k], x[i]);
+			high[k] = MAX (high[k], x[i]);
+		}
+		if (n > 0 && boxes_meet (it->low, it->high, low, high, 0.05))
+			return TRUE;
+	}
+	return FALSE;
+}
+
 static void
 clear_unit (gpointer data)
 {
@@ -3153,12 +3451,14 @@ do_frame (LrgSoftWorld *self,
 	Grid                *grid = NULL;
 	gdouble              fall = soft_length (self->gravity) * dt * dt;
 	gboolean             among = FALSE;
+	gdouble              longest = 0.0;
 	Run                  run = { self, units, NULL, dt };
 	guint                t, i, j;
 
 	g_array_set_clear_func (units, clear_unit);
 	self->frame++;
 	memset (&self->report, 0, sizeof self->report);
+	self->report.stiffness = 1.0;
 	memcpy (self->laws.gravity, self->gravity, sizeof self->gravity);
 	self->laws.air = self->air;
 	/* somebody who hears of a break may take things away */
@@ -3271,12 +3571,26 @@ do_frame (LrgSoftWorld *self,
 			}
 		}
 	}
+	for (t = 0; t < things->len; t++)
+	{
+		LrgSoftThing *thing = g_ptr_array_index (things, t);
+		SoftThing    *it = _lrg_soft_thing_look (thing);
+
+		if (it->others && it->measured && lrg_soft_thing_is_asleep (thing) && is_draped (self, it))
+			lrg_soft_thing_wake (thing);
+	}
 	if (units->len == 0)
 		goto out;
 	spread_work (self, detect, &run, units->len);
 	/* soft things among each other */
 	cross = g_array_new (FALSE, FALSE, sizeof (SoftTouch));
 	grains = gather_grains (self, units, dt);
+	for (i = 0; i < self->ropes->len; i++)
+	{
+		LrgRope *rope = g_array_index (self->ropes, RopeIn, i).rope;
+
+		longest = MAX (longest, 1.2 * lrg_rope_get_length (rope) / (lrg_rope_get_point_count (rope) - 1.0));
+	}
 	{
 		LrgSoftThing *first = NULL;
 
@@ -3292,7 +3606,7 @@ do_frame (LrgSoftWorld *self,
 	}
 	if (among)
 	{
-		grid = make_grid (units);
+		grid = make_grid (units, longest);
 		detect_strands (self, grid, cross);
 	}
 	for (i = 0; i < units->len; i++)
@@ -3326,6 +3640,8 @@ do_frame (LrgSoftWorld *self,
 				if ((GObject *) g_array_index (self->ropes, RopeIn, j).rope == grain->owner)
 					radius = g_array_index (self->ropes, RopeIn, j).radius;
 		detect_grain (self, grain, radius, reach, units, grid, i, cross);
+		if (grid != NULL && LRG_IS_ROPE (grain->owner) && i + 1u < grains->len && (grain + 1)->owner == grain->owner && (grain + 1)->index == grain->index + 1u)
+			detect_rope_piece (self, grain, grain + 1, radius, reach, grid, i, cross);
 	}
 	free_grid (grid);
 	g_array_sort (cross, compare_touches);
@@ -3342,11 +3658,18 @@ do_frame (LrgSoftWorld *self,
 			self->report.n_touches += g_array_index (island->touches, SoftTouch *, j)->on;
 		if (island->broke)
 			lrg_debug (LRG_LOG_DOMAIN_PHYSICS, "a soft thing was put back: it could not be solved");
+		for (j = 0; j < island->units->len; j++)
+		{
+			const LrgSoftBody *body = g_array_index (units, Unit, g_array_index (island->units, guint, j)).body;
+
+			if (body != NULL)
+				self->report.stiffness = MIN (self->report.stiffness, body->tame);
+		}
 		rest (self, units, island);
 		if (self->physics != NULL)
 			give_back (self, island, dt);
 	}
-	give_back_grains (islands, dt);
+	give_back_grains (islands);
 	g_array_unref (self->cross);
 	self->cross = cross;
 	/* the copies are gone after this */

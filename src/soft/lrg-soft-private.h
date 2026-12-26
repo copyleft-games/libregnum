@@ -85,6 +85,15 @@ soft_quat_normalize (gdouble *q)
 		q[3] = 1.0;
 }
 
+/* for what was saved: as it is, to the last bit, unless it is no turn at all */
+static inline gboolean
+soft_quat_is_good (const gdouble *q)
+{
+	const gdouble size = q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3];
+
+	return fabs (size - 1.0) < 1e-9;
+}
+
 /* the turn by the vector @r, radians */
 static inline void
 soft_quat_exp (const gdouble *r,
@@ -575,6 +584,7 @@ struct _LrgSoftBody
 	gdouble   swing[2];
 	gdouble   lowest;
 	gdouble   h;
+	gdouble   tame;          /* its stiffness by that of its material, 1 unless that is too much */
 	gdouble   b;             /* of this step */
 	gdouble   slow;          /* damping by stiffness in this step */
 	gdouble   busy;
@@ -594,6 +604,8 @@ struct _LrgSoftBody
 	gboolean  recovers;
 };
 
+/* measured with blocks that tumble: 20 cubes a step hold, 30 mostly */
+#define SOFT_MOST_CELLS   (20.0)
 /* the largest Poisson's ratio that is worked out */
 #define SOFT_MOST_POISSON (0.49)
 
@@ -656,11 +668,14 @@ typedef struct
 	guint    index;
 	gdouble  mass;
 	gdouble  x[3], v[3], xs[3], vh[3], x1[3], v1[3];
-	gdouble  start_v[3];
 	gdouble  block[9];       /* its block, then the inverse of that */
 	gdouble  g[12];          /* what pulls at it, and its block as it was */
 	guint    at;
 	gdouble  weight[3];      /* gravity as it has it */
+	gfloat   plane[4];       /* what it is kept off: the nearest of all it may run into */
+	gdouble  near;           /* m from there to that thing itself */
+	gdouble  holds;
+	gboolean kept;
 } SoftGrain;
 
 typedef struct
@@ -681,6 +696,7 @@ typedef struct
 	SoftSide a, b;
 	gdouble  normal[3];      /* from b to a; in the space of a body that is b */
 	gdouble  thick;          /* m between the two when they touch */
+	gdouble  apart;          /* m that they were apart when they were found; only of grains */
 	gdouble  firm;           /* N/m */
 	gdouble  hold;           /* friction */
 	gdouble  slide;
@@ -688,8 +704,12 @@ typedef struct
 	gdouble  slipped[3];     /* the same at the start of the substep */
 	gdouble  before[3];      /* a - b then */
 	gdouble  ease;           /* m let through, so that what starts inside comes out slowly */
+	gdouble  kept;           /* m let through because it was not so deep a frame ago */
+	gdouble  gap;            /* m, when it was looked at last */
 	gboolean slides;
 	gboolean on;
+	gboolean stays;          /* it would still be pressed where the last solution takes it */
+	gdouble  went;           /* m it had slid when it was looked at; 0: it holds */
 	gboolean lone;           /* the other side does not move, and the matrix of the first has it */
 	gdouble  force[3];       /* N on a */
 	gdouble  h[9];           /* its matrix */
