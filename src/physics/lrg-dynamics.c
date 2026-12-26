@@ -129,10 +129,12 @@ typedef struct
 	guint                proxy;
 	GArray              *debug_mesh;
 	GArray              *riders;         /* DynRider; NULL for nearly all */
-	gfloat               was_v[3];       /* as the substep began; only while losses are counted */
+	gfloat               was_v[3];       /* before anybody pushed in this substep; only while losses are counted */
 	gfloat               was_w[3];
 	gfloat               then_v[3];      /* once weight, forces and damping have done theirs */
 	gfloat               then_w[3];
+	gfloat               got[3];         /* N s and N m s from contacts and joints */
+	gfloat               got_turn[3];
 	gfloat               effusivity;     /* J/(m2 K s^1/2); 0: nobody said */
 	gdouble              rubbed;         /* J of what it lost with others that is its share */
 	gdouble              struck;
@@ -3777,9 +3779,48 @@ find_parting (const DynBody   *a,
 	return all;
 }
 
-/* What an impulse does to the energy of motion is that impulse times the mean of the speeds before and
- * after, whatever else pushes in the same substep (tests/proofs/, impulse_works_by_the_mean).  So
- * a crate that stands still loses nothing, though its weight is taken from it in each of them.  Two
+static void
+note_speeds (LrgDynamicsWorld *self)
+{
+	guint i;
+
+	for (i = 0; i < self->n_slots; i++)
+	{
+		copy3 (self->bodies[i].was_v, self->bodies[i].sb.linear_velocity);
+		copy3 (self->bodies[i].was_w, self->bodies[i].sb.angular_velocity);
+	}
+}
+
+/* what contacts and joints gave each, once they are solved */
+static void
+note_impulses (LrgDynamicsWorld *self)
+{
+	guint i, k;
+
+	for (i = 0; i < self->n_slots; i++)
+	{
+		DynBody *body = &self->bodies[i];
+		gfloat   inertia[9], turned[3];
+
+		memset (body->got, 0, sizeof body->got);
+		memset (body->got_turn, 0, sizeof body->got_turn);
+		if (!body->used || !body_dynamic (body) || body->sleeping)
+			continue;
+		for (k = 0; k < 3u; k++)
+		{
+			body->got[k] = (body->sb.linear_velocity[k] - body->then_v[k]) / body->sb.inv_mass;
+			turned[k] = body->sb.angular_velocity[k] - body->then_w[k];
+		}
+		if (lrg_dyn_mat3_invert (body->sb.inv_inertia, inertia))
+			lrg_dyn_mat3_mul_vec (inertia, turned, body->got_turn);
+	}
+}
+
+/* What impulses do to the energy of motion is each of them times the mean of the speeds before the first
+ * and after the last, in whatever order they come (tests/proofs/, impulses_work_by_the_mean).  Before
+ * and after are those of the whole substep, with what others push from "pre-substep" and "post-substep":
+ * a bed holds somebody up before weight and joints pull them down again, and by the speeds in between
+ * joints took 4 to 12 W of one who lay still.  So does a crate that stands still lose nothing.  Two
  * that rub share it by how fast each takes up warmth, a blow and what nobody knows by halves. */
 static void
 count_losses (LrgDynamicsWorld *self)
@@ -3791,20 +3832,12 @@ count_losses (LrgDynamicsWorld *self)
 	for (i = 0; i < self->n_slots; i++)
 	{
 		const DynBody *body = &self->bodies[i];
-		gfloat         inertia[9], turned[3], spun[3];
 
-		if (!body->used || !body_dynamic (body) || body->sleeping)
+		if (!body->used)
 			continue;
 		for (k = 0; k < 3u; k++)
-		{
-			all -= 0.5 / body->sb.inv_mass * ((gdouble) body->sb.linear_velocity[k] - body->then_v[k]) * ((gdouble) body->sb.linear_velocity[k] + body->was_v[k]);
-			turned[k] = body->sb.angular_velocity[k] - body->then_w[k];
-		}
-		if (!lrg_dyn_mat3_invert (body->sb.inv_inertia, inertia))
-			continue;
-		lrg_dyn_mat3_mul_vec (inertia, turned, spun);
-		for (k = 0; k < 3u; k++)
-			all -= 0.5 * (gdouble) spun[k] * ((gdouble) body->sb.angular_velocity[k] + body->was_w[k]);
+			all -= 0.5 * body->got[k] * ((gdouble) body->sb.linear_velocity[k] + body->was_v[k]) +
+			       0.5 * body->got_turn[k] * ((gdouble) body->sb.angular_velocity[k] + body->was_w[k]);
 	}
 	for (i = 0; i < self->manifolds->len; i++)
 	{
@@ -4069,12 +4102,6 @@ substep (LrgDynamicsWorld *self,
 
 	/* 1. Forces and gravity into velocities. */
 	t_mark = self->debug_time ? g_get_monotonic_time () : 0;
-	if (G_UNLIKELY (self->counts_losses))
-		for (i = 0; i < self->n_slots; i++)
-		{
-			copy3 (self->bodies[i].was_v, self->bodies[i].sb.linear_velocity);
-			copy3 (self->bodies[i].was_w, self->bodies[i].sb.angular_velocity);
-		}
 	integrate_velocities (self, dt);
 	if (G_UNLIKELY (self->counts_losses))
 		for (i = 0; i < self->n_slots; i++)
@@ -4208,7 +4235,7 @@ substep (LrgDynamicsWorld *self,
 		note_pushes (self);
 
 	if (G_UNLIKELY (self->counts_losses))
-		count_losses (self);
+		note_impulses (self);
 
 	/* Whether a contact slides or holds decides on its friction next time. */
 	if (self->pair_func != NULL)
@@ -6868,11 +6895,18 @@ lrg_dynamics_world_step (LrgDynamicsWorld *self,
 	taken = 0;
 	while (taken < self->max_substeps && self->accumulator + 1.0e-6f >= self->fixed_dt)
 	{
+		/* somebody may switch it on in between: then from the next one on */
+		const gboolean counts = self->counts_losses;
+
+		if (G_UNLIKELY (counts))
+			note_speeds (self);
 		g_signal_emit (self, world_signals[SIGNAL_PRE_SUBSTEP], 0, self->fixed_dt);
 		substep (self, self->fixed_dt);
 		if (G_UNLIKELY (self->between != NULL))
 			g_array_set_size (self->between, 0);
 		g_signal_emit (self, world_signals[SIGNAL_POST_SUBSTEP], 0, self->fixed_dt);
+		if (G_UNLIKELY (counts))
+			count_losses (self);
 		self->accumulator -= self->fixed_dt;
 		taken++;
 	}
