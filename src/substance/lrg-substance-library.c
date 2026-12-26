@@ -999,6 +999,39 @@ _lrg_substance_library_build (LrgSubstanceLibrary  *self,
  * Materials
  * ========================================================================== */
 
+static __thread gboolean tells_later;
+
+void
+_lrg_substance_library_tell_later (gboolean later)
+{
+	tells_later = later;
+}
+
+typedef struct
+{
+	LrgSubstanceLibrary *library;
+	gchar               *problem;
+} Problem;
+
+static void
+problem_free (gpointer data)
+{
+	Problem *self = data;
+
+	g_object_unref (self->library);
+	g_free (self->problem);
+	g_free (self);
+}
+
+static gboolean
+on_problem_here (gpointer data)
+{
+	const Problem *self = data;
+
+	g_signal_emit (self->library, signals[SIGNAL_PROBLEM], 0, self->problem);
+	return G_SOURCE_REMOVE;
+}
+
 /* Tells of @problem once.  Not with the lock held. */
 static void
 tell (LrgSubstanceLibrary *self,
@@ -1012,6 +1045,15 @@ tell (LrgSubstanceLibrary *self,
 	if (!news)
 		return;
 	lrg_message (LRG_LOG_DOMAIN_CORE, "Materials: %s", problem);
+	if (tells_later)
+	{
+		Problem *told = g_new0 (Problem, 1);
+
+		told->library = g_object_ref (self);
+		told->problem = g_strdup (problem);
+		g_idle_add_full (G_PRIORITY_DEFAULT, on_problem_here, told, problem_free);
+		return;
+	}
 	g_signal_emit (self, signals[SIGNAL_PROBLEM], 0, problem);
 }
 
@@ -1144,7 +1186,7 @@ _lrg_substance_library_renew (LrgSubstanceLibrary *self,
 	doc = _lrg_substance_ref_doc (substance);
 	data = _lrg_substance_library_build (self, doc, &error);
 	if (data != NULL)
-		_lrg_substance_replace (substance, doc, data);
+		_lrg_substance_replace (substance, doc, data, FALSE);
 	g_rec_mutex_unlock (&self->lock);
 	if (data == NULL)
 		tell (self, error->message);
@@ -1228,7 +1270,7 @@ set_value (LrgSubstance  *self,
 	}
 	data = _lrg_substance_library_build (library, doc, error);
 	if (data != NULL)
-		differs = _lrg_substance_replace (self, doc, data);
+		differs = _lrg_substance_replace (self, doc, data, !aloud);
 	g_rec_mutex_unlock (&library->lock);
 	if (data == NULL)
 		return FALSE;
@@ -1425,7 +1467,7 @@ lrg_substance_library_refresh (LrgSubstanceLibrary *self)
 			_lrg_substance_doc_unref (loaded->read);
 			loaded->read = _lrg_substance_doc_ref (doc);
 		}
-		if (_lrg_substance_replace (loaded->substance, now, data))
+		if (_lrg_substance_replace (loaded->substance, now, data, FALSE))
 			g_ptr_array_add (changed, g_object_ref (loaded->substance));
 	}
 	for (i = 0; i < self->guests->len; i++)
@@ -1437,7 +1479,7 @@ lrg_substance_library_refresh (LrgSubstanceLibrary *self)
 
 		if (error != NULL)
 			g_ptr_array_add (problems, g_strdup (error->message));
-		if (data != NULL && _lrg_substance_replace (guest, doc, data))
+		if (data != NULL && _lrg_substance_replace (guest, doc, data, FALSE))
 			g_ptr_array_add (changed, g_object_ref (guest));
 	}
 	if (pairs)

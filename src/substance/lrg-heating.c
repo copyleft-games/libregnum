@@ -575,13 +575,21 @@ measure (const LrgHeating *self,
 	p->all = v;
 }
 
+/* what of it is switched on in @set, which stays as long as it is used */
+static void
+attend_to (LrgHeating    *self,
+           const gdouble *set)
+{
+	self->set = set;
+	self->melts = self->set[SET_MELTING] > 0.0 ? self->melts_at : HUGE_VAL;
+	self->lights = self->set[SET_CHARRING] > 0.0 ? self->lights_at : HUGE_VAL;
+}
+
 /* what of it is switched on now */
 static void
 attend (LrgHeating *self)
 {
-	self->set = _lrg_ageing_settings_get_values (self->settings);
-	self->melts = self->set[SET_MELTING] > 0.0 ? self->melts_at : HUGE_VAL;
-	self->lights = self->set[SET_CHARRING] > 0.0 ? self->lights_at : HUGE_VAL;
+	attend_to (self, _lrg_ageing_settings_get_values (self->settings));
 }
 
 void
@@ -624,6 +632,21 @@ lrg_heating_new (LrgSubstanceAskFunc ask,
                  gdouble             temperature,
                  guint               cells)
 {
+	return _lrg_heating_new_apart (ask, substance, destroy, shape, thickness, wetness, temperature, cells, NULL);
+}
+
+LrgHeating *
+_lrg_heating_new_apart (LrgSubstanceAskFunc ask,
+                        gpointer            substance,
+                        GDestroyNotify      destroy,
+                        LrgHeatShape        shape,
+                        gdouble             thickness,
+                        gdouble             wetness,
+                        gdouble             temperature,
+                        guint               cells,
+                        LrgAgeingSettings  *settings)
+{
+	gdouble     of_game[SET_N];
 	LrgHeating *self;
 	gdouble     across, outer;
 	guint       j;
@@ -637,9 +660,16 @@ lrg_heating_new (LrgSubstanceAskFunc ask,
 	self->thickness = ageing_within (thickness, 1e-7, 1e3);
 	temperature = ageing_within (ageing_or (temperature, ROOM), 1.0, 5000.0);
 	wetness = ageing_within (wetness, 0.0, 100.0);
-	self->settings = g_object_ref (lrg_ageing_settings_get_default ());
+	self->settings = g_object_ref (settings != NULL ? settings : lrg_ageing_settings_get_default ());
 	learn (self);
-	attend (self);
+	/* it begins by what is on in the game either way, or it would be cut into other cells */
+	if (settings != NULL)
+	{
+		_lrg_ageing_settings_look (lrg_ageing_settings_get_default (), of_game);
+		attend_to (self, of_game);
+	}
+	else
+		attend (self);
 	self->boil_heat = boil_heat_of (self, wetness);
 	across = self->shape == LRG_HEAT_PLATE ? self->thickness : 0.5 * self->thickness;
 	/* what conducts badly is hot outside and cold inside: layers of 1.5 mm, and of 0.8
@@ -670,6 +700,8 @@ lrg_heating_new (LrgSubstanceAskFunc ask,
 	lrg_heat_face_init (&self->faces[0], temperature, 5.0);
 	self->faces[1] = self->faces[0];
 	self->skin[0] = self->skin[1] = temperature;
+	if (settings != NULL)
+		attend (self);
 	return self;
 }
 
@@ -1590,6 +1622,14 @@ void
 lrg_heating_advance (LrgHeating *self,
                      gdouble     dt)
 {
+	_lrg_heating_advance (self, dt, NULL);
+}
+
+void
+_lrg_heating_advance (LrgHeating   *self,
+                      gdouble       dt,
+                      GCancellable *cancellable)
+{
 	gboolean was_cracked;
 	gboolean was[2];
 	guint    i;
@@ -1605,7 +1645,7 @@ lrg_heating_advance (LrgHeating *self,
 	was[0] = self->flaming[0];
 	was[1] = self->flaming[1];
 	/* a day at once is a rough day: no more than some two thousand steps */
-	for (i = 0; dt > 0.0 && self->n > 0; i++)
+	for (i = 0; dt > 0.0 && self->n > 0 && !g_cancellable_is_cancelled (cancellable); i++)
 	{
 		const gdouble longest = MAX (longest_step (self), dt / MAX (2000.0 - i, 1.0));
 		const gdouble now = dt > 1.0001 * longest ? dt / ceil (dt / longest - 1e-4) : dt;

@@ -144,7 +144,7 @@ speed_of (GObject *thing)
 }
 #+end_src
 
-Keep the answers and ask again when =lrg_substance_parts_get_generation()= is another number. =lrg_substance_part_get_state()= tells "off" from "nobody said anything". =lrg_substance_part_list()=, =lrg_substance_part_list_settings()= and =lrg_substance_part_describe()= are for editors. All of it belongs to the thread that steps the world.
+Keep the answers and ask again when =lrg_substance_parts_get_generation()= is another number. =lrg_substance_part_get_state()= tells "off" from "nobody said anything". =lrg_substance_part_list()=, =lrg_substance_part_list_settings()= and =lrg_substance_part_describe()= are for editors. Switching belongs to the thread that steps the world. What is on may be asked on any thread for no thing (=NULL=) or for one that is the asker's own; for things of a world, hand a worker the answers.
 
 ** What needs no switch
 :PROPERTIES:

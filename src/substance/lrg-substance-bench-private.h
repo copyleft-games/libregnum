@@ -18,13 +18,15 @@
 
 G_BEGIN_DECLS
 
+/* What is registered is read by workers too: its words are interned, and an option or a
+ * kind that was handed out stays in memory when it is taken away. */
 typedef struct
 {
-	gchar   *name;
-	gchar   *unit;               /* NULL: a word */
-	gchar   *word;
-	gchar   *choices;            /* nullable */
-	gchar   *meaning;
+	const gchar *name;
+	const gchar *unit;           /* NULL: a word */
+	const gchar *word;
+	const gchar *choices;        /* nullable */
+	const gchar *meaning;
 	gdouble  value;
 	gdouble  from;
 	gdouble  to;
@@ -32,12 +34,13 @@ typedef struct
 
 typedef struct
 {
-	gchar                *name;
-	gchar                *title;
-	gchar                *meaning;
+	const gchar          *name;
+	const gchar          *title;
+	const gchar          *meaning;
 	LrgSubstanceTestFunc  func;
 	gpointer              user_data;
 	GDestroyNotify        destroy;
+	gboolean              of_engine;     /* may run on any thread; one of a game may not */
 	GPtrArray            *options;       /* SubstanceTestOption */
 } SubstanceTestKind;
 
@@ -46,6 +49,13 @@ const SubstanceTestKind * _lrg_substance_test_find_kind (const gchar *kind);
 G_GNUC_INTERNAL
 const SubstanceTestOption * _lrg_substance_test_find_option (const SubstanceTestKind *kind,
                                                              const gchar             *option);
+/* What does the test @kind, as it is registered now: all three belong together. FALSE when
+ * there is none. */
+G_GNUC_INTERNAL
+gboolean _lrg_substance_test_get_call (const gchar           *kind,
+                                       LrgSubstanceTestFunc  *out_func,
+                                       gpointer              *out_user_data,
+                                       gboolean              *out_of_engine);
 G_GNUC_INTERNAL
 JsonObject * _lrg_substance_test_to_json (LrgSubstanceTest *self,
                                           guint             points);
@@ -83,6 +93,36 @@ G_GNUC_INTERNAL
 gint _lrg_substance_bench_match (LrgSubstanceTest *test,
                                  LrgMeasuredCurve *curve,
                                  gdouble          *out_scale);
+
+/* ---- for a worker ---- */
+
+/* Runs a test that has to be on the main thread, from another one, and waits for it. */
+typedef gboolean (*SubstanceBenchElsewhere) (LrgSubstanceBench  *bench,
+                                             const gchar        *kind,
+                                             LrgSubstance       *substance,
+                                             LrgSubstanceTest   *result,
+                                             gpointer            user_data,
+                                             GError            **error);
+
+/* a bench of its own with the same options, for another thread */
+G_GNUC_INTERNAL
+LrgSubstanceBench * _lrg_substance_bench_copy (LrgSubstanceBench *self);
+/* borrowed; nullable */
+G_GNUC_INTERNAL
+GCancellable * _lrg_substance_bench_get_cancellable (LrgSubstanceBench *self);
+/* From now on @bench is used on a worker: tests of a game, and those that ask laws of a
+ * game which are for the main thread only, go through @elsewhere. */
+G_GNUC_INTERNAL
+void _lrg_substance_bench_set_elsewhere (LrgSubstanceBench       *self,
+                                         SubstanceBenchElsewhere  elsewhere,
+                                         gpointer                 user_data);
+/* what @elsewhere does once it is on the main thread: fills @result */
+G_GNUC_INTERNAL
+gboolean _lrg_substance_bench_call (LrgSubstanceBench  *self,
+                                    const gchar        *kind,
+                                    LrgSubstance       *substance,
+                                    LrgSubstanceTest   *result,
+                                    GError            **error);
 
 /* the tests of the engine: lrg-substance-bench-tests.c, lrg-substance-bench-time.c */
 G_GNUC_INTERNAL

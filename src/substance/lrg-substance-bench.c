@@ -13,6 +13,7 @@
 #include <math.h>
 #include <string.h>
 
+#include "lrg-ageing-private.h"
 #include "lrg-substance-bench-private.h"
 #include "lrg-substance-library.h"
 #include "lrg-substance-private.h"
@@ -36,6 +37,10 @@ struct _LrgSubstanceBench
 	GHashTable *files;           /* path -> Read */
 	gdouble     patience;        /* s, for the search for doubts */
 	gboolean    complete;        /* the last of them got to its end */
+
+	GCancellable            *cancellable;   /* nullable */
+	SubstanceBenchElsewhere  elsewhere;     /* on a worker: does what is for the main thread */
+	gpointer                 elsewhere_data;
 };
 
 G_DEFINE_FINAL_TYPE (LrgSubstanceBench, lrg_substance_bench, G_TYPE_OBJECT)
@@ -56,6 +61,7 @@ lrg_substance_bench_finalize (GObject *object)
 
 	g_hash_table_unref (self->said);
 	g_hash_table_unref (self->files);
+	g_clear_object (&self->cancellable);
 	G_OBJECT_CLASS (lrg_substance_bench_parent_class)->finalize (object);
 }
 
@@ -78,6 +84,52 @@ LrgSubstanceBench *
 lrg_substance_bench_new (void)
 {
 	return g_object_new (LRG_TYPE_SUBSTANCE_BENCH, NULL);
+}
+
+LrgSubstanceBench *
+_lrg_substance_bench_copy (LrgSubstanceBench *self)
+{
+	LrgSubstanceBench *copy = lrg_substance_bench_new ();
+	GHashTableIter     iter;
+	gpointer           option;
+	gpointer           value;
+
+	g_hash_table_iter_init (&iter, self->said);
+	while (g_hash_table_iter_next (&iter, &option, &value))
+		g_hash_table_insert (copy->said, g_strdup (option), g_strdup (value));
+	copy->patience = self->patience;
+	return copy;
+}
+
+void
+_lrg_substance_bench_set_elsewhere (LrgSubstanceBench       *self,
+                                    SubstanceBenchElsewhere  elsewhere,
+                                    gpointer                 user_data)
+{
+	self->elsewhere = elsewhere;
+	self->elsewhere_data = user_data;
+}
+
+void
+lrg_substance_bench_set_cancellable (LrgSubstanceBench *self,
+                                     GCancellable      *cancellable)
+{
+	g_return_if_fail (LRG_IS_SUBSTANCE_BENCH (self));
+	g_return_if_fail (cancellable == NULL || G_IS_CANCELLABLE (cancellable));
+	g_set_object (&self->cancellable, cancellable);
+}
+
+gboolean
+lrg_substance_bench_is_cancelled (LrgSubstanceBench *self)
+{
+	g_return_val_if_fail (LRG_IS_SUBSTANCE_BENCH (self), FALSE);
+	return g_cancellable_is_cancelled (self->cancellable);
+}
+
+GCancellable *
+_lrg_substance_bench_get_cancellable (LrgSubstanceBench *self)
+{
+	return self->cancellable;
 }
 
 /* ==========================================================================
@@ -377,23 +429,67 @@ lrg_substance_bench_get_word (LrgSubstanceBench *self,
 	return g_strdup (said != NULL && (known->choices == NULL || is_choice (known->choices, said)) ? said : known->word);
 }
 
+gboolean
+_lrg_substance_bench_call (LrgSubstanceBench  *self,
+                           const gchar        *kind,
+                           LrgSubstance       *substance,
+                           LrgSubstanceTest   *result,
+                           GError            **error)
+{
+	LrgSubstanceTestFunc func;
+	gpointer             user_data;
+	gboolean             of_engine;
+
+	if (_lrg_substance_test_get_call (kind, &func, &user_data, &of_engine))
+		return func (self, substance, result, user_data, error);
+	g_set_error (error, LRG_SUBSTANCE_ERROR, LRG_SUBSTANCE_ERROR_NOT_FOUND, "the test \"%s\" was taken away", kind);
+	return FALSE;
+}
+
+/* The test itself, on the thread it may run on: a worker does those of the engine, and the
+ * ageing only while there is no law of a game. */
+static gboolean
+do_test (LrgSubstanceBench  *self,
+         const gchar        *kind,
+         LrgSubstance       *substance,
+         LrgSubstanceTest   *result,
+         GError            **error)
+{
+	LrgSubstanceTestFunc func;
+	gpointer             user_data;
+	gboolean             of_engine;
+	gboolean             ages;
+	gboolean             done;
+
+	if (self->elsewhere == NULL || !_lrg_substance_test_get_call (kind, &func, &user_data, &of_engine))
+		return _lrg_substance_bench_call (self, kind, substance, result, error);
+	ages = strcmp (kind, "age") == 0;
+	if (!of_engine || (ages && !_lrg_ageing_laws_hold ()))
+		return self->elsewhere (self, kind, substance, result, self->elsewhere_data, error);
+	done = func (self, substance, result, user_data, error);
+	if (ages)
+		_lrg_ageing_laws_release ();
+	return done;
+}
+
 LrgSubstanceTest *
 lrg_substance_bench_run (LrgSubstanceBench  *self,
                          const gchar        *kind,
                          LrgSubstance       *substance,
                          GError            **error)
 {
-	const SubstanceTestKind     *known;
 	g_autoptr(LrgSubstanceTest)  test = NULL;
 	g_autoptr(GError)            local = NULL;
+	gboolean                     done;
 	gdouble                      melts = NAN;
 	gdouble                      warmth;
 
 	g_return_val_if_fail (LRG_IS_SUBSTANCE_BENCH (self), NULL);
 	g_return_val_if_fail (kind != NULL && LRG_IS_SUBSTANCE (substance), NULL);
 	g_return_val_if_fail (error == NULL || *error == NULL, NULL);
-	known = _lrg_substance_test_find_kind (kind);
-	if (known == NULL)
+	if (g_cancellable_set_error_if_cancelled (self->cancellable, error))
+		return NULL;
+	if (_lrg_substance_test_find_kind (kind) == NULL)
 	{
 		g_auto(GStrv)     all = lrg_substance_test_list_kinds ();
 		g_autofree gchar *names = g_strjoinv (", ", all);
@@ -413,7 +509,11 @@ lrg_substance_bench_run (LrgSubstanceBench  *self,
 		return NULL;
 	}
 	test = lrg_substance_test_new (kind, substance);
-	if (!known->func (self, substance, test, known->user_data, &local))
+	done = do_test (self, kind, substance, test, &local);
+	/* half a test is none, whatever it says itself */
+	if (g_cancellable_set_error_if_cancelled (self->cancellable, error))
+		return NULL;
+	if (!done)
 	{
 		if (local == NULL)
 			g_set_error (error, LRG_SUBSTANCE_ERROR, LRG_SUBSTANCE_ERROR_NOT_FOUND, "%s cannot be tested that way", lrg_substance_get_title (substance));
@@ -522,6 +622,8 @@ static gboolean
 has_time (LrgSubstanceBench *self,
           gint64             begun)
 {
+	if (self->complete && lrg_substance_bench_is_cancelled (self))
+		self->complete = FALSE;
 	if (self->complete && (gdouble) (g_get_monotonic_time () - begun) * 1e-6 >= self->patience)
 		self->complete = FALSE;
 	return self->complete;
@@ -589,6 +691,9 @@ lrg_substance_bench_find_doubts (LrgSubstanceBench *self,
 		doubt->property = g_strdup (property->name);
 		g_ptr_array_add (out, g_steal_pointer (&doubt));
 	}
+	/* cancelled within the last test of all */
+	if (lrg_substance_bench_is_cancelled (self))
+		self->complete = FALSE;
 	g_ptr_array_sort (out, by_effect);
 	return out;
 }
@@ -807,7 +912,7 @@ lrg_substance_bench_report (LrgSubstanceBench *self,
 		g_string_append_printf (out, "%s=%s=", lineage[i + 1] == NULL ? ", a kind of " : ", based on ", lineage[i]);
 	g_string_append_printf (out, "%s%s\n\n** Tests\n", path != NULL ? "; " : "", path != NULL ? path : "");
 	kinds = lrg_substance_test_list_kinds ();
-	for (i = 0; kinds[i] != NULL; i++)
+	for (i = 0; kinds[i] != NULL && !lrg_substance_bench_is_cancelled (self); i++)
 	{
 		g_autoptr(GError)           error = NULL;
 		g_autoptr(LrgSubstanceTest) test = lrg_substance_bench_run (self, kinds[i], substance, &error);
@@ -855,7 +960,9 @@ lrg_substance_bench_report (LrgSubstanceBench *self,
 	}
 	g_string_append (out, "** Only guessed, and it matters\n");
 	doubts = lrg_substance_bench_find_doubts (self, substance, NULL);
-	if (!self->complete)
+	if (!self->complete && lrg_substance_bench_is_cancelled (self))
+		g_string_append (out, "The search was stopped: guesses that are not listed here may matter too.\n\n");
+	else if (!self->complete)
 		g_string_append_printf (out, "The search was stopped after %.3g s: guesses that are not listed here may matter too.\n\n", self->patience);
 	if (doubts->len == 0 && self->complete)
 		g_string_append (out, "Nothing: no test hangs on a guess.\n\n");

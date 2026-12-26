@@ -340,6 +340,8 @@ G_GNUC_INTERNAL gboolean editor_viewport_panel_get_rect (LrgEditorViewportPanel 
                                                          gfloat *w, gfloat *h);
 G_GNUC_INTERNAL gboolean editor_viewport_panel_is_hovered (LrgEditorViewportPanel *self);
 G_GNUC_INTERNAL gboolean editor_viewport_panel_wants_frame (LrgEditorViewportPanel *self);
+/* the test bench waits for something that a frame would show */
+G_GNUC_INTERNAL gboolean editor_bench_panel_wants_frame (LrgEditorApp *app);
 G_GNUC_INTERNAL void     editor_viewport_panel_tick (LrgEditorViewportPanel *self, gfloat dt);
 
 G_END_DECLS
