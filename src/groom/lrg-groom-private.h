@@ -357,6 +357,7 @@ struct _LrgGroomGuide
 {
 	GObject  parent_instance;
 	GArray  *points;   /* gfloat, 3 per point */
+	guint    group;
 };
 
 struct _LrgFeatherRow
@@ -468,6 +469,14 @@ struct _LrgGroomLayer
 	gboolean guide_lengths;
 	gfloat   keep_parting;
 
+	/* large locks, of which those of clump-size are parts */
+	gfloat   lock_size;
+	gfloat   lock_pull;
+	gfloat   lock_stray;
+	gfloat   tip_random;
+	gfloat   stray;
+	gfloat   stray_share;
+
 	/* when it swings */
 	gfloat   hold;
 	gint     tied;
@@ -487,6 +496,8 @@ struct _LrgGroomLayer
 	gfloat   skin_color;
 	gchar   *color_layer;
 	gfloat   soften;
+	gfloat   body;
+	gfloat   body_depth;
 	gfloat   roughness;
 	gfloat   flex;
 
@@ -618,7 +629,8 @@ typedef struct
 	guint32 key;
 	guint   variant;
 	gfloat  color[3];      /* multiplies the strand's own colour */
-	GroomV3 lay;           /* feather: points this way whatever the field, when set */
+	GroomV3 lay;           /* feather: points this way whatever the field, when set; hair: x is
+	                        * how much of its guides is left of one that was cut, 0 for all */
 } GroomStrand;
 
 typedef struct
@@ -633,6 +645,7 @@ typedef struct
 	gdouble      area;       /* of skin grown on, for the lower details */
 	gfloat      *cover;      /* per skin vertex: how covered, 0 .. 1 */
 	guint        n_cover;
+	gfloat      *looks;      /* 4 a point: the way the body of hair faces, how light it is there; or NULL */
 
 	/* what meshing needs from the layer, so later edits do not reach it */
 	LrgFeather  *feather;
@@ -645,6 +658,7 @@ typedef struct
 	gfloat       root_color[3];
 	gfloat       tip_color[3];
 	gfloat       soften;
+	gfloat       body;
 	gfloat       roughness;
 	gfloat       flex;
 	gfloat       hold;
@@ -654,6 +668,9 @@ typedef struct
 } GroomCoatLayer;
 
 void _lrg_groom_coat_layer_free (GroomCoatLayer *layer);
+
+void _lrg_groom_look_at_body (GroomCoatLayer *layer,
+                              gfloat          depth);
 
 GroomCoatLayer * _lrg_groom_coat_peek_layer (LrgGroomCoat *coat,
                                              guint         layer);

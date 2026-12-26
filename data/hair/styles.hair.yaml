@@ -12,10 +12,15 @@ styles:
     sweep: 0.4
     layers: 0.12
     volume: 0.016
-    clump: 0.55
-    clump-size: 0.016
+    clump: 0.6
+    clump-size: 0.013
     wave: 0.003
     wave-length: 0.24
+    ends-round: 0.05
+    lock-size: 0.036
+    lock-stray: 0.009
+    tips: 0.16
+    frizz: 0.0004
 
   - name: waves
     title: Long waves, side parting
@@ -30,10 +35,15 @@ styles:
     wave-length: 0.105
     wave-random: 0.06
     clump: 0.72
-    clump-size: 0.022
+    clump-size: 0.016
     segments: 36
     root-color: 0.030 0.0145 0.0065
     tip-color: 0.105 0.055 0.024
+    ends-round: 0.05
+    lock-size: 0.040
+    lock-stray: 0.012
+    tips: 0.20
+    frizz: 0.0005
 
   - name: bob
     title: A bob to the jaw with a fringe
@@ -49,6 +59,10 @@ styles:
     root-color: 0.0060 0.0042 0.0036
     tip-color: 0.0130 0.0088 0.0072
     roughness: 0.34
+    lock-size: 0.026
+    lock-stray: 0.0035
+    tips: 0.05
+    stray: 0.006
 
   - name: curls
     title: Curls to the shoulders
@@ -63,12 +77,16 @@ styles:
     wave-random: 0.05
     clump: 0.82
     clump-size: 0.017
-    frizz: 0.0022
+    frizz: 0.0010
     segments: 60
     strands: 24000
     width: 0.0005
     root-color: 0.010 0.0052 0.0030
     tip-color: 0.026 0.0125 0.0065
+    lock-size: 0.034
+    lock-stray: 0.014
+    tips: 0.30
+    stray: 0.02
 
   - name: ponytail
     title: A ponytail
@@ -84,7 +102,12 @@ styles:
     wave-random: 0.3
     segments: 32
     root-color: 0.060 0.034 0.015
-    tip-color: 0.170 0.105 0.050
+    tip-color: 0.100 0.059 0.027
+    lock-size: 0.030
+    lock-stray: 0.006
+    tips: 0.16
+    tail-width: 0.056
+    frizz: 0.0004
 
   - name: braid
     title: A braid of three down the back
@@ -94,12 +117,13 @@ styles:
     volume: 0.008
     lift: 14
     clump: 0
-    frizz: 0.0006
+    frizz: 0.0004
     segments: 56
     strands: 22000
     width: 0.0005
     root-color: 0.026 0.0095 0.0040
-    tip-color: 0.075 0.026 0.0100
+    tip-color: 0.050 0.0180 0.0072
+    stray: 0.012
 
   - name: bun
     title: A bun on the back of the head
@@ -109,10 +133,11 @@ styles:
     volume: 0.006
     lift: 12
     clump: 0
-    frizz: 0.0007
+    frizz: 0.0004
     segments: 56
     strands: 22000
     width: 0.0005
+    stray: 0.010
 
   - name: slick
     title: Short, combed back with gel
@@ -129,3 +154,7 @@ styles:
     root-color: 0.0070 0.0045 0.0034
     tip-color: 0.0150 0.0090 0.0065
     roughness: 0.28
+    lock-size: 0.022
+    lock-stray: 0.003
+    tips: 0.12
+    stray: 0.005

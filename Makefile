@@ -2108,6 +2108,7 @@ SOURCES := \
 	src/groom/lrg-groom-motion.c \
 	src/groom/lrg-groom-near.c \
 	src/groom/lrg-groom-solve.c \
+	src/groom/lrg-groom-body.c \
 	src/groom/lrg-hair-style.c \
 	src/groom/lrg-groom.c \
 	src/groom/lrg-groom-component.c \

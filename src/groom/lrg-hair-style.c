@@ -55,6 +55,15 @@ struct _LrgHairStyle
 	gchar   *name;
 	gchar   *title;
 	gint     fall;
+	gfloat   ends_round;
+	gfloat   tail_width;
+	gfloat   band_width;
+	gfloat   band_color[3];
+	gfloat   lock_size;
+	gfloat   lock_stray;
+	gfloat   tips;
+	gfloat   stray;
+	gfloat   body;
 	gfloat   ends;
 	gfloat   part;
 	gfloat   sweep;
@@ -91,6 +100,7 @@ static const GroomField fields[] = {
 	{ "title", GROOM_FIELD_STRING, F (title), 0, 0, 0, 0, 0, NULL, "What it is called" },
 	{ "fall", GROOM_FIELD_ENUM, F (fall), 0, 0, LRG_HAIR_FALL_DOWN, 0, 0, lrg_hair_fall_get_type, "Where hair goes" },
 	{ "ends", GROOM_FIELD_FLOAT, F (ends), 0.02, 2, 0.36, 0, 0, NULL, "m below the top of the head at which it is cut" },
+	{ "ends-round", GROOM_FIELD_FLOAT, F (ends_round), -0.5, 0.5, 0, 0, 0, NULL, "m that it is cut shorter in front than at the back" },
 	{ "part", GROOM_FIELD_FLOAT, F (part), -1, 1, 0, 0, 0, NULL, "Where it is parted: 0 the middle, 1 above the right ear" },
 	{ "sweep", GROOM_FIELD_FLOAT, F (sweep), -1, 1, 0.35, 0, 0, NULL, "How far it is combed out of the face" },
 	{ "layers", GROOM_FIELD_FLOAT, F (layers), 0, 1, 0.15, 0, 0, NULL, "How much shorter hair from the top is; 0: all ends at one height" },
@@ -102,11 +112,18 @@ static const GroomField fields[] = {
 	{ "side-length", GROOM_FIELD_FLOAT, F (side_length), 0.003, 1, 0.03, 0, 0, NULL, "And at the sides" },
 	{ "tie-height", GROOM_FIELD_FLOAT, F (tie_height), 0, 1, 0.4, 0, 0, NULL, "Where it is tied: 0 at the nape, 1 on the crown" },
 	{ "tail-length", GROOM_FIELD_FLOAT, F (tail_length), 0.02, 1, 0.32, 0, 0, NULL, "m from there on" },
+	{ "tail-width", GROOM_FIELD_FLOAT, F (tail_width), 0.005, 0.3, 0.05, 0, 0, NULL, "m across where a tail is widest" },
+	{ "band-width", GROOM_FIELD_FLOAT, F (band_width), 0, 0.05, 0.006, 0, 0, NULL, "m of the band round the tie of a tail; 0: none" },
+	{ "band-color", GROOM_FIELD_VEC3, F (band_color), 0, 1, 0.012, 0.012, 0.014, NULL, "Linear colour of the band" },
 	{ "wave", GROOM_FIELD_FLOAT, F (wave), 0, 0.05, 0, 0, 0, NULL, "m that a wave or a curl swings out" },
 	{ "wave-length", GROOM_FIELD_FLOAT, F (wave_length), 0.005, 1, 0.1, 0, 0, NULL, "m from wave to wave" },
 	{ "wave-random", GROOM_FIELD_FLOAT, F (wave_random), 0, 1, 0.12, 0, 0, NULL, "0: whole locks wave together, 1: each hair" },
 	{ "clump", GROOM_FIELD_FLOAT, F (clump), 0, 1, 0.45, 0, 0, NULL, "How far ends gather into locks" },
 	{ "clump-size", GROOM_FIELD_FLOAT, F (clump_size), 0, 0.2, 0.014, 0, 0, NULL, "m between locks" },
+	{ "lock-size", GROOM_FIELD_FLOAT, F (lock_size), 0, 0.3, 0.034, 0, 0, NULL, "m between large locks, of which the others are parts; 0: none" },
+	{ "lock-stray", GROOM_FIELD_FLOAT, F (lock_stray), 0, 0.1, 0.008, 0, 0, NULL, "m that a large lock goes its own way, over and under others" },
+	{ "tips", GROOM_FIELD_FLOAT, F (tips), 0, 0.9, 0.14, 0, 0, NULL, "How uneven the ends are, as a part of the length" },
+	{ "stray", GROOM_FIELD_FLOAT, F (stray), 0, 0.1, 0.014, 0, 0, NULL, "m that the few hairs stand off that belong to no lock" },
 	{ "frizz", GROOM_FIELD_FLOAT, F (frizz), 0, 0.05, 0.001, 0, 0, NULL, "m that single hairs stray" },
 	{ "hold", GROOM_FIELD_FLOAT, F (hold), 0, 20, 0, 0, 0, NULL, "What a product does: draws hair back to the style, by its weight" },
 	{ "strands", GROOM_FIELD_UINT, F (strands), 100, 500000, 34000, 0, 0, NULL, "Strands that are drawn" },
@@ -116,6 +133,7 @@ static const GroomField fields[] = {
 	{ "tip-color", GROOM_FIELD_VEC3, F (tip_color), 0, 1, 0.038, 0.018, 0.0085, NULL, "At the tip" },
 	{ "color-random", GROOM_FIELD_FLOAT, F (color_random), 0, 1, 0.22, 0, 0, NULL, "How much hairs differ in brightness" },
 	{ "roughness", GROOM_FIELD_FLOAT, F (roughness), 0, 1, 0.42, 0, 0, NULL, "0.3 shines, 0.6 is dull" },
+	{ "body", GROOM_FIELD_FLOAT, F (body), 0, 1, 1, 0, 0, NULL, "How much it is lit as one body, dark between its locks" },
 	{ "seed", GROOM_FIELD_UINT, F (seed), 0, G_MAXUINT32, 1, 0, 0, NULL, "Another one gives another head of the same style" },
 };
 
@@ -465,6 +483,7 @@ typedef struct
 	GroomV3 at[LINE];
 	guint   n;
 	guint   tie;         /* the point at which it is tied, 0: nowhere */
+	guint   group;
 } Way;
 
 typedef struct
@@ -566,7 +585,7 @@ lay_down (const Laying *l,
 	top = 1.0f - CLAMP (gv_len (gv_sub (root, from)) / (0.15f * size), 0.0f, 1.0f);
 	out = gv_unit_or (out, gv (0.0f, 0.0f, root.z >= from.z ? 1.0f : -1.0f));
 	upper = 0.0025f + s->volume * (0.25f + 0.75f * top);
-	end = l->skull.top - s->ends + s->layers * 0.55f * s->ends * top + 0.004f * groom_rnd2 (key, 2);
+	end = l->skull.top - s->ends + s->layers * 0.55f * s->ends * top + s->ends_round * (0.5f + 0.5f * cosf (round * DEG)) + 0.004f * groom_rnd2 (key, 2);
 	if (fringe)
 	{
 		/* forwards and down, to the eyebrows or where one wants it */
@@ -715,6 +734,7 @@ lay_tied (const Laying *l,
 	r = 0.35f + 0.65f * sqrtf (groom_rnd (key, 5));
 	/* three strands of a braid, each from its own third of the head */
 	strand = come > 0.5236f && come < 2.6180f ? 1u : cosf (come) > 0.0f ? 0u : 2u;
+	way->group = s->fall == LRG_HAIR_FALL_BRAID ? strand + 1u : 0u;
 	before = l->tie_out;
 	/* no two are as long: it ends in a point, while a braid is tied once more */
 	for (i = 1; i < (guint) ((gfloat) l->tail->len * (s->fall == LRG_HAIR_FALL_TAIL ? 1.0f - 0.38f * groom_rnd (key, 8) * groom_rnd (key, 8) - 0.12f * r : 1.0f)) && way->n < LINE; i++)
@@ -730,14 +750,16 @@ lay_tied (const Laying *l,
 		middle = now;
 		if (s->fall == LRG_HAIR_FALL_BUN)
 		{
-			/* wound round the axis of the bun, each turn on the outside of the last */
-			const gfloat  wide = 0.020f + 0.010f * t / MAX (s->tail_length, 0.01f), thick = 0.0125f;
-			const gfloat  a = come + t / 0.026f, b = 2.4f * (gfloat) strand + 6.2831853f * groom_rnd (key, 6) + 0.9f * t / 0.026f;
+			/* a rope that is wound round the axis: from the outside in, and each turn a little
+			 * higher than the last */
+			const gfloat  part = t / MAX (s->tail_length, 0.01f), thick = 0.0105f * (1.0f - 0.25f * part);
+			const gfloat  wide = 0.029f * (1.0f - 0.80f * powf (part, 1.25f)), a = 0.7f + 6.2831853f * 2.35f * powf (part, 0.80f);
+			const gfloat  b = come + 6.2831853f * 1.6f * part, high = 0.010f + 0.017f * groom_smooth (0.25f, 1.0f, part);
 			const GroomV3 s0 = gv_unit_or (gv_cross (gv (0.0f, 1.0f, 0.0f), l->tie_out), gv (0.0f, 0.0f, 1.0f)), u0 = gv_cross (l->tie_out, s0);
 			const GroomV3 aside = gv_add (gv_scale (s0, cosf (a)), gv_scale (u0, sinf (a)));
 			const gfloat  in = groom_smooth (0.0f, 0.03f, t);
 
-			at = gv_mad (l->tie, l->tie_out, 0.012f * in);
+			at = gv_mad (l->tie, l->tie_out, high * in);
 			at = gv_mad (at, aside, in * (wide + thick * r * cosf (b)));
 			at = gv_mad (at, l->tie_out, in * thick * r * sinf (b));
 		}
@@ -746,18 +768,20 @@ lay_tied (const Laying *l,
 			/* over and under: one swing to the side, two to the front and back */
 			const gfloat left = s->tail_length - t, a = 6.2831853f * (t / 0.075f + (gfloat) strand / 3.0f);
 			const gfloat in = groom_smooth (0.0f, 0.035f, t) * groom_smooth (0.0f, 0.03f, left - 0.035f);
-			const gfloat slim = 1.0f - 0.35f * t / s->tail_length, round_ = 0.0075f * slim * (left < 0.045f ? 0.55f + 0.65f * (0.045f - left) / 0.045f : 1.0f);
+			const gfloat slim = 1.0f - 0.35f * t / s->tail_length, round_ = 0.0086f * slim * (left < 0.045f ? 0.55f + 0.65f * (0.045f - left) / 0.045f : 1.0f);
 
-			at = gv_mad (middle, side, in * 0.0115f * slim * sinf (a) + r * round_ * cosf (come * 2.0f + 6.28f * groom_rnd (key, 7)));
-			at = gv_mad (at, up, in * 0.0065f * slim * sinf (2.0f * a) + r * round_ * sinf (come * 2.0f + 6.28f * groom_rnd (key, 7)));
+			at = gv_mad (middle, side, in * 0.0125f * slim * sinf (a) + r * round_ * cosf (3.0f * come + 9.0f * t / 0.075f * 0.35f));
+			at = gv_mad (at, up, in * 0.0082f * slim * sinf (2.0f * a) + r * round_ * sinf (3.0f * come + 9.0f * t / 0.075f * 0.35f));
 		}
 		else
 		{
-			/* it swells from the tie on: by 17 degrees at first, over as long as gravity takes to
-			 * bend it (Goldstein and others 2012) */
-			const gfloat wide = 0.007f + 0.6f * tanf (17.0f * DEG) * SITS * (1.0f - expf (-t / SITS)) + 0.012f * t / MAX (s->tail_length, 0.01f) * s->volume / 0.016f;
+			/* It swells from the tie on: by 17 degrees at first, over as long as gravity takes to
+			 * bend it (Goldstein and others 2012), is widest after a third and thins to its end, for
+			 * few hairs are as long as that. */
+			const gfloat part = t / MAX (s->tail_length, 0.01f), most = 0.5f * s->tail_width;
+			const gfloat wide = (0.0065f + (most - 0.0065f) * (1.0f - expf (-t * tanf (17.0f * DEG) * 1.6f / MAX (most, 1e-3f)))) * (1.0f - 0.62f * groom_smooth (0.35f, 1.0f, part));
 
-			at = gv_mad (gv_mad (middle, side, wide * r * cosf (come)), up, wide * r * sinf (come));
+			at = gv_mad (gv_mad (middle, side, wide * r * cosf (come)), up, 0.85f * wide * r * sinf (come));
 		}
 		{
 			GroomV3 n;
@@ -813,6 +837,43 @@ even_out (const Way *way,
 	}
 }
 
+/* An elastic: a few thick threads wound round the tie, that grow from the skin under it. */
+static void
+add_band (const Laying *l,
+          LrgGroom     *groom)
+{
+	const LrgHairStyle       *s = l->style;
+	g_autoptr(LrgGroomLayer)  band = lrg_groom_layer_new ("band", LRG_GROOM_KIND_HAIR);
+	g_autoptr(LrgGroomShape)  under = NULL;
+	const GroomV3             side = gv_unit_or (gv_cross (gv (0.0f, 1.0f, 0.0f), l->tie_out), gv (0.0f, 0.0f, 1.0f)), up = gv_cross (l->tie_out, side);
+	GroomV3                   n, from;
+	gfloat                    line[3 * 40], over;
+	guint                     i;
+
+	from = nearest_skin (l, l->tie, &n, &over);
+	for (i = 0; i < 40; i++)
+	{
+		const gfloat a = 6.2831853f * 3.0f * ((gfloat) i - 3.0f) / 36.0f, r = 0.0072f + 0.30f * s->band_width, along = s->band_width * 0.30f * ((gfloat) (i - 3u) / 18.0f - 1.0f);
+		GroomV3      p = i < 3 ? gv_mix (from, l->tie, (gfloat) i / 3.0f) : gv_mad (l->tie, l->tie_out, 0.002f + along);
+
+		if (i >= 3)
+			p = gv_mad (gv_mad (p, side, r * cosf (a)), up, r * sinf (a));
+		gv_store (line + 3 * i, p);
+	}
+	{
+		g_autoptr(LrgGroomGuide) guide = lrg_groom_guide_new (line, G_N_ELEMENTS (line));
+
+		lrg_groom_layer_add_guide (band, guide);
+	}
+	under = lrg_groom_shape_new_sphere (from.x, from.y, from.z, 0.002f);
+	g_list_store_append (G_LIST_STORE (band->within), under);
+	g_object_set (band, "count", 4, "segments", 39, "guide-lengths", TRUE, "length", 0.15f, "length-random", 0.0f, "width", 0.55f * s->band_width, "tip-width", 1.0f, "sides", 6,
+	              "comb-random", 0.0f, "clump", 0.0f, "frizz", 0.0f, "collide", FALSE, "root-depth", 0.0f, "color-random", 0.0f, "roughness", 0.75f, "soften", 0.0f, "flex", 0.0f, NULL);
+	lrg_groom_layer_set_vector (band, "root-color", s->band_color[0], s->band_color[1], s->band_color[2]);
+	lrg_groom_layer_set_vector (band, "tip-color", s->band_color[0], s->band_color[1], s->band_color[2]);
+	lrg_groom_add_layer (groom, band);
+}
+
 LrgGroom *
 lrg_hair_style_to_groom (LrgHairStyle       *self,
                          const LrgMeshData  *head,
@@ -859,7 +920,7 @@ lrg_hair_style_to_groom (LrgHairStyle       *self,
 		root = gv_load (hit.position);
 		if (above_hairline (&l.skull, root, NULL, NULL) < -1.5f)
 			continue;
-		way->n = way->tie = 0;
+		way->n = way->tie = way->group = 0;
 		if (tied)
 			lay_tied (&l, root, gv_load (hit.normal), key, way);
 		else if (self->fall == LRG_HAIR_FALL_BACK)
@@ -885,6 +946,7 @@ lrg_hair_style_to_groom (LrgHairStyle       *self,
 
 			if (guide == NULL)
 				continue;
+			g_object_set (guide, "group", way->group, NULL);
 			lrg_groom_layer_add_guide (layer, guide);
 			all += length;
 			n++;
@@ -901,8 +963,10 @@ lrg_hair_style_to_groom (LrgHairStyle       *self,
 	mean = (gfloat) (all / n);
 	g_object_set (layer, "count", self->strands, "length", mean, "length-random", tied ? 0.0f : self->fall == LRG_HAIR_FALL_BACK ? 0.15f : 0.06f, "segments", self->segments,
 	              "width", self->width, "tip-width", 0.45f, "root-depth", 0.0008f, "skin-offset", 0.0022f, "comb-random", tied ? 0.0f : 3.0f, "clump", self->clump, "clump-size", self->clump_size,
-	              "clump-shape", 0.8f, "frizz", self->frizz, "frizz-frequency", MAX (mean / 0.09f, 1.0f), "color-random", self->color_random, "soften", 0.25f,
+	              "clump-shape", 0.8f, "frizz", self->frizz, "frizz-frequency", MAX (mean / 0.09f, 1.0f), "color-random", self->color_random, "soften", 0.25f, "body-depth", 0.0045f * l.skull.size,
 	              "roughness", self->roughness, "mask-layer", "hairline", "guide-lengths", TRUE, "keep-parting", tied ? 0.0f : 1.0f, "hold", self->hold, NULL);
+	g_object_set (layer, "lock-size", self->fall == LRG_HAIR_FALL_BRAID || self->fall == LRG_HAIR_FALL_BUN ? 0.0f : self->lock_size, "lock-stray", self->lock_stray, "stray", self->stray,
+	              "tip-random", self->fall == LRG_HAIR_FALL_BRAID || self->fall == LRG_HAIR_FALL_BUN ? 0.0f : self->tips, "body", self->body, NULL);
 	if (self->wave > 0.0f)
 		g_object_set (layer, "curl-radius", self->wave, "curl-turns", mean / self->wave_length, "curl-random", self->wave_random, NULL);
 	lrg_groom_layer_set_vector (layer, "root-color", self->root_color[0], self->root_color[1], self->root_color[2]);
@@ -913,6 +977,8 @@ lrg_hair_style_to_groom (LrgHairStyle       *self,
 		lrg_groom_layer_set_vector (layer, "tie-at", l.tie.x, l.tie.y, l.tie.z);
 	}
 	lrg_groom_add_layer (groom, layer);
+	if (tied && self->fall != LRG_HAIR_FALL_BUN && self->band_width > 0.0f)
+		add_band (&l, groom);
 	if (out_skin != NULL)
 	{
 		const gfloat *p = lrg_mesh_data_get_positions (head, NULL);
