@@ -321,6 +321,13 @@ _lrg_ageing_settings_get_values (LrgAgeingSettings *self)
 	return self->values;
 }
 
+/* Its thing is in another world, where other parts may be on. */
+void
+_lrg_ageing_settings_ask_again (LrgAgeingSettings *self)
+{
+	self->asked = FALSE;
+}
+
 gboolean
 _lrg_ageing_settings_ages (LrgAgeingSettings *self)
 {

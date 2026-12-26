@@ -121,7 +121,7 @@ void lrg_groom_component_get_sway (LrgGroomComponent *self,
  * strands of spots that look different are made anew and sent to the card.  Whoever
  * made @water lets its time pass.  A `coat-water3d` beside it does both.
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_groom_component_set_water (LrgGroomComponent *self,
@@ -133,7 +133,7 @@ void lrg_groom_component_set_water (LrgGroomComponent *self,
  *
  * Returns: (transfer none) (nullable): where the coat is wet
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 LrgCoatWater * lrg_groom_component_get_water (LrgGroomComponent *self);
@@ -147,7 +147,7 @@ LrgCoatWater * lrg_groom_component_get_water (LrgGroomComponent *self);
  * Where the part `strands` is on the component makes some by itself.  Either way it steps
  * them, and what is further away than #LrgGroomComponent:motion-distance sways.
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_groom_component_set_motion (LrgGroomComponent *self,
@@ -159,7 +159,7 @@ void lrg_groom_component_set_motion (LrgGroomComponent *self,
  *
  * Returns: (transfer none) (nullable): what moves its hair
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 LrgGroomMotion * lrg_groom_component_get_motion (LrgGroomComponent *self);
@@ -178,7 +178,7 @@ LrgGroomMotion * lrg_groom_component_get_motion (LrgGroomComponent *self);
  * Returns: %FALSE when @coat does not have the same layers and strands; then nothing is
  *   changed, and lrg_groom_component_set_coat() is what is needed
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_groom_component_set_patch (LrgGroomComponent *self,
@@ -193,7 +193,7 @@ gboolean lrg_groom_component_set_patch (LrgGroomComponent *self,
  *
  * Returns: bytes sent to the card since the last time this was asked, for what changed
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 gsize lrg_groom_component_get_sent (LrgGroomComponent *self,

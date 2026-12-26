@@ -235,12 +235,13 @@ lrg_physics_asset_set_person_mass (LrgPhysicsAsset *self,
                                    gdouble          mass,
                                    gdouble          female)
 {
-	const guint n = lrg_physics_asset_get_part_count (self);
-	gdouble     volume[N_SEGMENTS][3];
-	gdouble     sum = 0.0;
-	guint       i;
+	guint   n;
+	gdouble volume[N_SEGMENTS][3];
+	gdouble sum = 0.0;
+	guint   i;
 
 	g_return_val_if_fail (LRG_IS_PHYSICS_ASSET (self), FALSE);
+	n = lrg_physics_asset_get_part_count (self);
 	if (!(mass > 0.0) || !isfinite (mass) || n == 0)
 		return FALSE;
 	memset (volume, 0, sizeof volume);

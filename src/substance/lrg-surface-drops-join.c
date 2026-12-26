@@ -759,11 +759,18 @@ lrg_surface_drops_set_under (LrgSurfaceDrops *self,
 {
 	SurfacePoints c;
 	SurfacePoints u;
+	LrgSurfaceDrops *below;
 	Layer        *l;
 	guint         i;
 
 	g_return_if_fail (LRG_IS_SURFACE_DROPS (self));
-	g_return_if_fail (under == NULL || (LRG_IS_SURFACE_DROPS (under) && under != self));
+	g_return_if_fail (under == NULL || LRG_IS_SURFACE_DROPS (under));
+	/* each holds the one under it: in a ring none would ever go */
+	for (below = under; below != NULL; below = l != NULL ? l->under : NULL)
+	{
+		g_return_if_fail (below != self);
+		l = _lrg_surface_drops_get_follow (below, follow_under);
+	}
 	_lrg_surface_drops_set_follow (self, follow_under, NULL, NULL);
 	if (under == NULL)
 		return;

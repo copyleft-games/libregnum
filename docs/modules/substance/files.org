@@ -89,7 +89,7 @@ The first that has the name wins:
 | the project | =materials/= and =assets/materials/= in the folder of =project.ryaml= |
 | =$LRG_MATERIAL_PATH= | folders, separated like =$PATH= |
 | the user | =~/.local/share/libregnum/materials= |
-| the engine | =libregnum/materials/= in a pack, =materials/= beside the program, =share/libregnum/materials= above it or in the system, =data/materials= of a source tree |
+| the engine | =libregnum/materials/= in a pack, =materials/= beside the program (when =metal.material-class.yaml= is in it: a folder of that name may be the game's own), =share/libregnum/materials= above it or in the system, =data/materials= of a source tree |
 
 - *Change one number of the engine's oak:* =oak.material.yaml= in your mod with =based-on: oak= and that number. Its own name means the oak below.
 - When a mod or level goes, whoever uses its oak goes on with the next one; when there is none, with the last values.
@@ -114,6 +114,7 @@ Files ending in =.measured.yaml= in the same folders lie over the curves of [[fi
 :CUSTOM_ID: substance-limits
 :END:
 - 256 KiB and 512 properties a file, 64 points a curve, 32 materials in a chain of =based-on=, 8192 names of properties.
-- A rule that would ask more than 256 others is not worked out.
+- One file brings 256 names of properties at most that nobody knew before it, those its rules ask for among them; more, and it is refused. A name stays for as long as the program runs.
+- A rule that would ask more than 256 others is not worked out. Those of a material that is [[file:grain.org::#substance-layers][put together from others]] run when it is asked: 256 for one number, and 16 on each other. In a circle there is no number.
 - Old numbers of a material are freed as soon as no thread can be looking at them. Words it has handed out (names, sources, texts) stay in memory for ever: do not make up a new source each frame.
 - =lrg_substance_save()= loses comments; =lrg_substance_library_change()= keeps them.

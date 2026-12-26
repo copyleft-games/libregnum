@@ -25,6 +25,7 @@
 #include "lrg-editor-app-private.h"
 #include "lrg-editor-console-panel.h"
 #include "lrg-editor-bench-panel.h"
+#include "../lrg-editor-bench-private.h"
 #include "../../substance/lrg-substance-private.h"
 #include "../../ui/lrg-label.h"
 #include "../../ui/lrg-hbox.h"
@@ -250,13 +251,12 @@ follow (LrgEditorMaterialsPanel *self)
 	if (g_strcmp0 (project, self->project) != 0)
 	{
 		g_set_str (&self->project, project);
-		if (project != NULL)
-			_lrg_substance_library_note_level (project);
+		(void) editor_bench_library (project);
 		self->stale = TRUE;
 	}
 	if (self->library == NULL)
 	{
-		self->library = g_object_ref (lrg_substance_library_get_default ());
+		self->library = g_object_ref (editor_bench_library (project));
 		g_signal_connect_object (self->library, "changed", G_CALLBACK (on_stale), self, G_CONNECT_SWAPPED);
 		g_signal_connect_object (self->library, "problem", G_CALLBACK (on_stale), self, G_CONNECT_SWAPPED);
 		lrg_substance_library_set_watching (self->library, TRUE);
@@ -704,7 +704,8 @@ lrg_editor_materials_panel_make_like (LrgEditorMaterialsPanel  *self,
                                       const gchar              *name,
                                       GError                  **error)
 {
-	g_autofree gchar *folder = NULL;
+	g_autofree gchar *like = NULL;
+	g_autofree gchar *made = NULL;
 	gchar            *path;
 
 	g_return_val_if_fail (LRG_IS_EDITOR_MATERIALS_PANEL (self), NULL);
@@ -716,11 +717,11 @@ lrg_editor_materials_panel_make_like (LrgEditorMaterialsPanel  *self,
 		                     self->project == NULL ? "open a project first, it is written there" : "choose what it is like first");
 		return NULL;
 	}
-	folder = g_build_filename (self->project, "materials", NULL);
-	path = lrg_substance_library_make_like (self->library, name != NULL ? name : "", self->selected, folder, error);
+	like = g_strdup (self->selected);
+	path = editor_bench_make (lrg_editor_app_get_editor (self->app), self->project, name != NULL ? name : "", like, &made, error);
 	if (path == NULL)
 		return NULL;
-	g_set_str (&self->selected, name);
+	g_set_str (&self->selected, made);
 	lrg_editor_materials_panel_set_search (self, NULL);
 	return path;
 }

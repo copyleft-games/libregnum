@@ -807,6 +807,35 @@ test_walls (void)
 	g_assert_cmpfloat (g_array_index (marks, LrgFailureMark, 1).energy_in, ==, lrg_load_get_energy (&load));
 }
 
+/* copies are the same and their own; nothing is a copy of nothing */
+static void
+test_copies (void)
+{
+	LrgLoad         load;
+	LrgFailureMark  mark;
+	LrgLoad        *load_too;
+	LrgFailureMark *mark_too;
+
+	load_9mm (&load, 370.0);
+	mark = strike_one (&stuff_glass, 0.004, &load);
+	load_too = lrg_load_copy (&load);
+	mark_too = lrg_failure_mark_copy (&mark);
+	g_assert_cmpmem (load_too, sizeof *load_too, &load, sizeof load);
+	g_assert_cmpmem (mark_too, sizeof *mark_too, &mark, sizeof mark);
+	load_too->speed = 1.0;
+	mark_too->radius = -1.0;
+	g_assert_cmpfloat (load.speed, ==, 370.0);
+	g_assert_cmpfloat (mark.radius, >=, 0.0);
+	lrg_load_free (load_too);
+	lrg_failure_mark_free (mark_too);
+	g_assert_null (lrg_load_copy (NULL));
+	g_assert_null (lrg_failure_mark_copy (NULL));
+	g_assert_null (lrg_failure_panel_copy (NULL));
+	lrg_load_free (NULL);
+	lrg_failure_mark_free (NULL);
+	lrg_failure_panel_free (NULL);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -826,5 +855,6 @@ main (int   argc,
 	g_test_add_func ("/failure/order", test_order);
 	g_test_add_func ("/failure/door", test_door);
 	g_test_add_func ("/failure/walls", test_walls);
+	g_test_add_func ("/failure/copies", test_copies);
 	return g_test_run ();
 }

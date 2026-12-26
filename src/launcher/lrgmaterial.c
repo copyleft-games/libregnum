@@ -125,6 +125,18 @@ set_option (LrgSubstanceBench *bench,
 	return FALSE;
 }
 
+/* Whether more was typed than is understood; that is said, for it was meant to do something. */
+static gboolean
+has_more (int    argc,
+          char **argv,
+          int    taken)
+{
+	if (argc <= taken)
+		return FALSE;
+	g_printerr ("lrgmaterial %s: \"%s\" is too much; see lrgmaterial --help\n", argv[1], argv[taken]);
+	return TRUE;
+}
+
 static int
 do_test (int    argc,
          char **argv)
@@ -150,6 +162,11 @@ do_test (int    argc,
 			must_hold = TRUE;
 		else if (g_str_has_prefix (argv[i], "--wav="))
 			wav = argv[i] + 6;
+		else if (g_str_has_prefix (argv[i], "--"))
+		{
+			g_printerr ("lrgmaterial test: there is no option \"%s\"; see lrgmaterial --help\n", argv[i]);
+			return 2;
+		}
 		else if (is_option (argv[i]) && !set_option (bench, argv[i]))
 			return 2;
 	}
@@ -231,8 +248,15 @@ do_report (int    argc,
 		return 2;
 	}
 	for (i = 3; i < argc; i++)
-		if (!is_option (argv[i]) || !set_option (bench, argv[i]))
+	{
+		if (!is_option (argv[i]))
+		{
+			g_printerr ("lrgmaterial report: \"%s\" is no option of a test, such as thickness=4mm\n", argv[i]);
 			return 2;
+		}
+		if (!set_option (bench, argv[i]))
+			return 2;
+	}
 	substance = find (argv[2]);
 	if (substance == NULL)
 		return 2;
@@ -247,9 +271,17 @@ do_guesses (int    argc,
 {
 	g_autoptr(LrgSubstanceBench) bench = lrg_substance_bench_new ();
 	g_autoptr(GPtrArray)         doubts = NULL;
-	LrgSubstance                *substance = argc >= 3 ? find (argv[2]) : NULL;
+	LrgSubstance                *substance;
 	guint                        i;
 
+	if (argc < 3)
+	{
+		g_printerr ("Of what?  lrgmaterial guesses oak\n");
+		return 2;
+	}
+	if (has_more (argc, argv, 3))
+		return 2;
+	substance = find (argv[2]);
 	if (substance == NULL)
 		return 2;
 	doubts = lrg_substance_bench_find_doubts (bench, substance, NULL);
@@ -277,6 +309,8 @@ do_new (int    argc,
 		g_printerr ("What is it called, and what is it like?  lrgmaterial new \"Sea glass\" window-glass\n");
 		return 2;
 	}
+	if (has_more (argc, argv, 5))
+		return 2;
 	path = lrg_substance_library_make_new (lrg_substance_library_get_default (), argv[2], argv[3], argc > 4 ? argv[4] : "materials", &error);
 	if (path == NULL)
 	{
@@ -299,6 +333,8 @@ do_set (int    argc,
 		g_printerr ("What of which file?  lrgmaterial set materials/sea-glass.material.yaml density \"2.4 g/cm3\"\n");
 		return 2;
 	}
+	if (has_more (argc, argv, 6))
+		return 2;
 	substance = find (argv[2]);
 	if (substance == NULL)
 		return 2;
@@ -307,6 +343,9 @@ do_set (int    argc,
 		g_printerr ("%s\n", error->message);
 		return 2;
 	}
+	/* what a file says of itself, which is no property */
+	if (strcmp (argv[3], "title") == 0 || strcmp (argv[3], "about") == 0 || strcmp (argv[3], "based-on") == 0)
+		return 0;
 	/* a game may have properties of its own; a slip of the finger looks just like one */
 	if (lrg_substance_property_find (argv[3]) == 0 || !lrg_substance_property_get (lrg_substance_property_find (argv[3]))->declared)
 	{
@@ -400,9 +439,9 @@ main (int    argc,
 	if (strcmp (what, "set") == 0)
 		return do_set (argc, argv);
 	if (strcmp (what, "list") == 0)
-		return do_list ();
+		return has_more (argc, argv, 2) ? 2 : do_list ();
 	if (strcmp (what, "tests") == 0)
-		return do_tests ();
+		return has_more (argc, argv, 2) ? 2 : do_tests ();
 	g_printerr ("lrgmaterial: there is no \"%s\"; see lrgmaterial --help\n", what);
 	return 2;
 }

@@ -24,6 +24,20 @@
 #include <rlgl.h>
 #include <libregnum.h>
 
+static const gchar *license_text =
+	"weight - things weigh what they are made of\n"
+	"Copyright (C) 2026  Zach Podbielniak\n\n"
+	"This program is free software: you can redistribute it and/or modify\n"
+	"it under the terms of the GNU Affero General Public License as published by\n"
+	"the Free Software Foundation, either version 3 of the License, or\n"
+	"(at your option) any later version.\n\n"
+	"This program is distributed in the hope that it will be useful,\n"
+	"but WITHOUT ANY WARRANTY; without even the implied warranty of\n"
+	"MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the\n"
+	"GNU Affero General Public License for more details.\n\n"
+	"You should have received a copy of the GNU Affero General Public License\n"
+	"along with this program.  If not, see <https://www.gnu.org/licenses/>.\n";
+
 #define WIDTH  (1280)
 #define HEIGHT (720)
 #define RATE   (48000u)
@@ -1738,6 +1752,7 @@ scene_open (Stage *stage)
 	g_autofree gchar *path = g_build_filename (stage->data, "weight", "room.rlevel", NULL);
 	g_autoptr(GError) error = NULL;
 	g_autoptr(LrgLevel) level = NULL;
+	guint             n;
 
 	g_clear_object (&stage->man);
 	g_clear_object (&stage->world);
@@ -1752,10 +1767,10 @@ scene_open (Stage *stage)
 	stage->frame = 0;
 	stage->time = 0.0;
 	memset (stage->numbers, 0, sizeof stage->numbers);
-	for (guint i = 0; i < 8; i++)
+	for (n = 0; n < 8; n++)
 	{
-		stage->back[i] = -1.0;
-		stage->fell[i] = 1e9;
+		stage->back[n] = -1.0;
+		stage->fell[n] = 1e9;
 	}
 	stage->numbers[14] = 1.0 / 60.0;
 	{
@@ -2028,12 +2043,14 @@ main (int    argc,
 	g_autofree gchar         *data = NULL;
 	gchar                   **picture = NULL;
 	gboolean                  timed = FALSE;
+	gboolean                  license = FALSE;
 	const GOptionEntry        entries[] = {
 		{ "scene", 's', 0, G_OPTION_ARG_INT, &scene, "1 cubes, 2 towel, 3 pillows, 4 seesaw, 5 balls, 6 shelf, 7 pushing; 0 all", "N" },
 		{ "film", 'f', 0, G_OPTION_ARG_FILENAME, &film, "Write a film, and its sound beside it", "FILE" },
 		{ "picture", 'p', 0, G_OPTION_ARG_NONE, &timed, "One moment: then SECONDS FILE", NULL },
 		{ "data", 'd', 0, G_OPTION_ARG_FILENAME, &data, "Folder of the examples' data", "DIR" },
 		{ "bench", 'b', 0, G_OPTION_ARG_NONE, NULL, "What it costs", NULL },
+		{ "license", 'l', 0, G_OPTION_ARG_NONE, &license, "Show the license", NULL },
 		{ G_OPTION_REMAINING, 0, 0, G_OPTION_ARG_STRING_ARRAY, &picture, NULL, NULL },
 		{ NULL, 0, 0, 0, NULL, NULL, NULL }
 	};
@@ -2049,11 +2066,21 @@ main (int    argc,
 			bench ();
 			return 0;
 		}
+	g_option_context_set_description (context,
+	                                  "Examples:\n"
+	                                  "  weight                               all scenes in a window\n"
+	                                  "  weight --scene 3 --film three.mp4    a film of one, with three.mp4.wav beside\n"
+	                                  "  weight --scene 3 --picture 4 a.png   one moment\n");
 	g_option_context_add_main_entries (context, entries, NULL);
 	if (!g_option_context_parse (context, &argc, &argv, &error))
 	{
 		g_printerr ("weight: %s\n", error->message);
 		return 2;
+	}
+	if (license)
+	{
+		g_print ("%s", license_text);
+		return 0;
 	}
 	if (timed && (picture == NULL || g_strv_length (picture) != 2))
 	{

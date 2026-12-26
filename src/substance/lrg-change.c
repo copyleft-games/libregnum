@@ -16,6 +16,7 @@
 
 #include "../voxel/lrg-voxel-yaml-private.h"
 #include "lrg-change-private.h"
+#include "lrg-substance-private.h"
 
 G_DEFINE_FINAL_TYPE (LrgChange, lrg_change, G_TYPE_OBJECT)
 G_DEFINE_QUARK (lrg-change-error-quark, lrg_change_error)
@@ -342,6 +343,14 @@ _lrg_change_phase_number (const Phase *phase,
 
 /* ==== files ==== */
 
+/* what a file may say */
+#define MOST_PHASES  (32u)
+#define MOST_NUMBERS (64u)       /* of one phase */
+#define MOST_STEPS   (64u)
+#define MOST_TIMES   (1000u)     /* rows of a step, as many as a curve has points */
+#define MOST_FLAWS   (16u)
+#define MOST_TINTS   (256u)
+
 static gboolean
 fail (GError      **error,
       gint          code,
@@ -425,6 +434,8 @@ read_phases (LrgChange    *self,
 
 	if (map == NULL)
 		return FALSE;
+	if (yaml_mapping_get_size (map) == 0 || yaml_mapping_get_size (map) > MOST_PHASES)
+		return fail (error, LRG_CHANGE_ERROR_INVALID, "a change has 1 to 32 phases", NULL, NULL);
 	for (i = 0; i < yaml_mapping_get_size (map); i++)
 	{
 		YamlMapping *inner = lrg_voxel_yaml_mapping (yaml_mapping_get_value (map, i), "a phase", error);
@@ -433,6 +444,8 @@ read_phases (LrgChange    *self,
 
 		if (inner == NULL)
 			return FALSE;
+		if (yaml_mapping_get_size (inner) > MOST_NUMBERS)
+			return fail (error, LRG_CHANGE_ERROR_INVALID, "a phase has 64 lines at most, not", yaml_mapping_get_key (map, i), NULL);
 		empty.name = g_strdup (yaml_mapping_get_key (map, i));
 		empty.curves = curves_new ();
 		g_array_append_val (self->phases, empty);
@@ -535,6 +548,8 @@ read_step (LrgChange    *self,
 
 			if (rows == NULL)
 				return FALSE;
+			if (yaml_sequence_get_length (rows) > MOST_TIMES)
+				return fail (error, LRG_CHANGE_ERROR_INVALID, "a step has 1000 rows of times at most", NULL, NULL);
 			step->table = g_array_new (FALSE, FALSE, sizeof (gdouble));
 			for (j = 0; j < yaml_sequence_get_length (rows); j++)
 			{
@@ -620,11 +635,6 @@ lrg_change_new_from_data (const gchar  *text,
 	self->name = g_strdup (lrg_voxel_yaml_scalar (yaml_mapping_get_member (root, "name")));
 	if (!read_phases (self, yaml_mapping_get_member (root, "phases"), error))
 		return NULL;
-	if (self->phases->len == 0 || self->phases->len > 32)
-	{
-		fail (error, LRG_CHANGE_ERROR_INVALID, "a change has 1 to 32 phases", NULL, NULL);
-		return NULL;
-	}
 	if (yaml_mapping_get_member (root, "starts-as") != NULL && !find_phase (self, root, "starts-as", &self->first, error))
 		return NULL;
 	if (((node = yaml_mapping_get_member (root, "water")) != NULL && !lrg_voxel_yaml_double (node, "water", 0.0, 100.0, &self->water, error)) ||
@@ -639,7 +649,7 @@ lrg_change_new_from_data (const gchar  *text,
 
 		if (list == NULL)
 			return NULL;
-		if (yaml_sequence_get_length (list) > 64)
+		if (yaml_sequence_get_length (list) > MOST_STEPS)
 		{
 			fail (error, LRG_CHANGE_ERROR_INVALID, "a change has 64 steps at most", NULL, NULL);
 			return NULL;
@@ -663,14 +673,14 @@ lrg_change_new_from_data (const gchar  *text,
 
 		if (list == NULL)
 			return NULL;
-		for (i = 0; i < yaml_sequence_get_length (list); i++)
-			if (!read_flaw (self, yaml_sequence_get_element (list, i), error))
-				return NULL;
-		if (self->flaws->len > 16)
+		if (yaml_sequence_get_length (list) > MOST_FLAWS)
 		{
 			fail (error, LRG_CHANGE_ERROR_INVALID, "a change has 16 flaws at most", NULL, NULL);
 			return NULL;
 		}
+		for (i = 0; i < yaml_sequence_get_length (list); i++)
+			if (!read_flaw (self, yaml_sequence_get_element (list, i), error))
+				return NULL;
 	}
 	node = yaml_mapping_get_member (root, "tints");
 	if (node != NULL)
@@ -679,6 +689,11 @@ lrg_change_new_from_data (const gchar  *text,
 
 		if (list == NULL)
 			return NULL;
+		if (yaml_sequence_get_length (list) > MOST_TINTS)
+		{
+			fail (error, LRG_CHANGE_ERROR_INVALID, "a change has 256 tints at most", NULL, NULL);
+			return NULL;
+		}
 		for (i = 0; i < yaml_sequence_get_length (list); i++)
 		{
 			gdouble row[5];
@@ -696,11 +711,12 @@ lrg_change_new_from_file (const gchar  *path,
                           GError      **error)
 {
 	g_autofree gchar *text = NULL;
-	gsize             length;
+	gsize             length = 0;
 	LrgChange        *self;
 
 	g_return_val_if_fail (path != NULL, NULL);
-	if (!g_file_get_contents (path, &text, &length, error))
+	text = _lrg_substance_read_file (path, &length, error);
+	if (text == NULL)
 		return NULL;
 	self = lrg_change_new_from_data (text, (gssize) length, error);
 	if (self == NULL)

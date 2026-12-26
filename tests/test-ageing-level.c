@@ -599,6 +599,217 @@ test_saves (void)
 	g_assert_cmpfloat_with_epsilon (warm[0], warm[1], 1e-6);
 }
 
+/* What a fire took of a thing it took once, however often the thing leaves the level and
+ * comes back. */
+static void
+test_comes_back (void)
+{
+	static const gchar nodes[] = BLOCK ("Beam", "0", "1", "1", "0.08", "0.2", "material: oak, thickness: 0.08, climate: country");
+	g_autoptr(LrgWorld3D)  world = world_of ("decay: on, heat: on", nodes);
+	LrgAgeingComponent    *beam = old (world, "Beam");
+	LrgHeating            *thing = lrg_ageing_component_get_heating (beam);
+	g_autoptr(LrgEntity3D) entity = g_object_ref (lrg_world3d_find_by_name (world, "Beam"));
+	LrgHeatFace            f;
+	gdouble                left;
+	guint                  k;
+
+	lrg_heat_face_init (&f, 1100.0, 25.0);
+	f.oxygen = 0.4;
+	lrg_heating_set_face (thing, 0, &f);
+	lrg_heating_set_face (thing, 1, &f);
+	lrg_heating_advance (thing, 900.0);
+	lrg_heat_face_init (&f, 293.15, 10.0);
+	f.oxygen = 0.0;
+	lrg_heating_set_face (thing, 0, &f);
+	lrg_heating_set_face (thing, 1, &f);
+	lrg_heating_advance (thing, 36000.0);
+	run (world, 0.5);
+	left = lrg_ageing_get_thickness (lrg_ageing_component_get_ageing (beam));
+	g_assert_cmpfloat (left, <, 0.075);
+	g_assert_cmpfloat (left, >, 0.02);
+	for (k = 0; k < 4; k++)
+	{
+		lrg_world3d_remove_entity (world, entity);
+		run (world, 0.1);
+		lrg_world3d_add_entity (world, entity);
+		run (world, 0.5);
+		g_assert_cmpfloat_with_epsilon (lrg_ageing_get_thickness (lrg_ageing_component_get_ageing (beam)), left, 1e-6);
+	}
+}
+
+static void
+take_away (LrgHeating  *heating,
+           guint        face,
+           gboolean     by_flame,
+           LrgEntity3D *entity)
+{
+	LrgWorld3D *world = lrg_entity3d_get_world (entity);
+
+	(void) face;
+	(void) by_flame;
+	if (world == NULL)
+		return;
+	lrg_world3d_remove_entity (world, entity);
+	/* and it is another thing from now on: this heating is let go of */
+	g_object_set (lrg_entity3d_get_component (entity, LRG_TYPE_AGEING_COMPONENT), "thickness", 0.01, NULL);
+	g_assert_true (LRG_IS_HEATING (heating));
+}
+
+/* Who hears that a thing caught fire takes it out of the level and changes it. */
+static void
+test_taken_when_lit (void)
+{
+	static const gchar nodes[] = BLOCK ("Board", "0", "1", "1", "0.02", "0.2", "material: pine, thickness: 0.02");
+	g_autoptr(LrgWorld3D)  world = world_of ("heat: { fires: 1, neighbours: 1 }", nodes);
+	LrgAgeingComponent    *plank = old (world, "Board");
+	g_autoptr(LrgHeating)  thing = g_object_ref (lrg_ageing_component_get_heating (plank));
+	g_autoptr(LrgEntity3D) entity = g_object_ref (lrg_world3d_find_by_name (world, "Board"));
+	LrgHeatFace            f;
+	guint                  k;
+
+	g_signal_connect (thing, "lit", G_CALLBACK (take_away), entity);
+	lrg_heat_face_init (&f, 1400.0, 40.0);
+	f.flame = TRUE;
+	lrg_heating_set_face (thing, 0, &f);
+	lrg_heating_set_face (thing, 1, &f);
+	for (k = 0; k < 6000 && lrg_entity3d_get_world (entity) != NULL; k++)
+		run (world, 1.0 / 60.0);
+	g_assert_null (lrg_entity3d_get_world (entity));
+	g_assert_true (lrg_ageing_component_get_heating (plank) != thing);
+	/* nothing of the level was made for what is not in it */
+	lrg_world3d_add_entity (world, entity);
+	run (world, 0.1);
+	g_assert_cmpfloat (lrg_heating_get_temperature (lrg_ageing_component_get_heating (plank), NAN), <, 294.0);
+}
+
+/* What has run off a thing and is saved: loaded before the thing is in a level, it lies
+ * there when it is. */
+static void
+test_pool_waits (void)
+{
+	static const gchar nodes[] =
+		"  - name: Floor\n    transform: {location: [0, -0.5, 0]}\n    components:\n      - {type: rigid-body3d, props: {body-kind: static}}\n"
+		"      - {type: collider3d, props: {kind: box, half-extent-x: 5, half-extent-y: 0.5, half-extent-z: 5}}\n"
+		BLOCK ("Sheet", "0", "1", "0.3", "0.3", "0.01", "material: polypropylene, thickness: 0.01, fall: 0.3");
+	g_autoptr(LrgWorld3D)     world = world_of ("heat: { pools: 1 }", nodes);
+	g_autoptr(LrgWorld3D)     next = world_of ("heat: { pools: 1 }", nodes);
+	g_autoptr(LrgEntity3D)    entity = g_object_ref (lrg_world3d_find_by_name (next, "Sheet"));
+	LrgHeating               *thing = lrg_ageing_component_get_heating (old (world, "Sheet"));
+	g_autoptr(LrgSaveContext) context = lrg_save_context_new_for_save ();
+	g_autoptr(LrgSaveContext) again = lrg_save_context_new_for_save ();
+	g_autoptr(LrgSaveContext) back = NULL;
+	g_autoptr(GError)         error = NULL;
+	g_autofree gchar         *text = NULL;
+	g_autofree gchar         *text_again = NULL;
+	LrgHeatFace               f;
+	guint                     i;
+
+	lrg_heat_face_init (&f, 1200.0, 25.0);
+	f.flame = TRUE;
+	f.fall = 0.3;
+	lrg_heating_set_face (thing, 0, &f);
+	lrg_heating_set_face (thing, 1, &f);
+	for (i = 0; i < 600; i++)
+	{
+		lrg_heating_advance (thing, 0.2);
+		run (world, 1.0 / 60.0);
+	}
+	g_assert_nonnull (lrg_world3d_find_by_name (world, "Sheet (pool)"));
+	lrg_save_context_begin_section (context, "Sheet");
+	g_assert_true (lrg_saveable_save (LRG_SAVEABLE (old (world, "Sheet")), context, &error));
+	lrg_save_context_end_section (context);
+	text = lrg_save_context_to_string (context, &error);
+	g_assert_no_error (error);
+	g_assert_nonnull (strstr (text, "pool"));
+
+	back = lrg_save_context_new_for_load (text, &error);
+	g_assert_no_error (error);
+	/* the game says it, or outside of the level nothing would be on */
+	g_assert_true (lrg_substance_parts_set_text (lrg_substance_parts_get_default (), "heat: { pools: 1 }", NULL));
+	lrg_world3d_remove_entity (next, entity);
+	g_assert_true (lrg_save_context_enter_section (back, "Sheet"));
+	g_assert_true (lrg_saveable_load (LRG_SAVEABLE (lrg_entity3d_get_component (entity, LRG_TYPE_AGEING_COMPONENT)), back, &error));
+	lrg_save_context_leave_section (back);
+	/* saved again as it waits it is not lost */
+	lrg_save_context_begin_section (again, "Sheet");
+	g_assert_true (lrg_saveable_save (LRG_SAVEABLE (lrg_entity3d_get_component (entity, LRG_TYPE_AGEING_COMPONENT)), again, &error));
+	lrg_save_context_end_section (again);
+	text_again = lrg_save_context_to_string (again, &error);
+	g_assert_nonnull (strstr (text_again, "pool"));
+
+	lrg_world3d_add_entity (next, entity);
+	run (next, 0.1);
+	g_assert_nonnull (lrg_world3d_find_by_name (next, "Sheet (pool)"));
+	g_assert_true (lrg_substance_parts_set_text (lrg_substance_parts_get_default (), "", NULL));
+}
+
+static gdouble
+no_air (LrgFireSystem *fire,
+        const gdouble *position,
+        gdouble        energy,
+        gdouble        temperature,
+        gpointer       user_data)
+{
+	(void) fire;
+	(void) position;
+	(void) energy;
+	(void) temperature;
+	(void) user_data;
+	return 1.0;
+}
+
+static void
+count_up (gpointer count)
+{
+	(*(guint *) count)++;
+}
+
+/* The fire burns the air of the level with the number the first burning thing says, also
+ * when that is said, changed or taken back while it burns, and when another air comes. */
+static void
+test_fire_air (void)
+{
+	static const gchar nodes[] =
+		"  - name: Air\n    transform: {location: [0, 0, 0]}\n    components:\n      - {type: air-flow3d, props: {size-x: 4, size-y: 4, size-z: 4, cell: 0.25}}\n"
+		"  - name: Brazier\n    transform: {location: [0, 0.25, 0]}\n    components:\n      - {type: fire3d, props: {lit: false, cell-size: 0.25}}\n";
+	g_autoptr(LrgWorld3D)    world = world_of ("heat: on", nodes);
+	g_autoptr(LrgFireSystem) fire = lrg_fire_system_new (lrg_world3d_get_destruction (world));
+	LrgComponent            *brazier = PART (world, "Brazier", LRG_TYPE_FIRE_COMPONENT);
+	static const struct
+	{
+		gdouble  power;
+		gboolean other;                /* air */
+		gboolean joins;                /* what was there is replaced */
+	} steps[] = {
+		{ 0.0, FALSE, FALSE }, { 1.0, FALSE, TRUE }, { 1.0, FALSE, FALSE }, { 3.0, FALSE, TRUE }, { 3.0, TRUE, TRUE },
+		{ 3.0, FALSE, FALSE }, { 0.0, FALSE, TRUE }, { 0.0, FALSE, FALSE }, { 2.0, FALSE, TRUE }
+	};
+	guint                    i;
+
+	lrg_fire_component_share (world, fire);
+	for (i = 0; i < G_N_ELEMENTS (steps); i++)
+	{
+		guint gone = 0;
+
+		if (steps[i].other)
+		{
+			g_autoptr(LrgEntity3D)         entity = lrg_entity3d_new ();
+			g_autoptr(LrgAirFlowComponent) air = lrg_air_flow_component_new ();
+
+			lrg_world3d_remove_entity (world, lrg_world3d_find_by_name (world, "Air"));
+			g_object_set (air, "size-x", 4.0f, "size-y", 4.0f, "size-z", 4.0f, NULL);
+			lrg_entity3d_add_component (entity, LRG_COMPONENT (air));
+			lrg_world3d_add_entity (world, entity);
+		}
+		lrg_fire_system_set_air_func (fire, no_air, &gone, count_up);
+		g_object_set (brazier, "air-power", steps[i].power, NULL);
+		/* somebody looks for the air every half second */
+		run (world, 1.0);
+		g_assert_cmpuint (gone, ==, steps[i].joins ? 1 : 0);
+		lrg_fire_system_set_air_func (fire, NULL, NULL, NULL);
+	}
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -615,5 +826,9 @@ main (int   argc,
 	g_test_add_func ("/ageing-level/pools", test_pools);
 	g_test_add_func ("/ageing-level/own-condition", test_own_condition);
 	g_test_add_func ("/ageing-level/saves", test_saves);
+	g_test_add_func ("/ageing-level/comes-back", test_comes_back);
+	g_test_add_func ("/ageing-level/taken-when-lit", test_taken_when_lit);
+	g_test_add_func ("/ageing-level/pool-waits", test_pool_waits);
+	g_test_add_func ("/ageing-level/fire-air", test_fire_air);
 	return g_test_run ();
 }

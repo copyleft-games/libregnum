@@ -43,6 +43,8 @@ G_GNUC_INTERNAL LrgGpuBuffer *      _lrg_liquid_particles_get_load_buffer (LrgLi
 G_GNUC_INTERNAL gboolean            _lrg_liquid_particles_get_box (LrgLiquidParticles *self, gfloat *min, gfloat *max);
 /* Whether somebody has said how it wets what is solid. */
 G_GNUC_INTERNAL gboolean            _lrg_liquid_particles_get_clings (LrgLiquidParticles *self);
+/* until the next lrg_liquid_particles_set_wetting() nothing clings */
+G_GNUC_INTERNAL void                _lrg_liquid_particles_stop_clinging (LrgLiquidParticles *self);
 G_GNUC_INTERNAL const gfloat *      _lrg_liquid_particles_read_raw_loads  (LrgLiquidParticles *self,
                                                                            guint              *out_n);
 /* The mesh of a liquid with all it blends with. */

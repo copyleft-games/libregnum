@@ -863,8 +863,9 @@ lrg_ageing_look (LrgAgeing *self,
 		mark (self, self->time);
 	while (self->time < time)
 	{
-		/* a thousand years are looked at by the year */
-		const gint64           pace = keep && time - self->time > 200.0 * LRG_YEAR && month % 12 == 0 ? 12 : 1;
+		/* a thousand years are looked at by the year; so are the ages that a game's own weather
+		 * goes back to, or a save that says so would never end */
+		const gint64           pace = time - self->time > (keep ? 200.0 : 2000.0) * LRG_YEAR && month % 12 == 0 ? 12 : 1;
 		const gdouble          end = MIN ((gdouble) (month + 1) * AGEING_MONTH, time);
 		const LrgSurroundings *at;
 		guint                  n;
@@ -1482,7 +1483,8 @@ load (LrgAgeing *self,
 	    g_variant_n_children (parts) != self->n_coats + (inside ? 1u : 0u))
 		return FALSE;
 	for (i = 0; i < n; i++)
-		if (!isfinite (x[i]) || (i > 0 && x[i] < 0.0) || fabs (x[i]) > 1e30)
+		/* the first one is the time, for which lrg_ageing_start() has the same end */
+		if (!isfinite (x[i]) || (i > 0 && x[i] < 0.0) || fabs (x[i]) > (i == 0 ? 1e15 : 1e30))
 			return FALSE;
 	if (apply)
 	{

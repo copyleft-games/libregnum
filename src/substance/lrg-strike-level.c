@@ -534,6 +534,8 @@ lrg_strike_between (LrgEntity3D  *tool,
 	g_autoptr(LrgMadeOf)  first = NULL;
 	g_autoptr(LrgMadeOf)  second = NULL;
 	LrgMadeOf           **keep[2] = { &first, &second };
+	g_autoptr(LrgEntity3D) held = NULL;
+	g_autoptr(LrgEntity3D) hit = NULL;
 	LrgStrike            *strike = NULL;
 	LrgComponent         *panel;
 	gfloat                way[3];
@@ -545,6 +547,9 @@ lrg_strike_between (LrgEntity3D  *tool,
 	world = lrg_entity3d_get_world (tool);
 	if (world == NULL || tool == target || lrg_entity3d_get_world (target) != world || !to_unit (direction, way) || !(speed > 0.0) || !lrg_strike_is_on (tool, target))
 		return NULL;
+	/* whoever hears of the blow may take either of them out of the level */
+	held = g_object_ref (tool);
+	hit = g_object_ref (target);
 	dynamics = lrg_world3d_ensure_physics (world);
 	for (k = 0; k < 3; k++)
 		back[k] = -way[k];

@@ -21,6 +21,8 @@
 #include "../substance/lrg-substance-bench-private.h"
 #include "../substance/lrg-substance-private.h"
 
+#define MOST_AT_ONCE (16u)    /* materials in one substance.test: the editor waits for them */
+
 static LrgSubstance *
 need_material (LrgEditorServer  *server,
                JsonObject       *params,
@@ -365,6 +367,11 @@ m_test (LrgEditorServer  *server,
 	    || !sp_out_file (server, params, "wav", FALSE, exts, &wav, error) || !set_options (bench, params, known, error))
 		return NULL;
 	names = g_strsplit (materials, ",", -1);
+	if (g_strv_length (names) > MOST_AT_ONCE)
+	{
+		sp_bad (error, "material", "at most 16 names, with commas between them");
+		return NULL;
+	}
 	o = json_object_new ();
 	a = json_array_new ();
 	for (i = 0; names[i] != NULL; i++)
@@ -425,6 +432,7 @@ m_report (LrgEditorServer  *server,
 
 	if (s == NULL || !sp_out_file (server, params, "output", FALSE, exts, &output, error) || !set_options (bench, params, known, error))
 		return NULL;
+	lrg_substance_bench_set_patience (bench, EDITOR_BENCH_PATIENCE);
 	text = lrg_substance_bench_report (bench, s);
 	if (output != NULL && !g_file_set_contents (output, text, -1, &local))
 	{
@@ -456,6 +464,16 @@ m_guesses (LrgEditorServer  *server,
 
 	if (s == NULL || !sp_str (params, "test", FALSE, &kind, error))
 		return NULL;
+	if (kind != NULL && lrg_substance_test_describe_kind (kind, NULL) == NULL)
+	{
+		g_auto(GStrv)     kinds = lrg_substance_test_list_kinds ();
+		g_autofree gchar *all = g_strjoinv (", ", kinds);
+		g_autofree gchar *one = g_strconcat ("one of ", all, NULL);
+
+		sp_bad (error, "test", one);
+		return NULL;
+	}
+	lrg_substance_bench_set_patience (bench, EDITOR_BENCH_PATIENCE);
 	doubts = lrg_substance_bench_find_doubts (bench, s, kind);
 	o = json_object_new ();
 	a = json_array_new ();
@@ -473,6 +491,7 @@ m_guesses (LrgEditorServer  *server,
 		json_array_add_object_element (a, r);
 	}
 	json_object_set_array_member (o, "guesses", a);
+	json_object_set_boolean_member (o, "complete", lrg_substance_bench_get_complete (bench));
 	return sp_node (o);
 }
 

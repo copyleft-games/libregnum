@@ -104,7 +104,7 @@ _lrg_scene_copy_take (SceneCopy *self,
 	if (!done && !self->told)
 	{
 		self->told = TRUE;
-		g_message ("LrgLiquidRenderer: this driver does not copy the depth of the picture (format 0x%x)", self->depth_format);
+		g_message ("SceneCopy: this driver does not copy the depth of the picture (format 0x%x)", self->depth_format);
 	}
 	return TRUE;
 }

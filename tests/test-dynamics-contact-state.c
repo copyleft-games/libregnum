@@ -917,6 +917,230 @@ test_sleepers_wake_together (void)
 	side_clear (&source);
 }
 
+/* leave_alone:
+ * A pair function that has nothing to say. */
+static gboolean
+leave_alone (LrgDynamicsWorld *world,
+             LrgDynamicsPair  *pair,
+             gpointer          user_data)
+{
+	(void) world;
+	(void) pair;
+	(void) user_data;
+	return FALSE;
+}
+
+/* soft_pair:
+ * Everything grips, and lies @user_data (a gfloat, m) deep in what is below. */
+static gboolean
+soft_pair (LrgDynamicsWorld *world,
+           LrgDynamicsPair  *pair,
+           gpointer          user_data)
+{
+	(void) world;
+	pair->friction = 0.7f;
+	pair->friction_at_rest = 0.7f;
+	pair->sink = *(const gfloat *) user_data;
+	return TRUE;
+}
+
+/* A pair function that returns FALSE leaves every contact as it is without
+ * one: the same pile lands and comes to rest bit for bit alike. */
+static void
+test_pair_left_alone (void)
+{
+	Side with;
+	Side without;
+
+	side_begin (&with, 0);
+	side_drop_pile (&with);
+	side_begin (&without, 0);
+	side_drop_pile (&without);
+	lrg_dynamics_world_set_pair_func (with.world, leave_alone, NULL, NULL);
+	g_assert_cmpuint (run_both (&with, &without, RUN, TRUE), ==, 0);
+	g_assert_cmpuint (lrg_dynamics_world_get_manifold_count (with.world), >, 0);
+	side_clear (&with);
+	side_clear (&without);
+}
+
+/* The contact state carries what a pair function has the contacts remember:
+ * with one that says nothing, and with one that lets things sink in. */
+static void
+test_pair_saved (void)
+{
+	static gfloat deep = 0.02f;
+	guint         c;
+
+	for (c = 0; c < 2; c++)
+	{
+		const LrgDynamicsPairFunc func = c == 0 ? leave_alone : soft_pair;
+		Side                      source;
+		Side                      copy;
+		g_autoptr(GByteArray)     saved = NULL;
+		g_autoptr(GError)         error = NULL;
+		guint                     dropped = 99;
+		guint                     i;
+
+		side_begin (&source, 5);
+		side_drop_pile (&source);
+		lrg_dynamics_world_set_pair_func (source.world, func, &deep, NULL);
+		for (i = 0; i < WARMUP + 40u; i++)
+			side_step (&source);
+		side_begin (&copy, 2);
+		lrg_dynamics_world_set_pair_func (copy.world, func, &deep, NULL);
+		side_copy_pile (&copy, &source);
+		saved = side_save (&source);
+		g_assert_true (lrg_dyn_load_contact_state (copy.world, copy.pile, copy.n_pile, saved->data, saved->len, NULL, NULL,
+		                                           &dropped, &error));
+		g_assert_no_error (error);
+		g_assert_cmpuint (dropped, ==, 0);
+		g_assert_cmpuint (run_both (&source, &copy, 300, TRUE), ==, 0);
+		side_clear (&copy);
+		side_clear (&source);
+	}
+}
+
+static gfloat
+side_deepest (Side *side)
+{
+	gfloat deepest = 0.0f;
+	guint  i;
+
+	for (i = 0; i < lrg_dynamics_world_get_contact_count (side->world); i++)
+	{
+		LrgDynamicsContact contact;
+
+		g_assert_true (lrg_dynamics_world_get_contact_info (side->world, i, &contact, NULL));
+		deepest = MAX (deepest, contact.depth);
+	}
+	return deepest;
+}
+
+/* A world without a pair function takes over nothing of one: what lay deep
+ * in something over there comes out here. And no state may say that things
+ * lie deeper than a pair function could have said. */
+static void
+test_pair_only_there (void)
+{
+	static gfloat         deep = 0.1f;
+	const gfloat          at_rest[3] = { -2.0f, 0.5f, 0.0f };
+	g_autoptr(LrgPhysicsShape) shape = pile_shape (0);
+	Side                  source;
+	Side                  copy;
+	g_autoptr(GByteArray) saved = NULL;
+	g_autoptr(GByteArray) damaged = NULL;
+	g_autoptr(GError)     error = NULL;
+	gsize                 at;
+	guint                 n_bad = 0;
+	guint                 i;
+
+	side_begin (&source, 0);
+	/* one box alone on the ground: nothing but the ground can hold it down */
+	g_assert_true (lrg_dynamics_world_add_body (source.world, shape, LRG_DYNAMICS_BODY_DYNAMIC, pile_mass (0), at_rest, NULL,
+	                                            &source.pile[0], NULL));
+	pile_tune (source.world, source.pile[0]);
+	source.n_pile = 1;
+	lrg_dynamics_world_set_pair_func (source.world, soft_pair, &deep, NULL);
+	for (i = 0; i < 300; i++)
+		side_step (&source);
+	g_assert_cmpfloat (side_deepest (&source), >, 0.08f);
+	saved = side_save (&source);
+
+	side_begin (&copy, 0);
+	side_copy_pile (&copy, &source);
+	g_assert_true (lrg_dyn_load_contact_state (copy.world, copy.pile, copy.n_pile, saved->data, saved->len, NULL, NULL, NULL,
+	                                           &error));
+	g_assert_no_error (error);
+	for (i = 0; i < copy.n_pile; i++)
+		g_assert_true (lrg_dynamics_world_wake_body (copy.world, copy.pile[i], NULL));
+	for (i = 0; i < 600; i++)
+		side_step (&copy);
+	g_assert_cmpuint (lrg_dynamics_world_get_contact_count (copy.world), >, 0);
+	g_assert_cmpfloat (side_deepest (&copy), <, 0.05f);
+
+	/* every place where the bytes hold that depth is one contact's */
+	damaged = g_byte_array_new ();
+	for (at = 0; at + 4u <= saved->len; at++)
+	{
+		const guint32 bits = get_u32 (saved->data + at);
+		gfloat        value;
+
+		memcpy (&value, &bits, 4);
+		if (!(value > 0.0999f && value < 0.1001f))
+			continue;
+		g_byte_array_set_size (damaged, 0);
+		g_byte_array_append (damaged, saved->data, saved->len);
+		/* 1000 m */
+		put_u32 (damaged->data + at, 0x447a0000u);
+		if (!lrg_dyn_check_contact_state (damaged->data, damaged->len, source.n_pile))
+			n_bad++;
+	}
+	g_assert_cmpuint (n_bad, >, 0);
+	side_clear (&copy);
+	side_clear (&source);
+}
+
+static void
+hear_nothing (LrgDynamicsWorld   *world,
+              LrgDynamicsContact *contact,
+              gpointer            user_data)
+{
+	(void) world;
+	(void) contact;
+	(void) user_data;
+}
+
+/* throw_down:
+ * A box that comes down on the ledge with 30 m/s, up to where that is seen. */
+static guint
+throw_down (Side            *side,
+            LrgPhysicsShape *shape)
+{
+	const gfloat at[3] = { 0.9f, 3.0f, 0.0f };
+	const gfloat down[3] = { 0.0f, -30.0f, 0.0f };
+	guint        body = 0;
+	guint        i;
+
+	g_assert_true (lrg_dynamics_world_add_body (side->world, shape, LRG_DYNAMICS_BODY_DYNAMIC, 1.0f, at, NULL, &body, NULL));
+	g_assert_true (lrg_dynamics_world_set_linear_velocity (side->world, body, down, NULL));
+	for (i = 0; i < 60 && !(lrg_dyn_world_get_coming_speed (side->world, body, side->ledge) > 0.0f); i++)
+		side_step (side);
+	g_assert_cmpfloat (lrg_dyn_world_get_coming_speed (side->world, body, side->ledge), >, 25.0f);
+	return body;
+}
+
+/* How fast a body came is of that body alone: not of the one that is made in
+ * its slot, and not of one that a loaded state has put elsewhere. */
+static void
+test_coming_is_forgotten (void)
+{
+	g_autoptr(LrgPhysicsShape) shape = lrg_physics_shape_new_box (0.2f, 0.2f, 0.2f);
+	const gfloat               beside[3] = { 0.9f, 0.7f, 0.0f };
+	g_autoptr(GByteArray)      saved = NULL;
+	g_autoptr(GError)          error = NULL;
+	Side                       side;
+	guint                      first;
+	guint                      second = 0;
+
+	side_begin (&side, 0);
+	lrg_dyn_world_watch_coming (side.world, hear_nothing, NULL);
+	first = throw_down (&side, shape);
+	g_assert_true (lrg_dynamics_world_remove_body (side.world, first, NULL));
+	g_assert_true (lrg_dynamics_world_add_body (side.world, shape, LRG_DYNAMICS_BODY_DYNAMIC, 1.0f, beside, NULL, &second, NULL));
+	g_assert_cmpfloat (lrg_dyn_world_get_coming_speed (side.world, second, side.ledge), ==, 0.0f);
+	g_assert_true (lrg_dynamics_world_remove_body (side.world, second, NULL));
+
+	side.pile[0] = throw_down (&side, shape);
+	side.n_pile = 1;
+	saved = side_save (&side);
+	g_assert_true (lrg_dyn_load_contact_state (side.world, side.pile, side.n_pile, saved->data, saved->len, NULL, NULL, NULL,
+	                                           &error));
+	g_assert_no_error (error);
+	g_assert_cmpfloat (lrg_dyn_world_get_coming_speed (side.world, side.pile[0], side.ledge), ==, 0.0f);
+	lrg_dyn_world_unwatch_coming (side.world, hear_nothing, NULL);
+	side_clear (&side);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -932,6 +1156,10 @@ main (int   argc,
 	g_test_add_func ("/dynamics/contact-state/bad-bytes", test_bad_bytes);
 	g_test_add_func ("/dynamics/contact-state/copy-of-a-copy", test_copy_of_a_copy);
 	g_test_add_func ("/dynamics/contact-state/sleepers-wake-together", test_sleepers_wake_together);
+	g_test_add_func ("/dynamics/contact-state/pair-left-alone", test_pair_left_alone);
+	g_test_add_func ("/dynamics/contact-state/pair-saved", test_pair_saved);
+	g_test_add_func ("/dynamics/contact-state/pair-only-there", test_pair_only_there);
+	g_test_add_func ("/dynamics/contact-state/coming-is-forgotten", test_coming_is_forgotten);
 
 	return g_test_run ();
 }

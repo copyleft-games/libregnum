@@ -113,17 +113,26 @@ static void
 lrg_weight_settings_world_entered (LrgComponent *component,
                                    LrgWorld3D   *world)
 {
-	/* the first one of a level counts */
-	if (g_object_get_data (G_OBJECT (world), LEVEL_KEY) == NULL)
-		g_object_set_data (G_OBJECT (world), LEVEL_KEY, component);
+	GPtrArray *all = g_object_get_data (G_OBJECT (world), LEVEL_KEY);
+
+	/* not owned: each of them takes itself out when it leaves */
+	if (all == NULL)
+	{
+		all = g_ptr_array_new ();
+		g_object_set_data_full (G_OBJECT (world), LEVEL_KEY, all, (GDestroyNotify) g_ptr_array_unref);
+	}
+	g_ptr_array_add (all, component);
 }
 
 static void
 lrg_weight_settings_world_exited (LrgComponent *component,
                                   LrgWorld3D   *world)
 {
-	if (g_object_get_data (G_OBJECT (world), LEVEL_KEY) == component)
-		g_object_set_data (G_OBJECT (world), LEVEL_KEY, NULL);
+	GPtrArray *all = g_object_get_data (G_OBJECT (world), LEVEL_KEY);
+
+	/* the next one counts from now on */
+	if (all != NULL)
+		g_ptr_array_remove (all, component);
 }
 
 static void
@@ -333,9 +342,12 @@ LrgWeightSettings *
 lrg_weight_settings_get (LrgWorld3D *world)
 {
 	LrgWeightSettings *level;
+	GPtrArray         *all;
 
 	g_return_val_if_fail (world == NULL || LRG_IS_WORLD3D (world), NULL);
-	level = world != NULL ? g_object_get_data (G_OBJECT (world), LEVEL_KEY) : NULL;
+	all = world != NULL ? g_object_get_data (G_OBJECT (world), LEVEL_KEY) : NULL;
+	/* the first one of a level counts */
+	level = all != NULL && all->len > 0 ? g_ptr_array_index (all, 0) : NULL;
 	return level != NULL && lrg_component_get_enabled (LRG_COMPONENT (level)) ? level : lrg_weight_settings_get_project ();
 }
 
@@ -643,5 +655,9 @@ _lrg_weight_settings_enter_project (const gchar *text,
 	if (text == NULL)
 		lrg_weight_settings_reset (lrg_weight_settings_get_project ());
 	else if (!lrg_weight_settings_load (lrg_weight_settings_get_project (), text, -1, &error))
+	{
+		/* not those of the project before */
+		lrg_weight_settings_reset (lrg_weight_settings_get_project ());
 		g_warning ("%s: weight block ignored: %s", called, error->message);
+	}
 }

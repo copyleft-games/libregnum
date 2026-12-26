@@ -53,6 +53,8 @@ struct _LrgFailureSheet
 	gdouble                 gap;         /* m of air behind it */
 	guint                   struck;      /* the layer that tells of a hit */
 	gboolean                guest;       /* somebody else says what happens to it */
+	gboolean                detached;    /* whom it asked is gone */
+	gboolean                rough;       /* it broke into grains when it was last drawn */
 	guint                   epoch;       /* another one when scars went that were there */
 	guint                   next;        /* the number of the next scar */
 	gdouble                 open_sum;    /* m2 open by the first @open_known scars of @open_epoch */
@@ -242,7 +244,7 @@ lrg_failure_sheet_add_layer (LrgFailureSheet     *self,
 		g_signal_connect (layer, "struck", G_CALLBACK (on_layer_struck), self);
 		g_ptr_array_add (self->layers, layer);
 	}
-	g_return_val_if_fail (self->layers->len < 32u, self->layers->len - 1u);
+	g_return_val_if_fail (self->layers->len < FAILURE_SHEET_MAX_LAYERS, self->layers->len - 1u);
 	((LrgFailureSheet *) g_ptr_array_index (self->layers, self->layers->len - 1u))->gap = failure_sane (gap, 0.0, 1e3);
 	layer = lrg_failure_sheet_new (self->id, self->width, self->height, thickness, ask, substance);
 	g_signal_connect (layer, "struck", G_CALLBACK (on_layer_struck), self);
@@ -322,6 +324,36 @@ _lrg_failure_sheet_get_way_out (LrgFailureSheet *self)
 	return self->way_out;
 }
 
+/* says nothing of anything */
+static gdouble
+ask_nobody (gpointer     substance,
+            const gchar *property,
+            gdouble      temperature,
+            gdouble      wetness,
+            gdouble      rate)
+{
+	return NAN;
+}
+
+void
+_lrg_failure_sheet_detach (LrgFailureSheet *self)
+{
+	guint i;
+
+	self->detached = TRUE;
+	self->ask = ask_nobody;
+	self->substance = NULL;
+	for (i = 0; self->shell != NULL && i < self->shell->len; i++)
+	{
+		LrgFailureLayer *own = &g_array_index (self->shell, LrgFailureLayer, i);
+
+		own->ask = ask_nobody;
+		own->substance = NULL;
+	}
+	for (i = 0; self->layers != NULL && i < self->layers->len; i++)
+		_lrg_failure_sheet_detach (layer_of (self, i));
+}
+
 void
 lrg_failure_sheet_set_support (LrgFailureSheet *self,
                                gboolean         held,
@@ -329,9 +361,13 @@ lrg_failure_sheet_set_support (LrgFailureSheet *self,
                                gdouble          grain)
 {
 	g_return_if_fail (LRG_IS_FAILURE_SHEET (self));
+	grain = isfinite (grain) ? fmod (grain, 2.0 * G_PI) : 0.0;
+	/* splits run another way: what was worked out for a mesh holds no longer */
+	if (grain != self->grain)
+		self->epoch++;
 	self->held = held;
 	self->backed = backed;
-	self->grain = isfinite (grain) ? fmod (grain, 2.0 * G_PI) : 0.0;
+	self->grain = grain;
 	if (self->layers != NULL)
 	{
 		guint i;
@@ -710,12 +746,6 @@ _lrg_failure_sheet_plan (LrgFailureSheet *self,
 	const guint  n = self->layers != NULL ? self->layers->len : 1u;
 	guint        i;
 
-	plan->detail = detail > 0.0 ? detail : 1.0;
-	plan->base = self->base != NULL ? lrg_mesh_data_copy (self->base) : NULL;
-	plan->wall = self->hollow ? self->thick : 0.0;
-	plan->epoch = self->epoch;
-	for (i = 0; self->layers != NULL && i < n; i++)
-		plan->epoch += 65537u * (i + 1u) * layer_of (self, i)->epoch;
 	plan->layers = g_new0 (FailurePlanLayer, n);
 	plan->n_layers = n;
 	for (i = 0; i < n; i++)
@@ -723,6 +753,21 @@ _lrg_failure_sheet_plan (LrgFailureSheet *self,
 		LrgFailureSheet *layer = layer_of (self, i);
 
 		get_shape (layer, &plan->layers[i].shape);
+		/* made of something else by now, it breaks with other edges */
+		if (layer->rough != plan->layers[i].shape.rough)
+			layer->epoch++;
+		layer->rough = plan->layers[i].shape.rough;
+	}
+	plan->detail = detail > 0.0 ? detail : 1.0;
+	plan->base = self->base != NULL ? lrg_mesh_data_copy (self->base) : NULL;
+	plan->wall = self->hollow ? self->thick : 0.0;
+	plan->epoch = self->epoch;
+	for (i = 0; self->layers != NULL && i < n; i++)
+		plan->epoch += 65537u * (i + 1u) * layer_of (self, i)->epoch;
+	for (i = 0; i < n; i++)
+	{
+		LrgFailureSheet *layer = layer_of (self, i);
+
 		plan->layers[i].offset = layer->offset;
 		plan->layers[i].gone = self->gone || layer->gone;
 		plan->layers[i].scars = g_array_copy (layer->scars);
@@ -901,16 +946,14 @@ compare_weights (gconstpointer a,
 	return l < r ? -1 : l > r;
 }
 
+/* Adds @scar, which is worked out, as the last one: a host tells its guests of that.  A
+ * sheet that is full loses old ones for it. */
 static void
-keep_scar (LrgFailureSheet *self,
-           FailureScar     *scar)
+append_scar (LrgFailureSheet   *self,
+             const FailureScar *scar)
 {
-	FailureShape shape;
-	guint        i;
+	guint i;
 
-	get_shape (self, &shape);
-	_lrg_failure_scar_prepare (scar, &shape);
-	scar->number = self->next++;
 	if (self->scars->len >= LRG_FAILURE_SHEET_MAX_SCARS)
 	{
 		/* An eighth of them at once, those one sees least of the older half: what was
@@ -944,7 +987,19 @@ keep_scar (LrgFailureSheet *self,
 		g_array_set_size (self->scars, kept);
 		self->epoch++;
 	}
-	g_array_append_val (self->scars, *scar);
+	g_array_append_vals (self->scars, scar, 1);
+}
+
+static void
+keep_scar (LrgFailureSheet *self,
+           FailureScar     *scar)
+{
+	FailureShape shape;
+
+	get_shape (self, &shape);
+	_lrg_failure_scar_prepare (scar, &shape);
+	scar->number = self->next++;
+	append_scar (self, scar);
 }
 
 /* What is in the way of something @wide across: the mean over its face, or what is in
@@ -1114,9 +1169,17 @@ lrg_failure_sheet_strike (LrgFailureSheet *self,
 	guint                      layer;
 
 	g_return_val_if_fail (LRG_IS_FAILURE_SHEET (self) && load != NULL && point != NULL && direction != NULL, FALSE);
+	if (self->detached)
+	{
+		if (mark != NULL)
+			pass_by (load, mark);
+		return FALSE;
+	}
 	if (self->layers != NULL || self->base != NULL)
 	{
-		LrgFailureMark own;
+		/* whoever hears of a hit may take the thing away, and there is more to do */
+		g_autoptr(LrgFailureSheet) keep = g_object_ref (self);
+		LrgFailureMark             own;
 
 		pass_by (load, &own);
 		if (mark != NULL)
@@ -1306,6 +1369,9 @@ strike_layers (LrgFailureSheet *self,
 		}
 		sum_up (mark, &one, !any);
 		any = TRUE;
+		/* somebody heard of it and took the thing away */
+		if (self->detached)
+			break;
 		if (!spot)
 			continue;
 		if (!go_on (&one, load, &now))
@@ -1617,14 +1683,13 @@ strike_mesh (LrgFailureSheet *self,
 				self->gone = TRUE;
 			self->lost_mass += scar.mark.front_mass + scar.mark.back_mass;
 			_lrg_failure_scar_prepare (&scar, &shape);
-			if (self->scars->len < LRG_FAILURE_SHEET_MAX_SCARS)
-				g_array_append_val (self->scars, scar);
+			append_scar (self, &scar);
 			self->version++;
 		}
 		memcpy (self->struck_axes, scar.axes, sizeof self->struck_axes);
 		self->struck_deep = thick;
 		g_signal_emit (self, signals[SIGNAL_STRUCK], 0, &scar.mark, at, way);
-		if (self->gone || !spot || !go_on (&one, load, &now))
+		if (self->detached || self->gone || !spot || !go_on (&one, load, &now))
 			break;
 	}
 	if (!met)
@@ -1722,12 +1787,14 @@ sheet_apply_damage (LrgDestructible       *d,
                     LrgDamageResult       *result,
                     GError               **error)
 {
-	LrgFailureSheet *self = LRG_FAILURE_SHEET (d);
-	const gdouble    area = self->width * self->height;
-	gdouble          at[3];
-	gdouble          way[3];
-	LrgLoad          load;
-	LrgFailureMark   mark;
+	LrgFailureSheet           *self = LRG_FAILURE_SHEET (d);
+	/* who hears of it may take it out of the world that asks */
+	g_autoptr(LrgFailureSheet) keep = g_object_ref (self);
+	const gdouble              area = self->width * self->height;
+	gdouble                    at[3];
+	gdouble                    way[3];
+	LrgLoad                    load;
+	LrgFailureMark             mark;
 
 	if (self->gone)
 		return TRUE;
@@ -2030,6 +2097,64 @@ sheet_save_state (LrgSimStateful *s,
 		sheet_save_state (LRG_SIM_STATEFUL (layer_of (self, i)), buffer);
 }
 
+/* kg: no thing here weighs as much, and what is reckoned with it stays a number */
+#define MOST_MASS (1e12)
+#define MOST_LOST (1e15)
+
+/* The heaviest a piece out of @self can be: four times all of it, for it may be wetter
+ * there than here, and a bound is all this is. */
+static gdouble
+heaviest (LrgFailureSheet *self)
+{
+	gdouble density = self->ask (self->substance, "density", self->temperature, self->wetness, 0.0);
+	gdouble thick = self->thick;
+	guint   i;
+
+	if (!(density > 0.0) || !isfinite (density))
+		density = 1000.0;
+	for (i = 0; self->shell != NULL && i < self->shell->len; i++)
+	{
+		const LrgFailureLayer *own = &g_array_index (self->shell, LrgFailureLayer, i);
+		const gdouble          one = own->ask (own->substance, "density", self->temperature, self->wetness, 0.0);
+
+		if (one > density && isfinite (one))
+			density = one;
+		thick += own->thickness < 1e3 ? own->thickness : 0.0;
+	}
+	return MIN (4.0 * density * self->width * self->height * thick, MOST_MASS);
+}
+
+/* What a mark from outside can say at most: what flies off by it are bodies, and its
+ * weight is added up. */
+static void
+clamp_mark (LrgFailureSheet *self,
+            LrgFailureMark  *mark)
+{
+	const gdouble most = 2.0 * (self->width + self->height + self->thick);
+	const gdouble mass = heaviest (self);
+	const struct
+	{
+		gdouble *value;
+		gdouble  most;
+	} all[] = {
+		/* no mark is larger than twice the thing it is on */
+		{ &mark->radius, most }, { &mark->exit_radius, most }, { &mark->open_radius, most }, { &mark->dent_depth, most }, { &mark->dent_radius, most },
+		{ &mark->crater_radius, most }, { &mark->crater_depth, most }, { &mark->scab_radius, most }, { &mark->scab_depth, most },
+		{ &mark->crack_length, most }, { &mark->split_length, most }, { &mark->split_width, most }, { &mark->fragment_size, most },
+		{ &mark->piece_size, most }, { &mark->opening, most * most },
+		{ &mark->depth, 1e5 }, { &mark->diameter_out, 1e5 }, { &mark->length_out, 1e5 },
+		{ &mark->front_mass, mass }, { &mark->back_mass, mass }, { &mark->mass_out, MOST_MASS },
+		{ &mark->front_speed, 1e5 }, { &mark->back_speed, 1e5 }, { &mark->speed_out, 1e5 }, { &mark->turn, G_PI },
+		{ &mark->limit, 1e9 }, { &mark->cost, 1e30 }, { &mark->energy_in, 1e30 }, { &mark->energy_layer, 1e30 },
+		{ &mark->energy_projectile, 1e30 }, { &mark->energy_pieces, 1e30 }, { &mark->energy_out, 1e30 }, { &mark->push, 1e30 }
+	};
+	guint         i;
+
+	G_STATIC_ASSERT (G_N_ELEMENTS (all) == G_N_ELEMENTS (mark_doubles));
+	for (i = 0; i < G_N_ELEMENTS (all); i++)
+		*all[i].value = MIN (*all[i].value, all[i].most);
+}
+
 /* FALSE when it makes no sense */
 static gboolean
 read_scar (LrgFailureSheet *self,
@@ -2098,17 +2223,8 @@ read_scar (LrgFailureSheet *self,
 		good = good && hypot (scar->line[0], scar->line[1]) <= self->width + self->height + self->thick && scar->thin > 0.0 && scar->thin <= 1.0
 		       && scar->nose > 0.0 && scar->nose <= 1.0;
 	}
-	/* no mark is larger than twice the thing it is on */
-	{
-		gdouble *const lengths[] = {
-			&scar->mark.radius, &scar->mark.exit_radius, &scar->mark.open_radius, &scar->mark.dent_depth, &scar->mark.dent_radius, &scar->mark.crater_radius,
-			&scar->mark.scab_radius, &scar->mark.crack_length, &scar->mark.split_length, &scar->mark.split_width, &scar->mark.crater_depth, &scar->mark.scab_depth
-		};
-		const gdouble most = 2.0 * (self->width + self->height + self->thick);
-
-		for (k = 0; k < G_N_ELEMENTS (lengths); k++)
-			*lengths[k] = MIN (*lengths[k], most);
-	}
+	if (good)
+		clamp_mark (self, &scar->mark);
 	return good;
 }
 
@@ -2157,8 +2273,7 @@ _lrg_failure_sheet_put_scar (LrgFailureSheet *self,
 		shape.thick = scar.deep;
 		shape.grain = 0.0;
 		_lrg_failure_scar_prepare (&scar, &shape);
-		if (layer->scars->len < LRG_FAILURE_SHEET_MAX_SCARS)
-			g_array_append_val (layer->scars, scar);
+		append_scar (layer, &scar);
 		memcpy (layer->struck_axes, scar.axes, sizeof layer->struck_axes);
 		layer->struck_deep = scar.deep;
 		for (k = 0; k < 3; k++)
@@ -2263,12 +2378,13 @@ sheet_load_state (LrgSimStateful  *s,
 	g_array_unref (self->scars);
 	self->scars = g_steal_pointer (&scars);
 	self->gone = gone;
-	self->lost_mass = lost_mass;
+	self->lost_mass = MIN (lost_mass, MOST_LOST);
 	self->next = self->scars->len;
 	self->epoch++;
 	self->loss = MIN (state[0], self->thick);
-	self->temperature = state[1];
-	self->wetness = state[2];
+	/* as lrg_failure_sheet_set_state() has them */
+	self->temperature = state[1] > 0.0 && state[1] < 1e6 ? state[1] : 293.15;
+	self->wetness = MIN (state[2], 100.0);
 	self->version++;
 	return TRUE;
 }

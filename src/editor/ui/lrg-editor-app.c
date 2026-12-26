@@ -21,6 +21,7 @@
 
 #include "lrg-editor-app-private.h"
 #include "../lrg-editor-air-private.h"
+#include "../lrg-editor-bench-private.h"
 #include "../lrg-editor-export.h"
 #include "../lrg-editor-plugin.h"
 #include "lrg-editor-hierarchy-panel.h"
@@ -33,6 +34,7 @@
 #include "lrg-editor-materials-panel.h"
 #include "lrg-editor-weight-panel.h"
 #include "lrg-editor-bench-panel.h"
+#include "../../substance/lrg-substance-private.h"
 #include "../../ui/lrg-dock-area-private.h"
 #include "lrg-editor-bake-panel.h"
 #include "lrg-editor-physics-panel.h"
@@ -123,6 +125,8 @@ lrg_editor_app_dispose (GObject *object)
 	{
 		g_signal_handlers_disconnect_by_data (self->editor, self);
 		editor_pixel_documents_set_opened_func (self->editor, NULL, NULL);
+		/* the editor may live on, and undo materials without us */
+		editor_bench_set_teller (self->editor, NULL, NULL);
 	}
 	if (self->settings != NULL)
 		g_signal_handlers_disconnect_by_data (self->settings, self);
@@ -1209,6 +1213,10 @@ set_project_dir (LrgEditorApp *self,
 
 	g_free (self->project_dir);
 	self->project_dir = g_canonicalize_filename (dir, NULL);
+	/* what was played in the one before is over; both are names kept, and nothing is read
+	 * unless somebody uses materials */
+	_lrg_substance_library_note_project (NULL);
+	_lrg_substance_library_note_project (self->project_dir);
 	lrg_external_editor_set_project_dir (self->external, self->project_dir);
 	lrg_editor_server_set_project_dir (self->server, self->project_dir);
 	lrg_editor_export_register (self->server, self->project_dir);
@@ -1717,7 +1725,11 @@ editor_app_perform_pending (LrgEditorApp  *self,
 		g_clear_object (&self->project);
 		g_clear_pointer (&self->project_dir, g_free);
 		if (!lrg_editor_app_open_project (self, path, &error))
+		{
+			/* the old one is closed all the same, and its materials go with it */
+			_lrg_substance_library_note_project (NULL);
 			editor_app_notify (self, EDITOR_NOTIFY_ERROR, "Cannot open project: %s", error->message);
+		}
 		break;
 	case EDITOR_PENDING_RELOAD:
 		if (!lrg_editor_reload (self->editor, &error))

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 type: measured-curve
 title: ASTM A36 steel, yield strength when hot
 source: J. M. Holt, progress report 57.19-901(1), United States Steel 1964, as tabulated in NIST Technical Note 1714 (2011), table 10, reference 26

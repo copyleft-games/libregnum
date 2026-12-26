@@ -15,6 +15,9 @@
 
 /* A piece is no longer than this part of the time since. */
 #define FINENESS 8.0
+/* That many never come together: with a piece no longer than an eighth of the time since,
+ * thirty thousand years of weather are some six hundred.  A file that says more is broken. */
+#define MOST_PIECES 4096u
 
 typedef struct
 {
@@ -635,7 +638,7 @@ _lrg_condition_history_read (LrgConditionHistory  *self,
 	guint               i;
 
 	if (!get_time (data, end, &start) || !_lrg_condition_get_uint (data, end, &n)
-	    || n > (guint64) (end - *data) / 10)
+	    || n > (guint64) (end - *data) / 10 || n > MOST_PIECES)
 		return FALSE;
 	last = start;
 	for (i = 0; i < n; i++)

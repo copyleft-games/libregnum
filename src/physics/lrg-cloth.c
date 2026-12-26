@@ -170,7 +170,7 @@ struct _LrgCloth
 	guint32    world_mask;
 	gfloat    *world_planes;   /* nx, ny, nz, d per particle */
 	guint8    *world_has;
-	gfloat    *own_planes;     /* 0.38: the same from lrg_cloth_set_vertex_plane (), for one step; no normal: none */
+	gfloat    *own_planes;     /* 0.39: the same from lrg_cloth_set_vertex_plane (), for one step; no normal: none */
 	LrgPhysicsShape *probe;
 
 	/* self collision scratch */

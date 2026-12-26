@@ -53,7 +53,7 @@ The rest: =lrg_heap_fill()=, =lrg_heap_set_state()= (rain), =lrg_heap_set_scales
     - {type: mesh-renderer, props: {color: "#d9c7a2"}}
 #+end_src
 
-=heap3d= (=LrgHeapComponent=, =lrg_heap_component_new()=, =lrg_heap_component_get_heap()=) lies on the floor its entity is at. Bodies stand on it, sink in by their weight and leave prints; =lrg_heap_component_tread()= is for a character that is no body, =lrg_heap_component_pour()= for a shovel. It is saved.
+=heap3d= (=LrgHeapComponent=, =lrg_heap_component_new()=, =lrg_heap_component_get_heap()=) lies on the floor its entity is at. Bodies stand on it, sink in by their weight and leave prints; =lrg_heap_component_tread()= is for a character that is no body, =lrg_heap_component_pour()= for a shovel. It is saved; a save from before the level had made it lays it out anew.
 
 ** Cost
 :PROPERTIES:

@@ -82,7 +82,7 @@ A channel of a game's own is there with any of them. What is off is neither adde
 
 A store asks for each thing it is given: for its =owner= (an =LrgEntity3D= or =LrgWorld3D=), or what the game as a whole says; =lrg_condition_store_add()= does not take a thing for which nothing is on. An =LrgCondition= made by hand, without a store, does all it is told.
 
-*In a level* a =condition3d= (=LrgConditionComponent=, =lrg_condition_component_new()=) makes a thing remember, with a =material= and a =thickness=. It finds its shape in the mesh renderer beside it and its number in its path (=lrg_condition_component_get_id()=). =lrg_condition_component_happen()= does something to it at a place in the world, =lrg_condition_component_get_condition()= tells what it has been through. A =condition-world3d= (=LrgConditionWorldComponent=, =lrg_condition_world_component_new()=) need not be there: it has the weather, how fast time goes, and settings for the level; =lrg_condition_world_component_get_store()= is for saves and other players. They draw nothing until =shows= says so ([[file:takes.org::#takes-look][what it looks like]]). A thing with a =made-of= needs no =condition3d= while =soaking= or =decay= is on, and a =condition3d= without a =material= goes by it.
+*In a level* a =condition3d= (=LrgConditionComponent=, =lrg_condition_component_new()=) makes a thing remember, with a =material= and a =thickness=. It finds its shape in the mesh renderer beside it and its number in its path (=lrg_condition_component_get_id()=); of two things with the same path the second one takes the next free number. =lrg_condition_component_happen()= does something to it at a place in the world, =lrg_condition_component_get_condition()= tells what it has been through. A =condition-world3d= (=LrgConditionWorldComponent=, =lrg_condition_world_component_new()=) need not be there: it has the weather, how fast time goes, and settings for the level; =lrg_condition_world_component_get_store()= is for saves and other players. Of several the first one counts, and when it goes the next one. They draw nothing until =shows= says so ([[file:takes.org::#takes-look][what it looks like]]). A thing with a =made-of= needs no =condition3d= while =soaking= or =decay= is on, and a =condition3d= without a =material= goes by it.
 
 *** Settings
 :PROPERTIES:
@@ -304,7 +304,7 @@ Nothing of it needs the graphics card but the pictures. A solver there was not b
 :PROPERTIES:
 :CUSTOM_ID: condition-saves
 :END:
-In a level a =condition-world3d= is an =LrgSaveable= and saves what all things of it have been through. Else it is =lrg_condition_store_save()= and =lrg_condition_store_load()=. The same bytes are what sleeps in memory, what is saved and what is sent (=lrg_condition_to_bytes()=, =lrg_condition_new_from_bytes()=). A save has the names of the channels: one whose mod is missing is kept and comes back with it. Things may be added before or after loading; =lrg_condition_store_remove()= with =forget= %FALSE is for parts of the level that go and come back. Broken saves are refused and change nothing (tests cut and flip bytes of them).
+In a level a =condition-world3d= is an =LrgSaveable= and saves what all things of it have been through. Else it is =lrg_condition_store_save()= and =lrg_condition_store_load()=. The same bytes are what sleeps in memory, what is saved and what is sent (=lrg_condition_to_bytes()=, =lrg_condition_new_from_bytes()=). A save has the names of the channels: one whose mod is missing is kept and comes back with it. Things may be added before or after loading; =lrg_condition_store_remove()= with =forget= %FALSE is for parts of the level that go and come back. Broken saves are refused and change nothing (tests cut and flip bytes of them), and so are those that would take more memory than any world has: 256 MiB unpacked, two million changes of weather, four million things. =lrg_condition_store_save()= gives =NULL= rather than write one. A save from before anything was remembered takes back what has happened since.
 
 The save of the town with 16 players takes 77 ms on the thread that asks for it. =lrg_condition_store_save_async()= (=lrg_condition_store_save_finish()=) copies the world as it is, in 3.4 ms, and squeezes it on another thread. A save has a sum of its bytes: any one bit that is another is noticed.
 
@@ -317,6 +317,8 @@ The host sends /what happens/, not what is: a splash is some 15 bytes, a change 
 - =lrg_condition_store_write_around()= for who joins or comes from elsewhere,
 - =lrg_condition_store_write_news()= ten times a second for each player,
 - =lrg_condition_store_apply()= at the other end. The bytes go over whatever the game uses, reliably and in order.
+
+When the host loads a save, the next news for each player are the whole world around him: he forgets what he knew, and has the time of the save. A player takes at most 16 MiB in one message, unpacked; =lrg_condition_store_write_around()= gives =NULL=, and warns, when it would be more.
 
 16 players in one street in the rain, all of them doing something to something each two seconds, 700 things: *1.2 kB/s to each player*, 19 kB/s from the host. Who comes late gets 137 kB. The rain itself costs nothing.
 

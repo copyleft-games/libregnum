@@ -569,6 +569,75 @@ test_creaks (void)
 	g_assert_cmpfloat (odd, ==, quiet);
 }
 
+/* fewer pieces than it has edges: it hangs free, until it is led over them again */
+static void
+test_fewer (void)
+{
+	g_autoptr(LrgStrap) strap = make_strap ();
+	gdouble             bends[12][3];
+	gdouble             p[3];
+	guint               i;
+
+	for (i = 0; i < G_N_ELEMENTS (bends); i++)
+	{
+		bends[i][0] = 0.15 * (i + 1u);
+		bends[i][1] = 0.1;
+		bends[i][2] = 0.0;
+	}
+	set_span (strap, 2.0);
+	lrg_strap_set_bends (strap, bends[0], G_N_ELEMENTS (bends));
+	lrg_strap_step (strap, 0.01);
+	lrg_strap_set_segments (strap, 4);
+	set_span (strap, 1.99);
+	lrg_strap_step (strap, 0.01);
+	g_assert_cmpuint (lrg_strap_get_n_points (strap), ==, 5);
+	for (i = 0; i < 5; i++)
+	{
+		lrg_strap_get_point (strap, i, p, NULL);
+		g_assert_true (isfinite (p[0]) && isfinite (p[1]) && isfinite (p[2]));
+		g_assert_cmpfloat (p[0], >=, -1e-6);
+		g_assert_cmpfloat (p[0], <=, 2.0);
+	}
+	lrg_strap_set_bends (strap, bends[0], 2);
+	lrg_strap_step (strap, 0.01);
+	g_assert_true (isfinite (lrg_strap_get_tension (strap)));
+}
+
+/* no strap is as long as that, whatever a file says */
+static void
+test_odd_state (void)
+{
+	static const gdouble lengths[] = { 1e-4, 1e6, 1e300 };
+	guint                i;
+
+	for (i = 0; i < G_N_ELEMENTS (lengths); i++)
+	{
+		g_autoptr(LrgStrap)       strap = make_strap ();
+		g_autoptr(LrgStateBuffer) buffer = lrg_state_buffer_new ();
+		g_autoptr(LrgStateBuffer) odd = lrg_state_buffer_new ();
+		g_autoptr(LrgStateBuffer) got = NULL;
+		g_autoptr(GError)         error = NULL;
+		g_autofree guint8        *bytes = NULL;
+		const guint8             *data;
+		const guint8             *length;
+		gsize                     size;
+		gsize                     n;
+
+		set_span (strap, 2.0);
+		lrg_strap_save_state (strap, buffer);
+		data = lrg_state_buffer_get_data (buffer, &size);
+		bytes = g_memdup2 (data, size);
+		/* it is said after the number of pieces */
+		lrg_state_buffer_write_double (odd, lengths[i]);
+		length = lrg_state_buffer_get_data (odd, &n);
+		memcpy (bytes + 4, length, n);
+		got = lrg_state_buffer_new_from_data (bytes, size);
+		g_assert_false (lrg_strap_load_state (strap, got, &error));
+		g_assert_error (error, LRG_FASTENING_ERROR, LRG_FASTENING_ERROR_INVALID);
+		g_assert_cmpfloat (lrg_strap_get_length (strap), ==, 2.0);
+	}
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -585,6 +654,8 @@ main (int   argc,
 	g_test_add_func ("/substance/strap/sound", test_sound);
 	g_test_add_func ("/substance/strap/floor", test_floor);
 	g_test_add_func ("/substance/strap/saved", test_saved);
+	g_test_add_func ("/substance/strap/fewer", test_fewer);
+	g_test_add_func ("/substance/strap/odd-state", test_odd_state);
 	g_test_add_func ("/substance/strap/extremes", test_extremes);
 	return g_test_run ();
 }

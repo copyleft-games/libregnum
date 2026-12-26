@@ -10,6 +10,7 @@
 
 #include <math.h>
 #include <string.h>
+#include <utime.h>
 
 #include <libregnum.h>
 #include <glib/gstdio.h>
@@ -914,6 +915,287 @@ test_others (void)
 	run (world, 5);
 }
 
+typedef struct
+{
+	LrgEntity3D *thing;
+	guint        n;
+} Taker;
+
+static void
+take_away (GObject        *from,
+           LrgFailureMark *mark,
+           gpointer        at,
+           gpointer        way,
+           Taker          *taker)
+{
+	LrgWorld3D *world = lrg_entity3d_get_world (taker->thing);
+
+	taker->n++;
+	if (world != NULL)
+		(void) lrg_world3d_remove_entity (world, taker->thing);
+}
+
+/* Who hears of a hit takes the thing away: nothing is asked of it any more, and what lay
+ * behind is not hit. */
+static void
+test_taken (void)
+{
+	static const struct
+	{
+		LrgPrimitiveType  kind;
+		gfloat            size[3];
+		const gchar      *made;
+	} things[] = {
+		{ LRG_PRIMITIVE_CUBE, { 1.0f, 1.0f, 0.14f }, "plaster 12 mm, brick, plaster 12 mm" },
+		{ LRG_PRIMITIVE_CYLINDER, { 0.3f, 0.9f, 0.0f }, "mild-steel 1 mm" },
+		{ LRG_PRIMITIVE_CUBE, { 1.0f, 1.0f, 0.004f }, "window-glass" }
+	};
+	const gfloat origin[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat way[3] = { 0.0f, 0.0f, -1.0f };
+	guint        i;
+
+	for (i = 0; i < 2 * G_N_ELEMENTS (things); i++)
+	{
+		const guint           k = i / 2u;
+		g_autoptr(LrgWorld3D) world = lrg_world3d_new ();
+		const gfloat          at[3] = { 0.0f, 0.0f, k == 1 ? 0.3f : 0.5f * things[k].size[2] };
+		Taker                 taker = { NULL, 0 };
+		LrgFailureSheet      *sheet;
+		LrgFailureMark        mark;
+		LrgLoad               load;
+
+		switch_on (world);
+		taker.thing = put (world, "Thing", things[k].kind, origin, things[k].size, things[k].made);
+		run (world, 2);
+		sheet = lrg_failure_component_get_sheet (panel_of (taker.thing));
+		g_assert_nonnull (sheet);
+		g_object_add_weak_pointer (G_OBJECT (sheet), (gpointer *) &sheet);
+		g_signal_connect (i % 2u == 0 ? G_OBJECT (sheet) : G_OBJECT (panel_of (taker.thing)), "struck", G_CALLBACK (take_away), &taker);
+		bullet (&load, 360.0);
+		g_assert_true (lrg_failure_component_strike (panel_of (taker.thing), &load, at, way, &mark));
+		g_assert_cmpuint (taker.n, ==, 1);
+		g_assert_cmpuint (lrg_world3d_get_entity_count (world), ==, 0);
+		g_assert_null (sheet);
+	}
+}
+
+/* A sheet that somebody holds when its thing is gone is not hit any more. */
+static void
+test_kept (void)
+{
+	LrgWorld3D                *world = lrg_world3d_new ();
+	const gfloat               origin[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat               size[3] = { 1.0f, 1.0f, 0.14f };
+	const gdouble              at[2] = { 0.1, 0.1 };
+	const gdouble              way[3] = { 0.0, 0.0, -1.0 };
+	g_autoptr(LrgFailureSheet) sheet = NULL;
+	LrgEntity3D               *wall;
+	LrgFailureMark             mark;
+	LrgLoad                    load;
+
+	switch_on (world);
+	wall = put (world, "Wall", LRG_PRIMITIVE_CUBE, origin, size, "plaster 12 mm, brick");
+	run (world, 1);
+	sheet = g_object_ref (lrg_failure_component_get_sheet (panel_of (wall)));
+	g_object_unref (world);
+	bullet (&load, 360.0);
+	g_assert_false (lrg_failure_sheet_strike (sheet, &load, at, way, &mark));
+	g_assert_cmpfloat (mark.speed_out, ==, load.speed);
+	g_assert_cmpuint (lrg_failure_sheet_get_n_scars (sheet), ==, 0);
+	/* it can be looked at */
+	lrg_mesh_data_free (lrg_failure_sheet_make_mesh (sheet, 1.0));
+}
+
+/* No file is read again and again because nothing can be made of it. */
+static void
+test_barren (void)
+{
+	static const gchar *const texts[2] = {
+		"v 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 1\n# 1 2 3\n# 1 2 4\n# 1 3 4\n# 2 3 4\n",
+		"v 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 1\nf 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n"
+	};
+	g_autoptr(LrgWorld3D)               world = lrg_world3d_new ();
+	g_autoptr(LrgEntity3D)              thing = lrg_entity3d_new_with_name ("Rock");
+	g_autoptr(LrgMeshRendererComponent) looks = lrg_mesh_renderer_component_new_primitive (LRG_PRIMITIVE_CUBE);
+	g_autoptr(LrgFailureComponent)      panel = lrg_failure_component_new ("concrete");
+	g_autofree gchar                   *dir = g_dir_make_tmp ("failure-XXXXXX", NULL);
+	g_autofree gchar                   *file = g_build_filename (dir, "rock.obj", NULL);
+	struct utimbuf                      then = { 1000000000, 1000000000 };
+
+	g_assert_cmpuint (strlen (texts[0]), ==, strlen (texts[1]));
+	switch_on (world);
+	g_assert_true (g_file_set_contents (file, texts[0], -1, NULL));
+	g_assert_cmpint (g_utime (file, &then), ==, 0);
+	lrg_mesh_renderer_component_set_mesh_asset (looks, file);
+	lrg_entity3d_add_component (thing, LRG_COMPONENT (looks));
+	lrg_entity3d_add_component (thing, LRG_COMPONENT (panel));
+	lrg_world3d_add_entity (world, thing);
+	run (world, 2);
+	g_assert_null (lrg_failure_component_get_sheet (panel));
+	/* it looks as it did: nobody reads it */
+	g_assert_true (g_file_set_contents (file, texts[1], -1, NULL));
+	g_assert_cmpint (g_utime (file, &then), ==, 0);
+	run (world, 2);
+	g_assert_null (lrg_failure_component_get_sheet (panel));
+	/* it was changed */
+	then.modtime++;
+	g_assert_cmpint (g_utime (file, &then), ==, 0);
+	run (world, 2);
+	g_assert_nonnull (lrg_failure_component_get_sheet (panel));
+	(void) g_unlink (file);
+	(void) g_rmdir (dir);
+}
+
+/* More layers than a sheet has: those in front break by themselves, and it is said once. */
+static void
+test_many_layers (void)
+{
+	g_autoptr(LrgWorld3D) world = lrg_world3d_new ();
+	g_autoptr(GString)    made = g_string_new ("pine 1 mm");
+	const gfloat          origin[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat          size[3] = { 1.0f, 1.0f, 0.04f };
+	LrgFailureSheet      *sheet;
+	LrgEntity3D          *board;
+	gdouble               all = 0.0;
+	guint                 i;
+
+	for (i = 1; i < 40; i++)
+		g_string_append (made, i % 2u == 0 ? ", pine 1 mm" : ", mild-steel 1 mm");
+	switch_on (world);
+	g_test_expect_message (NULL, G_LOG_LEVEL_WARNING, "*Board has 40 layers*");
+	board = put (world, "Board", LRG_PRIMITIVE_CUBE, origin, size, made->str);
+	run (world, 3);
+	g_test_assert_expected_messages ();
+	sheet = lrg_failure_component_get_sheet (panel_of (board));
+	g_assert_nonnull (sheet);
+	g_assert_cmpuint (lrg_failure_sheet_get_n_layers (sheet), ==, 32);
+	lrg_failure_sheet_get_size (sheet, NULL, NULL, &all);
+	g_assert_cmpfloat_with_epsilon (all, 0.04, 1e-6);
+}
+
+/* Pieces with a body that fall off the world are taken out; those that lie somewhere stay. */
+static void
+test_falls_off (void)
+{
+	guint floor;
+
+	for (floor = 0; floor < 2; floor++)
+	{
+		g_autoptr(LrgWorld3D) world = lrg_world3d_new ();
+		g_autoptr(GPtrArray)  before = NULL;
+		g_autoptr(GPtrArray)  after = NULL;
+		const gfloat          origin[3] = { 0.0f, 0.0f, 0.0f };
+		const gfloat          size[3] = { 1.0f, 1.0f, 0.006f };
+		const gfloat          at[3] = { 0.0f, 0.0f, 0.003f };
+		const gfloat          way[3] = { 0.0f, 0.0f, -1.0f };
+		LrgEntity3D          *pane;
+		LrgLoad               ball;
+
+		switch_on (world);
+		pane = put (world, "Pane", LRG_PRIMITIVE_CUBE, origin, size, "window-glass");
+		if (floor == 1)
+		{
+			g_autoptr(LrgEntity3D)            ground = lrg_entity3d_new_with_name ("Ground");
+			g_autoptr(LrgColliderComponent3D) box = lrg_collider_component3d_new_box (50.0f, 0.5f, 50.0f);
+			const gfloat                      low[3] = { 0.0f, -1.5f, 0.0f };
+
+			lrg_entity3d_set_position (ground, low);
+			lrg_entity3d_add_component (ground, LRG_COMPONENT (box));
+			lrg_world3d_add_entity (world, ground);
+		}
+		run (world, 2);
+		lrg_load_init (&ball, LRG_LOAD_BLOW);
+		ball.mass = 1.0;
+		ball.diameter = 0.1;
+		ball.speed = 15.0;
+		g_assert_true (lrg_failure_component_strike (panel_of (pane), &ball, at, way, NULL));
+		run (world, 5);
+		before = lrg_world3d_find_with_component (world, LRG_TYPE_RIGID_BODY_COMPONENT);
+		g_assert_cmpuint (before->len, >, 0);
+		/* 1000 m take 14.3 s */
+		run (world, 1000);
+		after = lrg_world3d_find_with_component (world, LRG_TYPE_RIGID_BODY_COMPONENT);
+		g_assert_cmpuint (after->len, ==, floor == 1 ? before->len : 0);
+	}
+}
+
+/* What holds a panel's air is as it was when the panel goes. */
+static void
+test_shut (void)
+{
+	g_autoptr(LrgWorld3D)          world = lrg_world3d_new ();
+	g_autoptr(LrgAirMaterial)      material = NULL;
+	g_autoptr(LrgFailureComponent) panel = NULL;
+	const gfloat                   origin[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat                   size[3] = { 1.0f, 1.0f, 0.001f };
+	const gfloat                   at[3] = { 0.0f, 0.0f, 0.0005f };
+	const gfloat                   way[3] = { 0.0f, 0.0f, -1.0f };
+	LrgEntity3D                   *pane;
+	LrgAirSurfaceComponent        *surface;
+	LrgLoad                        load;
+	gfloat                         tight;
+
+	switch_on (world);
+	pane = put (world, "Pane", LRG_PRIMITIVE_CUBE, origin, size, "mild-steel");
+	panel = g_object_ref (panel_of (pane));
+	run (world, 2);
+	surface = LRG_AIR_SURFACE_COMPONENT (lrg_entity3d_get_component (pane, LRG_TYPE_AIR_SURFACE_COMPONENT));
+	material = lrg_air_surface_component_ref_material (surface);
+	tight = lrg_air_material_get_leakage (material);
+	bullet (&load, 360.0);
+	g_assert_true (lrg_failure_component_strike (panel, &load, at, way, NULL));
+	run (world, 3);
+	g_clear_object (&material);
+	material = lrg_air_surface_component_ref_material (surface);
+	g_assert_cmpfloat (lrg_air_material_get_leakage (material), >, tight);
+	(void) lrg_entity3d_remove_component (pane, LRG_COMPONENT (panel));
+	g_clear_object (&material);
+	material = lrg_air_surface_component_ref_material (surface);
+	g_assert_cmpfloat (lrg_air_material_get_leakage (material), ==, tight);
+}
+
+/* A board whose grain is turned after it was drawn looks like one that was never drawn
+ * before: nothing of the old one is left in it. */
+static void
+test_turned (void)
+{
+	const gfloat     origin[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat     size[3] = { 1.0f, 1.0f, 0.02f };
+	const gfloat     at[2][3] = { { -0.1f, 0.05f, 0.01f }, { 0.25f, -0.2f, 0.01f } };
+	const gfloat     way[3] = { 0.0f, 0.0f, -1.0f };
+	LrgMeshData     *meshes[2];
+	guint            i;
+
+	for (i = 0; i < 2; i++)
+	{
+		g_autoptr(LrgWorld3D) world = lrg_world3d_new ();
+		LrgEntity3D          *board;
+		LrgLoad               load;
+
+		switch_on (world);
+		board = put (world, "Board", LRG_PRIMITIVE_CUBE, origin, size, "pine");
+		run (world, 2);
+		bullet (&load, 360.0);
+		g_assert_true (lrg_failure_component_strike (panel_of (board), &load, at[0], way, NULL));
+		if (i == 0)
+			run (world, 2);
+		g_object_set (panel_of (board), "grain", 60.0, NULL);
+		g_assert_true (lrg_failure_component_strike (panel_of (board), &load, at[1], way, NULL));
+		run (world, 2);
+		meshes[i] = lrg_mesh_data_copy (lrg_mesh_renderer_component_get_mesh_data (LRG_MESH_RENDERER_COMPONENT (lrg_entity3d_get_component (board, LRG_TYPE_MESH_RENDERER_COMPONENT))));
+	}
+	{
+		gsize         n[2];
+		const gfloat *p[2];
+
+		p[0] = lrg_mesh_data_get_positions (meshes[0], &n[0]);
+		p[1] = lrg_mesh_data_get_positions (meshes[1], &n[1]);
+		g_assert_cmpmem (p[0], n[0] * sizeof (gfloat), p[1], n[1] * sizeof (gfloat));
+	}
+	lrg_mesh_data_free (meshes[0]);
+	lrg_mesh_data_free (meshes[1]);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -932,5 +1214,12 @@ main (int   argc,
 	g_test_add_func ("/failure-shapes/gas", test_gas);
 	g_test_add_func ("/failure-shapes/smoke", test_smoke);
 	g_test_add_func ("/failure-shapes/water", test_water);
+	g_test_add_func ("/failure-shapes/taken", test_taken);
+	g_test_add_func ("/failure-shapes/kept", test_kept);
+	g_test_add_func ("/failure-shapes/barren", test_barren);
+	g_test_add_func ("/failure-shapes/many-layers", test_many_layers);
+	g_test_add_func ("/failure-shapes/falls-off", test_falls_off);
+	g_test_add_func ("/failure-shapes/shut", test_shut);
+	g_test_add_func ("/failure-shapes/turned", test_turned);
 	return g_test_run ();
 }

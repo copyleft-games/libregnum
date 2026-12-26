@@ -37,6 +37,13 @@ What only the compositor can do is asked of it, while the mouse button is down:
 
 From then on the compositor has the pointer. The window does not hear the button being let go, so it counts as released at once, and no widget keeps it. Start the move when the pointer has gone a few pixels, not at the press, or a double click can never maximize. All of them return =FALSE= where they do not apply: not on Wayland, no window, or it is hidden; moving and resizing also with no button down.
 
+** Whose window it is
+:PROPERTIES:
+:CUSTOM_ID: window-app-id
+:END:
+=lrg_window_frame_set_app_id()= (since 0.37.3) says on Wayland which program the window belongs to: the name of its desktop entry without =.desktop=. Without it a dock shows the window by its title, with no icon. Call it after =InitWindow()=; it lasts when the window is hidden and shown again. On X11 the class of the window is the title it was opened with, which the entry can name in =StartupWMClass=.
+
+** Tiling window managers
 Under a tiling window manager a title bar is in the way; whether there is one is for the program to find out.
 
 The requests need the window library's own objects, which it does not give out. =src/ui/lrg-window-frame.c= is the one file that includes its internal header, from the raylib that is built with it, and compares what it reads with the public functions before it uses any of it.

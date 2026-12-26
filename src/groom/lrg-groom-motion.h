@@ -29,7 +29,7 @@ G_BEGIN_DECLS
  *
  * The most strands of a coat that are worked out.
  *
- * Since: 0.38
+ * Since: 0.39
  */
 #define LRG_GROOM_MOTION_MAX_GUIDES (255u)
 
@@ -48,7 +48,7 @@ typedef struct _LrgGroomMotionReport LrgGroomMotionReport;
  *
  * What the last step was.
  *
- * Since: 0.38
+ * Since: 0.39
  */
 struct _LrgGroomMotionReport
 {
@@ -83,7 +83,7 @@ G_DECLARE_FINAL_TYPE (LrgGroomMotion, lrg_groom_motion, LRG, GROOM_MOTION, GObje
  * Returns: (transfer full) (nullable): the motion, %NULL when the layer is not there, is
  *   empty, or the material is unknown
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 LrgGroomMotion * lrg_groom_motion_new (LrgGroomCoat  *coat,
@@ -98,7 +98,7 @@ LrgGroomMotion * lrg_groom_motion_new (LrgGroomCoat  *coat,
  *
  * Returns: (transfer none): the coat that moves
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 LrgGroomCoat * lrg_groom_motion_get_coat (LrgGroomMotion *self);
@@ -109,7 +109,7 @@ LrgGroomCoat * lrg_groom_motion_get_coat (LrgGroomMotion *self);
  *
  * Returns: (transfer none): the guides, for whoever cuts or pulls them
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 LrgSoftRods * lrg_groom_motion_get_rods (LrgGroomMotion *self);
@@ -122,7 +122,7 @@ LrgSoftRods * lrg_groom_motion_get_rods (LrgGroomMotion *self);
  * Keeps the strands off the skin: a coarse field of the distance to it, 32 cells along
  * its longest side, for those that follow, and balls that fill it for the guides.
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_groom_motion_set_skin (LrgGroomMotion    *self,
@@ -139,7 +139,7 @@ void lrg_groom_motion_set_skin (LrgGroomMotion    *self,
  *
  * Returns: its number
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_groom_motion_add_collider (LrgGroomMotion  *self,
@@ -154,7 +154,7 @@ guint lrg_groom_motion_add_collider (LrgGroomMotion  *self,
  *
  * Returns: %FALSE when there is none of that number
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_groom_motion_move_collider (LrgGroomMotion *self,
@@ -168,7 +168,7 @@ gboolean lrg_groom_motion_move_collider (LrgGroomMotion *self,
  *
  * Takes the constants of the part `strands` as they are for @thing (#LrgSubstanceParts).
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_groom_motion_set_owner (LrgGroomMotion *self,
@@ -181,7 +181,7 @@ void lrg_groom_motion_set_owner (LrgGroomMotion *self,
  *
  * Wet strands are heavier and softer, and the wind takes hold of locks instead of hairs.
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_groom_motion_set_water (LrgGroomMotion *self,
@@ -194,7 +194,7 @@ void lrg_groom_motion_set_water (LrgGroomMotion *self,
  * @y: m/s
  * @z: m/s
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_groom_motion_set_wind (LrgGroomMotion *self,
@@ -209,7 +209,7 @@ void lrg_groom_motion_set_wind (LrgGroomMotion *self,
  * @user_data: for @func
  * @destroy: (nullable): frees @user_data
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_groom_motion_set_wind_func (LrgGroomMotion *self,
@@ -226,7 +226,7 @@ void lrg_groom_motion_set_wind_func (LrgGroomMotion *self,
  * Under water hair weighs a quarter of what it does in air, drags the water along and
  * drifts with it.
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_groom_motion_set_bath (LrgGroomMotion *self,
@@ -242,7 +242,7 @@ void lrg_groom_motion_set_bath (LrgGroomMotion *self,
  * The first step lets the hair settle and takes some tens of milliseconds.  A skin that is
  * more than a metre away at once was put there and did not fly.
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_groom_motion_step (LrgGroomMotion *self,
@@ -258,7 +258,7 @@ void lrg_groom_motion_step (LrgGroomMotion *self,
  * Returns: (transfer none) (nullable): four numbers for each node, guide after guide: how
  *   far it is from where it was combed, in the space of the skin, and a 0; all 0 at rest
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 const gfloat * lrg_groom_motion_get_shifts (LrgGroomMotion *self,
@@ -272,7 +272,7 @@ const gfloat * lrg_groom_motion_get_shifts (LrgGroomMotion *self,
  * @guides: (out caller-allocates) (array fixed-size=4): the guides it follows
  * @weights: (out caller-allocates) (array fixed-size=4): how much, 1 in all
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_groom_motion_get_guides (LrgGroomMotion *self,
@@ -293,7 +293,7 @@ void lrg_groom_motion_get_guides (LrgGroomMotion *self,
  *
  * Returns: %FALSE when the mesh is not of this layer
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_groom_motion_move_mesh (LrgGroomMotion *self,
@@ -306,7 +306,7 @@ gboolean lrg_groom_motion_move_mesh (LrgGroomMotion *self,
  * @self: an #LrgGroomMotion
  * @report: (out caller-allocates): what the last step was
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_groom_motion_get_report (LrgGroomMotion       *self,

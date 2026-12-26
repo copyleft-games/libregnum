@@ -99,9 +99,27 @@ LrgCondition * lrg_condition_new_on (LrgConditionKinds   *kinds,
                                      LrgConditionSurface *surface,
                                      gdouble              time);
 
+/**
+ * lrg_condition_copy:
+ * @self: an #LrgCondition
+ *
+ * The kinds, the surface and the settings are shared with @self.
+ *
+ * Returns: (transfer full): one that has been through the same and goes its own way from here
+ *
+ * Since: 0.38
+ */
 LRG_AVAILABLE_IN_ALL
 LrgCondition * lrg_condition_copy (const LrgCondition *self);
 
+/**
+ * lrg_condition_free:
+ * @self: (nullable) (transfer full): an #LrgCondition
+ *
+ * Frees it; %NULL does nothing.
+ *
+ * Since: 0.38
+ */
 LRG_AVAILABLE_IN_ALL
 void lrg_condition_free (LrgCondition *self);
 

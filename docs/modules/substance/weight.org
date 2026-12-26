@@ -39,7 +39,7 @@ materials:
 
 Code and scripts say =lrg_substance_parts_set_text()= and its like, at any time: a switch that is turned holds from the next step on. The panel [[#weight-editor][Weight]] of the editor has them for the level and the project.
 
-=LrgWeightSettings= holds the same constants, and only those: it switches nothing on. It is there for a game that keeps its numbers together, as =weight-settings3d= on any entity of a level, or as a block of the project. What is said beside a switch goes before it.
+=LrgWeightSettings= holds the same constants, and only those: it switches nothing on. It is there for a game that keeps its numbers together, as =weight-settings3d= on any entity of a level, or as a block of the project. The first of a level counts; when it leaves, the next. A block of the project that cannot be read is left out with a warning, and nature holds. What is said beside a switch goes before it.
 
 #+begin_src yaml
 project:
@@ -67,7 +67,7 @@ materials:
 | =bears= | 2 | times its own mass a thing bears before the solver helps it, see [[#weight-stacks][stacks]]; 0: never |
 
 - What contacts /damage/ goes by the mass a body has, as it always did: =contact-damage=, =contact-threshold= and =contact-scale= of =LrgDestructionWorld= are its switch, limit and factor.
-- Another law of touching: =lrg_touches_set_law()= has the last word on every pair, =lrg_dynamics_world_set_pair_func()= takes the place of all of it.
+- Another law of touching: =lrg_touches_set_law()= has the last word on every pair (it is asked within a step, and must not change the world or its things), =lrg_dynamics_world_set_pair_func()= takes the place of all of it.
 - Calls in code do what they say without a switch: =lrg_weight_link_new()=, =lrg_touches_set_body_layers()= (with =lrg_touches_set_settings()=), =lrg_pusher_push()=.
 - With all of it off, a game goes on bit for bit as before, also when its things say what they are made of; =tests/test-weight-off.c= holds stacks, slopes, hinges, floating bodies, a level and a vehicle against sums from before.
 
@@ -254,7 +254,7 @@ The first four and =shelf3d= need =weight= on. A shelf bends as a beam does (Eul
 :PROPERTIES:
 :CUSTOM_ID: weight-editor
 :END:
-The panel /Weight/ (=LrgEditorWeightPanel=, =View > Panels=, action =weight.show-panel=) shows for the selected thing what it weighs and why: parts, layers, volumes, water, fillings and warnings, also while =weight= is off, which it then says. Below are the switches of the level and of the project (=lrg_editor_weight_panel_set_switch()=, =lrg_editor_weight_panel_get_switch()=; =lrg_editor_weight_panel_new()=, =lrg_editor_weight_panel_get_mass()=, =lrg_editor_weight_panel_get_lines()= and =lrg_editor_weight_panel_get_advice()= for tools); those of the level can be undone, those of the project are written to =project.ryaml= (=lrg_project_set_material_parts()=, =lrg_project_get_material_parts()=).
+The panel /Weight/ (=LrgEditorWeightPanel=, =View > Panels=, action =weight.show-panel=) shows for the selected thing what it weighs and why: parts, layers, volumes, water, fillings and warnings, also while =weight= is off, which it then says. Below are the switches of the level and of the project (=lrg_editor_weight_panel_set_switch()=, =lrg_editor_weight_panel_get_switch()=; =lrg_editor_weight_panel_new()=, =lrg_editor_weight_panel_get_mass()=, =lrg_editor_weight_panel_get_lines()= and =lrg_editor_weight_panel_get_advice()= for tools); all can be undone, and those of the project are written to =project.ryaml= at once (=lrg_project_set_material_parts()=, =lrg_project_get_material_parts()=).
 
 ** What it costs
 :PROPERTIES:
@@ -286,12 +286,14 @@ The first row depends on the numbers and not on the work: in a pile that comes t
 :END:
 - /How far things come back/ is within 0.03 of what was measured for 2 and 4 mm balls of glass on stainless steel and brass, within 0.03 for steel on concrete and stainless steel (Sandeep and others 2019, 2020; [[https://hypertextbook.com/facts/2006/restitution.shtml][The Physics Factbook]]), and nothing in the law comes from these. Too lively are a marble on concrete, 0.72 for 0.66 (one series of a school, concrete whose hardness nobody gave), and hard steel on brass, 0.62 for 0.54. The hardness of granite in the library is a rule and low, so that steel on granite comes back less than it should. Nothing published was found for steel on wood. A pair that was measured goes in with =bounce= of the pair or =lrg_touches_set_pair()=.
 - A shelf breaks at the strength of a slow test, also under a blow, where wood holds somewhat more. How hard a surface is for a blow, which is over a million times sooner than a test, follows from =strength-by-decade= where a material has it.
-- A shelf breaks across, at one place, and its halves are straight; a shelf that is soaked is not weaker unless its material says so.
+- A broken shelf of a save is broken again with the first step after it was read. A shelf breaks across, at one place, and its halves are straight; a shelf that is soaked is not weaker unless its material says so.
 - Ten blocks one on the other fall over at steps of 1/30 s.
 - A body that rolls down into =sinking= stuff meets no hollow: the resistance of rolling on mud is that of the pair.
 - Rust that stays on is heavier than the steel it was; here what is =lost= is gone.
 - A closed tank that is quite full of water turns as if it were frozen; one that is not turns as if the water did not turn at all. The truth is between.
 - Friction of rolling cylinders and capsules is that of a ball of their radius.
 - The 2D physics takes masses as before.
+
+=lrg_touch_get_time()= says how long two things touch when they meet at a speed: a short blow sounds bright, a long one dull.
 
 GTypes: =lrg_shelf_ends_get_type()=, =lrg_layers_get_type()=, =lrg_mass_get_type()=, =lrg_mass_mesh_get_type()=, =lrg_weight_filling_get_type()=, =lrg_weight_line_get_type()=, =lrg_weight_line_kind_get_type()=, =lrg_touch_get_type()=, =lrg_touch_side_get_type()=, =lrg_handling_get_type()=, =lrg_shelf_get_type()=, =lrg_body_segment_get_type()=, =lrg_dynamics_mass_change_get_type()=; errors of texts: =lrg_layers_error_quark()=, =lrg_weight_settings_error_quark()=.

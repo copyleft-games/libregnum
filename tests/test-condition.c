@@ -1552,6 +1552,341 @@ test_store_players (void)
 	world_clear (&late);
 }
 
+/* The nearest spot of a grid, of the six sides of a box and of a surface without room for
+ * boxes is the one that is found by looking at each, from near and from far. */
+static void
+test_surface_nearest (void)
+{
+	gfloat                         positions[72];
+	gfloat                         texcoords[48];
+	guint32                        indices[36];
+	guint                          shape;
+	GRand                         *rand = g_rand_new_with_seed (17);
+
+	box_mesh (0.4f, 0.6f, 0.1f, positions, texcoords, indices);
+	for (shape = 0; shape < 4; shape++)
+	{
+		g_autoptr(GError)              error = NULL;
+		g_autoptr(LrgConditionSurface) surface = NULL;
+		guint                          n;
+		guint                          round;
+
+		surface = shape == 0 ? lrg_condition_surface_new_grid (64, 64, 0.8, 0.8)
+		          : shape == 1 ? lrg_condition_surface_new_grid (2, 200, 1e-3, 3.0)
+		          : shape == 2 ? lrg_condition_surface_new_grid (2, 2, 1.0, 1.0)
+		                       : lrg_condition_surface_new_mesh (positions, 72, NULL, indices, 36, 3000, &error);
+		g_assert_no_error (error);
+		g_assert_nonnull (surface);
+		n = lrg_condition_surface_get_n_cells (surface);
+		for (round = 0; round < 400; round++)
+		{
+			const gdouble reach = round % 4 == 0 ? 50.0 : round % 4 == 1 ? 1.0 : 0.4;
+			gfloat        at[3];
+			gfloat        nearest = G_MAXFLOAT;
+			guint         best = 0;
+			guint         i;
+
+			for (i = 0; i < 3; i++)
+				at[i] = (gfloat) g_rand_double_range (rand, -reach, reach);
+			/* just as near to two of them, or to four */
+			if (round % 8 == 7)
+				at[0] = at[1] = at[2] = 0.0f;
+			for (i = 0; i < n; i++)
+			{
+				gfloat p[3];
+				gfloat d;
+
+				g_assert_true (lrg_condition_surface_get_cell (surface, i, p, NULL));
+				d = (p[0] - at[0]) * (p[0] - at[0]) + (p[1] - at[1]) * (p[1] - at[1]) + (p[2] - at[2]) * (p[2] - at[2]);
+				if (d < nearest)
+				{
+					nearest = d;
+					best = i;
+				}
+			}
+			g_assert_cmpuint (lrg_condition_surface_find_cell (surface, at), ==, best);
+		}
+		{
+			const gfloat odd[3] = { NAN, INFINITY, 1e30f };
+
+			g_assert_cmpuint (lrg_condition_surface_find_cell (surface, odd), <, n);
+		}
+	}
+	g_rand_free (rand);
+}
+
+/* A host that loads another world: who plays with him forgets the one that was, and has its
+ * time; and what was on its way of the old one is not told any more. */
+static void
+test_store_host_loads (void)
+{
+	const gfloat      eye[3] = { 0.0f, 0.0f, 3.0f };
+	const gfloat      at[3] = { 0.0f, 0.0f, 0.0f };
+	World             host;
+	World             guest;
+	guint64           since = 0;
+	g_autoptr(GBytes) old = NULL;
+	g_autoptr(GBytes) sent = NULL;
+	g_autoptr(GError) error = NULL;
+	guint             i;
+
+	world_init (&host, 0.0);
+	world_init (&guest, 0.0);
+	for (i = 0; i < 3; i++)
+	{
+		world_add (&host, i, 0.0f, 0.0f, FALSE, FALSE);
+		world_add (&guest, i, 0.0f, 0.0f, FALSE, FALSE);
+	}
+	/* a save in which only the first one is worn */
+	g_assert_cmpfloat (lrg_condition_store_happen (host.store, 0, 3, at, 0.1, 1e-5), >, 0.0);
+	lrg_condition_store_update (host.store, 10.0, eye, 3);
+	old = lrg_condition_store_save (host.store);
+	/* then the second one, and the third after the guest came */
+	(void) lrg_condition_store_happen (host.store, 1, 3, at, 0.1, 1e-5);
+	lrg_condition_store_update (host.store, 100.0, eye, 3);
+	sent = lrg_condition_store_write_around (host.store, eye, 100.0, &since);
+	g_assert_true (lrg_condition_store_apply (guest.store, sent, &error));
+	g_clear_pointer (&sent, g_bytes_unref);
+	g_assert_cmpfloat (total (lrg_condition_store_look (guest.store, 1), 3), >, 0.0);
+	(void) lrg_condition_store_happen (host.store, 2, 3, at, 0.1, 1e-5);
+
+	g_assert_true (lrg_condition_store_load (host.store, old, &error));
+	for (i = 1; i < 60; i++)
+	{
+		lrg_condition_store_update (host.store, 10.0 + i * 0.1, eye, 3);
+		sent = lrg_condition_store_write_news (host.store, eye, 100.0, &since);
+		if (sent != NULL)
+			g_assert_true (lrg_condition_store_apply (guest.store, sent, &error));
+		g_assert_no_error (error);
+		g_clear_pointer (&sent, g_bytes_unref);
+	}
+	for (i = 0; i < 3; i++)
+	{
+		const gdouble his = total (lrg_condition_store_look (host.store, i), 3);
+		const gdouble mine = total (lrg_condition_store_look (guest.store, i), 3);
+
+		g_assert_cmpfloat ((his > 0.0), ==, (i == 0));
+		g_assert_cmpfloat (fabs (his - mine), <=, 1e-3 * his);
+	}
+	/* once is enough */
+	sent = lrg_condition_store_write_news (host.store, eye, 100.0, &since);
+	g_assert_null (sent);
+	world_clear (&host);
+	world_clear (&guest);
+}
+
+/* What another player is told goes on here by the numbers of this game: where nothing dries
+ * for the host, nothing dries for him. */
+static void
+test_store_settle (void)
+{
+	g_autoptr(LrgConditionSettings) settings = lrg_condition_settings_new ();
+	const gfloat                    eye[3] = { 0.0f, 0.0f, 3.0f };
+	const gfloat                    at[3] = { 0.0f, 0.0f, 0.0f };
+	World                           host;
+	World                           guest;
+	guint64                         since = 0;
+	g_autoptr(GError)               error = NULL;
+	gdouble                         his;
+	guint                           told = 0;
+	guint                           i;
+
+	world_init (&host, 0.0);
+	world_init (&guest, 0.0);
+	g_assert_true (lrg_condition_settings_apply_data (settings, "drying-speed: 0\n", -1, &error));
+	lrg_condition_store_set_settings (host.store, settings);
+	lrg_condition_store_set_settings (guest.store, settings);
+	world_add (&host, 1, 0.0f, 0.0f, TRUE, FALSE);
+	world_add (&guest, 1, 0.0f, 0.0f, TRUE, FALSE);
+	(void) lrg_condition_store_happen (host.store, 1, FILM, at, 0.3, 0.005);
+	/* the first word of it is lost: what comes is what it settled to */
+	{
+		g_autoptr(GBytes) lost = lrg_condition_store_write_news (host.store, eye, 100.0, &since);
+
+		g_assert_nonnull (lost);
+	}
+	for (i = 1; i < 7200; i++)
+	{
+		g_autoptr(GBytes) news = NULL;
+
+		lrg_condition_store_update (host.store, i * 0.5, eye, 3);
+		lrg_condition_store_update (guest.store, i * 0.5, eye, 3);
+		news = lrg_condition_store_write_news (host.store, eye, 100.0, &since);
+		if (news == NULL)
+			continue;
+		g_assert_true (lrg_condition_store_apply (guest.store, news, &error));
+		told++;
+	}
+	his = all_water (lrg_condition_store_look (host.store, 1));
+	g_test_message ("told %u times; %.4f kg of water, and %.4f for the other", told, his, all_water (lrg_condition_store_look (guest.store, 1)));
+	g_assert_cmpuint (told, >, 0);
+	g_assert_cmpfloat (his, >, 0.004);
+	g_assert_cmpfloat (fabs (all_water (lrg_condition_store_look (guest.store, 1)) - his), <, 0.02 * his);
+	world_clear (&host);
+	world_clear (&guest);
+}
+
+static void
+count_gone (gpointer  count,
+            GObject  *was)
+{
+	(void) was;
+	(*(guint *) count)++;
+}
+
+/* A thing told anew again and again, each time with settings of its own: the store holds
+ * those of the last time, and two things with the same ones do not lose them when one goes. */
+static void
+test_store_natures (void)
+{
+	World             world;
+	LrgConditionThing thing = { 0 };
+	guint             gone = 0;
+	guint             i;
+
+	world_init (&world, 0.0);
+	thing.surface = world.shirt;
+	thing.traits = world.cotton;
+	for (i = 0; i < 200; i++)
+	{
+		g_autoptr(LrgConditionSettings) own = lrg_condition_settings_new ();
+
+		g_object_set (own, "drying-speed", 1.0 + i, NULL);
+		g_object_weak_ref (G_OBJECT (own), count_gone, &gone);
+		thing.settings = own;
+		lrg_condition_store_add (world.store, 1, &thing);
+		lrg_condition_store_add (world.store, 2, &thing);
+	}
+	g_assert_cmpuint (gone, ==, 199);
+	lrg_condition_store_remove (world.store, 1, FALSE);
+	g_assert_cmpuint (gone, ==, 199);
+	g_assert_cmpfloat (lrg_condition_store_happen (world.store, 2, FILM, NULL, 0.1, 0.05), >, 0.0);
+	lrg_condition_store_update (world.store, 10.0, NULL, 0);
+	lrg_condition_store_remove (world.store, 2, FALSE);
+	g_assert_cmpuint (gone, ==, 200);
+	world_clear (&world);
+}
+
+static GBytes *
+zip (GByteArray *plain,
+     gboolean    expand)
+{
+	g_autoptr(GConverter) converter = expand ? G_CONVERTER (g_zlib_decompressor_new (G_ZLIB_COMPRESSOR_FORMAT_RAW))
+	                                         : G_CONVERTER (g_zlib_compressor_new (G_ZLIB_COMPRESSOR_FORMAT_RAW, 9));
+	g_autoptr(GBytes)     in = g_byte_array_free_to_bytes (plain);
+	g_autoptr(GError)     error = NULL;
+	GBytes               *out = g_converter_convert_bytes (converter, in, &error);
+
+	g_assert_no_error (error);
+	return out;
+}
+
+static void
+put_number (GByteArray *out,
+            guint64     v)
+{
+	guint8 byte;
+
+	for (; v >= 128; v >>= 7)
+	{
+		byte = (guint8) (v | 128);
+		g_byte_array_append (out, &byte, 1);
+	}
+	byte = (guint8) v;
+	g_byte_array_append (out, &byte, 1);
+}
+
+/* A small file that says the weather changed a hundred thousand times would take a hundred
+ * times its size of memory: it is refused, and nothing is changed.  The same with a few
+ * changes is taken, so that it is the number that is refused. */
+static void
+test_store_too_much (void)
+{
+	guint way;
+
+	for (way = 0; way < 2; way++)
+	{
+		const guint            pieces = way == 0 ? 3 : 100000;
+		const gsize            tail = 1 + 4 * (4 + LRG_CONDITION_N_EXTRA) + 1;
+		World                  world;
+		g_autoptr(GBytes)      saved = NULL;
+		g_autoptr(GBytes)      plain = NULL;
+		g_autoptr(GBytes)      small = NULL;
+		g_autoptr(GBytes)      file = NULL;
+		g_autoptr(GError)      error = NULL;
+		GByteArray            *out = g_byte_array_new ();
+		const guint8          *data;
+		guint32                sum = 2166136261u;
+		gsize                  size;
+		gsize                  i;
+
+		world_init (&world, 0.0);
+		saved = lrg_condition_store_save (world.store);
+		data = g_bytes_get_data (saved, &size);
+		g_byte_array_append (out, data + 9, (guint) size - 9);
+		plain = zip (out, TRUE);
+		data = g_bytes_get_data (plain, &size);
+		/* it ends with the last place: where it begins, no pieces, how it is now; and
+		 * nothing that is remembered */
+		g_assert_cmpuint (data[size - tail - 1], ==, 0);
+		out = g_byte_array_new ();
+		g_byte_array_append (out, data, (guint) (size - tail - 1));
+		put_number (out, pieces);
+		for (i = 1; i <= pieces; i++)
+		{
+			static const guint8 rest[13] = { 0 };
+
+			put_number (out, 2 * i);
+			g_byte_array_append (out, rest, sizeof rest);
+		}
+		g_byte_array_append (out, data + size - tail, (guint) tail);
+		small = zip (out, FALSE);
+		data = g_bytes_get_data (small, &size);
+		for (i = 0; i < size; i++)
+			sum = (sum ^ data[i]) * 16777619u;
+		sum = GUINT32_TO_LE (sum);
+		out = g_byte_array_new ();
+		g_byte_array_append (out, g_bytes_get_data (saved, NULL), 5);
+		g_byte_array_append (out, (const guint8 *) &sum, 4);
+		g_byte_array_append (out, data, (guint) size);
+		file = g_byte_array_free_to_bytes (out);
+		g_assert_cmpint (lrg_condition_store_load (world.store, file, &error), ==, way == 0);
+		if (way == 1)
+			g_assert_error (error, LRG_CONDITION_ERROR, LRG_CONDITION_ERROR_CORRUPT);
+		world_clear (&world);
+	}
+}
+
+/* A thing that is new when an older save is loaded was there then: it dries from the first
+ * second on, and not only when the time has come to where it was. */
+static void
+test_store_load_goes_back (void)
+{
+	const gfloat      at[3] = { 0.0f, 0.0f, 0.0f };
+	World             world;
+	g_autoptr(GBytes) old = NULL;
+	gdouble           was;
+
+	world_init (&world, 0.0);
+	old = lrg_condition_store_save (world.store);
+	lrg_condition_store_update (world.store, 1e6, NULL, 0);
+	{
+		LrgConditionThing thing = { 0 };
+
+		thing.surface = world.shirt;
+		thing.traits = world.cotton;
+		thing.born = 1e6;
+		lrg_condition_store_add (world.store, 1, &thing);
+	}
+	g_assert_true (lrg_condition_store_load (world.store, old, NULL));
+	(void) lrg_condition_store_happen (world.store, 1, FILM, at, 0.1, 0.05);
+	was = all_water (lrg_condition_store_look (world.store, 1));
+	g_assert_cmpfloat (was, >, 0.0);
+	lrg_condition_store_update (world.store, 36000.0, NULL, 0);
+	g_assert_cmpfloat (all_water (lrg_condition_store_look (world.store, 1)), <, 0.5 * was);
+	world_clear (&world);
+}
+
 /* ==========================================================================
  * What it costs (-m perf): numbers for docs/modules/substance/condition.org
  * ========================================================================== */
@@ -1923,6 +2258,12 @@ main (int   argc,
 	g_test_add_func ("/condition/store/budget", test_store_budget);
 	g_test_add_func ("/condition/store/saves", test_store_saves);
 	g_test_add_func ("/condition/store/players", test_store_players);
+	g_test_add_func ("/condition/surface/nearest", test_surface_nearest);
+	g_test_add_func ("/condition/store/host-loads", test_store_host_loads);
+	g_test_add_func ("/condition/store/settle", test_store_settle);
+	g_test_add_func ("/condition/store/natures", test_store_natures);
+	g_test_add_func ("/condition/store/too-much", test_store_too_much);
+	g_test_add_func ("/condition/store/load-goes-back", test_store_load_goes_back);
 	g_test_add_func ("/condition/costs", perf_all);
 
 	return g_test_run ();

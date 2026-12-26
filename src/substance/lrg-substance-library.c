@@ -622,6 +622,20 @@ lrg_substance_library_get_folders (LrgSubstanceLibrary *self)
 	return g_strv_builder_end (builder);
 }
 
+gchar **
+_lrg_substance_library_list_searched (LrgSubstanceLibrary *self)
+{
+	g_autoptr(GStrvBuilder) builder = g_strv_builder_new ();
+	guint                   i;
+
+	g_rec_mutex_lock (&self->lock);
+	ensure_scanned (self);
+	for (i = 0; i < self->seen_folders->len; i++)
+		g_strv_builder_add (builder, g_ptr_array_index (self->seen_folders, i));
+	g_rec_mutex_unlock (&self->lock);
+	return g_strv_builder_end (builder);
+}
+
 gboolean
 _lrg_substance_library_is_foreign (LrgSubstanceLibrary *self,
                                    const gchar         *path)
@@ -1742,6 +1756,9 @@ static GRecMutex            notes_lock;     /* handlers of "changed" may load a 
 static gchar               *noted_level;
 static gchar               *followed_level;     /* that the default library has */
 static gchar               *followed_project;
+static gchar               *noted_project;      /* nullable; counts when project_noted */
+static gboolean             project_noted;      /* an editor said it; else the one around the level */
+static gboolean             followed_noted;
 static GPtrArray           *noted_mods;
 static GPtrArray           *noted_packs;       /* NotedPack */
 static LrgSubstanceLibrary *the_default;
@@ -1773,11 +1790,14 @@ _lrg_substance_library_find_engine_folder (void)
 	{
 		g_autofree gchar *here = g_path_get_dirname (exe);
 
-		/* a game that was handed out: its files lie beside it */
-		found = g_build_filename (here, "materials", NULL);
-		if (g_file_test (found, G_FILE_TEST_IS_DIR))
-			return found;
-		g_clear_pointer (&found, g_free);
+		/* a game that was handed out: its files lie beside it.  A folder of that name may
+		 * also be the program's own, with none of the engine's in it. */
+		{
+			g_autofree gchar *beside = g_build_filename (here, "materials", "metal.material-class.yaml", NULL);
+
+			if (g_file_test (beside, G_FILE_TEST_EXISTS))
+				return g_path_get_dirname (beside);
+		}
 		/* a build tree: the program is somewhere under build/ or tests/ */
 		for (i = 0; i < 5 && found == NULL; i++)
 		{
@@ -1897,26 +1917,37 @@ use_project (LrgSubstanceLibrary *self,
 	}
 }
 
-/* Takes over the level that was noted last.  With notes_lock held. */
+/* Takes over the level and the project that were noted last.  With notes_lock held. */
 static void
-follow_level (LrgSubstanceLibrary *self)
+follow_notes (LrgSubstanceLibrary *self)
 {
 	g_autofree gchar *manifest = NULL;
 	g_autofree gchar *project = NULL;
 	g_autofree gchar *old_level = NULL;
 	g_autofree gchar *old_project = NULL;
 
-	if (g_strcmp0 (noted_level, followed_level) == 0)
+	const gboolean    same_level = g_strcmp0 (noted_level, followed_level) == 0;
+
+	if (same_level && project_noted == followed_noted && (!project_noted || g_strcmp0 (noted_project, followed_project) == 0))
 		return;
-	manifest = noted_level != NULL ? lrg_physics_settings_find_project (noted_level) : NULL;
-	project = manifest != NULL ? g_path_get_dirname (manifest) : NULL;
-	old_level = g_steal_pointer (&followed_level);
-	followed_level = g_strdup (noted_level);
-	/* first the new ones, so that a material both have is not changed twice */
-	if (noted_level != NULL)
-		lrg_substance_library_add_folder (self, noted_level, LRG_SUBSTANCE_PLACE_LEVEL);
-	if (old_level != NULL)
-		lrg_substance_library_remove_folder (self, old_level);
+	followed_noted = project_noted;
+	if (project_noted)
+		project = g_strdup (noted_project);
+	else
+	{
+		manifest = noted_level != NULL ? lrg_physics_settings_find_project (noted_level) : NULL;
+		project = manifest != NULL ? g_path_get_dirname (manifest) : NULL;
+	}
+	if (!same_level)
+	{
+		old_level = g_steal_pointer (&followed_level);
+		followed_level = g_strdup (noted_level);
+		/* first the new ones, so that a material both have is not changed twice */
+		if (noted_level != NULL)
+			lrg_substance_library_add_folder (self, noted_level, LRG_SUBSTANCE_PLACE_LEVEL);
+		if (old_level != NULL)
+			lrg_substance_library_remove_folder (self, old_level);
+	}
 	if (g_strcmp0 (project, followed_project) == 0)
 		return;
 	old_project = g_steal_pointer (&followed_project);
@@ -1961,7 +1992,7 @@ lrg_substance_library_get_default (void)
 		}
 		for (i = 0; noted_mods != NULL && i < noted_mods->len; i++)
 			lrg_substance_library_add_folder (self, g_ptr_array_index (noted_mods, i), LRG_SUBSTANCE_PLACE_MOD);
-		follow_level (self);
+		follow_notes (self);
 		g_atomic_pointer_set (&the_default, self);
 	}
 	self = the_default;
@@ -1975,8 +2006,25 @@ _lrg_substance_library_note_level (const gchar *folder)
 	g_rec_mutex_lock (&notes_lock);
 	g_free (noted_level);
 	noted_level = g_canonicalize_filename (folder, NULL);
+	project_noted = FALSE;
 	if (the_default != NULL)
-		follow_level (the_default);
+		follow_notes (the_default);
+	g_rec_mutex_unlock (&notes_lock);
+}
+
+void
+_lrg_substance_library_note_project (const gchar *root)
+{
+	g_autofree gchar *project = root != NULL ? g_canonicalize_filename (root, NULL) : NULL;
+
+	g_rec_mutex_lock (&notes_lock);
+	/* what was played in it is over as well */
+	if (project == NULL)
+		g_clear_pointer (&noted_level, g_free);
+	g_set_str (&noted_project, project);
+	project_noted = TRUE;
+	if (the_default != NULL)
+		follow_notes (the_default);
 	g_rec_mutex_unlock (&notes_lock);
 }
 

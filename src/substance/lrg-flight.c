@@ -155,10 +155,11 @@ lrg_flight_is_tumbling (const LrgFlight     *self,
 	gdouble       across;
 	gdouble       spin;
 	gdouble       swing;
-	const gdouble yaw = lrg_flight_get_yaw (self);
+	gdouble       yaw;
 	gdouble       holds;
 
 	g_return_val_if_fail (self != NULL, FALSE);
+	yaw = lrg_flight_get_yaw (self);
 	if (yaw > 0.25 * G_PI)
 		return TRUE;
 	_lrg_flight_inertia (&self->load, &along, &across);

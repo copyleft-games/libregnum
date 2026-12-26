@@ -1972,7 +1972,7 @@ typedef struct _LrgDynamicsPair LrgDynamicsPair;
  * @restitution: to be set: speed after by speed before, at @closing_speed
  * @rolling: to be set: how far ahead of the middle a rolling body is held up, m: its
  *   coefficient of rolling resistance times its radius
- * @sink: to be set: how deep one lies in the other under @load, m; 0 for hard ones
+ * @sink: to be set: how deep one lies in the other under @load, m, 2 at most; 0 for hard ones
  *
  * Two bodies that touch.
  *

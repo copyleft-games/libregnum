@@ -155,6 +155,7 @@ test_others (void)
 	g_autoptr(LrgSubstanceTest)  dry = run (bench, "soak", get ("window-glass"));
 	g_autoptr(LrgSubstanceTest)  soft = run (bench, "scratch", get ("lead"));
 	g_autoptr(GError)            error = NULL;
+	g_autofree gchar            *folder = NULL;
 	g_autofree gchar            *path = NULL;
 	GStatBuf                     info;
 
@@ -169,7 +170,9 @@ test_others (void)
 	near (lrg_substance_test_get_number (bell, "note"), lrg_substance_get_plate_note (get ("mild-steel"), 0.4, 0.28, 0.01), 0.03);
 	g_assert_nonnull (lrg_substance_test_get_sound (bell));
 	g_assert_null (lrg_substance_test_get_sound (thin));
-	path = g_build_filename (g_get_tmp_dir (), "lrg-bench-strike.wav", NULL);
+	folder = g_dir_make_tmp ("lrg-bench-XXXXXX", &error);
+	g_assert_no_error (error);
+	path = g_build_filename (folder, "strike.wav", NULL);
 	g_assert_true (lrg_substance_test_save_sound (bell, path, 0.7, &error));
 	g_assert_no_error (error);
 	g_assert_cmpint (g_stat (path, &info), ==, 0);
@@ -177,6 +180,7 @@ test_others (void)
 	g_unlink (path);
 	g_assert_false (lrg_substance_test_save_sound (thin, path, 0.7, &error));
 	g_assert_error (error, LRG_SUBSTANCE_ERROR, LRG_SUBSTANCE_ERROR_NOT_FOUND);
+	g_assert_cmpint (g_rmdir (folder), ==, 0);
 	/* through a board, not through a plate; what it says would stop the bullet does */
 	g_assert_cmpfloat (lrg_substance_test_get_number (thin, "speed-behind"), >, 200.0);
 	g_assert_cmpfloat (lrg_substance_test_get_number (steel, "speed-behind"), ==, 0.0);
@@ -683,6 +687,66 @@ test_doubts (void)
 	}
 }
 
+/* Who has no patience gets what was found by then, and is told that it is not all. */
+static void
+test_patience (void)
+{
+	g_autoptr(LrgSubstanceBench) bench = lrg_substance_bench_new ();
+	g_autoptr(GPtrArray)         doubts = NULL;
+	g_autofree gchar            *text = NULL;
+
+	lrg_substance_bench_set_patience (bench, 0.0);
+	doubts = lrg_substance_bench_find_doubts (bench, get ("oak"), "bend");
+	g_assert_cmpuint (doubts->len, ==, 0);
+	g_assert_false (lrg_substance_bench_get_complete (bench));
+	text = lrg_substance_bench_report (bench, get ("oak"));
+	g_assert_nonnull (strstr (text, "The search was stopped"));
+	g_assert_null (strstr (text, "Nothing: no test"));
+	g_clear_pointer (&doubts, g_ptr_array_unref);
+
+	lrg_substance_bench_set_patience (bench, INFINITY);
+	doubts = lrg_substance_bench_find_doubts (bench, get ("oak"), "bend");
+	g_assert_cmpuint (doubts->len, >, 0);
+	g_assert_true (lrg_substance_bench_get_complete (bench));
+}
+
+/* Measured curves are looked for where materials are: beside a level, not below it. */
+static void
+test_curve_places (void)
+{
+	static const gchar   curve[] = "type: measured-curve\nsource: me\ntest: pull\nmaterial: beech\nx: \"strain, %\"\ny: \"stress, MPa\"\npoints: [ [0, 0], [1, 2] ]\n";
+	LrgSubstanceLibrary *library = lrg_substance_library_get_default ();
+	g_autoptr(GError)    error = NULL;
+	g_autofree gchar    *folder = g_dir_make_tmp ("lrg-curves-XXXXXX", &error);
+	g_autofree gchar    *below = g_build_filename (folder, "below", NULL);
+	g_autofree gchar    *path = g_build_filename (below, "mine.measured.yaml", NULL);
+	guint                before;
+	guint                way;
+
+	g_assert_no_error (error);
+	g_assert_cmpint (g_mkdir (below, 0755), ==, 0);
+	g_assert_true (g_file_set_contents (path, curve, -1, &error));
+	{
+		g_autoptr(LrgSubstanceBench) bench = lrg_substance_bench_new ();
+		g_autoptr(GPtrArray)         curves = lrg_substance_bench_find_curves (bench, "pull", get ("beech"));
+
+		before = curves->len;
+	}
+	for (way = 0; way < 2; way++)
+	{
+		g_autoptr(LrgSubstanceBench) bench = lrg_substance_bench_new ();
+		g_autoptr(GPtrArray)         curves = NULL;
+
+		lrg_substance_library_add_folder (library, folder, way == 0 ? LRG_SUBSTANCE_PLACE_LEVEL : LRG_SUBSTANCE_PLACE_PROJECT);
+		curves = lrg_substance_bench_find_curves (bench, "pull", get ("beech"));
+		g_assert_cmpuint (curves->len, ==, before + way);
+	}
+	lrg_substance_library_remove_folder (library, folder);
+	g_unlink (path);
+	g_rmdir (below);
+	g_rmdir (folder);
+}
+
 /* one curve from a file, with all it says */
 static void
 test_measured_file (void)
@@ -711,6 +775,29 @@ test_measured_file (void)
 	g_assert_cmpstr (x, ==, "strain");
 	g_assert_cmpstr (x_unit, ==, "%");
 	g_assert_cmpfloat (p[1].x, ==, 1.0);
+	{
+		/* a list where a number goes, and a file as long as no curve is */
+		static const gchar *const lists[] = { "[ [0, 0], [[1, 2], 2] ]\n", "[ [0, 0], [1, { a: 2 }] ]\n", "[ [0, 0], [~, 2] ]\n" };
+		static const gchar        head[] = "type: measured-curve\nsource: me\ntest: pull\nmaterial: oak\nx: \"strain, %\"\ny: \"stress, MPa\"\npoints: ";
+		g_autoptr(GString)        text = g_string_new (head);
+		guint                     i;
+
+		for (i = 0; i < G_N_ELEMENTS (lists); i++)
+		{
+			g_autofree gchar *wrong = g_strconcat (head, lists[i], NULL);
+
+			g_assert_null (lrg_measured_curve_new_from_data (wrong, -1, &error));
+			g_assert_error (error, LRG_SUBSTANCE_ERROR, LRG_SUBSTANCE_ERROR_PARSE);
+			g_clear_error (&error);
+		}
+		g_string_append (text, "[ [0, 0], [1, 2] ]\n");
+		for (i = 0; i < 3000; i++)
+			g_string_append_printf (text, "#%99s\n", "");
+		g_assert_true (g_file_set_contents (path, text->str, -1, NULL));
+		g_assert_null (lrg_measured_curve_new_from_file (path, &error));
+		g_assert_nonnull (strstr (error->message, "too many"));
+		g_clear_error (&error);
+	}
 	g_unlink (path);
 	g_rmdir (folder);
 }
@@ -960,6 +1047,8 @@ main (int    argc,
 	g_test_add_func ("/substance-bench/own", test_own);
 	g_test_add_func ("/substance-bench/results", test_results);
 	g_test_add_func ("/substance-bench/doubts", test_doubts);
+	g_test_add_func ("/substance-bench/patience", test_patience);
+	g_test_add_func ("/substance-bench/curve-places", test_curve_places);
 	g_test_add_func ("/substance-bench/measured-file", test_measured_file);
 	g_test_add_func ("/substance-bench/measured", test_measured);
 	g_test_add_func ("/substance-bench/edit", test_edit);

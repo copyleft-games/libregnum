@@ -4552,6 +4552,23 @@ _lrg_liquid_particles_get_clings (LrgLiquidParticles *self)
 	return self->clings;
 }
 
+/* As before the first lrg_liquid_particles_set_wetting(). */
+void
+_lrg_liquid_particles_stop_clinging (LrgLiquidParticles *self)
+{
+	guint i;
+
+	self->clings = FALSE;
+	memset (self->wall_wets, 0, sizeof self->wall_wets);
+	for (i = 0; i < self->colliders->len; i++)
+		memset (((Collider *) g_ptr_array_index (self->colliders, i))->wets, 0, 2 * sizeof (gfloat));
+	if (self->holds != NULL)
+	{
+		memset (self->holds, 0, self->nodes * sizeof (gfloat));
+		memset (self->at_edge, 0, self->nodes);
+	}
+}
+
 LrgGpuBuffer *
 _lrg_liquid_particles_get_load_buffer (LrgLiquidParticles *self)
 {

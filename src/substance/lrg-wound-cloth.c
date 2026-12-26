@@ -147,6 +147,7 @@ struct _WoundCloth
 	gfloat             *shown;      /* 3 a spot: mass, wet, fade */
 	guint8             *dirty;      /* a tile */
 	gboolean            all_dirty;
+	gboolean            bloodless;  /* blood is switched off: only holes are shown */
 	guint               turn;       /* the tile that is looked at next */
 	gboolean            renew;      /* another picture is needed: the clean one, and @painted holds all that is stained */
 	GArray             *painted;    /* Painted */
@@ -705,6 +706,16 @@ _lrg_wound_cloth_set_settings (WoundCloth       *self,
 {
 	if (g_set_object (&self->settings, settings))
 		self->all_dirty = TRUE;
+}
+
+void
+_lrg_wound_cloth_set_bloody (WoundCloth *self,
+                             gboolean    bloody)
+{
+	if (self->bloodless == !bloody)
+		return;
+	self->bloodless = !bloody;
+	self->all_dirty = TRUE;
 }
 
 void
@@ -1472,7 +1483,7 @@ look (WoundCloth *self,
 	for (i = 0; i < n; i++)
 	{
 		gfloat *was = self->shown + 3 * i;
-		gfloat  mass = solid[i] / solids + runs[i];
+		gfloat  mass = self->bloodless ? 0.0f : solid[i] / solids + runs[i];
 		gfloat  wet;
 		gfloat  fade;
 
@@ -2048,7 +2059,8 @@ _lrg_wound_cloth_prepare (WoundCloth *self,
 	guint      done = 0;
 	gboolean   dents = FALSE;
 
-	if (side == 0 || !is_stained (self))
+	/* one that was washed clean is painted once more, or the last stain stayed for ever */
+	if (side == 0 || (!is_stained (self) && self->side == 0))
 		return 0;
 	map = map_of (self);
 	if (map == NULL)
@@ -2326,6 +2338,12 @@ _lrg_wound_cloth_draw (WoundCloth *self)
 		self->window = _lrg_gpu_window_context ();
 	}
 	return self->material;
+}
+
+gboolean
+_lrg_wound_cloth_is_lost (WoundCloth *self)
+{
+	return self->window != NULL && self->window != _lrg_gpu_window_context ();
 }
 
 gboolean
