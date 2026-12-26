@@ -318,8 +318,10 @@ spread_skin (LrgSoftBody   *self,
              const gdouble *low,
              const gdouble *high)
 {
-	const gdouble       apart = 0.6 * self->size;
-	const gint          n[3] = { (gint) (self->cage[0] / 0.6) + 2, (gint) (self->cage[1] / 0.6) + 2, (gint) (self->cage[2] / 0.6) + 2 };
+	/* so that they lie the same from both sides, or something round would jump aside */
+	const gint          n[3] = { (gint) ceil ((high[0] - low[0]) / (0.6 * self->size) - 1e-3) + 1, (gint) ceil ((high[1] - low[1]) / (0.6 * self->size) - 1e-3) + 1,
+		                         (gint) ceil ((high[2] - low[2]) / (0.6 * self->size) - 1e-3) + 1 };
+	const gdouble       apart[3] = { (high[0] - low[0]) / (n[0] - 1), (high[1] - low[1]) / (n[1] - 1), (high[2] - low[2]) / (n[2] - 1) };
 	g_autofree Sample  *samples = g_new (Sample, (gsize) n[0] * n[1] * n[2]);
 	guint               i, k;
 	gint                a, b;
@@ -336,7 +338,7 @@ spread_skin (LrgSoftBody   *self,
 			t[k] = mesh->points + 3 * mesh->triangles[3 * i + k];
 		for (k = 0; k < 3; k++)
 			longest = MAX (longest, sqrt (pow (t[k][0] - t[(k + 1u) % 3u][0], 2.0) + pow (t[k][1] - t[(k + 1u) % 3u][1], 2.0) + pow (t[k][2] - t[(k + 1u) % 3u][2], 2.0)));
-		parts = CLAMP ((gint) ceil (longest / (0.4 * apart)), 1, 400);
+		parts = CLAMP ((gint) ceil (longest / (0.24 * self->size)), 1, 400);
 		for (a = 0; a <= parts; a++)
 			for (b = 0; b <= parts - a; b++)
 			{
@@ -349,13 +351,13 @@ spread_skin (LrgSoftBody   *self,
 				{
 					p[k] = (1.0 - u - v) * t[0][k] + u * t[1][k] + v * t[2][k];
 					off[k] = p[k] - 0.5 * (low[k] + high[k]);
-					at[k] = CLAMP ((gint) floor ((p[k] - low[k]) / apart + 0.5), 0, n[k] - 1);
-					beside[k] = p[k] - low[k] - apart * at[k];
+					at[k] = CLAMP ((gint) floor ((p[k] - low[k]) / apart[k] + 0.5), 0, n[k] - 1);
+					beside[k] = p[k] - low[k] - apart[k] * at[k];
 				}
 				sample = &samples[at[0] + n[0] * (at[1] + n[1] * at[2])];
 				/* of places as far out, as on a ball, that in the middle of the square */
-				score = soft_length (off) + 0.3 * (apart - soft_length (beside));
-				if (score > sample->out + 1e-9)
+				score = soft_length (off) + 0.3 * (0.6 * self->size - soft_length (beside));
+				if (score > sample->out + 1e-6 * self->size)
 				{
 					memcpy (sample->place, p, sizeof p);
 					sample->out = score;
@@ -592,7 +594,7 @@ lrg_soft_body_new (const LrgStuff *stuff,
 
 		self->in_cell[i] = find_cell (self, self->low_rest, p, self->shares + 8 * i);
 	}
-	spread_skin (self, &mesh, self->low_rest, high);
+	spread_skin (self, &mesh, low, high);
 	make_inside (self, &mesh, self->low_rest);
 	self->skin_way = g_new (gfloat, 3 * self->n_skin);
 	for (i = 0; i < self->n_skin; i++)
@@ -1175,7 +1177,7 @@ body_save (LrgSoftThing   *thing,
            LrgStateBuffer *buffer)
 {
 	LrgSoftBody  *self = LRG_SOFT_BODY (thing);
-	const gdouble own[] = { self->shell, self->pressure, self->leak, self->gas, self->pace, self->h };
+	const gdouble own[] = { self->shell, self->pressure, self->leak, self->gas, self->pace, self->h, self->swing[0], self->swing[1] };
 	guint         i;
 
 	lrg_state_buffer_write_uint32 (buffer, 2);
@@ -1183,7 +1185,7 @@ body_save (LrgSoftThing   *thing,
 	lrg_state_buffer_write_uint32 (buffer, self->n_cells);
 	lrg_state_buffer_write_uint32 (buffer, self->frames->len);
 	lrg_state_buffer_write_uint32 (buffer, self->quiet);
-	lrg_state_buffer_write_uint8 (buffer, (guint8) ((self->fresh ? 1u : 0u) | (self->asleep ? 2u : 0u)));
+	lrg_state_buffer_write_uint8 (buffer, (guint8) ((self->fresh ? 1u : 0u) | (self->asleep ? 2u : 0u) | (self->leant ? 4u : 0u)));
 	_lrg_soft_write (buffer, own, G_N_ELEMENTS (own));
 	_lrg_soft_write (buffer, self->x, 3 * self->n);
 	_lrg_soft_write (buffer, self->v, 3 * self->n);
@@ -1219,7 +1221,7 @@ body_load (LrgSoftThing   *thing,
 	g_autofree guint   *held = g_new (guint, self->n);
 	g_autofree gfloat  *strained = g_new (gfloat, 48 * self->n_cells);
 	g_autoptr(GArray)   frames = g_array_new (FALSE, FALSE, sizeof (SoftFrame));
-	gdouble             own[6];
+	gdouble             own[8];
 	guint               n_frames, i, k;
 	guint8              flags;
 
@@ -1232,7 +1234,7 @@ body_load (LrgSoftThing   *thing,
 	if (n_frames > MOST_FRAMES || !_lrg_soft_read (buffer, own, G_N_ELEMENTS (own)) || !_lrg_soft_read (buffer, corners, 15 * self->n) ||
 	    !_lrg_soft_read (buffer, cells, 10 * self->n_cells))
 		return FALSE;
-	if (own[0] < 0.0 || own[0] > self->size || own[1] <= -101325.0 || own[1] > 1e8 || own[2] < 0.0 || own[3] < 0.0 || own[3] > 1.0 || own[4] < 0.0 || own[5] < 0.0)
+	if (own[0] < 0.0 || own[0] > self->size || own[1] <= -101325.0 || own[1] > 1e8 || own[2] < 0.0 || own[3] < 0.0 || own[3] > 1.0 || own[4] < 0.0 || own[5] < 0.0 || own[6] < 0.0 || own[7] < 0.0)
 		return FALSE;
 	if (lrg_state_buffer_get_remaining (buffer) < 4u * self->n + 4u * 48u * self->n_cells)
 		return FALSE;
@@ -1252,13 +1254,15 @@ body_load (LrgSoftThing   *thing,
 	for (i = 0; i < 6 * self->n_cells; i++)
 		if (fabs (cells[4 * self->n_cells + i]) > 5.0)
 			return FALSE;
+	for (i = 0; i < self->n_cells; i++)
+		if (!soft_quat_is_good (cells + 4 * i))
+			return FALSE;
 	for (i = 0; i < n_frames; i++)
 	{
 		SoftFrame f;
 
-		if (!_lrg_soft_read (buffer, f.x, 3) || !_lrg_soft_read (buffer, f.q, 4) || lrg_state_buffer_get_remaining (buffer) < 1u)
+		if (!_lrg_soft_read (buffer, f.x, 3) || !_lrg_soft_read (buffer, f.q, 4) || !soft_quat_is_good (f.q) || lrg_state_buffer_get_remaining (buffer) < 1u)
 			return FALSE;
-		soft_quat_normalize (f.q);
 		f.known = lrg_state_buffer_read_boolean (buffer);
 		memcpy (f.x0, f.x, sizeof f.x);
 		memcpy (f.q0, f.q, sizeof f.q);
@@ -1275,6 +1279,9 @@ body_load (LrgSoftThing   *thing,
 	self->gas = own[3];
 	self->pace = own[4];
 	self->h = own[5];
+	self->swing[0] = own[6];
+	self->swing[1] = own[7];
+	self->leant = (flags & 4u) != 0;
 	self->quiet = 0;
 	self->fresh = (flags & 1u) != 0;
 	self->asleep = (flags & 2u) != 0;
@@ -1292,7 +1299,6 @@ body_load (LrgSoftThing   *thing,
 	{
 		gdouble r[9];
 
-		soft_quat_normalize (self->turn + 4 * i);
 		soft_quat_to_matrix (self->turn + 4 * i, r);
 		for (k = 0; k < 9; k++)
 			self->matrix[9 * i + k] = (gfloat) r[k];
@@ -1375,4 +1381,5 @@ lrg_soft_body_init (LrgSoftBody *self)
 	_lrg_soft_thing_look (LRG_SOFT_THING (self))->kind = &body_kind;
 	self->frames = g_array_new (FALSE, FALSE, sizeof (SoftFrame));
 	self->fresh = TRUE;
+	self->tame = 1.0;
 }

@@ -43,6 +43,9 @@ typedef struct _LrgSoftReport LrgSoftReport;
  *   solved at once
  * @error: the largest part of a push that was left over when a solve was stopped; well
  *   below 0.01 things are as stiff as their material, above it softer
+ * @stiffness: the least of its material's stiffness that a soft body was worked out with;
+ *   1: all of it.  Less for what is too hard for cubes of its size, such as metal: that is
+ *   for rods and bodies
  *
  * What the last step was.
  *
@@ -56,6 +59,7 @@ struct _LrgSoftReport
 	guint   n_solves;
 	guint   n_rounds;
 	gdouble error;
+	gdouble stiffness;
 };
 
 LRG_AVAILABLE_IN_ALL

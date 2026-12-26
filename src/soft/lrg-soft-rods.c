@@ -1275,6 +1275,8 @@ rods_save (LrgSoftThing   *thing,
 		_lrg_soft_write (buffer, &s->curl, 1);
 		_lrg_soft_write (buffer, &s->flat, 1);
 		_lrg_soft_write (buffer, &s->pace, 1);
+		_lrg_soft_write (buffer, s->swing, 2);
+		_lrg_soft_write (buffer, &s->h, 1);
 		for (k = 0; k < 2; k++)
 		{
 			lrg_state_buffer_write_uint8 (buffer, (guint8) s->hold[k].how);
@@ -1330,9 +1332,10 @@ rods_load (LrgSoftThing   *thing,
 		s.boxed = (flags & 1u) != 0;
 		s.fresh = (flags & 2u) != 0;
 		s.asleep = (flags & 4u) != 0;
-		if (!_lrg_soft_read (buffer, &s.bending, 1) || !_lrg_soft_read (buffer, &s.curl, 1) || !_lrg_soft_read (buffer, &s.flat, 1) || !_lrg_soft_read (buffer, &s.pace, 1))
+		if (!_lrg_soft_read (buffer, &s.bending, 1) || !_lrg_soft_read (buffer, &s.curl, 1) || !_lrg_soft_read (buffer, &s.flat, 1) || !_lrg_soft_read (buffer, &s.pace, 1) ||
+		    !_lrg_soft_read (buffer, s.swing, 2) || !_lrg_soft_read (buffer, &s.h, 1))
 			return FALSE;
-		if (s.bending <= 0.0 || s.curl < 0.0 || !(s.flat >= 1.0) || s.flat > 1000.0 || s.pace < 0.0 || s.n == 1u || s.n > MOST_NODES)
+		if (s.bending <= 0.0 || s.curl < 0.0 || !(s.flat >= 1.0) || s.flat > 1000.0 || s.pace < 0.0 || s.swing[0] < 0.0 || s.swing[1] < 0.0 || s.h < 0.0 || s.n == 1u || s.n > MOST_NODES)
 			return FALSE;
 		for (k = 0; k < 2; k++)
 		{
@@ -1340,9 +1343,8 @@ rods_load (LrgSoftThing   *thing,
 			s.hold[k].frame = lrg_state_buffer_read_uint32 (buffer);
 			s.hold[k].body = lrg_state_buffer_read_uint32 (buffer);
 			if ((guint) s.hold[k].how > (guint) LRG_SOFT_HOLD_CLAMPED || s.hold[k].frame >= MOST_FRAMES || !_lrg_soft_read (buffer, s.hold[k].x, 3) ||
-			    !_lrg_soft_read (buffer, s.hold[k].q, 4))
+			    !_lrg_soft_read (buffer, s.hold[k].q, 4) || (s.hold[k].how != LRG_SOFT_HOLD_FREE && !soft_quat_is_good (s.hold[k].q)))
 				return FALSE;
-			soft_quat_normalize (s.hold[k].q);
 		}
 		/* one after the other, all of them, in the order they were made or cut */
 		if (s.n > 0)
@@ -1369,9 +1371,8 @@ rods_load (LrgSoftThing   *thing,
 	{
 		SoftFrame f;
 
-		if (!_lrg_soft_read (buffer, f.x, 3) || !_lrg_soft_read (buffer, f.q, 4))
+		if (!_lrg_soft_read (buffer, f.x, 3) || !_lrg_soft_read (buffer, f.q, 4) || !soft_quat_is_good (f.q))
 			return FALSE;
-		soft_quat_normalize (f.q);
 		f.known = lrg_state_buffer_read_boolean (buffer);
 		memcpy (f.x0, f.x, sizeof f.x);
 		memcpy (f.q0, f.q, sizeof f.q);
@@ -1388,10 +1389,9 @@ rods_load (LrgSoftThing   *thing,
 
 		for (k = s->first; k < s->first + s->n; k++)
 		{
-			if (!(other->radius[k] > 0.0) || other->extra[k] < 0.0 || (k + 1u < s->first + s->n && !(other->length[k] > 0.0)))
+			if (!(other->radius[k] > 0.0) || other->extra[k] < 0.0 || (k + 1u < s->first + s->n && !(other->length[k] > 0.0)) ||
+			    !soft_quat_is_good (other->q + 4 * k) || !soft_quat_is_good (other->q1 + 4 * k))
 				return FALSE;
-			soft_quat_normalize (other->q + 4 * k);
-			soft_quat_normalize (other->q1 + 4 * k);
 		}
 	}
 	/* good: what was read becomes this one's */

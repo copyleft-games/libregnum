@@ -85,18 +85,40 @@ soft_quat_normalize (gdouble *q)
 		q[3] = 1.0;
 }
 
+/* for what was saved: as it is, to the last bit, unless it is no turn at all */
+static inline gboolean
+soft_quat_is_good (const gdouble *q)
+{
+	const gdouble size = q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3];
+
+	return fabs (size - 1.0) < 1e-9;
+}
+
 /* the turn by the vector @r, radians */
 static inline void
 soft_quat_exp (const gdouble *r,
                gdouble       *out)
 {
-	const gdouble angle = soft_length (r);
-	const gdouble s = angle < 1e-4 ? 0.5 - angle * angle / 48.0 : sin (0.5 * angle) / angle;
+	const gdouble h = 0.25 * soft_dot (r, r);       /* half the angle, squared */
+	gdouble       s, c;
 
+	if (h < 0.02)
+	{
+		/* mostly it is little: series, good to the last digits there */
+		s = 0.5 * (1.0 - h / 6.0 * (1.0 - h / 20.0 * (1.0 - h / 42.0 * (1.0 - h / 72.0))));
+		c = 1.0 - h / 2.0 * (1.0 - h / 12.0 * (1.0 - h / 30.0 * (1.0 - h / 56.0 * (1.0 - h / 90.0))));
+	}
+	else
+	{
+		const gdouble half = sqrt (h);
+
+		s = 0.5 * sin (half) / half;
+		c = cos (half);
+	}
 	out[0] = s * r[0];
 	out[1] = s * r[1];
 	out[2] = s * r[2];
-	out[3] = cos (0.5 * angle);
+	out[3] = c;
 }
 
 /* the shorter way round */
@@ -105,8 +127,14 @@ soft_quat_log (const gdouble *q,
                gdouble       *out)
 {
 	const gdouble sign = q[3] < 0.0 ? -1.0 : 1.0;
-	const gdouble size = soft_length (q);
-	const gdouble s = sign * (size < 1e-8 ? 2.0 : 2.0 * atan2 (size, sign * q[3]) / size);
+	const gdouble h = soft_dot (q, q);
+	gdouble       s;
+
+	if (h < 0.01)
+		/* the series of the arc sine */
+		s = sign * 2.0 * (1.0 + h * (1.0 / 6.0 + h * (3.0 / 40.0 + h * (15.0 / 336.0 + h * (105.0 / 3456.0 + h * (945.0 / 42240.0 + h * 10395.0 / 599040.0))))));
+	else
+		s = sign * 2.0 * atan2 (sqrt (h), sign * q[3]) / sqrt (h);
 
 	out[0] = s * q[0];
 	out[1] = s * q[1];
@@ -575,6 +603,7 @@ struct _LrgSoftBody
 	gdouble   swing[2];
 	gdouble   lowest;
 	gdouble   h;
+	gdouble   tame;          /* its stiffness by that of its material, 1 unless that is too much */
 	gdouble   b;             /* of this step */
 	gdouble   slow;          /* damping by stiffness in this step */
 	gdouble   busy;
@@ -594,6 +623,8 @@ struct _LrgSoftBody
 	gboolean  recovers;
 };
 
+/* measured with blocks that tumble: 20 cubes a step hold, 30 mostly */
+#define SOFT_MOST_CELLS   (20.0)
 /* the largest Poisson's ratio that is worked out */
 #define SOFT_MOST_POISSON (0.49)
 
@@ -656,11 +687,14 @@ typedef struct
 	guint    index;
 	gdouble  mass;
 	gdouble  x[3], v[3], xs[3], vh[3], x1[3], v1[3];
-	gdouble  start_v[3];
 	gdouble  block[9];       /* its block, then the inverse of that */
 	gdouble  g[12];          /* what pulls at it, and its block as it was */
 	guint    at;
 	gdouble  weight[3];      /* gravity as it has it */
+	gfloat   plane[4];       /* what it is kept off: the nearest of all it may run into */
+	gdouble  near;           /* m from there to that thing itself */
+	gdouble  holds;
+	gboolean kept;
 } SoftGrain;
 
 typedef struct
@@ -681,6 +715,7 @@ typedef struct
 	SoftSide a, b;
 	gdouble  normal[3];      /* from b to a; in the space of a body that is b */
 	gdouble  thick;          /* m between the two when they touch */
+	gdouble  apart;          /* m that they were apart when they were found; only of grains */
 	gdouble  firm;           /* N/m */
 	gdouble  hold;           /* friction */
 	gdouble  slide;
@@ -688,8 +723,12 @@ typedef struct
 	gdouble  slipped[3];     /* the same at the start of the substep */
 	gdouble  before[3];      /* a - b then */
 	gdouble  ease;           /* m let through, so that what starts inside comes out slowly */
+	gdouble  kept;           /* m let through because it was not so deep a frame ago */
+	gdouble  gap;            /* m, when it was looked at last */
 	gboolean slides;
 	gboolean on;
+	gboolean stays;          /* it would still be pressed where the last solution takes it */
+	gdouble  went;           /* m it had slid when it was looked at; 0: it holds */
 	gboolean lone;           /* the other side does not move, and the matrix of the first has it */
 	gdouble  force[3];       /* N on a */
 	gdouble  h[9];           /* its matrix */
