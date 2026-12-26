@@ -364,6 +364,33 @@ test_mattress_flesh (void)
 			g_test_message ("onto a mattress, way %u, %s: lowest %.3f m, energy at most %+.1f J beside the first step", way, k == 1 ? "flesh" : "bones", low, most);
 			g_assert_cmpfloat (most, <, 1.0);
 			lowest[k] += low;
+			if (k == 1 && way == 0)
+			{
+				gdouble moves = 0.0;
+
+				/* and comes to rest: the springs of flesh were tightened by nobody, and whoever lay still
+				 * trembled on for good */
+				for (i = 0; i < 120; i++)
+				{
+					LrgRagdoll *parts = lrg_living_body_get_ragdoll (lrg_living_component_get_body (living));
+					gdouble     square = 0.0, mass = 0.0;
+
+					lrg_world3d_step (world, STEP);
+					for (j = 0; j < lrg_ragdoll_get_part_count (parts); j++)
+					{
+						const gdouble m = lrg_dynamics_world_get_mass (physics, lrg_ragdoll_get_body (parts, j));
+						gfloat        v[3];
+
+						lrg_dynamics_world_get_linear_velocity (physics, lrg_ragdoll_get_body (parts, j), v, NULL);
+						square += m * (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+						mass += m;
+					}
+					if (i >= 60)
+						moves += sqrt (square / mass) / 60.0;
+				}
+				g_test_message ("four seconds after the fall the body moves with %.4f m/s", moves);
+				g_assert_cmpfloat (moves, <, 0.005);
+			}
 		}
 	g_assert_cmpfloat (lowest[1], <, lowest[0] - 0.01);
 	living_remove_person (dir);
