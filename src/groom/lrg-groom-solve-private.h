@@ -258,6 +258,7 @@ typedef struct
 	GArray     *pairs;     /* GroomPair */
 	guint       quiet;     /* steps in which nothing moved */
 	guint       some;      /* so many strands are worked out, the others lie beside one of them */
+	gfloat     *near_root; /* 1 at the root, by node; nothing far from it */
 	guint      *lead;      /* which one, by strand */
 	gfloat      fastest;   /* m/s, in the last step */
 	gfloat      busy;      /* m/s: the root of the mean square of all */

@@ -112,6 +112,7 @@ styles:
   - name: braid
     title: A braid of three down the back
     fall: braid
+    band-width: 0
     tie-height: 0.1
     tail-length: 0.36
     volume: 0.008

@@ -37,17 +37,16 @@
 /* A mass of hair pressed to the share f of its room pushes back with K E f^3 (van Wyk): so
  * for ponytails, Goldstein, Warren and Ball, Phys. Rev. Lett. 108 (2012) 078101 */
 #define WYK     (1.0e-5)
-#define STILL   (0.01f)   /* m/s of all hair of one that is left alone, the mean */
+#define STILL   (0.03f)   /* m/s of all hair of one that is left alone, the mean */
 /* the shader has the same four */
 #define PARTS_FROM  (0.03f)   /* m that two guides went differently from which on they part a lock */
 #define PARTS_TO    (0.09f)
 #define COUNTS_FROM (0.035f)  /* m from a guide up to which it speaks for others of what it touches */
 #define COUNTS_TO   (0.06f)
 #define TIE_REACH (0.045f) /* m from the tie at which a hair is in it */
-#define MOVES   (0.05f)   /* m/s beside the head of what is near, less is breathing */
-#define SWAYS   (0.06f)   /* m/s of the head of somebody who stands still */
+#define SWAYS   (0.10f)   /* m/s of the head of somebody who stands still */
 #define LOOKS   (6u)      /* steps after which hair that rests looks round */
-#define AWAKE   (20u)     /* steps in which nothing moved until it is left as it is */
+#define AWAKE   (25u)     /* steps in which nothing moved until it is left as it is */
 
 typedef enum
 {
@@ -61,6 +60,7 @@ typedef enum
 	K_SUBSTEPS,
 	K_COMB,
 	K_HOLDS,
+	K_ROOTS,
 	K_ROUND,
 	N_K
 } StrandK;
@@ -84,6 +84,7 @@ static const struct
 	{ "substeps", "1", 8.0, 1.0, 32.0, "parts of a step; with fewer hair gets softer in its bends and lighter on its feet" },
 	{ "comb-holds", "1", 1.0, 0.0, 1.0, "how much of its weight a coat at rest carries itself, so that it looks as it was grown: hair lies on hair; 0: it hangs on its roots alone" },
 	{ "comes-back", "1", 0.0, 0.0, 10.0, "how hard hair without a product is drawn back to how it was combed, by its weight (a guess)" },
+	{ "roots-hold", "1", 1.5, 0.0, 20.0, "the same at the root alone, over 5 cm: hairs stand beside each other there and all grow one way (how hard is a guess)" },
 	{ "goes-round", "1", 1.0, 0.0, 1.0, "how much what blows goes round the skin, as it does round a ball, and is slow behind it (how slow is a guess); 0: it blows through" }
 };
 
@@ -592,7 +593,7 @@ tie_up (LrgGroomMotion       *self,
 			gone += gv_len (gv_sub (rest[j], rest[j - 1]));
 			self->solve->tail[node] = 1u;
 			/* a braid to its end, a tail as long as the tie presses it */
-			self->solve->tail_on[node] = l->tied == LRG_GROOM_TIED_BRAID ? 1.0f : expf (-gone / 0.03f);
+			self->solve->tail_on[node] = l->tied == LRG_GROOM_TIED_BRAID ? 1.0f : MAX (expf (-gone / 0.14f), 0.15f);
 		}
 	}
 }
@@ -907,7 +908,7 @@ find_laws (LrgGroomMotion *self,
 	laws->gravity[1] = -9.81;
 	laws->parts = self->is_far ? MAX (parts / 2, 1) : parts;
 	for (i = 0; i < self->n * self->m; i++)
-		self->solve->hold[i] = (gfloat) (self->under ? 0.0 : 9.81 * (self->k[K_HOLDS] + (1.0 - 0.8 * self->solve->wet[i / self->m]) * self->hold));
+		self->solve->hold[i] = (gfloat) (self->under ? 0.0 : 9.81 * (self->k[K_HOLDS] + self->k[K_ROOTS] * self->solve->near_root[i] + (1.0 - 0.8 * self->solve->wet[i / self->m]) * self->hold));
 }
 
 /* What blows, at each place: air stops before a head and goes round it.  Nothing goes into
@@ -1137,7 +1138,9 @@ look_closer (LrgGroomMotion   *self,
              gfloat            dt)
 {
 	const GroomQ by = gq_mul (frame->turn, gq_back (before->turn));
-	guint        i, t;
+	/* what rests is not woken by a breath */
+	const gfloat moves = self->asleep ? 0.10f : 0.05f, deeper = self->asleep ? 0.007f : 0.003f;
+	guint        i, t, n = 0;
 
 	for (i = 0; i < self->laters->len; i++)
 	{
@@ -1155,12 +1158,11 @@ look_closer (LrgGroomMotion   *self,
 			const GroomV3     taken = gv_scale (gv_sub (gv_add (frame->at, gq_turn (by, gv_sub (p, before->at))), p), 1.0f / dt);
 			const GroomV3     beside = gv_sub (touch->velocity, taken);
 
-			if (over < 0.01f && gv_dot (beside, beside) > MOVES * MOVES)
-				return TRUE;
-			if (over < (lay != NULL ? lay[i] : 0.0f) - 0.003f)
-				return TRUE;
+			if ((over < 0.01f && gv_dot (beside, beside) > moves * moves) || over < (lay != NULL ? lay[i] : 0.0f) - deeper)
+				n++;
 		}
-	return FALSE;
+	/* some hair that is caught finds no rest; what comes near is met by more than two places */
+	return n > (self->asleep ? 2u : 2u + self->spots.n / 60u);
 }
 
 /* Somebody took scissors to the rods: a guide is as long as they are now.  What fell off
@@ -1357,12 +1359,20 @@ work (gpointer data)
 	LrgGroomMotion *self = data;
 	const gint64    start = g_get_monotonic_time ();
 
-	self->moving = look_closer (self, &self->solve->frame, &self->coming, self->asleep ? self->lay : NULL, self->dt);
+	self->moving = look_closer (self, &self->solve->frame, &self->coming, self->lay, self->dt);
 	if (self->asleep)
 	{
 		/* only looked round: it goes with the head */
 		self->worked = (g_get_monotonic_time () - start) / 1000.0;
 		return;
+	}
+	/* how deep it lies in what is near: what is caught there for good is no news */
+	{
+		guint i, t;
+
+		for (i = 0; i < self->spots.n; i++)
+			for (self->lay[i] = 0.0f, t = 0; t < self->spots.many[i]; t++)
+				self->lay[i] = MIN (self->lay[i], self->spots.over[(gsize) i * GROOM_TOUCHES + t]);
 	}
 	if (self->thinned != self->thin)
 	{
@@ -1551,7 +1561,8 @@ lrg_groom_motion_step (LrgGroomMotion *self,
 		moved = turned = 0.0f;
 	}
 	frame = frame_of (self);
-	if (moved > 1.0f)
+	/* put elsewhere, or turned round by more than 25 degrees between two pictures */
+	if (moved > 1.0f || turned > 0.42f * self->solve->frame.scale)
 	{
 		_lrg_groom_solve_jump (self->solve, &frame);
 		lrg_soft_rods_jump_frame (self->rods, 0, matrix);
@@ -1588,14 +1599,9 @@ lrg_groom_motion_step (LrgGroomMotion *self,
 		self->solve->quiet = calm && !self->moving && self->solve->busy < STILL ? self->solve->quiet + 1 : 0;
 		if (self->solve->quiet > AWAKE)
 		{
-			guint t;
-
 			self->asleep = TRUE;
 			self->dozed = 0;
 			memcpy (self->fell, self->matrix, sizeof self->fell);
-			for (i = 0; i < self->spots.n; i++)
-				for (self->lay[i] = 0.0f, t = 0; t < self->spots.many[i]; t++)
-					self->lay[i] = MIN (self->lay[i], self->spots.over[(gsize) i * GROOM_TOUCHES + t]);
 		}
 	}
 	if (self->asleep)

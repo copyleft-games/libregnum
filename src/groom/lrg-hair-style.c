@@ -579,28 +579,30 @@ lay_down (const Laying *l,
 	GroomV3             out = gv (root.x - from.x, 0.0f, root.z - from.z), p = root, dir;
 	gfloat              round, high, inside = above_hairline (&l->skull, root, &round, &high), gone = 0.0f, end, upper;
 	/* 1 at the parting, 0 at the hairline of neck and sides: what grows higher lies on top */
-	gfloat              top;
+	gfloat              top, lift;
 	const gboolean      fringe = s->fringe > 0.0f && fabsf (round) < 58.0f * s->fringe && inside < 30.0f;
 
 	top = 1.0f - CLAMP (gv_len (gv_sub (root, from)) / (0.15f * size), 0.0f, 1.0f);
 	out = gv_unit_or (out, gv (0.0f, 0.0f, root.z >= from.z ? 1.0f : -1.0f));
 	upper = 0.0025f + s->volume * (0.25f + 0.75f * top);
+	/* a fringe lies on the forehead */
+	lift = fringe ? MIN (s->lift, 12.0f) : s->lift;
 	end = l->skull.top - s->ends + s->layers * 0.55f * s->ends * top + s->ends_round * (0.5f + 0.5f * cosf (round * DEG)) + 0.004f * groom_rnd2 (key, 2);
 	if (fringe)
 	{
 		/* forwards and down, to the eyebrows or where one wants it */
-		out = gv (1.0f, 0.0f, 0.25f * out.z);
+		out = gv (0.8f, -0.25f, 0.25f * out.z);
 		end = l->skull.middle.y + sinf (33.0f * DEG) * 0.095f * size - s->fringe_length + 0.003f * groom_rnd2 (key, 3);
-		upper = 0.003f + 0.6f * s->volume * CLAMP (inside / 30.0f, 0.0f, 1.0f);
+		upper = 0.003f + 0.35f * s->volume * CLAMP (inside / 30.0f, 0.0f, 1.0f);
 	}
 	else
 		out = gv_unit_or (gv_add (out, gv (-s->sweep * (0.4f + 0.6f * top), 0.0f, 0.0f)), out);
-	dir = gv_unit_or (gv_add (gv_scale (gv_unit_or (gv_reject (out, normal), out), cosf (s->lift * DEG)), gv_scale (normal, sinf (s->lift * DEG))), normal);
+	dir = gv_unit_or (gv_add (gv_scale (gv_unit_or (gv_reject (out, normal), out), cosf (lift * DEG)), gv_scale (normal, sinf (lift * DEG))), normal);
 	add_point (way, p);
 	while (gone < LONGEST && way->n < LINE)
 	{
 		const gfloat still = expf (-gone / (0.05f * size));
-		GroomV3      wish = gv_mad (gv (0.0f, -1.0f, 0.0f), out, 1.6f * still);
+		GroomV3      wish = gv_mad (gv (0.0f, -1.0f, 0.0f), out, (fringe ? 0.9f : 1.6f) * still);
 
 		/* past the temples and not over the eyes: on the forehead it goes aside and back, below
 		 * that it keeps out of the face */
@@ -611,7 +613,7 @@ lay_down (const Laying *l,
 			wish = p.y > l->skull.middle.y - 0.02f * size ? gv (-0.35f - 1.1f * MAX (s->sweep, 0.0f), -0.22f, aside) :
 			       gv_add (wish, gv (-1.4f * MAX (s->sweep, 0.0f), 0.0f, 1.3f * aside));
 		}
-		dir = go_on (l, &p, dir, wish, 0.28f, upper * groom_smooth (0.0f, 0.03f, gone));
+		dir = go_on (l, &p, dir, wish, fringe ? 0.5f : 0.28f, upper * groom_smooth (0.0f, 0.03f, gone));
 		gone += STEP;
 		add_point (way, p);
 		if (p.y < end)

@@ -52,7 +52,8 @@ grow (LrgHairStyle *style)
 	g_object_set (style, "strands", 1500, NULL);
 	coat = lrg_hair_style_grow (style, head, &error);
 	g_assert_no_error (error);
-	g_assert_cmpuint (lrg_groom_coat_get_n_layers (coat), ==, 1);
+	/* the hair, and the band of a tail */
+	g_assert_cmpuint (lrg_groom_coat_get_n_layers (coat), >=, 1);
 	g_assert_cmpuint (lrg_groom_coat_get_n_strands (coat, 0), >, 1000);
 	return coat;
 }
