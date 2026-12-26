@@ -605,8 +605,10 @@ lrg_clipboard_reader_init (LrgClipboardReader *self)
 #endif
 }
 
+#ifdef LRG_HAS_WAYLAND_INPUT
 /* The one of the window, which the text widgets paste through */
 static LrgClipboardReader *window_reader = NULL;
+#endif
 
 /**
  * lrg_clipboard_reader_new:

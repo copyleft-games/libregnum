@@ -27,6 +27,7 @@
 #include <time.h>
 #ifdef G_OS_UNIX
 #include <unistd.h>
+#include <utime.h>
 #else
 #include <io.h>
 #include <sys/utime.h>

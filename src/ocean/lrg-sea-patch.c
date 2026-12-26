@@ -124,7 +124,9 @@ pass4 (guint                  n,
 		gfloat       *o2r = o1r + block, *o2i = o1i + block;
 		gfloat       *o3r = o2r + block, *o3i = o2i + block;
 
+#if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC ivdep
+#endif
 		for (q = 0; q < block; q++)
 		{
 			const gfloat apcr = ar[q] + cr[q], apci = ai[q] + ci[q];

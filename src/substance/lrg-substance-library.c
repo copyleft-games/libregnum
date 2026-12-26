@@ -1034,8 +1034,8 @@ on_problem_here (gpointer data)
 
 /* Tells of @problem once.  Not with the lock held. */
 static void
-tell (LrgSubstanceLibrary *self,
-      const gchar         *problem)
+tell_problem (LrgSubstanceLibrary *self,
+              const gchar         *problem)
 {
 	gboolean news;
 
@@ -1075,7 +1075,7 @@ tell_of_properties (LrgSubstanceLibrary *self)
 	}
 	g_rec_mutex_unlock (&self->lock);
 	for (i = 0; news != NULL && i < news->len; i++)
-		tell (self, g_ptr_array_index (news, i));
+		tell_problem (self, g_ptr_array_index (news, i));
 }
 
 LrgSubstance *
@@ -1121,7 +1121,7 @@ lrg_substance_library_get (LrgSubstanceLibrary  *self,
 	if (data != NULL)
 		return loaded->substance;
 	if (!g_error_matches (local, LRG_SUBSTANCE_ERROR, LRG_SUBSTANCE_ERROR_NOT_FOUND) || doc != NULL)
-		tell (self, local->message);
+		tell_problem (self, local->message);
 	g_propagate_error (error, local);
 	return NULL;
 }
@@ -1189,7 +1189,7 @@ _lrg_substance_library_renew (LrgSubstanceLibrary *self,
 		_lrg_substance_replace (substance, doc, data, FALSE);
 	g_rec_mutex_unlock (&self->lock);
 	if (data == NULL)
-		tell (self, error->message);
+		tell_problem (self, error->message);
 }
 
 static gboolean
@@ -1500,7 +1500,7 @@ lrg_substance_library_refresh (LrgSubstanceLibrary *self)
 	/* also when only a name is there that was not: somebody may have asked for it */
 	_lrg_substance_note_change ();
 	for (i = 0; i < problems->len; i++)
-		tell (self, g_ptr_array_index (problems, i));
+		tell_problem (self, g_ptr_array_index (problems, i));
 	for (i = 0; i < changed->len; i++)
 	{
 		_lrg_substance_emit_changed (g_ptr_array_index (changed, i));
@@ -1745,7 +1745,7 @@ ref_exceptions (LrgSubstanceLibrary *self)
 	exceptions = _lrg_substance_exceptions_ref (self->exceptions);
 	g_rec_mutex_unlock (&self->lock);
 	for (i = 0; news != NULL && i < news->len; i++)
-		tell (self, g_ptr_array_index (news, i));
+		tell_problem (self, g_ptr_array_index (news, i));
 	return exceptions;
 }
 

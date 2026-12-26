@@ -187,8 +187,8 @@ static const Param params[][MAX_PARAMS + 1] = {
 	{ { "normal", PARAM_NUMBER, 0, 3, { 0, 1, 0 }, -BIG, BIG },
 	  { "offset", PARAM_NUMBER, 3, 1, { 0 }, -BIG, BIG } },
 	/* mesh, function */
-	{ { NULL } },
-	{ { NULL } },
+	{ { 0 } },
+	{ { 0 } },
 	/* union, subtract, intersect */
 	{ { "smooth", PARAM_NUMBER, 0, 1, { 0 }, 0, BIG } },
 	{ { "smooth", PARAM_NUMBER, 0, 1, { 0 }, 0, BIG } },

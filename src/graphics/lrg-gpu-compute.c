@@ -292,12 +292,14 @@ egl_loader (const gchar *name)
 	return egl.GetProcAddress (name);
 }
 
+#if !defined(G_OS_WIN32) && !defined(__APPLE__)
 static gboolean
 egl_symbol (const gchar *name,
             gpointer     where)
 {
 	return g_module_symbol (egl.module, name, (gpointer *) where) && *(gpointer *) where != NULL;
 }
+#endif
 
 static gboolean
 egl_load (void)

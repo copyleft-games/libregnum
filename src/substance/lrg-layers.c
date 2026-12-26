@@ -493,7 +493,7 @@ lrg_layers_get_area_mass (LrgLayers *self)
 		const Layer  *layer = get_layer (self, i);
 		const gdouble density = lrg_layers_ask (self, i, "density", USUAL_TEMPERATURE, 0.0, 0.0);
 
-		if (isfinite (layer->thickness) && density > 0.0 && isfinite (density))
+		if (layer != NULL && isfinite (layer->thickness) && density > 0.0 && isfinite (density))
 			mass += density * layer->thickness * layer->share;
 	}
 	return mass;

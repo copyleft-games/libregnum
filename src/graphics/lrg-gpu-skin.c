@@ -292,7 +292,7 @@ add_part (GArray     *parts,
 	{
 		gl.enable_vertex_attrib_array (k);
 		gl.vertex_attrib_pointer (k, sizes[k], GL_FLOAT_, 0, STRIDE * (gint) sizeof (gfloat),
-		                          (const guint8 *) NULL + offset);
+		                          GSIZE_TO_POINTER (offset));
 		offset += (gsize) sizes[k] * sizeof (gfloat);
 	}
 	gl.bind_vertex_array (0);

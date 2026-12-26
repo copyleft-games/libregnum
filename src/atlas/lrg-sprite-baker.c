@@ -2173,7 +2173,7 @@ bake_sheet (LrgSpriteBaker  *self,
             GError         **error)
 {
 	const BakerOptions        *o;
-	g_auto(Bake)               bake = { NULL };
+	g_auto(Bake)               bake = { 0 };
 	g_autofree BakerRgba      *colors = NULL;
 	g_autoptr(LrgSpriteSheet)  sheet = NULL;
 	gsize                      size;
