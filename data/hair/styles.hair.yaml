@@ -22,7 +22,7 @@ styles:
     ends: 0.46
     part: 0.4
     sweep: 0.8
-    hold: 0.35
+    hold: 0.9
     layers: 0.3
     volume: 0.022
     lift: 32

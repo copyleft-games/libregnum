@@ -486,6 +486,11 @@ ensure_ground (LrgFleshComponent *self)
 	self->ground = _lrg_person_skin_new (who, self->flesh, self->swell);
 	if (self->ground != NULL)
 	{
+		guint              n_points = 0;
+		g_autofree gfloat *points = _lrg_person_hair_get_points (_lrg_person_component_get_hair (self->person), &n_points);
+
+		if (points != NULL)
+			_lrg_person_skin_pad (self->ground, points, n_points);
 		_lrg_person_skin_pose (self->ground, self->palette, n, 0.0f);
 		self->posed_at = self->world != NULL ? lrg_world3d_get_fixed_time (self->world) : 0.0;
 	}

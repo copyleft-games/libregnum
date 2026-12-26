@@ -376,6 +376,15 @@ style_range (guint    first,
 
 		if (g->n_locks > 0)
 			_lrg_groom_grid_nearest (g->lock_grid, s->root, s->normal, 1, &lock, &apart);
+		/* a lock does not reach over a parting */
+		if (lock != i && l->keep_parting > 0.0f)
+		{
+			const GroomV3 *other = g->loose + (gsize) lock * g->n_points;
+			const guint    third = g->n_points / 3u;
+
+			if (gv_dot (gv_unit_or (gv_sub (loose[third], loose[0]), s->normal), gv_unit_or (gv_sub (other[third], other[0]), s->normal)) < 1.0f - 0.65f * l->keep_parting)
+				lock = i;
+		}
 		lock_key = g->coat->strands[lock].key;
 		phase = 6.2831853f * (groom_rnd (lock_key, 30) + l->curl_random * groom_rnd2 (s->key, 31));
 

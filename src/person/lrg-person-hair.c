@@ -189,6 +189,24 @@ _lrg_person_hair_covers (PersonHair *hair,
 	return FALSE;
 }
 
+gfloat *
+_lrg_person_hair_get_points (PersonHair *hair,
+                             guint      *out_n)
+{
+	g_autoptr(GArray) points = g_array_new (FALSE, FALSE, 3 * sizeof (gfloat));
+	guint             i;
+
+	for (i = 0; hair != NULL && i < hair->tufts->len; i++)
+	{
+		guint         n, nodes;
+		const gfloat *combed = _lrg_groom_motion_get_combed (lrg_groom_component_get_motion (g_array_index (hair->tufts, Tuft, i).fur), &n, &nodes);
+
+		g_array_append_vals (points, combed, n * nodes);
+	}
+	*out_n = points->len;
+	return points->len > 0 ? (gfloat *) (gpointer) g_array_free (g_steal_pointer (&points), FALSE) : NULL;
+}
+
 LrgMaterial *
 _lrg_person_hair_get_nothing (PersonHair *hair)
 {

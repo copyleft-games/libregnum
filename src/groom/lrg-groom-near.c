@@ -518,8 +518,8 @@ _lrg_groom_near_net (GroomSpots     *spots,
                      gfloat          dt)
 {
 	const gboolean is_sheet = net->rims != NULL;
-	gint32        *sides = is_sheet ? marks : NULL;
 	guint32       *faces = is_sheet ? NULL : marks;
+	gboolean       wrong = FALSE;        /* this far along the strand it is on the other side than its root */
 	gfloat low[3] = { G_MAXFLOAT, G_MAXFLOAT, G_MAXFLOAT }, high[3] = { -G_MAXFLOAT, -G_MAXFLOAT, -G_MAXFLOAT };
 	gfloat fast = 0.0f, longest = 0.0f, size = 0.0f;
 	Table  table;
@@ -534,7 +534,7 @@ _lrg_groom_near_net (GroomSpots     *spots,
 			low[k] = MIN (low[k], net->points[3 * (gsize) i + k]);
 			high[k] = MAX (high[k], net->points[3 * (gsize) i + k]);
 		}
-		if (net->velocities != NULL && sides != NULL)
+		if (net->velocities != NULL && is_sheet)
 			fast = MAX (fast, gv_dot (gv_load (net->velocities + 3 * (gsize) i), gv_load (net->velocities + 3 * (gsize) i)));
 	}
 	if (net->n == 0 || is_away (spots, low, high))
@@ -549,7 +549,7 @@ _lrg_groom_near_net (GroomSpots     *spots,
 
 			longest = MAX (longest, gv_len (gv_sub (gv_load (net->points + 3 * (gsize) t[0]), gv_load (net->points + 3 * (gsize) t[1]))));
 		}
-	size = MIN (MAX (size + (sides != NULL ? MIN (sqrtf (fast) * dt, 0.1f) : 0.0f), longest) + net->thick, 0.2f);
+	size = MIN (MAX (size + (is_sheet ? MIN (sqrtf (fast) * dt, 0.1f) : 0.0f), longest) + net->thick, 0.2f);
 	table_make (&table, spots, net->points, net->leave, net->n, size);
 	for (i = 0; i < spots->n && table.n > 0; i++)
 	{
@@ -562,14 +562,17 @@ _lrg_groom_near_net (GroomSpots     *spots,
 		guint         face = G_MAXUINT;
 
 		if (i % spots->per <= 1)
+		{
 			before = G_MAXUINT;
+			wrong = FALSE;
+		}
 		if (i % spots->per == 0)
 			continue;
 		nearest = table_find (&table, net->points, is_sheet ? NULL : net->normals, spots->points + 3 * (gsize) i, &other);
 		if (nearest == G_MAXUINT)
 		{
-			if (marks != NULL)
-				((guint32 *) marks)[i] = 0;
+			if (faces != NULL)
+				faces[i] = 0;
 			before = G_MAXUINT;
 			continue;
 		}
@@ -618,17 +621,21 @@ _lrg_groom_near_net (GroomSpots     *spots,
 			guint         which;
 
 			before = nearest;
-			if (i % spots->per > 1 && !at_rim && (goes_through (net, nearest, from, p, &on, &back, &which) || (other != G_MAXUINT && goes_through (net, other, from, p, &on, &back, &which)) || (first != G_MAXUINT && first != nearest && goes_through (net, first, from, p, &on, &back, &which))))
+			if (!at_rim && (is_sheet || i % spots->per > 1) &&
+			    (goes_through (net, nearest, from, p, &on, &back, &which) || (other != G_MAXUINT && goes_through (net, other, from, p, &on, &back, &which)) ||
+			     (first != G_MAXUINT && first != nearest && goes_through (net, first, from, p, &on, &back, &which))))
 			{
-				if (faces != NULL)
+				if (is_sheet)
+					wrong = !wrong;
+				else
+				{
 					faces[i] = which + 1u;
-				if (sides != NULL)
-					sides[i] = gv_dot (back, touch.normal) < 0.0f ? -1 : 1;
-				touch.at = gv_mad (on, back, net->thick);
-				touch.normal = back;
-				touch.grip = net->grip;
-				_lrg_groom_spots_add (spots, i, &touch);
-				continue;
+					touch.at = gv_mad (on, back, net->thick);
+					touch.normal = back;
+					touch.grip = net->grip;
+					_lrg_groom_spots_add (spots, i, &touch);
+					continue;
+				}
 			}
 		}
 		if (faces != NULL)
@@ -691,16 +698,11 @@ _lrg_groom_near_net (GroomSpots     *spots,
 				}
 			}
 		}
-		if (sides != NULL)
+		if (is_sheet)
 		{
-			/* hair goes on as it began: what is not on a side yet is on that of the place nearer
-			 * to its root */
-			if (at_rim)
-				sides[i] = 0;
-			else if (sides[i] == 0)
-				sides[i] = i % spots->per > 1 && sides[i - 1] != 0 ? sides[i - 1] : over < 0.0f ? -1 : 1;
 			if (at_rim)
 			{
+				/* beyond the edge there is nothing to be on a side of */
 				touch.normal = gv_unit_or (away, touch.normal);
 				touch.radius = EDGE;
 				touch.at = gv_mad (touch.at, touch.normal, net->thick + 0.001f);
@@ -708,7 +710,8 @@ _lrg_groom_near_net (GroomSpots     *spots,
 				_lrg_groom_spots_add (spots, i, &touch);
 				continue;
 			}
-			if (sides[i] < 0)
+			/* it belongs on the side of its root, whichever way that looks here */
+			if ((over < 0.0f) != wrong)
 			{
 				touch.normal = gv_scale (touch.normal, -1.0f);
 				over = -over;
@@ -991,10 +994,9 @@ round_of (GObject       *thing,
 }
 
 static void
-near_cloth (GroomSpots     *spots,
-            LrgGroomMotion *motion,
-            LrgCloth       *cloth,
-            gfloat          dt)
+near_cloth (GroomSpots *spots,
+            LrgCloth   *cloth,
+            gfloat      dt)
 {
 	GroomNet     net = { 0 };
 	const Round *around;
@@ -1026,7 +1028,7 @@ near_cloth (GroomSpots     *spots,
 	/* it is drawn as thin as a sheet: hair only has to be clear of that */
 	net.thick = CLAMP (0.5f * thick, 0.0f, 0.002f);
 	net.grip = GRIP;
-	_lrg_groom_near_net (spots, &net, _lrg_groom_motion_get_marks (motion, cloth, 4 * spots->n), dt);
+	_lrg_groom_near_net (spots, &net, NULL, dt);
 }
 
 /* where a rope was: it does not say how fast it goes */
@@ -1261,7 +1263,7 @@ _lrg_groom_near_world (GroomSpots     *spots,
 		LrgComponent *one = g_ptr_array_index (level->cloths, i);
 
 		if (lrg_component_get_world3d (one) == world && lrg_component_get_enabled (one))
-			near_cloth (spots, motion, lrg_cloth_component_get_cloth (LRG_CLOTH_COMPONENT (one)), dt);
+			near_cloth (spots, lrg_cloth_component_get_cloth (LRG_CLOTH_COMPONENT (one)), dt);
 	}
 	for (i = 0; i < level->ropes->len; i++)
 	{

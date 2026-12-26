@@ -45,7 +45,8 @@ typedef struct
 } GroomNet;
 
 /* @marks: 4 bytes for each spot that are kept from step to step, 0 at first: hair stays on the
- * side of a thing on which it was.  A sheet of cloth has two of them. */
+ * side of a thing on which it was.  A sheet of cloth has two sides and needs none: hair belongs
+ * on that of its root, and each time it goes through it is on the other one. */
 void _lrg_groom_near_net   (GroomSpots     *spots,
                             const GroomNet *net,
                             gpointer        marks,

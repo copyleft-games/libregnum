@@ -366,6 +366,165 @@ test_swing (void)
 	               hanging_beam (length), 6.0 / (crossed[6] - crossed[0]), 0.05 * hanging_beam (length));
 }
 
+/* A tress of 18 cm in a clamp that turns by 60 degrees at 1.4 Hz, ten times, and stops, as in
+ * J. Cosmet. Sci. 69 (2018) 335: how fast it swings then, and how much of a swing is left in
+ * the next one to the same side (its logarithm).  @friction: nullable, else the setting. */
+static void
+swing_tress (const gchar *friction,
+             gdouble     *out_pace,
+             gdouble     *out_loss,
+             gdouble     *out_still)
+{
+	g_autoptr(LrgMeshData)    plate = lrg_mesh_data_new ();
+	g_autoptr(LrgGroom)       groom = lrg_groom_new ("tress");
+	g_autoptr(LrgGroomLayer)  layer = lrg_groom_layer_new ("hair", LRG_GROOM_KIND_HAIR);
+	g_autoptr(LrgGroomCoat)   coat = NULL;
+	g_autoptr(LrgGroomMotion) motion = NULL;
+	g_autoptr(LrgEntity3D)    thing = lrg_entity3d_new ();
+	const guint               driven = (guint) (60.0 * 10.0 / 1.4);
+	gdouble                   peaks[60], at_[60], x1 = 0.0, x2 = 0.0;
+	guint                     i, j, n = 0;
+
+	for (i = 0; i < 4; i++)
+		lrg_mesh_data_add_vertex (plate, i == 1 || i == 2 ? 0.007f : -0.007f, 0.0f, i < 2 ? -0.007f : 0.007f);
+	lrg_mesh_data_add_quad (plate, 0, 1, 2, 3);
+	lrg_mesh_data_compute_normals (plate, 180.0f);
+	if (lrg_mesh_data_get_normals (plate, NULL)[1] > 0.0f)
+		lrg_mesh_data_flip (plate);
+	g_object_set (layer, "count", 1200, "length", 0.18f, "length-random", 0.0f, "lift", 90.0f, "lift-random", 0.0f, "comb", 0.0f, "clump", 0.0f, "frizz", 0.0f, "gravity", 0.0f,
+	              "children", 0, "segments", 12, "root-depth", 0.0f, "collide", FALSE, NULL);
+	lrg_groom_add_layer (groom, layer);
+	coat = lrg_groom_grow (groom, plate, NULL);
+	g_assert_nonnull (coat);
+	motion = lrg_groom_motion_new (coat, 0, 60, "human-hair", NULL);
+	if (friction != NULL)
+		g_assert_true (lrg_substance_parts_set_setting (lrg_substance_parts_ensure (G_OBJECT (thing)), "strands", "friction", friction, NULL));
+	lrg_groom_motion_set_owner (motion, G_OBJECT (thing));
+	for (i = 0; i < driven + 900; i++)
+	{
+		const gdouble t = i / 60.0, a = i < driven ? G_PI / 3.0 * sin (2.0 * G_PI * 1.4 * t) : 0.0;
+		gfloat        m[16];
+		guint         one, nodes;
+		const gfloat *d;
+		gdouble       x = 0.0;
+
+		lrg_math3d_identity (m);
+		m[0] = m[5] = (gfloat) cos (a);
+		m[1] = (gfloat) sin (a);
+		m[4] = (gfloat) -sin (a);
+		lrg_groom_motion_step (motion, m, 1.0 / 60.0);
+		d = lrg_groom_motion_get_shifts (motion, &one, &nodes);
+		for (j = 0; j < one; j++)
+			x += d[((j + 1) * nodes - 1) * 4] / one;
+		if (i > driven + 2 && n < G_N_ELEMENTS (peaks) && fabs (x1) > 0.002 && ((x1 > x2 && x1 >= x && x1 > 0.0) || (x1 < x2 && x1 <= x && x1 < 0.0)))
+		{
+			/* between two steps: the top of a parabola */
+			const gdouble bend = x2 - 2.0 * x1 + x;
+
+			at_[n] = t - 1.0 / 60.0 + (fabs (bend) > 1e-12 ? 0.5 * (x2 - x) / bend / 60.0 : 0.0);
+			peaks[n++] = x1;
+		}
+		x2 = x1;
+		x1 = x;
+	}
+	g_assert_cmpuint (n, >=, 4);
+	*out_pace = 1.0 / (at_[2] - at_[0]);
+	*out_still = at_[n - 1] - driven / 60.0;
+	*out_loss = 0.0;
+	for (i = 0, j = 0; i + 2 < n && i < 4; i++, j++)
+		*out_loss += log (fabs (peaks[i] / peaks[i + 2]));
+	*out_loss /= j;
+}
+
+static void
+test_tress (void)
+{
+	gdouble pace, loss, still;
+
+	swing_tress (NULL, &pace, &loss, &still);
+	physics_check ("coats", "A tress of 18 cm swings a second", "J. Cosmet. Sci. 69 (2018) 335, fig. 6: hair with its colour, 4 g", "Hz", 1.48, pace, 0.08);
+	/* the setting rubs was fitted to this one */
+	physics_check ("coats", "and loses from swing to swing, as a logarithm", "the same, fig. 7: 1.06 +- 0.1 (one number is fitted to it)", "1", 1.06, loss, 0.15);
+	g_test_message ("still after %.1f s", still);
+	g_assert_cmpfloat (still, <, 4.0);
+	/* it is friction that does that, and not the air or the way it is worked out */
+	swing_tress ("0", &pace, &loss, &still);
+	g_test_message ("without friction %.2f Hz, %.2f, still after %.1f s", pace, loss, still);
+	g_assert_cmpfloat (loss, <, 0.35);
+	g_assert_cmpfloat (still, >, 8.0);
+}
+
+/* locks take up room: hair that is pushed together goes apart again, and stays where dry
+ * friction holds it */
+static void
+test_room (void)
+{
+	g_autoptr(LrgMeshData)    head = new_head ();
+	g_autoptr(LrgGroomCoat)   coat = new_hair (head, 0.25f, 3000);
+	g_autoptr(LrgPhysicsShape) comb = lrg_physics_shape_new_box (0.02f, 0.2f, 0.3f);
+	gdouble                   apart[2];
+	guint                     k, i, a, b;
+
+	for (k = 0; k < 2; k++)
+	{
+		g_autoptr(LrgGroomMotion) motion = lrg_groom_motion_new (coat, 0, 120, "human-hair", NULL);
+		g_autoptr(LrgEntity3D)    thing = lrg_entity3d_new ();
+		gfloat                    m[16], left[16], right[16];
+		const gfloat             *p;
+		guint                     one = 0, two = 0, n = 0;
+		gdouble                   sum = 0.0;
+
+		/* with room for each, and without */
+		if (k == 1)
+			g_assert_true (lrg_substance_parts_set_setting (lrg_substance_parts_ensure (G_OBJECT (thing)), "strands", "pressed", "0", NULL));
+		lrg_groom_motion_set_owner (motion, G_OBJECT (thing));
+		lrg_groom_motion_set_skin (motion, head);
+		at (m, 0.0f, 0.0f);
+		at (left, -0.4f, 0.0f);
+		at (right, 0.4f, 0.0f);
+		left[13] = right[13] = -0.25f;
+		(void) lrg_groom_motion_add_collider (motion, comb, left);
+		(void) lrg_groom_motion_add_collider (motion, comb, right);
+		for (i = 0; i < 180; i++)
+		{
+			const gfloat gap = MAX (0.4f - 0.004f * (gfloat) i, 0.026f);
+
+			left[12] = -gap;
+			right[12] = gap;
+			g_assert_true (lrg_groom_motion_move_collider (motion, 0, left) && lrg_groom_motion_move_collider (motion, 1, right));
+			lrg_groom_motion_step (motion, m, 1.0 / 60.0);
+		}
+		/* how near the next hair is, of all ends that hang between the two */
+		p = lrg_soft_thing_get_points (LRG_SOFT_THING (lrg_groom_motion_get_rods (motion)), NULL);
+		for (a = 0; a < 120; a++)
+		{
+			guint   first, many;
+			gdouble best = G_MAXDOUBLE;
+
+			g_assert_true (lrg_soft_rods_get_strand (lrg_groom_motion_get_rods (motion), a, &first, &many));
+			one = first + many - 1;
+			for (b = 0; b < 120; b++)
+			{
+				gdouble x, y, z;
+
+				if (a == b)
+					continue;
+				g_assert_true (lrg_soft_rods_get_strand (lrg_groom_motion_get_rods (motion), b, &first, &many));
+				two = first + many - 1;
+				x = p[3 * one] - p[3 * two];
+				y = p[3 * one + 1] - p[3 * two + 1];
+				z = p[3 * one + 2] - p[3 * two + 2];
+				best = MIN (best, x * x + y * y + z * z);
+			}
+			sum += sqrt (best);
+			n++;
+		}
+		apart[k] = sum / n;
+	}
+	g_test_message ("squeezed between two boards ends of hair are %.1f mm apart, %.1f where locks take no room", 1000.0 * apart[0], 1000.0 * apart[1]);
+	g_assert_cmpfloat (apart[0], >, 1.05 * apart[1]);
+}
+
 static void
 test_wind (void)
 {
@@ -539,7 +698,8 @@ test_kinds (void)
 		for (i = 0; i < 240; i++)
 			lrg_groom_motion_step (motion, m, 1.0 / 60.0);
 		g_test_message ("%s: tips go %.2f mm in 15 m/s and are %.2f mm away when it is over", k == 0 ? "a mane" : "feathers", 1000.0 * went[k], 1000.0 * lag (motion));
-		g_assert_cmpfloat (lag (motion), <, 0.01);
+		/* hair that was blown about lies a little otherwise, as friction leaves it */
+		g_assert_cmpfloat (lag (motion), <, 0.03);
 	}
 	g_assert_cmpfloat (went[0], >, 0.003);
 	/* they ruffle, and are stiffer than hair */
@@ -632,6 +792,8 @@ main (int    argc,
 	g_test_add_func ("/groom-motion/rest", test_rest);
 	g_test_add_func ("/groom-motion/turn", test_turn);
 	g_test_add_func ("/groom-motion/swing", test_swing);
+	g_test_add_func ("/groom-motion/tress", test_tress);
+	g_test_add_func ("/groom-motion/room", test_room);
 	g_test_add_func ("/groom-motion/wind", test_wind);
 	g_test_add_func ("/groom-motion/more", test_more);
 	g_test_add_func ("/groom-motion/kinds", test_kinds);

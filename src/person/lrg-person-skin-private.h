@@ -39,6 +39,12 @@ PersonSkin * _lrg_person_skin_new_for_hair (LrgPerson *person,
                                        gfloat          swell);
 G_GNUC_INTERNAL
 void         _lrg_person_skin_free    (PersonSkin     *self);
+/* Hair at @points, 3 numbers each on the body as it was made: cloth lies on it, so much above
+ * the skin. */
+G_GNUC_INTERNAL
+void         _lrg_person_skin_pad     (PersonSkin     *self,
+                                       const gfloat   *points,
+                                       guint           n);
 /* The bones as they are from now on, 16 numbers each, from the body as it was made to the
  * world; @dt: s since the last time.  Nothing is worked out until somebody asks. */
 G_GNUC_INTERNAL

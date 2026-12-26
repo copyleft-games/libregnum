@@ -26,6 +26,8 @@
 #define LEVEL    (0u)         /* of detail: that of who is near */
 #define UNDER    (0.022f)     /* m: skin that has clothes this near over it is not met */
 #define UNDER_HAIR (0.012f)   /* m: and for hair */
+#define HAIR_NEAR  (0.040f)   /* m from skin within which hair lies on it */
+#define HAIR_THICK (0.014f)   /* m that hair is thick where cloth lies on it (a guess: 100000 hairs of 25 cm pressed to a tenth of their room) */
 #define LIMB (0.12f)          /* m: thicker is no arm */
 #define HEM      (0.07f)      /* m */
 #define LONGEST  (0.05f)      /* m: of an edge; a face is found by its corners, within REACH */
@@ -70,6 +72,8 @@ struct _PersonSkin
 	GArray   *beds;           /* nullable */
 	GArray   *cells;          /* guint32: first of each in @listed */
 	guint32  *listed;
+
+	gfloat   *pad;            /* m that hair holds cloth off, nullable */
 
 	/* of one made for hair */
 	guint16  *most;           /* the bone that moves each place most */
@@ -622,6 +626,7 @@ _lrg_person_skin_free (PersonSkin *self)
 	g_free (self->velocity);
 	g_free (self->normals);
 	g_free (self->listed);
+	g_free (self->pad);
 	g_free (self->most);
 	g_free (self->reach);
 	g_free (self->is_out);
@@ -736,6 +741,14 @@ work_out (PersonSkin *self)
 		}
 	}
 	find_normals (self, self->at, self->normals);
+	/* cloth lies on the hair and not on the skin below it */
+	for (v = 0; self->pad != NULL && v < self->n; v++)
+		for (k = 0; k < 3 && self->pad[v] > 0.0f; k++)
+		{
+			self->at[3 * v + k] += self->pad[v] * self->normals[3 * v + k];
+			high[k] = MAX (high[k], self->at[3 * v + k]);
+			self->low[k] = MIN (self->low[k], self->at[3 * v + k]);
+		}
 	/* somebody whose bones flew apart is no ground */
 	for (k = 0; k < 3; k++)
 	{
@@ -769,6 +782,35 @@ work_out (PersonSkin *self)
 	for (v = 0; v < n; v++)
 		cells[v] = cells[v + 1];
 	cells[n] = self->n;
+}
+
+void
+_lrg_person_skin_pad (PersonSkin   *self,
+                      const gfloat *points,
+                      guint         n)
+{
+	guint v, i;
+
+	for (v = 0; v < self->n; v++)
+	{
+		const gfloat *at = self->rest + 3 * v, *normal = self->rest_normals + 3 * v;
+		gfloat        best = HAIR_NEAR * HAIR_NEAR;
+
+		for (i = 0; i < n; i++)
+		{
+			const gfloat x = points[3 * i] - at[0], y = points[3 * i + 1] - at[1], z = points[3 * i + 2] - at[2], d = x * x + y * y + z * z;
+
+			if (d < best && x * normal[0] + y * normal[1] + z * normal[2] > -0.002f)
+				best = d;
+		}
+		if (!(best < HAIR_NEAR * HAIR_NEAR))
+			continue;
+		if (self->pad == NULL)
+			self->pad = g_new0 (gfloat, self->n);
+		/* thinner where it ends */
+		self->pad[v] = HAIR_THICK * MIN (2.0f * (1.0f - sqrtf (best) / HAIR_NEAR), 1.0f);
+	}
+	self->stale = TRUE;
 }
 
 gboolean

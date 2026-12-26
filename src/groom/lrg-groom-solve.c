@@ -934,7 +934,8 @@ touch_all (GroomSolve        *self,
 		const guint  spot = strand * per + i;
 		const gfloat above = (gfloat) laws->above;
 		GroomV3      p = gv_mix (self->x[a], self->x[b], 0.5f);
-		GroomV3      was = gv_mix (self->was[a], self->was[b], 0.5f);
+		GroomV3      was = gv_mix (self->was[a], self->was[b], 0.5f), pressed = gv (0.0f, 0.0f, 0.0f);
+		const GroomV3 taken = gv_add (part->frame.at, gq_turn (part->by, gv_sub (was, part->before.at)));
 
 		if (self->bound[a] >= 1.0f && self->bound[b] >= 1.0f)
 			continue;
@@ -965,6 +966,7 @@ touch_all (GroomSolve        *self,
 				continue;
 			self->deepest = MAX (self->deepest, deep);
 			met[i] = TRUE;
+			pressed = gv_add (pressed, n);
 			if (rubs && spots->over[(gsize) spot * GROOM_TOUCHES + t] < 0.0f)
 				/* one that began in it comes out in a few parts, not at once */
 				deep = MIN (deep, MAX (3.0f * part->h, 0.25f * deep));
@@ -1004,6 +1006,13 @@ touch_all (GroomSolve        *self,
 				continue;
 			met[i] = TRUE;
 			n = gq_turn (part->frame.turn, gv_unit_or (gv_load (skin), gv (0.0f, 1.0f, 0.0f)));
+			if (rubs && gv_dot (pressed, n) < -0.3f)
+			{
+				/* Caught between the head and a pillow, or a hand: it goes neither to and fro nor
+				 * out at the side, but where the head goes. */
+				shift_spot (self, self->x, a, b, gv_sub (taken, p));
+				continue;
+			}
 			shift_spot (self, self->x, a, b, gv_scale (n, deep));
 			{
 				const gfloat came = gv_dot (moved, n) + deep;

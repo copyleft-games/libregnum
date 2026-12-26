@@ -37,6 +37,11 @@ void     _lrg_person_hair_show   (PersonHair   *hair,
 G_GNUC_INTERNAL
 gboolean _lrg_person_hair_covers (PersonHair   *hair,
                                   guint         part);
+/* Where hair that swings was combed to, 3 numbers a point on the body as it was made; to be
+ * freed, NULL when there is none. */
+G_GNUC_INTERNAL
+gfloat * _lrg_person_hair_get_points (PersonHair   *hair,
+                                      guint        *out_n);
 /* a material that draws nothing, for those */
 G_GNUC_INTERNAL
 LrgMaterial * _lrg_person_hair_get_nothing (PersonHair *hair);
