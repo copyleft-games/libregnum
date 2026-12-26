@@ -37,6 +37,7 @@
 #define FRICTION_PAYS (0.5)         /* of what rubbing takes, what may push out what is let in; chosen */
 #define PULLED        (0.5)         /* m/s^2 that others give a body beside its weight; chosen */
 #define COMMON        (1.5)         /* times its share of a swing that all goes one way: from two thirds on it is all; chosen */
+#define SAGS          (0.05)        /* of its stiffness, that the weight of what is above presses with; chosen */
 #define TURNS         (0.2)         /* of the new way out that counts in a frame; chosen */
 #define DEEP_SPEED    (1.5)         /* m/s at which what starts inside comes out */
 #define ENOUGH        (1e-5)        /* of the square of what is left over */
@@ -2418,6 +2419,17 @@ run_island (gpointer data,
 	gboolean      fresh = FALSE;
 	guint         i, s;
 
+	/* What sags under its own weight and loses little in a swing goes on for twice as long as its
+	 * material says in steps of a 240th (measured: 0.022 for jelly's 0.05; 0.044 in half of that, 0.049 in
+	 * a quarter).  Why is not known; a block of 20 kPa has nothing of it. */
+	for (i = 0; i < island->units->len && island->detail > 0.5 && self->substeps < 8u; i++)
+	{
+		const LrgSoftBody *body = g_array_index (run->units, Unit, g_array_index (island->units, guint, i)).body;
+
+		if (body != NULL && body->stuffed == NULL && body->shell <= 0.0 && body->numbers.damping < 0.15 &&
+		    body->numbers.density * soft_length (self->gravity) * (body->high[1] - body->low[1]) > SAGS * body->numbers.stiffness)
+			n = MAX (n, 8u);
+	}
 	/* however far away: a stiff cage is no longer safe when sound goes through more than
 	 * MOST_CELLS_A_STEP of its cubes in one of them (measured: 14 throw it about) */
 	for (i = 0; i < island->units->len; i++)
