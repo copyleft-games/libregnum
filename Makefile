@@ -749,6 +749,7 @@ PUBLIC_HEADERS := \
 	src/soft/lrg-soft-rods.h \
 	src/soft/lrg-soft-body.h \
 	src/soft/lrg-soft-world.h \
+	src/soft/lrg-soft-spring.h \
 	src/ocean/lrg-sea.h \
 	src/ocean/lrg-sea-patch.h \
 	src/ocean/lrg-surf.h \
@@ -1989,6 +1990,7 @@ SOURCES := \
 	src/soft/lrg-soft-cage.c \
 	src/soft/lrg-soft-body.c \
 	src/soft/lrg-soft-world.c \
+	src/soft/lrg-soft-spring.c \
 	src/depth/lrg-hull-parts.c \
 	src/depth/lrg-hull-shape.c \
 	src/depth/lrg-hull-look.c \
