@@ -130,7 +130,7 @@ First tests that people can judge: one bullet, five materials, three thicknesses
 :PROPERTIES:
 :CUSTOM_ID: materials-status
 :END:
-As of 2026-12-25, all tracks joined on master 0.37.1 (=epic/materials=). What is measured below was held against 0.36.1.
+As of 2026-12-26, all tracks joined on master 0.37.3 (=epic/materials=), to be released as 0.38.0. What is measured below was held against 0.36.1.
 
 | Phase | State |
 |-------+-------|
@@ -192,5 +192,4 @@ Each page has its limits; these are the ones a game meets first.
 2. *The base contact solver makes energy* in heaps when restitution is above 0: blows are warm started and strike again in the next substep. With =friction= on that is mended (=apply_pair()= in =lrg-dynamics.c=); without it nothing was touched, for it would change every stack of every game. Mend it for all?
 3. *Two holders of copyright.* Files of this epic name their author in the header as the older ones do; whether that shall be one name for all is not for the branch to say.
 4. *What of it is public.* Some 80 headers in =src/substance/=. A smaller first step would be to keep =LrgSection=, =LrgLaminate=, =LrgJoinedBeam= and =LrgMeltPool= private until somebody asks for them.
-5. *ROADMAP.md* does not speak of Air or Materials yet.
-6. *Defaults.* All parts are off. A template for new projects could switch =weight=, =friction= and =impacts= on; existing ones must not.
+5. *Defaults.* All parts are off. A template for new projects could switch =weight=, =friction= and =impacts= on; existing ones must not.

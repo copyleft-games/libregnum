@@ -22,6 +22,20 @@
 #include <stdlib.h>
 #include <time.h>
 
+static const gchar *license_text =
+	"wound-street - what wounds cost where one sees them\n"
+	"Copyright (C) 2026  Zach Podbielniak\n\n"
+	"This program is free software: you can redistribute it and/or modify\n"
+	"it under the terms of the GNU Affero General Public License as published by\n"
+	"the Free Software Foundation, either version 3 of the License, or\n"
+	"(at your option) any later version.\n\n"
+	"This program is distributed in the hope that it will be useful,\n"
+	"but WITHOUT ANY WARRANTY; without even the implied warranty of\n"
+	"MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the\n"
+	"GNU Affero General Public License for more details.\n\n"
+	"You should have received a copy of the GNU Affero General Public License\n"
+	"along with this program.  If not, see <https://www.gnu.org/licenses/>.\n";
+
 extern void glFinish (void);
 
 static gchar *without_part = NULL;
@@ -208,6 +222,7 @@ main (int   argc,
 	gint                      frames = 300;
 	gdouble                   far = 0.0;
 	gboolean                  control = FALSE;
+	gboolean                  license = FALSE;
 	const GOptionEntry        entries[] = {
 		{ "people", 'n', 0, G_OPTION_ARG_INT, &people, "How many (default: 40)", "N" },
 		{ "frames", 'f', 0, G_OPTION_ARG_INT, &frames, "Frames after the last hit (default: 300)", "N" },
@@ -215,6 +230,7 @@ main (int   argc,
 		{ "control", 0, 0, G_OPTION_ARG_NONE, &control, "Both scenes without wounds", NULL },
 		{ "off", 0, 0, G_OPTION_ARG_STRING, &without_part, "One of drops, soaking, pools, smears that is not shown", "PART" },
 		{ "far", 0, 0, G_OPTION_ARG_DOUBLE, &far, "Metres further away (default: 0)", "M" },
+		{ "license", 'l', 0, G_OPTION_ARG_NONE, &license, "Show the license", NULL },
 		{ NULL, 0, 0, 0, NULL, NULL, NULL }
 	};
 	GrlWindow          *window;
@@ -225,8 +241,23 @@ main (int   argc,
 	guint               i;
 	guint               k;
 
+	g_option_context_set_description (context,
+	                                  "Examples:\n"
+	                                  "  wound-street                            forty people, three hundred frames\n"
+	                                  "  wound-street --people 80 --far 20       more of them, further away\n"
+	                                  "  wound-street --off pools                without the pools\n");
 	g_option_context_add_main_entries (context, entries, NULL);
-	if (!g_option_context_parse (context, &argc, &argv, &error) || !lrg_engine_startup (lrg_engine_get_default (), &error))
+	if (!g_option_context_parse (context, &argc, &argv, &error))
+	{
+		g_printerr ("wound-street: %s\n", error->message);
+		return 2;
+	}
+	if (license)
+	{
+		g_print ("%s", license_text);
+		return 0;
+	}
+	if (!lrg_engine_startup (lrg_engine_get_default (), &error))
 	{
 		g_printerr ("wound-street: %s\n", error->message);
 		return 1;

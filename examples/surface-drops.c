@@ -27,6 +27,20 @@
 #include <rlgl.h>
 #include <libregnum.h>
 
+static const gchar *license_text =
+	"surface-drops - drops that cling, run, join and fall\n"
+	"Copyright (C) 2026  Zach Podbielniak\n\n"
+	"This program is free software: you can redistribute it and/or modify\n"
+	"it under the terms of the GNU Affero General Public License as published by\n"
+	"the Free Software Foundation, either version 3 of the License, or\n"
+	"(at your option) any later version.\n\n"
+	"This program is distributed in the hope that it will be useful,\n"
+	"but WITHOUT ANY WARRANTY; without even the implied warranty of\n"
+	"MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the\n"
+	"GNU Affero General Public License for more details.\n\n"
+	"You should have received a copy of the GNU Affero General Public License\n"
+	"along with this program.  If not, see <https://www.gnu.org/licenses/>.\n";
+
 #define WIDTH  (1280)
 #define HEIGHT (720)
 
@@ -1411,6 +1425,26 @@ run_blood (Stage *stage)
 	return 0;
 }
 
+/* how it is called, and what else is asked of every program here; TRUE: that was all */
+static gboolean
+say_usage (const gchar *what)
+{
+	if (g_str_equal (what, "--license") || g_str_equal (what, "-l"))
+		g_print ("%s", license_text);
+	else if (g_str_equal (what, "--help") || g_str_equal (what, "-h"))
+		g_print ("Usage: surface-drops bottle|window|arm|sleeve|jackets|people|blood [--film FILE] [--picture FILE SECOND]\n"
+		         "                     [--from S] [--to S] [--fast N] [--bench] [--warm FILE SECONDS]\n\n"
+		         "  -h, --help      Show this\n"
+		         "  -l, --license   Show the license\n\n"
+		         "Examples:\n"
+		         "  surface-drops window                        rain on a pane\n"
+		         "  surface-drops bottle --film bottle.mp4      a film of a cold bottle\n"
+		         "  surface-drops arm --picture arm.png 4       one moment\n");
+	else
+		return FALSE;
+	return TRUE;
+}
+
 int
 main (int    argc,
       char **argv)
@@ -1421,6 +1455,8 @@ main (int    argc,
 	int          i;
 	g_autoptr(GError) error = NULL;
 
+	if (say_usage (what))
+		return 0;
 	memset (&stage, 0, sizeof stage);
 	if (!lrg_engine_startup (lrg_engine_get_default (), &error))
 	{

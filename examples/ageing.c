@@ -26,6 +26,20 @@
 #include <rlgl.h>
 #include <libregnum.h>
 
+static const gchar *license_text =
+	"ageing - what time and heat do to things\n"
+	"Copyright (C) 2026  Zach Podbielniak\n\n"
+	"This program is free software: you can redistribute it and/or modify\n"
+	"it under the terms of the GNU Affero General Public License as published by\n"
+	"the Free Software Foundation, either version 3 of the License, or\n"
+	"(at your option) any later version.\n\n"
+	"This program is distributed in the hope that it will be useful,\n"
+	"but WITHOUT ANY WARRANTY; without even the implied warranty of\n"
+	"MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the\n"
+	"GNU Affero General Public License for more details.\n\n"
+	"You should have received a copy of the GNU Affero General Public License\n"
+	"along with this program.  If not, see <https://www.gnu.org/licenses/>.\n";
+
 #define WIDTH  (1280)
 #define HEIGHT (720)
 #define SIDE   (320)          /* pixels of a picture on a thing */
@@ -2470,6 +2484,7 @@ main (int   argc,
 	static gdouble     moment = -1.0;
 	static gdouble     from = 0.0;
 	static gdouble     to = 1e9;
+	static gboolean    license = FALSE;
 	static gchar     **rest = NULL;
 	const GOptionEntry entries[] = {
 		{ "scratch", 's', 0, G_OPTION_ARG_NONE, &scratch, "A painted plate with a scratch", NULL },
@@ -2481,6 +2496,7 @@ main (int   argc,
 		{ "to", 0, 0, G_OPTION_ARG_DOUBLE, &to, "End it there", "SECONDS" },
 		{ "picture", 'p', 0, G_OPTION_ARG_DOUBLE, &moment, "Write the picture after SECONDS to the file named last", "SECONDS" },
 		{ "data", 'd', 0, G_OPTION_ARG_FILENAME, &data, "Where the levels are (data)", "DIR" },
+		{ "license", 'l', 0, G_OPTION_ARG_NONE, &license, "Show the license", NULL },
 		{ G_OPTION_REMAINING, 0, 0, G_OPTION_ARG_FILENAME_ARRAY, &rest, NULL, "[PICTURE]" },
 		{ NULL, 0, 0, 0, NULL, NULL, NULL }
 	};
@@ -2489,11 +2505,22 @@ main (int   argc,
 	Stage                     stage;
 	int                       status;
 
+	g_option_context_set_description (context,
+	                                  "Examples:\n"
+	                                  "  ageing                                  fifty years, in a window\n"
+	                                  "  ageing --scratch                        the painted plate\n"
+	                                  "  ageing --fire --film fire.mp4           a film of the fire\n"
+	                                  "  ageing --picture 30 years.png           one moment\n");
 	g_option_context_add_main_entries (context, entries, NULL);
 	if (!g_option_context_parse (context, &argc, &argv, &error))
 	{
 		g_printerr ("ageing: %s\n", error->message);
 		return 2;
+	}
+	if (license)
+	{
+		g_print ("%s", license_text);
+		return 0;
 	}
 	if (moment >= 0.0 && (rest == NULL || rest[0] == NULL))
 	{

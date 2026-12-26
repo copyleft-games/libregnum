@@ -3895,7 +3895,7 @@ test-emacs: lrgeditor
 # lrgeditorctl against a headless lrgeditor: every verb, apply/edit,
 # events, and both MCP servers (bridge and in-process).
 .PHONY: test-editorctl
-test-editorctl: lrgeditor lrgeditorctl
+test-editorctl: lrgeditor lrgeditorctl lrgmaterial
 	@tests/editorctl-smoke.sh $(BUILDDIR)
 
 # Drives a real lrgeditor window with real X events (Xvfb + xdotool) and

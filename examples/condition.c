@@ -25,6 +25,20 @@
 #include <rlgl.h>
 #include <libregnum.h>
 
+static const gchar *license_text =
+	"condition - what things have been through\n"
+	"Copyright (C) 2026  Zach Podbielniak\n\n"
+	"This program is free software: you can redistribute it and/or modify\n"
+	"it under the terms of the GNU Affero General Public License as published by\n"
+	"the Free Software Foundation, either version 3 of the License, or\n"
+	"(at your option) any later version.\n\n"
+	"This program is distributed in the hope that it will be useful,\n"
+	"but WITHOUT ANY WARRANTY; without even the implied warranty of\n"
+	"MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the\n"
+	"GNU Affero General Public License for more details.\n\n"
+	"You should have received a copy of the GNU Affero General Public License\n"
+	"along with this program.  If not, see <https://www.gnu.org/licenses/>.\n";
+
 #define WIDTH   (1280)
 #define HEIGHT  (720)
 #define PICTURE (256)      /* pixels of a cloth's texture */
@@ -1003,6 +1017,7 @@ main (int   argc,
 	static gboolean    costs = FALSE;
 	static gboolean    compare = FALSE;
 	static gdouble     moment = -1.0;
+	static gboolean    license = FALSE;
 	static gchar     **rest = NULL;
 	const GOptionEntry entries[] = {
 		{ "rust", 'r', 0, G_OPTION_ARG_NONE, &rust, "A painted sheet of steel through sixty years", NULL },
@@ -1011,6 +1026,7 @@ main (int   argc,
 		{ "compare", 'c', 0, G_OPTION_ARG_NONE, &compare, "Say how much the coarser detail differs from the finest", NULL },
 		{ "bench", 'b', 0, G_OPTION_ARG_NONE, &costs, "Say what the pictures cost on the graphics card", NULL },
 		{ "data", 'd', 0, G_OPTION_ARG_FILENAME, &data, "Where the levels are (data)", "DIR" },
+		{ "license", 'l', 0, G_OPTION_ARG_NONE, &license, "Show the license", NULL },
 		{ G_OPTION_REMAINING, 0, 0, G_OPTION_ARG_FILENAME_ARRAY, &rest, NULL, "[PICTURE]" },
 		{ NULL, 0, 0, 0, NULL, NULL, NULL }
 	};
@@ -1023,11 +1039,21 @@ main (int   argc,
 	guint                     i;
 	int                       status;
 
+	g_option_context_set_description (context,
+	                                  "Examples:\n"
+	                                  "  condition                               in a window\n"
+	                                  "  condition --rust --film rust.mp4        sixty years of a sheet of steel\n"
+	                                  "  condition --picture 6 cloth.png         one moment\n");
 	g_option_context_add_main_entries (context, entries, NULL);
 	if (!g_option_context_parse (context, &argc, &argv, &error))
 	{
 		g_printerr ("condition: %s\n", error->message);
 		return 2;
+	}
+	if (license)
+	{
+		g_print ("%s", license_text);
+		return 0;
 	}
 	hidden = moment >= 0.0;
 	if (hidden)

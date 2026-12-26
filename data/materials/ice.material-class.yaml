@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 type: material-class
 about: What is usual for ice and snow, at -10 C. They melt at 0 C, so above that they are asked at 0 C.
 density: 917 kg/m3

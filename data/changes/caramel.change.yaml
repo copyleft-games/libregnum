@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
 # Sugar in a pan.  It melts at 186 C and takes 134 kJ/kg (sucrose, 46 kJ/mol); how
 # fast it browns and burns is a guess: some minutes at 180 and at 215 C.
 type: change

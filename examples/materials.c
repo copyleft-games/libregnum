@@ -26,6 +26,20 @@
 #include <stdlib.h>
 #include <string.h>
 
+static const gchar *license_text =
+	"materials - the materials the engine finds\n"
+	"Copyright (C) 2026  Ben Doty\n\n"
+	"This program is free software: you can redistribute it and/or modify\n"
+	"it under the terms of the GNU Affero General Public License as published by\n"
+	"the Free Software Foundation, either version 3 of the License, or\n"
+	"(at your option) any later version.\n\n"
+	"This program is distributed in the hope that it will be useful,\n"
+	"but WITHOUT ANY WARRANTY; without even the implied warranty of\n"
+	"MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the\n"
+	"GNU Affero General Public License for more details.\n\n"
+	"You should have received a copy of the GNU Affero General Public License\n"
+	"along with this program.  If not, see <https://www.gnu.org/licenses/>.\n";
+
 static LrgSubstance *
 get (const gchar *name)
 {
@@ -343,12 +357,33 @@ bench (void)
 #undef TIME
 }
 
+/* how it is called, and what else is asked of every program here; TRUE: that was all */
+static gboolean
+say_usage (const gchar *what)
+{
+	if (g_str_equal (what, "--license") || g_str_equal (what, "-l"))
+		g_print ("%s", license_text);
+	else if (g_str_equal (what, "--help") || g_str_equal (what, "-h"))
+		g_print ("Usage: materials list | show NAME [CELSIUS [WETNESS]] | order PROPERTY | pair A B | compare | properties | bench\n\n"
+		         "  -h, --help      Show this\n"
+		         "  -l, --license   Show the license\n\n"
+		         "Examples:\n"
+		         "  materials show oak 100 0.18       hot and wet: at 100 C, 0.18 kg of water by kg\n"
+		         "  materials order stiffness         from the least to the most\n"
+		         "  materials pair rubber ice         what the two are to each other\n");
+	else
+		return FALSE;
+	return TRUE;
+}
+
 int
 main (int   argc,
       char *argv[])
 {
 	const gchar *what = argc > 1 ? argv[1] : "list";
 
+	if (say_usage (what))
+		return 0;
 	if (strcmp (what, "list") == 0)
 		list ();
 	else if (strcmp (what, "show") == 0 && argc > 2)

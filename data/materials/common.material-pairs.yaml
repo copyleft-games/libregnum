@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 type: material-pairs
 about: What is known of two materials that touch. Everything else is worked out from both. A value with a source of its own is written { value, source }.
 rubber on asphalt: { friction: 0.75, friction-wet: 0.5, friction-at-rest: 0.9, source: "engineeringtoolbox.com/friction-coefficients-d_778.html, 0.5 to 0.8, wet 0.25 to 0.75" }

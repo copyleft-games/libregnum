@@ -1,6 +1,6 @@
 # Libregnum Roadmap
 
-Last updated: 2026-12-25
+Last updated: 2026-12-26
 
 ## In Progress: v0.10.1
 
@@ -9,6 +9,15 @@ Last updated: 2026-12-25
 - **Skill**: the libregnum agent skill brought up to date with 0.9.x and 0.10.0.
 
 ## Recently Shipped
+
+### v0.38.0: the Materials epic
+
+One description of what a thing is made of, read by every module, and what the world remembers of each thing. `docs/epics/materials.org` has the plan, its state and what is guessed or missing. Every part has a switch of its own, and all of them are off until a project, a level or a thing asks for them.
+
+- **Materials** (`src/substance/`, `data/materials/`): 142 materials as small text files, each number with its source or marked as a guess, with curves by temperature, wetness and rate, pairs, classes and properties of your own.
+- **What follows from it**: weight, friction and bounce; bullets, blows, blasts and pressure on panels and any shape; hammers, nails and stakes; soaking, drops, rust, rot, heat and fire; layers, joints, straps, heaps, and one material that becomes another; wounds and blood.
+- **Tools**: the Materials, Weight and Test Bench panels of the editor, `lrgmaterial`, `lrgeditorctl substance`, laws and tests from scripts, and `make physics` with the numbers of papers and handbooks.
+- **Remaining**: procedural generation, 2D and cloth that gets holes do not read it yet; conditions need a network rule of the game's own; chisels, wedges and axes, and a component for thrown things; some constants are estimates and say so.
 
 ### v0.36.0: the Air epic
 

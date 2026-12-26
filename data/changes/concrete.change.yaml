@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
 # Concrete of 350 kg cement and 175 kg water a m3, about C30/37.
 #
 # Strength over time: hyperbola k t / (1 + k t) with k = 0.25 a day at 23 C (Carino,

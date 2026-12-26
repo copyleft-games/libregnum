@@ -637,7 +637,7 @@ TEST_SOURCES := \
 TEST_SOURCES += test-scripting-air.c
 TEST_SOURCES += test-scripting-substance.c
 TEST_SOURCES += test-scripting-drops.c
-TEST_SOURCES += test-wound-script.c
+TEST_SOURCES += test-scripting-wound.c
 
 # Match the optional scripting sources selected by the library build.
 ifeq ($(HAS_LUAJIT),1)
@@ -888,7 +888,7 @@ PHYSICS_BINARIES := $(filter $(addprefix %/test-,air-gas air-layers air-tools ai
 	ocean-sea ocean-patch ocean-surf ocean-bodies ocean-swimmer ocean-raft ocean-sound ageing ageing-library ageing-level heating heating-join heating-cases condition condition-water weight weight-bodies weight-level \
 	weight-joined weight-faults ballistics failure failure-library made-of made-of-fire wound blood wound-cloth \
 	substance-layers substance-joints substance-strap substance-level substance-change \
-	substance-join substance-heap),$(TEST_BINARIES))
+	substance-join substance-heap strike),$(TEST_BINARIES))
 
 physics physics-write physics-check: $(PHYSICS_BINARIES)
 	@LD_LIBRARY_PATH="$(MCP_LD_PATH)../$(LIBOUTDIR):$$LD_LIBRARY_PATH" G_TEST_SRCDIR="$(CURDIR)" \
