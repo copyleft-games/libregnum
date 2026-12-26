@@ -41,6 +41,11 @@
 #define TURNS         (0.2)         /* of the new way out that counts in a frame; chosen */
 #define DEEP_SPEED    (1.5)         /* m/s at which what starts inside comes out */
 #define ENOUGH        (1e-5)        /* of the square of what is left over */
+/* What is left over is another push in each substep.  On a light corner of a pillow, between threads that
+ * are a hundred times as stiff as what is in it, that was 0.15 m/s, for good: it never came to rest and
+ * kept whatever lay on it awake.  So what is slow is worked out better; in a fall nobody sees it. */
+#define ENOUGH_CALM   (1e-9)
+#define CALM          (0.25)        /* m/s, of the fastest point: slower than that; chosen */
 #define HIT_SPEED     (0.3)         /* m/s: slower ones are no blow */
 #define MOST_IN_HIT   (48u)         /* substeps of a frame with a blow */
 #define QUIET_ERROR   (2e-3)        /* m/s that a point may be off */
@@ -1085,10 +1090,13 @@ typedef struct
 	gboolean  floats;           /* nothing that does not move holds any of it */
 	GArray   *by_strand;        /* SoftTouch *: strands with bodies that move */
 	gdouble  *schur;            /* factor of all bodies at once, or six by six each */
+	guint8    turn[MOST_DENSE];     /* when each body is eliminated */
+	guint32   below[MOST_DENSE];    /* by turn: which later ones it is joined to then */
 	GArray   *hangs;
 	gboolean  guarded;          /* one strand, that touches nothing that it moves: each step is made sure of */
 	gboolean  cross;            /* two soft things touch each other */
 	gboolean  loose;            /* a strand is not where it wants to be yet */
+	gdouble   enough;           /* of the square of the first error, that may be left over */
 	gdouble   fine;             /* how far things may still go at the last look, by their cells */
 	gdouble   aim;              /* what the first look at this substep began with */
 	gdouble  *g, *x, *r, *z, *p, *ap;
@@ -1180,6 +1188,173 @@ assemble_guest (SoftGuest      *guest,
 	}
 }
 
+/* ==== bodies that are joined ==== */
+
+/* The parts of a body hang on each other like a tree, and most of the matrix of all of them is empty: in
+ * six by six blocks, eliminated from the ends of the limbs inwards, it stays as empty as it was.
+ * Block (p, q) of turns p >= q lies at 36 (nb p + q). */
+static inline gdouble *
+find_block (const System *sys,
+            guint         a,
+            guint         b)
+{
+	/* the other half is the same, and nobody asks for it */
+	return sys->turn[a] >= sys->turn[b] ? sys->schur + 36 * (sys->island->guests->len * sys->turn[a] + sys->turn[b]) : NULL;
+}
+
+/* @joined: for each body a bit for each other that it is joined to.  Always the one with the fewest. */
+static void
+order_bodies (System  *sys,
+              guint32 *joined)
+{
+	const guint nb = sys->island->guests->len;
+	guint32     left = nb >= 32u ? G_MAXUINT32 : (1u << nb) - 1u;
+	guint32     by_body[MOST_DENSE];
+	guint       t, i;
+
+	for (t = 0; t < nb; t++)
+	{
+		guint   best = 0, fewest = G_MAXUINT;
+		guint32 its;
+
+		for (i = 0; i < nb; i++)
+			if ((left >> i & 1u) != 0 && (guint) __builtin_popcount (joined[i] & left) < fewest)
+			{
+				best = i;
+				fewest = (guint) __builtin_popcount (joined[i] & left);
+			}
+		left &= ~(1u << best);
+		its = joined[best] & left;
+		by_body[t] = its;
+		sys->turn[best] = (guint8) t;
+		/* those are joined to each other from now on */
+		for (i = 0; i < nb; i++)
+			if ((its >> i & 1u) != 0)
+				joined[i] |= its & ~(1u << i);
+	}
+	for (t = 0; t < nb; t++)
+	{
+		guint32 rows = 0;
+
+		for (i = 0; i < nb; i++)
+			if ((by_body[t] >> i & 1u) != 0)
+				rows |= 1u << sys->turn[i];
+		sys->below[t] = rows;
+	}
+}
+
+static gboolean
+factor_bodies (System *sys)
+{
+	const guint nb = sys->island->guests->len;
+	guint       q, i, j, k;
+
+	for (q = 0; q < nb; q++)
+	{
+		gdouble *own = sys->schur + 36 * (nb * q + q);
+		gdouble  l[36];
+		guint32  rows, others;
+
+		if (!_lrg_soft_factor (own, l, 6))
+			return FALSE;
+		memcpy (own, l, sizeof l);
+		for (rows = sys->below[q]; rows != 0; rows &= rows - 1u)
+		{
+			gdouble *block = sys->schur + 36 * (nb * (guint) __builtin_ctz (rows) + q);
+
+			/* times the inverse of l turned over */
+			for (j = 0; j < 6; j++)
+				for (i = 0; i < 6; i++)
+				{
+					gdouble sum = block[6 * i + j];
+
+					for (k = 0; k < j; k++)
+						sum -= block[6 * i + k] * l[6 * j + k];
+					block[6 * i + j] = sum * l[7 * j];
+				}
+		}
+		for (rows = sys->below[q]; rows != 0; rows &= rows - 1u)
+		{
+			const guint    p = (guint) __builtin_ctz (rows);
+			const gdouble *one = sys->schur + 36 * (nb * p + q);
+
+			for (others = sys->below[q]; others != 0 && (guint) __builtin_ctz (others) <= p; others &= others - 1u)
+			{
+				const gdouble *other = sys->schur + 36 * (nb * (guint) __builtin_ctz (others) + q);
+				gdouble       *to = sys->schur + 36 * (nb * p + (guint) __builtin_ctz (others));
+
+				for (i = 0; i < 6; i++)
+					for (j = 0; j < 6; j++)
+					{
+						gdouble sum = 0.0;
+
+						for (k = 0; k < 6; k++)
+							sum += one[6 * i + k] * other[6 * j + k];
+						to[6 * i + j] -= sum;
+					}
+			}
+		}
+	}
+	return TRUE;
+}
+
+static void
+solve_bodies (const System *sys,
+              gdouble      *z)
+{
+	const guint nb = sys->island->guests->len;
+	gdouble     x[6 * MOST_DENSE];
+	guint       q, i, k;
+	guint32     rows;
+
+	for (i = 0; i < nb; i++)
+		memcpy (x + 6 * sys->turn[i], z + 6 * i, 6 * sizeof *x);
+	for (q = 0; q < nb; q++)
+	{
+		const gdouble *l = sys->schur + 36 * (nb * q + q);
+		gdouble       *own = x + 6 * q;
+
+		for (i = 0; i < 6; i++)
+		{
+			for (k = 0; k < i; k++)
+				own[i] -= l[6 * i + k] * own[k];
+			own[i] *= l[7 * i];
+		}
+		for (rows = sys->below[q]; rows != 0; rows &= rows - 1u)
+		{
+			const guint    p = (guint) __builtin_ctz (rows);
+			const gdouble *block = sys->schur + 36 * (nb * p + q);
+
+			for (i = 0; i < 6; i++)
+				for (k = 0; k < 6; k++)
+					x[6 * p + i] -= block[6 * i + k] * own[k];
+		}
+	}
+	for (q = nb; q-- > 0;)
+	{
+		const gdouble *l = sys->schur + 36 * (nb * q + q);
+		gdouble       *own = x + 6 * q;
+
+		for (rows = sys->below[q]; rows != 0; rows &= rows - 1u)
+		{
+			const guint    p = (guint) __builtin_ctz (rows);
+			const gdouble *block = sys->schur + 36 * (nb * p + q);
+
+			for (i = 0; i < 6; i++)
+				for (k = 0; k < 6; k++)
+					own[k] -= block[6 * i + k] * x[6 * p + i];
+		}
+		for (i = 6; i-- > 0;)
+		{
+			for (k = i + 1u; k < 6; k++)
+				own[i] -= l[6 * k + i] * own[k];
+			own[i] *= l[7 * i];
+		}
+	}
+	for (i = 0; i < nb; i++)
+		memcpy (z + 6 * i, x + 6 * sys->turn[i], 6 * sizeof *x);
+}
+
 /* z = P^-1 r */
 static void
 precondition (System        *sys,
@@ -1216,7 +1391,7 @@ precondition (System        *sys,
 				to[k] -= hang->k[6 * j + k] * from[j];
 	}
 	if (sys->dense && nb > 0)
-		_lrg_soft_solve (sys->schur, 6 * nb, z + sys->bodies, 1);
+		solve_bodies (sys, z + sys->bodies);
 	else
 		for (i = 0; i < nb; i++)
 			_lrg_soft_solve (sys->schur + 36 * i, 6, z + sys->bodies + 6 * i, 1);
@@ -1364,14 +1539,56 @@ factor (System *sys)
 	guint       i, i2, j, k, e, f, first, held;
 
 	g_array_set_size (sys->hangs, 0);
-	memset (s, 0, (sys->dense ? 36 * nb * nb : 36 * nb) * sizeof *s);
+	if (sys->dense)
+	{
+		guint32 joined[MOST_DENSE] = { 0 };
+
+		/* who is joined to whom: by joints, and by a strand that both hold or touch */
+		for (i = 0; i < sys->island->touches->len; i++)
+		{
+			const SoftTouch *touch = g_array_index (sys->island->touches, SoftTouch *, i);
+
+			if (!touch->joint || touch->lone)
+				continue;
+			j = (touch->a.on.body.guest->at - sys->bodies) / 6u;
+			k = (touch->b.on.body.guest->at - sys->bodies) / 6u;
+			joined[j] |= 1u << k;
+			joined[k] |= 1u << j;
+		}
+		for (i = 0; i < sys->island->units->len; i++)
+		{
+			const SoftStrand *strand = sys->units[g_array_index (sys->island->units, guint, i)].strand;
+			guint32           all = 0;
+
+			for (e = 0; strand != NULL && e < 2; e++)
+				if (strand->hold[e].how != LRG_SOFT_HOLD_FREE && strand->guest[e] != NULL && strand->guest[e]->moves)
+					all |= 1u << (strand->guest[e]->at - sys->bodies) / 6u;
+			for (j = 0; strand != NULL && j < sys->by_strand->len; j++)
+			{
+				const SoftTouch *touch = g_array_index (sys->by_strand, SoftTouch *, j);
+
+				if (touch->on && touch->a.on.strand.strand == strand)
+					all |= 1u << (touch->b.on.body.guest->at - sys->bodies) / 6u;
+			}
+			for (j = 0; j < nb; j++)
+				if ((all >> j & 1u) != 0)
+					joined[j] |= all & ~(1u << j);
+		}
+		order_bodies (sys, joined);
+		for (i = 0; i < nb; i++)
+		{
+			guint32 rows;
+
+			memset (s + 36 * (nb * i + i), 0, 36 * sizeof *s);
+			for (rows = sys->below[i]; rows != 0; rows &= rows - 1u)
+				memset (s + 36 * (nb * (guint) __builtin_ctz (rows) + i), 0, 36 * sizeof *s);
+		}
+	}
 	for (i = 0; i < nb; i++)
 	{
 		const SoftGuest *guest = g_array_index (sys->island->guests, SoftGuest *, i);
 
-		for (j = 0; j < 6; j++)
-			for (k = 0; k < 6; k++)
-				s[sys->dense ? 6 * nb * (6 * i + j) + 6 * i + k : 36 * i + 6 * j + k] = guest->d[6 * j + k];
+		memcpy (sys->dense ? find_block (sys, i, i) : s + 36 * i, guest->d, 36 * sizeof *s);
 	}
 	for (i = 0; i < sys->island->grains->len; i++)
 	{
@@ -1430,12 +1647,14 @@ factor (System *sys)
 				const Hang *one = &g_array_index (sys->hangs, Hang, e), *other = &g_array_index (sys->hangs, Hang, f);
 				const guint a = (one->guest->at - sys->bodies) / 6u, b = (other->guest->at - sys->bodies) / 6u;
 
-				if (!sys->dense && a != b)
+				gdouble *to = sys->dense ? find_block (sys, a, b) : s + 36 * a;
+
+				if ((!sys->dense && a != b) || to == NULL)
 					continue;
 				for (i2 = 0; i2 < 6 * unit->strand->n; i2++)
 					for (j = 0; j < 6; j++)
 						for (k = 0; k < 6; k++)
-							s[sys->dense ? 6 * nb * (6 * a + j) + 6 * b + k : 36 * a + 6 * j + k] -= one->k[6 * i2 + j] * other->w[6 * i2 + k];
+							to[6 * j + k] -= one->k[6 * i2 + j] * other->w[6 * i2 + k];
 			}
 	}
 	/* two bodies on one joint */
@@ -1465,31 +1684,23 @@ factor (System *sys)
 			{
 				const gdouble by = k < 3 ? pull[k] : turn[k - 3];
 
-				s[6 * nb * (6 * a + k) + 6 * b + e] -= by;
-				s[6 * nb * (6 * b + e) + 6 * a + k] -= by;
+				if (find_block (sys, a, b) != NULL)
+					find_block (sys, a, b)[6 * k + e] -= by;
+				else
+					find_block (sys, b, a)[6 * e + k] -= by;
 			}
 		}
 	}
 	if (sys->dense)
+		return factor_bodies (sys);
+	for (i = 0; i < nb; i++)
 	{
-		if (nb > 0)
-		{
-			g_autofree gdouble *l = g_new (gdouble, 36 * nb * nb);
+		gdouble l[36];
 
-			if (!_lrg_soft_factor (s, l, 6 * nb))
-				return FALSE;
-			memcpy (s, l, 36 * nb * nb * sizeof *s);
-		}
+		if (!_lrg_soft_factor (s + 36 * i, l, 6))
+			return FALSE;
+		memcpy (s + 36 * i, l, sizeof l);
 	}
-	else
-		for (i = 0; i < nb; i++)
-		{
-			gdouble l[36];
-
-			if (!_lrg_soft_factor (s + 36 * i, l, 6))
-				return FALSE;
-			memcpy (s + 36 * i, l, sizeof l);
-		}
 	return TRUE;
 }
 
@@ -1560,7 +1771,7 @@ solve (System *sys,
 	first = now = sum_products (sys->r, sys->z, sys->n);
 	/* a second look has less to do: it need not be better than the first */
 	first = sys->aim = MAX (first, sys->aim);
-	for (round = 0; round < most && now > 0.0 && (now > ENOUGH * first || !is_enough (sys, b)); round++)
+	for (round = 0; round < most && now > 0.0 && (now > sys->enough * first || !is_enough (sys, b)); round++)
 	{
 		gdouble by, next;
 
@@ -2537,6 +2748,17 @@ run_island (gpointer data,
 		sys.cross = sys.cross || g_array_index (island->touches, SoftTouch *, i)->b.kind != SOFT_SIDE_BODY;
 	for (i = 0; sys.guarded && i < island->touches->len; i++)
 		sys.guarded = g_array_index (island->touches, SoftTouch *, i)->a.kind == SOFT_SIDE_STRAND && g_array_index (island->touches, SoftTouch *, i)->b.kind == SOFT_SIDE_BODY;
+	sys.enough = ENOUGH_CALM;
+	for (i = 0; i < island->units->len; i++)
+	{
+		const Unit *unit = &sys.units[g_array_index (island->units, guint, i)];
+
+		if ((unit->strand != NULL ? find_speed (unit->rods->v + 3 * unit->strand->first, unit->strand->n) : find_speed (unit->body->v, unit->body->n)) > CALM)
+			sys.enough = ENOUGH;
+	}
+	for (i = 0; i < island->guests->len; i++)
+		if (soft_length (g_array_index (island->guests, SoftGuest *, i)->start_v) > CALM)
+			sys.enough = ENOUGH;
 	sys.fine = G_MAXDOUBLE;
 	for (i = 0; i < island->units->len; i++)
 	{
