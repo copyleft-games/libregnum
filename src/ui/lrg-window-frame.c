@@ -186,3 +186,48 @@ lrg_window_frame_show_menu (gint x,
 	return FALSE;
 #endif
 }
+
+/**
+ * lrg_window_frame_set_app_id:
+ * @app_id: the program's id: the name of its desktop entry without
+ *   ".desktop", such as "org.example.Game"
+ *
+ * Says which program the window belongs to, so that the desktop shows it with
+ * that program's name and icon, on Wayland. Call it once there is a window;
+ * the window keeps it when it is hidden and shown again. raylib has no way to
+ * say it, and without it a desktop knows the window by its title only.
+ *
+ * On X11 the window's class is the title it was opened with: name that in
+ * the entry's StartupWMClass.
+ *
+ * Returns: %TRUE when the compositor was told
+ *
+ * Since: 0.37.3
+ */
+gboolean
+lrg_window_frame_set_app_id (const gchar *app_id)
+{
+	g_return_val_if_fail (app_id != NULL && app_id[0] != '\0', FALSE);
+	g_return_val_if_fail (g_utf8_validate (app_id, -1, NULL), FALSE);
+
+#ifdef LRG_HAS_WAYLAND_INPUT
+	{
+		_GLFWwindow *window = wayland_window ();
+		char        *copy;
+
+		if (window == NULL)
+			return FALSE;
+		/* the window library says it again whenever it makes the window's
+		 * role anew, and frees it with the window */
+		copy = _glfw_strdup (app_id);
+		if (copy == NULL)
+			return FALSE;
+		_glfw_free (window->wl.appId);
+		window->wl.appId = copy;
+		xdg_toplevel_set_app_id (window->wl.xdg.toplevel, app_id);
+		return TRUE;
+	}
+#else
+	return FALSE;
+#endif
+}
