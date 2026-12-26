@@ -1263,7 +1263,9 @@ lrg_flesh_load (LrgFlesh  *self,
 		const gfloat *from = n + regions + 16 * i;
 
 		pad->touches = touches[i];
+		/* what presses it is found again with the next step */
 		pad->by = 0;
+		pad->left = 1.0f;
 		pad->bulge = from[0];
 		for (k = 0; k < 3; k++)
 		{

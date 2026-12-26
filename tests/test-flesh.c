@@ -958,6 +958,37 @@ test_stands (void)
 	g_assert_cmpuint (stood[1] + 1u, >=, stood[0]);
 }
 
+/* A block of rubber beside somebody who is not in physics: it presses them, for the looks. */
+static void
+test_soft (void)
+{
+	g_autoptr(LrgFlesh)     flesh = flesh_of (75.0, 0.0);
+	g_autoptr(LrgSoftWorld) world = lrg_soft_world_new ();
+	g_autoptr(LrgStuff)     rubber = lrg_stuff_find ("soft-rubber");
+	const gfloat            size[3] = { 0.1f, 0.15f, 0.15f };
+	g_autoptr(LrgSoftBody)  block = lrg_soft_body_new_box (rubber, size, 0.1);
+	const guint             n = bones_of ();
+	g_autofree gfloat      *palette = g_new (gfloat, 16 * n);
+	gfloat                  m[16];
+	guint                   i;
+
+	g_assert_nonnull (block);
+	place (m, 0.19f, 1.10f, 0.0f);
+	lrg_soft_body_place (block, m);
+	lrg_soft_world_add (world, LRG_SOFT_THING (block));
+	stand (palette, n, 0.0, 0.0, 0.0);
+	lrg_flesh_step (flesh, palette, n, NULL, STEP);
+	g_assert_cmpfloat (pressed_most (flesh, "belly"), <, 0.001);
+	lrg_flesh_set_soft_world (flesh, world);
+	for (i = 0; i < 10; i++)
+		lrg_flesh_step (flesh, palette, n, NULL, STEP);
+	g_assert_cmpfloat (pressed_most (flesh, "belly"), >, 0.05);
+	lrg_flesh_set_soft_world (flesh, NULL);
+	for (i = 0; i < 200; i++)
+		lrg_flesh_step (flesh, palette, n, NULL, STEP);
+	g_assert_true (lrg_flesh_is_quiet (flesh));
+}
+
 /* ==== bytes, settings ==== */
 
 static void
@@ -998,7 +1029,7 @@ test_settings (void)
 	const gchar *const       *names = lrg_flesh_list_settings ();
 	const guint               at = pad_of (flesh, "thigh.L", 1, 0, 0, 0.70f);
 	LrgFleshPad               pad;
-	g_autoptr(LrgFleshPad)    copy = NULL;
+	LrgFleshPad              *copy;
 	gfloat                    before;
 	guint                     i;
 
@@ -1018,6 +1049,7 @@ test_settings (void)
 	lrg_flesh_get_pad (flesh, at, &pad);
 	copy = lrg_flesh_pad_copy (&pad);
 	g_assert_cmpstr (copy->region, ==, "thigh.L");
+	lrg_flesh_pad_free (copy);
 	before = pad.frequency;
 	g_assert_cmpuint (lrg_flesh_find_pad (flesh, pad.rest), ==, at);
 	g_assert_true (lrg_flesh_set_setting (flesh, "stiffness", 4.0));
@@ -1075,6 +1107,7 @@ main (int   argc,
 	g_test_add_func ("/flesh/dent", test_dent);
 	g_test_add_func ("/flesh/ball", test_ball);
 	g_test_add_func ("/flesh/stands", test_stands);
+	g_test_add_func ("/flesh/soft", test_soft);
 	g_test_add_func ("/flesh/save", test_save);
 	g_test_add_func ("/flesh/settings", test_settings);
 	g_test_add_func ("/flesh/cost", test_cost);

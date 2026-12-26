@@ -92,6 +92,6 @@ Ultrasound of some 2000 people, mean +- standard deviation in mm ([[https://pmc.
 :END:
 - Pain and Challis, Wakeling and Nigg, Schmitt and Günther and Fougeron et al. in full: the servers did not give them.
 - How far the calf or thigh moves against its bone in a landing, in mm, with a source that could be read.
-- A loss factor of living muscle. It is taken as that of fat, which is a guess itself.
+- A loss factor of living muscle by itself. When it is pressed it has that of the class =tissue= (0.3, a guess). When it swings, the loss is that of the calf in running above (0.92): so that number goes in, and the check beside it only shows how it comes out again. Tissue alone loses less, or it would get stiffer with the pace than waves in it say; the rest is muscles that slide on each other.
 - Fat of the calf, the seat and the cheek by body build.
 - How stiff bowels are. They are taken as liver, which was measured.
