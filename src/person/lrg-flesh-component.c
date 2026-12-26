@@ -421,6 +421,21 @@ static void skin_shown (LrgPersonComponent *person, GrlModel *model, guint level
 
 static const LrgPersonSkinClass skin_class = { skin_moved, skin_shown };
 
+/* what is on the person, or what the person is on as a part of it */
+static gboolean
+is_own (guint    body,
+        gpointer data)
+{
+	LrgFleshComponent *self = data;
+	LrgEntity3D       *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	LrgEntity3D       *it = self->world != NULL ? lrg_world3d_find_body_entity (self->world, body) : NULL;
+
+	for (; it != NULL; it = lrg_entity3d_get_parent (it))
+		if (it == entity)
+			return TRUE;
+	return FALSE;
+}
+
 static gboolean
 ensure_flesh (LrgFleshComponent *self)
 {
@@ -457,6 +472,8 @@ ensure_flesh (LrgFleshComponent *self)
 		g_warning ("flesh3d: %s", error->message);
 		return FALSE;
 	}
+	self->flesh->is_own = is_own;
+	self->flesh->own_data = self;
 	self->rig = rig;
 	self->person = person;
 	g_object_add_weak_pointer (G_OBJECT (person), (gpointer *) &self->person);

@@ -240,6 +240,22 @@ gboolean lrg_flesh_get_pad (LrgFlesh    *self,
                             LrgFleshPad *out_pad);
 
 /**
+ * lrg_flesh_get_pad_position:
+ * @self: an #LrgFlesh
+ * @pad: 0 to one less than there are
+ * @out_position: (out caller-allocates) (array fixed-size=3): the skin over its middle, in the
+ *   world, as the last step left it
+ *
+ * Returns: %FALSE when there is no such column
+ *
+ * Since: 0.39
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_flesh_get_pad_position (LrgFlesh *self,
+                                     guint     pad,
+                                     gfloat   *out_position);
+
+/**
  * lrg_flesh_find_pad:
  * @self: an #LrgFlesh
  * @rest: (array fixed-size=3): a place on the body as it was made
@@ -282,6 +298,9 @@ void lrg_flesh_set_ragdoll (LrgFlesh   *self,
  * lrg_flesh_set_soft_world:
  * @self: an #LrgFlesh
  * @world: (nullable): the cushions, mattresses and balls it may lie on
+ *
+ * Against them flesh is pressed for its looks: how deep somebody sinks in is worked out by
+ * @world with the bones, whose shapes are then as large as without flesh.
  *
  * Since: 0.39
  */

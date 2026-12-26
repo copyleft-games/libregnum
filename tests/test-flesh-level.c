@@ -9,6 +9,7 @@
  */
 
 #include "lrg-living-scene.h"
+#include <raylib.h>
 
 #define STEP (1.0f / 60.0f)
 
@@ -18,10 +19,12 @@ static const gchar level_text[] =
 	"materials: {living: on, flesh: {factor: 1, tensed: 3, near: 5}, soft: on}\n"
 	"nodes:\n"
 	"  - name: Floor\n"
-	"    position: [0, -0.5, 0]\n"
+	"    transform: {location: [0, -0.5, 0]}\n"
 	"    physics: {body: static, shapes: [{kind: box, half_extents: [20, 0.5, 20]}]}\n"
 	"  - name: Sam\n"
-	"    position: [0, 0, 0]\n"
+	"    transform: {location: [0, 0, 0]}\n"
+	/* the capsule that somebody walks about in is no thing that presses them */
+	"    physics: {body: kinematic, shapes: [{kind: capsule, radius: 0.2, half_height: 0.7, offset: [0, 0.9, 0]}]}\n"
 	"    components:\n"
 	"%s"
 	"%s";
@@ -125,6 +128,12 @@ test_switch (void)
 		lrg_world3d_step (world, STEP);
 	g_assert_nonnull (lrg_flesh_component_get_flesh (flesh));
 	g_assert_cmpfloat (lrg_flesh_get_setting (lrg_flesh_component_get_flesh (flesh), "tensed"), ==, 3.0);
+	{
+		gfloat at[3];
+
+		g_assert_true (lrg_flesh_get_pad_position (lrg_flesh_component_get_flesh (flesh), 0, at));
+		g_assert_false (lrg_flesh_get_pad_position (lrg_flesh_component_get_flesh (flesh), 100000, at));
+	}
 	g_assert_true (lrg_flesh_component_hit (flesh, belly, push));
 	g_assert_false (lrg_flesh_component_hit (flesh, away, push));
 	lrg_component_set_enabled (LRG_COMPONENT (flesh), FALSE);
@@ -196,7 +205,7 @@ test_mattress (void)
 	gchar                *dir = living_write_person ();
 	g_autoptr(LrgWorld3D) world = open_level (dir, FALSE,
 	                                          "  - name: Bed\n"
-	                                          "    position: [0.9, 0.12, 0]\n"
+	                                          "    transform: {location: [0.9, 0.12, 0]}\n"
 	                                          "    components:\n"
 	                                          "    - {type: mesh-renderer, props: {}}\n"
 	                                          "    - {type: cushion3d, props: {shape: box, size-x: 2.0, size-y: 0.2, size-z: 1.0, filling: seat-foam, sounds: false}}\n");
@@ -240,6 +249,85 @@ test_mattress (void)
 	living_remove_person (dir);
 }
 
+/* Somebody the animation has, who is seen: their flesh is worked out for that and for nothing
+ * else, the mesh goes with it, and nothing of the capsule they walk about in presses them. */
+static void
+test_seen (void)
+{
+	gchar                    *dir;
+	g_autoptr(GrlWindow)      window = NULL;
+	g_autoptr(LrgWorld3D)     world = NULL;
+	g_autoptr(LrgCamera3D)    camera = NULL;
+	g_autoptr(LrgRenderList)  list = NULL;
+	LrgFleshComponent        *flesh;
+	LrgSkinnedModelComponent *drawn;
+	LrgEntity3D              *sam;
+	const Mesh               *mesh;
+	g_autofree gfloat        *rest = NULL, *made = NULL;
+	gfloat                    pressed, push[3] = { 0.0f, 6.0f, 0.0f }, at[3];
+	guint                     i, k, moved = 0;
+
+	if (g_getenv ("DISPLAY") == NULL)
+	{
+		g_test_skip ("no display");
+		return;
+	}
+	window = grl_window_new (64, 64, "flesh");
+	if (window == NULL || !IsWindowReady ())
+	{
+		g_test_skip ("no window");
+		return;
+	}
+	dir = living_write_person ();
+	world = open_level (dir, FALSE, "");
+	camera = lrg_camera3d_new ();
+	list = lrg_render_list_new ();
+	lrg_camera3d_set_position_xyz (camera, 3.0f, 1.2f, 0.0f);
+	lrg_camera3d_set_target_xyz (camera, 0.0f, 1.0f, 0.0f);
+	flesh = part_of (world, LRG_TYPE_FLESH_COMPONENT);
+	sam = lrg_world3d_find_by_name (world, "Sam");
+	for (i = 0; i < 12; i++)
+	{
+		/* first as people are without it */
+		if (i == 0 || i == 6)
+			lrg_component_set_enabled (LRG_COMPONENT (flesh), i == 6);
+		lrg_world3d_step (world, STEP);
+		lrg_world3d_collect_render (world, LRG_CAMERA (camera), list);
+		if (i == 5)
+		{
+			drawn = LRG_SKINNED_MODEL_COMPONENT (lrg_entity3d_get_component (sam, LRG_TYPE_SKINNED_MODEL_COMPONENT));
+			mesh = &((const Model *) grl_model_get_handle (lrg_skinned_model_component_get_model (drawn)))->meshes[0];
+			made = g_memdup2 (mesh->vertices, 3 * (gsize) mesh->vertexCount * sizeof (gfloat));
+		}
+	}
+	g_assert_nonnull (lrg_flesh_component_get_flesh (flesh));
+	drawn = LRG_SKINNED_MODEL_COMPONENT (lrg_entity3d_get_component (sam, LRG_TYPE_SKINNED_MODEL_COMPONENT));
+	mesh = &((const Model *) grl_model_get_handle (lrg_skinned_model_component_get_model (drawn)))->meshes[0];
+	rest = g_memdup2 (mesh->vertices, 3 * (gsize) mesh->vertexCount * sizeof (gfloat));
+	g_object_get (flesh, "pressed", &pressed, NULL);
+	g_assert_cmpfloat (pressed, ==, 0.0f);
+	g_assert_true (lrg_flesh_get_pad_position (lrg_flesh_component_get_flesh (flesh), 13, at));
+	g_assert_true (lrg_flesh_component_hit (flesh, at, push));
+	lrg_world3d_step (world, STEP);
+	lrg_world3d_step (world, STEP);
+	lrg_world3d_collect_render (world, LRG_CAMERA (camera), list);
+	for (i = 0; i < (guint) mesh->vertexCount; i++)
+		for (k = 0; k < 3; k++)
+			if (fabsf (mesh->vertices[3 * i + k] - rest[3 * i + k]) > 1e-4f)
+			{
+				moved++;
+				break;
+			}
+	g_test_message ("%u of %d places moved", moved, mesh->vertexCount);
+	g_assert_cmpuint (moved, >, 10);
+	g_assert_cmpuint (moved, <, (guint) mesh->vertexCount);
+	/* switched off it is as it was made */
+	lrg_component_set_enabled (LRG_COMPONENT (flesh), FALSE);
+	lrg_world3d_step (world, STEP);
+	g_assert_cmpmem (made, 3 * (gsize) mesh->vertexCount * sizeof (gfloat), mesh->vertices, 3 * (gsize) mesh->vertexCount * sizeof (gfloat));
+	living_remove_person (dir);
+}
+
 static void
 test_lua (void)
 {
@@ -274,6 +362,7 @@ main (int   argc,
 	g_test_add_func ("/flesh-level/switch", test_switch);
 	g_test_add_func ("/flesh-level/save", test_save);
 	g_test_add_func ("/flesh-level/mattress", test_mattress);
+	g_test_add_func ("/flesh-level/seen", test_seen);
 	g_test_add_func ("/flesh-level/lua", test_lua);
 	return g_test_run ();
 }

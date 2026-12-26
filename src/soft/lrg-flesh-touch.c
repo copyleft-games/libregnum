@@ -27,6 +27,8 @@
 /* how much of the way is a glance along the skin */
 #define SLANT       (0.2f)
 #define MOST_BODIES (64u)
+/* s after which somebody who is no longer near a cushion has the smaller cores again */
+#define SOFT_STAYS  (1.0f)
 
 typedef struct
 {
@@ -238,6 +240,26 @@ change_shape (LrgDynamicsWorld *world,
 	(void) lrg_dynamics_world_set_angular_velocity (world, body, was.angular_velocity, NULL);
 }
 
+/* smaller hard shapes, or those they had */
+static void
+use_cores (LrgFlesh *self,
+           gboolean  cores)
+{
+	LrgDynamicsWorld *world = lrg_ragdoll_get_world (self->ragdoll);
+	guint             i;
+
+	if (self->cores == cores)
+		return;
+	self->cores = cores;
+	for (i = 0; i < self->parts->len; i++)
+	{
+		const FleshPart *part = &g_array_index (self->parts, FleshPart, i);
+
+		if (part->core != NULL)
+			change_shape (world, part->body, cores ? part->core : part->was);
+	}
+}
+
 void
 _lrg_flesh_leave_parts (LrgFlesh *self)
 {
@@ -248,10 +270,12 @@ _lrg_flesh_leave_parts (LrgFlesh *self)
 	{
 		FleshPart *part = &g_array_index (self->parts, FleshPart, i);
 
-		if (part->was != NULL && world != NULL && lrg_dynamics_world_get_shape (world, part->body) != NULL)
+		if (part->core != NULL && self->cores && world != NULL && lrg_dynamics_world_get_shape (world, part->body) != NULL)
 			change_shape (world, part->body, part->was);
 		g_clear_object (&part->was);
+		g_clear_object (&part->core);
 	}
+	self->cores = FALSE;
 	g_array_set_size (self->parts, 0);
 	for (i = 0; i < self->n; i++)
 		self->pads[i].part = -1;
@@ -320,8 +344,10 @@ lrg_flesh_set_ragdoll (LrgFlesh   *self,
 		if (core == NULL || now == NULL)
 			continue;
 		part->was = g_object_ref (now);
-		change_shape (world, part->body, core);
+		part->core = g_steal_pointer (&core);
 	}
+	self->near_soft = 0.0f;
+	use_cores (self, TRUE);
 	self->stale = TRUE;
 }
 
@@ -450,6 +476,7 @@ gather (LrgFlesh         *self,
 
 			for (k = 0; k < self->parts->len && !own; k++)
 				own = g_array_index (self->parts, FleshPart, k).body == id;
+			own = own || (self->is_own != NULL && self->is_own (id, self->own_data));
 			if (own || lrg_dynamics_world_get_sensor (world, id) || !read_mover (world, id, &it))
 				continue;
 			g_array_append_val (movers, it);
@@ -903,7 +930,14 @@ _lrg_flesh_touch (LrgFlesh         *self,
 	gather (self, world, low, high, dt, movers);
 	gather_faces (self, low, high, faces);
 	if (pushes)
+	{
 		lrg_dyn_world_get_gravity (world, gravity);
+		/* A cushion is solved together with what lies on it, and flesh is not in that: what
+		 * two solvers tell each other from step to step shakes them.  So there the bones bear
+		 * with the shapes they have without flesh, and flesh is pressed for its looks. */
+		self->near_soft = faces->len > 0 ? SOFT_STAYS : MAX (self->near_soft - dt, 0.0f);
+		use_cores (self, self->near_soft <= 0.0f);
+	}
 
 	for (r = 0; r < self->regions->len; r++)
 	{
@@ -1043,7 +1077,8 @@ _lrg_flesh_touch (LrgFlesh         *self,
 			Mover *by = touch->by < movers->len ? &g_array_index (movers, Mover, touch->by) : NULL;
 			gfloat v[3] = { 0.0f, 0.0f, 0.0f }, w[3] = { 0.0f, 0.0f, 0.0f }, most;
 
-			if (bone == NULL)
+			/* what is soft has the bones themselves in its solver, see _lrg_flesh_touch() */
+			if (bone == NULL || by == NULL)
 				continue;
 			for (k = 0; k < 3; k++)
 			{
@@ -1082,9 +1117,13 @@ _lrg_flesh_touch (LrgFlesh         *self,
 	{
 		const Touch *touch = &g_array_index (touches, Touch, i);
 		FleshPad    *pad = &self->pads[touch->pad];
-		gfloat       total[3];
 		const gfloat most = friction * touch->sum[0];
 
+		if (touch->by >= movers->len)
+		{
+			hold_on (self, touch, movers);
+			continue;
+		}
 		pad->force = touch->sum[0] / dt;
 		/* what slides takes its hold along */
 		if (hypotf (touch->sum[1], touch->sum[2]) > 0.98f * most)
@@ -1098,17 +1137,6 @@ _lrg_flesh_touch (LrgFlesh         *self,
 				pad->u[k] = along * aside[k] + 0.85f * (pad->u[k] - along * aside[k]);
 		}
 		hold_on (self, touch, movers);
-		for (k = 0; k < 3; k++)
-			total[k] = touch->sum[0] * touch->axis[0][k] + touch->sum[1] * touch->axis[1][k] + touch->sum[2] * touch->axis[2][k];
-		if (touch->by >= movers->len)
-		{
-			/* cushions take it with their next step */
-			LrgSoftThing *thing = g_array_index (faces, Face, touch->by - movers->len).thing;
-			const gfloat  third[3] = { -total[0] / 3.0f, -total[1] / 3.0f, -total[2] / 3.0f };
-
-			for (k = 0; k < 3; k++)
-				(void) lrg_soft_thing_push (thing, touch->corner[k], third);
-		}
 	}
 	for (i = 0; i < movers->len; i++)
 	{

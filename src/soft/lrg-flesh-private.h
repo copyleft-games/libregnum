@@ -107,6 +107,7 @@ typedef struct
 	guint            body;
 	gint             bone;
 	LrgPhysicsShape *was;           /* nullable: its shape before */
+	LrgPhysicsShape *core;          /* nullable: that with its flesh pressed flat */
 	gfloat           inertia[3];
 	gfloat           back[4];       /* from the body's turn to the bone's */
 	gfloat           middle[3];     /* its origin, on the body as it was made */
@@ -138,11 +139,16 @@ struct _LrgFlesh
 	/* the body in physics */
 	LrgRagdoll   *ragdoll;
 	GArray       *parts;         /* FleshPart */
+	gboolean      cores;         /* the parts have the smaller shapes now */
 	LrgSoftWorld *soft;
+	gfloat        near_soft;     /* s that is still to be thought of */
 	GArray       *pressers;      /* FleshPresser */
 	guint         numbers;
 	GArray       *planes;        /* guint: bodies without a box */
 	guint         planes_wait;
+	/* bodies that are their own: a capsule they walk about in, a hat */
+	gboolean    (*is_own) (guint body, gpointer data);
+	gpointer      own_data;
 };
 
 /* the constants, as they are registered for the part "flesh" too */

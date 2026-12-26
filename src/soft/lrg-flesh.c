@@ -765,6 +765,26 @@ lrg_flesh_get_pad (LrgFlesh    *self,
 	return TRUE;
 }
 
+gboolean
+lrg_flesh_get_pad_position (LrgFlesh *self,
+                            guint     pad,
+                            gfloat   *out_position)
+{
+	const FleshPad *it;
+	const gfloat   *m;
+	guint           k;
+
+	g_return_val_if_fail (LRG_IS_FLESH (self), FALSE);
+	g_return_val_if_fail (out_position != NULL, FALSE);
+	if (pad >= self->n)
+		return FALSE;
+	it = &self->pads[pad];
+	m = self->world + 16 * it->bone;
+	for (k = 0; k < 3; k++)
+		out_position[k] = it->last[k] + m[k] * it->u[0] + m[4 + k] * it->u[1] + m[8 + k] * it->u[2];
+	return TRUE;
+}
+
 guint
 lrg_flesh_find_pad (LrgFlesh     *self,
                     const gfloat *rest)
