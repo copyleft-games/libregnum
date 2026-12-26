@@ -812,6 +812,7 @@
 #include "substance/lrg-weight.h"
 #include "substance/lrg-filling.h"
 #include "substance/lrg-handling.h"
+#include "substance/lrg-body-build.h"
 #include "substance/lrg-weight-component.h"
 #include "substance/lrg-weight-settings.h"
 #include "substance/lrg-pusher-component.h"

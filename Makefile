@@ -783,6 +783,7 @@ PUBLIC_HEADERS := \
 	src/substance/lrg-touch.h \
 	src/substance/lrg-filling.h \
 	src/substance/lrg-handling.h \
+	src/substance/lrg-body-build.h \
 	src/substance/lrg-weight-component.h \
 	src/substance/lrg-weight-settings.h \
 	src/substance/lrg-pusher-component.h \
@@ -2092,6 +2093,7 @@ SOURCES := \
 	src/substance/lrg-touch.c \
 	src/substance/lrg-filling.c \
 	src/substance/lrg-handling.c \
+	src/substance/lrg-body-build.c \
 	src/substance/lrg-weight-component.c \
 	src/substance/lrg-weight-settings.c \
 	src/substance/lrg-pusher-component.c \

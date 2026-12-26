@@ -11,6 +11,7 @@
 #include <string.h>
 
 #include "../animation/lrg-rig-private.h"
+#include "../substance/lrg-body-build.h"
 #include "../substance/lrg-handling.h"
 #include "lrg-living-private.h"
 
@@ -57,26 +58,30 @@ from_axis (guint         axis,
 	_living_quat_between (x, y, to, y, q);
 }
 
-LrgPhysicsAsset *
-lrg_physics_asset_new_for_person (LrgRig   *rig,
-                                  gdouble   mass,
-                                  gdouble   female,
-                                  GError  **error)
+/* by @build, or without one by @mass and @female, all as a mean body is */
+static LrgPhysicsAsset *
+make (LrgRig              *rig,
+      const LrgBodyBuild  *build,
+      gdouble              mass,
+      gdouble              female,
+      GError             **error)
 {
 	g_autoptr(LrgPhysicsAsset) asset = NULL;
 	const LrgRigBone          *bones;
 	gboolean                   has[8][2];
 	guint                      feet = 0;
+	gfloat                     thin = 0.025f;
 	guint                      n;
 	guint                      i;
 	guint                      k;
 
-	g_return_val_if_fail (LRG_IS_RIG (rig), NULL);
-	g_return_val_if_fail (error == NULL || *error == NULL, NULL);
-
 	asset = lrg_physics_asset_new ();
 	bones = _lrg_rig_get_bones (rig, &n);
 	memset (has, 0, sizeof has);
+	/* what is too thin for a part of its own, fingers and toes; less for a child */
+	for (i = 0; i < n; i++)
+		if (bones[i].parent < 0 && bones[i].at[1] > 0.0f)
+			thin = MIN (thin, 0.025f * bones[i].at[1] / 0.90f);
 	for (i = 0; i < n; i++)
 	{
 		const LrgRigBone              *bone = &bones[i];
@@ -86,7 +91,7 @@ lrg_physics_asset_new_for_person (LrgRig   *rig,
 		gfloat                         length;
 		gint                           side;
 
-		if (bone->radius < 0.025f || bone->twist_of >= 0 || bone->follows >= 0 || !lrg_body_segment_from_bone (bone->name, &segment)
+		if (bone->radius < thin || bone->twist_of >= 0 || bone->follows >= 0 || !lrg_body_segment_from_bone (bone->name, &segment)
 		    || strstr (bone->name, "clavicle") != NULL)
 			continue;
 		side = g_str_has_suffix (bone->name, ".R");
@@ -171,10 +176,34 @@ lrg_physics_asset_new_for_person (LrgRig   *rig,
 			return NULL;
 	}
 	if (feet < 2 || !has[LRG_BODY_SEGMENT_THIGH][0] || !has[LRG_BODY_SEGMENT_THIGH][1] || !has[LRG_BODY_SEGMENT_SHANK][0] || !has[LRG_BODY_SEGMENT_SHANK][1]
-	    || !lrg_physics_asset_set_person_mass (asset, mass, female))
+	    || !(build != NULL ? lrg_physics_asset_set_person_build (asset, build) : lrg_physics_asset_set_person_mass (asset, mass, female)))
 	{
 		g_set_error (error, LRG_RAGDOLL_ERROR, LRG_RAGDOLL_ERROR_SKELETON, "\"%s\" has not the bones of a person with two legs", lrg_rig_get_name (rig));
 		return NULL;
 	}
 	return g_steal_pointer (&asset);
+}
+
+LrgPhysicsAsset *
+lrg_physics_asset_new_for_person (LrgRig   *rig,
+                                  gdouble   mass,
+                                  gdouble   female,
+                                  GError  **error)
+{
+	g_return_val_if_fail (LRG_IS_RIG (rig), NULL);
+	g_return_val_if_fail (error == NULL || *error == NULL, NULL);
+
+	return make (rig, NULL, mass, female, error);
+}
+
+LrgPhysicsAsset *
+lrg_physics_asset_new_for_build (LrgRig              *rig,
+                                 const LrgBodyBuild  *build,
+                                 GError             **error)
+{
+	g_return_val_if_fail (LRG_IS_RIG (rig), NULL);
+	g_return_val_if_fail (build != NULL, NULL);
+	g_return_val_if_fail (error == NULL || *error == NULL, NULL);
+
+	return make (rig, build, build->mass, build->female, error);
 }
