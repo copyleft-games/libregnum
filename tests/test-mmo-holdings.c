@@ -444,6 +444,161 @@ test_lease_while_for_sale (void)
     g_assert_no_error (error);
 }
 
+/* So does a tenant: the rent alone does not say what it agreed to */
+static void
+test_lease_seen (void)
+{
+    g_autoptr(GError) error = NULL;
+    g_autoptr(LrgMmoStore) store = lrg_mmo_store_new (":memory:", &error);
+    g_autoptr(LrgMmoMarket) market = lrg_mmo_market_new (store);
+    g_autoptr(LrgMmoHoldings) holdings = lrg_mmo_holdings_new (store);
+    g_autofree gchar *none = NULL;
+    g_autofree gchar *seen = NULL;
+    g_autofree gchar *again = NULL;
+    g_autofree gchar *dear = NULL;
+    static const struct { gint64 period; guint periods; gint64 deposit; } changed[] =
+    {
+        { 100, 5, 90 }, { 10, 5, 20 }, { 100, 520, 20 }
+    };
+    guint i;
+
+    lrg_mmo_holdings_set_clock (holdings, T0);
+    issue (holdings, "house", "sly");
+    fund (market, "tom", 100);
+    none = deed_str (holdings, "house", "lease-terms");
+    g_assert_cmpstr (none, ==, "");
+    g_assert_true (lrg_mmo_holdings_offer_lease (holdings, "sly", "house", NULL, 10, 100, 5, 20, &error));
+    g_assert_no_error (error);
+    seen = deed_str (holdings, "house", "lease-terms");
+    g_assert_false (lrg_mmo_holdings_take_lease_seen (holdings, "tom", "house", 10, NULL, "l-0", &error));
+    clear_error (&error, G_IO_ERROR_INVALID_ARGUMENT);
+    g_assert_false (lrg_mmo_holdings_take_lease_seen (holdings, "tom", "house", 10, none, "l-0", &error));
+    clear_error (&error, G_IO_ERROR_INVALID_ARGUMENT);
+
+    /* the same rent, with another deposit, period or term */
+    for (i = 0; i < G_N_ELEMENTS (changed); i++)
+    {
+        g_assert_true (lrg_mmo_holdings_offer_lease (holdings, "sly", "house", NULL, 10, changed[i].period,
+                                                     changed[i].periods, changed[i].deposit, &error));
+        g_assert_no_error (error);
+        g_assert_false (lrg_mmo_holdings_take_lease_seen (holdings, "tom", "house", 10, seen, "l-1", &error));
+        clear_error (&error, G_IO_ERROR_PERMISSION_DENIED);
+        g_assert_cmpint (coins (holdings, "tom"), ==, 100);
+    }
+    dear = deed_str (holdings, "house", "lease-terms");
+    g_assert_cmpstr (dear, !=, seen);
+
+    /* offered as it was: the same terms, and a retry pays once */
+    g_assert_true (lrg_mmo_holdings_offer_lease (holdings, "sly", "house", NULL, 10, 100, 5, 20, &error));
+    again = deed_str (holdings, "house", "lease-terms");
+    g_assert_cmpstr (again, ==, seen);
+    g_assert_true (lrg_mmo_holdings_take_lease_seen (holdings, "tom", "house", 10, seen, "l-1", &error));
+    g_assert_true (lrg_mmo_holdings_take_lease_seen (holdings, "tom", "house", 10, seen, "l-1", &error));
+    g_assert_no_error (error);
+    g_assert_cmpint (coins (holdings, "tom"), ==, 70);
+    g_assert_cmpint (coins (holdings, "sly"), ==, 10);
+    g_assert_false (lrg_mmo_holdings_take_lease_seen (holdings, "tom", "house", 10, dear, "l-1", &error));
+    clear_error (&error, G_IO_ERROR_INVALID_DATA);
+}
+
+/* A buyer says what it was shown: a deed whose owner or lease changed since is
+ * not bought, whatever its price; what time does to a lease is no change */
+static void
+test_buy_seen (void)
+{
+    g_autoptr(GError) error = NULL;
+    g_autoptr(LrgMmoStore) store = lrg_mmo_store_new (":memory:", &error);
+    g_autoptr(LrgMmoMarket) market = lrg_mmo_market_new (store);
+    g_autoptr(LrgMmoHoldings) holdings = lrg_mmo_holdings_new (store);
+    g_autofree gchar *seen = NULL;
+    g_autofree gchar *leased = NULL;
+    g_autofree gchar *later = NULL;
+    g_autofree gchar *other = NULL;
+    g_autofree gchar *owner = NULL;
+    g_autofree gchar *tenant = NULL;
+
+    lrg_mmo_holdings_set_clock (holdings, T0);
+    issue (holdings, "house", "sly");
+    issue (holdings, "barn", "sly");
+    fund (market, "friend", 100);
+    fund (market, "buyer", 1000);
+    g_assert_true (lrg_mmo_holdings_offer_sale (holdings, "sly", "house", 300, NULL, 600, &error));
+    g_assert_true (lrg_mmo_holdings_offer_sale (holdings, "sly", "barn", 300, NULL, 600, &error));
+    g_assert_no_error (error);
+    seen = deed_str (holdings, "house", "terms");
+    other = deed_str (holdings, "barn", "terms");
+    g_assert_cmpstr (seen, !=, other);
+
+    /* nothing seen, or another deed's */
+    g_assert_false (lrg_mmo_holdings_buy_seen (holdings, "buyer", "house", 300, NULL, 0, NULL, "seen-0", &error));
+    clear_error (&error, G_IO_ERROR_INVALID_ARGUMENT);
+    g_assert_false (lrg_mmo_holdings_buy_seen (holdings, "buyer", "house", 300, "", 0, NULL, "seen-0", &error));
+    clear_error (&error, G_IO_ERROR_INVALID_ARGUMENT);
+    g_assert_false (lrg_mmo_holdings_buy_seen (holdings, "buyer", "house", 300, other, 0, NULL, "seen-0", &error));
+    clear_error (&error, G_IO_ERROR_PERMISSION_DENIED);
+
+    /* cancelled, leased to a friend for years and offered again at the price */
+    g_assert_true (lrg_mmo_holdings_cancel_sale (holdings, "sly", "house", &error));
+    g_assert_true (lrg_mmo_holdings_offer_lease (holdings, "sly", "house", "friend", 1, 1000, 520, 5, &error));
+    g_assert_true (lrg_mmo_holdings_take_lease (holdings, "friend", "house", 1, "lease-1", &error));
+    g_assert_true (lrg_mmo_holdings_offer_sale (holdings, "sly", "house", 300, NULL, 5000, &error));
+    g_assert_no_error (error);
+    g_assert_false (lrg_mmo_holdings_buy_seen (holdings, "buyer", "house", 300, seen, 50, "realm", "seen-1", &error));
+    clear_error (&error, G_IO_ERROR_PERMISSION_DENIED);
+    g_assert_cmpint (coins (holdings, "buyer"), ==, 1000);
+    g_assert_cmpint (coins (holdings, "sly"), ==, 1);
+    g_assert_cmpint (coins (holdings, "friend"), ==, 94);
+    g_assert_cmpint (coins (holdings, "realm"), ==, 0);
+    owner = deed_str (holdings, "house", "owner");
+    g_assert_cmpstr (owner, ==, "sly");
+    assert_listed (holdings, "owner/buyer", "");
+    assert_listed (holdings, "sales", "barn,house");
+
+    /* shown the lease, the buyer takes the house with it; the rent settled
+     * between its look and its purchase is no reason to refuse */
+    leased = deed_str (holdings, "house", "terms");
+    g_assert_cmpstr (leased, !=, seen);
+    lrg_mmo_holdings_set_clock (holdings, T0 + 1000);
+    g_assert_cmpint (lrg_mmo_holdings_collect (holdings, "house", 3, &error), ==, 1);
+    g_assert_no_error (error);
+    later = deed_str (holdings, "house", "terms");
+    g_assert_cmpstr (later, ==, leased);
+    g_assert_true (lrg_mmo_holdings_buy_seen (holdings, "buyer", "house", 300, leased, 50, "realm", "seen-2", &error));
+    g_assert_no_error (error);
+    g_assert_cmpint (deed_int (holdings, "house", "lease"), ==, 2);
+    tenant = deed_str (holdings, "house", "tenant");
+    g_assert_cmpstr (tenant, ==, "friend");
+    g_assert_cmpint (coins (holdings, "buyer"), ==, 700);
+    g_assert_cmpint (coins (holdings, "sly"), ==, 2 + 285);
+    g_assert_cmpint (coins (holdings, "realm"), ==, 15);
+
+    /* the answer got lost: the same again pays nothing again, although the
+     * deed is another one by now; the operation is good for nothing else */
+    g_assert_true (lrg_mmo_holdings_buy_seen (holdings, "buyer", "house", 300, leased, 50, "realm", "seen-2", &error));
+    g_assert_no_error (error);
+    g_assert_false (lrg_mmo_holdings_buy_seen (holdings, "buyer", "house", 300, seen, 50, "realm", "seen-2", &error));
+    clear_error (&error, G_IO_ERROR_INVALID_DATA);
+    g_assert_false (lrg_mmo_holdings_buy (holdings, "buyer", "house", 300, 50, "realm", "seen-2", &error));
+    clear_error (&error, G_IO_ERROR_INVALID_DATA);
+    g_assert_cmpint (coins (holdings, "buyer"), ==, 700);
+    assert_listed (holdings, "owner/buyer", "house");
+
+    /* an ordinary one: offered again for longer, with a lease nobody took,
+     * which the purchase withdraws; it is still what the buyer saw */
+    g_assert_true (lrg_mmo_holdings_cancel_sale (holdings, "sly", "barn", &error));
+    g_assert_true (lrg_mmo_holdings_offer_lease (holdings, "sly", "barn", "friend", 1, 1000, 520, 0, &error));
+    g_assert_true (lrg_mmo_holdings_offer_sale (holdings, "sly", "barn", 200, NULL, 9000, &error));
+    g_assert_no_error (error);
+    g_assert_false (lrg_mmo_holdings_buy_seen (holdings, "buyer", "barn", 300, other, 0, NULL, "seen-3", &error));
+    clear_error (&error, G_IO_ERROR_PERMISSION_DENIED);
+    g_assert_true (lrg_mmo_holdings_buy_seen (holdings, "buyer", "barn", 200, other, 0, NULL, "seen-3", &error));
+    g_assert_no_error (error);
+    g_assert_cmpint (deed_int (holdings, "barn", "lease"), ==, 0);
+    g_assert_cmpint (coins (holdings, "buyer"), ==, 500);
+    assert_listed (holdings, "owner/buyer", "barn,house");
+    assert_listed (holdings, "sales", "");
+}
+
 static void
 test_venture (void)
 {
@@ -647,6 +802,8 @@ main (int argc, char **argv)
     g_test_add_func ("/mmo/holdings/arrears", test_arrears);
     g_test_add_func ("/mmo/holdings/lease-sale", test_lease_sale);
     g_test_add_func ("/mmo/holdings/lease-while-for-sale", test_lease_while_for_sale);
+    g_test_add_func ("/mmo/holdings/buy-seen", test_buy_seen);
+    g_test_add_func ("/mmo/holdings/lease-seen", test_lease_seen);
     g_test_add_func ("/mmo/holdings/venture", test_venture);
     g_test_add_func ("/mmo/holdings/damaged", test_damaged);
     g_test_add_func ("/mmo/holdings/race-restart", test_race_restart);

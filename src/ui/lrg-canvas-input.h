@@ -119,7 +119,9 @@ typedef struct
 
 /**
  * LrgCanvasInput:
- * @pointer_x: pointer X in canvas coordinates
+ * @pointer_x: pointer X in canvas coordinates; when a button went down or
+ *   up in the frame, where the pointer was then (see
+ *   lrg_canvas_input_apply_latch())
  * @pointer_y: pointer Y in canvas coordinates
  * @buttons_down: mask of buttons held this frame (see LRG_CANVAS_BUTTON_MASK())
  * @buttons_pressed: mask of buttons that went down this frame
@@ -454,6 +456,28 @@ void lrg_canvas_input_latch_button (GrlMouseButton button,
                                     gboolean       pressed);
 
 /**
+ * lrg_canvas_input_latch_button_at:
+ * @button: a #GrlMouseButton (left, right or middle)
+ * @pressed: %TRUE for a press event, %FALSE for a release event
+ * @x: where the pointer was at that moment
+ * @y: where the pointer was at that moment
+ *
+ * lrg_canvas_input_latch_button() with the place of the event, which
+ * becomes the frame's pointer position: a click lands where the button went
+ * down, and a drag ends where it was let go, however far the pointer moved
+ * by the end of a slow frame. @x and @y are what the device reports, as
+ * lrg_canvas_input_poll() reads it: the transform of
+ * lrg_canvas_set_default_pointer_transform() is applied with the latch.
+ *
+ * Since: 0.38.2
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_canvas_input_latch_button_at (GrlMouseButton button,
+                                       gboolean       pressed,
+                                       gfloat         x,
+                                       gfloat         y);
+
+/**
  * lrg_canvas_input_latch_key:
  * @key: the key
  * @pressed: %TRUE for a press event, %FALSE for a release event
@@ -516,6 +540,10 @@ void lrg_canvas_input_latch_scroll (gfloat x,
  * - a latched button press missing from @buttons_pressed becomes a
  *   press edge, plus a release edge when the button is no longer in
  *   @buttons_down (pressed and released within the frame);
+ * - with a press in the frame, @pointer_x and @pointer_y become the place
+ *   of the first one, else with a release the place of the first release,
+ *   where lrg_canvas_input_latch_button_at() told it (since 0.38.2). Motion
+ *   after that is for the next frame;
  * - latched keys, releases and characters become @events in their order,
  *   followed by what @self had and the latch did not see; @keys,
  *   @keys_released and @chars are written anew from them. More than

@@ -644,10 +644,38 @@ lrg_mmo_holdings_issue (LrgMmoHoldings *self, const gchar *deed_id, const gchar 
     return ok;
 }
 
+/*
+ * What a buyer gets with @deed, as a checksum: whose it is, what it is and
+ * the terms of the lease that binds it.  Left out is what moves without
+ * anybody choosing it (the rent settled, paid, owed and earned), the sale
+ * itself (its price is an argument of the purchase) and an offered lease,
+ * which a purchase withdraws.  With @lease LEASE_OFFERED it is what a tenant
+ * gets instead: the same deed with the lease that is offered.
+ */
+static gchar *
+deed_terms (const gchar *deed_id, const Deed *deed, guint lease)
+{
+    g_autoptr(GVariant) terms = NULL;
+    gboolean active = deed->lease == lease;
+
+    terms = g_variant_ref_sink (g_variant_new ("(sss@aysxxuxx)", deed_id, deed->owner, deed->definition,
+                                               g_variant_new_from_bytes (G_VARIANT_TYPE ("ay"), deed->metadata, TRUE),
+                                               active ? deed->tenant : "",
+                                               active ? deed->rent : (gint64) 0,
+                                               active ? deed->period : (gint64) 0,
+                                               active ? deed->periods : (guint32) 0,
+                                               active && lease == LEASE_ACTIVE ? deed->starts : (gint64) 0,
+                                               active ? deed->deposit : (gint64) 0));
+    return g_compute_checksum_for_data (G_CHECKSUM_SHA256, g_variant_get_data (terms),
+                                        g_variant_get_size (terms));
+}
+
 GVariant *
 lrg_mmo_holdings_get_deed (LrgMmoHoldings *self, const gchar *deed_id, GError **error)
 {
     g_autoptr(Deed) deed = NULL;
+    g_autofree gchar *terms = NULL;
+    g_autofree gchar *lease_terms = NULL;
     GVariantDict dict;
 
     g_return_val_if_fail (LRG_IS_MMO_HOLDINGS (self), NULL);
@@ -674,6 +702,10 @@ lrg_mmo_holdings_get_deed (LrgMmoHoldings *self, const gchar *deed_id, GError **
     g_variant_dict_insert (&dict, "arrears", "u", deed->arrears);
     g_variant_dict_insert (&dict, "owed", "x", deed->owed);
     g_variant_dict_insert (&dict, "earned", "x", deed->earned);
+    terms = deed_terms (deed_id, deed, LEASE_ACTIVE);
+    g_variant_dict_insert (&dict, "terms", "s", terms);
+    lease_terms = deed->lease == LEASE_OFFERED ? deed_terms (deed_id, deed, LEASE_OFFERED) : g_strdup ("");
+    g_variant_dict_insert (&dict, "lease-terms", "s", lease_terms);
     return g_variant_ref_sink (g_variant_dict_end (&dict));
 }
 
@@ -839,10 +871,17 @@ tx_end_lease (Tx *tx, const gchar *deed_id, Deed *deed, GError **error)
     return tx_index_remove (tx, "leases", deed_id, error);
 }
 
-gboolean
-lrg_mmo_holdings_buy (LrgMmoHoldings *self, const gchar *actor, const gchar *deed_id, gint64 price,
-                      guint cut_permille, const gchar *fee_account, const gchar *operation,
-                      GError **error)
+/*
+ * The purchase behind both public calls.  With @seen (the "terms" the buyer
+ * was shown) the deed must still have them.  They are compared on the very
+ * record whose revision the commit names, so a change after the comparison
+ * makes the commit fail; and only after the receipt of @operation, since the
+ * purchase itself changes them and a retry must still succeed.
+ */
+static gboolean
+purchase (LrgMmoHoldings *self, const gchar *actor, const gchar *deed_id, gint64 price,
+          const gchar *seen, guint cut_permille, const gchar *fee_account, const gchar *operation,
+          GError **error)
 {
     g_autoptr(GVariant) intent = NULL;
     g_autoptr(Deed) deed = NULL;
@@ -852,11 +891,13 @@ lrg_mmo_holdings_buy (LrgMmoHoldings *self, const gchar *actor, const gchar *dee
     gint status;
     gboolean ok;
 
-    g_return_val_if_fail (LRG_IS_MMO_HOLDINGS (self), FALSE);
     if (!_lrg_mmo_id_valid (actor) || price <= 0 || cut_permille > 1000 ||
         (cut_permille > 0 && !_lrg_mmo_id_valid (fee_account)))
         return _lrg_mmo_fail (error, G_IO_ERROR_INVALID_ARGUMENT, "Invalid purchase");
-    intent = g_variant_ref_sink (g_variant_new ("(sssx)", "buy-deed", actor, deed_id, price));
+    if (seen == NULL)
+        intent = g_variant_ref_sink (g_variant_new ("(sssx)", "buy-deed", actor, deed_id, price));
+    else
+        intent = g_variant_ref_sink (g_variant_new ("(sssxs)", "buy-deed-seen", actor, deed_id, price, seen));
     status = _lrg_mmo_operation_check (self->store, operation, intent, error);
     if (status != 0)
         return status > 0;
@@ -868,6 +909,12 @@ lrg_mmo_holdings_buy (LrgMmoHoldings *self, const gchar *actor, const gchar *dee
         return _lrg_mmo_fail (error, G_IO_ERROR_PERMISSION_DENIED, "Deed is not for sale to this buyer");
     if (deed->sale_price != price)
         return _lrg_mmo_fail (error, G_IO_ERROR_PERMISSION_DENIED, "The asking price changed");
+    if (seen != NULL)
+    {
+        g_autofree gchar *terms = deed_terms (deed_id, deed, LEASE_ACTIVE);
+        if (!g_str_equal (terms, seen))
+            return _lrg_mmo_fail (error, G_IO_ERROR_PERMISSION_DENIED, "The deed changed since the buyer saw it");
+    }
     seller = g_strdup (deed->owner);
     /* the cut rounds down, in favour of the seller; no overflow: the
      * per mille factor is at most 1000 and checked before the multiply */
@@ -903,6 +950,34 @@ lrg_mmo_holdings_buy (LrgMmoHoldings *self, const gchar *actor, const gchar *dee
     }
     tx_clear (&tx);
     return ok;
+}
+
+gboolean
+lrg_mmo_holdings_buy (LrgMmoHoldings *self, const gchar *actor, const gchar *deed_id, gint64 price,
+                      guint cut_permille, const gchar *fee_account, const gchar *operation,
+                      GError **error)
+{
+    g_return_val_if_fail (LRG_IS_MMO_HOLDINGS (self), FALSE);
+    return purchase (self, actor, deed_id, price, NULL, cut_permille, fee_account, operation, error);
+}
+
+/* Never an unchecked deal because a client left the terms out; they go into
+ * the operation's receipt, so they are text of a sane length. */
+static gboolean
+terms_valid (const gchar *terms)
+{
+    return terms != NULL && *terms != '\0' && strlen (terms) <= 128 && g_utf8_validate (terms, -1, NULL);
+}
+
+gboolean
+lrg_mmo_holdings_buy_seen (LrgMmoHoldings *self, const gchar *actor, const gchar *deed_id,
+                           gint64 price, const gchar *terms, guint cut_permille,
+                           const gchar *fee_account, const gchar *operation, GError **error)
+{
+    g_return_val_if_fail (LRG_IS_MMO_HOLDINGS (self), FALSE);
+    if (!terms_valid (terms))
+        return _lrg_mmo_fail (error, G_IO_ERROR_INVALID_ARGUMENT, "The terms the buyer saw are missing");
+    return purchase (self, actor, deed_id, price, terms, cut_permille, fee_account, operation, error);
 }
 
 /* ------------------------------------------------------------------ */
@@ -958,9 +1033,11 @@ lrg_mmo_holdings_offer_lease (LrgMmoHoldings *self, const gchar *actor, const gc
     return ok;
 }
 
-gboolean
-lrg_mmo_holdings_take_lease (LrgMmoHoldings *self, const gchar *actor, const gchar *deed_id,
-                             gint64 rent, const gchar *operation, GError **error)
+/* The lease behind both public calls; @seen as in purchase(): the
+ * "lease-terms" the tenant was shown, or NULL. */
+static gboolean
+lease (LrgMmoHoldings *self, const gchar *actor, const gchar *deed_id, gint64 rent,
+       const gchar *seen, const gchar *operation, GError **error)
 {
     g_autoptr(GVariant) intent = NULL;
     g_autoptr(Deed) deed = NULL;
@@ -970,10 +1047,12 @@ lrg_mmo_holdings_take_lease (LrgMmoHoldings *self, const gchar *actor, const gch
     gint status;
     gboolean ok;
 
-    g_return_val_if_fail (LRG_IS_MMO_HOLDINGS (self), FALSE);
     if (!_lrg_mmo_id_valid (actor) || rent <= 0)
         return _lrg_mmo_fail (error, G_IO_ERROR_INVALID_ARGUMENT, "Invalid lease");
-    intent = g_variant_ref_sink (g_variant_new ("(sssx)", "lease", actor, deed_id, rent));
+    if (seen == NULL)
+        intent = g_variant_ref_sink (g_variant_new ("(sssx)", "lease", actor, deed_id, rent));
+    else
+        intent = g_variant_ref_sink (g_variant_new ("(sssxs)", "lease-seen", actor, deed_id, rent, seen));
     status = _lrg_mmo_operation_check (self->store, operation, intent, error);
     if (status != 0)
         return status > 0;
@@ -988,6 +1067,12 @@ lrg_mmo_holdings_take_lease (LrgMmoHoldings *self, const gchar *actor, const gch
         return _lrg_mmo_fail (error, G_IO_ERROR_PERMISSION_DENIED, "Deed is for sale");
     if (deed->rent != rent)
         return _lrg_mmo_fail (error, G_IO_ERROR_PERMISSION_DENIED, "The rent changed");
+    if (seen != NULL)
+    {
+        g_autofree gchar *terms = deed_terms (deed_id, deed, LEASE_OFFERED);
+        if (!g_str_equal (terms, seen))
+            return _lrg_mmo_fail (error, G_IO_ERROR_PERMISSION_DENIED, "The lease changed since the tenant saw it");
+    }
     now = lrg_mmo_holdings_get_time (self);
 
     tx_init (&tx, self);
@@ -1025,6 +1110,25 @@ lrg_mmo_holdings_take_lease (LrgMmoHoldings *self, const gchar *actor, const gch
     }
     tx_clear (&tx);
     return ok;
+}
+
+gboolean
+lrg_mmo_holdings_take_lease (LrgMmoHoldings *self, const gchar *actor, const gchar *deed_id,
+                             gint64 rent, const gchar *operation, GError **error)
+{
+    g_return_val_if_fail (LRG_IS_MMO_HOLDINGS (self), FALSE);
+    return lease (self, actor, deed_id, rent, NULL, operation, error);
+}
+
+gboolean
+lrg_mmo_holdings_take_lease_seen (LrgMmoHoldings *self, const gchar *actor, const gchar *deed_id,
+                                  gint64 rent, const gchar *terms, const gchar *operation,
+                                  GError **error)
+{
+    g_return_val_if_fail (LRG_IS_MMO_HOLDINGS (self), FALSE);
+    if (!terms_valid (terms))
+        return _lrg_mmo_fail (error, G_IO_ERROR_INVALID_ARGUMENT, "The terms the tenant saw are missing");
+    return lease (self, actor, deed_id, rent, terms, operation, error);
 }
 
 gint
