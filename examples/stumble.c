@@ -94,6 +94,7 @@ static const struct
 
 /* Where the camera stands for one, for two side by side and for three. */
 #define ONE   { 1.3f, 1.35f, 4.9f }, { 0.15f, 0.62f, 0.0f }
+#define AHEAD { 2.2f, 1.45f, 5.6f }, { 1.05f, 0.62f, 0.0f }
 #define TWO   { 6.4f, 1.55f, 0.5f }, { 0.0f, 0.62f, 0.0f }
 #define THREE { 9.0f, 2.0f, 0.7f }, { 0.0f, 1.15f, 0.0f }
 #define LOOK_SAM  "wound/shirt"
@@ -122,7 +123,7 @@ static const Take takes[] = {
 	{ "60 N s, from behind and the side: caught", "Four steps, each to where the weight is going when it lands.", WORKED_OUT,
 	  "hall", 0.5f, 4.5f, FALSE, ONE, 1, { PUSHED (0.0f, 1.0f, 60.0f, 0.878f, 0.479f), NOBODY, NOBODY } },
 	{ "76 N s: a long stumble, and a fall", "He falls when the next foot does not get there in time. No timer and no dice. The hands go to where the ground comes.", WORKED_OUT,
-	  "hall", 0.5f, 4.5f, FALSE, ONE, 1, { PUSHED (0.0f, 1.0f, 76.0f, 1.0f, 0.0f), NOBODY, NOBODY } },
+	  "hall", 0.5f, 4.5f, FALSE, AHEAD, 1, { PUSHED (0.0f, 1.0f, 76.0f, 1.0f, 0.0f), NOBODY, NOBODY } },
 	{ "The same push on ice and on concrete: 35 N s", "Soles of rubber: friction 0.75 on concrete, 0.05 on ice, both from the library of materials.", WORKED_OUT,
 	  "ice", 0.5f, 4.0f, FALSE, TWO, 2, { PUSHED (0.9f, 1.0f, 35.0f, 1.0f, 0.0f), PUSHED (-0.9f, 1.0f, 35.0f, 1.0f, 0.0f), NOBODY } },
 	{ "Let go 0.5, 1 and 2 m above the floor", "The legs bend and brake as hard as they are strong.", WORKED_OUT,
@@ -132,7 +133,7 @@ static const Take takes[] = {
 		{ LOOK_SAM, NULL, -1.5f, 0.0f, FALSE, 1.0f, DO_DROP, 2.0f, { 0.0f, 0.0f, 0.0f }, NULL, NULL, 0.0f, 1.0f } } },
 	{ "Getting up", "Over, onto hands and knees, feet under the body, up. Put in: 0.3 of the effort comes from nowhere (rise-help); without it he stays down.",
 	  "Goals of poses, no recorded animation. Once he stands nothing helps any more: his own feet.",
-	  "hall", 0.3f, 9.5f, FALSE, ONE, 1, { PUSHED (0.0f, 1.0f, 110.0f, 1.0f, 0.0f), NOBODY, NOBODY } },
+	  "hall", 0.3f, 9.5f, FALSE, AHEAD, 1, { PUSHED (0.0f, 1.0f, 110.0f, 1.0f, 0.0f), NOBODY, NOBODY } },
 	{ "The same push, rested and with 40 % of the strength", "45 N s. Tired or hurt: the same laws, less torque.", WORKED_OUT,
 	  "hall", 0.5f, 4.5f, FALSE, TWO, 2, { PUSHED (0.9f, 1.0f, 45.0f, 1.0f, 0.0f), PUSHED (-0.9f, 0.4f, 45.0f, 1.0f, 0.0f), NOBODY } },
 	{ "9 mm, upper arm", "What is seen beyond the few cm/s of its momentum he does himself, after 0.15 to 0.3 s (drama 1).", CHOSEN,
