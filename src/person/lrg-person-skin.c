@@ -20,6 +20,7 @@
 #include "../soft/lrg-flesh-private.h"
 #include "lrg-person-hair-private.h"
 #include "lrg-person-private.h"
+#include "../scene/lrg-texel-map-private.h"
 #include "lrg-person-skin-private.h"
 
 #define REACH    LRG_PERSON_SKIN_REACH
@@ -375,6 +376,139 @@ find_normals (const PersonSkin *self,
 
 static void find_round (PersonSkin *self, LrgMeshSurface *all);
 
+/* A person with all clothes on as one surface, and which of its triangles lie under others: what
+ * hair lies on asks for it, and what cloth does.  Found once for each person, for that takes long. */
+typedef struct
+{
+	GMutex          lock;
+	LrgMeshSurface *surface;     /* NULL: there is nothing */
+	gboolean        made;
+	guint8        **under[2];    /* by part and triangle: for cloth, for hair */
+	guint           n_parts;
+} Everything;
+
+typedef struct
+{
+	LrgMeshSurface *surface;
+	const gfloat   *p;
+	const guint32  *t;
+	gfloat          room;
+	guint8         *under;
+} Looking;
+
+static void
+free_everything (gpointer data)
+{
+	Everything *all = data;
+	guint       i, k;
+
+	for (k = 0; k < 2; k++)
+	{
+		for (i = 0; all->under[k] != NULL && i < all->n_parts; i++)
+			g_free (all->under[k][i]);
+		g_free (all->under[k]);
+	}
+	g_clear_object (&all->surface);
+	g_mutex_clear (&all->lock);
+	g_free (all);
+}
+
+static void
+look_range (gsize    first,
+            gsize    last,
+            gpointer data)
+{
+	const Looking *it = data;
+	gsize          f;
+
+	for (f = first; f < last; f++)
+		it->under[f] = is_under (it->surface, it->p + 3 * (gsize) it->t[3 * f], it->p + 3 * (gsize) it->t[3 * f + 1], it->p + 3 * (gsize) it->t[3 * f + 2], it->room);
+}
+
+/* the mesh of a part that something can lie on, or NULL */
+static const LrgMeshData *
+find_ground (LrgPerson *person,
+             guint      part)
+{
+	const LrgMeshData *mesh = lrg_person_get_part_mesh (person, part, LEVEL);
+	const LrgMeshData *skin;
+	gfloat             low[3], high[3];
+	guint              layer;
+
+	if (mesh == NULL || lrg_mesh_data_get_n_vertices (mesh) == 0)
+		mesh = lrg_person_get_part_mesh (person, part, 0);
+	/* cards of hair are no ground, and eyes and teeth are in the head already */
+	if (mesh == NULL || lrg_mesh_data_get_joints (mesh, NULL) == NULL || lrg_mesh_data_get_weights (mesh, NULL) == NULL ||
+	    _lrg_person_get_part_coat (person, part, &layer, &skin) != NULL || !lrg_mesh_data_get_bounds (mesh, low, high) ||
+	    MAX (MAX (high[0] - low[0], high[1] - low[1]), high[2] - low[2]) < 0.05f)
+		return NULL;
+	return mesh;
+}
+
+static Everything *
+get_everything (LrgPerson *person,
+                gboolean   for_hair)
+{
+	static GMutex making;
+	Everything   *all;
+	guint         i;
+
+	g_mutex_lock (&making);
+	all = g_object_get_data (G_OBJECT (person), "lrg-person-everything");
+	if (all == NULL)
+	{
+		all = g_new0 (Everything, 1);
+		g_mutex_init (&all->lock);
+		all->n_parts = lrg_person_get_n_parts (person);
+		g_object_set_data_full (G_OBJECT (person), "lrg-person-everything", all, free_everything);
+	}
+	g_mutex_unlock (&making);
+	g_mutex_lock (&all->lock);
+	if (!all->made)
+	{
+		g_autoptr(LrgMeshData) sum = lrg_mesh_data_new ();
+
+		for (i = 0; i < all->n_parts; i++)
+		{
+			const LrgMeshData *mesh = find_ground (person, i);
+			const guint32     *t;
+			gsize              n_t, f;
+			guint              first;
+
+			if (mesh == NULL)
+				continue;
+			t = lrg_mesh_data_get_indices (mesh, &n_t);
+			first = lrg_mesh_data_add_vertices (sum, lrg_mesh_data_get_positions (mesh, NULL), 3 * (gsize) lrg_mesh_data_get_n_vertices (mesh));
+			for (f = 0; f + 2 < n_t; f += 3)
+				lrg_mesh_data_add_triangle (sum, first + t[f], first + t[f + 1], first + t[f + 2]);
+		}
+		all->surface = lrg_mesh_surface_new (sum, NULL, NULL);
+		all->made = TRUE;
+	}
+	if (all->surface != NULL && all->under[for_hair] == NULL)
+	{
+		all->under[for_hair] = g_new0 (guint8 *, MAX (all->n_parts, 1u));
+		for (i = 0; i < all->n_parts; i++)
+		{
+			const LrgMeshData *mesh = find_ground (person, i);
+			Looking            it;
+			gsize              n_t;
+
+			if (mesh == NULL)
+				continue;
+			it.surface = all->surface;
+			it.p = lrg_mesh_data_get_positions (mesh, NULL);
+			it.t = lrg_mesh_data_get_indices (mesh, &n_t);
+			it.room = for_hair ? UNDER_HAIR : UNDER;
+			it.under = all->under[for_hair][i] = g_new0 (guint8, n_t / 3 + 1);
+			/* each looks for itself: the same on any number of threads */
+			_lrg_parallel_for (n_t / 3, 1024, MIN (g_get_num_processors (), 8u), look_range, &it);
+		}
+	}
+	g_mutex_unlock (&all->lock);
+	return all->surface != NULL ? all : NULL;
+}
+
 static PersonSkin *
 skin_new (LrgPerson *person,
           LrgRig    *rig,
@@ -382,67 +516,41 @@ skin_new (LrgPerson *person,
           gfloat     swell,
           gboolean   for_hair)
 {
-	const guint               n_parts = lrg_person_get_n_parts (person);
-	g_autoptr(LrgMeshData)    everything = lrg_mesh_data_new ();
-	g_autoptr(LrgMeshSurface) surface = NULL;
-	Sewn                      in = { NULL };
-	PersonSkin               *self = NULL;
-	guint                     i, turn, k;
+	Everything *all = get_everything (person, for_hair);
+	Sewn        in = { NULL };
+	PersonSkin *self = NULL;
+	guint       i, k;
 
 	in.rest = g_array_new (FALSE, FALSE, sizeof (gfloat));
 	in.joints = g_array_new (FALSE, FALSE, sizeof (guint16));
 	in.weights = g_array_new (FALSE, FALSE, sizeof (gfloat));
 	in.faces = g_array_new (FALSE, FALSE, sizeof (guint32));
-	for (turn = 0; turn < 2; turn++)
+	for (i = 0; all != NULL && i < all->n_parts; i++)
 	{
-		for (i = 0; i < n_parts; i++)
+		const LrgMeshData *mesh = find_ground (person, i);
+		const guint8      *under = all->under[for_hair][i];
+		const gfloat      *p;
+		const guint32     *t;
+		gsize              n_t, f;
+
+		if (mesh == NULL)
+			continue;
+		p = lrg_mesh_data_get_positions (mesh, NULL);
+		t = lrg_mesh_data_get_indices (mesh, &n_t);
+		in.known = g_hash_table_new_full (g_int64_hash, g_int64_equal, g_free, NULL);
+		/* hair gets behind a collar that stands off, but not into a shirt that lies on */
+		for (f = 0; f + 2 < n_t; f += 3)
 		{
-			const LrgMeshData *mesh = lrg_person_get_part_mesh (person, i, LEVEL);
-			const LrgMeshData *skin;
-			const gfloat      *p;
-			const guint32     *t;
-			gfloat             low[3], high[3];
-			gsize              n_t, f;
-			guint              layer;
-			g_autofree guint8 *under = NULL;
+			guint32 own[3];
 
-			if (mesh == NULL || lrg_mesh_data_get_n_vertices (mesh) == 0)
-				mesh = lrg_person_get_part_mesh (person, i, 0);
-			/* cards of hair are no ground, and eyes and teeth are in the head already */
-			if (mesh == NULL || lrg_mesh_data_get_joints (mesh, NULL) == NULL || lrg_mesh_data_get_weights (mesh, NULL) == NULL ||
-			    _lrg_person_get_part_coat (person, i, &layer, &skin) != NULL || !lrg_mesh_data_get_bounds (mesh, low, high) ||
-			    MAX (MAX (high[0] - low[0], high[1] - low[1]), high[2] - low[2]) < 0.05f)
+			if (under[f / 3] && (for_hair || !is_at_hem (p, t, n_t, under, p + 3 * (gsize) t[f])))
 				continue;
-			p = lrg_mesh_data_get_positions (mesh, NULL);
-			t = lrg_mesh_data_get_indices (mesh, &n_t);
-			if (turn == 0)
-			{
-				const guint first = lrg_mesh_data_add_vertices (everything, p, 3 * (gsize) lrg_mesh_data_get_n_vertices (mesh));
-
-				for (f = 0; f + 2 < n_t; f += 3)
-					lrg_mesh_data_add_triangle (everything, first + t[f], first + t[f + 1], first + t[f + 2]);
-				continue;
-			}
-			in.known = g_hash_table_new_full (g_int64_hash, g_int64_equal, g_free, NULL);
-			under = g_new0 (guint8, n_t / 3 + 1);
-			/* hair gets behind a collar that stands off, but not into a shirt that lies on */
-			for (f = 0; f + 2 < n_t; f += 3)
-				under[f / 3] = is_under (surface, p + 3 * (gsize) t[f], p + 3 * (gsize) t[f + 1], p + 3 * (gsize) t[f + 2], for_hair ? UNDER_HAIR : UNDER);
-			for (f = 0; f + 2 < n_t; f += 3)
-			{
-				guint32 own[3];
-
-				if (under[f / 3] && (for_hair || !is_at_hem (p, t, n_t, under, p + 3 * (gsize) t[f])))
-					continue;
-				for (k = 0; k < 3; k++)
-					own[k] = sew (&in, mesh, t[f + k]);
-				if (own[0] != own[1] && own[1] != own[2] && own[2] != own[0])
-					g_array_append_vals (in.faces, own, 3);
-			}
-			g_clear_pointer (&in.known, g_hash_table_unref);
+			for (k = 0; k < 3; k++)
+				own[k] = sew (&in, mesh, t[f + k]);
+			if (own[0] != own[1] && own[1] != own[2] && own[2] != own[0])
+				g_array_append_vals (in.faces, own, 3);
 		}
-		if (turn == 0 && (surface = lrg_mesh_surface_new (everything, NULL, NULL)) == NULL)
-			break;
+		g_clear_pointer (&in.known, g_hash_table_unref);
 	}
 	if (in.faces->len > 0)
 	{
@@ -454,7 +562,7 @@ skin_new (LrgPerson *person,
 		self->swell = swell;
 		self->n = in.rest->len / 3;
 		self->n_faces = in.faces->len / 3;
-		g_debug ("person: what cloth lies on has %u corners and %u faces of %u", self->n, self->n_faces, lrg_mesh_data_get_n_triangles (everything));
+		g_debug ("person: what cloth lies on has %u corners and %u faces of %u", self->n, self->n_faces, lrg_mesh_data_get_n_triangles (lrg_mesh_surface_get_mesh (all->surface)));
 		self->rest = (gfloat *) (gpointer) g_array_free (g_steal_pointer (&in.rest), FALSE);
 		self->joints = (guint16 *) (gpointer) g_array_free (g_steal_pointer (&in.joints), FALSE);
 		self->weights = (gfloat *) (gpointer) g_array_free (g_steal_pointer (&in.weights), FALSE);
@@ -467,7 +575,7 @@ skin_new (LrgPerson *person,
 		self->rest_normals = g_new (gfloat, 3 * (gsize) self->n);
 		find_normals (self, self->rest, self->rest_normals);
 		if (for_hair)
-			find_round (self, surface);
+			find_round (self, all->surface);
 		self->moved = g_new0 (gfloat, 3 * (gsize) self->n);
 		self->at = g_new0 (gfloat, 3 * (gsize) self->n);
 		self->velocity = g_new0 (gfloat, 3 * (gsize) self->n);
@@ -525,14 +633,22 @@ find_thickness (const PersonSkin *self,
 
 /* Fingers and arms are round: hair goes round them, where before a chest or a collar what is
  * near is as good as flat.  Round is what bends as much as it is thick. */
-static void
-find_round (PersonSkin     *self,
-            LrgMeshSurface *all)
+typedef struct
 {
-	guint v, i, k;
+	PersonSkin     *self;
+	LrgMeshSurface *all;
+} Rounding;
 
-	self->round = g_new0 (gfloat, MAX (self->n, 1u));
-	for (v = 0; v < self->n; v++)
+static void
+round_range (gsize    first,
+             gsize    last,
+             gpointer data)
+{
+	PersonSkin     *self = ((Rounding *) data)->self;
+	LrgMeshSurface *all = ((Rounding *) data)->all;
+	guint           v, i, k;
+
+	for (v = (guint) first; v < last; v++)
 	{
 		gfloat       bent = 0.0f, thick;
 		guint        n = 0;
@@ -567,6 +683,16 @@ find_round (PersonSkin     *self,
 		if (thick > 0.0f && bent * 0.5f * thick > 0.4f && bent * 0.5f * thick < 3.0f)
 			self->round[v] = CLAMP (0.5f * thick, 0.005f, 0.5f * LIMB);
 	}
+}
+
+static void
+find_round (PersonSkin     *self,
+            LrgMeshSurface *all)
+{
+	Rounding job = { self, all };
+
+	self->round = g_new0 (gfloat, MAX (self->n, 1u));
+	_lrg_parallel_for (self->n, 512, MIN (g_get_num_processors (), 8u), round_range, &job);
 }
 
 PersonSkin *
