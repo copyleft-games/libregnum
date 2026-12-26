@@ -3,4 +3,6 @@ import LrgProofs.Vec
 import LrgProofs.Impulse
 import LrgProofs.Contact
 import LrgProofs.Damping
+import LrgProofs.Compliance
+import LrgProofs.Step
 import LrgProofs.Check

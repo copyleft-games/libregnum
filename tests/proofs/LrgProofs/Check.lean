@@ -2,6 +2,8 @@
 import LrgProofs.Impulse
 import LrgProofs.Contact
 import LrgProofs.Damping
+import LrgProofs.Compliance
+import LrgProofs.Step
 
 /-! Fails when any theorem of `Lrg` leans on an axiom that is not one of Lean's own three:
 `sorry` is one (`sorryAx`), and so is `native_decide`.  Prints them all when asked:
