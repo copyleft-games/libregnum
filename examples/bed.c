@@ -14,6 +14,9 @@
  *   bed --film FILE.mp4              as a film with sound (needs ffmpeg)
  *   bed --film FILE.mp4 --scene 2    only the second take
  *
+ * A long take may be drawn in parts (--from, --until): the run is worked out from its beginning each
+ * time and is the same to the bit.
+ *
  * What comes of it hangs on every number in here, as a fall does: another speed is another
  * fall.
  */
@@ -43,6 +46,7 @@ static const gchar *license_text =
 
 #define STEP (1.0f / 60.0f)
 #define WALKS_Z (-0.45f)
+#define STOOL_X (-1.05f)        /* in room.rlevel */
 
 typedef struct
 {
@@ -83,8 +87,8 @@ typedef struct
 	LrgGroomMotion      *hair;          /* not owned; nullable */
 	LrgPhysicsShape     *under[2];      /* mattress and pillow, for the hair */
 	guint                lies_on[2];
+	LrgAudioMixer       *mixer;
 	gboolean             talks;
-	FILE                *trace;
 } Stage;
 
 static LrgEntity3D *
@@ -124,24 +128,43 @@ add_cushion (Stage       *stage,
 	return cushion;
 }
 
+#define RATE (48000u)
+
+/* The air of the room: blanket and hair feel it, and it carries what is heard. */
+static void
+listen_to (Stage *stage)
+{
+	g_autoptr(LrgAirComponent) air = lrg_air_component_new (LRG_AIR_QUALITY_LOW);
+	LrgEntity3D               *ears = add_thing (stage, NULL, -1.4f, 1.5f, 2.3f);
+
+	stage->mixer = lrg_audio_mixer_new (RATE, 2);
+	lrg_world3d_add_entity (stage->world, ears);
+	lrg_world3d_set_audio_listener (stage->world, ears);
+	g_object_set (air, "smoke", FALSE, "flow", FALSE, NULL);
+	lrg_world3d_add_entity (stage->world, add_thing (stage, LRG_COMPONENT (air), 0.0f, 0.0f, 0.5f));
+	lrg_air_component_set_offline (air, TRUE);
+	(void) lrg_air_component_prepare (air);
+	lrg_contact_sounds_set_limits (lrg_contact_sounds_get (stage->world), 0.8, 3);
+	g_object_set (lrg_air_component_get_sound_component (air), "full-scale", 200.0f, NULL);
+	lrg_air_sound_component_set_mixer (lrg_air_component_get_sound_component (air), stage->mixer);
+}
+
 static gboolean
 open_stage (Stage           *stage,
             const Mattress  *mattress,
             GError         **error)
 {
-	static const gfloat linen[3] = { 0.50f, 0.49f, 0.46f }, blue[3] = { 0.36f, 0.42f, 0.50f };
+	static const gfloat linen[3] = { 0.40f, 0.21f, 0.16f }, blue[3] = { 0.36f, 0.42f, 0.50f };
 
 	memset (stage, 0, sizeof *stage);
 	stage->mattress = mattress;
 	stage->world = lrg_world3d_new ();
 	stage->things = g_ptr_array_new_with_free_func (g_object_unref);
-	stage->level = lrg_level_load_world3d (g_getenv ("BED_ROOM") ? g_getenv ("BED_ROOM") : "data/bed/room.rlevel", stage->world, error);
+	stage->level = lrg_level_load_world3d ("data/bed/room.rlevel", stage->world, error);
 	if (stage->level == NULL)
 		return FALSE;
 	lrg_world3d_set_fixed_step (stage->world, STEP);
 	lrg_dynamics_world_set_step_limits (lrg_world3d_get_physics (stage->world), STEP, 8, NULL);
-	if (g_getenv ("BED_R")) lrg_soft_world_set_quality (lrg_soft_world_get_for_level (stage->world), atoi (g_getenv ("BED_R")), atoi (strchr (g_getenv ("BED_R"), ',') + 1));
-	{ guint a, b; lrg_soft_world_get_quality (lrg_soft_world_get_for_level (stage->world), &a, &b); g_print ("quality %u %u\n", a, b); }
 	stage->bed = add_cushion (stage, linen, 0.72f, 0.352f, 0.0f);
 	g_object_set (stage->bed, "shape", "box", "layers", mattress->layers, "size-x", 1.38f, "size-y", 0.2f, "size-z", 1.98f, "held", "bottom", NULL);
 	lrg_world3d_add_entity (stage->world, g_ptr_array_index (stage->things, 0));
@@ -161,7 +184,7 @@ open_stage (Stage           *stage,
 		lrg_world3d_add_entity (stage->world, blanket);
 	}
 	stage->x = -2.75;
-	stage->speed = 1.5;
+	stage->speed = 1.8;
 	stage->kim = lrg_entity3d_new ();
 	stage->person = lrg_person_component_new ("data/bed/kim.person.yaml");
 	stage->living = lrg_living_component_new ();
@@ -174,12 +197,14 @@ open_stage (Stage           *stage,
 	lrg_entity3d_add_component (stage->kim, LRG_COMPONENT (stage->living));
 	lrg_entity3d_add_component (stage->kim, LRG_COMPONENT (stage->flesh));
 	lrg_world3d_add_entity (stage->world, stage->kim);
+	listen_to (stage);
 	return TRUE;
 }
 
 static void
 close_stage (Stage *stage)
 {
+	g_clear_object (&stage->mixer);
 	g_clear_object (&stage->under[0]);
 	g_clear_object (&stage->under[1]);
 	g_clear_object (&stage->flesh);
@@ -245,8 +270,6 @@ lay_hair (Stage *stage)
 		{
 			LrgComponent *groom = lrg_entity3d_get_component (g_ptr_array_index (children, i), LRG_TYPE_GROOM_COMPONENT);
 
-			if (groom != NULL && g_getenv ("BED_G"))
-				g_object_set (groom, "guides", atoi (g_getenv ("BED_G")), NULL);
 			if (groom != NULL)
 				stage->hair = lrg_groom_component_get_motion (LRG_GROOM_COMPONENT (groom));
 		}
@@ -286,7 +309,7 @@ static void
 advance (Stage *stage)
 {
 	LrgLivingBody *body;
-	guint          i, k;
+	guint          i;
 
 	if (stage->time >= 0.0 && !stage->tripped)
 	{
@@ -305,7 +328,7 @@ advance (Stage *stage)
 				low = at[1];
 			}
 		}
-		if (toe > (g_getenv ("BED_S") ? atof (g_getenv ("BED_S")) : -0.55f) - 0.28f && low < 0.17f)
+		if (toe > STOOL_X - 0.28f && low < 0.17f)
 		{
 			stage->tripped = lrg_living_component_wake (stage->living);
 			tell (stage, "a foot meets the stool, %.2f m/s", stage->speed);
@@ -314,7 +337,6 @@ advance (Stage *stage)
 	lay_hair (stage);
 	lrg_world3d_step (stage->world, STEP);
 	stage->time += STEP;
-	if (g_getenv ("BED_STOOL") && ((int) (stage->time * 60 + 0.5)) % 60 == 30 && stage->time > 1) { LrgEntity3D *st = lrg_world3d_find_by_name (stage->world, "Stool"); gfloat q[3], h[3] = {0}; lrg_entity3d_get_world_position (st, q); lrg_person_component_get_bone_position (stage->person, "hips", h); g_print ("  s  STOOL %.1f at %.2f %.2f %.2f, hips %.2f %.2f %.2f\n", stage->time, q[0], q[1], q[2], h[0], h[1], h[2]); }
 	body = lrg_living_component_get_body (stage->living);
 	if (body != NULL)
 	{
@@ -350,26 +372,17 @@ advance (Stage *stage)
 			if ((stage->holds & ~holds & (1u << i)) != 0)
 				tell (stage, "the %s hand lets go", i == 0 ? "left" : "right");
 		stage->holds = holds;
-		if (stage->trace != NULL)
-		{
-			LrgRagdoll *doll = lrg_living_body_get_ragdoll (body);
-
-			fprintf (stage->trace, "F %g %d hold%u\n", stage->time, now, holds);
-			for (k = 0; k < lrg_ragdoll_get_part_count (doll); k++)
-			{
-				gfloat p[3], q[4];
-
-				lrg_dynamics_world_get_position (lrg_world3d_get_physics (stage->world), lrg_ragdoll_get_body (doll, k), p, NULL);
-				lrg_dynamics_world_get_orientation (lrg_world3d_get_physics (stage->world), lrg_ragdoll_get_body (doll, k), q, NULL);
-				fprintf (stage->trace, "%g %g %g %g %g %g %g\n", p[0], p[1], p[2], q[0], q[1], q[2], q[3]);
-			}
-		}
 	}
 	{
 		gfloat at[3], flat = 0.0f;
 
 		if (stage->tripped && lrg_person_component_get_bone_position (stage->person, "chest", at) && at[0] > 0.1f)
-			stage->deepest = MAX (stage->deepest, 0.452 - top_at (stage->bed, at[0], at[2], 0.05));
+		{
+			const gdouble top = top_at (stage->bed, at[0], at[2], 0.05);
+
+			if (top > 0.0)
+				stage->deepest = MAX (stage->deepest, 0.452 - top);
+		}
 		g_object_get (stage->pillow, "flat", &flat, NULL);
 		stage->pillow_flat = MAX (stage->pillow_flat, flat);
 	}
@@ -390,8 +403,7 @@ settle (Stage *stage)
  * The film
  * ========================================================================== */
 
-#define RATE (48000u)
-#define LOUD (56.0)            /* dB of gain: what a step in a room is */
+#define LOUD (76.0)            /* dB of gain: what a step in a room is */
 
 typedef struct
 {
@@ -408,12 +420,12 @@ typedef struct
 } Take;
 
 static const Take takes[] = {
-	{ "A foot meets a stool", "One take. Nothing pushes him: he walks in at 1.5 m/s, and all from the stool on is worked out.",
-	  0, 0.0, 15.5, 1, { { -1.75f, 1.55f, 2.70f }, { -1.35f, 1.50f, 2.45f } }, { { -0.45f, 0.80f, -0.45f }, { -0.15f, 0.70f, -0.55f } }, 44.0f, FALSE },
+	{ "A foot meets a stool", "One take. Nothing pushes him: he comes in at 1.8 m/s, and all from the stool on is worked out.",
+	  0, 0.0, 10.5, 1, { { -1.75f, 1.55f, 2.70f }, { -1.35f, 1.50f, 2.45f } }, { { -0.45f, 0.80f, -0.45f }, { -0.15f, 0.70f, -0.55f } }, 44.0f, FALSE },
 	{ "The same fall, half as fast", "The same run, seen from the other side of the bed.",
-	  0, 0.8, 4.4, 2, { { 1.72f, 1.30f, 0.75f }, { 1.72f, 1.18f, 0.55f } }, { { -0.25f, 0.72f, -0.50f }, { 0.35f, 0.50f, -0.60f } }, 50.0f, FALSE },
+	  0, 0.6, 3.4, 2, { { 1.72f, 1.30f, 0.75f }, { 1.72f, 1.18f, 0.55f } }, { { -0.25f, 0.72f, -0.50f }, { 0.35f, 0.50f, -0.60f } }, 50.0f, FALSE },
 	{ "The same steps onto a mattress of foam", "Seat foam under memory foam in place of springs: another fall, for no two are alike.",
-	  1, 0.0, 9.0, 1, { { -1.75f, 1.55f, 2.70f }, { -1.35f, 1.50f, 2.45f } }, { { -0.45f, 0.80f, -0.45f }, { -0.15f, 0.70f, -0.55f } }, 44.0f, FALSE },
+	  1, 0.0, 10.5, 1, { { -1.75f, 1.55f, 2.70f }, { -1.35f, 1.50f, 2.45f } }, { { -0.45f, 0.80f, -0.45f }, { -0.15f, 0.70f, -0.55f } }, 44.0f, FALSE },
 	{ "What is what", NULL, 0, 0.0, 14.0, 1, { { 0.0f } }, { { 0.0f } }, 40.0f, TRUE }
 };
 
@@ -427,7 +439,7 @@ static const gchar *const words[] = {
 	"From nowhere: while he gets up, a force of at most 0.3 of his weight (rise-help). By muscles alone nobody gets up yet.",
 	"Fitted: how he goes about getting up, by a search over falls on a floor. Never on a bed.",
 	"Off: the side of a hip is too soft in a fast blow; on a cushion flesh does not swing.",
-	"      Clothes are a part of the body's mesh and do not fold. Fingers do not close round what they hold."
+	"      Clothes are a part of the body and do not fold; fingers do not close. The mattress shows through the blanket in places."
 };
 
 typedef struct
@@ -536,31 +548,10 @@ keep (Film *film)
 	film->frames++;
 }
 
-/* what is heard: air of a quiet room and what knocks on what */
-static LrgAudioMixer *
-listen_to (Stage *stage)
-{
-	g_autoptr(LrgAirComponent) air = lrg_air_component_new (LRG_AIR_QUALITY_LOW);
-	LrgAudioMixer             *mixer = lrg_audio_mixer_new (RATE, 2);
-	LrgEntity3D               *ears = add_thing (stage, NULL, -1.4f, 1.5f, 2.3f);
-
-	lrg_world3d_add_entity (stage->world, ears);
-	lrg_world3d_set_audio_listener (stage->world, ears);
-	g_object_set (air, "smoke", FALSE, "flow", FALSE, NULL);
-	lrg_world3d_add_entity (stage->world, add_thing (stage, LRG_COMPONENT (air), 0.0f, 0.0f, 0.5f));
-	lrg_air_component_set_offline (air, TRUE);
-	(void) lrg_air_component_prepare (air);
-	lrg_contact_sounds_set_limits (lrg_contact_sounds_get (stage->world), 0.8, 3);
-	g_object_set (lrg_air_component_get_sound_component (air), "full-scale", 200.0f, NULL);
-	lrg_air_sound_component_set_mixer (lrg_air_component_get_sound_component (air), mixer);
-	return mixer;
-}
-
 /* one step of sound; slowed down it is left out, for half as fast is an octave lower */
 static void
 hear (Film          *film,
       LrgAudioMixer *mixer,
-      gboolean       silent,
       gdouble        fade)
 {
 	gsize              n = 0;
@@ -571,7 +562,7 @@ hear (Film          *film,
 
 	g_array_set_size (film->sound, at + 2u * (RATE / 60u));
 	for (i = 0; i < 2u * (RATE / 60u); i++)
-		g_array_index (film->sound, gfloat, at + i) = silent || i >= n ? 0.0f : (gfloat) (gain * part[i]);
+		g_array_index (film->sound, gfloat, at + i) = i >= n ? 0.0f : (gfloat) (gain * part[i]);
 }
 
 static gboolean
@@ -606,7 +597,9 @@ static gint
 make_film (const gchar *path,
            const gchar *list,
            gint         width,
-           gint         height)
+           gint         height,
+           gdouble      from,          /* only this part of each */
+           gdouble      until)
 {
 	g_autofree gchar *silent = g_strconcat (path, ".pictures.mp4", NULL);
 	g_autofree gchar *heard = g_strconcat (path, ".wav", NULL);
@@ -637,7 +630,6 @@ make_film (const gchar *path,
 	{
 		const Take               *take = &takes[i];
 		g_autoptr(GError)         error = NULL;
-		g_autoptr(LrgAudioMixer)  mixer = NULL;
 		Stage                     stage;
 		gboolean                  cut = TRUE;
 
@@ -650,7 +642,7 @@ make_film (const gchar *path,
 				draw (&film, NULL, take, 0.0, FALSE);
 				keep (&film);
 				grl_window_end_drawing (film.window);
-				hear (&film, NULL, TRUE, 0.0);
+				hear (&film, NULL, 0.0);
 			}
 			continue;
 		}
@@ -661,22 +653,26 @@ make_film (const gchar *path,
 			break;
 		}
 		stage.talks = TRUE;
-		mixer = take->slow == 1 ? listen_to (&stage) : NULL;
 		settle (&stage);
-		while (stage.time < take->until)
+		while (stage.time < MIN (take->until, until))
 		{
 			const gdouble share = (stage.time - take->from) / (take->until - take->from);
 
 			advance (&stage);
-			if (stage.time < take->from - 0.10)
+			if (stage.time < MAX (take->from, from) - 0.30)
+			{
+				gsize n;
+
+				g_free (lrg_audio_mixer_render (stage.mixer, RATE / 60u, &n));
 				continue;
+			}
 			/* light and shadow come from the pictures before */
 			draw (&film, &stage, take, MAX (share, 0.0), cut);
 			cut = FALSE;
-			for (k = 0; k < take->slow && share >= 0.0; k++)
+			for (k = 0; k < take->slow && share >= 0.0 && stage.time > from + 0.5 * STEP; k++)
 			{
 				keep (&film);
-				hear (&film, mixer, FALSE, CLAMP (MIN (stage.time - take->from, take->until - stage.time) / 0.25, 0.0, 1.0));
+				hear (&film, take->slow == 1 ? stage.mixer : NULL, CLAMP (MIN (stage.time - take->from, take->until - stage.time) / 0.25, 0.0, 1.0));
 			}
 			grl_window_end_drawing (film.window);
 		}
@@ -723,18 +719,22 @@ main (int   argc,
 	g_autofree gchar         *list = NULL;
 	gint                      width = 1280;
 	gint                      height = 720;
+	gdouble                   from = 0.0;
+	gdouble                   until = 1e3;
 	const Mattress           *chosen = &mattresses[0];
 	gboolean                  license = FALSE;
-	gdouble                   lasts = 24.0;
+	gdouble                   lasts = 10.5;
 	Stage                     stage;
 	guint                     i;
 	const GOptionEntry        entries[] = {
 		{ "film", 'f', 0, G_OPTION_ARG_FILENAME, &film, "Write a film (needs ffmpeg)", "FILE" },
 		{ "mattress", 'm', 0, G_OPTION_ARG_STRING, &mattress, "springs or foam", "NAME" },
 		{ "scene", 's', 0, G_OPTION_ARG_STRING, &list, "Of the film only these: 1,3 (default: all)", "LIST" },
+		{ "from", 0, 0, G_OPTION_ARG_DOUBLE, &from, "Of each of them only from there, s of the run", "S" },
+		{ "until", 0, 0, G_OPTION_ARG_DOUBLE, &until, "And up to there", "S" },
 		{ "width", 0, 0, G_OPTION_ARG_INT, &width, "Of the film (default: 1280)", "PIXELS" },
 		{ "height", 0, 0, G_OPTION_ARG_INT, &height, "Of the film (default: 720)", "PIXELS" },
-		{ "seconds", 0, 0, G_OPTION_ARG_DOUBLE, &lasts, "How long (default: 24)", "S" },
+		{ "seconds", 0, 0, G_OPTION_ARG_DOUBLE, &lasts, "How long (default: 10.5)", "S" },
 		{ "license", 'l', 0, G_OPTION_ARG_NONE, &license, "Show the license", NULL },
 		{ NULL, 0, 0, 0, NULL, NULL, NULL }
 	};
@@ -762,7 +762,7 @@ main (int   argc,
 	lrg_registry_register_builtin (lrg_engine_get_registry (lrg_engine_get_default ()));
 	if (film != NULL)
 	{
-		i = (guint) make_film (film, list, width, height);
+		i = (guint) make_film (film, list, width, height, from, until);
 		lrg_engine_shutdown (lrg_engine_get_default ());
 		return (gint) i;
 	}
@@ -772,36 +772,13 @@ main (int   argc,
 		return 1;
 	}
 	stage.talks = TRUE;
-	if (g_getenv ("BED_V") != NULL)
-		stage.speed = atof (g_getenv ("BED_V"));
-	if (g_getenv ("BED_X") != NULL)
-		stage.x = atof (g_getenv ("BED_X"));
 	{
 		gint64 t0 = g_get_monotonic_time ();
 
 		settle (&stage);
-		if (g_getenv ("BED_TRACE") != NULL)
-		{
-			g_autoptr(LrgRig) rig = lrg_rig_new_from_file ("data/photoreal-game/people/person.rig.yaml", NULL);
-			g_autoptr(LrgPhysicsAsset) asset = lrg_physics_asset_new_for_person (rig, 72, 0.5, NULL);
-
-			stage.trace = fopen (g_getenv ("BED_TRACE"), "w");
-			for (i = 0; i < lrg_physics_asset_get_part_count (asset); i++)
-			{
-				const LrgPhysicsAssetPart *p = lrg_physics_asset_get_part (asset, i);
-
-				fprintf (stage.trace, "P %s %d %g %g %g %g %g %g\n", p->bone, p->shape, p->radius, p->half_height, p->half_extents[0], p->half_extents[1], p->half_extents[2], p->mass);
-			}
-			fprintf (stage.trace, "B 0.72 0.35 0 0.69 0.1 0.99\nB 0.72 0.18 0 0.7 0.07 1\nB -0.92 0.085 -0.45 0.15 0.085 0.2\nB -0.36 0.27 -1.22 0.22 0.27 0.2\n");
-		}
-		g_print ("settled: %.1f ms a step\n", (g_get_monotonic_time () - t0) / 1000.0 / (3.0 / STEP));
-		t0 = g_get_monotonic_time () - (gint64) (3000 / STEP);
-		{ gint64 t1 = g_get_monotonic_time (); int n = 0;
 		while (stage.time < lasts)
-		{ advance (&stage); if (++n % 60 == 0) { g_print ("second %.0f: %.0f ms a step\n", stage.time, (g_get_monotonic_time () - t1) / 60e3); t1 = g_get_monotonic_time (); } } }
-		if (stage.trace != NULL)
-			fclose (stage.trace);
-		g_print ("mattress at most %.0f mm deep under the chest, pillow at most %.0f %% flat, a hand pulled with at most %.0f N; %.1f ms a step\n", 1000.0 * stage.deepest, 100.0 * stage.pillow_flat, stage.most_grip,
+			advance (&stage);
+		g_print ("%s: mattress at most %.0f mm deep under the chest, pillow at most %.0f %% flat, a hand pulled with at most %.0f N; %.0f ms a step\n", chosen->said, 1000.0 * stage.deepest, 100.0 * stage.pillow_flat, stage.most_grip,
 		         (g_get_monotonic_time () - t0) / 1000.0 / ((lasts + 3.0) / STEP));
 	}
 	close_stage (&stage);
