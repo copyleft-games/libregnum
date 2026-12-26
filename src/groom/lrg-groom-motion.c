@@ -26,6 +26,7 @@
 #define FEWEST  (5u)      /* nodes of a guide */
 #define MOST    (14u)
 #define FIELD   (32u)     /* cells of the distance field along its longest side */
+#define WAYS    (120u)    /* in which the hull of the skin is looked for */
 #define CELLS   (40u)     /* most cells of the density along a side */
 #define WATER   (998.0)
 #define WATER_THICK (1.0e-3)   /* Pa s */
@@ -71,6 +72,7 @@ struct _LrgGroomMotion
 	guint           n_strands;
 	gdouble         radius;
 	gdouble         density;      /* of the fibre */
+	gfloat          longest;
 	gdouble         shadows;      /* m2 of hair on a m2 of skin, seen from the side */
 	gdouble         k[N_K];
 
@@ -402,6 +404,7 @@ lrg_groom_motion_new (LrgGroomCoat  *coat,
 		self->radius = 0.25e-3;
 	for (i = 0; i < self->n; i++)
 		longest = MAX (longest, l->strands[i].length);
+	self->longest = longest;
 	self->m = CLAMP ((guint) (longest / 0.03f) + 2, FEWEST, MOST);
 
 	stuff = lrg_stuff_new ();
@@ -476,6 +479,12 @@ _lrg_groom_motion_get_layer (LrgGroomMotion *self)
 	return self->layer;
 }
 
+gfloat
+_lrg_groom_motion_get_length (LrgGroomMotion *self)
+{
+	return self->longest;
+}
+
 guint
 _lrg_groom_motion_get_stamp (LrgGroomMotion *self)
 {
@@ -532,7 +541,32 @@ lrg_groom_motion_set_skin (LrgGroomMotion    *self,
 			}
 		}
 		if (near->len >= 12)
-			self->hull = lrg_physics_shape_new_convex_hull ((const gfloat *) near->data, near->len, 0.0f, NULL);
+		{
+			/* the farthest point each of some ways round: a coarse hull is as good and
+			 * cheaper to touch */
+			g_autoptr(GArray) few = g_array_new (FALSE, FALSE, sizeof (gfloat));
+			g_autofree guint8 *taken = g_new0 (guint8, near->len / 3);
+			const gfloat      *q = (const gfloat *) near->data;
+
+			for (i = 0; i < WAYS; i++)
+			{
+				const gfloat  y = 1.0f - 2.0f * ((gfloat) i + 0.5f) / WAYS, turn = 2.39996f * (gfloat) i, r = sqrtf (1.0f - y * y);
+				const GroomV3 way = gv (r * cosf (turn), y, r * sinf (turn));
+				gfloat        most = -G_MAXFLOAT;
+				guint         best = 0;
+
+				for (k = 0; k < near->len / 3; k++)
+					if (gv_dot (gv_load (q + (gsize) k * 3), way) > most)
+					{
+						most = gv_dot (gv_load (q + (gsize) k * 3), way);
+						best = k;
+					}
+				if (!taken[best])
+					g_array_append_vals (few, q + (gsize) best * 3, 3);
+				taken[best] = 1;
+			}
+			self->hull = few->len >= 12 ? lrg_physics_shape_new_convex_hull ((const gfloat *) few->data, few->len, 0.0f, NULL) : NULL;
+		}
 	}
 	place_skin (self);
 }
@@ -1013,14 +1047,12 @@ lrg_groom_motion_move_mesh (LrgGroomMotion *self,
 	amount = CLAMP (amount, 0.0f, 1.0f);
 	for (i = 0; i < units; i++)
 	{
-		const gfloat length = _lrg_groom_coat_peek_layer (self->coat, self->layer)->strands[i].length;
-
 		for (v = vertices[i]; v < vertices[i + 1]; v++)
 		{
 			const gfloat  t = uvs[(gsize) v * 2];
 			const GroomV3 way = gv_load (tangents + (gsize) v * 4);
 			const GroomV3 d = gv_scale (shift_at (self, i, t), amount);
-			const GroomV3 e = gv_scale (gv_sub (shift_at (self, i, t + 0.05f), shift_at (self, i, t - 0.05f)), amount / (0.1f * MAX (length, 1e-6f)));
+			const GroomV3 e = gv_scale (gv_sub (shift_at (self, i, t + 0.05f), shift_at (self, i, t - 0.05f)), amount / (0.1f * MAX (self->longest, 1e-4f)));
 			GroomV3       q = gv_add (gv_load (p + (gsize) v * 3), d);
 			gfloat        skin[4];
 

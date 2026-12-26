@@ -31,4 +31,11 @@ gdouble _lrg_coat_law_soak_on     (const LrgCoatTraits *traits,
                                    gdouble              soaked,
                                    gdouble              seconds);
 
+/* what lrg_coat_water_set_bath() said */
+struct _LrgCoatWater;
+G_GNUC_INTERNAL
+void    _lrg_coat_water_get_bath  (struct _LrgCoatWater *self,
+                                   gdouble              *level,
+                                   gdouble              *speed);
+
 G_END_DECLS

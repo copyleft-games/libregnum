@@ -214,6 +214,7 @@ struct _GroomLive
 	LrgGroomDetail  detail;
 	LrgCoatWater   *water;       /* nullable */
 	GroomLocks     *locks;       /* nullable */
+	LrgGroomMotion *motion;      /* nullable: its strands know whom they follow */
 	LrgMeshData    *rest;        /* as it was built, strand after strand */
 	guint           n;
 	guint          *vertices;    /* n + 1, in @rest */
@@ -320,6 +321,28 @@ build_chunk (GroomLive *self,
 		at += m;
 	}
 	lrg_mesh_data_add_indices (mesh, moved, w);
+	if (self->motion != NULL)
+	{
+		/* the card reads the guides of a vertex where a body has its bones */
+		guint16 *joints = lrg_mesh_data_edit_joints (mesh);
+		gfloat  *weights = lrg_mesh_data_edit_weights (mesh);
+
+		for (i = first; i < first + n; i++)
+		{
+			const guint strand = self->order[i], m = self->vertices[strand + 1] - self->vertices[strand];
+			guint8      guides[4];
+			gfloat      much[4];
+			guint       v, j;
+
+			lrg_groom_motion_get_guides (self->motion, strand, guides, much);
+			for (v = self->place[strand]; v < self->place[strand] + m; v++)
+				for (j = 0; j < 4; j++)
+				{
+					joints[(gsize) v * 4 + j] = guides[j];
+					weights[(gsize) v * 4 + j] = much[j];
+				}
+		}
+	}
 	return mesh;
 }
 
@@ -327,7 +350,8 @@ GroomLive *
 _lrg_groom_live_new (LrgGroomCoat   *coat,
                      guint           layer,
                      LrgGroomDetail  detail,
-                     LrgCoatWater   *water)
+                     LrgCoatWater   *water,
+                     LrgGroomMotion *motion)
 {
 	GroomLive      *self;
 	g_autofree Key *keys = NULL;
@@ -339,6 +363,7 @@ _lrg_groom_live_new (LrgGroomCoat   *coat,
 	self->coat = (LrgGroomCoat *) g_object_ref (coat);
 	self->layer = layer;
 	self->detail = detail;
+	self->motion = motion != NULL ? (LrgGroomMotion *) g_object_ref (motion) : NULL;
 	self->water = water != NULL ? (LrgCoatWater *) g_object_ref (water) : NULL;
 	self->chunks = g_array_new (FALSE, TRUE, sizeof (Chunk));
 	self->rest = lrg_groom_coat_layer_to_mesh (coat, layer, detail);
@@ -416,6 +441,7 @@ _lrg_groom_live_free (GroomLive *self)
 	_lrg_groom_locks_free (self->locks);
 	g_clear_object (&self->coat);
 	g_clear_object (&self->water);
+	g_clear_object (&self->motion);
 	lrg_mesh_data_free (self->rest);
 	g_free (self->vertices);
 	g_free (self->indices);

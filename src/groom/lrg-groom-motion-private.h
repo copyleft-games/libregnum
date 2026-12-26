@@ -25,6 +25,8 @@ typedef struct
 const GroomField3 * _lrg_groom_motion_get_field (LrgGroomMotion *self);
 guint               _lrg_groom_motion_get_layer (LrgGroomMotion *self);
 guint               _lrg_groom_motion_get_stamp (LrgGroomMotion *self);
+/* of its longest guide, m */
+gfloat              _lrg_groom_motion_get_length (LrgGroomMotion *self);
 
 /* registers the part "strands" */
 G_GNUC_INTERNAL

@@ -13,6 +13,7 @@
 
 #include "lrg-groom-private.h"
 #include "../substance/lrg-coat-water.h"
+#include "lrg-groom-motion-private.h"
 
 G_BEGIN_DECLS
 
@@ -70,7 +71,8 @@ typedef struct _GroomLive GroomLive;
 GroomLive *  _lrg_groom_live_new      (LrgGroomCoat   *coat,
                                        guint           layer,
                                        LrgGroomDetail  detail,
-                                       LrgCoatWater   *water);
+                                       LrgCoatWater   *water,
+                                       LrgGroomMotion *motion);
 void         _lrg_groom_live_free     (GroomLive      *live);
 
 /* Sends what looks different since the last time; returns how many bytes. */

@@ -21,6 +21,7 @@
 #include "../ecs/lrg-component.h"
 #include "../graphics/lrg-material.h"
 #include "lrg-groom-coat.h"
+#include "lrg-groom-motion.h"
 
 G_BEGIN_DECLS
 
@@ -136,6 +137,32 @@ void lrg_groom_component_set_water (LrgGroomComponent *self,
  */
 LRG_AVAILABLE_IN_ALL
 LrgCoatWater * lrg_groom_component_get_water (LrgGroomComponent *self);
+
+/**
+ * lrg_groom_component_set_motion:
+ * @self: an #LrgGroomComponent
+ * @motion: (nullable): guides of the coat this draws, %NULL for the sway
+ *
+ * Hair that swings, by guides made by hand, with colliders for shoulders for example.
+ * Where the part `strands` is on the component makes some by itself.  Either way it steps
+ * them, and what is further away than #LrgGroomComponent:motion-distance sways.
+ *
+ * Since: 0.38
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_groom_component_set_motion (LrgGroomComponent *self,
+                                     LrgGroomMotion    *motion);
+
+/**
+ * lrg_groom_component_get_motion:
+ * @self: an #LrgGroomComponent
+ *
+ * Returns: (transfer none) (nullable): what moves its hair
+ *
+ * Since: 0.38
+ */
+LRG_AVAILABLE_IN_ALL
+LrgGroomMotion * lrg_groom_component_get_motion (LrgGroomComponent *self);
 
 /**
  * lrg_groom_component_set_patch:

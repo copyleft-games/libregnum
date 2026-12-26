@@ -303,6 +303,15 @@ lrg_coat_water_set_bath (LrgCoatWater *self,
 }
 
 void
+_lrg_coat_water_get_bath (LrgCoatWater *self,
+                          gdouble      *level,
+                          gdouble      *speed)
+{
+	*level = self->bath;
+	*speed = self->bath_speed;
+}
+
+void
 lrg_coat_water_set_weather (LrgCoatWater              *self,
                             const LrgConditionWeather *weather)
 {

@@ -459,6 +459,70 @@ test_gpu_patch (void)
 	scene_close (&s);
 }
 
+/* hair that swings on the card: at rest the same picture, in the wind another one */
+static void
+test_gpu_swing (void)
+{
+	g_autoptr(LrgMeshData)  back = NULL;
+	g_autoptr(LrgGroomCoat) coat = NULL;
+	Scene                   s;
+	Image                   pictures[4];
+	gdouble                 differs[3] = { 0.0, 0.0, 0.0 };
+	guint                   i, k;
+
+	if (!gpu_ready)
+	{
+		g_test_skip ("needs the isolated X display (build-aux/xrun.sh)");
+		return;
+	}
+	back = new_back ();
+	coat = grow (back, LRG_GROOM_KIND_HAIR, 0.2f);
+	scene_open (&s, back, coat, LRG_GROOM_DETAIL_CARD);
+	g_object_set (s.fur, "motion-response", 0.0f, NULL);
+	pictures[0] = scene_shoot (&s, "swing-off");
+	lrg_world3d_step (s.world, 1.0f / 60.0f);
+	g_assert_null (lrg_groom_component_get_motion (s.fur));
+	lrg_substance_parts_set (lrg_substance_parts_ensure (G_OBJECT (s.world)), "strands", LRG_SUBSTANCE_SWITCH_ON);
+	for (i = 0; i < 5; i++)
+		lrg_world3d_step (s.world, 1.0f / 60.0f);
+	g_assert_nonnull (lrg_groom_component_get_motion (s.fur));
+	pictures[1] = scene_shoot (&s, "swing-rest");
+	/* as wind = 1 does */
+	lrg_groom_component_set_wind (s.fur, 0.0f, 0.0f, -1.0f);
+	for (i = 0; i < 60; i++)
+		lrg_world3d_step (s.world, 1.0f / 60.0f);
+	pictures[2] = scene_shoot (&s, "swing-wind");
+	/* what the processor makes of it */
+	{
+		LrgGroomMotion        *motion = lrg_groom_component_get_motion (s.fur);
+		g_autoptr(LrgMeshData) mesh = lrg_groom_coat_layer_to_mesh (coat, 0, LRG_GROOM_DETAIL_CARD);
+
+		g_assert_true (lrg_groom_motion_move_mesh (motion, mesh, LRG_GROOM_DETAIL_CARD, 1.0f));
+	}
+	/* far away it sways */
+	g_object_set (s.fur, "motion-distance", 0.1f, NULL);
+	lrg_groom_component_set_wind (s.fur, 0.0f, 0.0f, 0.0f);
+	for (i = 0; i < 400; i++)
+		lrg_world3d_step (s.world, 1.0f / 60.0f);
+	pictures[3] = scene_shoot (&s, "swing-far");
+	for (k = 0; k < 3; k++)
+	{
+		for (i = 0; i < W * H * 4; i++)
+			differs[k] += abs (((guint8 *) pictures[0].data)[i] - ((guint8 *) pictures[k + 1].data)[i]);
+		differs[k] /= W * H * 4;
+	}
+	g_test_message ("against the coat that does not swing: at rest %.3f, in the wind %.3f, far away %.3f of 255", differs[0], differs[1], differs[2]);
+	g_assert_cmpfloat (differs[0], <, 0.5);
+	g_assert_cmpfloat (differs[1], >, 1.0);
+	g_assert_cmpfloat (differs[2], <, 0.5);
+	lrg_substance_parts_set (lrg_substance_parts_ensure (G_OBJECT (s.world)), "strands", LRG_SUBSTANCE_SWITCH_OFF);
+	lrg_world3d_step (s.world, 1.0f / 60.0f);
+	g_assert_null (lrg_groom_component_get_motion (s.fur));
+	for (k = 0; k < 4; k++)
+		UnloadImage (pictures[k]);
+	scene_close (&s);
+}
+
 int
 main (int    argc,
       char **argv)
@@ -475,5 +539,6 @@ main (int    argc,
 	g_test_add_func ("/groom-water/level", test_level);
 	g_test_add_func ("/groom-water/gpu/wet", test_gpu_wet);
 	g_test_add_func ("/groom-water/gpu/patch", test_gpu_patch);
+	g_test_add_func ("/groom-water/gpu/swing", test_gpu_swing);
 	return g_test_run ();
 }
