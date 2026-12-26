@@ -48,7 +48,7 @@ struct _LrgLivingComponent
 	guint64             generation;
 	gboolean            on;
 	gfloat              factor;
-	gfloat              settings[10];
+	gfloat              settings[11];
 
 	LrgLivingBody      *body;      /* nullable: the animation has them */
 	LrgRagdoll         *ragdoll;
@@ -66,7 +66,7 @@ struct _LrgLivingComponent
 
 G_DEFINE_FINAL_TYPE (LrgLivingComponent, lrg_living_component, LRG_TYPE_COMPONENT)
 
-enum { SAYS_DRAMA, SAYS_REACTION, SAYS_HELP, SAYS_TIRES, SAYS_CINEMATIC, SAYS_RISES, SAYS_RISE_HELP, SAYS_GRIP, SAYS_TONE_TIME, SAYS_TISSUE, SAYS_SWAY };
+enum { SAYS_DRAMA, SAYS_REACTION, SAYS_HELP, SAYS_TIRES, SAYS_CINEMATIC, SAYS_RISES, SAYS_RISE_HELP, SAYS_GRIP, SAYS_TONE_TIME, SAYS_TISSUE, SAYS_SWAY, SAYS_BUILD };
 
 static const struct
 {
@@ -85,7 +85,8 @@ static const struct
 	[SAYS_GRIP] = { "grip", "1", 1.0, "times a person's grip that hands hold on to a rail or an edge with when somebody stumbles or gets up; 0: they do not" },
 	[SAYS_TONE_TIME] = { "tone-time", "s", 0.2, "in which muscles let go when nothing steers them any more; no measurement was found: a guess by how long falls last (0.087 at least, PMC7884370); 0: at once" },
 	[SAYS_TISSUE] = { "tissue", "1", 1.0, "times what tendons, ligaments and slack muscles pull back with in the joints of who is limp (Silder 2007, McGill 1994; shoulders and what goes aside are guesses); 0: nothing does" },
-	[SAYS_SWAY] = { "sway", "1", 1.0, "times how much somebody who stands sways (fitted to force plates, Santos and Duarte 2016); 0: like a statue, who may sleep" }
+	[SAYS_SWAY] = { "sway", "1", 1.0, "times how much somebody who stands sways (fitted to force plates, Santos and Duarte 2016); 0: like a statue, who may sleep" },
+	[SAYS_BUILD] = { "build", "1", 1.0, "whether their parts are as heavy and as thick as height and weight say (Matrangola 2008, Chambers 2010) and muscles as strong as what is no fat; 0: all are a mean body made heavier" }
 };
 
 enum
@@ -243,7 +244,18 @@ let_go (LrgLivingComponent *self)
 	g_clear_pointer (&self->last, g_free);
 }
 
-/* kg of what they carry: said here, and what hangs on them and has a weight */
+/* whether what hangs on them says where: at their own origin, between the feet, it does not */
+static gboolean
+has_place (LrgEntity3D *child)
+{
+	gfloat at[3];
+
+	lrg_entity3d_get_position (child, at);
+	return at[0] * at[0] + at[1] * at[1] + at[2] * at[2] > 0.0025f;
+}
+
+/* kg of what they carry on the back: said here, and what hangs on them, has a weight and does
+ * not say where */
 static gfloat
 get_load (LrgLivingComponent *self)
 {
@@ -255,7 +267,7 @@ get_load (LrgLivingComponent *self)
 	{
 		LrgComponent *weight = lrg_entity3d_get_component (lrg_entity3d_get_child (entity, i), LRG_TYPE_WEIGHT_COMPONENT);
 
-		if (weight != NULL && lrg_component_get_enabled (weight))
+		if (weight != NULL && lrg_component_get_enabled (weight) && !(self->settings[SAYS_BUILD] > 0.0f && has_place (lrg_entity3d_get_child (entity, i))))
 			sum += MAX (lrg_weight_component_get_mass (LRG_WEIGHT_COMPONENT (weight)), 0.0);
 	}
 	return (gfloat) MIN (sum, 1000.0);
@@ -288,6 +300,76 @@ put_on_load (LrgLivingComponent *self,
 	inertia[8] = own[2] + spread;
 	if (!lrg_dynamics_world_change_mass (physics, body, LRG_DYNAMICS_MASS_JOINS, mass + load, center, inertia, NULL, &error))
 		g_warning ("living3d: the load stays off: %s", error->message);
+}
+
+/* A helmet, armour, a sack on the shoulder, something held up: where it is, on the part that is
+ * nearest.  It goes with that part from then on. */
+static void
+put_on_things (LrgLivingComponent *self,
+               LrgDynamicsWorld   *physics)
+{
+	LrgEntity3D *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	const guint  n = lrg_ragdoll_get_part_count (self->ragdoll);
+	guint        i;
+	guint        p;
+	guint        k;
+
+	for (i = 0; self->settings[SAYS_BUILD] > 0.0f && i < lrg_entity3d_get_n_children (entity); i++)
+	{
+		LrgEntity3D      *child = lrg_entity3d_get_child (entity, i);
+		LrgComponent     *weight = lrg_entity3d_get_component (child, LRG_TYPE_WEIGHT_COMPONENT);
+		const gfloat      load = weight != NULL && lrg_component_get_enabled (weight) ? (gfloat) CLAMP (lrg_weight_component_get_mass (LRG_WEIGHT_COMPONENT (weight)), 0.0, 1000.0) : 0.0f;
+		g_autoptr(GError) error = NULL;
+		LrgSolverBody     body;
+		gfloat            at[3];
+		gfloat            m[16];
+		gfloat            own[3];
+		gfloat            center[3];
+		gfloat            off[3];
+		gfloat            inertia[9];
+		gfloat            nearest = G_MAXFLOAT;
+		gfloat            mass;
+		gfloat            both;
+		gfloat            far;
+		guint             id = LRG_PHYSICS_NO_BODY;
+
+		if (!(load > 0.0f) || !has_place (child))
+			continue;
+		lrg_entity3d_get_world_position (child, at);
+		for (p = 0; p < n; p++)
+		{
+			const guint  candidate = lrg_ragdoll_get_body (self->ragdoll, p);
+			LrgSolverBody it;
+			gfloat        d = 0.0f;
+
+			if (!lrg_dynamics_world_get_solver_body (physics, candidate, &it, NULL))
+				continue;
+			for (k = 0; k < 3; k++)
+				d += (at[k] - it.position[k]) * (at[k] - it.position[k]);
+			if (d < nearest)
+			{
+				nearest = d;
+				id = candidate;
+			}
+		}
+		if (id == LRG_PHYSICS_NO_BODY || !lrg_dynamics_world_get_solver_body (physics, id, &body, NULL) || !(body.inv_mass > 0.0f)
+		    || !lrg_dynamics_world_get_transform (physics, id, m, NULL) || !lrg_dynamics_world_get_inertia (physics, id, own, NULL))
+			continue;
+		mass = 1.0f / body.inv_mass;
+		both = mass * load / (mass + load);
+		far = 0.0f;
+		for (k = 0; k < 3; k++)
+		{
+			/* from the balance point it has to the thing, in the axes of the part */
+			off[k] = (at[0] - body.position[0]) * m[4 * k] + (at[1] - body.position[1]) * m[4 * k + 1] + (at[2] - body.position[2]) * m[4 * k + 2];
+			center[k] = body.com_local[k] + off[k] * load / (mass + load);
+			far += off[k] * off[k];
+		}
+		for (k = 0; k < 9; k++)
+			inertia[k] = (k % 4 == 0 ? own[k / 4] + both * far + 0.01f * load : 0.0f) - both * off[k / 3] * off[k % 3];
+		if (!lrg_dynamics_world_change_mass (physics, id, LRG_DYNAMICS_MASS_JOINS, mass + load, center, inertia, NULL, &error))
+			g_warning ("living3d: something carried weighs nothing: %s", error->message);
+	}
 }
 
 /* What they touch with: soles of rubber, bare hands, and cloth.  The friction on a floor that says
@@ -347,6 +429,7 @@ take (LrgLivingComponent *self)
 	LrgRig                    *rig;
 	gfloat                     velocity[3];
 	gfloat                     body_mass = 75.0f;
+	LrgBodyBuild               build;
 
 	if (self->body != NULL)
 		return TRUE;
@@ -370,7 +453,26 @@ take (LrgLivingComponent *self)
 		}
 	}
 	g_object_get (person, "body-mass", &body_mass, NULL);
-	asset = lrg_physics_asset_new_for_person (rig, body_mass, self->female, &error);
+	if (self->settings[SAYS_BUILD] > 0.0f)
+	{
+		g_autoptr(LrgAnatomy) anatomy = lrg_anatomy_new ();
+		gfloat                belly;
+		gfloat                hips;
+		gfloat                shoulders;
+		gfloat                muscle;
+
+		/* as tall as flesh has them */
+		(void) lrg_anatomy_fit (anatomy, rig);
+		(void) lrg_body_build_init (&build, lrg_anatomy_get_height (anatomy), body_mass, self->female);
+		g_object_get (person, "belly", &belly, "hips", &hips, "shoulders", &shoulders, "muscle", &muscle, NULL);
+		build.belly = belly;
+		build.hips = hips;
+		build.shoulders = shoulders;
+		build.muscle = muscle;
+		asset = lrg_physics_asset_new_for_build (rig, &build, &error);
+	}
+	else
+		asset = lrg_physics_asset_new_for_person (rig, body_mass, self->female, &error);
 	if (asset != NULL)
 	{
 		self->n_bones = lrg_rig_get_n_bones (rig);
@@ -397,7 +499,10 @@ take (LrgLivingComponent *self)
 	}
 	tell_touches (self, physics);
 	put_on_load (self, physics, get_load (self));
+	put_on_things (self, physics);
 	g_object_set (self->body, "female", self->female, NULL);
+	if (self->settings[SAYS_BUILD] > 0.0f)
+		g_object_set (self->body, "body-mass", (gfloat) lrg_body_build_get_muscle_mass (&build), NULL);
 	g_signal_connect (self->body, "changed", G_CALLBACK (body_changed), self);
 	g_signal_connect (self->body, "stepped", G_CALLBACK (body_stepped), self);
 	g_signal_connect (self->body, "landed", G_CALLBACK (body_landed), self);

@@ -1118,7 +1118,7 @@ balance (LrgLivingBody *self,
          gfloat         dt)
 {
 	LivingPart *hips = &self->parts[self->role[ROLE_HIPS]];
-	const gfloat scale = self->body_mass / 75.0f;
+	const gfloat scale = self->heavy;
 	gfloat      feet[3];
 	gfloat      way[3];
 	gfloat      capture[3];
@@ -1387,7 +1387,7 @@ balance (LrgLivingBody *self,
 
 		if (self->swing == (gint) i && self->swing_time > self->swing_lift)
 		{
-			swing_leg (self, i, scale, dt);
+			swing_leg (self, i, self->leg_heavy[i], dt);
 			continue;
 		}
 		for (k = 0; k < 3; k++)

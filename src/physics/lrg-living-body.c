@@ -57,6 +57,11 @@ static guint signals[N_SIGNALS];
  * physiology (guesses) */
 /* rounds of the solver more than the rest has, so that a load gets through all joints at once */
 #define ROUNDS (10)
+/* kg m2 of the leg of a man and a woman of 75 kg and 1.76 m about the hip, each part as a point */
+#define LEG_INERTIA (2.4701f)
+#define LEG_INERTIA_WOMAN (2.5741f)
+/* m the balance point is lower when somebody stands than with the joints as they were made */
+#define STANDS_LOWER (0.0407f)
 #define RISE_TIME (0.045f)
 #define LET_GO_TIME (0.055f)
 /* s of muscles that knew what comes and were tense before a landing (a guess) */
@@ -257,6 +262,61 @@ _living_read (LrgLivingBody *self)
 	}
 }
 
+/* 1 when it is all but that: a mean body is to be one */
+static gfloat
+near_one (gfloat times)
+{
+	return fabsf (times - 1.0f) < 0.002f ? 1.0f : times;
+}
+
+/* How high the balance point is when it stands, and how much there is to hold and to swing:
+ * by the masses the world has now, so that what it wears and carries counts. */
+static void
+measure (LrgLivingBody *self)
+{
+	gfloat sum = 0.0f;
+	gfloat high = 0.0f;
+	gfloat low = G_MAXFLOAT;
+	guint  i;
+	guint  k;
+
+	self->size = near_one (self->legs[0].reach / 0.831f);
+	self->pace = self->size == 1.0f ? 1.0f : sqrtf (self->size);
+	for (i = 0; i < self->n; i++)
+	{
+		const LivingPart *part = &self->parts[i];
+		LrgSolverBody     body;
+		gfloat            center[3];
+
+		if (!lrg_dynamics_world_get_solver_body (self->world, part->body, &body, NULL))
+			continue;
+		lrg_dyn_quat_rotate (part->rest, body.com_local, center);
+		high += part->mass * (part->bind[1] + center[1]);
+		sum += part->mass;
+	}
+	for (i = 0; i < 2; i++)
+	{
+		const LivingLeg *leg = &self->legs[i];
+		const gint       joints[3] = { leg->thigh, leg->shank, leg->foot };
+		gfloat           about = 0.0f;
+
+		low = MIN (low, self->parts[leg->foot].bind[1] - leg->half[1]);
+		for (k = 0; k < 3; k++)
+		{
+			const LivingPart *part = &self->parts[joints[k]];
+			const gfloat      far = part->bind[1] - self->parts[leg->thigh].bind[1] - 0.5f * leg->upper;
+
+			about += part->mass * far * far;
+		}
+		self->leg_heavy[i] = near_one (about / (LEG_INERTIA + self->female * (LEG_INERTIA_WOMAN - LEG_INERTIA)));
+	}
+	high = high / MAX (sum, 1e-6f) - low;
+	/* the knees of who stands are not quite straight */
+	self->high = MAX (high - STANDS_LOWER * self->size, 0.3f * self->height);
+	self->heavy = near_one (sum / 75.0f) * self->size;
+	self->weighed = sum;
+}
+
 /* ==========================================================================
  * Feeling
  * ========================================================================== */
@@ -272,6 +332,8 @@ feel (LrgLivingBody *self,
 	guint  k;
 
 	_living_read (self);
+	if (fabsf (self->mass - self->weighed) > 1e-3f)
+		measure (self);
 	for (i = 0; i < self->n; i++)
 	{
 		LivingPart *part = &self->parts[i];
@@ -711,6 +773,7 @@ lrg_living_body_new (LrgRagdoll  *ragdoll,
 		self->body_mass += desc->mass;
 		part->joint = lrg_ragdoll_get_joint (ragdoll, i);
 		lrg_dyn_quat_mul (&bone->rotation_x, desc->rotation, part->rest);
+		bind_pivot (bone, desc->offset, part->bind);
 		part->aim[3] = part->wanted[3] = part->wa[3] = 1.0f;
 		if (part->role != N_ROLES && (self->role[part->role] < 0 || part->role == ROLE_HEAD))
 			self->role[part->role] = (gint) i;
@@ -768,8 +831,6 @@ lrg_living_body_new (LrgRagdoll  *ragdoll,
 		}
 	}
 	self->height = 1.76f * self->legs[0].reach / 0.831f;
-	/* where the centre of mass is when it stands: a little over half of the height */
-	self->high = 0.533f * self->height;
 	self->top = self->role[ROLE_UPPER_ARM] >= 0 ? self->parts[self->role[ROLE_UPPER_ARM]].parent : self->role[ROLE_HIPS];
 	lrg_ragdoll_get_root_transform (ragdoll, &root);
 	self->ahead[0] = 1.0f;
@@ -777,6 +838,7 @@ lrg_living_body_new (LrgRagdoll  *ragdoll,
 	lrg_living_body_set_pose (self, NULL);
 	for (i = 0; i < self->n; i++)
 		lrg_dyn_set_careful (self->world, self->parts[i].body, ROUNDS);
+	measure (self);
 	self->since = -1.0f;
 	self->before = g_signal_connect (self->world, "pre-substep", G_CALLBACK (before_substep), self);
 	return g_steal_pointer (&self);
@@ -845,7 +907,10 @@ lrg_living_body_set_property (GObject      *object,
 	switch (prop_id)
 	{
 	case PROP_STRENGTH:      self->strength = g_value_get_float (value); break;
-	case PROP_FEMALE:        self->female = g_value_get_float (value); break;
+	case PROP_FEMALE:
+		self->female = g_value_get_float (value);
+		self->weighed = 0.0f;
+		break;
 	case PROP_BODY_MASS:     self->body_mass = g_value_get_float (value); break;
 	case PROP_REACTION_TIME: self->reaction = g_value_get_float (value); break;
 	case PROP_HELP:          self->help = g_value_get_float (value); break;

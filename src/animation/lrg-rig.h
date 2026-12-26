@@ -70,6 +70,21 @@ LrgRig * lrg_rig_new_from_file (const gchar  *path,
                                 GError      **error);
 
 /**
+ * lrg_rig_new_scaled:
+ * @self: a #LrgRig
+ * @scale: times all lengths, above 0
+ *
+ * The same bones for somebody smaller or taller.  How chains swing stays as it was.
+ *
+ * Returns: (transfer full): the bones
+ *
+ * Since: 0.40
+ */
+LRG_AVAILABLE_IN_ALL
+LrgRig * lrg_rig_new_scaled (LrgRig  *self,
+                             gdouble  scale);
+
+/**
  * lrg_rig_get_name:
  * @self: an #LrgRig
  *
