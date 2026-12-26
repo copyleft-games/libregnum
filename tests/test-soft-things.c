@@ -624,7 +624,7 @@ test_lua (void)
 		g_assert_true (lrg_scripting_set_global (LRG_SCRIPTING (lua), all[i].name, &value, &error));
 		g_assert_no_error (error);
 	}
-	lrg_scripting_load_file (LRG_SCRIPTING (lua), "fixtures/soft.lua", &error);
+	lrg_scripting_load_file (LRG_SCRIPTING (lua), "fixtures/soft-all.lua", &error);
 	g_assert_no_error (error);
 	g_assert_true (lrg_scripting_get_global (LRG_SCRIPTING (lua), "soft_done", &done, &error));
 	g_assert_cmpfloat (G_VALUE_HOLDS_DOUBLE (&done) ? g_value_get_double (&done) : (gdouble) g_value_get_int64 (&done), ==, G_N_ELEMENTS (all));
