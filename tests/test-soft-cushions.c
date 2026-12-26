@@ -49,8 +49,9 @@ make_mattress (gdouble x,
 	g_autoptr(LrgStuff)       cotton = lrg_stuff_find ("cotton");
 	const gfloat              half[3] = { (gfloat) (0.5 * x), 0.1f, (gfloat) (0.5 * z) };
 	LrgSoftBody              *body = lrg_soft_body_new_box (cotton, half, cell);
-	/* Bonnell: 2.2 mm of wire, five turns, 118 to a square metre and a bit */
-	g_autoptr(LrgSoftFilling) springs = lrg_soft_filling_new_springs (steel, 0.0022, 0.07, 4.5, 0.15, (guint) (118 * x * z + 0.5));
+	/* pocket springs: 250 to a square metre are the least that Which? counts as good, 1.9 mm is
+	 * the firmest wire of John Ryan's table; how wide they are and their turns are guesses */
+	g_autoptr(LrgSoftFilling) springs = lrg_soft_filling_new_springs (steel, 0.0019, 0.055, 5, 0.15, (guint) (250 * x * z + 0.5));
 	g_autoptr(LrgSoftFilling) foam = filling_of ("seat-foam", 38.8 * x * z * 0.05);
 
 	g_assert_nonnull (springs);
@@ -156,7 +157,7 @@ test_mattress (void)
 			g_assert_true (lrg_soft_body_add_filling (bed, foam, 0.0));
 			g_assert_true (lrg_soft_body_set_cover (bed, cotton, 4e-4, 0.0));
 		}
-		g_assert_cmpuint (lrg_soft_body_get_n_springs (bed), >=, kind == 0 ? 180 : 0);
+		g_assert_cmpuint (lrg_soft_body_get_n_springs (bed), >=, kind == 0 ? 400 : 0);
 		soft_box (physics, 0, 5, 0.5, 5, 0, -0.5, 0);
 		put (bed, 0.1);
 		lrg_soft_world_add (world, LRG_SOFT_THING (bed));
@@ -166,7 +167,7 @@ test_mattress (void)
 		area = measure_contact (bed, at);
 		g_test_message ("%.0f kg of bed; the trunk sank in by %.0f mm; it lies on %.2f m2", lrg_soft_thing_get_mass (LRG_SOFT_THING (bed)), 1e3 * (0.33 - at[1]), area);
 		if (kind == 0)
-			physics_off ("soft", "75 kg lie on springs of 2.2 mm and 5 cm of foam: mean pressure", "mats under people on beds of foam, 2.3 to 5.1 kPa (PubMed 32732440 and a study of 38)", "kPa", 4.0, 1e-3 * 75 * 9.81 / area, 2.0, 3.0);
+			physics_check ("soft", "75 kg lie on pocket springs and 5 cm of foam: mean pressure", "mats under people on beds of foam, 2.3 to 5.1 kPa (PubMed 32732440 and a study of 38)", "kPa", 4.0, 1e-3 * 75 * 9.81 / area, 2.0);
 		else
 			physics_check ("soft", "75 kg lie on 20 cm of foam: mean pressure", "mats under people on beds of foam, 2.3 to 5.1 kPa (PubMed 32732440 and a study of 38)", "kPa", 4.0, 1e-3 * 75 * 9.81 / area, 2.0);
 	}

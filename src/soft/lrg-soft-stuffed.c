@@ -1265,7 +1265,10 @@ _lrg_soft_stuffed_end (LrgSoftBody *self,
 				continue;
 			if (n > 1u && fabs (own) > 0.02)
 				own = _lrg_soft_stuffing_find (&law, &part->use, density_of (&law, part), (in->push[c] - in->rest[c]) / (1.0 - 0.5 * in->loss[c] * (1.0 - in->way[c])) + in->rest[c]);
-			_lrg_soft_stuffing_use (&law, &part->use, own, _lrg_soft_filling_pace (filling));
+			if (self->guest)
+				part->use.last = own;
+			else
+				_lrg_soft_stuffing_use (&law, &part->use, own, _lrg_soft_filling_pace (filling));
 		}
 	}
 	for (i = 0; i < in->fillings->len; i++)
@@ -1273,9 +1276,9 @@ _lrg_soft_stuffed_end (LrgSoftBody *self,
 			wander (self, i, dt);
 	if (springs && _lrg_soft_thing_look (LRG_SOFT_THING (self))->detail >= 0.5)
 		press_springs (self, dt);
-	if (in->holes->len > 0)
+	if (in->holes->len > 0 && !self->guest)
 		spill (self, dt);
-	if (in->n_links > 0)
+	if (in->n_links > 0 && !self->guest)
 		let_rip (self, dt);
 	for (c = 0; c < self->n_cells; c++)
 		for (i = in->first[c]; i < in->first[c + 1u]; i++)

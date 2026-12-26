@@ -776,6 +776,7 @@ struct _LrgSoftBody
 	gfloat   *film;          /* what of each cube is skin, when that is only as firm as its gas makes it; else NULL */
 	gdouble   gives;         /* strain that the gas gives it */
 	guint     ripped;
+	gboolean  guest;         /* what rips, spills and wears is decided elsewhere */
 	gdouble   hole;          /* m2 that gas gets out by */
 	gdouble   lost;          /* share of the gas since it was woken for that */
 	gdouble   keeps, eats;   /* Pa that its skin adds to the gas, and that a bounce takes; 0: not said */

@@ -1056,7 +1056,7 @@ tighten (LrgSoftBody *self,
 
 		self->fill[c] += (gfloat) ((goal - self->fill[c]) * by);
 	}
-	if (pull > self->numbers.breaks * self->shell)
+	if (pull > self->numbers.breaks * self->shell && !self->guest)
 	{
 		/* it bursts: a slit as long as it is wide */
 		self->ripped++;
@@ -1605,6 +1605,8 @@ body_load (LrgSoftThing   *thing,
 	self->ripped = ripped;
 	if (self->shell > 0.0 && gives != self->gives)
 		(void) lrg_soft_body_set_film (self, gives);
+	if (self->film != NULL)
+		tighten (self, 1.0);
 	_lrg_soft_body_refresh (self);
 	self->asleep = (flags & 2u) != 0;
 	return TRUE;

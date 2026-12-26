@@ -13,13 +13,16 @@
 #include <string.h>
 
 #include "../core/lrg-math3d.h"
+#include "../air/lrg-air-flow-component-private.h"
 #include "../graphics/lrg-camera3d.h"
 #include "../substance/lrg-made-of.h"
 #include "../substance/lrg-substance-library.h"
 #include "../substance/lrg-substance-parts.h"
+#include "../world3d/components/lrg-cloth-component.h"
 #include "../world3d/components/lrg-collider-component3d.h"
 #include "../world3d/components/lrg-rigid-body-component.h"
 #include "../world3d/lrg-world3d-physics-private.h"
+#include "lrg-soft-holder-private.h"
 #include "lrg-soft-level-private.h"
 #include "lrg-soft-net.h"
 #include "lrg-soft-private.h"
@@ -37,6 +40,10 @@ typedef struct
 	guint         generation;
 	gdouble       near;               /* m */
 	GWeakRef      asker;              /* the entity that is asked for the settings */
+	GWeakRef      air;
+	guint         air_wait;
+	GPtrArray    *cloths;             /* LrgCloth: those that this joined, not those of others */
+	guint         cloth_wait;
 } Level;
 
 static const LrgPhysicsClientClass client_class;
@@ -47,7 +54,10 @@ free_level (gpointer data)
 	Level *self = data;
 
 	lrg_soft_world_set_friction_func (self->soft, NULL, NULL, NULL);
+	lrg_soft_world_set_air_func (self->soft, NULL, NULL, NULL);
 	g_object_unref (self->soft);
+	g_ptr_array_unref (self->cloths);
+	g_weak_ref_clear (&self->air);
 	g_weak_ref_clear (&self->asker);
 	g_free (self);
 }
@@ -98,6 +108,59 @@ find_friction (LrgSoftThing *thing,
 
 /* ==== the level ==== */
 
+/* The wind of the air of the level, where it has any; else it is still. */
+void
+_lrg_soft_level_blow (const gfloat *points,
+                      gfloat       *velocities,
+                      guint         n_floats,
+                      gpointer      level)
+{
+	Level               *self = g_object_get_data (G_OBJECT (level), LEVEL_KEY);
+	LrgAirFlowComponent *home = self != NULL ? _lrg_air_flow_component_seek (&self->air, &self->air_wait, level) : NULL;
+	LrgAirFlow          *flow = home != NULL ? lrg_air_flow_component_get_flow (home) : NULL;
+	guint                i;
+
+	for (i = 0; flow != NULL && i + 2u < n_floats; i += 3)
+		lrg_air_flow_get_velocity (points + i, velocities + i, flow);
+}
+
+/* Cloth of a level lies on what is soft in it, without anybody saying so. */
+static void
+join_cloth (Level *self)
+{
+	g_autoptr(GPtrArray) found = NULL;
+	guint                i, j;
+
+	if (self->cloth_wait++ % 30u != 0)
+		return;
+	found = lrg_world3d_find_with_component (self->level, LRG_TYPE_CLOTH_COMPONENT);
+	/* those that are gone, or are not to be */
+	for (i = self->cloths->len; i-- > 0;)
+	{
+		LrgCloth *cloth = g_ptr_array_index (self->cloths, i);
+
+		for (j = 0; j < found->len; j++)
+			if (lrg_cloth_component_get_cloth (LRG_CLOTH_COMPONENT (lrg_entity3d_get_component (g_ptr_array_index (found, j), LRG_TYPE_CLOTH_COMPONENT))) == cloth &&
+			    lrg_substance_part_is_on (g_ptr_array_index (found, j), "soft"))
+				break;
+		if (j < found->len)
+			continue;
+		(void) lrg_soft_world_remove_cloth (self->soft, cloth);
+		g_ptr_array_remove_index (self->cloths, i);
+	}
+	if (lrg_soft_world_get_n_things (self->soft) == 0)
+		return;
+	for (j = 0; j < found->len; j++)
+	{
+		LrgCloth *cloth = lrg_cloth_component_get_cloth (LRG_CLOTH_COMPONENT (lrg_entity3d_get_component (g_ptr_array_index (found, j), LRG_TYPE_CLOTH_COMPONENT)));
+
+		if (cloth == NULL || !lrg_substance_part_is_on (g_ptr_array_index (found, j), "soft") || g_ptr_array_find (self->cloths, cloth, NULL))
+			continue;
+		lrg_soft_world_add_cloth (self->soft, cloth);
+		g_ptr_array_add (self->cloths, g_object_ref (cloth));
+	}
+}
+
 static Level *
 level_of (LrgWorld3D *level)
 {
@@ -110,9 +173,12 @@ level_of (LrgWorld3D *level)
 	self->soft = lrg_soft_world_new ();
 	self->near = 10.0;
 	g_weak_ref_init (&self->asker, NULL);
+	g_weak_ref_init (&self->air, NULL);
+	self->cloths = g_ptr_array_new_with_free_func (g_object_unref);
 	g_object_set_data_full (G_OBJECT (level), LEVEL_KEY, self, free_level);
 	g_object_set_data (G_OBJECT (self->soft), LEVEL_KEY, self);
 	lrg_soft_world_set_friction_func (self->soft, find_friction, self, NULL);
+	lrg_soft_world_set_air_func (self->soft, _lrg_soft_level_blow, level, NULL);
 	_lrg_world3d_physics_add_client (level, G_OBJECT (self->soft), LRG_PHYSICS_CLIENT_JOINT + 1, &client_class);
 	return self;
 }
@@ -145,6 +211,7 @@ client_pre_step (GObject          *client,
 
 	(void) dt;
 	(void) physics;
+	join_cloth (self);
 	if (self->asked && self->generation == lrg_substance_parts_get_generation () && self->guest == guest)
 		return;
 	self->asked = TRUE;

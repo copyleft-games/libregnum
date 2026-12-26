@@ -99,6 +99,8 @@
 #include "../substance/lrg-heap-component.h"
 #include "../substance/lrg-fastening-component.h"
 #include "../substance/lrg-driven-component.h"
+#include "../soft/lrg-cushion-component.h"
+#include "../soft/lrg-inflatable-component.h"
 #include "../soft/lrg-rod-component.h"
 #include "../soft/lrg-soft-body-component.h"
 #include "../soft/lrg-spring-component.h"
@@ -649,6 +651,8 @@ static const LrgRegistryBuiltin builtin_catalog[] = {
     { "rod3d",                     lrg_rod_component_get_type },
     { "spring3d",                  lrg_spring_component_get_type },
     { "softbody3d",                lrg_soft_body_component_get_type },
+    { "cushion3d",                 lrg_cushion_component_get_type },
+    { "inflatable3d",              lrg_inflatable_component_get_type },
     { "heap3d",                    lrg_heap_component_get_type },
     { "change3d",                  lrg_change_component_get_type },
     { "ocean3d",                   lrg_ocean_component_get_type },

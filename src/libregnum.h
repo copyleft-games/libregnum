@@ -753,6 +753,9 @@
 #include "soft/lrg-rod-component.h"
 #include "soft/lrg-spring-component.h"
 #include "soft/lrg-soft-body-component.h"
+#include "soft/lrg-soft-fluff.h"
+#include "soft/lrg-cushion-component.h"
+#include "soft/lrg-inflatable-component.h"
 #include "substance/lrg-substance-bridge.h"
 #include "substance/lrg-made-of.h"
 

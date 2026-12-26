@@ -252,6 +252,7 @@ TEST_SOURCES := \
 	test-soft-springs.c \
 	test-soft-fillings.c \
 	test-soft-cushions.c \
+	test-soft-things.c \
 	test-soft-world.c \
 	test-soft-level.c \
 	test-substance-level.c \
