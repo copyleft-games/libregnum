@@ -447,6 +447,9 @@ guint lrg_blood_floor_get_n_stains (LrgBloodFloor *self);
  * lrg_blood_floor_get_n_tiles:
  * @self: an #LrgBloodFloor
  *
+ * There are up to 256.  One that is clean again is given back after some seconds, and when
+ * there are as many, new blood takes the place of what no blood came to for longest.
+ *
  * Returns: tiles of 0.64 m that have something on them
  *
  * Since: 0.38
@@ -463,7 +466,9 @@ guint lrg_blood_floor_get_n_tiles (LrgBloodFloor *self);
  *   axis; the second is across it and the normal
  * @version: (out) (optional): another one each time it looks different
  *
- * A piece of the floor with something on it, %LRG_BLOOD_TILE long and wide.
+ * A piece of the floor with something on it, %LRG_BLOOD_TILE long and wide.  Its number is
+ * another one when tiles were given back in between; no two tiles of a floor ever have the
+ * same @version, so a picture that was kept by both is the right one.
  *
  * Returns: %FALSE when there is none of that number
  *

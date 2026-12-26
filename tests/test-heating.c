@@ -677,8 +677,64 @@ test_saving (void)
 		}
 	}
 	g_assert_false (lrg_heating_load (b, NULL));
-	g_assert_false (lrg_heating_load (b, "('heating-1', 1, 1, [1.0], [2.0])"));
+	g_assert_false (lrg_heating_load (b, "('heating-2', 0.02, 1, 1, [1.0], [2.0])"));
 	g_rand_free (rand);
+}
+
+/* What was heated when it had rusted thin: a new one of the old thickness, which has other
+ * layers, takes what was saved and goes on as the first.  Layers with next to nothing in
+ * them, of which nobody can say how hot they are, are refused. */
+static void
+test_saving_thinner (void)
+{
+	g_autoptr(LrgHeating) a = thing (numbers_oak, LRG_HEAT_PLATE, 0.011, 0.1, 293.15, 0);
+	g_autoptr(LrgHeating) b = thing (numbers_oak, LRG_HEAT_PLATE, 0.04, 0.1, 293.15, 0);
+	g_autoptr(GVariant)   saved = NULL;
+	g_autofree gchar     *text = NULL;
+	g_autofree gchar     *text_a = NULL;
+	g_autofree gchar     *text_b = NULL;
+	LrgHeatFace           f;
+	guint                 i;
+
+	lrg_heat_face_init (&f, 1200.0, 25.0);
+	f.flame = TRUE;
+	both_faces (a, &f);
+	both_faces (b, &f);
+	lrg_heating_advance (a, 100.0);
+	text = lrg_heating_save (a);
+	g_assert_true (lrg_heating_load (b, text));
+	g_assert_cmpfloat (lrg_heating_get_thickness (b), ==, lrg_heating_get_thickness (a));
+	for (i = 0; i < 400; i++)
+	{
+		lrg_heating_advance (a, 0.7);
+		lrg_heating_advance (b, 0.7);
+	}
+	text_a = lrg_heating_save (a);
+	text_b = lrg_heating_save (b);
+	g_assert_cmpstr (text_a, ==, text_b);
+
+	saved = g_variant_ref_sink (g_variant_parse (G_VARIANT_TYPE ("(sduuadad)"), text, NULL, NULL, NULL));
+	for (i = 0; i < 2; i++)
+	{
+		const gchar         *kind;
+		gdouble              thickness;
+		guint                begun, flags;
+		g_autoptr(GVariant)  values = NULL;
+		g_autoptr(GVariant)  cells = NULL;
+		g_autoptr(GVariant)  other = NULL;
+		g_autofree gdouble  *copy = NULL;
+		g_autofree gchar    *changed = NULL;
+		gsize                n;
+
+		g_variant_get (saved, "(&sduu@ad@ad)", &kind, &thickness, &begun, &flags, &values, &cells);
+		copy = g_memdup2 (g_variant_get_fixed_array (cells, &n, sizeof (gdouble)), g_variant_n_children (cells) * sizeof (gdouble));
+		/* of each layer: heat, dry, coal, ash, water, temperature; this is the second one */
+		if (i == 1)
+			copy[7] = copy[8] = copy[9] = copy[10] = 1e-200;
+		other = g_variant_ref_sink (g_variant_new ("(sduu@ad@ad)", kind, thickness, begun, flags, values, g_variant_new_fixed_array (G_VARIANT_TYPE_DOUBLE, copy, n, sizeof (gdouble))));
+		changed = g_variant_print (other, FALSE);
+		g_assert_cmpint (lrg_heating_load (b, changed), ==, i == 0);
+	}
 }
 
 static gdouble
@@ -784,6 +840,7 @@ main (int   argc,
 	g_test_add_func ("/heating/melting", test_melting);
 	g_test_add_func ("/heating/steps", test_steps);
 	g_test_add_func ("/heating/saving", test_saving);
+	g_test_add_func ("/heating/saving-thinner", test_saving_thinner);
 	g_test_add_func ("/heating/extreme", test_extreme);
 	g_test_add_func ("/heating/cost", test_cost);
 	return g_test_run ();

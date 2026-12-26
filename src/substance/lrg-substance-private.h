@@ -31,6 +31,7 @@ G_BEGIN_DECLS
 #define SUBSTANCE_MAX_CURVE (64u)         /* points of a curve */
 #define SUBSTANCE_MAX_BASES (32u)         /* a chain of based-on */
 #define SUBSTANCE_MAX_NAME  (64u)
+#define SUBSTANCE_MAX_FRESH (256u)        /* names of properties nobody knew before a file; each stays for ever */
 /* where an exported game has the materials of the engine in its pack */
 #define SUBSTANCE_PACK_PREFIX "libregnum/materials/"
 
@@ -101,6 +102,13 @@ guint _lrg_substance_distance (const gchar *a,
                                const gchar *b);
 
 /* ---- files ---- */
+
+/* The whole of a file that is one, and no larger than a material may be; with a '\0'
+ * after it. */
+G_GNUC_INTERNAL
+gchar * _lrg_substance_read_file (const gchar  *path,
+                                  gsize        *out_length,
+                                  GError      **error);
 
 typedef struct
 {
@@ -351,6 +359,15 @@ void _lrg_substance_library_renew (LrgSubstanceLibrary *self,
  * nobody has asked for a material yet.  A level says which project it is in. */
 G_GNUC_INTERNAL
 void _lrg_substance_library_note_level (const gchar *folder);
+/* The project that is open in an editor.  It counts in place of the one around the level
+ * until the next level begins; the level's own folder stays.  NULL: it was closed, and
+ * neither it nor the level that was played last has materials any more. */
+G_GNUC_INTERNAL
+void _lrg_substance_library_note_project (const gchar *root);
+/* The folders on disk in which files are looked for, those inside others too, as deep as
+ * the library goes: a level's folder without what is in it. */
+G_GNUC_INTERNAL
+gchar ** _lrg_substance_library_list_searched (LrgSubstanceLibrary *self);
 /* a pack that was opened: a name kept, nothing read */
 G_GNUC_INTERNAL
 void _lrg_substance_library_note_pack (const gchar *filename,

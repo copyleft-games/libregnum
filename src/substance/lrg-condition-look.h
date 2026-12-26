@@ -170,7 +170,8 @@ void lrg_condition_look_init_with_blood (LrgConditionLook   *self,
  * @look: what it would look like there; to be changed
  * @user_data: the data given with it
  *
- * Has the last word on what a spot looks like.
+ * Has the last word on what a spot looks like.  It only looks: nothing can happen to
+ * @component while it does, and what is set on it counts when the picture is done.
  *
  * Since: 0.38
  */

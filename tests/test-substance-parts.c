@@ -132,7 +132,8 @@ test_text (void)
 		{ "off", "all: off" },
 		{ "decay: { factor: 2 }", "decay: 2" },
 		{ "decay: { on: off, factor: 2 }", "decay: { on: off, factor: 2 }" },
-		{ "decay: { on: unsaid, factor: 2 }", "decay: { on: unsaid, factor: 2 }" }
+		{ "decay: { on: unsaid, factor: 2 }", "decay: { on: unsaid, factor: 2 }" },
+		{ "test-part: { test-cold: -5 C, test-fast: 3 1/s }", "test-part: { on: on, test-cold: \"-5 C\", test-fast: 3 1/s }" }
 	};
 	static const struct
 	{
@@ -148,7 +149,11 @@ test_text (void)
 		{ "weight: { factor: 2", "cannot be read" },
 		{ "[ weight ]", "materials" },
 		{ "we ight: on", "we ight" },
-		{ "test-part: { test-depth: 3 kg }", "test-depth" }
+		{ "test-part: { test-depth: 3 kg }", "test-depth" },
+		/* nobody registered these: a number, of some unit, and nothing else */
+		{ "test-part: { test-unknown: \"1, all: off\" }", "no number" },
+		{ "test-part: { test-unknown: \"1 }, decay: on\" }", "no number" },
+		{ "test-part: { test-unknown: 1 potato }", "no number" }
 	};
 	g_autoptr(LrgSubstanceParts) parts = lrg_substance_parts_new ();
 	g_autofree gchar            *told = NULL;

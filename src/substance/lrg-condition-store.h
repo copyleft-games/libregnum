@@ -417,7 +417,8 @@ gdouble lrg_condition_store_wipe (LrgConditionStore *self,
  * All that is remembered, with the names of the channels and what the places were
  * like.
  *
- * Returns: (transfer full): the bytes to put into a save
+ * Returns: (transfer full) (nullable): the bytes to put into a save; %NULL when more
+ *   is remembered than lrg_condition_store_load() takes, 256 MiB
  *
  * Since: 0.38
  */
@@ -467,6 +468,10 @@ GBytes * lrg_condition_store_save_finish (LrgConditionStore  *self,
  * or after.  Channels are found by name; one that is not known any more is added, so
  * that a mod that is missing for a day loses nothing.  Broken data changes nothing.
  *
+ * The time is that of the save from then on.  When a host loads, the next
+ * lrg_condition_store_write_news() makes each player forget the world that was and gives
+ * him what is around him in this one.
+ *
  * Returns: %FALSE with @error set when it cannot be read
  *
  * Since: 0.38
@@ -488,7 +493,8 @@ gboolean lrg_condition_store_load (LrgConditionStore  *self,
  * lrg_condition_store_load() reads it at the beginning, lrg_condition_store_apply()
  * later.
  *
- * Returns: (transfer full): the bytes to send
+ * Returns: (transfer full) (nullable): the bytes to send; %NULL, with a warning, when it
+ *   is more than a player takes, 16 MiB
  *
  * Since: 0.38
  */

@@ -1692,7 +1692,7 @@ update_limp (LrgPersonComponent *self,
 
 	if (self->strength >= 1.0f || physics == NULL)
 	{
-		if (self->limp != NULL)
+		if (self->limp != NULL || self->upright != NULL)
 			stand_up (self);
 		return;
 	}
@@ -1720,7 +1720,8 @@ update_limp (LrgPersonComponent *self,
 		/* the body it walked about in would lie in the middle of it */
 		if (body != NULL && lrg_component_get_enabled (body))
 		{
-			self->upright = g_object_ref (body);
+			/* one may be held still, by somebody who became another person as they lay */
+			g_set_object (&self->upright, body);
 			lrg_component_set_enabled (body, FALSE);
 		}
 	}
@@ -1782,7 +1783,9 @@ lrg_person_component_update (LrgComponent *component,
 	update_hands (self);
 	update_swim (self, delta);
 	update_reaches (self, delta);
-	if (self->strength < 1.0f || self->limp != NULL)
+	/* somebody who became another person as they lay there has no limp body any more, and
+	 * the one they stand in is off still */
+	if (self->strength < 1.0f || self->limp != NULL || self->upright != NULL)
 		update_limp (self, entity);
 	_lrg_rig_twist (self->rig, self->local);
 	_lrg_rig_to_world (self->rig, self->local, self->world, 0);

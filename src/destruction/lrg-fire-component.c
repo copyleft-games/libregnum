@@ -14,7 +14,7 @@
 #include <math.h>
 
 #include "lrg-fire-component.h"
-#include "../air/lrg-air-flow-component.h"
+#include "../air/lrg-air-flow-component-private.h"
 #include "../air/lrg-air-follow.h"
 #include "../world3d/lrg-entity3d.h"
 #include "../world3d/lrg-world3d.h"
@@ -26,6 +26,9 @@ typedef struct
 	GPtrArray     *members;       /* not owned */
 	guint          round;
 	gdouble        air_power;     /* that it was joined to the air with */
+	GWeakRef       air;           /* LrgAirFlow, which it was joined to */
+	GWeakRef       air_seen;      /* LrgAirFlowComponent, as _lrg_air_flow_component_seek() has it */
+	guint          air_wait;
 } Shared;
 
 struct _LrgFireComponent
@@ -71,6 +74,8 @@ shared_free (gpointer data)
 
 	g_clear_object (&shared->fire);
 	g_ptr_array_unref (shared->members);
+	g_weak_ref_clear (&shared->air);
+	g_weak_ref_clear (&shared->air_seen);
 	g_free (shared);
 }
 
@@ -84,6 +89,8 @@ shared_of (LrgWorld3D *world,
 	{
 		shared = g_new0 (Shared, 1);
 		shared->members = g_ptr_array_new ();
+		g_weak_ref_init (&shared->air, NULL);
+		g_weak_ref_init (&shared->air_seen, NULL);
 		g_object_set_qdata_full (G_OBJECT (world), shared_quark (), shared, shared_free);
 	}
 	return shared;
@@ -127,6 +134,43 @@ join (LrgFireComponent *self,
 		shared->fire = g_object_new (LRG_TYPE_FIRE_SYSTEM, "world", lrg_world3d_get_destruction (world), "cell-size", self->cell_size, NULL);
 }
 
+/* Joins the fire to the air of the level, with what the first of the fires that has some
+ * says; again when that is another number or another air. */
+static void
+join_air (Shared     *shared,
+          LrgWorld3D *world)
+{
+	LrgAirFlowComponent   *air;
+	LrgAirFlow            *flow;
+	g_autoptr(LrgAirFlow)  joined = NULL;
+	gdouble                power = 0.0;
+	guint                  i;
+
+	for (i = 0; i < shared->members->len && !(power > 0.0); i++)
+	{
+		LrgFireComponent *member = g_ptr_array_index (shared->members, i);
+
+		if (lrg_component_get_enabled (LRG_COMPONENT (member)))
+			power = member->air_power;
+	}
+	if (!(power > 0.0))
+	{
+		/* only what was joined here is taken away again: a game may have done it itself */
+		if (shared->air_power > 0.0)
+			lrg_fire_system_set_air_func (shared->fire, NULL, NULL, NULL);
+		shared->air_power = 0.0;
+		return;
+	}
+	air = _lrg_air_flow_component_seek (&shared->air_seen, &shared->air_wait, world);
+	flow = air != NULL ? lrg_air_flow_component_get_flow (air) : NULL;
+	joined = g_weak_ref_get (&shared->air);
+	if (flow == NULL || (flow == joined && power == shared->air_power))
+		return;
+	lrg_air_flow_add_fire (flow, shared->fire, power);
+	g_weak_ref_set (&shared->air, flow);
+	shared->air_power = power;
+}
+
 static void
 lrg_fire_component_fixed_update (LrgComponent *component,
                                  gfloat        step)
@@ -135,30 +179,25 @@ lrg_fire_component_fixed_update (LrgComponent *component,
 	LrgWorld3D       *world = lrg_component_get_world3d (component);
 	LrgEntity3D      *entity = lrg_component_get_entity (component);
 	Shared           *shared;
+	g_autoptr(LrgFireSystem) fire = NULL;
 
 	if (world == NULL || entity == NULL || !(step > 0.0f) || !lrg_component_get_enabled (component))
 		return;
 	join (self, world);
 	shared = shared_of (world, TRUE);
+	fire = g_object_ref (shared->fire);
 	if (self->round == shared->round)
 	{
 		/* it had its turn: this is another step */
 		shared->round++;
+		join_air (shared, world);
 		if (!shared->given)
-			lrg_fire_system_step (shared->fire, step);
+			lrg_fire_system_step (fire, step);
+		/* who heard what caught fire may have taken this away, and the fire with it */
+		if (lrg_component_get_world3d (component) != world || shared->fire != fire)
+			return;
 	}
 	self->round = shared->round;
-	if (self->air_power > 0.0 && shared->air_power <= 0.0)
-	{
-		LrgAirFlowComponent *air = lrg_air_flow_component_find (world);
-		LrgAirFlow          *flow = air != NULL ? lrg_air_flow_component_get_flow (air) : NULL;
-
-		if (flow != NULL)
-		{
-			lrg_air_flow_add_fire (flow, shared->fire, self->air_power);
-			shared->air_power = self->air_power;
-		}
-	}
 	if (self->lit)
 	{
 		gfloat  at[3];
@@ -168,7 +207,7 @@ lrg_fire_component_fixed_update (LrgComponent *component,
 		where[0] = at[0];
 		where[1] = at[1];
 		where[2] = at[2];
-		(void) lrg_fire_system_ignite (shared->fire, where, self->radius, self->temperature);
+		(void) lrg_fire_system_ignite (fire, where, self->radius, self->temperature);
 	}
 }
 
@@ -357,7 +396,8 @@ lrg_fire_component_class_init (LrgFireComponentClass *klass)
 	 * LrgFireComponent:air-power:
 	 *
 	 * With an `air-flow3d` in the level, lrg_air_flow_add_fire() with so much; 0 for a fire
-	 * that the air does not know.  The first in a level that has some counts.
+	 * that the air does not know.  The first in a level that has some counts, and it may
+	 * change while the fire burns.
 	 *
 	 * Since: 0.38
 	 */

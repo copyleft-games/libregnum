@@ -25,18 +25,28 @@ static const gchar *const files[][2] = {
 	{ "arm.mesh.yaml", "shape: arm.shape.yaml\ncell-size: 0.012\n" },
 	{ "skin.rmat", "version: 1\nname: skin\n" },
 	{ "cloth.rmat", "version: 1\nname: cloth\n" },
+	{ "plain.texture.yaml", "version: 1\nname: plain\nnodes:\n  - {id: out, type: pbr_output, inputs: {albedo: [0.8, 0.8, 0.8], roughness: 0.8}}\n" },
 	{ "somebody.outfit.yaml", "version: 1\nworn:\n  - {name: shirt, layers: cotton 0.25 mm, covers: chest belly shoulder* upper-arm*, part: sleeve}\n" }
 };
+
+/* @painted: their parts have pictures, which stains are painted into. */
+G_GNUC_UNUSED static void
+write_person (gboolean painted)
+{
+	const gchar      *look = painted ? ", texture: plain.texture.yaml, texture_size: 256" : "";
+	g_autofree gchar *rig = g_canonicalize_filename ("../examples/data/photoreal-game/people/person.rig.yaml", NULL);
+	g_autofree gchar *person = g_strdup_printf ("version: 1\nname: Somebody\nrig: %s\nparts:\n"
+	                                            "  - {name: sleeve, mesh: sleeve.mesh.yaml, material: cloth.rmat%s, bones: upper_arm.L}\n"
+	                                            "  - {name: arm, mesh: arm.mesh.yaml, material: skin.rmat%s, bones: lower_arm.L hand.L}\n", rig, look, look);
+	g_autofree gchar *path = g_build_filename (folder, "somebody.person.yaml", NULL);
+
+	g_assert_true (g_file_set_contents (path, person, -1, NULL));
+}
 
 G_GNUC_UNUSED static void
 make_files (void)
 {
-	g_autofree gchar *rig = g_canonicalize_filename ("../examples/data/photoreal-game/people/person.rig.yaml", NULL);
-	g_autofree gchar *person = g_strdup_printf ("version: 1\nname: Somebody\nrig: %s\nparts:\n"
-	                                            "  - {name: sleeve, mesh: sleeve.mesh.yaml, material: cloth.rmat, bones: upper_arm.L}\n"
-	                                            "  - {name: arm, mesh: arm.mesh.yaml, material: skin.rmat, bones: lower_arm.L hand.L}\n", rig);
-	g_autofree gchar *path = NULL;
-	guint             i;
+	guint i;
 
 	folder = g_dir_make_tmp ("lrg-wound-XXXXXX", NULL);
 	g_assert_nonnull (folder);
@@ -46,8 +56,7 @@ make_files (void)
 
 		g_assert_true (g_file_set_contents (name, files[i][1], -1, NULL));
 	}
-	path = g_build_filename (folder, "somebody.person.yaml", NULL);
-	g_assert_true (g_file_set_contents (path, person, -1, NULL));
+	write_person (FALSE);
 }
 
 G_GNUC_UNUSED static void

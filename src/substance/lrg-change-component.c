@@ -321,7 +321,8 @@ lrg_change_component_fixed_update (LrgComponent *component,
 		self->was = now;
 		g_signal_emit (self, signals[SIGNAL_BECAME], 0, now);
 	}
-	if (self->colors)
+	/* whoever was told may have begun it anew */
+	if (self->colors && self->it != NULL)
 		show (self);
 }
 
@@ -376,6 +377,9 @@ lrg_change_component_save (LrgSaveable     *saveable,
 	write_past (self);
 	if (self->past != NULL)
 		lrg_save_context_write_string (context, "past", self->past);
+	/* its entity is as high now as it has risen: saved with that, it would rise twice */
+	if (self->tall > 0.0)
+		lrg_save_context_write_double (context, "tall", self->tall);
 	return TRUE;
 }
 
@@ -385,10 +389,28 @@ lrg_change_component_load (LrgSaveable     *saveable,
                            GError         **error)
 {
 	LrgChangeComponent *self = (LrgChangeComponent *) saveable;
+	LrgEntity3D        *entity = lrg_component_get_entity (LRG_COMPONENT (saveable));
+	const gchar        *past = lrg_save_context_read_string (context, "past", NULL);
+	const gdouble       tall = lrg_save_context_read_double (context, "tall", 0.0);
 
 	(void) error;
-	g_free (self->past);
-	self->past = g_strdup (lrg_save_context_read_string (context, "past", NULL));
+	if (isfinite (tall) && tall > 0.0)
+		self->tall = tall;
+	if (past == NULL)
+	{
+		/* nothing had happened to it yet, and what has since is undone */
+		lrg_change_component_restart (self);
+		if (self->grows && self->tall > 0.0 && entity != NULL)
+		{
+			gfloat scale[3];
+
+			lrg_entity3d_get_scale (entity, scale);
+			scale[1] = (gfloat) self->tall;
+			lrg_entity3d_set_scale (entity, scale);
+		}
+		return TRUE;
+	}
+	g_set_str (&self->past, past);
 	read_past (self);
 	return TRUE;
 }

@@ -4,7 +4,7 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * A message is little endian: "LFAI", the version (u32), a kind (u8: 1 events, 2 state),
+ * A message is little endian: "LFAI", the version (u32), a kind (u32: 1 events, 2 state),
  * the number of the last event in it (u64), how many entries follow (u32), and those.
  * Things are called by GUID and by name, as in messages of the air.  Nothing is believed:
  * lengths are checked against what is left, numbers by who reads them
@@ -26,9 +26,11 @@
 #define NET_KEY   "lrg-failure-net"
 #define MAGIC     0x4941464cu            /* LFAI */
 #define VERSION   1u                     /* another one for each change of what is sent */
-#define MOST      4096u                  /* events in a message, things in a state */
+#define MOST      4096u                  /* events in a message */
+#define MOST_THINGS 65536u               /* things in a state */
 #define MOST_WAIT 256u                   /* events that wait for a thing that is not there yet */
-#define LONGEST   (1u << 20)             /* bytes of one entry */
+/* bytes of one entry: a sheet of 32 layers that are all full of scars has 7 MB */
+#define LONGEST   (1u << 23)
 
 enum { MESSAGE_EVENTS = 1, MESSAGE_STATE = 2 };
 
@@ -38,6 +40,7 @@ typedef struct
 	gchar  *name;
 	guint   layer;
 	GBytes *what;                /* a scar, or all of a sheet */
+	gboolean whole;              /* the latter */
 } Entry;
 
 struct _LrgFailureNet
@@ -48,6 +51,7 @@ struct _LrgFailureNet
 	GQueue      events;          /* Entry: to be sent, or that wait for their thing */
 	guint64     number;          /* of the last event, told or heard */
 	gboolean    missing;
+	guint       n_states;        /* that were heard */
 };
 
 G_DEFINE_FINAL_TYPE (LrgFailureNet, lrg_failure_net, G_TYPE_OBJECT)
@@ -217,7 +221,7 @@ lrg_failure_net_make_state (LrgFailureNet *self)
 
 	g_return_val_if_fail (LRG_IS_FAILURE_NET (self) && self->host, NULL);
 	things = self->world != NULL ? lrg_world3d_find_with_component (self->world, LRG_TYPE_FAILURE_COMPONENT) : NULL;
-	for (i = 0; things != NULL && i < things->len && entries.length < MOST; i++)
+	for (i = 0; things != NULL && i < things->len; i++)
 	{
 		LrgEntity3D     *thing = g_ptr_array_index (things, i);
 		LrgFailureSheet *sheet = lrg_failure_component_get_sheet (LRG_FAILURE_COMPONENT (lrg_entity3d_get_component (thing, LRG_TYPE_FAILURE_COMPONENT)));
@@ -225,6 +229,11 @@ lrg_failure_net_make_state (LrgFailureNet *self)
 
 		if (sheet == NULL || (lrg_failure_sheet_get_n_scars (sheet) == 0 && !lrg_failure_sheet_is_gone (sheet)))
 			continue;
+		if (entries.length >= MOST_THINGS)
+		{
+			g_warning ("LrgFailureNet: more than %u things have scars; the rest are whole for who joins", MOST_THINGS);
+			break;
+		}
 		entry = entry_of (thing);
 		{
 			g_autoptr(LrgStateBuffer) buffer = lrg_state_buffer_new ();
@@ -270,8 +279,102 @@ play (LrgFailureNet *self,
 	if (panel == NULL)
 		return FALSE;
 	buffer = lrg_state_buffer_new_from_bytes (entry->what);
-	(void) _lrg_failure_sheet_put_scar (lrg_failure_component_get_sheet (panel), entry->layer, buffer);
+	if (entry->whole)
+	{
+		g_autoptr(GError) error = NULL;
+
+		/* asking again would bring the same: the levels differ */
+		if (!lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (lrg_failure_component_get_sheet (panel)), buffer, &error))
+			g_debug ("LrgFailureNet: \"%s\" stays as it is: %s", entry->name, error != NULL ? error->message : "its state makes no sense");
+	}
+	else if (!_lrg_failure_sheet_put_scar (lrg_failure_component_get_sheet (panel), entry->layer, buffer))
+		self->missing = TRUE;
 	return TRUE;
+}
+
+/* What waits for the thing that is called so, in its order: it is there now, or more was
+ * heard of it. */
+static void
+play_waiting (LrgFailureNet *self,
+              const gchar   *guid,
+              const gchar   *name)
+{
+	const guint state = self->n_states;
+	GQueue      of_it = G_QUEUE_INIT;
+	GList      *l;
+	Entry      *entry;
+
+	/* Taken out first: who hears of a scar may do anything, end the game or read the next
+	 * message too. */
+	for (l = self->events.head; l != NULL; )
+	{
+		GList *next = l->next;
+
+		entry = l->data;
+		if ((*guid != '\0' && g_str_equal (entry->guid, guid)) || (*name != '\0' && g_str_equal (entry->name, name)))
+		{
+			g_queue_unlink (&self->events, l);
+			g_queue_push_tail_link (&of_it, l);
+		}
+		l = next;
+	}
+	while (of_it.length > 0 && self->world != NULL && self->n_states == state)
+	{
+		if (!play (self, g_queue_peek_head (&of_it)))
+			break;
+		entry_free (g_queue_pop_head (&of_it));
+	}
+	/* a state that came meanwhile has it all */
+	while ((entry = g_queue_pop_head (&of_it)) != NULL)
+	{
+		if (self->world != NULL && self->n_states == state)
+			g_queue_push_tail (&self->events, entry);
+		else
+			entry_free (entry);
+	}
+}
+
+void
+_lrg_failure_net_arrived (LrgWorld3D  *world,
+                          LrgEntity3D *thing)
+{
+	LrgFailureNet *net = world != NULL ? g_object_get_data (G_OBJECT (world), NET_KEY) : NULL;
+
+	if (net == NULL || net->host || net->events.length == 0)
+		return;
+	{
+		g_autoptr(LrgFailureNet) keep = g_object_ref (net);
+		Entry                   *called = entry_of (thing);
+
+		play_waiting (net, called->guid, called->name);
+		entry_free (called);
+	}
+}
+
+/* those that waited longest go, when there are too many; a state waits for its things as
+ * long as it takes, and there is never more than one */
+static void
+trim_waiting (LrgFailureNet *self)
+{
+	guint  n = 0;
+	GList *l;
+
+	for (l = self->events.head; l != NULL; l = l->next)
+		n += ((Entry *) l->data)->whole ? 0u : 1u;
+	for (l = self->events.head; l != NULL && n > MOST_WAIT; )
+	{
+		GList *next = l->next;
+
+		if (!((Entry *) l->data)->whole)
+		{
+			entry_free (l->data);
+			g_queue_delete_link (&self->events, l);
+			n--;
+			/* a state has it still */
+			self->missing = TRUE;
+		}
+		l = next;
+	}
 }
 
 static gboolean
@@ -306,7 +409,7 @@ lrg_failure_net_apply (LrgFailureNet  *self,
 	kind = lrg_state_buffer_read_uint32 (in);
 	number = lrg_state_buffer_read_uint64 (in);
 	n = lrg_state_buffer_read_uint32 (in);
-	if ((kind != MESSAGE_EVENTS && kind != MESSAGE_STATE) || n > MOST || (kind == MESSAGE_EVENTS && number < n) || !lrg_state_buffer_check (in, NULL))
+	if ((kind != MESSAGE_EVENTS && kind != MESSAGE_STATE) || n > (kind == MESSAGE_STATE ? MOST_THINGS : MOST) || (kind == MESSAGE_EVENTS && number < n) || !lrg_state_buffer_check (in, NULL))
 		return refuse (&entries, error, "its head makes no sense");
 	for (i = 0; i < n; i++)
 	{
@@ -327,7 +430,9 @@ lrg_failure_net_apply (LrgFailureNet  *self,
 	}
 	if (kind == MESSAGE_STATE)
 	{
-		g_autoptr(GPtrArray) things = lrg_world3d_find_with_component (self->world, LRG_TYPE_FAILURE_COMPONENT);
+		g_autoptr(GPtrArray)     things = lrg_world3d_find_with_component (self->world, LRG_TYPE_FAILURE_COMPONENT);
+		g_autoptr(LrgFailureNet) keep = g_object_ref (self);
+		guint                    state;
 
 		/* older than what is known: it was on its way too long */
 		if (number < self->number && !self->missing)
@@ -343,52 +448,47 @@ lrg_failure_net_apply (LrgFailureNet  *self,
 			if (sheet != NULL && (lrg_failure_sheet_get_n_scars (sheet) > 0 || lrg_failure_sheet_is_gone (sheet)))
 				lrg_destructible_restore (LRG_DESTRUCTIBLE (sheet));
 		}
-		while ((entry = g_queue_pop_head (&entries)) != NULL)
-		{
-			LrgFailureComponent *panel = find_thing (self, entry);
-
-			if (panel != NULL)
-			{
-				g_autoptr(LrgStateBuffer) buffer = lrg_state_buffer_new_from_bytes (entry->what);
-
-				(void) lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (lrg_failure_component_get_sheet (panel)), buffer, NULL);
-			}
-			entry_free (entry);
-		}
+		/* what waits is older than this */
 		g_queue_clear_full (&self->events, entry_free);
+		state = ++self->n_states;
 		self->number = number;
 		self->missing = FALSE;
+		while ((entry = g_queue_pop_head (&entries)) != NULL)
+		{
+			entry->whole = TRUE;
+			/* the level ended, or a newer one was read, by who hears of it */
+			if (self->world == NULL || self->n_states != state || play (self, entry))
+				entry_free (entry);
+			else
+				g_queue_push_tail (&self->events, entry);
+		}
 		return TRUE;
 	}
-	/* events: those that are known already are not played twice, a gap is told of */
+	/* Events: those that are known already are not played twice, a gap is told of.  In their
+	 * order; what is about a thing that is not there yet waits.  A handler may end the
+	 * level or read another message in the middle of it. */
 	{
-		guint64 each = number - n;
+		g_autoptr(LrgFailureNet) keep = g_object_ref (self);
+		guint64                  each = number - n;
 
 		if (each > self->number)
 			self->missing = TRUE;
 		while ((entry = g_queue_pop_head (&entries)) != NULL)
 		{
 			each++;
-			if (each <= self->number)
+			if (self->world == NULL || each <= self->number)
 			{
 				entry_free (entry);
 				continue;
 			}
 			self->number = each;
-			g_queue_push_tail (&self->events, entry);
+			play_waiting (self, entry->guid, entry->name);
+			if (self->world == NULL || play (self, entry))
+				entry_free (entry);
+			else
+				g_queue_push_tail (&self->events, entry);
 		}
+		trim_waiting (self);
 	}
-	/* in their order; what is about a thing that is not there yet waits */
-	n = self->events.length;
-	for (i = 0; i < n; i++)
-	{
-		entry = g_queue_pop_head (&self->events);
-		if (play (self, entry))
-			entry_free (entry);
-		else
-			g_queue_push_tail (&self->events, entry);
-	}
-	while (self->events.length > MOST_WAIT)
-		entry_free (g_queue_pop_head (&self->events));
 	return TRUE;
 }

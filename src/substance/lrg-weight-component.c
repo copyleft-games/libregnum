@@ -64,6 +64,8 @@ struct _LrgWeightComponent
 	guint              changes;       /* of the materials @weight was told its state with */
 	LrgWeightLink     *link;
 	guint              body;          /* the one that knows us */
+	gboolean           stale;         /* @body has to be told anew */
+	gboolean           weighed;       /* @body has its mass from a link that is gone */
 	LrgPhysicsShape   *shape;         /* it had when it was weighed; only compared */
 	LrgWeightSettings *settings;      /* what counts for this thing */
 	guint64            said;          /* what was said when that was found out */
@@ -355,21 +357,37 @@ lrg_weight_component_get_weight (LrgWeightComponent *self)
 static void
 changed (LrgWeightComponent *self)
 {
-	/* the body gets what is new at the next step */
+	/* the body gets what is new at the next step; which one that was is kept, for there
+	 * is more to take back from it */
+	self->weighed = self->weighed || self->link != NULL;
 	g_clear_object (&self->weight);
 	g_clear_object (&self->link);
-	self->body = LRG_PHYSICS_NO_BODY;
+	self->stale = TRUE;
 }
 
 /* ==========================================================================
  * Its body
  * ========================================================================== */
 
+/* Its body as it was made, when that is the one that got its mass from us: it goes on
+ * without. */
+static void
+take_back_mass (LrgWeightComponent *self)
+{
+	LrgEntity3D  *entity = entity_of (self);
+	LrgComponent *body = entity != NULL ? lrg_entity3d_get_component (entity, LRG_TYPE_RIGID_BODY_COMPONENT) : NULL;
+
+	if (self->body != LRG_PHYSICS_NO_BODY && (self->link != NULL || self->weighed) && body != NULL &&
+	    lrg_rigid_body_component_get_body_id (LRG_RIGID_BODY_COMPONENT (body)) == self->body)
+		lrg_rigid_body_component_rebuild (LRG_RIGID_BODY_COMPONENT (body));
+}
+
 static void
 forget_body (LrgWeightComponent *self,
              LrgDynamicsWorld   *physics)
 {
 	g_clear_object (&self->link);
+	self->stale = self->weighed = FALSE;
 	if (self->touching && physics != NULL)
 		lrg_touches_set_body (lrg_touches_get (physics), self->body, NULL, 0.0);
 	self->touching = FALSE;
@@ -543,7 +561,7 @@ client_pre_step (GObject          *client,
 	if (id != LRG_PHYSICS_NO_BODY && id == self->body && memcmp (&self->going_by, rules, sizeof *rules) != 0)
 	{
 		/* something was switched: begin with the body as it is without this */
-		const gboolean changed_it = self->link != NULL;
+		const gboolean changed_it = self->link != NULL || self->weighed;
 
 		forget_body (self, physics);
 		if (changed_it)
@@ -552,7 +570,7 @@ client_pre_step (GObject          *client,
 			return;
 		}
 	}
-	if (id != self->body)
+	if (id != self->body || self->stale)
 	{
 		/* a new body: its colliders may be others, and it is as fast as the old
 		 * one was at its balance point */
@@ -560,9 +578,14 @@ client_pre_step (GObject          *client,
 		const gboolean moves = rules->moving;
 		const gboolean touches = rules->touching;
 		const gboolean sounds = rules->impacts;
+		const gboolean weighed = id != LRG_PHYSICS_NO_BODY && id == self->body && self->weighed;
 		gfloat         v[3];
 		gfloat         w[3];
+		LrgMass        mass;
 
+		/* switched off, its body is still there */
+		if (id == LRG_PHYSICS_NO_BODY)
+			take_back_mass (self);
 		forget_body (self, physics);
 		self->going_by = *rules;
 		if (id == LRG_PHYSICS_NO_BODY)
@@ -572,6 +595,12 @@ client_pre_step (GObject          *client,
 			return;
 		if (self->weight == NULL || self->looked != hash_colliders (entity))
 			look (self);
+		/* nothing is said of what it is made of any more, or nobody knows it */
+		if (weighed && (self->weight == NULL || !lrg_weight_get_mass (self->weight, &mass)))
+		{
+			lrg_rigid_body_component_rebuild (body);
+			return;
+		}
 		if (self->weight == NULL)
 			return;
 		if (lrg_rigid_body_component_get_body_kind (body) == LRG_DYNAMICS_BODY_DYNAMIC)
@@ -665,6 +694,7 @@ lrg_weight_component_world_entered (LrgComponent *component,
 
 	self->world = world;
 	self->body = LRG_PHYSICS_NO_BODY;
+	self->stale = self->weighed = FALSE;
 	g_clear_object (&self->settings);
 	_lrg_world3d_physics_add_client (world, G_OBJECT (self), LRG_PHYSICS_CLIENT_COLLIDER, &weight_client);
 }
@@ -675,6 +705,7 @@ lrg_weight_component_world_exited (LrgComponent *component,
 {
 	LrgWeightComponent *self = LRG_WEIGHT_COMPONENT (component);
 
+	take_back_mass (self);
 	forget_body (self, lrg_world3d_get_physics (world));
 	_lrg_world3d_physics_remove_client (world, G_OBJECT (self));
 	g_clear_object (&self->settings);

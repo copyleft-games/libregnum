@@ -11,6 +11,8 @@
 #include "lrg-physics-check.h"
 #include "substance-numbers.h"
 
+#include <glib/gstdio.h>
+
 static const gdouble none[3] = { 0.0, 0.0, 0.0 };
 
 static LrgFasteningHold *
@@ -625,6 +627,7 @@ test_laws (void)
 	g_autoptr(LrgFastening) again = NULL;
 	g_auto(GStrv)           laws = NULL;
 	g_autofree gchar       *text = NULL;
+	g_autofree gchar       *folder = NULL;
 	g_autofree gchar       *path = NULL;
 	g_autoptr(LrgFasteningHold) copy = NULL;
 	g_autoptr(LrgFasteningHold) hold = NULL;
@@ -674,13 +677,16 @@ test_laws (void)
 	lrg_fastening_set_number (nail, "gone", NAN);
 	g_assert_cmpuint (lrg_fastening_get_revision (nail), >, i);
 	text = lrg_fastening_to_data (nail);
-	path = g_build_filename (g_get_tmp_dir (), "lrg-spike.fastening.yaml", NULL);
+	folder = g_dir_make_tmp ("lrg-spike-XXXXXX", &error);
+	g_assert_no_error (error);
+	path = g_build_filename (folder, "lrg-spike.fastening.yaml", NULL);
 	g_assert_true (g_file_set_contents (path, text, -1, NULL));
 	again = lrg_fastening_new_from_file (path, test_stuff, NULL, &error);
 	g_assert_no_error (error);
 	g_assert_cmpfloat (lrg_fastening_get_number (again, "head", 0.0), ==, 0.03);
 	g_assert_cmpfloat (lrg_fastening_get_number (again, "gone", 7.0), ==, 7.0);
-	remove (path);
+	g_assert_cmpint (g_unlink (path), ==, 0);
+	g_assert_cmpint (g_rmdir (folder), ==, 0);
 	g_assert_null (lrg_fastening_new_from_file ("/nowhere/at/all", NULL, NULL, &error));
 	g_assert_cmpuint (lrg_fastening_error_quark (), !=, 0);
 }

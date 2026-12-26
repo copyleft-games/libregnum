@@ -65,7 +65,7 @@ Factors: =strength= (what things bear, by what they really bear), =splinter-amou
 :END:
 =failure-panel3d= stands on an entity one can see.
 
-- *A panel* is a cube some two and a half times as wide as it is thick, or more. =made-of= names a [[file:library.org][material]] or its layers from the front (where its thin axis points) to the back: ="plaster 12 mm, brick, air 40 mm, mineral-wool 60 mm"=; who says no thickness fills the rest. Each layer has scars of its own and meets what the one before let through; one that lies on another is held by it.
+- *A panel* is a cube some two and a half times as wide as it is thick, or more. =made-of= names a [[file:library.org][material]] or its layers from the front (where its thin axis points) to the back: ="plaster 12 mm, brick, air 40 mm, mineral-wool 60 mm"=; who says no thickness fills the rest. A panel has 32 layers at most; of more, the last one is as thick as all that follow, and a warning says so. Each layer has scars of its own and meets what the one before let through; one that lies on another is held by it.
 - *Any other shape*: spheres, posts, crates, meshes made in code, =.obj= and glTF files. ="mild-steel 1 mm"= is a barrel with nothing in it, and a bullet makes two holes; ="pine"= is solid. =wall= says it for a mesh whose words do not. A glTF thing keeps the pictures, colours and parts inside its file.
 - Without =made-of= the =weight3d= of the entity says it, whose layers go from the outside in and so come on both sides. Temperature, wetness and what rust and fire took come from there too: cold steel parts, wet wood is weaker. What breaks off is weighed no longer.
 - =numbers= overrules single values.
@@ -73,6 +73,10 @@ Factors: =strength= (what things bear, by what they really bear), =splinter-amou
 Bullets of =air-gun3d=, blasts, thrown things and =lrg_failure_component_strike()= reach it. What a bullet left in a thing goes on to a =deformable3d= (dents), a =destructible-mesh3d= (its chunks lose what stayed in them) and a =destructible= (glass that bursts bursts by its chunks) on the same entity.
 
 Holes are open for bullets and eyes, from a radius of 2 cm (=body-hole=) for bodies. For the air a hole larger than its cells is an opening for sound, smoke, gas and water; smaller ones are leaks for sound and gas, and closed to smoke and water. Craters add up.
+
+A thing, or a layer of one, remembers 400 places. With the next one an eighth of them goes, those that show least among the older half. Of more cracks than 400 stars have, the oldest are not drawn. Pieces that lie somewhere stay, as many as =max-pieces=; one with a body that is a kilometre from where it broke off and still falls has left the level and is taken out.
+
+Handlers of =struck= may do anything, also take the thing out of the level: what lay behind in the same thing is not hit then. A sheet that a game holds after its thing left the level keeps its scars, and nothing hits it any more. A thing whose mesh file cannot be read is tried again when the file changes.
 
 =unfolds= is for slow motion: cracks run at their speed, a sheet bulges before it opens, rubber swings back. =inside-material= is the look of what a break lays open.
 
@@ -100,7 +104,7 @@ A block loses the share of its health that broke out of it: small ones get a cra
 :PROPERTIES:
 :CUSTOM_ID: failure-net
 :END:
-=LrgFailureNet= makes and reads bytes; the game sends them. The host says what happened, guests show the same marks; who comes late, or missed a message, asks for a state. A guest works out no scars of its own. Saves of the destruction world have all scars.
+=LrgFailureNet= makes and reads bytes; the game sends them. The host says what happened, guests show the same marks; who comes late, or missed a message, asks for a state. What is told of a thing that the guest does not have yet waits for it, so its level may still be loading when the state comes. Numbers in a message that no thing of that size can have are cut to what it can. A guest works out no scars of its own. Saves of the destruction world have all scars.
 
 #+begin_src c
 static void

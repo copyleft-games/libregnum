@@ -29,7 +29,29 @@ struct _LrgConditionSurface
 	guint              height;
 	guint32           *texels;       /* spot by pixel, NULL without */
 	LrgConditionLevel *levels[18];   /* 2^i spots; the last one has all */
+	gsize              finder;       /* Finder, made when somebody first asks for a place */
 };
+
+/* All spots by the box they lie in, so that the nearest one is found without going
+ * through all of them. */
+typedef struct
+{
+	gfloat   low[3];
+	gfloat   size;                   /* m of a box */
+	gint     n[3];                   /* boxes each way */
+	guint   *first;                  /* of each box in @spots, and the end */
+	guint32 *spots;                  /* by box, in each of them by number */
+} Finder;
+
+static void
+finder_free (Finder *finder)
+{
+	if (finder == NULL)
+		return;
+	g_free (finder->first);
+	g_free (finder->spots);
+	g_free (finder);
+}
 
 #define FINEST 17
 
@@ -72,6 +94,7 @@ lrg_condition_surface_finalize (GObject *object)
 	for (i = 0; i < G_N_ELEMENTS (self->levels); i++)
 		level_free (self->levels[i]);
 	g_free (self->texels);
+	finder_free ((Finder *) self->finder);
 	G_OBJECT_CLASS (lrg_condition_surface_parent_class)->finalize (object);
 }
 
@@ -1115,29 +1138,136 @@ lrg_condition_surface_get_cell (LrgConditionSurface *self,
 	return TRUE;
 }
 
+/* Which box a place is in, or the one at the edge that is nearest to it. */
+static gint
+finder_box (const Finder *finder,
+            const gfloat *position,
+            guint         axis)
+{
+	return (gint) CLAMP ((position[axis] - finder->low[axis]) / finder->size, 0.0f, (gfloat) (finder->n[axis] - 1));
+}
+
+static gsize
+finder_index (const Finder *finder,
+              gint          x,
+              gint          y,
+              gint          z)
+{
+	return ((gsize) z * (gsize) finder->n[1] + (gsize) y) * (gsize) finder->n[0] + (gsize) x;
+}
+
+static Finder *
+finder_new (LrgConditionSurface *self)
+{
+	const gfloat *p = self->levels[FINEST]->position;
+	Finder       *finder = g_new0 (Finder, 1);
+	gfloat        high[3];
+	gsize         boxes;
+	guint         i;
+	guint         k;
+
+	for (k = 0; k < 3; k++)
+		finder->low[k] = high[k] = p[k];
+	for (i = 1; i < self->n; i++)
+		for (k = 0; k < 3; k++)
+		{
+			finder->low[k] = MIN (finder->low[k], p[3 * i + k]);
+			high[k] = MAX (high[k], p[3 * i + k]);
+		}
+	/* a spot or two in each that has any; and most of a hollow thing is empty, so larger
+	 * ones until there are not many more boxes than spots */
+	finder->size = (gfloat) MAX (1.5 * sqrt (self->area / self->n), 1e-6);
+	for (;;)
+	{
+		gdouble all = 1.0;
+
+		for (k = 0; k < 3; k++)
+			all *= floor ((high[k] - finder->low[k]) / finder->size) + 1.0;
+		if (all <= 4.0 * self->n + 8.0)
+			break;
+		finder->size *= 1.25f;
+	}
+	for (k = 0; k < 3; k++)
+		finder->n[k] = (gint) ((high[k] - finder->low[k]) / finder->size) + 1;
+	boxes = (gsize) finder->n[0] * (gsize) finder->n[1] * (gsize) finder->n[2];
+	finder->first = g_new0 (guint, boxes + 1);
+	finder->spots = g_new (guint32, self->n);
+	/* counted, summed, and filled from behind, which leaves @first at the beginnings */
+	for (i = 0; i < self->n; i++)
+		finder->first[finder_index (finder, finder_box (finder, p + 3 * i, 0), finder_box (finder, p + 3 * i, 1), finder_box (finder, p + 3 * i, 2))]++;
+	for (i = 1; i <= boxes; i++)
+		finder->first[i] += finder->first[i - 1];
+	for (i = self->n; i-- > 0;)
+		finder->spots[--finder->first[finder_index (finder, finder_box (finder, p + 3 * i, 0), finder_box (finder, p + 3 * i, 1), finder_box (finder, p + 3 * i, 2))]] = i;
+	return finder;
+}
+
 guint
 lrg_condition_surface_find_cell (LrgConditionSurface *self,
                                  const gfloat        *position)
 {
-	const gfloat *p;
+	const Finder *finder;
+	const gfloat *all;
 	gfloat        nearest = G_MAXFLOAT;
 	guint         best = 0;
-	guint         i;
+	gint          at[3];
+	gint          most;
+	gint          ring;
+	guint         k;
 
 	g_return_val_if_fail (LRG_IS_CONDITION_SURFACE (self), 0);
 	g_return_val_if_fail (position != NULL, 0);
 
-	p = self->levels[FINEST]->position;
-	for (i = 0; i < self->n; i++, p += 3)
+	if (!isfinite (position[0]) || !isfinite (position[1]) || !isfinite (position[2]))
+		return 0;
+	if (g_once_init_enter (&self->finder))
+		g_once_init_leave (&self->finder, (gsize) finder_new (self));
+	finder = (const Finder *) self->finder;
+	all = self->levels[FINEST]->position;
+	for (k = 0; k < 3; k++)
+		at[k] = finder_box (finder, position, k);
+	most = MAX (finder->n[0], MAX (finder->n[1], finder->n[2]));
+	/* the box it is in, those around that, and so on */
+	for (ring = 0; ring < most; ring++)
 	{
-		const gfloat d = (p[0] - position[0]) * (p[0] - position[0]) + (p[1] - position[1]) * (p[1] - position[1])
-		                 + (p[2] - position[2]) * (p[2] - position[2]);
+		const gfloat safe = 0.999f * (gfloat) (ring - 1) * finder->size;
+		gint         x;
+		gint         y;
+		gint         z;
 
-		if (d < nearest)
-		{
-			nearest = d;
-			best = i;
-		}
+		/* what is in this ring is at least so far away; one as near with a smaller number
+		 * would still count */
+		if (ring > 1 && nearest < safe * safe)
+			break;
+		for (z = MAX (at[2] - ring, 0); z <= MIN (at[2] + ring, finder->n[2] - 1); z++)
+			for (y = MAX (at[1] - ring, 0); y <= MIN (at[1] + ring, finder->n[1] - 1); y++)
+			{
+				const gboolean side = ABS (z - at[2]) == ring || ABS (y - at[1]) == ring;
+
+				/* inside of the ring only its two ends are new */
+				for (x = at[0] - ring; x <= at[0] + ring; x += side || ring == 0 ? 1 : 2 * ring)
+				{
+					gsize box;
+					guint i;
+
+					if (x < 0 || x >= finder->n[0])
+						continue;
+					box = finder_index (finder, x, y, z);
+					for (i = finder->first[box]; i < finder->first[box + 1]; i++)
+					{
+						const guint   cell = finder->spots[i];
+						const gfloat *p = all + 3 * (gsize) cell;
+						const gfloat  d = (p[0] - position[0]) * (p[0] - position[0]) + (p[1] - position[1]) * (p[1] - position[1])
+						                 + (p[2] - position[2]) * (p[2] - position[2]);
+
+						if (d < nearest || (d == nearest && cell < best))
+						{
+							nearest = d;
+							best = cell;
+						}
+					}
+				}
+			}
 	}
 	return best;
 }
@@ -1193,6 +1323,13 @@ lrg_condition_surface_get_memory (LrgConditionSurface *self)
 
 	if (self->texels != NULL)
 		bytes += sizeof (guint32) * self->width * self->height;
+	if (self->finder != 0)
+	{
+		const Finder *finder = (const Finder *) self->finder;
+
+		bytes += sizeof *finder + sizeof (guint32) * self->n
+		         + sizeof (guint) * ((gsize) finder->n[0] * (gsize) finder->n[1] * (gsize) finder->n[2] + 1);
+	}
 	for (i = 0; i < G_N_ELEMENTS (self->levels); i++)
 		if (self->levels[i] != NULL)
 			bytes += sizeof (LrgConditionLevel) + sizeof (LrgConditionSlope) + 55 * (gsize) self->levels[i]->n + 32 * (gsize) self->levels[i]->n_links;

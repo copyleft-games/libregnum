@@ -13,6 +13,9 @@
 
 G_BEGIN_DECLS
 
+/* layers a sheet can have; a "made-of" that names more is made to fit by who reads it */
+#define FAILURE_SHEET_MAX_LAYERS (32u)
+
 /* A place where something happened, in the frame of the panel. */
 typedef struct
 {
@@ -202,6 +205,10 @@ G_GNUC_INTERNAL
 gboolean _lrg_failure_sheet_put_scar (LrgFailureSheet *self,
                                       guint            index,
                                       LrgStateBuffer  *buffer);
+/* Who it asks for its numbers goes: somebody may still hold the sheet.  It keeps its scars,
+ * and nothing hits it any more. */
+G_GNUC_INTERNAL
+void _lrg_failure_sheet_detach (LrgFailureSheet *self);
 /* with @guest a hit is worked out and leaves nothing: another one says what happens */
 G_GNUC_INTERNAL
 void _lrg_failure_sheet_set_guest (LrgFailureSheet *self,

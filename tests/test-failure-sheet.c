@@ -845,6 +845,59 @@ test_cloud (void)
 	}
 }
 
+/* Cracks are held against each other: of far too many the oldest ones are not drawn. */
+static void
+test_crazed (void)
+{
+	g_autoptr(LrgFailureSettings) rules = lrg_failure_settings_new ();
+	guint                         found[2] = { 0, 0 };
+	guint                         s;
+
+	lrg_failure_settings_set_all (rules, LRG_FAILURE_SWITCH_ON);
+	lrg_failure_settings_set_constant (rules, "crack-most", 48.0);
+	lrg_failure_settings_set_constant (rules, "crack-count", 100.0);
+	for (s = 0; s < 2; s++)
+	{
+		const guint                n = s == 0 ? 30 : LRG_FAILURE_SHEET_MAX_SCARS;
+		g_autoptr(LrgFailureSheet) pane = lrg_failure_sheet_new ("pane", 4.0, 4.0, 0.002, ask_stuff, (gpointer) &stuff_glass);
+		LrgMeshData               *mesh;
+		const guint32             *corners;
+		const gfloat              *places;
+		const gchar               *name = NULL;
+		gsize                      first = 0;
+		gsize                      count = 0;
+		gsize                      size;
+		guint                      i;
+
+		lrg_failure_sheet_set_settings (pane, rules);
+		for (i = 0; i < n; i++)
+		{
+			/* the first thirty on the left, all others on the right */
+			const gdouble at[2] = { i < 30 ? -1.5 : 0.3 + 0.08 * (i % 20u), -1.5 + (i < 30 ? 0.1 * i : 0.15 * (i / 20u)) };
+			const gdouble way[3] = { 0.0, 0.0, -1.0 };
+			LrgLoad       load;
+
+			lrg_load_init_projectile (&load, LRG_LOAD_NOSE_ROUND, 0.00037, 0.0045, 200.0, 1e10);
+			load.seed = i;
+			g_assert_true (lrg_failure_sheet_strike (pane, &load, at, way, NULL));
+		}
+		g_assert_cmpuint (lrg_failure_sheet_get_n_scars (pane), ==, n);
+		mesh = lrg_failure_sheet_make_mesh (pane, 1.0);
+		for (i = 0; i < lrg_mesh_data_get_n_submeshes (mesh) && g_strcmp0 (name, "crack") != 0; i++)
+			g_assert_true (lrg_mesh_data_get_submesh (mesh, i, &name, NULL, &first, &count));
+		g_assert_cmpstr (name, ==, "crack");
+		corners = lrg_mesh_data_get_indices (mesh, &size);
+		places = lrg_mesh_data_get_positions (mesh, &size);
+		for (i = (guint) first; i < first + count; i++)
+			found[s] += places[3u * corners[i]] < -1.0f ? 1u : 0u;
+		lrg_mesh_data_free (mesh);
+	}
+	/* the edges of what is broken out have that slot too */
+	g_test_message ("%u corners of cracks on the left, %u with all the others", found[0], found[1]);
+	g_assert_cmpuint (found[0], >, 1000);
+	g_assert_cmpuint (100u * found[1], <, found[0]);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -865,5 +918,6 @@ main (int   argc,
 	g_test_add_func ("/failure-sheet/own-material", test_own_material);
 	g_test_add_func ("/failure-sheet/dark", test_dark);
 	g_test_add_func ("/failure-sheet/cloud", test_cloud);
+	g_test_add_func ("/failure-sheet/crazed", test_crazed);
 	return g_test_run ();
 }

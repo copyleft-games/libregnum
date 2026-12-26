@@ -624,6 +624,122 @@ test_save (void)
 	}
 }
 
+#define FLOOR_FORMAT "(yddddda(iiayayayayay)a(dddddddddyyu))"
+
+static gboolean
+load_parts (LrgBloodFloor   *floor,
+            GVariantBuilder *tiles,
+            GVariantBuilder *stains)
+{
+	g_autoptr(GVariant) all = g_variant_ref_sink (g_variant_new (FLOOR_FORMAT, (guchar) 1, 0.0, 0.0, 0.0, 0.0, 0.0, tiles, stains));
+	g_autoptr(GBytes)   bytes = g_variant_get_data_as_bytes (all);
+
+	return lrg_blood_floor_load (floor, bytes, NULL);
+}
+
+/* A save that nobody wrote: a stain of a kilometre would be gone through for minutes with
+ * the first rain, and two tiles of one place counted twice. */
+static void
+test_load_limits (void)
+{
+	static const struct { gdouble u; gdouble half; guint kind; gboolean good; } marks[] = {
+		{ 0.1, 0.004, 0, TRUE }, { 0.1, 1e4, 0, FALSE }, { 0.1, 0.0, 0, FALSE }, { 1e30, 0.004, 0, FALSE }, { 0.1, 1e4, 1, FALSE }, { 0.1, -1.0, 0, FALSE }
+	};
+	g_autoptr(LrgBloodFloor) floor = lrg_blood_floor_new (origin, up);
+	const gfloat             at[3] = { 0.3f, 0.0f, 0.3f };
+	GVariantBuilder          tiles;
+	GVariantBuilder          stains;
+	guint                    i;
+
+	for (i = 0; i < G_N_ELEMENTS (marks); i++)
+	{
+		g_variant_builder_init (&tiles, G_VARIANT_TYPE ("a(iiayayayayay)"));
+		g_variant_builder_init (&stains, G_VARIANT_TYPE ("a(dddddddddyyu)"));
+		g_variant_builder_add (&stains, "(dddddddddyyu)", marks[i].u, 0.1, marks[i].half, marks[i].half, 0.0, 1e-3, 1e-3, 0.0, 1.0, (guchar) marks[i].kind, (guchar) 0, 1u);
+		g_assert_cmpint (load_parts (floor, &tiles, &stains), ==, marks[i].good);
+	}
+	lrg_blood_floor_pour (floor, at, 0.01, 1e-6);
+	{
+		g_autoptr(GBytes)       bytes = lrg_blood_floor_save (floor);
+		g_autoptr(GVariant)     all = g_variant_ref_sink (g_variant_new_from_bytes (G_VARIANT_TYPE (FLOOR_FORMAT), bytes, FALSE));
+		g_autoptr(GVariant)     list = g_variant_get_child_value (all, 6);
+		g_autoptr(GVariant)     tile = g_variant_get_child_value (list, 0);
+
+		for (i = 1; i < 3; i++)
+		{
+			guint k;
+
+			g_variant_builder_init (&tiles, G_VARIANT_TYPE ("a(iiayayayayay)"));
+			g_variant_builder_init (&stains, G_VARIANT_TYPE ("a(dddddddddyyu)"));
+			for (k = 0; k < i; k++)
+				g_variant_builder_add_value (&tiles, tile);
+			g_assert_cmpint (load_parts (floor, &tiles, &stains), ==, i == 1);
+		}
+	}
+}
+
+/* There is room for so many tiles; what was washed away gives its own back, and when all
+ * are taken the oldest goes, never what lies there since just now. */
+static void
+test_reuse (void)
+{
+	g_autoptr(LrgBloodFloor) floor = lrg_blood_floor_new (origin, up);
+	const gfloat             fall[3] = { 0.0f, -3.0f, 0.0f };
+	const gfloat             middle[3] = { 25.0f, 0.0f, 25.0f };
+	gfloat                   corner[3];
+	gfloat                   last[3] = { 0.0f, 0.0f, 0.0f };
+	gboolean                 found = FALSE;
+	guint                    most;
+	guint                    i;
+
+	for (i = 0; i < 1000; i++)
+	{
+		last[0] = 1.28f * (gfloat) (i % 40) + 0.3f;
+		last[2] = 1.28f * (gfloat) (i / 40) + 0.3f;
+		lrg_blood_floor_add_drop (floor, last, fall, 5e-8);
+	}
+	most = lrg_blood_floor_get_n_tiles (floor);
+	g_assert_cmpuint (most, <=, 256);
+	for (i = 0; i < most && !found; i++)
+	{
+		g_assert_true (lrg_blood_floor_get_tile (floor, i, corner, NULL, NULL));
+		found = last[0] >= corner[0] - 0.65f && last[0] <= corner[0] + 0.65f && last[2] >= corner[2] - 0.65f && last[2] <= corner[2] + 0.65f;
+	}
+	g_assert_true (found);
+	check_sum (floor);
+	for (i = 0; i < 100; i++)
+		lrg_blood_floor_rain (floor, middle, 100.0, 0.01);
+	for (i = 0; i < 20; i++)
+		lrg_blood_floor_advance (floor, 1.0);
+	g_test_message ("%u tiles and %u stains after the rain, of %u", lrg_blood_floor_get_n_tiles (floor), lrg_blood_floor_get_n_stains (floor), most);
+	g_assert_cmpuint (lrg_blood_floor_get_n_tiles (floor), ==, 0);
+	g_assert_cmpuint (lrg_blood_floor_get_n_stains (floor), ==, 0);
+	check_sum (floor);
+}
+
+/* A picture is painted again when its version is another one: not for ever, once all is dry. */
+static void
+test_still (void)
+{
+	g_autoptr(LrgBloodFloor) floor = lrg_blood_floor_new (origin, up);
+	const gfloat             at[3] = { 0.3f, 0.0f, 0.3f };
+	const gfloat             fall[3] = { 0.0f, -4.0f, 0.0f };
+	guint                    first = 0;
+	guint                    second = 0;
+	guint                    i;
+
+	lrg_blood_floor_add_drop (floor, at, fall, 20e-9);
+	lrg_blood_floor_pour (floor, at, 0.02, 2e-6);
+	for (i = 0; i < 400; i++)
+		lrg_blood_floor_advance (floor, 3600.0);
+	g_assert_true (lrg_blood_floor_get_tile (floor, 0, NULL, NULL, &first));
+	/* it is looked at again every twenty seconds */
+	for (i = 0; i < 200; i++)
+		lrg_blood_floor_advance (floor, 1.0);
+	g_assert_true (lrg_blood_floor_get_tile (floor, 0, NULL, NULL, &second));
+	g_assert_cmpuint (first, ==, second);
+}
+
 /* Rain takes it away: fresh blood first, what has set last; on a wall as on a floor. */
 static void
 test_rain (void)
@@ -753,6 +869,9 @@ main (int    argc,
 	g_test_add_func ("/blood/steps", test_steps);
 	g_test_add_func ("/blood/odd", test_odd);
 	g_test_add_func ("/blood/save", test_save);
+	g_test_add_func ("/blood/load-limits", test_load_limits);
+	g_test_add_func ("/blood/reuse", test_reuse);
+	g_test_add_func ("/blood/still", test_still);
 	g_test_add_func ("/blood/picture", test_picture);
 	return g_test_run ();
 }

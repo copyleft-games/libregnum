@@ -49,12 +49,18 @@ typedef struct
 {
 	LrgConditionStore          *store;
 	LrgConditionWorldComponent *level;     /* of those there are the first; may be NULL */
+	GQueue                      levels;    /* all of them, not owned: they go before the world */
 	gdouble                     time;      /* s of the world of the things */
+	gdouble                     given;     /* the time of the store after the last step */
 	gdouble                     stepped;   /* when, by the clock of the level */
 	gboolean                    told;      /* the store knows the weather */
 	GHashTable                 *rooms;     /* number of a room of the air: Room */
 	LrgConditionSettings       *project;   /* what its file says, or NULL */
 } Shared;
+
+/* how often the numbers of a level were others: things look at it in each frame, so it is
+ * one for all levels and not to be asked for by world */
+static gint settled;
 
 /* a room with weather of its own */
 typedef struct
@@ -104,6 +110,7 @@ shared_free (gpointer data)
 	Shared *shared = data;
 
 	g_clear_object (&shared->store);
+	g_queue_clear (&shared->levels);
 	g_clear_pointer (&shared->rooms, g_hash_table_unref);
 	g_clear_object (&shared->project);
 	g_free (shared);
@@ -117,6 +124,7 @@ shared_of (LrgWorld3D *world)
 	if (shared == NULL)
 	{
 		shared = g_new0 (Shared, 1);
+		g_queue_init (&shared->levels);
 		shared->stepped = -1.0;
 		g_object_set_data_full (G_OBJECT (world), IN_WORLD, shared, shared_free);
 	}
@@ -148,6 +156,19 @@ settings_of_level (const Shared *shared)
 	return settings;
 }
 
+/* The level has other numbers: for the store, and for things that joined it before. */
+static void
+settle_level (Shared *shared)
+{
+	g_autoptr(LrgConditionSettings) settings = NULL;
+
+	g_atomic_int_inc (&settled);
+	if (shared->store == NULL)
+		return;
+	settings = settings_of_level (shared);
+	lrg_condition_store_set_settings (shared->store, settings);
+}
+
 void
 _lrg_condition_enter_project (LrgWorld3D  *world,
                               const gchar *text,
@@ -170,12 +191,7 @@ _lrg_condition_enter_project (LrgWorld3D  *world,
 		if (shared->project == NULL)
 			g_warning ("%s: condition block ignored: %s", called, error->message);
 	}
-	if (shared->store != NULL)
-	{
-		g_autoptr(LrgConditionSettings) settings = settings_of_level (shared);
-
-		lrg_condition_store_set_settings (shared->store, settings);
-	}
+	settle_level (shared);
 }
 
 void
@@ -183,6 +199,8 @@ _lrg_condition_forget (LrgWorld3D *world)
 {
 	g_object_set_data (G_OBJECT (world), IN_WORLD, NULL);
 }
+
+#define IDS "lrg-condition-ids"
 
 static LrgConditionStore *
 shared_store (Shared *shared)
@@ -195,7 +213,11 @@ shared_store (Shared *shared)
 		if (shared->level != NULL)
 			shared->time = shared->level->time;
 		shared->store = lrg_condition_store_new (kinds, shared->time);
+		shared->given = _lrg_condition_store_get_time (shared->store);
 		lrg_condition_store_set_settings (shared->store, settings);
+		/* number: the component that has it, not owned; on the store, which each of them
+		 * holds for as long as it is in there */
+		g_object_set_data_full (G_OBJECT (shared->store), IDS, g_hash_table_new (NULL, NULL), (GDestroyNotify) g_hash_table_unref);
 		shared->told = FALSE;
 	}
 	return shared->store;
@@ -231,6 +253,9 @@ shared_step (Shared     *shared,
 		lrg_condition_store_set_weather (shared->store, 0, &weather);
 		shared->told = TRUE;
 	}
+	/* a game loaded another world into the store, or the host did: it is that time now */
+	if (_lrg_condition_store_get_time (shared->store) < shared->given)
+		shared->time = _lrg_condition_store_get_time (shared->store);
 	shared->time += MAX (delta, 0.0f) * (level != NULL ? level->speed : 1.0);
 	camera = lrg_world3d_get_active_camera (world);
 	if (LRG_IS_CAMERA3D (camera))
@@ -243,6 +268,7 @@ shared_step (Shared     *shared,
 		seen = TRUE;
 	}
 	lrg_condition_store_update (shared->store, shared->time, seen ? eye : NULL, seen ? 3 : 0);
+	shared->given = _lrg_condition_store_get_time (shared->store);
 }
 
 /* ==========================================================================
@@ -260,23 +286,26 @@ lrg_condition_world_component_get_store (LrgConditionWorldComponent *self)
 	return world != NULL ? shared_of (world)->store : NULL;
 }
 
+/* @level says from now on what the weather is like and what is remembered. */
+static void
+level_counts (Shared                     *shared,
+              LrgConditionWorldComponent *level)
+{
+	shared->level = level;
+	shared->told = FALSE;
+	settle_level (shared);
+}
+
 static void
 lrg_condition_world_component_world_entered (LrgComponent *component,
                                              LrgWorld3D   *world)
 {
 	Shared *shared = shared_of (world);
 
+	g_queue_push_tail (&shared->levels, component);
 	/* the first one counts */
-	if (shared->level != NULL)
-		return;
-	shared->level = LRG_CONDITION_WORLD_COMPONENT (component);
-	shared->told = FALSE;
-	if (shared->store != NULL)
-	{
-		g_autoptr(LrgConditionSettings) settings = settings_of_level (shared);
-
-		lrg_condition_store_set_settings (shared->store, settings);
-	}
+	if (shared->level == NULL)
+		level_counts (shared, LRG_CONDITION_WORLD_COMPONENT (component));
 }
 
 static void
@@ -285,10 +314,14 @@ lrg_condition_world_component_world_exited (LrgComponent *component,
 {
 	Shared *shared = shared_of (world);
 
+	g_queue_remove (&shared->levels, component);
 	if (shared->level != LRG_CONDITION_WORLD_COMPONENT (component))
 		return;
 	shared->level = NULL;
 	shared->told = FALSE;
+	/* the next one has waited for that */
+	if (shared->levels.head != NULL)
+		level_counts (shared, shared->levels.head->data);
 }
 
 static void
@@ -331,9 +364,14 @@ lrg_condition_world_component_save (LrgSaveable     *saveable,
 	gsize             size;
 	gconstpointer     data;
 
-	(void) error;
-	if (bytes == NULL)
+	/* what is not there was not remembered: lrg_condition_world_component_load() */
+	if (shared == NULL || shared->store == NULL)
 		return TRUE;
+	if (bytes == NULL)
+	{
+		g_set_error_literal (error, LRG_CONDITION_ERROR, LRG_CONDITION_ERROR_FULL, "more is remembered than a save can hold");
+		return FALSE;
+	}
 	data = g_bytes_get_data (bytes, &size);
 	text = g_base64_encode (data, size);
 	lrg_save_context_write_double (context, "time", shared->time);
@@ -353,9 +391,19 @@ lrg_condition_world_component_load (LrgSaveable     *saveable,
 	g_autoptr(GBytes)  bytes = NULL;
 	gsize              size;
 
-	/* nothing was remembered then */
-	if (shared == NULL || text == NULL)
+	if (shared == NULL)
 		return TRUE;
+	if (text == NULL)
+	{
+		/* nothing was remembered then: what has happened since goes */
+		if (shared->store != NULL)
+		{
+			_lrg_condition_store_forget (shared->store, shared->level->time);
+			shared->time = shared->level->time;
+			shared->told = FALSE;
+		}
+		return TRUE;
+	}
 	if (!isfinite (time))
 	{
 		g_set_error_literal (error, LRG_CONDITION_ERROR, LRG_CONDITION_ERROR_CORRUPT, "conditions without the time they are of");
@@ -430,12 +478,8 @@ lrg_condition_world_component_set_property (GObject      *object,
 	if (shared == NULL)
 		return;
 	shared->told = FALSE;
-	if (other && shared->store != NULL)
-	{
-		g_autoptr(LrgConditionSettings) settings = settings_of_level (shared);
-
-		lrg_condition_store_set_settings (shared->store, settings);
-	}
+	if (other)
+		settle_level (shared);
 }
 
 static void
@@ -561,8 +605,12 @@ struct _LrgConditionComponent
 	gdouble            shelter;
 	guint              spots;
 	guint32            id;
+	guint              path;       /* the hash that @id was made of */
+	gboolean           showing;    /* somebody's painter has it just now */
+	gboolean           leaves;     /* it was told to leave() meanwhile */
 	LrgConditionStore *store;      /* that knows it */
 	guint              generation; /* of the parts, when they were asked last */
+	gint               settled;    /* of the level, likewise */
 	gboolean           asked;
 	gdouble            born;       /* when it first took part; NAN before */
 	LrgConditionSettings *mine;     /* what the parts said then */
@@ -630,15 +678,43 @@ surface_of (LrgConditionComponent *self,
 	return lrg_condition_surface_new_mesh (positions, n_floats, lrg_mesh_data_get_uvs (mesh, NULL), indices, n_indices, self->spots, NULL);
 }
 
+/* The number of a thing is that of its path, so that a save finds it again.  Two things may
+ * have the same path, and two paths the same number: who comes second takes the next one
+ * that is free, or both would be one thing. */
+static void
+take_id (LrgConditionComponent *self,
+         LrgEntity3D           *entity)
+{
+	GHashTable       *ids = g_object_get_data (G_OBJECT (self->store), IDS);
+	g_autofree gchar *path = lrg_entity3d_get_path (entity);
+	const guint       hash = path != NULL ? g_str_hash (path) : 0;
+
+	/* one that was away takes the one it had */
+	if (self->path != hash || self->id == 0 || g_hash_table_contains (ids, GUINT_TO_POINTER (self->id)))
+		for (self->id = hash; g_hash_table_contains (ids, GUINT_TO_POINTER (self->id)); self->id++)
+			;
+	self->path = hash;
+	g_hash_table_insert (ids, GUINT_TO_POINTER (self->id), self);
+}
+
 static void
 leave (LrgConditionComponent *self)
 {
+	/* a painter that changes the thing it paints: when the picture is done */
+	if (self->showing)
+	{
+		self->leaves = TRUE;
+		return;
+	}
 	g_clear_pointer (&self->skin, _lrg_condition_skin_free);
 	g_clear_pointer (&self->aged_look, g_free);
 	g_clear_object (&self->of);
 	/* what was remembered stays, for when it comes back */
 	if (self->store != NULL)
+	{
 		lrg_condition_store_remove (self->store, self->id, FALSE);
+		g_hash_table_remove (g_object_get_data (G_OBJECT (self->store), IDS), GUINT_TO_POINTER (self->id));
+	}
 	g_clear_object (&self->store);
 	g_clear_object (&self->mine);
 	g_clear_object (&self->surface);
@@ -652,8 +728,8 @@ join (LrgConditionComponent *self,
 	LrgEntity3D                     *entity = lrg_component_get_entity (LRG_COMPONENT (self));
 	Shared                          *shared = shared_of (world);
 	g_autoptr(LrgConditionSettings)  own = NULL;
+	g_autoptr(LrgConditionSettings)  levels = NULL;
 	g_autoptr(LrgConditionSettings)  mine = NULL;
-	g_autofree gchar                *path = NULL;
 	LrgConditionThing                thing = { 0 };
 
 	if ((self->kinds != NULL && *self->kinds != '\0') || (self->settings != NULL && *self->settings != '\0'))
@@ -662,7 +738,11 @@ join (LrgConditionComponent *self,
 		settings_overlay (own, self->kinds, self->settings);
 	}
 	/* no store, no shape and no material for what is off */
-	mine = _lrg_condition_settings_for (own, G_OBJECT (entity));
+	else
+	{
+		levels = settings_of_level (shared);
+	}
+	mine = _lrg_condition_settings_for (own != NULL ? own : levels, G_OBJECT (entity));
 	if (mine == NULL)
 	{
 		leave (self);
@@ -676,11 +756,10 @@ join (LrgConditionComponent *self,
 	{
 		self->store = g_object_ref (shared_store (shared));
 		self->surface = surface_of (self, entity);
-		if (isnan (self->born))
-			self->born = shared->time;
+		take_id (self, entity);
 	}
-	path = lrg_entity3d_get_path (entity);
-	self->id = path != NULL ? g_str_hash (path) : 0;
+	/* the time goes back when an older save is loaded */
+	self->born = isnan (self->born) ? shared->time : MIN (self->born, shared->time);
 	thing.surface = self->surface;
 	thing.area = 1.0;
 	thing.settings = own;
@@ -976,17 +1055,39 @@ ask_age (LrgConditionComponent *self,
 	}
 }
 
+/* Until look_done() nothing that is looked at goes away or changes. */
+static void
+look_begins (LrgConditionComponent *self)
+{
+	g_object_ref (self);
+	self->showing = TRUE;
+}
+
+static void
+look_done (LrgConditionComponent *self)
+{
+	self->showing = FALSE;
+	if (self->leaves)
+	{
+		self->leaves = FALSE;
+		leave (self);
+	}
+	g_object_unref (self);
+}
+
 static void
 show (LrgConditionComponent *self,
       LrgEntity3D           *entity,
       gdouble                now)
 {
+	look_begins (self);
 	self->seen = _lrg_condition_shows_of (entity, self->shows, &self->strength);
 	self->look_of = self->seen != LRG_CONDITION_SHOWS_NOTHING ? lrg_condition_store_look (self->store, self->id) : NULL;
 	ask_age (self, entity, now);
 	if (self->look_of != NULL || self->skin != NULL)
 		_lrg_condition_skin_update (&self->skin, entity, self->surface, self->look_of, now, look_at, self);
 	looked (self);
+	look_done (self);
 }
 
 LrgConditionShows
@@ -1029,15 +1130,18 @@ lrg_condition_component_look_at (LrgConditionComponent *self,
 	memset (look, 0, sizeof *look);
 	look->roughness = 1.0f;
 	entity = lrg_component_get_entity (LRG_COMPONENT (self));
-	if (self->store == NULL || entity == NULL || !lrg_math3d_invert (self->at, back))
+	/* nor from its own painter */
+	if (self->showing || self->store == NULL || entity == NULL || !lrg_math3d_invert (self->at, back))
 		return FALSE;
 	self->seen = _lrg_condition_shows_of (entity, self->shows, &self->strength);
 	self->look_of = self->seen != LRG_CONDITION_SHOWS_NOTHING ? lrg_condition_store_look (self->store, self->id) : NULL;
 	if (self->look_of == NULL)
 		return FALSE;
 	lrg_math3d_transform_point (back, position, local);
+	look_begins (self);
 	look_at (self, self->surface != NULL ? lrg_condition_surface_find_cell (self->surface, local) : 0, look);
 	looked (self);
+	look_done (self);
 	return TRUE;
 }
 
@@ -1088,8 +1192,9 @@ lrg_condition_component_update (LrgComponent *component,
 
 	if (world == NULL || entity == NULL)
 		return;
-	if (!self->asked || self->generation != lrg_substance_parts_get_generation ())
+	if (!self->asked || self->generation != lrg_substance_parts_get_generation () || self->settled != g_atomic_int_get (&settled))
 	{
+		self->settled = g_atomic_int_get (&settled);
 		self->generation = lrg_substance_parts_get_generation ();
 		join (self, world);
 		self->asked = TRUE;
@@ -1101,6 +1206,9 @@ lrg_condition_component_update (LrgComponent *component,
 	if (self->store == NULL)
 		return;
 	show (self, entity, lrg_world3d_get_time (world));
+	/* its painter may have changed it */
+	if (self->store == NULL)
+		return;
 	lrg_entity3d_get_world_matrix (entity, now);
 	if (memcmp (now, self->at, sizeof now) == 0)
 		return;
@@ -1177,7 +1285,8 @@ lrg_condition_component_happen (LrgConditionComponent *self,
 	g_return_val_if_fail (LRG_IS_CONDITION_COMPONENT (self), 0.0);
 	g_return_val_if_fail (name != NULL, 0.0);
 
-	if (self->store == NULL)
+	/* a painter only looks */
+	if (self->store == NULL || self->showing)
 		return 0.0;
 	if (position != NULL)
 	{

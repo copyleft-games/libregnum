@@ -85,14 +85,52 @@ Time may be given in any pieces, a sixtieth of a second or a month; it is cut up
 :PROPERTIES:
 :CUSTOM_ID: substance-change3d
 :END:
-=change3d= (=LrgChangeComponent=) works once =change= is [[file:parts.org][switched on]]. It has =rule-path=, =shape= (0 plate, 1 layer, 2 bar, 3 ball), =size=, =cells=, =temperature= (0: that of =air-flow3d= where it is), =film= (10 in air, 1000 in oil, 5000 in water), =emissivity=, =vapour=, =mixing=, =press=, =time-scale=, =below-temperature= and =below-film=. =grows= makes its entity higher as it rises. =to-air= gives its steam and gas to the air of the level, and takes its heat from there where =temperature= is 0; =dry-mass=, or a =weight3d= beside it, says how much there is of it. It colours the mesh renderer of its entity and makes it glow (one without a material of its own), tells =became= when most of it is another material, and is saved.
+=change3d= (=LrgChangeComponent=) works once =change= is [[file:parts.org][switched on]]. It has =rule-path=, =shape= (0 plate, 1 layer, 2 bar, 3 ball), =size=, =cells=, =temperature= (0: that of =air-flow3d= where it is), =film= (10 in air, 1000 in oil, 5000 in water), =emissivity=, =vapour=, =mixing=, =press=, =time-scale=, =below-temperature= and =below-film=. =grows= makes its entity higher as it rises. =to-air= gives its steam and gas to the air of the level, and takes its heat from there where =temperature= is 0; =dry-mass=, or a =weight3d= beside it, says how much there is of it. It colours the mesh renderer of its entity and makes it glow (one without a material of its own), tells =became= when most of it is another material, and is saved. Loaded from before it had begun, it is as at first, and as high.
 
 ** Limits
 :PROPERTIES:
 :CUSTOM_ID: substance-change-limits
 :END:
+- A file has 256 KiB, 32 phases with 64 lines each, 64 steps, 1000 =times= in a step, 1000 points in a curve, 16 flaws and 256 tints at most.
 - One way through: from one side to the other. The sides of a loaf are as its middle.
 - Only what has =gas-share= changes its size; a drying pot shrinks only in the strains that crack it.
 - Its weight in the level stays as it is: tell =weight3d= what it has lost.
 - A layer that melts does not flow off; =LrgLiquid= is for that.
 - The heat a step takes is the same at any temperature.
+
+** Functions
+:PROPERTIES:
+:CUSTOM_ID: substance-change-functions
+:END:
+Those that are not explained above.
+
+*LrgChange: the rule*
+
+| Function | What it is for |
+|----------+----------------|
+| =lrg_change_new_from_data()= | reads a rule from a text |
+| =lrg_change_get_name()=, =lrg_change_get_n_steps()= | what it is called, how many steps it has |
+| =lrg_change_get_n_phases()=, =lrg_change_get_phase()=, =lrg_change_find_phase()= | its phases: how many, the name of one, the index of a name (-1: there is none) |
+| =lrg_change_get_table()= | the =times= of a step, rows of three, for laws of your own |
+| =lrg_change_list_laws()= | the names of all laws, sorted |
+| =lrg_change_error_quark()=, =lrg_change_around_copy()=, =lrg_change_around_free()=, =lrg_change_around_get_type()= | errors, and the boxed =LrgChangeAround= |
+
+*LrgChanging: the thing. A depth is 0 at its surface and 1 in its middle, below 0 the mean*
+
+| Function | What it is for |
+|----------+----------------|
+| =lrg_changing_get_change()= | its rule |
+| =lrg_changing_set_temperature()=, =lrg_changing_get_temperature()= | kelvin: makes all of it as warm as that, or asks at a depth |
+| =lrg_changing_set_water()=, =lrg_changing_get_water()= | the same with kg of water by kg of the dry thing |
+| =lrg_changing_get_share()=, =lrg_changing_get_ripeness()= | how much of what is there is a phase, by mass; the number that the law of the rule lets grow, such as that of tempering |
+| =lrg_changing_get_mass()=, =lrg_changing_get_heat()= | kg left of each kg it was, water counted; J in each of them |
+| =lrg_changing_polish()= | rubs the tint off |
+| =lrg_changing_save_state()=, =lrg_changing_load_state()= | all of its cells; what does not fit is refused and nothing is changed |
+| =lrg_changing_shape_get_type()= | =LrgChangingShape= |
+
+*LrgChangeComponent (=change3d=)*
+
+| Function | What it is for |
+|----------+----------------|
+| =lrg_change_component_new()= | a new one, with a rule in the place of =rule-path= or =NULL= |
+| =lrg_change_component_get_changing()=, =lrg_change_component_restart()= | the thing, =NULL= without a rule that can be read; begins anew with what the rule starts with |

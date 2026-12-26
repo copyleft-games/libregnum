@@ -499,6 +499,8 @@ read_setting (GQuark        part,
 {
 	const KnownSetting *s;
 	g_autofree gchar   *unit = NULL;
+	SubstanceUnit       any;
+	gchar              *end = NULL;
 
 	enter ();
 	s = find_known_setting (part, setting);
@@ -506,14 +508,16 @@ read_setting (GQuark        part,
 	g_rec_mutex_unlock (&lock);
 	if (unit != NULL)
 		return lrg_substance_parse_number (text, unit, out, error);
-	/* when it is registered the unit is looked at; now it only has to be a number */
-	if (!g_ascii_isdigit (text[strspn (text, "+-. ")]))
+	/* when it is registered the unit is looked at; now it has to be a number, and one of
+	 * some unit if there is more */
+	*out = g_ascii_strtod (text, &end);
+	end += strspn (end, " \t");
+	if (!g_ascii_isdigit (text[strspn (text, "+-. ")]) || !isfinite (*out) || (*end != '\0' && !_lrg_substance_unit_parse (end, &any, NULL)))
 	{
 		*out = NAN;
 		g_set_error (error, LRG_SUBSTANCE_ERROR, LRG_SUBSTANCE_ERROR_PARSE, "\"%.40s\" is no number", text);
 		return FALSE;
 	}
-	*out = g_ascii_strtod (text, NULL);
 	return TRUE;
 }
 
@@ -946,7 +950,8 @@ lrg_substance_parts_get_text (LrgSubstanceParts *self)
 		{
 			const Setting *s = &g_array_index (entry->settings, Setting, k);
 
-			g_string_append_printf (out, ", %s: %s", g_quark_to_string (s->name), s->text);
+			g_string_append_printf (out, ", %s: ", g_quark_to_string (s->name));
+			_lrg_substance_append_text (out, s->text, TRUE);
 		}
 		g_string_append (out, " }");
 	}

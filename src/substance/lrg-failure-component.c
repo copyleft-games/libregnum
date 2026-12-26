@@ -8,6 +8,7 @@
 #include "config.h"
 
 #include <string.h>
+#include <glib/gstdio.h>
 #include <raylib.h>
 
 #include "lrg-failure-component.h"
@@ -140,6 +141,10 @@ struct _LrgFailureComponent
 	gfloat               scale[3];
 	guint                bound;           /* its own body in the physics */
 	gboolean             has_slots;
+	gboolean             arrived;         /* the net knows that it can have scars */
+	guint                slots_from;      /* and which of the renderer those are */
+	guint                slots_to;
+	gchar               *barren;          /* the file, as it was, that no mesh came out of; nullable */
 	LrgComponent        *covered;         /* the renderer that shows the sheet, not owned */
 	LrgCollider3DKind    kind;            /* what its collider was */
 	gboolean             changed_collider;
@@ -519,7 +524,8 @@ puff (LrgFailureComponent *self,
 	while (self->clouds.length >= 12)
 	{
 		dust = g_queue_pop_head (&self->clouds);
-		(void) lrg_world3d_remove_entity (world, dust->entity);
+		if (lrg_entity3d_get_world (dust->entity) == world)
+			(void) lrg_world3d_remove_entity (world, dust->entity);
 		g_object_unref (dust->entity);
 		g_free (dust);
 	}
@@ -1266,6 +1272,8 @@ on_struck (LrgFailureSheet      *sheet,
            const gdouble        *way,
            LrgFailureComponent  *self)
 {
+	/* whoever hears of it may take the last hold of the thing */
+	g_autoptr(LrgFailureComponent) keep = g_object_ref (self);
 	LrgWorld3D       *world = lrg_component_get_world3d (LRG_COMPONENT (self));
 	LrgFailureSheet  *layer;
 	LrgSubstance     *made = self->made;
@@ -1492,9 +1500,23 @@ keep_gltf_looks (LrgMeshRendererComponent *looks,
 	}
 }
 
-/* the triangles one sees, in the frame of the entity; (transfer full) (nullable) */
+/* which @file it is and how it is now; (transfer full) */
+static gchar *
+file_as_it_is (const gchar *file)
+{
+	GStatBuf about;
+
+	if (g_stat (file, &about) != 0)
+		return g_strdup (file);
+	return g_strdup_printf ("%s %" G_GINT64_FORMAT " %" G_GINT64_FORMAT, file, (gint64) about.st_mtime, (gint64) about.st_size);
+}
+
+/* The triangles one sees, in the frame of the entity; (transfer full) (nullable).  Who
+ * cannot join tries again with each step: a file that has none is not read again until it
+ * changes. */
 static LrgMeshData *
-mesh_of (LrgMeshRendererComponent *looks)
+mesh_of (LrgFailureComponent      *self,
+         LrgMeshRendererComponent *looks)
 {
 	const LrgMeshData *data = lrg_mesh_renderer_component_get_mesh_data (looks);
 	GrlModel          *model = lrg_mesh_renderer_component_get_model (looks);
@@ -1512,6 +1534,16 @@ mesh_of (LrgMeshRendererComponent *looks)
 		if (file == NULL && g_file_test (asset, G_FILE_TEST_IS_REGULAR))
 			file = g_strdup (asset);
 		low = g_ascii_strdown (file != NULL ? file : "", -1);
+		if (g_str_has_suffix (low, ".obj") || g_str_has_suffix (low, ".glb") || g_str_has_suffix (low, ".gltf"))
+		{
+			g_autofree gchar *now = file_as_it_is (file);
+
+			if (g_strcmp0 (now, self->barren) == 0)
+				return NULL;
+			/* until something came out of it: lrg_failure_component_join() */
+			g_free (self->barren);
+			self->barren = g_steal_pointer (&now);
+		}
 		if (g_str_has_suffix (low, ".obj"))
 			return lrg_mesh_data_new_from_obj (file, NULL);
 		if (g_str_has_suffix (low, ".glb") || g_str_has_suffix (low, ".gltf"))
@@ -1654,12 +1686,13 @@ lrg_failure_component_join (LrgFailureComponent  *self,
 		gfloat *p;
 		guint   i;
 
-		mesh = mesh_of (looks);
+		mesh = mesh_of (self, looks);
 		if (mesh == NULL || lrg_mesh_data_get_n_triangles (mesh) == 0)
 		{
 			g_set_error_literal (error, LRG_DESTRUCTION_ERROR, LRG_DESTRUCTION_ERROR_INVALID_ARGUMENT, "failure-panel3d: there are no triangles to work on");
 			return FALSE;
 		}
+		g_clear_pointer (&self->barren, g_free);
 		p = lrg_mesh_data_edit_positions (mesh);
 		for (i = 0; i < 3u * lrg_mesh_data_get_n_vertices (mesh); i++)
 			p[i] *= self->scale[i % 3u];
@@ -1686,9 +1719,18 @@ lrg_failure_component_join (LrgFailureComponent  *self,
 		{
 			FailureCoat coat = g_array_index (coats, FailureCoat, k);
 
+			/* more than a sheet can have: the last one is as thick as all that follow */
+			if (self->coats->len == FAILURE_SHEET_MAX_LAYERS)
+			{
+				g_array_index (self->coats, FailureCoat, FAILURE_SHEET_MAX_LAYERS - 1u).thickness += coat.gap + coat.thickness;
+				continue;
+			}
 			g_object_ref (coat.substance);
 			g_array_append_val (self->coats, coat);
 		}
+		if (coats->len > FAILURE_SHEET_MAX_LAYERS)
+			g_warning ("failure-panel3d: %s has %u layers, of which the first %u break by themselves",
+			           lrg_entity3d_get_name (entity) != NULL ? lrg_entity3d_get_name (entity) : "a thing", coats->len, FAILURE_SHEET_MAX_LAYERS);
 		if (self->coats->len > 0)
 			g_set_object (&self->made, g_array_index (self->coats, FailureCoat, 0).substance);
 	}
@@ -1768,6 +1810,8 @@ set_slots (LrgFailureComponent      *self,
 	const guint n = self->is_mesh ? 1u : lrg_failure_sheet_get_n_layers (self->sheet);
 	guint       i;
 
+	self->slots_from = first + 1u;
+	self->slots_to = first + 3u * n;
 	/* a material that somebody gave the thing counts for all of it */
 	if (self->is_mesh && lrg_mesh_renderer_component_get_material (looks) == NULL)
 	{
@@ -2319,6 +2363,8 @@ lrg_failure_component_fixed_update (LrgComponent *component,
 	LrgWorld3D          *world = lrg_component_get_world3d (component);
 	LrgEntity3D         *entity = lrg_component_get_entity (component);
 	LrgComponent        *body;
+	/* a blow is told of, and who hears of it may take the thing away */
+	g_autoptr(LrgFailureComponent) keep = g_object_ref (self);
 	g_autoptr(GError)    error = NULL;
 	guint                id = G_MAXUINT;
 	gfloat               frame[16];
@@ -2333,6 +2379,14 @@ lrg_failure_component_fixed_update (LrgComponent *component,
 	{
 		g_debug ("failure-panel3d: %s", error->message);
 		return;
+	}
+	if (!self->arrived)
+	{
+		/* what a host said of it before it was there */
+		self->arrived = TRUE;
+		_lrg_failure_net_arrived (world, entity);
+		if (self->sheet == NULL || lrg_component_get_world3d (component) != world)
+			return;
 	}
 	look_up (self);
 	_lrg_failure_sheet_set_guest (self->sheet, _lrg_failure_net_is_guest (world));
@@ -2396,6 +2450,18 @@ drop_clouds (LrgFailureComponent *self,
 	}
 }
 
+/* Its surface keeps what it is made of; the holes are gone with the sheet. */
+static void
+close_air (LrgFailureComponent *self)
+{
+	LrgEntity3D  *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	LrgComponent *surface = entity != NULL ? lrg_entity3d_get_component (entity, LRG_TYPE_AIR_SURFACE_COMPONENT) : NULL;
+
+	if (self->air != NULL && surface != NULL)
+		lrg_air_surface_component_set_custom (LRG_AIR_SURFACE_COMPONENT (surface), self->air);
+	g_clear_object (&self->air);
+}
+
 static void
 lrg_failure_component_world_exited (LrgComponent *component,
                                     LrgWorld3D   *world)
@@ -2411,8 +2477,12 @@ lrg_failure_component_world_exited (LrgComponent *component,
 
 			(void) lrg_destruction_world_remove (things, LRG_DESTRUCTIBLE (self->sheet));
 		}
+		/* somebody may hold it, or be in the middle of a hit on it */
+		_lrg_failure_sheet_detach (self->sheet);
 		g_clear_object (&self->sheet);
 	}
+	close_air (self);
+	self->arrived = FALSE;
 	listen_to (self, NULL);
 	self->bound = G_MAXUINT;
 	g_clear_pointer (&self->job, job_unref);
@@ -2420,9 +2490,13 @@ lrg_failure_component_world_exited (LrgComponent *component,
 	if (self->covered != NULL)
 	{
 		LrgMeshRendererComponent *looks = renderer_of (self);
+		guint                     i;
 
 		if (looks != NULL)
 			lrg_mesh_renderer_component_set_mesh_data (looks, self->original);
+		for (i = self->slots_from; looks != NULL && self->has_slots && i < self->slots_to; i++)
+			lrg_mesh_renderer_component_set_slot_material (looks, i, NULL);
+		self->has_slots = FALSE;
 		self->covered = NULL;
 	}
 	if (self->changed_collider && lrg_component_get_entity (component) != NULL)
@@ -2454,8 +2528,12 @@ lrg_failure_component_finalize (GObject *object)
 	LrgFailureComponent *self = LRG_FAILURE_COMPONENT (object);
 
 	if (self->sheet != NULL)
+	{
 		g_signal_handlers_disconnect_by_data (self->sheet, self);
+		_lrg_failure_sheet_detach (self->sheet);
+	}
 	g_clear_object (&self->sheet);
+	g_free (self->barren);
 	listen_to (self, NULL);
 	g_array_unref (self->blows);
 	g_clear_object (&self->air);
@@ -2912,6 +2990,7 @@ lrg_failure_component_strike (LrgFailureComponent *self,
                               const gfloat        *direction,
                               LrgFailureMark      *mark)
 {
+	g_autoptr(LrgFailureComponent) keep = NULL;
 	gfloat  frame[16];
 	gdouble at[3];
 	gdouble way[3];
@@ -2932,15 +3011,18 @@ lrg_failure_component_strike (LrgFailureComponent *self,
 		at[k] = frame[4 * k] * (point[0] - frame[12]) + frame[4 * k + 1] * (point[1] - frame[13]) + frame[4 * k + 2] * (point[2] - frame[14]);
 		way[k] = frame[4 * k] * direction[0] + frame[4 * k + 1] * direction[1] + frame[4 * k + 2] * direction[2];
 	}
+	/* whoever hears of it may take the thing away */
+	keep = g_object_ref (self);
 	{
-		LrgFailureMark own;
-		LrgLoad        turned = *load;
-		gboolean       struck;
+		LrgFailureSheet *sheet = self->sheet;
+		LrgFailureMark   own;
+		LrgLoad          turned = *load;
+		gboolean         struck;
 
 		for (k = 0; k < 3 && load->yaw > 0.0; k++)
 			turned.axis[k] = frame[4 * k] * load->axis[0] + frame[4 * k + 1] * load->axis[1] + frame[4 * k + 2] * load->axis[2];
-		struck = lrg_failure_sheet_strike (self->sheet, load->yaw > 0.0 ? &turned : load, at, way, &own);
-		if (struck && load->kind == LRG_LOAD_PROJECTILE && !_lrg_failure_net_is_guest (lrg_component_get_world3d (LRG_COMPONENT (self))))
+		struck = lrg_failure_sheet_strike (sheet, load->yaw > 0.0 ? &turned : load, at, way, &own);
+		if (struck && self->sheet == sheet && load->kind == LRG_LOAD_PROJECTILE && !_lrg_failure_net_is_guest (lrg_component_get_world3d (LRG_COMPONENT (self))))
 			hand_on (self, &own, point, direction);
 		if (mark != NULL)
 			*mark = own;
@@ -2956,6 +3038,9 @@ _lrg_failure_component_graze (LrgFailureComponent *self,
                               const gdouble       *line,
                               gdouble              deep)
 {
+	/* whoever hears of it may take the thing away */
+	g_autoptr(LrgFailureComponent) keep = g_object_ref (self);
+	g_autoptr(LrgFailureSheet)     sheet = NULL;
 	const gboolean guest = _lrg_failure_net_is_guest (lrg_component_get_world3d (LRG_COMPONENT (self)));
 	LrgFailureMark mark;
 	gfloat         frame[16];
@@ -2977,11 +3062,12 @@ _lrg_failure_component_graze (LrgFailureComponent *self,
 		slide[k] = line != NULL ? axis[0] * line[0] + axis[1] * line[1] + axis[2] * line[2] : 0.0;
 	}
 	/* a guest only reckons */
-	_lrg_failure_sheet_set_guest (self->sheet, guest || line == NULL);
-	_lrg_failure_sheet_set_slide (self->sheet, line != NULL ? slide : NULL, deep);
-	(void) lrg_failure_sheet_strike (self->sheet, load, at, way, &mark);
-	_lrg_failure_sheet_set_slide (self->sheet, NULL, 0.0);
-	_lrg_failure_sheet_set_guest (self->sheet, guest);
+	sheet = g_object_ref (self->sheet);
+	_lrg_failure_sheet_set_guest (sheet, guest || line == NULL);
+	_lrg_failure_sheet_set_slide (sheet, line != NULL ? slide : NULL, deep);
+	(void) lrg_failure_sheet_strike (sheet, load, at, way, &mark);
+	_lrg_failure_sheet_set_slide (sheet, NULL, 0.0);
+	_lrg_failure_sheet_set_guest (sheet, guest);
 	return mark.through;
 }
 

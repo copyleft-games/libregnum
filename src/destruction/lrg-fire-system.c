@@ -471,31 +471,42 @@ resolve_profile (LrgFireSystem  *self,
 	return FALSE;
 }
 
-/* refresh_profiles:
- * Rebuilds the per-material profile table after the material table or
- * the overrides changed. */
+/* resolve_profiles:
+ * Fills the per-material profile table from entry @from on. */
 static void
-refresh_profiles (LrgFireSystem *self)
+resolve_profiles (LrgFireSystem *self,
+                  guint          from)
 {
 	guint i;
 
 	g_array_set_size (self->profiles, self->materials->len);
 	g_array_set_size (self->solids, self->materials->len);
-	for (i = 0; i < self->materials->len; i++)
+	for (i = from; i < self->materials->len; i++)
 		resolve_profile (self, (const gchar *) g_ptr_array_index (self->materials, i),
 		                 &g_array_index (self->profiles, LrgFireProfile, i), &g_array_index (self->solids, MadeOfSolid, i));
 }
 
+/* refresh_profiles:
+ * Rebuilds the per-material profile table after the material table was
+ * replaced or the overrides changed. */
+static void
+refresh_profiles (LrgFireSystem *self)
+{
+	resolve_profiles (self, 0);
+}
+
 /* intern_material:
- * The index of material @name, with its profile resolved. */
+ * The index of material @name, with its profile resolved. A long fire
+ * finds hundreds of names of things that dry and thin: only the new one
+ * is looked up. */
 static guint32
 intern_material (LrgFireSystem *self,
                  const gchar   *name)
 {
 	guint32 i = intern (self->materials, name);
 
-	if (self->profiles->len != self->materials->len)
-		refresh_profiles (self);
+	if (self->profiles->len < self->materials->len)
+		resolve_profiles (self, self->profiles->len);
 	return i;
 }
 

@@ -423,6 +423,80 @@ test_wrong_names (void)
 	g_object_set (source, "liquid", "", "matter", NULL, NULL);
 }
 
+/* A small tank with water about a body in it.  @first and @then: the angles it is made
+ * with, and those it is given when the body is in it; @by_hand: said once more to the
+ * liquid itself, to the body as to the walls. */
+static void
+wet_tank (gfloat     first,
+          gfloat     then,
+          gboolean   by_hand,
+          GChecksum *sum)
+{
+	g_autoptr(LrgWorld3D)                  world = lrg_world3d_new ();
+	g_autoptr(LrgEntity3D)                 tank = lrg_entity3d_new ();
+	g_autoptr(LrgEntity3D)                 ball = lrg_entity3d_new ();
+	g_autoptr(LrgRigidBodyComponent)       body = lrg_rigid_body_component_new (LRG_DYNAMICS_BODY_KINEMATIC);
+	g_autoptr(LrgColliderComponent3D)      shape = g_object_new (LRG_TYPE_COLLIDER_COMPONENT3D, "kind", LRG_COLLIDER3D_BOX, "half-extent-x", 0.004f,
+	                                                             "half-extent-y", 0.004f, "half-extent-z", 0.004f, NULL);
+	g_autoptr(LrgLiquidParticlesComponent) component = NULL;
+	const gfloat                           lo[3] = { -0.007f, -0.007f, -0.007f };
+	const gfloat                           hi[3] = { 0.007f, -0.001f, 0.007f };
+	LrgLiquidParticles                    *p;
+	const gfloat                          *x;
+	guint                                  n;
+
+	component = g_object_new (LRG_TYPE_LIQUID_PARTICLES_COMPONENT, "size-x", 0.02f, "size-y", 0.02f, "size-z", 0.02f, "cell", 0.001f,
+	                          "advancing-angle", first, "receding-angle", first, NULL);
+	lrg_entity3d_add_component (tank, LRG_COMPONENT (component));
+	lrg_entity3d_add_component (ball, LRG_COMPONENT (body));
+	lrg_entity3d_add_component (ball, LRG_COMPONENT (shape));
+	lrg_world3d_add_entity (world, tank);
+	lrg_world3d_add_entity (world, ball);
+	lrg_world3d_ensure_physics (world);
+	run (world, 0.05);
+	p = lrg_liquid_particles_component_get_particles (component);
+	g_assert_nonnull (p);
+	if (then != first)
+		g_object_set (component, "advancing-angle", then, "receding-angle", then, NULL);
+	if (by_hand)
+	{
+		lrg_liquid_particles_set_wetting (p, G_MAXUINT, then, then);
+		lrg_liquid_particles_set_wetting (p, 0, then, then);
+	}
+	g_assert_cmpuint (lrg_liquid_particles_add_box (p, 0, lo, hi, NULL), >, 0);
+	run (world, 0.3);
+	x = lrg_liquid_particles_read (p, &n);
+	g_assert_cmpuint (n, >, 0);
+	g_checksum_update (sum, (const guchar *) x, (gssize) (n * sizeof (gfloat)));
+}
+
+/* Angles that are changed while a body is in the liquid are those of the body, too, and
+ * with none nothing clings any more. */
+static void
+test_wetting (void)
+{
+	static const gfloat tanks[5][3] = {
+		{ 90.0f, 30.0f, 0.0f }, { 90.0f, 30.0f, 1.0f }, { 90.0f, 90.0f, 0.0f }, { 60.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f }
+	};
+	gchar *sums[5];
+	guint  i;
+
+	for (i = 0; i < 5; i++)
+	{
+		g_autoptr(GChecksum) sum = g_checksum_new (G_CHECKSUM_SHA256);
+
+		wet_tank (tanks[i][0], tanks[i][1], tanks[i][2] > 0.0f, sum);
+		sums[i] = g_strdup (g_checksum_get_string (sum));
+	}
+	/* that they matter here at all */
+	g_assert_cmpstr (sums[1], !=, sums[2]);
+	g_assert_cmpstr (sums[2], !=, sums[4]);
+	g_assert_cmpstr (sums[0], ==, sums[1]);
+	g_assert_cmpstr (sums[3], ==, sums[4]);
+	for (i = 0; i < 5; i++)
+		g_free (sums[i]);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -434,6 +508,7 @@ main (int   argc,
 	g_test_add_func ("/liquid/level/file", test_level);
 	g_test_add_func ("/liquid/level/floating", test_floating);
 	g_test_add_func ("/liquid/level/tank", test_tank);
+	g_test_add_func ("/liquid/level/wetting", test_wetting);
 	g_test_add_func ("/liquid/level/brought", test_brought);
 	g_test_add_func ("/liquid/level/brought-flow", test_brought_flow);
 	g_test_add_func ("/liquid/level/wrong-names", test_wrong_names);

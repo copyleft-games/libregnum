@@ -256,6 +256,7 @@ typedef struct _LrgStrikeCase LrgStrikeCase;
  * @speed: m/s they come together with
  * @energy: J there are
  * @thing: (nullable): whose settings count
+ * @pressure: Pa at which the one that is asked about gives where they touch
  *
  * What a way to give is asked about.
  *
@@ -270,6 +271,7 @@ struct _LrgStrikeCase
 	gdouble           speed;
 	gdouble           energy;
 	GObject          *thing;
+	gdouble           pressure;
 };
 
 LRG_AVAILABLE_IN_ALL

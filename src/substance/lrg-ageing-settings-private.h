@@ -37,6 +37,9 @@ typedef enum
  * thread that steps the world, as LrgSubstanceParts. */
 G_GNUC_INTERNAL
 const gdouble * _lrg_ageing_settings_get_values (LrgAgeingSettings *self);
+/* its thing came into another level: the next one who asks hears what is on there */
+G_GNUC_INTERNAL
+void _lrg_ageing_settings_ask_again (LrgAgeingSettings *self);
 /* another number whenever something is said anywhere */
 G_GNUC_INTERNAL
 guint _lrg_ageing_settings_get_stamp (void);

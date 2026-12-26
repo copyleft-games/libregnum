@@ -11,7 +11,9 @@
 #include <math.h>
 #include "lrg-strike-scene.h"
 
-/* what the library of f632c240 gives, built from the same scene with the same compiler */
+/* What the library of f632c240 gives, built from the same scene with the same compiler.
+ * The two with friction are newer: until 0.38 was finished, contacts that friction has
+ * nothing to say about were weakened all the same. */
 static const struct
 {
 	const gchar *parts;
@@ -20,9 +22,9 @@ static const struct
 } before[] = {
 	{ NULL, "44ab0293cd3e2b7aaa3019ab582b160e9a38b4465d9f73f12b62119ac3082791", 0 },
 	{ "weight", "db846a751bf02713cceea8c3d6acad7616de1529af42b37629e6477f6a91368b", 0 },
-	{ "weight, friction, breaking, joints", "bb2fe4eebc7499295ff523a08a509c24e59e65c3593cb5877f23c29cf5192c47", 20 },
+	{ "weight, friction, breaking, joints", "f886f158bd6e72741826d95a70dbd5663a92b0a803ae0be9c32819d79d4a6e9b", 24 },
 	/* switched off by name it is as if nobody had said anything */
-	{ "weight, friction, breaking, joints, striking: off", "bb2fe4eebc7499295ff523a08a509c24e59e65c3593cb5877f23c29cf5192c47", 20 }
+	{ "weight, friction, breaking, joints, striking: off", "f886f158bd6e72741826d95a70dbd5663a92b0a803ae0be9c32819d79d4a6e9b", 24 }
 };
 
 static void
@@ -36,10 +38,10 @@ test_off (void)
 		g_autofree gchar *sum = strike_scene_sum (before[i].parts, &marks);
 
 		g_assert_cmpuint (marks, ==, before[i].marks);
-#ifdef __x86_64__
+#if defined (__x86_64__) && defined (__GLIBC__)
 		g_assert_cmpstr (sum, ==, before[i].sum);
 #else
-		/* other processors have other last digits in the oldest parts */
+		/* other processors and C libraries have other last digits in the oldest parts */
 		(void) sum;
 #endif
 	}
@@ -640,6 +642,194 @@ test_properties (void)
 	}
 }
 
+/* what @from is in a save, into @to */
+static void
+hand_over (LrgDrivenComponent *from,
+           LrgDrivenComponent *to)
+{
+	g_autoptr(LrgSaveContext) writes = lrg_save_context_new_for_save ();
+	g_autoptr(LrgSaveContext) reads = NULL;
+	g_autoptr(GError)         error = NULL;
+	g_autofree gchar         *text = NULL;
+
+	lrg_save_context_begin_section (writes, "nail");
+	g_assert_true (lrg_saveable_save (LRG_SAVEABLE (from), writes, &error));
+	lrg_save_context_end_section (writes);
+	text = lrg_save_context_to_string (writes, &error);
+	g_assert_no_error (error);
+	reads = lrg_save_context_new_for_load (text, &error);
+	g_assert_no_error (error);
+	g_assert_true (lrg_save_context_enter_section (reads, "nail"));
+	g_assert_true (lrg_saveable_load (LRG_SAVEABLE (to), reads, &error));
+	g_assert_no_error (error);
+}
+
+/* A nail that was pulled out is in again after a load of when it was in, and one that
+ * was saved when it was out lies where it lay. */
+static void
+test_out_saved (void)
+{
+	Bench  in;
+	Bench  out;
+	gfloat first[3];
+	gfloat lies[3];
+	gfloat at[3];
+
+	bench_init (&in, "weight, striking", 0.03f, FALSE);
+	bench_init (&out, "weight, striking", 0.03f, FALSE);
+	run (in.world, 3);
+	run (out.world, 3);
+	lrg_entity3d_get_world_position (out.place, first);
+	g_assert_true (lrg_driven_component_pull (out.nail, 1e6));
+	run (out.world, 60);
+	lrg_entity3d_get_world_position (out.place, lies);
+	g_assert_cmpfloat (fabsf (lies[0] - first[0]) + fabsf (lies[1] - first[1]) + fabsf (lies[2] - first[2]), >, 1e-3f);
+
+	/* out, into a level where it is in */
+	hand_over (out.nail, in.nail);
+	lrg_entity3d_get_world_position (in.place, at);
+	g_assert_cmpfloat_with_epsilon (at[0], lies[0], 1e-5f);
+	g_assert_cmpfloat_with_epsilon (at[1], lies[1], 1e-5f);
+	g_assert_cmpfloat_with_epsilon (at[2], lies[2], 1e-5f);
+	run (in.world, 2);
+	g_assert_false (lrg_driven_component_pull (in.nail, 1e6));
+	/* it is a body, and goes with what throws it */
+	{
+		LrgDynamicsWorld *physics = lrg_world3d_get_physics (in.world);
+		const gfloat      up[3] = { 0, 3, 0 };
+		const gfloat      low[3] = { at[0] - 0.2f, at[1] - 0.2f, at[2] - 0.2f };
+		const gfloat      high[3] = { at[0] + 0.2f, at[1] + 0.2f, at[2] + 0.2f };
+		g_autoptr(GArray) near = lrg_dynamics_world_overlap_aabb (physics, low, high, G_MAXUINT32);
+		guint             i;
+
+		for (i = 0; i < near->len && lrg_world3d_find_body_entity (in.world, g_array_index (near, guint, i)) != in.place; i++)
+			;
+		g_assert_cmpuint (i, <, near->len);
+		g_assert_true (lrg_dynamics_world_set_linear_velocity (physics, g_array_index (near, guint, i), up, NULL));
+		run (in.world, 6);
+		lrg_entity3d_get_world_position (in.place, at);
+		g_assert_cmpfloat (at[1], >, lies[1] + 0.1f);
+	}
+	bench_clear (&in);
+
+	/* in, into the level where it is out */
+	bench_init (&in, "weight, striking", 0.02f, FALSE);
+	run (in.world, 3);
+	hand_over (in.nail, out.nail);
+	run (out.world, 3);
+	lrg_entity3d_get_world_position (out.place, at);
+	g_assert_cmpfloat_with_epsilon (at[0], first[0], 1e-5f);
+	g_assert_cmpfloat_with_epsilon (at[1], first[1], 1e-5f);
+	g_assert_cmpfloat_with_epsilon (at[2], first[2], 1e-5f);
+	g_assert_cmpfloat_with_epsilon (depth_of (&out), 0.02f, 1e-6f);
+	g_assert_true (lrg_driven_component_pull (out.nail, 1e6));
+	g_assert_cmpuint (out.out, ==, 2);
+	bench_clear (&in);
+	bench_clear (&out);
+}
+
+/* saved before it was struck, it is as it was at first when that is loaded */
+static void
+test_unstruck (void)
+{
+	Bench      fresh;
+	Bench      bench;
+	LrgDriven *driven;
+
+	bench_init (&fresh, "weight, striking", 0.01f, FALSE);
+	bench_init (&bench, "weight, striking", 0.01f, FALSE);
+	run (bench.world, 2);
+	driven = lrg_driven_component_get_driven (bench.nail);
+	lrg_driven_set_depth (driven, 0.04);
+	hand_over (fresh.nail, bench.nail);
+	g_assert_true (lrg_driven_component_get_driven (bench.nail) == driven);
+	g_assert_cmpfloat_with_epsilon (depth_of (&bench), 0.01f, 1e-6f);
+	bench_clear (&fresh);
+	bench_clear (&bench);
+}
+
+/* The joint of a nail that is home holds as much however often something was switched. */
+static void
+test_switched (void)
+{
+	Bench                  bench;
+	LrgFasteningComponent *joint;
+	gdouble                first;
+	guint                  i;
+
+	bench_init (&bench, "weight, striking, joints: 2", 0.08f, FALSE);
+	run (bench.world, 5);
+	joint = LRG_FASTENING_COMPONENT (lrg_entity3d_get_component (bench.board, LRG_TYPE_FASTENING_COMPONENT));
+	g_assert_nonnull (joint);
+	first = lrg_fastened_get_strength (lrg_fastening_component_get_fastened (joint), FALSE);
+	g_assert_cmpfloat (first, >, 0.0);
+	for (i = 0; i < 4; i++)
+	{
+		g_assert_true (lrg_substance_parts_set_text (lrg_substance_parts_ensure (G_OBJECT (bench.world)), i % 2 == 0 ? "weight, striking, joints: 2, friction" : "weight, striking, joints: 2", NULL));
+		run (bench.world, 3);
+		g_assert_cmpfloat_with_epsilon (lrg_fastened_get_strength (lrg_fastening_component_get_fastened (joint), FALSE), first, 1e-6 * first);
+	}
+	bench_clear (&bench);
+}
+
+static void
+take_away (LrgDrivenComponent *nail,
+           LrgStrike          *strike,
+           LrgEntity3D        *hammer)
+{
+	(void) nail;
+	(void) strike;
+	lrg_world3d_remove_entity (lrg_entity3d_get_world (hammer), hammer);
+}
+
+static void
+take_physics (LrgDrivenComponent *nail,
+              LrgStrike          *strike,
+              LrgWorld3D         *world)
+{
+	(void) nail;
+	(void) strike;
+	lrg_world3d_set_physics (world, NULL);
+}
+
+/* nor is there anything to go by when all of the physics is taken away then */
+static void
+test_no_physics (void)
+{
+	Bench bench;
+
+	bench_init (&bench, "weight, striking", 0.02f, FALSE);
+	drop_hammer (&bench, "cast-iron", 5.0f);
+	g_signal_connect (bench.nail, "struck", G_CALLBACK (take_physics), bench.world);
+	run (bench.world, 8);
+	g_assert_cmpuint (bench.struck, ==, 1);
+	g_assert_cmpfloat (depth_of (&bench), >, 0.02f);
+	bench_clear (&bench);
+}
+
+/* whoever hears of a blow may take the hammer out of the level, which had it alone */
+static void
+test_taken_away (void)
+{
+	Bench                bench;
+	const gfloat         point[3] = { 0, 0.06f, 0 };
+	const gfloat         down[3] = { 0, -1, 0 };
+	const gfloat         hand[3] = { 0, 2, 0 };
+	const gfloat         size[3] = { 0.04f, 0.1f, 0.04f };
+	LrgEntity3D         *hammer;
+	g_autoptr(LrgStrike) strike = NULL;
+
+	bench_init (&bench, "weight, breaking, striking", 0.02f, FALSE);
+	hammer = strike_scene_thing (bench.world, "hammer", LRG_DYNAMICS_BODY_KINEMATIC, hand, size, "cast-iron", FALSE);
+	run (bench.world, 2);
+	g_object_add_weak_pointer (G_OBJECT (hammer), (gpointer *) &hammer);
+	g_signal_connect (bench.nail, "struck", G_CALLBACK (take_away), hammer);
+	strike = lrg_strike_between (hammer, bench.place, point, down, 5.0, 1.2);
+	g_assert_nonnull (strike);
+	g_assert_null (hammer);
+	bench_clear (&bench);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -654,6 +844,11 @@ main (int   argc,
 	g_test_add_func ("/strike-level/home", test_home);
 	g_test_add_func ("/strike-level/out", test_out);
 	g_test_add_func ("/strike-level/saved", test_saved);
+	g_test_add_func ("/strike-level/out-saved", test_out_saved);
+	g_test_add_func ("/strike-level/unstruck", test_unstruck);
+	g_test_add_func ("/strike-level/switched", test_switched);
+	g_test_add_func ("/strike-level/taken-away", test_taken_away);
+	g_test_add_func ("/strike-level/no-physics", test_no_physics);
 	g_test_add_func ("/strike-level/two", test_two);
 	g_test_add_func ("/strike-level/between", test_between);
 	g_test_add_func ("/strike-level/properties", test_properties);

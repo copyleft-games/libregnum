@@ -53,6 +53,15 @@ _lrg_made_of_to_name (LrgMadeOf *self,
 	return g_strdup_printf (PREFIX "%s|%s|%s|%s|%s|%s|%s", lrg_made_of_get_text (self), numbers[0], numbers[1], numbers[2], numbers[3], paces[0], paces[1]);
 }
 
+/* How many times as fast @text says; a saved game may say anything. */
+static gdouble
+read_pace (const gchar *text)
+{
+	const gdouble pace = g_ascii_strtod (text, NULL);
+
+	return isfinite (pace) ? CLAMP (pace, 0.0, 1e6) : 1.0;
+}
+
 LrgMadeOf *
 _lrg_made_of_new_from_name (const gchar *name,
                             gdouble     *out_speed,
@@ -68,8 +77,8 @@ _lrg_made_of_new_from_name (const gchar *name,
 	n = g_strv_length (words);
 	if (n != 5 && n != 7)
 		return NULL;
-	*out_speed = n == 7 ? CLAMP (g_ascii_strtod (words[5], NULL), 0.0, 1e6) : 1.0;
-	*out_creep = n == 7 ? CLAMP (g_ascii_strtod (words[6], NULL), 0.0, 1e6) : 1.0;
+	*out_speed = n == 7 ? read_pace (words[5]) : 1.0;
+	*out_creep = n == 7 ? read_pace (words[6]) : 1.0;
 	self = lrg_made_of_new (words[0], g_ascii_strtod (words[1], NULL), NULL);
 	if (self != NULL)
 		lrg_made_of_set_state (self, g_ascii_strtod (words[2], NULL), g_ascii_strtod (words[3], NULL), g_ascii_strtod (words[4], NULL));

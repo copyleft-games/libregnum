@@ -38,7 +38,11 @@
 #define MOST_BALLS  (2048u)      /* that are drawn: more corners a mesh cannot count */
 #define PAINTING    (4u)         /* pictures that are painted at a time */
 #define MOST_FLOORS (64u)
+#define MOST_TILES  (512u)       /* of all floors together */
+#define TIDIES      (1.0)        /* s between two looks at how many there are */
+#define KEEPS_FOR   (600u)       /* pictures that a tile is not looked at until its own is let go: ten seconds */
 #define MOST_DUST   (64u)
+#define MOST_LANDINGS (1024u)    /* that are told of at a time: more are one noise */
 #define FALLS_FOR   (6.0f)       /* s until a drop that meets nothing is gone */
 #define FLOATS_FOR  (600.0f)     /* the same without weight */
 #define LOOKS_AGAIN (1.0)        /* s between two looks at the weather */
@@ -94,8 +98,17 @@ typedef struct
 	gfloat         point[3];
 	gfloat         normal[3];
 	gchar         *material;
-	GPtrArray     *views;
+	GHashTable    *views;        /* name of a tile -> View: its number may be another one's by now */
+	guint64        used;         /* the turn somebody came to it last */
 } Floor;
+
+/* A drop that landed, until it is told. */
+typedef struct
+{
+	gfloat  at[3];
+	gdouble volume;
+	gdouble speed;
+} Landing;
 
 struct _WoundWorld
 {
@@ -112,6 +125,7 @@ struct _WoundWorld
 	GArray           *dust;
 	GPtrArray        *floors;
 	gdouble           gone;       /* kg */
+	gdouble           dried;      /* kg, on floors that are no longer kept */
 
 	gfloat            gravity[3];
 	gdouble           drying;     /* kg/(m2 s) */
@@ -123,6 +137,11 @@ struct _WoundWorld
 
 	WoundLandedFunc   landed;
 	gpointer          landed_data;
+	GArray           *landings;   /* Landing: told when nobody goes through anything of ours */
+	guint             telling;    /* somebody is being told now */
+	gboolean          over;       /* the world let go of it meanwhile: free it after that */
+	guint64           came;       /* counts who comes to floors, for Floor.used */
+	gdouble           tidied;     /* on the clock */
 
 	GrlModel         *square;
 	LrgMaterial      *drop_look;
@@ -210,7 +229,8 @@ paint_new (LrgBloodFloor *floor,
 
 	if (g_once_init_enter (&once))
 	{
-		pool = g_thread_pool_new (run_paint, NULL, 2, FALSE, NULL);
+		/* threads of its own: whether there are any is known from the start */
+		pool = g_thread_pool_new (run_paint, NULL, 2, TRUE, NULL);
 		g_once_init_leave (&once, 1);
 	}
 	paint->from = _lrg_blood_picture_new (floor, tile);
@@ -220,7 +240,10 @@ paint_new (LrgBloodFloor *floor,
 		paint->pixels[i] = g_malloc (4 * PICTURE * PICTURE);
 	g_mutex_init (&paint->lock);
 	g_cond_init (&paint->ended);
-	if (!g_thread_pool_push (pool, paint, NULL))
+	/* told of an error GLib has the job all the same: it must not run here as well */
+	if (g_thread_pool_get_num_threads (pool) > 0)
+		(void) g_thread_pool_push (pool, paint, NULL);
+	else
 		run_paint (paint, NULL);
 	return paint;
 }
@@ -276,7 +299,7 @@ floor_free (gpointer data)
 
 	g_object_unref (floor->floor);
 	g_free (floor->material);
-	g_ptr_array_unref (floor->views);
+	g_hash_table_unref (floor->views);
 	g_free (floor);
 }
 
@@ -285,6 +308,30 @@ forget_texture (GrlTexture *texture)
 {
 	if (texture != NULL)
 		((Texture2D *) grl_texture_get_handle (texture))->id = 0;
+}
+
+/* The names of pictures of a window that is gone may be somebody else's by now. */
+static void
+forget_views (Floor *floor)
+{
+	GHashTableIter iter;
+	gpointer       view;
+	guint          k;
+
+	g_hash_table_iter_init (&iter, floor->views);
+	while (g_hash_table_iter_next (&iter, NULL, &view))
+		for (k = 0; k < 3; k++)
+			forget_texture (((View *) view)->textures[k]);
+}
+
+/* A floor with its pictures, when no window or another one may be there by now. */
+static void
+let_go_of_floor (WoundWorld *self,
+                 guint       number)
+{
+	if (self->window != _lrg_gpu_window_context ())
+		forget_views (g_ptr_array_index (self->floors, number));
+	g_ptr_array_remove_index (self->floors, number);
 }
 
 /* Lets go of all that is on the card.  When the window it was made in is gone, it went with
@@ -301,10 +348,9 @@ drop_pictures (WoundWorld *self)
 	{
 		Floor *floor = g_ptr_array_index (self->floors, i);
 
-		for (j = 0; gone && j < floor->views->len; j++)
-			for (k = 0; k < 3 && g_ptr_array_index (floor->views, j) != NULL; k++)
-				forget_texture (((View *) g_ptr_array_index (floor->views, j))->textures[k]);
-		g_ptr_array_set_size (floor->views, 0);
+		if (gone)
+			forget_views (floor);
+		g_hash_table_remove_all (floor->views);
 	}
 	if (gone)
 	{
@@ -334,7 +380,14 @@ world_free (gpointer data)
 {
 	WoundWorld *self = data;
 
+	/* who is told of a drop took all away: whoever tells comes back to this */
+	if (self->telling > 0)
+	{
+		self->over = TRUE;
+		return;
+	}
 	drop_pictures (self);
+	g_array_unref (self->landings);
 	g_ptr_array_unref (self->users);
 	g_ptr_array_unref (self->floors);
 	g_array_unref (self->falling);
@@ -472,6 +525,7 @@ _lrg_wound_world_join (LrgWorld3D *world,
 		self->floors = g_ptr_array_new_with_free_func (floor_free);
 		self->falling = g_array_new (FALSE, FALSE, sizeof (Falling));
 		self->dust = g_array_new (FALSE, FALSE, sizeof (Dust));
+		self->landings = g_array_new (FALSE, FALSE, sizeof (Landing));
 		self->ground = g_strdup ("concrete");
 		self->looked = -1e9;
 		self->drawn_at = -1.0;
@@ -494,11 +548,40 @@ _lrg_wound_world_leave (WoundWorld *self,
 		g_object_set_data (G_OBJECT (self->world), "lrg-wound-world", NULL);
 }
 
+/* The first who can: one that is switched off, or is no longer asked, would hold up the
+ * blood of all others. */
 gboolean
 _lrg_wound_world_is_led_by (WoundWorld *self,
-                            gpointer    user)
+                            gpointer    user,
+                            gboolean    draws)
 {
-	return self->users->len > 0 && g_ptr_array_index (self->users, 0) == user;
+	guint i;
+
+	for (i = 0; i < self->users->len; i++)
+	{
+		const gpointer one = g_ptr_array_index (self->users, i);
+
+		if (_lrg_wound_can_lead (one, draws))
+			return one == user;
+	}
+	return FALSE;
+}
+
+/* Whether anybody here may show it: what lies on floors is of all of them. */
+static gboolean
+is_shown_to_any (WoundWorld   *self,
+                 LrgWoundPart  part)
+{
+	guint i;
+
+	for (i = 0; i < self->users->len; i++)
+	{
+		const gpointer one = g_ptr_array_index (self->users, i);
+
+		if (_lrg_wound_can_lead (one, TRUE) && lrg_wound_settings_is_shown (_lrg_wound_get_rules_of (one), part))
+			return TRUE;
+	}
+	return FALSE;
 }
 
 void
@@ -602,6 +685,64 @@ material_of (WoundWorld  *self,
 	return g_strdup (layers != NULL && lrg_layers_get_n (layers) > 0 ? lrg_layers_get_name (layers, 0) : self->ground);
 }
 
+/* Room for one more floor: of one with nothing on it, else of the one nobody came to for
+ * longest. */
+static void
+make_room (WoundWorld *self)
+{
+	guint oldest = 0;
+	guint i;
+
+	for (i = 0; i < self->floors->len; i++)
+	{
+		const Floor *floor = g_ptr_array_index (self->floors, i);
+
+		_lrg_blood_floor_tidy (floor->floor);
+		if (lrg_blood_floor_get_n_tiles (floor->floor) == 0 && lrg_blood_floor_get_n_stains (floor->floor) == 0)
+		{
+			oldest = i;
+			break;
+		}
+		if (floor->used < ((const Floor *) g_ptr_array_index (self->floors, oldest))->used)
+			oldest = i;
+	}
+	{
+		LrgBloodTotals t;
+
+		/* what is gone with it is told among what is not seen */
+		lrg_blood_floor_get_totals (((const Floor *) g_ptr_array_index (self->floors, oldest))->floor, &t);
+		self->gone += t.pools + t.stains + t.sunk + t.taken;
+		self->dried += t.dried;
+	}
+	let_go_of_floor (self, oldest);
+}
+
+/* All floors together have so many tiles: the floor nobody came to for longest gives. */
+static void
+keep_tiles (WoundWorld *self)
+{
+	guint n = 0;
+	guint i;
+
+	for (i = 0; i < self->floors->len; i++)
+		n += lrg_blood_floor_get_n_tiles (((const Floor *) g_ptr_array_index (self->floors, i))->floor);
+	while (n > MOST_TILES)
+	{
+		Floor *oldest = NULL;
+
+		for (i = 0; i < self->floors->len; i++)
+		{
+			Floor *floor = g_ptr_array_index (self->floors, i);
+
+			if (lrg_blood_floor_get_n_tiles (floor->floor) > 0 && (oldest == NULL || floor->used < oldest->used))
+				oldest = floor;
+		}
+		if (oldest == NULL || !_lrg_blood_floor_let_go_oldest (oldest->floor))
+			return;
+		n--;
+	}
+}
+
 static Floor *
 floor_at (WoundWorld   *self,
           const gfloat *at,
@@ -624,11 +765,15 @@ floor_at (WoundWorld   *self,
 			far += floor->normal[k] * (at[k] - floor->point[k]);
 		}
 		if (turn > 0.996f && fabsf (far) < 0.006f && strcmp (floor->material, material) == 0)
+		{
+			floor->used = ++self->came;
 			return floor;
+		}
 	}
 	if (self->floors->len >= MOST_FLOORS)
-		return NULL;
+		make_room (self);
 	floor = g_new0 (Floor, 1);
+	floor->used = ++self->came;
 	memcpy (floor->point, at, sizeof floor->point);
 	memcpy (floor->normal, normal, sizeof floor->normal);
 	/* tiles count from the middle of the world */
@@ -643,7 +788,7 @@ floor_at (WoundWorld   *self,
 		floor->floor = lrg_blood_floor_new (origin, normal);
 	}
 	floor->material = g_strdup (material);
-	floor->views = g_ptr_array_new_with_free_func (view_free);
+	floor->views = g_hash_table_new_full (g_int64_hash, g_int64_equal, g_free, view_free);
 	lrg_blood_floor_set_settings (floor->floor, self->settings);
 	(void) lrg_blood_floor_set_material (floor->floor, material);
 	lrg_blood_floor_set_air (floor->floor, self->drying, 1.0);
@@ -715,8 +860,16 @@ _lrg_wound_world_land (WoundWorld     *self,
 			lrg_blood_floor_add_drop (floor->floor, at, velocity, volume);
 		else
 			self->gone += volume * DENSITY;
-		if (self->landed != NULL)
-			self->landed (at, volume, speed, self->landed_data);
+		/* told later: who hears of it may shoot, load or clear the level */
+		if (self->landed != NULL && self->landings->len < MOST_LANDINGS)
+		{
+			Landing landing;
+
+			memcpy (landing.at, at, sizeof at);
+			landing.volume = volume;
+			landing.speed = speed;
+			g_array_append_val (self->landings, landing);
+		}
 	}
 	return TRUE;
 }
@@ -731,7 +884,7 @@ _lrg_wound_world_add_drop (WoundWorld         *self,
 {
 	Falling falling;
 
-	if (self->falling->len >= _lrg_wound_settings_limit (self->settings, WOUND_LIMIT_DROPS))
+	while (self->falling->len > 0 && self->falling->len >= _lrg_wound_settings_limit (self->settings, WOUND_LIMIT_DROPS))
 	{
 		/* the one that has been in the air for longest */
 		self->gone += g_array_index (self->falling, Falling, 0).drop.volume * DENSITY;
@@ -799,6 +952,31 @@ rain_on (WoundWorld *self,
 	}
 }
 
+/* Tells of the drops that landed, when nothing of ours is being gone through.  Whoever is
+ * told may do anything, also take the last user away and all of this with them: @self may
+ * be gone after it. */
+static void
+tell_landings (WoundWorld *self)
+{
+	g_autoptr(GArray) landings = NULL;
+	guint             i;
+
+	if (self->landings->len == 0)
+		return;
+	landings = self->landings;
+	self->landings = g_array_new (FALSE, FALSE, sizeof (Landing));
+	self->telling++;
+	for (i = 0; i < landings->len && self->landed != NULL && !self->over; i++)
+	{
+		const Landing *one = &g_array_index (landings, Landing, i);
+
+		self->landed (one->at, one->volume, one->speed, self->landed_data);
+	}
+	self->telling--;
+	if (self->over && self->telling == 0)
+		world_free (self);
+}
+
 void
 _lrg_wound_world_advance (WoundWorld *self,
                           gdouble     dt,
@@ -863,6 +1041,12 @@ _lrg_wound_world_advance (WoundWorld *self,
 			rain_on (self, g_ptr_array_index (self->floors, i), self->rained);
 		self->rained = 0.0;
 	}
+	if (self->clock - self->tidied > TIDIES)
+	{
+		self->tidied = self->clock;
+		keep_tiles (self);
+	}
+	tell_landings (self);
 }
 
 void
@@ -874,7 +1058,8 @@ _lrg_wound_world_get_sums (WoundWorld *self,
 {
 	guint i;
 
-	*air = *floor = *dried = 0.0;
+	*air = *floor = 0.0;
+	*dried = self->dried;
 	*gone = self->gone;
 	for (i = 0; i < self->falling->len; i++)
 		*air += g_array_index (self->falling, Falling, i).drop.volume * DENSITY;
@@ -1013,6 +1198,7 @@ collect_floor (WoundWorld    *self,
 		gfloat        eye[3];
 		gfloat        far = 0.0f;
 		gfloat        lift;
+		guint64       name;
 		View         *view;
 
 		if (!lrg_blood_floor_get_tile (floor->floor, i, corner, along, NULL))
@@ -1048,11 +1234,13 @@ collect_floor (WoundWorld    *self,
 		item.sort_key = ((guint64) LRG_RENDER_ITEM_MODEL << 56) | ((guint64) number << 16) | i;
 		if (!lrg_render_list_accepts (list, &item))
 			continue;
-		while (floor->views->len <= i)
-			g_ptr_array_add (floor->views, NULL);
-		view = g_ptr_array_index (floor->views, i);
+		name = _lrg_blood_floor_get_tile_name (floor->floor, i);
+		view = g_hash_table_lookup (floor->views, &name);
 		if (view == NULL)
-			view = floor->views->pdata[i] = view_new ();
+		{
+			view = view_new ();
+			g_hash_table_insert (floor->views, g_memdup2 (&name, sizeof name), view);
+		}
 		follow (self, floor, i, view);
 		if (view->version == 0)
 			continue;
@@ -1332,13 +1520,23 @@ _lrg_wound_world_collect (WoundWorld    *self,
 	self->painting = 0;
 	for (i = 0; i < self->floors->len; i++)
 	{
-		const Floor *floor = g_ptr_array_index (self->floors, i);
+		const Floor   *floor = g_ptr_array_index (self->floors, i);
+		GHashTableIter iter;
+		gpointer       one;
 
-		for (k = 0; k < floor->views->len; k++)
+		g_hash_table_iter_init (&iter, floor->views);
+		while (g_hash_table_iter_next (&iter, NULL, &one))
 		{
-			const View *view = g_ptr_array_index (floor->views, k);
+			const View *view = one;
 
-			if (view == NULL || view->paint == NULL)
+			/* three pictures of a tile are four megabytes: they go when nobody looks, or
+			 * when the tile is gone */
+			if (self->turn - view->seen > KEEPS_FOR && (view->paint == NULL || paint_is_done (view->paint)))
+			{
+				g_hash_table_iter_remove (&iter);
+				continue;
+			}
+			if (view->paint == NULL)
 				continue;
 			if (!paint_is_done (view->paint))
 				self->painting++;
@@ -1351,9 +1549,12 @@ _lrg_wound_world_collect (WoundWorld    *self,
 	}
 	if (self->floors->len > 0 && self->square == NULL)
 		self->square = make_square ();
-	for (i = 0; i < self->floors->len && self->square != NULL; i++)
-		collect_floor (self, g_ptr_array_index (self->floors, i), i, component, list);
-	collect_drops (self, component, list);
+	/* also what is there already is gone from sight once it is switched off */
+	if (is_shown_to_any (self, LRG_WOUND_PART_POOLS))
+		for (i = 0; i < self->floors->len && self->square != NULL; i++)
+			collect_floor (self, g_ptr_array_index (self->floors, i), i, component, list);
+	if (is_shown_to_any (self, LRG_WOUND_PART_DROPS))
+		collect_drops (self, component, list);
 	if (self->dust->len > 0 && self->puff == NULL)
 		self->puff = make_puff ();
 	for (i = 0; i < self->dust->len; i++)
@@ -1456,7 +1657,8 @@ _lrg_wound_world_load (WoundWorld *self,
 			at[i] = (gfloat) v[i];
 			normal[i] = (gfloat) v[3 + i];
 		}
-		floor = good ? floor_at (self, at, normal, material) : NULL;
+		/* no save has more, and none makes room by what it brought itself */
+		floor = good && self->floors->len < MOST_FLOORS ? floor_at (self, at, normal, material) : NULL;
 		good = floor != NULL && lrg_blood_floor_load (floor->floor, one, error);
 		g_variant_unref (data);
 	}
@@ -1476,6 +1678,15 @@ _lrg_wound_world_load (WoundWorld *self,
 		f.age = (gfloat) v[7];
 		g_array_append_val (falling, f);
 	}
+	{
+		/* those in the air for longest go first, as with drops that come */
+		const guint most = _lrg_wound_settings_limit (self->settings, WOUND_LIMIT_DROPS);
+
+		for (i = 0; good && i + most < falling->len; i++)
+			gone += g_array_index (falling, Falling, i).drop.volume * DENSITY;
+		if (good && falling->len > most)
+			g_array_remove_range (falling, 0, falling->len - most);
+	}
 	if (!good)
 	{
 		GPtrArray *made = self->floors;
@@ -1486,8 +1697,13 @@ _lrg_wound_world_load (WoundWorld *self,
 			g_set_error_literal (error, LRG_ANATOMY_ERROR, LRG_ANATOMY_ERROR_PARSE, "these are no floors with blood on them");
 		return FALSE;
 	}
+	if (self->window != _lrg_gpu_window_context ())
+		for (i = 0; i < before->len; i++)
+			forget_views (g_ptr_array_index (before, i));
 	g_array_unref (self->falling);
 	self->falling = g_steal_pointer (&falling);
+	g_array_set_size (self->landings, 0);
 	self->gone = gone;
+	self->dried = 0.0;
 	return TRUE;
 }

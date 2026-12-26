@@ -109,11 +109,33 @@ LrgFailureSettings * lrg_failure_settings_new_resolved (LrgFailureSettings *thin
                                                         LrgFailureSettings *level,
                                                         LrgFailureSettings *project);
 
+/**
+ * lrg_failure_settings_set_switch:
+ * @self: an #LrgFailureSettings
+ * @part: which part of it
+ * @state: on, off, or as it is said above: by the level, then by the project
+ *
+ * Switches one part.  All are as above at first: where nobody says anything they go with
+ * the part "breaking" (#LrgSubstanceParts).
+ *
+ * Since: 0.38
+ */
 LRG_AVAILABLE_IN_ALL
 void lrg_failure_settings_set_switch (LrgFailureSettings *self,
                                       LrgFailurePart      part,
                                       LrgFailureSwitch    state);
 
+/**
+ * lrg_failure_settings_get_switch:
+ * @self: an #LrgFailureSettings
+ * @part: which part of it
+ *
+ * What is said here, not what holds in the end: see lrg_failure_settings_is_on().
+ *
+ * Returns: its switch
+ *
+ * Since: 0.38
+ */
 LRG_AVAILABLE_IN_ALL
 LrgFailureSwitch lrg_failure_settings_get_switch (LrgFailureSettings *self,
                                                   LrgFailurePart      part);
@@ -214,6 +236,17 @@ gboolean lrg_failure_settings_load_from_data (LrgFailureSettings  *self,
                                               gssize               length,
                                               GError             **error);
 
+/**
+ * lrg_failure_settings_load_from_file:
+ * @self: an #LrgFailureSettings
+ * @path: (type filename): a file as lrg_failure_settings_load_from_data() reads it
+ * @error: (nullable): return location for a #GError
+ *
+ * Returns: %FALSE when it cannot be read or a name or value makes no sense; nothing has
+ *   changed then
+ *
+ * Since: 0.38
+ */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_failure_settings_load_from_file (LrgFailureSettings  *self,
                                               const gchar         *path,

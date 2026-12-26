@@ -22,5 +22,9 @@ void _lrg_failure_net_tell (LrgWorld3D        *world,
                             LrgEntity3D       *thing,
                             LrgFailureSheet   *sheet,
                             guint              layer);
+/* @thing can have scars from now on: what was heard of it before is played */
+G_GNUC_INTERNAL
+void _lrg_failure_net_arrived (LrgWorld3D  *world,
+                               LrgEntity3D *thing);
 
 G_END_DECLS

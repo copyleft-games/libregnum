@@ -45,6 +45,10 @@ void        _lrg_wound_cloth_free       (WoundCloth       *self);
 G_GNUC_INTERNAL
 void        _lrg_wound_cloth_set_settings (WoundCloth       *self,
                                            LrgWoundSettings *settings);
+/* Whether what soaked in is painted, as it is from the start; holes are in any case. */
+G_GNUC_INTERNAL
+void        _lrg_wound_cloth_set_bloody (WoundCloth       *self,
+                                         gboolean          bloody);
 
 /* Cloth of a model has an inside too, which nobody sees: blood is put on the outside. */
 G_GNUC_INTERNAL
@@ -169,6 +173,10 @@ gboolean    _lrg_wound_cloth_has_news   (WoundCloth       *self);
 /* Whether the next _lrg_wound_cloth_draw() makes a whole picture and not some tiles of it. */
 G_GNUC_INTERNAL
 gboolean    _lrg_wound_cloth_is_new     (WoundCloth       *self);
+/* Whether its picture was made for a window that is gone: the next _draw() throws all of it
+ * away, so nobody may be working on the cloth then. */
+G_GNUC_INTERNAL
+gboolean    _lrg_wound_cloth_is_lost    (WoundCloth       *self);
 /* What the last _draw() gave; also while somebody works on the cloth. */
 G_GNUC_INTERNAL
 LrgMaterial *_lrg_wound_cloth_get_material (WoundCloth    *self);

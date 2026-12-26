@@ -743,6 +743,93 @@ test_save (void)
 	}
 }
 
+static void
+count (LrgBleeding *self,
+       guint        wound,
+       guint       *n)
+{
+	(*n)++;
+}
+
+/* A wound that had stopped before a save has nothing new to tell after it. */
+static void
+test_save_stopped (void)
+{
+	g_autoptr(LrgBleeding) a = lrg_bleeding_new (75.0);
+	g_autoptr(LrgBleeding) b = lrg_bleeding_new (75.0);
+	g_autoptr(GBytes)      bytes = NULL;
+	LrgWoundTrack          track = arm_track ();
+	guint                  told[2] = { 0, 0 };
+	guint                  i;
+
+	track.artery_opening = 0.0;
+	g_signal_connect (a, "stopped", G_CALLBACK (count), &told[0]);
+	g_signal_connect (b, "stopped", G_CALLBACK (count), &told[1]);
+	lrg_bleeding_add_wound (a, &track);
+	for (i = 0; i < 100 && told[0] == 0; i++)
+		lrg_bleeding_advance (a, 1e7);
+	g_assert_cmpuint (told[0], ==, 1);
+	bytes = lrg_bleeding_save (a);
+	g_assert_true (lrg_bleeding_load (b, bytes, NULL));
+	lrg_bleeding_advance (b, 0.1);
+	g_assert_cmpuint (told[1], ==, 0);
+	g_assert_cmpfloat (lrg_bleeding_get_volume (a), ==, lrg_bleeding_get_volume (b));
+}
+
+/* A body of more blood than any has, and a track whose whole numbers are none. */
+static void
+test_save_odd (void)
+{
+	g_autoptr(LrgBleeding) a = lrg_bleeding_new (75.0);
+	g_autoptr(LrgBleeding) b = lrg_bleeding_new (75.0);
+	const LrgWoundTrack    track = arm_track ();
+	g_autoptr(GBytes)      bytes = NULL;
+	guint8                *data;
+	gsize                  size;
+	const gdouble          huge = 1e30;
+	const gdouble          own = (gdouble) track.garments_in;
+	guint                  i;
+
+	lrg_bleeding_add_wound (a, &track);
+	bytes = lrg_bleeding_save (a);
+	size = g_bytes_get_size (bytes);
+	data = g_memdup2 (g_bytes_get_data (bytes, NULL), size);
+	/* how much there may be, and how much there is */
+	memcpy (data + 8, &huge, sizeof huge);
+	memcpy (data + 16, &huge, sizeof huge);
+	{
+		g_autoptr(GBytes) odd = g_bytes_new (data, size);
+
+		g_assert_false (lrg_bleeding_load (b, odd, NULL));
+	}
+	g_free (data);
+	/* every number of the track that is as large as that one, in turn */
+	for (i = 32; i + sizeof huge <= size; i += 8)
+	{
+		gdouble was;
+
+		data = g_memdup2 (g_bytes_get_data (bytes, NULL), size);
+		memcpy (&was, data + i, sizeof was);
+		if (was == own)
+		{
+			g_autoptr(GBytes) odd = NULL;
+
+			memcpy (data + i, &huge, sizeof huge);
+			odd = g_bytes_new (data, size);
+			if (lrg_bleeding_load (b, odd, NULL) && lrg_bleeding_get_n_wounds (b) > 0)
+			{
+				g_assert_cmpuint (lrg_bleeding_get_track (b, 0)->garments_in, <=, 65535);
+				g_assert_cmpint (lrg_bleeding_get_track (b, 0)->stopped_by, <=, 65535);
+				g_assert_cmpint (lrg_bleeding_get_track (b, 0)->bone_in, <=, 65535);
+				g_assert_cmpint (lrg_bleeding_get_track (b, 0)->broke, <=, 1);
+				g_assert_cmpint (lrg_bleeding_get_track (b, 0)->bone_hit, <=, 1);
+				g_assert_cmpint (lrg_bleeding_get_track (b, 0)->trunk, <=, 1);
+			}
+		}
+		g_free (data);
+	}
+}
+
 /* ==========================================================================
  * Settings
  * ========================================================================== */
@@ -797,6 +884,9 @@ test_settings (void)
 	g_free (text2);
 	text2 = lrg_wound_settings_to_data (again);
 	g_assert_cmpstr (text, ==, text2);
+	/* it is divided by */
+	lrg_wound_settings_set_constant (again, "solids", 0.0);
+	g_assert_cmpfloat (lrg_wound_settings_get_constant (again, "solids"), >, 0.0);
 	for (i = 0; names[i] != NULL; i++)
 		g_assert_nonnull (lrg_wound_settings_describe_constant (names[i], NULL));
 	g_assert_null (lrg_wound_settings_describe_constant ("colour", NULL));
@@ -889,6 +979,8 @@ main (int    argc,
 	g_test_add_func ("/wound/stages", test_stages);
 	g_test_add_func ("/wound/steps", test_steps);
 	g_test_add_func ("/wound/save", test_save);
+	g_test_add_func ("/wound/save-stopped", test_save_stopped);
+	g_test_add_func ("/wound/save-odd", test_save_odd);
 	g_test_add_func ("/wound/settings", test_settings);
 	g_test_add_func ("/wound/rest", test_rest);
 	return g_test_run ();

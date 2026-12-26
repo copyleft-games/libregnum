@@ -31,10 +31,19 @@ void        _lrg_wound_world_leave      (WoundWorld       *self,
                                          gpointer          user);
 G_GNUC_INTERNAL
 WoundWorld *_lrg_wound_world_peek       (LrgWorld3D       *world);
-/* Whether @user is the one who lets it go on and draws it. */
+/* Whether @user is the one who lets it go on; or, when @draws, who draws it. */
 G_GNUC_INTERNAL
 gboolean    _lrg_wound_world_is_led_by  (WoundWorld       *self,
-                                         gpointer          user);
+                                         gpointer          user,
+                                         gboolean          draws);
+/* Whether @user, who joined, is there, on and switched on, so that its component is asked
+ * each frame; when @draws, also that anything may be seen of it. */
+G_GNUC_INTERNAL
+gboolean    _lrg_wound_can_lead         (gpointer          user,
+                                         gboolean          draws);
+/* What holds for them. */
+G_GNUC_INTERNAL
+LrgWoundSettings *_lrg_wound_get_rules_of (gpointer        user);
 /* @whose: a person; the first who says it is heard as long as they are there.  NULL for
  * the level, which is heard while no person says anything. */
 G_GNUC_INTERNAL

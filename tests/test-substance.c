@@ -1123,6 +1123,244 @@ test_make_like (Fixture       *f,
 	g_assert_cmpstr (lrg_substance_get_source (mine, handle ("stiffness")), ==, "a: \"book\" # 3");
 }
 
+/* ---- put together from others ---- */
+
+/* It has what anything has, as nobody can tell what it is made of. */
+static void
+nothing_of_parts (LrgSubstance *s)
+{
+	g_assert_true (isnan (ask (s, "stiffness")));
+	g_assert_cmpfloat (ask (s, "density"), ==, 1000.0);
+	g_assert_cmpint (lrg_substance_get_origin (s, handle ("density")), ==, LRG_SUBSTANCE_ORIGIN_GUESSED);
+}
+
+/* A file of a project cannot send whoever asks round in a circle, nor through 2^12 laws:
+ * those of what is put together are run when it is asked. */
+static void
+test_laws_of_parts (Fixture       *f,
+                    gconstpointer  data)
+{
+	g_autoptr(GString)      laws = g_string_new ("type: material-properties\ntest-ring-a: { unit: \"1\", rule: test-ring-b + 1 }\n"
+	                                             "test-ring-b: { unit: \"1\", rule: test-ring-a + 1 }\ntest-tower-0: \"1\"\n");
+	g_autoptr(LrgSubstance) board = NULL;
+	guint                   i;
+
+	for (i = 1; i <= 12; i++)
+		g_string_append_printf (laws, "test-tower-%u: { unit: \"1\", rule: test-tower-%u + test-tower-%u }\n", i, i - 1, i - 1);
+	write_file (f->folder, "laws.material-properties.yaml", laws->str);
+	lrg_substance_library_refresh (f->library);
+	get (f, "steel");
+	board = made_of (f, "type: material\ntest-tower-0: 1\nlayers:\n  - { of: steel, thickness: 0.001 }\n  - { of: steel, thickness: 0.002 }\n");
+	g_assert_true (isnan (ask (board, "test-ring-a")));
+	g_assert_true (isnan (lrg_substance_get_at (board, handle ("test-ring-b"), 400.0, NAN, NAN)));
+	g_assert_cmpfloat (ask (board, "test-tower-5"), ==, 32.0);
+	g_assert_true (isnan (ask (board, "test-tower-12")));
+	/* one that was too much does not spoil the next */
+	g_assert_cmpfloat (ask (board, "test-tower-5"), ==, 32.0);
+	CLOSE (ask (board, "density"), 7850.0, 1e-9);
+}
+
+/* What it is put together from comes from its own library, and may come, change and be
+ * another one later. */
+static void
+test_parts_come (Fixture       *f,
+                 gconstpointer  data)
+{
+	LrgSubstance *board;
+
+	write_file (f->folder, "board.material.yaml", "type: material\nlayers:\n  - { of: steel, thickness: 0.001 }\n  - { of: latecomer, thickness: 0.001 }\n");
+	lrg_substance_library_refresh (f->library);
+	board = get (f, "board");
+	g_test_expect_message ("Libregnum-Core", G_LOG_LEVEL_WARNING, "*board*nobody knows the material \"latecomer\"*");
+	nothing_of_parts (board);
+	g_test_assert_expected_messages ();
+	/* told once, however often others change */
+	write_file (f->folder, "other.material.yaml", "type: material\nbased-on: steel\n");
+	lrg_substance_library_refresh (f->library);
+	nothing_of_parts (board);
+
+	write_file (f->folder, "latecomer.material.yaml", "type: material\nclass: metal\ndensity: 1000\n");
+	lrg_substance_library_refresh (f->library);
+	CLOSE (ask (board, "density"), 0.5 * (7850.0 + 1000.0), 1e-9);
+	/* one that was there from the beginning is edited, in its file and by the game */
+	write_file (f->folder, "latecomer.material.yaml", "type: material\nclass: metal\ndensity: 2000\n");
+	lrg_substance_library_refresh (f->library);
+	CLOSE (ask (board, "density"), 0.5 * (7850.0 + 2000.0), 1e-9);
+	g_assert_true (lrg_substance_set (get (f, "latecomer"), "density", "3000", NULL, NULL));
+	CLOSE (ask (board, "density"), 0.5 * (7850.0 + 3000.0), 1e-9);
+	/* and becomes one that is put together itself */
+	write_file (f->folder, "latecomer.material.yaml", "type: material\nlayers: other 1 mm, steel 1 mm\n");
+	write_file (f->folder, "other.material.yaml", "type: material\nbased-on: steel\ndensity: 5000\n");
+	lrg_substance_library_refresh (f->library);
+	CLOSE (ask (board, "density"), 0.5 * (7850.0 + 0.5 * (7850.0 + 5000.0)), 1e-9);
+}
+
+static gpointer
+ask_long (gpointer data)
+{
+	guint i;
+
+	for (i = 0; i < 200; i++)
+		lrg_substance_ask (data, i % 2 ? "bending-stiffness" : "density", 300.0 + i, NAN, NAN);
+	return NULL;
+}
+
+/* A door of gates and a gate of doors: neither can be, whoever is asked first. */
+static void
+test_parts_in_circles (Fixture       *f,
+                       gconstpointer  data)
+{
+	static const gchar *const ways[] = { "layers:\n  - { of: door, thickness: 0.001 }\n", "layers: steel 1 mm, door 1 mm\n",
+	                                     "layers:\n  - { of: \"steel 1 mm, door 1 mm\", thickness: 0.001 }\n",
+	                                     "fibres: { of: door, in: steel, share: 0.3 }\n" };
+	LrgSubstance *door;
+	LrgSubstance *gate;
+	LrgSubstance *self;
+	GThread      *threads[2];
+	guint         i;
+
+	write_file (f->folder, "door.material.yaml", "type: material\nlayers:\n  - { of: steel, thickness: 0.001 }\n  - { of: gate, thickness: 0.001 }\n");
+	write_file (f->folder, "gate.material.yaml", "type: material\nclass: metal\ndensity: 4000\n");
+	write_file (f->folder, "self.material.yaml", "type: material\nlayers: self 1 mm\n");
+	lrg_substance_library_refresh (f->library);
+	door = get (f, "door");
+	gate = get (f, "gate");
+	self = get (f, "self");
+	g_test_expect_message ("Libregnum-Core", G_LOG_LEVEL_MESSAGE, "*self*made of it in turn*");
+	nothing_of_parts (self);
+	g_test_assert_expected_messages ();
+	for (i = 0; i < G_N_ELEMENTS (ways); i++)
+	{
+		g_autofree gchar *text = g_strconcat ("type: material\n", ways[i], NULL);
+
+		CLOSE (ask (door, "density"), 0.5 * (7850.0 + 4000.0), 1e-9);
+		write_file (f->folder, "gate.material.yaml", text);
+		lrg_substance_library_refresh (f->library);
+		/* the one within is told of first */
+		g_test_expect_message ("Libregnum-Core", G_LOG_LEVEL_MESSAGE, i % 2 ? "*door: *" : "*gate: *");
+		g_test_expect_message ("Libregnum-Core", G_LOG_LEVEL_MESSAGE, i % 2 ? "*gate: *" : "*door: *");
+		nothing_of_parts (i % 2 ? gate : door);
+		g_test_assert_expected_messages ();
+		nothing_of_parts (door);
+		nothing_of_parts (gate);
+		write_file (f->folder, "gate.material.yaml", "type: material\nclass: metal\ndensity: 4000\n");
+		lrg_substance_library_refresh (f->library);
+	}
+	/* two that share a part, asked from both ends at once, do not wait for each other */
+	write_file (f->folder, "gate.material.yaml", "type: material\nlayers: steel 1 mm, inner 1 mm\n");
+	write_file (f->folder, "inner.material.yaml", "type: material\nlayers: steel 1 mm, steel 2 mm\n");
+	lrg_substance_library_refresh (f->library);
+	threads[0] = g_thread_new ("door", ask_long, door);
+	threads[1] = g_thread_new ("inner", ask_long, get (f, "inner"));
+	g_thread_join (threads[0]);
+	g_thread_join (threads[1]);
+	CLOSE (ask (door, "density"), 7850.0, 1e-9);
+}
+
+/* A name only parts know is looked up in a table that may be replaced meanwhile. */
+static gpointer
+ask_names (gpointer data)
+{
+	Shared *shared = data;
+
+	while (!g_atomic_int_get (&shared->stop))
+	{
+		const gdouble v = lrg_substance_ask (shared->substance, "bending-stiffness", 300.0, NAN, NAN);
+
+		g_assert_true (v > 1e11 && v < 3e11);
+		g_atomic_int_inc (&shared->asked);
+	}
+	return NULL;
+}
+
+static void
+test_threads_of_parts (Fixture       *f,
+                       gconstpointer  data)
+{
+	g_autoptr(LrgSubstance) board = made_of (f, "type: material\nlayers:\n  - { of: steel, thickness: 0.001 }\n  - { of: steel, thickness: 0.002 }\n");
+	Shared                  shared = { board, 0, 0 };
+	GThread                *threads[3];
+	guint                   i;
+
+	for (i = 0; i < G_N_ELEMENTS (threads); i++)
+		threads[i] = g_thread_new ("reader", ask_names, &shared);
+	for (i = 0; i < 2000 || g_atomic_int_get (&shared.asked) < 100; i++)
+		g_assert_true (lrg_substance_set (board, "price", i % 2 ? "3" : "4", NULL, NULL));
+	g_atomic_int_set (&shared.stop, 1);
+	for (i = 0; i < G_N_ELEMENTS (threads); i++)
+		g_thread_join (threads[i]);
+}
+
+/* A text ends where it is said to, not where there is a zero: those in a pack have none. */
+static void
+test_no_end (Fixture       *f,
+             gconstpointer  data)
+{
+	static const gchar      text[] = "type: material\nlayers:\n  - { of: steel, thickness: 0.001 }\n";
+	g_autofree gchar       *longer = g_strconcat (text, "  - { of: steel, nonsense: 1 }\n", NULL);
+	g_autoptr(GError)       error = NULL;
+	g_autoptr(LrgSubstance) board = lrg_substance_new_from_data (f->library, "board", longer, (gssize) strlen (text), &error);
+
+	g_assert_no_error (error);
+	CLOSE (ask (board, "density"), 7850.0, 1e-9);
+}
+
+/* What is molten where people live has a strength of nothing there, which has no share the
+ * other could be scaled by. */
+static void
+test_no_strength (Fixture       *f,
+                  gconstpointer  data)
+{
+	g_autoptr(LrgSubstance) s = NULL;
+
+	write_file (f->folder, "slush.material.yaml", "type: material\nclass: metal\n"
+	            "yield-strength: { value: 1 MPa, temperature: { -100 C: 1, 0 C: 0, 50 C: 0 } }\n"
+	            "tensile-strength: { value: 2 MPa, temperature: { -100 C: 1, 0 C: 0, 50 C: 0 } }\n");
+	lrg_substance_library_refresh (f->library);
+	s = made_of (f, "type: material\nbased-on: slush\nyield-strength: 2 MPa\n");
+	g_assert_cmpfloat (ask (s, "tensile-strength"), ==, 2e6);
+	g_assert_cmpfloat (lrg_substance_get_at (s, handle ("tensile-strength"), 500.0, NAN, NAN), ==, 2e6);
+}
+
+/* Names stay for ever, and there is room for some thousands: no file takes all of it. */
+static void
+test_many_names (Fixture       *f,
+                 gconstpointer  data)
+{
+	g_autoptr(GString)      few = g_string_new ("type: material\nclass: metal\n");
+	g_autoptr(GString)      many = g_string_new (few->str);
+	g_autoptr(GString)      rules = g_string_new (few->str);
+	g_autoptr(LrgSubstance) s = NULL;
+	guint                   i;
+
+	for (i = 0; i < 256; i++)
+		g_string_append_printf (few, "test-few-%u: 1\n", i);
+	for (i = 0; i < 257; i++)
+		g_string_append_printf (many, "test-many-%u: 1\n", i);
+	for (i = 0; i < 10; i++)
+	{
+		guint k;
+
+		g_string_append_printf (rules, "test-sum-%u: = 1e3", i);
+		for (k = 0; k < 28; k++)
+			g_string_append_printf (rules, " + t%u-%u", i, k);
+		g_string_append_c (rules, '\n');
+	}
+	refused (f, many->str, LRG_SUBSTANCE_ERROR_PARSE, "too many");
+	refused (f, rules->str, LRG_SUBSTANCE_ERROR_PARSE, "too many");
+	/* and nothing of them was kept */
+	g_assert_cmpuint (handle ("test-many-0"), ==, 0);
+	g_assert_cmpuint (handle ("test-sum-0"), ==, 0);
+	g_assert_cmpuint (handle ("t0-0"), ==, 0);
+	s = made_of (f, few->str);
+	g_assert_cmpfloat (ask (s, "test-few-255"), ==, 1.0);
+	g_clear_object (&s);
+	/* known by now, they count no more */
+	g_string_append (few, "test-one-more: 1\n");
+	s = made_of (f, few->str);
+	g_assert_cmpfloat (ask (s, "test-one-more"), ==, 1.0);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -1149,5 +1387,12 @@ main (int   argc,
 	ADD ("pairs", test_pairs);
 	ADD ("laws", test_laws);
 	ADD ("make-like", test_make_like);
+	ADD ("laws-of-parts", test_laws_of_parts);
+	ADD ("parts-come", test_parts_come);
+	ADD ("parts-in-circles", test_parts_in_circles);
+	ADD ("threads-of-parts", test_threads_of_parts);
+	ADD ("no-end", test_no_end);
+	ADD ("no-strength", test_no_strength);
+	ADD ("many-names", test_many_names);
 	return g_test_run ();
 }

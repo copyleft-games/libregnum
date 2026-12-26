@@ -223,7 +223,9 @@ void lrg_climate_get_mean (LrgClimate      *self,
  * @user_data: data for @func
  * @destroy: (nullable): frees @user_data
  *
- * Lets a game's weather have its say.  It is asked forty times for a month.
+ * Lets a game's weather have its say.  It is asked forty times for a month.  Of more than
+ * two thousand years at once it is not asked for all: a year now and then stands for up to
+ * a hundredth of the time that is left.
  *
  * Since: 0.38
  */

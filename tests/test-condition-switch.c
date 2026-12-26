@@ -403,6 +403,169 @@ test_level (void)
 	say ("");
 }
 
+static LrgConditionComponent *
+shirt_in (LrgWorld3D *world)
+{
+	g_autoptr(LrgEntity3D)           entity = lrg_entity3d_new ();
+	g_autoptr(LrgConditionComponent) thing = lrg_condition_component_new ("cotton", 4e-4);
+
+	lrg_entity3d_set_name (entity, "shirt");
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (thing));
+	lrg_world3d_add_entity (world, entity);
+	return thing;
+}
+
+static LrgConditionWorldComponent *
+sky_in (LrgWorld3D  *world,
+        gdouble      time,
+        const gchar *settings)
+{
+	g_autoptr(LrgEntity3D)                entity = lrg_entity3d_new ();
+	g_autoptr(LrgConditionWorldComponent) level = lrg_condition_world_component_new ();
+
+	g_object_set (level, "time", time, "settings", settings, NULL);
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (level));
+	lrg_world3d_add_entity (world, entity);
+	return level;
+}
+
+static gdouble
+water_of (LrgConditionComponent *thing)
+{
+	const LrgCondition *seen = lrg_condition_component_get_condition (thing);
+
+	return total (seen, WATER) + total (seen, FILM);
+}
+
+/* Two things of the same name next to each other are two: one gets wet and the other does
+ * not, and when the first one goes the other keeps its number, and the first gets its own
+ * back. */
+static void
+test_same_name (void)
+{
+	g_autoptr(LrgWorld3D)  world = lrg_world3d_new ();
+	LrgConditionComponent *a = shirt_in (world);
+	LrgConditionComponent *b = shirt_in (world);
+	g_autoptr(LrgEntity3D) first = g_object_ref (lrg_component_get_entity (LRG_COMPONENT (a)));
+	guint32                ids[2];
+
+	say ("soaking: on");
+	lrg_world3d_step (world, 1.0f / 60.0f);
+	ids[0] = lrg_condition_component_get_id (a);
+	ids[1] = lrg_condition_component_get_id (b);
+	g_assert_cmpuint (ids[0], !=, ids[1]);
+	g_assert_cmpfloat (lrg_condition_component_happen (a, "film", NULL, 0.0, 0.1), >, 0.0);
+	lrg_world3d_step (world, 1.0f / 60.0f);
+	g_assert_cmpfloat (water_of (a), >, water_of (b) + 0.05);
+	lrg_world3d_remove_entity (world, first);
+	lrg_world3d_step (world, 1.0f / 60.0f);
+	g_assert_cmpfloat (lrg_condition_component_happen (b, "film", NULL, 0.0, 0.05), >, 0.0);
+	g_assert_cmpuint (lrg_condition_component_get_id (b), ==, ids[1]);
+	lrg_world3d_add_entity (world, first);
+	lrg_world3d_step (world, 1.0f / 60.0f);
+	g_assert_cmpuint (lrg_condition_component_get_id (a), ==, ids[0]);
+	g_assert_cmpfloat (water_of (a), >, 0.09);
+	say ("");
+}
+
+/* When the weather that counts goes, that of the next one does. */
+static void
+test_second_weather (void)
+{
+	g_autoptr(LrgWorld3D)       world = lrg_world3d_new ();
+	LrgConditionWorldComponent *first = sky_in (world, 0.0, NULL);
+	LrgConditionWorldComponent *second = sky_in (world, 0.0, "drying-speed: 0");
+	LrgConditionComponent      *shirt = shirt_in (world);
+	gdouble                     was;
+	guint                       i;
+
+	g_object_set (first, "speed", 60.0, NULL);
+	g_object_set (second, "speed", 60.0, NULL);
+	say ("soaking: on");
+	lrg_world3d_step (world, 1.0f / 60.0f);
+	lrg_world3d_remove_entity (world, lrg_component_get_entity (LRG_COMPONENT (first)));
+	lrg_world3d_step (world, 1.0f / 60.0f);
+	g_assert_nonnull (lrg_condition_world_component_get_store (second));
+	(void) lrg_condition_component_happen (shirt, "film", NULL, 0.0, 0.1);
+	was = water_of (shirt);
+	for (i = 0; i < 120; i++)
+		lrg_world3d_step (world, 1.0f / 60.0f);
+	g_assert_cmpfloat_with_epsilon (water_of (shirt), was, 1e-5);
+	/* and a level that says another number says it to what is there already */
+	g_object_set (second, "settings", "drying-speed: 100", NULL);
+	for (i = 0; i < 120; i++)
+		lrg_world3d_step (world, 1.0f / 60.0f);
+	g_assert_cmpfloat (water_of (shirt), <, 0.8 * was);
+	say ("");
+}
+
+/* A save from before anything was remembered: loaded into a world in which something was,
+ * it is as dry again as it was then, and it is that time again. */
+static void
+test_save_of_nothing (void)
+{
+	g_autoptr(LrgWorld3D)       world = lrg_world3d_new ();
+	LrgConditionWorldComponent *level = sky_in (world, 0.0, NULL);
+	LrgConditionComponent      *shirt = shirt_in (world);
+	g_autoptr(LrgSaveContext)   context = lrg_save_context_new_for_save ();
+	g_autoptr(LrgSaveContext)   back = NULL;
+	g_autoptr(GError)           error = NULL;
+	g_autofree gchar           *text = NULL;
+
+	say ("");
+	lrg_save_context_begin_section (context, "sky");
+	g_assert_true (lrg_saveable_save (LRG_SAVEABLE (level), context, &error));
+	lrg_save_context_end_section (context);
+	text = lrg_save_context_to_string (context, &error);
+	g_assert_no_error (error);
+
+	say ("soaking: on");
+	lrg_world3d_step (world, 1.0f / 60.0f);
+	(void) lrg_condition_component_happen (shirt, "film", NULL, 0.0, 0.1);
+	lrg_world3d_step (world, 1.0f / 60.0f);
+	g_assert_cmpfloat (water_of (shirt), >, 0.05);
+
+	back = lrg_save_context_new_for_load (text, &error);
+	g_assert_no_error (error);
+	/* nothing was written, so there may be no section */
+	(void) lrg_save_context_enter_section (back, "sky");
+	g_assert_true (lrg_saveable_load (LRG_SAVEABLE (level), back, &error));
+	g_assert_no_error (error);
+	lrg_world3d_step (world, 1.0f / 60.0f);
+	g_assert_cmpfloat (water_of (shirt), <, 0.05);
+	say ("");
+}
+
+/* A game that loads the store of a level itself, as one that gets the world of a host: the
+ * level goes on from the time of that, and not from its own. */
+static void
+test_store_goes_back (void)
+{
+	g_autoptr(LrgWorld3D)       world = lrg_world3d_new ();
+	LrgConditionWorldComponent *level = sky_in (world, 0.0, NULL);
+	LrgConditionComponent      *shirt = shirt_in (world);
+	g_autoptr(GBytes)           wet = NULL;
+	gdouble                     was;
+	guint                       i;
+
+	say ("soaking: on");
+	lrg_world3d_step (world, 1.0f / 60.0f);
+	(void) lrg_condition_component_happen (shirt, "film", NULL, 0.0, 0.1);
+	was = water_of (shirt);
+	wet = lrg_condition_store_save (lrg_condition_world_component_get_store (level));
+	/* ten days */
+	g_object_set (level, "speed", 86400.0, NULL);
+	for (i = 0; i < 600; i++)
+		lrg_world3d_step (world, 1.0f / 60.0f);
+	g_assert_cmpfloat (water_of (shirt), <, 0.1 * was);
+	g_object_set (level, "speed", 1.0, NULL);
+	g_assert_true (lrg_condition_store_load (lrg_condition_world_component_get_store (level), wet, NULL));
+	for (i = 0; i < 10; i++)
+		lrg_world3d_step (world, 1.0f / 60.0f);
+	g_assert_cmpfloat_with_epsilon (water_of (shirt), was, 0.01 * was);
+	say ("");
+}
+
 /* ==========================================================================
  * The store
  * ========================================================================== */
@@ -727,6 +890,10 @@ main (int   argc,
 	g_test_add_func ("/condition-switch/each-alone", test_each_alone);
 	g_test_add_func ("/condition-switch/speeds", test_speeds);
 	g_test_add_func ("/condition-switch/level", test_level);
+	g_test_add_func ("/condition-switch/same-name", test_same_name);
+	g_test_add_func ("/condition-switch/second-weather", test_second_weather);
+	g_test_add_func ("/condition-switch/save-of-nothing", test_save_of_nothing);
+	g_test_add_func ("/condition-switch/store-goes-back", test_store_goes_back);
 	g_test_add_data_func ("/condition-switch/moved", (gconstpointer) test_moved, with_all);
 	g_test_add_data_func ("/condition-switch/blows", (gconstpointer) test_blows, with_all);
 	g_test_add_data_func ("/condition-switch/save-in-the-middle", (gconstpointer) test_save_in_the_middle, with_all);

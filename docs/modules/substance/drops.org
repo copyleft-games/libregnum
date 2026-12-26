@@ -69,7 +69,7 @@ main (void)
 | =lrg_surface_drops_add_film()= | a wet surface |
 | =lrg_surface_drops_add_rain()= | rain, spray, a shower on all that faces it, in the sizes of Marshall and Palmer; hard hits splash |
 | =lrg_surface_drops_add_sweat()= | sweat, from the same pores all the time |
-| =lrg_surface_drops_set_bath()= | what comes out of a liquid takes a film along, the thicker the faster |
+| =lrg_surface_drops_set_bath()= | what comes out of a liquid takes a film along, the thicker the faster. =surface-drops3d= sets it from the =liquid3d= of the level, whatever liquid that has, and takes it back when that is gone |
 | =lrg_surface_drops_set_air()= below 0 | dew on what is colder than the dew point; =lrg_surface_drops_get_vapour_difference()= works the number out |
 
 It goes by falling, by drying (=lrg_surface_drops_set_air()= above 0), into the material (=lrg_surface_drops_set_soaking()=; =lrg_surface_drops_set_drink()= hands it to somebody else, in the shape =lrg_condition_add()= has), and by =lrg_surface_drops_wipe()=. =lrg_surface_drops_get_totals()= says where all of it is; the tests hold it to two millionths.
@@ -108,7 +108,7 @@ Rain on waxed cotton and on wool (=examples/surface-drops jackets=).
 :PROPERTIES:
 :CUSTOM_ID: surface-drops-under
 :END:
-=lrg_surface_drops_set_under()= lays one thing on another: a sleeve on an arm. Where the gap is small there are no beads but a film; the cloth drinks what is under it, and from seven tenths full on it wets the skin. =lrg_surface_drops_get_touching()= is the share that touches.
+=lrg_surface_drops_set_under()= lays one thing on another: a sleeve on an arm. Where the gap is small there are no beads but a film; the cloth drinks what is under it, and from seven tenths full on it wets the skin. =lrg_surface_drops_get_touching()= is the share that touches. Things may lie on each other in a pile, but not in a ring: what would lie under itself is refused.
 
 [[file:images/sleeve.png]]
 
@@ -200,7 +200,7 @@ drops.add_pull("comb", comb)
 | =splashes= | no | what splashes out of a =liquid-particles3d= stays on it, and what falls off goes back |
 | =quality= | high | [[#surface-drops-drawn][how it is drawn]] |
 
-As a part of [[file:parts.org][the switches]] its name is =drops=: off for the project, the level or the thing, and the component does nothing. It is saved with the level.
+As a part of [[file:parts.org][the switches]] its name is =drops=: off for the project, the level or the thing, and the component does nothing. It is saved with the level. What had dried before the save is not given to the air of the room again. A state that makes no sense is refused as a whole: the surface is dry then, and can be used.
 
 Some angles: clean skin 70 and 30, oiled skin 95 and 80, wax 105 and 95, window glass 50 and 15, cotton that has been washed below 10.
 
@@ -285,6 +285,31 @@ What saves: a film that creeps is moved every second to eighth step; drops at re
 - Cloth is not pulled to the skin by the water: its place comes from outside.
 - =splashes= with liquid on the graphics card waits for the card.
 - Patches are not saved with the state; set them again.
+
+** Functions
+:PROPERTIES:
+:CUSTOM_ID: surface-drops-functions
+:END:
+Those that are not explained above.
+
+*LrgSurfaceDrops*
+
+| Function | What it is for |
+|----------+----------------|
+| =lrg_surface_drops_get_liquid()=, =lrg_surface_drops_get_solids()=, =lrg_surface_drops_get_area()= | what the drops are of, kg/m3 of what is dissolved in it, and m2 of the surface in its rest pose |
+| =lrg_surface_drops_set_gravity()=, =lrg_surface_drops_set_shelter()= | which way is down; who knows what stands before the surface and keeps rain off |
+| =lrg_surface_drops_add_falling()= | lets a drop fall: from a tap, a branch, a cloth that is wrung |
+| =lrg_surface_drops_get_drops()=, =lrg_surface_drops_get_falling()= | those on the surface and those that fall, good until something changes |
+| =lrg_surface_drops_get_film_at()= | how thick the film is near a point, and how much the material has drunk there |
+| =lrg_surface_drops_quality_get_type()= | =LrgSurfaceDropsQuality= |
+
+*One drop, by formulas*
+
+| Function | What it is for |
+|----------+----------------|
+| =lrg_sessile_get_capillary_length()= | metres: smaller drops are round, larger ones flat |
+| =lrg_sessile_get_most_hanging()=, =lrg_sessile_get_falling_share()= | the largest drop that hangs under something flat, and the share of one that falls when it lets go |
+| =lrg_sessile_get_drying()= | kg/s that a drop dries with in still air, or grows with |
 
 * Related documentation
 - [[file:../liquid/particles.org::#liquid-particles-cling][Liquid that clings]]: contact angles in =LrgLiquidParticles=

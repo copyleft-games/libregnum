@@ -1,4 +1,4 @@
-# wound.py - tests/test-wound-script.c
+# wound.py - tests/test-scripting-wound.c
 #
 # Copyright 2026 Zach Podbielniak
 # SPDX-License-Identifier: AGPL-3.0-or-later

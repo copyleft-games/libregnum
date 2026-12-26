@@ -14,6 +14,7 @@
 #include <math.h>
 
 #include "lrg-stuff.h"
+#include "lrg-substance-library.h"
 #include "lrg-sounding-plate.h"
 #include "../air/lrg-air-pulse.h"
 
@@ -71,6 +72,15 @@ make_time_to_fail (gdouble share,
 G_GNUC_INTERNAL gpointer _lrg_layers_find       (const gchar         *name,
                                                  LrgSubstanceAskFunc *out_ask,
                                                  GDestroyNotify      *out_release);
+/* the same from @library, NULL: the default one */
+G_GNUC_INTERNAL gpointer _lrg_layers_find_in    (LrgSubstanceLibrary *library,
+                                                 const gchar         *name,
+                                                 LrgSubstanceAskFunc *out_ask,
+                                                 GDestroyNotify      *out_release);
+/* a liquid, which layers may be filled with */
+G_GNUC_INTERNAL gpointer _lrg_layers_find_liquid (const gchar         *name,
+                                                  LrgSubstanceAskFunc *out_ask,
+                                                  GDestroyNotify      *out_release);
 G_GNUC_INTERNAL gdouble  _lrg_stuff_ask_at      (const LrgStuff      *self,
                                                  const gchar         *property,
                                                  gdouble              temperature,

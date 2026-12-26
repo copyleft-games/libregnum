@@ -177,7 +177,8 @@ test_off (void)
 	g_test_message ("%s", a);
 	g_assert_cmpstr (a, ==, b);
 	g_assert_cmpstr (a, ==, c);
-#ifdef __x86_64__
+	/* other processors and C libraries have other last digits */
+#if defined (__x86_64__) && defined (__GLIBC__)
 	g_assert_cmpstr (a, ==, before);
 #endif
 	{

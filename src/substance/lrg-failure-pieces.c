@@ -22,13 +22,15 @@
 
 #define BODY_SIZE (0.05f)       /* m: larger ones are bodies */
 #define AIR       (1.2)
+#define GONE_FAR  (1000.0f)     /* m from where a body began, and it still goes */
+#define GONE_FAST (20.0f)       /* as fast as this, m/s: it falls and nothing is there */
 
 typedef struct
 {
 	LrgEntity3D *entity;        /* ref */
 	gboolean     body;
 	gboolean     rests;
-	gfloat       at[3];
+	gfloat       at[3];         /* of a body: where it began */
 	gfloat       turn[4];
 	gfloat       v[3];
 	gfloat       w[3];
@@ -488,6 +490,29 @@ fly (Piece               *piece,
 	}
 }
 
+/* A body has no age, for one that lies somewhere stays; one that fell off the world
+ * would fall for ever. */
+static gboolean
+is_lost (const Piece *piece)
+{
+	LrgComponent *body = lrg_entity3d_get_component (piece->entity, LRG_TYPE_RIGID_BODY_COMPONENT);
+	gfloat        now[3];
+	gfloat        v[3] = { 0.0f, 0.0f, 0.0f };
+	gfloat        far = 0.0f;
+	gfloat        fast = 0.0f;
+	guint         k;
+
+	lrg_entity3d_get_world_position (piece->entity, now);
+	if (body != NULL)
+		lrg_rigid_body_component_get_linear_velocity (LRG_RIGID_BODY_COMPONENT (body), v);
+	for (k = 0; k < 3; k++)
+	{
+		far += (now[k] - piece->at[k]) * (now[k] - piece->at[k]);
+		fast += v[k] * v[k];
+	}
+	return !isfinite (far) || !isfinite (fast) || (far > GONE_FAR * GONE_FAR && fast > GONE_FAST * GONE_FAST);
+}
+
 void
 _lrg_failure_pieces_step (FailurePieces *self,
                           LrgWorld3D    *world,
@@ -527,6 +552,11 @@ _lrg_failure_pieces_step (FailurePieces *self,
 			}
 			else
 				put (piece);
+		}
+		else if (piece->body && is_lost (piece))
+		{
+			g_queue_delete_link (&self->pieces, l);
+			take_out (piece, world);
 		}
 		l = next;
 	}

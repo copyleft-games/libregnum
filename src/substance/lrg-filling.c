@@ -36,8 +36,8 @@ struct _LrgFilling
 {
 	LrgPhysicsConstraint  parent_instance;
 
-	LrgWeight            *weight;       /* the link that made this lives longer */
-	LrgDynamicsWorld     *world;
+	LrgWeight            *weight;       /* owned: a world may keep this for longer than the link */
+	LrgDynamicsWorld     *world;        /* not owned: it owns this */
 	guint                 part;
 	LrgWeightFilling      kind;
 	gdouble               grip;         /* loose: tan of its angle of rest */
@@ -433,10 +433,18 @@ lrg_filling_reset_warm_start (LrgPhysicsConstraint *constraint)
 }
 
 static void
+lrg_filling_finalize (GObject *object)
+{
+	g_clear_object (&LRG_FILLING (object)->weight);
+	G_OBJECT_CLASS (lrg_filling_parent_class)->finalize (object);
+}
+
+static void
 lrg_filling_class_init (LrgFillingClass *klass)
 {
 	LrgPhysicsConstraintClass *constraint_class = LRG_PHYSICS_CONSTRAINT_CLASS (klass);
 
+	G_OBJECT_CLASS (klass)->finalize = lrg_filling_finalize;
 	constraint_class->setup = lrg_filling_setup;
 	constraint_class->warm_start = lrg_filling_warm_start;
 	constraint_class->solve_velocity = lrg_filling_solve_velocity;
@@ -520,6 +528,9 @@ drop_filling (LrgWeightLink *self,
 	{
 		ride (g_ptr_array_index (self->fillings, index), self->body, 0.0);
 		lrg_dynamics_world_remove_constraint (self->world, g_ptr_array_index (self->fillings, index));
+		/* within a step a world keeps it: then it is the filling of nothing */
+		((LrgFilling *) g_ptr_array_index (self->fillings, index))->part = LRG_WEIGHT_NO_PART;
+		((LrgFilling *) g_ptr_array_index (self->fillings, index))->mass = 0.0;
 	}
 	g_ptr_array_remove_index (self->fillings, index);
 }
@@ -647,8 +658,8 @@ lrg_weight_link_update (LrgWeightLink         *self,
                         LrgDynamicsMassChange  how,
                         const gfloat          *velocity)
 {
-	const guint         version = lrg_weight_get_version (self->weight);
-	const WeightRules  *rules = _lrg_weight_settings_get_rules (self->settings);
+	guint               version;
+	const WeightRules  *rules;
 	gdouble             heavier;
 	LrgDynamicsBodyKind kind;
 	LrgMass             mass;
@@ -662,6 +673,8 @@ lrg_weight_link_update (LrgWeightLink         *self,
 	guint               k;
 
 	g_return_val_if_fail (LRG_IS_WEIGHT_LINK (self), FALSE);
+	version = lrg_weight_get_version (self->weight);
+	rules = _lrg_weight_settings_get_rules (self->settings);
 	if (version == self->version)
 		return FALSE;
 	if (self->world == NULL || !lrg_dynamics_world_get_body_kind (self->world, self->body, &kind, NULL) || kind != LRG_DYNAMICS_BODY_DYNAMIC)
@@ -702,7 +715,7 @@ lrg_weight_link_update (LrgWeightLink         *self,
 		if (filling == NULL)
 		{
 			filling = g_object_new (LRG_TYPE_FILLING, NULL);
-			filling->weight = self->weight;
+			filling->weight = g_object_ref (self->weight);
 			filling->world = self->world;
 			filling->part = i;
 			filling->kind = way;

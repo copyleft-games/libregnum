@@ -241,3 +241,5 @@ In the editor: =build/release/lrgeditor -l examples/data/house/house.rlevel=, th
 - Holes in cloth of =cloth3d= are not made: put a thin panel there for what is shot at.
 - Fine smoke is in one box of the air. After a shot it stays where the shot hit for 20 s, and a fire elsewhere in the room has its flames only then.
 - Not asked at all: buildings made by =procgen=, 2D terrain and tile maps, steps of people.
+
+GTypes of what is shown: =lrg_condition_look_get_type()=, =lrg_condition_shows_get_type()=.

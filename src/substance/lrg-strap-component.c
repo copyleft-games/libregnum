@@ -35,7 +35,7 @@ struct _LrgStrapPull
 {
 	LrgPhysicsConstraint parent_instance;
 
-	LrgStrap *strap;                /* not owned: the component has both */
+	LrgStrap *strap;                /* owned: a world may keep this for longer than the component */
 	gfloat    at[2][3];             /* in the space of each body */
 	gfloat    place[2][3];
 	gfloat    way[3];
@@ -82,6 +82,8 @@ lrg_strap_pull_setup (LrgPhysicsConstraint *constraint,
 	guint         k;
 
 	self->active = FALSE;
+	if (self->strap == NULL)
+		return;
 	lrg_solver_body_local_to_world (a, self->at[0], self->place[0]);
 	lrg_solver_body_local_to_world (b, self->at[1], self->place[1]);
 	for (k = 0; k < 3; k++)
@@ -187,10 +189,18 @@ lrg_strap_pull_reset_warm_start (LrgPhysicsConstraint *constraint)
 }
 
 static void
+lrg_strap_pull_finalize (GObject *object)
+{
+	g_clear_object (&LRG_STRAP_PULL (object)->strap);
+	G_OBJECT_CLASS (lrg_strap_pull_parent_class)->finalize (object);
+}
+
+static void
 lrg_strap_pull_class_init (LrgStrapPullClass *klass)
 {
 	LrgPhysicsConstraintClass *constraint_class = LRG_PHYSICS_CONSTRAINT_CLASS (klass);
 
+	G_OBJECT_CLASS (klass)->finalize = lrg_strap_pull_finalize;
 	constraint_class->setup = lrg_strap_pull_setup;
 	constraint_class->warm_start = lrg_strap_pull_warm_start;
 	constraint_class->solve_velocity = lrg_strap_pull_solve_velocity;
@@ -307,14 +317,23 @@ static GParamSpec *properties[N_PROPS];
 static guint       signals[N_SIGNALS];
 
 static void
+drop_one (LrgStrapComponent  *self,
+          LrgStrapPull      **pull)
+{
+	if (*pull == NULL)
+		return;
+	if (self->bodies.physics != NULL && lrg_physics_constraint_get_in_world (LRG_PHYSICS_CONSTRAINT (*pull)))
+		lrg_dynamics_world_remove_constraint (self->bodies.physics, LRG_PHYSICS_CONSTRAINT (*pull));
+	/* within a step a world keeps it: then it pulls no more */
+	g_clear_object (&(*pull)->strap);
+	g_clear_object (pull);
+}
+
+static void
 drop_pull (LrgStrapComponent *self)
 {
-	if (self->pull != NULL && self->bodies.physics != NULL && lrg_physics_constraint_get_in_world (LRG_PHYSICS_CONSTRAINT (self->pull)))
-		lrg_dynamics_world_remove_constraint (self->bodies.physics, LRG_PHYSICS_CONSTRAINT (self->pull));
-	g_clear_object (&self->pull);
-	if (self->second != NULL && self->bodies.physics != NULL && lrg_physics_constraint_get_in_world (LRG_PHYSICS_CONSTRAINT (self->second)))
-		lrg_dynamics_world_remove_constraint (self->bodies.physics, LRG_PHYSICS_CONSTRAINT (self->second));
-	g_clear_object (&self->second);
+	drop_one (self, &self->pull);
+	drop_one (self, &self->second);
 }
 
 static void
@@ -644,22 +663,19 @@ set_pull (LrgStrapComponent  *self,
 		g_object_get (*pull, "body-a", &is[0], "body-b", &is[1], NULL);
 		if (is[0] != a || is[1] != b || !lrg_physics_constraint_get_in_world (LRG_PHYSICS_CONSTRAINT (*pull)))
 		{
-			if (lrg_physics_constraint_get_in_world (LRG_PHYSICS_CONSTRAINT (*pull)))
-				lrg_dynamics_world_remove_constraint (self->bodies.physics, LRG_PHYSICS_CONSTRAINT (*pull));
-			g_clear_object (pull);
+			drop_one (self, pull);
 		}
 	}
 	if (*pull == NULL)
 	{
 		*pull = g_object_new (LRG_TYPE_STRAP_PULL, "body-a", a, "body-b", b, NULL);
-		(*pull)->strap = self->strap;
 		if (!lrg_dynamics_world_add_constraint (self->bodies.physics, LRG_PHYSICS_CONSTRAINT (*pull), NULL, NULL))
 		{
 			g_clear_object (pull);
 			return;
 		}
 	}
-	(*pull)->strap = self->strap;
+	g_set_object (&(*pull)->strap, self->strap);
 	(*pull)->beyond = beyond;
 	memcpy ((*pull)->at[0], at_a, sizeof (*pull)->at[0]);
 	memcpy ((*pull)->at[1], at_b, sizeof (*pull)->at[1]);
@@ -1206,6 +1222,9 @@ lrg_strap_component_load (LrgSaveable     *saveable,
 	(void) error;
 	g_free (self->past);
 	self->past = g_strdup (lrg_save_context_read_string (context, "past", NULL));
+	/* it was saved before it had borne anything: it is new */
+	if (self->past == NULL)
+		lrg_strap_component_repair (self);
 	read_past (self);
 	return TRUE;
 }
@@ -1330,6 +1349,7 @@ lrg_strap_component_set_property (GObject      *object,
 		lrg_strap_set_shaking (self->strap, self->shaking, self->shaking_low, self->shaking_high);
 		break;
 	case PROP_COLLIDES:
+	case PROP_TURN:
 		break;
 	default:
 		if (prop_id == PROP_TARGET_GUID)

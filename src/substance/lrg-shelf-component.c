@@ -72,10 +72,11 @@ struct _LrgShelfComponent
 	guint          body;             /* the one that has our shape */
 	gboolean       pieces;           /* and is made of straight pieces already */
 	gdouble        shown;            /* sag of that shape */
-	LrgComponent  *hidden[3];        /* what breaking switched off */
+	LrgComponent  *hidden[3];        /* what breaking switched off; weak */
 	gboolean       bent_mesh;        /* the renderer shows our mesh */
 	gboolean       broken;
 	gdouble        broken_at;
+	gboolean       to_break;         /* there, as a save says, once there is physics */
 	LrgEntity3D   *halves[2];
 	gchar         *save_id;
 };
@@ -575,7 +576,7 @@ hide (LrgShelfComponent *self,
 		if (c == NULL || !lrg_component_get_enabled (c))
 			continue;
 		lrg_component_set_enabled (c, FALSE);
-		self->hidden[i] = c;
+		g_set_weak_pointer (&self->hidden[i], c);
 	}
 	/* a collider without a body would stand there by itself */
 	{
@@ -584,7 +585,7 @@ hide (LrgShelfComponent *self,
 		if (box != NULL)
 		{
 			lrg_component_set_enabled (LRG_COMPONENT (box), FALSE);
-			self->hidden[2] = LRG_COMPONENT (box);
+			g_set_weak_pointer (&self->hidden[2], LRG_COMPONENT (box));
 		}
 	}
 }
@@ -624,6 +625,7 @@ lrg_shelf_component_break (LrgShelfComponent *self,
 		at[k] += p[k];
 	pieces = (LrgDestructibleComponent *) lrg_entity3d_get_component (entity, LRG_TYPE_DESTRUCTIBLE_COMPONENT);
 	self->broken = TRUE;
+	self->to_break = FALSE;
 	self->broken_at = where;
 	if (pieces == NULL || !lrg_destructible_component_fracture (pieces, at, NULL, NULL))
 	{
@@ -655,12 +657,13 @@ lrg_shelf_component_restore (LrgShelfComponent *self)
 	{
 		if (self->hidden[i] != NULL && lrg_component_get_entity (self->hidden[i]) == entity)
 			lrg_component_set_enabled (self->hidden[i], TRUE);
-		self->hidden[i] = NULL;
+		g_clear_weak_pointer (&self->hidden[i]);
 	}
 	pieces = entity != NULL ? (LrgDestructibleComponent *) lrg_entity3d_get_component (entity, LRG_TYPE_DESTRUCTIBLE_COMPONENT) : NULL;
 	if (self->broken && pieces != NULL)
 		lrg_destructible_component_restore (pieces);
 	straighten (self);
+	self->to_break = FALSE;
 	if (self->broken)
 	{
 		self->broken = FALSE;
@@ -759,6 +762,12 @@ lrg_shelf_component_fixed_update (LrgComponent *component,
 	guint                  id;
 	guint                  i;
 
+	if (self->to_break && world != NULL && entity != NULL)
+	{
+		(void) lrg_world3d_ensure_physics (world);
+		if (lrg_shelf_component_break (self, self->broken_at))
+			return;
+	}
 	if (self->broken || entity == NULL || physics == NULL)
 		return;
 	weight = lrg_component_get_enabled (component) ? _lrg_weight_component_of (entity) : NULL;
@@ -910,11 +919,9 @@ lrg_shelf_component_world_exited (LrgComponent *component,
                                   LrgWorld3D   *world)
 {
 	LrgShelfComponent *self = LRG_SHELF_COMPONENT (component);
-	guint              i;
 
 	(void) world;
-	for (i = 0; i < 2; i++)
-		g_clear_object (&self->halves[i]);
+	/* its halves lie there still: lrg_shelf_component_restore() takes them out */
 	self->body = LRG_PHYSICS_NO_BODY;
 	self->shown = 0.0;
 }
@@ -1027,9 +1034,12 @@ static void
 lrg_shelf_component_finalize (GObject *object)
 {
 	LrgShelfComponent *self = LRG_SHELF_COMPONENT (object);
+	guint              i;
 
 	g_clear_object (&self->halves[0]);
 	g_clear_object (&self->halves[1]);
+	for (i = 0; i < G_N_ELEMENTS (self->hidden); i++)
+		g_clear_weak_pointer (&self->hidden[i]);
 	g_free (self->save_id);
 	G_OBJECT_CLASS (lrg_shelf_component_parent_class)->finalize (object);
 }
@@ -1169,7 +1179,7 @@ lrg_shelf_component_save (LrgSaveable     *saveable,
 
 	(void) error;
 	/* a whole one has nothing to tell: the load bends it again */
-	if (self->broken)
+	if (self->broken || self->to_break)
 		lrg_save_context_write_string (context, "broken-at", g_ascii_dtostr (number, sizeof number, self->broken_at));
 	return TRUE;
 }
@@ -1185,8 +1195,18 @@ lrg_shelf_component_load (LrgSaveable     *saveable,
 	(void) error;
 	if (self->broken)
 		lrg_shelf_component_restore (self);
+	self->to_break = FALSE;
 	if (text != NULL)
-		lrg_shelf_component_break (self, g_ascii_strtod (text, NULL));
+	{
+		const gdouble where = g_ascii_strtod (text, NULL);
+
+		/* a level that is not running yet has nothing for its halves to fall by */
+		if (!lrg_shelf_component_break (self, where))
+		{
+			self->to_break = TRUE;
+			self->broken_at = isfinite (where) ? where : 0.5;
+		}
+	}
 	return TRUE;
 }
 

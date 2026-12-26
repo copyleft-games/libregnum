@@ -68,7 +68,7 @@ static const struct
 	{ "cloth-spread", 1.0, 0.0, 1000.0, "how fast blood spreads in cloth, by what follows from the way water climbs in it and from how thick both are" },
 	{ "outside-limb", 0.7, 0.0, 1.0, "of the blood of a limb that comes out; the rest stays under the skin (a guess)" },
 	{ "outside-trunk", 0.15, 0.0, 1.0, "of the blood of organs that comes out; the rest stays in chest and belly (a guess)" },
-	{ "solids", 0.23, 0.0, 0.9, "of the mass of blood that is left when it has dried (Smith et al. 2020)" },
+	{ "solids", 0.23, 0.01, 0.9, "of the mass of blood that is left when it has dried (Smith et al. 2020)" },
 	{ "pool-angle", 36.0, 1.0, 179.0, "degrees at which a pool stands on a smooth floor: 1.44 mm deep (Smith et al. 2020, 30 pools)" },
 	{ "pool-drying", 1.0, 0.0, 1e4, "how fast it dries, by the air of a room" },
 	{ "back-speed", 24.0, 0.0, 1000.0, "m/s of the fastest drops back to the shooter (Comiskey, Yarin and Attinger 2017)" },

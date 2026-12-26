@@ -15,25 +15,64 @@
 #include <string.h>
 #include <glib/gstdio.h>
 
-/* The bits of sin() and log() are those of the C library, and vectors those of the
- * machine: elsewhere only that the two ways to say "off" are the same is held. */
-#if defined(__x86_64__) && defined(__GNUC__) && !defined(__clang__) && defined(__OPTIMIZE__) \
+/* Vectors are those of the machine and what the compiler makes of them: elsewhere only
+ * that the two ways to say "off" are the same is held. */
+#if defined(__x86_64__) && defined(__GLIBC__) && defined(__GNUC__) && !defined(__clang__) && defined(__OPTIMIZE__) \
 	&& !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
 #define SAME_MACHINE (1)
 #else
 #define SAME_MACHINE (0)
 #endif
 
+/* The last bits of sin() and log() are those of the C library, which has others for a
+ * processor without FMA, and new ones now and then.  So the sums below hold only where
+ * it gives what it gave when they were taken. */
+static gboolean
+same_library (void)
+{
+	static gint now = -1;
+
+	if (now < 0)
+	{
+		g_autoptr(GChecksum) sum = g_checksum_new (G_CHECKSUM_SHA256);
+		guint                i;
+
+		for (i = 1; i <= 2000; i++)
+		{
+			/* volatile: the library has to be asked, not the compiler */
+			volatile gdouble x = 0.0137 * i;
+			volatile gfloat  y = 0.0137f * i;
+			const gdouble    d[] = {
+				sin (x), cos (x), tan (x), atan (x), atan2 (x, 2.0), asin (1.0 / (1.0 + x)), acos (1.0 / (1.0 + x)), exp (-x), log (x),
+				log10 (x), pow (x, 0.37), cbrt (x), tanh (x), sinh (0.1 * x), cosh (0.1 * x), hypot (x, 1.7), erf (0.2 * x), expm1 (-x), log1p (x)
+			};
+			const gfloat     f[] = { sinf (y), cosf (y), tanf (y), atan2f (y, 2.0f), acosf (1.0f / (1.0f + y)), expf (-y), logf (y), powf (y, 0.37f) };
+
+			g_checksum_update (sum, (const guchar *) d, sizeof d);
+			g_checksum_update (sum, (const guchar *) f, sizeof f);
+		}
+		if (g_getenv ("LRG_BALLISTICS_SUMS") != NULL)
+			g_print ("# library %s\n", g_checksum_get_string (sum));
+		now = g_str_equal (g_checksum_get_string (sum), "b63aa1b60a775f70164e5cd7bc77283ea51147d0ec789eb51c14be6bcc231d94");
+	}
+	return now != 0;
+}
+
 static void
 hold (const gchar *what,
       GChecksum   *sum,
       const gchar *before)
 {
+	const gboolean same = SAME_MACHINE && same_library ();
+
 	g_test_message ("%s: %s", what, g_checksum_get_string (sum));
 	if (g_getenv ("LRG_BALLISTICS_SUMS") != NULL)
 		g_print ("# %s %s\n", what, g_checksum_get_string (sum));
-	else if (SAME_MACHINE)
+	else if (same)
 		g_assert_cmpstr (g_checksum_get_string (sum), ==, before);
+	else
+		/* what else the case holds is still held */
+		g_test_skip ("The sums are of another machine or C library");
 }
 
 #define ADD(sum, value) g_checksum_update (sum, (const guchar *) &(value), sizeof (value))

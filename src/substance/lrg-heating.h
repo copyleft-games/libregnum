@@ -631,8 +631,10 @@ gchar * lrg_heating_save (LrgHeating *self);
 
 /**
  * lrg_heating_load:
- * @self: an #LrgHeating of the same shape and as many cells
+ * @self: an #LrgHeating of the same material and shape
  * @text: what lrg_heating_save() gave
+ *
+ * It is as thick then, and has as many layers, as the one that was saved.
  *
  * Returns: %FALSE, and nothing is changed, when @text is no such text
  *

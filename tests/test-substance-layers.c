@@ -10,6 +10,8 @@
 #include "lrg-physics-check.h"
 #include "substance-numbers.h"
 
+#include <glib/gstdio.h>
+
 #define DEG (G_PI / 180.0)
 
 /* ==== stuff ==== */
@@ -571,6 +573,7 @@ test_files (void)
 	g_autoptr(LrgLaminate) numbers = NULL;
 	g_autofree gchar      *text = NULL;
 	g_autofree gchar      *twice = NULL;
+	g_autofree gchar      *folder = NULL;
 	g_autofree gchar      *path = NULL;
 	guint                  i;
 
@@ -594,7 +597,9 @@ test_files (void)
 	twice = lrg_laminate_to_data (again);
 	g_assert_cmpstr (text, ==, twice);
 	g_assert_cmpfloat_with_epsilon (ask (slab, "stiffness"), ask (again, "stiffness"), 1.0);
-	path = g_build_filename (g_get_tmp_dir (), "lrg-plywood.material.yaml", NULL);
+	folder = g_dir_make_tmp ("lrg-plywood-XXXXXX", &error);
+	g_assert_no_error (error);
+	path = g_build_filename (folder, "lrg-plywood.material.yaml", NULL);
 	g_assert_null (lrg_laminate_new_from_file ("/nowhere/at/all.yaml", test_stuff, NULL, &error));
 	g_assert_nonnull (error);
 	g_clear_error (&error);
@@ -603,13 +608,53 @@ test_files (void)
 	again = lrg_laminate_new_from_file (path, test_stuff, NULL, &error);
 	g_assert_no_error (error);
 	g_assert_cmpuint (lrg_laminate_get_n_layers (again), ==, 3);
-	remove (path);
+	g_assert_cmpint (g_unlink (path), ==, 0);
+	g_assert_cmpint (g_rmdir (folder), ==, 0);
 	/* numbers alone are a plain material */
 	numbers = lrg_laminate_new_from_data ("type: material\ndensity: 12\nstiffness: 3e9\n", -1, NULL, NULL, &error);
 	g_assert_no_error (error);
 	g_assert_cmpfloat (ask (numbers, "stiffness"), ==, 3e9);
 	g_assert_true (isnan (ask (numbers, "tensile-strength")));
 	g_assert_cmpstr (g_quark_to_string (lrg_laminate_error_quark ()), !=, NULL);
+}
+
+/* A file with more than a thing can have, or than anybody writes, is refused at once. */
+static void
+test_too_much (void)
+{
+	g_autoptr(GString) text = g_string_new ("type: material\nlayers:\n");
+	g_autoptr(GString) both = NULL;
+	g_autoptr(GError)  error = NULL;
+	g_autofree gchar  *folder = g_dir_make_tmp ("lrg-layers-XXXXXX", &error);
+	g_autofree gchar  *path = g_build_filename (folder, "much.material.yaml", NULL);
+	LrgLaminate       *laminate;
+	guint              i;
+
+	g_assert_no_error (error);
+	for (i = 0; i < 128; i++)
+		g_string_append (text, "  - { of: pine, thickness: 0.001 }\n");
+	laminate = lrg_laminate_new_from_data (text->str, -1, test_stuff, NULL, &error);
+	g_assert_no_error (error);
+	g_assert_cmpuint (lrg_laminate_get_n_layers (laminate), ==, 128);
+	g_object_unref (laminate);
+	both = g_string_new (text->str);
+	g_string_append (both, "bars:\n  - { of: rebar, diameter: 0.012, spacing: 0.15, height: 0.03 }\n");
+	g_assert_null (lrg_laminate_new_from_data (both->str, -1, test_stuff, NULL, &error));
+	g_assert_error (error, LRG_LAMINATE_ERROR, LRG_LAMINATE_ERROR_INVALID);
+	g_clear_error (&error);
+	g_string_append (text, "  - { of: pine, thickness: 0.001 }\n");
+	g_assert_null (lrg_laminate_new_from_data (text->str, -1, test_stuff, NULL, &error));
+	g_assert_error (error, LRG_LAMINATE_ERROR, LRG_LAMINATE_ERROR_INVALID);
+	g_clear_error (&error);
+	/* sense, and 300000 letters of none */
+	g_string_assign (text, plywood);
+	for (i = 0; i < 3000; i++)
+		g_string_append_printf (text, "#%99s\n", "");
+	g_assert_true (g_file_set_contents (path, text->str, -1, NULL));
+	g_assert_null (lrg_laminate_new_from_file (path, test_stuff, NULL, &error));
+	g_assert_error (error, LRG_SUBSTANCE_ERROR, LRG_SUBSTANCE_ERROR_PARSE);
+	remove (path);
+	remove (folder);
 }
 
 /* ==== the plate that is heard ==== */
@@ -682,6 +727,7 @@ main (int   argc,
 	g_test_add_func ("/substance/glass", test_glass);
 	g_test_add_func ("/substance/mixture", test_mixture);
 	g_test_add_func ("/substance/files", test_files);
+	g_test_add_func ("/substance/too-much", test_too_much);
 	g_test_add_func ("/substance/plate", test_plate);
 	return g_test_run ();
 }

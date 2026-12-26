@@ -29,7 +29,8 @@ thickest (const gchar *text)
 	{
 		const gdouble thick = lrg_layers_get_thickness (layers, i);
 
-		if (thick > most)
+		/* a gap between them is nothing to be made of */
+		if (thick > most && g_ascii_strcasecmp (lrg_layers_get_name (layers, i), "air") != 0)
 		{
 			most = thick;
 			name = lrg_layers_get_name (layers, i);

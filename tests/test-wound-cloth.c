@@ -12,7 +12,9 @@
 #include <string.h>
 
 #include "../src/substance/lrg-wound-cloth-private.h"
+#include "../src/substance/lrg-wound-world-private.h"
 #include "lrg-physics-check.h"
+#include "wound-street.h"
 
 /* A piece hanging, 2 mm a spot. */
 static WoundCloth *
@@ -206,6 +208,110 @@ test_steps (void)
 	g_assert_cmpfloat (fabs (area[2] - area[1]), <, 0.2 * area[1]);
 }
 
+/* Blood on more floors than there may be: the one nobody came to for longest goes, and new
+ * blood is not lost. */
+static void
+test_floors (void)
+{
+	g_autoptr(LrgWorld3D)             level = lrg_world3d_new ();
+	g_autoptr(LrgEntity3D)            entity = lrg_entity3d_new_with_name ("rules");
+	g_autoptr(LrgWoundLevelComponent) rules = lrg_wound_level_component_new ();
+	WoundWorld                       *world;
+	guint                             i;
+	guint                             n = 0;
+
+	lrg_substance_parts_set (lrg_substance_parts_ensure (G_OBJECT (level)), "wounds", LRG_SUBSTANCE_SWITCH_ON);
+	lrg_substance_parts_set (lrg_substance_parts_ensure (G_OBJECT (level)), "bleeding", LRG_SUBSTANCE_SWITCH_ON);
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (rules));
+	lrg_world3d_add_entity (level, entity);
+	lrg_world3d_step (level, 1.0f / 60.0f);
+	world = _lrg_wound_world_peek (level);
+	g_assert_nonnull (world);
+	for (i = 0; i < 80; i++)
+	{
+		const gfloat   high = 0.1f * (gfloat) i;
+		const gfloat   from[3] = { 0.3f, high + 0.02f, 0.3f };
+		const gfloat   to[3] = { 0.3f, high - 0.02f, 0.3f };
+		const gfloat   fall[3] = { 0.0f, -3.0f, 0.0f };
+		const gfloat   joints[2] = { 0.0f, 0.0f };
+		LrgBloodFloor *floor = NULL;
+
+		_lrg_wound_world_set_ground (world, "tile", high, joints, 0.0f);
+		g_assert_true (_lrg_wound_world_land (world, from, to, fall, 1e-8, NULL, &floor));
+		g_assert_nonnull (floor);
+		g_assert_cmpuint (lrg_blood_floor_get_n_stains (floor), >, 0);
+		/* a hundred tiles each are more than all may have together */
+		if (i % 10 == 0)
+		{
+			guint k;
+
+			for (k = 0; k < 120; k++)
+			{
+				const gfloat at[3] = { 1.28f * (gfloat) (k % 12) + 0.3f, high, 1.28f * (gfloat) (k / 12) + 0.3f };
+
+				lrg_blood_floor_add_drop (floor, at, fall, 1e-8);
+			}
+		}
+	}
+	g_assert_cmpuint (_lrg_wound_world_get_n_floors (world), <=, 64);
+	for (i = 0; i < 90; i++)
+		lrg_world3d_step (level, 1.0f / 60.0f);
+	for (i = 0; i < _lrg_wound_world_get_n_floors (world); i++)
+		n += lrg_blood_floor_get_n_tiles (_lrg_wound_world_get_floor (world, i));
+	g_test_message ("%u floors, %u tiles", _lrg_wound_world_get_n_floors (world), n);
+	g_assert_cmpuint (n, <=, 512);
+	g_assert_cmpuint (n, >, 256);
+}
+
+/* A cloth that was painted and then washed clean is painted once more: else its last stain
+ * was seen for ever.  And where blood is switched off, only the hole is. */
+static void
+test_washed (void)
+{
+	g_autofree gchar     *path = NULL;
+	g_autoptr(LrgPerson)  person = NULL;
+	g_autoptr(LrgLayers)  layers = lrg_layers_new_from_text ("cotton 0.25 mm", NULL);
+	g_autoptr(GError)     error = NULL;
+	WoundCloth           *cloth;
+	WoundClothTotals      t;
+	const gfloat          from[3] = { 0.041f, 1.300f, -0.282f };
+	gdouble               off;
+	gfloat                at[3];
+	guint                 i;
+	guint                 n = 0;
+
+	make_files ();
+	write_person (TRUE);
+	path = g_build_filename (folder, "somebody.person.yaml", NULL);
+	person = lrg_person_new_from_file (path, &error);
+	g_assert_no_error (error);
+	g_assert_true (lrg_person_build (person, &error));
+	g_assert_no_error (error);
+	cloth = _lrg_wound_cloth_new (person, 0, layers, NULL);
+	g_assert_nonnull (cloth);
+	g_assert_cmpfloat (_lrg_wound_cloth_add (cloth, from, 0.008, 1e-5), >, 0.0);
+	_lrg_wound_cloth_advance (cloth, 0.1, 0.0, &off, at);
+	for (i = 0; i < 50; i++)
+		n += _lrg_wound_cloth_prepare (cloth, 256, 64);
+	g_assert_cmpuint (n, >, 0);
+	g_assert_cmpuint (_lrg_wound_cloth_prepare (cloth, 256, 64), ==, 0);
+	/* switched off, it is painted without; and on again */
+	for (i = 0; i < 2; i++)
+	{
+		_lrg_wound_cloth_set_bloody (cloth, i == 1);
+		g_assert_cmpuint (_lrg_wound_cloth_prepare (cloth, 256, 64), >, 0);
+		while (_lrg_wound_cloth_prepare (cloth, 256, 64) > 0)
+			;
+	}
+	for (i = 0; i < 400; i++)
+		(void) _lrg_wound_cloth_rain (cloth, 100.0);
+	_lrg_wound_cloth_get_totals (cloth, &t);
+	g_assert_cmpfloat (t.wet + t.solid, <, 1e-12);
+	g_assert_cmpuint (_lrg_wound_cloth_prepare (cloth, 256, 64), >, 0);
+	_lrg_wound_cloth_free (cloth);
+	drop_files ();
+}
+
 int
 main (int    argc,
       char **argv)
@@ -216,5 +322,7 @@ main (int    argc,
 	g_test_add_func ("/wound-cloth/running", test_running);
 	g_test_add_func ("/wound-cloth/layers", test_layers);
 	g_test_add_func ("/wound-cloth/steps", test_steps);
+	g_test_add_func ("/wound-cloth/floors", test_floors);
+	g_test_add_func ("/wound-cloth/washed", test_washed);
 	return g_test_run ();
 }

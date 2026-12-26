@@ -108,7 +108,7 @@ main (void)
 | =time-scale= | 1 | how fast it ages |
 | =load=, =left= | | to be read |
 
-Signals: =gave= (how many let go) and =broken=. What slips moves the two apart, a fifth of a millimetre at a time. It is saved (=LrgSaveable=).
+Signals: =gave= (how many let go) and =broken=. What slips moves the two apart, a fifth of a millimetre at a time. It is saved (=LrgSaveable=); a save from before it had borne anything makes it new again.
 
 A nail that is not in yet is a =driven3d=: somebody has to [[file:striking.org::#striking-nails][drive it]]. Home, it puts a =fastening3d= of one nail on the first of the two things.
 
@@ -143,3 +143,59 @@ One core, for a step of 1/60 s, on a machine that also did other things:
 - The nails of one joint are in one grid. A beam deeper than one grid of nails is several joints.
 - That strength goes down with the distance to the edge is from memory of the American code (NDS); the stiffness of bolts between metals, the slip a nail is pulled out by, and =loosens= are guesses.
 - Bolts are not drawn tight: they do not hold by friction.
+
+** Functions
+:PROPERTIES:
+:CUSTOM_ID: substance-joints-functions
+:END:
+Those that are not explained above.
+
+*LrgFastening: one nail, weld or seam*
+
+| Function | What it is for |
+|----------+----------------|
+| =lrg_fastening_new_from_file()=, =lrg_fastening_to_data()= | reads a file, and the YAML that =lrg_fastening_new_from_data()= reads |
+| =lrg_fastening_get_law()=, =lrg_fastening_list_laws()= | the name of its law; those of all laws |
+| =lrg_fastening_set_number()= | one of its sizes in SI units, or whatever a law of yours asks for; NaN forgets it |
+| =lrg_fastening_set_stuff()=, =lrg_fastening_get_stuff()= | what nail, weld, glue or thread are made of; =NULL= for what is usual |
+| =lrg_fastening_get_hold()= | asks its law what one of it holds in a case |
+| =lrg_fastening_get_revision()= | a number that grows with every change of it |
+| =lrg_fastening_hold_set_ways()= | how it goes when pulled and when sheared, for laws in scripts |
+| =lrg_fastening_error_quark()=, =lrg_fastening_hold_copy()=, =lrg_fastening_hold_free()=, =lrg_fastening_hold_get_type()= | errors, and the boxed =LrgFasteningHold= |
+
+*LrgFastened: many of them between two parts*
+
+| Function | What it is for |
+|----------+----------------|
+| =lrg_fastened_set_grain()= | how the grain of both parts runs |
+| =lrg_fastened_get_count()=, =lrg_fastened_get_left()=, =lrg_fastened_get_part()= | how many it was made with, how many still hold, and one of them: where, how loaded, how far it has given |
+| =lrg_fastened_get_load()=, =lrg_fastened_get_slip()=, =lrg_fastened_get_play()= | the share of its strength the worst one uses; metres it has given for good; metres the two may go to and fro before it bears |
+| =lrg_fastened_repair()= | makes all of it whole and tight |
+| =lrg_fastened_save_state()=, =lrg_fastened_load_state()= | what it has been through; what does not fit is refused and nothing is changed |
+
+*LrgFasteningComponent (=fastening3d=)*
+
+| Function | What it is for |
+|----------+----------------|
+| =lrg_fastening_component_new()= | a new one with the name of a law |
+| =lrg_fastening_component_set_stuffs()= | what both are made of, for materials that have no name |
+| =lrg_fastening_component_get_fastened()=, =lrg_fastening_component_repair()= | the joint, =NULL= until both bodies are there; makes it whole where the two are now |
+
+*LrgJoinedBeam: planks on each other. =at= is 0 to 1 from support to support, planks count from below*
+
+| Function | What it is for |
+|----------+----------------|
+| =lrg_joined_beam_new()= | a beam without planks, of a length and a width |
+| =lrg_joined_beam_get_deflection()=, =lrg_joined_beam_get_shift()=, =lrg_joined_beam_get_stress()= | metres it hangs down, metres a plank has moved along it, the share of its strength that a plank uses |
+| =lrg_joined_beam_get_fastened()=, =lrg_joined_beam_get_left()= | one of its fastenings and whether it still holds; the share of them that do |
+| =lrg_joined_beam_get_n_planks()=, =lrg_joined_beam_get_broken()=, =lrg_joined_beam_plank_is_broken()= | how many planks there are and how many are broken; whether one is |
+| =lrg_joined_beam_make_sound()= | the creaking and cracking since it was last asked, =NULL= when it was quiet |
+
+*LrgSoundingPlate: a plate that is heard*
+
+| Function | What it is for |
+|----------+----------------|
+| =lrg_sounding_plate_init()= | fills one in from a material, two sides and a thickness |
+| =lrg_sounding_plate_get_note()= | hertz of one of its notes, by half waves along both sides |
+| =lrg_sounding_plate_strike()= | what is heard when a force acts on it |
+| =lrg_sounding_plate_copy()=, =lrg_sounding_plate_free()=, =lrg_sounding_plate_get_type()= | the boxed type |

@@ -23,6 +23,7 @@
 #define ORGANS       (10.0)        /* how much more than muscle an organ bleeds: a guess */
 #define DRY          (1e-10)       /* m3/s that are nothing any more */
 #define MOST_WOUNDS  (256u)
+#define MOST_BLOOD   (100.0)       /* m3 */
 #define SAVE_WOUND   "(" LRG_WOUND_TRACK_VARIANT "ddddd)"
 #define SAVE_FORMAT  "(yddda" SAVE_WOUND ")"
 
@@ -513,7 +514,8 @@ lrg_bleeding_load (LrgBleeding  *self,
 	good = g_variant_is_normal_form (all);
 	if (good)
 		g_variant_get (all, SAVE_FORMAT, &version, &normal, &volume, &beat, &iter);
-	good = good && version == 1 && isfinite (normal) && normal > 0.0 && isfinite (volume) && volume >= 0.0 && volume <= normal
+	/* the largest body there is has 70 m3 */
+	good = good && version == 1 && isfinite (normal) && normal > 0.0 && normal <= MOST_BLOOD && isfinite (volume) && volume >= 0.0 && volume <= normal
 	       && isfinite (beat) && beat >= 0.0 && beat <= 1.0;
 	memset (&wound, 0, sizeof wound);
 	while (good && g_variant_iter_next (iter, "(@" LRG_WOUND_TRACK_VARIANT "ddddd)", &track, &wound.flow.age, &wound.flow.lost, &wound.flow.kept, &wound.pressed, &wound.dressed))
@@ -536,5 +538,23 @@ lrg_bleeding_load (LrgBleeding  *self,
 	self->volume = volume;
 	self->beat = beat;
 	self->stage = lrg_bleeding_get_stage (self);
+	/* those that had stopped are not told of again: whether they had follows from the rest */
+	{
+		gdouble rate;
+		gdouble pressure;
+		guint   i;
+
+		heart (1.0 - self->volume / self->normal, &rate, &pressure);
+		for (i = 0; i < self->wounds->len; i++)
+		{
+			Wound copy = g_array_index (self->wounds, Wound, i);
+
+			if (!(copy.flow.age > 0.0))
+				continue;
+			bleed (self, &copy, USUAL * pressure, USUAL * pressure, 1e-9);
+			g_array_index (self->wounds, Wound, i).stopped = copy.flow.rate < DRY;
+		}
+		self->volume = volume;
+	}
 	return TRUE;
 }

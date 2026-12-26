@@ -113,3 +113,28 @@ nodes:
 - A shelf that breaks in a fire burns no more: its halves have the weight, not the heat.
 - How much of the oxide of magnesium is smoke, and how much air its flame draws, are guesses; it does not burn in nitrogen or carbon dioxide here, which it does in life.
 - Soot is by Tewarson 2008. Density and viscosity of molten steel and aluminium are as Assael and others 2006 are quoted: their paper could not be read.
+
+** Functions
+:PROPERTIES:
+:CUSTOM_ID: heating-functions
+:END:
+Those that are not explained above.
+
+*LrgHeating*
+
+| Function | What it is for |
+|----------+----------------|
+| =lrg_heating_get_face()=, =lrg_heating_get_face_temperature()= | what is at face 0 or 1, and how hot its skin is, in kelvin |
+| =lrg_heating_get_thickness()= | metres that are there, with char and with what is molten and has not run off |
+| =lrg_heating_wet()= | soaks it, with water of its own temperature |
+| =lrg_heating_get_stress()=, =lrg_heating_is_cracked()= | the largest pull that uneven warmth makes in it, and where; whether that was ever more than something brittle holds |
+| =lrg_heating_take_melt()= | kg that ran off since this was last asked, the slag with it and how hot both are |
+| =lrg_heating_save()=, =lrg_heating_load()= | its state as a text, with how thick it was and in how many layers; what is no such text is refused and nothing is changed |
+
+*Types*
+
+| Function | What it is for |
+|----------+----------------|
+| =lrg_heat_face_copy()=, =lrg_heat_face_free()=, =lrg_heat_face_get_type()= | =LrgHeatFace=, what is at a face |
+| =lrg_heat_books_copy()=, =lrg_heat_books_free()=, =lrg_heat_books_get_type()= | =LrgHeatBooks=, where the heat went |
+| =lrg_heat_shape_get_type()= | =LrgHeatShape= |

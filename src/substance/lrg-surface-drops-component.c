@@ -97,6 +97,7 @@ struct _LrgSurfaceDropsComponent
 	gdouble                  carry;       /* m3 that did not make a particle yet */
 	GPtrArray               *waters;      /* while it goes on: the floods and boxes of particles there are */
 	GPtrArray               *boxes;
+	gboolean                 bathed;      /* the bath they are in was found here */
 	LiquidWind               wind;
 	gboolean                 blown;
 	gdouble                  dried;       /* m3 that the air of the room has had */
@@ -352,11 +353,27 @@ find_condition (LrgSurfaceDropsComponent *self,
 	                store != NULL && lrg_condition_kinds_find_layer (lrg_condition_store_get_kinds (store), self->liquid) >= 0 ? self->liquid : NULL);
 }
 
+/* Drops that are no longer its own must not call it, whoever still holds them. */
+static void
+let_drops_go (LrgSurfaceDropsComponent *self)
+{
+	if (self->drops != NULL && !self->given)
+	{
+		lrg_surface_drops_set_wind (self->drops, NULL, NULL, NULL);
+		lrg_surface_drops_set_land (self->drops, NULL, NULL, NULL);
+		lrg_surface_drops_set_shelter (self->drops, NULL, NULL, NULL);
+	}
+	self->blown = FALSE;
+	self->bathed = FALSE;
+	g_clear_object (&self->drops);
+}
+
 static void
 restore (LrgSurfaceDropsComponent *self)
 {
 	g_autoptr(LrgStateBuffer) state = NULL;
 	g_autoptr(GError)         error = NULL;
+	LrgSurfaceDropsTotals     t;
 	const guint8             *data;
 	gsize                     size;
 
@@ -367,6 +384,11 @@ restore (LrgSurfaceDropsComponent *self)
 	if (!lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (self->drops), state, &error))
 		g_warning ("surface-drops3d: %s", error->message);
 	g_clear_pointer (&self->saved, g_bytes_unref);
+	/* what had dried before it was saved is in the air of then: the room gets only
+	 * what dries from now on */
+	lrg_surface_drops_get_totals (self->drops, &t);
+	self->dried = t.dried;
+	self->dew = t.dew;
 }
 
 static void
@@ -383,7 +405,7 @@ ensure_drops (LrgSurfaceDropsComponent *self,
 	if (self->drops != NULL && self->on != NULL)
 		return;
 	/* what they lay on is gone, and they with it */
-	g_clear_object (&self->drops);
+	let_drops_go (self);
 	mesh = find_mesh (self, entity, &on);
 	if (mesh == NULL)
 		return;
@@ -578,7 +600,7 @@ on_fall (const gfloat *from,
 	return met;
 }
 
-/* Whether it hangs into a liquid of its kind, and how high that stands. */
+/* Whether it hangs into a liquid, and how high that stands. */
 static void
 follow_bath (LrgSurfaceDropsComponent *self)
 {
@@ -590,7 +612,14 @@ follow_bath (LrgSurfaceDropsComponent *self)
 	guint                k;
 
 	if (all->len == 0)
+	{
+		/* the liquid is gone; a bath that a game has set itself stays */
+		if (self->bathed)
+			lrg_surface_drops_set_bath (self->drops, -G_MAXFLOAT);
+		self->bathed = FALSE;
 		return;
+	}
+	self->bathed = TRUE;
 	n = _lrg_surface_drops_get_places (self->drops, places);
 	for (i = 0; i < all->len; i++)
 	{
@@ -695,6 +724,7 @@ lrg_surface_drops_component_late_update (LrgComponent *component,
 	LrgWorld3D               *world = lrg_component_get_world3d (component);
 	LrgAirGas                *gas = NULL;
 	guint                     room = 0;
+	g_autoptr(LrgSurfaceDrops) drops = NULL;
 
 	if (entity == NULL || world == NULL || !(delta > 0.0f))
 		return;
@@ -753,10 +783,12 @@ lrg_surface_drops_component_late_update (LrgComponent *component,
 	/* once for all that fall in this step */
 	self->waters = lrg_world3d_get_components_of_type (world, LRG_TYPE_LIQUID_COMPONENT);
 	self->boxes = self->splashes ? lrg_world3d_get_components_of_type (world, LRG_TYPE_LIQUID_PARTICLES_COMPONENT) : NULL;
-	lrg_surface_drops_advance (self->drops, MIN (delta, SLOWEST));
+	/* who hears of a drop that lands may change what makes others of them */
+	drops = g_object_ref (self->drops);
+	lrg_surface_drops_advance (drops, MIN (delta, SLOWEST));
 	g_clear_pointer (&self->waters, g_ptr_array_unref);
 	g_clear_pointer (&self->boxes, g_ptr_array_unref);
-	if (!self->given)
+	if (!self->given && self->drops == drops)
 		settle_steam (self, gas, room);
 }
 
@@ -956,7 +988,7 @@ lrg_surface_drops_component_set_property (GObject      *object,
 	/* these are of how it is made */
 	if (!self->given && (id == PROP_LIQUID || id == PROP_SPACING || id == PROP_MAX || id == PROP_SUBMESH || id == PROP_FILM))
 	{
-		g_clear_object (&self->drops);
+		let_drops_go (self);
 		self->failed = FALSE;
 	}
 	else if (id == PROP_ADVANCING || id == PROP_RECEDING || id == PROP_UNEVENNESS || id == PROP_UPTAKE || id == PROP_CAPACITY ||
@@ -975,14 +1007,8 @@ lrg_surface_drops_component_finalize (GObject *object)
 {
 	LrgSurfaceDropsComponent *self = LRG_SURFACE_DROPS_COMPONENT (object);
 
-	if (self->drops != NULL && !self->given)
-	{
-		lrg_surface_drops_set_wind (self->drops, NULL, NULL, NULL);
-		lrg_surface_drops_set_land (self->drops, NULL, NULL, NULL);
-		lrg_surface_drops_set_shelter (self->drops, NULL, NULL, NULL);
-	}
+	let_drops_go (self);
 	_lrg_liquid_wind_clear (&self->wind);
-	g_clear_object (&self->drops);
 	g_clear_object (&self->renderer);
 	g_clear_weak_pointer (&self->on);
 	g_clear_weak_pointer (&self->home);

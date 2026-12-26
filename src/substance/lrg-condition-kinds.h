@@ -208,7 +208,8 @@ struct _LrgConditionLayerKind
 /**
  * LrgConditionError:
  * @LRG_CONDITION_ERROR_INVALID: a channel, a layer or a shape that makes no sense
- * @LRG_CONDITION_ERROR_FULL: there is no room for another kind
+ * @LRG_CONDITION_ERROR_FULL: there is no room for another kind, or in a save for all that
+ *   is remembered
  * @LRG_CONDITION_ERROR_CORRUPT: data that was not written by this, or is broken
  *
  * Since: 0.38

@@ -359,9 +359,10 @@ static const gchar form_fs[] =
 	"    float cell = radius / 0.6;\n"
 	"    float ground = view_dist(texture(sceneDepth, uv).r);\n"
 	"    float t = texture(amounts, uv).a;\n"
-	"    if (t <= 0.0) { finalColor = vec4(0.0); return; }\n"
+	"    bool none = t <= 0.0;\n"
+	"    if (what == 1 && none) { finalColor = vec4(0.0); return; }\n"
 	/* what is in one piece reaches as far before its middle as behind it */
-	"    vec2 mean = texture(means, uv).rg / t;\n"
+	"    vec2 mean = none ? vec2(ground, 0.0) : texture(means, uv).rg / t;\n"
 	"    float z = mean.r - 0.5 * t;\n"
 	"    float ball = texture(depths, uv).r;\n"
 	/* one drop before another: only the balls tell them apart */
@@ -380,11 +381,12 @@ static const gchar form_fs[] =
 	 * last ball ends; a smear has no slope and may be thin */
 	"    vec2 a_cell = pixel * cell * scaleY / pixel.y * 0.5 / (lin.z > 0.5 ? 1.0 : mean.r);\n"
 	"    float most = t;\n"
-	"    for (int k = 0; k < 24; k++) most = max(most, texture(amounts, uv + way(k, 12) * a_cell * (k < 12 ? 1.5 : 3.0)).a);\n"
+	"    for (int k = 0; k < 24 && !none; k++) most = max(most, textureLod(amounts, uv + way(k, 12) * a_cell * (k < 12 ? 1.5 : 3.0), 0.0).a);\n"
 	"    float least = clamp(0.16 * most, mix(0.03, 0.05, mean.g) * cell, mix(0.5, 0.35, mean.g) * cell);\n"
 	"    float over = t - least;\n"
+	/* every pixel comes here, or its neighbour has nothing to take the slope from */
 	"    float cover = clamp(over / max(fwidth(over), 1e-7), 0.0, 1.0);\n"
-	"    finalColor = vec4(over > 0.0 ? sqrt(t * t - least * least) : 0.0, cover, mean.g, 1.0);\n"
+	"    finalColor = none ? vec4(0.0) : vec4(over > 0.0 ? sqrt(t * t - least * least) : 0.0, cover, mean.g, 1.0);\n"
 	"}\n";
 
 /* The same as smooth_fs, but a slope goes on to the edge. */
@@ -822,7 +824,8 @@ ensure_thick (LrgLiquidRenderer *self)
 	if (!target_new (&self->heights, self->w, self->h, RL_PIXELFORMAT_UNCOMPRESSED_R16G16B16A16, FALSE) ||
 	    !target_new (&self->thick, self->w, self->h, RL_PIXELFORMAT_UNCOMPRESSED_R16G16B16A16, FALSE))
 		return FALSE;
-	self->means = rlLoadTexture (NULL, self->w, self->h, RL_PIXELFORMAT_UNCOMPRESSED_R32G32B32A32, 1);
+	/* OpenGL ES may refuse to add up whole floats: halves are rougher, but drawn */
+	self->means = rlLoadTexture (NULL, self->w, self->h, lrg_glsl_is_es () ? RL_PIXELFORMAT_UNCOMPRESSED_R16G16B16A16 : RL_PIXELFORMAT_UNCOMPRESSED_R32G32B32A32, 1);
 	rlTextureParameters (self->means, RL_TEXTURE_MIN_FILTER, RL_TEXTURE_FILTER_NEAREST);
 	rlTextureParameters (self->means, RL_TEXTURE_MAG_FILTER, RL_TEXTURE_FILTER_NEAREST);
 	rlFramebufferAttach (self->thick.fbo, self->means, RL_ATTACHMENT_COLOR_CHANNEL1, RL_ATTACHMENT_TEXTURE2D, 0);
@@ -1473,8 +1476,23 @@ ensure_particles (LrgLiquidParticlesComponent *self,
 static void
 follow_angles (LrgLiquidParticlesComponent *self)
 {
-	if (self->particles != NULL && !self->given && self->angles[0] > 0.0f)
-		lrg_liquid_particles_set_wetting (self->particles, G_MAXUINT, self->angles[0], self->angles[1]);
+	GHashTableIter iter;
+	gpointer       value;
+
+	if (self->particles == NULL || self->given)
+		return;
+	if (!(self->angles[0] > 0.0f))
+	{
+		if (_lrg_liquid_particles_get_clings (self->particles))
+			_lrg_liquid_particles_stop_clinging (self->particles);
+		return;
+	}
+	lrg_liquid_particles_set_wetting (self->particles, G_MAXUINT, self->angles[0], self->angles[1]);
+	/* and the bodies that are in it already */
+	g_hash_table_iter_init (&iter, self->colliders);
+	while (g_hash_table_iter_next (&iter, NULL, &value))
+		if (GPOINTER_TO_UINT (value) != G_MAXUINT)
+			lrg_liquid_particles_set_wetting (self->particles, GPOINTER_TO_UINT (value) - 1, self->angles[0], self->angles[1]);
 }
 
 /* The walls and floors, and falls, of the liquid component around it. */

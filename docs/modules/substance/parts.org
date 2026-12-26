@@ -53,7 +53,7 @@ nodes:
     - {type: material-parts3d, props: {parts: "decay: 100, weight: off"}}
 #+end_src
 
-- =on=, =off= or a factor; ={ }= holds a factor and settings, and switches on unless it says =on: off= or =on: unsaid=.
+- =on=, =off= or a factor; ={ }= holds a factor and settings, and switches on unless it says =on: off= or =on: unsaid=. A setting is a number and its unit; one that nobody has registered yet has to be that too, and its unit is looked at again when it is.
 - =materials: on= is all of them; =all= stands for those not named beside it: ={ all: on, decay: off }=.
 - A name nobody knows is kept, and the log says which there are.
 - A level goes by the =project.ryaml= in its folder or above it, else by that of the game, else by that in the pack a game was handed out in. The blocks =weight:=, =condition:= and =failure:= beside =materials:= hold constants and switch nothing on; they are read from the same file.
@@ -153,3 +153,5 @@ Keep the answers and ask again when =lrg_substance_parts_get_generation()= is an
 - [[file:index.org][The library]] is read when somebody asks for a material, not before.
 - Each function of [[file:code.org::#substance-bridge][the bridge]] does one thing for whoever calls it; the engine calls them only [[file:takes.org][where a part is on]].
 - Numbers, rules, classes and pairs are changed by [[file:files.org::#substance-places][files of the same name]] in a project, mod or level.
+
+In code a =material-parts3d= is an =LrgSubstancePartsComponent=: =lrg_substance_parts_component_new()= takes the same text as =lrg_substance_parts_set_text()=. What is said of a part is an =LrgSubstanceSwitch= (=lrg_substance_switch_get_type()=).

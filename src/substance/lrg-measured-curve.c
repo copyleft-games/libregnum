@@ -129,11 +129,12 @@ read_points (LrgMeasuredCurve  *self,
 	{
 		YamlNode         *each = yaml_sequence_get_element (list, i);
 		YamlSequence     *pair = each != NULL && yaml_node_get_node_type (each) == YAML_NODE_SEQUENCE ? yaml_node_get_sequence (each) : NULL;
+		const gchar      *x = pair != NULL && yaml_sequence_get_length (pair) == 2 ? lrg_voxel_yaml_scalar (yaml_sequence_get_element (pair, 0)) : NULL;
+		const gchar      *y = x != NULL ? lrg_voxel_yaml_scalar (yaml_sequence_get_element (pair, 1)) : NULL;
 		LrgSubstancePoint point;
 
-		if (pair == NULL || yaml_sequence_get_length (pair) != 2 ||
-		    !lrg_substance_parse_number (lrg_voxel_yaml_scalar (yaml_sequence_get_element (pair, 0)), self->x_unit, &point.x, NULL) ||
-		    !lrg_substance_parse_number (lrg_voxel_yaml_scalar (yaml_sequence_get_element (pair, 1)), self->y_unit, &point.y, NULL) ||
+		/* one of the two may be a list itself */
+		if (y == NULL || !lrg_substance_parse_number (x, self->x_unit, &point.x, NULL) || !lrg_substance_parse_number (y, self->y_unit, &point.y, NULL) ||
 		    !isfinite (point.x) || !isfinite (point.y))
 			return refuse (error, "points: the %u. is no pair of numbers", i + 1);
 		if (self->points->len > 0 && point.x < g_array_index (self->points, LrgSubstancePoint, self->points->len - 1).x)
@@ -226,11 +227,9 @@ lrg_measured_curve_new_from_file (const gchar  *path,
 
 	g_return_val_if_fail (path != NULL, NULL);
 	g_return_val_if_fail (error == NULL || *error == NULL, NULL);
-	if (!g_file_get_contents (path, &data, &length, &local))
-	{
-		g_set_error (error, LRG_SUBSTANCE_ERROR, LRG_SUBSTANCE_ERROR_IO, "%s", local->message);
+	data = _lrg_substance_read_file (path, &length, error);
+	if (data == NULL)
 		return NULL;
-	}
 	self = lrg_measured_curve_new_from_data (data, (gssize) length, &local);
 	if (self == NULL)
 		g_set_error (error, LRG_SUBSTANCE_ERROR, LRG_SUBSTANCE_ERROR_PARSE, "%s: %s", path, local->message);

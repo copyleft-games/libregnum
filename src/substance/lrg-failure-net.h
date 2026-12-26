@@ -57,6 +57,14 @@ LRG_AVAILABLE_IN_ALL
 LrgFailureNet * lrg_failure_net_new (LrgWorld3D *world,
                                      gboolean    host);
 
+/**
+ * lrg_failure_net_is_host:
+ * @self: an #LrgFailureNet
+ *
+ * Returns: %TRUE for the one that works out what breaks, %FALSE for one that is told
+ *
+ * Since: 0.38
+ */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_failure_net_is_host (LrgFailureNet *self);
 
@@ -90,7 +98,9 @@ GBytes * lrg_failure_net_make_state (LrgFailureNet *self);
  * @error: (nullable): return location for a #GError
  *
  * Reads all of it before anything changes, and believes nothing in it: one that makes no
- * sense changes nothing.  Events that are known already are passed over.
+ * sense changes nothing, and a number that a thing cannot have is cut to one it can.
+ * Events that are known already are passed over; what is about a thing that is not in the
+ * level yet, a state too, waits until it is.
  *
  * Returns: %FALSE when it makes no sense
  *
@@ -105,7 +115,8 @@ gboolean lrg_failure_net_apply (LrgFailureNet  *self,
  * lrg_failure_net_needs_state:
  * @self: an #LrgFailureNet of a guest
  *
- * Returns: whether something is missing: it has had no state yet, or messages were lost.
+ * Returns: whether something is missing: it has had no state yet, or messages were lost,
+ *   or more waited for things that are not there than it keeps.
  *   Ask the host for lrg_failure_net_make_state()
  *
  * Since: 0.38

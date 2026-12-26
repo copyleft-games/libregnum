@@ -617,6 +617,60 @@ test_bad_files (void)
 	g_assert_cmpuint (lrg_change_error_quark (), !=, 0);
 }
 
+/* @n times @line after @before, each with its number for "@": refused, but not with one less */
+static void
+one_too_many (const gchar *before,
+              const gchar *line,
+              guint        n)
+{
+	guint i;
+	guint k;
+
+	for (k = 0; k < 2; k++)
+	{
+		g_autoptr(GString)   text = g_string_new (before);
+		g_autoptr(GError)    error = NULL;
+		g_autoptr(LrgChange) change = NULL;
+
+		for (i = 0; i < n - k; i++)
+		{
+			g_autofree gchar *number = g_strdup_printf ("%u", i + 1);
+
+			g_string_append (text, line);
+			g_string_replace (text, "@", number, 0);
+		}
+		change = lrg_change_new_from_data (text->str, -1, &error);
+		if (k == 0)
+			g_assert_error (error, LRG_CHANGE_ERROR, LRG_CHANGE_ERROR_INVALID);
+		else
+			g_assert_no_error (error);
+		g_assert_true ((change != NULL) == (k == 1));
+	}
+}
+
+static void
+test_too_much (void)
+{
+	g_autoptr(GString) text = g_string_new ("type: change\nphases: { a: {} }\n");
+	g_autoptr(GError)  error = NULL;
+	g_autofree gchar  *folder = g_dir_make_tmp ("lrg-change-XXXXXX", &error);
+	g_autofree gchar  *path = g_build_filename (folder, "much.change.yaml", NULL);
+	guint              i;
+
+	g_assert_no_error (error);
+	one_too_many ("type: change\nphases:\n", "  p@: {}\n", 33);
+	one_too_many ("type: change\nphases:\n  a:\n", "    number-@: 1\n", 65);
+	one_too_many ("type: change\nphases: { a: {}, b: {} }\nsteps:\n  - from: a\n    to: b\n    law: nose\n    times:\n", "      - [@, 1, 5]\n", 1001);
+	one_too_many ("type: change\nphases: { a: {} }\ntints:\n", "  - [@, 0, 0, 0, 0]\n", 257);
+	for (i = 0; i < 3000; i++)
+		g_string_append_printf (text, "#%99s\n", "");
+	g_assert_true (g_file_set_contents (path, text->str, -1, NULL));
+	g_assert_null (lrg_change_new_from_file (path, &error));
+	g_assert_error (error, LRG_SUBSTANCE_ERROR, LRG_SUBSTANCE_ERROR_PARSE);
+	remove (path);
+	remove (folder);
+}
+
 static void
 test_saved (void)
 {
@@ -862,6 +916,7 @@ main (int   argc,
 	g_test_add_func ("/substance/change/melts", test_melts);
 	g_test_add_func ("/substance/change/own", test_own);
 	g_test_add_func ("/substance/change/bad-files", test_bad_files);
+	g_test_add_func ("/substance/change/too-much", test_too_much);
 	g_test_add_func ("/substance/change/saved", test_saved);
 	g_test_add_func ("/substance/change/loaf", test_loaf);
 	g_test_add_func ("/substance/change/frost", test_frost);

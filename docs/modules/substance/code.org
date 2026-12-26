@@ -129,3 +129,5 @@ The engine fills them for a thing that says what it is made of, while a part is 
 :CUSTOM_ID: substance-panel
 :END:
 The panel is an =LrgEditorMaterialsPanel= (=lrg_editor_materials_panel_new()=, id "materials"). =lrg_editor_materials_panel_set_search()=, =lrg_editor_materials_panel_select()=, =lrg_editor_materials_panel_get_selected()= and =lrg_editor_materials_panel_make_like()= do what its widgets do.
+
+GTypes: =lrg_substance_kind_get_type()=, =lrg_substance_property_get_type()=, =lrg_substance_point_get_type()=, =lrg_substance_origin_get_type()=, =lrg_substance_axis_get_type()=, =lrg_substance_place_get_type()=, =lrg_substance_pair_get_type()=, =lrg_substance_error_get_type()=; errors of materials: =lrg_substance_error_quark()=.

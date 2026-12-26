@@ -26,10 +26,10 @@ static void
 is_as_before (gchar       *now,
               const gchar *before)
 {
-#ifdef __x86_64__
+#if defined (__x86_64__) && defined (__GLIBC__)
 	g_assert_cmpstr (now, ==, before);
 #else
-	/* other processors have other last digits in the oldest parts */
+	/* other processors and C libraries have other last digits in the oldest parts */
 	(void) before;
 #endif
 	g_free (now);

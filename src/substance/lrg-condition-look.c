@@ -382,6 +382,7 @@ struct _ConditionSkin
 	LrgEntity3D   *entity;       /* the skin itself, below the thing */
 	gconstpointer  mesh;         /* of what it was made, only to compare */
 	guint          corners;
+	gboolean       failed;       /* there is no skin for that mesh: not before it is another one */
 	guint          size;         /* pixels a side */
 	guint32       *cells;        /* of each pixel, or NOWHERE */
 	guint          n_cells;
@@ -446,6 +447,7 @@ skin_undo (ConditionSkin *self)
 	g_clear_pointer (&self->pixels[0], g_free);
 	g_clear_pointer (&self->pixels[1], g_free);
 	self->mesh = NULL;
+	self->failed = FALSE;
 	self->seen = FALSE;
 }
 
@@ -553,12 +555,13 @@ make_picture (guint         size,
 	return texture;
 }
 
+/* FALSE when it cannot be made of @mesh. */
 static gboolean
 skin_make (ConditionSkin       *self,
            LrgEntity3D         *entity,
+           LrgMeshData         *mesh,
            LrgConditionSurface *surface)
 {
-	g_autoptr(LrgMeshData)              mesh = _lrg_condition_mesh_of (entity);
 	g_autoptr(LrgUvMesh)                bare = NULL;
 	g_autoptr(LrgUvMesh)                laid = NULL;
 	g_autoptr(LrgUvUnwrap)              unwrap = lrg_uv_unwrap_new ();
@@ -573,8 +576,6 @@ skin_make (ConditionSkin       *self,
 	gfloat                             *moved;
 	gsize                               i;
 
-	if (mesh == NULL)
-		return FALSE;
 	at = lrg_mesh_data_get_positions (mesh, &n_floats);
 	indices = lrg_mesh_data_get_indices (mesh, &n_indices);
 	/* a mesh of a million corners is no thing to lay out in a frame */
@@ -650,9 +651,10 @@ mesh_mark (LrgEntity3D *entity,
 {
 	LrgComponent      *drawn = lrg_entity3d_get_component (entity, LRG_TYPE_MESH_RENDERER_COMPONENT);
 	const LrgMeshData *mesh = drawn != NULL ? lrg_mesh_renderer_component_get_mesh_data (LRG_MESH_RENDERER_COMPONENT (drawn)) : NULL;
+	gconstpointer      model = drawn != NULL && mesh == NULL ? lrg_mesh_renderer_component_get_model (LRG_MESH_RENDERER_COMPONENT (drawn)) : NULL;
 
 	*out_corners = mesh != NULL ? lrg_mesh_data_get_n_vertices (mesh) : 0;
-	return mesh != NULL ? (gconstpointer) mesh : (gconstpointer) drawn;
+	return mesh != NULL ? (gconstpointer) mesh : model != NULL ? model : (gconstpointer) drawn;
 }
 
 void
@@ -704,15 +706,28 @@ _lrg_condition_skin_update (ConditionSkin       **slot,
 		return;
 	}
 	mesh = mesh_mark (entity, &corners);
+	if (self->failed && mesh == self->mesh && corners == self->corners && self->window == _lrg_gpu_window_context ())
+		return;
 	if (self->entity == NULL || mesh != self->mesh || corners != self->corners)
 	{
+		g_autoptr(LrgMeshData) shape = NULL;
+
 		skin_undo (self);
-		self->corners = corners;
-		if (!skin_make (self, entity, surface))
+		shape = _lrg_condition_mesh_of (entity);
+		if (shape == NULL)
 		{
 			/* ask again when there is a mesh, now and then */
-			skin_undo (self);
 			self->next = now + 2.0;
+			return;
+		}
+		self->corners = corners;
+		if (!skin_make (self, entity, shape, surface))
+		{
+			/* to lay it out takes long, and would fail again */
+			skin_undo (self);
+			self->failed = TRUE;
+			self->mesh = mesh;
+			self->window = _lrg_gpu_window_context ();
 			return;
 		}
 		self->mesh = mesh;

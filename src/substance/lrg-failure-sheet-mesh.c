@@ -1875,6 +1875,13 @@ add_crack (const Net     *net,
 
 #define CRACK_STEPS (14u)
 
+/* one of long ago is drawn in fewer pieces */
+static guint
+crack_steps (const FailureScar *scar)
+{
+	return scar->detail >= 0.99 ? CRACK_STEPS : scar->detail > 0.5 ? 9u : 6u;
+}
+
 static void
 crack_scar (const Net         *net,
             const FailureScar *scar,
@@ -1883,8 +1890,7 @@ crack_scar (const Net         *net,
 {
 	const LrgFailureMark *mark = &scar->mark;
 	const guint           n = MIN (mark->cracks, 48u);
-	/* one of long ago is drawn in fewer pieces */
-	const guint           steps = scar->detail >= 0.99 ? CRACK_STEPS : scar->detail > 0.5 ? 9u : 6u;
+	const guint           steps = crack_steps (scar);
 	const guint           n_older = cracks->len;
 	const gdouble         begin = MAX (MAX (mark->open_radius, mark->crater_radius) * 0.8, 1e-4);
 	const gdouble         wide = net->shape->rough ? 6e-4 : 5e-4;
@@ -1969,6 +1975,28 @@ two_sided (Out          *out,
 	out_flat (out, LRG_FAILURE_SHEET_SLOT_SKIN, a, d, c);
 }
 
+/* Each piece of a crack is held against all that were there before it, so twice as many
+ * take four times as long.  Four hundred stars of 24 cracks and three rings stay below. */
+#define MOST_CRACKS (90000u)
+
+/* the first scar whose cracks are drawn: of too many the old ones do without */
+static guint
+first_with_cracks (const GArray *scars)
+{
+	guint64 sum = 0;
+	guint   i;
+
+	for (i = scars->len; i > 0; i--)
+	{
+		const FailureScar *scar = &g_array_index (scars, FailureScar, i - 1u);
+
+		sum += (guint64) MIN (scar->mark.cracks, 48u) * (crack_steps (scar) + scar->mark.rings);
+		if (sum > MOST_CRACKS)
+			return i;
+	}
+	return 0;
+}
+
 static void
 build_cracks (const Net *net,
               Out       *out)
@@ -1978,7 +2006,7 @@ build_cracks (const Net *net,
 	guint             face;
 
 	out->light = 1.0f;
-	for (i = 0; i < net->scars->len; i++)
+	for (i = first_with_cracks (net->scars); i < net->scars->len; i++)
 		crack_scar (net, &g_array_index (net->scars, FailureScar, i), i, cracks);
 	for (i = 0; i < cracks->len; i++)
 	{

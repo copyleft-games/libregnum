@@ -94,6 +94,7 @@ struct _LrgDrivenComponent
 	gfloat            stands_out;  /* m the shape of @body is made for */
 	guint             inside[2];   /* bodies it does not touch */
 	gboolean          loose;       /* it is out, and a body like any other */
+	gfloat            stood[7];    /* loose: place and turn, in its parent, of its entity when it was in */
 	GArray           *coming;      /* Coming */
 	GArray           *heard;       /* Heard */
 	gdouble           gap;         /* m there were still to go when the solver saw the one that is looked at */
@@ -307,6 +308,27 @@ read_past (LrgDrivenComponent *self)
 	g_clear_pointer (&self->past, g_free);
 }
 
+/* As it is at first, but the same object. */
+static void
+make_anew (LrgDrivenComponent *self)
+{
+	g_autoptr(LrgDriven)      was = g_steal_pointer (&self->driven);
+	g_autoptr(LrgStateBuffer) buffer = NULL;
+
+	memset (self->lies, 0, sizeof self->lies);
+	if (was == NULL || self->world == NULL)
+		return;
+	make_driven (self);
+	buffer = lrg_state_buffer_new ();
+	lrg_driven_save_state (self->driven, buffer);
+	_lrg_driven_become (was, self->driven);
+	if (lrg_driven_load_state (was, buffer, NULL))
+	{
+		g_object_unref (self->driven);
+		self->driven = g_steal_pointer (&was);
+	}
+}
+
 /* ==========================================================================
  * How it looks
  * ========================================================================== */
@@ -501,6 +523,38 @@ drop_body (LrgDrivenComponent *self)
 	}
 	self->body = LRG_PHYSICS_NO_BODY;
 	self->inside[0] = self->inside[1] = LRG_PHYSICS_NO_BODY;
+}
+
+/* Out, as long as it is, and as heavy: from there on it falls. */
+static void
+make_loose_body (LrgDrivenComponent *self)
+{
+	LrgEntity3D               *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	const gdouble              d = self->diameter;
+	g_autoptr(LrgStuff)        own = lrg_stuff_find (self->made_of != NULL && *self->made_of != '\0' ? self->made_of : "nail-wire");
+	const gdouble              density = own != NULL ? make_within (lrg_stuff_ask_or (own, "density", 7850.0), 1.0, 1e5) : 7850.0;
+	g_autoptr(LrgPhysicsShape) shape = lrg_physics_shape_new_cylinder (0.5f * (gfloat) d, 0.5f * self->length);
+	gfloat                     position[3];
+	gfloat                     rotation[4];
+	const gfloat               middle[3] = { 0.0f, 0.5f * self->length, 0.0f };
+
+	lrg_entity3d_transform_point (entity, middle, position);
+	lrg_entity3d_get_world_rotation (entity, rotation);
+	drop_body (self);
+	if (lrg_dynamics_world_add_body (self->physics, shape, LRG_DYNAMICS_BODY_DYNAMIC, (gfloat) (0.25 * G_PI * d * d * self->length * density), position, rotation, &self->body, NULL))
+		_lrg_world3d_physics_map_body (self->world, self->body, entity);
+	else
+		self->body = LRG_PHYSICS_NO_BODY;
+}
+
+/* where its entity is in its parent, for when it is put back there by a save */
+static void
+remember_place (LrgDrivenComponent *self)
+{
+	LrgEntity3D *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+
+	lrg_entity3d_get_position (entity, self->stood);
+	lrg_entity3d_get_rotation (entity, self->stood + 3);
 }
 
 /* m its body goes on below the surface */
@@ -1137,36 +1191,15 @@ gboolean
 lrg_driven_component_pull (LrgDrivenComponent *self,
                            gdouble             force)
 {
-	LrgEntity3D *entity;
-
 	g_return_val_if_fail (LRG_IS_DRIVEN_COMPONENT (self), FALSE);
 	if (self->driven == NULL || self->loose || self->world == NULL || _lrg_failure_net_is_guest (self->world) || !(lrg_driven_pull (self->driven, force) > 0.0))
 		return FALSE;
 	drop_joint (self);
+	remember_place (self);
 	self->loose = TRUE;
 	self->lasts = 0.0;
-	entity = lrg_component_get_entity (LRG_COMPONENT (self));
 	if (self->physics != NULL && self->body != LRG_PHYSICS_NO_BODY)
-	{
-		/* as long as it is, and as heavy: from here on it falls */
-		const gdouble              d = self->diameter;
-		g_autoptr(LrgStuff)        own = lrg_stuff_find (self->made_of != NULL && *self->made_of != '\0' ? self->made_of : "nail-wire");
-		const gdouble              density = own != NULL ? make_within (lrg_stuff_ask_or (own, "density", 7850.0), 1.0, 1e5) : 7850.0;
-		g_autoptr(LrgPhysicsShape) shape = lrg_physics_shape_new_cylinder (0.5f * (gfloat) d, 0.5f * self->length);
-		gfloat                     position[3];
-		gfloat                     rotation[4];
-		const gfloat               middle[3] = { 0.0f, 0.5f * self->length, 0.0f };
-
-		lrg_entity3d_transform_point (entity, middle, position);
-		lrg_entity3d_get_world_rotation (entity, rotation);
-		_lrg_world3d_physics_unmap_body (self->world, self->body);
-		(void) lrg_dynamics_world_remove_body (self->physics, self->body, NULL);
-		self->body = LRG_PHYSICS_NO_BODY;
-		if (lrg_dynamics_world_add_body (self->physics, shape, LRG_DYNAMICS_BODY_DYNAMIC, (gfloat) (0.25 * G_PI * d * d * self->length * density), position, rotation, &self->body, NULL))
-			_lrg_world3d_physics_map_body (self->world, self->body, entity);
-		else
-			self->body = LRG_PHYSICS_NO_BODY;
-	}
+		make_loose_body (self);
 	show (self);
 	g_signal_emit (self, signals[SIGNAL_OUT], 0);
 	return TRUE;
@@ -1307,7 +1340,7 @@ lrg_driven_component_fixed_update (LrgComponent *component,
 	LrgWorld3D         *world = self->world;
 	gboolean            on;
 
-	if (world == NULL || entity == NULL || self->loose)
+	if (world == NULL || entity == NULL || (self->loose && self->body != LRG_PHYSICS_NO_BODY && self->has_mesh))
 		return;
 	on = lrg_substance_part_is_on (G_OBJECT (entity), STRIKE_PART);
 	/* off: a picture of a nail, and nothing hears anything */
@@ -1315,6 +1348,17 @@ lrg_driven_component_fixed_update (LrgComponent *component,
 	{
 		make_driven (self);
 		read_past (self);
+	}
+	if (self->loose)
+	{
+		/* it was saved like that, or the level has other physics now */
+		if (on && self->body == LRG_PHYSICS_NO_BODY)
+		{
+			listen_to (self, lrg_world3d_ensure_physics (world));
+			make_loose_body (self);
+		}
+		show (self);
+		return;
 	}
 	if (!on)
 	{
@@ -1341,7 +1385,7 @@ lrg_driven_component_fixed_update (LrgComponent *component,
 			take_blow (self, &one);
 			_lrg_strike_meeting_clear (&one.meeting);
 			/* whoever heard of it may have taken the level apart, or pulled it out */
-			if (self->world != world || self->loose || lrg_component_get_entity (component) != entity)
+			if (self->world != world || self->physics == NULL || self->loose || lrg_component_get_entity (component) != entity)
 			{
 				g_object_unref (self);
 				return;
@@ -1432,6 +1476,21 @@ lrg_driven_component_save (LrgSaveable     *saveable,
 		lrg_save_context_write_string (context, "past", self->past);
 	if (self->driven != NULL)
 		g_clear_pointer (&self->past, g_free);
+	if (self->loose && lrg_component_get_entity (LRG_COMPONENT (self)) != NULL)
+	{
+		/* where it lies: a level saves no places */
+		g_autoptr(LrgStateBuffer) buffer = lrg_state_buffer_new ();
+		g_autofree gchar         *text = NULL;
+		gfloat                    lies[7];
+		guint                     k;
+
+		lrg_entity3d_get_world_position (lrg_component_get_entity (LRG_COMPONENT (self)), lies);
+		lrg_entity3d_get_world_rotation (lrg_component_get_entity (LRG_COMPONENT (self)), lies + 3);
+		for (k = 0; k < 7; k++)
+			lrg_state_buffer_write_float (buffer, lies[k]);
+		text = _lrg_make_to_text (buffer);
+		lrg_save_context_write_string (context, "loose", text);
+	}
 	if (self->joint != NULL)
 	{
 		g_autofree gchar *joint = _lrg_fastening_component_get_past (self->joint);
@@ -1440,6 +1499,52 @@ lrg_driven_component_save (LrgSaveable     *saveable,
 			lrg_save_context_write_string (context, "joint", joint);
 	}
 	return TRUE;
+}
+
+/* Out or in, as it was saved: @loose is where it lay, NULL when it was in. */
+static void
+put_back (LrgDrivenComponent *self,
+          const gchar        *loose)
+{
+	LrgEntity3D *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	gfloat       lies[7];
+	gboolean     good = FALSE;
+
+	drop_body (self);
+	g_array_set_size (self->heard, 0);
+	g_array_set_size (self->coming, 0);
+	self->lasts = 0.0;
+	self->tool = LRG_PHYSICS_NO_BODY;
+	self->has_mesh = FALSE;
+	if (loose != NULL)
+	{
+		g_autoptr(LrgStateBuffer) buffer = _lrg_make_from_text (loose);
+		guint                     k;
+
+		good = TRUE;
+		for (k = 0; k < 7; k++)
+		{
+			lies[k] = lrg_state_buffer_read_float (buffer);
+			good = good && isfinite (lies[k]);
+		}
+		good = lrg_state_buffer_check (buffer, NULL) && good && fabsf (lies[3] * lies[3] + lies[4] * lies[4] + lies[5] * lies[5] + lies[6] * lies[6] - 1.0f) < 0.01f;
+		if (!good)
+			lrg_warning (LRG_LOG_DOMAIN_WORLD3D, "where a nail lay was saved otherwise");
+	}
+	if (entity != NULL && self->loose && !good)
+	{
+		lrg_entity3d_set_position (entity, self->stood);
+		lrg_entity3d_set_rotation (entity, self->stood + 3);
+	}
+	if (entity != NULL && good)
+	{
+		if (!self->loose)
+			remember_place (self);
+		lrg_entity3d_set_world_position (entity, lies);
+		lrg_entity3d_set_world_rotation (entity, lies + 3);
+	}
+	/* the next step makes its body, whichever it is */
+	self->loose = good;
 }
 
 static gboolean
@@ -1456,6 +1561,10 @@ lrg_driven_component_load (LrgSaveable     *saveable,
 	self->joint_past = g_strdup (lrg_save_context_read_string (context, "joint", NULL));
 	drop_joint (self);
 	self->broken = FALSE;
+	put_back (self, lrg_save_context_read_string (context, "loose", NULL));
+	/* it was saved before anybody had struck it */
+	if (self->past == NULL)
+		make_anew (self);
 	read_past (self);
 	return TRUE;
 }

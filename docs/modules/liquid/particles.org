@@ -100,7 +100,7 @@ Particles keep velocity and its gradient (APIC, Jiang and others 2015). Each ste
 
 Blood without weight on a panel and a visor (=examples/surface-drops blood=).
 
-=lrg_liquid_particles_set_wetting()= gives the walls, or one collider, an advancing and a receding contact angle; =liquid-particles3d= has =advancing-angle= and =receding-angle= for walls and bodies. Until then nothing clings, and all is as it was.
+=lrg_liquid_particles_set_wetting()= gives the walls, or one collider, an advancing and a receding contact angle; =liquid-particles3d= has =advancing-angle= and =receding-angle= for walls and bodies. Until then nothing clings, and all is as it was. The angles of the component may change while it runs: they are at once those of all bodies in the liquid, and with =advancing-angle= 0 nothing clings any more.
 
 In the pull above a solid cell counts as (1 + cos \theta) / 2 of liquid. That alone holds 90 degrees and more, but at 60 a splash stayed on the wall as a film: f came from a blurred filling that says nothing of a layer thinner than half a cell, so the film did not know of itself and nothing drew it together. Where liquid clings thin layers count by what they hold, and all that is loose is drawn.
 

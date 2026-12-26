@@ -21,12 +21,6 @@ test_python (void)
 	g_auto(GValue)                   done = G_VALUE_INIT;
 
 	lrg_scripting_load_file (LRG_SCRIPTING (python), "fixtures/substance.py", &error);
-	if (error != NULL && strstr (error->message, "Namespace Libregnum not available") != NULL)
-	{
-		/* "make gir" makes it; GI_TYPELIB_PATH says where it is */
-		g_test_skip ("No typelib of this library");
-		return;
-	}
 	g_assert_no_error (error);
 	g_assert_true (lrg_scripting_get_global (LRG_SCRIPTING (python), "substance_done", &done, &error));
 	g_assert_cmpstr (g_value_get_string (&done), ==, "blows");
@@ -152,6 +146,11 @@ int
 main (int   argc,
       char *argv[])
 {
+	/* the typelib of this build and not one that is installed; before any of the
+	 * languages makes its repository */
+	g_autofree gchar *typelibs = g_canonicalize_filename (g_getenv ("LRG_TYPELIB_PATH") != NULL ? g_getenv ("LRG_TYPELIB_PATH") : "../build/release/gir", NULL);
+
+	g_setenv ("GI_TYPELIB_PATH", typelibs, TRUE);
 	g_test_init (&argc, &argv, NULL);
 #if defined (LRG_HAS_PYTHON) && defined (LRG_HAS_GI)
 	g_test_add_func ("/scripting/substance/python", test_python);
