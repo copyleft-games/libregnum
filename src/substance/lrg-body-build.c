@@ -223,6 +223,7 @@ lrg_physics_asset_set_person_build (LrgPhysicsAsset    *self,
 	g_autofree gdouble  *mean = NULL;
 	gdouble              all[N_SEGMENTS];
 	gdouble              trunk[3] = { 0.0, 0.0, 0.0 };
+	gdouble              whole = 0.0;
 	guint                first = G_MAXUINT;
 	guint                last = 0;
 	guint                i;
@@ -317,7 +318,16 @@ lrg_physics_asset_set_person_build (LrgPhysicsAsset    *self,
 					part->half_height = MAX (part->half_height - 0.5f * (part->radius - was), 0.005f);
 			}
 			lrg_physics_asset_set_part (self, i, part, NULL);
+			whole += part->mass;
 		}
+	}
+	/* what the missing parts would weigh goes to all others */
+	for (i = 0; i < n; i++)
+	{
+		g_autoptr(LrgPhysicsAssetPart) part = lrg_physics_asset_part_copy (lrg_physics_asset_get_part (self, i));
+
+		part->mass = (gfloat) (part->mass * build->mass / whole);
+		lrg_physics_asset_set_part (self, i, part, NULL);
 	}
 	return TRUE;
 }

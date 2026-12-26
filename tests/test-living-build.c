@@ -97,6 +97,41 @@ test_places (void)
 	other->hips = 1.0;
 	other->shoulders = 3.0;
 	g_assert_cmpfloat (share (other, LRG_BODY_SEGMENT_UPPER_ARM), >, share (&people, LRG_BODY_SEGMENT_UPPER_ARM) + 0.5);
+	lrg_body_build_free (g_steal_pointer (&other));
+}
+
+/* a ragdoll of somebody else's bones, and one whose bones say nothing */
+static void
+test_other_bones (void)
+{
+	g_autoptr(LrgPhysicsAsset) asset = lrg_physics_asset_new ();
+	LrgBodyBuild               build;
+	static const gchar *const  names[] = { "Hips", "Chest", "LeftThigh", "RightThigh", "tail" };
+	gfloat                     sum = 0.0f;
+	guint                      i;
+
+	g_assert_true (lrg_body_build_init (&build, 1.76, 110.0, 0.0));
+	for (i = 0; i < 5; i++)
+	{
+		g_autoptr(LrgPhysicsAssetPart) part = lrg_physics_asset_part_new (names[i]);
+
+		part->shape = LRG_PHYSICS_ASSET_SHAPE_CAPSULE;
+		part->radius = 0.08f;
+		part->half_height = 0.12f;
+		if (i == 4)
+		{
+			g_assert_true (lrg_physics_asset_set_person_build (asset, &build));
+			for (i = 0; i < 4; i++)
+				sum += lrg_physics_asset_get_part (asset, i)->mass;
+			g_assert_cmpfloat (lrg_physics_asset_get_part (asset, 2)->radius, >, 0.085f);
+			g_assert_cmpint (lrg_physics_asset_add_part (asset, part, NULL), >=, 0);
+			break;
+		}
+		g_assert_cmpint (lrg_physics_asset_add_part (asset, part, NULL), >=, 0);
+	}
+	/* what is missing goes to all others, as with lrg_physics_asset_set_person_mass () */
+	g_assert_cmpfloat_with_epsilon (sum, 110.0f, 0.01f);
+	g_assert_false (lrg_physics_asset_set_person_build (asset, &build));
 }
 
 /* Maffiuletti et al. 2007, as Tomlinson et al. 2016 have it (PMC4889641): obese men 16 to 20
@@ -585,6 +620,7 @@ main (int   argc,
 	g_test_init (&argc, &argv, NULL);
 	g_test_add_func ("/living-build/shares", test_shares);
 	g_test_add_func ("/living-build/places", test_places);
+	g_test_add_func ("/living-build/other-bones", test_other_bones);
 	g_test_add_func ("/living-build/strength", test_strength);
 	g_test_add_func ("/living-build/parts", test_parts);
 	g_test_add_func ("/living-build/agrees-with-flesh", test_agrees_with_flesh);
