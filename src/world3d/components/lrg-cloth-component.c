@@ -26,12 +26,19 @@
 #include "../../animation/lrg-skeleton.h"
 #include "../../core/lrg-math3d.h"
 #include "../../graphics/lrg-gpu-thread-private.h"
+#include "../../graphics/lrg-material.h"
 #include "../../person/lrg-person-skin-private.h"
 #include "../../physics/lrg-cloth.h"
 #include "../../substance/lrg-condition-look.h"
+#include "../../substance/lrg-substance-parts.h"
 #include "../../substance/lrg-weight-component-private.h"
 
 #define GRID_MAX (256u)
+
+/* how cloth of matt yarn looks, where the part "soft" is on and nobody says otherwise: as
+ * cloth.rmat of examples/photoreal-game */
+#define MATT        (0.9f)
+#define MATT_SHEEN  (0.12f)
 
 /* The float properties, stored in one array and forwarded to the cloth. */
 enum
@@ -53,6 +60,8 @@ enum
 	F_COLOR_G,
 	F_COLOR_B,
 	F_COLOR_A,
+	F_ROUGHNESS,
+	F_SHEEN,
 	N_FLOATS
 };
 
@@ -63,6 +72,10 @@ struct _LrgClothComponent
 	LrgCloth         *cloth;
 	LrgSkeleton      *skeleton;
 	GrlMesh          *mesh;
+	LrgMaterial      *material;      /* somebody's, nullable */
+	LrgMaterial      *own;           /* by roughness and sheen, nullable */
+	guint             parts_seen;    /* generation of the switches */
+	gboolean          matt;
 	guint             columns;
 	guint             rows;
 	LrgClothPinEdges  pins;
@@ -108,6 +121,9 @@ enum
 	PROP_COLOR_G,
 	PROP_COLOR_B,
 	PROP_COLOR_A,
+	PROP_ROUGHNESS,
+	PROP_SHEEN,
+	PROP_MATERIAL,
 	PROP_COLLIDE_PHYSICS,
 	PROP_COLLISION_MASK,
 	PROP_SELF_COLLISION,
@@ -142,7 +158,9 @@ static const struct
 	{ PROP_COLOR_R, F_COLOR_R, FALSE },
 	{ PROP_COLOR_G, F_COLOR_G, FALSE },
 	{ PROP_COLOR_B, F_COLOR_B, FALSE },
-	{ PROP_COLOR_A, F_COLOR_A, FALSE }
+	{ PROP_COLOR_A, F_COLOR_A, FALSE },
+	{ PROP_ROUGHNESS, F_ROUGHNESS, FALSE },
+	{ PROP_SHEEN, F_SHEEN, FALSE }
 };
 
 G_DEFINE_FINAL_TYPE (LrgClothComponent, lrg_cloth_component, LRG_TYPE_COMPONENT)
@@ -348,6 +366,43 @@ tint (LrgClothComponent *self,
 	self->tinted = any;
 }
 
+/* What it is drawn with: NULL, as ever, unless somebody says how rough it is or gives a
+ * material, or the part "soft" is on. */
+static LrgMaterial *
+find_material (LrgClothComponent *self,
+               LrgEntity3D       *entity)
+{
+	const guint now = lrg_substance_parts_get_generation ();
+	gfloat      rough = self->f[F_ROUGHNESS], sheen = self->f[F_SHEEN], had[4];
+
+	if (self->material != NULL)
+		return self->material;
+	if (self->parts_seen != now)
+	{
+		self->parts_seen = now;
+		self->matt = lrg_substance_part_is_on (G_OBJECT (entity), "soft");
+	}
+	if (rough < 0.0f && sheen < 0.0f && !self->matt)
+		return NULL;
+	rough = rough >= 0.0f ? rough : MATT;
+	sheen = sheen >= 0.0f ? sheen : self->matt ? MATT_SHEEN : 0.0f;
+	if (self->own == NULL)
+	{
+		self->own = lrg_material_new ();
+		lrg_material_set_metallic (self->own, 0.0f);
+		lrg_material_set_double_sided (self->own, TRUE);
+		lrg_material_set_cull_mode (self->own, LRG_MATERIAL_CULL_NONE);
+	}
+	if (lrg_material_get_roughness (self->own) != rough)
+		lrg_material_set_roughness (self->own, rough);
+	if (lrg_material_get_sheen (self->own) != sheen)
+		lrg_material_set_sheen (self->own, sheen);
+	lrg_material_get_base_color (self->own, had);
+	if (memcmp (had, self->f + F_COLOR_R, sizeof had) != 0)
+		lrg_material_set_base_color (self->own, self->f[F_COLOR_R], self->f[F_COLOR_G], self->f[F_COLOR_B], self->f[F_COLOR_A]);
+	return self->own;
+}
+
 static void
 lrg_cloth_component_collect_render (LrgComponent  *component,
                                     LrgRenderList *list)
@@ -390,6 +445,9 @@ lrg_cloth_component_collect_render (LrgComponent  *component,
 	item.color[1] = self->f[F_COLOR_G];
 	item.color[2] = self->f[F_COLOR_B];
 	item.color[3] = self->f[F_COLOR_A];
+	item.material = find_material (self, entity);
+	if (item.material != NULL && self->material != NULL)
+		lrg_material_get_base_color (self->material, item.color);
 	flags = LRG_RENDER_ITEM_FLAG_DOUBLE_SIDED | LRG_RENDER_ITEM_FLAG_RECEIVE_SHADOW;
 	if (self->cast_shadows)
 		flags |= LRG_RENDER_ITEM_FLAG_CAST_SHADOW;
@@ -444,6 +502,8 @@ lrg_cloth_component_dispose (GObject *object)
 	LrgClothComponent *self = LRG_CLOTH_COMPONENT (object);
 
 	g_clear_object (&self->mesh);
+	g_clear_object (&self->material);
+	g_clear_object (&self->own);
 	g_clear_object (&self->skeleton);
 	if (self->cloth != NULL)
 		lrg_cloth_set_dynamics_world (self->cloth, NULL, 0);
@@ -575,6 +635,10 @@ lrg_cloth_component_set_property (GObject      *object,
 			g_object_notify_by_pspec (object, pspec);
 		}
 		break;
+	case PROP_MATERIAL:
+		if (g_set_object (&self->material, g_value_get_object (value)))
+			g_object_notify_by_pspec (object, pspec);
+		break;
 	case PROP_SKELETON:
 		lrg_cloth_component_set_skeleton (self, g_value_get_object (value));
 		break;
@@ -630,6 +694,9 @@ lrg_cloth_component_get_property (GObject    *object,
 		break;
 	case PROP_LAYER:
 		g_value_set_int (value, self->layer);
+		break;
+	case PROP_MATERIAL:
+		g_value_set_object (value, self->material);
 		break;
 	case PROP_SKELETON:
 		g_value_set_object (value, self->skeleton);
@@ -830,6 +897,36 @@ lrg_cloth_component_class_init (LrgClothComponentClass *klass)
 	properties[PROP_COLOR_A] = float_spec ("color-a", "Alpha", 0.0f, 1.0f, 1.0f);
 
 	/**
+	 * LrgClothComponent:roughness:
+	 *
+	 * How rough it looks: 0 a mirror, 1 as matt as can be; -1: as everything without a
+	 * material does, and like matt yarn (0.9) where the part "soft" is on.
+	 *
+	 * Since: 0.39
+	 */
+	properties[PROP_ROUGHNESS] = float_spec ("roughness", "How rough it looks; -1: by itself", -1.0f, 1.0f, -1.0f);
+
+	/**
+	 * LrgClothComponent:sheen:
+	 *
+	 * How much its nap shines when one looks along it; -1: none, and a little (0.12) where
+	 * the part "soft" is on.
+	 *
+	 * Since: 0.39
+	 */
+	properties[PROP_SHEEN] = float_spec ("sheen", "Shine of its nap; -1: by itself", -1.0f, 1.0f, -1.0f);
+
+	/**
+	 * LrgClothComponent:material:
+	 *
+	 * What it is drawn with in place of its colour, roughness and sheen, or %NULL.
+	 *
+	 * Since: 0.39
+	 */
+	properties[PROP_MATERIAL] =
+		g_param_spec_object ("material", NULL, "What it is drawn with", LRG_TYPE_MATERIAL, rw);
+
+	/**
 	 * LrgClothComponent:collide-physics:
 	 *
 	 * Collide with the bodies of the world's #LrgDynamicsWorld
@@ -906,6 +1003,9 @@ lrg_cloth_component_init (LrgClothComponent *self)
 	self->f[F_COLOR_G] = 0.15f;
 	self->f[F_COLOR_B] = 0.15f;
 	self->f[F_COLOR_A] = 1.0f;
+	self->f[F_ROUGHNESS] = -1.0f;
+	self->f[F_SHEEN] = -1.0f;
+	self->parts_seen = G_MAXUINT;
 	self->collide_physics = TRUE;
 	self->collision_mask = G_MAXUINT32;
 	self->cast_shadows = TRUE;
