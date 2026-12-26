@@ -48,7 +48,7 @@ struct _LrgLivingComponent
 	guint64             generation;
 	gboolean            on;
 	gfloat              factor;
-	gfloat              settings[11];
+	gfloat              settings[12];
 
 	LrgLivingBody      *body;      /* nullable: the animation has them */
 	LrgRagdoll         *ragdoll;
