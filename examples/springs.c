@@ -36,7 +36,7 @@
 #define RATE 48000u
 #define STEP (1.0 / 60.0)
 #define WIDE 200.0             /* of the mixer, far from where anything is bent */
-#define LOUD 108.0             /* dB of a full sample */
+#define LOUD 144.0             /* dB of a full sample */
 
 static const gchar license_text[] =
 	"springs - what bends springs back\n"
@@ -598,7 +598,10 @@ write_bars (Studio *studio)
 		const gfloat        x = 80.0f + 610.0f * (gfloat) i;
 
 		write_line (studio, FALSE, x, 876.0f, amber, "%s", bar_name[i]);
-		write_line (studio, FALSE, x, 922.0f, white, set.stage == 0 && studio->in < 3.0 ? "hangs down: it still swings" : "hangs down %.1f mm", 1e3 * set.most[i]);
+		if (i == 2)
+			write_line (studio, FALSE, x, 922.0f, white, "swings: its end is %.0f mm down", 1e3 * tip_of (i));
+		else
+			write_line (studio, FALSE, x, 922.0f, white, set.stage == 0 && studio->in < 3.0 ? "hangs down: it still swings" : "hangs down %.1f mm", 1e3 * set.most[i]);
 		if (i < 2)
 			write_line (studio, FALSE, x, 958.0f, grey, "by formula %.1f mm", 1e3 * sag);
 		else
@@ -999,9 +1002,9 @@ look_press (Studio *studio,
 
 	eye[0] = 0.25f;
 	eye[1] = 0.90f + 0.25f * far;
-	eye[2] = 1.05f + 1.65f * far;
+	eye[2] = 1.05f + 1.95f * far;
 	target[0] = 0.0f;
-	target[1] = 0.62f + 0.50f * far;
+	target[1] = 0.62f + 0.72f * far;
 	target[2] = 0.0f;
 	*fov = 42.0f;
 }
