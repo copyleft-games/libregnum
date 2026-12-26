@@ -1829,6 +1829,7 @@ SOURCES := \
 	src/animation/lrg-motion.c \
 	src/person/lrg-person.c \
 	src/person/lrg-person-component.c \
+	src/person/lrg-person-hair.c \
 	src/person/lrg-person-limp.c \
 	src/substance/lrg-substance-unit.c \
 	src/substance/lrg-substance-rule.c \
