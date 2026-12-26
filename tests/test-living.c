@@ -1400,13 +1400,14 @@ test_holds (void)
 	gfloat       largest = 0.0f, weak = 0.0f;
 	guint        i, k;
 
-	for (i = 0; i < 24; i++)
+	/* so many that chance does not decide: with 24 of these it did */
+	for (i = 0; i < 120; i++)
 		for (k = 0; k < 2; k++)
 		{
 			gfloat   force;
 			gboolean holds;
 
-			up[k] += stumble_at_rail ((gfloat) k, (30.0 + 5.0 * i) * G_PI / 180.0, 50.0 + 5.0 * (i % 4), &force, &holds);
+			up[k] += stumble_at_rail ((gfloat) k, (30.0 + i) * G_PI / 180.0, 50.0 + 5.0 * (i % 4), &force, &holds);
 			held[k] += holds;
 			largest = MAX (largest, force);
 		}
@@ -1418,9 +1419,9 @@ test_holds (void)
 		(void) stumble_at_rail (0.15f, (50.0 + 10.0 * i) * G_PI / 180.0, 55.0, &force, &holds);
 		weak = MAX (weak, force);
 	}
-	g_test_message ("beside a rail %u of 24 stay up with hands that hold (%u took hold, with at most %.0f N) and %u without; a hand of 0.15 of the strength %.0f N", up[1], held[1], largest, up[0], weak);
+	g_test_message ("beside a rail %u of 120 stay up with hands that hold (%u took hold, with at most %.0f N) and %u without; a hand of 0.15 of the strength %.0f N", up[1], held[1], largest, up[0], weak);
 	g_assert_cmpuint (held[0], ==, 0);
-	g_assert_cmpuint (held[1], >=, 10);
+	g_assert_cmpuint (held[1], >=, 50);
 	g_assert_cmpuint (up[1], >=, up[0]);
 	g_assert_cmpfloat (largest, <, 1.02f * most);
 	g_assert_cmpfloat (weak, <, 0.15f * 1.02f * most);
