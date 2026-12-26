@@ -970,6 +970,10 @@ G_GNUC_INTERNAL void     _lrg_soft_stuffed_free      (SoftStuffed    *stuffed);
  * touch, with the first unknown of the body that touches or G_MAXUINT and the way from its middle; and
  * out += that times all */
 G_GNUC_INTERNAL void      _lrg_soft_body_sum         (LrgSoftBody    *self);
+G_GNUC_INTERNAL void      _lrg_soft_body_sum_blocks  (LrgSoftBody    *self);
+G_GNUC_INTERNAL void      _lrg_soft_body_push_cube   (const LrgSoftBody *self,
+                                                      const gfloat   *v,
+                                                      gfloat         *out);
 G_GNUC_INTERNAL void      _lrg_soft_body_sum_touch   (LrgSoftBody    *self,
                                                       guint           cell,
                                                       const gfloat   *shares,

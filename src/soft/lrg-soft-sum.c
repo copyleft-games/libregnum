@@ -20,6 +20,43 @@
 
 #define HOT __attribute__ ((optimize ("O3"), target_clones ("avx2", "default")))
 
+typedef gfloat Eight __attribute__ ((vector_size (32)));
+typedef gint32 Which __attribute__ ((vector_size (32)));
+
+/* eight by eight of a matrix of 24, rows for columns */
+static inline __attribute__ ((always_inline)) void
+turn_over (const gfloat *from,
+           gfloat       *to)
+{
+	static const Which low = { 0, 8, 1, 9, 4, 12, 5, 13 }, high = { 2, 10, 3, 11, 6, 14, 7, 15 };
+	static const Which even = { 0, 1, 8, 9, 4, 5, 12, 13 }, odd = { 2, 3, 10, 11, 6, 7, 14, 15 };
+	static const Which first = { 0, 1, 2, 3, 8, 9, 10, 11 }, last = { 4, 5, 6, 7, 12, 13, 14, 15 };
+	Eight              r[8], a[8], b[8];
+	guint              i;
+
+	for (i = 0; i < 8; i++)
+		memcpy (&r[i], from + 24 * i, sizeof r[i]);
+	for (i = 0; i < 8; i += 2)
+	{
+		a[i] = __builtin_shuffle (r[i], r[i + 1], low);
+		a[i + 1] = __builtin_shuffle (r[i], r[i + 1], high);
+	}
+	for (i = 0; i < 8; i += 4)
+	{
+		b[i] = __builtin_shuffle (a[i], a[i + 2], even);
+		b[i + 1] = __builtin_shuffle (a[i], a[i + 2], odd);
+		b[i + 2] = __builtin_shuffle (a[i + 1], a[i + 3], even);
+		b[i + 3] = __builtin_shuffle (a[i + 1], a[i + 3], odd);
+	}
+	for (i = 0; i < 4; i++)
+	{
+		a[i] = __builtin_shuffle (b[i], b[i + 4], first);
+		a[i + 4] = __builtin_shuffle (b[i], b[i + 4], last);
+	}
+	for (i = 0; i < 8; i++)
+		memcpy (to + 24 * i, &a[i], sizeof a[i]);
+}
+
 /* R K R^T for the eight corners, times @by, and @full s s^T; all of it is symmetric */
 HOT static void
 turn_cube (const gfloat *cube,
@@ -42,9 +79,9 @@ turn_cube (const gfloat *cube,
 			for (k = 0; k < 24; k++)
 				to[k] = x * from[k] + y * from[24 + k] + z * from[48 + k];
 		}
-	for (m = 0; m < 24; m++)
-		for (k = 0; k < 24; k++)
-			over[24 * k + m] = rows[24 * m + k];
+	for (m = 0; m < 24; m += 8)
+		for (k = 0; k < 24; k += 8)
+			turn_over (rows + 24 * m + k, over + 24 * k + m);
 	for (i = 0; i < 24; i += 3)
 		for (a = 0; a < 3; a++)
 		{
@@ -111,6 +148,15 @@ times_beside (const gfloat *m,
 				part[j] += m[24 * i + k + j] * v[k + j];
 		back[i] = ((part[0] + part[4]) + (part[1] + part[5])) + ((part[2] + part[6]) + (part[3] + part[7]));
 	}
+}
+
+/* the push of a cube of stiffness 1 whose corners are off by @v */
+void
+_lrg_soft_body_push_cube (const LrgSoftBody *self,
+                          const gfloat      *v,
+                          gfloat            *out)
+{
+	times (self->whole_cube, v, out);
 }
 
 static gfloat *
@@ -250,6 +296,27 @@ _lrg_soft_body_sum_apply (const LrgSoftBody *self,
 			t[0] += push[3 * k];
 			t[1] += push[3 * k + 1];
 			t[2] += push[3 * k + 2];
+		}
+	}
+}
+
+/* what each corner has of all that by itself, for the preconditioner: after all touches */
+void
+_lrg_soft_body_sum_blocks (LrgSoftBody *self)
+{
+	guint c, k, i, j;
+
+	for (c = 0; c < self->n_cells; c++)
+	{
+		const gfloat *m = matrix_of (self, c);
+
+		for (k = 0; k < 8; k++)
+		{
+			gdouble *block = self->block + 9 * self->cells[8 * c + k];
+
+			for (i = 0; i < 3; i++)
+				for (j = 0; j < 3; j++)
+					block[3 * i + j] += m[24 * (3 * k + i) + 3 * k + j];
 		}
 	}
 }

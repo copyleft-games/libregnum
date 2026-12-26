@@ -871,6 +871,13 @@ find_press (const SoftTouch *touch,
 	return press;
 }
 
+/* a cube and a body: that is in the matrix of the cube */
+static inline gboolean
+is_summed (const SoftTouch *touch)
+{
+	return (touch->a.kind == SOFT_SIDE_CELL && touch->b.kind == SOFT_SIDE_BODY) || (touch->b.kind == SOFT_SIDE_CELL && touch->a.kind == SOFT_SIDE_BODY);
+}
+
 /* J in its spring at @gap; what flesh brakes with is none of it */
 static gdouble
 find_tightness (const SoftTouch *touch,
@@ -969,8 +976,11 @@ look_at_touch (SoftTouch      *touch,
 	}
 	add_push (&touch->a, arms[0], push, g);
 	add_push (&touch->b, arms[1], touch->force, g);
-	add_to_block (&touch->a, arms[0], touch->h);
-	add_to_block (&touch->b, arms[1], touch->h);
+	/* that of a cube comes with its matrix */
+	if (touch->a.kind != SOFT_SIDE_CELL || !is_summed (touch))
+		add_to_block (&touch->a, arms[0], touch->h);
+	if (touch->b.kind != SOFT_SIDE_CELL || !is_summed (touch))
+		add_to_block (&touch->b, arms[1], touch->h);
 }
 
 /* Whether it is as it was taken for: one that was pressed and has parted would have pulled,
@@ -1407,13 +1417,6 @@ precondition (System        *sys,
 	}
 }
 
-/* a cube and a body: that is in the matrix of the cube */
-static inline gboolean
-is_summed (const SoftTouch *touch)
-{
-	return (touch->a.kind == SOFT_SIDE_CELL && touch->b.kind == SOFT_SIDE_BODY) || (touch->b.kind == SOFT_SIDE_CELL && touch->a.kind == SOFT_SIDE_BODY);
-}
-
 static void
 sum_up (System *sys)
 {
@@ -1437,6 +1440,13 @@ sum_up (System *sys)
 		body = cell == &touch->a ? &touch->b : &touch->a;
 		_lrg_soft_body_sum_touch (cell->on.cell.body, cell->on.cell.cell, cell->on.cell.shares != NULL ? cell->on.cell.shares : cell->on.cell.own, touch->h,
 		                          body->on.body.guest->moves ? body->on.body.guest->at : G_MAXUINT, touch->arms[body == &touch->a ? 0 : 1]);
+	}
+	for (i = 0; i < sys->island->units->len; i++)
+	{
+		const Unit *unit = &sys->units[g_array_index (sys->island->units, guint, i)];
+
+		if (unit->body != NULL)
+			_lrg_soft_body_sum_blocks (unit->body);
 	}
 }
 
@@ -2242,9 +2252,9 @@ do_substep (System         *sys,
 			for (k = 0; k < 6; k++)
 				sys->g[guest->at + k] += guest->g[k];
 		}
+		sum_up (sys);
 		if (!factor (sys))
 			return FALSE;
-		sum_up (sys);
 		solve (sys, run->world->rounds, step->b);
 		for (i = 0; i < island->touches->len; i++)
 		{
@@ -2782,7 +2792,14 @@ run_island (gpointer data,
 		sys.cross = sys.cross || g_array_index (island->touches, SoftTouch *, i)->b.kind != SOFT_SIDE_BODY;
 	for (i = 0; sys.guarded && i < island->touches->len; i++)
 		sys.guarded = g_array_index (island->touches, SoftTouch *, i)->a.kind == SOFT_SIDE_STRAND && g_array_index (island->touches, SoftTouch *, i)->b.kind == SOFT_SIDE_BODY;
-	sys.enough = ENOUGH_CALM;
+	sys.enough = ENOUGH;
+	for (i = 0; i < island->units->len; i++)
+	{
+		const LrgSoftBody *body = sys.units[g_array_index (island->units, guint, i)].body;
+
+		if (body != NULL && body->stuffed != NULL && body->stuffed->n_links > 0)
+			sys.enough = ENOUGH_CALM;
+	}
 	for (i = 0; i < island->units->len; i++)
 	{
 		const Unit *unit = &sys.units[g_array_index (island->units, guint, i)];

@@ -945,8 +945,12 @@ _lrg_soft_stuffed_assemble_links (LrgSoftBody *self)
 			{
 				const gdouble h = (firm - link->side) * link->way[k] * link->way[j] + (k == j ? link->side : 0.0);
 
-				self->block[9 * link->a + 3 * k + j] += h;
-				self->block[9 * link->b + 3 * k + j] += h;
+				/* else it is in the matrix of a cube */
+				if (link->cell < 0)
+				{
+					self->block[9 * link->a + 3 * k + j] += h;
+					self->block[9 * link->b + 3 * k + j] += h;
+				}
 			}
 	}
 	in->fresh = FALSE;

@@ -149,6 +149,8 @@ thin_out (LrgSoftBody   *self,
 	self->n_cube = 0;
 	self->corner[0] = (gfloat) cube[0];
 	self->corner[1] = (gfloat) cube[1];
+	for (i = 0; i < 576; i++)
+		self->whole_cube[i] = (gfloat) cube[i];
 	for (i = 0; i < 24; i++)
 		for (j = 0; j < 24; j++)
 		{
@@ -183,9 +185,7 @@ _lrg_soft_body_refresh (LrgSoftBody *self)
 	{
 		_lrg_soft_stuffed_refresh (self);
 		make_cube (0.0, whole);
-		for (i = 0; i < 576; i++)
-		self->whole_cube[i] = (gfloat) whole[i];
-	thin_out (self, whole);
+		thin_out (self, whole);
 		self->lame = 0.0;
 		goto notes;
 	}
@@ -226,19 +226,21 @@ _lrg_soft_find_stretch (const LrgSoftBody *self,
                         guint              cell,
                         gdouble           *out)
 {
-	guint c, i, j;
+	const gdouble *x[8];
+	const gdouble  by = 0.25 / self->size;
+	guint          c, i;
 
-	memset (out, 0, 9 * sizeof *out);
 	for (c = 0; c < 8; c++)
+		x[c] = self->x + 3 * self->cells[8 * cell + c];
+	for (i = 0; i < 3; i++)
 	{
-		const gdouble *x = self->x + 3 * self->cells[8 * cell + c];
+		const gdouble a = x[7][i] - x[0][i], b = x[6][i] - x[1][i], d = x[5][i] - x[2][i], e = x[3][i] - x[4][i];
 
-		for (i = 0; i < 3; i++)
-			for (j = 0; j < 3; j++)
-				out[3 * i + j] += (c >> j & 1u) != 0 ? x[i] : -x[i];
+		/* the four long diagonals have all of it */
+		out[3 * i] = by * ((a - b) + (d + e));
+		out[3 * i + 1] = by * ((a + b) - (d - e));
+		out[3 * i + 2] = by * ((a + b) + (d - e));
 	}
-	for (i = 0; i < 9; i++)
-		out[i] *= 0.25 / self->size;
 }
 
 /* the turn in F: Müller, Bender, Chentanez and Macklin 2016, A robust method to extract the
@@ -284,55 +286,6 @@ _lrg_soft_find_turn (const gdouble *f,
 	}
 }
 
-#define DEFINE_CUBE_TIMES(name, Number) \
-	static inline void \
-	name##_sums (Number *v) \
-	{ \
-		guint s, c, k; \
-		for (s = 1; s < 8; s <<= 1) \
-			for (c = 0; c < 8; c++) \
-				if ((c & s) == 0) \
-					for (k = 0; k < 3; k++) \
-					{ \
-						const Number a = v[3 * c + k], b = v[3 * (c + s) + k]; \
-						v[3 * c + k] = a + b; \
-						v[3 * (c + s) + k] = b - a; \
-					} \
-	} \
-	static inline void \
-	name##_back (Number *v) \
-	{ \
-		guint s, c, k; \
-		for (s = 1; s < 8; s <<= 1) \
-			for (c = 0; c < 8; c++) \
-				if ((c & s) == 0) \
-					for (k = 0; k < 3; k++) \
-					{ \
-						const Number a = v[3 * c + k], b = v[3 * (c + s) + k]; \
-						v[3 * c + k] = a - b; \
-						v[3 * (c + s) + k] = a + b; \
-					} \
-	}
-
-DEFINE_CUBE_TIMES (one, gfloat)
-
-/* the push of a cube of stiffness 1 whose corners are off by @v */
-static void
-cube_times (const LrgSoftBody *self,
-            const gfloat      *v,
-            gfloat            *out)
-{
-	gfloat modes[24];
-	guint  i;
-
-	memcpy (modes, v, sizeof modes);
-	one_sums (modes);
-	memset (out, 0, 24 * sizeof *out);
-	for (i = 0; i < self->n_cube; i++)
-		out[self->cube_at[2 * i]] += self->cube[i] * modes[self->cube_at[2 * i + 1]];
-	one_back (out);
-}
-
 /* the corners of a cell in its own space, less its shape at rest */
 static void
 find_strained (const LrgSoftBody *self,
@@ -343,17 +296,28 @@ find_strained (const LrgSoftBody *self,
 	const gdouble *base = self->x + 3 * self->cells[8 * cell];
 	const gfloat  *r = self->matrix + 9 * cell;
 	const gdouble  s = self->size;
+	const gboolean stays = set[0] != 0.0 || set[1] != 0.0 || set[2] != 0.0 || set[3] != 0.0 || set[4] != 0.0 || set[5] != 0.0;
 	guint          c, k;
 
 	for (c = 0; c < 8; c++)
 	{
 		const gdouble *x = self->x + 3 * self->cells[8 * cell + c];
 		const gdouble  d[3] = { x[0] - base[0], x[1] - base[1], x[2] - base[2] };
-		const gdouble  o[3] = { (c & 1u) != 0 ? s : 0.0, (c & 2u) != 0 ? s : 0.0, (c & 4u) != 0 ? s : 0.0 };
+		const gdouble  o[3] = { s * (c & 1u), s * (c >> 1 & 1u), s * (c >> 2) };
+
+		if (!stays)
+		{
+			out[3 * c] = (gfloat) (r[0] * d[0] + r[3] * d[1] + r[6] * d[2] - o[0]);
+			out[3 * c + 1] = (gfloat) (r[1] * d[0] + r[4] * d[1] + r[7] * d[2] - o[1]);
+			out[3 * c + 2] = (gfloat) (r[2] * d[0] + r[5] * d[1] + r[8] * d[2] - o[2]);
+			continue;
+		}
+		{
 		const gdouble  stay[3] = { set[0] * o[0] + set[5] * o[1] + set[4] * o[2], set[5] * o[0] + set[1] * o[1] + set[3] * o[2], set[4] * o[0] + set[3] * o[1] + set[2] * o[2] };
 
 		for (k = 0; k < 3; k++)
 			out[3 * c + k] = (gfloat) (r[k] * d[0] + r[3 + k] * d[1] + r[6 + k] * d[2] - o[k] - stay[k]);
+		}
 	}
 }
 
@@ -579,7 +543,7 @@ _lrg_soft_body_assemble (LrgSoftBody    *self,
 		find_strained (self, c, u);
 		for (k = 0; k < 24; k++)
 			u[k] += (gfloat) self->slow * (u[k] - self->strained[24 * c + k]);
-		cube_times (self, u, push);
+		_lrg_soft_body_push_cube (self, u, push);
 		/* the true volume */
 		for (i = 0; i < 3; i++)
 			for (j = 0; j < 3; j++)
@@ -620,34 +584,26 @@ _lrg_soft_body_assemble (LrgSoftBody    *self,
 			press -= cube * FILM_STOPS * (FILM_ON_FILM - even) * (FILM_ON_FILM - even);
 			self->firm[c] += (gfloat) (cube * 2.0 * FILM_STOPS * (FILM_ON_FILM - even));
 		}
-		for (k = 0; k < 8; k++)
-			for (i = 0; i < 3; i++)
-			{
-				gdouble sum = 0.0;
+		for (i = 0; i < 3; i++)
+		{
+			const gdouble by = 0.25 / self->size, x = by * cofactor[3 * i], y = by * cofactor[3 * i + 1], z = by * cofactor[3 * i + 2];
 
-				for (j = 0; j < 3; j++)
-					sum += (k >> j & 1u) != 0 ? cofactor[3 * i + j] : -cofactor[3 * i + j];
-				swell[3 * k + i] = (gfloat) (0.25 * sum / self->size);
-			}
+			swell[i] = (gfloat) (-x - y - z);
+			swell[3 + i] = (gfloat) (x - y - z);
+			swell[6 + i] = (gfloat) (-x + y - z);
+			swell[9 + i] = (gfloat) (x + y - z);
+			swell[12 + i] = -swell[9 + i];
+			swell[15 + i] = -swell[6 + i];
+			swell[18 + i] = -swell[3 + i];
+			swell[21 + i] = -swell[i];
+		}
 		for (k = 0; k < 8; k++)
 		{
-			gdouble      *g = self->g + 3 * corners[k], *block = self->block + 9 * corners[k];
-			const gdouble a = firm * self->fill[c], braced = self->stuffed != NULL ? firm * self->stuffed->brace[c] : a;
+			gdouble      *g = self->g + 3 * corners[k];
+			const gdouble a = firm * self->fill[c];
 
 			for (i = 0; i < 3; i++)
 				g[i] += a * (r[3 * i] * push[3 * k] + r[3 * i + 1] * push[3 * k + 1] + r[3 * i + 2] * push[3 * k + 2]) + press * swell[3 * k + i];
-			{
-				/* R (a I + b s s^T) R^T, with s which corner it is */
-				const gdouble at[3] = { (k & 1u) != 0 ? 1.0 : -1.0, (k & 2u) != 0 ? 1.0 : -1.0, (k & 4u) != 0 ? 1.0 : -1.0 };
-				const gdouble stay = braced * (1.0 + self->slow), between = stay * self->corner[1], own = stay * self->corner[0] - between;
-				gdouble       way[3];
-
-				for (i = 0; i < 3; i++)
-					way[i] = r[3 * i] * at[0] + r[3 * i + 1] * at[1] + r[3 * i + 2] * at[2];
-				for (i = 0; i < 3; i++)
-					for (j = 0; j < 3; j++)
-						block[3 * i + j] += (i == j ? own : 0.0) + between * way[i] * way[j] + self->firm[c] * swell[3 * k + i] * swell[3 * k + j];
-			}
 		}
 	}
 	if (self->stuffed != NULL)
@@ -1072,7 +1028,7 @@ _lrg_soft_body_finish (LrgSoftBody    *self,
 		find_strained (self, c, now);
 		for (k = 0; k < 24; k++)
 			rate[k] = (now[k] - self->strained[24 * c + k]) / (gfloat) step->b;
-		cube_times (self, rate, push);
+		_lrg_soft_body_push_cube (self, rate, push);
 		for (k = 0; k < 24; k++)
 			sum += rate[k] * push[k];
 		strained += self->fill[c] * sum;
@@ -1123,7 +1079,7 @@ _lrg_soft_body_measure_energy (LrgSoftBody *self)
 		gdouble f[9], even;
 
 		find_strained (self, c, now);
-		cube_times (self, now, push);
+		_lrg_soft_body_push_cube (self, now, push);
 		for (k = 0; k < 24; k++)
 			sum += now[k] * push[k];
 		_lrg_soft_find_stretch (self, c, f);
