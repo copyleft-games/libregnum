@@ -458,7 +458,7 @@ _lrg_soft_strand_predict (LrgSoftRods    *self,
 		/* the first guess: it gets faster as it did, which is right at rest and in the air */
 		for (k = 0; k < 3; k++)
 		{
-			more[k] = step->first ? step->gravity[k] : (v[k] - v1[k]) * other / step->h;
+			more[k] = step->first && !step->known ? step->gravity[k] : (v[k] - v1[k]) * other / step->h;
 			/* how the spin of a thin strand changed says nothing: it weighs next to nothing
 			 * about itself.  To go on with that folded some (measured) */
 			more_w[k] = 0.0;
@@ -549,7 +549,7 @@ _lrg_soft_strand_assemble (LrgSoftRods    *self,
 	const guint   first = strand->first;
 	const guint   end = first + strand->n;
 	const gdouble by = 1.0 / (step->b * step->b);
-	const gdouble slow = step->damping * self->numbers.damping / sqrt (MAX (strand->pace, 1e-12)) / step->b;
+	const gdouble slow = soft_find_slow (step, self->numbers.damping, strand->pace);
 	guint         i, j, k;
 
 	memset (self->d + 36 * first, 0, 36 * strand->n * sizeof (gdouble));
@@ -1080,7 +1080,7 @@ _lrg_soft_strand_potential (const LrgSoftRods *self,
                             const SoftStep    *step)
 {
 	const guint   first = strand->first, end = strand->first + strand->n;
-	const gdouble slow = step->damping * self->numbers.damping / sqrt (MAX (strand->pace, 1e-12)) / step->b;
+	const gdouble slow = soft_find_slow (step, self->numbers.damping, strand->pace);
 	gdouble       all = 0.0;
 	guint         i, k;
 

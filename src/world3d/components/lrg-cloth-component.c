@@ -429,6 +429,8 @@ lrg_cloth_component_fixed_update (LrgComponent *component,
 		physics = lrg_world3d_get_physics (world);
 	if (lrg_cloth_get_dynamics_world (self->cloth) != physics)
 		lrg_cloth_set_dynamics_world (self->cloth, physics, self->collision_mask);
+	if (physics != NULL)
+		lrg_cloth_set_keeps_apart (self->cloth, lrg_substance_part_is_on (G_OBJECT (lrg_component_get_entity (component)), "soft"));
 	/* people with flesh are met by their skin and not by their hard shapes */
 	if (self->collide_physics && world != NULL)
 		_lrg_flesh_component_hold_cloth (world, self->cloth, step);

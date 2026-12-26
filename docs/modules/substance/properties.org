@@ -29,8 +29,9 @@ A bare number in a file is in the unit of this table. "From" and "to" are what i
 | =shear-strength= | Pa | 100 Pa | 10 GPa | where it shears off; else guessed as 0.6 * tensile-strength |
 | =bending-strength= | Pa | 100 Pa | 12 GPa | where a bent bar of it breaks; else guessed as tensile-strength |
 | =strain-at-break= |  | 0.0001 | 15 | how far it stretches; below 0.01: brittle |
-| =toughness= | Pa m^1/2 | 100 Pa m^1/2 | 500 MPa m^1/2 | critical stress intensity, what a crack needs to run |
+| =toughness= | Pa m^1/2 | 10 Pa m^1/2 | 500 MPa m^1/2 | critical stress intensity, what a crack needs to run |
 | =break-energy= | J/m2 | 0.1 J/m2 | 5e+06 J/m2 | to make a crack one square metre larger; else by law toughness ^ 2 / stiffness |
+| =tear-rate= | 1/s | 0.001 | 1e+06 | speed by width of what goes in from which it tears harder, by the root of that; none: as hard however fast |
 | =hardness= | Pa | 100 Pa | 120 GPa | the pressure under a point that is pushed in |
 | =fatigue-strength= | Pa | 100 Pa | 5 GPa | what it bears ten million times |
 | =damping= |  | 1e-06 | 3 | loss factor: how fast it stops ringing |
@@ -126,7 +127,7 @@ A bare number in a file is in the unit of this table. "From" and "to" are what i
 | =water-angle-bare-spread= | degrees | 0 degrees | 120 degrees | advancing less receding angle of the same |
 |--+--+--+--+--|
 | /burning/ | | | | |
-| =bound-water= |  | 0 | 6 | kg of water by kg of dry material that its density and its other numbers have in them |
+| =bound-water= |  | 0 | 10 | kg of water by kg of dry material that its density and its other numbers have in them |
 | =bound-water-heat= | J/kg | 2.2e+06 | 4e+06 | to drive a kilogram of its bound water off, boiling with it |
 | =pyrolysis-heat= | J/kg | -2 MJ/kg | 5 MJ/kg | to take a hot kilogram apart into gas and char |
 | =pyrolysis-energy= | J/mol | 50000 J/mol | 500000 J/mol | Arrhenius' energy of that |

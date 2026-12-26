@@ -753,6 +753,46 @@ test_anywhere (void)
 	}
 }
 
+/* Something that comes down slower than anything counts as moving: what sleeps under it wakes, and
+ * is pressed, and is not gone through. */
+static void
+test_creeps (void)
+{
+	g_autoptr(LrgStuff)         stuff = soft_stuff (1000.0, 2.5e4, 0.45, 0.05);
+	g_autoptr(LrgSoftWorld)     world = soft_world (9.81, 4);
+	g_autoptr(LrgDynamicsWorld) physics = soft_bodies (world, 9.81);
+	g_autoptr(LrgSoftBody)      block = NULL;
+	g_autoptr(LrgPhysicsShape)  round = lrg_physics_shape_new_sphere (0.06f);
+	const gfloat                half[3] = { 0.12f, 0.07f, 0.12f };
+	gfloat                      m[16], push[3];
+	gdouble                     y = 0.24;
+	guint                       ball, f, woke = 0;
+
+	(void) soft_box (physics, 0.0, 2.0, 0.5, 2.0, 0.0, -0.5, 0.0);
+	block = lrg_soft_body_new_box (stuff, half, 0.03);
+	soft_matrix (0.0, 0.0701, 0.0, m);
+	lrg_soft_body_place (block, m);
+	lrg_soft_world_add (world, LRG_SOFT_THING (block));
+	soft_matrix (0.0, y, 0.0, m);
+	ball = lrg_soft_world_add_collider (world, round, m);
+	soft_run (world, physics, 6.0);
+	g_assert_true (lrg_soft_thing_is_asleep (LRG_SOFT_THING (block)));
+	/* 1 cm/s, to 4 cm below where the top was */
+	for (f = 0; f < 840; f++)
+	{
+		y -= 0.01 * FRAME;
+		soft_matrix (0.0, y, 0.0, m);
+		g_assert_true (lrg_soft_world_move_collider (world, ball, m));
+		soft_run (world, physics, FRAME);
+		if (woke == 0 && !lrg_soft_thing_is_asleep (LRG_SOFT_THING (block)))
+			woke = f + 1;
+	}
+	g_assert_true (lrg_soft_world_get_collider_push (world, ball, push));
+	g_test_message ("woke after %u frames with the ball at %.3f m; pushes back with %.1f N", woke, y, push[1]);
+	g_assert_cmpuint (woke, >, 0);
+	g_assert_cmpfloat (push[1], >, 5.0);
+}
+
 /* What comes flying at something that lies still is met where it lies, and does not jump off
  * faster than it came. */
 static void
@@ -800,6 +840,180 @@ test_fast (void)
 		}
 }
 
+/* What a push gives does not hang on how the next frame is cut: by the two steps before, a push in
+ * 32 parts was worth 1.125 in the 4 of the frame after. */
+static void
+test_cut (void)
+{
+	static const guint parts[3][2] = { { 32, 4 }, { 32, 2 }, { 24, 6 } };
+	guint              n, i;
+
+	for (n = 0; n < 3; n++)
+	{
+		g_autoptr(LrgStuff)     stuff = soft_stuff (1000.0, 1e8, 0.35, 0.0);
+		g_autoptr(LrgSoftWorld) world = soft_world (0.0, parts[n][0]);
+		g_autoptr(LrgSoftRods)  rods = lrg_soft_rods_new (stuff);
+		gfloat                  force[15] = { 0.0f };
+		gdouble                 speed;
+
+		(void) soft_bar (rods, 0.4, 0.01, 5);
+		lrg_soft_world_add (world, LRG_SOFT_THING (rods));
+		for (i = 0; i < 5; i++)
+			force[3 * i + 2] = (gfloat) (lrg_soft_thing_get_mass (LRG_SOFT_THING (rods)) / 0.4 / FRAME);
+		g_assert_true (lrg_soft_rods_set_force (rods, force, 15));
+		lrg_soft_world_step (world, FRAME);
+		g_assert_true (lrg_soft_rods_set_force (rods, NULL, 0));
+		lrg_soft_world_set_quality (world, parts[n][1], 200);
+		soft_run (world, NULL, 0.5);
+		speed = lrg_soft_thing_get_velocities (LRG_SOFT_THING (rods), NULL)[8];
+		g_test_message ("a push of 1 m/s in %u parts, then %u a frame: %.4f m/s", parts[n][0], parts[n][1], speed);
+		g_assert_cmpfloat_with_epsilon (speed, 1.0, 0.01);
+	}
+}
+
+/* What water brakes hard comes to rest and does not turn round. */
+static void
+test_braked (void)
+{
+	g_autoptr(LrgStuff)     stuff = soft_stuff (100.0, 1e8, 0.35, 0.0);
+	g_autoptr(LrgSoftWorld) world = soft_world (0.0, 2);
+	g_autoptr(LrgSoftRods)  rods = lrg_soft_rods_new (stuff);
+	gdouble                 mass, speed;
+	guint                   i;
+
+	(void) soft_bar (rods, 0.4, 0.002, 5);
+	lrg_soft_world_set_air (world, 1000.0, NULL);
+	lrg_soft_world_add (world, LRG_SOFT_THING (rods));
+	mass = lrg_soft_thing_get_mass (LRG_SOFT_THING (rods));
+	for (i = 0; i < 5; i++)
+	{
+		const gfloat push[3] = { 0.0f, 0.0f, (gfloat) (2.0 * mass * (i % 4u == 0 ? 0.125 : 0.25)) };
+
+		g_assert_true (lrg_soft_thing_push (LRG_SOFT_THING (rods), i, push));
+	}
+	for (i = 0; i < 5; i++)
+	{
+		lrg_soft_world_step (world, FRAME);
+		speed = lrg_soft_thing_get_velocities (LRG_SOFT_THING (rods), NULL)[8];
+		g_test_message ("a thin rod at 2 m/s in water, after %u frames: %.5f m/s", i + 1u, speed);
+		g_assert_cmpfloat (speed, >=, 0.0);
+		g_assert_cmpfloat (speed, <, 0.5);
+	}
+}
+
+/* A rod that falls flat on something hard: it left with up to 1.25 of its speed. */
+static void
+test_flat (void)
+{
+	static const gdouble share[3] = { 0.25, 0.5, 0.25 };
+	guint                n, i;
+
+	for (n = 1; n <= 16; n *= 4)
+	{
+		g_autoptr(LrgStuff)        stuff = soft_stuff (1000.0, 1e9, 0.35, 0.0);
+		g_autoptr(LrgSoftWorld)    world = soft_world (0.0, n);
+		g_autoptr(LrgSoftRods)     rods = lrg_soft_rods_new (stuff);
+		g_autoptr(LrgPhysicsShape) box = lrg_physics_shape_new_box (1.0f, 0.5f, 1.0f);
+		const gfloat               r = 0.01f, *v;
+		gfloat                     points[9] = { 0.0f }, m[16];
+		gdouble                    mass, energy = 0.0;
+
+		for (i = 0; i < 3; i++)
+		{
+			points[3 * i] = 0.05f * i;
+			points[3 * i + 1] = (gfloat) (r + 6.0 * FRAME);
+		}
+		(void) lrg_soft_rods_add (rods, points, 3, &r, 1);
+		soft_matrix (0.0, -0.5, 0.0, m);
+		(void) lrg_soft_world_add_collider (world, box, m);
+		lrg_soft_world_set_friction (world, 0.0, 0.0);
+		lrg_soft_world_add (world, LRG_SOFT_THING (rods));
+		mass = lrg_soft_thing_get_mass (LRG_SOFT_THING (rods));
+		for (i = 0; i < 3; i++)
+		{
+			const gfloat push[3] = { 0.0f, (gfloat) (-mass * share[i]), 0.0f };
+
+			g_assert_true (lrg_soft_thing_push (LRG_SOFT_THING (rods), i, push));
+		}
+		soft_run (world, NULL, 0.7);
+		v = lrg_soft_thing_get_velocities (LRG_SOFT_THING (rods), NULL);
+		for (i = 0; i < 3; i++)
+			energy += share[i] * v[3 * i + 1] * v[3 * i + 1];
+		g_test_message ("%u parts a frame: it keeps %.4f of its energy", n, energy);
+		g_assert_cmpfloat (energy, <=, 1.0 + 1e-6);
+	}
+}
+
+/* Two soft balls that meet at 2 m/s, not quite head on: neither goes into the other, and with finer
+ * cubes no more than with coarse ones.  They were seen when they were in each other. */
+static void
+test_meet (void)
+{
+	static const gdouble cubes[3] = { 0.05, 0.025, 0.0125 };
+	gdouble              leaves[3];
+	guint                n, i, k, f, count;
+
+	for (n = 0; n < 3; n++)
+	{
+		g_autoptr(LrgStuff)     stuff = soft_stuff (1000.0, 5e4, 0.4, 0.2);
+		g_autoptr(LrgSoftWorld) world = soft_world (0.0, 4);
+		g_autoptr(LrgSoftBody)  left = lrg_soft_body_new_ball (stuff, 0.1, cubes[n]), right = lrg_soft_body_new_ball (stuff, 0.1, cubes[n]);
+		LrgSoftBody            *balls[2] = { left, right };
+		gdouble                 most = 0.0;
+
+		for (i = 0; i < 2; i++)
+		{
+			const gfloat fast[3] = { i == 0 ? 1.0f : -1.0f, 0.0f, 0.0f };
+			gfloat       m[16];
+
+			soft_matrix (i == 0 ? -0.2 : 0.2, i == 0 ? -0.03 : 0.03, 0.0, m);
+			lrg_soft_body_place (balls[i], m);
+			lrg_soft_body_set_velocity (balls[i], fast, NULL);
+			lrg_soft_world_add (world, LRG_SOFT_THING (balls[i]));
+		}
+		for (f = 0; f < 18; f++)
+		{
+			gdouble middle[2][3] = { { 0.0 } }, way[3], size = 0.0, side[2] = { -1.0, 1.0 };
+
+			lrg_soft_world_step (world, FRAME);
+			for (i = 0; i < 2; i++)
+			{
+				const gfloat *p = lrg_soft_thing_get_points (LRG_SOFT_THING (balls[i]), &count);
+
+				for (k = 0; k < count; k++)
+					middle[i][k % 3u] += 3.0 * p[k] / count;
+			}
+			for (k = 0; k < 3; k++)
+				way[k] = middle[1][k] - middle[0][k];
+			size = sqrt (way[0] * way[0] + way[1] * way[1] + way[2] * way[2]);
+			/* how far each reaches along the line between them, near that */
+			for (i = 0; i < 2; i++)
+			{
+				const gfloat *p = lrg_soft_thing_get_points (LRG_SOFT_THING (balls[i]), &count);
+
+				for (k = 0; k < count; k += 3)
+				{
+					const gdouble off[3] = { p[k] - middle[0][0], p[k + 1] - middle[0][1], p[k + 2] - middle[0][2] };
+					const gdouble along = (off[0] * way[0] + off[1] * way[1] + off[2] * way[2]) / size;
+
+					if (off[0] * off[0] + off[1] * off[1] + off[2] * off[2] - along * along < 0.015 * 0.015)
+						side[i] = i == 0 ? MAX (side[i], along) : MIN (side[i], along);
+				}
+			}
+			most = MAX (most, side[0] - side[1]);
+		}
+		{
+			const gfloat *v = lrg_soft_thing_get_velocities (LRG_SOFT_THING (balls[0]), &count);
+
+			for (k = 0, leaves[n] = 0.0; k < count; k += 3)
+				leaves[n] -= 3.0 * v[k] / count;
+		}
+		g_test_message ("cubes of %.1f mm: %.1f mm in each other at most, leave at %.3f m/s", 1000.0 * cubes[n], 1000.0 * most, leaves[n]);
+		g_assert_cmpfloat (most, <, 0.004);
+		g_assert_cmpfloat_with_epsilon (leaves[n], leaves[0], 0.05);
+	}
+}
+
 int
 main (int    argc,
       char **argv)
@@ -819,5 +1033,10 @@ main (int    argc,
 	g_test_add_func ("/soft-world/anywhere", test_anywhere);
 	g_test_add_func ("/soft-world/let-go", test_let_go);
 	g_test_add_func ("/soft-world/fast", test_fast);
+	g_test_add_func ("/soft-world/creeps", test_creeps);
+	g_test_add_func ("/soft-world/cut", test_cut);
+	g_test_add_func ("/soft-world/braked", test_braked);
+	g_test_add_func ("/soft-world/flat", test_flat);
+	g_test_add_func ("/soft-world/meet", test_meet);
 	return g_test_run ();
 }

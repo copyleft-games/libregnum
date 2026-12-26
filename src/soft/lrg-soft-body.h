@@ -654,4 +654,95 @@ void lrg_soft_body_set_lift (LrgSoftBody *self,
                              gdouble      density,
                              gdouble      drag);
 
+/**
+ * lrg_soft_body_set_tearing:
+ * @self: an #LrgSoftBody
+ * @factor: on what it bears before something goes into it; 0: nothing does, as at first
+ *
+ * Lets balls into a solid body of one material that says its `toughness` and
+ * `tensile-strength`: jelly, gelatine, foam or rubber.  A light one lies in a dent; one that is
+ * heavier or faster breaks the skin, goes in and stops, or comes out on the other side.  The
+ * channel closes to a part of its width behind it.  Its `tear-rate` says how much harder it is
+ * to tear fast.
+ *
+ * Only balls go in; what has corners, and a body with gas or a filling, is as before.
+ *
+ * Since: 0.40
+ */
+LRG_AVAILABLE_IN_ALL
+void          lrg_soft_body_set_tearing    (LrgSoftBody *self,
+                                            gdouble      factor);
+
+/**
+ * lrg_soft_body_get_tearing:
+ * @self: an #LrgSoftBody
+ *
+ * Returns: the factor of lrg_soft_body_set_tearing()
+ *
+ * Since: 0.40
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble       lrg_soft_body_get_tearing    (LrgSoftBody *self);
+
+/**
+ * lrg_soft_body_get_bearing:
+ * @self: an #LrgSoftBody
+ * @radius: m, of a ball
+ * @speed: m/s
+ * @inside: whether it is in already, or stands on the skin
+ *
+ * What the material bears on the cross-section of a ball before that goes on.
+ *
+ * Returns: Pa; INFINITY when nothing goes in
+ *
+ * Since: 0.40
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble       lrg_soft_body_get_bearing    (LrgSoftBody *self,
+                                            gdouble      radius,
+                                            gdouble      speed,
+                                            gboolean     inside);
+
+/**
+ * lrg_soft_body_get_n_channels:
+ * @self: an #LrgSoftBody
+ *
+ * Returns: how many things went into it
+ *
+ * Since: 0.40
+ */
+LRG_AVAILABLE_IN_ALL
+guint         lrg_soft_body_get_n_channels (LrgSoftBody *self);
+
+/**
+ * lrg_soft_body_get_channel:
+ * @self: an #LrgSoftBody
+ * @index: which
+ * @out_length: (out) (optional): m that the front of what made it went within the body, in
+ *   its shape at rest
+ * @out_radius: (out) (optional): m, how wide it is now where it begins
+ * @out_through: (out) (optional): whether it comes out again
+ *
+ * Returns: %FALSE when there is no such channel
+ *
+ * Since: 0.40
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean      lrg_soft_body_get_channel    (LrgSoftBody *self,
+                                            guint        index,
+                                            gdouble     *out_length,
+                                            gdouble     *out_radius,
+                                            gboolean    *out_through);
+
+/**
+ * lrg_soft_body_close_channels:
+ * @self: an #LrgSoftBody
+ *
+ * Makes it whole again.  What is in it is pushed out as if it had just been put there.
+ *
+ * Since: 0.40
+ */
+LRG_AVAILABLE_IN_ALL
+void          lrg_soft_body_close_channels (LrgSoftBody *self);
+
 G_END_DECLS

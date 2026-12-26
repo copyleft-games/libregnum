@@ -1690,6 +1690,7 @@ SOURCES := \
 	src/physics/lrg-living-body.c \
 	src/physics/lrg-living-balance.c \
 	src/physics/lrg-living-fall.c \
+	src/physics/lrg-living-grip.c \
 	src/physics/lrg-living-hit.c \
 	src/physics/lrg-living-save.c \
 	src/physics/lrg-living-rise.c \
@@ -2034,6 +2035,7 @@ SOURCES := \
 	src/soft/lrg-spring-component.c \
 	src/soft/lrg-soft-body-component.c \
 	src/soft/lrg-soft-fluff.c \
+	src/soft/lrg-soft-tear.c \
 	src/soft/lrg-soft-sound.c \
 	src/soft/lrg-soft-holder.c \
 	src/soft/lrg-cushion-component.c \

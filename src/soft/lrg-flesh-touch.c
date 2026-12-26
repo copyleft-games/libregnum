@@ -20,6 +20,7 @@
 #include "../world3d/lrg-world3d-physics-private.h"
 #include "lrg-flesh-private.h"
 #include "lrg-soft-body.h"
+#include "lrg-soft-private.h"
 
 #define ROUNDS      (8u)
 /* what a column can be pressed to: its hard parts */
@@ -63,6 +64,10 @@ typedef struct
 	gfloat bias[3];
 	gfloat soft[3];
 	gfloat sum[3];
+	gfloat slant;                   /* how much of its area looks there */
+	gfloat was;                     /* what was left of it a step ago */
+	gfloat aside[3];                /* m the skin is held beside where it would be */
+	gfloat deep;
 	gboolean new_one;
 } Touch;
 
@@ -262,11 +267,99 @@ use_cores (LrgFlesh *self,
 	}
 }
 
+/* m from a column within which what is asked for lies over it */
+#define COVER_REACH (0.09f)
+
+/* What a cushion that presses at @p of part @index finds between it and the bone.  Asked while the
+ * cushions are solved, from their threads: it only reads. */
+static gboolean
+cover_part (const gdouble *place,
+            const gdouble *turn,
+            const gdouble *p,
+            const gdouble *way,
+            gdouble        area,
+            SoftCover     *out,
+            gpointer       data,
+            guint          index)
+{
+	/* where Ogden's curve is followed by straight pieces, as shares of the thickness */
+	static const gfloat  shares[SOFT_COVER_STEPS] = { 0.35f, 0.55f, 0.65f };
+	const LrgFlesh      *self = data;
+	const FleshPart     *part = &g_array_index (self->parts, FleshPart, index);
+	const FleshPad      *best = NULL;
+	const gfloat         alpha = (gfloat) self->settings[FLESH_STIFFENS];
+	const gfloat         core = (gfloat) self->settings[FLESH_CORE];
+	gfloat               q[4], back[4], at[3], n[3], least = COVER_REACH * COVER_REACH, before = 0.0f, was = 0.0f;
+	guint                i, k;
+
+	if (self->settings[FLESH_CUSHIONS] <= 0.0)
+		return FALSE;
+	for (k = 0; k < 4; k++)
+		q[k] = (gfloat) turn[k];
+	quat_mul (q, part->back, q);
+	quat_conjugate (q, back);
+	for (k = 0; k < 3; k++)
+	{
+		at[k] = (gfloat) (p[k] - place[k]);
+		n[k] = (gfloat) way[k];
+	}
+	quat_rotate (back, at, at);
+	quat_rotate (back, n, n);
+	for (k = 0; k < 3; k++)
+		at[k] += part->middle[k];
+	for (i = 0; i < self->n; i++)
+	{
+		const FleshPad *pad = &self->pads[i];
+		gfloat          off[3], far;
+
+		if (pad->part != (gint) index || dot3 (pad->normal, n) < 0.3f)
+			continue;
+		for (k = 0; k < 3; k++)
+			off[k] = pad->rest[k] - at[k];
+		/* how far beside it, not how deep */
+		far = dot3 (off, pad->normal);
+		for (k = 0; k < 3; k++)
+			off[k] -= far * pad->normal[k];
+		far = dot3 (off, off);
+		if (far < least)
+		{
+			least = far;
+			best = pad;
+		}
+	}
+	if (best == NULL || !(best->mu > 0.0f) || !(best->high > 0.004f))
+		return FALSE;
+	for (i = 0; i < SOFT_COVER_STEPS; i++)
+	{
+		const gfloat to = shares[i] / shares[SOFT_COVER_STEPS - 1u] * core;
+		const gfloat press = _lrg_flesh_press (best->mu, alpha, 1.0f - to, NULL);
+
+		out->deep[i] = to * best->high;
+		out->stiff[i] = MAX ((press - was) * (gfloat) area / ((to - before) * best->high), i > 0 ? (gfloat) out->stiff[i - 1u] : 1.0f);
+		was = press;
+		before = to;
+	}
+	out->brake = best->frequency > 0.0f ? out->stiff[0] * best->loss / (2.0f * (gfloat) G_PI * best->frequency) : 0.0;
+	return TRUE;
+}
+
+void
+_lrg_flesh_cover_parts (LrgFlesh *self,
+                        gboolean  covers)
+{
+	guint i;
+
+	for (i = 0; self->soft != NULL && i < self->parts->len; i++)
+		_lrg_soft_world_set_cover (self->soft, g_array_index (self->parts, FleshPart, i).body, covers ? cover_part : NULL, self, i);
+}
+
 void
 _lrg_flesh_leave_parts (LrgFlesh *self)
 {
 	LrgDynamicsWorld *world = self->ragdoll != NULL ? lrg_ragdoll_get_world (self->ragdoll) : NULL;
 	guint             i;
+
+	_lrg_flesh_cover_parts (self, FALSE);
 
 	for (i = 0; i < self->parts->len; i++)
 	{
@@ -308,6 +401,15 @@ lrg_flesh_set_ragdoll (LrgFlesh   *self,
 	}
 	if (ragdoll == NULL)
 		return;
+	/* What swung before did it for its looks, and only where somebody saw it: how a fall goes
+	 * must not hang on that. */
+	for (i = 0; i < self->n; i++)
+	{
+		memset (self->pads[i].u, 0, sizeof self->pads[i].u);
+		memset (self->pads[i].v, 0, sizeof self->pads[i].v);
+		memset (self->pads[i].lag, 0, sizeof self->pads[i].lag);
+		self->pads[i].bulge = 0.0f;
+	}
 	world = lrg_ragdoll_get_world (ragdoll);
 	g_return_if_fail (world != NULL);
 	self->ragdoll = g_object_ref (ragdoll);
@@ -350,6 +452,7 @@ lrg_flesh_set_ragdoll (LrgFlesh   *self,
 	}
 	self->near_soft = 0.0f;
 	use_cores (self, TRUE);
+	_lrg_flesh_cover_parts (self, TRUE);
 	self->stale = TRUE;
 }
 
@@ -712,6 +815,59 @@ let_go (LrgFlesh *self,
 	pad->force = 0.0f;
 }
 
+/* What a column that is pressed by @deep m bears, for its touch: N, and how that grows. */
+static void
+weigh (LrgFlesh *self,
+       FleshPad *pad,
+       Touch    *touch,
+       gfloat    deep,
+       gfloat    dt)
+{
+	const gfloat closing = (touch->was - (1.0f - deep / pad->high)) / dt;
+	const gfloat alpha = (gfloat) self->settings[FLESH_STIFFENS];
+	const gfloat left = 1.0f - deep / pad->high;
+	gfloat       slope;
+	const gfloat press = MAX (_lrg_flesh_press (pad->mu, alpha, left, &slope), 0.0f);
+	gfloat       stiff = slope * pad->area * touch->slant / pad->high;
+	/* what it resists fast: by its loss, at the pace it swings with */
+	gfloat       brake;
+	gfloat       drawn = 0.0f, holds = 0.0f;
+	guint        i, k;
+	const gfloat side = pad->k_along;
+	const gfloat side_brake = side * pad->loss / (2.0f * (gfloat) G_PI * pad->frequency);
+
+	/* the flesh beside it is drawn along, and holds against that */
+	for (i = 0; i < 4; i++)
+		if (pad->next[i] >= 0)
+		{
+			const FleshPad *other = &self->pads[pad->next[i]];
+			const gfloat    both = 0.25f * (pad->mu * pad->high * pad->taper * pad->edge[i] + other->mu * other->high * other->taper * other->edge[i ^ 1u]);
+			gfloat          aside = 0.0f;
+
+			for (k = 0; k < 3; k++)
+				aside += (pad->u[k] - other->u[k]) * pad->plane[k];
+			drawn += both * aside;
+			holds += both;
+		}
+	drawn += 0.5f * pad->mu * pad->high * pad->taper * pad->fixed * deep;
+	stiff += holds + 0.5f * pad->mu * pad->high * pad->taper * pad->fixed;
+	brake = stiff * pad->loss / (2.0f * (gfloat) G_PI * pad->frequency);
+	pad->force = MAX (press * pad->area * touch->slant + drawn, 0.0f);
+	touch->bias[0] = -pad->force / (brake + dt * stiff);
+	touch->soft[0] = 1.0f / (dt * (brake + dt * stiff));
+	/* where nobody is pushed this is all there is; else it is worked out */
+	pad->force = MAX (pad->force + brake * closing * pad->high, 0.0f);
+	for (k = 1; k < 3; k++)
+	{
+		touch->soft[k] = 1.0f / (dt * (side_brake + dt * side));
+		/* the bone is drawn to where the skin is held */
+		touch->bias[k] = -side * dot3 (touch->aside, touch->axis[k]) / (side_brake + dt * side);
+	}
+
+	pad->left = left;
+	touch->deep = deep;
+}
+
 /* Finds what presses a column; the skin goes there.  FALSE when nothing does. */
 static gboolean
 look (LrgFlesh     *self,
@@ -728,7 +884,7 @@ look (LrgFlesh     *self,
 	const gfloat  before = dot3 (pad->u, pad->normal);
 	gfloat        way[3], from[3], normal[3] = { 0.0f, 0.0f, 0.0f }, at[3], skin[3], u[3], d[3];
 	gfloat        most = pad->high + (pad->touches ? pad->bulge : before);
-	gfloat        t, closing, slant, deep;
+	gfloat        t, slant, deep, before_left;
 	guint         by = G_MAXUINT, i, k;
 	gint          face = -1;
 
@@ -838,8 +994,7 @@ look (LrgFlesh     *self,
 	out->new_one = !pad->touches;
 	pad->touches = TRUE;
 	/* how fast it is pressed: from its rest at the first touch */
-	closing = ((out->new_one ? 1.0f : pad->left) - (1.0f - deep / pad->high)) / dt;
-	pad->left = 1.0f - deep / pad->high;
+	before_left = pad->left;
 	out->pad = (guint) (pad - self->pads);
 	out->bone = pad->part >= 0 ? (guint) pad->part : G_MAXUINT;
 	out->by = by;
@@ -879,47 +1034,77 @@ look (LrgFlesh     *self,
 		to_rest (m, u, pad->ball);
 		pad->ball[3] = lrg_physics_shape_get_radius (it->shape);
 	}
+	out->slant = slant;
+	out->was = out->new_one ? 1.0f : before_left;
+	memcpy (out->aside, d, sizeof d);
+	weigh (self, pad, out, deep, dt);
+	return TRUE;
+}
+
+/* The pelvis gives when it is pressed from the side: bone under flesh, a spring behind springs.
+ * All columns of that side sit on it, and what they bear together it bears.  By how far it goes
+ * is worked out within the step, for flesh that is nearly flat is many times as stiff. */
+static void
+give_pelvis (LrgFlesh *self,
+             GArray   *touches,
+             gfloat    dt)
+{
+	const gdouble stiff = self->settings[FLESH_PELVIS];
+	guint         side, i, round;
+
+	if (!(stiff > 0.0))
+		return;
+	for (side = 0; side < 2; side++)
 	{
-		const gfloat alpha = (gfloat) self->settings[FLESH_STIFFENS];
-		const gfloat left = pad->left;
-		gfloat       slope;
-		const gfloat press = MAX (_lrg_flesh_press (pad->mu, alpha, left, &slope), 0.0f);
-		gfloat       stiff = slope * pad->area * slant / pad->high;
-		/* what it resists fast: by its loss, at the pace it swings with */
-		gfloat       brake;
-		gfloat       drawn = 0.0f, holds = 0.0f;
-		const gfloat side = pad->k_along;
-		const gfloat side_brake = side * pad->loss / (2.0f * (gfloat) G_PI * pad->frequency);
+		Touch  *on[16];
+		gfloat  deep[16], share[16];
+		gdouble low = 0.0, high, sum = 0.0, hold = 0.0;
+		guint   n = 0;
 
-		/* the flesh beside it is drawn along, and holds against that */
-		for (i = 0; i < 4; i++)
-			if (pad->next[i] >= 0)
-			{
-				const FleshPad *other = &self->pads[pad->next[i]];
-				const gfloat    both = 0.25f * (pad->mu * pad->high * pad->taper * pad->edge[i] + other->mu * other->high * other->taper * other->edge[i ^ 1u]);
-				gfloat          aside = 0.0f;
-
-				for (k = 0; k < 3; k++)
-					aside += (pad->u[k] - other->u[k]) * pad->plane[k];
-				drawn += both * aside;
-				holds += both;
-			}
-		drawn += 0.5f * pad->mu * pad->high * pad->taper * pad->fixed * deep;
-		stiff += holds + 0.5f * pad->mu * pad->high * pad->taper * pad->fixed;
-		brake = stiff * pad->loss / (2.0f * (gfloat) G_PI * pad->frequency);
-		pad->force = MAX (press * pad->area * slant + drawn, 0.0f);
-		out->bias[0] = -pad->force / (brake + dt * stiff);
-		out->soft[0] = 1.0f / (dt * (brake + dt * stiff));
-		/* where nobody is pushed this is all there is; else it is worked out */
-		pad->force = MAX (pad->force + brake * closing * pad->high, 0.0f);
-		for (k = 1; k < 3; k++)
+		for (i = 0; i < touches->len && n < G_N_ELEMENTS (on); i++)
 		{
-			out->soft[k] = 1.0f / (dt * (side_brake + dt * side));
-			/* the bone is drawn to where the skin is held */
-			out->bias[k] = -side * dot3 (d, out->axis[k]) / (side_brake + dt * side);
+			Touch          *touch = &g_array_index (touches, Touch, i);
+			const FleshPad *pad = &self->pads[touch->pad];
+
+			if (!g_str_equal (g_array_index (self->regions, FleshRegion, pad->region).name, "hip") || pad->normal[2] * (side == 0 ? -1.0f : 1.0f) < 0.5f
+			    || fabsf (pad->plane[2]) < 0.5f)
+				continue;
+			on[n] = touch;
+			deep[n] = touch->deep;
+			/* what goes across the pelvis of how it is pressed */
+			share[n] = fabsf (pad->plane[2]);
+			sum += pad->force * share[n];
+			n++;
+		}
+		if (n == 0 || sum / stiff < 1e-5)
+			continue;
+		high = sum / stiff;
+		for (round = 0; round < 26; round++)
+		{
+			const gdouble at = 0.5 * (low + high);
+			gdouble       bears = 0.0;
+
+			for (i = 0; i < n; i++)
+			{
+				weigh (self, &self->pads[on[i]->pad], on[i], MAX (deep[i] - (gfloat) at * share[i], 0.0f), dt);
+				bears += self->pads[on[i]->pad].force * share[i];
+			}
+			if (bears > stiff * at)
+				low = at;
+			else
+				high = at;
+		}
+		/* and the two together are softer than the flesh */
+		for (i = 0; i < n; i++)
+			hold += share[i] * share[i] / (dt * dt * on[i]->soft[0]);
+		for (i = 0; i < n; i++)
+		{
+			const gfloat less = (gfloat) (stiff / (stiff + hold));
+
+			on[i]->soft[0] /= less;
+			on[i]->bias[0] /= less;
 		}
 	}
-	return TRUE;
 }
 
 /* the skin holds on where it is now, or where it slid to */
@@ -1034,6 +1219,7 @@ _lrg_flesh_touch (LrgFlesh         *self,
 		}
 	}
 
+	give_pelvis (self, touches, dt);
 	if (!pushes)
 	{
 		/* nobody is pushed: but what is not in physics may ask how hard it presses */

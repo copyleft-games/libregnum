@@ -30,6 +30,7 @@ enum
 	PROP_REACTION_TIME,
 	PROP_HELP,
 	PROP_RISE_HELP,
+	PROP_GRIP,
 	PROP_AWAKE,
 	PROP_TIRES,
 	PROP_RISES,
@@ -777,6 +778,9 @@ lrg_living_body_dispose (GObject *object)
 	if (self->before != 0)
 		g_signal_handler_disconnect (self->world, self->before);
 	self->before = 0;
+	for (i = 0; i < 2; i++)
+		if (self->world != NULL)
+			_living_let_go (self, i);
 	for (i = 0; i < self->n; i++)
 	{
 		if (self->parts[i].muscle != NULL && self->world != NULL
@@ -805,6 +809,7 @@ lrg_living_body_get_property (GObject    *object,
 	case PROP_REACTION_TIME: g_value_set_float (value, self->reaction); break;
 	case PROP_HELP:          g_value_set_float (value, self->help); break;
 	case PROP_RISE_HELP:     g_value_set_float (value, self->rise_help); break;
+	case PROP_GRIP:          g_value_set_float (value, self->grip); break;
 	case PROP_AWAKE:         g_value_set_boolean (value, self->awake); break;
 	case PROP_TIRES:         g_value_set_boolean (value, self->tires); break;
 	case PROP_RISES:         g_value_set_boolean (value, self->rises); break;
@@ -829,6 +834,7 @@ lrg_living_body_set_property (GObject      *object,
 	case PROP_REACTION_TIME: self->reaction = g_value_get_float (value); break;
 	case PROP_HELP:          self->help = g_value_get_float (value); break;
 	case PROP_RISE_HELP:     self->rise_help = g_value_get_float (value); break;
+	case PROP_GRIP:          self->grip = g_value_get_float (value); break;
 	case PROP_AWAKE:
 		if (self->awake != g_value_get_boolean (value))
 		{
@@ -915,6 +921,16 @@ lrg_living_body_class_init (LrgLivingBodyClass *klass)
 	 * Since: 0.40
 	 */
 	properties[PROP_RISE_HELP] = g_param_spec_float ("rise-help", NULL, "Share of the weight that comes from nowhere while getting up", 0.0f, 1.0f, 0.0f, rw);
+	/**
+	 * LrgLivingBody:grip:
+	 *
+	 * Whether hands hold on to a rail, the edge of a table or the frame of a bed when somebody
+	 * stumbles or gets up, and how hard: 1 as a healthy grown up's (487 N for a man of 75 kg, 291 N for
+	 * a woman, and 1.26 times as much on a round bar).  More pulls them off.  0: they hold nothing.
+	 *
+	 * Since: 0.40
+	 */
+	properties[PROP_GRIP] = g_param_spec_float ("grip", NULL, "Times a person's grip that hands hold on with", 0.0f, 100.0f, 0.0f, rw);
 	/**
 	 * LrgLivingBody:awake:
 	 *
@@ -1252,4 +1268,27 @@ lrg_living_body_get_n_steps (LrgLivingBody *self)
 {
 	g_return_val_if_fail (LRG_IS_LIVING_BODY (self), 0);
 	return self->steps;
+}
+
+gboolean
+lrg_living_body_get_hold (LrgLivingBody *self,
+                          guint          hand,
+                          guint         *out_body,
+                          gfloat        *out_position,
+                          gfloat        *out_force)
+{
+	gfloat at[3];
+	gfloat most;
+
+	g_return_val_if_fail (LRG_IS_LIVING_BODY (self), FALSE);
+	g_return_val_if_fail (hand < 2, FALSE);
+	if (!_living_holds (self, hand, at, &most))
+		return FALSE;
+	if (out_body != NULL)
+		*out_body = self->grips[hand].body;
+	if (out_position != NULL)
+		memcpy (out_position, at, sizeof at);
+	if (out_force != NULL)
+		*out_force = v3_length (self->grips[hand].hold->force);
+	return TRUE;
 }
