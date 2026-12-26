@@ -3826,8 +3826,8 @@ change_page (LrgEditorBenchPanel *self,
 	self->kept[from] = lrg_editor_bench_panel_list_materials (self);
 	g_set_str (&self->kind, self->kept_kind[to] != NULL ? self->kept_kind[to] : to == 1u ? "cushion" : "bend");
 	self->curve = 0;
+	self->serial++;
 	g_clear_pointer (&self->kind_of_options, g_free);
-	g_clear_pointer (&self->doubts, g_ptr_array_unref);
 	self->stale_tests = self->stale_values = TRUE;
 	self->play = TRUE;
 	if (page != LRG_EDITOR_BENCH_PAGE_SOFT && page != LRG_EDITOR_BENCH_PAGE_TESTS)
@@ -3956,6 +3956,7 @@ lrg_editor_bench_panel_use_preset (LrgEditorBenchPanel  *self,
 		if (!lrg_editor_bench_panel_set_materials (self, names, error))
 			return FALSE;
 	}
+	self->serial++;
 	g_set_str (&self->preset, preset);
 	g_clear_pointer (&self->kind_of_options, g_free);
 	self->stale_tests = TRUE;

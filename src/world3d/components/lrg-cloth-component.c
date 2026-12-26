@@ -902,7 +902,7 @@ lrg_cloth_component_class_init (LrgClothComponentClass *klass)
 	 * How rough it looks: 0 a mirror, 1 as matt as can be; -1: as everything without a
 	 * material does, and like matt yarn (0.9) where the part "soft" is on.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_ROUGHNESS] = float_spec ("roughness", "How rough it looks; -1: by itself", -1.0f, 1.0f, -1.0f);
 
@@ -912,7 +912,7 @@ lrg_cloth_component_class_init (LrgClothComponentClass *klass)
 	 * How much its nap shines when one looks along it; -1: none, and a little (0.12) where
 	 * the part "soft" is on.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_SHEEN] = float_spec ("sheen", "Shine of its nap; -1: by itself", -1.0f, 1.0f, -1.0f);
 
@@ -921,7 +921,7 @@ lrg_cloth_component_class_init (LrgClothComponentClass *klass)
 	 *
 	 * What it is drawn with in place of its colour, roughness and sheen, or %NULL.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_MATERIAL] =
 		g_param_spec_object ("material", NULL, "What it is drawn with", LRG_TYPE_MATERIAL, rw);

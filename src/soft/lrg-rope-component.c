@@ -485,7 +485,7 @@ lrg_rope_component_class_init (LrgRopeComponentClass *klass)
 	 * What it is made of, by name (lrg_stuff_find()); empty for what its entity says it is made
 	 * of, or else hemp.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_MATERIAL] = g_param_spec_string ("material", NULL, "What it is made of", NULL, flags);
 
@@ -494,7 +494,7 @@ lrg_rope_component_class_init (LrgRopeComponentClass *klass)
 	 *
 	 * The entity that holds its end; empty for the level itself.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_TARGET_GUID] = g_param_spec_string ("target-guid", NULL, "The entity at its end", NULL, flags);
 
@@ -503,7 +503,7 @@ lrg_rope_component_class_init (LrgRopeComponentClass *klass)
 	 *
 	 * How finely it is cut.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_SEGMENTS] = g_param_spec_uint ("segments", NULL, "Pieces", 2, LRG_ROPE_MAX_SEGMENTS, 24, flags);
 
@@ -512,7 +512,7 @@ lrg_rope_component_class_init (LrgRopeComponentClass *klass)
 	 *
 	 * Whether it lies on bodies; on what is soft it does so in any case.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_COLLIDES] = g_param_spec_boolean ("collides", NULL, "Lies on bodies", TRUE, flags);
 
@@ -521,7 +521,7 @@ lrg_rope_component_class_init (LrgRopeComponentClass *klass)
 	 *
 	 * How far its ends are apart by its length: 1 when it is taut.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_TENSION] = g_param_spec_float ("tension", NULL, "1: it is taut", 0.0f, 1.0f, 0.0f, G_PARAM_READABLE | G_PARAM_STATIC_STRINGS);
 
@@ -530,7 +530,7 @@ lrg_rope_component_class_init (LrgRopeComponentClass *klass)
 	 *
 	 * Its start in the space of its entity, x in metres.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_FROM_X] = g_param_spec_float ("from-x", NULL, "Its start, x", -G_MAXFLOAT, G_MAXFLOAT, 0.0f, flags);
 
@@ -539,7 +539,7 @@ lrg_rope_component_class_init (LrgRopeComponentClass *klass)
 	 *
 	 * Its start, y.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_FROM_Y] = g_param_spec_float ("from-y", NULL, "Its start, y", -G_MAXFLOAT, G_MAXFLOAT, 0.0f, flags);
 
@@ -548,7 +548,7 @@ lrg_rope_component_class_init (LrgRopeComponentClass *klass)
 	 *
 	 * Its start, z.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_FROM_Z] = g_param_spec_float ("from-z", NULL, "Its start, z", -G_MAXFLOAT, G_MAXFLOAT, 0.0f, flags);
 
@@ -557,7 +557,7 @@ lrg_rope_component_class_init (LrgRopeComponentClass *klass)
 	 *
 	 * Its end in the space of the target, or of the level, x in metres.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_TO_X] = g_param_spec_float ("to-x", NULL, "Its end, x", -G_MAXFLOAT, G_MAXFLOAT, 1.0f, flags);
 
@@ -566,7 +566,7 @@ lrg_rope_component_class_init (LrgRopeComponentClass *klass)
 	 *
 	 * Its end, y.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_TO_Y] = g_param_spec_float ("to-y", NULL, "Its end, y", -G_MAXFLOAT, G_MAXFLOAT, 0.0f, flags);
 
@@ -575,7 +575,7 @@ lrg_rope_component_class_init (LrgRopeComponentClass *klass)
 	 *
 	 * Its end, z.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_TO_Z] = g_param_spec_float ("to-z", NULL, "Its end, z", -G_MAXFLOAT, G_MAXFLOAT, 0.0f, flags);
 
@@ -584,7 +584,7 @@ lrg_rope_component_class_init (LrgRopeComponentClass *klass)
 	 *
 	 * Metres; 0: a twentieth more than its ends are apart when it is made.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_LENGTH] = g_param_spec_float ("length", NULL, "Metres, 0: a little more than its ends are apart", 0.0f, 10000.0f, 0.0f, flags);
 
@@ -593,7 +593,7 @@ lrg_rope_component_class_init (LrgRopeComponentClass *klass)
 	 *
 	 * Metres: half of its thickness.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_RADIUS] = g_param_spec_float ("radius", NULL, "Half its thickness, m", 0.0001f, 1.0f, 0.008f, flags);
 
@@ -602,7 +602,7 @@ lrg_rope_component_class_init (LrgRopeComponentClass *klass)
 	 *
 	 * Share of its speed that is left after a second.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_DAMPING] = g_param_spec_float ("damping", NULL, "Speed kept in a second", 0.0f, 1.0f, 0.2f, flags);
 
@@ -611,7 +611,7 @@ lrg_rope_component_class_init (LrgRopeComponentClass *klass)
 	 *
 	 * Share of its sliding over a body that is stopped in a step.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_FRICTION] = g_param_spec_float ("friction", NULL, "Sliding that is stopped in a step", 0.0f, 1.0f, 0.5f, flags);
 
