@@ -186,6 +186,27 @@ So the centre of mass is at 0.55 m after 0.70 s. Tissue does not slow a fall; it
 - People who are awake have none of it: the torques measured of them at full strength contain it.
 - Somebody who faints falls stiff about as often as limp (Lempert, Bauer, Schmidt 1994: 52 and 48 % of 42). Only the limp kind is here.
 
+** Heavy, light, tall and short
+:PROPERTIES:
+:CUSTOM_ID: living-research-build
+:END:
+/text by a reader/: the paper went through a program that reads pages; check a number before it is quoted.
+
+| What | Number | Source | Read | Used for |
+|------+--------+--------+------+----------|
+| Where weight sits that goes | of 14.2 kg that 19 men of 102.7 kg lost: trunk 58.8 %, thighs 25.8, upper arms 8.2, shanks 5.0, forearms 2.1 (worked out from tables 1 and 2, of what these five lost) | Matrangola et al. 2008 ([[https://pmc.ncbi.nlm.nih.gov/articles/PMC2628808][PMC2628808]]) | text by a reader | masses, men |
+| Shares of heavy and other people over 65 | from 25.7 to 34.1 kg/m2: trunk +0.8 to +5.3 % of the weight, head -1.1 to -1.6, shank -0.1 to -1.2 | Chambers et al. 2010 ([[https://pmc.ncbi.nlm.nih.gov/articles/PMC2820296][PMC2820296]]) | text by a reader | masses, women; a check |
+| The balance point of heavy men | goes /down/ as they lose weight, by 1 % of the length of the body without head | Matrangola et al. 2008 | text by a reader | a check |
+| What is no fat | men 9270 m / (6680 + 216 BMI), women 9270 m / (8780 + 244 BMI) | Janmahasatian et al. 2005, as in [[https://pmc.ncbi.nlm.nih.gov/articles/PMC10993957][PMC10993957]] | text by a reader | strength |
+| Knees of obese men | 16 to 20 % more torque, 33 to 35 % less for each kg, no difference for each kg without fat | Maffiuletti et al. 2007, in Tomlinson et al. 2016 ([[https://pmc.ncbi.nlm.nih.gov/articles/PMC4889641][PMC4889641]]) | about | a check: ours are 32 % stronger at 1.76 times the weight, so rather too strong |
+| Caught with the ankles alone | obese men worse when they were given a speed, not worse when let go from a lean; more inertia helps where there is no speed | Matrangola, Madigan 2011, Hum Mov Sci (10 and 10 men) | abstract | - |
+| Weight and inertia put on people | weight alone makes them sway more, inertia alone nothing | Costello et al. 2012 ([[https://pmc.ncbi.nlm.nih.gov/articles/PMC3416723][PMC3416723]]) | abstract | - |
+| Sway of heavy women of 71 | 0.99 cm/s and not 0.70 | Dutil et al. 2013 | abstract | - |
+
+*Who is heavy is harder to push over, but not because fat lowers the balance point.* It does not, at one height. A push of so many N s gives them less speed, and being short lowers it. For each kg a tall thin person is no worse than others as a pendulum: feet are longer as well, and the fall is slower. Weight high up is worse for each kg, and better in N s, for it is weight.
+
+*Guesses*: where muscle sits that was trained (half at the trunk, most of that at the chest), how a heavy trunk shares its weight between hips, belly and chest, that half of a belly's depth goes ahead, and all numbers of how flesh presses on flesh.
+
 ** Not found, or not read
 :PROPERTIES:
 :CUSTOM_ID: living-research-open
@@ -193,5 +214,6 @@ So the centre of mass is at 0.55 m after 0.70 s. Tissue does not slow a fall; it
 - The papers of Pratt et al., Zordan et al. and Thelen et al. in full; the notes on Steam to version 0.8 of Bodycam.
 - Robert et al. 2018 on when a push of given force makes people step: the server did not answer.
 - Peak forces of landings from 2 m.
+- Largest pushes of people by height or build, with or without a step.
 - Torques in the joints of young people who get up from the floor over one knee, as numbers and not as a figure; forces under their hands.
 - The papers of VanSant, Ulbrich et al. and Alexander et al. themselves: the servers refused.
