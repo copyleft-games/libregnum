@@ -401,6 +401,15 @@ lrg_flesh_set_ragdoll (LrgFlesh   *self,
 	}
 	if (ragdoll == NULL)
 		return;
+	/* What swung before did it for its looks, and only where somebody saw it: how a fall goes
+	 * must not hang on that. */
+	for (i = 0; i < self->n; i++)
+	{
+		memset (self->pads[i].u, 0, sizeof self->pads[i].u);
+		memset (self->pads[i].v, 0, sizeof self->pads[i].v);
+		memset (self->pads[i].lag, 0, sizeof self->pads[i].lag);
+		self->pads[i].bulge = 0.0f;
+	}
 	world = lrg_ragdoll_get_world (ragdoll);
 	g_return_if_fail (world != NULL);
 	self->ragdoll = g_object_ref (ragdoll);
