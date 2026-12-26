@@ -288,22 +288,25 @@ put_on_load (LrgLivingComponent *self,
 		g_warning ("living3d: the load stays off: %s", error->message);
 }
 
-/* What they touch with: soles of rubber, and cloth.  The friction on a floor that says
+/* What they touch with: soles of rubber, bare hands, and cloth.  The friction on a floor that says
  * what it is made of is then that of the pair in the library; on others as before. */
 static void
 tell_touches (LrgLivingComponent *self,
               LrgDynamicsWorld   *physics)
 {
 	g_autoptr(LrgLayers) soles = lrg_layers_new_from_text ("rubber 10 mm", NULL);
+	g_autoptr(LrgLayers) hands = lrg_layers_new_from_text ("skin 2 mm", NULL);
 	g_autoptr(LrgLayers) cloth = lrg_layers_new_from_text ("cotton 1 mm", NULL);
 	LrgPhysicsAsset     *asset = lrg_ragdoll_get_asset (self->ragdoll);
 	guint                i;
 
 	for (i = 0; i < lrg_ragdoll_get_part_count (self->ragdoll); i++)
 	{
-		LrgBodySegment segment;
-		const gchar   *bone = lrg_physics_asset_get_part (asset, i)->bone;
-		LrgLayers     *layers = lrg_body_segment_from_bone (bone, &segment) && segment == LRG_BODY_SEGMENT_FOOT ? soles : cloth;
+		LrgBodySegment segment = LRG_BODY_SEGMENT_TRUNK;
+		LrgLayers     *layers;
+
+		(void) lrg_body_segment_from_bone (lrg_physics_asset_get_part (asset, i)->bone, &segment);
+		layers = segment == LRG_BODY_SEGMENT_FOOT ? soles : segment == LRG_BODY_SEGMENT_HAND ? hands : cloth;
 
 		if (layers != NULL)
 			(void) lrg_touches_set_body_layers (lrg_touches_get (physics), lrg_ragdoll_get_body (self->ragdoll, i), layers, 293.15, 0.0, 0.0);
