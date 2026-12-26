@@ -21,6 +21,7 @@
 #include "../world3d/lrg-world3d-physics-private.h"
 #include "lrg-soft-body-component.h"
 #include "lrg-soft-level-private.h"
+#include "lrg-soft-private.h"
 
 #define HELD_BY 0u
 
@@ -35,6 +36,8 @@ struct _LrgSoftBodyComponent
 	gfloat        skin, pressure, leak;
 	gchar        *held;
 	gboolean      itself;
+	gboolean      tears;
+	guint         shapes;           /* of the mesh that is drawn */
 
 	MakeBodies    bodies;
 	LrgStuff     *stuff;            /* said by lrg_soft_body_component_set_stuff() */
@@ -75,6 +78,8 @@ enum
 	PROP_TOUCHES_ITSELF,
 	PROP_DENT,
 	PROP_GAS,
+	PROP_TEARS,
+	PROP_TORN,
 	N_PROPS
 };
 
@@ -177,6 +182,7 @@ make_body (LrgSoftBodyComponent *self)
 		return;
 	if (self->skin > 0.0f && !lrg_soft_body_set_gas (self->body, self->skin, self->pressure, self->leak))
 		lrg_warning (LRG_LOG_DOMAIN_WORLD3D, "a soft body cannot have a skin of %g m: it is solid", self->skin);
+	lrg_soft_body_set_tearing (self->body, self->tears ? MAX (lrg_substance_part_get_setting (G_OBJECT (entity), "soft", "tearing"), 0.0) : 0.0);
 	_lrg_soft_level_get_matrix (entity, self->place);
 	lrg_soft_body_place (self->body, self->place);
 	lrg_soft_body_set_frame (self->body, HELD_BY, self->place);
@@ -234,13 +240,25 @@ read_state (LrgComponent   *component,
 	return TRUE;
 }
 
-/* where it came to rest, and how far it is dented */
+/* m of all channels in it */
+static gdouble
+find_torn (LrgSoftBodyComponent *self)
+{
+	gdouble all = 0.0, length;
+	guint   i;
+
+	for (i = 0; self->body != NULL && lrg_soft_body_get_channel (self->body, i, &length, NULL, NULL); i++)
+		all += length;
+	return all;
+}
+
+/* where it came to rest, how far it is dented, and how deep something went in */
 static gdouble
 get_mark (LrgComponent *component)
 {
 	LrgSoftBodyComponent *self = LRG_SOFT_BODY_COMPONENT (component);
 
-	return self->body != NULL ? self->rests + lrg_soft_body_get_dent (self->body) : 0.0;
+	return self->body != NULL ? self->rests + lrg_soft_body_get_dent (self->body) + find_torn (self) : 0.0;
 }
 
 const SoftTold *
@@ -365,6 +383,9 @@ lrg_soft_body_component_late_update (LrgComponent *component,
 	normals = lrg_soft_body_get_normals (self->body, NULL);
 	if (points == NULL || normals == NULL)
 		return;
+	if (self->shapes != self->body->shapes)
+		g_clear_pointer (&self->mesh, lrg_mesh_data_free);
+	self->shapes = self->body->shapes;
 	if (self->mesh == NULL)
 	{
 		guint          n_indices;
@@ -550,6 +571,8 @@ lrg_soft_body_component_get_property (GObject    *object,
 	case PROP_HELD: g_value_set_string (value, self->held); break;
 	case PROP_TOUCHES_ITSELF: g_value_set_boolean (value, self->itself); break;
 	case PROP_DENT: g_value_set_float (value, self->body != NULL ? (gfloat) lrg_soft_body_get_dent (self->body) : 0.0f); break;
+	case PROP_TEARS: g_value_set_boolean (value, self->tears); break;
+	case PROP_TORN: g_value_set_float (value, (gfloat) find_torn (self)); break;
 	case PROP_GAS: g_value_set_float (value, self->body != NULL ? (gfloat) lrg_soft_body_get_pressure (self->body) : 0.0f); break;
 	default: G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	}
@@ -578,6 +601,7 @@ lrg_soft_body_component_set_property (GObject      *object,
 	case PROP_LEAK: self->leak = g_value_get_float (value); break;
 	case PROP_HELD: g_free (self->held); self->held = g_value_dup_string (value); break;
 	case PROP_TOUCHES_ITSELF: self->itself = g_value_get_boolean (value); break;
+	case PROP_TEARS: self->tears = g_value_get_boolean (value); break;
 	default: G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec); return;
 	}
 	/* another one: made in the next step */
@@ -733,6 +757,25 @@ lrg_soft_body_component_class_init (LrgSoftBodyComponentClass *klass)
 	 * Since: 0.40
 	 */
 	properties[PROP_GAS] = g_param_spec_float ("gas", NULL, "Pascals in it now", -G_MAXFLOAT, G_MAXFLOAT, 0.0f, G_PARAM_READABLE | G_PARAM_STATIC_STRINGS);
+
+	/**
+	 * LrgSoftBodyComponent:tears:
+	 *
+	 * Whether a ball that is heavy or fast enough goes into it, by what its material bears:
+	 * lrg_soft_body_set_tearing().  Off unless it is said.
+	 *
+	 * Since: 0.40
+	 */
+	properties[PROP_TEARS] = g_param_spec_boolean ("tears", NULL, "Balls may go into it", FALSE, flags);
+
+	/**
+	 * LrgSoftBodyComponent:torn:
+	 *
+	 * Metres of all channels that balls left in it.
+	 *
+	 * Since: 0.40
+	 */
+	properties[PROP_TORN] = g_param_spec_float ("torn", NULL, "Metres of channels in it", 0.0f, G_MAXFLOAT, 0.0f, G_PARAM_READABLE | G_PARAM_STATIC_STRINGS);
 
 	g_object_class_install_properties (object_class, N_PROPS, properties);
 }

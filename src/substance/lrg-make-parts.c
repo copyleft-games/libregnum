@@ -64,6 +64,7 @@ _lrg_make_know_parts (void)
 		{ "soft", "flattening", "1", 1.0, "how readily feathers and wadding flatten, until they are shaken; 0: they do not" },
 		{ "soft", "wearing", "1", 1.0, "how fast cushions and mattresses wear thin; 0: never" },
 		{ "soft", "slowness", "1", 1.0, "how slowly a dent in memory foam comes back, by what its material says" },
+		{ "soft", "tearing", "1", 1.0, "what jelly, foam and rubber bear before a ball goes into them, by what their material says; 0: nothing goes in" },
 		{ "soft", "loudness", "1", 1.0, "how loud cushions rustle, beds creak and leaks hiss" },
 		{ "soft", "steps", "1", 4.0, "in how many parts a step of the level is worked out" },
 		{ "soft", "near", "m", 10.0, "up to where all of them are; what is twice as far takes fewer" }

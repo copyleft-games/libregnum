@@ -845,6 +845,7 @@ test_rope (void)
 		}
 		run (world, turn == 0 ? 3.0 + 61.0 * FRAME : 3.0);
 		x = lrg_soft_thing_get_points (LRG_SOFT_THING (lrg_cushion_component_get_body (pillow)), &n);
+		n /= 3u;       /* so many places */
 		if (turn == 0)
 		{
 			alone = g_memdup2 (x, 3u * sizeof (gfloat) * n);

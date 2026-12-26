@@ -37,6 +37,7 @@
 #define FRICTION_PAYS (0.5)         /* of what rubbing takes, what may push out what is let in; chosen */
 #define PULLED        (0.5)         /* m/s^2 that others give a body beside its weight; chosen */
 #define COMMON        (1.5)         /* times its share of a swing that all goes one way: from two thirds on it is all; chosen */
+#define SAGS          (0.05)        /* of its stiffness, that the weight of what is above presses with; chosen */
 #define TURNS         (0.2)         /* of the new way out that counts in a frame; chosen */
 #define DEEP_SPEED    (1.5)         /* m/s at which what starts inside comes out */
 #define ENOUGH        (1e-5)        /* of the square of what is left over */
@@ -636,6 +637,25 @@ find_round (SoftTouch *touch)
 	soft_quat_apply_back (guest->q, at, touch->b.on.body.at);
 }
 
+static void find_velocity (const SoftSide *side, gdouble *out);
+
+/* What the material bears where something may go into it.  That is never much, so that
+ * nothing has to be let through slowly.  What gives way is let in, see let_in (). */
+static void
+find_bearing (SoftTouch *touch)
+{
+	const SoftSide *side = touch->a.kind == SOFT_SIDE_CELL ? &touch->a : &touch->b;
+	gdouble         a[3], b[3], bears;
+	guint           k;
+
+	find_velocity (&touch->a, a);
+	find_velocity (&touch->b, b);
+	for (k = 0; k < 3; k++)
+		a[k] -= b[k];
+	bears = _lrg_soft_body_bears (side->on.cell.body, touch->wide, soft_length (a), touch->inside) + touch->owes;
+	touch->most = bears < G_MAXDOUBLE ? touch->area * bears : 0.0;
+}
+
 static void
 start_touch (SoftTouch      *touch,
              const SoftStep *step)
@@ -652,15 +672,22 @@ start_touch (SoftTouch      *touch,
 	for (k = 0; k < 3; k++)
 		touch->before[k] = a[k] - b[k];
 	gap = soft_dot (touch->now, touch->before) - touch->thick;
+	touch->start = gap;
 	touch->ease = MAX (-gap - DEEP_SPEED * step->h, touch->kept);
 	if (touch->covered)
 	{
 		/* Flesh that is pressed is where it belongs, but only what was pressed already: a touch that
 		 * is found deep inside would else begin with all of the force of that, and one such threw
 		 * somebody to pieces. */
-		touch->ease = MAX (-gap - DEEP_SPEED * step->h - MIN (touch->pressed, 1.5 * touch->cover.deep[SOFT_COVER_STEPS - 1u]), touch->kept);
+		/* And no tighter than it was: let out by itself with DEEP_SPEED it was tightened for nothing in
+		 * each substep, 18 to 100 J in a second on somebody who lay still, all of it heat. */
+		touch->ease = MAX (-gap - (touch->placed ? DEEP_SPEED * step->h : 0.0) - MIN (touch->pressed, 1.5 * touch->cover.deep[SOFT_COVER_STEPS - 1u]), 0.0);
+		touch->placed = touch->placed && touch->ease > 0.0;
 		touch->began = MAX (-gap - touch->ease, 0.0);
 	}
+	touch->most = 0.0;
+	if (touch->area > 0.0)
+		find_bearing (touch);
 	memcpy (touch->slipped, touch->slip, sizeof touch->slipped);
 	touch->on = FALSE;
 	touch->stays = FALSE;
@@ -752,6 +779,9 @@ let_in (SoftTouch      *touch,
 		return;
 	/* It comes out again by what the last substep lost, and by no more: k ((c + d)^2 - c^2) / 2. */
 	more = MIN (MIN (sqrt (held * held + 2.0 * spare / touch->firm) - held, touch->ease), DEEP_SPEED * step->b);
+	/* where it tore it does not close by itself: what was broken was paid for */
+	if (touch->front)
+		return;
 	touch->ease -= more;
 	*spent += touch->firm * more * (held + 0.5 * more);
 }
@@ -824,9 +854,31 @@ find_press (const SoftTouch *touch,
 		press += touch->drag * (-gap - touch->began);
 		stiff += touch->drag;
 	}
+	if (touch->most > 0.0 && press > touch->most)
+	{
+		/* It gives way, with the same push however far; as for what slides, its matrix is
+		 * that of a spring to there. */
+		press = -gap > touch->room ? 0.0 : touch->most;
+		stiff = press / -gap;
+	}
 	if (out_stiff != NULL)
 		*out_stiff = stiff;
 	return press;
+}
+
+/* J in its spring at @gap; what flesh brakes with is none of it */
+static gdouble
+find_tightness (const SoftTouch *touch,
+                gdouble          gap)
+{
+	const gdouble deep = MAX (-gap, 0.0);
+	gdouble       all = 0.5 * MAX (touch->firm, 0.0) * deep * deep;
+	guint         i;
+
+	for (i = 0; touch->covered && i < SOFT_COVER_STEPS; i++)
+		if (deep > touch->bends[i])
+			all += 0.5 * touch->more[i] * (deep - touch->bends[i]) * (deep - touch->bends[i]);
+	return all;
 }
 
 /* what the two do to each other where they are now, into blocks and gradients */
@@ -892,7 +944,7 @@ look_at_touch (SoftTouch      *touch,
 	find_slip (touch, arms, along);
 	size = soft_length (along);
 	most = (touch->slides ? touch->slide : touch->hold) * MAX (press, 0.0);
-	pull = grip = touch->firm;
+	pull = grip = touch->inside ? 0.0 : touch->firm;
 	touch->went = 0.0;
 	if (grip * size > most)
 	{
@@ -959,6 +1011,13 @@ finish_touch (SoftTouch *touch)
 	if (touch->joint)
 		return;
 	touch->pressed = touch->on ? MAX (-touch->gap, 0.0) : 0.0;
+	touch->rubbed = touch->torn = 0.0;
+	{
+		const gdouble before = touch->tight;
+
+		touch->unpaid = find_tightness (touch, touch->start + touch->ease) - before;
+		touch->tight = touch->on ? find_tightness (touch, touch->gap) : 0.0;
+	}
 	if (!touch->on)
 	{
 		memset (touch->slip, 0, sizeof touch->slip);
@@ -972,6 +1031,13 @@ finish_touch (SoftTouch *touch)
 	for (k = 0, size = touch->ease - touch->thick; k < 3; k++)
 		size += touch->now[k] * (arms[0][k] - arms[1][k]);
 	touch->held = MAX (-touch->firm * size, 0.0);
+	if (touch->most > 0.0 && touch->held > touch->most)
+	{
+		/* that far it went in */
+		touch->given += (touch->held - touch->most) / touch->firm;
+		touch->torn = touch->most * (touch->held - touch->most) / touch->firm;
+		touch->held = touch->most;
+	}
 	press = MAX (soft_dot (touch->force, touch->now), 0.0);
 	find_normal (touch);
 	find_arm (touch, &touch->a, arms[0]);
@@ -981,8 +1047,12 @@ finish_touch (SoftTouch *touch)
 	most = touch->slide * press / touch->firm;
 	touch->slides = size > (touch->slides ? touch->slide : touch->hold) * press / touch->firm;
 	if (touch->slides && size > most)
+	{
+		/* what is strained along stays strained; the rest it slid in this substep */
+		touch->rubbed = touch->slide * press * (size - most);
 		for (k = 0; k < 3; k++)
 			touch->slip[k] *= most / size;
+	}
 }
 
 /* ==== one island ==== */
@@ -2067,7 +2137,9 @@ pay_back_all (System *sys)
 			for (s = 0; s < 3; s++)
 				mean[s] += body->mass[k] * body->v[3 * k + s];
 		}
-		common += all > 0.0 ? 0.5 * soft_dot (mean, mean) / all : 0.0;
+		/* a cushion counts by what swings on it: a light pillow that hops about by itself has all of
+		 * it in its mean, and hopped for good */
+		common += all > 0.0 && body->stuffed == NULL ? 0.5 * soft_dot (mean, mean) / all : 0.0;
 	}
 	for (i = 0; i < island->guests->len; i++)
 	{
@@ -2160,6 +2232,24 @@ finish_substep (System         *sys,
 		guint      s;
 
 		finish_touch (touch);
+		touch->worked = 0.0;
+		if (!touch->joint && touch->b.kind == SOFT_SIDE_BODY)
+			touch->b.on.body.guest->worked[2] += touch->unpaid;
+		if (!touch->joint && touch->a.kind == SOFT_SIDE_BODY)
+			touch->a.on.body.guest->worked[2] += touch->unpaid;
+		for (s = 0; s < 2 && touch->on; s++)
+			if (sides[s]->kind == SOFT_SIDE_BODY && moves (sides[s]))
+			{
+				SoftGuest *guest = sides[s]->on.body.guest;
+				gdouble    arm[3], turned[3], by = 0.0;
+
+				find_arm (touch, sides[s], arm);
+				soft_cross (guest->w, arm, turned);
+				for (k = 0; k < 3; k++)
+					by += (s == 0 ? 1.0 : -1.0) * touch->force[k] * (guest->v[k] + turned[k]) * step->h;
+				touch->worked += by;
+				guest->worked[touch->joint ? 1 : 0] += by;
+			}
 		if (!touch->on || touch->joint)
 			continue;
 		for (s = 0; s < 2; s++)
@@ -2177,11 +2267,8 @@ finish_substep (System         *sys,
 				/* a floor takes what momentum there is */
 				sides[s]->on.cell.body->aloft = sides[s]->on.cell.body->aloft && moves (other);
 				sides[s]->on.cell.body->borne += soft_length (touch->force) * step->h;
-				if (touch->slides && touch->went > 0.0)
-					/* what friction takes: J */
-					island->spare += (sides[1u - s]->kind == SOFT_SIDE_CELL ? 0.5 : 1.0) * touch->slide * soft_length (touch->force) * touch->went * FRICTION_PAYS;
-				if (touch->slides && touch->went > 0.0)
-					sides[s]->on.cell.body->rubbed += touch->slide * soft_length (touch->force) * touch->went;
+				island->spare += (sides[1u - s]->kind == SOFT_SIDE_CELL ? 0.5 : 1.0) * touch->rubbed * FRICTION_PAYS;
+				sides[s]->on.cell.body->rubbed += touch->rubbed;
 			}
 			else if (sides[s]->kind == SOFT_SIDE_STRAND)
 			{
@@ -2196,6 +2283,9 @@ finish_substep (System         *sys,
 	for (i = 0; i < island->units->len; i++)
 	{
 		Unit *unit = &sys->units[g_array_index (island->units, guint, i)];
+
+		if (unit->body != NULL && (unit->body->ways != NULL || unit->body->tries != NULL))
+			_lrg_soft_body_go_in (unit->body);
 
 		if (unit->strand != NULL ? !_lrg_soft_strand_finish (unit->rods, unit->strand, step) : !_lrg_soft_body_finish (unit->body, step))
 			island->broke = TRUE;
@@ -2377,6 +2467,17 @@ run_island (gpointer data,
 	gboolean      fresh = FALSE;
 	guint         i, s;
 
+	/* What sags under its own weight and loses little in a swing goes on for twice as long as its
+	 * material says in steps of a 240th (measured: 0.022 for jelly's 0.05; 0.044 in half of that, 0.049 in
+	 * a quarter).  Why is not known; a block of 20 kPa has nothing of it. */
+	for (i = 0; i < island->units->len && island->detail > 0.5 && self->substeps < 8u; i++)
+	{
+		const LrgSoftBody *body = g_array_index (run->units, Unit, g_array_index (island->units, guint, i)).body;
+
+		if (body != NULL && body->stuffed == NULL && body->shell <= 0.0 && body->numbers.damping < 0.15 &&
+		    body->numbers.density * soft_length (self->gravity) * (body->high[1] - body->low[1]) > SAGS * body->numbers.stiffness)
+			n = MAX (n, 8u);
+	}
 	/* however far away: a stiff cage is no longer safe when sound goes through more than
 	 * MOST_CELLS_A_STEP of its cubes in one of them (measured: 14 throw it about) */
 	for (i = 0; i < island->units->len; i++)
@@ -2701,6 +2802,7 @@ remember (SoftTouch    *touch,
 		{
 			memcpy (touch->slip, was->slip, sizeof touch->slip);
 			touch->held = was->held;
+			touch->tight = was->tight;
 			touch->placed = was->placed;
 			touch->slides = was->slides;
 			/* The way out of a dent goes by the cube that a place is in, and in the next one it is another:
@@ -2725,6 +2827,52 @@ remember (SoftTouch    *touch,
 		}
 	}
 	touch->placed = is_new (&touch->a) || is_new (&touch->b);
+}
+
+static const SoftTouch *
+find_before (const GArray *before,
+             guint64       key)
+{
+	guint low = 0, high = before != NULL ? before->len : 0;
+
+	while (low < high)
+	{
+		const guint      middle = (low + high) / 2u;
+		const SoftTouch *was = &g_array_index (before, SoftTouch, middle);
+
+		if (was->key == key)
+			return was;
+		if (was->key < key)
+			low = middle + 1u;
+		else
+			high = middle;
+	}
+	return NULL;
+}
+
+/* What came in from above goes out above.  Past the middle of a pillow its underside is nearer:
+ * a rope was pushed out there, through the floor, and thrown about for good.  @was: how it lay in the
+ * frame before, and that place on the skin is taken once more. */
+static void
+leave_as_it_came (LrgSoftBody     *body,
+                  const SoftTouch *was,
+                  const gdouble   *p,
+                  gdouble          radius,
+                  SoftTouch       *touch,
+                  gdouble         *depth)
+{
+	gdouble now[3];
+	guint   k;
+
+	if (was == NULL || was->b.kind != SOFT_SIDE_CELL || was->b.on.cell.body != body || *depth <= 0.0 || soft_dot (was->now, touch->normal) > 0.0)
+		return;
+	touch->b = was->b;
+	memcpy (touch->normal, was->now, sizeof touch->normal);
+	find_place (&touch->b, now);
+	*depth = was->thick - radius;
+	touch->ahead = 0.0;
+	for (k = 0; k < 3; k++)
+		touch->ahead += touch->normal[k] * (p[k] - now[k]);
 }
 
 /* m2 that a place on its skin stands for */
@@ -2833,13 +2981,46 @@ detect (gpointer data,
 			const gboolean bar = lrg_physics_shape_get_kind (partner->guest->shape) == LRG_PHYSICS_SHAPE_KIND_CAPSULE &&
 			                     lrg_physics_shape_get_radius (partner->guest->shape) < body->size;
 			const guint    n_balls = bar ? (guint) CLAMP (ceil (4.0 * lrg_physics_shape_get_half_height (partner->guest->shape) / body->size), 1.0, 26.0) + 1u : 1u;
+			const gboolean goes_in = body->tearing > 0.0 && body->stuffed == NULL && body->shell <= 0.0 &&
+			                         lrg_physics_shape_get_kind (partner->guest->shape) == LRG_PHYSICS_SHAPE_KIND_SPHERE;
+			SoftWay       *way = goes_in ? _lrg_soft_body_find_way (body, partner->guest->number) : NULL;
 
-			for (i = 0; i < body->n_skin; i++)
+			if (way != NULL)
+				way->near = TRUE;
+			if (way != NULL && way->age->len > 1u && way->alone > 0.03 && !_lrg_soft_way_has (body, way, partner->guest))
+			{
+				way->done = way->moved = TRUE;
+				way = NULL;
+			}
+			if (goes_in && way == NULL && partner->guest->moves && _lrg_soft_body_breaks (body, partner->guest))
+				way = _lrg_soft_body_meet (body, partner->guest, run->dt);
+			for (i = 0; way != NULL && i < way->n_front; i++)
+			{
+				const gdouble radius = lrg_physics_shape_get_radius (partner->guest->shape);
+				SoftTouch     touch = { 0 };
+				gdouble       p[3], normal[3], far;
+
+				touch.a.kind = SOFT_SIDE_CELL;
+				touch.a.on.cell.body = body;
+				touch.front = TRUE;
+				_lrg_soft_way_set_touch (way, i, &touch);
+				find_place (&touch.a, p);
+				for (k = 0; k < 3; k++)
+					normal[k] = p[k] - partner->guest->place[k];
+				far = MAX (soft_length (normal), 1e-9);
+				for (k = 0; k < 3; k++)
+					normal[k] /= far;
+				add_body_touch (touches, unit->before, &touch, partner, 0x20000000u + i, p, touch.thick, touch.thick + radius - far, normal);
+			}
+			/* what goes in has its front, and no skin holds it */
+			for (i = 0; way == NULL && i < body->n_skin; i++)
 			{
 				SoftTouch touch = { 0 };
 				gdouble   p[3], normal[3], looks[3], depth;
 				const gfloat *m = body->matrix + 9 * body->skin_cell[i], *w = body->skin_way + 3 * i;
 
+				if (body->skin_gone != NULL && body->skin_gone[i])
+					continue;
 				touch.a.kind = SOFT_SIDE_CELL;
 				touch.a.on.cell.body = body;
 				touch.a.on.cell.cell = body->skin_cell[i];
@@ -2851,7 +3032,7 @@ detect (gpointer data,
 					add_body_touch (touches, unit->before, &touch, partner, i, p, 0.0, depth, normal);
 			}
 			/* and what sticks out of the body, for it may fit between those */
-			for (i = 0; i < 27u && lrg_physics_shape_is_convex (partner->guest->shape); i++)
+			for (i = 0; i < 27u && way == NULL && lrg_physics_shape_is_convex (partner->guest->shape); i++)
 			{
 				const gfloat way[3] = { (gfloat) (i % 3u) - 1.0f, (gfloat) (i / 3u % 3u) - 1.0f, (gfloat) (i / 9u) - 1.0f };
 				/* The middle of a ball larger than a cube is too far off to be found: it is asked for
@@ -2886,7 +3067,7 @@ detect (gpointer data,
 				soft_quat_apply (partner->guest->turn, local, p);
 				for (k = 0; k < 3; k++)
 					p[k] += partner->guest->place[k];
-				if (!_lrg_soft_body_probe (body, p, r + reach, -1, TRUE, &cell, touch.b.on.cell.own, &depth, normal))
+				if (!_lrg_soft_body_probe (body, p, r + reach, -1, TRUE, TRUE, &cell, touch.b.on.cell.own, &depth, normal))
 					continue;
 				touch.a.kind = SOFT_SIDE_BODY;
 				touch.a.on.body.guest = partner->guest;
@@ -2910,7 +3091,7 @@ detect (gpointer data,
 
 					for (k = 0; k < 3; k++)
 						skin[k] = p[k] + depth * normal[k];
-					if (_lrg_soft_body_probe (body, skin, 0.25 * body->size, -1, TRUE, &other, own, &there, way) && soft_dot (way, normal) > 0.5)
+					if (_lrg_soft_body_probe (body, skin, 0.25 * body->size, -1, TRUE, TRUE, &other, own, &there, way) && soft_dot (way, normal) > 0.5)
 					{
 						touch.b.on.cell.cell = other;
 						memcpy (touch.b.on.cell.own, own, sizeof own);
@@ -2921,6 +3102,11 @@ detect (gpointer data,
 				touch.hold = partner->hold;
 				touch.slide = partner->slide;
 				touch.key = ((guint64) partner->guest->number << 32) | (0x40000000u + i);
+				if (depth > 0.0)
+				{
+					leave_as_it_came (body, find_before (unit->before, touch.key), p, r, &touch, &depth);
+					touch.thick = r + depth;
+				}
 				if (partner->guest->cover != NULL)
 				{
 					const gdouble out[3] = { -normal[0], -normal[1], -normal[2] };
@@ -2928,7 +3114,7 @@ detect (gpointer data,
 					touch.covered = partner->guest->cover (partner->guest->place, partner->guest->turn, p, out, find_area (body), &touch.cover, partner->guest->cover_data,
 					                                       partner->guest->cover_index);
 				}
-				remember (&touch, unit->before, -touch.thick);
+				remember (&touch, unit->before, touch.ahead - touch.thick);
 				g_array_append_val (touches, touch);
 			}
 		}
@@ -3098,6 +3284,7 @@ invite (LrgSoftWorld *self,
 		guest->v[k] = guest->start_v[k] = kind == LRG_DYNAMICS_BODY_STATIC || sleeping ? 0.0 : body.linear_velocity[k];
 		guest->w[k] = guest->start_w[k] = kind == LRG_DYNAMICS_BODY_STATIC || sleeping ? 0.0 : body.angular_velocity[k];
 		guest->push[k] = 0.0;
+		guest->worked[k] = 0.0;
 		guest->gravity[k] = self->gravity[k];
 	}
 	memcpy (guest->q, q, sizeof q);
@@ -3596,7 +3783,7 @@ probe_ahead (LrgSoftBody   *body,
              SoftTouch     *touch,
              gdouble       *out_depth)
 {
-	const gboolean near = _lrg_soft_body_probe (body, p, reach, -1, TRUE, &touch->b.on.cell.cell, touch->b.on.cell.own, out_depth, touch->normal);
+	const gboolean near = _lrg_soft_body_probe (body, p, reach, -1, TRUE, FALSE, &touch->b.on.cell.cell, touch->b.on.cell.own, out_depth, touch->normal);
 	const gdouble  far = soft_length (way);
 	const guint    n = (guint) MIN (ceil (2.0 * far / body->size), 32.0);
 	guint          i, k;
@@ -3612,7 +3799,7 @@ probe_ahead (LrgSoftBody   *body,
 
 		for (k = 0; k < 3; k++)
 			skin[k] = p[k] + *out_depth * touch->normal[k];
-		if (_lrg_soft_body_probe (body, skin, 0.25 * body->size, -1, TRUE, &cell, own, &depth, normal) && soft_dot (normal, touch->normal) > 0.5)
+		if (_lrg_soft_body_probe (body, skin, 0.25 * body->size, -1, TRUE, FALSE, &cell, own, &depth, normal) && soft_dot (normal, touch->normal) > 0.5)
 		{
 			touch->b.on.cell.cell = cell;
 			memcpy (touch->b.on.cell.own, own, sizeof own);
@@ -3631,7 +3818,7 @@ probe_ahead (LrgSoftBody   *body,
 
 		for (k = 0; k < 3; k++)
 			there[k] = p[k] + way[k] * i / n;
-		if (!_lrg_soft_body_probe (body, there, 0.5 * body->size, -1, TRUE, &touch->b.on.cell.cell, touch->b.on.cell.own, &depth, touch->normal) || depth < 0.0)
+		if (!_lrg_soft_body_probe (body, there, 0.5 * body->size, -1, TRUE, FALSE, &touch->b.on.cell.cell, touch->b.on.cell.own, &depth, touch->normal) || depth < 0.0)
 			continue;
 		if (soft_dot (way, touch->normal) >= 0.0)
 			return FALSE;
@@ -3718,7 +3905,7 @@ detect_skin_in_body (LrgSoftWorld *self,
 			for (c = 0; c < 8; c++)
 				way[k] += dt * touch.a.on.cell.shares[c] * one->body->v[3 * one->body->cells[8 * touch.a.on.cell.cell + c] + k];
 		}
-		if (one == other ? !_lrg_soft_body_probe (other->body, p, 0.0, (gint) i, FALSE, &touch.b.on.cell.cell, touch.b.on.cell.own, &depth, touch.normal) :
+		if (one == other ? !_lrg_soft_body_probe (other->body, p, 0.0, (gint) i, FALSE, FALSE, &touch.b.on.cell.cell, touch.b.on.cell.own, &depth, touch.normal) :
 		                   !probe_ahead (other->body, p, way, one->reach + other->reach, &touch, &depth))
 			continue;
 		touch.b.kind = SOFT_SIDE_CELL;
@@ -3728,52 +3915,6 @@ detect_skin_in_body (LrgSoftWorld *self,
 		touch.key = ((guint64) (0x80000000u + (one->body->unit << 16) + i) << 32) | other->body->unit;
 		keep_touch (self, cross, &touch, touch.ahead - touch.thick);
 	}
-}
-
-static const SoftTouch *
-find_before (const GArray *before,
-             guint64       key)
-{
-	guint low = 0, high = before != NULL ? before->len : 0;
-
-	while (low < high)
-	{
-		const guint      middle = (low + high) / 2u;
-		const SoftTouch *was = &g_array_index (before, SoftTouch, middle);
-
-		if (was->key == key)
-			return was;
-		if (was->key < key)
-			low = middle + 1u;
-		else
-			high = middle;
-	}
-	return NULL;
-}
-
-/* What came in from above goes out above.  Past the middle of a pillow its underside is nearer:
- * a rope was pushed out there, through the floor, and thrown about for good.  @was: how it lay in the
- * frame before, and that place on the skin is taken once more. */
-static void
-leave_as_it_came (LrgSoftBody     *body,
-                  const SoftTouch *was,
-                  const gdouble   *p,
-                  gdouble          radius,
-                  SoftTouch       *touch,
-                  gdouble         *depth)
-{
-	gdouble now[3];
-	guint   k;
-
-	if (was == NULL || was->b.kind != SOFT_SIDE_CELL || was->b.on.cell.body != body || *depth <= 0.0 || soft_dot (was->now, touch->normal) > 0.0)
-		return;
-	touch->b = was->b;
-	memcpy (touch->normal, was->now, sizeof touch->normal);
-	find_place (&touch->b, now);
-	*depth = was->thick - radius;
-	touch->ahead = 0.0;
-	for (k = 0; k < 3; k++)
-		touch->ahead += touch->normal[k] * (p[k] - now[k]);
 }
 
 /* points of cloth and rope against all of it */
@@ -4902,6 +5043,9 @@ do_frame (LrgSoftWorld *self,
 	gather_joints (self, units, dt);
 	islands = run.islands = make_islands (units, cross, grains, self->joints);
 	spread_work (self, run_island, &run, islands->len);
+	for (i = 0; i < units->len; i++)
+		if (g_array_index (units, Unit, i).body != NULL)
+			_lrg_soft_body_tear (g_array_index (units, Unit, i).body, dt);
 	for (i = 0; i < islands->len; i++)
 	{
 		Island *island = g_ptr_array_index (islands, i);
@@ -5468,6 +5612,19 @@ lrg_soft_world_remove_cloth (LrgSoftWorld *self,
 {
 	g_return_val_if_fail (LRG_IS_SOFT_WORLD (self), FALSE);
 	return g_ptr_array_remove (self->cloths, cloth);
+}
+
+gboolean
+_lrg_soft_world_get_worked (LrgSoftWorld *self,
+                            guint         body,
+                            gdouble      *out)
+{
+	const SoftGuest *guest = g_hash_table_lookup (self->guests, GUINT_TO_POINTER (body));
+
+	out[0] = guest != NULL ? guest->worked[0] : 0.0;
+	out[1] = guest != NULL ? guest->worked[1] : 0.0;
+	out[2] = guest != NULL ? guest->worked[2] : 0.0;
+	return guest != NULL;
 }
 
 void
