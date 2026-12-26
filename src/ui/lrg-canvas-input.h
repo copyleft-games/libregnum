@@ -469,7 +469,7 @@ void lrg_canvas_input_latch_button (GrlMouseButton button,
  * lrg_canvas_input_poll() reads it: the transform of
  * lrg_canvas_set_default_pointer_transform() is applied with the latch.
  *
- * Since: 0.39
+ * Since: 0.38.2
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_canvas_input_latch_button_at (GrlMouseButton button,
@@ -542,7 +542,7 @@ void lrg_canvas_input_latch_scroll (gfloat x,
  *   @buttons_down (pressed and released within the frame);
  * - with a press in the frame, @pointer_x and @pointer_y become the place
  *   of the first one, else with a release the place of the first release,
- *   where lrg_canvas_input_latch_button_at() told it (since 0.39). Motion
+ *   where lrg_canvas_input_latch_button_at() told it (since 0.38.2). Motion
  *   after that is for the next frame;
  * - latched keys, releases and characters become @events in their order,
  *   followed by what @self had and the latch did not see; @keys,

@@ -20,10 +20,11 @@ The store has no key scan, so the indexes are the way to find an account's deeds
 | =issue()= | host (trusted) | creates a deed for an owner; with a price the owner pays the treasury account; an existing deed is =G_IO_ERROR_EXISTS= |
 | =offer_sale()= | owner | the deed goes into escrow for sale at a price, to anyone or one buyer, for up to 30 days; another offer while one stands is refused |
 | =buy()= | buyer | the buyer pays the asking price (which must equal the price it agreed to), the seller receives it less the host's cut (per mille, rounded down) and the deed changes owner and indexes; an active lease carries over, except that a tenant buying its own home ends its lease first; a lease offer nobody took is withdrawn |
-| =buy_seen()= | buyer | =buy()= of the deed as the buyer saw it: it also takes the =terms= that =get_deed()= gave with what the buyer was shown, and refuses when the owner or the lease that binds the deed changed since (0.39) |
+| =buy_seen()= | buyer | =buy()= of the deed as the buyer saw it: it also takes the =terms= that =get_deed()= gave with what the buyer was shown, and refuses when the owner or the lease that binds the deed changed since (0.38.2) |
 | =cancel_sale()= | owner | the offer is withdrawn (an expired one too) |
 | =offer_lease()= | owner | rent per period (1 s to a year), a term of 1 to 520 periods, a deposit, to anyone or one tenant; not while the deed is for sale |
 | =take_lease()= | tenant | the first period's rent goes to the owner and the deposit into the deed; not while the deed is for sale |
+| =take_lease_seen()= | tenant | =take_lease()= of the lease as the tenant saw it: it also takes the =lease-terms= of =get_deed()=, and refuses when the owner, deposit, period, term or tenant of the offer changed since (0.38.2) |
 | =collect()= | host | every due period (at most 64 per call) the tenant pays what it owes, as far as it can; a short period adds to the arrears; reaching the host's limit ends the lease with the deposit paying the owner what it can (the rest of the debt is written off) and the end of the term returns the deposit less anything owed |
 | =end_lease()= | tenant or owner | the tenant leaves (no refund of the current period, the deposit back less anything owed); the owner withdraws an offer or evicts a tenant who owes rent |
 | =open_venture()= | manager | units at a price, optionally on a deed the manager owns |
@@ -52,10 +53,12 @@ The store has no key scan, so the indexes are the way to find an account's deeds
 
 The deed is compared in the transaction that sells it.  The terms are part of the operation's intent: a retry after a lost answer sends the ones it sent before and succeeds without paying again, though the deed has changed by then (it has a new owner).  The terms are not a secret and grant nothing.  They are worked out from the deed when it is read, not stored, so stored deeds need no change; another version of the library may work them out in another way, which refuses a purchase that was on the screen during the update once.
 
+A tenant has the same need: =take_lease()= compares only the rent, so an owner can offer the lease again at that rent with a higher deposit, a shorter period or a longer term just before the tenant confirms.  =lrg_mmo_holdings_take_lease_seen()= takes the deed's =lease-terms= (empty when no lease is offered) in the same way.
+
 * Guarantees
 
 - One transaction per operation: the deed (or venture), every purse and every index it touches, and the operation receipt are one =lrg_mmo_store_commit()= batch at the revisions read.  A crash before the commit changes nothing; after it, everything.  Two buyers racing for one deed: one commits, the other's batch conflicts (or finds the deed sold) and keeps its coins (=tests/test-mmo-holdings.c=, =race-restart=, on two connections to one SQLite file).
-- Durable operation IDs for everything a client retries after a lost answer (=issue=, =buy=, =buy_seen=, =take_lease=, =invest=, =pay_dividend=, =close_venture=): an identical retry succeeds without repeating; the same ID for another intent is =G_IO_ERROR_INVALID_DATA=.  =pay_dividend()= returns 0 for a retry.
+- Durable operation IDs for everything a client retries after a lost answer (=issue=, =buy=, =buy_seen=, =take_lease=, =take_lease_seen=, =invest=, =pay_dividend=, =close_venture=): an identical retry succeeds without repeating; the same ID for another intent is =G_IO_ERROR_INVALID_DATA=.  =pay_dividend()= returns 0 for a retry.
 - Offers, withdrawals and =collect()= need no operation ID: repeating them is harmless (=collect()= settles only periods that are due).
 - No negative purse and no overflow: every movement checks both sides; a refusal (=G_IO_ERROR_NO_SPACE=, =G_IO_ERROR_PERMISSION_DENIED=, =G_IO_ERROR_INVALID_ARGUMENT=) leaves every record as it was.
 - A stored deed or venture that does not hold together (an active lease without a tenant or period, negative amounts) is =G_IO_ERROR_INVALID_DATA=; nothing acts on it.
@@ -63,7 +66,7 @@ The deed is compared in the transaction that sells it.  The terms are part of th
 
 * What hosts do
 
-- Send =terms= along with a deed that is for sale, and sell with =buy_seen()= ([[#holdings-buy-seen][why]]).
+- Send =terms= along with a deed that is for sale, and sell with =buy_seen()=; the same with =lease-terms= and =take_lease_seen()= ([[#holdings-buy-seen][why]]).
 - Schedule =collect()= for every ID of the =leases= index (a minute's sweep is plenty; one call settles up to 64 periods).
 - Decide fees (=buy()='s cut and fee account), the arrears limit and the treasury that =issue()= pays.
 - Keep their own catalog of what a definition and its metadata mean, and validate it before =issue()=.

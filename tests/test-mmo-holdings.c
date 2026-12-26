@@ -444,6 +444,63 @@ test_lease_while_for_sale (void)
     g_assert_no_error (error);
 }
 
+/* So does a tenant: the rent alone does not say what it agreed to */
+static void
+test_lease_seen (void)
+{
+    g_autoptr(GError) error = NULL;
+    g_autoptr(LrgMmoStore) store = lrg_mmo_store_new (":memory:", &error);
+    g_autoptr(LrgMmoMarket) market = lrg_mmo_market_new (store);
+    g_autoptr(LrgMmoHoldings) holdings = lrg_mmo_holdings_new (store);
+    g_autofree gchar *none = NULL;
+    g_autofree gchar *seen = NULL;
+    g_autofree gchar *again = NULL;
+    g_autofree gchar *dear = NULL;
+    static const struct { gint64 period; guint periods; gint64 deposit; } changed[] =
+    {
+        { 100, 5, 90 }, { 10, 5, 20 }, { 100, 520, 20 }
+    };
+    guint i;
+
+    lrg_mmo_holdings_set_clock (holdings, T0);
+    issue (holdings, "house", "sly");
+    fund (market, "tom", 100);
+    none = deed_str (holdings, "house", "lease-terms");
+    g_assert_cmpstr (none, ==, "");
+    g_assert_true (lrg_mmo_holdings_offer_lease (holdings, "sly", "house", NULL, 10, 100, 5, 20, &error));
+    g_assert_no_error (error);
+    seen = deed_str (holdings, "house", "lease-terms");
+    g_assert_false (lrg_mmo_holdings_take_lease_seen (holdings, "tom", "house", 10, NULL, "l-0", &error));
+    clear_error (&error, G_IO_ERROR_INVALID_ARGUMENT);
+    g_assert_false (lrg_mmo_holdings_take_lease_seen (holdings, "tom", "house", 10, none, "l-0", &error));
+    clear_error (&error, G_IO_ERROR_INVALID_ARGUMENT);
+
+    /* the same rent, with another deposit, period or term */
+    for (i = 0; i < G_N_ELEMENTS (changed); i++)
+    {
+        g_assert_true (lrg_mmo_holdings_offer_lease (holdings, "sly", "house", NULL, 10, changed[i].period,
+                                                     changed[i].periods, changed[i].deposit, &error));
+        g_assert_no_error (error);
+        g_assert_false (lrg_mmo_holdings_take_lease_seen (holdings, "tom", "house", 10, seen, "l-1", &error));
+        clear_error (&error, G_IO_ERROR_PERMISSION_DENIED);
+        g_assert_cmpint (coins (holdings, "tom"), ==, 100);
+    }
+    dear = deed_str (holdings, "house", "lease-terms");
+    g_assert_cmpstr (dear, !=, seen);
+
+    /* offered as it was: the same terms, and a retry pays once */
+    g_assert_true (lrg_mmo_holdings_offer_lease (holdings, "sly", "house", NULL, 10, 100, 5, 20, &error));
+    again = deed_str (holdings, "house", "lease-terms");
+    g_assert_cmpstr (again, ==, seen);
+    g_assert_true (lrg_mmo_holdings_take_lease_seen (holdings, "tom", "house", 10, seen, "l-1", &error));
+    g_assert_true (lrg_mmo_holdings_take_lease_seen (holdings, "tom", "house", 10, seen, "l-1", &error));
+    g_assert_no_error (error);
+    g_assert_cmpint (coins (holdings, "tom"), ==, 70);
+    g_assert_cmpint (coins (holdings, "sly"), ==, 10);
+    g_assert_false (lrg_mmo_holdings_take_lease_seen (holdings, "tom", "house", 10, dear, "l-1", &error));
+    clear_error (&error, G_IO_ERROR_INVALID_DATA);
+}
+
 /* A buyer says what it was shown: a deed whose owner or lease changed since is
  * not bought, whatever its price; what time does to a lease is no change */
 static void
@@ -746,6 +803,7 @@ main (int argc, char **argv)
     g_test_add_func ("/mmo/holdings/lease-sale", test_lease_sale);
     g_test_add_func ("/mmo/holdings/lease-while-for-sale", test_lease_while_for_sale);
     g_test_add_func ("/mmo/holdings/buy-seen", test_buy_seen);
+    g_test_add_func ("/mmo/holdings/lease-seen", test_lease_seen);
     g_test_add_func ("/mmo/holdings/venture", test_venture);
     g_test_add_func ("/mmo/holdings/damaged", test_damaged);
     g_test_add_func ("/mmo/holdings/race-restart", test_race_restart);

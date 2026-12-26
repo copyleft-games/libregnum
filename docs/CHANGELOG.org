@@ -16,13 +16,14 @@
 
 The annotated git tag is the release. This page is the human notes. =ROADMAP.md= is the same history in milestone order. Nothing here renames or removes a 0.8 symbol.
 
-** 0.39.0
+** 0.38.2
 :PROPERTIES:
-:CUSTOM_ID: changelog-0-39-0
+:CUSTOM_ID: changelog-0-38-2
 :END:
-- *A buyer gets the deed it saw* ([[file:modules/mmo/holdings.org::#holdings-buy-seen][page]]): =lrg_mmo_holdings_buy_seen()= takes the =terms= that =lrg_mmo_holdings_get_deed()= now gives, and refuses when the owner or the lease of the deed changed since. A seller could cancel a sale, lease the deed to a friend for years and offer it again at the same price just before the buyer confirmed. =lrg_mmo_holdings_buy()= is as before and compares only the price; *hosts whose players confirm a purchase on a screen should change to the new call.*
+- *A buyer gets the deed it saw* ([[file:modules/mmo/holdings.org::#holdings-buy-seen][page]]): =lrg_mmo_holdings_buy_seen()= takes the =terms= that =lrg_mmo_holdings_get_deed()= now gives, and refuses when the owner or the lease of the deed changed since. A seller could cancel a sale, lease the deed to a friend for years and offer it again at the same price just before the buyer confirmed. =lrg_mmo_holdings_buy()= is as before and compares only the price; *hosts whose players confirm a purchase on a screen should change to the new call.* =lrg_mmo_holdings_take_lease_seen()= does the same for a tenant with the deed's =lease-terms=: =take_lease()= compares only the rent, not the deposit, period or term.
 - *Fix: a slow frame dragged on after the button was let go* ([[file:modules/ui/input-and-focus.org::#input-edge-position][page]]). A frame in which a button goes down or up has the pointer where it was at that moment, not where it got to by the end of the frame; the rest of the motion comes with the next frame. A list jumped when its scrollbar was let go and the pointer moved on. =lrg_canvas_input_latch_button_at()= tells the place for other sources of events.
 - *Fix: occlusion and bounced light of half the resolution bled over the edges of things* ([[file:modules/world3d/render-quality.org::#render-quality-half-indirect][page]]). A plate before a dark wall was darker along its edge, by up to 10 of 255 in a test, now 1 as at full resolution. SSAO of half the resolution ([[file:modules/graphics/ssao.org::#ssao-half][page]]) takes a texel on an edge for the same side on every card. Full resolution draws what it did.
+- ai-glib 0.31.0 and mcp-glib 1.1.0 for the builds that have them (=AI=1=, =MCP=1=).
 
 ** 0.38.1
 :PROPERTIES:
