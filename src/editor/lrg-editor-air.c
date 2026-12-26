@@ -930,6 +930,20 @@ static const EditorAirField fields[] = {
 	{ "softbody3d", "leak", "Loses (share in a second)", "Gas", "range:0,1000,0.01" },
 	{ "softbody3d", "cell", "Edge of a cube (m, 0: by its size)", "Motion", "range:0,100,0.01" },
 	{ "softbody3d", "touches-itself", "Its sides touch each other", "Motion", NULL },
+	{ "rope3d", "material", "Material (empty: by its entity)", "Rope", SUBSTANCES },
+	{ "rope3d", "radius", "Radius (m)", "Rope", "range:0.0001,1,0.001" },
+	{ "rope3d", "length", "Length (m, 0: a little slack)", "Rope", "range:0,10000,0.1" },
+	{ "rope3d", "target-guid", "Its end is held by (empty: the level)", "Way", NULL },
+	{ "rope3d", "from-x", "From x (m)", "Way", "range:-10000,10000,0.01" },
+	{ "rope3d", "from-y", "From y (m)", "Way", "range:-10000,10000,0.01" },
+	{ "rope3d", "from-z", "From z (m)", "Way", "range:-10000,10000,0.01" },
+	{ "rope3d", "to-x", "To x (m)", "Way", "range:-10000,10000,0.01" },
+	{ "rope3d", "to-y", "To y (m)", "Way", "range:-10000,10000,0.01" },
+	{ "rope3d", "to-z", "To z (m)", "Way", "range:-10000,10000,0.01" },
+	{ "rope3d", "segments", "Pieces it is cut into", "Motion", "range:2,256,1" },
+	{ "rope3d", "damping", "Speed kept in a second", "Motion", "range:0,1,0.05" },
+	{ "rope3d", "friction", "Sliding stopped in a step", "Motion", "range:0,1,0.05" },
+	{ "rope3d", "collides", "Lies on bodies", "Motion", NULL },
 	{ "cushion3d", "shape", "Shape", "Cushion", "enum-strings:pillow,box" },
 	{ "cushion3d", "size-x", "Size x (m)", "Cushion", "range:0.01,100,0.05" },
 	{ "cushion3d", "size-y", "Height (m)", "Cushion", "range:0.005,100,0.01" },
@@ -1024,7 +1038,7 @@ gboolean
 editor_air_is_type (const gchar *type)
 {
 	static const gchar *const others[] = { "audio-source", "bond3d", "vessel3d", "pipe3d", "hatch3d", "dew3d", "bond-source3d",
-		                                      "sea-column3d", "ship3d", "ocean3d", "swimmer3d", "raft3d", "raft-part3d", "fastening3d", "driven3d", "strap3d", "rod3d", "spring3d", "softbody3d", "cushion3d", "inflatable3d", "change3d", "heap3d", "ageing3d", "fire3d", NULL };
+		                                      "sea-column3d", "ship3d", "ocean3d", "swimmer3d", "raft3d", "raft-part3d", "fastening3d", "driven3d", "strap3d", "rod3d", "spring3d", "softbody3d", "cushion3d", "inflatable3d", "rope3d", "change3d", "heap3d", "ageing3d", "fire3d", NULL };
 
 	return type != NULL && (g_str_has_prefix (type, "air") || g_str_has_prefix (type, "liquid") || g_str_has_prefix (type, "hull") ||
 	                        g_strv_contains (others, type));
@@ -1155,6 +1169,8 @@ static const EditorAirPreset presets[] = {
 	{ "softbody3d", "Cushion", "material=soft-foam;shape=box;size-x=0.45;size-y=0.12;size-z=0.45" },
 	{ "softbody3d", "Rubber ball", "material=soft-rubber;shape=ball;size-x=0.07" },
 	{ "softbody3d", "Beach ball", "material=pvc;shape=ball;size-x=0.4;skin=0.0003;pressure=2000" },
+	{ "rope3d", "Hemp rope 16 mm", "material=hemp-rope;radius=0.008;segments=24" },
+	{ "rope3d", "Washing line 4 mm", "material=nylon;radius=0.002;segments=32" },
 	{ "cushion3d", "Pillow of down", "shape=pillow;filling=down;mass=0.55;size-x=0.62;size-y=0.17;size-z=0.46" },
 	{ "cushion3d", "Pillow of feathers, cheap", "shape=pillow;filling=feathers;mass=0.9;size-x=0.75;size-y=0.16;size-z=0.5" },
 	{ "cushion3d", "Pillow of polyester", "shape=pillow;filling=polyester-filling;mass=0.6;size-x=0.62;size-y=0.18;size-z=0.46" },

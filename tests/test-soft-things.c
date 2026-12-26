@@ -680,6 +680,95 @@ test_fluff (void)
 	g_assert_cmpfloat (lrg_soft_fluff_get_mass (fluff, NULL), ==, 0.0);
 }
 
+/* A rope hangs from a hook to a body, lies on a crate and across a pillow, and presses that;
+ * a save has it where it was.  Without the part there is none. */
+static void
+test_rope (void)
+{
+	g_autoptr(LrgWorld3D) world = NULL, other = NULL;
+	LrgRopeComponent     *rope = NULL, *there = NULL;
+	guint                 turn, i, n;
+	gfloat                bare = 0.0f, lowest;
+	const gfloat         *p, *q;
+
+	switch_on ("");
+	{
+		g_autoptr(LrgWorld3D) off = new_world ();
+
+		rope = lrg_rope_component_new ();
+		(void) add (off, "rope", rope, lrg_mesh_renderer_component_new (), 0, 1, 0);
+		run (off, 0.2);
+		g_assert_null (lrg_rope_component_get_rope (rope));
+	}
+	switch_on ("soft: on");
+	/* a pillow alone, and one with a heavy rope across it */
+	for (turn = 0; turn < 2; turn++)
+	{
+		LrgCushionComponent *pillow = lrg_cushion_component_new ();
+		const LrgMeshData   *mesh;
+		LrgEntity3D         *entity;
+
+		g_clear_object (&world);
+		world = new_world ();
+		entity = add (world, "pillow", pillow, lrg_mesh_renderer_component_new (), 0, 0.1, 0);
+		if (turn == 1)
+		{
+			rope = lrg_rope_component_new ();
+			g_object_set (rope, "from-x", -0.6f, "to-x", 0.6f, "to-y", 0.4f, "to-z", 0.02f, "length", 1.7f, "radius", 0.02f, "segments", 32, "material", "mild-steel", NULL);
+			g_object_set (rope, "from-y", 0.8f, "to-y", 1.2f, NULL);
+			(void) add (world, "rope", rope, lrg_mesh_renderer_component_new (), 0, 0.4, 0.02);
+			/* let down on it: the rope goes on when its ends are moved */
+			for (i = 0; i <= 60; i++)
+			{
+				g_object_set (rope, "from-y", 0.8f - 0.8f * (gfloat) i / 60.0f, "to-y", 1.2f - 0.8f * (gfloat) i / 60.0f, NULL);
+				lrg_world3d_step (world, (gfloat) FRAME);
+			}
+		}
+		run (world, turn == 0 ? 3.0 + 61.0 * FRAME : 3.0);
+		mesh = lrg_mesh_renderer_component_get_mesh_data (LRG_MESH_RENDERER_COMPONENT (lrg_entity3d_get_component (entity, LRG_TYPE_MESH_RENDERER_COMPONENT)));
+		g_assert_nonnull (mesh);
+		p = lrg_mesh_data_get_positions (mesh, NULL);
+		n = lrg_mesh_data_get_n_vertices (mesh);
+		/* how high it stands in its middle */
+		for (i = 0, lowest = -1.0f; i < n; i++)
+			if (fabsf (p[3 * i]) < 0.12f && fabsf (p[3 * i + 2]) < 0.05f)
+				lowest = MAX (lowest, p[3 * i + 1]);
+		if (turn == 0)
+			bare = lowest;
+		else
+			g_test_message ("a pillow stands %.0f mm above its middle, %.0f mm below a steel rope", 1000.0f * bare, 1000.0f * lowest);
+	}
+	g_assert_cmpfloat (lowest, <, bare - 0.01f);
+	g_assert_nonnull (lrg_rope_component_get_rope (rope));
+	g_assert_cmpfloat (ask (rope, "tension"), <, 0.9f);
+	p = lrg_rope_get_points (lrg_rope_component_get_rope (rope), &n);
+	g_assert_cmpuint (n, ==, 33);
+	/* on the floor beside it, and not in it */
+	for (i = 0, lowest = 1.0f; i < n; i++)
+		lowest = MIN (lowest, p[3 * i + 1]);
+	g_assert_cmpfloat (lowest, >, 0.012f);
+	g_assert_cmpfloat (p[3 * 16 + 1], >, 0.05f);
+	g_assert_nonnull (lrg_mesh_renderer_component_get_mesh_data (LRG_MESH_RENDERER_COMPONENT (lrg_entity3d_get_component (lrg_component_get_entity (LRG_COMPONENT (rope)), LRG_TYPE_MESH_RENDERER_COMPONENT))));
+	/* into another level, where it is not made yet */
+	other = new_world ();
+	there = lrg_rope_component_new ();
+	g_object_set (there, "from-x", -0.6f, "to-x", 0.6f, "to-y", 0.4f, "to-z", 0.02f, "length", 1.7f, "radius", 0.02f, "segments", 32, "material", "mild-steel", NULL);
+	(void) add (other, "rope", there, lrg_mesh_renderer_component_new (), 0, 0.4, 0.02);
+	save_and_load (LRG_COMPONENT (rope), LRG_COMPONENT (there));
+	lrg_world3d_step (other, (gfloat) FRAME);
+	p = lrg_rope_get_points (lrg_rope_component_get_rope (rope), &n);
+	q = lrg_rope_get_points (lrg_rope_component_get_rope (there), &n);
+	/* it has taken a step since, without the pillow that held it; laid out anew it would be
+	 * a decimetre off */
+	for (i = 0, bare = 0.0f; i < 3 * n; i++)
+		bare += fabsf (p[i] - q[i]) / (gfloat) (3 * n);
+	g_test_message ("over a save the points of the rope are %.1f mm off", 1000.0f * bare);
+	g_assert_cmpfloat (bare, <, 0.01f);
+	lrg_rope_component_reset (there);
+	g_assert_null (lrg_rope_component_get_rope (there));
+	switch_on ("");
+}
+
 int
 main (int    argc,
       char **argv)
@@ -696,6 +785,7 @@ main (int    argc,
 	g_test_add_func ("/soft-things/blanket", test_blanket);
 	g_test_add_func ("/soft-things/sound", test_sound);
 	g_test_add_func ("/soft-things/saved", test_saved);
+	g_test_add_func ("/soft-things/rope", test_rope);
 	g_test_add_func ("/soft-things/net", test_net);
 	return g_test_run ();
 }

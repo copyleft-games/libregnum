@@ -755,6 +755,7 @@
 #include "soft/lrg-soft-level.h"
 #include "soft/lrg-soft-net.h"
 #include "soft/lrg-rod-component.h"
+#include "soft/lrg-rope-component.h"
 #include "soft/lrg-spring-component.h"
 #include "soft/lrg-soft-body-component.h"
 #include "soft/lrg-soft-fluff.h"

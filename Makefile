@@ -759,6 +759,7 @@ PUBLIC_HEADERS := \
 	src/soft/lrg-soft-level.h \
 	src/soft/lrg-soft-net.h \
 	src/soft/lrg-rod-component.h \
+	src/soft/lrg-rope-component.h \
 	src/soft/lrg-spring-component.h \
 	src/soft/lrg-soft-body-component.h \
 	src/soft/lrg-soft-fluff.h \
@@ -2028,6 +2029,7 @@ SOURCES := \
 	src/soft/lrg-soft-level.c \
 	src/soft/lrg-soft-net.c \
 	src/soft/lrg-rod-component.c \
+	src/soft/lrg-rope-component.c \
 	src/soft/lrg-spring-component.c \
 	src/soft/lrg-soft-body-component.c \
 	src/soft/lrg-soft-fluff.c \

@@ -16,7 +16,10 @@
 #include "../core/lrg-math3d.h"
 #include "../liquid/lrg-liquid-component.h"
 #include "../scene/lrg-mesh-data.h"
+#include "../save/lrg-save-context.h"
+#include "../save/lrg-saveable.h"
 #include "../substance/lrg-condition-component.h"
+#include "../substance/lrg-make-level-private.h"
 #include "../substance/lrg-substance-parts.h"
 #include "../substance/lrg-surface-drops-component.h"
 #include "../substance/lrg-weight-component.h"
@@ -45,9 +48,14 @@ struct _LrgCoatWaterComponent
 	gboolean                 has_last;
 	gdouble                  dried;           /* that the air knows of */
 	gdouble                  weighs;          /* that the weight knows of */
+	GBytes                  *past;            /* a save that waits for its mesh */
+	gchar                   *save_id;
 };
 
-G_DEFINE_FINAL_TYPE (LrgCoatWaterComponent, lrg_coat_water_component, LRG_TYPE_COMPONENT)
+static void lrg_coat_water_component_saveable_init (LrgSaveableInterface *iface);
+
+G_DEFINE_FINAL_TYPE_WITH_CODE (LrgCoatWaterComponent, lrg_coat_water_component, LRG_TYPE_COMPONENT,
+                               G_IMPLEMENT_INTERFACE (LRG_TYPE_SAVEABLE, lrg_coat_water_component_saveable_init))
 
 enum
 {
@@ -94,6 +102,26 @@ forget (LrgCoatWaterComponent *self,
 	self->on = NULL;
 }
 
+/* a save that came before there was a coat */
+static void
+take_past (LrgCoatWaterComponent *self)
+{
+	g_autoptr(GBytes) past = g_steal_pointer (&self->past);
+	g_autoptr(GError) error = NULL;
+	LrgCoatTotals     t;
+
+	if (past == NULL)
+		return;
+	if (!lrg_coat_water_load (self->water, past, &error))
+	{
+		g_message ("coat-water3d: a coat was saved otherwise than it is described now, and is dry: %s", error->message);
+		return;
+	}
+	/* what had dried by then is in the air of the save already */
+	lrg_coat_water_get_totals (self->water, &t);
+	self->dried = t.dried;
+}
+
 static gboolean
 ensure_water (LrgCoatWaterComponent *self,
               LrgEntity3D           *entity)
@@ -138,6 +166,7 @@ ensure_water (LrgCoatWaterComponent *self,
 	self->on = mesh;
 	if (groom != NULL)
 		lrg_groom_component_set_water (groom, self->water);
+	take_past (self);
 	return TRUE;
 }
 
@@ -292,7 +321,11 @@ lrg_coat_water_component_dispose (GObject *object)
 static void
 lrg_coat_water_component_finalize (GObject *object)
 {
-	g_free (LRG_COAT_WATER_COMPONENT (object)->material);
+	LrgCoatWaterComponent *self = LRG_COAT_WATER_COMPONENT (object);
+
+	g_free (self->material);
+	g_free (self->save_id);
+	g_clear_pointer (&self->past, g_bytes_unref);
 	G_OBJECT_CLASS (lrg_coat_water_component_parent_class)->finalize (object);
 }
 
@@ -450,4 +483,67 @@ lrg_coat_water_component_shake (LrgCoatWaterComponent *self)
 		return 0.0;
 	(void) lrg_coat_law_get_shake (self->body_mass, &acceleration);
 	return lrg_coat_water_shake (self->water, acceleration);
+}
+
+/* ==========================================================================
+ * Saves
+ * ========================================================================== */
+
+static const gchar *
+lrg_coat_water_component_get_save_id (LrgSaveable *saveable)
+{
+	return _lrg_make_save_id (LRG_COMPONENT (saveable), "coat-water", &LRG_COAT_WATER_COMPONENT (saveable)->save_id);
+}
+
+static gboolean
+lrg_coat_water_component_save (LrgSaveable     *saveable,
+                               LrgSaveContext  *context,
+                               GError         **error)
+{
+	LrgCoatWaterComponent *self = LRG_COAT_WATER_COMPONENT (saveable);
+	g_autoptr(GBytes)      bytes = self->water != NULL ? lrg_coat_water_save (self->water) : self->past != NULL ? g_bytes_ref (self->past) : NULL;
+
+	(void) error;
+	if (bytes != NULL)
+	{
+		gsize             size;
+		const guchar     *data = g_bytes_get_data (bytes, &size);
+		g_autofree gchar *text = g_base64_encode (data, size);
+
+		lrg_save_context_write_string (context, "past", text);
+		/* of the load of the weight3d beside it, which is saved with it */
+		lrg_save_context_write_double (context, "weighs", self->weighs);
+	}
+	return TRUE;
+}
+
+static gboolean
+lrg_coat_water_component_load (LrgSaveable     *saveable,
+                               LrgSaveContext  *context,
+                               GError         **error)
+{
+	LrgCoatWaterComponent *self = LRG_COAT_WATER_COMPONENT (saveable);
+	const gchar           *text = lrg_save_context_read_string (context, "past", NULL);
+	gsize                  size = 0;
+	guchar                *data = text != NULL ? g_base64_decode (text, &size) : NULL;
+	gdouble                weighs;
+
+	(void) error;
+	g_clear_pointer (&self->past, g_bytes_unref);
+	/* as new, and then as it was; what has no mesh yet waits for that */
+	self->weighs = 0.0;
+	forget (self, lrg_component_get_entity (LRG_COMPONENT (self)));
+	weighs = lrg_save_context_read_double (context, "weighs", 0.0);
+	self->weighs = isfinite (weighs) && weighs > 0.0 ? weighs : 0.0;
+	if (data != NULL)
+		self->past = g_bytes_new_take (data, size);
+	return TRUE;
+}
+
+static void
+lrg_coat_water_component_saveable_init (LrgSaveableInterface *iface)
+{
+	iface->get_save_id = lrg_coat_water_component_get_save_id;
+	iface->save = lrg_coat_water_component_save;
+	iface->load = lrg_coat_water_component_load;
 }

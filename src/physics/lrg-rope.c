@@ -19,6 +19,7 @@
 #define LIBREGNUM_COMPILATION
 #endif
 #include "physics/lrg-rope.h"
+#include "physics/lrg-rope-private.h"
 
 #define MAX_STEP (0.05f)
 
@@ -370,5 +371,59 @@ lrg_rope_set_point_plane (LrgRope      *self,
         self->planes = g_new0 (gfloat, (gsize)(self->segments + 1) * 5);
     memcpy (self->planes + point * 5, plane, 4 * sizeof (gfloat));
     self->planes[point * 5 + 4] = CLAMP (holds, 0.0f, 1.0f);
+    return TRUE;
+}
+
+gboolean
+_lrg_rope_has_plane (LrgRope *self,
+                     guint    point)
+{
+    const gfloat *plane;
+
+    if (self->planes == NULL || point > self->segments)
+        return FALSE;
+    plane = self->planes + point * 5;
+    return plane[0] * plane[0] + plane[1] * plane[1] + plane[2] * plane[2] > 0.5f;
+}
+
+void
+_lrg_rope_save_state (LrgRope        *self,
+                      LrgStateBuffer *buffer)
+{
+    guint i;
+
+    lrg_state_buffer_write_uint32 (buffer, self->segments);
+    for (i = 0; i < 3 * (self->segments + 1); i++)
+    {
+        lrg_state_buffer_write_float (buffer, self->points[i]);
+        lrg_state_buffer_write_float (buffer, self->previous[i]);
+    }
+}
+
+gboolean
+_lrg_rope_load_state (LrgRope        *self,
+                      LrgStateBuffer *buffer)
+{
+    const guint       n = 3 * (self->segments + 1);
+    g_autofree gfloat *read = NULL;
+    guint             i;
+
+    if (lrg_state_buffer_get_remaining (buffer) < sizeof (guint32) + 2 * n * sizeof (gfloat) || lrg_state_buffer_read_uint32 (buffer) != self->segments)
+        return FALSE;
+    read = g_new (gfloat, 2 * n);
+    for (i = 0; i < 2 * n; i++)
+    {
+        read[i] = lrg_state_buffer_read_float (buffer);
+        if (!isfinite (read[i]) || fabsf (read[i]) > 1e6f)
+            return FALSE;
+    }
+    for (i = 0; i < n; i++)
+    {
+        self->points[i] = read[2 * i];
+        self->previous[i] = read[2 * i + 1];
+    }
+    memcpy (self->anchor_a, self->points, sizeof self->anchor_a);
+    memcpy (self->anchor_b, self->points + n - 3, sizeof self->anchor_b);
+    self->anchored = TRUE;
     return TRUE;
 }
