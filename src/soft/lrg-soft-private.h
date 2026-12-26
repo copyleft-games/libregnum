@@ -354,6 +354,9 @@ typedef struct
 	gdouble  push[3];        /* N on it, a mean over the frame */
 	LrgPhysicsShape *shape;  /* not owned */
 	gdouble  place[3], turn[4];      /* of the shape */
+	gdouble  round;          /* m, radius of a ball or a capsule; 0: neither */
+	gdouble  round_half;     /* of its line */
+	gdouble  round_at[3], round_axis[3];    /* its middle and its line, in the space of the body */
 	SoftCoverFunc cover;     /* nullable: what is soft on it */
 	gpointer cover_data;
 	guint    cover_index;
@@ -981,6 +984,7 @@ typedef struct
 	guint64  key;            /* who with whom, for the frame after */
 	SoftSide a, b;
 	gdouble  normal[3];      /* from b to a; in the space of a body that is b */
+	gdouble  found[3];       /* the same in the world, when it was found; of bodies */
 	gdouble  thick;          /* m between the two when they touch */
 	gdouble  apart;          /* m that they were apart when they were found; only of grains */
 	gdouble  firm;           /* N/m */

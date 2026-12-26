@@ -597,6 +597,39 @@ find_normal (SoftTouch *touch)
 		memcpy (touch->now, touch->normal, sizeof touch->now);
 }
 
+/* What is round and turns about itself has the skin where it was: the way out of a ball or a limb
+ * goes from its middle line to the place that touches, wherever that is by now.  Kept as it was found
+ * at the beginning of the frame it turned along with the body.  A hand that friction had set spinning
+ * with 100 rad/s was then pushed on where it should have been stopped, faster each time, until it took
+ * its owner along. */
+static void
+find_round (SoftTouch *touch)
+{
+	const SoftGuest *guest = touch->b.on.body.guest;
+	gdouble          at[3], axis[3], a[3], off[3], along, size;
+	guint            k;
+
+	soft_quat_apply (guest->q, guest->round_at, at);
+	soft_quat_apply (guest->q, guest->round_axis, axis);
+	find_place (&touch->a, a);
+	for (k = 0; k < 3; k++)
+		off[k] = a[k] - guest->x[k] - at[k];
+	along = CLAMP (soft_dot (off, axis), -guest->round_half, guest->round_half);
+	for (k = 0; k < 3; k++)
+		off[k] -= along * axis[k];
+	size = soft_length (off);
+	/* on the line itself, or beyond it: as it was */
+	if (size < 0.02 * guest->round || soft_dot (off, touch->found) <= 0.0)
+		return;
+	for (k = 0; k < 3; k++)
+	{
+		off[k] /= size;
+		at[k] += along * axis[k] + guest->round * off[k];
+	}
+	soft_quat_apply_back (guest->q, off, touch->normal);
+	soft_quat_apply_back (guest->q, at, touch->b.on.body.at);
+}
+
 static void
 start_touch (SoftTouch      *touch,
              const SoftStep *step)
@@ -605,6 +638,8 @@ start_touch (SoftTouch      *touch,
 	gdouble gap;
 	guint   k;
 
+	if (touch->b.kind == SOFT_SIDE_BODY && touch->a.kind == SOFT_SIDE_CELL && touch->b.on.body.guest->round > 0.0)
+		find_round (touch);
 	find_normal (touch);
 	find_place (&touch->a, a);
 	find_place (&touch->b, b);
@@ -2401,6 +2436,7 @@ add_body_touch (GArray        *touches,
 		on[k] = p[k] - normal[k] * (r - depth) - guest->x[k];
 	soft_quat_apply_back (guest->q, on, touch->b.on.body.at);
 	soft_quat_apply_back (guest->q, normal, touch->normal);
+	memcpy (touch->found, normal, sizeof touch->found);
 	touch->thick = r;
 	touch->hold = partner->hold;
 	touch->slide = partner->slide;
@@ -2678,6 +2714,12 @@ invite (LrgSoftWorld *self,
 		guest->cover_index = cover != NULL ? cover->index : 0;
 	}
 	_lrg_soft_read_matrix (matrix, guest->place, guest->turn);
+	{
+		const LrgPhysicsShapeKind round = lrg_physics_shape_get_kind (guest->shape);
+
+		guest->round = round == LRG_PHYSICS_SHAPE_KIND_CAPSULE || round == LRG_PHYSICS_SHAPE_KIND_SPHERE ? lrg_physics_shape_get_radius (guest->shape) : 0.0;
+		guest->round_half = round == LRG_PHYSICS_SHAPE_KIND_CAPSULE ? lrg_physics_shape_get_half_height (guest->shape) : 0.0;
+	}
 	/* it was here a step ago, and moves on as it did but for what others did to it */
 	if (guest->gone_on && guest->seen + 1u == self->frame && guest->moves)
 	{
@@ -2732,6 +2774,17 @@ invite (LrgSoftWorld *self,
 	}
 	memcpy (guest->q, q, sizeof q);
 	memcpy (guest->start_q, q, sizeof q);
+	if (guest->round > 0.0)
+	{
+		static const gdouble up[3] = { 0.0, 1.0, 0.0 };
+		gdouble              off[3], axis[3];
+
+		for (k = 0; k < 3; k++)
+			off[k] = guest->place[k] - x[k];
+		soft_quat_apply (guest->turn, up, axis);
+		soft_quat_apply_back (q, off, guest->round_at);
+		soft_quat_apply_back (q, axis, guest->round_axis);
+	}
 	if (guest->moves)
 	{
 		LrgDynBodyView view;
@@ -2739,7 +2792,10 @@ invite (LrgSoftWorld *self,
 
 		if (lrg_dyn_world_view_body (self->physics, id, &view))
 			for (k = 0; k < 3; k++)
-				guest->gravity[k] = view.gravity[k];
+				/* What somebody asked for in this very step is known, and need not be guessed from how
+				 * the body went on in the last: taken for nothing, and then for too much, a push of
+				 * 100 N on something light shook it out of a mattress with 400 m/s. */
+				guest->gravity[k] = view.gravity[k] + (view.mass > 0.0f ? view.force[k] / view.mass : 0.0);
 		for (i = 0; i < 3; i++)
 			for (j = 0; j < 3; j++)
 				inverse[3 * i + j] = 0.5 * ((gdouble) body.inv_inertia[3 * i + j] + body.inv_inertia[3 * j + i]);
