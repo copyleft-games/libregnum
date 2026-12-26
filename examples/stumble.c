@@ -128,16 +128,19 @@ static const Take takes[] = {
 		{ LOOK_SAM, NULL, 1.5f, 0.0f, FALSE, 1.0f, DO_DROP, 0.5f, { 0.0f, 0.0f, 0.0f }, NULL, NULL, 0.0f, 0 },
 		{ LOOK_SAM, NULL, 0.0f, 0.0f, FALSE, 1.0f, DO_DROP, 1.0f, { 0.0f, 0.0f, 0.0f }, NULL, NULL, 0.0f, 0 },
 		{ LOOK_SAM, NULL, -1.5f, 0.0f, FALSE, 1.0f, DO_DROP, 2.0f, { 0.0f, 0.0f, 0.0f }, NULL, NULL, 0.0f, 0 } } },
+	{ "Getting up", "Over, onto hands and knees, feet under the body: muscles, with 0.3 of the effort from nowhere (rise-help).",
+	  "Goals of poses, no recorded animation, up to hands and feet. From there to standing: a blend into the animation, no physics.",
+	  "hall", 0.3f, 9.5f, FALSE, ONE, 1, { PUSHED (0.0f, 1.0f, 90.0f, -1.0f, 0.0f), NOBODY, NOBODY } },
 	{ "The same push, rested and with 40 % of the strength", "45 N s. Tired or hurt: the same laws, less torque.", WORKED_OUT,
 	  "hall", 0.5f, 4.5f, FALSE, TWO, 2, { PUSHED (0.9f, 1.0f, 45.0f, 1.0f, 0.0f), PUSHED (-0.9f, 0.4f, 45.0f, 1.0f, 0.0f), NOBODY } },
-	{ "9 mm, upper arm", "2.8 N s would move him by 4 cm/s. What is seen beyond that he does himself.", CHOSEN,
+	{ "9 mm, upper arm", "What is seen beyond the few cm/s of its momentum he does himself, after 0.15 to 0.3 s.", CHOSEN,
 	  "hall", 0.5f, 3.5f, TRUE, ONE, 1, { SHOT (LOOK_SAM, "wound/shirt", 0, "upper_arm.L", "lower_arm.L", 0.45f, 3), NOBODY, NOBODY } },
-	{ "A slug of a shotgun, shoulder", "12 N s, four times as much: 15 cm/s. It does not throw anybody.", CHOSEN,
+	{ "A slug of a shotgun, shoulder", "28 g at 430 m/s. Not even this throws anybody.", CHOSEN,
 	  "hall", 0.5f, 3.5f, TRUE, ONE, 1, { SHOT (LOOK_SAM, "wound/shirt", 1, "clavicle.L", "upper_arm.L", 1.0f, 5), NOBODY, NOBODY } },
 	{ "9 mm, thigh", "The bone broke: that leg does not bear any more.", CHOSEN,
 	  "hall", 0.5f, 3.0f, TRUE, ONE, 1, { SHOT (LOOK_SAM, "wound/shirt", 0, "upper_leg.L", "lower_leg.L", 0.50f, 7), NOBODY, NOBODY } },
 	{ "9 mm, belly", "No muscle fails at once. He bends over it, a hand goes there.", CHOSEN,
-	  "hall", 0.5f, 3.5f, TRUE, ONE, 1, { SHOT (LOOK_SAM, "wound/shirt", 0, "hips", "spine", 0.6f, 9), NOBODY, NOBODY } },
+	  "hall", 0.5f, 3.5f, TRUE, ONE, 1, { SHOT (LOOK_SAM, "wound/shirt", 0, "upper_leg.L", "chest", 0.45f, 9), NOBODY, NOBODY } },
 	{ "9 mm, a vest that holds", "The same momentum, nothing goes in.", CHOSEN,
 	  "hall", 0.5f, 3.0f, TRUE, ONE, 1, { SHOT (LOOK_VEST, "wound/vest", 0, "spine", "chest", 1.0f, 11), NOBODY, NOBODY } },
 	{ "9 mm, head", "Every muscle lets go at once: he drops where he stands.", "Worked out: momentum, what fails, the fall.",
@@ -445,14 +448,14 @@ tell (const Person *who)
 		g_string_append_printf (text, "%.1f m: %.0f N under the feet, %s", who->actor->much, who->peak, who->down ? "goes down" : "stands");
 	else if (who->actor->deed == DO_SHOT)
 	{
-		g_autofree gchar *way = lrg_wound_track_describe (&who->track);
+		const gdouble     left = bullets[(guint) who->actor->much].mass * who->track.speed_in - who->track.mass_out * who->track.speed_out;
 
-		g_string_append_printf (text, "%s; fails: %s; ", way, (who->loss & LRG_LIVING_LOSS_ALL) != 0 ? "everything" : (who->loss & LRG_LIVING_LOSS_LEGS) != 0 ? "a leg" : who->loss != 0 ? "the arm" : "nothing");
+		g_string_append_printf (text, "%s; %.1f N s stayed: %.0f cm/s; fails: %s; ", who->track.region, left, 100.0 * left / 75.0, (who->loss & LRG_LIVING_LOSS_ALL) != 0 ? "everything" : (who->loss & LRG_LIVING_LOSS_LEGS) != 0 ? "a leg" : who->loss != 0 ? "the arm" : "nothing");
 	}
 	if (who->actor->deed != DO_DROP)
 		g_string_append_printf (text, "%u step%s, %s", who->steps, who->steps == 1 ? "" : "s", who->down ? "" : "stays up");
 	if (who->actor->deed != DO_DROP && who->down)
-		g_string_append_printf (text, "down after %.1f s", who->down_at);
+		g_string_append_printf (text, "down after %.1f s%s", who->down_at, who->on_feet ? ", on hands and feet again" : "");
 	return g_string_free (text, FALSE);
 }
 

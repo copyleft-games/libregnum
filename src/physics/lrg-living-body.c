@@ -527,7 +527,7 @@ before_substep (LrgDynamicsWorld *world,
 	if (lrg_dynamics_world_get_sleeping (world, self->parts[self->role[ROLE_HIPS]].body, &sleeping, NULL) && sleeping)
 	{
 		/* somebody who will get up does not sleep before */
-		if (!self->awake || !self->rises || self->tries >= MOST_TRIES || (self->state != LRG_LIVING_LIES && self->state != LRG_LIVING_FALLS))
+		if (!self->awake || !self->rises || self->tries >= MOST_TRIES || (self->state != LRG_LIVING_LIES && self->state != LRG_LIVING_FALLS && self->state != LRG_LIVING_RISES))
 			return;
 		lrg_dynamics_world_wake_body (world, self->parts[self->role[ROLE_HIPS]].body, NULL);
 	}
@@ -549,18 +549,6 @@ before_substep (LrgDynamicsWorld *world,
 	else
 		_living_decide (self, dt);
 	tell (self, dt);
-	if (g_getenv ("LIVING_DEBUG") != NULL)	/* DEBUG */
-	{
-		static const gint show[6] = { ROLE_THIGH, ROLE_SHANK, ROLE_FOOT, ROLE_THIGH_R, ROLE_SHANK_R, ROLE_FOOT_R };
-		guint d;
-		g_print ("D up %.0f F %.0f %.0f load %.2f %.2f swing %d sole %.2f/%.2f %.2f/%.2f to %.2f/%.2f |", self->mass * (self->expected[1] + 9.81f), self->legs[0].force, self->legs[1].force, self->legs[0].load, self->legs[1].load, self->swing, self->legs[0].sole[0], self->legs[0].sole[2], self->legs[1].sole[0], self->legs[1].sole[2], self->swing_to[0], self->swing_to[2]);
-		for (d = 0; d < 6; d++)
-		{
-			LivingPart *q = &self->parts[self->role[show[d]]];
-			g_print (" %.0f:%.0f:%.0f[%.0f,%.0f]", q->torque[0], q->act[0], q->muscle->gave[0], q->muscle->most[0][0], q->muscle->most[0][1]);
-		}
-		g_print ("\n");
-	}
 }
 
 /* ==========================================================================
@@ -983,15 +971,7 @@ lrg_living_body_init (LrgLivingBody *self)
 {
 	guint i;
 
-	if (g_getenv ("LIVING_K") != NULL)	/* DEBUG */
-	{
-		extern gfloat _living_k[];
-		gchar **v = g_strsplit (g_getenv ("LIVING_K"), ",", -1);
-		for (i = 0; v[i] != NULL; i++)
-			if (*v[i] != '\0')
-				_living_k[i] = (gfloat) g_ascii_strtod (v[i], NULL);
-		g_strfreev (v);
-	}
+
 	self->strength = 1.0f;
 	self->female = 0.5f;
 	self->reaction = 0.09f;

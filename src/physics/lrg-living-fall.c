@@ -17,6 +17,11 @@
 #include "lrg-dynamics-private.h"
 #include "lrg-living-private.h"
 
+/* Found by a search that rewarded staying up, coming to rest and getting onto the feet:
+ * fitted to that, not measured of anybody. */
+#define REACH_DOWN  (2.225f)    /* share of the leg that is out before a landing */
+#define REACH_AHEAD (0.06491f)  /* m the feet are ahead then */
+
 /* an arm points along @way, its elbow bent by @elbow rad, the forearm going to @toward
  * (nullable: as the shoulder turns least) */
 void
@@ -351,8 +356,8 @@ _living_fly (LrgLivingBody *self,
 
 		v3_add (self->com, way, 0.22f, sole);
 		v3_add (sole, side, i == 0 ? -0.11f : 0.11f, sole);
-		v3_add (sole, self->ahead, _living_k[23], sole);
-		v3_add (sole, self->up, v3_dot (hip, self->up) - v3_dot (sole, self->up) - _living_k[22] * leg->reach - 0.09f, sole);
+		v3_add (sole, self->ahead, REACH_AHEAD, sole);
+		v3_add (sole, self->up, v3_dot (hip, self->up) - v3_dot (sole, self->up) - REACH_DOWN * leg->reach - 0.09f, sole);
 		_living_place_foot (self, i, hip, sole, self->up, self->ahead, 350.0f, 18.0f);
 		/* the toes are a little down */
 		_living_hold (self, (guint) leg->foot, 60.0f, 4.0f);

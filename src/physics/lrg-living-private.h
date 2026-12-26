@@ -196,7 +196,6 @@ struct _LrgLivingBody
 	gfloat   turn_wish;                /* rad about up the feet are still to turn */
 
 	gboolean rise_mirrored;            /* over the left side and not over the right */
-	const gfloat *rise_table;          /* DEBUG */
 	guint    rise_pose;
 	guint    rise_stage;
 	gfloat   rise_hands[2][3];         /* where the hands are to stand */
@@ -208,7 +207,6 @@ struct _LrgLivingBody
 	gfloat   stooped;                  /* rad it is bent ahead then */
 };
 
-extern gfloat _living_k[];	/* DEBUG */
 
 /* --- vectors --- */
 

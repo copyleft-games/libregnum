@@ -120,6 +120,6 @@ Off, each costs one comparison where it would be asked. On, by step of 1/60 s, a
 | =fillings= | 1.4 us a step for a tank that swings, 3.4 for a round one |
 | =pushing= | a look at each thing that somebody walks against |
 | =striking= | 5 to 13 us for a blow between two things, 40 for one on a nail, a millisecond more when somebody hears it; a look at what is near each nail |
-| =living= | a look at what is near them; 25 to 30 us a step for each who is pushed, stumbles or lies awake, at rest nothing |
+| =living= | a look at what is near them; some 60 us a step for each who is pushed, stumbles or gets up, solver and all; 3 standing at rest |
 | =sinking= | a little more for each contact with something soft |
 | =impacts= | a sound for each blow that is loud enough, where air-contacts3d lets blows sound |

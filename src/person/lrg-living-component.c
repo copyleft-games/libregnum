@@ -268,21 +268,24 @@ put_on_load (LrgLivingComponent *self,
 	const gint   part = lrg_physics_asset_find_part (lrg_ragdoll_get_asset (self->ragdoll), "chest");
 	const guint  body = part >= 0 ? lrg_ragdoll_get_body (self->ragdoll, (guint) part) : G_MAXUINT;
 	const gfloat back = self->load_back;
-	gfloat       inertia[9];
+	gfloat       own[3];
+	gfloat       inertia[9] = { 0.0f };
 	gfloat       center[3] = { 0.0f, 0.0f, 0.0f };
 	gfloat       mass;
 	gfloat       spread;
+	g_autoptr(GError) error = NULL;
 
-	if (!(load > 0.0f) || part < 0 || !lrg_dynamics_world_get_inertia (physics, body, inertia, NULL))
+	if (!(load > 0.0f) || part < 0 || !lrg_dynamics_world_get_inertia (physics, body, own, NULL))
 		return;
 	mass = lrg_physics_asset_get_part (lrg_ragdoll_get_asset (self->ragdoll), (guint) part)->mass;
 	/* two lumps, one of them a bag of some 40 cm */
 	center[0] = -back * load / (mass + load);
 	spread = back * back * mass * load / (mass + load) + 0.025f * load;
-	inertia[0] += 0.025f * load;
-	inertia[4] += spread;
-	inertia[8] += spread;
-	(void) lrg_dynamics_world_change_mass (physics, body, LRG_DYNAMICS_MASS_JOINS, mass + load, center, inertia, NULL, NULL);
+	inertia[0] = own[0] + 0.025f * load;
+	inertia[4] = own[1] + spread;
+	inertia[8] = own[2] + spread;
+	if (!lrg_dynamics_world_change_mass (physics, body, LRG_DYNAMICS_MASS_JOINS, mass + load, center, inertia, NULL, &error))
+		g_warning ("living3d: the load stays off: %s", error->message);
 }
 
 /* What they touch with: soles of rubber, and cloth.  The friction on a floor that says

@@ -25,20 +25,35 @@
 #include "lrg-dynamics-private.h"
 #include "lrg-living-private.h"
 
-/*TUNE*/
-gfloat _living_k[64] = { 2.6f, 90, 15, 420, 65, 0.02f, 0.15f, 0.24f, 900, 30, 0.05f, 0.04f, 0.13f, 0.02f, 220, 0.04f, 0.07f, 30, 5, 0.12f, 1.5f, 1.6f, 0.955f, 0.02f, 1.25f, 0.42f, 0.45f, 0.8f, 0.7f, 0.35f, 330.0f, 0.40f, 0.04f, 0.13f, 0.95f, 110.0f, 1.95f, 1.9f, 28.0f, 45.0f, 1.2f, 0.40f, 0.08f, 0.42f, 2.1f, 2.15f };
-#define BACK _living_k[0]
-#define HIGH_STIFF _living_k[1]
-#define HIGH_DAMP _living_k[2]
-#define TRUNK_STIFF _living_k[3]
-#define TRUNK_DAMP _living_k[4]
+/* Found by a search that rewarded staying up, coming to rest and getting onto the feet:
+ * fitted to that, not measured of anybody. */
+#define BACK        (3.003f)    /* how far past the point of rest the pressure goes, 1/s */
+#define HIGH_STIFF  (35.75f)    /* 1/s2, back to the height of standing */
+#define HIGH_DAMP   (9.712f)    /* 1/s */
+#define TRUNK_STIFF (402.6f)    /* N m/rad */
+#define TRUNK_DAMP  (192.8f)    /* N m s/rad */
+#define OUTSIDE     (0.02725f)  /* m the point of rest may be outside of the feet before a step */
+#define LIFT_TIME   (0.1041f)   /* s a foot goes up before it travels */
+#define SWING_TIME  (0.2901f)   /* s of a step */
+#define SWING_STIFF (969.8f)    /* N m/rad of the leg that swings */
+#define SWING_DAMP  (54.97f)    /* N m s/rad */
+#define STEP_PAST   (0.03776f)  /* m a step goes past where it has to */
+#define STEP_ASIDE  (0.1377f)   /* m to its own side */
+#define STEP_APART  (0.1452f)   /* m between the feet at least */
+#define PRESS_AT    (-0.05935f) /* of the split of the load between the feet */
+#define SOLE_STIFF  (0.6581f)   /* N m/rad that keep a sole flat */
+#define SWING_LEAD  (0.05655f)  /* s the foot is ahead of its path */
+#define SWING_HIGH  (0.1239f)   /* m it is lifted */
+#define LEG_STIFF   (63.38f)    /* N m/rad of a leg that bears, besides what it carries */
+#define LEG_DAMP    (7.221f)    /* N m s/rad */
+#define TRAVEL_FROM (0.02484f)  /* share of the step until it travels */
+#define LEAN_GAIN   (0.2011f)   /* rad the trunk goes against each m */
+#define STOOP       (1.775f)    /* rad bent over, by how low the hips are */
+
 /* how far the legs stand short of straight */
 #define KNEES (0.985f)
 /* m that the capture point may be out of the feet before a foot has to go */
-#define OUTSIDE _living_k[5]
 /* s to take the weight off a foot, and that it is in the air */
-#define LIFT_TIME _living_k[6]
-#define SWING_TIME _living_k[7]
 /* of the leg, how far a step goes */
 #define LONGEST (0.95f)
 
@@ -331,15 +346,15 @@ aim_step (LrgLivingBody *self,
 	v3_add (press, off, expf (omega * time), to);
 	/* a little past it, and as wide as hips are */
 	if (v3_length (self->need) > 0.005f)
-		v3_add (to, self->need, _living_k[10] / v3_length (self->need), to);
-	v3_add (to, side, side_of * _living_k[11], to);
+		v3_add (to, self->need, STEP_PAST / v3_length (self->need), to);
+	v3_add (to, side, side_of * STEP_ASIDE, to);
 	memcpy (wish, to, sizeof wish);
 	/* not through the other leg */
 	v3_sub (to, other->sole, off);
 	x = v3_dot (off, self->ahead);
 	z = v3_dot (off, side) * side_of;
-	if (z < _living_k[12] && fabsf (x) < 0.24f)
-		z = _living_k[12];
+	if (z < STEP_APART && fabsf (x) < 0.24f)
+		z = STEP_APART;
 	else if (z < -0.05f)
 		z = MAX (z, -0.20f);
 	v3_add (other->sole, self->ahead, x, to);
@@ -667,8 +682,8 @@ balance (LrgLivingBody *self,
 		const gfloat most = 0.65f;
 
 		self->stooped = MAX (self->stooped - 1.8f * dt, 0.0f);
-		self->lean[0] += (CLAMP (_living_k[20] * v3_dot (self->need, self->ahead), -0.5f * most, most) + self->stooped - self->lean[0]) * ease;
-		self->lean[1] += (CLAMP (_living_k[20] * v3_dot (self->need, side), -0.6f * most, 0.6f * most) - self->lean[1]) * ease;
+		self->lean[0] += (CLAMP (LEAN_GAIN * v3_dot (self->need, self->ahead), -0.5f * most, most) + self->stooped - self->lean[0]) * ease;
+		self->lean[1] += (CLAMP (LEAN_GAIN * v3_dot (self->need, side), -0.6f * most, 0.6f * most) - self->lean[1]) * ease;
 	}
 	/* arms go out as it gets serious, and down to the ground when it will not do */
 	{
@@ -726,7 +741,7 @@ balance (LrgLivingBody *self,
 	v3_sub (capture, self->stand, way);
 	v3_level (way, self->up);
 	v3_add (capture, way, BACK / omega, wish);
-	press_at (self, wish, _living_k[13], shares, where, press);
+	press_at (self, wish, PRESS_AT, shares, where, press);
 
 	/* up and down: as high as the leg that reaches least far lets it */
 	for (i = 0; i < 2; i++)
@@ -750,7 +765,7 @@ balance (LrgLivingBody *self,
 	{
 		/* legs bend as it comes down, and stop it on the way that is left to them */
 		self->low = MAX (stand_high, 0.0f);
-		self->stooped = MIN (_living_k[21] * self->low, 1.0f);
+		self->stooped = MIN (STOOP * self->low, 1.0f);
 	}
 	else
 		/* on its way up from the ground */
@@ -814,9 +829,9 @@ balance (LrgLivingBody *self,
 		if (self->swing == (gint) i && self->swing_time > self->swing_lift)
 		{
 			/* in the air */
-			const gfloat lead = _living_k[15];
+			const gfloat lead = SWING_LEAD;
 			const gfloat t = CLAMP ((self->swing_time + lead - self->swing_lift) / SWING_TIME, 0.0f, 1.0f);
-			const gfloat u = CLAMP ((t - _living_k[19]) / (1.0f - _living_k[19]), 0.0f, 1.0f);
+			const gfloat u = CLAMP ((t - TRAVEL_FROM) / (1.0f - TRAVEL_FROM), 0.0f, 1.0f);
 			const gfloat s = sinf (0.5f * (gfloat) G_PI * u);
 			const gfloat rise = t < 0.3f ? sinf ((gfloat) G_PI * t / 0.6f) : cosf ((gfloat) G_PI * (t - 0.3f) / 1.4f);
 			gfloat       to[3];
@@ -838,20 +853,20 @@ balance (LrgLivingBody *self,
 			(void) find_ground (self, to, normal);
 			for (k = 0; k < 3; k++)
 				to[k] = self->swing_from[k] + (to[k] - self->swing_from[k]) * s;
-			v3_add (to, self->up, _living_k[16] * rise - 0.01f * t, to);
+			v3_add (to, self->up, SWING_HIGH * rise - 0.01f * t, to);
 			if (self->swing_time > self->swing_all)
 				v3_add (to, self->up, -0.4f * (self->swing_time - self->swing_all), to);
 			v3_add (thigh->pivot, hips->v, dt, hip);
-			_living_place_foot (self, i, hip, to, normal, toes, _living_k[8] * scale, _living_k[9] * scale);
+			_living_place_foot (self, i, hip, to, normal, toes, SWING_STIFF * scale, SWING_DAMP * scale);
 			for (k = 0; k < 3; k++)
 				_living_carry (self, (guint) joints[k], NULL, NULL, 0.0f, self->parts[joints[k]].torque);
 			continue;
 		}
 		for (k = 0; k < 3; k++)
 			f[k] = force[k] * shares[i];
-		_living_place_foot (self, i, thigh->pivot, leg->sole, leg->normal, leg->ahead, _living_k[17] * scale, _living_k[18] * scale);
+		_living_place_foot (self, i, thigh->pivot, leg->sole, leg->normal, leg->ahead, LEG_STIFF * scale, LEG_DAMP * scale);
 		/* no pull while it lies flat, and back to that when it tips */
-		_living_hold (self, (guint) leg->foot, _living_k[14] * scale, 6.0f * scale);
+		_living_hold (self, (guint) leg->foot, SOLE_STIFF * scale, 6.0f * scale);
 		for (k = 0; k < 3; k++)
 			_living_carry (self, (guint) joints[k], f, where[i], turn * shares[i], self->parts[joints[k]].torque);
 	}

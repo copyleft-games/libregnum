@@ -195,7 +195,7 @@ lrg_living_body_flinch (LrgLivingBody *self,
 		self->flinch.turn = fabsf (arm) > 0.4f && hard > 0.7f ? 1.2f * self->flinch.twist : 0.0f;
 	/* a step or two the way it flew, or whichever way */
 	v3_add (way, side, 0.8f * (chance[4] - 0.5f), self->flinch.drift);
-	v3_add (self->flinch.drift, self->flinch.drift, 0.42f * hard * (0.4f + chance[5]) - 1.0f, self->flinch.drift);
+	v3_add (self->flinch.drift, self->flinch.drift, 0.24f * hard * (0.4f + chance[5]) - 1.0f, self->flinch.drift);
 	self->flinch.hand = -1;
 	switch (role)
 	{

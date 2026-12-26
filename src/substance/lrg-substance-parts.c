@@ -171,7 +171,7 @@ static const struct
 	{ "bending", "nothing in a level that runs; a plate or a beam that is worked out takes up to twice as long" },
 	{ "ballistics", "2 us for 100 m of a bullet its spin holds, some 350 for one that turns over; 1 to 50 us for each thing it glances off; nothing while nobody shoots" },
 	{ "striking", "5 to 13 us for a blow between two things, 40 for one on a nail, a millisecond more when somebody hears it; a look at what is near each nail" },
-	{ "living", "a look at what is near them; 25 to 30 us a step for each who is pushed, stumbles or lies awake, at rest nothing" }
+	{ "living", "a look at what is near them; some 60 us a step for each who is pushed, stumbles or gets up, solver and all; 3 standing at rest" }
 };
 
 static KnownPart *
