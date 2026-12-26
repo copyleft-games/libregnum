@@ -32,8 +32,6 @@
 #define HIGH_DAMP   (23.24f)    /* 1/s */
 #define TRUNK_STIFF (162.2f)    /* N m/rad */
 #define TRUNK_DAMP  (60.25f)    /* N m s/rad */
-#define TRUNK_STILL (309.0f)    /* the same while it hardly moves: a trunk is held firm in quiet, */
-#define TRUNK_YIELDS (0.05114f)    /* rad/s from which on it goes along with a push */
 #define OUTSIDE     (0.03321f)    /* m the point of rest may be outside of the feet before a step */
 #define LIFT_TIME (0.03249f)     /* s a foot goes up before it travels */
 #define SWING_TIME  (0.2432f)   /* s of a step */
@@ -52,7 +50,6 @@
 #define CROSS_LANDS (0.265f)     /* the same where it comes down */
 #define CROSS_AHEAD (0.04561f)     /* m that the weight has to go ahead for it to be in front */
 #define LOADED      (0.4657f)     /* of cost that a leg that bears everything has to be freed first */
-#define PRESS_AT (-0.02364f) /* of the split of the load between the feet */
 #define SOLE_STIFF (0.2411f)   /* N m/rad that keep a sole flat */
 #define SWING_LEAD  (0.01629f)  /* s the foot is ahead of its path */
 #define SWING_HIGH (0.01786f)  /* m the ankle is lifted, besides what the toes need */
@@ -87,10 +84,10 @@
 
 /* How wrongly one feels where one is, m and s, so that the pressure under the feet wanders as
  * it did under 14 people of 20 to 35 on a force plate (Santos and Duarte 2016). */
-#define SWAY_WANDERS (4.0f)
-#define SWAY_SMOOTH (0.5f)
-#define SWAY_AHEAD (0.004f)
-#define SWAY_ASIDE (0.003f)
+#define SWAY_WANDERS (6.0f)
+#define SWAY_SMOOTH (1.5f)
+#define SWAY_AHEAD (0.0035f)
+#define SWAY_ASIDE (0.001f)
 
 /* rad the trunk is off the vertical */
 static gfloat tilt_of (LrgLivingBody *self);
@@ -1283,7 +1280,7 @@ balance (LrgLivingBody *self,
 	v3_sub (capture, self->stand, way);
 	v3_level (way, self->up);
 	v3_add (capture, way, BACK / omega, wish);
-	press_at (self, wish, PRESS_AT, shares, where, press);
+	press_at (self, wish, 0.0f, shares, where, press);
 
 	/* up and down: as high as the leg that reaches least far lets it */
 	for (i = 0; i < 2; i++)
@@ -1329,12 +1326,8 @@ balance (LrgLivingBody *self,
 	/* the trunk upright */
 	feel_trunk (self, off, speed);
 	{
-		/* held firm through a push, it would shove him the way he is pushed */
-		const gfloat fast = v3_length (speed);
-		const gfloat damp = TRUNK_DAMP + MAX (TRUNK_STILL - TRUNK_DAMP, 0.0f) * (fast > TRUNK_YIELDS ? TRUNK_YIELDS / fast : 1.0f);
-
 		for (k = 0; k < 3; k++)
-			moment[k] = scale * (-TRUNK_STIFF * off[k] - damp * speed[k]);
+			moment[k] = scale * (-TRUNK_STIFF * off[k] - TRUNK_DAMP * speed[k]);
 	}
 	if (self->help > 0.0f)
 	{

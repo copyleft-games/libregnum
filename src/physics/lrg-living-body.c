@@ -56,7 +56,7 @@ static guint signals[N_SIGNALS];
 /* s until a muscle does what it is told, and s until it lets go: round numbers of
  * physiology (guesses) */
 /* rounds of the solver more than the rest has, so that a load gets through all joints at once */
-#define ROUNDS (10)
+#define ROUNDS (32)
 /* kg m2 of the leg of a man and a woman of 75 kg and 1.76 m about the hip, each part as a point */
 #define LEG_INERTIA (2.4701f)
 #define LEG_INERTIA_WOMAN (2.5741f)
