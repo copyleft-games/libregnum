@@ -481,6 +481,133 @@ test_more (void)
 	g_assert_false (lrg_substance_part_is_on (NULL, "strands"));
 }
 
+/* a mane and feathers: other shapes, the same rods */
+static void
+test_kinds (void)
+{
+	g_autoptr(LrgMeshData)    head = new_head ();
+	g_autoptr(LrgGroom)       groom = lrg_groom_new ("animal");
+	g_autoptr(LrgGroomLayer)  mane = lrg_groom_layer_new ("mane", LRG_GROOM_KIND_FUR), feathers = lrg_groom_layer_new ("feathers", LRG_GROOM_KIND_FEATHERS);
+	g_autoptr(GError)         error = NULL;
+	g_autoptr(LrgGroomCoat)   coat = NULL;
+	gdouble                   went[2];
+	guint                     i, k;
+
+	g_object_set (mane, "count", 1500, "length", 0.12f, "width", 0.0003f, "segments", 10, "lift", 60.0f, NULL);
+	g_object_set (feathers, "count", 300, "length", 0.08f, "segments", 8, "lift", 25.0f, NULL);
+	lrg_groom_add_layer (groom, mane);
+	lrg_groom_add_layer (groom, feathers);
+	coat = lrg_groom_grow (groom, head, &error);
+	g_assert_no_error (error);
+	for (k = 0; k < 2; k++)
+	{
+		g_autoptr(LrgGroomMotion) motion = lrg_groom_motion_new (coat, k, 60, k == 0 ? "dog-coat" : "duck-feathers", &error);
+		g_autoptr(LrgMeshData)    mesh = lrg_groom_coat_layer_to_mesh (coat, k, LRG_GROOM_DETAIL_SIMPLE);
+		LrgGroomMotionReport      r;
+		gfloat                    m[16];
+
+		g_assert_no_error (error);
+		lrg_groom_motion_set_skin (motion, head);
+		at (m, 0.0f, 0.0f);
+		for (i = 0; i < 30; i++)
+			lrg_groom_motion_step (motion, m, 1.0 / 60.0);
+		g_assert_cmpfloat (lag (motion), <, 0.005);
+		lrg_groom_motion_set_wind (motion, 0.0f, 0.0f, 15.0f);
+		for (i = 0; i < 90; i++)
+			lrg_groom_motion_step (motion, m, 1.0 / 60.0);
+		went[k] = tips (motion, 2);
+		lrg_groom_motion_get_report (motion, &r);
+		g_assert_cmpfloat (r.stretch, <, 0.01);
+		g_assert_true (lrg_groom_motion_move_mesh (motion, mesh, LRG_GROOM_DETAIL_SIMPLE, 1.0f));
+		lrg_groom_motion_set_wind (motion, 0.0f, 0.0f, 0.0f);
+		for (i = 0; i < 240; i++)
+			lrg_groom_motion_step (motion, m, 1.0 / 60.0);
+		g_test_message ("%s: tips go %.2f mm in 15 m/s and are %.2f mm away when it is over", k == 0 ? "a mane" : "feathers", 1000.0 * went[k], 1000.0 * lag (motion));
+		g_assert_cmpfloat (lag (motion), <, 0.01);
+	}
+	g_assert_cmpfloat (went[0], >, 0.003);
+	/* they ruffle, and are stiffer than hair */
+	g_assert_cmpfloat (went[1], >, 0.0);
+	g_assert_cmpfloat (went[1], <, went[0]);
+}
+
+/* the share of what is drawn that is in the head, of what lies beyond the roots */
+static gdouble
+share_inside (const LrgMeshData *mesh)
+{
+	const gfloat *p = lrg_mesh_data_get_positions (mesh, NULL), *uv = lrg_mesh_data_get_uvs (mesh, NULL);
+	const gsize   n = lrg_mesh_data_get_n_vertices (mesh);
+	gsize         i, all = 0, in = 0;
+
+	for (i = 0; i < n; i++)
+	{
+		if (uv[i * 2] < 0.2f)
+			continue;
+		all++;
+		in += sqrtf (p[i * 3] * p[i * 3] + p[i * 3 + 1] * p[i * 3 + 1] + p[i * 3 + 2] * p[i * 3 + 2]) < 0.099f;
+	}
+	return (gdouble) in / (gdouble) MAX (all, 1);
+}
+
+/* long hair lies on the head and not in it, dry and wet, at rest and in the wind */
+static void
+test_outside (void)
+{
+	g_autoptr(LrgMeshData)         head = new_head ();
+	g_autoptr(LrgGroomCoat)        coat = new_hair (head, 0.25f, 2000);
+	g_autoptr(LrgGroomMotion)      motion = lrg_groom_motion_new (coat, 0, 120, "human-hair", NULL);
+	g_autoptr(LrgConditionSurface) skin = NULL;
+	g_autoptr(LrgCoatWater)        water = NULL;
+	const gfloat                   top[3] = { 0.0f, 0.1f, 0.0f };
+	LrgCoatTraits                  traits;
+	gsize                          n, k;
+	const gfloat                  *p = lrg_mesh_data_get_positions (head, &n);
+	const guint32                 *t = lrg_mesh_data_get_indices (head, &k);
+	gfloat                         m[16];
+	guint                          wet, windy, i;
+
+	skin = lrg_condition_surface_new_mesh (p, n, NULL, t, k, 512, NULL);
+	g_assert_true (lrg_coat_traits_init (&traits, NULL, (gpointer) "human-hair"));
+	water = lrg_coat_water_new (skin, &traits);
+	lrg_groom_motion_set_skin (motion, head);
+	at (m, 0.0f, 0.0f);
+	for (wet = 0; wet < 2; wet++)
+	{
+		if (wet == 1)
+		{
+			for (i = 0; i < 30; i++)
+			{
+				(void) lrg_coat_water_splash (water, top, 0.25, 0.02, 2.0);
+				lrg_coat_water_advance (water, 1.0 / 30.0);
+			}
+			lrg_groom_motion_set_water (motion, water);
+		}
+		for (windy = 0; windy < 2; windy++)
+		{
+			g_autoptr(LrgMeshData) mesh = NULL;
+			gdouble                share;
+
+			lrg_groom_motion_set_wind (motion, windy == 1 ? 8.0f : 0.0f, 0.0f, 0.0f);
+			for (i = 0; i < 180; i++)
+				lrg_groom_motion_step (motion, m, 1.0 / 60.0);
+			mesh = wet == 1 ? lrg_groom_coat_layer_to_wet_mesh (coat, 0, LRG_GROOM_DETAIL_FULL, water) : lrg_groom_coat_layer_to_mesh (coat, 0, LRG_GROOM_DETAIL_FULL);
+			if (windy == 0)
+				g_assert_cmpfloat (share_inside (mesh), <, 0.01);
+			g_assert_true (lrg_groom_motion_move_mesh (motion, mesh, LRG_GROOM_DETAIL_FULL, 1.0f));
+			share = share_inside (mesh);
+			g_test_message ("%s, %s: %.2f %% of the hair is in the head", wet == 1 ? "wet" : "dry", windy == 1 ? "8 m/s" : "still", 100.0 * share);
+			g_assert_cmpfloat (share, <, 0.02);
+		}
+	}
+	/* the wind is over: it comes back */
+	lrg_groom_motion_set_water (motion, NULL);
+	lrg_groom_motion_set_wind (motion, 0.0f, 0.0f, 0.0f);
+	for (i = 0; i < 300; i++)
+		lrg_groom_motion_step (motion, m, 1.0 / 60.0);
+	g_test_message ("still again: tips %.1f mm from where they rest", 1000.0 * lag (motion));
+	g_assert_cmpfloat (lag (motion), <, 0.03);
+}
+
 int
 main (int    argc,
       char **argv)
@@ -491,5 +618,7 @@ main (int    argc,
 	g_test_add_func ("/groom-motion/swing", test_swing);
 	g_test_add_func ("/groom-motion/wind", test_wind);
 	g_test_add_func ("/groom-motion/more", test_more);
+	g_test_add_func ("/groom-motion/kinds", test_kinds);
+	g_test_add_func ("/groom-motion/outside", test_outside);
 	return g_test_run ();
 }
