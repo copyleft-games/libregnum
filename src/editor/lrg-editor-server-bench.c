@@ -49,9 +49,10 @@ fail (GError       **error,
 }
 
 /* what the test bench is asked for besides: each parameter that is not one of @known is
- * an option, "thickness": "4 mm" */
+ * an option, "thickness": "4 mm"; for @kind alone when that is said */
 static gboolean
 set_options (LrgSubstanceBench   *bench,
+             const gchar         *kind,
              JsonObject          *params,
              const gchar *const  *known,
              GError             **error)
@@ -63,6 +64,7 @@ set_options (LrgSubstanceBench   *bench,
 	{
 		JsonNode         *node = json_object_get_member (params, m->data);
 		g_autofree gchar *text = NULL;
+		g_autofree gchar *name = NULL;
 		g_autoptr(GError) local = NULL;
 
 		if (g_strv_contains (known, m->data))
@@ -77,7 +79,9 @@ set_options (LrgSubstanceBench   *bench,
 		}
 		else
 			return sp_bad (error, m->data, "a number or a text with a unit");
-		if (!lrg_substance_bench_set (bench, m->data, text, &local))
+		if (kind != NULL && strchr (m->data, '.') == NULL && lrg_substance_test_describe_option (kind, m->data, NULL, NULL, NULL, NULL) != NULL)
+			name = g_strdup_printf ("%s.%s", kind, (const gchar *) m->data);
+		if (!lrg_substance_bench_set (bench, name != NULL ? name : m->data, text, &local))
 		{
 			fail (error, local);
 			return FALSE;
@@ -295,7 +299,7 @@ m_tests (LrgEditorServer  *server,
          GError          **error)
 {
 	g_autoptr(LrgSubstanceBench) bench = lrg_substance_bench_new ();
-	g_auto(GStrv)                kinds = lrg_substance_test_list_kinds ();
+	g_auto(GStrv)                kinds = lrg_substance_test_list_group (NULL);
 	JsonObject                  *o = json_object_new ();
 	JsonArray                   *a = json_array_new ();
 	guint                        i;
@@ -336,25 +340,44 @@ m_tests (LrgEditorServer  *server,
 			json_array_add_object_element (list, q);
 		}
 		json_object_set_array_member (r, "options", list);
+		json_object_set_string_member (r, "group", lrg_substance_test_get_group (kinds[i]));
+		{
+			g_auto(GStrv)  presets = lrg_substance_test_list_presets (kinds[i]);
+			JsonArray     *begin = json_array_new ();
+
+			for (k = 0; presets[k] != NULL; k++)
+			{
+				JsonObject  *q = json_object_new ();
+				const gchar *material;
+				const gchar *settings = lrg_substance_test_describe_preset (kinds[i], presets[k], &material);
+
+				json_object_set_string_member (q, "preset", presets[k]);
+				json_object_set_string_member (q, "material", material);
+				json_object_set_string_member (q, "settings", settings);
+				json_array_add_object_element (begin, q);
+			}
+			json_object_set_array_member (r, "presets", begin);
+		}
 		json_array_add_object_element (a, r);
 	}
 	json_object_set_array_member (o, "tests", a);
 	return sp_node (o);
 }
 
-/* substance.test {test, material, against-each-other: materials with commas, points?, wav?, OPTION: ...} */
+/* substance.test {test, material: materials with commas, or preset, points?, wav?, OPTION: ...} */
 static JsonNode *
 m_test (LrgEditorServer  *server,
         JsonObject       *params,
         gpointer          user_data,
         GError          **error)
 {
-	static const gchar *const    known[] = { "test", "material", "points", "wav", NULL };
+	static const gchar *const    known[] = { "test", "material", "preset", "points", "wav", NULL };
 	static const gchar *const    exts[] = { ".wav", NULL };
 	g_autoptr(LrgSubstanceBench) bench = lrg_substance_bench_new ();
 	LrgSubstanceLibrary         *library = editor_bench_library (lrg_editor_server_get_project_dir (server));
 	const gchar                 *kind;
-	const gchar                 *materials;
+	const gchar                 *materials = NULL;
+	const gchar                 *preset = NULL;
 	g_autofree gchar            *wav = NULL;
 	g_auto(GStrv)                names = NULL;
 	gint                         points = 60;
@@ -363,8 +386,24 @@ m_test (LrgEditorServer  *server,
 	guint                        i;
 	guint                        k;
 
-	if (!sp_str (params, "test", TRUE, &kind, error) || !sp_str (params, "material", TRUE, &materials, error) || !sp_int (params, "points", 0, 4096, &points, error)
-	    || !sp_out_file (server, params, "wav", FALSE, exts, &wav, error) || !set_options (bench, params, known, error))
+	if (!sp_str (params, "test", TRUE, &kind, error) || !sp_str (params, "preset", FALSE, &preset, error) || !sp_str (params, "material", preset == NULL, &materials, error) || !sp_int (params, "points", 0, 4096, &points, error)
+	    || !sp_out_file (server, params, "wav", FALSE, exts, &wav, error))
+		return NULL;
+	if (preset != NULL)
+	{
+		g_autoptr(GError) local = NULL;
+		LrgSubstance     *s = lrg_substance_bench_use_preset (bench, kind, preset, &local);
+
+		if (s == NULL)
+		{
+			fail (error, local);
+			return NULL;
+		}
+		if (materials == NULL)
+			materials = lrg_substance_get_name (s);
+	}
+	/* what is said beside a preset counts more than that */
+	if (!set_options (bench, preset != NULL ? kind : NULL, params, known, error))
 		return NULL;
 	names = g_strsplit (materials, ",", -1);
 	if (g_strv_length (names) > MOST_AT_ONCE)
@@ -430,7 +469,7 @@ m_report (LrgEditorServer  *server,
 	g_autoptr(GError)            local = NULL;
 	JsonObject                  *o;
 
-	if (s == NULL || !sp_out_file (server, params, "output", FALSE, exts, &output, error) || !set_options (bench, params, known, error))
+	if (s == NULL || !sp_out_file (server, params, "output", FALSE, exts, &output, error) || !set_options (bench, NULL, params, known, error))
 		return NULL;
 	lrg_substance_bench_set_patience (bench, EDITOR_BENCH_PATIENCE);
 	text = lrg_substance_bench_report (bench, s);
@@ -466,7 +505,7 @@ m_guesses (LrgEditorServer  *server,
 		return NULL;
 	if (kind != NULL && lrg_substance_test_describe_kind (kind, NULL) == NULL)
 	{
-		g_auto(GStrv)     kinds = lrg_substance_test_list_kinds ();
+		g_auto(GStrv)     kinds = lrg_substance_test_list_group (NULL);
 		g_autofree gchar *all = g_strjoinv (", ", kinds);
 		g_autofree gchar *one = g_strconcat ("one of ", all, NULL);
 

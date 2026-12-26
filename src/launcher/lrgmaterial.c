@@ -45,11 +45,13 @@ print_help (void)
 	         "  --json          numbers and curves as JSON\n"
 	         "  --wav=FILE      the sound of strike\n"
 	         "  --held          end with 1 when a piece did not stay whole\n"
+	         "  --preset=NAME   begin with one of those that \"lrgmaterial tests\" lists\n"
 	         "\n"
 	         "Examples:\n"
 	         "  lrgmaterial new \"Sea glass\" window-glass materials\n"
 	         "  lrgmaterial test bend sea-glass window-glass thickness=4mm load=\"5 kg\"\n"
 	         "  lrgmaterial test drop oak floor=concrete height=\"2 m\" --held\n"
+	         "  lrgmaterial test cushion --preset=\"Pillow of down, 600 g\" push=\"200 N\"\n"
 	         "  lrgmaterial report materials/sea-glass.material.yaml > sea-glass.org\n");
 }
 
@@ -111,12 +113,17 @@ is_option (const gchar *text)
 	return equals != NULL && equals > text && (slash == NULL || slash > equals);
 }
 
+/* @kind: (nullable): the test that is run: a preset speaks for one test alone, and what is
+ * typed has to count more */
 static gboolean
 set_option (LrgSubstanceBench *bench,
+            const gchar       *kind,
             const gchar       *text)
 {
 	const gchar       *equals = strchr (text, '=');
-	g_autofree gchar  *name = g_strndup (text, (gsize) (equals - text));
+	g_autofree gchar  *typed = g_strndup (text, (gsize) (equals - text));
+	const gboolean     own = kind != NULL && strchr (typed, '.') == NULL && lrg_substance_test_describe_option (kind, typed, NULL, NULL, NULL, NULL) != NULL;
+	g_autofree gchar  *name = own ? g_strdup_printf ("%s.%s", kind, typed) : g_strdup (typed);
 	g_autoptr(GError)  error = NULL;
 
 	if (lrg_substance_bench_set (bench, name, equals + 1, &error))
@@ -143,6 +150,7 @@ do_test (int    argc,
 {
 	g_autoptr(LrgSubstanceBench) bench = lrg_substance_bench_new ();
 	const gchar                 *wav = NULL;
+	LrgSubstance                *of_preset = NULL;
 	gboolean                     json = FALSE;
 	gboolean                     must_hold = FALSE;
 	guint                        done = 0;
@@ -162,23 +170,38 @@ do_test (int    argc,
 			must_hold = TRUE;
 		else if (g_str_has_prefix (argv[i], "--wav="))
 			wav = argv[i] + 6;
+		else if (g_str_has_prefix (argv[i], "--preset="))
+		{
+			g_autoptr(GError) error = NULL;
+
+			/* what is said behind it counts more */
+			of_preset = lrg_substance_bench_use_preset (bench, argv[2], argv[i] + 9, &error);
+			if (of_preset == NULL)
+			{
+				g_printerr ("%s\n", error->message);
+				return 2;
+			}
+		}
 		else if (g_str_has_prefix (argv[i], "--"))
 		{
 			g_printerr ("lrgmaterial test: there is no option \"%s\"; see lrgmaterial --help\n", argv[i]);
 			return 2;
 		}
-		else if (is_option (argv[i]) && !set_option (bench, argv[i]))
+		else if (is_option (argv[i]) && !set_option (bench, argv[2], argv[i]))
 			return 2;
 	}
-	for (i = 3; i < argc; i++)
+	/* once more for the material of the preset, when nobody names another */
+	for (i = 3; i < argc + 1; i++)
 	{
 		g_autoptr(GError)           error = NULL;
 		g_autoptr(LrgSubstanceTest) test = NULL;
 		LrgSubstance               *substance;
 
-		if (g_str_has_prefix (argv[i], "--") || is_option (argv[i]))
+		if (i == argc && (of_preset == NULL || done > 0))
+			break;
+		if (i < argc && (g_str_has_prefix (argv[i], "--") || is_option (argv[i])))
 			continue;
-		substance = find (argv[i]);
+		substance = i < argc ? find (argv[i]) : of_preset;
 		if (substance == NULL)
 			return 2;
 		test = lrg_substance_bench_run (bench, argv[2], substance, &error);
@@ -254,7 +277,7 @@ do_report (int    argc,
 			g_printerr ("lrgmaterial report: \"%s\" is no option of a test, such as thickness=4mm\n", argv[i]);
 			return 2;
 		}
-		if (!set_option (bench, argv[i]))
+		if (!set_option (bench, NULL, argv[i]))
 			return 2;
 	}
 	substance = find (argv[2]);
@@ -382,7 +405,7 @@ static int
 do_tests (void)
 {
 	g_autoptr(LrgSubstanceBench) bench = lrg_substance_bench_new ();
-	g_auto(GStrv)                kinds = lrg_substance_test_list_kinds ();
+	g_auto(GStrv)                kinds = lrg_substance_test_list_group (NULL);
 	guint                        i;
 	guint                        k;
 
@@ -400,6 +423,17 @@ do_tests (void)
 			g_autofree gchar *value = lrg_substance_bench_get_word (bench, kinds[i], options[k]);
 
 			g_print ("  %-14s %-12s %s%s%s\n", options[k], value, about, choices != NULL ? ": " : "", choices != NULL ? choices : "");
+		}
+		{
+			g_auto(GStrv) presets = lrg_substance_test_list_presets (kinds[i]);
+
+			for (k = 0; presets[k] != NULL; k++)
+			{
+				const gchar *material;
+				const gchar *settings = lrg_substance_test_describe_preset (kinds[i], presets[k], &material);
+
+				g_print ("  --preset=\"%s\": %s; %s\n", presets[k], material, settings);
+			}
 		}
 	}
 	return 0;

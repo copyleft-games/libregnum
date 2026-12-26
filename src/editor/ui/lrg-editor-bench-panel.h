@@ -32,6 +32,8 @@ G_BEGIN_DECLS
  * @LRG_EDITOR_BENCH_PAGE_VALUES: all numbers of a material, to be changed
  * @LRG_EDITOR_BENCH_PAGE_CHART: two properties of all materials against each other
  * @LRG_EDITOR_BENCH_PAGE_SWITCHES: the parts of the material system
+ * @LRG_EDITOR_BENCH_PAGE_SOFT: what is made of soft materials: cushions, rods, mattresses,
+ *   hair, coats and people who are pushed.  Since: 0.39
  *
  * The pages of the test bench.
  *
@@ -42,7 +44,8 @@ typedef enum
 	LRG_EDITOR_BENCH_PAGE_TESTS,
 	LRG_EDITOR_BENCH_PAGE_VALUES,
 	LRG_EDITOR_BENCH_PAGE_CHART,
-	LRG_EDITOR_BENCH_PAGE_SWITCHES
+	LRG_EDITOR_BENCH_PAGE_SWITCHES,
+	LRG_EDITOR_BENCH_PAGE_SOFT
 } LrgEditorBenchPage;
 
 LRG_AVAILABLE_IN_ALL
@@ -147,6 +150,23 @@ LRG_AVAILABLE_IN_ALL
 gboolean lrg_editor_bench_panel_set_option (LrgEditorBenchPanel  *self,
                                             const gchar          *option,
                                             const gchar          *value,
+                                            GError              **error);
+
+/**
+ * lrg_editor_bench_panel_use_preset:
+ * @self: an #LrgEditorBenchPanel
+ * @preset: one of lrg_substance_test_list_presets() of the test that is chosen
+ * @error: (nullable): return location for a #GError
+ *
+ * Puts the material of the preset on the bench and sets all options as it has them.
+ *
+ * Returns: %FALSE with @error set when there is no such preset
+ *
+ * Since: 0.39
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_editor_bench_panel_use_preset (LrgEditorBenchPanel  *self,
+                                            const gchar          *preset,
                                             GError              **error);
 
 /**

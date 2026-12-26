@@ -688,13 +688,93 @@ void lrg_substance_test_register_word (const gchar *kind,
 /**
  * lrg_substance_test_list_kinds:
  *
- * Returns: (transfer full) (array zero-terminated=1): the names of all tests, in the
- *   order they were registered
+ * Returns: (transfer full) (array zero-terminated=1): the names of all tests of a piece of
+ *   material, in the order they were registered; those of another group, such as "soft", are
+ *   in lrg_substance_test_list_group()
  *
  * Since: 0.38
  */
 LRG_AVAILABLE_IN_ALL
 gchar ** lrg_substance_test_list_kinds (void);
+
+/**
+ * lrg_substance_test_set_group:
+ * @kind: a test that was registered
+ * @group: "material", which every test is of at first: it is in reports and in the search for
+ *   guesses, and tried with every material; "soft" for things that are made of one: pillows,
+ *   rods, hair, coats and people; or another name
+ *
+ * Since: 0.39
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_substance_test_set_group (const gchar *kind,
+                                   const gchar *group);
+
+/**
+ * lrg_substance_test_get_group:
+ * @kind: a test
+ *
+ * Returns: (transfer none) (nullable): its group, %NULL when there is no such test
+ *
+ * Since: 0.39
+ */
+LRG_AVAILABLE_IN_ALL
+const gchar * lrg_substance_test_get_group (const gchar *kind);
+
+/**
+ * lrg_substance_test_list_group:
+ * @group: (nullable): a group, or %NULL for the tests of all
+ *
+ * Returns: (transfer full) (array zero-terminated=1): the names of its tests, in the order
+ *   they were registered
+ *
+ * Since: 0.39
+ */
+LRG_AVAILABLE_IN_ALL
+gchar ** lrg_substance_test_list_group (const gchar *group);
+
+/**
+ * lrg_substance_test_register_preset:
+ * @kind: a test that was registered
+ * @preset: what it is, for people: "Pillow of down, 600 g"
+ * @material: the name of the material it is for
+ * @settings: options and what they are set to: "mass=600 g; shape=pillow"
+ *
+ * Something to begin with.  One of the same name is replaced.
+ *
+ * Since: 0.39
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_substance_test_register_preset (const gchar *kind,
+                                         const gchar *preset,
+                                         const gchar *material,
+                                         const gchar *settings);
+
+/**
+ * lrg_substance_test_list_presets:
+ * @kind: a test
+ *
+ * Returns: (transfer full) (array zero-terminated=1): what there is to begin with
+ *
+ * Since: 0.39
+ */
+LRG_AVAILABLE_IN_ALL
+gchar ** lrg_substance_test_list_presets (const gchar *kind);
+
+/**
+ * lrg_substance_test_describe_preset:
+ * @kind: a test
+ * @preset: one of its presets, in any case of letters
+ * @out_material: (out) (optional) (nullable) (transfer none): the material it is for
+ *
+ * Returns: (transfer none) (nullable): its settings, %NULL when there is no such preset
+ *
+ * Since: 0.39
+ */
+LRG_AVAILABLE_IN_ALL
+const gchar * lrg_substance_test_describe_preset (const gchar  *kind,
+                                                  const gchar  *preset,
+                                                  const gchar **out_material);
 
 /**
  * lrg_substance_test_describe_kind:

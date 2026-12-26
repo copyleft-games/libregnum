@@ -858,12 +858,26 @@ option_free (gpointer data)
 	g_free (self);
 }
 
+/* what a test is of when nobody says otherwise */
+#define GROUP "material"
+
 static void
 let_go (SubstanceTestKind *self)
 {
 	if (self->destroy != NULL)
 		self->destroy (self->user_data);
 	self->destroy = NULL;
+}
+
+static void
+preset_free (gpointer data)
+{
+	SubstanceTestPreset *self = data;
+
+	g_free (self->name);
+	g_free (self->material);
+	g_free (self->settings);
+	g_free (self);
 }
 
 static void
@@ -875,7 +889,9 @@ kind_free (gpointer data)
 	g_free (self->name);
 	g_free (self->title);
 	g_free (self->meaning);
+	g_free (self->group);
 	g_ptr_array_unref (self->options);
+	g_ptr_array_unref (self->presets);
 	g_free (self);
 }
 
@@ -933,6 +949,8 @@ lrg_substance_test_register (const gchar          *kind,
 		self = g_new0 (SubstanceTestKind, 1);
 		self->name = g_strdup (kind);
 		self->options = g_ptr_array_new_with_free_func (option_free);
+		self->presets = g_ptr_array_new_with_free_func (preset_free);
+		self->group = g_strdup (GROUP);
 		g_ptr_array_add (kinds, self);
 	}
 	else
@@ -1014,13 +1032,107 @@ lrg_substance_test_register_word (const gchar *kind,
 gchar **
 lrg_substance_test_list_kinds (void)
 {
+	return lrg_substance_test_list_group (GROUP);
+}
+
+void
+lrg_substance_test_set_group (const gchar *kind,
+                              const gchar *group)
+{
+	SubstanceTestKind *self;
+
+	g_return_if_fail (kind != NULL && _lrg_substance_name_is_good (group));
+	self = (SubstanceTestKind *) _lrg_substance_test_find_kind (kind);
+	g_return_if_fail (self != NULL);
+	g_set_str (&self->group, group);
+}
+
+const gchar *
+lrg_substance_test_get_group (const gchar *kind)
+{
+	const SubstanceTestKind *self = _lrg_substance_test_find_kind (kind);
+
+	return self != NULL ? self->group : NULL;
+}
+
+gchar **
+lrg_substance_test_list_group (const gchar *group)
+{
 	GPtrArray *all = all_kinds ();
 	gchar    **names = g_new0 (gchar *, all->len + 1u);
 	guint      i;
+	guint      n = 0;
 
 	for (i = 0; i < all->len; i++)
-		names[i] = g_strdup (((SubstanceTestKind *) g_ptr_array_index (all, i))->name);
+	{
+		const SubstanceTestKind *self = g_ptr_array_index (all, i);
+
+		if (group == NULL || strcmp (self->group, group) == 0)
+			names[n++] = g_strdup (self->name);
+	}
 	return names;
+}
+
+void
+lrg_substance_test_register_preset (const gchar *kind,
+                                    const gchar *preset,
+                                    const gchar *material,
+                                    const gchar *settings)
+{
+	const SubstanceTestKind *self;
+	SubstanceTestPreset     *one = NULL;
+	guint                    i;
+
+	g_return_if_fail (kind != NULL && preset != NULL && *preset != '\0' && material != NULL && settings != NULL);
+	self = _lrg_substance_test_find_kind (kind);
+	g_return_if_fail (self != NULL);
+	for (i = 0; i < self->presets->len && one == NULL; i++)
+		if (strcmp (((SubstanceTestPreset *) g_ptr_array_index (self->presets, i))->name, preset) == 0)
+			one = g_ptr_array_index (self->presets, i);
+	if (one == NULL)
+	{
+		one = g_new0 (SubstanceTestPreset, 1);
+		one->name = g_strdup (preset);
+		g_ptr_array_add (self->presets, one);
+	}
+	g_set_str (&one->material, material);
+	g_set_str (&one->settings, settings);
+}
+
+gchar **
+lrg_substance_test_list_presets (const gchar *kind)
+{
+	const SubstanceTestKind *self = _lrg_substance_test_find_kind (kind);
+	const guint              n = self != NULL ? self->presets->len : 0;
+	gchar                  **names = g_new0 (gchar *, n + 1u);
+	guint                    i;
+
+	for (i = 0; i < n; i++)
+		names[i] = g_strdup (((SubstanceTestPreset *) g_ptr_array_index (self->presets, i))->name);
+	return names;
+}
+
+const gchar *
+lrg_substance_test_describe_preset (const gchar  *kind,
+                                    const gchar  *preset,
+                                    const gchar **out_material)
+{
+	const SubstanceTestKind *self = _lrg_substance_test_find_kind (kind);
+	guint                    i;
+
+	if (out_material != NULL)
+		*out_material = NULL;
+	for (i = 0; self != NULL && preset != NULL && i < self->presets->len; i++)
+	{
+		const SubstanceTestPreset *one = g_ptr_array_index (self->presets, i);
+
+		if (g_ascii_strcasecmp (one->name, preset) != 0)
+			continue;
+		if (out_material != NULL)
+			*out_material = one->material;
+		return one->settings;
+	}
+	return NULL;
 }
 
 const gchar *

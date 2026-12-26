@@ -49,14 +49,17 @@
 #include "../../ui/lrg-wrap-box.h"
 
 #define PANEL_KEY  "lrg-editor-bench-panel"
-#define N_PAGES    (4u)
+#define N_PAGES    (5u)
+#define SOFT       "soft"
 #define MOST_USERS (6u)
 #define SIDE_FROM  (560.0f)       /* from this width on the list stands beside the page */
 #define TWO_FROM   (680.0f)       /* and from this width of a page it has two columns */
 #define SETTLE     (0.35)         /* s without a change until a slider's value is written */
 
-static const gchar *const page_names[N_PAGES] = { "tests", "values", "chart", "switches" };
-static const gchar *const page_labels[N_PAGES] = { "Tests", "Values", "Chart", "Switches" };
+static const gchar *const page_names[N_PAGES] = { "tests", "values", "chart", "switches", "soft" };
+static const gchar *const page_labels[N_PAGES] = { "Tests", "Values", "Chart", "Switches", "Soft Things" };
+/* as they stand in a row: soft things beside the other tests, whose widgets they use */
+static const guint page_order[N_PAGES] = { LRG_EDITOR_BENCH_PAGE_TESTS, LRG_EDITOR_BENCH_PAGE_SOFT, LRG_EDITOR_BENCH_PAGE_VALUES, LRG_EDITOR_BENCH_PAGE_CHART, LRG_EDITOR_BENCH_PAGE_SWITCHES };
 
 /* Pairs of properties that say something together, after M. F. Ashby's charts. */
 static const struct
@@ -150,6 +153,9 @@ struct _LrgEditorBenchPanel
 	guint                n_slots;
 	guint                current;
 	gchar               *kind;            /* of the test */
+	gchar               *kept_kind[2];    /* of the pages Tests and Soft Things while they are not seen */
+	gchar              **kept[2];         /* and what lay there; nullable */
+	gchar               *preset;          /* that was chosen last and still holds; nullable */
 	gchar               *kind_of_options; /* whose options are shown */
 	gdouble              tested_at;       /* K, as the field for it says */
 
@@ -277,6 +283,7 @@ lrg_editor_bench_page_get_type (void)
 			{ LRG_EDITOR_BENCH_PAGE_VALUES, "LRG_EDITOR_BENCH_PAGE_VALUES", "values" },
 			{ LRG_EDITOR_BENCH_PAGE_CHART, "LRG_EDITOR_BENCH_PAGE_CHART", "chart" },
 			{ LRG_EDITOR_BENCH_PAGE_SWITCHES, "LRG_EDITOR_BENCH_PAGE_SWITCHES", "switches" },
+			{ LRG_EDITOR_BENCH_PAGE_SOFT, "LRG_EDITOR_BENCH_PAGE_SOFT", "soft" },
 			{ 0, NULL, NULL }
 		};
 
@@ -295,6 +302,26 @@ static void on_point (EditorPlot *plot,
 /* ==========================================================================
  * What is on the bench
  * ========================================================================== */
+
+static gboolean
+is_soft (LrgEditorBenchPanel *self)
+{
+	return g_strcmp0 (lrg_substance_test_get_group (self->kind), SOFT) == 0;
+}
+
+/* the tests that stand beside the one that is chosen */
+static gchar **
+list_beside (LrgEditorBenchPanel *self)
+{
+	return is_soft (self) ? lrg_substance_test_list_group (SOFT) : lrg_substance_test_list_kinds ();
+}
+
+/* the pages that share the widgets of the tests */
+static gboolean
+shows_tests (LrgEditorBenchPanel *self)
+{
+	return self->page == LRG_EDITOR_BENCH_PAGE_TESTS || self->page == LRG_EDITOR_BENCH_PAGE_SOFT;
+}
 
 /* "Window glass (float, soda-lime)" is "Window glass" on a button */
 static gchar *
@@ -944,6 +971,20 @@ sync_slots (LrgEditorBenchPanel *self)
  * Tests
  * ========================================================================== */
 
+/* Another test of the same page.  What lies under a pillow test is no floor to push somebody
+ * on: a soft test that cannot be done with what is there begins with its first preset. */
+static void
+choose_kind (LrgEditorBenchPanel *self,
+             const gchar         *kind)
+{
+	g_auto(GStrv) presets = lrg_substance_test_list_presets (kind);
+
+	g_set_str (&self->kind, kind);
+	g_clear_pointer (&self->preset, g_free);
+	if (is_soft (self) && presets[0] != NULL)
+		(void) lrg_editor_bench_panel_use_preset (self, presets[0], NULL);
+}
+
 static void
 on_kind (LrgWidget *chip,
          gpointer   user_data)
@@ -953,7 +994,7 @@ on_kind (LrgWidget *chip,
 
 	if (g_strcmp0 (kind, self->kind) == 0)
 		return;
-	g_set_str (&self->kind, kind);
+	choose_kind (self, kind);
 	self->curve = 0;
 	self->stale_tests = TRUE;
 	self->play = TRUE;
@@ -1032,7 +1073,7 @@ on_kind_listed (LrgComboBox *box,
                 gpointer     user_data)
 {
 	LrgEditorBenchPanel *self = user_data;
-	g_auto(GStrv)        kinds = lrg_substance_test_list_kinds ();
+	g_auto(GStrv)        kinds = list_beside (self);
 	const gint           at = lrg_combo_box_get_selected (box);
 
 	if (self->syncing || at < 0 || (guint) at >= g_strv_length (kinds) || strcmp (kinds[at], self->kind) == 0)
@@ -1049,6 +1090,19 @@ on_more_options (LrgWidget *chip,
 	self->more_options = !self->more_options;
 	g_clear_pointer (&self->kind_of_options, g_free);
 	self->stale_tests = TRUE;
+}
+
+static void
+on_preset (LrgComboBox *box,
+           gpointer     user_data)
+{
+	LrgEditorBenchPanel *self = user_data;
+	g_autoptr(GError)    error = NULL;
+
+	if (self->syncing || lrg_combo_box_get_selected (box) < 1)
+		return;
+	if (!lrg_editor_bench_panel_use_preset (self, lrg_combo_box_get_selected_text (box), &error))
+		tell (self, error);
 }
 
 static void
@@ -1073,7 +1127,7 @@ build_options (LrgEditorBenchPanel *self)
 	{
 		/* the tests in one line instead of two or three */
 		LrgComboBox   *box = lrg_combo_box_new ();
-		g_auto(GStrv)  kinds = lrg_substance_test_list_kinds ();
+		g_auto(GStrv)  kinds = list_beside (self);
 
 		lrg_widget_set_name (LRG_WIDGET (box), "bench-kind-list");
 		for (i = 0; kinds[i] != NULL; i++)
@@ -1084,6 +1138,30 @@ build_options (LrgEditorBenchPanel *self)
 		}
 		g_signal_connect (box, "changed", G_CALLBACK (on_kind_listed), self);
 		add_to (self->options, box);
+	}
+	{
+		g_auto(GStrv) presets = lrg_substance_test_list_presets (self->kind);
+
+		if (presets[0] != NULL)
+		{
+			LrgComboBox *box = lrg_combo_box_new ();
+			LrgWidget   *pair = add_to (self->options, new_box (LRG_WIDGET (lrg_hbox_new ()), "bench-pair"));
+
+			lrg_widget_set_name (LRG_WIDGET (box), "bench-preset");
+			lrg_widget_set_min_size (LRG_WIDGET (box), scale_of (self) * 210.0f, 0.0f);
+			/* what was changed by hand is none of them */
+			lrg_combo_box_append (box, "...");
+			lrg_combo_box_set_selected (box, 0);
+			for (i = 0; presets[i] != NULL; i++)
+			{
+				lrg_combo_box_append (box, presets[i]);
+				if (g_strcmp0 (presets[i], self->preset) == 0)
+					lrg_combo_box_set_selected (box, (gint) i + 1);
+			}
+			g_signal_connect (box, "changed", G_CALLBACK (on_preset), self);
+			add_to (pair, new_label ("Begin with"));
+			add_to (pair, box);
+		}
 	}
 	names = lrg_substance_test_list_options (self->kind);
 	for (i = 0; names[i] != NULL; i++)
@@ -1132,7 +1210,7 @@ build_options (LrgEditorBenchPanel *self)
 		else
 		{
 			/* a speed of 0 stands for that of the gun */
-			const gboolean own_speed = unit != NULL && strcmp (names[i], "speed") == 0 && lrg_substance_bench_get_number (self->bench, self->kind, names[i]) == 0.0;
+			const gboolean own_speed = unit != NULL && strcmp (names[i], "speed") == 0 && strcmp (self->kind, "shoot") == 0 && lrg_substance_bench_get_number (self->bench, self->kind, names[i]) == 0.0;
 			LrgTextInput  *input = new_input (widget, own_speed ? "as shot" : unit != NULL ? "a number" : "a material", scale_of (self) * (unit != NULL ? 78.0f : 100.0f));
 
 			lrg_text_input_set_text (input, own_speed ? "" : value);
@@ -1326,14 +1404,20 @@ run_tests (LrgEditorBenchPanel *self)
 	if (lrg_substance_test_describe_kind (self->kind, &meaning) == NULL)
 	{
 		/* a game took it away */
-		g_auto(GStrv) kinds = lrg_substance_test_list_kinds ();
+		g_auto(GStrv) kinds = self->page == LRG_EDITOR_BENCH_PAGE_SOFT ? lrg_substance_test_list_group (SOFT) : lrg_substance_test_list_kinds ();
 
 		g_set_str (&self->kind, kinds[0] != NULL ? kinds[0] : "bend");
 		(void) lrg_substance_test_describe_kind (self->kind, &meaning);
 	}
 	build_options (self);
 	for (i = 0; i < self->kind_chips->len; i++)
-		editor_chip_set_checked (g_ptr_array_index (self->kind_chips, i), g_strcmp0 (g_object_get_data (g_ptr_array_index (self->kind_chips, i), "bench-kind"), self->kind) == 0);
+	{
+		LrgWidget   *chip = g_ptr_array_index (self->kind_chips, i);
+		const gchar *kind = g_object_get_data (G_OBJECT (chip), "bench-kind");
+
+		editor_chip_set_checked (chip, g_strcmp0 (kind, self->kind) == 0);
+		show (chip, (g_strcmp0 (lrg_substance_test_get_group (kind), SOFT) == 0) == is_soft (self));
+	}
 	editor_bench_note_set (self->kind_note, meaning != NULL ? meaning : "", LRG_THEME_COLOR_TEXT_MUTED);
 	for (i = 0; i < EDITOR_BENCH_MOST; i++)
 	{
@@ -2482,7 +2566,7 @@ static void
 build_tests (LrgEditorBenchPanel *self,
              LrgWidget           *page)
 {
-	g_auto(GStrv) kinds = lrg_substance_test_list_kinds ();
+	g_auto(GStrv) kinds = lrg_substance_test_list_group (NULL);
 	LrgWidget    *first;
 	LrgWidget    *says;
 	guint         i;
@@ -2715,9 +2799,10 @@ build (LrgEditorBenchPanel *self)
 	self->top = new_box (LRG_WIDGET (lrg_hbox_new ()), "bench-top");
 	for (i = 0; i < N_PAGES; i++)
 	{
-		g_autofree gchar *name = g_strdup_printf ("bench-page-%s", page_names[i]);
+		const guint       page = page_order[i];
+		g_autofree gchar *name = g_strdup_printf ("bench-page-%s", page_names[page]);
 
-		self->page_chips[i] = add_to (self->top, new_chip (name, LRG_ICON_NONE, page_labels[i], on_page, self));
+		self->page_chips[page] = add_to (self->top, new_chip (name, LRG_ICON_NONE, page_labels[page], on_page, self));
 	}
 	self->play_chip = add_to (self->top, new_chip ("bench-play", LRG_ICON_PLAY, "Again", on_play, self));
 	self->hear_chip = add_to (self->top, new_chip ("bench-hear", LRG_ICON_INFO, "Hear It", on_hear, self));
@@ -2764,11 +2849,12 @@ build (LrgEditorBenchPanel *self)
 	lrg_widget_set_name (self->scroll, "bench-scroll");
 	lrg_scroll_box_set_hscroll (LRG_SCROLL_BOX (self->scroll), FALSE);
 	self->content = new_box (LRG_WIDGET (lrg_vbox_new ()), "bench-content");
-	for (i = 0; i < N_PAGES; i++)
+	for (i = 0; i < LRG_EDITOR_BENCH_PAGE_SOFT; i++)
 	{
 		self->pages[i] = add_to (self->content, new_box (LRG_WIDGET (lrg_vbox_new ()), page_names[i]));
 		lrg_container_set_spacing (LRG_CONTAINER (self->pages[i]), 8.0f);
 	}
+	self->pages[LRG_EDITOR_BENCH_PAGE_SOFT] = self->pages[LRG_EDITOR_BENCH_PAGE_TESTS];
 	build_tests (self, self->pages[0]);
 	build_values (self, self->pages[1]);
 	build_chart (self, self->pages[2]);
@@ -2824,10 +2910,11 @@ refresh (LrgEditorBenchPanel *self)
 		drop_gone (self);
 	for (i = 0; i < N_PAGES; i++)
 	{
-		show (self->pages[i], i == (guint) self->page);
+		if (i != LRG_EDITOR_BENCH_PAGE_SOFT)
+			show (self->pages[i], self->pages[i] == self->pages[self->page]);
 		editor_chip_set_checked (self->page_chips[i], i == (guint) self->page);
 	}
-	show (self->play_chip, self->page == LRG_EDITOR_BENCH_PAGE_TESTS);
+	show (self->play_chip, shows_tests (self));
 	show (self->hear_chip, self->page == LRG_EDITOR_BENCH_PAGE_TESTS);
 	show (self->slots_row, self->page != LRG_EDITOR_BENCH_PAGE_SWITCHES);
 	{
@@ -2862,6 +2949,7 @@ refresh (LrgEditorBenchPanel *self)
 	switch (self->page)
 	{
 	case LRG_EDITOR_BENCH_PAGE_TESTS:
+	case LRG_EDITOR_BENCH_PAGE_SOFT:
 		if (self->stale_tests)
 			run_tests (self);
 		break;
@@ -2922,7 +3010,7 @@ lrg_editor_bench_panel_step (LrgWidget *widget,
 		self->project_seen = now;
 	}
 	refresh (self);
-	if (self->page == LRG_EDITOR_BENCH_PAGE_TESTS && self->curve == 0)
+	if (shows_tests (self) && self->curve == 0)
 		editor_plot_set_playhead (self->plot, editor_piece_get_at (self->slots[self->current].piece));
 	else
 		editor_plot_set_playhead (self->plot, NAN);
@@ -3043,6 +3131,7 @@ lrg_editor_bench_panel_layout_children (LrgContainer *container)
 	switch (self->page)
 	{
 	case LRG_EDITOR_BENCH_PAGE_TESTS:
+	case LRG_EDITOR_BENCH_PAGE_SOFT:
 	{
 		/* above both are the tests and their options, some 120 high.  A picture is as high
 		 * as it is when it fills its width: a bar is long and low, and what is empty above
@@ -3132,6 +3221,12 @@ lrg_editor_bench_panel_finalize (GObject *object)
 	}
 	g_free (self->project);
 	g_free (self->kind);
+	for (i = 0; i < 2; i++)
+	{
+		g_free (self->kept_kind[i]);
+		g_strfreev (self->kept[i]);
+	}
+	g_free (self->preset);
 	g_free (self->kind_of_options);
 	g_free (self->of_node);
 	g_free (self->refused);
@@ -3214,11 +3309,12 @@ m_show (LrgEditorServer  *server,
         gpointer          user_data,
         GError          **error)
 {
-	static const gchar *const  known[] = { "page", "material", "test", "curve", "property", "shows", "x", "y", "scroll", NULL };
+	static const gchar *const  known[] = { "page", "material", "test", "preset", "curve", "property", "shows", "x", "y", "scroll", NULL };
 	LrgEditorApp              *app = LRG_EDITOR_APP (user_data);
 	LrgEditorBenchPanel       *self = panel_of (app);
 	const gchar               *materials = NULL;
 	const gchar               *test = NULL;
+	const gchar               *preset = NULL;
 	const gchar               *property = NULL;
 	const gchar               *shows = NULL;
 	const gchar               *axes[2] = { NULL, NULL };
@@ -3237,11 +3333,18 @@ m_show (LrgEditorServer  *server,
 		sp_bad (error, "page", "of a bench, which is not there");
 		return NULL;
 	}
-	if (!sp_enum (params, "page", LRG_TYPE_EDITOR_BENCH_PAGE, &page, error) || !sp_str (params, "material", FALSE, &materials, error) || !sp_str (params, "test", FALSE, &test, error)
+	if (!sp_enum (params, "page", LRG_TYPE_EDITOR_BENCH_PAGE, &page, error) || !sp_str (params, "material", FALSE, &materials, error) || !sp_str (params, "test", FALSE, &test, error) || !sp_str (params, "preset", FALSE, &preset, error)
 	    || !sp_int (params, "curve", 0, 64, &curve, error) || !sp_str (params, "property", FALSE, &property, error) || !sp_str (params, "shows", FALSE, &shows, error)
 	    || !sp_str (params, "x", FALSE, &axes[0], error) || !sp_str (params, "y", FALSE, &axes[1], error) || !sp_num (params, "scroll", 0.0, 1e6, &scroll, error))
 		return NULL;
 	follow_project (self);
+	/* the page and the test first: they bring materials of their own */
+	if (page >= 0)
+		lrg_editor_bench_panel_set_page (self, (LrgEditorBenchPage) page);
+	if (test != NULL && !lrg_editor_bench_panel_set_test (self, test, &local))
+		return sp_fail (error, local) ? NULL : NULL;
+	if (preset != NULL && !lrg_editor_bench_panel_use_preset (self, preset, &local))
+		return sp_fail (error, local) ? NULL : NULL;
 	if (materials != NULL)
 	{
 		g_auto(GStrv) names = g_strsplit (materials, ",", -1);
@@ -3251,8 +3354,6 @@ m_show (LrgEditorServer  *server,
 		if (!lrg_editor_bench_panel_set_materials (self, (const gchar *const *) names, &local))
 			return sp_fail (error, local) ? NULL : NULL;
 	}
-	if (test != NULL && !lrg_editor_bench_panel_set_test (self, test, &local))
-		return sp_fail (error, local) ? NULL : NULL;
 	members = params != NULL ? json_object_get_members (params) : NULL;
 	for (m = members; m != NULL; m = m->next)
 	{
@@ -3291,8 +3392,6 @@ m_show (LrgEditorServer  *server,
 			self->show = (Show) i;
 			self->stale_values = TRUE;
 		}
-	if (page >= 0)
-		lrg_editor_bench_panel_set_page (self, (LrgEditorBenchPage) page);
 	if (curve >= 0)
 	{
 		self->curve = (guint) curve;
@@ -3381,6 +3480,42 @@ lrg_editor_bench_panel_get_page (LrgEditorBenchPanel *self)
 	return self->page;
 }
 
+/* What is made of soft materials is tested with other materials than what is not: each of the
+ * two pages keeps its own, and its test.  Values, chart and switches go on with what lies
+ * there. */
+static void
+change_page (LrgEditorBenchPanel *self,
+             LrgEditorBenchPage   page)
+{
+	const guint   from = is_soft (self) ? 1u : 0u, to = page == LRG_EDITOR_BENCH_PAGE_SOFT ? 1u : 0u;
+	g_auto(GStrv) names = NULL;
+
+	self->page = page;
+	if (from == to)
+		return;
+	g_set_str (&self->kept_kind[from], self->kind);
+	g_strfreev (self->kept[from]);
+	self->kept[from] = lrg_editor_bench_panel_list_materials (self);
+	g_set_str (&self->kind, self->kept_kind[to] != NULL ? self->kept_kind[to] : to == 1u ? "cushion" : "bend");
+	self->curve = 0;
+	g_clear_pointer (&self->kind_of_options, g_free);
+	g_clear_pointer (&self->doubts, g_ptr_array_unref);
+	self->stale_tests = self->stale_values = TRUE;
+	self->play = TRUE;
+	if (page != LRG_EDITOR_BENCH_PAGE_SOFT && page != LRG_EDITOR_BENCH_PAGE_TESTS)
+		return;
+	names = g_steal_pointer (&self->kept[to]);
+	if (names != NULL && names[0] != NULL && lrg_editor_bench_panel_set_materials (self, (const gchar *const *) names, NULL))
+		return;
+	if (to == 1u)
+	{
+		g_auto(GStrv) presets = lrg_substance_test_list_presets (self->kind);
+
+		if (presets[0] != NULL)
+			(void) lrg_editor_bench_panel_use_preset (self, presets[0], NULL);
+	}
+}
+
 void
 lrg_editor_bench_panel_set_page (LrgEditorBenchPanel *self,
                                  LrgEditorBenchPage   page)
@@ -3391,7 +3526,9 @@ lrg_editor_bench_panel_set_page (LrgEditorBenchPanel *self,
 		return;
 	if (self->held_value != NULL)
 		write_held (self);
-	self->page = page;
+	if (page == LRG_EDITOR_BENCH_PAGE_SOFT)
+		follow_project (self);
+	change_page (self, page);
 	self->generation = 0;
 	if (self->built)
 		lrg_scroll_box_scroll_to (LRG_SCROLL_BOX (self->scroll), 0.0f, 0.0f, FALSE);
@@ -3455,16 +3592,45 @@ lrg_editor_bench_panel_set_test (LrgEditorBenchPanel  *self,
 	follow_project (self);
 	if (lrg_substance_test_describe_kind (kind, NULL) == NULL)
 	{
-		g_auto(GStrv)     kinds = lrg_substance_test_list_kinds ();
+		g_auto(GStrv)     kinds = lrg_substance_test_list_group (NULL);
 		g_autofree gchar *all = g_strjoinv (", ", kinds);
 
 		g_set_error (error, LRG_SUBSTANCE_ERROR, LRG_SUBSTANCE_ERROR_NOT_FOUND, "there is no test \"%s\"; there are %s", kind, all);
 		return FALSE;
 	}
-	g_set_str (&self->kind, kind);
+	/* it is on the other page */
+	if ((g_strcmp0 (lrg_substance_test_get_group (kind), SOFT) == 0) != is_soft (self))
+		lrg_editor_bench_panel_set_page (self, is_soft (self) ? LRG_EDITOR_BENCH_PAGE_TESTS : LRG_EDITOR_BENCH_PAGE_SOFT);
+	if (g_strcmp0 (kind, self->kind) != 0)
+		choose_kind (self, kind);
 	self->curve = 0;
 	self->stale_tests = self->stale_values = TRUE;
 	self->play = TRUE;
+	return TRUE;
+}
+
+gboolean
+lrg_editor_bench_panel_use_preset (LrgEditorBenchPanel  *self,
+                                   const gchar          *preset,
+                                   GError              **error)
+{
+	LrgSubstance *substance;
+
+	g_return_val_if_fail (LRG_IS_EDITOR_BENCH_PANEL (self) && preset != NULL, FALSE);
+	g_return_val_if_fail (error == NULL || *error == NULL, FALSE);
+	follow_project (self);
+	substance = lrg_substance_bench_use_preset (self->bench, self->kind, preset, error);
+	if (substance == NULL)
+		return FALSE;
+	{
+		const gchar *const names[2] = { lrg_substance_get_name (substance), NULL };
+
+		if (!lrg_editor_bench_panel_set_materials (self, names, error))
+			return FALSE;
+	}
+	g_set_str (&self->preset, preset);
+	g_clear_pointer (&self->kind_of_options, g_free);
+	self->stale_tests = TRUE;
 	return TRUE;
 }
 
@@ -3477,8 +3643,15 @@ lrg_editor_bench_panel_set_option (LrgEditorBenchPanel  *self,
 	g_return_val_if_fail (LRG_IS_EDITOR_BENCH_PANEL (self) && option != NULL, FALSE);
 	g_return_val_if_fail (error == NULL || *error == NULL, FALSE);
 	follow_project (self);
-	if (!lrg_substance_bench_set (self->bench, option, value, error))
-		return FALSE;
+	{
+		/* a preset speaks for one test alone, and what is typed counts more */
+		const gboolean    own = strchr (option, '.') == NULL && is_soft (self) && lrg_substance_test_describe_option (self->kind, option, NULL, NULL, NULL, NULL) != NULL;
+		g_autofree gchar *name = own ? g_strdup_printf ("%s.%s", self->kind, option) : g_strdup (option);
+
+		if (!lrg_substance_bench_set (self->bench, name, value, error))
+			return FALSE;
+	}
+	g_clear_pointer (&self->preset, g_free);
 	g_clear_pointer (&self->kind_of_options, g_free);
 	g_clear_pointer (&self->doubts, g_ptr_array_unref);
 	self->stale_tests = self->stale_values = TRUE;

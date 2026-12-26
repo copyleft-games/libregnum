@@ -2021,6 +2021,7 @@ SOURCES := \
 	src/soft/lrg-soft-chain.c \
 	src/soft/lrg-soft-rods.c \
 	src/soft/lrg-soft-cage.c \
+	src/soft/lrg-soft-bench.c \
 	src/soft/lrg-soft-body.c \
 	src/soft/lrg-soft-world.c \
 	src/soft/lrg-soft-spring.c \

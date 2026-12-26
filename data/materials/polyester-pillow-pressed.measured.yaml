@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: measured-curve
+title: Pillow of 600 g of polyester under a disc
+source: US patent 7 682 693, example A
+note: >-
+  A pillow of 600 g in a sheet of 60 x 60 cm under a disc of 201.8 mm, as the presets of the test bench have it. Three points: how high it lay, and how high it was with 30 and 100 N.
+test: cushion
+material: polyester-filling
+x: "height, mm"
+y: "push, N"
+points:
+  - [88, 100]
+  - [144.5, 30]
+  - [195.8, 0]

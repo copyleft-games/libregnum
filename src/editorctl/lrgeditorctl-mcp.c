@@ -1859,11 +1859,11 @@ static const ToolSpec tools[] = {
 	  "\"material\":{\"type\":\"string\",\"description\":\"A name from substance_list, such as oak\"},\"property\":{\"type\":\"string\"},\"value\":{\"type\":[\"string\",\"number\",\"null\"],\"description\":\"As in a file: 2.4 g/cm3, 60 GPa, = 0.6 * hardness; null takes the line out\"}"
 	  ",\"source\":{\"type\":\"string\",\"description\":\"Where the number is from; guess for a guess\"}", "[\"material\",\"property\",\"value\"]" },
 	{ "substance_tests", "substance.tests", TOOL_PASS, TRUE, FALSE,
-	  "The tests of the test bench (pull, press, bend, drop, strike, shoot, soak, scratch and those of the game) with their options, units and usual values.", "", NULL },
+	  "The tests of the test bench (pull, press, bend, drop, strike, shoot, soak, scratch and those of the game; in the group soft: cushion, hang, bed, shove, wet, swing) with their options, units and usual values, and presets to begin with.", "", NULL },
 	{ "substance_test", "substance.test", TOOL_PASS, FALSE, FALSE,
 	  "Test one or more materials with the engine's own physics: a sentence that says what happened and why, whether the piece stayed whole, numbers in SI units, curves, and how far they are from measured ones. Options of substance_tests go beside, such as \"thickness\": \"4 mm\".",
 	  "\"test\":{\"type\":\"string\"},\"material\":{\"type\":\"string\",\"description\":\"One name, or up to 16 with commas\"},\"points\":{\"type\":\"integer\",\"description\":\"Most points of a curve, 60; 0 for none\"}"
-	  ",\"wav\":{\"type\":\"string\",\"description\":\"File for the sound of strike\"},\"thickness\":{\"type\":\"string\"}", "[\"test\",\"material\"]" },
+	  ",\"wav\":{\"type\":\"string\",\"description\":\"File for the sound of strike\"},\"thickness\":{\"type\":\"string\"},\"preset\":{\"type\":\"string\",\"description\":\"One of the test's presets, in place of a material: Pillow of down, 600 g\"}", "[\"test\"]" },
 	{ "substance_report", "substance.report", TOOL_PASS, FALSE, FALSE,
 	  "All there is to say about a material as an org text: every test, measured curves, guesses that matter, all numbers with sources. Into a file when output is given.",
 	  "\"material\":{\"type\":\"string\",\"description\":\"A name from substance_list, such as oak\"},\"output\":{\"type\":\"string\",\"description\":\".org, .txt or .md\"}", "[\"material\"]" },
@@ -1880,8 +1880,8 @@ static const ToolSpec tools[] = {
 	  "\"x\":{\"type\":\"string\",\"description\":\"A property that is a number, such as density\"},\"y\":{\"type\":\"string\",\"description\":\"Another one, such as stiffness\"}", "[\"x\",\"y\"]" },
 	{ "substance_show", "substance.show", TOOL_PASS, FALSE, FALSE,
 	  "Raise the Test Bench panel (windowed editor) at a page, with materials, a test and a property chosen. Options of substance_tests go beside, such as \"thickness\": \"4 mm\".",
-	  "\"page\":{\"type\":\"string\",\"enum\":[\"tests\",\"values\",\"chart\",\"switches\"]},\"material\":{\"type\":\"string\",\"description\":\"One name, or up to four with commas\"}"
-	  ",\"test\":{\"type\":\"string\"},\"property\":{\"type\":\"string\"},\"thickness\":{\"type\":\"string\"}", NULL },
+	  "\"page\":{\"type\":\"string\",\"enum\":[\"tests\",\"soft\",\"values\",\"chart\",\"switches\"]},\"material\":{\"type\":\"string\",\"description\":\"One name, or up to four with commas\"}"
+	  ",\"test\":{\"type\":\"string\"},\"preset\":{\"type\":\"string\"},\"property\":{\"type\":\"string\"},\"thickness\":{\"type\":\"string\"}", NULL },
 	{ "substance_parts", "substance.parts", TOOL_PASS, TRUE, FALSE,
 	  "The parts of the material system (weight, friction, breaking, soaking, ...), what each does and costs, its settings, and what project, level and the selected or given thing say. All are off until switched on.",
 	  "\"node\":{\"type\":\"string\"}", NULL },
