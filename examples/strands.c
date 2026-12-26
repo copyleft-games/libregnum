@@ -495,7 +495,7 @@ run (Stage *stage)
 		return;
 	}
 	stage->worst = stage->spent = stage->spent_n = 0;
-	dry = turn (stage, "A quick turn of 70 degrees, and back", "Hair rubs on hair: a free tress loses two thirds from swing to swing, as measured (J. Cosmet. Sci. 69, 2018). Still wrong: some stays in the face");
+	dry = turn (stage, "A quick turn of 70 degrees, and back", "Hair rubs on hair and comes to rest as a measured tress does. Still wrong: some stays in the face");
 	g_print ("dry: tips up to %.0f mm behind; a step %.2f ms, at worst %.2f\n", 1000.0 * dry, stage->spent / MAX (stage->spent_n, 1), stage->worst);
 
 	for (i = 0; i < 3; i++)
