@@ -157,7 +157,7 @@ typedef struct
 	guint               steps;
 	gdouble             peak;       /* N under the feet since it began */
 	gboolean            down;
-	gboolean            on_feet;    /* got onto hands and feet */
+	gdouble             up_at;      /* s after it began: from hands and feet the animation goes on */
 	gdouble             down_at;    /* s after it began */
 	LrgWoundTrack       track;
 	LrgLivingLoss       loss;
@@ -426,9 +426,12 @@ advance (Scene *scene)
 		gfloat         at[3];
 
 		if (body == NULL)
+		{
+			/* the animation has him again */
+			who->up_at = who->down && who->up_at <= 0.0 ? scene->time - scene->take->begin : who->up_at;
 			continue;
+		}
 		who->peak = MAX (who->peak, lrg_living_body_get_foot_force (body, 0) + lrg_living_body_get_foot_force (body, 1));
-		who->on_feet |= lrg_living_body_is_on_feet (body);
 		lrg_living_body_get_balance (body, at, NULL, NULL);
 		if (scene->begun && !who->down && at[1] < 0.55f)
 		{
@@ -455,7 +458,9 @@ tell (const Person *who)
 	if (who->actor->deed != DO_DROP)
 		g_string_append_printf (text, "%u step%s, %s", who->steps, who->steps == 1 ? "" : "s", who->down ? "" : "stays up");
 	if (who->actor->deed != DO_DROP && who->down)
-		g_string_append_printf (text, "down after %.1f s%s", who->down_at, who->on_feet ? ", on hands and feet again" : "");
+		g_string_append_printf (text, "down after %.1f s", who->down_at);
+	if (who->up_at > 0.0)
+		g_string_append_printf (text, ", on hands and feet after %.1f s: from here on the animation", who->up_at);
 	return g_string_free (text, FALSE);
 }
 

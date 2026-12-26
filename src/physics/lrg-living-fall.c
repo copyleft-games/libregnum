@@ -17,10 +17,10 @@
 #include "lrg-dynamics-private.h"
 #include "lrg-living-private.h"
 
-/* Found by a search that rewarded staying up, coming to rest and getting onto the feet:
- * fitted to that, not measured of anybody. */
-#define REACH_DOWN  (2.225f)    /* share of the leg that is out before a landing */
-#define REACH_AHEAD (0.06491f)  /* m the feet are ahead then */
+/* Found by a search that rewarded staying up, coming to rest and landing on the feet, from
+ * many stances: fitted to that, not measured of anybody, and good together only. */
+#define REACH_DOWN  (5.677f)    /* share of the leg that is out before a landing */
+#define REACH_AHEAD (0.009639f) /* m the feet are ahead then */
 
 /* an arm points along @way, its elbow bent by @elbow rad, the forearm going to @toward
  * (nullable: as the shoulder turns least) */

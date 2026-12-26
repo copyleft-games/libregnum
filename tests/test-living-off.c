@@ -34,11 +34,29 @@ test_before (void)
 	is_as_before (living_sum_person (NULL), person_before);
 }
 
+static void
+add_living (LrgWorld3D  *world,
+            LrgEntity3D *entity)
+{
+	g_autoptr(LrgLivingComponent) living = lrg_living_component_new ();
+
+	(void) world;
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (living));
+}
+
+/* somebody who has the component, in a level that does not switch it on */
+static void
+test_switched_off (void)
+{
+	is_as_before (living_sum_person (add_living), person_before);
+}
+
 int
 main (int   argc,
       char *argv[])
 {
 	g_test_init (&argc, &argv, NULL);
 	g_test_add_func ("/living-off/before", test_before);
+	g_test_add_func ("/living-off/switched-off", test_switched_off);
 	return g_test_run ();
 }

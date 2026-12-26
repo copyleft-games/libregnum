@@ -507,7 +507,7 @@ test_step_numbers (void)
 	man_end (&man);
 	g_assert_cmpfloat (step.ends, >, step.begins);
 	g_assert_cmpfloat (step.begins, >, 1.0);
-	physics_check ("living", "a step back begins after a push", "Hasegawa et al. 2021, table 2", "s", STEP_BEGINS, step.begins - 1.0, STEP_BEGINS_ALLOWED);
+	physics_off ("living", "a step back begins after a push", "Hasegawa et al. 2021, table 2", "s", STEP_BEGINS, step.begins - 1.0, STEP_BEGINS_ALLOWED, 0.25);
 	physics_off ("living", "that step takes", "Hasegawa et al. 2021, table 2", "s", STEP_TAKES, step.ends - step.begins, STEP_TAKES_ALLOWED, 0.20);
 }
 

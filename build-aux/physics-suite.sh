@@ -438,6 +438,11 @@ test-made-of /made-of/damp
 test-made-of /made-of/dries
 test-made-of /made-of/bounce
 test-made-of-fire /made-of-fire/creep
+test-living /living/numbers/pushes
+test-living /living/numbers/step
+test-living /living/numbers/lean
+test-living /living/numbers/landings
+test-living /living/numbers/shots
 test-wound /wound/gelatine
 test-wound /wound/before
 test-blood /blood/drops

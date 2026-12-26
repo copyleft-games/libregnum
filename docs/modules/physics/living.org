@@ -105,11 +105,18 @@ With a [[file:../substance/wounds.org][=wound3d=]] beside it, a bullet does thre
 :END:
 =lrg_living_component_save()= and =_load()= (about 2 KB, the same bytes on every machine). What the solver remembers of its contacts is not in it, so it goes on nearly as it would have, not to the last bit. In a game for several the host decides: it runs the bodies and sends these bytes, or only =LrgLivingState= and the pose; a guest does not work out falls of its own that matter.
 
+** Against people
+:PROPERTIES:
+:CUSTOM_ID: living-checks
+:END:
+[[file:../air/physics.org::#checks-living][The table of checks]] has the numbers, those that are off as well. How far off each may be was fixed before the first measurement. The largest push without a step and what a bullet's momentum does agree. When a step begins and how long it takes (the toe drags, so the foot is hardly ever free of the ground), the largest lean that is caught, and the peaks of landings do not.
+
 ** Limits
 :PROPERTIES:
 :CUSTOM_ID: living-limits
 :END:
 - Two arms and two legs of a rig whose bones =lrg_body_segment_from_bone()= knows; no animals.
+- It is no person: pushed in the same way twice it does the same twice, and near the edge a little more or less decides between a step and a fall.
 - Hands do not grab: a rail or an edge is no hold yet. They break a fall on what is below.
 - Walking and running are the animation's; a push takes over with the speed they had.
 - Fingers, toes and face are the animation's.

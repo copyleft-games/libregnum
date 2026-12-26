@@ -25,35 +25,33 @@
 #include "lrg-dynamics-private.h"
 #include "lrg-living-private.h"
 
-/* Found by a search that rewarded staying up, coming to rest and getting onto the feet:
- * fitted to that, not measured of anybody. */
-#define BACK        (3.003f)    /* how far past the point of rest the pressure goes, 1/s */
-#define HIGH_STIFF  (35.75f)    /* 1/s2, back to the height of standing */
-#define HIGH_DAMP   (9.712f)    /* 1/s */
-#define TRUNK_STIFF (402.6f)    /* N m/rad */
-#define TRUNK_DAMP  (192.8f)    /* N m s/rad */
-#define OUTSIDE     (0.02725f)  /* m the point of rest may be outside of the feet before a step */
-#define LIFT_TIME   (0.1041f)   /* s a foot goes up before it travels */
-#define SWING_TIME  (0.2901f)   /* s of a step */
-#define SWING_STIFF (969.8f)    /* N m/rad of the leg that swings */
-#define SWING_DAMP  (54.97f)    /* N m s/rad */
-#define STEP_PAST   (0.03776f)  /* m a step goes past where it has to */
-#define STEP_ASIDE  (0.1377f)   /* m to its own side */
-#define STEP_APART  (0.1452f)   /* m between the feet at least */
-#define PRESS_AT    (-0.05935f) /* of the split of the load between the feet */
-#define SOLE_STIFF  (0.6581f)   /* N m/rad that keep a sole flat */
-#define SWING_LEAD  (0.05655f)  /* s the foot is ahead of its path */
-#define SWING_HIGH  (0.1239f)   /* m it is lifted */
-#define LEG_STIFF   (63.38f)    /* N m/rad of a leg that bears, besides what it carries */
-#define LEG_DAMP    (7.221f)    /* N m s/rad */
-#define TRAVEL_FROM (0.02484f)  /* share of the step until it travels */
-#define LEAN_GAIN   (0.2011f)   /* rad the trunk goes against each m */
-#define STOOP       (1.775f)    /* rad bent over, by how low the hips are */
+/* Found by a search that rewarded staying up, coming to rest and landing on the feet, from
+ * many stances: fitted to that, not measured of anybody, and good together only. */
+#define BACK        (4.735f)    /* how far past the point of rest the pressure goes, 1/s */
+#define HIGH_STIFF  (53.67f)    /* 1/s2, back to the height of standing */
+#define HIGH_DAMP   (12.51f)    /* 1/s */
+#define TRUNK_STIFF (674.0f)    /* N m/rad */
+#define TRUNK_DAMP  (227.4f)    /* N m s/rad */
+#define OUTSIDE     (0.03386f)  /* m the point of rest may be outside of the feet before a step */
+#define LIFT_TIME   (0.1149f)   /* s a foot goes up before it travels */
+#define SWING_TIME  (0.2784f)   /* s of a step */
+#define SWING_STIFF (510.1f)    /* N m/rad of the leg that swings */
+#define SWING_DAMP  (26.13f)    /* N m s/rad */
+#define STEP_PAST   (0.008634f) /* m a step goes past where it has to */
+#define STEP_ASIDE  (0.1733f)   /* m to its own side */
+#define STEP_APART  (0.1783f)   /* m between the feet at least */
+#define PRESS_AT    (-0.04628f) /* of the split of the load between the feet */
+#define SOLE_STIFF  (0.3362f)   /* N m/rad that keep a sole flat */
+#define SWING_LEAD  (0.02533f)  /* s the foot is ahead of its path */
+#define SWING_HIGH  (0.1283f)   /* m it is lifted */
+#define LEG_STIFF   (84.08f)    /* N m/rad of a leg that bears, besides what it carries */
+#define LEG_DAMP    (6.487f)    /* N m s/rad */
+#define TRAVEL_FROM (-0.002197f)/* share of the step until it travels */
+#define LEAN_GAIN   (0.1336f)   /* rad the trunk goes against each m */
+#define STOOP       (1.561f)    /* rad bent over, by how low the hips are */
 
 /* how far the legs stand short of straight */
 #define KNEES (0.985f)
-/* m that the capture point may be out of the feet before a foot has to go */
-/* s to take the weight off a foot, and that it is in the air */
 /* of the leg, how far a step goes */
 #define LONGEST (0.95f)
 
