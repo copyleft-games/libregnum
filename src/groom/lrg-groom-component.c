@@ -233,7 +233,7 @@ static const gchar sway_vertex[] =
 	"        float grows = min(vertexTexCoord.x / 0.12, 1.0) * groomMotion;\n" \
 	"        for (int s = 0; s < 2; s++)\n" \
 	"            for (int k = 0; k < 4; k++) {\n" \
-	"                float counts = grows * (1.0 - smoothstep(0.035, 0.06, length(p - here[k] - went[k])));\n" \
+	"                float counts = grows * (1.0 - smoothstep(0.05, 0.09, length(p - here[k] - went[k])));\n" \
 	"                if (w[k] <= 0.02 || counts <= 0.0) continue;\n" \
 	"                int y = (3 + s) * int(groomGuides + 0.5) + int(vertexBoneIndices[k] + 0.5);\n" \
 	"                for (int c = 0; c < 2; c++) {\n" \

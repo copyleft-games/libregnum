@@ -632,7 +632,8 @@ typedef struct
 	gfloat  color[3];      /* multiplies the strand's own colour */
 	GroomV3 lay;           /* feather: points this way whatever the field, when set; hair: x is
 	                        * how much of its guides is left of one that was cut, 0 for all,
-	                        * y how much brighter its large lock is */
+	                        * y how much brighter its large lock is, z 1 + the strand that leads
+	                        * its lock, 0 for none */
 } GroomStrand;
 
 typedef struct

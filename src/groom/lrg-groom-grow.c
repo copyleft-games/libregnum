@@ -491,6 +491,7 @@ style_range (guint    first,
 			wide = 1.0f + 0.35f * groom_rnd2 (lock_key, 43);
 			/* and some wind the other way */
 			turns = (1.0f + 0.22f * groom_rnd2 (lock_key, 44)) * (groom_rnd (lock_key, 45) < 0.5f ? -1.0f : 1.0f);
+			s->lay.z = alone ? 0.0f : (gfloat) (lock + 1u);
 			s->lay.y = 0.55f * groom_rnd2 (g->big_of[i] != G_MAXUINT ? g->coat->strands[g->big_of[i]].key : lock_key, 49) + 0.45f * groom_rnd2 (lock_key, 49);
 		}
 		if (l->tip_random > 0.0f)
@@ -1147,11 +1148,13 @@ drop_empty (GroomCoatLayer *coat)
 {
 	guint i;
 	guint n = 0;
+	g_autofree guint *now = g_new0 (guint, MAX (coat->n_strands, 1));   /* 1 + the new number */
 
 	for (i = 0; i < coat->n_strands; i++)
 	{
 		if (!(coat->strands[i].length > 0.0f))
 			continue;
+		now[i] = n + 1u;
 		if (n != i)
 		{
 			coat->strands[n] = coat->strands[i];
@@ -1163,6 +1166,10 @@ drop_empty (GroomCoatLayer *coat)
 		}
 		n++;
 	}
+	/* who leads a lock has another number now */
+	for (i = 0; i < n && n < coat->n_strands && coat->kind != LRG_GROOM_KIND_FEATHERS; i++)
+		if (coat->strands[i].lay.z > 0.0f)
+			coat->strands[i].lay.z = (gfloat) now[(guint) coat->strands[i].lay.z - 1u];
 	coat->n_strands = n;
 }
 

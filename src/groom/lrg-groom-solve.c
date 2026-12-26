@@ -1148,7 +1148,10 @@ keep_slices (GroomSolve *self,
 			if (self->tail[at] == 0 || j >= self->many[i])
 				continue;
 			to = gv_add (middle, gv_scale (gq_turn (turn, gv_sub (self->rest[at], combed)), part->frame.scale));
-			self->x[at] = gv_mix (self->x[at], to, 0.35f * self->tail_on[at]);
+			to = gv_sub (to, self->x[at]);
+			/* a braid cannot slide along itself; the hairs of a tail can, and are not of one
+			 * length: a slice as thick as that differs would make a stick of it */
+			self->x[at] = gv_mad (self->x[at], self->tail_on[at] < 1.0f ? gv_reject (to, way) : to, 0.35f * self->tail_on[at]);
 		}
 	}
 }

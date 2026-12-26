@@ -42,8 +42,8 @@
 #define LONG        (0.08f)   /* m, at least so round is what followers see of a rope (a guess) */
 #define PARTS_FROM  (0.08f)   /* m that two guides went differently from which on they part a lock */
 #define PARTS_TO    (0.20f)
-#define COUNTS_FROM (0.035f)  /* m from a guide up to which it speaks for others of what it touches */
-#define COUNTS_TO   (0.06f)
+#define COUNTS_FROM (0.050f)  /* m from a guide up to which it speaks for others of what it touches */
+#define COUNTS_TO   (0.09f)
 #define TIE_REACH (0.045f) /* m from the tie at which a hair is in it */
 #define SWAYS   (0.10f)   /* m/s of the head of somebody who stands still */
 #define LOOKS   (4u)      /* steps after which hair that rests looks round */
@@ -435,8 +435,10 @@ follow_range (guint    first,
 
 	for (i = first; i < end; i++)
 	{
-		const GroomStrand *s = &l->strands[i];
-		const GroomV3     *line = l->points + (gsize) i * l->n_points;
+		/* a lock goes as one, by those round the hair that leads it */
+		const guint        lead = l->strands[i].lay.z > 0.0f && l->kind != LRG_GROOM_KIND_FEATHERS ? MIN ((guint) l->strands[i].lay.z - 1u, l->n_strands - 1u) : i;
+		const GroomStrand *s = &l->strands[lead];
+		const GroomV3     *line = l->points + (gsize) lead * l->n_points;
 		const GroomV3      half = gv_sub (line[l->n_points / 2], line[0]);
 		gfloat             best[4] = { G_MAXFLOAT, G_MAXFLOAT, G_MAXFLOAT, G_MAXFLOAT };
 		guint8            *who = self->guides + (gsize) i * 4;

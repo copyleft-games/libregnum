@@ -6,7 +6,7 @@
  * Build: make -C examples run-strands
  *
  *   strands [--film FILE] [--picture FILE SECOND] [--from S] [--to S] [--numbers]
- *           [--shot swing|styles|hand|ball|wall|pillow|blanket]
+ *           [--shot swing|styles|close|hand|ball|wall|pillow|blanket]
  *
  * Somebody with hair to the chin turns round, stands in the wind, gets a bucket of
  * water over it, turns again, and is under water.  Other shots show eight styles turning
@@ -495,7 +495,7 @@ run (Stage *stage)
 		return;
 	}
 	stage->worst = stage->spent = stage->spent_n = 0;
-	dry = turn (stage, "A quick turn of 70 degrees, and back", "Hair rubs on hair and comes to rest as a measured tress does. Still wrong: some stays in the face");
+	dry = turn (stage, "A quick turn of 70 degrees, and back", "Hair rubs on hair and comes to rest as a measured tress does. Still wrong: a little stays in the face");
 	g_print ("dry: tips up to %.0f mm behind; a step %.2f ms, at worst %.2f\n", 1000.0 * dry, stage->spent / MAX (stage->spent_n, 1), stage->worst);
 
 	for (i = 0; i < 3; i++)
@@ -609,16 +609,20 @@ turned (gdouble t,
 	return (gfloat) (s * s * (3.0 - 2.0 * s));
 }
 
+/* all of them at the size of a game, or four from near by */
 static void
-run_styles (Stage *stage)
+show_styles (Stage    *stage,
+             gboolean  close)
 {
-	static const gchar *const titles[STYLES] = { "long", "waves", "bob", "curls", "ponytail", "braid", "bun", "slick" };
+	static const gchar *const all[STYLES] = { "long", "waves", "bob", "curls", "ponytail", "braid", "bun", "slick" }, *const some[4] = { "ponytail", "braid", "waves", "curls" };
+	const gchar *const       *titles = close ? some : all;
+	const guint               heads = close ? 4 : STYLES;
 	LrgEntity3D              *who[STYLES];
 	View                      views[STYLES];
 	guint                     i, n;
 
 	memset (views, 0, sizeof views);
-	for (i = 0; i < STYLES; i++)
+	for (i = 0; i < heads; i++)
 	{
 		const gfloat x = 0.0f, z = 2.4f * (gfloat) i;
 
@@ -634,8 +638,20 @@ run_styles (Stage *stage)
 		views[i].to[1] = i < 4 ? 1.52f : 1.56f;
 		views[i].to[2] = z;
 		views[i].name = titles[i];
+		if (close)
+		{
+			views[i].x = (gint) (i % 2) * 640;
+			views[i].y = (gint) (i / 2) * 360;
+			views[i].w = 638;
+			views[i].h = 358;
+			views[i].from[0] = -0.60f;
+			views[i].from[1] = 1.66f;
+			views[i].from[2] = z + 0.42f;
+			views[i].to[0] = x - 0.04f;
+			views[i].to[1] = 1.50f;
+		}
 	}
-	look_from (stage, views, STYLES);
+	look_from (stage, views, heads);
 	for (n = 0; n < 30; n++)
 	{
 		step (stage);
@@ -652,18 +668,30 @@ run_styles (Stage *stage)
 		gfloat        q[4];
 
 		lrg_math3d_quat_from_axis_angle (axis, yaw, q);
-		for (i = 0; i < STYLES; i++)
+		for (i = 0; i < heads; i++)
 		{
 			lrg_entity3d_set_rotation (who[i], q);
 			g_object_set (person_of (who[i]), "wind", text, NULL);
 		}
 		hush (stage);
-		say (stage, 0, t < 7.0 ? "Eight styles, each a dozen lines in data/hair/styles.hair.yaml" : t < 13.0 ? "A quick turn, and back" : t < 18.5 ? "Wind of 7 m/s, in gusts" : "Still air again");
-		say (stage, 1, t < 7.0 ? "still wrong: braids and buns are laid, not woven; single hairs stray too evenly" :
-		     t < 13.0 ? "still wrong: long hair and curls stay over the face, for nobody brushes them away; a tail swings as loose locks" : "still wrong: locks that were blown apart do not find together as they were");
-		say (stage, 2, "120 hairs of each are worked out: %.1f ms a step for all eight", cost_of (who, STYLES));
+		say (stage, 0, t < 7.0 ? close ? "Four of them from near by" : "Eight styles, each some twenty lines in data/hair/styles.hair.yaml" : t < 13.0 ? "A quick turn, and back" : t < 18.5 ? "Wind of 7 m/s, in gusts" : "Still air again");
+		say (stage, 1, t < 7.0 ? "still wrong: hairlines are too sharp; a braid is laid and not woven" :
+		     t < 13.0 ? "still wrong: light and shade are of the hair as it was combed, so dark places show where it is thrown apart" : "still wrong: locks that were blown apart do not find together as they were");
+		say (stage, 2, "120 hairs of each are worked out: %.1f ms a step for all, on all threads together", cost_of (who, heads));
 		show (stage);
 	}
+}
+
+static void
+run_styles (Stage *stage)
+{
+	show_styles (stage, FALSE);
+}
+
+static void
+run_close (Stage *stage)
+{
+	show_styles (stage, TRUE);
 }
 
 /* ==========================================================================
@@ -742,7 +770,7 @@ run_hand (Stage *stage)
 		(void) lrg_person_component_reach (person_of (who[1]), "hand.R", hand, 0.4f);
 		hush (stage);
 		say (stage, 0, "The hand of somebody else");
-		say (stage, 1, "still wrong: 5 of 100 strands go through the hand at rest (32 before), 15 as it moves (44); fingers do not close on hair");
+		say (stage, 1, "still wrong: 6 of 100 strands go through the hand at rest (32 at first), 15 as it moves (44); fingers do not close on hair");
 		show (stage);
 	}
 }
@@ -828,7 +856,7 @@ run_pillow (Stage *stage)
 		lrg_entity3d_set_rotation (who, q);
 		lrg_entity3d_set_position_xyz (who, 0.0f, 0.77f + up, 0.0f);
 		say (stage, 0, "Hair spreads on a pillow");
-		say (stage, 1, "still wrong: locks lie apart like brushes, some off the pillow; the pillow does not feel the head here");
+		say (stage, 1, "still wrong: the pillow does not feel the head here");
 		show (stage);
 	}
 	g_object_unref (pillow);
@@ -859,7 +887,7 @@ run_blanket (Stage *stage)
 	for (n = 0; n < 150 && stage->on; n++)
 	{
 		say (stage, 0, "A blanket falls on hair, and slides off");
-		say (stage, 1, "still wrong: some hair comes through as it lands (3 of 100 strands, 71 before); it lies on a layer of guessed thickness");
+		say (stage, 1, "still wrong: some hair comes through as it lands (2 of 100 strands, 71 at first); it lies on a layer of guessed thickness");
 		show (stage);
 	}
 	g_object_unref (sheet);
@@ -872,7 +900,7 @@ static const struct
 	void       (*run) (Stage *stage);
 } shots[] =
 {
-	{ "swing", run }, { "styles", run_styles }, { "hand", run_hand }, { "ball", run_ball }, { "wall", run_wall }, { "pillow", run_pillow }, { "blanket", run_blanket }
+	{ "swing", run }, { "styles", run_styles }, { "close", run_close }, { "hand", run_hand }, { "ball", run_ball }, { "wall", run_wall }, { "pillow", run_pillow }, { "blanket", run_blanket }
 };
 
 int
@@ -911,7 +939,7 @@ main (int    argc,
 			stage.numbers = TRUE;
 		else
 		{
-			g_printerr ("strands [--film FILE] [--picture FILE SECOND] [--from S] [--to S] [--numbers]\n        [--shot swing|styles|hand|ball|wall|pillow|blanket]\n");
+			g_printerr ("strands [--film FILE] [--picture FILE SECOND] [--from S] [--to S] [--numbers]\n        [--shot swing|styles|close|hand|ball|wall|pillow|blanket]\n");
 			return 1;
 		}
 	}
