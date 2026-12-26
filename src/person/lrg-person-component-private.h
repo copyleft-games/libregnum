@@ -80,4 +80,27 @@ LrgSkinnedModelComponent *_lrg_person_component_get_model (LrgPersonComponent *s
 G_GNUC_INTERNAL
 struct _PersonHair       *_lrg_person_component_get_hair  (LrgPersonComponent *self);
 
+/* What they wear in place of what their file says: a name for lrg_headwear_new_for_name (),
+ * "none", or NULL for the file.  The body is made anew. */
+G_GNUC_INTERNAL
+void _lrg_person_component_set_wears (LrgPersonComponent *self,
+                                      const gchar        *name,
+                                      gfloat              spare,
+                                      const gfloat       *tilt,
+                                      const gfloat       *place);
+/* A part that is worn is not there any more, or is back. */
+G_GNUC_INTERNAL
+void _lrg_person_component_take_off  (LrgPersonComponent *self,
+                                      guint               part,
+                                      gboolean            off,
+                                      gfloat              flat_time);
+/* how flat the hair still is, 1 .. 0 */
+G_GNUC_INTERNAL
+gfloat _lrg_person_component_get_flat (LrgPersonComponent *self);
+
+/* LrgPersonComponent:wind */
+G_GNUC_INTERNAL
+void _lrg_person_component_get_wind (LrgPersonComponent *self,
+                                     gfloat             *out);
+
 G_END_DECLS

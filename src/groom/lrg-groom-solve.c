@@ -136,6 +136,32 @@ _lrg_groom_frame_from (const gfloat *m)
 	return f;
 }
 
+/* the way of each piece at rest, and how it is bent from one to the next */
+static void
+find_ways (GroomSolve *self)
+{
+	const gsize all = (gsize) self->n * self->m;
+	const guint m = self->m;
+	gsize       i;
+
+	for (i = 0; i < all; i++)
+		if (i % m + 1 < m)
+		{
+			const GroomV3 way = gv_sub (self->rest[i + 1], self->rest[i]);
+
+			self->ways[i] = gv_unit_or (way, i % m > 0 ? self->ways[i - 1] : gv (0.0f, 1.0f, 0.0f));
+		}
+		else
+			self->ways[i] = self->ways[i - 1];
+	for (i = 0; i < all; i++)
+	{
+		const gfloat cosine = i % m > 0 ? CLAMP (gv_dot (self->ways[i - 1], self->ways[i]), -1.0f, 1.0f) : 1.0f;
+
+		self->kink[2 * i] = cosine;
+		self->kink[2 * i + 1] = sqrtf (MAX (1.0f - cosine * cosine, 0.0f));
+	}
+}
+
 GroomSolve *
 _lrg_groom_solve_new (guint         n,
                       guint         m,
@@ -186,22 +212,7 @@ _lrg_groom_solve_new (guint         n,
 		self->rest[i] = gv_load (rest + i * 3);
 		self->of[i] = (guint) (i / m);
 	}
-	for (i = 0; i < all; i++)
-		if (i % m + 1 < m)
-		{
-			const GroomV3 way = gv_sub (self->rest[i + 1], self->rest[i]);
-
-			self->ways[i] = gv_unit_or (way, i % m > 0 ? self->ways[i - 1] : gv (0.0f, 1.0f, 0.0f));
-		}
-		else
-			self->ways[i] = self->ways[i - 1];
-	for (i = 0; i < all; i++)
-	{
-		const gfloat cosine = i % m > 0 ? CLAMP (gv_dot (self->ways[i - 1], self->ways[i]), -1.0f, 1.0f) : 1.0f;
-
-		self->kink[2 * i] = cosine;
-		self->kink[2 * i + 1] = sqrtf (MAX (1.0f - cosine * cosine, 0.0f));
-	}
+	find_ways (self);
 	return self;
 }
 
@@ -322,6 +333,33 @@ find_carried (GroomSolve *self,
 
 		pull = gv_scale (u, MAX (gv_dot (all, u), 0.0f));
 		self->carried[first + j] = gv_scale (gv_sub (pull, all), 1.0f / mass);
+	}
+}
+
+void
+_lrg_groom_solve_comb (GroomSolve        *self,
+                       const gfloat      *rest,
+                       const GroomField3 *field)
+{
+	guint i, j;
+
+	for (i = 0; i < self->n * self->m; i++)
+		self->rest[i] = gv_load (rest + (gsize) i * 3);
+	find_ways (self);
+	self->quiet = 0;
+	for (i = 0; i < self->n; i++)
+	{
+		for (j = 0; j < self->m; j++)
+		{
+			const gsize at = (gsize) i * self->m + j;
+			gfloat      skin[4];
+
+			self->length[at] = j + 1 < self->m ? gv_len (gv_sub (self->rest[at + 1], self->rest[at])) * self->frame.scale : 0.0f;
+			self->clear[2 * at] = _lrg_groom_field_at (field, self->rest[at], skin) ? skin[3] * self->frame.scale : G_MAXFLOAT;
+			self->clear[2 * at + 1] = j + 1 < self->m && _lrg_groom_field_at (field, gv_mix (self->rest[at], self->rest[at + 1], 0.5f), skin) ?
+			                          skin[3] * self->frame.scale : G_MAXFLOAT;
+		}
+		find_carried (self, i);
 	}
 }
 

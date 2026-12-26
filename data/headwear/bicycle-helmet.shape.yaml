@@ -1,0 +1,32 @@
+# bicycle-helmet.shape.yaml - a bicycle helmet with a strap, for the head of data/hair
+#
+# Copyright 2026 Ben Doty
+# SPDX-License-Identifier: AGPL-3.0-or-later
+version: 1
+shape:
+  type: union
+  location: [0, 1.62, 0]
+  color: [0.75, 0.20, 0.10]
+  children:
+    - type: union
+      children:
+        - type: subtract
+          smooth: 0.003
+          children:
+            - {type: ellipsoid, name: shell, radii: [0.1370, 0.1200, 0.1100], location: [-0.014, 0.040, 0]}
+            - {type: ellipsoid, name: head, radii: [0.1080, 0.0990, 0.0865], location: [-0.012, 0.034, 0]}
+            - {type: box, name: below, size: [0.5, 0.2, 0.5], location: [0.0, -0.058, 0], rotation: [0, 0, 0.12]}
+            - {type: round-cone, name: vent, from: [0.105, 0.100, 0], to: [-0.120, 0.118, 0], radius: 0.013, radius2: 0.010}
+            - type: mirror
+              axis: z
+              children:
+                - {type: round-cone, name: vent, from: [0.100, 0.092, 0.038], to: [-0.120, 0.100, 0.040], radius: 0.012, radius2: 0.009}
+                - {type: round-cone, name: vent, from: [0.075, 0.062, 0.082], to: [-0.100, 0.070, 0.080], radius: 0.010, radius2: 0.008}
+        - type: mirror
+          axis: z
+          color: [0.05, 0.05, 0.06]
+          name: strap
+          children:
+            - {type: capsule, from: [0.026, 0.048, 0.0930], to: [0.030, -0.050, 0.0700], radius: 0.0032}
+            - {type: capsule, from: [-0.050, 0.030, 0.0900], to: [0.030, -0.050, 0.0700], radius: 0.0032}
+            - {type: capsule, from: [0.030, -0.050, 0.0700], to: [0.040, -0.122, 0], radius: 0.0032}

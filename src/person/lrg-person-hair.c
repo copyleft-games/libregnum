@@ -7,7 +7,10 @@
 
 #include "config.h"
 
+#include <math.h>
+
 #include "lrg-person-hair-private.h"
+#include "lrg-person-private.h"
 #include "../core/lrg-math3d.h"
 #include "../groom/lrg-groom-motion-private.h"
 #include "../groom/lrg-groom-private.h"
@@ -23,6 +26,7 @@ typedef struct
 	guint              part;
 	LrgEntity3D       *entity;
 	LrgGroomComponent *fur;
+	LrgGroomCoat      *pressed;      /* nullable: how it lay under a hat */
 } Tuft;
 
 struct _PersonHair
@@ -32,8 +36,12 @@ struct _PersonHair
 	gboolean     is_on;
 	gboolean     tried;
 	gboolean     near_by;
+	gboolean     bare;         /* nothing is worn over it any more */
+	gboolean     changes;      /* and that is new */
+	gfloat       flat;         /* 1 .. 0: how much of being pressed is left */
+	gfloat       shown_flat;   /* what the guides know of it */
+	gfloat       flat_time;    /* s */
 	LrgPerson   *person;       /* only compared */
-	LrgMaterial *nothing;
 };
 
 static void
@@ -47,6 +55,7 @@ drop_tufts (PersonHair *hair)
 
 		(void) lrg_entity3d_set_parent (t->entity, NULL, FALSE);
 		g_object_unref (t->fur);
+		g_clear_object (&t->pressed);
 		g_object_unref (t->entity);
 	}
 	g_array_set_size (hair->tufts, 0);
@@ -60,7 +69,6 @@ _lrg_person_hair_free (PersonHair *hair)
 		return;
 	drop_tufts (hair);
 	g_array_unref (hair->tufts);
-	g_clear_object (&hair->nothing);
 	g_free (hair);
 }
 
@@ -77,13 +85,20 @@ make_tufts (PersonHair  *hair,
 	{
 		guint                     layer = 0, n_layers;
 		const LrgMeshData        *skin = NULL;
-		LrgGroomCoat             *coat = _lrg_person_get_part_coat (person, i, &layer, &skin);
+		LrgGroomCoat             *coat = _lrg_person_get_part_coat (person, i, &layer, &skin), *pressed = coat, *bare;
+		const LrgMeshData        *solid = NULL;
 		const GroomCoatLayer     *l = coat != NULL ? _lrg_groom_coat_peek_layer (coat, layer) : NULL;
 		g_autoptr(LrgGroomMotion) motion = NULL;
 		g_autoptr(GError)         error = NULL;
 		gfloat                    longest = 0.0f;
 		Tuft                      t;
 
+		bare = _lrg_person_get_part_bare (person, i, &solid);
+		if (bare != NULL && hair->bare)
+		{
+			coat = bare;
+			l = _lrg_groom_coat_peek_layer (coat, layer);
+		}
 		if (l == NULL || l->kind != LRG_GROOM_KIND_HAIR || l->n_strands == 0)
 			continue;
 		for (k = 0; k < MIN (l->n_strands, 200u); k++)
@@ -100,6 +115,14 @@ make_tufts (PersonHair  *hair,
 		 * with all else that is near (lrg-person-near.c) */
 		if (skin != NULL)
 			lrg_groom_motion_set_skin (motion, skin);
+		if (bare != NULL && !hair->bare)
+			_lrg_groom_motion_set_worn (motion, solid);
+		t.pressed = NULL;
+		if (bare != NULL && hair->bare && hair->flat > 0.0f)
+		{
+			t.pressed = g_object_ref (pressed);
+			_lrg_groom_motion_set_pressed (motion, pressed, hair->flat);
+		}
 		lrg_groom_motion_set_owner (motion, G_OBJECT (entity));
 		t.part = i;
 		t.entity = lrg_entity3d_new_with_name ("(hair)");
@@ -152,8 +175,28 @@ _lrg_person_hair_follow (PersonHair  **where,
 	}
 	if (!hair->is_on || person == NULL || head == NULL)
 		return;
+	if (hair->changes)
+	{
+		drop_tufts (hair);
+		hair->changes = FALSE;
+	}
 	if (!hair->tried && hair->near_by)
+	{
 		make_tufts (hair, entity, person);
+		hair->shown_flat = hair->flat;
+	}
+	/* it gets up again, by steps that nobody sees */
+	if (hair->bare && fabsf (hair->shown_flat - hair->flat) > 0.01f)
+	{
+		hair->shown_flat = hair->flat;
+		for (i = 0; i < hair->tufts->len; i++)
+		{
+			Tuft *t = &g_array_index (hair->tufts, Tuft, i);
+
+			if (t->pressed != NULL)
+				_lrg_groom_motion_set_pressed (lrg_groom_component_get_motion (t->fur), t->pressed, hair->flat);
+		}
+	}
 	for (i = 0; i < hair->tufts->len; i++)
 	{
 		Tuft *t = &g_array_index (hair->tufts, Tuft, i);
@@ -162,6 +205,39 @@ _lrg_person_hair_follow (PersonHair  **where,
 		_lrg_groom_component_bend_skin (t->fur, pose, n_joints, head);
 		lrg_groom_motion_set_wind (lrg_groom_component_get_motion (t->fur), wind[0], wind[1], wind[2]);
 	}
+}
+
+void
+_lrg_person_hair_set_bare (PersonHair **where,
+                           gboolean     bare,
+                           gfloat       flat)
+{
+	PersonHair *hair = *where;
+
+	/* hair that does not swing knows nothing of this */
+	if (hair == NULL || hair->bare == bare)
+		return;
+	hair->bare = bare;
+	hair->changes = TRUE;
+	hair->flat = bare ? 1.0f : 0.0f;
+	hair->flat_time = MAX (flat, 0.0f);
+}
+
+void
+_lrg_person_hair_rise (PersonHair *hair,
+                       gfloat      delta)
+{
+	if (hair == NULL || !hair->bare || !(hair->flat > 0.0f))
+		return;
+	hair->flat = hair->flat_time > 0.0f ? hair->flat * expf (-delta / hair->flat_time) : 0.0f;
+	if (hair->flat < 0.012f)
+		hair->flat = 0.0f;
+}
+
+gfloat
+_lrg_person_hair_get_flat (PersonHair *hair)
+{
+	return hair != NULL && hair->bare ? hair->flat : 0.0f;
 }
 
 void
@@ -208,14 +284,19 @@ _lrg_person_hair_get_points (PersonHair *hair,
 }
 
 LrgMaterial *
-_lrg_person_hair_get_nothing (PersonHair *hair)
+_lrg_person_hair_get_nothing (void)
 {
-	if (hair->nothing == NULL)
+	/* each thread has its own: an editor's jobs have worlds of their own */
+	static GPrivate  kept = G_PRIVATE_INIT (g_object_unref);
+	LrgMaterial     *nothing = g_private_get (&kept);
+
+	if (nothing == NULL)
 	{
-		hair->nothing = lrg_material_new ();
-		lrg_material_set_base_color (hair->nothing, 0.0f, 0.0f, 0.0f, 0.0f);
-		lrg_material_set_blend_mode (hair->nothing, LRG_MATERIAL_BLEND_CUTOUT);
-		lrg_material_set_alpha_cutoff (hair->nothing, 0.99f);
+		nothing = lrg_material_new ();
+		lrg_material_set_base_color (nothing, 0.0f, 0.0f, 0.0f, 0.0f);
+		lrg_material_set_blend_mode (nothing, LRG_MATERIAL_BLEND_CUTOUT);
+		lrg_material_set_alpha_cutoff (nothing, 0.99f);
+		g_private_set (&kept, nothing);
 	}
-	return hair->nothing;
+	return nothing;
 }

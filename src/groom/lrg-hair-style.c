@@ -1148,6 +1148,35 @@ find_skull (Skull             *skull,
 	return skull->surface != NULL;
 }
 
+gboolean
+_lrg_hair_style_find_skull (const LrgMeshData *head,
+                            gfloat            *middle,
+                            gfloat            *length,
+                            gfloat            *width,
+                            GError           **error)
+{
+	const gfloat *p = lrg_mesh_data_get_positions (head, NULL);
+	const guint   n = lrg_mesh_data_get_n_vertices (head);
+	Skull         skull;
+	gfloat        left = G_MAXFLOAT, right = -G_MAXFLOAT;
+	guint         i;
+
+	if (!find_skull (&skull, head, error))
+		return FALSE;
+	/* above the ears */
+	for (i = 0; i < n; i++)
+		if (p[3 * i + 1] > skull.middle.y + 0.010f * skull.size && p[3 * i + 1] < skull.top - 0.03f * skull.size)
+		{
+			right = MAX (right, p[3 * i + 2]);
+			left = MIN (left, p[3 * i + 2]);
+		}
+	gv_store (middle, skull.middle);
+	*length = 0.2f * skull.size;
+	*width = right > left ? right - left : 0.75f * *length;
+	g_object_unref (skull.surface);
+	return TRUE;
+}
+
 /* ==========================================================================
  * Guides
  * ========================================================================== */

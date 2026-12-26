@@ -1,0 +1,42 @@
+# crown.shape.yaml - a crown, for the head of data/hair
+#
+# Copyright 2026 Ben Doty
+# SPDX-License-Identifier: AGPL-3.0-or-later
+version: 1
+shape:
+  type: union
+  location: [0, 1.62, 0]
+  color: [0.90, 0.68, 0.25]
+  children:
+    - type: union
+      children:
+        - type: union
+          smooth: 0.002
+          location: [-0.012, 0.082, 0]
+          children:
+            - type: subtract
+              smooth: 0.001
+              children:
+                - {type: cylinder, radius: 0.1000, height: 0.036, round: 0.001, scale: [0.985, 1, 0.805]}
+                - {type: cylinder, radius: 0.0975, height: 0.060, scale: [0.970, 1, 0.785]}
+            - {type: cone, radius: 0.0100, radius2: 0.0015, height: 0.034, location: [0.0953, 0.0360, 0.0000]}
+            - {type: cone, radius: 0.0100, radius2: 0.0015, height: 0.034, location: [0.0674, 0.0360, 0.0548]}
+            - {type: cone, radius: 0.0100, radius2: 0.0015, height: 0.034, location: [0.0000, 0.0360, 0.0775]}
+            - {type: cone, radius: 0.0100, radius2: 0.0015, height: 0.034, location: [-0.0674, 0.0360, 0.0548]}
+            - {type: cone, radius: 0.0100, radius2: 0.0015, height: 0.034, location: [-0.0953, 0.0360, 0.0000]}
+            - {type: cone, radius: 0.0100, radius2: 0.0015, height: 0.034, location: [-0.0674, 0.0360, -0.0548]}
+            - {type: cone, radius: 0.0100, radius2: 0.0015, height: 0.034, location: [-0.0000, 0.0360, -0.0775]}
+            - {type: cone, radius: 0.0100, radius2: 0.0015, height: 0.034, location: [0.0674, 0.0360, -0.0548]}
+        - type: union
+          name: stones
+          color: [0.55, 0.03, 0.05]
+          location: [-0.012, 0.082, 0]
+          children:
+            - {type: sphere, radius: 0.0052, location: [0.0908, 0.0020, 0.0309]}
+            - {type: sphere, radius: 0.0052, location: [0.0376, 0.0020, 0.0745]}
+            - {type: sphere, radius: 0.0052, location: [-0.0376, 0.0020, 0.0745]}
+            - {type: sphere, radius: 0.0052, location: [-0.0908, 0.0020, 0.0309]}
+            - {type: sphere, radius: 0.0052, location: [-0.0908, 0.0020, -0.0309]}
+            - {type: sphere, radius: 0.0052, location: [-0.0376, 0.0020, -0.0745]}
+            - {type: sphere, radius: 0.0052, location: [0.0376, 0.0020, -0.0745]}
+            - {type: sphere, radius: 0.0052, location: [0.0908, 0.0020, -0.0309]}

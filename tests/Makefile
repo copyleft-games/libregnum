@@ -220,6 +220,8 @@ TEST_SOURCES := \
 	test-groom-motion.c \
 	test-hair-contact.c \
 	test-hair-style.c \
+	test-headwear.c \
+	test-headwear-level.c \
 	test-liquid-sound.c \
 	test-liquid-look.c \
 	test-liquid-extreme.c \

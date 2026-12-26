@@ -1,0 +1,22 @@
+# headphones.shape.yaml - headphones, for the head of data/hair
+#
+# Copyright 2026 Ben Doty
+# SPDX-License-Identifier: AGPL-3.0-or-later
+version: 1
+shape:
+  type: union
+  location: [0, 1.62, 0]
+  color: [0.16, 0.16, 0.18]
+  children:
+    - type: union
+      children:
+        - type: subtract
+          name: band
+          children:
+            - {type: torus, radius: 0.1010, radius2: 0.0065, scale: [1.02, 1.6, 1.07], location: [-0.008, 0.032, 0], rotation: [0, 0, 1.5708]}
+            - {type: box, size: [0.5, 0.2, 0.5], location: [0, -0.090, 0]}
+        - type: mirror
+          axis: z
+          children:
+            - {type: cylinder, name: cup, radius: 0.0370, height: 0.026, round: 0.006, location: [-0.008, -0.004, 0.1150], rotation: [1.5708, 0, 0]}
+            - {type: cylinder, name: cushion, color: [0.05, 0.05, 0.05], radius: 0.0350, height: 0.018, round: 0.007, location: [-0.008, -0.004, 0.0990], rotation: [1.5708, 0, 0]}

@@ -277,6 +277,10 @@ void         _lrg_groom_solve_place (GroomSolve        *self,
                                      const GroomFrame  *frame,
                                      const GroomLaws   *laws,
                                      const GroomField3 *field);
+/* It is combed otherwise from now on, and stays where it is. */
+void         _lrg_groom_solve_comb  (GroomSolve        *self,
+                                     const gfloat      *rest,
+                                     const GroomField3 *field);
 /* Lays node @node of all strands on what @spots found there, from roots to tips one after
  * the other: hair that was combed without knowing of shoulders comes to lie on them. */
 void         _lrg_groom_solve_drape (GroomSolve        *self,

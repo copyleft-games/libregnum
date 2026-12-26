@@ -615,6 +615,8 @@ PUBLIC_HEADERS := \
 	src/animation/lrg-rig.h \
 	src/animation/lrg-motion.h \
 	src/person/lrg-person.h \
+	src/person/lrg-headwear.h \
+	src/person/lrg-headwear-component.h \
 	src/person/lrg-person-component.h \
 	src/person/lrg-living-component.h \
 	src/person/lrg-flesh-component.h \
@@ -1857,6 +1859,8 @@ SOURCES := \
 	src/animation/lrg-rig.c \
 	src/animation/lrg-motion.c \
 	src/person/lrg-person.c \
+	src/person/lrg-headwear.c \
+	src/person/lrg-headwear-component.c \
 	src/person/lrg-person-component.c \
 	src/person/lrg-person-hair.c \
 	src/person/lrg-person-near.c \
@@ -2110,6 +2114,7 @@ SOURCES := \
 	src/groom/lrg-groom-layer.c \
 	src/groom/lrg-groom-grow.c \
 	src/groom/lrg-groom-coat.c \
+	src/groom/lrg-groom-wear.c \
 	src/groom/lrg-groom-live.c \
 	src/groom/lrg-groom-motion.c \
 	src/groom/lrg-groom-near.c \
@@ -4146,6 +4151,8 @@ endif
 	$(INSTALL_DATA) data/materials/*.yaml $(DESTDIR)$(DATADIR)/libregnum/materials/
 	$(INSTALL_DATA) data/changes/*.yaml $(DESTDIR)$(DATADIR)/libregnum/changes/
 	$(INSTALL_DATA) data/hair/*.yaml $(DESTDIR)$(DATADIR)/libregnum/hair/
+	$(MKDIR_P) $(DESTDIR)$(DATADIR)/libregnum/headwear
+	$(INSTALL_DATA) data/headwear/*.yaml $(DESTDIR)$(DATADIR)/libregnum/headwear/
 ifeq ($(BUILD_EDITOR),1)
 	@$(MAKE) --no-print-directory lrgeditorctl
 	@$(MKDIR_P) $(DESTDIR)$(BINDIR)

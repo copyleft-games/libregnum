@@ -1,0 +1,7 @@
+# bicycle-helmet.mesh.yaml - a bicycle helmet with a strap, for the head of data/hair
+#
+# Copyright 2026 Ben Doty
+# SPDX-License-Identifier: AGPL-3.0-or-later
+shape: bicycle-helmet.shape.yaml
+cell-size: 0.0022
+simplify: 0.0002

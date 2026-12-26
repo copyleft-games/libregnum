@@ -61,6 +61,14 @@ const GroomField * _lrg_hair_tie_fields    (guint *n);
 G_GNUC_INTERNAL
 gchar * _lrg_hair_style_find_data (const gchar *name);
 
+/* The middle of the skull of @head, and how long and wide it is; FALSE for what is no head. */
+G_GNUC_INTERNAL
+gboolean _lrg_hair_style_find_skull (const LrgMeshData *head,
+                                     gfloat            *middle,
+                                     gfloat            *length,
+                                     gfloat            *width,
+                                     GError           **error);
+
 /* what a style can say, in order; name and title first */
 G_GNUC_INTERNAL
 const GroomField * _lrg_hair_style_fields  (guint *n);

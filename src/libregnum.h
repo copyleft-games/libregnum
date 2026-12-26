@@ -638,6 +638,8 @@
 #include "animation/lrg-rig.h"
 #include "animation/lrg-motion.h"
 #include "person/lrg-person.h"
+#include "person/lrg-headwear.h"
+#include "person/lrg-headwear-component.h"
 #include "person/lrg-person-component.h"
 #include "person/lrg-living-component.h"
 #include "substance/lrg-substance-property.h"

@@ -28,6 +28,9 @@
 #include "../scene/lrg-mesh-baker.h"
 #include "../scene/lrg-mesh-data-bytes-private.h"
 #include "../shading/lrg-procedural-texture.h"
+#include "lrg-headwear-private.h"
+#include "../groom/lrg-groom-wear-private.h"
+#include "../groom/lrg-hair-style-private.h"
 
 /* A piece of the body or the clothes, or one layer of hair. */
 typedef struct
@@ -48,8 +51,13 @@ typedef struct
 	gboolean      mirror;
 	gboolean      tint_skin;
 	gfloat        levels[LRG_PERSON_LEVELS];
+	LrgHeadwear  *headwear;       /* it is worn on the head @on */
+	gfloat        spare;          /* m of room it is given */
+	gboolean      is_fitted;
 
 	/* made */
+	LrgGroomCoat *bare;           /* hair without what is worn over it, else NULL */
+	LrgMeshData  *solid;          /* all that is worn over this hair, else NULL */
 	LrgMeshData  *shape[LRG_PERSON_LEVELS];
 	GrlImage     *images[3];      /* colour, normal, ORM */
 	LrgGroomCoat *coat;
@@ -118,6 +126,9 @@ part_free (gpointer data)
 	g_free (part->texture);
 	g_free (part->sculpt);
 	g_free (part->groom);
+	g_clear_object (&part->headwear);
+	g_clear_object (&part->bare);
+	g_clear_pointer (&part->solid, lrg_mesh_data_free);
 	g_free (part->on);
 	g_free (part->bones);
 	for (i = 0; i < LRG_PERSON_LEVELS; i++)
@@ -232,6 +243,24 @@ read_text (TerrainReader  *rd,
 	return TRUE;
 }
 
+/* what a part has from what is worn there; what the file says of it stays */
+static void
+dress (Part *part)
+{
+	const LrgHeadwear *w = part->headwear;
+
+	g_set_str (&part->mesh, w->mesh);
+	if (part->material == NULL && w->material != NULL && *w->material != '\0')
+		part->material = g_strdup (w->material);
+	if (part->texture == NULL && w->texture != NULL && *w->texture != '\0')
+	{
+		part->texture = g_strdup (w->texture);
+		part->texture_size = w->texture_size;
+	}
+	if (part->bones == NULL)
+		part->bones = g_strdup ("head");
+}
+
 static Part *
 read_part (LrgPerson     *self,
            TerrainReader *rd,
@@ -261,6 +290,20 @@ read_part (LrgPerson     *self,
 			good = read_file_name (self, rd, member, p, &part->sculpt);
 		else if (g_str_equal (key, "groom"))
 			good = read_file_name (self, rd, member, p, &part->groom);
+		else if (g_str_equal (key, "wear"))
+		{
+			g_autofree gchar *worn = NULL;
+
+			good = read_text (rd, member, p, &worn);
+			if (good)
+			{
+				g_clear_object (&part->headwear);
+				part->headwear = lrg_headwear_new_for_name (worn, self->directory, rd->error);
+				good = part->headwear != NULL;
+			}
+		}
+		else if (g_str_equal (key, "fit"))
+			good = _lrg_terrain_rd_numbers (rd, member, p, 1, 1, &part->spare, NULL);
 		else if (g_str_equal (key, "on"))
 			good = read_text (rd, member, p, &part->on);
 		else if (g_str_equal (key, "bones"))
@@ -289,9 +332,16 @@ read_part (LrgPerson     *self,
 		else
 			good = _lrg_terrain_rd_fail (rd, p, "unknown key");
 	}
+	if (good && part->headwear != NULL)
+	{
+		if (part->mesh != NULL || part->groom != NULL)
+			good = _lrg_terrain_rd_fail (rd, path, "what is worn has a mesh of its own");
+		else
+			dress (part);
+	}
 	if (good && (part->name == NULL || (part->mesh == NULL) == (part->groom == NULL)))
-		good = _lrg_terrain_rd_fail (rd, path, "a part needs a name and either a mesh or a groom");
-	if (good && part->groom != NULL)
+		good = _lrg_terrain_rd_fail (rd, path, "a part needs a name and either a mesh, a groom or something to wear");
+	if (good && (part->groom != NULL || part->headwear != NULL))
 	{
 		good = FALSE;
 		for (i = 0; part->on != NULL && i < self->parts->len; i++)
@@ -301,7 +351,7 @@ read_part (LrgPerson     *self,
 			good = good || (other->mesh != NULL && g_str_equal (other->name, part->on));
 		}
 		if (!good)
-			_lrg_terrain_rd_fail (rd, path, "a groom needs the name of a part with a mesh before it (on)");
+			_lrg_terrain_rd_fail (rd, path, "a groom, and what is worn, needs the name of a part with a mesh before it (on)");
 	}
 	if (!good)
 	{
@@ -869,6 +919,30 @@ tint_skin (Part          *skin,
 	return TRUE;
 }
 
+/* All that hair of @head lies under, where it sits; NULL for nothing. */
+static LrgMeshData *
+worn_on (Making      *self,
+         const gchar *head,
+         gboolean    *out_tucks)
+{
+	LrgMeshData *all = NULL;
+	guint        i;
+
+	for (i = 0; i < self->parts->len; i++)
+	{
+		const Part *part = (const Part *) g_ptr_array_index (self->parts, i);
+
+		if (part->headwear == NULL || !part->headwear->presses || g_strcmp0 (part->on, head) != 0 || part->shape[0] == NULL)
+			continue;
+		*out_tucks = *out_tucks || part->headwear->tucks;
+		if (all == NULL)
+			all = lrg_mesh_data_copy (part->shape[0]);
+		else
+			lrg_mesh_data_append (all, part->shape[0], NULL);
+	}
+	return all;
+}
+
 /* One part per layer: the first takes the place of @part, others follow. */
 static gboolean
 build_groom_part (Making  *self,
@@ -880,6 +954,7 @@ build_groom_part (Making  *self,
 	g_autoptr(LrgGroomCoat) coat = NULL;
 	Part                   *skin = NULL;
 	guint                   i, k, l, n;
+	gboolean                tucks = FALSE;
 
 	*out_n = 1;
 	for (i = 0; i < index; i++)
@@ -901,6 +976,21 @@ build_groom_part (Making  *self,
 		return FALSE;
 	if (part->tint_skin && !tint_skin (skin, coat, error))
 		return FALSE;
+	{
+		g_autoptr(LrgMeshData) worn = worn_on (self, part->on, &tucks);
+		gfloat                 middle[3], length, width;
+
+		if (worn != NULL && _lrg_hair_style_find_skull (skin->shape[0], middle, &length, &width, NULL))
+		{
+			GroomWorn    *seen = _lrg_groom_worn_new (worn, skin->shape[0], middle);
+			LrgGroomCoat *pressed = _lrg_groom_coat_press (coat, seen, tucks);
+
+			part->solid = _lrg_groom_worn_to_solid (seen);
+			_lrg_groom_worn_free (seen);
+			part->bare = g_steal_pointer (&coat);
+			coat = pressed;
+		}
+	}
 	n = lrg_groom_coat_get_n_layers (coat);
 	for (l = 0; l < n; l++)
 	{
@@ -917,6 +1007,11 @@ build_groom_part (Making  *self,
 			g_ptr_array_insert (self->parts, (gint) (index + l), layer);
 		}
 		layer->coat = g_object_ref (coat);
+		if (l > 0 && part->bare != NULL)
+		{
+			layer->bare = g_object_ref (part->bare);
+			layer->solid = lrg_mesh_data_copy (part->solid);
+		}
 		layer->coat_layer = l;
 		for (k = 0; k < LRG_PERSON_LEVELS; k++)
 		{
@@ -968,30 +1063,84 @@ make_part (gpointer data,
 	g_debug ("person: %s took %.2f s", part->name, (gdouble) (g_get_monotonic_time () - start) / 1e6);
 }
 
+/* Where each thing that is worn sits, and how large it is, by the head under it. */
+static gboolean
+fit_headwear (Making  *self,
+              GError **error)
+{
+	guint i, k;
+
+	for (i = 0; i < self->parts->len; i++)
+	{
+		Part       *part = (Part *) g_ptr_array_index (self->parts, i);
+		const Part *head = NULL;
+		gfloat      at[3], scale[3];
+
+		if (part->headwear == NULL || part->is_fitted)
+			continue;
+		for (k = 0; k < i; k++)
+		{
+			const Part *other = (const Part *) g_ptr_array_index (self->parts, k);
+
+			if (other->mesh != NULL && g_strcmp0 (other->name, part->on) == 0)
+				head = other;
+		}
+		if (head == NULL || head->shape[0] == NULL || !_lrg_headwear_fit (part->headwear, head->shape[0], part->spare, part->turn, part->at, at, scale, error))
+		{
+			if (error != NULL && *error == NULL)
+				g_set_error (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_MISSING, "%s has no head to sit on", part->name);
+			g_prefix_error (error, "%s: ", part->name);
+			return FALSE;
+		}
+		for (k = 0; k < 3; k++)
+		{
+			part->at[k] = at[k];
+			part->scale[k] *= scale[k];
+		}
+		part->is_fitted = TRUE;
+	}
+	return TRUE;
+}
+
 static gboolean
 build (Making  *self,
        GError **error)
 {
 	Workshop     shop = { self, { 0 }, NULL };
 	GThreadPool *pool;
-	guint        i, n;
+	guint        i, n, round;
 
-	/* what is made of shapes, side by side ... */
-	g_mutex_init (&shop.lock);
-	pool = g_thread_pool_new (make_part, &shop, (gint) CLAMP (g_get_num_processors () / 2, 1, 8), FALSE, NULL);
-	for (i = 0; i < self->parts->len; i++)
+	/* what is made of shapes, side by side; what is worn when the heads are there */
+	for (round = 0; round < 2; round++)
 	{
-		Part *part = (Part *) g_ptr_array_index (self->parts, i);
+		gboolean any = FALSE;
 
-		if (part->mesh != NULL && part->shape[0] == NULL)
-			g_thread_pool_push (pool, part, NULL);
-	}
-	g_thread_pool_free (pool, FALSE, TRUE);
-	g_mutex_clear (&shop.lock);
-	if (shop.error != NULL)
-	{
-		g_propagate_error (error, shop.error);
-		return FALSE;
+		for (i = 0; i < self->parts->len; i++)
+		{
+			const Part *part = (const Part *) g_ptr_array_index (self->parts, i);
+
+			any = any || (part->headwear != NULL) == (round == 1);
+		}
+		if (!any)
+			continue;
+		if (round == 1 && !fit_headwear (self, error))
+			return FALSE;
+		g_mutex_init (&shop.lock);
+		pool = g_thread_pool_new (make_part, &shop, (gint) CLAMP (g_get_num_processors () / 2, 1, 8), FALSE, NULL);
+		for (i = 0; i < self->parts->len; i++)
+		{
+			Part *part = (Part *) g_ptr_array_index (self->parts, i);
+
+			if (part->mesh != NULL && part->shape[0] == NULL && (part->headwear != NULL) == (round == 1))
+				g_thread_pool_push (pool, part, NULL);
+		}
+		g_thread_pool_free (pool, FALSE, TRUE);
+		g_mutex_clear (&shop.lock);
+		if (shop.error != NULL)
+		{
+			g_propagate_error (error, shop.error);
+			return FALSE;
+		}
 	}
 	/* ... then what grows on it */
 	for (i = 0; i < self->parts->len; i += n)
@@ -1016,7 +1165,12 @@ _lrg_person_get_n_jobs (LrgPerson *self)
 	guint i, n = 0;
 
 	for (i = 0; i < self->parts->len; i++)
-		n += ((const Part *) g_ptr_array_index (self->parts, i))->mesh != NULL;
+	{
+		const Part *part = (const Part *) g_ptr_array_index (self->parts, i);
+
+		/* what is worn has to wait for the head */
+		n += part->mesh != NULL && part->headwear == NULL;
+	}
 	return n;
 }
 
@@ -1032,7 +1186,7 @@ _lrg_person_prepare (const gchar *path,
 	{
 		const Part *part = (const Part *) g_ptr_array_index (self->parts, i);
 
-		if (part->mesh != NULL && n++ == job)
+		if (part->mesh != NULL && part->headwear == NULL && n++ == job)
 			name = g_strdup (part->name);
 	}
 	if (name == NULL)
@@ -1221,6 +1375,66 @@ _lrg_person_get_part_coat (LrgPerson          *self,
 	return p->coat;
 }
 
+LrgHeadwear *
+lrg_person_get_part_headwear (LrgPerson *self,
+                              guint      part)
+{
+	g_return_val_if_fail (LRG_IS_PERSON (self), NULL);
+	return get_part (self, part) != NULL ? get_part (self, part)->headwear : NULL;
+}
+
+LrgGroomCoat *
+_lrg_person_get_part_bare (LrgPerson          *self,
+                           guint               part,
+                           const LrgMeshData **out_solid)
+{
+	const Part *p = get_part (self, part);
+
+	*out_solid = p != NULL ? p->solid : NULL;
+	return p != NULL ? p->bare : NULL;
+}
+
+gboolean
+_lrg_person_wear (LrgPerson    *self,
+                  LrgHeadwear  *headwear,
+                  gfloat        spare,
+                  const gfloat *tilt,
+                  const gfloat *place,
+                  GError      **error)
+{
+	guint i, at = 0;
+	Part *part;
+
+	g_return_val_if_fail (!self->built && self->builder == NULL, FALSE);
+	for (i = self->parts->len; i-- > 0;)
+		if (((const Part *) g_ptr_array_index (self->parts, i))->headwear != NULL)
+			g_ptr_array_remove_index (self->parts, i);
+	if (headwear == NULL)
+		return TRUE;
+	for (i = 0; i < self->parts->len && at == 0; i++)
+	{
+		const Part *other = (const Part *) g_ptr_array_index (self->parts, i);
+
+		if (other->mesh != NULL && g_strcmp0 (other->name, "head") == 0)
+			at = i + 1;
+	}
+	if (at == 0)
+	{
+		g_set_error (error, LRG_MESH_DATA_ERROR, LRG_MESH_DATA_ERROR_MISSING, "%s has no part called head", self->name != NULL ? self->name : "somebody");
+		return FALSE;
+	}
+	part = part_new ();
+	part->name = g_strdup ("headwear");
+	part->on = g_strdup ("head");
+	part->headwear = g_object_ref (headwear);
+	part->spare = spare;
+	memcpy (part->turn, tilt, sizeof part->turn);
+	memcpy (part->at, place, sizeof part->at);
+	dress (part);
+	g_ptr_array_insert (self->parts, (gint) at, part);
+	return TRUE;
+}
+
 LrgMaterial *
 lrg_person_get_part_material (LrgPerson *self,
                               guint      part)
@@ -1246,7 +1460,14 @@ lrg_person_get_part_material (LrgPerson *self,
 				lrg_material_load_textures (material, NULL);
 		}
 		if (material == NULL)
+		{
 			material = lrg_material_new ();
+			if (p->headwear != NULL)
+			{
+				lrg_material_set_roughness (material, p->headwear->roughness);
+				lrg_material_set_metallic (material, p->headwear->metallic);
+			}
+		}
 		if (p->coat != NULL)
 		{
 			g_autoptr(LrgMaterial) cards = lrg_groom_coat_create_material (p->coat, p->coat_layer, LRG_GROOM_DETAIL_SIMPLE);

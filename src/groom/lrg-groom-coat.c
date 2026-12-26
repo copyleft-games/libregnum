@@ -9,6 +9,7 @@
 
 #include "lrg-groom-component-private.h"
 #include "lrg-groom-private.h"
+#include "lrg-groom-wear-private.h"
 #include "lrg-hair-style-private.h"
 #include "lrg-groom-live-private.h"
 #include <raylib.h>
@@ -311,6 +312,17 @@ copy_layer (const GroomCoatLayer *from)
 	if (from->texture != NULL)
 		g_object_ref (to->texture);
 	return to;
+}
+
+LrgGroomCoat *
+_lrg_groom_coat_copy (LrgGroomCoat *self)
+{
+	GPtrArray *layers = g_ptr_array_new_with_free_func ((GDestroyNotify) _lrg_groom_coat_layer_free);
+	guint      i;
+
+	for (i = 0; i < self->layers->len; i++)
+		g_ptr_array_add (layers, copy_layer (get_layer (self, i)));
+	return _lrg_groom_coat_new (self->skin, layers);
 }
 
 LrgGroomCoat *

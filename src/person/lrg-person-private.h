@@ -10,6 +10,8 @@
 #pragma once
 
 #include "lrg-person.h"
+#include "lrg-headwear.h"
+#include "../groom/lrg-groom-coat.h"
 
 G_BEGIN_DECLS
 
@@ -30,5 +32,19 @@ G_GNUC_INTERNAL gboolean _lrg_person_is_building (LrgPerson *self);
 G_GNUC_INTERNAL GrlImage *_lrg_person_get_part_image (LrgPerson *self,
                                                       guint      part,
                                                       guint      which);
+
+/* Hair as it is without what is worn over it, NULL when nothing is; and all of that as something
+ * hair cannot get into. */
+G_GNUC_INTERNAL LrgGroomCoat *_lrg_person_get_part_bare (LrgPerson          *self,
+                                                         guint               part,
+                                                         const LrgMeshData **out_solid);
+
+/* Before it is built: this, or nothing, in place of what the file says is worn. */
+G_GNUC_INTERNAL gboolean _lrg_person_wear (LrgPerson    *self,
+                                           LrgHeadwear  *headwear,
+                                           gfloat        spare,
+                                           const gfloat *tilt,
+                                           const gfloat *place,
+                                           GError      **error);
 
 G_END_DECLS

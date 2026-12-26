@@ -228,7 +228,7 @@ static const gchar sway_vertex[] =
 	"    }\n" \
 	"    turn /= max(length(turn), 1e-6);\n" \
 	"    turn.xyz *= groomMotion;\n" \
-	"    vec3 off = p - rest;\n" \
+	"    vec3 off = p - rest, faced = n;\n" \
 	"    p += 2.0 * cross(turn.xyz, cross(turn.xyz, off) + off * turn.w) + d * groomMotion;\n" \
 	"    n += 2.0 * cross(turn.xyz, cross(turn.xyz, n) + n * turn.w);\n" \
 	"    if (groomTouches > 0.5 && vertexTexCoord.x > 0.0) {\n" \
@@ -251,6 +251,11 @@ static const gchar sway_vertex[] =
 	"        if (skin.w < 0.003) {\n" \
 	"            float keep = min(groomField(was).w, 0.003);\n" \
 	"            if (skin.w < keep) p += skin.xyz / max(length(skin.xyz), 1e-6) * (keep - skin.w);\n" \
+	"        }\n" \
+	"        if (groomWorn > 0.5) {\n" \
+	"            float held = smoothstep(0.0015, 0.0035, -groomField(was).w);\n" \
+	"            p = mix(p, was, held);\n" \
+	"            n = mix(n, faced, held);\n" \
 	"        }\n" \
 	"    }\n" \
 	"}\n"
@@ -494,6 +499,7 @@ static const Wanted wanted[] = {
 	{ "groomMotion", LRG_SHADER_UNIFORM_FLOAT }, { "groomNodes", LRG_SHADER_UNIFORM_FLOAT }, { "groomGuides", LRG_SHADER_UNIFORM_FLOAT }, { "groomTouches", LRG_SHADER_UNIFORM_FLOAT },
 	{ "groomFieldLow", LRG_SHADER_UNIFORM_VEC3 }, { "groomFieldCell", LRG_SHADER_UNIFORM_FLOAT }, { "groomFieldSize", LRG_SHADER_UNIFORM_VEC3 },
 	{ "groomShifts", LRG_SHADER_UNIFORM_SAMPLER2D }, { "groomSkin", LRG_SHADER_UNIFORM_SAMPLER2D },
+	{ "groomWorn", LRG_SHADER_UNIFORM_FLOAT },
 	/* those that cast shadows */
 	{ "casterMode", LRG_SHADER_UNIFORM_INT }, { "casterLight", LRG_SHADER_UNIFORM_VEC4 }
 };
@@ -620,6 +626,7 @@ set_motion (LrgGroomComponent *self,
 	lrg_shader_asset_set_uniform_vec3 (asset, "groomFieldLow", field->low[0], field->low[1], field->low[2]);
 	lrg_shader_asset_set_uniform_float (asset, "groomFieldCell", self->field != NULL ? field->cell : 0.0f);
 	lrg_shader_asset_set_uniform_vec3 (asset, "groomFieldSize", (gfloat) field->n[0], (gfloat) field->n[1], (gfloat) field->n[2]);
+	lrg_shader_asset_set_uniform_float (asset, "groomWorn", _lrg_groom_motion_is_worn (self->swing) ? 1.0f : 0.0f);
 	lrg_shader_asset_set_uniform_texture (asset, "groomShifts", self->shifts);
 	if (self->field != NULL)
 		lrg_shader_asset_set_uniform_texture (asset, "groomSkin", self->field);

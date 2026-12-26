@@ -309,6 +309,27 @@ gboolean lrg_groom_coat_tint_skin (LrgGroomCoat *self,
                                    LrgMeshData  *skin);
 
 /**
+ * lrg_groom_coat_new_under:
+ * @self: an #LrgGroomCoat of a head
+ * @worn: a hat, a helmet or a band, where it sits on that head
+ * @middle: (array fixed-size=3): the middle of the skull
+ * @tucks: keep what would come out below, as a hood does
+ *
+ * Presses hair under what is worn.  It lies on the head as it was combed, comes out below the
+ * rim and through holes, and falls from there; hair that begins below the rim goes round it.
+ * Strands keep their length.  An #LrgHeadwear does this for a person by itself.
+ *
+ * Returns: (transfer full): a new coat of the same strands
+ *
+ * Since: 0.40
+ */
+LRG_AVAILABLE_IN_ALL
+LrgGroomCoat * lrg_groom_coat_new_under (LrgGroomCoat      *self,
+                                         const LrgMeshData *worn,
+                                         const gfloat      *middle,
+                                         gboolean           tucks);
+
+/**
  * lrg_groom_sway_mesh:
  * @mesh: a mesh made from a coat, its positions are written
  * @rest: (nullable): the same mesh at rest, %NULL to move @mesh from where
