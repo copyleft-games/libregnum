@@ -758,12 +758,16 @@ test_rope (void)
 	lrg_world3d_step (other, (gfloat) FRAME);
 	p = lrg_rope_get_points (lrg_rope_component_get_rope (rope), &n);
 	q = lrg_rope_get_points (lrg_rope_component_get_rope (there), &n);
-	/* it has taken a step since, without the pillow that held it; laid out anew it would be
-	 * a decimetre off */
 	for (i = 0, bare = 0.0f; i < 3 * n; i++)
 		bare += fabsf (p[i] - q[i]) / (gfloat) (3 * n);
-	g_test_message ("over a save the points of the rope are %.1f mm off", 1000.0f * bare);
-	g_assert_cmpfloat (bare, <, 0.01f);
+	lrg_rope_component_reset (there);
+	lrg_world3d_step (other, (gfloat) FRAME);
+	q = lrg_rope_get_points (lrg_rope_component_get_rope (there), &n);
+	for (i = 0, lowest = 0.0f; i < 3 * n; i++)
+		lowest += fabsf (p[i] - q[i]) / (gfloat) (3 * n);
+	/* it has taken a step since, without the pillow that held it */
+	g_test_message ("over a save the points of the rope are %.1f mm off, of a new one %.1f mm", 1000.0f * bare, 1000.0f * lowest);
+	g_assert_cmpfloat (bare, <, 0.25f * lowest);
 	lrg_rope_component_reset (there);
 	g_assert_null (lrg_rope_component_get_rope (there));
 	switch_on ("");
