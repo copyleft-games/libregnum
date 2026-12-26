@@ -495,7 +495,7 @@ run (Stage *stage)
 		return;
 	}
 	stage->worst = stage->spent = stage->spent_n = 0;
-	dry = turn (stage, "A quick turn of 70 degrees, and back", "Hair rubs on hair: a free tress loses two thirds from swing to swing, as measured (J. Cosmet. Sci. 69, 2018)");
+	dry = turn (stage, "A quick turn of 70 degrees, and back", "Hair rubs on hair: a free tress loses two thirds from swing to swing, as measured (J. Cosmet. Sci. 69, 2018). Still wrong: some stays in the face");
 	g_print ("dry: tips up to %.0f mm behind; a step %.2f ms, at worst %.2f\n", 1000.0 * dry, stage->spent / MAX (stage->spent_n, 1), stage->worst);
 
 	for (i = 0; i < 3; i++)
@@ -660,7 +660,7 @@ run_styles (Stage *stage)
 		hush (stage);
 		say (stage, 0, t < 7.0 ? "Eight styles, each a dozen lines in data/hair/styles.hair.yaml" : t < 13.0 ? "A quick turn, and back" : t < 18.5 ? "Wind of 7 m/s, in gusts" : "Still air again");
 		say (stage, 1, t < 7.0 ? "still wrong: braids and buns are laid, not woven; single hairs stray too evenly" :
-		     t < 13.0 ? "still wrong: a tail swings as loose locks that are tied at one place only" : "still wrong: locks that were blown apart do not find together as they were");
+		     t < 13.0 ? "still wrong: long hair and curls stay over the face, for nobody brushes them away; a tail swings as loose locks" : "still wrong: locks that were blown apart do not find together as they were");
 		say (stage, 2, "120 hairs of each are worked out: %.1f ms a step for all eight", cost_of (who, STYLES));
 		show (stage);
 	}
@@ -828,7 +828,7 @@ run_pillow (Stage *stage)
 		lrg_entity3d_set_rotation (who, q);
 		lrg_entity3d_set_position_xyz (who, 0.0f, 0.77f + up, 0.0f);
 		say (stage, 0, "Hair spreads on a pillow");
-		say (stage, 1, "still wrong: the pillow does not feel the head here (they are let down, they do not lie)");
+		say (stage, 1, "still wrong: locks lie apart like brushes, some off the pillow; the pillow does not feel the head here");
 		show (stage);
 	}
 	g_object_unref (pillow);
@@ -858,8 +858,8 @@ run_blanket (Stage *stage)
 	lrg_world3d_add_entity (stage->world, entity);
 	for (n = 0; n < 150 && stage->on; n++)
 	{
-		say (stage, 0, "A blanket falls on hair, and hair stays below it");
-		say (stage, 1, "still wrong: it lies on a layer as thick as pressed hair (a guess), not on the hairs themselves");
+		say (stage, 0, "A blanket falls on hair, and slides off");
+		say (stage, 1, "still wrong: some hair comes through as it lands (3 of 100 strands, 71 before); it lies on a layer of guessed thickness");
 		show (stage);
 	}
 	g_object_unref (sheet);

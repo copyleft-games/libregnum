@@ -293,17 +293,17 @@ What is caught between the head and a pillow or a hand goes with the head. Hair 
 :PROPERTIES:
 :CUSTOM_ID: groom-motion-cost
 :END:
-120 guides, steps of 1/60 s, a laptop that worked on other things at the same time; the steps of several heads are worked out beside each other, and the level waits for the first column only.
+120 guides, steps of 1/60 s, a laptop of 16 threads that had 6 to 16 other things to do at the same time, hence the ranges; the steps of several heads are worked out beside each other, and the level waits for the first column only.
 
 | | on the thread of the level | all threads together |
 |-+----------------------------+----------------------|
-| one person, hair of 30 cm, turning | 2 ms | 5 ms |
-| the same, standing and breathing | 1.3 ms | 3 ms |
-| one person, hair of 47 cm, turning | 4 ms | 8 ms |
-| five who stand 75 cm apart, hair of 30 cm, all turning | 17 to 23 ms | 42 to 55 ms |
-| the same, standing | 9 to 18 ms | 20 to 30 ms |
+| one person, hair of 30 cm, turning | 2 to 6 ms | 5 to 14 ms |
+| the same, standing and breathing | 1.3 to 4 ms | 3 to 9 ms |
+| one person, hair of 47 cm, turning | 4 to 6 ms | 8 to 12 ms |
+| five who stand 75 cm apart, hair of 30 cm, all turning | 17 to 43 ms | 42 to 99 ms |
+| the same, standing | 9 to 31 ms | 20 to 58 ms |
 
-Five heads as near to each other as that are more than many games can spend: fewer =guides= cost by as much less. The first step takes 0.3 to 0.7 s.
+Five heads as near to each other as that are more than a step of 16.7 ms has room for: fewer =guides= cost by as much less. The first step takes 0.3 to 0.7 s.
 
 Settings of =coats=:
 
