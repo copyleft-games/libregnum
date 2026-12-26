@@ -123,9 +123,10 @@ parse_key_name (const gchar *name)
 
 /*
  * Parses a mouse button name to GrlMouseButton enum.
- * Returns -1 if not found.
+ * Returns -1 if not found: a gint, for the enum has no negative member
+ * and gcc makes it unsigned.
  */
-static GrlMouseButton
+static gint
 parse_mouse_button_name (const gchar *name)
 {
 	if (name == NULL || *name == '\0')
@@ -151,9 +152,10 @@ parse_mouse_button_name (const gchar *name)
 
 /*
  * Parses a gamepad button name to GrlGamepadButton enum.
- * Returns -1 if not found.
+ * Returns -1 if not found: a gint, for the enum has no negative member
+ * and gcc makes it unsigned.
  */
-static GrlGamepadButton
+static gint
 parse_gamepad_button_name (const gchar *name)
 {
 	if (name == NULL || *name == '\0')
@@ -220,9 +222,10 @@ parse_gamepad_button_name (const gchar *name)
 
 /*
  * Parses a gamepad axis name to GrlGamepadAxis enum.
- * Returns -1 if not found.
+ * Returns -1 if not found: a gint, for the enum has no negative member
+ * and gcc makes it unsigned.
  */
-static GrlGamepadAxis
+static gint
 parse_gamepad_axis_name (const gchar *name)
 {
 	if (name == NULL || *name == '\0')
@@ -358,7 +361,7 @@ handle_press_mouse_button (LrgMcpInputTools *self,
                            GError          **error)
 {
 	const gchar *button_name;
-	GrlMouseButton button;
+	gint button;
 	McpToolResult *result;
 
 	button_name = lrg_mcp_tool_group_get_string_arg (arguments, "button", NULL);
@@ -377,7 +380,7 @@ handle_press_mouse_button (LrgMcpInputTools *self,
 		return NULL;
 	}
 
-	lrg_input_software_press_mouse_button (self->input, button);
+	lrg_input_software_press_mouse_button (self->input, (GrlMouseButton)button);
 
 	result = mcp_tool_result_new (FALSE);
 	mcp_tool_result_add_text (result, "Mouse button pressed");
@@ -390,7 +393,7 @@ handle_release_mouse_button (LrgMcpInputTools *self,
                              GError          **error)
 {
 	const gchar *button_name;
-	GrlMouseButton button;
+	gint button;
 	McpToolResult *result;
 
 	button_name = lrg_mcp_tool_group_get_string_arg (arguments, "button", NULL);
@@ -409,7 +412,7 @@ handle_release_mouse_button (LrgMcpInputTools *self,
 		return NULL;
 	}
 
-	lrg_input_software_release_mouse_button (self->input, button);
+	lrg_input_software_release_mouse_button (self->input, (GrlMouseButton)button);
 
 	result = mcp_tool_result_new (FALSE);
 	mcp_tool_result_add_text (result, "Mouse button released");
@@ -459,7 +462,7 @@ handle_press_gamepad_button (LrgMcpInputTools *self,
 {
 	gint gamepad;
 	const gchar *button_name;
-	GrlGamepadButton button;
+	gint button;
 	McpToolResult *result;
 
 	gamepad = (gint)lrg_mcp_tool_group_get_int_arg (arguments, "gamepad", 0);
@@ -486,7 +489,7 @@ handle_press_gamepad_button (LrgMcpInputTools *self,
 		return NULL;
 	}
 
-	lrg_input_software_press_gamepad_button (self->input, gamepad, button);
+	lrg_input_software_press_gamepad_button (self->input, gamepad, (GrlGamepadButton)button);
 
 	result = mcp_tool_result_new (FALSE);
 	mcp_tool_result_add_text (result, "Gamepad button pressed");
@@ -500,7 +503,7 @@ handle_release_gamepad_button (LrgMcpInputTools *self,
 {
 	gint gamepad;
 	const gchar *button_name;
-	GrlGamepadButton button;
+	gint button;
 	McpToolResult *result;
 
 	gamepad = (gint)lrg_mcp_tool_group_get_int_arg (arguments, "gamepad", 0);
@@ -527,7 +530,7 @@ handle_release_gamepad_button (LrgMcpInputTools *self,
 		return NULL;
 	}
 
-	lrg_input_software_release_gamepad_button (self->input, gamepad, button);
+	lrg_input_software_release_gamepad_button (self->input, gamepad, (GrlGamepadButton)button);
 
 	result = mcp_tool_result_new (FALSE);
 	mcp_tool_result_add_text (result, "Gamepad button released");
@@ -541,7 +544,7 @@ handle_set_gamepad_axis (LrgMcpInputTools *self,
 {
 	gint gamepad;
 	const gchar *axis_name;
-	GrlGamepadAxis axis;
+	gint axis;
 	gdouble value;
 	McpToolResult *result;
 
@@ -577,7 +580,7 @@ handle_set_gamepad_axis (LrgMcpInputTools *self,
 		return NULL;
 	}
 
-	lrg_input_software_set_gamepad_axis (self->input, gamepad, axis, (gfloat)value);
+	lrg_input_software_set_gamepad_axis (self->input, gamepad, (GrlGamepadAxis)axis, (gfloat)value);
 
 	result = mcp_tool_result_new (FALSE);
 	mcp_tool_result_add_text (result, "Gamepad axis set");

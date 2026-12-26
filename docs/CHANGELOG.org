@@ -24,6 +24,7 @@ The annotated git tag is the release. This page is the human notes. =ROADMAP.md=
 - *Fix*: a run of more than three =*= or =_= in =LrgMarkdownLabel= was copied again and again; =****= is bold, italic and one asterisk.
 - *Fix*: more than 2048 emoji and sizes in one frame drew some as other pictures.
 - *The MCP server's HTTP transport listens on 127.0.0.1* ([[file:modules/mcp/transports.org::#host-binding][page]]), not on all interfaces. A host other machines can reach needs a token, and authentication without a token is an error: =lrg_mcp_server_start()= fails. *A program that relied on the old default has to set a host and a token.*
+- *Fix*: the MCP tools for mouse buttons, gamepad buttons and axes said that a name they do not know was pressed.
 
 ** 0.37.3
 :PROPERTIES:
