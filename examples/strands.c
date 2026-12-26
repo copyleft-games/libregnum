@@ -339,7 +339,7 @@ run (Stage *stage)
 		show (stage);
 	if (stage->head != NULL)
 	{
-		const gfloat origin[3] = { 0.0f, 0.0f, 0.0f }, ahead[3] = { 1.0f, 0.0f, 0.0f };
+		const gfloat origin[3] = { 0.0f, 1.62f, 0.0f }, ahead[3] = { 1.0f, 1.62f, 0.0f };
 		gfloat       m[16], a[3];
 
 		lrg_entity3d_get_world_matrix (stage->head, m);
