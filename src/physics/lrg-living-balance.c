@@ -40,7 +40,7 @@
 #define STEP_PAST (-0.01569f) /* m a step goes past where it has to */
 #define STEP_ASIDE  (0.1508f)   /* m to its own side */
 #define STEP_APART (0.123f)     /* m between the feet at least */
-#define CROSS_OVER  (0.3709f)     /* m past the other foot that a leg may cross to */
+#define CROSS_OVER  (0.55f)     /* m past the other foot that a leg may cross to */
 #define CROSS_MORE  (0.03872f)     /* m further than the weight goes */
 #define CROSS_FROM  (0.04356f)     /* m that it has to be past it, to cross and not to stay beside */
 #define CROSS_ROUND (0.2941f)     /* m ahead of that foot, or behind it, that it goes round it */
@@ -58,6 +58,11 @@
 #define LAND_BEND   (0.018f)    /* m the legs give in a landing, or as deep as they have to: fitted, the forces of people in the score */
 #define LAND_HOLD   (0.484f)    /* of the holding of a leg, while it brakes a landing: fitted with it */
 #define LAND_STEP   (0.35f)     /* m of need from which on a step is worth more than both legs braking: fitted with them */
+#define HIPS_TURN   (0.50f)     /* rad that it is asked for; 20 degrees come of it, as in the recordings */
+#define HIPS_TURN_IN (0.03f)    /* s (a guess) */
+#define REACHES     (0.985f)    /* of the leg, that it is straight when it lands */
+#define LOWERS_FOR  (0.20f)     /* s in which the hips come down for that, */
+#define LOWERS_LAST (0.08f)     /* and before it (guesses) */
 #define CLOSE_TIME  (0.42f)     /* s the other foot takes that follows: of the recordings, as the next two */
 #define CLOSE_APART (0.19f)     /* m beside the first it lands */
 #define CLOSE_NEAR  (0.10f)     /* m the point of rest may be from the first along it when the other leaves */
@@ -762,7 +767,7 @@ feel_trunk (LrgLivingBody *self,
 	v3_cross (self->ahead, self->up, side);
 	_living_quat_between (y, x, self->up, self->ahead, upright);
 	{
-		const gfloat turned = self->flinch.now * self->flinch.twist;
+		const gfloat turned = self->flinch.now * self->flinch.twist + self->hips_turn;
 		const gfloat about[3] = { turned * self->up[0], turned * self->up[1], turned * self->up[2] };
 
 		_living_quat_from (about, lean);
@@ -873,6 +878,8 @@ swing_leg (LrgLivingBody *self,
 
 			gfloat now[3];
 
+			/* the hip of that leg comes round with it: thighs do not get past each other else */
+			self->hips_turn_to = way_round * (index == 0 ? -HIPS_TURN : HIPS_TURN);
 			v3_sub (leg->sole, other->sole, now);
 			if (!self->crossing && v3_dot (now, side) * z[1] < 0.0f)
 			{
@@ -1010,6 +1017,10 @@ balance (LrgLivingBody *self,
 		if (self->swing_time > self->swing_lift)
 			self->legs[self->swing].load = 0.0f;
 	}
+
+	if (self->swing < 0)
+		self->hips_turn_to = 0.0f;
+	self->hips_turn += (self->hips_turn_to - self->hips_turn) * dt / (dt + HIPS_TURN_IN);
 
 	/* where it is going */
 	for (k = 0; k < 3; k++)
@@ -1166,6 +1177,26 @@ balance (LrgLivingBody *self,
 		v3_level (h, self->up);
 		across = MIN (v3_length (h), 0.8f * leg->reach);
 		stand_high = MIN (stand_high, sqrtf (KNEES * KNEES * leg->reach * leg->reach - across * across) - up);
+	}
+	if (stand_high < G_MAXFLOAT && self->swing >= 0 && !self->swing_dropped)
+	{
+		/* and as low as the one in the air has to come down for its foot to get to the ground there:
+		 * else he falls onto it, late and further on (people are 2 to 3 cm lower then) */
+		const LivingLeg *leg = &self->legs[self->swing];
+		const LivingLeg *other = &self->legs[1 - self->swing];
+		const gfloat     left = MAX (self->swing_all - self->swing_time, 0.0f);
+		const gfloat     reach = REACHES * leg->reach;
+		gfloat           h[3];
+		gfloat           across;
+
+		v3_add (self->parts[leg->thigh].pivot, self->felt_vel, left, h);
+		v3_sub (h, self->swing_to, h);
+		v3_level (h, self->up);
+		across = MIN (v3_length (h), 0.8f * leg->reach);
+		v3_sub (self->parts[leg->thigh].pivot, self->parts[other->foot].pivot, h);
+		across = sqrtf (reach * reach - across * across) - v3_dot (h, self->up);
+		if (across < stand_high)
+			stand_high += (across - stand_high) * CLAMP (1.0f - (left - LOWERS_LAST) / LOWERS_FOR, 0.0f, 1.0f);
 	}
 	if (stand_high == G_MAXFLOAT)
 		stand_high = 0.0f;

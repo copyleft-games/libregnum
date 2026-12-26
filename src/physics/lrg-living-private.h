@@ -232,6 +232,8 @@ struct _LrgLivingBody
 	gint     follow;                   /* the leg that comes after the one that caught him, -1 */
 	gfloat   follow_time;              /* s since that one landed */
 	gboolean closing;                  /* the leg in the air is that one */
+	gfloat   hips_turn;                /* rad to the left that the hips go round with a leg that crosses */
+	gfloat   hips_turn_to;
 	gfloat   missing;                  /* m the step will be short of where it is needed */
 	gfloat   airborne;                 /* s without ground */
 	gfloat   steady;                   /* s without need */
