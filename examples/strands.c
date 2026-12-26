@@ -435,7 +435,7 @@ run (Stage *stage)
 	for (n = 0; n < 260 && stage->on; n++)
 	{
 		LrgGroomMotionReport r;
-		const gfloat         flow[3] = { 0.06f * sinf (n * 0.05f), 0.04f, -0.25f * (n > 130 ? 1.0f : 0.0f) };
+		const gfloat         flow[3] = { -0.25f * CLAMP (((gfloat) n - 130.0f) / 20.0f, 0.0f, 1.0f), 0.04f, 0.06f * sinf (n * 0.05f) };
 		const gdouble        t = CLAMP ((n / 30.0 - 1.5) / 0.8, 0.0, 1.0);
 
 		lrg_groom_motion_set_bath (lrg_groom_component_get_motion (stage->fur), 5.0, flow);
@@ -444,7 +444,7 @@ run (Stage *stage)
 		stage->yaw = -1.0f + 1.0f * (gfloat) (t * t * (3.0 - 2.0 * t));
 		(void) report (stage, &r);
 		say (stage, 0, "Under water (the water itself is not drawn, only its colour)");
-		say (stage, 1, n > 130 ? "A stream of 0.25 m/s: a quarter of its weight is left, and the water takes it along" : "It weighs a quarter and takes water along: it floats after the head");
+		say (stage, 1, n > 130 ? "A stream of 0.25 m/s from the front, as for one who swims: it takes the hair along" : "It weighs a quarter and takes water along: it floats after the head");
 		say (stage, 2, "tips %3.0f mm from where they rest", 1000.0 * r.lag);
 		show (stage);
 	}

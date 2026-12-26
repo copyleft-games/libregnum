@@ -460,6 +460,64 @@ test_gpu_patch (void)
 }
 
 /* hair that swings on the card: at rest the same picture, in the wind another one */
+/* the skin below wet hair gets dark, the skin of a dry coat has nothing on it */
+static void
+test_gpu_skin (void)
+{
+	g_autoptr(LrgMeshData)  back = NULL;
+	g_autoptr(LrgGroomCoat) coat = NULL;
+	g_autoptr(LrgCoatWater) water = NULL;
+	Scene                   s;
+	LrgEntity3D            *entity, *damp;
+	guint                   i;
+
+	if (!gpu_ready)
+	{
+		g_test_skip ("needs the isolated X display (build-aux/xrun.sh)");
+		return;
+	}
+	back = new_back ();
+	coat = grow (back, LRG_GROOM_KIND_HAIR, 0.1f);
+	scene_open (&s, back, coat, LRG_GROOM_DETAIL_CARD);
+	entity = lrg_component_get_entity (LRG_COMPONENT (s.fur));
+	water = wets (back, "human-hair", 256);
+	lrg_groom_component_set_water (s.fur, water);
+	for (i = 0; i < 30; i++)
+		lrg_world3d_step (s.world, 1.0f / 60.0f);
+	g_assert_null (lrg_entity3d_find_child (entity, "condition", FALSE));
+	(void) lrg_coat_water_splash (water, NULL, 0.0, 1.0, 4.0);
+	lrg_coat_water_advance (water, 0.1);
+	for (i = 0; i < 30; i++)
+		lrg_world3d_step (s.world, 1.0f / 60.0f);
+	damp = lrg_entity3d_find_child (entity, "condition", FALSE);
+	g_assert_nonnull (damp);
+	g_assert_true (lrg_entity3d_get_active (damp));
+	/* the hair away: the picture of the skin alone, wet and dry */
+	{
+		Image   wet, dry;
+		gdouble sum[2] = { 0.0, 0.0 };
+
+		lrg_component_set_enabled (LRG_COMPONENT (s.fur), FALSE);
+		wet = scene_shoot (&s, "skin-wet");
+		lrg_entity3d_set_active (damp, FALSE);
+		dry = scene_shoot (&s, "skin-dry");
+		for (i = 0; i < W * H * 4; i++)
+		{
+			sum[0] += ((const guint8 *) wet.data)[i];
+			sum[1] += ((const guint8 *) dry.data)[i];
+		}
+		g_test_message ("skin: %.2f of 255 wet, %.2f dry", sum[0] / (W * H * 4), sum[1] / (W * H * 4));
+		g_assert_cmpfloat (sum[0], <, 0.98 * sum[1]);
+		lrg_component_set_enabled (LRG_COMPONENT (s.fur), TRUE);
+		UnloadImage (wet);
+		UnloadImage (dry);
+	}
+	/* and it goes with the water */
+	lrg_groom_component_set_water (s.fur, NULL);
+	g_assert_null (lrg_entity3d_find_child (entity, "condition", FALSE));
+	scene_close (&s);
+}
+
 static void
 test_gpu_swing (void)
 {
@@ -571,6 +629,7 @@ main (int    argc,
 	g_test_add_func ("/groom-water/level", test_level);
 	g_test_add_func ("/groom-water/gpu/wet", test_gpu_wet);
 	g_test_add_func ("/groom-water/gpu/patch", test_gpu_patch);
+	g_test_add_func ("/groom-water/gpu/skin", test_gpu_skin);
 	g_test_add_func ("/groom-water/gpu/swing", test_gpu_swing);
 	return g_test_run ();
 }

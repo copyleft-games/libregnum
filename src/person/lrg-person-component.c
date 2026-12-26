@@ -1800,7 +1800,7 @@ lrg_person_component_update (LrgComponent *component,
 	_lrg_rig_to_world (self->rig, self->local, self->world, 0);
 	update_chains (self, delta);
 	make_palette (self, entity);
-	_lrg_person_hair_follow (&self->hair, entity, self->person,
+	_lrg_person_hair_follow (&self->hair, entity, self->person, self->palette, self->n_bones,
 	                         self->bone[BONE_HEAD] >= 0 ? self->palette + 16 * (gsize) self->bone[BONE_HEAD] : NULL, self->wind);
 }
 

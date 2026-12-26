@@ -21,6 +21,8 @@
 #include "../substance/lrg-substance-parts.h"
 #include "../substance/lrg-coat-private.h"
 #include "lrg-groom-component.h"
+#include "../substance/lrg-condition-look-private.h"
+#include "../substance/lrg-coat-private.h"
 #include "lrg-groom-component-private.h"
 #include "../core/lrg-math3d.h"
 #include "../graphics/lrg-draw-cull-private.h"
@@ -89,6 +91,12 @@ struct _LrgGroomComponent
 	gboolean        wet_shader_tried;
 	gsize           sent;
 
+	/* the skin where water lies on it, between the locks */
+	gboolean        bends;            /* somebody says how its joints stand */
+	LrgMeshData    *scalp;            /* what of it is near hair, NULL until it is asked for */
+	struct _Damp   *damps;            /* by spot of the water */
+	ConditionSkin  *damp;
+
 	/* hair that swings */
 	LrgGroomMotion *swing;
 	gboolean        own_motion;       /* made here, for the part "strands" */
@@ -101,6 +109,7 @@ struct _LrgGroomComponent
 	gfloat          moves;            /* how much of the motion there is, 0 .. 1 */
 	guint           asked;            /* generation of the parts */
 	gboolean        swings;           /* the part is on */
+	gboolean        is_far;
 	guint64         without;          /* layers that are left out, as bits */
 	GrlTexture     *shifts;
 	GrlTexture     *field;
@@ -1090,6 +1099,173 @@ drop_own_motion (LrgGroomComponent *self)
 		lrg_groom_component_set_motion (self, NULL);
 }
 
+/* As far as strands lie from the skin that they wet, and that is seen between them, m */
+#define NEAR_HAIR (0.018f)
+#define TOUCHES   (3u)      /* strands a spot of skin knows */
+
+/* The wet hair that lies on a spot of skin wets it, wherever it grows. */
+typedef struct _Damp
+{
+	guint  cell[TOUCHES];   /* where those strands are rooted */
+	gfloat much[TOUCHES];   /* 1 where one lies on it, 0 from NEAR_HAIR on */
+} Damp;
+
+/* Points of hair as it hangs and where each has its root. */
+static GArray *
+find_hair_points (LrgGroomComponent *self,
+                  GArray            *cells)
+{
+	GArray              *points = g_array_new (FALSE, FALSE, 3 * sizeof (gfloat));
+	LrgConditionSurface *surface = lrg_coat_water_get_surface (self->water);
+	const guint          n_layers = lrg_groom_coat_get_n_layers (self->coat);
+	guint                l, i, j, n = 0, m = 0;
+
+	for (l = 0; l < n_layers; l++)
+	{
+		const GroomCoatLayer *layer = _lrg_groom_coat_peek_layer (self->coat, l);
+		const gboolean        hangs = self->swing != NULL && _lrg_groom_motion_get_layer (self->swing) == l;
+		const gfloat         *rests = hangs ? _lrg_groom_motion_get_rests (self->swing, &n, &m) : NULL;
+		/* the first ones are spread evenly */
+		const guint           many = rests != NULL ? n : MIN (layer->n_strands, 400u);
+		const guint           nodes = rests != NULL ? 2 * m - 1 : layer->n_points;
+
+		for (i = 0; i < many; i++)
+		{
+			gfloat root[3], at[3];
+			guint  cell;
+
+			gv_store (root, layer->strands[i].root);
+			cell = lrg_condition_surface_find_cell (surface, root);
+			for (j = 0; j < nodes; j++)
+			{
+				if (rests != NULL)
+				{
+					const gfloat *a = rests + ((gsize) i * m + j / 2) * 3, *b = rests + ((gsize) i * m + (j + 1) / 2) * 3;
+
+					gv_store (at, gv_mix (gv_load (a), gv_load (b), 0.5f));
+				}
+				else
+					gv_store (at, layer->points[(gsize) i * layer->n_points + j]);
+				g_array_append_vals (points, at, 1);
+				g_array_append_val (cells, cell);
+			}
+		}
+	}
+	return points;
+}
+
+/* The skin below and beside the hair. */
+static void
+find_scalp (LrgGroomComponent *self)
+{
+	const LrgMeshData    *skin = _lrg_groom_coat_peek_skin (self->coat);
+	LrgConditionSurface  *surface = lrg_coat_water_get_surface (self->water);
+	const guint           n = lrg_mesh_data_get_n_vertices (skin), n_cells = lrg_condition_surface_get_n_cells (surface);
+	const gfloat         *p = lrg_mesh_data_get_positions (skin, NULL);
+	g_autoptr(GArray)     cells = g_array_new (FALSE, FALSE, sizeof (guint));
+	g_autoptr(GArray)     points = find_hair_points (self, cells);
+	const guint32        *t;
+	g_autofree gboolean  *drop = NULL;
+	gsize                 n_t, k;
+	guint                 v, i, j, h;
+
+	self->scalp = lrg_mesh_data_copy (skin);
+	self->damps = g_new0 (Damp, MAX (n_cells, 1));
+	for (v = 0; v < n_cells; v++)
+	{
+		gfloat at[3];
+
+		(void) lrg_condition_surface_get_cell (surface, v, at, NULL);
+		for (i = 0; i < points->len; i++)
+		{
+			const GroomV3 d = gv_sub (gv_load ((const gfloat *) (gconstpointer) points->data + (gsize) i * 3), gv_load (at));
+			const gfloat  much = 1.0f - groom_smooth (0.3f * NEAR_HAIR, NEAR_HAIR, gv_len (d));
+			const guint   cell = g_array_index (cells, guint, i);
+			Damp         *damp = &self->damps[v];
+
+			if (!(much > damp->much[TOUCHES - 1]))
+				continue;
+			/* each strand once, the nearest first */
+			for (j = 0; j < TOUCHES - 1 && damp->much[j] > 0.0f && damp->cell[j] != cell; j++)
+				;
+			if (damp->much[j] > 0.0f && damp->cell[j] == cell && damp->much[j] >= much)
+				continue;
+			damp->cell[j] = cell;
+			damp->much[j] = much;
+			for (h = j; h > 0 && damp->much[h] > damp->much[h - 1]; h--)
+			{
+				const Damp was = *damp;
+
+				damp->cell[h] = was.cell[h - 1];
+				damp->much[h] = was.much[h - 1];
+				damp->cell[h - 1] = was.cell[h];
+				damp->much[h - 1] = was.much[h];
+			}
+		}
+	}
+	t = lrg_mesh_data_get_indices (self->scalp, &n_t);
+	drop = g_new0 (gboolean, MAX (n_t / 3, 1));
+	for (k = 0; k + 2 < n_t; k += 3)
+	{
+		drop[k / 3] = TRUE;
+		for (j = 0; j < 3 && drop[k / 3]; j++)
+			if (t[k + j] < n)
+				drop[k / 3] = !(self->damps[lrg_condition_surface_find_cell (surface, p + (gsize) t[k + j] * 3)].much[0] > 0.0f);
+	}
+	(void) lrg_mesh_data_remove_triangles (self->scalp, drop, (guint) (n_t / 3));
+	(void) lrg_mesh_data_remove_unused_vertices (self->scalp);
+}
+
+static void
+damp_at (gpointer          component,
+         guint             cell,
+         LrgConditionLook *look)
+{
+	static const gfloat dark[3] = { 0.10f, 0.06f, 0.04f };
+	LrgGroomComponent  *self = LRG_GROOM_COMPONENT (component);
+	gdouble             much = 0.0;
+	guint               i;
+
+	/* where no hair is water runs off */
+	for (i = 0; i < TOUCHES; i++)
+		if (self->damps[cell].much[i] > 0.0f)
+			much = MAX (much, self->damps[cell].much[i] * _lrg_coat_water_get_skin_dark (self->water, self->damps[cell].cell[i]));
+	memset (look, 0, sizeof *look);
+	look->roughness = 1.0f;
+	lrg_condition_look_put (look, dark, much, 0.25);
+}
+
+static void
+drop_scalp (LrgGroomComponent *self)
+{
+	g_clear_pointer (&self->damp, _lrg_condition_skin_free);
+	g_clear_pointer (&self->scalp, lrg_mesh_data_free);
+	g_clear_pointer (&self->damps, g_free);
+}
+
+/* A skin with joints gets none, unless somebody says how those stand. */
+static void
+show_damp_skin (LrgGroomComponent *self,
+                LrgEntity3D       *entity)
+{
+	if (self->water == NULL || self->coat == NULL ||
+	    (!self->bends && lrg_mesh_data_get_joints (_lrg_groom_coat_peek_skin (self->coat), NULL) != NULL))
+		return;
+	if (self->scalp == NULL)
+		find_scalp (self);
+	_lrg_condition_skin_update_over (&self->damp, entity, self->scalp, lrg_coat_water_get_surface (self->water), self->time, damp_at, self);
+}
+
+void
+_lrg_groom_component_bend_skin (LrgGroomComponent *self,
+                                const gfloat      *pose,
+                                guint              n_joints,
+                                const gfloat      *frame)
+{
+	self->bends = TRUE;
+	_lrg_condition_skin_bend (self->damp, pose, n_joints, frame);
+}
+
 /* Where the part "strands" is on, hair gets guides of its own; where it is not, they go. */
 static void
 ensure_motion (LrgGroomComponent *self,
@@ -1156,6 +1332,8 @@ lrg_groom_component_late_update (LrgComponent *component,
 		return;
 	ensure_motion (self, entity);
 	if (self->swing == NULL)
+		show_damp_skin (self, entity);
+	if (self->swing == NULL)
 		return;
 	/* the sway takes over evenly in the last quarter of the way */
 	self->moves = 1.0f - groom_smooth (0.75f * self->motion_distance, self->motion_distance, self->away);
@@ -1182,7 +1360,12 @@ lrg_groom_component_late_update (LrgComponent *component,
 			lrg_groom_motion_set_bath (self->swing, level, NULL);
 		}
 	}
+	/* 3 m, and a little more to go back */
+	self->is_far = self->away > (self->is_far ? 3.0f : 3.3f);
+	_lrg_groom_motion_set_far (self->swing, self->is_far);
 	lrg_groom_motion_step (self->swing, m, delta);
+	/* after the first step it is known where hair hangs */
+	show_damp_skin (self, entity);
 }
 
 static void
@@ -1196,6 +1379,7 @@ lrg_groom_component_dispose (GObject *object)
 	g_clear_object (&self->shader);
 	g_clear_object (&self->wet_shader);
 	g_clear_object (&self->cast_shader);
+	drop_scalp (self);
 	g_clear_object (&self->swing);
 	drop_numbers (&self->shifts);
 	drop_numbers (&self->field);
@@ -1521,6 +1705,7 @@ lrg_groom_component_set_coat (LrgGroomComponent *self,
 	if (!g_set_object (&self->coat, coat))
 		return;
 	self->patched = FALSE;
+	drop_scalp (self);
 	/* the guides were those of the other coat */
 	lrg_groom_component_set_motion (self, NULL);
 	self->motion_failed = FALSE;
@@ -1565,6 +1750,7 @@ lrg_groom_component_set_water (LrgGroomComponent *self,
 	g_return_if_fail (water == NULL || LRG_IS_COAT_WATER (water));
 	if (!g_set_object (&self->water, water))
 		return;
+	drop_scalp (self);
 	drop_models (self);
 	if (self->swing != NULL)
 		lrg_groom_motion_set_water (self->swing, water);
