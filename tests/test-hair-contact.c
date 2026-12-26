@@ -545,7 +545,7 @@ in_rope (const gfloat *p,
 	const gfloat *q = lrg_rope_get_points (rope, &n);
 	gfloat        best = G_MAXFLOAT;
 
-	for (i = 0; i + 5 < n; i += 3)
+	for (i = 0; i + 3 < 3 * n; i += 3)
 	{
 		const gfloat e[3] = { q[i + 3] - q[i], q[i + 4] - q[i + 1], q[i + 5] - q[i + 2] }, o[3] = { p[0] - q[i], p[1] - q[i + 1], p[2] - q[i + 2] };
 		const gfloat t = CLAMP ((o[0] * e[0] + o[1] * e[1] + o[2] * e[2]) / MAX (e[0] * e[0] + e[1] * e[1] + e[2] * e[2], 1e-9f), 0.0f, 1.0f);
@@ -567,22 +567,31 @@ test_rope (void)
 	Seen                        rest = { 0.0, 0.0, 0.0 }, fast = { 0.0, 0.0, 0.0 };
 	guint                       i;
 
-	g_object_set (rope, "from-x", 0.3f, "from-y", 1.32f, "from-z", -0.8f, "to-x", 0.3f, "to-y", 1.32f, "to-z", 0.8f, "radius", 0.02f, "length", 1.6f, NULL);
+	g_object_set (rope, "from-x", 0.3f, "from-y", 1.70f, "from-z", -0.8f, "to-x", 0.3f, "to-y", 1.70f, "to-z", 0.8f, "radius", 0.02f, "segments", 60, "length", 1.6f, NULL);
 	lrg_entity3d_add_component (entity, LRG_COMPONENT (rope));
 	lrg_world3d_add_entity (world, entity);
 	steps (&h, 40);
 	g_assert_nonnull (lrg_rope_component_get_rope (rope));
 	for (i = 0; i < 160; i++)
 	{
-		put_head (&h, MIN (0.03f * (gfloat) i, 0.24f), 1.5f, 0.0f, 0.0f);
+		put_head (&h, MIN (0.03f * (gfloat) i, 0.27f), 1.5f, 0.0f, 0.0f);
 		steps (&h, 1);
 		if (i < 30)
 			look (&h, in_rope, NULL, lrg_rope_component_get_rope (rope), &fast);
 	}
 	look (&h, in_rope, NULL, lrg_rope_component_get_rope (rope), &rest);
 	say ("a rope", &rest, &fast);
-	g_assert_cmpfloat (rest.worst, <, 5.0);
-	g_assert_cmpfloat (rest.share, <, 0.5);
+	/* it is where the hair would hang */
+	{
+		guint         n = 0;
+		const gfloat *p = lrg_rope_get_points (lrg_rope_component_get_rope (rope), &n) + 3 * (n / 2);
+
+		g_test_message ("the rope is %.0f mm beside the middle of the head and %.0f mm below", 1000.0 * (p[0] - h.at[0]), 1000.0 * (h.at[1] - p[1]));
+		g_assert_cmpfloat (fabsf (p[0] - h.at[0]), <, HEAD);
+		g_assert_cmpfloat (h.at[1] - p[1], >, HEAD);
+		g_assert_cmpfloat (h.at[1] - p[1], <, 0.25f);
+	}
+	g_assert_cmpfloat (rest.share, <, 0.3);
 	g_assert_cmpfloat (fast.share, <, 1.5);
 	free_head (&h);
 }

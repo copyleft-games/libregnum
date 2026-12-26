@@ -1060,8 +1060,10 @@ near_rope (GroomSpots       *spots,
 	gfloat              radius = 0.008f;
 	guint               n = 0, i;
 
+	/* it counts points and not numbers */
 	if (rope == NULL || (points = lrg_rope_get_points (rope, &n)) == NULL)
 		return;
+	n *= 3;
 	g_object_get (component, "radius", &radius, NULL);
 	was = g_object_get_data (G_OBJECT (rope), ROPE_KEY);
 	if (was == NULL)
