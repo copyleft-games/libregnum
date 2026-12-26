@@ -99,6 +99,9 @@
 #include "../substance/lrg-heap-component.h"
 #include "../substance/lrg-fastening-component.h"
 #include "../substance/lrg-driven-component.h"
+#include "../soft/lrg-rod-component.h"
+#include "../soft/lrg-soft-body-component.h"
+#include "../soft/lrg-spring-component.h"
 #include "../substance/lrg-strap-component.h"
 #include "../depth/lrg-sea-column-component.h"
 #include "../depth/lrg-ship-component.h"
@@ -645,6 +648,9 @@ static const LrgRegistryBuiltin builtin_catalog[] = {
     { "fastening3d",               lrg_fastening_component_get_type },
     { "driven3d",                  lrg_driven_component_get_type },
     { "strap3d",                   lrg_strap_component_get_type },
+    { "rod3d",                     lrg_rod_component_get_type },
+    { "spring3d",                  lrg_spring_component_get_type },
+    { "softbody3d",                lrg_soft_body_component_get_type },
     { "heap3d",                    lrg_heap_component_get_type },
     { "change3d",                  lrg_change_component_get_type },
     { "ocean3d",                   lrg_ocean_component_get_type },

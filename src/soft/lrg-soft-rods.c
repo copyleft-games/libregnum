@@ -10,6 +10,7 @@
 
 #include "config.h"
 
+#include "lrg-soft-level-private.h"
 #include "lrg-soft-private.h"
 
 #define MOST_NODES  (4096u)
@@ -1460,6 +1461,41 @@ lrg_soft_rods_finalize (GObject *object)
 	g_array_unref (self->strands);
 	g_array_unref (self->frames);
 	G_OBJECT_CLASS (lrg_soft_rods_parent_class)->finalize (object);
+}
+
+/* ==== for levels ==== */
+
+void
+_lrg_soft_rods_rename_bodies (LrgSoftRods *self,
+                              guint        near_body,
+                              guint        far_body)
+{
+	guint i, k;
+
+	for (i = 0; i < self->strands->len; i++)
+		for (k = 0; k < 2; k++)
+		{
+			SoftStrand *s = &g_array_index (self->strands, SoftStrand, i);
+
+			if (s->hold[k].how != LRG_SOFT_HOLD_FREE && s->hold[k].body != LRG_DYNAMICS_WORLD_BODY && (k == 0 ? near_body : far_body) != LRG_DYNAMICS_WORLD_BODY)
+				s->hold[k].body = k == 0 ? near_body : far_body;
+		}
+}
+
+gdouble
+_lrg_soft_rods_get_set (LrgSoftRods *self)
+{
+	gdouble most = 0.0;
+	guint   s, i;
+
+	for (s = 0; s < self->strands->len; s++)
+	{
+		const SoftStrand *strand = &g_array_index (self->strands, SoftStrand, s);
+
+		for (i = strand->first; i + 1u < strand->first + strand->n; i++)
+			most = MAX (most, hypot (self->set[6 * i + 3], self->set[6 * i + 4]) * self->radius[i] + fabs (self->set[6 * i + 2]));
+	}
+	return most;
 }
 
 static void

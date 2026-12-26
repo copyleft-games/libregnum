@@ -8,7 +8,111 @@
 
 What bends springs back, by what it is made of: rods, strands, springs, cushions, balls. One solver for all of it. Since 0.38. [[file:research.org][What was compared, and why this]].
 
-/State: design. The headers named "stable" are kept as they are; a commit that changes one says so in its first line./
+Off until =soft= is [[file:../substance/parts.org][switched on]] for a project, a level or a thing. Off, nothing is made and a level gives the same to the bit. The classes themselves are for code that calls them and need no switch.
+
+** In a level
+:PROPERTIES:
+:CUSTOM_ID: soft-level
+:END:
+#+begin_src yaml
+materials:
+  soft: on
+
+nodes:
+  - name: Cushion
+    components:
+    - {type: mesh-renderer, props: {}}
+    - {type: softbody3d, props: {material: soft-foam, size-x: 0.45, size-y: 0.12, size-z: 0.45}}
+#+end_src
+
+Each of the three wants an entity of its own with a =mesh-renderer= beside it, and draws itself there. =rod3d= and =spring3d= sit below the entity of the body that holds them.
+
+=rod3d= (=LrgRodComponent=): a stick, a wire, a slat, a tuft.
+
+| Property | Default | |
+|----------+---------+-|
+| =material= | | a name; empty: what its entity says it is made of, else mild steel |
+| =from-x= ..., =to-x= ... | 0, 0 1 0 | in the space of its entity; a held end in that of the target or the level |
+| =start=, =end= | =clamped=, =free= | =clamped=, =pinned= or =free= |
+| =target-guid= | | what holds its end; empty: the level |
+| =radius=, =end-radius= | 0.005, 0 | m; 0: the same |
+| =flat=, =boxed=, =turn= | 1, no, 0 | width by thickness, cut square, degrees about its line |
+| =strands=, =spread=, =fan= | 1, 0.02, 0 | how many, within how many m, how much farther apart at their ends |
+| =curl=, =curl-turns= | 0, 3 | m it winds by at rest |
+| =bending-share= | 1 | by that of a solid one: little for a rope |
+| =segments= | 16 | |
+| =collides=, =touches-itself= | yes, no | |
+| =load= | | to be read: stress by what it yields at |
+
+=spring3d= (=LrgSpringComponent=): between its body and a target, or the level.
+
+| Property | Default | |
+|----------+---------+-|
+| =kind= | =coil= | =coil=, =leaf= or =torsion= |
+| =material= | | empty: hard steel |
+| =from-x= ..., =to-x= ..., =target-guid= | | as of a strap; the start of a torsion spring is its axis |
+| =wire=, =width=, =turns= | 0.004, 0.04, 8 | m; of a leaf spring how thick and wide a leaf is |
+| =leaves=, =reach= | 1, 0.5 | of a leaf spring |
+| =length= | 0 | m without load, degrees of a torsion spring; 0: as its ends are |
+| =guided= | no | it runs on a rod and cannot go aside |
+| =force=, =rate=, =set=, =tired= | | to be read |
+
+A spring pulls and pushes along its line and does not keep a crate upright: that is for a joint, or for three springs.
+
+=softbody3d= (=LrgSoftBodyComponent=): moves its entity by itself, without collider or rigid body.
+
+| Property | Default | |
+|----------+---------+-|
+| =material= | | empty: what its entity says, else soft rubber |
+| =shape= | =box= | =box=, =ball= or =mesh=: the closed mesh of the renderer beside it, with its texture coordinates |
+| =size-x= ... | 0.4 | m |
+| =held= | =none= | =bottom=, =top= or =all= goes with its entity |
+| =skin=, =pressure=, =leak= | 0, 0, 0 | m, Pa, share in a second: gas in a skin |
+| =cell= | 0 | m, the edge of a cube; 0: a sixth of its longest side |
+| =dent=, =gas= | | to be read |
+
+=rod3d= and =spring3d= have a signal =snapped=. All three are saved, and =lrg_rod_component_repair()= and its like make a new one. Scripts see them as objects with properties:
+
+#+begin_src lua
+pole.material = "bamboo"
+pole.radius = 0.004
+pole["to-x"] = 1.0
+pole["to-y"] = 0
+coil.wire = 0.003
+pillow.material = "soft-foam"
+#+end_src
+
+Friction is that of the [[file:../substance/pairs.org][pair]] of both materials, where both say what they are made of; else 0.6 at rest and 0.5 sliding. From farther than =near= (10 m) of the camera a thing takes fewer steps.
+
+** From code
+:PROPERTIES:
+:CUSTOM_ID: soft-code
+:END:
+#+begin_src c
+static void
+a_ball_on_a_wire (LrgDynamicsWorld *physics)
+{
+	g_autoptr(LrgSoftWorld) world = lrg_soft_world_new ();
+	g_autoptr(LrgStuff)     steel = lrg_stuff_find ("mild-steel");
+	g_autoptr(LrgStuff)     rubber = lrg_stuff_find ("soft-rubber");
+	g_autoptr(LrgSoftRods)  wire = lrg_soft_rods_new (steel);
+	g_autoptr(LrgSoftBody)  ball = lrg_soft_body_new_ball (rubber, 0.05, 0.0);
+	const gfloat            points[9] = { 0.0f, 1.0f, 0.0f, 0.2f, 1.0f, 0.0f, 0.4f, 1.0f, 0.0f };
+	const gfloat            radius = 0.002f;
+	guint                   strand, rest;
+
+	/* it steps itself with the bodies from here on */
+	lrg_soft_world_set_physics (world, physics, G_MAXUINT32);
+	lrg_soft_world_add (world, LRG_SOFT_THING (wire));
+	lrg_soft_world_add (world, LRG_SOFT_THING (ball));
+	strand = lrg_soft_rods_add (wire, points, 3, &radius, 1);
+	lrg_soft_rods_hold (wire, strand, LRG_SOFT_END_START, LRG_SOFT_HOLD_CLAMPED, 0);
+	rest = lrg_soft_rods_cut (wire, strand, 0.3);
+	g_print ("%u falls, %.2f m stay\n", rest, lrg_soft_rods_get_length (wire, strand));
+}
+#+end_src
+
+In a level, =lrg_soft_world_get_for_level()= is the world that all share: what is made in code belongs into it, so that it is touched by the rest.
 
 ** The parts
 :PROPERTIES:
@@ -16,12 +120,12 @@ What bends springs back, by what it is made of: rods, strands, springs, cushions
 :END:
 | Class | Is | Header |
 |-------+----+--------|
-| =LrgSoftWorld= | steps everything soft, beside an =LrgDynamicsWorld= | =lrg-soft-world.h=, stable |
-| =LrgSoftThing= | what rods and soft bodies share: points, mass, sleep, detail, saving | =lrg-soft-thing.h=, stable |
-| =LrgSoftRods= | many strands in flat arrays: hair guides, wires, sticks, coils | =lrg-soft-rods.h=, stable |
+| =LrgSoftWorld= | steps everything soft, beside an =LrgDynamicsWorld= | =lrg-soft-world.h= |
+| =LrgSoftThing= | what rods and soft bodies share: points, mass, sleep, detail, saving | =lrg-soft-thing.h= |
+| =LrgSoftRods= | many strands in flat arrays: hair guides, wires, sticks, coils | =lrg-soft-rods.h= |
 | =LrgSoftBody= | a volume with a mesh in it, with or without gas inside | =lrg-soft-body.h= |
 | =LrgSoftSpring= | a coil, leaf or torsion spring as one law between two bodies | =lrg-soft-spring.h= |
-| =rod3d=, =softbody3d=, =spring3d= | the same in a level | components |
+| =LrgSoftNet= | what the host tells its guests | =lrg-soft-net.h= |
 
 (=LrgSpring= is taken: it moves widgets.)
 
@@ -31,8 +135,9 @@ What bends springs back, by what it is made of: rods, strands, springs, cushions
 :END:
 1. The bodies that are near come in with place, speed, mass and inertia, and with what else pushed them in the step before.
 2. A frame is cut into substeps (4 at first). In each, all unknowns that touch are one system: 6 for a node of a rod, 3 for a corner of a cage, 6 for a rigid body. Backward differences of second order (BDF2) keep a swing going; a step of implicit Euler follows whatever jumps.
-3. The system is solved by conjugate gradients. A strand is solved exactly as a chain, with the body at its end; that is the preconditioner, so strands on one body need one iteration.
+3. A strand is solved exactly, as a chain, and with it the bodies that hold it or that it touches: no rounds. Soft bodies are cages of cubes that carry their mesh, and are solved by conjugate gradients, 60 rounds at most. The turns of both are solved again until what touches is settled, up to 16 times for strands and 6 for bodies.
 4. Bodies get the impulse that takes them where the solver had them, and the rest of it after the step of the dynamics world: momentum is kept to rounding.
+5. While something strikes there are more substeps, one for each 1.2 radians of the swing on what is struck, up to 32; and never fewer than a stiff cage needs to be safe. What has not moved for half a second sleeps until it is touched.
 
 ** For whoever builds on it
 :PROPERTIES:
@@ -47,3 +152,74 @@ What bends springs back, by what it is made of: rods, strands, springs, cushions
 :CUSTOM_ID: soft-numbers
 :END:
 =stiffness=, =poisson-ratio=, =shear-stiffness=, =density=, =damping=, =yield-strength=, =tensile-strength=, =fatigue-strength=, =porosity= and friction by pairs, at the warmth and wetness of the thing. What no material has yet is a constant of the part =soft=, marked as a guess.
+
+** Dents, set and snapping
+:PROPERTIES:
+:CUSTOM_ID: soft-stays
+:END:
+- Beyond =yield-strength= a rod, a spring and a body keep what goes beyond it. A rod that is bent further than =strain-at-break=, or pulled by more than a brittle material bears, is in two.
+- A spring turns shorter under too much, gives in a little to a load that stays, and tires with each swing by =fatigue-strength= (Basquin and Miner); at 1 it snaps.
+- Foam crumples when it is pressed and comes back: what is left of a dent falls to a third in 1.5 s, a guess.
+- A soft body does not tear. The cage has a stress for each cube, so that is where it would begin; nothing is there yet.
+
+** For more than one player
+:PROPERTIES:
+:CUSTOM_ID: soft-net
+:END:
+How a rod sways each player works out alone. What stays the host decides: =LrgSoftNet= tells what is bent, cut, snapped or dented and where a soft body came to rest, as bytes that the game sends. On a guest nothing stays bent and nothing snaps by itself.
+
+** Costs
+:PROPERTIES:
+:CUSTOM_ID: soft-costs
+:END:
+Measured on a laptop with 16 threads that others used too, in frames of 1/60 s in which everything moves, by the clock:
+
+| What | One thread | Eight |
+|------+------------+-------|
+| 100 strands of 16 nodes on a head that turns | 7.0 ms | |
+| 300 of them | 21 ms | 4.9 ms |
+| 300 with 2 substeps in place of 4 | 13 ms | |
+| 1000 | | 17 ms; 11 with 2 substeps |
+| 100 that touch each other as well | | 5.4 ms |
+| 300 that do | | 35 ms |
+| a cushion of 108 cubes that a crate lands on | 1.9 ms | 1.9 ms |
+| 8 of them | 16 ms | 3.4 ms |
+| 30 of them | 58 ms | 11 ms |
+| 8 cushions of 256 cubes | 30 ms | 6.6 ms |
+| 1000 springs between bodies | 0.2 ms | |
+
+Making a cushion takes 7 to 12 ms once. All that touches is one island, and an island is worked on by one thread: a heap of cushions gains nothing by threads. The result is the same to the bit on any number of them.
+
+** Where it is off
+:PROPERTIES:
+:CUSTOM_ID: soft-off
+:END:
+[[file:../air/physics.org][The table of known results]] has the checks. Known and left as it is:
+
+- A ball between two plates with 10 cubes across bears 15 % more than Hertz has it, with finer ones 13 % less: the ring where it touches is one cube wide.
+- Poisson's ratio is at most 0.49: rubber (0.499) loses 1 % of its volume when it is pressed by a third.
+- A cage of cubes too small for a stiff material is worked out softer, or it would fly apart: at 5 cm a cube sound may go through 20 cubes in a substep of 1 ms. =stiffness= of =LrgSoftReport= says by how much. A soft body of steel is none; take a rigid one, or rods.
+- What touches is held by a contact 30 times as stiff as itself: it goes in by about 1/30 of what it gives.
+- Something small and heavy presses very soft foam (24 kPa) flat until there is less of it than the contact gives, and may come out below: an iron ball of 2 kg from 35 cm on 14 cm of seat foam does with 64 substeps, not with 4.
+- Strands touch each other as round, slats too. A cloth lies on soft things and does not push them down by more than its weight.
+- Air drags at strands by their width; it does not lift a flat one.
+
+** Guessed and fitted
+:PROPERTIES:
+:CUSTOM_ID: soft-guesses
+:END:
+| What | Number | |
+|------+--------+-|
+| how long a dent takes to come back | 1.5 s | guess |
+| what a spring gives in to a load that stays | 2 % for each ten times as long, at its most | guess |
+| where foam is as dense as it gets | (1 - porosity) / 0.6 | after Ashby 2006 |
+| firmness of a contact | 30 times | chosen, so that it is stable at 60 Hz |
+| when something rests | slower than 12 mm/s, within 0.3 mm, for 30 steps | chosen |
+| substeps while something strikes | one for each 1.2 rad | fitted to the bounce of a rubber ball that no longer changes |
+| damping | the loss factor at the pace that it swings with now | by the energy in it |
+
+** Whoever goes on
+:PROPERTIES:
+:CUSTOM_ID: soft-next
+:END:
+Open: tearing of soft bodies, stiffness by direction (wood, muscle), sounds, compute shaders. =cloth3d= and ropes of a level are not joined by themselves: =lrg_soft_world_add_cloth()= and =lrg_soft_world_add_rope()= do it.

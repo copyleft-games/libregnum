@@ -495,10 +495,14 @@ find_firmness (const SoftSide *side,
 		const LrgSoftBody *body = side->on.cell.body;
 		const guint       *corners = body->cells + 8 * side->on.cell.cell;
 		gdouble            mass = 0.0;
+		gdouble            more = 0.0;
 
 		for (c = 0; c < 8; c++)
 			mass += 0.125 * body->mass[corners[c]];
-		return mass / (b * b) + body->numbers.stiffness * body->size * MAX (body->fill[side->on.cell.cell], 0.05f);
+		/* foam that is pressed flat is a good deal harder */
+		if (body->numbers.porosity > 0.3 && body->fill[side->on.cell.cell] > 0.0f)
+			more = MAX (body->firm[side->on.cell.cell] / (body->fill[side->on.cell.cell] * body->size * body->size * body->size) - body->tame * body->lame, 0.0);
+		return mass / (b * b) + (body->numbers.stiffness + more) * body->size * MAX (body->fill[side->on.cell.cell], 0.05f);
 	}
 	case SOFT_SIDE_BODY:
 		return side->on.body.guest->moves ? side->on.body.guest->mass / (b * b) : G_MAXDOUBLE;
@@ -1509,16 +1513,10 @@ do_substep (System         *sys,
 		}
 		keep_momentum (sys, step);
 		by = move_all (sys, step);
-		/* what is left goes with the square of how far it went */
+		/* no sooner: what is left goes with the square of how far it went, and a tenth of that
+		 * on each side keeps a hair swinging for ever (measured, with 2e-3) */
 		if (look + 1u < looks && by < 1e-5)
 			break;
-		if (look + 1u < looks && by < 2e-3 && sys->direct)
-		{
-			for (i = 0; i < island->touches->len && is_settled (g_array_index (island->touches, SoftTouch *, i), TRUE); i++)
-				;
-			if (i == island->touches->len)
-				break;
-		}
 		/* who touches whom has to be right, or things would stick together and be thrown
 		 * aside.  Strands and bodies are hardest on each other, and there a few more looks are
 		 * cheap, for all is solved at once. */
@@ -2408,12 +2406,14 @@ find_partners (LrgSoftWorld *self,
 	if (self->physics != NULL)
 	{
 		g_autoptr(GArray) ids = NULL;
+		const gdouble     fastest = lrg_dyn_world_get_fastest (self->physics);
 		gfloat            low[3], high[3];
 
 		for (k = 0; k < 3; k++)
 		{
-			low[k] = (gfloat) (it->low[k] - reach);
-			high[k] = (gfloat) (it->high[k] + reach);
+			/* what comes flying is still far away */
+			low[k] = (gfloat) (it->low[k] - reach - fastest * dt);
+			high[k] = (gfloat) (it->high[k] + reach + fastest * dt);
 		}
 		ids = lrg_dynamics_world_overlap_aabb (self->physics, low, high, self->mask);
 		for (i = 0; ids != NULL && i < ids->len; i++)
@@ -2421,21 +2421,24 @@ find_partners (LrgSoftWorld *self,
 			const guint id = g_array_index (ids, guint, i);
 			SoftGuest  *guest;
 			Partner     partner;
+			gfloat      a[3], b[3];
+			gdouble     from[3], to[3];
 
 			if (lrg_dynamics_world_get_sensor (self->physics, id))
 				continue;
 			guest = invite (self, id, dt);
-			if (guest == NULL || guest->shape == NULL)
+			if (guest == NULL || guest->shape == NULL || !lrg_dynamics_world_get_body_aabb (self->physics, id, a, b, NULL))
 				continue;
 			partner.guest = guest;
 			partner.speed = soft_length (guest->start_v);
-			if (soft_length (guest->start_w) > 0.0)
+			partner.speed += soft_length (guest->start_w) * 0.5 * sqrt (pow (b[0] - a[0], 2.0) + pow (b[1] - a[1], 2.0) + pow (b[2] - a[2], 2.0));
+			for (k = 0; k < 3; k++)
 			{
-				gfloat a[3], b[3];
-
-				if (lrg_dynamics_world_get_body_aabb (self->physics, id, a, b, NULL))
-					partner.speed += soft_length (guest->start_w) * 0.5 * sqrt (pow (b[0] - a[0], 2.0) + pow (b[1] - a[1], 2.0) + pow (b[2] - a[2], 2.0));
+				from[k] = a[k];
+				to[k] = b[k];
 			}
+			if (!boxes_meet (it->low, it->high, from, to, reach + partner.speed * dt))
+				continue;
 			find_friction (self, thing, NULL, id, &partner.hold, &partner.slide);
 			g_array_append_val (partners, partner);
 		}

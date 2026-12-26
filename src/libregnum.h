@@ -749,6 +749,11 @@
 #include "soft/lrg-soft-body.h"
 #include "soft/lrg-soft-world.h"
 #include "soft/lrg-soft-spring.h"
+#include "soft/lrg-soft-level.h"
+#include "soft/lrg-soft-net.h"
+#include "soft/lrg-rod-component.h"
+#include "soft/lrg-spring-component.h"
+#include "soft/lrg-soft-body-component.h"
 #include "substance/lrg-substance-bridge.h"
 #include "substance/lrg-made-of.h"
 

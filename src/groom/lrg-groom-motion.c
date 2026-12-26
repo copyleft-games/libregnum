@@ -61,7 +61,7 @@ static const struct
 	{ "rubs", "s", 0.12, 0.001, 1e6, "in which hairs that slide past each other come to the same speed (a guess)" },
 	{ "takes-along", "1", 3.0, 0.0, 100.0, "water that goes along with a hair under water, by the room it takes itself; 1 for one alone (a guess)" },
 	{ "substeps", "1", 4.0, 1.0, 16.0, "parts of a step; with fewer than 4 hair gets into a head that turns fast" },
-	{ "damping", "1", 1.0, 0.0, 100.0, "how fast its bending dies away, by its material" },
+	{ "damping", "1", 30.0, 0.0, 100.0, "how fast its bending dies away, by what its material says (fitted: with less, short stiff strands do not come to rest after a storm)" },
 	{ "comb-holds", "1", 1.0, 0.0, 1.0, "how much a coat at rest looks as it was grown; 0: as it hangs by itself, on whatever is below" }
 };
 

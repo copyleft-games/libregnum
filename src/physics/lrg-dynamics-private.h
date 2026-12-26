@@ -301,6 +301,9 @@ G_GNUC_INTERNAL void     lrg_dyn_world_bear (LrgDynamicsWorld *self,
 G_GNUC_INTERNAL void     lrg_dyn_world_get_gravity (LrgDynamicsWorld *self,
                                                     gfloat           *out_gravity);
 
+/* m/s: no point of a body that is awake is faster than that. */
+G_GNUC_INTERNAL gfloat   lrg_dyn_world_get_fastest (LrgDynamicsWorld *self);
+
 /* Force and torque for the next substep without waking the body or keeping it
  * awake, so that what floats at rest can go to sleep. */
 G_GNUC_INTERNAL void     lrg_dyn_world_add_quiet_force (LrgDynamicsWorld *self,
