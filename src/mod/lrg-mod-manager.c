@@ -469,6 +469,70 @@ load_order_position (LrgModManager *self,
     return G_MAXUINT;
 }
 
+/*
+ * Compares two versions: numbers between dots ("1.10" is newer than "1.9",
+ * "1.0" the same as "1.0.0"), a leading "v" aside. What follows the numbers
+ * makes a version older ("2.0.0-beta" comes before "2.0.0"), except build
+ * metadata after a "+", which counts for nothing.
+ */
+static gint
+compare_versions (const gchar *a,
+                  const gchar *b)
+{
+    gboolean pre_a;
+    gboolean pre_b;
+
+    if (*a == 'v' || *a == 'V')
+        a++;
+    if (*b == 'v' || *b == 'V')
+        b++;
+
+    while (g_ascii_isdigit (*a) || g_ascii_isdigit (*b))
+    {
+        guint64 x = 0;
+        guint64 y = 0;
+
+        /* A number one of them lacks counts as 0 */
+        if (g_ascii_isdigit (*a))
+            x = g_ascii_strtoull (a, (gchar **)&a, 10);
+        if (g_ascii_isdigit (*b))
+            y = g_ascii_strtoull (b, (gchar **)&b, 10);
+        if (x != y)
+            return x < y ? -1 : 1;
+        if (*a == '.' && g_ascii_isdigit (a[1]))
+            a++;
+        if (*b == '.' && g_ascii_isdigit (b[1]))
+            b++;
+    }
+
+    pre_a = *a != '\0' && *a != '+';
+    pre_b = *b != '\0' && *b != '+';
+    if (pre_a != pre_b)
+        return pre_a ? -1 : 1;
+    return pre_a ? strcmp (a, b) : 0;
+}
+
+/*
+ * What is wrong with the version of @dep_mod for @dep, or NULL when it is new
+ * enough or any version will do. A mod that does not say its version is not
+ * new enough.
+ */
+static gchar *
+describe_old_version (LrgModDependency *dep,
+                      LrgMod           *dep_mod)
+{
+    const gchar *needed = lrg_mod_dependency_get_min_version (dep);
+    const gchar *found = lrg_mod_manifest_get_version (lrg_mod_get_manifest (dep_mod));
+
+    if (needed == NULL || *needed == '\0')
+        return NULL;
+    if (found != NULL && compare_versions (found, needed) >= 0)
+        return NULL;
+    return g_strdup_printf ("%s %s or newer is needed, found %s",
+                            lrg_mod_dependency_get_mod_id (dep), needed,
+                            found != NULL ? found : "no version");
+}
+
 /* Records a failure on @mod and tells listeners */
 static void
 fail_mod (LrgModManager *self,
@@ -586,6 +650,19 @@ lrg_mod_manager_check_dependencies (LrgModManager  *self,
                 return FALSE;
             }
         }
+
+        /* An optional dependency only orders the load */
+        if (!optional)
+        {
+            g_autofree gchar *old = describe_old_version (dep, dep_mod);
+
+            if (old != NULL)
+            {
+                g_set_error (error, LRG_MOD_ERROR, LRG_MOD_ERROR_VERSION,
+                             "Required dependency too old: %s: %s", lrg_mod_get_id (mod), old);
+                return FALSE;
+            }
+        }
     }
 
     return TRUE;
@@ -627,6 +704,13 @@ load_one (LrgModManager *self,
             message = g_strdup_printf ("Required dependency is disabled: %s", dep_id);
         else if (!lrg_mod_is_loaded (dep_mod))
             message = g_strdup_printf ("Required dependency failed to load: %s", dep_id);
+        else
+        {
+            g_autofree gchar *old = describe_old_version (dep, dep_mod);
+
+            if (old != NULL)
+                message = g_strdup_printf ("Required dependency too old: %s", old);
+        }
 
         if (message != NULL)
         {

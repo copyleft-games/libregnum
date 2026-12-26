@@ -107,6 +107,8 @@ gboolean lrg_mod_manager_load_all(LrgModManager *self, GError **error);
 Loads every enabled mod in the computed load order (see [[#load-order][Load Order]]).  One failure never stops the others:
 
 - A mod whose required dependency is missing, disabled or failed is marked failed with that reason, for example =Required dependency failed to load: base=.  Optional dependencies only order the load.
+- So is a mod whose required dependency is older than its =min_version=: =Required dependency too old: base 2.0 or newer is needed, found 1.0= (since 0.38.1). Versions are numbers between dots: 1.10 is newer than 1.9, 1.0 is 1.0.0, and 2.0.0-beta comes before 2.0.0. A dependency without a =version= is too old for any =min_version=. =lrg_mod_manager_check_dependencies()= gives =LRG_MOD_ERROR_VERSION=.
+- A DLC that is not owned fails with its ownership error and nothing of it runs (since 0.38.1).
 - Members of a dependency cycle fail with =Circular dependency between mods=.
 - Mods that are already loaded stay loaded.  Failed mods (including invalid manifests found at discovery) stay failed until they are rediscovered or reloaded with =lrg_mod_manager_reload_mod()=.
 

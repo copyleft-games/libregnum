@@ -164,7 +164,7 @@ Gets the error message if load failed.
 gboolean lrg_mod_load(LrgMod *self, GError **error);
 #+end_src
 
-Loads the mod.
+Loads the mod. =lrg_mod_can_load()= is asked first, and its error is the one returned: a [[file:../dlc/index.org][DLC]] that is not owned does not load. A disabled mod is not loaded, which is no error; one that failed before is tried again.
 
 *Returns:* =TRUE= on success
 

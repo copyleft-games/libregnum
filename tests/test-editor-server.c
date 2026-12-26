@@ -727,6 +727,9 @@ test_socket_late_answers (Fixture       *f,
 		json_node_unref (test_client_call (a, change, NULL));
 		test_client_write (a, "{\"id\":13,\"method\":\"air.info\"}");
 		pump (5);
+		/* the look that 13 began may be over by now, and would answer 14 at once:
+		 * after another change 14 has to begin one of its own */
+		g_free (lrg_editor_server_dispatch (f->server, change));
 		stopped = dispatch_late (f, "{\"id\":14,\"method\":\"air.info\"}", TRUE);
 		g_assert_true (g_str_has_prefix (stopped, "stopped: "));
 	}

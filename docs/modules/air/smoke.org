@@ -56,7 +56,7 @@ Incompressible flow with the lift of warm air, on cells whose volumes and open f
 - Heat and smoke go through at most 0.6 of a cell at a time, in up to 8 goes a step on the card and 32 on the processor. Faster air than that carries them slower than itself (from 36 m/s on at 12.5 cm and 60 steps a second), but nothing is lost.
 - Air that comes in through a side of the box has the total pressure of the wind there.
 - Along walls air slides. The outer ring of cells has the wind and the rooms of the flow, and openings are led by what pressure drives through them (from 0.3 m/s on).
-- Light: soot takes 8700 m^{2}/kg out of it (Mulholland and Croarkin 2000). The sun comes through its shadow cascades and through the smoke, the sky from above. Rays at half the resolution stop softly at what is in the way. Smoke over 770 K glows.
+- Light: soot takes 8700 m^{2}/kg out of it (Mulholland and Croarkin 2000). The sun comes through its shadow cascades and through the smoke, the sky from above. Rays at half the resolution stop softly at what is in the way. They and the pass that blends them over the image fetch the same depth for a texel, so that smoke before the sky does not get onto the edge of a wall. Smoke over 770 K glows.
 
 ** The checks
 :PROPERTIES:

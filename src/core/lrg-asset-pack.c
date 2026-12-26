@@ -209,7 +209,10 @@ lrg_asset_pack_new (const gchar  *path,
  * @password: the decryption password
  * @error: (nullable): return location for a #GError
  *
- * Opens an encrypted rres resource pack file.
+ * Opens an rres resource pack file with a password. Decryption is not
+ * supported: a pack with an encrypted resource fails to open with
+ * %LRG_ASSET_PACK_ERROR_NOT_SUPPORTED. One without opens as with
+ * lrg_asset_pack_new().
  *
  * Returns: (transfer full) (nullable): A new #LrgAssetPack, or %NULL on error
  */
@@ -218,7 +221,11 @@ lrg_asset_pack_new_encrypted (const gchar  *path,
                                const gchar  *password,
                                GError      **error)
 {
-    LrgAssetPack *self;
+    g_autoptr(LrgAssetPack)  self = NULL;
+    GrlResourceChunkInfo   **chunks;
+    guint                    count = 0;
+    guint                    i;
+    gboolean                 encrypted = FALSE;
 
     g_return_val_if_fail (path != NULL, NULL);
     g_return_val_if_fail (password != NULL, NULL);
@@ -228,11 +235,32 @@ lrg_asset_pack_new_encrypted (const gchar  *path,
     if (self == NULL)
         return NULL;
 
+    /* Nothing here decrypts. Say so now, not with the first picture that
+     * turns out to be noise */
+    chunks = grl_resource_pack_get_all_chunk_info (self->pack, &count, error);
+    if (chunks == NULL && count > 0)
+        return NULL;
+    for (i = 0; i < count; i++)
+    {
+        if (chunks[i] == NULL)
+            continue;
+        if (grl_resource_chunk_info_get_cipher (chunks[i]) != GRL_RESOURCE_CIPHER_NONE)
+            encrypted = TRUE;
+        grl_resource_chunk_info_free (chunks[i]);
+    }
+    g_free (chunks);
+    if (encrypted)
+    {
+        g_set_error (error, LRG_ASSET_PACK_ERROR, LRG_ASSET_PACK_ERROR_NOT_SUPPORTED,
+                     "%s: encrypted resource packs are not supported", path);
+        return NULL;
+    }
+
     /* Set the cipher password for subsequent resource loads */
     grl_resource_pack_set_cipher_password (self->pack, password);
     _lrg_substance_library_note_pack (path, password);
 
-    return self;
+    return g_steal_pointer (&self);
 }
 
 /* ==========================================================================
@@ -501,7 +529,8 @@ lrg_asset_pack_load_raw_by_id (LrgAssetPack  *self,
     g_return_val_if_fail (size != NULL, NULL);
     g_return_val_if_fail (error == NULL || *error == NULL, NULL);
 
-    data = grl_resource_pack_load_raw (self->pack, id, size, error);
+    /* Compressed and encrypted resources fail here with a clear error */
+    data = grl_resource_pack_load_plain (self->pack, id, size, error);
     if (data == NULL)
     {
         return NULL;

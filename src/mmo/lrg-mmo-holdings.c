@@ -880,7 +880,9 @@ lrg_mmo_holdings_buy (LrgMmoHoldings *self, const gchar *actor, const gchar *dee
      * seller first (the deposit returns to the buyer less what it owed) */
     if (ok && deed->lease == LEASE_ACTIVE && g_str_equal (deed->tenant, actor))
         ok = tx_end_lease (&tx, deed_id, deed, error);
-    else if (ok && deed->lease == LEASE_OFFERED && g_str_equal (deed->tenant, actor))
+    /* an offer nobody took was the seller's: left standing, a friend of
+     * the seller could take it at its terms from the new owner */
+    else if (ok && deed->lease == LEASE_OFFERED)
         ok = tx_end_lease (&tx, deed_id, deed, error);
     if (ok)
     {
@@ -929,6 +931,9 @@ lrg_mmo_holdings_offer_lease (LrgMmoHoldings *self, const gchar *actor, const gc
         return _lrg_mmo_fail (error, G_IO_ERROR_PERMISSION_DENIED, "Deed belongs to another account");
     if (deed->lease == LEASE_ACTIVE)
         return _lrg_mmo_fail (error, G_IO_ERROR_PERMISSION_DENIED, "Deed is leased already");
+    /* a lease binds the buyer, who agreed to the deed as it was offered */
+    if (sale_open (self, deed))
+        return _lrg_mmo_fail (error, G_IO_ERROR_PERMISSION_DENIED, "Deed is for sale");
     deed->lease = LEASE_OFFERED;
     g_free (deed->tenant);
     deed->tenant = g_strdup (tenant != NULL ? tenant : "");
@@ -978,6 +983,9 @@ lrg_mmo_holdings_take_lease (LrgMmoHoldings *self, const gchar *actor, const gch
     if (deed->lease != LEASE_OFFERED || g_str_equal (deed->owner, actor) ||
         (deed->tenant[0] != '\0' && !g_str_equal (deed->tenant, actor)))
         return _lrg_mmo_fail (error, G_IO_ERROR_PERMISSION_DENIED, "Deed is not offered to this tenant");
+    /* offered before the sale: the offer waits until the sale is over */
+    if (sale_open (self, deed))
+        return _lrg_mmo_fail (error, G_IO_ERROR_PERMISSION_DENIED, "Deed is for sale");
     if (deed->rent != rent)
         return _lrg_mmo_fail (error, G_IO_ERROR_PERMISSION_DENIED, "The rent changed");
     now = lrg_mmo_holdings_get_time (self);

@@ -76,7 +76,8 @@ static const gchar *vertex_source =
 	"vec3 world(vec2 uv, float depth) {\n" \
 	"    vec4 w = invViewProj * vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);\n" \
 	"    return w.xyz / w.w;\n" \
-	"}\n"
+	"}\n" \
+	LRG_GLSL_COARSE_DEPTH
 
 static const gchar *march_head =
 	LRG_GLSL_HEADER
@@ -84,6 +85,7 @@ static const gchar *march_head =
 	"out vec4 finalColor;\n"
 	COMMON
 	"uniform sampler3D smokeMap;\n"
+	"uniform vec2 scatterSize;\n"
 	"uniform vec3 boxMin;\n"
 	"uniform vec3 boxSize;\n"
 	"uniform vec3 sunDir;\n"
@@ -98,7 +100,7 @@ static const gchar *march_head =
  * same light gives pi times the phase function of it. */
 static const gchar *march_body =
 	"void main() {\n"
-	"    vec3 end = world(fragUv, texture(depthMap, fragUv).r);\n"
+	"    vec3 end = world(fragUv, lrg_coarse_depth(depthMap, ivec2(gl_FragCoord.xy), ivec2(scatterSize)));\n"
 	"    vec3 rd = end - eye;\n"
 	"    float len = length(rd);\n"
 	"    rd /= max(len, 1e-6);\n"
@@ -151,9 +153,10 @@ static const gchar *blend_source =
 	"uniform sampler2D scatterMap;\n"
 	"uniform vec2 scatterSize;\n"
 	"uniform int outputLinear;\n"
-	"float dist(vec2 uv) { return length(world(uv, texture(depthMap, uv).r) - eye); }\n"
+	"float dist(vec2 uv, float depth) { return length(world(uv, depth) - eye); }\n"
 	"void main() {\n"
-	"    float d0 = dist(fragUv);\n"
+	"    float d0 = dist(fragUv, texture(depthMap, fragUv).r);\n"
+	"    ivec2 size = ivec2(scatterSize);\n"
 	"    vec2 f = fragUv * scatterSize - 0.5;\n"
 	"    vec2 b = floor(f);\n"
 	"    vec2 w = f - b;\n"
@@ -162,10 +165,11 @@ static const gchar *blend_source =
 	/* 4 x 4 about it take the grain of the steps away */
 	"    for (int j = -1; j < 3; j++) {\n"
 	"        for (int i = -1; i < 3; i++) {\n"
-	"            vec2 uv = clamp((b + vec2(float(i), float(j)) + 0.5) / scatterSize, vec2(0.0), vec2(1.0));\n"
+	"            ivec2 c = clamp(ivec2(b) + ivec2(i, j), ivec2(0), size - 1);\n"
+	"            vec2 uv = (vec2(c) + 0.5) / scatterSize;\n"
 	"            vec2 away = vec2(float(i), float(j)) - w;\n"
-	"            float k = exp(-0.6 * dot(away, away)) / (1e-3 + abs(dist(uv) - d0) / max(d0, 1e-3)) + 1e-5;\n"
-	"            sum += texture(scatterMap, uv) * k;\n"
+	"            float k = exp(-0.6 * dot(away, away)) / (1e-3 + abs(dist(uv, lrg_coarse_depth(depthMap, c, size)) - d0) / max(d0, 1e-3)) + 1e-5;\n"
+	"            sum += texelFetch(scatterMap, c, 0) * k;\n"
 	"            all += k;\n"
 	"        }\n"
 	"    }\n"
@@ -511,6 +515,9 @@ lrg_air_smoke_render (LrgAirSmoke   *self,
 	set_int (d->march, "steps", (gint) self->steps);
 	set_vec (d->march, "jitter", &jitter, SHADER_UNIFORM_FLOAT);
 	set_vec (d->march, "cell", &self->h, SHADER_UNIFORM_FLOAT);
+	half[0] = (gfloat) d->width;
+	half[1] = (gfloat) d->height;
+	set_vec (d->march, "scatterSize", half, SHADER_UNIFORM_VEC2);
 	lrg_shadow_renderer_upload (shadows, d->march, &d->shadow);
 	rlActiveTextureSlot (DEPTH_UNIT);
 	rlEnableTexture (depth_texture);
@@ -538,8 +545,6 @@ lrg_air_smoke_render (LrgAirSmoke   *self,
 	set_int (d->blend, "outputLinear", lights != NULL && lrg_light_set_get_output_linear (lights));
 	SetShaderValueMatrix (d->blend, GetShaderLocation (d->blend, "invViewProj"), matrix);
 	set_vec (d->blend, "eye", back + 12, SHADER_UNIFORM_VEC3);
-	half[0] = (gfloat) d->width;
-	half[1] = (gfloat) d->height;
 	set_vec (d->blend, "scatterSize", half, SHADER_UNIFORM_VEC2);
 	rlActiveTextureSlot (DEPTH_UNIT);
 	rlEnableTexture (depth_texture);
