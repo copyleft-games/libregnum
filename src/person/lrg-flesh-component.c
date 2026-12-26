@@ -492,27 +492,38 @@ ensure_ground (LrgFleshComponent *self)
 	return self->ground;
 }
 
+/* them themselves in physics: the parts of a body, or what they walk about in; not what they
+ * carry */
+static gboolean
+is_part (guint    body,
+         gpointer data)
+{
+	LrgFleshComponent *self = data;
+	LrgRagdoll        *ragdoll = self->physical && self->flesh != NULL ? self->flesh->ragdoll : NULL;
+	guint              k;
+
+	if (self->world != NULL && lrg_world3d_find_body_entity (self->world, body) == lrg_component_get_entity (LRG_COMPONENT (self)))
+		return TRUE;
+	for (k = 0; ragdoll != NULL && k < lrg_ragdoll_get_part_count (ragdoll); k++)
+		if (lrg_ragdoll_get_body (ragdoll, k) == body)
+			return TRUE;
+	return FALSE;
+}
+
 /* the bodies of somebody whose skin keeps the cloth off */
 static gboolean
 passes_body (guint    body,
              gpointer data)
 {
 	GPtrArray *people = data;
-	guint      i, k;
+	guint      i;
 
 	for (i = 0; i < people->len; i++)
 	{
 		LrgFleshComponent *self = g_ptr_array_index (people, i);
-		LrgRagdoll        *ragdoll;
 
-		if (!self->carries)
-			continue;
-		if (lrg_world3d_find_body_entity (self->world, body) == lrg_component_get_entity (LRG_COMPONENT (self)))
+		if (self->carries && is_part (body, self))
 			return TRUE;
-		ragdoll = self->physical && self->flesh != NULL ? self->flesh->ragdoll : NULL;
-		for (k = 0; ragdoll != NULL && k < lrg_ragdoll_get_part_count (ragdoll); k++)
-			if (lrg_ragdoll_get_body (ragdoll, k) == body)
-				return TRUE;
 	}
 	return FALSE;
 }
@@ -718,7 +729,7 @@ skin_moved (LrgPersonComponent *person,
 		self->posed_at = self->world != NULL ? lrg_world3d_get_fixed_time (self->world) : 0.0;
 	}
 	if (_lrg_person_hair_wants_skin (hair) && ensure_ground (self) != NULL)
-		_lrg_person_hair_lie (hair, self->ground);
+		_lrg_person_hair_lie (hair, entity, self->ground, is_part, self);
 }
 
 /* before a picture */

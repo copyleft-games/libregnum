@@ -174,6 +174,8 @@ struct _LrgCloth
 	gfloat    *own_planes;     /* 0.40: the same from lrg_cloth_set_vertex_plane (), for one step; no normal: none */
 	LrgPhysicsShape *probe;
 	gfloat    *grounds;        /* 0.40: 7 a vertex: a plane and how it goes, for one step; no normal: none */
+	guint32   *marks;          /* _lrg_cloth_get_ground_marks () */
+	gconstpointer marks_owner;
 	LrgClothPassFunc passes;   /* for one step */
 	gpointer   passes_data;
 
@@ -430,6 +432,7 @@ free_geometry (LrgCloth *self)
 	g_clear_pointer (&self->world_has, g_free);
 	g_clear_pointer (&self->own_planes, g_free);
 	g_clear_pointer (&self->grounds, g_free);
+	g_clear_pointer (&self->marks, g_free);
 	self->hash_size = 0;
 	self->n_vertices = 0;
 	self->n_indices = 0;
@@ -3022,6 +3025,20 @@ _lrg_cloth_set_vertex_ground (LrgCloth     *self,
 		self->grounds = g_new0 (gfloat, 7 * (gsize) self->n_vertices);
 	memcpy (self->grounds + 7 * index, plane, 4 * sizeof (gfloat));
 	memcpy (self->grounds + 7 * index + 4, velocity, 3 * sizeof (gfloat));
+}
+
+guint32 *
+_lrg_cloth_get_ground_marks (LrgCloth      *self,
+                             gconstpointer  owner)
+{
+	if (self->marks == NULL || self->marks_owner != owner)
+	{
+		g_free (self->marks);
+		self->marks = g_new (guint32, MAX (self->n_vertices, 1u));
+		memset (self->marks, 0xff, self->n_vertices * sizeof (guint32));
+		self->marks_owner = owner;
+	}
+	return self->marks;
 }
 
 void

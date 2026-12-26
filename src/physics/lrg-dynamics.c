@@ -3766,7 +3766,9 @@ solve_careful (LrgDynamicsWorld *self,
 		LrgSolverBody *a;
 		LrgSolverBody *b;
 
-		if (constraint_bodies (self, g_ptr_array_index (active, i), &a, &b, &sa, &sb) && (self->bodies[sa].careful || self->bodies[sb].careful))
+		if (constraint_bodies (self, g_ptr_array_index (active, i), &a, &b, &sa, &sb) &&
+		    /* one end may be the world itself, which has no slot */
+		    ((sa != DYN_NO_SLOT && self->bodies[sa].careful) || (sb != DYN_NO_SLOT && self->bodies[sb].careful)))
 			which[n++] = i;
 	}
 	for (it = 0; it < self->careful && (touch->len > 0 || n > 0); it++)

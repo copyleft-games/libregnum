@@ -1277,7 +1277,7 @@ _lrg_soft_bench_register (void)
 	warm_and_wet ("hang");
 	lrg_substance_test_register_preset ("hang", "Fishing rod with a fish", "glass-fibre", "length=2.4 m; thickness=7 mm; load=300 g");
 	lrg_substance_test_register_preset ("hang", "Slat of a bed", "beech", "length=40 cm; thickness=8 mm; width=5 cm; load=8 kg");
-	lrg_substance_test_register_preset ("hang", "Wire of 2 mm that stays bent", "mild-steel", "length=50 cm; thickness=2 mm; load=400 g");
+	lrg_substance_test_register_preset ("hang", "Wire of 2 mm that stays bent", "mild-steel", "length=50 cm; thickness=2 mm; load=60 g");
 	lrg_substance_test_register_preset ("hang", "Rubber hose", "rubber", "length=30 cm; thickness=2 cm; load=20 g");
 	lrg_substance_test_register_preset ("hang", "Bamboo cane", "bamboo", "length=1.5 m; thickness=12 mm; load=500 g");
 

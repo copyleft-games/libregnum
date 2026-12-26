@@ -66,6 +66,10 @@ void         _lrg_person_skin_get     (PersonSkin     *self,
                                        gboolean        at_rest,
                                        gfloat         *out_position,
                                        gfloat         *out_normal);
+/* m from @point to the nearest corner of the skin, both on the body as it was made */
+G_GNUC_INTERNAL
+gfloat       _lrg_person_skin_get_room (PersonSkin    *self,
+                                       const gfloat   *point);
 G_GNUC_INTERNAL
 guint        _lrg_person_skin_get_n   (PersonSkin     *self,
                                        guint          *out_triangles);

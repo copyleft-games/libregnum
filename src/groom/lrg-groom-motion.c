@@ -130,6 +130,7 @@ struct _LrgGroomMotion
 	gdouble         took;
 	gboolean        is_far;       /* half the parts of a step do */
 	LrgGroomGroundFunc ground;    /* nullable */
+	LrgGroomGroundFunc bed;       /* nullable */
 	gpointer        ground_data;
 };
 
@@ -1090,10 +1091,12 @@ read_guides (LrgGroomMotion *self,
 
 void
 _lrg_groom_motion_set_ground (LrgGroomMotion     *self,
-                              LrgGroomGroundFunc  func,
+                              LrgGroomGroundFunc  seen,
+                              LrgGroomGroundFunc  bed,
                               gpointer            data)
 {
-	self->ground = func;
+	self->ground = seen;
+	self->bed = bed;
 	self->ground_data = data;
 }
 
@@ -1131,6 +1134,54 @@ _lrg_groom_motion_take_ball (LrgGroomMotion *self,
 {
 	if (number != 0)
 		(void) lrg_soft_world_remove_collider (self->world, number);
+}
+
+/* Guides that got into a pillow are put on it, each piece as long as it is.  They are at rest
+ * then: hair that lies on cloth does not slide. */
+static void
+lie_on_bed (LrgGroomMotion *self)
+{
+	const gfloat *p = lrg_soft_thing_get_points (LRG_SOFT_THING (self->rods), NULL);
+	guint         i, j, k, turn;
+
+	for (i = 0; i < self->n; i++)
+	{
+		gfloat   line[3 * MOST];
+		guint    first = 0, many = 0;
+		gboolean any = FALSE;
+
+		if (!lrg_soft_rods_get_strand (self->rods, self->strand[i], &first, &many) || many < 2 || many > MOST)
+			continue;
+		memcpy (line, p + 3 * (gsize) first, 3 * many * sizeof (gfloat));
+		for (turn = 0; turn < 3; turn++)
+		{
+			gboolean pushed = FALSE;
+
+			for (j = 1; j < many; j++)
+			{
+				gfloat push[3];
+
+				if (!self->bed (line + 3 * j, LRG_GROOM_MOTION_ABOVE, push, self->ground_data))
+					continue;
+				pushed = any = TRUE;
+				for (k = 0; k < 3; k++)
+					line[3 * j + k] += push[k];
+			}
+			if (!pushed)
+				break;
+			/* from the root on, as long as it was grown */
+			for (j = 1; j < many; j++)
+			{
+				const gfloat *c = self->combed + 3 * ((gsize) i * self->m + j);
+				const gfloat  length = gv_len (gv_sub (gv_load (c), gv_load (c - 3)));
+				const GroomV3 from = gv_load (line + 3 * j - 3), way = gv_sub (gv_load (line + 3 * j), from);
+
+				gv_store (line + 3 * j, gv_mad (from, way, length / MAX (gv_len (way), 1e-6f)));
+			}
+		}
+		if (any)
+			(void) lrg_soft_rods_place (self->rods, self->strand[i], line, many);
+	}
 }
 
 /* what is seen lies on what the guides lie on: balls have gaps between them */
@@ -1265,6 +1316,8 @@ lrg_groom_motion_step (LrgGroomMotion *self,
 		move_skin (self);
 	}
 	one_step (self, MIN (dt, 0.1), FALSE);
+	if (self->bed != NULL)
+		lie_on_bed (self);
 	now = g_new0 (gfloat, (gsize) self->n * self->m * 3);
 	read_guides (self, now);
 	/* At rest a strand is where it was combed, though left alone it hangs otherwise: a comb

@@ -13,17 +13,29 @@
 #include "../groom/lrg-groom-motion-private.h"
 #include "../groom/lrg-groom-private.h"
 #include "../groom/lrg-groom-component-private.h"
+#include "../physics/lrg-collide.h"
+#include "../soft/lrg-soft-body.h"
+#include "../soft/lrg-soft-level.h"
 #include "../substance/lrg-substance-parts.h"
+#include "../world3d/lrg-world3d.h"
 
 /* shorter hair stands by itself: brows, stubble, a crew cut */
 #define SHORTEST (0.04f)
 
 /* balls below collar, shoulders and back that hair lies on where these are now */
-#define BALL        (0.04f)      /* m */
-#define BALLS_APART (0.032f)
-#define BALLS_MOST  (220u)
+#define BALL        (0.09f)      /* m, where there is that much below the skin */
+#define BALLS_APART (0.055f)
+#define BALLS_MOST  (96u)
 #define BALL_LEAST  (0.008f)
+#define REACHES     (0.07f)      /* m from hair at which a ball is there for it */
 #define JUMP        (0.25f)      /* m in a frame: nobody moved there, they were put there */
+
+/* a corner of a soft thing that hair may come to */
+typedef struct
+{
+	gfloat at[3];
+	gfloat normal[3];
+} Spot;
 
 typedef struct
 {
@@ -49,6 +61,10 @@ struct _PersonHair
 	gboolean     is_on;
 	gboolean     tried;
 	gboolean     near_by;
+	GArray      *spots;        /* Spot: of soft things near by; nullable */
+	GArray      *bodies;       /* guint: those near by that are not theirs; nullable */
+	LrgDynamicsWorld *physics; /* not owned, of this frame */
+	LrgPhysicsShape  *probe;
 	gboolean     again;        /* what they lay on is gone */
 	PersonSkin  *skin;         /* not owned */
 	LrgPerson   *person;       /* only compared */
@@ -88,6 +104,9 @@ _lrg_person_hair_free (PersonHair *hair)
 		return;
 	drop_tufts (hair);
 	g_array_unref (hair->tufts);
+	g_clear_pointer (&hair->spots, g_array_unref);
+	g_clear_pointer (&hair->bodies, g_array_unref);
+	g_clear_object (&hair->probe);
 	g_clear_object (&hair->nothing);
 	g_free (hair);
 }
@@ -286,9 +305,85 @@ _lrg_person_hair_leave_skin (PersonHair *hair)
 
 		if (t->below == NULL)
 			continue;
-		_lrg_groom_motion_set_ground (lrg_groom_component_get_motion (t->fur), NULL, NULL);
+		_lrg_groom_motion_set_ground (lrg_groom_component_get_motion (t->fur), NULL, NULL, NULL);
 		hair->again = TRUE;
 	}
+}
+
+/* what @point is near of what is not theirs: a plane n . x = d on it, and how far over it
+ * the point is; FALSE: nothing within @reach */
+static gboolean
+find_outside (PersonHair   *hair,
+              const gfloat *point,
+              gfloat        reach,
+              gfloat       *out_plane,
+              gfloat       *out_over)
+{
+	gfloat best = 0.09f * 0.09f;
+	guint  i, k, q;
+	gint   nearest = -1;
+
+	*out_over = G_MAXFLOAT;
+	for (i = 0; hair->spots != NULL && i < hair->spots->len; i++)
+	{
+		const Spot  *spot = &g_array_index (hair->spots, Spot, i);
+		const gfloat x = point[0] - spot->at[0], y = point[1] - spot->at[1], z = point[2] - spot->at[2];
+
+		if (x * x + y * y + z * z < best)
+		{
+			best = x * x + y * y + z * z;
+			nearest = (gint) i;
+		}
+	}
+	if (nearest >= 0)
+	{
+		const Spot  *spot = &g_array_index (hair->spots, Spot, nearest);
+		const gfloat d = spot->normal[0] * spot->at[0] + spot->normal[1] * spot->at[1] + spot->normal[2] * spot->at[2];
+		const gfloat over = spot->normal[0] * point[0] + spot->normal[1] * point[1] + spot->normal[2] * point[2] - d;
+
+		if (over < reach)
+		{
+			memcpy (out_plane, spot->normal, sizeof spot->normal);
+			out_plane[3] = d;
+			*out_over = over;
+		}
+	}
+	for (i = 0; hair->bodies != NULL && hair->physics != NULL && i < hair->bodies->len; i++)
+	{
+		const guint            body = g_array_index (hair->bodies, guint, i);
+		LrgPhysicsShape       *shape = lrg_dynamics_world_get_shape (hair->physics, body);
+		g_autoptr(GArray)      touches = NULL;
+		gfloat                 there[16], at[16], low[3], high[3];
+
+		if (shape == NULL || !lrg_dynamics_world_get_transform (hair->physics, body, there, NULL) || !lrg_dynamics_world_get_body_aabb (hair->physics, body, low, high, NULL))
+			continue;
+		for (k = 0; k < 3 && point[k] > low[k] - reach && point[k] < high[k] + reach; k++)
+			;
+		if (k < 3)
+			continue;
+		touches = g_array_new (FALSE, FALSE, sizeof (LrgContactManifold));
+		lrg_math3d_identity (at);
+		memcpy (at + 12, point, 3 * sizeof *at);
+		if (lrg_collide_shapes_all (shape, there, hair->probe, at, reach, touches) == 0)
+			continue;
+		for (k = 0; k < touches->len; k++)
+		{
+			const LrgContactManifold *touch = &g_array_index (touches, LrgContactManifold, k);
+
+			for (q = 0; q < touch->n_points; q++)
+			{
+				/* the probe has a millimetre */
+				const gfloat over = 0.001f - touch->depths[q];
+
+				if (over >= *out_over)
+					continue;
+				*out_over = over;
+				memcpy (out_plane, touch->normal, 3 * sizeof *out_plane);
+				out_plane[3] = out_plane[0] * point[0] + out_plane[1] * point[1] + out_plane[2] * point[2] - over;
+			}
+		}
+	}
+	return *out_over < reach;
 }
 
 static gboolean
@@ -298,17 +393,92 @@ find_ground (const gfloat *point,
              gpointer      data)
 {
 	PersonHair *hair = data;
-	gfloat      plane[4], velocity[3], deep;
+	gfloat      plane[4], velocity[3], deep = 0.0f, over;
+	gboolean    any = FALSE;
 	guint       k;
 
-	if (hair->skin == NULL || !_lrg_person_skin_find (hair->skin, point, plane, velocity))
-		return FALSE;
-	deep = plane[3] + above - (plane[0] * point[0] + plane[1] * point[1] + plane[2] * point[2]);
-	if (deep <= 0.0f)
-		return FALSE;
+	if (hair->skin != NULL && _lrg_person_skin_find (hair->skin, point, plane, velocity))
+	{
+		deep = plane[3] + above - (plane[0] * point[0] + plane[1] * point[1] + plane[2] * point[2]);
+		any = deep > 0.0f;
+		for (k = 0; k < 3 && any; k++)
+			out_push[k] = deep * plane[k];
+	}
+	/* between the head and a pillow it is the head that counts */
+	if (!any && find_outside (hair, point, above, plane, &over))
+	{
+		any = TRUE;
+		for (k = 0; k < 3; k++)
+			out_push[k] = (above - over) * plane[k];
+	}
+	return any;
+}
+
+/* what is near the hair that is not theirs */
+static void
+look_round (PersonHair     *hair,
+            LrgEntity3D    *entity,
+            LrgSoftThing   *rods,
+            PersonOwnFunc   is_own,
+            gpointer        own_data)
+{
+	LrgWorld3D   *world = lrg_entity3d_get_world (entity);
+	LrgSoftWorld *soft;
+	gfloat        low[3], high[3];
+	guint         i, k, v;
+
+	if (hair->spots == NULL)
+	{
+		hair->spots = g_array_new (FALSE, FALSE, sizeof (Spot));
+		hair->bodies = g_array_new (FALSE, FALSE, sizeof (guint));
+		hair->probe = lrg_physics_shape_new_sphere (0.001f);
+	}
+	g_array_set_size (hair->spots, 0);
+	g_array_set_size (hair->bodies, 0);
+	hair->physics = world != NULL ? lrg_world3d_get_physics (world) : NULL;
+	if (world == NULL || !lrg_soft_thing_get_bounds (rods, low, high))
+		return;
 	for (k = 0; k < 3; k++)
-		out_push[k] = deep * plane[k];
-	return TRUE;
+	{
+		low[k] -= 0.1f;
+		high[k] += 0.1f;
+	}
+	soft = lrg_substance_part_is_on (G_OBJECT (entity), "soft") ? lrg_soft_world_get_for_level (world) : NULL;
+	for (i = 0; soft != NULL && i < lrg_soft_world_get_n_things (soft); i++)
+	{
+		LrgSoftThing *thing = lrg_soft_world_get_thing (soft, i);
+		const gfloat *p, *n;
+		gfloat        l[3], h[3];
+		guint         many;
+
+		if (!LRG_IS_SOFT_BODY (thing) || !lrg_soft_thing_get_bounds (thing, l, h) ||
+		    l[0] > high[0] || h[0] < low[0] || l[1] > high[1] || h[1] < low[1] || l[2] > high[2] || h[2] < low[2])
+			continue;
+		p = lrg_soft_thing_get_points (thing, &many);
+		n = lrg_soft_body_get_normals (LRG_SOFT_BODY (thing), NULL);
+		for (v = 0; p != NULL && n != NULL && v + 2 < many; v += 3)
+		{
+			Spot spot;
+
+			if (p[v] < low[0] || p[v] > high[0] || p[v + 1] < low[1] || p[v + 1] > high[1] || p[v + 2] < low[2] || p[v + 2] > high[2])
+				continue;
+			memcpy (spot.at, p + v, sizeof spot.at);
+			memcpy (spot.normal, n + v, sizeof spot.normal);
+			g_array_append_val (hair->spots, spot);
+		}
+	}
+	if (hair->physics != NULL)
+	{
+		g_autoptr(GArray) found = lrg_dynamics_world_overlap_aabb (hair->physics, low, high, G_MAXUINT32);
+
+		for (i = 0; found != NULL && i < found->len; i++)
+		{
+			const guint body = g_array_index (found, guint, i);
+
+			if (!lrg_dynamics_world_get_sensor (hair->physics, body) && !is_own (body, own_data))
+				g_array_append_val (hair->bodies, body);
+		}
+	}
 }
 
 /* The head keeps its own field and balls; collar, shoulders and back get balls that go
@@ -351,7 +521,7 @@ lay_on (Tuft       *t,
 		it.place = g_array_index (places, guint, i);
 		_lrg_person_skin_get (skin, it.place, TRUE, at, normal);
 		/* no root is in one: smaller where hair begins below a collar */
-		for (j = 0; j < 4; j++)
+		for (j = 0; j < 6; j++)
 		{
 			gfloat nearest = G_MAXFLOAT;
 
@@ -363,11 +533,12 @@ lay_on (Tuft       *t,
 
 				nearest = MIN (nearest, (root[0] - world[0]) * (root[0] - world[0]) + (root[1] - world[1]) * (root[1] - world[1]) + (root[2] - world[2]) * (root[2] - world[2]));
 			}
-			if (sqrtf (nearest) > room + 0.001f)
+			/* and none looks out on another side: a shoulder is thinner than a back */
+			if (sqrtf (nearest) > room + 0.001f && _lrg_person_skin_get_room (skin, world) > room - 0.004f)
 				break;
-			room *= 0.6f;
+			room *= 0.65f;
 		}
-		if (j == 4 || room < BALL_LEAST)
+		if (j == 6 || room < BALL_LEAST)
 			continue;
 		it.radius = room;
 		it.shape = lrg_physics_shape_new_sphere (room);
@@ -379,9 +550,49 @@ lay_on (Tuft       *t,
 	}
 }
 
+/* whether any hair is near enough to touch a ball in the next steps */
+static gboolean
+is_reached (const gfloat *points,
+            guint         n_floats,
+            const gfloat *at,
+            gfloat        reach)
+{
+	guint i;
+
+	for (i = 0; i + 2 < n_floats; i += 3)
+	{
+		const gfloat x = points[i] - at[0], y = points[i + 1] - at[1], z = points[i + 2] - at[2];
+
+		if (x * x + y * y + z * z < reach * reach)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/* LrgGroomGroundFunc: hair that lies on a pillow or on the floor */
+static gboolean
+find_bed (const gfloat *point,
+          gfloat        above,
+          gfloat       *out_push,
+          gpointer      data)
+{
+	PersonHair *hair = data;
+	gfloat      plane[4], over;
+	guint       k;
+
+	if (hair->skin == NULL || !find_outside (hair, point, above, plane, &over) || over < -0.08f)
+		return FALSE;
+	for (k = 0; k < 3; k++)
+		out_push[k] = (above - over) * plane[k];
+	return TRUE;
+}
+
 void
-_lrg_person_hair_lie (PersonHair *hair,
-                      PersonSkin *skin)
+_lrg_person_hair_lie (PersonHair    *hair,
+                      LrgEntity3D   *entity,
+                      PersonSkin    *skin,
+                      PersonOwnFunc  is_own,
+                      gpointer       own_data)
 {
 	guint i, j, k;
 
@@ -390,14 +601,17 @@ _lrg_person_hair_lie (PersonHair *hair,
 	{
 		Tuft           *t = &g_array_index (hair->tufts, Tuft, i);
 		LrgGroomMotion *motion = lrg_groom_component_get_motion (t->fur);
+		const gfloat   *points;
+		guint           n = 0;
 
 		if (t->below == NULL)
 		{
 			/* the first step settles them on it as it is at rest */
 			lay_on (t, skin, hair->person);
-			_lrg_groom_motion_set_ground (motion, find_ground, hair);
+			_lrg_groom_motion_set_ground (motion, find_ground, find_bed, hair);
 			continue;
 		}
+		points = lrg_soft_thing_get_points (LRG_SOFT_THING (lrg_groom_motion_get_rods (motion)), &n);
 		for (j = 0; j < t->below->len; j++)
 		{
 			Below   *it = &g_array_index (t->below, Below, j);
@@ -410,8 +624,16 @@ _lrg_person_hair_lie (PersonHair *hair,
 				far += (at[k] - it->at[k]) * (at[k] - it->at[k]);
 				it->at[k] = at[k];
 			}
+			/* most of a back is out of reach, and each ball that is there costs */
+			if (!is_reached (points, n, at, it->radius + REACHES))
+			{
+				_lrg_groom_motion_take_ball (motion, it->number);
+				it->number = 0;
+				continue;
+			}
 			it->number = _lrg_groom_motion_put_ball (motion, it->number, it->shape, at, far > JUMP * JUMP);
 		}
+		look_round (hair, entity, LRG_SOFT_THING (lrg_groom_motion_get_rods (motion)), is_own, own_data);
 	}
 }
 

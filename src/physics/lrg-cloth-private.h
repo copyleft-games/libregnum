@@ -32,6 +32,13 @@ void _lrg_cloth_set_vertex_ground (LrgCloth     *self,
                                    const gfloat *plane,
                                    const gfloat *velocity);
 
+/* A number for each vertex that stays, for whoever holds the cloth off and has to know on which
+ * side of it a vertex was: all G_MAXUINT32 when @owner, only compared, is another one than
+ * before. */
+G_GNUC_INTERNAL
+guint32 * _lrg_cloth_get_ground_marks (LrgCloth      *self,
+                                       gconstpointer  owner);
+
 /* Puts a vertex that is not pinned elsewhere; its speed stays. */
 G_GNUC_INTERNAL
 void _lrg_cloth_shift_vertex (LrgCloth     *self,

@@ -23,9 +23,10 @@
 #include "lrg-person-skin-private.h"
 
 #define REACH    LRG_PERSON_SKIN_REACH
-#define LEVEL    (1u)         /* of detail: a third of the finest */
+#define LEVEL    (0u)         /* of detail: that of who is near */
 #define UNDER    (0.04f)      /* m: skin that has clothes this near over it is not met */
 #define WELD     (1e-4f)      /* m */
+#define THROUGH  (0.2f)       /* m: as far as something may be in a body and still belong on it */
 #define AROUND   (0.45f)      /* m from a bone at which its skin may be */
 #define FASTEST  (8.0f)       /* m/s of skin that takes cloth along: more is a jump */
 
@@ -272,6 +273,7 @@ _lrg_person_skin_new (LrgPerson *person,
 		self->swell = swell;
 		self->n = in.rest->len / 3;
 		self->n_faces = in.faces->len / 3;
+		g_debug ("person: what cloth lies on has %u corners and %u faces of %u", self->n, self->n_faces, lrg_mesh_data_get_n_triangles (everything));
 		self->rest = (gfloat *) (gpointer) g_array_free (g_steal_pointer (&in.rest), FALSE);
 		self->joints = (guint16 *) (gpointer) g_array_free (g_steal_pointer (&in.joints), FALSE);
 		self->weights = (gfloat *) (gpointer) g_array_free (g_steal_pointer (&in.weights), FALSE);
@@ -333,6 +335,8 @@ _lrg_person_skin_get_n (PersonSkin *self,
 		*out_triangles = self->n_faces;
 	return self->n;
 }
+
+static gboolean find (PersonSkin *self, const gfloat *point, guint32 *mark, gfloat *out_plane, gfloat *out_velocity);
 
 /* ==========================================================================
  * As it stands
@@ -530,16 +534,57 @@ nearest_on (const gfloat *p,
 	out[0] = 1.0f - out[1] - out[2];
 }
 
+/* the nearest place of face @f, how the skin looks there and goes; the square of how far */
+static gfloat
+look_at_face (const PersonSkin *self,
+              guint             f,
+              const gfloat     *point,
+              gfloat           *on,
+              gfloat           *normal,
+              gfloat           *velocity)
+{
+	const guint32 *t = self->faces + 3 * (gsize) f;
+	gfloat         w[3], d = 0.0f;
+	guint          k, j;
+
+	nearest_on (point, self->at + 3 * (gsize) t[0], self->at + 3 * (gsize) t[1], self->at + 3 * (gsize) t[2], w);
+	for (k = 0; k < 3; k++)
+	{
+		on[k] = normal[k] = velocity[k] = 0.0f;
+		for (j = 0; j < 3; j++)
+		{
+			on[k] += w[j] * self->at[3 * (gsize) t[j] + k];
+			normal[k] += w[j] * self->normals[3 * (gsize) t[j] + k];
+			velocity[k] += w[j] * self->velocity[3 * (gsize) t[j] + k];
+		}
+		d += (on[k] - point[k]) * (on[k] - point[k]);
+	}
+	return d;
+}
+
 gboolean
 _lrg_person_skin_find (PersonSkin   *self,
                        const gfloat *point,
                        gfloat       *out_plane,
                        gfloat       *out_velocity)
 {
+	return find (self, point, NULL, out_plane, out_velocity);
+}
+
+/* @mark: (nullable): the face @point was over before.  An arm that moves by more than half of
+ * its thickness in a step has what lay on it nearer to its other side: it still belongs on
+ * the side where it was. */
+static gboolean
+find (PersonSkin   *self,
+      const gfloat *point,
+      guint32      *mark,
+      gfloat       *out_plane,
+      gfloat       *out_velocity)
+{
 	const guint32 *cells;
 	gfloat         best = REACH * REACH, on[3] = { 0.0f, 0.0f, 0.0f }, normal[3] = { 0.0f, 0.0f, 0.0f }, away[3];
 	gint           from[3], to[3], c[3];
-	guint          near_by = G_MAXUINT, i, k, j;
+	guint          near_by = G_MAXUINT, face = G_MAXUINT, i, k;
 	gfloat         far;
 
 	if (!self->posed)
@@ -553,7 +598,11 @@ _lrg_person_skin_find (PersonSkin   *self,
 		const gfloat in = (point[k] - self->low[k]) / REACH;
 
 		if (!(in > -1.0f && in < (gfloat) self->size[k] + 1.0f))
+		{
+			if (mark != NULL)
+				*mark = G_MAXUINT32;
 			return FALSE;
+		}
 		from[k] = MAX ((gint) floorf (in) - 1, 0);
 		to[k] = MIN ((gint) floorf (in) + 1, (gint) self->size[k] - 1);
 	}
@@ -575,36 +624,39 @@ _lrg_person_skin_find (PersonSkin   *self,
 				}
 			}
 		}
-	if (near_by == G_MAXUINT)
-		return FALSE;
 	/* the faces round the nearest corner have the nearest place, or one next to it */
 	best = G_MAXFLOAT;
-	for (i = self->first[near_by]; i < self->first[near_by + 1]; i++)
+	for (i = near_by != G_MAXUINT ? self->first[near_by] : 0; near_by != G_MAXUINT && i < self->first[near_by + 1]; i++)
 	{
-		const guint32 *t = self->faces + 3 * (gsize) self->around[i];
-		gfloat         w[3], q[3], d = 0.0f;
+		gfloat q[3], n[3], v[3];
+		const gfloat d = look_at_face (self, self->around[i], point, q, n, v);
 
-		nearest_on (point, self->at + 3 * (gsize) t[0], self->at + 3 * (gsize) t[1], self->at + 3 * (gsize) t[2], w);
-		for (k = 0; k < 3; k++)
-		{
-			q[k] = w[0] * self->at[3 * (gsize) t[0] + k] + w[1] * self->at[3 * (gsize) t[1] + k] + w[2] * self->at[3 * (gsize) t[2] + k];
-			d += (q[k] - point[k]) * (q[k] - point[k]);
-		}
 		if (d >= best)
 			continue;
 		best = d;
+		face = self->around[i];
 		memcpy (on, q, sizeof on);
-		for (k = 0; k < 3; k++)
+		memcpy (normal, n, sizeof normal);
+		memcpy (out_velocity, v, sizeof v);
+	}
+	if (mark != NULL && *mark < self->n_faces)
+	{
+		gfloat       q[3], n[3], v[3];
+		const gfloat d = look_at_face (self, *mark, point, q, n, v);
+
+		if (unit (n) > 1e-6f && d < THROUGH * THROUGH && (point[0] - q[0]) * n[0] + (point[1] - q[1]) * n[1] + (point[2] - q[2]) * n[2] < 0.0f &&
+		    (face == G_MAXUINT || dot (n, normal) < 0.3f * sqrtf (dot (normal, normal))))
 		{
-			normal[k] = 0.0f;
-			out_velocity[k] = 0.0f;
-			for (j = 0; j < 3; j++)
-			{
-				normal[k] += w[j] * self->normals[3 * (gsize) t[j] + k];
-				out_velocity[k] += w[j] * self->velocity[3 * (gsize) t[j] + k];
-			}
+			memcpy (out_plane, n, sizeof n);
+			out_plane[3] = dot (n, q);
+			memcpy (out_velocity, v, sizeof v);
+			return TRUE;
 		}
 	}
+	if (mark != NULL)
+		*mark = face;
+	if (face == G_MAXUINT)
+		return FALSE;
 	if (unit (normal) < 1e-6f)
 		return FALSE;
 	/* outside, the way out is straight away from the nearest place: over an edge as well */
@@ -664,6 +716,7 @@ _lrg_person_skin_hold (PersonSkin *self,
                        gfloat      ahead)
 {
 	gfloat        thickness;
+	guint32      *marks;
 	const gfloat *at;
 	guint         n, i;
 
@@ -671,12 +724,13 @@ _lrg_person_skin_hold (PersonSkin *self,
 		return FALSE;
 	thickness = thickness_of (cloth);
 	at = lrg_cloth_get_positions (cloth, &n);
+	marks = _lrg_cloth_get_ground_marks (cloth, self);
 	ahead = CLAMP (ahead, 0.0f, 0.05f);
 	for (i = 0; i + 2 < n; i += 3)
 	{
 		gfloat plane[4], velocity[3];
 
-		if (lrg_cloth_is_pinned (cloth, i / 3) || !_lrg_person_skin_find (self, at + i, plane, velocity))
+		if (lrg_cloth_is_pinned (cloth, i / 3) || !find (self, at + i, &marks[i / 3], plane, velocity))
 			continue;
 		plane[3] += thickness + ahead * dot (plane, velocity);
 		_lrg_cloth_set_vertex_ground (cloth, i / 3, plane, velocity);
@@ -689,6 +743,7 @@ _lrg_person_skin_push (PersonSkin *self,
                        LrgCloth   *cloth)
 {
 	gfloat        thickness;
+	guint32      *marks;
 	const gfloat *at;
 	guint         n, i, k;
 
@@ -696,11 +751,12 @@ _lrg_person_skin_push (PersonSkin *self,
 		return;
 	thickness = thickness_of (cloth);
 	at = lrg_cloth_get_positions (cloth, &n);
+	marks = _lrg_cloth_get_ground_marks (cloth, self);
 	for (i = 0; i + 2 < n; i += 3)
 	{
 		gfloat plane[4], velocity[3], by[3], deep;
 
-		if (lrg_cloth_is_pinned (cloth, i / 3) || !_lrg_person_skin_find (self, at + i, plane, velocity))
+		if (lrg_cloth_is_pinned (cloth, i / 3) || !find (self, at + i, &marks[i / 3], plane, velocity))
 			continue;
 		deep = plane[3] + thickness - dot (plane, at + i);
 		if (deep <= 0.0f)
@@ -754,4 +810,20 @@ _lrg_person_skin_get (PersonSkin *self,
 		work_out (self);
 	memcpy (out_position, (at_rest ? self->rest : self->at) + 3 * (gsize) place, 3 * sizeof (gfloat));
 	memcpy (out_normal, (at_rest ? self->rest_normals : self->normals) + 3 * (gsize) place, 3 * sizeof (gfloat));
+}
+
+gfloat
+_lrg_person_skin_get_room (PersonSkin   *self,
+                           const gfloat *point)
+{
+	gfloat least = G_MAXFLOAT;
+	guint  v;
+
+	for (v = 0; v < self->n; v++)
+	{
+		const gfloat *p = self->rest + 3 * v;
+
+		least = MIN (least, (p[0] - point[0]) * (p[0] - point[0]) + (p[1] - point[1]) * (p[1] - point[1]) + (p[2] - point[2]) * (p[2] - point[2]));
+	}
+	return sqrtf (least);
 }
