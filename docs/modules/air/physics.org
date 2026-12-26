@@ -626,7 +626,7 @@ runs the tests that have some.  Do not edit between the two marks.
 | Shakes a second: brown bear, 260 kg (the factor is fitted to 25 animals) | Dickerson and others 2012, table 1 | 4 | 3.428 | -0.57 | 1.2 | Hz |
 | Water left on a rat that has shaken itself | Dickerson and others 2012, live rats: 0.31 +- 0.12 | 0.31 | 0.3452 | +0.035 | 0.12 |  |
 | Water on a dog of 30 kg that has dripped: how closely wet hairs lie is a guess | 0.047 M^0.97, Dickerson and others 2012 | 1.273 | 0.7453 | -0.53 | 0.5 | kg (off, known) |
-| A hair of 30 cm, clamped in the skin, swings a second | a hanging beam with its own weight (Ritz, 7 powers): 4 GPa, 70 um | 1.134 | 1.129 | -0.0048 | 0.057 | Hz |
+| A hair of 30 cm, clamped in the skin, swings a second | a hanging beam with its own weight (Ritz, 7 powers): 4 GPa, 70 um | 1.134 | 1.131 | -0.0029 | 0.057 | Hz |
 
 ** Mixing
 :PROPERTIES:
