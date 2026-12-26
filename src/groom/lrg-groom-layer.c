@@ -73,9 +73,9 @@ lrg_groom_guide_get_property (GObject    *object,
 {
 	LrgGroomGuide *self = LRG_GROOM_GUIDE (object);
 
-	if (prop_id == 2)
+	if (prop_id == 2 || prop_id == 3)
 	{
-		g_value_set_uint (value, self->group);
+		g_value_set_uint (value, prop_id == 2 ? self->group : self->tie);
 		return;
 	}
 	if (prop_id != 1)
@@ -97,9 +97,9 @@ lrg_groom_guide_set_property (GObject      *object,
 	const gchar      *text = prop_id == 1 ? g_value_get_string (value) : NULL;
 	g_autoptr(GArray) points = g_array_new (FALSE, FALSE, sizeof (gfloat));
 
-	if (prop_id == 2)
+	if (prop_id == 2 || prop_id == 3)
 	{
-		self->group = g_value_get_uint (value);
+		*(prop_id == 2 ? &self->group : &self->tie) = g_value_get_uint (value);
 		return;
 	}
 	if (prop_id != 1)
@@ -150,6 +150,17 @@ lrg_groom_guide_class_init (LrgGroomGuideClass *klass)
 	g_object_class_install_property (object_class, 2,
 	                                 g_param_spec_uint ("group", NULL, "Hair is no mix of guides of several groups", 0, G_MAXUINT, 0,
 	                                                    G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
+
+	/**
+	 * LrgGroomGuide:tie:
+	 *
+	 * Which of the ties of its layer holds it, 1 for the first, 0 for none.
+	 *
+	 * Since: 0.40
+	 */
+	g_object_class_install_property (object_class, 3,
+	                                 g_param_spec_uint ("tie", NULL, "Which tie of the layer holds it, 0: none", 0, 1024, 0,
+	                                                    G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
 }
 
 static void
@@ -186,6 +197,71 @@ lrg_groom_guide_get_points (LrgGroomGuide *self,
 	if (n_floats != NULL)
 		*n_floats = self->points->len;
 	return self->points->len > 0 ? (const gfloat *) (gpointer) self->points->data : NULL;
+}
+
+/* ==========================================================================
+ * LrgGroomTie
+ * ========================================================================== */
+
+static const GroomField tie_fields[] = {
+	{ "kind", GROOM_FIELD_ENUM, G_STRUCT_OFFSET (LrgGroomTie, kind), 0, 0, LRG_GROOM_TIED_TAIL, 0, 0, lrg_groom_tied_get_type, "How it is held" },
+	{ "at", GROOM_FIELD_VEC3, G_STRUCT_OFFSET (LrgGroomTie, at), -1e6, 1e6, 0, 0, 0, NULL, "Where" },
+};
+
+G_DEFINE_FINAL_TYPE (LrgGroomTie, lrg_groom_tie, G_TYPE_OBJECT)
+
+static void
+lrg_groom_tie_get_property (GObject    *object,
+                            guint       prop_id,
+                            GValue     *value,
+                            GParamSpec *pspec)
+{
+	if (prop_id >= 1 && prop_id <= G_N_ELEMENTS (tie_fields))
+		_lrg_groom_field_get (object, &tie_fields[prop_id - 1], value);
+	else
+		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
+}
+
+static void
+lrg_groom_tie_set_property (GObject      *object,
+                            guint         prop_id,
+                            const GValue *value,
+                            GParamSpec   *pspec)
+{
+	if (prop_id >= 1 && prop_id <= G_N_ELEMENTS (tie_fields))
+		_lrg_groom_field_set (object, &tie_fields[prop_id - 1], value, pspec);
+	else
+		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
+}
+
+static void
+lrg_groom_tie_class_init (LrgGroomTieClass *klass)
+{
+	GObjectClass *object_class = G_OBJECT_CLASS (klass);
+
+	object_class->get_property = lrg_groom_tie_get_property;
+	object_class->set_property = lrg_groom_tie_set_property;
+	_lrg_groom_fields_install (object_class, tie_fields, G_N_ELEMENTS (tie_fields), 1);
+}
+
+static void
+lrg_groom_tie_init (LrgGroomTie *self)
+{
+	_lrg_groom_fields_init (self, tie_fields, G_N_ELEMENTS (tie_fields));
+}
+
+LrgGroomTie *
+lrg_groom_tie_new (LrgGroomTied kind,
+                   gfloat       x,
+                   gfloat       y,
+                   gfloat       z)
+{
+	LrgGroomTie *self = (LrgGroomTie *) g_object_new (LRG_TYPE_GROOM_TIE, "kind", kind, NULL);
+
+	self->at[0] = x;
+	self->at[1] = y;
+	self->at[2] = z;
+	return self;
 }
 
 /* ==========================================================================
@@ -379,6 +455,8 @@ static const GroomField fields[] = {
 	{ "root-color", GROOM_FIELD_VEC3, F (root_color), 0, 1000, 0.09, 0.045, 0.02, NULL, "Linear colour of hair and fur at the root" },
 	{ "tip-color", GROOM_FIELD_VEC3, F (tip_color), 0, 1000, 0.22, 0.12, 0.055, NULL, "Linear colour at the tip" },
 	{ "color-random", GROOM_FIELD_FLOAT, F (color_random), 0, 1, 0.15, 0, 0, NULL, "How much the brightness varies" },
+	{ "streaks", GROOM_FIELD_FLOAT, F (streaks), 0, 1, 0, 0, 0, NULL, "Which part of the locks has another colour" },
+	{ "streak-color", GROOM_FIELD_VEC3, F (streak_color), 0, 1000, 0.35, 0.22, 0.1, NULL, "Linear colour of those" },
 	{ "skin-color", GROOM_FIELD_FLOAT, F (skin_color), 0, 1, 0, 0, 0, NULL, "How much the colour below (color-layer or vertex colour) multiplies it" },
 	{ "color-layer", GROOM_FIELD_STRING, F (color_layer), 0, 0, 0, 0, 0, NULL, "3- or 4-component mesh layer of linear colours for skin-color" },
 	{ "soften", GROOM_FIELD_FLOAT, F (soften), 0, 1, 0.4, 0, 0, NULL, "Bends the normals to the skin's, for calmer light" },
@@ -398,7 +476,8 @@ enum
 	PROP_EXCLUDE,
 	PROP_TRIMS,
 	PROP_ATTRACT,
-	PROP_WITHIN
+	PROP_WITHIN,
+	PROP_TIES
 };
 
 G_DEFINE_FINAL_TYPE (LrgGroomLayer, lrg_groom_layer, G_TYPE_OBJECT)
@@ -418,6 +497,7 @@ lrg_groom_layer_finalize (GObject *object)
 	g_object_unref (self->trims);
 	g_object_unref (self->attract);
 	g_object_unref (self->within);
+	g_object_unref (self->ties);
 	G_OBJECT_CLASS (lrg_groom_layer_parent_class)->finalize (object);
 }
 
@@ -443,6 +523,7 @@ lrg_groom_layer_get_property (GObject    *object,
 	case PROP_TRIMS:   g_value_set_object (value, self->trims); break;
 	case PROP_ATTRACT: g_value_set_object (value, self->attract); break;
 	case PROP_WITHIN:  g_value_set_object (value, self->within); break;
+	case PROP_TIES:    g_value_set_object (value, self->ties); break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 		break;
@@ -513,6 +594,14 @@ lrg_groom_layer_class_init (LrgGroomLayerClass *klass)
 	 * Since: 0.34
 	 */
 	install_list (object_class, PROP_WITHIN, "within", "The only areas with roots", LRG_TYPE_GROOM_SHAPE);
+	/**
+	 * LrgGroomLayer:ties:
+	 *
+	 * Several places where hair is tied up, see lrg_groom_layer_add_tie().
+	 *
+	 * Since: 0.40
+	 */
+	install_list (object_class, PROP_TIES, "ties", "Several places where hair is tied up", LRG_TYPE_GROOM_TIE);
 }
 
 static void
@@ -525,6 +614,7 @@ lrg_groom_layer_init (LrgGroomLayer *self)
 	self->trims = g_list_store_new (LRG_TYPE_GROOM_SHAPE);
 	self->attract = g_list_store_new (LRG_TYPE_GROOM_SHAPE);
 	self->within = g_list_store_new (LRG_TYPE_GROOM_SHAPE);
+	self->ties = g_list_store_new (LRG_TYPE_GROOM_TIE);
 }
 
 LrgGroomLayer *
@@ -651,6 +741,33 @@ lrg_groom_layer_add_attractor (LrgGroomLayer *self,
 {
 	g_return_if_fail (LRG_IS_GROOM_LAYER (self) && LRG_IS_GROOM_SHAPE (shape));
 	g_list_store_append (self->attract, shape);
+}
+
+void
+lrg_groom_layer_add_tie (LrgGroomLayer *self,
+                         LrgGroomTie   *tie)
+{
+	g_return_if_fail (LRG_IS_GROOM_LAYER (self) && LRG_IS_GROOM_TIE (tie));
+	g_list_store_append (self->ties, tie);
+}
+
+GArray *
+_lrg_groom_layer_copy_ties (LrgGroomLayer *self)
+{
+	const guint n = g_list_model_get_n_items (G_LIST_MODEL (self->ties));
+	GArray     *all = n > 0 ? g_array_new (FALSE, FALSE, sizeof (GroomTie)) : NULL;
+	guint       i;
+
+	for (i = 0; i < n; i++)
+	{
+		g_autoptr(LrgGroomTie) tie = g_list_model_get_item (G_LIST_MODEL (self->ties), i);
+		GroomTie               one;
+
+		one.kind = tie->kind;
+		memcpy (one.at, tie->at, sizeof one.at);
+		g_array_append_val (all, one);
+	}
+	return all;
 }
 
 void

@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include "lrg-groom-private.h"
 #include "lrg-hair-style.h"
 
 G_BEGIN_DECLS
@@ -17,5 +18,48 @@ G_GNUC_INTERNAL
 LrgHairStyle * _lrg_hair_style_new_for_path (const gchar  *path,
                                              gboolean     *out_is_style,
                                              GError      **error);
+
+struct _LrgHairRegion
+{
+	GObject parent_instance;
+	gint    place;
+	gfloat  soft;
+	gfloat  length;
+	gfloat  volume;
+	gfloat  lift;
+	gfloat  turn;
+	gfloat  color[3];
+	gfloat  color_amount;
+};
+
+struct _LrgHairTie
+{
+	GObject parent_instance;
+	gint    takes;
+	gint    kind;
+	gfloat  height;
+	gfloat  side;
+	gfloat  length;
+	gfloat  width;
+	gfloat  band_width;
+	gfloat  band_color[3];
+};
+
+G_GNUC_INTERNAL
+gfloat _lrg_hair_place_weight (LrgHairPlace place,
+                               gfloat       round,
+                               gfloat       high,
+                               gfloat       side,
+                               gfloat       soft);
+
+G_GNUC_INTERNAL
+const GroomField * _lrg_hair_region_fields (guint *n);
+G_GNUC_INTERNAL
+const GroomField * _lrg_hair_tie_fields    (guint *n);
+
+/* Whether the style says this property itself, and does not have it from what it is built on. */
+G_GNUC_INTERNAL
+gboolean _lrg_hair_style_says (LrgHairStyle *self,
+                               const gchar  *property);
 
 G_END_DECLS

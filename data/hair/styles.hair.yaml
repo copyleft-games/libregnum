@@ -159,3 +159,63 @@ styles:
     lock-stray: 0.0012
     tips: 0.06
     stray: 0.003
+
+  - name: undercut
+    title: Sides and nape shorn, the top combed over
+    from: slick
+    part: 0.7
+    volume: 0.014
+    top-length: 0.15
+    hold: 1.2
+    regions:
+    - {place: sides, soft: 10, length: 0.004}
+    - {place: back, soft: 16, length: 0.007}
+    - {place: nape, soft: 18, length: 0.003}
+
+  - name: half-up
+    title: The upper half tied, the rest falls
+    from: waves
+    part: 0
+    ties:
+    - {takes: upper, kind: tail, height: 0.66, length: 0.24, width: 0.040}
+
+  - name: two-braids
+    title: Two braids, one over each shoulder
+    from: braid
+    fall: down
+    ends: 0.4
+    sweep: 0.5
+    part-zigzag: 0.004
+    ties:
+    - {takes: left-half, kind: braid, height: 0.12, side: -52, length: 0.36}
+    - {takes: right-half, kind: braid, height: 0.12, side: 52, length: 0.36}
+
+  - name: space-buns
+    title: Two buns on the top
+    from: bun
+    fall: down
+    ends: 0.3
+    ties:
+    - {takes: left-half, kind: bun, height: 0.92, side: -62, length: 0.24}
+    - {takes: right-half, kind: bun, height: 0.92, side: 62, length: 0.24}
+
+  - name: beard
+    title: A full beard
+    fall: beard
+    top-length: 0.032
+    side-length: 0.016
+    moustache: 0.014
+    lift: 34
+
+  - name: stubble
+    title: Some days without a razor
+    from: beard
+    top-length: 0.004
+    side-length: 0.0035
+    moustache: 0.0035
+    clump: 0
+
+  - name: brows
+    title: Eyebrows
+    fall: brows
+    side-length: 0.0085

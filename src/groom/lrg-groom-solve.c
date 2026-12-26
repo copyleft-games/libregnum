@@ -1110,7 +1110,8 @@ touch_all (GroomSolve        *self,
  * and open towards the ends.  What it does to one hair the others do back. */
 static void
 keep_slices (GroomSolve *self,
-             const Part *part)
+             const Part *part,
+             guint32     tail)
 {
 	const guint slices = self->m;
 	guint       j, i;
@@ -1125,7 +1126,7 @@ keep_slices (GroomSolve *self,
 		{
 			const gsize at = (gsize) i * self->m + j;
 
-			if (self->tail[at] == 0 || j >= self->many[i])
+			if (self->tail[at] != tail || j >= self->many[i])
 				continue;
 			middle = gv_add (middle, self->x[at]);
 			combed = gv_add (combed, self->rest[at]);
@@ -1145,7 +1146,7 @@ keep_slices (GroomSolve *self,
 			const gsize at = (gsize) i * self->m + j;
 			GroomV3     to;
 
-			if (self->tail[at] == 0 || j >= self->many[i])
+			if (self->tail[at] != tail || j >= self->many[i])
 				continue;
 			to = gv_add (middle, gv_scale (gq_turn (turn, gv_sub (self->rest[at], combed)), part->frame.scale));
 			to = gv_sub (to, self->x[at]);
@@ -1245,7 +1246,7 @@ _lrg_groom_solve_step (GroomSolve        *self,
 	Part               part;
 	GroomQ             back;
 	guint              s, i, j;
-	gboolean           tied = FALSE;
+	guint32            tails = 0, tail;
 	gsize              a;
 
 	/* all of it from where the skin will be: far from the middle of the world numbers are coarse */
@@ -1274,8 +1275,8 @@ _lrg_groom_solve_step (GroomSolve        *self,
 	if (self->paired == 0 || self->pairs->len == 0)
 		find_pairs (self, laws);
 	self->paired = (self->paired + 1u) % PAIRED;
-	for (a = 0; a < some && !tied; a++)
-		tied = self->tail[a] != 0;
+	for (a = 0; a < some; a++)
+		tails = MAX (tails, self->tail[a]);
 	/* places that are far from the skin need no look at it in each part */
 	back = gq_back (from.turn);
 	for (i = 0; field->data != NULL && i < self->some; i++)
@@ -1318,8 +1319,8 @@ _lrg_groom_solve_step (GroomSolve        *self,
 			bend (self, laws, &part, i);
 		}
 		rub_and_push (self, laws, &part);
-		if (tied)
-			keep_slices (self, &part);
+		for (tail = 1; tail <= tails; tail++)
+			keep_slices (self, &part, tail);
 		for (i = 0; i < self->some; i++)
 		{
 			keep_lengths (self, i, 1);

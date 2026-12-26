@@ -581,15 +581,20 @@ static void
 tie_up (LrgGroomMotion       *self,
         const GroomCoatLayer *l)
 {
-	const GroomV3 tie = gv_load (l->tie_at);
 	guint         i, j;
 
-	for (i = 0; i < self->n && l->tied != LRG_GROOM_TIED_NONE; i++)
+	for (i = 0; i < self->n && (l->tied != LRG_GROOM_TIED_NONE || l->ties != NULL); i++)
 	{
+		const guint32  which = l->ties != NULL ? l->strands[i].tie : 1u;
+		const GroomTie *own = l->ties != NULL && which > 0 ? &g_array_index (l->ties, GroomTie, which - 1u) : NULL;
+		const GroomV3  tie = gv_load (own != NULL ? own->at : l->tie_at);
+		const gint     kind = own != NULL ? own->kind : l->tied;
 		const GroomV3 *rest = self->solve->rest + (gsize) i * self->m;
 		gfloat         best = G_MAXFLOAT, gone = 0.0f;
 		guint          at = 0;
 
+		if (which == 0 || kind == LRG_GROOM_TIED_NONE)
+			continue;
 		for (j = 0; j < self->m; j++)
 			if (gv_len (gv_sub (rest[j], tie)) < best)
 			{
@@ -603,17 +608,17 @@ tie_up (LrgGroomMotion       *self,
 		{
 			const gsize node = (gsize) i * self->m + j;
 
-			if (j <= at || l->tied == LRG_GROOM_TIED_BUN)
+			if (j <= at || kind == LRG_GROOM_TIED_BUN)
 			{
 				self->solve->bound[node] = 1.0f;
 				continue;
 			}
 			gone += gv_len (gv_sub (rest[j], rest[j - 1]));
-			self->solve->tail[node] = 1u;
+			self->solve->tail[node] = which;
 			/* the band is tight: hair stands off it for some centimetres before it falls */
 			self->solve->bound[node] = 0.4f * expf (-(gone / 0.035f) * (gone / 0.035f));
 			/* a braid to its end, a tail as long as the tie presses it */
-			self->solve->tail_on[node] = l->tied == LRG_GROOM_TIED_BRAID ? 1.0f : MAX (expf (-gone / 0.14f), 0.15f);
+			self->solve->tail_on[node] = kind == LRG_GROOM_TIED_BRAID ? 1.0f : MAX (expf (-gone / 0.14f), 0.15f);
 		}
 	}
 }

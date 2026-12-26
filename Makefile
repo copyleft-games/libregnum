@@ -797,6 +797,7 @@ PUBLIC_HEADERS := \
 	src/groom/lrg-groom-coat.h \
 	src/groom/lrg-groom.h \
 	src/groom/lrg-groom-motion.h \
+	src/groom/lrg-hair-region.h \
 	src/groom/lrg-hair-style.h \
 	src/groom/lrg-groom-component.h \
 	src/groom/lrg-coat-water-component.h \
@@ -2114,6 +2115,7 @@ SOURCES := \
 	src/groom/lrg-groom-near.c \
 	src/groom/lrg-groom-solve.c \
 	src/groom/lrg-groom-body.c \
+	src/groom/lrg-hair-region.c \
 	src/groom/lrg-hair-style.c \
 	src/groom/lrg-groom.c \
 	src/groom/lrg-groom-component.c \

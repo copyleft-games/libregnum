@@ -46,6 +46,7 @@ _lrg_groom_coat_layer_free (GroomCoatLayer *layer)
 	g_free (layer->ups);
 	g_free (layer->cover);
 	g_free (layer->looks);
+	g_clear_pointer (&layer->ties, g_array_unref);
 	g_clear_object (&layer->feather);
 	g_clear_object (&layer->texture);
 	g_free (layer);
@@ -299,6 +300,8 @@ copy_layer (const GroomCoatLayer *from)
 		if (n > 0)
 			memcpy (to->ups, from->ups, n * sizeof (GroomV3));
 	}
+	if (from->ties != NULL)
+		g_array_ref (to->ties);
 	if (from->looks != NULL)
 		to->looks = (gfloat *) g_memdup2 (from->looks, MAX (n, 1) * 4 * sizeof (gfloat));
 	if (from->cover != NULL)
@@ -1342,7 +1345,7 @@ lrg_groom_sway_mesh (LrgMeshData       *mesh,
  * ========================================================================== */
 
 /* go up when the same groom grows, or is drawn, differently than before */
-#define COAT_VERSION (2)
+#define COAT_VERSION (3)
 #define CARDS_VERSION (2)
 
 /* the numbers of a layer that are no arrays, in this order */
@@ -1481,6 +1484,7 @@ coat_from_bytes (GBytes            *bytes,
 		l->hold = from->hold;
 		l->tied = from->tied;
 		memcpy (l->tie_at, from->tie_at, sizeof l->tie_at);
+		l->ties = _lrg_groom_layer_copy_ties (from);
 		n = (gsize) l->n_strands * l->n_points * 3;
 		l->strands = (GroomStrand *) take_list (lists, k, "strands", (gsize) l->n_strands * (sizeof (GroomStrand) / 4));
 		l->points = (GroomV3 *) take_list (lists, k, "points", n);
@@ -1503,7 +1507,7 @@ coat_from_bytes (GBytes            *bytes,
 		{
 			const GroomStrand *strand = &l->strands[n];
 
-			if (strand->triangle >= n_triangles || strand->variant >= l->variants || !isfinite (strand->u) ||
+			if (strand->triangle >= n_triangles || strand->variant >= l->variants || strand->tie > (l->ties != NULL ? l->ties->len : 0u) || !isfinite (strand->u) ||
 			    !isfinite (strand->v) || !all_finite (&strand->root.x, 3) || !all_finite (&strand->normal.x, 3) ||
 			    !isfinite (strand->length) || !isfinite (strand->width) || !isfinite (strand->camber) ||
 			    !all_finite (strand->color, 3) || !all_finite (&strand->lay.x, 3))

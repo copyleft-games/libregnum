@@ -353,11 +353,29 @@ struct _LrgGroomShape
 	gfloat  strength;
 };
 
+struct _LrgGroomTie
+{
+	GObject parent_instance;
+	gint    kind;        /* LrgGroomTied */
+	gfloat  at[3];
+};
+
+/* the same in a coat */
+typedef struct
+{
+	gint    kind;
+	gfloat  at[3];
+} GroomTie;
+
+/* the ties of @layer as a new array of GroomTie, NULL for none */
+GArray * _lrg_groom_layer_copy_ties (LrgGroomLayer *layer);
+
 struct _LrgGroomGuide
 {
 	GObject  parent_instance;
 	GArray  *points;   /* gfloat, 3 per point */
 	guint    group;
+	guint    tie;
 };
 
 struct _LrgFeatherRow
@@ -482,6 +500,7 @@ struct _LrgGroomLayer
 	gfloat   hold;
 	gint     tied;
 	gfloat   tie_at[3];
+	GListStore *ties;      /* LrgGroomTie */
 
 	/* feathers */
 	gfloat   overlap;
@@ -494,6 +513,8 @@ struct _LrgGroomLayer
 	gfloat   root_color[3];
 	gfloat   tip_color[3];
 	gfloat   color_random;
+	gfloat   streaks;
+	gfloat   streak_color[3];
 	gfloat   skin_color;
 	gchar   *color_layer;
 	gfloat   soften;
@@ -629,6 +650,8 @@ typedef struct
 	gfloat  camber;        /* feather: extra bend across, per unit length */
 	guint32 key;
 	guint   variant;
+	guint32 tie;           /* 1 + the tie of the layer it is in, 0 for none */
+	guint32 streak;        /* 1 for one of the other colour */
 	gfloat  color[3];      /* multiplies the strand's own colour */
 	GroomV3 lay;           /* feather: points this way whatever the field, when set; hair: x is
 	                        * how much of its guides is left of one that was cut, 0 for all,
@@ -667,6 +690,7 @@ typedef struct
 	gfloat       hold;
 	gint         tied;
 	gfloat       tie_at[3];
+	GArray      *ties;      /* GroomTie; NULL for none */
 	LrgProceduralTexture *texture;   /* colours the strands, nullable */
 } GroomCoatLayer;
 
