@@ -1152,6 +1152,8 @@ rods_get_energy (LrgSoftThing *thing,
 
 				*out_strained += 0.5 * self->length[i] * self->stiff[6 * i + k] * off * off;
 			}
+			if (i + 1u < strand->first + strand->n)
+				*out_strained += _lrg_soft_strand_get_fold (self, i);
 		}
 	}
 }
@@ -1240,6 +1242,9 @@ _lrg_soft_rods_end_step (LrgSoftRods *self)
 		if (strand->n == 0 || !strand->snaps)
 			continue;
 		strand->snaps = FALSE;
+		/* a stub as long as it is thick is not broken any further */
+		if (self->length[strand->first + strand->snap_at] < 4.0 * self->radius[strand->first + strand->snap_at])
+			continue;
 		for (k = 0; k < strand->snap_at; k++)
 			at += self->length[strand->first + k];
 		at += 0.5 * self->length[strand->first + strand->snap_at];

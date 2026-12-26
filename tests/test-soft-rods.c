@@ -706,7 +706,8 @@ test_detail (void)
 	lrg_soft_thing_set_detail (LRG_SOFT_THING (rods), 0.0);
 	lrg_soft_world_step (world, FRAME);
 	lrg_soft_world_get_report (world, &far);
-	g_assert_cmpuint (far.n_solves, ==, 1);
+	/* one look, and more only while it is not settled: here one more */
+	g_assert_cmpuint (far.n_solves, <=, 2);
 	g_assert_cmpuint (near.n_solves, >=, 4);
 	g_assert_cmpuint (near.n_awake, ==, 1);
 	g_assert_cmpuint (near.n_points, ==, 11);
@@ -726,6 +727,161 @@ test_detail (void)
 	g_assert_false (lrg_soft_thing_is_asleep (LRG_SOFT_THING (rods)));
 	lrg_soft_world_step (world, FRAME);
 	g_assert_cmpfloat (lrg_soft_thing_get_velocities (LRG_SOFT_THING (rods), NULL)[31], >, 0.0f);
+}
+
+/* One clamped strand of hair that is blown at and shaken by what holds it for a second and a
+ * half, and then left alone in still air: the most energy it ever has from then on, and what
+ * is left at the end, by what it had.  Height counts from where it hangs straight down. */
+static void
+leave_alone (gdouble   radius,
+             gdouble   length,
+             guint     n,
+             gdouble   damping,
+             guint     substeps,
+             gboolean  shaken,
+             gboolean  head,
+             gdouble  *out_most,
+             gdouble  *out_end)
+{
+	g_autoptr(LrgStuff)        hair = soft_stuff (1320.0, 4e9, 0.35, 0.1);
+	g_autoptr(LrgSoftWorld)    world = soft_world (9.81, substeps);
+	g_autoptr(LrgSoftRods)     rods = lrg_soft_rods_new (hair);
+	g_autoptr(LrgPhysicsShape) round = lrg_physics_shape_new_sphere (0.05f);
+	g_autofree gfloat         *points = g_new (gfloat, 3 * n);
+	const gfloat               wind[3] = { -8.0f, 0.0f, 15.0f };
+	const gfloat               r = (gfloat) radius;
+	gfloat                     m[16];
+	gdouble                    first = 0.0, mass;
+	guint                      i, k, id = 0;
+
+	for (i = 0; i < n; i++)
+	{
+		const gdouble t = (gdouble) i / (n - 1);
+
+		points[3 * i] = (gfloat) (0.0502 + 0.8 * length * t);
+		points[3 * i + 1] = (gfloat) (0.5 * length * t * (1.0 - t));
+		points[3 * i + 2] = 0.0f;
+	}
+	(void) lrg_soft_rods_add (rods, points, n, &r, 1);
+	soft_matrix (0.0, 0.0, 0.0, m);
+	lrg_soft_rods_jump_frame (rods, 0, m);
+	g_assert_true (lrg_soft_rods_hold (rods, 0, LRG_SOFT_END_START, LRG_SOFT_HOLD_CLAMPED, 0));
+	lrg_soft_world_add (world, LRG_SOFT_THING (rods));
+	if (head)
+		id = lrg_soft_world_add_collider (world, round, m);
+	lrg_soft_world_set_laws (world, damping, 0.0, 0.0);
+	lrg_soft_world_set_air (world, 1.2, wind);
+	mass = lrg_soft_thing_get_mass (LRG_SOFT_THING (rods));
+	*out_most = *out_end = 0.0;
+	for (i = 0; i < 480; i++)
+	{
+		const gfloat *x;
+		gdouble       moving, bent, all = 0.0;
+
+		if (shaken && i < 90)
+		{
+			const gdouble turn = 0.8 * sin (0.2 * i);
+
+			soft_matrix (0.08 * sin (0.25 * i), 0.0, 0.0, m);
+			m[0] = m[10] = (gfloat) cos (turn);
+			m[8] = (gfloat) sin (turn);
+			m[2] = -m[8];
+			lrg_soft_rods_set_frame (rods, 0, m);
+			if (head)
+				g_assert_true (lrg_soft_world_move_collider (world, id, m));
+		}
+		if (i == 90)
+			lrg_soft_rods_set_drag (rods, 0.0);
+		lrg_soft_world_step (world, FRAME);
+		if (i < 92)
+			continue;
+		lrg_soft_thing_get_energy (LRG_SOFT_THING (rods), &moving, &bent);
+		x = lrg_soft_thing_get_points (LRG_SOFT_THING (rods), NULL);
+		for (k = 0; k < n; k++)
+			all += (k == 0 || k == n - 1 ? 0.5 : 1.0) * mass / (n - 1) * 9.81 * (x[3 * k + 1] - x[1]);
+		all += moving + bent + 0.5 * mass * 9.81 * lrg_soft_rods_get_length (rods, 0);
+		if (i == 92)
+			first = all;
+		*out_most = MAX (*out_most, all / first);
+		*out_end = all / first;
+	}
+}
+
+static void
+test_alone (void)
+{
+	static const gdouble radii[4] = { 1e-5, 2e-5, 5e-5, 1e-3 }, lengths[3] = { 0.03, 0.12, 0.5 };
+	static const guint   parts[2] = { 5, 17 }, steps[3] = { 1, 4, 16 };
+	gdouble              most, end, worst[2] = { 0.0, 0.0 };
+	guint                i;
+
+	/* where it was found: it went on at 30 m/s */
+	leave_alone (2e-5, 0.12, 5, 1.0, 4, FALSE, FALSE, &most, &end);
+	g_test_message ("a hair of 12 cm in still air: %.3g of its energy at most, %.3g after 6 s", most, end);
+	g_assert_cmpfloat (most, <, 1.15);
+	g_assert_cmpfloat (end, <, 0.5);
+	/* thin to thick, short to long, coarse to fine, damped or not, one to many substeps, held
+	 * still or shaken, with and without a head that it falls on */
+	for (i = 0; i < 72; i++)
+	{
+		const guint case_of = i * 29u;
+
+		leave_alone (radii[i % 4u], lengths[i / 4u % 3u], parts[case_of / 7u % 2u], i / 12u % 2u, steps[i / 24u], case_of / 3u % 2u, i % 5u == 0, &most, &end);
+		if (most > 1.15 || end > 1.0)
+			g_test_message ("%.0f um, %.2f m, %u nodes, %u substeps: %.3g at most, %.3g at the end", 1e6 * radii[i % 4u], lengths[i / 4u % 3u], parts[case_of / 7u % 2u], steps[i / 24u], most, end);
+		worst[i / 24u > 0] = MAX (worst[i / 24u > 0], MAX (most, end));
+		g_assert_cmpfloat (end, <=, 1.02);
+	}
+	physics_check ("soft", "48 strands of hair, blown and shaken, then left alone, 4 and 16 substeps: the most they ever have, by what they had", "no more than at first", "1", 1.0, worst[1], 0.15);
+	/* the scheme looks back a step, and with one substep that is a sixtieth of a second */
+	physics_off ("soft", "24 more with 1 substep: a peak, then less and less", "no more than at first", "1", 1.0, worst[0], 0.15, 0.25);
+}
+
+/* Strands on a body that is thrown about and then lies still come to rest with it. */
+static void
+test_on_body (void)
+{
+	g_autoptr(LrgStuff)         hair = soft_stuff (1320.0, 4e9, 0.35, 0.1);
+	g_autoptr(LrgSoftWorld)     world = soft_world (9.81, 4);
+	g_autoptr(LrgDynamicsWorld) physics = soft_bodies (world, 9.81);
+	g_autoptr(LrgSoftRods)      rods = lrg_soft_rods_new (hair);
+	const gfloat                r = 3e-5f;
+	gdouble                     fastest = 0.0;
+	guint                       box, i, k, n;
+
+	(void) soft_box (physics, 0.0, 5.0, 0.5, 5.0, 0.0, -0.5, 0.0);
+	box = soft_box (physics, 5.0, 0.1, 0.1, 0.1, 0.0, 0.1005, 0.0);
+	lrg_soft_world_add (world, LRG_SOFT_THING (rods));
+	for (k = 0; k < 6; k++)
+	{
+		gfloat points[15];
+
+		for (i = 0; i < 5; i++)
+		{
+			points[3 * i] = 0.004f * (gfloat) k + 0.04f * (gfloat) i;
+			points[3 * i + 1] = 0.2005f + 0.06f * (gfloat) i;
+			points[3 * i + 2] = 0.0f;
+		}
+		(void) lrg_soft_rods_add (rods, points, 5, &r, 1);
+		g_assert_true (lrg_soft_rods_hold_body (rods, k, LRG_SOFT_END_START, LRG_SOFT_HOLD_CLAMPED, box));
+	}
+	for (i = 0; i < 480; i++)
+	{
+		const gfloat *v;
+
+		if (i < 60)
+		{
+			const gfloat go[3] = { (gfloat) (1.5 * sin (0.33 * i)), 0.0f, (gfloat) (1.5 * cos (0.22 * i)) };
+
+			g_assert_true (lrg_dynamics_world_set_linear_velocity (physics, box, go, NULL));
+		}
+		soft_run (world, physics, FRAME);
+		v = lrg_soft_thing_get_velocities (LRG_SOFT_THING (rods), &n);
+		for (k = 0; i >= 360 && k < n; k += 3)
+			fastest = MAX (fastest, sqrt (v[k] * v[k] + v[k + 1] * v[k + 1] + v[k + 2] * v[k + 2]));
+	}
+	g_test_message ("6 strands on a box: %.3f m/s at most from 5 s after it stopped", fastest);
+	g_assert_cmpfloat (fastest, <, 0.5);
 }
 
 int
@@ -749,5 +905,7 @@ main (int    argc,
 	g_test_add_func ("/soft-rods/join", test_join);
 	g_test_add_func ("/soft-rods/yield", test_yield);
 	g_test_add_func ("/soft-rods/detail", test_detail);
+	g_test_add_func ("/soft-rods/left-alone", test_alone);
+	g_test_add_func ("/soft-rods/on-body", test_on_body);
 	return g_test_run ();
 }
