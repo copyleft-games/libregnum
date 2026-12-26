@@ -320,3 +320,111 @@ _lrg_soft_body_sum_blocks (LrgSoftBody *self)
 		}
 	}
 }
+
+/* ==== the rounds ==== */
+
+/* in four lanes, whatever the machine has: always the same sum */
+HOT gdouble
+_lrg_soft_sum_products (const gdouble *a,
+                        const gdouble *b,
+                        guint          n)
+{
+	gdouble lane[4] = { 0.0, 0.0, 0.0, 0.0 };
+	guint   i, k;
+
+	for (i = 0; i + 4u <= n; i += 4u)
+		for (k = 0; k < 4; k++)
+			lane[k] += a[i + k] * b[i + k];
+	for (; i < n; i++)
+		lane[i & 3u] += a[i] * b[i];
+	return (lane[0] + lane[2]) + (lane[1] + lane[3]);
+}
+
+/* x += by p, r -= by ap */
+HOT void
+_lrg_soft_go_on (gdouble       *x,
+                 gdouble       *r,
+                 const gdouble *p,
+                 const gdouble *ap,
+                 gdouble        by,
+                 guint          n)
+{
+	guint i;
+
+	for (i = 0; i < n; i++)
+	{
+		x[i] += by * p[i];
+		r[i] -= by * ap[i];
+	}
+}
+
+/* p = z + by p */
+HOT void
+_lrg_soft_turn_way (gdouble       *p,
+                    const gdouble *z,
+                    gdouble        by,
+                    guint          n)
+{
+	guint i;
+
+	for (i = 0; i < n; i++)
+		p[i] = z[i] + by * p[i];
+}
+
+HOT gdouble
+_lrg_soft_find_largest (const gdouble *a,
+                        guint          n)
+{
+	gdouble lane[4] = { 0.0, 0.0, 0.0, 0.0 };
+	guint   i, k;
+
+	for (i = 0; i + 4u <= n; i += 4u)
+		for (k = 0; k < 4; k++)
+		{
+			const gdouble v = a[i + k] < 0.0 ? -a[i + k] : a[i + k];
+
+			lane[k] = v > lane[k] ? v : lane[k];
+		}
+	for (; i < n; i++)
+		lane[0] = MAX (lane[0], fabs (a[i]));
+	return MAX (MAX (lane[0], lane[1]), MAX (lane[2], lane[3]));
+}
+
+/* three by three for each corner */
+HOT void
+_lrg_soft_times_blocks (const gdouble *blocks,
+                        const gdouble *r,
+                        gdouble       *out,
+                        guint          n)
+{
+	guint i;
+
+	for (i = 0; i < n; i++)
+	{
+		const gdouble *b = blocks + 9 * i, x = r[3 * i], y = r[3 * i + 1], z = r[3 * i + 2];
+
+		out[3 * i] = b[0] * x + b[1] * y + b[2] * z;
+		out[3 * i + 1] = b[3] * x + b[4] * y + b[5] * z;
+		out[3 * i + 2] = b[6] * x + b[7] * y + b[8] * z;
+	}
+}
+
+/* what weighs, by b^-2 */
+HOT void
+_lrg_soft_add_weights (const gdouble *mass,
+                       gdouble        by,
+                       const gdouble *p,
+                       gdouble       *out,
+                       guint          n)
+{
+	guint i;
+
+	for (i = 0; i < n; i++)
+	{
+		const gdouble m = mass[i] * by;
+
+		out[3 * i] += m * p[3 * i];
+		out[3 * i + 1] += m * p[3 * i + 1];
+		out[3 * i + 2] += m * p[3 * i + 2];
+	}
+}

@@ -974,6 +974,30 @@ G_GNUC_INTERNAL void      _lrg_soft_body_sum_blocks  (LrgSoftBody    *self);
 G_GNUC_INTERNAL void      _lrg_soft_body_push_cube   (const LrgSoftBody *self,
                                                       const gfloat   *v,
                                                       gfloat         *out);
+G_GNUC_INTERNAL gdouble   _lrg_soft_sum_products     (const gdouble  *a,
+                                                      const gdouble  *b,
+                                                      guint           n);
+G_GNUC_INTERNAL void      _lrg_soft_go_on            (gdouble        *x,
+                                                      gdouble        *r,
+                                                      const gdouble  *p,
+                                                      const gdouble  *ap,
+                                                      gdouble         by,
+                                                      guint           n);
+G_GNUC_INTERNAL void      _lrg_soft_turn_way         (gdouble        *p,
+                                                      const gdouble  *z,
+                                                      gdouble         by,
+                                                      guint           n);
+G_GNUC_INTERNAL gdouble   _lrg_soft_find_largest     (const gdouble  *a,
+                                                      guint           n);
+G_GNUC_INTERNAL void      _lrg_soft_times_blocks     (const gdouble  *blocks,
+                                                      const gdouble  *r,
+                                                      gdouble        *out,
+                                                      guint           n);
+G_GNUC_INTERNAL void      _lrg_soft_add_weights      (const gdouble  *mass,
+                                                      gdouble         by,
+                                                      const gdouble  *p,
+                                                      gdouble        *out,
+                                                      guint           n);
 G_GNUC_INTERNAL void      _lrg_soft_body_sum_touch   (LrgSoftBody    *self,
                                                       guint           cell,
                                                       const gfloat   *shares,

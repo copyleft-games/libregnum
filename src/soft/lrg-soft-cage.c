@@ -670,10 +670,7 @@ _lrg_soft_body_precondition (LrgSoftBody   *self,
                              const gdouble *r,
                              gdouble       *out)
 {
-	guint i;
-
-	for (i = 0; i < self->n; i++)
-		soft_matrix_apply (self->block + 9 * i, r + 3 * i, out + 3 * i);
+	_lrg_soft_times_blocks (self->block, r, out, self->n);
 }
 
 void
@@ -686,8 +683,7 @@ _lrg_soft_body_apply (LrgSoftBody    *self,
 	gdouble       *out = all_out + self->at;
 	guint          i;
 
-	for (i = 0; i < 3 * self->n; i++)
-		out[i] += self->mass[i / 3u] * by * p[i];
+	_lrg_soft_add_weights (self->mass, by, p, out, self->n);
 	_lrg_soft_body_sum_apply (self, all, all_out);
 	if (self->shell > 0.0)
 	{

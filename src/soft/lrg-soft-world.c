@@ -1747,19 +1747,6 @@ factor (System *sys)
 	return TRUE;
 }
 
-static gdouble
-sum_products (const gdouble *a,
-              const gdouble *b,
-              guint          n)
-{
-	gdouble sum = 0.0;
-	guint   i;
-
-	for (i = 0; i < n; i++)
-		sum += a[i] * b[i];
-	return sum;
-}
-
 /* Whether no point is off by more than a small part of its way, or than QUIET_ERROR lets it
  * move.  The sum over all is not enough: beside a crate the push that is left over for the
  * light skin around it is nothing, and shakes that skin. */
@@ -1767,14 +1754,11 @@ static gboolean
 is_enough (const System *sys,
            gdouble       b)
 {
-	gdouble off = 0.0, way = 0.0;
+	gdouble off, way;
 	guint   i;
 
-	for (i = 0; i < sys->n; i++)
-	{
-		off = MAX (off, fabs (sys->z[i]));
-		way = MAX (way, fabs (sys->x[i]));
-	}
+	off = _lrg_soft_find_largest (sys->z, sys->n);
+	way = _lrg_soft_find_largest (sys->x, sys->n);
 	if (off >= MAX (QUIET_ERROR * b, 3e-3 * way))
 		return FALSE;
 	/* a body is heavy and what it lies on is hard: what is left over there is held against
@@ -1811,7 +1795,7 @@ solve (System *sys,
 		return;
 	}
 	memcpy (sys->p, sys->z, sys->n * sizeof *sys->p);
-	first = now = sum_products (sys->r, sys->z, sys->n);
+	first = now = _lrg_soft_sum_products (sys->r, sys->z, sys->n);
 	/* a second look has less to do: it need not be better than the first */
 	first = sys->aim = MAX (first, sys->aim);
 	for (round = 0; round < most && now > 0.0 && (now > sys->enough * first || !is_enough (sys, b)); round++)
@@ -1819,21 +1803,16 @@ solve (System *sys,
 		gdouble by, next;
 
 		multiply (sys, sys->p, sys->ap);
-		by = sum_products (sys->p, sys->ap, sys->n);
+		by = _lrg_soft_sum_products (sys->p, sys->ap, sys->n);
 		if (!(by > 0.0))
 			break;
 		by = now / by;
-		for (i = 0; i < sys->n; i++)
-		{
-			sys->x[i] += by * sys->p[i];
-			sys->r[i] -= by * sys->ap[i];
-		}
+		_lrg_soft_go_on (sys->x, sys->r, sys->p, sys->ap, by, sys->n);
 		precondition (sys, sys->r, sys->z);
-		next = sum_products (sys->r, sys->z, sys->n);
+		next = _lrg_soft_sum_products (sys->r, sys->z, sys->n);
 		by = next / now;
 		now = next;
-		for (i = 0; i < sys->n; i++)
-			sys->p[i] = sys->z[i] + by * sys->p[i];
+		_lrg_soft_turn_way (sys->p, sys->z, by, sys->n);
 	}
 	sys->island->rounds += round;
 	if (first > 0.0)
