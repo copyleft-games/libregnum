@@ -203,11 +203,12 @@ A push may take energy, never make some. It did: a rod that fell flat left the f
 - A step in which something touches goes from where things are, not by the step before. Such a step makes no energy, as long as the springs push by at most half from where it began: proved, for one convex potential in each step. That does not cover what turns and what is found anew in each frame; there it is measured, by the ledger of energy in the tests, and no proof.
 - The spring of a touch begins as tight as it ended. What is found deeper than that, because a cube or the way out is another now, is /let in/ and not thrown out. It comes out by as much as was lost beside it. Things that somebody places inside each other are the exception: they come out with up to 1.5 m/s, and that energy is made.
 - Such steps lose something by themselves. It is taken off the damping of the material, and what is left of it goes back into the swing. That is measured and not proved, for the turning of cubes above all. It goes back only as far as everything goes one way: a pillow fluttered for good by it.
+- Flesh over a limb goes by the same rule. It was the last that did not: its springs were tightened a little in every substep, by nobody. Somebody who lay still on a bed had 18 J in each second put into them, 100 J when awake, which became heat at once, and trembled on with 2 cm/s; now it is 1 mm/s.
 - Joints of a limp body that lies on something soft are springs in the same system. Without that an arm rocked from end to end. Their limits, muscles and friction still come a frame late.
 - A place that is inside knows the cube it is in, and one outside the nearest. What came in from above leaves above.
 - What comes fast is looked for where it will be.
 
-*Known and left:* limbs that hit a mattress are 16 to 20 mm deep in it for some hundredths of a second. Two soft balls that meet off their middles lose or win half a per cent of their spin. With cubes as large as a quarter of a ball, touches are few. A steel rope of 17 kg squashes a pillow to the floor and is thrown about there.
+*Known and left:* limbs that hit a mattress are 16 to 20 mm deep in it for some hundredths of a second. Two soft balls that meet off their middles lose or win half a per cent of their spin, by some countings two; that comes from within them and not from the touch. With cubes as large as a quarter of a ball, touches are few. A steel rope of 17 kg squashes a pillow to the floor and is thrown about there.
 
 ** What goes into jelly
 :PROPERTIES:
@@ -250,11 +251,11 @@ Loss factors, from how fast swings get smaller, with 4 substeps and no air. What
 | 10 % gelatine, 10 cm, sideways | 3.9 | 0.05 (guess) | 0.033 | none found |
 | soft rubber, 10 by 20 cm | 5.7 | 0.05 | 0.15 | 0.03 to 0.05 |
 | soft foam, 20 cm | 13 | 0.32 | 0.32 | 0.3 and more: a seat cushion passes on up to 3.5 times at 2 to 4.6 Hz (aim of a patent) |
-| 10 kg on soft foam | 6.7 | 0.32 | 0.16 | the same |
+| 10 kg on soft foam | 6.8 | 0.32 | 0.29 | the same |
 | 40 kg on a sprung mattress | 4.1 | | 0.38 | none found |
-| 40 kg on an air bed; 10 kg on rubber foam | | | no clear swing | none found |
+| 40 kg on an air bed; 10 kg on rubber foam | | | dead after two swings | none found |
 
-What still rings too long: a weight on foam, by half; gelatine, by a third; and a weight on a bare coil, which goes on for minutes, for what holds it takes nothing here. Rods that are too fast for the steps die too soon. A sheet pinned along an edge is braked by air with the square of its speed: large swings halve at once, the last millimetres take 20 s.
+What still rings too long: gelatine, by a third; and a weight on a bare coil, which goes on for minutes, for what holds it takes nothing here. Rods that are too fast for the steps die too soon. A sheet pinned along an edge is braked by air with the square of its speed: large swings halve at once, the last millimetres take 20 s.
 
 Balls of 8 cm that fall 1 m come up to 69 % (soft rubber, loss factor 0.05), 57 % (0.12), 39 % (0.20) and 7 % (soft foam) of that.
 

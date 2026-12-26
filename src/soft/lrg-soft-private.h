@@ -355,6 +355,8 @@ typedef struct
 	gdouble  said_x[3], said_q[4], said_v[3], said_w[3];    /* what it was left with */
 	gdouble  later[3], later_w[3];   /* m/s, to be given after the step of the bodies */
 	gdouble  push[3];        /* N on it, a mean over the frame */
+	gdouble  worked[3];      /* J in the frame that soft things gave it by touching, and joints within the soft step;
+	                          * and what of the first nobody had paid for: SoftTouch.unpaid */
 	gboolean lies;           /* on something soft that stands on something */
 	LrgPhysicsShape *shape;  /* not owned */
 	gdouble  place[3], turn[4];      /* of the shape */
@@ -1109,6 +1111,12 @@ typedef struct
 	gboolean stays;          /* it would still be pressed where the last solution takes it */
 	gdouble  rubbed;         /* J that friction took in the last substep, for good */
 	gdouble  torn;           /* J that giving way took in it, of what something goes into */
+	gdouble  start;          /* m between the two when the substep began, without what is let in */
+	gdouble  tight;          /* J in its spring at the end of it */
+	gdouble  unpaid;         /* J that its spring had more when the substep began than at the end of the one before:
+	                          * nobody's work, for only how the touch was found is another */
+	gdouble  worked;         /* J that its push did in it on the bodies that it has: by the way of the place where it
+	                          * pushes; above 0 it gives them energy.  Of joints as well */
 	gdouble  went;           /* m it had slid when it was looked at; 0: it holds */
 	gboolean lone;           /* the other side does not move, and the matrix of the first has it */
 	gdouble  force[3];       /* N on a */
@@ -1127,6 +1135,11 @@ typedef struct
 	gdouble  pressed;        /* m it was pressed by a substep ago; 0: it is new */
 } SoftTouch;
 
+/* lrg-soft-world.c: J that the last frame gave a body, by touching and by joints, and what of the first
+ * was unpaid; %FALSE: it was not there */
+G_GNUC_INTERNAL gboolean  _lrg_soft_world_get_worked (LrgSoftWorld    *self,
+                                                      guint            body,
+                                                      gdouble         *out);
 /* lrg-soft-tear.c: what comes gets a way in, when it has enough for that; NULL: it has not */
 G_GNUC_INTERNAL SoftWay * _lrg_soft_body_meet        (LrgSoftBody     *self,
                                                       const SoftGuest *guest,
