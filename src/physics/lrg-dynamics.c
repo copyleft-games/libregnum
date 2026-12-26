@@ -1497,8 +1497,10 @@ apply_pair (LrgDynamicsWorld *self,
 	 * the speed of touching.  Steps that change the speed first and then the place are
 	 * half a step's fall off the parabola, down and up. */
 	/* one who counted as heavy a moment ago and no longer does would be shot away by what
-	 * he bore then: nobody begins with more than sixteen times the weight he has now */
-	if (self->bearing > 0 && begins > 32.0f * least)
+	 * he bore then: nobody begins with more than sixteen times the weight he has now.  But
+	 * for a foot of somebody who lives: it weighs a kilogram and bears the rest of him by
+	 * its joints, and would begin each step with half of that and sink into the ground */
+	if (self->bearing > 0 && begins > 32.0f * least && !self->bodies[m->a].careful && !self->bodies[m->b].careful)
 	{
 		const gfloat part = 32.0f * least / begins;
 

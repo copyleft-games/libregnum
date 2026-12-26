@@ -1444,6 +1444,61 @@ test_level_drop (void)
 	g_assert_cmpuint (stood, >=, 4);
 }
 
+/* Hit in a level, on concrete: upright again by his own muscles, while physics still has
+ * him, and where he stood. */
+static void
+test_level_upright (void)
+{
+	static const gchar *const bones[] = { "upper_arm.L", "spine", "chest" };
+	const gfloat              way[3] = { -1.0f, 0.0f, 0.0f };
+	const gfloat              one[3] = { -2.8f, 0.0f, 0.0f };
+	guint                     up = 0;
+	guint                     i;
+
+	for (i = 0; i < 6; i++)
+	{
+		g_autoptr(LrgLayers) layers = lrg_layers_new_from_text ("concrete", NULL);
+		LrgLivingBody       *body;
+		gfloat               was[3];
+		gfloat               at[3];
+		gfloat               hit[3];
+		Level                level;
+
+		level_begin (&level, TRUE);
+		if (i < 3)
+		{
+			/* and something with a weight in the same world, as in every level that knows
+			 * its friction: what bears is then solved in another way */
+			LrgEntity3D *block = lrg_entity3d_new ();
+			const gfloat away[3] = { 9.0f, 0.5f, 9.0f };
+
+			lrg_substance_parts_set (lrg_substance_parts_get_default (), "friction", LRG_SUBSTANCE_SWITCH_ON);
+			lrg_entity3d_set_position (block, away);
+			lrg_entity3d_add_component (block, LRG_COMPONENT (lrg_rigid_body_component_new (LRG_DYNAMICS_BODY_STATIC)));
+			lrg_entity3d_add_component (block, LRG_COMPONENT (lrg_collider_component3d_new_box (0.5f, 0.5f, 0.5f)));
+			lrg_entity3d_add_component (block, LRG_COMPONENT (lrg_weight_component_new ("oak")));
+			lrg_world3d_add_entity (level.world, block);
+			g_assert_true (lrg_touches_set_body_layers (lrg_touches_get (level.physics), level.ground, layers, 293.15, 0.0, 0.0));
+		}
+		g_object_set (level.living, "always", TRUE, NULL);
+		level_wait (&level, 0.5);
+		body = lrg_living_component_get_body (level.living);
+		g_assert_nonnull (body);
+		g_assert_true (lrg_person_component_get_bone_position (level.person, bones[i % 3], hit));
+		g_assert_true (lrg_living_component_push (level.living, bones[i % 3], one, hit));
+		lrg_living_body_flinch (body, bones[i % 3], hit, way, 1.0f, 70 + i);
+		level_wait (&level, 6.0);
+		lrg_living_body_get_balance (body, was, NULL, NULL);
+		level_wait (&level, 2.0);
+		lrg_living_body_get_balance (body, at, NULL, NULL);
+		g_test_message ("%s, %s: %.3f m high 8 s later, %.1f mm on in 2 s", bones[i % 3], i < 3 ? "concrete" : "a floor of nothing", at[1], 1000.0 * hypot (at[0] - was[0], at[2] - was[2]));
+		up += at[1] > 0.89f;
+		level_end (&level);
+		lrg_substance_parts_set (lrg_substance_parts_get_default (), "friction", LRG_SUBSTANCE_SWITCH_UNSAID);
+	}
+	g_assert_cmpuint (up, ==, 6);
+}
+
 /* ==========================================================================
  * What it costs
  * ========================================================================== */
@@ -1535,6 +1590,7 @@ main (int   argc,
 	g_test_add_func ("/living/level/strike", test_level_strike);
 	g_test_add_func ("/living/level/ice", test_level_ice);
 	g_test_add_func ("/living/level/drop", test_level_drop);
+	g_test_add_func ("/living/level/upright", test_level_upright);
 	g_test_add_func ("/living/cost", test_cost);
 	return g_test_run ();
 }

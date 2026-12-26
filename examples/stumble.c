@@ -114,7 +114,7 @@ static const Take takes[] = {
 	  "hall", 0.5f, 4.5f, FALSE, TWO, 2, {
 		{ LOOK_SAM, NULL, 0.9f, 0.0f, TRUE, 1.0f, DO_BALL, 6.0f, { 0.0f, 0.0f, 0.0f }, NULL, NULL, 0.0f, 1.0f },
 		{ LOOK_SAM, NULL, -0.9f, 0.0f, FALSE, 1.0f, DO_BALL, 6.0f, { 0.0f, 0.0f, 0.0f }, NULL, NULL, 0.0f, 1.0f }, NOBODY } },
-	{ "A push from behind: 20 N s", "Within 0.2 s at the chest. A sway, and a foot put right.", WORKED_OUT,
+	{ "A push from behind: 20 N s", "Within 0.2 s at the chest. A sway, and no step.", WORKED_OUT,
 	  "hall", 0.5f, 3.0f, FALSE, ONE, 1, { PUSHED (0.0f, 1.0f, 20.0f, 1.0f, 0.0f), NOBODY, NOBODY } },
 	{ "40 N s", "The point where he would come to rest is outside of his feet: he has to step.", WORKED_OUT,
 	  "hall", 0.5f, 3.5f, FALSE, ONE, 1, { PUSHED (0.0f, 1.0f, 40.0f, 1.0f, 0.0f), NOBODY, NOBODY } },
