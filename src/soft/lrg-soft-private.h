@@ -606,6 +606,7 @@ struct _LrgSoftBody
 	gdouble   swing[2];
 	gdouble   lowest;
 	gdouble   h;
+	gboolean  let_go;        /* what it leaned on is gone since the last frame, or going */
 	gdouble   tame;          /* its stiffness by that of its material, 1 unless that is too much */
 	gdouble   b;             /* of this step */
 	gdouble   slow;          /* damping by stiffness in this step */

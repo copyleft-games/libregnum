@@ -1650,10 +1650,32 @@ find_velocity (const SoftSide *side,
 
 /* A ball that strikes the floor is there for less than a frame.  How many substeps it
  * takes to see that: one for each 1.2 radians of the swing that it is. */
+/* Whether a soft body is about to throw itself about by what is stored in it. */
+static gboolean
+is_springing (LrgSoftBody *body)
+{
+	const SoftKind *kind = _lrg_soft_thing_look (LRG_SOFT_THING (body))->kind;
+	gdouble         mean[3] = { 0.0, 0.0, 0.0 }, mass = 0.0, own = 0.0, moving, strained;
+	guint           i, k;
+
+	kind->get_energy (LRG_SOFT_THING (body), &moving, &strained);
+	for (i = 0; i < body->n; i++)
+	{
+		mass += body->mass[i];
+		for (k = 0; k < 3; k++)
+			mean[k] += body->mass[i] * body->v[3 * i + k];
+	}
+	if (strained < 0.5 * mass * HIT_SPEED * HIT_SPEED)
+		return FALSE;
+	own = moving - 0.5 * soft_dot (mean, mean) / mass;
+	return body->let_go || own > 0.5 * mass * HIT_SPEED * HIT_SPEED;
+}
+
 static guint
-count_substeps (Island *island,
-                guint   usual,
-                gdouble dt)
+count_substeps (Island     *island,
+                const Unit *units,
+                guint       usual,
+                gdouble     dt)
 {
 	gdouble fastest = 0.0;
 	guint   i, s, k;
@@ -1692,6 +1714,14 @@ count_substeps (Island *island,
 				fastest = MAX (fastest, pace);
 			}
 	}
+	/* and what was pressed and is let go does as much by itself */
+	for (i = 0; i < island->units->len; i++)
+	{
+		LrgSoftBody *body = units[g_array_index (island->units, guint, i)].body;
+
+		if (body != NULL && body->lowest * body->lowest > fastest && is_springing (body))
+			fastest = body->lowest * body->lowest;
+	}
 	return CLAMP ((guint) ceil (dt * sqrt (fastest) / 1.2), usual, MAX (usual, MOST_IN_HIT));
 }
 
@@ -1719,7 +1749,7 @@ run_island (gpointer data,
 			n = MAX (n, (guint) MIN (ceil (run->dt * sqrt (body->numbers.stiffness / body->numbers.density) / (MOST_CELLS_A_STEP * body->size)), 16.0));
 	}
 	if (island->detail > 0.5)
-		n = count_substeps (island, n, run->dt);
+		n = count_substeps (island, (const Unit *) (gpointer) run->units->data, n, run->dt);
 	sys.island = island;
 	sys.units = (Unit *) run->units->data;
 	for (i = 0; i < island->units->len; i++)
@@ -3447,7 +3477,7 @@ is_disturbed (const GArray *partners,
 			it->beside += partner->guest->number * 2654435761u;
 	}
 	/* what it lay on or under may be gone */
-	return fast || it->beside != was;
+	return fast || (was != 0 && it->beside != was);
 }
 
 /* cloth or a rope is there */
@@ -3592,7 +3622,8 @@ do_frame (LrgSoftWorld *self,
 			reach = find_speed (body->v, body->n) * dt + 2.0 * fall;
 			partners = find_partners (self, thing, it, reach, dt);
 			g_ptr_array_add (lists, partners);
-			if (is_disturbed (partners, it, dt))
+			body->let_go = is_disturbed (partners, it, dt);
+			if (body->let_go)
 				lrg_soft_thing_wake (thing);
 			if (body->asleep)
 				continue;

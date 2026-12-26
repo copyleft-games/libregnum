@@ -616,7 +616,7 @@ write_bars (Studio *studio)
 #define COIL_TOP   1.95f
 #define COIL_LONG  0.30f
 #define LOAD       4.0f
-#define TOO_MUCH   8.0f
+#define TOO_MUCH   10.0f
 
 static const gfloat coil_wire[COILS] = { 0.002f, 0.0025f, 0.003f, 0.002f };
 
@@ -664,13 +664,17 @@ step_coils (Studio *studio)
 
 	if (set.stage == 0 && studio->in > 8.5)
 	{
-		LrgRigidBodyComponent *body = LRG_RIGID_BODY_COMPONENT (lrg_entity3d_get_component (set.bodies[3], LRG_TYPE_RIGID_BODY_COMPONENT));
-
 		/* somebody takes the weight off */
 		set.stage = 1;
 		lrg_entity3d_set_visible (set.weights[3], FALSE);
-		(void) lrg_dynamics_world_set_mass (lrg_world3d_get_physics (studio->world), lrg_rigid_body_component_get_body_id (body), 0.3f, NULL);
-		(void) lrg_dynamics_world_wake_body (lrg_world3d_get_physics (studio->world), lrg_rigid_body_component_get_body_id (body), NULL);
+	}
+	if (set.stage == 1)
+	{
+		/* by hand as well, within a second and a half */
+		const guint id = lrg_rigid_body_component_get_body_id (LRG_RIGID_BODY_COMPONENT (lrg_entity3d_get_component (set.bodies[3], LRG_TYPE_RIGID_BODY_COMPONENT)));
+
+		(void) lrg_dynamics_world_wake_body (lrg_world3d_get_physics (studio->world), id, NULL);
+		(void) lrg_dynamics_world_set_mass (lrg_world3d_get_physics (studio->world), id, (gfloat) (0.3 + (TOO_MUCH - 0.3) * CLAMP (1.0 - (studio->in - 8.5) / 1.5, 0.0, 1.0)), NULL);
 	}
 	/* and it is let down on three of them by hand, within three seconds; the last one is
 	 * dropped */
@@ -729,12 +733,12 @@ write_coils (Studio *studio)
 		gfloat       rate = 0.0f, lost = 0.0f;
 
 		g_object_get (set.springs[i], "rate", &rate, "set", &lost, NULL);
-		write_line (studio, FALSE, x, 876.0f, amber, i == 3u && set.stage > 0 ? "wire of %.1f mm, nothing" : i == 3u ? "wire of %.1f mm, %.0f kg dropped" : "wire of %.1f mm, %.0f kg", 1e3 * coil_wire[i], get_load (i));
+		write_line (studio, FALSE, x, 876.0f, amber, i == 3u && set.stage > 0 ? "wire of %.1f mm, taken off" : i == 3u ? "wire of %.1f mm, %.0f kg dropped" : "wire of %.1f mm, %.0f kg", 1e3 * coil_wire[i], get_load (i));
 		write_line (studio, FALSE, x, 922.0f, white, "%.0f mm longer", 1e3 * (studio->in > 8.4 && set.n_sums > 0 && i < 3u ? set.sums[i] / set.n_sums : set.last[i]));
 		if (i < 3u)
 			write_line (studio, FALSE, x, 958.0f, grey, "m g / k: %.0f mm", 1e3 * LOAD * 9.81 / MAX (rate, 1.0f));
 		else
-			write_line (studio, FALSE, x, 958.0f, white, "%.0f mm of it for good", -1e3 * lost);
+			write_line (studio, FALSE, x, 958.0f, white, "%.0f mm of it for good", 1e3 * MAX (-lost, 0.0));
 		write_line (studio, FALSE, x, 994.0f, grey, "%.2f N for a mm", 1e-3 * rate);
 	}
 }
@@ -876,15 +880,24 @@ open_crates (Studio *studio)
 static gdouble
 step_crates (Studio *studio)
 {
+	static const gfloat still[3] = { 0.0f, 0.0f, 0.0f };
 	guint i;
 
+	/* held up for a moment */
+	for (i = 0; i < 2 && studio->in < 1.5; i++)
+	{
+		const gfloat at[3] = { i == 0 ? -0.5f : 0.5f, CUSHION + 0.5f * CRATE + 0.8f, 0.0f };
+
+		lrg_entity3d_set_position (set.bodies[i], at);
+		lrg_rigid_body_component_set_linear_velocity (LRG_RIGID_BODY_COMPONENT (lrg_entity3d_get_component (set.bodies[i], LRG_TYPE_RIGID_BODY_COMPONENT)), still);
+	}
 	for (i = 0; i < 2; i++)
 	{
 		const gdouble v = speed_of (studio, set.bodies[i]);
 		const gdouble low = place_of (set.bodies[i], 1) - 0.5 * CRATE - CUSHION;
 
 		/* what its middle is stopped by, over a step */
-		if (studio->in > 0.1)
+		if (studio->in > 1.6)
 			set.most[i] = MAX (set.most[i], (v - set.last[i]) / STEP / 9.81);
 		set.last[i] = v;
 		set.sums[i] = MIN (set.sums[i], low);
@@ -901,9 +914,9 @@ look_crates (Studio *studio,
 	(void) studio;
 	eye[0] = 0.0f;
 	eye[1] = 1.15f;
-	eye[2] = 2.7f;
+	eye[2] = 2.95f;
 	target[0] = 0.0f;
-	target[1] = 0.55f;
+	target[1] = 0.62f;
 	target[2] = 0.0f;
 	*fov = 42.0f;
 }
@@ -915,7 +928,7 @@ write_crates (Studio *studio)
 	draw_ground (studio, 50.0f, 860.0f, 1820.0f, 176.0f);
 	write_text (studio, FALSE, 80.0f, 876.0f, amber, "on a cushion of soft foam");
 	write_text (studio, FALSE, 980.0f, 876.0f, amber, "on oak");
-	if (studio->in > 1.0)
+	if (studio->in > 2.6)
 	{
 		write_line (studio, FALSE, 80.0f, 922.0f, white, "goes in %.0f mm of 240", -1e3 * set.sums[0]);
 		write_line (studio, FALSE, 80.0f, 958.0f, white, "stopped by %.0f g at most", set.most[0]);
@@ -952,7 +965,7 @@ step_press (Studio *studio)
 {
 	gfloat        at[3] = { 0.0f, 0.0f, 0.0f };
 	const gdouble t = studio->life;
-	const gdouble low = 0.50 + 0.52 * 2.0 * ROUND_BALL + 0.02;
+	const gdouble low = 0.50 + 0.76 * 2.0 * ROUND_BALL + 0.02;
 	const gdouble high = 0.50 + 2.0 * ROUND_BALL + 0.05;
 
 	if (t < 4.0)
@@ -971,7 +984,7 @@ step_press (Studio *studio)
 	}
 	if (set.stage == 1)
 		set.last[0] = MAX (set.last[0], place_of (set.bodies[1], 1) - 0.50 - ROUND_BALL);
-	return t < 4.0 ? 1.0 : t < 4.12 ? 16.0 : t < 4.3 ? 4.0 : 1.0;
+	return t < 4.0 ? 1.0 : t < 4.05 ? 32.0 : t < 4.15 ? 12.0 : t < 4.3 ? 4.0 : 1.0;
 }
 
 static void
@@ -1024,7 +1037,7 @@ open_strands (Studio *studio)
 	give (set.bodies[0], body);
 	set.rods[0] = lrg_rod_component_new ();
 	g_object_set (set.rods[0], "material", "hair", "radius", 0.0005f, "end-radius", 0.0003f, "strands", STRANDS, "spread", 0.05f, "fan", 1.2f, "curl", 0.012f, "curl-turns", 4.0f, "segments", 40u,
-	              "from-y", -0.095f, "to-y", -0.52f, NULL);
+	              "from-y", -0.095f, "to-y", -0.46f, NULL);
 	(void) add_part (studio, set.bodies[0], set.rods[0], hair, 0.0f, 0.0f, 0.0f);
 }
 
@@ -1049,10 +1062,10 @@ look_strands (Studio *studio,
 {
 	(void) studio;
 	eye[0] = 0.0f;
-	eye[1] = 1.30f;
-	eye[2] = 1.15f;
+	eye[1] = 1.32f;
+	eye[2] = 1.25f;
 	target[0] = 0.0f;
-	target[1] = 1.20f;
+	target[1] = 1.24f;
 	target[2] = 0.0f;
 	*fov = 40.0f;
 }
@@ -1108,7 +1121,7 @@ write_words (Studio *studio)
 	};
 	guint i;
 
-	draw_ground (studio, 50.0f, 46.0f, 1820.0f, 640.0f);
+	draw_ground (studio, 50.0f, 46.0f, 1820.0f, 600.0f);
 	write_text (studio, TRUE, 80.0f, 70.0f, white, "What bends springs back");
 	for (i = 0; i < G_N_ELEMENTS (lines); i++)
 		write_text (studio, FALSE, 80.0f, 190.0f + 72.0f * (gfloat) i, i == 2 || i == 3 ? amber : white, lines[i]);
