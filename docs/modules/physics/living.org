@@ -80,11 +80,12 @@ A push is an impulse and nothing more; a ball, a crate, a door or a car that is 
 :END:
 | | How |
 |-+-----|
-| Muscles | each joint and direction has the largest torque people of that mass have at that angle and speed (Hill's curve with the numbers of Anderson et al. 2007 for the legs), comes on and lets go over time, and tires (Frey-Law et al. 2012) |
+| Muscles | each joint and direction has the largest torque people of that mass have at that angle and speed (Hill's curve with the numbers of Anderson et al. 2007 for the legs), comes on and lets go over time, and tires (Frey-Law et al. 2012). Stretched faster than the 1.2 rad/s that was measured, a leg holds what it held there: an assumption |
 | Standing, swaying | the pressure under the feet goes past the point where the body would come to rest; at most to the edge of the sole and as far as the calf bears; then the trunk leans the other way |
-| Steps | a foot goes to where that point will be when it lands. As many as it takes. They fall when the next foot cannot get there in time; no timer and no dice |
+| Steps | the foot goes that can catch it: with it down, the point where the body will come to rest lies between the two. The ankle travels there, the foot no more level than an ankle bends, lifted by what the toes need. As many as it takes. They fall when the next foot cannot get there in time; no timer and no dice |
+| Standing better | the weight goes over one foot first, then the other is put beside it |
 | Friction | the ground gives as much along itself as its friction lets it |
-| Landing | legs brake over the way they have, as hard as they are strong |
+| Landing | toes first, knees bent, legs that draw in as the ground comes; then they brake over 24 cm, or as deep as they have to, as hard as they are strong. No step before that is done |
 | Limp | no muscle at all |
 | *Goals of poses* | the arms while falling (to where the ground comes) and swinging for balance, the head away from it, rolling over, hands and knees: a pose is wanted, muscles of limited strength pull towards it. No recorded animation |
 | *Fitted* | the gains of the balance and of getting up, and the poses of rolling over: found by a search that rewarded staying up, coming to rest and getting onto the feet. Not fitted to the measurements below |
@@ -164,4 +165,5 @@ With a [[file:../substance/wounds.org][=wound3d=]] beside it, a bullet does thre
 - Walking and running are the animation's; a push takes over with the speed they had.
 - Fingers, toes and face are the animation's.
 - Entities with a scale have no body; use a rig of that size.
-- Steps of 1/60 s with the iterations of the world: peaks of a landing are means over that time.
+- What touches a living body is solved for ten rounds more than the rest of the world: a load from the ground takes about one for each joint on its way. Nothing changes for a world without one.
+- Steps of 1/60 s: peaks of a landing are means over that time.
