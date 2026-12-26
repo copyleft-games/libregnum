@@ -28,6 +28,8 @@
 #define FIELD   (32u)     /* cells of the distance field along its longest side */
 #define CELLS   (40u)     /* most cells of the density along a side */
 #define WATER   (998.0)
+#define WATER_THICK (1.0e-3)   /* Pa s */
+#define AIR_THICK   (1.8e-5)
 
 typedef enum
 {
@@ -35,7 +37,7 @@ typedef enum
 	K_PUSH,
 	K_PUSH_FROM,
 	K_RUB,
-	K_IN_WATER,
+	K_TAKES,
 	K_SUBSTEPS,
 	K_DAMPING,
 	N_K
@@ -50,12 +52,12 @@ static const struct
 	gdouble      high;
 	const gchar *meaning;
 } constants[N_K] = {
-	{ "wind-reaches", "1", 0.35, 0.0, 1.0, "share of the drag of a hair alone that one among others feels (a guess)" },
+	{ "wind-reaches", "1", 0.5, 0.0, 1e6, "how much of its skin a coat shows the wind; that divided by all the shadows of its hairs is what one of them feels, as they stand behind each other (a guess)" },
 	{ "keeps-apart", "m/s2", 15.0, 0.0, 1000.0, "how hard hair that is pressed together to twice its density pushes apart (a guess)" },
 	{ "keeps-apart-from", "1", 1.1, 0.1, 100.0, "density by that at rest from which on it does (a guess)" },
 	{ "rubs", "s", 0.12, 0.001, 1e6, "in which hairs that slide past each other come to the same speed (a guess)" },
-	{ "in-water", "1", 3.5, 0.0, 100.0, "drag of a hair under water by what the soft solver takes for air of that density: water is thicker (1 + 10 / Re^2/3 at 0.1 m/s, worked out)" },
-	{ "substeps", "1", 2.0, 1.0, 16.0, "parts of a step" },
+	{ "takes-along", "1", 3.0, 0.0, 100.0, "water that goes along with a hair under water, by the room it takes itself; 1 for one alone (a guess)" },
+	{ "substeps", "1", 4.0, 1.0, 16.0, "parts of a step; with fewer than 4 hair gets into a head that turns fast" },
 	{ "damping", "1", 1.0, 0.0, 100.0, "how fast its bending dies away, by its material" }
 };
 
@@ -69,7 +71,7 @@ struct _LrgGroomMotion
 	guint           n_strands;
 	gdouble         radius;
 	gdouble         density;      /* of the fibre */
-	gdouble         bending;      /* a softness that makes the solver's material that of the fibre */
+	gdouble         shadows;      /* m2 of hair on a m2 of skin, seen from the side */
 	gdouble         k[N_K];
 
 	LrgSoftWorld   *world;
@@ -394,12 +396,13 @@ lrg_groom_motion_new (LrgGroomCoat  *coat,
 	self->n = CLAMP (guides, 1, MIN (LRG_GROOM_MOTION_MAX_GUIDES, l->n_strands));
 	self->radius = traits.radius;
 	self->density = traits.density;
+	self->shadows = traits.count * traits.length * 2.0 * traits.radius;
 	/* a vane is a stiff thing with a shaft: some 0.5 mm of keratin */
 	if (l->kind == LRG_GROOM_KIND_FEATHERS)
 		self->radius = 0.25e-3;
 	for (i = 0; i < self->n; i++)
 		longest = MAX (longest, l->strands[i].length);
-	self->m = CLAMP ((guint) (longest / 0.02f) + 2, FEWEST, MOST);
+	self->m = CLAMP ((guint) (longest / 0.03f) + 2, FEWEST, MOST);
 
 	stuff = lrg_stuff_new ();
 	lrg_stuff_set_number (stuff, "stiffness", traits.stiffness);
@@ -502,7 +505,7 @@ lrg_groom_motion_set_skin (LrgGroomMotion    *self,
 		return;
 	field_make (&self->field, skin);
 	/* the hull of the part on which hair lies: near a root, or near a guide in its first
-	 * 12 cm.  A head is round enough for that; a whole body is not */
+	 * 15 cm.  A head is round enough for that; a whole body is not */
 	{
 		const GroomCoatLayer *l = _lrg_groom_coat_peek_layer (self->coat, self->layer);
 		g_autoptr(GArray)     near = g_array_new (FALSE, FALSE, sizeof (gfloat));
@@ -517,8 +520,8 @@ lrg_groom_motion_set_skin (LrgGroomMotion    *self,
 			for (k = 0; k < MIN (l->n_strands, 1000u) && !is_near; k++)
 				is_near = gv_len (gv_sub (l->strands[k].root, at)) < 0.02f;
 			for (k = 0; k < self->n * self->m && !is_near; k++)
-				is_near = (gfloat) (k % self->m) / (gfloat) (self->m - 1) * l->strands[k / self->m].length < 0.12f &&
-				          gv_len (gv_sub (gv_load (self->combed + (gsize) k * 3), at)) < 0.03f;
+				is_near = (gfloat) (k % self->m) / (gfloat) (self->m - 1) * l->strands[k / self->m].length < 0.15f &&
+				          gv_len (gv_sub (gv_load (self->combed + (gsize) k * 3), at)) < 0.06f;
 			if (is_near)
 			{
 				gfloat q[3];
@@ -635,24 +638,16 @@ lrg_groom_motion_set_bath (LrgGroomMotion *self,
  * Steps
  * ========================================================================== */
 
-/* What water makes of each guide: weight, softness.  Returns how much of a hair the wind
- * takes hold of, the mean. */
+/* What water makes of each guide: weight, softness.  Returns by how much less the wind
+ * takes hold of it, the mean. */
 static gdouble
 take_water (LrgGroomMotion *self)
 {
 	const gdouble line = self->density * G_PI * self->radius * self->radius;
 	const gdouble pushed = WATER * G_PI * self->radius * self->radius;
-	gdouble       hold = 0.0, bundle = 1.0;
+	gdouble       hold = 0.0;
 	guint         i;
 
-	if (self->water != NULL)
-	{
-		const LrgCoatTraits *t = lrg_coat_water_get_traits (self->water);
-		const gdouble        hairs = lrg_coat_law_get_lock (t, NULL, NULL, NULL);
-
-		/* a lock of N hairs is root (N / f) as wide as one, and N times as heavy */
-		bundle = MIN (sqrt (hairs / t->packing) / hairs, 1.0);
-	}
 	for (i = 0; i < self->n; i++)
 	{
 		LrgCoatLook look = { 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f };
@@ -660,12 +655,13 @@ take_water (LrgGroomMotion *self)
 
 		if (self->water != NULL)
 			lrg_coat_water_get_look (self->water, self->cell[i], &look);
-		hold += look.clump * bundle + (1.0 - look.clump);
+		/* a coat that has fallen together shows half as much (a guess) */
+		hold += 1.0 - 0.5 * look.clump;
 		if (fabsf (shown[0] - look.heavy) < 0.01f && fabsf (shown[1] - look.soft) < 0.01f && shown[2] == (self->under ? 1.0f : 0.0f))
 			continue;
 		{
 			/* under water a hair takes as much water along as it is large */
-			const gfloat more = (gfloat) (line * (look.heavy - 1.0) + (self->under ? pushed : 0.0));
+			const gfloat more = (gfloat) (line * (look.heavy - 1.0) + (self->under ? self->k[K_TAKES] * pushed : 0.0));
 
 			(void) lrg_soft_rods_set_extra_mass (self->rods, self->strand[i], &more, 1);
 			(void) lrg_soft_rods_set_softness (self->rods, self->strand[i], MAX (look.soft, 0.05f), 1.0 - 0.4 * (1.0 - CLAMP (look.soft, 0.0f, 1.0f)));
@@ -772,6 +768,33 @@ push_apart (LrgGroomMotion *self,
 	}
 }
 
+/* The width the solver has to take a hair for, so that it feels @share of what a round bar
+ * feels in something that is @thick (Pa s) and @dense, at @speed.  The solver's own law
+ * goes by air, and a thinner bar has more drag by its width. */
+static gdouble
+width_for (LrgGroomMotion *self,
+           gdouble         share,
+           gdouble         dense,
+           gdouble         thick,
+           gdouble         speed)
+{
+	const gdouble by = dense * MAX (speed, 0.05) * 2.0 * self->radius;
+	const gdouble wanted = share * (1.0 + 10.0 / pow (MAX (by / thick, 1e-3), 2.0 / 3.0));
+	gdouble       low = -30.0, high = 10.0;
+	guint         i;
+
+	for (i = 0; i < 40; i++)
+	{
+		const gdouble w = exp (0.5 * (low + high));
+
+		if (w * (1.0 + 10.0 / pow (MAX (by * w / AIR_THICK, 1e-3), 2.0 / 3.0)) < wanted)
+			low = log (w);
+		else
+			high = log (w);
+	}
+	return exp (0.5 * (low + high));
+}
+
 static void
 one_step (LrgGroomMotion *self,
           gdouble         dt,
@@ -779,7 +802,7 @@ one_step (LrgGroomMotion *self,
 {
 	const gfloat *p, *v;
 	guint         n = 0, i, below = 0;
-	gdouble       hold;
+	gdouble       hold, reaches;
 	gboolean      was = self->under;
 
 	p = lrg_soft_thing_get_points (LRG_SOFT_THING (self->rods), &n);
@@ -797,15 +820,19 @@ one_step (LrgGroomMotion *self,
 	if (!settling && self->has_rest)
 		push_apart (self, p, v, n, FALSE);
 	(void) lrg_soft_rods_set_force (self->rods, self->force, self->n * self->m * 3);
+	/* hair stands behind hair.  A coat feels the wind as a body of its size does, and that
+	 * is shared by all its hairs */
+	reaches = settling ? 1.0 : MIN (self->k[K_WIND] / MAX (self->shadows, 1e-6), 1.0);
 	if (self->under)
 	{
+		/* in water it opens, and more of it goes through: the root of that (a guess) */
 		lrg_soft_world_set_air (self->world, WATER, self->flow);
-		lrg_soft_rods_set_drag (self->rods, self->k[K_IN_WATER]);
+		lrg_soft_rods_set_drag (self->rods, width_for (self, sqrt (reaches), WATER, WATER_THICK, gv_len (gv_load (self->flow))));
 	}
 	else
 	{
 		lrg_soft_world_set_air (self->world, 1.2, self->wind);
-		lrg_soft_rods_set_drag (self->rods, self->k[K_WIND] * hold);
+		lrg_soft_rods_set_drag (self->rods, reaches > 0.0 ? width_for (self, reaches * hold, 1.2, AIR_THICK, gv_len (gv_load (self->wind))) : 0.0);
 	}
 	if (was != self->under || self->wind[0] != 0.0f || self->wind[1] != 0.0f || self->wind[2] != 0.0f)
 		lrg_soft_thing_wake (LRG_SOFT_THING (self->rods));
@@ -858,9 +885,9 @@ settle (LrgGroomMotion *self)
 	}
 	place_skin (self);
 	lrg_soft_world_set_laws (self->world, 1.0, 0.0, 0.0);
-	lrg_soft_world_set_quality (self->world, 1, 60);
-	for (i = 0; i < 90; i++)
-		one_step (self, 1.0 / 30.0, TRUE);
+	lrg_soft_world_set_quality (self->world, 4, 60);
+	for (i = 0; i < 240; i++)
+		one_step (self, 1.0 / 60.0, TRUE);
 	read_guides (self, self->rests);
 	p = lrg_soft_thing_get_points (LRG_SOFT_THING (self->rods), &n);
 	push_apart (self, p, lrg_soft_thing_get_velocities (LRG_SOFT_THING (self->rods), NULL), MIN (n / 3, self->n * self->m), TRUE);

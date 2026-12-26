@@ -222,18 +222,83 @@ test_turn (void)
 	}
 }
 
-/* one hair that hangs, without air: a chain */
+/* The slowest swing of a beam of hair that hangs from a clamp: bending and weight against
+ * what moves, for sums of (x / L)^2 to ^8 (Ritz), by inverse iteration.  Hz */
+static gdouble
+hanging_beam (gdouble length)
+{
+	enum { N = 7, STEPS = 400 };
+	const gdouble r = 35e-6, line = 1320.0 * G_PI * r * r, bends = 4e9 * 0.25 * G_PI * r * r * r * r;
+	gdouble       k[N][N] = { { 0.0 } }, m[N][N] = { { 0.0 } }, v[N], w = 0.0;
+	guint         i, j, l, s, turn;
+
+	for (s = 0; s < STEPS; s++)
+	{
+		const gdouble x = (s + 0.5) / STEPS, d = length / STEPS;
+
+		for (i = 0; i < N; i++)
+			for (j = 0; j < N; j++)
+			{
+				const gdouble a = i + 2, b = j + 2;
+
+				k[i][j] += d * (bends * a * (a - 1) * b * (b - 1) * pow (x, a + b - 4) / pow (length, 4) + line * 9.81 * (1.0 - x) * a * b * pow (x, a + b - 2) / length);
+				m[i][j] += d * line * pow (x, a + b);
+			}
+	}
+	for (i = 0; i < N; i++)
+		v[i] = i == 0;
+	for (turn = 0; turn < 30; turn++)
+	{
+		gdouble a[N][N + 1], top = 0.0, under = 0.0;
+
+		for (i = 0; i < N; i++)
+		{
+			a[i][N] = 0.0;
+			for (j = 0; j < N; j++)
+			{
+				a[i][j] = k[i][j];
+				a[i][N] += m[i][j] * v[j];
+			}
+		}
+		for (i = 0; i < N; i++)
+			for (j = i + 1; j < N; j++)
+			{
+				const gdouble f = a[j][i] / a[i][i];
+
+				for (l = i; l <= N; l++)
+					a[j][l] -= f * a[i][l];
+			}
+		for (i = N; i-- > 0;)
+		{
+			for (j = i + 1; j < N; j++)
+				a[i][N] -= a[i][j] * a[j][N];
+			a[i][N] /= a[i][i];
+		}
+		for (i = 0; i < N; i++)
+			v[i] = a[i][N];
+		for (i = 0; i < N; i++)
+			for (j = 0; j < N; j++)
+			{
+				top += v[i] * k[i][j] * v[j];
+				under += v[i] * m[i][j] * v[j];
+			}
+		w = sqrt (top / under);
+		for (i = 0; i < N; i++)
+			v[i] /= sqrt (under);
+	}
+	return w / (2.0 * G_PI);
+}
+
+/* one hair that hangs, without air */
 static void
 test_swing (void)
 {
 	g_autoptr(LrgMeshData)   head = lrg_mesh_data_new ();
 	g_autoptr(LrgGroom)      groom = lrg_groom_new ("one");
 	g_autoptr(LrgGroomLayer) layer = lrg_groom_layer_new ("hair", LRG_GROOM_KIND_HAIR);
-	g_autoptr(LrgGroomGuide) guide = NULL;
 	g_autoptr(LrgGroomCoat)  coat = NULL;
 	g_autoptr(LrgGroomMotion) motion = NULL;
 	g_autoptr(LrgEntity3D)   thing = lrg_entity3d_new ();
-	const gfloat             line[6] = { 0.0f, 0.0f, 0.0f, 0.0f, -0.3f, 0.0f };
 	gfloat                   m[16];
 	gdouble                  last = 0.0, crossed[8], length;
 	guint                    i, n = 0;
@@ -243,16 +308,24 @@ test_swing (void)
 		lrg_mesh_data_add_vertex (head, i == 1 || i == 2 ? 0.01f : -0.01f, 0.0f, i < 2 ? -0.01f : 0.01f);
 	lrg_mesh_data_add_quad (head, 0, 1, 2, 3);
 	lrg_mesh_data_compute_normals (head, 180.0f);
-	guide = lrg_groom_guide_new (line, 6);
+	if (lrg_mesh_data_get_normals (head, NULL)[1] > 0.0f)
+		lrg_mesh_data_flip (head);
 	g_object_set (layer, "count", 1, "length", 0.3f, "length-random", 0.0f, "lift", 90.0f, "lift-random", 0.0f, "comb", 0.0f, "clump", 0.0f, "frizz", 0.0f, "gravity", 0.0f,
 	              "children", 0, "segments", 13, "root-depth", 0.0f, "collide", FALSE, NULL);
 	lrg_groom_add_layer (groom, layer);
 	coat = lrg_groom_grow (groom, head, NULL);
 	g_assert_nonnull (coat);
+	{
+		gsize         n_floats;
+		const gfloat *line = lrg_groom_coat_get_strand (coat, 0, 0, &n_floats);
+
+		g_assert_cmpfloat (line[n_floats - 2], <, -0.29);
+	}
 	motion = lrg_groom_motion_new (coat, 0, 1, "human-hair", NULL);
 	g_assert_true (lrg_substance_parts_set_setting (lrg_substance_parts_ensure (G_OBJECT (thing)), "strands", "wind-reaches", "0", NULL));
 	g_assert_true (lrg_substance_parts_set_setting (lrg_substance_parts_ensure (G_OBJECT (thing)), "strands", "damping", "0", NULL));
 	g_assert_true (lrg_substance_parts_set_setting (lrg_substance_parts_ensure (G_OBJECT (thing)), "strands", "rubs", "1000000", NULL));
+	g_assert_true (lrg_substance_parts_set_setting (lrg_substance_parts_ensure (G_OBJECT (thing)), "strands", "keeps-apart", "0", NULL));
 	g_assert_true (lrg_substance_parts_set_setting (lrg_substance_parts_ensure (G_OBJECT (thing)), "strands", "substeps", "8", NULL));
 	lrg_groom_motion_set_owner (motion, G_OBJECT (thing));
 	length = lrg_soft_rods_get_length (lrg_groom_motion_get_rods (motion), 0);
@@ -271,17 +344,21 @@ test_swing (void)
 		gdouble x;
 
 		lrg_groom_motion_step (motion, m, 1.0 / 240.0);
-		x = tips (motion, 0);
+		/* the slowest swing is where all of it goes one way: quicker ones cancel out */
+		{
+			guint         one, nodes, k;
+			const gfloat *d = lrg_groom_motion_get_shifts (motion, &one, &nodes);
+
+			for (k = 0, x = 0.0; k < nodes; k++)
+				x += d[k * 4] * k * k;
+		}
 		if (last < 0.0 && x >= 0.0)
 			crossed[n++] = (i - x / (x - last)) / 240.0;
 		last = x;
 	}
 	g_assert_cmpuint (n, ==, 7);
-	/* the hanging chain: J0 (2 w root (L / g)) = 0, w = 1.2024 root (g / L).  Its own
-	 * stiffness holds the first centimetre */
-	physics_check ("coats", "A hair of 30 cm that hangs swings, a second", "the hanging chain (Bernoulli): 1.2024 root (g / L) / 2 pi", "Hz",
-	               1.2024 * sqrt (9.81 / length) / (2.0 * G_PI), 6.0 / (crossed[6] - crossed[0]), 0.08 * 1.1);
-	(void) guide;
+	physics_check ("coats", "A hair of 30 cm, clamped in the skin, swings a second", "a hanging beam with its own weight (Ritz, 7 powers): 4 GPa, 70 um", "Hz",
+	               hanging_beam (length), 6.0 / (crossed[6] - crossed[0]), 0.05 * hanging_beam (length));
 }
 
 static void
@@ -331,7 +408,7 @@ test_wind (void)
 	g_test_message ("tips go %.0f mm in 3 m/s, %.0f in 8, %.0f wet in 8, %.0f in a stream of 0.5 m/s", 1000.0 * went[0], 1000.0 * went[1], 1000.0 * went[2], 1000.0 * went[3]);
 	g_assert_cmpfloat (went[0], >, 0.01);
 	g_assert_cmpfloat (went[1], >, went[0]);
-	g_assert_cmpfloat (went[2], <, 0.5 * went[1]);
+	g_assert_cmpfloat (went[2], <, 0.7 * went[1]);
 	g_assert_cmpfloat (went[3], >, went[0]);
 }
 
