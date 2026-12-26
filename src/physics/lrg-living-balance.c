@@ -482,9 +482,9 @@ begin_step (LrgLivingBody *self,
 {
 	/* one that has to come right after another goes quicker: in the time that a step takes, what is
 	 * missing grows to four times as much */
-	const gfloat time = self->follow >= 0 ? (self->pace * SWING_AGAIN) : (self->pace * SWING_TIME);
+	const gboolean again = self->steps > 0 && self->follow_time < CLOSE_WAITS;
+	const gfloat time = again ? (self->pace * SWING_AGAIN) : (self->pace * SWING_TIME);
 	gfloat       best = G_MAXFLOAT;
-	const gboolean again = self->follow >= 0;
 	guint  i;
 
 	for (i = 0; i < 2; i++)
@@ -652,6 +652,17 @@ close_up (LrgLivingBody *self,
 	v3_sub (to, first->sole, then);
 	v3_level (now, self->up);
 	v3_level (then, self->up);
+	/* or if he can stand on the first alone as long as he likes */
+	{
+		gfloat press[3];
+
+		memcpy (press, capture, sizeof press);
+		within_sole (self, first, 0.02f, 1.0f, press);
+		v3_sub (capture, press, press);
+		v3_level (press, self->up);
+		if (v3_length (press) < 0.005f)
+			out = 0.0f;
+	}
 	if (out > self->size * CLOSE_OUT || (v3_length (then) > v3_length (now) - 0.05f * self->size && v3_dot (now, side) * (index == 0 ? -1.0f : 1.0f) > 0.1f * self->size))
 	{
 		self->closing = FALSE;
