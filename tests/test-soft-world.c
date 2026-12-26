@@ -367,7 +367,7 @@ test_no_energy (void)
 				g_autoptr(LrgSoftThing)    thing = NULL;
 				gfloat                     matrix[16], points[27];
 				const gfloat               r = 0.01f, half[3] = { 0.06f, 0.04f, 0.05f }, turn[4] = { 0.2f, 0.1f, 0.3f, 0.92736f }, one[3] = { 1, 1, 1 }, at[3] = { 0, 0.4f, 0 };
-				gdouble                    first, most = 0.0, mass;
+				gdouble                    first, most = 0.0, least = 1.0, mass;
 
 				soft_matrix (0, -0.5, 0, matrix);
 				lrg_soft_world_add_collider (world, floor, matrix);
@@ -398,10 +398,12 @@ test_no_energy (void)
 				{
 					lrg_soft_world_step (world, FRAME);
 					most = MAX (most, all_energy (thing, mass));
+					lrg_soft_world_get_report (world, &report);
+					least = MIN (least, report.stiffness);
 				}
 				worst = MAX (worst, most / first);
-				lrg_soft_world_get_report (world, &report);
-				g_assert_true (e == 5 ? report.stiffness < 1.0 : report.stiffness == 1.0);
+				/* it says when it takes something for softer than it is */
+				g_assert_true (e == 5 ? least < 1.0 : least == 1.0);
 				if (most > 1.005 * first)
 					g_test_message ("stiffness %u, %u substeps, friction %u: %.4f J of %.4f J", e, steps[s], f, most, first);
 				g_assert_cmpfloat (most, <, 1.02 * first);
