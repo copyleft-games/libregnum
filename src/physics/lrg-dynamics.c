@@ -8700,6 +8700,29 @@ lrg_dyn_world_get_gravity (LrgDynamicsWorld *self,
 	memcpy (out_gravity, self->gravity, sizeof self->gravity);
 }
 
+gfloat
+lrg_dyn_world_get_fastest (LrgDynamicsWorld *self)
+{
+	gfloat most = 0.0f;
+	guint  i;
+
+	for (i = 0; i < self->n_slots; i++)
+	{
+		DynBody *body = &self->bodies[i];
+		gfloat   low[3], high[3], speed, spin;
+
+		if (!body->used || body->sleeping || body->kind == LRG_DYNAMICS_BODY_STATIC)
+			continue;
+		speed = sqrtf (dot3 (body->sb.linear_velocity, body->sb.linear_velocity));
+		spin = sqrtf (dot3 (body->sb.angular_velocity, body->sb.angular_velocity));
+		if (spin > 0.0f && body_bounds (body, low, high))
+			speed += 0.5f * spin * sqrtf ((high[0] - low[0]) * (high[0] - low[0]) + (high[1] - low[1]) * (high[1] - low[1]) + (high[2] - low[2]) * (high[2] - low[2]));
+		if (isfinite (speed))
+			most = MAX (most, speed);
+	}
+	return most;
+}
+
 gboolean
 lrg_dyn_world_view_body (LrgDynamicsWorld *self,
                          guint             body_id,

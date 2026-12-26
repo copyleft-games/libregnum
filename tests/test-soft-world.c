@@ -472,7 +472,7 @@ test_wind (void)
 	lrg_soft_thing_get_bounds (LRG_SOFT_THING (rods), low, high);
 	g_assert_cmpfloat (high[0], >, 0.1f);
 	g_assert_cmpfloat (high[2], <, 0.05f);
-	/* no air for it: it hangs */
+	/* no air for it: it swings, less and less, and hangs */
 	lrg_soft_rods_set_drag (rods, 0.0);
 	soft_run (world, NULL, 6.0);
 	lrg_soft_thing_get_bounds (LRG_SOFT_THING (rods), low, high);
@@ -681,6 +681,53 @@ test_things (void)
 	g_assert_null (lrg_soft_world_get_physics (world));
 }
 
+/* What comes flying at something that lies still is met where it lies, and does not jump off
+ * faster than it came. */
+static void
+test_fast (void)
+{
+	static const gdouble stiff[2] = { 1.8e6, 2.5e4 };
+	static const gdouble speeds[2] = { 2.6, 12.0 };
+	guint                i, j, f;
+
+	for (i = 0; i < 2; i++)
+		for (j = 0; j < 2; j++)
+		{
+			g_autoptr(LrgStuff)         stuff = soft_stuff (1000.0, stiff[i], 0.45, 0.05);
+			g_autoptr(LrgSoftWorld)     world = soft_world (9.81, 4);
+			g_autoptr(LrgDynamicsWorld) physics = soft_bodies (world, 9.81);
+			g_autoptr(LrgSoftBody)      block = NULL;
+			g_autoptr(LrgPhysicsShape)  round = lrg_physics_shape_new_sphere (0.04f);
+			const gfloat                half[3] = { 0.12f, 0.07f, 0.12f };
+			const gfloat                at[3] = { 0.0f, 1.0f, 0.0f };
+			const gfloat                down[3] = { 0.0f, (gfloat) -speeds[j], 0.0f };
+			gfloat                      m[16], v[3];
+			gdouble                     came = 0.0, went = 0.0, mass = j == 0 ? 2.0 : 0.3;
+			guint                       ball;
+
+			(void) soft_box (physics, 0.0, 2.0, 0.5, 2.0, 0.0, -0.5, 0.0);
+			block = lrg_soft_body_new_box (stuff, half, 0.03);
+			soft_matrix (0.0, 0.0701, 0.0, m);
+			lrg_soft_body_place (block, m);
+			lrg_soft_world_add (world, LRG_SOFT_THING (block));
+			/* it sleeps by then */
+			soft_run (world, physics, 6.0);
+			g_assert_true (lrg_soft_thing_is_asleep (LRG_SOFT_THING (block)));
+			g_assert_true (lrg_dynamics_world_add_body (physics, round, LRG_DYNAMICS_BODY_DYNAMIC, (gfloat) mass, at, NULL, &ball, NULL));
+			g_assert_true (lrg_dynamics_world_set_linear_velocity (physics, ball, down, NULL));
+			for (f = 0; f < 90; f++)
+			{
+				soft_run (world, physics, FRAME);
+				g_assert_true (lrg_dynamics_world_get_linear_velocity (physics, ball, v, NULL));
+				came = MAX (came, -v[1]);
+				went = MAX (went, v[1]);
+			}
+			g_test_message ("a ball of %.1f kg on a block of %.0f kPa: comes with %.2f m/s, goes with %.2f", mass, 1e-3 * stiff[i], came, went);
+			g_assert_cmpfloat (went, >, 0.05 * came);
+			g_assert_cmpfloat (went, <, came);
+		}
+}
+
 int
 main (int    argc,
       char **argv)
@@ -697,5 +744,6 @@ main (int    argc,
 	g_test_add_func ("/soft-world/threads", test_threads);
 	g_test_add_func ("/soft-world/saved", test_saved);
 	g_test_add_func ("/soft-world/things", test_things);
+	g_test_add_func ("/soft-world/fast", test_fast);
 	return g_test_run ();
 }

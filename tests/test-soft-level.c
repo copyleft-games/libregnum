@@ -214,7 +214,7 @@ test_rod (void)
 	g_signal_connect (twig, "snapped", G_CALLBACK (on_snapped), &snapped);
 	run (world, 0.2);
 	{
-		const gfloat hit[3] = { 0.0f, -1.0f, 0.0f };
+		const gfloat hit[3] = { 0.0f, -0.1f, 0.0f };
 
 		g_assert_true (lrg_soft_thing_push (LRG_SOFT_THING (lrg_rod_component_get_rods (twig)), 16, hit));
 	}
