@@ -21,6 +21,7 @@
 #include <glib.h>
 #include <libregnum.h>
 #include <raylib.h>
+#include <rlgl.h>
 #include <math.h>
 #include <string.h>
 
@@ -497,6 +498,99 @@ gpu_renderer (void)
 /* ==========================================================================
  * GPU cases
  * ========================================================================== */
+
+/* Whether the pixel at @i along the axis belongs to something near.  Its
+ * edges are at even and at odd pixels: at an odd one a texel of half the
+ * resolution has one pixel of the near thing and one of what is behind it. */
+static gboolean
+is_near (gint i)
+{
+	return (i >= 20 && i < 41) || (i >= 61 && i < 90);
+}
+
+/* Fog of half the resolution keeps to the edges of things: what is near has the
+ * same fog up to its last pixel, before a far wall and wherever the edge is.
+ * (The march and the composite asked for a depth where four pixels meet, and a
+ * card could answer the one with the wall and the other with the near thing.) */
+static void
+test_gpu_fog_edges (void)
+{
+	const gfloat eye[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat ahead[3] = { 0.0f, 0.0f, -1.0f };
+	const gfloat up[3] = { 0.0f, 1.0f, 0.0f };
+	const gfloat light[3] = { 6.0f, 6.0f, 6.0f };
+	const gfloat z_near = 0.1f;
+	const gfloat z_far = 100.0f;
+	gfloat       view[16];
+	gfloat       projection[16];
+	guint        axis;
+
+	NEED_GPU ();
+	lrg_math3d_look_at (eye, ahead, up, view);
+	lrg_math3d_perspective (0.5f, (gfloat) GPU_W / (gfloat) GPU_H, z_near, z_far, projection);
+	/* upright edges, then level ones */
+	for (axis = 0; axis < 2; axis++)
+	{
+		g_autoptr(LrgVolumetricFog) fog = lrg_volumetric_fog_new ();
+		g_autoptr(GrlRenderTexture) target = grl_render_texture_new (GPU_W, GPU_H);
+		g_autoptr(GError)           error = NULL;
+		g_autofree gfloat          *depth = g_new (gfloat, GPU_W * GPU_H);
+		guint8                     *image;
+		guint                       texture;
+		gint                        worst = 0;
+		gint                        least = 255;
+		gint                        x;
+		gint                        y;
+
+		for (y = 0; y < GPU_H; y++)
+			for (x = 0; x < GPU_W; x++)
+			{
+				const gfloat z = is_near (axis == 0 ? x : y) ? 4.0f : 80.0f;
+
+				depth[y * GPU_W + x] = 0.5f + 0.5f * ((z_far + z_near) - 2.0f * z_far * z_near / z) / (z_far - z_near);
+			}
+		texture = rlLoadTexture (depth, GPU_W, GPU_H, RL_PIXELFORMAT_UNCOMPRESSED_R32, 1);
+		g_assert_cmpuint (texture, !=, 0);
+		rlTextureParameters (texture, RL_TEXTURE_MIN_FILTER, RL_TEXTURE_FILTER_NEAREST);
+		rlTextureParameters (texture, RL_TEXTURE_MAG_FILTER, RL_TEXTURE_FILTER_NEAREST);
+
+		lrg_volumetric_fog_set_density (fog, 0.05f);
+		lrg_volumetric_fog_set_height (fog, 0.0f, 0.0f);
+		lrg_volumetric_fog_set_max_distance (fog, 90.0f);
+		lrg_volumetric_fog_set_intensity (fog, 1.0f);
+		lrg_volumetric_fog_set_ambient (fog, light);
+		g_assert_cmpfloat (lrg_volumetric_fog_get_resolution_scale (fog), ==, 0.5f);
+
+		grl_render_texture_begin (target);
+		ClearBackground (BLACK);
+		g_assert_true (lrg_volumetric_fog_render (fog, texture, GPU_W, GPU_H, view, projection, NULL, &error));
+		g_assert_no_error (error);
+		image = rlReadScreenPixels (GPU_W, GPU_H);
+		grl_render_texture_end (target);
+
+		/* the pictures are the other way up than the depths, so the level
+		 * edges are looked for from the other side */
+		for (y = 0; y < GPU_H; y++)
+			for (x = 0; x < GPU_W; x++)
+			{
+				const gint    row = GPU_H - 1 - y;
+				const gint    middle = 30;
+				const guint8 *p = image + 4 * (y * GPU_W + x);
+				const guint8 *q = axis == 0 ? image + 4 * (y * GPU_W + middle) : image + 4 * ((GPU_H - 1 - middle) * GPU_W + x);
+
+				if (is_near (axis == 0 ? x : row))
+					worst = MAX (worst, ABS ((gint) p[0] - (gint) q[0]));
+				else
+					least = MIN (least, (gint) p[0] - (gint) q[0]);
+			}
+		g_test_message ("%s edges: near things differ by up to %d of 255, the wall by %d or more", axis == 0 ? "upright" : "level", worst, least);
+		MemFree (image);
+		rlUnloadTexture (texture);
+		lrg_volumetric_fog_release_gpu (fog);
+		g_assert_cmpint (least, >, 40);
+		g_assert_cmpint (worst, <, 4);
+	}
+}
 
 /* An LrgMaterial colours the cube through the lit contract, metallic
  * changes the shading, and a legacy LrgMaterial3D no longer squares the
@@ -1074,6 +1168,7 @@ main (int   argc,
 	g_test_add_func ("/render-pipeline/gpu/decals", test_gpu_decals);
 	g_test_add_func ("/render-pipeline/gpu/ssao", test_gpu_ssao);
 	g_test_add_func ("/render-pipeline/gpu/environment", test_gpu_environment);
+	g_test_add_func ("/render-pipeline/gpu/fog-edges", test_gpu_fog_edges);
 	g_test_add_func ("/render-pipeline/gpu/post", test_gpu_post);
 	g_test_add_func ("/render-pipeline/gpu/debug-views", test_gpu_debug_views);
 	g_test_add_func ("/render-pipeline/gpu/world-look", test_gpu_world_look);

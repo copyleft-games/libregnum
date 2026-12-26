@@ -29,6 +29,7 @@ The annotated git tag is the release. This page is the human notes. =ROADMAP.md=
 - *min_version of a mod's dependency counts* ([[file:modules/mod/mod-manager.org::#lrg_mod_manager_load_all][page]]): a mod whose required dependency is older is not loaded.
 - *Encrypted and compressed asset packs say that they are not supported* ([[file:modules/core/asset-pack.org::#encrypted-pack][page]]), =LRG_ASSET_PACK_ERROR_NOT_SUPPORTED= and =GRL_RESOURCE_PACK_ERROR_NOT_SUPPORTED=, instead of handing out bytes nothing can read.
 - *A deed for sale cannot be leased* ([[file:modules/mmo/holdings.org][page]]): neither offered nor taken, and a purchase withdraws a lease offer nobody took. The seller could bind the buyer to a lease made for a friend.
+- *Fix: smoke and volumetric fog bled over the edges of things* on some graphics cards ([[file:modules/lighting/volumetric-fog.org::#volumetric-fog-upsample][page]]). The pass at half the resolution and the one that blends its result over the image each read a depth where four pixels meet, and could get different ones: a line of pixels along a wall had the fog of what is behind it.
 
 ** 0.37.3
 :PROPERTIES:

@@ -76,6 +76,18 @@
 
 #endif
 
+/* The depth that stands for texel @p of an image of @size, drawn from a
+ * larger depth buffer.  The middle of such a texel is where four depths
+ * meet when the image has half the resolution: texture() takes any of them
+ * there, another one on another card and in another pass.  A pass that
+ * marches to a surface and the one that weighs its result by the depth of
+ * that surface have to mean the same one, so both ask here. */
+#define LRG_GLSL_COARSE_DEPTH \
+	"float lrg_coarse_depth(sampler2D map, ivec2 p, ivec2 size) {\n" \
+	"    ivec2 full = textureSize(map, 0);\n" \
+	"    return texelFetch(map, clamp((2 * p + 1) * full / (2 * size), ivec2(0), full - 1), 0).r;\n" \
+	"}\n"
+
 /*
  * lrg_glsl_load_shader:
  * @vs: (nullable): vertex stage text, or NULL for raylib's default
