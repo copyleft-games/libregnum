@@ -219,6 +219,12 @@ test_panel (EditorAppFixture *f,
 
 	open_street (f);
 	panel = show_panel (f);
+	{
+		/* a second one, beside the one that requests mean */
+		g_autoptr(LrgEditorHairPanel) other = lrg_editor_hair_panel_new (f->app);
+
+		g_assert_true (lrg_editor_hair_panel_open_style (other, "bun", &error));
+	}
 	/* a preset is changed on the head only */
 	g_assert_true (lrg_editor_hair_panel_open_style (panel, "long", &error));
 	g_assert_true (lrg_editor_hair_panel_set_value (panel, "ends", "0.4", &error));
@@ -233,6 +239,16 @@ test_panel (EditorAppFixture *f,
 	g_assert_no_error (error);
 	says (f, OWN_FILE, "name: to-the-shoulders", TRUE);
 	says (f, OWN_FILE, "ends: 0.4\n", TRUE);
+	{
+		g_autofree gchar *path = g_build_filename (f->project, OWN_FILE, NULL);
+		g_auto(GStrv)     names = lrg_hair_style_list_file (path, &error);
+
+		g_assert_no_error (error);
+		g_assert_cmpstr (names[0], ==, "to-the-shoulders");
+		g_assert_null (names[1]);
+		g_assert_null (lrg_hair_style_list_file ("/no/such/file.yaml", &error));
+		g_clear_error (&error);
+	}
 
 	/* a drag of a slider is one step, written when it rests */
 	slider = LRG_WIDGET (efx_find (f, "hair-ends"));

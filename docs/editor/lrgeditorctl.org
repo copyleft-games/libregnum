@@ -617,6 +617,21 @@ Sound, wind, gas, smoke and liquids of a level ([[file:air.org][Air]]; parameter
 | =air show [PAGE] [overlay=["rooms"]]= | =air.show= |
 | =air slice [QUANTITY] [axis=y] [at=1.2]= | =air.slice= |
 
+**** hair
+:PROPERTIES:
+:CUSTOM_ID: verbs-hair
+:END:
+Hair styles ([[file:../modules/groom/make-your-own.org][Make your own]]; parameters in the [[file:ipc-protocol.org::#ipc-hair][IPC protocol]]).
+
+#+begin_src sh
+lrgeditorctl hair list
+lrgeditorctl hair get bob
+lrgeditorctl hair make "Short bob" bob
+lrgeditorctl hair set short-bob nape.length 0.005
+lrgeditorctl hair use short-bob --node Robin
+lrgeditorctl hair show short-bob turn=true
+#+end_src
+
 **** Substance
 :PROPERTIES:
 :CUSTOM_ID: verbs-substance

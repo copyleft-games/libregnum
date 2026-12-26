@@ -973,8 +973,21 @@ _lrg_hair_style_find_data (const gchar *name)
 {
 	g_autofree gchar *materials = _lrg_substance_library_find_engine_folder ();
 	g_autofree gchar *data = materials != NULL ? g_path_get_dirname (materials) : NULL;
+	gchar            *path = data != NULL ? g_build_filename (data, "hair", name, NULL) : NULL;
+	g_auto(GStrv)     folders = NULL;
+	guint             i;
 
-	return data != NULL ? g_build_filename (data, "hair", name, NULL) : NULL;
+	if (path != NULL)
+		return path;
+	/* where materials were said to be, for a program that lies somewhere else */
+	folders = g_strsplit (g_getenv ("LRG_MATERIAL_PATH") != NULL ? g_getenv ("LRG_MATERIAL_PATH") : "", G_SEARCHPATH_SEPARATOR_S, -1);
+	for (i = 0; folders[i] != NULL && path == NULL; i++)
+	{
+		path = *folders[i] != '\0' ? g_build_filename (folders[i], "..", "hair", name, NULL) : NULL;
+		if (path != NULL && !g_file_test (path, G_FILE_TEST_EXISTS))
+			g_clear_pointer (&path, g_free);
+	}
+	return path;
 }
 
 static gchar *

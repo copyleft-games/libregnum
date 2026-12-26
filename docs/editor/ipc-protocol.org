@@ -1411,6 +1411,21 @@ What things are made of ([[file:../modules/substance/bench.org][Test bench]]). R
 
 =substance.test=, =substance.report=, =substance.guesses= and =substance.show= are worked out beside the window and answered when they are done; other requests are answered meanwhile. =job.list= shows them while they run (=bench.test=, =bench.guesses=, =bench.report=) and =job.cancel= stops them: the first two then fail with =failed= and "cancelled", guesses come with what was found and =complete= false ([[file:../modules/substance/bench.org::#bench-beside][What takes long]]).
 
+** hair.*
+:PROPERTIES:
+:CUSTOM_ID: ipc-hair
+:END:
+Hair styles of the project ([[file:../modules/groom/make-your-own.org][Make your own]]). Registered by the server itself (=src/editor/lrg-editor-server-hair.c=), so they work headless; =hair.show= by the application. What writes a file is one step to undo.
+
+| Method | Parameters | Result |
+|--------+------------+--------|
+| =hair.list= | | ={styles: [{name, title, from}], file, problem?}=; =from= is =project= or =engine= |
+| =hair.get= | =style= | ={where, from?, properties: {NAME: {value, meaning, min?, max?, own}}, regions: {PLACE: {...}}, ties: [{...}], yaml}= |
+| =hair.make= | =title=, =from= | ={style, file}= |
+| =hair.set= | =style=, =property= (=ends=, =sides.length=, =tie.1.kind=), =value= (=null= takes a whole place or tie away) | as =hair.get=, shorter |
+| =hair.use= | =style=, =node?= (the selected one) | ={person}=, the file that was changed |
+| =hair.show= | =style?=, =turn?=, =wind?=, =wet?=, =yaw?= (degrees), =place?=, =scroll?= | shows the panel and waits until the hair has grown: ={style, own, says, grown, growing, strands, grew_s, sway_mm, water_g}= |
+
 ** Studio methods
 :PROPERTIES:
 :CUSTOM_ID: ipc-studio
