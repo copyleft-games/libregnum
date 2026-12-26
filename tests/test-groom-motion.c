@@ -323,7 +323,6 @@ test_swing (void)
 	}
 	motion = lrg_groom_motion_new (coat, 0, 1, "human-hair", NULL);
 	g_assert_true (lrg_substance_parts_set_setting (lrg_substance_parts_ensure (G_OBJECT (thing)), "strands", "wind-reaches", "0", NULL));
-	g_assert_true (lrg_substance_parts_set_setting (lrg_substance_parts_ensure (G_OBJECT (thing)), "strands", "damping", "0", NULL));
 	g_assert_true (lrg_substance_parts_set_setting (lrg_substance_parts_ensure (G_OBJECT (thing)), "strands", "rubs", "1000000", NULL));
 	g_assert_true (lrg_substance_parts_set_setting (lrg_substance_parts_ensure (G_OBJECT (thing)), "strands", "keeps-apart", "0", NULL));
 	g_assert_true (lrg_substance_parts_set_setting (lrg_substance_parts_ensure (G_OBJECT (thing)), "strands", "substeps", "8", NULL));

@@ -27,6 +27,8 @@
 #define MOST    (14u)
 #define FIELD   (48u)     /* cells of the distance field along its longest side */
 #define BALLS    (28u)     /* most of them in a skin */
+#define CALM     (100.0)   /* damping while a strand is faster than it can be */
+#define CALMING  (0.5)     /* s, and so long after */
 #define SMALLEST (0.012f)  /* m, of a ball worth having */
 #define CELLS   (40u)     /* most cells of the density along a side */
 #define WATER   (998.0)
@@ -61,7 +63,7 @@ static const struct
 	{ "rubs", "s", 0.12, 0.001, 1e6, "in which hairs that slide past each other come to the same speed (a guess)" },
 	{ "takes-along", "1", 3.0, 0.0, 100.0, "water that goes along with a hair under water, by the room it takes itself; 1 for one alone (a guess)" },
 	{ "substeps", "1", 4.0, 1.0, 16.0, "parts of a step; with fewer than 4 hair gets into a head that turns fast" },
-	{ "damping", "1", 30.0, 0.0, 100.0, "how fast its bending dies away, by what its material says (fitted: with less, short stiff strands do not come to rest after a storm)" },
+	{ "damping", "1", 1.0, 0.0, 100.0, "how fast its bending dies away, by its material" },
 	{ "comb-holds", "1", 1.0, 0.0, 1.0, "how much a coat at rest looks as it was grown; 0: as it hangs by itself, on whatever is below" }
 };
 
@@ -112,6 +114,7 @@ struct _LrgGroomMotion
 	gdouble         bath;
 	gfloat          flow[3];
 	gboolean        under;        /* most of it, in the last step */
+	gdouble         calming;      /* s for which bending dies away at once */
 
 	gfloat         *force;
 	gfloat         *at_rest;      /* density at each node at rest */
@@ -962,6 +965,31 @@ width_for (LrgGroomMotion *self,
 	return exp (0.5 * (low + high));
 }
 
+/* Nothing gives a hair more speed than what blows, the skin it grows from and a fall by its
+ * own length.  A short stiff strand that a storm bent double gets more out of the solver, and
+ * keeps it: from the moment one does until a while after, bending dies away at once. */
+static void
+calm (LrgGroomMotion *self,
+      const gfloat   *v,
+      guint           n,
+      gdouble         dt)
+{
+	const gdouble most = 1.5 * gv_len (gv_load (self->under ? self->flow : self->wind)) + 2.0 * sqrt (2.0 * 9.81 * self->longest);
+	const gdouble was = self->calming;
+	guint         i;
+
+	self->calming = MAX (self->calming - dt, 0.0);
+	/* the root goes with the skin; the tip of what is swung round goes faster */
+	for (i = 0; i < n; i++)
+		if (gv_len (gv_load (v + (gsize) i * 3)) > most + 3.0 * gv_len (gv_load (v + (gsize) (i - i % self->m) * 3)))
+		{
+			self->calming = CALMING;
+			break;
+		}
+	if ((was > 0.0) != (self->calming > 0.0))
+		lrg_soft_world_set_laws (self->world, self->calming > 0.0 ? MAX (self->k[K_DAMPING], CALM) : self->k[K_DAMPING], 0.0, 0.0);
+}
+
 static void
 one_step (LrgGroomMotion *self,
           gdouble         dt,
@@ -986,6 +1014,8 @@ one_step (LrgGroomMotion *self,
 			self->force[i * 3 + 1] += (gfloat) (WATER * G_PI * self->radius * self->radius * 9.81);
 	if (!settling && self->has_rest)
 		push_apart (self, p, v, n, FALSE);
+	if (!settling)
+		calm (self, v, n, dt);
 	(void) lrg_soft_rods_set_force (self->rods, self->force, self->n * self->m * 3);
 	/* hair stands behind hair.  A coat feels the wind as a body of its size does, and that
 	 * is shared by all its hairs */
@@ -1080,6 +1110,7 @@ settle (LrgGroomMotion *self)
 	for (i = 0; i < self->n; i++)
 		self->wet_shown[i * 3] = -1.0f;
 	/* a rod that settles does not yield: hair is too thin for that */
+	self->calming = 0.0;
 	lrg_soft_world_set_laws (self->world, self->k[K_DAMPING], 0.0, 0.0);
 	lrg_soft_world_set_quality (self->world, (guint) (self->k[K_SUBSTEPS] + 0.5), 60);
 }

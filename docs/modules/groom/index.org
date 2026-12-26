@@ -247,7 +247,7 @@ From code: =lrg_groom_motion_new()= takes a coat, a layer and a material, =lrg_g
 | =rubs= (0.12 s) | in which hairs that slide past each other come to the same speed (a guess) |
 | =takes-along= (3) | water that goes along with a hair under water, by the room it takes itself; 1 for one alone (a guess) |
 | =substeps= (4) | parts of a step; with fewer than 4 hair gets into a head that turns fast |
-| =damping= (30) | how fast its bending dies away, by what its material says (fitted: with less, short stiff strands do not come to rest after a storm) |
+| =damping= (1) | how fast its bending dies away, by its material; a hundred times that for half a second when a strand gets faster than wind, head and its own fall can make it |
 | =comb-holds= (1) | how much a coat at rest looks as it was grown; 0: as it hangs by itself, on whatever is below |
 
 Settings of =coats=:

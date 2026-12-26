@@ -582,6 +582,52 @@ runs the tests that have some.  Do not edit between the two marks.
 | Film a level leaves on a wall that goes down 2 cm/s | Landau and Levich 1942 | 10.89 | 10.93 | +0.039 | 1 | um |
 | What a waxed lid weighs more with 40 g of water thrown on it | sum, less what fell | 40 | 40 | +0 | 1.5 | g |
 
+** Coats
+:PROPERTIES:
+:CUSTOM_ID: checks-coats
+:END:
+
+| What | Source | Expected | Measured | Error | Allowed | Unit |
+|-+-+-+-+-+-+-|
+| Water in hair at 44 % humidity (the curve is fitted to these) | J. Soc. Cosmet. Chem. 33 (1982) 89, table IV | 7.29 | 8.099 | +0.81 | 0.8 | % (off, known) |
+| Water in hair at 12 % humidity (the curve is fitted to these) | J. Soc. Cosmet. Chem. 33 (1982) 89, table IV | 3.09 | 2.434 | -0.66 | 0.8 | % |
+| Water in hair at 65 % humidity (the curve is fitted to these) | J. Soc. Cosmet. Chem. 33 (1982) 89, table IV | 12.55 | 12.46 | -0.09 | 0.8 | % |
+| Water in hair at 75 % humidity (the curve is fitted to these) | J. Soc. Cosmet. Chem. 33 (1982) 89, table IV | 15.82 | 15.11 | -0.71 | 0.8 | % |
+| Water in hair at 85 % humidity (the curve is fitted to these) | J. Soc. Cosmet. Chem. 33 (1982) 89, table IV | 18.07 | 18.44 | +0.37 | 0.8 | % |
+| at 95 %, which it was not fitted to | Cosmetics 12 (2025) 193: about 25 | 25 | 22.84 | -2.2 | 2.5 | % |
+| at 100 %: the last damp condenses between its parts, and the law has no such place | J. Soc. Cosmet. Chem. 3 (1952) 110 | 31.2 | 25.66 | -5.5 | 4 | % (off, known) |
+| Water in hair that lies in water | = = the same; put in | 31.2 | 31.2 | +0 | 0.1 | % |
+| Share of the way a hair of 80 um goes in 3 h | J. Soc. Cosmet. Chem. 32 (1981) 29: even within 3 hours | 1 | 1 | +0 | 0.05 |  |
+| Diameter a hair gains in water | J. Soc. Cosmet. Chem. 38 (1987) 264: 16; from 14 on | 15 | 14.89 | -0.11 | 2 | % |
+| Pressure through barbules of 5 um: African darter | Srinivasan and others 2014, table 2 (worked out there, too) | 28 | 28.67 | +0.67 | 5.6 | kPa |
+| Angle from which on it sheds water: African darter | Srinivasan and others 2014, table 3 | 96 | 95.54 | -0.46 | 2 | deg |
+| Pressure through barbules of 5 um: reed cormorant | Srinivasan and others 2014, table 2 (worked out there, too) | 40 | 36.29 | -3.7 | 8 | kPa |
+| Angle from which on it sheds water: reed cormorant | Srinivasan and others 2014, table 3 | 95 | 94.83 | -0.17 | 2 | deg |
+| Pressure through barbules of 5 um: great cormorant | Srinivasan and others 2014, table 2 (worked out there, too) | 19 | 17.36 | -1.6 | 3.8 | kPa |
+| Angle from which on it sheds water: great cormorant | Srinivasan and others 2014, table 3 | 100 | 100.2 | +0.17 | 2 | deg |
+| Pressure through barbules of 5 um: mallard | Srinivasan and others 2014, table 2 (worked out there, too) | 13 | 11.14 | -1.9 | 2.6 | kPa |
+| Angle from which on it sheds water: mallard | Srinivasan and others 2014, table 3 | 104 | 103.8 | -0.23 | 2 | deg |
+| Pressure through barbules of 5 um: European shag | Srinivasan and others 2014, table 2 (worked out there, too) | 12 | 10.59 | -1.4 | 2.4 | kPa |
+| Angle from which on it sheds water: European shag | Srinivasan and others 2014, table 3 | 105 | 104.6 | -0.39 | 2 | deg |
+| Pressure through barbules of 5 um: common shelduck | Srinivasan and others 2014, table 2 (worked out there, too) | 13 | 11.89 | -1.1 | 2.6 | kPa |
+| Angle from which on it sheds water: common shelduck | Srinivasan and others 2014, table 3 | 104 | 104.4 | +0.37 | 2 | deg |
+| Angle of a drop on a mallard's wing | Cassie and Baxter 1944, by hand | 131 | 131.2 | +0.24 | 1 | deg |
+| Pressure that wets a goose's feather (the weak places are set by it) | Stephenson and Andrews 1997, measured | 2096 | 2094 | -2.4 | 3.1e+02 | Pa |
+| a canvasback's, with the same number | Stephenson and Andrews 1997, measured | 2199 | 2094 | -1.1e+02 | 3.3e+02 | Pa |
+| a lesser scaup's, with the same number: each bird has its own | Stephenson and Andrews 1997, measured | 1690 | 2094 | +4e+02 | 2.5e+02 | Pa (off, known) |
+| Surface tension below which a feather is wet at once | Stephenson and Andrews 1997: 38 to 50 | 44 | 39.99 | -4 | 6 | mN/m |
+| Buoyancy of the air in the fur of a sea otter (its depth is set by it) | Fish and others 2002 (abstract) | 83.1 | 83.33 | +0.23 | 20 | N/m2 |
+| How well that keeps warm in water | Care and Handling of Oiled Sea Otters: about 0.3 | 0.3 | 0.2905 | -0.0095 | 0.09 | m2 K/W |
+| Pillars in a cluster: 4.5 um long, 0.3 thick, 2 apart, 0.2 GPa | Wei and Mahadevan 2014, fig. 1 | 4 | 3.43 | -0.57 | 2 |  |
+| Shakes a second: mouse, 27 g (the factor is fitted to 25 animals) | Dickerson and others 2012, table 1 | 29 | 25.75 | -3.3 | 8.7 | Hz |
+| Shakes a second: rat, 308 g (the factor is fitted to 25 animals) | Dickerson and others 2012, table 1 | 17.9 | 15.1 | -2.8 | 5.4 | Hz |
+| Shakes a second: cat, 3.3 kg (the factor is fitted to 25 animals) | Dickerson and others 2012, table 1 | 9.4 | 8.959 | -0.44 | 2.8 | Hz |
+| Shakes a second: Labrador, 27 kg (the factor is fitted to 25 animals) | Dickerson and others 2012, table 1 | 4.6 | 5.651 | +1.1 | 1.4 | Hz |
+| Shakes a second: brown bear, 260 kg (the factor is fitted to 25 animals) | Dickerson and others 2012, table 1 | 4 | 3.428 | -0.57 | 1.2 | Hz |
+| Water left on a rat that has shaken itself | Dickerson and others 2012, live rats: 0.31 +- 0.12 | 0.31 | 0.3452 | +0.035 | 0.12 |  |
+| Water on a dog of 30 kg that has dripped: how closely wet hairs lie is a guess | 0.047 M^0.97, Dickerson and others 2012 | 1.273 | 0.7453 | -0.53 | 0.5 | kg (off, known) |
+| A hair of 30 cm, clamped in the skin, swings a second | a hanging beam with its own weight (Ritz, 7 powers): 4 GPa, 70 um | 1.134 | 1.129 | -0.0048 | 0.057 | Hz |
+
 ** Mixing
 :PROPERTIES:
 :CUSTOM_ID: checks-mixing
@@ -1036,6 +1082,70 @@ runs the tests that have some.  Do not edit between the two marks.
 | energy 0.4 ms after it | none is made or lost, but for the torn segment | 265.6 | 263.2 | -2.5 | 8.3 | J |
 | a crate of 2 t in a burn of 3 g, on four | m a / 4 cos | 16.46 | 16.46 | +0.003 | 0.49 | kN |
 | way of a rope over a drum of 0.3 m | = two tangents and an arc | 1.186 | 1.185 | -0.0008 | 0.006 | m |
+
+** Soft
+:PROPERTIES:
+:CUSTOM_ID: checks-soft
+:END:
+
+| What | Source | Expected | Measured | Error | Allowed | Unit |
+|-+-+-+-+-+-+-|
+| steel bar of 8 mm held at one end, its own weight | = w L^4 / 8 E I | 11.46 | 11.46 | -0.0007 | 0.11 | mm |
+| the same with 0.5 N at its end alone | = F L^3 / 3 E I | 3.947 | 3.945 | -0.0024 | 0.039 | mm |
+| wire of 1 m bent far by F L^2 / E I = 2: down | elastica, integrated in the test | 0.4935 | 0.4934 | -9.2e-05 | 0.01 | m |
+| the same, 2: how far its end comes in | elastica, integrated in the test | 0.1606 | 0.1606 | -7.9e-05 | 0.01 | m |
+| wire of 1 m bent far by F L^2 / E I = 10: down | = elastica, integrated in the test | 0.8106 | 0.8106 | -2.8e-05 | 0.01 | m |
+| the same, 10: how far its end comes in | = elastica, integrated in the test | 0.555 | 0.5549 | -6.2e-05 | 0.01 | m |
+| first note of a steel wire of 4 mm, 1 m, held at one end | 1.8751^2 sqrt (E I / m L^4) / 2 pi | 2.894 | 2.888 | -0.0063 | 0.058 | Hz |
+| how much of that swing is there after 4 s, without damping | all of it | 1 | 0.9939 | -0.0061 | 0.2 | 1 |
+| its second note, 16 substeps | 4.6941^2 sqrt (E I / m L^4) / 2 pi | 18.14 | 18.05 | -0.088 | 0.91 | Hz |
+| steel bar of 10 mm, 1 m, turned by half a turn | = G J t / L | 251 | 251 | +0 | 2.5 | N m |
+| 100 kg on a wire of 2 mm that weighs 25 g: how much longer it is | = m g L / E A | 1.487 | 1.487 | +0.0002 | 0.03 | mm |
+| a bar of 5 pieces instead of 20: its sag | w L^4 / 8 E I | 45.84 | 45.77 | -0.07 | 2.3 | mm |
+| of 40 pieces with 1 substep | w L^4 / 8 E I | 45.84 | 45.77 | -0.07 | 0.46 | mm |
+| of 40 pieces with 16 substeps | w L^4 / 8 E I | 45.84 | 45.76 | -0.075 | 0.46 | mm |
+| a wire of 2 mm wound to a coil of 20 mm, 6 turns, pressed by 5 mm | G d^4 / 8 D^3 n | 16.96 | 17.1 | +0.14 | 0.85 | N |
+| a coil 8 times as long as wide goes aside when it is pressed by | Haringx 1948 | 31.63 | 31.33 | -0.3 | 4.7 | mm |
+| a slat of 20 x 5 mm, 1 m, lying flat | = w L^4 / 8 E I | 35.32 | 35.28 | -0.032 | 0.71 | mm |
+| a cube of 10 cm, 2 MPa, pressed by 2 mm, 64 cubes in its cage | E A d / L | 400 | 397.3 | -2.7 | 16 | N |
+| and how much wider, for a Poisson's ratio of 0.3 | n d | 0.6 | 0.6003 | +0.00035 | 0.03 | mm |
+| a cube of 10 cm, 2 MPa, pressed by 2 mm, 512 cubes in its cage | E A d / L | 400 | 399.6 | -0.35 | 16 | N |
+| and how much wider, for a Poisson's ratio of 0.3 | n d | 0.6 | 0.6012 | +0.0012 | 0.03 | mm |
+| rubber of 0.499 pressed to two thirds: volume that is lost | nearly none | 0 | 1.074 | +1.1 | 1.5 | % |
+| and how much wider | 1 / sqrt (0.67) | 22.17 | 21.33 | -0.84 | 1.1 | mm |
+| a bar of 5 x 5 x 50 cm held at one end, one cube thick | w L^4 / 8 E I and shear | 37.17 | 36.62 | -0.55 | 3 | mm |
+| the same, two cubes thick | w L^4 / 8 E I and shear | 37.17 | 35.87 | -1.3 | 1.9 | mm |
+| a ball of 10 cm, 1 MPa, pressed by 8 mm between plates, 10 cubes across | Hertz | 82.88 | 95.54 | +13 | 12 | N (off, known) |
+| a ball of 10 cm, 1 MPa, pressed by 8 mm between plates, 6 cubes across | Hertz | 82.88 | 72.53 | -10 | 21 | N |
+| a rubber ball dropped from 1 m, loss factor 0.1: speed after by speed before | exp (- pi n / 2) | 0.8546 | 0.7988 | -0.056 | 0.08 | 1 |
+| the same with 24 substeps | exp (- pi n / 2) | 0.8546 | 0.7979 | -0.057 | 0.08 | 1 |
+| loss factor 0.4 | exp (- pi n / 2) | 0.5335 | 0.587 | +0.054 | 0.1 | 1 |
+| a block of 20 x 10 x 10 cm: its mass | = geometry | 2 | 2 | +0 | 0.002 | kg |
+| a soft block that flies and spins at 10 rad/s: energy after 5 s | it is kept | 1.454 | 1.449 | -0.0046 | 0.044 | J |
+| and how far it came | = v t | 5 | 5 | +0 | 0.001 | m |
+| a soft block of 8 kg runs into a crate of 4 kg: momentum of both | = it is kept | 16 | 16 | +0 | 0.16 | kg m/s |
+| a ball of 24 cm with a skin of 3 mm: its mass | 4 pi r^2 t rho | 0.5972 | 0.5925 | -0.0047 | 0.06 | kg |
+| the gas in it | = p V^1.4 | 42.23 | 42.23 | +0 | 0.01 | kPa |
+| coil of 3 mm wire, 30 mm wide, 8 turns: its rate | = G d^4 / 8 D^3 n | 3743 | 3743 | +0 | 3.7 | N/m |
+| pressed by 20 mm | = k x | 74.85 | 74.85 | +0 | 0.075 | N |
+| the shortest steel coil that can go aside, by its width | Gopinath and Mayuram: 2.63 / 0.5 | 5.26 | 5.219 | -0.041 | 0.05 | 1 |
+| the first note of a coil itself | = 1/2 sqrt (k / m) | 149.5 | 149.5 | +0 | 1 | Hz |
+| a leaf of 60 x 6 mm, 50 cm | = E b t^3 / 4 L^3 | 5340 | 5340 | +0 | 5 | N/m |
+| six of them, cut to a triangle | = E n b t^3 / 6 L^3 | 2.136e+04 | 2.136e+04 | +0 | 25 | N/m |
+| a torsion spring of 2 mm wire, 16 mm, 5 turns | = E d^4 / 64 D n | 0.6438 | 0.6438 | +0 | 0.001 | N m |
+| 20 kg on a coil: how often it swings | sqrt (k / m) / 2 pi | 3.246 | 3.261 | +0.016 | 0.032 | Hz |
+| and how much of that is left after 9 s without damping | all of it | 1 | 0.9984 | -0.0016 | 0.1 | 1 |
+| and where it stands at last | m g / k | 23.59 | 23.65 | +0.06 | 0.24 | mm |
+| a torsion spring under 1 N m: how far it turns | = M / k | 0.2184 | 0.2183 | -0.00018 | 0.0044 | rad |
+| what that coil bears before it stays shorter | = all of the wire yields: 4/3 pi d^3 t / 8 D K | 310.9 | 310.9 | +0 | 1 | N |
+| the wire of that coil in a world, pressed by 10 mm | G d^4 / 8 D^3 n, 10 turns | 29.94 | 29.37 | -0.57 | 3 | N |
+| a rod on a slope of 0.6 rad with 0.4 of friction: its way after a second | g (sin a - f cos a) t^2 / 2 | 1.15 | 1.138 | -0.013 | 0.03 | m |
+| and on one of 0.3 rad with 0.45 at rest | it stays | 0 | 0.001547 | +0.0015 | 0.5 | mm |
+| a table of 200 kg on four legs of 3 cm, pushed by 100 N | F L^3 / 48 E I / (1 - P / Euler's load) | 1.914 | 2.004 | +0.09 | 0.096 | mm |
+| bars and blocks that fall askew and tumble, undamped: the most they ever have, by what they had | = no more than at first | 1 | 1 | +0 | 0.01 | 1 |
+| rod3d of steel, 8 mm, 1 m out of a wall: its sag | w L^4 / 8 E I | 11.46 | 11.46 | -0.0004 | 0.23 | mm |
+| rubber band of 10 mm, 1 m, with a crate of 1 kg: how much longer | m g L / E A | 64.86 | 64.86 | +0.0059 | 6 | mm |
+| spring3d under a crate of 5 kg: how far it is pressed | m g / k | 13.16 | 13.21 | +0.045 | 2 | mm |
 
 ** Change
 :PROPERTIES:
