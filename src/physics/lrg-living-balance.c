@@ -35,8 +35,8 @@
 #define OUTSIDE     (0.034f)    /* m the point of rest may be outside of the feet before a step */
 #define LIFT_TIME (0.04f)   /* s a foot goes up before it travels */
 #define SWING_TIME  (0.3126f)   /* s of a step */
-#define SWING_STIFF (2500f)   /* N m/rad of the leg that swings */
-#define SWING_DAMP (95f)    /* N m s/rad */
+#define SWING_STIFF (2500.0f)   /* N m/rad of the leg that swings */
+#define SWING_DAMP (95.0f)    /* N m s/rad */
 #define STEP_PAST (0.02f) /* m a step goes past where it has to */
 #define STEP_ASIDE  (0.2127f)   /* m to its own side */
 #define STEP_APART (0.14f)     /* m between the feet at least */
