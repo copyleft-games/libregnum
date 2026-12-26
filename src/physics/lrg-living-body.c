@@ -926,9 +926,8 @@ lrg_living_body_class_init (LrgLivingBodyClass *klass)
 	/**
 	 * LrgLivingBody:rises:
 	 *
-	 * Whether somebody who lies tries to get up: over onto the belly, onto hands and knees,
-	 * and onto hands and feet.  To stand from there is not in here
-	 * (lrg_living_body_is_on_feet()).
+	 * Whether somebody who lies gets up again: over onto the belly, onto hands and knees, the
+	 * feet under the body, and up (#LrgLivingBody:rise-help).
 	 *
 	 * Since: 0.38
 	 */
@@ -1238,13 +1237,6 @@ lrg_living_body_get_rise_help_used (LrgLivingBody *self)
 {
 	g_return_val_if_fail (LRG_IS_LIVING_BODY (self), 0.0f);
 	return self->rise_lifted;
-}
-
-gboolean
-lrg_living_body_is_on_feet (LrgLivingBody *self)
-{
-	g_return_val_if_fail (LRG_IS_LIVING_BODY (self), FALSE);
-	return _living_is_bent (self);
 }
 
 guint

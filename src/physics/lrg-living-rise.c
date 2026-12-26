@@ -4,10 +4,10 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * Getting up as far as muscles take it here: over onto the belly, up on hands and knees,
- * both feet in under the body and the hips up, until hands and flat soles bear.  The last
- * piece, from there to standing, is *not* there: nothing tried so far held, and it is not
- * made to look as if it did.  Who has an animation blends into it from that stance.
+ * Getting up: over onto the belly, up on hands and knees, both feet in under the body, the
+ * hips up, and the trunk after them until all of it is over flat soles; there the balance
+ * takes over.  Muscles alone do not manage it yet: a share of the effort comes from nowhere
+ * (rise_help), by name and counted, and with 0 nobody gets up.
  *
  * Rolling over and pushing off are rows of poses that are wanted, by muscles as strong as
  * they are.  From hands and knees on it is the law of standing with more than two feet: a
@@ -25,7 +25,7 @@
 #include "lrg-dynamics-private.h"
 #include "lrg-living-private.h"
 
-/* Found by a search that rewarded getting onto hands and feet, from falls to all sides, on
+/* Found by a search that rewarded getting onto the feet, from falls to all sides, on
  * floors with a friction from 0.27 to 0.8, with a rise-help of 0.3: fitted to that, not
  * measured of anybody, and good together only. */
 #define FOURS_LEAN    (0.9129f)   /* rad */
@@ -52,18 +52,18 @@
 #define UNFOLD_FOR    (0.1225f)   /* s */
 #define HIPS_HIGH     (1.133f)    /* m */
 #define HIPS_BACK     (0.1253f)   /* m */
-#define BENT_LEAN     (-0.4181f)  /* rad */
-#define BENT_HIGH     (-0.07437f) /* m of the weight over the place */
-#define BENT_STIFF    (482.3f)    /* N m/rad */
+#define UP_LEAN       (-0.4181f)  /* rad */
+#define UP_HIGH       (-0.07437f) /* m of the weight over the place */
+#define UP_LEGS       (482.3f)    /* N m/rad */
 #define FLAT_ARM_UP   (-0.03662f) /* rad, 0 beside the body */
 #define FLAT_ARM_OUT  (1.052f)    /* rad */
 #define FLAT_ELBOW    (0.1514f)   /* rad */
 
-enum { STAGE_ROLL, STAGE_GATHER, STAGE_FOURS, STAGE_HOP, STAGE_BENT };
+enum { STAGE_ROLL, STAGE_GATHER, STAGE_FOURS, STAGE_HOP, STAGE_UP };
 #define FLAT (0.25f)      /* sine of how far over the side somebody may still lie to push up */
 #define ROLL_FOR (3.0f)   /* s, then it is tried however they lie */
 #define FOURS_FOR (3.0f)  /* s to get steady on hands and knees */
-#define BENT_FOR (2.5f)   /* s on hands and feet, then it is lost patience */
+#define UP_FOR (2.5f)   /* s to get upright from hands and feet */
 #define PROPS (6)     /* hands, knees, feet */
 
 /* what an arm or a leg stands on */
@@ -311,7 +311,7 @@ on_fours (LrgLivingBody *self,
 		}
 		if (self->rise_time > down_at)
 		{
-			self->rise_stage = STAGE_BENT;
+			self->rise_stage = STAGE_UP;
 			self->rise_time = 0.0f;
 			for (i = 0; i < 2; i++)
 				for (k = 0; k < 3; k++)
@@ -319,7 +319,7 @@ on_fours (LrgLivingBody *self,
 		}
 		break;
 	}
-	case STAGE_BENT:
+	case STAGE_UP:
 	{
 		/* the hips up and back until the soles lie flat; the hands push the weight over them */
 		const gfloat go = CLAMP (self->rise_time / UNFOLD_FOR, 0.0f, 1.0f);
@@ -337,14 +337,27 @@ on_fours (LrgLivingBody *self,
 			between[k] = 0.5f * (self->legs[0].sole[k] + self->legs[1].sole[k]);
 		for (k = 0; k < 3; k++)
 			to[k] = self->com[k] + (between[k] - self->com[k]) * MIN (1.5f * go, 1.0f);
-		lean = HOP_LEAN + (BENT_LEAN - HOP_LEAN) * go;
-		high = HOP_HIGH + (BENT_HIGH - HOP_HIGH) * go;
-		/* both soles flat, hands beside them, at rest: whoever has a way to stand from there
-		 * can take over (lrg_living_body_is_on_feet ()) */
-		if (go >= 1.0f && press > 0.2f * self->mass * self->gravity && v3_length (self->vel) < 0.35f)
+		lean = HOP_LEAN + (UP_LEAN - HOP_LEAN) * go;
+		high = HOP_HIGH + (UP_HIGH - HOP_HIGH) * go;
+		/* both soles flat, upright and nearly at rest: from here on it is standing, and
+		 * nothing helps any more */
+		if (go >= 1.0f && press > 0.2f * self->mass * self->gravity && v3_length (self->vel) < 0.35f
+		    && v3_dot (self->com, self->up) - v3_dot (between, self->up) > 0.88f * self->high)
 			self->steady += dt;
 		else
 			self->steady = 0.0f;
+		if (self->steady > 0.1f)
+		{
+			self->tries = 0;
+			self->steady = 0.0f;
+			self->swing = -1;
+			self->swing_off = FALSE;
+			self->low = self->stooped = self->crouch = self->turn_wish = 0.0f;
+			memset (self->lean, 0, sizeof self->lean);
+			memset (self->need, 0, sizeof self->need);
+			_living_set_state (self, LRG_LIVING_STANDS);
+			return;
+		}
 		break;
 	}
 	default:
@@ -353,7 +366,7 @@ on_fours (LrgLivingBody *self,
 
 	if (self->since > 9.0f || (self->rise_stage > STAGE_GATHER && self->rise_time > 0.6f && v3_dot (self->com, self->up) - floor_at < 0.17f)
 	    || (self->rise_stage == STAGE_FOURS && self->rise_time > FOURS_FOR)
-	    || (self->rise_stage == STAGE_BENT && self->rise_time > BENT_FOR))
+	    || (self->rise_stage == STAGE_UP && self->rise_time > UP_FOR))
 	{
 		/* it does not work out: rest, and once more */
 		self->tries++;
@@ -465,7 +478,7 @@ on_fours (LrgLivingBody *self,
 				_living_hold (self, (guint) chain[1][2], 70.0f * scale, 3.0f * scale);
 			}
 		}
-		else if (self->rise_stage >= STAGE_BENT)
+		else if (self->rise_stage >= STAGE_UP)
 		{
 			/* the legs as they are when the hips are where they are to be */
 			const gfloat go = CLAMP (self->rise_time / UNFOLD_FOR, 0.0f, 1.0f);
@@ -482,7 +495,7 @@ on_fours (LrgLivingBody *self,
 				hip[k] = now[k] + (goal[k] - now[k]) * go;
 			memcpy (sole, self->rise_feet[i], sizeof sole);
 			v3_add (sole, self->up, floor_at - v3_dot (sole, self->up), sole);
-			_living_place_foot (self, i, hip, sole, self->up, self->ahead, BENT_STIFF * scale, 0.055f * BENT_STIFF * scale);
+			_living_place_foot (self, i, hip, sole, self->up, self->ahead, UP_LEGS * scale, 0.055f * UP_LEGS * scale);
 		}
 		else
 		{
@@ -772,10 +785,4 @@ _living_rise (LrgLivingBody *self,
 		_living_quat_from (bend, part->aim);
 		_living_hold (self, i, stiff, 0.09f * stiff);
 	}
-}
-
-gboolean
-_living_is_bent (LrgLivingBody *self)
-{
-	return self->state == LRG_LIVING_RISES && self->rise_stage == STAGE_BENT && self->steady > 0.15f;
 }

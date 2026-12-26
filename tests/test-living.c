@@ -226,8 +226,8 @@ man_part (Man         *man,
 #define SHOT_SLUG (0.15)
 #define SHOT_SLUG_ALLOWED (0.012)
 
-/* of 20 falls, how many get onto hands and feet with the help of 0.3: what it does today,
- * less some; no measurement of people */
+/* of 20 falls, how many stand again with the help of 0.3: what it does today, less
+ * some; no measurement of people */
 #define GETS_UP (14)
 
 /* ==========================================================================
@@ -853,7 +853,7 @@ test_weak (void)
 	for (i = 0; i < 480; i++)
 	{
 		man_step (&man);
-		g_assert_false (lrg_living_body_is_on_feet (man.body));
+		g_assert_cmpfloat (man_height (&man), <, 0.75);
 	}
 	man_end (&man);
 
@@ -915,7 +915,7 @@ test_save (void)
 	man_end (&other);
 }
 
-/* pushed over in all directions: how many get onto hands and feet within 15 s */
+/* pushed over in all directions: how many stand again within 15 s, and still 3 s later */
 static guint
 get_up (gfloat   help,
         gfloat   strength,
@@ -939,10 +939,12 @@ get_up (gfloat   help,
 		for (k = 0; k < 840; k++)
 		{
 			man_step (&man);
-			if (lrg_living_body_is_on_feet (man.body))
+			if (lrg_living_body_get_state (man.body) <= LRG_LIVING_STEPS)
 			{
-				up++;
+				/* and stands by himself, without that help */
 				*used += lrg_living_body_get_rise_help_used (man.body);
+				man_wait (&man, 3.0);
+				up += man_height (&man) > 0.9 && lrg_living_body_get_state (man.body) <= LRG_LIVING_STEPS;
 				break;
 			}
 		}
@@ -966,7 +968,7 @@ test_getting_up (void)
 	const guint alone = get_up (0.0f, 1.0f, 20, &none);
 	const guint weak = get_up (0.3f, 0.2f, 10, &none);
 
-	g_test_message ("onto hands and feet within 14 s of a fall: %u of 20 with 0.3 of the effort from nowhere (%.0f N s), %u of 20 without, %u of 10 with a fifth of the strength", helped, used, alone, weak);
+	g_test_message ("standing again within 14 s of a fall: %u of 20 with 0.3 of the effort from nowhere (%.0f N s), %u of 20 without, %u of 10 with a fifth of the strength", helped, used, alone, weak);
 	g_assert_cmpuint (helped, >=, GETS_UP);
 	g_assert_cmpuint (weak, <=, 1);
 }

@@ -28,8 +28,6 @@
 /* s they stand quietly before the animation has them again, and s that takes */
 #define CALM (0.9f)
 #define BACK (0.45f)
-/* s from hands and feet to standing: no physics, a blend into the animation */
-#define UNBEND (1.1f)
 
 struct _LrgLivingComponent
 {
@@ -59,7 +57,6 @@ struct _LrgLivingComponent
 	LrgComponent       *upright;   /* the rigid body they walk about in, off meanwhile */
 	gfloat              calm;
 	gfloat              shown;     /* 0 .. 1: how much of what is seen is physics' */
-	gfloat              back_in;   /* s that takes */
 	LrgBonePose        *last;      /* the pose they were given back in */
 	LrgBonePose         last_root;
 	guint               n_bones;
@@ -399,11 +396,9 @@ take (LrgLivingComponent *self)
 	return TRUE;
 }
 
-/* they stand again, or are bent over on hands and feet: the entity goes to where they are,
- * and the animation goes on there within @seconds */
+/* they stand again: the entity goes to where they are, and the animation goes on there */
 static void
-give_back (LrgLivingComponent *self,
-           gfloat              seconds)
+give_back (LrgLivingComponent *self)
 {
 	LrgEntity3D *entity = lrg_component_get_entity (LRG_COMPONENT (self));
 	const gint   hips = lrg_physics_asset_find_part (lrg_ragdoll_get_asset (self->ragdoll), "hips");
@@ -442,7 +437,6 @@ give_back (LrgLivingComponent *self,
 	lrg_entity3d_set_world_rotation (entity, &at.rotation_x);
 	if (self->person != NULL)
 		_lrg_person_component_settle (self->person);
-	self->back_in = seconds;
 	self->shown = 1.0f;
 	drop_body (self);
 	g_signal_emit (self, signals[SIGNAL_CHANGED], 0, LRG_LIVING_STANDS);
@@ -507,7 +501,7 @@ taken (LrgPersonComponent *person,
 		*root = self->root;
 		return;
 	}
-	self->shown = MAX (self->shown - delta / MAX (self->back_in, 0.01f), 0.0f);
+	self->shown = MAX (self->shown - delta / BACK, 0.0f);
 	if (self->shown > 0.0f && self->last != NULL)
 	{
 		const gfloat share = 1.0f - self->shown * self->shown * (3.0f - 2.0f * self->shown);
@@ -665,10 +659,7 @@ client_pre_step (GObject          *client,
 	else
 		self->calm = 0.0f;
 	if (!self->always && self->calm > CALM && strength >= 1.0f && is_well (self->body) && !lrg_living_body_is_busy (self->body))
-		give_back (self, BACK);
-	/* the last piece of getting up is the animation's */
-	else if (!self->always && strength >= 1.0f && is_well (self->body) && lrg_living_body_is_on_feet (self->body))
-		give_back (self, UNBEND);
+		give_back (self);
 }
 
 static void

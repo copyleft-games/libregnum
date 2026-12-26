@@ -113,7 +113,7 @@ static const Take takes[] = {
 	  "hall", 0.5f, 4.5f, FALSE, TWO, 2, {
 		{ LOOK_SAM, NULL, 0.9f, 0.0f, TRUE, 1.0f, DO_BALL, 7.0f, { 0.0f, 0.0f, 0.0f }, NULL, NULL, 0.0f, 0 },
 		{ LOOK_SAM, NULL, -0.9f, 0.0f, FALSE, 1.0f, DO_BALL, 7.0f, { 0.0f, 0.0f, 0.0f }, NULL, NULL, 0.0f, 0 }, NOBODY } },
-	{ "A push from behind: 20 N s", "Within 0.2 s at the chest. The ankles are enough.", WORKED_OUT,
+	{ "A push from behind: 20 N s", "Within 0.2 s at the chest. A sway and a small step.", WORKED_OUT,
 	  "hall", 0.5f, 3.0f, FALSE, ONE, 1, { PUSHED (0.0f, 1.0f, 20.0f, 1.0f, 0.0f), NOBODY, NOBODY } },
 	{ "40 N s", "The point where he would come to rest is outside of his feet: he has to step.", WORKED_OUT,
 	  "hall", 0.5f, 3.5f, FALSE, ONE, 1, { PUSHED (0.0f, 1.0f, 40.0f, 1.0f, 0.0f), NOBODY, NOBODY } },
@@ -130,14 +130,14 @@ static const Take takes[] = {
 		{ LOOK_SAM, NULL, 1.5f, 0.0f, FALSE, 1.0f, DO_DROP, 0.5f, { 0.0f, 0.0f, 0.0f }, NULL, NULL, 0.0f, 0 },
 		{ LOOK_SAM, NULL, 0.0f, 0.0f, FALSE, 1.0f, DO_DROP, 1.0f, { 0.0f, 0.0f, 0.0f }, NULL, NULL, 0.0f, 0 },
 		{ LOOK_SAM, NULL, -1.5f, 0.0f, FALSE, 1.0f, DO_DROP, 2.0f, { 0.0f, 0.0f, 0.0f }, NULL, NULL, 0.0f, 0 } } },
-	{ "Getting up", "Over, onto hands and knees, feet under the body: muscles, with 0.3 of the effort from nowhere (rise-help).",
-	  "Goals of poses, no recorded animation, up to hands and feet. From there to standing: a blend into the animation, no physics.",
-	  "hall", 0.3f, 8.5f, FALSE, ONE, 1, { PUSHED (0.0f, 1.0f, 90.0f, -1.0f, 0.0f), NOBODY, NOBODY } },
+	{ "Getting up", "Over, onto hands and knees, feet under the body, up. Put in: 0.3 of the effort comes from nowhere (rise-help); without it he stays down.",
+	  "Goals of poses, no recorded animation. Once he stands nothing helps any more: his own feet.",
+	  "hall", 0.3f, 9.5f, FALSE, ONE, 1, { PUSHED (0.0f, 1.0f, 110.0f, 1.0f, 0.0f), NOBODY, NOBODY } },
 	{ "The same push, rested and with 40 % of the strength", "45 N s. Tired or hurt: the same laws, less torque.", WORKED_OUT,
 	  "hall", 0.5f, 4.5f, FALSE, TWO, 2, { PUSHED (0.9f, 1.0f, 45.0f, 1.0f, 0.0f), PUSHED (-0.9f, 0.4f, 45.0f, 1.0f, 0.0f), NOBODY } },
 	{ "9 mm, upper arm", "What is seen beyond the few cm/s of its momentum he does himself, after 0.15 to 0.3 s.", CHOSEN,
 	  "hall", 0.5f, 3.5f, TRUE, ONE, 1, { SHOT (LOOK_SAM, "wound/shirt", 0, "upper_arm.L", "lower_arm.L", 0.45f, 3), NOBODY, NOBODY } },
-	{ "A slug of a shotgun, shoulder", "28 g at 430 m/s. Not even this throws anybody.", CHOSEN,
+	{ "A slug of a shotgun, shoulder", "28 g at 430 m/s. Not even this throws anybody: he stumbles over his own turn, seconds later.", CHOSEN,
 	  "hall", 0.5f, 3.5f, TRUE, ONE, 1, { SHOT (LOOK_SAM, "wound/shirt", 1, "clavicle.L", "upper_arm.L", 1.0f, 5), NOBODY, NOBODY } },
 	{ "9 mm, thigh", "The bone broke: that leg does not bear any more.", CHOSEN,
 	  "hall", 0.5f, 3.0f, TRUE, ONE, 1, { SHOT (LOOK_SAM, "wound/shirt", 0, "upper_leg.L", "lower_leg.L", 0.50f, 7), NOBODY, NOBODY } },
@@ -159,7 +159,7 @@ typedef struct
 	guint               steps;
 	gdouble             peak;       /* N under the feet since it began */
 	gboolean            down;
-	gdouble             up_at;      /* s after it began: on hands and feet, where the animation goes on */
+	gdouble             up_at;      /* s after it began: stands again */
 	gdouble             down_at;    /* s after it began */
 	LrgWoundTrack       track;
 	LrgLivingLoss       loss;
@@ -429,7 +429,7 @@ advance (Scene *scene)
 
 		if (body == NULL)
 			continue;
-		if (who->up_at <= 0.0 && lrg_living_body_is_on_feet (body))
+		if (who->down && who->up_at <= 0.0 && lrg_living_body_get_state (body) <= LRG_LIVING_STEPS)
 			who->up_at = scene->time - scene->take->begin;
 		who->peak = MAX (who->peak, lrg_living_body_get_foot_force (body, 0) + lrg_living_body_get_foot_force (body, 1));
 		lrg_living_body_get_balance (body, at, NULL, NULL);
@@ -460,7 +460,7 @@ tell (const Person *who)
 	if (who->actor->deed != DO_DROP && who->down)
 		g_string_append_printf (text, "down after %.1f s", who->down_at);
 	if (who->up_at > 0.0)
-		g_string_append_printf (text, ", on hands and feet after %.1f s: from here on the animation", who->up_at);
+		g_string_append_printf (text, ", stands again after %.1f s", who->up_at);
 	return g_string_free (text, FALSE);
 }
 

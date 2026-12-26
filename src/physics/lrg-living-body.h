@@ -30,7 +30,7 @@ G_BEGIN_DECLS
  * @LRG_LIVING_FLIES: nothing under the feet, and not falling over: a jump
  * @LRG_LIVING_FALLS: no foot can get there in time; hands go to the ground, the head away
  * @LRG_LIVING_LIES: on the ground, and awake
- * @LRG_LIVING_RISES: getting up, as far as hands and feet
+ * @LRG_LIVING_RISES: getting up
  * @LRG_LIVING_LIMP: no muscle does anything: out cold, or dead
  *
  * What a living body is doing.
@@ -411,22 +411,6 @@ gfloat lrg_living_body_get_help_used (LrgLivingBody *self);
  */
 LRG_AVAILABLE_IN_ALL
 gfloat lrg_living_body_get_rise_help_used (LrgLivingBody *self);
-
-/**
- * lrg_living_body_is_on_feet:
- * @self: a #LrgLivingBody
- *
- * Somebody who gets up does so with their own muscles, and what #LrgLivingBody:rise-help
- * adds, until both soles lie flat and the hands bear beside them.  There this is %TRUE, for two seconds or so, and then they lie
- * down and try again: standing up from there is not worked out by this class.  A game
- * blends into an animation, as #LrgLivingComponent does.
- *
- * Returns: whether they are bent over on hands and feet, at rest
- *
- * Since: 0.38
- */
-LRG_AVAILABLE_IN_ALL
-gboolean lrg_living_body_is_on_feet (LrgLivingBody *self);
 
 /**
  * lrg_living_body_save:

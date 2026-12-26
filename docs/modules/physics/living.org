@@ -73,21 +73,21 @@ A push is an impulse and nothing more; a ball, a crate, a door or a car that is 
 | Limp | no muscle at all |
 | *Goals of poses* | the arms while falling (to where the ground comes) and swinging for balance, the head away from it, rolling over, hands and knees: a pose is wanted, muscles of limited strength pull towards it. No recorded animation |
 | *Fitted* | the gains of the balance and of getting up, and the poses of rolling over: found by a search that rewarded staying up, coming to rest and getting onto the feet. Not fitted to the measurements below |
-| *No physics* | the last piece of getting up, from hands and feet to standing, is a blend into the animation over 1.1 s; =help= and =rise-help= |
+| *No physics* | =help= (0) and =rise-help= (0.3 while somebody gets up, 0 when they stand); the blend from the animation and back into it |
 
 ** Getting up
 :PROPERTIES:
 :CUSTOM_ID: living-rise
 :END:
-Over onto the belly, flat, up on hands and knees, both feet in behind the hands. There =lrg_living_body_is_on_feet()= is true and =living3d= blends into the animation. *Standing up from there by muscles does not work yet*, and the way there needs help:
+Over onto the belly, flat, up on hands and knees, both feet in under the body, the hips up and the trunk after them. Once all of it is over flat soles, the balance takes over and nothing helps any more. *Muscles alone do not manage it yet*; how many do, by the help they get:
 
-| =rise-help= | On hands and feet, of 96 who fell to all sides on floors with a friction of 0.27 to 0.8 |
+| =rise-help= | Standing again and still 3 s later, of 96 who fell to all sides on floors with a friction of 0.27 to 0.8 |
 |-------------+------------------------------------------------------------------------------------------|
 | 0 | 0 |
-| 0.1 | 10, all of them on the roughest floor |
-| 0.15 | 41 |
-| 0.2 | 63 |
-| 0.3 | 84 |
+| 0.1 | 2 |
+| 0.15 | 31 |
+| 0.2 | 51 |
+| 0.3 | 74 |
 
 It is that share of the force and torque that would hold the trunk where it is to be, from nowhere and not from the hands; =lrg_living_body_get_rise_help_used()= has how much it was. Who is too weak, or lies under something, tries four times, longer apart each time, and stays down.
 
