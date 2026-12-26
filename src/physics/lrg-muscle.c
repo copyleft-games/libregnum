@@ -205,9 +205,9 @@ static const gdouble legs[6][2][6] = {
 };
 
 /* All others, N m of a man and a woman of 75 kg and 1.76 m, whatever the angle.  Elbow
- * and wrist: Vidt et al. 2012 (PMC3246044), table 4, people over 65, where the young were
- * not found to be stronger.  Shoulder: 68 are measured for pulling the arm down to the
- * side (there, with what the young had more), 55 for lifting it; pushing ahead has more,
+ * and wrist: Vidt et al. 2012 (PMC3246044), table 4, people over 65, so rather too little
+ * for the young.  Shoulder: 68 are measured for pulling the arm down to the
+ * side (there as well), 55 for lifting it; pushing ahead has more,
  * and 100 is a guess by which a man can do a push-up.  Trunk: the
  * upper ends of a review of people with a painful back, Reyes-Ferrada et al. 2021
  * (PMC7967351).  Hip and foot to the side, all turns and the neck are guesses. */
