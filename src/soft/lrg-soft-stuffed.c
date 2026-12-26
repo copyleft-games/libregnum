@@ -1114,12 +1114,14 @@ wander (LrgSoftBody *self,
 	}
 }
 
-static void
+/* whether something came out */
+static gboolean
 spill (LrgSoftBody *self,
        gdouble      dt)
 {
 	SoftStuffed *in = self->stuffed;
 	gdouble      whole = 0.0;
+	gboolean     some = FALSE;
 	guint        h, i;
 
 	/* the cover hands on what presses it anywhere: the mean of all counts as well */
@@ -1141,12 +1143,14 @@ spill (LrgSoftBody *self,
 			much = part->mass / part->room / MAX (1.0 - in->last[hole->cell], 0.1) * find_opening (hole) * STREAMS * MIN (push / 200.0, 5.0) * dt;
 			much = MIN (much, 0.3 * part->mass);
 			part->mass -= much;
+			some = some || much > 0.0;
 			in->spilled += much;
 			in->spilled_ever += much;
 			in->spilled_hole = h;
 			in->spilled_layer = part->layer;
 		}
 	}
+	return some;
 }
 
 /* what is in all cubes, for whoever asks the filling itself */
@@ -1299,8 +1303,9 @@ _lrg_soft_stuffed_end (LrgSoftBody *self,
 			wander (self, i, dt);
 	if (springs && _lrg_soft_thing_look (LRG_SOFT_THING (self))->detail >= 0.5)
 		press_springs (self, dt);
+	/* it weighs less by that at once, and not when its curves are drawn anew */
 	if (in->holes->len > 0 && !self->guest)
-		spill (self, dt);
+		news = spill (self, dt);
 	if (in->n_links > 0 && !self->guest)
 		let_rip (self, dt);
 	for (c = 0; c < self->n_cells; c++)

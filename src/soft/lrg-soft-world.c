@@ -992,6 +992,7 @@ finish_touch (SoftTouch *touch)
 	if (touch->joint)
 		return;
 	touch->pressed = touch->on ? MAX (-touch->gap, 0.0) : 0.0;
+	touch->rubbed = touch->torn = 0.0;
 	if (!touch->on)
 	{
 		memset (touch->slip, 0, sizeof touch->slip);
@@ -1009,6 +1010,7 @@ finish_touch (SoftTouch *touch)
 	{
 		/* that far it went in */
 		touch->given += (touch->held - touch->most) / touch->firm;
+		touch->torn = touch->most * (touch->held - touch->most) / touch->firm;
 		touch->held = touch->most;
 	}
 	press = MAX (soft_dot (touch->force, touch->now), 0.0);
@@ -1020,8 +1022,12 @@ finish_touch (SoftTouch *touch)
 	most = touch->slide * press / touch->firm;
 	touch->slides = size > (touch->slides ? touch->slide : touch->hold) * press / touch->firm;
 	if (touch->slides && size > most)
+	{
+		/* what is strained along stays strained; the rest it slid in this substep */
+		touch->rubbed = touch->slide * press * (size - most);
 		for (k = 0; k < 3; k++)
 			touch->slip[k] *= most / size;
+	}
 }
 
 /* ==== one island ==== */
@@ -2216,11 +2222,8 @@ finish_substep (System         *sys,
 				/* a floor takes what momentum there is */
 				sides[s]->on.cell.body->aloft = sides[s]->on.cell.body->aloft && moves (other);
 				sides[s]->on.cell.body->borne += soft_length (touch->force) * step->h;
-				if (touch->slides && touch->went > 0.0)
-					/* what friction takes: J */
-					island->spare += (sides[1u - s]->kind == SOFT_SIDE_CELL ? 0.5 : 1.0) * touch->slide * soft_length (touch->force) * touch->went * FRICTION_PAYS;
-				if (touch->slides && touch->went > 0.0)
-					sides[s]->on.cell.body->rubbed += touch->slide * soft_length (touch->force) * touch->went;
+				island->spare += (sides[1u - s]->kind == SOFT_SIDE_CELL ? 0.5 : 1.0) * touch->rubbed * FRICTION_PAYS;
+				sides[s]->on.cell.body->rubbed += touch->rubbed;
 			}
 			else if (sides[s]->kind == SOFT_SIDE_STRAND)
 			{
@@ -2780,6 +2783,52 @@ remember (SoftTouch    *touch,
 	touch->placed = is_new (&touch->a) || is_new (&touch->b);
 }
 
+static const SoftTouch *
+find_before (const GArray *before,
+             guint64       key)
+{
+	guint low = 0, high = before != NULL ? before->len : 0;
+
+	while (low < high)
+	{
+		const guint      middle = (low + high) / 2u;
+		const SoftTouch *was = &g_array_index (before, SoftTouch, middle);
+
+		if (was->key == key)
+			return was;
+		if (was->key < key)
+			low = middle + 1u;
+		else
+			high = middle;
+	}
+	return NULL;
+}
+
+/* What came in from above goes out above.  Past the middle of a pillow its underside is nearer:
+ * a rope was pushed out there, through the floor, and thrown about for good.  @was: how it lay in the
+ * frame before, and that place on the skin is taken once more. */
+static void
+leave_as_it_came (LrgSoftBody     *body,
+                  const SoftTouch *was,
+                  const gdouble   *p,
+                  gdouble          radius,
+                  SoftTouch       *touch,
+                  gdouble         *depth)
+{
+	gdouble now[3];
+	guint   k;
+
+	if (was == NULL || was->b.kind != SOFT_SIDE_CELL || was->b.on.cell.body != body || *depth <= 0.0 || soft_dot (was->now, touch->normal) > 0.0)
+		return;
+	touch->b = was->b;
+	memcpy (touch->normal, was->now, sizeof touch->normal);
+	find_place (&touch->b, now);
+	*depth = was->thick - radius;
+	touch->ahead = 0.0;
+	for (k = 0; k < 3; k++)
+		touch->ahead += touch->normal[k] * (p[k] - now[k]);
+}
+
 /* m2 that a place on its skin stands for */
 static gdouble
 find_area (const LrgSoftBody *body)
@@ -3005,6 +3054,11 @@ detect (gpointer data,
 				touch.hold = partner->hold;
 				touch.slide = partner->slide;
 				touch.key = ((guint64) partner->guest->number << 32) | (0x40000000u + i);
+				if (depth > 0.0)
+				{
+					leave_as_it_came (body, find_before (unit->before, touch.key), p, r, &touch, &depth);
+					touch.thick = r + depth;
+				}
 				if (partner->guest->cover != NULL)
 				{
 					const gdouble out[3] = { -normal[0], -normal[1], -normal[2] };
@@ -3012,7 +3066,7 @@ detect (gpointer data,
 					touch.covered = partner->guest->cover (partner->guest->place, partner->guest->turn, p, out, find_area (body), &touch.cover, partner->guest->cover_data,
 					                                       partner->guest->cover_index);
 				}
-				remember (&touch, unit->before, -touch.thick);
+				remember (&touch, unit->before, touch.ahead - touch.thick);
 				g_array_append_val (touches, touch);
 			}
 		}
@@ -3812,52 +3866,6 @@ detect_skin_in_body (LrgSoftWorld *self,
 		touch.key = ((guint64) (0x80000000u + (one->body->unit << 16) + i) << 32) | other->body->unit;
 		keep_touch (self, cross, &touch, touch.ahead - touch.thick);
 	}
-}
-
-static const SoftTouch *
-find_before (const GArray *before,
-             guint64       key)
-{
-	guint low = 0, high = before != NULL ? before->len : 0;
-
-	while (low < high)
-	{
-		const guint      middle = (low + high) / 2u;
-		const SoftTouch *was = &g_array_index (before, SoftTouch, middle);
-
-		if (was->key == key)
-			return was;
-		if (was->key < key)
-			low = middle + 1u;
-		else
-			high = middle;
-	}
-	return NULL;
-}
-
-/* What came in from above goes out above.  Past the middle of a pillow its underside is nearer:
- * a rope was pushed out there, through the floor, and thrown about for good.  @was: how it lay in the
- * frame before, and that place on the skin is taken once more. */
-static void
-leave_as_it_came (LrgSoftBody     *body,
-                  const SoftTouch *was,
-                  const gdouble   *p,
-                  gdouble          radius,
-                  SoftTouch       *touch,
-                  gdouble         *depth)
-{
-	gdouble now[3];
-	guint   k;
-
-	if (was == NULL || was->b.kind != SOFT_SIDE_CELL || was->b.on.cell.body != body || *depth <= 0.0 || soft_dot (was->now, touch->normal) > 0.0)
-		return;
-	touch->b = was->b;
-	memcpy (touch->normal, was->now, sizeof touch->normal);
-	find_place (&touch->b, now);
-	*depth = was->thick - radius;
-	touch->ahead = 0.0;
-	for (k = 0; k < 3; k++)
-		touch->ahead += touch->normal[k] * (p[k] - now[k]);
 }
 
 /* points of cloth and rope against all of it */
