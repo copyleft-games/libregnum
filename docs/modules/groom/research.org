@@ -126,7 +126,7 @@ What is allowed was written here before the engine had any of the laws. Two were
 | Water on a soaked dog of 30 kg after dripping | 1.27 kg | 0.5 |
 | Shaking of mouse, rat, cat, Labrador, bear (the factor is fitted to all) | table 1 | 30 % |
 | Left on a rat after shaking | 0.31 | 0.12 |
-| Water left in a hung tress after an hour | 0.62 | 0.15 |
+| Water left in a hung tress after an hour | 0.62 | not run: the patent does not say in which air, nor how heavy the tress was |
 
 ** See also
 :PROPERTIES:

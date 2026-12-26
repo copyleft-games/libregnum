@@ -472,6 +472,16 @@ test_more (void)
 	a = lrg_groom_motion_get_shifts (one, &n, &k);
 	for (i = 0; i < n * k * 4; i++)
 		g_assert_true (isfinite (a[i]));
+	/* a component swings what it is given */
+	{
+		g_autoptr(LrgGroomComponent) fur = lrg_groom_component_new (coat);
+
+		g_assert_null (lrg_groom_component_get_motion (fur));
+		lrg_groom_component_set_motion (fur, one);
+		g_assert_true (lrg_groom_component_get_motion (fur) == one);
+		lrg_groom_component_set_motion (fur, NULL);
+		g_assert_null (lrg_groom_component_get_motion (fur));
+	}
 	/* nonsense */
 	lrg_groom_motion_step (one, m, NAN);
 	lrg_groom_motion_step (one, m, -1.0);

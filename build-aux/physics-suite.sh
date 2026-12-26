@@ -177,6 +177,13 @@ test-surface-drops /surface-drops/dew
 test-surface-drops /surface-drops/dry
 test-surface-drops-join /surface-drops/join/flood
 test-surface-drops-level /surface-drops/level/weight
+test-coat-law /coat-law/regain
+test-coat-law /coat-law/time
+test-coat-law /coat-law/feathers
+test-coat-law /coat-law/air
+test-coat-law /coat-law/locks
+test-coat-law /coat-law/shake
+test-groom-motion /groom-motion/swing
 test-liquid-mix /liquid/mix/oil
 test-liquid-mix /liquid/mix/petrol
 test-liquid-mix /liquid/mix/mercury

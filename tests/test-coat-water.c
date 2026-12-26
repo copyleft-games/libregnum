@@ -427,6 +427,39 @@ test_looks (void)
 }
 
 /* beads on feathers, none on worn hair */
+/* a sheet of 10 ml on a soaked dog that lies flat goes in, and none of it is lost */
+static void
+test_sheet (void)
+{
+	const gfloat               corners[12] = { 0.0f, 0.0f, 0.0f, 0.4f, 0.0f, 0.0f, 0.4f, -0.4f, 0.0f, 0.0f, -0.4f, 0.0f };
+	const guint32              triangles[6] = { 0, 2, 1, 0, 3, 2 };
+	const gfloat               m[16] = { 1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0, 0, 1, 0, 1 }, middle[3] = { 0.2f, 1.0f, 0.2f }, still[3] = { 0.0f, 0.0f, 0.0f };
+	g_autoptr(LrgMeshData)     pane = lrg_mesh_data_new_from_triangles (corners, 12, triangles, 6, NULL);
+	g_autoptr(LrgSurfaceDrops) drops = lrg_surface_drops_new (pane, NULL, 0.02f, 2000, NULL);
+	g_autoptr(LrgCoatWater)    coat = hang ("dog-coat");
+	LrgSurfaceDropsTotals      t;
+	LrgCoatTotals              before, after;
+	guint                      i;
+
+	lay (coat, 1.0f, 1.0f);
+	lrg_surface_drops_set_matrix (drops, m);
+	lrg_coat_water_set_drops (coat, drops);
+	(void) lrg_coat_water_splash (coat, NULL, 0.0, 0.3, 4.0);
+	lrg_coat_water_advance (coat, 0.1);
+	lrg_coat_water_get_totals (coat, &before);
+	g_assert_true (lrg_surface_drops_add (drops, middle, 0.05f, 10e-6, still, 0.0f));
+	for (i = 0; i < 180; i++)
+	{
+		lrg_surface_drops_advance (drops, 1.0 / 60.0);
+		lrg_coat_water_advance (coat, 1.0 / 60.0);
+	}
+	lrg_surface_drops_get_totals (drops, &t);
+	lrg_coat_water_get_totals (coat, &after);
+	g_test_message ("of 10 ml %.2f are still on it; %.2f g went in", 1e6 * (t.drops + t.film), 1e3 * (after.arrived - before.arrived));
+	g_assert_cmpfloat (t.drops + t.film, <, 0.5e-6);
+	g_assert_cmpfloat_with_epsilon (after.arrived - before.arrived, 998.0 * (10e-6 - t.drops - t.film), 0.2e-3);
+}
+
 static void
 test_drops (void)
 {
@@ -567,6 +600,7 @@ main (int    argc,
 	g_test_add_func ("/coat-water/save", test_save);
 	g_test_add_func ("/coat-water/looks", test_looks);
 	g_test_add_func ("/coat-water/drops", test_drops);
+	g_test_add_func ("/coat-water/sheet", test_sheet);
 	g_test_add_func ("/coat-water/condition", test_condition);
 	g_test_add_func ("/coat-water/part", test_part);
 	g_test_add_func ("/coat-water/cost", test_cost);
