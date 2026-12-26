@@ -25,7 +25,7 @@
 #define PART    "strands"
 #define FEWEST  (5u)      /* nodes of a guide */
 #define MOST    (14u)
-#define FIELD   (32u)     /* cells of the distance field along its longest side */
+#define FIELD   (48u)     /* cells of the distance field along its longest side */
 #define BALLS    (28u)     /* most of them in a skin */
 #define SMALLEST (0.012f)  /* m, of a ball worth having */
 #define CELLS   (40u)     /* most cells of the density along a side */
@@ -647,6 +647,14 @@ make_balls (LrgGroomMotion    *self,
 		}
 		gv_store (ball.at, at);
 		ball.radius = MAX (deep - under, 0.5f * SMALLEST);
+		/* hair that grows below a collar does not begin in what the collar fills */
+		for (k = 0; k < self->n; k++)
+			ball.radius = MIN (ball.radius, gv_len (gv_sub (gv_load (self->combed + (gsize) k * self->m * 3), at)) - 0.5f * under);
+		if (!(ball.radius >= 0.5f * SMALLEST))
+		{
+			room[best] = 0.0f;
+			continue;
+		}
 		ball.shape = lrg_physics_shape_new_sphere (ball.radius);
 		g_array_append_val (self->balls, ball);
 		/* what is left of the others: as far as they reach out of this one */
@@ -1203,9 +1211,9 @@ lrg_groom_motion_move_mesh (LrgGroomMotion *self,
 			GroomV3       q = gv_add (gv_load (p + (gsize) v * 3), d);
 			gfloat        skin[4];
 
-			/* out of the skin, only as far as the motion took it in */
-			if (field_at (&self->field, q, skin) && skin[3] < 0.0f)
-				q = gv_mad (q, gv_load (skin), MIN (-skin[3], gv_len (d)));
+			/* out of the skin and a little above, only as far as the motion moved it */
+			if (field_at (&self->field, q, skin) && skin[3] < LRG_GROOM_MOTION_ABOVE)
+				q = gv_mad (q, gv_load (skin), MIN (LRG_GROOM_MOTION_ABOVE - skin[3], gv_len (d)));
 			gv_store (p + (gsize) v * 3, q);
 			gv_store (n + (gsize) v * 3, gv_carry (gv_load (n + (gsize) v * 3), way, gv_unit_or (gv_add (way, e), way)));
 		}

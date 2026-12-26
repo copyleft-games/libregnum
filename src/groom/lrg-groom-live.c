@@ -26,8 +26,9 @@ typedef struct
 	const GroomCoatLayer *layer;
 	GroomLocks           *locks;
 	guint                 n_leads;
-	const gfloat         *cells;     /* 6 each: position and normal */
+	const gfloat         *cells;     /* 3 each: position */
 	guint                 n_cells;
+	LrgMeshSurface       *skin;      /* nullable: of hair that lies far beyond its roots */
 } LocksJob;
 
 static void
@@ -52,6 +53,15 @@ locks_range (guint    first,
 			/* the other side of a thin part is far away */
 			if (gv_dot (o->normal, s->normal) < 0.0f)
 				a *= 100.0f;
+			/* and so is long hair on the other side of a parting */
+			if (job->skin != NULL)
+			{
+				const GroomCoatLayer *l = job->layer;
+				const GroomV3        *own = l->points + (gsize) i * l->n_points, *other = l->points + (gsize) k * l->n_points;
+				const GroomV3         e = gv_sub (gv_sub (other[l->n_points / 2], other[0]), gv_sub (own[l->n_points / 2], own[0]));
+
+				a += 0.5f * gv_dot (e, e);
+			}
 			if (a < best)
 			{
 				best = a;
@@ -70,6 +80,29 @@ locks_range (guint    first,
 				job->locks->cell[i] = k;
 			}
 		}
+		for (k = 0; job->skin != NULL && k < job->layer->n_points; k++)
+		{
+			const gsize   at = (gsize) i * job->layer->n_points + k;
+			const GroomV3 p = job->layer->points[at];
+			gfloat        q[3];
+			LrgMeshPoint  below;
+			GroomV3       d;
+			gfloat        far;
+
+			gv_store (q, p);
+			job->locks->up[at] = s->normal;
+			if (!lrg_mesh_surface_closest_point (job->skin, q, G_MAXFLOAT, &below))
+				continue;
+			d = gv_sub (p, gv_load (below.position));
+			far = gv_len (d);
+			if (gv_dot (d, gv_load (below.normal)) < 0.0f)
+			{
+				far = -far;
+				d = gv_scale (d, -1.0f);
+			}
+			job->locks->up[at] = fabsf (far) > 1e-4f ? gv_unit_or (d, gv_load (below.normal)) : gv_load (below.normal);
+			job->locks->high[at] = far;
+		}
 	}
 }
 
@@ -84,7 +117,10 @@ _lrg_groom_locks_new (LrgGroomCoat *coat,
 	LrgConditionSurface  *skin = lrg_coat_water_get_surface (water);
 	g_autofree gfloat    *cells = NULL;
 	LocksJob              job;
+	const LrgCoatTraits  *traits = lrg_coat_water_get_traits (water);
+	g_autoptr(LrgMeshSurface) surface = NULL;
 	gdouble               apart;
+	gfloat                longest = 0.0f;
 	guint                 i;
 
 	memset (&job, 0, sizeof job);
@@ -103,6 +139,17 @@ _lrg_groom_locks_new (LrgGroomCoat *coat,
 	job.layer = l;
 	job.locks = locks;
 	job.cells = cells;
+	/* hair longer than a few depths of the coat lies on other skin than it grows from */
+	for (i = 0; l->kind == LRG_GROOM_KIND_HAIR && i < MIN (locks->n, 200u); i++)
+		longest = MAX (longest, l->strands[i].length);
+	if (longest > 3.0 * traits->depth && longest > 0.04f)
+		surface = lrg_mesh_surface_new (_lrg_groom_coat_peek_skin (coat), NULL, NULL);
+	if (surface != NULL)
+	{
+		locks->up = g_new0 (GroomV3, (gsize) locks->n * l->n_points);
+		locks->high = g_new0 (gfloat, (gsize) locks->n * l->n_points);
+	}
+	job.skin = surface;
 	_lrg_groom_parallel (locks->n, 64, locks_range, &job);
 	for (i = 0; job.n_leads == 0 && i < locks->n; i++)
 		locks->lead[i] = i;
@@ -116,6 +163,8 @@ _lrg_groom_locks_free (GroomLocks *locks)
 		return;
 	g_free (locks->cell);
 	g_free (locks->lead);
+	g_free (locks->up);
+	g_free (locks->high);
 	g_free (locks);
 }
 
@@ -148,7 +197,7 @@ line_at (const GroomV3 *line,
 void
 _lrg_groom_wet_strand (const GroomCoatLayer *l,
                        guint                 strand,
-                       guint                 lead,
+                       const GroomLocks     *locks,
                        const GroomWet       *wet,
                        guint                 n,
                        const gfloat         *uvs,
@@ -157,6 +206,7 @@ _lrg_groom_wet_strand (const GroomCoatLayer *l,
                        gfloat               *colors)
 {
 	const GroomStrand *s = &l->strands[strand];
+	const guint        lead = locks->lead[strand];
 	const GroomV3     *own = l->points + (gsize) strand * l->n_points;
 	const GroomV3     *middle = l->points + (gsize) lead * l->n_points;
 	guint              i, c;
@@ -183,8 +233,18 @@ _lrg_groom_wet_strand (const GroomCoatLayer *l,
 		}
 		p = gv_mad (to, aside, 1.0f - 0.6f * pull);
 		/* and lies down, never into the skin */
-		high = gv_dot (gv_sub (p, s->root), s->normal);
-		if (high > 0.0f && wet->down > 0.0f)
+		if (locks->up != NULL)
+		{
+			const gsize   first = (gsize) strand * l->n_points;
+			const gfloat  f = CLAMP (t, 0.0f, 1.0f) * (gfloat) (l->n_points - 1);
+			const guint   k = MIN ((guint) f, l->n_points - 2);
+			const GroomV3 up = gv_unit_or (gv_mix (locks->up[first + k], locks->up[first + k + 1], f - (gfloat) k), s->normal);
+
+			high = locks->high[first + k] + (f - (gfloat) k) * (locks->high[first + k + 1] - locks->high[first + k]) + gv_dot (gv_sub (p, at), up);
+			if (high > 0.0f)
+				p = gv_mad (p, up, -MIN (wet->down * groom_smooth (0.0f, 0.4f, t), 0.8f * high));
+		}
+		else if ((high = gv_dot (gv_sub (p, s->root), s->normal)) > 0.0f && wet->down > 0.0f)
 			p = gv_mad (p, s->normal, -MIN (wet->down * groom_smooth (0.0f, 0.4f, t), 0.8f * high));
 		gv_store (positions + i * 3, p);
 		gv_store (normals + i * 3, nrm);
@@ -265,7 +325,7 @@ shape_strand (GroomLive *self,
 		GroomWet wet;
 
 		_lrg_groom_wet_at (self->water, self->locks->cell[strand], &wet);
-		_lrg_groom_wet_strand (_lrg_groom_coat_peek_layer (self->coat, self->layer), strand, self->locks->lead[strand], &wet, n,
+		_lrg_groom_wet_strand (_lrg_groom_coat_peek_layer (self->coat, self->layer), strand, self->locks, &wet, n,
 		                       uvs + (gsize) v * 2, self->work, self->work + (gsize) n * 3, self->work + (gsize) n * 6);
 	}
 	return n;

@@ -22,11 +22,27 @@
 
 #define WIDTH  (1280)
 #define HEIGHT (720)
+#define VIEWS  (3)
+
+/* from before, from one side and from behind: where each stands in the picture, and from where it looks */
+static const struct
+{
+	int          x, y, w, h;
+	gfloat       from[3];
+	const gchar *name;
+} views[VIEWS] =
+{
+	{ 0, 0, 800, 720, { 1.18f, 1.60f, 0.0f }, "from before" },
+	{ 802, 0, 478, 359, { 0.0f, 1.60f, 0.80f }, "from the side" },
+	{ 802, 361, 478, 359, { -0.85f, 1.60f, 0.0f }, "from behind" }
+};
 
 typedef struct
 {
 	GrlWindow          *window;
-	LrgWorld3DRenderer *renderer;
+	LrgWorld3DRenderer *renderer[VIEWS];
+	GrlRenderTexture   *seen[VIEWS];
+	LrgCamera3D        *camera;
 	GrlRenderTexture   *target;
 	LrgWorld3D         *world;
 	FILE               *pipe;
@@ -43,6 +59,7 @@ typedef struct
 	LrgGroomComponent  *fur;       /* of the hair, once it is there */
 	LrgCoatWater       *water;
 	gfloat              yaw;
+	gfloat              home;      /* the way the head faces at rest */
 	gdouble             worst, spent;
 	guint               spent_n;
 } Stage;
@@ -69,23 +86,6 @@ hush (Stage *stage)
 
 	for (i = 0; i < 4; i++)
 		g_clear_pointer (&stage->lines[i], g_free);
-}
-
-static void
-look (Stage        *stage,
-      const gfloat *from,
-      const gfloat *to)
-{
-	LrgEntity3D *camera = lrg_world3d_find_by_name (stage->world, "Camera");
-	const gfloat d[3] = { to[0] - from[0], to[1] - from[1], to[2] - from[2] };
-	const gfloat axis_x[3] = { 1.0f, 0.0f, 0.0f }, axis_y[3] = { 0.0f, 1.0f, 0.0f }, one[3] = { 1.0f, 1.0f, 1.0f };
-	gfloat       up[4], round[4], q[4], m[16];
-
-	lrg_math3d_quat_from_axis_angle (axis_x, atan2f (d[1], sqrtf (d[0] * d[0] + d[2] * d[2])), up);
-	lrg_math3d_quat_from_axis_angle (axis_y, atan2f (-d[0], -d[2]), round);
-	lrg_math3d_quat_multiply (round, up, q);
-	lrg_math3d_compose_quat (from, q, one, m);
-	lrg_entity3d_set_local_matrix (camera, m);
 }
 
 static void
@@ -174,10 +174,28 @@ show (Stage *stage)
 		return;
 	}
 	BeginDrawing ();
-	lrg_world3d_renderer_render (stage->renderer, stage->world, NULL, stage->target, stage->target != NULL ? WIDTH : 0, stage->target != NULL ? HEIGHT : 0);
+	for (k = 0; k < VIEWS; k++)
+	{
+		const gfloat to[3] = { 0.0f, 1.55f, 0.0f };
+		const gfloat c = cosf (stage->home), z = sinf (stage->home);
+		const gfloat *f = views[k].from;
+		const gfloat  from[3] = { c * f[0] + z * f[2], f[1], -z * f[0] + c * f[2] };
+
+		lrg_camera3d_set_position_xyz (stage->camera, from[0], from[1], from[2]);
+		lrg_camera3d_set_target_xyz (stage->camera, to[0], to[1], to[2]);
+		lrg_world3d_renderer_render (stage->renderer[k], stage->world, stage->camera, stage->seen[k], views[k].w, views[k].h);
+	}
 	rlDrawRenderBatchActive ();
 	if (stage->target != NULL)
 		grl_render_texture_begin (stage->target);
+	ClearBackground (BLACK);
+	for (k = 0; k < VIEWS; k++)
+	{
+		g_autoptr(GrlTexture) t = grl_render_texture_get_texture (stage->seen[k]);
+
+		DrawTextureRec (*(const Texture2D *) grl_texture_get_handle (t), (Rectangle) { 0.0f, 0.0f, views[k].w, -views[k].h }, (Vector2) { views[k].x, views[k].y }, WHITE);
+		DrawText (views[k].name, views[k].x + 12, views[k].y + 10, 20, RAYWHITE);
+	}
 	if (stage->tint > 0.0f)
 		DrawRectangle (0, 0, WIDTH, HEIGHT, Fade ((Color) { 10, 70, 90, 255 }, stage->tint));
 	draw_words (stage);
@@ -214,6 +232,7 @@ stage_open (Stage *stage)
 	g_autoptr(GError)   error = NULL;
 	g_autoptr(LrgLevel) level = NULL;
 	const gboolean      hidden = stage->film != NULL || stage->picture != NULL;
+	guint               i;
 
 	SetTraceLogLevel (LOG_WARNING);
 	if (hidden || stage->numbers)
@@ -224,7 +243,13 @@ stage_open (Stage *stage)
 		g_printerr ("strands: no window\n");
 		return FALSE;
 	}
-	stage->renderer = lrg_world3d_renderer_new ();
+	stage->camera = lrg_camera3d_new ();
+	lrg_camera3d_set_fovy (stage->camera, 32.0f);
+	for (i = 0; i < VIEWS; i++)
+	{
+		stage->renderer[i] = lrg_world3d_renderer_new ();
+		stage->seen[i] = grl_render_texture_new (views[i].w, views[i].h);
+	}
 	if (hidden)
 		stage->target = grl_render_texture_new (WIDTH, HEIGHT);
 	stage->world = lrg_world3d_new ();
@@ -300,12 +325,10 @@ turn (Stage       *stage,
 static void
 run (Stage *stage)
 {
-	const gfloat from[3] = { 0.55f, 1.62f, 1.05f }, to[3] = { 0.0f, 1.52f, 0.0f };
 	gdouble      dry, wet, wind[3], still = 0.0, blown = 0.0;
 	guint        n, i;
 
-	look (stage, from, to);
-	stage->yaw = -1.0f;
+	stage->yaw = stage->home = -1.0f;
 	/* the first pictures: the body is made, the hair settles */
 	for (n = 0; n < 20; n++)
 		show (stage);
@@ -466,9 +489,14 @@ main (int    argc,
 	g_clear_object (&stage.person);
 	g_clear_object (&stage.kim);
 	g_clear_object (&stage.world);
-	if (stage.renderer != NULL)
-		lrg_world3d_renderer_release (stage.renderer);
-	g_clear_object (&stage.renderer);
+	g_clear_object (&stage.camera);
+	for (k = 0; k < VIEWS; k++)
+	{
+		if (stage.renderer[k] != NULL)
+			lrg_world3d_renderer_release (stage.renderer[k]);
+		g_clear_object (&stage.renderer[k]);
+		g_clear_object (&stage.seen[k]);
+	}
 	g_clear_object (&stage.target);
 	g_clear_object (&stage.window);
 	return 0;

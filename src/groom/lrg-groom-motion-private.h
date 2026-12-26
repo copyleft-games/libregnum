@@ -13,6 +13,10 @@
 
 G_BEGIN_DECLS
 
+/* m above the skin that a strand stays which moves: as much as the distance field errs.  The
+ * vertex shader has the same number */
+#define LRG_GROOM_MOTION_ABOVE (0.003f)
+
 /* The way out of the skin and how far it is, below 0 inside: 4 numbers a corner, x first. */
 typedef struct
 {

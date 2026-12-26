@@ -906,6 +906,12 @@ _lrg_groom_coat_get_units (LrgGroomCoat   *self,
 	return n;
 }
 
+const LrgMeshData *
+_lrg_groom_coat_peek_skin (LrgGroomCoat *coat)
+{
+	return coat->skin;
+}
+
 LrgMeshData *
 lrg_groom_coat_layer_to_wet_mesh (LrgGroomCoat   *self,
                                   guint           layer,
@@ -937,7 +943,7 @@ lrg_groom_coat_layer_to_wet_mesh (LrgGroomCoat   *self,
 		GroomWet    wet;
 
 		_lrg_groom_wet_at (water, locks->cell[i], &wet);
-		_lrg_groom_wet_strand (get_layer (self, layer), i, locks->lead[i], &wet, vertices[i + 1] - vertices[i], uvs + v * 2, p + v * 3, n + v * 3, c + v * 4);
+		_lrg_groom_wet_strand (get_layer (self, layer), i, locks, &wet, vertices[i + 1] - vertices[i], uvs + v * 2, p + v * 3, n + v * 3, c + v * 4);
 	}
 	_lrg_groom_locks_free (locks);
 	return mesh;

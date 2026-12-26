@@ -32,6 +32,8 @@ typedef struct
 	guint    n;
 	guint   *cell;    /* of the water, by strand */
 	guint   *lead;    /* the strand its lock gathers round */
+	GroomV3 *up;      /* n * n_points: away from the skin below each point, only of a layer that lies far beyond its roots; else NULL */
+	gfloat  *high;    /* the same: how far the skin is */
 } GroomLocks;
 
 GroomLocks * _lrg_groom_locks_new  (LrgGroomCoat *coat,
@@ -46,7 +48,7 @@ void         _lrg_groom_wet_at     (LrgCoatWater *water,
 /* Bends and colours the vertices of strand @strand from how they were built. */
 void         _lrg_groom_wet_strand (const GroomCoatLayer *l,
                                     guint                 strand,
-                                    guint                 lead,
+                                    const GroomLocks     *locks,
                                     const GroomWet       *wet,
                                     guint                 n,
                                     const gfloat         *uvs,

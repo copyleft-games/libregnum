@@ -211,7 +211,7 @@ static const gchar sway_vertex[] =
 	"    p += d;\n" \
 	"    if (groomFieldCell > 0.0) {\n" \
 	"        vec4 skin = groomField(p);\n" \
-	"        if (skin.w < 0.0) p += skin.xyz * min(-skin.w, length(d));\n" \
+	"        if (skin.w < 0.003) p += skin.xyz * min(0.003 - skin.w, length(d));\n" \
 	"    }\n" \
 	"}\n"
 

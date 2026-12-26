@@ -61,6 +61,73 @@ _lrg_person_hair_free (PersonHair *hair)
 	g_free (hair);
 }
 
+/* The skin with what is worn below the middle of the head: a collar, shoulders.  Of clothes
+ * only what looks outwards counts, so that between collar and neck there is no room.  They
+ * are taken as the body stands at rest; a head that turns on its neck takes them along. */
+static LrgMeshData *
+dressed (LrgPerson         *person,
+         guint              own,
+         const LrgMeshData *skin)
+{
+	LrgMeshData *all = lrg_mesh_data_copy (skin);
+	const guint  n = lrg_person_get_n_parts (person);
+	gfloat       lo[3], hi[3], slo[3], shi[3], middle[3];
+	guint        i, k;
+
+	if (!lrg_mesh_data_get_bounds (skin, slo, shi))
+		return all;
+	for (k = 0; k < 3; k++)
+		middle[k] = 0.5f * (slo[k] + shi[k]);
+	for (i = 0; i < n; i++)
+	{
+		const LrgMeshData    *part = lrg_person_get_part_mesh (person, i, 0);
+		g_autoptr(GArray)     positions = NULL, indices = NULL;
+		const gfloat         *p;
+		const guint32        *t;
+		gsize                 n_t, j;
+
+		guint                 layer = 0;
+		const LrgMeshData    *under = NULL;
+
+		if (i == own || part == NULL || part == skin || _lrg_person_get_part_coat (person, i, &layer, &under) != NULL)
+			continue;
+		/* eyes and teeth are in the head already */
+		if (!lrg_mesh_data_get_bounds (part, lo, hi) || hi[1] - lo[1] < 0.15f)
+			continue;
+		p = lrg_mesh_data_get_positions (part, NULL);
+		t = lrg_mesh_data_get_indices (part, &n_t);
+		positions = g_array_new (FALSE, FALSE, sizeof (gfloat));
+		indices = g_array_new (FALSE, FALSE, sizeof (guint32));
+		for (j = 0; j + 2 < n_t; j += 3)
+		{
+			const GroomV3 a = gv_load (p + (gsize) t[j] * 3), b = gv_load (p + (gsize) t[j + 1] * 3), c = gv_load (p + (gsize) t[j + 2] * 3);
+			const GroomV3 at = gv_scale (gv_add (gv_add (a, b), c), 1.0f / 3.0f);
+			const GroomV3 way = gv_cross (gv_sub (b, a), gv_sub (c, a));
+			const GroomV3 out = gv (at.x - middle[0], at.y - (slo[1] - 0.15f), at.z - middle[2]);
+
+			/* as far as hair hangs, and no farther: the field would get coarse */
+			if (at.y > middle[1] || at.y < slo[1] - 0.05f || fabsf (at.x - middle[0]) > 0.2f || fabsf (at.z - middle[2]) > 0.2f || !(gv_dot (way, out) > 0.0f))
+				continue;
+			for (k = 0; k < 3; k++)
+			{
+				const guint32 number = positions->len / 3;
+
+				g_array_append_vals (positions, p + (gsize) t[j + k] * 3, 3);
+				g_array_append_val (indices, number);
+			}
+		}
+		if (indices->len > 0)
+		{
+			g_autoptr(LrgMeshData) more = lrg_mesh_data_new ();
+
+			(void) lrg_mesh_data_add_vertices (more, (const gfloat *) (gconstpointer) positions->data, positions->len);
+			(void) lrg_mesh_data_add_indices (more, (const guint32 *) (gconstpointer) indices->data, indices->len);
+			lrg_mesh_data_append (all, more, NULL);
+		}
+	}
+	return all;
+}
+
 static void
 make_tufts (PersonHair  *hair,
             LrgEntity3D *entity,
@@ -94,7 +161,11 @@ make_tufts (PersonHair  *hair,
 			continue;
 		}
 		if (skin != NULL)
-			lrg_groom_motion_set_skin (motion, skin);
+		{
+			g_autoptr(LrgMeshData) all = dressed (person, i, skin);
+
+			lrg_groom_motion_set_skin (motion, all);
+		}
 		lrg_groom_motion_set_owner (motion, G_OBJECT (entity));
 		t.part = i;
 		t.entity = lrg_entity3d_new_with_name ("(hair)");
