@@ -131,6 +131,33 @@ That last pair decides it. For 75 kg and 1.76 m it is 175 N m against 89, and th
 
 /Guesses/: what fingers hold on an edge they only hook over (0.4 of a bar), how fast a hand may be to catch, from which weight on a thing is a hold.
 
+** Pushed as people were
+:PROPERTIES:
+:CUSTOM_ID: living-research-pushes
+:END:
+21 adults of 20 to 38 years stood still and were pushed at the shoulder with a pole, from five sides, 1260 times; force, direction and 45 marks on the body were recorded. /Data: T. Chatagnon et al. 2023, [[https://doi.org/10.1016/j.jbiomech.2023.111703][J Biomech]], [[https://doi.org/10.5281/zenodo.10512652][Zenodo 10512652]], CC BY 4.0; what follows was worked out from it here./ The balance was tuned against 1046 of these pushes, each with its own direction, strength per kilogram and course over time, and with =dynamics= on; people and ours were measured by the same rules. The table is of all of them, of which 116 were in the score.
+
+*It holds for pushes of 0.2 to 0.9 N s/kg that last about 0.55 s.* What is harder, or a blow, no recording was there for.
+
+| | People | Ours before | Ours, =dynamics= on | off |
+|-+--------+-------------+---------------------+-----|
+| Pushed ahead with 0.55 to 0.70: stay up | all | 97 % | 100 % | 97 % |
+| - feet apart after a step | 0.22 m | 0.56 | 0.29 | 0.30 |
+| - steps | 2.4 | 4.4 | 3.3 | 3.4 |
+| - the first begins after, takes, is long | 0.52 s, 0.41 s, 0.60 m | 0.60, 0.40, 0.53 | 0.60, 0.33, 0.50 | the same |
+| Pushed aside with 0.40 to 0.55: stay up | all | 36 % | 91 % | 90 % |
+| - with 0.55 to 0.70 | all | 2 % | 52 % | 55 % |
+| - the free leg goes first | 84 % | 49 % | 100 % | 100 % |
+| - feet apart after such a step | -0.26 m, crossed | 0.32 | 0.09 | 0.09 |
+| Slight pushes ahead, 0.2 to 0.4: a step all the same | 68 % | 1 % | 0 | 0 |
+
+What was wrong: 0.27 m were added to the side of every step; a leg could not cross; the pressure was counted on at the edge of the foot, where an ankle has a third of what that takes; and the trunk was held so firm that a push at the chest was passed on to the hips.
+
+- Hard pushes to the side still fell half of ours, and nobody of theirs. People have moved 6 cm after half a second, ours 10: they lean against it sooner.
+- People step long before they have to. Ours do not.
+- At these strengths people hardly move their arms: elbows by 3 to 6 degrees. Let go from a steep lean they do, each arm its own way (Graham et al. 2017, [[https://pmc.ncbi.nlm.nih.gov/articles/PMC5656315][PMC5656315]]). Ours do it by how much is missing, and with some 25 degrees of elbow too much for a push.
+- The recordings are not part of this repository; one curve of 24 numbers in =tests/test-living.c= is taken from them.
+
 ** Who is no longer there
 :PROPERTIES:
 :CUSTOM_ID: living-research-limp

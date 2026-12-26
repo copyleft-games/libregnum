@@ -176,6 +176,8 @@ walk (LrgLivingBody *self,
 	number (s, self->lean, 2);
 	number (s, self->need, 3);
 	number (s, &self->lost, 1);
+	number (s, &self->sank, 1);
+	number (s, &self->carried, 1);
 	number (s, &self->worry, 1);
 	number (s, &self->arm_way, 1);
 	number (s, &self->crouch, 1);

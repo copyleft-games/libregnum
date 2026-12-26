@@ -927,6 +927,138 @@ limp_speed (Man         *man,
 	return w[1][2] - w[0][2];
 }
 
+/* How hard a push was over its time, by its mean: the median of 1257 pushes at the shoulder.  Derived
+ * from the recordings of T. Chatagnon et al. (2023), doi 10.1016/j.jbiomech.2023.111703, data at
+ * doi 10.5281/zenodo.10512652, CC BY 4.0. */
+static const gfloat pushed_as[24] = { 0.15f, 0.24f, 0.34f, 0.45f, 0.58f, 0.73f, 0.88f, 1.02f, 1.14f, 1.25f, 1.35f, 1.43f,
+	                                  1.50f, 1.55f, 1.59f, 1.60f, 1.57f, 1.51f, 1.39f, 1.22f, 1.00f, 0.73f, 0.46f, 0.22f };
+
+typedef struct
+{
+	Man    *man;
+	guint   n;
+	guint   first;
+	gdouble width[32];
+	gdouble arms;              /* rad by which the arm across is ahead of the other, at the first step's end */
+} Caught;
+
+/* rad an upper arm points ahead */
+static gdouble
+arm_ahead (Man         *man,
+           const gchar *upper,
+           const gchar *lower)
+{
+	gfloat a[3];
+	gfloat b[3];
+
+	g_assert_true (lrg_dynamics_world_get_position (man->world, man_part (man, upper), a, NULL));
+	g_assert_true (lrg_dynamics_world_get_position (man->world, man_part (man, lower), b, NULL));
+	return atan2 (b[0] - a[0], a[1] - b[1]);
+}
+
+static void
+caught_step (LrgLivingBody *body,
+             guint          foot,
+             gfloat         force,
+             gpointer       data)
+{
+	Caught *caught = data;
+	gfloat  l[3];
+	gfloat  r[3];
+
+	(void) body;
+	(void) force;
+	g_assert_true (lrg_dynamics_world_get_position (caught->man->world, man_part (caught->man, "foot.L"), l, NULL));
+	g_assert_true (lrg_dynamics_world_get_position (caught->man->world, man_part (caught->man, "foot.R"), r, NULL));
+	if (caught->n == 0)
+	{
+		const gdouble left = arm_ahead (caught->man, "upper_arm.L", "lower_arm.L"), right = arm_ahead (caught->man, "upper_arm.R", "lower_arm.R");
+
+		caught->first = foot;
+		caught->arms = foot == 0 ? right - left : left - right;
+	}
+	if (caught->n < G_N_ELEMENTS (caught->width))
+		caught->width[caught->n] = r[2] - l[2];
+	caught->n++;
+}
+
+/* Pushed as people were who all stayed on their feet: from behind, aslant and from the side, with 0.475 and
+ * 0.625 N s/kg within 0.6 s, by the laws of the part "dynamics" and by those of before.  They keep their feet
+ * 0.21 m apart, and go sideways with the leg that is free, over the other one.  Bounds from before it was
+ * tuned, but how many stay up when it comes hard from the side: that is what they do today, less some, and
+ * people do better. */
+static void
+test_recorded_pushes (void)
+{
+	guint laws;
+
+	for (laws = 0; laws < 2; laws++)
+	{
+		static const gchar *const from[3] = { "behind", "aslant", "the side" };
+		guint   up[3][2] = { { 0 } }, steps = 0, free_leg = 0, stepped = 0;
+		gdouble wide = 0.0, arms = 0.0;
+		guint   way, hard, who, i, n_arms = 0;
+
+		for (way = 0; way < 3; way++)
+			for (hard = 0; hard < 2; hard++)
+				for (who = 0; who < 8; who++)
+				{
+					const gdouble side = who % 2 == 0 ? 1.0 : -1.0, turned = 0.25 * G_PI * way + 0.06 * ((gdouble) (who / 2) - 1.5);
+					const gdouble all = (hard == 0 ? 0.475 : 0.625) / 0.6;
+					Setup         how = usual;
+					Man           man;
+					Caught        caught = { NULL };
+
+					how.mass = who < 4 ? 75.0 : 62.0;
+					how.female = who < 4 ? 0.0 : 1.0;
+					man_begin (&man, &how);
+					lrg_dynamics_world_set_keeps_spin (man.world, laws == 1);
+					lrg_dynamics_world_set_pushes_at_one_place (man.world, laws == 1);
+					caught.man = &man;
+					man_wait (&man, 1.0);
+					g_signal_connect (man.body, "stepped", G_CALLBACK (caught_step), &caught);
+					for (i = 0; i < 36; i++)
+					{
+						const gdouble much = how.mass * all * pushed_as[i * 24 / 36] / 60.0;
+						const gfloat  one[3] = { (gfloat) (much * cos (turned)), 0.0f, (gfloat) (side * much * sin (turned)) };
+
+						g_assert_true (lrg_living_body_push (man.body, "chest", one, NULL));
+						man_step (&man);
+					}
+					man_wait (&man, 4.0);
+					up[way][hard] += man_height (&man) > 0.8 * (who < 4 ? 1.0 : 0.95);
+					if (way == 0 && hard == 1 && caught.n > 0)
+					{
+						for (i = 0; i < MIN (caught.n, G_N_ELEMENTS (caught.width)); i++)
+							wide += caught.width[i];
+						steps += MIN (caught.n, G_N_ELEMENTS (caught.width));
+						arms += caught.arms;
+						n_arms++;
+					}
+					if (way == 2 && caught.n > 0)
+					{
+						stepped++;
+						/* pushed towards +z, that is where his right foot is */
+						free_leg += caught.first == (side > 0.0 ? 0u : 1u);
+					}
+					g_signal_handlers_disconnect_by_data (man.body, &caught);
+					man_end (&man);
+				}
+		for (way = 0; way < 3; way++)
+			g_test_message ("%s, from %s: %u and %u of 8 stay up with 0.475 and 0.625 N s/kg", laws == 1 ? "dynamics on" : "dynamics off", from[way], up[way][0], up[way][1]);
+		g_assert_cmpuint (steps, >, 0);
+		g_test_message ("feet %.2f m apart after a step ahead (people 0.21); the arm across is %.0f degrees ahead of the other; aside, %u of %u go with the leg that is free (people 84 %%)",
+		                wide / steps, 180.0 / G_PI * arms / MAX (n_arms, 1u), free_leg, stepped);
+		g_assert_cmpfloat (wide / steps, >, 0.10);
+		g_assert_cmpfloat (wide / steps, <, 0.45);
+		g_assert_cmpfloat (arms / MAX (n_arms, 1u), >, 15.0 * G_PI / 180.0);
+		g_assert_cmpuint (up[0][0] + up[0][1] + up[1][0] + up[1][1], >=, 30);
+		g_assert_cmpuint (up[2][0], >=, 6);
+		g_assert_cmpuint (up[2][1], >=, 2);
+		g_assert_cmpuint (4 * free_leg, >=, 3 * stepped);
+	}
+}
+
 /* Who loses consciousness does not fold like an empty suit.  Bounds from before the first run: how
  * long falls last (Choi, Wakeling, Robinovitch 2015), and no clack at the end of a joint. */
 static void
@@ -1835,6 +1967,7 @@ main (int   argc,
 	g_test_add_func ("/living/rising-knee", test_rising_knee);
 	g_test_add_func ("/living/things", test_things);
 	g_test_add_func ("/living/level", test_level);
+	g_test_add_func ("/living/recorded-pushes", test_recorded_pushes);
 	g_test_add_func ("/living/collapse", test_collapse);
 	g_test_add_func ("/living/pendulum", test_pendulum);
 	g_test_add_func ("/living/level/was-limp", test_level_was_limp);

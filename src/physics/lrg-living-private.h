@@ -222,6 +222,8 @@ struct _LrgLivingBody
 	gfloat   high;                     /* m of it over the soles when it stands */
 	gfloat   lean[2];                  /* rad the trunk is bent for balance: ahead, aside */
 	gfloat   need[3];                  /* how far the capture point is out of the feet */
+	gfloat   sank;                     /* m/s down, the fastest of the last moments */
+	gfloat   carried;                  /* 0 .. 1: something bears who fell, and the tension goes */
 	gfloat   lost;                     /* 0 .. 1, how much of a fall it is */
 	gfloat   arm_way;                  /* -1 .. 1: which leg steps, as the arms go along with it */
 	gfloat   worry;                    /* 0 .. 1, arms out */
@@ -348,6 +350,8 @@ G_GNUC_INTERNAL gfloat   _living_height      (LrgLivingBody *self);
 G_GNUC_INTERNAL void     _living_fall         (LrgLivingBody *self, gfloat dt);
 G_GNUC_INTERNAL void     _living_lie          (LrgLivingBody *self, gfloat dt);
 G_GNUC_INTERNAL void     _living_fly          (LrgLivingBody *self, gfloat dt);
+/* its crown points along @way, and it looks where the chest looks */
+G_GNUC_INTERNAL void     _living_hold_head    (LrgLivingBody *self, const gfloat *way, gfloat stiff);
 /* arms to where the shoulders fall, head away: @much of it, 0 .. 1 */
 G_GNUC_INTERNAL void     _living_reach_ground (LrgLivingBody *self, gfloat much);
 G_GNUC_INTERNAL void     _living_point_arm    (LrgLivingBody *self, guint arm, const gfloat *way, const gfloat *toward, gfloat elbow,
