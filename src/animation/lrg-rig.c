@@ -74,6 +74,75 @@ lrg_rig_init (LrgRig *self)
 	self->colliders = g_array_new (FALSE, TRUE, sizeof (gint));
 }
 
+static void
+scale_numbers (gfloat *numbers,
+               guint   n,
+               gfloat  scale)
+{
+	guint i;
+
+	for (i = 0; i < n; i++)
+		numbers[i] *= scale;
+}
+
+LrgRig *
+lrg_rig_new_scaled (LrgRig  *self,
+                    gdouble  scale)
+{
+	const gfloat s = (gfloat) scale;
+	LrgRig      *rig;
+	guint        i;
+	guint        k;
+
+	g_return_val_if_fail (LRG_IS_RIG (self), NULL);
+	g_return_val_if_fail (isfinite (scale) && scale > 0.0, NULL);
+	rig = g_object_new (LRG_TYPE_RIG, NULL);
+	rig->name = g_strdup (self->name);
+	for (i = 0; i < self->bones->len; i++)
+	{
+		LrgRigBone bone = g_array_index (self->bones, LrgRigBone, i);
+
+		bone.name = g_strdup (bone.name);
+		scale_numbers (bone.at, 3, s);
+		scale_numbers (bone.to, 3, s);
+		bone.radius *= s;
+		if (bone.areas != NULL)
+		{
+			bone.areas = g_array_copy (bone.areas);
+			for (k = 0; k < bone.areas->len; k++)
+			{
+				LrgRigArea *area = &g_array_index (bone.areas, LrgRigArea, k);
+
+				scale_numbers (area->at, 3, s);
+				scale_numbers (area->radii, 3, s);
+				area->edge *= s;
+			}
+		}
+		g_array_append_val (rig->bones, bone);
+	}
+	for (i = 0; i < self->limbs->len; i++)
+	{
+		LrgRigLimb limb = g_array_index (self->limbs, LrgRigLimb, i);
+
+		limb.name = g_strdup (limb.name);
+		scale_numbers (limb.heel, 3, s);
+		scale_numbers (limb.ball, 3, s);
+		g_array_append_val (rig->limbs, limb);
+	}
+	for (i = 0; i < self->chains->len; i++)
+	{
+		LrgRigChain chain = g_array_index (self->chains, LrgRigChain, i);
+
+		chain.name = g_strdup (chain.name);
+		chain.bones = g_array_copy (chain.bones);
+		chain.radius *= s;
+		g_array_append_val (rig->chains, chain);
+	}
+	if (self->colliders->len > 0)
+		g_array_append_vals (rig->colliders, self->colliders->data, self->colliders->len);
+	return rig;
+}
+
 /* ==========================================================================
  * Reading
  * ========================================================================== */
