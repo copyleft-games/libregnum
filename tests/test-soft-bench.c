@@ -156,7 +156,10 @@ test_measured (void)
 static void
 test_options (void)
 {
-	static const gchar *const   hard[] = { "push", "200 N", NULL }, ice[] = { "friction", "0.05", NULL }, bare[] = { "shakes", "no", NULL }, blows[] = { "wind", "12 m/s", NULL };
+	static const gchar *const   hard[] = { "push", "200 N", NULL };
+	static const gchar *const   ice[] = { "friction", "0.05", NULL };
+	static const gchar *const   bare[] = { "shakes", "no", NULL };
+	static const gchar *const   blows[] = { "wind", "12 m/s", NULL };
 	g_autoptr(LrgSubstanceTest) down = run ("cushion", "Pillow of down, 600 g", NULL), down_hard = run ("cushion", "Pillow of down, 600 g", hard);
 	g_autoptr(LrgSubstanceTest) nudge = run ("shove", "A nudge", NULL), shove = run ("shove", "A rough shove from behind", NULL), over = run ("shove", "Knocked over", NULL);
 	g_autoptr(LrgSubstanceTest) slides = run ("shove", "A rough shove from behind", ice);
@@ -170,7 +173,7 @@ test_options (void)
 	g_assert_cmpfloat (number (shove, "fell"), ==, 0.0);
 	g_assert_cmpfloat (number (over, "fell"), ==, 1.0);
 	g_assert_false (lrg_substance_test_get_held (over));
-	g_assert_cmpfloat (number (slides, "friction"), ==, 0.05f);
+	g_assert_cmpfloat_with_epsilon (number (slides, "friction"), 0.05, 1e-6);
 	g_assert_cmpfloat (number (dog, "shaken"), >, 0.1);
 	g_assert_cmpfloat (number (still_dog, "shaken"), ==, 0.0);
 	g_assert_cmpfloat (number (washed, "took"), >, 2.0 * number (duck, "took"));
@@ -180,7 +183,10 @@ test_options (void)
 static gpointer
 run_there (gpointer data)
 {
-	return lrg_substance_test_to_json (run (data, NULL == data ? "" : lrg_substance_test_list_presets (data)[0], NULL), 400);
+	g_auto(GStrv)               presets = lrg_substance_test_list_presets (data);
+	g_autoptr(LrgSubstanceTest) test = run (data, presets[0], NULL);
+
+	return lrg_substance_test_to_json (test, 400);
 }
 
 /* the editor runs them beside its window: several at once give the same to the last digit */
@@ -201,18 +207,11 @@ test_threads (void)
 	}
 }
 
-static gboolean
-cancel (gpointer data)
-{
-	g_usleep (60000);
-	g_cancellable_cancel (data);
-	return FALSE;
-}
-
 static gpointer
 cancel_soon (gpointer data)
 {
-	(void) cancel (data);
+	g_usleep (60000);
+	g_cancellable_cancel (data);
 	return NULL;
 }
 

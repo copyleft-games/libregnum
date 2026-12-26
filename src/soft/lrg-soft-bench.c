@@ -168,23 +168,27 @@ new_world (void)
 	return world;
 }
 
-/* A soft body from the side: it is cut into slices along @axis, and each is as high as it
- * reaches near the middle.  Areas may have no dents, so each slice is one of its own. */
+/* A soft body cut through its middle, along @axis: where the cut goes through its faces.
+ * Areas may have no dents, so it is drawn in slices. */
 static void
 draw_body (LrgSubstanceTest *test,
            LrgSoftBody      *body,
            LrgSubstanceRole  role,
            guint             axis)
 {
-	enum { SLICES = 36 };
-	guint         n, i, k;
-	const gfloat *p = lrg_soft_thing_get_points (LRG_SOFT_THING (body), &n);
-	gfloat        low[3], high[3];
-	gdouble       under[SLICES + 1], over[SLICES + 1], wide;
+	enum { SLICES = 48 };
+	const guint    other = 2 - axis;
+	guint          n, i, k, e;
+	const gfloat  *p = lrg_soft_thing_get_points (LRG_SOFT_THING (body), NULL);
+	const guint32 *t = lrg_soft_body_get_triangles (body, &n);
+	gfloat         low[3], high[3];
+	gdouble        under[SLICES + 1], over[SLICES + 1], wide, cut;
 
-	if (p == NULL || !lrg_soft_thing_get_bounds (LRG_SOFT_THING (body), low, high))
+	if (p == NULL || t == NULL || !lrg_soft_thing_get_bounds (LRG_SOFT_THING (body), low, high))
 		return;
 	wide = MAX (high[axis] - low[axis], 1e-6);
+	/* beside the middle, where no row of corners lies */
+	cut = low[other] + 0.503 * (high[other] - low[other]);
 	for (k = 0; k <= SLICES; k++)
 	{
 		under[k] = G_MAXDOUBLE;
@@ -192,35 +196,48 @@ draw_body (LrgSubstanceTest *test,
 	}
 	for (i = 0; i + 2 < n; i += 3)
 	{
-		const gdouble along = (p[i + axis] - low[axis]) / wide * SLICES;
-		const gdouble aside = p[i + 2 - axis] - 0.5 * (low[2 - axis] + high[2 - axis]);
+		gdouble along[2], up[2];
+		guint   found = 0;
 
-		if (fabs (aside) > 0.18 * (high[2 - axis] - low[2 - axis]))
+		for (e = 0; e < 3 && found < 2; e++)
+		{
+			const gfloat *a = p + 3 * t[i + e], *b = p + 3 * t[i + (e + 1) % 3];
+			const gdouble u = a[other] - cut, v = b[other] - cut;
+
+			if ((u < 0.0) == (v < 0.0))
+				continue;
+			along[found] = (a[axis] + (b[axis] - a[axis]) * u / (u - v) - low[axis]) / wide * SLICES;
+			up[found++] = a[1] + (b[1] - a[1]) * u / (u - v);
+		}
+		if (found < 2)
 			continue;
-		k = (guint) CLAMP (along + 0.5, 0.0, (gdouble) SLICES);
-		under[k] = MIN (under[k], p[i + 1]);
-		over[k] = MAX (over[k], p[i + 1]);
+		if (along[0] > along[1])
+		{
+			const gdouble a = along[0], b = up[0];
+
+			along[0] = along[1];
+			up[0] = up[1];
+			along[1] = a;
+			up[1] = b;
+		}
+		for (k = (guint) ceil (MAX (along[0], 0.0)); k <= SLICES && (gdouble) k <= along[1]; k++)
+		{
+			const gdouble y = up[0] + (up[1] - up[0]) * (along[1] > along[0] ? (k - along[0]) / (along[1] - along[0]) : 0.0);
+
+			under[k] = MIN (under[k], y);
+			over[k] = MAX (over[k], y);
+		}
 	}
-	/* where no corner is: as its neighbours */
-	for (k = 1; k <= SLICES; k++)
-		if (over[k] < under[k])
-		{
-			under[k] = under[k - 1];
-			over[k] = over[k - 1];
-		}
-	for (k = SLICES; k-- > 0;)
-		if (over[k] < under[k])
-		{
-			under[k] = under[k + 1];
-			over[k] = over[k + 1];
-		}
 	for (k = 0; k < SLICES; k++)
 	{
-		const gdouble           x0 = low[axis] + wide * k / SLICES, x1 = low[axis] + wide * (k + 1.0) / SLICES;
-		const LrgSubstancePoint q[4] = { { x0, under[k] }, { x1, under[k + 1] }, { x1, over[k + 1] }, { x0, over[k] } };
+		const gdouble x0 = low[axis] + wide * k / SLICES, x1 = low[axis] + wide * (k + 1.0) / SLICES;
 
-		if (over[k] >= under[k])
+		if (over[k] >= under[k] && over[k + 1] >= under[k + 1])
+		{
+			const LrgSubstancePoint q[4] = { { x0, under[k] }, { x1, under[k + 1] }, { x1, over[k + 1] }, { x0, over[k] } };
+
 			lrg_substance_test_add_shape (test, role, LRG_SUBSTANCE_FORM_AREA, q, 4, 0.0, 1.0);
+		}
 	}
 }
 
@@ -228,7 +245,7 @@ static gboolean
 fills (LrgSubstance  *s,
        GError       **error)
 {
-	if (isfinite (lrg_substance_ask (s, "loft", NAN, NAN, NAN)) || lrg_substance_ask (s, "porosity", NAN, NAN, NAN) > 0.5)
+	if (isfinite (lrg_substance_ask (s, "loft", NAN, NAN, NAN)) || lrg_substance_ask (s, "porosity", NAN, NAN, NAN) > 0.85)
 		return TRUE;
 	return is_no (s, error, "nobody fills a cushion with that; there are down, feathers, polyester-filling, wool-filling, seat-foam, light-foam, memory-foam");
 }
@@ -289,7 +306,7 @@ test_cushion (LrgSubstanceBench  *bench,
 	/* sewn shut, a bag is narrower than flat by what it is high */
 	const gfloat               half[3] = { (gfloat) ((pillow ? 0.45 : 0.5) * x), (gfloat) (0.5 * high), (gfloat) ((pillow ? 0.45 : 0.5) * z) };
 	gdouble                    cell = ask_option (bench, test, "cell"), mass = ask_option (bench, test, "mass");
-	gdouble                    at, stands, seen = 0.0, firm = 0.0, before = 0.0, warm;
+	gdouble                    at, stands, seen = 0.0, firm = 0.0, before = 0.0, warm, down, went = 0.0;
 	gfloat                     m[16], low[3], top[3];
 	guint                      number, i, curve;
 	gboolean                   bottom = FALSE;
@@ -324,6 +341,8 @@ test_cushion (LrgSubstanceBench  *bench,
 	stands = top[1];
 	warm = lrg_soft_body_get_warmth (body);
 	at = stands + 0.002;
+	/* how hard it is at first, by its filling alone */
+	firm = lrg_soft_filling_get_pressure (filling, 0.98 * lrg_soft_filling_get_room (filling), NULL) * G_PI * radius * radius / (0.02 * high);
 	curve = lrg_substance_test_add_curve (test, "the push by the height that is left", "height", "m", "push", "N");
 	for (i = 0; i < 1800 && seen < most && !bottom; i++)
 	{
@@ -331,9 +350,15 @@ test_cushion (LrgSubstanceBench  *bench,
 
 		if (lrg_substance_bench_is_cancelled (bench))
 			return FALSE;
-		at -= speed * FRAME;
+		/* what is hard is pressed more slowly: in fifty steps at least, and no slower than a
+		 * thirtieth */
+		down = CLAMP (most / 50.0 / MAX (firm, 1e-6), speed * FRAME / 30.0, speed * FRAME);
+		at -= down;
+		went += down;
 		put_at (0.0, at + 0.03, 0.0, m);
 		(void) lrg_soft_world_move_collider (world, number, m);
+		/* a plate this slow would not wake it */
+		lrg_soft_thing_wake (LRG_SOFT_THING (body));
 		lrg_soft_world_step (world, FRAME);
 		(void) lrg_soft_world_get_collider_push (world, number, push);
 		/* a force cell shows no single frame but what comes over a tenth of a second */
@@ -341,10 +366,13 @@ test_cushion (LrgSubstanceBench  *bench,
 		bottom = at < 0.06 * high;
 		if (i % 3 == 0)
 			lrg_substance_test_add_point (test, curve, at, MAX (seen, 0.0));
-		if (i % 6 == 0)
+		if (i % 3 == 0)
 		{
-			firm = (seen - before) / (6.0 * speed * FRAME);
+			/* before it touches nothing is known yet */
+			if (seen > 0.02 * most)
+				firm = MAX (seen - before, 0.0) / went;
 			before = seen;
+			went = 0.0;
 			lrg_substance_test_begin_frame (test, at);
 			draw_box (test, LRG_SUBSTANCE_ROLE_OTHER, -0.7 * x, -0.12 * high, 0.7 * x, 0.0);
 			draw_body (test, body, LRG_SUBSTANCE_ROLE_PIECE, 0);
@@ -795,7 +823,7 @@ test_shove (LrgSubstanceBench  *bench,
 	gfloat                       center[3] = { 0.0f, 0.0f, 0.0f }, start[3] = { 0.0f, 0.0f, 0.0f }, velocity[3], capture[3], impulse[3] = { 0.0f, 0.0f, 0.0f };
 	gdouble                      friction, most = 0.0, far = 0.0, quiet_at = NAN, out, felt;
 	guint                        i, k, floor_body, force, lean, taken = 0, counted = 0;
-	gboolean                     fell = FALSE;
+	gboolean                     fell = FALSE, caught = FALSE;
 	LrgLivingState               state = LRG_LIVING_STANDS;
 
 	(void) user_data;
@@ -865,7 +893,11 @@ test_shove (LrgSubstanceBench  *bench,
 				if (counted <= 6)
 					lrg_substance_test_add_mark (test, lean, now, way, word);
 			}
-			if ((state != LRG_LIVING_STANDS && state != LRG_LIVING_STEPS) || sqrt (velocity[0] * velocity[0] + velocity[2] * velocity[2]) > 0.2)
+			if (isfinite (quiet_at) && now > quiet_at + 0.5)
+				caught = TRUE;
+			if (caught)
+				;
+			else if ((state != LRG_LIVING_STANDS && state != LRG_LIVING_STEPS) || sqrt (velocity[0] * velocity[0] + velocity[2] * velocity[2]) > 0.2)
 				quiet_at = NAN;
 			else if (isnan (quiet_at))
 				quiet_at = now;
@@ -884,7 +916,7 @@ test_shove (LrgSubstanceBench  *bench,
 	lrg_substance_test_add_number (test, "fell", fell ? 1.0 : 0.0, NULL, "1: they did");
 	lrg_substance_test_add_number (test, "ground", most, "N", "the most the ground pushed with, across it");
 	lrg_substance_test_add_number (test, "ground-by-weight", most / (mass * G), NULL, "that by their weight");
-	lrg_substance_test_add_number (test, "quiet", quiet_at, "s", "from when on they are on their feet and slower than 0.2 m/s");
+	lrg_substance_test_add_number (test, "quiet", quiet_at, "s", "from when on they are on their feet and slower than 0.2 m/s, for half a second at least");
 	lrg_substance_test_add_number (test, "friction", friction, NULL, "of soles of rubber on it, while they slide");
 	{
 		g_autofree gchar *t_push = _lrg_substance_say (push / mass, "m/s"), *t_friction = _lrg_substance_say (friction, NULL);
