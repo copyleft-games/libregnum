@@ -265,6 +265,7 @@ typedef struct
 	guint     first;     /* of its strands in the order */
 	guint     n;
 	guint     n_vertices;
+	guint     buffers[2];  /* whom its vertices follow and how much, 0 where there is none */
 } Chunk;
 
 struct _GroomLive
@@ -406,6 +407,39 @@ build_chunk (GroomLive *self,
 	return mesh;
 }
 
+/* The guides of the vertices, into the vertex array of the mesh where a shader looks for
+ * bones.  raylib is built without skinning of its own and does not send them. */
+static void
+send_guides (Chunk             *chunk,
+             const LrgMeshData *mesh)
+{
+	const Model       *model = (const Model *) grl_model_get_handle (chunk->model);
+	const guint16     *joints = lrg_mesh_data_get_joints (mesh, NULL);
+	const gfloat      *weights = lrg_mesh_data_get_weights (mesh, NULL);
+	const gsize        n = (gsize) lrg_mesh_data_get_n_vertices (mesh) * 4;
+	g_autofree guint8 *small = NULL;
+	gsize              i;
+
+	if (joints == NULL || weights == NULL || model->meshCount != 1 || model->meshes[0].vaoId == 0 || !rlEnableVertexArray (model->meshes[0].vaoId))
+		return;
+	small = g_new (guint8, n);
+	for (i = 0; i < n; i++)
+		small[i] = (guint8) joints[i];
+	chunk->buffers[0] = rlLoadVertexBuffer (small, (gint) n, false);
+	rlSetVertexAttribute (RL_DEFAULT_SHADER_ATTRIB_LOCATION_BONEINDICES, 4, RL_UNSIGNED_BYTE, false, 0, 0);
+	rlEnableVertexAttribute (RL_DEFAULT_SHADER_ATTRIB_LOCATION_BONEINDICES);
+	chunk->buffers[1] = rlLoadVertexBuffer (weights, (gint) (n * sizeof (gfloat)), false);
+	rlSetVertexAttribute (RL_DEFAULT_SHADER_ATTRIB_LOCATION_BONEWEIGHTS, 4, RL_FLOAT, false, 0, 0);
+	rlEnableVertexAttribute (RL_DEFAULT_SHADER_ATTRIB_LOCATION_BONEWEIGHTS);
+	rlDisableVertexArray ();
+}
+
+gboolean
+_lrg_groom_live_follows (GroomLive *self)
+{
+	return self->chunks->len > 0 && g_array_index (self->chunks, Chunk, 0).buffers[1] != 0;
+}
+
 GroomLive *
 _lrg_groom_live_new (LrgGroomCoat   *coat,
                      guint           layer,
@@ -460,7 +494,7 @@ _lrg_groom_live_new (LrgGroomCoat   *coat,
 	{
 		g_autoptr(LrgMeshData) mesh = NULL;
 		g_autoptr(GError)      error = NULL;
-		Chunk                  chunk;
+		Chunk                  chunk = { 0 };
 		guint                  n = 0;
 
 		for (i = first; i < self->n; i++)
@@ -481,6 +515,8 @@ _lrg_groom_live_new (LrgGroomCoat   *coat,
 			g_warning ("LrgGroomComponent: %s", error->message);
 			break;
 		}
+		if (self->motion != NULL)
+			send_guides (&chunk, mesh);
 		self->size += (gsize) n * 28;
 		g_array_append_val (self->chunks, chunk);
 		first = i;
@@ -496,7 +532,16 @@ _lrg_groom_live_free (GroomLive *self)
 	if (self == NULL)
 		return;
 	for (i = 0; i < self->chunks->len; i++)
-		g_clear_object (&g_array_index (self->chunks, Chunk, i).model);
+	{
+		Chunk *chunk = &g_array_index (self->chunks, Chunk, i);
+
+		if (IsWindowReady ())
+		{
+			rlUnloadVertexBuffer (chunk->buffers[0]);
+			rlUnloadVertexBuffer (chunk->buffers[1]);
+		}
+		g_clear_object (&chunk->model);
+	}
 	g_array_unref (self->chunks);
 	_lrg_groom_locks_free (self->locks);
 	g_clear_object (&self->coat);

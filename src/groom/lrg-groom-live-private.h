@@ -74,6 +74,9 @@ GroomLive *  _lrg_groom_live_new      (LrgGroomCoat   *coat,
                                        LrgGroomMotion *motion);
 void         _lrg_groom_live_free     (GroomLive      *live);
 
+/* Whether the card knows whom each strand follows; it cannot without vertex arrays. */
+gboolean     _lrg_groom_live_follows  (GroomLive      *live);
+
 /* Sends what looks different since the last time; returns how many bytes. */
 gsize        _lrg_groom_live_update   (GroomLive      *live);
 

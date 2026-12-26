@@ -492,12 +492,44 @@ test_gpu_swing (void)
 	for (i = 0; i < 60; i++)
 		lrg_world3d_step (s.world, 1.0f / 60.0f);
 	pictures[2] = scene_shoot (&s, "swing-wind");
-	/* what the processor makes of it */
+	/* the processor makes the same of it: where there is hair in one picture and none in the
+	 * other.  A coat on the card whose strands all follow one guide looks like hair, too */
 	{
-		LrgGroomMotion        *motion = lrg_groom_component_get_motion (s.fur);
-		g_autoptr(LrgMeshData) mesh = lrg_groom_coat_layer_to_mesh (coat, 0, LRG_GROOM_DETAIL_CARD);
+		LrgGroomMotion                      *motion = lrg_groom_component_get_motion (s.fur);
+		g_autoptr(LrgMeshData)               mesh = lrg_groom_coat_layer_to_mesh (coat, 0, LRG_GROOM_DETAIL_FULL);
+		g_autoptr(LrgMeshRendererComponent)  moved = NULL;
+		Image                                bare, card, processor;
+		guint                                either = 0, one = 0;
 
-		g_assert_true (lrg_groom_motion_move_mesh (motion, mesh, LRG_GROOM_DETAIL_CARD, 1.0f));
+		g_object_set (s.fur, "best-detail", LRG_GROOM_DETAIL_FULL, NULL);
+		card = scene_shoot (&s, "swing-card");
+		lrg_component_set_enabled (LRG_COMPONENT (s.fur), FALSE);
+		bare = scene_shoot (&s, "swing-bare");
+		g_assert_true (lrg_groom_motion_move_mesh (motion, mesh, LRG_GROOM_DETAIL_FULL, 1.0f));
+		moved = lrg_mesh_renderer_component_new_mesh_data (mesh);
+		lrg_entity3d_add_component (lrg_component_get_entity (LRG_COMPONENT (s.fur)), LRG_COMPONENT (moved));
+		processor = scene_shoot (&s, "swing-processor");
+		lrg_component_set_enabled (LRG_COMPONENT (moved), FALSE);
+		lrg_component_set_enabled (LRG_COMPONENT (s.fur), TRUE);
+		g_object_set (s.fur, "best-detail", LRG_GROOM_DETAIL_CARD, NULL);
+		for (i = 0; i < W * H; i++)
+		{
+			const guint8 *b = (const guint8 *) bare.data + i * 4, *c = (const guint8 *) card.data + i * 4, *p = (const guint8 *) processor.data + i * 4;
+			const gboolean in_card = abs (c[0] - b[0]) + abs (c[1] - b[1]) + abs (c[2] - b[2]) > 24;
+			const gboolean in_processor = abs (p[0] - b[0]) + abs (p[1] - b[1]) + abs (p[2] - b[2]) > 24;
+
+			/* against the sky; the skin has the colour of the hair */
+			if (memcmp (b, bare.data, 4) != 0)
+				continue;
+			either += in_card || in_processor;
+			one += in_card != in_processor;
+		}
+		g_test_message ("of %u pixels with hair before the sky %u are on the card alone or on the processor alone", either, one);
+		g_assert_cmpuint (either, >, 1000);
+		g_assert_cmpuint (one * 10, <, either);
+		UnloadImage (bare);
+		UnloadImage (card);
+		UnloadImage (processor);
 	}
 	/* far away it sways */
 	g_object_set (s.fur, "motion-distance", 0.1f, NULL);

@@ -554,12 +554,13 @@ send_motion (LrgGroomComponent *self)
 static void
 set_motion (LrgGroomComponent *self,
             LrgShaderAsset    *asset,
+            GroomLive         *live,
             guint              layer)
 {
 	const GroomField3 *field;
 	guint              n, m;
 
-	if (!is_moving (self, layer))
+	if (!is_moving (self, layer) || live == NULL || !_lrg_groom_live_follows (live))
 	{
 		lrg_shader_asset_set_uniform_float (asset, "groomMotion", 0.0f);
 		return;
@@ -671,7 +672,7 @@ draw_layer (const LrgRenderItem *item,
 		lrg_shader_asset_bind_lights (asset, lrg_world3d_renderer_get_light_set (renderer));
 		local_wind (self, item->world_matrix, wind);
 		if (live != NULL)
-			set_motion (self, asset, layer);
+			set_motion (self, asset, live, layer);
 		if (is_moving (self, layer))
 			gv_store (wind, gv_scale (gv_load (wind), 1.0f - self->moves));
 		lrg_shader_asset_set_uniform_vec3 (asset, "groomWind", wind[0], wind[1], wind[2]);
@@ -690,7 +691,7 @@ draw_layer (const LrgRenderItem *item,
 		{
 			asset = self->cast_shader;
 			shader = *(Shader *) grl_shader_get_handle (lrg_shader_asset_get_shader (asset));
-			set_motion (self, asset, layer);
+			set_motion (self, asset, live, layer);
 			lrg_shader_asset_set_uniform_vec3 (asset, "groomWind", 0.0f, 0.0f, 0.0f);
 			lrg_shader_asset_set_uniform_float (asset, "groomGusts", 0.0f);
 			lrg_shader_asset_set_uniform_int (asset, "casterMode", mode);

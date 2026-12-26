@@ -59,7 +59,9 @@ typedef struct
 	LrgGroomComponent  *fur;       /* of the hair, once it is there */
 	LrgCoatWater       *water;
 	gfloat              yaw;
-	gfloat              home;      /* the way the head faces at rest */
+	gfloat              home;      /* the way the cameras take for forward: that of the head at rest */
+	gfloat              middle[3]; /* what they look at: where it is then */
+	LrgEntity3D        *head;      /* its hair is in the space of the head */
 	gdouble             worst, spent;
 	guint               spent_n;
 } Stage;
@@ -99,7 +101,10 @@ find_hair (Stage *stage)
 		LrgComponent *c = lrg_entity3d_get_component (g_ptr_array_index (children, i), LRG_TYPE_GROOM_COMPONENT);
 
 		if (c != NULL && lrg_groom_component_get_motion (LRG_GROOM_COMPONENT (c)) != NULL)
+		{
 			stage->fur = LRG_GROOM_COMPONENT (c);
+			stage->head = g_ptr_array_index (children, i);
+		}
 	}
 	if (stage->fur == NULL)
 		return;
@@ -176,10 +181,10 @@ show (Stage *stage)
 	BeginDrawing ();
 	for (k = 0; k < VIEWS; k++)
 	{
-		const gfloat to[3] = { 0.0f, 1.55f, 0.0f };
+		const gfloat to[3] = { stage->middle[0], 1.55f, stage->middle[2] };
 		const gfloat c = cosf (stage->home), z = sinf (stage->home);
 		const gfloat *f = views[k].from;
-		const gfloat  from[3] = { c * f[0] + z * f[2], f[1], -z * f[0] + c * f[2] };
+		const gfloat  from[3] = { to[0] + c * f[0] + z * f[2], f[1], to[2] - z * f[0] + c * f[2] };
 
 		lrg_camera3d_set_position_xyz (stage->camera, from[0], from[1], from[2]);
 		lrg_camera3d_set_target_xyz (stage->camera, to[0], to[1], to[2]);
@@ -332,6 +337,16 @@ run (Stage *stage)
 	/* the first pictures: the body is made, the hair settles */
 	for (n = 0; n < 20; n++)
 		show (stage);
+	if (stage->head != NULL)
+	{
+		const gfloat origin[3] = { 0.0f, 0.0f, 0.0f }, ahead[3] = { 1.0f, 0.0f, 0.0f };
+		gfloat       m[16], a[3];
+
+		lrg_entity3d_get_world_matrix (stage->head, m);
+		lrg_math3d_transform_point (m, origin, stage->middle);
+		lrg_math3d_transform_point (m, ahead, a);
+		stage->home = atan2f (stage->middle[2] - a[2], a[0] - stage->middle[0]);
+	}
 	if (stage->fur == NULL)
 	{
 		g_printerr ("strands: nobody's hair swings\n");

@@ -808,7 +808,8 @@ look_at (LrgCoatWater *self,
 	look->clump = (gfloat) MAX (MAX (sqrt (full), 0.35 * in), 0.9 * oil);
 	look->clump *= (gfloat) (1.0 - under * (1.0 - oil));
 	look->dark = (gfloat) (self->k[K_DARKER] * MAX (MAX (sqrt (full), 0.4 * in), oil));
-	look->gloss = (gfloat) MAX (sqrt (full), 0.8 * oil);
+	/* what shines is the skin of the water, and under water it has none */
+	look->gloss = (gfloat) MAX (sqrt (full) * (1.0 - under), 0.8 * oil);
 	if (w->returns)
 		look->clump *= 0.3f;
 	look->flat = self->flat[i];

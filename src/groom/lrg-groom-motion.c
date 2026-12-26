@@ -45,6 +45,7 @@ typedef enum
 	K_SUBSTEPS,
 	K_DAMPING,
 	K_COMB,
+	K_ROUND,
 	N_K
 } StrandK;
 
@@ -64,7 +65,8 @@ static const struct
 	{ "takes-along", "1", 3.0, 0.0, 100.0, "water that goes along with a hair under water, by the room it takes itself; 1 for one alone (a guess)" },
 	{ "substeps", "1", 4.0, 1.0, 16.0, "parts of a step; with fewer than 4 hair gets into a head that turns fast" },
 	{ "damping", "1", 1.0, 0.0, 100.0, "how fast its bending dies away, by its material" },
-	{ "comb-holds", "1", 1.0, 0.0, 1.0, "how much a coat at rest looks as it was grown; 0: as it hangs by itself, on whatever is below" }
+	{ "comb-holds", "1", 1.0, 0.0, 1.0, "how much a coat at rest looks as it was grown; 0: as it hangs by itself, on whatever is below" },
+	{ "goes-round", "1", 1.0, 0.0, 1.0, "how much what blows goes round the skin, as it does round a ball, and is slow behind it (how slow is a guess); 0: it blows through" }
 };
 
 /* a ball that lies in the skin and touches it */
@@ -106,6 +108,11 @@ struct _LrgGroomMotion
 	GArray         *colliders;    /* numbers in the world */
 	GArray         *balls;        /* Ball: the skin for the guides */
 	GroomField3     field;
+	gfloat          thick;        /* m, how deep the skin is at its deepest */
+	LrgSoftAirFunc  blows;        /* somebody else's, nullable */
+	gpointer        blows_data;
+	GDestroyNotify  blows_destroy;
+	gfloat          inverse[16];  /* of the matrix, for this step */
 
 	LrgCoatWater   *water;
 	guint          *cell;         /* of the water, by guide */
@@ -321,6 +328,7 @@ follow_range (guint    first,
 }
 
 static void drop_balls (LrgGroomMotion *self);
+static void go_round   (const gfloat *points, gfloat *velocities, guint n_floats, gpointer data);
 
 static void
 lrg_groom_motion_dispose (GObject *object)
@@ -329,6 +337,10 @@ lrg_groom_motion_dispose (GObject *object)
 
 	if (self->world != NULL && self->rods != NULL)
 		(void) lrg_soft_world_remove (self->world, LRG_SOFT_THING (self->rods));
+	if (self->blows_destroy != NULL)
+		self->blows_destroy (self->blows_data);
+	self->blows = NULL;
+	self->blows_destroy = NULL;
 	drop_balls (self);
 	g_clear_object (&self->rods);
 	g_clear_object (&self->world);
@@ -472,6 +484,7 @@ lrg_groom_motion_new (LrgGroomCoat  *coat,
 	lrg_soft_thing_set_touches (LRG_SOFT_THING (self->rods), TRUE, FALSE);
 	lrg_soft_world_add (self->world, LRG_SOFT_THING (self->rods));
 	lrg_soft_world_set_friction (self->world, 0.3, 0.2);
+	lrg_soft_world_set_air_func (self->world, go_round, self, NULL);
 	job.self = self;
 	job.layer = l;
 	_lrg_groom_parallel (self->n_strands, 256, follow_range, &job);
@@ -577,15 +590,24 @@ covered (const LrgMeshData *skin,
 	return sum / (4.0 * G_PI);
 }
 
-/* Fills the inside of the skin with balls, the largest first, each where the ones before
- * leave most room.  A head takes a dozen, and a ball costs next to nothing to touch. */
+static GroomV3
+corner_of (const GroomField3 *f,
+           gsize              i)
+{
+	return gv (f->low[0] + (gfloat) (i % f->n[0]) * f->cell, f->low[1] + (gfloat) (i / f->n[0] % f->n[1]) * f->cell,
+	           f->low[2] + (gfloat) (i / f->n[0] / f->n[1]) * f->cell);
+}
+
+/* Fills the inside of the skin with balls, each where it reaches farthest out of those
+ * before and is itself large.  A head and a collar take two dozen, and a ball costs next to
+ * nothing to touch. */
 static void
 make_balls (LrgGroomMotion    *self,
             const LrgMeshData *skin)
 {
 	const GroomField3 *f = &self->field;
 	const gsize        n = (gsize) f->n[0] * f->n[1] * f->n[2];
-	g_autofree gfloat *room = NULL;
+	g_autofree gfloat *room = NULL, *worth = NULL;
 	const gfloat       under = 0.002f;     /* below the skin, so that no root is in one */
 	guint              turn, k;
 	gsize              i;
@@ -593,84 +615,52 @@ make_balls (LrgGroomMotion    *self,
 	if (f->data == NULL)
 		return;
 	room = g_new (gfloat, n);
+	worth = g_new (gfloat, n);
 	for (i = 0; i < n; i++)
 	{
-		const GroomV3 at = gv (f->low[0] + (gfloat) (i % f->n[0]) * f->cell, f->low[1] + (gfloat) (i / f->n[0] % f->n[1]) * f->cell,
-		                       f->low[2] + (gfloat) (i / f->n[0] / f->n[1]) * f->cell);
+		const GroomV3 at = corner_of (f, i);
 		gfloat        nearest = G_MAXFLOAT;
 
 		room[i] = -f->data[i * 4 + 3];
-		if (!(room[i] > 0.0f))
+		worth[i] = 0.0f;
+		if (!(room[i] > SMALLEST))
 			continue;
+		/* hair that grows below a collar does not begin in what the collar fills */
+		for (k = 0; k < self->n; k++)
+			room[i] = MIN (room[i], gv_len (gv_sub (gv_load (self->combed + (gsize) k * self->m * 3), at)) + 0.5f * under);
 		/* only where hair could come */
 		for (k = 0; k < self->n * self->m; k++)
 			nearest = MIN (nearest, gv_len (gv_sub (gv_load (self->combed + (gsize) k * 3), at)));
-		if (nearest > room[i] + 0.06f)
-			room[i] = 0.0f;
+		if (room[i] > SMALLEST && nearest < room[i] + 0.06f)
+			worth[i] = room[i];
 	}
-	for (turn = 0; turn < 4 * BALLS && self->balls->len < BALLS; turn++)
+	for (turn = 0; turn < 8 * BALLS && self->balls->len < BALLS; turn++)
 	{
 		gsize   best = 0;
 		Ball    ball;
 		GroomV3 at;
-		gfloat  here[4], deep;
 
 		for (i = 1; i < n; i++)
-			if (room[i] > room[best])
+			if (worth[i] > worth[best])
 				best = i;
-		if (!(room[best] > SMALLEST))
+		if (!(worth[best] > 0.006f))
 			break;
-		memset (&ball, 0, sizeof ball);
-		at = gv (f->low[0] + (gfloat) (best % f->n[0]) * f->cell, f->low[1] + (gfloat) (best / f->n[0] % f->n[1]) * f->cell,
-		         f->low[2] + (gfloat) (best / f->n[0] / f->n[1]) * f->cell);
-		deep = -f->data[best * 4 + 3];
-		/* up to where it is deepest round there */
-		for (k = 0; k < 12; k++)
-		{
-			const GroomV3 further = field_at (f, at, here) ? gv_mad (at, gv_load (here), -0.25f * f->cell) : at;
-
-			if (!field_at (f, further, here) || !(-here[3] > deep))
-				break;
-			deep = -here[3];
-			at = further;
-		}
+		at = corner_of (f, best);
 		if (covered (skin, at) < 0.6)
 		{
-			for (i = 0; i < n; i++)
-				if (room[i] > 0.0f)
-				{
-					const GroomV3 p = gv (f->low[0] + (gfloat) (i % f->n[0]) * f->cell, f->low[1] + (gfloat) (i / f->n[0] % f->n[1]) * f->cell,
-					                      f->low[2] + (gfloat) (i / f->n[0] / f->n[1]) * f->cell);
-
-					if (gv_len (gv_sub (p, at)) < 1.5f * f->cell)
-						room[i] = 0.0f;
-				}
-			room[best] = 0.0f;
+			worth[best] = 0.0f;
 			continue;
 		}
+		memset (&ball, 0, sizeof ball);
 		gv_store (ball.at, at);
-		ball.radius = MAX (deep - under, 0.5f * SMALLEST);
-		/* hair that grows below a collar does not begin in what the collar fills */
-		for (k = 0; k < self->n; k++)
-			ball.radius = MIN (ball.radius, gv_len (gv_sub (gv_load (self->combed + (gsize) k * self->m * 3), at)) - 0.5f * under);
-		if (!(ball.radius >= 0.5f * SMALLEST))
-		{
-			room[best] = 0.0f;
-			continue;
-		}
+		ball.radius = room[best] - under;
 		ball.shape = lrg_physics_shape_new_sphere (ball.radius);
 		g_array_append_val (self->balls, ball);
 		/* what is left of the others: as far as they reach out of this one */
 		for (i = 0; i < n; i++)
-			if (room[i] > 0.0f)
-			{
-				const GroomV3 p = gv (f->low[0] + (gfloat) (i % f->n[0]) * f->cell, f->low[1] + (gfloat) (i / f->n[0] % f->n[1]) * f->cell,
-				                      f->low[2] + (gfloat) (i / f->n[0] / f->n[1]) * f->cell);
-				const gfloat  out = gv_len (gv_sub (p, at)) - f->data[i * 4 + 3] - deep;
-
-				if (out < 0.006f)
-					room[i] = 0.0f;
-			}
+			if (worth[i] > 0.0f)
+				worth[i] = MIN (worth[i], gv_len (gv_sub (corner_of (f, i), at)) + room[i] - room[best]);
+		worth[best] = 0.0f;
 	}
 }
 
@@ -694,6 +684,8 @@ void
 lrg_groom_motion_set_skin (LrgGroomMotion    *self,
                            const LrgMeshData *skin)
 {
+	gsize i;
+
 	g_return_if_fail (LRG_IS_GROOM_MOTION (self));
 	drop_balls (self);
 	field_clear (&self->field);
@@ -701,6 +693,9 @@ lrg_groom_motion_set_skin (LrgGroomMotion    *self,
 	if (skin == NULL || lrg_mesh_data_get_n_vertices (skin) == 0)
 		return;
 	field_make (&self->field, skin);
+	self->thick = 0.0f;
+	for (i = 0; self->field.data != NULL && i < (gsize) self->field.n[0] * self->field.n[1] * self->field.n[2]; i++)
+		self->thick = MAX (self->thick, -self->field.data[i * 4 + 3]);
 	make_balls (self, skin);
 	place_skin (self);
 }
@@ -788,7 +783,11 @@ lrg_groom_motion_set_wind_func (LrgGroomMotion *self,
                                 GDestroyNotify  destroy)
 {
 	g_return_if_fail (LRG_IS_GROOM_MOTION (self));
-	lrg_soft_world_set_air_func (self->world, func, user_data, destroy);
+	if (self->blows_destroy != NULL)
+		self->blows_destroy (self->blows_data);
+	self->blows = func;
+	self->blows_data = user_data;
+	self->blows_destroy = destroy;
 }
 
 void
@@ -990,6 +989,51 @@ calm (LrgGroomMotion *self,
 		lrg_soft_world_set_laws (self->world, self->calming > 0.0 ? MAX (self->k[K_DAMPING], CALM) : self->k[K_DAMPING], 0.0, 0.0);
 }
 
+/* What blows, at each place: air stops before a head and goes round it.  Nothing goes into
+ * the skin and it is faster along it, as in the flow round a ball; behind, where that
+ * flow does not hold, it is slow.  How large the ball is says how deep the skin is. */
+static void
+go_round (const gfloat *points,
+          gfloat       *velocities,
+          guint         n_floats,
+          gpointer      data)
+{
+	LrgGroomMotion    *self = LRG_GROOM_MOTION (data);
+	const GroomField3 *f = &self->field;
+	const gfloat      *all = self->under ? self->flow : self->wind;
+	guint              i, k;
+
+	if (self->blows != NULL)
+		self->blows (points, velocities, n_floats, self->blows_data);
+	for (i = 0; i + 2 < n_floats; i += 3)
+	{
+		GroomV3 u = gv_add (gv_load (velocities + i), gv_load (all));
+		gfloat  at[3], near_by[3], skin[4], out[3], d, a, into;
+		GroomV3 n, along;
+
+		gv_store (velocities + i, u);
+		if (f->data == NULL || !(self->thick > 0.0f) || !(self->k[K_ROUND] > 0.0) || !(gv_dot (u, u) > 0.0f))
+			continue;
+		lrg_math3d_transform_point (self->inverse, points + i, at);
+		/* beyond the field: from its rim on */
+		for (k = 0; k < 3; k++)
+			near_by[k] = CLAMP (at[k], f->low[k], f->low[k] + ((gfloat) f->n[k] - 1.001f) * f->cell);
+		if (!field_at (f, gv_load (near_by), skin))
+			continue;
+		d = MAX (skin[3], 0.0f) + gv_len (gv_sub (gv_load (at), gv_load (near_by)));
+		for (k = 0; k < 3; k++)
+			out[k] = self->matrix[k] * skin[0] + self->matrix[4 + k] * skin[1] + self->matrix[8 + k] * skin[2];
+		n = gv_unit_or (gv_load (out), gv (0.0f, 1.0f, 0.0f));
+		a = self->thick / (self->thick + d);
+		a *= a * a * (gfloat) self->k[K_ROUND];
+		into = gv_dot (u, n);
+		along = gv_mad (u, n, -into);
+		u = gv_add (gv_scale (n, into * (1.0f - a)), gv_scale (along, 1.0f + 0.5f * a));
+		u = gv_scale (u, 1.0f - 0.7f * a * groom_smooth (0.1f, 0.6f, into / MAX (gv_len (gv_load (velocities + i)), 1e-6f)));
+		gv_store (velocities + i, u);
+	}
+}
+
 static void
 one_step (LrgGroomMotion *self,
           gdouble         dt,
@@ -1000,6 +1044,8 @@ one_step (LrgGroomMotion *self,
 	gdouble       hold, reaches;
 	gboolean      was = self->under;
 
+	if (!lrg_math3d_invert (self->matrix, self->inverse))
+		lrg_math3d_identity (self->inverse);
 	p = lrg_soft_thing_get_points (LRG_SOFT_THING (self->rods), &n);
 	v = lrg_soft_thing_get_velocities (LRG_SOFT_THING (self->rods), NULL);
 	/* somebody cut a guide: its rest is not ours any more */
@@ -1023,12 +1069,12 @@ one_step (LrgGroomMotion *self,
 	if (self->under)
 	{
 		/* in water it opens, and more of it goes through: the root of that (a guess) */
-		lrg_soft_world_set_air (self->world, WATER, self->flow);
+		lrg_soft_world_set_air (self->world, WATER, NULL);
 		lrg_soft_rods_set_drag (self->rods, width_for (self, sqrt (reaches), WATER, WATER_THICK, gv_len (gv_load (self->flow))));
 	}
 	else
 	{
-		lrg_soft_world_set_air (self->world, 1.2, self->wind);
+		lrg_soft_world_set_air (self->world, 1.2, NULL);
 		lrg_soft_rods_set_drag (self->rods, reaches > 0.0 ? width_for (self, reaches * hold, 1.2, AIR_THICK, gv_len (gv_load (self->wind))) : 0.0);
 	}
 	if (was != self->under || self->wind[0] != 0.0f || self->wind[1] != 0.0f || self->wind[2] != 0.0f)
