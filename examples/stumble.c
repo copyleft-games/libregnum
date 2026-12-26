@@ -93,9 +93,9 @@ static const struct
 };
 
 /* Where the camera stands for one, for two side by side and for three. */
-#define ONE   { 1.1f, 1.25f, 4.6f }, { 0.0f, 0.80f, 0.0f }
-#define TWO   { 6.2f, 1.45f, 0.4f }, { 0.0f, 0.80f, 0.0f }
-#define THREE { 7.6f, 1.75f, 0.6f }, { 0.0f, 1.15f, 0.0f }
+#define ONE   { 1.3f, 1.35f, 4.9f }, { 0.15f, 0.62f, 0.0f }
+#define TWO   { 6.4f, 1.55f, 0.5f }, { 0.0f, 0.62f, 0.0f }
+#define THREE { 9.0f, 2.0f, 0.7f }, { 0.0f, 1.15f, 0.0f }
 #define LOOK_SAM  "wound/shirt"
 #define LOOK_VEST "wound/vest"
 #define NOBODY { NULL, NULL, 0.0f, 0.0f, FALSE, 0.0f, DO_BALL, 0.0f, { 0.0f, 0.0f, 0.0f }, NULL, NULL, 0.0f, 0 }
@@ -123,7 +123,7 @@ static const Take takes[] = {
 	  "hall", 0.5f, 4.5f, FALSE, ONE, 1, { PUSHED (0.0f, 1.0f, 60.0f, 0.878f, 0.479f), NOBODY, NOBODY } },
 	{ "76 N s: a long stumble, and a fall", "He falls when the next foot does not get there in time. No timer and no dice. The hands go to where the ground comes.", WORKED_OUT,
 	  "hall", 0.5f, 4.5f, FALSE, ONE, 1, { PUSHED (0.0f, 1.0f, 76.0f, 1.0f, 0.0f), NOBODY, NOBODY } },
-	{ "The same push on concrete and on ice: 35 N s", "Soles of rubber: friction 0.75 on concrete, 0.05 on ice, both from the library of materials.", WORKED_OUT,
+	{ "The same push on ice and on concrete: 35 N s", "Soles of rubber: friction 0.75 on concrete, 0.05 on ice, both from the library of materials.", WORKED_OUT,
 	  "ice", 0.5f, 4.0f, FALSE, TWO, 2, { PUSHED (0.9f, 1.0f, 35.0f, 1.0f, 0.0f), PUSHED (-0.9f, 1.0f, 35.0f, 1.0f, 0.0f), NOBODY } },
 	{ "Let go 0.5, 1 and 2 m above the floor", "The legs bend and brake as hard as they are strong.", WORKED_OUT,
 	  "hall", 0.1f, 3.5f, FALSE, THREE, 3, {
@@ -159,7 +159,7 @@ typedef struct
 	guint               steps;
 	gdouble             peak;       /* N under the feet since it began */
 	gboolean            down;
-	gdouble             up_at;      /* s after it began: from hands and feet the animation goes on */
+	gdouble             up_at;      /* s after it began: on hands and feet, where the animation goes on */
 	gdouble             down_at;    /* s after it began */
 	LrgWoundTrack       track;
 	LrgLivingLoss       loss;
@@ -337,7 +337,7 @@ throw_ball (Scene       *scene,
 	const gfloat                        fast[3] = { actor->much, 0.0f, 0.0f };
 
 	g_object_set (body, "mass", 5.0f, NULL);
-	lrg_mesh_renderer_component_set_size (seen, 0.22f, 0.22f, 0.22f);
+	g_object_set (seen, "radius", 0.11f, NULL);
 	lrg_mesh_renderer_component_set_color (seen, 0.55f, 0.20f, 0.12f, 1.0f);
 	lrg_entity3d_set_position (ball, at);
 	lrg_entity3d_add_component (ball, LRG_COMPONENT (seen));
@@ -428,11 +428,9 @@ advance (Scene *scene)
 		gfloat         at[3];
 
 		if (body == NULL)
-		{
-			/* the animation has him again */
-			who->up_at = who->down && who->up_at <= 0.0 ? scene->time - scene->take->begin : who->up_at;
 			continue;
-		}
+		if (who->up_at <= 0.0 && lrg_living_body_is_on_feet (body))
+			who->up_at = scene->time - scene->take->begin;
 		who->peak = MAX (who->peak, lrg_living_body_get_foot_force (body, 0) + lrg_living_body_get_foot_force (body, 1));
 		lrg_living_body_get_balance (body, at, NULL, NULL);
 		if (scene->begun && !who->down && at[1] < 0.55f)

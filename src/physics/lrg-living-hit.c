@@ -172,6 +172,8 @@ lrg_living_body_flinch (LrgLivingBody *self,
 		chance[i] = (gfloat) g_rand_double (luck);
 	if (!(drama > 0.0f) || part < 0 || !self->awake)
 		return;
+	/* somebody may be hit in the moment physics gets them */
+	_living_read (self);
 	drama = MIN (drama, 3.0f);
 	hard = drama * (0.55f + 0.9f * chance[0]);
 	role = self->parts[part].role;
@@ -195,7 +197,7 @@ lrg_living_body_flinch (LrgLivingBody *self,
 		self->flinch.turn = fabsf (arm) > 0.4f && hard > 0.7f ? 1.2f * self->flinch.twist : 0.0f;
 	/* a step or two the way it flew, or whichever way */
 	v3_add (way, side, 0.8f * (chance[4] - 0.5f), self->flinch.drift);
-	v3_add (self->flinch.drift, self->flinch.drift, 0.17f * hard * (0.4f + chance[5]) - 1.0f, self->flinch.drift);
+	v3_add (self->flinch.drift, self->flinch.drift, 0.12f * hard * (0.4f + chance[5]) - 1.0f, self->flinch.drift);
 	self->flinch.hand = -1;
 	switch (role)
 	{

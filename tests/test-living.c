@@ -767,6 +767,52 @@ test_places (void)
 	g_assert_cmpuint (stone.fell, ==, 0);
 }
 
+/* A hand goes to the place, also when the hit comes before the first step of the body. */
+static void
+test_hand (void)
+{
+	const gfloat way[3] = { -1.0f, 0.0f, 0.0f };
+	guint        wait;
+
+	for (wait = 0; wait < 2; wait++)
+	{
+		gfloat  at[3];
+		gfloat  now[3];
+		gfloat  hand[3];
+		gfloat  off[3];
+		gdouble nearest = 9.0;
+		Man     man;
+		guint   part;
+		guint   i;
+		guint   k;
+
+		man_begin (&man, &usual);
+		if (wait)
+			man_wait (&man, 0.5);
+		part = man_part (&man, "spine");
+		lrg_dynamics_world_get_position (man.world, part, now, NULL);
+		off[0] = 0.11f;
+		off[1] = 0.0f;
+		off[2] = -0.06f;
+		for (k = 0; k < 3; k++)
+			at[k] = now[k] + off[k];
+		lrg_living_body_flinch (man.body, "spine", at, way, 1.0f, 5);
+		for (i = 0; i < 80; i++)
+		{
+			man_step (&man);
+			lrg_dynamics_world_get_position (man.world, part, now, NULL);
+			for (k = 0; k < 2; k++)
+			{
+				lrg_dynamics_world_get_position (man.world, man_part (&man, k == 0 ? "hand.L" : "hand.R"), hand, NULL);
+				nearest = MIN (nearest, hypot (hypot (hand[0] - now[0] - off[0], hand[1] - now[1] - off[1]), hand[2] - now[2] - off[2]));
+			}
+		}
+		g_test_message ("the hand comes to %.2f m from the place", nearest);
+		g_assert_cmpfloat (nearest, <, 0.2);
+		man_end (&man);
+	}
+}
+
 /* What fails, by what the bullet went through. */
 static void
 test_loss_of_track (void)
@@ -1280,6 +1326,7 @@ main (int   argc,
 	g_test_add_func ("/living/books", test_books);
 	g_test_add_func ("/living/torques", test_torques);
 	g_test_add_func ("/living/places", test_places);
+	g_test_add_func ("/living/hand", test_hand);
 	g_test_add_func ("/living/loss-of-track", test_loss_of_track);
 	g_test_add_func ("/living/weak", test_weak);
 	g_test_add_func ("/living/save", test_save);

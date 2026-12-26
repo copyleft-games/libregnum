@@ -213,18 +213,12 @@ _living_quat_from (const gfloat *turn,
 	out[3] = cosf (0.5f * angle);
 }
 
-/* ==========================================================================
- * Feeling
- * ========================================================================== */
-
-static void
-feel (LrgLivingBody *self,
-      gfloat         dt)
+/* Where every part is now, and all of them together.  Before each step, and by whoever asks
+ * between a body being made and its first one. */
+void
+_living_read (LrgLivingBody *self)
 {
 	gfloat momentum[3] = { 0.0f, 0.0f, 0.0f };
-	gfloat late[3] = { 0.0f, 0.0f, 0.0f };
-	gfloat late_at[3] = { 0.0f, 0.0f, 0.0f };
-	guint  delay;
 	guint  i;
 	guint  k;
 
@@ -255,6 +249,23 @@ feel (LrgLivingBody *self,
 		self->com[k] /= MAX (self->mass, 1e-6f);
 		self->vel[k] = momentum[k] / MAX (self->mass, 1e-6f);
 	}
+}
+
+/* ==========================================================================
+ * Feeling
+ * ========================================================================== */
+
+static void
+feel (LrgLivingBody *self,
+      gfloat         dt)
+{
+	gfloat late[3] = { 0.0f, 0.0f, 0.0f };
+	gfloat late_at[3] = { 0.0f, 0.0f, 0.0f };
+	guint  delay;
+	guint  i;
+	guint  k;
+
+	_living_read (self);
 	for (i = 0; i < self->n; i++)
 	{
 		LivingPart *part = &self->parts[i];

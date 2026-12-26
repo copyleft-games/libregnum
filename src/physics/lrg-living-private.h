@@ -300,6 +300,7 @@ G_GNUC_INTERNAL void     _living_flinch       (LrgLivingBody *self, gfloat dt);
 G_GNUC_INTERNAL void     _living_flinch_hand  (LrgLivingBody *self);
 /* --- lrg-living-rise.c --- */
 G_GNUC_INTERNAL void     _living_rise_begin   (LrgLivingBody *self);
+G_GNUC_INTERNAL void     _living_read         (LrgLivingBody *self);
 G_GNUC_INTERNAL void     _living_rise         (LrgLivingBody *self, gfloat dt);
 G_GNUC_INTERNAL gboolean _living_is_bent      (LrgLivingBody *self);
 /* --- lrg-living-balance.c again --- */

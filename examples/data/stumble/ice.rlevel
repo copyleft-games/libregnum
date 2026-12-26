@@ -11,13 +11,13 @@ materials: {living: on, weight: on, friction: on, wounds: on, bleeding: on}
 environment:
   sky: {source: equirect, path: ../liquid/day.backdrop.yaml}
   ibl: {enabled: true, resolution: 256}
-  ambient: {color: [0.40, 0.42, 0.45], intensity: 0.45}
-  render_quality: {level: photoreal, auto_exposure: false, exposure_compensation: -0.15, dynamic_resolution: false}
+  ambient: {color: [0.40, 0.42, 0.45], intensity: 0.8}
+  render_quality: {level: photoreal, auto_exposure: false, exposure_compensation: 0.9, dynamic_resolution: false}
 nodes:
   - name: Sun
     guid: f3000000-0000-4000-8000-000000000001
     transform: {location: [0, 6, 0], rotation: [-0.85, 1.05, 0]}
-    visual: {kind: light, params: {light_type: directional, cast_shadows: true, intensity: 1.0}}
+    visual: {kind: light, params: {light_type: directional, cast_shadows: true, intensity: 1.6}}
   - name: Floor
     guid: f3000000-0000-4000-8000-000000000002
     transform: {location: [0, -0.1, -6]}
