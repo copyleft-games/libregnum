@@ -358,6 +358,27 @@ on_fours (LrgLivingBody *self,
 	if (self->rise_stage == STAGE_GATHER)
 		for (i = 0; i < PROPS; i++)
 			props[i].down = FALSE;
+	/* that share of it that comes from nowhere: named, counted, and 0 when a game says so */
+	if (self->rise_help > 0.0f && self->rise_stage > STAGE_GATHER)
+	{
+		const guint two[2] = { (guint) self->role[ROLE_HIPS], (guint) self->top };
+		gfloat      pull[3];
+		gfloat      turns[3];
+
+		for (k = 0; k < 3; k++)
+		{
+			pull[k] = 0.5f * self->rise_help * force[k];
+			turns[k] = 0.5f * self->rise_help * moment[k];
+			force[k] *= 1.0f - self->rise_help;
+			moment[k] *= 1.0f - self->rise_help;
+		}
+		for (i = 0; i < 2; i++)
+		{
+			lrg_dynamics_world_apply_force (self->world, self->parts[two[i]].body, pull, NULL);
+			lrg_dynamics_world_apply_torque (self->world, self->parts[two[i]].body, turns, NULL);
+		}
+		self->rise_lifted += 2.0f * v3_length (pull) * dt;
+	}
 	share_out (self, props, force, moment);
 
 	if (g_getenv ("LIVING_DEBUG") != NULL)	/* DEBUG */
@@ -571,6 +592,7 @@ _living_rise_begin (LrgLivingBody *self)
 	self->steady = 0.0f;
 	self->rise_stage = STAGE_ROLL;
 	self->rise_flat = 0.0f;
+	self->rise_lifted = 0.0f;
 	_living_set_state (self, LRG_LIVING_RISES);
 }
 

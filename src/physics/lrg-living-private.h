@@ -129,6 +129,8 @@ struct _LrgLivingBody
 	gfloat   body_mass;                /* its own, for the strength */
 	gfloat   reaction;
 	gfloat   help;                     /* N m at most about the hips, 0 */
+	gfloat   rise_help;                /* share of holding up while getting up, 0 */
+	gfloat   rise_lifted;              /* N s of it, this time */
 	gfloat   region[LRG_LIVING_N_REGIONS];
 	gboolean awake;
 	gboolean tires;

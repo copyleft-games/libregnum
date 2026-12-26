@@ -49,7 +49,7 @@ struct _LrgLivingComponent
 	guint64             generation;
 	gboolean            on;
 	gfloat              factor;
-	gfloat              settings[6];
+	gfloat              settings[7];
 
 	LrgLivingBody      *body;      /* nullable: the animation has them */
 	LrgRagdoll         *ragdoll;
@@ -68,7 +68,7 @@ struct _LrgLivingComponent
 
 G_DEFINE_FINAL_TYPE (LrgLivingComponent, lrg_living_component, LRG_TYPE_COMPONENT)
 
-enum { SAYS_DRAMA, SAYS_REACTION, SAYS_HELP, SAYS_TIRES, SAYS_CINEMATIC, SAYS_RISES };
+enum { SAYS_DRAMA, SAYS_REACTION, SAYS_HELP, SAYS_TIRES, SAYS_CINEMATIC, SAYS_RISES, SAYS_RISE_HELP };
 
 static const struct
 {
@@ -82,7 +82,8 @@ static const struct
 	[SAYS_HELP] = { "help", "N m", 0.0, "that hold the hips upright out of nowhere, for an easier game" },
 	[SAYS_TIRES] = { "tires", "1", 1.0, "whether muscles get tired (Frey-Law, Looft, Heitsman 2012)" },
 	[SAYS_CINEMATIC] = { "cinematic", "1", 1.0, "times the momentum of a bullet; more than 1 is for films: nobody is thrown back in life (Karger and Kneubuehl 1996)" },
-	[SAYS_RISES] = { "rises", "1", 1.0, "whether who lies gets up again" }
+	[SAYS_RISES] = { "rises", "1", 1.0, "whether who lies gets up again" },
+	[SAYS_RISE_HELP] = { "rise-help", "1", 0.3, "share of holding up that comes from nowhere while somebody gets up; 0 for muscles alone, which seldom do it yet (fitted)" }
 };
 
 enum
@@ -641,7 +642,8 @@ client_pre_step (GObject          *client,
 	if (self->person != NULL)
 		g_object_get (self->person, "strength", &strength, NULL);
 	g_object_set (self->body, "strength", self->strength * self->factor * strength, "reaction-time", CLAMP (self->settings[SAYS_REACTION], 0.0f, 0.5f), "help",
-	              MAX (self->settings[SAYS_HELP], 0.0f), "tires", self->settings[SAYS_TIRES] > 0.0f, NULL);
+	              MAX (self->settings[SAYS_HELP], 0.0f), "tires", self->settings[SAYS_TIRES] > 0.0f,
+	              "rise-help", CLAMP (self->settings[SAYS_RISE_HELP], 0.0f, 1.0f), NULL);
 	{
 		const gboolean rises = self->rises && self->settings[SAYS_RISES] > 0.0f;
 		gboolean       now;

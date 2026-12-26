@@ -29,6 +29,7 @@ enum
 	PROP_BODY_MASS,
 	PROP_REACTION_TIME,
 	PROP_HELP,
+	PROP_RISE_HELP,
 	PROP_AWAKE,
 	PROP_TIRES,
 	PROP_RISES,
@@ -797,6 +798,7 @@ lrg_living_body_get_property (GObject    *object,
 	case PROP_BODY_MASS:     g_value_set_float (value, self->body_mass); break;
 	case PROP_REACTION_TIME: g_value_set_float (value, self->reaction); break;
 	case PROP_HELP:          g_value_set_float (value, self->help); break;
+	case PROP_RISE_HELP:     g_value_set_float (value, self->rise_help); break;
 	case PROP_AWAKE:         g_value_set_boolean (value, self->awake); break;
 	case PROP_TIRES:         g_value_set_boolean (value, self->tires); break;
 	case PROP_RISES:         g_value_set_boolean (value, self->rises); break;
@@ -820,6 +822,7 @@ lrg_living_body_set_property (GObject      *object,
 	case PROP_BODY_MASS:     self->body_mass = g_value_get_float (value); break;
 	case PROP_REACTION_TIME: self->reaction = g_value_get_float (value); break;
 	case PROP_HELP:          self->help = g_value_get_float (value); break;
+	case PROP_RISE_HELP:     self->rise_help = g_value_get_float (value); break;
 	case PROP_AWAKE:
 		if (self->awake != g_value_get_boolean (value))
 		{
@@ -895,6 +898,16 @@ lrg_living_body_class_init (LrgLivingBodyClass *klass)
 	 * Since: 0.38
 	 */
 	properties[PROP_HELP] = g_param_spec_float ("help", NULL, "N m from nowhere at the hips", 0.0f, 1e4f, 0.0f, rw);
+	/**
+	 * LrgLivingBody:rise-help:
+	 *
+	 * The share of holding up and levelling the trunk that comes from nowhere while
+	 * somebody pushes up from the floor.  It is no physics.  With 0 all of it goes through
+	 * hands, knees and feet, and they get up far less often.
+	 *
+	 * Since: 0.38
+	 */
+	properties[PROP_RISE_HELP] = g_param_spec_float ("rise-help", NULL, "Share of the effort of getting up that comes from nowhere", 0.0f, 1.0f, 0.0f, rw);
 	/**
 	 * LrgLivingBody:awake:
 	 *
@@ -1227,6 +1240,13 @@ lrg_living_body_get_help_used (LrgLivingBody *self)
 {
 	g_return_val_if_fail (LRG_IS_LIVING_BODY (self), 0.0f);
 	return self->help_used > 0.0f ? self->help_used / (self->help_used + self->muscles_used) : 0.0f;
+}
+
+gfloat
+lrg_living_body_get_rise_help_used (LrgLivingBody *self)
+{
+	g_return_val_if_fail (LRG_IS_LIVING_BODY (self), 0.0f);
+	return self->rise_lifted;
 }
 
 gboolean

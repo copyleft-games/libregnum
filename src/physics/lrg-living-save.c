@@ -132,6 +132,8 @@ walk (LrgLivingBody *self,
 	number (s, &self->female, 1);
 	number (s, &self->reaction, 1);
 	number (s, &self->help, 1);
+	number (s, &self->rise_help, 1);
+	number (s, &self->rise_lifted, 1);
 	number (s, self->region, LRG_LIVING_N_REGIONS);
 	WHOLE (self->awake, 0, 1);
 	WHOLE (self->tires, 0, 1);

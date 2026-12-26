@@ -401,11 +401,23 @@ LRG_AVAILABLE_IN_ALL
 gfloat lrg_living_body_get_help_used (LrgLivingBody *self);
 
 /**
+ * lrg_living_body_get_rise_help_used:
+ * @self: a #LrgLivingBody
+ *
+ * Returns: N s that came from nowhere the last time they got up
+ *   (#LrgLivingBody:rise-help); 0 without that help
+ *
+ * Since: 0.38
+ */
+LRG_AVAILABLE_IN_ALL
+gfloat lrg_living_body_get_rise_help_used (LrgLivingBody *self);
+
+/**
  * lrg_living_body_is_on_feet:
  * @self: a #LrgLivingBody
  *
- * Somebody who gets up does so with their own muscles until both soles lie flat and the
- * hands bear beside them.  There this is %TRUE, for two seconds or so, and then they lie
+ * Somebody who gets up does so with their own muscles, and what #LrgLivingBody:rise-help
+ * adds, until both soles lie flat and the hands bear beside them.  There this is %TRUE, for two seconds or so, and then they lie
  * down and try again: standing up from there is not worked out by this class.  A game
  * blends into an animation, as #LrgLivingComponent does.
  *

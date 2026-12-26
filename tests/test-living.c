@@ -226,8 +226,9 @@ man_part (Man         *man,
 #define SHOT_SLUG (0.15)
 #define SHOT_SLUG_ALLOWED (0.012)
 
-/* of 20 falls, how many get onto hands and feet by themselves: what it does today */
-#define GETS_UP (4)
+/* of 20 falls, how many get onto hands and feet with the help of 0.3: what it does today,
+ * less some; no measurement of people */
+#define GETS_UP (14)
 
 /* ==========================================================================
  * Standing and stepping
@@ -852,14 +853,18 @@ test_save (void)
 	man_end (&other);
 }
 
-/* How far those who lie get, of 20 starts from belly, back and side. */
-static void
-test_getting_up (void)
+/* pushed over in all directions: how many get onto hands and feet within 15 s */
+static guint
+get_up (gfloat   help,
+        gfloat   strength,
+        guint    n,
+        gdouble *used)
 {
 	guint up = 0;
 	guint i;
 
-	for (i = 0; i < 20; i++)
+	*used = 0.0;
+	for (i = 0; i < n; i++)
 	{
 		Man   man;
 		guint k;
@@ -867,19 +872,112 @@ test_getting_up (void)
 		man_begin (&man, &usual);
 		man_wait (&man, 0.3);
 		man_push (&man, "chest", 110.0 * cos (0.314 * i), 110.0 * sin (0.314 * i), 0.15);
-		for (k = 0; k < 900; k++)
+		man_wait (&man, 1.0);
+		g_object_set (man.body, "rise-help", help, "strength", strength, NULL);
+		for (k = 0; k < 840; k++)
 		{
 			man_step (&man);
 			if (lrg_living_body_is_on_feet (man.body))
 			{
 				up++;
+				*used += lrg_living_body_get_rise_help_used (man.body);
 				break;
 			}
 		}
+		if (help <= 0.0f)
+			g_assert_cmpfloat (lrg_living_body_get_rise_help_used (man.body), ==, 0.0f);
 		man_end (&man);
 	}
-	g_test_message ("%u of 20 got onto hands and feet within 15 s of a fall", up);
-	g_assert_cmpuint (up, >=, GETS_UP);
+	if (up > 0)
+		*used /= up;
+	return up;
+}
+
+/* Getting up: with the help a level gives most do, by muscles alone few, and who is weak
+ * does not even with it. */
+static void
+test_getting_up (void)
+{
+	gdouble     used;
+	gdouble     none;
+	const guint helped = get_up (0.3f, 1.0f, 20, &used);
+	const guint alone = get_up (0.0f, 1.0f, 20, &none);
+	const guint weak = get_up (0.3f, 0.2f, 10, &none);
+
+	g_test_message ("onto hands and feet within 14 s of a fall: %u of 20 with 0.3 of the effort from nowhere (%.0f N s), %u of 20 without, %u of 10 with a fifth of the strength", helped, used, alone, weak);
+	g_assert_cmpuint (helped, >=, GETS_UP);
+	g_assert_cmpuint (weak, <=, 1);
+}
+
+/* What is not a ball: a door that swings into him, a car, and a wave of air that takes
+ * hold of all of him at once.  Nobody gets faster than what hit him, or than the push says. */
+static void
+test_things (void)
+{
+	g_autoptr(LrgPhysicsShape) leaf = lrg_physics_shape_new_box (0.02f, 1.0f, 0.45f);
+	g_autoptr(LrgPhysicsShape) hood = lrg_physics_shape_new_box (1.8f, 0.45f, 0.85f);
+	const gfloat               here[3] = { -0.5f, 1.0f, 0.0f };
+	const gfloat               there[3] = { -3.0f, 0.75f, 0.0f };
+	const gfloat               slowly[3] = { 1.2f, 0.0f, 0.0f };
+	const gfloat               fast[3] = { 5.0f, 0.0f, 0.0f };
+	const gfloat               none[3] = { 0.0f, 0.0f, 0.0f };
+	gfloat                     v[3];
+	gfloat                     most = 0.0f;
+	Man                        man;
+	guint                      id;
+	guint                      i;
+
+	/* the door: 0.6 m at walking pace, then it stands */
+	man_begin (&man, &usual);
+	man_wait (&man, 0.5);
+	g_assert_true (lrg_dynamics_world_add_body (man.world, leaf, LRG_DYNAMICS_BODY_KINEMATIC, 0.0f, here, NULL, &id, NULL));
+	for (i = 0; i < 240; i++)
+	{
+		lrg_dynamics_world_set_linear_velocity (man.world, id, i < 36 ? slowly : none, NULL);
+		man_step (&man);
+		lrg_living_body_get_balance (man.body, NULL, v, NULL);
+		most = MAX (most, v[0]);
+	}
+	g_test_message ("a door at 1.2 m/s: he gets %.2f m/s, %u steps, %s", most, lrg_living_body_get_n_steps (man.body), man_height (&man) > 0.7 ? "stays up" : "falls");
+	g_assert_cmpfloat (most, >, 0.3f);
+	g_assert_cmpfloat (most, <, 2.0f);
+	g_assert_cmpuint (lrg_living_body_get_n_steps (man.body), >, 0);
+	man_end (&man);
+
+	/* the car: 1200 kg at 18 km/h */
+	man_begin (&man, &usual);
+	man_wait (&man, 0.5);
+	g_assert_true (lrg_dynamics_world_add_body (man.world, hood, LRG_DYNAMICS_BODY_DYNAMIC, 1200.0f, there, NULL, &id, NULL));
+	lrg_dynamics_world_set_body_material (man.world, id, 0.0f, 0.0f, NULL);
+	lrg_dynamics_world_set_linear_velocity (man.world, id, fast, NULL);
+	for (most = 0.0f, i = 0; i < 180; i++)
+	{
+		man_step (&man);
+		lrg_living_body_get_balance (man.body, NULL, v, NULL);
+		most = MAX (most, sqrtf (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]));
+	}
+	g_test_message ("a car at 5 m/s: he gets %.2f m/s", most);
+	g_assert_cmpfloat (most, >, 2.0f);
+	g_assert_cmpfloat (most, <, 7.0f);
+	g_assert_cmpfloat (man_height (&man), <, 0.6);
+	man_end (&man);
+
+	/* a wave: 1 N s for each kilogram, everywhere at once */
+	man_begin (&man, &usual);
+	man_wait (&man, 0.5);
+	for (i = 0; i < lrg_ragdoll_get_part_count (man.ragdoll); i++)
+	{
+		const guint  part = lrg_ragdoll_get_body (man.ragdoll, i);
+		const gfloat one[3] = { lrg_dynamics_world_get_mass (man.world, part), 0.0f, 0.0f };
+
+		lrg_dynamics_world_apply_impulse (man.world, part, one, NULL, NULL);
+	}
+	lrg_living_body_get_balance (man.body, NULL, v, NULL);
+	g_assert_cmpfloat_with_epsilon (v[0], 1.0f, 0.05f);
+	man_wait (&man, 2.0);
+	g_test_message ("a wave of 1 m/s: %u steps, %s", lrg_living_body_get_n_steps (man.body), man_height (&man) > 0.7 ? "stays up" : "falls");
+	g_assert_true (lrg_living_body_get_n_steps (man.body) > 0 || man_height (&man) < 0.7);
+	man_end (&man);
 }
 
 /* ==========================================================================
@@ -1120,6 +1218,7 @@ main (int   argc,
 	g_test_add_func ("/living/weak", test_weak);
 	g_test_add_func ("/living/save", test_save);
 	g_test_add_func ("/living/getting-up", test_getting_up);
+	g_test_add_func ("/living/things", test_things);
 	g_test_add_func ("/living/level", test_level);
 	g_test_add_func ("/living/level/strike", test_level_strike);
 	g_test_add_func ("/living/cost", test_cost);
