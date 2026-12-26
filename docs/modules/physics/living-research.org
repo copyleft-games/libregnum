@@ -135,7 +135,7 @@ That last pair decides it. For 75 kg and 1.76 m it is 175 N m against 89, and th
 :PROPERTIES:
 :CUSTOM_ID: living-research-pushes
 :END:
-21 adults of 20 to 38 years stood still and were pushed at the shoulder with a pole, from five sides, 1260 times; force, direction and 45 marks on the body were recorded. /Data: T. Chatagnon et al. 2023, [[https://doi.org/10.1016/j.jbiomech.2023.111703][J Biomech]], [[https://doi.org/10.5281/zenodo.10512652][Zenodo 10512652]], CC BY 4.0; what follows was worked out from it here./ The balance was tuned against 1046 of these pushes, each with its own direction, strength per kilogram and course over time, and with =dynamics= on; people and ours were measured by the same rules. The table is of all of them, of which 116 were in the score.
+21 adults of 20 to 38 years stood still and were pushed at the shoulder with a pole, from five sides, 1260 times; force, direction and 45 marks on the body were recorded. /Data: T. Chatagnon et al. 2023, [[https://doi.org/10.1016/j.jbiomech.2023.111703][J Biomech]], [[https://doi.org/10.5281/zenodo.10512652][Zenodo 10512652]], CC BY 4.0; what follows was worked out from it here./ The balance was tuned against 1046 of these pushes, each with its own direction, strength per kilogram and course over time, and with =dynamics= on; people and ours were measured by the same rules. The table is of all of them: the last search was scored on 116, earlier ones drew from all, so it is no test on pushes never seen.
 
 *It holds for pushes of 0.2 to 0.9 N s/kg that last about 0.55 s.* What is harder, or a blow, no recording was there for.
 

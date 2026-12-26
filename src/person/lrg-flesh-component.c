@@ -94,10 +94,17 @@ struct _LrgFleshComponent
 	gboolean            failed;
 	gfloat              settings[N_SAYS];
 	LrgPersonComponent *person;      /* weak */
-	LrgFlesh           *flesh;
+	/* Two of them, for what is drawn must not change what is worked out.  Before physics takes them
+	 * over the flesh of somebody only has to look right, and only while somebody looks; physics
+	 * begins with its own, which nothing but physics ever touched. */
+	LrgFlesh           *flesh;       /* the one of the two that counts now */
+	LrgFlesh           *looks;       /* while the animation has them */
+	LrgFlesh           *bears;       /* while physics has them */
+	gboolean            kept;        /* bears is as a save had it */
+	gboolean            carried;     /* cloth lay on it: it is worked out whether it is seen or not */
 	LrgRig             *rig;         /* only compared */
 	gboolean            physical;
-	gfloat              tense[LRG_LIVING_N_REGIONS + 3];
+	gfloat              tense[2][LRG_LIVING_N_REGIONS + 3];     /* of looks and of bears */
 	gfloat              unseen;      /* s */
 	gfloat              distance;
 	SkinLevel           levels[LRG_PERSON_LEVELS];
@@ -306,7 +313,10 @@ drop_flesh (LrgFleshComponent *self)
 	}
 	for (i = 0; i < LRG_PERSON_LEVELS; i++)
 		forget_level (&self->levels[i]);
-	g_clear_object (&self->flesh);
+	self->flesh = NULL;
+	g_clear_object (&self->looks);
+	g_clear_object (&self->bears);
+	self->carried = FALSE;
 	g_clear_pointer (&self->palette, g_free);
 	self->rig = NULL;
 	self->physical = FALSE;
@@ -351,7 +361,8 @@ tell_settings (LrgFleshComponent *self)
 
 		if (i == FLESH_STIFFNESS && factor > 0.0)
 			value /= factor;
-		(void) lrg_flesh_set_setting (self->flesh, of[i].name, value);
+		(void) lrg_flesh_set_setting (self->looks, of[i].name, value);
+		(void) lrg_flesh_set_setting (self->bears, of[i].name, value);
 	}
 }
 
@@ -421,9 +432,37 @@ tell_tension (LrgFleshComponent *self,
 				want = MAX (want, _lrg_living_body_get_effort (body, works[i].bones[k]));
 		else if (!limp)
 			want = self->settings[SAYS_IDLE];
-		self->tense[i] += share * (want - self->tense[i]);
-		lrg_flesh_set_tension (self->flesh, works[i].region, self->tense[i]);
+		self->tense[self->physical][i] += share * (want - self->tense[self->physical][i]);
+		lrg_flesh_set_tension (self->flesh, works[i].region, self->tense[self->physical][i]);
 	}
+}
+
+/* muscles as in somebody who stands about: from here on it goes the same way, whatever was before */
+static void
+begin_tension (LrgFleshComponent *self,
+               guint              which)
+{
+	guint i;
+
+	for (i = 0; i < G_N_ELEMENTS (works); i++)
+		self->tense[which][i] = self->tension >= 0.0f ? self->tension : self->settings[SAYS_IDLE];
+}
+
+/* physics takes them over, or gives them back */
+static void
+pass_on (LrgFleshComponent *self,
+         gboolean           physical)
+{
+	if (self->physical == physical || self->flesh == NULL)
+		return;
+	self->physical = physical;
+	self->flesh = physical ? self->bears : self->looks;
+	if (!self->kept)
+		lrg_flesh_settle (self->flesh);
+	self->kept = FALSE;
+	begin_tension (self, physical);
+	if (self->ground != NULL)
+		_lrg_person_skin_set_flesh (self->ground, self->flesh);
 }
 
 /* ==========================================================================
@@ -633,6 +672,13 @@ _lrg_flesh_component_hold_cloth (LrgWorld3D *world,
 			is_near = (&root.position_x)[k] > low[k] - 2.2f && (&root.position_x)[k] < high[k] + 2.2f;
 		if (is_near && ensure_ground (self) != NULL && self->beds_at != lrg_world3d_get_fixed_time (world))
 			find_beds (self);
+		if (is_near && self->ground != NULL && !self->carried)
+		{
+			/* from now on physics reads it: it begins at rest, and goes on unseen */
+			self->carried = TRUE;
+			lrg_flesh_settle (self->looks);
+			begin_tension (self, 0);
+		}
 		self->carries = is_near && self->ground != NULL &&
 		                _lrg_person_skin_hold (self->ground, cloth, (gfloat) (lrg_world3d_get_fixed_time (world) - self->posed_at) + step);
 		if (self->carries)
@@ -692,22 +738,26 @@ ensure_flesh (LrgFleshComponent *self)
 	if (self->failed)
 		return FALSE;
 	g_object_get (person, "body-mass", &mass, NULL);
-	self->flesh = lrg_flesh_new (rig, self->build_mass > 0.0f ? self->build_mass : mass, self->female, &error);
-	if (self->flesh == NULL)
+	self->looks = lrg_flesh_new (rig, self->build_mass > 0.0f ? self->build_mass : mass, self->female, &error);
+	if (self->looks != NULL)
+		self->bears = lrg_flesh_new (rig, self->build_mass > 0.0f ? self->build_mass : mass, self->female, &error);
+	if (self->bears == NULL)
 	{
+		g_clear_object (&self->looks);
 		self->failed = TRUE;
 		g_warning ("flesh3d: %s", error->message);
 		return FALSE;
 	}
-	self->flesh->is_own = is_own;
-	self->flesh->own_data = self;
+	self->flesh = self->looks;
+	self->looks->is_own = self->bears->is_own = is_own;
+	self->looks->own_data = self->bears->own_data = self;
 	self->rig = rig;
 	self->person = person;
 	g_object_add_weak_pointer (G_OBJECT (person), (gpointer *) &self->person);
 	self->palette = g_new0 (gfloat, 16 * lrg_rig_get_n_bones (rig));
 	tell_settings (self);
 	if (self->world != NULL && lrg_substance_part_is_on (G_OBJECT (entity), "soft"))
-		lrg_flesh_set_soft_world (self->flesh, lrg_soft_world_get_for_level (self->world));
+		lrg_flesh_set_soft_world (self->bears, lrg_soft_world_get_for_level (self->world));
 	_lrg_person_component_set_skin (person, &skin_class, self);
 	if (self->world != NULL)
 	{
@@ -722,8 +772,10 @@ ensure_flesh (LrgFleshComponent *self)
 	}
 	if (self->past != NULL)
 	{
-		if (!lrg_flesh_load (self->flesh, self->past, &error))
+		if (!lrg_flesh_load (self->looks, self->past, &error) || !lrg_flesh_load (self->bears, self->past, &error))
 			g_warning ("flesh3d: %s", error->message);
+		else
+			self->kept = TRUE;
 		g_clear_pointer (&self->past, g_bytes_unref);
 	}
 	return TRUE;
@@ -754,8 +806,8 @@ client_pre_step (GObject          *client,
 	ragdoll = body != NULL ? lrg_living_body_get_ragdoll (body) : lrg_person_component_get_ragdoll (self->person);
 	if (ragdoll != NULL && lrg_ragdoll_get_world (ragdoll) == NULL)
 		ragdoll = NULL;
-	lrg_flesh_set_ragdoll (self->flesh, ragdoll);
-	self->physical = ragdoll != NULL;
+	pass_on (self, ragdoll != NULL);
+	lrg_flesh_set_ragdoll (self->bears, ragdoll);
 	if (!self->physical)
 		return;
 	tell_tension (self, body, body == NULL, dt);
@@ -797,7 +849,7 @@ skin_moved (LrgPersonComponent *person,
 	self->unseen += delta;
 	if (self->flesh == NULL || entity == NULL || delta <= 0.0f)
 		return;
-	if (!self->physical && (self->unseen > UNSEEN || self->distance > self->settings[SAYS_FAR]))
+	if (!self->physical && !self->carried && (self->unseen > UNSEEN || self->distance > self->settings[SAYS_FAR]))
 	{
 		if (self->unseen - delta <= UNSEEN)
 			lrg_flesh_settle (self->flesh);
@@ -1128,7 +1180,10 @@ lrg_flesh_component_hit (LrgFleshComponent *self,
 	/* a finger or the forehead has none */
 	if (least > 0.12f * 0.12f)
 		return FALSE;
+	/* a hit may be what makes physics take them */
 	lrg_flesh_hit (self->flesh, place, push);
+	if (!self->physical)
+		lrg_flesh_hit (self->bears, place, push);
 	return TRUE;
 }
 
@@ -1156,11 +1211,17 @@ lrg_flesh_component_load (LrgFleshComponent  *self,
 	if (g_bytes_get_size (data) == 0)
 	{
 		if (self->flesh != NULL)
-			lrg_flesh_settle (self->flesh);
+		{
+			lrg_flesh_settle (self->looks);
+			lrg_flesh_settle (self->bears);
+		}
 		return TRUE;
 	}
 	if (self->flesh != NULL)
-		return lrg_flesh_load (self->flesh, data, error);
+	{
+		self->kept = lrg_flesh_load (self->looks, data, error) && lrg_flesh_load (self->bears, data, error);
+		return self->kept;
+	}
 	self->past = g_bytes_ref (data);
 	return TRUE;
 }

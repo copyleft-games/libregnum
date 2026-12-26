@@ -52,6 +52,9 @@ void         _lrg_person_skin_set_beds (PersonSkin    *self,
 /* Gives each vertex of @cloth that is near the ground it has, for a step that ends @ahead s
  * after the pose.  FALSE: it is nowhere near. */
 G_GNUC_INTERNAL
+void         _lrg_person_skin_set_flesh (PersonSkin   *self,
+                                         LrgFlesh       *flesh);
+G_GNUC_INTERNAL
 gboolean     _lrg_person_skin_hold    (PersonSkin     *self,
                                        LrgCloth       *cloth,
                                        gfloat          ahead);
