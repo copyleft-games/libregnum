@@ -713,7 +713,7 @@ test_saving_thinner (void)
 	text_b = lrg_heating_save (b);
 	g_assert_cmpstr (text_a, ==, text_b);
 
-	saved = g_variant_ref_sink (g_variant_parse (G_VARIANT_TYPE ("(sduuadad)"), text, NULL, NULL, NULL));
+	saved = g_variant_parse (G_VARIANT_TYPE ("(sduuadad)"), text, NULL, NULL, NULL);
 	for (i = 0; i < 2; i++)
 	{
 		const gchar         *kind;

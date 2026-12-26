@@ -749,6 +749,10 @@ test_gone_from_sight (void)
 		g_test_skip ("no window");
 		return;
 	}
+	/* in a folder of its own: work of the test before may hold its person for a moment yet,
+	 * and somebody of the same file is shared as long as anyone has them */
+	drop_files ();
+	make_files ();
 	write_person (TRUE);
 	for (i = 0; i < 5; i++)
 	{
