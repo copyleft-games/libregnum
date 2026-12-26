@@ -13,6 +13,8 @@
 #include <math.h>
 #include <string.h>
 
+#include "lrg-coat-private.h"
+#include "../groom/lrg-groom-motion-private.h"
 #include "lrg-ballistics-private.h"
 #include "lrg-substance-parts.h"
 #include "lrg-make-level-private.h"
@@ -141,7 +143,10 @@ static const struct
 	{ "bending", "what is bent goes by real laws: rubber stretches in a curve, wood crumples, tempered glass has a pressed skin", "sections laws" },
 	{ "ballistics", "what flies keeps its balance or turns over, and glances off what it meets at a slant", "ricochet ricochets glancing yaw keyholing bullets" },
 	{ "striking", "two that strike each other share one blow; nails and stakes can be driven", "strike strikes blows hammering nailing" },
-	{ "soft", "what gives springs back or stays bent: rods, springs, cushions, balls", "springs spring rods cushions elastic softbody" }
+	{ "coats", "hair, fur, wool and feathers keep water out or let it in, clump, get heavy, drip and dry", "coat fur feathers wool plumage" },
+	{ "strands", "hair, manes and tails near by swing by the soft solver; the others follow", "hair mane tail guides" },
+	{ "soft", "what gives springs back or stays bent: rods, springs, cushions, balls", "springs spring rods cushions elastic softbody" },
+	{ "living", "people brace, stumble, catch themselves and get up", "balance ragdolls stumbling" }
 };
 
 /* What each costs a game, for whoever switches it on: from the tables "Speed" and "Cost"
@@ -171,7 +176,10 @@ static const struct
 	{ "bending", "nothing in a level that runs; a plate or a beam that is worked out takes up to twice as long" },
 	{ "ballistics", "2 us for 100 m of a bullet its spin holds, some 350 for one that turns over; 1 to 50 us for each thing it glances off; nothing while nobody shoots" },
 	{ "striking", "5 to 13 us for a blow between two things, 40 for one on a nail, a millisecond more when somebody hears it; a look at what is near each nail" },
-	{ "soft", "some 90 us a step for a strand of 16 pieces that moves, 2 ms for a cushion of 100 cubes that a crate lands on, shared by up to eight threads; 0.2 to 0.4 us for a spring; what is at rest next to nothing" }
+	{ "coats", "20 us a step for a wet coat of 256 spots, 80 for 1024; a dry one next to nothing; what looks different is drawn anew, 0.1 to 1 ms for a patch" },
+	{ "strands", "120 guides 3 to 5 ms a step while they move, beside other work, a third less beyond 3 m, asleep 0.2 ms, and half a second to 1.5 s once to come to rest; what follows them is moved on the card" },
+	{ "soft", "some 90 us a step for a strand of 16 pieces that moves, 2 ms for a cushion of 100 cubes that a crate lands on, shared by up to eight threads; 0.2 to 0.4 us for a spring; what is at rest next to nothing" },
+	{ "living", "a look at what is near them; some 60 us a step for each who is pushed, stumbles or gets up, solver and all; 3 standing at rest" }
 };
 
 static KnownPart *
@@ -207,6 +215,8 @@ ensure_known (void)
 	_lrg_make_know_parts ();
 	_lrg_ballistics_know ();
 	_lrg_strike_know ();
+	_lrg_coat_know ();
+	_lrg_groom_motion_know ();
 	/* a file may name them before anything has a weight */
 	_lrg_weight_settings_register_parts ();
 	for (i = 0; i < G_N_ELEMENTS (engine_costs); i++)
@@ -310,6 +320,8 @@ lrg_substance_part_list_settings (const gchar *part)
 
 	g_return_val_if_fail (part != NULL, NULL);
 	enter ();
+	/* before a name is looked up: it may not be a word yet */
+	ensure_known ();
 	p = find_known (g_quark_try_string (part));
 	for (i = 0; p != NULL && i < p->settings->len; i++)
 		g_strv_builder_add (names, g_quark_to_string (((KnownSetting *) g_ptr_array_index (p->settings, i))->name));
@@ -325,6 +337,8 @@ lrg_substance_part_describe (const gchar *part,
 
 	g_return_val_if_fail (part != NULL, NULL);
 	enter ();
+	/* before a name is looked up: it may not be a word yet */
+	ensure_known ();
 	if (setting == NULL)
 	{
 		const KnownPart *p = find_known (g_quark_try_string (part));
@@ -365,6 +379,8 @@ lrg_substance_part_describe_cost (const gchar *part)
 
 	g_return_val_if_fail (part != NULL, NULL);
 	enter ();
+	/* before a name is looked up: it may not be a word yet */
+	ensure_known ();
 	p = find_known (g_quark_try_string (part));
 	text = p != NULL ? g_strdup (p->cost) : NULL;
 	g_rec_mutex_unlock (&lock);

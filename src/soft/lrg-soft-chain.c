@@ -161,6 +161,41 @@ look_at_piece (const gdouble *x1,
 
 /* ==== getting ready ==== */
 
+#define FOLDS (2.0)         /* radians between two nodes */
+#define MOST_BENT (2.4)     /* that may stay */
+
+/* Between two nodes a strand cannot be folded: at half a turn the way between them would jump
+ * to the other side.  Up to 2 rad (or half a radian more than it is bent at rest) there is nothing; from
+ * there it gets harder without end: U = c / l (angle - from)^3 / (pi - angle).  Thin hair in a
+ * gust gets there, a wire that bends as wires do does not.  Gives U l / c, and its first and
+ * second derivative. */
+static inline gdouble
+find_fold (const LrgSoftRods *self,
+           guint              piece,
+           gdouble            angle,
+           gdouble           *out_first,
+           gdouble           *out_second)
+{
+	const gdouble *made = self->made + 6 * piece, *set = self->set + 6 * piece;
+	const gdouble  rest[3] = { made[3] + set[3], made[4] + set[4], made[5] + set[5] };
+	const gdouble  from = CLAMP (soft_length (rest) * self->length[piece] + 0.5, FOLDS, 2.9);
+	const gdouble  over = angle - from, left = MAX (G_PI - angle, 1e-6), by = over / left;
+
+	*out_first = *out_second = 0.0;
+	if (over <= 0.0)
+		return 0.0;
+	*out_first = over * by * (3.0 + by);
+	*out_second = 2.0 * by * (3.0 + by * (3.0 + by));
+	return over * over * by;
+}
+
+static inline gdouble
+find_fold_firmness (const LrgSoftRods *self,
+                    guint              piece)
+{
+	return MAX (self->stiff[6 * piece + 3], MAX (self->stiff[6 * piece + 4], self->stiff[6 * piece + 5]));
+}
+
 /* of the section half way along a piece: area and moments; [0] and [1] about x and y,
  * [2] about its own line */
 static void
@@ -318,6 +353,68 @@ _lrg_soft_strand_follow (LrgSoftRods    *self,
 	}
 }
 
+/* The places by the turns and by how each piece was stretched, from the end that is held. */
+static void
+string_up (LrgSoftRods      *self,
+           const SoftStrand *strand)
+{
+	const guint    last = strand->first + strand->n - 1u;
+	const gboolean back = strand->hold[0].how == LRG_SOFT_HOLD_FREE && strand->hold[1].how != LRG_SOFT_HOLD_FREE;
+	guint          i, k;
+
+	for (i = 0; i < strand->n - 1u; i++)
+	{
+		const guint   piece = back ? last - 1u - i : strand->first + i;
+		const guint   from = back ? piece + 1u : piece, to = back ? piece : piece + 1u;
+		const gdouble way = back ? -self->length[piece] : self->length[piece];
+		Piece         p;
+		gdouble       d[3];
+
+		look_at_piece (self->x + 3 * from, self->q + 4 * piece, self->x + 3 * from, self->q + 4 * piece + 4, self->length[piece], &p);
+		soft_matrix_apply (p.turn, self->strain1 + 6 * piece, d);
+		for (k = 0; k < 3; k++)
+			self->x[3 * to + k] = self->x[3 * from + k] + way * d[k];
+	}
+}
+
+/* Where to begin: gone on as it went, the same with its pieces as long as they were, or where it
+ * was, only that taken along by what holds it.  What is least is nearest to the end. */
+static void
+find_guess (LrgSoftRods    *self,
+            SoftStrand     *strand,
+            const SoftStep *step)
+{
+	const guint         n = strand->n, first = strand->first;
+	g_autofree gdouble *kept = g_new (gdouble, 7 * n);
+	gdouble             least = _lrg_soft_strand_potential (self, strand, step);
+	guint               pass;
+
+	memcpy (kept, self->x + 3 * first, 3 * n * sizeof *kept);
+	memcpy (kept + 3 * n, self->q + 4 * first, 4 * n * sizeof *kept);
+	for (pass = 0; pass < 2; pass++)
+	{
+		gdouble now;
+
+		if (pass == 1)
+		{
+			memcpy (self->x + 3 * first, self->x1 + 3 * first, 3 * n * sizeof *kept);
+			memcpy (self->q + 4 * first, self->q1 + 4 * first, 4 * n * sizeof *kept);
+			_lrg_soft_strand_follow (self, strand, step);
+		}
+		string_up (self, strand);
+		_lrg_soft_strand_follow (self, strand, step);
+		now = _lrg_soft_strand_potential (self, strand, step);
+		if (now < least)
+		{
+			least = now;
+			memcpy (kept, self->x + 3 * first, 3 * n * sizeof *kept);
+			memcpy (kept + 3 * n, self->q + 4 * first, 4 * n * sizeof *kept);
+		}
+	}
+	memcpy (self->x + 3 * first, kept, 3 * n * sizeof *kept);
+	memcpy (self->q + 4 * first, kept + 3 * n, 4 * n * sizeof *kept);
+}
+
 void
 _lrg_soft_strand_predict (LrgSoftRods    *self,
                           SoftStrand     *strand,
@@ -327,6 +424,7 @@ _lrg_soft_strand_predict (LrgSoftRods    *self,
 	/* how long this step is by the one before: what was before is moved there */
 	const gdouble other = strand->h > 0.0 ? step->h / strand->h : 1.0;
 	const gdouble third = other / 3.0;
+	gdouble       wild = 0.0;
 	guint         i, k;
 
 	strand->h = step->h;
@@ -361,7 +459,9 @@ _lrg_soft_strand_predict (LrgSoftRods    *self,
 		for (k = 0; k < 3; k++)
 		{
 			more[k] = step->first ? step->gravity[k] : (v[k] - v1[k]) * other / step->h;
-			more_w[k] = step->first ? 0.0 : (w[k] - w1[k]) * other / step->h;
+			/* how the spin of a thin strand changed says nothing: it weighs next to nothing
+			 * about itself.  To go on with that folded some (measured) */
+			more_w[k] = 0.0;
 		}
 		memcpy (x1, x, 3 * sizeof *x1);
 		memcpy (q1, q, 4 * sizeof *q1);
@@ -372,9 +472,14 @@ _lrg_soft_strand_predict (LrgSoftRods    *self,
 			x[k] = xs[k] + b * (vh[k] + b * more[k]);
 			turn[k] = b * (wh[k] + b * more_w[k]);
 		}
+		wild = MAX (wild, MAX (soft_length (turn), b * b * soft_length (more) / self->length[i + 1u < strand->first + strand->n ? i : i - 1u]));
 		memcpy (q, qs, 4 * sizeof *q);
 		soft_quat_turn (q, turn);
 	}
+	/* one that is nearly folded somewhere has to be led round that, however slowly it goes */
+	strand->folds = FALSE;
+	for (i = strand->first; i + 1u < strand->first + strand->n; i++)
+		strand->folds = strand->folds || self->length[i] * soft_length (self->strain + 6 * i + 3) > FOLDS;
 	/* how it was strained, by the same differences */
 	for (i = strand->first; i + 1u < strand->first + strand->n; i++)
 	{
@@ -389,6 +494,22 @@ _lrg_soft_strand_predict (LrgSoftRods    *self,
 		}
 	}
 	_lrg_soft_strand_follow (self, strand, step);
+	/* one that sways goes on as it went */
+	if (wild > SOFT_WILD || strand->folds)
+		find_guess (self, strand, step);
+}
+
+/* the third axis of a node: the way along the strand */
+static inline void
+get_way (const gdouble *q,
+         gdouble       *out)
+{
+	gdouble r[9];
+
+	soft_quat_to_matrix (q, r);
+	out[0] = r[2];
+	out[1] = r[5];
+	out[2] = r[8];
 }
 
 /* a += by (c c^T) or so: small sums that are needed often */
@@ -464,10 +585,10 @@ _lrg_soft_strand_assemble (LrgSoftRods    *self,
 		}
 		if (across > 0.0)
 		{
-			const gdouble way[3] = { r[2], r[5], r[8] };
-			gdouble       wind[3];
-			gdouble       with;
+			/* the way it had when the substep began: what brakes it is worked out for that */
+			gdouble way[3], wind[3], with;
 
+			get_way (self->q1 + 4 * i, way);
 			for (k = 0; k < 3; k++)
 				wind[k] = (x[k] - xs[k]) / step->b - self->air[3 * i + k];
 			with = soft_dot (wind, way);
@@ -489,7 +610,7 @@ _lrg_soft_strand_assemble (LrgSoftRods    *self,
 		gdouble        s[6], pull[3], bend[3], arm[3], axis[3], twist[3];
 		gdouble        a[9], m[2][9], am[2][9], mam[3][9], w[9], rs[9];
 		guint          n;
-		gdouble        spread, tight, stay, t[3], size;
+		gdouble        spread, tight, stay, t[3], size, fold[2];
 
 		look_at_piece (self->x + 3 * i, self->q + 4 * i, self->x + 3 * i + 3, self->q + 4 * i + 4, l, &p);
 		for (k = 0; k < 6; k++)
@@ -499,6 +620,10 @@ _lrg_soft_strand_assemble (LrgSoftRods    *self,
 			s[k] = c[k] * (p.strain[k] - rest + slow * (p.strain[k] - self->strain[6 * i + k]));
 			self->stress[6 * i + k] = s[k];
 		}
+		(void) find_fold (self, i, p.angle, &fold[0], &fold[1]);
+		if (fold[0] > 0.0)
+			for (k = 0; k < 3; k++)
+				s[3 + k] += find_fold_firmness (self, i) / l * fold[0] * p.axis[k];
 		/* forces */
 		soft_matrix_apply (p.turn, s, pull);
 		spread = p.angle < 1e-4 ? 1.0 + p.angle * p.angle / 24.0 : 0.5 * p.angle / sin (0.5 * p.angle);
@@ -528,6 +653,10 @@ _lrg_soft_strand_assemble (LrgSoftRods    *self,
 				a[3 * k + j] = a[3 * j + k] = stay * (p.turn[3 * k] * c[0] * p.turn[3 * j] + p.turn[3 * k + 1] * c[1] * p.turn[3 * j + 1] + p.turn[3 * k + 2] * c[2] * p.turn[3 * j + 2]);
 				w[3 * k + j] = w[3 * j + k] = stay * (rs[3 * k] * c[3] * rs[3 * j] + rs[3 * k + 1] * c[4] * rs[3 * j + 1] + rs[3 * k + 2] * c[5] * rs[3 * j + 2]);
 			}
+		if (fold[0] > 0.0)
+			for (k = 0; k < 3; k++)
+				for (j = 0; j < 3; j++)
+					w[3 * k + j] += find_fold_firmness (self, i) * (fold[1] * axis[k] * axis[j] + fold[0] / p.angle * spread * spread * ((k == j ? 1.0 : 0.0) - axis[k] * axis[j]));
 		/* what the turns of its two nodes do to it: M v = d x tm, one for each node, and
 		 * A M.  The small part with the tangent is not small beside bending: a piece is ten
 		 * thousand times as stiff along itself. */
@@ -935,6 +1064,69 @@ _lrg_soft_strand_port_back (const LrgSoftRods *self,
 	}
 }
 
+gdouble
+_lrg_soft_strand_get_fold (const LrgSoftRods *self,
+                           guint              piece)
+{
+	const gdouble l = self->length[piece];
+	gdouble       slope[2];
+
+	return find_fold_firmness (self, piece) / l * find_fold (self, piece, l * soft_length (self->strain + 6 * piece + 3), &slope[0], &slope[1]);
+}
+
+gdouble
+_lrg_soft_strand_potential (const LrgSoftRods *self,
+                            const SoftStrand  *strand,
+                            const SoftStep    *step)
+{
+	const guint   first = strand->first, end = strand->first + strand->n;
+	const gdouble slow = step->damping * self->numbers.damping / sqrt (MAX (strand->pace, 1e-12)) / step->b;
+	gdouble       all = 0.0;
+	guint         i, k;
+
+	for (i = first; i < end; i++)
+	{
+		const gdouble *x = self->x + 3 * i, *xs = self->xs + 3 * i;
+		const gdouble  l = 0.5 * ((i > first ? self->length[i - 1u] : 0.0) + (i + 1u < end ? self->length[i] : 0.0));
+		const gdouble  across = self->drags[2 * i], along = self->drags[2 * i + 1];
+		gdouble        r[9], turn[3], back[3], wind[3], along_it[3], off = 0.0, spin = 0.0, blow = 0.0, with = 0.0;
+
+		soft_quat_to_matrix (self->q + 4 * i, r);
+		soft_quat_between (self->q + 4 * i, self->qs + 4 * i, turn);
+		get_way (self->q1 + 4 * i, along_it);
+		for (k = 0; k < 3; k++)
+		{
+			const gdouble way = x[k] - xs[k];
+
+			off += pow (way - step->b * self->vh[3 * i + k], 2.0);
+			all -= (self->mass[i] * step->gravity[k] + l * self->force[3 * i + k]) * way;
+			turn[k] -= step->b * self->wh[3 * i + k];
+			wind[k] = way / step->b - self->air[3 * i + k];
+			blow += wind[k] * wind[k];
+			with += wind[k] * along_it[k];
+		}
+		soft_matrix_apply_back (r, turn, back);
+		for (k = 0; k < 3; k++)
+			spin += self->turns[3 * i + k] * back[k] * back[k];
+		all += 0.5 * (self->mass[i] * off + spin) / (step->b * step->b) + 0.5 * step->b * (across * blow + (along - across) * with * with);
+	}
+	for (i = first; i + 1u < end; i++)
+	{
+		Piece   p;
+		gdouble fold[2];
+
+		look_at_piece (self->x + 3 * i, self->q + 4 * i, self->x + 3 * i + 3, self->q + 4 * i + 4, self->length[i], &p);
+		all += find_fold_firmness (self, i) / self->length[i] * find_fold (self, i, p.angle, &fold[0], &fold[1]);
+		for (k = 0; k < 6; k++)
+		{
+			const gdouble rest = (k >= 3 ? strand->curl : 1.0) * self->made[6 * i + k] + self->set[6 * i + k];
+
+			all += 0.5 * self->length[i] * self->stiff[6 * i + k] * (pow (p.strain[k] - rest, 2.0) + slow * pow (p.strain[k] - self->strain[6 * i + k], 2.0));
+		}
+	}
+	return all;
+}
+
 /* The solution is a linear one.  Taken as it is, each piece that turns would get longer by
  * the square of that, and a hair is ten thousand times as stiff along itself as across: it
  * would fly apart.  So nodes turn as they are told, each piece is stretched as the solution
@@ -1107,6 +1299,12 @@ let_yield (LrgSoftRods      *self,
 	much = step->yielding * (1.0 - 1.0 / sqrt (much));
 	for (k = 2; k < 6; k++)
 		self->set[6 * i + k] += much * gone[k];
+	/* no blow presses it to less than half its length for good, or bends it round within one
+	 * piece: what is beyond that has to spring back */
+	self->set[6 * i + 2] = CLAMP (self->set[6 * i + 2], -0.5, 1.0);
+	much = soft_length (self->set + 6 * i + 3) * self->length[i];
+	for (k = 3; k < 6 && much > MOST_BENT; k++)
+		self->set[6 * i + k] *= MOST_BENT / much;
 	/* and tears when what stayed is more than it can bear */
 	if (hypot (self->set[6 * i + 3] , self->set[6 * i + 4] * strand->flat) * radius + fabs (self->set[6 * i + 2]) > m->strain)
 	{

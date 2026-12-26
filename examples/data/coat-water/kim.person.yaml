@@ -1,0 +1,18 @@
+# kim.person.yaml - examples/strands.c
+#
+# Copyright 2026 Ben Doty
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Alex of photoreal-game without cap and scarf, and with hair down to the chin.
+version: 1
+name: Kim
+rig: ../photoreal-game/people/person.rig.yaml
+motion: ../photoreal-game/people/person.ranim
+parts:
+  - {name: head, mesh: ../photoreal-game/people/alex-head.mesh.yaml, material: ../photoreal-game/people/skin.rmat, texture: ../photoreal-game/people/skin.texture.yaml, texture_size: 1536, bones: neck head chest jaw lid* brow* corner* lip* cheek*}
+  - {name: eye left, mesh: ../photoreal-game/people/eye.mesh.yaml, material: ../photoreal-game/people/eye.rmat, texture: ../photoreal-game/people/eye.texture.yaml, texture_size: 512, at: [0.0745, 1.620, -0.0315], bones: eye.L, levels: [1, 0.3, 0]}
+  - {name: eye right, mesh: ../photoreal-game/people/eye.mesh.yaml, material: ../photoreal-game/people/eye.rmat, texture: ../photoreal-game/people/eye.texture.yaml, texture_size: 512, at: [0.0745, 1.620, 0.0315], bones: eye.R, levels: [1, 0.3, 0]}
+  - {name: teeth, mesh: ../photoreal-game/people/teeth.mesh.yaml, material: ../photoreal-game/people/teeth.rmat, bones: head jaw, levels: [1, 0, 0]}
+  - {name: coat, mesh: ../photoreal-game/people/alex-coat.mesh.yaml, material: ../photoreal-game/people/wool.rmat, texture: ../photoreal-game/people/coat.texture.yaml, texture_size: 1024, bones: hips spine chest clavicle.* upper_arm.* lower_arm* skirt*}
+  - {name: brows, groom: ../photoreal-game/people/brows.rgroom, on: head, material: ../photoreal-game/people/hair.rmat, levels: [1, 0.4, 0]}
+  - {name: hair, groom: kim-hair.rgroom, on: head, material: ../photoreal-game/people/hair.rmat, tint_skin: true, levels: [1, 0.4, 0.15]}

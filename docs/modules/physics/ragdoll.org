@@ -310,6 +310,7 @@ Measured by =tests/test-ragdoll.c= (=/ragdoll/performance=, release build, one c
 :CUSTOM_ID: see-also
 :END:
 - [[file:joint.org][LrgJoint]] (the joint kinds, limits and motors a ragdoll uses)
+- [[file:living.org][Bodies that live]] (ragdolls that brace, stumble, fall and get up) and [[file:living-research.org][the research behind them]]
 - [[file:dynamics.org][LrgDynamicsWorld]]
 - [[file:../animation/skeleton.org][LrgSkeleton]] (bind poses, world poses)
 - [[file:../../guides/physics.org::#ragdolls][Physics guide: ragdolls]]

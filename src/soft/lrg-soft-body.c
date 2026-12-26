@@ -217,14 +217,19 @@ make_inside (LrgSoftBody   *self,
 {
 	g_autoptr(GArray) crossings = g_array_new (FALSE, FALSE, sizeof (gdouble));
 	const gdouble     far = 2.5 * self->size;
+	gint              per = 2;
 	gint              x, y, z;
 	guint             i, k;
 
-	self->grain = 0.5 * self->size;
+	/* Twice for each cube, and as often as every 2.5 cm: between two samples an edge is cut off,
+	 * and the edge of a mattress came through its blanket. */
+	while (per < 8 && self->size / per > 0.0251 && (per + 1.0) * self->cage[0] * (per + 1.0) * self->cage[1] * (per + 1.0) * self->cage[2] < 3e5)
+		per++;
+	self->grain = self->size / per;
 	for (k = 0; k < 3; k++)
 	{
-		self->room[k] = 2 * self->cage[k] + 5;
-		self->origin[k] = low[k] - 2.0 * self->grain;
+		self->room[k] = per * self->cage[k] + 2 * per + 1;
+		self->origin[k] = low[k] - per * self->grain;
 	}
 	self->inside = g_new (gfloat, (gsize) self->room[0] * self->room[1] * self->room[2]);
 	for (i = 0; i < (guint) (self->room[0] * self->room[1] * self->room[2]); i++)

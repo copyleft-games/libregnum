@@ -644,6 +644,12 @@ typedef struct
 
 void _lrg_groom_coat_layer_free (GroomCoatLayer *layer);
 
+GroomCoatLayer * _lrg_groom_coat_peek_layer (LrgGroomCoat *coat,
+                                             guint         layer);
+
+/* (transfer none): what the coat is rooted in */
+const LrgMeshData * _lrg_groom_coat_peek_skin (LrgGroomCoat *coat);
+
 LrgGroomCoat * _lrg_groom_coat_new (const LrgMeshData *skin,
                                     GPtrArray         *layers);
 

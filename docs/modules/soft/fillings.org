@@ -45,6 +45,17 @@ Pressures below people who lie (some 2 to 5 kPa) were seen in summaries of studi
 - *The cover* is a net of threads that bear pull and no push, as firm as =stiffness= times thickness says, or ten times a cube where that is more than the steps can bear. A slit tears on when what pulls at its end is more than =tear-strength=; the seam goes by =N/m=. Through a slit comes what is loose, by the pressure behind it and by shaking, and never more than was there.
 - *Gas* leaves through a hole as through a sharp edge (Saint-Venant and Wantzel, 0.61 of the area). The loss of a bounce is that of Allen and Allen, by two pressures that belong to a skin.
 
+** From a script
+:PROPERTIES:
+:CUSTOM_ID: fillings-script
+:END:
+#+begin_src lua
+pillow.filling = "feathers"
+pillow.mass = 0.5
+bed.pressure = 2500
+bed["hole-area"] = 0.0002
+#+end_src
+
 ** What is chosen
 :PROPERTIES:
 :CUSTOM_ID: fillings-choices

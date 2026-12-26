@@ -523,6 +523,7 @@
 #include "physics/lrg-island.h"
 #include "physics/lrg-joint.h"
 #include "physics/lrg-ragdoll.h"
+#include "physics/lrg-living-body.h"
 #include "physics/lrg-cloth.h"
 #include "physics/lrg-fracture.h"
 
@@ -637,6 +638,7 @@
 #include "animation/lrg-motion.h"
 #include "person/lrg-person.h"
 #include "person/lrg-person-component.h"
+#include "person/lrg-living-component.h"
 #include "substance/lrg-substance-property.h"
 #include "substance/lrg-substance-ask.h"
 #include "substance/lrg-substance.h"
@@ -707,6 +709,8 @@
 #include "substance/lrg-condition-store.h"
 #include "substance/lrg-condition-component.h"
 #include "substance/lrg-condition-look.h"
+#include "substance/lrg-coat-law.h"
+#include "substance/lrg-coat-water.h"
 #include "depth/lrg-sea-column.h"
 #include "depth/lrg-depth-ears.h"
 #include "depth/lrg-hull-wall.h"
@@ -817,7 +821,9 @@
 #include "groom/lrg-groom-layer.h"
 #include "groom/lrg-groom-coat.h"
 #include "groom/lrg-groom.h"
+#include "groom/lrg-groom-motion.h"
 #include "groom/lrg-groom-component.h"
+#include "groom/lrg-coat-water-component.h"
 
 /* Asset generation */
 #include "generate/lrg-asset-generation.h"

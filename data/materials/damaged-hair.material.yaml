@@ -1,0 +1,12 @@
+type: material
+title: Human hair, bleached and worn
+based-on: human-hair
+water-angle: 72 degrees
+water-angle-spread: 60 degrees
+water-angle-bare: 68 degrees
+water-angle-bare-spread: 56 degrees
+fibre-stiffness-wet: 1.1 GPa
+sources:
+  "Kamath and others, Wettability of keratin fiber surfaces, table I, the tip: 72": water-angle
+  "J. Soc. Cosmet. Chem. 45 (1994) 191, table III, chlorinated with 3 %: 68 and 12": water-angle-spread, water-angle-bare, water-angle-bare-spread
+  "J. Cosmet. Sci. 72 (2021) 673: bleached with 9 % the wet stiffness is 30 % less": fibre-stiffness-wet

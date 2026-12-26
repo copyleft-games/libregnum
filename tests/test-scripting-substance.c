@@ -158,15 +158,55 @@ test_soft (void)
 	g_assert_true (lrg_scripting_get_global (LRG_SCRIPTING (lua), "soft_done", &done, &error));
 	g_assert_true (g_value_get_boolean (&done));
 }
+
+/* So are pillows and air beds. */
+static void
+test_cushions (void)
+{
+	g_autoptr(LrgScriptingLua) lua = lrg_scripting_lua_new ();
+	g_autoptr(LrgWorld3D)      world = lrg_world3d_new ();
+	g_autoptr(GError)          error = NULL;
+	g_auto(GValue)             done = G_VALUE_INIT;
+	g_autoptr(LrgRegistry)     registry = lrg_registry_new ();
+	static const gfloat        places[3][3] = { { 0, 0, 0 }, { 0, 1, 0 }, { 5, 1, 0 } };
+	static const gchar *const  names[3][2] = { { "rules", "material-parts3d" }, { "pillow", "cushion3d" }, { "bed", "inflatable3d" } };
+	LrgComponent              *parts[3];
+	guint                      i;
+
+	lrg_registry_register_builtin (registry);
+	lrg_world3d_ensure_physics (world);
+	lrg_substance_parts_set_text (lrg_substance_parts_get_default (), "", NULL);
+	for (i = 0; i < 3; i++)
+		parts[i] = give (lua, registry, world, names[i][0], names[i][1], places[i]);
+	for (i = 1; i < 3; i++)
+	{
+		g_autoptr(LrgEntity3D) child = g_object_ref (lrg_component_get_entity (parts[i]));
+
+		lrg_world3d_remove_entity (world, child);
+		lrg_entity3d_add_child (lrg_component_get_entity (parts[0]), child);
+	}
+	lrg_scripting_load_file (LRG_SCRIPTING (lua), "fixtures/cushions.lua", &error);
+	g_assert_no_error (error);
+	lrg_scripting_lua_register_update_hook (lua, "cushions_update");
+	for (i = 0; i < 60; i++)
+	{
+		lrg_world3d_fixed_update (world, 1.0f / 60.0f);
+		lrg_scripting_lua_update (lua, 1.0f / 60.0f);
+	}
+	g_assert_true (lrg_scripting_load_string (LRG_SCRIPTING (lua), "report", "cushions_report()", &error));
+	g_assert_no_error (error);
+	g_assert_true (lrg_scripting_get_global (LRG_SCRIPTING (lua), "cushions_done", &done, &error));
+	g_assert_true (g_value_get_boolean (&done));
+}
 #endif
 
 /* What the page shows is part of the script that runs here. */
 static void
 test_shown (void)
 {
-	static const gchar *const shown[4][3] = {
+	static const gchar *const shown[5][3] = {
 		{ "extend", "python", "fixtures/substance.py" }, { "extend", "lua", "fixtures/substance.lua" }, { "bench", "python", "fixtures/substance.py" },
-		{ "../soft/index", "lua", "fixtures/soft.lua" }
+		{ "../soft/index", "lua", "fixtures/soft.lua" }, { "../soft/fillings", "lua", "fixtures/cushions.lua" }
 	};
 	guint                     k;
 
@@ -208,6 +248,7 @@ main (int   argc,
 #ifdef LRG_HAS_LUAJIT
 	g_test_add_func ("/scripting/substance/lua", test_lua);
 	g_test_add_func ("/scripting/substance/soft", test_soft);
+	g_test_add_func ("/scripting/substance/cushions", test_cushions);
 #endif
 	g_test_add_func ("/scripting/substance/shown", test_shown);
 	return g_test_run ();

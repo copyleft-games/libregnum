@@ -99,6 +99,22 @@ A bare number in a file is in the unit of this table. "From" and "to" are what i
 | =electrode-potential= | V | -1.7 V | 0.4 V | in sea water, against calomel; the lower of two is eaten |
 | =rot-rate= | 1/s | 0 1/s | 31.5576 1/year | share of its mass lost when damp, warm and in air |
 |--+--+--+--+--|
+| /coat/ | | | | |
+| =fibre-radius= | m | 0.1 um | 0.3 mm | of a hair, or of a barbule of a feather |
+| =fibre-count= | 1/m2 | 10000 1/m2 | 3e+09 1/m2 | hairs on a square metre of skin |
+| =fibre-length= | m | 1 mm | 2 m | of a hair of it |
+| =fibre-spacing= |  | 1 | 30 | from the middle of one to that of the next, by how thick they are |
+| =fibre-soaks= |  | 0 | 1 | kg of water a quite dry kg of the fibre itself takes in when it lies in water |
+| =fibre-stiffness= | Pa | 100 MPa | 100 GPa | Young's modulus of a single one in a room |
+| =fibre-stiffness-wet= | Pa | 100 MPa | 100 GPa | the same in water |
+| =water-diffusivity= | m2/s | 1e-16 m2/s | 1e-09 m2/s | how fast water moves in the fibre |
+| =coat-depth= | m | 1 mm | 300 mm | how thick it lies on the skin |
+| =coat-wet-depth= |  | 0.05 | 1 | share of that which is left when it is wet |
+| =coat-mass= | kg/m2 | 0.01 kg/m2 | 10 kg/m2 | of its fibres; else by their number, length and thickness |
+| =coat-gap= | m | 1 um | 10 mm | how wide the weak places are through which water comes first |
+| =water-angle-bare= | degrees | 0 degrees | 170 degrees | contact angle of water when its grease is washed out, advancing |
+| =water-angle-bare-spread= | degrees | 0 degrees | 120 degrees | advancing less receding angle of the same |
+|--+--+--+--+--|
 | /burning/ | | | | |
 | =bound-water= |  | 0 | 6 | kg of water by kg of dry material that its density and its other numbers have in them |
 | =bound-water-heat= | J/kg | 2.2e+06 | 4e+06 | to drive a kilogram of its bound water off, boiling with it |

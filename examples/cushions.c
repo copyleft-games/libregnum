@@ -20,7 +20,7 @@
  * Eight things one after the other: a head on pillows of down, cotton and foam; a pillow that
  * is flattened and shaken; somebody who falls on a mattress of springs and one of foam, and
  * the dents they leave; a blanket; a pillow that rips in the draught of a fan, on scales; one
- * ball pumped up three times; an air bed with a small hole.  All of it is cushion3d,
+ * ball pumped up three times; an air bed with a hole.  All of it is cushion3d,
  * inflatable3d and cloth3d of a level with the part "soft" switched on; this program sets it
  * up, films it, and measures what it writes on the picture.
  */
@@ -651,7 +651,7 @@ open_shake (Studio *studio)
 {
 	add_box (studio, "Bench", studio->woods[1], "wood", 0.0f, 1.6f, 0.08f, 0.9f, 0.0f, (gfloat) BENCH - 0.04f, 0.0f);
 	set.cushions[0] = lrg_cushion_component_new ();
-	g_object_set (set.cushions[0], "filling", "feathers", "mass", 0.35f, "size-x", 0.75f, "size-y", 0.2f, "size-z", 0.55f, NULL);
+	g_object_set (set.cushions[0], "filling", "feathers", "mass", 0.16f, "size-x", 0.75f, "size-y", 0.2f, "size-z", 0.55f, NULL);
 	set.bodies[0] = add_soft (studio, set.cushions[0], dye (studio, 0.62f, 0.68f, 0.78f), 0.0f, (gfloat) BENCH + 0.1f, 0.0f);
 }
 
@@ -691,7 +691,7 @@ step_shake (Studio *studio)
 			const gfloat up[3] = { 0.0f, 2.3f, 0.0f }, spin[3] = { set.shakes % 2u == 0 ? 2.0f : -2.0f, 0.0f, 0.0f };
 
 			lrg_soft_body_set_velocity (body, up, spin);
-			lrg_cushion_component_shake (set.cushions[0], 0.6);
+			lrg_cushion_component_shake (set.cushions[0], 1.0);
 			set.shakes++;
 		}
 		set.at[2] = high;
@@ -718,7 +718,7 @@ look_shake (Studio *studio,
 static void
 write_shake (Studio *studio)
 {
-	write_head (studio, "Feathers flatten until somebody shakes them", "350 g of feathers");
+	write_head (studio, "Feathers flatten until somebody shakes them", "an old one: 160 g of feathers");
 	draw_ground (studio, 50.0f, 846.0f, 1820.0f, 150.0f);
 	write_line (studio, FALSE, 90.0f, 862.0f, white, "new: %.0f mm", 1e3 * set.at[0]);
 	if (set.stage == 1)
@@ -748,7 +748,7 @@ open_beds (Studio *studio)
 	{
 		add_box (studio, "Bed", studio->woods[2], "wood", 0.0f, 1.0f, 0.2f, 2.05f, (gfloat) bed_x[i], 0.1f, 0.0f);
 		set.cushions[i] = lrg_cushion_component_new ();
-		g_object_set (set.cushions[i], "shape", "box", "layers", bed_layers[i], "size-x", 0.92f, "size-y", 0.2f, "size-z", 1.95f, NULL);
+		g_object_set (set.cushions[i], "shape", "box", "layers", bed_layers[i], "size-x", 0.92f, "size-y", 0.2f, "size-z", 1.95f, "held", "bottom", NULL);
 		set.bodies[i] = add_soft (studio, set.cushions[i], i == 0 ? dye (studio, 0.70f, 0.70f, 0.72f) : dye (studio, 0.72f, 0.66f, 0.56f), (gfloat) bed_x[i], 0.302f, 0.0f);
 	}
 }
@@ -789,6 +789,7 @@ step_beds (Studio *studio)
 			(void) lrg_person_component_get_bone_position (set.people[i], "hips", hips);
 			set.last[i] = push_at (lrg_cushion_component_get_body (set.cushions[i]), hips[0], 0.36, hips[2]);
 			set.most[i] = hips[1];
+			set.at[i] = hips[2];
 		}
 	if (set.stage == 2 && studio->in > 10.0)
 	{
@@ -798,7 +799,12 @@ step_beds (Studio *studio)
 	}
 	if (set.stage == 3)
 		for (i = 0; i < 2; i++)
-			set.lowest[i] = lrg_soft_body_get_dent (lrg_cushion_component_get_body (set.cushions[i]));
+		{
+			LrgSoftBody *body = lrg_cushion_component_get_body (set.cushions[i]);
+
+			/* where the hips lay, below what is beside it */
+			set.lowest[i] = MAX (top_at (body, bed_x[i] + 0.38, set.at[i], 0.08, 0.0) - top_at (body, bed_x[i] + set.before, set.at[i], 0.08, 0.0), 0.0);
+		}
 	return 1.0;
 }
 
@@ -809,12 +815,16 @@ look_beds (Studio *studio,
            gfloat *fov)
 {
 	const gfloat round = 0.5f - 0.05f * (gfloat) studio->in;
+	const gfloat near = CLAMP (((gfloat) studio->in - 10.0f) / 1.5f, 0.0f, 1.0f), by = near * near * (3.0f - 2.0f * near);
 
 	eye[0] = 2.6f * sinf (round);
 	eye[1] = 1.75f;
 	eye[2] = 2.75f * cosf (round);
+	/* down to the edge of the beds, where a dent shows */
+	eye[1] -= by * 1.13f;
+	eye[2] -= by * 0.9f;
 	target[0] = 0.0f;
-	target[1] = 0.32f;
+	target[1] = 0.32f + 0.08f * by;
 	target[2] = -0.05f;
 	*fov = 46.0f;
 }
@@ -835,7 +845,7 @@ write_beds (Studio *studio)
 		if (set.stage == 2)
 			write_line (studio, FALSE, x, 942.0f, white, "%.1f kPa under the hips", 1e-3 * set.last[i]);
 		if (set.stage == 3)
-			write_line (studio, FALSE, x, 942.0f, white, "what stays for a while: a strain of %.0f %%", 100.0 * set.lowest[i]);
+			write_line (studio, FALSE, x, 942.0f, white, "the dent: %.0f mm deep, %.0f s after", 1e3 * set.lowest[i], studio->in - 10.0);
 	}
 	write_text (studio, FALSE, 90.0f, 990.0f, grey, "foam by measured curves; how long memory foam takes is a guess within 1 to 20 s");
 }
@@ -862,14 +872,14 @@ step_blanket (Studio *studio)
 	if (set.stage == 0 && studio->in > 0.8)
 	{
 		LrgClothComponent *cloth = lrg_cloth_component_new ();
-		LrgEntity3D       *entity = add_entity (studio, NULL, "Blanket", -0.95f, 0.98f, 0.95f);
-		const gfloat       flat[4] = { 0.70710678f, 0.0f, 0.0f, 0.70710678f };
+		LrgEntity3D       *entity = add_entity (studio, NULL, "Blanket", -0.95f, 0.98f, -0.45f);
+		const gfloat       flat[4] = { -0.70710678f, 0.0f, 0.0f, 0.70710678f };
 
 		set.stage = 1;
 		lrg_entity3d_set_rotation (entity, flat);
-		lrg_cloth_component_set_grid (cloth, 49, 41, 1.9f, 1.5f);
+		lrg_cloth_component_set_grid (cloth, 65, 52, 1.9f, 1.5f);
 		lrg_cloth_component_set_pin_edges (cloth, 0);
-		g_object_set (cloth, "density", 0.45f, "friction", 0.7f, "color-r", 0.40f, "color-g", 0.13f, "color-b", 0.12f, NULL);
+		g_object_set (cloth, "density", 0.45f, "friction", 0.7f, "thickness", 0.022f, "color-r", 0.13f, "color-g", 0.035f, "color-b", 0.04f, NULL);
 		give (entity, cloth);
 		set.who[0] = entity;
 	}
@@ -907,7 +917,7 @@ write_blanket (Studio *studio)
 static void
 open_rip (Studio *studio)
 {
-	LrgAirFlowComponent *air = lrg_air_flow_component_find (studio->world);
+	LrgAirFlowComponent *air;
 
 	add_box (studio, "Bench", studio->woods[1], "wood", 0.0f, 1.3f, 0.08f, 0.8f, -0.7f, (gfloat) BENCH + 0.31f, 0.0f);
 	add_box (studio, "Leg", studio->woods[2], "wood", 0.0f, 0.1f, 0.72f, 0.6f, -0.7f, 0.36f, 0.0f);
@@ -919,6 +929,10 @@ open_rip (Studio *studio)
 	set.cushions[0] = lrg_cushion_component_new ();
 	g_object_set (set.cushions[0], "filling", "down", "mass", 0.6f, "size-x", 0.62f, "size-y", 0.2f, "size-z", 0.5f, NULL);
 	set.bodies[0] = add_soft (studio, set.cushions[0], dye (studio, 0.62f, 0.68f, 0.78f), -0.7f, (gfloat) BENCH + 0.452f, 0.0f);
+	/* this chapter alone needs the wind of the room */
+	g_object_set (studio->air, "flow", TRUE, "cell", 0.2f, NULL);
+	(void) lrg_air_component_prepare (studio->air);
+	air = lrg_air_flow_component_find (studio->world);
 	if (air != NULL && lrg_air_flow_component_get_flow (air) != NULL)
 	{
 		const gfloat from[3] = { -2.1f, 1.05f, 0.0f }, way[3] = { 1.0f, 0.08f, 0.0f };
@@ -985,7 +999,8 @@ write_rip (Studio *studio)
 
 	write_head (studio, "What was in it comes out, and no more", "a fan blows with 3 m/s");
 	draw_ground (studio, 50.0f, 846.0f, 1820.0f, 190.0f);
-	write_line (studio, FALSE, 90.0f, 862.0f, white, "before: %.1f g with its cover", 1e3 * set.before);
+	if (set.before > 0.0)
+		write_line (studio, FALSE, 90.0f, 862.0f, white, "before: %.1f g with its cover", 1e3 * set.before);
 	write_line (studio, FALSE, 90.0f, 902.0f, amber, "now: %.1f g", 1e3 * ask (set.cushions[0], "weight"));
 	write_line (studio, FALSE, 560.0f, 902.0f, amber, "+ %.1f g outside, %.1f g of that in the air", 1e3 * all, 1e3 * flying);
 	write_line (studio, FALSE, 1330.0f, 902.0f, amber, "= %.1f g", 1e3 * (ask (set.cushions[0], "weight") + all));
@@ -1010,12 +1025,14 @@ open_balls (Studio *studio)
 {
 	guint i;
 
+	g_object_set (studio->air, "flow", FALSE, NULL);
+
 	for (i = 0; i < 3; i++)
 	{
 		LrgMaterial *skin = paint (0.62f, 0.25f, 0.09f, 0.6f, 0.0f);
 
 		set.blown[i] = lrg_inflatable_component_new ();
-		g_object_set (set.blown[i], "shape", "ball", "material", "leather", "size-x", 0.235f, "skin", 0.0031f, "pressure", 1e3f * ball_kpa[i], "gives", 0.0f, "skin-keeps", 5516.0f, "skin-eats",
+		g_object_set (set.blown[i], "shape", "ball", "material", "ball-rubber", "size-x", 0.235f, "cell", 0.03f, "skin", 0.0031f, "pressure", 1e3f * ball_kpa[i], "gives", 0.0f, "skin-keeps", 5516.0f, "skin-eats",
 		              32200.0f, NULL);
 		set.bodies[i] = add_soft (studio, set.blown[i], skin, (gfloat) ball_x[i], 1.6f + 0.1175f, 0.0f);
 	}
@@ -1111,7 +1128,7 @@ step_airbed (Studio *studio)
 	if (set.stage == 1 && studio->in > 4.0)
 	{
 		set.stage = 2;
-		lrg_inflatable_component_puncture (set.blown[0], 5e-5);
+		lrg_inflatable_component_puncture (set.blown[0], 5e-4);
 	}
 	for (i = 0; i < 3 && set.stage > 0; i++)
 		set.last[i] = place_of (set.weights[i], 1) - 0.12;
@@ -1136,7 +1153,7 @@ look_airbed (Studio *studio,
 static void
 write_airbed (Studio *studio)
 {
-	write_head (studio, "An air bed with a small hole", set.stage == 2 ? "a hole of 50 mm2" : "it is tight");
+	write_head (studio, "An air bed with a hole", set.stage == 2 ? "a hole of 5 cm2" : "it is tight");
 	draw_ground (studio, 50.0f, 846.0f, 1820.0f, 150.0f);
 	write_line (studio, FALSE, 90.0f, 862.0f, amber, "%.0f Pa in it, %.0f g of air", ask (set.blown[0], "gas"), 1e3 * ask (set.blown[0], "gas-mass"));
 	if (set.stage > 0)
@@ -1210,7 +1227,7 @@ static const Scene scenes[] = {
 	{ "blanket", 7.0, open_blanket, step_blanket, look_blanket, write_blanket },
 	{ "rip", 15.0, open_rip, step_rip, look_rip, write_rip },
 	{ "balls", 9.0, open_balls, step_balls, look_balls, write_balls },
-	{ "airbed", 13.0, open_airbed, step_airbed, look_airbed, write_airbed },
+	{ "airbed", 17.0, open_airbed, step_airbed, look_airbed, write_airbed },
 	{ "words", 7.0, open_words, step_words, look_words, write_words }
 };
 
@@ -1333,16 +1350,18 @@ open_studio (Studio      *studio,
 	g_signal_connect (lrg_air_sound_bus_get (studio->world), "sound", G_CALLBACK (on_sound), studio);
 	studio->ear = add_entity (studio, NULL, "Ears", 0.0f, 1.0f, 0.0f);
 	lrg_world3d_set_audio_listener (studio->world, studio->ear);
-	if (!hears)
-		return;
-	/* the rooms are heard, too: walls send back what they are made of */
-	g_object_set (air, "smoke", FALSE, NULL);
+	/* wind, and the rooms are heard, too: walls send back what they are made of */
+	g_object_set (air, "smoke", FALSE, "flow", FALSE, NULL);
 	studio->air = air;
-	lrg_contact_sounds_set_limits (lrg_contact_sounds_get (studio->world), 0.8, 3);
+	if (!hears)
+		g_object_set (air, "sound", FALSE, NULL);
 	lrg_entity3d_add_component (add_entity (studio, NULL, "Air", 0.0f, 0.0f, 0.0f), LRG_COMPONENT (air));
-	lrg_entity3d_add_component (add_entity (studio, NULL, "Contacts", 0.0f, 0.0f, 0.0f), LRG_COMPONENT (contacts));
 	lrg_air_component_set_offline (air, TRUE);
 	(void) lrg_air_component_prepare (air);
+	if (!hears)
+		return;
+	lrg_contact_sounds_set_limits (lrg_contact_sounds_get (studio->world), 0.8, 3);
+	lrg_entity3d_add_component (add_entity (studio, NULL, "Contacts", 0.0f, 0.0f, 0.0f), LRG_COMPONENT (contacts));
 	studio->mixer = lrg_audio_mixer_new (RATE, 2);
 	g_object_set (lrg_air_component_get_sound_component (air), "full-scale", (gfloat) WIDE, NULL);
 	lrg_air_sound_component_set_mixer (lrg_air_component_get_sound_component (air), studio->mixer);

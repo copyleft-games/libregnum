@@ -1,0 +1,25 @@
+type: material
+title: Wool on the sheep, with its grease
+based-on: fur
+fibre-radius: 10 um
+fibre-count: 6e7 1/m2
+fibre-length: 80 mm
+coat-depth: 60 mm
+coat-wet-depth: 0.7
+water-angle: 110 degrees
+water-angle-spread: 45 degrees
+water-angle-bare: 95 degrees
+water-angle-bare-spread: 55 degrees
+fibre-soaks: 0.34
+swelling: 0.36
+fibre-density: 1310 kg/m3
+fibre-stiffness: 4.5 GPa
+fibre-stiffness-wet: 1.85 GPa
+water-diffusivity: 4.5e-13 m2/s
+color: "#d8ccb0"
+sources:
+  "J. Soc. Cosmet. Chem. 38 (1987) 265: 1.7 to 2.0 GPa in water; 2.7 times that quite dry": fibre-stiffness, fibre-stiffness-wet
+  "guess: a Merino has some 60 fibres of 20 um on a mm2": fibre-radius, fibre-count
+  "guess: 103 degrees on wool that was washed with soap (extract of a paper that could not be opened), more with its wax": water-angle, water-angle-bare
+  "guess: a third of its weight, as is said of wool": fibre-soaks, swelling
+  guess: fibre-length, coat-depth, coat-wet-depth, water-angle-spread, water-angle-bare-spread, fibre-density, water-diffusivity, color

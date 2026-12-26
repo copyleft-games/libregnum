@@ -582,6 +582,52 @@ runs the tests that have some.  Do not edit between the two marks.
 | Film a level leaves on a wall that goes down 2 cm/s | Landau and Levich 1942 | 10.89 | 10.93 | +0.039 | 1 | um |
 | What a waxed lid weighs more with 40 g of water thrown on it | sum, less what fell | 40 | 40 | +0 | 1.5 | g |
 
+** Coats
+:PROPERTIES:
+:CUSTOM_ID: checks-coats
+:END:
+
+| What | Source | Expected | Measured | Error | Allowed | Unit |
+|-+-+-+-+-+-+-|
+| Water in hair at 44 % humidity (the curve is fitted to these) | J. Soc. Cosmet. Chem. 33 (1982) 89, table IV | 7.29 | 8.099 | +0.81 | 0.8 | % (off, known) |
+| Water in hair at 12 % humidity (the curve is fitted to these) | J. Soc. Cosmet. Chem. 33 (1982) 89, table IV | 3.09 | 2.434 | -0.66 | 0.8 | % |
+| Water in hair at 65 % humidity (the curve is fitted to these) | J. Soc. Cosmet. Chem. 33 (1982) 89, table IV | 12.55 | 12.46 | -0.09 | 0.8 | % |
+| Water in hair at 75 % humidity (the curve is fitted to these) | J. Soc. Cosmet. Chem. 33 (1982) 89, table IV | 15.82 | 15.11 | -0.71 | 0.8 | % |
+| Water in hair at 85 % humidity (the curve is fitted to these) | J. Soc. Cosmet. Chem. 33 (1982) 89, table IV | 18.07 | 18.44 | +0.37 | 0.8 | % |
+| at 95 %, which it was not fitted to | Cosmetics 12 (2025) 193: about 25 | 25 | 22.84 | -2.2 | 2.5 | % |
+| at 100 %: the last damp condenses between its parts, and the law has no such place | J. Soc. Cosmet. Chem. 3 (1952) 110 | 31.2 | 25.66 | -5.5 | 4 | % (off, known) |
+| Water in hair that lies in water | = = the same; put in | 31.2 | 31.2 | +0 | 0.1 | % |
+| Share of the way a hair of 80 um goes in 3 h | J. Soc. Cosmet. Chem. 32 (1981) 29: even within 3 hours | 1 | 1 | +0 | 0.05 |  |
+| Diameter a hair gains in water | J. Soc. Cosmet. Chem. 38 (1987) 264: 16; from 14 on | 15 | 14.89 | -0.11 | 2 | % |
+| Pressure through barbules of 5 um: African darter | Srinivasan and others 2014, table 2 (worked out there, too) | 28 | 28.67 | +0.67 | 5.6 | kPa |
+| Angle from which on it sheds water: African darter | Srinivasan and others 2014, table 3 | 96 | 95.54 | -0.46 | 2 | deg |
+| Pressure through barbules of 5 um: reed cormorant | Srinivasan and others 2014, table 2 (worked out there, too) | 40 | 36.29 | -3.7 | 8 | kPa |
+| Angle from which on it sheds water: reed cormorant | Srinivasan and others 2014, table 3 | 95 | 94.83 | -0.17 | 2 | deg |
+| Pressure through barbules of 5 um: great cormorant | Srinivasan and others 2014, table 2 (worked out there, too) | 19 | 17.36 | -1.6 | 3.8 | kPa |
+| Angle from which on it sheds water: great cormorant | Srinivasan and others 2014, table 3 | 100 | 100.2 | +0.17 | 2 | deg |
+| Pressure through barbules of 5 um: mallard | Srinivasan and others 2014, table 2 (worked out there, too) | 13 | 11.14 | -1.9 | 2.6 | kPa |
+| Angle from which on it sheds water: mallard | Srinivasan and others 2014, table 3 | 104 | 103.8 | -0.23 | 2 | deg |
+| Pressure through barbules of 5 um: European shag | Srinivasan and others 2014, table 2 (worked out there, too) | 12 | 10.59 | -1.4 | 2.4 | kPa |
+| Angle from which on it sheds water: European shag | Srinivasan and others 2014, table 3 | 105 | 104.6 | -0.39 | 2 | deg |
+| Pressure through barbules of 5 um: common shelduck | Srinivasan and others 2014, table 2 (worked out there, too) | 13 | 11.89 | -1.1 | 2.6 | kPa |
+| Angle from which on it sheds water: common shelduck | Srinivasan and others 2014, table 3 | 104 | 104.4 | +0.37 | 2 | deg |
+| Angle of a drop on a mallard's wing | Cassie and Baxter 1944, by hand | 131 | 131.2 | +0.24 | 1 | deg |
+| Pressure that wets a goose's feather (the weak places are set by it) | Stephenson and Andrews 1997, measured | 2096 | 2094 | -2.4 | 3.1e+02 | Pa |
+| a canvasback's, with the same number | Stephenson and Andrews 1997, measured | 2199 | 2094 | -1.1e+02 | 3.3e+02 | Pa |
+| a lesser scaup's, with the same number: each bird has its own | Stephenson and Andrews 1997, measured | 1690 | 2094 | +4e+02 | 2.5e+02 | Pa (off, known) |
+| Surface tension below which a feather is wet at once | Stephenson and Andrews 1997: 38 to 50 | 44 | 39.99 | -4 | 6 | mN/m |
+| Buoyancy of the air in the fur of a sea otter (its depth is set by it) | Fish and others 2002 (abstract) | 83.1 | 83.33 | +0.23 | 20 | N/m2 |
+| How well that keeps warm in water | Care and Handling of Oiled Sea Otters: about 0.3 | 0.3 | 0.2905 | -0.0095 | 0.09 | m2 K/W |
+| Pillars in a cluster: 4.5 um long, 0.3 thick, 2 apart, 0.2 GPa | Wei and Mahadevan 2014, fig. 1 | 4 | 3.43 | -0.57 | 2 |  |
+| Shakes a second: mouse, 27 g (the factor is fitted to 25 animals) | Dickerson and others 2012, table 1 | 29 | 25.75 | -3.3 | 8.7 | Hz |
+| Shakes a second: rat, 308 g (the factor is fitted to 25 animals) | Dickerson and others 2012, table 1 | 17.9 | 15.1 | -2.8 | 5.4 | Hz |
+| Shakes a second: cat, 3.3 kg (the factor is fitted to 25 animals) | Dickerson and others 2012, table 1 | 9.4 | 8.959 | -0.44 | 2.8 | Hz |
+| Shakes a second: Labrador, 27 kg (the factor is fitted to 25 animals) | Dickerson and others 2012, table 1 | 4.6 | 5.651 | +1.1 | 1.4 | Hz |
+| Shakes a second: brown bear, 260 kg (the factor is fitted to 25 animals) | Dickerson and others 2012, table 1 | 4 | 3.428 | -0.57 | 1.2 | Hz |
+| Water left on a rat that has shaken itself | Dickerson and others 2012, live rats: 0.31 +- 0.12 | 0.31 | 0.3452 | +0.035 | 0.12 |  |
+| Water on a dog of 30 kg that has dripped: how closely wet hairs lie is a guess | 0.047 M^0.97, Dickerson and others 2012 | 1.273 | 0.7453 | -0.53 | 0.5 | kg (off, known) |
+| A hair of 30 cm, clamped in the skin, swings a second | a hanging beam with its own weight (Ritz, 7 powers): 4 GPa, 70 um | 1.134 | 1.131 | -0.0029 | 0.057 | Hz |
+
 ** Mixing
 :PROPERTIES:
 :CUSTOM_ID: checks-mixing
@@ -1061,6 +1107,8 @@ runs the tests that have some.  Do not edit between the two marks.
 | a wire of 2 mm wound to a coil of 20 mm, 6 turns, pressed by 5 mm | G d^4 / 8 D^3 n | 16.96 | 17.1 | +0.14 | 0.85 | N |
 | a coil 8 times as long as wide goes aside when it is pressed by | Haringx 1948 | 31.63 | 31.33 | -0.3 | 4.7 | mm |
 | a slat of 20 x 5 mm, 1 m, lying flat | = w L^4 / 8 E I | 35.32 | 35.28 | -0.032 | 0.71 | mm |
+| 48 strands of hair, blown and shaken, then left alone, 4 and 16 substeps: the most they ever have, by what they had | no more than at first | 1 | 1.002 | +0.0016 | 0.15 | 1 |
+| 24 more with 1 substep: a peak, then less and less | no more than at first | 1 | 1.178 | +0.18 | 0.15 | 1 (off, known) |
 | a cube of 10 cm, 2 MPa, pressed by 2 mm, 64 cubes in its cage | E A d / L | 400 | 399 | -0.97 | 16 | N |
 | and how much wider, for a Poisson's ratio of 0.3 | n d | 0.6 | 0.601 | +0.001 | 0.03 | mm |
 | a cube of 10 cm, 2 MPa, pressed by 2 mm, 512 cubes in its cage | E A d / L | 400 | 400 | -0.03 | 16 | N |
@@ -1539,6 +1587,23 @@ runs the tests that have some.  Do not edit between the two marks.
 | Plywood of 13 mm, face at 160 C: flames creep over it | Quintiere and Harkleroad 1984, NBSIR 84-2943, table 2 (fitted to it) | 0.4537 | 0.4329 | -0.021 | 0.14 | mm/s |
 | Acrylic of 13 mm (type G), face at 180 C: flames creep over it | Quintiere and Harkleroad 1984, NBSIR 84-2943, table 2 | 0.3571 | 0.4065 | +0.049 | 0.11 | mm/s |
 | Chipboard of 13 mm, face at 200 C: flames creep over it | Quintiere and Harkleroad 1984, NBSIR 84-2943, table 2 (one of three sources of its point of ignition) | 0.3047 | 0.4 | +0.095 | 0.12 | mm/s |
+
+** Living
+:PROPERTIES:
+:CUSTOM_ID: checks-living
+:END:
+
+| What | Source | Expected | Measured | Error | Allowed | Unit |
+|-+-+-+-+-+-+-|
+| largest push at the hips without a step (ankles and trunk) | McGreavy et al. 2020, table II | 59 | 57.82 | -1.2 | 12 | ms |
+| a step back begins after a push | Hasegawa et al. 2021, table 2 | 0.32 | 0.45 | +0.13 | 0.1 | s (off, known) |
+| that step takes | Hasegawa et al. 2021, table 2 | 0.2 | 0.01667 | -0.18 | 0.08 | s (off, known) |
+| largest lean caught with one step | Thelen et al. 1997, young men | 32.5 | 10 | -22 | 5 | degrees (off, known) |
+| peak force of a landing from 0.30 m | Hou et al. 2005, table 1 | 26.4 | 40.93 | +15 | 6.6 | N/kg (off, known) |
+| peak force of a landing from 0.60 m | Hou et al. 2005, table 1 | 34.1 | 52.01 | +18 | 8.5 | N/kg (off, known) |
+| peak force of a landing from 1.28 m | McNitt-Gray, in Niu et al. 2014 | 89.27 | 60.21 | -29 | 22 | N/kg (off, known) |
+| 9 mm that stays in 80 kg | Karger and Kneubuehl 1996, table 1 | 0.035 | 0.035 | +0 | 0.003 | m/s |
+| 12/70 slug that stays in 80 kg | Karger and Kneubuehl 1996, table 1 | 0.15 | 0.15 | +0 | 0.012 | m/s |
 
 ** Wounds
 :PROPERTIES:

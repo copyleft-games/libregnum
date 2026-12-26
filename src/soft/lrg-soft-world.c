@@ -32,6 +32,8 @@
 #define STAYS_WAY     (1e-2)        /* m */
 #define SLIP_WAY      (1e-5)        /* m */
 #define MOST_LOOKS    (16u)         /* at an island that is solved at once */
+#define LOOSE         (1e-5)        /* of what a strand moves with, that a look may gain and be the last */
+#define MOST_ALONE    (60u)         /* at a strand on its own: it seldom takes them */
 #define MOST_ROUGH    (6u)          /* and at others */
 #define MOST_CELLS_A_STEP (10.0)
 #define FINE_SPEED    (0.1)         /* m/s that such a stretch may be worth */
@@ -758,6 +760,9 @@ typedef struct
 	GArray   *by_strand;        /* SoftTouch *: strands with bodies that move */
 	gdouble  *schur;            /* factor of all bodies at once, or six by six each */
 	GArray   *hangs;
+	gboolean  guarded;          /* one strand, that touches nothing that it moves: each step is made sure of */
+	gboolean  cross;            /* two soft things touch each other */
+	gboolean  loose;            /* a strand is not where it wants to be yet */
 	gdouble   fine;             /* how far things may still go at the last look, by their cells */
 	gdouble   aim;              /* what the first look at this substep began with */
 	gdouble  *g, *x, *r, *z, *p, *ap;
@@ -1350,6 +1355,128 @@ keep_momentum (System         *sys,
 	}
 }
 
+/* J of a touch as it is now: a spring where one is inside the other; friction as large as at the
+ * look */
+static gdouble
+find_touch_potential (SoftTouch *touch)
+{
+	gdouble a[3], b[3], along[3], gap = touch->ease - touch->thick, size, most, all = 0.0;
+	guint   k;
+
+	find_normal (touch);
+	find_place (&touch->a, a);
+	find_place (&touch->b, b);
+	for (k = 0; k < 3; k++)
+		gap += touch->now[k] * (a[k] - b[k]);
+	if (gap < 0.0 || (touch->on && touch->stays))
+		all = 0.5 * touch->firm * gap * gap;
+	if (!touch->on)
+		return all;
+	find_slip (touch, touch->arms, along);
+	size = soft_length (along);
+	most = (touch->slides ? touch->slide : touch->hold) * MAX (-touch->firm * touch->gap, 0.0);
+	if (touch->firm * size > most)
+		most = touch->slide * MAX (-touch->firm * touch->gap, 0.0);
+	return all + (touch->firm * size > most ? most * size - 0.5 * most * most / touch->firm : 0.5 * touch->firm * size * size);
+}
+
+static gdouble
+find_potential (const System   *sys,
+                const Unit     *unit,
+                const SoftStep *step)
+{
+	const SoftStrand *strand = unit->strand;
+	gdouble           all = _lrg_soft_strand_potential (unit->rods, strand, step);
+	guint             i;
+
+	for (i = 0; strand->touches != NULL && i < strand->touches->len; i++)
+		all += find_touch_potential (&g_array_index (strand->touches, SoftTouch, i));
+	/* those that are found for two at once */
+	for (i = 0; sys->cross && i < sys->island->touches->len; i++)
+	{
+		SoftTouch *touch = g_array_index (sys->island->touches, SoftTouch *, i);
+
+		if ((touch->b.kind == SOFT_SIDE_STRAND && touch->b.on.strand.strand == strand) ||
+		    (touch->b.kind != SOFT_SIDE_BODY && touch->a.kind == SOFT_SIDE_STRAND && touch->a.on.strand.strand == strand))
+			all += find_touch_potential (touch);
+	}
+	return all;
+}
+
+/* A long step of a thin strand may overshoot: it is taken shorter until it gains what it
+ * promised.  What holds it has gone where it goes by then: it counts from where that has taken
+ * it. */
+static gdouble
+move_strand (System         *sys,
+             Unit           *unit,
+             const SoftStep *step)
+{
+	LrgSoftRods      *rods = unit->rods;
+	SoftStrand       *strand = unit->strand;
+	const guint       first = strand->first, n = 6 * strand->n;
+	gdouble          *way = sys->x + strand->at;
+	const gdouble    *g = sys->g + strand->at;
+	g_autofree gdouble *kept = NULL;
+	gdouble           was, promised = 0.0, turn = 0.0, by = 0.0, share;
+	gboolean          leans = FALSE;
+	guint             i, tries;
+
+	for (i = 0; i < n; i++)
+		promised += g[i] * way[i];
+	for (i = 0; i < strand->n; i++)
+		turn = MAX (turn, MAX (soft_length (way + 6 * i + 3), soft_length (way + 6 * i) / rods->length[first + (i + 1u < strand->n ? i : i - 1u)]));
+	{
+		gdouble moving = 0.0, weight = 0.0;
+		guint   k;
+
+		for (i = first; i < first + strand->n; i++)
+		{
+			weight += rods->mass[i] * rods->length[i + 1u < first + strand->n ? i : i - 1u];
+			for (k = 0; k < 3; k++)
+				moving += 0.5 * rods->mass[i] * pow ((rods->x[3 * i + k] - rods->xs[3 * i + k]) / step->b, 2.0);
+		}
+		/* what is left after it is less by about as much as this look was short */
+		if (-promised * MIN (turn / SOFT_WILD, 1.0) > LOOSE * moving + 1e-6 * weight * soft_length (step->gravity))
+			sys->loose = TRUE;
+	}
+	for (i = 0; strand->touches != NULL && i < strand->touches->len && !leans; i++)
+		leans = g_array_index (strand->touches, SoftTouch, i).on;
+	if (turn < SOFT_WILD && !strand->folds && !(sys->guarded && leans))
+	{
+		by = _lrg_soft_strand_move (rods, strand, way, step);
+		_lrg_soft_strand_follow (rods, strand, step);
+		return by;
+	}
+	if (sys->island->guests->len > 0)
+	{
+		g_autofree gdouble *none = g_new0 (gdouble, n);
+
+		(void) _lrg_soft_strand_move (rods, strand, none, step);
+		_lrg_soft_strand_follow (rods, strand, step);
+		promised = 0.0;
+	}
+	was = find_potential (sys, unit, step);
+	kept = g_new (gdouble, 7 * strand->n);
+	memcpy (kept, rods->x + 3 * first, 3 * strand->n * sizeof *kept);
+	memcpy (kept + 3 * strand->n, rods->q + 4 * first, 4 * strand->n * sizeof *kept);
+	share = turn > 1.0 ? 1.0 / turn : 1.0;
+	for (i = 0; i < n; i++)
+		way[i] *= share;
+	for (tries = 0;; tries++)
+	{
+		by = _lrg_soft_strand_move (rods, strand, way, step);
+		_lrg_soft_strand_follow (rods, strand, step);
+		if (tries >= 8u || find_potential (sys, unit, step) <= was + 1e-4 * share * promised + 1e-13 * fabs (was))
+			break;
+		memcpy (rods->x + 3 * first, kept, 3 * strand->n * sizeof *kept);
+		memcpy (rods->q + 4 * first, kept + 3 * strand->n, 4 * strand->n * sizeof *kept);
+		share *= 0.5;
+		for (i = 0; i < n; i++)
+			way[i] *= 0.5;
+	}
+	return by;
+}
+
 static gdouble
 move_all (System         *sys,
           const SoftStep *step)
@@ -1378,10 +1505,7 @@ move_all (System         *sys,
 		gdouble by;
 
 		if (unit->strand != NULL)
-		{
-			by = _lrg_soft_strand_move (unit->rods, unit->strand, sys->x + unit->strand->at, step);
-			_lrg_soft_strand_follow (unit->rods, unit->strand, step);
-		}
+			by = move_strand (sys, unit, step);
 		else
 			by = _lrg_soft_body_move (unit->body, sys->x + unit->body->at);
 		largest = MAX (largest, by);
@@ -1517,14 +1641,22 @@ do_substep (System         *sys,
 			}
 			find_way (&touch->a, touch->arms[0], sys->x, a);
 			find_way (&touch->b, touch->arms[1], sys->x, b);
-			touch->stays = touch->gap + soft_dot (touch->now, a) - soft_dot (touch->now, b) < 0.0;
+			touch->stays = !sys->guarded && touch->gap + soft_dot (touch->now, a) - soft_dot (touch->now, b) < 0.0;
 		}
 		keep_momentum (sys, step);
+		sys->loose = FALSE;
 		by = move_all (sys, step);
 		/* no sooner: what is left goes with the square of how far it went, and a tenth of that
 		 * on each side keeps a hair swinging for ever (measured, with 2e-3) */
 		if (look + 1u < looks && by < 1e-5)
 			break;
+		/* A strand that is left half way gets faster by what is missing.  Hair that is
+		 * whipped about takes some ten looks, one that sways two or three. */
+		if (look + 1u == looks && looks < (sys->guarded ? MOST_ALONE : MOST_LOOKS) && sys->loose)
+		{
+			looks++;
+			continue;
+		}
 		/* who touches whom has to be right, or things would stick together and be thrown
 		 * aside.  Strands and bodies are hardest on each other, and there a few more looks are
 		 * cheap, for all is solved at once. */
@@ -1802,6 +1934,11 @@ run_island (gpointer data,
 			sys.floats = sys.floats && unit->strand->hold[s].how == LRG_SOFT_HOLD_FREE;
 	}
 	sys.dense = island->guests->len <= MOST_DENSE;
+	sys.guarded = island->guests->len == 0 && island->grains->len == 0 && island->units->len == 1u && sys.units[g_array_index (island->units, guint, 0)].strand != NULL;
+	for (i = 0; i < island->touches->len; i++)
+		sys.cross = sys.cross || g_array_index (island->touches, SoftTouch *, i)->b.kind != SOFT_SIDE_BODY;
+	for (i = 0; sys.guarded && i < island->touches->len; i++)
+		sys.guarded = g_array_index (island->touches, SoftTouch *, i)->a.kind == SOFT_SIDE_STRAND && g_array_index (island->touches, SoftTouch *, i)->b.kind == SOFT_SIDE_BODY;
 	sys.fine = G_MAXDOUBLE;
 	for (i = 0; i < island->units->len; i++)
 	{

@@ -179,6 +179,47 @@ hear (LrgSoftSpring *spring,
 	(*n)++;
 }
 
+/* A load a little above what it bears at first makes it longer, and then hangs: the wire has got
+ * harder.  One above what it breaks at does not. */
+static void
+test_harder (void)
+{
+	static const gdouble above[2] = { 1.05, 1.4 };
+	guint                i, k;
+
+	for (i = 0; i < 2; i++)
+	{
+		g_autoptr(LrgStuff)      steel = spring_steel ();
+		g_autoptr(LrgSoftSpring) coil = NULL;
+		gdouble                  x = 0.0, v = 0.0, load, was = 0.0;
+		const gdouble            h = 1e-4;
+
+		lrg_stuff_set_number (steel, "yield-strength", 1.2e9);
+		lrg_stuff_set_number (steel, "tensile-strength", 1.5e9);
+		lrg_stuff_set_number (steel, "strain-at-break", 0.1);
+		coil = lrg_soft_spring_new_coil (steel, 0.003, 0.03, 8, 0.2);
+		load = above[i] * lrg_soft_spring_get_most (coil);
+		lrg_soft_spring_set_pace (coil, 1, 1, 0, 0);
+		/* it is let down on it slowly, and hangs for 4 s */
+		for (k = 0; k < 80000; k++)
+		{
+			const gdouble pull = -lrg_soft_spring_step (coil, 0.2 + x, h);
+
+			v += h * (load * MIN (k / 40000.0, 1.0) - pull - 60.0 * v) / 10.0;
+			x += h * v;
+			if (k == 70000)
+				was = x;
+		}
+		g_test_message ("%.2f times what it bears at first: %.0f mm longer for good%s", above[i], 1e3 * (lrg_soft_spring_get_length (coil) - 0.2), lrg_soft_spring_get_snapped (coil) ? ", snapped" : "");
+		g_assert_true (lrg_soft_spring_get_snapped (coil) == (i == 1));
+		if (i == 0)
+		{
+			g_assert_cmpfloat_with_epsilon (x, was, 1e-3);
+			g_assert_cmpfloat (lrg_soft_spring_get_length (coil), >, 0.21);
+		}
+	}
+}
+
 static void
 test_wear (void)
 {
@@ -203,10 +244,11 @@ test_wear (void)
 	lrg_soft_spring_step (coil, 0.2 - 0.9 * most / rate, 0.1);
 	lrg_soft_spring_step (coil, 0.2, 0.1);
 	g_assert_cmpfloat (lrg_soft_spring_get_length (coil), ==, 0.2);
-	/* 1 cm too far: 1 cm that is gone */
+	/* 1 cm too far: 1 cm that is gone, but for what the wire has got harder by meanwhile */
 	lrg_soft_spring_step (coil, 0.2 - most / rate - 0.01, 0.1);
 	lrg_soft_spring_step (coil, 0.2, 0.1);
-	g_assert_cmpfloat_with_epsilon (lrg_soft_spring_get_length (coil), 0.19, 1e-9);
+	set = most * (1.6 / 1.2 - 1.0) * 0.003 / (G_PI * 0.03 * 0.03 * 8.0) / 0.1;
+	g_assert_cmpfloat_with_epsilon (lrg_soft_spring_get_length (coil), 0.2 - 0.01 * rate / (rate + set), 1e-9);
 	/* a load that stays: a little for each ten times longer */
 	set = lrg_soft_spring_get_length (old);
 	for (i = 0; i < 100; i++)
@@ -275,5 +317,6 @@ main (int    argc,
 	g_test_add_func ("/soft-springs/torsion", test_torsion);
 	g_test_add_func ("/soft-springs/wear", test_wear);
 	g_test_add_func ("/soft-springs/seen", test_seen);
+	g_test_add_func ("/soft-springs/harder", test_harder);
 	return g_test_run ();
 }

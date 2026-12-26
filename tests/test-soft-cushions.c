@@ -131,6 +131,54 @@ measure_contact (LrgSoftBody  *bed,
 	return area;
 }
 
+/* A seat of two foams between wadding, in a cover, under a disc.  The paper gives 20 cm in all
+ * and 25 mm of wadding above and below; that both foams are as thick as each other is a guess,
+ * and so is wadding of polyester for that of silk. */
+static void
+test_seat (void)
+{
+	static const struct { gdouble strain, said; gboolean off; } rows[] = { { 0.25, 6.66, TRUE }, { 0.40, 9.51, TRUE }, { 0.65, 14.25, TRUE } };
+	const gfloat               half[3] = { 0.37f, 0.1f, 0.37f };
+	g_autoptr(LrgStuff)        cotton = lrg_stuff_find ("cotton");
+	g_autoptr(LrgSoftWorld)    world = soft_world (9.81, 4);
+	g_autoptr(LrgPhysicsShape) disc = lrg_physics_shape_new_cylinder (0.175f, 0.1f);
+	g_autoptr(LrgSoftBody)     seat = lrg_soft_body_new_box (cotton, half, 0.05);
+	g_autoptr(LrgSoftFilling)  below = filling_of ("polyester-filling", 0.25), above = filling_of ("polyester-filling", 0.25);
+	g_autoptr(LrgSoftFilling)  firm = filling_of ("seat-foam", 38.8 * 0.74 * 0.74 * 0.075), light = filling_of ("light-foam", 24.9 * 0.74 * 0.74 * 0.075);
+	gdouble                    at = 0.301, seen = 0.0;
+	gfloat                     matrix[16], push[3];
+	guint                      plate, i;
+
+	g_assert_true (lrg_soft_body_add_filling (seat, below, 0.025));
+	g_assert_true (lrg_soft_body_add_filling (seat, firm, 0.075));
+	g_assert_true (lrg_soft_body_add_filling (seat, light, 0.075));
+	g_assert_true (lrg_soft_body_add_filling (seat, above, 0.025));
+	g_assert_true (lrg_soft_body_set_cover (seat, cotton, 3e-4, 0.0));
+	add_floor (world);
+	put (seat, 0.1001);
+	lrg_soft_world_add (world, LRG_SOFT_THING (seat));
+	soft_matrix (0, at, 0, matrix);
+	plate = lrg_soft_world_add_collider (world, disc, matrix);
+	for (i = 0; i < G_N_ELEMENTS (rows); i++)
+	{
+		const gchar *what = physics_words ("seat of two foams, wadding and a cover: a disc of 350 mm pushed in by %.0f %%", 100 * rows[i].strain);
+
+		while (at > 0.3 - 0.2 * rows[i].strain)
+		{
+			at -= 0.05 * FRAME;
+			soft_matrix (0, at, 0, matrix);
+			lrg_soft_world_move_collider (world, plate, matrix);
+			lrg_soft_world_step (world, FRAME);
+			lrg_soft_world_get_collider_push (world, plate, push);
+			seen += (push[1] - seen) / 6.0;
+		}
+		if (rows[i].off)
+			physics_off ("soft", what, "Li et al. 2023, BioResources 18(4), table 6", "kPa", rows[i].said, 1e-3 * seen / (G_PI * 0.175 * 0.175), 0.3 * rows[i].said, 0.9 * rows[i].said);
+		else
+			physics_check ("soft", what, "Li et al. 2023, BioResources 18(4), table 6", "kPa", rows[i].said, 1e-3 * seen / (G_PI * 0.175 * 0.175), 0.3 * rows[i].said);
+	}
+}
+
 static void
 test_mattress (void)
 {
@@ -167,9 +215,9 @@ test_mattress (void)
 		area = measure_contact (bed, at);
 		g_test_message ("%.0f kg of bed; the trunk sank in by %.0f mm; it lies on %.2f m2", lrg_soft_thing_get_mass (LRG_SOFT_THING (bed)), 1e3 * (0.33 - at[1]), area);
 		if (kind == 0)
-			physics_check ("soft", "75 kg lie on pocket springs and 5 cm of foam: mean pressure", "mats under people on beds of foam, 2.3 to 5.1 kPa (PubMed 32732440 and a study of 38)", "kPa", 4.0, 1e-3 * 75 * 9.81 / area, 2.0);
+			physics_check ("soft", "75 kg lie on pocket springs and 5 cm of foam: mean pressure", "mats under people on beds of foam, 2.3 to 5.1 kPa (PubMed 32732440 and a study of 38, read in summaries only)", "kPa", 4.0, 1e-3 * 75 * 9.81 / area, 2.0);
 		else
-			physics_check ("soft", "75 kg lie on 20 cm of foam: mean pressure", "mats under people on beds of foam, 2.3 to 5.1 kPa (PubMed 32732440 and a study of 38)", "kPa", 4.0, 1e-3 * 75 * 9.81 / area, 2.0);
+			physics_check ("soft", "75 kg lie on 20 cm of foam: mean pressure", "mats under people on beds of foam, 2.3 to 5.1 kPa (PubMed 32732440 and a study of 38, read in summaries only)", "kPa", 4.0, 1e-3 * 75 * 9.81 / area, 2.0);
 	}
 }
 
@@ -184,7 +232,7 @@ test_ball (void)
 
 	for (i = 0; i < G_N_ELEMENTS (rows); i++)
 	{
-		g_autoptr(LrgStuff)     rubber = soft_stuff (1060, 3e7, 0.45, 0.2);
+		g_autoptr(LrgStuff)     rubber = lrg_stuff_find ("ball-rubber");
 		g_autoptr(LrgSoftWorld) world = soft_world (9.81, 4);
 		g_autoptr(LrgSoftBody)  ball = lrg_soft_body_new_ball (rubber, 0.1175, 0.0);
 		gfloat                  low[3], high[3];
@@ -688,6 +736,7 @@ main (int    argc,
       char **argv)
 {
 	g_test_init (&argc, &argv, NULL);
+	g_test_add_func ("/soft-cushions/seat", test_seat);
 	g_test_add_func ("/soft-cushions/mattress", test_mattress);
 	g_test_add_func ("/soft-cushions/ball", test_ball);
 	g_test_add_func ("/soft-cushions/rip", test_rip);
