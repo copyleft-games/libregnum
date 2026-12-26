@@ -151,7 +151,6 @@ walk (LrgLivingBody *self,
 	number (s, &self->swing_aim[0][0], 12);
 	number (s, &self->swing_done, 1);
 	number (s, &self->landed_high, 1);
-	number (s, &self->drawn, 1);
 	WHOLE (self->shift, -1, 1);
 	WHOLE (self->swing_dropped, 0, 1);
 	number (s, &self->shifted, 1);

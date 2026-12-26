@@ -49,8 +49,8 @@
 #define SWING_SOFT  (0.5444f)   /* 0 for a foot that is fastest at once, 1 for one that starts gently */
 #define TOES_CLEAR  (0.09081f)  /* m the toes are over the ground on their way */
 #define DORSI       (0.3f)      /* rad an ankle bends up from a right angle */
-#define LAND_BEND   (0.26f)     /* m the legs give in a landing, if they are strong enough: set knowing the forces of people */
-#define LAND_HOLD (0.15f)     /* of the holding of a leg, while it brakes a landing */
+#define LAND_BEND   (0.05f)     /* m the legs give in a landing, or as deep as they have to: fitted, the forces of people in the score */
+#define LAND_HOLD   (0.5f)      /* of the holding of a leg, while it brakes a landing: fitted with it */
 #define CALM_TIME   (0.5093f)   /* s of a step in peace */
 #define SHIFT_TIME  (0.6f)      /* s the weight takes to go over one foot in peace */
 #define SHIFTED     (0.06654f)  /* m the weight may be from the foot that stays when the other is lifted in peace */
@@ -1122,7 +1122,6 @@ _living_decide (LrgLivingBody *self,
 			/* legs bend to take it */
 			self->crouch = 0.9f;
 			self->landed_high = high;
-			self->drawn = 0.0f;
 			g_signal_emit_by_name (self, "landed", v3_dot (self->last_fall, self->up));
 			_living_set_state (self, LRG_LIVING_STANDS);
 		}

@@ -126,7 +126,7 @@ static const Take takes[] = {
 	  "hall", 0.5f, 4.5f, FALSE, AHEAD, 1, { PUSHED (0.0f, 1.0f, 82.0f, 1.0f, 0.0f), NOBODY, NOBODY } },
 	{ "The same push on ice and on concrete: 35 N s", "Soles of rubber: friction 0.75 on concrete, 0.05 on ice, both from the library of materials.", WORKED_OUT,
 	  "ice", 0.5f, 4.0f, FALSE, TWO, 2, { PUSHED (0.9f, 1.0f, 35.0f, 1.0f, 0.0f), PUSHED (-0.9f, 1.0f, 35.0f, 1.0f, 0.0f), NOBODY } },
-	{ "Let go 0.5, 1 and 2 m above the floor", "Toes first, knees bent; the legs brake over a quarter of a metre, as hard as they are strong.", WORKED_OUT,
+	{ "Let go 0.5, 1 and 2 m above the floor", "Toes first; then the legs give and brake, as hard as they are strong.", WORKED_OUT,
 	  "hall", 0.1f, 3.5f, FALSE, THREE, 3, {
 		{ LOOK_SAM, NULL, 1.5f, 0.0f, FALSE, 1.0f, DO_DROP, 0.5f, { 0.0f, 0.0f, 0.0f }, NULL, NULL, 0.0f, 1.0f },
 		{ LOOK_SAM, NULL, 0.0f, 0.0f, FALSE, 1.0f, DO_DROP, 1.0f, { 0.0f, 0.0f, 0.0f }, NULL, NULL, 0.0f, 1.0f },
@@ -137,15 +137,15 @@ static const Take takes[] = {
 	{ "The same push, rested and with 40 % of the strength", "45 N s. Tired or hurt: the same laws, less torque.", WORKED_OUT,
 	  "hall", 0.5f, 4.5f, FALSE, TWO, 2, { PUSHED (0.9f, 1.0f, 45.0f, 1.0f, 0.0f), PUSHED (-0.9f, 0.4f, 45.0f, 1.0f, 0.0f), NOBODY } },
 	{ "9 mm, upper arm", "What is seen beyond the few cm/s of its momentum he does himself, after 0.15 to 0.3 s (drama 1).", CHOSEN,
-	  "hall", 0.5f, 3.5f, TRUE, ONE, 1, { SHOT (LOOK_SAM, "wound/shirt", 0, "upper_arm.L", "lower_arm.L", 0.45f, 1.0f), NOBODY, NOBODY } },
+	  "hall", 0.5f, 6.5f, TRUE, ONE, 1, { SHOT (LOOK_SAM, "wound/shirt", 0, "upper_arm.L", "lower_arm.L", 0.45f, 1.0f), NOBODY, NOBODY } },
 	{ "A slug of a shotgun, shoulder", "28 g at 430 m/s. Not even this throws anybody. He turns away by himself (drama 1.6 of 0 to 3) and stumbles.", CHOSEN,
 	  "hall", 0.5f, 3.5f, TRUE, ONE, 1, { SHOT (LOOK_SAM, "wound/shirt", 1, "clavicle.L", "upper_arm.L", 1.0f, 1.6f), NOBODY, NOBODY } },
 	{ "9 mm, thigh", "The bone broke: that leg does not bear any more.", CHOSEN,
 	  "hall", 0.5f, 3.0f, TRUE, ONE, 1, { SHOT (LOOK_SAM, "wound/shirt", 0, "upper_leg.L", "lower_leg.L", 0.50f, 1.0f), NOBODY, NOBODY } },
 	{ "9 mm, belly", "No muscle fails at once. He bends over it, a hand goes there (drama 1.4).", CHOSEN,
-	  "hall", 0.5f, 3.5f, TRUE, ONE, 1, { SHOT (LOOK_SAM, "wound/shirt", 0, "upper_leg.L", "chest", 0.45f, 1.4f), NOBODY, NOBODY } },
+	  "hall", 0.5f, 6.5f, TRUE, ONE, 1, { SHOT (LOOK_SAM, "wound/shirt", 0, "upper_leg.L", "chest", 0.45f, 1.4f), NOBODY, NOBODY } },
 	{ "9 mm, a vest that holds", "The same momentum, nothing goes in.", CHOSEN,
-	  "hall", 0.5f, 3.0f, TRUE, ONE, 1, { SHOT (LOOK_VEST, "wound/vest", 0, "spine", "chest", 1.0f, 1.0f), NOBODY, NOBODY } },
+	  "hall", 0.5f, 6.5f, TRUE, ONE, 1, { SHOT (LOOK_VEST, "wound/vest", 0, "spine", "chest", 1.0f, 1.0f), NOBODY, NOBODY } },
 	{ "9 mm, head", "Every muscle lets go at once: he drops where he stands.", "Worked out: momentum, what fails, the fall.",
 	  "hall", 0.5f, 2.5f, TRUE, ONE, 1, { SHOT (LOOK_SAM, "wound/shirt", 0, "neck", "head", 1.9f, 1.0f), NOBODY, NOBODY } },
 };
@@ -703,7 +703,7 @@ make_film (const gchar *path,
 				continue;
 			}
 			/* again and slowly: from shortly before it happens, each step twice */
-			while (scene.time < takes[i].until - (slow ? 0.5 : 0.0))
+			while (scene.time < (slow ? MIN (takes[i].until - 0.5, takes[i].begin + 2.5) : takes[i].until))
 			{
 				const guint times = slow ? 2 : 1;
 				guint       k;
