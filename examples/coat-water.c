@@ -47,7 +47,7 @@ typedef struct
 static const Kind kinds[PADS] = {
 	{ "Mallard, feathers of the wing", "duck-feathers", LRG_GROOM_KIND_FEATHERS, 0, 0.075f, 0.0f, 0.004f, { 0.16f, 0.13f, 0.10f }, { 0.36f, 0.31f, 0.25f } },
 	{ "Sea otter", "otter-fur", LRG_GROOM_KIND_FUR, 70000, 0.014f, 0.00022f, 0.004f, { 0.055f, 0.032f, 0.020f }, { 0.16f, 0.095f, 0.055f } },
-	{ "Dog with undercoat", "dog-coat", LRG_GROOM_KIND_FUR, 45000, 0.034f, 0.00030f, 0.009f, { 0.38f, 0.21f, 0.085f }, { 0.68f, 0.44f, 0.20f } },
+	{ "Dog with undercoat", "dog-coat", LRG_GROOM_KIND_FUR, 45000, 0.034f, 0.00030f, 0.005f, { 0.38f, 0.21f, 0.085f }, { 0.68f, 0.44f, 0.20f } },
 	{ "Sheep, wool with its grease", "sheep-fleece", LRG_GROOM_KIND_FUR, 60000, 0.050f, 0.00030f, 0.022f, { 0.60f, 0.52f, 0.40f }, { 0.80f, 0.74f, 0.62f } },
 	{ "Human hair, healthy", "human-hair", LRG_GROOM_KIND_HAIR, 40000, 0.22f, 0.00025f, 0.010f, { 0.085f, 0.040f, 0.018f }, { 0.21f, 0.105f, 0.045f } }
 };
@@ -202,6 +202,15 @@ open_pad (Stage *stage,
 		g_autoptr(LrgEntity3D)              wet = lrg_entity3d_new_with_name ("drops");
 
 		lrg_groom_coat_tint_skin (coat, tinted);
+		/* little light comes down to the skin */
+		{
+			gfloat *c = lrg_mesh_data_edit_colors (tinted);
+			guint   v;
+
+			for (v = 0; v < lrg_mesh_data_get_n_vertices (tinted) * 4; v++)
+				if (v % 4 != 3)
+					c[v] *= 0.3f;
+		}
 		body = lrg_mesh_renderer_component_new_mesh_data (tinted);
 		lrg_entity3d_add_component (pad->entity, LRG_COMPONENT (body));
 		pad->fur = lrg_groom_component_new (coat);
@@ -626,8 +635,8 @@ run (Stage *stage)
 	hush (stage);
 	near_of (&stage->pads[0], a, b);
 	near_of (&stage->pads[2], c, d);
-	c[1] += 0.10f;
-	c[2] += 0.32f;
+	c[1] += 0.04f;
+	c[2] += 0.16f;
 	f = lrg_coat_law_get_shake (30.0, &acceleration);
 	for (n = 0; n < 30 && stage->on; n++)
 	{
@@ -654,9 +663,9 @@ run (Stage *stage)
 			hold (dog);
 			went = lrg_coat_water_shake (dog->water, acceleration * grows * fabs (sin (w * t)));
 			thrown += went;
-			/* the drops that fly, in the size that a lock lets go of; no more than 220 a picture
+			/* the drops that fly, in the size that a lock lets go of; no more than 500 a picture
 			 * are drawn */
-			for (k = 0; k < 220 && went > drop * 998.0; k++, went -= drop * 998.0)
+			for (k = 0; k < 500 && went > drop * 998.0; k++, went -= drop * 998.0)
 			{
 				const gdouble q = g_rand_double_range (stage->rand, -1.2, 1.2) + dog->turn, x = g_rand_double_range (stage->rand, -0.15, 0.15);
 				const gfloat  at[3] = { dog->at[0] + (gfloat) x, (gfloat) (0.13 * cos (q)) - 0.02f, (gfloat) (0.20 * sin (q)) };
@@ -664,7 +673,7 @@ run (Stage *stage)
 				const gdouble way = cos (w * t) > 0.0 ? 1.0 : -1.0;
 				const gfloat  speed[3] = { (gfloat) g_rand_double_range (stage->rand, -0.4, 0.4), (gfloat) (-way * v * sin (q) + 0.35 * v * cos (q)), (gfloat) (way * v * cos (q) + 0.35 * v * sin (q)) };
 
-				lrg_surface_drops_add_falling (dog->drops, at, speed, 6.0 * drop, 0.0f);
+				lrg_surface_drops_add_falling (dog->drops, at, speed, 4.0 * drop, 0.0f);
 			}
 			lrg_surface_drops_advance (dog->drops, dt);
 			lrg_coat_water_advance (dog->water, dt);
@@ -683,7 +692,7 @@ run (Stage *stage)
 	{
 		say (stage, 0, "What is worked out, what is guessed");
 		say (stage, 1, "Worked out: what gets in, where it runs, how much stays, the size of the locks, what a shake throws off");
-		say (stage, 2, "From papers: angles, thickness and distance of fibres, the pressure that wets a goose's feather (it sets the weak places)");
+		say (stage, 2, "From papers: angles, thickness and distance of fibres, the pressure that wets a goose's feather");
 		say (stage, 3, "Guessed: how close wet hairs lie (60 %%), what otter fur bears, how fast water runs down, how much darker it gets");
 		label_all (stage);
 		glide (stage, c, d, far_from, far_to, n / 40.0);

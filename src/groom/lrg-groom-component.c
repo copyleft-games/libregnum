@@ -101,6 +101,7 @@ struct _LrgGroomComponent
 	gfloat          moves;            /* how much of the motion there is, 0 .. 1 */
 	guint           asked;            /* generation of the parts */
 	gboolean        swings;           /* the part is on */
+	guint64         without;          /* layers that are left out, as bits */
 	GrlTexture     *shifts;
 	GrlTexture     *field;
 	guint           shown_stamp;
@@ -744,6 +745,14 @@ draw_layer (const LrgRenderItem *item,
 		rlEnableBackfaceCulling ();
 }
 
+void
+_lrg_groom_component_leave_out (LrgGroomComponent *self,
+                                guint              layer)
+{
+	if (layer < 64)
+		self->without |= G_GUINT64_CONSTANT (1) << layer;
+}
+
 LrgMeshData *
 _lrg_groom_component_build_layer (LrgGroomComponent  *self,
                                   guint               layer,
@@ -754,7 +763,7 @@ _lrg_groom_component_build_layer (LrgGroomComponent  *self,
 	LrgMeshData *mesh;
 
 	*out_material = NULL;
-	if (self->coat == NULL || layer >= lrg_groom_coat_get_n_layers (self->coat))
+	if (self->coat == NULL || layer >= lrg_groom_coat_get_n_layers (self->coat) || (layer < 64 && (self->without >> layer & 1) != 0))
 		return NULL;
 	mesh = self->water != NULL ? lrg_groom_coat_layer_to_wet_mesh (self->coat, layer, detail, self->water) :
 	       lrg_groom_coat_layer_to_mesh (self->coat, layer, detail);
@@ -848,6 +857,8 @@ collect_detail (LrgGroomComponent   *self,
 		guint         flags = LRG_RENDER_ITEM_FLAG_DOUBLE_SIDED | LRG_RENDER_ITEM_FLAG_RECEIVE_SHADOW | shadow_flags;
 		gboolean      custom = swaying;
 
+		if (i < 64 && (self->without >> i & 1) != 0)
+			continue;
 		if (self->live[detail] != NULL ? g_ptr_array_index (self->live[detail], i) == NULL :
 		    g_ptr_array_index (self->models[detail], i) == NULL)
 			continue;

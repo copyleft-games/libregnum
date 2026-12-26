@@ -120,7 +120,7 @@ LrgSoftRods * lrg_groom_motion_get_rods (LrgGroomMotion *self);
  * @skin: (nullable): the mesh it grew on; %NULL for none that is in the way
  *
  * Keeps the strands off the skin: a coarse field of the distance to it, 32 cells along
- * its longest side, for those that follow, and its hull for the guides.
+ * its longest side, for those that follow, and balls that fill it for the guides.
  *
  * Since: 0.38
  */
@@ -133,6 +133,8 @@ void lrg_groom_motion_set_skin (LrgGroomMotion    *self,
  * @self: an #LrgGroomMotion
  * @shape: such as a capsule for a neck and shoulders
  * @matrix: (array fixed-size=16): where it is in the world
+ *
+ * The hair settles once more in the next step, for it rests on this now.
  *
  * Returns: its number
  *
@@ -253,7 +255,7 @@ void lrg_groom_motion_step (LrgGroomMotion *self,
  * @n_nodes: (out): of each
  *
  * Returns: (transfer none) (nullable): four numbers for each node, guide after guide: how
- *   far it is from where it rests, in the space of the skin, and a 0
+ *   far it is from where it was combed, in the space of the skin, and a 0; all 0 at rest
  *
  * Since: 0.38
  */

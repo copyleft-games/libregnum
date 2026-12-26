@@ -22,6 +22,7 @@
 #include "../groom/lrg-groom.h"
 #include "../groom/lrg-groom-coat.h"
 #include "../groom/lrg-groom-private.h"
+#include "lrg-person-hair-private.h"
 #include "../modelling/lrg-mesh-recipe.h"
 #include "../modelling/lrg-mesh-recipe-private.h"
 #include "../scene/lrg-mesh-baker.h"
@@ -1195,6 +1196,29 @@ _lrg_person_get_part_image (LrgPerson *self,
 	Part *p = get_part (self, part);
 
 	return p != NULL && which < G_N_ELEMENTS (p->images) ? p->images[which] : NULL;
+}
+
+LrgGroomCoat *
+_lrg_person_get_part_coat (LrgPerson          *self,
+                           guint               part,
+                           guint              *out_layer,
+                           const LrgMeshData **out_skin)
+{
+	const Part *p = get_part (self, part);
+	guint       i;
+
+	*out_skin = NULL;
+	if (p == NULL || p->coat == NULL)
+		return NULL;
+	*out_layer = p->coat_layer;
+	for (i = 0; i < part; i++)
+	{
+		const Part *other = get_part (self, i);
+
+		if (other != NULL && other->mesh != NULL && g_strcmp0 (other->name, p->on) == 0)
+			*out_skin = other->shape[0];
+	}
+	return p->coat;
 }
 
 LrgMaterial *

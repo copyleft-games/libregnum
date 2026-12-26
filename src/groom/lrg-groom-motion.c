@@ -26,7 +26,8 @@
 #define FEWEST  (5u)      /* nodes of a guide */
 #define MOST    (14u)
 #define FIELD   (32u)     /* cells of the distance field along its longest side */
-#define WAYS    (120u)    /* in which the hull of the skin is looked for */
+#define BALLS    (28u)     /* most of them in a skin */
+#define SMALLEST (0.012f)  /* m, of a ball worth having */
 #define CELLS   (40u)     /* most cells of the density along a side */
 #define WATER   (998.0)
 #define WATER_THICK (1.0e-3)   /* Pa s */
@@ -41,6 +42,7 @@ typedef enum
 	K_TAKES,
 	K_SUBSTEPS,
 	K_DAMPING,
+	K_COMB,
 	N_K
 } StrandK;
 
@@ -59,8 +61,19 @@ static const struct
 	{ "rubs", "s", 0.12, 0.001, 1e6, "in which hairs that slide past each other come to the same speed (a guess)" },
 	{ "takes-along", "1", 3.0, 0.0, 100.0, "water that goes along with a hair under water, by the room it takes itself; 1 for one alone (a guess)" },
 	{ "substeps", "1", 4.0, 1.0, 16.0, "parts of a step; with fewer than 4 hair gets into a head that turns fast" },
-	{ "damping", "1", 1.0, 0.0, 100.0, "how fast its bending dies away, by its material" }
+	{ "damping", "1", 1.0, 0.0, 100.0, "how fast its bending dies away, by its material" },
+	{ "comb-holds", "1", 1.0, 0.0, 1.0, "how much a coat at rest looks as it was grown; 0: as it hangs by itself, on whatever is below" }
 };
+
+/* a ball that lies in the skin and touches it */
+typedef struct
+{
+	gfloat           at[3];
+	gfloat           radius;
+	guint            collider;
+	gboolean         there;
+	LrgPhysicsShape *shape;
+} Ball;
 
 struct _LrgGroomMotion
 {
@@ -89,8 +102,7 @@ struct _LrgGroomMotion
 	gfloat          matrix[16];
 
 	GArray         *colliders;    /* numbers in the world */
-	gint            skin_collider;
-	LrgPhysicsShape *hull;
+	GArray         *balls;        /* Ball: the skin for the guides */
 	GroomField3     field;
 
 	LrgCoatWater   *water;
@@ -103,6 +115,7 @@ struct _LrgGroomMotion
 
 	gfloat         *force;
 	gfloat         *at_rest;      /* density at each node at rest */
+	gfloat          dense;        /* and where it is dense, the mean of the denser half */
 	gboolean        has_rest;
 	gfloat         *grid;         /* density and momentum, 4 a cell corner */
 	gsize           grid_size;
@@ -304,6 +317,8 @@ follow_range (guint    first,
 	}
 }
 
+static void drop_balls (LrgGroomMotion *self);
+
 static void
 lrg_groom_motion_dispose (GObject *object)
 {
@@ -311,9 +326,9 @@ lrg_groom_motion_dispose (GObject *object)
 
 	if (self->world != NULL && self->rods != NULL)
 		(void) lrg_soft_world_remove (self->world, LRG_SOFT_THING (self->rods));
+	drop_balls (self);
 	g_clear_object (&self->rods);
 	g_clear_object (&self->world);
-	g_clear_object (&self->hull);
 	g_clear_object (&self->water);
 	g_clear_object (&self->coat);
 	G_OBJECT_CLASS (lrg_groom_motion_parent_class)->dispose (object);
@@ -325,6 +340,7 @@ lrg_groom_motion_finalize (GObject *object)
 	LrgGroomMotion *self = LRG_GROOM_MOTION (object);
 
 	g_array_unref (self->colliders);
+	g_array_unref (self->balls);
 	field_clear (&self->field);
 	g_free (self->strand);
 	g_free (self->combed);
@@ -355,7 +371,7 @@ lrg_groom_motion_init (LrgGroomMotion *self)
 	for (i = 0; i < N_K; i++)
 		self->k[i] = constants[i].value;
 	self->colliders = g_array_new (FALSE, FALSE, sizeof (guint));
-	self->skin_collider = -1;
+	self->balls = g_array_new (FALSE, TRUE, sizeof (Ball));
 	self->bath = -G_MAXDOUBLE;
 	lrg_math3d_identity (self->matrix);
 }
@@ -491,14 +507,176 @@ _lrg_groom_motion_get_stamp (LrgGroomMotion *self)
 	return self->stamp;
 }
 
+/* where a ball is in the world */
+static void
+ball_matrix (LrgGroomMotion *self,
+             const Ball     *ball,
+             gfloat         *m)
+{
+	lrg_math3d_identity (m);
+	lrg_math3d_transform_point (self->matrix, ball->at, m + 12);
+}
+
 /* The skin is somewhere else at once: one that was moved there would sweep all hair away
  * on its way. */
 static void
 place_skin (LrgGroomMotion *self)
 {
-	if (self->skin_collider >= 0)
-		(void) lrg_soft_world_remove_collider (self->world, (guint) self->skin_collider);
-	self->skin_collider = self->hull != NULL ? (gint) lrg_soft_world_add_collider (self->world, self->hull, self->matrix) : -1;
+	guint i;
+
+	for (i = 0; i < self->balls->len; i++)
+	{
+		Ball  *ball = &g_array_index (self->balls, Ball, i);
+		gfloat m[16];
+
+		if (ball->there)
+			(void) lrg_soft_world_remove_collider (self->world, ball->collider);
+		ball_matrix (self, ball, m);
+		ball->collider = lrg_soft_world_add_collider (self->world, ball->shape, m);
+		ball->there = TRUE;
+	}
+}
+
+static void
+move_skin (LrgGroomMotion *self)
+{
+	guint i;
+
+	for (i = 0; i < self->balls->len; i++)
+	{
+		const Ball *ball = &g_array_index (self->balls, Ball, i);
+		gfloat      m[16];
+
+		ball_matrix (self, ball, m);
+		(void) lrg_soft_world_move_collider (self->world, ball->collider, m);
+	}
+}
+
+/* How much of the directions round @p the skin covers, from within: 1 inside something
+ * closed, 0 outside (the solid angles of its triangles, Van Oosterom and Strackee 1983).
+ * Below the open neck of a head the nearest skin says "inside", and this does not. */
+static gdouble
+covered (const LrgMeshData *skin,
+         GroomV3            p)
+{
+	const gfloat  *v = lrg_mesh_data_get_positions (skin, NULL);
+	gsize          n, i;
+	const guint32 *t = lrg_mesh_data_get_indices (skin, &n);
+	gdouble        sum = 0.0;
+
+	for (i = 0; i + 2 < n; i += 3)
+	{
+		const GroomV3 a = gv_sub (gv_load (v + (gsize) t[i] * 3), p), b = gv_sub (gv_load (v + (gsize) t[i + 1] * 3), p), c = gv_sub (gv_load (v + (gsize) t[i + 2] * 3), p);
+		const gdouble la = gv_len (a), lb = gv_len (b), lc = gv_len (c);
+
+		sum += 2.0 * atan2 (gv_dot (a, gv_cross (b, c)), la * lb * lc + gv_dot (a, b) * lc + gv_dot (b, c) * la + gv_dot (c, a) * lb);
+	}
+	return sum / (4.0 * G_PI);
+}
+
+/* Fills the inside of the skin with balls, the largest first, each where the ones before
+ * leave most room.  A head takes a dozen, and a ball costs next to nothing to touch. */
+static void
+make_balls (LrgGroomMotion    *self,
+            const LrgMeshData *skin)
+{
+	const GroomField3 *f = &self->field;
+	const gsize        n = (gsize) f->n[0] * f->n[1] * f->n[2];
+	g_autofree gfloat *room = NULL;
+	const gfloat       under = 0.002f;     /* below the skin, so that no root is in one */
+	guint              turn, k;
+	gsize              i;
+
+	if (f->data == NULL)
+		return;
+	room = g_new (gfloat, n);
+	for (i = 0; i < n; i++)
+	{
+		const GroomV3 at = gv (f->low[0] + (gfloat) (i % f->n[0]) * f->cell, f->low[1] + (gfloat) (i / f->n[0] % f->n[1]) * f->cell,
+		                       f->low[2] + (gfloat) (i / f->n[0] / f->n[1]) * f->cell);
+		gfloat        nearest = G_MAXFLOAT;
+
+		room[i] = -f->data[i * 4 + 3];
+		if (!(room[i] > 0.0f))
+			continue;
+		/* only where hair could come */
+		for (k = 0; k < self->n * self->m; k++)
+			nearest = MIN (nearest, gv_len (gv_sub (gv_load (self->combed + (gsize) k * 3), at)));
+		if (nearest > room[i] + 0.06f)
+			room[i] = 0.0f;
+	}
+	for (turn = 0; turn < 4 * BALLS && self->balls->len < BALLS; turn++)
+	{
+		gsize   best = 0;
+		Ball    ball;
+		GroomV3 at;
+		gfloat  here[4], deep;
+
+		for (i = 1; i < n; i++)
+			if (room[i] > room[best])
+				best = i;
+		if (!(room[best] > SMALLEST))
+			break;
+		memset (&ball, 0, sizeof ball);
+		at = gv (f->low[0] + (gfloat) (best % f->n[0]) * f->cell, f->low[1] + (gfloat) (best / f->n[0] % f->n[1]) * f->cell,
+		         f->low[2] + (gfloat) (best / f->n[0] / f->n[1]) * f->cell);
+		deep = -f->data[best * 4 + 3];
+		/* up to where it is deepest round there */
+		for (k = 0; k < 12; k++)
+		{
+			const GroomV3 further = field_at (f, at, here) ? gv_mad (at, gv_load (here), -0.25f * f->cell) : at;
+
+			if (!field_at (f, further, here) || !(-here[3] > deep))
+				break;
+			deep = -here[3];
+			at = further;
+		}
+		if (covered (skin, at) < 0.6)
+		{
+			for (i = 0; i < n; i++)
+				if (room[i] > 0.0f)
+				{
+					const GroomV3 p = gv (f->low[0] + (gfloat) (i % f->n[0]) * f->cell, f->low[1] + (gfloat) (i / f->n[0] % f->n[1]) * f->cell,
+					                      f->low[2] + (gfloat) (i / f->n[0] / f->n[1]) * f->cell);
+
+					if (gv_len (gv_sub (p, at)) < 1.5f * f->cell)
+						room[i] = 0.0f;
+				}
+			room[best] = 0.0f;
+			continue;
+		}
+		gv_store (ball.at, at);
+		ball.radius = MAX (deep - under, 0.5f * SMALLEST);
+		ball.shape = lrg_physics_shape_new_sphere (ball.radius);
+		g_array_append_val (self->balls, ball);
+		/* what is left of the others: as far as they reach out of this one */
+		for (i = 0; i < n; i++)
+			if (room[i] > 0.0f)
+			{
+				const GroomV3 p = gv (f->low[0] + (gfloat) (i % f->n[0]) * f->cell, f->low[1] + (gfloat) (i / f->n[0] % f->n[1]) * f->cell,
+				                      f->low[2] + (gfloat) (i / f->n[0] / f->n[1]) * f->cell);
+				const gfloat  out = gv_len (gv_sub (p, at)) - f->data[i * 4 + 3] - deep;
+
+				if (out < 0.006f)
+					room[i] = 0.0f;
+			}
+	}
+}
+
+static void
+drop_balls (LrgGroomMotion *self)
+{
+	guint i;
+
+	for (i = 0; i < self->balls->len; i++)
+	{
+		Ball *ball = &g_array_index (self->balls, Ball, i);
+
+		if (ball->there && self->world != NULL)
+			(void) lrg_soft_world_remove_collider (self->world, ball->collider);
+		g_object_unref (ball->shape);
+	}
+	g_array_set_size (self->balls, 0);
 }
 
 void
@@ -506,68 +684,13 @@ lrg_groom_motion_set_skin (LrgGroomMotion    *self,
                            const LrgMeshData *skin)
 {
 	g_return_if_fail (LRG_IS_GROOM_MOTION (self));
-	g_clear_object (&self->hull);
-	place_skin (self);
+	drop_balls (self);
 	field_clear (&self->field);
 	self->settled = FALSE;
 	if (skin == NULL || lrg_mesh_data_get_n_vertices (skin) == 0)
 		return;
 	field_make (&self->field, skin);
-	/* the hull of the part on which hair lies: near a root, or near a guide in its first
-	 * 15 cm.  A head is round enough for that; a whole body is not */
-	{
-		const GroomCoatLayer *l = _lrg_groom_coat_peek_layer (self->coat, self->layer);
-		g_autoptr(GArray)     near = g_array_new (FALSE, FALSE, sizeof (gfloat));
-		const gfloat         *p = lrg_mesh_data_get_positions (skin, NULL), *n = lrg_mesh_data_get_normals (skin, NULL);
-		guint                 i, k;
-
-		for (i = 0; i < lrg_mesh_data_get_n_vertices (skin); i++)
-		{
-			const GroomV3 at = gv_load (p + (gsize) i * 3);
-			gboolean      is_near = FALSE;
-
-			for (k = 0; k < MIN (l->n_strands, 1000u) && !is_near; k++)
-				is_near = gv_len (gv_sub (l->strands[k].root, at)) < 0.02f;
-			for (k = 0; k < self->n * self->m && !is_near; k++)
-				is_near = (gfloat) (k % self->m) / (gfloat) (self->m - 1) * l->strands[k / self->m].length < 0.15f &&
-				          gv_len (gv_sub (gv_load (self->combed + (gsize) k * 3), at)) < 0.06f;
-			if (is_near)
-			{
-				gfloat q[3];
-
-				/* a little below the skin, so that no root is in it */
-				gv_store (q, n != NULL ? gv_mad (at, gv_load (n + (gsize) i * 3), -0.002f) : at);
-				g_array_append_vals (near, q, 3);
-			}
-		}
-		if (near->len >= 12)
-		{
-			/* the farthest point each of some ways round: a coarse hull is as good and
-			 * cheaper to touch */
-			g_autoptr(GArray) few = g_array_new (FALSE, FALSE, sizeof (gfloat));
-			g_autofree guint8 *taken = g_new0 (guint8, near->len / 3);
-			const gfloat      *q = (const gfloat *) near->data;
-
-			for (i = 0; i < WAYS; i++)
-			{
-				const gfloat  y = 1.0f - 2.0f * ((gfloat) i + 0.5f) / WAYS, turn = 2.39996f * (gfloat) i, r = sqrtf (1.0f - y * y);
-				const GroomV3 way = gv (r * cosf (turn), y, r * sinf (turn));
-				gfloat        most = -G_MAXFLOAT;
-				guint         best = 0;
-
-				for (k = 0; k < near->len / 3; k++)
-					if (gv_dot (gv_load (q + (gsize) k * 3), way) > most)
-					{
-						most = gv_dot (gv_load (q + (gsize) k * 3), way);
-						best = k;
-					}
-				if (!taken[best])
-					g_array_append_vals (few, q + (gsize) best * 3, 3);
-				taken[best] = 1;
-			}
-			self->hull = few->len >= 12 ? lrg_physics_shape_new_convex_hull ((const gfloat *) few->data, few->len, 0.0f, NULL) : NULL;
-		}
-	}
+	make_balls (self, skin);
 	place_skin (self);
 }
 
@@ -582,6 +705,8 @@ lrg_groom_motion_add_collider (LrgGroomMotion  *self,
 	g_return_val_if_fail (shape != NULL && matrix != NULL, 0);
 	number = lrg_soft_world_add_collider (self->world, shape, matrix);
 	g_array_append_val (self->colliders, number);
+	/* what lies on it at rest lies elsewhere now */
+	self->settled = FALSE;
 	return self->colliders->len - 1;
 }
 
@@ -790,7 +915,7 @@ push_apart (LrgGroomMotion *self,
 		if (i % self->m == 0)
 			continue;
 		steep = sqrt (up[0] * up[0] + up[1] * up[1] + up[2] * up[2]);
-		push = self->k[K_PUSH] * CLAMP (rho / MAX (self->at_rest[i], 1e-3f) - self->k[K_PUSH_FROM], 0.0, 3.0);
+		push = self->k[K_PUSH] * CLAMP (rho / MAX (MAX (self->at_rest[i], self->dense), 1e-3f) - self->k[K_PUSH_FROM], 0.0, 1.0);
 		for (k = 0; k < 3; k++)
 		{
 			gdouble a_k = CLAMP ((mean[k] / MAX (rho, 1e-6f) - v[i * 3 + k]) / self->k[K_RUB], -100.0, 100.0);
@@ -925,6 +1050,20 @@ settle (LrgGroomMotion *self)
 	read_guides (self, self->rests);
 	p = lrg_soft_thing_get_points (LRG_SOFT_THING (self->rods), &n);
 	push_apart (self, p, lrg_soft_thing_get_velocities (LRG_SOFT_THING (self->rods), NULL), MIN (n / 3, self->n * self->m), TRUE);
+	{
+		gfloat mean = 0.0f, sum = 0.0f;
+		guint  over = 0;
+
+		for (i = 0; i < self->n * self->m; i++)
+			mean += self->at_rest[i] / (gfloat) (self->n * self->m);
+		for (i = 0; i < self->n * self->m; i++)
+			if (self->at_rest[i] > mean)
+			{
+				sum += self->at_rest[i];
+				over++;
+			}
+		self->dense = sum / (gfloat) MAX (over, 1);
+	}
 	self->has_rest = TRUE;
 	self->settled = TRUE;
 	self->water = water;
@@ -965,15 +1104,23 @@ lrg_groom_motion_step (LrgGroomMotion *self,
 	else
 	{
 		lrg_soft_rods_set_frame (self->rods, 0, matrix);
-		if (self->skin_collider >= 0)
-			(void) lrg_soft_world_move_collider (self->world, (guint) self->skin_collider, matrix);
+		move_skin (self);
 	}
 	one_step (self, MIN (dt, 0.1), FALSE);
 	now = g_new0 (gfloat, (gsize) self->n * self->m * 3);
 	read_guides (self, now);
+	/* At rest a strand is where it was combed, though left alone it hangs otherwise: a comb
+	 * and what lies below hold it.  Once it has gone a few centimetres that is over, and
+	 * it is where the solver has it. */
 	for (i = 0; i < self->n * self->m; i++)
+	{
+		const GroomV3 off = gv_sub (gv_load (now + (gsize) i * 3), gv_load (self->rests + (gsize) i * 3));
+		const gfloat  loose = MAX (groom_smooth (0.004f, 0.05f, gv_len (off)), 1.0f - (gfloat) self->k[K_COMB]);
+
 		for (k = 0; k < 3; k++)
-			self->shifts[i * 4 + k] = i % self->m == 0 ? 0.0f : now[i * 3 + k] - self->rests[i * 3 + k];
+			self->shifts[i * 4 + k] = i % self->m == 0 ? 0.0f :
+			                          now[i * 3 + k] - self->rests[i * 3 + k] + loose * (self->rests[i * 3 + k] - self->combed[i * 3 + k]);
+	}
 	self->stamp++;
 	self->took = (g_get_monotonic_time () - start) / 1000.0;
 }

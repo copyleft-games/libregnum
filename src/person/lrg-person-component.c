@@ -30,6 +30,7 @@
 #include "../world3d/lrg-world3d-renderer-private.h"
 #include "../graphics/lrg-model-animator.h"
 #include "../groom/lrg-groom-private.h"
+#include "lrg-person-hair-private.h"
 
 /* what a unit a second of wind adds to the speed of a chain every second */
 #define WIND_PUSH (0.5f)
@@ -194,6 +195,8 @@ struct _LrgPersonComponent
 	gboolean                  limp_failed;
 	LrgComponent             *upright;       /* the body it walked about in, switched off */
 	GArray                   *reaches;       /* Reach, nullable */
+
+	PersonHair               *hair;          /* strands that swing, nullable */
 
 	/* chains */
 	gboolean                  swing;
@@ -376,6 +379,7 @@ drop_body (LrgPersonComponent *self)
 	/* its bones are those of the rig that goes */
 	g_clear_pointer (&self->limp, _lrg_person_limp_free);
 	self->limp_failed = FALSE;
+	g_clear_pointer (&self->hair, _lrg_person_hair_free);
 	g_clear_pointer (&self->reaches, g_array_unref);
 	/* the model beside us would draw it for ever */
 	if (self->model != NULL)
@@ -1788,6 +1792,30 @@ lrg_person_component_update (LrgComponent *component,
 	_lrg_rig_to_world (self->rig, self->local, self->world, 0);
 	update_chains (self, delta);
 	make_palette (self, entity);
+	_lrg_person_hair_follow (&self->hair, entity, self->person,
+	                         self->bone[BONE_HEAD] >= 0 ? self->palette + 16 * (gsize) self->bone[BONE_HEAD] : NULL, self->wind);
+}
+
+/* The cards of hair that swings are left out, those of others are there. */
+static void
+show_cards (LrgPersonComponent *self)
+{
+	guint i;
+
+	for (i = 0; self->hair != NULL && self->level >= 0 && i < self->parts[self->level]->len; i++)
+	{
+		const guint  part = g_array_index (self->parts[self->level], guint, i);
+		LrgMaterial *is = lrg_skinned_model_component_get_submesh_material (self->model, i);
+		LrgMaterial *nothing = _lrg_person_hair_get_nothing (self->hair);
+
+		if (_lrg_person_hair_covers (self->hair, part))
+		{
+			if (is != nothing)
+				lrg_skinned_model_component_set_submesh_material (self->model, i, nothing);
+		}
+		else if (is == nothing)
+			lrg_skinned_model_component_set_submesh_material (self->model, i, part_material (self, part));
+	}
 }
 
 /* Comes before the model component beside it, which draws. */
@@ -1812,8 +1840,13 @@ lrg_person_component_collect_render (LrgComponent  *component,
 	if (self->level >= 0)
 		d *= self->level == 0 ? 0.95f : 1.05f;
 	level = d > self->far_distance ? 2 : d > self->middle_distance ? 1 : 0;
+	/* strands in the finest level, cards further away */
+	_lrg_person_hair_show (self->hair, level == 0);
 	if (ensure_level (self, level))
+	{
 		show_level (self, level);
+		show_cards (self);
+	}
 }
 
 static void

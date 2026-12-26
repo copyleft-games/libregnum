@@ -62,9 +62,6 @@ guint        _lrg_groom_coat_get_units (LrgGroomCoat   *coat,
                                         guint         **out_vertices,
                                         gsize         **out_indices);
 
-GroomCoatLayer * _lrg_groom_coat_peek_layer (LrgGroomCoat *coat,
-                                             guint         layer);
-
 typedef struct _GroomLive GroomLive;
 
 /* One layer in one detail on the card; NULL without a window or when it is empty. */
