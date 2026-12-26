@@ -649,8 +649,11 @@ lrg_mod_real_load (LrgMod   *self,
  * @self: a #LrgMod
  * @error: (nullable): return location for error
  *
- * Loads the mod. Calls the virtual load method which can be
- * overridden by subclasses.
+ * Loads the mod. Asks lrg_mod_can_load() first, so a DLC that is not
+ * owned fails here with %LRG_DLC_ERROR_NOT_OWNED and none of its code runs.
+ * Then calls the virtual load method which can be overridden by subclasses.
+ * A mod that failed before is tried again. A disabled mod is not loaded,
+ * which is no error.
  *
  * Returns: %TRUE on success
  */
@@ -658,9 +661,33 @@ gboolean
 lrg_mod_load (LrgMod   *self,
               GError  **error)
 {
-    LrgModClass *klass;
+    LrgModClass   *klass;
+    LrgModPrivate *priv;
 
     g_return_val_if_fail (LRG_IS_MOD (self), FALSE);
+
+    priv = lrg_mod_get_instance_private (self);
+    if (priv->enabled && priv->state != LRG_MOD_STATE_LOADED)
+    {
+        GError *local_error = NULL;
+
+        /* Loading is the new try; can_load refuses mods that have failed */
+        if (priv->state == LRG_MOD_STATE_FAILED)
+            priv->state = LRG_MOD_STATE_DISCOVERED;
+
+        if (!lrg_mod_can_load (self, &local_error))
+        {
+            /* Subclasses may refuse without saying why */
+            if (local_error == NULL)
+                local_error = g_error_new (LRG_MOD_ERROR, LRG_MOD_ERROR_LOAD_FAILED,
+                                           "Mod refused to load: %s", lrg_mod_get_id (self));
+            lrg_mod_mark_failed (self, local_error->message);
+            lrg_info (LRG_LOG_DOMAIN_MOD, "Mod %s may not load: %s",
+                      lrg_mod_get_id (self), local_error->message);
+            g_propagate_error (error, local_error);
+            return FALSE;
+        }
+    }
 
     klass = LRG_MOD_GET_CLASS (self);
     if (klass->load != NULL)

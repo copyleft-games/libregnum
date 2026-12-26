@@ -479,11 +479,14 @@ lrg_dlc_ownership_steam_register_dlc (checker, "dlc-id", STEAM_DLC_APP_ID);
 :PROPERTIES:
 :CUSTOM_ID: license-file
 :END:
-Verifies ownership via encrypted license files.
+Verifies ownership by a license file in the DLC's folder. The checker takes the file's name; each DLC is registered with the folder it is in. The file has to be there and not empty; what it has to say is for a validator of yours.
 
 #+begin_src C
-LrgDlcOwnershipLicense *checker = lrg_dlc_ownership_license_new ("dlc/license.dat");
+LrgDlcOwnershipLicense *checker = lrg_dlc_ownership_license_new ("license.dat");
+lrg_dlc_ownership_license_register_dlc (checker, "dlc-id", "dlc/expansion");
 #+end_src
+
+=method: license= under =ownership:= in a manifest does the same with =license.dat= in the mod's folder. (=ownership_method: license= directly under =dlc:= means the same, and was the only form read before 0.37.4.)
 
 *** Manifest
 :PROPERTIES:
