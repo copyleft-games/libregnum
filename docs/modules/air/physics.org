@@ -1638,6 +1638,26 @@ runs the tests that have some.  Do not edit between the two marks.
 | 9 mm that stays in 80 kg | Karger and Kneubuehl 1996, table 1 | 0.035 | 0.035 | +0 | 0.003 | m/s |
 | 12/70 slug that stays in 80 kg | Karger and Kneubuehl 1996, table 1 | 0.15 | 0.15 | +0 | 0.012 | m/s |
 
+** Flesh
+:PROPERTIES:
+:CUSTOM_ID: checks-flesh
+:END:
+
+| What | Source | Expected | Measured | Error | Allowed | Unit |
+|-+-+-+-+-+-+-|
+| a relaxed thigh swings after a tap | Gavronski et al. 2007, told by Front Bioeng 2025 | 12.59 | 14.73 | +2.1 | 3 | Hz |
+| a tensed thigh swings after a tap | Gavronski et al. 2007, told by Front Bioeng 2025 | 16.37 | 25.66 | +9.3 | 4 | Hz (off, known) |
+| a calf swings after the heel strikes | Behling et al. 2021 | 10.5 | 8.571 | -1.9 | 3 | Hz |
+| power of that dies away (goes in as swing-loss) | Behling et al. 2021 | 60.7 | 38.66 | -22 | 22 | 1/s (off, known) |
+| thickness a seat loses under 21 kg | Mogale et al. 2023 | 47 | 64.75 | +18 | 10 | % (off, known) |
+| thickness a seat loses sitting upright | Mogale et al. 2023 | 64.2 | 66.46 | +2.3 | 14 | % |
+| a belly goes up and down | Matsumoto 1999: standing people, 4 to 6 Hz | 5 | 3.556 | -1.4 | 1 | Hz (off, known) |
+| way of the belly in a jump of 0.35 m | Cazzola et al.: bowels | 87 | 105.7 | +19 | 21 | mm |
+| side of the hip, 26.3 mm deep after a fall of 5 cm | Pubmed 20398905 | 1004 | 3717 | +2.7e+03 | 2.5e+02 | N (off, known) |
+| peak force of a landing from 0.30 m, with flesh | Hou et al. 2005, table 1 | 26.4 | 33.19 | +6.8 | 6.6 | N/kg (off, known) |
+| peak force of a landing from 0.60 m, with flesh | Hou et al. 2005, table 1 | 34.1 | 42.28 | +8.2 | 8.5 | N/kg |
+| peak force of a landing from 1.28 m, with flesh | McNitt-Gray, in Niu et al. 2014 | 89.27 | 67.25 | -22 | 22 | N/kg |
+
 ** Wounds
 :PROPERTIES:
 :CUSTOM_ID: checks-wounds

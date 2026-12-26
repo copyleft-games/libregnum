@@ -33,6 +33,12 @@ G_GNUC_INTERNAL void _lrg_gpu_skin_run (LrgGpuSkin   *self,
                                         const gfloat *palette,
                                         guint         n_bones);
 
+/* Another resting shape for one mesh of the model, whose vertices and normals have changed;
+ * _lrg_gpu_skin_run() has to follow. */
+G_GNUC_INTERNAL void _lrg_gpu_skin_change_rest (LrgGpuSkin *self,
+                                                gint        mesh_index,
+                                                const Mesh *mesh);
+
 G_GNUC_INTERNAL void _lrg_gpu_skin_free (LrgGpuSkin *self);
 
 G_END_DECLS

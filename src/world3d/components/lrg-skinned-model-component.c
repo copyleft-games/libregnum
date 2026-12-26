@@ -623,6 +623,21 @@ _lrg_skinned_model_component_get_stand_in (LrgSkinnedModelComponent  *self,
 	return self->stand_in;
 }
 
+void
+_lrg_skinned_model_component_mesh_changed (LrgSkinnedModelComponent *self,
+                                           GrlModel                 *model,
+                                           gint                      mesh_index)
+{
+	const Model *handle = (const Model *) grl_model_get_handle (model);
+
+	if (handle == NULL || mesh_index < 0 || mesh_index >= handle->meshCount)
+		return;
+	/* a skin that is made later reads the mesh as it is then */
+	if (self->gpu_skin != NULL && self->gpu_model == model)
+		_lrg_gpu_skin_change_rest (self->gpu_skin, mesh_index, &handle->meshes[mesh_index]);
+	self->skinned_model = NULL;
+}
+
 gboolean
 _lrg_skinned_model_component_pose_on_cpu (LrgSkinnedModelComponent *self,
                                           gconstpointer             mesh_data,

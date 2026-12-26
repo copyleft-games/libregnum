@@ -760,6 +760,8 @@
 #include "soft/lrg-soft-fluff.h"
 #include "soft/lrg-cushion-component.h"
 #include "soft/lrg-inflatable-component.h"
+#include "soft/lrg-flesh.h"
+#include "person/lrg-flesh-component.h"
 #include "substance/lrg-substance-bridge.h"
 #include "substance/lrg-made-of.h"
 

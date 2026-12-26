@@ -12,6 +12,7 @@
 #include <raylib.h>
 
 #include "../animation/lrg-rig-private.h"
+#include "../person/lrg-flesh-component.h"
 #include "../person/lrg-living-component.h"
 #include "../person/lrg-person-component-private.h"
 #include "../person/lrg-person-component.h"
@@ -1627,6 +1628,26 @@ lrg_wound_component_add_track (LrgWoundComponent   *self,
 	g_signal_emit (self, signals[SIGNAL_HIT], 0, track, seed);
 }
 
+/* a wave through the soft parts, with the momentum that stayed */
+static void
+shake_flesh (LrgEntity3D         *entity,
+             const LrgWoundTrack *track,
+             gdouble              mass,
+             const gfloat        *direction)
+{
+	LrgComponent *flesh = entity != NULL ? lrg_entity3d_get_component (entity, LRG_TYPE_FLESH_COMPONENT) : NULL;
+	const gdouble stays = MAX (mass * track->speed_in - track->mass_out * track->speed_out, 0.0);
+	const gdouble size = sqrt (direction[0] * direction[0] + direction[1] * direction[1] + direction[2] * direction[2]);
+	gfloat        push[3];
+	guint         k;
+
+	if (flesh == NULL || !(size > 0.0))
+		return;
+	for (k = 0; k < 3; k++)
+		push[k] = (gfloat) (direction[k] / size * stays);
+	(void) lrg_flesh_component_hit ((LrgFleshComponent *) flesh, track->entry, push);
+}
+
 static guint
 strike_within (LrgWoundComponent *self,
                const gfloat      *from,
@@ -1688,6 +1709,7 @@ strike_within (LrgWoundComponent *self,
 		self->seed = self->seed * 1664525u + 1013904223u;
 		if (living != NULL)
 			(void) lrg_living_component_strike (living, track, load->mass, direction, self->seed);
+		shake_flesh (entity, track, load->mass, direction);
 		lrg_wound_component_add_track (self, track, self->seed);
 		load->speed = track->speed_out;
 		if (track->broke && load->mass > 0.0)

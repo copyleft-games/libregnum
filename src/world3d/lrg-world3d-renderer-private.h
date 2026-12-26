@@ -66,6 +66,13 @@ G_GNUC_INTERNAL
 GrlModel * _lrg_skinned_model_component_get_stand_in (LrgSkinnedModelComponent  *self,
                                                       GPtrArray                **out_materials);
 
+/* The vertices and normals of mesh @mesh_index of @model were changed at rest, on the
+ * processor: the next pose goes by them. */
+G_GNUC_INTERNAL
+void _lrg_skinned_model_component_mesh_changed (LrgSkinnedModelComponent *self,
+                                                GrlModel                 *model,
+                                                gint                      mesh_index);
+
 /* While the graphics card poses @self: the vertices and normals of @mesh (a
  * raylib Mesh) in that pose.  FALSE when nothing was written. */
 G_GNUC_INTERNAL

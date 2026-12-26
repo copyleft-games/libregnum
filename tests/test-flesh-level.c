@@ -1,0 +1,419 @@
+/* test-flesh-level.c
+ *
+ * Copyright 2026 Ben Doty
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * flesh3d in a level: from a file, with people who live and fall, on a mattress, over a save,
+ * from Lua, and the same on any number of threads.
+ */
+
+#include "lrg-living-scene.h"
+#include <raylib.h>
+
+#define STEP (1.0f / 60.0f)
+
+static const gchar level_text[] =
+	"type: level\n"
+	"name: t\n"
+	"materials: {living: on, flesh: {factor: 1, tensed: 3, near: 5}, soft: on}\n"
+	"nodes:\n"
+	"  - name: Floor\n"
+	"    transform: {location: [0, -0.5, 0]}\n"
+	"    physics: {body: static, shapes: [{kind: box, half_extents: [20, 0.5, 20]}]}\n"
+	"  - name: Sam\n"
+	"    transform: {location: [0, 0, 0]}\n"
+	/* the capsule that somebody walks about in is no thing that presses them */
+	"    physics: {body: kinematic, shapes: [{kind: capsule, radius: 0.2, half_height: 0.7, offset: [0, 0.9, 0]}]}\n"
+	"    components:\n"
+	"%s"
+	"%s";
+
+static LrgWorld3D *
+open_level (const gchar *dir,
+            gboolean     turned,
+            const gchar *more)
+{
+	g_autoptr(LrgLevelSerializer) reader = lrg_level_serializer_new ();
+	g_autoptr(GError)             error = NULL;
+	g_autoptr(LrgLevel)           level = NULL;
+	g_autofree gchar             *text = NULL;
+	LrgWorld3D                   *world = lrg_world3d_new ();
+	const gchar *const            those = turned ? "      - {type: flesh3d, props: {female: 0}}\n      - {type: living3d, props: {female: 0}}\n      - {type: person3d, props: {person-path: p.person.yaml, wait: true}}\n"
+	                                             : "      - {type: person3d, props: {person-path: p.person.yaml, wait: true}}\n      - {type: living3d, props: {female: 0}}\n      - {type: flesh3d, props: {female: 0}}\n";
+
+	G_GNUC_BEGIN_IGNORE_DEPRECATIONS
+	text = g_strdup_printf (level_text, those, more);
+	G_GNUC_END_IGNORE_DEPRECATIONS
+	level = lrg_level_serializer_load_from_data (reader, text, -1, &error);
+	g_assert_no_error (error);
+	g_assert_true (lrg_level_instantiate_3d_with_base_dir (level, world, NULL, dir, &error));
+	g_assert_no_error (error);
+	lrg_world3d_ensure_physics (world);
+	return world;
+}
+
+static gpointer
+part_of (LrgWorld3D *world,
+         GType       type)
+{
+	LrgEntity3D *sam = lrg_world3d_find_by_name (world, "Sam");
+
+	g_assert_nonnull (sam);
+	return lrg_entity3d_get_component (sam, type);
+}
+
+/* knocked over; everything that is flesh, step by step */
+static gchar *
+sum_fall (const gchar *dir,
+          gboolean     turned,
+          guint        threads,
+          gdouble     *out_pressed)
+{
+	g_autoptr(LrgWorld3D) world = open_level (dir, turned, "");
+	LrgLivingComponent   *living = part_of (world, LRG_TYPE_LIVING_COMPONENT);
+	LrgFleshComponent    *flesh = part_of (world, LRG_TYPE_FLESH_COMPONENT);
+	const gfloat          push[3] = { 260.0f, 0.0f, 40.0f };
+	g_autoptr(GChecksum)  sum = g_checksum_new (G_CHECKSUM_SHA256);
+	guint                 i;
+
+	lrg_soft_world_set_threads (lrg_soft_world_get_for_level (world), threads);
+	*out_pressed = 0.0;
+	for (i = 0; i < 240; i++)
+	{
+		g_autoptr(GBytes) bytes = NULL;
+		gfloat            pressed;
+
+		if (i == 20)
+			g_assert_true (lrg_living_component_push (living, "chest", push, NULL));
+		lrg_world3d_step (world, STEP);
+		if (i < 25)
+			continue;
+		g_assert_nonnull (lrg_flesh_component_get_flesh (flesh));
+		g_object_get (flesh, "pressed", &pressed, NULL);
+		*out_pressed = MAX (*out_pressed, pressed);
+		bytes = lrg_flesh_component_save (flesh);
+		g_checksum_update (sum, g_bytes_get_data (bytes, NULL), (gssize) g_bytes_get_size (bytes));
+	}
+	return g_strdup (g_checksum_get_string (sum));
+}
+
+static void
+test_falls (void)
+{
+	gchar            *dir = living_write_person ();
+	g_autofree gchar *one = NULL, *turned = NULL, *threads = NULL;
+	gdouble           pressed;
+
+	one = sum_fall (dir, FALSE, 1, &pressed);
+	g_assert_cmpfloat (pressed, >, 0.1);
+	turned = sum_fall (dir, TRUE, 1, &pressed);
+	g_assert_cmpstr (one, ==, turned);
+	threads = sum_fall (dir, FALSE, 8, &pressed);
+	g_assert_cmpstr (one, ==, threads);
+	living_remove_person (dir);
+}
+
+/* Whatever way they are knocked over, on a floor with a crate in the way: nobody is shot away
+ * by their own flesh. */
+static void
+test_all_ways (void)
+{
+	gchar  *dir = living_write_person ();
+	gdouble fastest = 0.0, last = 0.0;
+	guint   way, i, k;
+
+	for (way = 0; way < 10; way++)
+	{
+		g_autoptr(LrgWorld3D) world = open_level (dir, FALSE,
+		                                          "  - name: Crate\n"
+		                                          "    transform: {location: [0.9, 0.2, 0]}\n"
+		                                          "    physics: {body: dynamic, mass: 15, shapes: [{kind: box, half_extents: [0.2, 0.2, 0.3]}]}\n");
+		LrgLivingComponent   *living = part_of (world, LRG_TYPE_LIVING_COMPONENT);
+		const gfloat          turn = (gfloat) way * 0.628f, much = 90.0f + 25.0f * (gfloat) (way % 4);
+		const gfloat          push[3] = { much * cosf (turn), way % 3 == 0 ? 60.0f : 0.0f, much * sinf (turn) };
+
+		if (way % 2 == 0)
+			g_object_set (living, "rises", FALSE, NULL);
+		for (i = 0; i < 300; i++)
+		{
+			LrgLivingBody *body;
+
+			if (i == 5)
+				g_assert_true (lrg_living_component_push (living, way % 5 == 0 ? "head" : "chest", push, NULL));
+			if (i == 40 && way % 2 == 0)
+				g_object_set (part_of (world, LRG_TYPE_PERSON_COMPONENT), "strength", 0.0f, NULL);
+			lrg_world3d_step (world, STEP);
+			body = lrg_living_component_get_body (living);
+			last = 0.0;
+			for (k = 0; body != NULL && k < lrg_ragdoll_get_part_count (lrg_living_body_get_ragdoll (body)); k++)
+			{
+				gfloat v[3];
+
+				lrg_dynamics_world_get_linear_velocity (lrg_world3d_get_physics (world), lrg_ragdoll_get_body (lrg_living_body_get_ragdoll (body), k), v, NULL);
+				last = MAX (last, sqrt (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]));
+			}
+			if (i > 8)
+				fastest = MAX (fastest, last);
+		}
+		if (way % 2 == 0)
+			g_assert_cmpfloat (last, <, 0.5);
+	}
+	g_test_message ("knocked over ten ways: no part of them faster than %.1f m/s", fastest);
+	g_assert_cmpfloat (fastest, <, 25.0);
+	living_remove_person (dir);
+}
+
+/* settings of the level get to the flesh, a switch takes it away and gives it back */
+static void
+test_switch (void)
+{
+	gchar                *dir = living_write_person ();
+	g_autoptr(LrgWorld3D) world = open_level (dir, FALSE, "");
+	LrgFleshComponent    *flesh = part_of (world, LRG_TYPE_FLESH_COMPONENT);
+	const gfloat          push[3] = { 0.0f, 2.0f, 0.0f }, belly[3] = { 0.10f, 1.10f, 0.0f }, away[3] = { 3.0f, 1.0f, 0.0f };
+	guint                 i;
+
+	for (i = 0; i < 5; i++)
+		lrg_world3d_step (world, STEP);
+	g_assert_nonnull (lrg_flesh_component_get_flesh (flesh));
+	g_assert_cmpfloat (lrg_flesh_get_setting (lrg_flesh_component_get_flesh (flesh), "tensed"), ==, 3.0);
+	{
+		gfloat at[3];
+
+		g_assert_true (lrg_flesh_get_pad_position (lrg_flesh_component_get_flesh (flesh), 0, at));
+		g_assert_false (lrg_flesh_get_pad_position (lrg_flesh_component_get_flesh (flesh), 100000, at));
+	}
+	g_assert_true (lrg_flesh_component_hit (flesh, belly, push));
+	g_assert_false (lrg_flesh_component_hit (flesh, away, push));
+	lrg_component_set_enabled (LRG_COMPONENT (flesh), FALSE);
+	lrg_world3d_step (world, STEP);
+	g_assert_null (lrg_flesh_component_get_flesh (flesh));
+	lrg_component_set_enabled (LRG_COMPONENT (flesh), TRUE);
+	for (i = 0; i < 3; i++)
+		lrg_world3d_step (world, STEP);
+	g_assert_nonnull (lrg_flesh_component_get_flesh (flesh));
+	/* another build is another flesh */
+	{
+		const gdouble before = lrg_flesh_get_mass (lrg_flesh_component_get_flesh (flesh));
+
+		g_object_set (flesh, "build-mass", 120.0f, NULL);
+		lrg_world3d_step (world, STEP);
+		g_assert_cmpfloat (lrg_flesh_get_mass (lrg_flesh_component_get_flesh (flesh)), >, 1.15 * before);
+	}
+	living_remove_person (dir);
+}
+
+/* A save in the middle of a fall, into another level. */
+static void
+test_save (void)
+{
+	gchar                    *dir = living_write_person ();
+	g_autoptr(LrgWorld3D)     world = open_level (dir, FALSE, ""), other = open_level (dir, FALSE, "");
+	LrgFleshComponent        *flesh = part_of (world, LRG_TYPE_FLESH_COMPONENT), *there = part_of (other, LRG_TYPE_FLESH_COMPONENT);
+	g_autoptr(LrgSaveContext) out = lrg_save_context_new_for_save (), in = NULL;
+	g_autoptr(GBytes)         a = NULL, b = NULL, wrong = g_bytes_new_static ("flesh", 5);
+	g_autoptr(GError)         error = NULL;
+	const gfloat              push[3] = { 260.0f, 0.0f, 40.0f };
+	g_autofree gchar         *text = NULL;
+	guint                     i;
+
+	for (i = 0; i < 90; i++)
+	{
+		if (i == 5)
+			g_assert_true (lrg_living_component_push (part_of (world, LRG_TYPE_LIVING_COMPONENT), "chest", push, NULL));
+		lrg_world3d_step (world, STEP);
+	}
+	g_assert_nonnull (lrg_saveable_get_save_id (LRG_SAVEABLE (flesh)));
+	g_assert_true (lrg_saveable_save (LRG_SAVEABLE (flesh), out, &error));
+	g_assert_no_error (error);
+	text = lrg_save_context_to_string (out, &error);
+	g_assert_no_error (error);
+	in = lrg_save_context_new_for_load (text, &error);
+	g_assert_no_error (error);
+	/* before there is a body: it waits for that */
+	g_assert_true (lrg_saveable_load (LRG_SAVEABLE (there), in, &error));
+	g_assert_no_error (error);
+	a = lrg_flesh_component_save (flesh);
+	b = lrg_flesh_component_save (there);
+	g_assert_true (g_bytes_equal (a, b));
+	for (i = 0; i < 5; i++)
+		lrg_world3d_step (other, STEP);
+	g_assert_nonnull (lrg_flesh_component_get_flesh (there));
+	g_assert_true (lrg_flesh_component_load (there, a, &error));
+	g_assert_no_error (error);
+	g_assert_false (lrg_flesh_component_load (there, wrong, &error));
+	g_assert_nonnull (error);
+	living_remove_person (dir);
+}
+
+/* Somebody limp on a mattress: they lie on it with their flesh, it bears them, nobody is
+ * thrown about and nobody falls through. */
+static void
+test_mattress (void)
+{
+	gchar                *dir = living_write_person ();
+	g_autoptr(LrgWorld3D) world = open_level (dir, FALSE,
+	                                          "  - name: Bed\n"
+	                                          "    transform: {location: [0.9, 0.12, 0]}\n"
+	                                          "    components:\n"
+	                                          "    - {type: mesh-renderer, props: {}}\n"
+	                                          "    - {type: cushion3d, props: {shape: box, size-x: 2.0, size-y: 0.2, size-z: 1.0, filling: seat-foam, sounds: false}}\n");
+	LrgPersonComponent   *person = part_of (world, LRG_TYPE_PERSON_COMPONENT);
+	LrgFleshComponent    *flesh = part_of (world, LRG_TYPE_FLESH_COMPONENT);
+	LrgLivingComponent   *living = part_of (world, LRG_TYPE_LIVING_COMPONENT);
+	const gfloat          push[3] = { 70.0f, 0.0f, 0.0f };
+	gfloat                hips[3], before[3], pressed;
+	guint                 i, k;
+	gdouble               fastest = 0.0, slowest = 0.0;
+
+	g_object_set (living, "rises", FALSE, NULL);
+	for (i = 0; i < 660; i++)
+	{
+		if (i == 5)
+			g_assert_true (lrg_living_component_push (living, "chest", push, NULL));
+		if (i == 20)
+			g_object_set (person, "strength", 0.0f, NULL);
+		if (i > 6)
+			lrg_person_component_get_bone_position (person, "hips", before);
+		lrg_world3d_step (world, STEP);
+		if (i > 6)
+		{
+			gdouble v = 0.0;
+
+			lrg_person_component_get_bone_position (person, "hips", hips);
+			for (k = 0; k < 3; k++)
+				v += (hips[k] - before[k]) * (hips[k] - before[k]);
+			v = sqrt (v) / STEP;
+			fastest = MAX (fastest, v);
+			if (i >= 600)
+				slowest = MAX (slowest, v);
+		}
+	}
+	g_object_get (flesh, "pressed", &pressed, NULL);
+	g_test_message ("on a mattress: hips at %.2f %.2f %.2f, %.0f %% pressed, at most %.1f m/s, in the end %.3f", hips[0], hips[1], hips[2], 100.0 * pressed, fastest, slowest);
+	g_assert_cmpfloat (hips[1], >, 0.05f);
+	g_assert_cmpfloat (hips[1], <, 0.6f);
+	g_assert_cmpfloat (fastest, <, 8.0);
+	g_assert_cmpfloat (slowest, <, 0.1);
+	living_remove_person (dir);
+}
+
+/* Somebody the animation has, who is seen: their flesh is worked out for that and for nothing
+ * else, the mesh goes with it, and nothing of the capsule they walk about in presses them. */
+static void
+test_seen (void)
+{
+	gchar                    *dir;
+	g_autoptr(GrlWindow)      window = NULL;
+	g_autoptr(LrgWorld3D)     world = NULL;
+	g_autoptr(LrgCamera3D)    camera = NULL;
+	g_autoptr(LrgRenderList)  list = NULL;
+	LrgFleshComponent        *flesh;
+	LrgSkinnedModelComponent *drawn;
+	LrgEntity3D              *sam;
+	const Mesh               *mesh;
+	g_autofree gfloat        *rest = NULL, *made = NULL;
+	gfloat                    pressed, push[3] = { 0.0f, 6.0f, 0.0f }, at[3];
+	guint                     i, k, moved = 0;
+
+	if (g_getenv ("DISPLAY") == NULL)
+	{
+		g_test_skip ("no display");
+		return;
+	}
+	window = grl_window_new (64, 64, "flesh");
+	if (window == NULL || !IsWindowReady ())
+	{
+		g_test_skip ("no window");
+		return;
+	}
+	dir = living_write_person ();
+	world = open_level (dir, FALSE, "");
+	camera = lrg_camera3d_new ();
+	list = lrg_render_list_new ();
+	lrg_camera3d_set_position_xyz (camera, 3.0f, 1.2f, 0.0f);
+	lrg_camera3d_set_target_xyz (camera, 0.0f, 1.0f, 0.0f);
+	flesh = part_of (world, LRG_TYPE_FLESH_COMPONENT);
+	sam = lrg_world3d_find_by_name (world, "Sam");
+	for (i = 0; i < 12; i++)
+	{
+		/* first as people are without it */
+		if (i == 0 || i == 6)
+			lrg_component_set_enabled (LRG_COMPONENT (flesh), i == 6);
+		lrg_world3d_step (world, STEP);
+		lrg_world3d_collect_render (world, LRG_CAMERA (camera), list);
+		if (i == 5)
+		{
+			drawn = LRG_SKINNED_MODEL_COMPONENT (lrg_entity3d_get_component (sam, LRG_TYPE_SKINNED_MODEL_COMPONENT));
+			mesh = &((const Model *) grl_model_get_handle (lrg_skinned_model_component_get_model (drawn)))->meshes[0];
+			made = g_memdup2 (mesh->vertices, 3 * (gsize) mesh->vertexCount * sizeof (gfloat));
+		}
+	}
+	g_assert_nonnull (lrg_flesh_component_get_flesh (flesh));
+	drawn = LRG_SKINNED_MODEL_COMPONENT (lrg_entity3d_get_component (sam, LRG_TYPE_SKINNED_MODEL_COMPONENT));
+	mesh = &((const Model *) grl_model_get_handle (lrg_skinned_model_component_get_model (drawn)))->meshes[0];
+	rest = g_memdup2 (mesh->vertices, 3 * (gsize) mesh->vertexCount * sizeof (gfloat));
+	g_object_get (flesh, "pressed", &pressed, NULL);
+	g_assert_cmpfloat (pressed, ==, 0.0f);
+	g_assert_true (lrg_flesh_get_pad_position (lrg_flesh_component_get_flesh (flesh), 13, at));
+	g_assert_true (lrg_flesh_component_hit (flesh, at, push));
+	lrg_world3d_step (world, STEP);
+	lrg_world3d_step (world, STEP);
+	lrg_world3d_collect_render (world, LRG_CAMERA (camera), list);
+	for (i = 0; i < (guint) mesh->vertexCount; i++)
+		for (k = 0; k < 3; k++)
+			if (fabsf (mesh->vertices[3 * i + k] - rest[3 * i + k]) > 1e-4f)
+			{
+				moved++;
+				break;
+			}
+	g_test_message ("%u of %d places moved", moved, mesh->vertexCount);
+	g_assert_cmpuint (moved, >, 10);
+	g_assert_cmpuint (moved, <, (guint) mesh->vertexCount);
+	/* switched off it is as it was made */
+	lrg_component_set_enabled (LRG_COMPONENT (flesh), FALSE);
+	lrg_world3d_step (world, STEP);
+	g_assert_cmpmem (made, 3 * (gsize) mesh->vertexCount * sizeof (gfloat), mesh->vertices, 3 * (gsize) mesh->vertexCount * sizeof (gfloat));
+	living_remove_person (dir);
+}
+
+static void
+test_lua (void)
+{
+	g_autoptr(LrgScriptingLua)   lua = lrg_scripting_lua_new ();
+	g_autoptr(LrgFleshComponent) flesh = lrg_flesh_component_new ();
+	g_autoptr(GError)            error = NULL;
+	g_auto(GValue)               value = G_VALUE_INIT, done = G_VALUE_INIT;
+	guint                        i;
+
+	g_value_init (&value, G_TYPE_OBJECT);
+	g_value_set_object (&value, flesh);
+	g_assert_true (lrg_scripting_set_global (LRG_SCRIPTING (lua), "flesh", &value, &error));
+	g_assert_no_error (error);
+	lrg_scripting_load_file (LRG_SCRIPTING (lua), "fixtures/flesh.lua", &error);
+	g_assert_no_error (error);
+	lrg_scripting_lua_register_update_hook (lua, "flesh_update");
+	for (i = 0; i < 3; i++)
+		lrg_scripting_lua_update (lua, STEP);
+	g_assert_true (lrg_scripting_load_string (LRG_SCRIPTING (lua), "report", "flesh_report()", &error));
+	g_assert_no_error (error);
+	g_assert_true (lrg_scripting_get_global (LRG_SCRIPTING (lua), "flesh_done", &done, &error));
+	g_assert_cmpfloat (G_VALUE_HOLDS_DOUBLE (&done) ? g_value_get_double (&done) : (gdouble) g_value_get_int64 (&done), ==, 3.0);
+}
+
+int
+main (int   argc,
+      char *argv[])
+{
+	g_test_init (&argc, &argv, NULL);
+	g_assert_true (lrg_engine_startup (lrg_engine_get_default (), NULL));
+	g_test_add_func ("/flesh-level/falls", test_falls);
+	g_test_add_func ("/flesh-level/all-ways", test_all_ways);
+	g_test_add_func ("/flesh-level/switch", test_switch);
+	g_test_add_func ("/flesh-level/save", test_save);
+	g_test_add_func ("/flesh-level/mattress", test_mattress);
+	g_test_add_func ("/flesh-level/seen", test_seen);
+	g_test_add_func ("/flesh-level/lua", test_lua);
+	return g_test_run ();
+}

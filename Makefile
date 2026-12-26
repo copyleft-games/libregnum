@@ -616,6 +616,7 @@ PUBLIC_HEADERS := \
 	src/person/lrg-person.h \
 	src/person/lrg-person-component.h \
 	src/person/lrg-living-component.h \
+	src/person/lrg-flesh-component.h \
 	src/substance/lrg-substance-property.h \
 	src/substance/lrg-substance-ask.h \
 	src/substance/lrg-substance.h \
@@ -763,6 +764,7 @@ PUBLIC_HEADERS := \
 	src/soft/lrg-soft-fluff.h \
 	src/soft/lrg-cushion-component.h \
 	src/soft/lrg-inflatable-component.h \
+	src/soft/lrg-flesh.h \
 	src/ocean/lrg-sea.h \
 	src/ocean/lrg-sea-patch.h \
 	src/ocean/lrg-surf.h \
@@ -1690,6 +1692,7 @@ SOURCES := \
 	src/physics/lrg-living-hit.c \
 	src/physics/lrg-living-save.c \
 	src/physics/lrg-living-rise.c \
+	src/physics/lrg-living-effort.c \
 	src/physics/lrg-cloth.c \
 	src/physics/lrg-fracture.c \
 	src/physics/lrg-fracture-geometry.c \
@@ -1851,6 +1854,7 @@ SOURCES := \
 	src/person/lrg-person-component.c \
 	src/person/lrg-person-hair.c \
 	src/person/lrg-living-component.c \
+	src/person/lrg-flesh-component.c \
 	src/person/lrg-person-limp.c \
 	src/substance/lrg-substance-unit.c \
 	src/substance/lrg-substance-rule.c \
@@ -2030,6 +2034,9 @@ SOURCES := \
 	src/soft/lrg-soft-holder.c \
 	src/soft/lrg-cushion-component.c \
 	src/soft/lrg-inflatable-component.c \
+	src/soft/lrg-flesh.c \
+	src/soft/lrg-flesh-touch.c \
+	src/soft/lrg-flesh-skin.c \
 	src/depth/lrg-hull-parts.c \
 	src/depth/lrg-hull-shape.c \
 	src/depth/lrg-hull-look.c \
