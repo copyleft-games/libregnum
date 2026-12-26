@@ -226,9 +226,15 @@ man_part (Man         *man,
 #define SHOT_SLUG (0.15)
 #define SHOT_SLUG_ALLOWED (0.012)
 
-/* of 20 falls, how many stand again with the help of 0.35: what it does today, less
- * some; no measurement of people */
-#define GETS_UP (12)
+/* Nagura et al. 2002, J Orthop Res 20, 881, table 1: the largest net torque that stretches the knee
+ * of the foot that is ahead, by weight times height, when somebody rises from one knee, %;
+ * their spread is allowed.  Written down before it was measured here. */
+#define RISE_KNEE (6.9)
+#define RISE_KNEE_ALLOWED (2.1)
+/* of 20 falls, how many stand again with the help of 0.35, and with a little: what it does
+ * today, less some; no measurement of people */
+#define GETS_UP (17)
+#define GETS_UP_LITTLE (14)
 
 /* ==========================================================================
  * Standing and stepping
@@ -1158,7 +1164,7 @@ test_holds (void)
 			gfloat   force;
 			gboolean holds;
 
-			up[k] += stumble_at_rail ((gfloat) k, (30.0 + 5.0 * i) * G_PI / 180.0, 45.0 + 5.0 * (i % 4), &force, &holds);
+			up[k] += stumble_at_rail ((gfloat) k, (30.0 + 5.0 * i) * G_PI / 180.0, 50.0 + 5.0 * (i % 4), &force, &holds);
 			held[k] += holds;
 			largest = MAX (largest, force);
 		}
@@ -1186,12 +1192,60 @@ test_getting_up (void)
 	gdouble     used;
 	gdouble     none;
 	const guint helped = get_up (0.35f, 1.0f, 20, &used);
+	const guint little = get_up (0.2f, 1.0f, 20, &none);
 	const guint alone = get_up (0.0f, 1.0f, 20, &none);
 	const guint weak = get_up (0.35f, 0.2f, 10, &none);
 
 	g_test_message ("standing again within 14 s of a fall: %u of 20 with at most 0.35 of the weight from nowhere (%.0f N s), %u of 20 without, %u of 10 with a fifth of the strength", helped, used, alone, weak);
+	g_test_message ("and with at most 0.2 of the weight: %u of 20", little);
 	g_assert_cmpuint (helped, >=, GETS_UP);
+	g_assert_cmpuint (little, >=, GETS_UP_LITTLE);
 	g_assert_cmpuint (weak, <=, 1);
+}
+
+/* The knee of the foot that goes ahead, on the way up from the other one: the mean over those who get
+ * up of the largest torque that stretches it. */
+static void
+test_rising_knee (void)
+{
+	gdouble sum = 0.0;
+	guint   n = 0;
+	guint   i;
+
+	for (i = 0; i < 12; i++)
+	{
+		Man     man;
+		gdouble most = 0.0;
+		guint   k, leg;
+
+		man_begin (&man, &usual);
+		man_wait (&man, 0.3);
+		man_push (&man, "chest", 110.0 * cos (0.52 * i), 110.0 * sin (0.52 * i), 0.15);
+		man_wait (&man, 1.0);
+		g_object_set (man.body, "rise-help", 0.2f, NULL);
+		for (k = 0; k < 840; k++)
+		{
+			man_step (&man);
+			if (lrg_living_body_get_state (man.body) <= LRG_LIVING_STEPS)
+			{
+				sum += most;
+				n++;
+				break;
+			}
+			/* once he is over one foot: before that he does not stand on it */
+			for (leg = 0; leg < 2 && lrg_living_body_get_state (man.body) == LRG_LIVING_RISES && man_height (&man) > 0.60; leg++)
+			{
+				gfloat torque[3];
+
+				if (lrg_living_body_get_foot_force (man.body, leg) > 0.3 * 75.0 * G && lrg_living_body_get_joint_torque (man.body, leg == 0 ? "lower_leg.L" : "lower_leg.R", torque))
+					most = MAX (most, torque[0]);
+			}
+		}
+		man_end (&man);
+	}
+	g_assert_cmpuint (n, >=, 6);
+	physics_off ("living", "largest torque at the knee ahead, rising from the other", "Nagura et al. 2002, table 1", "% of weight times height", RISE_KNEE,
+	             100.0 * sum / n / (75.0 * G * 1.76), RISE_KNEE_ALLOWED, 4.0);
 }
 
 /* What is not a ball: a door that swings into him, a car, and a wave of air that takes
@@ -1668,6 +1722,7 @@ main (int   argc,
 	g_test_add_func ("/living/save", test_save);
 	g_test_add_func ("/living/holds", test_holds);
 	g_test_add_func ("/living/getting-up", test_getting_up);
+	g_test_add_func ("/living/rising-knee", test_rising_knee);
 	g_test_add_func ("/living/things", test_things);
 	g_test_add_func ("/living/level", test_level);
 	g_test_add_func ("/living/level/was-limp", test_level_was_limp);

@@ -551,7 +551,7 @@ static const Row rows[] = {
 	{ "a seat under 21 kg loses", "65 %", "47 %", "off" },
 	{ "a belly goes up and down with", "3.6 Hz", "4 to 6 Hz", "off" },
 	{ "and in a jump by", "106 mm", "87 mm", "agrees" },
-	{ "the side of a hip, 26 mm deep, bears", "3700 N", "1000 N", "off" },
+	{ "the side of a hip, 26 mm deep, bears", "725 N", "1000 N", "off" },
 	{ "landing from 0.30 m, with flesh", "33.1 N/kg", "26.4 N/kg", "off" },
 	{ "landing from 0.60 m, with flesh", "42.2 N/kg", "34.1 N/kg", "agrees" }
 };
@@ -564,8 +564,8 @@ static const gchar *const words[] = {
 	"Guessed: how thick the wall of the belly is; bowels as firm as liver, and firmer behind a tensed wall;",
 	"      fat of calves, seat, cheeks and of men's hips and arms; how tense muscles are in somebody who just stands.",
 	"Left out: skin as a layer of its own; one's own arm on one's own belly; flesh at the front of the chest and pelvis.",
-	"Off: tensed muscles swing too fast, a hip is too hard in a fast blow, a belly too slow.",
-	"      On a cushion bones sink in as without flesh; there the flesh is pressed for its looks.",
+	"Off: tensed muscles swing too fast, a hip is too soft in a fast blow, a belly too slow.",
+	"      On a cushion flesh gives as well, but does not swing there.",
 	"      Flesh does not soften landings on the feet: they are 5 % harder with it."
 };
 

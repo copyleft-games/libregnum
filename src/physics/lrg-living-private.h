@@ -250,6 +250,8 @@ struct _LrgLivingBody
 	gfloat   rise_flat;                /* 0 .. 1: how much of the roll is over */
 	gfloat   rise_time;
 	gboolean rise_again;               /* once more, from the side */
+	gboolean rise_turned;              /* has turned on the knees for want of room */
+	gfloat   rise_turn;                /* rad about up he is still to */
 	guint    rise_front;               /* the leg that goes ahead */
 	gfloat   rise_from[3];             /* where the weight was as that began */
 	gfloat   rise_high;                /* m the weight is to be over the foot */

@@ -334,7 +334,9 @@ typedef struct
 	guint    id;             /* LRG_DYNAMICS_WORLD_BODY: a collider */
 	gboolean moves;          /* is pushed by what it touches */
 	gboolean asleep;
-	gdouble  mass;
+	gdouble  mass;           /* with what stands behind it: */
+	gboolean living;         /* a part of somebody who lives */
+	gdouble  lent;           /* times its own; 1 for all but the parts of who lives */
 	gdouble  inertia[9];     /* in the world, as at the start of the frame */
 	gdouble  x[3], q[4];     /* centre of mass */
 	gdouble  v[3], w[3];
@@ -346,6 +348,7 @@ typedef struct
 	gdouble  gravity[3];
 	gdouble  outer[3], outer_w[3];   /* by the second, what others gave it in the frame before */
 	gdouble  last[3], last_w[3];     /* and before that */
+	gdouble  mean[3], mean_w[3];     /* of a few; of who lives */
 	gdouble  said_x[3], said_q[4], said_v[3], said_w[3];    /* what it was left with */
 	gdouble  later[3], later_w[3];   /* m/s, to be given after the step of the bodies */
 	gdouble  push[3];        /* N on it, a mean over the frame */
@@ -996,6 +999,7 @@ typedef struct
 	gdouble  more[SOFT_COVER_STEPS];       /* N/m that it then is stiffer by */
 	gdouble  drag;           /* N/m: its brake by the length of the substep */
 	gdouble  began;          /* m into it as the substep began */
+	gdouble  pressed;        /* m it was pressed by a substep ago; 0: it is new */
 } SoftTouch;
 
 /* the frames are where they were to go; what snapped is cut */

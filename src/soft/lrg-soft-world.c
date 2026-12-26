@@ -39,6 +39,17 @@
 #define MOST_CELLS_A_STEP (10.0)
 #define FINE_SPEED    (0.1)         /* m/s that such a stretch may be worth */
 #define MOST_DENSE    (24u)         /* bodies that are solved at once */
+/* kg that a part of somebody who lives weighs here at least: a hand is not alone, an arm stands
+ * behind it, and what comes of the joints is only known a frame later.  Taken for the 0.4 kg it has, a
+ * hand pressed into a mattress beside a pillow swung up until it threw him to pieces (chosen). */
+#define LEAST_OF_LIVING (3.0)
+#define MOST_LENT     (8.0)
+/* m/s, and times the fastest that went in: what a cushion can throw a part of somebody who lives with
+ * at the most (chosen). */
+#define THROWS        (2.0)
+#define THROWS_BY     (1.0)
+/* of what a frame tells of the joints, how much counts at once */
+#define OUTER_MEAN    (0.25)
 #define AIR_THICKNESS (1.8e-5)      /* Pa s: known */
 
 typedef struct
@@ -100,6 +111,7 @@ typedef struct
 	guint    solves, rounds;
 	gdouble  error;
 	gboolean broke;
+	gboolean thrown;            /* it would have thrown somebody who lives: not done */
 } Island;
 
 struct _LrgSoftWorld
@@ -602,8 +614,10 @@ start_touch (SoftTouch      *touch,
 	touch->ease = MAX (-gap - DEEP_SPEED * step->h, touch->kept);
 	if (touch->covered)
 	{
-		/* flesh that is pressed is where it belongs */
-		touch->ease = MAX (-gap - DEEP_SPEED * step->h - 1.5 * touch->cover.deep[SOFT_COVER_STEPS - 1u], touch->kept);
+		/* Flesh that is pressed is where it belongs, but only what was pressed already: a touch that
+		 * is found deep inside would else begin with all of the force of that, and one such threw
+		 * somebody to pieces. */
+		touch->ease = MAX (-gap - DEEP_SPEED * step->h - MIN (touch->pressed, 1.5 * touch->cover.deep[SOFT_COVER_STEPS - 1u]), touch->kept);
 		touch->began = MAX (-gap - touch->ease, 0.0);
 	}
 	memcpy (touch->slipped, touch->slip, sizeof touch->slipped);
@@ -788,6 +802,7 @@ finish_touch (SoftTouch *touch)
 	gdouble size, most, press;
 	guint   k;
 
+	touch->pressed = touch->on ? MAX (-touch->gap, 0.0) : 0.0;
 	if (!touch->on)
 	{
 		memset (touch->slip, 0, sizeof touch->slip);
@@ -1947,6 +1962,108 @@ count_substeps (Island     *island,
 	return CLAMP ((guint) ceil (dt * sqrt (fastest) / 1.2), usual, MAX (usual, MOST_IN_HIT));
 }
 
+/* As the cushions of an island were before a frame. */
+typedef struct
+{
+	gdouble  fastest;
+	gdouble *x;               /* of all of them, and their yielding */
+	gdouble *set;
+	gfloat  *strained;
+} Past;
+
+/* Kept only where somebody who lives lies: FALSE where nobody does. */
+static gboolean
+keep_past (const Island *island,
+           const Unit   *units,
+           Past         *past)
+{
+	gsize    n = 0, cells = 0;
+	guint    i, k;
+	gboolean lives = FALSE;
+
+	memset (past, 0, sizeof *past);
+	for (i = 0; i < island->guests->len; i++)
+	{
+		const SoftGuest *guest = g_array_index (island->guests, SoftGuest *, i);
+
+		lives = lives || guest->living;
+		past->fastest = MAX (past->fastest, soft_length (guest->start_v));
+	}
+	if (!lives)
+		return FALSE;
+	for (i = 0; i < island->units->len; i++)
+	{
+		const LrgSoftBody *body = units[g_array_index (island->units, guint, i)].body;
+
+		if (body == NULL)
+			continue;
+		n += 3 * (gsize) body->n;
+		cells += body->n_cells;
+		for (k = 0; k < body->n; k++)
+			past->fastest = MAX (past->fastest, soft_length (body->v + 3 * k));
+	}
+	past->x = g_new (gdouble, n + 1);
+	past->set = g_new (gdouble, 6 * cells + 1);
+	past->strained = g_new (gfloat, 24 * cells + 1);
+	n = cells = 0;
+	for (i = 0; i < island->units->len; i++)
+	{
+		const LrgSoftBody *body = units[g_array_index (island->units, guint, i)].body;
+
+		if (body == NULL)
+			continue;
+		memcpy (past->x + n, body->x, 3 * body->n * sizeof *body->x);
+		memcpy (past->set + 6 * cells, body->set, 6 * body->n_cells * sizeof *body->set);
+		memcpy (past->strained + 24 * cells, body->strained, 24 * body->n_cells * sizeof *body->strained);
+		n += 3 * (gsize) body->n;
+		cells += body->n_cells;
+	}
+	return TRUE;
+}
+
+/* Joints, floors and cushions are two solvers, and what is caught between a mattress and a board is
+ * pushed to and fro by both.  A frame that makes speed out of nothing is not done: the cushions are
+ * as they were, at rest, and the parts lose speed. */
+static void
+undo_throw (Island *island,
+            Unit   *units,
+            Past   *past)
+{
+	gsize n = 0, cells = 0;
+	guint i;
+
+	for (i = 0; i < island->guests->len && !island->broke; i++)
+	{
+		const SoftGuest *guest = g_array_index (island->guests, SoftGuest *, i);
+
+		island->thrown = island->thrown || (guest->living && soft_length (guest->v) > THROWS + THROWS_BY * past->fastest);
+	}
+	for (i = 0; island->thrown && i < island->guests->len; i++)
+	{
+		SoftGuest *guest = g_array_index (island->guests, SoftGuest *, i);
+
+		memcpy (guest->x, guest->start_x, sizeof guest->x);
+		memcpy (guest->q, guest->start_q, sizeof guest->q);
+	}
+	for (i = 0; island->thrown && i < island->units->len; i++)
+	{
+		LrgSoftBody *body = units[g_array_index (island->units, guint, i)].body;
+
+		if (body == NULL)
+			continue;
+		memcpy (body->x, past->x + n, 3 * body->n * sizeof *body->x);
+		memset (body->v, 0, 3 * body->n * sizeof *body->v);
+		memcpy (body->set, past->set + 6 * cells, 6 * body->n_cells * sizeof *body->set);
+		memcpy (body->strained, past->strained + 24 * cells, 24 * body->n_cells * sizeof *body->strained);
+		body->fresh = TRUE;
+		n += 3 * (gsize) body->n;
+		cells += body->n_cells;
+	}
+	g_free (past->x);
+	g_free (past->set);
+	g_free (past->strained);
+}
+
 static void
 run_island (gpointer data,
             guint    index)
@@ -1959,6 +2076,8 @@ run_island (gpointer data,
 	guint         n = MAX ((guint) ceil (island->detail * self->substeps - 1e-9), 1u);
 	const guint   looks = island->detail > 0.5 ? 2u : 1u;
 	gboolean      fresh = FALSE;
+	Past          past;
+	const gboolean lives = keep_past (island, (const Unit *) (gpointer) run->units->data, &past);
 	guint         i, s;
 
 	/* however far away: a stiff cage is no longer safe when sound goes through more than
@@ -2061,6 +2180,8 @@ run_island (gpointer data,
 			island->broke = TRUE;
 		finish_substep (&sys, &step);
 	}
+	if (lives)
+		undo_throw (island, sys.units, &past);
 	for (i = 0; i < island->still->len; i++)
 		for (s = 0; s < 3; s++)
 			((SoftGuest *) g_ptr_array_index (island->still, i))->push[s] *= (gdouble) MAX (island->solves, 1u) / n;
@@ -2243,6 +2364,8 @@ remember (SoftTouch    *touch,
 		{
 			memcpy (touch->slip, was->slip, sizeof touch->slip);
 			touch->slides = was->slides;
+			if (was->on)
+				touch->pressed = MAX (-was->gap, 0.0);
 			if (was->on)
 				touch->kept = MAX (0.9 * (MIN (was->gap, 0.0) - gap), 0.0);
 			return;
@@ -2539,6 +2662,13 @@ invite (LrgSoftWorld *self,
 	guest->asleep = sleeping;
 	guest->moves = kind == LRG_DYNAMICS_BODY_DYNAMIC && !sleeping && body.inv_mass > 0.0f;
 	guest->mass = body.inv_mass > 0.0f ? 1.0 / body.inv_mass : 0.0;
+	guest->lent = 1.0;
+	guest->living = guest->moves && lrg_dyn_is_careful (self->physics, id);
+	if (guest->living)
+	{
+		guest->lent = CLAMP (LEAST_OF_LIVING / guest->mass, 1.0, MOST_LENT);
+		guest->mass *= guest->lent;
+	}
 	guest->shape = lrg_dynamics_world_get_shape (self->physics, id);
 	{
 		const CoverIn *cover = self->covers != NULL ? g_hash_table_lookup (self->covers, GUINT_TO_POINTER (id)) : NULL;
@@ -2565,6 +2695,16 @@ invite (LrgSoftWorld *self,
 			guest->outer_w[k] = now_w * guest->last_w[k] > 0.0 ? (fabs (now_w) < fabs (guest->last_w[k]) ? now_w : guest->last_w[k]) : 0.0;
 			guest->last[k] = now;
 			guest->last_w[k] = now_w;
+			if (guest->living)
+			{
+				/* An arm goes on pushing its hand, and this is known a frame late: taken for what it
+				 * was in that frame, hand and cushion throw each other back and forth, further each
+				 * time.  So what counts is the mean of a few. */
+				guest->mean[k] += OUTER_MEAN * (now - guest->mean[k]);
+				guest->mean_w[k] += OUTER_MEAN * (now_w - guest->mean_w[k]);
+				guest->outer[k] = guest->mean[k];
+				guest->outer_w[k] = guest->mean_w[k];
+			}
 			guest->v1[k] += body.linear_velocity[k] - guest->v[k];
 			guest->w1[k] += body.angular_velocity[k] - guest->w[k];
 			guest->x1[k] += x[k] - guest->x[k] - guest->h * (body.linear_velocity[k] - guest->v[k]);
@@ -2578,6 +2718,8 @@ invite (LrgSoftWorld *self,
 		memset (guest->outer_w, 0, sizeof guest->outer_w);
 		memset (guest->last, 0, sizeof guest->last);
 		memset (guest->last_w, 0, sizeof guest->last_w);
+		memset (guest->mean, 0, sizeof guest->mean);
+		memset (guest->mean_w, 0, sizeof guest->mean_w);
 	}
 	guest->seen = self->frame;
 	for (k = 0; k < 3; k++)
@@ -2603,10 +2745,22 @@ invite (LrgSoftWorld *self,
 				inverse[3 * i + j] = 0.5 * ((gdouble) body.inv_inertia[3 * i + j] + body.inv_inertia[3 * j + i]);
 		/* one that cannot turn is only very hard to turn here */
 		for (i = 0; i < 3; i++)
-			inverse[4 * i] += 1e-6 / guest->mass;
+			inverse[4 * i] += 1e-6 * guest->lent / guest->mass;
 		if (_lrg_soft_factor (inverse, l, 3))
 			_lrg_soft_solve (l, 3, one, 3);
 		memcpy (guest->inertia, one, sizeof one);
+		if (guest->lent > 1.0)
+		{
+			/* the forces on it are those they were */
+			for (k = 0; k < 9; k++)
+				guest->inertia[k] *= guest->lent;
+			for (k = 0; k < 3; k++)
+			{
+				guest->gravity[k] /= guest->lent;
+				guest->outer[k] /= guest->lent;
+				guest->outer_w[k] /= guest->lent;
+			}
+		}
 	}
 	(void) turn;
 	return guest;
@@ -3678,6 +3832,19 @@ give_back (LrgSoftWorld *self,
 			guest->gone_on = FALSE;
 			continue;
 		}
+		if (island->thrown)
+		{
+			soft_matrix_apply (guest->inertia, guest->start_w, torque);
+			for (k = 0; k < 3; k++)
+			{
+				impulse[k] = (gfloat) (-0.5 * guest->mass / guest->lent * guest->start_v[k]);
+				twist[k] = (gfloat) (-0.5 / guest->lent * torque[k]);
+			}
+			lrg_dynamics_world_apply_impulse (self->physics, guest->id, impulse, NULL, NULL);
+			lrg_dynamics_world_apply_angular_impulse (self->physics, guest->id, twist, NULL);
+			guest->gone_on = FALSE;
+			continue;
+		}
 		soft_quat_between (guest->q, guest->start_q, turn);
 		for (k = 0; k < 3; k++)
 		{
@@ -4069,6 +4236,8 @@ do_frame (LrgSoftWorld *self,
 			self->report.n_touches += g_array_index (island->touches, SoftTouch *, j)->on;
 		if (island->broke)
 			lrg_debug (LRG_LOG_DOMAIN_PHYSICS, "a soft thing was put back: it could not be solved");
+		if (island->thrown)
+			lrg_debug (LRG_LOG_DOMAIN_PHYSICS, "somebody would have been thrown by a cushion: that step was not done");
 		for (j = 0; j < island->units->len; j++)
 		{
 			const LrgSoftBody *body = g_array_index (units, Unit, g_array_index (island->units, guint, j)).body;
@@ -4174,8 +4343,8 @@ after_bodies (LrgDynamicsWorld *physics,
 		soft_matrix_apply (guest->inertia, guest->later_w, torque);
 		for (k = 0; k < 3; k++)
 		{
-			impulse[k] = (gfloat) (guest->mass * guest->later[k]);
-			twist[k] = (gfloat) torque[k];
+			impulse[k] = (gfloat) (guest->mass / guest->lent * guest->later[k]);
+			twist[k] = (gfloat) (torque[k] / guest->lent);
 		}
 		lrg_dynamics_world_apply_impulse (physics, guest->id, impulse, NULL, NULL);
 		lrg_dynamics_world_apply_angular_impulse (physics, guest->id, twist, NULL);

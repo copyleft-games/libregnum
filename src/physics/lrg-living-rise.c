@@ -93,6 +93,9 @@
 /* over; the hands beside the chest; the knees under the belly; upright on them; a foot ahead; the weight
  * over it; and up */
 enum { STAGE_ROLL, STAGE_HANDS, STAGE_TUCK, STAGE_KNEEL, STAGE_STEP, STAGE_FRONT, STAGE_RISE };
+#define ROOM (0.62f)      /* m a foot needs before the knees */
+#define TURNS_BY (1.4f)   /* rad on the knees where there is none */
+#define TURNS_WITH (1.6f) /* rad/s */
 #define FLAT (0.25f)      /* sine of how far over the side somebody may still lie to push up */
 #define ROLL_FOR (3.0f)   /* s, then it is tried however they lie */
 #define HELP_TURN (160.0f) /* N m of which rise_help is a share: what the balance asks for at most */
@@ -443,6 +446,45 @@ _living_rise_wants_hold (LrgLivingBody *self)
 	return self->rise_stage >= STAGE_STEP || (self->rise_stage == STAGE_KNEEL && self->rise_time > 0.35f * KNEEL_FOR);
 }
 
+/* m of room before the knees along @way, up to ROOM */
+static gfloat
+room_along (LrgLivingBody *self,
+            const gfloat  *from,
+            const gfloat  *way)
+{
+	const gfloat far_on[3] = { ROOM * way[0], ROOM * way[1], ROOM * way[2] };
+	LrgRayHit    hit;
+
+	lrg_ray_hit_reset (&hit);
+	return lrg_dynamics_world_raycast (self->world, from, far_on, 1.0f, ~(1u << LRG_PHYSICS_LAYER_RAGDOLL), LRG_DYNAMICS_WORLD_BODY, &hit) ? ROOM * hit.fraction : ROOM;
+}
+
+/* Whether a foot has room ahead.  If not, he turns on his knees to the side that has more. */
+static gboolean
+has_room (LrgLivingBody *self,
+          gfloat         knee[2][3],
+          const gfloat  *side)
+{
+	const gfloat back[3] = { -side[0], -side[1], -side[2] };
+	gfloat       from[3];
+	gfloat       right;
+	gfloat       left;
+	guint        k;
+
+	for (k = 0; k < 3; k++)
+		from[k] = 0.5f * (knee[0][k] + knee[1][k]) + 0.08f * self->up[k];
+	if (room_along (self, from, self->ahead) >= ROOM || self->rise_turned)
+		return TRUE;
+	right = room_along (self, from, side);
+	left = room_along (self, from, back);
+	if (MAX (right, left) < ROOM)
+		return TRUE;
+	/* a turn about up is to the left */
+	self->rise_turn = right > left || (right >= left && self->rise_mirrored) ? -TURNS_BY : TURNS_BY;
+	self->rise_turned = TRUE;
+	return FALSE;
+}
+
 /* On the knees, a foot ahead, and up over it: as people do it. */
 static void
 on_knees (LrgLivingBody *self,
@@ -569,6 +611,18 @@ on_knees (LrgLivingBody *self,
 		}
 		break;
 	case STAGE_KNEEL:
+		if (self->rise_turn != 0.0f)
+		{
+			const gfloat by = CLAMP (self->rise_turn, -TURNS_WITH * dt, TURNS_WITH * dt);
+			const gfloat about[3] = { by * self->up[0], by * self->up[1], by * self->up[2] };
+
+			_living_quat_from (about, turn);
+			lrg_dyn_quat_rotate (turn, self->ahead, self->ahead);
+			self->rise_turn -= by;
+			self->steady = 0.0f;
+			/* all of that time is his */
+			self->rise_time = MIN (self->rise_time, 1.2f);
+		}
 		go = CLAMP (self->rise_time / KNEEL_FOR, 0.0f, 1.0f);
 		for (k = 0; k < 3; k++)
 			off[k] = 0.5f * (knee[0][k] + knee[1][k]) - KNEEL_BACK * tall * self->ahead[k];
@@ -582,7 +636,7 @@ on_knees (LrgLivingBody *self,
 			self->steady += dt;
 		else
 			self->steady = 0.0f;
-		if (self->steady > 0.08f)
+		if (self->steady > 0.08f && has_room (self, knee, side))
 		{
 			self->rise_stage = STAGE_STEP;
 			self->rise_time = 0.0f;
@@ -622,7 +676,7 @@ on_knees (LrgLivingBody *self,
 			self->rise_high = com_up;
 			memcpy (self->rise_from, self->com, sizeof self->rise_from);
 		}
-		else if (self->rise_time > SHIFT_FOR + SWING_FOR + 0.8f || com_up < 0.3f * tall)
+		else if (self->rise_time > SHIFT_FOR + SWING_FOR + 1.2f || com_up < 0.3f * tall)
 		{
 			give_up (self);
 			return;
@@ -774,9 +828,11 @@ on_knees (LrgLivingBody *self,
 			const gfloat t = CLAMP ((self->rise_time - SHIFT_FOR) / SWING_FOR, 0.0f, 1.0f);
 			const gfloat lift = CLAMP (1.5f * t, 0.0f, 1.0f);
 			const gfloat open = CLAMP (2.2f * t - 1.2f, 0.0f, 1.0f);
-			const gfloat bend[3] = { -2.35f + (2.35f - FRONT_KNEE) * open, 0.0f, 0.0f };
+			/* where the ground is lower there, the leg goes on down until it meets it */
+			const gfloat late = CLAMP ((self->rise_time - SHIFT_FOR - SWING_FOR - 0.15f) / 0.8f, 0.0f, 1.0f);
+			const gfloat bend[3] = { -2.35f + (2.35f - FRONT_KNEE) * open + 0.3f * late, 0.0f, 0.0f };
 
-			limb_turn (self, (FRONT_THIGH + 0.15f * (1.0f - open)) * lift * (2.0f - lift), FRONT_OUT * out, turn);
+			limb_turn (self, (FRONT_THIGH + 0.15f * (1.0f - open)) * lift * (2.0f - lift) * (1.0f - 0.55f * late), FRONT_OUT * out, turn);
 			_living_aim_world (self, (guint) leg->thigh, turn);
 			_living_quat_from (bend, self->parts[leg->shank].aim);
 			limb_turn (self, 0.0f, 0.0f, turn);
@@ -866,7 +922,8 @@ _living_rise_begin (LrgLivingBody *self)
 	/* over the side it half lies on, else over either */
 	self->rise_mirrored = fabsf (side) > 0.2f ? side < 0.0f : (self->steps & 1u) != 0u;
 	self->rise_pose = 0;
-	self->rise_again = FALSE;
+	self->rise_again = self->rise_turned = FALSE;
+	self->rise_turn = 0.0f;
 	self->rise_time = 0.0f;
 	self->steady = 0.0f;
 	self->rise_stage = STAGE_ROLL;

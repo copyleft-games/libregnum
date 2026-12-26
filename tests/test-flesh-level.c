@@ -369,6 +369,49 @@ test_mattress_flesh (void)
 	living_remove_person (dir);
 }
 
+/* Somebody who struggles to get up on a mattress with a pillow: arms press hard into both, and
+ * no part of him is ever thrown. */
+static void
+test_struggles (void)
+{
+	gchar                *dir = living_write_person ();
+	g_autoptr(LrgWorld3D) world = open_level (dir, FALSE,
+	                                          "  - name: Bed\n"
+	                                          "    transform: {location: [0.9, 0.12, 0]}\n"
+	                                          "    components:\n"
+	                                          "    - {type: mesh-renderer, props: {}}\n"
+	                                          "    - {type: cushion3d, props: {shape: box, size-x: 1.6, size-y: 0.2, size-z: 1.0, layers: \"springs 0.13, seat-foam 0.04, wool-filling\", held: bottom, sounds: false}}\n"
+	                                          "  - name: Pillow\n"
+	                                          "    transform: {location: [1.3, 0.33, 0]}\n"
+	                                          "    components:\n"
+	                                          "    - {type: mesh-renderer, props: {}}\n"
+	                                          "    - {type: cushion3d, props: {filling: down, mass: 0.6, size-x: 0.45, size-y: 0.17, size-z: 0.7, sounds: false}}\n");
+	LrgLivingComponent   *living = part_of (world, LRG_TYPE_LIVING_COMPONENT);
+	const gfloat          push[3] = { 95.0f, 0.0f, 0.0f };
+	gdouble               fastest = 0.0;
+	guint                 i, k;
+
+	for (i = 0; i < 330; i++)
+	{
+		LrgLivingBody *body;
+
+		if (i == 5)
+			g_assert_true (lrg_living_component_push (living, "chest", push, NULL));
+		lrg_world3d_step (world, STEP);
+		body = lrg_living_component_get_body (living);
+		for (k = 0; i > 12 && body != NULL && k < lrg_ragdoll_get_part_count (lrg_living_body_get_ragdoll (body)); k++)
+		{
+			gfloat v[3];
+
+			lrg_dynamics_world_get_linear_velocity (lrg_world3d_get_physics (world), lrg_ragdoll_get_body (lrg_living_body_get_ragdoll (body), k), v, NULL);
+			fastest = MAX (fastest, sqrt (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]));
+		}
+	}
+	g_test_message ("struggling on a mattress with a pillow: no part faster than %.1f m/s", fastest);
+	g_assert_cmpfloat (fastest, <, 12.0);
+	living_remove_person (dir);
+}
+
 /* Somebody the animation has, who is seen: their flesh is worked out for that and for nothing
  * else, the mesh goes with it, and nothing of the capsule they walk about in presses them. */
 static void
@@ -484,6 +527,7 @@ main (int   argc,
 	g_test_add_func ("/flesh-level/save", test_save);
 	g_test_add_func ("/flesh-level/mattress", test_mattress);
 	g_test_add_func ("/flesh-level/mattress-flesh", test_mattress_flesh);
+	g_test_add_func ("/flesh-level/struggles", test_struggles);
 	g_test_add_func ("/flesh-level/seen", test_seen);
 	g_test_add_func ("/flesh-level/lua", test_lua);
 	return g_test_run ();

@@ -47,6 +47,8 @@ Off until =flesh= is [[file:../substance/parts.org][switched on]] for a project,
 | =friction= | 0.5 | of clothed skin |
 | =bulges= | 1 | share of what is pressed away that comes out beside it |
 | =core= | 0.65 | share it can be pressed by before bone bears on the ground |
+| =cushions= | 1 | flesh gives between bone and cushion; 0: not |
+| =pelvis= | 312000 N/m | how stiff the pelvis is from the side; 0: hard |
 | =most-mass= | 0.6 | the most of a part of the body that may swing |
 | =damping=, =stiffness=, =swings= | 1 | by nature; for games |
 | =idle-tension= | 0.1 | while the animation has somebody who stands (a guess) |
@@ -99,7 +101,24 @@ A bullet goes the way it always went: =living3d= pushes the body with all of its
 :PROPERTIES:
 :CUSTOM_ID: flesh-cushions
 :END:
-Pillows and mattresses are solved together with the bones on them, and flesh is not in that system: two solvers that tell each other from step to step what they press with shake each other. So near a cushion the parts of the body have their full shapes again, how deep somebody sinks in is what it would be without flesh, and flesh is pressed there for its looks.
+Pillows and mattresses are solved together with the bones on them, in one system. Told to them from outside, by a second solver, flesh and cushion shook each other; so flesh is a part of the touch between the two: a spring behind a spring, Ogden's curve in three straight pieces that only get steeper, and its brake. Bone then sinks into the cushion and into its own flesh, and what the columns show is that. The energy of somebody limp who is let fall on a mattress never gets above what they came with (=tests/test-flesh-level.c=), and it costs *less* than without: softer touches are solved in fewer rounds.
+
+| Somebody limp who is let fall on seat foam, balance point at its lowest | without | with flesh |
+|-------------------------------------------------------------------------+---------+------------|
+| on the back | 0.209 m | 0.201 m |
+| on the belly | 0.213 m | 0.204 m |
+| at a slant | 0.194 m | 0.172 m |
+| a step, on average over eight falls | 35 ms | 20 ms |
+
+To the cushion, a part of somebody who /lives/ weighs 3 kg at the least (up to eight times its own weight): a hand is not alone, an arm stands behind it, and what comes of its joints the cushion only learns a frame later. Taken for the 0.4 kg it has, and its arm's push for that of the last frame and not a mean of a few, a hand that was pressed into a mattress beside a pillow swung up until it threw its owner across the room. The forces are those they were. And a hand that is caught between a mattress and a headboard is pushed by two solvers, the one of wood and joints and the one of cushions: a step that would send any part of somebody who lives off faster than what went into it and 2 m/s is not done; the cushions stay as they were, and the parts lose half their speed. That takes energy away and never adds any (/chosen, no physics/). Limp people and all other bodies are as before.
+
+=cushions= 0 has bones sink in as if there were no flesh. Two things are left out there: flesh has no swing of its own while it lies on a cushion, and the pelvis does not give.
+
+** The pelvis
+:PROPERTIES:
+:CUSTOM_ID: flesh-pelvis
+:END:
+Flesh over the side of the hip sits on a pelvis that gives by itself, 312 N/mm: the middle of what was [[file:flesh-research.org::#flesh-research-pressed][measured of pelvises alone]] (=pelvis=; 0: hard). All columns of a side share that spring. It is worked out within the step, for flesh that is nearly flat is many times as stiff. The side of the hip, 26 mm deep in 40 ms, bears 725 N then; without it 3717, people 1004 +- 115.
 
 ** In code
 :PROPERTIES:
@@ -165,7 +184,7 @@ Where physics has the bones flesh is worked out in full, seen or not: whom it ho
 - /A tensed thigh/ swings with 25.7 Hz, people with 16.4: the two sources differ, one has tensed muscle 4.3 times as stiff, the other a frequency for which 1.7 would do. How tense those people were is not said.
 - /A swing of the calf/ dies away with 39 1/s, 61 measured: neighbours feed it.
 - /A seat under 21 kg/ is as flat as under three times that: Ogden's law is too soft at first and gets hard too fast. Flesh that is held on all sides is stiffer than a free column.
-- /The side of the hip/ bears 3700 N when it is pressed by 26 mm in 40 ms, people 1000 N. In them the pelvis gives too, and that is not in here.
+- /The side of the hip/ bears 725 N when it is pressed by 26 mm in 40 ms, people 1004 +- 115. The pelvis gives now, but flesh that is less than two thirds pressed is too soft (as in the seat under 21 kg).
 - /The belly/ goes up and down with 3.6 Hz; 4 to 6 is what all of a standing body does.
 - /A landing from 0.30 m/ is 33.1 N/kg, a hair beyond its bound.
 
@@ -175,6 +194,7 @@ Where physics has the bones flesh is worked out in full, seen or not: whom it ho
 :END:
 - People, on the bones of a person: no animals.
 - One's own arm does not press one's own belly, nor one thigh the other; the hand of somebody else does when it is a body in physics or a presser.
+- Joints and cushions are not solved together. That is why the step above has to be thrown away now and then; one solver for both is open.
 - Skin is no layer of its own: a dent is a little wider in life.
 - A =cloth3d= lies on the hard shapes of the body and not on moved skin. Clothes that are a part of the person go with it.
 - Strands that swing ([[file:../groom/index.org::#groom-motion][the part =strands=]]) grow where the skin was made; the cards of a beard go along.

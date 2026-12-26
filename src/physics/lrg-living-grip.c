@@ -129,12 +129,12 @@ grip_solve_velocity (LrgPhysicsConstraint *constraint,
                      gfloat                dt)
 {
 	LrgGrip *self = LRG_GRIP (constraint);
-	gfloat   most[2] = { self->most * ALONG * dt, self->most * dt };
+	const gfloat most = self->most * dt;
 	gfloat   want[3];
-	gfloat   across;
 	gfloat   va[3];
 	gfloat   vb[3];
 	guint    i;
+	guint    k;
 
 	for (i = 0; i < 3; i++)
 	{
@@ -147,15 +147,15 @@ grip_solve_velocity (LrgPhysicsConstraint *constraint,
 		v3_sub (va, vb, va);
 		speed = v3_dot (va, self->axis[i]);
 		want[i] = self->impulse[i] - self->mass[i] * (speed + self->bias[i] + self->soft[i] * self->impulse[i]);
-		/* along the bar it only rubs */
-		if (i == 0)
-			want[0] = CLAMP (want[0], -most[0], most[0]);
-		else
+		/* across the bar as hard as it can, along it less, and both together no more than that */
 		{
-			const gfloat other = self->impulse[3 - i];
+			gfloat left = most * most;
 
-			across = sqrtf (MAX (most[1] * most[1] - other * other, 0.0f));
-			want[i] = CLAMP (want[i], -across, across);
+			for (k = 0; k < 3; k++)
+				if (k != i)
+					left -= self->impulse[k] * self->impulse[k] / (k == 0 ? ALONG * ALONG : 1.0f);
+			left = sqrtf (MAX (left, 0.0f)) * (i == 0 ? ALONG : 1.0f);
+			want[i] = CLAMP (want[i], -left, left);
 		}
 		grip_apply (self, a, b, i, want[i] - self->impulse[i]);
 		self->impulse[i] = want[i];
