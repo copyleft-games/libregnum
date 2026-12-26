@@ -543,6 +543,7 @@
 #include "net/lrg-net-server.h"
 #include "net/lrg-net-client.h"
 #include "net/lrg-net-stats.h"
+#include "net/lrg-lag-compensator.h"
 
 /* Replay module: determinism, input replays, rollback */
 #include "replay/lrg-state-buffer.h"

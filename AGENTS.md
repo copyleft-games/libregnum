@@ -83,8 +83,8 @@ libregnum/
 │   │
 │   │ # Infrastructure
 │   ├── i18n/                 # Locale, Localization
-│   ├── net/                  # NetMessage, NetPeer, NetServer, NetClient
-│   ├── replay/               # Simulation, SimStateful, StateBuffer, InputSnapshot, Replay, RollbackSession, loopback/UDP transports
+│   ├── net/                  # NetMessage, NetPeer, NetServer, NetClient (TCP), LagCompensator
+│   ├── replay/               # Simulation, SimStateful, StateBuffer, InputSnapshot, Replay, RollbackSession (drops, late join, spectators), loopback/UDP (keyed) transports
 │   ├── world3d/              # Level3D, Octree, Sector, Portal, Trigger3D, SpawnPoint3D
 │   ├── modelling/            # SdfMesher, SdfShape (YAML), MeshField, MeshProfile (lathe, extrude, sweep, loft), mesh booleans/remesh/smooth/subdivide, MeshSculpt
 │   ├── person/               # LrgPerson (.person.yaml: body, clothes, hair), LrgPersonComponent (walk, sit, drive, look, speak)
@@ -746,6 +746,17 @@ bounds", "Cost of a page").
 - `LrgRollbackSession` is GGPO-style netcode over `LrgRollbackTransport` (`LrgLoopbackNetwork`
   for tests with latency/jitter/loss, `LrgUdpTransport` for real sockets). Instance structs over
   64 KiB fail GType registration: keep large rings on the heap.
+
+### Netcode (0.40.0)
+
+Pages: `docs/guides/multiplayer.org`, `docs/modules/replay/{rollback,udp-transport}.org`, `docs/modules/net/lag-compensation.org`.
+
+- **Membership** (`src/replay/lrg-rollback-session.c`, comment at the top): every peer packet carries the sender's table (dropped, epoch, how much of everybody's input it holds). A dropped player's *cut* is the largest amount any present peer holds, settled only when all their tables agree and applied only by a peer that holds that much. Nothing past an unsettled cut is final; keep it so: `final_frames()` is what checksums, clients and joiners rely on. A joiner's start frame lies beyond every frame the host's own input is known for.
+- A dropped peer's checksums are forgotten (they may rest on input nobody else got). Packets from a host to a client carry the client's nonce (a slot is reused quickly; without it a late piece for the previous session wedged the new one).
+- Any wire change bumps `PACKET_VERSION` and the Protocol section of `rollback.org` in the same change. Packets stay within `LRG_ROLLBACK_MAX_PACKET`.
+- Changes must pass `test-rollback-session` whole: `crashes-random` and `join/host-dies` run 60 seeds each against an offline run and found what the hand-written cases missed. Give sessions the network's clock (`set_time_func`); never sleep in these tests.
+- **`LrgUdpTransport`** with a key: a new peer salt is accepted only from a hello that echoes ours; data counters never repeat under one key; the replay window is checked before and marked after decryption. Never log keys, never compare tags with `memcmp`.
+- **`LrgLagCompensator`** is pure logic: square roots only, no libm transcendentals; query numbers may come straight from a client, so anything impossible misses.
 
 ### Worlds Shown Elsewhere: Tiled, World UI, Actors, Remote View (0.11.0)
 
@@ -1553,6 +1564,7 @@ Error domains:
 - `LRG_MOD_ERROR` - Mod system errors
 - `LRG_SAVE_ERROR` - Save/load errors
 - `LRG_NET_ERROR` - Network errors
+- `LRG_REPLAY_ERROR` - Replays and rollback sessions (`DISCONNECTED`: the session is over)
 - `LRG_ANALYTICS_ERROR` - Analytics errors
 - `LRG_ACHIEVEMENT_ERROR` - Achievement errors
 - `LRG_PHOTO_MODE_ERROR` - Photo mode errors
