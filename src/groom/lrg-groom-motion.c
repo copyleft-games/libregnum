@@ -129,6 +129,8 @@ struct _LrgGroomMotion
 	guint           stamp;        /* another one after each step that moved something */
 	gdouble         took;
 	gboolean        is_far;       /* half the parts of a step do */
+	LrgGroomGroundFunc ground;    /* nullable */
+	gpointer        ground_data;
 };
 
 G_DEFINE_FINAL_TYPE (LrgGroomMotion, lrg_groom_motion, G_TYPE_OBJECT)
@@ -1086,6 +1088,78 @@ read_guides (LrgGroomMotion *self,
 	}
 }
 
+void
+_lrg_groom_motion_set_ground (LrgGroomMotion     *self,
+                              LrgGroomGroundFunc  func,
+                              gpointer            data)
+{
+	self->ground = func;
+	self->ground_data = data;
+}
+
+const gfloat *
+_lrg_groom_motion_get_combed (LrgGroomMotion *self,
+                              guint          *n_guides,
+                              guint          *n_nodes)
+{
+	*n_guides = self->n;
+	*n_nodes = self->m;
+	return self->combed;
+}
+
+guint
+_lrg_groom_motion_put_ball (LrgGroomMotion  *self,
+                            guint            number,
+                            LrgPhysicsShape *shape,
+                            const gfloat    *position,
+                            gboolean         jumped)
+{
+	gfloat m[16];
+
+	lrg_math3d_identity (m);
+	memcpy (m + 12, position, 3 * sizeof *m);
+	if (number != 0 && !jumped && lrg_soft_world_move_collider (self->world, number, m))
+		return number;
+	if (number != 0)
+		(void) lrg_soft_world_remove_collider (self->world, number);
+	return lrg_soft_world_add_collider (self->world, shape, m);
+}
+
+void
+_lrg_groom_motion_take_ball (LrgGroomMotion *self,
+                             guint           number)
+{
+	if (number != 0)
+		(void) lrg_soft_world_remove_collider (self->world, number);
+}
+
+/* what is seen lies on what the guides lie on: balls have gaps between them */
+static void
+lift_shifts (LrgGroomMotion *self)
+{
+	gfloat inverse[16];
+	guint  i, k;
+
+	if (!lrg_math3d_invert (self->matrix, inverse))
+		return;
+	for (i = 0; i < self->n * self->m; i++)
+	{
+		gfloat *shift = self->shifts + (gsize) i * 4;
+		gfloat  at[3], world[3], push[3], own[3];
+
+		if (i % self->m == 0)
+			continue;
+		for (k = 0; k < 3; k++)
+			at[k] = self->combed[(gsize) i * 3 + k] + shift[k];
+		lrg_math3d_transform_point (self->matrix, at, world);
+		if (!self->ground (world, LRG_GROOM_MOTION_ABOVE, push, self->ground_data))
+			continue;
+		lrg_math3d_transform_direction (inverse, push, own);
+		for (k = 0; k < 3; k++)
+			shift[k] += own[k];
+	}
+}
+
 static void
 set_quality (LrgGroomMotion *self)
 {
@@ -1205,6 +1279,8 @@ lrg_groom_motion_step (LrgGroomMotion *self,
 			self->shifts[i * 4 + k] = i % self->m == 0 ? 0.0f :
 			                          now[i * 3 + k] - self->rests[i * 3 + k] + loose * (self->rests[i * 3 + k] - self->combed[i * 3 + k]);
 	}
+	if (self->ground != NULL)
+		lift_shifts (self);
 	self->stamp++;
 	self->took = (g_get_monotonic_time () - start) / 1000.0;
 }

@@ -45,6 +45,7 @@
 #define LIBREGNUM_COMPILATION
 #endif
 #include "physics/lrg-cloth.h"
+#include "physics/lrg-cloth-private.h"
 #include "animation/lrg-skeleton.h"
 #include "animation/lrg-bone.h"
 #include "animation/lrg-bone-pose.h"
@@ -172,6 +173,9 @@ struct _LrgCloth
 	guint8    *world_has;
 	gfloat    *own_planes;     /* 0.39: the same from lrg_cloth_set_vertex_plane (), for one step; no normal: none */
 	LrgPhysicsShape *probe;
+	gfloat    *grounds;        /* 0.39: 7 a vertex: a plane and how it goes, for one step; no normal: none */
+	LrgClothPassFunc passes;   /* for one step */
+	gpointer   passes_data;
 
 	/* self collision scratch */
 	guint     *hash_start;
@@ -425,6 +429,7 @@ free_geometry (LrgCloth *self)
 	g_clear_pointer (&self->world_planes, g_free);
 	g_clear_pointer (&self->world_has, g_free);
 	g_clear_pointer (&self->own_planes, g_free);
+	g_clear_pointer (&self->grounds, g_free);
 	self->hash_size = 0;
 	self->n_vertices = 0;
 	self->n_indices = 0;
@@ -2733,6 +2738,33 @@ hold_off (LrgCloth     *self,
 	return TRUE;
 }
 
+/* What moving ground does: the same, seen by somebody who goes with it.  @left: s until the
+ * end of the step, where the plane is. */
+static gboolean
+stay_on_ground (LrgCloth     *self,
+                const gfloat *ground,
+                gfloat       *p,
+                gfloat       *v,
+                gfloat        h,
+                gfloat        left)
+{
+	const gfloat *way = ground + 4;
+	gfloat        plane[4] = { ground[0], ground[1], ground[2], 0.0f };
+	gfloat        seen[3];
+	gboolean      touched;
+	guint         k;
+
+	if (v3_dot (ground, ground) < 0.5f)
+		return FALSE;
+	plane[3] = ground[3] - left * v3_dot (ground, way);
+	for (k = 0; k < 3; k++)
+		seen[k] = v[k] - way[k];
+	touched = hold_off (self, plane, p, seen, h);
+	for (k = 0; k < 3 && touched; k++)
+		v[k] = seen[k] + way[k];
+	return touched;
+}
+
 /*
  * Jolt ApplyCollisionConstraintsAndUpdateVelocities, static-collider
  * branch: the XPBD velocity update, then every collider the particle
@@ -2741,7 +2773,8 @@ hold_off (LrgCloth     *self,
  */
 static void
 collide_and_update_velocities (LrgCloth *self,
-                               gfloat    h)
+                               gfloat    h,
+                               gfloat    left)
 {
 	gfloat inv_h = 1.0f / h;
 	guint  i;
@@ -2828,6 +2861,8 @@ collide_and_update_velocities (LrgCloth *self,
 		}
 		if (G_UNLIKELY (self->own_planes != NULL))
 			touched = hold_off (self, self->own_planes + 4 * i, p, v, h) || touched;
+		if (G_UNLIKELY (self->grounds != NULL))
+			touched = stay_on_ground (self, self->grounds + 7 * i, p, v, h, left) || touched;
 		if (touched)
 			self->contact_count++;
 	}
@@ -2898,6 +2933,7 @@ find_world_planes (LrgCloth *self,
 
 		if (shape == NULL
 		    || lrg_dynamics_world_get_sensor (self->world, id)
+		    || (self->passes != NULL && self->passes (id, self->passes_data))
 		    || !lrg_dynamics_world_get_transform (self->world, id, xf, NULL)
 		    || !lrg_dynamics_world_get_body_aabb (self->world, id, bmin, bmax, NULL))
 			continue;
@@ -2963,6 +2999,43 @@ lrg_cloth_set_vertex_plane (LrgCloth     *self,
 		self->own_planes = g_new0 (gfloat, 4 * (gsize) self->n_vertices);
 	memcpy (self->own_planes + 4 * index, plane, 4 * sizeof (gfloat));
 	return TRUE;
+}
+
+void
+_lrg_cloth_set_passes (LrgCloth         *self,
+                       LrgClothPassFunc  func,
+                       gpointer          data)
+{
+	self->passes = func;
+	self->passes_data = data;
+}
+
+void
+_lrg_cloth_set_vertex_ground (LrgCloth     *self,
+                              guint         index,
+                              const gfloat *plane,
+                              const gfloat *velocity)
+{
+	if (index >= self->n_vertices || !v3_finite (plane) || !isfinite (plane[3]) || !v3_finite (velocity))
+		return;
+	if (self->grounds == NULL)
+		self->grounds = g_new0 (gfloat, 7 * (gsize) self->n_vertices);
+	memcpy (self->grounds + 7 * index, plane, 4 * sizeof (gfloat));
+	memcpy (self->grounds + 7 * index + 4, velocity, 3 * sizeof (gfloat));
+}
+
+void
+_lrg_cloth_shift_vertex (LrgCloth     *self,
+                         guint         index,
+                         const gfloat *by)
+{
+	guint k;
+
+	if (index >= self->n_vertices || self->attach[index].kind != ATTACH_NONE || !v3_finite (by))
+		return;
+	for (k = 0; k < 3; k++)
+		self->pos[3 * index + k] += by[k];
+	self->normals_dirty = TRUE;
 }
 
 void
@@ -3074,11 +3147,14 @@ lrg_cloth_step (LrgCloth *self,
 		solve_lras (self);
 		if (self->self_collision)
 			solve_self_collision (self);
-		collide_and_update_velocities (self, h);
+		collide_and_update_velocities (self, h, dt - h * (gfloat) (s + 1));
 	}
 
 	if (G_UNLIKELY (self->own_planes != NULL))
 		memset (self->own_planes, 0, 4 * sizeof (gfloat) * self->n_vertices);
+	if (G_UNLIKELY (self->grounds != NULL))
+		memset (self->grounds, 0, 7 * sizeof (gfloat) * self->n_vertices);
+	self->passes = NULL;
 
 	/* The step consumed the motion of the frame and the bones. */
 	memcpy (self->prev_xf, self->xf, sizeof (self->xf));

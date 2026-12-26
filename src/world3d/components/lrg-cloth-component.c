@@ -26,6 +26,7 @@
 #include "../../animation/lrg-skeleton.h"
 #include "../../core/lrg-math3d.h"
 #include "../../graphics/lrg-gpu-thread-private.h"
+#include "../../person/lrg-person-skin-private.h"
 #include "../../physics/lrg-cloth.h"
 #include "../../substance/lrg-condition-look.h"
 #include "../../substance/lrg-weight-component-private.h"
@@ -279,8 +280,24 @@ lrg_cloth_component_fixed_update (LrgComponent *component,
 		physics = lrg_world3d_get_physics (world);
 	if (lrg_cloth_get_dynamics_world (self->cloth) != physics)
 		lrg_cloth_set_dynamics_world (self->cloth, physics, self->collision_mask);
+	/* people with flesh are met by their skin and not by their hard shapes */
+	if (self->collide_physics && world != NULL)
+		_lrg_flesh_component_hold_cloth (world, self->cloth, step);
 	lrg_cloth_step (self->cloth, step);
 	self->sim_version++;
+}
+
+/* people have moved on since the step */
+static void
+lrg_cloth_component_late_update (LrgComponent *component,
+                                 gfloat        delta)
+{
+	LrgClothComponent *self = LRG_CLOTH_COMPONENT (component);
+	LrgWorld3D        *world = lrg_component_get_world3d (component);
+
+	(void) delta;
+	if (self->collide_physics && self->placed && !self->grid_dirty && world != NULL && _lrg_flesh_component_push_cloth (world, self->cloth))
+		self->sim_version++;
 }
 
 /* Wet, dirty and charred cloth looks so by corner, when the condition3d beside it is
@@ -646,6 +663,7 @@ lrg_cloth_component_class_init (LrgClothComponentClass *klass)
 	object_class->set_property = lrg_cloth_component_set_property;
 	object_class->get_property = lrg_cloth_component_get_property;
 	component_class->fixed_update = lrg_cloth_component_fixed_update;
+	component_class->late_update = lrg_cloth_component_late_update;
 	component_class->collect_render = lrg_cloth_component_collect_render;
 	component_class->get_bounds = lrg_cloth_component_get_bounds;
 	component_class->world_exited = lrg_cloth_component_world_exited;

@@ -30,8 +30,11 @@
 #include "lrg-flesh-component.h"
 #include "lrg-living-component.h"
 #include "lrg-person-component-private.h"
+#include "lrg-person-hair-private.h"
+#include "lrg-person-skin-private.h"
 
 #define PART "flesh"
+#define PEOPLE_KEY "lrg-people-with-flesh"
 
 /* s after which somebody who was in no picture is no longer worked out */
 #define UNSEEN (0.5f)
@@ -98,6 +101,9 @@ struct _LrgFleshComponent
 	gfloat              distance;
 	SkinLevel           levels[LRG_PERSON_LEVELS];
 	gfloat             *palette;
+	PersonSkin         *ground;      /* what cloth and hair lie on; NULL until something does */
+	gdouble             posed_at;    /* s of the steps of the level, when that was last posed */
+	gboolean            carries;     /* the cloth that is about to step */
 	gchar              *save_id;
 	GBytes             *past;        /* a save that waits for the body */
 };
@@ -258,8 +264,14 @@ bind_mesh (LrgFleshComponent *self,
 static void
 drop_flesh (LrgFleshComponent *self)
 {
-	guint i;
+	GPtrArray *people = self->world != NULL ? g_object_get_data (G_OBJECT (self->world), PEOPLE_KEY) : NULL;
+	guint      i;
 
+	if (people != NULL)
+		(void) g_ptr_array_remove (people, self);
+	if (self->person != NULL)
+		_lrg_person_hair_leave_skin (_lrg_person_component_get_hair (self->person));
+	g_clear_pointer (&self->ground, _lrg_person_skin_free);
 	if (self->person != NULL)
 	{
 		LrgSkinnedModelComponent *drawn = _lrg_person_component_get_model (self->person);
@@ -436,6 +448,126 @@ is_own (guint    body,
 	return FALSE;
 }
 
+/* ==========================================================================
+ * What lies on them
+ * ========================================================================== */
+
+/* the bones in the world, as they are drawn */
+static gboolean
+read_palette (LrgFleshComponent *self,
+              guint             *out_n)
+{
+	LrgEntity3D  *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	const gfloat *palette = self->person != NULL ? _lrg_person_component_get_palette (self->person, out_n) : NULL;
+	const gfloat *m = entity != NULL ? lrg_entity3d_peek_world_matrix (entity) : NULL;
+	guint         i, r, c;
+
+	if (palette == NULL || m == NULL || self->palette == NULL)
+		return FALSE;
+	for (i = 0; i < *out_n; i++)
+		for (c = 0; c < 4; c++)
+			for (r = 0; r < 4; r++)
+			{
+				const gfloat *b = palette + 16 * i + 4 * c;
+
+				self->palette[16 * i + 4 * c + r] = m[r] * b[0] + m[4 + r] * b[1] + m[8 + r] * b[2] + m[12 + r] * b[3];
+			}
+	return TRUE;
+}
+
+static PersonSkin *
+ensure_ground (LrgFleshComponent *self)
+{
+	LrgPerson *who = self->person != NULL ? lrg_person_component_get_person (self->person) : NULL;
+	guint      n;
+
+	if (self->ground != NULL || who == NULL || self->flesh == NULL || !read_palette (self, &n))
+		return self->ground;
+	self->ground = _lrg_person_skin_new (who, self->flesh, self->swell);
+	if (self->ground != NULL)
+	{
+		_lrg_person_skin_pose (self->ground, self->palette, n, 0.0f);
+		self->posed_at = self->world != NULL ? lrg_world3d_get_fixed_time (self->world) : 0.0;
+	}
+	return self->ground;
+}
+
+/* the bodies of somebody whose skin keeps the cloth off */
+static gboolean
+passes_body (guint    body,
+             gpointer data)
+{
+	GPtrArray *people = data;
+	guint      i, k;
+
+	for (i = 0; i < people->len; i++)
+	{
+		LrgFleshComponent *self = g_ptr_array_index (people, i);
+		LrgRagdoll        *ragdoll;
+
+		if (!self->carries)
+			continue;
+		if (lrg_world3d_find_body_entity (self->world, body) == lrg_component_get_entity (LRG_COMPONENT (self)))
+			return TRUE;
+		ragdoll = self->physical && self->flesh != NULL ? self->flesh->ragdoll : NULL;
+		for (k = 0; ragdoll != NULL && k < lrg_ragdoll_get_part_count (ragdoll); k++)
+			if (lrg_ragdoll_get_body (ragdoll, k) == body)
+				return TRUE;
+	}
+	return FALSE;
+}
+
+void
+_lrg_flesh_component_hold_cloth (LrgWorld3D *world,
+                                 LrgCloth   *cloth,
+                                 gfloat      step)
+{
+	GPtrArray *people = g_object_get_data (G_OBJECT (world), PEOPLE_KEY);
+	gfloat     low[3], high[3];
+	gboolean   any = FALSE;
+	guint      i, k;
+
+	if (people == NULL || people->len == 0 || !lrg_cloth_get_bounds (cloth, low, high))
+		return;
+	for (i = 0; i < people->len; i++)
+	{
+		LrgFleshComponent *self = g_ptr_array_index (people, i);
+		LrgBonePose        root;
+		const LrgBonePose *local;
+		gfloat             velocity[3];
+		gboolean           is_near = self->person != NULL && _lrg_person_component_peek (self->person, &local, &root, velocity) != NULL;
+
+		/* nobody is longer than this from the hips on */
+		for (k = 0; k < 3 && is_near; k++)
+			is_near = (&root.position_x)[k] > low[k] - 2.2f && (&root.position_x)[k] < high[k] + 2.2f;
+		self->carries = is_near && ensure_ground (self) != NULL &&
+		                _lrg_person_skin_hold (self->ground, cloth, (gfloat) (lrg_world3d_get_fixed_time (world) - self->posed_at) + step);
+		any = any || self->carries;
+	}
+	if (any)
+		_lrg_cloth_set_passes (cloth, passes_body, people);
+}
+
+gboolean
+_lrg_flesh_component_push_cloth (LrgWorld3D *world,
+                                 LrgCloth   *cloth)
+{
+	GPtrArray *people = g_object_get_data (G_OBJECT (world), PEOPLE_KEY);
+	gboolean   any = FALSE;
+	guint      i;
+
+	for (i = 0; people != NULL && i < people->len; i++)
+	{
+		LrgFleshComponent *self = g_ptr_array_index (people, i);
+
+		if (self->ground == NULL)
+			continue;
+		_lrg_person_skin_push (self->ground, cloth);
+		any = TRUE;
+	}
+	return any;
+}
+
 static gboolean
 ensure_flesh (LrgFleshComponent *self)
 {
@@ -482,6 +614,17 @@ ensure_flesh (LrgFleshComponent *self)
 	if (self->world != NULL && lrg_substance_part_is_on (G_OBJECT (entity), "soft"))
 		lrg_flesh_set_soft_world (self->flesh, lrg_soft_world_get_for_level (self->world));
 	_lrg_person_component_set_skin (person, &skin_class, self);
+	if (self->world != NULL)
+	{
+		GPtrArray *people = g_object_get_data (G_OBJECT (self->world), PEOPLE_KEY);
+
+		if (people == NULL)
+		{
+			people = g_ptr_array_new ();
+			g_object_set_data_full (G_OBJECT (self->world), PEOPLE_KEY, people, (GDestroyNotify) g_ptr_array_unref);
+		}
+		g_ptr_array_add (people, self);
+	}
 	if (self->past != NULL)
 	{
 		if (!lrg_flesh_load (self->flesh, self->past, &error))
@@ -553,32 +696,29 @@ skin_moved (LrgPersonComponent *person,
 {
 	LrgFleshComponent *self = data;
 	LrgEntity3D       *entity = lrg_component_get_entity (LRG_COMPONENT (self));
-	const gfloat      *m, *palette;
-	guint              n, i, r, c;
+	PersonHair        *hair = _lrg_person_component_get_hair (person);
+	guint              n;
 
 	self->unseen += delta;
-	if (self->flesh == NULL || entity == NULL || self->physical || delta <= 0.0f)
+	if (self->flesh == NULL || entity == NULL || delta <= 0.0f)
 		return;
-	if (self->unseen > UNSEEN || self->distance > self->settings[SAYS_FAR])
+	if (!self->physical && (self->unseen > UNSEEN || self->distance > self->settings[SAYS_FAR]))
 	{
 		if (self->unseen - delta <= UNSEEN)
 			lrg_flesh_settle (self->flesh);
-		return;
 	}
-	palette = _lrg_person_component_get_palette (person, &n);
-	m = lrg_entity3d_peek_world_matrix (entity);
-	if (palette == NULL || m == NULL)
-		return;
-	for (i = 0; i < n; i++)
-		for (c = 0; c < 4; c++)
-			for (r = 0; r < 4; r++)
-			{
-				const gfloat *b = palette + 16 * i + 4 * c;
-
-				self->palette[16 * i + 4 * c + r] = m[r] * b[0] + m[4 + r] * b[1] + m[8 + r] * b[2] + m[12 + r] * b[3];
-			}
-	tell_tension (self, NULL, FALSE, delta);
-	lrg_flesh_step (self->flesh, self->palette, n, self->world != NULL ? lrg_world3d_get_physics (self->world) : NULL, delta);
+	else if (!self->physical && read_palette (self, &n))
+	{
+		tell_tension (self, NULL, FALSE, delta);
+		lrg_flesh_step (self->flesh, self->palette, n, self->world != NULL ? lrg_world3d_get_physics (self->world) : NULL, delta);
+	}
+	if (self->ground != NULL && read_palette (self, &n))
+	{
+		_lrg_person_skin_pose (self->ground, self->palette, n, delta);
+		self->posed_at = self->world != NULL ? lrg_world3d_get_fixed_time (self->world) : 0.0;
+	}
+	if (_lrg_person_hair_wants_skin (hair) && ensure_ground (self) != NULL)
+		_lrg_person_hair_lie (hair, self->ground);
 }
 
 /* before a picture */

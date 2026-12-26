@@ -8,6 +8,9 @@
 #include "config.h"
 
 #include "lrg-person-hair-private.h"
+#include "lrg-person-skin-private.h"
+#include "../core/lrg-math3d.h"
+#include "../groom/lrg-groom-motion-private.h"
 #include "../groom/lrg-groom-private.h"
 #include "../groom/lrg-groom-component-private.h"
 #include "../substance/lrg-substance-parts.h"
@@ -15,11 +18,28 @@
 /* shorter hair stands by itself: brows, stubble, a crew cut */
 #define SHORTEST (0.04f)
 
+/* balls below collar, shoulders and back that hair lies on where these are now */
+#define BALL        (0.04f)      /* m */
+#define BALLS_APART (0.032f)
+#define BALLS_MOST  (220u)
+#define BALL_LEAST  (0.008f)
+#define JUMP        (0.25f)      /* m in a frame: nobody moved there, they were put there */
+
+typedef struct
+{
+	guint            place;      /* of the skin */
+	guint            number;     /* of the collider */
+	gfloat           radius;
+	gfloat           at[3];
+	LrgPhysicsShape *shape;
+} Below;
+
 typedef struct
 {
 	guint              part;
 	LrgEntity3D       *entity;
 	LrgGroomComponent *fur;
+	GArray            *below;    /* Below; NULL: it lies on what stands still at the head */
 } Tuft;
 
 struct _PersonHair
@@ -29,9 +49,19 @@ struct _PersonHair
 	gboolean     is_on;
 	gboolean     tried;
 	gboolean     near_by;
+	gboolean     again;        /* what they lay on is gone */
+	PersonSkin  *skin;         /* not owned */
 	LrgPerson   *person;       /* only compared */
 	LrgMaterial *nothing;
 };
+
+static void
+below_clear (gpointer data)
+{
+	Below *it = data;
+
+	g_object_unref (it->shape);
+}
 
 static void
 drop_tufts (PersonHair *hair)
@@ -43,6 +73,7 @@ drop_tufts (PersonHair *hair)
 		Tuft *t = &g_array_index (hair->tufts, Tuft, i);
 
 		(void) lrg_entity3d_set_parent (t->entity, NULL, FALSE);
+		g_clear_pointer (&t->below, g_array_unref);
 		g_object_unref (t->fur);
 		g_object_unref (t->entity);
 	}
@@ -167,6 +198,7 @@ make_tufts (PersonHair  *hair,
 			lrg_groom_motion_set_skin (motion, all);
 		}
 		lrg_groom_motion_set_owner (motion, G_OBJECT (entity));
+		t.below = NULL;
 		t.part = i;
 		t.entity = lrg_entity3d_new_with_name ("(hair)");
 		t.fur = lrg_groom_component_new (coat);
@@ -210,9 +242,10 @@ _lrg_person_hair_follow (PersonHair  **where,
 		hair->asked = lrg_substance_parts_get_generation ();
 		hair->is_on = lrg_substance_part_is_on (G_OBJECT (entity), "strands");
 	}
-	if (!hair->is_on || hair->person != person)
+	if (!hair->is_on || hair->person != person || hair->again)
 	{
 		drop_tufts (hair);
+		hair->again = FALSE;
 		hair->person = person;
 	}
 	if (!hair->is_on || person == NULL || head == NULL)
@@ -226,6 +259,159 @@ _lrg_person_hair_follow (PersonHair  **where,
 		lrg_entity3d_set_local_matrix (t->entity, head);
 		_lrg_groom_component_bend_skin (t->fur, pose, n_joints, head);
 		lrg_groom_motion_set_wind (lrg_groom_component_get_motion (t->fur), wind[0], wind[1], wind[2]);
+	}
+}
+
+/* ==========================================================================
+ * On skin that moves
+ * ========================================================================== */
+
+gboolean
+_lrg_person_hair_wants_skin (PersonHair *hair)
+{
+	return hair != NULL && hair->is_on && hair->near_by && hair->tufts->len > 0;
+}
+
+void
+_lrg_person_hair_leave_skin (PersonHair *hair)
+{
+	guint i;
+
+	if (hair == NULL)
+		return;
+	hair->skin = NULL;
+	for (i = 0; i < hair->tufts->len; i++)
+	{
+		Tuft *t = &g_array_index (hair->tufts, Tuft, i);
+
+		if (t->below == NULL)
+			continue;
+		_lrg_groom_motion_set_ground (lrg_groom_component_get_motion (t->fur), NULL, NULL);
+		hair->again = TRUE;
+	}
+}
+
+static gboolean
+find_ground (const gfloat *point,
+             gfloat        above,
+             gfloat       *out_push,
+             gpointer      data)
+{
+	PersonHair *hair = data;
+	gfloat      plane[4], velocity[3], deep;
+	guint       k;
+
+	if (hair->skin == NULL || !_lrg_person_skin_find (hair->skin, point, plane, velocity))
+		return FALSE;
+	deep = plane[3] + above - (plane[0] * point[0] + plane[1] * point[1] + plane[2] * point[2]);
+	if (deep <= 0.0f)
+		return FALSE;
+	for (k = 0; k < 3; k++)
+		out_push[k] = deep * plane[k];
+	return TRUE;
+}
+
+/* The head keeps its own field and balls; collar, shoulders and back get balls that go
+ * with the skin.  They begin where they are at rest, on which the hair settles. */
+static void
+lay_on (Tuft       *t,
+        PersonSkin *skin,
+        LrgPerson  *person)
+{
+	LrgGroomMotion     *motion = lrg_groom_component_get_motion (t->fur);
+	const gfloat       *m = lrg_entity3d_peek_world_matrix (t->entity);
+	const LrgMeshData  *head = NULL;
+	const gfloat       *combed;
+	g_autoptr(GArray)   places = NULL;
+	gfloat              low[3], high[3], lowest;
+	guint               layer, n, nodes, i, j, k;
+
+	t->below = g_array_new (FALSE, FALSE, sizeof (Below));
+	g_array_set_clear_func (t->below, below_clear);
+	if (_lrg_person_get_part_coat (person, t->part, &layer, &head) == NULL || head == NULL || !lrg_mesh_data_get_bounds (head, low, high))
+		return;
+	lrg_groom_motion_set_skin (motion, head);
+	combed = _lrg_groom_motion_get_combed (motion, &n, &nodes);
+	lowest = low[1];
+	for (i = 0; i < n * nodes; i++)
+		lowest = MIN (lowest, combed[3 * i + 1]);
+	for (k = 0; k < 3; k++)
+	{
+		const gfloat middle = 0.5f * (low[k] + high[k]);
+
+		low[k] = k == 1 ? lowest - 0.08f : middle - 0.24f;
+		high[k] = k == 1 ? middle : middle + 0.24f;
+	}
+	places = _lrg_person_skin_spread (skin, low, high, BALLS_APART);
+	for (i = 0; i < places->len && t->below->len < BALLS_MOST; i++)
+	{
+		Below  it = { 0 };
+		gfloat at[3], normal[3], world[3], room = BALL;
+
+		it.place = g_array_index (places, guint, i);
+		_lrg_person_skin_get (skin, it.place, TRUE, at, normal);
+		/* no root is in one: smaller where hair begins below a collar */
+		for (j = 0; j < 4; j++)
+		{
+			gfloat nearest = G_MAXFLOAT;
+
+			for (k = 0; k < 3; k++)
+				world[k] = at[k] - (room + 0.002f) * normal[k];
+			for (k = 0; k < n; k++)
+			{
+				const gfloat *root = combed + 3 * (gsize) k * nodes;
+
+				nearest = MIN (nearest, (root[0] - world[0]) * (root[0] - world[0]) + (root[1] - world[1]) * (root[1] - world[1]) + (root[2] - world[2]) * (root[2] - world[2]));
+			}
+			if (sqrtf (nearest) > room + 0.001f)
+				break;
+			room *= 0.6f;
+		}
+		if (j == 4 || room < BALL_LEAST)
+			continue;
+		it.radius = room;
+		it.shape = lrg_physics_shape_new_sphere (room);
+		for (k = 0; k < 3; k++)
+			at[k] -= (room + 0.002f) * normal[k];
+		lrg_math3d_transform_point (m, at, it.at);
+		it.number = _lrg_groom_motion_put_ball (motion, 0, it.shape, it.at, TRUE);
+		g_array_append_val (t->below, it);
+	}
+}
+
+void
+_lrg_person_hair_lie (PersonHair *hair,
+                      PersonSkin *skin)
+{
+	guint i, j, k;
+
+	hair->skin = skin;
+	for (i = 0; i < hair->tufts->len; i++)
+	{
+		Tuft           *t = &g_array_index (hair->tufts, Tuft, i);
+		LrgGroomMotion *motion = lrg_groom_component_get_motion (t->fur);
+
+		if (t->below == NULL)
+		{
+			/* the first step settles them on it as it is at rest */
+			lay_on (t, skin, hair->person);
+			_lrg_groom_motion_set_ground (motion, find_ground, hair);
+			continue;
+		}
+		for (j = 0; j < t->below->len; j++)
+		{
+			Below   *it = &g_array_index (t->below, Below, j);
+			gfloat   at[3], normal[3], far = 0.0f;
+
+			_lrg_person_skin_get (skin, it->place, FALSE, at, normal);
+			for (k = 0; k < 3; k++)
+			{
+				at[k] -= (it->radius + 0.002f) * normal[k];
+				far += (at[k] - it->at[k]) * (at[k] - it->at[k]);
+				it->at[k] = at[k];
+			}
+			it->number = _lrg_groom_motion_put_ball (motion, it->number, it->shape, at, far > JUMP * JUMP);
+		}
 	}
 }
 

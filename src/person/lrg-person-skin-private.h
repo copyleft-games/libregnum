@@ -1,0 +1,86 @@
+/* lrg-person-skin-private.h
+ *
+ * Copyright 2026 Ben Doty
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * The outside of somebody with flesh as it stands now, for what lies on it: cloth3d and
+ * strands of hair.  Not installed.
+ */
+
+#pragma once
+
+#include "../physics/lrg-cloth-private.h"
+#include "../soft/lrg-flesh.h"
+#include "../world3d/lrg-world3d.h"
+#include "lrg-person.h"
+
+G_BEGIN_DECLS
+
+/* m from the skin at which it is still looked for, inside and outside */
+#define LRG_PERSON_SKIN_REACH (0.08f)
+
+typedef struct _PersonSkin PersonSkin;
+
+/* Body and clothes, without what lies below clothes; NULL when there is nothing of it. */
+G_GNUC_INTERNAL
+PersonSkin * _lrg_person_skin_new     (LrgPerson      *person,
+                                       LrgFlesh       *flesh,
+                                       gfloat          swell);
+G_GNUC_INTERNAL
+void         _lrg_person_skin_free    (PersonSkin     *self);
+/* The bones as they are from now on, 16 numbers each, from the body as it was made to the
+ * world; @dt: s since the last time.  Nothing is worked out until somebody asks. */
+G_GNUC_INTERNAL
+void         _lrg_person_skin_pose    (PersonSkin     *self,
+                                       const gfloat   *palette,
+                                       guint           n_bones,
+                                       gfloat          dt);
+/* The skin nearest to @point within the reach: a plane n . x = d on it that looks away from
+ * the body, and how fast it goes there. */
+G_GNUC_INTERNAL
+gboolean     _lrg_person_skin_find    (PersonSkin     *self,
+                                       const gfloat   *point,
+                                       gfloat         *out_plane,
+                                       gfloat         *out_velocity);
+/* Gives each vertex of @cloth that is near the ground it has, for a step that ends @ahead s
+ * after the pose.  FALSE: it is nowhere near. */
+G_GNUC_INTERNAL
+gboolean     _lrg_person_skin_hold    (PersonSkin     *self,
+                                       LrgCloth       *cloth,
+                                       gfloat          ahead);
+/* Out of the skin as it is drawn: bones may have gone elsewhere than they were on the way to. */
+G_GNUC_INTERNAL
+void         _lrg_person_skin_push    (PersonSkin     *self,
+                                       LrgCloth       *cloth);
+/* Places all over the skin, in the space of the body as it was made, @apart m from each
+ * other, between @low and @high: their numbers, and where they are now */
+G_GNUC_INTERNAL
+GArray *     _lrg_person_skin_spread  (PersonSkin     *self,
+                                       const gfloat   *low,
+                                       const gfloat   *high,
+                                       gfloat          apart);
+G_GNUC_INTERNAL
+void         _lrg_person_skin_get     (PersonSkin     *self,
+                                       guint           place,
+                                       gboolean        at_rest,
+                                       gfloat         *out_position,
+                                       gfloat         *out_normal);
+G_GNUC_INTERNAL
+guint        _lrg_person_skin_get_n   (PersonSkin     *self,
+                                       guint          *out_triangles);
+
+/* ==== lrg-flesh-component.c ==== */
+
+/* What the people of a level do to a cloth3d before it steps by @step.  Returns at once when
+ * nobody there has flesh. */
+G_GNUC_INTERNAL
+void         _lrg_flesh_component_hold_cloth (LrgWorld3D *world,
+                                              LrgCloth   *cloth,
+                                              gfloat      step);
+/* and before a picture; whether it is another cloth now */
+G_GNUC_INTERNAL
+gboolean     _lrg_flesh_component_push_cloth (LrgWorld3D *world,
+                                              LrgCloth   *cloth);
+
+G_END_DECLS
