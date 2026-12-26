@@ -414,7 +414,12 @@ _lrg_soft_body_predict (LrgSoftBody    *self,
 		if (self->shell > 0.0)
 			self->was_press = find_gas (self, measure_volume (self, NULL)) - 101325.0;
 		for (i = 0; i < self->n_cells; i++)
-			self->was_even[i] = find_even (self, i);
+		{
+			const gdouble even = find_even (self, i), strain = 1.0 - even + self->set[6 * i] + self->set[6 * i + 1] + self->set[6 * i + 2];
+			gdouble       slope;
+
+			self->was_even[i] = self->stuffed == NULL ? even : _lrg_soft_stuffed_ask (self->stuffed, i, strain, 1.0 - even, &slope) - self->stuffed->soft[i] * strain;
+		}
 	}
 	if (self->stuffed != NULL)
 		self->stuffed->fresh = TRUE;
@@ -460,7 +465,19 @@ _lrg_soft_body_predict (LrgSoftBody    *self,
 		for (k = 0; k < 3; k++)
 			self->x[3 * i + k] = way[k] + frame->x0[k] + step->at * (frame->x[k] - frame->x0[k]);
 	}
-	self->slow = soft_find_slow (step, find_loss (self), self->pace);
+	self->slow = soft_find_slow (step, find_loss (self), self->pace) + (self->stuffed != NULL && step->first ? step->back : 0.0);
+	/* what is lost beyond that, see pay_back () */
+	self->refund = 0.0;
+	if (self->back > 0.0)
+	{
+		/* What trembles faster than the whole of it can swing is noise, of threads that get tight
+		 * and loose again: given back, a pillow hummed for ever and burst its seam. */
+		const gdouble whole = MIN (self->lowest * self->lowest / MAX (self->pace, 1e-12), 1.0);
+		const gdouble taken = sqrt (MAX (self->pace, 1e-12)) * step->b * (1.0 + self->slow);
+
+		/* a filling has its loss in its curve, and what its shape loses is put in whole */
+		self->refund = whole * whole * (self->stuffed != NULL ? 1.0 : CLAMP (2.0 * (1.0 + self->slow) * (1.0 - step->damping * find_loss (self) / taken), 0.0, 1.0));
+	}
 }
 
 /* volume within the mesh, and which way each corner of the cage makes it larger */
@@ -579,11 +596,12 @@ _lrg_soft_body_assemble (LrgSoftBody    *self,
 			gdouble       slope;
 			/* air has to get out of it, and in again: by how fast it goes */
 			const gdouble breath = self->stuffed->gasps > 0.0 && even >= 1.0 - self->stuffed->last[c] ? 0.0 : self->stuffed->air[c] / step->h;
-			const gdouble whole = _lrg_soft_stuffed_ask (self->stuffed, c, strain, 1.0 - even, &slope) + breath * (1.0 - even - self->stuffed->last[c]);
 			const gdouble own = self->stuffed->soft[c];
+			const gdouble alone = _lrg_soft_stuffed_ask (self->stuffed, c, strain, 1.0 - even, &slope);
+			const gdouble whole = alone + self->back * (self->was_even[c] - alone + own * strain) + breath * (1.0 - even - self->stuffed->last[c]);
 
 			press = -self->tame * (whole - own * strain) * cube * self->solid[c];
-			self->firm[c] = (gfloat) (self->tame * MAX (slope + breath - own, 0.0) * cube * self->solid[c]);
+			self->firm[c] = (gfloat) (self->tame * MAX ((1.0 - self->back) * (slope - own) + breath, 0.0) * cube * self->solid[c]);
 			/* What a push does when its cube turns and shears is left out of the matrix, as it can
 			 * be negative.  Where that is more than the shape is stiff the looks would go to and
 			 * fro for ever: so much is put in its place, which only makes them shorter. */
@@ -890,6 +908,100 @@ let_yield (LrgSoftBody    *self,
 		set[k] = CLAMP (set[k] + much * e[k], -0.95, 5.0);
 }
 
+/* A step that begins afresh loses at least m |v' - v|^2 / 2 of what swings (the springs' part is more
+ * or nothing).  What of that no material took goes back into the swing, in the same step: all speeds
+ * grow alike, so that there is never more than there was before it.  What it has as a whole, along
+ * and round, is left alone, unless it stands on something: then all that moves there is meant,
+ * see pay_back_all () of lrg-soft-world.c. */
+static void
+pay_back (LrgSoftBody    *self,
+          const SoftStep *step)
+{
+	gdouble lost = 0.0, swings = 0.0, mass = 0.0, more;
+	gdouble mean[3] = { 0.0, 0.0, 0.0 }, middle[3] = { 0.0, 0.0, 0.0 }, was[3] = { 0.0, 0.0, 0.0 };
+	gdouble spin[3] = { 0.0, 0.0, 0.0 }, turns[9] = { 0.0 }, l[9];
+	guint   i, j, k;
+
+	self->eaten = self->owed = 0.0;
+	if (!self->leans || step->back <= 0.0)
+		return;
+	for (i = 0; i < self->n; i++)
+	{
+		mass += self->mass[i];
+		for (k = 0; k < 3; k++)
+		{
+			mean[k] += self->mass[i] * self->v[3 * i + k];
+			was[k] += self->mass[i] * self->v1[3 * i + k];
+			middle[k] += self->mass[i] * self->x[3 * i + k];
+		}
+	}
+	for (k = 0; k < 3; k++)
+	{
+		mean[k] /= mass;
+		was[k] /= mass;
+		middle[k] /= mass;
+	}
+	for (i = 0; i < self->n; i++)
+	{
+		gdouble by[3];
+
+		for (k = 0; k < 3; k++)
+			by[k] = self->v[3 * i + k] - self->v1[3 * i + k] - (self->aloft ? mean[k] - was[k] : 0.0);
+		lost += 0.5 * self->mass[i] * soft_dot (by, by);
+	}
+	self->eaten = (1.0 - self->refund) * lost;
+	if (!(self->refund > 0.0))
+		return;
+	if (!self->aloft)
+	{
+		/* with what lies on it */
+		self->owed = self->refund * lost;
+		return;
+	}
+	for (i = 0; i < self->n; i++)
+	{
+		gdouble off[3], own[3], t[3];
+
+		for (k = 0; k < 3; k++)
+		{
+			off[k] = self->x[3 * i + k] - middle[k];
+			own[k] = self->v[3 * i + k] - mean[k];
+		}
+		soft_cross (off, own, t);
+		for (k = 0; k < 3; k++)
+		{
+			spin[k] += self->mass[i] * t[k];
+			for (j = 0; j < 3; j++)
+				turns[3 * k + j] += self->mass[i] * ((k == j ? soft_dot (off, off) : 0.0) - off[k] * off[j]);
+		}
+	}
+	if (!_lrg_soft_factor (turns, l, 3))
+		return;
+	_lrg_soft_solve (l, 3, spin, 1);
+	for (j = 0, more = 0.0; j < 2; j++)
+	{
+		for (i = 0; i < self->n; i++)
+		{
+			gdouble off[3], own[3];
+
+			for (k = 0; k < 3; k++)
+				off[k] = self->x[3 * i + k] - middle[k];
+			soft_cross (spin, off, own);
+			for (k = 0; k < 3; k++)
+			{
+				own[k] = self->v[3 * i + k] - mean[k] - own[k];
+				if (j == 1)
+					self->v[3 * i + k] += more * own[k];
+			}
+			swings += 0.5 * self->mass[i] * soft_dot (own, own);
+		}
+		if (j == 0 && !(swings > 0.0))
+			return;
+		if (j == 0)
+			more = MIN (sqrt (1.0 + self->refund * lost / swings) - 1.0, SOFT_MOST_BACK);
+	}
+}
+
 gboolean
 _lrg_soft_body_finish (LrgSoftBody    *self,
                        const SoftStep *step)
@@ -1020,6 +1132,7 @@ _lrg_soft_body_finish (LrgSoftBody    *self,
 	}
 	self->leant = self->leans;
 	self->pace = soft_find_pace (self->swing, strained, moving, self->lowest);
+	pay_back (self, step);
 	if (self->shell > 0.0 && self->leak > 0.0)
 		self->gas *= exp (-self->leak * step->h * CLAMP (self->press / MAX (self->pressure, 1.0), 0.0, 10.0));
 	self->fresh = FALSE;

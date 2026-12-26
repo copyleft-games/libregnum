@@ -594,6 +594,7 @@ _lrg_soft_strand_free (const SoftStrand *strand,
 /* ==== soft bodies ==== */
 
 #define SOFT_NO_FRAME  (G_MAXUINT)
+#define SOFT_MOST_BACK (0.1)         /* by which speeds grow in a substep for what it lost; chosen */
 #define SOFT_CUBE_MOST (128u)
 
 /* ==== fillings: lrg-soft-filling.c ==== */
@@ -770,8 +771,12 @@ struct _LrgSoftBody
 	gdouble  *set;           /* six: strain that stayed; xx yy zz yz zx xy */
 	gfloat   *swell;         /* 24: dJ/dx */
 	gfloat   *firm;          /* what multiplies swell swell^T */
-	gdouble  *was_even;      /* its volume by that at rest when the step began */
+	gdouble  *was_even;      /* its volume by that at rest when the step began; of a filling its push then */
 	gdouble   was_press;     /* Pa of the gas then */
+	gdouble   owed;          /* J that is to go back into its swing: of one that stands on something */
+	gdouble   eaten;         /* J that the last substep took by itself, and did not give back */
+	gdouble   refund;        /* share of what the step takes by its speeds that is no loss of the material */
+	gboolean  aloft;         /* something that moves touches it: what they have together stays */
 	gdouble   back;          /* that of this step; 0: they push by where it ends */
 	/* of one cell of stiffness 1 and size 1, less its even swelling: the few numbers that are
 	 * not 0 when the corners are put as sums and differences along x, y and z */
@@ -861,9 +866,9 @@ struct _LrgSoftBody
 	gdouble   rubbed;        /* W that rubbing took */
 };
 
-/* of a ball that is dropped 1 m, -ln e^2 = 0.09 + 1.3 x loss factor: fitted to runs */
-#define SOFT_BALL_FREE    (0.09)
-#define SOFT_BALL_LOSS    (1.3)
+/* of a ball that is dropped 1 m, -ln e^2 = 0.22 + 1.6 x loss factor: fitted to runs */
+#define SOFT_BALL_FREE    (0.22)
+#define SOFT_BALL_LOSS    (1.6)
 /* the share of its deflection that a load that stays takes from a spring for good in each ten
  * times as long: a guess */
 #define SOFT_SAGGING      (0.02)
