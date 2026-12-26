@@ -59,6 +59,8 @@
 #define DYN_CCD_FRACTION    (0.25f)
 /* m/s: below it a contact holds; only with a pair function */
 #define SLIDING_SPEED       (0.005f)
+/* m: no thing lies deeper in another; what a file or a peer says beyond it is refused */
+#define SINK_MOST           (2.0f)
 
 typedef enum {
 	DYN_SHAPE_SPHERE = 0,
@@ -218,7 +220,7 @@ struct _LrgDynamicsWorld
 
 	LrgSolverBody      world_body;
 
-	/* What two bodies are to each other (0.36); NULL: the mean of both. */
+	/* What two bodies are to each other (0.38); NULL: the mean of both. */
 	gfloat              pressed_dt;   /* of the substep the impulses are of */
 	guint               bearing;      /* who asked for it; 0: nobody */
 	gfloat              bear_ratio;
@@ -910,6 +912,14 @@ purge_slot (LrgDynamicsWorld *self,
 			g_array_remove_index (self->manifolds, i - 1u);
 	}
 	g_array_set_size (self->touching, 0);
+	/* the next body in this slot did not come as fast as this one */
+	for (i = self->coming != NULL ? self->coming->len : 0; i > 0; i--)
+	{
+		const guint64 key = g_array_index (self->coming, Coming, i - 1u).key;
+
+		if ((guint) (key >> 32) == slot || (guint) (key & 0xffffffffu) == slot)
+			g_array_remove_index (self->coming, i - 1u);
+	}
 	for (i = self->sensor_pairs->len; i > 0; i--)
 	{
 		guint64 key;
@@ -1266,7 +1276,7 @@ ask_pair (LrgDynamicsWorld *self,
 	pair->friction_at_rest = finite1 (pair->friction_at_rest) ? MAX (pair->friction_at_rest, pair->friction) : pair->friction;
 	pair->restitution = finite1 (pair->restitution) ? CLAMP (pair->restitution, 0.0f, 1.0f) : 0.0f;
 	pair->rolling = finite1 (pair->rolling) ? MAX (pair->rolling, 0.0f) : 0.0f;
-	pair->sink = finite1 (pair->sink) ? MAX (pair->sink, 0.0f) : 0.0f;
+	pair->sink = finite1 (pair->sink) ? CLAMP (pair->sink, 0.0f, SINK_MOST) : 0.0f;
 	return TRUE;
 }
 
@@ -1306,19 +1316,22 @@ quiet_down (LrgDynamicsWorld *self)
 	guint i;
 	guint q;
 
-	for (i = 0; i < self->n_slots; i++)
-	{
-		DynBody *body = &self->bodies[i];
-
-		if (!body->used || !body_dynamic (body) || body->sleeping)
-			continue;
-		quiet3 (body->sb.linear_velocity);
-		quiet3 (body->sb.angular_velocity);
-	}
 	for (i = 0; i < self->manifolds->len; i++)
 	{
 		LrgDynManifold *m = &g_array_index (self->manifolds, LrgDynManifold, i);
 
+		/* contacts the pair function left alone stay as they are without it, to the bit */
+		if (self->bearing == 0 && (m->flags & LRG_DYN_MANIFOLD_PAIR) == 0u)
+			continue;
+		for (q = 0; q < 2u; q++)
+		{
+			DynBody *body = &self->bodies[q == 0 ? m->a : m->b];
+
+			if (!body_dynamic (body) || body->sleeping)
+				continue;
+			quiet3 (body->sb.linear_velocity);
+			quiet3 (body->sb.angular_velocity);
+		}
 		for (q = 0; q < m->n_points; q++)
 			if (m->points[q].normal_impulse < STILL)
 				m->points[q].normal_impulse = 0.0f;
@@ -1373,6 +1386,20 @@ patch_area (const LrgDynManifold *m)
 	return 0.5f * (high - low);
 }
 
+/* Leaves nothing in @m of what a pair function had it remember. */
+static void
+forget_pair (LrgDynManifold *m)
+{
+	guint i;
+
+	m->flags &= ~(LRG_DYN_MANIFOLD_SLIDING | LRG_DYN_MANIFOLD_PAIR);
+	m->rolling = 0.0f;
+	m->sink = 0.0f;
+	m->carried = 0.0f;
+	for (i = 0; i < m->n_points; i++)
+		m->points[i].bounce = m->points[i].due = m->points[i].usual = 0.0f;
+}
+
 /* What the pair function says of a manifold for this substep. */
 static void
 apply_pair (LrgDynamicsWorld *self,
@@ -1383,7 +1410,10 @@ apply_pair (LrgDynamicsWorld *self,
 	gfloat          closing = 0.0f;
 	gfloat          sliding = 0.0f;
 	gfloat          toward[LRG_DYN_MAX_POINTS];
+	gfloat          usual[LRG_DYN_MAX_POINTS];
+	gfloat          carried;
 	gboolean        pressed[LRG_DYN_MAX_POINTS];
+	const gboolean  known = (m->flags & LRG_DYN_MANIFOLD_PAIR) != 0u;
 	gfloat          pull = 0.0f;
 	gfloat          threshold;
 	gfloat          was = 0.0f;
@@ -1411,31 +1441,35 @@ apply_pair (LrgDynamicsWorld *self,
 			vt += d * d;
 		}
 		toward[i] = -vn;
-		m->points[i].bounce = 0.0f;
 		/* A blow is over after one substep.  To begin the next one with its impulse
 		 * would strike once more, here and all through the heap above it, and things
 		 * would fly apart with energy nobody gave them.  What presses may double from
-		 * one substep to the next, from half the weight of the lighter one on. */
+		 * one substep to the next, from half the weight of the lighter one on.  Where the
+		 * pair function had no say until now all of it is a load: nothing else is known,
+		 * and nothing else is in a saved state. */
 		pressed[i] = m->points[i].normal_impulse > 0.0f;
 		was += m->points[i].normal_impulse;
-		m->points[i].usual = MIN (m->points[i].normal_impulse, 2.0f * m->points[i].usual + least);
-		m->points[i].normal_impulse = m->points[i].usual;
-		begins += m->points[i].usual;
+		usual[i] = known ? MIN (m->points[i].normal_impulse, 2.0f * m->points[i].usual + least) : m->points[i].normal_impulse;
+		begins += usual[i];
 		closing = MAX (closing, -vn);
 		sliding = MAX (sliding, sqrtf (vt));
 	}
-	m->flags &= ~LRG_DYN_MANIFOLD_PAIR;
 	/* what gives way takes the load off for a moment, which then comes back twice */
-	m->carried += (m->sink > 0.0f ? 0.2f : 1.0f) * (begins / dt - m->carried);
-	if (!ask_pair (self, m->a, m->b, m->normal, closing, sliding, m->carried, patch_area (m), &pair))
+	carried = m->carried + (m->sink > 0.0f ? 0.2f : 1.0f) * (begins / dt - m->carried);
+	if (!ask_pair (self, m->a, m->b, m->normal, closing, sliding, carried, patch_area (m), &pair))
 	{
+		/* as without a pair function: the impulses it begins with are not touched */
 		mix_materials (self, m);
-		m->rolling = 0.0f;
-		m->sink = 0.0f;
-		for (i = 0; i < m->n_points; i++)
-			m->points[i].due = 0.0f;
+		forget_pair (m);
 		return;
 	}
+	for (i = 0; i < m->n_points; i++)
+	{
+		m->points[i].bounce = 0.0f;
+		m->points[i].usual = usual[i];
+		m->points[i].normal_impulse = usual[i];
+	}
+	m->carried = carried;
 	m->friction = (m->flags & LRG_DYN_MANIFOLD_SLIDING) != 0u ? pair.friction : pair.friction_at_rest;
 	m->flags |= LRG_DYN_MANIFOLD_PAIR;
 	m->restitution = 0.0f;
@@ -3843,7 +3877,7 @@ substep (LrgDynamicsWorld *self,
 			LrgDynManifold *m;
 
 			m = &g_array_index (self->manifolds, LrgDynManifold, i);
-			if ((m->flags & LRG_DYN_MANIFOLD_ACTIVE) == 0u)
+			if ((m->flags & LRG_DYN_MANIFOLD_ACTIVE) == 0u || (m->flags & LRG_DYN_MANIFOLD_PAIR) == 0u)
 				continue;
 			if (lrg_dyn_manifold_sliding_speed (m) > SLIDING_SPEED)
 				m->flags |= LRG_DYN_MANIFOLD_SLIDING;
@@ -5966,7 +6000,7 @@ cs_parse (const guint8 *data,
 		    kind < (guint32) LRG_DYNAMICS_CONTACT_SPHERE_SPHERE || kind > (guint32) LRG_DYNAMICS_CONTACT_SHAPES ||
 		    m->n_points > LRG_DYN_MAX_POINTS || cacheable > 1u ||
 		    !(length2 > 0.98f && length2 < 1.02f) ||
-		    !(m->friction >= 0.0f) || !(m->sink >= 0.0f) || !(m->restitution >= 0.0f))
+		    !(m->friction >= 0.0f) || !(m->sink >= 0.0f && m->sink <= SINK_MOST) || !(m->carried >= 0.0f) || !(m->restitution >= 0.0f))
 			goto fail;
 		m->flags = flags;
 		m->kind = (gint) kind;
@@ -6168,6 +6202,9 @@ lrg_dyn_load_contact_state (LrgDynamicsWorld      *self,
 		cm->m.key = pair_key (sa, sb);
 		cm->m.body_a = &self->bodies[sa].sb;
 		cm->m.body_b = &self->bodies[sb].sb;
+		/* nobody here would ever take back what a pair function said over there */
+		if (self->pair_func == NULL)
+			forget_pair (&cm->m);
 		g_array_append_val (fresh, cm->m);
 	}
 
@@ -6253,6 +6290,15 @@ lrg_dyn_load_contact_state (LrgDynamicsWorld      *self,
 	}
 	g_array_append_vals (self->manifolds, fresh->data, fresh->len);
 	sort_manifolds_by_key (&self->manifolds);
+	/* how fast the listed bodies came is of steps that never were now; it is not in the
+	 * state, so for some substeps a blow may count for less than where it was saved */
+	for (i = self->coming != NULL ? self->coming->len : 0; i > 0; i--)
+	{
+		const guint64 key = g_array_index (self->coming, Coming, i - 1u).key;
+
+		if (index_of[(guint) (key >> 32)] != G_MAXUINT || index_of[(guint) (key & 0xffffffffu)] != G_MAXUINT)
+			g_array_remove_index (self->coming, i - 1u);
+	}
 	/* the report of the last step indexed the old array */
 	g_array_set_size (self->touching, 0);
 
@@ -7402,7 +7448,6 @@ lrg_dynamics_world_set_pair_func (LrgDynamicsWorld    *self,
 	if (func == NULL)
 	{
 		guint i;
-		guint k;
 
 		for (i = 0; i < self->manifolds->len; i++)
 		{
@@ -7410,11 +7455,7 @@ lrg_dynamics_world_set_pair_func (LrgDynamicsWorld    *self,
 
 			m = &g_array_index (self->manifolds, LrgDynManifold, i);
 			mix_materials (self, m);
-			m->rolling = 0.0f;
-			m->sink = 0.0f;
-			m->flags &= ~(LRG_DYN_MANIFOLD_SLIDING | LRG_DYN_MANIFOLD_PAIR);
-			for (k = 0; k < m->n_points; k++)
-				m->points[k].bounce = m->points[k].due = m->points[k].usual = 0.0f;
+			forget_pair (m);
 		}
 	}
 	if (old_destroy != NULL)

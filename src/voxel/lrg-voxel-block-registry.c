@@ -2377,7 +2377,8 @@ lrg_voxel_block_registry_checksum (LrgVoxelBlockRegistry *self)
 			h = lrg_voxel_fnv64 (h, b, sizeof (b));
 		}
 	}
-	/* what blocks are made of, only where it is said (0.36) */
+	/* what blocks are made of, only where it is said (0.38); the 36 below is a mark
+	 * in the checksum and no version, it stays */
 	for (i = 0; i < self->entries->len; i++)
 	{
 		LrgVoxelBlockEntry *e = &g_array_index (self->entries, LrgVoxelBlockEntry, i);

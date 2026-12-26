@@ -1796,7 +1796,8 @@ lrg_dyn_manifold_match (LrgDynManifold       *m,
 		m->tangent_impulse[0] = old->tangent_impulse[0];
 		m->tangent_impulse[1] = old->tangent_impulse[1];
 		m->twist_impulse = old->twist_impulse;
-		m->flags |= old->flags & LRG_DYN_MANIFOLD_SLIDING;
+		/* PAIR says that due and usual are known; the pair function is asked anew */
+		m->flags |= old->flags & (LRG_DYN_MANIFOLD_SLIDING | LRG_DYN_MANIFOLD_PAIR);
 		m->sink = old->sink;
 		m->carried = old->carried;
 	}

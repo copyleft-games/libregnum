@@ -1785,7 +1785,7 @@ build_level_yaml (LrgLevel         *level,
 		yaml_mapping_set_mapping_member (root_map, "audio", audio_map);
 	}
 
-	/* Additive (0.36): the parts of the material system, only when it says anything. */
+	/* Additive (0.38): the parts of the material system, only when it says anything. */
 	{
 		g_autoptr(YamlMapping) parts_map = lrg_substance_parts_to_yaml (lrg_level_get_material_parts (level));
 

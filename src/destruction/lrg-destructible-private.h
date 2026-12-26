@@ -52,16 +52,25 @@ _lrg_stress_solver_set_bond_held (LrgStressSolver *self,
                                   guint            bond,
                                   gboolean         held);
 
+/* LrgChunkPressFunc:
+ * N that press on @body along @down, a unit vector. */
+typedef gdouble (*LrgChunkPressFunc) (guint         body,
+                                      const gfloat *down,
+                                      gpointer      user_data);
+
 /* lrg_destructible_mesh_weigh_private:
- * The chunks of @part have @density from now on (0: as they are), and with @elapsed
- * above 0 what stands on those that are still attached is carried by them: a mean of
- * the last tenth of a second, so that a blow is the business of the contact damage and
- * not of the load. Only what changes by more than a hundredth is solved again. */
+ * The chunks of @part have @density from now on (0: as they are). With @elapsed above 0
+ * and @press, which is asked for each of their static bodies, what stands on those that
+ * are still attached is carried by them: a mean of the last tenth of a second, so that a
+ * blow is the business of the contact damage and not of the load. Only what changes by
+ * more than a hundredth is solved again. */
 G_GNUC_INTERNAL
 void
 lrg_destructible_mesh_weigh_private (LrgDestructibleMesh *self,
                                      guint                part,
                                      gdouble              density,
-                                     gdouble              elapsed);
+                                     gdouble              elapsed,
+                                     LrgChunkPressFunc    press,
+                                     gpointer             user_data);
 
 G_END_DECLS
