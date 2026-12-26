@@ -1153,6 +1153,12 @@ $(TEST_BUILDDIR)/test-scripting-native: test-scripting-native.c $(GENERATED_HEAD
 $(TEST_BUILDDIR):
 	@$(MKDIR_P) $@
 
+# The proofs of the formulas of the physics, in Lean (tests/proofs/README.org).  Nothing depends
+# on them, and without lake they are skipped.
+.PHONY: proofs
+proofs:
+	@./proofs/check.sh
+
 clean:
 	$(call print_status,"Cleaning test artifacts...")
 	$(RM) $(TEST_BINARIES) $(TEST_GUARD_OBJ) $(FIXTURE_SO) $(NATIVE_FIXTURE_SO) $(EDITOR_FIXTURE_SO)
