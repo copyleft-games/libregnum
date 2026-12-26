@@ -66,7 +66,7 @@ static const struct
 	{ "rinses", "1", 1.0, 0.0, 1e3, "how well water that runs through takes soap along, by what the coat holds (a guess)" },
 	{ "darker", "1", 0.6, 0.0, 1.0, "how much darker wet hair is (a guess)" },
 	{ "opens-in", "s", 1.0, 0.01, 1e4, "in which hair that fell together stands up under water, where nothing draws it together (a guess)" },
-	{ "skin-darker", "1", 0.4, 0.0, 1.0, "how much darker wet skin is that one sees between the locks (a guess)" }
+	{ "skin-darker", "1", 0.25, 0.0, 1.0, "how much darker wet skin is that one sees between the locks (a guess)" }
 };
 
 struct _LrgCoatWater

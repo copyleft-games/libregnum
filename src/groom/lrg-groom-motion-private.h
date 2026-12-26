@@ -42,4 +42,8 @@ const gfloat * _lrg_groom_motion_get_rests (LrgGroomMotion *self,
                                             guint          *n_guides,
                                             guint          *n_nodes);
 
+/* From afar nobody sees a guide that goes into the skin for a moment: half the parts of a step. */
+void _lrg_groom_motion_set_far (LrgGroomMotion *self,
+                                gboolean        is_far);
+
 G_END_DECLS

@@ -128,6 +128,7 @@ struct _LrgGroomMotion
 	gsize           grid_size;
 	guint           stamp;        /* another one after each step that moved something */
 	gdouble         took;
+	gboolean        is_far;       /* half the parts of a step do */
 };
 
 G_DEFINE_FINAL_TYPE (LrgGroomMotion, lrg_groom_motion, G_TYPE_OBJECT)
@@ -1086,6 +1087,25 @@ read_guides (LrgGroomMotion *self,
 }
 
 static void
+set_quality (LrgGroomMotion *self)
+{
+	const guint parts = (guint) (self->k[K_SUBSTEPS] + 0.5);
+
+	lrg_soft_world_set_quality (self->world, self->is_far ? MAX (parts / 2, 1) : parts, 60);
+}
+
+void
+_lrg_groom_motion_set_far (LrgGroomMotion *self,
+                           gboolean        is_far)
+{
+	if (self->is_far == is_far)
+		return;
+	self->is_far = is_far;
+	if (self->settled)
+		set_quality (self);
+}
+
+static void
 settle (LrgGroomMotion *self)
 {
 	const gfloat     *p;
@@ -1137,7 +1157,7 @@ settle (LrgGroomMotion *self)
 		self->wet_shown[i * 3] = -1.0f;
 	/* a rod that settles does not yield: hair is too thin for that */
 	lrg_soft_world_set_laws (self->world, self->k[K_DAMPING], 0.0, 0.0);
-	lrg_soft_world_set_quality (self->world, (guint) (self->k[K_SUBSTEPS] + 0.5), 60);
+	set_quality (self);
 }
 
 void

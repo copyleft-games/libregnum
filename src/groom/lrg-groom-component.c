@@ -109,6 +109,7 @@ struct _LrgGroomComponent
 	gfloat          moves;            /* how much of the motion there is, 0 .. 1 */
 	guint           asked;            /* generation of the parts */
 	gboolean        swings;           /* the part is on */
+	gboolean        is_far;
 	guint64         without;          /* layers that are left out, as bits */
 	GrlTexture     *shifts;
 	GrlTexture     *field;
@@ -1099,7 +1100,7 @@ drop_own_motion (LrgGroomComponent *self)
 }
 
 /* As far as strands lie from the skin that they wet, and that is seen between them, m */
-#define NEAR_HAIR (0.022f)
+#define NEAR_HAIR (0.018f)
 #define TOUCHES   (3u)      /* strands a spot of skin knows */
 
 /* The wet hair that lies on a spot of skin wets it, wherever it grows. */
@@ -1359,6 +1360,9 @@ lrg_groom_component_late_update (LrgComponent *component,
 			lrg_groom_motion_set_bath (self->swing, level, NULL);
 		}
 	}
+	/* 3 m, and a little more to go back */
+	self->is_far = self->away > (self->is_far ? 3.0f : 3.3f);
+	_lrg_groom_motion_set_far (self->swing, self->is_far);
 	lrg_groom_motion_step (self->swing, m, delta);
 	/* after the first step it is known where hair hangs */
 	show_damp_skin (self, entity);
