@@ -3128,6 +3128,28 @@ _lrg_cloth_shift_vertex (LrgCloth     *self,
 	self->normals_dirty = TRUE;
 }
 
+gboolean
+_lrg_cloth_put (LrgCloth     *self,
+                const gfloat *positions,
+                guint         n_floats)
+{
+	guint i;
+
+	if (n_floats != 3u * self->n_vertices)
+		return FALSE;
+	for (i = 0; i < n_floats; i++)
+		if (!isfinite (positions[i]))
+			return FALSE;
+	for (i = 0; i < self->n_vertices; i++)
+		if (self->attach[i].kind == ATTACH_NONE)
+			memcpy (self->pos + 3 * i, positions + 3 * i, 3 * sizeof (gfloat));
+	memcpy (self->prev, self->pos, 3 * (gsize) self->n_vertices * sizeof (gfloat));
+	memset (self->vel, 0, 3 * (gsize) self->n_vertices * sizeof (gfloat));
+	g_clear_pointer (&self->marks, g_free);
+	self->normals_dirty = TRUE;
+	return TRUE;
+}
+
 void
 lrg_cloth_set_dynamics_world (LrgCloth         *self,
                               LrgDynamicsWorld *world,

@@ -127,6 +127,47 @@ test_off (void)
 	g_assert_cmpmem (ends[0], sizeof ends[0], ends[1], sizeof ends[1]);
 }
 
+/* A gap is to be seen: about as long as the slit, some cm wide, and on the cover. */
+static void
+see_slit (LrgWorld3D          *world,
+          LrgCushionComponent *pillow,
+          gfloat               length)
+{
+	LrgEntity3D       *entity;
+	const LrgMeshData *mesh;
+	const gfloat      *at, *skin;
+	gfloat             from_end = 0.0f, wide = 0.0f;
+	guint              n, n_skin, i, j;
+
+	lrg_component_late_update (LRG_COMPONENT (pillow), (gfloat) FRAME);
+	entity = lrg_world3d_find_by_name (world, "slits");
+	g_assert_nonnull (entity);
+	mesh = lrg_mesh_renderer_component_get_mesh_data (LRG_MESH_RENDERER_COMPONENT (lrg_entity3d_get_component (entity, LRG_TYPE_MESH_RENDERER_COMPONENT)));
+	g_assert_nonnull (mesh);
+	at = lrg_mesh_data_get_positions (mesh, NULL);
+	skin = lrg_soft_thing_get_points (LRG_SOFT_THING (lrg_cushion_component_get_body (pillow)), &n_skin);
+	n = lrg_mesh_data_get_n_vertices (mesh);
+	g_assert_cmpuint (n, ==, 63);                                  /* 9 along, 7 across */
+	for (i = 0; i < n; i++)
+	{
+		gfloat nearest = G_MAXFLOAT;
+
+		for (j = 0; j < n_skin / 3u; j++)
+			nearest = MIN (nearest, hypotf (hypotf (at[3 * i] - skin[3 * j], at[3 * i + 1] - skin[3 * j + 1]), at[3 * i + 2] - skin[3 * j + 2]));
+		g_assert_cmpfloat (nearest, <, 0.05f);
+	}
+	/* along it: where threads are cut the pillow draws its rim in, and the gap goes with it */
+	for (i = 0; i < 8; i++)
+		from_end += hypotf (hypotf (at[3 * i] - at[3 * i + 3], at[3 * i + 1] - at[3 * i + 4]), at[3 * i + 2] - at[3 * i + 5]);
+	for (i = 0; i < 6; i++)
+		wide += hypotf (hypotf (at[27 * i + 12] - at[27 * i + 39], at[27 * i + 13] - at[27 * i + 40]), at[27 * i + 14] - at[27 * i + 41]);
+	g_test_message ("a slit of %.0f mm is seen %.0f mm long and %.0f wide", 1e3 * length, 1e3 * from_end, 1e3 * wide);
+	g_assert_cmpfloat (from_end, >, 0.6f * length);
+	g_assert_cmpfloat (from_end, <, 1.1f * length);
+	g_assert_cmpfloat (wide, >, 0.015f);
+	g_assert_cmpfloat (wide, <, 0.055f);
+}
+
 /* A pillow rips, sheds, is stuffed again and sewn up; nothing is lost. */
 static void
 test_pillow (void)
@@ -158,6 +199,7 @@ test_pillow (void)
 	run (world, 1.0);
 	g_assert_cmpuint (ripped, ==, 1);
 	g_assert_cmpfloat_with_epsilon (ask (pillow, "hole"), 0.25, 1e-6);
+	see_slit (world, pillow, 0.25f);
 	for (i = 0; i < 3; i++)
 	{
 		lrg_cushion_component_shake (pillow, 1.0);
@@ -180,6 +222,8 @@ test_pillow (void)
 	run (world, 0.5);
 	g_assert_cmpfloat_with_epsilon (ask (pillow, "weight"), before, 1e-3);
 	g_assert_cmpfloat (ask (pillow, "hole"), ==, 0.0f);
+	lrg_component_late_update (LRG_COMPONENT (pillow), (gfloat) FRAME);
+	g_assert_null (lrg_world3d_find_by_name (world, "slits"));
 	g_assert_cmpfloat (ask (pillow, "spilled"), <, 0.002f);
 	lrg_cushion_component_repair (pillow);
 	g_assert_null (lrg_cushion_component_get_fluff (pillow));
@@ -512,6 +556,80 @@ save_and_load (LrgComponent *from,
 	g_assert_true (lrg_saveable_load (LRG_SAVEABLE (to), in, &error));
 }
 
+/* A blanket that lay on the floor lies there after a save, in the folds that it had; where
+ * soft is off a save has nothing of it, as before. */
+static void
+test_cloth_saved (void)
+{
+	guint on;
+
+	for (on = 0; on < 2; on++)
+	{
+		LrgWorld3D           *worlds[2] = { new_world (), new_world () };
+		LrgClothComponent    *cloths[2];
+		const gfloat         *p, *q;
+		gfloat                off = 0.0f;
+		guint                 n, i;
+
+		switch_on (on ? "soft: on" : "");
+		for (i = 0; i < 2; i++)
+		{
+			cloths[i] = lrg_cloth_component_new ();
+			lrg_cloth_component_set_grid (cloths[i], 13, 13, 0.6f, 0.6f);
+			lrg_cloth_component_set_pin_edges (cloths[i], 0);
+			(void) add (worlds[i], "cloth", cloths[i], NULL, 0, 0.9, 0);
+		}
+		run (worlds[0], 2.5);
+		save_and_load (LRG_COMPONENT (cloths[0]), LRG_COMPONENT (cloths[1]));
+		lrg_world3d_step (worlds[1], (gfloat) FRAME);
+		p = lrg_cloth_get_positions (lrg_cloth_component_get_cloth (cloths[0]), &n);
+		q = lrg_cloth_get_positions (lrg_cloth_component_get_cloth (cloths[1]), &n);
+		for (i = 0; i < n; i++)
+			off = MAX (off, fabsf (p[i] - q[i]));
+		g_test_message ("soft %s: over a save the cloth is %.1f mm off", on ? "on" : "off", 1e3 * off);
+		if (on)
+			g_assert_cmpfloat (off, <, 0.02f);
+		else
+			g_assert_cmpfloat (off, >, 0.2f);          /* it hangs where the level has it */
+		g_object_unref (worlds[0]);
+		g_object_unref (worlds[1]);
+	}
+}
+
+/* Everything soft is set and read from one script. */
+static void
+test_lua (void)
+{
+	g_autoptr(LrgScriptingLua) lua = lrg_scripting_lua_new ();
+	g_autoptr(GError)          error = NULL;
+	g_auto(GValue)             done = G_VALUE_INIT;
+	const struct
+	{
+		const gchar *name;
+		gpointer     one;
+	} all[] = {
+		{ "rod", lrg_rod_component_new () }, { "spring", lrg_spring_component_new () }, { "block", lrg_soft_body_component_new () },
+		{ "cushion", lrg_cushion_component_new () }, { "bed", lrg_inflatable_component_new () }, { "rope", lrg_rope_component_new () },
+		{ "cloth", lrg_cloth_component_new () }, { "flesh", lrg_flesh_component_new () }, { "living", lrg_living_component_new () },
+		{ "coat", lrg_coat_water_component_new ("dog-coat") },
+	};
+	guint i;
+
+	for (i = 0; i < G_N_ELEMENTS (all); i++)
+	{
+		g_auto(GValue) value = G_VALUE_INIT;
+
+		g_value_init (&value, G_TYPE_OBJECT);
+		g_value_take_object (&value, all[i].one);
+		g_assert_true (lrg_scripting_set_global (LRG_SCRIPTING (lua), all[i].name, &value, &error));
+		g_assert_no_error (error);
+	}
+	lrg_scripting_load_file (LRG_SCRIPTING (lua), "fixtures/soft.lua", &error);
+	g_assert_no_error (error);
+	g_assert_true (lrg_scripting_get_global (LRG_SCRIPTING (lua), "soft_done", &done, &error));
+	g_assert_cmpfloat (G_VALUE_HOLDS_DOUBLE (&done) ? g_value_get_double (&done) : (gdouble) g_value_get_int64 (&done), ==, G_N_ELEMENTS (all));
+}
+
 typedef struct
 {
 	LrgWorld3D             *world;
@@ -790,6 +908,8 @@ main (int    argc,
 	g_test_add_func ("/soft-things/sound", test_sound);
 	g_test_add_func ("/soft-things/saved", test_saved);
 	g_test_add_func ("/soft-things/rope", test_rope);
+	g_test_add_func ("/soft-things/cloth-saved", test_cloth_saved);
+	g_test_add_func ("/soft-things/lua", test_lua);
 	g_test_add_func ("/soft-things/net", test_net);
 	return g_test_run ();
 }

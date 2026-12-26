@@ -1398,8 +1398,8 @@ What things are made of ([[file:../modules/substance/bench.org][Test bench]]). R
 | =substance.get= | =material=, =property?= | ={name, title, class, path?, text, properties: [{property, value?, unit?, text, origin, guess, source?, from?}]}= |
 | =substance.make= | =title=, =like= | ={name, path}=; three lines in =materials/= of the project |
 | =substance.set= | =material=, =property=, =value= (=null= takes the line out), =source?= | ={now?, text}= |
-| =substance.tests= |  | ={tests: [{test, title, meaning, options: [{option, usual, meaning, unit?, from?, to?, choices?}]}]}= |
-| =substance.test= | =test=, =material= (up to 16 with commas), =points?= (60; 0: no curves), =wav?=, options of the test | ={results: [...], wav?}= |
+| =substance.tests= |  | ={tests: [{test, group, title, meaning, options: [{option, usual, meaning, unit?, from?, to?, choices?}], presets: [{preset, material, options}]}]}=; =group= is =material= or =soft= |
+| =substance.test= | =test=, =material= (up to 16 with commas), =points?= (60; 0: no curves), =wav?=, =preset?= (the material may then be left out), options of the test | ={results: [...], wav?}= |
 | =substance.report= | =material=, =output?= (=.org=, =.txt=, =.md=), options | ={text}= or ={output}= |
 | =substance.guesses= | =material=, =test?= | ={guesses: [{property, now, test, number, effect}], complete}=, the one that matters most first; =complete= is false when the search was stopped |
 | =substance.users= | =material= | ={things: [{node, name, property}], materials: [name]}= |
@@ -1407,7 +1407,7 @@ What things are made of ([[file:../modules/substance/bench.org][Test bench]]). R
 | =substance.compare= | =x=, =y= (properties) | ={materials: [{material, class, x, y}]}= |
 | =substance.parts= | =node?= | ={parts: [{part, does, costs, settings}], project?, level?, thing?}= |
 | =substance.switch= | =part= (or =all=), =state= (=on=, =off=, =unsaid=) or =factor=, =whose?= (=project=, =level=, =thing=; =level=), =node?= | what is said there now |
-| =substance.show= | =page?= (=tests=, =values=, =chart=, =switches=), =material?=, =test?=, =property?=, options of the test | shows the bench: ={page, test, materials: [{material, says}], searching?}= once the test is done; =searching=: guesses that matter are still looked for, after four seconds of waiting |
+| =substance.show= | =page?= (=tests=, =soft=, =values=, =chart=, =switches=), =material?=, =test?=, =property?=, options of the test | shows the bench: ={page, test, materials: [{material, says}], searching?}= once the test is done; =searching=: guesses that matter are still looked for, after four seconds of waiting |
 
 =substance.test=, =substance.report=, =substance.guesses= and =substance.show= are worked out beside the window and answered when they are done; other requests are answered meanwhile. =job.list= shows them while they run (=bench.test=, =bench.guesses=, =bench.report=) and =job.cancel= stops them: the first two then fail with =failed= and "cancelled", guesses come with what was found and =complete= false ([[file:../modules/substance/bench.org::#bench-beside][What takes long]]).
 

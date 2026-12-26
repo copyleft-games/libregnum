@@ -879,6 +879,14 @@ G_GNUC_INTERNAL void     _lrg_soft_find_stretch      (const LrgSoftBody *self,
                                                       gdouble        *out);
 /* a place in the world against its skin: FALSE when it is further out than @reach.  The
  * depth is above 0 within; the normal goes out. */
+/* Each open slit as a sheet on the skin: SOFT_SLIT places along one lip, as many in each of
+ * the SOFT_ACROSS rows to the other one, from the same end; three corners of the skin and
+ * their shares for each place. */
+#define SOFT_SLIT   (9u)
+#define SOFT_ACROSS (7u)
+G_GNUC_INTERNAL guint    _lrg_soft_body_find_slits   (LrgSoftBody    *self,
+                                                      GArray         *out_corners,
+                                                      GArray         *out_shares);
 G_GNUC_INTERNAL gboolean _lrg_soft_body_probe        (LrgSoftBody    *self,
                                                       const gdouble  *place,
                                                       gdouble         reach,

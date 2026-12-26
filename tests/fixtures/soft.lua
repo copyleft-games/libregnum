@@ -1,27 +1,25 @@
--- soft.lua - run by tests/test-scripting-substance.c; shown in
--- docs/modules/soft/index.org
---
--- The game hands over: rules (a material-parts3d of the level's root), pole
--- (rod3d), coil (spring3d) and pillow (softbody3d).
+-- SPDX-License-Identifier: AGPL-3.0-or-later
+-- What is soft, set and read from a script.  tests/test-soft-things.c runs it.
+soft_done = 0
 
-rules.parts = "soft: { damping: 2 }"
-
-pole.material = "bamboo"
-pole.radius = 0.004
-pole["to-x"] = 1.0
-pole["to-y"] = 0
-coil.wire = 0.003
-pillow.material = "soft-foam"
-
-local worst = 0
-
-function soft_update(delta)
-  worst = math.max(worst, pole.load)
+function near (a, b)
+	return math.abs (a - b) < 0.0001
 end
 
-function soft_report()
-  assert(worst > 0 and worst < 1)
-  assert(coil.rate > 100)
-  assert(pillow.dent < 0.5)
-  soft_done = true
+function try (thing, name, value)
+	thing[name] = value
+	if thing[name] == value or (type (value) == "number" and near (thing[name], value)) then
+		soft_done = soft_done + 1
+	end
 end
+
+try (rod, "radius", 0.004)
+try (spring, "wire", 0.003)
+try (block, "material", "soft-foam")
+try (cushion, "filling", "feathers")
+try (bed, "pressure", 2500)
+try (rope, "length", 1.5)
+try (cloth, "roughness", 0.8)
+try (flesh, "female", 0.25)
+try (living, "strength", 0.7)
+try (coat, "material", "dog-coat")

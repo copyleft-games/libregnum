@@ -1620,6 +1620,167 @@ lrg_soft_body_get_hole (LrgSoftBody *self,
 	return all;
 }
 
+/* the shares of the corners of a triangle at the place of it that is nearest to @p; how far
+ * that is, squared (by trying the inside and then its three edges) */
+static gdouble
+share_out (const gdouble *p,
+           gdouble        corners[3][3],
+           gdouble       *out)
+{
+	gdouble u[3], v[3], w[3], best = G_MAXDOUBLE;
+	guint   i, k;
+
+	for (k = 0; k < 3; k++)
+	{
+		u[k] = corners[1][k] - corners[0][k];
+		v[k] = corners[2][k] - corners[0][k];
+		w[k] = p[k] - corners[0][k];
+	}
+	{
+		const gdouble uu = soft_dot (u, u), uv = soft_dot (u, v), vv = soft_dot (v, v), wu = soft_dot (w, u), wv = soft_dot (w, v);
+		const gdouble whole = uu * vv - uv * uv;
+		const gdouble b = whole > 0.0 ? (vv * wu - uv * wv) / whole : -1.0, c = whole > 0.0 ? (uu * wv - uv * wu) / whole : -1.0;
+
+		if (b >= 0.0 && c >= 0.0 && b + c <= 1.0)
+		{
+			gdouble off[3];
+
+			for (k = 0; k < 3; k++)
+				off[k] = w[k] - b * u[k] - c * v[k];
+			out[0] = 1.0 - b - c;
+			out[1] = b;
+			out[2] = c;
+			return soft_dot (off, off);
+		}
+	}
+	for (i = 0; i < 3; i++)
+	{
+		const gdouble *a = corners[i], *b = corners[(i + 1u) % 3u];
+		gdouble        way[3], off[3], t;
+
+		for (k = 0; k < 3; k++)
+		{
+			way[k] = b[k] - a[k];
+			off[k] = p[k] - a[k];
+		}
+		t = CLAMP (soft_dot (way, off) / MAX (soft_dot (way, way), 1e-18), 0.0, 1.0);
+		for (k = 0; k < 3; k++)
+			off[k] -= t * way[k];
+		if (soft_dot (off, off) < best)
+		{
+			best = soft_dot (off, off);
+			out[i] = 1.0 - t;
+			out[(i + 1u) % 3u] = t;
+			out[(i + 2u) % 3u] = 0.0;
+		}
+	}
+	return best;
+}
+
+guint
+_lrg_soft_body_find_slits (LrgSoftBody *self,
+                           GArray      *out_corners,
+                           GArray      *out_shares)
+{
+	const guint         n = self->stuffed != NULL ? self->stuffed->holes->len : 0;
+	g_autofree gdouble *rest = NULL;
+	gdouble             low[3], high[3];
+	guint               h, i, j, k, side;
+
+	g_array_set_size (out_corners, 0);
+	g_array_set_size (out_shares, 0);
+	if (n == 0)
+		return 0;
+	find_bounds (self, low, high);
+	rest = g_new (gdouble, 3 * (gsize) self->n_vertices);
+	for (i = 0; i < self->n_vertices; i++)
+		find_rest (self, i, rest + 3 * i);
+	for (h = 0; h < n; h++)
+	{
+		const SoftHole *hole = &g_array_index (self->stuffed->holes, SoftHole, h);
+		const gdouble  *middle = rest + 3 * hole->point;
+		const gdouble   gapes = 0.5 * find_opening (hole) / hole->length;
+		gdouble         normal[3] = { 0.0, 0.0, 0.0 }, along[3], across[3], centre[3], up[3] = { 0.0, 1.0, 0.0 };
+
+		for (i = 0; i < self->n_triangles; i++)
+		{
+			const guint *t = self->triangles + 3 * i;
+			gdouble      u[3], v[3], one[3];
+
+			if (t[0] != hole->point && t[1] != hole->point && t[2] != hole->point)
+				continue;
+			for (k = 0; k < 3; k++)
+			{
+				u[k] = rest[3 * t[1] + k] - rest[3 * t[0] + k];
+				v[k] = rest[3 * t[2] + k] - rest[3 * t[0] + k];
+			}
+			soft_cross (u, v, one);
+			for (k = 0; k < 3; k++)
+				normal[k] += one[k];
+		}
+		/* a seam goes round it; on top a slit goes along the longer side */
+		if (hole->seam)
+			normal[1] = 0.0;
+		if (soft_length (normal) < 1e-12)
+			normal[1] = 1.0;
+		soft_cross (normal, up, along);
+		if (soft_length (along) < 0.3 * soft_length (normal))
+		{
+			along[0] = high[0] - low[0] >= high[2] - low[2] ? 1.0 : 0.0;
+			along[1] = 0.0;
+			along[2] = 1.0 - along[0];
+		}
+		soft_cross (normal, along, across);
+		{
+			const gdouble a = 1.0 / soft_length (along), b = 1.0 / MAX (soft_length (across), 1e-12);
+
+			for (k = 0; k < 3; k++)
+			{
+				along[k] *= a;
+				across[k] *= b;
+			}
+		}
+		/* it does not run on beyond a corner: it begins farther back */
+		for (k = 0; k < 3; k++)
+		{
+			const gdouble reach = 0.5 * hole->length * fabs (along[k]);
+
+			centre[k] = 2.0 * reach >= high[k] - low[k] ? middle[k] : CLAMP (middle[k], low[k] + reach, high[k] - reach);
+		}
+		for (side = 0; side < SOFT_ACROSS; side++)
+			for (j = 0; j < SOFT_SLIT; j++)
+			{
+				const gdouble s = 2.0 * j / (SOFT_SLIT - 1.0) - 1.0, wide = gapes * (1.0 - 2.0 * side / (SOFT_ACROSS - 1.0)) * (1.0 - s * s);
+				gdouble       p[3], best = G_MAXDOUBLE;
+				guint32       corners[3] = { 0, 0, 0 };
+				gfloat        shares[3] = { 1.0f, 0.0f, 0.0f };
+
+				for (k = 0; k < 3; k++)
+					p[k] = centre[k] + 0.5 * hole->length * s * along[k] + wide * across[k];
+				for (i = 0; i < self->n_triangles; i++)
+				{
+					const guint *t = self->triangles + 3 * i;
+					gdouble      at[3][3], own[3], d;
+
+					for (k = 0; k < 9; k++)
+						at[k / 3][k % 3] = rest[3 * t[k / 3] + k % 3];
+					d = share_out (p, at, own);
+					if (d >= best)
+						continue;
+					best = d;
+					for (k = 0; k < 3; k++)
+					{
+						corners[k] = t[k];
+						shares[k] = (gfloat) own[k];
+					}
+				}
+				g_array_append_vals (out_corners, corners, 3);
+				g_array_append_vals (out_shares, shares, 3);
+			}
+	}
+	return n;
+}
+
 void
 lrg_soft_body_sew (LrgSoftBody *self)
 {

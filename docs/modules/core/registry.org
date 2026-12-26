@@ -170,6 +170,7 @@ Names are kebab-case: the type's C prefix without =lrg_= (=lrg_point_light2d= be
 |                        | collider3d                  | LrgColliderComponent3D        |
 |                        | joint3d                     | LrgJointComponent             |
 |                        | cloth3d                     | LrgClothComponent             |
+|                        | rope3d                      | LrgRopeComponent              |
 |                        | weight3d                    | LrgWeightComponent            |
 |                        | weight-settings3d           | LrgWeightSettings             |
 |                        | pusher3d                    | LrgPusherComponent            |

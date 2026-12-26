@@ -28,8 +28,12 @@
 #include "../../graphics/lrg-gpu-thread-private.h"
 #include "../../graphics/lrg-material.h"
 #include "../../person/lrg-person-skin-private.h"
+#include "../../physics/lrg-cloth-private.h"
 #include "../../physics/lrg-cloth.h"
+#include "../../save/lrg-save-context.h"
+#include "../../save/lrg-saveable.h"
 #include "../../substance/lrg-condition-look.h"
+#include "../../substance/lrg-make-level-private.h"
 #include "../../substance/lrg-substance-parts.h"
 #include "../../substance/lrg-weight-component-private.h"
 
@@ -90,6 +94,8 @@ struct _LrgClothComponent
 
 	gboolean          grid_dirty;    /* rebuild the grid and pins */
 	gboolean          placed;        /* the cloth was reset at the entity once */
+	gchar            *save_id;
+	gchar            *past;          /* a save that waits until it is placed */
 	guint64           sim_version;   /* steps taken */
 	guint64           mesh_version;  /* steps streamed into the mesh */
 	guint             tint_wait;     /* pictures until its condition is looked at again */
@@ -163,7 +169,10 @@ static const struct
 	{ PROP_SHEEN, F_SHEEN, FALSE }
 };
 
-G_DEFINE_FINAL_TYPE (LrgClothComponent, lrg_cloth_component, LRG_TYPE_COMPONENT)
+static void lrg_cloth_component_saveable_init (LrgSaveableInterface *iface);
+
+G_DEFINE_FINAL_TYPE_WITH_CODE (LrgClothComponent, lrg_cloth_component, LRG_TYPE_COMPONENT,
+                               G_IMPLEMENT_INTERFACE (LRG_TYPE_SAVEABLE, lrg_cloth_component_saveable_init))
 
 GType
 lrg_cloth_pin_edges_get_type (void)
@@ -257,6 +266,126 @@ rebuild_grid (LrgClothComponent *self)
 	self->placed = FALSE;
 }
 
+/* where a save had it: its bounds, and 16 bits of them for each number */
+static void
+put_back (LrgClothComponent *self)
+{
+	g_autofree gchar          *past = g_steal_pointer (&self->past);
+	g_autoptr(LrgStateBuffer)  buffer = _lrg_make_from_text (past);
+	g_autofree gfloat         *at = NULL;
+	gfloat                     low[3], size[3];
+	guint                      n, i, k;
+
+	if (buffer == NULL || lrg_state_buffer_get_remaining (buffer) < 29u || lrg_state_buffer_read_uint8 (buffer) != 1u)
+		return;
+	n = lrg_state_buffer_read_uint32 (buffer);
+	for (k = 0; k < 3; k++)
+		low[k] = lrg_state_buffer_read_float (buffer);
+	for (k = 0; k < 3; k++)
+		size[k] = lrg_state_buffer_read_float (buffer);
+	/* two of them in each */
+	if (n > 3u * GRID_MAX * GRID_MAX || lrg_state_buffer_get_remaining (buffer) != 4u * ((gsize) (n + 1u) / 2u))
+		return;
+	at = g_new (gfloat, n + 1u);
+	for (i = 0; i < n; i += 2)
+	{
+		const guint32 both = lrg_state_buffer_read_uint32 (buffer);
+
+		at[i] = low[i % 3] + size[i % 3] * (gfloat) (both & 0xffffu) / 65535.0f;
+		at[i + 1] = low[(i + 1) % 3] + size[(i + 1) % 3] * (gfloat) (both >> 16) / 65535.0f;
+	}
+	if (!_lrg_cloth_put (self->cloth, at, n))
+		g_message ("cloth3d: a cloth was saved with another grid, and hangs as the level has it");
+}
+
+static const gchar *
+lrg_cloth_component_get_save_id (LrgSaveable *saveable)
+{
+	return _lrg_make_save_id (LRG_COMPONENT (saveable), "cloth", &((LrgClothComponent *) saveable)->save_id);
+}
+
+/* Only where soft things are switched on: elsewhere saves are as they were. */
+static gboolean
+lrg_cloth_component_save (LrgSaveable     *saveable,
+                          LrgSaveContext  *context,
+                          GError         **error)
+{
+	LrgClothComponent         *self = (LrgClothComponent *) saveable;
+	LrgEntity3D               *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	g_autoptr(LrgStateBuffer)  buffer = NULL;
+	g_autofree gchar          *text = NULL;
+	const gfloat              *at;
+	gfloat                     low[3], high[3];
+	guint                      n, i, k;
+
+	(void) error;
+	if (entity == NULL || !lrg_substance_part_is_on (G_OBJECT (entity), "soft"))
+		return TRUE;
+	if (self->past != NULL)
+	{
+		lrg_save_context_write_string (context, "past", self->past);
+		return TRUE;
+	}
+	if (!self->placed || !lrg_cloth_get_bounds (self->cloth, low, high))
+		return TRUE;
+	at = lrg_cloth_get_positions (self->cloth, &n);
+	for (i = 0; i < n; i++)
+	{
+		if (!isfinite (at[i]))
+			return TRUE;
+		low[i % 3] = MIN (low[i % 3], at[i]);
+		high[i % 3] = MAX (high[i % 3], at[i]);
+	}
+	buffer = lrg_state_buffer_new ();
+	lrg_state_buffer_write_uint8 (buffer, 1);
+	lrg_state_buffer_write_uint32 (buffer, n);
+	for (k = 0; k < 3; k++)
+		lrg_state_buffer_write_float (buffer, low[k]);
+	for (k = 0; k < 3; k++)
+		lrg_state_buffer_write_float (buffer, high[k] - low[k]);
+	for (i = 0; i < n; i += 2)
+	{
+		guint32 both = 0;
+
+		for (k = 0; k < 2 && i + k < n; k++)
+		{
+			const guint axis = (i + k) % 3;
+
+			both |= (guint32) (65535.0f * (at[i + k] - low[axis]) / MAX (high[axis] - low[axis], 1e-6f) + 0.5f) << (16 * k);
+		}
+		lrg_state_buffer_write_uint32 (buffer, both);
+	}
+	text = _lrg_make_to_text (buffer);
+	lrg_save_context_write_string (context, "past", text);
+	return TRUE;
+}
+
+static gboolean
+lrg_cloth_component_load (LrgSaveable     *saveable,
+                          LrgSaveContext  *context,
+                          GError         **error)
+{
+	LrgClothComponent *self = (LrgClothComponent *) saveable;
+	const gchar       *text = lrg_save_context_read_string (context, "past", NULL);
+
+	(void) error;
+	if (text == NULL)
+		return TRUE;
+	g_free (self->past);
+	self->past = g_strdup (text);
+	/* it is put there when it is placed anew */
+	self->placed = FALSE;
+	return TRUE;
+}
+
+static void
+lrg_cloth_component_saveable_init (LrgSaveableInterface *iface)
+{
+	iface->get_save_id = lrg_cloth_component_get_save_id;
+	iface->save = lrg_cloth_component_save;
+	iface->load = lrg_cloth_component_load;
+}
+
 /* Places the cloth at the entity (first time and after a rebuild). */
 static void
 sync_cloth (LrgClothComponent *self)
@@ -273,6 +402,8 @@ sync_cloth (LrgClothComponent *self)
 	{
 		lrg_cloth_reset (self->cloth);
 		self->placed = TRUE;
+		if (self->past != NULL)
+			put_back (self);
 	}
 }
 
@@ -517,6 +648,8 @@ lrg_cloth_component_finalize (GObject *object)
 	LrgClothComponent *self = LRG_CLOTH_COMPONENT (object);
 
 	g_clear_object (&self->cloth);
+	g_free (self->save_id);
+	g_free (self->past);
 
 	G_OBJECT_CLASS (lrg_cloth_component_parent_class)->finalize (object);
 }
@@ -1126,6 +1259,7 @@ void
 lrg_cloth_component_reset (LrgClothComponent *self)
 {
 	g_return_if_fail (LRG_IS_CLOTH_COMPONENT (self));
+	g_clear_pointer (&self->past, g_free);
 	self->placed = FALSE;
 	sync_cloth (self);
 	self->sim_version++;

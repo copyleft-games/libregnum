@@ -41,6 +41,13 @@ G_GNUC_INTERNAL
 guint32 * _lrg_cloth_get_ground_marks (LrgCloth      *self,
                                        gconstpointer  owner);
 
+/* All of it is there, at rest: 3 floats for each vertex.  What is pinned stays where it is
+ * pinned.  FALSE: another number of vertices. */
+G_GNUC_INTERNAL
+gboolean _lrg_cloth_put (LrgCloth     *self,
+                         const gfloat *positions,
+                         guint         n_floats);
+
 /* The plane somebody gave a vertex for the next step, to be changed; its normal is 0 when there
  * is none.  NULL: no vertex has one. */
 G_GNUC_INTERNAL

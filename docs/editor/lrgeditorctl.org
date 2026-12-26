@@ -630,7 +630,7 @@ What things are made of ([[file:../modules/substance/bench.org][Test bench]]; pa
 | =substance make TITLE LIKE= | =substance.make= |
 | =substance set MATERIAL PROPERTY VALUE [SOURCE]= | =substance.set= |
 | =substance tests= | =substance.tests= |
-| =substance test TEST MATERIAL[,MATERIAL...] [thickness="4 mm"] [wav=FILE]= | =substance.test= |
+| =substance test TEST MATERIAL[,MATERIAL...] [thickness="4 mm"] [preset="Knocked over"] [wav=FILE]= | =substance.test= |
 | =substance report MATERIAL [OUTPUT.org]= | =substance.report= |
 | =substance guesses MATERIAL [TEST]= | =substance.guesses= |
 | =substance users MATERIAL= | =substance.users= |
@@ -638,7 +638,7 @@ What things are made of ([[file:../modules/substance/bench.org][Test bench]]; pa
 | =substance compare X Y= | =substance.compare= |
 | =substance parts [--node N]= | =substance.parts= |
 | =substance switch PART on\vert{}off\vert{}unsaid [factor=F] [whose=project] [--node N]= | =substance.switch= |
-| =substance show [tests\vert{}values\vert{}chart\vert{}switches] [MATERIAL,...] [test=T]= | =substance.show= |
+| =substance show [tests\vert{}soft\vert{}values\vert{}chart\vert{}switches] [MATERIAL,...] [test=T]= | =substance.show= |
 
 #+begin_src sh
 lrgeditorctl substance make "Sea glass" window-glass

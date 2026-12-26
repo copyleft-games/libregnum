@@ -88,7 +88,7 @@ Each is a named constant with its unit at the top of =lrg-soft-filling.c= or =lr
 - A seat of two foams, wadding and a cover bears a third to a half of what was measured (Li et al., table 6). Its layers add up to that; what made theirs firmer is not known here.
 - Pillows of polyester and of feathers give in too far under light loads, by 20 to 40 %; light foam pressed by 70 % is too soft.
 - A ball that bounces drifts aside, by up to a metre in four seconds: its cubes are not the same all round. Smaller cubes (=cell=) help.
-- A slit is a line in the net; the picture shows no gap in the cloth.
+- A slit is a line in the net. The picture shows it as a dark lens on the cover, a quarter as wide as it is long and at most 5 cm (a guess), not as a hole through which one sees the filling; one in an =inflatable3d= is not shown. Where threads are cut the pillow draws its rim in, so a slit of 25 cm is seen some 17 cm long.
 - A cover does not crease more finely than its cubes.
 - A cloth that lies on a cushion presses it by its weight but does not hold it down at its edges.
 - A hard corner that falls on a thin filling can go through it to what is below, and is heard there.

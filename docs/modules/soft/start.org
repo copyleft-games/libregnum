@@ -39,7 +39,7 @@ nodes:
   - name: Bedstead
     transform: {location: [-0.95, 0.14, 0]}
     visual: {kind: primitive, primitive: cube, material: {color: [0.30, 0.20, 0.12, 1], roughness: 0.6}, params: {size_x: 1.24, size_y: 0.28, size_z: 1.94}}
-    physics: {body: static, shapes: [{kind: box, half_extents: [0.62, 0.12, 0.97]}]}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.62, 0.14, 0.97]}]}
   - name: Mattress
     transform: {location: [-0.95, 0.38, 0]}
     components:
@@ -65,7 +65,7 @@ nodes:
 What is new in it:
 
 - =materials:= at the top switches parts on. *All are off until they are named*: =soft= is for cushions, =living= for muscles and balance, =flesh= for bellies and thighs, =strands= for hair that swings, =weight= and =friction= for what things are made of.
-- =cushion3d= is a cover with something in it: down in the pillow, coil springs and foam in the mattress. A =mesh-renderer= beside it draws it. The bedstead's box ends 2 cm below the mattress: where the two touch, the mattress presses against its own bed and =load= counts that too.
+- =cushion3d= is a cover with something in it: down in the pillow, coil springs and foam in the mattress. A =mesh-renderer= beside it draws it. It lies on the bedstead without a gap: an arm that got below it would be wedged there. (What the mattress presses against its own bedstead with counts in its =load=.)
 - =person3d= with =living3d= stands by its own strength. Nothing in the level says "fall": the sack does it.
 - =flesh3d= lets clothes, hair and what they lie on meet the moved skin and not the bones' hard shapes.
 
