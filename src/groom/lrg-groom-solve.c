@@ -24,6 +24,7 @@
 #include "../core/lrg-math3d.h"
 
 #define PARTNERS  (4u)        /* strands round a node that rub on it */
+#define WEDGED    (6u)        /* more turns of contact and length for a strand that is too long */
 #define PAIRED    (2u)        /* steps for which it is good who is beside whom */
 #define CELLS     (4096u)     /* of the table of places; a power of two */
 #define FASTEST   (25.0f)     /* m/s of a hair: a whip is slower, a jump is not */
@@ -905,6 +906,24 @@ keep_lengths (GroomSolve *self,
 	}
 }
 
+/* whether a strand is longer than it is by more than 1 % */
+static gboolean
+too_long (const GroomSolve *self,
+          guint             strand)
+{
+	const GroomV3 *x = self->x + (gsize) strand * self->m;
+	const gfloat  *length = self->length + (gsize) strand * self->m;
+	gfloat         is = 0.0f, was = 0.0f;
+	guint          j;
+
+	for (j = 0; j + 1 < self->many[strand]; j++)
+	{
+		is += gv_len (gv_sub (x[j + 1], x[j]));
+		was += length[j];
+	}
+	return is > 1.01f * was;
+}
+
 /* Puts a place of a strand, a node or the middle of a piece, elsewhere by @d. */
 static inline void
 shift_spot (GroomSolve *self,
@@ -1181,6 +1200,7 @@ _lrg_groom_solve_step (GroomSolve        *self,
 	{
 		const gfloat f = (gfloat) (s + 1u) / (gfloat) parts;
 		GroomQ       q;
+		guint        t;
 
 		q.x = from.turn.x + (now.turn.x - from.turn.x) * f;
 		q.y = from.turn.y + (now.turn.y - from.turn.y) * f;
@@ -1210,6 +1230,12 @@ _lrg_groom_solve_step (GroomSolve        *self,
 			touch_all (self, laws, &part, field, spots, safe + (gsize) i * per, went + (gsize) i * per, met + (gsize) i * per, i, TRUE);
 			keep_lengths (self, i, 2);
 			touch_all (self, laws, &part, field, spots, safe + (gsize) i * per, went + (gsize) i * per, met + (gsize) i * per, i, FALSE);
+			/* what is wedged in, as in a collar, takes more turns to find a way that is no longer than it is */
+			for (t = 0; t < WEDGED && too_long (self, i); t++)
+			{
+				keep_lengths (self, i, 2);
+				touch_all (self, laws, &part, field, spots, safe + (gsize) i * per, went + (gsize) i * per, met + (gsize) i * per, i, FALSE);
+			}
 		}
 		self->fastest = self->busy = 0.0f;
 		for (a = 0; a < all; a++)

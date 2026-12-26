@@ -1,0 +1,114 @@
+* LrgHairStyle - Hair as It Is Cut and Worn
+:PROPERTIES:
+:CUSTOM_ID: lrghairstyle
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Groom]]* > Hair styles
+#+end_quote
+
+A style says in some words how the hair of a head is cut and worn: where it is parted, where it ends, layers, volume, a fringe, waves, what it is tied to. It is laid on whatever head it is given and becomes an [[file:index.org][LrgGroom]]: guides from the hairline to the ends and one layer of hair that follows them. Since 0.40.
+
+- *Types* - =LrgHairStyle= (final GObject), =LrgHairFall= (=LRG_TYPE_HAIR_FALL=, =lrg_hair_fall_get_type()=)
+- *Headers* - =groom/lrg-hair-style.h=
+- *Presets* - =data/hair/styles.hair.yaml=
+
+** Where a groom file goes, a style does
+:PROPERTIES:
+:CUSTOM_ID: hair-style-use
+:END:
+=style:NAME= is a preset, =FILE#NAME= one of a file of your own.
+
+#+begin_src yaml
+# in a .person.yaml
+parts:
+- {name: hair, groom: "style:bob", on: head, material: hair.rmat, tint_skin: true}
+#+end_src
+
+#+begin_src yaml
+# in a level, beside the mesh of a head
+- {type: groom3d, props: {groom-path: "my.hair.yaml#sunday", tint-skin: true}}
+#+end_src
+
+#+begin_src c :snippet run
+int
+main (void)
+{
+	g_autoptr(LrgHairStyle) style = lrg_hair_style_new ();
+	g_autoptr(GError)       error = NULL;
+	g_autofree gchar       *text = NULL;
+
+	/* down to the chin, parted at the side, with some spray */
+	g_object_set (style, "name", "sunday", "ends", 0.24f, "part", 0.4f, "volume", 0.02f, "hold", 0.5f, NULL);
+	text = lrg_hair_style_save_to_data (style, &error);
+	g_assert_no_error (error);
+	g_print ("%s", text);
+	return 0;
+}
+#+end_src
+
+=lrg_hair_style_grow()= gives the hair at once, =lrg_hair_style_to_groom()= the groom with its guides, to change it by hand and save it as an =.rgroom=; that has to grow on the head it gives back, which has the hairline as a layer. =lrg_hair_style_new_preset()= and =lrg_hair_style_list_presets()= read the engine's, =lrg_hair_style_new_from_file()= and =lrg_hair_style_new_from_data()= yours.
+
+** Presets
+:PROPERTIES:
+:CUSTOM_ID: hair-style-presets
+:END:
+| Name | |
+|------+-|
+| =long= | long and straight, parted in the middle |
+| =waves= | long waves, side parting, held by spray |
+| =bob= | to the jaw, with a fringe |
+| =curls= | curls to the shoulders |
+| =ponytail= | a ponytail |
+| =braid= | a braid of three down the back |
+| =bun= | a bun on the back of the head |
+| =slick= | short, combed back with gel |
+
+=examples/strands --shot styles= turns all eight and blows on them.
+
+** Properties
+:PROPERTIES:
+:CUSTOM_ID: hair-style-properties
+:END:
+Lengths are metres.
+
+| Property | Default | Meaning |
+|----------+---------+---------|
+| =name=, =title= | | what it is asked for by, and called |
+| =fall= | down | =down= to both sides of a parting, =back= from the forehead, or drawn to a =tail=, a =braid=, a =bun= |
+| =ends= | 0.36 | how far below the top of the head it is cut |
+| =part= | 0 | where it is parted: 0 the middle, -1 and 1 above the ears |
+| =sweep= | 0.35 | how far it is combed out of the face |
+| =layers= | 0.15 | how much shorter hair from the top is; 0: all ends at one height |
+| =volume= | 0.016 | how far the hair from the top lies above the head |
+| =lift= | 30 | degrees at which it leaves the skin |
+| =fringe=, =fringe-length= | 0, 0.06 | how wide a fringe is (1: from temple to temple), how far it hangs below the hairline |
+| =top-length=, =side-length= | 0.09, 0.03 | of hair that falls =back= |
+| =tie-height=, =tail-length= | 0.4, 0.32 | where it is tied, 0 at the nape, 1 on the crown; how long it is from there on |
+| =wave=, =wave-length=, =wave-random= | 0, 0.1, 0.12 | how far a wave or a curl swings out, from wave to wave, 0: whole locks together |
+| =clump=, =clump-size=, =frizz= | 0.45, 0.014, 0.001 | how far ends gather into locks, how far apart those are, how far single hairs stray |
+| =hold= | 0 | what a product does: how hard hair is drawn back to the style, by its weight. 0.5 spray, 2.5 gel (a guess) |
+| =strands=, =width=, =segments= | 34000, 0.00045, 24 | what is drawn; curls want 6 to 8 pieces a turn |
+| =root-color=, =tip-color=, =color-random=, =roughness= | dark brown | linear colours, and how it shines |
+| =seed= | 1 | another one is another head of the same style |
+
+** How it is laid
+:PROPERTIES:
+:CUSTOM_ID: hair-style-how
+:END:
+The skull is found by the top of the mesh and its depth 6 to 10 cm below that; the hairline is an angle seen from its middle, all round (read off the heads of the examples: a guess for others). From each place above it a guide goes over the skull on top of what grows farther down, past the temples, and falls. A tail leaves its tie at 17 degrees and is turned down by its weight within 4.5 cm (Goldstein, Warren and Ball, Phys. Rev. Lett. 108 (2012) 078101). What is tied stays tied when it swings.
+
+** Limitations
+:PROPERTIES:
+:CUSTOM_ID: hair-style-limitations
+:END:
+- The head has to look along x, with y up. Ears are where the skull is wider than 7.7 cm to a side.
+- A braid is laid as three locks that go over and under each other; it is not woven, and does not come undone. A bun is one coil without pins.
+- Shoulders are not known when a style is laid: a head whose hair swings lays it on them, one whose hair does not has it go through.
+- A groom that was changed by hand is not read back into a style.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: hair-style-see-also
+:END:
+- [[file:index.org::#groom-motion][Hair that swings]]
+- [[file:../person/index.org][People]]

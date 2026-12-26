@@ -144,7 +144,7 @@ static const struct
 	{ "ballistics", "what flies keeps its balance or turns over, and glances off what it meets at a slant", "ricochet ricochets glancing yaw keyholing bullets" },
 	{ "striking", "two that strike each other share one blow; nails and stakes can be driven", "strike strikes blows hammering nailing" },
 	{ "coats", "hair, fur, wool and feathers keep water out or let it in, clump, get heavy, drip and dry", "coat fur feathers wool plumage" },
-	{ "strands", "hair, manes and tails near by swing by the soft solver; the others follow", "hair mane tail guides" },
+	{ "strands", "hair, manes and tails near by swing, rub and lie on what is near: a few strands are worked out, the others follow", "hair mane tail guides" },
 	{ "soft", "what gives springs back or stays bent: rods, springs, cushions, balls", "springs spring rods cushions elastic softbody" },
 	{ "living", "people brace, stumble, catch themselves and get up", "balance ragdolls stumbling" },
 	{ "flesh", "the soft parts of people come after their bones, are pressed flat and soften falls", "fat muscles belly cheeks wobble" }
@@ -178,7 +178,7 @@ static const struct
 	{ "ballistics", "2 us for 100 m of a bullet its spin holds, some 350 for one that turns over; 1 to 50 us for each thing it glances off; nothing while nobody shoots" },
 	{ "striking", "5 to 13 us for a blow between two things, 40 for one on a nail, a millisecond more when somebody hears it; a look at what is near each nail" },
 	{ "coats", "20 us a step for a wet coat of 256 spots, 80 for 1024; a dry one next to nothing; what looks different is drawn anew, 0.1 to 1 ms for a patch" },
-	{ "strands", "120 guides 3 to 5 ms a step while they move, beside other work, a third less beyond 3 m, asleep 0.2 ms, and half a second to 1.5 s once to come to rest; what follows them is moved on the card" },
+	{ "strands", "120 guides 2 to 4 ms a step on the thread of the level and as much again on another, by how long the hair is, three to four times that for each of five heads close together, half beyond 3 m; 0.3 to 0.7 s once; what follows them is moved on the card" },
 	{ "soft", "some 90 us a step for a strand of 16 pieces that moves, 2 ms for a cushion of 100 cubes that a crate lands on, 5 for a pillow, 8 to 13 for a mattress or an air bed that somebody falls on, shared by up to eight threads; 0.2 to 0.4 us for a spring; what is at rest next to nothing" },
 	{ "living", "a look at what is near them; some 80 us a step for each who is pushed, stumbles or gets up, solver and all; 3 standing at rest" },
 	{ "flesh", "some 120 us a step for somebody who moves and is seen, 210 for one who lies on a floor in physics, and near by 0.6 ms a picture to move and shade their skin; 12 ms once; who stands unseen nothing; a blanket or strands of hair on somebody 2 to 15 ms a step, by how fine they are" }

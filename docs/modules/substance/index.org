@@ -122,7 +122,7 @@ Off, each costs one comparison where it would be asked. On, by step of 1/60 s, a
 | =pushing= | a look at each thing that somebody walks against |
 | =striking= | 5 to 13 us for a blow between two things, 40 for one on a nail, a millisecond more when somebody hears it; a look at what is near each nail |
 | =coats= | 20 us a step for a wet coat of 256 spots, 80 for 1024; a dry one next to nothing; what looks different is drawn anew, 0.1 to 1 ms for a patch |
-| =strands= | 120 guides 3 to 5 ms a step while they move, beside other work, a third less beyond 3 m, asleep 0.2 ms, and half a second to 1.5 s once to come to rest; what follows them is moved on the card |
+| =strands= | 120 guides 2 to 4 ms a step on the thread of the level and as much again on another, by how long the hair is, three to four times that for each of five heads close together, half beyond 3 m; 0.3 to 0.7 s once; what follows them is moved on the card |
 | =living= | a look at what is near them; some 80 us a step for each who is pushed, stumbles or gets up, solver and all; 3 standing at rest |
 | =flesh= | some 120 us a step for somebody who moves and is seen, 210 for one who lies on a floor in physics, and near by 0.6 ms a picture to move and shade their skin; 12 ms once; who stands unseen nothing; a blanket or strands of hair on somebody 2 to 15 ms a step, by how fine they are |
 | =sinking= | a little more for each contact with something soft |

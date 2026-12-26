@@ -742,7 +742,7 @@ run_hand (Stage *stage)
 		(void) lrg_person_component_reach (person_of (who[1]), "hand.R", hand, 0.4f);
 		hush (stage);
 		say (stage, 0, "The hand of somebody else");
-		say (stage, 1, "still wrong: 8 of 100 strands go through a finger (32 before); fingers do not close on hair");
+		say (stage, 1, "still wrong: 6 of 100 strands go through the hand at rest (32 before), 12 as it moves (44); fingers do not close on hair");
 		show (stage);
 	}
 }
@@ -859,7 +859,7 @@ run_blanket (Stage *stage)
 	for (n = 0; n < 150 && stage->on; n++)
 	{
 		say (stage, 0, "A blanket falls on hair, and hair stays below it");
-		say (stage, 1, "still wrong: it lies on the skin and not on the hair, which has to make room");
+		say (stage, 1, "still wrong: it lies on a layer as thick as pressed hair (a guess), not on the hairs themselves");
 		show (stage);
 	}
 	g_object_unref (sheet);

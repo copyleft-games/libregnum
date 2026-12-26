@@ -264,7 +264,7 @@ A thing says once what it is made of, and weighs, breaks, rings, burns, gets wet
 :PROPERTIES:
 :CUSTOM_ID: groom-module
 :END:
-=LrgGroom= (=.rgroom=) grows layers of hair, short fur and feathers on an =LrgMeshData=; the =LrgGroomCoat= follows the body and becomes a mesh in three details, card textures, instances or materials. =LrgGroomComponent= draws it with wind. =LrgCoatWater= makes it wet by what its fibres are, =LrgGroomMotion= lets it swing. =LrgScatter= places anything over a mesh by blue noise ([[file:groom/scatter.org][scatter.org]]).
+=LrgGroom= (=.rgroom=) grows layers of hair, short fur and feathers on an =LrgMeshData=; the =LrgGroomCoat= follows the body and becomes a mesh in three details, card textures, instances or materials. =LrgGroomComponent= draws it with wind. =LrgCoatWater= makes it wet by what its fibres are, =LrgGroomMotion= lets it swing and touch what is near. =LrgHairStyle= lays hair on a head ([[file:groom/styles.org][styles.org]]). =LrgScatter= places anything over a mesh by blue noise ([[file:groom/scatter.org][scatter.org]]).
 
 *** [[file:voxel/index.org][Voxel Module]] - Voxel worlds and voxel assets (0.15)
 :PROPERTIES:
