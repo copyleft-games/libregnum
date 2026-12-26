@@ -116,6 +116,8 @@ A =cloth3d= joins soft things by itself: a blanket lies on the mattress below it
 
 Friction is that of the [[file:../substance/pairs.org][pair]] of both materials, where both say what they are made of; else 0.6 at rest and 0.5 sliding. From farther than =near= (10 m) of the camera a thing takes fewer steps.
 
+=flesh3d= (=LrgFleshComponent=), beside a person, is a part of its own: [[file:flesh.org][flesh]].
+
 ** From code
 :PROPERTIES:
 :CUSTOM_ID: soft-code

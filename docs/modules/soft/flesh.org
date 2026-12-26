@@ -1,0 +1,182 @@
+#+title: Flesh
+#+description: LrgFlesh and flesh3d: belly, seat, thighs, calves, arms and cheeks that come after the bones, are pressed flat and take a part of falls; what is worked out, guessed and off
+#+categories: libregnum soft person
+
+* Flesh
+:PROPERTIES:
+:CUSTOM_ID: flesh
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > [[file:index.org][Soft]] > Flesh
+#+end_quote
+
+The soft parts of people move behind their bones: on a step, a landing, a hit. They are pressed flat where somebody lies, take the dent of a ball, and let a wave run through them. How much follows from how thick fat and muscle are there, not from a knob. Since 0.39. [[file:flesh-research.org][What is measured, and by whom]]. Not for medical use.
+
+** In a level
+:PROPERTIES:
+:CUSTOM_ID: flesh-level
+:END:
+#+begin_src yaml
+materials: {flesh: on, living: on}
+nodes:
+  - name: Sam
+    components:
+      - {type: person3d, props: {person-path: people/sam.person.yaml, body-mass: 95}}
+      - {type: living3d, props: {female: 0}}
+      - {type: flesh3d, props: {female: 0, swell: 1}}
+#+end_src
+
+Off until =flesh= is [[file:../substance/parts.org][switched on]] for a project, a level or a person; off, people fall and look the same to the bit (=tests/test-flesh-off.c=). The factor is how soft they are: ={flesh: 2}= is twice as soft as in life.
+
+| Property of =flesh3d= | Default | |
+|-----------------------+---------+-|
+| =female= | 0.5 | where their fat is: 0 as on men, 1 as on women |
+| =build-mass= | 0 | kg: as fat as people of their height and this mass; 0: =body-mass= of the person |
+| =swell= | 0 | 1 draws a mesh that was made for a mean build (75 kg at 1.76 m) as fat or thin as they are; 0: it looks so already |
+| =tension= | -1 | how tense all muscles are; -1: as hard as those of =living3d= work, and nothing of somebody limp |
+| =pressed= | | to be read: the most of its thickness that any of it has lost |
+
+| Setting of =flesh= | Real | |
+|--------------------+------+-|
+| =tensed= | 4.3 | times as stiff is a muscle as tense as can be |
+| =stiffens= | 8 | how it gets harder as it is pressed (Ogden's alpha) |
+| =swing-loss= | 0.92 | how fast swings die away on somebody alive |
+| =fat-loss=, =muscle-loss= | 0.5, 0.3 | what is lost when it is pressed, where the material does not say it (guesses) |
+| =rate-from= | 1 Hz | pace at which the stiffness of the materials was measured (a guess) |
+| =belly-wall= | 0.012 m | (a guess) |
+| =friction= | 0.5 | of clothed skin |
+| =bulges= | 1 | share of what is pressed away that comes out beside it |
+| =core= | 0.65 | share it can be pressed by before bone bears on the ground |
+| =most-mass= | 0.6 | the most of a part of the body that may swing |
+| =damping=, =stiffness=, =swings= | 1 | by nature; for games |
+| =idle-tension= | 0.1 | while the animation has somebody who stands (a guess) |
+| =reacts= | 0.05 s | in which a change of tension comes (a guess) |
+| =near=, =far= | 8, 25 m | up to where dents are shaded, and up to where it moves for its looks |
+
+Stiffness, density and loss are those of =fat=, =muscle= and =liver= in [[file:../substance/library.org][the library]].
+
+** What is worked out
+:PROPERTIES:
+:CUSTOM_ID: flesh-how
+:END:
+Some 320 columns of flesh stand on the bones of the [[file:../substance/wounds.org][anatomy]] that bullets go through. Each is a layer, fast to the bone and free at the skin.
+
+- /Thick/: fat by body mass index and sex, from ultrasound of some 2000 people; muscle is what is left down to the bone.
+- /Swings/: the lowest swing of such a layer has the frequency sqrt (G / rho) / 4 H, half of its mass is in it, and it is shaken by its bone. Columns pull at their neighbours: so a blow runs on as a wave, and the ends of a limb hold its middle. *No frequency is fitted.* Only how fast it dies away was measured as such.
+- /Tensed/: G of the muscle grows with how hard it works, that of fat does not.
+- /Pressed/: each column looks from the bone to the skin; what it meets before that is where the skin is. It bears by Ogden's law and its loss. What is pressed away comes out beside it, no cubic centimetre lost.
+- /Drawn/: each corner of skin, clothes and the cards of a beard goes with up to four columns, on the body as it was made; bones come after that, on the graphics card. So a shirt, a wound and a tattoo go along by themselves.
+
+There are no columns at the front of the chest and of the pelvis, on hands, feet and the skull: nothing swings there.
+
+** Falls: who takes what
+:PROPERTIES:
+:CUSTOM_ID: flesh-falls
+:END:
+While a [[file:../physics/living.org][living body]] or a limp one has the bones, flesh stands between them and the ground:
+
+1. *Its mass is a part of the body's.* A part of the ragdoll keeps the mass it had. When its flesh is left behind, the bone gets the momentum that the flesh does not have yet, and gives it back later. Nothing is added, and a body in free flight keeps its momentum.
+2. *What touches the ground is the skin.* The hard shapes of thighs, calves, arms and trunk get smaller for that time, and columns bear in their place. A bone on concrete stops in one step of the clock, so its force hangs on how long that is; with flesh it is one of the fall:
+
+| Hip of somebody limp who falls on the side, N | 1/60 s | 1/240 s | 1/960 s |
+|-----------------------------------------------+--------+---------+---------|
+| bare | 297 | 1150 | 3618 |
+| with flesh | 341 | 387 | 469 |
+
+3. *Landings on the feet stay the legs' own.* How hard they are was fitted to published peaks of people, whose flesh was in them already. Feet have no columns, so nothing of that is taken off a second time. What is left is the swing of belly and thighs, which comes a moment later and adds a little:
+
+| Peak of a landing, N/kg | without flesh | with flesh | people |
+|-------------------------+---------------+------------+--------|
+| 0.30 m | 31.5 | 33.1 | 26.4 |
+| 0.60 m | 40.1 | 42.2 | 34.1 |
+| 1.28 m | 65.3 | 67.3 | 89.3 |
+
+Standing and catching oneself is as it was: of 60 pushes between 24 and 54 N s (for 75 kg) 55 left people on their feet with flesh and 53 without.
+
+A bullet goes the way it always went: =living3d= pushes the body with all of its momentum, and a =flesh3d= beside a =wound3d= has its share of the same momentum first, as a wave.
+
+** On cushions
+:PROPERTIES:
+:CUSTOM_ID: flesh-cushions
+:END:
+Pillows and mattresses are solved together with the bones on them, and flesh is not in that system: two solvers that tell each other from step to step what they press with shake each other. So near a cushion the parts of the body have their full shapes again, how deep somebody sinks in is what it would be without flesh, and flesh is pressed there for its looks.
+
+** In code
+:PROPERTIES:
+:CUSTOM_ID: flesh-code
+:END:
+#+begin_src c
+static void
+a_fist_against_a_belly (LrgRig *rig, const gfloat *palette, LrgPhysicsShape *fist, const gfloat *where)
+{
+	g_autoptr(LrgFlesh) flesh = lrg_flesh_new (rig, 82.0, 0.0, NULL);
+	guint               presser = lrg_flesh_add_presser (flesh, fist, where);
+	gfloat              push[3];
+
+	lrg_flesh_set_tension (flesh, "belly", 0.8);
+	lrg_flesh_step (flesh, palette, lrg_rig_get_n_bones (rig), NULL, 1.0 / 60.0);
+	if (lrg_flesh_get_presser_push (flesh, presser, push))
+		g_print ("%.0f N\n", push[0]);
+}
+#+end_src
+
+| =LrgFlesh= | |
+|------------+-|
+| =lrg_flesh_new()=, =lrg_flesh_get_fat_thickness()=, =lrg_flesh_get_mass()= | somebody of so many kg; the table behind it; kg that can swing |
+| =lrg_flesh_list_settings()=, =lrg_flesh_describe_setting()=, =lrg_flesh_set_setting()=, =lrg_flesh_get_setting()= | the constants above |
+| =lrg_flesh_set_tension()= | by region: =belly=, =hip=, =chest=, =thigh.L=, =calf.R=, =upper-arm.*=, =forearm.*=, =cheek.?= |
+| =lrg_flesh_get_n_pads()=, =lrg_flesh_get_pad()=, =lrg_flesh_get_pad_position()=, =lrg_flesh_find_pad()= | columns, as =LrgFleshPad= |
+| =lrg_flesh_set_ragdoll()=, =lrg_flesh_set_soft_world()=, =lrg_flesh_step()=, =lrg_flesh_settle()=, =lrg_flesh_is_quiet()= | what has the bones, and time |
+| =lrg_flesh_hit()= | a blow by what is no body |
+| =lrg_flesh_add_presser()=, =lrg_flesh_move_presser()=, =lrg_flesh_get_presser_push()=, =lrg_flesh_remove_presser()= | the hand of somebody animated, a strap |
+| =lrg_flesh_move_points()= | moves places of a mesh of one's own |
+| =lrg_flesh_save()=, =lrg_flesh_load()= | bytes |
+
+=LrgFleshComponent= has =lrg_flesh_component_new()=, =lrg_flesh_component_get_flesh()=, =lrg_flesh_component_hit()=, =lrg_flesh_component_save()= and =lrg_flesh_component_load()=, and is saved with the level.
+
+** For more than one player
+:PROPERTIES:
+:CUSTOM_ID: flesh-net
+:END:
+The host decides who falls and how, flesh and all, and sends the bones as before. On a guest flesh is *looks only*: it follows the bones that came, pushes nobody, and nothing of it is sent. The result is the same on any number of threads.
+
+** What it costs
+:PROPERTIES:
+:CUSTOM_ID: flesh-costs
+:END:
+On a laptop that did other work beside it, on one thread:
+
+| Somebody who | A step |
+|--------------+--------|
+| moves and is seen, up to 25 m | 0.12 ms |
+| lies on a floor in physics | 0.2 ms |
+| is near by, for each picture | 0.6 ms more for 13000 corners and their shading; farther off a simpler mesh and no new shading |
+| comes near for the first time | 12 ms once |
+| is not seen, or far, and stands | nothing |
+
+Where physics has the bones flesh is worked out in full, seen or not: whom it holds up must not hang on where the camera is.
+
+** Against people
+:PROPERTIES:
+:CUSTOM_ID: flesh-checks
+:END:
+[[file:../air/physics.org::#checks-flesh][The table of checks]]. How far off each may be was committed before there was any code. A relaxed thigh, a calf in running, a seat that is sat on, the way of the belly in a jump and landings from 0.60 and 1.28 m agree. Off, and known:
+
+- /A tensed thigh/ swings with 25.7 Hz, people with 16.4: the two sources differ, one has tensed muscle 4.3 times as stiff, the other a frequency for which 1.7 would do. How tense those people were is not said.
+- /A swing of the calf/ dies away with 39 1/s, 61 measured: neighbours feed it.
+- /A seat under 21 kg/ is as flat as under three times that: Ogden's law is too soft at first and gets hard too fast. Flesh that is held on all sides is stiffer than a free column.
+- /The side of the hip/ bears 3700 N when it is pressed by 26 mm in 40 ms, people 1000 N. In them the pelvis gives too, and that is not in here.
+- /The belly/ goes up and down with 3.6 Hz; 4 to 6 is what all of a standing body does.
+- /A landing from 0.30 m/ is 33.1 N/kg, a hair beyond its bound.
+
+** Limits
+:PROPERTIES:
+:CUSTOM_ID: flesh-limits
+:END:
+- People, on the bones of a person: no animals.
+- One's own arm does not press one's own belly, nor one thigh the other; the hand of somebody else does when it is a body in physics or a presser.
+- Skin is no layer of its own: a dent is a little wider in life.
+- A =cloth3d= lies on the hard shapes of the body and not on moved skin. Clothes that are a part of the person go with it.
+- Strands that swing ([[file:../groom/index.org::#groom-motion][the part =strands=]]) grow where the skin was made; the cards of a beard go along.
+- Columns stand 4 to 6 cm apart: what is thinner than that, a rope, may lie between two of them. Something round is met exactly where it is a ball, else by a plane for each column.
+- A person whose mesh is fat already needs =swell= 0 and the right =body-mass=.

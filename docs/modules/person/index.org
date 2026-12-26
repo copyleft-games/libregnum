@@ -129,6 +129,8 @@ Whoever has the name of a subtitle's speaker moves the mouth to it. =cutscene.pe
 :END:
 A =living3d= beside the person, and =living= switched on in =materials:=, gives the body to physics shortly before something touches it and back to the animation when they stand again: they brace, step, fall and get up by muscles of limited strength. [[file:../physics/living.org][The page]] has what is worked out and what is not. Somebody who sits is left alone.
 
+A =flesh3d= beside the person, and =flesh= switched on, has belly, thighs, arms and cheeks come after the bones and be pressed by what touches them ([[file:../soft/flesh.org][flesh]]); =body-mass= says how fat they are.
+
 ** Cost
 :PROPERTIES:
 :CUSTOM_ID: person-cost

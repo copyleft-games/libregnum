@@ -212,7 +212,7 @@ A thing says once what it is made of, and weighs, breaks, rings, burns, gets wet
 :PROPERTIES:
 :CUSTOM_ID: soft-module
 :END:
-=LrgSoftWorld= steps everything soft beside the rigid bodies, by one solver: =LrgSoftRods= are strands that stretch, bend and twist, up to a head of them, =LrgSoftBody= is a volume with or without gas in it, =LrgSoftSpring= a coil, leaf or torsion spring between two bodies, and =LrgSoftFilling= the down, wadding, foam or springs in a cover ([[file:soft/fillings.org][fillings.org]]). They touch bodies, cloth, ropes and each other, stay bent, tire and snap by what they are made of ([[file:soft/index.org][index.org]], [[file:soft/research.org][why this way]]). =rod3d=, =spring3d=, =softbody3d=, =cushion3d= and =inflatable3d= do it in a level. Off until switched on.
+=LrgSoftWorld= steps everything soft beside the rigid bodies, by one solver: =LrgSoftRods= are strands that stretch, bend and twist, up to a head of them, =LrgSoftBody= is a volume with or without gas in it, =LrgSoftSpring= a coil, leaf or torsion spring between two bodies, and =LrgSoftFilling= the down, wadding, foam or springs in a cover ([[file:soft/fillings.org][fillings.org]]). They touch bodies, cloth, ropes and each other, stay bent, tire and snap by what they are made of ([[file:soft/index.org][index.org]], [[file:soft/research.org][why this way]]). =rod3d=, =spring3d=, =softbody3d=, =cushion3d= and =inflatable3d= do it in a level. =LrgFlesh= and =flesh3d= are the soft parts of people ([[file:soft/flesh.org][flesh.org]], [[file:soft/flesh-research.org][what is measured]]). Off until switched on.
 
 *** [[file:ocean/index.org][Ocean Module]] - Open water, boats and swimmers
 :PROPERTIES:

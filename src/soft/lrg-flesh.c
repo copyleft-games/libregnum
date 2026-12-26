@@ -315,8 +315,8 @@ add_region (LrgFlesh    *self,
 			pad.bone = bone;
 			pad.part = -1;
 			finish_pad (self, &pad, field->place, trunk && g_str_equal (field->region, "belly") ? round_the_belly (angle) : 1.0,
-			            /* past the middle of a limb it is the flesh of the other side */
-			            trunk ? field->muscle : MIN (field->muscle, r), r * sqrtf (flat));
+			            /* past the middle of a limb, or of the belly, it is that of the other side */
+			            MIN (field->muscle, trunk ? r * sqrtf (flat * flat * c * c + n * n) : r), r * sqrtf (flat));
 			if (g_str_equal (field->region, "belly"))
 			{
 				/* behind the wall come the bowels, but not at the back */

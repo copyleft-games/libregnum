@@ -86,6 +86,7 @@ A push is an impulse and nothing more; a ball, a crate, a door or a car that is 
 | Standing better | the weight goes over one foot first, then the other is put beside it |
 | Friction | the ground gives as much along itself as its friction lets it |
 | Landing | legs straight, toes first; then the legs brake over 2 cm, or as deep as they have to, as hard as they are strong. No step before that is done, unless it is far off. Soles do not bounce, an assumption: the library's rubber alone would throw them back up with 0.83 of the speed |
+| Falls | with a [[file:../soft/flesh.org::#flesh-falls][=flesh3d=]] beside them they lie on their flesh and not on hard shapes; landings on the feet stay as they are |
 | Limp | no muscle at all |
 | *Goals of poses* | the arms while falling (to where the ground comes) and swinging for balance, the head away from it, rolling over, hands and knees: a pose is wanted, muscles of limited strength pull towards it. No recorded animation |
 | *Fitted* | the gains of the balance and of getting up, and the poses of rolling over: found by a search that rewarded staying up after pushes, leans of up to 35 degrees and drops, coming to rest and getting onto the feet. How the legs meet the ground was set knowing the forces of people |

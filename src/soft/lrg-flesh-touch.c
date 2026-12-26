@@ -750,6 +750,18 @@ look (LrgFlesh     *self,
 		quat_rotate (back, way, w);
 		if (!lrg_physics_shape_cast_ray (it->shape, o, w, t, &hit) || hit.fraction >= t)
 			continue;
+		/* What presses lies where the skin was, or did when it came.  A ball deep in the belly
+		 * is also in the way of columns at its side, whose skin it never touched. */
+		{
+			const gfloat length = pad->high;
+			const gfloat back_way[3] = { -w[0], -w[1], -w[2] };
+			const gfloat end[3] = { o[0] + length * w[0], o[1] + length * w[1], o[2] + length * w[2] };
+			LrgRayHit    other;
+
+			if (hit.fraction < length && lrg_physics_shape_cast_ray (it->shape, end, back_way, length, &other)
+			    && other.fraction > (pad->touches && pad->by == it->name ? 0.5f * length : 0.01f) && hit.fraction + other.fraction < length - 0.001f)
+				continue;
+		}
 		t = hit.fraction;
 		quat_rotate (it->q, hit.normal, normal);
 		by = i;
@@ -857,6 +869,16 @@ look (LrgFlesh     *self,
 		u[k] = at[k] - m[12 + k];
 	to_rest (m, u, u);
 	pad->plane[3] = dot3 (pad->plane, u);
+	pad->ball[3] = 0.0f;
+	if (face < 0 && lrg_physics_shape_get_kind (g_array_index (movers, Mover, by).shape) == LRG_PHYSICS_SHAPE_KIND_SPHERE)
+	{
+		const Mover *it = &g_array_index (movers, Mover, by);
+
+		for (k = 0; k < 3; k++)
+			u[k] = it->p[k] - m[12 + k];
+		to_rest (m, u, pad->ball);
+		pad->ball[3] = lrg_physics_shape_get_radius (it->shape);
+	}
 	{
 		const gfloat alpha = (gfloat) self->settings[FLESH_STIFFENS];
 		const gfloat left = pad->left;

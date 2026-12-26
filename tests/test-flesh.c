@@ -605,7 +605,7 @@ test_numbers_belly (void)
 	const gdouble       far = 1000.0 * jump (flesh, at);
 
 	physics_off ("flesh", "a belly goes up and down", "Matsumoto 1999: standing people, 4 to 6 Hz", "Hz", FLESH_BELLY, ring.hertz, FLESH_BELLY_ALLOWED, 2.0);
-	physics_off ("flesh", "way of the belly in a jump of 0.35 m", "Cazzola et al.: bowels", "mm", FLESH_BOWELS, far, FLESH_BOWELS_ALLOWED, 60.0);
+	physics_check ("flesh", "way of the belly in a jump of 0.35 m", "Cazzola et al.: bowels", "mm", FLESH_BOWELS, far, FLESH_BOWELS_ALLOWED);
 }
 
 /* The hip of somebody limp who lies on the side and is let fall by 5 cm: what the pelvis gets
@@ -922,6 +922,42 @@ test_ball (void)
 	man_end (&man);
 }
 
+/* Who lives stands on his own feet with flesh too, and catches himself after a push. */
+static void
+test_stands (void)
+{
+	guint n, k, i, stood[2] = { 0, 0 };
+
+	for (n = 0; n < 8; n++)
+		for (k = 0; k < 2; k++)
+		{
+			const Setup  how = { n % 2 == 0 ? 75.0 : 95.0, 0.0, { 0.0, 0.0, 0.0 }, TRUE, k == 1, TRUE };
+			const gfloat much = 10.0f * (gfloat) (n / 2u + 1u) * (gfloat) (how.mass / 75.0);
+			const gfloat push[3] = { much, 0.0f, 0.0f };
+			Man          man;
+			gfloat       at[3];
+			gboolean     up;
+
+			man_begin (&man, &how);
+			for (i = 0; i < 480; i++)
+			{
+				if (i == 120)
+				{
+					lrg_living_body_get_balance (man.body, at, NULL, NULL);
+					g_assert_cmpfloat (at[1], >, 0.8f);
+					g_assert_true (lrg_living_body_push (man.body, "chest", push, NULL));
+				}
+				man_step (&man);
+			}
+			lrg_living_body_get_balance (man.body, at, NULL, NULL);
+			up = at[1] > 0.75f;
+			stood[k] += up;
+			g_test_message ("%.0f kg, %.0f N s, %s: %s, %u steps", how.mass, much, k == 1 ? "flesh" : "bare", up ? "stands" : "down", lrg_living_body_get_n_steps (man.body));
+			man_end (&man);
+		}
+	g_assert_cmpuint (stood[1] + 1u, >=, stood[0]);
+}
+
 /* ==== bytes, settings ==== */
 
 static void
@@ -1038,6 +1074,7 @@ main (int   argc,
 	g_test_add_func ("/flesh/wave", test_wave);
 	g_test_add_func ("/flesh/dent", test_dent);
 	g_test_add_func ("/flesh/ball", test_ball);
+	g_test_add_func ("/flesh/stands", test_stands);
 	g_test_add_func ("/flesh/save", test_save);
 	g_test_add_func ("/flesh/settings", test_settings);
 	g_test_add_func ("/flesh/cost", test_cost);

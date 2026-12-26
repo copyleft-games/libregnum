@@ -175,6 +175,7 @@ EXAMPLES += hammers
 EXAMPLES += wound
 EXAMPLES += wound-street
 EXAMPLES += stumble
+EXAMPLES += flesh
 EXAMPLES += materials
 EXAMPLES += house
 EXAMPLES += air-storm
@@ -348,6 +349,10 @@ $(EXAMPLES_BUILDDIR)/wound-street$(EXE_EXT): wound-street.c | $(EXAMPLES_BUILDDI
 	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
 
 $(EXAMPLES_BUILDDIR)/stumble$(EXE_EXT): stumble.c | $(EXAMPLES_BUILDDIR)
+	$(call print_compile,$<)
+	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
+
+$(EXAMPLES_BUILDDIR)/flesh$(EXE_EXT): flesh.c | $(EXAMPLES_BUILDDIR)
 	$(call print_compile,$<)
 	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
 

@@ -87,6 +87,7 @@ typedef struct
 	gfloat   anchor[3];     /* what the skin sticks to, on what presses it */
 	guint    by;            /* that */
 	gfloat   plane[4];      /* that, on the body as it was made: normal and distance */
+	gfloat   ball[4];       /* when a ball presses: its middle there, and its radius; else 0 */
 	gfloat   force;
 	gfloat   left;          /* of its thickness, while it is pressed */
 	gfloat   impulse[3];

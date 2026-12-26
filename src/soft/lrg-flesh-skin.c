@@ -118,9 +118,25 @@ _lrg_flesh_move (LrgFlesh     *self,
 			const FleshPad *pad = &self->pads[who[4 * v + j]];
 			gfloat          out_of;
 
-			if (!pad->touches || share[4 * v + j] < 0.2f)
+			if (!pad->touches || share[4 * v + j] <= 0.0f)
 				continue;
-			out_of = q[0] * pad->plane[0] + q[1] * pad->plane[1] + q[2] * pad->plane[2] - pad->plane[3];
+			if (pad->ball[3] > 0.0f)
+			{
+				/* on the side of the ball where the bone is */
+				const gfloat d[3] = { q[0] - pad->ball[0], q[1] - pad->ball[1], q[2] - pad->ball[2] };
+				const gfloat along = d[0] * pad->plane[0] + d[1] * pad->plane[1] + d[2] * pad->plane[2];
+				const gfloat inside = pad->ball[3] * pad->ball[3] - (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+
+				if (inside <= 0.0f)
+					continue;
+				out_of = -(sqrtf (along * along + inside) - along);
+			}
+			else
+			{
+				/* a plane there stands for what is round or has edges: less of it farther off */
+				out_of = q[0] * pad->plane[0] + q[1] * pad->plane[1] + q[2] * pad->plane[2] - pad->plane[3];
+				out_of *= between ((share[4 * v + j] - 0.05f) / 0.25f);
+			}
 			if (out_of >= 0.0f)
 				continue;
 			out_of = MAX (out_of, -0.05f);

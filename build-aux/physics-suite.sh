@@ -491,6 +491,11 @@ test-living /living/numbers/step
 test-living /living/numbers/lean
 test-living /living/numbers/landings
 test-living /living/numbers/shots
+test-flesh /flesh/numbers/swing
+test-flesh /flesh/numbers/seat
+test-flesh /flesh/numbers/belly
+test-flesh /flesh/numbers/hip
+test-flesh /flesh/numbers/landings
 test-wound /wound/gelatine
 test-wound /wound/before
 test-blood /blood/drops
