@@ -17,10 +17,9 @@
 #include "lrg-dynamics-private.h"
 #include "lrg-living-private.h"
 
-/* Found by a search that rewarded staying up, coming to rest and landing on the feet, from
- * many stances: fitted to that, not measured of anybody, and good together only. */
-/* The next two were searched for with the published forces of landings from 0.3 and 0.6 m
- * in the score: fitted to those as well. */
+/* Found by a search that rewarded landing on the feet from up to 1.5 m, on floors that
+ * bounce and that do not, with the published forces of landings from 0.3 and 0.6 m in the
+ * score: fitted to all of that, not measured of anybody. */
 #define TOES_FIRST  (1.3f)     /* rad the toes point down in the air; the ankle ends it before */
 #define REACH_DOWN  (1.0f)     /* of the leg, hip to ankle */
 #define REACH_AHEAD (-0.05f)   /* m the feet are ahead of the weight then */
