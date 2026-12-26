@@ -62,7 +62,7 @@ typedef struct
 	const gchar *from;              /* a shot: at the line between two bones, */
 	const gchar *to;
 	gfloat       share;             /* so far along it */
-	guint        seed;
+	gfloat       drama;             /* how much they make of it: 0 of stone, 1 most, 2 the stage */
 } Actor;
 
 typedef struct
@@ -98,12 +98,12 @@ static const struct
 #define THREE { 9.0f, 2.0f, 0.7f }, { 0.0f, 1.15f, 0.0f }
 #define LOOK_SAM  "wound/shirt"
 #define LOOK_VEST "wound/vest"
-#define NOBODY { NULL, NULL, 0.0f, 0.0f, FALSE, 0.0f, DO_BALL, 0.0f, { 0.0f, 0.0f, 0.0f }, NULL, NULL, 0.0f, 0 }
+#define NOBODY { NULL, NULL, 0.0f, 0.0f, FALSE, 0.0f, DO_BALL, 0.0f, { 0.0f, 0.0f, 0.0f }, NULL, NULL, 0.0f, 1.0f }
 
 #define PUSHED(z_, strength_, much_, x_, z2_) \
-	{ LOOK_SAM, NULL, z_, 0.0f, FALSE, strength_, DO_PUSH, much_, { x_, 0.0f, z2_ }, NULL, NULL, 0.0f, 0 }
-#define SHOT(look_, outfit_, kind_, from_, to_, share_, seed_) \
-	{ look_, outfit_, 0.0f, 0.0f, FALSE, 1.0f, DO_SHOT, kind_, { 0.0f, 0.0f, 0.0f }, from_, to_, share_, seed_ }
+	{ LOOK_SAM, NULL, z_, 0.0f, FALSE, strength_, DO_PUSH, much_, { x_, 0.0f, z2_ }, NULL, NULL, 0.0f, 1.0f }
+#define SHOT(look_, outfit_, kind_, from_, to_, share_, drama_) \
+	{ look_, outfit_, 0.0f, 0.0f, FALSE, 1.0f, DO_SHOT, kind_, { 0.0f, 0.0f, 0.0f }, from_, to_, share_, drama_ }
 
 #define WORKED_OUT "Worked out: muscles of limited strength, balance, steps, contacts. Not worked out: how they stand before it."
 #define CHOSEN "Worked out: momentum, what fails, muscles, steps. Chosen, no physics: the flinch, its size and side."
@@ -111,8 +111,8 @@ static const struct
 static const Take takes[] = {
 	{ "A ball of 5 kg at 7 m/s: limp, and alive", "On the left every muscle lets go as the ball comes. On the right the same body tries to stay up.", WORKED_OUT,
 	  "hall", 0.5f, 4.5f, FALSE, TWO, 2, {
-		{ LOOK_SAM, NULL, 0.9f, 0.0f, TRUE, 1.0f, DO_BALL, 7.0f, { 0.0f, 0.0f, 0.0f }, NULL, NULL, 0.0f, 0 },
-		{ LOOK_SAM, NULL, -0.9f, 0.0f, FALSE, 1.0f, DO_BALL, 7.0f, { 0.0f, 0.0f, 0.0f }, NULL, NULL, 0.0f, 0 }, NOBODY } },
+		{ LOOK_SAM, NULL, 0.9f, 0.0f, TRUE, 1.0f, DO_BALL, 7.0f, { 0.0f, 0.0f, 0.0f }, NULL, NULL, 0.0f, 1.0f },
+		{ LOOK_SAM, NULL, -0.9f, 0.0f, FALSE, 1.0f, DO_BALL, 7.0f, { 0.0f, 0.0f, 0.0f }, NULL, NULL, 0.0f, 1.0f }, NOBODY } },
 	{ "A push from behind: 20 N s", "Within 0.2 s at the chest. A sway and a small step.", WORKED_OUT,
 	  "hall", 0.5f, 3.0f, FALSE, ONE, 1, { PUSHED (0.0f, 1.0f, 20.0f, 1.0f, 0.0f), NOBODY, NOBODY } },
 	{ "40 N s", "The point where he would come to rest is outside of his feet: he has to step.", WORKED_OUT,
@@ -127,26 +127,26 @@ static const Take takes[] = {
 	  "ice", 0.5f, 4.0f, FALSE, TWO, 2, { PUSHED (0.9f, 1.0f, 35.0f, 1.0f, 0.0f), PUSHED (-0.9f, 1.0f, 35.0f, 1.0f, 0.0f), NOBODY } },
 	{ "Let go 0.5, 1 and 2 m above the floor", "The legs bend and brake as hard as they are strong.", WORKED_OUT,
 	  "hall", 0.1f, 3.5f, FALSE, THREE, 3, {
-		{ LOOK_SAM, NULL, 1.5f, 0.0f, FALSE, 1.0f, DO_DROP, 0.5f, { 0.0f, 0.0f, 0.0f }, NULL, NULL, 0.0f, 0 },
-		{ LOOK_SAM, NULL, 0.0f, 0.0f, FALSE, 1.0f, DO_DROP, 1.0f, { 0.0f, 0.0f, 0.0f }, NULL, NULL, 0.0f, 0 },
-		{ LOOK_SAM, NULL, -1.5f, 0.0f, FALSE, 1.0f, DO_DROP, 2.0f, { 0.0f, 0.0f, 0.0f }, NULL, NULL, 0.0f, 0 } } },
+		{ LOOK_SAM, NULL, 1.5f, 0.0f, FALSE, 1.0f, DO_DROP, 0.5f, { 0.0f, 0.0f, 0.0f }, NULL, NULL, 0.0f, 1.0f },
+		{ LOOK_SAM, NULL, 0.0f, 0.0f, FALSE, 1.0f, DO_DROP, 1.0f, { 0.0f, 0.0f, 0.0f }, NULL, NULL, 0.0f, 1.0f },
+		{ LOOK_SAM, NULL, -1.5f, 0.0f, FALSE, 1.0f, DO_DROP, 2.0f, { 0.0f, 0.0f, 0.0f }, NULL, NULL, 0.0f, 1.0f } } },
 	{ "Getting up", "Over, onto hands and knees, feet under the body, up. Put in: 0.3 of the effort comes from nowhere (rise-help); without it he stays down.",
 	  "Goals of poses, no recorded animation. Once he stands nothing helps any more: his own feet.",
 	  "hall", 0.3f, 9.5f, FALSE, ONE, 1, { PUSHED (0.0f, 1.0f, 110.0f, 1.0f, 0.0f), NOBODY, NOBODY } },
 	{ "The same push, rested and with 40 % of the strength", "45 N s. Tired or hurt: the same laws, less torque.", WORKED_OUT,
 	  "hall", 0.5f, 4.5f, FALSE, TWO, 2, { PUSHED (0.9f, 1.0f, 45.0f, 1.0f, 0.0f), PUSHED (-0.9f, 0.4f, 45.0f, 1.0f, 0.0f), NOBODY } },
-	{ "9 mm, upper arm", "What is seen beyond the few cm/s of its momentum he does himself, after 0.15 to 0.3 s.", CHOSEN,
-	  "hall", 0.5f, 3.5f, TRUE, ONE, 1, { SHOT (LOOK_SAM, "wound/shirt", 0, "upper_arm.L", "lower_arm.L", 0.45f, 3), NOBODY, NOBODY } },
-	{ "A slug of a shotgun, shoulder", "28 g at 430 m/s. Not even this throws anybody: he stumbles over his own turn, seconds later.", CHOSEN,
-	  "hall", 0.5f, 3.5f, TRUE, ONE, 1, { SHOT (LOOK_SAM, "wound/shirt", 1, "clavicle.L", "upper_arm.L", 1.0f, 5), NOBODY, NOBODY } },
+	{ "9 mm, upper arm", "What is seen beyond the few cm/s of its momentum he does himself, after 0.15 to 0.3 s (drama 1).", CHOSEN,
+	  "hall", 0.5f, 3.5f, TRUE, ONE, 1, { SHOT (LOOK_SAM, "wound/shirt", 0, "upper_arm.L", "lower_arm.L", 0.45f, 1.0f), NOBODY, NOBODY } },
+	{ "A slug of a shotgun, shoulder", "28 g at 430 m/s. Not even this throws anybody. He turns away by himself (drama 1.6 of 0 to 3) and stumbles.", CHOSEN,
+	  "hall", 0.5f, 3.5f, TRUE, ONE, 1, { SHOT (LOOK_SAM, "wound/shirt", 1, "clavicle.L", "upper_arm.L", 1.0f, 1.6f), NOBODY, NOBODY } },
 	{ "9 mm, thigh", "The bone broke: that leg does not bear any more.", CHOSEN,
-	  "hall", 0.5f, 3.0f, TRUE, ONE, 1, { SHOT (LOOK_SAM, "wound/shirt", 0, "upper_leg.L", "lower_leg.L", 0.50f, 7), NOBODY, NOBODY } },
-	{ "9 mm, belly", "No muscle fails at once. He bends over it, a hand goes there.", CHOSEN,
-	  "hall", 0.5f, 3.5f, TRUE, ONE, 1, { SHOT (LOOK_SAM, "wound/shirt", 0, "upper_leg.L", "chest", 0.45f, 9), NOBODY, NOBODY } },
+	  "hall", 0.5f, 3.0f, TRUE, ONE, 1, { SHOT (LOOK_SAM, "wound/shirt", 0, "upper_leg.L", "lower_leg.L", 0.50f, 1.0f), NOBODY, NOBODY } },
+	{ "9 mm, belly", "No muscle fails at once. He bends over it, a hand goes there (drama 1.4).", CHOSEN,
+	  "hall", 0.5f, 3.5f, TRUE, ONE, 1, { SHOT (LOOK_SAM, "wound/shirt", 0, "upper_leg.L", "chest", 0.45f, 1.4f), NOBODY, NOBODY } },
 	{ "9 mm, a vest that holds", "The same momentum, nothing goes in.", CHOSEN,
-	  "hall", 0.5f, 3.0f, TRUE, ONE, 1, { SHOT (LOOK_VEST, "wound/vest", 0, "spine", "chest", 1.0f, 11), NOBODY, NOBODY } },
+	  "hall", 0.5f, 3.0f, TRUE, ONE, 1, { SHOT (LOOK_VEST, "wound/vest", 0, "spine", "chest", 1.0f, 1.0f), NOBODY, NOBODY } },
 	{ "9 mm, head", "Every muscle lets go at once: he drops where he stands.", "Worked out: momentum, what fails, the fall.",
-	  "hall", 0.5f, 2.5f, TRUE, ONE, 1, { SHOT (LOOK_SAM, "wound/shirt", 0, "neck", "head", 1.9f, 13), NOBODY, NOBODY } },
+	  "hall", 0.5f, 2.5f, TRUE, ONE, 1, { SHOT (LOOK_SAM, "wound/shirt", 0, "neck", "head", 1.9f, 1.0f), NOBODY, NOBODY } },
 };
 
 typedef struct
@@ -278,7 +278,7 @@ open_scene (Scene       *scene,
 		who->person = lrg_person_component_new (look);
 		who->living = lrg_living_component_new ();
 		g_object_set (who->person, "wait", TRUE, NULL);
-		g_object_set (who->living, "strength", actor->strength, "female", 0.0f, NULL);
+		g_object_set (who->living, "strength", actor->strength, "female", 0.0f, "drama", actor->drama, NULL);
 		lrg_entity3d_set_position (who->entity, at);
 		lrg_entity3d_set_rotation (who->entity, turn);
 		lrg_entity3d_add_component (who->entity, LRG_COMPONENT (who->person));
@@ -387,7 +387,6 @@ begin (Scene *scene)
 
 			lrg_load_init_projectile (&load, LRG_LOAD_NOSE_ROUND, bullets[kind].mass, bullets[kind].diameter, bullets[kind].speed, 0.0);
 			load.length = bullets[kind].length;
-			load.seed = actor->seed;
 			thump (scene, 1.0, kind == 0 ? 170.0 : 90.0, kind == 0 ? 0.12 : 0.22, 0.9);
 			if (lrg_wound_component_strike (who->wounds, from, way, &load) == 0)
 				g_printerr ("stumble: \"%s\": missed\n", scene->take->title);

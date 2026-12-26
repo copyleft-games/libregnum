@@ -857,6 +857,28 @@ test_weak (void)
 	}
 	man_end (&man);
 
+	/* nor anybody under 300 kg of plate */
+	{
+		g_autoptr(LrgPhysicsShape) plate = lrg_physics_shape_new_box (0.9f, 0.04f, 0.9f);
+		gfloat                     at[3];
+		guint                      id;
+
+		man_begin (&man, &usual);
+		man_wait (&man, 0.3);
+		man_push (&man, "chest", 110.0, 0.0, 0.15);
+		man_wait (&man, 1.2);
+		lrg_dynamics_world_get_position (man.world, man_part (&man, "chest"), at, NULL);
+		at[1] = 0.55f;
+		g_assert_true (lrg_dynamics_world_add_body (man.world, plate, LRG_DYNAMICS_BODY_DYNAMIC, 300.0f, at, NULL, &id, NULL));
+		g_object_set (man.body, "rise-help", 0.3f, NULL);
+		for (i = 0; i < 600; i++)
+		{
+			man_step (&man);
+			g_assert_cmpfloat (man_height (&man), <, 0.75);
+		}
+		man_end (&man);
+	}
+
 	/* limp: down at once, and nothing after it */
 	man_begin (&man, &usual);
 	g_object_set (man.body, "awake", FALSE, NULL);
