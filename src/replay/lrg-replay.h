@@ -52,6 +52,8 @@ GQuark lrg_replay_error_quark (void);
  * @LRG_REPLAY_ERROR_DESYNC: a state checksum differs from the recorded one
  * @LRG_REPLAY_ERROR_GOLDEN_MISMATCH: checksums differ from a golden file
  * @LRG_REPLAY_ERROR_NOT_FOUND: a golden file does not exist
+ * @LRG_REPLAY_ERROR_DISCONNECTED: a rollback session is over for this
+ *   peer: it left, the others dropped it, or its host is gone (Since: 0.40)
  *
  * Error codes in %LRG_REPLAY_ERROR.
  *
@@ -66,7 +68,8 @@ typedef enum
     LRG_REPLAY_ERROR_INITIAL_STATE,
     LRG_REPLAY_ERROR_DESYNC,
     LRG_REPLAY_ERROR_GOLDEN_MISMATCH,
-    LRG_REPLAY_ERROR_NOT_FOUND
+    LRG_REPLAY_ERROR_NOT_FOUND,
+    LRG_REPLAY_ERROR_DISCONNECTED
 } LrgReplayError;
 
 LRG_AVAILABLE_IN_ALL

@@ -56,7 +56,7 @@ loaded module.
 :CUSTOM_ID: replay-module
 :END:
 
-=LrgSimulation= runs a game as a deterministic function of seed, initial state and per-tick =LrgInputSnapshot= input, with =LrgSimStateful= objects (random streams, timers and physics worlds included) for save/load and checksums and a desync detector.  =LrgReplay= records and plays back sessions (YAML header + delta-encoded body; =--record=, =--replay=, =--replay-headless= in templates), =lrg_replay_check_golden()= turns replays into golden-file regression tests, and =LrgRollbackSession= is GGPO-style rollback netcode over a loopback (latency/jitter/loss simulating) or UDP transport.
+=LrgSimulation= runs a game as a deterministic function of seed, initial state and per-tick =LrgInputSnapshot= input, with =LrgSimStateful= objects (random streams, timers and physics worlds included) for save/load and checksums and a desync detector.  =LrgReplay= records and plays back sessions (YAML header + delta-encoded body; =--record=, =--replay=, =--replay-headless= in templates), =lrg_replay_check_golden()= turns replays into golden-file regression tests, and =LrgRollbackSession= is GGPO-style rollback netcode with time synchronisation, disconnects, late joiners and spectators over a loopback (latency/jitter/loss simulating) or an encrypted, authenticated UDP transport ([[file:replay/udp-transport.org][udp-transport.org]]).  For games with a server, =LrgLagCompensator= judges shots by what the shooter saw ([[file:net/lag-compensation.org][lag-compensation.org]]).
 
 *** [[file:crypto/index.org][Cryptographic Primitives Module]] - big integers, SRP-6a, ARC4
 :PROPERTIES:

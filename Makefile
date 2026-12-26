@@ -536,6 +536,7 @@ PUBLIC_HEADERS := \
 	src/net/lrg-net-server.h \
 	src/net/lrg-net-client.h \
 	src/net/lrg-net-stats.h \
+	src/net/lrg-lag-compensator.h \
 	src/replay/lrg-state-buffer.h \
 	src/replay/lrg-sim-stateful.h \
 	src/replay/lrg-input-snapshot.h \
@@ -1726,6 +1727,7 @@ SOURCES := \
 	src/net/lrg-net-server.c \
 	src/net/lrg-net-client.c \
 	src/net/lrg-net-stats.c \
+	src/net/lrg-lag-compensator.c \
 	src/replay/lrg-state-buffer.c \
 	src/replay/lrg-sim-stateful.c \
 	src/replay/lrg-input-snapshot.c \

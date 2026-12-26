@@ -16,6 +16,21 @@
 
 The annotated git tag is the release. This page is the human notes. =ROADMAP.md= is the same history in milestone order. Nothing here renames or removes a 0.8 symbol.
 
+** 0.40.0
+:PROPERTIES:
+:CUSTOM_ID: changelog-0-40-0
+:END:
+- *Multiplayer that survives its players* ([[file:guides/multiplayer.org][guide]], [[file:modules/replay/rollback.org][reference]]). A rollback session notices silent players, waits for them, drops them after a timeout, and everybody stops counting their input at the same frame, also when a second one crashes meanwhile. =lrg_rollback_session_leave()= says goodbye at once.
+- *Late joiners and reconnecting*: =lrg_rollback_session_new_joiner()= takes a vacant slot of a running match. The host sends its state and the inputs since; the others do not stop.
+- *Spectators*: =lrg_rollback_session_new_spectator()=, at any time, through any player, without rollbacks.
+- *Time synchronisation*: the peer that runs ahead holds a frame back now and then. On by default.
+- *Secure UDP* ([[file:modules/replay/udp-transport.org][page]]): =lrg_udp_transport_set_key()= encrypts and authenticates every link (HKDF-SHA256, ChaCha20-Poly1305, replay window). Without a key it is as open as before.
+- *Lag compensation* ([[file:modules/net/lag-compensation.org][page]]): =LrgLagCompensator= remembers where everybody was and tests shots against what the shooter saw. Rays and thick shots, spheres, capsules and boxes on bones, the static level, limits against lies.
+- *Breaking*: the rollback protocol is version 2 and does not talk to 0.39. A player silent for 5 seconds is dropped now; =lrg_rollback_session_set_disconnect_timeout (session, 0, 750)= waits forever as before. =lrg_rollback_session_advance_frame()= may return =FALSE= without an error for time synchronisation too, not only when stalled.
+- *Fix: the Windows, Android and arm64 builds compile again*. On Windows the list of authorized keys is stamped through GIO, so an edit within the same second is still seen.
+- *Fix*: =build-aux/xrun.sh= asks each =xvfb-run= on the =PATH= for a display before it trusts it. One that sets no =DISPLAY= made every window test skip without a word.
+- Examples: =netcode-demo=, =lag-compensation-demo=.
+
 ** 0.39.0
 :PROPERTIES:
 :CUSTOM_ID: changelog-0-39-0

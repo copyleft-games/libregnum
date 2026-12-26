@@ -1,0 +1,110 @@
+#+title: Shipping a multiplayer game
+#+description: Which kind of netcode a game needs, and the way from a deterministic simulation to a match over the internet: keys, waiting, drops, reconnecting, spectators; and judging shots on a server
+#+authors: Zach Podbielniak
+#+categories: libregnum guides networking multiplayer rollback
+#+created: 2026-12-26T18:00:00-05:00
+
+* Shipping a multiplayer game
+:PROPERTIES:
+:CUSTOM_ID: multiplayer
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > Guides > Multiplayer
+#+end_quote
+
+** Which one
+:PROPERTIES:
+:CUSTOM_ID: which
+:END:
+| Your game | Use | Because |
+|-----------+-----+---------|
+| Two to eight players, quick reactions, small state: fighting, sports, co-op action | [[file:../modules/replay/rollback.org][Rollback]] between the players | No server to run, no input lag, everybody sees the same |
+| Shooters, anything competitive with strangers | A server that decides, with [[file:../modules/net/lag-compensation.org][lag compensation]] | Players cannot be trusted with the result |
+| Hundreds in one world | The [[file:../modules/mmo/index.org][MMO module]] | Each player gets only what is near |
+| Turns, cards, chat | [[file:../modules/net/index.org][LrgNetServer and LrgNetClient]] (TCP) | A lost packet may take its time |
+
+** A rollback game, step by step
+:PROPERTIES:
+:CUSTOM_ID: rollback-steps
+:END:
+*** 1. Make it deterministic
+Follow the [[file:../modules/replay/determinism.org][contract]] and prove it with a [[file:../modules/replay/golden-tests.org][golden replay]] before there is any network. Every later problem is easier when this one is settled.
+
+*** 2. Play against yourself
+Run two sessions in one program over an =LrgLoopbackNetwork= with 80 ms and 10 % loss. If that feels right and no =desync= is emitted, the internet will hold few surprises.
+
+*** 3. Tell the player what is going on
+#+begin_src c
+static void
+on_interrupted (LrgRollbackSession *session, guint player, guint remaining_ms, gpointer hud)
+{
+    g_print ("Waiting for player %u (%u s)...\n", player + 1, remaining_ms / 1000);
+}
+
+static void
+on_resumed (LrgRollbackSession *session, guint player, gpointer hud)
+{
+    g_print ("Player %u is back\n", player + 1);
+}
+
+static void
+on_disconnected (LrgRollbackSession *session, guint player, gint64 last_frame, gpointer hud)
+{
+    g_print ("Player %u left\n", player + 1);
+}
+
+static void
+on_desync (LrgRollbackSession *session, gint64 frame, guint peer,
+           guint64 local, guint64 remote, gpointer hud)
+{
+    /* A bug in the game: end the match and keep the replay for the report */
+    lrg_rollback_session_leave (session);
+}
+
+static void
+watch_session (LrgRollbackSession *session, gpointer hud)
+{
+    g_signal_connect (session, "player-interrupted", G_CALLBACK (on_interrupted), hud);
+    g_signal_connect (session, "player-resumed", G_CALLBACK (on_resumed), hud);
+    g_signal_connect (session, "player-disconnected", G_CALLBACK (on_disconnected), hud);
+    g_signal_connect (session, "desync", G_CALLBACK (on_desync), hud);
+}
+
+#define WAITING_ROOM_SECONDS (30)
+#+end_src
+
+=lrg_rollback_session_get_state()= is what a loading screen needs: =CONNECTING= until everybody was heard, then =RUNNING=. Nobody is timed out before that; after half a minute call =lrg_rollback_session_disconnect_player()= for those who never came, or give up.
+
+*** 4. Secure the links
+The lobby makes a key per match and hands it out with the addresses over TLS. See [[file:../modules/replay/udp-transport.org::#keys][Keys]]. For ranked games let it make one per pair of players.
+
+*** 5. Decide what a drop means
+The slot's input is empty from the frame in =player-disconnected= on, on every peer. A co-op game may go on. A duel should end: both players may each believe that the other one is gone, so let the lobby compare what they report.
+
+*** 6. Let people back in
+A program that crashed, slept or changed its network comes back as a late joiner into its old slot: the lobby asks the host to admit it and tells the others its new address (=lrg_udp_transport_add_peer()= again). Everything the match is made of has to be in the registered state; a joiner has only that. Test it with a joiner early on, because it finds state you forgot.
+
+*** 7. Leave properly
+Call =lrg_rollback_session_leave()= when the player quits, or the others wait for five seconds. After the last frame, =lrg_rollback_session_poll()= for a moment first so that everybody gets the end.
+
+** A game with a server
+:PROPERTIES:
+:CUSTOM_ID: server-steps
+:END:
+1. The server simulates; clients send what they want to do, not what happened.
+2. Clients draw the others 50 to 100 ms in the past, between two updates they already have, and themselves at once.
+3. The server records everybody after each step in an =LrgLagCompensator=, and judges shots with it. See [[file:../modules/net/lag-compensation.org][Lag compensation]].
+4. Everything in a message is a claim: check it.
+
+** Before you ship
+:PROPERTIES:
+:CUSTOM_ID: checklist
+:END:
+- [ ] A match of ten minutes at 150 ms, 30 ms jitter and 5 % loss has no desync.
+- [ ] The same between x86-64 and aarch64, if you ship both.
+- [ ] Killing a player's program at any moment leaves the others in one match.
+- [ ] A player can come back after a crash.
+- [ ] Every match has a key of its own; plain datagrams are refused.
+- [ ] The rollback cost fits: =max-rollback= ticks and saves in one frame, on the slowest machine.
+
+=examples/netcode-demo.c= and =examples/lag-compensation-demo.c= run without a window and show all of it.

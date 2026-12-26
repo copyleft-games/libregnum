@@ -87,6 +87,7 @@ lrg_replay_error_get_type (void)
             { LRG_REPLAY_ERROR_DESYNC, "LRG_REPLAY_ERROR_DESYNC", "desync" },
             { LRG_REPLAY_ERROR_GOLDEN_MISMATCH, "LRG_REPLAY_ERROR_GOLDEN_MISMATCH", "golden-mismatch" },
             { LRG_REPLAY_ERROR_NOT_FOUND, "LRG_REPLAY_ERROR_NOT_FOUND", "not-found" },
+            { LRG_REPLAY_ERROR_DISCONNECTED, "LRG_REPLAY_ERROR_DISCONNECTED", "disconnected" },
             { 0, NULL, NULL }
         };
         GType type_id;

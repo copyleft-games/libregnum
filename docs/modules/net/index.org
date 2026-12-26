@@ -4,7 +4,11 @@
 :END:
 The Networking module provides TCP client/server messaging. The reliability flag
 is metadata; there is no unreliable UDP transport. See the [[file:../mmo/index.org][MMO foundations]]
-for account sessions, zones, replication and transactional persistence.
+for account sessions, zones, replication and transactional persistence, and
+[[file:../replay/rollback.org][rollback sessions]] for quick games between a few players over UDP.
+
+=LrgLagCompensator= judges shots on a server by what the shooter saw:
+[[file:lag-compensation.org][Lag compensation]]. Where to start: [[file:../../guides/multiplayer.org][Shipping a multiplayer game]].
 
 ** Polling, limits and compatibility
 

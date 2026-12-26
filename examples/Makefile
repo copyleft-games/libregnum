@@ -139,7 +139,7 @@ EXAMPLES += game-deckbuilder-combat game-deckbuilder-poker
 EXAMPLES += game-platformer-demo game-fps-demo
 EXAMPLES += game-third-person-demo game-top-down-demo game-twin-stick-demo game-shmup-demo game-racing-3d-demo
 EXAMPLES += game-touch-demo
-EXAMPLES += mmo-simulation replay-demo
+EXAMPLES += mmo-simulation replay-demo netcode-demo lag-compensation-demo
 ifneq ($(TARGET_PLATFORM),windows)
 EXAMPLES += mmo-server mmo-zone-worker
 endif
@@ -755,6 +755,15 @@ $(EXAMPLES_BUILDDIR)/mmo-simulation$(EXE_EXT): mmo-simulation.c $(LIBREGNUM_STAT
 
 # Headless determinism / replay / rollback walkthrough (src/replay/).
 $(EXAMPLES_BUILDDIR)/replay-demo$(EXE_EXT): replay-demo.c $(LIBREGNUM_STATIC) ../src/replay/lrg-simulation.h ../src/replay/lrg-replay.h ../src/replay/lrg-rollback-session.h | $(EXAMPLES_BUILDDIR)
+	$(call print_compile,$<)
+	@$(CC) $(EXAMPLE_CFLAGS) -std=gnu89 -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
+
+# Headless multiplayer walkthroughs: rollback membership, secure links, judging shots.
+$(EXAMPLES_BUILDDIR)/netcode-demo$(EXE_EXT): netcode-demo.c $(LIBREGNUM_STATIC) ../src/replay/lrg-rollback-session.h ../src/replay/lrg-udp-transport.h | $(EXAMPLES_BUILDDIR)
+	$(call print_compile,$<)
+	@$(CC) $(EXAMPLE_CFLAGS) -std=gnu89 -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
+
+$(EXAMPLES_BUILDDIR)/lag-compensation-demo$(EXE_EXT): lag-compensation-demo.c $(LIBREGNUM_STATIC) ../src/net/lrg-lag-compensator.h | $(EXAMPLES_BUILDDIR)
 	$(call print_compile,$<)
 	@$(CC) $(EXAMPLE_CFLAGS) -std=gnu89 -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
 
