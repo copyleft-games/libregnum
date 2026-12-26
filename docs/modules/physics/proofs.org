@@ -24,16 +24,20 @@ The proofs are about real numbers. The engine works with floats and doubles, and
 :PROPERTIES:
 :CUSTOM_ID: proofs-false
 :END:
-Each has a counterexample in Lean. The first six are shown in the library as well.
+Each has a counterexample in Lean. The first three are shown in the library as well.
 
-- A touch of soft things gives back more than it got: up to 1.25 times the speed, 1.56 times the energy.
-- When the number of substeps gets smaller, a push that has just ended goes on for half of the longer step. The other way round it is less.
-- Strong damping of soft things turns a motion round, once it brakes to less than a quarter in one step. It never adds energy to their books.
 - Friction of rigid bodies turns both by the depth one is in the other times the push. Contacts may rest up to 2 cm deep (=penetration-slop=). Right with [[file:dynamics.org::#true-laws][=dynamics=]] on.
 - A body that tumbles freely keeps its angular velocity and not its spin. Right with =dynamics= on.
 - =LrgRope= keeps the way of the last step and not a speed, so it jumps when =delta= changes. And a compliance of =LrgCloth= is stiffer with more substeps. Right with =soft= on, or by =lrg_rope_set_keeps_speed()= and =steady-compliance=.
+- A touch of two soft things pushes at two places that need not lie on one line with the push: their spin is off by 0.5 % in the ledger. It is not friction, for without that it is more, and hardly the step.
 - Friction can add energy from one round of the solver to the next, and leave its cone when the last round takes push away.
 - Somebody whose point of rest is up to 4.5 cm outside of the feet does not step yet, though standing cannot save them any more.
+
+** What was put right
+:PROPERTIES:
+:CUSTOM_ID: proofs-mended
+:END:
+Soft things went by differences of two steps. A touch gave back up to 1.25 times the speed, a push went on after it was over when the substeps got fewer, and strong damping turned a motion round. Since they begin afresh where something touches, where substeps change and where they are braked hard, none of that is left; =test-proofs-match= asks for it. Lean has why: such a step loses at least m dv^2 / 2 (=touching_step=), and what is paid back of that goes only to those that lost it, and is never more (=touching_step_gives_no_more=). That is for springs and touches with one convex potential during the step. How much is paid back when the motion does not all go one way is a chosen number, 1.5; the proof holds for any.
 
 ** The books
 :PROPERTIES:

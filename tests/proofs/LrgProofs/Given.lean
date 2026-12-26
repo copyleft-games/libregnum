@@ -1,5 +1,6 @@
 /- SPDX-License-Identifier: AGPL-3.0-or-later -/
 import LrgProofs.Step
+import LrgProofs.Impulse
 
 /-! How soft things touch since 0.40's second look, and how a rope lies.
 
@@ -130,6 +131,37 @@ theorem more_than_half_adds_energy :
       v' - v = -(x' + back * (x - x')) ∧ v ^ 2 / 2 + x ^ 2 / 2 < v' ^ 2 / 2 + x' ^ 2 / 2 := by
   refine ⟨1, -1, -1, -2, 1, ?_⟩
   norm_num
+
+/-- `pay_back_all` gives back `share = MIN (COMMON * common / swings, 1)` of that: whatever `COMMON` is
+(1.5, chosen), it is a share from 0 to 1, as `touching_step_gives_no_more` asks for. -/
+theorem common_is_a_share (much common swings share : ℝ) (h0 : 0 ≤ much) (hc : 0 ≤ common)
+    (hs : 0 < swings) (h1 : 0 ≤ share) (h2 : share ≤ 1) :
+    0 ≤ share * min (much * common / swings) 1 ∧ share * min (much * common / swings) 1 ≤ 1 := by
+  have h : 0 ≤ min (much * common / swings) 1 := le_min (by positivity) zero_le_one
+  have h' := min_le_right (much * common / swings) 1
+  exact ⟨mul_nonneg h1 h, by nlinarith⟩
+
+/-- What goes one way alone is given back in full once two thirds of the swing do, with 1.5; and what
+goes to and fro about a middle that rests (`common = 0`) gets nothing back, and dies away. -/
+theorem flutter_gets_nothing (swings : ℝ) : min (1.5 * 0 / swings) (1 : ℝ) = 0 := by simp
+
+theorem two_thirds_get_all (common swings : ℝ) (hs : 0 < swings) (h : 2 / 3 * swings ≤ common) :
+    min (1.5 * common / swings) 1 = 1 := by
+  rw [min_eq_right]
+  rw [le_div_iff₀ hs]; linarith
+
+/-! ### spin of two soft things that touch -/
+
+open V3 in
+/-- A push along the normal at two places that are apart by `s` besides the normal turns the two by
+`s x push n`: their spin is off by that, with no friction at all.  They slide apart so while a touch
+is kept for a frame. -/
+theorem slid_pair_turns (a b : Body) (ha : a.Good) (hb : b.Good) (n atA atB s : V3) (gap push : ℝ)
+    (h : atB - atA = gap • n + s) :
+    (a.push (-(push • n)) atA).angular + (b.push (push • n) atB).angular
+      = a.angular + b.angular + cross s (push • n) := by
+  rw [pair_angular a b ha hb, h]
+  ext <;> simp [cross] <;> ring
 
 /-! ### a rope that lies on something -/
 

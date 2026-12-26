@@ -50,9 +50,9 @@ The check fails on =sorry=, and on any theorem that leans on an axiom other than
 | Damping of rope as well                                         | Holds | =rope_keep_brakes=                            | =substep=, lrg-rope.c                              | no      |
 | Rope keeps its speed when the step changes                      | False | =rope_speed_jumps=                            | =substep=: it keeps a way                          | real    |
 | Damping of soft things never adds to their books, at any step   | Holds | =soft_damping_takes=                          | =predict_guest=, =_lrg_soft_body_predict= ...      | formula |
-| ... and never turns a motion round                              | False | =soft_damping_can_reverse=, =_reverses_iff=   | the same                                           | real    |
-| ... but not in a first step                                     | Holds | =first_step_brakes=                           | =step->first=                                      | no      |
-| A push is worth the same whatever the number of substeps after  | False | =coast_closed=, =push_is_worth=, =_iff=       | =count_substeps= with =third=                      | real    |
+| ... and never turns a motion round                              | False | =soft_damping_can_reverse= ...                | two steps back; mended since                       | real    |
+| ... but not in a first step                                     | Holds | =first_step_brakes=                           | =step->first=: what is braked hard goes so         | real    |
+| A push is worth the same whatever the number of substeps after  | False | =coast_closed=, =push_is_worth= ...           | two steps back; mended since                       | real    |
 
 ** One constraint (=Compliance.lean=)
 | In words                                                        |       | Theorem                                       | C function                                         | C       |
@@ -68,7 +68,7 @@ The check fails on =sorry=, and on any theorem that leans on an axiom other than
 |-----------------------------------------------------------------+-------+-----------------------------------------------+----------------------------------------------------+---------|
 | A weight on a spring is stable for every step                   | Holds | =spring_step_is_stable=                       | =predict_guest=, =finish_substep=                  | formula |
 | ... and its plain energy never grows                            | False | =spring_energy_can_grow=                      | the same                                           | no      |
-| A touch gives back no more than it got                          | False | =stopped=, =leaves_is_limit=, =touch_throws_iff=, =firm_touch_adds_energy= | =look_at_touch=, =FIRM= | real |
+| A touch gives back no more than it got                          | False | =stopped=, =leaves_is_limit=, =touch_throws_iff=, =firm_touch_adds_energy= | two steps back; mended since | real |
 | Less =ease= costs nothing                                       | False | =less_ease_adds_energy=                       | =start_touch=                                      | no      |
 | One-step differences never give back more, for any potential    | Holds | =safe_step=, =safe_step_takes=, =touch_is_convex= | =step->first=                                  | formula |
 | What that costs                                                 | Holds | =safe_step_shrinks=, =euler_keeps=, =safe_step_bounce= | the same                                  | formula |
@@ -102,10 +102,23 @@ What was put right after these proofs; all of it is off until it is switched on.
 
 That there is a =w'= as =turn_freely= looks for, and that Newton's method finds it, is not proved: where it does not, the body goes on as it did.
 
-* The one that matters most
-Soft things go by differences of two steps. A weight that meets a touch when a step begins leaves it with 5/4 - 9 / (4 (1 + k)) of the speed it came with, where k is the firmness of the touch times b^2 by its mass. From k = 8 on that is more than it brought, and =FIRM= makes k 30 at least against something that does not move. A stiff rod that falls flat on a floor with 1 m/s leaves it with 1.25 m/s in the real solver, and 1.56 times its energy.
+** How soft things touch now, and how a rope lies (=Given.lean=)
+| In words                                                        |       | Theorem                                       | C function                                         | C       |
+|-----------------------------------------------------------------+-------+-----------------------------------------------+----------------------------------------------------+---------|
+| A step with touches loses m dv^2 / 2 and more, at any step      | Holds | =touching_step=                               | =run_island=, =_lrg_soft_body_assemble= (=back=)   | real    |
+| ... unless springs push by more than half from where it began   | False | =more_than_half_adds_energy=                  | =BACK= is below a half                             | no      |
+| What is paid back goes only to those that lost it               | Holds | =given_only_to_them=                          | =pay_back_all=, lrg-soft-world.c                   | no      |
+| With that there is no more than before the step                 | Holds | =given_is_owed=, =touching_step_gives_no_more= | =pay_back_all=                                    | real    |
+| Whatever =COMMON= is, it is a share; a flutter gets nothing     | Holds | =common_is_a_share=, =flutter_gets_nothing=, =two_thirds_get_all= | =pay_back_all=                 | no      |
+| Two soft things that touch keep their spin                      | False | =slid_pair_turns=                             | =look_at_touch=: two places                        | real    |
+| A rope lies still where friction holds, at any step             | Holds | =slid_rests=, =slope_rests=, =slid_brakes=    | =rest_on=, lrg-rope.c                              | real    |
+| ... and did when it was only braked                             | False | =braked_never_rests=                          | =hold_off=, lrg-rope.c                             | real    |
+| Being moved out of something is no speed                        | Holds | =lift_is_no_speed=                            | =take_lift=                                        | no      |
 
-=safe_step_takes= has the form that never does so: one-step differences, with every force taken where the step ends. It asks for one convex potential during the step. A touch is one; =ease= that gets less, =stays=, friction whose push is of the look before, cubes that turn, and rounds that stop early are not covered. Nor is what happens when two-step differences go on afterwards.
+* The one that mattered most
+Soft things went by differences of two steps. A weight that met a touch when a step began left it with 5/4 - 9 / (4 (1 + k)) of the speed it came with, k the firmness of the touch times b^2 by its mass: more than it brought from k = 8 on, and =FIRM= makes k 30 at least against something that does not move. In the solver a stiff rod left the floor with 1.25 times its speed. Now they go one step back wherever something touches, and that form is proved never to do so.
+
+It asks for one convex potential during the step. A touch is one, and springs with up to half of their push from where the step began. Not covered: =ease= that gets less, a push of friction from the look before, gas and filling whose push is no straight line, cubes that turn, rounds that stop early, the pay-back of a body that floats (=pay_back= of lrg-soft-cage.c, which leaves out what it has as a whole), and two-step differences that go on afterwards while something is still strained.
 
 * What is not here
 - Whether many contacts at once settle, and how fast. Rounding. Finding what touches.

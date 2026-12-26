@@ -231,7 +231,8 @@ lie_on_bodies (LrgRopeComponent *self,
 	for (i = 1; i + 1 < n; i++)
 	{
 		gfloat best = -G_MAXFLOAT, plane[4] = { 0.0f, 0.0f, 0.0f, 0.0f }, at[16];
-		guint  whose = LRG_PHYSICS_NO_BODY;
+		guint    whose = LRG_PHYSICS_NO_BODY;
+		gboolean several = FALSE;
 		guint  m, q;
 
 		lrg_math3d_identity (at);
@@ -253,6 +254,14 @@ lie_on_bodies (LrgRopeComponent *self,
 				const LrgContactManifold *touch = &g_array_index (touches, LrgContactManifold, m);
 
 				for (q = 0; q < touch->n_points; q++)
+				{
+					gfloat own[4];
+
+					memcpy (own, touch->normal, 3 * sizeof *own);
+					own[3] = own[0] * p[3 * i] + own[1] * p[3 * i + 1] + own[2] * p[3 * i + 2] + touch->depths[q];
+					several = _lrg_rope_set_point_ground (self->rope, i, own, find_holds (self, body)) || several;
+				}
+				for (q = 0; q < touch->n_points; q++)
 					if (touch->depths[q] > best)
 					{
 						best = touch->depths[q];
@@ -262,9 +271,9 @@ lie_on_bodies (LrgRopeComponent *self,
 					}
 			}
 		}
-		if (best > -G_MAXFLOAT)
-			/* what is soft there was asked already, in the same step as everything soft */
-			(void) _lrg_rope_set_point_ground (self->rope, i, plane, find_holds (self, whose));
+		/* one that does not rest has room for one, and what is soft there was asked already */
+		if (best > -G_MAXFLOAT && !several && !_lrg_rope_has_plane (self->rope, i))
+			(void) lrg_rope_set_point_plane (self->rope, i, plane, best > 0.0f ? MIN (find_holds (self, whose), 1.0f) : 0.0f);
 	}
 }
 

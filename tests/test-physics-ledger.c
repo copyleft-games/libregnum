@@ -495,20 +495,16 @@ typedef struct
 	gdouble      was;            /* on the branch and day that it was found */
 } Known;
 
-/* soft/proofs with soft/contact at 1102c93f, 2026-12-26.  What rests on a rigid thing is up to 2 cm in
- * it because the penetration-slop of LrgContactSolver lets it.  The pillow trembles under a heavy
- * rope also when that is held still: see docs/modules/physics/rope.org. */
+/* soft/proofs with soft/contact at 0882d9b4, 2026-12-26.  What rests on a rigid thing is up to 2 cm in
+ * it because the penetration-slop of LrgContactSolver lets it. */
 static const Known known[] = {
 	{ "ball on block", "overlap", 0.01782 },
-	{ "limp on mattress", "overlap", 0.02382 },
-	{ "limp, 2.5 cm under it", "overlap", 0.0229 },
-	{ "limp, 3 cm under it", "overlap", 0.022 },
-	{ "limp, 4 cm under it", "overlap", 0.02245 },
-	{ "living, 2.5 cm under it", "overlap", 0.02189 },
-	{ "steel rope over a pillow", "energy", 9.072 },
-	{ "steel rope over a pillow", "lies still", 0.05296 },
-	{ "two soft balls", "spin", 0.0032 },
-	{ "two soft balls", "overlap", 0.01728 },
+	{ "limp on mattress", "overlap", 0.0231 },
+	{ "limp, 2.5 cm under it", "overlap", 0.02218 },
+	{ "limp, 3 cm under it", "overlap", 0.02153 },
+	{ "limp, 4 cm under it", "overlap", 0.02211 },
+	{ "living, 2.5 cm under it", "overlap", 0.02164 },
+	{ "two soft balls", "spin", 0.005121 },
 	{ NULL, NULL, 0.0 }
 };
 
@@ -1090,7 +1086,8 @@ test_rope (void)
 	lie_there ("rope over a box", "box", "hemp-rope", 0.006);
 	lie_there ("steel rope over a box", "box", "mild-steel", 0.02);
 	lie_there ("rope over a pillow", "pillow", "hemp-rope", 0.006);
-	/* 16.8 kg of it: far more than anybody lays over a pillow, but it is to lie there all the same */
+	/* 16.8 kg of it: it squashes the pillow to the floor and lies there.  From other places over the
+	 * pillow it may still wander: three of twelve did, by 1 to 5 cm in a quarter of a second */
 	lie_there ("steel rope over a pillow", "pillow", "mild-steel", 0.02);
 }
 

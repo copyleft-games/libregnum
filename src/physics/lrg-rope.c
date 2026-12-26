@@ -22,6 +22,7 @@
 #include "physics/lrg-rope-private.h"
 
 #define MAX_STEP (0.05f)
+#define GROUNDS  (3u)          /* hard planes that a point has room for: a corner of a room */
 #define FLOOR_HOLDS (0.5f)     /* friction of lrg_rope_set_floor () with rests: it has no material; chosen */
 #define USUAL    (1.0f / 60.0f)     /* s that lie between previous and points with keeps_speed */
 
@@ -34,7 +35,7 @@ struct _LrgRope
     gfloat   *points;       /* 3 per point */
     gfloat   *previous;     /* 3 per point */
     gfloat   *planes;       /* 5 per point, for one step: lrg_rope_set_point_plane () */
-    gfloat   *grounds;      /* the same of what is hard, beside those; only with rests */
+    gfloat   *grounds;      /* GROUNDS times the same of what is hard, beside those; only with rests */
     gfloat   *pushed;       /* by point: m that planes and floor moved it out in this substep; with rests */
     gfloat    anchor_a[3];
     gfloat    anchor_b[3];
@@ -309,6 +310,7 @@ static void
 rest_on_all (LrgRope *self)
 {
     guint i;
+    guint k;
 
     /* its ends are held */
     for (i = 1; i < self->segments; i++)
@@ -322,8 +324,13 @@ rest_on_all (LrgRope *self)
         if (self->planes != NULL && _lrg_rope_has_plane (self, i))
             rest_on (self, i, self->planes + i * 5, self->planes[i * 5 + 4]);
         /* what is hard comes last and has the last word */
-        if (self->grounds != NULL && is_plane (self->grounds + i * 5))
-            rest_on (self, i, self->grounds + i * 5, self->grounds[i * 5 + 4]);
+        for (k = 0; self->grounds != NULL && k < GROUNDS; k++)
+        {
+            const gfloat *ground = self->grounds + (i * GROUNDS + k) * 5;
+
+            if (is_plane (ground))
+                rest_on (self, i, ground, ground[4]);
+        }
     }
 }
 
@@ -337,11 +344,11 @@ take_lift (LrgRope *self)
     guint one;
 
     for (i = 1; i < self->segments; i++)
-        for (one = 0; one < 3 && self->pushed[i] > 0.0f; one++)
+        for (one = 0; one < 2u + GROUNDS && self->pushed[i] > 0.0f; one++)
         {
             const gfloat  floor[3] = { 0.0f, 1.0f, 0.0f };
-            const gfloat *own = one == 1 ? self->planes : self->grounds;
-            const gfloat *out = one == 0 ? floor : own != NULL && is_plane (own + i * 5) ? own + i * 5 : NULL;
+            const gfloat *own = one == 1 && self->planes != NULL ? self->planes + i * 5 : one >= 2 && self->grounds != NULL ? self->grounds + (i * GROUNDS + one - 2u) * 5 : NULL;
+            const gfloat *out = one == 0 ? floor : own != NULL && is_plane (own) ? own : NULL;
             const gfloat *p = self->points + i * 3;
             gfloat       *q = self->previous + i * 3;
             gfloat        lift;
@@ -476,7 +483,7 @@ lrg_rope_step (LrgRope *self,
     if (G_UNLIKELY (self->planes != NULL))
         memset (self->planes, 0, (gsize)(self->segments + 1) * 5 * sizeof (gfloat));
     if (G_UNLIKELY (self->grounds != NULL))
-        memset (self->grounds, 0, (gsize)(self->segments + 1) * 5 * sizeof (gfloat));
+        memset (self->grounds, 0, (gsize)(self->segments + 1) * GROUNDS * 5 * sizeof (gfloat));
 }
 
 guint
@@ -541,12 +548,38 @@ _lrg_rope_set_point_ground (LrgRope      *self,
                             const gfloat *plane,
                             gfloat        holds)
 {
+    const gfloat *p = self->points + 3 * MIN (point, self->segments);
+    gfloat       *to = NULL;
+    gfloat        far_off = G_MAXFLOAT;
+    guint         i;
+
     if (!self->rests || point > self->segments || !is_plane (plane) || !isfinite (plane[3]) || !isfinite (holds))
         return FALSE;
     if (self->grounds == NULL)
-        self->grounds = g_new0 (gfloat, (gsize)(self->segments + 1) * 5);
-    memcpy (self->grounds + point * 5, plane, 4 * sizeof (gfloat));
-    self->grounds[point * 5 + 4] = MAX (holds, 0.0f);
+        self->grounds = g_new0 (gfloat, (gsize)(self->segments + 1) * GROUNDS * 5);
+    /* of two that look the same way the one that is deeper; else into what is free; else in place of
+     * the one that is furthest away */
+    for (i = 0; i < GROUNDS; i++)
+    {
+        gfloat      *one = self->grounds + (point * GROUNDS + i) * 5;
+        const gfloat depth = one[3] - one[0] * p[0] - one[1] * p[1] - one[2] * p[2];
+
+        if (is_plane (one) && one[0] * plane[0] + one[1] * plane[1] + one[2] * plane[2] > 0.95f)
+        {
+            to = one;
+            far_off = depth;
+            break;
+        }
+        if (is_plane (one) ? depth < far_off : far_off > -G_MAXFLOAT)
+        {
+            to = one;
+            far_off = is_plane (one) ? depth : -G_MAXFLOAT;
+        }
+    }
+    if (plane[3] - plane[0] * p[0] - plane[1] * p[1] - plane[2] * p[2] <= far_off)
+        return TRUE;
+    memcpy (to, plane, 4 * sizeof (gfloat));
+    to[4] = MAX (holds, 0.0f);
     return TRUE;
 }
 
