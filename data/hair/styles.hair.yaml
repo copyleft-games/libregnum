@@ -143,19 +143,19 @@ styles:
   - name: slick
     title: Short, combed back with gel
     fall: back
-    top-length: 0.125
-    side-length: 0.05
-    volume: 0.009
-    lift: 9
+    top-length: 0.13
+    side-length: 0.04
+    volume: 0.007
+    lift: 6
     hold: 2.5
-    clump: 0.6
-    clump-size: 0.007
+    clump: 0.5
+    clump-size: 0.009
     frizz: 0.0004
     segments: 16
     root-color: 0.0070 0.0045 0.0034
     tip-color: 0.0150 0.0090 0.0065
     roughness: 0.28
-    lock-size: 0.022
-    lock-stray: 0.003
-    tips: 0.12
-    stray: 0.005
+    lock-size: 0
+    lock-stray: 0.0012
+    tips: 0.06
+    stray: 0.003

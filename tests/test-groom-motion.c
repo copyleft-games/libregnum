@@ -332,6 +332,8 @@ test_swing (void)
 	g_assert_true (lrg_substance_parts_set_setting (lrg_substance_parts_ensure (G_OBJECT (thing)), "strands", "rubs", "0", NULL));
 	g_assert_true (lrg_substance_parts_set_setting (lrg_substance_parts_ensure (G_OBJECT (thing)), "strands", "pressed", "0", NULL));
 	g_assert_true (lrg_substance_parts_set_setting (lrg_substance_parts_ensure (G_OBJECT (thing)), "strands", "substeps", "16", NULL));
+	/* it is alone: no hair beside it holds up its root */
+	g_assert_true (lrg_substance_parts_set_setting (lrg_substance_parts_ensure (G_OBJECT (thing)), "strands", "roots-hold", "0", NULL));
 	lrg_groom_motion_set_owner (motion, G_OBJECT (thing));
 	length = lrg_soft_rods_get_length (lrg_groom_motion_get_rods (motion), 0);
 	at (m, 0.0f, 0.0f);

@@ -215,7 +215,7 @@ static const gchar sway_vertex[] =
 	"        int g = int(vertexBoneIndices[k] + 0.5);\n" \
 	"        went[k] = groomNode(0, at, q, g).xyz;\n" \
 	"        here[k] = groomNode(2, at, q, g).xyz;\n" \
-	"        w[k] = vertexBoneWeights[k] * (1.0 - smoothstep(0.03, 0.09, length(went[k] - went[0])));\n" \
+	"        w[k] = vertexBoneWeights[k] * (1.0 - smoothstep(0.08, 0.20, length(went[k] - went[0])));\n" \
 	"        sum += w[k];\n" \
 	"    }\n" \
 	"    for (int k = 0; k < 4; k++) {\n" \

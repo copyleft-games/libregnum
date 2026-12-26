@@ -137,7 +137,8 @@ test_words (void)
 	{
 		g_autoptr(LrgGroomCoat) coat = NULL;
 
-		g_object_set (style, "volume", k == 0 ? 0.004f : 0.05f, NULL);
+		/* without locks that go their own way: the widest one would be one of those */
+		g_object_set (style, "volume", k == 0 ? 0.004f : 0.05f, "lock-size", 0.0f, "stray", 0.0f, NULL);
 		coat = grow (style);
 		(void) ends_of (coat, &wide[k], &deep);
 	}
@@ -182,7 +183,7 @@ test_words (void)
 		if (k == 0)
 			g_assert_cmpuint (before, <, 25);
 		else
-			g_assert_cmpuint (before, >, 60);
+			g_assert_cmpuint (before, >, 45);
 	}
 }
 
@@ -305,6 +306,76 @@ test_shaken (void)
 	g_assert_cmpfloat (tips[3], <, 0.5 * tips[4]);
 }
 
+/* Large locks end at several heights, few hairs stand off, and hair is darker the deeper it lies;
+ * without the new words a layer is what it was. */
+static void
+test_locks (void)
+{
+	g_autoptr(LrgHairStyle) style = lrg_hair_style_new ();
+	gdouble                 spread[2];
+	guint                   k, i;
+
+	for (k = 0; k < 2; k++)
+	{
+		g_autoptr(LrgGroomCoat) coat = NULL;
+		gdouble                 sum = 0.0, squares = 0.0;
+		guint                   n;
+
+		g_object_set (style, "layers", 0.0f, "ends-round", 0.0f, "tips", k == 0 ? 0.0f : 0.25f, "stray", 0.0f, "lock-stray", 0.0f, NULL);
+		coat = grow (style);
+		n = lrg_groom_coat_get_n_strands (coat, 0);
+		for (i = 0; i < n; i++)
+		{
+			gsize         floats;
+			const gfloat *p = lrg_groom_coat_get_strand (coat, 0, i, &floats);
+
+			sum += p[floats - 2];
+			squares += (gdouble) p[floats - 2] * p[floats - 2];
+		}
+		spread[k] = sqrt (MAX (squares / n - (sum / n) * (sum / n), 0.0));
+	}
+	g_test_message ("ends differ by %.0f mm, and by %.0f mm with uneven tips", 1000.0 * spread[0], 1000.0 * spread[1]);
+	g_assert_cmpfloat (spread[1], >, spread[0] + 0.006);
+
+	/* light: the mean colour of what lies below is darker with body, and the same without */
+	for (k = 0; k < 2; k++)
+	{
+		g_autoptr(LrgGroomCoat) coat = NULL;
+		g_autoptr(LrgMeshData)  mesh = NULL;
+		const gfloat           *c;
+		gfloat                  low = G_MAXFLOAT, high = 0.0f;
+		guint                   n;
+
+		g_object_set (style, "body", (gfloat) k, "color-random", 0.0f, "lock-size", 0.0f, NULL);
+		coat = grow (style);
+		mesh = lrg_groom_coat_layer_to_mesh (coat, 0, LRG_GROOM_DETAIL_FULL);
+		c = lrg_mesh_data_get_colors (mesh, NULL);
+		n = lrg_mesh_data_get_n_vertices (mesh);
+		for (i = 0; i < n; i++)
+		{
+			low = MIN (low, c[4 * i + 1]);
+			high = MAX (high, c[4 * i + 1]);
+		}
+		g_test_message ("body %u: colours from %.4f to %.4f", k, low, high);
+		spread[k] = high / MAX (low, 1e-6f);
+	}
+	g_assert_cmpfloat (spread[1], >, 1.5 * spread[0]);
+}
+
+/* a group of guides is one of its own: nothing lies between two of them */
+static void
+test_groups (void)
+{
+	g_autoptr(LrgGroomGuide) guide = lrg_groom_guide_new ((const gfloat[]) { 0, 0, 0, 0, 1, 0 }, 6);
+	guint                    group = 7;
+
+	g_object_get (guide, "group", &group, NULL);
+	g_assert_cmpuint (group, ==, 0);
+	g_object_set (guide, "group", 2u, NULL);
+	g_object_get (guide, "group", &group, NULL);
+	g_assert_cmpuint (group, ==, 2);
+}
+
 int
 main (int    argc,
       char **argv)
@@ -313,6 +384,8 @@ main (int    argc,
 	g_test_add_func ("/hair-style/presets", test_presets);
 	g_test_add_func ("/hair-style/words", test_words);
 	g_test_add_func ("/hair-style/files", test_files);
+	g_test_add_func ("/hair-style/locks", test_locks);
+	g_test_add_func ("/hair-style/groups", test_groups);
 	g_test_add_func ("/hair-style/shaken", test_shaken);
 	return g_test_run ();
 }

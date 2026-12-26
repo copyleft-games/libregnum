@@ -489,7 +489,8 @@ style_range (guint    first,
 		{
 			/* no two curls are alike */
 			wide = 1.0f + 0.35f * groom_rnd2 (lock_key, 43);
-			turns = 1.0f + 0.22f * groom_rnd2 (lock_key, 44);
+			/* and some wind the other way */
+			turns = (1.0f + 0.22f * groom_rnd2 (lock_key, 44)) * (groom_rnd (lock_key, 45) < 0.5f ? -1.0f : 1.0f);
 			s->lay.y = 0.55f * groom_rnd2 (g->big_of[i] != G_MAXUINT ? g->coat->strands[g->big_of[i]].key : lock_key, 49) + 0.45f * groom_rnd2 (lock_key, 49);
 		}
 		if (l->tip_random > 0.0f)

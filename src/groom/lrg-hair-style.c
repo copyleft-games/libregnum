@@ -848,15 +848,17 @@ add_band (const Laying *l,
 	g_autoptr(LrgGroomLayer)  band = lrg_groom_layer_new ("band", LRG_GROOM_KIND_HAIR);
 	g_autoptr(LrgGroomShape)  under = NULL;
 	const GroomV3             side = gv_unit_or (gv_cross (gv (0.0f, 1.0f, 0.0f), l->tie_out), gv (0.0f, 0.0f, 1.0f)), up = gv_cross (l->tie_out, side);
-	GroomV3                   n, from;
+	GroomV3                   n, from, middle;
 	gfloat                    line[3 * 40], over;
 	guint                     i;
 
 	from = nearest_skin (l, l->tie, &n, &over);
+	/* where the tail is a little past the tie: it comes up to that from below */
+	middle = gv_mad (g_array_index (l->tail, GroomV3, MIN (l->tail->len - 1u, (guint) (0.006f / STEP) + 1u)), up, -0.0065f);
 	for (i = 0; i < 40; i++)
 	{
 		const gfloat a = 6.2831853f * 3.0f * ((gfloat) i - 3.0f) / 36.0f, r = 0.0072f + 0.30f * s->band_width, along = s->band_width * 0.30f * ((gfloat) (i - 3u) / 18.0f - 1.0f);
-		GroomV3      p = i < 3 ? gv_mix (from, l->tie, (gfloat) i / 3.0f) : gv_mad (l->tie, l->tie_out, 0.002f + along);
+		GroomV3      p = i < 3 ? gv_mix (from, middle, (gfloat) i / 3.0f) : gv_mad (middle, l->tie_out, along);
 
 		if (i >= 3)
 			p = gv_mad (gv_mad (p, side, r * cosf (a)), up, r * sinf (a));

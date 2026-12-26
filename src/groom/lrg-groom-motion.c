@@ -40,8 +40,8 @@
 #define STILL   (0.03f)   /* m/s of all hair of one that is left alone, the mean */
 /* the shader has the same four */
 #define LONG        (0.08f)   /* m, at least so round is what followers see of a rope (a guess) */
-#define PARTS_FROM  (0.03f)   /* m that two guides went differently from which on they part a lock */
-#define PARTS_TO    (0.09f)
+#define PARTS_FROM  (0.08f)   /* m that two guides went differently from which on they part a lock */
+#define PARTS_TO    (0.20f)
 #define COUNTS_FROM (0.035f)  /* m from a guide up to which it speaks for others of what it touches */
 #define COUNTS_TO   (0.06f)
 #define TIE_REACH (0.045f) /* m from the tie at which a hair is in it */
@@ -595,6 +595,8 @@ tie_up (LrgGroomMotion       *self,
 			}
 			gone += gv_len (gv_sub (rest[j], rest[j - 1]));
 			self->solve->tail[node] = 1u;
+			/* the band is tight: hair stands off it for some centimetres before it falls */
+			self->solve->bound[node] = 0.4f * expf (-(gone / 0.035f) * (gone / 0.035f));
 			/* a braid to its end, a tail as long as the tie presses it */
 			self->solve->tail_on[node] = l->tied == LRG_GROOM_TIED_BRAID ? 1.0f : MAX (expf (-gone / 0.14f), 0.15f);
 		}
