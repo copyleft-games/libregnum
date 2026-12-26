@@ -324,9 +324,9 @@ test_mcp_server_http_host (McpServerFixture *fixture,
 {
 	const gchar *host;
 
-	/* Default host should be NULL (all interfaces) */
+	/* By default only this machine gets in */
 	host = lrg_mcp_server_get_http_host (fixture->server);
-	g_assert_null (host);
+	g_assert_cmpstr (host, ==, "127.0.0.1");
 
 	/* Set localhost binding */
 	lrg_mcp_server_set_http_host (fixture->server, "127.0.0.1");
@@ -354,6 +354,49 @@ test_mcp_server_http_auth (McpServerFixture *fixture,
 
 	/* Reset */
 	lrg_mcp_server_set_http_auth (fixture->server, FALSE, NULL);
+}
+
+/* Other machines get in only with a token, and a missing token is an error */
+static void
+test_mcp_server_http_access (McpServerFixture *fixture,
+                             gconstpointer     user_data)
+{
+	static const gchar *const open_hosts[] = { NULL, "", "0.0.0.0", "::", "192.0.2.1", "example.org" };
+	guint                     i;
+
+	lrg_mcp_server_set_transport_type (fixture->server, LRG_MCP_TRANSPORT_HTTP);
+	lrg_mcp_server_set_http_port (fixture->server, 0);
+
+	for (i = 0; i < G_N_ELEMENTS (open_hosts); i++)
+	{
+		g_autoptr(GError) error = NULL;
+
+		lrg_mcp_server_set_http_host (fixture->server, open_hosts[i]);
+		g_assert_false (lrg_mcp_server_start (fixture->server, &error));
+		g_assert_error (error, G_IO_ERROR, G_IO_ERROR_PERMISSION_DENIED);
+		g_assert_false (lrg_mcp_server_is_running (fixture->server));
+	}
+
+	lrg_mcp_server_set_http_host (fixture->server, "127.0.0.1");
+	for (i = 0; i < 2; i++)
+	{
+		g_autoptr(GError) error = NULL;
+
+		lrg_mcp_server_set_http_auth (fixture->server, TRUE, i == 0 ? NULL : "");
+		g_assert_false (lrg_mcp_server_start (fixture->server, &error));
+		g_assert_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT);
+		g_assert_false (lrg_mcp_server_is_running (fixture->server));
+	}
+
+	/* This machine needs none */
+	{
+		g_autoptr(GError) error = NULL;
+
+		lrg_mcp_server_set_http_auth (fixture->server, FALSE, NULL);
+		g_assert_true (lrg_mcp_server_start (fixture->server, &error));
+		g_assert_no_error (error);
+		lrg_mcp_server_stop (fixture->server);
+	}
 }
 
 static void
@@ -489,6 +532,12 @@ main (int   argc,
 	            test_mcp_server_http_auth,
 	            server_fixture_tear_down);
 
+	g_test_add ("/mcp/server/http/access",
+	            McpServerFixture,
+	            NULL,
+	            server_fixture_set_up,
+	            test_mcp_server_http_access,
+	            server_fixture_tear_down);
 	g_test_add ("/mcp/server/http/actual-port",
 	            McpServerFixture, NULL,
 	            server_fixture_set_up,

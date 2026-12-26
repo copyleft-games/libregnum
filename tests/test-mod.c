@@ -1008,6 +1008,98 @@ test_manager_cycles_and_failed_dependencies (ManagerFixture *fixture,
     g_signal_handlers_disconnect_by_data (fixture->manager, log);
 }
 
+/* A dependency has to be as new as its min_version says */
+static void
+test_manager_dependency_version (ManagerFixture *fixture,
+                                 gconstpointer   user_data)
+{
+    static const struct
+    {
+        const gchar *found;
+        const gchar *needed;
+        gboolean     loads;
+    } cases[] = {
+        { "1.0", "2.0", FALSE },
+        { "1.9.9", "1.10", FALSE },
+        { "1.10", "1.9.9", TRUE },
+        { "1.0", "1.0.0", TRUE },
+        { "v2.1", "2.0", TRUE },
+        { "2.0.0-beta", "2.0.0", FALSE },
+        { "2.0.0", "2.0.0-beta", TRUE },
+        { "2.0.0+build7", "2.0.0", TRUE },
+        { "", "1.0", FALSE },
+        { "", "", TRUE },
+    };
+    g_autofree gchar *base = g_build_filename (fixture->test_dir, "base", NULL);
+    g_autofree gchar *addon = g_build_filename (fixture->test_dir, "addon", NULL);
+    g_autofree gchar *extra = g_build_filename (fixture->test_dir, "extra", NULL);
+    guint             i;
+
+    (void)user_data;
+
+    lrg_mod_manager_add_search_path (fixture->manager, fixture->test_dir);
+    for (i = 0; i < G_N_ELEMENTS (cases); i++)
+    {
+        g_autofree gchar *version = cases[i].found[0] != '\0'
+            ? g_strdup_printf ("version: \"%s\"\n", cases[i].found) : g_strdup ("");
+        g_autofree gchar *min = cases[i].needed[0] != '\0'
+            ? g_strdup_printf ("    min_version: \"%s\"\n", cases[i].needed) : g_strdup ("");
+        g_autofree gchar *base_yaml = g_strdup_printf ("id: base\ntype: data\n%s", version);
+        g_autofree gchar *addon_yaml = g_strdup_printf ("id: addon\ntype: data\ndependencies:\n  - id: base\n%s", min);
+        g_autofree gchar *extra_yaml = g_strdup_printf ("id: extra\ntype: data\ndependencies:\n  - id: base\n%s"
+                                                        "    optional: true\n", min);
+        g_autoptr(GError) error = NULL;
+        LrgMod           *mod;
+
+        g_test_message ("found '%s', needed '%s'", cases[i].found, cases[i].needed);
+        write_raw_manifest (base, base_yaml);
+        write_raw_manifest (addon, addon_yaml);
+        write_raw_manifest (extra, extra_yaml);
+        g_assert_cmpuint (lrg_mod_manager_discover (fixture->manager, NULL), ==, 3);
+
+        mod = lrg_mod_manager_get_mod (fixture->manager, "addon");
+        g_assert_true (lrg_mod_manager_check_dependencies (fixture->manager, mod, &error) == cases[i].loads);
+        if (!cases[i].loads)
+            g_assert_error (error, LRG_MOD_ERROR, LRG_MOD_ERROR_VERSION);
+        g_assert_true (lrg_mod_manager_load_all (fixture->manager, NULL) == cases[i].loads);
+        g_assert_true (lrg_mod_is_loaded (mod) == cases[i].loads);
+        g_assert_true (lrg_mod_manager_is_mod_loaded (fixture->manager, "extra"));
+        if (i == 0)
+            g_assert_cmpstr (lrg_mod_get_error (mod), ==,
+                             "Required dependency too old: base 2.0 or newer is needed, found 1.0");
+    }
+}
+
+/* A DLC with a license file loads with it, not without it, and again once
+ * the file is there */
+static void
+test_manager_dlc_license (ManagerFixture *fixture,
+                          gconstpointer   user_data)
+{
+    g_autofree gchar *dir = g_build_filename (fixture->test_dir, "realm", NULL);
+    g_autoptr(GError) error = NULL;
+    LrgMod           *mod;
+
+    (void)user_data;
+
+    write_raw_manifest (dir, "id: realm\ntype: data\ndlc:\n  type: expansion\n  ownership:\n    method: license\n");
+    lrg_mod_manager_add_search_path (fixture->manager, fixture->test_dir);
+    g_assert_cmpuint (lrg_mod_manager_discover (fixture->manager, NULL), ==, 1);
+    mod = lrg_mod_manager_get_mod (fixture->manager, "realm");
+    g_assert_true (LRG_IS_DLC (mod));
+
+    g_assert_false (lrg_mod_load (mod, &error));
+    g_assert_error (error, LRG_DLC_ERROR, LRG_DLC_ERROR_NOT_OWNED);
+    g_assert_cmpint (lrg_mod_get_state (mod), ==, LRG_MOD_STATE_FAILED);
+    g_assert_cmpstr (lrg_mod_get_error (mod), ==, error->message);
+    g_assert_cmpint (lrg_dlc_get_ownership_state (LRG_DLC (mod)), ==, LRG_DLC_OWNERSHIP_NOT_OWNED);
+
+    write_mod_file (dir, "license.dat", "paid");
+    g_assert_true (lrg_mod_manager_reload_mod (fixture->manager, "realm", NULL));
+    g_assert_true (lrg_mod_is_loaded (mod));
+    g_assert_cmpint (lrg_dlc_get_ownership_state (LRG_DLC (mod)), ==, LRG_DLC_OWNERSHIP_OWNED);
+}
+
 /*
  * Only true cycle members fail.  "c" (discovered first) merely loads after a
  * member of the a <-> b cycle; it must keep loading, after the cycle.
@@ -1433,6 +1525,12 @@ main (int   argc,
                 manager_fixture_tear_down);
     g_test_add ("/mod/manager/cycles-and-failed-dependencies", ManagerFixture, NULL,
                 manager_fixture_set_up, test_manager_cycles_and_failed_dependencies,
+                manager_fixture_tear_down);
+    g_test_add ("/mod/manager/dependency-version", ManagerFixture, NULL,
+                manager_fixture_set_up, test_manager_dependency_version,
+                manager_fixture_tear_down);
+    g_test_add ("/mod/manager/dlc-license", ManagerFixture, NULL,
+                manager_fixture_set_up, test_manager_dlc_license,
                 manager_fixture_tear_down);
     g_test_add ("/mod/manager/cycle-members-only", ManagerFixture, NULL,
                 manager_fixture_set_up, test_manager_cycle_members_only,

@@ -528,6 +528,20 @@ parse_manifest_yaml (LrgModManifest *manifest,
         if (dlc_node != NULL && yaml_node_get_node_type (dlc_node) == YAML_NODE_SCALAR)
             manifest->ownership_method = g_strdup (yaml_node_get_string (dlc_node));
 
+        /* The documented form, a mapping with the method in it. A DLC
+         * whose check is not read counts as owned */
+        dlc_node = yaml_mapping_get_member (dlc_map, "ownership");
+        if (dlc_node != NULL && yaml_node_get_node_type (dlc_node) == YAML_NODE_MAPPING)
+        {
+            YamlNode *method_node = yaml_mapping_get_member (yaml_node_get_mapping (dlc_node), "method");
+
+            if (method_node != NULL && yaml_node_get_node_type (method_node) == YAML_NODE_SCALAR)
+            {
+                g_free (manifest->ownership_method);
+                manifest->ownership_method = g_strdup (yaml_node_get_string (method_node));
+            }
+        }
+
         /* Trial configuration */
         dlc_node = yaml_mapping_get_member (dlc_map, "trial");
         if (dlc_node != NULL && yaml_node_get_node_type (dlc_node) == YAML_NODE_MAPPING)

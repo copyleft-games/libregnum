@@ -124,6 +124,7 @@ struct _LrgTextLayout
 	gfloat        out_height;
 	gboolean      ellipsized;
 	gfloat        ellipsis_x;
+	guint64       measured;    /* bytes given to a font to measure so far */
 };
 
 G_DEFINE_FINAL_TYPE (LrgTextLayout, lrg_text_layout, G_TYPE_OBJECT)
@@ -171,11 +172,11 @@ is_extender (gunichar c)
 	return t == G_UNICODE_NON_SPACING_MARK || t == G_UNICODE_SPACING_MARK || t == G_UNICODE_ENCLOSING_MARK;
 }
 
-/* is_invisible: controls and bidi overrides: no width, no ink */
+/* is_invisible: controls, soft hyphens and bidi overrides: no width, no ink */
 static gboolean
 is_invisible (gunichar c)
 {
-	return c < 0x20 || (c >= 0x7F && c <= 0x9F) || c == 0x200E || c == 0x200F || c == 0x061C ||
+	return c < 0x20 || (c >= 0x7F && c <= 0x9F) || c == 0x00AD || c == 0x200E || c == 0x200F || c == 0x061C ||
 	       c == 0x200B || c == 0xFEFF || (c >= 0x202A && c <= 0x202E) || (c >= 0x2060 && c <= 0x206F);
 }
 
@@ -418,6 +419,7 @@ measure (LrgTextLayout *self,
 		return 0.0f;
 	if (a->object >= 0)
 		return g_array_index (self->spans, Span, a->object).width;
+	self->measured += end - start;
 	font = font_for (self, a->style, NULL);
 	if (font == NULL)
 		return (gfloat) g_utf8_strlen (self->text + start, (gssize) (end - start)) * attr_size (self, a) * 0.5f;
@@ -800,25 +802,87 @@ line_finish (LrgTextLayout *self,
 	g_array_append_val (self->lines, *line);
 }
 
-/* fit: how much of [@start, @end) fits @room (at least one grapheme) */
+/*
+ * fit:
+ *
+ * How much of [@start, @end) fits @room (at least one grapheme). The
+ * search starts at *@guess graphemes, what fitted the line before this
+ * one, and leaves there what it found. It never measures much more than
+ * what it returns, so breaking a word of any length into lines costs in
+ * proportion to the word: the text may come from a stranger.
+ */
 static gsize
 fit (LrgTextLayout *self,
      const Attr    *a,
      gsize          start,
      gsize          end,
-     gfloat         room)
+     gfloat         room,
+     guint         *guess)
 {
-	gsize at = lrg_text_next_grapheme (self->text, start);
+	g_autoptr(GArray) cuts = g_array_new (FALSE, FALSE, sizeof (gsize));
+	gsize             at = MIN (end, lrg_text_next_grapheme (self->text, start));
+	gfloat            low_width = 0.0f;
+	gfloat            high_width = 0.0f;
+	guint             step = MAX (*guess, 1);
+	guint             low = 0;       /* the last cut known to fit */
+	guint             high = 0;      /* one known not to, 0: none yet */
+	guint             round;
 
-	while (at < end)
+	g_array_append_val (cuts, at);
+
+	/* Forwards in growing steps until something is too wide */
+	while (high == 0 && at < end)
 	{
-		gsize next = MIN (end, lrg_text_next_grapheme (self->text, at));
+		guint  want = low + step;
+		gfloat w;
 
-		if (measure (self, a, start, next) > room)
-			break;
-		at = next;
+		while (cuts->len <= want && at < end)
+		{
+			at = MIN (end, lrg_text_next_grapheme (self->text, at));
+			g_array_append_val (cuts, at);
+		}
+		w = measure (self, a, start, at);
+		if (w > room)
+		{
+			high = cuts->len - 1;
+			high_width = w;
+		}
+		else
+		{
+			step = low == 0 ? MAX (step / 8, 1) : step * 2;
+			low = cuts->len - 1;
+			low_width = w;
+		}
 	}
-	return MIN (at, end);
+
+	/* Between the two: where the widths say the edge is, and every third
+	 * time in the middle, for text whose widths say little */
+	for (round = 0; high > low + 1; round++)
+	{
+		guint  mid = low + (high - low) / 2;
+		gfloat w;
+
+		if (round % 3 != 2 && high_width > low_width)
+		{
+			gfloat part = (room - low_width) / (high_width - low_width);
+
+			mid = low + (guint) (CLAMP (part, 0.0f, 1.0f) * (gfloat) (high - low));
+			mid = CLAMP (mid, low + 1, high - 1);
+		}
+		w = measure (self, a, start, g_array_index (cuts, gsize, mid));
+		if (w > room)
+		{
+			high = mid;
+			high_width = w;
+		}
+		else
+		{
+			low = mid;
+			low_width = w;
+		}
+	}
+	*guess = low + 1;
+	return g_array_index (cuts, gsize, low);
 }
 
 /*
@@ -834,6 +898,7 @@ apply_max_lines (LrgTextLayout *self)
 	Line         *last;
 	gfloat        dots = 0.0f;
 	gfloat        room;
+	guint         guess = 1;
 
 	self->ellipsized = FALSE;
 	if (self->max_lines == 0 || self->lines->len <= self->max_lines)
@@ -862,7 +927,8 @@ apply_max_lines (LrgTextLayout *self)
 			break;
 		if (p->x < room && !p->blank && g_array_index (self->attrs, Attr, p->attr).object < 0)
 		{
-			p->end = fit (self, &g_array_index (self->attrs, Attr, p->attr), p->start, p->end, room - p->x);
+			p->end = fit (self, &g_array_index (self->attrs, Attr, p->attr), p->start, p->end, room - p->x,
+			              &guess);
 			p->width = measure (self, &g_array_index (self->attrs, Attr, p->attr), p->start, p->end);
 			if (p->x + p->width <= room)
 				break;
@@ -885,6 +951,14 @@ apply_max_lines (LrgTextLayout *self)
 	last->width = self->ellipsis_x + dots;
 }
 
+/* past_max_lines: more lines than are shown are there: the rest of the
+ * text, the one paragraph it may be included, needs no laying out */
+static gboolean
+past_max_lines (LrgTextLayout *self)
+{
+	return self->max_lines > 0 && self->lines->len > self->max_lines;
+}
+
 /* ensure: lays the text out when anything changed since the last time */
 static void
 ensure (LrgTextLayout *self)
@@ -894,6 +968,7 @@ ensure (LrgTextLayout *self)
 	gfloat            y = 0.0f;
 	gsize             pos = 0;
 	guint             attr = 0;
+	guint             guess = 1;
 	guint             i;
 
 	if (self->valid)
@@ -940,6 +1015,8 @@ ensure (LrgTextLayout *self)
 			if (x > 0.0f && x + word > limit)
 			{
 				line_finish (self, &line);
+				if (past_max_lines (self))
+					goto laid_out;
 				y += g_array_index (self->lines, Line, self->lines->len - 1).height;
 				line_begin (self, &line, first->start, y, rtl);
 				x = 0.0f;
@@ -950,46 +1027,47 @@ ensure (LrgTextLayout *self)
 				Attr *a = &g_array_index (self->attrs, Attr, w->attr);
 				gsize at = w->start;
 
+				if (w->blank || a->object >= 0 || x + w->width <= limit)
+				{
+					line_add (self, &line, w, w->start, w->end);
+					x += w->width;
+					continue;
+				}
+
 				/* Longer than a whole line: break between graphemes */
-				while (!w->blank && a->object < 0 && x + measure (self, a, at, w->end) > limit)
+				while (at < w->end)
 				{
 					gsize cut;
 
 					if (x > 0.0f && x + measure (self, a, at, MIN (w->end, lrg_text_next_grapheme (self->text, at))) > limit)
 						cut = at;
 					else
-						cut = fit (self, a, at, w->end, limit - x);
+						cut = fit (self, a, at, w->end, limit - x, &guess);
 					if (cut > at)
 						line_add (self, &line, w, at, cut);
 					if (cut >= w->end)
 					{
-						at = cut;
+						x += measure (self, a, at, cut);
 						break;
 					}
 					line_finish (self, &line);
+					if (past_max_lines (self))
+						goto laid_out;
 					y += g_array_index (self->lines, Line, self->lines->len - 1).height;
 					line_begin (self, &line, cut, y, rtl);
 					x = 0.0f;
 					at = cut;
 				}
-				if (at < w->end)
-				{
-					line_add (self, &line, w, at, w->end);
-					x += at == w->start ? w->width : measure (self, a, at, w->end);
-				}
 			}
 		}
 		line_finish (self, &line);
 		y += g_array_index (self->lines, Line, self->lines->len - 1).height;
-		if (nl == NULL)
+		if (nl == NULL || past_max_lines (self))
 			break;
 		pos = end + 1;
-
-		/* Far past the limit nothing more is shown: stop laying out */
-		if (self->max_lines > 0 && self->lines->len > self->max_lines)
-			break;
 	}
 
+laid_out:
 	apply_max_lines (self);
 	self->out_width = 0.0f;
 	self->out_height = 0.0f;
@@ -1554,9 +1632,11 @@ lrg_text_layout_index_at (LrgTextLayout *self,
 	Piece *best = NULL;
 	gfloat distance = G_MAXFLOAT;
 	gfloat into;
-	gfloat before = 0.0f;
 	gsize  at;
 	guint  i;
+	guint  low = 0;
+	guint  high;
+	g_autoptr(GArray) cuts = NULL;
 
 	g_return_val_if_fail (LRG_IS_TEXT_LAYOUT (self), 0);
 
@@ -1579,17 +1659,26 @@ lrg_text_layout_index_at (LrgTextLayout *self,
 	into = best->rtl ? best->x + best->width - x : x - best->x;
 	if (best->blank || g_array_index (self->attrs, Attr, best->attr).object >= 0)
 		return into * 2.0f < best->width ? best->start : best->end;
-	for (at = best->start; at < best->end;)
+
+	/* The first grapheme whose middle is past the point: halving, since a
+	 * line that does not wrap may be as long as the text */
+	cuts = g_array_new (FALSE, FALSE, sizeof (gsize));
+	for (at = best->start; at < best->end; at = MIN (best->end, lrg_text_next_grapheme (self->text, at)))
+		g_array_append_val (cuts, at);
+	high = cuts->len;
+	g_array_append_val (cuts, best->end);
+	while (low < high)
 	{
-		gsize  next = MIN (best->end, lrg_text_next_grapheme (self->text, at));
-		gfloat after = piece_prefix (self, best, next);
+		guint  mid = low + (high - low) / 2;
+		gfloat before = piece_prefix (self, best, g_array_index (cuts, gsize, mid));
+		gfloat after = piece_prefix (self, best, g_array_index (cuts, gsize, mid + 1));
 
 		if (into < (before + after) * 0.5f)
-			return at;
-		before = after;
-		at = next;
+			high = mid;
+		else
+			low = mid + 1;
 	}
-	return best->end;
+	return g_array_index (cuts, gsize, low);
 }
 
 /**
@@ -1968,4 +2057,14 @@ _lrg_text_layout_copy_look (LrgTextLayout *self,
 	lrg_text_layout_set_line_height (self, from->line_height);
 	lrg_text_layout_set_width (self, from->width);
 	lrg_text_layout_set_tab_width (self, from->tab_width);
+}
+
+/* _lrg_text_layout_get_measured: the bytes measured since @self was made,
+ * for the tests: laying out has to cost in proportion to the text */
+guint64
+_lrg_text_layout_get_measured (LrgTextLayout *self)
+{
+	g_return_val_if_fail (LRG_IS_TEXT_LAYOUT (self), 0);
+
+	return self->measured;
 }

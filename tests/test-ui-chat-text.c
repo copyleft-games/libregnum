@@ -19,6 +19,7 @@
  * ========================================================================== */
 
 #include "core/lrg-platform-private.h"
+#include "ui/lrg-text-layout-private.h"
 
 /* no_font: layouts need a font; skip where the machine has none */
 static gboolean
@@ -189,6 +190,110 @@ test_layout_long_words (void)
 	lrg_text_layout_set_width (l, 1.0f);
 	g_assert_cmpuint (lrg_text_layout_get_n_lines (l), ==, 4);
 	check_lines (l);
+}
+
+/* measured_by: how often each byte of @text was measured to lay it out */
+static gdouble
+measured_by (LrgTextLayout *l,
+             const gchar   *text)
+{
+	guint64 before = _lrg_text_layout_get_measured (l);
+
+	lrg_text_layout_set_text (l, text);
+	lrg_text_layout_get_n_lines (l);
+	return (gdouble) (_lrg_text_layout_get_measured (l) - before) / (gdouble) strlen (text);
+}
+
+/* A stranger may send a word of any length: the work grows with the text,
+ * not with its square. Counted in bytes measured, not in time. */
+static void
+test_layout_long_word_work (void)
+{
+	const guint              n = 60000;
+	g_autoptr(LrgTextLayout) l = NULL;
+	g_autoptr(GString)       mixed = g_string_new (NULL);
+	g_autoptr(GString)       marks = g_string_new (NULL);
+	g_autoptr(GString)       soft = g_string_new (NULL);
+	g_autofree gchar        *same = g_strnfill (n, 'a');
+	guint64                  before;
+	guint                    lines;
+	guint                    i;
+	gfloat                   w;
+
+	if (no_font ())
+		return;
+	for (i = 0; i < n; i++)
+	{
+		/* stretches of narrow and of wide letters: the last line says
+		 * little about the next */
+		g_string_append_c (mixed, (i / 97) % 2 == 0 ? 'i' : "Wm8Q"[i % 4]);
+		if (i < n / 3)
+			g_string_append (marks, "e\xcc\x81");
+		if (i < n / 2)
+			g_string_append (soft, "\xc2\xad");
+	}
+	g_string_append (soft, "supercalifragilistic");
+
+	l = lrg_text_layout_new (NULL);
+	lrg_text_layout_set_width (l, 300.0f);
+	g_assert_cmpfloat (measured_by (l, same), <, 16.0);
+	g_assert_cmpfloat (measured_by (l, marks->str), <, 16.0);
+	g_assert_cmpfloat (measured_by (l, soft->str), <, 16.0);
+	g_assert_cmpfloat (measured_by (l, mixed->str), <, 16.0);
+	check_lines (l);
+
+	/* every line is as full as it can be */
+	lines = lrg_text_layout_get_n_lines (l);
+	g_assert_cmpuint (lines, >, 100);
+	for (i = 0; i + 1 < lines; i++)
+	{
+		gsize start;
+		gsize end;
+
+		lrg_text_layout_get_line (l, i, &start, &end, NULL, NULL);
+		lrg_paint_font_measure_text (lrg_paint_font_get_default (), mixed->str + start, (gssize) (end - start),
+		                             lrg_text_layout_get_font_size (l), 0.0f, LRG_TEXT_DIRECTION_AUTO, &w, NULL);
+		g_assert_cmpfloat (w, <=, 300.0f);
+		lrg_paint_font_measure_text (lrg_paint_font_get_default (), mixed->str + start, (gssize) (end + 1 - start),
+		                             lrg_text_layout_get_font_size (l), 0.0f, LRG_TEXT_DIRECTION_AUTO, &w, NULL);
+		g_assert_cmpfloat (w, >, 300.0f);
+	}
+
+	/* a limit holds inside a paragraph too: the word is measured once to
+	 * see that it is long, and then only what is shown */
+	lrg_text_layout_set_max_lines (l, 3);
+	g_assert_cmpfloat (measured_by (l, same), <, 1.2);
+	g_assert_cmpuint (lrg_text_layout_get_n_lines (l), ==, 3);
+	g_assert_true (lrg_text_layout_is_ellipsized (l));
+
+	/* a point on a line that does not wrap */
+	lrg_text_layout_set_max_lines (l, 0);
+	lrg_text_layout_set_width (l, 0.0f);
+	lrg_text_layout_set_text (l, same);
+	lrg_text_layout_get_size (l, &w, NULL);
+	before = _lrg_text_layout_get_measured (l);
+	i = (guint) lrg_text_layout_index_at (l, w * 0.75f, 1.0f);
+	g_assert_cmpuint (i, >, n / 4 * 3 - 50);
+	g_assert_cmpuint (i, <, n / 4 * 3 + 50);
+	g_assert_cmpuint (_lrg_text_layout_get_measured (l) - before, <, 40 * (guint64) n);
+}
+
+/* A soft hyphen takes no room and draws nothing */
+static void
+test_layout_soft_hyphen (void)
+{
+	g_autoptr(LrgTextLayout) with = NULL;
+	g_autoptr(LrgTextLayout) without = NULL;
+	gfloat                   a;
+	gfloat                   b;
+
+	if (no_font ())
+		return;
+	with = lrg_text_layout_new ("sil\xc2\xad" "ben");
+	without = lrg_text_layout_new ("silben");
+	lrg_text_layout_get_size (with, &a, NULL);
+	lrg_text_layout_get_size (without, &b, NULL);
+	g_assert_cmpfloat_with_epsilon (a, b, 1.0f);
 }
 
 /* A tab is as many digits wide as it was told to be */
@@ -1214,6 +1319,8 @@ main (int   argc,
 
 	g_test_add_func ("/ui/text-layout/wrap", test_layout_wrap);
 	g_test_add_func ("/ui/text-layout/long-words", test_layout_long_words);
+	g_test_add_func ("/ui/text-layout/long-word-work", test_layout_long_word_work);
+	g_test_add_func ("/ui/text-layout/soft-hyphen", test_layout_soft_hyphen);
 	g_test_add_func ("/ui/text-layout/tabs", test_layout_tabs);
 	g_test_add_func ("/ui/text-layout/spans", test_layout_spans);
 	g_test_add_func ("/ui/text-layout/chips", test_layout_chips);

@@ -351,6 +351,83 @@ test_gpu_sdf_path (void)
 	lrg_paint_font_set_default (NULL);
 }
 
+/* same_picture: whether the 24x24 pixels at the left top are the same */
+static gboolean
+same_picture (Image *a,
+              Image *b)
+{
+	gint x;
+	gint y;
+
+	for (y = 0; y < 24; y++)
+		for (x = 0; x < 24; x++)
+		{
+			Color c = GetImageColor (*a, x, y);
+			Color d = GetImageColor (*b, x, y);
+
+			if (memcmp (&c, &d, sizeof (c)) != 0)
+				return FALSE;
+		}
+	return TRUE;
+}
+
+/* More emoji than the cache holds in one frame: what the list has already
+ * recorded stays the picture it was */
+static void
+test_gpu_cache_full (void)
+{
+	static const GrlColor   white = { 255, 255, 255, 255 };
+	static const gfloat     sizes[] = { 10.0f, 14.0f, 20.0f };
+	g_autoptr(LrgPaintList) alone = NULL;
+	g_autoptr(LrgPaintList) list = NULL;
+	Image                   want;
+	Image                   got;
+	guint                   drawn = 0;
+	guint                   i;
+	gunichar                c;
+
+	if (!graphics_available)
+	{
+		g_test_skip ("Graphics context not available");
+		return;
+	}
+	SKIP_WITHOUT_EMOJI ();
+
+	alone = lrg_paint_list_new ();
+	lrg_paint_list_text (alone, NULL, THUMBS, 0.0f, 0.0f, 20.0f, 0.0f, &white);
+	want = render (alone);
+	g_assert_cmpuint (colourful_pixels (&want), >, 20);
+
+	/* below the picture that is compared */
+	list = lrg_paint_list_new ();
+	lrg_paint_list_text (list, NULL, THUMBS, 0.0f, 0.0f, 20.0f, 0.0f, &white);
+	for (i = 0; i < G_N_ELEMENTS (sizes); i++)
+		for (c = 0x1F300; c < 0x1FAFF; c++)
+		{
+			gchar utf8[7] = { 0 };
+
+			g_unichar_to_utf8 (c, utf8);
+			if (lrg_paint_emoji_cluster_bytes (utf8, G_MAXSIZE) == 0 ||
+			    !lrg_paint_emoji_measure (utf8, -1, sizes[i], NULL, NULL))
+				continue;
+			lrg_paint_list_text (list, NULL, utf8, 0.0f, 40.0f, sizes[i], 0.0f, &white);
+			drawn++;
+		}
+	g_test_message ("%u emoji and sizes", drawn);
+	g_assert_cmpuint (drawn, >, 2048);
+	got = render (list);
+	g_assert_true (same_picture (&want, &got));
+	UnloadImage (got);
+
+	/* and again with the cache that came after it */
+	lrg_paint_list_clear (list);
+	lrg_paint_list_text (list, NULL, THUMBS, 0.0f, 0.0f, 20.0f, 0.0f, &white);
+	got = render (list);
+	g_assert_true (same_picture (&want, &got));
+	UnloadImage (got);
+	UnloadImage (want);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -371,6 +448,7 @@ main (int   argc,
 
 	g_test_add_func ("/paint/emoji/gpu/bitmap-path", test_gpu_bitmap_path);
 	g_test_add_func ("/paint/emoji/gpu/sdf-path", test_gpu_sdf_path);
+	g_test_add_func ("/paint/emoji/gpu/cache-full", test_gpu_cache_full);
 
 	result = g_test_run ();
 

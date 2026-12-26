@@ -1000,6 +1000,30 @@ test_mcp_debug_inspect (void)
     g_assert_true (lrg_engine_unregister_world (engine, "inspect"));
 }
 
+/* A name no button or axis has is an error, not a press of nothing. */
+static void
+test_mcp_input_unknown_names (void)
+{
+    static const gchar *const buttons[] = {
+        "lrg_input_press_mouse_button", "lrg_input_release_mouse_button",
+        "lrg_input_press_gamepad_button", "lrg_input_release_gamepad_button"
+    };
+    g_autoptr(LrgMcpInputTools) tools = lrg_mcp_input_tools_new ();
+    LrgMcpToolProvider *provider = LRG_MCP_TOOL_PROVIDER (tools);
+    guint i;
+
+    for (i = 0; i < G_N_ELEMENTS (buttons); i++)
+    {
+        call_error (provider, buttons[i], "{\"button\":\"bogus\"}", G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT);
+        call_error (provider, buttons[i], "{\"button\":\"\"}", G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT);
+        call_ok (provider, buttons[i], i < 2 ? "{\"button\":\"middle\"}" : "{\"button\":\"guide\"}");
+    }
+    call_error (provider, "lrg_input_set_gamepad_axis", "{\"axis\":\"bogus\",\"value\":0.5}",
+                G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT);
+    call_ok (provider, "lrg_input_set_gamepad_axis", "{\"axis\":\"rt\",\"value\":0.5}");
+    call_ok (provider, "lrg_input_clear_all", "{}");
+}
+
 /* get_state reports keys, mouse, gamepads and input-map actions. */
 static void
 test_mcp_input_get_state (void)
@@ -1230,6 +1254,7 @@ main (int   argc,
     g_test_add_func ("/mcp/tools/debug/overlay-console", test_mcp_debug_overlay_console);
     g_test_add_func ("/mcp/tools/debug/inspect", test_mcp_debug_inspect);
     g_test_add_func ("/mcp/tools/input/get-state", test_mcp_input_get_state);
+    g_test_add_func ("/mcp/tools/input/unknown-names", test_mcp_input_unknown_names);
 #ifdef __linux__
     g_test_add_func ("/mcp/tools/input/get-state-steam", test_mcp_input_get_state_steam);
 #endif

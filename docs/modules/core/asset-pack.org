@@ -19,7 +19,8 @@ The rres format is a raylib resource format that supports:
 
 - Multiple asset types (textures, sounds, music, raw data)
 - Optional central directory for name-based lookups
-- Compression and encryption support
+
+Compressed and encrypted resources are part of the format but are not read. Loading one fails with =GRL_RESOURCE_PACK_ERROR_NOT_SUPPORTED= (since 0.38.1; before, their packed bytes were returned as if they were the asset). Pack assets plain, as =LrgPackWriter= does.
 
 #+begin_src C
 /* Load a resource pack */
@@ -60,14 +61,7 @@ if (pack == NULL) {
 :PROPERTIES:
 :CUSTOM_ID: encrypted-pack
 :END:
-#+begin_src C
-g_autoptr(GError) error = NULL;
-g_autoptr(LrgAssetPack) pack = lrg_asset_pack_new_encrypted (
-    "protected_assets.rres",
-    "my_secret_password",
-    &error
-);
-#+end_src
+Not supported. =lrg_asset_pack_new_encrypted()= opens a pack in which nothing is encrypted, and fails with =LRG_ASSET_PACK_ERROR_NOT_SUPPORTED= for any other.
 
 ** Key Methods
 :PROPERTIES:

@@ -562,13 +562,12 @@ parse_inline (const gchar *text,
 				else
 					style ^= LRG_MARKDOWN_SPAN_ITALIC;
 				toggle_tags (ctx, before, style);
-				i += MIN (run, (gsize) 3);
-				/* Extra markers beyond three stay literal */
-				while (run > 3)
-				{
-					g_string_append_c (buf, c);
-					run--;
-				}
+				/* Extra markers beyond three stay literal. The whole
+				 * run is done with: reading its rest again would write
+				 * a long one again and again */
+				if (run > 3)
+					g_string_append_len (buf, text + i, (gssize) (run - 3));
+				i += run;
 				continue;
 			}
 			g_string_append_len (buf, text + i, (gssize) run);
