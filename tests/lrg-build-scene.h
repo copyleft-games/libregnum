@@ -90,6 +90,9 @@ somebody_begin (Somebody    *who,
 	lrg_ragdoll_set_root_transform (who->ragdoll, &root);
 	g_assert_true (lrg_ragdoll_add_to_world (who->ragdoll, who->world, &error));
 	for (i = 0; i < lrg_ragdoll_get_part_count (who->ragdoll); i++)
+		/* what a world takes for its air, five per cent of the speed each second, is not in the books */
+		g_assert_true (lrg_dynamics_world_set_damping (who->world, lrg_ragdoll_get_body (who->ragdoll, i), 0.0f, 0.0f, NULL));
+	for (i = 0; i < lrg_ragdoll_get_part_count (who->ragdoll); i++)
 		lrg_dynamics_world_set_body_material (who->world, lrg_ragdoll_get_body (who->ragdoll, i), (gfloat) friction, 0.0f, NULL);
 	who->body = lrg_living_body_new (who->ragdoll, &error);
 	g_assert_no_error (error);
