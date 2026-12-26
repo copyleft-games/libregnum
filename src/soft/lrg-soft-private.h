@@ -1017,6 +1017,7 @@ typedef struct
 	gdouble  found[3];       /* the same in the world, when it was found; of bodies */
 	gdouble  thick;          /* m between the two when they touch */
 	gdouble  apart;          /* m that they were apart when they were found; only of grains */
+	gdouble  ahead;          /* m that its first place was off the second when it was found: that was sought ahead */
 	gdouble  firm;           /* N/m */
 	gdouble  hold;           /* friction */
 	gdouble  slide;
