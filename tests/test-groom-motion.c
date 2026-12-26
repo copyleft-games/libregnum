@@ -185,9 +185,15 @@ test_turn (void)
 	g_assert_cmpfloat (most, >, 0.03);
 	g_assert_cmpfloat (stretch, <, 0.01);
 	g_assert_cmpfloat (inside, <, 0.012);
-	for (i = 0; i < 240; i++)
+	for (i = 0; i < 180; i++)
 		lrg_groom_motion_step (motion, m, 1.0 / 60.0);
-	g_assert_cmpfloat (lag (motion), <, before + 0.02);
+	most = lag (motion);
+	for (i = 0; i < 60; i++)
+		lrg_groom_motion_step (motion, m, 1.0 / 60.0);
+	/* it is still again; hair that stood out from the head lies down when it is shaken */
+	g_test_message ("then tips are %.1f mm from where they were, and went %.2f mm in the last second", 1000.0 * (lag (motion) - before), 1000.0 * fabs (lag (motion) - most));
+	g_assert_cmpfloat (fabs (lag (motion) - most), <, 0.004);
+	g_assert_cmpfloat (lag (motion), <, before + 0.09);
 	/* the strands go along, out of the head, in every detail */
 	at (m, 0.0f, 0.0f);
 	for (i = 0; i < 12; i++)
@@ -323,9 +329,9 @@ test_swing (void)
 	}
 	motion = lrg_groom_motion_new (coat, 0, 1, "human-hair", NULL);
 	g_assert_true (lrg_substance_parts_set_setting (lrg_substance_parts_ensure (G_OBJECT (thing)), "strands", "wind-reaches", "0", NULL));
-	g_assert_true (lrg_substance_parts_set_setting (lrg_substance_parts_ensure (G_OBJECT (thing)), "strands", "rubs", "1000000", NULL));
-	g_assert_true (lrg_substance_parts_set_setting (lrg_substance_parts_ensure (G_OBJECT (thing)), "strands", "keeps-apart", "0", NULL));
-	g_assert_true (lrg_substance_parts_set_setting (lrg_substance_parts_ensure (G_OBJECT (thing)), "strands", "substeps", "8", NULL));
+	g_assert_true (lrg_substance_parts_set_setting (lrg_substance_parts_ensure (G_OBJECT (thing)), "strands", "rubs", "0", NULL));
+	g_assert_true (lrg_substance_parts_set_setting (lrg_substance_parts_ensure (G_OBJECT (thing)), "strands", "pressed", "0", NULL));
+	g_assert_true (lrg_substance_parts_set_setting (lrg_substance_parts_ensure (G_OBJECT (thing)), "strands", "substeps", "16", NULL));
 	lrg_groom_motion_set_owner (motion, G_OBJECT (thing));
 	length = lrg_soft_rods_get_length (lrg_groom_motion_get_rods (motion), 0);
 	at (m, 0.0f, 0.0f);
@@ -526,7 +532,8 @@ test_kinds (void)
 			lrg_groom_motion_step (motion, m, 1.0 / 60.0);
 		went[k] = tips (motion, 2);
 		lrg_groom_motion_get_report (motion, &r);
-		g_assert_cmpfloat (r.stretch, <, 0.01);
+		/* what is pressed against the skin gives way in its length and not into the skin */
+		g_assert_cmpfloat (r.stretch, <, 0.02);
 		g_assert_true (lrg_groom_motion_move_mesh (motion, mesh, LRG_GROOM_DETAIL_SIMPLE, 1.0f));
 		lrg_groom_motion_set_wind (motion, 0.0f, 0.0f, 0.0f);
 		for (i = 0; i < 240; i++)

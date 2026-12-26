@@ -31,6 +31,7 @@
 #include "../graphics/lrg-model-animator.h"
 #include "../groom/lrg-groom-private.h"
 #include "lrg-person-hair-private.h"
+#include "lrg-person-near-private.h"
 
 /* what a unit a second of wind adds to the speed of a chain every second */
 #define WIND_PUSH (0.5f)
@@ -2036,6 +2037,9 @@ lrg_person_component_class_init (LrgPersonComponentClass *klass)
 	GObjectClass      *object_class = G_OBJECT_CLASS (klass);
 	LrgComponentClass *component_class = LRG_COMPONENT_CLASS (klass);
 	const GParamFlags  rw = G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS | G_PARAM_EXPLICIT_NOTIFY;
+
+	/* hair lies on people */
+	_lrg_person_near_tell ();
 
 	object_class->dispose = lrg_person_component_dispose;
 	object_class->finalize = lrg_person_component_finalize;

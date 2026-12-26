@@ -1854,6 +1854,7 @@ SOURCES := \
 	src/person/lrg-person.c \
 	src/person/lrg-person-component.c \
 	src/person/lrg-person-hair.c \
+	src/person/lrg-person-near.c \
 	src/person/lrg-person-skin.c \
 	src/person/lrg-living-component.c \
 	src/person/lrg-flesh-component.c \
@@ -2104,6 +2105,8 @@ SOURCES := \
 	src/groom/lrg-groom-coat.c \
 	src/groom/lrg-groom-live.c \
 	src/groom/lrg-groom-motion.c \
+	src/groom/lrg-groom-near.c \
+	src/groom/lrg-groom-solve.c \
 	src/groom/lrg-groom.c \
 	src/groom/lrg-groom-component.c \
 	src/groom/lrg-coat-water-component.c \

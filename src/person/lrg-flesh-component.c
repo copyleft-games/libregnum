@@ -271,8 +271,6 @@ drop_flesh (LrgFleshComponent *self)
 
 	if (people != NULL)
 		(void) g_ptr_array_remove (people, self);
-	if (self->person != NULL)
-		_lrg_person_hair_leave_skin (_lrg_person_component_get_hair (self->person));
 	g_clear_pointer (&self->ground, _lrg_person_skin_free);
 	if (self->person != NULL)
 	{
@@ -663,6 +661,13 @@ _lrg_flesh_component_push_cloth (LrgWorld3D *world,
 	return any;
 }
 
+gboolean
+_lrg_flesh_component_is_part (LrgFleshComponent *self,
+                              guint              body)
+{
+	return is_part (body, self);
+}
+
 static gboolean
 ensure_flesh (LrgFleshComponent *self)
 {
@@ -791,7 +796,6 @@ skin_moved (LrgPersonComponent *person,
 {
 	LrgFleshComponent *self = data;
 	LrgEntity3D       *entity = lrg_component_get_entity (LRG_COMPONENT (self));
-	PersonHair        *hair = _lrg_person_component_get_hair (person);
 	guint              n;
 
 	self->unseen += delta;
@@ -812,8 +816,6 @@ skin_moved (LrgPersonComponent *person,
 		_lrg_person_skin_pose (self->ground, self->palette, n, delta);
 		self->posed_at = self->world != NULL ? lrg_world3d_get_fixed_time (self->world) : 0.0;
 	}
-	if (_lrg_person_hair_wants_skin (hair) && ensure_ground (self) != NULL)
-		_lrg_person_hair_lie (hair, entity, self->ground, is_part, self);
 }
 
 /* before a picture */
