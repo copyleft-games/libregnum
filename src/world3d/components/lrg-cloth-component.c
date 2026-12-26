@@ -26,11 +26,23 @@
 #include "../../animation/lrg-skeleton.h"
 #include "../../core/lrg-math3d.h"
 #include "../../graphics/lrg-gpu-thread-private.h"
+#include "../../graphics/lrg-material.h"
+#include "../../person/lrg-person-skin-private.h"
+#include "../../physics/lrg-cloth-private.h"
 #include "../../physics/lrg-cloth.h"
+#include "../../save/lrg-save-context.h"
+#include "../../save/lrg-saveable.h"
 #include "../../substance/lrg-condition-look.h"
+#include "../../substance/lrg-make-level-private.h"
+#include "../../substance/lrg-substance-parts.h"
 #include "../../substance/lrg-weight-component-private.h"
 
 #define GRID_MAX (256u)
+
+/* how cloth of matt yarn looks, where the part "soft" is on and nobody says otherwise: as
+ * cloth.rmat of examples/photoreal-game */
+#define MATT        (0.9f)
+#define MATT_SHEEN  (0.12f)
 
 /* The float properties, stored in one array and forwarded to the cloth. */
 enum
@@ -52,6 +64,8 @@ enum
 	F_COLOR_G,
 	F_COLOR_B,
 	F_COLOR_A,
+	F_ROUGHNESS,
+	F_SHEEN,
 	N_FLOATS
 };
 
@@ -62,6 +76,10 @@ struct _LrgClothComponent
 	LrgCloth         *cloth;
 	LrgSkeleton      *skeleton;
 	GrlMesh          *mesh;
+	LrgMaterial      *material;      /* somebody's, nullable */
+	LrgMaterial      *own;           /* by roughness and sheen, nullable */
+	guint             parts_seen;    /* generation of the switches */
+	gboolean          matt;
 	guint             columns;
 	guint             rows;
 	LrgClothPinEdges  pins;
@@ -76,6 +94,8 @@ struct _LrgClothComponent
 
 	gboolean          grid_dirty;    /* rebuild the grid and pins */
 	gboolean          placed;        /* the cloth was reset at the entity once */
+	gchar            *save_id;
+	gchar            *past;          /* a save that waits until it is placed */
 	guint64           sim_version;   /* steps taken */
 	guint64           mesh_version;  /* steps streamed into the mesh */
 	guint             tint_wait;     /* pictures until its condition is looked at again */
@@ -107,6 +127,9 @@ enum
 	PROP_COLOR_G,
 	PROP_COLOR_B,
 	PROP_COLOR_A,
+	PROP_ROUGHNESS,
+	PROP_SHEEN,
+	PROP_MATERIAL,
 	PROP_COLLIDE_PHYSICS,
 	PROP_COLLISION_MASK,
 	PROP_SELF_COLLISION,
@@ -141,10 +164,15 @@ static const struct
 	{ PROP_COLOR_R, F_COLOR_R, FALSE },
 	{ PROP_COLOR_G, F_COLOR_G, FALSE },
 	{ PROP_COLOR_B, F_COLOR_B, FALSE },
-	{ PROP_COLOR_A, F_COLOR_A, FALSE }
+	{ PROP_COLOR_A, F_COLOR_A, FALSE },
+	{ PROP_ROUGHNESS, F_ROUGHNESS, FALSE },
+	{ PROP_SHEEN, F_SHEEN, FALSE }
 };
 
-G_DEFINE_FINAL_TYPE (LrgClothComponent, lrg_cloth_component, LRG_TYPE_COMPONENT)
+static void lrg_cloth_component_saveable_init (LrgSaveableInterface *iface);
+
+G_DEFINE_FINAL_TYPE_WITH_CODE (LrgClothComponent, lrg_cloth_component, LRG_TYPE_COMPONENT,
+                               G_IMPLEMENT_INTERFACE (LRG_TYPE_SAVEABLE, lrg_cloth_component_saveable_init))
 
 GType
 lrg_cloth_pin_edges_get_type (void)
@@ -238,6 +266,126 @@ rebuild_grid (LrgClothComponent *self)
 	self->placed = FALSE;
 }
 
+/* where a save had it: its bounds, and 16 bits of them for each number */
+static void
+put_back (LrgClothComponent *self)
+{
+	g_autofree gchar          *past = g_steal_pointer (&self->past);
+	g_autoptr(LrgStateBuffer)  buffer = _lrg_make_from_text (past);
+	g_autofree gfloat         *at = NULL;
+	gfloat                     low[3], size[3];
+	guint                      n, i, k;
+
+	if (buffer == NULL || lrg_state_buffer_get_remaining (buffer) < 29u || lrg_state_buffer_read_uint8 (buffer) != 1u)
+		return;
+	n = lrg_state_buffer_read_uint32 (buffer);
+	for (k = 0; k < 3; k++)
+		low[k] = lrg_state_buffer_read_float (buffer);
+	for (k = 0; k < 3; k++)
+		size[k] = lrg_state_buffer_read_float (buffer);
+	/* two of them in each */
+	if (n > 3u * GRID_MAX * GRID_MAX || lrg_state_buffer_get_remaining (buffer) != 4u * ((gsize) (n + 1u) / 2u))
+		return;
+	at = g_new (gfloat, n + 1u);
+	for (i = 0; i < n; i += 2)
+	{
+		const guint32 both = lrg_state_buffer_read_uint32 (buffer);
+
+		at[i] = low[i % 3] + size[i % 3] * (gfloat) (both & 0xffffu) / 65535.0f;
+		at[i + 1] = low[(i + 1) % 3] + size[(i + 1) % 3] * (gfloat) (both >> 16) / 65535.0f;
+	}
+	if (!_lrg_cloth_put (self->cloth, at, n))
+		g_message ("cloth3d: a cloth was saved with another grid, and hangs as the level has it");
+}
+
+static const gchar *
+lrg_cloth_component_get_save_id (LrgSaveable *saveable)
+{
+	return _lrg_make_save_id (LRG_COMPONENT (saveable), "cloth", &((LrgClothComponent *) saveable)->save_id);
+}
+
+/* Only where soft things are switched on: elsewhere saves are as they were. */
+static gboolean
+lrg_cloth_component_save (LrgSaveable     *saveable,
+                          LrgSaveContext  *context,
+                          GError         **error)
+{
+	LrgClothComponent         *self = (LrgClothComponent *) saveable;
+	LrgEntity3D               *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	g_autoptr(LrgStateBuffer)  buffer = NULL;
+	g_autofree gchar          *text = NULL;
+	const gfloat              *at;
+	gfloat                     low[3], high[3];
+	guint                      n, i, k;
+
+	(void) error;
+	if (entity == NULL || !lrg_substance_part_is_on (G_OBJECT (entity), "soft"))
+		return TRUE;
+	if (self->past != NULL)
+	{
+		lrg_save_context_write_string (context, "past", self->past);
+		return TRUE;
+	}
+	if (!self->placed || !lrg_cloth_get_bounds (self->cloth, low, high))
+		return TRUE;
+	at = lrg_cloth_get_positions (self->cloth, &n);
+	for (i = 0; i < n; i++)
+	{
+		if (!isfinite (at[i]))
+			return TRUE;
+		low[i % 3] = MIN (low[i % 3], at[i]);
+		high[i % 3] = MAX (high[i % 3], at[i]);
+	}
+	buffer = lrg_state_buffer_new ();
+	lrg_state_buffer_write_uint8 (buffer, 1);
+	lrg_state_buffer_write_uint32 (buffer, n);
+	for (k = 0; k < 3; k++)
+		lrg_state_buffer_write_float (buffer, low[k]);
+	for (k = 0; k < 3; k++)
+		lrg_state_buffer_write_float (buffer, high[k] - low[k]);
+	for (i = 0; i < n; i += 2)
+	{
+		guint32 both = 0;
+
+		for (k = 0; k < 2 && i + k < n; k++)
+		{
+			const guint axis = (i + k) % 3;
+
+			both |= (guint32) (65535.0f * (at[i + k] - low[axis]) / MAX (high[axis] - low[axis], 1e-6f) + 0.5f) << (16 * k);
+		}
+		lrg_state_buffer_write_uint32 (buffer, both);
+	}
+	text = _lrg_make_to_text (buffer);
+	lrg_save_context_write_string (context, "past", text);
+	return TRUE;
+}
+
+static gboolean
+lrg_cloth_component_load (LrgSaveable     *saveable,
+                          LrgSaveContext  *context,
+                          GError         **error)
+{
+	LrgClothComponent *self = (LrgClothComponent *) saveable;
+	const gchar       *text = lrg_save_context_read_string (context, "past", NULL);
+
+	(void) error;
+	if (text == NULL)
+		return TRUE;
+	g_free (self->past);
+	self->past = g_strdup (text);
+	/* it is put there when it is placed anew */
+	self->placed = FALSE;
+	return TRUE;
+}
+
+static void
+lrg_cloth_component_saveable_init (LrgSaveableInterface *iface)
+{
+	iface->get_save_id = lrg_cloth_component_get_save_id;
+	iface->save = lrg_cloth_component_save;
+	iface->load = lrg_cloth_component_load;
+}
+
 /* Places the cloth at the entity (first time and after a rebuild). */
 static void
 sync_cloth (LrgClothComponent *self)
@@ -254,6 +402,8 @@ sync_cloth (LrgClothComponent *self)
 	{
 		lrg_cloth_reset (self->cloth);
 		self->placed = TRUE;
+		if (self->past != NULL)
+			put_back (self);
 	}
 }
 
@@ -279,8 +429,24 @@ lrg_cloth_component_fixed_update (LrgComponent *component,
 		physics = lrg_world3d_get_physics (world);
 	if (lrg_cloth_get_dynamics_world (self->cloth) != physics)
 		lrg_cloth_set_dynamics_world (self->cloth, physics, self->collision_mask);
+	/* people with flesh are met by their skin and not by their hard shapes */
+	if (self->collide_physics && world != NULL)
+		_lrg_flesh_component_hold_cloth (world, self->cloth, step);
 	lrg_cloth_step (self->cloth, step);
 	self->sim_version++;
+}
+
+/* people have moved on since the step */
+static void
+lrg_cloth_component_late_update (LrgComponent *component,
+                                 gfloat        delta)
+{
+	LrgClothComponent *self = LRG_CLOTH_COMPONENT (component);
+	LrgWorld3D        *world = lrg_component_get_world3d (component);
+
+	(void) delta;
+	if (self->collide_physics && self->placed && !self->grid_dirty && world != NULL && _lrg_flesh_component_push_cloth (world, self->cloth))
+		self->sim_version++;
 }
 
 /* Wet, dirty and charred cloth looks so by corner, when the condition3d beside it is
@@ -331,6 +497,43 @@ tint (LrgClothComponent *self,
 	self->tinted = any;
 }
 
+/* What it is drawn with: NULL, as ever, unless somebody says how rough it is or gives a
+ * material, or the part "soft" is on. */
+static LrgMaterial *
+find_material (LrgClothComponent *self,
+               LrgEntity3D       *entity)
+{
+	const guint now = lrg_substance_parts_get_generation ();
+	gfloat      rough = self->f[F_ROUGHNESS], sheen = self->f[F_SHEEN], had[4];
+
+	if (self->material != NULL)
+		return self->material;
+	if (self->parts_seen != now)
+	{
+		self->parts_seen = now;
+		self->matt = lrg_substance_part_is_on (G_OBJECT (entity), "soft");
+	}
+	if (rough < 0.0f && sheen < 0.0f && !self->matt)
+		return NULL;
+	rough = rough >= 0.0f ? rough : MATT;
+	sheen = sheen >= 0.0f ? sheen : self->matt ? MATT_SHEEN : 0.0f;
+	if (self->own == NULL)
+	{
+		self->own = lrg_material_new ();
+		lrg_material_set_metallic (self->own, 0.0f);
+		lrg_material_set_double_sided (self->own, TRUE);
+		lrg_material_set_cull_mode (self->own, LRG_MATERIAL_CULL_NONE);
+	}
+	if (lrg_material_get_roughness (self->own) != rough)
+		lrg_material_set_roughness (self->own, rough);
+	if (lrg_material_get_sheen (self->own) != sheen)
+		lrg_material_set_sheen (self->own, sheen);
+	lrg_material_get_base_color (self->own, had);
+	if (memcmp (had, self->f + F_COLOR_R, sizeof had) != 0)
+		lrg_material_set_base_color (self->own, self->f[F_COLOR_R], self->f[F_COLOR_G], self->f[F_COLOR_B], self->f[F_COLOR_A]);
+	return self->own;
+}
+
 static void
 lrg_cloth_component_collect_render (LrgComponent  *component,
                                     LrgRenderList *list)
@@ -373,6 +576,9 @@ lrg_cloth_component_collect_render (LrgComponent  *component,
 	item.color[1] = self->f[F_COLOR_G];
 	item.color[2] = self->f[F_COLOR_B];
 	item.color[3] = self->f[F_COLOR_A];
+	item.material = find_material (self, entity);
+	if (item.material != NULL && self->material != NULL)
+		lrg_material_get_base_color (self->material, item.color);
 	flags = LRG_RENDER_ITEM_FLAG_DOUBLE_SIDED | LRG_RENDER_ITEM_FLAG_RECEIVE_SHADOW;
 	if (self->cast_shadows)
 		flags |= LRG_RENDER_ITEM_FLAG_CAST_SHADOW;
@@ -427,6 +633,8 @@ lrg_cloth_component_dispose (GObject *object)
 	LrgClothComponent *self = LRG_CLOTH_COMPONENT (object);
 
 	g_clear_object (&self->mesh);
+	g_clear_object (&self->material);
+	g_clear_object (&self->own);
 	g_clear_object (&self->skeleton);
 	if (self->cloth != NULL)
 		lrg_cloth_set_dynamics_world (self->cloth, NULL, 0);
@@ -440,6 +648,8 @@ lrg_cloth_component_finalize (GObject *object)
 	LrgClothComponent *self = LRG_CLOTH_COMPONENT (object);
 
 	g_clear_object (&self->cloth);
+	g_free (self->save_id);
+	g_free (self->past);
 
 	G_OBJECT_CLASS (lrg_cloth_component_parent_class)->finalize (object);
 }
@@ -558,6 +768,10 @@ lrg_cloth_component_set_property (GObject      *object,
 			g_object_notify_by_pspec (object, pspec);
 		}
 		break;
+	case PROP_MATERIAL:
+		if (g_set_object (&self->material, g_value_get_object (value)))
+			g_object_notify_by_pspec (object, pspec);
+		break;
 	case PROP_SKELETON:
 		lrg_cloth_component_set_skeleton (self, g_value_get_object (value));
 		break;
@@ -614,6 +828,9 @@ lrg_cloth_component_get_property (GObject    *object,
 	case PROP_LAYER:
 		g_value_set_int (value, self->layer);
 		break;
+	case PROP_MATERIAL:
+		g_value_set_object (value, self->material);
+		break;
 	case PROP_SKELETON:
 		g_value_set_object (value, self->skeleton);
 		break;
@@ -646,6 +863,7 @@ lrg_cloth_component_class_init (LrgClothComponentClass *klass)
 	object_class->set_property = lrg_cloth_component_set_property;
 	object_class->get_property = lrg_cloth_component_get_property;
 	component_class->fixed_update = lrg_cloth_component_fixed_update;
+	component_class->late_update = lrg_cloth_component_late_update;
 	component_class->collect_render = lrg_cloth_component_collect_render;
 	component_class->get_bounds = lrg_cloth_component_get_bounds;
 	component_class->world_exited = lrg_cloth_component_world_exited;
@@ -812,6 +1030,36 @@ lrg_cloth_component_class_init (LrgClothComponentClass *klass)
 	properties[PROP_COLOR_A] = float_spec ("color-a", "Alpha", 0.0f, 1.0f, 1.0f);
 
 	/**
+	 * LrgClothComponent:roughness:
+	 *
+	 * How rough it looks: 0 a mirror, 1 as matt as can be; -1: as everything without a
+	 * material does, and like matt yarn (0.9) where the part "soft" is on.
+	 *
+	 * Since: 0.40
+	 */
+	properties[PROP_ROUGHNESS] = float_spec ("roughness", "How rough it looks; -1: by itself", -1.0f, 1.0f, -1.0f);
+
+	/**
+	 * LrgClothComponent:sheen:
+	 *
+	 * How much its nap shines when one looks along it; -1: none, and a little (0.12) where
+	 * the part "soft" is on.
+	 *
+	 * Since: 0.40
+	 */
+	properties[PROP_SHEEN] = float_spec ("sheen", "Shine of its nap; -1: by itself", -1.0f, 1.0f, -1.0f);
+
+	/**
+	 * LrgClothComponent:material:
+	 *
+	 * What it is drawn with in place of its colour, roughness and sheen, or %NULL.
+	 *
+	 * Since: 0.40
+	 */
+	properties[PROP_MATERIAL] =
+		g_param_spec_object ("material", NULL, "What it is drawn with", LRG_TYPE_MATERIAL, rw);
+
+	/**
 	 * LrgClothComponent:collide-physics:
 	 *
 	 * Collide with the bodies of the world's #LrgDynamicsWorld
@@ -888,6 +1136,9 @@ lrg_cloth_component_init (LrgClothComponent *self)
 	self->f[F_COLOR_G] = 0.15f;
 	self->f[F_COLOR_B] = 0.15f;
 	self->f[F_COLOR_A] = 1.0f;
+	self->f[F_ROUGHNESS] = -1.0f;
+	self->f[F_SHEEN] = -1.0f;
+	self->parts_seen = G_MAXUINT;
 	self->collide_physics = TRUE;
 	self->collision_mask = G_MAXUINT32;
 	self->cast_shadows = TRUE;
@@ -1008,6 +1259,7 @@ void
 lrg_cloth_component_reset (LrgClothComponent *self)
 {
 	g_return_if_fail (LRG_IS_CLOTH_COMPONENT (self));
+	g_clear_pointer (&self->past, g_free);
 	self->placed = FALSE;
 	sync_cloth (self);
 	self->sim_version++;

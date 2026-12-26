@@ -34,6 +34,13 @@ typedef struct
 
 typedef struct
 {
+	const gchar *name;           /* for people: "Pillow of down, 600 g" */
+	const gchar *material;
+	const gchar *settings;       /* "mass=600 g; shape=pillow" */
+} SubstanceTestPreset;
+
+typedef struct
+{
 	const gchar          *name;
 	const gchar          *title;
 	const gchar          *meaning;
@@ -42,6 +49,8 @@ typedef struct
 	GDestroyNotify        destroy;
 	gboolean              of_engine;     /* may run on any thread; one of a game may not */
 	GPtrArray            *options;       /* SubstanceTestOption */
+	const gchar          *group;
+	GPtrArray            *presets;       /* SubstanceTestPreset */
 } SubstanceTestKind;
 
 G_GNUC_INTERNAL
@@ -129,5 +138,8 @@ G_GNUC_INTERNAL
 void _lrg_substance_bench_register_tests (void);
 G_GNUC_INTERNAL
 void _lrg_substance_bench_register_time (void);
+/* the group "soft": ../soft/lrg-soft-bench.c */
+G_GNUC_INTERNAL
+void _lrg_soft_bench_register (void);
 
 G_END_DECLS

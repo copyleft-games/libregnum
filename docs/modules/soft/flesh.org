@@ -188,6 +188,16 @@ Where physics has the bones flesh is worked out in full, seen or not: whom it ho
 - /The belly/ goes up and down with 3.6 Hz; 4 to 6 is what all of a standing body does.
 - /A landing from 0.30 m/ is 33.1 N/kg, a hair beyond its bound.
 
+** Cloth and hair on it
+:PROPERTIES:
+:CUSTOM_ID: flesh-skin
+:END:
+A =cloth3d= that comes near somebody with =flesh3d= lies on the outermost skin or clothes, moved by the bones and the flesh, and not on the hard shapes of the ragdoll. Each corner of the cloth goes by the nearest place there, keeps its thickness from it, is taken along by friction, and stays on the side where it was when a limb moves by more than its own thickness in a step. In a blow that throws somebody over, a sheet of 442 corners that lay on them came 1.0 mm nearer than it is thick at worst (=tests/test-skin-ground.c=).
+
+[[file:../groom/index.org::#groom-motion][Hair that swings]] grows from the moved skin and lies on it, on collar and shoulders too, and on a pillow or a floor where the head is laid on one.
+
+It costs about 2 ms a step for a blanket of 33 by 33 corners on one person, nothing for cloth and people that are farther apart than 2 m, and nothing where =flesh= is off: cloth and hair are then the same to the last bit as without the component.
+
 ** Limits
 :PROPERTIES:
 :CUSTOM_ID: flesh-limits
@@ -196,7 +206,8 @@ Where physics has the bones flesh is worked out in full, seen or not: whom it ho
 - One's own arm does not press one's own belly, nor one thigh the other; the hand of somebody else does when it is a body in physics or a presser.
 - Joints and cushions are not solved together. That is why the step above has to be thrown away now and then; one solver for both is open.
 - Skin is no layer of its own: a dent is a little wider in life.
-- A =cloth3d= lies on the hard shapes of the body and not on moved skin. Clothes that are a part of the person go with it.
-- Strands that swing ([[file:../groom/index.org::#groom-motion][the part =strands=]]) grow where the skin was made; the cards of a beard go along.
+- Cloth lies on flesh and does not press it: a blanket of lead makes no dent. Between two corners of a cloth something thinner than its grid may show through; 2 to 3 cm from corner to corner is fine enough for a body.
+- Cloth over somebody who lies on a =cushion3d= belongs to the cushion wherever the skin beside it looks down. It stays as large as it is, but may slide off sideways more easily than in life.
+- Eyes and teeth, and hair that is cards, are nothing that cloth lies on.
 - Columns stand 4 to 6 cm apart: what is thinner than that, a rope, may lie between two of them. Something round is met exactly where it is a ball, else by a plane for each column.
 - A person whose mesh is fat already needs =swell= 0 and the right =body-mass=.

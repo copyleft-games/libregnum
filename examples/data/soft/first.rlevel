@@ -1,0 +1,49 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# first.rlevel - docs/modules/soft/start.org, examples/bedroom.c
+#
+# Copyright 2026 Ben Doty
+#
+# A sack swings into somebody with long hair, who stumbles back onto a bed.
+type: level
+name: first
+default_view: 3d
+materials: {soft: on, living: on, flesh: on, strands: on, weight: on, friction: on}
+environment:
+  sky: {source: gradient, zenith: [0.52, 0.66, 0.86], horizon: [0.86, 0.88, 0.89], ground: [0.52, 0.49, 0.45]}
+  ibl: {enabled: true}
+nodes:
+  - name: Camera
+    transform: {location: [1.7, 1.75, 3.3], rotation: [-0.22, 0.62, 0]}
+    visual: {kind: camera, params: {fov: 45}}
+  - name: Sun
+    transform: {location: [0, 5, 0], rotation: [-0.9, 0.7, 0]}
+    visual: {kind: light, params: {light_type: directional, intensity: 1.6, cast_shadows: true}}
+  - name: Floor
+    transform: {location: [0, -0.1, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.42, 0.29, 0.18, 1], roughness: 0.7}, params: {size_x: 8, size_y: 0.2, size_z: 8}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [4, 0.1, 4]}]}
+    components: [{type: weight3d, props: {made-of: oak}}]
+  - name: Bedstead
+    transform: {location: [-0.95, 0.14, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.30, 0.20, 0.12, 1], roughness: 0.6}, params: {size_x: 1.24, size_y: 0.28, size_z: 1.94}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.62, 0.14, 0.97]}]}
+  - name: Mattress
+    transform: {location: [-0.95, 0.38, 0]}
+    components:
+      - {type: mesh-renderer, props: {color-r: 0.66, color-g: 0.67, color-b: 0.70, roughness: 0.92}}
+      - {type: cushion3d, props: {shape: box, layers: "springs 0.14, seat-foam 0.04, wool-filling", size-x: 1.2, size-y: 0.2, size-z: 1.9, held: bottom, cell: 0.24}}
+  - name: Pillow
+    transform: {location: [-1.22, 0.58, 0]}
+    components:
+      - {type: mesh-renderer, props: {color-r: 0.55, color-g: 0.62, color-b: 0.72, roughness: 0.92}}
+      - {type: cushion3d, props: {filling: down, mass: 0.6, size-x: 0.46, size-y: 0.18, size-z: 0.66, cell: 0.16}}
+  - name: Robin
+    components:
+      - {type: person3d, props: {person-path: robin.person.yaml, body-mass: 68}}
+      - {type: living3d, props: {female: 0.5, rises: false}}
+      - {type: flesh3d, props: {female: 0.5}}
+  - name: Sack
+    transform: {location: [1.97, 2.15, 0], rotation: [0, 0, 1.047]}
+    visual: {kind: primitive, primitive: cylinder, material: {color: [0.45, 0.16, 0.10, 1], roughness: 0.85}, params: {radius: 0.15, height: 0.7}}
+    physics: {body: dynamic, mass: 14, shapes: [{kind: capsule, radius: 0.15, half_height: 0.2}]}
+    components: [{type: joint3d, props: {kind: point, anchor-y: 1.7}}]

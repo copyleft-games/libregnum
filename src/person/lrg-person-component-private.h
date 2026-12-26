@@ -76,5 +76,8 @@ void          _lrg_person_component_set_skin          (LrgPersonComponent       
 /* the component that draws them; nullable */
 G_GNUC_INTERNAL
 LrgSkinnedModelComponent *_lrg_person_component_get_model (LrgPersonComponent *self);
+/* the hair of their own that swings; nullable */
+G_GNUC_INTERNAL
+struct _PersonHair       *_lrg_person_component_get_hair  (LrgPersonComponent *self);
 
 G_END_DECLS

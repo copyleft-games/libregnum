@@ -261,7 +261,7 @@ find_option (const gchar *name)
 
 		return _lrg_substance_test_find_option (_lrg_substance_test_find_kind (kind), dot + 1);
 	}
-	all = lrg_substance_test_list_kinds ();
+	all = lrg_substance_test_list_group (NULL);
 	for (i = 0; all[i] != NULL; i++)
 	{
 		const SubstanceTestOption *option = _lrg_substance_test_find_option (_lrg_substance_test_find_kind (all[i]), name);
@@ -275,7 +275,7 @@ find_option (const gchar *name)
 static gchar *
 list_options (void)
 {
-	g_auto(GStrv)       all = lrg_substance_test_list_kinds ();
+	g_auto(GStrv)       all = lrg_substance_test_list_group (NULL);
 	g_autoptr(GString)  text = g_string_new (NULL);
 	g_autoptr(GHashTable) told = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
 	guint               i;
@@ -357,6 +357,57 @@ lrg_substance_bench_set (LrgSubstanceBench  *self,
 		return FALSE;
 	g_hash_table_replace (self->said, g_strdup (option), g_strdup (value));
 	return TRUE;
+}
+
+LrgSubstance *
+lrg_substance_bench_use_preset (LrgSubstanceBench  *self,
+                                const gchar        *kind,
+                                const gchar        *preset,
+                                GError            **error)
+{
+	const gchar   *material;
+	const gchar   *settings;
+	g_auto(GStrv)  all = NULL;
+	g_auto(GStrv)  options = NULL;
+	LrgSubstance  *substance;
+	guint          i;
+
+	g_return_val_if_fail (LRG_IS_SUBSTANCE_BENCH (self) && kind != NULL && preset != NULL, NULL);
+	g_return_val_if_fail (error == NULL || *error == NULL, NULL);
+	settings = lrg_substance_test_describe_preset (kind, preset, &material);
+	if (settings == NULL)
+	{
+		g_auto(GStrv)     known = lrg_substance_test_list_presets (kind);
+		g_autofree gchar *names = g_strjoinv ("; ", known);
+
+		g_set_error (error, LRG_SUBSTANCE_ERROR, LRG_SUBSTANCE_ERROR_NOT_FOUND, "\"%s\" has no preset \"%s\"; there are: %s", kind, preset, *names != '\0' ? names : "none");
+		return NULL;
+	}
+	substance = lrg_substance_library_get (lrg_substance_library_get_default (), material, error);
+	if (substance == NULL)
+		return NULL;
+	/* what it does not name is as usual */
+	options = lrg_substance_test_list_options (kind);
+	for (i = 0; options[i] != NULL; i++)
+	{
+		g_autofree gchar *own = g_strdup_printf ("%s.%s", kind, options[i]);
+
+		g_hash_table_remove (self->said, own);
+	}
+	all = g_strsplit (settings, ";", -1);
+	for (i = 0; all[i] != NULL; i++)
+	{
+		gchar            *equals = strchr (all[i], '=');
+		g_autofree gchar *own = NULL;
+
+		if (equals == NULL)
+			continue;
+		*equals = '\0';
+		own = g_strdup_printf ("%s.%s", kind, g_strstrip (all[i]));
+		if (!lrg_substance_bench_set (self, own, g_strstrip (equals + 1), error))
+			return NULL;
+	}
+	return substance;
 }
 
 /* what was said of it: for this test alone first */
@@ -491,7 +542,7 @@ lrg_substance_bench_run (LrgSubstanceBench  *self,
 		return NULL;
 	if (_lrg_substance_test_find_kind (kind) == NULL)
 	{
-		g_auto(GStrv)     all = lrg_substance_test_list_kinds ();
+		g_auto(GStrv)     all = lrg_substance_test_list_group (NULL);
 		g_autofree gchar *names = g_strjoinv (", ", all);
 
 		g_set_error (error, LRG_SUBSTANCE_ERROR, LRG_SUBSTANCE_ERROR_NOT_FOUND, "there is no test \"%s\"; there are %s", kind, names);

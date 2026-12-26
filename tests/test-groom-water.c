@@ -230,6 +230,76 @@ test_level (void)
 	}
 }
 
+/* a wet dog in a save, with the weight of the water once and not twice */
+static void
+test_save (void)
+{
+	const gfloat              at[3] = { 0.0f, 0.0f, 0.0f };
+	LrgWorld3D               *worlds[2];
+	LrgCoatWaterComponent    *wet[2];
+	LrgWeightComponent       *weight[2];
+	g_autoptr(LrgSaveContext) out = lrg_save_context_new_for_save (), in = NULL;
+	g_autoptr(GError)         error = NULL;
+	g_autofree gchar         *text = NULL;
+	LrgCoatTotals             a, b;
+	gdouble                   load = 0.0;
+	guint                     w, i;
+
+	for (w = 0; w < 2; w++)
+	{
+		g_autoptr(LrgEntity3D)              dog = lrg_entity3d_new_with_name ("Dog");
+		g_autoptr(LrgMeshData)              back = new_back ();
+		g_autoptr(LrgMeshRendererComponent) body = lrg_mesh_renderer_component_new_mesh_data (back);
+
+		worlds[w] = lrg_world3d_new ();
+		wet[w] = lrg_coat_water_component_new ("dog-coat");
+		weight[w] = (LrgWeightComponent *) g_object_new (LRG_TYPE_WEIGHT_COMPONENT, NULL);
+		lrg_substance_parts_set (lrg_substance_parts_ensure (G_OBJECT (worlds[w])), "coats", LRG_SUBSTANCE_SWITCH_ON);
+		lrg_entity3d_add_component (dog, LRG_COMPONENT (body));
+		lrg_entity3d_add_component (dog, LRG_COMPONENT (wet[w]));
+		lrg_entity3d_add_component (dog, LRG_COMPONENT (weight[w]));
+		lrg_world3d_add_entity (worlds[w], dog);
+	}
+	for (i = 0; i < 10; i++)
+		lrg_world3d_step (worlds[0], 1.0f / 30.0f);
+	g_assert_cmpfloat (lrg_coat_water_component_splash (wet[0], at, 0.2, 0.3, 4.0), >, 0.2);
+	for (i = 0; i < 30; i++)
+		lrg_world3d_step (worlds[0], 1.0f / 30.0f);
+	g_assert_nonnull (lrg_saveable_get_save_id (LRG_SAVEABLE (wet[0])));
+	lrg_save_context_begin_section (out, "coat");
+	g_assert_true (lrg_saveable_save (LRG_SAVEABLE (wet[0]), out, &error));
+	lrg_save_context_end_section (out);
+	lrg_save_context_begin_section (out, "weight");
+	g_assert_true (lrg_saveable_save (LRG_SAVEABLE (weight[0]), out, &error));
+	lrg_save_context_end_section (out);
+	text = lrg_save_context_to_string (out, &error);
+	g_assert_no_error (error);
+	/* before the other one has a coat at all */
+	in = lrg_save_context_new_for_load (text, &error);
+	g_assert_no_error (error);
+	g_assert_true (lrg_save_context_enter_section (in, "coat"));
+	g_assert_true (lrg_saveable_load (LRG_SAVEABLE (wet[1]), in, &error));
+	lrg_save_context_leave_section (in);
+	g_assert_true (lrg_save_context_enter_section (in, "weight"));
+	g_assert_true (lrg_saveable_load (LRG_SAVEABLE (weight[1]), in, &error));
+	lrg_save_context_leave_section (in);
+	lrg_coat_water_get_totals (lrg_coat_water_component_get_water (wet[0]), &a);
+	g_assert_cmpfloat (a.mass, >, 0.05);
+	for (i = 0; i < 2; i++)
+		lrg_world3d_step (worlds[1], 1.0f / 30.0f);
+	g_assert_nonnull (lrg_coat_water_component_get_water (wet[1]));
+	lrg_coat_water_get_totals (lrg_coat_water_component_get_water (wet[1]), &b);
+	g_assert_cmpfloat_with_epsilon (a.mass, b.mass, 0.03 * a.mass);
+	g_object_get (weight[1], "load", &load, NULL);
+	g_assert_cmpfloat_with_epsilon (load, b.mass, 0.03 * a.mass);
+	for (w = 0; w < 2; w++)
+	{
+		g_object_unref (wet[w]);
+		g_object_unref (weight[w]);
+		g_object_unref (worlds[w]);
+	}
+}
+
 typedef struct
 {
 	LrgWorld3D         *world;
@@ -627,6 +697,7 @@ main (int    argc,
 	}
 	g_test_add_func ("/groom-water/mesh", test_mesh);
 	g_test_add_func ("/groom-water/level", test_level);
+	g_test_add_func ("/groom-water/save", test_save);
 	g_test_add_func ("/groom-water/gpu/wet", test_gpu_wet);
 	g_test_add_func ("/groom-water/gpu/patch", test_gpu_patch);
 	g_test_add_func ("/groom-water/gpu/skin", test_gpu_skin);

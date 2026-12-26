@@ -8,6 +8,8 @@
 
 What bends springs back, by what it is made of: rods, strands, springs, cushions, balls. One solver for all of it. Since 0.40. [[file:research.org][What was compared, and why this]].
 
+Never used it? [[file:start.org][Soft things from zero]]: a bed, a pillow and somebody who is knocked onto them, in ten minutes.
+
 Off until =soft= is [[file:../substance/parts.org][switched on]] for a project, a level or a thing. Off, nothing is made and a level gives the same to the bit. The classes themselves are for code that calls them and need no switch.
 
 ** In a level
@@ -112,7 +114,22 @@ pillow.material = "soft-foam"
 
 =lrg_inflatable_component_inflate()=, =_puncture()=, =_patch()= and =_repair()=; the signal =burst=. How all this is worked out, from where, and what is guessed: [[file:fillings.org][fillings, covers and gas]]. =examples/cushions= shows it.
 
-A =cloth3d= joins soft things by itself: a blanket lies on the mattress below it once both say =soft=. There is no rope in levels yet; one that code makes joins by =lrg_soft_world_add_rope()=.
+A =cloth3d= joins soft things by itself: a blanket lies on the mattress below it once both say =soft=. A pillow that rips shows the slit as a dark gap, as long as it is and as wide as what trickles out goes by; =lrg_cushion_component_sew()= closes it.
+
+On a person with [[file:flesh.org][flesh]] cloth lies on the skin as it stands at the moment; elsewhere on the hard shapes of the body. Where =soft= is on, cloth is drawn as cloth: =roughness= 0.9 and a =sheen= of 0.12 where these are left at -1; a =material= of its own goes before both.
+
+=rope3d= (=LrgRopeComponent=): a rope between two things, or a thing and the level, that lies on soft things and presses them.
+
+| Property | Default | |
+|----------+---------+-|
+| =material= | | a name; empty: what its entity says it is made of |
+| =from-x= ..., =to-x= ... | | in the space of its entity; the end in that of the target |
+| =target-guid= | | what holds its end; empty: the level |
+| =length=, =radius= | | m; 0.008 thick by half; length 0: a little more than its ends are apart |
+| =segments=, =damping=, =friction=, =collides= | | as of =LrgRope= |
+| =tension= | | to be read |
+
+It pulls at nobody: it is a =LrgRope=, whose ends are taken along. What has to bear a load is a [[file:../substance/index.org][strap]]. =lrg_rope_component_get_rope()= is the rope, =lrg_rope_component_reset()= lays it anew. A rope that code makes joins by =lrg_soft_world_add_rope()=.
 
 Friction is that of the [[file:../substance/pairs.org][pair]] of both materials, where both say what they are made of; else 0.6 at rest and 0.5 sliding. From farther than =near= (10 m) of the camera a thing takes fewer steps.
 
@@ -204,6 +221,19 @@ In a level, =lrg_soft_world_get_for_level()= is the world that all share: what i
 :PROPERTIES:
 :CUSTOM_ID: soft-net
 :END:
+| Component | In a save | From a script | With several players |
+|-----------+-----------+---------------+----------------------|
+| =rod3d=, =spring3d=, =softbody3d= | yes | properties, signals | what stays (bent, snapped, dented) comes from the host by =LrgSoftNet= |
+| =cushion3d=, =inflatable3d= | yes, with what flew out | properties, signals | the same: rips, leaks, how flat it is |
+| =rope3d= | yes: where its points are | properties | each alone; nothing of it stays |
+| =cloth3d= | yes where =soft= is on: where it lies, at rest | properties | each alone |
+| =flesh3d= | yes | properties | looks only on a guest, after the bones of the host |
+| =living3d= | *not by itself*: the game keeps the bytes of =lrg_living_component_save()= | properties | the host works it out and sends the pose, or those bytes |
+| =coat-water3d= | yes, with what it weighs | properties | each alone; the bytes of =lrg_coat_water_save()= where it matters |
+| hair that swings (=groom3d=, a person) | no: it hangs as it was combed and comes to rest | properties of =groom3d= | each alone |
+
+"In a save" means that it is a [[file:../save/index.org][LrgSaveable]]: the game registers it with its save manager. A person's hair, clothes and flesh need the person first; a save that comes earlier waits for them.
+
 How a rod sways each player works out alone. What stays the host decides: =LrgSoftNet= tells what is bent, cut, snapped, dented, ripped, flattened or leaking and where a soft body came to rest, as bytes that the game sends. On a guest nothing stays bent and nothing snaps by itself.
 
 ** Costs
@@ -269,4 +299,4 @@ Making a cushion takes 7 to 12 ms once, a mattress some 45. Beds are for a few a
 :PROPERTIES:
 :CUSTOM_ID: soft-next
 :END:
-Open: tearing of bodies of one solid material, stiffness by direction (wood, muscle), sounds of rods and of =softbody3d=, compute shaders, a component for ropes.
+Open: tearing of bodies of one solid material, stiffness by direction (wood, muscle), sounds of rods and of =softbody3d=, compute shaders.

@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: measured-curve
+title: Polyurethane foam of 24.9 kg/m3, pressed between plates
+source: Li et al. 2023, BioResources 18(4), 7731, table 2
+note: >-
+  Read off three straight lines of the paper at 50 and at 70 %.
+test: cushion
+material: light-foam
+x: "pressed by, %"
+y: "pressure, kPa"
+points:
+  - [0, 0]
+  - [50, 2.09]
+  - [70, 8.4]

@@ -18,7 +18,10 @@
 #include "lrg-impact-private.h"
 #include "../destruction/lrg-destruction-material.h"
 #include "../destruction/lrg-destruction-world.h"
+#include "../person/lrg-living-component.h"
 #include "../physics/lrg-dynamics-private.h"
+#include "../physics/lrg-living-body.h"
+#include "../physics/lrg-ragdoll.h"
 #include "../substance/lrg-failure-component.h"
 #include "../substance/lrg-made-of.h"
 #include "../substance/lrg-substance-bridge.h"
@@ -307,6 +310,35 @@ add_blow (LrgContactSounds *self,
 	last->flush = self->flushes;
 }
 
+/* Both are parts of one person who is worked out by the part `living`: an arm that falls on
+ * its own side is flesh and cloth on flesh and cloth, and not two sticks. */
+static gboolean
+is_one_person (LrgContactSounds *self,
+               guint             a,
+               guint             b)
+{
+	g_autoptr(GPtrArray) people = NULL;
+	guint                i, k, n;
+
+	/* what has an entity of its own is a thing */
+	if (self->world == NULL || lrg_world3d_find_body_entity (self->world, a) != NULL || lrg_world3d_find_body_entity (self->world, b) != NULL)
+		return FALSE;
+	people = lrg_world3d_get_components_of_type (self->world, LRG_TYPE_LIVING_COMPONENT);
+	for (i = 0; i < people->len; i++)
+	{
+		LrgLivingBody *body = lrg_living_component_get_body (g_ptr_array_index (people, i));
+		LrgRagdoll    *ragdoll = body != NULL ? lrg_living_body_get_ragdoll (body) : NULL;
+		guint          both = 0;
+
+		n = ragdoll != NULL ? lrg_ragdoll_get_part_count (ragdoll) : 0;
+		for (k = 0; k < n; k++)
+			both |= (lrg_ragdoll_get_body (ragdoll, k) == a ? 1u : 0u) | (lrg_ragdoll_get_body (ragdoll, k) == b ? 2u : 0u);
+		if (both != 0)
+			return both == 3u;
+	}
+	return FALSE;
+}
+
 static void
 on_contact (LrgDynamicsWorld         *dynamics,
             const LrgDynamicsContact *contact,
@@ -343,6 +375,8 @@ on_contact (LrgDynamicsWorld         *dynamics,
 	/* before what they are is looked up: piles touch thousands of times */
 	if (!is_news (self, id, (mass_a > 0.0 && mass_b > 0.0 ? mass_a * mass_b / (mass_a + mass_b) : MAX (mass_a, mass_b)) *
 	              speed * speed, time))
+		return;
+	if (mass_a > 0.0 && mass_b > 0.0 && is_one_person (self, contact->body_a, contact->body_b))
 		return;
 	find_out (self, contact->body_a, &a);
 	find_out (self, contact->body_b, &b);

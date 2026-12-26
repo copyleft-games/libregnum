@@ -43,6 +43,11 @@ struct _LrgCushionComponent
 	guint        ripped;
 	LrgSoftFluff *fluff;
 	LrgEntity3D *flock;             /* that shows it; the world has it */
+	LrgEntity3D *slits;             /* that shows what is open; the world has it */
+	GArray      *slit_corners;      /* guint32, _lrg_soft_body_find_slits () */
+	GArray      *slit_shares;       /* gfloat */
+	guint        slits_seen;        /* what ripped until then */
+	gdouble      slits_long;
 	gboolean     sounds;
 	SoftHolder   holder;
 };
@@ -209,6 +214,15 @@ hide_flock (LrgCushionComponent *self)
 }
 
 static void
+hide_slits (LrgCushionComponent *self)
+{
+	if (self->slits != NULL && self->holder.bodies.world != NULL)
+		(void) lrg_world3d_remove_entity (self->holder.bodies.world, self->slits);
+	self->slits = NULL;
+	self->slits_long = 0.0;
+}
+
+static void
 ensure_fluff (LrgCushionComponent *self,
               const LrgStuff      *stuff)
 {
@@ -350,6 +364,86 @@ draw_flock (LrgCushionComponent *self)
 	lrg_mesh_renderer_component_set_mesh_data (LRG_MESH_RENDERER_COMPONENT (lrg_entity3d_get_component (self->flock, LRG_TYPE_MESH_RENDERER_COMPONENT)), mesh);
 }
 
+/* An open slit is a dark lens on the cover, as wide as what trickles out of it goes by. */
+static void
+draw_slits (LrgCushionComponent *self)
+{
+	const gfloat           lifted = 0.0025f;       /* m: so that the bent cover does not hide it */
+	g_autoptr(LrgMeshData) mesh = NULL;
+	g_autofree gfloat     *at = NULL, *normals = NULL;
+	g_autoptr(GArray)      faces = NULL;
+	const gfloat          *points, *ups;
+	gdouble                length;
+	guint                  ripped, n, i, k, c, h;
+
+	if (self->holder.body == NULL || self->holder.bodies.world == NULL)
+		return;
+	length = lrg_soft_body_get_hole (self->holder.body, &ripped);
+	if (length <= 0.0)
+	{
+		if (self->slits != NULL)
+			hide_slits (self);
+		return;
+	}
+	if (self->slits == NULL || ripped != self->slits_seen || length != self->slits_long)
+	{
+		if (self->slit_corners == NULL)
+		{
+			self->slit_corners = g_array_new (FALSE, FALSE, sizeof (guint32));
+			self->slit_shares = g_array_new (FALSE, FALSE, sizeof (gfloat));
+		}
+		(void) _lrg_soft_body_find_slits (self->holder.body, self->slit_corners, self->slit_shares);
+		self->slits_seen = ripped;
+		self->slits_long = length;
+	}
+	else if (lrg_soft_thing_is_asleep (LRG_SOFT_THING (self->holder.body)))
+		return;
+	if (self->slits == NULL)
+	{
+		g_autoptr(LrgEntity3D)              entity = lrg_entity3d_new_with_name ("slits");
+		g_autoptr(LrgMeshRendererComponent) renderer = lrg_mesh_renderer_component_new ();
+
+		g_object_set (renderer, "color-r", 0.03f, "color-g", 0.028f, "color-b", 0.026f, "roughness", 1.0f, NULL);
+		(void) lrg_entity3d_add_component (entity, LRG_COMPONENT (renderer));
+		lrg_world3d_add_entity (self->holder.bodies.world, entity);
+		self->slits = entity;
+	}
+	points = lrg_soft_thing_get_points (LRG_SOFT_THING (self->holder.body), NULL);
+	ups = lrg_soft_body_get_normals (self->holder.body, NULL);
+	n = self->slit_corners->len / 3u;
+	at = g_new0 (gfloat, 3 * (gsize) n);
+	normals = g_new0 (gfloat, 3 * (gsize) n);
+	faces = g_array_new (FALSE, FALSE, sizeof (guint32));
+	for (i = 0; i < n; i++)
+	{
+		for (c = 0; c < 3; c++)
+			for (k = 0; k < 3; k++)
+			{
+				const guint32 corner = g_array_index (self->slit_corners, guint32, 3 * i + c);
+				const gfloat  share = g_array_index (self->slit_shares, gfloat, 3 * i + c);
+
+				normals[3 * i + k] += share * ups[3 * corner + k];
+				at[3 * i + k] += share * points[3 * corner + k];
+			}
+		for (k = 0; k < 3; k++)
+			at[3 * i + k] += lifted * normals[3 * i + k];
+	}
+	for (h = 0; h + SOFT_SLIT < n; h += SOFT_SLIT)
+		for (i = 0; i + 1u < SOFT_SLIT && (h / SOFT_SLIT + 1u) % SOFT_ACROSS != 0; i++)
+		{
+			const guint32 a = h + i, b = a + 1u, d = a + SOFT_SLIT, e = d + 1u;
+			/* from both sides: which one is outside goes by the cover */
+			const guint32 own[12] = { a, b, e, a, e, d, a, e, b, a, d, e };
+
+			g_array_append_vals (faces, own, 12);
+		}
+	mesh = lrg_mesh_data_new ();
+	(void) lrg_mesh_data_set_positions (mesh, at, 3 * n);
+	(void) lrg_mesh_data_set_normals (mesh, normals, 3 * n);
+	(void) lrg_mesh_data_set_indices (mesh, (const guint32 *) (gpointer) faces->data, faces->len);
+	lrg_mesh_renderer_component_set_mesh_data (LRG_MESH_RENDERER_COMPONENT (lrg_entity3d_get_component (self->slits, LRG_TYPE_MESH_RENDERER_COMPONENT)), mesh);
+}
+
 static void
 write_more (LrgComponent   *component,
             LrgStateBuffer *buffer)
@@ -447,6 +541,7 @@ lrg_cushion_component_repair (LrgCushionComponent *self)
 	g_return_if_fail (LRG_IS_CUSHION_COMPONENT (self));
 	_lrg_soft_holder_renew (&self->holder);
 	hide_flock (self);
+	hide_slits (self);
 	g_clear_object (&self->fluff);
 }
 
@@ -554,6 +649,7 @@ lrg_cushion_component_late_update (LrgComponent *component,
 	(void) delta;
 	_lrg_soft_holder_draw (&self->holder);
 	draw_flock (self);
+	draw_slits (self);
 }
 
 static void
@@ -570,6 +666,7 @@ lrg_cushion_component_world_exited (LrgComponent *component,
 	LrgCushionComponent *self = LRG_CUSHION_COMPONENT (component);
 
 	hide_flock (self);
+	hide_slits (self);
 	_lrg_soft_holder_leave (&self->holder, world);
 }
 
@@ -713,6 +810,8 @@ lrg_cushion_component_finalize (GObject *object)
 	g_free (self->layers);
 	g_free (self->spring_material);
 	g_clear_object (&self->fluff);
+	g_clear_pointer (&self->slit_corners, g_array_unref);
+	g_clear_pointer (&self->slit_shares, g_array_unref);
 	G_OBJECT_CLASS (lrg_cushion_component_parent_class)->finalize (object);
 }
 

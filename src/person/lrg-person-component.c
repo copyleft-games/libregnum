@@ -2594,3 +2594,9 @@ _lrg_person_component_get_model (LrgPersonComponent *self)
 {
 	return self->model;
 }
+
+PersonHair *
+_lrg_person_component_get_hair (LrgPersonComponent *self)
+{
+	return self->hair;
+}

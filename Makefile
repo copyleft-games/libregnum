@@ -759,6 +759,7 @@ PUBLIC_HEADERS := \
 	src/soft/lrg-soft-level.h \
 	src/soft/lrg-soft-net.h \
 	src/soft/lrg-rod-component.h \
+	src/soft/lrg-rope-component.h \
 	src/soft/lrg-spring-component.h \
 	src/soft/lrg-soft-body-component.h \
 	src/soft/lrg-soft-fluff.h \
@@ -1854,6 +1855,7 @@ SOURCES := \
 	src/person/lrg-person.c \
 	src/person/lrg-person-component.c \
 	src/person/lrg-person-hair.c \
+	src/person/lrg-person-skin.c \
 	src/person/lrg-living-component.c \
 	src/person/lrg-flesh-component.c \
 	src/person/lrg-person-limp.c \
@@ -2020,6 +2022,7 @@ SOURCES := \
 	src/soft/lrg-soft-chain.c \
 	src/soft/lrg-soft-rods.c \
 	src/soft/lrg-soft-cage.c \
+	src/soft/lrg-soft-bench.c \
 	src/soft/lrg-soft-body.c \
 	src/soft/lrg-soft-world.c \
 	src/soft/lrg-soft-spring.c \
@@ -2028,6 +2031,7 @@ SOURCES := \
 	src/soft/lrg-soft-level.c \
 	src/soft/lrg-soft-net.c \
 	src/soft/lrg-rod-component.c \
+	src/soft/lrg-rope-component.c \
 	src/soft/lrg-spring-component.c \
 	src/soft/lrg-soft-body-component.c \
 	src/soft/lrg-soft-fluff.c \
