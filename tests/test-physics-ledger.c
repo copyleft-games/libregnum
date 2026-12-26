@@ -43,9 +43,6 @@
  *    about axes that are not said.  Here it counts for as much as it could have done: its size by
  *    that of the turning.  Would do: lrg_living_body_get_work (self), J since it was made;
  *  - what flesh3d has strained and moving beside the bones: it is not in the books.
- *
- * And what it says is not always so: lrg_soft_thing_get_energy() counts filling that is pressed
- * beyond 0.6 as if it had pushed that hard from the start.  See find_too_much().
  */
 
 #include "lrg-soft-test.h"
@@ -66,7 +63,6 @@
 typedef struct
 {
 	gdouble moving, high, strained;
-	gdouble too_much;             /* J that the library says are strained and are not */
 	gdouble p[3], spin[3];
 	gdouble size, spin_size;      /* the same without signs */
 	gdouble mass;
@@ -197,57 +193,6 @@ add_body (Sum              *sum,
 	sum->lowest = MIN (sum->lowest, low[1]);
 }
 
-/* What a filling of cube @cell pushes with, Pa: as _lrg_soft_stuffed_ask () of lrg-soft-stuffed.c,
- * without what it adds for the slope. */
-static gdouble
-ask_filling (const SoftStuffed *in,
-             guint              cell,
-             gdouble            strain,
-             gdouble            pressed)
-{
-	const gfloat *table = in->table + SOFT_TABLE * cell;
-	const gdouble way = CLAMP (in->way[cell] + (pressed - in->last[cell]) / (SOFT_TURNS_IN * MAX (1.0 - in->last[cell], 0.05)), -1.0, 1.0);
-	gdouble       push[2];
-	guint         i;
-
-	for (i = 0; i < 2; i++)
-	{
-		const gdouble at = i == 0 ? strain : pressed;
-		const guint   j = (guint) CLAMP ((at - SOFT_TABLE_LOW) / SOFT_TABLE_STEP, 0.0, SOFT_TABLE - 1.001);
-
-		push[i] = table[j] + ((gdouble) table[j + 1u] - table[j]) * ((at - SOFT_TABLE_LOW) / SOFT_TABLE_STEP - j);
-	}
-	if (pressed > 0.6 && pressed > strain)
-		push[0] = MAX (push[0], push[1] - table[(guint) ((0.6 - SOFT_TABLE_LOW) / SOFT_TABLE_STEP + 0.5)]);
-	if (strain < 0.0)
-		push[0] = MIN (push[0], in->soft[cell] * strain);
-	return push[0] <= 0.0 ? push[0] : push[0] * (1.0 - 0.5 * in->loss[cell] * (1.0 - way));
-}
-
-/* _lrg_soft_stuffed_measure_energy () goes along the curve from nothing to where the filling is now,
- * and asks at each place what it pushes there while it is pressed as far as it is NOW.  Beyond
- * 0.6 that is the push of the end for all of the way, so it says more than ever went in: 463 J
- * where a person who fell had brought 436.  What it can give back is the push at each place when it
- * is pressed that far.  This is the difference; once the library has it right, take this out. */
-static gdouble
-find_too_much (const struct _LrgSoftBody *body)
-{
-	const SoftStuffed *in = body->stuffed;
-	const gdouble      cube = pow (body->size, 3.0);
-	gdouble            all = 0.0;
-	guint              c, i;
-
-	for (c = 0; in != NULL && c < body->n_cells; c++)
-	{
-		const gdouble step = (in->last[c] + body->set[6 * c] + body->set[6 * c + 1] + body->set[6 * c + 2]) / 8.0;
-
-		for (i = 0; i <= 8; i++)
-			all += (i == 0 || i == 8 ? 0.5 : 1.0) * step * cube * body->solid[c] *
-			       (ask_filling (in, c, step * i, in->last[c]) - ask_filling (in, c, step * i, MIN (step * i, in->last[c])));
-	}
-	return all;
-}
-
 static void
 add_thing (Sum          *sum,
            LrgSoftThing *thing,
@@ -263,10 +208,7 @@ add_thing (Sum          *sum,
 	if (LRG_IS_SOFT_BODY (thing))
 	{
 		const struct _LrgSoftBody *body = (gpointer) thing;
-		const gdouble              too_much = find_too_much (body);
 
-		sum->strained -= too_much;
-		sum->too_much += too_much;
 		for (i = 0; i < body->n; i++)
 			add_point (sum, body->mass[i], body->x + 3 * i, body->v + 3 * i, gravity);
 	}
@@ -518,26 +460,13 @@ typedef struct
  * penetration-slop of LrgContactSolver lets it. */
 static const Known known[] = {
 	{ "ball on block", "overlap", 0.01782 },
-	{ "ball on soft block", "energy", 2.046 },
-	{ "ball on soft block", "overlap", 0.04836 },
-	{ "ball on cloth over a box", "overlap", 0.01177 },
-	{ "limp on mattress", "energy said", 119.1 },
 	{ "limp on mattress", "overlap", 0.02065 },
-	{ "limp, 2.5 cm under it", "energy", 11 },
-	{ "limp, 2.5 cm under it", "energy said", 159.9 },
 	{ "limp, 2.5 cm under it", "overlap", 0.0211 },
-	{ "limp, 3 cm under it", "energy", 8.62 },
-	{ "limp, 3 cm under it", "energy said", 112.4 },
 	{ "limp, 3 cm under it", "overlap", 0.01905 },
-	{ "limp, 4 cm under it", "energy", 4.554 },
-	{ "limp, 4 cm under it", "energy said", 123.5 },
 	{ "limp, 4 cm under it", "overlap", 0.02614 },
-	{ "two soft balls", "energy", 0.6864 },
-	{ "two soft balls", "spin", 0.014 },
+	{ "two soft balls", "spin", 0.0032 },
 	{ "two soft balls", "overlap", 0.01712 },
-	{ "living, 2.5 cm under it", "energy", 1.403e+12 },
-	{ "living, 2.5 cm under it", "energy said", 1.27e+05 },
-	{ "living, 2.5 cm under it", "overlap", 0.6241 },
+	{ "living, 2.5 cm under it", "overlap", 0.02893 },
 	{ NULL, NULL, 0.0 }
 };
 
@@ -690,7 +619,7 @@ static void
 scene_run (Scene *scene)
 {
 	Sum     before, now;
-	Worst   energy = { 0.0, 0, "" }, linear = { 0.0, 0, "" }, angular = { 0.0, 0, "" }, deep = { 0.0, 0, "" }, said = { 0.0, 0, "" };
+	Worst   energy = { 0.0, 0, "" }, linear = { 0.0, 0, "" }, angular = { 0.0, 0, "" }, deep = { 0.0, 0, "" };
 	gdouble least = 0.0, lost = 0.0, size = 0.0, spin_size = 0.0, jump = 0.0, highest = 0.0;
 	guint   i, k, jumped = 0;
 
@@ -738,7 +667,6 @@ scene_run (Scene *scene)
 			lost += MAX (was - all, 0.0);
 		}
 		highest = MAX (highest, now.moving);
-		note (&said, fabs (now.too_much), i, "lrg_soft_thing_get_energy ()", NULL);
 		for (k = 0; k < 3; k++)
 		{
 			off[k] = now.p[k] - before.p[k];
@@ -773,8 +701,6 @@ scene_run (Scene *scene)
 	}
 	g_test_message ("%s: began with %.4g J to lose, lost %.4g J; at most %.4g J in motion; most in one step: %+.4g J at step %u; muscles gave %.4g J at most", scene->name, scene->scale, lost, highest, jump, jumped, scene->put_in);
 	judge (scene, "energy", "J", &energy, MORE_ENERGY * scene->scale);
-	if (scene->n_things > 0)
-		judge (scene, "energy said", "J", &said, MORE_ENERGY * scene->scale);
 	if (!scene->held)
 		judge (scene, "momentum", scene->floor ? "Mg dt" : "of p", &linear, scene->floor ? HOLDS_MOMENTUM : MORE_MOMENTUM);
 	else
