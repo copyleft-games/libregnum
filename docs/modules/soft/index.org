@@ -235,7 +235,28 @@ Two numbers were fitted to this same table: 320 to where the balls begin to go i
 :PROPERTIES:
 :CUSTOM_ID: soft-rings
 :END:
-RINGTABLE
+Loss factors, from how fast swings get smaller, with 4 substeps and no air. What a swing loses of its energy is 2 pi times that, while it is small.
+
+| What swings | Hz | Material says | Here | Measured elsewhere |
+|-------------+----+---------------+------+--------------------|
+| steel rod, 1 m, 4 mm thick | 2.9 | 0.002 | 0.0023 | 0.0005 to 0.001, steel by itself |
+| the same, 0.3 m | above 15 | 0.002 | 0.29 | as above: too fast for the steps, dies too soon |
+| oak, 0.6 m, 10 mm | 14.8 | 0.02 | 0.045 | 0.002 to 0.01, wood |
+| rubber, 0.3 m, 20 mm | 2.1 | 0.12 | 0.12 | 0.03 to 0.05 for soft kinds |
+| soft PVC, 0.4 m | 0.9 | 0.30 | 0.30 | none looked up |
+| 1 kg on a steel coil | 2.4 | 0.002 | 0.002 | as steel; what it hangs on takes more |
+| jelly, 10 by 8 cm, sideways | 2.3 | 0.05 (guess) | 0.043 | none found |
+| the same, up and down | 7.8 | 0.05 (guess) | 0.059 | none found |
+| 10 % gelatine, 10 cm, sideways | 3.9 | 0.05 (guess) | 0.033 | none found |
+| soft rubber, 10 by 20 cm | 5.7 | 0.05 | 0.15 | 0.03 to 0.05 |
+| soft foam, 20 cm | 13 | 0.32 | 0.32 | 0.3 and more: a seat cushion passes on up to 3.5 times at 2 to 4.6 Hz (aim of a patent) |
+| 10 kg on soft foam | 6.7 | 0.32 | 0.16 | the same |
+| 40 kg on a sprung mattress | 4.1 | | 0.38 | none found |
+| 40 kg on an air bed; 10 kg on rubber foam | | | no clear swing | none found |
+
+What still rings too long: a weight on foam, by half; gelatine, by a third; and a weight on a bare coil, which goes on for minutes, for what holds it takes nothing here. Rods that are too fast for the steps die too soon. A sheet pinned along an edge is braked by air with the square of its speed: large swings halve at once, the last millimetres take 20 s.
+
+Balls of 8 cm that fall 1 m come up to 69 % (soft rubber, loss factor 0.05), 57 % (0.12), 39 % (0.20) and 7 % (soft foam) of that.
 
 ** For whoever builds on it
 :PROPERTIES:
