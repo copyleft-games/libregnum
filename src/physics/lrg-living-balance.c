@@ -33,6 +33,8 @@
 #define TRUNK_STIFF (162.2f)    /* N m/rad */
 #define TRUNK_DAMP  (60.25f)    /* N m s/rad */
 #define OUTSIDE     (0.03321f)    /* m the point of rest may be outside of the feet before a step */
+#define EARLY       (0.03f)    /* m inside of the edge of the feet, where he steps already if he goes out */
+#define EARLY_SPEED (0.12f)     /* faster than that, m/s */
 #define LIFT_TIME (0.03249f)     /* s a foot goes up before it travels */
 #define SWING_TIME  (0.40f)   /* s of a step */
 #define SWING_STIFF (3082.0f)   /* N m/rad of the leg that swings */
@@ -413,8 +415,8 @@ aim_step (LrgLivingBody *self,
 	memcpy (then, to, sizeof then);
 	/* a little past it, and as wide as hips are */
 	if (v3_length (self->need) > 0.005f)
-		v3_add (to, self->need, STEP_PAST / v3_length (self->need), to);
-	v3_add (to, side, side_of * STEP_ASIDE, to);
+		v3_add (to, self->need, (self->size * STEP_PAST) / v3_length (self->need), to);
+	v3_add (to, side, side_of * (self->size * STEP_ASIDE), to);
 	/* not through the other leg */
 	v3_sub (to, other->sole, off);
 	x = v3_dot (off, self->ahead);
@@ -425,19 +427,19 @@ aim_step (LrgLivingBody *self,
 	if (self->closing)
 	{
 		/* beside the first, on its own side again, and as far on as he still goes */
-		z = MAX (past, CLOSE_APART);
+		z = MAX (past, (self->size * CLOSE_APART));
 		x = v3_dot (off, self->ahead);
-		x = fabsf (x) < CLOSE_NEAR ? 0.0f : x - (x < 0.0f ? -CLOSE_NEAR : CLOSE_NEAR);
+		x = fabsf (x) < (self->size * CLOSE_NEAR) ? 0.0f : x - (x < 0.0f ? -self->size * CLOSE_NEAR : (self->size * CLOSE_NEAR));
 	}
-	else if (past < -CROSS_FROM)
+	else if (past < -(self->size * CROSS_FROM))
 	{
 		/* Past it: pushed aside, people do that with the leg that is free, in front or, more often
 		 * when it is a hard push, behind (recordings of Chatagnon et al. 2023). */
-		z = MAX (past - CROSS_MORE, -CROSS_OVER);
-		x = x > CROSS_AHEAD ? MAX (x, CROSS_LANDS) : MIN (x, -CROSS_LANDS);
+		z = MAX (past - (self->size * CROSS_MORE), -(self->size * CROSS_OVER));
+		x = x > (self->size * CROSS_AHEAD) ? MAX (x, (self->size * CROSS_LANDS)) : MIN (x, -(self->size * CROSS_LANDS));
 	}
-	else if (z < STEP_APART)
-		z = STEP_APART;
+	else if (z < (self->size * STEP_APART))
+		z = (self->size * STEP_APART);
 	v3_add (other->sole, self->ahead, x, to);
 	v3_add (to, side, z * side_of, to);
 	/* no further than the leg goes from where the hips will be */
@@ -475,7 +477,7 @@ begin_step (LrgLivingBody *self,
 {
 	/* one that has to come right after another goes quicker: in the time that a step takes, what is
 	 * missing grows to four times as much */
-	const gfloat time = self->follow >= 0 ? SWING_AGAIN : SWING_TIME;
+	const gfloat time = self->follow >= 0 ? (self->pace * SWING_AGAIN) : (self->pace * SWING_TIME);
 	gfloat       best = G_MAXFLOAT;
 	guint  i;
 
@@ -484,7 +486,7 @@ begin_step (LrgLivingBody *self,
 		const LivingLeg *leg = &self->legs[i];
 		const LivingLeg *other = &self->legs[1 - i];
 		const gfloat     weight = MAX (self->mass * self->gravity, 1.0f);
-		const gfloat     lift = LIFT_TIME * CLAMP (0.35f + 1.3f * leg->force / weight, 0.35f, 1.0f);
+		const gfloat     lift = (self->pace * LIFT_TIME) * CLAMP (0.35f + 1.3f * leg->force / weight, 0.35f, 1.0f);
 		const gfloat     can = self->region[self->parts[other->thigh].region];
 		gfloat           to[3];
 		gfloat           out;
@@ -550,7 +552,7 @@ stand_better (LrgLivingBody *self,
 	z = v3_dot (way, side);
 	if (self->shift < 0)
 	{
-		if (self->turn_wish == 0.0f && fabsf (x) < 0.09f && z > 0.12f && z < 0.30f)
+		if (self->turn_wish == 0.0f && fabsf (x) < 0.09f * self->size && z > 0.12f * self->size && z < 0.30f * self->size)
 			return;
 		/* onto the one that bears more */
 		self->shift = l->force < r->force ? 1 : 0;
@@ -561,12 +563,12 @@ stand_better (LrgLivingBody *self,
 	v3_sub (self->felt_com, self->legs[self->shift].sole, way);
 	v3_add (way, self->felt_vel, 0.3f, way);
 	v3_level (way, self->up);
-	if (v3_length (way) > SHIFTED && self->steady < 0.45f + 2.0f)
+	if (v3_length (way) > (self->size * SHIFTED) && self->steady < 0.45f + 2.0f)
 		return;
 	self->shift = -1;
 	self->steady = 0.0f;
 	self->swing = (gint) i;
-	self->swing_lift = LIFT_TIME;
+	self->swing_lift = (self->pace * LIFT_TIME);
 	self->swing_time = 0.0f;
 	self->swing_off = self->crossing = FALSE;
 	self->swing_aimed = FALSE;
@@ -574,9 +576,9 @@ stand_better (LrgLivingBody *self,
 	self->swing_done = 0.0f;
 	self->swing_calm = TRUE;
 	self->missing = 0.0f;
-	self->swing_all = LIFT_TIME + CALM_TIME;
+	self->swing_all = (self->pace * LIFT_TIME) + (self->pace * CALM_TIME);
 	memcpy (self->swing_from, self->legs[i].sole, sizeof self->swing_from);
-	v3_add (self->legs[1 - i].sole, side, i == 0 ? -0.2f : 0.2f, self->swing_to);
+	v3_add (self->legs[1 - i].sole, side, self->size * (i == 0 ? -0.2f : 0.2f), self->swing_to);
 	_living_set_state (self, LRG_LIVING_STEPS);
 }
 
@@ -590,7 +592,7 @@ _living_step_beside (LrgLivingBody *self,
 	v3_cross (self->ahead, self->up, side);
 	self->swing = (gint) leg;
 	self->shift = -1;
-	self->swing_lift = LIFT_TIME;
+	self->swing_lift = (self->pace * LIFT_TIME);
 	self->swing_time = 0.0f;
 	self->swing_off = self->crossing = FALSE;
 	self->swing_aimed = FALSE;
@@ -598,12 +600,12 @@ _living_step_beside (LrgLivingBody *self,
 	self->swing_done = 0.0f;
 	self->swing_calm = FALSE;
 	self->missing = 0.0f;
-	self->swing_all = LIFT_TIME + SWING_TIME;
+	self->swing_all = (self->pace * LIFT_TIME) + (self->pace * SWING_TIME);
 	self->crouch = self->turn_wish = self->lost = self->worry = 0.0f;
 	memset (self->lean, 0, sizeof self->lean);
 	memset (self->need, 0, sizeof self->need);
 	memcpy (self->swing_from, self->legs[leg].sole, sizeof self->swing_from);
-	v3_add (other->sole, side, leg == 0 ? -0.2f : 0.2f, self->swing_to);
+	v3_add (other->sole, side, self->size * (leg == 0 ? -0.2f : 0.2f), self->swing_to);
 	/* as low and as bent as he is, and up from there */
 	self->low = 0.5f;
 	self->stooped = tilt_of (self);
@@ -624,11 +626,11 @@ close_up (LrgLivingBody *self,
 
 	v3_cross (self->ahead, self->up, side);
 	v3_sub (capture, first->sole, way);
-	if (!first->down || fabsf (v3_dot (way, self->ahead)) > CLOSE_BY || fabsf (v3_dot (way, side)) > CLOSE_ASIDE)
+	if (!first->down || fabsf (v3_dot (way, self->ahead)) > (self->size * CLOSE_BY) || fabsf (v3_dot (way, side)) > (self->size * CLOSE_ASIDE))
 		return;
 	self->swing = self->follow;
 	self->shift = -1;
-	self->swing_lift = LIFT_TIME;
+	self->swing_lift = (self->pace * LIFT_TIME);
 	self->swing_time = 0.0f;
 	self->swing_calm = FALSE;
 	self->swing_off = self->crossing = FALSE;
@@ -636,10 +638,10 @@ close_up (LrgLivingBody *self,
 	self->swing_dropped = FALSE;
 	self->swing_done = 0.0f;
 	self->missing = 0.0f;
-	self->swing_all = LIFT_TIME + CLOSE_TIME;
+	self->swing_all = (self->pace * LIFT_TIME) + (self->pace * CLOSE_TIME);
 	self->closing = TRUE;
 	memcpy (self->swing_from, self->legs[self->swing].sole, sizeof self->swing_from);
-	v3_add (first->sole, side, self->swing == 0 ? -CLOSE_APART : CLOSE_APART, self->swing_to);
+	v3_add (first->sole, side, self->swing == 0 ? -self->size * CLOSE_APART : (self->size * CLOSE_APART), self->swing_to);
 	_living_set_state (self, LRG_LIVING_STEPS);
 }
 
@@ -901,10 +903,10 @@ swing_leg (LrgLivingBody *self,
 				self->passing = 0.0f;
 				_living_let_legs_pass (self, 0x1ffu);
 			}
-			v3_add (ankle, self->ahead, way_round * MAX (CROSS_ROUND - way_round * x_then, 0.0f) * sinf ((gfloat) G_PI * s), ankle);
+			v3_add (ankle, self->ahead, way_round * MAX ((self->size * CROSS_ROUND) - way_round * x_then, 0.0f) * sinf ((gfloat) G_PI * s), ankle);
 		}
 	}
-	v3_add (ankle, self->up, SWING_HIGH * sinf ((gfloat) G_PI * powf (t, 0.7f)) - 0.4f * late, ankle);
+	v3_add (ankle, self->up, (self->size * SWING_HIGH) * sinf ((gfloat) G_PI * powf (t, 0.7f)) - 0.4f * late, ankle);
 
 	for (i = 0; i < 3; i++)
 	{
@@ -938,7 +940,7 @@ swing_leg (LrgLivingBody *self,
 		_living_quat_between (y, x, down, ahead, turn);
 		lrg_dyn_quat_rotate (turn, local, off);
 		v3_add (ankle, off, -1.0f, sole);
-		short_of = floor_at + TOES_CLEAR * MIN (1.0f, MIN (RAISES * t, SETS * (1.0f - t))) - v3_dot (sole, self->up) - leg->half[0] * v3_dot (ahead, self->up);
+		short_of = floor_at + (self->size * TOES_CLEAR) * MIN (1.0f, MIN (RAISES * t, SETS * (1.0f - t))) - v3_dot (sole, self->up) - leg->half[0] * v3_dot (ahead, self->up);
 		if (short_of <= 0.0f || late > 0.0f)
 			break;
 		v3_add (ankle, self->up, short_of, ankle);
@@ -1007,6 +1009,7 @@ balance (LrgLivingBody *self,
 	gfloat      along;
 	gfloat      turn;
 	gfloat      stand_high = G_MAXFLOAT;
+	gboolean    soon;
 	gfloat      give;
 	guint       i;
 	guint       k;
@@ -1034,7 +1037,7 @@ balance (LrgLivingBody *self,
 
 	if (self->swing < 0)
 		self->hips_turn_to = 0.0f;
-	self->hips_turn += (self->hips_turn_to - self->hips_turn) * dt / (dt + HIPS_TURN_IN);
+	self->hips_turn += (self->hips_turn_to - self->hips_turn) * dt / (dt + (self->pace * HIPS_TURN_IN));
 
 	/* where it is going */
 	for (k = 0; k < 3; k++)
@@ -1076,7 +1079,7 @@ balance (LrgLivingBody *self,
 	else if (self->shift >= 0 && self->swing < 0)
 	{
 		/* gently: who throws himself onto a foot falls over it */
-		self->shifted = MIN (self->shifted + dt / (self->turn_wish != 0.0f ? 0.4f * SHIFT_TIME : SHIFT_TIME), 1.0f);
+		self->shifted = MIN (self->shifted + dt / (self->turn_wish != 0.0f ? 0.4f * (self->pace * SHIFT_TIME) : (self->pace * SHIFT_TIME)), 1.0f);
 		v3_sub (self->legs[self->shift].sole, self->stand, way);
 		v3_level (way, self->up);
 		v3_add (self->stand, way, self->shifted, self->stand);
@@ -1087,6 +1090,20 @@ balance (LrgLivingBody *self,
 	v3_level (self->need, self->up);
 	if (v3_length (self->need) < 0.002f)
 		memset (self->need, 0, sizeof self->need);
+
+	/* People do not wait until their feet cannot do it any more: they step when it comes near the edge
+	 * and still goes out. */
+	{
+		gfloat near_shares[2];
+		gfloat near_where[2][3];
+		gfloat inside[3];
+
+		press_at (self, capture, (self->size * EARLY), near_shares, near_where, inside);
+		v3_sub (capture, inside, way);
+		v3_level (way, self->up);
+		v3_sub (self->felt_vel, self->ground, off);
+		soon = v3_length (way) > (self->size * OUTSIDE) && v3_dot (off, way) > EARLY_SPEED * v3_length (way);
+	}
 
 	/* the trunk stays upright, but for how bent it still is from a landing.  Throwing it to
 	 * where he falls, as people are said to, was tried and caught nobody who fell without it. */
@@ -1128,9 +1145,9 @@ balance (LrgLivingBody *self,
 	}
 
 	/* a foot that is needed elsewhere; one that only turns goes as in peace */
-	if (self->swing < 0 && self->crouch > 0.0f && v3_dot (self->vel, self->up) - v3_dot (self->ground, self->up) < -0.35f && v3_length (self->need) < LAND_STEP)
+	if (self->swing < 0 && self->crouch > 0.0f && v3_dot (self->vel, self->up) - v3_dot (self->ground, self->up) < -0.35f && v3_length (self->need) < (self->size * LAND_STEP))
 		;	/* it takes both to stop a landing */
-	else if (self->swing < 0 && v3_length (self->need) > OUTSIDE)
+	else if (self->swing < 0 && (v3_length (self->need) > (self->size * OUTSIDE) || (soon && self->follow < 0 && self->turn_wish == 0.0f)))
 		begin_step (self, capture, omega);
 	else if (self->swing < 0 && self->follow >= 0)
 		close_up (self, capture);
@@ -1158,12 +1175,12 @@ balance (LrgLivingBody *self,
 				memcpy (self->swing_to, leg->sole, sizeof self->swing_to);
 				self->swing_all = MIN (self->swing_all, self->swing_time + 0.10f);
 			}
-			if (self->closing && v3_length (self->need) <= OUTSIDE)
+			if (self->closing && v3_length (self->need) <= (self->size * OUTSIDE))
 			{
 				gfloat beside[3];
 
 				v3_cross (self->ahead, self->up, beside);
-				v3_add (self->legs[1 - self->swing].sole, beside, self->swing == 0 ? -CLOSE_APART : CLOSE_APART, self->swing_to);
+				v3_add (self->legs[1 - self->swing].sole, beside, self->swing == 0 ? -self->size * CLOSE_APART : (self->size * CLOSE_APART), self->swing_to);
 				self->missing = 0.0f;
 			}
 			else if (!self->swing_calm && !self->swing_dropped)
@@ -1210,7 +1227,7 @@ balance (LrgLivingBody *self,
 		v3_sub (self->parts[leg->thigh].pivot, self->parts[other->foot].pivot, h);
 		across = sqrtf (reach * reach - across * across) - v3_dot (h, self->up);
 		if (across < stand_high)
-			stand_high += (across - stand_high) * CLAMP (1.0f - (left - LOWERS_LAST) / LOWERS_FOR, 0.0f, 1.0f);
+			stand_high += (across - stand_high) * CLAMP (1.0f - (left - (self->pace * LOWERS_LAST)) / (self->pace * LOWERS_FOR), 0.0f, 1.0f);
 	}
 	if (stand_high == G_MAXFLOAT)
 		stand_high = 0.0f;
@@ -1230,7 +1247,7 @@ balance (LrgLivingBody *self,
 		/* evenly over the bend that is meant, or whatever of the way is left; what the
 		 * muscles cannot do makes it deeper */
 		const gfloat now = _living_height (self);
-		const gfloat end = MAX (self->landed_high - LAND_BEND, 0.56f * self->high);
+		const gfloat end = MAX (self->landed_high - (self->size * LAND_BEND), 0.56f * self->high);
 
 		up = self->mass * (self->gravity + along * along / (2.0f * MAX (now - end, now > 0.62f * self->high ? 0.06f : 0.03f)));
 	}
