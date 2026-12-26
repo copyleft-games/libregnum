@@ -109,6 +109,8 @@ struct _LrgGroomComponent
 	gchar          *motion_layer;
 	gfloat          motion_distance;
 	gfloat          away;             /* of the eye, in the last picture */
+	gboolean        was_drawn;        /* ever */
+	guint           unseen;           /* steps since it was */
 	gfloat          moves;            /* how much of the motion there is, 0 .. 1 */
 	guint           asked;            /* generation of the parts */
 	gboolean        swings;           /* the part is on */
@@ -339,6 +341,8 @@ unref_or_null (gpointer object)
 /* What is on the graphics card for one layer in one detail.  Hedges and
  * verges of a level are the same groom on the same mesh, so components share
  * these by the name of the coat's files. */
+#define UNSEEN (60u)          /* steps without a picture after which hair is worked out as if it were far; chosen */
+
 typedef struct
 {
 	gchar            *name;       /* NULL for one that is not shared */
@@ -955,6 +959,8 @@ lrg_groom_component_collect_render (LrgComponent  *component,
 	lrg_render_list_get_eye (list, eye);
 	lrg_render_item_init_for_entity (&base, entity, component);
 	self->away = gv_len (gv_sub (gv_load (eye), gv_load (base.world_matrix + 12)));
+	self->was_drawn = TRUE;
+	self->unseen = 0;
 	detail = (guint) lrg_groom_component_select_detail (self, self->away);
 	if (!ensure_models (self, detail))
 		return;
@@ -1430,7 +1436,14 @@ lrg_groom_component_late_update (LrgComponent *component,
 	/* 3 m, and a little more to go back */
 	self->is_far = self->away > (self->is_far ? 3.0f : 3.3f);
 	self->thin = self->away > (self->thin > 2u ? 4.7f : 5.0f) ? 4u : self->away > (self->thin > 1u ? 3.0f : 3.3f) ? 2u : 1u;
-	_lrg_groom_motion_set_far (self->swing, self->is_far, self->thin);
+	/* Nobody has looked for a second: it hangs on, as coarse as from afar.  Where nothing is ever drawn
+	 * it stays as fine as it was, for whoever reads its numbers. */
+	if (self->was_drawn && self->unseen < UNSEEN)
+		self->unseen++;
+	if (self->unseen >= UNSEEN)
+		_lrg_groom_motion_set_far (self->swing, TRUE, 4u);
+	else
+		_lrg_groom_motion_set_far (self->swing, self->is_far, self->thin);
 	_lrg_groom_near_enter (self->swing, world);
 	_lrg_groom_motion_set_apart (self->swing, TRUE);
 	_lrg_groom_motion_set_near (self->swing, world != NULL ? near_level : NULL, self);
