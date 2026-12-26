@@ -330,6 +330,180 @@ test_wet (void)
 	g_assert_cmpfloat (top[1], <, high - 0.003f);
 }
 
+/* ==== what sleeps must wake ==== */
+
+typedef struct
+{
+	LrgWorld3D            *world;
+	LrgDynamicsWorld      *physics;
+	LrgCushionComponent   *pillow;
+	LrgConditionComponent *past;
+	LrgSoftThing          *thing;
+	guint                  table;
+	guint                  crate;
+	gdouble                at;          /* s since it was disturbed */
+} Sleeper;
+
+static void
+wake_nothing (Sleeper *it)
+{
+	(void) it;
+}
+
+static void
+wake_push (Sleeper *it)
+{
+	const gfloat push[3] = { 12.0f, 0.0f, 0.0f };
+
+	if (it->at < 0.5)
+		g_assert_true (lrg_dynamics_world_apply_force (it->physics, it->crate, push, NULL));
+}
+
+static void
+wake_heavier (Sleeper *it)
+{
+	if (it->at == 0.0)
+		g_assert_true (lrg_dynamics_world_set_mass (it->physics, it->crate, 12.0f, NULL));
+}
+
+static void
+wake_unload (Sleeper *it)
+{
+	if (it->at == 0.0)
+		g_assert_true (lrg_dynamics_world_remove_body (it->physics, it->crate, NULL));
+}
+
+static void
+wake_touch (Sleeper *it)
+{
+	if (it->at == 0.0)
+		(void) soft_box (it->physics, 0.3, 0.04, 0.04, 0.04, 0.17, 0.62, 0.0);
+}
+
+static void
+wake_no_table (Sleeper *it)
+{
+	if (it->at == 0.0)
+		g_assert_true (lrg_dynamics_world_remove_body (it->physics, it->table, NULL));
+}
+
+static void
+wake_gravity (Sleeper *it)
+{
+	const gfloat down[3] = { 0.0f, -2.0f, 0.0f };
+
+	if (it->at == 0.0)
+		g_assert_true (lrg_dynamics_world_set_gravity (it->physics, down, NULL));
+}
+
+static void
+wake_water (Sleeper *it)
+{
+	if (it->at == 0.0)
+		g_assert_cmpfloat (lrg_condition_component_happen (it->past, LRG_CONDITION_WATER, NULL, 0.0, 1.0), >, 0.0);
+}
+
+static void
+wake_warmth (Sleeper *it)
+{
+	if (it->at == 0.0)
+		lrg_soft_thing_set_state (it->thing, 353.0, 0.0);
+}
+
+/* A pillow on a table, alone or with a crate of 3 kg on it, comes to rest and sleeps.  Whatever is
+ * done to it or to the crate wakes it at once, it does what it would have done, and when nothing is
+ * done it stays where it is, also when somebody wakes it: to sleep is not to be held. */
+static void
+test_wakes (void)
+{
+	static const struct {
+		const gchar *name;
+		void       (*act) (Sleeper *it);
+		gboolean     loaded;
+		gboolean     wakes;
+		gdouble      up;            /* how the load goes, or its top: at least so far up, or down when below 0, m */
+	} ways[] = {
+		{ "nothing", wake_nothing, TRUE, FALSE, 0.0 },
+		{ "nothing, alone", wake_nothing, FALSE, FALSE, 0.0 },
+		{ "push", wake_push, TRUE, TRUE, 0.0 },
+		{ "heavier", wake_heavier, TRUE, TRUE, -0.003 },
+		{ "load taken off", wake_unload, TRUE, TRUE, 0.003 },
+		{ "touch", wake_touch, FALSE, TRUE, 0.0 },
+		{ "no table", wake_no_table, TRUE, TRUE, -0.2 },
+		{ "gravity", wake_gravity, TRUE, TRUE, 0.002 },
+		{ "water", wake_water, TRUE, TRUE, -0.001 },
+		{ "warmth", wake_warmth, TRUE, TRUE, 0.0 }
+	};
+	guint i, f, bad = 0;
+
+	for (i = 0; i < G_N_ELEMENTS (ways); i++)
+	{
+		g_autoptr(LrgWorld3D) world = NULL;
+		Sleeper               it = { NULL };
+		gfloat                low[3], top[3], high, crate[3], now[3];
+		gdouble               went;
+		gint                  slept = -1, woke = -1;
+
+		switch_on ("soft, soaking");
+		it.world = world = new_world ();
+		it.physics = lrg_world3d_ensure_physics (world);
+		it.pillow = lrg_cushion_component_new ();
+		it.past = lrg_condition_component_new ("cotton-filling", 0.1);
+		g_object_set (it.pillow, "filling", "cotton-filling", "mass", 1.0f, NULL);
+		it.table = soft_box (it.physics, 0.0, 0.5, 0.2, 0.5, 0.0, 0.2, 0.0);
+		(void) add (world, "sky", lrg_condition_world_component_new (), NULL, 0, 0, 0);
+		(void) add (world, "pillow", it.pillow, it.past, 0, 0.5, 0);
+		if (ways[i].loaded)
+			it.crate = soft_box (it.physics, 3.0, 0.1, 0.05, 0.1, 0.0, 0.68, 0.0);
+		for (f = 0; f < 720 && slept < 0; f++)
+		{
+			run (world, FRAME);
+			it.thing = LRG_SOFT_THING (lrg_cushion_component_get_body (it.pillow));
+			if (lrg_soft_thing_is_asleep (it.thing))
+				slept = (gint) f;
+		}
+		run (world, 0.5);
+		g_assert_true (lrg_soft_thing_get_bounds (it.thing, low, top));
+		high = top[1];
+		if (ways[i].loaded)
+			soft_place (it.physics, it.crate, crate);
+		for (f = 0; f < 120; f++)
+		{
+			it.at = f * FRAME;
+			ways[i].act (&it);
+			run (world, FRAME);
+			if (woke < 0 && !lrg_soft_thing_is_asleep (it.thing))
+				woke = (gint) f;
+		}
+		if (!ways[i].wakes)
+		{
+			/* woken for nothing it does not stir */
+			lrg_soft_thing_wake (it.thing);
+			run (world, 1.0);
+		}
+		g_assert_true (lrg_soft_thing_get_bounds (it.thing, low, top));
+		memset (now, 0, sizeof now);
+		if (ways[i].loaded && ways[i].act != wake_unload)
+		{
+			soft_place (it.physics, it.crate, now);
+			now[0] -= crate[0];
+			now[1] -= crate[1];
+		}
+		/* the load, or its top without one: it bulges beside a load that presses harder */
+		went = ways[i].loaded && ways[i].act != wake_unload ? now[1] : top[1] - high;
+		g_test_message ("%s: asleep after frame %d, woke in frame %d; its top goes by %.2f mm, the crate by %.2f aside and %.2f up",
+		                ways[i].name, slept, woke, 1e3 * (top[1] - high), 1e3 * now[0], 1e3 * now[1]);
+		if (slept < 0 || (ways[i].wakes ? woke < 0 || woke > (ways[i].act == wake_touch ? 30 : 2) : woke >= 0 || fabs (top[1] - high) > 5e-4 || fabsf (now[1]) > 5e-4f) ||
+		    (ways[i].up > 0.0 && !(went > ways[i].up)) || (ways[i].up < 0.0 && !(went < ways[i].up)) ||
+		    (ways[i].act == wake_push && !(now[0] > 0.002f)))
+		{
+			g_test_message ("%s: WRONG", ways[i].name);
+			bad++;
+		}
+	}
+	g_assert_cmpuint (bad, ==, 0);
+}
+
 /* An air bed that empties lets down what lies on it, and does not throw it off. */
 static void
 test_sag (void)
@@ -925,6 +1099,7 @@ main (int    argc,
 	g_test_add_func ("/soft-things/layers", test_layers);
 	g_test_add_func ("/soft-things/bed", test_bed);
 	g_test_add_func ("/soft-things/wet", test_wet);
+	g_test_add_func ("/soft-things/wakes", test_wakes);
 	g_test_add_func ("/soft-things/sag", test_sag);
 	g_test_add_func ("/soft-things/fall", test_fall);
 	g_test_add_func ("/soft-things/blanket", test_blanket);

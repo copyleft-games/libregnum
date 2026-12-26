@@ -4998,6 +4998,39 @@ rest (LrgSoftWorld *self,
 	}
 }
 
+/* How heavy it is, as bits: a load can change where it lies */
+static guint
+hash_weight (const SoftGuest *guest)
+{
+	const gfloat weight[3] = { (gfloat) (guest->mass * guest->gravity[0]), (gfloat) (guest->mass * guest->gravity[1]), (gfloat) (guest->mass * guest->gravity[2]) };
+	guint32      bits[3];
+
+	memcpy (bits, weight, sizeof bits);
+	return ((bits[0] * 31u + bits[1]) * 31u + bits[2]) | 1u;
+}
+
+/* What lay on a thing that wakes slept with it.  Left asleep it would count as a wall in this frame,
+ * be woken by the push at its end with nothing below that holds it, and fall for a frame: a crate
+ * of 3 kg went 6 mm into its pillow. */
+static void
+rouse (LrgSoftWorld *self,
+       const GArray *partners,
+       gdouble       dt)
+{
+	guint i;
+
+	for (i = 0; i < partners->len; i++)
+	{
+		const Partner *partner = &g_array_index (partners, Partner, i);
+
+		if (!partner->beside || !partner->guest->asleep || !(partner->guest->mass > 0.0))
+			continue;
+		lrg_dynamics_world_wake_body (self->physics, partner->guest->id, NULL);
+		partner->guest->seen = 0;
+		(void) invite (self, partner->guest->id, dt);
+	}
+}
+
 /* something moves that is near a thing which sleeps */
 static gboolean
 is_disturbed (const GArray *partners,
@@ -5018,9 +5051,9 @@ is_disturbed (const GArray *partners,
 		 * leaned on slept, gave way for a frame when it was woken, and it swung for ever */
 		fast = fast || partner->crept || partner->guest->pushed || (partner->speed > 2.0 * QUIET_SPEED && !partner->guest->asleep);
 		if (partner->beside)
-			it->beside += partner->guest->number * 2654435761u;
+			it->beside += partner->guest->number * 2654435761u + (partner->guest->mass > 0.0 ? hash_weight (partner->guest) : 0u);
 	}
-	/* what it lay on or under may be gone */
+	/* what it lay on or under may be gone, or heavier */
 	return fast || (was != 0 && it->beside != was);
 }
 
@@ -5131,8 +5164,14 @@ do_frame (LrgSoftWorld *self,
 			find_drag (self, rods);
 			partners = find_partners (self, thing, it, reach, dt);
 			g_ptr_array_add (lists, partners);
+			it->slept = it->slept || lrg_soft_thing_is_asleep (thing);
 			if (is_disturbed (partners, it, dt))
 				lrg_soft_thing_wake (thing);
+			if (it->slept && !lrg_soft_thing_is_asleep (thing))
+			{
+				rouse (self, partners, dt);
+				it->slept = FALSE;
+			}
 			for (i = 0; i < rods->strands->len; i++)
 			{
 				SoftStrand *strand = &g_array_index (rods->strands, SoftStrand, i);
@@ -5168,11 +5207,15 @@ do_frame (LrgSoftWorld *self,
 			reach = find_speed (body->v, body->n) * dt + 2.0 * fall;
 			partners = find_partners (self, thing, it, reach, dt);
 			g_ptr_array_add (lists, partners);
+			it->slept = it->slept || body->asleep;
 			body->let_go = is_disturbed (partners, it, dt);
 			if (body->let_go)
 				lrg_soft_thing_wake (thing);
 			if (body->asleep)
 				continue;
+			if (it->slept)
+				rouse (self, partners, dt);
+			it->slept = FALSE;
 			if (body->lifts)
 				find_blow (self, body);
 			add_unit (units, thing, NULL, partners, reach, dt);

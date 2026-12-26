@@ -273,7 +273,8 @@ typedef struct
 	gboolean        itself;
 	gboolean        measured;        /* those are known */
 	gdouble         low[3], high[3];
-	guint           beside;          /* of the bodies beside it: another one when others are */
+	guint           beside;          /* of the bodies beside it and what they weigh: another one when others are */
+	gboolean        slept;           /* a frame ago */
 	SoftHeat       *heat;            /* NULL: what it loses is gone */
 	guint           heat_layout;
 } SoftThing;
