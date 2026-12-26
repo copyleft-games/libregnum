@@ -429,7 +429,7 @@ lrg_inflatable_component_class_init (LrgInflatableComponentClass *klass)
 	 *
 	 * `box` or `ball`.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_SHAPE] = g_param_spec_string ("shape", NULL, "box or ball", "box", flags);
 
@@ -438,7 +438,7 @@ lrg_inflatable_component_class_init (LrgInflatableComponentClass *klass)
 	 *
 	 * What its skin is made of, by name; empty for what its entity says it is made of.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_MATERIAL] = g_param_spec_string ("material", NULL, "What its skin is made of", "soft-pvc", flags);
 
@@ -447,7 +447,7 @@ lrg_inflatable_component_class_init (LrgInflatableComponentClass *klass)
 	 *
 	 * Metres along x: of a box; a ball is as wide as this.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_SIZE_X] = g_param_spec_float ("size-x", NULL, "Metres along x", 0.01f, 100.0f, 0.8f, flags);
 
@@ -456,7 +456,7 @@ lrg_inflatable_component_class_init (LrgInflatableComponentClass *klass)
 	 *
 	 * Metres from bottom to top.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_SIZE_Y] = g_param_spec_float ("size-y", NULL, "Metres high", 0.01f, 100.0f, 0.18f, flags);
 
@@ -465,7 +465,7 @@ lrg_inflatable_component_class_init (LrgInflatableComponentClass *klass)
 	 *
 	 * Metres along z.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_SIZE_Z] = g_param_spec_float ("size-z", NULL, "Metres along z", 0.01f, 100.0f, 1.9f, flags);
 
@@ -474,7 +474,7 @@ lrg_inflatable_component_class_init (LrgInflatableComponentClass *klass)
 	 *
 	 * Metres: the edge of the cubes it is worked out with; 0: by its size.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_CELL] = g_param_spec_float ("cell", NULL, "Edge of a cube, m; 0: by its size", 0.0f, 10.0f, 0.0f, flags);
 
@@ -483,7 +483,7 @@ lrg_inflatable_component_class_init (LrgInflatableComponentClass *klass)
 	 *
 	 * Metres: how thick its skin is.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_SKIN] = g_param_spec_float ("skin", NULL, "Thickness of its skin, m", 0.000001f, 0.1f, 0.0004f, flags);
 
@@ -492,7 +492,7 @@ lrg_inflatable_component_class_init (LrgInflatableComponentClass *klass)
 	 *
 	 * Pascals in it above the air outside, at first.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_PRESSURE] = g_param_spec_float ("pressure", NULL, "Pascals in it at first", 0.0f, 10000000.0f, 3000.0f, flags);
 
@@ -502,7 +502,7 @@ lrg_inflatable_component_class_init (LrgInflatableComponentClass *klass)
 	 * The share its gas stretches it by; without gas it lies in folds then.  0: a skin that is as firm
 	 * as its material and holds its shape, as that of a football.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_GIVES] = g_param_spec_float ("gives", NULL, "Share its gas stretches it by; 0: it holds its shape", 0.0f, 1.0f, 0.1f, flags);
 
@@ -511,7 +511,7 @@ lrg_inflatable_component_class_init (LrgInflatableComponentClass *klass)
 	 *
 	 * Pascals that the skin of a ball is worth: see lrg_soft_body_set_skin().
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_SKIN_KEEPS] = g_param_spec_float ("skin-keeps", NULL, "Pa that its skin is worth", 0.0f, 10000000.0f, 0.0f, flags);
 
@@ -520,7 +520,7 @@ lrg_inflatable_component_class_init (LrgInflatableComponentClass *klass)
 	 *
 	 * Pascals that a bounce takes: see there; 0: it loses by the `damping` of its material.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_SKIN_EATS] = g_param_spec_float ("skin-eats", NULL, "Pa that a bounce takes; 0: by its material", 0.0f, 10000000.0f, 0.0f, flags);
 
@@ -529,7 +529,7 @@ lrg_inflatable_component_class_init (LrgInflatableComponentClass *klass)
 	 *
 	 * Square metres of a hole that it has from the start.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_HOLE_AREA] = g_param_spec_float ("hole-area", NULL, "m2 of a hole", 0.0f, 1.0f, 0.0f, flags);
 
@@ -539,7 +539,7 @@ lrg_inflatable_component_class_init (LrgInflatableComponentClass *klass)
 	 * kg/m3 of its gas under 1 bar, and it is weighed against the air it pushes away: 1.2 for air,
 	 * 0.17 for helium.  0: that is left out, as for what is heavy.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_GAS_DENSITY] = g_param_spec_float ("gas-density", NULL, "kg/m3 of its gas; 0: weighs nothing", 0.0f, 100.0f, 0.0f, flags);
 
@@ -548,7 +548,7 @@ lrg_inflatable_component_class_init (LrgInflatableComponentClass *klass)
 	 *
 	 * Its drag coefficient, 0.47 for a ball; 0: air does not brake it.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_DRAG] = g_param_spec_float ("drag", NULL, "Drag coefficient", 0.0f, 10.0f, 0.0f, flags);
 
@@ -558,7 +558,7 @@ lrg_inflatable_component_class_init (LrgInflatableComponentClass *klass)
 	 * Which side its entity holds: `none`, `bottom` or `all`, for a cushion on a chair.  What is held
 	 * goes with its entity, and does not move it.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_HELD] = g_param_spec_string ("held", NULL, "What holds it", "none", flags);
 
@@ -567,7 +567,7 @@ lrg_inflatable_component_class_init (LrgInflatableComponentClass *klass)
 	 *
 	 * Whether it is heard.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_SOUNDS] = g_param_spec_boolean ("sounds", NULL, "Is heard", TRUE, flags);
 
@@ -576,7 +576,7 @@ lrg_inflatable_component_class_init (LrgInflatableComponentClass *klass)
 	 *
 	 * Pascals in it now, above the air outside.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_GAS] = g_param_spec_float ("gas", NULL, "Pa in it now", -G_MAXFLOAT, G_MAXFLOAT, 0.0f, seen);
 
@@ -585,7 +585,7 @@ lrg_inflatable_component_class_init (LrgInflatableComponentClass *klass)
 	 *
 	 * Kilograms of air in it.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_GAS_MASS] = g_param_spec_float ("gas-mass", NULL, "kg of air in it", -G_MAXFLOAT, G_MAXFLOAT, 0.0f, seen);
 
@@ -594,7 +594,7 @@ lrg_inflatable_component_class_init (LrgInflatableComponentClass *klass)
 	 *
 	 * Square metres that gas gets out by.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_LEAK] = g_param_spec_float ("leak", NULL, "m2 that gas gets out by", -G_MAXFLOAT, G_MAXFLOAT, 0.0f, seen);
 
@@ -603,7 +603,7 @@ lrg_inflatable_component_class_init (LrgInflatableComponentClass *klass)
 	 *
 	 * Newton that press it, the floor included.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_LOAD] = g_param_spec_float ("load", NULL, "N that press it", -G_MAXFLOAT, G_MAXFLOAT, 0.0f, seen);
 
@@ -615,7 +615,7 @@ lrg_inflatable_component_class_init (LrgInflatableComponentClass *klass)
 	 *
 	 * It was cut open, or its gas was too much for it.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	signals[SIGNAL_BURST] = g_signal_new ("burst", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 0);
 }

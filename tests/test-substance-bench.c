@@ -710,6 +710,144 @@ test_patience (void)
 	g_assert_true (lrg_substance_bench_get_complete (bench));
 }
 
+/* Cancelled before, on the way and from another thread: no result, and what a search has
+ * found by then. */
+static gpointer
+cancel_soon (gpointer data)
+{
+	g_usleep (30000);
+	g_cancellable_cancel (data);
+	return NULL;
+}
+
+static void
+test_cancel (void)
+{
+	g_autoptr(LrgSubstanceBench) bench = lrg_substance_bench_new ();
+	g_autoptr(GCancellable)      cancellable = g_cancellable_new ();
+	g_autoptr(GPtrArray)         doubts = NULL;
+	g_autoptr(GError)            error = NULL;
+	g_autofree gchar            *report = NULL;
+	GThread                     *other;
+
+	g_assert_false (lrg_substance_bench_is_cancelled (bench));
+	lrg_substance_bench_set_cancellable (bench, cancellable);
+	g_assert_false (lrg_substance_bench_is_cancelled (bench));
+	/* the longest there is: a thick piece in a fire for a day */
+	set (bench, "thickness", "1 m");
+	set (bench, "heat.time", "86400 s");
+	other = g_thread_new ("cancel", cancel_soon, cancellable);
+	doubts = lrg_substance_bench_find_doubts (bench, get ("mild-steel"), "heat");
+	g_thread_join (other);
+	g_assert_false (lrg_substance_bench_get_complete (bench));
+	g_assert_true (lrg_substance_bench_is_cancelled (bench));
+
+	g_assert_null (lrg_substance_bench_run (bench, "heat", get ("mild-steel"), &error));
+	g_assert_error (error, G_IO_ERROR, G_IO_ERROR_CANCELLED);
+	g_clear_error (&error);
+	g_assert_null (lrg_substance_bench_run (bench, "bend", get ("oak"), &error));
+	g_assert_error (error, G_IO_ERROR, G_IO_ERROR_CANCELLED);
+	report = lrg_substance_bench_report (bench, get ("oak"));
+	g_assert_nonnull (strstr (report, "The search was stopped"));
+
+	/* and as if nothing had been */
+	lrg_substance_bench_set_cancellable (bench, NULL);
+	g_assert_false (lrg_substance_bench_is_cancelled (bench));
+	{
+		g_autoptr(LrgSubstanceTest) test = run (bench, "bend", get ("oak"));
+
+		g_assert_nonnull (test);
+	}
+}
+
+typedef struct
+{
+	GPtrArray *results;           /* LrgSubstanceTest */
+	GPtrArray *doubts;
+} Beside;
+
+static gpointer
+do_all (gpointer data)
+{
+	static const gchar *const    names[] = { "oak", "mild-steel", "window-glass" };
+	Beside                      *self = data;
+	g_autoptr(LrgSubstanceBench) bench = lrg_substance_bench_new ();
+	g_auto(GStrv)                kinds = lrg_substance_test_list_kinds ();
+	guint                        i;
+	guint                        m;
+
+	self->results = g_ptr_array_new_with_free_func (g_object_unref);
+	for (i = 0; kinds[i] != NULL; i++)
+		for (m = 0; m < G_N_ELEMENTS (names); m++)
+			g_ptr_array_add (self->results, run (bench, kinds[i], get (names[m])));
+	self->doubts = lrg_substance_bench_find_doubts (bench, get ("window-glass"), NULL);
+	return NULL;
+}
+
+/* Several workers at a time give the numbers that the main thread gives, to the last bit,
+ * while parts that have nothing to do with it are switched there. */
+static void
+test_threads (void)
+{
+	GThread *threads[4];
+	Beside   all[G_N_ELEMENTS (threads)];
+	Beside   here;
+	guint    i;
+	guint    k;
+	guint    m;
+
+	(void) do_all (&here);
+	for (i = 0; i < G_N_ELEMENTS (threads); i++)
+		threads[i] = g_thread_new ("bench", do_all, &all[i]);
+	for (i = 0; i < 400; i++)
+	{
+		LrgSubstanceParts *parts = lrg_substance_parts_get_default ();
+		g_autofree gchar  *part = g_strdup_printf ("bench-switch-%u", i % 40);
+
+		lrg_substance_parts_set (parts, part, i % 2 == 0 ? LRG_SUBSTANCE_SWITCH_ON : LRG_SUBSTANCE_SWITCH_OFF);
+		lrg_substance_parts_set_factor (parts, part, 1.0 + i);
+		if (i % 40 == 39)
+			g_assert_true (lrg_substance_parts_set_text (parts, "", NULL));
+		g_usleep (1000);
+	}
+	g_assert_cmpuint (here.doubts->len, >, 0);
+	for (i = 0; i < G_N_ELEMENTS (threads); i++)
+	{
+		g_thread_join (threads[i]);
+		g_assert_cmpuint (all[i].results->len, ==, here.results->len);
+		for (k = 0; k < here.results->len; k++)
+		{
+			LrgSubstanceTest *a = g_ptr_array_index (here.results, k);
+			LrgSubstanceTest *b = g_ptr_array_index (all[i].results, k);
+			g_auto(GStrv)     numbers = lrg_substance_test_list_numbers (a);
+
+			g_assert_cmpstr (lrg_substance_test_get_sentence (a), ==, lrg_substance_test_get_sentence (b));
+			for (m = 0; numbers[m] != NULL; m++)
+			{
+				const gdouble x = lrg_substance_test_get_number (a, numbers[m]);
+				const gdouble y = lrg_substance_test_get_number (b, numbers[m]);
+
+				g_assert_true (x == y || (isnan (x) && isnan (y)));
+			}
+		}
+		g_assert_cmpuint (all[i].doubts->len, ==, here.doubts->len);
+		for (k = 0; k < here.doubts->len; k++)
+		{
+			const LrgSubstanceDoubt *a = g_ptr_array_index (here.doubts, k);
+			const LrgSubstanceDoubt *b = g_ptr_array_index (all[i].doubts, k);
+
+			g_assert_cmpstr (a->property, ==, b->property);
+			g_assert_cmpstr (a->kind, ==, b->kind);
+			g_assert_cmpstr (a->number, ==, b->number);
+			g_assert_true (a->effect == b->effect);
+		}
+		g_ptr_array_unref (all[i].results);
+		g_ptr_array_unref (all[i].doubts);
+	}
+	g_ptr_array_unref (here.results);
+	g_ptr_array_unref (here.doubts);
+}
+
 /* Measured curves are looked for where materials are: beside a level, not below it. */
 static void
 test_curve_places (void)
@@ -1048,6 +1186,8 @@ main (int    argc,
 	g_test_add_func ("/substance-bench/results", test_results);
 	g_test_add_func ("/substance-bench/doubts", test_doubts);
 	g_test_add_func ("/substance-bench/patience", test_patience);
+	g_test_add_func ("/substance-bench/cancel", test_cancel);
+	g_test_add_func ("/substance-bench/threads", test_threads);
 	g_test_add_func ("/substance-bench/curve-places", test_curve_places);
 	g_test_add_func ("/substance-bench/measured-file", test_measured_file);
 	g_test_add_func ("/substance-bench/measured", test_measured);

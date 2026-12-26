@@ -30,7 +30,7 @@ G_BEGIN_DECLS
  * cheeks of the person beside it come after the bones, are pressed by what touches them, and
  * soften falls.
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgFleshComponent, lrg_flesh_component, LRG, FLESH_COMPONENT, LrgComponent)
@@ -40,7 +40,7 @@ G_DECLARE_FINAL_TYPE (LrgFleshComponent, lrg_flesh_component, LRG, FLESH_COMPONE
  *
  * Returns: (transfer full): a new #LrgFleshComponent
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 LrgFleshComponent * lrg_flesh_component_new (void);
@@ -51,7 +51,7 @@ LrgFleshComponent * lrg_flesh_component_new (void);
  *
  * Returns: (transfer none) (nullable): it, while the part is on and there is a body
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 LrgFlesh * lrg_flesh_component_get_flesh (LrgFleshComponent *self);
@@ -67,7 +67,7 @@ LrgFlesh * lrg_flesh_component_get_flesh (LrgFleshComponent *self);
  *
  * Returns: %FALSE when there is no flesh now
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_flesh_component_hit (LrgFleshComponent *self,
@@ -80,7 +80,7 @@ gboolean lrg_flesh_component_hit (LrgFleshComponent *self,
  *
  * Returns: (transfer full): how the flesh is, as bytes; empty while there is none
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 GBytes * lrg_flesh_component_save (LrgFleshComponent *self);
@@ -93,7 +93,7 @@ GBytes * lrg_flesh_component_save (LrgFleshComponent *self);
  *
  * Returns: %FALSE with @error set when these are not its bytes
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_flesh_component_load (LrgFleshComponent  *self,

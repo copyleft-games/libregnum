@@ -329,6 +329,8 @@ test_cushion (LrgSubstanceBench  *bench,
 	{
 		gfloat push[3] = { 0.0f, 0.0f, 0.0f };
 
+		if (lrg_substance_bench_is_cancelled (bench))
+			return FALSE;
 		at -= speed * FRAME;
 		put_at (0.0, at + 0.03, 0.0, m);
 		(void) lrg_soft_world_move_collider (world, number, m);
@@ -488,6 +490,8 @@ test_hang (LrgSubstanceBench  *bench,
 	/* the weight comes on within a second */
 	for (i = 0; i < 480; i++)
 	{
+		if (lrg_substance_bench_is_cancelled (bench))
+			return FALSE;
 		if (i % 8 == 0 && i <= 240)
 		{
 			/* kg by metre, and the last node has half a piece */
@@ -649,6 +653,8 @@ test_bed (LrgSubstanceBench  *bench,
 		gfloat  v[3];
 		gdouble now;
 
+		if (lrg_substance_bench_is_cancelled (bench))
+			return FALSE;
 		lrg_dynamics_world_step (physics, (gfloat) FRAME, NULL, NULL);
 		(void) lrg_dynamics_world_get_position (physics, body, at, NULL);
 		(void) lrg_dynamics_world_get_linear_velocity (physics, body, v, NULL);
@@ -829,6 +835,8 @@ test_shove (LrgSubstanceBench  *bench,
 	{
 		const gdouble now = FRAME * ((gdouble) i - shoved);
 
+		if (lrg_substance_bench_is_cancelled (bench))
+			return FALSE;
 		/* a tenth of a second long, as of two hands */
 		if (i >= shoved && i < shoved + 6)
 			(void) lrg_living_body_push (body, bone, impulse, NULL);
@@ -975,6 +983,8 @@ test_wet (LrgSubstanceBench  *bench,
 	{
 		const gdouble by = now;
 
+		if (lrg_substance_bench_is_cancelled (bench))
+			return FALSE;
 		lrg_coat_water_get_totals (water, &t);
 		lrg_coat_water_get_look (water, 40, &look);
 		soaked = MAX (soaked, t.mass / area);
@@ -1133,6 +1143,8 @@ test_swing (LrgSubstanceBench  *bench,
 		const gfloat  a = (gfloat) (turn * share * share * (3.0 - 2.0 * share));
 		const gfloat *p;
 
+		if (lrg_substance_bench_is_cancelled (bench))
+			return FALSE;
 		lrg_math3d_identity (m);
 		m[0] = m[10] = cosf (a);
 		m[2] = -sinf (a);

@@ -189,7 +189,7 @@ gfloat lrg_rope_get_tension (LrgRope *self);
  *
  * Returns: %FALSE when it has no such point, or that is no plane
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_rope_set_point_plane (LrgRope      *self,

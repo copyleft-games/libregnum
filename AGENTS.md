@@ -152,10 +152,14 @@ make ARM64=1      # build/release-arm64 (gcc + Fedora aarch64 sysroot)
 make ANDROID=1    # build/release-android-arm64 (NDK clang); `apk APK_GAME=x.c`
 make targets      # every target; make <switch> print-target / print-container
 make test-build-system   # build-system tests + native no-regression gate
+make test-install        # install to a scratch prefix; the library finds its files there
 ```
 
 Rules for build-system changes:
 
+- `LRG_DATADIR` is `$(DATADIR)` for the objects in `LRG_DATADIR_OBJECTS` only (not Windows or
+  Android, never `DESTDIR`): code that looks for installed files goes there, inside
+  `#ifdef LRG_DATADIR`, and falls back to the program's folder and `$XDG_DATA_DIRS`.
 - The native build's commands must not change: `make test-native-unchanged`
   (add `EXCLUDE_ADDED=1` on a branch that adds sources) diffs `make -Bn`
   against the merge-base. Put cross-only flags behind `ifeq ($(LRG_IS_CROSS),1)`

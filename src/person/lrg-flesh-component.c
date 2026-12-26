@@ -918,7 +918,7 @@ lrg_flesh_component_class_init (LrgFleshComponentClass *klass)
 	 *
 	 * Where their fat is: 0 as on men, 1 as on women.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_FEMALE] = g_param_spec_float ("female", NULL, "0: fat as on men, 1: as on women", 0.0f, 1.0f, 0.5f, rw);
 	/**
@@ -927,7 +927,7 @@ lrg_flesh_component_class_init (LrgFleshComponentClass *klass)
 	 * Kilograms: as fat as people of their height and this mass are; 0 for
 	 * #LrgPersonComponent:body-mass.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_BUILD_MASS] = g_param_spec_float ("build-mass", NULL, "As fat as somebody of so many kg; 0: of their own", 0.0f, 1000.0f, 0.0f, rw);
 	/**
@@ -936,7 +936,7 @@ lrg_flesh_component_class_init (LrgFleshComponentClass *klass)
 	 * 1 draws somebody whose mesh was made for a mean build, 75 kg at 1.76 m, as much fatter
 	 * or thinner as they are; 0 for a mesh that looks so already.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_SWELL] = g_param_spec_float ("swell", NULL, "Drawn as fat as they are; 0: the mesh is", 0.0f, 1.0f, 0.0f, rw);
 	/**
@@ -945,7 +945,7 @@ lrg_flesh_component_class_init (LrgFleshComponentClass *klass)
 	 * How tense all muscles are, 0 to 1; less than 0: as hard as those of a
 	 * #LrgLivingComponent work, and nothing of somebody limp.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_TENSION] = g_param_spec_float ("tension", NULL, "How tense their muscles are (-1: as they work)", -1.0f, 1.0f, -1.0f, rw);
 	/**
@@ -953,7 +953,7 @@ lrg_flesh_component_class_init (LrgFleshComponentClass *klass)
 	 *
 	 * The most of its thickness that any of it has lost, 0 to 1.
 	 *
-	 * Since: 0.39
+	 * Since: 0.40
 	 */
 	properties[PROP_PRESSED] = g_param_spec_float ("pressed", NULL, "Share of its thickness that is gone somewhere", 0.0f, 1.0f, 0.0f, G_PARAM_READABLE | G_PARAM_STATIC_STRINGS);
 	g_object_class_install_properties (object_class, N_PROPS, properties);

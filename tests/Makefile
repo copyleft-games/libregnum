@@ -813,6 +813,8 @@ BUILD_SYSTEM_SCRIPTS := \
 	$(CURDIR)/build-system-lib.sh \
 	$(CURDIR)/test-build-targets.sh \
 	$(CURDIR)/test-build-clean.sh \
+	$(CURDIR)/test-build-datadir.sh \
+	$(CURDIR)/test-install.sh \
 	$(CURDIR)/test-build-dispatch.sh \
 	$(CURDIR)/test-native-unchanged.sh \
 	$(CURDIR)/test-cross-artifacts.sh \
@@ -836,6 +838,7 @@ check-build-system:
 	@cd $(PROJECT_ROOT) && shellcheck -x $(BUILD_SYSTEM_SCRIPTS)
 	@bash $(CURDIR)/test-build-targets.sh
 	@bash $(CURDIR)/test-build-clean.sh
+	@bash $(CURDIR)/test-build-datadir.sh
 	@bash $(CURDIR)/test-build-dispatch.sh
 	@bash $(CURDIR)/test-mkapk.sh
 	@bash $(CURDIR)/test-emulator-args.sh
@@ -873,6 +876,7 @@ check-api-coverage:
 	@bash $(CURDIR)/test-api-coverage.sh --since 0.36 $(CURDIR)/..
 	@bash $(CURDIR)/test-api-coverage.sh --since 0.38 $(CURDIR)/..
 	@bash $(CURDIR)/test-api-coverage.sh --since 0.39 $(CURDIR)/..
+	@bash $(CURDIR)/test-api-coverage.sh --since 0.40 $(CURDIR)/..
 
 check-doc-snippets: $(GENERATED_HEADERS)
 	@$(if $(DOC_SNIPPET_PAGES),LRG_MATERIAL_PATH="$(CURDIR)/../data/materials" bash $(CURDIR)/test-doc-snippets.sh --cc "$(CC)" --cflags "$(TEST_CFLAGS)" \

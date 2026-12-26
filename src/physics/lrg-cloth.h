@@ -674,7 +674,7 @@ gboolean lrg_cloth_get_collider_kind (LrgCloth             *self,
  *
  * Returns: %FALSE when there is no such vertex, or that is no plane
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_cloth_set_vertex_plane (LrgCloth     *self,

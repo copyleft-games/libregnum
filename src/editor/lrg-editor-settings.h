@@ -404,8 +404,8 @@ const gchar * lrg_editor_settings_get_theme_file (LrgEditorSettings *self);
  * Looks up the theme file NAME.yaml in, in order: each directory of
  * `$LRG_EDITOR_THEME_PATH` (separated like `$PATH`),
  * `$XDG_DATA_HOME/libregnum/editor/themes`, the install prefix's
- * `share/libregnum/editor/themes` (when the library was built with
- * `LRG_DATADIR`), `libregnum/editor/themes` under each of
+ * `share/libregnum/editor/themes` (`LRG_DATADIR`; a build for Windows or
+ * Android has none), `libregnum/editor/themes` under each of
  * `$XDG_DATA_DIRS`, `share/libregnum/editor/themes` beside the
  * executable's `bin` directory (a relocatable install, such as a Windows
  * one), and finally `data/editor/themes` in the executable's directory or

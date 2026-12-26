@@ -27,7 +27,7 @@ G_BEGIN_DECLS
  * @LRG_SOFT_FILLING_FOAM: one piece with pores
  * @LRG_SOFT_FILLING_SPRINGS: coil springs side by side
  *
- * Since: 0.39
+ * Since: 0.40
  */
 typedef enum
 {
@@ -50,7 +50,7 @@ GType lrg_soft_filling_kind_get_type (void) G_GNUC_CONST;
  * at which its cells buckle, springs by their wire.  It flattens, tires, and gets wet.  By
  * itself it is a heap; in a cover, with lrg_soft_body_add_filling(), a pillow.
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgSoftFilling, lrg_soft_filling, LRG, SOFT_FILLING, GObject)
@@ -64,7 +64,7 @@ G_DECLARE_FINAL_TYPE (LrgSoftFilling, lrg_soft_filling, LRG, SOFT_FILLING, GObje
  *
  * Returns: (transfer full) (nullable): it; %NULL for no mass
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 LrgSoftFilling * lrg_soft_filling_new (const LrgStuff *stuff,
@@ -81,7 +81,7 @@ LrgSoftFilling * lrg_soft_filling_new (const LrgStuff *stuff,
  *
  * Returns: (transfer full) (nullable): them; %NULL for springs that cannot be
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 LrgSoftFilling * lrg_soft_filling_new_springs (const LrgStuff *stuff,
@@ -97,7 +97,7 @@ LrgSoftFilling * lrg_soft_filling_new_springs (const LrgStuff *stuff,
  *
  * Returns: what kind it is
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 LrgSoftFillingKind lrg_soft_filling_get_kind (LrgSoftFilling *self);
@@ -108,7 +108,7 @@ LrgSoftFillingKind lrg_soft_filling_get_kind (LrgSoftFilling *self);
  *
  * Returns: (transfer none): what it is made of
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 const LrgStuff * lrg_soft_filling_get_stuff (LrgSoftFilling *self);
@@ -119,7 +119,7 @@ const LrgStuff * lrg_soft_filling_get_stuff (LrgSoftFilling *self);
  *
  * Returns: kg, with the water in it
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_soft_filling_get_mass (LrgSoftFilling *self);
@@ -134,7 +134,7 @@ gdouble lrg_soft_filling_get_mass (LrgSoftFilling *self);
  * Returns: (transfer full) (nullable): what was taken, as flat and wet as the rest; %NULL
  *   for foam and springs, which come out as one piece, and when nothing is left
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 LrgSoftFilling * lrg_soft_filling_take (LrgSoftFilling *self,
@@ -147,7 +147,7 @@ LrgSoftFilling * lrg_soft_filling_take (LrgSoftFilling *self,
  *
  * Returns: %FALSE when the two do not mix: then nothing is changed
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_soft_filling_add (LrgSoftFilling *self,
@@ -159,7 +159,7 @@ gboolean lrg_soft_filling_add (LrgSoftFilling *self,
  *
  * Returns: m3 that it takes when nothing presses it, as flat as it is
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_soft_filling_get_room (LrgSoftFilling *self);
@@ -178,7 +178,7 @@ gdouble lrg_soft_filling_get_room (LrgSoftFilling *self);
  *
  * Returns: Pa, while it is pressed; what comes back is less by `press-loss`
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_soft_filling_get_pressure (LrgSoftFilling *self,
@@ -195,7 +195,7 @@ gdouble lrg_soft_filling_get_pressure (LrgSoftFilling *self,
  *
  * Returns: Pa it pushes back with
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_soft_filling_press (LrgSoftFilling *self,
@@ -209,7 +209,7 @@ gdouble lrg_soft_filling_press (LrgSoftFilling *self,
  *
  * Fluffs it up.  Of what it lost `lumps` stays, more with each time.
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_soft_filling_shake (LrgSoftFilling *self,
@@ -221,7 +221,7 @@ void lrg_soft_filling_shake (LrgSoftFilling *self,
  *
  * Returns: share of its loft that is gone until it is shaken; of foam its set
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_soft_filling_get_flat (LrgSoftFilling *self);
@@ -232,7 +232,7 @@ gdouble lrg_soft_filling_get_flat (LrgSoftFilling *self);
  *
  * Returns: share of its loft or height that is gone for good
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_soft_filling_get_worn (LrgSoftFilling *self);
@@ -246,7 +246,7 @@ gdouble lrg_soft_filling_get_worn (LrgSoftFilling *self);
  *
  * 1, 1 and 1 at first.
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_soft_filling_set_pace (LrgSoftFilling *self,
@@ -260,7 +260,7 @@ void lrg_soft_filling_set_pace (LrgSoftFilling *self,
  * @temperature: K, %NAN: as it is
  * @wetness: kg of water by kg of it, %NAN: as it is
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_soft_filling_set_state (LrgSoftFilling *self,
@@ -275,7 +275,7 @@ void lrg_soft_filling_set_state (LrgSoftFilling *self,
  * Returns: K m2/W that a layer of it this thick holds back, `conductivity` as it is now;
  *   a tenth of that is one tog
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_soft_filling_get_warmth (LrgSoftFilling *self,
@@ -287,7 +287,7 @@ gdouble lrg_soft_filling_get_warmth (LrgSoftFilling *self,
  *
  * Returns: (transfer full): as much of the same, which went through the same
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 LrgSoftFilling * lrg_soft_filling_copy (LrgSoftFilling *self);
@@ -299,7 +299,7 @@ LrgSoftFilling * lrg_soft_filling_copy (LrgSoftFilling *self);
  *
  * How much there is and what it went through.
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_soft_filling_save_state (LrgSoftFilling *self,
@@ -313,7 +313,7 @@ void lrg_soft_filling_save_state (LrgSoftFilling *self,
  *
  * Returns: %FALSE when that is no state of a filling; nothing is changed then
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_soft_filling_load_state (LrgSoftFilling  *self,

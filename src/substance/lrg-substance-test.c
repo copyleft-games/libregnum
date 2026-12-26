@@ -843,65 +843,27 @@ lrg_substance_test_to_json (LrgSubstanceTest *self,
  * The tests there are
  * ========================================================================== */
 
-static GPtrArray *kinds;         /* SubstanceTestKind */
-
-static void
-option_free (gpointer data)
-{
-	SubstanceTestOption *self = data;
-
-	g_free (self->name);
-	g_free (self->unit);
-	g_free (self->word);
-	g_free (self->choices);
-	g_free (self->meaning);
-	g_free (self);
-}
-
 /* what a test is of when nobody says otherwise */
 #define GROUP "material"
 
-static void
-let_go (SubstanceTestKind *self)
-{
-	if (self->destroy != NULL)
-		self->destroy (self->user_data);
-	self->destroy = NULL;
-}
+/* Read by workers of the editor too, while a game may register on the main thread: the
+ * lock is for the lists and for what of a kind belongs together. */
+static GRecMutex  lock;
+static GPtrArray *kinds;         /* SubstanceTestKind */
+static GPtrArray *gone;          /* those that were taken away: a worker may still look at one */
+static gboolean   of_engine;     /* the engine registers its own just now */
 
-static void
-preset_free (gpointer data)
-{
-	SubstanceTestPreset *self = data;
-
-	g_free (self->name);
-	g_free (self->material);
-	g_free (self->settings);
-	g_free (self);
-}
-
-static void
-kind_free (gpointer data)
-{
-	SubstanceTestKind *self = data;
-
-	let_go (self);
-	g_free (self->name);
-	g_free (self->title);
-	g_free (self->meaning);
-	g_free (self->group);
-	g_ptr_array_unref (self->options);
-	g_ptr_array_unref (self->presets);
-	g_free (self);
-}
-
+/* with the lock held */
 static GPtrArray *
 all_kinds (void)
 {
 	if (kinds == NULL)
 	{
-		kinds = g_ptr_array_new_with_free_func (kind_free);
+		kinds = g_ptr_array_new ();
+		gone = g_ptr_array_new ();
+		of_engine = TRUE;
 		_lrg_substance_bench_register_tests ();
+		of_engine = FALSE;
 	}
 	return kinds;
 }
@@ -909,25 +871,54 @@ all_kinds (void)
 const SubstanceTestKind *
 _lrg_substance_test_find_kind (const gchar *kind)
 {
-	GPtrArray *all = all_kinds ();
-	guint      i;
+	const SubstanceTestKind *found = NULL;
+	GPtrArray               *all;
+	guint                    i;
 
-	for (i = 0; kind != NULL && i < all->len; i++)
+	g_rec_mutex_lock (&lock);
+	all = all_kinds ();
+	for (i = 0; kind != NULL && found == NULL && i < all->len; i++)
 		if (strcmp (((SubstanceTestKind *) g_ptr_array_index (all, i))->name, kind) == 0)
-			return g_ptr_array_index (all, i);
-	return NULL;
+			found = g_ptr_array_index (all, i);
+	g_rec_mutex_unlock (&lock);
+	return found;
 }
 
 const SubstanceTestOption *
 _lrg_substance_test_find_option (const SubstanceTestKind *kind,
                                  const gchar             *option)
 {
-	guint i;
+	const SubstanceTestOption *found = NULL;
+	guint                      i;
 
-	for (i = 0; kind != NULL && option != NULL && i < kind->options->len; i++)
+	if (kind == NULL || option == NULL)
+		return NULL;
+	g_rec_mutex_lock (&lock);
+	for (i = 0; found == NULL && i < kind->options->len; i++)
 		if (strcmp (((SubstanceTestOption *) g_ptr_array_index (kind->options, i))->name, option) == 0)
-			return g_ptr_array_index (kind->options, i);
-	return NULL;
+			found = g_ptr_array_index (kind->options, i);
+	g_rec_mutex_unlock (&lock);
+	return found;
+}
+
+gboolean
+_lrg_substance_test_get_call (const gchar           *kind,
+                              LrgSubstanceTestFunc  *out_func,
+                              gpointer              *out_user_data,
+                              gboolean              *out_of_engine)
+{
+	const SubstanceTestKind *self;
+
+	g_rec_mutex_lock (&lock);
+	self = _lrg_substance_test_find_kind (kind);
+	if (self != NULL)
+	{
+		*out_func = self->func;
+		*out_user_data = self->user_data;
+		*out_of_engine = self->of_engine;
+	}
+	g_rec_mutex_unlock (&lock);
+	return self != NULL;
 }
 
 void
@@ -939,39 +930,61 @@ lrg_substance_test_register (const gchar          *kind,
                              GDestroyNotify        destroy)
 {
 	SubstanceTestKind *self;
+	GDestroyNotify     old_destroy = NULL;
+	gpointer           old_data = NULL;
 
 	g_return_if_fail (_lrg_substance_name_is_good (kind));
 	g_return_if_fail (title != NULL && meaning != NULL && func != NULL);
+	g_rec_mutex_lock (&lock);
 	(void) all_kinds ();
 	self = (SubstanceTestKind *) _lrg_substance_test_find_kind (kind);
 	if (self == NULL)
 	{
 		self = g_new0 (SubstanceTestKind, 1);
-		self->name = g_strdup (kind);
-		self->options = g_ptr_array_new_with_free_func (option_free);
-		self->presets = g_ptr_array_new_with_free_func (preset_free);
-		self->group = g_strdup (GROUP);
+		self->name = g_intern_string (kind);
+		self->options = g_ptr_array_new ();
+		self->presets = g_ptr_array_new ();
+		self->group = GROUP;
 		g_ptr_array_add (kinds, self);
 	}
 	else
-		let_go (self);
-	g_set_str (&self->title, title);
-	g_set_str (&self->meaning, meaning);
+	{
+		old_destroy = self->destroy;
+		old_data = self->user_data;
+	}
+	self->title = g_intern_string (title);
+	self->meaning = g_intern_string (meaning);
 	self->func = func;
 	self->user_data = user_data;
 	self->destroy = destroy;
+	self->of_engine = of_engine;
+	g_rec_mutex_unlock (&lock);
+	if (old_destroy != NULL)
+		old_destroy (old_data);
 }
 
 gboolean
 lrg_substance_test_unregister (const gchar *kind)
 {
-	const SubstanceTestKind *self;
+	SubstanceTestKind *self;
+	GDestroyNotify     old_destroy = NULL;
 
 	g_return_val_if_fail (kind != NULL, FALSE);
-	self = _lrg_substance_test_find_kind (kind);
-	return self != NULL && g_ptr_array_remove (kinds, (gpointer) self);
+	g_rec_mutex_lock (&lock);
+	self = (SubstanceTestKind *) _lrg_substance_test_find_kind (kind);
+	if (self != NULL)
+	{
+		g_ptr_array_remove (kinds, self);
+		g_ptr_array_add (gone, self);
+		old_destroy = g_steal_pointer (&self->destroy);
+	}
+	g_rec_mutex_unlock (&lock);
+	if (old_destroy != NULL)
+		old_destroy (self->user_data);
+	return self != NULL;
 }
 
+/* with the lock held */
 static SubstanceTestOption *
 ensure_option (const gchar *kind,
                const gchar *option)
@@ -982,7 +995,7 @@ ensure_option (const gchar *kind,
 	if (self == NULL || o != NULL)
 		return o;
 	o = g_new0 (SubstanceTestOption, 1);
-	o->name = g_strdup (option);
+	o->name = g_intern_string (option);
 	g_ptr_array_add (self->options, o);
 	return o;
 }
@@ -1000,15 +1013,20 @@ lrg_substance_test_register_option (const gchar *kind,
 
 	g_return_if_fail (kind != NULL && _lrg_substance_name_is_good (option));
 	g_return_if_fail (from <= value && value <= to);
+	g_rec_mutex_lock (&lock);
 	self = ensure_option (kind, option);
+	if (self != NULL)
+	{
+		self->word = NULL;
+		self->choices = NULL;
+		self->unit = g_intern_string (unit != NULL && *unit != '\0' ? unit : "1");
+		self->meaning = g_intern_string (meaning != NULL ? meaning : "");
+		self->value = value;
+		self->from = from;
+		self->to = to;
+	}
+	g_rec_mutex_unlock (&lock);
 	g_return_if_fail (self != NULL);
-	g_clear_pointer (&self->word, g_free);
-	g_clear_pointer (&self->choices, g_free);
-	g_set_str (&self->unit, unit != NULL && *unit != '\0' ? unit : "1");
-	g_set_str (&self->meaning, meaning != NULL ? meaning : "");
-	self->value = value;
-	self->from = from;
-	self->to = to;
 }
 
 void
@@ -1021,12 +1039,17 @@ lrg_substance_test_register_word (const gchar *kind,
 	SubstanceTestOption *self;
 
 	g_return_if_fail (kind != NULL && _lrg_substance_name_is_good (option) && value != NULL);
+	g_rec_mutex_lock (&lock);
 	self = ensure_option (kind, option);
+	if (self != NULL)
+	{
+		self->unit = NULL;
+		self->word = g_intern_string (value);
+		self->choices = g_intern_string (choices);
+		self->meaning = g_intern_string (meaning != NULL ? meaning : "");
+	}
+	g_rec_mutex_unlock (&lock);
 	g_return_if_fail (self != NULL);
-	g_clear_pointer (&self->unit, g_free);
-	g_set_str (&self->word, value);
-	g_set_str (&self->choices, choices);
-	g_set_str (&self->meaning, meaning != NULL ? meaning : "");
 }
 
 gchar **
@@ -1042,9 +1065,12 @@ lrg_substance_test_set_group (const gchar *kind,
 	SubstanceTestKind *self;
 
 	g_return_if_fail (kind != NULL && _lrg_substance_name_is_good (group));
+	g_rec_mutex_lock (&lock);
 	self = (SubstanceTestKind *) _lrg_substance_test_find_kind (kind);
+	if (self != NULL)
+		self->group = g_intern_string (group);
+	g_rec_mutex_unlock (&lock);
 	g_return_if_fail (self != NULL);
-	g_set_str (&self->group, group);
 }
 
 const gchar *
@@ -1058,11 +1084,14 @@ lrg_substance_test_get_group (const gchar *kind)
 gchar **
 lrg_substance_test_list_group (const gchar *group)
 {
-	GPtrArray *all = all_kinds ();
-	gchar    **names = g_new0 (gchar *, all->len + 1u);
+	GPtrArray *all;
+	gchar    **names;
 	guint      i;
 	guint      n = 0;
 
+	g_rec_mutex_lock (&lock);
+	all = all_kinds ();
+	names = g_new0 (gchar *, all->len + 1u);
 	for (i = 0; i < all->len; i++)
 	{
 		const SubstanceTestKind *self = g_ptr_array_index (all, i);
@@ -1070,7 +1099,21 @@ lrg_substance_test_list_group (const gchar *group)
 		if (group == NULL || strcmp (self->group, group) == 0)
 			names[n++] = g_strdup (self->name);
 	}
+	g_rec_mutex_unlock (&lock);
 	return names;
+}
+
+/* with the lock held */
+static SubstanceTestPreset *
+find_preset (const SubstanceTestKind *self,
+             const gchar             *preset)
+{
+	guint i;
+
+	for (i = 0; self != NULL && preset != NULL && i < self->presets->len; i++)
+		if (g_ascii_strcasecmp (((SubstanceTestPreset *) g_ptr_array_index (self->presets, i))->name, preset) == 0)
+			return g_ptr_array_index (self->presets, i);
+	return NULL;
 }
 
 void
@@ -1080,35 +1123,42 @@ lrg_substance_test_register_preset (const gchar *kind,
                                     const gchar *settings)
 {
 	const SubstanceTestKind *self;
-	SubstanceTestPreset     *one = NULL;
-	guint                    i;
+	SubstanceTestPreset     *one;
 
 	g_return_if_fail (kind != NULL && preset != NULL && *preset != '\0' && material != NULL && settings != NULL);
+	g_rec_mutex_lock (&lock);
 	self = _lrg_substance_test_find_kind (kind);
-	g_return_if_fail (self != NULL);
-	for (i = 0; i < self->presets->len && one == NULL; i++)
-		if (strcmp (((SubstanceTestPreset *) g_ptr_array_index (self->presets, i))->name, preset) == 0)
-			one = g_ptr_array_index (self->presets, i);
-	if (one == NULL)
+	one = find_preset (self, preset);
+	if (self != NULL && one == NULL)
 	{
 		one = g_new0 (SubstanceTestPreset, 1);
-		one->name = g_strdup (preset);
+		one->name = g_intern_string (preset);
 		g_ptr_array_add (self->presets, one);
 	}
-	g_set_str (&one->material, material);
-	g_set_str (&one->settings, settings);
+	if (one != NULL)
+	{
+		one->material = g_intern_string (material);
+		one->settings = g_intern_string (settings);
+	}
+	g_rec_mutex_unlock (&lock);
+	g_return_if_fail (self != NULL);
 }
 
 gchar **
 lrg_substance_test_list_presets (const gchar *kind)
 {
-	const SubstanceTestKind *self = _lrg_substance_test_find_kind (kind);
-	const guint              n = self != NULL ? self->presets->len : 0;
-	gchar                  **names = g_new0 (gchar *, n + 1u);
+	const SubstanceTestKind *self;
+	gchar                  **names;
+	guint                    n;
 	guint                    i;
 
+	g_rec_mutex_lock (&lock);
+	self = _lrg_substance_test_find_kind (kind);
+	n = self != NULL ? self->presets->len : 0;
+	names = g_new0 (gchar *, n + 1u);
 	for (i = 0; i < n; i++)
 		names[i] = g_strdup (((SubstanceTestPreset *) g_ptr_array_index (self->presets, i))->name);
+	g_rec_mutex_unlock (&lock);
 	return names;
 }
 
@@ -1117,22 +1167,16 @@ lrg_substance_test_describe_preset (const gchar  *kind,
                                     const gchar  *preset,
                                     const gchar **out_material)
 {
-	const SubstanceTestKind *self = _lrg_substance_test_find_kind (kind);
-	guint                    i;
+	const SubstanceTestPreset *one;
+	const gchar               *settings;
 
+	g_rec_mutex_lock (&lock);
+	one = find_preset (_lrg_substance_test_find_kind (kind), preset);
+	settings = one != NULL ? one->settings : NULL;
 	if (out_material != NULL)
-		*out_material = NULL;
-	for (i = 0; self != NULL && preset != NULL && i < self->presets->len; i++)
-	{
-		const SubstanceTestPreset *one = g_ptr_array_index (self->presets, i);
-
-		if (g_ascii_strcasecmp (one->name, preset) != 0)
-			continue;
-		if (out_material != NULL)
-			*out_material = one->material;
-		return one->settings;
-	}
-	return NULL;
+		*out_material = one != NULL ? one->material : NULL;
+	g_rec_mutex_unlock (&lock);
+	return settings;
 }
 
 const gchar *
@@ -1149,13 +1193,18 @@ lrg_substance_test_describe_kind (const gchar  *kind,
 gchar **
 lrg_substance_test_list_options (const gchar *kind)
 {
-	const SubstanceTestKind *self = _lrg_substance_test_find_kind (kind);
-	const guint              n = self != NULL ? self->options->len : 0;
-	gchar                  **names = g_new0 (gchar *, n + 1u);
+	const SubstanceTestKind *self;
+	gchar                  **names;
+	guint                    n;
 	guint                    i;
 
+	g_rec_mutex_lock (&lock);
+	self = _lrg_substance_test_find_kind (kind);
+	n = self != NULL ? self->options->len : 0;
+	names = g_new0 (gchar *, n + 1u);
 	for (i = 0; i < n; i++)
 		names[i] = g_strdup (((SubstanceTestOption *) g_ptr_array_index (self->options, i))->name);
+	g_rec_mutex_unlock (&lock);
 	return names;
 }
 

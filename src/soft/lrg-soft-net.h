@@ -42,7 +42,7 @@ G_BEGIN_DECLS
  *
  * It knows `rod3d`, `spring3d` and `softbody3d` of entities with a GUID or a name.
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgSoftNet, lrg_soft_net, LRG, SOFT_NET, GObject)
@@ -54,7 +54,7 @@ G_DECLARE_FINAL_TYPE (LrgSoftNet, lrg_soft_net, LRG, SOFT_NET, GObject)
  *
  * Returns: (transfer full): a new #LrgSoftNet
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 LrgSoftNet * lrg_soft_net_new (LrgWorld3D *world,
@@ -66,7 +66,7 @@ LrgSoftNet * lrg_soft_net_new (LrgWorld3D *world,
  *
  * Returns: whether what happens here is what happens
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_soft_net_is_host (LrgSoftNet *self);
@@ -79,7 +79,7 @@ gboolean lrg_soft_net_is_host (LrgSoftNet *self);
  *
  * Returns: (transfer full) (nullable): bytes for all guests, %NULL when there is no news
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 GBytes * lrg_soft_net_take_events (LrgSoftNet *self);
@@ -90,7 +90,7 @@ GBytes * lrg_soft_net_take_events (LrgSoftNet *self);
  *
  * Returns: (transfer full): bytes for one guest: how everything is now
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 GBytes * lrg_soft_net_make_state (LrgSoftNet *self);
@@ -106,7 +106,7 @@ GBytes * lrg_soft_net_make_state (LrgSoftNet *self);
  *
  * Returns: %FALSE with @error set for bytes that make no sense; nothing is changed then
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_soft_net_apply (LrgSoftNet  *self,
@@ -120,7 +120,7 @@ gboolean lrg_soft_net_apply (LrgSoftNet  *self,
  * Returns: %TRUE when something is missing: at first, after a message that was lost, or for a
  *   thing that was not there.  Ask the host for lrg_soft_net_make_state()
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_soft_net_needs_state (LrgSoftNet *self);
