@@ -1345,16 +1345,17 @@ get_up (gfloat   help,
 	return up;
 }
 
-/* A rail beside him.  @out_force: the most a hand pulled with, @out_held: whether one held on. */
+/* A rail beside him, so many m off.  @out_force: the most a hand pulled with, @out_held: whether one held on. */
 static gboolean
 stumble_at_rail (gfloat    grip,
+                 gfloat    far_off,
                  gdouble   way,
                  gdouble   push,
                  gfloat   *out_force,
                  gboolean *out_held)
 {
 	g_autoptr(LrgPhysicsShape) bar = lrg_physics_shape_new_capsule (0.02f, 1.5f);
-	const gfloat               at[3] = { 0.0f, 0.92f, 0.45f };
+	const gfloat               at[3] = { 0.0f, 0.92f, far_off };
 	const gfloat               along_x[4] = { 0.0f, 0.0f, 0.70710678f, 0.70710678f };
 	Man                        man;
 	guint                      rail, i, hand;
@@ -1396,33 +1397,47 @@ test_holds (void)
 {
 	/* 487 N of a hand, 1.26 times that on a bar */
 	const gfloat most = 487.0f * 1.26f;
-	guint        up[2] = { 0, 0 }, held[2] = { 0, 0 };
+	const guint  n = 1600;
+	/* The same pushes with and without: only those that end differently count, and a hand that does
+	 * nothing would share them evenly.  Drawn by a seed that the search for the grip never had. */
+	g_autoptr(GRand) dice = g_rand_new_with_seed (77041);
+	guint        up[2] = { 0, 0 }, held[2] = { 0, 0 }, saved = 0, spoilt = 0;
 	gfloat       largest = 0.0f, weak = 0.0f;
 	guint        i, k;
 
-	/* so many that chance does not decide: with 24 of these it did */
-	for (i = 0; i < 120; i++)
+	for (i = 0; i < n; i++)
+	{
+		const gdouble way = g_rand_double_range (dice, 20.0, 160.0) * G_PI / 180.0;
+		const gdouble push = g_rand_double_range (dice, 40.0, 80.0);
+		const gfloat  far_off = (gfloat) g_rand_double_range (dice, 0.40, 0.55);
+		gboolean      stays[2];
+
 		for (k = 0; k < 2; k++)
 		{
 			gfloat   force;
 			gboolean holds;
 
-			up[k] += stumble_at_rail ((gfloat) k, (30.0 + i) * G_PI / 180.0, 50.0 + 5.0 * (i % 4), &force, &holds);
+			stays[k] = stumble_at_rail ((gfloat) k, far_off, way, push, &force, &holds);
+			up[k] += stays[k];
 			held[k] += holds;
 			largest = MAX (largest, force);
 		}
+		saved += stays[1] && !stays[0];
+		spoilt += stays[0] && !stays[1];
+	}
 	for (i = 0; i < 6; i++)
 	{
 		gfloat   force;
 		gboolean holds;
 
-		(void) stumble_at_rail (0.15f, (50.0 + 10.0 * i) * G_PI / 180.0, 55.0, &force, &holds);
+		(void) stumble_at_rail (0.15f, 0.45f, (50.0 + 10.0 * i) * G_PI / 180.0, 55.0, &force, &holds);
 		weak = MAX (weak, force);
 	}
-	g_test_message ("beside a rail %u of 120 stay up with hands that hold (%u took hold, with at most %.0f N) and %u without; a hand of 0.15 of the strength %.0f N", up[1], held[1], largest, up[0], weak);
+	g_test_message ("beside a rail %u of %u stay up with hands that hold (%u took hold, with at most %.0f N) and %u without: %u saved, %u spoilt; a hand of 0.15 of the strength %.0f N", up[1], n, held[1], largest, up[0], saved, spoilt, weak);
 	g_assert_cmpuint (held[0], ==, 0);
-	g_assert_cmpuint (held[1], >=, 50);
-	g_assert_cmpuint (up[1], >=, up[0]);
+	g_assert_cmpuint (held[1], >=, 660);
+	/* three standard deviations of a coin: chance does that once in 700 times */
+	g_assert_cmpfloat ((gdouble) saved - (gdouble) spoilt, >, 3.0 * sqrt ((gdouble) (saved + spoilt)));
 	g_assert_cmpfloat (largest, <, 1.02f * most);
 	g_assert_cmpfloat (weak, <, 0.15f * 1.02f * most);
 }
