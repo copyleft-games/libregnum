@@ -460,6 +460,38 @@ test_sheet (void)
 	g_assert_cmpfloat_with_epsilon (after.arrived - before.arrived, 998.0 * (10e-6 - t.drops - t.film), 0.2e-3);
 }
 
+/* wet hair that fell together is up again in seconds under water, in air only when it dries */
+static void
+test_opens (void)
+{
+	guint k, i;
+
+	for (k = 0; k < 2; k++)
+	{
+		g_autoptr(LrgCoatWater) coat = hang ("human-hair");
+		LrgCoatLook             before, after;
+
+		(void) lrg_coat_water_splash (coat, NULL, 0.0, 0.5, 4.0);
+		for (i = 0; i < 200; i++)
+			lrg_coat_water_advance (coat, 0.1);
+		lrg_coat_water_get_look (coat, 40, &before);
+		g_assert_cmpfloat (before.flat, >, 0.3);
+		if (k == 1)
+			lrg_coat_water_set_bath (coat, 5.0, 0.0);
+		for (i = 0; i < 50; i++)
+			lrg_coat_water_advance (coat, 0.1);
+		lrg_coat_water_get_look (coat, 40, &after);
+		g_test_message ("%s: flat by %.2f, five seconds later %.2f; gloss %.2f", k == 1 ? "under water" : "in air", before.flat, after.flat, after.gloss);
+		if (k == 1)
+		{
+			g_assert_cmpfloat (after.flat, <, 0.05);
+			g_assert_cmpfloat (after.gloss, ==, 0.0);
+		}
+		else
+			g_assert_cmpfloat (after.flat, >, 0.3);
+	}
+}
+
 static void
 test_drops (void)
 {
@@ -601,6 +633,7 @@ main (int    argc,
 	g_test_add_func ("/coat-water/looks", test_looks);
 	g_test_add_func ("/coat-water/drops", test_drops);
 	g_test_add_func ("/coat-water/sheet", test_sheet);
+	g_test_add_func ("/coat-water/opens", test_opens);
 	g_test_add_func ("/coat-water/condition", test_condition);
 	g_test_add_func ("/coat-water/part", test_part);
 	g_test_add_func ("/coat-water/cost", test_cost);
