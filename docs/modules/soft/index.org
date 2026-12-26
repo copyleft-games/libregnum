@@ -198,7 +198,7 @@ Making a cushion takes 7 to 12 ms once. All that touches is one island, and an i
 :END:
 [[file:../air/physics.org][The table of known results]] has the checks. Known and left as it is:
 
-- A ball between two plates with 10 cubes across bears 15 % more than Hertz has it, with finer ones 13 % less: the ring where it touches is one cube wide.
+- A ball between two plates with 10 cubes across bears 15 % more than Hertz has it, with 6 cubes 13 % less: the ring where it touches is one cube wide.
 - Poisson's ratio is at most 0.49: rubber (0.499) loses 1 % of its volume when it is pressed by a third.
 - A cage of cubes too small for a stiff material is worked out softer, or it would fly apart: at 5 cm a cube sound may go through 20 cubes in a substep of 1 ms. =stiffness= of =LrgSoftReport= says by how much. A soft body of steel is none; take a rigid one, or rods.
 - What touches is held by a contact 30 times as stiff as itself: it goes in by about 1/30 of what it gives.
