@@ -74,6 +74,7 @@ struct _PersonSkin
 	GArray   *beds;           /* nullable */
 	GArray   *cells;          /* guint32: first of each in @listed */
 	guint32  *listed;
+	gfloat   *sorted;         /* where those are, in that order */
 
 	gfloat   *pad;            /* m that hair holds cloth off, nullable */
 
@@ -581,6 +582,7 @@ skin_new (LrgPerson *person,
 		self->velocity = g_new0 (gfloat, 3 * (gsize) self->n);
 		self->normals = g_new0 (gfloat, 3 * (gsize) self->n);
 		self->listed = g_new (guint32, self->n);
+		self->sorted = g_new (gfloat, 3 * (gsize) MAX (self->n, 1u));
 		self->cells = g_array_new (FALSE, TRUE, sizeof (guint32));
 		self->n_bones = lrg_rig_get_n_bones (rig);
 		self->palette = g_new0 (gfloat, 16 * (gsize) self->n_bones);
@@ -756,6 +758,7 @@ _lrg_person_skin_free (PersonSkin *self)
 	g_free (self->velocity);
 	g_free (self->normals);
 	g_free (self->listed);
+	g_free (self->sorted);
 	g_free (self->pad);
 	g_free (self->most);
 	g_free (self->reach);
@@ -908,6 +911,7 @@ work_out (PersonSkin *self)
 		const guint c = cell_of (self, self->at + 3 * v, in);
 
 		self->listed[--cells[c + 1]] = v;
+		memcpy (self->sorted + 3 * (gsize) cells[c + 1], self->at + 3 * (gsize) v, 3 * sizeof (gfloat));
 	}
 	for (v = 0; v < n; v++)
 		cells[v] = cells[v + 1];
@@ -1250,8 +1254,8 @@ find (PersonSkin   *self,
 	const guint32 *cells;
 	gfloat         best = REACH * REACH, on[3] = { 0.0f, 0.0f, 0.0f }, normal[3] = { 0.0f, 0.0f, 0.0f }, away[3];
 	gint           from[3], to[3], c[3];
-	guint          near_by = G_MAXUINT, face = G_MAXUINT, i, k;
-	gfloat         far;
+	guint          near_by, at = G_MAXUINT, face = G_MAXUINT, i, k, turn;
+	gfloat         far, most_far = G_MAXFLOAT;
 
 	if (!self->posed)
 		return FALSE;
@@ -1273,23 +1277,49 @@ find (PersonSkin   *self,
 		to[k] = MIN ((gint) floorf (in) + 1, (gint) self->size[k] - 1);
 	}
 	cells = (const guint32 *) (gconstpointer) self->cells->data;
-	for (c[2] = from[2]; c[2] <= to[2]; c[2]++)
-		for (c[1] = from[1]; c[1] <= to[1]; c[1]++)
+	/* None is further than the corners of the face it was over a step ago.  Of two that are as near the
+	 * first in the list counts, whatever the way through it. */
+	if (mark != NULL && *mark < self->n_faces)
+		for (k = 0; k < 3; k++)
 		{
-			const guint row = ((guint) c[2] * self->size[1] + (guint) c[1]) * self->size[0];
+			const gfloat *q = self->at + 3 * (gsize) self->faces[3 * (gsize) *mark + k];
 
-			for (i = cells[row + (guint) from[0]]; i < cells[row + (guint) to[0] + 1u]; i++)
+			most_far = MIN (most_far, (q[0] - point[0]) * (q[0] - point[0]) + (q[1] - point[1]) * (q[1] - point[1]) + (q[2] - point[2]) * (q[2] - point[2]));
+		}
+	for (turn = 0; turn < 9; turn++)
+	{
+		/* its own row first */
+		static const gint8 rows[9][2] = { { 0, 0 }, { -1, 0 }, { 1, 0 }, { 0, -1 }, { 0, 1 }, { -1, -1 }, { 1, -1 }, { -1, 1 }, { 1, 1 } };
+		gfloat             off = 0.0f;
+		guint              row;
+
+		for (k = 1; k < 3; k++)
+		{
+			const gfloat in = (point[k] - self->low[k]) / REACH;
+			gfloat       side;
+
+			c[k] = (gint) floorf (in) + rows[turn][k - 1u];
+			side = MAX (MAX ((gfloat) c[k] - in, in - (gfloat) (c[k] + 1)), 0.0f) * REACH;
+			off += side * side;
+		}
+		/* a little less than that, for what is rounded */
+		if (c[1] < from[1] || c[1] > to[1] || c[2] < from[2] || c[2] > to[2] || 0.999f * off - 1e-7f > MIN (best, most_far))
+			continue;
+		row = ((guint) c[2] * self->size[1] + (guint) c[1]) * self->size[0];
+		for (i = cells[row + (guint) from[0]]; i < cells[row + (guint) to[0] + 1u]; i++)
+		{
+			const gfloat *q = self->sorted + 3 * (gsize) i;
+			const gfloat  d = (q[0] - point[0]) * (q[0] - point[0]) + (q[1] - point[1]) * (q[1] - point[1]) + (q[2] - point[2]) * (q[2] - point[2]);
+
+			if (d < best || (d == best && at != G_MAXUINT && i < at))
 			{
-				const gfloat *q = self->at + 3 * (gsize) self->listed[i];
-				const gfloat  d = (q[0] - point[0]) * (q[0] - point[0]) + (q[1] - point[1]) * (q[1] - point[1]) + (q[2] - point[2]) * (q[2] - point[2]);
-
-				if (d < best)
-				{
-					best = d;
-					near_by = self->listed[i];
-				}
+				best = d;
+				at = i;
 			}
 		}
+	}
+	/* (none that is REACH away is one) */
+	near_by = at != G_MAXUINT ? self->listed[at] : G_MAXUINT;
 	/* the faces round the nearest corner have the nearest place, or one next to it */
 	best = G_MAXFLOAT;
 	for (i = near_by != G_MAXUINT ? self->first[near_by] : 0; near_by != G_MAXUINT && i < self->first[near_by + 1]; i++)
