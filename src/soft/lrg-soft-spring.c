@@ -496,7 +496,7 @@ lrg_soft_spring_set_pace (LrgSoftSpring *self,
 	self->damping = isfinite (damping) ? MAX (damping, 0.0) : 1.0;
 	self->yielding = isfinite (yielding) ? CLAMP (yielding, 0.0, 1.0) : 1.0;
 	self->tiring = isfinite (tiring) ? MAX (tiring, 0.0) : 1.0;
-	self->sagging = isfinite (sagging) ? CLAMP (sagging, 0.0, 1.0) : 0.02;
+	self->sagging = isfinite (sagging) ? CLAMP (sagging, 0.0, 1.0) : SOFT_SAGGING;
 }
 
 gdouble
@@ -928,5 +928,5 @@ static void
 lrg_soft_spring_init (LrgSoftSpring *self)
 {
 	self->damping = self->yielding = self->tiring = 1.0;
-	self->sagging = 0.02;
+	self->sagging = SOFT_SAGGING;
 }

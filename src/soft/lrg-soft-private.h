@@ -271,6 +271,8 @@ typedef struct
 	gdouble         low[3], high[3];
 } SoftThing;
 
+/* the largest strain that stays in rods */
+G_GNUC_INTERNAL gdouble     _lrg_soft_rods_get_set (LrgSoftRods *self);
 G_GNUC_INTERNAL SoftThing * _lrg_soft_thing_look (LrgSoftThing *self);
 G_GNUC_INTERNAL void        _lrg_soft_write      (LrgStateBuffer *buffer,
                                                   const gdouble  *numbers,
@@ -623,6 +625,9 @@ struct _LrgSoftBody
 	gboolean  recovers;
 };
 
+/* the share of its deflection that a load that stays takes from a spring for good in each ten
+ * times as long: a guess */
+#define SOFT_SAGGING      (0.02)
 /* measured with blocks that tumble: 20 cubes a step hold, 30 mostly */
 #define SOFT_MOST_CELLS   (20.0)
 /* the largest Poisson's ratio that is worked out */

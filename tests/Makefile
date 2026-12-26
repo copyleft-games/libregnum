@@ -251,6 +251,7 @@ TEST_SOURCES := \
 	test-soft-bodies.c \
 	test-soft-springs.c \
 	test-soft-world.c \
+	test-soft-level.c \
 	test-substance-level.c \
 	test-substance-change.c \
 	test-substance-join.c \
