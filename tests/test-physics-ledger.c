@@ -544,6 +544,23 @@ static const Known known[] = {
 	{ "limp, 4 cm under it", "overlap", 0.02211 },
 	{ "living, 2.5 cm under it", "overlap", 0.02164 },
 	{ "two soft balls", "spin", 0.005121 },
+	/* Heat, 2026-12-26.  Soft things alone: the steps of the solver took the rest, less the shorter they
+	 * are (the ball on jelly 49, 36, 24 % of its loss at 4, 16, 32 substeps). */
+	{ "ball on soft block", "with heat", 4.202 },
+	{ "two soft balls", "with heat", 0.5998 },
+	{ "hair after a head turn", "with heat", 1.96e-06 },
+	/* Jointed bodies on something soft: that, and the other way the seam between the two solvers.  The bed
+	 * pushes bodies up in each substep, weight and joints take it from them, and the bed that did not move
+	 * has not paid: joints seem to take 4 W of one that lies there limp, 11 to 41 W of a living one. */
+	{ "limp on mattress", "with heat", 40.53 },
+	{ "limp, 2.5 cm under it", "with heat", 46.72 },
+	{ "limp, 3 cm under it", "with heat", 49.87 },
+	{ "limp, 4 cm under it", "with heat", 51.38 },
+	{ "living, 2.5 cm under it", "with heat", 263.7 },
+	/* since soft/contact 296db7d8, most of it by the choice of the nearest cube in _lrg_soft_body_probe () */
+	{ "steel rope over a pillow", "energy", 2.566 },
+	{ "steel rope over a pillow", "with heat", 11.85 },
+	{ "steel rope over a pillow", "lies still", 0.05601 },
 	{ NULL, NULL, 0.0 }
 };
 
@@ -715,6 +732,37 @@ look_at_rest (Scene *scene,
 	memcpy (scene->rope_was, p, 3 * n * sizeof *p);
 }
 
+/* by what took it */
+static void
+say_heat (Scene *scene)
+{
+	LrgSoftWarmth all = { 0 };
+	gdouble       rubbed = 0.0, struck = 0.0, one, other;
+	gfloat        most = 0.0f, warmest;
+	guint         i;
+
+	for (i = 0; i < scene->n_things; i++)
+	{
+		LrgSoftWarmth books;
+
+		lrg_soft_thing_get_warmth (scene->things[i], &books);
+		all.damped += books.damped;
+		all.bent += books.bent;
+		all.torn += books.torn;
+		all.rubbed += books.rubbed + books.handed;
+		(void) lrg_soft_thing_get_temperature (scene->things[i], &warmest, NULL);
+		most = MAX (most, warmest - 293.15f);
+	}
+	for (i = 0; i < scene->n_bodies + scene->n_statics; i++)
+	{
+		(void) lrg_dynamics_world_get_body_losses (scene->physics, i < scene->n_bodies ? scene->bodies[i] : scene->statics[i - scene->n_bodies], &one, &other);
+		rubbed += one;
+		struck += other;
+	}
+	g_test_message ("%s: soft things damped %.3g, bent %.3g, rubbed %.3g, tore %.3g J; bodies rubbed %.3g, struck %.3g, joints took %.3g J; warmest %+.2g K", scene->name, all.damped, all.bent, all.rubbed, all.torn,
+	                rubbed, struck, lrg_dynamics_world_get_joint_losses (scene->physics), most);
+}
+
 static void
 scene_run (Scene *scene)
 {
@@ -829,6 +877,7 @@ scene_run (Scene *scene)
 	g_test_message ("%s: began with %.4g J to lose, lost %.4g J; at most %.4g J in motion; most in one step: %+.4g J at step %u; muscles gave %.4g J at most", scene->name, scene->scale, lost, highest, jump, jumped, scene->put_in);
 	g_test_message ("%s: %.4g J of heat; in the end %+.4g J (%.1f %% of what was lost) are not explained", scene->name, before.heat, missing,
 	                100.0 * missing / MAX (fabs (before.heat + missing), 1e-12));
+	say_heat (scene);
 	judge (scene, "energy", "J", &energy, MORE_ENERGY * scene->scale);
 	judge (scene, "with heat", "J", &balance, MORE_ENERGY * scene->scale);
 	if (!scene->held)
@@ -1010,7 +1059,7 @@ test_living (void)
 	scene->floor = scene->held = TRUE;
 	scene->level = lrg_world3d_new ();
 	level = lrg_level_serializer_load_from_data (reader,
-	                                             "type: level\nname: t\nmaterials: {flesh: on, living: on, soft: on}\nnodes:\n"
+	                                             "type: level\nname: t\nmaterials: {flesh: on, living: on, soft: on, heat: {from-losses: 1}}\nnodes:\n"
 	                                             "  - name: Floor\n    transform: {location: [0, -0.5, 0]}\n"
 	                                             "    physics: {body: static, shapes: [{kind: box, half_extents: [20, 0.5, 20]}]}\n"
 	                                             "  - name: Bedstead\n    transform: {location: [-0.95, 0.1275, 0]}\n"
@@ -1098,7 +1147,7 @@ lie_there (const gchar *name,
 	scene->kept = g_ptr_array_new_with_free_func (g_object_unref);
 	scene->floor = scene->held = TRUE;
 	scene->level = lrg_world3d_new ();
-	text = g_strdup_printf ("type: level\nname: t\nmaterials: {soft: on}\nnodes:\n"
+	text = g_strdup_printf ("type: level\nname: t\nmaterials: {soft: on, heat: {from-losses: 1}}\nnodes:\n"
 	                        "  - name: Floor\n    transform: {location: [0, -0.5, 0]}\n"
 	                        "    physics: {body: static, shapes: [{kind: box, half_extents: [20, 0.5, 20]}]}\n%s"
 	                        "  - name: Rope\n    transform: {location: [0, 0.4, 0.02]}\n    components:\n    - {type: mesh-renderer, props: {}}\n"
