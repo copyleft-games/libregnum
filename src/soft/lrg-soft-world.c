@@ -672,13 +672,17 @@ start_touch (SoftTouch      *touch,
 	for (k = 0; k < 3; k++)
 		touch->before[k] = a[k] - b[k];
 	gap = soft_dot (touch->now, touch->before) - touch->thick;
+	touch->start = gap;
 	touch->ease = MAX (-gap - DEEP_SPEED * step->h, touch->kept);
 	if (touch->covered)
 	{
 		/* Flesh that is pressed is where it belongs, but only what was pressed already: a touch that
 		 * is found deep inside would else begin with all of the force of that, and one such threw
 		 * somebody to pieces. */
-		touch->ease = MAX (-gap - DEEP_SPEED * step->h - MIN (touch->pressed, 1.5 * touch->cover.deep[SOFT_COVER_STEPS - 1u]), touch->kept);
+		/* And no tighter than it was: let out by itself with DEEP_SPEED it was tightened for nothing in
+		 * each substep, 18 to 100 J in a second on somebody who lay still, all of it heat. */
+		touch->ease = MAX (-gap - (touch->placed ? DEEP_SPEED * step->h : 0.0) - MIN (touch->pressed, 1.5 * touch->cover.deep[SOFT_COVER_STEPS - 1u]), 0.0);
+		touch->placed = touch->placed && touch->ease > 0.0;
 		touch->began = MAX (-gap - touch->ease, 0.0);
 	}
 	touch->most = 0.0;
@@ -862,6 +866,21 @@ find_press (const SoftTouch *touch,
 	return press;
 }
 
+/* J in its spring at @gap; what flesh brakes with is none of it */
+static gdouble
+find_tightness (const SoftTouch *touch,
+                gdouble          gap)
+{
+	const gdouble deep = MAX (-gap, 0.0);
+	gdouble       all = 0.5 * MAX (touch->firm, 0.0) * deep * deep;
+	guint         i;
+
+	for (i = 0; touch->covered && i < SOFT_COVER_STEPS; i++)
+		if (deep > touch->bends[i])
+			all += 0.5 * touch->more[i] * (deep - touch->bends[i]) * (deep - touch->bends[i]);
+	return all;
+}
+
 /* what the two do to each other where they are now, into blocks and gradients */
 static void
 look_at_touch (SoftTouch      *touch,
@@ -993,6 +1012,12 @@ finish_touch (SoftTouch *touch)
 		return;
 	touch->pressed = touch->on ? MAX (-touch->gap, 0.0) : 0.0;
 	touch->rubbed = touch->torn = 0.0;
+	{
+		const gdouble before = touch->tight;
+
+		touch->unpaid = find_tightness (touch, touch->start + touch->ease) - before;
+		touch->tight = touch->on ? find_tightness (touch, touch->gap) : 0.0;
+	}
 	if (!touch->on)
 	{
 		memset (touch->slip, 0, sizeof touch->slip);
@@ -2207,6 +2232,24 @@ finish_substep (System         *sys,
 		guint      s;
 
 		finish_touch (touch);
+		touch->worked = 0.0;
+		if (!touch->joint && touch->b.kind == SOFT_SIDE_BODY)
+			touch->b.on.body.guest->worked[2] += touch->unpaid;
+		if (!touch->joint && touch->a.kind == SOFT_SIDE_BODY)
+			touch->a.on.body.guest->worked[2] += touch->unpaid;
+		for (s = 0; s < 2 && touch->on; s++)
+			if (sides[s]->kind == SOFT_SIDE_BODY && moves (sides[s]))
+			{
+				SoftGuest *guest = sides[s]->on.body.guest;
+				gdouble    arm[3], turned[3], by = 0.0;
+
+				find_arm (touch, sides[s], arm);
+				soft_cross (guest->w, arm, turned);
+				for (k = 0; k < 3; k++)
+					by += (s == 0 ? 1.0 : -1.0) * touch->force[k] * (guest->v[k] + turned[k]) * step->h;
+				touch->worked += by;
+				guest->worked[touch->joint ? 1 : 0] += by;
+			}
 		if (!touch->on || touch->joint)
 			continue;
 		for (s = 0; s < 2; s++)
@@ -2759,6 +2802,7 @@ remember (SoftTouch    *touch,
 		{
 			memcpy (touch->slip, was->slip, sizeof touch->slip);
 			touch->held = was->held;
+			touch->tight = was->tight;
 			touch->placed = was->placed;
 			touch->slides = was->slides;
 			/* The way out of a dent goes by the cube that a place is in, and in the next one it is another:
@@ -3240,6 +3284,7 @@ invite (LrgSoftWorld *self,
 		guest->v[k] = guest->start_v[k] = kind == LRG_DYNAMICS_BODY_STATIC || sleeping ? 0.0 : body.linear_velocity[k];
 		guest->w[k] = guest->start_w[k] = kind == LRG_DYNAMICS_BODY_STATIC || sleeping ? 0.0 : body.angular_velocity[k];
 		guest->push[k] = 0.0;
+		guest->worked[k] = 0.0;
 		guest->gravity[k] = self->gravity[k];
 	}
 	memcpy (guest->q, q, sizeof q);
@@ -5567,6 +5612,19 @@ lrg_soft_world_remove_cloth (LrgSoftWorld *self,
 {
 	g_return_val_if_fail (LRG_IS_SOFT_WORLD (self), FALSE);
 	return g_ptr_array_remove (self->cloths, cloth);
+}
+
+gboolean
+_lrg_soft_world_get_worked (LrgSoftWorld *self,
+                            guint         body,
+                            gdouble      *out)
+{
+	const SoftGuest *guest = g_hash_table_lookup (self->guests, GUINT_TO_POINTER (body));
+
+	out[0] = guest != NULL ? guest->worked[0] : 0.0;
+	out[1] = guest != NULL ? guest->worked[1] : 0.0;
+	out[2] = guest != NULL ? guest->worked[2] : 0.0;
+	return guest != NULL;
 }
 
 void
