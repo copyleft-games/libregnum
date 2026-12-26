@@ -663,7 +663,7 @@ The two theme files use the official Catppuccin Macchiato and Frappé palettes m
 
 1. each directory of =$LRG_EDITOR_THEME_PATH= (separated like =$PATH=),
 2. =$XDG_DATA_HOME/libregnum/editor/themes= (your own themes),
-3. =PREFIX/share/libregnum/editor/themes= when the library was built with =LRG_DATADIR=,
+3. =PREFIX/share/libregnum/editor/themes=, where =make install= puts them (=LRG_DATADIR=, [[file:../building.org::#custom-prefix][Custom Prefix]]; not in builds for Windows and Android),
 4. =libregnum/editor/themes= under each directory of =$XDG_DATA_DIRS=,
 5. =share/libregnum/editor/themes= beside the executable's =bin= directory (a relocatable install: how a Windows install, whose build-time prefix means nothing on the user's machine, finds them),
 6. =data/editor/themes= next to the running executable or in one of its parents (an uninstalled build tree).

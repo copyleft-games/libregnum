@@ -54,6 +54,21 @@ GIRDIR ?= $(DATADIR)/gir-1.0
 TYPELIBDIR ?= $(LIBDIR)/girepository-1.0
 PKGCONFIGDIR ?= $(LIBDIR)/pkgconfig
 
+# Where the library looks for the files `make install' puts under
+# $(DATADIR)/libregnum (materials, editor themes).  Only the objects in
+# LRG_DATADIR_OBJECTS (Makefile) get this flag, so another PREFIX rebuilds
+# those and not the library.  DESTDIR is never part of it: it says where the
+# files wait to be packed, not where they are when a program runs.  A relative
+# PREFIX is made absolute, for a program runs in any folder.  Windows and
+# Android get none: a path of the build machine means nothing there (on
+# Windows it would be a folder of the current drive that anybody can make),
+# and both find their files from the program or in its package.
+ifneq (,$(filter windows android,$(LRG_TARGET_OS)))
+    LRG_DATADIR_CFLAGS :=
+else
+    LRG_DATADIR_CFLAGS := -DLRG_DATADIR='"$(abspath $(DATADIR))"'
+endif
+
 # =============================================================================
 # Build Options
 # =============================================================================

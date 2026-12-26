@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: libregnum changelog
 #+created: 2026-11-07T12:00:00-05:00
-#+updated: 2026-12-26T03:36:16-05:00
+#+updated: 2026-12-26T04:45:00-05:00
 #+version: 0.1
 
 * Changelog
@@ -15,6 +15,14 @@
 #+end_quote
 
 The annotated git tag is the release. This page is the human notes. =ROADMAP.md= is the same history in milestone order. Nothing here renames or removes a 0.8 symbol.
+
+** 0.38.2
+:PROPERTIES:
+:CUSTOM_ID: changelog-0-38-2
+:END:
+- *Fix: a library installed under a =PREFIX= of its own finds its files* ([[file:building.org::#custom-prefix][page]]), the engine's materials and the editor's themes, for programs anywhere and without =XDG_DATA_DIRS= or =LRG_MATERIAL_PATH=. The code was there; the build never told it the folder. Builds for Windows and Android look beside the program as before.
+- *Fix*: =make install= with another =PREFIX= than the last one installed a =.pc= file that named the old one.
+- =make test-install= installs into a scratch prefix and runs a program that has to find them.
 
 ** 0.38.1
 :PROPERTIES:
