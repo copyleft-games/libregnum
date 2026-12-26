@@ -3719,6 +3719,8 @@ static void
 do_frame (LrgSoftWorld *self,
           gdouble       dt)
 {
+	gpointer asked = NULL;
+	gfloat   thick = 0.0f;
 	g_autoptr(GArray)    units = g_array_new (FALSE, FALSE, sizeof (Unit));
 	g_autoptr(GPtrArray) lists = g_ptr_array_new_with_free_func ((GDestroyNotify) g_array_unref);
 	g_autoptr(GArray)    grains = NULL;
@@ -3915,6 +3917,14 @@ do_frame (LrgSoftWorld *self,
 		gdouble       radius = 0.005;
 		const gdouble reach = find_speed (grain->v, 1) * dt + 2.0 * fall;
 
+		if (LRG_IS_CLOTH (grain->owner))
+		{
+			/* its middle lies half its thickness off; asked once for each cloth */
+			if (grain->owner != asked)
+				g_object_get (grain->owner, "thickness", &thick, NULL);
+			asked = grain->owner;
+			radius = MAX (0.5 * thick, 0.005);
+		}
 		if (LRG_IS_ROPE (grain->owner))
 			for (j = 0; j < self->ropes->len; j++)
 				if ((GObject *) g_array_index (self->ropes, RopeIn, j).rope == grain->owner)

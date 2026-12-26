@@ -694,7 +694,9 @@ step_shake (Studio *studio)
 			lrg_cushion_component_shake (set.cushions[0], 1.0);
 			set.shakes++;
 		}
-		set.at[2] = high;
+		/* not while it is in the air */
+		if (studio->in > 9.6)
+			set.at[2] = high;
 	}
 	return 1.0;
 }
@@ -725,7 +727,9 @@ write_shake (Studio *studio)
 		write_text (studio, FALSE, 460.0f, 862.0f, white, "a crate of 14 kg lies on it");
 	if (set.stage >= 2)
 		write_line (studio, FALSE, 460.0f, 862.0f, amber, "pressed flat once: %.0f mm", 1e3 * set.at[1]);
-	if (set.stage >= 3)
+	if (set.stage >= 3 && set.at[2] <= 0.0)
+		write_line (studio, FALSE, 1010.0f, 862.0f, amber, "shaken: %u", set.shakes);
+	else if (set.stage >= 3)
 		write_line (studio, FALSE, 1010.0f, 862.0f, amber, "shaken %u times: %.0f mm", set.shakes, 1e3 * set.at[2]);
 	write_line (studio, FALSE, 90.0f, 908.0f, white, "%.0f %% of its loft is gone; it keeps in %.1f K m2/W", 100.0 * ask (set.cushions[0], "flat"), ask (set.cushions[0], "warmth"));
 	write_text (studio, FALSE, 90.0f, 954.0f, grey, "how much it loses was measured (a patent of 2010); how it lies after that is worked out");
@@ -744,6 +748,8 @@ open_beds (Studio *studio)
 {
 	guint i;
 
+	/* limbs that knock on each other are made to sound like boxes: not what this is about */
+	lrg_contact_sounds_set_limits (lrg_contact_sounds_get (studio->world), 50.0, 1);
 	for (i = 0; i < 2; i++)
 	{
 		add_box (studio, "Bed", studio->woods[2], "wood", 0.0f, 1.0f, 0.2f, 2.05f, (gfloat) bed_x[i], 0.1f, 0.0f);
@@ -865,6 +871,7 @@ write_beds (Studio *studio)
 static void
 open_blanket (Studio *studio)
 {
+	lrg_contact_sounds_set_limits (lrg_contact_sounds_get (studio->world), 0.8, 3);
 	add_box (studio, "Bed", studio->woods[2], "wood", 0.0f, 1.5f, 0.2f, 2.05f, 0.0f, 0.1f, 0.0f);
 	set.cushions[0] = lrg_cushion_component_new ();
 	g_object_set (set.cushions[0], "shape", "box", "layers", bed_layers[0], "size-x", 1.4f, "size-y", 0.2f, "size-z", 1.95f, NULL);
@@ -940,6 +947,12 @@ open_rip (Studio *studio)
 	/* this chapter alone needs the wind of the room */
 	g_object_set (studio->air, "flow", TRUE, "cell", 0.2f, NULL);
 	(void) lrg_air_component_prepare (studio->air);
+	if (studio->mixer != NULL)
+	{
+		/* it is made anew with that, and has to be told again where it plays */
+		g_object_set (lrg_air_component_get_sound_component (studio->air), "full-scale", (gfloat) WIDE, NULL);
+		lrg_air_sound_component_set_mixer (lrg_air_component_get_sound_component (studio->air), studio->mixer);
+	}
 	air = lrg_air_flow_component_find (studio->world);
 	if (air != NULL && lrg_air_flow_component_get_flow (air) != NULL)
 	{
@@ -1006,6 +1019,8 @@ write_rip (Studio *studio)
 	gdouble       flying = 0.0, all = fluff != NULL ? lrg_soft_fluff_get_mass (fluff, &flying) : 0.0;
 
 	write_head (studio, "What was in it comes out, and no more", "a fan blows with 3 m/s");
+	/* twice, for feathers lie behind it */
+	draw_ground (studio, 50.0f, 846.0f, 1820.0f, 190.0f);
 	draw_ground (studio, 50.0f, 846.0f, 1820.0f, 190.0f);
 	if (set.before > 0.0)
 		write_line (studio, FALSE, 90.0f, 862.0f, white, "before: %.1f g with its cover", 1e3 * set.before);
