@@ -37,7 +37,7 @@
 #define LETS_GO     (0.7f)     /* s of calm, then it lets go (a guess) */
 #define LOOKS       (0.08f)    /* s from one look to the next */
 #define HAND_STIFFNESS (3e4f)  /* N/m of what is soft on a hand (a guess) */
-#define PULL_BACK   (1.5f)       /* times what is missing under the feet */
+#define PULL_BACK   (1.0f)       /* times what is missing under the feet: with more he pulls himself over */
 #define PULL_SLOW   (1.0f)       /* 1/s */
 #define PULL_UP     (3.0f)       /* 1/s */
 #define HOLD_STIFF  (120.0f)     /* N m/rad of an arm that holds */
@@ -565,7 +565,8 @@ void
 _living_grip (LrgLivingBody *self,
               gfloat         dt)
 {
-	const gboolean stumbles = (self->state == LRG_LIVING_STANDS || self->state == LRG_LIVING_STEPS) && (v3_length (self->need) > 0.01f || self->worry > 0.12f || self->lost > 0.05f);
+	/* who can do it with his feet does it: a hand that takes hold too soon is in the way */
+	const gboolean stumbles = (self->state == LRG_LIVING_STANDS || self->state == LRG_LIVING_STEPS) && (v3_length (self->need) > 0.10f || self->worry > 0.5f || self->lost > 0.05f);
 	const gboolean falls = self->state == LRG_LIVING_FALLS && self->since < 0.5f;
 	const gboolean rises = self->state == LRG_LIVING_RISES && _living_rise_wants_hold (self);
 	const gboolean may = self->state != LRG_LIVING_LIMP && self->state != LRG_LIVING_LIES && self->state != LRG_LIVING_FLIES;
