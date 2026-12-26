@@ -195,7 +195,7 @@ _lrg_soft_body_refresh (LrgSoftBody *self)
 	memset (self->mass, 0, self->n * sizeof *self->mass);
 	for (c = 0; c < self->n_cells; c++)
 		for (k = 0; k < 8; k++)
-			self->mass[self->cells[8 * c + k]] += 0.125 * dense * cube * (self->film != NULL ? self->film[c] : self->fill[c]);
+			self->mass[self->cells[8 * c + k]] += 0.125 * dense * cube * (self->film != NULL ? self->film[c] : self->ways != NULL ? MAX (self->solid[c], 0.02f) : self->fill[c]);
 notes:
 	for (k = 0; k < 3; k++)
 	{
@@ -1241,6 +1241,15 @@ sample_inside (const LrgSoftBody *self,
 			out_way[k] -= ((c >> k & 1u) != 0 ? 1.0 : -1.0) * w[(k + 1u) % 3u] * w[(k + 2u) % 3u] * v;
 	}
 	return value;
+}
+
+gdouble
+_lrg_soft_body_get_inside (const LrgSoftBody *self,
+                           const gdouble     *p)
+{
+	gdouble way[3];
+
+	return sample_inside (self, p, way);
 }
 
 void

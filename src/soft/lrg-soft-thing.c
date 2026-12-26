@@ -98,6 +98,8 @@ _lrg_soft_read_numbers (const LrgStuff *stuff,
 	out->yields = yields > 0.0 ? yields : G_MAXDOUBLE;
 	out->strain = MAX (lrg_stuff_ask_or (stuff, "strain-at-break", G_MAXDOUBLE), 0.0);
 	out->porosity = CLAMP (lrg_stuff_ask_or (stuff, "porosity", 0.0), 0.0, 0.999);
+	out->tough = lrg_stuff_ask_or (stuff, "toughness", G_MAXDOUBLE);
+	out->tear_rate = MAX (lrg_stuff_ask_or (stuff, "tear-rate", 0.0), 0.0);
 	out->wetness = isfinite (wetness) ? MAX (wetness, 0.0) : 0.0;
 }
 
