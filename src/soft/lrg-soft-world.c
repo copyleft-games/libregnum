@@ -1509,8 +1509,16 @@ do_substep (System         *sys,
 		}
 		keep_momentum (sys, step);
 		by = move_all (sys, step);
+		/* what is left goes with the square of how far it went */
 		if (look + 1u < looks && by < 1e-5)
 			break;
+		if (look + 1u < looks && by < 2e-3 && sys->direct)
+		{
+			for (i = 0; i < island->touches->len && is_settled (g_array_index (island->touches, SoftTouch *, i), TRUE); i++)
+				;
+			if (i == island->touches->len)
+				break;
+		}
 		/* who touches whom has to be right, or things would stick together and be thrown
 		 * aside.  Strands and bodies are hardest on each other, and there a few more looks are
 		 * cheap, for all is solved at once. */
@@ -2485,26 +2493,42 @@ make_grid (GArray  *units,
            gdouble  least)
 {
 	Grid   *grid = g_new0 (Grid, 1);
-	guint   u, i, k, index = 0;
+	gdouble mean[3] = { 0.0, 0.0, 0.0 };
+	guint   u, i, k, index = 0, count = 0;
 
 	grid->bits = g_array_new (FALSE, FALSE, sizeof (Bit));
 	grid->cells = g_hash_table_new_full (g_int64_hash, g_int64_equal, g_free, free_cell);
+	/* hair that is all on its way with a head is not on its way to itself: what counts is
+	 * how each moves against all of them */
+	for (u = 0; u < units->len; u++)
+	{
+		const Unit *unit = &g_array_index (units, Unit, u);
+
+		for (i = 0; unit->strand != NULL && i < unit->strand->n; i++, count++)
+			for (k = 0; k < 3; k++)
+				mean[k] += unit->rods->v[3 * (unit->strand->first + i) + k];
+	}
+	for (k = 0; k < 3; k++)
+		mean[k] /= MAX (count, 1u);
 	for (u = 0; u < units->len; u++)
 	{
 		const Unit *unit = &g_array_index (units, Unit, u);
 
 		for (i = 0; unit->strand != NULL && i + 1u < unit->strand->n; i++)
 		{
-			Bit            bit = { unit->rods, unit->strand, unit->strand->first + i, index++, { 0.0 }, 0.0, unit->reach };
-			const gdouble *a = unit->rods->x + 3 * bit.node;
-			gdouble        way[3];
+			Bit            bit = { unit->rods, unit->strand, unit->strand->first + i, index++, { 0.0 }, 0.0, 0.0 };
+			const gdouble *a = unit->rods->x + 3 * bit.node, *v = unit->rods->v + 3 * bit.node;
+			gdouble        way[3], own[2][3];
 
 			for (k = 0; k < 3; k++)
 			{
 				bit.middle[k] = 0.5 * (a[k] + a[3 + k]);
 				way[k] = 0.5 * (a[3 + k] - a[k]);
+				own[0][k] = v[k] - mean[k];
+				own[1][k] = v[3 + k] - mean[k];
 			}
-			bit.half = soft_length (way) + MAX (unit->rods->radius[bit.node], unit->rods->radius[bit.node + 1u]) + unit->reach;
+			bit.reach = MAX (soft_length (own[0]), soft_length (own[1])) * unit->dt + 1e-4;
+			bit.half = soft_length (way) + MAX (unit->rods->radius[bit.node], unit->rods->radius[bit.node + 1u]) + bit.reach;
 			grid->size = MAX (grid->size, 2.0 * bit.half);
 			g_array_append_val (grid->bits, bit);
 		}
@@ -2598,6 +2622,7 @@ keep_touch (LrgSoftWorld *self,
 static void
 detect_strands (LrgSoftWorld *self,
                 Grid         *grid,
+                gdouble       dt,
                 GArray       *cross)
 {
 	guint i, c, j, k;
@@ -2617,7 +2642,7 @@ detect_strands (LrgSoftWorld *self,
 				const Bit       *b = &g_array_index (grid->bits, Bit, g_array_index (cell, guint, j));
 				const SoftThing *ta, *tb;
 				SoftTouch        touch = { 0 };
-				gdouble          way[3], s, t, far, room;
+				gdouble          way[3], s, t, far, room, nearer = 0.0;
 
 				if (b->index <= a->index)
 					continue;
@@ -2636,6 +2661,15 @@ detect_strands (LrgSoftWorld *self,
 				far = find_nearest (a->rods->x + 3 * a->node, b->rods->x + 3 * b->node, &s, &t, way);
 				room = a->rods->radius[a->node] + b->rods->radius[b->node];
 				if (far > room + a->reach + b->reach || far < 1e-9)
+					continue;
+				/* and they have to come nearer to each other, fast enough to get there */
+				for (k = 0; k < 3; k++)
+				{
+					const gdouble *va = a->rods->v + 3 * a->node, *vb = b->rods->v + 3 * b->node;
+
+					nearer -= ((1.0 - s) * va[k] + s * va[3 + k] - (1.0 - t) * vb[k] - t * vb[3 + k]) * way[k] / far;
+				}
+				if (far > room + 1.5 * MAX (nearer, 0.0) * dt + 0.5 * room + 1e-4)
 					continue;
 				side_of_bit (a, s, &touch.a);
 				side_of_bit (b, t, &touch.b);
@@ -3607,7 +3641,7 @@ do_frame (LrgSoftWorld *self,
 	if (among)
 	{
 		grid = make_grid (units, longest);
-		detect_strands (self, grid, cross);
+		detect_strands (self, grid, dt, cross);
 	}
 	for (i = 0; i < units->len; i++)
 	{

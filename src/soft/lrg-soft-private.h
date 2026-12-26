@@ -99,13 +99,26 @@ static inline void
 soft_quat_exp (const gdouble *r,
                gdouble       *out)
 {
-	const gdouble angle = soft_length (r);
-	const gdouble s = angle < 1e-4 ? 0.5 - angle * angle / 48.0 : sin (0.5 * angle) / angle;
+	const gdouble h = 0.25 * soft_dot (r, r);       /* half the angle, squared */
+	gdouble       s, c;
 
+	if (h < 0.02)
+	{
+		/* mostly it is little: series, good to the last digits there */
+		s = 0.5 * (1.0 - h / 6.0 * (1.0 - h / 20.0 * (1.0 - h / 42.0 * (1.0 - h / 72.0))));
+		c = 1.0 - h / 2.0 * (1.0 - h / 12.0 * (1.0 - h / 30.0 * (1.0 - h / 56.0 * (1.0 - h / 90.0))));
+	}
+	else
+	{
+		const gdouble half = sqrt (h);
+
+		s = 0.5 * sin (half) / half;
+		c = cos (half);
+	}
 	out[0] = s * r[0];
 	out[1] = s * r[1];
 	out[2] = s * r[2];
-	out[3] = cos (0.5 * angle);
+	out[3] = c;
 }
 
 /* the shorter way round */
@@ -114,8 +127,14 @@ soft_quat_log (const gdouble *q,
                gdouble       *out)
 {
 	const gdouble sign = q[3] < 0.0 ? -1.0 : 1.0;
-	const gdouble size = soft_length (q);
-	const gdouble s = sign * (size < 1e-8 ? 2.0 : 2.0 * atan2 (size, sign * q[3]) / size);
+	const gdouble h = soft_dot (q, q);
+	gdouble       s;
+
+	if (h < 0.01)
+		/* the series of the arc sine */
+		s = sign * 2.0 * (1.0 + h * (1.0 / 6.0 + h * (3.0 / 40.0 + h * (15.0 / 336.0 + h * (105.0 / 3456.0 + h * (945.0 / 42240.0 + h * 10395.0 / 599040.0))))));
+	else
+		s = sign * 2.0 * atan2 (sqrt (h), sign * q[3]) / sqrt (h);
 
 	out[0] = s * q[0];
 	out[1] = s * q[1];

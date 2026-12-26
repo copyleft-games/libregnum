@@ -22,10 +22,13 @@
 
 /* ==== blocks ==== */
 
-gboolean
-_lrg_soft_factor (const gdouble *a,
-                  gdouble       *out,
-                  guint          n)
+/* for the compiler to unroll where it knows how large they are */
+#define UNROLL static inline __attribute__ ((always_inline))
+
+UNROLL gboolean
+factor (const gdouble *a,
+        gdouble       *out,
+        guint          n)
 {
 	guint i, j, k;
 
@@ -50,7 +53,15 @@ _lrg_soft_factor (const gdouble *a,
 	return TRUE;
 }
 
-static void
+gboolean
+_lrg_soft_factor (const gdouble *a,
+                  gdouble       *out,
+                  guint          n)
+{
+	return factor (a, out, n);
+}
+
+UNROLL void
 solve_down (const gdouble *l,
             guint          n,
             gdouble       *r,
@@ -72,7 +83,7 @@ solve_down (const gdouble *l,
 	}
 }
 
-static void
+UNROLL void
 solve_up (const gdouble *l,
           guint          n,
           gdouble       *r,
@@ -115,7 +126,7 @@ typedef struct
 	gdouble strain[6];
 } Piece;
 
-static void
+static inline void
 look_at_piece (const gdouble *x1,
                const gdouble *q1,
                const gdouble *x2,
@@ -617,17 +628,17 @@ _lrg_soft_strand_factor (LrgSoftRods *self,
 				}
 		}
 		memcpy (l, back, sizeof back);
-		if (!_lrg_soft_factor (a, self->f + 36 * at, 6))
+		if (!factor (a, self->f + 36 * at, 6))
 			return FALSE;
 	}
 	return TRUE;
 }
 
-void
-_lrg_soft_strand_solve (const LrgSoftRods *self,
-                        const SoftStrand  *strand,
-                        gdouble           *r,
-                        guint              columns)
+UNROLL void
+solve_chain (const LrgSoftRods *self,
+             const SoftStrand  *strand,
+             gdouble           *r,
+             guint              columns)
 {
 	guint i, j, k, c;
 
@@ -672,6 +683,18 @@ _lrg_soft_strand_solve (const LrgSoftRods *self,
 		}
 		solve_up (self->f + 36 * at, 6, row, columns);
 	}
+}
+
+void
+_lrg_soft_strand_solve (const LrgSoftRods *self,
+                        const SoftStrand  *strand,
+                        gdouble           *r,
+                        guint              columns)
+{
+	if (columns == 1u)
+		solve_chain (self, strand, r, 1);
+	else
+		solve_chain (self, strand, r, 6);
 }
 
 /* out += m v, or m^T v */
