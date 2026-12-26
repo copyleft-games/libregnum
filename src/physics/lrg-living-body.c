@@ -33,6 +33,7 @@ enum
 	PROP_GRIP,
 	PROP_TONE_TIME,
 	PROP_TISSUE,
+	PROP_SWAY,
 	PROP_AWAKE,
 	PROP_TIRES,
 	PROP_RISES,
@@ -323,6 +324,8 @@ feel (LrgLivingBody *self,
 		v3_add (late_at, odd, (gfloat) i * dt, late_at);
 	}
 	v3_add (self->com, late_at, -1.0f, self->felt_com);
+	if (self->sway > 0.0f && self->awake)
+		_living_sway (self, dt);
 	v3_add (self->vel, late, -1.0f, self->felt_vel);
 }
 
@@ -551,8 +554,10 @@ before_substep (LrgDynamicsWorld *world,
 		return;
 	if (lrg_dynamics_world_get_sleeping (world, self->parts[self->role[ROLE_HIPS]].body, &sleeping, NULL) && sleeping)
 	{
-		/* somebody who will get up does not sleep before */
-		if (!self->awake || !self->rises || self->tries >= MOST_TRIES || (self->state != LRG_LIVING_LIES && self->state != LRG_LIVING_FALLS && self->state != LRG_LIVING_RISES))
+		/* somebody who will get up does not sleep before, and who sways does not at all */
+		if (self->awake && self->sway > 0.0f && self->state == LRG_LIVING_STANDS)
+			;
+		else if (!self->awake || !self->rises || self->tries >= MOST_TRIES || (self->state != LRG_LIVING_LIES && self->state != LRG_LIVING_FALLS && self->state != LRG_LIVING_RISES))
 			return;
 		lrg_dynamics_world_wake_body (world, self->parts[self->role[ROLE_HIPS]].body, NULL);
 	}
@@ -820,6 +825,7 @@ lrg_living_body_get_property (GObject    *object,
 	case PROP_GRIP:          g_value_set_float (value, self->grip); break;
 	case PROP_TONE_TIME:     g_value_set_float (value, self->tone_time); break;
 	case PROP_TISSUE:        g_value_set_float (value, self->tissue); break;
+	case PROP_SWAY:          g_value_set_float (value, self->sway); break;
 	case PROP_AWAKE:         g_value_set_boolean (value, self->awake); break;
 	case PROP_TIRES:         g_value_set_boolean (value, self->tires); break;
 	case PROP_RISES:         g_value_set_boolean (value, self->rises); break;
@@ -847,6 +853,7 @@ lrg_living_body_set_property (GObject      *object,
 	case PROP_GRIP:          self->grip = g_value_get_float (value); break;
 	case PROP_TONE_TIME:     self->tone_time = g_value_get_float (value); break;
 	case PROP_TISSUE:        self->tissue = g_value_get_float (value); break;
+	case PROP_SWAY:          self->sway = g_value_get_float (value); break;
 	case PROP_AWAKE:
 		if (self->awake != g_value_get_boolean (value))
 		{
@@ -965,6 +972,18 @@ lrg_living_body_class_init (LrgLivingBodyClass *klass)
 	 * Since: 0.40
 	 */
 	properties[PROP_TISSUE] = g_param_spec_float ("tissue", NULL, "Times what the tissue about the joints of who is limp pulls with", 0.0f, 100.0f, 0.0f, rw);
+
+	/**
+	 * LrgLivingBody:sway:
+	 *
+	 * Somebody who stands is never quite still, for nobody feels exactly where they are: times
+	 * what makes them sway as people do (fitted to force plates, see the page of living bodies).
+	 * The same body sways the same way each time.  While it is above 0 somebody who stands does
+	 * not sleep, which costs a step; at 0 they stand like a statue.
+	 *
+	 * Since: 0.40
+	 */
+	properties[PROP_SWAY] = g_param_spec_float ("sway", NULL, "Times how much somebody who stands sways", 0.0f, 10.0f, 0.0f, rw);
 	/**
 	 * LrgLivingBody:awake:
 	 *

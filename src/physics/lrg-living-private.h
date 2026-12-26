@@ -172,6 +172,9 @@ struct _LrgLivingBody
 	LivingGrip grips[2];
 	gfloat   tone_time;                /* s in which muscles let go of who is limp, 0: at once */
 	gfloat   tissue;                   /* times what the tissue of a limp body pulls with, 0 */
+	gfloat   sway;                     /* times how wrongly somebody who stands feels where they are, 0 */
+	guint    sway_seed;                /* counts on with each step */
+	gfloat   sway_at[2][2];            /* m ahead and aside: as felt, and where that wanders to */
 	gfloat   rise_help;                /* share of holding up while getting up, 0 */
 	gfloat   rise_lifted;              /* N s of it, this time */
 	gfloat   region[LRG_LIVING_N_REGIONS];
@@ -342,6 +345,7 @@ G_GNUC_INTERNAL void _living_quat_from    (const gfloat *turn, gfloat *out);
 /* which of all this it is time for, and that */
 G_GNUC_INTERNAL void     _living_decide      (LrgLivingBody *self, gfloat dt);
 G_GNUC_INTERNAL void     _living_feel_feet   (LrgLivingBody *self, gfloat dt);
+G_GNUC_INTERNAL void     _living_sway        (LrgLivingBody *self, gfloat dt);
 G_GNUC_INTERNAL void     _living_let_legs_pass (LrgLivingBody *self, guint pairs);
 /* the joints of a leg so that its sole is at @sole and points along @ahead */
 G_GNUC_INTERNAL void     _living_place_foot  (LrgLivingBody *self, guint leg, const gfloat *hip, const gfloat *sole, const gfloat *normal, const gfloat *ahead,

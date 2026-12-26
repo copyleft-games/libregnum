@@ -79,9 +79,18 @@
 #define ARM_ELBOW (0.15f)       /* rad that elbows bend more */
 
 /* how far the legs stand short of straight */
-#define KNEES (0.985f)
+#define KNEES (0.999f)
+#define STRAIGHTENS (1.0f)      /* of the height that is missing, in the angles that the leg is held at */
+#define STRAIGHT_BY (2.0f)      /* by the share of the weight that it bears: one that bears nothing would push him over */
 /* of the leg, how far a step goes */
 #define LONGEST (0.5798f)
+
+/* How wrongly one feels where one is, m and s, so that the pressure under the feet wanders as
+ * it did under 14 people of 20 to 35 on a force plate (Santos and Duarte 2016). */
+#define SWAY_WANDERS (4.0f)
+#define SWAY_SMOOTH (0.5f)
+#define SWAY_AHEAD (0.004f)
+#define SWAY_ASIDE (0.003f)
 
 /* rad the trunk is off the vertical */
 static gfloat tilt_of (LrgLivingBody *self);
@@ -789,6 +798,45 @@ end_step (LrgLivingBody *self)
  * All of it
  * ========================================================================== */
 
+/* a number from a normal distribution, nearly, the same for the same @seed */
+static gfloat
+draw (guint seed)
+{
+	gfloat sum = 0.0f;
+	guint  i;
+
+	for (i = 0; i < 4; i++)
+	{
+		seed = seed * 1664525u + 1013904223u + i;
+		seed ^= seed >> 15;
+		seed *= 2246822519u;
+		seed ^= seed >> 13;
+		sum += (gfloat) (seed >> 8) / 16777216.0f - 0.5f;
+	}
+	return sum * 1.7320508f;
+}
+
+/* Nobody feels exactly where they are.  Who corrects what is not so, sways. */
+void
+_living_sway (LrgLivingBody *self,
+              gfloat         dt)
+{
+	const gfloat keeps = expf (-dt / SWAY_WANDERS);
+	const gfloat sizes[2] = { SWAY_AHEAD, SWAY_ASIDE };
+	gfloat       side[3];
+	guint        k;
+
+	v3_cross (self->ahead, self->up, side);
+	for (k = 0; k < 2; k++)
+	{
+		/* wanders, and is noticed by and by */
+		self->sway_at[1][k] = keeps * self->sway_at[1][k] + sizes[k] * sqrtf (1.0f - keeps * keeps) * draw (2u * self->sway_seed + k);
+		self->sway_at[0][k] += (self->sway_at[1][k] - self->sway_at[0][k]) * dt / (dt + SWAY_SMOOTH);
+		v3_add (self->felt_com, k == 0 ? self->ahead : side, self->sway * self->sway_at[0][k], self->felt_com);
+	}
+	self->sway_seed++;
+}
+
 /* arms, trunk and head: towards the pose, and bearing themselves */
 static void
 hold_upper (LrgLivingBody *self)
@@ -1334,6 +1382,7 @@ balance (LrgLivingBody *self,
 		LivingLeg *leg = &self->legs[i];
 		LivingPart *thigh = &self->parts[leg->thigh];
 		gfloat     f[3];
+		gfloat     hip[3];
 		const gint joints[3] = { leg->thigh, leg->shank, leg->foot };
 
 		if (self->swing == (gint) i && self->swing_time > self->swing_lift)
@@ -1343,7 +1392,10 @@ balance (LrgLivingBody *self,
 		}
 		for (k = 0; k < 3; k++)
 			f[k] = force[k] * shares[i];
-		_living_place_foot (self, i, thigh->pivot, leg->sole, leg->normal, leg->ahead, LEG_STIFF * give * scale, LEG_DAMP * give * scale);
+		/* Straightened towards the height he is to stand at.  By force alone he sank: the nearer a leg is
+		 * to straight, the less of what a knee pulls holds anybody up. */
+		v3_add (thigh->pivot, self->up, self->crouch > 0.0f && along < -0.35f ? 0.0f : STRAIGHTENS * CLAMP (STRAIGHT_BY * shares[i], 0.0f, 1.0f) * CLAMP (stand_high, 0.0f, 0.05f), hip);
+		_living_place_foot (self, i, hip, leg->sole, leg->normal, leg->ahead, LEG_STIFF * give * scale, LEG_DAMP * give * scale);
 		/* no pull while it lies flat, and back to that when it tips */
 		_living_hold (self, (guint) leg->foot, SOLE_STIFF * scale, 6.0f * give * scale);
 		for (k = 0; k < 3; k++)
