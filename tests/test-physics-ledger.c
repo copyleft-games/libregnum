@@ -38,7 +38,8 @@
  *    to be read.  Looked at with a changed copy of the solver it was less than 0.15 J in
  *    the largest case here (two soft balls), which had 0.65 J too much.  Would do: a number
  *    `touching`, J, in LrgSoftReport;
- *  - what soft bodies lost to friction and damping: lost is what is missing;
+ *  - what cloth and rope lose by their damping and by being put right, what joints take, and what a
+ *    step of the solver loses by itself: that is no heat, and stands in the line "not explained";
  *  - what muscles put in.  lrg_living_body_get_joint_torque () has the torque at the end of a step
  *    about axes that are not said.  Here it counts for as much as it could have done: its size by
  *    that of the turning.  Would do: lrg_living_body_get_work (self), J since it was made;
@@ -64,6 +65,9 @@
 typedef struct
 {
 	gdouble moving, high, strained;
+	gdouble early;                /* J: bodies go by where a step leaves their speed, so that the work of
+	                               * weight comes half a step early: m g v dt / 2, and back when they stop */
+	gdouble heat;                 /* J that materials, rubbing and blows took, since the scene began */
 	gdouble p[3], spin[3];
 	gdouble size, spin_size;      /* the same without signs */
 	gdouble mass;
@@ -105,6 +109,7 @@ typedef struct
 	gfloat           *rope_was;       /* where its points were a step ago */
 	gfloat           *rope_lay;       /* and a quarter of a second ago */
 	gdouble           rope_mass, rope_radius;
+	gdouble           heat_before;    /* J that were counted before it began */
 	gdouble           put_in;         /* J, by muscles, at most */
 	GPtrArray        *kept;           /* objects */
 } Scene;
@@ -161,6 +166,7 @@ add_body (Sum              *sum,
 		w[k] = own[k] = b.angular_velocity[k];
 	}
 	add_point (sum, mass, x, v, gravity);
+	sum->early += 0.5 * mass * gravity * v[1] * FRAME;
 	sum->moving += 0.5 * mass * soft_dot (v, v);
 	/* own = I w */
 	for (i = 0; i < 9; i++)
@@ -318,6 +324,38 @@ add_rope (Sum   *sum,
 	}
 }
 
+/* All that anybody says of where energy went.  Nobody counts: the damping of cloth and rope, what
+ * stretching those costs, air, flesh3d, the pull on places that is left when a step ends. */
+static gdouble
+find_heat (Scene *scene)
+{
+	gdouble all = 0.0;
+	guint   i;
+
+	for (i = 0; i < scene->n_things; i++)
+	{
+		LrgSoftWarmth books;
+
+		lrg_soft_thing_get_warmth (scene->things[i], &books);
+		all += books.damped + books.bent + books.rubbed + books.torn + books.handed;
+	}
+	for (i = 0; scene->physics != NULL && i < scene->n_bodies + scene->n_statics; i++)
+	{
+		gdouble rubbed, struck;
+
+		g_assert_true (lrg_dynamics_world_get_body_losses (scene->physics, i < scene->n_bodies ? scene->bodies[i] : scene->statics[i - scene->n_bodies], &rubbed, &struck));
+		all += rubbed + struck;
+	}
+	/* what joints took, less what muscles gave: exact, where put_in is a bound */
+	if (scene->physics != NULL)
+		all += lrg_dynamics_world_get_joint_losses (scene->physics);
+	if (scene->rope != NULL)
+		all += scene->rope_mass * lrg_rope_get_rubbed (scene->rope);
+	if (scene->cloth != NULL)
+		all += lrg_cloth_get_rubbed (scene->cloth);
+	return all;
+}
+
 static void
 sum_up (Scene *scene,
         Sum   *sum)
@@ -334,6 +372,7 @@ sum_up (Scene *scene,
 		add_cloth (sum, scene->cloth, scene->cloth_mass, scene->gravity);
 	if (scene->rope != NULL)
 		add_rope (sum, scene);
+	sum->heat = find_heat (scene) - scene->heat_before;
 }
 
 /* ==== how deep ==== */
@@ -680,7 +719,8 @@ static void
 scene_run (Scene *scene)
 {
 	Sum     before, now;
-	Worst   energy = { 0.0, 0, "" }, linear = { 0.0, 0, "" }, angular = { 0.0, 0, "" }, deep = { 0.0, 0, "" }, goes = { 0.0, 0, "" };
+	Worst   energy = { 0.0, 0, "" }, linear = { 0.0, 0, "" }, angular = { 0.0, 0, "" }, deep = { 0.0, 0, "" }, goes = { 0.0, 0, "" }, balance = { 0.0, 0, "" };
+	gdouble had = 0.0, missing = 0.0;
 	gdouble least = 0.0, lost = 0.0, size = 0.0, spin_size = 0.0, jump = 0.0, highest = 0.0;
 	guint   i, k, jumped = 0;
 
@@ -700,7 +740,13 @@ scene_run (Scene *scene)
 		if (scene->cloth != NULL)
 			g_object_set (scene->cloth, "steady-compliance", TRUE, NULL);
 	}
+	/* what is lost warms them.  Nothing moves otherwise for it, until something is a degree warmer */
+	lrg_dynamics_world_set_counts_losses (scene->physics, TRUE);
+	for (i = 0; i < scene->n_things; i++)
+		lrg_soft_thing_set_warms (scene->things[i], 1.0);
+	scene->heat_before = find_heat (scene);
 	sum_up (scene, &before);
+	had = before.moving + before.high + before.strained - before.early;
 	least = before.moving + before.high + before.strained;
 	for (i = 1; i <= scene->steps; i++)
 	{
@@ -733,6 +779,17 @@ scene_run (Scene *scene)
 			}
 			least = MIN (least, all);
 			lost += MAX (was - all, 0.0);
+		}
+		if (i == scene->from)
+		{
+			scene->heat_before += now.heat;
+			had = now.moving + now.high + now.strained - now.early;
+		}
+		else if (i > scene->from)
+		{
+			/* above 0: gone, and nobody says where; below: there is more than there was */
+			missing = had - now.moving - now.high - now.strained + now.early - now.heat;
+			note (&balance, fabs (missing), i, missing > 0.0 ? "gone without heat" : "more than there was", NULL);
 		}
 		highest = MAX (highest, now.moving);
 		if (scene->rope != NULL)
@@ -770,7 +827,10 @@ scene_run (Scene *scene)
 		before = now;
 	}
 	g_test_message ("%s: began with %.4g J to lose, lost %.4g J; at most %.4g J in motion; most in one step: %+.4g J at step %u; muscles gave %.4g J at most", scene->name, scene->scale, lost, highest, jump, jumped, scene->put_in);
+	g_test_message ("%s: %.4g J of heat; in the end %+.4g J (%.1f %% of what was lost) are not explained", scene->name, before.heat, missing,
+	                100.0 * missing / MAX (fabs (before.heat + missing), 1e-12));
 	judge (scene, "energy", "J", &energy, MORE_ENERGY * scene->scale);
+	judge (scene, "with heat", "J", &balance, MORE_ENERGY * scene->scale);
 	if (!scene->held)
 		judge (scene, "momentum", scene->floor ? "Mg dt" : "of p", &linear, scene->floor ? HOLDS_MOMENTUM : MORE_MOMENTUM);
 	else

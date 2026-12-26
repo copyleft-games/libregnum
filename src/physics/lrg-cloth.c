@@ -3101,7 +3101,7 @@ collide_and_update_velocities (LrgCloth *self,
 		gfloat  *v = self->vel + 3 * i;
 		gboolean touched = FALSE;
 		guint    met = 0;
-		gfloat   brought;
+		gfloat   brought[3];
 
 		if (self->inv_mass[i] <= 0.0f)
 		{
@@ -3111,7 +3111,7 @@ collide_and_update_velocities (LrgCloth *self,
 		}
 		for (k = 0; k < 3; k++)
 			v[k] = (p[k] - self->prev[3 * i + k]) * inv_h;
-		brought = v3_dot (v, v);
+		memcpy (brought, v, sizeof brought);
 
 		for (c = 0; c < self->colliders->len; c++)
 		{
@@ -3181,6 +3181,16 @@ collide_and_update_velocities (LrgCloth *self,
 			if (self->crowd != NULL && self->crowd->len > 0 && stand_between_bodies (self, i, p, v, h))
 				touched = TRUE;
 		}
+		if (touched && v3_dot (v, v) > 0.0f)
+		{
+			/* What it lost along the way that it still slides: friction.  Being stopped against something is
+			 * left out, for the constraints make some of that motion themselves; and what lies on soft
+			 * things rubs there by their books. */
+			const gfloat slides = v3_len (v);
+			const gfloat lost = MAX (v3_dot (brought, v) / slides - slides, 0.0f);
+
+			self->rubbed += lost * (slides + 0.5f * lost) / self->inv_mass[i];
+		}
 		if (G_UNLIKELY (self->grounds != NULL && is_pinched (self, i, left)))
 			touched = TRUE;
 		else
@@ -3193,8 +3203,6 @@ collide_and_update_velocities (LrgCloth *self,
 		if (touched)
 		{
 			self->contact_count++;
-			/* less what its weight gave it in this substep: what lies still loses nothing */
-			self->rubbed += 0.5 * MAX (brought - v3_dot (v, v) - v3_dot (self->gravity, self->gravity) * h * h, 0.0f) / self->inv_mass[i];
 		}
 	}
 }

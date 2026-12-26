@@ -293,7 +293,8 @@ static void
 rest_on (LrgRope      *self,
          guint         i,
          const gfloat *plane,
-         gfloat        holds)
+         gfloat        holds,
+         gboolean      counts)
 {
     gfloat       *p = self->points + i * 3;
     const gfloat *q = self->previous + i * 3;
@@ -317,7 +318,11 @@ rest_on (LrgRope      *self,
     if (size > 0.0f)
         for (k = 0; k < 3; k++)
             p[k] -= along[k] * (size > most ? most / size : 1.0f);
-    self->braked[i] += MIN (size, most);
+    if (counts)
+    {
+        self->braked[i] += MIN (size, most);
+        self->braked[self->segments + 1u + i] = MAX (size - most, 0.0f);
+    }
 }
 
 static void
@@ -333,17 +338,18 @@ rest_on_all (LrgRope *self)
         {
             const gfloat floor[4] = { 0.0f, 1.0f, 0.0f, self->floor_y };
 
-            rest_on (self, i, floor, FLOOR_HOLDS);
+            rest_on (self, i, floor, FLOOR_HOLDS, TRUE);
         }
+        /* whoever has soft things there counts what is rubbed on them */
         if (self->planes != NULL && _lrg_rope_has_plane (self, i))
-            rest_on (self, i, self->planes + i * 5, self->planes[i * 5 + 4]);
+            rest_on (self, i, self->planes + i * 5, self->planes[i * 5 + 4], FALSE);
         /* what is hard comes last and has the last word */
         for (k = 0; self->grounds != NULL && k < GROUNDS; k++)
         {
             const gfloat *ground = self->grounds + (i * GROUNDS + k) * 5;
 
             if (is_plane (ground))
-                rest_on (self, i, ground, ground[4]);
+                rest_on (self, i, ground, ground[4], TRUE);
         }
     }
 }
@@ -404,9 +410,6 @@ substep (LrgRope *self,
             vz *= by;
         }
 
-        /* how far it would go by itself */
-        if (self->rests)
-            self->braked[n + i] = sqrtf (vx * vx + vy * vy + vz * vz);
         q[0] = p[0];
         q[1] = p[1];
         q[2] = p[2];
@@ -418,7 +421,7 @@ substep (LrgRope *self,
     if (self->rests)
     {
         memset (self->pushed, 0, n * sizeof (gfloat));
-        memset (self->braked, 0, n * sizeof (gfloat));
+        memset (self->braked, 0, 2u * n * sizeof (gfloat));
     }
     for (pass = 0; pass < self->iterations; pass++)
     {
@@ -471,15 +474,10 @@ substep (LrgRope *self,
     if (self->rests)
     {
         take_lift (self);
-        /* friction by the mean of how fast it slid before and after: what lies still loses nothing */
+        /* friction by how fast it still slides: what lies still loses nothing.  What it had when it is
+         * stopped is left out, so this is never too much */
         for (i = 1; i < self->segments; i++)
-            if (self->braked[i] > 0.0f)
-            {
-                gfloat *p = self->points + i * 3;
-                gfloat *q = self->previous + i * 3;
-
-                self->rubbed += 0.5 * self->braked[i] * ((gdouble) self->braked[n + i] + distance3 (p, q)) / ((gdouble) dt * dt) / n;
-            }
+            self->rubbed += (gdouble) self->braked[i] * self->braked[n + i] / ((gdouble) dt * dt) / n;
     }
     if (self->keeps_speed)
         for (i = 0; i < 3 * n; i++)

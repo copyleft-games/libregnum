@@ -392,6 +392,19 @@ gboolean lrg_dynamics_world_get_body_losses (LrgDynamicsWorld *self,
                                              gdouble          *out_struck);
 
 /**
+ * lrg_dynamics_world_get_joint_losses:
+ * @self: a world
+ *
+ * Returns: J that joints, their limits and friction, springs and other constraints between
+ *   bodies took since lrg_dynamics_world_set_counts_losses(); below 0: they gave so much,
+ *   as muscles do
+ *
+ * Since: 0.40
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_dynamics_world_get_joint_losses (LrgDynamicsWorld *self);
+
+/**
  * lrg_dynamics_world_set_step_limits:
  * @self: a world
  * @fixed_dt: positive substep length, at most 0.1 s

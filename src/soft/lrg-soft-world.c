@@ -2205,6 +2205,8 @@ finish_substep (System         *sys,
 		guint      s;
 
 		finish_touch (touch);
+		if (touch->rubbed > 0.0 || touch->torn > 0.0)
+			_lrg_soft_heat_rub (touch, touch->rubbed, touch->torn);
 		if (!touch->on || touch->joint)
 			continue;
 		for (s = 0; s < 2; s++)

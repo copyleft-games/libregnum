@@ -151,6 +151,9 @@ gboolean lrg_rope_get_rests (LrgRope *self);
  * lrg_rope_get_rubbed:
  * @self: an #LrgRope with lrg_rope_set_rests()
  *
+ * On the floor and on what is hard; what it rubs on soft things the #LrgSoftWorld counts.
+ * What it lost when it was stopped is not in it.
+ *
  * Returns: what friction took from it since it was made, J for each kg of it: a rope knows no
  *   weight
  *

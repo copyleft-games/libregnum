@@ -1051,8 +1051,9 @@ gdouble lrg_cloth_get_kinetic_energy (LrgCloth *self);
  * lrg_cloth_get_rubbed:
  * @self: an #LrgCloth
  *
- * Returns: J that what it touches took of its motion since it was made, by friction and by
- *   stopping it
+ * What it rubs on soft things is not in it: that the #LrgSoftWorld counts.
+ *
+ * Returns: J that friction took since it was made while it slid over something hard
  *
  * Since: 0.40
  */

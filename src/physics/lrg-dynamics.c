@@ -131,6 +131,8 @@ typedef struct
 	GArray              *riders;         /* DynRider; NULL for nearly all */
 	gfloat               was_v[3];       /* as the substep began; only while losses are counted */
 	gfloat               was_w[3];
+	gfloat               then_v[3];      /* once weight, forces and damping have done theirs */
+	gfloat               then_w[3];
 	gfloat               effusivity;     /* J/(m2 K s^1/2); 0: nobody said */
 	gdouble              rubbed;         /* J of what it lost with others that is its share */
 	gdouble              struck;
@@ -241,6 +243,7 @@ struct _LrgDynamicsWorld
 	gfloat              bear_ratio;
 	gboolean            keeps_spin;   /* lrg_dynamics_world_set_keeps_spin () */
 	gboolean            counts_losses;
+	gdouble             joined;       /* J that all but contacts took between bodies */
 	gboolean            one_place;    /* lrg_dynamics_world_set_pushes_at_one_place () */
 	GArray             *borne;        /* Bearer: those that count as heavier now */
 	GArray             *bear_mass;    /* Row by slot, scratch */
@@ -3781,8 +3784,28 @@ find_parting (const DynBody   *a,
 static void
 count_losses (LrgDynamicsWorld *self)
 {
-	guint i, k;
+	gdouble all = 0.0;
+	guint   i, k;
 
+	/* by all impulses there were: what contacts did not take, joints did */
+	for (i = 0; i < self->n_slots; i++)
+	{
+		const DynBody *body = &self->bodies[i];
+		gfloat         inertia[9], turned[3], spun[3];
+
+		if (!body->used || !body_dynamic (body) || body->sleeping)
+			continue;
+		for (k = 0; k < 3u; k++)
+		{
+			all -= 0.5 / body->sb.inv_mass * ((gdouble) body->sb.linear_velocity[k] - body->then_v[k]) * ((gdouble) body->sb.linear_velocity[k] + body->was_v[k]);
+			turned[k] = body->sb.angular_velocity[k] - body->then_w[k];
+		}
+		if (!lrg_dyn_mat3_invert (body->sb.inv_inertia, inertia))
+			continue;
+		lrg_dyn_mat3_mul_vec (inertia, turned, spun);
+		for (k = 0; k < 3u; k++)
+			all -= 0.5 * (gdouble) spun[k] * ((gdouble) body->sb.angular_velocity[k] + body->was_w[k]);
+	}
 	for (i = 0; i < self->manifolds->len; i++)
 	{
 		const LrgDynManifold *m = &g_array_index (self->manifolds, LrgDynManifold, i);
@@ -3804,7 +3827,9 @@ count_losses (LrgDynamicsWorld *self)
 		b->rubbed += (1.0 - share) * rubbed;
 		a->struck += 0.5 * struck;
 		b->struck += 0.5 * struck;
+		all -= rubbed + struck;
 	}
+	self->joined += all;
 }
 
 /* Two that touch are pushed at their own surfaces.  Where one is in the other by d, friction f turns
@@ -4051,6 +4076,12 @@ substep (LrgDynamicsWorld *self,
 			copy3 (self->bodies[i].was_w, self->bodies[i].sb.angular_velocity);
 		}
 	integrate_velocities (self, dt);
+	if (G_UNLIKELY (self->counts_losses))
+		for (i = 0; i < self->n_slots; i++)
+		{
+			copy3 (self->bodies[i].then_v, self->bodies[i].sb.linear_velocity);
+			copy3 (self->bodies[i].then_w, self->bodies[i].sb.angular_velocity);
+		}
 	PHASE (0);
 
 	/* 2. Broadphase: move the proxies of moving bodies, then pairs. */
@@ -9302,6 +9333,13 @@ lrg_dynamics_world_get_counts_losses (LrgDynamicsWorld *self)
 {
 	g_return_val_if_fail (LRG_IS_DYNAMICS_WORLD (self), FALSE);
 	return self->counts_losses;
+}
+
+gdouble
+lrg_dynamics_world_get_joint_losses (LrgDynamicsWorld *self)
+{
+	g_return_val_if_fail (LRG_IS_DYNAMICS_WORLD (self), 0.0);
+	return self->joined;
 }
 
 gboolean
