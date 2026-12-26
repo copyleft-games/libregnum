@@ -30,6 +30,7 @@
 #define FILM_TOUCH    (2e4)         /* Pa: ten times what lies on an air bed; chosen */
 /* Share of a step by which springs push from where it began, where a step goes by itself (see
  * soft_find_slow).  A blow is short and cut fine, and has to give back what the material does. */
+#define MEETS         (0.1)
 #define OF_A_CUBE     (0.15)        /* that something may go in a substep into what it strikes; chosen */
 #define BACK          (1.0 / 3.0)
 #define BACK_IN_HIT   (0.45)
@@ -4175,6 +4176,12 @@ detect_skin_in_body (LrgSoftWorld *self,
 		}
 		if (one == other ? !_lrg_soft_body_probe (other->body, p, 0.0, (gint) i, FALSE, FALSE, &touch.b.on.cell.cell, touch.b.on.cell.own, &depth, touch.normal) :
 		                   !probe_ahead (other->body, p, way, one->reach + other->reach, &touch, &depth))
+			continue;
+		/* Two that a touch joins are solved as one, in the substeps of the faster.  How far to look goes by
+		 * the fastest corner anywhere: a ball that struck one of four blocks 5 cm apart made one of all
+		 * of them, and that frame took 300 ms.  So it goes by what this place does, half as much again, and by
+		 * a tenth of the rest for what may still get here (chosen). */
+		if (one != other && touch.ahead - depth > 1.5 * soft_length (way) + MEETS * (one->reach + other->reach))
 			continue;
 		touch.b.kind = SOFT_SIDE_CELL;
 		touch.b.on.cell.body = other->body;

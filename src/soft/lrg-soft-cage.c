@@ -150,7 +150,8 @@ thin_out (LrgSoftBody   *self,
 	self->corner[0] = (gfloat) cube[0];
 	self->corner[1] = (gfloat) cube[1];
 	for (i = 0; i < 576; i++)
-		self->whole_cube[i] = (gfloat) cube[i];
+		/* what should be nothing is nothing */
+		self->whole_cube[i] = fabs (cube[i]) < 1e-9 ? 0.0f : (gfloat) cube[i];
 	for (i = 0; i < 24; i++)
 		for (j = 0; j < 24; j++)
 		{
