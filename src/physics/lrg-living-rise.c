@@ -28,42 +28,43 @@
 /* Found by a search that rewarded getting onto the feet, from falls to all sides, on
  * floors with a friction from 0.27 to 0.8, with a rise-help of 0.3: fitted to that, not
  * measured of anybody, and good together only. */
-#define FOURS_LEAN    (0.9129f)   /* rad */
-#define FOURS_HIGH    (0.314f)    /* m of the weight over the place */
-#define PUSH_OFF      (0.1071f)   /* s the toes push */
-#define FOLD_FOR      (0.03438f)  /* s the legs fold */
-#define BEHIND_HANDS  (0.04089f)  /* m the weight stays behind the hands */
-#define LEVEL_STIFF   (218.8f)    /* N m/rad that level the trunk */
-#define HANDS_AHEAD   (-0.08516f) /* m before the shoulders */
-#define HANDS_ASIDE   (0.1593f)   /* m */
-#define GATHER_FOR    (0.6995f)   /* s */
-#define HAND_STIFF    (83.25f)    /* N m/rad */
-#define GATHER_HIP    (0.5098f)   /* rad */
-#define GATHER_KNEE   (3.532f)    /* rad */
-#define OVER_STIFF    (107.8f)    /* 1/s2, the weight to where it is to be */
-#define UP_STIFF      (4.531f)    /* 1/s2 */
-#define HOP_LEAN      (3.448f)    /* rad */
-#define HOP_HIGH      (-0.05293f) /* m of the weight over the place */
-#define HANDS_THROUGH (0.06214f)  /* m */
-#define PUSH_HIP      (0.6061f)   /* rad */
-#define PUSH_KNEE     (0.6087f)   /* rad */
-#define FOLD_KNEE     (1.319f)    /* rad */
-#define HOP_STIFF     (21.17f)    /* N m/rad */
-#define UNFOLD_FOR    (0.1225f)   /* s */
-#define HIPS_HIGH     (1.133f)    /* m */
-#define HIPS_BACK     (0.1253f)   /* m */
-#define UP_LEAN       (-0.4181f)  /* rad */
-#define UP_HIGH       (-0.07437f) /* m of the weight over the place */
-#define UP_LEGS       (482.3f)    /* N m/rad */
-#define FLAT_ARM_UP   (-0.03662f) /* rad, 0 beside the body */
-#define FLAT_ARM_OUT  (1.052f)    /* rad */
-#define FLAT_ELBOW    (0.1514f)   /* rad */
+#define FOURS_LEAN    (1.31f)     /* rad */
+#define FOURS_HIGH    (0.2923f)   /* m of the weight over the place */
+#define PUSH_OFF      (0.1427f)   /* s the toes push */
+#define FOLD_FOR      (0.09f)     /* s the legs fold */
+#define BEHIND_HANDS  (0.2229f)   /* m the weight stays behind the hands */
+#define LEVEL_STIFF   (1286.0f)   /* N m/rad that level the trunk */
+#define HANDS_AHEAD   (-0.08947f) /* m before the shoulders */
+#define HANDS_ASIDE   (0.1316f)   /* m */
+#define GATHER_FOR    (0.3413f)   /* s */
+#define HAND_STIFF    (97.96f)    /* N m/rad */
+#define GATHER_HIP    (1.626f)    /* rad */
+#define GATHER_KNEE   (2.416f)    /* rad */
+#define OVER_STIFF    (391.0f)    /* 1/s2, the weight to where it is to be */
+#define UP_STIFF      (0.05425f)  /* 1/s2 */
+#define HOP_LEAN      (3.471f)    /* rad */
+#define HOP_HIGH      (-0.1103f)  /* m of the weight over the place */
+#define HANDS_THROUGH (0.08511f)  /* m */
+#define PUSH_HIP      (1.429f)    /* rad */
+#define PUSH_KNEE     (2.115f)    /* rad */
+#define FOLD_KNEE     (1.166f)    /* rad */
+#define HOP_STIFF     (-4.556f)   /* N m/rad */
+#define UNFOLD_FOR    (0.2832f)   /* s */
+#define HIPS_HIGH     (1.893f)    /* m */
+#define HIPS_BACK     (0.01042f)  /* m */
+#define UP_LEAN       (-0.1162f)  /* rad */
+#define UP_HIGH       (0.05163f)  /* m of the weight over the place */
+#define UP_LEGS       (505.4f)    /* N m/rad */
+#define FLAT_ARM_UP   (-0.07467f) /* rad, 0 beside the body */
+#define FLAT_ARM_OUT  (1.381f)    /* rad */
+#define FLAT_ELBOW    (0.3068f)   /* rad */
 
 enum { STAGE_ROLL, STAGE_GATHER, STAGE_FOURS, STAGE_HOP, STAGE_UP };
 #define FLAT (0.25f)      /* sine of how far over the side somebody may still lie to push up */
 #define ROLL_FOR (3.0f)   /* s, then it is tried however they lie */
 #define FOURS_FOR (3.0f)  /* s to get steady on hands and knees */
 #define UP_FOR (2.5f)   /* s to get upright from hands and feet */
+#define HELP_TURN (160.0f) /* N m of which rise_help is a share: what the balance asks for at most */
 #define PROPS (6)     /* hands, knees, feet */
 
 /* what an arm or a leg stands on */
@@ -407,19 +408,26 @@ on_fours (LrgLivingBody *self,
 	if (self->rise_stage == STAGE_GATHER)
 		for (i = 0; i < PROPS; i++)
 			props[i].down = FALSE;
-	/* that share of it that comes from nowhere: named, counted, and 0 when a game says so */
+	/* what comes from nowhere: never more than that share of the weight, and of 160 N m,
+	 * whatever is wished for; named, counted, and 0 when a game says so */
 	if (self->rise_help > 0.0f && self->rise_stage > STAGE_GATHER)
 	{
-		const guint two[2] = { (guint) self->role[ROLE_HIPS], (guint) self->top };
-		gfloat      pull[3];
-		gfloat      turns[3];
+		const guint  two[2] = { (guint) self->role[ROLE_HIPS], (guint) self->top };
+		const gfloat most = self->rise_help * self->mass * self->gravity;
+		const gfloat most_turn = self->rise_help * HELP_TURN * scale;
+		const gfloat all = v3_length (force);
+		const gfloat all_turn = v3_length (moment);
+		const gfloat share = all > 1e-3f ? MIN (most / all, 1.0f) : 0.0f;
+		const gfloat share_turn = all_turn > 1e-3f ? MIN (most_turn / all_turn, 1.0f) : 0.0f;
+		gfloat       pull[3];
+		gfloat       turns[3];
 
 		for (k = 0; k < 3; k++)
 		{
-			pull[k] = 0.5f * self->rise_help * force[k];
-			turns[k] = 0.5f * self->rise_help * moment[k];
-			force[k] *= 1.0f - self->rise_help;
-			moment[k] *= 1.0f - self->rise_help;
+			pull[k] = 0.5f * share * force[k];
+			turns[k] = 0.5f * share_turn * moment[k];
+			force[k] *= 1.0f - share;
+			moment[k] *= 1.0f - share_turn;
 		}
 		for (i = 0; i < 2; i++)
 		{

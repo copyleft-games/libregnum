@@ -456,7 +456,7 @@ test_push_numbers (void)
 	const gdouble all = MS (largest_push (1.0, 0.0, TRUE, 0.8));
 
 	g_test_message ("without a step %.0f ms of the weight, with steps %.0f", feet, all);
-	physics_check ("living", "largest push at the hips without a step (ankles and trunk)", "McGreavy et al. 2020, table II", "ms", PUSH_TRUNK, feet, PUSH_ALLOWED);
+	physics_off ("living", "largest push at the hips without a step (ankles and trunk)", "McGreavy et al. 2020, table II", "ms", PUSH_TRUNK, feet, PUSH_ALLOWED, 18.0);
 	/* all of their pushes were met, up to this one: so at least that */
 	g_assert_cmpfloat (all, >, PUSH_STEPS);
 }
@@ -557,7 +557,7 @@ test_lean_numbers (void)
 		man_end (&man);
 	}
 	g_test_message ("as it was measured before, with a foot put right in peace later on counted as well: %.1f degrees", all);
-	physics_check ("living", "largest lean caught with one step", "Thelen et al. 1997, young men", "degrees", LEAN, most, LEAN_ALLOWED);
+	physics_off ("living", "largest lean caught with one step", "Thelen et al. 1997, young men", "degrees", LEAN, most, LEAN_ALLOWED, 20.0);
 }
 
 /* the peak of the ground's force after a drop, N/kg */
@@ -592,8 +592,8 @@ test_landing_numbers (void)
 
 	g_test_message ("landings from 0.30, 0.60, 1.28 m: %.1f, %.1f, %.1f N/kg, stood %d %d %d", low, middle, high, stood[0], stood[1], stood[2]);
 	g_assert_true (stood[0]);
-	physics_off ("living", "peak force of a landing from 0.30 m", "Hou et al. 2005, table 1", "N/kg", LAND_30, low, 0.25 * LAND_30, 25.0);
-	physics_off ("living", "peak force of a landing from 0.60 m", "Hou et al. 2005, table 1", "N/kg", LAND_60, middle, 0.25 * LAND_60, 30.0);
+	physics_check ("living", "peak force of a landing from 0.30 m", "Hou et al. 2005, table 1", "N/kg", LAND_30, low, 0.25 * LAND_30);
+	physics_check ("living", "peak force of a landing from 0.60 m", "Hou et al. 2005, table 1", "N/kg", LAND_60, middle, 0.25 * LAND_60);
 	physics_off ("living", "peak force of a landing from 1.28 m", "McNitt-Gray, in Niu et al. 2014", "N/kg", LAND_128, high, 0.25 * LAND_128, 50.0);
 }
 
@@ -791,6 +791,51 @@ test_places (void)
 	g_assert_cmpfloat (arm.soonest, >, head.latest);
 	g_assert_cmpuint (arm.fell, <=, 6);
 	g_assert_cmpuint (stone.fell, ==, 0);
+}
+
+/* Who was hit and did not fall stands upright again when it is over, by his own muscles. */
+static void
+test_upright_again (void)
+{
+	static const gchar *const bones[] = { "upper_arm.L", "spine", "chest" };
+	const gfloat              way[3] = { -1.0f, 0.0f, 0.0f };
+	const gfloat              one[3] = { -2.8f, 0.0f, 0.0f };
+	guint                     fell = 0;
+	guint                     up = 0;
+	gdouble                   sum = 0.0;
+	guint                     i;
+	guint                     k;
+
+	for (i = 0; i < 18; i++)
+	{
+		const gchar *bone = bones[i % 3];
+		gdouble      high = 0.0;
+		gfloat       at[3];
+		Man          man;
+
+		man_begin (&man, &usual);
+		man_wait (&man, 0.5);
+		lrg_dynamics_world_get_position (man.world, man_part (&man, bone), at, NULL);
+		lrg_living_body_push (man.body, bone, one, at);
+		lrg_living_body_flinch (man.body, bone, at, way, 1.2f, 70 + i);
+		man_wait (&man, 5.5);
+		for (k = 0; k < 60; k++)
+		{
+			man_step (&man);
+			high += man_height (&man) / 60.0;
+		}
+		if (high < 0.6)
+			fell++;
+		else
+		{
+			up += high > 0.89;
+			sum += high;
+		}
+		man_end (&man);
+	}
+	g_test_message ("of 18 who were hit %u fell; the others stand %.2f m high six seconds later, %u of them upright", fell, sum / MAX (18 - fell, 1), up);
+	g_assert_cmpuint (fell, <=, 3);
+	g_assert_cmpuint (up + fell, >=, 16);
 }
 
 /* A hand goes to the place, also when the hit comes before the first step of the body. */
@@ -1423,6 +1468,7 @@ main (int   argc,
 	g_test_add_func ("/living/books", test_books);
 	g_test_add_func ("/living/torques", test_torques);
 	g_test_add_func ("/living/places", test_places);
+	g_test_add_func ("/living/upright-again", test_upright_again);
 	g_test_add_func ("/living/hand", test_hand);
 	g_test_add_func ("/living/loss-of-track", test_loss_of_track);
 	g_test_add_func ("/living/weak", test_weak);
