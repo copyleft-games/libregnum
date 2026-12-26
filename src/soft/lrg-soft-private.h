@@ -300,6 +300,34 @@ typedef struct
 	gdouble at;              /* where in the step of the frame this substep ends, 0 to 1 */
 } SoftStep;
 
+/* What is soft on a body that a touch goes through, flesh over bone: it gets stiffer in steps as
+ * it is pressed, and brakes. */
+#define SOFT_COVER_STEPS (3u)
+typedef struct
+{
+	gdouble deep[SOFT_COVER_STEPS];     /* m it is pressed by, up to where each step holds */
+	gdouble stiff[SOFT_COVER_STEPS];    /* N/m each; growing, or energy could come of it */
+	gdouble brake;                      /* N s/m */
+} SoftCover;
+
+/* @place, @turn: the shape of the body; @p on it, @way out of it, all in the world; @area m2 of what presses there.
+ * FALSE: it is hard there.  Asked from several threads at once. */
+typedef gboolean (*SoftCoverFunc) (const gdouble *place,
+                                   const gdouble *turn,
+                                   const gdouble *p,
+                                   const gdouble *way,
+                                   gdouble        area,
+                                   SoftCover     *out,
+                                   gpointer       data,
+                                   guint          index);
+
+/* @func NULL: none any more */
+G_GNUC_INTERNAL void _lrg_soft_world_set_cover (LrgSoftWorld  *self,
+                                                guint          body,
+                                                SoftCoverFunc  func,
+                                                gpointer       data,
+                                                guint          index);
+
 /* A rigid body, or a collider, as the solver has it. */
 typedef struct
 {
@@ -323,6 +351,13 @@ typedef struct
 	gdouble  push[3];        /* N on it, a mean over the frame */
 	LrgPhysicsShape *shape;  /* not owned */
 	gdouble  place[3], turn[4];      /* of the shape */
+	gboolean pushed;         /* somebody pushes it with a force in this step */
+	gdouble  round;          /* m, radius of a ball or a capsule; 0: neither */
+	gdouble  round_half;     /* of its line */
+	gdouble  round_at[3], round_axis[3];    /* its middle and its line, in the space of the body */
+	SoftCoverFunc cover;     /* nullable: what is soft on it */
+	gpointer cover_data;
+	guint    cover_index;
 	guint    seen;           /* in which frame */
 	guint    number;         /* the same as long as it is known */
 	guint    at;             /* its six unknowns in the island */
@@ -891,6 +926,7 @@ G_GNUC_INTERNAL gboolean _lrg_soft_body_probe        (LrgSoftBody    *self,
                                                       const gdouble  *place,
                                                       gdouble         reach,
                                                       gint            not_near,     /* a skin place, or -1 */
+                                                      gboolean        within,       /* a cube that holds the place goes before the deepest */
                                                       guint          *out_cell,
                                                       gfloat         *out_shares,
                                                       gdouble        *out_depth,
@@ -947,6 +983,7 @@ typedef struct
 	guint64  key;            /* who with whom, for the frame after */
 	SoftSide a, b;
 	gdouble  normal[3];      /* from b to a; in the space of a body that is b */
+	gdouble  found[3];       /* the same in the world, when it was found; of bodies */
 	gdouble  thick;          /* m between the two when they touch */
 	gdouble  apart;          /* m that they were apart when they were found; only of grains */
 	gdouble  firm;           /* N/m */
@@ -967,6 +1004,13 @@ typedef struct
 	gdouble  h[9];           /* its matrix */
 	gdouble  now[3];         /* normal in the world */
 	gdouble  arms[2][3];     /* from what turns to where it touches, for each side */
+	gboolean covered;        /* through something soft: */
+	SoftCover cover;
+	gdouble  bends[SOFT_COVER_STEPS];      /* m into it from which on it is stiffer */
+	gdouble  more[SOFT_COVER_STEPS];       /* N/m that it then is stiffer by */
+	gdouble  drag;           /* N/m: its brake by the length of the substep */
+	gdouble  began;          /* m into it as the substep began */
+	gdouble  pressed;        /* m it was pressed by a substep ago; 0: it is new */
 } SoftTouch;
 
 /* the frames are where they were to go; what snapped is cut */

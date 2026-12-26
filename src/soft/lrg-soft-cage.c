@@ -1120,6 +1120,7 @@ _lrg_soft_body_probe (LrgSoftBody   *self,
                       const gdouble *place,
                       gdouble        reach,
                       gint           not_near,
+                      gboolean       within,
                       guint         *out_cell,
                       gfloat        *out_shares,
                       gdouble       *out_depth,
@@ -1128,6 +1129,7 @@ _lrg_soft_body_probe (LrgSoftBody   *self,
 	const gfloat p[3] = { (gfloat) place[0], (gfloat) place[1], (gfloat) place[2] };
 	const gfloat r = (gfloat) reach;
 	gboolean     found = FALSE;
+	gdouble      beside = G_MAXDOUBLE;       /* 0 when it is in the best cube so far, 1 when beside it */
 	guint        c, i, j, k;
 
 	for (k = 0; k < 3; k++)
@@ -1138,7 +1140,7 @@ _lrg_soft_body_probe (LrgSoftBody   *self,
 		const gfloat *box = self->boxes + 6 * c;
 		gdouble       at[3] = { 0.5, 0.5, 0.5 };
 		gdouble       rest[3], way[3], normal[3];
-		gdouble       depth, size, whole = 0.0, cofactor[9] = { 0.0 };
+		gdouble       depth, size, whole = 0.0, cofactor[9] = { 0.0 }, out_of = 0.0;
 		gboolean      good = TRUE;
 
 		if (p[0] < box[0] - r || p[0] > box[3] + r || p[1] < box[1] - r || p[1] > box[4] + r || p[2] < box[2] - r || p[2] > box[5] + r)
@@ -1183,6 +1185,15 @@ _lrg_soft_body_probe (LrgSoftBody   *self,
 			good = good && at[k] > -0.999 && at[k] < 1.999 && at[k] > -1e-3 - reach / self->size && at[k] < 1.0 + 1e-3 + reach / self->size;
 		if (!good)
 			continue;
+		/* The cube it is in knows best.  One beside it only carries its own stretch on, and where they
+		 * are bent that is off by as much as a cube: once the deepest of all was taken, and what
+		 * lay on a mattress was told to leave it by the underside. */
+		for (k = 0; k < 3; k++)
+			out_of = MAX (out_of, MAX (-at[k], at[k] - 1.0));
+		/* outside of all of them the nearest skin counts, as ever */
+		out_of = !within || out_of < 1e-3 ? 0.0 : 1.0;
+		if (out_of > beside)
+			continue;
 		for (k = 0; k < 3; k++)
 			rest[k] = self->rest[3 * self->cells[8 * c] + k] + self->size * at[k];
 		if (not_near >= 0)
@@ -1211,11 +1222,12 @@ _lrg_soft_body_probe (LrgSoftBody   *self,
 		if (whole <= 0.0 || size < 1e-9)
 			continue;
 		depth /= size * self->size;
-		if (depth < -reach || (found && depth <= *out_depth))
+		if (depth < -reach || (found && out_of >= beside && depth <= *out_depth))
 			continue;
 		for (k = 0; k < 3; k++)
 			normal[k] /= size;
 		found = TRUE;
+		beside = out_of;
 		*out_depth = depth;
 		*out_cell = c;
 		memcpy (out_normal, normal, sizeof normal);

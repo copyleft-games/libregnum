@@ -596,6 +596,84 @@ test_balloon (void)
 	g_assert_cmpfloat (went[1], >, 0.3);
 }
 
+/* Something light and round that somebody presses into a coarse mattress with 100 N, as an arm does
+ * its hand: it is stopped, and does not come out faster than it could have been pushed. */
+static void
+test_pressed (void)
+{
+	const gfloat  down[3] = { 0.0f, -100.0f, 0.0f };
+	gdouble       worst = 0.0;
+	guint         j, i, k, thrown = 0;
+
+	/* cushion3d has to be known by its name */
+	g_assert_true (lrg_engine_startup (lrg_engine_get_default (), NULL));
+	for (j = 0; j < 12; j++)
+	{
+		g_autoptr(LrgLevelSerializer) reader = lrg_level_serializer_new ();
+		g_autoptr(LrgLevel)           level = NULL;
+		g_autoptr(LrgWorld3D)         world = lrg_world3d_new ();
+		g_autoptr(LrgPhysicsShape)    round = lrg_physics_shape_new_capsule (0.033f, 0.05f);
+		g_autoptr(GRand)              chance = g_rand_new_with_seed (77 + j);
+		g_autoptr(GError)             error = NULL;
+		LrgDynamicsWorld             *physics;
+		gfloat                        at[3], q[4], v[3], w[3];
+		gdouble                       length = 0.0, fastest = 0.0, way;
+		guint                         id;
+
+		level = lrg_level_serializer_load_from_data (reader,
+		                                             "type: level\nname: t\nmaterials: {soft: on}\nnodes:\n"
+		                                             "  - name: Floor\n    transform: {location: [0, -0.5, 0]}\n"
+		                                             "    physics: {body: static, shapes: [{kind: box, half_extents: [20, 0.5, 20]}]}\n"
+		                                             "  - name: Bedstead\n    transform: {location: [0, 0.12, 0]}\n"
+		                                             "    physics: {body: static, shapes: [{kind: box, half_extents: [0.62, 0.12, 0.97]}]}\n"
+		                                             "  - name: Mattress\n    transform: {location: [0, 0.38, 0]}\n    components:\n"
+		                                             "    - {type: mesh-renderer, props: {}}\n"
+		                                             "    - {type: cushion3d, props: {shape: box, layers: \"springs 0.14, seat-foam 0.04, wool-filling\", size-x: 1.2, size-y: 0.2, size-z: 1.9, held: bottom, cell: 0.24, sounds: false}}\n",
+		                                             -1, &error);
+		g_assert_no_error (error);
+		g_assert_true (lrg_level_instantiate_3d (level, world, NULL, &error));
+		/* it is there */
+		g_assert_nonnull (lrg_entity3d_get_component (lrg_world3d_find_by_name (world, "Mattress"), LRG_TYPE_CUSHION_COMPONENT));
+		physics = lrg_world3d_ensure_physics (world);
+		for (i = 0; i < 20; i++)
+			lrg_world3d_step (world, (gfloat) FRAME);
+		at[0] = (gfloat) g_rand_double_range (chance, -0.4, 0.4);
+		at[1] = 0.62f;
+		at[2] = (gfloat) g_rand_double_range (chance, -0.7, 0.7);
+		for (k = 0; k < 4; k++)
+		{
+			q[k] = (gfloat) g_rand_double_range (chance, -1.0, 1.0);
+			length += q[k] * q[k];
+		}
+		for (k = 0; k < 4; k++)
+			q[k] /= (gfloat) sqrt (length);
+		way = g_rand_double_range (chance, 0.0, 2.0 * G_PI);
+		v[0] = (gfloat) (1.4 * cos (way));
+		v[1] = -1.4f;
+		v[2] = (gfloat) (1.4 * sin (way));
+		for (k = 0; k < 3; k++)
+			w[k] = (gfloat) g_rand_double_range (chance, -5.0, 5.0);
+		g_assert_true (lrg_dynamics_world_add_body (physics, round, LRG_DYNAMICS_BODY_DYNAMIC, 0.42f, at, q, &id, NULL));
+		lrg_dynamics_world_set_linear_velocity (physics, id, v, NULL);
+		lrg_dynamics_world_set_angular_velocity (physics, id, w, NULL);
+		for (i = 0; i < 120; i++)
+		{
+			lrg_dynamics_world_apply_force (physics, id, down, NULL);
+			lrg_world3d_step (world, (gfloat) FRAME);
+			lrg_dynamics_world_get_position (physics, id, at, NULL);
+			/* it may roll over the edge, and falls from there */
+			if (fabsf (at[0]) > 0.6f || fabsf (at[2]) > 0.95f)
+				break;
+			lrg_dynamics_world_get_linear_velocity (physics, id, v, NULL);
+			fastest = MAX (fastest, sqrt (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]));
+		}
+		thrown += fastest > 9.0;
+		worst = MAX (worst, fastest);
+	}
+	g_test_message ("0.42 kg pressed into a mattress with 100 N: %u of 12 thrown, the fastest %.1f m/s", thrown, worst);
+	g_assert_cmpuint (thrown, ==, 0);
+}
+
 /* ==== saving, and what cannot be ==== */
 
 static void
@@ -754,6 +832,7 @@ main (int    argc,
 	g_test_add_func ("/soft-cushions/leak", test_leak);
 	g_test_add_func ("/soft-cushions/air-bed", test_air_bed);
 	g_test_add_func ("/soft-cushions/balloon", test_balloon);
+	g_test_add_func ("/soft-cushions/pressed", test_pressed);
 	g_test_add_func ("/soft-cushions/save", test_save);
 	g_test_add_func ("/soft-cushions/make", test_make);
 	return g_test_run ();

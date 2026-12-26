@@ -413,11 +413,32 @@ LRG_AVAILABLE_IN_ALL
 gfloat lrg_living_body_get_rise_help_used (LrgLivingBody *self);
 
 /**
+ * lrg_living_body_get_hold:
+ * @self: a #LrgLivingBody
+ * @hand: 0 for the left one, 1 for the right one
+ * @out_body: (out) (optional): the body it holds on to
+ * @out_position: (out caller-allocates) (array fixed-size=3) (optional): where, in the world
+ * @out_force: (out) (optional): N it pulled with in the last step
+ *
+ * What a hand holds on to (#LrgLivingBody:grip).
+ *
+ * Returns: %FALSE when it holds nothing; then nothing is written
+ *
+ * Since: 0.40
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_living_body_get_hold (LrgLivingBody *self,
+                                   guint          hand,
+                                   guint         *out_body,
+                                   gfloat        *out_position,
+                                   gfloat        *out_force);
+
+/**
  * lrg_living_body_save:
  * @self: a #LrgLivingBody
  *
  * Where every part is, how fast, and what it is about to do.  The bytes are the same on
- * every machine.
+ * every machine.  What hands hold on to is not in it: they take hold again.
  *
  * Returns: (transfer full): for lrg_living_body_load()
  *

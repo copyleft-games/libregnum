@@ -753,6 +753,46 @@ test_anywhere (void)
 	}
 }
 
+/* Something that comes down slower than anything counts as moving: what sleeps under it wakes, and
+ * is pressed, and is not gone through. */
+static void
+test_creeps (void)
+{
+	g_autoptr(LrgStuff)         stuff = soft_stuff (1000.0, 2.5e4, 0.45, 0.05);
+	g_autoptr(LrgSoftWorld)     world = soft_world (9.81, 4);
+	g_autoptr(LrgDynamicsWorld) physics = soft_bodies (world, 9.81);
+	g_autoptr(LrgSoftBody)      block = NULL;
+	g_autoptr(LrgPhysicsShape)  round = lrg_physics_shape_new_sphere (0.06f);
+	const gfloat                half[3] = { 0.12f, 0.07f, 0.12f };
+	gfloat                      m[16], push[3];
+	gdouble                     y = 0.24;
+	guint                       ball, f, woke = 0;
+
+	(void) soft_box (physics, 0.0, 2.0, 0.5, 2.0, 0.0, -0.5, 0.0);
+	block = lrg_soft_body_new_box (stuff, half, 0.03);
+	soft_matrix (0.0, 0.0701, 0.0, m);
+	lrg_soft_body_place (block, m);
+	lrg_soft_world_add (world, LRG_SOFT_THING (block));
+	soft_matrix (0.0, y, 0.0, m);
+	ball = lrg_soft_world_add_collider (world, round, m);
+	soft_run (world, physics, 6.0);
+	g_assert_true (lrg_soft_thing_is_asleep (LRG_SOFT_THING (block)));
+	/* 1 cm/s, to 4 cm below where the top was */
+	for (f = 0; f < 840; f++)
+	{
+		y -= 0.01 * FRAME;
+		soft_matrix (0.0, y, 0.0, m);
+		g_assert_true (lrg_soft_world_move_collider (world, ball, m));
+		soft_run (world, physics, FRAME);
+		if (woke == 0 && !lrg_soft_thing_is_asleep (LRG_SOFT_THING (block)))
+			woke = f + 1;
+	}
+	g_assert_true (lrg_soft_world_get_collider_push (world, ball, push));
+	g_test_message ("woke after %u frames with the ball at %.3f m; pushes back with %.1f N", woke, y, push[1]);
+	g_assert_cmpuint (woke, >, 0);
+	g_assert_cmpfloat (push[1], >, 5.0);
+}
+
 /* What comes flying at something that lies still is met where it lies, and does not jump off
  * faster than it came. */
 static void
@@ -819,5 +859,6 @@ main (int    argc,
 	g_test_add_func ("/soft-world/anywhere", test_anywhere);
 	g_test_add_func ("/soft-world/let-go", test_let_go);
 	g_test_add_func ("/soft-world/fast", test_fast);
+	g_test_add_func ("/soft-world/creeps", test_creeps);
 	return g_test_run ();
 }

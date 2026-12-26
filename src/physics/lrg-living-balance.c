@@ -63,6 +63,9 @@
 /* of the leg, how far a step goes */
 #define LONGEST (0.95f)
 
+/* rad the trunk is off the vertical */
+static gfloat tilt_of (LrgLivingBody *self);
+
 /* ==========================================================================
  * Feet
  * ========================================================================== */
@@ -499,6 +502,37 @@ stand_better (LrgLivingBody *self,
 	self->swing_all = LIFT_TIME + CALM_TIME;
 	memcpy (self->swing_from, self->legs[i].sole, sizeof self->swing_from);
 	v3_add (self->legs[1 - i].sole, side, i == 0 ? -0.2f : 0.2f, self->swing_to);
+	_living_set_state (self, LRG_LIVING_STEPS);
+}
+
+void
+_living_step_beside (LrgLivingBody *self,
+                     guint          leg)
+{
+	const LivingLeg *other = &self->legs[1 - leg];
+	gfloat           side[3];
+
+	v3_cross (self->ahead, self->up, side);
+	self->swing = (gint) leg;
+	self->shift = -1;
+	self->swing_lift = LIFT_TIME;
+	self->swing_time = 0.0f;
+	self->swing_off = FALSE;
+	self->swing_aimed = FALSE;
+	self->swing_dropped = FALSE;
+	self->swing_done = 0.0f;
+	self->swing_calm = FALSE;
+	self->missing = 0.0f;
+	self->swing_all = LIFT_TIME + SWING_TIME;
+	self->crouch = self->turn_wish = self->lost = self->worry = 0.0f;
+	memset (self->lean, 0, sizeof self->lean);
+	memset (self->need, 0, sizeof self->need);
+	memcpy (self->swing_from, self->legs[leg].sole, sizeof self->swing_from);
+	v3_add (other->sole, side, leg == 0 ? -0.2f : 0.2f, self->swing_to);
+	/* as low and as bent as he is, and up from there */
+	self->low = 0.5f;
+	self->stooped = tilt_of (self);
+	self->lean[0] = self->stooped;
 	_living_set_state (self, LRG_LIVING_STEPS);
 }
 
@@ -1168,6 +1202,7 @@ _living_decide (LrgLivingBody *self,
 		balance (self, dt);
 		break;
 	}
+	_living_grip (self, dt);
 }
 
 gboolean

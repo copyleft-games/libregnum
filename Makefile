@@ -1690,6 +1690,7 @@ SOURCES := \
 	src/physics/lrg-living-body.c \
 	src/physics/lrg-living-balance.c \
 	src/physics/lrg-living-fall.c \
+	src/physics/lrg-living-grip.c \
 	src/physics/lrg-living-hit.c \
 	src/physics/lrg-living-save.c \
 	src/physics/lrg-living-rise.c \

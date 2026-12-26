@@ -34,6 +34,10 @@ The annotated git tag is the release. This page is the human notes. =ROADMAP.md=
 - *Fix*: a joint between a body and the level, in a world with somebody who lives (=living3d=), crashed.
 - *Fix*: settings of a part that were asked for before anything else had used the parts were not found.
 - *Bodies that live* ([[file:modules/physics/living.org][page]], [[file:modules/physics/living-research.org][research]]), once =living= is switched on: =living3d= beside a person, or =LrgLivingBody= on any ragdoll of a person, has muscles of limited strength by joint, angle and speed, which tire; keeps its balance by its feet alone, steps to where its weight is going, lands on bending legs, falls with its hands out and gets up again, with a help that is named and counted. A hit is three things kept apart: momentum, what fails by the bones and nerves that were hit, and what they do about it. New: =LrgLivingBody=, =LrgLivingComponent=, =lrg_physics_asset_new_for_person()=, =lrg_living_loss_of_track()=. Ragdolls are the same to the last bit without it.
+- *Getting up as people do* ([[file:modules/physics/living.org::#living-rise][page]]): over onto the belly, onto the knees, one foot ahead, the hand on that knee, and up. Of the same 80 falls 76 stand again with a =rise-help= of 0.3 and not 42, 53 with 0.1 and not 0, with 350 N s from nowhere and not 570. The setting means what it meant and its default is the same; the help is now only what hands, knees and feet do not give.
+- *Hands that hold* ([[file:modules/physics/living.org::#living-holds][page]]): somebody who stumbles, falls or gets up takes hold of a rail or an edge in reach, as hard as a hand can. =grip= of =living=, =LrgLivingBody:grip=, =lrg_living_body_get_hold()=.
+- *Flesh gives on cushions as well* ([[file:modules/soft/flesh.org::#flesh-cushions][page]]), as a part of the touch in the cushion's own solve; =cushions= of =flesh= turns it off. And the pelvis gives when it is pressed from the side (=pelvis=): the side of a hip bears 725 N in a fast blow and not 3717, people 1004.
+- =examples/bed=: somebody stumbles, falls on a bed and gets up again.
 
 ** 0.39.0
 :PROPERTIES:
