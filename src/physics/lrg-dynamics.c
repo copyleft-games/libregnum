@@ -3802,15 +3802,6 @@ lrg_dyn_set_careful (LrgDynamicsWorld *self,
 		self->careful = MIN (rounds, 64u);
 }
 
-gboolean
-lrg_dyn_is_careful (LrgDynamicsWorld *self,
-                    guint             body_id)
-{
-	const DynBody *body = alive_known (self, body_id, NULL);
-
-	return body != NULL && body->careful;
-}
-
 static void
 substep (LrgDynamicsWorld *self,
          gfloat            dt)

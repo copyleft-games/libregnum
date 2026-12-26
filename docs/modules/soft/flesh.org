@@ -110,8 +110,6 @@ Pillows and mattresses are solved together with the bones on them, in one system
 | at a slant | 0.194 m | 0.172 m |
 | a step, on average over eight falls | 35 ms | 20 ms |
 
-To the cushion, a part of somebody who /lives/ weighs 3 kg at the least (up to eight times its own weight): a hand is not alone, an arm stands behind it, and what comes of its joints the cushion only learns a frame later. Taken for the 0.4 kg it has, and its arm's push for that of the last frame and not a mean of a few, a hand that was pressed into a mattress beside a pillow swung up until it threw its owner across the room. The forces are those they were. And a hand that is caught between a mattress and a headboard is pushed by two solvers, the one of wood and joints and the one of cushions: a step that would send any part of somebody who lives off faster than what went into it and 2 m/s is not done; the cushions stay as they were, and the parts lose half their speed. That takes energy away and never adds any (/chosen, no physics/). Limp people and all other bodies are as before.
-
 =cushions= 0 has bones sink in as if there were no flesh. Two things are left out there: flesh has no swing of its own while it lies on a cushion, and the pelvis does not give.
 
 ** The pelvis
@@ -204,7 +202,6 @@ It costs about 2 ms a step for a blanket of 33 by 33 corners on one person, noth
 :END:
 - People, on the bones of a person: no animals.
 - One's own arm does not press one's own belly, nor one thigh the other; the hand of somebody else does when it is a body in physics or a presser.
-- Joints and cushions are not solved together. That is why the step above has to be thrown away now and then; one solver for both is open.
 - Skin is no layer of its own: a dent is a little wider in life.
 - Cloth lies on flesh and does not press it: a blanket of lead makes no dent. Between two corners of a cloth something thinner than its grid may show through; 2 to 3 cm from corner to corner is fine enough for a body.
 - Cloth over somebody who lies on a =cushion3d= belongs to the cushion wherever the skin beside it looks down. It stays as large as it is, but may slide off sideways more easily than in life.

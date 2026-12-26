@@ -106,9 +106,6 @@ G_GNUC_INTERNAL guint lrg_dyn_get_body_contacts (LrgDynamicsWorld *self, guint b
 /* More rounds of the solver for whatever touches this body: for chains of joints that stand
  * on the ground by muscles.  Nothing changes for a world in which nobody asks. */
 G_GNUC_INTERNAL void lrg_dyn_set_careful (LrgDynamicsWorld *self, guint body_id, guint rounds);
-/* whether it is solved with more rounds: a part of somebody who lives */
-G_GNUC_INTERNAL gboolean lrg_dyn_is_careful (LrgDynamicsWorld *self,
-                                             guint             body_id);
 
 /* Refresh body->inv_inertia = R * inv_inertia_local * R^T. */
 G_GNUC_INTERNAL void lrg_dyn_solver_body_update_inertia (LrgSolverBody *body);

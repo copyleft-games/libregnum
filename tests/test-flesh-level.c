@@ -412,6 +412,72 @@ test_struggles (void)
 	living_remove_person (dir);
 }
 
+/* People pushed onto a mattress of coarse cells that is held at its underside, with a gap to the
+ * bedstead, against it, and heavy ones on finer cells: nobody is thrown out of it. */
+static void
+test_coarse (void)
+{
+	static const gdouble gaps[4] = { 0.04, 0.025, 0.0, 0.025 }, cells[4] = { 0.24, 0.24, 0.24, 0.2 }, masses[4] = { 68.0, 68.0, 68.0, 110.0 };
+	gchar               *dir = living_write_person ();
+	gdouble              worst = 0.0;
+	guint                n, j, i, k, thrown = 0;
+
+	for (n = 0; n < 4; n++)
+		for (j = 0; j < 3; j++)
+		{
+			const gdouble                 half = 0.14 - 0.5 * gaps[n];
+			g_autoptr(LrgLevelSerializer) reader = lrg_level_serializer_new ();
+			g_autoptr(LrgLevel)           level = NULL;
+			g_autoptr(LrgWorld3D)         world = lrg_world3d_new ();
+			g_autoptr(GError)             error = NULL;
+			g_autofree gchar             *text = NULL;
+			LrgLivingComponent           *living;
+			gfloat                        push[3] = { (gfloat) (-95.0 * (0.85 + 0.1 * j)), 0.0f, (gfloat) (4.0 * j - 6.0) };
+			gdouble                       fastest = 0.0;
+
+			text = g_strdup_printf ("type: level\nname: t\nmaterials: {flesh: on, living: on, soft: on}\nnodes:\n"
+			                        "  - name: Floor\n    transform: {location: [0, -0.5, 0]}\n"
+			                        "    physics: {body: static, shapes: [{kind: box, half_extents: [20, 0.5, 20]}]}\n"
+			                        "  - name: Bedstead\n    transform: {location: [-0.95, %g, 0]}\n"
+			                        "    physics: {body: static, shapes: [{kind: box, half_extents: [0.62, %g, 0.97]}]}\n"
+			                        "  - name: Mattress\n    transform: {location: [-0.95, 0.38, 0]}\n    components:\n"
+			                        "    - {type: mesh-renderer, props: {}}\n"
+			                        "    - {type: cushion3d, props: {shape: box, layers: \"springs 0.14, seat-foam 0.04, wool-filling\", size-x: 1.2, size-y: 0.2, size-z: 1.9, held: bottom, cell: %g, sounds: false}}\n"
+			                        "  - name: Sam\n    components:\n"
+			                        "      - {type: person3d, props: {person-path: p.person.yaml, body-mass: %g, wait: true}}\n"
+			                        "      - {type: living3d, props: {female: 0.5, rises: false}}\n"
+			                        "      - {type: flesh3d, props: {female: 0.5}}\n",
+			                        half, half, cells[n], masses[n]);
+			level = lrg_level_serializer_load_from_data (reader, text, -1, &error);
+			g_assert_no_error (error);
+			g_assert_true (lrg_level_instantiate_3d_with_base_dir (level, world, NULL, dir, &error));
+			lrg_world3d_ensure_physics (world);
+			living = part_of (world, LRG_TYPE_LIVING_COMPONENT);
+			for (i = 0; i < 240; i++)
+			{
+				LrgLivingBody *body;
+
+				if (i == 5)
+					g_assert_true (lrg_living_component_push (living, "chest", push, NULL));
+				lrg_world3d_step (world, STEP);
+				body = lrg_living_component_get_body (living);
+				for (k = 0; i > 12 && body != NULL && k < lrg_ragdoll_get_part_count (lrg_living_body_get_ragdoll (body)); k++)
+				{
+					gfloat v[3];
+
+					lrg_dynamics_world_get_linear_velocity (lrg_world3d_get_physics (world), lrg_ragdoll_get_body (lrg_living_body_get_ragdoll (body), k), v, NULL);
+					fastest = MAX (fastest, sqrt (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]));
+				}
+			}
+			g_test_message ("cells of %.2f m, %.1f cm over the bedstead, %.0f kg: no part faster than %.1f m/s", cells[n], 100.0 * gaps[n], masses[n], fastest);
+			thrown += fastest > 12.0;
+			worst = MAX (worst, fastest);
+		}
+	g_test_message ("%u of 12 thrown, the fastest %.1f m/s", thrown, worst);
+	g_assert_cmpuint (thrown, ==, 0);
+	living_remove_person (dir);
+}
+
 /* Somebody the animation has, who is seen: their flesh is worked out for that and for nothing
  * else, the mesh goes with it, and nothing of the capsule they walk about in presses them. */
 static void
@@ -528,6 +594,7 @@ main (int   argc,
 	g_test_add_func ("/flesh-level/mattress", test_mattress);
 	g_test_add_func ("/flesh-level/mattress-flesh", test_mattress_flesh);
 	g_test_add_func ("/flesh-level/struggles", test_struggles);
+	g_test_add_func ("/flesh-level/coarse", test_coarse);
 	g_test_add_func ("/flesh-level/seen", test_seen);
 	g_test_add_func ("/flesh-level/lua", test_lua);
 	return g_test_run ();

@@ -1120,6 +1120,7 @@ _lrg_soft_body_probe (LrgSoftBody   *self,
                       const gdouble *place,
                       gdouble        reach,
                       gint           not_near,
+                      gboolean       within,
                       guint         *out_cell,
                       gfloat        *out_shares,
                       gdouble       *out_depth,
@@ -1128,7 +1129,7 @@ _lrg_soft_body_probe (LrgSoftBody   *self,
 	const gfloat p[3] = { (gfloat) place[0], (gfloat) place[1], (gfloat) place[2] };
 	const gfloat r = (gfloat) reach;
 	gboolean     found = FALSE;
-	gdouble      beside = G_MAXDOUBLE;       /* how far out of the best cube so far it is, by its edge */
+	gdouble      beside = G_MAXDOUBLE;       /* 0 when it is in the best cube so far, 1 when beside it */
 	guint        c, i, j, k;
 
 	for (k = 0; k < 3; k++)
@@ -1189,7 +1190,8 @@ _lrg_soft_body_probe (LrgSoftBody   *self,
 		 * lay on a mattress was told to leave it by the underside. */
 		for (k = 0; k < 3; k++)
 			out_of = MAX (out_of, MAX (-at[k], at[k] - 1.0));
-		out_of = out_of < 1e-3 ? 0.0 : out_of;
+		/* outside of all of them the nearest skin counts, as ever */
+		out_of = !within || out_of < 1e-3 ? 0.0 : 1.0;
 		if (out_of > beside)
 			continue;
 		for (k = 0; k < 3; k++)

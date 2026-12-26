@@ -20,6 +20,8 @@
 #include "../physics/lrg-dynamics-private.h"
 #include "lrg-soft-private.h"
 
+#define PUSHED        (0.05)        /* m/s^2 that somebody gives a body by a force: more, and what it touches stays awake */
+#define CREEPS        (1e-3)        /* m that something slow goes before it wakes what it comes to */
 #define QUIET_FRAMES  (30u)
 #define QUIET_SPEED   (0.012)       /* m/s */
 #define QUIET_WAY     (3e-4)        /* m, in all of those frames */
@@ -39,17 +41,6 @@
 #define MOST_CELLS_A_STEP (10.0)
 #define FINE_SPEED    (0.1)         /* m/s that such a stretch may be worth */
 #define MOST_DENSE    (24u)         /* bodies that are solved at once */
-/* kg that a part of somebody who lives weighs here at least: a hand is not alone, an arm stands
- * behind it, and what comes of the joints is only known a frame later.  Taken for the 0.4 kg it has, a
- * hand pressed into a mattress beside a pillow swung up until it threw him to pieces (chosen). */
-#define LEAST_OF_LIVING (3.0)
-#define MOST_LENT     (8.0)
-/* m/s, and times the fastest that went in: what a cushion can throw a part of somebody who lives with
- * at the most (chosen). */
-#define THROWS        (2.0)
-#define THROWS_BY     (1.0)
-/* of what a frame tells of the joints, how much counts at once */
-#define OUTER_MEAN    (0.25)
 #define AIR_THICKNESS (1.8e-5)      /* Pa s: known */
 
 typedef struct
@@ -59,6 +50,7 @@ typedef struct
 	gdouble          x[3], q[4], x0[3], q0[4];
 	SoftGuest        guest;
 	gdouble          push[3];     /* N on it in the last frame that something touched it */
+	gdouble          crept[3];    /* where it was when that last woke somebody */
 } Collider;
 
 typedef struct
@@ -82,6 +74,7 @@ typedef struct
 	gdouble    hold, slide;
 	gdouble    speed;           /* m/s of its fastest point, about */
 	gboolean   beside;          /* near enough to lean on */
+	gboolean   crept;           /* slow, but by now it is somewhere else */
 } Partner;
 
 /* what is solved: a strand or a soft body */
@@ -111,7 +104,6 @@ typedef struct
 	guint    solves, rounds;
 	gdouble  error;
 	gboolean broke;
-	gboolean thrown;            /* it would have thrown somebody who lives: not done */
 } Island;
 
 struct _LrgSoftWorld
@@ -1997,108 +1989,6 @@ count_substeps (Island     *island,
 	return CLAMP ((guint) ceil (dt * sqrt (fastest) / 1.2), usual, MAX (usual, MOST_IN_HIT));
 }
 
-/* As the cushions of an island were before a frame. */
-typedef struct
-{
-	gdouble  fastest;
-	gdouble *x;               /* of all of them, and their yielding */
-	gdouble *set;
-	gfloat  *strained;
-} Past;
-
-/* Kept only where somebody who lives lies: FALSE where nobody does. */
-static gboolean
-keep_past (const Island *island,
-           const Unit   *units,
-           Past         *past)
-{
-	gsize    n = 0, cells = 0;
-	guint    i, k;
-	gboolean lives = FALSE;
-
-	memset (past, 0, sizeof *past);
-	for (i = 0; i < island->guests->len; i++)
-	{
-		const SoftGuest *guest = g_array_index (island->guests, SoftGuest *, i);
-
-		lives = lives || guest->living;
-		past->fastest = MAX (past->fastest, soft_length (guest->start_v));
-	}
-	if (!lives)
-		return FALSE;
-	for (i = 0; i < island->units->len; i++)
-	{
-		const LrgSoftBody *body = units[g_array_index (island->units, guint, i)].body;
-
-		if (body == NULL)
-			continue;
-		n += 3 * (gsize) body->n;
-		cells += body->n_cells;
-		for (k = 0; k < body->n; k++)
-			past->fastest = MAX (past->fastest, soft_length (body->v + 3 * k));
-	}
-	past->x = g_new (gdouble, n + 1);
-	past->set = g_new (gdouble, 6 * cells + 1);
-	past->strained = g_new (gfloat, 24 * cells + 1);
-	n = cells = 0;
-	for (i = 0; i < island->units->len; i++)
-	{
-		const LrgSoftBody *body = units[g_array_index (island->units, guint, i)].body;
-
-		if (body == NULL)
-			continue;
-		memcpy (past->x + n, body->x, 3 * body->n * sizeof *body->x);
-		memcpy (past->set + 6 * cells, body->set, 6 * body->n_cells * sizeof *body->set);
-		memcpy (past->strained + 24 * cells, body->strained, 24 * body->n_cells * sizeof *body->strained);
-		n += 3 * (gsize) body->n;
-		cells += body->n_cells;
-	}
-	return TRUE;
-}
-
-/* Joints, floors and cushions are two solvers, and what is caught between a mattress and a board is
- * pushed to and fro by both.  A frame that makes speed out of nothing is not done: the cushions are
- * as they were, at rest, and the parts lose speed. */
-static void
-undo_throw (Island *island,
-            Unit   *units,
-            Past   *past)
-{
-	gsize n = 0, cells = 0;
-	guint i;
-
-	for (i = 0; i < island->guests->len && !island->broke; i++)
-	{
-		const SoftGuest *guest = g_array_index (island->guests, SoftGuest *, i);
-
-		island->thrown = island->thrown || (guest->living && soft_length (guest->v) > THROWS + THROWS_BY * past->fastest);
-	}
-	for (i = 0; island->thrown && i < island->guests->len; i++)
-	{
-		SoftGuest *guest = g_array_index (island->guests, SoftGuest *, i);
-
-		memcpy (guest->x, guest->start_x, sizeof guest->x);
-		memcpy (guest->q, guest->start_q, sizeof guest->q);
-	}
-	for (i = 0; island->thrown && i < island->units->len; i++)
-	{
-		LrgSoftBody *body = units[g_array_index (island->units, guint, i)].body;
-
-		if (body == NULL)
-			continue;
-		memcpy (body->x, past->x + n, 3 * body->n * sizeof *body->x);
-		memset (body->v, 0, 3 * body->n * sizeof *body->v);
-		memcpy (body->set, past->set + 6 * cells, 6 * body->n_cells * sizeof *body->set);
-		memcpy (body->strained, past->strained + 24 * cells, 24 * body->n_cells * sizeof *body->strained);
-		body->fresh = TRUE;
-		n += 3 * (gsize) body->n;
-		cells += body->n_cells;
-	}
-	g_free (past->x);
-	g_free (past->set);
-	g_free (past->strained);
-}
-
 static void
 run_island (gpointer data,
             guint    index)
@@ -2111,8 +2001,6 @@ run_island (gpointer data,
 	guint         n = MAX ((guint) ceil (island->detail * self->substeps - 1e-9), 1u);
 	const guint   looks = island->detail > 0.5 ? 2u : 1u;
 	gboolean      fresh = FALSE;
-	Past          past;
-	const gboolean lives = keep_past (island, (const Unit *) (gpointer) run->units->data, &past);
 	guint         i, s;
 
 	/* however far away: a stiff cage is no longer safe when sound goes through more than
@@ -2215,8 +2103,6 @@ run_island (gpointer data,
 			island->broke = TRUE;
 		finish_substep (&sys, &step);
 	}
-	if (lives)
-		undo_throw (island, sys.units, &past);
 	for (i = 0; i < island->still->len; i++)
 		for (s = 0; s < 3; s++)
 			((SoftGuest *) g_ptr_array_index (island->still, i))->push[s] *= (gdouble) MAX (island->solves, 1u) / n;
@@ -2558,7 +2444,7 @@ detect (gpointer data,
 				soft_quat_apply (partner->guest->turn, local, p);
 				for (k = 0; k < 3; k++)
 					p[k] += partner->guest->place[k];
-				if (!_lrg_soft_body_probe (body, p, r + reach, -1, &cell, touch.b.on.cell.own, &depth, normal))
+				if (!_lrg_soft_body_probe (body, p, r + reach, -1, TRUE, &cell, touch.b.on.cell.own, &depth, normal))
 					continue;
 				touch.a.kind = SOFT_SIDE_BODY;
 				touch.a.on.body.guest = partner->guest;
@@ -2698,13 +2584,6 @@ invite (LrgSoftWorld *self,
 	guest->asleep = sleeping;
 	guest->moves = kind == LRG_DYNAMICS_BODY_DYNAMIC && !sleeping && body.inv_mass > 0.0f;
 	guest->mass = body.inv_mass > 0.0f ? 1.0 / body.inv_mass : 0.0;
-	guest->lent = 1.0;
-	guest->living = guest->moves && lrg_dyn_is_careful (self->physics, id);
-	if (guest->living)
-	{
-		guest->lent = CLAMP (LEAST_OF_LIVING / guest->mass, 1.0, MOST_LENT);
-		guest->mass *= guest->lent;
-	}
 	guest->shape = lrg_dynamics_world_get_shape (self->physics, id);
 	{
 		const CoverIn *cover = self->covers != NULL ? g_hash_table_lookup (self->covers, GUINT_TO_POINTER (id)) : NULL;
@@ -2737,16 +2616,6 @@ invite (LrgSoftWorld *self,
 			guest->outer_w[k] = now_w * guest->last_w[k] > 0.0 ? (fabs (now_w) < fabs (guest->last_w[k]) ? now_w : guest->last_w[k]) : 0.0;
 			guest->last[k] = now;
 			guest->last_w[k] = now_w;
-			if (guest->living)
-			{
-				/* An arm goes on pushing its hand, and this is known a frame late: taken for what it
-				 * was in that frame, hand and cushion throw each other back and forth, further each
-				 * time.  So what counts is the mean of a few. */
-				guest->mean[k] += OUTER_MEAN * (now - guest->mean[k]);
-				guest->mean_w[k] += OUTER_MEAN * (now_w - guest->mean_w[k]);
-				guest->outer[k] = guest->mean[k];
-				guest->outer_w[k] = guest->mean_w[k];
-			}
 			guest->v1[k] += body.linear_velocity[k] - guest->v[k];
 			guest->w1[k] += body.angular_velocity[k] - guest->w[k];
 			guest->x1[k] += x[k] - guest->x[k] - guest->h * (body.linear_velocity[k] - guest->v[k]);
@@ -2760,10 +2629,9 @@ invite (LrgSoftWorld *self,
 		memset (guest->outer_w, 0, sizeof guest->outer_w);
 		memset (guest->last, 0, sizeof guest->last);
 		memset (guest->last_w, 0, sizeof guest->last_w);
-		memset (guest->mean, 0, sizeof guest->mean);
-		memset (guest->mean_w, 0, sizeof guest->mean_w);
 	}
 	guest->seen = self->frame;
+	guest->pushed = FALSE;
 	for (k = 0; k < 3; k++)
 	{
 		guest->x[k] = guest->start_x[k] = x[k];
@@ -2795,28 +2663,21 @@ invite (LrgSoftWorld *self,
 				/* What somebody asked for in this very step is known, and need not be guessed from how
 				 * the body went on in the last: taken for nothing, and then for too much, a push of
 				 * 100 N on something light shook it out of a mattress with 400 m/s. */
-				guest->gravity[k] = view.gravity[k] + (view.mass > 0.0f ? view.force[k] / view.mass : 0.0);
+			{
+				const gdouble asked = view.mass > 0.0f ? view.force[k] / view.mass : 0.0;
+
+				guest->gravity[k] = view.gravity[k] + asked;
+				guest->pushed = guest->pushed || fabs (asked) > PUSHED;
+			}
 		for (i = 0; i < 3; i++)
 			for (j = 0; j < 3; j++)
 				inverse[3 * i + j] = 0.5 * ((gdouble) body.inv_inertia[3 * i + j] + body.inv_inertia[3 * j + i]);
 		/* one that cannot turn is only very hard to turn here */
 		for (i = 0; i < 3; i++)
-			inverse[4 * i] += 1e-6 * guest->lent / guest->mass;
+			inverse[4 * i] += 1e-6 / guest->mass;
 		if (_lrg_soft_factor (inverse, l, 3))
 			_lrg_soft_solve (l, 3, one, 3);
 		memcpy (guest->inertia, one, sizeof one);
-		if (guest->lent > 1.0)
-		{
-			/* the forces on it are those they were */
-			for (k = 0; k < 9; k++)
-				guest->inertia[k] *= guest->lent;
-			for (k = 0; k < 3; k++)
-			{
-				guest->gravity[k] /= guest->lent;
-				guest->outer[k] /= guest->lent;
-				guest->outer_w[k] /= guest->lent;
-			}
-		}
 	}
 	(void) turn;
 	return guest;
@@ -2985,6 +2846,7 @@ find_partners (LrgSoftWorld *self,
 			if (!boxes_meet (it->low, it->high, from, to, reach + partner.speed * dt))
 				continue;
 			partner.beside = boxes_meet (it->low, it->high, from, to, 0.02);
+			partner.crept = FALSE;
 			find_friction (self, thing, NULL, id, &partner.hold, &partner.slide);
 			g_array_append_val (partners, partner);
 		}
@@ -2992,9 +2854,24 @@ find_partners (LrgSoftWorld *self,
 	for (i = 0; i < self->colliders->len; i++)
 	{
 		Collider *collider = g_ptr_array_index (self->colliders, i);
-		Partner   partner = { &collider->guest, 0.0, 0.0, soft_length (collider->guest.start_v), TRUE };
+		Partner   partner = { &collider->guest, 0.0, 0.0, soft_length (collider->guest.start_v), TRUE, FALSE };
+		gfloat    low[3], high[3];
+		gdouble   far = 0.0, wide = 0.0, away[3];
 
 		partner.speed += soft_length (collider->guest.start_w) * 2.0;
+		/* However slowly: what lies there sleeps on until it has come a little way, and only what it is
+		 * near to is woken. */
+		for (k = 0; k < 3; k++)
+			away[k] = collider->x[k] - collider->crept[k];
+		if (soft_length (away) > CREEPS && collider->shape != NULL)
+		{
+			lrg_physics_shape_get_local_bounds (collider->shape, low, high);
+			for (k = 0; k < 3; k++)
+				wide += pow (MAX (fabs (low[k]), fabs (high[k])), 2.0);
+			for (k = 0; k < 3; k++)
+				far += pow (MAX (MAX (it->low[k] - collider->x[k], collider->x[k] - it->high[k]), 0.0), 2.0);
+			partner.crept = sqrt (far) < sqrt (wide) + 0.02;
+		}
 		find_friction (self, thing, NULL, LRG_DYNAMICS_WORLD_BODY, &partner.hold, &partner.slide);
 		g_array_append_val (partners, partner);
 	}
@@ -3256,7 +3133,7 @@ detect_strand_in_body (LrgSoftWorld *self,
 			continue;
 		for (k = 0; k < 3; k++)
 			p[k] = (i & 1u) != 0 ? 0.5 * (x[k] + x[3 + k]) : x[k];
-		if (!_lrg_soft_body_probe (other->body, p, rods->radius[node] + one->reach + other->reach, -1, &touch.b.on.cell.cell, touch.b.on.cell.own, &depth, touch.normal))
+		if (!_lrg_soft_body_probe (other->body, p, rods->radius[node] + one->reach + other->reach, -1, FALSE, &touch.b.on.cell.cell, touch.b.on.cell.own, &depth, touch.normal))
 			continue;
 		touch.a.kind = SOFT_SIDE_STRAND;
 		touch.a.on.strand.rods = rods;
@@ -3291,7 +3168,7 @@ detect_skin_in_body (LrgSoftWorld *self,
 		touch.a.on.cell.cell = one->body->skin_cell[i];
 		touch.a.on.cell.shares = one->body->skin_shares + 8 * i;
 		find_place (&touch.a, p);
-		if (!_lrg_soft_body_probe (other->body, p, one == other ? 0.0 : one->reach + other->reach, one == other ? (gint) i : -1, &touch.b.on.cell.cell, touch.b.on.cell.own, &depth,
+		if (!_lrg_soft_body_probe (other->body, p, one == other ? 0.0 : one->reach + other->reach, one == other ? (gint) i : -1, FALSE, &touch.b.on.cell.cell, touch.b.on.cell.own, &depth,
 		                           touch.normal))
 			continue;
 		touch.b.kind = SOFT_SIDE_CELL;
@@ -3324,7 +3201,7 @@ detect_grain (LrgSoftWorld *self,
 
 		if (unit->body == NULL || !_lrg_soft_thing_look (unit->thing)->others)
 			continue;
-		if (!_lrg_soft_body_probe (unit->body, grain->x, radius + reach + unit->reach, -1, &touch.b.on.cell.cell, touch.b.on.cell.own, &depth, touch.normal))
+		if (!_lrg_soft_body_probe (unit->body, grain->x, radius + reach + unit->reach, -1, FALSE, &touch.b.on.cell.cell, touch.b.on.cell.own, &depth, touch.normal))
 			continue;
 		touch.a.kind = SOFT_SIDE_GRAIN;
 		touch.a.on.grain = grain;
@@ -3888,19 +3765,6 @@ give_back (LrgSoftWorld *self,
 			guest->gone_on = FALSE;
 			continue;
 		}
-		if (island->thrown)
-		{
-			soft_matrix_apply (guest->inertia, guest->start_w, torque);
-			for (k = 0; k < 3; k++)
-			{
-				impulse[k] = (gfloat) (-0.5 * guest->mass / guest->lent * guest->start_v[k]);
-				twist[k] = (gfloat) (-0.5 / guest->lent * torque[k]);
-			}
-			lrg_dynamics_world_apply_impulse (self->physics, guest->id, impulse, NULL, NULL);
-			lrg_dynamics_world_apply_angular_impulse (self->physics, guest->id, twist, NULL);
-			guest->gone_on = FALSE;
-			continue;
-		}
 		soft_quat_between (guest->q, guest->start_q, turn);
 		for (k = 0; k < 3; k++)
 		{
@@ -4013,7 +3877,9 @@ is_disturbed (const GArray *partners,
 	{
 		const Partner *partner = &g_array_index (partners, Partner, i);
 
-		fast = fast || (partner->speed > 2.0 * QUIET_SPEED && !partner->guest->asleep);
+		/* what is pushed is not at rest, however slow it is: the legs of a table that somebody
+		 * leaned on slept, gave way for a frame when it was woken, and it swung for ever */
+		fast = fast || partner->crept || partner->guest->pushed || (partner->speed > 2.0 * QUIET_SPEED && !partner->guest->asleep);
 		if (partner->beside)
 			it->beside += partner->guest->number * 2654435761u;
 	}
@@ -4177,6 +4043,18 @@ do_frame (LrgSoftWorld *self,
 			self->report.n_points += body->n;
 		}
 	}
+	/* everybody has seen them where they are */
+	for (i = 0; i < self->colliders->len; i++)
+	{
+		Collider *collider = g_ptr_array_index (self->colliders, i);
+		gdouble   away[3];
+		guint     k;
+
+		for (k = 0; k < 3; k++)
+			away[k] = collider->x[k] - collider->crept[k];
+		if (soft_length (away) > CREEPS)
+			memcpy (collider->crept, collider->x, sizeof collider->x);
+	}
 	/* one that moves wakes others that sleep beside it, for the frame to come */
 	for (t = 0; t < things->len; t++)
 	{
@@ -4292,8 +4170,6 @@ do_frame (LrgSoftWorld *self,
 			self->report.n_touches += g_array_index (island->touches, SoftTouch *, j)->on;
 		if (island->broke)
 			lrg_debug (LRG_LOG_DOMAIN_PHYSICS, "a soft thing was put back: it could not be solved");
-		if (island->thrown)
-			lrg_debug (LRG_LOG_DOMAIN_PHYSICS, "somebody would have been thrown by a cushion: that step was not done");
 		for (j = 0; j < island->units->len; j++)
 		{
 			const LrgSoftBody *body = g_array_index (units, Unit, g_array_index (island->units, guint, j)).body;
@@ -4399,8 +4275,8 @@ after_bodies (LrgDynamicsWorld *physics,
 		soft_matrix_apply (guest->inertia, guest->later_w, torque);
 		for (k = 0; k < 3; k++)
 		{
-			impulse[k] = (gfloat) (guest->mass / guest->lent * guest->later[k]);
-			twist[k] = (gfloat) (torque[k] / guest->lent);
+			impulse[k] = (gfloat) (guest->mass * guest->later[k]);
+			twist[k] = (gfloat) torque[k];
 		}
 		lrg_dynamics_world_apply_impulse (physics, guest->id, impulse, NULL, NULL);
 		lrg_dynamics_world_apply_angular_impulse (physics, guest->id, twist, NULL);
@@ -4755,6 +4631,7 @@ lrg_soft_world_add_collider (LrgSoftWorld    *self,
 	_lrg_soft_read_matrix (matrix, collider->x, collider->q);
 	memcpy (collider->x0, collider->x, sizeof collider->x);
 	memcpy (collider->q0, collider->q, sizeof collider->q);
+	memcpy (collider->crept, collider->x, sizeof collider->x);
 	collider->guest.id = LRG_DYNAMICS_WORLD_BODY;
 	collider->guest.number = ++self->next_number;
 	collider->guest.shape = shape;

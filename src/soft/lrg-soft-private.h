@@ -334,9 +334,7 @@ typedef struct
 	guint    id;             /* LRG_DYNAMICS_WORLD_BODY: a collider */
 	gboolean moves;          /* is pushed by what it touches */
 	gboolean asleep;
-	gdouble  mass;           /* with what stands behind it: */
-	gboolean living;         /* a part of somebody who lives */
-	gdouble  lent;           /* times its own; 1 for all but the parts of who lives */
+	gdouble  mass;
 	gdouble  inertia[9];     /* in the world, as at the start of the frame */
 	gdouble  x[3], q[4];     /* centre of mass */
 	gdouble  v[3], w[3];
@@ -348,12 +346,12 @@ typedef struct
 	gdouble  gravity[3];
 	gdouble  outer[3], outer_w[3];   /* by the second, what others gave it in the frame before */
 	gdouble  last[3], last_w[3];     /* and before that */
-	gdouble  mean[3], mean_w[3];     /* of a few; of who lives */
 	gdouble  said_x[3], said_q[4], said_v[3], said_w[3];    /* what it was left with */
 	gdouble  later[3], later_w[3];   /* m/s, to be given after the step of the bodies */
 	gdouble  push[3];        /* N on it, a mean over the frame */
 	LrgPhysicsShape *shape;  /* not owned */
 	gdouble  place[3], turn[4];      /* of the shape */
+	gboolean pushed;         /* somebody pushes it with a force in this step */
 	gdouble  round;          /* m, radius of a ball or a capsule; 0: neither */
 	gdouble  round_half;     /* of its line */
 	gdouble  round_at[3], round_axis[3];    /* its middle and its line, in the space of the body */
@@ -928,6 +926,7 @@ G_GNUC_INTERNAL gboolean _lrg_soft_body_probe        (LrgSoftBody    *self,
                                                       const gdouble  *place,
                                                       gdouble         reach,
                                                       gint            not_near,     /* a skin place, or -1 */
+                                                      gboolean        within,       /* a cube that holds the place goes before the deepest */
                                                       guint          *out_cell,
                                                       gfloat         *out_shares,
                                                       gdouble        *out_depth,
