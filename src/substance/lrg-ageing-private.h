@@ -65,8 +65,40 @@ guint _lrg_climate_get_stamp (LrgClimate *self);
 
 G_GNUC_INTERNAL
 void _lrg_ageing_register_builtins (void);
+/* For a worker that ages something: no law comes or goes until it releases them.  FALSE,
+ * and nothing is held, when there are laws of a game: those are for the main thread. */
+G_GNUC_INTERNAL
+gboolean _lrg_ageing_laws_hold (void);
+G_GNUC_INTERNAL
+void _lrg_ageing_laws_release (void);
+
+/* lrg_heating_new() followed by lrg_heating_set_settings(), but for a worker: @settings
+ * (nullable) are its own, and those of the game are only looked at. */
+G_GNUC_INTERNAL
+LrgHeating * _lrg_heating_new_apart (LrgSubstanceAskFunc ask,
+                                     gpointer            substance,
+                                     GDestroyNotify      destroy,
+                                     LrgHeatShape        shape,
+                                     gdouble             thickness,
+                                     gdouble             wetness,
+                                     gdouble             temperature,
+                                     guint               cells,
+                                     LrgAgeingSettings  *settings);
+/* the same for lrg_heating_new_of() */
+G_GNUC_INTERNAL
+LrgHeating * _lrg_heating_new_of_apart (gpointer           substance,
+                                        LrgHeatShape       shape,
+                                        gdouble            thickness,
+                                        gdouble            wetness,
+                                        gdouble            temperature,
+                                        LrgAgeingSettings *settings);
 
 /* Between things of one level, see lrg-heating.c. */
+/* lrg_heating_advance(), given up in the middle once @cancellable (nullable) is cancelled */
+G_GNUC_INTERNAL
+void _lrg_heating_advance (LrgHeating   *self,
+                           gdouble       dt,
+                           GCancellable *cancellable);
 G_GNUC_INTERNAL
 gdouble _lrg_heating_exchange (LrgHeating *self,
                                guint       face,

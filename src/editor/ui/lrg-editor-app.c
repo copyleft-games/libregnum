@@ -2859,7 +2859,7 @@ lrg_editor_app_needs_frame (LrgEditorApp *self)
 
 	if (self->frames == 0 || editor_play_is_playing (self) ||
 	    lrg_editor_view_state_get_timeline_playing (self->view) || lrg_canvas_is_animating (self->canvas) ||
-	    lrg_editor_job_find_running (self->editor, "") != NULL ||
+	    lrg_editor_job_find_running (self->editor, "") != NULL || editor_bench_panel_wants_frame (self) ||
 	    (self->thumbs != NULL && lrg_thumbnail_cache_get_n_pending (self->thumbs) > 0))
 		return TRUE;
 	d = g_object_get_data (G_OBJECT (self->editor), "lrg-editor-destruction");

@@ -285,7 +285,8 @@ _lrg_substance_new (LrgSubstanceLibrary *library,
 gboolean
 _lrg_substance_replace (LrgSubstance  *self,
                         SubstanceDoc  *doc,
-                        SubstanceData *data)
+                        SubstanceData *data,
+                        gboolean       quiet)
 {
 	const guint    generation = _lrg_substance_property_get_generation ();
 	SubstanceDoc  *old_doc = NULL;
@@ -304,7 +305,8 @@ _lrg_substance_replace (LrgSubstance  *self,
 	if (differs)
 	{
 		old = __atomic_exchange_n (&self->data, data, __ATOMIC_SEQ_CST);
-		_lrg_substance_note_change ();
+		if (!quiet)
+			_lrg_substance_note_change ();
 	}
 	g_atomic_int_set (&self->generation, generation);
 	g_mutex_unlock (&self->lock);

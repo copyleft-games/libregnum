@@ -2730,6 +2730,7 @@ SOURCES += \
 	src/editor/lrg-editor-air.c \
 	src/editor/lrg-editor-server-air.c \
 	src/editor/lrg-editor-bench.c \
+	src/editor/lrg-editor-bench-work.c \
 	src/editor/lrg-editor-server-bench.c \
 	src/editor/lrg-editor-server-destruction.c \
 	src/editor/lrg-editor-job.c \
@@ -3241,7 +3242,15 @@ src/config.h: src/config.h.in config.mk
 	        $< > $@
 
 # Generate pkg-config file
-$(BUILDDIR)/$(PC_FILE): libregnum.pc.in config.mk | $(BUILDDIR)
+# It names the install folders, so it is written again when one of them changes.
+PC_DIRS := pc: $(PREFIX) $(EXEC_PREFIX) $(LIBDIR) $(INCLUDEDIR)
+PC_STAMP := $(BUILDDIR)/.pc-dirs
+ifneq ($(file < $(PC_STAMP)),$(PC_DIRS))
+$(PC_STAMP): FORCE
+endif
+$(PC_STAMP): | $(BUILDDIR)
+	@printf '%s\n' '$(PC_DIRS)' > $@
+$(BUILDDIR)/$(PC_FILE): libregnum.pc.in config.mk $(PC_STAMP) | $(BUILDDIR)
 	$(call print_status,"Generating pkg-config file")
 	@$(SED) -e 's|@PREFIX@|$(PREFIX)|g' \
 	        -e 's|@EXEC_PREFIX@|$(EXEC_PREFIX)|g' \
@@ -3588,6 +3597,13 @@ physics physics-write physics-check: lib
 test-build-system:
 	@$(MAKE) --no-print-directory -C tests check-build-system
 	@$(MAKE) --no-print-directory test-native-unchanged EXCLUDE_ADDED=1
+
+# A real install into a scratch prefix: a program elsewhere finds the engine's
+# files.  Links the library for that prefix and again for its own, so it is
+# not part of `make test'.
+.PHONY: test-install
+test-install: all
+	@MAKE="$(MAKE)" bash tests/test-install.sh --cc "$(CC)" --cflags '$(LRGLDR_CFLAGS)'
 
 # Explicit binding check: requires python3-gobject and the generated typelib.
 GI_PYTHON ?= /usr/bin/python3
@@ -4175,6 +4191,21 @@ endif
 $(CFLAGS_STAMP): | $(OBJDIR)
 	$(file > $@,$(strip $(LIB_CFLAGS)))
 $(OBJECTS): $(CFLAGS_STAMP)
+
+# The two that look for installed files know where those are (config.mk,
+# LRG_DATADIR_CFLAGS), and are compiled again when that changes.  `private'
+# keeps the flag out of what they depend on: $(CFLAGS_STAMP) would record it.
+# The stamp is written by the shell, so `make -n PREFIX=...' leaves it alone.
+LRG_DATADIR_OBJECTS := $(OBJDIR)/src/substance/lrg-substance-library.o \
+                       $(OBJDIR)/src/editor/lrg-editor-settings.o
+DATADIR_STAMP := $(OBJDIR)/.datadir
+ifneq ($(file < $(DATADIR_STAMP)),datadir: $(abspath $(DATADIR)))
+$(DATADIR_STAMP): FORCE
+endif
+$(DATADIR_STAMP): | $(OBJDIR)
+	@printf '%s\n' 'datadir: $(abspath $(DATADIR))' > $@
+$(LRG_DATADIR_OBJECTS): private LIB_CFLAGS += $(LRG_DATADIR_CFLAGS)
+$(LRG_DATADIR_OBJECTS): $(DATADIR_STAMP)
 
 # =============================================================================
 # Object File Rules

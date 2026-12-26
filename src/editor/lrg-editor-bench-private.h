@@ -26,8 +26,9 @@ typedef struct
 	gchar *what;              /* the property that names it */
 } EditorBenchUser;
 
-/* s: how long an answer or a panel looks for guesses that matter before it says that it
- * stopped; the window stands still for as long */
+/* s: how long an answer looks for guesses that matter before it says that it stopped, when
+ * who asks cannot wait for it beside the window (lrg_editor_server_dispatch()): that
+ * stands still for as long */
 #define EDITOR_BENCH_PATIENCE (4.0)
 
 /* The default library, told of the project, with the files as they are now; @project:

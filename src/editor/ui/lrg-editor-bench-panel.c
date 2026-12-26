@@ -21,6 +21,11 @@
  * substance.* methods use too.  While a slider or a point is held, a copy of the material
  * with the new value stands in its place (Slot.preview), and the file is written when it
  * is let go.
+ *
+ * Tests and the search for guesses that matter are jobs (lrg-editor-bench-work.h).  A
+ * frame starts them, looks whether they are done (attend()) and shows what came of them;
+ * whatever they hang on that changes meanwhile (the stale flags, the serial, a material)
+ * drops them, and they begin anew.
  */
 
 #include "config.h"
@@ -35,7 +40,9 @@
 #include "lrg-editor-bench-plot-private.h"
 #include "lrg-editor-console-panel.h"
 #include "../lrg-editor-bench-private.h"
+#include "../lrg-editor-bench-work-private.h"
 #include "../lrg-editor-server-params-private.h"
+#include "../lrg-editor-server-private.h"
 #include "../../substance/lrg-substance-bench-private.h"
 #include "../../substance/lrg-substance-private.h"
 #include "../../ui/lrg-combo-box.h"
@@ -54,6 +61,8 @@
 #define SIDE_FROM  (560.0f)       /* from this width on the list stands beside the page */
 #define TWO_FROM   (680.0f)       /* and from this width of a page it has two columns */
 #define SETTLE     (0.35)         /* s without a change until a slider's value is written */
+#define IN_FRAME   (0.008)        /* s a frame waits for a test: most are done by then, and nothing flickers */
+#define SAY_FROM   (0.3)          /* s until it is said that something is worked out */
 
 static const gchar *const page_names[N_PAGES] = { "tests", "values", "chart", "switches" };
 static const gchar *const page_labels[N_PAGES] = { "Tests", "Values", "Chart", "Switches" };
@@ -160,6 +169,17 @@ struct _LrgEditorBenchPanel
 	gboolean             stale_chart;
 	gboolean             play;            /* the pictures, from the beginning */
 	guint                generation;      /* of the parts */
+
+	/* what is worked out beside the window; each nullable */
+	EditorBenchWork     *testing;         /* the test, of all that lie on the bench */
+	EditorBenchWork     *searching;       /* guesses that matter, of @searching_of */
+	EditorBenchWork     *following;       /* the test on the page of values */
+	gchar               *searching_of;
+	guint                searching_at;    /* the serial then */
+	gboolean             waiting_said;    /* the notes say that it is tested */
+	guint                serial;          /* another one when a material or an option is */
+	gchar               *shown;           /* the test and materials the pictures are of */
+	gchar               *followed;        /* the test and material the words on the page of values are of */
 	gfloat               since_look;      /* s since the project's file was looked at */
 	gint64               project_seen;    /* its date and size then */
 	gchar               *of_node;         /* GUID the switches are shown of */
@@ -171,8 +191,8 @@ struct _LrgEditorBenchPanel
 	LrgSubstanceAxis     axis;            /* of its curve */
 	GPtrArray           *doubts;          /* LrgSubstanceDoubt, of @doubts_of */
 	gchar               *doubts_of;
-	guint                doubts_at;       /* the change of the library they are from */
-	gboolean             doubts_cut;      /* there was no time to look at all of them */
+	guint                doubts_at;       /* the serial they are from */
+	gboolean             doubts_cut;      /* somebody stopped the search */
 	gchar               *held_value;      /* what the preview has, to be written; nullable */
 	gdouble              held_for;        /* s since it changed */
 	gboolean             held_down;       /* a point of the curve is under the pointer */
@@ -191,6 +211,7 @@ struct _LrgEditorBenchPanel
 	LrgWidget           *page_chips[N_PAGES];
 	LrgWidget           *play_chip;
 	LrgWidget           *hear_chip;
+	LrgWidget           *stop_chip;
 	LrgWidget           *side;
 	LrgTextInput        *search;
 	LrgTable            *list;
@@ -352,6 +373,15 @@ drop_preview (LrgEditorBenchPanel *self)
 	self->held_down = FALSE;
 }
 
+/* Nobody waits for it any more: it is cancelled, and what it says never comes here. */
+static void
+drop_work (LrgEditorBenchPanel *self)
+{
+	g_clear_pointer (&self->testing, editor_bench_work_free);
+	g_clear_pointer (&self->searching, editor_bench_work_free);
+	g_clear_pointer (&self->following, editor_bench_work_free);
+}
+
 static void write_held (LrgEditorBenchPanel *self);
 
 /* Another value or material is looked at from here on.  What the slider or a point of the
@@ -366,6 +396,7 @@ leave_value (LrgEditorBenchPanel *self)
 static void
 on_library_changed (LrgEditorBenchPanel *self)
 {
+	self->serial++;
 	/* what was held is of another file now */
 	if (self->held_value == NULL)
 		drop_preview (self);
@@ -431,10 +462,10 @@ follow_project (LrgEditorBenchPanel *self)
 		self->library = g_object_ref (editor_bench_library (project));
 		g_set_str (&self->project, project);
 		g_signal_connect_object (self->library, "changed", G_CALLBACK (on_library_changed), self, G_CONNECT_SWAPPED);
+		g_signal_connect_object (self->library, "pairs-changed", G_CALLBACK (on_library_changed), self, G_CONNECT_SWAPPED);
 		g_signal_connect_object (self->library, "problem", G_CALLBACK (on_problem), self, G_CONNECT_SWAPPED);
 		lrg_substance_library_set_watching (self->library, TRUE);
 		self->bench = lrg_substance_bench_new ();
-		lrg_substance_bench_set_patience (self->bench, EDITOR_BENCH_PATIENCE);
 		self->kind = g_strdup ("bend");
 		self->slots[0].name = g_strdup ("window-glass");
 		if (lrg_substance_library_get (self->library, "window-glass", NULL) == NULL)
@@ -453,6 +484,8 @@ follow_project (LrgEditorBenchPanel *self)
 		guint n = 0;
 
 		g_set_str (&self->project, project);
+		drop_work (self);
+		self->serial++;
 		drop_preview (self);
 		(void) editor_bench_library (project);
 		/* materials of the old project are gone with it */
@@ -1316,12 +1349,100 @@ show_numbers (LrgEditorBenchPanel *self)
 	editor_bench_note_set (self->numbers, text->str, LRG_THEME_COLOR_TEXT_MUTED);
 }
 
+/* what the pictures are of; another option leaves them where they are for a moment */
+static gchar *
+what_lies_there (LrgEditorBenchPanel *self)
+{
+	GString *text = g_string_new (self->kind);
+	guint    i;
+
+	for (i = 0; i < self->n_slots; i++)
+		g_string_append_printf (text, "|%s", self->slots[i].name);
+	return g_string_free (text, FALSE);
+}
+
+/* Shows the results of all places, or @waiting in the place of all, and why there is none. */
+static void
+show_tests (LrgEditorBenchPanel *self,
+            const gchar         *waiting)
+{
+	guint i;
+
+	for (i = 0; i < EDITOR_BENCH_MOST; i++)
+	{
+		Slot         *slot = &self->slots[i];
+		LrgSubstance *s = substance_at (self, i);
+		const GError *error = NULL;
+		GrlColor      color;
+
+		g_clear_object (&slot->test);
+		g_clear_pointer (&slot->problem, g_free);
+		show (editor_piece_get_widget (slot->piece), i < self->n_slots);
+		show (slot->note, i < self->n_slots);
+		if (i >= self->n_slots)
+			continue;
+		if (waiting == NULL)
+			g_set_object (&slot->test, editor_bench_work_get_test (self->testing, i, &error));
+		if (slot->test == NULL)
+			slot->problem = g_strdup (waiting != NULL                                                  ? waiting :
+			                          g_error_matches (error, G_IO_ERROR, G_IO_ERROR_CANCELLED) ? "the test was stopped. Again does it from the beginning." :
+			                          error != NULL                                                    ? error->message : "this material is not there any more");
+		piece_color (s, &color);
+		editor_piece_set_test (slot->piece, slot->test, &color, self->play);
+		editor_piece_set_look (slot->piece, s != NULL ? lrg_substance_get_class_name (s) : NULL);
+		{
+			g_autofree gchar *words = NULL;
+			g_autofree gchar *title = short_title (s != NULL ? lrg_substance_get_title (s) : "");
+
+			words = g_strdup_printf ("%s%s%s", self->n_slots > 1 && s != NULL ? title : "", self->n_slots > 1 && s != NULL ? ": " : "",
+			                         slot->test != NULL ? lrg_substance_test_get_sentence (slot->test) : slot->problem);
+			editor_bench_note_set (slot->note, words, slot->test != NULL ? LRG_THEME_COLOR_TEXT : waiting != NULL ? LRG_THEME_COLOR_TEXT_MUTED : LRG_THEME_COLOR_WARNING);
+		}
+	}
+	if (waiting == NULL)
+		self->play = FALSE;
+	show_curves (self);
+	show_numbers (self);
+	lrg_widget_set_enabled (self->hear_chip, self->slots[self->current].test != NULL && lrg_substance_test_get_sound (self->slots[self->current].test) != NULL);
+	lrg_widget_queue_layout (LRG_WIDGET (self));
+}
+
+/* Takes what the test has come to: FALSE when it is still at it.  What is outdated is
+ * dropped, and to be done again. */
+static gboolean
+take_tests (LrgEditorBenchPanel *self,
+            gdouble              seconds)
+{
+	if (self->testing == NULL)
+		return TRUE;
+	if (self->stale_tests || editor_bench_work_is_outdated (self->testing))
+	{
+		self->stale_tests = TRUE;
+		g_clear_pointer (&self->testing, editor_bench_work_free);
+		return TRUE;
+	}
+	if (!editor_bench_work_wait (self->testing, seconds))
+		return FALSE;
+	show_tests (self, NULL);
+	g_free (self->shown);
+	self->shown = what_lies_there (self);
+	g_clear_pointer (&self->testing, editor_bench_work_free);
+	return TRUE;
+}
+
+static const gchar being_tested[] = "It is being tested\342\200\246";
+
+/* Begins the tests that are due.  Most are done within this frame; for others the window
+ * goes on, and attend() shows them. */
 static void
 run_tests (LrgEditorBenchPanel *self)
 {
-	const gchar *meaning = NULL;
-	guint        i;
+	LrgSubstance     *all[EDITOR_BENCH_MOST];
+	g_autofree gchar *there = NULL;
+	const gchar      *meaning = NULL;
+	guint             i;
 
+	g_clear_pointer (&self->testing, editor_bench_work_free);
 	self->stale_tests = FALSE;
 	if (lrg_substance_test_describe_kind (self->kind, &meaning) == NULL)
 	{
@@ -1335,40 +1456,38 @@ run_tests (LrgEditorBenchPanel *self)
 	for (i = 0; i < self->kind_chips->len; i++)
 		editor_chip_set_checked (g_ptr_array_index (self->kind_chips, i), g_strcmp0 (g_object_get_data (g_ptr_array_index (self->kind_chips, i), "bench-kind"), self->kind) == 0);
 	editor_bench_note_set (self->kind_note, meaning != NULL ? meaning : "", LRG_THEME_COLOR_TEXT_MUTED);
-	for (i = 0; i < EDITOR_BENCH_MOST; i++)
+	for (i = 0; i < self->n_slots; i++)
+		all[i] = substance_at (self, i);
+	self->waiting_said = FALSE;
+	self->testing = editor_bench_work_start (editor_of (self), self->bench, EDITOR_BENCH_TESTS, self->kind, all, self->n_slots, FALSE, NULL);
+	/* what was cancelled is not out of the way yet: the next frame tries again */
+	if (self->testing == NULL)
+		self->stale_tests = TRUE;
+	else if (take_tests (self, IN_FRAME))
+		return;
+	/* the pictures of other materials, or of another test, would be a lie */
+	there = what_lies_there (self);
+	if (g_strcmp0 (there, self->shown) != 0)
 	{
-		Slot             *slot = &self->slots[i];
-		LrgSubstance     *s = substance_at (self, i);
-		g_autoptr(GError) error = NULL;
-		GrlColor          color;
-
-		g_clear_object (&slot->test);
-		g_clear_pointer (&slot->problem, g_free);
-		show (editor_piece_get_widget (slot->piece), i < self->n_slots);
-		show (slot->note, i < self->n_slots);
-		if (i >= self->n_slots)
-			continue;
-		if (s != NULL)
-			slot->test = lrg_substance_bench_run (self->bench, self->kind, s, &error);
-		if (slot->test == NULL)
-			slot->problem = g_strdup (error != NULL ? error->message : "this material is not there any more");
-		piece_color (s, &color);
-		editor_piece_set_test (slot->piece, slot->test, &color, self->play);
-		editor_piece_set_look (slot->piece, s != NULL ? lrg_substance_get_class_name (s) : NULL);
-		{
-			g_autofree gchar *words = NULL;
-			g_autofree gchar *title = short_title (s != NULL ? lrg_substance_get_title (s) : "");
-
-			words = g_strdup_printf ("%s%s%s", self->n_slots > 1 && s != NULL ? title : "", self->n_slots > 1 && s != NULL ? ": " : "",
-			                         slot->test != NULL ? lrg_substance_test_get_sentence (slot->test) : slot->problem);
-			editor_bench_note_set (slot->note, words, slot->test != NULL ? LRG_THEME_COLOR_TEXT : LRG_THEME_COLOR_WARNING);
-		}
+		show_tests (self, being_tested);
+		g_clear_pointer (&self->shown, g_free);
+		self->waiting_said = TRUE;
 	}
-	self->play = FALSE;
-	show_curves (self);
-	show_numbers (self);
-	lrg_widget_set_enabled (self->hear_chip, self->slots[self->current].test != NULL && lrg_substance_test_get_sound (self->slots[self->current].test) != NULL);
-	lrg_widget_queue_layout (LRG_WIDGET (self));
+}
+
+/* The tests as they are now, for one who cannot wait for a frame. */
+static void
+finish_tests (LrgEditorBenchPanel *self)
+{
+	guint tries;
+
+	/* a material may change under it; not for ever */
+	for (tries = 0; tries < 5 && (self->stale_tests || self->testing != NULL); tries++)
+	{
+		if (self->stale_tests)
+			run_tests (self);
+		(void) take_tests (self, INFINITY);
+	}
 }
 
 static void
@@ -1379,7 +1498,27 @@ on_play (LrgWidget *chip,
 	guint                i;
 
 	for (i = 0; i < self->n_slots; i++)
+	{
 		editor_piece_play (self->slots[i].piece);
+		/* one that was stopped, or that nobody could do */
+		if (self->slots[i].test == NULL && self->testing == NULL)
+			self->stale_tests = self->play = TRUE;
+	}
+}
+
+/* Stops what is worked out; what a search has found by then stays. */
+static void
+on_stop (LrgWidget *chip,
+         gpointer   user_data)
+{
+	LrgEditorBenchPanel *self = user_data;
+
+	if (self->testing != NULL)
+		editor_bench_work_stop (self->testing);
+	if (self->searching != NULL)
+		editor_bench_work_stop (self->searching);
+	if (self->following != NULL)
+		editor_bench_work_stop (self->following);
 }
 
 /* Only a click makes a sound, and only then is the device opened. */
@@ -1475,21 +1614,55 @@ doubt_about (LrgEditorBenchPanel *self,
 	return NULL;
 }
 
-/* worked out once for a material and its state: a second or two, and no longer than
- * EDITOR_BENCH_PATIENCE, for the window stands still meanwhile */
+/* Takes what the search has found: FALSE when it is still at it. */
+static gboolean
+take_doubts (LrgEditorBenchPanel *self,
+             gdouble              seconds)
+{
+	gboolean   complete;
+	GPtrArray *found;
+
+	if (self->searching == NULL)
+		return TRUE;
+	if (self->searching_at == self->serial && !editor_bench_work_is_outdated (self->searching))
+	{
+		if (!editor_bench_work_wait (self->searching, seconds))
+			return FALSE;
+		found = editor_bench_work_get_doubts (self->searching, &complete);
+		g_clear_pointer (&self->doubts, g_ptr_array_unref);
+		self->doubts = g_ptr_array_ref (found);
+		self->doubts_cut = !complete;
+		self->doubts_at = self->searching_at;
+		g_set_str (&self->doubts_of, self->searching_of);
+	}
+	g_clear_pointer (&self->searching, editor_bench_work_free);
+	return TRUE;
+}
+
+/* Worked out once for a material and its state: a second or two, for a thick piece in a
+ * fire much longer.  The lines are empty until then. */
 static void
 find_doubts (LrgEditorBenchPanel *self)
 {
 	LrgSubstance *s = current_of_library (self);
-	const guint   now = _lrg_substance_get_changes ();
+	const gchar  *name = s != NULL ? lrg_substance_get_name (s) : NULL;
 
-	if (s == NULL || (self->doubts != NULL && self->doubts_at == now && g_strcmp0 (self->doubts_of, lrg_substance_get_name (s)) == 0))
+	if (s != NULL && self->doubts != NULL && self->doubts_at == self->serial && g_strcmp0 (self->doubts_of, name) == 0)
 		return;
 	g_clear_pointer (&self->doubts, g_ptr_array_unref);
-	self->doubts = lrg_substance_bench_find_doubts (self->bench, s, NULL);
-	self->doubts_cut = !lrg_substance_bench_get_complete (self->bench);
-	self->doubts_at = now;
-	g_set_str (&self->doubts_of, lrg_substance_get_name (s));
+	if (s != NULL && self->searching != NULL && self->searching_at == self->serial && g_strcmp0 (self->searching_of, name) == 0)
+		return;
+	g_clear_pointer (&self->searching, editor_bench_work_free);
+	if (s == NULL)
+		return;
+	self->searching = editor_bench_work_start (editor_of (self), self->bench, EDITOR_BENCH_GUESSES, NULL, &s, 1, FALSE, NULL);
+	self->searching_at = self->serial;
+	g_set_str (&self->searching_of, name);
+	/* no room yet: the next frame tries again */
+	if (self->searching == NULL)
+		self->stale_values = TRUE;
+	else
+		(void) take_doubts (self, IN_FRAME);
 }
 
 static void
@@ -1539,6 +1712,7 @@ show_lines (LrgEditorBenchPanel *self)
 	else
 	{
 		g_clear_pointer (&self->doubts, g_ptr_array_unref);
+		g_clear_pointer (&self->searching, editor_bench_work_free);
 		for (i = 1; s != NULL && i <= lrg_substance_property_get_count (); i++)
 		{
 			const LrgSubstanceOrigin origin = lrg_substance_get_origin (s, i);
@@ -1813,20 +1987,95 @@ show_users (LrgEditorBenchPanel *self)
 	show (self->users_row, users != NULL && users->len > 0);
 }
 
+/* @says: of the test that is chosen; and how far the search is */
+static void
+say_follows (LrgEditorBenchPanel *self,
+             const gchar         *says)
+{
+	const gchar      *title = lrg_substance_test_describe_kind (self->kind, NULL);
+	const gchar      *search = self->show != SHOW_DOUBTS                    ? "" :
+	                           self->searching != NULL                      ? " Looking for guesses that matter\342\200\246" :
+	                           self->doubts != NULL && self->doubts_cut     ? " The search for guesses that matter was stopped; others may matter too." : "";
+	g_autofree gchar *words = g_strdup_printf ("%s: %s%s", title != NULL ? title : "", says, search);
+
+	editor_bench_note_set (self->follows, words, LRG_THEME_COLOR_TEXT);
+}
+
+static gboolean
+take_follows (LrgEditorBenchPanel *self,
+              gdouble              seconds)
+{
+	const GError     *error = NULL;
+	LrgSubstanceTest *test;
+
+	if (self->following == NULL)
+		return TRUE;
+	if (editor_bench_work_is_outdated (self->following))
+		self->stale_values = TRUE;
+	else
+	{
+		if (!editor_bench_work_wait (self->following, seconds))
+			return FALSE;
+		test = editor_bench_work_get_test (self->following, 0, &error);
+		say_follows (self, test != NULL                                                    ? lrg_substance_test_get_sentence (test) :
+		                   g_error_matches (error, G_IO_ERROR, G_IO_ERROR_CANCELLED) ? "the test was stopped." :
+		                   error != NULL                                                   ? error->message : "");
+		lrg_widget_queue_layout (LRG_WIDGET (self));
+	}
+	g_clear_pointer (&self->following, editor_bench_work_free);
+	return TRUE;
+}
+
 /* what the change does, in the words of the test that is chosen */
 static void
 show_follows (LrgEditorBenchPanel *self)
 {
-	LrgSubstance               *s = substance_at (self, self->current);
-	g_autoptr(GError)           error = NULL;
-	g_autoptr(LrgSubstanceTest) test = s != NULL ? lrg_substance_bench_run (self->bench, self->kind, s, &error) : NULL;
-	const gchar                *title = lrg_substance_test_describe_kind (self->kind, NULL);
-	g_autofree gchar           *words = NULL;
+	LrgSubstance     *s = substance_at (self, self->current);
+	g_autofree gchar *of = s != NULL ? g_strdup_printf ("%s|%s", self->kind, lrg_substance_get_name (s)) : NULL;
+	gboolean          same = self->show != SHOW_DOUBTS && g_strcmp0 (of, self->followed) == 0;
 
-	words = g_strdup_printf ("%s: %s%s", title != NULL ? title : "", test != NULL ? lrg_substance_test_get_sentence (test) : error != NULL ? error->message : "",
-	                         self->show == SHOW_DOUBTS && self->doubts != NULL && self->doubts_cut ?
-	                         " The search for guesses that matter was stopped, for it takes long with this piece; others may matter too." : "");
-	editor_bench_note_set (self->follows, words, LRG_THEME_COLOR_TEXT);
+	g_clear_pointer (&self->following, editor_bench_work_free);
+	if (s == NULL)
+	{
+		say_follows (self, "");
+		return;
+	}
+	self->following = editor_bench_work_start (editor_of (self), self->bench, EDITOR_BENCH_TESTS, self->kind, &s, 1, FALSE, NULL);
+	if (self->following == NULL)
+		self->stale_values = TRUE;
+	else if (take_follows (self, IN_FRAME))
+		same = TRUE;
+	/* of the same thing the last words stay for a moment, while a slider is moved */
+	if (!same)
+		say_follows (self, being_tested);
+	g_free (self->followed);
+	self->followed = g_steal_pointer (&of);
+}
+
+/* Each frame: shows what has been worked out meanwhile, and says what takes long. */
+static void
+attend (LrgEditorBenchPanel *self)
+{
+	if (!take_tests (self, 0.0) && !self->waiting_said && editor_bench_work_get_age (self->testing) >= SAY_FROM)
+	{
+		show_tests (self, being_tested);
+		g_clear_pointer (&self->shown, g_free);
+		self->waiting_said = TRUE;
+	}
+	if (self->searching != NULL && take_doubts (self, 0.0))
+		self->stale_values = TRUE;
+	if (!take_follows (self, 0.0) && editor_bench_work_get_age (self->following) >= SAY_FROM)
+		say_follows (self, being_tested);
+	{
+		const EditorBenchWork *slow = NULL;
+		EditorBenchWork *const all[3] = { self->testing, self->searching, self->following };
+		guint                  i;
+
+		for (i = 0; i < G_N_ELEMENTS (all) && slow == NULL; i++)
+			if (all[i] != NULL && editor_bench_work_get_age (all[i]) >= SAY_FROM)
+				slow = all[i];
+		show (self->stop_chip, slow != NULL);
+	}
 }
 
 static void
@@ -1852,6 +2101,9 @@ on_show (LrgWidget *chip,
 	for (i = 0; i < N_SHOWS; i++)
 		if (self->show_chips[i] == chip)
 			self->show = (Show) i;
+	/* one that was stopped goes on: it is looked for again */
+	if (self->doubts_cut)
+		g_clear_pointer (&self->doubts, g_ptr_array_unref);
 	self->stale_values = TRUE;
 }
 
@@ -2721,6 +2973,7 @@ build (LrgEditorBenchPanel *self)
 	}
 	self->play_chip = add_to (self->top, new_chip ("bench-play", LRG_ICON_PLAY, "Again", on_play, self));
 	self->hear_chip = add_to (self->top, new_chip ("bench-hear", LRG_ICON_INFO, "Hear It", on_hear, self));
+	self->stop_chip = add_to (self->top, new_chip ("bench-stop", LRG_ICON_STOP, "Stop", on_stop, self));
 	self->room_chip = add_to (self->top, new_chip ("bench-room", LRG_ICON_PLUS, "More Room", on_room, self));
 	add_to (c, self->top);
 
@@ -2859,6 +3112,7 @@ refresh (LrgEditorBenchPanel *self)
 	if (self->stale_list)
 		show_list (self);
 	sync_slots (self);
+	attend (self);
 	switch (self->page)
 	{
 	case LRG_EDITOR_BENCH_PAGE_TESTS:
@@ -3098,6 +3352,7 @@ lrg_editor_bench_panel_dispose (GObject *object)
 
 	/* what widgets call us with is not to come any more */
 	self->syncing = TRUE;
+	drop_work (self);
 	if (self->app != NULL && g_object_get_data (G_OBJECT (self->app), PANEL_KEY) == (gpointer) self)
 		g_object_set_data (G_OBJECT (self->app), PANEL_KEY, NULL);
 	g_clear_weak_pointer (&self->app);
@@ -3137,6 +3392,9 @@ lrg_editor_bench_panel_finalize (GObject *object)
 	g_free (self->refused);
 	g_free (self->give_label);
 	g_free (self->doubts_of);
+	g_free (self->searching_of);
+	g_free (self->followed);
+	g_free (self->shown);
 	g_free (self->held_value);
 	g_free (self->chart_class);
 	G_OBJECT_CLASS (lrg_editor_bench_panel_parent_class)->finalize (object);
@@ -3207,6 +3465,76 @@ a_hear (gpointer data)
 		on_hear (NULL, self);
 }
 
+/* An answer to substance.show that waits for what is shown. */
+typedef struct
+{
+	LrgEditorBenchPanel *panel;           /* weak */
+	gint64               begun;
+} Showing;
+
+static void
+showing_free (gpointer data)
+{
+	Showing *self = data;
+
+	g_clear_weak_pointer (&self->panel);
+	g_free (self);
+}
+
+/* EditorServerTurn: what the bench says once the tests are done.  Guesses that matter are
+ * waited for as well, but not for long: the search goes on without the answer. */
+static gboolean
+show_turn (LrgEditorServer  *server,
+           gpointer          data,
+           gboolean          wait,
+           JsonNode        **result,
+           GError          **error)
+{
+	Showing             *showing = data;
+	LrgEditorBenchPanel *self = showing->panel;
+	JsonObject          *o;
+	JsonArray           *a;
+	guint                i;
+
+	if (self == NULL)
+	{
+		g_set_error_literal (error, LRG_EDITOR_SERVER_ERROR, LRG_EDITOR_SERVER_ERROR_FAILED, "The bench was closed");
+		return TRUE;
+	}
+	if (wait)
+	{
+		finish_tests (self);
+		(void) take_follows (self, INFINITY);
+		(void) take_doubts (self, EDITOR_BENCH_PATIENCE);
+	}
+	/* behind another tab no frame looks after it */
+	attend (self);
+	if (self->stale_tests)
+		run_tests (self);
+	if (self->stale_values && self->page == LRG_EDITOR_BENCH_PAGE_VALUES)
+		show_values (self);
+	if (!wait && (self->stale_tests || self->testing != NULL || self->following != NULL ||
+	              (self->searching != NULL && g_get_monotonic_time () - showing->begun < (gint64) (EDITOR_BENCH_PATIENCE * G_USEC_PER_SEC))))
+		return FALSE;
+	o = json_object_new ();
+	json_object_set_string_member (o, "page", page_names[self->page]);
+	json_object_set_string_member (o, "test", self->kind);
+	a = json_array_new ();
+	for (i = 0; i < self->n_slots; i++)
+	{
+		JsonObject *r = json_object_new ();
+
+		json_object_set_string_member (r, "material", self->slots[i].name);
+		json_object_set_string_member (r, "says", editor_bench_note_get (self->slots[i].note));
+		json_array_add_object_element (a, r);
+	}
+	json_object_set_array_member (o, "materials", a);
+	if (self->searching != NULL)
+		json_object_set_boolean_member (o, "searching", TRUE);
+	*result = sp_node (o);
+	return TRUE;
+}
+
 /* substance.show {page?, material? (up to four, with commas), test?, curve?, property?, shows?, chart?, OPTION: ...} */
 static JsonNode *
 m_show (LrgEditorServer  *server,
@@ -3228,8 +3556,7 @@ m_show (LrgEditorServer  *server,
 	g_autoptr(GError)          local = NULL;
 	g_autoptr(GList)           members = NULL;
 	GList                     *m;
-	JsonObject                *o;
-	JsonArray                 *a;
+	Showing                   *showing;
 	guint                      i;
 
 	if (self == NULL)
@@ -3289,6 +3616,8 @@ m_show (LrgEditorServer  *server,
 		if (g_strcmp0 (shows, ((const gchar *const[]) { "all", "own", "guesses", "doubts" })[i]) == 0)
 		{
 			self->show = (Show) i;
+			if (self->doubts_cut)
+				g_clear_pointer (&self->doubts, g_ptr_array_unref);
 			self->stale_values = TRUE;
 		}
 	if (page >= 0)
@@ -3309,22 +3638,21 @@ m_show (LrgEditorServer  *server,
 	refresh (self);
 	if (!isnan (scroll))
 		lrg_scroll_box_scroll_to (LRG_SCROLL_BOX (self->scroll), 0.0f, (gfloat) scroll, FALSE);
-	if (self->stale_tests)
-		run_tests (self);
-	o = json_object_new ();
-	json_object_set_string_member (o, "page", page_names[self->page]);
-	json_object_set_string_member (o, "test", self->kind);
-	a = json_array_new ();
-	for (i = 0; i < self->n_slots; i++)
-	{
-		JsonObject *r = json_object_new ();
+	showing = g_new0 (Showing, 1);
+	g_set_weak_pointer (&showing->panel, self);
+	showing->begun = g_get_monotonic_time ();
+	return editor_server_later (server, show_turn, showing, showing_free, error);
+}
 
-		json_object_set_string_member (r, "material", self->slots[i].name);
-		json_object_set_string_member (r, "says", editor_bench_note_get (self->slots[i].note));
-		json_array_add_object_element (a, r);
-	}
-	json_object_set_array_member (o, "materials", a);
-	return sp_node (o);
+gboolean
+editor_bench_panel_wants_frame (LrgEditorApp *app)
+{
+	LrgEditorBenchPanel *self = panel_of (app);
+	LrgContainer        *tab = self != NULL ? lrg_widget_get_parent (LRG_WIDGET (self)) : NULL;
+
+	/* what is done is shown by the next frame; behind another tab there is none */
+	return self != NULL && (tab == NULL || lrg_widget_get_visible (LRG_WIDGET (tab))) &&
+	       (self->testing != NULL || self->searching != NULL || self->following != NULL);
 }
 
 void
@@ -3480,7 +3808,7 @@ lrg_editor_bench_panel_set_option (LrgEditorBenchPanel  *self,
 	if (!lrg_substance_bench_set (self->bench, option, value, error))
 		return FALSE;
 	g_clear_pointer (&self->kind_of_options, g_free);
-	g_clear_pointer (&self->doubts, g_ptr_array_unref);
+	self->serial++;
 	self->stale_tests = self->stale_values = TRUE;
 	self->play = TRUE;
 	return TRUE;
@@ -3493,8 +3821,7 @@ lrg_editor_bench_panel_get_result (LrgEditorBenchPanel *self,
 	g_return_val_if_fail (LRG_IS_EDITOR_BENCH_PANEL (self), NULL);
 	follow_project (self);
 	build (self);
-	if (self->stale_tests)
-		run_tests (self);
+	finish_tests (self);
 	return place < self->n_slots ? self->slots[place].test : NULL;
 }
 

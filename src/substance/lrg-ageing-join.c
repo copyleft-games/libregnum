@@ -83,9 +83,20 @@ lrg_heating_new_of (LrgSubstance *substance,
                     gdouble       temperature)
 {
 	g_return_val_if_fail (LRG_IS_SUBSTANCE (substance), NULL);
-	return lrg_heating_new (ask_dry, g_object_ref (substance), g_object_unref, shape, thickness,
-	                        ageing_within (wetness, 0.0, 100.0) + ageing_within (ask (substance, "bound-water", AGEING_ROOM, 0.0, 0.0), 0.0, 10.0),
-	                        temperature, 0);
+	return _lrg_heating_new_of_apart (substance, shape, thickness, wetness, temperature, NULL);
+}
+
+LrgHeating *
+_lrg_heating_new_of_apart (gpointer           substance,
+                           LrgHeatShape       shape,
+                           gdouble            thickness,
+                           gdouble            wetness,
+                           gdouble            temperature,
+                           LrgAgeingSettings *settings)
+{
+	return _lrg_heating_new_apart (ask_dry, g_object_ref (substance), g_object_unref, shape, thickness,
+	                               ageing_within (wetness, 0.0, 100.0) + ageing_within (ask (substance, "bound-water", AGEING_ROOM, 0.0, 0.0), 0.0, 10.0),
+	                               temperature, 0, settings);
 }
 
 LrgHeating *

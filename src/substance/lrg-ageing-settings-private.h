@@ -37,6 +37,11 @@ typedef enum
  * thread that steps the world, as LrgSubstanceParts. */
 G_GNUC_INTERNAL
 const gdouble * _lrg_ageing_settings_get_values (LrgAgeingSettings *self);
+/* The same worked out into @out, SET_N of them, and kept nowhere: for a worker that looks
+ * at settings which others have too. */
+G_GNUC_INTERNAL
+void _lrg_ageing_settings_look (LrgAgeingSettings *self,
+                                gdouble           *out);
 /* its thing came into another level: the next one who asks hears what is on there */
 G_GNUC_INTERNAL
 void _lrg_ageing_settings_ask_again (LrgAgeingSettings *self);

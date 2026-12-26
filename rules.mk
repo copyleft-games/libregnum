@@ -134,6 +134,7 @@ help:
 	@echo "  targets      List build targets and their directories"
 	@echo "  print-target Show the target, build dir and toolchain in use"
 	@echo "  test-build-system  Build-system tests + native no-regression gate"
+	@echo "  test-install     Install to a scratch prefix, check that the files are found"
 	@echo "  test-native-unchanged  Native make -Bn against BASE and the stored baseline"
 	@echo "  update-native-golden   Re-record the stored native baseline (BASE=master)"
 	@echo "  test-minimal-features  Build without libsoup/libpq (build/minimal), test the stubs"
