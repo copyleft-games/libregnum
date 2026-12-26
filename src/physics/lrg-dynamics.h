@@ -275,6 +275,60 @@ gboolean lrg_dynamics_world_set_gravity (LrgDynamicsWorld *self,
                                          GError          **error);
 
 /**
+ * lrg_dynamics_world_set_keeps_spin:
+ * @self: a world
+ * @keeps: %TRUE: a body that turns freely keeps its spin (its inertia by its angular velocity)
+ *   and its energy; %FALSE, as at first: it keeps its angular velocity
+ *
+ * With it a thrown brick tumbles and a book turns over about its middle axis, as real ones
+ * do.  Neither gets faster, however long the step.  Balls turn as before.  The part
+ * "dynamics" of #LrgSubstanceParts switches it for a level.
+ *
+ * Since: 0.40
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_dynamics_world_set_keeps_spin (LrgDynamicsWorld *self,
+                                        gboolean          keeps);
+
+/**
+ * lrg_dynamics_world_get_keeps_spin:
+ * @self: a world
+ *
+ * Returns: what lrg_dynamics_world_set_keeps_spin() said
+ *
+ * Since: 0.40
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_dynamics_world_get_keeps_spin (LrgDynamicsWorld *self);
+
+/**
+ * lrg_dynamics_world_set_pushes_at_one_place:
+ * @self: a world
+ * @one: %TRUE: two bodies that touch push each other at one place, half way between their
+ *   surfaces; %FALSE, as at first: each at its own surface
+ *
+ * At their own surfaces friction turns the two by how deep they are in each other, with
+ * nothing to hold against.  The part "dynamics" of #LrgSubstanceParts switches it for a
+ * level.
+ *
+ * Since: 0.40
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_dynamics_world_set_pushes_at_one_place (LrgDynamicsWorld *self,
+                                                 gboolean          one);
+
+/**
+ * lrg_dynamics_world_get_pushes_at_one_place:
+ * @self: a world
+ *
+ * Returns: what lrg_dynamics_world_set_pushes_at_one_place() said
+ *
+ * Since: 0.40
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_dynamics_world_get_pushes_at_one_place (LrgDynamicsWorld *self);
+
+/**
  * lrg_dynamics_world_set_step_limits:
  * @self: a world
  * @fixed_dt: positive substep length, at most 0.1 s

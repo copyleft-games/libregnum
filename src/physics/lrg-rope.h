@@ -93,6 +93,33 @@ void lrg_rope_set_damping (LrgRope *self,
                            gfloat   damping);
 
 /**
+ * lrg_rope_set_keeps_speed:
+ * @self: an #LrgRope
+ * @keeps: %TRUE: it goes on as fast when the next step is longer or shorter; %FALSE, as at
+ *   first: it goes on as far, so that it is slower in a longer step and jumps in a shorter one
+ *
+ * With steps that are all alike there is no difference but in the last digits.  The part
+ * "soft" of #LrgSubstanceParts switches it on for ropes of a level.  Say it before the
+ * first step.
+ *
+ * Since: 0.40
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_rope_set_keeps_speed (LrgRope *self,
+                               gboolean keeps);
+
+/**
+ * lrg_rope_get_keeps_speed:
+ * @self: an #LrgRope
+ *
+ * Returns: what lrg_rope_set_keeps_speed() said
+ *
+ * Since: 0.40
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_rope_get_keeps_speed (LrgRope *self);
+
+/**
  * lrg_rope_set_iterations:
  * @self: an #LrgRope
  * @iterations: constraint passes per step, 1 .. 64 (default 12); more
