@@ -375,7 +375,7 @@ test_shared (void)
 	g_autoptr(LrgStuff)      jelly = soft_stuff (1000.0, 3e4, 0.45, 0.2);
 	g_autoptr(LrgStuff)      brass = soft_stuff (8500.0, 1e11, 0.34, 0.01);
 	g_autoptr(LrgSoftBody)   ball = lrg_soft_body_new_ball (jelly, 0.05, 0.0);
-	g_autoptr(LrgSoftReport) kept = NULL;
+	LrgSoftReport           *kept;
 	LrgSoftBodyComponent    *body = lrg_soft_body_component_new ();
 	LrgSpringComponent      *spring = lrg_spring_component_new ();
 	LrgEntity3D             *crate, *block;
@@ -412,6 +412,7 @@ test_shared (void)
 	lrg_soft_world_get_report (shared, &report);
 	kept = lrg_soft_report_copy (&report);
 	g_assert_cmpuint (kept->n_touches, ==, report.n_touches);
+	lrg_soft_report_free (kept);
 	first = lrg_soft_body_component_get_body (body);
 	g_assert_nonnull (first);
 	g_object_add_weak_pointer (G_OBJECT (first), (gpointer *) &first);
