@@ -458,6 +458,186 @@ test_lod_drops_crosses (void)
 	scene_clear (&s);
 }
 
+/* make_fluid:
+ * @id runs like water. */
+static void
+make_fluid (LrgVoxelBlockRegistry *reg,
+            guint16                id)
+{
+	LrgVoxelFluidParams p;
+
+	lrg_voxel_fluid_params_init (&p);
+	lrg_voxel_block_registry_set_fluid (reg, id, &p);
+}
+
+/* lod_mesh:
+ * The meshes of chunk (@cx, @cy, 0) at level @lod, made on this thread or
+ * on a worker, and their eye far enough for that level. */
+static void
+lod_mesh (LrgVoxelWorld     *world,
+          guint              lod,
+          guint              workers,
+          gint               cx,
+          gint               cy,
+          LrgVoxelMeshData **opaque,
+          LrgVoxelMeshData **transparent,
+          LrgVoxelRenderer **out)
+{
+	LrgVoxelRenderer *r = lrg_voxel_renderer_new (world);
+	gfloat eye = (gfloat) (cx - (gint) lod) * 32.0f - 24.0f;
+
+	lrg_voxel_renderer_set_mesh_budget (r, 1024);
+	lrg_voxel_renderer_set_mesh_workers (r, workers);
+	if (lod > 0)
+		lrg_voxel_renderer_set_lod (r, lod, 1);
+	lrg_voxel_renderer_remesh_all (r);
+	lrg_voxel_renderer_update (r, eye, 80.0f, 16.0f);
+	if (workers > 0)
+		pump_async (r);
+	*opaque = NULL;
+	*transparent = NULL;
+	if (lrg_voxel_renderer_get_chunk_mesh (r, cx, cy, 0, opaque, transparent))
+		g_assert_cmpuint (lrg_voxel_renderer_get_chunk_lod (r, cx, cy, 0), ==, lod);
+	*out = r;
+}
+
+/* test_lod_water:
+ * A lake whose top layer is the lowest voxel of its chunk, as a sea at y 64
+ * is: every level keeps its surface, at the height full detail has it, lets
+ * it go on across chunks (no walls of water, no second surface in the chunk
+ * below) and over shallows one deep. */
+static void
+test_lod_water (void)
+{
+	Scene s;
+	LrgVoxelBlockRegistry *reg;
+	guint16 water;
+	guint   lod;
+	guint   workers;
+
+	scene_init (&s);
+	reg = lrg_voxel_world_get_registry (s.world);
+	water = lrg_voxel_block_registry_add (reg, "lake", NULL);
+	lrg_voxel_block_registry_set_render_mode (reg, water, LRG_VOXEL_RENDER_LIQUID);
+	make_fluid (reg, water);
+	{
+		g_autoptr(LrgVoxelEditBatch) batch = lrg_voxel_edit_batch_new ();
+
+		/* x under 160 deep, beyond it one voxel over the sand */
+		lrg_voxel_edit_batch_fill_box (batch, 0, 32, -32, 319, 40, 63, s.red);
+		lrg_voxel_edit_batch_fill_box (batch, 0, 41, -32, 319, 63, 63, s.red);
+		lrg_voxel_edit_batch_fill_box (batch, 0, 41, -32, 159, 63, 63, water);
+		lrg_voxel_edit_batch_fill_box (batch, 0, 64, -32, 319, 64, 63, water);
+		g_object_unref (lrg_voxel_edit_batch_apply (batch, s.world));
+	}
+	for (workers = 0; workers <= 2; workers += 2)
+		for (lod = 0; lod <= 3; lod++)
+		{
+			gint cx;
+
+			for (cx = 4; cx <= 7; cx += 3)   /* deep, shallow */
+			{
+				g_autoptr(LrgVoxelRenderer) r = NULL;
+				LrgVoxelMeshData *op;
+				LrgVoxelMeshData *tr;
+				guint  f = 1u << lod;
+				gfloat lo[3];
+				gfloat hi[3];
+
+				lod_mesh (s.world, lod, workers, cx, 2, &op, &tr, &r);
+				g_assert_nonnull (tr);
+				g_assert_true (lrg_voxel_mesh_data_get_bounds (tr, lo, hi));
+				g_assert_cmpfloat (lo[0], ==, 0.0f);
+				g_assert_cmpfloat (hi[0], ==, 32.0f);
+				g_assert_cmpfloat_with_epsilon (hi[1], 0.92f, 0.02f);
+				/* the surface from above and below and nothing else, except that
+				 * a coarse mesh leaves a face against the bed in the next chunk
+				 * (where nobody sees it) */
+				if (lod > 0 && cx == 7)
+					g_assert_cmpuint (lrg_voxel_mesh_data_get_index_count (tr), ==, 18 * (32 / f) * (32 / f));
+				else
+				{
+					g_assert_cmpfloat_with_epsilon (lo[1], hi[1], 0.02f);
+					g_assert_cmpuint (lrg_voxel_mesh_data_get_index_count (tr), ==, 12 * (32 / f) * (32 / f));
+				}
+			}
+			{
+				/* the chunk under it has no surface of its own */
+				g_autoptr(LrgVoxelRenderer) r = NULL;
+				LrgVoxelMeshData *op;
+				LrgVoxelMeshData *tr;
+
+				lod_mesh (s.world, lod, workers, 3, 1, &op, &tr, &r);
+				g_assert_true (tr == NULL || lrg_voxel_mesh_data_get_index_count (tr) == 0);
+				/* and its bed is there */
+				g_assert_nonnull (op);
+			}
+		}
+	scene_clear (&s);
+}
+
+/* test_lod_thin_layers:
+ * Other thin layers at a distance: ice on a lake stays (without walls
+ * between chunks), grass one voxel into the next chunk shows on the ground
+ * below, and a roof one voxel thick does not vanish. */
+static void
+test_lod_thin_layers (void)
+{
+	Scene s;
+	LrgVoxelBlockRegistry *reg;
+	guint16 water;
+	guint16 ice;
+	guint   lod;
+
+	scene_init (&s);
+	reg = lrg_voxel_world_get_registry (s.world);
+	water = lrg_voxel_block_registry_add (reg, "lake", NULL);
+	lrg_voxel_block_registry_set_render_mode (reg, water, LRG_VOXEL_RENDER_LIQUID);
+	make_fluid (reg, water);
+	ice = lrg_voxel_block_registry_add (reg, "ice", NULL);
+	lrg_voxel_block_registry_set_render_mode (reg, ice, LRG_VOXEL_RENDER_TRANSPARENT);
+	{
+		g_autoptr(LrgVoxelEditBatch) batch = lrg_voxel_edit_batch_new ();
+
+		lrg_voxel_edit_batch_fill_box (batch, 0, 32, -32, 319, 63, 63, water);
+		lrg_voxel_edit_batch_fill_box (batch, 0, 64, -32, 319, 64, 63, ice);
+		/* a roof, high over it */
+		lrg_voxel_edit_batch_fill_box (batch, 0, 85, -32, 319, 85, 63, s.red);
+		g_object_unref (lrg_voxel_edit_batch_apply (batch, s.world));
+	}
+	for (lod = 1; lod <= 3; lod++)
+	{
+		g_autoptr(LrgVoxelRenderer) r = NULL;
+		g_autoptr(LrgVoxelRenderer) below = NULL;
+		LrgVoxelMeshData *op;
+		LrgVoxelMeshData *tr;
+		gfloat top = -1.0f;
+		gfloat lo[3];
+		gfloat hi[3];
+
+		/* the roof, no thicker than a coarse voxel */
+		lod_mesh (s.world, lod, 0, 5, 2, &op, &tr, &r);
+		g_assert_nonnull (op);
+		g_assert_true (lrg_voxel_mesh_data_get_bounds (op, lo, hi));
+		g_assert_cmpfloat (lo[1], <=, 21.0f);
+		g_assert_cmpfloat (hi[1], >=, 22.0f);
+		g_assert_cmpfloat (hi[1] - lo[1], ==, (gfloat) (1u << lod));
+		/* the ice, in this chunk or as the top of the one below */
+		if (tr != NULL && lrg_voxel_mesh_data_get_bounds (tr, lo, hi))
+			top = 64.0f + hi[1];
+		else
+		{
+			lod_mesh (s.world, lod, 0, 5, 1, &op, &tr, &below);
+			g_assert_nonnull (tr);
+			g_assert_true (lrg_voxel_mesh_data_get_bounds (tr, lo, hi));
+			top = 32.0f + hi[1];
+		}
+		g_assert_cmpfloat (top, >=, 64.0f);
+		g_assert_cmpfloat (top, <=, 66.0f);
+	}
+	scene_clear (&s);
+}
+
 static void
 test_queue_budget (void)
 {
@@ -1784,6 +1964,8 @@ main (int   argc,
 	g_test_add_func ("/voxel/render/async-meshing", test_async_meshing);
 	g_test_add_func ("/voxel/render/lod", test_lod);
 	g_test_add_func ("/voxel/render/lod-drops-crosses", test_lod_drops_crosses);
+	g_test_add_func ("/voxel/render/lod-water", test_lod_water);
+	g_test_add_func ("/voxel/render/lod-thin-layers", test_lod_thin_layers);
 	g_test_add_func ("/voxel/render/shadow-sky-culling", test_shadow_sky_culling);
 	g_test_add_func ("/voxel/render/external-meshes", test_external_meshes);
 	g_test_add_func ("/voxel/render/origin-offsets", test_origin_offsets);
