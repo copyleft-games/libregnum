@@ -138,6 +138,7 @@ struct _LrgGroomMotion
 	LrgSoftWorld   *world;
 	LrgSoftRods    *rods;
 	guint          *strand;       /* number of each guide in the rods */
+	gboolean        rods_asked;   /* somebody looks at them */
 	guint           n_rods;       /* when last looked at: somebody may cut */
 	GroomSolve     *solve;
 	GroomSpots      spots;
@@ -353,7 +354,8 @@ field_make (GroomField3       *f,
 	_lrg_groom_parallel (f->n[2], 2, field_range, &job);
 }
 
-static void finish (LrgGroomMotion *self);
+static void finish     (LrgGroomMotion *self);
+static void place_rods (LrgGroomMotion *self);
 
 typedef struct
 {
@@ -734,6 +736,13 @@ lrg_groom_motion_get_rods (LrgGroomMotion *self)
 {
 	g_return_val_if_fail (LRG_IS_GROOM_MOTION (self), NULL);
 	finish (self);
+	/* from now on they are where the guides are after each step */
+	if (!self->rods_asked)
+	{
+		self->rods_asked = TRUE;
+		if (self->settled)
+			place_rods (self);
+	}
 	return self->rods;
 }
 
@@ -1483,7 +1492,8 @@ finish (LrgGroomMotion *self)
 	memcpy (self->shown, self->carry, (gsize) self->n * self->m * 4 * GROOM_CARRY_ROWS * sizeof (gfloat));
 	self->shown_touches = self->touches;
 	self->shown_stamp = self->stamp;
-	place_rods (self);
+	if (self->rods_asked)
+		place_rods (self);
 }
 
 void

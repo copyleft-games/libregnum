@@ -298,17 +298,15 @@ What is caught between the head and a pillow or a hand goes with the head. Hair 
 :PROPERTIES:
 :CUSTOM_ID: groom-motion-cost
 :END:
-120 guides, steps of 1/60 s, a laptop of 16 threads that had 6 to 16 other things to do at the same time, hence the ranges; the steps of several heads are worked out beside each other, and the level waits for the first column only.
+What one level pays for 120 guides a head, at 60 steps a second as a game has them, on a laptop of 16 threads with 6 to 8 other things to do. The thread of the level only takes down where things are; looking at them and all the rest is done on other threads, each head beside the others. A picture shows the step before, so it never waits.
 
-| | on the thread of the level | all threads together |
-|-+----------------------------+----------------------|
-| one person, hair of 30 cm, turning | 2 to 6 ms | 5 to 14 ms |
-| the same, standing and breathing | 1.3 to 4 ms | 3 to 9 ms |
-| one person, hair of 47 cm, turning | 4 to 6 ms | 8 to 12 ms |
-| five who stand 75 cm apart, hair of 30 cm, all turning | 17 to 43 ms | 42 to 99 ms |
-| the same, standing | 9 to 31 ms | 20 to 58 ms |
+| | work on the thread of the level | its step, waiting included: median, 95 of 100 | all threads together |
+|-+---------------------------------+----------------------------------------------+----------------------|
+| one person, hair of 30 cm, turning | 0.2 ms | 0.2, 0.4 ms | 5 to 9 ms |
+| five who stand 75 cm apart, all turning | 0.9 ms | 0.95 to 3.7, 3.8 to 13 ms | 45 to 50 ms |
+| the same, standing | 0.9 ms | 1.0, 3.8 to 6.5 ms | 20 to 25 ms |
 
-Five heads as near to each other as that are more than a step of 16.7 ms has room for: fewer =guides= cost by as much less. The first step takes 0.3 to 0.7 s.
+A step waits when the threads have not done the one before, as when other programs want the cores. Beyond 3 m one guide in two is worked out, beyond 5 m one in four; the others lie beside those. Hair at rest beside its head goes with that, looks round in every fourth step, and wakes when a body comes. The first step takes 0.3 to 0.7 s.
 
 Settings of =coats=:
 
