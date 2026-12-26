@@ -267,6 +267,7 @@ TEST_SOURCES := \
 	test-soft-start.c \
 	test-soft-things.c \
 	test-soft-world.c \
+	test-physics-ledger.c \
 	test-soft-level.c \
 	test-substance-level.c \
 	test-substance-change.c \
