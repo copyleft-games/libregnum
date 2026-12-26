@@ -27,41 +27,57 @@
 
 /* Found by a search that rewarded staying up, coming to rest and landing on the feet, from
  * many stances: fitted to that, not measured of anybody, and good together only. */
-#define BACK (5.19f)     /* how far past the point of rest the pressure goes, 1/s */
-#define HIGH_STIFF (117.9f)    /* 1/s2, back to the height of standing */
-#define HIGH_DAMP   (25.75f)    /* 1/s */
-#define TRUNK_STIFF (118.6f)    /* N m/rad */
-#define TRUNK_DAMP  (308.9f)    /* N m s/rad */
-#define OUTSIDE     (0.045f)    /* m the point of rest may be outside of the feet before a step */
-#define LIFT_TIME (0.04f)     /* s a foot goes up before it travels */
-#define SWING_TIME  (0.2913f)   /* s of a step */
-#define SWING_STIFF (3452.0f)   /* N m/rad of the leg that swings */
-#define SWING_DAMP (117.9f)    /* N m s/rad */
-#define STEP_PAST (-0.01817f) /* m a step goes past where it has to */
-#define STEP_ASIDE  (0.2747f)   /* m to its own side */
-#define STEP_APART (0.14f)     /* m between the feet at least */
-#define PRESS_AT (-0.0412f) /* of the split of the load between the feet */
-#define SOLE_STIFF (0.2241f)   /* N m/rad that keep a sole flat */
-#define SWING_LEAD  (0.01331f)  /* s the foot is ahead of its path */
-#define SWING_HIGH (0.01911f)  /* m the ankle is lifted, besides what the toes need */
-#define LEG_STIFF   (121.1f)    /* N m/rad of a leg that bears, besides what it carries */
-#define LEG_DAMP    (18.99f)    /* N m s/rad */
-#define SWING_SOFT  (0.5444f)   /* 0 for a foot that is fastest at once, 1 for one that starts gently */
-#define TOES_CLEAR  (0.09081f)  /* m the toes are over the ground on their way */
-#define DORSI       (0.3f)      /* rad an ankle bends up from a right angle */
-#define LAND_BEND   (0.018f)    /* m the legs give in a landing, or as deep as they have to: fitted, the forces of people in the score */
-#define LAND_HOLD   (0.484f)    /* of the holding of a leg, while it brakes a landing: fitted with it */
-#define LAND_STEP   (0.35f)     /* m of need from which on a step is worth more than both legs braking: fitted with them */
-#define CALM_TIME   (0.5093f)   /* s of a step in peace */
-#define SHIFT_TIME  (0.6f)      /* s the weight takes to go over one foot in peace */
-#define SHIFTED     (0.06654f)  /* m the weight may be from the foot that stays when the other is lifted in peace */
-#define LANDS_FROM  (0.6f)      /* share of a step from which touching the ground is landing */
-#define STOOP       (0.2336f)   /* rad bent over, by how low the hips are */
+#define BACK (5.105f)     /* how far past the point of rest the pressure goes, 1/s */
+#define HIGH_STIFF (108.4f)    /* 1/s2, back to the height of standing */
+#define HIGH_DAMP   (28.74f)    /* 1/s */
+#define TRUNK_STIFF (129.0f)    /* N m/rad */
+#define TRUNK_DAMP  (298.1f)    /* N m s/rad */
+#define OUTSIDE     (0.03809f)    /* m the point of rest may be outside of the feet before a step */
+#define LIFT_TIME (0.03694f)     /* s a foot goes up before it travels */
+#define SWING_TIME  (0.2174f)   /* s of a step */
+#define SWING_STIFF (3428.0f)   /* N m/rad of the leg that swings */
+#define SWING_DAMP (111.5f)    /* N m s/rad */
+#define STEP_PAST (-0.01773f) /* m a step goes past where it has to */
+#define STEP_ASIDE  (0.16f)   /* m to its own side */
+#define STEP_APART (0.1512f)     /* m between the feet at least */
+#define CROSS_OVER  (0.30f)     /* m past the other foot that a leg may cross to */
+#define CROSS_MORE  (0.05f)     /* m further than the weight goes */
+#define CROSS_FROM  (0.05f)     /* m that it has to be past it, to cross and not to stay beside */
+#define CROSS_ROUND (0.20f)     /* m ahead of that foot, or behind it, that it goes round it */
+#define LEGS_CLEAR (0.17f)      /* m between two shins that do not touch */
+#define CROSS_LANDS (0.12f)     /* the same where it comes down */
+#define CROSS_AHEAD (0.05f)     /* m that the weight has to go ahead for it to be in front */
+#define LOADED      (0.15f)     /* of cost that a leg that bears everything has to be freed first */
+#define PRESS_AT (-0.03932f) /* of the split of the load between the feet */
+#define SOLE_STIFF (0.2443f)   /* N m/rad that keep a sole flat */
+#define SWING_LEAD  (0.01178f)  /* s the foot is ahead of its path */
+#define SWING_HIGH (0.01785f)  /* m the ankle is lifted, besides what the toes need */
+#define LEG_STIFF   (127.6f)    /* N m/rad of a leg that bears, besides what it carries */
+#define LEG_DAMP    (14.73f)    /* N m s/rad */
+#define SWING_SOFT  (0.6217f)   /* 0 for a foot that is fastest at once, 1 for one that starts gently */
+#define TOES_CLEAR  (0.09982f)  /* m the toes are over the ground on their way */
+#define DORSI       (0.3685f)      /* rad an ankle bends up from a right angle */
+#define LAND_BEND   (0.01804f)    /* m the legs give in a landing, or as deep as they have to: fitted, the forces of people in the score */
+#define LAND_HOLD   (0.4914f)    /* of the holding of a leg, while it brakes a landing: fitted with it */
+#define LAND_STEP   (0.3531f)     /* m of need from which on a step is worth more than both legs braking: fitted with them */
+#define CALM_TIME   (0.4651f)   /* s of a step in peace */
+#define SHIFT_TIME  (0.5919f)      /* s the weight takes to go over one foot in peace */
+#define SHIFTED     (0.06937f)  /* m the weight may be from the foot that stays when the other is lifted in peace */
+#define LANDS_FROM  (0.5822f)      /* share of a step from which touching the ground is landing */
+#define STOOP       (0.257f)   /* rad bent over, by how low the hips are */
+
+/* arms of somebody who steps, all by how much is missing */
+#define ARM_TIME (0.08f)        /* s until they go the way the step wants */
+#define ARM_AHEAD (0.60f)       /* rad, nearly, of the one across from the leg that steps */
+#define ARM_BACK (0.40f)        /* of the one beside it */
+#define ARM_OUT (0.30f)         /* of both, to the sides */
+#define ARM_AGAINST (1.0f)      /* by the m that are missing */
+#define ARM_ELBOW (0.50f)       /* rad that elbows bend more */
 
 /* how far the legs stand short of straight */
-#define KNEES (0.985f)
+#define KNEES (0.9955f)
 /* of the leg, how far a step goes */
-#define LONGEST (0.95f)
+#define LONGEST (0.8689f)
 
 /* rad the trunk is off the vertical */
 static gfloat tilt_of (LrgLivingBody *self);
@@ -70,6 +86,45 @@ static gfloat tilt_of (LrgLivingBody *self);
  * Feet
  * ========================================================================== */
 
+/* whether each foot is on its own side */
+static gboolean
+feet_uncrossed (LrgLivingBody *self)
+{
+	const LivingPart *hips = &self->parts[self->role[ROLE_HIPS]];
+	const gfloat      z[3] = { 0.0f, 0.0f, 1.0f };
+	gfloat            turn[4];
+	gfloat            side[3];
+	gfloat            off[3];
+
+	_living_quat_conj (hips->rest, turn);
+	lrg_dyn_quat_mul (hips->q, turn, turn);
+	lrg_dyn_quat_rotate (turn, z, side);
+	v3_sub (self->parts[self->legs[1].foot].at, self->parts[self->legs[0].foot].at, off);
+	return v3_dot (off, side) > 0.5f * LEGS_CLEAR;
+}
+
+/* A leg that crosses the other goes by it closer than these hard capsules can: thighs of people
+ * give, and their hips turn with the step.  So while one crosses, and until they are clear of each
+ * other again, the two legs of one person do not stop each other.  A simplification. */
+void
+_living_let_legs_pass (LrgLivingBody *self,
+                       gboolean       pass)
+{
+	guint i;
+
+	if (self->legs_pass == pass)
+		return;
+	self->legs_pass = pass;
+	for (i = 0; i < 9; i++)
+	{
+		const gint one[3] = { self->legs[0].thigh, self->legs[0].shank, self->legs[0].foot };
+		const gint other[3] = { self->legs[1].thigh, self->legs[1].shank, self->legs[1].foot };
+
+		if (one[i % 3] >= 0 && other[i / 3] >= 0)
+			(void) lrg_dynamics_world_set_collision_between (self->world, self->parts[one[i % 3]].body, self->parts[other[i / 3]].body, !pass, NULL);
+	}
+}
+
 void
 _living_feel_feet (LrgLivingBody *self,
                    gfloat         dt)
@@ -77,6 +132,15 @@ _living_feel_feet (LrgLivingBody *self,
 	guint i;
 	guint k;
 
+	if (self->legs_pass && self->swing < 0)
+	{
+		gfloat off[2][3];
+
+		v3_sub (self->parts[self->legs[0].shank].at, self->parts[self->legs[1].shank].at, off[0]);
+		v3_sub (self->parts[self->legs[0].foot].at, self->parts[self->legs[1].foot].at, off[1]);
+		if (v3_length (off[0]) > LEGS_CLEAR && v3_length (off[1]) > LEGS_CLEAR && v3_dot (off[1], off[0]) > 0.0f && feet_uncrossed (self))
+			_living_let_legs_pass (self, FALSE);
+	}
 	memset (self->ground, 0, sizeof self->ground);
 	k = 0;
 	for (i = 0; i < 2; i++)
@@ -343,6 +407,7 @@ aim_step (LrgLivingBody *self,
 	gfloat           high;
 	gfloat           x;
 	gfloat           z;
+	gfloat           past;
 	gfloat           far_out;
 	gfloat           then[3];
 
@@ -362,10 +427,18 @@ aim_step (LrgLivingBody *self,
 	v3_sub (to, other->sole, off);
 	x = v3_dot (off, self->ahead);
 	z = v3_dot (off, side) * side_of;
-	if (z < STEP_APART && fabsf (x) < 0.24f)
+	/* where the weight itself will be, past the other foot: width would only draw it back */
+	v3_sub (then, other->sole, off);
+	past = v3_dot (off, side) * side_of;
+	if (past < -CROSS_FROM)
+	{
+		/* Past it: pushed aside, people do that with the leg that is free, in front or, more often
+		 * when it is a hard push, behind (recordings of Chatagnon et al. 2023). */
+		z = MAX (past - CROSS_MORE, -CROSS_OVER);
+		x = x > CROSS_AHEAD ? MAX (x, CROSS_LANDS) : MIN (x, -CROSS_LANDS);
+	}
+	else if (z < STEP_APART)
 		z = STEP_APART;
-	else if (z < -0.05f)
-		z = MAX (z, -0.20f);
 	v3_add (other->sole, self->ahead, x, to);
 	v3_add (to, side, z * side_of, to);
 	/* no further than the leg goes from where the hips will be */
@@ -420,7 +493,7 @@ begin_step (LrgLivingBody *self,
 			continue;
 		out = aim_step (self, i, capture, omega, lift + SWING_TIME, to);
 		v3_sub (to, leg->sole, off);
-		cost = 4.0f * out + 0.3f * v3_length (off) + lift;
+		cost = 4.0f * out + 0.3f * v3_length (off) + lift + LOADED * CLAMP (2.0f * leg->force / weight - 1.0f, 0.0f, 1.0f);
 		/* nobody stands on a leg that does not bear */
 		if (can < 0.45f)
 			cost += 4.0f * (0.45f - can);
@@ -722,6 +795,28 @@ swing_leg (LrgLivingBody *self,
 	v3_add (to, off, 1.0f, to);
 	for (k = 0; k < 3; k++)
 		ankle[k] = self->swing_from[k] + (to[k] - self->swing_from[k]) * s;
+	{
+		/* round the other foot and not through it, on the side where it is already */
+		const LivingLeg *other = &self->legs[1 - index];
+		gfloat           side[3];
+		gfloat           at[2][3];
+		gfloat           z[2];
+
+		v3_cross (self->ahead, self->up, side);
+		v3_sub (self->swing_from, other->sole, at[0]);
+		v3_sub (to, other->sole, at[1]);
+		z[0] = v3_dot (at[0], side);
+		z[1] = v3_dot (at[1], side);
+		if (z[0] * z[1] < 0.0f)
+		{
+			const gfloat when = z[0] / (z[0] - z[1]);
+			const gfloat x_then = v3_dot (at[0], self->ahead) + when * (v3_dot (at[1], self->ahead) - v3_dot (at[0], self->ahead));
+			const gfloat way_round = v3_dot (at[1], self->ahead) + 0.5f * v3_dot (at[0], self->ahead) < 0.0f ? -1.0f : 1.0f;
+
+			_living_let_legs_pass (self, TRUE);
+			v3_add (ankle, self->ahead, way_round * MAX (CROSS_ROUND - way_round * x_then, 0.0f) * sinf ((gfloat) G_PI * s), ankle);
+		}
+	}
 	v3_add (ankle, self->up, SWING_HIGH * sinf ((gfloat) G_PI * powf (t, 0.7f)) - 0.4f * late, ankle);
 
 	for (i = 0; i < 3; i++)
@@ -909,16 +1004,23 @@ balance (LrgLivingBody *self,
 		else if (self->worry > 0.05f)
 			for (i = 0; i < 2; i++)
 			{
-				gfloat arm[3];
+				gfloat       arm[3];
+				gfloat       swings;
 
-				/* out, and a little against where it goes */
-				v3_add (self->up, side, i == 0 ? 1.1f * self->worry : -1.1f * self->worry, arm);
-				v3_add (arm, self->need, 1.5f * self->worry, arm);
-				v3_add (arm, self->ahead, -0.35f * self->worry, arm);
+				/* Small, and each its own way: the one across from the leg that steps goes ahead,
+				 * the other one back, and both elbows bend (Graham et al. 2017, let go from a
+				 * lean).  Pushed as far as one step, people hardly move them (Chatagnon et al.
+				 * 2023): it grows with what is missing.  And a little against where it goes. */
+				self->arm_way += ((self->swing < 0 || self->swing_calm ? 0.0f : self->swing == 0 ? 1.0f : -1.0f) - self->arm_way) * dt / (dt + (self->swing < 0 ? 4.0f : 1.0f) * ARM_TIME) * 0.5f;
+				swings = (i == 0 ? -1.0f : 1.0f) * self->arm_way;
+				swings *= swings > 0.0f ? ARM_AHEAD : ARM_BACK;
+				v3_add (self->up, side, (i == 0 ? ARM_OUT : -ARM_OUT) * self->worry, arm);
+				v3_add (arm, self->need, ARM_AGAINST * self->worry, arm);
+				v3_add (arm, self->ahead, -swings * self->worry, arm);
 				for (k = 0; k < 3; k++)
 					arm[k] = -arm[k];
 				v3_unit (arm);
-				_living_point_arm (self, i, arm, NULL, 0.3f + 0.4f * self->worry, 45.0f);
+				_living_point_arm (self, i, arm, NULL, 0.3f + ARM_ELBOW * self->worry, 45.0f);
 			}
 		if (self->lost < 0.5f)
 			_living_flinch_hand (self);

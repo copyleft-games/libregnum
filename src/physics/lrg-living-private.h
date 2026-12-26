@@ -204,6 +204,7 @@ struct _LrgLivingBody
 	gfloat   swing_aim[3][4];          /* where, the step before */
 	gint     shift;                    /* the leg the weight goes to before the other is lifted, -1 */
 	gfloat   landed_high;              /* m the centre of mass was over the soles when they touched */
+	gboolean legs_pass;                /* one leg crosses the other, and they do not stop each other */
 	gboolean swing_dropped;            /* just down again, where it is */
 	gfloat   shifted;                  /* 0 .. 1 of the way over that foot */
 	gfloat   swing_done;               /* 0 .. 1 of its way */
@@ -222,6 +223,7 @@ struct _LrgLivingBody
 	gfloat   lean[2];                  /* rad the trunk is bent for balance: ahead, aside */
 	gfloat   need[3];                  /* how far the capture point is out of the feet */
 	gfloat   lost;                     /* 0 .. 1, how much of a fall it is */
+	gfloat   arm_way;                  /* -1 .. 1: which leg steps, as the arms go along with it */
 	gfloat   worry;                    /* 0 .. 1, arms out */
 	gfloat   crouch;                   /* s that it may go down deep after a landing */
 	gfloat   last_fall[3];             /* m/s before this step */
@@ -336,6 +338,7 @@ G_GNUC_INTERNAL void _living_quat_from    (const gfloat *turn, gfloat *out);
 /* which of all this it is time for, and that */
 G_GNUC_INTERNAL void     _living_decide      (LrgLivingBody *self, gfloat dt);
 G_GNUC_INTERNAL void     _living_feel_feet   (LrgLivingBody *self, gfloat dt);
+G_GNUC_INTERNAL void     _living_let_legs_pass (LrgLivingBody *self, gboolean pass);
 /* the joints of a leg so that its sole is at @sole and points along @ahead */
 G_GNUC_INTERNAL void     _living_place_foot  (LrgLivingBody *self, guint leg, const gfloat *hip, const gfloat *sole, const gfloat *normal, const gfloat *ahead,
                                               gfloat stiff, gfloat damp);

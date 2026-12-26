@@ -155,6 +155,13 @@ walk (LrgLivingBody *self,
 	number (s, &self->landed_high, 1);
 	WHOLE (self->shift, -1, 1);
 	WHOLE (self->swing_dropped, 0, 1);
+	{
+		gboolean pass = self->legs_pass;
+
+		WHOLE (pass, 0, 1);
+		if (s->out == NULL && !s->bad)
+			_living_let_legs_pass (self, pass);
+	}
 	number (s, &self->shifted, 1);
 	WHOLE (self->swing_calm, 0, 1);
 	number (s, &self->swing_time, 1);
@@ -170,6 +177,7 @@ walk (LrgLivingBody *self,
 	number (s, self->need, 3);
 	number (s, &self->lost, 1);
 	number (s, &self->worry, 1);
+	number (s, &self->arm_way, 1);
 	number (s, &self->crouch, 1);
 	number (s, self->last_fall, 3);
 	number (s, &self->low, 1);
