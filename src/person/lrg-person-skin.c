@@ -37,6 +37,7 @@
 #define THROUGH  (0.2f)       /* m: as far as something may be in a body and still belong on it */
 #define HARDLY   (0.04f)      /* m */
 #define AROUND   (0.45f)      /* m from a bone at which its skin may be */
+#define MOST_CELLS (60000.0f)
 #define FASTEST  (8.0f)       /* m/s of skin that takes cloth along: more is a jump */
 
 struct _PersonSkin
@@ -74,6 +75,7 @@ struct _PersonSkin
 	GArray   *beds;           /* nullable */
 	GArray   *cells;          /* guint32: first of each in @listed */
 	guint32  *listed;
+	gfloat    edge;           /* m, of a cell */
 	gfloat   *sorted;         /* where those are, in that order */
 
 	gfloat   *pad;            /* m that hair holds cloth off, nullable */
@@ -824,6 +826,26 @@ carry (const PersonSkin *self,
 	}
 }
 
+/* the cells within @reach of a place; FALSE: there are none */
+static gboolean
+cells_within (const PersonSkin *self,
+              const gfloat     *point,
+              gfloat            reach,
+              gint             *from,
+              gint             *to)
+{
+	guint k;
+
+	for (k = 0; k < 3; k++)
+	{
+		from[k] = MAX ((gint) floorf ((point[k] - reach - self->low[k]) / self->edge), 0);
+		to[k] = MIN ((gint) floorf ((point[k] + reach - self->low[k]) / self->edge), (gint) self->size[k] - 1);
+		if (from[k] > to[k])
+			return FALSE;
+	}
+	return TRUE;
+}
+
 static guint
 cell_of (const PersonSkin *self,
          const gfloat     *p,
@@ -833,7 +855,7 @@ cell_of (const PersonSkin *self,
 
 	for (k = 0; k < 3; k++)
 	{
-		out[k] = (gint) floorf ((p[k] - self->low[k]) / REACH);
+		out[k] = (gint) floorf ((p[k] - self->low[k]) / self->edge);
 		if (out[k] < 0 || (guint) out[k] >= self->size[k])
 			return G_MAXUINT;
 	}
@@ -882,6 +904,8 @@ work_out (PersonSkin *self)
 			high[k] = MAX (high[k], self->at[3 * v + k]);
 			self->low[k] = MIN (self->low[k], self->at[3 * v + k]);
 		}
+	/* cells of 2 cm, or as many as may be */
+	self->edge = MAX (0.25f * REACH, cbrtf ((high[0] - self->low[0]) * (high[1] - self->low[1]) * (high[2] - self->low[2]) / MOST_CELLS));
 	/* somebody whose bones flew apart is no ground */
 	for (k = 0; k < 3; k++)
 	{
@@ -890,7 +914,7 @@ work_out (PersonSkin *self)
 			self->size[0] = self->size[1] = self->size[2] = 0;
 			return;
 		}
-		self->size[k] = (guint) ((high[k] - self->low[k]) / REACH) + 1u;
+		self->size[k] = (guint) ((high[k] - self->low[k]) / self->edge) + 1u;
 		n *= self->size[k];
 	}
 	g_array_set_size (self->cells, 0);
@@ -1254,8 +1278,8 @@ find (PersonSkin   *self,
 	const guint32 *cells;
 	gfloat         best = REACH * REACH, on[3] = { 0.0f, 0.0f, 0.0f }, normal[3] = { 0.0f, 0.0f, 0.0f }, away[3];
 	gint           from[3], to[3], c[3];
-	guint          near_by, at = G_MAXUINT, face = G_MAXUINT, i, k, turn;
-	gfloat         far, most_far = G_MAXFLOAT;
+	guint          near_by = G_MAXUINT, face = G_MAXUINT, i, k;
+	gfloat         far, reach = 0.25f * REACH;
 
 	if (!self->posed)
 		return FALSE;
@@ -1263,63 +1287,54 @@ find (PersonSkin   *self,
 		work_out (self);
 	if (self->size[0] == 0)
 		return FALSE;
+	/* (not one that is no number either) */
 	for (k = 0; k < 3; k++)
-	{
-		const gfloat in = (point[k] - self->low[k]) / REACH;
-
-		if (!(in > -1.0f && in < (gfloat) self->size[k] + 1.0f))
+		if (!(point[k] > self->low[k] - REACH && point[k] < self->low[k] + self->size[k] * self->edge + REACH))
 		{
 			if (mark != NULL)
 				*mark = G_MAXUINT32;
 			return FALSE;
 		}
-		from[k] = MAX ((gint) floorf (in) - 1, 0);
-		to[k] = MIN ((gint) floorf (in) + 1, (gint) self->size[k] - 1);
-	}
 	cells = (const guint32 *) (gconstpointer) self->cells->data;
-	/* None is further than the corners of the face it was over a step ago.  Of two that are as near the
-	 * first in the list counts, whatever the way through it. */
+	/* None is further than the corners of the face it was over a step ago; who has none looks further
+	 * and further.  Of two that are as near the first in the list counts. */
 	if (mark != NULL && *mark < self->n_faces)
+	{
+		gfloat least = REACH * REACH;
+
 		for (k = 0; k < 3; k++)
 		{
 			const gfloat *q = self->at + 3 * (gsize) self->faces[3 * (gsize) *mark + k];
 
-			most_far = MIN (most_far, (q[0] - point[0]) * (q[0] - point[0]) + (q[1] - point[1]) * (q[1] - point[1]) + (q[2] - point[2]) * (q[2] - point[2]));
+			least = MIN (least, (q[0] - point[0]) * (q[0] - point[0]) + (q[1] - point[1]) * (q[1] - point[1]) + (q[2] - point[2]) * (q[2] - point[2]));
 		}
-	for (turn = 0; turn < 9; turn++)
-	{
-		/* its own row first */
-		static const gint8 rows[9][2] = { { 0, 0 }, { -1, 0 }, { 1, 0 }, { 0, -1 }, { 0, 1 }, { -1, -1 }, { 1, -1 }, { -1, 1 }, { 1, 1 } };
-		gfloat             off = 0.0f;
-		guint              row;
-
-		for (k = 1; k < 3; k++)
-		{
-			const gfloat in = (point[k] - self->low[k]) / REACH;
-			gfloat       side;
-
-			c[k] = (gint) floorf (in) + rows[turn][k - 1u];
-			side = MAX (MAX ((gfloat) c[k] - in, in - (gfloat) (c[k] + 1)), 0.0f) * REACH;
-			off += side * side;
-		}
-		/* a little less than that, for what is rounded */
-		if (c[1] < from[1] || c[1] > to[1] || c[2] < from[2] || c[2] > to[2] || 0.999f * off - 1e-7f > MIN (best, most_far))
-			continue;
-		row = ((guint) c[2] * self->size[1] + (guint) c[1]) * self->size[0];
-		for (i = cells[row + (guint) from[0]]; i < cells[row + (guint) to[0] + 1u]; i++)
-		{
-			const gfloat *q = self->sorted + 3 * (gsize) i;
-			const gfloat  d = (q[0] - point[0]) * (q[0] - point[0]) + (q[1] - point[1]) * (q[1] - point[1]) + (q[2] - point[2]) * (q[2] - point[2]);
-
-			if (d < best || (d == best && at != G_MAXUINT && i < at))
-			{
-				best = d;
-				at = i;
-			}
-		}
+		/* a little more, for what is rounded */
+		reach = MIN (1.001f * sqrtf (least) + 1e-5f, REACH);
 	}
-	/* (none that is REACH away is one) */
-	near_by = at != G_MAXUINT ? self->listed[at] : G_MAXUINT;
+	for (;; reach = MIN (2.0f * reach, REACH))
+	{
+		if (cells_within (self, point, reach, from, to))
+			for (c[2] = from[2]; c[2] <= to[2]; c[2]++)
+				for (c[1] = from[1]; c[1] <= to[1]; c[1]++)
+				{
+					const guint row = ((guint) c[2] * self->size[1] + (guint) c[1]) * self->size[0];
+
+					for (i = cells[row + (guint) from[0]]; i < cells[row + (guint) to[0] + 1u]; i++)
+					{
+						const gfloat *q = self->sorted + 3 * (gsize) i;
+						const gfloat  d = (q[0] - point[0]) * (q[0] - point[0]) + (q[1] - point[1]) * (q[1] - point[1]) + (q[2] - point[2]) * (q[2] - point[2]);
+
+						if (d < best)
+						{
+							best = d;
+							near_by = self->listed[i];
+						}
+					}
+				}
+		/* what is nearer than that was all looked at */
+		if (reach >= REACH || best < 0.998f * reach * reach)
+			break;
+	}
 	/* the faces round the nearest corner have the nearest place, or one next to it */
 	best = G_MAXFLOAT;
 	for (i = near_by != G_MAXUINT ? self->first[near_by] : 0; near_by != G_MAXUINT && i < self->first[near_by + 1]; i++)
@@ -1418,15 +1433,8 @@ is_crevice (PersonSkin   *self,
 	/* what is in one of the two, or lies on it more closely than it is thick, comes off first */
 	if (!(reach > 0.0f) || over < 0.4f * room)
 		return FALSE;
-	for (k = 0; k < 3; k++)
-	{
-		const gint in = (gint) floorf ((point[k] - self->low[k]) / REACH);
-
-		from[k] = MAX (in - 1, 0);
-		to[k] = MIN (in + 1, (gint) self->size[k] - 1);
-		if (from[k] > to[k])
-			return FALSE;
-	}
+	if (!cells_within (self, point, reach, from, to))
+		return FALSE;
 	for (c[2] = from[2]; c[2] <= to[2]; c[2]++)
 		for (c[1] = from[1]; c[1] <= to[1]; c[1]++)
 		{
@@ -1434,7 +1442,7 @@ is_crevice (PersonSkin   *self,
 
 			for (i = cells[row + (guint) from[0]]; i < cells[row + (guint) to[0] + 1u]; i++)
 			{
-				const gfloat *q = self->at + 3 * (gsize) self->listed[i], *n = self->normals + 3 * (gsize) self->listed[i];
+				const gfloat *q = self->sorted + 3 * (gsize) i, *n = self->normals + 3 * (gsize) self->listed[i];
 				const gfloat  x = q[0] - point[0], y = q[1] - point[1], z = q[2] - point[2];
 				const gfloat  d = x * x + y * y + z * z;
 
