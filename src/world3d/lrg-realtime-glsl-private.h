@@ -141,6 +141,11 @@ static const gchar rt_contact_fs[] =
  * back (Therrien et al., "Screen Space Indirect Lighting with Visibility
  * Bitmask"): the sectors left open are the visibility, and each sector newly
  * blocked brings the light of what blocks it, as it was in the last picture.
+ *
+ * At half the resolution the middle of a texel is a corner of four pixels.
+ * This pass and those that average and smooth its result look at the pixel
+ * that stands for the texel instead (lrg_coarse_shift()), so that all mean
+ * the same surface.
  */
 static const gchar rt_indirect_fs[] =
 	RT_FS
@@ -149,6 +154,8 @@ static const gchar rt_indirect_fs[] =
 	"uniform sampler2D colorMap;\n"
 	"uniform vec4 search;\n"       /* radius, thickness, bounce (0: none), power of the occlusion */
 	"uniform vec4 counts;\n"       /* slices, steps, noise frame, pixels across the height */
+	"uniform vec2 own;\n"          /* size of the target */
+	LRG_GLSL_COARSE_SHIFT
 	RT_POSITION
 	RT_NOISE
 	RT_LINEAR
@@ -167,11 +174,12 @@ static const gchar rt_indirect_fs[] =
 	"    return ((1u << uint(b - a)) - 1u) << uint(a);\n"
 	"}\n"
 	"void main() {\n"
-	"    float z = textureLod(velocityMap, uv, 0.0).z;\n"
+	"    vec2 here = uv + lrg_coarse_shift(ivec2(gl_FragCoord.xy), ivec2(own), textureSize(velocityMap, 0));\n"
+	"    float z = textureLod(velocityMap, here, 0.0).z;\n"
 	"    finalColor = vec4(0.0, 0.0, 0.0, 1.0);\n"
 	"    if (z > 50000.0) return;\n"
-	"    vec3 n = normalize(textureLod(normalMap, uv, 0.0).xyz * 2.0 - 1.0);\n"
-	"    vec3 p = rt_position(uv, z);\n"
+	"    vec3 n = normalize(textureLod(normalMap, here, 0.0).xyz * 2.0 - 1.0);\n"
+	"    vec3 p = rt_position(here, z);\n"
 	"    vec3 v = normalize(-p);\n"
 	"    p += n * (0.002 * z);\n"
 	"    vec2 reach = search.x * 0.5 / (lens * z);\n"
@@ -206,7 +214,7 @@ static const gchar rt_indirect_fs[] =
 	"                if (i >= steps) break;\n"
 	"                float f = (float(i) + g2) / counts.y;\n"
 	"                f = f * f + 1.0 / px;\n"
-	"                vec2 at = uv + w * sg * reach * f;\n"
+	"                vec2 at = here + w * sg * reach * f;\n"
 	"                if (at.x < 0.0 || at.y < 0.0 || at.x > 1.0 || at.y > 1.0) break;\n"
 	"                vec4 there = textureLod(velocityMap, at, 0.0);\n"
 	"                if (there.z > 50000.0) continue;\n"
@@ -250,13 +258,15 @@ static const gchar rt_gather_fs[] =
 	"uniform sampler2D oldVelocityMap;\n"
 	"uniform vec4 size;\n"         /* of the fresh map and 1 over it */
 	"uniform vec2 blend;\n"        /* share of the fresh one, 1 without history */
+	LRG_GLSL_COARSE_SHIFT
 	"void main() {\n"
 	"    vec4 c = textureLod(freshMap, uv, 0.0);\n"
-	"    vec4 v = textureLod(velocityMap, uv, 0.0);\n"
+	"    vec2 shift = lrg_coarse_shift(ivec2(gl_FragCoord.xy), ivec2(size.xy), textureSize(velocityMap, 0));\n"
+	"    vec4 v = textureLod(velocityMap, uv + shift, 0.0);\n"
 	"    vec2 then = uv - v.xy;\n"
 	"    float k = blend.x;\n"
 	"    if (blend.y > 0.5 || then.x < 0.0 || then.y < 0.0 || then.x > 1.0 || then.y > 1.0) k = 1.0;\n"
-	"    float was = textureLod(oldVelocityMap, then, 0.0).z;\n"
+	"    float was = textureLod(oldVelocityMap, then + shift, 0.0).z;\n"
 	"    if (abs(was - v.w) > 0.05 * v.w) k = 1.0;\n"
 	"    if (k >= 1.0) { finalColor = c; return; }\n"
 	"    vec4 m = vec4(0.0);\n"
@@ -274,27 +284,43 @@ static const gchar rt_gather_fs[] =
 	"    finalColor = mix(h, c, k);\n"
 	"}\n";
 
-/* Smooths the indirect light along surfaces, never across their edges. */
+/* Smooths the indirect light along surfaces, never across their edges.  Each
+ * tap is one texel of the source, weighed by the pixel that stands for it:
+ * between texels, the filter of the source would mix two surfaces.  Where the
+ * target is finer than the source, "snap" leads to the middle of the texel a
+ * pixel is in, and the taps are weighed by how far they really are. */
 static const gchar rt_smooth_fs[] =
 	RT_FS
 	"uniform sampler2D sourceMap;\n"
 	"uniform sampler2D velocityMap;\n"
 	"uniform sampler2D normalMap;\n"
 	"uniform vec3 spread;\n"       /* a texel of the source, times the distance of the taps */
+	"uniform vec2 own;\n"          /* size of the target */
 	RT_POSITION
+	LRG_GLSL_COARSE_SHIFT
 	"void main() {\n"
-	"    float z = textureLod(velocityMap, uv, 0.0).z;\n"
-	"    vec3 n = textureLod(normalMap, uv, 0.0).xyz * 2.0 - 1.0;\n"
-	"    vec3 p = rt_position(uv, z);\n"
+	"    ivec2 pixel = ivec2(gl_FragCoord.xy);\n"
+	"    ivec2 source = textureSize(sourceMap, 0);\n"
+	"    ivec2 full = textureSize(velocityMap, 0);\n"
+	"    vec2 here = uv + lrg_coarse_shift(pixel, ivec2(own), full);\n"
+	"    ivec2 texel = lrg_coarse_texel(pixel, ivec2(own), source);\n"
+	"    vec2 snap = lrg_coarse_shift(pixel, ivec2(own), source);\n"
+	"    vec2 off_by = snap * vec2(source) / spread.z;\n"
+	"    float z = textureLod(velocityMap, here, 0.0).z;\n"
+	"    vec3 n = textureLod(normalMap, here, 0.0).xyz * 2.0 - 1.0;\n"
+	"    vec3 p = rt_position(here, z);\n"
 	"    vec4 sum = vec4(0.0);\n"
 	"    float total = 0.0;\n"
 	"    for (int y = -2; y <= 2; y++) {\n"
 	"        for (int x = -2; x <= 2; x++) {\n"
-	"            vec2 at = uv + vec2(float(x), float(y)) * spread.xy * spread.z;\n"
-	"            float zt = textureLod(velocityMap, at, 0.0).z;\n"
-	"            float off = abs(dot(rt_position(at, zt) - p, n));\n"
-	"            float w = exp(-off / (0.01 * z + 1e-4)) * exp(-0.2 * float(x * x + y * y));\n"
-	"            w *= pow(max(dot(n, textureLod(normalMap, at, 0.0).xyz * 2.0 - 1.0), 0.0), 8.0);\n"
+	"            vec2 way = vec2(float(x), float(y));\n"
+	"            vec2 at = uv + snap + way * spread.xy * spread.z;\n"
+	"            vec2 seen = at + lrg_coarse_shift(texel + ivec2(x, y) * int(spread.z + 0.5), source, full);\n"
+	"            float zt = textureLod(velocityMap, seen, 0.0).z;\n"
+	"            float off = abs(dot(rt_position(seen, zt) - p, n));\n"
+	"            way += off_by;\n"
+	"            float w = exp(-off / (0.01 * z + 1e-4)) * exp(-0.2 * dot(way, way));\n"
+	"            w *= pow(max(dot(n, textureLod(normalMap, seen, 0.0).xyz * 2.0 - 1.0), 0.0), 8.0);\n"
 	"            sum += textureLod(sourceMap, at, 0.0) * w;\n"
 	"            total += w;\n"
 	"        }\n"

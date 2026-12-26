@@ -88,6 +88,22 @@
 	"    return texelFetch(map, clamp((2 * p + 1) * full / (2 * size), ivec2(0), full - 1), 0).r;\n" \
 	"}\n"
 
+/* The same for passes that read with texture(): lrg_coarse_texel() is the
+ * texel of an image of @full that stands for texel @p of one of @size (as
+ * lrg_coarse_depth() has it, but not clamped), and lrg_coarse_shift() what to
+ * add to the middle of @p, in uv, to get to the middle of that one.  There
+ * every card reads the same texel, of the depths and of the normals.  The
+ * numerator is a whole number, so with equal sizes the shift is exactly 0
+ * and nothing changes. */
+#define LRG_GLSL_COARSE_SHIFT \
+	"ivec2 lrg_coarse_texel(ivec2 p, ivec2 size, ivec2 full) {\n" \
+	"    return ((2 * p + 1) * full + 128 * size) / (2 * size) - 64;\n"  /* rounds down for p > -64 too */ \
+	"}\n" \
+	"vec2 lrg_coarse_shift(ivec2 p, ivec2 size, ivec2 full) {\n" \
+	"    ivec2 t = lrg_coarse_texel(p, size, full);\n" \
+	"    return vec2((2 * t + 1) * size - (2 * p + 1) * full) / vec2(2 * size * full);\n" \
+	"}\n"
+
 /*
  * lrg_glsl_load_shader:
  * @vs: (nullable): vertex stage text, or NULL for raylib's default

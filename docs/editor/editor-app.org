@@ -1181,6 +1181,7 @@ Since 0.9.0 the panel also has the Tangent picker (=timeline-tangent=), Curves (
 raylib samples the mouse buttons and modifier keys once per frame, so a press and a release that both land between two frames (a touchpad tap, =xdotool=, a quick click on a slow software-GL frame) never show up as edges, and a chord typed faster than a frame (Ctrl down, S, Ctrl up) arrives without its Ctrl. Since 0.8.1 =lrg_canvas_input_poll()= (=src/ui/lrg-canvas-input.c=) handles this for every canvas, not only the editor: on the first poll on a window it chains GLFW mouse-button and key callbacks in front of raylib's (raylib's still run), counts the events between two polls, and merges them into the polled frame with =lrg_canvas_input_apply_latch()=:
 
 - a latched button press missing from =buttons_pressed= becomes a press edge, plus a release edge when the button is no longer in =buttons_down=;
+- a frame with a press or a release has the pointer where it was at that moment ([[file:../modules/ui/input-and-focus.org::#input-edge-position][why]], since 0.38.2);
 - latched key presses missing from =keys= are appended;
 - when the frame has key presses, the modifiers latched with them are added to =modifiers=;
 - a key pressed and released within the frame gets its release in =keys_released=.
@@ -1188,6 +1189,7 @@ raylib samples the mouse buttons and modifier keys once per frame, so a press an
 | API | Use |
 |-----+-----|
 | =lrg_canvas_input_latch_button (button, pressed)= | Feed a button event (other backends, tests) |
+| =lrg_canvas_input_latch_button_at (button, pressed, x, y)= | The same with the place of the pointer at that moment |
 | =lrg_canvas_input_latch_key (key, pressed, modifiers)= | Feed a key event with the modifiers reported with it |
 | =lrg_canvas_input_apply_latch (frame)= | Merge and empty the latch (=lrg_canvas_input_poll()= calls it) |
 | =lrg_canvas_input_clear_latch ()= | Forget what was latched |

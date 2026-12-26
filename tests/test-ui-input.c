@@ -1419,6 +1419,92 @@ test_scroll_adds_up (void)
 	g_assert_cmpfloat (input.wheel_y, ==, 2.0f);
 }
 
+static void
+twice_and_ten (gfloat   *x,
+               gfloat   *y,
+               gpointer  user_data)
+{
+	*x = *x * 2.0f + 10.0f;
+	*y = *y * 2.0f + 10.0f;
+}
+
+/* A frame with an edge has the pointer where it was at the edge */
+static void
+test_edge_position (void)
+{
+	const guint    left = LRG_CANVAS_BUTTON_MASK (GRL_MOUSE_BUTTON_LEFT);
+	LrgCanvasInput input;
+
+	/* let go at 20, 30, then moved on */
+	lrg_canvas_input_clear_latch ();
+	lrg_canvas_input_latch_button_at (GRL_MOUSE_BUTTON_LEFT, FALSE, 20.0f, 30.0f);
+	frame_pointer (&input, 200.0f, 300.0f);
+	input.buttons_released = left;
+	lrg_canvas_input_apply_latch (&input);
+	g_assert_cmpfloat (input.pointer_x, ==, 20.0f);
+	g_assert_cmpfloat (input.pointer_y, ==, 30.0f);
+	g_assert_cmpuint (input.buttons_pressed, ==, 0);
+
+	/* the frame after it knows nothing of that */
+	frame_pointer (&input, 200.0f, 300.0f);
+	input.buttons_released = left;
+	lrg_canvas_input_apply_latch (&input);
+	g_assert_cmpfloat (input.pointer_x, ==, 200.0f);
+
+	/* pressed, and dragged on within the frame */
+	lrg_canvas_input_latch_button_at (GRL_MOUSE_BUTTON_LEFT, TRUE, 40.0f, 50.0f);
+	frame_pointer (&input, 200.0f, 300.0f);
+	input.buttons_down = input.buttons_pressed = left;
+	lrg_canvas_input_apply_latch (&input);
+	g_assert_cmpfloat (input.pointer_x, ==, 40.0f);
+	g_assert_cmpfloat (input.pointer_y, ==, 50.0f);
+
+	/* a click within the frame is where the button went down */
+	lrg_canvas_input_latch_button_at (GRL_MOUSE_BUTTON_LEFT, TRUE, 60.0f, 70.0f);
+	lrg_canvas_input_latch_button_at (GRL_MOUSE_BUTTON_LEFT, FALSE, 61.0f, 72.0f);
+	frame_pointer (&input, 200.0f, 300.0f);
+	lrg_canvas_input_apply_latch (&input);
+	g_assert_cmpuint (input.buttons_pressed, ==, left);
+	g_assert_cmpuint (input.buttons_released, ==, left);
+	g_assert_cmpfloat (input.pointer_x, ==, 60.0f);
+	g_assert_cmpfloat (input.pointer_y, ==, 70.0f);
+
+	/* let go and pressed again: the press */
+	lrg_canvas_input_latch_button_at (GRL_MOUSE_BUTTON_LEFT, FALSE, 60.0f, 70.0f);
+	lrg_canvas_input_latch_button_at (GRL_MOUSE_BUTTON_LEFT, TRUE, 62.0f, 70.0f);
+	frame_pointer (&input, 200.0f, 300.0f);
+	input.buttons_down = left;
+	lrg_canvas_input_apply_latch (&input);
+	g_assert_cmpuint (input.buttons_pressed, ==, left);
+	g_assert_cmpuint (input.buttons_released, ==, 0);
+	g_assert_cmpfloat (input.pointer_x, ==, 62.0f);
+
+	/* without a place, a button that does not exist, a release the frame
+	 * does not have, a latch that was emptied: as the frame has it */
+	lrg_canvas_input_latch_button (GRL_MOUSE_BUTTON_LEFT, TRUE);
+	lrg_canvas_input_latch_button_at ((GrlMouseButton) 7, TRUE, 1.0f, 1.0f);
+	lrg_canvas_input_latch_button_at (GRL_MOUSE_BUTTON_RIGHT, FALSE, 1.0f, 1.0f);
+	frame_pointer (&input, 200.0f, 300.0f);
+	lrg_canvas_input_apply_latch (&input);
+	g_assert_cmpuint (input.buttons_pressed, ==, left);
+	g_assert_cmpfloat (input.pointer_x, ==, 200.0f);
+	lrg_canvas_input_latch_button_at (GRL_MOUSE_BUTTON_LEFT, FALSE, 1.0f, 1.0f);
+	lrg_canvas_input_clear_latch ();
+	frame_pointer (&input, 200.0f, 300.0f);
+	input.buttons_released = left;
+	lrg_canvas_input_apply_latch (&input);
+	g_assert_cmpfloat (input.pointer_x, ==, 200.0f);
+
+	/* mapped into the canvas as a polled position is */
+	lrg_canvas_set_default_pointer_transform (twice_and_ten, NULL);
+	lrg_canvas_input_latch_button_at (GRL_MOUSE_BUTTON_LEFT, TRUE, 5.0f, 6.0f);
+	frame_pointer (&input, 200.0f, 300.0f);
+	lrg_canvas_input_apply_latch (&input);
+	lrg_canvas_set_default_pointer_transform (NULL, NULL);
+	g_assert_cmpfloat (input.pointer_x, ==, 20.0f);
+	g_assert_cmpfloat (input.pointer_y, ==, 22.0f);
+}
+
 /* A character that came is text, whatever the frame says is held */
 static void
 test_text_with_modifiers (CanvasFixture *fixture,
@@ -1579,6 +1665,8 @@ test_layout_shortcuts (CanvasFixture *fixture,
 extern void *glfwGetCurrentContext (void);
 extern void *glfwSetMouseButtonCallback (void *window,
                                          void *callback);
+typedef void (*CursorCallback) (void *window, double x, double y);
+extern CursorCallback glfwSetCursorPosCallback (void *window, CursorCallback callback);
 
 typedef void (*KeyCallback) (void *window, int key, int scancode, int action, int mods);
 typedef void (*CharCallback) (void *window, unsigned int codepoint);
@@ -1620,6 +1708,28 @@ window_scroll (double x,
 
 	glfwSetScrollCallback (window, now);
 	now (window, x, y);
+}
+
+static void
+window_motion (double x,
+               double y)
+{
+	void          *window = glfwGetCurrentContext ();
+	CursorCallback now = glfwSetCursorPosCallback (window, NULL);
+
+	glfwSetCursorPosCallback (window, now);
+	now (window, x, y);
+}
+
+static void
+window_button (int button,
+               int action)
+{
+	void          *window = glfwGetCurrentContext ();
+	ButtonCallback now = (ButtonCallback) glfwSetMouseButtonCallback (window, NULL);
+
+	glfwSetMouseButtonCallback (window, (void *) now);
+	now (window, button, action, 0);
 }
 
 #define PRESS   (1)
@@ -1726,9 +1836,38 @@ test_input_window_events (void)
 	g_assert_cmpfloat (input.wheel_y, ==, 1.5f);
 	g_assert_cmpfloat (input.wheel_x, ==, 0.25f);
 
+	/* press, motion, release, motion: each frame has the place of its edge,
+	 * the next one that of the pointer */
+	PollInputEvents ();
+	window_motion (10.0, 11.0);
+	window_button (0, PRESS);
+	window_motion (20.0, 21.0);
+	lrg_canvas_input_poll (&input, 0.016f);
+	g_assert_cmpuint (input.buttons_pressed, ==, LRG_CANVAS_BUTTON_MASK (GRL_MOUSE_BUTTON_LEFT));
+	g_assert_cmpfloat (input.pointer_x, ==, 10.0f);
+	g_assert_cmpfloat (input.pointer_y, ==, 11.0f);
+	PollInputEvents ();
+	window_motion (30.0, 31.0);
+	window_button (0, RELEASE);
+	window_motion (40.0, 41.0);
+	lrg_canvas_input_poll (&input, 0.016f);
+	g_assert_cmpuint (input.buttons_released, ==, LRG_CANVAS_BUTTON_MASK (GRL_MOUSE_BUTTON_LEFT));
+	g_assert_cmpuint (input.buttons_pressed, ==, 0);
+	g_assert_cmpfloat (input.pointer_x, ==, 30.0f);
+	g_assert_cmpfloat (input.pointer_y, ==, 31.0f);
+	PollInputEvents ();
+	lrg_canvas_input_poll (&input, 0.016f);
+	g_assert_cmpuint (input.buttons_released, ==, 0);
+	g_assert_cmpfloat (input.pointer_x, ==, 40.0f);
+	g_assert_cmpfloat (input.pointer_y, ==, 41.0f);
+	window_button (0, PRESS);
+	lrg_canvas_input_poll (&input, 0.016f);
+
 	/* off: raylib alone again */
 	PollInputEvents ();
 	lrg_canvas_input_set_latch_enabled (FALSE);
+	window_button (0, RELEASE);
+	window_motion (50.0, 51.0);
 	window_key (KEY_B, PRESS, 0);
 	window_char ('b');
 	window_scroll (0.0, 1.0);
@@ -1736,6 +1875,8 @@ test_input_window_events (void)
 	g_assert_cmpuint (input.n_events, ==, 0);
 	g_assert_cmpuint (input.n_chars, ==, 1);
 	g_assert_cmpfloat (input.wheel_y, ==, 1.0f);
+	g_assert_cmpuint (input.buttons_released, ==, LRG_CANVAS_BUTTON_MASK (GRL_MOUSE_BUTTON_LEFT));
+	g_assert_cmpfloat (input.pointer_x, ==, 50.0f);
 	lrg_canvas_input_set_latch_enabled (TRUE);
 	CloseWindow ();
 	lrg_canvas_input_detach_latch ();
@@ -1796,6 +1937,7 @@ main (int   argc,
     g_test_init (&argc, &argv, NULL);
 	g_test_add_func ("/ui/input/reopened-window", test_input_reopened_window);
 	g_test_add_func ("/ui/input/window-events", test_input_window_events);
+	g_test_add_func ("/ui/input/edge-position", test_edge_position);
 	g_test_add_func ("/ui/input/order/modifiers", test_event_modifiers);
 	g_test_add_func ("/ui/input/order/remove", test_remove_event);
 	g_test_add_func ("/ui/input/scroll-adds-up", test_scroll_adds_up);

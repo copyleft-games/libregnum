@@ -153,8 +153,15 @@ lrg_mmo_holdings_issue (LrgMmoHoldings  *self,
  * anyone), "rent" x, "period" x (seconds), "periods" u (the term),
  * "settled" u (periods charged so far, paid or not), "starts" x,
  * "paid-until" x, "deposit" x, "arrears" u (unpaid periods in a row),
- * "owed" x (unpaid rent), "earned" x (rent the owner received).  A missing
- * deed fails with %G_IO_ERROR_NOT_FOUND.
+ * "owed" x (unpaid rent), "earned" x (rent the owner received) and, since
+ * 0.38.2, "terms" s: opaque text that stands for what a buyer would get, for
+ * lrg_mmo_holdings_buy_seen().  It changes with the owner and with the lease
+ * that binds the deed (whether there is one, its tenant, rent, period, term,
+ * start and deposit); not when rent is settled or left unpaid, nor with the
+ * sale offer or a lease that is only offered.  "lease-terms" s (since 0.38.2)
+ * is the same for a tenant, for lrg_mmo_holdings_take_lease_seen(): it
+ * stands for the deed and the lease that is offered, and is empty when none
+ * is.  A missing deed fails with %G_IO_ERROR_NOT_FOUND.
  *
  * Returns: (transfer full) (nullable): an a{sv} dictionary
  */
@@ -249,6 +256,13 @@ lrg_mmo_holdings_cancel_sale (LrgMmoHoldings  *self,
  * carries over, unless the buyer is the tenant; a lease the seller offered
  * and nobody took is withdrawn.
  *
+ * Only the price is compared with what the buyer agreed to: a seller who
+ * cancels the sale, leases the deed to a friend for next to nothing and
+ * offers it again at the same price just before the buyer confirms sells a
+ * deed bound to that lease.  Nothing in the deed tells this from an honest
+ * sale of a leased one, so where a person confirms what it was shown, use
+ * lrg_mmo_holdings_buy_seen().
+ *
  * Returns: whether bought (or an identical retry)
  */
 LRG_AVAILABLE_IN_ALL
@@ -261,6 +275,46 @@ lrg_mmo_holdings_buy (LrgMmoHoldings  *self,
                       const gchar     *fee_account,
                       const gchar     *operation,
                       GError         **error);
+
+/**
+ * lrg_mmo_holdings_buy_seen:
+ * @self: the service
+ * @actor: the authenticated buyer
+ * @deed: deed ID
+ * @price: the price the buyer agreed to; it must equal the asking price
+ * @terms: the "terms" of lrg_mmo_holdings_get_deed() that came with what
+ *   the buyer was shown; the client sends them back with its purchase
+ * @cut_permille: the host's fee in per mille of @price (0 .. 1000)
+ * @fee_account: (nullable): the account the fee goes to; required with a
+ *   positive cut
+ * @operation: unique durable operation ID
+ * @error: (nullable): return location for an error
+ *
+ * lrg_mmo_holdings_buy() of the deed as the buyer saw it: when its owner or
+ * the lease that binds it changed since, the purchase fails with
+ * %G_IO_ERROR_PERMISSION_DENIED and nothing moves; show the deed again and
+ * ask again.  Rent settled meanwhile does not refuse it.  The comparison and
+ * the purchase are one transaction.
+ *
+ * Missing @terms fail with %G_IO_ERROR_INVALID_ARGUMENT.  They belong to the
+ * intent of @operation: a retry passes the same ones, not those of the deed
+ * it owns by then.
+ *
+ * Returns: whether bought (or an identical retry)
+ *
+ * Since: 0.38.2
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean
+lrg_mmo_holdings_buy_seen (LrgMmoHoldings  *self,
+                           const gchar     *actor,
+                           const gchar     *deed,
+                           gint64           price,
+                           const gchar     *terms,
+                           guint            cut_permille,
+                           const gchar     *fee_account,
+                           const gchar     *operation,
+                           GError         **error);
 
 /**
  * lrg_mmo_holdings_offer_lease:
@@ -306,6 +360,11 @@ lrg_mmo_holdings_offer_lease (LrgMmoHoldings  *self,
  * and the deposit into escrow, in one transaction. An offer cannot be taken
  * while the deed is for sale (%G_IO_ERROR_PERMISSION_DENIED).
  *
+ * Only the rent is compared with what the tenant agreed to: an owner can
+ * offer the lease again at the same rent with a higher deposit, a shorter
+ * period or a longer term just before the tenant confirms. Where a person
+ * confirms what it was shown, use lrg_mmo_holdings_take_lease_seen().
+ *
  * Returns: whether leased (or an identical retry)
  */
 LRG_AVAILABLE_IN_ALL
@@ -316,6 +375,39 @@ lrg_mmo_holdings_take_lease (LrgMmoHoldings  *self,
                              gint64           rent,
                              const gchar     *operation,
                              GError         **error);
+
+/**
+ * lrg_mmo_holdings_take_lease_seen:
+ * @self: the service
+ * @actor: the authenticated tenant (not the owner)
+ * @deed: deed ID with an offered lease
+ * @rent: the rent the tenant agreed to (must equal the offer's)
+ * @terms: the "lease-terms" of lrg_mmo_holdings_get_deed() that came with
+ *   what the tenant was shown
+ * @operation: unique durable operation ID
+ * @error: (nullable): return location for an error
+ *
+ * lrg_mmo_holdings_take_lease() of the lease as the tenant saw it: when the
+ * owner, the deposit, the period, the term or whom it is offered to changed
+ * since, it fails with %G_IO_ERROR_PERMISSION_DENIED and nothing moves. The
+ * comparison and the lease are one transaction.
+ *
+ * Missing @terms fail with %G_IO_ERROR_INVALID_ARGUMENT. They belong to the
+ * intent of @operation: a retry passes the same ones.
+ *
+ * Returns: whether leased (or an identical retry)
+ *
+ * Since: 0.38.2
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean
+lrg_mmo_holdings_take_lease_seen (LrgMmoHoldings  *self,
+                                  const gchar     *actor,
+                                  const gchar     *deed,
+                                  gint64           rent,
+                                  const gchar     *terms,
+                                  const gchar     *operation,
+                                  GError         **error);
 
 /**
  * lrg_mmo_holdings_collect:

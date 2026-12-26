@@ -1494,6 +1494,7 @@ _lrg_realtime_screen (LrgRealtime     *self,
 		set_vec4 (p, "search", (gfloat) Q (OCCLUSION_RADIUS), (gfloat) Q (OCCLUSION_RADIUS) * 0.5f,
 		          bounce ? (gfloat) Q (INDIRECT_LIGHT) : 0.0f, (gfloat) Q (OCCLUSION_INTENSITY));
 		set_vec4 (p, "counts", (gfloat) Q (INDIRECT_SAMPLES), 8.0f, (gfloat) noise, (gfloat) gh);
+		set_vec2 (p, "own", (gfloat) gw, (gfloat) gh);
 		set_texture (p, "velocityMap", 0, velocity);
 		set_texture (p, "normalMap", 1, normals);
 		set_texture (p, "colorMap", 2, bounce ? v->picture[1 - v->now].tex : rlGetTextureIdDefault ());
@@ -1527,6 +1528,7 @@ _lrg_realtime_screen (LrgRealtime     *self,
 
 			rlSetUniform (loc (p, "spread"), spread, RL_SHADER_UNIFORM_VEC3, 1);
 		}
+		set_vec2 (p, "own", (gfloat) gw, (gfloat) gh);
 		set_texture (p, "sourceMap", 0, source->tex);
 		set_texture (p, "velocityMap", 1, velocity);
 		set_texture (p, "normalMap", 2, normals);
@@ -1539,6 +1541,7 @@ _lrg_realtime_screen (LrgRealtime     *self,
 
 			rlSetUniform (loc (p, "spread"), spread, RL_SHADER_UNIFORM_VEC3, 1);
 		}
+		set_vec2 (p, "own", (gfloat) w, (gfloat) h);
 		set_texture (p, "sourceMap", 0, self->smooth[0].tex);
 		set_texture (p, "velocityMap", 1, velocity);
 		set_texture (p, "normalMap", 2, normals);

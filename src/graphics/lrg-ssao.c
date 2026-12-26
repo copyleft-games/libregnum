@@ -33,7 +33,9 @@
 #include "graphics/lrg-glsl-private.h"
 
 /* shared fragment-shader prelude: raylib's default vertex shader feeds
- * these; the passes work from gl_FragCoord instead */
+ * these; the passes work from gl_FragCoord instead.  At half resolution the
+ * middle of a texel is a corner of four depths: depth_shift() goes to the
+ * middle of the one that stands for it, the same in both passes */
 #define PASS_PRELUDE \
 	LRG_GLSL_HEADER \
 	"in vec2 fragTexCoord;\n" \
@@ -47,7 +49,9 @@
 	"    float d = texture(ssaoDepth, uv).r;\n" \
 	"    vec4 v = ssaoInvProj * vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);\n" \
 	"    return v.xyz / v.w;\n" \
-	"}\n"
+	"}\n" \
+	LRG_GLSL_COARSE_SHIFT \
+	"vec2 depth_shift(ivec2 p) { return lrg_coarse_shift(p, ivec2(ssaoSize.xy), ivec2(ssaoSize.zw)); }\n"
 
 /*
  * Occlusion pass.  ssaoParams = (radius, bias, intensity, power);
@@ -74,7 +78,7 @@ static const gchar ao_fs[] =
 	"    return len > 0.0 ? n / len : vec3(0.0, 0.0, 1.0);\n"
 	"}\n"
 	"void main() {\n"
-	"    vec2 uv = gl_FragCoord.xy / ssaoSize.xy;\n"
+	"    vec2 uv = gl_FragCoord.xy / ssaoSize.xy + depth_shift(ivec2(gl_FragCoord.xy));\n"
 	"    if (texture(ssaoDepth, uv).r >= 1.0) { finalColor = vec4(1.0); return; }\n"
 	"    vec3 p = view_pos(uv);\n"
 	"    vec3 n = ssaoUseNormals == 1 ? normalize(texture(ssaoNormals, uv).xyz * 2.0 - 1.0)\n"
@@ -112,13 +116,14 @@ static const gchar blur_fs[] =
 	"void main() {\n"
 	"    vec2 texel = 1.0 / ssaoSize.xy;\n"
 	"    vec2 base = floor(gl_FragCoord.xy);\n"
-	"    float zc = view_pos(gl_FragCoord.xy * texel).z;\n"
+	"    ivec2 p = ivec2(gl_FragCoord.xy);\n"
+	"    float zc = view_pos(gl_FragCoord.xy * texel + depth_shift(p)).z;\n"
 	"    float sum = 0.0;\n"
 	"    float wsum = 0.0;\n"
 	"    for (int y = -2; y < 2; y++) {\n"
 	"        for (int x = -2; x < 2; x++) {\n"
 	"            vec2 uv = (base + vec2(float(x), float(y)) + 0.5) * texel;\n"
-	"            float w = max(1.0 - abs(view_pos(uv).z - zc) / max(ssaoParams.x, 1e-4), 0.0);\n"
+	"            float w = max(1.0 - abs(view_pos(uv + depth_shift(p + ivec2(x, y))).z - zc) / max(ssaoParams.x, 1e-4), 0.0);\n"
 	"            if (x == 0 && y == 0) w = 1.0;\n"
 	"            sum += texture(ssaoInput, uv).r * w;\n"
 	"            wsum += w;\n"

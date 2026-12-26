@@ -442,6 +442,167 @@ static const gchar hook_vs[] =
 	"uniform mat4 mvp;\n"
 	"void main() { gl_Position = mvp * vec4(vertexPosition, 1.0); }\n";
 
+/* Whether the pixel at @i along the axis shows a plate: its edges are at even
+ * and at odd pixels, and at an odd one a texel of half the resolution has a
+ * pixel of the plate and one of the wall behind it. */
+static gboolean
+is_near (gint i)
+{
+	return (i >= 20 && i < 41) || (i >= 61 && i < 90);
+}
+
+/* Not a power of two: the middle of a texel is no exact number then, and
+ * rounds to one side or the other. */
+#define EDGE_SIZE (150)
+
+/* the edge between the pixels @i - 1 and @i, 4 away */
+static gfloat
+edge_at (gint i)
+{
+	return ((gfloat) i - EDGE_SIZE / 2) * 4.0f / EDGE_SIZE;
+}
+
+/* two plates before a wall with ridges across them (@axis: upright or level
+ * edges) */
+typedef struct
+{
+	GrlModel *cube;
+	guint     axis;
+} EdgeScene;
+
+static void
+edge_box (LrgDepthPrepass *prepass,
+          EdgeScene       *scene,
+          gfloat           from,
+          gfloat           to,
+          gfloat           across_from,
+          gfloat           across_to,
+          gfloat           z)
+{
+	const guint a = scene->axis, b = 1 - scene->axis;
+	gfloat      m[16];
+
+	lrg_math3d_identity (m);
+	m[a * 5] = to - from;
+	m[b * 5] = across_to - across_from;
+	m[10] = 0.01f;
+	m[12 + a] = 0.5f * (from + to);
+	m[12 + b] = 0.5f * (across_from + across_to);
+	m[14] = z - 0.005f;
+	lrg_depth_prepass_draw_model (prepass, scene->cube, m);
+}
+
+static void
+draw_edges (LrgDepthPrepass *prepass,
+            GrlShader       *shader,
+            gpointer         user_data)
+{
+	EdgeScene *scene = user_data;
+	gint       i;
+
+	(void) shader;
+	edge_box (prepass, scene, edge_at (20), edge_at (41), -3.0f, 3.0f, -4.0f);
+	edge_box (prepass, scene, edge_at (61), edge_at (90), -3.0f, 3.0f, -4.0f);
+	edge_box (prepass, scene, -6.0f, 6.0f, -6.0f, 6.0f, -8.0f);
+	for (i = -12; i < 12; i++)
+		edge_box (prepass, scene, -6.0f, 6.0f, (gfloat) i * 0.5f, (gfloat) i * 0.5f + 0.25f, -7.7f);
+}
+
+/* Occlusion of half the resolution keeps to the edges of things: a plate far
+ * before a wall is open up to its last texel, however dark the wall is behind
+ * it, and a texel on an edge belongs to the same side on every card.  (Both
+ * passes asked for a depth where four pixels meet; an Intel Arc and llvmpipe
+ * answer with different ones, and nothing made both passes get the same.) */
+static void
+test_ssao_edges (void)
+{
+	guint round;
+
+	if (!graphics_available)
+	{
+		g_test_skip ("No display available (headless environment)");
+		return;
+	}
+	/* upright and level edges, with normals and with those of the depths */
+	for (round = 0; round < 4; round++)
+	{
+		g_autoptr(LrgDepthPrepass) prepass = lrg_depth_prepass_new (EDGE_SIZE, EDGE_SIZE);
+		g_autoptr(LrgCamera3D)     camera = lrg_camera3d_new ();
+		g_autoptr(LrgSsao)         ssao = lrg_ssao_new ();
+		g_autoptr(GrlMesh)         mesh = NULL;
+		g_autoptr(GrlModel)        cube = NULL;
+		g_autofree gchar          *full = NULL;
+		EdgeScene                  scene;
+		guint8                    *px[2];
+		gint                       worst = 255, wall = 255, apart = 0;
+		gint                       i, j;
+
+		if (lrg_depth_prepass_get_shader (prepass) == NULL)
+		{
+			g_test_skip ("GLSL 330 unavailable");
+			return;
+		}
+		mesh = grl_mesh_new_cube (1.0f, 1.0f, 1.0f);
+		cube = grl_model_new_from_mesh (mesh);
+		scene.cube = cube;
+		scene.axis = round % 2;
+		lrg_depth_prepass_set_normals (prepass, round < 2);
+		lrg_camera3d_set_position_xyz (camera, 0.0f, 0.0f, 0.0f);
+		lrg_camera3d_set_target_xyz (camera, 0.0f, 0.0f, -1.0f);
+		lrg_camera3d_set_up_xyz (camera, 0.0f, 1.0f, 0.0f);
+		lrg_camera3d_set_fovy (camera, 53.130102f);
+		g_assert_true (lrg_depth_prepass_record (prepass, LRG_CAMERA (camera), draw_edges, &scene));
+		lrg_ssao_set_radius (ssao, 0.5f);
+		lrg_ssao_set_intensity (ssao, 1.5f);
+		lrg_ssao_set_kernel_size (ssao, 32);
+
+		/* what the occlusion pass gave, then blurred */
+		g_assert_true (lrg_ssao_get_half_resolution (ssao));
+		for (i = 0; i < 2; i++)
+		{
+			lrg_ssao_set_blur (ssao, i == 1);
+			g_assert_true (lrg_ssao_render (ssao, prepass));
+			px[i] = rlReadTexturePixels (lrg_ssao_get_texture_id (ssao), EDGE_SIZE / 2, EDGE_SIZE / 2,
+			                             RL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+			g_assert_nonnull (px[i]);
+		}
+		for (j = 0; j < EDGE_SIZE / 2; j++)
+			for (i = 0; i < EDGE_SIZE / 2; i++)
+			{
+				const gint at = 4 * (j * EDGE_SIZE / 2 + i);
+				const gint along = scene.axis == 0 ? i : j;
+
+				/* 2 along + 1 is the pixel that stands for the texel */
+				if (is_near (2 * along + 1))
+				{
+					worst = MIN (worst, MIN (px[0][at], px[1][at]));
+					/* open for the one pass, and the other mixed the wall in */
+					if (px[0][at] == 255)
+						apart = MAX (apart, 255 - px[1][at]);
+				}
+				else
+					wall = MIN (wall, px[1][at]);
+			}
+		RL_FREE (px[0]);
+		RL_FREE (px[1]);
+
+		/* the full resolution, for comparing one version with another */
+		lrg_ssao_set_half_resolution (ssao, FALSE);
+		g_assert_true (lrg_ssao_render (ssao, prepass));
+		px[0] = rlReadTexturePixels (lrg_ssao_get_texture_id (ssao), EDGE_SIZE, EDGE_SIZE, RL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+		g_assert_nonnull (px[0]);
+		full = g_compute_checksum_for_data (G_CHECKSUM_MD5, px[0], EDGE_SIZE * EDGE_SIZE * 4);
+		RL_FREE (px[0]);
+		g_test_message ("%s edges, normals %d: plates %d or more of 255, passes apart by %d, the wall down to %d; full resolution %s",
+		                scene.axis == 0 ? "upright" : "level", round < 2, worst, apart, wall, full);
+
+		lrg_ssao_release (ssao);
+		lrg_depth_prepass_release (prepass);
+		g_assert_cmpint (wall, <, 200);
+		g_assert_cmpint (worst, >=, 252);
+	}
+}
+
 static void
 draw_with_shader (GrlModel     *model,
                   Shader        shader,
@@ -637,6 +798,7 @@ main (int   argc,
 	g_test_add_func ("/ssao/crease-normals", test_ssao_crease_normals);
 	g_test_add_func ("/ssao/crease-depth-normals", test_ssao_crease_depth_normals);
 	g_test_add_func ("/ssao/crease-half-blur", test_ssao_crease_half_blur);
+	g_test_add_func ("/ssao/edges", test_ssao_edges);
 	g_test_add_func ("/ssao/hook", test_ssao_hook);
 	g_test_add_func ("/ssao/reused-id", test_ssao_reused_id);
 
