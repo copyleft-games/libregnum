@@ -103,6 +103,8 @@ struct _LrgFleshComponent
 	SkinLevel           levels[LRG_PERSON_LEVELS];
 	gfloat             *palette;
 	PersonSkin         *ground;      /* what cloth and hair lie on; NULL until something does */
+	PersonSkin         *ready;       /* the same, made when there was a cloth anywhere: that takes long */
+	gboolean            looked;
 	gdouble             posed_at;    /* s of the steps of the level, when that was last posed */
 	gdouble             beds_at;     /* s, when it was last asked what is soft there */
 	gboolean            carries;     /* the cloth that is about to step */
@@ -272,6 +274,8 @@ drop_flesh (LrgFleshComponent *self)
 	if (people != NULL)
 		(void) g_ptr_array_remove (people, self);
 	g_clear_pointer (&self->ground, _lrg_person_skin_free);
+	g_clear_pointer (&self->ready, _lrg_person_skin_free);
+	self->looked = FALSE;
 	if (self->person != NULL)
 	{
 		LrgSkinnedModelComponent *drawn = _lrg_person_component_get_model (self->person);
@@ -483,7 +487,7 @@ ensure_ground (LrgFleshComponent *self)
 
 	if (self->ground != NULL || who == NULL || self->flesh == NULL || !read_palette (self, &n))
 		return self->ground;
-	self->ground = _lrg_person_skin_new (who, self->flesh, self->swell);
+	self->ground = self->ready != NULL ? g_steal_pointer (&self->ready) : _lrg_person_skin_new (who, self->flesh, self->swell);
 	if (self->ground != NULL)
 	{
 		guint              n_points = 0;
@@ -634,6 +638,12 @@ _lrg_flesh_component_hold_cloth (LrgWorld3D *world,
 		/* nobody is longer than this from the hips on */
 		for (k = 0; k < 3 && is_near; k++)
 			is_near = (&root.position_x)[k] > low[k] - 2.2f && (&root.position_x)[k] < high[k] + 2.2f;
+		/* not when it comes near, in the middle of a game */
+		if (self->ground == NULL && self->ready == NULL && !self->looked && self->flesh != NULL && self->person != NULL && lrg_person_component_get_person (self->person) != NULL)
+		{
+			self->ready = _lrg_person_skin_new (lrg_person_component_get_person (self->person), self->flesh, self->swell);
+			self->looked = TRUE;
+		}
 		if (is_near && ensure_ground (self) != NULL && self->beds_at != lrg_world3d_get_fixed_time (world))
 			find_beds (self);
 		self->carries = is_near && self->ground != NULL &&

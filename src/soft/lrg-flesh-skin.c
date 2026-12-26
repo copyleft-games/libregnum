@@ -13,6 +13,7 @@
 #include <math.h>
 #include <string.h>
 
+#include "../scene/lrg-texel-map-private.h"
 #include "lrg-flesh-private.h"
 
 /* by the distance of two columns: where a place still goes with the nearest one, and where
@@ -27,16 +28,27 @@ between (gfloat x)
 	return x * x * (3.0f - 2.0f * x);
 }
 
-void
-_lrg_flesh_bind (LrgFlesh     *self,
-                 const gfloat *rest,
-                 guint         n,
-                 gint16       *who,
-                 gfloat       *share)
+typedef struct
 {
-	guint v, i, j, k;
+	LrgFlesh     *self;
+	const gfloat *rest;
+	gint16       *who;
+	gfloat       *share;
+} Binding;
 
-	for (v = 0; v < n; v++)
+static void
+bind_range (gsize    first,
+            gsize    last,
+            gpointer data)
+{
+	const Binding *it = data;
+	LrgFlesh      *self = it->self;
+	const gfloat  *rest = it->rest;
+	gint16        *who = it->who;
+	gfloat        *share = it->share;
+	guint          v, i, j, k;
+
+	for (v = (guint) first; v < last; v++)
 	{
 		const gfloat *p = rest + 3 * v;
 		gfloat        far[4] = { G_MAXFLOAT, G_MAXFLOAT, G_MAXFLOAT, G_MAXFLOAT };
@@ -84,6 +96,19 @@ _lrg_flesh_bind (LrgFlesh     *self,
 		for (j = 0; j < 4; j++)
 			share[4 * v + j] *= sum > 0.0f ? all / sum : 0.0f;
 	}
+}
+
+void
+_lrg_flesh_bind (LrgFlesh     *self,
+                 const gfloat *rest,
+                 guint         n,
+                 gint16       *who,
+                 gfloat       *share)
+{
+	Binding job = { self, rest, who, share };
+
+	/* each place for itself: the same on any number of threads */
+	_lrg_parallel_for (n, 1024, MIN (g_get_num_processors (), 8u), bind_range, &job);
 }
 
 void
