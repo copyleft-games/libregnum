@@ -1318,7 +1318,6 @@ test_level_was_limp (void)
 	Level         level;
 
 	level_begin (&level, FALSE);
-	g_object_ref_sink (walks);
 	lrg_entity3d_add_component (level.entity, walks);
 	level_wait (&level, 0.1);
 	g_assert_true (lrg_component_get_enabled (walks));
@@ -1470,13 +1469,16 @@ test_level_upright (void)
 			/* and something with a weight in the same world, as in every level that knows
 			 * its friction: what bears is then solved in another way */
 			g_autoptr(LrgEntity3D) block = lrg_entity3d_new ();
+			g_autoptr(LrgRigidBodyComponent) stays = lrg_rigid_body_component_new (LRG_DYNAMICS_BODY_STATIC);
+			g_autoptr(LrgColliderComponent3D) box = lrg_collider_component3d_new_box (0.5f, 0.5f, 0.5f);
+			g_autoptr(LrgWeightComponent) oak = lrg_weight_component_new ("oak");
 			const gfloat           away[3] = { 9.0f, 0.5f, 9.0f };
 
 			lrg_substance_parts_set (lrg_substance_parts_get_default (), "friction", LRG_SUBSTANCE_SWITCH_ON);
 			lrg_entity3d_set_position (block, away);
-			lrg_entity3d_add_component (block, LRG_COMPONENT (lrg_rigid_body_component_new (LRG_DYNAMICS_BODY_STATIC)));
-			lrg_entity3d_add_component (block, LRG_COMPONENT (lrg_collider_component3d_new_box (0.5f, 0.5f, 0.5f)));
-			lrg_entity3d_add_component (block, LRG_COMPONENT (lrg_weight_component_new ("oak")));
+			lrg_entity3d_add_component (block, LRG_COMPONENT (stays));
+			lrg_entity3d_add_component (block, LRG_COMPONENT (box));
+			lrg_entity3d_add_component (block, LRG_COMPONENT (oak));
 			lrg_world3d_add_entity (level.world, block);
 			g_assert_true (lrg_touches_set_body_layers (lrg_touches_get (level.physics), level.ground, layers, 293.15, 0.0, 0.0));
 		}
