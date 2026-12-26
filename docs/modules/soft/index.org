@@ -190,7 +190,8 @@ In a level, =lrg_soft_world_get_for_level()= is the world that all share: what i
 2. A frame is cut into substeps (4 at first). In each, all unknowns that touch are one system: 6 for a node of a rod, 3 for a corner of a cage, 6 for a rigid body. Backward differences of second order (BDF2) keep a swing going; a step of implicit Euler follows whatever jumps, and is taken as long as something touches: [[#soft-touch][why]].
 3. A strand is solved exactly, as a chain, and with it the bodies that hold it or that it touches: no rounds. Soft bodies are cages of cubes that carry their mesh, and are solved by conjugate gradients, 60 rounds at most. The turns of both are solved again until what touches is settled, up to 16 times for strands and 6 for bodies. Each step of a strand that is whipped about has to lower its energy, or it is taken shorter, and it goes on (up to 60 times, seldom) until what is left is less than a hundred thousandth of what it moves with: hair that is left half way gets faster by itself.
 4. Bodies get the impulse that takes them where the solver had them, and the rest of it after the step of the dynamics world: momentum is kept to rounding.
-5. While something strikes, or a pressed body springs back, there are more substeps, one for each 1.2 radians of its lowest swing, up to 48; and never fewer than a stiff cage needs to be safe. What has not moved for half a second sleeps until it is touched.
+5. While something strikes, or a pressed body springs back, there are more substeps, one for each 1.2 radians of its lowest swing, up to 48; and never fewer than a stiff cage needs to be safe. What has not moved for half a second sleeps until something wakes it: a touch, a push, a load that is taken off or gets heavier, another gravity, water, warmth, or cloth and rope on it. What lies on it sleeps and wakes with it.
+6. All that acts on a cube is put into one matrix of 24 by 24 for each turn of the solution, and the parts of a limp body are solved out one after the other from the ends of the limbs inwards. Two soft things are solved together only when they can meet within the frame.
 
 =examples/springs= shows bars, coils, blocks, a cushion, a pressed ball and a hundred strands, with their numbers.
 
@@ -208,7 +209,7 @@ A push may take energy, never make some. It did: a rod that fell flat left the f
 - A place that is inside knows the cube it is in, and one outside the nearest. What came in from above leaves above.
 - What comes fast is looked for where it will be.
 
-*Known and left:* limbs that hit a mattress are 16 to 20 mm deep in it for some hundredths of a second. Two soft balls that meet off their middles lose or win half a per cent of their spin, by some countings two; that comes from within them and not from the touch. With cubes as large as a quarter of a ball, touches are few. A steel rope of 17 kg squashes a pillow to the floor and is thrown about there.
+*Known and left:* limbs that hit a mattress are 16 to 20 mm deep in it for some hundredths of a second. Two soft balls that meet off their middles lose or win half a per cent of their spin, by some countings two; that comes from within them and not from the touch. With cubes as large as a quarter of a ball, touches are few. A steel rope of 17 kg on a pillow creeps, and in some placings is thrown about with up to 22 J that nobody gave it: rope and pillow learn of each other a frame late. A ball that went through jelly down to the table rattles there with 2 to 4 cm/s in some placings, for the same reason: the push of the table is worked out by others.
 
 ** What goes into jelly
 :PROPERTIES:
@@ -326,6 +327,16 @@ In frames of 1/60 s in which everything moves, by the clock, on a laptop with 16
 | one of foam, 75 kg | 8 ms; 7 ms | |
 | an air bed of 360, 75 kg | 13 ms; 6 ms | |
 
+Those were taken before the solver was made faster, and are too high now. [[file:../../../examples/softspeed.c][=softspeed=]] measures levels: by the clock, on the level's own thread, on all, and in instructions, which other work on the machine does not change. In frames of 1/60 s, drawn, beside other work (load 6 to 8); ms are those of the level's own thread:
+
+| Level | Mean, M instructions, before | now | Worst second, ms, before | now | Last second, ms, before | now |
+|-------+------------------------------+-----+--------------------------+-----+-------------------------+-----|
+| =first.rlevel=: a bed, a pillow, somebody with hair | 78 | 40 | 8.9 | 5.8 | 5.2 | 0.8 |
+| =jelly.rlevel=: four blocks of 245 cubes | 474 | 225 | 20 | 14 | 6.8 | 2.3 |
+| =skin.rlevel=: a sheet over somebody | 158 | 89 | 14.1 | 9.3 | 13.0 | 9.3 |
+
+A frame in which a ball strikes a block of jelly still takes over 100 ms by the clock.
+
 Making a cushion takes 7 to 12 ms once, a mattress some 45. Beds are for a few at a time: what sleeps costs nothing, and =cell= makes them coarser. All that touches is one island, and an island is worked on by one thread: a heap of cushions gains nothing by threads. The result is the same to the bit on any number of them.
 
 ** Where it is off
@@ -356,7 +367,11 @@ Making a cushion takes 7 to 12 ms once, a mattress some 45. Beds are for a few a
 | where foam is as dense as it gets | (1 - porosity) / 0.6 | after Ashby 2006 |
 | how wire gets harder beyond where it yields | evenly up to =tensile-strength= at =strain-at-break= | guess: real curves rise fast at first |
 | firmness of a contact | 30 times | chosen, so that it is stable at 60 Hz |
-| when something rests | slower than 12 mm/s, within 0.3 mm, for 30 steps | chosen |
+| when something rests | slower than 12 mm/s, within 0.6 mm, for 30 steps | chosen: a pillow on a mattress rocks by 0.1 mm for ever |
+| how closely slow things with a cover are solved | 1e-9 in place of 1e-5 of the first error (squared), below 0.25 m/s | chosen: what was left over pushed the corners of a pillow with 0.15 m/s, for ever |
+| the same for what something stuck in | 1e-7, below 0.03 m/s | chosen |
+| two soft things may meet in a frame | within 1.5 times the way that the place goes, and a tenth of how far the fastest place does | chosen; what comes nearer all the same is found a frame later |
+| something stands in jelly | slower than 1 cm/s for 0.1 s: then friction holds it | chosen; while it goes in only what it tears does |
 | substeps while something strikes or springs back | one for each 1.2 rad | fitted to the bounce of a rubber ball that no longer changes |
 | damping | the loss factor at the pace that it swings with now | by the energy in it |
 | springs in a step with a touch push from its beginning by | a third, 0.45 in a blow | chosen; at most a half is safe |
@@ -364,7 +379,7 @@ Making a cushion takes 7 to 12 ms once, a mattress some 45. Beds are for a few a
 | loss of a step goes back as far as the motion is a common one | all from two thirds on | chosen |
 | free share and loss of a thrown ball's skin | 0.22 and 1.6 | *a fit* to four basketballs: bounces of 0.56 to 0.91 against 0.58 to 0.87 measured |
 | work of breaking a jelly's skin | 320 times the stiffness for each m3 of the ball | fitted, see [[#soft-tears][jelly]] |
-| substeps of what sags under its own weight and loses little | 8 at least | measured: with 4 jelly wobbles twice as long; the cause is not known |
+| substeps of what sags under its own weight and loses little | 8 at least, until it moves by less than 0.03 m/s | measured: with 4 jelly wobbles twice as long; the cause is not known |
 
 ** Whoever goes on
 :PROPERTIES:

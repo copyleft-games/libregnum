@@ -489,11 +489,12 @@ test_wakes (void)
 			now[0] -= crate[0];
 			now[1] -= crate[1];
 		}
+		/* (a ball has to fall first, and what is wet is told to the pillow twice a second) */
 		/* the load, or its top without one: it bulges beside a load that presses harder */
 		went = ways[i].loaded && ways[i].act != wake_unload ? now[1] : top[1] - high;
 		g_test_message ("%s: asleep after frame %d, woke in frame %d; its top goes by %.2f mm, the crate by %.2f aside and %.2f up",
 		                ways[i].name, slept, woke, 1e3 * (top[1] - high), 1e3 * now[0], 1e3 * now[1]);
-		if (slept < 0 || (ways[i].wakes ? woke < 0 || woke > (ways[i].act == wake_touch ? 30 : 2) : woke >= 0 || fabs (top[1] - high) > 5e-4 || fabsf (now[1]) > 5e-4f) ||
+		if (slept < 0 || (ways[i].wakes ? woke < 0 || woke > (ways[i].act == wake_touch || ways[i].act == wake_water ? 30 : 2) : woke >= 0 || fabs (top[1] - high) > 5e-4 || fabsf (now[1]) > 5e-4f) ||
 		    (ways[i].up > 0.0 && !(went > ways[i].up)) || (ways[i].up < 0.0 && !(went < ways[i].up)) ||
 		    (ways[i].act == wake_push && !(now[0] > 0.002f)))
 		{
