@@ -67,6 +67,8 @@ typedef struct
 G_GNUC_INTERNAL const SoftTold * _lrg_rod_component_told       (void);
 G_GNUC_INTERNAL const SoftTold * _lrg_spring_component_told    (void);
 G_GNUC_INTERNAL const SoftTold * _lrg_soft_body_component_told (void);
+G_GNUC_INTERNAL const SoftTold * _lrg_cushion_component_told   (void);
+G_GNUC_INTERNAL const SoftTold * _lrg_inflatable_component_told (void);
 
 /* ==== lrg-soft-rods.c ==== */
 

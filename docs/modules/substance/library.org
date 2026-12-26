@@ -17,6 +17,7 @@ Of some 2000 numbers in the files three in five have a source, the others are gu
 | /metal/ | | | | | |
 | =aluminium= | 2700 | 69 | 310 | 29 | 167 |
 | =armour-steel= | 7850 | 210 | 1.17e+03 | 120 | 53.3 |
+| =bolt-steel= | 7810 | 193 | 800 | 20 | 43 |
 | =brass= | 8530 | 113 | 427 | 58 | 120 |
 | =bronze= | 8770 | 108 | 305 | 57 | 71 |
 | =cast-iron= | 7200 | 110 | 250 | 17 | 52 |
@@ -30,13 +31,17 @@ Of some 2000 numbers in the files three in five have a source, the others are gu
 | =lead= | 1.134e+04 | 14 | 18 | 10 | 35 |
 | =magnesium= | 1738 | 45 | 205 | 15 | 156 |
 | =mild-steel= | 7850 | 210 | 360 | 140 | 53.3 |
+| =nail-wire= | 7850 | 210 | 600 | 140 | 53.3 |
 | =nickel= | 8890 | 200 | 462 | 125 | 70 |
 | =pure-aluminium= | 2710 | 71 | 125 | 35 | 222 |
+| =rivet-steel= | 7850 | 210 | 400 | 140 | 53.3 |
+| =screw-steel= | 7810 | 193 | 800 | 20 | 43 |
 | =silver= | 1.049e+04 | 72 | 225 | 72 | 430 |
 | =stainless-steel= | 8000 | 193 | 565 | 170 | 14.9 |
 | =tin= | 7310 | 47 | 14.5 | 22 | 67 |
 | =titanium= | 4420 | 114 | 1e+03 | 95 | 7.2 |
 | =tungsten= | 1.925e+04 | 410 | 1.3e+03 | 15 | 179 |
+| =weld-metal= | 7850 | 210 | 460 | 140 | 53.3 |
 | =zinc= | 7140 | 100 | 145 | 77 | 120 |
 |-
 | /wood/ | | | | | |
@@ -47,6 +52,7 @@ Of some 2000 numbers in the files three in five have a source, the others are gu
 | =charcoal= | 360 | 0.49 | 3 | 0.1 | 0.084 |
 | =chipboard= | 750 | 3.3 | 8 | 1 | 0.14 |
 | =cork= | 180 | 0.014 | 1.05 | 0.1 | 0.045 |
+| =european-oak= | 675 | 10.6 | 97.1 | 7.8 | 0.19 |
 | =green-oak= | 984 | 8.6 | 57 | 7.8 | 0.27 |
 | =mdf= | 810 | 3.7 | 20 | 1.8 | 0.14 |
 | =oak= | 762 | 12.3 | 105 | 7.8 | 0.19 |
@@ -95,9 +101,14 @@ Of some 2000 numbers in the files three in five have a source, the others are gu
 | /plastic/ | | | | | |
 | =abs= | 1060 | 2.28 | 43 | 3 | 0.26 |
 | =acrylic= | 1190 | 3 | 74 | 1.2 | 0.2 |
+| =bitumen= | 1030 | 0.1 | 2 | 2.5 | 0.22 |
 | =epoxy= | 1200 | 2.5 | 55 | 0.7 | 0.19 |
+| =garden-plastic= | 905 | 1.3 | 34 | 3 | 0.19 |
 | =ld-polyethylene= | 925 | 0.2 | 20 | 1.5 | 0.38 |
+| =light-foam= | 24.9 | 2.64e-05 | 0.09 | 0.003 | 0.038 |
+| =memory-foam= | 86 | 2.8e-05 | 0.09 | 0.003 | 0.038 |
 | =nylon= | 1140 | 2.4 | 60 | 3 | 0.23 |
+| =paint= | 1400 | 2.5 | 50 | 2.5 | 0.22 |
 | =polycarbonate= | 1210 | 2.2 | 65 | 3.5 | 0.2 |
 | =polyethylene= | 959 | 1.1 | 26 | 2 | 0.43 |
 | =polypropylene= | 905 | 1.3 | 34 | 3 | 0.19 |
@@ -106,9 +117,13 @@ Of some 2000 numbers in the files three in five have a source, the others are gu
 | =polyurethane-foam= | 40 | 0.0075 | 0.255 | 0.03 | 0.027 |
 | =ptfe= | 2200 | 0.5 | 23 | 1.5 | 0.25 |
 | =pvc= | 1415 | 3 | 56 | 2.5 | 0.19 |
+| =seat-foam= | 38.8 | 5.92e-05 | 0.09 | 0.003 | 0.038 |
 | =soft-foam= | 32 | 2.4e-05 | 0.09 | 0.003 | 0.038 |
+| =soft-pvc= | 1250 | 0.012 | 16 | 1 | 0.16 |
+| =wood-glue= | 1190 | 1.5 | 12 | 2.5 | 0.22 |
 |-
 | /rubber/ | | | | | |
+| =ball-rubber= | 1060 | 0.03 | 20 | 0.3 | 0.17 |
 | =gum-rubber= | 950 | 0.0013 | 6.3 | 0.1 | 0.17 |
 | =hard-rubber= | 1150 | 2.5 | 39 | 1 | 0.17 |
 | =rubber= | 1100 | 0.005 | 20 | 0.3 | 0.17 |
@@ -138,11 +153,13 @@ Of some 2000 numbers in the files three in five have a source, the others are gu
 | /fibre/ | | | | | |
 | =cardboard= | 161 | 0.3 | 6 | 0.5 | 0.06 |
 | =cormorant-feathers= | 10 | 1e-06 | 0.0005 | 0.0001 | 0.034 |
+| =cotton-filling= | 35 | 4e-06 | 0.001 | 0.0003 | 0.04 |
 | =damaged-hair= | 1320 | 4 | 225 | 5 | 0.2 |
 | =dog-coat= | 50 | 1e-05 | 0.005 | 0.001 | 0.045 |
 | =down= | 10 | 1e-06 | 0.0005 | 0.0001 | 0.034 |
 | =duck-down= | 10 | 1e-06 | 0.0005 | 0.0001 | 0.034 |
 | =duck-feathers= | 10 | 1e-06 | 0.0005 | 0.0001 | 0.034 |
+| =feathers= | 15 | 1.5e-06 | 0.0005 | 0.0001 | 0.034 |
 | =fur= | 50 | 1e-05 | 0.005 | 0.001 | 0.045 |
 | =hair= | 1320 | 4 | 225 | 5 | 0.2 |
 | =hemp-rope= | 820 | 1.06 | 85 | 10 | 0.05 |
@@ -151,8 +168,11 @@ Of some 2000 numbers in the files three in five have a source, the others are gu
 | =mineral-wool= | 55 | 0.0001 | 0.01 | 0.001 | 0.0338 |
 | =otter-fur= | 50 | 1e-05 | 0.005 | 0.001 | 0.045 |
 | =paper= | 800 | 4 | 50 | 3 | 0.05 |
+| =polyester-filling= | 14 | 2e-06 | 0.001 | 0.0002 | 0.04 |
+| =polyester-yarn= | 1380 | 11 | 1.1e+03 | 2 | 0.14 |
 | =sheep-fleece= | 50 | 1e-05 | 0.005 | 0.001 | 0.045 |
 | =straw= | 43 | 0.0001 | 0.005 | 0.001 | 0.06 |
+| =wool-filling= | 20 | 3e-06 | 0.001 | 0.0003 | 0.04 |
 |-
 | /tissue/ | | | | | |
 | =bone= | 1908 | 18 | 130 | 5 | 0.32 |
@@ -170,6 +190,7 @@ Of some 2000 numbers in the files three in five have a source, the others are gu
 | =cheese= | 1080 | 0.0003 | 0.04 | 0.002 | 0.32 |
 | =chocolate-bar= | 1290 | 1 | 1.5 | 0.1 | 0.2 |
 | =dough= | 1076 | 1e-05 | 0.005 | 0.0002 | 0.4 |
+| =grease= | 950 | 0.05 | 0.2 | 0.1 | 0.2 |
 | =potato= | 1080 | 0.0035 | 0.6 | 0.025 | 0.55 |
 | =tallow= | 950 | 0.05 | 0.2 | 0.1 | 0.2 |
 | =wax= | 900 | 0.5 | 1 | 0.1 | 0.25 |

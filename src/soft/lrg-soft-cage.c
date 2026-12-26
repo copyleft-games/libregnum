@@ -16,6 +16,12 @@
 
 #include "lrg-soft-private.h"
 
+#define FILM_ON_FILM (0.25)         /* of its volume, a guess */
+#define FILM_STOPS  (2e5)          /* Pa by the square of what is beyond that: some 10 kPa when it is flat; chosen */
+#define CRUMPLES    (4.0)          /* loss factor of film without gas behind it, a guess */
+#define LIMP_BELOW  (500.0)        /* Pa */
+#define BRACE (1.0)
+
 typedef gfloat Four __attribute__ ((vector_size (16)));
 
 /* ==== the matrix of a cube ==== */
@@ -175,13 +181,22 @@ _lrg_soft_body_refresh (LrgSoftBody *self)
 	gdouble            whole[576];
 	guint              c, i, k;
 
+	if (self->stuffed != NULL)
+	{
+		_lrg_soft_stuffed_refresh (self);
+		make_cube (0.0, whole);
+		thin_out (self, whole);
+		self->lame = 0.0;
+		goto notes;
+	}
 	make_cube (poisson, whole);
 	thin_out (self, whole);
 	self->lame = m->stiffness * poisson / ((1.0 + poisson) * (1.0 - 2.0 * poisson));
 	memset (self->mass, 0, self->n * sizeof *self->mass);
 	for (c = 0; c < self->n_cells; c++)
 		for (k = 0; k < 8; k++)
-			self->mass[self->cells[8 * c + k]] += 0.125 * dense * cube * self->fill[c];
+			self->mass[self->cells[8 * c + k]] += 0.125 * dense * cube * (self->film != NULL ? self->film[c] : self->fill[c]);
+notes:
 	for (k = 0; k < 3; k++)
 	{
 		gdouble low = G_MAXDOUBLE, high = -G_MAXDOUBLE;
@@ -193,7 +208,7 @@ _lrg_soft_body_refresh (LrgSoftBody *self)
 		}
 		longest = MAX (longest, high - low);
 	}
-	self->lowest = G_PI / longest * sqrt (m->stiffness / dense);
+	self->lowest = G_PI / longest * sqrt (m->stiffness / (self->stuffed != NULL ? m->density : dense));
 	if (self->pace <= 0.0)
 		self->pace = self->lowest * self->lowest;
 	/* a foam yields when it is only pressed together, others when their shape changes; and
@@ -206,10 +221,10 @@ _lrg_soft_body_refresh (LrgSoftBody *self)
 /* ==== a cell ==== */
 
 /* F, the mean of dx/dX in a cell, by rows */
-static void
-find_stretch (const LrgSoftBody *self,
-              guint              cell,
-              gdouble           *out)
+void
+_lrg_soft_find_stretch (const LrgSoftBody *self,
+                        guint              cell,
+                        gdouble           *out)
 {
 	guint c, i, j;
 
@@ -345,6 +360,23 @@ find_strained (const LrgSoftBody *self,
 
 /* ==== a substep ==== */
 
+/* What a ball loses by its pressure.  Allen and Allen 2022: it comes back with the speed e of
+ * that before, e^2 = (p + keeps) / (p + eats), for the gas gives back what the skin does not.
+ * The gas is no part of what is damped here, so that the skin has to lose all of it: how much
+ * that is, was measured with balls of this solver. */
+static gdouble
+find_loss (const LrgSoftBody *self)
+{
+	const gdouble p = MAX (self->press, 0.0);
+
+	/* crumpled film eats nearly all of it: more, the slacker it is */
+	if (self->film != NULL && self->eats <= 0.0)
+		return self->numbers.damping + CRUMPLES * MAX (1.0 - p / LIMP_BELOW, 0.0);
+	if (self->eats <= 0.0 || self->shell <= 0.0)
+		return self->numbers.damping;
+	return CLAMP ((-log ((p + self->keeps) / (p + self->eats)) - SOFT_BALL_FREE) / SOFT_BALL_LOSS, 0.0, 3.0);
+}
+
 void
 _lrg_soft_body_predict (LrgSoftBody    *self,
                         const SoftStep *step)
@@ -355,6 +387,8 @@ _lrg_soft_body_predict (LrgSoftBody    *self,
 
 	self->h = step->h;
 	self->b = step->b;
+	if (self->stuffed != NULL)
+		self->stuffed->fresh = TRUE;
 	/* what is too hard for the steps there are is taken for softer than it is, or it would
 	 * fly apart: sound may go through SOFT_MOST_CELLS cubes in one of them */
 	self->tame = MIN (pow (SOFT_MOST_CELLS * self->size / step->h, 2.0) * self->numbers.density / self->numbers.stiffness, 1.0);
@@ -397,7 +431,7 @@ _lrg_soft_body_predict (LrgSoftBody    *self,
 		for (k = 0; k < 3; k++)
 			self->x[3 * i + k] = way[k] + frame->x0[k] + step->at * (frame->x[k] - frame->x0[k]);
 	}
-	self->slow = step->damping * self->numbers.damping / sqrt (MAX (self->pace, 1e-12)) / step->b;
+	self->slow = step->damping * find_loss (self) / sqrt (MAX (self->pace, 1e-12)) / step->b;
 }
 
 /* volume within the mesh, and which way each corner of the cage makes it larger */
@@ -492,7 +526,7 @@ _lrg_soft_body_assemble (LrgSoftBody    *self,
 		gfloat       u[24], push[24];
 		gdouble      even, press;
 
-		find_stretch (self, c, f);
+		_lrg_soft_find_stretch (self, c, f);
 		_lrg_soft_find_turn (f, self->turn + 4 * c);
 		soft_quat_to_matrix (self->turn + 4 * c, turn);
 		for (k = 0; k < 9; k++)
@@ -509,13 +543,37 @@ _lrg_soft_body_assemble (LrgSoftBody    *self,
 		even = f[0] * cofactor[0] + f[1] * cofactor[1] + f[2] * cofactor[2];
 		press = lame * (even - 1.0 - self->set[6 * c] - self->set[6 * c + 1] - self->set[6 * c + 2]);
 		self->firm[c] = (gfloat) (lame * cube * self->fill[c]);
-		if (even < locked)
+		if (self->stuffed != NULL)
+		{
+			/* what is in it pushes back by a curve; the matrix has a part of that already */
+			const gdouble strain = 1.0 - even + self->set[6 * c] + self->set[6 * c + 1] + self->set[6 * c + 2];
+			gdouble       slope;
+			/* air has to get out of it, and in again: by how fast it goes */
+			const gdouble breath = self->stuffed->gasps > 0.0 && even >= 1.0 - self->stuffed->last[c] ? 0.0 : self->stuffed->air[c] / step->h;
+			const gdouble whole = _lrg_soft_stuffed_ask (self->stuffed, c, strain, 1.0 - even, &slope) + breath * (1.0 - even - self->stuffed->last[c]);
+			const gdouble own = self->stuffed->soft[c];
+
+			press = -self->tame * (whole - own * strain) * cube * self->solid[c];
+			self->firm[c] = (gfloat) (self->tame * MAX (slope + breath - own, 0.0) * cube * self->solid[c]);
+			/* What a push does when its cube turns and shears is left out of the matrix, as it can
+			 * be negative.  Where that is more than the shape is stiff the looks would go to and
+			 * fro for ever: so much is put in its place, which only makes them shorter. */
+			self->stuffed->brace[c] = (gfloat) (self->fill[c] + BRACE * fabs (whole) / m->stiffness * self->solid[c]);
+		}
+		else if (even < locked)
 		{
 			/* its cells touch: as stiff as what they are made of, or nearly */
 			press += 20.0 * self->tame * m->stiffness * (even - locked);
 			self->firm[c] += (gfloat) (20.0 * self->tame * m->stiffness * cube * self->fill[c]);
 		}
-		press *= cube * self->fill[c];
+		if (self->stuffed == NULL)
+			press *= cube * self->fill[c];
+		if (self->film != NULL && even < FILM_ON_FILM)
+		{
+			/* its gas is gone and film lies on film: without a stop it went through itself */
+			press -= cube * FILM_STOPS * (FILM_ON_FILM - even) * (FILM_ON_FILM - even);
+			self->firm[c] += (gfloat) (cube * 2.0 * FILM_STOPS * (FILM_ON_FILM - even));
+		}
 		for (k = 0; k < 8; k++)
 			for (i = 0; i < 3; i++)
 			{
@@ -528,14 +586,14 @@ _lrg_soft_body_assemble (LrgSoftBody    *self,
 		for (k = 0; k < 8; k++)
 		{
 			gdouble      *g = self->g + 3 * corners[k], *block = self->block + 9 * corners[k];
-			const gdouble a = firm * self->fill[c];
+			const gdouble a = firm * self->fill[c], braced = self->stuffed != NULL ? firm * self->stuffed->brace[c] : a;
 
 			for (i = 0; i < 3; i++)
 				g[i] += a * (r[3 * i] * push[3 * k] + r[3 * i + 1] * push[3 * k + 1] + r[3 * i + 2] * push[3 * k + 2]) + press * swell[3 * k + i];
 			{
 				/* R (a I + b s s^T) R^T, with s which corner it is */
 				const gdouble at[3] = { (k & 1u) != 0 ? 1.0 : -1.0, (k & 2u) != 0 ? 1.0 : -1.0, (k & 4u) != 0 ? 1.0 : -1.0 };
-				const gdouble stay = a * (1.0 + self->slow), between = stay * self->corner[1], own = stay * self->corner[0] - between;
+				const gdouble stay = braced * (1.0 + self->slow), between = stay * self->corner[1], own = stay * self->corner[0] - between;
 				gdouble       way[3];
 
 				for (i = 0; i < 3; i++)
@@ -545,6 +603,31 @@ _lrg_soft_body_assemble (LrgSoftBody    *self,
 						block[3 * i + j] += (i == j ? own : 0.0) + between * way[i] * way[j] + self->firm[c] * swell[3 * k + i] * swell[3 * k + j];
 			}
 		}
+	}
+	if (self->stuffed != NULL)
+		_lrg_soft_stuffed_assemble_links (self);
+	if (self->lifts)
+	{
+		/* the air it pushes away less the gas in it, and what brakes it, on all alike */
+		const gdouble volume = MAX (_lrg_soft_body_measure_volume (self), 0.0);
+		const gdouble gas = self->shell > 0.0 ? self->gas_density * (101325.0 + self->pressure) / 101325.0 * self->gas * self->volume : 0.0;
+		const gdouble wide = G_PI * pow (3.0 * volume / (4.0 * G_PI), 2.0 / 3.0);
+		gdouble       all = 0.0, by_mass, v[3] = { 0.0, 0.0, 0.0 };
+
+		for (i = 0; i < self->n; i++)
+		{
+			all += self->mass[i];
+			for (k = 0; k < 3; k++)
+				v[k] += self->mass[i] * self->v[3 * i + k];
+		}
+		for (k = 0; k < 3; k++)
+			v[k] = self->blown[k] - v[k] / all;
+		by_mass = 0.5 * step->air * self->drag * wide * soft_length (v) / all;
+		/* light things: no more than stops them in this step */
+		by_mass = by_mass / (1.0 + by_mass * step->b);
+		for (i = 0; i < self->n; i++)
+			for (k = 0; k < 3; k++)
+				self->g[3 * i + k] += self->mass[i] * ((step->air * volume - gas) / all * step->gravity[k] - by_mass * v[k]);
 	}
 	for (i = 0; i < self->n; i++)
 		if (self->held[i] != SOFT_NO_FRAME)
@@ -598,6 +681,7 @@ _lrg_soft_body_apply (LrgSoftBody    *self,
 {
 	const gdouble by = 1.0 / (self->b * self->b);
 	const gfloat  firm = (gfloat) (self->tame * self->numbers.stiffness * self->size * (1.0 + self->slow));
+	const gfloat *fill = self->stuffed != NULL ? self->stuffed->brace : self->fill;
 	guint         c, i, k;
 
 	for (i = 0; i < 3 * self->n; i++)
@@ -629,7 +713,7 @@ _lrg_soft_body_apply (LrgSoftBody    *self,
 				r[k][j] = m[k];
 			for (k = 0; k < 24; k++)
 				swell[k][j] = w[k];
-			a[j] = firm * self->fill[c + j];
+			a[j] = firm * fill[c + j];
 			full[j] = self->firm[c + j];
 		}
 		for (k = 0; k < 24; k += 3)
@@ -679,6 +763,8 @@ _lrg_soft_body_apply (LrgSoftBody    *self,
 		for (i = 0; i < 3 * self->n; i++)
 			out[i] += sum * self->gas_way[i];
 	}
+	if (self->stuffed != NULL)
+		_lrg_soft_stuffed_apply_links (self, p, out);
 	for (i = 0; i < self->n; i++)
 		if (self->held[i] != SOFT_NO_FRAME)
 			memset (out + 3 * i, 0, 3 * sizeof *out);
@@ -713,6 +799,31 @@ let_yield (LrgSoftBody    *self,
 	gdouble            even, much;
 	guint              i, j, k;
 
+	if (self->stuffed != NULL)
+	{
+		/* a part of a dent comes and goes slowly; the rest follows its curve */
+		const SoftStuffed *in = self->stuffed;
+		const gdouble      now = in->time[cell] > 0.0 && step->comes_back > 0.0 ? -expm1 (-step->h / in->time[cell]) : 1.0;
+		const gdouble      most = step->comes_back > 0.0 ? in->slow[cell] : 0.0;
+		gdouble            whole[6];
+
+		_lrg_soft_find_stretch (self, cell, f);
+		for (k = 0; k < 6; k++)
+		{
+			static const guint at[6][2] = { { 0, 0 }, { 1, 1 }, { 2, 2 }, { 1, 2 }, { 2, 0 }, { 0, 1 } };
+
+			i = at[k][0];
+			j = at[k][1];
+			whole[k] = 0.5 * (r[i] * f[j] + r[3 + i] * f[3 + j] + r[6 + i] * f[6 + j]) + 0.5 * (r[j] * f[i] + r[3 + j] * f[3 + i] + r[6 + j] * f[6 + i]) - (k < 3 ? 1.0 : 0.0);
+			set[k] = CLAMP (set[k] + (most * whole[k] - (k == 1u ? in->sunk[cell] : 0.0) - set[k]) * (k == 1u && in->sunk[cell] > 0.0 ? MIN (now, step->h / 0.5) : now), -0.95, 5.0);
+		}
+		even = f[0] * (f[4] * f[8] - f[5] * f[7]) - f[1] * (f[3] * f[8] - f[5] * f[6]) + f[2] * (f[3] * f[7] - f[4] * f[6]);
+		much = CLAMP (1.0 - even, -50.0, 2.0);
+		in->way[cell] = _lrg_soft_stuffed_turn (in, cell, much);
+		in->last[cell] = much;
+		_lrg_soft_stuffed_stiffen (self, cell, much + set[0] + set[1] + set[2], step->h);
+		return;
+	}
 	if (self->recovers && step->comes_back > 0.0)
 	{
 		const gdouble stays = exp (-step->h / step->comes_back);
@@ -722,7 +833,7 @@ let_yield (LrgSoftBody    *self,
 	}
 	if (step->yielding <= 0.0 || m->yields >= G_MAXDOUBLE)
 		return;
-	find_stretch (self, cell, f);
+	_lrg_soft_find_stretch (self, cell, f);
 	for (k = 0; k < 6; k++)
 	{
 		static const guint at[6][2] = { { 0, 0 }, { 1, 1 }, { 2, 2 }, { 1, 2 }, { 2, 0 }, { 0, 1 } };
@@ -778,9 +889,34 @@ _lrg_soft_body_finish (LrgSoftBody    *self,
 	}
 	if (!good)
 	{
-		memcpy (self->x, self->x1, 3 * self->n * sizeof (gdouble));
+		/* What broke was broken before it showed: as it was a step ago it would stay a wreck.
+		 * So it gets the shape back that it was made in, where it lies. */
+		gdouble was[3] = { 0.0, 0.0, 0.0 }, own[3] = { 0.0, 0.0, 0.0 }, q[4] = { 0.0, 0.0, 0.0, 1.0 };
+		const gdouble *turn = self->turn + 4 * (self->n_cells / 2u);
+
+		if (fabs (turn[0] * turn[0] + turn[1] * turn[1] + turn[2] * turn[2] + turn[3] * turn[3] - 1.0) < 1e-3)
+			memcpy (q, turn, sizeof q);
+		for (i = 0, mass = 0.0; i < self->n; i++)
+		{
+			for (k = 0; k < 3; k++)
+			{
+				was[k] += self->mass[i] * self->x1[3 * i + k];
+				own[k] += self->mass[i] * self->rest[3 * i + k];
+			}
+			mass += self->mass[i];
+		}
+		for (i = 0; i < self->n; i++)
+		{
+			gdouble off[3], at[3];
+
+			for (k = 0; k < 3; k++)
+				off[k] = self->rest[3 * i + k] - own[k] / mass;
+			soft_quat_apply (q, off, at);
+			for (k = 0; k < 3; k++)
+				self->x[3 * i + k] = at[k] + was[k] / mass;
+		}
 		memset (self->v, 0, 3 * self->n * sizeof (gdouble));
-		memcpy (self->strained, self->strained1, 24 * self->n_cells * sizeof (gfloat));
+		memset (self->strained, 0, 24 * self->n_cells * sizeof (gfloat));
 		self->fresh = TRUE;
 		return FALSE;
 	}
@@ -878,11 +1014,13 @@ _lrg_soft_body_measure_energy (LrgSoftBody *self)
 		cube_times (self, now, push);
 		for (k = 0; k < 24; k++)
 			sum += now[k] * push[k];
-		find_stretch (self, c, f);
+		_lrg_soft_find_stretch (self, c, f);
 		even = f[0] * (f[4] * f[8] - f[5] * f[7]) - f[1] * (f[3] * f[8] - f[5] * f[6]) + f[2] * (f[3] * f[7] - f[4] * f[6]) - 1.0 -
 		       self->set[6 * c] - self->set[6 * c + 1] - self->set[6 * c + 2];
 		all += 0.5 * self->tame * self->fill[c] * (self->numbers.stiffness * self->size * sum + self->lame * cube * even * even);
 	}
+	if (self->stuffed != NULL)
+		all += _lrg_soft_stuffed_measure_energy (self);
 	if (self->shell > 0.0)
 	{
 		/* what the gas can still do against the air outside, from the volume it had at first */
@@ -1000,7 +1138,7 @@ _lrg_soft_body_probe (LrgSoftBody   *self,
 		const gfloat *box = self->boxes + 6 * c;
 		gdouble       at[3] = { 0.5, 0.5, 0.5 };
 		gdouble       rest[3], way[3], normal[3];
-		gdouble       depth, size;
+		gdouble       depth, size, whole = 0.0, cofactor[9] = { 0.0 };
 		gboolean      good = TRUE;
 
 		if (p[0] < box[0] - r || p[0] > box[3] + r || p[1] < box[1] - r || p[1] > box[4] + r || p[2] < box[2] - r || p[2] > box[5] + r)
@@ -1010,7 +1148,7 @@ _lrg_soft_body_probe (LrgSoftBody   *self,
 		/* where in the cell */
 		for (i = 0; i < 6 && good; i++)
 		{
-			gdouble f[9] = { 0.0 }, off[3] = { -place[0], -place[1], -place[2] }, slopes[8][3], cofactor[9], whole, step[3];
+			gdouble f[9] = { 0.0 }, off[3] = { -place[0], -place[1], -place[2] }, slopes[8][3], step[3];
 
 			find_slopes (at, slopes);
 			for (j = 0; j < 8; j++)
@@ -1060,13 +1198,23 @@ _lrg_soft_body_probe (LrgSoftBody   *self,
 				continue;
 		}
 		depth = sample_inside (self, rest, way);
-		if (depth < -reach || (found && depth <= *out_depth))
-			continue;
 		size = soft_length (way);
 		if (size < 1e-9)
 			continue;
+		/* That was in the shape it was made in.  What is pressed to a fifth has its skin five
+		 * times as near: taken as it was, a foot in a mattress was thrown out by the whole of it,
+		 * with energy out of nothing.  A plane goes along by the inverse of how its cube is
+		 * stretched, turned over. */
 		for (k = 0; k < 3; k++)
-			normal[k] = (self->matrix[9 * c + 3 * k] * way[0] + self->matrix[9 * c + 3 * k + 1] * way[1] + self->matrix[9 * c + 3 * k + 2] * way[2]) / size;
+			normal[k] = (cofactor[3 * k] * way[0] + cofactor[3 * k + 1] * way[1] + cofactor[3 * k + 2] * way[2]) / (size * whole);
+		size = soft_length (normal);
+		if (whole <= 0.0 || size < 1e-9)
+			continue;
+		depth /= size * self->size;
+		if (depth < -reach || (found && depth <= *out_depth))
+			continue;
+		for (k = 0; k < 3; k++)
+			normal[k] /= size;
 		found = TRUE;
 		*out_depth = depth;
 		*out_cell = c;

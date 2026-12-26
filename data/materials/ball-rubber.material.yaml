@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: material
+title: Rubber wound with nylon thread, as of a basketball
+based-on: rubber
+about: The thread lets the skin of a ball bend but hardly stretch. How firm that makes it decides how much of a bounce the skin takes and how much the gas gives back.
+density: 1060 kg/m3
+stiffness: 30 MPa
+poisson-ratio: 0.45
+damping: 0.2
+color: "#b5561c"
+sources:
+  "Georgallas and Landry: a ball of 592.9 g, 11.75 cm in radius, with a skin of 3.10 mm": density
+  "guess: between rubber and leather; much of the bounce depends on it": stiffness
+  guess: poisson-ratio, damping, color

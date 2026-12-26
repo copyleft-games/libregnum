@@ -18,6 +18,8 @@
 
 #include "../replay/lrg-state-buffer.h"
 #include "../world3d/lrg-entity3d.h"
+#include "lrg-cushion-component.h"
+#include "lrg-inflatable-component.h"
 #include "lrg-rod-component.h"
 #include "lrg-soft-body-component.h"
 #include "lrg-soft-level-private.h"
@@ -29,7 +31,7 @@
 #define MOST    4096u                  /* things in a message */
 #define LONGEST (1u << 26)             /* bytes of one of them */
 #define NEWS    (0.005)                /* a strain that is worth telling */
-#define KINDS   3u
+#define KINDS   5u
 
 enum { MESSAGE_EVENTS = 1, MESSAGE_STATE = 2 };
 
@@ -56,8 +58,14 @@ static GType
 get_kind (guint            kind,
           const SoftTold **out_told)
 {
-	*out_told = kind == 0 ? _lrg_rod_component_told () : kind == 1u ? _lrg_spring_component_told () : _lrg_soft_body_component_told ();
-	return kind == 0 ? LRG_TYPE_ROD_COMPONENT : kind == 1u ? LRG_TYPE_SPRING_COMPONENT : LRG_TYPE_SOFT_BODY_COMPONENT;
+	switch (kind)
+	{
+	case 0: *out_told = _lrg_rod_component_told (); return LRG_TYPE_ROD_COMPONENT;
+	case 1: *out_told = _lrg_spring_component_told (); return LRG_TYPE_SPRING_COMPONENT;
+	case 2: *out_told = _lrg_soft_body_component_told (); return LRG_TYPE_SOFT_BODY_COMPONENT;
+	case 3: *out_told = _lrg_cushion_component_told (); return LRG_TYPE_CUSHION_COMPONENT;
+	default: *out_told = _lrg_inflatable_component_told (); return LRG_TYPE_INFLATABLE_COMPONENT;
+	}
 }
 
 static void

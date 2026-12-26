@@ -20,7 +20,9 @@
 #include <string.h>
 
 #include "lrg-soft-body.h"
+#include "lrg-soft-filling.h"
 #include "lrg-soft-rods.h"
+#include "lrg-soft-spring.h"
 #include "lrg-soft-thing.h"
 #include "lrg-soft-world.h"
 
@@ -540,6 +542,153 @@ _lrg_soft_strand_free (const SoftStrand *strand,
 #define SOFT_NO_FRAME  (G_MAXUINT)
 #define SOFT_CUBE_MOST (128u)
 
+/* ==== fillings: lrg-soft-filling.c ==== */
+
+/* the numbers of what is in a cover */
+typedef struct
+{
+	LrgSoftFillingKind kind;
+	gdouble loft, power, loose;      /* fibres: m3/kg; the last: density by loft where nothing presses */
+	gdouble stiff, plateau, full;    /* foam: Pa, Pa, the strain at which its cells touch */
+	LrgSoftSpring *spring;           /* springs, one of them; not owned */
+	gdouble length, wire, width, turns;
+	gdouble many;                    /* by m2, where it is asked for */
+	guint   n;
+	gdouble lost, lumps, loss, slow, time;
+} SoftStuffing;
+
+/* what became of it; nothing but gdouble, for saving and mixing */
+typedef struct
+{
+	gdouble flat;            /* share of its loft, until it is shaken */
+	gdouble worn;            /* and for good */
+	gdouble lumped;          /* the part of that which is lumps */
+	gdouble used;            /* how often it was pressed */
+	gdouble way;             /* 1: it is being pressed, -1: it comes back */
+	gdouble last;            /* strain */
+	gdouble slow;            /* strain that comes back slowly */
+} SoftUse;
+
+/* Pa at @strain of a layer whose density is @density when it is not strained */
+G_GNUC_INTERNAL gdouble  _lrg_soft_stuffing_ask    (const SoftStuffing *law,
+                                                    const SoftUse      *use,
+                                                    gdouble             density,
+                                                    gdouble             strain,
+                                                    gdouble            *out_slope);
+/* the strain at which it pushes back with @push; that at which it does not */
+G_GNUC_INTERNAL gdouble  _lrg_soft_stuffing_find   (const SoftStuffing *law,
+                                                    const SoftUse      *use,
+                                                    gdouble             density,
+                                                    gdouble             push);
+G_GNUC_INTERNAL gdouble  _lrg_soft_stuffing_loose  (const SoftStuffing *law,
+                                                    const SoftUse      *use,
+                                                    gdouble             density);
+G_GNUC_INTERNAL void     _lrg_soft_stuffing_use    (const SoftStuffing *law,
+                                                    SoftUse            *use,
+                                                    gdouble             strain,
+                                                    const gdouble      *pace);
+G_GNUC_INTERNAL void     _lrg_soft_stuffing_shake  (const SoftStuffing *law,
+                                                    SoftUse            *use,
+                                                    gdouble             how_well);
+G_GNUC_INTERNAL gboolean _lrg_soft_use_is_good     (const SoftUse      *use);
+G_GNUC_INTERNAL const SoftStuffing * _lrg_soft_filling_look (LrgSoftFilling *self);
+G_GNUC_INTERNAL SoftUse *            _lrg_soft_filling_use  (LrgSoftFilling *self);
+G_GNUC_INTERNAL const gdouble *      _lrg_soft_filling_pace (LrgSoftFilling *self);
+G_GNUC_INTERNAL gdouble              _lrg_soft_filling_dry  (LrgSoftFilling *self);
+G_GNUC_INTERNAL void                 _lrg_soft_filling_set_dry (LrgSoftFilling *self,
+                                                                gdouble         mass);
+G_GNUC_INTERNAL LrgSoftSpring *      _lrg_soft_filling_make_spring (LrgSoftFilling *self);
+
+/* ==== a cover with what is in it: lrg-soft-stuffed.c ==== */
+
+/* what pushes back has turned round when the height is so much another, by itself: a guess */
+#define SOFT_TURNS_IN   (0.04)
+#define SOFT_TABLE      (26u)
+#define SOFT_TABLE_LOW  (-0.3)
+#define SOFT_TABLE_STEP (0.05)
+
+/* what of one filling is in one cube */
+typedef struct
+{
+	guint   layer;
+	guint   spring;          /* which stands there */
+	gdouble share;           /* of what of the height of the cube is within the mesh */
+	gdouble room;            /* m3 */
+	gdouble mass;            /* kg, dry */
+	SoftUse use;
+	SoftUse built;           /* as it is in the table */
+	gdouble built_mass;
+} SoftPart;
+
+/* cloth between two corners: it only pulls */
+typedef struct
+{
+	guint    a, b;
+	gdouble  rest;
+	gdouble  firm;           /* N/m */
+	gdouble  wide;           /* m of cloth that it stands for */
+	gdouble  way[3];
+	gdouble  pull;           /* N, now */
+	gdouble  side;           /* N/m across it, by that */
+	gdouble  along;          /* N/m along it, with what rubs in it */
+	gboolean seam;
+	gboolean cut;
+	gboolean on;             /* counts in the matrix */
+} SoftLink;
+
+typedef struct
+{
+	gdouble  rest[3];        /* of the shape as it was made */
+	gdouble  length;         /* m */
+	gboolean seam;
+	guint    cell;
+	guint    point;          /* the nearest corner of the mesh */
+} SoftHole;
+
+typedef struct
+{
+	GPtrArray *fillings;     /* LrgSoftFilling */
+	GArray    *heights;      /* gdouble: what each layer has */
+	GArray    *asked;        /* gdouble: and what it was to have; 0: what is left */
+
+	guint     *first;        /* the parts of a cube: from here to the next */
+	SoftPart  *parts;
+	guint      n_parts;
+	gfloat    *table;        /* Pa by strain, SOFT_TABLE for each cube */
+	gdouble   *soft;         /* Pa: how stiff its shape is */
+	gdouble   *way, *last;
+	gdouble   *loss, *slow, *time;
+	gfloat    *push;         /* Pa, now */
+	gdouble   *least;        /* the least of @soft */
+	gdouble   *shape;        /* that by the slope of the curve */
+	gdouble   *air;          /* Pa s: what it takes to press the air out of it */
+	gdouble    gasps;        /* s for which air goes in freely: it was shaken */
+	gfloat    *brace;        /* @fill for the matrix, with a bound on what is left out of it */
+	gdouble   *rest;         /* Pa that the cover holds in */
+	gdouble   *sunk;         /* strain of its height: it is not full */
+	GArray    *rooms;        /* gdouble: m3 of each layer */
+	GPtrArray *springs;      /* LrgSoftSpring */
+	gdouble   *spring_sum;   /* strain, and by how many cubes, while it is added up */
+	guint     *beside;       /* two cubes for each pair that share a face */
+	guint      n_beside;
+
+	LrgStuff  *cover;
+	gdouble    thickness;
+	gdouble    seam;         /* N/m that its seams bear; 0: as much as the cloth */
+	SoftLink  *links;
+	guint      n_links;
+	gboolean   fresh;        /* a substep begins */
+	gdouble   *cover_mass;   /* by corner */
+	gdouble    area;         /* m2 of the mesh as it was made */
+	gdouble    tightest;     /* N/m, now */
+	GArray    *holes;        /* SoftHole */
+	gdouble    spilled;      /* kg since somebody asked */
+	gdouble    spilled_ever;
+	guint      spilled_hole;
+	guint      spilled_layer;
+	guint      n_ripped;
+} SoftStuffed;
+
 struct _LrgSoftBody
 {
 	LrgSoftThing parent_instance;
@@ -636,8 +785,28 @@ struct _LrgSoftBody
 	SoftNumbers numbers;
 	gboolean  crumples;      /* a foam: yields when pressed together */
 	gboolean  recovers;
+
+	SoftStuffed *stuffed;    /* NULL: it is of one material all through */
+	gfloat   *film;          /* what of each cube is skin, when that is only as firm as its gas makes it; else NULL */
+	gdouble   gives;         /* strain that the gas gives it */
+	gdouble   tuned;         /* Pa that it was pumped up to: no firmer than that makes it */
+	gboolean  pumped;        /* in this step */
+	guint     ripped;
+	gboolean  guest;         /* what rips, spills and wears is decided elsewhere */
+	gdouble   hole;          /* m2 that gas gets out by */
+	gdouble   lost;          /* share of the gas since it was woken for that */
+	gdouble   keeps, eats;   /* Pa that its skin adds to the gas, and that a bounce takes; 0: not said */
+	gboolean  lifts;         /* it is weighed against the air */
+	gdouble   gas_density;   /* kg/m3 of its gas under 1 bar */
+	gdouble   drag;
+	gdouble   blown[3];      /* m/s of the wind where it is */
+	gdouble   borne;         /* N of all that touches it, a mean over the last step */
+	gdouble   rubbed;        /* W that rubbing took */
 };
 
+/* of a ball that is dropped 1 m, -ln e^2 = 0.09 + 1.3 x loss factor: fitted to runs */
+#define SOFT_BALL_FREE    (0.09)
+#define SOFT_BALL_LOSS    (1.3)
 /* the share of its deflection that a load that stays takes from a spring for good in each ten
  * times as long: a guess */
 #define SOFT_SAGGING      (0.02)
@@ -669,7 +838,45 @@ G_GNUC_INTERNAL gdouble  _lrg_soft_body_move         (LrgSoftBody    *self,
                                                       const gdouble  *by);
 G_GNUC_INTERNAL gboolean _lrg_soft_body_finish       (LrgSoftBody    *self,
                                                       const SoftStep *step);
-G_GNUC_INTERNAL void     _lrg_soft_body_end_step     (LrgSoftBody    *self);
+G_GNUC_INTERNAL void     _lrg_soft_body_end_step     (LrgSoftBody    *self,
+                                                      gdouble         dt);
+/* lrg-soft-stuffed.c: after a frame, with nothing else going on */
+G_GNUC_INTERNAL void     _lrg_soft_stuffed_end       (LrgSoftBody    *self,
+                                                      gdouble         dt);
+G_GNUC_INTERNAL void     _lrg_soft_stuffed_free      (SoftStuffed    *stuffed);
+/* 1 while it is pressed, -1 while it comes back; @pressed: by how much it is smaller now */
+G_GNUC_INTERNAL gdouble  _lrg_soft_stuffed_turn      (const SoftStuffed *stuffed,
+                                                      guint           cell,
+                                                      gdouble         pressed);
+/* Pa at a strain of a cube, and the slope of that */
+G_GNUC_INTERNAL gdouble  _lrg_soft_stuffed_ask       (const SoftStuffed *stuffed,
+                                                      guint           cell,
+                                                      gdouble         strain,
+                                                      gdouble         pressed,
+                                                      gdouble        *out_slope);
+G_GNUC_INTERNAL void     _lrg_soft_stuffed_stiffen   (LrgSoftBody    *self,
+                                                      guint           cell,
+                                                      gdouble         strain,
+                                                      gdouble         dt);
+G_GNUC_INTERNAL gdouble  _lrg_soft_stuffed_measure_energy (LrgSoftBody *self);
+/* the numbers that a cage goes by, and what each corner weighs */
+G_GNUC_INTERNAL void     _lrg_soft_stuffed_refresh   (LrgSoftBody    *self);
+G_GNUC_INTERNAL void     _lrg_soft_stuffed_assemble_links (LrgSoftBody *self);
+G_GNUC_INTERNAL void     _lrg_soft_stuffed_apply_links (const LrgSoftBody *self,
+                                                      const gdouble  *p,
+                                                      gdouble        *out);
+G_GNUC_INTERNAL void     _lrg_soft_stuffed_save      (LrgSoftBody    *self,
+                                                      LrgStateBuffer *buffer);
+/* reads it into something that is taken or freed afterwards; NULL: nonsense */
+G_GNUC_INTERNAL gpointer _lrg_soft_stuffed_read      (LrgSoftBody    *self,
+                                                      LrgStateBuffer *buffer);
+G_GNUC_INTERNAL void     _lrg_soft_stuffed_take      (LrgSoftBody    *self,
+                                                      gpointer        read);
+G_GNUC_INTERNAL void     _lrg_soft_stuffed_forget    (gpointer        read);
+/* F of a cube, by rows */
+G_GNUC_INTERNAL void     _lrg_soft_find_stretch      (const LrgSoftBody *self,
+                                                      guint           cell,
+                                                      gdouble        *out);
 /* a place in the world against its skin: FALSE when it is further out than @reach.  The
  * depth is above 0 within; the normal goes out. */
 G_GNUC_INTERNAL gboolean _lrg_soft_body_probe        (LrgSoftBody    *self,

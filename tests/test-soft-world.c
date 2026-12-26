@@ -275,24 +275,24 @@ test_each_other (void)
 	g_test_message ("the ball lies from %.3f to %.3f m", low[1], high[1]);
 	g_assert_cmpfloat (low[1], >, 0.15);
 	g_assert_cmpfloat (low[1], <, 0.21);
-	/* and a rod beside it, onto the cushion */
+	/* and a rod, onto the cushion: shorter than that, for from its rim it slips and tips over */
 	g_assert_true (lrg_soft_world_remove (world, LRG_SOFT_THING (ball)));
 	for (i = 0; i < 9; i++)
 	{
 		points[3 * i] = 0;
-		points[3 * i + 1] = 0.3f;
-		points[3 * i + 2] = -0.2f + 0.05f * (gfloat) i;
+		points[3 * i + 1] = 0.22f;
+		points[3 * i + 2] = -0.12f + 0.03f * (gfloat) i;
 	}
 	n = lrg_soft_rods_add (rods, points, 9, &r, 1);
-	soft_run (world, physics, 3.0);
+	soft_run (world, physics, 2.0);
 	{
 		guint first;
 
 		lrg_soft_rods_get_strand (rods, n, &first, NULL);
 		x = lrg_soft_thing_get_points (LRG_SOFT_THING (rods), NULL);
 		g_test_message ("the rod lies at %.3f m", x[3 * (first + 4) + 1]);
-		g_assert_cmpfloat (x[3 * (first + 4) + 1], >, 0.17);
-		g_assert_cmpfloat (x[3 * (first + 4) + 1], <, 0.23);
+		g_assert_cmpfloat (x[3 * (first + 4) + 1], >, 0.20);
+		g_assert_cmpfloat (x[3 * (first + 4) + 1], <, 0.215);
 	}
 }
 

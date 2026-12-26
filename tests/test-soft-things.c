@@ -1,0 +1,701 @@
+/* test-soft-things.c
+ *
+ * Copyright 2026 Ben Doty
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * cushion3d, inflatable3d and cloth3d in a level, and what flies out of a pillow.
+ */
+
+#include "lrg-soft-test.h"
+
+static void
+switch_on (const gchar *text)
+{
+	g_assert_true (lrg_substance_parts_set_text (lrg_substance_parts_get_default (), text, NULL));
+}
+
+static LrgEntity3D *
+add (LrgWorld3D  *world,
+     const gchar *name,
+     gpointer     one,
+     gpointer     other,
+     gdouble      x,
+     gdouble      y,
+     gdouble      z)
+{
+	LrgEntity3D *entity = lrg_entity3d_new_with_name (name);
+	const gfloat at[3] = { (gfloat) x, (gfloat) y, (gfloat) z };
+
+	lrg_entity3d_set_position (entity, at);
+	g_assert_true (lrg_entity3d_add_component (entity, LRG_COMPONENT (one)));
+	g_object_unref (one);
+	if (other != NULL)
+	{
+		g_assert_true (lrg_entity3d_add_component (entity, LRG_COMPONENT (other)));
+		g_object_unref (other);
+	}
+	lrg_world3d_add_entity (world, entity);
+	g_object_unref (entity);
+	return entity;
+}
+
+static LrgWorld3D *
+new_world (void)
+{
+	LrgWorld3D  *world = lrg_world3d_new ();
+	const gfloat down[3] = { 0.0f, -9.81f, 0.0f };
+
+	g_assert_true (lrg_dynamics_world_set_gravity (lrg_world3d_ensure_physics (world), down, NULL));
+	(void) add (world, "floor", lrg_collider_component3d_new_box (5.0f, 0.5f, 5.0f), NULL, 0, -0.5, 0);
+	return world;
+}
+
+static void
+run (LrgWorld3D *world,
+     gdouble     seconds)
+{
+	guint i;
+
+	for (i = 0; i < (guint) (seconds / FRAME + 0.5); i++)
+		lrg_world3d_step (world, (gfloat) FRAME);
+}
+
+static gfloat
+ask (gpointer     object,
+     const gchar *name)
+{
+	gfloat value = 0.0f;
+
+	g_object_get (object, name, &value, NULL);
+	return value;
+}
+
+static void
+on_ripped (LrgCushionComponent *cushion,
+           gdouble              length,
+           guint               *times)
+{
+	g_assert_true (LRG_IS_CUSHION_COMPONENT (cushion));
+	g_assert_cmpfloat (length, >, 0.0);
+	(*times)++;
+}
+
+static void
+on_burst (LrgInflatableComponent *bed,
+          guint                  *times)
+{
+	g_assert_true (LRG_IS_INFLATABLE_COMPONENT (bed));
+	(*times)++;
+}
+
+/* Nobody switched it on: a crate falls as if neither was there. */
+static void
+test_off (void)
+{
+	gfloat ends[2][3];
+	guint  with;
+
+	switch_on ("");
+	for (with = 0; with < 2; with++)
+	{
+		g_autoptr(LrgWorld3D)  world = new_world ();
+		LrgRigidBodyComponent *body = lrg_rigid_body_component_new (LRG_DYNAMICS_BODY_DYNAMIC);
+		LrgEntity3D           *crate;
+
+		g_object_set (body, "mass", 10.0f, NULL);
+		crate = add (world, "crate", lrg_collider_component3d_new_box (0.2f, 0.2f, 0.2f), body, 0.03, 1.0, 0);
+		if (with)
+		{
+			LrgCushionComponent    *cushion = lrg_cushion_component_new ();
+			LrgInflatableComponent *bed = lrg_inflatable_component_new ();
+
+			(void) add (world, "cushion", cushion, lrg_mesh_renderer_component_new (), 0, 0.1, 0);
+			(void) add (world, "bed", bed, lrg_mesh_renderer_component_new (), 0, 0.1, 0);
+			run (world, 1.0);
+			g_assert_null (lrg_cushion_component_get_body (cushion));
+			g_assert_null (lrg_inflatable_component_get_body (bed));
+			g_assert_cmpfloat (ask (cushion, "weight"), ==, 0.0f);
+			g_assert_false (lrg_cushion_component_rip (cushion, ends[0], 0.1));
+			lrg_cushion_component_shake (cushion, 1.0);
+			lrg_inflatable_component_puncture (bed, 1e-4);
+		}
+		else
+			run (world, 1.0);
+		lrg_entity3d_get_world_position (crate, ends[with]);
+	}
+	g_assert_cmpmem (ends[0], sizeof ends[0], ends[1], sizeof ends[1]);
+}
+
+/* A pillow rips, sheds, is stuffed again and sewn up; nothing is lost. */
+static void
+test_pillow (void)
+{
+	g_autoptr(LrgWorld3D) world = new_world ();
+	LrgCushionComponent  *pillow = lrg_cushion_component_new ();
+	const gfloat          seam[3] = { 0.3f, 0.09f, 0.0f }, all[3] = { 0, 0, 0 };
+	guint                 ripped = 0, i;
+	gdouble               before, out, flying;
+	const LrgMeshData    *mesh;
+	LrgEntity3D          *entity;
+
+	switch_on ("soft");
+	g_object_set (pillow, "filling", "down", "mass", 0.5f, NULL);
+	g_signal_connect (pillow, "ripped", G_CALLBACK (on_ripped), &ripped);
+	entity = add (world, "pillow", pillow, lrg_mesh_renderer_component_new (), 0, 0.1, 0);
+	run (world, 1.0);
+	g_assert_nonnull (lrg_cushion_component_get_body (pillow));
+	before = ask (pillow, "weight");
+	/* half a kilogram and its cover */
+	g_assert_cmpfloat (before, >, 0.55);
+	g_assert_cmpfloat (before, <, 0.65);
+	g_assert_cmpfloat (ask (pillow, "warmth"), >, 2.0f);
+	g_assert_null (lrg_cushion_component_get_fluff (pillow));
+	lrg_component_late_update (LRG_COMPONENT (pillow), (gfloat) FRAME);
+	mesh = lrg_mesh_renderer_component_get_mesh_data (LRG_MESH_RENDERER_COMPONENT (lrg_entity3d_get_component (entity, LRG_TYPE_MESH_RENDERER_COMPONENT)));
+	g_assert_nonnull (mesh);
+	g_assert_true (lrg_cushion_component_rip (pillow, seam, 0.25));
+	run (world, 1.0);
+	g_assert_cmpuint (ripped, ==, 1);
+	g_assert_cmpfloat_with_epsilon (ask (pillow, "hole"), 0.25, 1e-6);
+	for (i = 0; i < 3; i++)
+	{
+		lrg_cushion_component_shake (pillow, 1.0);
+		run (world, 0.5);
+	}
+	g_assert_nonnull (lrg_cushion_component_get_fluff (pillow));
+	out = lrg_soft_fluff_get_mass (lrg_cushion_component_get_fluff (pillow), &flying);
+	g_test_message ("%.0f g of 500 are out, %.0f of them in the air", 1e3 * out, 1e3 * flying);
+	g_assert_cmpfloat (out, >, 0.03);
+	g_assert_cmpfloat (flying, >, 0.0);
+	g_assert_cmpfloat_with_epsilon (ask (pillow, "spilled"), out, 1e-6);
+	physics_check ("soft", "a pillow, its cover and all that flew out of it", "nothing is lost", "g", 1e3 * before, 1e3 * (ask (pillow, "weight") + out), 0.5);
+	lrg_component_late_update (LRG_COMPONENT (pillow), (gfloat) FRAME);
+	g_assert_nonnull (lrg_world3d_find_by_name (world, "fluff"));
+	run (world, 8.0);
+	out = lrg_soft_fluff_get_mass (lrg_cushion_component_get_fluff (pillow), &flying);
+	g_assert_cmpfloat (flying, <, 0.05 * out);                  /* it lies about */
+	g_assert_cmpfloat_with_epsilon (lrg_cushion_component_restuff (pillow, all, 100.0), out, 0.002);
+	lrg_cushion_component_sew (pillow);
+	run (world, 0.5);
+	g_assert_cmpfloat_with_epsilon (ask (pillow, "weight"), before, 1e-3);
+	g_assert_cmpfloat (ask (pillow, "hole"), ==, 0.0f);
+	g_assert_cmpfloat (ask (pillow, "spilled"), <, 0.002f);
+	lrg_cushion_component_repair (pillow);
+	g_assert_null (lrg_cushion_component_get_fluff (pillow));
+	run (world, 0.1);
+}
+
+static void
+test_layers (void)
+{
+	g_autoptr(LrgWorld3D)  world = new_world ();
+	LrgCushionComponent   *bed = lrg_cushion_component_new ();
+	LrgRigidBodyComponent *body = lrg_rigid_body_component_new (LRG_DYNAMICS_BODY_DYNAMIC);
+	LrgEntity3D           *crate;
+	LrgSoftBody           *soft;
+	gfloat                 at[3];
+
+	switch_on ("soft");
+	g_object_set (bed, "shape", "box", "size-x", 0.9f, "size-y", 0.2f, "size-z", 0.9f, "layers", "springs 0.14, seat-foam 0.04, wool-filling", NULL);
+	(void) add (world, "bed", bed, lrg_mesh_renderer_component_new (), 0, 0.1, 0);
+	g_object_set (body, "mass", 40.0f, NULL);
+	crate = add (world, "crate", lrg_collider_component3d_new_box (0.2f, 0.1f, 0.2f), body, 0, 0.32, 0);
+	run (world, 3.0);
+	soft = lrg_cushion_component_get_body (bed);
+	g_assert_cmpuint (lrg_soft_body_get_n_fillings (soft), ==, 3);
+	g_assert_cmpint (lrg_soft_filling_get_kind (lrg_soft_body_get_filling (soft, 0)), ==, LRG_SOFT_FILLING_SPRINGS);
+	g_assert_cmpint (lrg_soft_filling_get_kind (lrg_soft_body_get_filling (soft, 2)), ==, LRG_SOFT_FILLING_FIBRES);
+	g_assert_cmpuint (lrg_soft_body_get_n_springs (soft), >, 80);
+	lrg_entity3d_get_world_position (crate, at);
+	g_test_message ("40 kg sink in by %.0f mm; it is pressed by %.0f N", 1e3 * (0.3 - at[1]), ask (bed, "load"));
+	g_assert_cmpfloat (at[1], <, 0.29f);
+	g_assert_cmpfloat (at[1], >, 0.12f);
+	/* what lies on it, twice: once on it, once under it; and its own weight */
+	g_assert_cmpfloat (ask (bed, "load"), >, 1.8f * 40 * 9.81f);
+	g_assert_cmpfloat (ask (bed, "load"), <, 3.5f * 40 * 9.81f);
+	g_assert_cmpfloat (ask (bed, "flat"), >, 0.0f);
+	/* a name that nobody knows is said and left out */
+	g_test_expect_message ("Libregnum-World3D", G_LOG_LEVEL_WARNING, "*unobtainium*");
+	g_test_expect_message ("Libregnum-World3D", G_LOG_LEVEL_WARNING, "*layer*");
+	g_object_set (bed, "layers", "unobtainium 0.1, seat-foam", NULL);
+	run (world, FRAME);
+	g_test_assert_expected_messages ();
+	g_assert_cmpuint (lrg_soft_body_get_n_fillings (lrg_cushion_component_get_body (bed)), ==, 1);
+}
+
+static void
+test_bed (void)
+{
+	g_autoptr(LrgWorld3D)   world = new_world ();
+	LrgInflatableComponent *bed = lrg_inflatable_component_new ();
+	const gfloat            side[3] = { 0.4f, 0.1f, 0.0f };
+	guint                   burst = 0;
+
+	switch_on ("soft");
+	g_object_set (bed, "size-x", 0.7f, "size-z", 0.7f, NULL);
+	g_signal_connect (bed, "burst", G_CALLBACK (on_burst), &burst);
+	(void) add (world, "bed", bed, lrg_mesh_renderer_component_new (), 0, 0.1, 0);
+	run (world, 2.0);
+	g_assert_cmpfloat_with_epsilon (ask (bed, "gas"), 3000.0f, 150.0f);
+	g_assert_cmpfloat (ask (bed, "gas-mass"), >, 0.08f);
+	lrg_inflatable_component_puncture (bed, 1e-4);
+	g_assert_cmpfloat_with_epsilon (ask (bed, "leak"), 1e-4f, 1e-8f);
+	run (world, 2.0);
+	g_assert_cmpfloat (ask (bed, "gas"), <, 2500.0f);
+	lrg_inflatable_component_patch (bed);
+	lrg_inflatable_component_inflate (bed, 2000.0);
+	run (world, 2.0);
+	g_assert_cmpfloat_with_epsilon (ask (bed, "gas"), 2000.0f, 150.0f);
+	g_assert_cmpuint (burst, ==, 0);
+	/* more than its skin bears: 16 MPa x 0.4 mm */
+	g_object_set (bed, "skin", 0.00002f, "pressure", 9000.0f, NULL);
+	run (world, 1.0);
+	g_assert_cmpuint (burst, >, 0);
+	g_assert_cmpfloat (ask (bed, "gas"), <, 3000.0f);
+	lrg_inflatable_component_repair (bed);
+	run (world, FRAME);
+	g_assert_true (lrg_soft_body_rip (lrg_inflatable_component_get_body (bed), side, 0.1, FALSE));
+}
+
+/* A pillow that condition3d says is wet weighs more, keeps less warm, and its cotton packs. */
+static void
+test_wet (void)
+{
+	g_autoptr(LrgWorld3D)  world = new_world ();
+	LrgCushionComponent   *pillow = lrg_cushion_component_new ();
+	LrgConditionComponent *past = lrg_condition_component_new ("cotton-filling", 0.1);
+	gfloat                 dry, warm, high;
+	gfloat                 low[3], top[3];
+
+	switch_on ("soft, soaking");
+	g_object_set (pillow, "filling", "cotton-filling", "mass", 1.0f, NULL);
+	(void) add (world, "sky", lrg_condition_world_component_new (), NULL, 0, 0, 0);
+	(void) add (world, "pillow", pillow, past, 0, 0.1, 0);
+	run (world, 2.0);
+	dry = ask (pillow, "weight");
+	warm = ask (pillow, "warmth");
+	g_assert_true (lrg_soft_thing_get_bounds (LRG_SOFT_THING (lrg_cushion_component_get_body (pillow)), low, top));
+	high = top[1];
+	g_assert_cmpfloat (lrg_condition_component_happen (past, LRG_CONDITION_WATER, NULL, 0.0, 1.0), >, 0.0);
+	run (world, 3.0);
+	g_assert_true (lrg_soft_thing_get_bounds (LRG_SOFT_THING (lrg_cushion_component_get_body (pillow)), low, top));
+	g_test_message ("dry %.2f kg, %.1f K m2/W, %.0f mm; wet %.2f kg, %.1f, %.0f", dry, warm, 1e3 * high, ask (pillow, "weight"), ask (pillow, "warmth"), 1e3 * top[1]);
+	g_assert_cmpfloat (ask (pillow, "weight"), >, 1.2f * dry);
+	g_assert_cmpfloat (ask (pillow, "warmth"), <, 0.5f * warm);
+	g_assert_cmpfloat (top[1], <, high - 0.003f);
+}
+
+/* An air bed that empties lets down what lies on it, and does not throw it off. */
+static void
+test_sag (void)
+{
+	g_autoptr(LrgWorld3D)      world = new_world ();
+	LrgDynamicsWorld          *physics = lrg_world3d_ensure_physics (world);
+	LrgInflatableComponent    *bed = lrg_inflatable_component_new ();
+	g_autoptr(LrgPhysicsShape) crate = lrg_physics_shape_new_box (0.2f, 0.1f, 0.2f);
+	const gfloat               from[3] = { 0.0f, 0.31f, 0.0f };
+	gfloat                     at[3], was = 1.0f;
+	gdouble                    heaviest = 0.0;
+	guint                      id, s;
+
+	switch_on ("soft");
+	g_object_set (bed, "size-x", 0.7f, "size-y", 0.2f, "size-z", 0.7f, NULL);
+	(void) add (world, "bed", bed, lrg_mesh_renderer_component_new (), 0, 0.101, 0);
+	run (world, 0.2);
+	g_assert_true (lrg_dynamics_world_add_body (physics, crate, LRG_DYNAMICS_BODY_DYNAMIC, 30.0f, from, NULL, &id, NULL));
+	run (world, 1.5);
+	lrg_inflatable_component_puncture (bed, 5e-4);
+	for (s = 0; s < 480; s++)
+	{
+		run (world, FRAME);
+		heaviest = MAX (heaviest, ask (bed, "load"));
+		if (s % 30 != 29)
+			continue;
+		soft_place (physics, id, at);
+		g_assert_cmpfloat (at[1], <, was + 0.01f);
+		was = at[1];
+	}
+	g_test_message ("after 8 s 30 kg lie at %.0f mm; the most that pressed on it: %.0f N", 1e3 * (at[1] - 0.1), heaviest);
+	g_assert_cmpfloat (at[1] - 0.1, <, 0.1);
+	/* its weight counts above and below */
+	g_assert_cmpfloat (heaviest, <, 3.0 * 2.0 * 30.0 * 9.81);
+}
+
+/* What falls on a mattress limply, thick and thin, comes to rest on it, and jumps no higher than
+ * it fell from: a depth that was measured in the shape at rest once threw feet out for ever. */
+static void
+test_fall (void)
+{
+	static const gchar *const beds[] = { "springs 0.15, seat-foam 0.04, wool-filling", "seat-foam 0.14, memory-foam" };
+	static const gfloat       limbs[5][5] = { { 0.12f, 0.12f, 0.1f, -0.15f, 14.0f }, { 0.12f, 0.06f, -0.15f, -0.15f, 9.0f }, { 0.07f, 0.17f, 0.1f, 0.2f, 6.0f }, { 0.05f, 0.17f, -0.1f, 0.2f, 3.5f }, { 0.04f, 0.08f, -0.25f, 0.2f, 1.0f } };
+	const gfloat              lying[4] = { 0.70710678f, 0.0f, 0.0f, 0.70710678f };
+	guint                     b, i, s;
+
+	for (b = 0; b < G_N_ELEMENTS (beds); b++)
+	{
+		g_autoptr(LrgWorld3D) world = new_world ();
+		LrgDynamicsWorld     *physics = lrg_world3d_ensure_physics (world);
+		LrgCushionComponent  *bed = lrg_cushion_component_new ();
+		LrgSoftBody          *body;
+		guint                 ids[5];
+		gdouble               moving = 0.0, strained = 0.0, highest = 0.0;
+		gfloat                low[3], high[3], at[3];
+
+		switch_on ("soft");
+		g_object_set (bed, "shape", "box", "layers", beds[b], "size-x", 0.9f, "size-y", 0.2f, "size-z", 0.9f, NULL);
+		(void) add (world, "bed", bed, lrg_mesh_renderer_component_new (), 0, 0.101, 0);
+		run (world, 0.3);
+		body = lrg_cushion_component_get_body (bed);
+		/* its layers are as high as they were to be: nothing pulls */
+		g_assert_true (lrg_soft_thing_get_bounds (LRG_SOFT_THING (body), low, high));
+		g_assert_cmpfloat_with_epsilon (high[1] - low[1], 0.2f, 0.004f);
+		for (i = 0; i < 5; i++)
+		{
+			g_autoptr(LrgPhysicsShape) shape = lrg_physics_shape_new_capsule (limbs[i][0], limbs[i][1]);
+			const gfloat               from[3] = { limbs[i][2], 0.75f, limbs[i][3] };
+
+			g_assert_true (lrg_dynamics_world_add_body (physics, shape, LRG_DYNAMICS_BODY_DYNAMIC, limbs[i][4], from, lying, &ids[i], NULL));
+		}
+		for (s = 0; s < 210; s++)
+		{
+			run (world, FRAME);
+			for (i = 0; i < 5 && s > 25; i++)
+			{
+				soft_place (physics, ids[i], at);
+				highest = MAX (highest, at[1]);
+			}
+			if (s >= 180)
+			{
+				gdouble now;
+
+				lrg_soft_thing_get_energy (LRG_SOFT_THING (body), &now, &strained);
+				moving = MAX (moving, now);
+			}
+		}
+		g_test_message ("%s: jumps to %.2f m of 0.75; %.2g J after 3 s", beds[b], highest, moving);
+		g_assert_cmpfloat (highest, <, 0.75);
+		g_assert_cmpfloat (moving, <, 0.5);
+		g_assert_true (lrg_soft_thing_get_bounds (LRG_SOFT_THING (body), low, high));
+		g_assert_cmpfloat (high[1], <, 0.23f);
+	}
+}
+
+/* A blanket of the level lies on a mattress of it, though nobody said so. */
+static void
+test_blanket (void)
+{
+	guint on;
+
+	for (on = 0; on < 2; on++)
+	{
+		g_autoptr(LrgWorld3D) world = new_world ();
+		LrgCushionComponent  *bed = lrg_cushion_component_new ();
+		LrgClothComponent    *blanket = lrg_cloth_component_new ();
+		LrgEntity3D          *entity;
+		LrgSubstancePartsComponent *parts;
+		const gfloat          flat[4] = { 0.70710678f, 0.0f, 0.0f, 0.70710678f };
+		const gfloat         *x;
+		gfloat                lowest = 10.0f;
+		guint                 n, i;
+
+		switch_on ("soft");
+		g_object_set (bed, "shape", "box", "size-x", 0.8f, "size-y", 0.2f, "size-z", 0.8f, "filling", "seat-foam", NULL);
+		(void) add (world, "bed", bed, lrg_mesh_renderer_component_new (), 0, 0.1, 0);
+		lrg_cloth_component_set_grid (blanket, 13, 13, 0.6f, 0.6f);
+		lrg_cloth_component_set_pin_edges (blanket, 0);
+		entity = add (world, "blanket", blanket, NULL, -0.3, 0.35, 0.3);
+		lrg_entity3d_set_rotation (entity, flat);
+		if (on == 0)
+		{
+			/* this one is not to know of it */
+			parts = lrg_substance_parts_component_new ("soft: off");
+			g_assert_true (lrg_entity3d_add_component (entity, LRG_COMPONENT (parts)));
+			g_object_unref (parts);
+		}
+		run (world, 2.0);
+		x = lrg_cloth_get_positions (lrg_cloth_component_get_cloth (blanket), &n);
+		for (i = 1; i < n; i += 3)
+			lowest = MIN (lowest, x[i]);
+		g_test_message ("%s: its lowest corner is at %.3f m", on ? "joined" : "not joined", lowest);
+		if (on)
+		{
+			g_assert_cmpfloat (lowest, >, 0.17f);
+			g_assert_cmpfloat (lowest, <, 0.24f);
+		}
+		else
+			g_assert_cmpfloat (lowest, <, 0.1f);
+	}
+}
+
+typedef struct
+{
+	gdouble loudest;
+	guint   n;
+} Heard;
+
+static void
+on_sound (LrgAirSoundBus *bus,
+          LrgAirPulse    *pulse,
+          Heard          *heard)
+{
+	guint         n, i;
+	const gfloat *samples = lrg_air_pulse_get_samples (pulse, &n);
+
+	(void) bus;
+	heard->n++;
+	for (i = 0; i < n; i++)
+		heard->loudest = MAX (heard->loudest, fabs (samples[i]));
+}
+
+/* It lands on foam, and on a board: a soft landing is a soft sound.  A leak hisses. */
+static void
+test_sound (void)
+{
+	Heard heard[3];
+	guint i;
+
+	switch_on ("soft");
+	memset (heard, 0, sizeof heard);
+	for (i = 0; i < 3; i++)
+	{
+		g_autoptr(LrgWorld3D) world = new_world ();
+
+		g_signal_connect (lrg_air_sound_bus_get (world), "sound", G_CALLBACK (on_sound), &heard[i]);
+		if (i < 2)
+		{
+			LrgCushionComponent *cushion = lrg_cushion_component_new ();
+
+			g_object_set (cushion, "shape", "box", "size-x", 0.4f, "size-y", 0.12f, "size-z", 0.4f, "filling", "seat-foam", "sounds", i == 0, NULL);
+			(void) add (world, "cushion", cushion, lrg_mesh_renderer_component_new (), 0, 0.5, 0);
+			run (world, 1.0);
+		}
+		else
+		{
+			LrgInflatableComponent *bed = lrg_inflatable_component_new ();
+
+			g_object_set (bed, "size-x", 0.6f, "size-z", 0.6f, NULL);
+			(void) add (world, "bed", bed, lrg_mesh_renderer_component_new (), 0, 0.1, 0);
+			run (world, 1.5);
+			memset (&heard[i], 0, sizeof heard[i]);
+			lrg_inflatable_component_puncture (bed, 1e-4);
+			run (world, 0.5);
+		}
+	}
+	g_test_message ("a cushion that falls 44 cm: %.0f dB at 1 m; a hole of 1 cm2: %.0f dB", 20 * log10 (heard[0].loudest / 2e-5), 20 * log10 (heard[2].loudest / 2e-5));
+	g_assert_cmpuint (heard[0].n, >, 0);
+	g_assert_cmpuint (heard[1].n, ==, 0);
+	g_assert_cmpfloat (heard[0].loudest, >, 1e-3);
+	g_assert_cmpfloat (heard[0].loudest, <, 3.0);
+	g_assert_cmpfloat (heard[2].loudest, >, 5e-4);
+	g_assert_cmpfloat (heard[2].loudest, <, 0.3);
+}
+
+static void
+save_and_load (LrgComponent *from,
+               LrgComponent *to)
+{
+	g_autoptr(LrgSaveContext) out = lrg_save_context_new_for_save ();
+	g_autoptr(LrgSaveContext) in = NULL;
+	g_autoptr(GError)         error = NULL;
+	g_autofree gchar         *text = NULL;
+
+	g_assert_nonnull (lrg_saveable_get_save_id (LRG_SAVEABLE (from)));
+	lrg_save_context_begin_section (out, "it");
+	g_assert_true (lrg_saveable_save (LRG_SAVEABLE (from), out, &error));
+	lrg_save_context_end_section (out);
+	text = lrg_save_context_to_string (out, &error);
+	g_assert_no_error (error);
+	in = lrg_save_context_new_for_load (text, &error);
+	g_assert_no_error (error);
+	g_assert_true (lrg_save_context_enter_section (in, "it"));
+	g_assert_true (lrg_saveable_load (LRG_SAVEABLE (to), in, &error));
+}
+
+typedef struct
+{
+	LrgWorld3D             *world;
+	LrgCushionComponent    *pillow;
+	LrgInflatableComponent *bed;
+} Room;
+
+static void
+furnish (Room *room)
+{
+	room->world = new_world ();
+	room->pillow = lrg_cushion_component_new ();
+	room->bed = lrg_inflatable_component_new ();
+	g_object_set (room->bed, "size-x", 0.5f, "size-z", 0.5f, NULL);
+	(void) add (room->world, "pillow", room->pillow, lrg_mesh_renderer_component_new (), 0, 0.1, 0);
+	(void) add (room->world, "bed", room->bed, lrg_mesh_renderer_component_new (), 1.5, 0.1, 0);
+}
+
+static void
+use_up (Room *room)
+{
+	const gfloat seam[3] = { 0.3f, 0.09f, 0.0f };
+
+	run (room->world, 1.2);
+	g_assert_true (lrg_cushion_component_rip (room->pillow, seam, 0.2));
+	lrg_cushion_component_shake (room->pillow, 1.0);
+	lrg_inflatable_component_puncture (room->bed, 5e-5);
+	run (room->world, 0.5);
+	lrg_inflatable_component_patch (room->bed);
+	run (room->world, 0.2);
+}
+
+static void
+compare (Room *a,
+         Room *b)
+{
+	static const gchar *const of_pillow[] = { "weight", "hole", "spilled", "worn" };
+	guint                     i;
+
+	for (i = 0; i < G_N_ELEMENTS (of_pillow); i++)
+		g_assert_cmpfloat_with_epsilon (ask (a->pillow, of_pillow[i]), ask (b->pillow, of_pillow[i]), 2e-4);
+	g_assert_cmpfloat_with_epsilon (ask (a->bed, "gas-mass"), ask (b->bed, "gas-mass"), 1e-4);
+	g_assert_cmpfloat (ask (a->bed, "gas"), <, 2900.0f);
+	g_assert_cmpfloat_with_epsilon (ask (a->bed, "gas"), ask (b->bed, "gas"), 60.0f);
+}
+
+static void
+test_saved (void)
+{
+	Room first, second;
+
+	switch_on ("soft");
+	furnish (&first);
+	furnish (&second);
+	use_up (&first);
+	save_and_load (LRG_COMPONENT (first.pillow), LRG_COMPONENT (second.pillow));
+	save_and_load (LRG_COMPONENT (first.bed), LRG_COMPONENT (second.bed));
+	run (first.world, FRAME);
+	run (second.world, FRAME);
+	compare (&first, &second);
+	g_object_unref (first.world);
+	g_object_unref (second.world);
+}
+
+/* The host rips, the guest sees it; there nothing rips, wears or bursts by itself. */
+static void
+test_net (void)
+{
+	Room                  host, guest;
+	g_autoptr(LrgSoftNet) here = NULL;
+	g_autoptr(LrgSoftNet) there = NULL;
+	g_autoptr(GBytes)     news = NULL;
+	g_autoptr(GError)     error = NULL;
+
+	switch_on ("soft");
+	furnish (&host);
+	furnish (&guest);
+	here = lrg_soft_net_new (host.world, TRUE);
+	there = lrg_soft_net_new (guest.world, FALSE);
+	use_up (&host);
+	run (guest.world, 1.5);
+	g_assert_cmpfloat (ask (guest.pillow, "hole"), ==, 0.0f);
+	news = lrg_soft_net_make_state (here);
+	g_assert_true (lrg_soft_net_apply (there, news, &error));
+	g_assert_no_error (error);
+	compare (&host, &guest);
+	/* what is torn there bears nothing: nobody pulls it wider */
+	run (guest.world, 0.5);
+	g_assert_cmpfloat_with_epsilon (ask (guest.pillow, "hole"), 0.2f, 1e-6f);
+	g_assert_cmpfloat_with_epsilon (ask (guest.pillow, "spilled"), ask (host.pillow, "spilled"), 2e-4f);
+	g_object_unref (host.world);
+	g_object_unref (guest.world);
+}
+
+/* ==== what flies ==== */
+
+static void
+blow_sideways (const gfloat *points,
+               gfloat       *velocities,
+               guint         n,
+               gpointer      data)
+{
+	guint i;
+
+	(void) points;
+	for (i = 0; i < n; i += 3)
+		velocities[i] = *(const gfloat *) data;
+}
+
+static void
+test_fluff (void)
+{
+	g_autoptr(LrgSoftFluff)     fluff = lrg_soft_fluff_new (1e-4, 0.3);
+	g_autoptr(LrgSoftFluff)     other = lrg_soft_fluff_new (1e-4, 0.3);
+	g_autoptr(LrgDynamicsWorld) physics = lrg_dynamics_world_new ();
+	g_autoptr(LrgStateBuffer)   buffer = lrg_state_buffer_new ();
+	const gfloat                at[3] = { 0, 1.5f, 0 }, floor_at[3] = { 0, 0, 0 };
+	gfloat                      wind = 1.0f, turn[4];
+	const gfloat               *x;
+	gdouble                     flying, mean = 0.0;
+	guint                       i, n;
+
+	(void) soft_box (physics, 0, 50, 0.5, 50, 0, -0.5, 0);
+	g_assert_null (lrg_soft_fluff_get_points (fluff, &n));
+	lrg_soft_fluff_add (fluff, 0.0301, at, NULL, 0.05);
+	g_assert_cmpfloat_with_epsilon (lrg_soft_fluff_get_mass (fluff, &flying), 0.0301, 1e-7);
+	for (i = 0; i < 60; i++)
+		lrg_soft_fluff_step (fluff, FRAME, NULL, NULL, physics);
+	x = lrg_soft_fluff_get_points (fluff, &n);
+	for (i = 0; i < n; i += 3)
+		mean += x[i + 1] / (n / 3u);
+	g_assert_cmpfloat_with_epsilon (mean, 1.2, 0.05);              /* a second at 0.3 m/s */
+	for (i = 0; i < 120; i++)
+		lrg_soft_fluff_step (fluff, FRAME, blow_sideways, &wind, physics);
+	x = lrg_soft_fluff_get_points (fluff, &n);
+	for (i = 0, mean = 0.0; i < n; i += 3)
+		mean += x[i] / (n / 3u);
+	g_assert_cmpfloat_with_epsilon (mean, 2.0, 0.15);              /* it goes with the wind */
+	for (i = 0; i < 400; i++)
+		lrg_soft_fluff_step (fluff, FRAME, NULL, NULL, physics);
+	(void) lrg_soft_fluff_get_mass (fluff, &flying);
+	g_assert_cmpfloat (flying, ==, 0.0);
+	x = lrg_soft_fluff_get_points (fluff, &n);
+	for (i = 0; i < n; i += 3)
+		g_assert_cmpfloat (x[i + 1], >, 0.0f);
+	g_assert_true (lrg_soft_fluff_get_turn (fluff, 0, turn));
+	g_assert_false (lrg_soft_fluff_get_turn (fluff, 100000, turn));
+	/* a stronger one takes it up again */
+	wind = 3.0f;
+	for (i = 0; i < 20; i++)
+		lrg_soft_fluff_step (fluff, FRAME, blow_sideways, &wind, physics);
+	(void) lrg_soft_fluff_get_mass (fluff, &flying);
+	g_assert_cmpfloat (flying, >, 0.01);
+	lrg_soft_fluff_save_state (fluff, buffer);
+	lrg_state_buffer_rewind (buffer);
+	g_assert_true (lrg_soft_fluff_load_state (other, buffer, NULL));
+	g_assert_cmpfloat (lrg_soft_fluff_get_mass (other, NULL), ==, lrg_soft_fluff_get_mass (fluff, NULL));
+	g_assert_false (lrg_soft_fluff_load_state (other, buffer, NULL));
+	/* more than there is room for: fewer, that stand for more */
+	lrg_soft_fluff_add (other, 2.0, at, NULL, 0.5);
+	(void) lrg_soft_fluff_get_points (other, &n);
+	g_assert_cmpuint (n / 3u, <=, 4000);
+	g_assert_cmpfloat_with_epsilon (lrg_soft_fluff_get_mass (other, NULL), 2.0301, 1e-4);
+	g_assert_cmpfloat (lrg_soft_fluff_gather (fluff, at, 0.01), ==, 0.0);
+	g_assert_cmpfloat_with_epsilon (lrg_soft_fluff_gather (fluff, floor_at, 1000.0), 0.0301, 1e-7);
+	g_assert_cmpfloat (lrg_soft_fluff_get_mass (fluff, NULL), ==, 0.0);
+}
+
+int
+main (int    argc,
+      char **argv)
+{
+	g_test_init (&argc, &argv, NULL);
+	g_test_add_func ("/soft-things/off", test_off);
+	g_test_add_func ("/soft-things/fluff", test_fluff);
+	g_test_add_func ("/soft-things/pillow", test_pillow);
+	g_test_add_func ("/soft-things/layers", test_layers);
+	g_test_add_func ("/soft-things/bed", test_bed);
+	g_test_add_func ("/soft-things/wet", test_wet);
+	g_test_add_func ("/soft-things/sag", test_sag);
+	g_test_add_func ("/soft-things/fall", test_fall);
+	g_test_add_func ("/soft-things/blanket", test_blanket);
+	g_test_add_func ("/soft-things/sound", test_sound);
+	g_test_add_func ("/soft-things/saved", test_saved);
+	g_test_add_func ("/soft-things/net", test_net);
+	return g_test_run ();
+}

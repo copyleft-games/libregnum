@@ -47,5 +47,5 @@ Suspension and tyres; hair that grows, is cut and becomes yarn, rope and cloth; 
 | 1 | done 2026-12-25: [[file:../modules/soft/index.org][the module]]; tearing of soft bodies is open |
 | 2 | built 2026-12-25: [[file:../modules/physics/living.org][bodies that live]] and [[file:../modules/physics/living-research.org][the research]]. Open: getting up by muscles alone (0.3 of the effort comes from nowhere), hands that grab a rail, softer landings, larger leans |
 | 3 | done 2026-12-25: [[file:../modules/groom/index.org::#groom-water][water]] and [[file:../modules/groom/index.org::#groom-motion][motion]] of hair, fur and feathers; open: clothes that move under hair, saving of =coat-water3d= |
-| 4 | started 2026-12-25 |
-| 5, 6 | wait for 4 |
+| 4 | done 2026-12-26: [[file:../modules/soft/index.org][=cushion3d= and =inflatable3d=]], [[file:../modules/soft/fillings.org][fillings, covers and gas]]. Open: tearing of bodies of one solid material, a component for ropes, pillows under light loads, seats of several layers |
+| 5, 6 | not begun |

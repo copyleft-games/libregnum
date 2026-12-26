@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+type: material
+title: Wool filling, loose
+class: fibre
+about: Springs back better than cotton, warm, takes up much water before it feels wet. Numbers of the fibres with the air between them.
+density: 20 kg/m3
+porosity: 0.985
+stiffness: 3 kPa
+tensile-strength: 1 kPa
+strain-at-break: 1
+toughness: 300 Pa m^1/2
+hardness: 1 kPa
+fibre-density: 1310 kg/m3
+loft: { value: 0.11 m3/kg, wetness: { 0: 1, 1: 0.6, 5: 0.35 } }
+loft-power: 3
+loft-lost: 0.18
+lumps: 0.3
+press-loss: 0.5
+conductivity: { value: 0.040 W/(m K), wetness: { 0: 1, 1: 5 } }
+heat-capacity: 1360 J/(kg K)
+ignition-point: 585 C
+burning-heat: 12.7 MJ/kg
+char-share: 0.25
+water-capacity: 12
+water-angle: 110 degrees
+bound-water: 0.136
+damping: 0.4
+bounce: 0.03
+color: "#ece4d0"
+sources:
+  "van Wyk 1946, who measured wool: pressure goes as the third power of density": loft-power
+  "guess, as wool cloth": fibre-density, ignition-point, burning-heat, char-share, bound-water, heat-capacity
+  "guess: some 28 cm3/g under 1 kPa": loft
+  guess: density, porosity, stiffness, tensile-strength, strain-at-break, toughness, hardness, loft-lost, lumps, press-loss, conductivity, water-capacity, water-angle, damping, bounce, color

@@ -754,11 +754,15 @@ PUBLIC_HEADERS := \
 	src/soft/lrg-soft-body.h \
 	src/soft/lrg-soft-world.h \
 	src/soft/lrg-soft-spring.h \
+	src/soft/lrg-soft-filling.h \
 	src/soft/lrg-soft-level.h \
 	src/soft/lrg-soft-net.h \
 	src/soft/lrg-rod-component.h \
 	src/soft/lrg-spring-component.h \
 	src/soft/lrg-soft-body-component.h \
+	src/soft/lrg-soft-fluff.h \
+	src/soft/lrg-cushion-component.h \
+	src/soft/lrg-inflatable-component.h \
 	src/ocean/lrg-sea.h \
 	src/ocean/lrg-sea-patch.h \
 	src/ocean/lrg-surf.h \
@@ -2014,11 +2018,18 @@ SOURCES := \
 	src/soft/lrg-soft-body.c \
 	src/soft/lrg-soft-world.c \
 	src/soft/lrg-soft-spring.c \
+	src/soft/lrg-soft-filling.c \
+	src/soft/lrg-soft-stuffed.c \
 	src/soft/lrg-soft-level.c \
 	src/soft/lrg-soft-net.c \
 	src/soft/lrg-rod-component.c \
 	src/soft/lrg-spring-component.c \
 	src/soft/lrg-soft-body-component.c \
+	src/soft/lrg-soft-fluff.c \
+	src/soft/lrg-soft-sound.c \
+	src/soft/lrg-soft-holder.c \
+	src/soft/lrg-cushion-component.c \
+	src/soft/lrg-inflatable-component.c \
 	src/depth/lrg-hull-parts.c \
 	src/depth/lrg-hull-shape.c \
 	src/depth/lrg-hull-look.c \
