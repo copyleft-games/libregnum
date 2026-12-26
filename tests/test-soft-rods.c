@@ -833,8 +833,9 @@ test_alone (void)
 		g_assert_cmpfloat (end, <=, 1.02);
 	}
 	physics_check ("soft", "48 strands of hair, blown and shaken, then left alone, 4 and 16 substeps: the most they ever have, by what they had", "no more than at first", "1", 1.0, worst[1], 0.15);
-	/* the scheme looks back a step, and with one substep that is a sixtieth of a second */
-	physics_off ("soft", "24 more with 1 substep: a peak, then less and less", "no more than at first", "1", 1.0, worst[0], 0.15, 0.25);
+	/* with one substep of a sixtieth of a second as well: that was a fifth too much, while what braked it
+	 * was carried on into the next step */
+	physics_check ("soft", "24 more with 1 substep", "no more than at first", "1", 1.0, worst[0], 0.15);
 }
 
 /* Strands on a body that is thrown about and then lies still come to rest with it. */

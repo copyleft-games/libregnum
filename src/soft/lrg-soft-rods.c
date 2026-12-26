@@ -1276,7 +1276,7 @@ rods_save (LrgSoftThing   *thing,
 		lrg_state_buffer_write_uint32 (buffer, s->first);
 		lrg_state_buffer_write_uint32 (buffer, s->n);
 		lrg_state_buffer_write_uint32 (buffer, s->quiet);
-		lrg_state_buffer_write_uint8 (buffer, (guint8) ((s->boxed ? 1u : 0u) | (s->fresh ? 2u : 0u) | (s->asleep ? 4u : 0u)));
+		lrg_state_buffer_write_uint8 (buffer, (guint8) ((s->boxed ? 1u : 0u) | (s->fresh ? 2u : 0u) | (s->asleep ? 4u : 0u) | (s->lately ? 8u : 0u)));
 		_lrg_soft_write (buffer, &s->bending, 1);
 		_lrg_soft_write (buffer, &s->curl, 1);
 		_lrg_soft_write (buffer, &s->flat, 1);
@@ -1338,6 +1338,7 @@ rods_load (LrgSoftThing   *thing,
 		s.boxed = (flags & 1u) != 0;
 		s.fresh = (flags & 2u) != 0;
 		s.asleep = (flags & 4u) != 0;
+		s.lately = (flags & 8u) != 0;
 		if (!_lrg_soft_read (buffer, &s.bending, 1) || !_lrg_soft_read (buffer, &s.curl, 1) || !_lrg_soft_read (buffer, &s.flat, 1) || !_lrg_soft_read (buffer, &s.pace, 1) ||
 		    !_lrg_soft_read (buffer, s.swing, 2) || !_lrg_soft_read (buffer, &s.h, 1))
 			return FALSE;

@@ -1488,7 +1488,7 @@ body_save (LrgSoftThing   *thing,
 	lrg_state_buffer_write_uint32 (buffer, self->n_cells);
 	lrg_state_buffer_write_uint32 (buffer, self->frames->len);
 	lrg_state_buffer_write_uint32 (buffer, self->quiet);
-	lrg_state_buffer_write_uint8 (buffer, (guint8) ((self->fresh ? 1u : 0u) | (self->asleep ? 2u : 0u) | (self->leant ? 4u : 0u)));
+	lrg_state_buffer_write_uint8 (buffer, (guint8) ((self->fresh ? 1u : 0u) | (self->asleep ? 2u : 0u) | (self->leant ? 4u : 0u) | (self->lately ? 8u : 0u)));
 	_lrg_soft_write (buffer, own, G_N_ELEMENTS (own));
 	_lrg_soft_write (buffer, self->x, 3 * self->n);
 	_lrg_soft_write (buffer, self->v, 3 * self->n);
@@ -1616,6 +1616,7 @@ body_load (LrgSoftThing   *thing,
 	self->leant = (flags & 4u) != 0;
 	self->quiet = 0;
 	self->fresh = (flags & 1u) != 0;
+	self->lately = (flags & 8u) != 0;
 	self->asleep = (flags & 2u) != 0;
 	memcpy (self->x, corners, 3 * self->n * sizeof (gdouble));
 	memcpy (self->v, corners + 3 * self->n, 3 * self->n * sizeof (gdouble));
