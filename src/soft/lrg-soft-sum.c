@@ -159,14 +159,6 @@ _lrg_soft_body_push_cube (const LrgSoftBody *self,
 	times (self->whole_cube, v, out);
 }
 
-/* Far from where something strikes next to nothing moves, and numbers that a float can only just hold take
- * a processor longer: a million times in the second after a blow, some 2 % of its work. */
-static inline gfloat
-no_dust (gdouble x)
-{
-	return x > 1e-20 || x < -1e-20 ? (gfloat) x : 0.0f;
-}
-
 static gfloat *
 matrix_of (const LrgSoftBody *self,
            guint              cell)
@@ -280,9 +272,9 @@ _lrg_soft_body_sum_apply (const LrgSoftBody *self,
 		{
 			const gdouble *q = p + 3 * corners[k];
 
-			v[3 * k] = no_dust (q[0]);
-			v[3 * k + 1] = no_dust (q[1]);
-			v[3 * k + 2] = no_dust (q[2]);
+			v[3 * k] = (gfloat) q[0];
+			v[3 * k + 1] = (gfloat) q[1];
+			v[3 * k + 2] = (gfloat) q[2];
 		}
 		times (matrix_of (self, c), v, push);
 		for (i = self->first_beside[c]; i >= 0;)
@@ -291,7 +283,7 @@ _lrg_soft_body_sum_apply (const LrgSoftBody *self,
 			gfloat            q[6], back[6];
 
 			for (k = 0; k < 6; k++)
-				q[k] = no_dust (all[beside->at + k]);
+				q[k] = (gfloat) all[beside->at + k];
 			times_beside (beside->m, v, q, push, back);
 			for (k = 0; k < 6; k++)
 				out[beside->at + k] += back[k];

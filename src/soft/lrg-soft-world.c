@@ -25,7 +25,7 @@
 #define CREEPS        (1e-3)        /* m that something slow goes before it wakes what it comes to */
 #define QUIET_FRAMES  (30u)
 #define QUIET_SPEED   (0.012)       /* m/s */
-#define QUIET_WAY     (3e-4)        /* m, in all of those frames */
+#define QUIET_WAY     (6e-4)        /* m, in all of those frames; chosen: a pillow rocks by 0.1 mm for ever on a mattress, its corners by more */
 #define FIRM          (30.0)        /* a touch is so much stiffer than what touches */
 #define FILM_TOUCH    (2e4)         /* Pa: ten times what lies on an air bed; chosen */
 /* Share of a step by which springs push from where it began, where a step goes by itself (see
