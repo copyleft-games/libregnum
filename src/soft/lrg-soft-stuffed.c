@@ -716,6 +716,27 @@ weave (LrgSoftBody *self)
 	in->n_links = links->len;
 	in->links = g_new (SoftLink, MAX (links->len, 1u));
 	memcpy (in->links, links->data, links->len * sizeof (SoftLink));
+	for (i = 0; i < in->n_links; i++)
+	{
+		SoftLink *link = &in->links[i];
+
+		link->cell = -1;
+		for (j = 0; j < self->n_cells && link->cell < 0; j++)
+		{
+			gint one = -1, other = -1;
+
+			for (k = 0; k < 8; k++)
+			{
+				one = self->cells[8 * j + k] == link->a ? (gint) k : one;
+				other = self->cells[8 * j + k] == link->b ? (gint) k : other;
+			}
+			if (one < 0 || other < 0)
+				continue;
+			link->cell = (gint) j;
+			link->at[0] = (guint8) one;
+			link->at[1] = (guint8) other;
+		}
+	}
 	in->cover_mass = g_new0 (gdouble, self->n);
 	heavy = area * in->thickness * MAX (lrg_stuff_ask_or (in->cover, "density", 500.0), 1.0);
 	for (i = 0; i < self->n && all > 0.0; i++)
@@ -945,7 +966,8 @@ _lrg_soft_stuffed_apply_links (const LrgSoftBody *self,
 		const gdouble  *a = p + 3 * link->a, *b = p + 3 * link->b;
 		gdouble         by[3], along;
 
-		if (!link->on)
+		/* those are in the matrix of a cube */
+		if (!link->on || link->cell >= 0)
 			continue;
 		for (k = 0; k < 3; k++)
 			by[k] = b[k] - a[k];

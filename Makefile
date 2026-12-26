@@ -2041,6 +2041,7 @@ SOURCES := \
 	src/soft/lrg-soft-body-component.c \
 	src/soft/lrg-soft-fluff.c \
 	src/soft/lrg-soft-tear.c \
+	src/soft/lrg-soft-sum.c \
 	src/soft/lrg-soft-sound.c \
 	src/soft/lrg-soft-holder.c \
 	src/soft/lrg-cushion-component.c \

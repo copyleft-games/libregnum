@@ -1723,6 +1723,9 @@ lrg_soft_body_finalize (GObject *object)
 	g_free (self->skin_shares);
 	g_free (self->skin_way);
 	g_free (self->skin_gone);
+	g_free (self->sums);
+	g_free (self->first_beside);
+	g_clear_pointer (&self->besides, g_array_unref);
 	g_free (self->whole_points);
 	g_free (self->whole_triangles);
 	g_clear_pointer (&self->ways, g_ptr_array_unref);

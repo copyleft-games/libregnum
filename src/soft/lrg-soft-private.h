@@ -700,6 +700,8 @@ typedef struct
 	gboolean seam;
 	gboolean cut;
 	gboolean on;             /* counts in the matrix */
+	gint     cell;           /* that has both of its corners, or -1 */
+	guint8   at[2];          /* which of the eight they are */
 } SoftLink;
 
 typedef struct
@@ -781,6 +783,14 @@ typedef struct
 	gdouble  pays;           /* m along which it pays them */
 } SoftWay;
 
+/* a body that touches a cube: the columns of its place and turn beside the 24 rows of that */
+typedef struct
+{
+	guint  at;               /* its first unknown */
+	gint   next;             /* another one at the same cube, or -1 */
+	gfloat m[6 * 24];
+} SoftBeside;
+
 struct _LrgSoftBody
 {
 	LrgSoftThing parent_instance;
@@ -821,6 +831,10 @@ struct _LrgSoftBody
 	gfloat    cube[SOFT_CUBE_MOST];
 	guint8    cube_at[2 * SOFT_CUBE_MOST];     /* row and column */
 	guint     n_cube;
+	gfloat    whole_cube[576];   /* the same, not thinned out */
+	gfloat   *sums;          /* 576 for each cube: lrg-soft-sum.c; NULL: not yet */
+	gint     *first_beside;
+	GArray   *besides;       /* SoftBeside */
 	gfloat    corner[2];     /* and of the block of one corner: along itself, and between two ways */
 	gdouble   lame;          /* Pa, of even swelling */
 
@@ -952,6 +966,19 @@ G_GNUC_INTERNAL void     _lrg_soft_body_end_step     (LrgSoftBody    *self,
 G_GNUC_INTERNAL void     _lrg_soft_stuffed_end       (LrgSoftBody    *self,
                                                       gdouble         dt);
 G_GNUC_INTERNAL void     _lrg_soft_stuffed_free      (SoftStuffed    *stuffed);
+/* lrg-soft-sum.c: puts all that acts on each cube together, after the body was assembled; then each
+ * touch, with the first unknown of the body that touches or G_MAXUINT and the way from its middle; and
+ * out += that times all */
+G_GNUC_INTERNAL void      _lrg_soft_body_sum         (LrgSoftBody    *self);
+G_GNUC_INTERNAL void      _lrg_soft_body_sum_touch   (LrgSoftBody    *self,
+                                                      guint           cell,
+                                                      const gfloat   *shares,
+                                                      const gdouble  *h,
+                                                      guint           at,
+                                                      const gdouble  *arm);
+G_GNUC_INTERNAL void      _lrg_soft_body_sum_apply   (const LrgSoftBody *self,
+                                                      const gdouble  *all,
+                                                      gdouble        *out);
 /* lrg-soft-tear.c: Pa that it bears of something so wide and fast; G_MAXDOUBLE: any */
 G_GNUC_INTERNAL gdouble   _lrg_soft_body_bears       (const LrgSoftBody *self,
                                                       gdouble         radius,

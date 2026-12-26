@@ -1407,6 +1407,39 @@ precondition (System        *sys,
 	}
 }
 
+/* a cube and a body: that is in the matrix of the cube */
+static inline gboolean
+is_summed (const SoftTouch *touch)
+{
+	return (touch->a.kind == SOFT_SIDE_CELL && touch->b.kind == SOFT_SIDE_BODY) || (touch->b.kind == SOFT_SIDE_CELL && touch->a.kind == SOFT_SIDE_BODY);
+}
+
+static void
+sum_up (System *sys)
+{
+	guint i;
+
+	for (i = 0; i < sys->island->units->len; i++)
+	{
+		const Unit *unit = &sys->units[g_array_index (sys->island->units, guint, i)];
+
+		if (unit->body != NULL)
+			_lrg_soft_body_sum (unit->body);
+	}
+	for (i = 0; i < sys->island->touches->len; i++)
+	{
+		const SoftTouch *touch = g_array_index (sys->island->touches, SoftTouch *, i);
+		const SoftSide  *cell, *body;
+
+		if (!touch->on || touch->lone || !is_summed (touch))
+			continue;
+		cell = touch->a.kind == SOFT_SIDE_CELL ? &touch->a : &touch->b;
+		body = cell == &touch->a ? &touch->b : &touch->a;
+		_lrg_soft_body_sum_touch (cell->on.cell.body, cell->on.cell.cell, cell->on.cell.shares != NULL ? cell->on.cell.shares : cell->on.cell.own, touch->h,
+		                          body->on.body.guest->moves ? body->on.body.guest->at : G_MAXUINT, touch->arms[body == &touch->a ? 0 : 1]);
+	}
+}
+
 /* ap = A p */
 static void
 multiply (System        *sys,
@@ -1435,7 +1468,7 @@ multiply (System        *sys,
 			_lrg_soft_strand_apply (unit->rods, s, p + s->at, bodies, ap + s->at, out);
 		}
 		else
-			_lrg_soft_body_apply (unit->body, p + unit->body->at, ap + unit->body->at);
+			_lrg_soft_body_apply (unit->body, p, ap);
 	}
 	for (i = 0; i < sys->island->grains->len; i++)
 	{
@@ -1459,7 +1492,7 @@ multiply (System        *sys,
 		const SoftTouch *touch = g_array_index (sys->island->touches, SoftTouch *, i);
 		gdouble          a[3], b[3], one[3], other[3], f[3];
 
-		if (!touch->on || touch->lone)
+		if (!touch->on || touch->lone || is_summed (touch))
 			continue;
 		find_way (&touch->a, touch->arms[0], p, a);
 		find_way (&touch->b, touch->arms[1], p, b);
@@ -2211,6 +2244,7 @@ do_substep (System         *sys,
 		}
 		if (!factor (sys))
 			return FALSE;
+		sum_up (sys);
 		solve (sys, run->world->rounds, step->b);
 		for (i = 0; i < island->touches->len; i++)
 		{
