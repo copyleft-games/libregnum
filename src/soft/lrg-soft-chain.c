@@ -1297,6 +1297,15 @@ let_yield (LrgSoftRods      *self,
 	if (much <= 1.0)
 		return;
 	much = step->yielding * (1.0 - 1.0 / sqrt (much));
+	if (_lrg_soft_thing_look (LRG_SOFT_THING (self))->heat != NULL)
+	{
+		/* what was strained before less what is after */
+		gdouble all = 0.0;
+
+		for (k = 2; k < 6; k++)
+			all += 0.5 * self->length[i] * c[k] * gone[k] * gone[k];
+		_lrg_soft_heat_add (_lrg_soft_thing_look (LRG_SOFT_THING (self))->heat, i, SOFT_LOST_BENT, all * (1.0 - (1.0 - much) * (1.0 - much)));
+	}
 	for (k = 2; k < 6; k++)
 		self->set[6 * i + k] += much * gone[k];
 	/* no blow presses it to less than half its length for good, or bends it round within one
@@ -1352,6 +1361,8 @@ _lrg_soft_strand_finish (LrgSoftRods    *self,
 	gdouble     mass = 0.0;
 	guint       i, k;
 	gboolean    good = TRUE;
+	SoftHeat *const heat = _lrg_soft_thing_look (LRG_SOFT_THING (self))->heat;
+	const gdouble   brakes = heat != NULL ? step->damping * self->numbers.damping / sqrt (MAX (strand->pace, 1e-12)) : 0.0;
 
 	for (i = first; i < end; i++)
 	{
@@ -1437,6 +1448,8 @@ _lrg_soft_strand_finish (LrgSoftRods    *self,
 			const gdouble rest = (k >= 3 ? strand->curl : 1.0) * self->made[6 * i + k] + self->set[6 * i + k];
 
 			strained += l * self->stiff[6 * i + k] * rate * rate;
+			if (heat != NULL)
+				_lrg_soft_heat_add (heat, i, SOFT_LOST_DAMPED, step->h * brakes * l * self->stiff[6 * i + k] * rate * rate);
 			stress[k] = self->stiff[6 * i + k] * (p.strain[k] - rest);
 		}
 		let_yield (self, strand, step, i, &p);

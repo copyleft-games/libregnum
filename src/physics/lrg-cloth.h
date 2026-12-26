@@ -1048,6 +1048,19 @@ LRG_AVAILABLE_IN_ALL
 gdouble lrg_cloth_get_kinetic_energy (LrgCloth *self);
 
 /**
+ * lrg_cloth_get_rubbed:
+ * @self: an #LrgCloth
+ *
+ * What it rubs on soft things is not in it: that the #LrgSoftWorld counts.
+ *
+ * Returns: J that friction took since it was made while it slid over something hard
+ *
+ * Since: 0.40
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_cloth_get_rubbed (LrgCloth *self);
+
+/**
  * lrg_cloth_get_total_mass:
  * @self: an #LrgCloth
  *

@@ -279,6 +279,24 @@ file_stamp (const gchar *path,
             goffset     *out_size,
             guint64     *out_inode)
 {
+#ifdef G_OS_WIN32
+    /* the C library's stat has whole seconds only there; GIO reads the rest */
+    g_autoptr(GFile) file = g_file_new_for_path (path);
+    g_autoptr(GFileInfo) info = NULL;
+
+    info = g_file_query_info (file,
+                              G_FILE_ATTRIBUTE_STANDARD_SIZE ","
+                              G_FILE_ATTRIBUTE_TIME_MODIFIED ","
+                              G_FILE_ATTRIBUTE_TIME_MODIFIED_USEC,
+                              G_FILE_QUERY_INFO_NONE, NULL, NULL);
+    if (info == NULL)
+        return FALSE;
+    *out_mtime = (gint64)g_file_info_get_attribute_uint64 (info, G_FILE_ATTRIBUTE_TIME_MODIFIED) * 1000000000
+                 + (gint64)g_file_info_get_attribute_uint32 (info, G_FILE_ATTRIBUTE_TIME_MODIFIED_USEC) * 1000;
+    *out_size = g_file_info_get_size (info);
+    *out_inode = 0;
+    return TRUE;
+#else
     GStatBuf st;
 
     if (g_stat (path, &st) != 0)
@@ -293,6 +311,7 @@ file_stamp (const gchar *path,
     *out_size = (goffset)st.st_size;
     *out_inode = (guint64)st.st_ino;
     return TRUE;
+#endif
 }
 
 gboolean

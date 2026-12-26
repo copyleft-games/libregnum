@@ -212,6 +212,7 @@ All read-write with =G_PARAM_EXPLICIT_NOTIFY= (=notify= only on real changes) ex
 | =lrg_cloth_get_constraint_count (self, kind)= | constraints of a family |
 | =lrg_cloth_get_kinetic_energy()= | ½ m v² over free particles |
 | =lrg_cloth_get_total_mass()= | mass of the free particles |
+| =lrg_cloth_get_rubbed()= | J that friction took while it slid over something hard |
 | =lrg_cloth_get_contact_count()= | particles that touched a collider or body in the last step |
 
 *** State

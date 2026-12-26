@@ -31,6 +31,27 @@ lrg_groom_kind_get_type (void)
 	return (GType) type_id;
 }
 
+GType
+lrg_groom_tied_get_type (void)
+{
+	static gsize type_id = 0;
+
+	if (g_once_init_enter (&type_id))
+	{
+		static const GEnumValue values[] = {
+			{ LRG_GROOM_TIED_NONE, "LRG_GROOM_TIED_NONE", "none" },
+			{ LRG_GROOM_TIED_TAIL, "LRG_GROOM_TIED_TAIL", "tail" },
+			{ LRG_GROOM_TIED_BRAID, "LRG_GROOM_TIED_BRAID", "braid" },
+			{ LRG_GROOM_TIED_BUN, "LRG_GROOM_TIED_BUN", "bun" },
+			{ 0, NULL, NULL }
+		};
+		GType type = g_enum_register_static ("LrgGroomTied", values);
+
+		g_once_init_leave (&type_id, type);
+	}
+	return (GType) type_id;
+}
+
 /* ==========================================================================
  * LrgGroomGuide
  * ========================================================================== */
@@ -52,6 +73,11 @@ lrg_groom_guide_get_property (GObject    *object,
 {
 	LrgGroomGuide *self = LRG_GROOM_GUIDE (object);
 
+	if (prop_id == 2)
+	{
+		g_value_set_uint (value, self->group);
+		return;
+	}
 	if (prop_id != 1)
 	{
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -68,9 +94,14 @@ lrg_groom_guide_set_property (GObject      *object,
                               GParamSpec   *pspec)
 {
 	LrgGroomGuide    *self = LRG_GROOM_GUIDE (object);
-	const gchar      *text = g_value_get_string (value);
+	const gchar      *text = prop_id == 1 ? g_value_get_string (value) : NULL;
 	g_autoptr(GArray) points = g_array_new (FALSE, FALSE, sizeof (gfloat));
 
+	if (prop_id == 2)
+	{
+		self->group = g_value_get_uint (value);
+		return;
+	}
 	if (prop_id != 1)
 	{
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -107,6 +138,18 @@ lrg_groom_guide_class_init (LrgGroomGuideClass *klass)
 	                                 g_param_spec_string ("points", NULL, "Points, 'x y z, x y z'", "",
 	                                                      G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS |
 	                                                      G_PARAM_EXPLICIT_NOTIFY));
+
+	/**
+	 * LrgGroomGuide:group:
+	 *
+	 * Hair follows only guides of the group its nearest guide is in: the three strands of a
+	 * braid are three.
+	 *
+	 * Since: 0.40
+	 */
+	g_object_class_install_property (object_class, 2,
+	                                 g_param_spec_uint ("group", NULL, "Hair is no mix of guides of several groups", 0, G_MAXUINT, 0,
+	                                                    G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
 }
 
 static void
@@ -313,6 +356,19 @@ static const GroomField fields[] = {
 	{ "gravity-direction", GROOM_FIELD_VEC3, F (gravity_direction), -1e6, 1e6, 0, -1, 0, NULL, "Down" },
 	{ "collide", GROOM_FIELD_BOOLEAN, F (collide), 0, 1, 1, 0, 0, NULL, "Keep strands out of the skin" },
 	{ "skin-offset", GROOM_FIELD_FLOAT, F (skin_offset), 0, 1e6, 0.01, 0, 0, NULL, "Distance strands and feathers keep from the skin" },
+	{ "guide-lengths", GROOM_FIELD_BOOLEAN, F (guide_lengths), 0, 1, 0, 0, 0, NULL, "Strands are as long as the hand-made guides round them, not as length says" },
+	{ "keep-parting", GROOM_FIELD_FLOAT, F (keep_parting), 0, 1, 0, 0, 0, NULL, "How little a strand follows guides that go another way than the nearest" },
+	{ "guide-places", GROOM_FIELD_FLOAT, F (guide_places), 0, 1, 0, 0, 0, NULL, "How much a strand goes where its guides are, and not beside them as its root is: for what is tied" },
+	{ "lock-size", GROOM_FIELD_FLOAT, F (lock_size), 0, 1e6, 0, 0, 0, NULL, "Distance between large locks, of which those of clump-size are parts; 0: none" },
+	{ "lock-pull", GROOM_FIELD_FLOAT, F (lock_pull), 0, 1, 0.6, 0, 0, NULL, "How far tips gather into the large ones" },
+	{ "lock-stray", GROOM_FIELD_FLOAT, F (lock_stray), 0, 1e6, 0, 0, 0, NULL, "How far a large lock goes its own way, over and under others" },
+	{ "tip-random", GROOM_FIELD_FLOAT, F (tip_random), 0, 1, 0, 0, 0, NULL, "How much shorter some locks are, as a part of the length" },
+	{ "stray", GROOM_FIELD_FLOAT, F (stray), 0, 1e6, 0, 0, 0, NULL, "How far the few hairs stand off that belong to no lock" },
+	{ "stray-share", GROOM_FIELD_FLOAT, F (stray_share), 0, 1, 0.012, 0, 0, NULL, "How many do" },
+
+	{ "hold", GROOM_FIELD_FLOAT, F (hold), 0, 20, 0, 0, 0, NULL, "How hard hair that swings is drawn back to how it was combed, by its weight: gel, spray" },
+	{ "tied", GROOM_FIELD_ENUM, F (tied), 0, 0, LRG_GROOM_TIED_NONE, 0, 0, lrg_groom_tied_get_type, "What holds hair that swings besides its roots" },
+	{ "tie-at", GROOM_FIELD_VEC3, F (tie_at), -1e6, 1e6, 0, 0, 0, NULL, "Where it is tied" },
 
 	{ "overlap", GROOM_FIELD_FLOAT, F (overlap), 0.1, 100, 8, 0, 0, NULL, "Feathers over each point of the skin" },
 	{ "loft", GROOM_FIELD_FLOAT, F (loft), 0, 2, 0.09, 0, 0, NULL, "Height of a feather's tip over the skin, as a part of its length" },
@@ -326,6 +382,8 @@ static const GroomField fields[] = {
 	{ "skin-color", GROOM_FIELD_FLOAT, F (skin_color), 0, 1, 0, 0, 0, NULL, "How much the colour below (color-layer or vertex colour) multiplies it" },
 	{ "color-layer", GROOM_FIELD_STRING, F (color_layer), 0, 0, 0, 0, 0, NULL, "3- or 4-component mesh layer of linear colours for skin-color" },
 	{ "soften", GROOM_FIELD_FLOAT, F (soften), 0, 1, 0.4, 0, 0, NULL, "Bends the normals to the skin's, for calmer light" },
+	{ "body", GROOM_FIELD_FLOAT, F (body), 0, 1, 0, 0, 0, NULL, "How much hair is lit as one body: round where that is, and darker deep in it" },
+	{ "body-depth", GROOM_FIELD_FLOAT, F (body_depth), 1e-5, 1e6, 0.005, 0, 0, NULL, "How deep light gets into it" },
 	{ "roughness", GROOM_FIELD_FLOAT, F (roughness), 0, 1, 0.75, 0, 0, NULL, "Roughness of the layer's material" },
 	{ "flex", GROOM_FIELD_FLOAT, F (flex), 0, 10, 1, 0, 0, NULL, "How much wind and motion bend it" },
 };

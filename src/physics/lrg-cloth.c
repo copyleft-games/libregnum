@@ -244,6 +244,7 @@ struct _LrgCloth
 	gfloat     damping;
 	gfloat     drag;
 	gfloat     friction;
+	gdouble    rubbed;          /* J that contacts took of its motion, over all */
 	gfloat     thickness;
 	gfloat     density;
 	gboolean   self_collision;
@@ -3100,6 +3101,7 @@ collide_and_update_velocities (LrgCloth *self,
 		gfloat  *v = self->vel + 3 * i;
 		gboolean touched = FALSE;
 		guint    met = 0;
+		gfloat   brought[3];
 
 		if (self->inv_mass[i] <= 0.0f)
 		{
@@ -3109,6 +3111,7 @@ collide_and_update_velocities (LrgCloth *self,
 		}
 		for (k = 0; k < 3; k++)
 			v[k] = (p[k] - self->prev[3 * i + k]) * inv_h;
+		memcpy (brought, v, sizeof brought);
 
 		for (c = 0; c < self->colliders->len; c++)
 		{
@@ -3178,6 +3181,16 @@ collide_and_update_velocities (LrgCloth *self,
 			if (self->crowd != NULL && self->crowd->len > 0 && stand_between_bodies (self, i, p, v, h))
 				touched = TRUE;
 		}
+		if (touched && v3_dot (v, v) > 0.0f)
+		{
+			/* What it lost along the way that it still slides: friction.  Being stopped against something is
+			 * left out, for the constraints make some of that motion themselves; and what lies on soft
+			 * things rubs there by their books. */
+			const gfloat slides = v3_len (v);
+			const gfloat lost = MAX (v3_dot (brought, v) / slides - slides, 0.0f);
+
+			self->rubbed += lost * (slides + 0.5f * lost) / self->inv_mass[i];
+		}
 		if (G_UNLIKELY (self->grounds != NULL && is_pinched (self, i, left)))
 			touched = TRUE;
 		else
@@ -3188,7 +3201,9 @@ collide_and_update_velocities (LrgCloth *self,
 				touched = stay_on_ground (self, self->grounds + 7 * i, p, v, h, left) || touched;
 		}
 		if (touched)
+		{
 			self->contact_count++;
+		}
 	}
 }
 
@@ -3932,6 +3947,13 @@ lrg_cloth_get_kinetic_energy (LrgCloth *self)
 			e += 0.5 * (gdouble) (1.0f / self->inv_mass[i]) * (gdouble) v3_dot (self->vel + 3 * i, self->vel + 3 * i);
 	}
 	return e;
+}
+
+gdouble
+lrg_cloth_get_rubbed (LrgCloth *self)
+{
+	g_return_val_if_fail (LRG_IS_CLOTH (self), 0.0);
+	return self->rubbed;
 }
 
 gfloat

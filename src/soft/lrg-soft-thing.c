@@ -29,6 +29,7 @@ static void
 lrg_soft_thing_finalize (GObject *object)
 {
 	g_clear_pointer (&_lrg_soft_thing_look (LRG_SOFT_THING (object))->stuff, lrg_stuff_free);
+	g_clear_pointer (&_lrg_soft_thing_look (LRG_SOFT_THING (object))->heat, _lrg_soft_heat_free);
 	G_OBJECT_CLASS (lrg_soft_thing_parent_class)->finalize (object);
 }
 

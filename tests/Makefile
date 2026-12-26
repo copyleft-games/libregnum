@@ -83,6 +83,9 @@ TEST_SOURCES := \
 	test-timer-manager.c \
 	test-replay.c \
 	test-rollback.c \
+	test-rollback-session.c \
+	test-udp-transport.c \
+	test-lag-compensator.c \
 	test-audio-mixer.c \
 	test-nav-mesh.c \
 	test-nav-poly-mesh.c \
@@ -216,6 +219,8 @@ TEST_SOURCES := \
 	test-coat-water.c \
 	test-groom-water.c \
 	test-groom-motion.c \
+	test-hair-contact.c \
+	test-hair-style.c \
 	test-liquid-sound.c \
 	test-liquid-look.c \
 	test-liquid-extreme.c \
@@ -269,6 +274,7 @@ TEST_SOURCES := \
 	test-soft-tear.c \
 	test-soft-things.c \
 	test-soft-world.c \
+	test-soft-heat.c \
 	test-physics-ledger.c \
 	test-proofs-match.c \
 	test-soft-level.c \
@@ -859,7 +865,7 @@ check-glsl-script:
 # every public function new in this release is called by a test, and
 # every C example of the destruction pages compiles (docs/modules/
 # destruction, the destruction guides; 0.16 quality bar)
-DOC_SNIPPET_PAGES := $(wildcard ../docs/modules/physics/living.org ../docs/modules/destruction/*.org ../docs/guides/destruction*.org ../docs/modules/input/steam-controller.org ../docs/modules/input/controller.org ../docs/modules/steam/index.org ../docs/modules/graphics/mesh-data.org ../docs/modules/modelling/*.org ../docs/modules/shading/procedural-texture.org ../docs/modules/lighting/backdrop.org ../docs/modules/graphics/gltf-writer.org ../docs/modules/graphics/mesh-painting.org ../docs/modules/animation/auto-rig.org ../docs/modules/groom/*.org ../docs/modules/air/*.org ../docs/modules/substance/*.org ../docs/modules/soft/*.org ../docs/modules/liquid/*.org ../docs/modules/ocean/*.org ../docs/modules/depth/*.org ../docs/modules/bond/*.org ../docs/modules/cinematic/index.org ../docs/modules/generate/*.org)
+DOC_SNIPPET_PAGES := $(wildcard ../docs/modules/destruction/*.org ../docs/guides/destruction*.org ../docs/modules/input/steam-controller.org ../docs/modules/input/controller.org ../docs/modules/steam/index.org ../docs/modules/graphics/mesh-data.org ../docs/modules/modelling/*.org ../docs/modules/shading/procedural-texture.org ../docs/modules/lighting/backdrop.org ../docs/modules/graphics/gltf-writer.org ../docs/modules/graphics/mesh-painting.org ../docs/modules/animation/auto-rig.org ../docs/modules/groom/*.org ../docs/modules/air/*.org ../docs/modules/substance/*.org ../docs/modules/liquid/*.org ../docs/modules/ocean/*.org ../docs/modules/depth/*.org ../docs/modules/bond/*.org ../docs/modules/cinematic/index.org ../docs/modules/generate/*.org ../docs/modules/replay/rollback.org ../docs/modules/replay/udp-transport.org ../docs/modules/net/lag-compensation.org ../docs/guides/multiplayer.org ../docs/modules/physics/living.org ../docs/modules/soft/*.org)
 # `:snippet run` blocks (whole programs) are linked with these and run
 DOC_SNIPPET_LDFLAGS = -L$(CURDIR)/../$(LIBOUTDIR) -Wl,-rpath,$(CURDIR)/../$(LIBOUTDIR) $(TEST_LIBS)
 check-api-coverage:
@@ -1062,8 +1068,9 @@ endif
 # (lrg_dyn_save/check/load_contact_state), which the shared library hides:
 # it links the static library instead, and never the shared one, so the
 # process holds one copy of every GType.  So does the test of the ray traced
-# reflections (LrgRayScene is internal), and that of blood in cloth.
-$(TEST_BUILDDIR)/test-dynamics-contact-state$(EXE_EXT) $(TEST_BUILDDIR)/test-ray-tracing$(EXE_EXT) $(TEST_BUILDDIR)/test-wound-cloth$(EXE_EXT) $(TEST_BUILDDIR)/test-skin-ground$(EXE_EXT): $(TEST_BUILDDIR)/test-%$(EXE_EXT): test-%.c $(GENERATED_HEADERS) | $(TEST_BUILDDIR)
+# reflections (LrgRayScene is internal), that of blood in cloth, that of
+# warmth from losses, and the ledger.  They are linked anew when that library is.
+$(TEST_BUILDDIR)/test-dynamics-contact-state$(EXE_EXT) $(TEST_BUILDDIR)/test-ray-tracing$(EXE_EXT) $(TEST_BUILDDIR)/test-wound-cloth$(EXE_EXT) $(TEST_BUILDDIR)/test-skin-ground$(EXE_EXT) $(TEST_BUILDDIR)/test-hair-contact$(EXE_EXT) $(TEST_BUILDDIR)/test-soft-heat$(EXE_EXT) $(TEST_BUILDDIR)/test-physics-ledger$(EXE_EXT): $(TEST_BUILDDIR)/test-%$(EXE_EXT): test-%.c $(GENERATED_HEADERS) $(wildcard $(LIBREGNUM_STATIC)) | $(TEST_BUILDDIR)
 	$(call print_compile,$<)
 	@$(CC) $(TEST_CFLAGS) -MMD -MP -MF $@.d -o $@ $< $(TEST_GUARD_OBJ) -Wl,--allow-multiple-definition $(LIBREGNUM_STATIC) $(DEP_LIBS) $(PLATFORM_LIBS) $(filter-out -l$(LIB_NAME),$(TEST_LIBS))
 
@@ -1082,7 +1089,8 @@ $(TEST_GUARD_OBJ): lrg-test-guard.c | $(TEST_BUILDDIR)
 $(TEST_BINARIES): $(TEST_GUARD_OBJ)
 
 # The replay tests share the deterministic scenario
-$(TEST_BUILDDIR)/test-replay$(EXE_EXT) $(TEST_BUILDDIR)/test-rollback$(EXE_EXT): replay-scenario.h
+$(TEST_BUILDDIR)/test-replay$(EXE_EXT) $(TEST_BUILDDIR)/test-rollback$(EXE_EXT) \
+$(TEST_BUILDDIR)/test-rollback-session$(EXE_EXT) $(TEST_BUILDDIR)/test-udp-transport$(EXE_EXT): replay-scenario.h
 
 # Build lrgldr by recursing into the root (it links the shared library).
 .PHONY: $(LRGLDR_BIN)

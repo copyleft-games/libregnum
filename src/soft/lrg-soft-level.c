@@ -380,6 +380,18 @@ _lrg_soft_level_refresh (LrgWorld3D   *level,
 	}
 	lrg_soft_thing_set_detail (thing, far > level_of (level)->near ? level_of (level)->near / far : 1.0);
 	get_state (lrg_component_get_entity (component), state);
+	{
+		const gdouble share = _lrg_make_ask_losses (G_OBJECT (lrg_component_get_entity (component)));
+
+		if (share != lrg_soft_thing_get_warms (thing))
+			lrg_soft_thing_set_warms (thing, share);
+		if (share > 0.0 && isfinite (state[0]))
+		{
+			/* then what is remembered of its warmth is the air about it: how warm it is, it knows itself */
+			lrg_soft_thing_set_surroundings (thing, state[0]);
+			state[0] = lrg_soft_thing_get_temperature (thing, NULL, NULL);
+		}
+	}
 	if (isfinite (state[0]) || isfinite (state[1]))
 	{
 		gdouble had[2] = { 293.15, 0.0 };

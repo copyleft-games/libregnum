@@ -1,0 +1,91 @@
+#+title: UDP Transport
+#+description: LrgUdpTransport: non-blocking UDP for rollback sessions, match keys, the handshake, encryption, replay protection, what it protects against and what it does not
+
+* UDP Transport
+:PROPERTIES:
+:CUSTOM_ID: udp-transport
+:END:
+*[[file:index.org][Replay]]* > UDP transport
+
+=LrgUdpTransport= carries the packets of a [[file:rollback.org][rollback session]] over a non-blocking UDP socket. Addresses are numeric, IPv4 or IPv6; datagrams are at most 1200 bytes, so that none is split on the way.
+
+Without a key it checks only where a datagram claims to come from, and that is easily forged. *Set a key for every match that leaves your own network.*
+
+** Keys
+:PROPERTIES:
+:CUSTOM_ID: keys
+:END:
+#+begin_src c
+static gboolean
+open_link (guint             me,
+           guint             other,
+           const gchar      *host,
+           guint16           port,
+           GBytes           *match_key,
+           LrgUdpTransport **out,
+           GError          **error)
+{
+    g_autoptr(LrgUdpTransport) transport = lrg_udp_transport_new (NULL, 7777, error);
+
+    /* The key first, then the peers */
+    if (transport == NULL ||
+        !lrg_udp_transport_set_key (transport, me, match_key, error) ||
+        !lrg_udp_transport_add_peer (transport, other, host, port, error))
+        return FALSE;
+    *out = g_steal_pointer (&transport);
+    return TRUE;
+}
+#+end_src
+
+- The lobby makes one key per match with =lrg_udp_transport_generate_key()= and gives it to the players over a connection that is already private, such as its TLS one. Do not reuse keys, derive them from a password or write them to a log.
+- The =local_address= of =lrg_udp_transport_set_key()= is the number the others use for this end in =add_peer()=: the player's slot, or the spectator's address. Both ends have to agree on it, or the link does not come up.
+- *Everybody with the shared key can pose as anybody else who has it.* To tell the players apart too, let the lobby make a key for each pair and set it with =lrg_udp_transport_set_peer_key()= after =add_peer()=.
+- A key has at least 16 bytes. It cannot be added when there are peers already, so none stays in the clear by accident.
+
+The session needs no change: what it sends before the handshake is through is lost, and it repeats itself anyway. =lrg_udp_transport_is_peer_ready()= tells when a link is up. =lrg_udp_transport_get_n_rejected()= counts what was refused; a number that only grows while a link does not come up usually means different keys.
+
+** What it does
+:PROPERTIES:
+:CUSTOM_ID: protection
+:END:
+| Attack | Result |
+|--------+--------|
+| Datagrams from strangers, plain or made up | Dropped |
+| Datagrams changed on the way | Dropped: every bit is authenticated |
+| Reading along | Sees who talks to whom, when and how much, not what |
+| Sending recorded datagrams again, from this match or another | Dropped |
+| Sending somebody's datagrams back to them | Dropped: each direction has its own key |
+| Using it to flood somebody else | One answer of the same size per authenticated question, only to addresses the game added |
+| A flood of datagrams at a player | Not prevented: they are refused cheaply, but the line can still fill up |
+| Somebody who has the match key | Not prevented among those who share it |
+| A key that leaks after the match | Recorded traffic can then be read: there is no forward secrecy |
+
+For a server with accounts and certificates use DTLS (=LrgMmoDatagram= in the [[file:../mmo/index.org][MMO module]]).
+
+** On the wire
+:PROPERTIES:
+:CUSTOM_ID: wire
+:END:
+Little-endian. Each end of a link picks 16 random bytes, its /salt/, when it adds the other.
+
+#+begin_example
+hello (53 bytes)   u32 "LRUH"  u8 wants an answer  own salt 16  echo of the other's 16  tag 16
+data  (28 more)    u32 "LRUD"  u64 counter  ciphertext  tag 16
+#+end_example
+
+- Secrets come from the key by HKDF-SHA256, one per purpose, sender and receiver. The one for hellos needs no salt; the ones for data contain both.
+- A hello's tag is an HMAC-SHA256 cut to 16 bytes. A new salt is accepted only from a hello that repeats ours: a recording cannot know it. A peer that starts its program again comes with a new salt and is taken in the same way; its old salts are never accepted again.
+- Data is sealed with ChaCha20-Poly1305 (OpenSSL). The counter is the nonce and never repeats under one key. The receiver remembers the last 1024 of them, so each datagram counts once, also when they arrive out of order.
+- A packet may be =LRG_UDP_TRANSPORT_MAX_DATAGRAM - LRG_UDP_TRANSPORT_OVERHEAD= bytes long. Sessions stay below that.
+
+=tests/test-udp-transport.c= puts an attacker between the two ends, who changes every bit of a datagram, shortens it, holds it back, sends it twice, and replays a whole match against a peer that restarted.
+
+** Getting through routers
+:PROPERTIES:
+:CUSTOM_ID: nat
+:END:
+The transport sends to the addresses it is given; it does not find them. The lobby sees each player's public address and port and tells the others. As both ends send from the first frame on, most home routers then let the answers in. Where they do not, a relay with a public address has to forward the datagrams. It needs no key.
+
+** See also
+- [[file:rollback.org][Rollback sessions]]
+- [[file:../../guides/multiplayer.org][Shipping a multiplayer game]]

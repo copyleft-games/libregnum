@@ -85,6 +85,8 @@ G_GNUC_INTERNAL gboolean _lrg_make_switch_changed  (MakeSwitch    *self,
 /* What an entity is made of by its LrgWeightComponent, all layers of it; NULL when that
  * does not say */
 G_GNUC_INTERNAL LrgStuff * _lrg_make_stuff_of (LrgEntity3D *entity);
+/* share of what a thing loses that warms it: "from-losses" where the part "heat" is on, else 0 */
+G_GNUC_INTERNAL gdouble _lrg_make_ask_losses (GObject *thing);
 
 /* Temperature, wetness, loss and rot of an entity, NaN for what is not known; FALSE
  * when nothing is */

@@ -8,4 +8,6 @@ import LrgProofs.Step
 import LrgProofs.Mass
 import LrgProofs.Balance
 import LrgProofs.Kept
+import LrgProofs.Given
+import LrgProofs.Heat
 import LrgProofs.Check

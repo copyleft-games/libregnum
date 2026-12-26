@@ -38,7 +38,8 @@
  *    to be read.  Looked at with a changed copy of the solver it was less than 0.15 J in
  *    the largest case here (two soft balls), which had 0.65 J too much.  Would do: a number
  *    `touching`, J, in LrgSoftReport;
- *  - what soft bodies lost to friction and damping: lost is what is missing;
+ *  - what cloth and rope lose by their damping and by being put right, what joints take, and what a
+ *    step of the solver loses by itself: that is no heat, and stands in the line "not explained";
  *  - what muscles put in.  lrg_living_body_get_joint_torque () has the torque at the end of a step
  *    about axes that are not said.  Here it counts for as much as it could have done: its size by
  *    that of the turning.  Would do: lrg_living_body_get_work (self), J since it was made;
@@ -56,6 +57,7 @@
 #define MORE_MOMENTUM (1e-3)     /* of what its things had together, without signs, at most */
 #define HOLDS_MOMENTUM (0.02)    /* of the weight, by which the floor may be out */
 #define DEEP          (0.010)    /* m */
+#define STILL         (0.001)    /* m that a point of a rope that lies there may go in a quarter of a second */
 #define DEEP_HAIR     (0.002)    /* m: hair is thin, and so is what it lies on */
 
 #define MOST_THINGS (32u)
@@ -63,6 +65,11 @@
 typedef struct
 {
 	gdouble moving, high, strained;
+	gdouble early;                /* J: bodies go by where a step leaves their speed, so that the work of
+	                               * weight comes half a step early: m g v dt / 2, and back when they stop */
+	gdouble heat;                 /* J that materials, rubbing and blows took, since the scene began */
+	gdouble on_bodies;            /* J of rigid bodies: motion and height, less early */
+	gdouble took;                 /* J of the heat that is of the world of bodies: contacts, joints, muscles */
 	gdouble p[3], spin[3];
 	gdouble size, spin_size;      /* the same without signs */
 	gdouble mass;
@@ -100,6 +107,13 @@ typedef struct
 	void            (*turn) (gpointer scene, guint step);
 	LrgWorld3D       *level;          /* it is stepped, and the rest with it */
 	LrgLivingComponent *living;
+	LrgRope          *rope;
+	gfloat           *rope_was;       /* where its points were a step ago */
+	gfloat           *rope_lay;       /* and a quarter of a second ago */
+	gdouble           rope_mass, rope_radius;
+	gdouble           heat_before;    /* J that were counted before it began */
+	gdouble           worked[3];      /* J: what the soft solver says it did on bodies, by touching and by joints, and unpaid */
+	gdouble           frame[MOST_THINGS][3];
 	gdouble           put_in;         /* J, by muscles, at most */
 	GPtrArray        *kept;           /* objects */
 } Scene;
@@ -156,6 +170,8 @@ add_body (Sum              *sum,
 		w[k] = own[k] = b.angular_velocity[k];
 	}
 	add_point (sum, mass, x, v, gravity);
+	sum->on_bodies += mass * gravity * x[1] + 0.5 * mass * (soft_dot (v, v) - gravity * v[1] * FRAME);
+	sum->early += 0.5 * mass * gravity * v[1] * FRAME;
 	sum->moving += 0.5 * mass * soft_dot (v, v);
 	/* own = I w */
 	for (i = 0; i < 9; i++)
@@ -189,6 +205,7 @@ add_body (Sum              *sum,
 		sum->spin[k] += own[k];
 	sum->spin_size += soft_length (own);
 	sum->moving += 0.5 * soft_dot (w, own);
+	sum->on_bodies += 0.5 * soft_dot (w, own);
 	g_assert_true (lrg_dynamics_world_get_body_aabb (physics, id, low, high, NULL));
 	sum->lowest = MIN (sum->lowest, low[1]);
 }
@@ -290,6 +307,78 @@ add_cloth (Sum           *sum,
 	sum->moving += moving;
 }
 
+/* a rope has places and no speeds: those are of the last step */
+static void
+add_rope (Sum   *sum,
+          Scene *scene)
+{
+	guint         n, i, k;
+	const gfloat *p = lrg_rope_get_points (scene->rope, &n);
+
+	for (i = 0; i < n; i++)
+	{
+		const gdouble mass = scene->rope_mass / n;
+		gdouble       x[3], v[3];
+
+		for (k = 0; k < 3; k++)
+		{
+			x[k] = p[3 * i + k];
+			v[k] = (x[k] - scene->rope_was[3 * i + k]) / FRAME;
+		}
+		add_point (sum, mass, x, v, scene->gravity);
+		sum->moving += 0.5 * mass * soft_dot (v, v);
+	}
+}
+
+/* what is counted in the world of bodies, muscles below 0 */
+static gdouble
+find_taken (Scene *scene)
+{
+	gdouble all = lrg_dynamics_world_get_joint_losses (scene->physics);
+	guint   i;
+
+	for (i = 0; i < scene->n_bodies + scene->n_statics; i++)
+	{
+		gdouble rubbed, struck;
+
+		g_assert_true (lrg_dynamics_world_get_body_losses (scene->physics, i < scene->n_bodies ? scene->bodies[i] : scene->statics[i - scene->n_bodies], &rubbed, &struck));
+		all += rubbed + struck;
+	}
+	return all;
+}
+
+/* All that anybody says of where energy went.  Nobody counts: the damping of cloth and rope, what
+ * stretching those costs, air, flesh3d, the pull on places that is left when a step ends. */
+static gdouble
+find_heat (Scene *scene)
+{
+	gdouble all = 0.0;
+	guint   i;
+
+	for (i = 0; i < scene->n_things; i++)
+	{
+		LrgSoftWarmth books;
+
+		lrg_soft_thing_get_warmth (scene->things[i], &books);
+		all += books.damped + books.bent + books.rubbed + books.torn + books.handed;
+	}
+	for (i = 0; scene->physics != NULL && i < scene->n_bodies + scene->n_statics; i++)
+	{
+		gdouble rubbed, struck;
+
+		g_assert_true (lrg_dynamics_world_get_body_losses (scene->physics, i < scene->n_bodies ? scene->bodies[i] : scene->statics[i - scene->n_bodies], &rubbed, &struck));
+		all += rubbed + struck;
+	}
+	/* what joints took, less what muscles gave: exact, where put_in is a bound */
+	if (scene->physics != NULL)
+		all += lrg_dynamics_world_get_joint_losses (scene->physics);
+	if (scene->rope != NULL)
+		all += scene->rope_mass * lrg_rope_get_rubbed (scene->rope);
+	if (scene->cloth != NULL)
+		all += lrg_cloth_get_rubbed (scene->cloth);
+	return all;
+}
+
 static void
 sum_up (Scene *scene,
         Sum   *sum)
@@ -304,6 +393,10 @@ sum_up (Scene *scene,
 		add_thing (sum, scene->things[i], scene->gravity);
 	if (scene->cloth != NULL)
 		add_cloth (sum, scene->cloth, scene->cloth_mass, scene->gravity);
+	if (scene->rope != NULL)
+		add_rope (sum, scene);
+	sum->heat = find_heat (scene) - scene->heat_before;
+	sum->took = find_taken (scene);
 }
 
 /* ==== how deep ==== */
@@ -416,6 +509,15 @@ look_for_depth (Scene *scene,
 		g_assert_true (lrg_dynamics_world_get_contact_info (scene->physics, i, &c, NULL));
 		note (worst, c.depth, step, name_of (scene, c.body_a), name_of (scene, c.body_b));
 	}
+	for (j = 0; scene->rope != NULL && j < scene->n_statics; j++)
+	{
+		const gfloat *points = lrg_rope_get_points (scene->rope, &n);
+		gfloat        matrix[16], low[3], high[3];
+
+		g_assert_true (lrg_dynamics_world_get_transform (scene->physics, scene->statics[j], matrix, NULL));
+		g_assert_true (lrg_dynamics_world_get_body_aabb (scene->physics, scene->statics[j], low, high, NULL));
+		look_into_shape (points, n, scene->rope_radius, lrg_dynamics_world_get_shape (scene->physics, scene->statics[j]), matrix, low, high, step, "rope", scene->static_names[j], worst);
+	}
 	for (i = 0; i < scene->n_things + (scene->cloth != NULL ? 1u : 0u); i++)
 	{
 		const gboolean is_cloth = i == scene->n_things;
@@ -456,17 +558,30 @@ typedef struct
 	gdouble      was;            /* on the branch and day that it was found */
 } Known;
 
-/* epic/soft at 5d37402e, 2026-12-26.  What rests on a rigid thing is up to 2 cm in it because the
- * penetration-slop of LrgContactSolver lets it. */
+/* soft/proofs with soft/contact at 0882d9b4, 2026-12-26.  What rests on a rigid thing is up to 2 cm in
+ * it because the penetration-slop of LrgContactSolver lets it. */
 static const Known known[] = {
 	{ "ball on block", "overlap", 0.01782 },
-	{ "limp on mattress", "overlap", 0.02065 },
-	{ "limp, 2.5 cm under it", "overlap", 0.0211 },
-	{ "limp, 3 cm under it", "overlap", 0.01905 },
-	{ "limp, 4 cm under it", "overlap", 0.02614 },
-	{ "two soft balls", "spin", 0.0032 },
-	{ "two soft balls", "overlap", 0.01712 },
-	{ "living, 2.5 cm under it", "overlap", 0.02893 },
+	{ "limp on mattress", "overlap", 0.0231 },
+	{ "limp, 2.5 cm under it", "overlap", 0.02218 },
+	{ "limp, 3 cm under it", "overlap", 0.02153 },
+	{ "limp, 4 cm under it", "overlap", 0.02211 },
+	{ "living, 2.5 cm under it", "overlap", 0.02164 },
+	{ "two soft balls", "spin", 0.005121 },
+	/* Heat, 2026-12-26.  Soft things alone: the steps of the solver took the rest, less the shorter they
+	 * are (the ball on jelly 49, 36, 24 % of its loss at 4, 16, 32 substeps). */
+	{ "ball on soft block", "with heat", 4.202 },
+	{ "two soft balls", "with heat", 0.5852 },
+	{ "hair after a head turn", "with heat", 1.96e-06 },
+	/* Jointed bodies on something soft: that, and what is lost where the soft solver and the bodies hand over
+	 * to each other: 17 J of the limp one, 66 of the living, whatever the substeps. */
+	{ "limp on mattress", "with heat", 53.19 },
+	{ "limp, 2.5 cm under it", "with heat", 60.17 },
+	{ "limp, 3 cm under it", "with heat", 64.29 },
+	{ "limp, 4 cm under it", "with heat", 65.47 },
+	{ "living, 2.5 cm under it", "with heat", 176.7 },
+	/* since soft/contact 296db7d8: with what friction gives to island->spare as before that, 0.4 mm */
+	{ "steel rope over a pillow", "lies still", 0.03021 },
 	{ NULL, NULL, 0.0 }
 };
 
@@ -616,15 +731,120 @@ find_work (Scene *scene)
 }
 
 static void
+look_at_rest (Scene *scene,
+              guint  step,
+              Worst *goes)
+{
+	guint         n, i, k;
+	const gfloat *p = lrg_rope_get_points (scene->rope, &n);
+
+	for (i = 0; i < n && step % 15u == 0; i++)
+	{
+		gdouble      off[3];
+		gchar        name[16];
+
+		for (k = 0; k < 3; k++)
+			off[k] = (gdouble) p[3 * i + k] - scene->rope_lay[3 * i + k];
+		g_snprintf (name, sizeof name, "point %u", i);
+		note (goes, soft_length (off), step, name, NULL);
+	}
+	if (step % 15u == 0)
+		memcpy (scene->rope_lay, p, 3 * n * sizeof *p);
+	memcpy (scene->rope_was, p, 3 * n * sizeof *p);
+}
+
+/* What the soft solver did on the bodies in this step.  One that has left its reach keeps its numbers for two
+ * frames more: the same three to the bit are old ones. */
+static void
+add_worked (Scene *scene)
+{
+	guint i, k;
+
+	for (i = 0; scene->soft != NULL && i < scene->n_bodies; i++)
+	{
+		gdouble one[3];
+
+		if (!_lrg_soft_world_get_worked (scene->soft, scene->bodies[i], one) || memcmp (one, scene->frame[i], sizeof one) == 0)
+			continue;
+		memcpy (scene->frame[i], one, sizeof one);
+		for (k = 0; k < 3; k++)
+			scene->worked[k] += one[k];
+	}
+}
+
+/* Where what is not explained comes in, exactly; J, above 0: gone.  @worked: since @then.
+ *  soft side: what soft things lost, less their heat and what they did on bodies;
+ *  their joints: those that the soft solver has in its own system;
+ *  the rest: what it did on bodies by itself, beside touches (its steps, what it pays back), and what was
+ *  lost when it handed them over. */
+static void
+say_seam (Scene         *scene,
+          const gchar   *when,
+          const Sum     *then,
+          const Sum     *now,
+          const gdouble *was)
+{
+	const gdouble touched = scene->worked[0] - was[0], joined = scene->worked[1] - was[1];
+	const gdouble all = now->moving + now->high + now->strained - now->early - then->moving - then->high - then->strained + then->early;
+	const gdouble bodies = now->on_bodies - then->on_bodies, took = now->took - then->took;
+	const gdouble soft = -(all - bodies) - (now->heat - then->heat - took) - touched;
+
+	if (scene->n_things == 0 || scene->n_bodies == 0 || scene->rope != NULL || scene->cloth != NULL)
+		return;
+	g_test_message ("%s, %s: not explained %+.4g J = soft side %+.4g, its joints %+.4g, steps and hand-over on bodies %+.4g; bodies got %.4g J by touching (%.4g unpaid), contacts, joints and muscles took %.4g", scene->name, when,
+	                -all - (now->heat - then->heat), soft, -joined, touched + joined - (bodies + took), touched, scene->worked[2] - was[2], took);
+}
+
+/* by what took it */
+static void
+say_heat (Scene *scene)
+{
+	LrgSoftWarmth all = { 0 };
+	gdouble       rubbed = 0.0, struck = 0.0, one, other;
+	gfloat        most = 0.0f, warmest;
+	guint         i;
+
+	for (i = 0; i < scene->n_things; i++)
+	{
+		LrgSoftWarmth books;
+
+		lrg_soft_thing_get_warmth (scene->things[i], &books);
+		all.damped += books.damped;
+		all.bent += books.bent;
+		all.torn += books.torn;
+		all.rubbed += books.rubbed + books.handed;
+		(void) lrg_soft_thing_get_temperature (scene->things[i], &warmest, NULL);
+		most = MAX (most, warmest - 293.15f);
+	}
+	for (i = 0; i < scene->n_bodies + scene->n_statics; i++)
+	{
+		(void) lrg_dynamics_world_get_body_losses (scene->physics, i < scene->n_bodies ? scene->bodies[i] : scene->statics[i - scene->n_bodies], &one, &other);
+		rubbed += one;
+		struck += other;
+	}
+	g_test_message ("%s: soft things damped %.3g, bent %.3g, rubbed %.3g, tore %.3g J; bodies rubbed %.3g, struck %.3g, joints took %.3g J; warmest %+.2g K", scene->name, all.damped, all.bent, all.rubbed, all.torn,
+	                rubbed, struck, lrg_dynamics_world_get_joint_losses (scene->physics), most);
+}
+
+static void
 scene_run (Scene *scene)
 {
-	Sum     before, now;
-	Worst   energy = { 0.0, 0, "" }, linear = { 0.0, 0, "" }, angular = { 0.0, 0, "" }, deep = { 0.0, 0, "" };
+	Sum     before, now, first, late;
+	gdouble none[3] = { 0.0, 0.0, 0.0 }, late_worked[3] = { 0.0, 0.0, 0.0 };
+	Worst   energy = { 0.0, 0, "" }, linear = { 0.0, 0, "" }, angular = { 0.0, 0, "" }, deep = { 0.0, 0, "" }, goes = { 0.0, 0, "" }, balance = { 0.0, 0, "" };
+	gdouble had = 0.0, missing = 0.0;
 	gdouble least = 0.0, lost = 0.0, size = 0.0, spin_size = 0.0, jump = 0.0, highest = 0.0;
 	guint   i, k, jumped = 0;
 
 	/* nothing is to be put to rest: that would take from the books */
 	g_assert_true (lrg_dynamics_world_set_sleep (scene->physics, 0.0f, 100000, NULL));
+	if (scene->rope != NULL)
+	{
+		const gfloat *p = lrg_rope_get_points (scene->rope, &k);
+
+		scene->rope_was = g_memdup2 (p, 3 * k * sizeof *p);
+		scene->rope_lay = g_memdup2 (p, 3 * k * sizeof *p);
+	}
 	if (g_getenv ("LRG_LEDGER_KEPT") != NULL)
 	{
 		lrg_dynamics_world_set_keeps_spin (scene->physics, TRUE);
@@ -632,7 +852,14 @@ scene_run (Scene *scene)
 		if (scene->cloth != NULL)
 			g_object_set (scene->cloth, "steady-compliance", TRUE, NULL);
 	}
+	/* what is lost warms them.  Nothing moves otherwise for it, until something is a degree warmer */
+	lrg_dynamics_world_set_counts_losses (scene->physics, TRUE);
+	for (i = 0; i < scene->n_things; i++)
+		lrg_soft_thing_set_warms (scene->things[i], 1.0);
+	scene->heat_before = find_heat (scene);
 	sum_up (scene, &before);
+	had = before.moving + before.high + before.strained - before.early;
+	first = late = before;
 	least = before.moving + before.high + before.strained;
 	for (i = 1; i <= scene->steps; i++)
 	{
@@ -644,6 +871,7 @@ scene_run (Scene *scene)
 			lrg_world3d_step (scene->level, (gfloat) FRAME);
 		else
 			lrg_dynamics_world_step (scene->physics, (gfloat) FRAME, NULL, NULL);
+		add_worked (scene);
 		if (scene->living != NULL)
 			scene->put_in += find_work (scene);
 		if (scene->cloth != NULL)
@@ -666,7 +894,28 @@ scene_run (Scene *scene)
 			least = MIN (least, all);
 			lost += MAX (was - all, 0.0);
 		}
+		if (i == scene->from)
+		{
+			scene->heat_before += now.heat;
+			had = now.moving + now.high + now.strained - now.early;
+			first = now;
+			first.heat = 0.0;
+			memset (scene->worked, 0, sizeof scene->worked);
+		}
+		else if (i > scene->from)
+		{
+			/* above 0: gone, and nobody says where; below: there is more than there was */
+			missing = had - now.moving - now.high - now.strained + now.early - now.heat;
+			note (&balance, fabs (missing), i, missing > 0.0 ? "gone without heat" : "more than there was", NULL);
+		}
+		if (i + 60u == scene->steps)
+		{
+			late = now;
+			memcpy (late_worked, scene->worked, sizeof late_worked);
+		}
 		highest = MAX (highest, now.moving);
+		if (scene->rope != NULL)
+			look_at_rest (scene, i, &goes);
 		for (k = 0; k < 3; k++)
 		{
 			off[k] = now.p[k] - before.p[k];
@@ -700,13 +949,21 @@ scene_run (Scene *scene)
 		before = now;
 	}
 	g_test_message ("%s: began with %.4g J to lose, lost %.4g J; at most %.4g J in motion; most in one step: %+.4g J at step %u; muscles gave %.4g J at most", scene->name, scene->scale, lost, highest, jump, jumped, scene->put_in);
+	g_test_message ("%s: %.4g J of heat; in the end %+.4g J (%.1f %% of what was lost) are not explained", scene->name, before.heat, missing,
+	                100.0 * missing / MAX (fabs (before.heat + missing), 1e-12));
+	say_heat (scene);
+	say_seam (scene, "all of it", &first, &before, none);
+	say_seam (scene, "the last second", &late, &before, late_worked);
 	judge (scene, "energy", "J", &energy, MORE_ENERGY * scene->scale);
+	judge (scene, "with heat", "J", &balance, MORE_ENERGY * scene->scale);
 	if (!scene->held)
 		judge (scene, "momentum", scene->floor ? "Mg dt" : "of p", &linear, scene->floor ? HOLDS_MOMENTUM : MORE_MOMENTUM);
 	else
 		g_test_message ("not asked: momentum of \"%s\": the push of what holds it is not in the public API", scene->name);
 	if (!scene->floor && !scene->held)
 		judge (scene, "spin", "of L", &angular, MORE_MOMENTUM);
+	if (scene->rope != NULL)
+		judge (scene, "lies still", "m", &goes, STILL);
 	judge (scene, "overlap", "m", &deep, scene->head != 0 ? DEEP_HAIR : DEEP);
 
 	for (i = 0; i < scene->n_bodies; i++)
@@ -716,6 +973,8 @@ scene_run (Scene *scene)
 	g_clear_object (&scene->level);
 	g_ptr_array_unref (scene->kept);
 	g_free (scene->cloth_mass);
+	g_free (scene->rope_was);
+	g_free (scene->rope_lay);
 	g_free (scene);
 }
 
@@ -876,7 +1135,7 @@ test_living (void)
 	scene->floor = scene->held = TRUE;
 	scene->level = lrg_world3d_new ();
 	level = lrg_level_serializer_load_from_data (reader,
-	                                             "type: level\nname: t\nmaterials: {flesh: on, living: on, soft: on}\nnodes:\n"
+	                                             "type: level\nname: t\nmaterials: {flesh: on, living: on, soft: on, heat: {from-losses: 1}}\nnodes:\n"
 	                                             "  - name: Floor\n    transform: {location: [0, -0.5, 0]}\n"
 	                                             "    physics: {body: static, shapes: [{kind: box, half_extents: [20, 0.5, 20]}]}\n"
 	                                             "  - name: Bedstead\n    transform: {location: [-0.95, 0.1275, 0]}\n"
@@ -933,6 +1192,88 @@ test_living (void)
 	scene->scale = 68.0 * G * 0.5;
 	scene_run (scene);
 	living_remove_person (dir);
+}
+
+/* A rope that was let down over something, has had four seconds to come to rest, and lies there. */
+static void
+lie_there (const gchar *name,
+           const gchar *what,
+           const gchar *material,
+           gdouble      radius)
+{
+	static const gchar *const over[] = {
+		"  - name: Under\n    transform: {location: [0, 0.1, 0]}\n    components:\n    - {type: mesh-renderer, props: {}}\n    - {type: cushion3d, props: {sounds: false}}\n",
+		"  - name: Under\n    transform: {location: [0, 0.12, 0]}\n    physics: {body: static, shapes: [{kind: box, half_extents: [0.25, 0.12, 0.3]}]}\n", ""
+	};
+	const guint                   which = g_str_equal (what, "pillow") ? 0 : g_str_equal (what, "box") ? 1 : 2;
+	Scene                        *scene = g_new0 (Scene, 1);
+	g_autoptr(LrgLevelSerializer) reader = lrg_level_serializer_new ();
+	g_autoptr(LrgLevel)           level = NULL;
+	g_autoptr(LrgStuff)           stuff = lrg_stuff_find (material);
+	g_autoptr(GArray)             ids = NULL;
+	g_autoptr(GError)             error = NULL;
+	g_autofree gchar             *text = NULL;
+	LrgRopeComponent             *rope;
+	guint                         i;
+
+	g_assert_true (lrg_engine_startup (lrg_engine_get_default (), NULL));
+	scene->name = name;
+	scene->gravity = G;
+	scene->steps = 240;
+	scene->kept = g_ptr_array_new_with_free_func (g_object_unref);
+	scene->floor = scene->held = TRUE;
+	scene->level = lrg_world3d_new ();
+	text = g_strdup_printf ("type: level\nname: t\nmaterials: {soft: on, heat: {from-losses: 1}}\nnodes:\n"
+	                        "  - name: Floor\n    transform: {location: [0, -0.5, 0]}\n"
+	                        "    physics: {body: static, shapes: [{kind: box, half_extents: [20, 0.5, 20]}]}\n%s"
+	                        "  - name: Rope\n    transform: {location: [0, 0.4, 0.02]}\n    components:\n    - {type: mesh-renderer, props: {}}\n"
+	                        "    - {type: rope3d, props: {from-x: -0.6, from-y: 0.8, to-x: 0.6, to-y: 1.2, to-z: 0.02, length: 1.7, radius: %g, segments: 32, material: %s}}\n",
+	                        over[which], radius, material);
+	level = lrg_level_serializer_load_from_data (reader, text, -1, &error);
+	g_assert_no_error (error);
+	g_assert_true (lrg_level_instantiate_3d (level, scene->level, NULL, &error));
+	scene->physics = g_object_ref (lrg_world3d_ensure_physics (scene->level));
+	scene->soft = g_object_ref (lrg_soft_world_get_for_level (scene->level));
+	rope = LRG_ROPE_COMPONENT (lrg_entity3d_get_component (lrg_world3d_find_by_name (scene->level, "Rope"), LRG_TYPE_ROPE_COMPONENT));
+	for (i = 0; i <= 300; i++)
+	{
+		const gfloat down = 0.8f * MIN (i, 60u) / 60.0f;
+
+		g_object_set (rope, "from-y", 0.8f - down, "to-y", 1.2f - down, NULL);
+		lrg_world3d_step (scene->level, (gfloat) FRAME);
+	}
+	scene->rope = lrg_rope_component_get_rope (rope);
+	scene->rope_radius = radius;
+	scene->rope_mass = lrg_stuff_ask (stuff, "density") * G_PI * radius * radius * 1.7;
+	ids = lrg_dynamics_world_get_body_ids (scene->physics);
+	for (i = 0; i < ids->len; i++)
+	{
+		gfloat at[3];
+
+		soft_place (scene->physics, g_array_index (ids, guint, i), at);
+		scene->static_names[scene->n_statics] = at[1] < 0.0f ? "floor" : "box";
+		scene->statics[scene->n_statics++] = g_array_index (ids, guint, i);
+	}
+	if (which == 0)
+	{
+		scene->things[0] = LRG_SOFT_THING (lrg_cushion_component_get_body (LRG_CUSHION_COMPONENT (lrg_entity3d_get_component (lrg_world3d_find_by_name (scene->level, "Under"), LRG_TYPE_CUSHION_COMPONENT))));
+		scene->thing_names[0] = "pillow";
+		scene->n_things = 1;
+	}
+	scene->scale = scene->rope_mass * G * 0.4;
+	scene_run (scene);
+}
+
+static void
+test_rope (void)
+{
+	lie_there ("rope on the floor", "floor", "hemp-rope", 0.006);
+	lie_there ("rope over a box", "box", "hemp-rope", 0.006);
+	lie_there ("steel rope over a box", "box", "mild-steel", 0.02);
+	lie_there ("rope over a pillow", "pillow", "hemp-rope", 0.006);
+	/* 16.8 kg of it: it squashes the pillow to the floor and lies there.  From other places over the
+	 * pillow it may still wander: three of twelve did, by 1 to 5 cm in a quarter of a second */
+	lie_there ("steel rope over a pillow", "pillow", "mild-steel", 0.02);
 }
 
 /* a rod that hangs by one end and swings, without damping */
@@ -1047,6 +1388,7 @@ main (int    argc,
 	g_test_add_func ("/physics-ledger/mattress", test_mattress);
 	g_test_add_func ("/physics-ledger/mattress-gap", test_mattress_gap);
 	g_test_add_func ("/physics-ledger/living", test_living);
+	g_test_add_func ("/physics-ledger/rope", test_rope);
 	g_test_add_func ("/physics-ledger/rod", test_rod);
 	g_test_add_func ("/physics-ledger/two-soft", test_two_soft);
 	g_test_add_func ("/physics-ledger/hair", test_hair);

@@ -1,0 +1,161 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Hair styles of the engine: "groom: style:bob" in a .person.yaml, "groom-path: style:bob" of a
+# groom3d, lrg_hair_style_new_preset ("bob") in code. Copy one into a file of your own, change
+# it, and ask for "my.hair.yaml#bob". Lengths are metres on a head 20 cm deep, colours linear.
+# What is not said has the default of its property (docs/modules/groom/styles.org).
+type: hair-styles
+styles:
+  - name: long
+    title: Long and straight, parted in the middle
+    ends: 0.52
+    sweep: 0.75
+    layers: 0.12
+    volume: 0.016
+    clump: 0.6
+    clump-size: 0.013
+    wave: 0.003
+    wave-length: 0.24
+    ends-round: 0.05
+    lock-size: 0.036
+    lock-stray: 0.009
+    tips: 0.16
+    frizz: 0.0004
+
+  - name: waves
+    title: Long waves, side parting
+    ends: 0.46
+    part: 0.4
+    sweep: 0.8
+    hold: 0.9
+    layers: 0.3
+    volume: 0.022
+    lift: 32
+    wave: 0.010
+    wave-length: 0.105
+    wave-random: 0.06
+    clump: 0.72
+    clump-size: 0.016
+    segments: 36
+    root-color: 0.030 0.0145 0.0065
+    tip-color: 0.105 0.055 0.024
+    ends-round: 0.05
+    lock-size: 0.040
+    lock-stray: 0.012
+    tips: 0.20
+    frizz: 0.0005
+
+  - name: bob
+    title: A bob to the jaw with a fringe
+    ends: 0.232
+    sweep: 0.05
+    layers: 0
+    volume: 0.020
+    fringe: 0.85
+    fringe-length: 0.055
+    clump: 0.4
+    clump-size: 0.010
+    frizz: 0.0005
+    root-color: 0.0060 0.0042 0.0036
+    tip-color: 0.0130 0.0088 0.0072
+    roughness: 0.34
+    lock-size: 0.026
+    lock-stray: 0.0035
+    tips: 0.05
+    stray: 0.006
+
+  - name: curls
+    title: Curls to the shoulders
+    ends: 0.30
+    part: 0.2
+    sweep: 0.3
+    layers: 0.55
+    volume: 0.040
+    lift: 45
+    wave: 0.011
+    wave-length: 0.042
+    wave-random: 0.05
+    clump: 0.82
+    clump-size: 0.017
+    frizz: 0.0010
+    segments: 60
+    strands: 24000
+    width: 0.0005
+    root-color: 0.010 0.0052 0.0030
+    tip-color: 0.026 0.0125 0.0065
+    lock-size: 0.034
+    lock-stray: 0.014
+    tips: 0.30
+    stray: 0.02
+
+  - name: ponytail
+    title: A ponytail
+    fall: tail
+    tie-height: 0.62
+    tail-length: 0.38
+    volume: 0.006
+    lift: 12
+    clump: 0.35
+    clump-size: 0.012
+    wave: 0.005
+    wave-length: 0.17
+    wave-random: 0.3
+    segments: 32
+    root-color: 0.060 0.034 0.015
+    tip-color: 0.100 0.059 0.027
+    lock-size: 0.030
+    lock-stray: 0.006
+    tips: 0.16
+    tail-width: 0.056
+    frizz: 0.0004
+
+  - name: braid
+    title: A braid of three down the back
+    fall: braid
+    band-width: 0
+    tie-height: 0.1
+    tail-length: 0.36
+    volume: 0.008
+    lift: 14
+    clump: 0
+    frizz: 0.0004
+    segments: 56
+    strands: 22000
+    width: 0.0005
+    root-color: 0.026 0.0095 0.0040
+    tip-color: 0.050 0.0180 0.0072
+    stray: 0.012
+
+  - name: bun
+    title: A bun on the back of the head
+    fall: bun
+    tie-height: 0.5
+    tail-length: 0.38
+    volume: 0.006
+    lift: 12
+    clump: 0
+    frizz: 0.0004
+    segments: 56
+    strands: 22000
+    width: 0.0005
+    stray: 0.010
+
+  - name: slick
+    title: Short, combed back with gel
+    fall: back
+    top-length: 0.13
+    side-length: 0.04
+    volume: 0.007
+    lift: 6
+    hold: 2.5
+    clump: 0.5
+    clump-size: 0.009
+    frizz: 0.0004
+    segments: 16
+    root-color: 0.0070 0.0045 0.0034
+    tip-color: 0.0150 0.0090 0.0065
+    roughness: 0.28
+    lock-size: 0
+    lock-stray: 0.0012
+    tips: 0.06
+    stray: 0.003

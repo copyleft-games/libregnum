@@ -252,6 +252,9 @@ Users: [[file:../destruction/destructible-mesh.org][LrgDestructibleMesh]], [[fil
 | =lrg_dynamics_world_set_collision_between()= | per-pair filter |
 | =lrg_dynamics_world_set_body_material()=, =lrg_dynamics_world_get_body_material()= | friction and restitution |
 | =lrg_dynamics_world_set_damping()=, =lrg_dynamics_world_set_gravity_factor()= | damping and gravity scale |
+| =lrg_dynamics_world_set_counts_losses()=, =lrg_dynamics_world_get_counts_losses()= | whether what contacts and joints take from motion is counted; off until asked |
+| =lrg_dynamics_world_get_body_losses()=, =lrg_dynamics_world_get_joint_losses()= | J that rubbing and blows took at a body, and what joints took of all |
+| =lrg_dynamics_world_set_body_effusivity()= | how fast it takes up warmth, for its share of rubbing |
 | =lrg_dynamics_world_set_ccd()=, =lrg_dynamics_world_get_ccd()= | continuous collision |
 | =lrg_dynamics_world_set_sensor()=, =lrg_dynamics_world_get_sensor()=, =lrg_dynamics_world_get_sensor_overlaps()= | triggers |
 | =lrg_dynamics_world_set_user_data()=, =lrg_dynamics_world_get_user_data()= | a 64-bit caller value (entity id) |

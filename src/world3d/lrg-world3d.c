@@ -30,6 +30,7 @@
 #include "../substance/lrg-made-of-private.h"
 #include "../substance/lrg-substance-private.h"
 #include "../substance/lrg-substance-parts.h"
+#include "../substance/lrg-make-level-private.h"
 
 /* ==========================================================================
  * Internal cross-file hooks (see lrg-entity3d.c)
@@ -843,6 +844,7 @@ struct _LrgWorld3D
 	LrgDynamicsWorld *asked_for;       /* not owned: the one whose laws were asked for last */
 	guint             asked_generation;
 	gboolean          true_laws;       /* the part "dynamics" is on for the level */
+	gboolean          losses;          /* and things of it are warmed by what they lose */
 	guint64           physics_serial;  /* registration counter */
 	GHashTable       *body_entities;   /* body id -> LrgEntity3D* (weak) */
 	gboolean          physics_interpolation;
@@ -1910,6 +1912,10 @@ physics_ask_laws (LrgWorld3D *self)
 		lrg_dynamics_world_set_pushes_at_one_place (self->physics, on);
 	}
 	self->true_laws = on;
+	on = _lrg_make_ask_losses (G_OBJECT (self)) > 0.0;
+	if (on || (self->losses && self->asked_for == self->physics))
+		lrg_dynamics_world_set_counts_losses (self->physics, on);
+	self->losses = on;
 	self->asked_for = self->physics;
 	self->asked_generation = generation;
 }

@@ -1,0 +1,167 @@
+#+title: Lag Compensation
+#+description: LrgLagCompensator: judging hits on an authoritative server by what the shooter saw: recording poses, view time, casts, limits and fairness
+
+* Lag Compensation
+:PROPERTIES:
+:CUSTOM_ID: lag-compensation
+:END:
+*[[file:index.org][Networking]]* > Lag compensation
+
+In a game with a server, a player always sees the past: what the server sent took half a round trip to arrive, and is drawn a little later still so that movement is smooth. By the time a shot reaches the server the target is somewhere else. At 100 ms and 6 m/s that is almost a metre, and a perfect shot misses.
+
+=LrgLagCompensator= is the server's memory of where everybody was. It tests a shot against the others as they were when the shooter saw them. It copies poses and moves nothing, so the running world is untouched, and it knows nothing of the network: use it with =LrgNetServer=, the MMO module or your own.
+
+Rollback games do not need it. There everybody computes the same world.
+
+** Using it
+:PROPERTIES:
+:CUSTOM_ID: usage
+:END:
+#+begin_src c
+/* 1. When somebody appears: what can be hit */
+static gboolean
+add_soldier (LrgLagCompensator  *lag,
+             guint64             id,
+             GError            **error)
+{
+    static const LrgLagShape shapes[] = {
+        /* kind, pose, tag, a, b, radius: in the pose's space, metres */
+        { LRG_LAG_SHAPE_CAPSULE, 0, 1, { 0.0f, 0.3f, 0.0f }, { 0.0f, 1.3f, 0.0f }, 0.3f },
+        { LRG_LAG_SHAPE_SPHERE, 0, 2, { 0.0f, 1.75f, 0.0f }, { 0.0f, 0.0f, 0.0f }, 0.13f }
+    };
+
+    return lrg_lag_compensator_add_entity (lag, id, shapes, G_N_ELEMENTS (shapes), 1, error);
+}
+
+/* 2. At the end of every step of the server, for everybody */
+static void
+remember (LrgLagCompensator *lag,
+          guint64            id,
+          gdouble            now,
+          const LrgLagPose  *pose,
+          gboolean           teleported)
+{
+    lrg_lag_compensator_record (lag, id, now, pose, 1, teleported);
+}
+
+/* 3. When a shot arrives */
+static gboolean
+judge_shot (LrgLagCompensator *lag,
+            guint64            shooter,
+            const gfloat      *muzzle,        /* where the server says the shooter is */
+            const gfloat      *direction,
+            gdouble            now,
+            gdouble            round_trip,    /* measured by the server */
+            gdouble            drawn_time,    /* from the client's message */
+            LrgLagHit         *hit)
+{
+    LrgLagQuery shot = { 0 };
+    guint k;
+
+    shot.now = now;
+    shot.view_time = lrg_lag_compensator_resolve_view_time (lag, now, round_trip, 0.05,
+                                                            drawn_time, 0.03);
+    for (k = 0; k < 3; k++)
+    {
+        shot.origin[k] = muzzle[k];
+        shot.direction[k] = direction[k];
+    }
+    shot.max_distance = 200.0f;
+    shot.ignore = shooter;
+    shot.has_ignore = TRUE;
+    return lrg_lag_compensator_cast (lag, &shot, hit);
+}
+#+end_src
+
+=LrgLagHit= names the entity, the shape and its tag (a head counts more), the point, the surface normal, the distance and the time it was judged at.
+
+** Shapes and poses
+:PROPERTIES:
+:CUSTOM_ID: shapes
+:END:
+- A shape is a sphere, a capsule or a box, attached to one of the entity's poses. An entity has one pose, or one for each bone that carries a hit box: pass them all, in the same order, with every record.
+- Between two records positions are interpolated along a line and rotations over the shorter arc. Draw remote players on clients the same way, or what they aim at is not what is tested.
+- =teleported= says that the entity jumped to where it is (a respawn, a portal). Nothing is hit on the way between.
+- An entity can be hit from its first record on. After =lrg_lag_compensator_remove_entity()= it cannot be hit at all, not in the past either. Remove the dead at once, or a moment later if two players should be able to shoot each other.
+- =lrg_lag_compensator_get_poses()= reads where somebody was: to draw what the server tested, or for a test of your own.
+
+** The moment the shooter saw
+:PROPERTIES:
+:CUSTOM_ID: view-time
+:END:
+=lrg_lag_compensator_resolve_view_time()= takes the server's time, less the round trip, less the interpolation delay your clients draw others with. If clients send along which server time they were drawing, pass it as =claimed=: it follows jitter better than any estimate. A client can lie, so its word counts only within =tolerance= of the estimate; 20 to 30 ms is enough. Pass a negative number if clients say nothing.
+
+Measure =round_trip= on the server. A client that says itself how slow its line is will say what helps it.
+
+** Fairness
+:PROPERTIES:
+:CUSTOM_ID: fairness
+:END:
+The price is paid by the target: somebody already behind a corner can still be hit by a shooter who saw them in front of it. =max_rewind= bounds that. With 0.25 seconds, players with up to 200 ms of round trip aim at what they see; beyond that they have to lead their targets by the rest. Lower it for close combat, where being hit behind cover is worse than missing.
+
+- Compensate only what hits at once: bullets, beams, blows. A rocket flies in the present, where everybody can see and dodge it.
+- Where the shooter stands is the server's business. Take the origin from the server's own simulation of the shooter, not from the message, or players shoot round corners.
+- Check the rate of fire, ammunition and whether the shooter is alive as for any other command.
+- Numbers from the message may go straight into the query: whatever is not finite, or has no direction, hits nothing.
+
+** The level
+:PROPERTIES:
+:CUSTOM_ID: world
+:END:
+=lrg_lag_compensator_set_world()= takes an [[file:../physics/collision-mesh.org][=LrgCollisionMesh=]] that stops shots. It is tested as it is now, so it should hold only what does not move. Doors and lifts can be entities with a box, which are rewound like everybody else.
+
+** Thick shots and shots that go through
+:PROPERTIES:
+:CUSTOM_ID: casts
+:END:
+=radius= makes the shot thick: a pellet with some tolerance, a fist, a sword. =max_distance= 0 with a radius tests what touches a ball at the origin.
+
+#+begin_src c
+/* A rifle round that goes through up to three people, losing half each time */
+static void
+fire_rifle (LrgLagCompensator *lag,
+            const LrgLagQuery *shot)
+{
+    LrgLagHit hits[3];
+    guint n_hits = lrg_lag_compensator_cast_all (lag, shot, hits, G_N_ELEMENTS (hits));
+    gfloat damage = 60.0f;
+    guint i;
+
+    for (i = 0; i < n_hits; i++)
+    {
+        g_print ("%" G_GUINT64_FORMAT " loses %.0f\n", hits[i].entity,
+                 hits[i].tag == 2 ? 3 * damage : damage);
+        damage *= 0.5f;
+    }
+}
+#+end_src
+
+Each entity appears once, where the shot enters it, nearest first.
+
+** Cost
+:PROPERTIES:
+:CUSTOM_ID: cost
+:END:
+A record is 40 bytes and 28 for each pose, kept for =max_rewind=: at 60 steps a second and 20 bones about 10 KB for a quarter of a second. A shot looks at every entity's box first, which is a few comparisons, and only at the shapes of those in its way. One thread owns a compensator; to judge shots on several, give each its own.
+
+Shots are judged with additions, multiplications, divisions and square roots only, so x86-64 and aarch64 servers agree.
+
+** Testing
+:PROPERTIES:
+:CUSTOM_ID: testing
+:END:
+=tests/test-lag-compensator.c= checks each shape against known answers and 4000 random shots against a slow reference. =examples/lag-compensation-demo.c= lets a player who never misses shoot at a running bot:
+
+#+begin_example
+round trip   shots   hits now   hits compensated   heads
+      0 ms     177         89                177      88
+     50 ms     177          0                177      88
+    100 ms     177          0                177      88
+    200 ms     177          0                177      88
+    400 ms     177          0                 44       0
+#+end_example
+
+** See also
+- [[file:../../guides/multiplayer.org][Shipping a multiplayer game]]
+- [[file:../mmo/index.org][MMO foundations]]
+- [[file:../replay/rollback.org][Rollback sessions]]

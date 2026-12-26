@@ -543,6 +543,7 @@
 #include "net/lrg-net-server.h"
 #include "net/lrg-net-client.h"
 #include "net/lrg-net-stats.h"
+#include "net/lrg-lag-compensator.h"
 
 /* Replay module: determinism, input replays, rollback */
 #include "replay/lrg-state-buffer.h"
@@ -826,6 +827,7 @@
 #include "groom/lrg-groom-coat.h"
 #include "groom/lrg-groom.h"
 #include "groom/lrg-groom-motion.h"
+#include "groom/lrg-hair-style.h"
 #include "groom/lrg-groom-component.h"
 #include "groom/lrg-coat-water-component.h"
 

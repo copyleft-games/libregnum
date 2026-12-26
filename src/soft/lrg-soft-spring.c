@@ -38,6 +38,7 @@ struct _LrgSoftSpringPush
 	gdouble        length;
 	gdouble        turned;           /* radians at the last look: a spring may go round */
 	gboolean       active;
+	gdouble  brakes;      /* N s/m */
 };
 
 G_DEFINE_FINAL_TYPE (LrgSoftSpringPush, lrg_soft_spring_push, LRG_TYPE_PHYSICS_CONSTRAINT)
@@ -77,6 +78,10 @@ struct _LrgSoftSpring
 	gdouble            turn[2];      /* N: the last two places where its load turned round */
 	gdouble            last;
 	gboolean           snapped;
+	gdouble            lost;         /* J that bending for good, sagging and damping took */
+	gdouble            warmed;       /* K, with @warms */
+	gdouble            warms;        /* share of that which warms it; 0: none */
+	gdouble            was;          /* its length a step ago, between bodies; 0: not known */
 
 	LrgDynamicsWorld  *physics;
 	LrgSoftSpringPush *push;
@@ -214,7 +219,8 @@ lrg_soft_spring_push_setup (LrgPhysicsConstraint *constraint,
 	 * where it takes few, that of where they will be keeps it from running away. */
 	swing = dt * sqrt (rate * self->inverse);
 	later = CLAMP (swing - 1.0, 0.0, 1.0);
-	self->gives = dt * (later * dt * rate + damping_of (self->spring, self->length, rate, self->inverse));
+	self->brakes = damping_of (self->spring, self->length, rate, self->inverse);
+	self->gives = dt * (later * dt * rate + self->brakes);
 	self->push = force * dt;
 	self->active = TRUE;
 }
@@ -548,6 +554,28 @@ lrg_soft_spring_get_mass (LrgSoftSpring *self)
 	return self->mass;
 }
 
+void
+lrg_soft_spring_set_warms (LrgSoftSpring *self,
+                           gdouble        share)
+{
+	g_return_if_fail (LRG_IS_SOFT_SPRING (self));
+	self->warms = isfinite (share) ? CLAMP (share, 0.0, 1.0) : 0.0;
+	if (self->warms <= 0.0)
+		self->warmed = 0.0;
+}
+
+gdouble
+lrg_soft_spring_get_lost (LrgSoftSpring *self,
+                          gdouble       *out_warmer)
+{
+	if (out_warmer != NULL)
+		*out_warmer = 0.0;
+	g_return_val_if_fail (LRG_IS_SOFT_SPRING (self), 0.0);
+	if (out_warmer != NULL)
+		*out_warmer = self->warmed;
+	return self->lost;
+}
+
 gdouble
 lrg_soft_spring_get_tired (LrgSoftSpring *self)
 {
@@ -644,12 +672,29 @@ tire (LrgSoftSpring *self,
 	self->tired += self->tiring * 0.5 / MAX (1e3 * pow (0.9 * self->breaks / alike, 1.0 / steep), 0.5);
 }
 
+/* one lump: wire is thin.  Off again into still air, by its skin */
+static void
+take_up (LrgSoftSpring *self,
+         gdouble        joules,
+         gdouble        dt)
+{
+	const gdouble holds = self->mass * lrg_stuff_ask_or (self->stuff, "heat-capacity", 490.0);
+	const gdouble skin = (self->kind == LRG_SOFT_SPRING_LEAF ? 2.0 : 4.0) * self->mass / (self->numbers.density * MAX (self->wire, 1e-9));
+
+	self->lost += joules;
+	if (self->warms <= 0.0 || !(holds > 0.0))
+		return;
+	self->warmed += self->warms * joules / holds;
+	self->warmed *= exp (-10.0 * skin * dt / holds);
+}
+
 gdouble
 lrg_soft_spring_step (LrgSoftSpring *self,
                       gdouble        length,
                       gdouble        dt)
 {
 	gdouble force, pull, share, bears, harder;
+	gdouble lost = 0.0;
 
 	g_return_val_if_fail (LRG_IS_SOFT_SPRING (self), 0.0);
 	if (self->snapped || !isfinite (length) || !(dt >= 0.0) || !isfinite (dt))
@@ -664,6 +709,8 @@ lrg_soft_spring_step (LrgSoftSpring *self,
 		const gdouble goes = (fabs (pull) - bears) / (self->rate + harder);
 
 		self->set += pull < 0.0 ? -self->yielding * goes : self->yielding * goes;
+		/* the push falls from what it was to what it bears, while it gives by that */
+		lost += 0.5 * (fabs (pull) + bears + harder * goes) * self->yielding * goes;
 		bears += harder * goes;
 		pull = pull < 0.0 ? -bears : bears;
 		if (fabs (self->set) * self->strain > self->numbers.strain)
@@ -673,7 +720,10 @@ lrg_soft_spring_step (LrgSoftSpring *self,
 	share = self->most < G_MAXDOUBLE ? fabs (pull) / self->most : 0.0;
 	if (share > 0.05 && self->sagging > 0.0)
 	{
-		self->set += self->sagging * share * share * pull / self->rate * log10 ((self->borne + dt + 1.0) / (self->borne + 1.0));
+		const gdouble gives = self->sagging * share * share * pull / self->rate * log10 ((self->borne + dt + 1.0) / (self->borne + 1.0));
+
+		self->set += gives;
+		lost += pull * gives;
 		self->borne += dt;
 	}
 	/* where the load turned round */
@@ -684,6 +734,7 @@ lrg_soft_spring_step (LrgSoftSpring *self,
 		self->turn[1] = self->last;
 	}
 	self->last = pull;
+	take_up (self, lost, dt);
 	if (self->tired >= 1.0)
 	{
 		self->snapped = TRUE;
@@ -722,7 +773,15 @@ after_bodies (LrgDynamicsWorld *physics,
 		}
 	(void) asleep;
 	if (self->push->active)
+	{
+		/* what it brakes by, times how fast it went, twice */
+		if (self->was > 0.0 && dt > 0.0f)
+			take_up (self, self->push->brakes * pow (self->push->length - self->was, 2.0) / dt, 0.0);
+		self->was = self->push->length;
 		(void) lrg_soft_spring_step (self, self->push->length, dt);
+	}
+	else
+		self->was = 0.0;
 	if (self->tell)
 	{
 		self->tell = FALSE;

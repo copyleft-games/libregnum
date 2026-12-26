@@ -10,6 +10,13 @@ Last updated: 2026-12-26
 
 ## Recently Shipped
 
+### v0.40.0: netcode that ships
+
+- **Rollback sessions** (`src/replay/lrg-rollback-session.*`, protocol 2): disconnect detection with an agreed last frame, leaving and kicking, late join and reconnecting by state transfer, spectators, time synchronisation.
+- **Secure UDP** (`LrgUdpTransport`): match keys, a salted handshake, ChaCha20-Poly1305, a replay window.
+- **Lag compensation** (`src/net/lrg-lag-compensator.*`): a server judges shots by what the shooter saw.
+- **Remaining**: no NAT traversal or relay (the lobby supplies addresses), no forward secrecy, players of a rollback match trust each other, spectators are served one stream each.
+
 ### v0.38.0: the Materials epic
 
 One description of what a thing is made of, read by every module, and what the world remembers of each thing. `docs/epics/materials.org` has the plan, its state and what is guessed or missing. Every part has a switch of its own, and all of them are off until a project, a level or a thing asks for them.
@@ -483,9 +490,7 @@ The 0.8.1 gap analysis ([`docs/editor/gap-analysis.org`](docs/editor/gap-analysi
   `calculate_shadows`.
 - `LrgParticleEmitter` uses the global `g_random`, so rain splash counts are
   seedable but droplet velocities are not deterministic.
-- Rollback sessions lack spectators, late join, time synchronization and
-  disconnect detection; the UDP transport is unauthenticated.
-  `LrgStateBuffer` overlaps the io module's byte reader/writer.
+- `LrgStateBuffer` overlaps the io module's byte reader/writer.
 - Procgen WFC is the simple tiled model only (no NxN overlapping patterns,
   at most 64 tiles).
 - Editor: no thumbnails for tilesets or CAD (audio, fonts and scripts landed

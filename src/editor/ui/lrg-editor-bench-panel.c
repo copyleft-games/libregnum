@@ -576,8 +576,8 @@ with_unit (const gchar *typed,
 }
 
 static void
-tell (LrgEditorBenchPanel *self,
-      GError              *error)
+tell_error (LrgEditorBenchPanel *self,
+            GError              *error)
 {
 	if (self->app != NULL && error != NULL)
 		editor_app_notify (self->app, EDITOR_NOTIFY_ERROR, "%s", error->message);
@@ -847,7 +847,7 @@ on_make (LrgWidget *chip,
 
 	if (path == NULL)
 	{
-		tell (self, error);
+		tell_error (self, error);
 		return;
 	}
 	set_text (self->title, "");
@@ -938,7 +938,7 @@ on_give (LrgWidget *chip,
 		return;
 	if (!editor_bench_give (editor_of (self), node, name, &error))
 	{
-		tell (self, error);
+		tell_error (self, error);
 		return;
 	}
 	self->stale_values = TRUE;
@@ -1055,7 +1055,7 @@ take_option (LrgEditorBenchPanel *self,
 		meant = with_unit (value, now);
 	}
 	if (!lrg_editor_bench_panel_set_option (self, option, *meant != '\0' ? meant : NULL, &error))
-		tell (self, error);
+		tell_error (self, error);
 	/* the field says again what holds */
 	g_clear_pointer (&self->kind_of_options, g_free);
 	self->stale_tests = TRUE;
@@ -1135,7 +1135,7 @@ on_preset (LrgComboBox *box,
 	if (self->syncing || lrg_combo_box_get_selected (box) < 1)
 		return;
 	if (!lrg_editor_bench_panel_use_preset (self, lrg_combo_box_get_selected_text (box), &error))
-		tell (self, error);
+		tell_error (self, error);
 }
 
 static void
@@ -1626,7 +1626,7 @@ on_hear (LrgWidget *chip,
 	}
 	if (!lrg_substance_test_save_sound (test, path, 0.6, &error))
 	{
-		tell (self, error);
+		tell_error (self, error);
 		return;
 	}
 	device = grl_audio_device_get_default ();
@@ -1641,7 +1641,7 @@ on_hear (LrgWidget *chip,
 	g_clear_object (&self->sound);
 	self->sound = grl_sound_new_from_file (path, &error);
 	if (self->sound == NULL)
-		tell (self, error);
+		tell_error (self, error);
 	else
 		grl_sound_play (self->sound);
 }
@@ -2263,7 +2263,7 @@ write_held (LrgEditorBenchPanel *self)
 	drop_preview (self);
 	all_stale (self);
 	if (self->property != 0 && !lrg_editor_bench_panel_set_value (self, lrg_substance_property_get (self->property)->name, value, NULL, &error))
-		tell (self, error);
+		tell_error (self, error);
 }
 
 static void
@@ -2324,7 +2324,7 @@ take_value (LrgEditorBenchPanel *self)
 	{
 		/* beside the field it stays, which a note in the corner does not */
 		self->refused = g_strdup_printf ("\"%s\" was not taken: %s", text, error->message);
-		tell (self, error);
+		tell_error (self, error);
 	}
 	self->stale_values = TRUE;
 }
@@ -2345,7 +2345,7 @@ on_reset (LrgWidget *chip,
 
 	drop_preview (self);
 	if (self->property != 0 && !lrg_editor_bench_panel_set_value (self, lrg_substance_property_get (self->property)->name, NULL, NULL, &error))
-		tell (self, error);
+		tell_error (self, error);
 	self->stale_values = TRUE;
 }
 
@@ -2707,7 +2707,7 @@ on_switch (LrgWidget *chip,
 			lrg_substance_parts_set (said, part, now == LRG_SUBSTANCE_SWITCH_UNSAID ? LRG_SUBSTANCE_SWITCH_ON : now == LRG_SUBSTANCE_SWITCH_ON ? LRG_SUBSTANCE_SWITCH_OFF : LRG_SUBSTANCE_SWITCH_UNSAID);
 	}
 	if (said == NULL || !editor_bench_set_parts (editor_of (self), self->project, whose, NULL, said, &error))
-		tell (self, error);
+		tell_error (self, error);
 	show_switches (self);
 }
 
@@ -2726,7 +2726,7 @@ on_said (LrgTextInput *input,
 		return;
 	if (!lrg_substance_parts_set_text (parts, lrg_text_input_get_text (input), &error) ||
 	    !editor_bench_set_parts (editor_of (self), self->project, (EditorBenchWhose) w, NULL, parts, &error))
-		tell (self, error);
+		tell_error (self, error);
 	else
 		show_switches (self);
 }

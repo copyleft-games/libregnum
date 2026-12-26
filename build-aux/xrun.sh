@@ -56,6 +56,30 @@ usage () {
 	echo '  build-aux/xrun.sh -k build/release/lrgeditor ~/games/demo    # with your own settings'
 }
 
+# find_xvfb_run: prints the first xvfb-run on PATH that really gives its command
+# an X display, or nothing.  The name proves nothing, nor does an Xvfb beside
+# it: a same-named wrapper for another display server (a headless Wayland
+# compositor, say) sets no DISPLAY, and with WAYLAND_DISPLAY unset every
+# window case would then be skipped without a word.  So each one is asked.
+find_xvfb_run () {
+	local candidate
+	local -a candidates
+
+	command -v Xvfb >/dev/null 2>&1 || return 0
+	mapfile -t candidates < <(type -aP xvfb-run | awk '!seen[$0]++')
+	for candidate in "${candidates[@]}"
+	do
+		# shellcheck disable=SC2016
+		if env -u DISPLAY -u WAYLAND_DISPLAY timeout 20 "${candidate}" -a \
+			bash -c '[[ -n "${DISPLAY:-}" ]]' >/dev/null 2>&1
+		then
+			echo "${candidate}"
+			return 0
+		fi
+	done
+	return 0
+}
+
 main () {
 	local timeout_s=''
 	local size='1920x1200'
@@ -124,13 +148,11 @@ main () {
 		set -- timeout "${timeout_s}" "$@"
 	fi
 
-	# xvfb-run alone proves nothing: a same-named wrapper for another
-	# display server (a headless Wayland compositor, say) sets no DISPLAY,
-	# and with WAYLAND_DISPLAY unset below GLFW then finds no display at
-	# all. Take this branch only when the Xvfb server itself is installed.
-	if command -v xvfb-run >/dev/null 2>&1 && command -v Xvfb >/dev/null 2>&1
+	local xvfb
+	xvfb="$(find_xvfb_run)"
+	if [[ -n "${xvfb}" ]]
 	then
-		xvfb-run -a -s "-screen 0 ${size}x24 -noreset" \
+		"${xvfb}" -a -s "-screen 0 ${size}x24 -noreset" \
 			env -u WAYLAND_DISPLAY XDG_SESSION_TYPE=x11 "${xdg_env[@]}" "$@"
 		return
 	fi

@@ -2232,6 +2232,8 @@ finish_substep (System         *sys,
 		guint      s;
 
 		finish_touch (touch);
+		if (touch->rubbed > 0.0 || touch->torn > 0.0)
+			_lrg_soft_heat_rub (touch, touch->rubbed, touch->torn);
 		touch->worked = 0.0;
 		if (!touch->joint && touch->b.kind == SOFT_SIDE_BODY)
 			touch->b.on.body.guest->worked[2] += touch->unpaid;
@@ -5100,7 +5102,7 @@ out:
 		LrgSoftThing *thing = g_ptr_array_index (things, t);
 
 		if (LRG_IS_SOFT_RODS (thing))
-			_lrg_soft_rods_end_step (LRG_SOFT_RODS (thing));
+			_lrg_soft_rods_end_step (LRG_SOFT_RODS (thing), dt);
 		else
 			_lrg_soft_body_end_step (LRG_SOFT_BODY (thing), dt);
 	}
@@ -5621,6 +5623,9 @@ _lrg_soft_world_get_worked (LrgSoftWorld *self,
 {
 	const SoftGuest *guest = g_hash_table_lookup (self->guests, GUINT_TO_POINTER (body));
 
+	/* it is kept for some frames after it has left */
+	if (guest != NULL && guest->seen != self->frame)
+		guest = NULL;
 	out[0] = guest != NULL ? guest->worked[0] : 0.0;
 	out[1] = guest != NULL ? guest->worked[1] : 0.0;
 	out[2] = guest != NULL ? guest->worked[2] : 0.0;

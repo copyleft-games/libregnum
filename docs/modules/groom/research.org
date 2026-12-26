@@ -30,11 +30,25 @@ Written before the building, so that the laws are chosen by sources and the chec
 
 What libregnum takes:
 - *Guides and followers*, some 2 to 10 % worked out. Everyone who runs in a frame does that; the ones who move every strand say so as a limit.
-- *The rods of the soft solver of this engine* (=src/soft/=), not a second solver. Follow the leader is not taken as the law: its masses are uneven and its damping comes from the method, so a wet strand that weighs twice as much would hardly fall otherwise.
-- *A density field* for hair on hair. Contacts of single hairs cost ten times more (Daviet) and are not seen at 5 % guides.
-- *A coarse distance field* for the head and capsules for the rest.
+- *A solver for hair alone* (=src/groom/lrg-groom-solve.c=). At first the guides were rods of the soft solver (=src/soft/=). That is exact for one hair, but a strand that touches another one there makes one system of all the head, so hair could not rub on hair, and that turned out to be what counts. Follow the leader is not taken as the law: its masses are uneven and its damping comes from the method, so a wet strand that weighs twice as much would hardly fall otherwise. Lengths are solved exactly along each strand instead.
+- *Neighbours, not a grid*, for hair on hair: each piece of a guide rubs on the four nearest and keeps off them.
+- *A distance field* for the own head, and for all else the nearest place of the thing itself.
 - *Cards stay* far away, and strands beside them near.
 - Of the shading only what water does: the surface gets smooth (the first highlight narrow and strong) and less light comes back from within (darker). The two highlights are a setting of the material as it is.
+
+** Why hair comes to rest
+:PROPERTIES:
+:CUSTOM_ID: groom-research-friction
+:END:
+| What | Value | Source, and how it was read |
+|------+-------+-----------------------------|
+| A free tress of 18.0 cm and 4.00 g after ten swings of 60 degrees at 1.40 Hz | 1.480 Hz; logarithmic decrement 1.06 +- 0.05 (standard error); grey hair 1.467 Hz and 1.28 | J. Cosmet. Sci. 69 (2018) 335, figures 6 and 7; read, the numbers off the figures |
+| Hair on hair, sliding, washed, the easy way along the scales | 0.15 dry, 0.34 wet | Schwartz and Knowles, J. Soc. Cosmet. Chem. 14 (1963) 455, table I; read in a scan whose letters were read by a machine: the last number of each row |
+| Single hairs of one head | differ by 30 to 40 % | the same |
+| Pressure of a mass of hair | k E f^3 with k = 1e-5, f the share of the room that is hair | Goldstein, Warren and Ball 2012, arXiv 1204.0371; read. Van Wyk's own k for wool is 0.01 |
+| Stiffness, mass of a hair | 4 GPa, 65 ug/cm; bends by its weight within 5 cm; a tail leaves its clamp at 17 degrees | the same |
+
+A single hair, and air, let such a tress swing on: worked out without friction it keeps 81 % from swing to swing. So two thirds of each swing are lost to hair sliding on hair. Coulomb's friction alone would stop it after one and a half swings, but six could be measured; most of it has to grow with how fast it slides. Two numbers are fitted, =rubs= and =pressed=: a law that has them follow from the 0.15 was not found.
 
 ** Water in a fibre
 :PROPERTIES:

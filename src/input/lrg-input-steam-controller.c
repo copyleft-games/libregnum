@@ -132,6 +132,7 @@ typedef struct
 	gint32 res;
 } AbsRange;
 
+#ifdef __linux__
 /*
  * default_range:
  *
@@ -170,6 +171,7 @@ default_range (SteamKind kind,
 
 	return range;
 }
+#endif /* __linux__ */
 
 /* ==========================================================================
  * Key tables

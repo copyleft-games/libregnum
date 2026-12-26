@@ -145,7 +145,7 @@ The people of [[file:../../examples/photoreal-game.org][photoreal-game]] have ab
 - Feet are planted by the clips, for flat ground and the speeds in the graph. On slopes and stairs they float.
 - Volume is lost in strongly bent joints, as with all skinning by matrices.
 - The scale of the entity is not known to seats, wheels and feet: make a taller person in the file.
-- Hair is cards that follow the head and do not swing, unless the part =strands= is [[file:../substance/parts.org][on]]: then hair of 4 cm and more is [[file:../groom/index.org::#groom-motion][worked out]] near by (up to =middle-distance=). It keeps off clothes as they are when the person stands at rest: a head that turns on its neck takes that collar along.
+- Hair is cards that follow the head and do not swing, unless the part =strands= is [[file:../substance/parts.org][on]]: then hair of 4 cm and more is [[file:../groom/index.org::#groom-motion][worked out]] near by (up to =middle-distance=). It lies on the clothes as they are at that moment, and on all else that is near. A groom may be a [[file:../groom/styles.org][hair style]]: =groom: "style:bob"=.
 
 ** See also
 :PROPERTIES:

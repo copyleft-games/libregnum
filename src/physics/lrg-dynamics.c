@@ -129,6 +129,15 @@ typedef struct
 	guint                proxy;
 	GArray              *debug_mesh;
 	GArray              *riders;         /* DynRider; NULL for nearly all */
+	gfloat               was_v[3];       /* before anybody pushed in this substep; only while losses are counted */
+	gfloat               was_w[3];
+	gfloat               then_v[3];      /* once weight, forces and damping have done theirs */
+	gfloat               then_w[3];
+	gfloat               got[3];         /* N s and N m s from contacts and joints */
+	gfloat               got_turn[3];
+	gfloat               effusivity;     /* J/(m2 K s^1/2); 0: nobody said */
+	gdouble              rubbed;         /* J of what it lost with others that is its share */
+	gdouble              struck;
 } DynBody;
 
 typedef enum {
@@ -235,6 +244,8 @@ struct _LrgDynamicsWorld
 	guint               careful;      /* more rounds for the bodies marked with it; 0: nobody */
 	gfloat              bear_ratio;
 	gboolean            keeps_spin;   /* lrg_dynamics_world_set_keeps_spin () */
+	gboolean            counts_losses;
+	gdouble             joined;       /* J that all but contacts took between bodies */
 	gboolean            one_place;    /* lrg_dynamics_world_set_pushes_at_one_place () */
 	GArray             *borne;        /* Bearer: those that count as heavier now */
 	GArray             *bear_mass;    /* Row by slot, scratch */
@@ -3752,6 +3763,108 @@ stands_on (LrgDynamicsWorld     *self,
 	return (m->flags & LRG_DYN_MANIFOLD_SENSOR) == 0u && m->n_points > 0 && fabsf (up) >= 0.5f && self->bodies[*upper].sb.inv_mass > 0.0f;
 }
 
+/* how fast two part along a row, twice the mean of before and after the substep */
+static gdouble
+find_parting (const DynBody   *a,
+              const DynBody   *b,
+              const gfloat    *way,
+              const LrgDynRow *row)
+{
+	gdouble all = 0.0;
+	guint   k;
+
+	for (k = 0; k < 3u; k++)
+		all += (gdouble) way[k] * ((gdouble) b->was_v[k] + b->sb.linear_velocity[k] - a->was_v[k] - a->sb.linear_velocity[k]) +
+		       (gdouble) row->rb_d[k] * ((gdouble) b->was_w[k] + b->sb.angular_velocity[k]) - (gdouble) row->ra_d[k] * ((gdouble) a->was_w[k] + a->sb.angular_velocity[k]);
+	return all;
+}
+
+static void
+note_speeds (LrgDynamicsWorld *self)
+{
+	guint i;
+
+	for (i = 0; i < self->n_slots; i++)
+	{
+		copy3 (self->bodies[i].was_v, self->bodies[i].sb.linear_velocity);
+		copy3 (self->bodies[i].was_w, self->bodies[i].sb.angular_velocity);
+	}
+}
+
+/* what contacts and joints gave each, once they are solved */
+static void
+note_impulses (LrgDynamicsWorld *self)
+{
+	guint i, k;
+
+	for (i = 0; i < self->n_slots; i++)
+	{
+		DynBody *body = &self->bodies[i];
+		gfloat   inertia[9], turned[3];
+
+		memset (body->got, 0, sizeof body->got);
+		memset (body->got_turn, 0, sizeof body->got_turn);
+		if (!body->used || !body_dynamic (body) || body->sleeping)
+			continue;
+		for (k = 0; k < 3u; k++)
+		{
+			body->got[k] = (body->sb.linear_velocity[k] - body->then_v[k]) / body->sb.inv_mass;
+			turned[k] = body->sb.angular_velocity[k] - body->then_w[k];
+		}
+		if (lrg_dyn_mat3_invert (body->sb.inv_inertia, inertia))
+			lrg_dyn_mat3_mul_vec (inertia, turned, body->got_turn);
+	}
+}
+
+/* What impulses do to the energy of motion is each of them times the mean of the speeds before the first
+ * and after the last, in whatever order they come (tests/proofs/, impulses_work_by_the_mean).  Before
+ * and after are those of the whole substep, with what others push from "pre-substep" and "post-substep":
+ * a bed holds somebody up before weight and joints pull them down again, and by the speeds in between
+ * joints took 4 to 12 W of one who lay still.  So does a crate that stands still lose nothing.  Two
+ * that rub share it by how fast each takes up warmth, a blow and what nobody knows by halves. */
+static void
+count_losses (LrgDynamicsWorld *self)
+{
+	gdouble all = 0.0;
+	guint   i, k;
+
+	/* by all impulses there were: what contacts did not take, joints did */
+	for (i = 0; i < self->n_slots; i++)
+	{
+		const DynBody *body = &self->bodies[i];
+
+		if (!body->used)
+			continue;
+		for (k = 0; k < 3u; k++)
+			all -= 0.5 * body->got[k] * ((gdouble) body->sb.linear_velocity[k] + body->was_v[k]) +
+			       0.5 * body->got_turn[k] * ((gdouble) body->sb.angular_velocity[k] + body->was_w[k]);
+	}
+	for (i = 0; i < self->manifolds->len; i++)
+	{
+		const LrgDynManifold *m = &g_array_index (self->manifolds, LrgDynManifold, i);
+		DynBody              *a = &self->bodies[m->a], *b = &self->bodies[m->b];
+		gdouble               rubbed = 0.0, struck = 0.0, share = 0.5;
+
+		if ((m->flags & LRG_DYN_MANIFOLD_ACTIVE) == 0u || (m->flags & LRG_DYN_MANIFOLD_SENSOR) != 0u)
+			continue;
+		for (k = 0; k < m->n_points; k++)
+			struck -= 0.5 * m->points[k].normal_impulse * find_parting (a, b, m->normal, &m->points[k].normal_row);
+		for (k = 0; k < 2u; k++)
+			rubbed -= 0.5 * m->tangent_impulse[k] * find_parting (a, b, m->tangent[k], &m->tangent_row[k]);
+		for (k = 0; k < 3u; k++)
+			rubbed -= 0.5 * ((gdouble) m->twist_impulse * m->normal[k] + (m->rolling > 0.0f ? m->roll_impulse[k] : 0.0f)) *
+			          ((gdouble) b->was_w[k] + b->sb.angular_velocity[k] - a->was_w[k] - a->sb.angular_velocity[k]);
+		if (a->effusivity > 0.0f && b->effusivity > 0.0f)
+			share = a->effusivity / ((gdouble) a->effusivity + b->effusivity);
+		a->rubbed += share * rubbed;
+		b->rubbed += (1.0 - share) * rubbed;
+		a->struck += 0.5 * struck;
+		b->struck += 0.5 * struck;
+		all -= rubbed + struck;
+	}
+	self->joined += all;
+}
+
 /* Two that touch are pushed at their own surfaces.  Where one is in the other by d, friction f turns
  * both by d f with nothing to hold against (tests/proofs/, friction_pair_can_turn).  Half way between
  * the two places is one place.  For the push along the normal it is the same. */
@@ -3990,6 +4103,12 @@ substep (LrgDynamicsWorld *self,
 	/* 1. Forces and gravity into velocities. */
 	t_mark = self->debug_time ? g_get_monotonic_time () : 0;
 	integrate_velocities (self, dt);
+	if (G_UNLIKELY (self->counts_losses))
+		for (i = 0; i < self->n_slots; i++)
+		{
+			copy3 (self->bodies[i].then_v, self->bodies[i].sb.linear_velocity);
+			copy3 (self->bodies[i].then_w, self->bodies[i].sb.angular_velocity);
+		}
 	PHASE (0);
 
 	/* 2. Broadphase: move the proxies of moving bodies, then pairs. */
@@ -4114,6 +4233,9 @@ substep (LrgDynamicsWorld *self,
 
 	if (G_UNLIKELY (self->coming != NULL))
 		note_pushes (self);
+
+	if (G_UNLIKELY (self->counts_losses))
+		note_impulses (self);
 
 	/* Whether a contact slides or holds decides on its friction next time. */
 	if (self->pair_func != NULL)
@@ -6773,11 +6895,18 @@ lrg_dynamics_world_step (LrgDynamicsWorld *self,
 	taken = 0;
 	while (taken < self->max_substeps && self->accumulator + 1.0e-6f >= self->fixed_dt)
 	{
+		/* somebody may switch it on in between: then from the next one on */
+		const gboolean counts = self->counts_losses;
+
+		if (G_UNLIKELY (counts))
+			note_speeds (self);
 		g_signal_emit (self, world_signals[SIGNAL_PRE_SUBSTEP], 0, self->fixed_dt);
 		substep (self, self->fixed_dt);
 		if (G_UNLIKELY (self->between != NULL))
 			g_array_set_size (self->between, 0);
 		g_signal_emit (self, world_signals[SIGNAL_POST_SUBSTEP], 0, self->fixed_dt);
+		if (G_UNLIKELY (counts))
+			count_losses (self);
 		self->accumulator -= self->fixed_dt;
 		taken++;
 	}
@@ -9223,6 +9352,66 @@ lrg_dynamics_world_get_keeps_spin (LrgDynamicsWorld *self)
 {
 	g_return_val_if_fail (LRG_IS_DYNAMICS_WORLD (self), FALSE);
 	return self->keeps_spin;
+}
+
+void
+lrg_dynamics_world_set_counts_losses (LrgDynamicsWorld *self,
+                                      gboolean          counts)
+{
+	g_return_if_fail (LRG_IS_DYNAMICS_WORLD (self));
+	self->counts_losses = counts != FALSE;
+}
+
+gboolean
+lrg_dynamics_world_get_counts_losses (LrgDynamicsWorld *self)
+{
+	g_return_val_if_fail (LRG_IS_DYNAMICS_WORLD (self), FALSE);
+	return self->counts_losses;
+}
+
+gdouble
+lrg_dynamics_world_get_joint_losses (LrgDynamicsWorld *self)
+{
+	g_return_val_if_fail (LRG_IS_DYNAMICS_WORLD (self), 0.0);
+	return self->joined;
+}
+
+gboolean
+lrg_dynamics_world_set_body_effusivity (LrgDynamicsWorld *self,
+                                        guint             body_id,
+                                        gdouble           effusivity)
+{
+	DynBody *body;
+
+	g_return_val_if_fail (LRG_IS_DYNAMICS_WORLD (self), FALSE);
+	body = solid_known (self, body_id, NULL);
+	if (body == NULL)
+		return FALSE;
+	body->effusivity = isfinite (effusivity) ? (gfloat) CLAMP (effusivity, 0.0, 1e6) : 0.0f;
+	return TRUE;
+}
+
+gboolean
+lrg_dynamics_world_get_body_losses (LrgDynamicsWorld *self,
+                                    guint             body_id,
+                                    gdouble          *out_rubbed,
+                                    gdouble          *out_struck)
+{
+	const DynBody *body;
+
+	if (out_rubbed != NULL)
+		*out_rubbed = 0.0;
+	if (out_struck != NULL)
+		*out_struck = 0.0;
+	g_return_val_if_fail (LRG_IS_DYNAMICS_WORLD (self), FALSE);
+	body = solid_known (self, body_id, NULL);
+	if (body == NULL)
+		return FALSE;
+	if (out_rubbed != NULL)
+		*out_rubbed = body->rubbed;
+	if (out_struck != NULL)
+		*out_struck = body->struck;
+	return TRUE;
 }
 
 void

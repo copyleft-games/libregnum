@@ -10,21 +10,13 @@
 #pragma once
 
 #include "lrg-groom-motion.h"
+#include "lrg-groom-solve-private.h"
 
 G_BEGIN_DECLS
 
 /* m above the skin that a strand stays which moves: as much as the distance field errs.  The
  * vertex shader has the same number */
 #define LRG_GROOM_MOTION_ABOVE (0.003f)
-
-/* The way out of the skin and how far it is, below 0 inside: 4 numbers a corner, x first. */
-typedef struct
-{
-	gfloat  low[3];
-	gfloat  cell;
-	guint   n[3];
-	gfloat *data;     /* NULL: there is none */
-} GroomField3;
 
 const GroomField3 * _lrg_groom_motion_get_field (LrgGroomMotion *self);
 guint               _lrg_groom_motion_get_layer (LrgGroomMotion *self);
@@ -42,36 +34,49 @@ const gfloat * _lrg_groom_motion_get_rests (LrgGroomMotion *self,
                                             guint          *n_guides,
                                             guint          *n_nodes);
 
-/* From afar nobody sees a guide that goes into the skin for a moment: half the parts of a step. */
+/* Whether steps are worked out on another thread; whoever asks for something waits. */
+void _lrg_groom_motion_set_apart (LrgGroomMotion *self,
+                                  gboolean        apart);
+/* From afar half the parts of a step do, and one guide in @thin. */
 void _lrg_groom_motion_set_far (LrgGroomMotion *self,
-                                gboolean        is_far);
-
-/* How far @point, in the world, has to go to lie @above m over what the field does not know,
- * a shoulder that moved; FALSE: not at all. */
-typedef gboolean (*LrgGroomGroundFunc) (const gfloat *point,
-                                        gfloat        above,
-                                        gfloat       *out_push,
-                                        gpointer      data);
-
-/* @seen: asked for each node after each step, for what is seen; the guides themselves lie on
- * colliders.  @bed: what guides come to rest on that is no collider, a pillow: they are put on
- * it, and stay where they are put.  Both nullable. */
-void _lrg_groom_motion_set_ground (LrgGroomMotion     *self,
-                                   LrgGroomGroundFunc  seen,
-                                   LrgGroomGroundFunc  bed,
-                                   gpointer            data);
+                                gboolean        is_far,
+                                guint           thin);
+/* Asked before each step for what is near the places in @spots (_lrg_groom_spots_add ()). */
+typedef void (*GroomNearFunc) (LrgGroomMotion *motion,
+                               GroomSpots     *spots,
+                               gfloat          dt,
+                               gpointer        data);
+void _lrg_groom_motion_set_near (LrgGroomMotion *self,
+                                 GroomNearFunc   func,
+                                 gpointer        data);
+/* Asked in every step while hair rests: whether something comes that is too fast to wait for the
+ * next look.  @low and @high: where the hair is. */
+typedef gboolean (*GroomWatchFunc) (LrgGroomMotion *motion,
+                                    const gfloat   *low,
+                                    const gfloat   *high,
+                                    gpointer        data);
+void _lrg_groom_motion_set_watch (LrgGroomMotion *self,
+                                  GroomWatchFunc  func,
+                                  gpointer        data);
 /* where the nodes of the guides were grown, 3 a node, in the space of the skin */
 const gfloat * _lrg_groom_motion_get_combed (LrgGroomMotion *self,
                                              guint          *n_guides,
                                              guint          *n_nodes);
-/* A ball that comes and goes without settling the hair anew: @number is one that was given
- * before, or 0 for a new one.  @jumped: it is there at once and sweeps nothing along. */
-guint _lrg_groom_motion_put_ball (LrgGroomMotion  *self,
-                                  guint            number,
-                                  LrgPhysicsShape *shape,
-                                  const gfloat    *position,
-                                  gboolean         jumped);
-void  _lrg_groom_motion_take_ball (LrgGroomMotion *self,
-                                   guint           number);
+const GroomSolve * _lrg_groom_motion_get_solve (LrgGroomMotion *self);
+/* the same without waiting: only what _lrg_groom_solve_publish () has written, and what never
+ * changes in a step */
+const GroomSolve * _lrg_groom_motion_peek_solve (LrgGroomMotion *self);
+/* what was near in the last step */
+const GroomSpots * _lrg_groom_motion_get_spots (LrgGroomMotion *self);
+/* m: as wide as the hairs are together that a guide stands for */
+gdouble _lrg_groom_motion_get_room (LrgGroomMotion *self);
+/* m between its guides at the skin */
+gfloat _lrg_groom_motion_get_apart (LrgGroomMotion *self);
+/* What the strands that follow need, 4 numbers a node, a row for each guide: how far its nodes
+ * are from where they were combed, then how they are turned, then where they were combed, then
+ * twice a ball each that is near (its middle and radius, 0: none). @touches: whether there is any. */
+#define GROOM_CARRY_ROWS (5u)
+const gfloat * _lrg_groom_motion_get_carry (LrgGroomMotion *self,
+                                            gboolean       *touches);
 
 G_END_DECLS

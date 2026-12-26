@@ -245,9 +245,13 @@ test_auth_key_save (void)
     g_assert_true (lrg_auth_key_save (key, path, &error));
     g_assert_no_error (error);
     g_assert_cmpint (g_stat (path, &st), ==, 0);
+#ifdef G_OS_UNIX    /* Windows has no such modes */
     g_assert_cmpuint (st.st_mode & 0777, ==, 0600);
+#endif
     g_assert_cmpint (g_stat (pub_path, &st), ==, 0);
+#ifdef G_OS_UNIX    /* Windows has no such modes */
     g_assert_cmpuint (st.st_mode & 0777, ==, 0644);
+#endif
     g_assert_true (g_file_get_contents (pub_path, &pub_data, NULL, NULL));
     line = lrg_auth_key_get_public_line (key);
     g_assert_true (g_str_has_prefix (pub_data, line));
@@ -492,7 +496,9 @@ test_auth_hardening (void)
 {
     g_autofree gchar *dir = make_dir ();
     g_autofree gchar *path = g_build_filename (dir, "authorized_keys", NULL);
+#ifdef G_OS_UNIX
     g_autofree gchar *fifo = g_build_filename (dir, "pipe", NULL);
+#endif
     g_autofree gchar *huge = g_strnfill (20 * 1024, 'A');
     g_autofree gchar *long_line = g_strdup_printf ("ssh-ed25519 %s", huge);
     g_autofree gchar *empty_name = g_strdup_printf ("name=\"\" %s\n", openssh_public);
@@ -513,12 +519,14 @@ test_auth_hardening (void)
     /* padding in the middle of base64 is not base64 */
     g_assert_null (lrg_auth_key_new_from_public_line (interleaved, NULL));
 
+#ifdef G_OS_UNIX
     /* a FIFO is not a key file (it would block a reader forever) */
     g_assert_cmpint (mkfifo (fifo, 0600), ==, 0);
     key = lrg_auth_key_new_from_private_file (fifo, &error);
     g_assert_null (key);
     g_assert_error (error, LRG_AUTH_ERROR, LRG_AUTH_ERROR_PARSE);
     g_clear_error (&error);
+#endif
 
     /* IPv4-mapped addresses in every spelling are the IPv4 address */
     g_assert_true (lrg_auth_policy_add_address (lan, "192.168.1.0/24", NULL));

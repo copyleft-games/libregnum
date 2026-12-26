@@ -56,7 +56,7 @@ loaded module.
 :CUSTOM_ID: replay-module
 :END:
 
-=LrgSimulation= runs a game as a deterministic function of seed, initial state and per-tick =LrgInputSnapshot= input, with =LrgSimStateful= objects (random streams, timers and physics worlds included) for save/load and checksums and a desync detector.  =LrgReplay= records and plays back sessions (YAML header + delta-encoded body; =--record=, =--replay=, =--replay-headless= in templates), =lrg_replay_check_golden()= turns replays into golden-file regression tests, and =LrgRollbackSession= is GGPO-style rollback netcode over a loopback (latency/jitter/loss simulating) or UDP transport.
+=LrgSimulation= runs a game as a deterministic function of seed, initial state and per-tick =LrgInputSnapshot= input, with =LrgSimStateful= objects (random streams, timers and physics worlds included) for save/load and checksums and a desync detector.  =LrgReplay= records and plays back sessions (YAML header + delta-encoded body; =--record=, =--replay=, =--replay-headless= in templates), =lrg_replay_check_golden()= turns replays into golden-file regression tests, and =LrgRollbackSession= is GGPO-style rollback netcode with time synchronisation, disconnects, late joiners and spectators over a loopback (latency/jitter/loss simulating) or an encrypted, authenticated UDP transport ([[file:replay/udp-transport.org][udp-transport.org]]).  For games with a server, =LrgLagCompensator= judges shots by what the shooter saw ([[file:net/lag-compensation.org][lag-compensation.org]]).
 
 *** [[file:crypto/index.org][Cryptographic Primitives Module]] - big integers, SRP-6a, ARC4
 :PROPERTIES:
@@ -264,7 +264,7 @@ A thing says once what it is made of, and weighs, breaks, rings, burns, gets wet
 :PROPERTIES:
 :CUSTOM_ID: groom-module
 :END:
-=LrgGroom= (=.rgroom=) grows layers of hair, short fur and feathers on an =LrgMeshData=; the =LrgGroomCoat= follows the body and becomes a mesh in three details, card textures, instances or materials. =LrgGroomComponent= draws it with wind. =LrgCoatWater= makes it wet by what its fibres are, =LrgGroomMotion= lets it swing. =LrgScatter= places anything over a mesh by blue noise ([[file:groom/scatter.org][scatter.org]]).
+=LrgGroom= (=.rgroom=) grows layers of hair, short fur and feathers on an =LrgMeshData=; the =LrgGroomCoat= follows the body and becomes a mesh in three details, card textures, instances or materials. =LrgGroomComponent= draws it with wind. =LrgCoatWater= makes it wet by what its fibres are, =LrgGroomMotion= lets it swing and touch what is near. =LrgHairStyle= lays hair on a head ([[file:groom/styles.org][styles.org]]). =LrgScatter= places anything over a mesh by blue noise ([[file:groom/scatter.org][scatter.org]]).
 
 *** [[file:voxel/index.org][Voxel Module]] - Voxel worlds and voxel assets (0.15)
 :PROPERTIES:

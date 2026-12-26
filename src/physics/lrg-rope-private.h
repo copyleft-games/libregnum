@@ -14,6 +14,13 @@
 
 G_BEGIN_DECLS
 
+/* As lrg_rope_set_point_plane (), beside it: what is hard, where something soft may have a plane as
+ * well.  There is room for three: the floor, a wall and another.  Only with lrg_rope_set_rests (); else nothing and FALSE. */
+G_GNUC_INTERNAL
+gboolean _lrg_rope_set_point_ground (LrgRope      *self,
+                                     guint         point,
+                                     const gfloat *plane,
+                                     gfloat        holds);
 /* whether somebody said for the next step what it lies on there */
 G_GNUC_INTERNAL
 gboolean _lrg_rope_has_plane  (LrgRope        *self,

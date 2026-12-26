@@ -101,6 +101,45 @@ nodes:
     components: [{type: fire3d, props: {temperature: 1150, radius: 0.4}}]
 #+end_src
 
+** Warm from what is lost
+:PROPERTIES:
+:CUSTOM_ID: heating-losses
+:END:
+What damping, rubbing, bending and blows take from motion is warmth. With =from-losses= of =heat= at 1 it warms the things that lost it; it is 0 until somebody says so, and then nothing is counted. Things move the same with it, to the bit, until one is a degree warmer: from there on its material answers as it does to any warmth.
+
+#+begin_src yaml
+materials: { soft: on, weight: on, heat: { from-losses: 1 } }
+#+end_src
+
+| What loses | Where it gets warm |
+|------------+--------------------|
+| soft bodies, their fillings and springs; rods | in the cube or piece that was strained, bent, torn or rubbed; from there it spreads by =conductivity= |
+| rigid things with a =weight3d= | the whole thing, as its =temperature= |
+| =rope3d=, =cloth3d= | all of it, as =temperature=, to be read only |
+
+Two that rub share it by =heat-effusivity=, how fast each takes up warmth. The air takes 10 W/(m2 K) from the skin, as it does from everything else that ages here.
+
+What a /step/ of the solver loses by itself warms nothing. It is a fault of the arithmetic and no property of a thing: a level with fewer substeps would have warmer pillows. The [[file:../physics/proofs.org::#proofs-ledger][ledger]] says how much that is.
+
+How warm things get, by =tests/test-soft-heat.c=:
+
+| What | Warmer by | Against |
+|------+-----------+---------|
+| 75 kg fall half a metre onto a mattress | 0.24 K at its warmest place | 0.5 K, worked out beforehand from 368 J and the foam below. The man does not ignite |
+| rubbing hands, 20 strokes of 7.5 cm against 40 N | 0.171 K | 0.171 K in a textbook problem, as it is quoted. Measured on palms after 10 s: 0.4 K |
+| 2 mm of steel wire, bent ten times by 60 degrees to each side | 10.7 K | its plastic moment by the angle, to 1 %. No measured rise was found |
+| 0.55 kg of rubber, 20 blows of 2 kg from 30 cm | 0.054 K, 0.079 K at most | 0.116 K if all of it stayed there; the solver loses the rest. No measured rise was found |
+| a ball like a squash ball, one blow at 10 m/s | 0.014 K | 0.025 K by what its bounce lost; the solver loses the rest |
+
+Known and left:
+- All the work of bending is warmth. In steel 0.81 to 0.94 of it is, the rest stays in the metal.
+- Beside something soft, whatever is hard, rope or cloth counts as if it took up warmth as fast, and its half is only counted (=handed=). Warmth does not go from one soft thing to another that it lies on.
+- A thin sliver of a cube passes on no more in a step than it holds: it keeps warmth from its neighbours more than it should, and never gets too warm.
+- Damping of rope, cloth and rigid bodies in the air warms nothing, nor do joints. =lrg_rope_get_rubbed()= leaves out what a rope had when it was stopped, =lrg_cloth_get_rubbed()= what cloth had when it was.
+- Which place is how warm is not saved.
+
+From code: =lrg_soft_thing_set_warms()=, =lrg_soft_thing_set_surroundings()=, =lrg_soft_thing_get_temperature()=, =lrg_soft_thing_get_warmth()= with its =LrgSoftWarmth= in J, =lrg_soft_spring_set_warms()=, =lrg_soft_spring_get_lost()=, =lrg_dynamics_world_set_counts_losses()=.
+
 ** How good it is
 :PROPERTIES:
 :CUSTOM_ID: heating-limits

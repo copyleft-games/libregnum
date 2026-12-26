@@ -1220,7 +1220,8 @@ rods_renew (LrgSoftThing *thing)
 }
 
 void
-_lrg_soft_rods_end_step (LrgSoftRods *self)
+_lrg_soft_rods_end_step (LrgSoftRods *self,
+                         gdouble      dt)
 {
 	const guint n = self->strands->len;
 	guint       i;
@@ -1233,6 +1234,8 @@ _lrg_soft_rods_end_step (LrgSoftRods *self)
 		memcpy (frame->q0, frame->q, sizeof frame->q);
 	}
 	self->told = FALSE;
+	if (_lrg_soft_thing_look (LRG_SOFT_THING (self))->heat != NULL)
+		_lrg_soft_thing_warm (LRG_SOFT_THING (self), dt);
 	for (i = 0; i < n; i++)
 	{
 		SoftStrand *strand = &g_array_index (self->strands, SoftStrand, i);

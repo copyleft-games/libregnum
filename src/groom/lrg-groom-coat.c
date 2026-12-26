@@ -9,6 +9,7 @@
 
 #include "lrg-groom-component-private.h"
 #include "lrg-groom-private.h"
+#include "lrg-hair-style-private.h"
 #include "lrg-groom-live-private.h"
 #include <raylib.h>
 #include "../scene/lrg-mesh-data-bytes-private.h"
@@ -44,6 +45,7 @@ _lrg_groom_coat_layer_free (GroomCoatLayer *layer)
 	g_free (layer->points);
 	g_free (layer->ups);
 	g_free (layer->cover);
+	g_free (layer->looks);
 	g_clear_object (&layer->feather);
 	g_clear_object (&layer->texture);
 	g_free (layer);
@@ -269,6 +271,8 @@ pose_range (guint    first,
 			GroomV3 *p = &job->layer->points[at + j];
 
 			*p = gv_add (to.origin, turn_between (&from, &to, gv_sub (*p, from.origin)));
+			if (job->layer->looks != NULL)
+				gv_store (job->layer->looks + (at + j) * 4, turn_between (&from, &to, gv_load (job->layer->looks + (at + j) * 4)));
 			if (job->layer->ups != NULL)
 				job->layer->ups[at + j] = turn_between (&from, &to, job->layer->ups[at + j]);
 		}
@@ -295,6 +299,8 @@ copy_layer (const GroomCoatLayer *from)
 		if (n > 0)
 			memcpy (to->ups, from->ups, n * sizeof (GroomV3));
 	}
+	if (from->looks != NULL)
+		to->looks = (gfloat *) g_memdup2 (from->looks, MAX (n, 1) * 4 * sizeof (gfloat));
 	if (from->cover != NULL)
 		to->cover = (gfloat *) g_memdup2 (from->cover, MAX (from->n_cover, 1) * sizeof (gfloat));
 	if (from->feather != NULL)
@@ -417,6 +423,24 @@ put_common (MeshJob           *job,
 	job->uv2[v * 2 + 1] = groom_rnd (s->key, 60);
 }
 
+/* how the body of hair looks at a place of a strand; 1 and @n where nobody knows */
+static gfloat
+body_at (const GroomCoatLayer *l,
+         guint                 strand,
+         guint                 at,
+         gfloat                q,
+         gfloat                much,
+         GroomV3              *n)
+{
+	const gfloat *look;
+
+	if (l->looks == NULL)
+		return 1.0f;
+	look = l->looks + ((gsize) strand * l->n_points + at) * 4;
+	*n = gv_unit_or (gv_mix (*n, gv_mix (gv_load (look), gv_load (look + 4), q), much), *n);
+	return 1.0f + l->body * (look[3] + (look[7] - look[3]) * q - 1.0f);
+}
+
 static void
 put_skin (MeshJob           *job,
           const GroomStrand *s,
@@ -488,12 +512,14 @@ tube_range (guint    first,
 				gsize   w = v + j * ring + k;
 				guint   c;
 
-				put_common (job, w, s, gv_mad (p, out, r), gv_unit_or (gv_mix (out, s->normal, l->soften), out), along,
-				            1.0f, t);
-				job->uvs[w * 2] = t;
+				GroomV3 n = gv_unit_or (gv_mix (out, s->normal, l->soften), out);
+				gfloat  light = body_at (l, i, at, f - (gfloat) at, 0.78f * l->body, &n);
+
+				put_common (job, w, s, gv_mad (p, out, r), n, along, 1.0f, t);
+				job->uvs[w * 2] = s->lay.x > 0.0f ? t * s->lay.x : t;
 				job->uvs[w * 2 + 1] = (gfloat) k / (gfloat) ring;
 				for (c = 0; c < 3; c++)
-					job->colors[w * 4 + c] = (l->root_color[c] + (l->tip_color[c] - l->root_color[c]) * t) * s->color[c];
+					job->colors[w * 4 + c] = (l->root_color[c] + (l->tip_color[c] - l->root_color[c]) * t) * s->color[c] * light;
 				job->colors[w * 4 + 3] = 1.0f;
 				if (j < job->segs)
 				{
@@ -560,14 +586,17 @@ hair_card_range (guint    first,
 				gsize   w = v + j * 3 + k;
 				GroomV3 n = gv_unit_or (gv_mad (up, side, 0.45f * x), up);
 				GroomV3 q = gv_mad (gv_mad (p, side, half * x), up, -0.22f * half * x * x);
+				gfloat  light;
 				guint   c;
 
 				/* the broad strips take more of the skin's normal than hairs do */
-				put_common (job, w, s, q, gv_unit_or (gv_mix (n, s->normal, 0.5f + 0.5f * l->soften), n), along, -1.0f, t);
+				n = gv_unit_or (gv_mix (n, s->normal, 0.5f + 0.5f * l->soften), n);
+				light = body_at (l, i, at, f - (gfloat) at, 0.7f * l->body, &n);
+				put_common (job, w, s, q, n, along, -1.0f, t);
 				job->uvs[w * 2] = t;
 				job->uvs[w * 2 + 1] = (row + 0.02f + 0.96f * 0.5f * (gfloat) k) / (gfloat) l->variants;
 				for (c = 0; c < 3; c++)
-					job->colors[w * 4 + c] = s->color[c];
+					job->colors[w * 4 + c] = s->color[c] * light;
 				job->colors[w * 4 + 3] = 1.0f;
 				if (j < job->segs && k < 2)
 				{
@@ -1324,7 +1353,7 @@ lrg_groom_sway_mesh (LrgMeshData       *mesh,
 static GBytes *
 coat_to_bytes (LrgGroomCoat *self)
 {
-	static const gchar *const names[5] = { "scalars", "strands", "points", "ups", "cover" };
+	static const gchar *const names[6] = { "scalars", "strands", "points", "ups", "cover", "looks" };
 	g_autoptr(LrgMeshData)    empty = lrg_mesh_data_new ();
 	g_autoptr(GPtrArray)      strings = g_ptr_array_new_with_free_func (g_free);
 	g_autofree guint32       *scalars = g_new0 (guint32, (gsize) MAX (self->layers->len, 1) * N_SCALARS);
@@ -1338,7 +1367,8 @@ coat_to_bytes (LrgGroomCoat *self)
 		const GroomCoatLayer *l = get_layer (self, i);
 		guint32              *s = scalars + (gsize) i * N_SCALARS;
 		const gsize           n = (gsize) l->n_strands * l->n_points * 3;
-		LrgMeshNumbers        list[5];
+		LrgMeshNumbers        list[6];
+		const guint           lists_n = l->looks != NULL ? 6 : 5;
 
 		s[0] = (guint32) l->kind;
 		s[1] = l->n_strands;
@@ -1359,12 +1389,14 @@ coat_to_bytes (LrgGroomCoat *self)
 		list[3].n = l->ups != NULL ? n : 0;
 		list[4].numbers = (const guint32 *) (gconstpointer) l->cover;
 		list[4].n = l->cover != NULL ? l->n_cover : 0;
-		for (k = 0; k < G_N_ELEMENTS (list); k++)
+		list[5].numbers = (const guint32 *) (gconstpointer) l->looks;
+		list[5].n = (gsize) l->n_strands * l->n_points * 4;
+		for (k = 0; k < lists_n; k++)
 		{
 			list[k].name = g_strdup_printf ("%u.%s", i, names[k]);
 			g_ptr_array_add (strings, (gpointer) list[k].name);
 		}
-		g_array_append_vals (lists, list, G_N_ELEMENTS (list));
+		g_array_append_vals (lists, list, lists_n);
 	}
 	return _lrg_mesh_data_encode_plain (empty, (const LrgMeshNumbers *) (gconstpointer) lists->data, lists->len);
 }
@@ -1443,13 +1475,23 @@ coat_from_bytes (GBytes            *bytes,
 		memcpy (l->root_color, from->root_color, sizeof l->root_color);
 		memcpy (l->tip_color, from->tip_color, sizeof l->tip_color);
 		l->soften = from->soften;
+		l->body = from->body;
 		l->roughness = from->roughness;
 		l->flex = from->flex;
+		l->hold = from->hold;
+		l->tied = from->tied;
+		memcpy (l->tie_at, from->tie_at, sizeof l->tie_at);
 		n = (gsize) l->n_strands * l->n_points * 3;
 		l->strands = (GroomStrand *) take_list (lists, k, "strands", (gsize) l->n_strands * (sizeof (GroomStrand) / 4));
 		l->points = (GroomV3 *) take_list (lists, k, "points", n);
 		if (s[7] != 0)
 			l->ups = (GroomV3 *) take_list (lists, k, "ups", n);
+		if (l->body > 0.0f && l->kind != LRG_GROOM_KIND_FEATHERS && l->n_strands > 0)
+		{
+			l->looks = (gfloat *) take_list (lists, k, "looks", n / 3 * 4);
+			if (l->looks == NULL || !all_finite (l->looks, n / 3 * 4))
+				return NULL;
+		}
 		if (l->n_cover > 0)
 			l->cover = (gfloat *) take_list (lists, k, "cover", l->n_cover);
 		if (l->strands == NULL || l->points == NULL || (s[7] != 0 && l->ups == NULL) ||
@@ -1478,17 +1520,40 @@ _lrg_groom_grow_file (const gchar       *path,
 {
 	LrgAssetCache          *cache = lrg_asset_cache_get_default ();
 	g_autoptr(LrgAssetKey)  key = lrg_asset_key_new ("groom", COAT_VERSION);
-	g_autoptr(LrgGroom)     groom = lrg_groom_new_from_file (path, error);
+	g_autoptr(LrgMeshData)  combed = NULL;
+	g_autoptr(LrgHairStyle) style = NULL;
+	g_autoptr(LrgGroom)     groom = NULL;
 	g_autoptr(GBytes)       ground = NULL;
 	g_autoptr(GBytes)       bytes = NULL;
 	LrgGroomCoat           *coat = NULL;
-	gboolean                known;
+	GError                 *problem = NULL;
+	gboolean                known, is_style = FALSE;
 
+	/* "style:bob" or "my.hair.yaml#bob": hair laid on this head */
+	style = _lrg_hair_style_new_for_path (path, &is_style, &problem);
+	if (style != NULL)
+		groom = lrg_hair_style_to_groom (style, skin, &combed, &problem);
+	else if (!is_style)
+		groom = lrg_groom_new_from_file (path, &problem);
 	if (groom == NULL)
+	{
+		g_propagate_error (error, problem);
 		return NULL;
+	}
+	if (combed != NULL)
+		skin = combed;
 	ground = _lrg_mesh_data_encode_plain (skin, NULL, 0);
 	lrg_asset_key_add_data (key, g_bytes_get_data (ground, NULL), g_bytes_get_size (ground));
-	known = lrg_asset_key_add_file (key, path);
+	if (is_style)
+	{
+		g_autofree gchar *text = lrg_groom_save_to_data (groom, NULL, NULL);
+
+		known = text != NULL;
+		if (known)
+			lrg_asset_key_add_data (key, text, strlen (text));
+	}
+	else
+		known = lrg_asset_key_add_file (key, path);
 	if (known)
 		bytes = lrg_asset_cache_load (cache, key);
 	if (bytes != NULL)

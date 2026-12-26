@@ -1,5 +1,5 @@
 #+title: Rollback Sessions (GGPO-style netcode)
-#+description: Peer-to-peer rollback netcode for non-MMO games: input delay, prediction, rollback and re-simulation, confirmed frames, checksum exchange, and the loopback and UDP transports
+#+description: Peer-to-peer rollback netcode for non-MMO games: input delay, prediction, rollback, confirmed frames, time synchronisation, disconnects, late joiners, spectators, desync detection and the wire format
 
 * Rollback Sessions
 :PROPERTIES:
@@ -7,7 +7,9 @@
 :END:
 *[[file:index.org][Replay]]* > Rollback
 
-=LrgRollbackSession= runs one deterministic =LrgSimulation= per peer and keeps them identical by exchanging only inputs. It never waits for the network to simulate a frame: missing remote inputs are predicted, and when the real input arrives and differs, the session rewinds to the state before that frame and simulates forward again with the corrected inputs. This is the scheme GGPO popularized for fighting games; it suits any game with a handful of players, small state and fast-paced input. MMO-scale games use the server-authoritative =mmo/= module instead.
+=LrgRollbackSession= runs one deterministic =LrgSimulation= per peer and keeps them identical by exchanging only inputs. It never waits for the network to simulate a frame: missing remote inputs are predicted, and when the real input arrives and differs, the session rewinds to the state before that frame and simulates forward again with the corrected inputs. This is the scheme GGPO popularized for fighting games; it suits any game with a handful of players, small state and fast-paced input. MMO-scale games use the server-authoritative =mmo/= module instead, and a server that judges shots uses [[file:../net/lag-compensation.org][lag compensation]].
+
+Since 0.40 a session also handles everything around the match: players that crash, leave or come late, spectators, and clocks that drift apart. [[file:../../guides/multiplayer.org][Shipping a multiplayer game]] walks through a whole one.
 
 ** Model
 :PROPERTIES:
@@ -19,7 +21,7 @@
 - *Saved states.* Before simulating frame F the session saves the simulation (=lrg_simulation_save_bytes()=) and remembers the inputs F used.
 - *Rollback.* When a remote input for an already simulated frame F arrives and differs from what F used, the session loads the state saved before F and re-simulates F up to the present with the best inputs known now. Several corrections arriving together cost one rollback to the earliest of them.
 - *Rollback window.* A peer may run at most =max-rollback= frames (default 8, up to 32) past a player's last confirmed input; past that, =lrg_rollback_session_advance_frame()= returns =FALSE= (stalled) and the game shows the frame again. This bounds both the re-simulation cost and how wrong a prediction can get.
-- *Confirmed frame.* The last frame for which every player's input is known (=lrg_rollback_session_get_confirmed_frame()=). States up to it are final and identical on every peer.
+- *Confirmed frame.* The last frame for which every player's input is known (=lrg_rollback_session_get_confirmed_frame()=). States up to it are final and identical on every peer, whatever happens to the players later.
 - *Desync detection.* Every =checksum-interval= frames (default 10) of /final/ state, each peer hashes the state and sends the checksum with its inputs; peers compare. A mismatch emits =LrgRollbackSession::desync= (frame, peer, both checksums) and is kept in =get_desync_frame()=; =get_last_verified_frame()= is the newest frame proven equal.
 
 ** Using it
@@ -27,51 +29,197 @@
 :CUSTOM_ID: usage
 :END:
 #+begin_src c
-/* Same seed, players, action table, objects and initial state on every peer */
-sim = lrg_simulation_new (match_seed);
-lrg_simulation_set_n_players (sim, 2);
-lrg_simulation_set_actions (sim, actions);
-lrg_simulation_add_object (sim, G_OBJECT (fighters));
-g_signal_connect (sim, "tick", G_CALLBACK (simulate_tick), game);
+static LrgRollbackSession *
+start_match (LrgSimulation  *sim,        /* same seed, players, actions, objects everywhere */
+             guint           local_player,
+             guint           remote_player,
+             GBytes         *match_key,  /* from the lobby, over TLS */
+             GError        **error)
+{
+    g_autoptr(LrgUdpTransport) transport = lrg_udp_transport_new (NULL, 7777, error);
+    LrgRollbackSession *session;
 
-transport = lrg_udp_transport_new (NULL, 7777, &error);
-lrg_udp_transport_add_peer (transport, remote_player, "203.0.113.5", 7777, &error);
+    if (transport == NULL ||
+        !lrg_udp_transport_set_key (transport, local_player, match_key, error) ||
+        !lrg_udp_transport_add_peer (transport, remote_player, "203.0.113.5", 7777, error))
+        return NULL;
 
-session = lrg_rollback_session_new (sim, LRG_ROLLBACK_TRANSPORT (transport), local_player);
-lrg_rollback_session_set_input_delay (session, 2);
-lrg_rollback_session_set_max_rollback (session, 8);
-g_signal_connect (session, "desync", G_CALLBACK (on_desync), game);
+    session = lrg_rollback_session_new (sim, LRG_ROLLBACK_TRANSPORT (transport), local_player);
+    lrg_rollback_session_set_input_delay (session, 2);
+    lrg_rollback_session_set_max_rollback (session, 8);
+    return session;
+}
 
-/* Every render frame */
-input = lrg_input_snapshot_capture (input_map, actions);
-if (!lrg_rollback_session_advance_frame (session, input, &error) && error != NULL)
-    abort_match (error);
-draw (game);   /* the simulation is at the newest (possibly predicted) frame */
+/* Every render frame; FALSE ends the match */
+static gboolean
+run_frame (LrgRollbackSession *session,
+           LrgInputMap        *input_map,
+           const gchar *const *actions)
+{
+    g_autoptr(LrgInputSnapshot) input = lrg_input_snapshot_capture (input_map, actions);
+    g_autoptr(GError) error = NULL;
+
+    lrg_rollback_session_advance_frame (session, input, &error);
+    if (error != NULL)
+    {
+        g_message ("The match is over: %s", error->message);
+        return FALSE;
+    }
+    return TRUE;    /* draw: the simulation is at the newest, maybe predicted, frame */
+}
 #+end_src
 
 - The game simulates in the simulation's =tick= signal and reads each player's input with =lrg_simulation_is_down()= / =is_pressed()= / =get_axis()= or through per-player input maps (=lrg_simulation_set_player_input_map()=). Ticks re-run during rollbacks, so a tick must not have side effects outside the registered state (play sounds and spawn particles from the render side, keyed by confirmed frames or de-duplicated, not from the tick).
-- On a stall (=FALSE= without error) keep rendering and call =advance_frame()= again next frame with the same input. While paused, or after the last frame of a match, call =lrg_rollback_session_poll()= so peers keep exchanging inputs and checksums.
-- =lrg_rollback_session_get_frames_ahead()= says how far ahead of the slowest peer this one runs. A peer that stays more than a frame or two ahead should idle a frame now and then (skip =advance_frame()= but =poll()=) so that both sides predict, and roll back, equally.
-- Every peer must use the same =input-delay= and =checksum-interval=.
+- =FALSE= without an error means "show this frame again": the rollback window is full, or time synchronisation holds a frame. Keep rendering and call =advance_frame()= next frame. While paused, or after the last frame of a match, call =lrg_rollback_session_poll()= so peers keep exchanging inputs and checksums.
+- Every peer must use the same =input-delay= and =checksum-interval=. Late joiners and spectators take them over from the match.
+- Session signals are emitted inside =advance_frame()= and =poll()=. A handler may call any getter, but not those two.
+
+** Time synchronisation
+:PROPERTIES:
+:CUSTOM_ID: time-sync
+:END:
+Two computers never run at exactly 60 frames a second, and rarely start together. The one ahead predicts more and rolls back more, until it stands still at the rollback window every other frame. Each peer therefore tells the others how far ahead it sees itself. What it sees contains the latency, but that is the same both ways, so half of the difference is the true lead. A peer that leads by a frame or more holds one frame back, at most one in ten: a sixtieth of a second nobody notices.
+
+It is on by default (=lrg_rollback_session_set_time_sync()=); =lrg_rollback_session_get_skipped_frames()= counts the frames held. =lrg_rollback_session_get_ping()= is the measured round trip in milliseconds.
+
+** Players that leave
+:PROPERTIES:
+:CUSTOM_ID: disconnects
+:END:
+| What happens | What the others see |
+|--------------+---------------------|
+| Nothing is heard from a player for 750 ms | =player-interrupted= with the time left; they wait at the rollback window. =player-resumed= if it comes back |
+| Nothing for 5000 ms | It is dropped: =player-disconnected= with the last frame its input counted |
+| It called =lrg_rollback_session_leave()= | Dropped at once; everything it sent still counts |
+| Somebody called =lrg_rollback_session_disconnect_player()= | Dropped by everybody; the player itself gets =LRG_REPLAY_ERROR_DISCONNECTED= |
+
+=lrg_rollback_session_set_disconnect_timeout()= changes both times; a timeout of 0 waits forever. A player that was never heard is not timed out: a lobby decides how long to wait for somebody to appear.
+
+After that the slot is /vacant/: its input is empty on every frame, and the game decides what that means (a bot, a statue, the end of the round). =lrg_rollback_session_get_player_state()= tells; to react inside the simulation, put the change into the state on the frame the signal names, never at "now", which is another frame on every peer.
+
+The difficult part is that everybody must stop counting at the same frame, although the last packets of a crashed player reached some peers and not others. The peers pass on what they hold and agree on the largest amount any of them has; only then is a frame past it final. That holds when a second player crashes while they are at it, even if it was the only one with those last inputs.
+
+Two groups that lose sight of each other cannot both be right. With three players or more, one that hears from others that it was dropped ends its session. Two players who lose each other each go on alone, and only the game (or its server) can say who won.
+
+A program that slept for longer than the timeout finds itself dropped when it wakes. It can come back as a late joiner.
+
+** Players that come late
+:PROPERTIES:
+:CUSTOM_ID: late-join
+:END:
+A vacant slot can be taken at any time. Slots that are vacant from the start are declared on every peer with =lrg_rollback_session_set_player_vacant()= before the first frame; a dropped player's slot is one too, so this is also how somebody reconnects.
+
+#+begin_src c
+/* On the host: the newcomer was let in by the lobby */
+static gboolean
+let_in (LrgRollbackSession *session,
+        guint               slot,
+        GError            **error)
+{
+    if (lrg_rollback_session_get_host (session) != slot &&
+        lrg_rollback_session_get_player_state (session, slot) == LRG_ROLLBACK_PLAYER_VACANT)
+        return lrg_rollback_session_admit_player (session, slot, error);
+    return TRUE;
+}
+
+/* On the newcomer: a simulation with the same objects; their state comes from the host */
+static LrgRollbackSession *
+come_late (LrgSimulation        *sim,
+           LrgRollbackTransport *transport,
+           guint                 slot,
+           guint                 host)
+{
+    return lrg_rollback_session_new_joiner (sim, transport, slot, host);
+}
+#+end_src
+
+1. The host, the present player with the lowest number (=lrg_rollback_session_get_host()=), sends the newcomer a saved state, up to 16 MiB in small pieces, and then the final inputs of every frame since.
+2. The newcomer simulates several frames per call until it has caught up: its state goes =CONNECTING=, =SYNCHRONIZING=, =CATCHING_UP=.
+3. The host names a frame a little in the future. From it on the newcomer's input counts, on every peer: =player-joined= tells the frame. The newcomer is =RUNNING=, and an ordinary player.
+
+The others do not stop for it. Every peer's transport has to know the newcomer's address before it is admitted: call =lrg_udp_transport_add_peer()= on all of them. If the host dies in the middle, the others still agree on whether the newcomer is in; if it is not, the next host can admit it again.
+
+** Spectators
+:PROPERTIES:
+:CUSTOM_ID: spectators
+:END:
+A spectator has a transport address of its own, at least the number of player slots. Any player can serve it with =lrg_rollback_session_add_spectator()=; the others need not know.
+
+#+begin_src c
+/* On one of the players */
+static void
+allow_spectator (LrgRollbackSession *session)
+{
+    lrg_rollback_session_add_spectator (session, 100);
+}
+
+/* On the spectator, whose transport has player 0 as peer 0 */
+static LrgRollbackSession *
+watch (LrgSimulation        *sim,
+       LrgRollbackTransport *transport)
+{
+    return lrg_rollback_session_new_spectator (sim, transport, 0);
+}
+
+static void
+show_next_frame (LrgRollbackSession *watching,
+                 GError            **error)
+{
+    lrg_rollback_session_advance_frame (watching, NULL, error);   /* it has no input */
+}
+#+end_src
+
+- It gets a state and then final inputs only, like a late joiner, so it never predicts and never rolls back. It is behind the players by the latency and the rollback window.
+- It can start at any time and catches up quickly.
+- While paused, call =lrg_rollback_session_poll()= on it. The host keeps the last 3600 frames for those that lag; one that falls behind further is dropped (=client-disconnected= on the host) and has to start again.
+- Its session ends with its host's. Start a new one with another player.
+- To show the match with a delay, so that nobody can use the picture to cheat, let it lag on purpose: advance only while =lrg_rollback_session_get_frames_ahead()= is below the delay, negative.
+
+The host saves its whole state for each of them once, and sends each its own stream. For a crowd, let one spectator program restream the picture.
 
 ** Protocol
 :PROPERTIES:
 :CUSTOM_ID: protocol
 :END:
-One datagram per remote peer per frame, little-endian:
+Version 2 (0.40). It does not talk to version 1: every peer of a match needs the same libregnum. Little-endian; no packet is longer than =LRG_ROLLBACK_MAX_PACKET= (1150 bytes). Every packet begins:
 
 #+begin_example
-u32 magic "LRBK"   u8 version (1)   u8 sender player   u16 reserved
-i64 sender frame            frame the sender is simulating (frames-ahead estimate)
-i64 ack                     last contiguous frame of the receiver's inputs the sender has
-i64 checksum frame          newest final checksummed frame, -1 if none
-u64 checksum
-i64 first input frame
-u8  count
-u32 length, then count input snapshots (lrg_input_snapshot_write())
+u32 magic "LRBK"   u8 version (2)   u8 kind   u8 sender (0xff: a spectator)
+u8  epoch                   how often the sender's slot has changed hands
+u8  flags                   1: leaving, 2: catching up
+u32 nonce                   names the sender's session
+u32 sequence                counts its packets
+u32 time   u32 echo         ms: its clock, and the receiver's clock when it was sent
 #+end_example
 
-Each datagram carries every local input from the peer's =ack= + 1 onwards (up to 64, under 1 KiB), so a lost datagram is repaired by the next one, duplicates and reordered datagrams are ignored by frame number, and nothing is ever retransmitted on a timer. Inputs are sent to every other peer (a full mesh), which is what makes N players cost no more design than two.
+*Kind 1, player to player*, one per peer and frame:
+
+#+begin_example
+i64 frame                   the frame the sender is on
+i32 advantage               how far ahead it sees itself, in 1/256 frames
+i64 checksum frame   u64 checksum
+table                       see below
+blocks to the end:          u8 player, i64 first frame, u8 count, u32 length, inputs
+#+end_example
+
+The last block is the sender's own input, everything the receiver has not acknowledged. The ones before it pass on input of players that are gone and that the receiver lacks. A lost datagram is thus repaired by the next one, duplicates and reordered ones are recognised by frame number, and nothing is ever retransmitted on a timer.
+
+*The table* is what the sender knows about everybody:
+
+#+begin_example
+u8 n players, then for each:
+u8  flags                   1: dropped, 2: extended, 4: the cut is settled
+i64 confirmed               its input is held up to this frame (the acknowledgement)
+extended only:              u8 epoch, i64 start, i64 cut
+#+end_example
+
+*Kind 2, client to host* (a client is a spectator or a newcomer): =u8= phase, =u32= transfer, =u32= next piece, =u64= mask of the 64 pieces from there on, =i64= next unit, =i64= frame.
+
+*Kind 3, a piece of the state*: =u32= nonce of the client's session, =u32= transfer, =i64= frame, =u32= size, =u64= hash, =u8= input delay, =u32= checksum interval, =u8= players, =u32= index, and up to 1000 bytes.
+
+*Kind 4, final inputs*: =u32= nonce of the client's session, =i64= frame, =i64= checksum frame, =u64= checksum, the table, =i64= first unit, =u8= count, inputs. Unit U is the input of player U mod n on frame U / n.
+
+*How a drop is settled.* Dropping a player freezes how much of its input a peer holds and shows in its table. When the tables of all present peers name the same players and epochs, the largest amount in them is the cut. A peer applies it once it holds that much itself. *How a join is settled.* The host picks a start beyond every frame its own input is known for. Nobody can take that frame as final without a packet of the host whose table already names it.
 
 ** Transports
 :PROPERTIES:
@@ -81,8 +229,8 @@ Each datagram carries every local input from the peer's =ack= + 1 onwards (up to
 
 | Transport | Use |
 |-----------+-----|
-| =LrgLoopbackNetwork= + =LrgLoopbackTransport= | In-process. A network object with its own clock (=lrg_loopback_network_advance()=), one endpoint per player; =set_latency (latency, jitter)= and =set_loss (loss, duplicate)= simulate a bad connection reproducibly from a seed. For tests, local multiplayer through the same code path, and bots. |
-| =LrgUdpTransport= | GIO =GSocket=, non-blocking, numeric addresses, datagrams up to 1200 bytes; datagrams from unregistered addresses are dropped. No encryption or authentication: for LANs and trusted setups. For internet play put it behind the MMO module's DTLS channel (=LrgMmoDatagram=) or a relay. |
+| =LrgLoopbackNetwork= + =LrgLoopbackTransport= | In-process. A network object with its own clock (=lrg_loopback_network_advance()=), one endpoint per player; =set_latency (latency, jitter)= and =set_loss (loss, duplicate)= simulate a bad connection reproducibly from a seed. For tests, local multiplayer through the same code path, and bots. Give the sessions the network's clock with =lrg_rollback_session_set_time_func()=. |
+| =LrgUdpTransport= | Real sockets, [[file:udp-transport.org][encrypted and authenticated]] with a key. |
 
 The =net/= module's =LrgNetServer= / =LrgNetClient= are TCP and unsuitable for rollback (head-of-line blocking turns one lost packet into a stall).
 
@@ -90,18 +238,24 @@ The =net/= module's =LrgNetServer= / =LrgNetClient= are TCP and unsuitable for r
 :PROPERTIES:
 :CUSTOM_ID: testing
 :END:
-=tests/test-rollback.c= runs the shared physics + timers + random scenario as two and three peers over a loopback network with 60-80 ms latency, up to 50 ms jitter, 10-15 % loss and 5 % duplication, and checks that every confirmed checksum on every peer equals an offline run with the true inputs, that rollbacks happened, and that no desync was reported. It also checks stalling at the window, desync detection between peers (one peer's simulation is made to diverge at frame 95: both report frame 100, the last verified is 90) and a session over real UDP sockets on 127.0.0.1.
+=tests/test-rollback.c= runs the shared physics + timers + random scenario as two and three peers over a loopback network with 60-80 ms latency, up to 50 ms jitter, 10-15 % loss and 5 % duplication, and checks that every confirmed checksum on every peer equals an offline run with the true inputs, that rollbacks happened, and that no desync was reported.
+
+=tests/test-rollback-session.c= does the same with people coming and going. Sixty random matches lose two of four players one after the other, each with its last packets reaching only some of the others; sixty more lose the host at a random moment of somebody's joining. Everybody left must agree on every frame, and with an offline run that stops counting where they say. The rest covers clock drift, spectators that pause or are too slow, large states over a line that loses every fifth packet, and forged packets.
+
+=examples/netcode-demo.c= is the same in 400 lines to read.
 
 ** Limits
 :PROPERTIES:
 :CUSTOM_ID: limits
 :END:
-- Spectators and late joining are not implemented. Both fit the design: a spectator receives everyone's inputs (a relay by one peer) and simulates confirmed frames only; a late joiner needs a state transfer (=lrg_simulation_save_bytes()=) and the input history from its tick on.
-- No automatic time synchronisation (see =get_frames_ahead()= above).
-- No disconnect detection: a silent peer simply stalls the others at the rollback window. Use the frames-ahead value and a timeout in the game.
+- Up to eight players in a full mesh.
+- The players trust each other. A key keeps strangers out, but a player's modified program can drop others, or end the match for them. Nobody can change the inputs of a player who is present, and a program that simulates something else shows as a desync. Competitive games need a server that decides.
+- Only the host admits people. If peers disagree for a moment about who that is, two of them could give away the same slot; let the lobby ask one.
+- An input with many analog actions is large: 16 bytes plus 4 for each one that is not at rest. A packet holds the inputs of one round trip, or the match slows down: at 60 frames a second and 200 ms, about 20 analog actions at once.
 - The simulation is saved every frame; keep =LrgSimStateful= state compact (the scenario in the tests saves a few hundred bytes a frame).
 
 ** See also
 - [[file:determinism.org][Determinism contract]]
-- [[file:../net/index.org][Networking module]] (TCP)
+- [[file:udp-transport.org][The UDP transport]]
+- [[file:../net/lag-compensation.org][Lag compensation]] for games with a server
 - [[file:../mmo/index.org][MMO foundations]] (server-authoritative)
