@@ -562,12 +562,27 @@ lrg_soft_spring_get_snapped (LrgSoftSpring *self)
 	return self->snapped;
 }
 
+/* What it bears now, and how much more for each metre that it lost: metal that was bent for good
+ * gets harder, evenly from where it yields to where it breaks (a guess: real curves rise fast at
+ * first).  Without that any load above the first would pull it out until it snaps. */
+static gdouble
+find_bears (const LrgSoftSpring *self,
+            gdouble             *out_harder)
+{
+	const SoftNumbers *m = &self->numbers;
+	const gdouble      gone = fabs (self->set) * self->strain / MAX (m->strain, 1e-9);
+	const gdouble      more = m->breaks < G_MAXDOUBLE && m->breaks > m->yields ? m->breaks / m->yields - 1.0 : 0.0;
+
+	*out_harder = self->most < G_MAXDOUBLE && gone < 1.0 ? self->most * more * self->strain / MAX (m->strain, 1e-9) : 0.0;
+	return self->most < G_MAXDOUBLE ? self->most * (1.0 + more * MIN (gone, 1.0)) : G_MAXDOUBLE;
+}
+
 gdouble
 lrg_soft_spring_get_force (LrgSoftSpring *self,
                            gdouble        length,
                            gdouble       *out_rate)
 {
-	gdouble pressed, rate, force;
+	gdouble pressed, rate, force, bears, harder;
 
 	if (out_rate != NULL)
 		*out_rate = 0.0;
@@ -577,10 +592,12 @@ lrg_soft_spring_get_force (LrgSoftSpring *self,
 	pressed = self->length - self->set - length;
 	rate = self->rate;
 	force = rate * pressed;
-	if (self->yielding > 0.0 && fabs (force) > self->most)
+	bears = find_bears (self, &harder);
+	if (self->yielding > 0.0 && fabs (force) > bears)
 	{
-		force = force < 0.0 ? -self->most : self->most;
-		rate = 0.0;
+		bears += (fabs (force) - bears) * harder / (rate + harder);
+		force = force < 0.0 ? -bears : bears;
+		rate *= harder / (rate + harder);
 	}
 	if (self->buckles > 0.0 && !self->guided && pressed > self->buckles)
 	{
@@ -632,7 +649,7 @@ lrg_soft_spring_step (LrgSoftSpring *self,
                       gdouble        length,
                       gdouble        dt)
 {
-	gdouble force, pull, share;
+	gdouble force, pull, share, bears, harder;
 
 	g_return_val_if_fail (LRG_IS_SOFT_SPRING (self), 0.0);
 	if (self->snapped || !isfinite (length) || !(dt >= 0.0) || !isfinite (dt))
@@ -641,10 +658,14 @@ lrg_soft_spring_step (LrgSoftSpring *self,
 	pull = self->rate * (self->length - self->set - MAX (length, self->shortest));
 	if (self->buckles > 0.0 && !self->guided && pull > self->rate * self->buckles)
 		pull = self->rate * (self->buckles + 0.1 * (pull / self->rate - self->buckles));
-	if (self->most < G_MAXDOUBLE && self->yielding > 0.0 && fabs (pull) > self->most)
+	bears = find_bears (self, &harder);
+	if (self->most < G_MAXDOUBLE && self->yielding > 0.0 && fabs (pull) > bears)
 	{
-		self->set += self->yielding * (pull - (pull < 0.0 ? -self->most : self->most)) / self->rate;
-		pull = pull < 0.0 ? -self->most : self->most;
+		const gdouble goes = (fabs (pull) - bears) / (self->rate + harder);
+
+		self->set += pull < 0.0 ? -self->yielding * goes : self->yielding * goes;
+		bears += harder * goes;
+		pull = pull < 0.0 ? -bears : bears;
 		if (fabs (self->set) * self->strain > self->numbers.strain)
 			self->tired = 1.0;
 	}

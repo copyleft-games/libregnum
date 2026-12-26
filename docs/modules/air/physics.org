@@ -1107,6 +1107,8 @@ runs the tests that have some.  Do not edit between the two marks.
 | a wire of 2 mm wound to a coil of 20 mm, 6 turns, pressed by 5 mm | G d^4 / 8 D^3 n | 16.96 | 17.1 | +0.14 | 0.85 | N |
 | a coil 8 times as long as wide goes aside when it is pressed by | Haringx 1948 | 31.63 | 31.33 | -0.3 | 4.7 | mm |
 | a slat of 20 x 5 mm, 1 m, lying flat | = w L^4 / 8 E I | 35.32 | 35.28 | -0.032 | 0.71 | mm |
+| 48 strands of hair, blown and shaken, then left alone, 4 and 16 substeps: the most they ever have, by what they had | no more than at first | 1 | 1.002 | +0.0016 | 0.15 | 1 |
+| 24 more with 1 substep: a peak, then less and less | no more than at first | 1 | 1.178 | +0.18 | 0.15 | 1 (off, known) |
 | a cube of 10 cm, 2 MPa, pressed by 2 mm, 64 cubes in its cage | E A d / L | 400 | 399 | -0.97 | 16 | N |
 | and how much wider, for a Poisson's ratio of 0.3 | n d | 0.6 | 0.601 | +0.001 | 0.03 | mm |
 | a cube of 10 cm, 2 MPa, pressed by 2 mm, 512 cubes in its cage | E A d / L | 400 | 400 | -0.03 | 16 | N |

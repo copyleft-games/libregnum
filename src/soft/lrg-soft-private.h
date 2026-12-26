@@ -362,6 +362,7 @@ typedef struct
 	SoftHold hold[2];
 	gdouble  bending;
 	gdouble  curl;
+	gboolean folds;          /* two of its nodes are turned far against each other */
 	gdouble  flat;           /* width by thickness */
 	gboolean boxed;
 	gdouble  pace;           /* (rad/s)^2 it swings with now */
@@ -495,6 +496,16 @@ G_GNUC_INTERNAL void     _lrg_soft_strand_port_back (const LrgSoftRods *self,
                                                      const gdouble    *u,
                                                      guint             columns,
                                                      gdouble          *out);
+/* radians, or lengths of a piece, in a look or a substep: below that a strand is steady and
+ * nothing has to be looked after */
+#define SOFT_WILD (0.05)
+/* J stored in a piece that is nearly folded; 0 for all others */
+G_GNUC_INTERNAL gdouble  _lrg_soft_strand_get_fold  (const LrgSoftRods *self,
+                                                     guint              piece);
+/* J: what is least where the substep ends, without what the strand touches */
+G_GNUC_INTERNAL gdouble  _lrg_soft_strand_potential (const LrgSoftRods *self,
+                                                     const SoftStrand  *strand,
+                                                     const SoftStep    *step);
 G_GNUC_INTERNAL gdouble  _lrg_soft_strand_move      (LrgSoftRods      *self,
                                                      SoftStrand       *strand,
                                                      const gdouble    *by,
