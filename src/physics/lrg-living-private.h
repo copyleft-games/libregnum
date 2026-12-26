@@ -59,6 +59,7 @@ typedef struct
 	LrgJoint   *joint;         /* nullable, the ragdoll's */
 	LrgMuscle  *muscle;        /* nullable, ours */
 	gfloat      anchor[3];     /* of the joint in this body */
+	gfloat      bind[3];       /* its origin in the bind pose */
 	gfloat      rest[4];       /* its orientation in the bind pose */
 	gfloat      frame_a[4];
 	gfloat      frame_b[4];
@@ -165,7 +166,13 @@ struct _LrgLivingBody
 	gfloat   strength;
 	gfloat   female;
 	gfloat   height;
-	gfloat   body_mass;                /* its own, for the strength */
+	gfloat   body_mass;                /* kg its muscles are made for; what it weighs is mass */
+	/* how it is built, all 1 for 75 kg at 1.76 m */
+	gfloat   size;                     /* times lengths: how long its legs are */
+	gfloat   pace;                     /* times times: the root of that */
+	gfloat   heavy;                    /* times moments: what it weighs, with its load, times size */
+	gfloat   leg_heavy[2];             /* times what it takes to swing a leg: its inertia about the hip */
+	gfloat   weighed;                  /* kg when that was worked out */
 	gfloat   reaction;
 	gfloat   help;                     /* N m at most about the hips, 0 */
 	gfloat   grip;                     /* times a person's grip, 0: hands hold nothing */
