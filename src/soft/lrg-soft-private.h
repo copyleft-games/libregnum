@@ -351,6 +351,7 @@ typedef struct
 	gdouble  said_x[3], said_q[4], said_v[3], said_w[3];    /* what it was left with */
 	gdouble  later[3], later_w[3];   /* m/s, to be given after the step of the bodies */
 	gdouble  push[3];        /* N on it, a mean over the frame */
+	gboolean lies;           /* on something soft that stands on something */
 	LrgPhysicsShape *shape;  /* not owned */
 	gdouble  place[3], turn[4];      /* of the shape */
 	gboolean pushed;         /* somebody pushes it with a force in this step */
@@ -594,6 +595,7 @@ _lrg_soft_strand_free (const SoftStrand *strand,
 /* ==== soft bodies ==== */
 
 #define SOFT_NO_FRAME  (G_MAXUINT)
+#define SOFT_SWINGS    (0.1)         /* m/s, a mean by weight: slower ones get nothing back; chosen */
 #define SOFT_MOST_BACK (0.1)         /* by which speeds grow in a substep for what it lost; chosen */
 #define SOFT_CUBE_MOST (128u)
 

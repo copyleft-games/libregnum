@@ -995,7 +995,7 @@ pay_back (LrgSoftBody    *self,
 			}
 			swings += 0.5 * self->mass[i] * soft_dot (own, own);
 		}
-		if (j == 0 && !(swings > 0.0))
+		if (j == 0 && !(swings > 0.5 * mass * SOFT_SWINGS * SOFT_SWINGS))
 			return;
 		if (j == 0)
 			more = MIN (sqrt (1.0 + self->refund * lost / swings) - 1.0, SOFT_MOST_BACK);

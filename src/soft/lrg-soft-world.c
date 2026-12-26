@@ -36,7 +36,6 @@
 #define BACK_FROM     (3u)          /* times the usual substeps: that is a blow */
 #define FRICTION_PAYS (0.5)         /* of what rubbing takes, what may push out what is let in; chosen */
 #define PULLED        (0.5)         /* m/s^2 that others give a body beside its weight; chosen */
-#define SWINGS        (0.1)         /* m/s, a mean by weight: slower ones get nothing back; chosen */
 #define TURNS         (0.2)         /* of the new way out that counts in a frame; chosen */
 #define DEEP_SPEED    (1.5)         /* m/s at which what starts inside comes out */
 #define ENOUGH        (1e-5)        /* of the square of what is left over */
@@ -1982,6 +1981,12 @@ is_pulled (const SoftGuest *guest)
 	return soft_length (guest->last) > PULLED || soft_length (guest->last_w) > PULLED / 0.1;
 }
 
+static inline gboolean
+stands (const LrgSoftBody *body)
+{
+	return body->leans && !body->aloft && body->back > 0.0;
+}
+
 /* What the step took from the swing of soft bodies that stand on something and of what lies on
  * them, and no material did: all their speeds grow alike by it, see pay_back () of
  * lrg-soft-cage.c.  There is no more than there was, and the floor takes the momentum. */
@@ -1990,9 +1995,22 @@ pay_back_all (System *sys)
 {
 	Island  *island = sys->island;
 	gdouble  lost = 0.0, swings = 0.0, share = 1.0, mass = 0.0, more;
-	gboolean stands = FALSE;
-	guint    i, k;
+	guint    i, k, s;
 
+	for (i = 0; i < island->guests->len; i++)
+		g_array_index (island->guests, SoftGuest *, i)->lies = FALSE;
+	for (i = 0; i < island->touches->len; i++)
+	{
+		const SoftTouch *touch = g_array_index (island->touches, SoftTouch *, i);
+
+		for (s = 0; s < 2 && touch->on && !touch->joint; s++)
+		{
+			const SoftSide *side = s == 0 ? &touch->a : &touch->b, *other = s == 0 ? &touch->b : &touch->a;
+
+			if (side->kind == SOFT_SIDE_BODY && side->on.body.guest->moves && other->kind == SOFT_SIDE_CELL && stands (other->on.cell.body))
+				side->on.body.guest->lies = TRUE;
+		}
+	}
 	for (i = 0; i < island->units->len; i++)
 	{
 		const LrgSoftBody *body = sys->units[g_array_index (island->units, guint, i)].body;
@@ -2003,57 +2021,71 @@ pay_back_all (System *sys)
 			island->spare = 0.0;
 			return;
 		}
-		if (!body->leans || !(body->back > 0.0))
-			share = 0.0;
-		else
-			share = MIN (share, body->refund);
-		stands = stands || (body->leans && !body->aloft);
-		lost += body->owed;
 		for (k = 0; k < body->n; k++)
 		{
 			swings += 0.5 * body->mass[k] * soft_dot (body->v + 3 * k, body->v + 3 * k);
 			mass += body->mass[k];
 		}
+		if (!stands (body))
+			continue;
+		share = MIN (share, body->refund);
+		lost += body->owed;
 	}
-	if (!stands)
-		share = 0.0;
 	for (i = 0; i < island->guests->len; i++)
 	{
 		const SoftGuest *guest = g_array_index (island->guests, SoftGuest *, i);
-		gdouble          by[3], turn[3], own;
+		gdouble          by[3], own;
 
 		if (is_pulled (guest))
 			continue;
 		for (k = 0; k < 3; k++)
 			by[k] = guest->v[k] - guest->v1[k];
 		own = 0.5 * guest->mass * soft_dot (by, by);
-		soft_matrix_apply (guest->inertia, guest->w, turn);
-		swings += 0.5 * guest->mass * soft_dot (guest->v, guest->v) + 0.5 * soft_dot (turn, guest->w);
+		swings += 0.5 * guest->mass * soft_dot (guest->v, guest->v);
 		mass += guest->mass;
-		lost += share * own;
-		island->spare += (1.0 - share) * own;
+		if (guest->lies)
+			lost += share * own;
+		island->spare += (guest->lies ? 1.0 - share : 1.0) * own;
 	}
 	/* What comes to rest is to come to rest: given back, its last trembling fed itself. */
-	if (swings < 0.5 * mass * SWINGS * SWINGS)
+	if (swings < 0.5 * mass * SOFT_SWINGS * SOFT_SWINGS)
 	{
 		island->spare = 0.0;
 		return;
 	}
-	if (!stands || !(lost > 0.0))
+	/* Only those that lost it get it: a pillow that flew off a bed got faster by what that lost. */
+	for (i = 0, swings = 0.0; i < island->units->len; i++)
+	{
+		const LrgSoftBody *body = sys->units[g_array_index (island->units, guint, i)].body;
+
+		for (k = 0; stands (body) && k < body->n; k++)
+			swings += 0.5 * body->mass[k] * soft_dot (body->v + 3 * k, body->v + 3 * k);
+	}
+	for (i = 0; i < island->guests->len; i++)
+	{
+		const SoftGuest *guest = g_array_index (island->guests, SoftGuest *, i);
+		gdouble          turn[3];
+
+		if (!guest->lies || is_pulled (guest))
+			continue;
+		soft_matrix_apply (guest->inertia, guest->w, turn);
+		swings += 0.5 * guest->mass * soft_dot (guest->v, guest->v) + 0.5 * soft_dot (turn, guest->w);
+	}
+	if (!(lost > 0.0) || !(swings > 0.0))
 		return;
 	more = MIN (sqrt (1.0 + lost / swings) - 1.0, SOFT_MOST_BACK);
 	for (i = 0; i < island->units->len; i++)
 	{
 		LrgSoftBody *body = sys->units[g_array_index (island->units, guint, i)].body;
 
-		for (k = 0; k < 3 * body->n; k++)
+		for (k = 0; stands (body) && k < 3 * body->n; k++)
 			body->v[k] *= 1.0 + more;
 	}
 	for (i = 0; i < island->guests->len; i++)
 	{
 		SoftGuest *guest = g_array_index (island->guests, SoftGuest *, i);
 
-		for (k = 0; k < 3 && !is_pulled (guest); k++)
+		for (k = 0; k < 3 && guest->lies && !is_pulled (guest); k++)
 		{
 			guest->v[k] *= 1.0 + more;
 			guest->w[k] *= 1.0 + more;
