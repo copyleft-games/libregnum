@@ -1146,7 +1146,15 @@ _lrg_soft_body_finish (LrgSoftBody    *self,
 		/* its material by itself: the loss factor and how fast it is strained.  Not by what the step was
 		 * given to brake with, which leaves out what the step loses anyway. */
 		if (heat != NULL)
-			_lrg_soft_heat_add (heat, c, SOFT_LOST_DAMPED, step->h * brakes * self->tame * self->numbers.stiffness * self->size * self->fill[c] * sum);
+		{
+			gdouble goes = step->h * brakes;
+
+			/* What is stuffed gets back all that a step with a touch took of its speeds (pay_back ()), the
+			 * part for this damping too: then its shape lost no more than its springs did. */
+			if (self->stuffed != NULL && step->first)
+				goes = MIN (goes, MAX (self->slow + 0.5, 0.0) * step->b * step->b);
+			_lrg_soft_heat_add (heat, c, SOFT_LOST_DAMPED, goes * self->tame * self->numbers.stiffness * self->size * self->fill[c] * sum);
+		}
 		memcpy (self->strained + 24 * c, now, sizeof now);
 		let_yield (self, step, c);
 	}
