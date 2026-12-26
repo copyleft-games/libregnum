@@ -191,6 +191,7 @@ EXAMPLES += springs
 EXAMPLES += cushions
 EXAMPLES += bed
 EXAMPLES += bedroom
+EXAMPLES += softspeed
 EXAMPLES += ocean
 EXAMPLES += weight
 EXAMPLES += cutscene-demo photoreal-game
@@ -415,6 +416,10 @@ $(EXAMPLES_BUILDDIR)/cushions$(EXE_EXT): cushions.c | $(EXAMPLES_BUILDDIR)
 	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
 
 $(EXAMPLES_BUILDDIR)/bed$(EXE_EXT): bed.c | $(EXAMPLES_BUILDDIR)
+	$(call print_compile,$<)
+	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
+
+$(EXAMPLES_BUILDDIR)/softspeed$(EXE_EXT): softspeed.c | $(EXAMPLES_BUILDDIR)
 	$(call print_compile,$<)
 	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
 
