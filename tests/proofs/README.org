@@ -121,7 +121,7 @@ That there is a =w'= as =turn_freely= looks for, and that Newton's method finds 
 | What pieces hold and what went into the air is what was given   | Holds | =heat_books_balance=, =move_balances=         | =_lrg_soft_heat_advance=, lrg-soft-heat.c          | real    |
 | Two pieces come nearer in warmth and never pass each other      | Holds | =exchange_fades=, =exchange_stays_between=    | =exchange=                                         | real    |
 | The air takes no more than all of it                            | Holds | =air_never_overshoots=                        | =_lrg_soft_heat_advance=                           | real    |
-| An impulse works by the mean of the speeds before and after     | Holds | =impulse_works_by_the_mean=, =resting_loses_nothing= | =count_losses=, lrg-dynamics.c              | real    |
+| Impulses work by the mean of the speeds before and after all    | Holds | =impulses_work_by_the_mean=, =impulse_works_by_the_mean=, =resting_loses_nothing= | =count_losses=, lrg-dynamics.c              | real    |
 | Counted from the speed its weight gave it, what rests gets warm | Holds | =counted_from_the_fall=                       | what =count_losses= does not do                    | no      |
 | Two that rub get all of it between them                         | Holds | =rubbing_is_shared=                           | =count_losses=, =_lrg_soft_heat_rub=               | real    |
 

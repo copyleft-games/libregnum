@@ -17,6 +17,15 @@ theorem impulse_works_by_the_mean (m v j : ℝ) (hm : m ≠ 0) :
   field_simp
   ring
 
+/-- Many impulses in one step, in any order: each works by the mean of the speeds before the first and after
+the last, and together that is all that the energy of motion changed by.  By the speeds in between it depends
+on the order: a bed that pushes first seemed to feed joints that pull after it. -/
+theorem impulses_work_by_the_mean {ι : Type*} (s : Finset ι) (j : ι → ℝ) (m v : ℝ) (hm : m ≠ 0) :
+    m * (v + (∑ i ∈ s, j i) / m) ^ 2 / 2 - m * v ^ 2 / 2
+      = ∑ i ∈ s, j i * ((v + (v + (∑ i ∈ s, j i) / m)) / 2) := by
+  rw [← Finset.sum_mul]
+  exact impulse_works_by_the_mean m v _ hm
+
 /-- What stood still before its weight pulled at it and stands still after the floor pushed has lost
 nothing to that push.  Counted from the speed that its weight gave it, it would be `m (g h)² / 2` in every
 step, for good. -/
