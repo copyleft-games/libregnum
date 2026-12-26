@@ -195,7 +195,7 @@ assert bent.get_number("holds") > 200.0
 | measured curves | =lrg_substance_bench_find_curves()=, =lrg_substance_bench_compare()=; =lrg_measured_curve_new_from_file()=, =lrg_measured_curve_new_from_data()=, =lrg_measured_curve_get_points()=, =lrg_measured_curve_get_title()=, =lrg_measured_curve_get_source()=, =lrg_measured_curve_get_note()=, =lrg_measured_curve_get_kind()=, =lrg_measured_curve_get_material()= |
 | a new file, a changed line | =lrg_substance_library_make_new()=, =lrg_substance_library_change()=; =lrg_substance_edit_text()= for the text alone |
 
-The panel is =LrgEditorBenchPanel=: =lrg_editor_bench_panel_new()=, =lrg_editor_bench_panel_set_page()= and =lrg_editor_bench_panel_get_page()=, =lrg_editor_bench_panel_set_materials()=, =lrg_editor_bench_panel_list_materials()=, =lrg_editor_bench_panel_set_test()=, =lrg_editor_bench_panel_set_option()=, =lrg_editor_bench_panel_get_result()=, =lrg_editor_bench_panel_make_like()=, =lrg_editor_bench_panel_set_value()=.
+The panel is =LrgEditorBenchPanel=: =lrg_editor_bench_panel_new()=, =lrg_editor_bench_panel_set_page()= and =lrg_editor_bench_panel_get_page()= (=LrgEditorBenchPage=, =lrg_editor_bench_page_get_type()=), =lrg_editor_bench_panel_set_materials()=, =lrg_editor_bench_panel_list_materials()=, =lrg_editor_bench_panel_set_test()=, =lrg_editor_bench_panel_set_option()=, =lrg_editor_bench_panel_get_result()=, =lrg_editor_bench_panel_make_like()=, =lrg_editor_bench_panel_set_value()=.
 
 A game that is handed out has its materials in its pack, and tests them; measured curves of the engine stay at home.
 

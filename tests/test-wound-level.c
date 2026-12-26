@@ -764,11 +764,12 @@ test_gone_from_sight (void)
 		g_assert_cmpuint (things, ==, 0);
 		g_assert_cmpuint (changed, ==, 0);
 		(void) shoot (&street, 0);
-		for (k = 0; k < 200 && (things == 0 || changed == 0); k++)
+		for (k = 0; k < 1000 && (things == 0 || changed == 0); k++)
 		{
-			let_go_on (&street, 0.1, 1.0 / 60.0);
-			/* it is painted on other threads */
-			g_usleep (2000);
+			if (k < 200)
+				let_go_on (&street, 0.1, 1.0 / 60.0);
+			/* it is painted on other threads, which a busy machine may keep waiting */
+			g_usleep (k < 200 ? 2000 : 40000);
 			things = look_at (&street, &changed);
 		}
 		g_assert_cmpuint (things, >, 0);

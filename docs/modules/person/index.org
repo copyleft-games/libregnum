@@ -103,6 +103,7 @@ Making a body takes seconds when it is not in the [[file:../core/asset-cache.org
 | =lrg_person_component_reach()=, =lrg_person_component_lay_hand()= | a hand goes to a place in the world, as the animation holds it, or with its palm flat on a wall, a table, a wound |
 | =lrg_person_component_get_graph()= | the running graph |
 | =lrg_person_component_get_bone_position()= | where a joint is in the world, to hold or to look at |
+| =lrg_person_component_get_ragdoll()= | the body in physics of somebody who is limp (=strength= below 1); none otherwise |
 
 *** What the graph is told
 :PROPERTIES:
