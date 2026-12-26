@@ -156,9 +156,11 @@ walk (LrgLivingBody *self,
 	WHOLE (self->shift, -1, 1);
 	WHOLE (self->swing_dropped, 0, 1);
 	{
-		gboolean pass = self->legs_pass;
+		guint pass = self->legs_pass;
 
-		WHOLE (pass, 0, 1);
+		WHOLE (pass, 0, 0x1ff);
+		WHOLE (self->crossing, 0, 1);
+		number (s, &self->passing, 1);
 		if (s->out == NULL && !s->bad)
 			_living_let_legs_pass (self, pass);
 	}

@@ -356,7 +356,9 @@ _living_lie (LrgLivingBody *self,
 	for (i = 0; i < self->n; i++)
 	{
 		LivingPart *part = &self->parts[i];
-		const gfloat loose = part->role == ROLE_TRUNK ? 60.0f : part->role >= ROLE_THIGH ? 12.0f : 5.0f;
+		/* arms are let go of: a forearm that stands upright else stays there, held by next to nothing */
+		const gboolean arm = part->role == ROLE_UPPER_ARM || part->role == ROLE_UPPER_ARM_R || part->role == ROLE_FOREARM || part->role == ROLE_FOREARM_R;
+		const gfloat   loose = part->role == ROLE_TRUNK ? 60.0f : part->role >= ROLE_THIGH ? 12.0f : arm ? 5.0f * give : 5.0f;
 
 		if (part->muscle == NULL)
 			continue;

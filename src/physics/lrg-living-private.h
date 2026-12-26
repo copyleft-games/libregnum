@@ -204,7 +204,9 @@ struct _LrgLivingBody
 	gfloat   swing_aim[3][4];          /* where, the step before */
 	gint     shift;                    /* the leg the weight goes to before the other is lifted, -1 */
 	gfloat   landed_high;              /* m the centre of mass was over the soles when they touched */
-	gboolean legs_pass;                /* one leg crosses the other, and they do not stop each other */
+	guint    legs_pass;                /* bits: which limbs of one leg go through which of the other */
+	gboolean crossing;                 /* the foot that swings is not past the other one yet */
+	gfloat   passing;                  /* s since they began to */
 	gboolean swing_dropped;            /* just down again, where it is */
 	gfloat   shifted;                  /* 0 .. 1 of the way over that foot */
 	gfloat   swing_done;               /* 0 .. 1 of its way */
@@ -340,7 +342,7 @@ G_GNUC_INTERNAL void _living_quat_from    (const gfloat *turn, gfloat *out);
 /* which of all this it is time for, and that */
 G_GNUC_INTERNAL void     _living_decide      (LrgLivingBody *self, gfloat dt);
 G_GNUC_INTERNAL void     _living_feel_feet   (LrgLivingBody *self, gfloat dt);
-G_GNUC_INTERNAL void     _living_let_legs_pass (LrgLivingBody *self, gboolean pass);
+G_GNUC_INTERNAL void     _living_let_legs_pass (LrgLivingBody *self, guint pairs);
 /* the joints of a leg so that its sole is at @sole and points along @ahead */
 G_GNUC_INTERNAL void     _living_place_foot  (LrgLivingBody *self, guint leg, const gfloat *hip, const gfloat *sole, const gfloat *normal, const gfloat *ahead,
                                               gfloat stiff, gfloat damp);
