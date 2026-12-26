@@ -87,6 +87,16 @@ typedef struct
 } GroomPeople;
 void _lrg_groom_near_set_people (const GroomPeople *people);
 
+/* Work for the thread that works out @motion: @run gets the places again, with a copy of
+ * whatever it needs, for by then the level goes on.  @data is freed on the thread of the level. */
+typedef void (*GroomLaterFunc) (GroomSpots *spots,
+                                gpointer    data,
+                                gfloat      dt);
+void _lrg_groom_motion_later (LrgGroomMotion *motion,
+                              GroomLaterFunc  run,
+                              gpointer        data,
+                              GDestroyNotify  free_data);
+
 /* What a motion keeps for one thing from step to step, @n bytes that begin as 0; gone when
  * it is not asked for in a step. */
 gpointer _lrg_groom_motion_get_marks (LrgGroomMotion *motion,

@@ -37,9 +37,10 @@ const gfloat * _lrg_groom_motion_get_rests (LrgGroomMotion *self,
 /* Whether steps are worked out on another thread; whoever asks for something waits. */
 void _lrg_groom_motion_set_apart (LrgGroomMotion *self,
                                   gboolean        apart);
-/* From afar half the parts of a step do. */
+/* From afar half the parts of a step do, and one guide in @thin. */
 void _lrg_groom_motion_set_far (LrgGroomMotion *self,
-                                gboolean        is_far);
+                                gboolean        is_far,
+                                guint           thin);
 /* Asked before each step for what is near the places in @spots (_lrg_groom_spots_add ()). */
 typedef void (*GroomNearFunc) (LrgGroomMotion *motion,
                                GroomSpots     *spots,

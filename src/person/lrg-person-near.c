@@ -203,7 +203,6 @@ find_people (GroomSpots     *spots,
 		LrgRig             *rig;
 		PersonSkin         *skin;
 		Near               *it;
-		GroomNet            net;
 
 		if (of == NULL || lrg_component_get_world3d (LRG_COMPONENT (person)) != world || !lrg_component_get_enabled (LRG_COMPONENT (person)) || !lrg_entity3d_is_active_in_hierarchy (of) ||
 		    (rig = _lrg_person_component_peek (person, &local, &root, velocity)) == NULL)
@@ -219,10 +218,8 @@ find_people (GroomSpots     *spots,
 			g_object_set_data_full (G_OBJECT (person), SKIN_KEY, it, near_free);
 		}
 		skin = skin_of (person, it, rig, lrg_world3d_get_fixed_time (world), dt);
-		if (skin == NULL || !_lrg_person_skin_get_net (skin, spots->low, spots->high, of == entity ? own_corners (it, skin, rig) : NULL, &net))
-			continue;
-		net.grip = GRIP;
-		_lrg_groom_near_net (spots, &net, _lrg_groom_motion_get_marks (motion, skin, 12 * spots->n), dt);
+		if (skin != NULL)
+			_lrg_person_skin_look_later (skin, motion, spots, of == entity ? own_corners (it, skin, rig) : NULL, GRIP);
 	}
 }
 

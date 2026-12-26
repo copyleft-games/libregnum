@@ -44,6 +44,9 @@
 #define COUNTS_FROM (0.035f)  /* m from a guide up to which it speaks for others of what it touches */
 #define COUNTS_TO   (0.06f)
 #define TIE_REACH (0.045f) /* m from the tie at which a hair is in it */
+#define MOVES   (0.05f)   /* m/s beside the head of what is near, less is breathing */
+#define SWAYS   (0.06f)   /* m/s of the head of somebody who stands still */
+#define LOOKS   (6u)      /* steps after which hair that rests looks round */
 #define AWAKE   (20u)     /* steps in which nothing moved until it is left as it is */
 
 typedef enum
@@ -156,6 +159,15 @@ struct _LrgGroomMotion
 	guint           stamp;        /* another one after each step that moved something */
 	gdouble         took;
 	gboolean        is_far;       /* half the parts of a step do */
+	guint           thin;         /* only one guide in this many is worked out */
+	guint           thinned;      /* and how many the solver knows of */
+	GArray         *laters;       /* Later */
+	gboolean        moving;       /* something that is near moved beside the head, in the last look */
+	gfloat         *lay;          /* by place: how deep it lay when it fell asleep */
+	gfloat          fell[16];     /* the matrix then */
+	gfloat         *shown;        /* the carry of the last step that is done */
+	gboolean        shown_touches;
+	guint           shown_stamp;
 	gboolean        asleep;
 	guint           dozed;
 	guint           skipped;
@@ -328,6 +340,39 @@ field_make (GroomField3       *f,
 
 static void finish (LrgGroomMotion *self);
 
+typedef struct
+{
+	GroomLaterFunc run;
+	gpointer       data;
+	GDestroyNotify free_data;
+} Later;
+
+void
+_lrg_groom_motion_later (LrgGroomMotion *self,
+                         GroomLaterFunc  run,
+                         gpointer        data,
+                         GDestroyNotify  free_data)
+{
+	Later one = { run, data, free_data };
+
+	g_array_append_val (self->laters, one);
+}
+
+static void
+drop_laters (LrgGroomMotion *self)
+{
+	guint i;
+
+	for (i = 0; i < self->laters->len; i++)
+	{
+		const Later *one = &g_array_index (self->laters, Later, i);
+
+		if (one->free_data != NULL)
+			one->free_data (one->data);
+	}
+	g_array_set_size (self->laters, 0);
+}
+
 gpointer
 _lrg_groom_motion_get_marks (LrgGroomMotion *self,
                              gpointer        thing,
@@ -475,6 +520,11 @@ lrg_groom_motion_finalize (GObject *object)
 	g_free (self->cell);
 	g_free (self->wet_shown);
 	g_free (self->carry);
+	g_free (self->shown);
+	g_free (self->lay);
+	if (self->laters != NULL)
+		drop_laters (self);
+	g_clear_pointer (&self->laters, g_array_unref);
 	g_mutex_clear (&self->lock);
 	g_cond_clear (&self->is_done);
 	_lrg_groom_solve_free (self->solve);
@@ -500,6 +550,8 @@ lrg_groom_motion_init (LrgGroomMotion *self)
 	g_array_set_clear_func (self->colliders, collider_clear);
 	self->marks = g_hash_table_new_full (NULL, NULL, NULL, g_free);
 	self->bath = -G_MAXDOUBLE;
+	self->thin = self->thinned = 1;
+	self->laters = g_array_new (FALSE, FALSE, sizeof (Later));
 	g_mutex_init (&self->lock);
 	g_cond_init (&self->is_done);
 	lrg_math3d_identity (self->matrix);
@@ -607,6 +659,8 @@ lrg_groom_motion_new (LrgGroomCoat  *coat,
 	self->rests = g_new0 (gfloat, (gsize) self->n * self->m * 3);
 	self->shifts = g_new0 (gfloat, (gsize) self->n * self->m * 4);
 	self->carry = g_new0 (gfloat, (gsize) self->n * self->m * 4 * GROOM_CARRY_ROWS);
+	self->shown = g_new0 (gfloat, (gsize) self->n * self->m * 4 * GROOM_CARRY_ROWS);
+	self->lay = g_new0 (gfloat, (gsize) self->n * (2u * self->m - 1u));
 	self->cell = g_new0 (guint, self->n);
 	self->wet_shown = g_new0 (gfloat, (gsize) self->n * 3);
 	self->guides = g_new0 (guint8, (gsize) self->n_strands * 4);
@@ -679,7 +733,7 @@ _lrg_groom_motion_get_length (LrgGroomMotion *self)
 guint
 _lrg_groom_motion_get_stamp (LrgGroomMotion *self)
 {
-	return self->stamp;
+	return self->shown_stamp;
 }
 
 void
@@ -1035,40 +1089,31 @@ const gfloat *
 _lrg_groom_motion_get_carry (LrgGroomMotion *self,
                              gboolean       *touches)
 {
-	finish (self);
+	/* what was done when this step began: a picture never waits, and is the same however fast
+	 * the threads are */
 	if (touches != NULL)
-		*touches = self->touches;
-	return self->carry;
+		*touches = self->shown_touches;
+	return self->shown;
 }
 
 void
 _lrg_groom_motion_set_far (LrgGroomMotion *self,
-                           gboolean        is_far)
+                           gboolean        is_far,
+                           guint           thin)
 {
 	self->is_far = is_far;
+	self->thin = CLAMP (thin, 1u, 8u);
 }
 
-/* All that is near each place of the guides; whether any of it moves or is in the way. */
-static gboolean
+/* All that is near each place of the guides, on the thread of the level: what others may change
+ * is copied, and looked at by look_closer (). */
+static void
 look_round (LrgGroomMotion   *self,
             const GroomFrame *frame,
             gdouble           dt)
 {
-	gboolean any = FALSE;
-	guint    i, t;
+	guint i;
 
-	/* from afar every other time: in between what was near goes on as it went */
-	if (self->is_far && self->settled && self->spots.n > 0 && (++self->skipped & 1u) != 0)
-	{
-		for (i = 0; i < self->spots.n; i++)
-			for (t = 0; t < self->spots.many[i]; t++)
-			{
-				GroomTouch *touch = &self->spots.touches[(gsize) i * GROOM_TOUCHES + t];
-
-				touch->at = gv_mad (touch->at, touch->velocity, (gfloat) dt);
-			}
-		return TRUE;
-	}
 	self->looked++;
 	_lrg_groom_solve_ask (self->solve, frame, (gfloat) dt, &self->spots);
 	for (i = 0; i < self->colliders->len; i++)
@@ -1080,14 +1125,42 @@ look_round (LrgGroomMotion   *self,
 	}
 	if (self->near != NULL)
 		self->near (self, &self->spots, (gfloat) dt, self->near_data);
-	for (i = 0; i < self->spots.n && !any; i++)
-		for (t = 0; t < self->spots.many[i] && !any; t++)
+}
+
+/* The rest of it, on whatever thread; whether something is there that moves beside the head,
+ * or that hair is in deeper than @lay (nullable). */
+static gboolean
+look_closer (LrgGroomMotion   *self,
+             const GroomFrame *before,
+             const GroomFrame *frame,
+             const gfloat     *lay,
+             gfloat            dt)
+{
+	const GroomQ by = gq_mul (frame->turn, gq_back (before->turn));
+	guint        i, t;
+
+	for (i = 0; i < self->laters->len; i++)
+	{
+		const Later *one = &g_array_index (self->laters, Later, i);
+
+		one->run (&self->spots, one->data, dt);
+	}
+	for (i = 0; i < self->spots.n; i++)
+		for (t = 0; t < self->spots.many[i]; t++)
 		{
 			const GroomTouch *touch = &self->spots.touches[(gsize) i * GROOM_TOUCHES + t];
+			const gfloat      over = self->spots.over[(gsize) i * GROOM_TOUCHES + t];
+			const GroomV3     p = gv_load (self->spots.from + 3 * (gsize) i);
+			/* as fast as the head is there */
+			const GroomV3     taken = gv_scale (gv_sub (gv_add (frame->at, gq_turn (by, gv_sub (p, before->at))), p), 1.0f / dt);
+			const GroomV3     beside = gv_sub (touch->velocity, taken);
 
-			any = self->spots.over[(gsize) i * GROOM_TOUCHES + t] < ABOVE_GUIDES - 0.0005f || gv_dot (touch->velocity, touch->velocity) > 1e-4f;
+			if (over < 0.01f && gv_dot (beside, beside) > MOVES * MOVES)
+				return TRUE;
+			if (over < (lay != NULL ? lay[i] : 0.0f) - 0.003f)
+				return TRUE;
 		}
-	return any;
+	return FALSE;
 }
 
 /* Somebody took scissors to the rods: a guide is as long as they are now.  What fell off
@@ -1159,11 +1232,12 @@ tell_touches (LrgGroomMotion *self)
 	const GroomFrame *f = &self->solve->frame;
 	const GroomQ      back = gq_back (f->turn);
 	const guint       per = self->spots.per;
-	guint             i, j, s, t, k;
+	guint             i, j, s, t, k, of;
 
 	self->touches = FALSE;
 	for (i = 0; i < self->n; i++)
-		for (j = 0; j < self->m; j++)
+		/* one that is not worked out met what its neighbour did */
+		for (j = 0, of = _lrg_groom_solve_lead (self->solve, i); j < self->m; j++)
 		{
 			gfloat *out[2] = { self->carry + ((gsize) (3 * self->n + i) * self->m + j) * 4, self->carry + ((gsize) (4 * self->n + i) * self->m + j) * 4 };
 			GroomV3 ways[2] = { { 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f } };
@@ -1175,10 +1249,10 @@ tell_touches (LrgGroomMotion *self)
 			if (j == 0 || self->spots.n == 0)
 				continue;
 			for (s = 2 * j - 1; s <= MIN (2 * j + 1, per - 1); s++)
-				for (t = 0; t < self->spots.many[i * per + s]; t++)
+				for (t = 0; t < self->spots.many[of * per + s]; t++)
 				{
-					const GroomTouch *touch = &self->spots.touches[(gsize) (i * per + s) * GROOM_TOUCHES + t];
-					const gfloat      over = self->spots.over[(gsize) (i * per + s) * GROOM_TOUCHES + t] + (s == 2 * j ? 0.0f : 0.004f);
+					const GroomTouch *touch = &self->spots.touches[(gsize) (of * per + s) * GROOM_TOUCHES + t];
+					const gfloat      over = self->spots.over[(gsize) (of * per + s) * GROOM_TOUCHES + t] + (s == 2 * j ? 0.0f : 0.004f);
 					const gfloat      radius = touch->radius > 0.0f ? touch->radius : FLAT;
 					GroomV3           c;
 
@@ -1283,6 +1357,18 @@ work (gpointer data)
 	LrgGroomMotion *self = data;
 	const gint64    start = g_get_monotonic_time ();
 
+	self->moving = look_closer (self, &self->solve->frame, &self->coming, self->asleep ? self->lay : NULL, self->dt);
+	if (self->asleep)
+	{
+		/* only looked round: it goes with the head */
+		self->worked = (g_get_monotonic_time () - start) / 1000.0;
+		return;
+	}
+	if (self->thinned != self->thin)
+	{
+		_lrg_groom_solve_thin (self->solve, MAX (self->n / self->thin, MIN (self->n, 16u)), &self->laws);
+		self->thinned = self->thin;
+	}
 	_lrg_groom_solve_step (self->solve, &self->coming, &self->laws, &self->field, &self->spots, self->dt);
 	hand_on (self);
 	self->worked = (g_get_monotonic_time () - start) / 1000.0;
@@ -1341,9 +1427,13 @@ finish (LrgGroomMotion *self)
 		g_mutex_unlock (&self->lock);
 		self->working = FALSE;
 	}
+	drop_laters (self);
 	if (!self->fresh)
 		return;
 	self->fresh = FALSE;
+	memcpy (self->shown, self->carry, (gsize) self->n * self->m * 4 * GROOM_CARRY_ROWS * sizeof (gfloat));
+	self->shown_touches = self->touches;
+	self->shown_stamp = self->stamp;
 	place_rods (self);
 }
 
@@ -1354,9 +1444,23 @@ _lrg_groom_motion_set_apart (LrgGroomMotion *self,
 	self->apart_from = apart;
 }
 
+/* whether anything presses on it */
+static gboolean
+is_touched (LrgGroomMotion *self)
+{
+	guint i, t;
+
+	for (i = 0; i < self->spots.n; i++)
+		for (t = 0; t < self->spots.many[i]; t++)
+			if (self->spots.over[(gsize) i * GROOM_TOUCHES + t] < ABOVE_GUIDES - 0.0005f)
+				return TRUE;
+	return FALSE;
+}
+
 static void
 settle (LrgGroomMotion *self)
 {
+	gboolean           near_now;
 	const GroomFrame   frame = frame_of (self);
 	LrgCoatWater      *water = self->water;
 	const gdouble      bath = self->bath;
@@ -1372,18 +1476,25 @@ settle (LrgGroomMotion *self)
 	lrg_soft_rods_jump_frame (self->rods, 0, self->matrix);
 	_lrg_groom_solve_learn (self->solve, &laws);
 	take_water (self, &laws, hold);
-	if (look_round (self, &frame, 1.0 / 60.0))
-		for (i = 1; i < self->m; i++)
-		{
-			/* twice: on a slope it slides a little */
-			_lrg_groom_solve_drape (self->solve, &laws, i, &self->spots);
-			(void) look_round (self, &frame, 1.0 / 60.0);
-		}
+	look_round (self, &frame, 1.0 / 60.0);
+	near_now = look_closer (self, &frame, &frame, NULL, 1.0f / 60.0f) || is_touched (self);
+	drop_laters (self);
+	for (i = 1; near_now && i < self->m; i++)
+	{
+		/* twice: on a slope it slides a little */
+		_lrg_groom_solve_drape (self->solve, &laws, i, &self->spots);
+		look_round (self, &frame, 1.0 / 60.0);
+		(void) look_closer (self, &frame, &frame, NULL, 1.0f / 60.0f);
+		drop_laters (self);
+	}
 	for (i = 0; i < 90; i++)
 	{
 		take_wind (self, &laws, hold, TRUE);
 		/* what is near is where it is all the while */
-		if (!look_round (self, &frame, 1.0 / 60.0) && i > 3 && self->solve->fastest < 0.002f)
+		look_round (self, &frame, 1.0 / 60.0);
+		near_now = look_closer (self, &frame, &frame, NULL, 1.0f / 60.0f) || is_touched (self);
+		drop_laters (self);
+		if (!near_now && i > 3 && self->solve->fastest < 0.002f)
 			break;
 		_lrg_groom_solve_step (self->solve, &frame, &laws, &self->field, &self->spots, 1.0f / 60.0f);
 		if (i < 60)
@@ -1415,7 +1526,8 @@ lrg_groom_motion_step (LrgGroomMotion *self,
 	GroomFrame         frame;
 	GroomLaws          laws;
 	gfloat             moved, turned = 0.0f;
-	gboolean           still, jumped = FALSE, was_under;
+	gboolean           calm, jumped = FALSE, was_under;
+	GroomFrame         last;
 	guint              i, below = 0;
 
 	g_return_if_fail (LRG_IS_GROOM_MOTION (self) && matrix != NULL);
@@ -1429,6 +1541,7 @@ lrg_groom_motion_step (LrgGroomMotion *self,
 	moved = fabsf (matrix[12] - self->matrix[12]) + fabsf (matrix[13] - self->matrix[13]) + fabsf (matrix[14] - self->matrix[14]);
 	for (i = 0; i < 12; i++)
 		turned = MAX (turned, fabsf (matrix[i] - self->matrix[i]));
+	last = frame_of (self);
 	memcpy (self->matrix, matrix, sizeof self->matrix);
 	if (!lrg_math3d_invert (self->matrix, self->inverse))
 		lrg_math3d_identity (self->inverse);
@@ -1452,17 +1565,62 @@ lrg_groom_motion_step (LrgGroomMotion *self,
 		below += self->solve->x[i].y + self->solve->origin[1] < self->bath;
 	self->under = below * 2 > self->n * self->m;
 	find_laws (self, &laws);
-	/* one that sleeps is looked at every other time */
-	if (self->asleep && !jumped && moved < 1e-6f && turned < 1e-6f && (++self->dozed & 1u) != 0 && self->water == NULL && self->n_rods == self->n)
+	/* Hair rests when it does not move beside the head, which may sway a little, and nothing
+	 * near it does.  It goes with the head then, and only now and then somebody looks. */
+	calm = !jumped && moved < SWAYS * (gfloat) dt && turned < 6.0f * SWAYS * (gfloat) dt && was_under == self->under && !self->under && self->water == NULL && self->n_rods == self->n &&
+	       self->blows == NULL && self->wind[0] == 0.0f && self->wind[1] == 0.0f && self->wind[2] == 0.0f;
+	if (self->asleep)
 	{
-		self->took = (g_get_monotonic_time () - start) / 1000.0;
-		return;
+		gfloat leans = 0.0f;
+
+		for (i = 0; i < 12; i++)
+			leans = MAX (leans, fabsf (self->matrix[i] - self->fell[i]));
+		if (!calm || self->moving || leans > 0.06f)
+		{
+			/* from where the head was a step ago */
+			_lrg_groom_solve_jump (self->solve, &last);
+			self->asleep = FALSE;
+			self->solve->quiet = 0;
+		}
 	}
-	still = !look_round (self, &frame, dt) && !jumped && moved < 1e-6f && turned < 1e-6f && was_under == self->under && !self->under &&
-	        self->water == NULL && self->blows == NULL && self->wind[0] == 0.0f && self->wind[1] == 0.0f && self->wind[2] == 0.0f;
-	/* what lies there and is let alone costs only the look round */
-	self->solve->quiet = still && self->solve->busy < STILL ? self->solve->quiet + 1 : 0;
-	self->asleep = self->solve->quiet > AWAKE;
+	else
+	{
+		self->solve->quiet = calm && !self->moving && self->solve->busy < STILL ? self->solve->quiet + 1 : 0;
+		if (self->solve->quiet > AWAKE)
+		{
+			guint t;
+
+			self->asleep = TRUE;
+			self->dozed = 0;
+			memcpy (self->fell, self->matrix, sizeof self->fell);
+			for (i = 0; i < self->spots.n; i++)
+				for (self->lay[i] = 0.0f, t = 0; t < self->spots.many[i]; t++)
+					self->lay[i] = MIN (self->lay[i], self->spots.over[(gsize) i * GROOM_TOUCHES + t]);
+		}
+	}
+	if (self->asleep)
+	{
+		_lrg_groom_solve_jump (self->solve, &frame);
+		if (++self->dozed % LOOKS != 0)
+		{
+			self->took = (g_get_monotonic_time () - start) / 1000.0;
+			self->worked = 0.0;
+			return;
+		}
+	}
+	/* from afar every other time: in between what was near goes on as it went */
+	if (self->is_far && !self->asleep && self->spots.n > 0 && self->thinned == self->thin && (++self->skipped & 1u) != 0)
+	{
+		for (i = 0; i < self->spots.n; i++)
+			for (below = 0; below < self->spots.many[i]; below++)
+			{
+				GroomTouch *touch = &self->spots.touches[(gsize) i * GROOM_TOUCHES + below];
+
+				touch->at = gv_mad (touch->at, touch->velocity, (gfloat) dt);
+			}
+	}
+	else
+		look_round (self, &frame, dt);
 	/* what hardly moves is as well off with half the parts */
 	if (self->solve->busy < 0.12f && moved < 2e-3f && turned < 5e-3f)
 		laws.parts = MAX (laws.parts / 2, MIN (laws.parts, 4u));
@@ -1471,15 +1629,15 @@ lrg_groom_motion_step (LrgGroomMotion *self,
 		hold = g_new (gfloat, self->n);
 		take_water (self, &laws, hold);
 		take_wind (self, &laws, hold, FALSE);
-		self->coming = frame;
-		self->laws = laws;
-		self->dt = (gfloat) dt;
 		self->stamp++;
-		if (self->apart_from)
-			begin_work (self);
-		else
-			work (self);
 	}
+	self->coming = frame;
+	self->laws = laws;
+	self->dt = (gfloat) dt;
+	if (self->apart_from)
+		begin_work (self);
+	else
+		work (self);
 	self->took = (g_get_monotonic_time () - start) / 1000.0;
 	if (!self->working)
 		finish (self);
@@ -1646,7 +1804,7 @@ lrg_groom_motion_get_report (LrgGroomMotion       *self,
 	report->nodes = self->n * self->m;
 	report->strands = self->n_strands;
 	report->asleep = self->asleep;
-	report->milliseconds = self->asleep ? self->took : self->apart_from ? self->took + self->worked : self->took;
+	report->milliseconds = self->apart_from ? self->took + self->worked : self->took;
 	if (!self->settled)
 		return;
 	now = g_new (gfloat, (gsize) self->n * self->m * 3);

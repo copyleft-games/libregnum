@@ -257,6 +257,8 @@ typedef struct
 	GroomV3     down_rest; /* gravity at rest, in the space of the skin */
 	GArray     *pairs;     /* GroomPair */
 	guint       quiet;     /* steps in which nothing moved */
+	guint       some;      /* so many strands are worked out, the others lie beside one of them */
+	guint      *lead;      /* which one, by strand */
 	gfloat      fastest;   /* m/s, in the last step */
 	gfloat      busy;      /* m/s: the root of the mean square of all */
 	guint       paired;    /* steps since it was asked who is beside whom */
@@ -297,6 +299,16 @@ void         _lrg_groom_solve_step  (GroomSolve        *self,
                                      const GroomField3 *field,
                                      const GroomSpots  *spots,
                                      gfloat             dt);
+/* Only the first @some strands are worked out from now on. */
+void         _lrg_groom_solve_thin    (GroomSolve      *self,
+                                       guint            some,
+                                       const GroomLaws *laws);
+static inline guint
+_lrg_groom_solve_lead (const GroomSolve *self,
+                       guint             strand)
+{
+	return strand < self->some ? strand : self->lead[strand];
+}
 /* Others see it as it is now until this is called again. */
 void         _lrg_groom_solve_publish (GroomSolve      *self);
 static inline GroomV3

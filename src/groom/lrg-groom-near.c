@@ -1067,10 +1067,61 @@ round_of (GObject       *thing,
 	return it;
 }
 
+/* a net as it was, for a thread that looks at it later */
+typedef struct
+{
+	GroomNet net;
+	gpointer marks;
+} NetThen;
+
 static void
-near_cloth (GroomSpots *spots,
-            LrgCloth   *cloth,
-            gfloat      dt)
+net_then_free (gpointer data)
+{
+	NetThen *it = data;
+
+	g_free ((gpointer) it->net.points);
+	g_free ((gpointer) it->net.normals);
+	g_free ((gpointer) it->net.velocities);
+	g_free ((gpointer) it->net.triangles);
+	g_free ((gpointer) it->net.first);
+	g_free ((gpointer) it->net.around);
+	g_free ((gpointer) it->net.rims);
+	g_free (it);
+}
+
+static void
+net_then_run (GroomSpots *spots,
+              gpointer    data,
+              gfloat      dt)
+{
+	const NetThen *it = data;
+
+	_lrg_groom_near_net (spots, &it->net, it->marks, dt);
+}
+
+static void
+net_later (LrgGroomMotion *motion,
+           const GroomNet *net,
+           gpointer        marks)
+{
+	NetThen *it = g_new0 (NetThen, 1);
+
+	it->net = *net;
+	it->marks = marks;
+	it->net.points = g_memdup2 (net->points, 3 * (gsize) net->n * sizeof (gfloat));
+	it->net.normals = g_memdup2 (net->normals, 3 * (gsize) net->n * sizeof (gfloat));
+	it->net.velocities = net->velocities != NULL ? g_memdup2 (net->velocities, 3 * (gsize) net->n * sizeof (gfloat)) : NULL;
+	it->net.triangles = g_memdup2 (net->triangles, 3 * (gsize) net->n_triangles * sizeof (guint32));
+	it->net.first = g_memdup2 (net->first, ((gsize) net->n + 1u) * sizeof (guint32));
+	it->net.around = g_memdup2 (net->around, 3 * (gsize) net->n_triangles * sizeof (guint32));
+	it->net.rims = net->rims != NULL ? g_memdup2 (net->rims, net->n) : NULL;
+	_lrg_groom_motion_later (motion, net_then_run, it, net_then_free);
+}
+
+static void
+near_cloth (GroomSpots     *spots,
+            LrgGroomMotion *motion,
+            LrgCloth       *cloth)
 {
 	GroomNet     net = { 0 };
 	const Round *around;
@@ -1102,7 +1153,7 @@ near_cloth (GroomSpots *spots,
 	/* it is drawn as thin as a sheet: hair only has to be clear of that */
 	net.thick = CLAMP (0.5f * thick, 0.0f, 0.002f);
 	net.grip = GRIP;
-	_lrg_groom_near_net (spots, &net, NULL, dt);
+	net_later (motion, &net, NULL);
 }
 
 /* where a rope was: it does not say how fast it goes */
@@ -1168,35 +1219,87 @@ near_rope (GroomSpots       *spots,
 	_lrg_groom_near_line (spots, points, velocities, n / 3, radius, GRIP);
 }
 
+/* somebody else's hair as it was when this step began */
+typedef struct
+{
+	guint    n;        /* nodes */
+	guint    m;        /* in a strand */
+	guint   *many;
+	gfloat  *points;
+	GroomV3 *velocities;
+	gfloat   size;
+	gfloat   radius;
+} HairThen;
+
+static void
+hair_then_free (gpointer data)
+{
+	HairThen *it = data;
+
+	g_free (it->many);
+	g_free (it->points);
+	g_free (it->velocities);
+	g_free (it);
+}
+
+static void hair_then_run (GroomSpots *spots,
+                           gpointer    data,
+                           gfloat      dt);
+
 /* Somebody else's hair: each of their guides is as thick as the lock it stands for. */
 static void
 near_hair (GroomSpots     *spots,
+           LrgGroomMotion *motion,
            LrgGroomMotion *other)
 {
-	const GroomSolve  *s = _lrg_groom_motion_peek_solve (other);
-	const guint        n = s->n * s->m;
-	const gfloat       radius = 0.5f * (gfloat) _lrg_groom_motion_get_room (other);
-	g_autofree gfloat *points = NULL;
-	gfloat             low[3] = { G_MAXFLOAT, G_MAXFLOAT, G_MAXFLOAT }, high[3] = { -G_MAXFLOAT, -G_MAXFLOAT, -G_MAXFLOAT }, size = 0.0f;
-	Table              table;
-	guint              i, k, e;
+	const GroomSolve *s = _lrg_groom_motion_peek_solve (other);
+	const guint       n = s->n * s->m;
+	HairThen         *it;
+	gfloat            low[3] = { G_MAXFLOAT, G_MAXFLOAT, G_MAXFLOAT }, high[3] = { -G_MAXFLOAT, -G_MAXFLOAT, -G_MAXFLOAT }, size = 0.0f;
+	guint             i, k;
 
 	/* one that nobody has seen yet */
-	if (!s->is_seen)
+	if (!s->is_seen || n == 0)
 		return;
-	points = g_new (gfloat, 3 * (gsize) MAX (n, 1u));
+	it = g_new0 (HairThen, 1);
+	it->points = g_new (gfloat, 3 * (gsize) n);
 	for (i = 0; i < n; i++)
 	{
-		gv_store (points + 3 * (gsize) i, _lrg_groom_solve_get_seen (s, i));
+		gv_store (it->points + 3 * (gsize) i, _lrg_groom_solve_get_seen (s, i));
 		for (k = 0; k < 3; k++)
 		{
-			low[k] = MIN (low[k], points[3 * (gsize) i + k]);
-			high[k] = MAX (high[k], points[3 * (gsize) i + k]);
+			low[k] = MIN (low[k], it->points[3 * (gsize) i + k]);
+			high[k] = MAX (high[k], it->points[3 * (gsize) i + k]);
 		}
 		size = MAX (size, s->length[i]);
 	}
-	if (n == 0 || is_away (spots, low, high))
+	if (is_away (spots, low, high))
+	{
+		hair_then_free (it);
 		return;
+	}
+	it->n = n;
+	it->m = s->m;
+	it->many = g_memdup2 (s->many, s->n * sizeof *s->many);
+	it->velocities = g_memdup2 (s->seen_v, n * sizeof *s->seen_v);
+	it->radius = 0.5f * (gfloat) _lrg_groom_motion_get_room (other);
+	it->size = size;
+	_lrg_groom_motion_later (motion, hair_then_run, it, hair_then_free);
+}
+
+static void
+hair_then_run (GroomSpots *spots,
+               gpointer    data,
+               gfloat      dt)
+{
+	const HairThen *s = data;
+	const guint     n = s->n;
+	const gfloat    radius = s->radius, *points = s->points;
+	gfloat          size = s->size;
+	Table           table;
+	guint           i, e;
+
+	(void) dt;
 	size = MIN (MAX (size, 0.03f) + radius, 0.1f);
 	table_make (&table, spots, points, NULL, n, size);
 	for (i = 0; i < spots->n && table.n > 0; i++)
@@ -1227,7 +1330,7 @@ near_hair (GroomSpots     *spots,
 			best = d;
 			touch.normal = gv_unit_or (gv_sub (p, on), gv (0.0f, 1.0f, 0.0f));
 			touch.at = gv_mad (on, touch.normal, radius);
-			touch.velocity = gv_mix (s->seen_v[a], s->seen_v[a + 1u], t);
+			touch.velocity = gv_mix (s->velocities[a], s->velocities[a + 1u], t);
 		}
 		if (!(best < G_MAXFLOAT))
 			continue;
@@ -1242,8 +1345,7 @@ near_hair (GroomSpots     *spots,
 static void
 near_soft (GroomSpots     *spots,
            LrgGroomMotion *motion,
-           LrgSoftThing   *thing,
-           gfloat          dt)
+           LrgSoftThing   *thing)
 {
 	gfloat low[3], high[3];
 	guint  n = 0, i;
@@ -1268,7 +1370,7 @@ near_soft (GroomSpots     *spots,
 		net.first = around->first;
 		net.around = around->around;
 		net.grip = GRIP;
-		_lrg_groom_near_net (spots, &net, _lrg_groom_motion_get_marks (motion, thing, 12 * spots->n), dt);
+		net_later (motion, &net, _lrg_groom_motion_get_marks (motion, thing, 12 * spots->n));
 	}
 	else if (LRG_IS_SOFT_RODS (thing))
 	{
@@ -1332,13 +1434,13 @@ _lrg_groom_near_world (GroomSpots     *spots,
 	}
 	soft = lrg_substance_part_is_on (entity != NULL ? G_OBJECT (entity) : NULL, "soft") ? lrg_soft_world_get_for_level (world) : NULL;
 	for (i = 0; soft != NULL && i < lrg_soft_world_get_n_things (soft); i++)
-		near_soft (spots, motion, lrg_soft_world_get_thing (soft, i), dt);
+		near_soft (spots, motion, lrg_soft_world_get_thing (soft, i));
 	for (i = 0; i < level->cloths->len; i++)
 	{
 		LrgComponent *one = g_ptr_array_index (level->cloths, i);
 
 		if (lrg_component_get_world3d (one) == world && lrg_component_get_enabled (one))
-			near_cloth (spots, lrg_cloth_component_get_cloth (LRG_CLOTH_COMPONENT (one)), dt);
+			near_cloth (spots, motion, lrg_cloth_component_get_cloth (LRG_CLOTH_COMPONENT (one)));
 	}
 	for (i = 0; i < level->ropes->len; i++)
 	{
@@ -1349,7 +1451,7 @@ _lrg_groom_near_world (GroomSpots     *spots,
 	}
 	for (i = 0; i < level->hair->len; i++)
 		if (g_ptr_array_index (level->hair, i) != motion)
-			near_hair (spots, g_ptr_array_index (level->hair, i));
+			near_hair (spots, motion, g_ptr_array_index (level->hair, i));
 	if (people != NULL)
 		people->find (spots, motion, world, entity, dt);
 }

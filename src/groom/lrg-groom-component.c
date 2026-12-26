@@ -113,6 +113,7 @@ struct _LrgGroomComponent
 	guint           asked;            /* generation of the parts */
 	gboolean        swings;           /* the part is on */
 	gboolean        is_far;
+	guint           thin;             /* one guide in this many is worked out */
 	guint64         without;          /* layers that are left out, as bits */
 	GrlTexture     *shifts;
 	GrlTexture     *field;
@@ -1415,7 +1416,8 @@ lrg_groom_component_late_update (LrgComponent *component,
 	}
 	/* 3 m, and a little more to go back */
 	self->is_far = self->away > (self->is_far ? 3.0f : 3.3f);
-	_lrg_groom_motion_set_far (self->swing, self->is_far);
+	self->thin = self->away > (self->thin > 2u ? 4.7f : 5.0f) ? 4u : self->away > (self->thin > 1u ? 3.0f : 3.3f) ? 2u : 1u;
+	_lrg_groom_motion_set_far (self->swing, self->is_far, self->thin);
 	_lrg_groom_near_enter (self->swing, world);
 	_lrg_groom_motion_set_apart (self->swing, TRUE);
 	_lrg_groom_motion_set_near (self->swing, world != NULL ? near_level : NULL, self);

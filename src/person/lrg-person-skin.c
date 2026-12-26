@@ -40,6 +40,7 @@
 
 struct _PersonSkin
 {
+	gint      others;         /* who use it besides its owner */
 	LrgFlesh *flesh;          /* nullable */
 	LrgRig   *rig;
 	gfloat    swell;
@@ -606,6 +607,9 @@ _lrg_person_skin_free (PersonSkin *self)
 {
 	if (self == NULL)
 		return;
+	/* somebody still looks at it: they free it */
+	if (g_atomic_int_add (&self->others, -1) > 0)
+		return;
 	g_clear_object (&self->flesh);
 	g_object_unref (self->rig);
 	g_array_unref (self->cells);
@@ -813,8 +817,8 @@ _lrg_person_skin_pad (PersonSkin   *self,
 	self->stale = TRUE;
 }
 
-gboolean
-_lrg_person_skin_get_net (PersonSkin   *self,
+static gboolean
+get_net (PersonSkin   *self,
                           const gfloat *low,
                           const gfloat *high,
                           const guint8 *leave,
@@ -825,8 +829,6 @@ _lrg_person_skin_get_net (PersonSkin   *self,
 	gboolean           any = FALSE;
 	guint              n, i, k, f, v;
 
-	if (!self->posed || self->most == NULL)
-		return FALSE;
 	bones = _lrg_rig_get_bones (self->rig, &n);
 	near_by = g_new0 (guint8, MAX (self->n_bones, 1u));
 	for (i = 0; i < MIN (n, self->n_bones); i++)
@@ -846,8 +848,8 @@ _lrg_person_skin_get_net (PersonSkin   *self,
 	}
 	if (!any)
 		return FALSE;
-	if (self->flesh != NULL)
-		_lrg_flesh_move (self->flesh, self->rest, self->who, self->share, self->moved, self->n, self->swell);
+	if (out == NULL)
+		return TRUE;
 	for (v = 0; v < self->n; v++)
 	{
 		const gfloat *p = (self->flesh != NULL ? self->moved : self->rest) + 3 * v;
@@ -905,6 +907,84 @@ _lrg_person_skin_get_net (PersonSkin   *self,
 	out->n = self->n;
 	out->n_triangles = self->n_faces;
 	return TRUE;
+}
+
+/* a skin as it stood, for a thread that looks at it later */
+typedef struct
+{
+	PersonSkin  view;       /* what stays is of @of, the rest its own */
+	PersonSkin *of;
+	guint8     *leave;
+	gfloat      low[3];
+	gfloat      high[3];
+	gfloat      grip;
+	gpointer    marks;
+} SkinThen;
+
+static void
+skin_then_free (gpointer data)
+{
+	SkinThen *it = data;
+
+	g_free (it->view.palette);
+	g_free (it->view.before);
+	g_free (it->view.moved);
+	g_free (it->leave);
+	_lrg_person_skin_free (it->of);
+	g_free (it);
+}
+
+static void
+skin_then_run (GroomSpots *spots,
+               gpointer    data,
+               gfloat      dt)
+{
+	SkinThen *it = data;
+	GroomNet  net;
+
+	if (!get_net (&it->view, it->low, it->high, it->leave, &net))
+		return;
+	net.grip = it->grip;
+	_lrg_groom_near_net (spots, &net, it->marks, dt);
+}
+
+void
+_lrg_person_skin_look_later (PersonSkin     *self,
+                             LrgGroomMotion *motion,
+                             GroomSpots     *spots,
+                             const guint8   *leave,
+                             gfloat          grip)
+{
+	const gsize n = self->n, bones = 16 * (gsize) MAX (self->n_bones, 1u) * sizeof (gfloat);
+	SkinThen   *it;
+	gfloat     *room;
+
+	if (!self->posed || self->most == NULL || !get_net (self, spots->low, spots->high, leave, NULL))
+		return;
+	it = g_new0 (SkinThen, 1);
+	it->view = *self;
+	it->of = self;
+	g_atomic_int_inc (&self->others);
+	it->view.palette = g_memdup2 (self->palette, bones);
+	it->view.before = g_memdup2 (self->before, bones);
+	it->view.moved = NULL;
+	if (self->flesh != NULL)
+	{
+		it->view.moved = g_new (gfloat, 3 * MAX (n, 1u));
+		_lrg_flesh_move (self->flesh, self->rest, self->who, self->share, it->view.moved, self->n, self->swell);
+	}
+	it->leave = leave != NULL ? g_memdup2 (leave, n) : NULL;
+	/* room to work in that is there from step to step */
+	room = _lrg_groom_motion_get_marks (motion, (guint8 *) self + 1, (guint) (n * (9 * sizeof (gfloat) + 1)));
+	it->view.at = room;
+	it->view.velocity = room + 3 * n;
+	it->view.normals = room + 6 * n;
+	it->view.is_out = (guint8 *) (room + 9 * n);
+	memcpy (it->low, spots->low, sizeof it->low);
+	memcpy (it->high, spots->high, sizeof it->high);
+	it->grip = grip;
+	it->marks = _lrg_groom_motion_get_marks (motion, self, 12 * spots->n);
+	_lrg_groom_motion_later (motion, skin_then_run, it, skin_then_free);
 }
 
 guint8 *

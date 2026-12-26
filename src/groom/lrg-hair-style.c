@@ -752,9 +752,9 @@ lay_tied (const Laying *l,
 		{
 			/* a rope that is wound round the axis: from the outside in, and each turn a little
 			 * higher than the last */
-			const gfloat  part = t / MAX (s->tail_length, 0.01f), thick = 0.0105f * (1.0f - 0.25f * part);
-			const gfloat  wide = 0.029f * (1.0f - 0.80f * powf (part, 1.25f)), a = 0.7f + 6.2831853f * 2.35f * powf (part, 0.80f);
-			const gfloat  b = come + 6.2831853f * 1.6f * part, high = 0.010f + 0.017f * groom_smooth (0.25f, 1.0f, part);
+			const gfloat  part = t / MAX (s->tail_length, 0.01f), thick = 0.0125f * (1.0f - 0.30f * part);
+			const gfloat  wide = 0.034f * (1.0f - 0.82f * powf (part, 1.25f)), a = 0.7f + 6.2831853f * 2.35f * powf (part, 0.80f);
+			const gfloat  b = come + 6.2831853f * 1.6f * part, high = 0.012f + 0.022f * groom_smooth (0.25f, 1.0f, part);
 			const GroomV3 s0 = gv_unit_or (gv_cross (gv (0.0f, 1.0f, 0.0f), l->tie_out), gv (0.0f, 0.0f, 1.0f)), u0 = gv_cross (l->tie_out, s0);
 			const GroomV3 aside = gv_add (gv_scale (s0, cosf (a)), gv_scale (u0, sinf (a)));
 			const gfloat  in = groom_smooth (0.0f, 0.03f, t);
@@ -865,9 +865,9 @@ add_band (const Laying *l,
 
 		lrg_groom_layer_add_guide (band, guide);
 	}
-	under = lrg_groom_shape_new_sphere (from.x, from.y, from.z, 0.002f);
+	under = lrg_groom_shape_new_sphere (from.x, from.y, from.z, 0.01f);
 	g_list_store_append (G_LIST_STORE (band->within), under);
-	g_object_set (band, "count", 4, "segments", 39, "guide-lengths", TRUE, "length", 0.15f, "length-random", 0.0f, "width", 0.55f * s->band_width, "tip-width", 1.0f, "sides", 6,
+	g_object_set (band, "count", 1, "guide-places", 1.0f, "segments", 39, "guide-lengths", TRUE, "length", 0.15f, "length-random", 0.0f, "width", 0.55f * s->band_width, "tip-width", 1.0f, "sides", 6,
 	              "comb-random", 0.0f, "clump", 0.0f, "frizz", 0.0f, "collide", FALSE, "root-depth", 0.0f, "color-random", 0.0f, "roughness", 0.75f, "soften", 0.0f, "flex", 0.0f, NULL);
 	lrg_groom_layer_set_vector (band, "root-color", s->band_color[0], s->band_color[1], s->band_color[2]);
 	lrg_groom_layer_set_vector (band, "tip-color", s->band_color[0], s->band_color[1], s->band_color[2]);
@@ -963,7 +963,7 @@ lrg_hair_style_to_groom (LrgHairStyle       *self,
 	mean = (gfloat) (all / n);
 	g_object_set (layer, "count", self->strands, "length", mean, "length-random", tied ? 0.0f : self->fall == LRG_HAIR_FALL_BACK ? 0.15f : 0.06f, "segments", self->segments,
 	              "width", self->width, "tip-width", 0.45f, "root-depth", 0.0008f, "skin-offset", 0.0022f, "comb-random", tied ? 0.0f : 3.0f, "clump", self->clump, "clump-size", self->clump_size,
-	              "clump-shape", 0.8f, "frizz", self->frizz, "frizz-frequency", MAX (mean / 0.09f, 1.0f), "color-random", self->color_random, "soften", 0.25f, "body-depth", 0.0045f * l.skull.size,
+	              "clump-shape", 0.8f, "frizz", self->frizz, "frizz-frequency", MAX (mean / 0.09f, 1.0f), "color-random", self->color_random, "soften", 0.25f, "guide-places", tied ? 1.0f : 0.0f, "body-depth", (tied ? 0.0032f : 0.0045f) * l.skull.size,
 	              "roughness", self->roughness, "mask-layer", "hairline", "guide-lengths", TRUE, "keep-parting", tied ? 0.0f : 1.0f, "hold", self->hold, NULL);
 	g_object_set (layer, "lock-size", self->fall == LRG_HAIR_FALL_BRAID || self->fall == LRG_HAIR_FALL_BUN ? 0.0f : self->lock_size, "lock-stray", self->lock_stray, "stray", self->stray,
 	              "tip-random", self->fall == LRG_HAIR_FALL_BRAID || self->fall == LRG_HAIR_FALL_BUN ? 0.0f : self->tips, "body", self->body, NULL);

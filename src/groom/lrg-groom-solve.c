@@ -146,7 +146,8 @@ _lrg_groom_solve_new (guint         n,
 	const gsize all = (gsize) n * m;
 	gsize       i;
 
-	self->n = n;
+	self->n = self->some = n;
+	self->lead = g_new0 (guint, MAX (n, 1u));
 	self->m = m;
 	self->many = g_new (guint, n);
 	self->of = g_new (guint, all);
@@ -227,6 +228,7 @@ _lrg_groom_solve_free (GroomSolve *self)
 	g_free (self->x);
 	g_free (self->v);
 	g_free (self->was);
+	g_free (self->lead);
 	g_free (self->seen);
 	g_free (self->seen_v);
 	g_free (self->turn);
@@ -448,7 +450,7 @@ static void
 find_pairs (GroomSolve      *self,
             const GroomLaws *laws)
 {
-	const gsize       all = (gsize) self->n * self->m;
+	const gsize       all = (gsize) self->some * self->m;
 	const gfloat      reach = self->reach > 0.0f ? self->reach : (gfloat) MAX (1.2 * laws->apart, MAX (1.2 * laws->room, 0.004));
 	const gfloat      size = reach;
 	g_autofree guint *first = g_new0 (guint, CELLS + 1u), *listed = g_new (guint, MAX (all, 1u)), *in = g_new (guint, MAX (all, 1u));
@@ -578,7 +580,7 @@ void
 _lrg_groom_solve_learn (GroomSolve      *self,
                         const GroomLaws *laws)
 {
-	const gsize all = (gsize) self->n * self->m;
+	const gsize all = (gsize) self->some * self->m;
 	gfloat      mean = 0.0f, sum = 0.0f;
 	guint       over = 0;
 	gsize       i;
@@ -641,6 +643,7 @@ _lrg_groom_solve_ask (GroomSolve       *self,
 		spots->many = g_new0 (guint8, spots->n);
 		spots->last = g_new0 (GroomV3, spots->n);
 	}
+	spots->n = self->some * per;
 	for (k = 0; k < 3; k++)
 	{
 		spots->low[k] = G_MAXFLOAT;
@@ -650,7 +653,7 @@ _lrg_groom_solve_ask (GroomSolve       *self,
 		spots->last[i] = spots->many[i] > 0 ? spots->touches[(gsize) i * GROOM_TOUCHES].normal : gv (0.0f, 0.0f, 0.0f);
 	memset (spots->many, 0, spots->n);
 	spots->turn++;
-	for (i = 0; i < self->n; i++)
+	for (i = 0; i < self->some; i++)
 		for (j = 0; j < per; j++)
 		{
 			const guint   nodes = self->many[i];
@@ -1125,14 +1128,14 @@ find_ties (const GroomSolve *self)
 	GArray *ties = g_array_new (FALSE, FALSE, sizeof (GroomPair));
 	guint   a, b, k;
 
-	for (a = 0; a < self->n * self->m; a++)
+	for (a = 0; a < self->some * self->m; a++)
 	{
 		GroomPair best[TIES];
 		guint     n = 0;
 
 		if (self->tail[a] == 0 || a % self->m == 0 || a % self->m >= self->many[a / self->m] || !(self->tail_on[a] > 0.0f))
 			continue;
-		for (b = 0; b + 1u < self->n * self->m; b++)
+		for (b = 0; b + 1u < self->some * self->m; b++)
 		{
 			const GroomV3 e = gv_sub (self->rest[MIN (b + 1u, self->n * self->m - 1u)], self->rest[b]), r = gv_sub (self->rest[a], self->rest[b]);
 			GroomPair     one = { a, b, 0.0f, 0.0f, 0.0f, 0.0f };
@@ -1162,6 +1165,76 @@ find_ties (const GroomSolve *self)
 }
 
 void
+_lrg_groom_solve_thin (GroomSolve      *self,
+                       guint            some,
+                       const GroomLaws *laws)
+{
+	const guint half = self->m / 2u;
+	GroomV3    *x = self->x;
+	guint       i, k;
+
+	some = CLAMP (some, 1u, self->n);
+	if (some == self->some)
+		return;
+	self->some = some;
+	for (i = some; i < self->n; i++)
+	{
+		gfloat best = G_MAXFLOAT;
+
+		for (k = 0; k < some; k++)
+		{
+			const GroomV3 at_root = gv_sub (self->rest[(gsize) i * self->m], self->rest[(gsize) k * self->m]);
+			const GroomV3 below = gv_sub (self->rest[(gsize) i * self->m + half], self->rest[(gsize) k * self->m + half]);
+			const gfloat  d = square (at_root) + square (below);
+
+			if (d < best)
+			{
+				best = d;
+				self->lead[i] = k;
+			}
+		}
+	}
+	/* fewer stand for as many: how dense they are is learned anew, as they were combed */
+	self->x = self->rest;
+	_lrg_groom_solve_learn (self, laws);
+	self->x = x;
+	g_array_set_size (self->pairs, 0);
+	self->paired = 0;
+}
+
+/* The strands that are not worked out go to where they were combed beside their lead, turned
+ * with it; not at once, or hair would jump when somebody comes near. */
+static void
+lay_beside (GroomSolve       *self,
+            const GroomFrame *frame,
+            gfloat            dt)
+{
+	const GroomQ by = gq_mul (frame->turn, gq_back (self->frame.turn));
+	guint        i, j;
+
+	for (i = self->some; i < self->n; i++)
+	{
+		const gsize to = (gsize) i * self->m, from = (gsize) self->lead[i] * self->m;
+		const guint nodes = self->many[self->lead[i]];
+
+		self->x[to] = in_frame (frame, self->rest[to]);
+		self->v[to] = gv (0.0f, 0.0f, 0.0f);
+		for (j = 1; j < self->m; j++)
+		{
+			const guint   at = MIN (j, nodes - 1u);
+			const GroomQ  before = self->turn[from + at - 1u];
+			const GroomV3 off = gv_scale (gv_sub (self->rest[to + j], self->rest[from + at]), frame->scale);
+			/* its turn is that of the step before, taken along */
+			const GroomV3 want = gv_add (self->x[from + at], gq_turn (gq_mul (by, before), off));
+			const GroomV3 was = gv_add (frame->at, gq_turn (by, gv_sub (self->x[to + j], gv ((gfloat) (self->frame.at.x - self->origin[0]), (gfloat) (self->frame.at.y - self->origin[1]), (gfloat) (self->frame.at.z - self->origin[2])))));
+
+			self->v[to + j] = self->v[from + at];
+			self->x[to + j] = gv_mix (was, want, MIN (12.0f * dt, 1.0f));
+		}
+	}
+}
+
+void
 _lrg_groom_solve_step (GroomSolve        *self,
                        const GroomFrame  *frame,
                        const GroomLaws   *laws,
@@ -1170,7 +1243,7 @@ _lrg_groom_solve_step (GroomSolve        *self,
                        gfloat             dt)
 {
 	const guint        parts = MAX (laws->parts, 1u), per = 2u * self->m - 1u;
-	const gsize        all = (gsize) self->n * self->m;
+	const gsize        all = (gsize) self->n * self->m, some = (gsize) self->some * self->m;
 	g_autofree gfloat *safe = g_new0 (gfloat, (gsize) self->n * per), *went = g_new0 (gfloat, (gsize) self->n * per);
 	g_autofree guint8 *met = g_new0 (guint8, (gsize) self->n * per);
 	g_autoptr(GArray)  ties = NULL;
@@ -1208,13 +1281,13 @@ _lrg_groom_solve_step (GroomSolve        *self,
 	if (self->paired == 0 || self->pairs->len == 0)
 		find_pairs (self, laws);
 	self->paired = (self->paired + 1u) % PAIRED;
-	for (a = 0; a < all && !tied; a++)
+	for (a = 0; a < some && !tied; a++)
 		tied = self->tail[a] != 0 && self->tail_on[a] > 0.0f;
 	if (tied)
 		ties = find_ties (self);
 	/* places that are far from the skin need no look at it in each part */
 	back = gq_back (from.turn);
-	for (i = 0; field->data != NULL && i < self->n; i++)
+	for (i = 0; field->data != NULL && i < self->some; i++)
 		for (j = 1; j + 1 < 2u * self->many[i]; j++)
 		{
 			const GroomV3 p = gv_mix (self->x[(gsize) i * self->m + j / 2u], self->x[(gsize) i * self->m + (j + 1u) / 2u], 0.5f);
@@ -1246,7 +1319,7 @@ _lrg_groom_solve_step (GroomSolve        *self,
 		part.down_own = gq_turn (gq_back (part.frame.turn), down);
 		/* upside down the hair below carries nothing */
 		part.upright = CLAMP (gv_dot (part.down_own, self->down_rest) / (pull * pull), 0.0f, 1.0f);
-		for (i = 0; i < self->n; i++)
+		for (i = 0; i < self->some; i++)
 		{
 			fly (self, laws, &part, i);
 			/* what hangs is held first: friction is only on what moves in the end */
@@ -1256,7 +1329,7 @@ _lrg_groom_solve_step (GroomSolve        *self,
 		rub_and_push (self, laws, &part);
 		if (ties != NULL)
 			keep_ties (self, ties);
-		for (i = 0; i < self->n; i++)
+		for (i = 0; i < self->some; i++)
 		{
 			keep_lengths (self, i, 1);
 			touch_all (self, laws, &part, field, spots, safe + (gsize) i * per, went + (gsize) i * per, met + (gsize) i * per, i, TRUE);
@@ -1270,9 +1343,10 @@ _lrg_groom_solve_step (GroomSolve        *self,
 			}
 		}
 		self->fastest = self->busy = 0.0f;
-		for (a = 0; a < all; a++)
+		for (a = 0; a < some; a++)
 		{
-			gfloat fast;
+			gfloat  fast;
+			GroomV3 beside;
 
 			if (a % self->m >= self->many[a / self->m])
 			{
@@ -1290,7 +1364,9 @@ _lrg_groom_solve_step (GroomSolve        *self,
 				if (j_own > 0 && (at[0] == CAUGHT || at[-1] == CAUGHT || (j_own + 1u < self->many[a / self->m] && at[1] == CAUGHT)))
 					self->v[a] = gv_scale (gv_sub (gv_add (part.frame.at, gq_turn (part.by, gv_sub (self->x[a], part.before.at))), self->x[a]), 1.0f / part.h);
 			}
-			fast = gv_dot (self->v[a], self->v[a]);
+			/* how fast it goes beside the head */
+			beside = gv_sub (self->v[a], gv_scale (gv_sub (self->x[a], gv_add (part.before.at, gq_turn (gq_back (part.by), gv_sub (self->x[a], part.frame.at)))), 1.0f / part.h));
+			fast = gv_dot (beside, beside);
 			if (!isfinite (fast))
 			{
 				self->x[a] = in_frame (&part.frame, self->rest[a]);
@@ -1301,9 +1377,10 @@ _lrg_groom_solve_step (GroomSolve        *self,
 			self->busy += fast;
 		}
 		self->fastest = sqrtf (self->fastest);
-		self->busy = sqrtf (self->busy / (gfloat) MAX (all, 1u));
+		self->busy = sqrtf (self->busy / (gfloat) MAX (some, 1u));
 		part.before = part.frame;
 	}
+	lay_beside (self, &part.frame, dt);
 	/* what is handed on is turned as the hair lies in the end */
 	for (i = 0; i < self->n; i++)
 	{

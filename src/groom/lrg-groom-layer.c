@@ -358,6 +358,7 @@ static const GroomField fields[] = {
 	{ "skin-offset", GROOM_FIELD_FLOAT, F (skin_offset), 0, 1e6, 0.01, 0, 0, NULL, "Distance strands and feathers keep from the skin" },
 	{ "guide-lengths", GROOM_FIELD_BOOLEAN, F (guide_lengths), 0, 1, 0, 0, 0, NULL, "Strands are as long as the hand-made guides round them, not as length says" },
 	{ "keep-parting", GROOM_FIELD_FLOAT, F (keep_parting), 0, 1, 0, 0, 0, NULL, "How little a strand follows guides that go another way than the nearest" },
+	{ "guide-places", GROOM_FIELD_FLOAT, F (guide_places), 0, 1, 0, 0, 0, NULL, "How much a strand goes where its guides are, and not beside them as its root is: for what is tied" },
 	{ "lock-size", GROOM_FIELD_FLOAT, F (lock_size), 0, 1e6, 0, 0, 0, NULL, "Distance between large locks, of which those of clump-size are parts; 0: none" },
 	{ "lock-pull", GROOM_FIELD_FLOAT, F (lock_pull), 0, 1, 0.6, 0, 0, NULL, "How far tips gather into the large ones" },
 	{ "lock-stray", GROOM_FIELD_FLOAT, F (lock_stray), 0, 1e6, 0, 0, 0, NULL, "How far a large lock goes its own way, over and under others" },

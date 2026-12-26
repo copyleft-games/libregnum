@@ -276,6 +276,7 @@ grow_children_range (guint    first,
 	Grow          *g = (Grow *) data;
 	LrgGroomLayer *l = g->layer;
 	guint          i;
+	g_autofree GroomV3 *places = l->guide_places > 0.0f ? g_new (GroomV3, g->n_points) : NULL;
 
 	for (i = first; i < end; i++)
 	{
@@ -333,7 +334,7 @@ grow_children_range (guint    first,
 		}
 		for (j = 0; j < g->n_points; j++)
 		{
-			GroomV3 offset = gv (0.0f, 0.0f, 0.0f);
+			GroomV3 offset = gv (0.0f, 0.0f, 0.0f), there = gv (0.0f, 0.0f, 0.0f);
 
 			for (k = 0; k < n; k++)
 			{
@@ -342,8 +343,11 @@ grow_children_range (guint    first,
 				GroomV3          d = gv_carry (gv_sub (points[j], points[0]), gv_load (site->point.normal), s->normal);
 
 				offset = gv_mad (offset, d, weight[k] / (sum * g->guide_lengths[near[k]]));
+				there = gv_mad (there, points[j], weight[k] / sum);
 			}
 			out[j] = offset;
+			if (places != NULL)
+				places[j] = there;
 		}
 		/* guides pointing apart cancel out: give the strand its length back */
 		measured = polyline_length (out, g->n_points);
@@ -354,6 +358,8 @@ grow_children_range (guint    first,
 			gfloat  turn = l->comb_random * DEG * groom_rnd2 (s->key, 22) * (gfloat) j / (gfloat) g->segs;
 
 			out[j] = gv_add (s->root, gv_rotate (d, s->normal, turn));
+			if (places != NULL)
+				out[j] = gv_mix (out[j], places[j], l->guide_places * groom_smooth (0.0f, 0.2f, (gfloat) j / (gfloat) g->segs));
 		}
 	}
 }
@@ -484,13 +490,14 @@ style_range (guint    first,
 			/* no two curls are alike */
 			wide = 1.0f + 0.35f * groom_rnd2 (lock_key, 43);
 			turns = 1.0f + 0.22f * groom_rnd2 (lock_key, 44);
+			s->lay.y = 0.55f * groom_rnd2 (g->big_of[i] != G_MAXUINT ? g->coat->strands[g->big_of[i]].key : lock_key, 49) + 0.45f * groom_rnd2 (lock_key, 49);
 		}
 		if (l->tip_random > 0.0f)
 		{
 			const guint  lead = g->big_of != NULL && g->big_of[i] != G_MAXUINT ? g->big_of[i] : lock;
 			const gfloat big = groom_rnd (g->coat->strands[lead].key, 45), small = groom_rnd (lock_key, 46), own = groom_rnd (s->key, 47);
 
-			cut = MAX (1.0f - l->tip_random * (0.45f * big + 0.35f * small * small + 0.2f * own * own), 0.05f);
+			cut = MAX (1.0f - l->tip_random * (0.38f * big + 0.27f * small * small + 0.35f * own * own), 0.05f);
 			s->lay.x = cut;
 		}
 		before = gv_unit_or (gv_sub (loose[1], loose[0]), s->normal);
@@ -1043,7 +1050,7 @@ strand_color (Grow        *g,
               GroomStrand *s)
 {
 	LrgGroomLayer *l = g->layer;
-	gfloat         shade = MAX (1.0f + l->color_random * groom_rnd2 (s->key, 50), 0.0f);
+	gfloat         shade = MAX (1.0f + l->color_random * groom_rnd2 (s->key, 50), 0.0f) * (l->kind == LRG_GROOM_KIND_FEATHERS ? 1.0f : 1.0f + l->color_random * s->lay.y);
 	gfloat         skin[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
 	guint          i;
 

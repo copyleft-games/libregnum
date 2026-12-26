@@ -9,7 +9,7 @@ styles:
   - name: long
     title: Long and straight, parted in the middle
     ends: 0.52
-    sweep: 0.4
+    sweep: 0.75
     layers: 0.12
     volume: 0.016
     clump: 0.6

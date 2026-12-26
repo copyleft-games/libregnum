@@ -468,6 +468,7 @@ struct _LrgGroomLayer
 
 	gboolean guide_lengths;
 	gfloat   keep_parting;
+	gfloat   guide_places;
 
 	/* large locks, of which those of clump-size are parts */
 	gfloat   lock_size;
@@ -630,7 +631,8 @@ typedef struct
 	guint   variant;
 	gfloat  color[3];      /* multiplies the strand's own colour */
 	GroomV3 lay;           /* feather: points this way whatever the field, when set; hair: x is
-	                        * how much of its guides is left of one that was cut, 0 for all */
+	                        * how much of its guides is left of one that was cut, 0 for all,
+	                        * y how much brighter its large lock is */
 } GroomStrand;
 
 typedef struct

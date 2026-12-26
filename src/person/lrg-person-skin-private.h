@@ -31,7 +31,7 @@ PersonSkin * _lrg_person_skin_new     (LrgPerson      *person,
                                        gfloat          swell);
 /* The same for hair: all of it, with what lies below clothes and their inner sides, and
  * corners as they are drawn.  @flesh: nullable.  Only _lrg_person_skin_pose () and
- * _lrg_person_skin_get_net () are for it. */
+ * _lrg_person_skin_look_later () are for it. */
 G_GNUC_INTERNAL
 PersonSkin * _lrg_person_skin_new_for_hair (LrgPerson *person,
                                        LrgRig         *rig,
@@ -92,15 +92,15 @@ void         _lrg_person_skin_get     (PersonSkin     *self,
 G_GNUC_INTERNAL
 gfloat       _lrg_person_skin_get_room (PersonSkin    *self,
                                        const gfloat   *point);
-/* What of it is near the box from @low to @high, as it stands now; FALSE: nothing.  @leave:
- * (nullable): 1 for each corner that does not count.  mark (): 1 for each corner that one of
- * @bones moves most; to be freed. */
+/* Finds what of one made for hair is near the places of @spots, on the thread that works out
+ * @motion and with a copy of how it stands.  @leave: (nullable): 1 for each corner that does not
+ * count.  mark (): 1 for each corner that one of @bones moves most; to be freed. */
 G_GNUC_INTERNAL
-gboolean     _lrg_person_skin_get_net (PersonSkin     *self,
-                                       const gfloat   *low,
-                                       const gfloat   *high,
-                                       const guint8   *leave,
-                                       GroomNet       *out);
+void         _lrg_person_skin_look_later (PersonSkin     *self,
+                                          LrgGroomMotion *motion,
+                                          GroomSpots     *spots,
+                                          const guint8   *leave,
+                                          gfloat          grip);
 G_GNUC_INTERNAL
 guint8 *     _lrg_person_skin_mark    (PersonSkin     *self,
                                        const gboolean *bones);

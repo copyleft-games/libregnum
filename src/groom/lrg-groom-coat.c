@@ -513,7 +513,7 @@ tube_range (guint    first,
 				guint   c;
 
 				GroomV3 n = gv_unit_or (gv_mix (out, s->normal, l->soften), out);
-				gfloat  light = body_at (l, i, at, f - (gfloat) at, 0.88f * l->body, &n);
+				gfloat  light = body_at (l, i, at, f - (gfloat) at, 0.78f * l->body, &n);
 
 				put_common (job, w, s, gv_mad (p, out, r), n, along, 1.0f, t);
 				job->uvs[w * 2] = s->lay.x > 0.0f ? t * s->lay.x : t;
