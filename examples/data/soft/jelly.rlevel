@@ -33,7 +33,7 @@ nodes:
     components:
       - {type: mesh-renderer, props: {primitive: uv-sphere, radius: 0.02, color-r: 0.85, color-g: 0.85, color-b: 0.8, roughness: 0.3}}
       - {type: collider3d, props: {kind: sphere, radius: 0.02}}
-      - {type: rigid-body3d, props: {body-kind: dynamic, mass: 0.0335}}
+      - {type: rigid-body3d, props: {body-kind: dynamic, interpolate: false, mass: 0.0335}}
   - name: BlockAluminium
     transform: {location: [-0.095, 0.05, 0]}
     components:
@@ -44,7 +44,7 @@ nodes:
     components:
       - {type: mesh-renderer, props: {primitive: uv-sphere, radius: 0.02, color-r: 0.55, color-g: 0.6, color-b: 0.65, roughness: 0.3}}
       - {type: collider3d, props: {kind: sphere, radius: 0.02}}
-      - {type: rigid-body3d, props: {body-kind: dynamic, mass: 0.0905}}
+      - {type: rigid-body3d, props: {body-kind: dynamic, interpolate: false, mass: 0.0905}}
   - name: BlockSteel
     transform: {location: [0.095, 0.05, 0]}
     components:
@@ -55,7 +55,7 @@ nodes:
     components:
       - {type: mesh-renderer, props: {primitive: uv-sphere, radius: 0.02, color-r: 0.16, color-g: 0.17, color-b: 0.2, roughness: 0.3}}
       - {type: collider3d, props: {kind: sphere, radius: 0.02}}
-      - {type: rigid-body3d, props: {body-kind: dynamic, mass: 0.2614}}
+      - {type: rigid-body3d, props: {body-kind: dynamic, interpolate: false, mass: 0.2614}}
   - name: BlockGelatine
     transform: {location: [0.285, 0.05, 0]}
     components:
@@ -66,4 +66,4 @@ nodes:
     components:
       - {type: mesh-renderer, props: {primitive: uv-sphere, radius: 0.02, color-r: 0.16, color-g: 0.17, color-b: 0.2, roughness: 0.3}}
       - {type: collider3d, props: {kind: sphere, radius: 0.02}}
-      - {type: rigid-body3d, props: {body-kind: dynamic, mass: 0.2614}}
+      - {type: rigid-body3d, props: {body-kind: dynamic, interpolate: false, mass: 0.2614}}

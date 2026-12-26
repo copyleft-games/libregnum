@@ -295,6 +295,38 @@ test_beside (void)
 	clear_table (&table);
 }
 
+/* A ball flies through a slab that stands on its foot: it comes out, and there is a hole on both sides. */
+static void
+test_through (void)
+{
+	g_autoptr(LrgStuff)         stuff = lrg_stuff_find ("jelly");
+	g_autoptr(LrgSoftWorld)     world = soft_world (9.81, 4);
+	g_autoptr(LrgDynamicsWorld) physics = soft_bodies (world, 9.81);
+	g_autoptr(LrgPhysicsShape)  shape = lrg_physics_shape_new_sphere (0.015f);
+	const gfloat                half[3] = { 0.025f, 0.07f, 0.07f }, low[3] = { -1.0f, -0.001f, -1.0f }, high[3] = { 1.0f, 0.001f, 1.0f };
+	const gfloat                at[3] = { -0.2f, 0.08f, 0.0f }, fast[3] = { 12.0f, 0.0f, 0.0f };
+	g_autoptr(LrgSoftBody)      slab = lrg_soft_body_new_box (stuff, half, 0.02);
+	gboolean                    through = FALSE;
+	gdouble                     length = 0.0;
+	gfloat                      m[16], v[3];
+	guint                       id;
+
+	soft_matrix (0.0, 0.07, 0.0, m);
+	lrg_soft_body_place (slab, m);
+	lrg_soft_body_set_tearing (slab, 1.0);
+	g_assert_true (lrg_soft_body_hold (slab, low, high, 0));
+	lrg_soft_world_add (world, LRG_SOFT_THING (slab));
+	g_assert_true (lrg_dynamics_world_add_body (physics, shape, LRG_DYNAMICS_BODY_DYNAMIC, 0.11f, at, NULL, &id, NULL));
+	g_assert_true (lrg_dynamics_world_set_linear_velocity (physics, id, fast, NULL));
+	soft_run (world, physics, 0.2);
+	lrg_dynamics_world_get_linear_velocity (physics, id, v, NULL);
+	g_assert_true (lrg_soft_body_get_channel (slab, 0, &length, NULL, &through));
+	g_test_message ("in with 12 m/s, out with %.1f; a channel of %.0f mm%s", v[0], 1e3 * length, through ? ", through" : "");
+	g_assert_true (through);
+	g_assert_cmpfloat (v[0], >, 2.0);
+	g_assert_cmpfloat (v[0], <, 11.9);
+}
+
 int
 main (int    argc,
       char **argv)
@@ -305,5 +337,6 @@ main (int    argc,
 	g_test_add_func ("/soft-tear/table", test_table);
 	g_test_add_func ("/soft-tear/hole", test_hole);
 	g_test_add_func ("/soft-tear/beside", test_beside);
+	g_test_add_func ("/soft-tear/through", test_through);
 	return g_test_run ();
 }

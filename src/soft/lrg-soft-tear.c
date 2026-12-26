@@ -398,7 +398,7 @@ _lrg_soft_body_meet (LrgSoftBody     *self,
 
 		for (k = 0; k < 3; k++)
 			p[k] = guest->place[k] + (radius + way_there) * v[k];
-		in = _lrg_soft_body_probe (self, p, 0.0, -1, TRUE, &cell, shares, &depth, normal) && depth >= 0.0;
+		in = _lrg_soft_body_probe (self, p, 0.0, -1, TRUE, FALSE, &cell, shares, &depth, normal) && depth >= 0.0;
 		if (in && i <= n)
 			i = n;
 		if (in)
@@ -416,7 +416,7 @@ _lrg_soft_body_meet (LrgSoftBody     *self,
 
 		for (k = 0; k < 3; k++)
 			p[k] = guest->place[k] + (radius + high) * v[k];
-		if (!_lrg_soft_body_probe (self, p, 0.0, -1, TRUE, &cell, shares, &depth, normal))
+		if (!_lrg_soft_body_probe (self, p, 0.0, -1, TRUE, FALSE, &cell, shares, &depth, normal))
 			return NULL;
 	}
 	if (soft_dot (normal, v) >= 0.0 || !turn_back (self, cell, v, out))
@@ -470,13 +470,17 @@ _lrg_soft_way_has (LrgSoftBody     *self,
 			off[k] += shares[c] * self->x[3 * self->cells[8 * cell + c] + k];
 	}
 	if (soft_length (off) < LEAVES * way->radius)
+	{
+		/* it lies there, on something else */
+		way->idle = 0;
 		return TRUE;
+	}
 	{
 		const gdouble age = 0.0;
 		gdouble       depth, normal[3], at[3] = { 0.0, 0.0, 0.0 };
 		guint         in;
 
-		if (!_lrg_soft_body_probe (self, guest->place, 0.0, -1, TRUE, &in, shares, &depth, normal) || depth <= 0.0)
+		if (!_lrg_soft_body_probe (self, guest->place, 0.0, -1, TRUE, FALSE, &in, shares, &depth, normal) || depth <= 0.0)
 			return FALSE;
 		for (c = 0; c < 8; c++)
 			for (k = 0; k < 3; k++)
@@ -615,6 +619,25 @@ _lrg_soft_body_go_in (LrgSoftBody *self)
 	}
 }
 
+/* It is gone.  When there was nothing before it any more it went out there, and that is a hole too. */
+static void
+finish_way (SoftWay *way)
+{
+	way->done = way->moved = TRUE;
+	if (way->ahead < 0.5 * way->radius && way->age->len > 1u && way->age->len < MOST_PLACES)
+	{
+		const gdouble *end = &g_array_index (way->at, gdouble, way->at->len - 3u);
+		const gdouble  age = 0.0;
+		gdouble        out[3];
+		guint          k;
+
+		for (k = 0; k < 3; k++)
+			out[k] = end[k] + (way->ahead + 2.0 * way->radius) * way->way[k];
+		g_array_append_vals (way->at, out, 3);
+		g_array_append_val (way->age, age);
+	}
+}
+
 /* After a frame: what the ways are now, and what is seen of them. */
 void
 _lrg_soft_body_tear (LrgSoftBody *self,
@@ -630,8 +653,13 @@ _lrg_soft_body_tear (LrgSoftBody *self,
 	for (w = 0; self->ways != NULL && w < self->ways->len; w++)
 	{
 		SoftWay       *way = g_ptr_array_index (self->ways, w);
-		const gdouble *end = &g_array_index (way->at, gdouble, way->at->len - 3u);
+		const gdouble *end;
 
+		if (!way->done && way->idle > 0 && !way->near)
+			/* it is out and away */
+			finish_way (way);
+		way->near = FALSE;
+		end = &g_array_index (way->at, gdouble, way->at->len - 3u);
 		another = another || way->moved;
 		way->moved = FALSE;
 		way->alone = way->idle > 0 ? way->alone + dt : 0.0;
