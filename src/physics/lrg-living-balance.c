@@ -27,36 +27,37 @@
 
 /* Found by a search that rewarded staying up, coming to rest and landing on the feet, from
  * many stances: fitted to that, not measured of anybody, and good together only. */
-#define BACK        (3.307f)    /* how far past the point of rest the pressure goes, 1/s */
-#define HIGH_STIFF  (78.18f)    /* 1/s2, back to the height of standing */
-#define HIGH_DAMP   (8.058f)    /* 1/s */
-#define TRUNK_STIFF (304.4f)    /* N m/rad */
-#define TRUNK_DAMP  (421.4f)    /* N m s/rad */
-#define OUTSIDE     (0.034f)  /* m the point of rest may be outside of the feet before a step */
-#define LIFT_TIME   (0.05f) /* s a foot goes up before it travels */
-#define SWING_TIME  (0.3292f)   /* s of a step */
-#define SWING_STIFF (2104.0f)   /* N m/rad of the leg that swings */
-#define SWING_DAMP  (82.09f)    /* N m s/rad */
-#define STEP_PAST   (-0.02566f) /* m a step goes past where it has to */
-#define STEP_ASIDE  (0.2059f)   /* m to its own side */
+#define BACK        (3.067f)    /* how far past the point of rest the pressure goes, 1/s */
+#define HIGH_STIFF  (107.9f)    /* 1/s2, back to the height of standing */
+#define HIGH_DAMP   (15.25f)    /* 1/s */
+#define TRUNK_STIFF (187.0f)    /* N m/rad */
+#define TRUNK_DAMP  (486.6f)    /* N m s/rad */
+#define OUTSIDE     (0.034f)    /* m the point of rest may be outside of the feet before a step */
+#define LIFT_TIME (0.04f)   /* s a foot goes up before it travels */
+#define SWING_TIME  (0.3126f)   /* s of a step */
+#define SWING_STIFF (2500f)   /* N m/rad of the leg that swings */
+#define SWING_DAMP (95f)    /* N m s/rad */
+#define STEP_PAST (0.02f) /* m a step goes past where it has to */
+#define STEP_ASIDE  (0.2127f)   /* m to its own side */
 #define STEP_APART (0.14f)     /* m between the feet at least */
-#define PRESS_AT    (-0.04326f) /* of the split of the load between the feet */
-#define SOLE_STIFF  (0.06178f)  /* N m/rad that keep a sole flat */
-#define SWING_LEAD  (0.01929f)  /* s the foot is ahead of its path */
-#define SWING_HIGH  (-0.02425f) /* m the ankle is lifted, besides what the toes need */
-#define LEG_STIFF   (117.1f)    /* N m/rad of a leg that bears, besides what it carries */
-#define LEG_DAMP    (17.77f)    /* N m s/rad */
-#define SWING_SOFT  (0.9782f)   /* 0 for a foot that is fastest at once, 1 for one that starts gently */
-#define TOES_CLEAR  (0.06013f)  /* m the toes are over the ground on their way */
+#define PRESS_AT    (-0.0486f)  /* of the split of the load between the feet */
+#define SOLE_STIFF  (0.09207f)  /* N m/rad that keep a sole flat */
+#define SWING_LEAD  (0.01487f)  /* s the foot is ahead of its path */
+#define SWING_HIGH (0.01f) /* m the ankle is lifted, besides what the toes need */
+#define LEG_STIFF   (77.01f)    /* N m/rad of a leg that bears, besides what it carries */
+#define LEG_DAMP    (34.08f)    /* N m s/rad */
+#define SWING_SOFT  (0.459f)    /* 0 for a foot that is fastest at once, 1 for one that starts gently */
+#define TOES_CLEAR  (0.08784f)  /* m the toes are over the ground on their way */
 #define DORSI       (0.3f)      /* rad an ankle bends up from a right angle */
 #define LAND_BEND (0.24f)     /* m the legs give in a landing, if they are strong enough: set knowing the forces of people */
-#define LAND_HOLD   (0.15f)   /* of the holding of a leg, while it brakes a landing */
-#define CALM_TIME   (0.4632f)   /* s of a step in peace */
-#define SHIFTED     (0.04919f)  /* m the weight may be from the foot that stays when the other is lifted in peace */
+#define LAND_HOLD   (0.15f)     /* of the holding of a leg, while it brakes a landing */
+#define CALM_TIME   (0.4064f)   /* s of a step in peace */
+#define SHIFT_TIME  (0.60f)     /* s the weight takes to go over one foot in peace */
+#define SHIFTED     (0.04389f)  /* m the weight may be from the foot that stays when the other is lifted in peace */
 #define LANDS_FROM  (0.6f)      /* share of a step from which touching the ground is landing */
-#define LEAN_GAIN   (0.6122f)   /* rad the trunk goes against each m */
+#define LEAN_GAIN   (1.435f)    /* rad the trunk goes against each m */
 #define LEAN_BACK   (0.08f)     /* rad it leans back at most */
-#define STOOP       (0.1614f)   /* rad bent over, by how low the hips are */
+#define STOOP       (0.1739f)   /* rad bent over, by how low the hips are */
 
 /* how far the legs stand short of straight */
 #define KNEES (0.985f)
@@ -320,7 +321,7 @@ find_ground (LrgLivingBody *self,
 }
 
 /* where @leg would have to come down, @time from now, with the other one standing: into
- * @to as near to it as it gets; and how far that is off */
+ * @to as near to it as it gets; and how far the weight will then be from between the feet */
 static gfloat
 aim_step (LrgLivingBody *self,
           guint          index,
@@ -341,7 +342,7 @@ aim_step (LrgLivingBody *self,
 	gfloat           x;
 	gfloat           z;
 	gfloat           far_out;
-	gfloat           wish[3];
+	gfloat           then[3];
 
 	v3_cross (self->ahead, self->up, side);
 	/* the other foot does what it can meanwhile */
@@ -350,11 +351,11 @@ aim_step (LrgLivingBody *self,
 	v3_sub (capture, press, off);
 	v3_level (off, self->up);
 	v3_add (press, off, expf (omega * time), to);
+	memcpy (then, to, sizeof then);
 	/* a little past it, and as wide as hips are */
 	if (v3_length (self->need) > 0.005f)
 		v3_add (to, self->need, STEP_PAST / v3_length (self->need), to);
 	v3_add (to, side, side_of * STEP_ASIDE, to);
-	memcpy (wish, to, sizeof wish);
 	/* not through the other leg */
 	v3_sub (to, other->sole, off);
 	x = v3_dot (off, self->ahead);
@@ -382,9 +383,15 @@ aim_step (LrgLivingBody *self,
 		v3_add (from, off, reach, to);
 		v3_add (to, self->up, keep - v3_dot (to, self->up), to);
 	}
-	v3_sub (wish, to, off);
+	/* where the weight is going to be, and how far that is from standing between the two */
+	v3_sub (to, other->sole, off);
 	v3_level (off, self->up);
-	return v3_length (off);
+	v3_sub (then, other->sole, from);
+	v3_level (from, self->up);
+	x = v3_dot (off, off);
+	x = x > 1e-4f ? CLAMP (v3_dot (from, off) / x, 0.0f, 1.0f) : 0.0f;
+	v3_add (from, off, -x, from);
+	return MAX (v3_length (from) - 0.04f, 0.0f);
 }
 
 static void
@@ -430,6 +437,7 @@ begin_step (LrgLivingBody *self,
 	self->swing_calm = FALSE;
 	self->swing_off = FALSE;
 	self->swing_aimed = FALSE;
+	self->swing_dropped = FALSE;
 	self->swing_done = 0.0f;
 	self->swing_all = self->swing_lift + SWING_TIME;
 	memcpy (self->swing_from, self->legs[self->swing].sole, sizeof self->swing_from);
@@ -469,13 +477,14 @@ stand_better (LrgLivingBody *self,
 			return;
 		/* onto the one that bears more */
 		self->shift = l->force < r->force ? 1 : 0;
+		self->shifted = 0.0f;
 		self->steady = 0.45f;
 	}
 	i = (guint) (1 - self->shift);
 	v3_sub (self->felt_com, self->legs[self->shift].sole, way);
 	v3_add (way, self->felt_vel, 0.3f, way);
 	v3_level (way, self->up);
-	if (v3_length (way) > SHIFTED && self->steady < 0.45f + 1.2f)
+	if (v3_length (way) > SHIFTED && self->steady < 0.45f + 2.0f)
 		return;
 	self->shift = -1;
 	self->steady = 0.0f;
@@ -484,6 +493,7 @@ stand_better (LrgLivingBody *self,
 	self->swing_time = 0.0f;
 	self->swing_off = FALSE;
 	self->swing_aimed = FALSE;
+	self->swing_dropped = FALSE;
 	self->swing_done = 0.0f;
 	self->swing_calm = TRUE;
 	self->missing = 0.0f;
@@ -836,8 +846,11 @@ balance (LrgLivingBody *self,
 	v3_add (self->stand, self->flinch.drift, 0.45f * self->flinch.now, self->stand);
 	if (self->shift >= 0 && self->swing < 0)
 	{
-		memcpy (self->stand, self->legs[self->shift].sole, sizeof self->stand);
-		v3_add (self->stand, self->up, v3_dot (feet, self->up) - v3_dot (self->stand, self->up), self->stand);
+		/* gently: who throws himself onto a foot falls over it */
+		self->shifted = MIN (self->shifted + dt / SHIFT_TIME, 1.0f);
+		v3_sub (self->legs[self->shift].sole, self->stand, way);
+		v3_level (way, self->up);
+		v3_add (self->stand, way, self->shifted, self->stand);
 	}
 
 	press_at (self, capture, 0.005f, shares, where, press);
@@ -884,7 +897,9 @@ balance (LrgLivingBody *self,
 	}
 
 	/* a foot that is needed elsewhere */
-	if (self->swing < 0 && (v3_length (self->need) > OUTSIDE || fabsf (self->turn_wish) > 0.4f))
+	if (self->swing < 0 && self->crouch > 0.0f && v3_dot (self->vel, self->up) - v3_dot (self->ground, self->up) < -0.35f && v3_length (self->need) < 0.25f)
+		;	/* it takes both to stop a landing */
+	else if (self->swing < 0 && (v3_length (self->need) > OUTSIDE || fabsf (self->turn_wish) > 0.4f))
 		begin_step (self, capture, omega);
 	else if (self->swing < 0)
 		stand_better (self, dt);
@@ -895,15 +910,22 @@ balance (LrgLivingBody *self,
 
 		if (leg->force < 8.0f && self->swing_time > self->swing_lift)
 			self->swing_off = TRUE;
-		if (self->swing_off && self->swing_done > LANDS_FROM && leg->force > 25.0f)
+		if (self->swing_off && (self->swing_done > LANDS_FROM || self->swing_dropped) && leg->force > 25.0f)
 			end_step (self);
 		else if (self->swing_time > self->swing_all && leg->force > 0.15f * self->mass * self->gravity)
 			end_step (self);
 		else if (left > 0.05f)
 		{
 			if (self->swing_calm && v3_length (self->need) > 0.06f)
+			{
+				/* pushed while he stood on one leg in peace: that foot goes down where it is,
+				 * and then the one goes that has to */
 				self->swing_calm = FALSE;
-			if (!self->swing_calm)
+				self->swing_dropped = TRUE;
+				memcpy (self->swing_to, leg->sole, sizeof self->swing_to);
+				self->swing_all = MIN (self->swing_all, self->swing_time + 0.10f);
+			}
+			if (!self->swing_calm && !self->swing_dropped)
 				self->missing = aim_step (self, (guint) self->swing, capture, omega, left, self->swing_to);
 		}
 	}
@@ -939,8 +961,8 @@ balance (LrgLivingBody *self,
 		self->stooped = MIN (STOOP * self->low, 1.0f);
 	}
 	else
-		/* on its way up from the ground */
-		self->low = MAX (self->low - 0.55f * dt, 0.0f);
+		/* on its way up from the ground: by no more than the legs are short of */
+		self->low = MAX (MIN (self->low, MAX (stand_high, 0.0f)) - 0.55f * dt, 0.0f);
 	stand_high -= self->low;
 	if (self->crouch > 0.0f && along < -0.35f)
 	{
@@ -1091,7 +1113,7 @@ _living_decide (LrgLivingBody *self,
 	case LRG_LIVING_STEPS:
 		if (high < (self->low > 0.0f || self->crouch > 0.0f ? 0.30f : 0.62f) * self->high)
 			fall_over (self);
-		else if (tilt > MAX (1.15f, self->stooped + 0.6f))
+		else if (tilt > 1.15f)
 			fall_over (self);
 		else if (self->airborne > 0.05f && _living_air_below (self) > 0.08f)
 		{

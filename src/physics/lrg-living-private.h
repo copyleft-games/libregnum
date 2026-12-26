@@ -162,6 +162,8 @@ struct _LrgLivingBody
 	gint     shift;                    /* the leg the weight goes to before the other is lifted, -1 */
 	gfloat   drawn;                    /* m the legs are drawn in for the ground that comes */
 	gfloat   landed_high;              /* m the centre of mass was over the soles when they touched */
+	gboolean swing_dropped;            /* just down again, where it is */
+	gfloat   shifted;                  /* 0 .. 1 of the way over that foot */
 	gfloat   swing_done;               /* 0 .. 1 of its way */
 	gfloat   swing_time;               /* s since it was chosen */
 	gfloat   swing_lift;               /* s it takes to take the weight off */

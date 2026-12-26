@@ -181,26 +181,6 @@ share_out (LrgLivingBody *self,
 		}
 }
 
-/* the weight is where the feet can take it, or one step ahead of there */
-static gboolean
-over_feet (LrgLivingBody *self,
-           const gfloat  *between,
-           gfloat         press)
-{
-	const gchar *t = g_getenv ("HO"); const gfloat ahead_most = t ? (gfloat) atof (t) : -1.0f;
-	const gchar *q = g_getenv ("HP"); const gfloat press_least = q ? (gfloat) atof (q) : 0.4f;
-	gfloat way[3];
-	gfloat along;
-
-	if (ahead_most < 0.0f || press < press_least * self->mass * self->gravity)
-		return FALSE;
-	v3_sub (self->com, between, way);
-	v3_add (way, self->vel, 0.30f, way);
-	along = v3_dot (way, self->ahead);
-	v3_level (way, self->up);
-	return along > -0.10f && v3_length (way) < ahead_most;
-}
-
 /* on hands, knees and feet */
 static void
 on_fours (LrgLivingBody *self,
@@ -366,11 +346,8 @@ on_fours (LrgLivingBody *self,
 			self->steady += dt;
 		else
 			self->steady = 0.0f;
-		if (self->steady > 0.1f || over_feet (self, between, press))
+		if (self->steady > 0.1f)
 		{
-			gfloat turn_now[4];
-			gfloat top[3];
-
 			self->tries = 0;
 			self->steady = 0.0f;
 			self->swing = self->shift = -1;
@@ -378,12 +355,7 @@ on_fours (LrgLivingBody *self,
 			self->crouch = self->turn_wish = 0.0f;
 			memset (self->lean, 0, sizeof self->lean);
 			memset (self->need, 0, sizeof self->need);
-			/* as low and as bent as it is, and up from there by the balance */
-			self->low = MAX (0.98f * self->high - (v3_dot (self->com, self->up) - v3_dot (between, self->up)), 0.0f);
-			turn_of (self, self->role[ROLE_HIPS], turn_now);
-			lrg_dyn_quat_rotate (turn_now, y, top);
-			self->stooped = CLAMP (atan2f (v3_dot (top, self->ahead), v3_dot (top, self->up)), 0.0f, 1.8f);
-			self->lean[0] = self->stooped;
+			self->low = self->stooped = 0.0f;
 			_living_set_state (self, LRG_LIVING_STANDS);
 			return;
 		}

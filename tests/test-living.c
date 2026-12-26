@@ -529,27 +529,35 @@ test_step_numbers (void)
 }
 
 /* Let go leaning ahead, stiff: the largest angle from which it does not end on the floor
- * after one step, and the other foot beside it. */
+ * after one step, and the other foot beside it; what he does when he has been standing for
+ * a second again is no step that caught him. */
 static void
 test_lean_numbers (void)
 {
 	gdouble most = 0.0;
+	gdouble all = 0.0;
 	gdouble angle;
 
 	for (angle = 5.0; angle < 50.0; angle += 2.5)
 	{
 		Setup setup = usual;
 		Man   man;
+		guint soon;
 
 		setup.pitch = -angle * G_PI / 180.0;
 		man_begin (&man, &setup);
-		man_wait (&man, 4.0);
-		g_test_message ("%.1f degrees: %s, %u steps", angle, man_height (&man) > 0.75 ? "caught" : "down", lrg_living_body_get_n_steps (man.body));
+		man_wait (&man, 1.5);
+		soon = lrg_living_body_get_n_steps (man.body);
+		man_wait (&man, 2.5);
+		g_test_message ("%.1f degrees: %s, %u steps within 1.5 s, %u in all", angle, man_height (&man) > 0.75 ? "caught" : "down", soon, lrg_living_body_get_n_steps (man.body));
 		if (man_height (&man) > 0.75 && lrg_living_body_get_n_steps (man.body) <= 2)
+			all = angle;
+		if (man_height (&man) > 0.75 && soon <= 2)
 			most = angle;
 		man_end (&man);
 	}
-	physics_off ("living", "largest lean caught with one step", "Thelen et al. 1997, young men", "degrees", LEAN, most, LEAN_ALLOWED, 30.0);
+	g_test_message ("as it was measured before, with a foot put right in peace later on counted as well: %.1f degrees", all);
+	physics_check ("living", "largest lean caught with one step", "Thelen et al. 1997, young men", "degrees", LEAN, most, LEAN_ALLOWED);
 }
 
 /* the peak of the ground's force after a drop, N/kg */
