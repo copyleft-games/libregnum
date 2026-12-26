@@ -350,7 +350,7 @@ on_fours (LrgLivingBody *self,
 		{
 			self->tries = 0;
 			self->steady = 0.0f;
-			self->swing = -1;
+			self->swing = self->shift = -1;
 			self->swing_off = FALSE;
 			self->low = self->stooped = self->crouch = self->turn_wish = 0.0f;
 			memset (self->lean, 0, sizeof self->lean);

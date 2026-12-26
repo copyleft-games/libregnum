@@ -157,6 +157,12 @@ struct _LrgLivingBody
 	gfloat   since;                    /* s in this state */
 	gint     swing;                    /* the leg in the air, -1 */
 	gboolean swing_off;                /* it has left the ground */
+	gboolean swing_aimed;              /* its joints have been told where to go */
+	gfloat   swing_aim[3][4];          /* where, the step before */
+	gint     shift;                    /* the leg the weight goes to before the other is lifted, -1 */
+	gfloat   drawn;                    /* m the legs are drawn in for the ground that comes */
+	gfloat   landed_high;              /* m the centre of mass was over the soles when they touched */
+	gfloat   swing_done;               /* 0 .. 1 of its way */
 	gfloat   swing_time;               /* s since it was chosen */
 	gfloat   swing_lift;               /* s it takes to take the weight off */
 	gfloat   swing_all;                /* s to be down */
@@ -300,6 +306,7 @@ G_GNUC_INTERNAL void     _living_flinch       (LrgLivingBody *self, gfloat dt);
 G_GNUC_INTERNAL void     _living_flinch_hand  (LrgLivingBody *self);
 /* --- lrg-living-rise.c --- */
 G_GNUC_INTERNAL void     _living_rise_begin   (LrgLivingBody *self);
+G_GNUC_INTERNAL gfloat   _living_air_below    (LrgLivingBody *self);
 G_GNUC_INTERNAL void     _living_read         (LrgLivingBody *self);
 G_GNUC_INTERNAL void     _living_rise         (LrgLivingBody *self, gfloat dt);
 /* --- lrg-living-balance.c again --- */
