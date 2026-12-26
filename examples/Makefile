@@ -186,6 +186,7 @@ EXAMPLES += air-water
 EXAMPLES += submarine
 EXAMPLES += making
 EXAMPLES += springs
+EXAMPLES += cushions
 EXAMPLES += ocean
 EXAMPLES += weight
 EXAMPLES += cutscene-demo photoreal-game
@@ -386,6 +387,10 @@ $(EXAMPLES_BUILDDIR)/submarine$(EXE_EXT): submarine.c | $(EXAMPLES_BUILDDIR)
 	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
 
 $(EXAMPLES_BUILDDIR)/springs$(EXE_EXT): springs.c | $(EXAMPLES_BUILDDIR)
+	$(call print_compile,$<)
+	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
+
+$(EXAMPLES_BUILDDIR)/cushions$(EXE_EXT): cushions.c | $(EXAMPLES_BUILDDIR)
 	$(call print_compile,$<)
 	@$(CC) $(EXAMPLE_CFLAGS) -o $@ $< $(EXAMPLE_LDFLAGS) $(EXAMPLE_LIBS)
 
