@@ -30,6 +30,7 @@ The annotated git tag is the release. This page is the human notes. =ROADMAP.md=
 - *Encrypted and compressed asset packs say that they are not supported* ([[file:modules/core/asset-pack.org::#encrypted-pack][page]]), =LRG_ASSET_PACK_ERROR_NOT_SUPPORTED= and =GRL_RESOURCE_PACK_ERROR_NOT_SUPPORTED=, instead of handing out bytes nothing can read.
 - *A deed for sale cannot be leased* ([[file:modules/mmo/holdings.org][page]]): neither offered nor taken, and a purchase withdraws a lease offer nobody took. The seller could bind the buyer to a lease made for a friend.
 - *Fix: smoke and volumetric fog bled over the edges of things* on some graphics cards ([[file:modules/lighting/volumetric-fog.org::#volumetric-fog-upsample][page]]). The pass at half the resolution and the one that blends its result over the image each read a depth where four pixels meet, and could get different ones: a line of pixels along a wall had the fog of what is behind it.
+- yaml-glib 1.0.6, crispy 0.2.3, graylib 0.37.1 and the current cad-glib: a document taken from its parser stays alive, the script cache knows what plugins change, the sizes in a resource pack are checked, and parts are read and written with a decimal point in every locale.
 
 ** 0.37.3
 :PROPERTIES:
