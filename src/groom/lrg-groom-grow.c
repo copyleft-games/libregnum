@@ -491,7 +491,9 @@ style_range (guint    first,
 			wide = 1.0f + 0.35f * groom_rnd2 (lock_key, 43);
 			/* and some wind the other way */
 			turns = (1.0f + 0.22f * groom_rnd2 (lock_key, 44)) * (groom_rnd (lock_key, 45) < 0.5f ? -1.0f : 1.0f);
-			s->lay.z = alone ? 0.0f : (gfloat) (lock + 1u);
+			/* A lock that waves is one when it moves, or its waves would come apart; straight hair
+			 * spreads and closes the gaps. */
+			s->lay.z = alone || l->curl_radius < 0.3f * l->clump_size ? 0.0f : (gfloat) (lock + 1u);
 			s->lay.y = 0.55f * groom_rnd2 (g->big_of[i] != G_MAXUINT ? g->coat->strands[g->big_of[i]].key : lock_key, 49) + 0.45f * groom_rnd2 (lock_key, 49);
 		}
 		if (l->tip_random > 0.0f)
