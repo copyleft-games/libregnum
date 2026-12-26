@@ -31,6 +31,8 @@ typedef enum
 	FLESH_CORE,
 	FLESH_MOST_MASS,
 	FLESH_SWINGS,
+	FLESH_CUSHIONS,
+	FLESH_PELVIS,
 	N_FLESH_SETTINGS
 } FleshSetting;
 
@@ -171,6 +173,9 @@ G_GNUC_INTERNAL void _lrg_flesh_touch       (LrgFlesh         *self,
 /* the bones by the parts of the ragdoll */
 G_GNUC_INTERNAL void _lrg_flesh_read_parts  (LrgFlesh         *self);
 G_GNUC_INTERNAL void _lrg_flesh_leave_parts (LrgFlesh         *self);
+/* tells the cushions what is soft on the parts of the ragdoll, or no more */
+G_GNUC_INTERNAL void _lrg_flesh_cover_parts (LrgFlesh         *self,
+                                             gboolean          covers);
 /* Pa that press a column to @left of its thickness, and how fast that grows */
 G_GNUC_INTERNAL gfloat _lrg_flesh_press     (gfloat            mu,
                                              gfloat            alpha,

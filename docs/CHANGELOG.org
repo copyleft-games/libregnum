@@ -37,6 +37,10 @@ The annotated git tag is the release. This page is the human notes. =ROADMAP.md=
 - *Proofs of the physics* ([[file:modules/physics/proofs.org][page]]): the formulas of the solvers in Lean 4, with a counterexample where a law does not hold. =make -C tests proofs= checks them; nothing else needs Lean. =test-physics-ledger= keeps books of energy, momentum and depth in small scenes.
 - *What tumbles keeps its spin, and friction pushes at one place* ([[file:modules/physics/dynamics.org::#true-laws][page]]), once the new part =dynamics= is switched on: =lrg_dynamics_world_set_keeps_spin()= and =lrg_dynamics_world_set_pushes_at_one_place()=.
 - *Ropes and cloth do not hang on the step* ([[file:modules/physics/rope.org][rope]], [[file:modules/physics/cloth.org::#concepts-compliance][cloth]]), in a level where =soft= is on: =lrg_rope_set_keeps_speed()= and =LrgCloth:steady-compliance=. Off at first everywhere else.
+- *Getting up as people do* ([[file:modules/physics/living.org::#living-rise][page]]): over onto the belly, onto the knees, one foot ahead, the hand on that knee, and up. Of the same 80 falls 76 stand again with a =rise-help= of 0.3 and not 42, 53 with 0.1 and not 0, with 350 N s from nowhere and not 570. The setting means what it meant and its default is the same; the help is now only what hands, knees and feet do not give.
+- *Hands that hold* ([[file:modules/physics/living.org::#living-holds][page]]): somebody who stumbles, falls or gets up takes hold of a rail or an edge in reach, as hard as a hand can. =grip= of =living=, =LrgLivingBody:grip=, =lrg_living_body_get_hold()=.
+- *Flesh gives on cushions as well* ([[file:modules/soft/flesh.org::#flesh-cushions][page]]), as a part of the touch in the cushion's own solve; =cushions= of =flesh= turns it off. And the pelvis gives when it is pressed from the side (=pelvis=): the side of a hip bears 725 N in a fast blow and not 3717, people 1004.
+- =examples/bed=: somebody stumbles, falls on a bed and gets up again.
 
 ** 0.39.0
 :PROPERTIES:

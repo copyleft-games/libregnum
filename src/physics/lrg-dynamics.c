@@ -70,6 +70,13 @@ typedef enum {
 	DYN_SHAPE_GENERIC = 4
 } DynShape;
 
+/* a pair of slots with a cloth between them */
+typedef struct
+{
+	guint64 key;
+	gfloat  distance;
+} Between;
+
 /* what a constraint holds within a body */
 typedef struct
 {
@@ -224,6 +231,7 @@ struct _LrgDynamicsWorld
 	/* What two bodies are to each other (0.38); NULL: the mean of both. */
 	gfloat              pressed_dt;   /* of the substep the impulses are of */
 	guint               bearing;      /* who asked for it; 0: nobody */
+	GArray             *between;      /* Between: pairs with a cloth between them, for one substep; NULL: never any */
 	guint               careful;      /* more rounds for the bodies marked with it; 0: nobody */
 	gfloat              bear_ratio;
 	gboolean            keeps_spin;   /* lrg_dynamics_world_set_keeps_spin () */
@@ -1528,7 +1536,7 @@ apply_pair (LrgDynamicsWorld *self,
 	for (i = 0; i < m->n_points; i++)
 	{
 		LrgDynContactPoint *p = &m->points[i];
-		const gfloat        gap = MAX (m->sink - p->depth, 0.0f);
+		const gfloat        gap = MAX (m->sink - m->apart - p->depth, 0.0f);
 		gfloat              up;
 
 		if (p->due > 0.0f)
@@ -1555,6 +1563,19 @@ apply_pair (LrgDynamicsWorld *self,
 	}
 }
 
+/* m of cloth between the two of @key */
+static gfloat
+find_between (const LrgDynamicsWorld *self,
+              guint64                 key)
+{
+	guint i;
+
+	for (i = 0; self->between != NULL && i < self->between->len; i++)
+		if (g_array_index (self->between, Between, i).key == key)
+			return g_array_index (self->between, Between, i).distance;
+	return 0.0f;
+}
+
 /* Start a manifold between slots a (A) and b (B). */
 static void
 manifold_begin (LrgDynamicsWorld *self,
@@ -1577,6 +1598,7 @@ manifold_begin (LrgDynamicsWorld *self,
 	m->kind = kind;
 	m->sub_shape_a = LRG_PHYSICS_NO_SUB_SHAPE;
 	m->sub_shape_b = LRG_PHYSICS_NO_SUB_SHAPE;
+	m->apart = find_between (self, m->key);
 	mix_materials (self, m);
 }
 
@@ -1612,7 +1634,7 @@ emit_point (LrgDynManifold *m,
 	lrg_dyn_quat_inv_rotate (m->body_b->orientation, rel, p->local_b);
 	/* Touching includes exact contact (depth 0): a body resting exactly on
 	 * a surface reports the contact, as the 0.8 world did. */
-	if (depth >= 0.0f)
+	if (depth + m->apart >= 0.0f)
 		m->flags |= LRG_DYN_MANIFOLD_TOUCHING;
 }
 
@@ -2145,6 +2167,7 @@ reuse_cached (LrgDynamicsWorld *self,
 		m.body_a = a;
 		m.body_b = b;
 		m.flags &= ~(LRG_DYN_MANIFOLD_TOUCHING | LRG_DYN_MANIFOLD_ACTIVE);
+		m.apart = find_between (self, key);
 		lrg_dyn_quat_rotate (a->orientation, m.normal_local_a, m.normal);
 		for (q = 0; q < m.n_points; q++)
 		{
@@ -2164,7 +2187,7 @@ reuse_cached (LrgDynamicsWorld *self,
 			p->depth = (p->world_a[0] - p->world_b[0]) * m.normal[0] +
 			           (p->world_a[1] - p->world_b[1]) * m.normal[1] +
 			           (p->world_a[2] - p->world_b[2]) * m.normal[2];
-			if (p->depth >= 0.0f)
+			if (p->depth + m.apart >= 0.0f)
 				m.flags |= LRG_DYN_MANIFOLD_TOUCHING;
 		}
 		m.closing_speed = closing_speed (&m);
@@ -3904,6 +3927,35 @@ solve_careful (LrgDynamicsWorld *self,
 	}
 }
 
+void
+lrg_dyn_world_keep_apart (LrgDynamicsWorld *self,
+                          guint             body_a,
+                          guint             body_b,
+                          gfloat            distance)
+{
+	guint   a, b, i;
+	Between one;
+
+	if (body_known (self, body_a, NULL) == NULL || body_known (self, body_b, NULL) == NULL || !(distance > 0.0f))
+		return;
+	a = slot_of (self, body_a);
+	b = slot_of (self, body_b);
+	one.key = pair_key (MIN (a, b), MAX (a, b));
+	one.distance = MIN (distance, 0.02f);
+	if (self->between == NULL)
+		self->between = g_array_new (FALSE, FALSE, sizeof (Between));
+	for (i = 0; i < self->between->len; i++)
+	{
+		Between *was = &g_array_index (self->between, Between, i);
+
+		if (was->key != one.key)
+			continue;
+		was->distance = MAX (was->distance, one.distance);
+		return;
+	}
+	g_array_append_val (self->between, one);
+}
+
 /* @rounds more for what touches @body_id; 0: as the rest again.  The world has one number,
  * the last that was asked for. */
 void
@@ -4563,6 +4615,7 @@ lrg_dynamics_world_finalize (GObject *object)
 	g_array_unref (self->manifolds);
 	g_array_unref (self->old_manifolds);
 	g_array_unref (self->pairs);
+	g_clear_pointer (&self->between, g_array_unref);
 	g_array_unref (self->sensor_pairs);
 	g_array_unref (self->old_sensor_pairs);
 	g_array_unref (self->touching);
@@ -6722,6 +6775,8 @@ lrg_dynamics_world_step (LrgDynamicsWorld *self,
 	{
 		g_signal_emit (self, world_signals[SIGNAL_PRE_SUBSTEP], 0, self->fixed_dt);
 		substep (self, self->fixed_dt);
+		if (G_UNLIKELY (self->between != NULL))
+			g_array_set_size (self->between, 0);
 		g_signal_emit (self, world_signals[SIGNAL_POST_SUBSTEP], 0, self->fixed_dt);
 		self->accumulator -= self->fixed_dt;
 		taken++;

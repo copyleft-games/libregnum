@@ -365,6 +365,69 @@ test_rope_keeps (void)
 	}
 }
 
+/* slope_rests, braked_never_rests: a rope between two points of the same height on a slope of 20
+ * degrees, straight at first, with 0.6 m to spare.  Friction is 0.5, and tan 20 is 0.36.  How far its
+ * points go in the last of six seconds, m; @out_most: by how much its energy ever grew once it lay, J by kg */
+static gdouble
+lie_on_slope (gboolean rests,
+              gdouble  degrees,
+              gdouble *out_most)
+{
+	g_autoptr(LrgRope) rope = lrg_rope_new (16, 1.6f);
+	const gdouble      a = degrees * G_PI / 180.0;
+	const gfloat       plane[4] = { 0.0f, (gfloat) cos (a), (gfloat) sin (a), 0.0f }, from[3] = { -0.5f, 0.0f, 0.0f }, to[3] = { 0.5f, 0.0f, 0.0f };
+	gfloat             was[51];
+	const gfloat      *p;
+	gdouble            far_off = 0.0, before = 0.0;
+	guint              i, k;
+
+	g_assert_false (lrg_rope_get_rests (rope));
+	lrg_rope_set_rests (rope, rests);
+	g_assert_true (lrg_rope_get_rests (rope) == rests);
+	lrg_rope_set_anchors (rope, from, to);
+	*out_most = 0.0;
+	for (i = 0; i < 360; i++)
+	{
+		gdouble high = 0.0, moving = 0.0;
+
+		p = lrg_rope_get_points (rope, NULL);
+		if (i == 300)
+			memcpy (was, p, sizeof was);
+		{
+			gfloat step_was[51];
+
+			memcpy (step_was, p, sizeof step_was);
+			for (k = 1; k < 16; k++)
+				g_assert_true (lrg_rope_set_point_plane (rope, k, plane, 0.5f));
+			lrg_rope_step (rope, (gfloat) FRAME);
+			p = lrg_rope_get_points (rope, NULL);
+			for (k = 0; k < 51; k++)
+				moving += 0.5 * pow ((p[k] - step_was[k]) / FRAME, 2.0);
+		}
+		for (k = 0; k < 17; k++)
+			high += G * p[3 * k + 1];
+		/* from when it has touched down: by the kg of each point */
+		if (i > 60)
+			*out_most = MAX (*out_most, high + moving - before);
+		before = i <= 60 ? high + moving : MIN (before, high + moving);
+	}
+	for (k = 0; k < 51; k++)
+		far_off = MAX (far_off, fabs (p[k] - was[k]));
+	return far_off;
+}
+
+static void
+test_rope_rests (void)
+{
+	gdouble       most, still;
+	const gdouble off = lie_on_slope (FALSE, 20.0, &most), on = lie_on_slope (TRUE, 20.0, &still);
+
+	g_test_message ("a rope on a slope of 20 degrees goes %.3f mm in the last of six seconds, %.3f mm with rests; energy more by %.2g J/kg at most", 1000.0 * off, 1000.0 * on, still);
+	g_assert_cmpfloat (off, >, 1e-3);
+	g_assert_cmpfloat (on, <, 1e-5);
+	g_assert_cmpfloat (still, <, 1e-3);
+}
+
 /* old_stretch_fades, steady_stretch_is_the_same: how much cloth is too long, that hangs in @substeps */
 static gdouble
 hang_cloth (gboolean steady,
@@ -466,7 +529,9 @@ push_and_coast (guint n1,
 	return lrg_soft_thing_get_velocities (LRG_SOFT_THING (rods), NULL)[8];
 }
 
-/* coast_closed: v + r d / 2, where d is what the last step of the push gave */
+/* A push is worth what it is, whatever the number of substeps after it.  Two steps back carried it
+ * on by half of the next substep (coast_closed), up to a quarter here; since the solver begins
+ * afresh where substeps change and after a blow, no more. */
 static void
 test_coast (void)
 {
@@ -474,12 +539,15 @@ test_coast (void)
 
 	for (i = 0; i < 12; i++)
 	{
-		const guint   n1 = (guint) g_test_rand_int_range (2, 33), n2 = (guint) g_test_rand_int_range (2, 33);
-		const gdouble got = push_and_coast (n1, n2), said = 1.0 + (gdouble) n1 / n2 * (1.0 / n1) / 2.0;
+		const guint   n1 = (guint) g_test_rand_int_range (2, 33);
+		guint         n2 = (guint) g_test_rand_int_range (2, 33);
+		gdouble       got;
 
-		g_test_message ("a push of 1 m/s in %u substeps, then %u: %.4f m/s, the formula has %.4f", n1, n2, got, said);
-		/* once a push has gone on for some steps each gives h a; the first ones differ by 3^-n */
-		g_assert_cmpfloat_with_epsilon (got, said, 1.0 / n1 * pow (3.0, 1.0 - n1) + 2e-3);
+		if (n2 == n1)
+			n2++;
+		got = push_and_coast (n1, n2);
+		g_test_message ("a push of 1 m/s in %u substeps, then %u: %.4f m/s; two steps back alone would have %.4f", n1, n2, got, 1.0 + 0.5 / n2);
+		g_assert_cmpfloat_with_epsilon (got, 1.0, 1e-3);
 	}
 }
 
@@ -531,34 +599,31 @@ drop_flat (gdouble  stiffness,
 	return speed;
 }
 
-/* leaves_is_limit, touch_throws_iff, firm_touch_adds_energy: a counterexample.  When this fails because
- * the touch no longer throws, the theorems about it have had their day. */
+/* touching_step_gives_no_more: a touch gives back no more than it got, wherever in a step it is met.
+ * With two steps back it left with up to 5/4 of its speed (touch_throws_iff). */
 static void
 test_leaves (void)
 {
-	guint n;
+	guint n, i;
 
 	for (n = 1; n <= 16; n *= 4)
 	{
-		gdouble energy, soft, hard;
+		gdouble most = 0.0, fastest = 0.0;
 
-		/* next to no stiffness of its own: each touch is FIRM times mass by b^2.  There may be some at
-		 * one node, so that k is 30 or more */
-		soft = drop_flat (1e-3, n, 0.0, &energy);
-		g_test_message ("%u substeps, a limp rod: leaves with %.4f of its speed, the formula has %.4f or more; energy %.4f", n, soft, 5.0 / 4.0 - 9.0 / (4.0 * 31.0), energy);
-		g_assert_cmpfloat (soft, >, 5.0 / 4.0 - 9.0 / (4.0 * 31.0) - 1e-4);
-		g_assert_cmpfloat (soft, <, 1.2501);
-		hard = drop_flat (1e9, n, 0.0, &energy);
-		g_test_message ("%u substeps, a stiff rod: %.4f, the formula has %.4f to 1.25; energy %.4f", n, hard, 5.0 / 4.0 - 9.0 / (4.0 * 31.0), energy);
-		g_assert_cmpfloat (hard, >, 5.0 / 4.0 - 9.0 / (4.0 * 31.0));
-		g_assert_cmpfloat (hard, <, 1.2501);
-		/* b is longest there, and k some thousands */
-		if (n == 1)
-			g_assert_cmpfloat_with_epsilon (hard, 1.25, 1e-3);
+		for (i = 0; i < 40; i++)
+		{
+			gdouble energy, speed = drop_flat (i % 2u == 0 ? 1e9 : 1e-3, n, i / 40.0, &energy);
+
+			most = MAX (most, energy);
+			fastest = MAX (fastest, speed);
+		}
+		g_test_message ("%u substeps, 40 rods that met it anywhere in a step: leave with %.4f of their speed and %.4f of their energy at most", n, fastest, most);
+		g_assert_cmpfloat (most, <=, 1.0 + 1e-4);
 	}
 }
 
-/* soft_damping_can_reverse, soft_damping_reverses_iff: a counterexample.  A rod that flies through water
+/* first_step_brakes: damping turns nothing round, however strong.  Two steps back do
+ * (soft_damping_reverses_iff).  A rod that flies through water
  * that stands still, in one frame of two substeps. */
 static void
 test_reverse (void)
@@ -590,10 +655,12 @@ test_reverse (void)
 		/* what brakes is the same for all of a frame: from one long step to two short ones */
 		const gdouble z = 0.5 * (1.0 / after[0] - 1.0), said = (4.0 / 3.0 / (1.0 + z) - 1.0 / 3.0) / (1.0 + 2.0 * z / 3.0);
 
-		g_test_message ("c h / m = %.2f: after two steps %.4f of its speed, the formula has %.4f", z, after[1], said);
+		g_test_message ("c h / m = %.2f: after two steps %.4f of its speed, two steps back would have %.4f", z, after[1], said);
+		/* two steps back would turn it round there; the solver goes one step back for what is braked so hard */
 		g_assert_cmpfloat (z, >, 3.0);
-		g_assert_cmpfloat (after[1], <, 0.0);
-		g_assert_cmpfloat_with_epsilon (after[1], said, 0.02 * fabs (said) + 1e-5);
+		g_assert_cmpfloat (said, <, 0.0);
+		g_assert_cmpfloat (after[1], >=, 0.0);
+		g_assert_cmpfloat (after[1], <=, 1.0);
 	}
 }
 
@@ -909,6 +976,7 @@ main (int    argc,
 	g_test_add_func ("/proofs/switch/gyro", test_gyro);
 	g_test_add_func ("/proofs/switch/turns-over", test_turns_over);
 	g_test_add_func ("/proofs/switch/rope", test_rope_keeps);
+	g_test_add_func ("/proofs/switch/rope-rests", test_rope_rests);
 	g_test_add_func ("/proofs/switch/cloth", test_cloth_steady);
 	g_test_add_func ("/proofs/switch/part", test_part);
 	g_test_add_func ("/proofs/real/cloth-edges", test_cloth);

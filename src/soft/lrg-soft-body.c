@@ -612,6 +612,7 @@ lrg_soft_body_new (const LrgStuff *stuff,
 	self->swell = g_new0 (gfloat, 24 * self->n_cells);
 	self->set = g_new0 (gdouble, 6 * self->n_cells);
 	self->firm = g_new0 (gfloat, self->n_cells);
+	self->was_even = g_new0 (gdouble, self->n_cells);
 	self->boxes = g_new0 (gfloat, 6 * self->n_cells);
 	/* the mesh in it */
 	self->n_vertices = mesh.n_points;
@@ -1487,7 +1488,7 @@ body_save (LrgSoftThing   *thing,
 	lrg_state_buffer_write_uint32 (buffer, self->n_cells);
 	lrg_state_buffer_write_uint32 (buffer, self->frames->len);
 	lrg_state_buffer_write_uint32 (buffer, self->quiet);
-	lrg_state_buffer_write_uint8 (buffer, (guint8) ((self->fresh ? 1u : 0u) | (self->asleep ? 2u : 0u) | (self->leant ? 4u : 0u)));
+	lrg_state_buffer_write_uint8 (buffer, (guint8) ((self->fresh ? 1u : 0u) | (self->asleep ? 2u : 0u) | (self->leant ? 4u : 0u) | (self->lately ? 8u : 0u)));
 	_lrg_soft_write (buffer, own, G_N_ELEMENTS (own));
 	_lrg_soft_write (buffer, self->x, 3 * self->n);
 	_lrg_soft_write (buffer, self->v, 3 * self->n);
@@ -1615,6 +1616,7 @@ body_load (LrgSoftThing   *thing,
 	self->leant = (flags & 4u) != 0;
 	self->quiet = 0;
 	self->fresh = (flags & 1u) != 0;
+	self->lately = (flags & 8u) != 0;
 	self->asleep = (flags & 2u) != 0;
 	memcpy (self->x, corners, 3 * self->n * sizeof (gdouble));
 	memcpy (self->v, corners + 3 * self->n, 3 * self->n * sizeof (gdouble));
@@ -1688,6 +1690,7 @@ lrg_soft_body_finalize (GObject *object)
 	g_free (self->set);
 	g_free (self->swell);
 	g_free (self->firm);
+	g_free (self->was_even);
 	g_free (self->boxes);
 	g_free (self->triangles);
 	g_free (self->in_cell);

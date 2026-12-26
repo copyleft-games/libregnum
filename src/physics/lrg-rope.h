@@ -120,6 +120,34 @@ LRG_AVAILABLE_IN_ALL
 gboolean lrg_rope_get_keeps_speed (LrgRope *self);
 
 /**
+ * lrg_rope_set_rests:
+ * @self: an #LrgRope
+ * @rests: %TRUE: what lies on a plane or on the floor holds on to it, by friction times how
+ *   hard it is pressed, and lies still where nothing pulls harder; %FALSE, as at first: it is
+ *   braked while it goes along it
+ *
+ * With it the last argument of lrg_rope_set_point_plane() is a coefficient of friction, and
+ * the floor has one of 0.5.  Being moved out of a plane never makes a point faster.  The
+ * part "soft" of #LrgSubstanceParts switches it on for ropes of a level.
+ *
+ * Since: 0.40
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_rope_set_rests (LrgRope *self,
+                         gboolean rests);
+
+/**
+ * lrg_rope_get_rests:
+ * @self: an #LrgRope
+ *
+ * Returns: what lrg_rope_set_rests() said
+ *
+ * Since: 0.40
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_rope_get_rests (LrgRope *self);
+
+/**
  * lrg_rope_set_iterations:
  * @self: an #LrgRope
  * @iterations: constraint passes per step, 1 .. 64 (default 12); more

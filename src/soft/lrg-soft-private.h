@@ -292,6 +292,8 @@ typedef struct
 	gdouble h;               /* s of a substep */
 	gdouble b;               /* 2h/3, or h in a first step */
 	gboolean first;          /* no step before this one to go by */
+	gboolean known;          /* but there is one, to guess by */
+	gdouble back;            /* then: share by which springs push from where the step began, below 0.5 */
 	gdouble gravity[3];
 	gdouble air;             /* kg/m3 */
 	gdouble damping;         /* factors of the laws */
@@ -299,6 +301,34 @@ typedef struct
 	gdouble comes_back;
 	gdouble at;              /* where in the step of the frame this substep ends, 0 to 1 */
 } SoftStep;
+
+/* What is soft on a body that a touch goes through, flesh over bone: it gets stiffer in steps as
+ * it is pressed, and brakes. */
+#define SOFT_COVER_STEPS (3u)
+typedef struct
+{
+	gdouble deep[SOFT_COVER_STEPS];     /* m it is pressed by, up to where each step holds */
+	gdouble stiff[SOFT_COVER_STEPS];    /* N/m each; growing, or energy could come of it */
+	gdouble brake;                      /* N s/m */
+} SoftCover;
+
+/* @place, @turn: the shape of the body; @p on it, @way out of it, all in the world; @area m2 of what presses there.
+ * FALSE: it is hard there.  Asked from several threads at once. */
+typedef gboolean (*SoftCoverFunc) (const gdouble *place,
+                                   const gdouble *turn,
+                                   const gdouble *p,
+                                   const gdouble *way,
+                                   gdouble        area,
+                                   SoftCover     *out,
+                                   gpointer       data,
+                                   guint          index);
+
+/* @func NULL: none any more */
+G_GNUC_INTERNAL void _lrg_soft_world_set_cover (LrgSoftWorld  *self,
+                                                guint          body,
+                                                SoftCoverFunc  func,
+                                                gpointer       data,
+                                                guint          index);
 
 /* A rigid body, or a collider, as the solver has it. */
 typedef struct
@@ -321,8 +351,16 @@ typedef struct
 	gdouble  said_x[3], said_q[4], said_v[3], said_w[3];    /* what it was left with */
 	gdouble  later[3], later_w[3];   /* m/s, to be given after the step of the bodies */
 	gdouble  push[3];        /* N on it, a mean over the frame */
+	gboolean lies;           /* on something soft that stands on something */
 	LrgPhysicsShape *shape;  /* not owned */
 	gdouble  place[3], turn[4];      /* of the shape */
+	gboolean pushed;         /* somebody pushes it with a force in this step */
+	gdouble  round;          /* m, radius of a ball or a capsule; 0: neither */
+	gdouble  round_half;     /* of its line */
+	gdouble  round_at[3], round_axis[3];    /* its middle and its line, in the space of the body */
+	SoftCoverFunc cover;     /* nullable: what is soft on it */
+	gpointer cover_data;
+	guint    cover_index;
 	guint    seen;           /* in which frame */
 	guint    number;         /* the same as long as it is known */
 	guint    at;             /* its six unknowns in the island */
@@ -344,6 +382,23 @@ soft_find_pace (gdouble *swing,
 	swing[0] += 0.15 * (strained - swing[0]);
 	swing[1] += 0.15 * (moving - swing[1]);
 	return swing[1] > 0.0 ? CLAMP (swing[0] / swing[1], 1e-4 * lowest * lowest, 1e4 * lowest * lowest) : lowest * lowest;
+}
+
+/* What is strained is put at the end of a step, times 1 + this for how far it went in it: damping, by
+ * a loss factor.  A step that goes by the one before keeps swings by itself.  One that begins
+ * afresh loses a swing's energy times its pace and h, which counts as damping: half of that by the
+ * speeds it goes from and to, half by the springs, which push by where they end.  So much is
+ * taken off, but no more than @back of the step.  With a half they would push by the middle between
+ * both ends and give back all they got, and less would throw things; but then what is too fast for
+ * the steps would go to and fro for ever.  With a third each step leaves half of that. */
+static inline gdouble
+soft_find_slow (const SoftStep *step,
+                gdouble         loss,
+                gdouble         pace)
+{
+	const gdouble slow = step->damping * loss / sqrt (MAX (pace, 1e-12)) / step->b;
+
+	return step->first ? MAX (slow - 1.0, -step->back) : slow;
 }
 
 /* ==== strands ==== */
@@ -371,6 +426,7 @@ typedef struct
 	gdouble  swing[2];       /* what that is the quotient of, means over some substeps */
 	gdouble  lowest;         /* rad/s, about its lowest note */
 	gboolean fresh;          /* no step before */
+	gboolean lately;         /* the last step went from where it was: a blow, or water that braked it, was in it */
 	gboolean asleep;
 	guint    quiet;          /* frames */
 	SoftGuest *guest[2];     /* only within a step */
@@ -540,6 +596,8 @@ _lrg_soft_strand_free (const SoftStrand *strand,
 /* ==== soft bodies ==== */
 
 #define SOFT_NO_FRAME  (G_MAXUINT)
+#define SOFT_SWINGS    (0.1)         /* m/s, a mean by weight: slower ones get nothing back; chosen */
+#define SOFT_MOST_BACK (0.1)         /* by which speeds grow in a substep for what it lost; chosen */
 #define SOFT_CUBE_MOST (128u)
 
 /* ==== fillings: lrg-soft-filling.c ==== */
@@ -716,6 +774,14 @@ struct _LrgSoftBody
 	gdouble  *set;           /* six: strain that stayed; xx yy zz yz zx xy */
 	gfloat   *swell;         /* 24: dJ/dx */
 	gfloat   *firm;          /* what multiplies swell swell^T */
+	gdouble  *was_even;      /* its volume by that at rest when the step began; of a filling its push then */
+	gdouble   was_press;     /* Pa of the gas then */
+	gdouble   owed;          /* J that is to go back into its swing: of one that stands on something */
+	gdouble   eaten;         /* J that the last substep took by itself, and did not give back */
+	gdouble   refund;        /* share of what the step takes by its speeds that is no loss of the material */
+	gboolean  aloft;         /* something that moves touches it: what they have together stays */
+	gboolean  lately;        /* the last step went from where it was: a blow may have been in it */
+	gdouble   back;          /* that of this step; 0: they push by where it ends */
 	/* of one cell of stiffness 1 and size 1, less its even swelling: the few numbers that are
 	 * not 0 when the corners are put as sums and differences along x, y and z */
 	gfloat    cube[SOFT_CUBE_MOST];
@@ -804,9 +870,9 @@ struct _LrgSoftBody
 	gdouble   rubbed;        /* W that rubbing took */
 };
 
-/* of a ball that is dropped 1 m, -ln e^2 = 0.09 + 1.3 x loss factor: fitted to runs */
-#define SOFT_BALL_FREE    (0.09)
-#define SOFT_BALL_LOSS    (1.3)
+/* of a ball that is dropped 1 m, -ln e^2 = 0.22 + 1.6 x loss factor: fitted to runs */
+#define SOFT_BALL_FREE    (0.22)
+#define SOFT_BALL_LOSS    (1.6)
 /* the share of its deflection that a load that stays takes from a spring for good in each ten
  * times as long: a guess */
 #define SOFT_SAGGING      (0.02)
@@ -891,6 +957,7 @@ G_GNUC_INTERNAL gboolean _lrg_soft_body_probe        (LrgSoftBody    *self,
                                                       const gdouble  *place,
                                                       gdouble         reach,
                                                       gint            not_near,     /* a skin place, or -1 */
+                                                      gboolean        within,       /* a cube that holds the place goes before the deepest */
                                                       guint          *out_cell,
                                                       gfloat         *out_shares,
                                                       gdouble        *out_depth,
@@ -947,6 +1014,7 @@ typedef struct
 	guint64  key;            /* who with whom, for the frame after */
 	SoftSide a, b;
 	gdouble  normal[3];      /* from b to a; in the space of a body that is b */
+	gdouble  found[3];       /* the same in the world, when it was found; of bodies */
 	gdouble  thick;          /* m between the two when they touch */
 	gdouble  apart;          /* m that they were apart when they were found; only of grains */
 	gdouble  firm;           /* N/m */
@@ -964,9 +1032,19 @@ typedef struct
 	gdouble  went;           /* m it had slid when it was looked at; 0: it holds */
 	gboolean lone;           /* the other side does not move, and the matrix of the first has it */
 	gdouble  force[3];       /* N on a */
+	gboolean joint;          /* it is none: a joint of the bodies, which holds the two places together */
+	gboolean placed;         /* it began inside */
+	gdouble  held;           /* N that its spring is tight with where the last substep ended */
 	gdouble  h[9];           /* its matrix */
 	gdouble  now[3];         /* normal in the world */
 	gdouble  arms[2][3];     /* from what turns to where it touches, for each side */
+	gboolean covered;        /* through something soft: */
+	SoftCover cover;
+	gdouble  bends[SOFT_COVER_STEPS];      /* m into it from which on it is stiffer */
+	gdouble  more[SOFT_COVER_STEPS];       /* N/m that it then is stiffer by */
+	gdouble  drag;           /* N/m: its brake by the length of the substep */
+	gdouble  began;          /* m into it as the substep began */
+	gdouble  pressed;        /* m it was pressed by a substep ago; 0: it is new */
 } SoftTouch;
 
 /* the frames are where they were to go; what snapped is cut */

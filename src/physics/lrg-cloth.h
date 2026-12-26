@@ -662,6 +662,33 @@ gboolean lrg_cloth_get_collider_kind (LrgCloth             *self,
                                       LrgClothColliderKind *kind);
 
 /**
+ * lrg_cloth_set_keeps_apart:
+ * @self: an #LrgCloth
+ * @keeps_apart: whether bodies rest on it
+ *
+ * Two bodies of its #LrgDynamicsWorld with this cloth between them come to lie half its
+ * #LrgCloth:thickness apart, as something under a blanket does; else they touch each other as
+ * if there was none.  Off at first.  An #LrgClothComponent switches it on where the part
+ * "soft" is.
+ *
+ * Since: 0.40
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_cloth_set_keeps_apart (LrgCloth *self,
+                                gboolean  keeps_apart);
+
+/**
+ * lrg_cloth_get_keeps_apart:
+ * @self: an #LrgCloth
+ *
+ * Returns: whether bodies rest on it
+ *
+ * Since: 0.40
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_cloth_get_keeps_apart (LrgCloth *self);
+
+/**
  * lrg_cloth_set_vertex_plane:
  * @self: an #LrgCloth
  * @index: a vertex

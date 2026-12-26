@@ -844,10 +844,15 @@ let_rip (LrgSoftBody *self,
 	for (i = 0; i < in->n_links; i++)
 	{
 		SoftLink *link = &in->links[i];
-		gdouble   tight, by;
+		gdouble   tight, by, way[3];
 
 		if (link->cut)
 			continue;
+		/* as it is stretched where the frame ended: on the way there, from one look at the substep
+		 * to the next, a thread may be anywhere, and a pillow that lay still burst its seam */
+		for (k = 0; k < 3; k++)
+			way[k] = self->x[3 * link->b + k] - self->x[3 * link->a + k];
+		link->pull = link->firm * MAX (soft_length (way) - link->rest, 0.0);
 		tight = link->pull / link->wide + hoop;
 		in->tightest = MAX (in->tightest, tight);
 		by = tight / find_strength (self, link, &beside);
@@ -1043,7 +1048,7 @@ _lrg_soft_stuffed_measure_energy (LrgSoftBody *self)
 		gdouble       slope, sum = 0.0;
 
 		for (i = 0; i <= 8; i++)
-			sum += (i == 0 || i == 8 ? 0.5 : 1.0) * (_lrg_soft_stuffed_ask (in, c, step * i, in->last[c], &slope) - in->soft[c] * step * i);
+			sum += (i == 0 || i == 8 ? 0.5 : 1.0) * (_lrg_soft_stuffed_ask (in, c, step * i, MIN (step * i, in->last[c]), &slope) - in->soft[c] * step * i);
 		all += sum * step * cube * self->solid[c];
 	}
 	for (i = 0; i < in->n_links; i++)

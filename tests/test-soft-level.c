@@ -540,9 +540,12 @@ furnish (Room *room)
 }
 
 static void
-hit_the_rod (Room *room)
+hit_the_rod (Room   *room,
+             gdouble strength)
 {
-	const gfloat hit[3] = { 0.0f, -0.6f, 0.0f };
+	/* on the 3 g of its last node, enough to bend it for good and not to break it: with 0.6 N s it broke
+	 * at the wall and flew off, and that two levels threw it alike was all that was asked */
+	const gfloat hit[3] = { 0.0f, (gfloat) -strength, 0.0f };
 
 	g_assert_true (lrg_soft_thing_push (LRG_SOFT_THING (lrg_rod_component_get_rods (room->rod)), 16, hit));
 }
@@ -584,7 +587,7 @@ test_saved (void)
 	furnish (&first);
 	furnish (&second);
 	run (first.world, 0.5);
-	hit_the_rod (&first);
+	hit_the_rod (&first, 0.2);
 	{
 		const gfloat along[3] = { 1.0f, 0.0f, 0.0f };
 
@@ -660,10 +663,11 @@ test_net (void)
 	g_assert_true (lrg_soft_net_apply (there, news, &error));
 	g_clear_pointer (&news, g_bytes_unref);
 	g_assert_null (lrg_soft_net_take_events (here));
-	hit_the_rod (&host);
+	hit_the_rod (&host, 0.2);
 	run (host.world, 3.0);
 	run (guest.world, 3.0);
 	g_object_get (host.rod, "load", &load, NULL);
+	g_assert_cmpuint (lrg_soft_rods_get_n_strands (lrg_rod_component_get_rods (host.rod)), ==, 1);
 	news = lrg_soft_net_take_events (here);
 	g_assert_nonnull (news);
 	g_test_message ("a bent rod is told in %u bytes, a state of three things in %u", (guint) g_bytes_get_size (news), (guint) g_bytes_get_size (all));
@@ -674,12 +678,12 @@ test_net (void)
 	/* an old one changes nothing, one that is lost is noticed */
 	g_assert_true (lrg_soft_net_apply (there, all, &error));
 	compare (&host, &guest, 0.004);
-	hit_the_rod (&host);
+	hit_the_rod (&host, 0.3);
 	run (host.world, 1.0);
 	g_clear_pointer (&news, g_bytes_unref);
 	news = lrg_soft_net_take_events (here);
 	g_assert_nonnull (news);
-	hit_the_rod (&host);
+	hit_the_rod (&host, 0.4);
 	run (host.world, 1.0);
 	g_clear_pointer (&news, g_bytes_unref);
 	news = lrg_soft_net_take_events (here);

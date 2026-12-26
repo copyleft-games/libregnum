@@ -22,6 +22,7 @@
 #include "physics/lrg-rope-private.h"
 
 #define MAX_STEP (0.05f)
+#define FLOOR_HOLDS (0.5f)     /* friction of lrg_rope_set_floor () with rests: it has no material; chosen */
 #define USUAL    (1.0f / 60.0f)     /* s that lie between previous and points with keeps_speed */
 
 struct _LrgRope
@@ -33,6 +34,8 @@ struct _LrgRope
     gfloat   *points;       /* 3 per point */
     gfloat   *previous;     /* 3 per point */
     gfloat   *planes;       /* 5 per point, for one step: lrg_rope_set_point_plane () */
+    gfloat   *grounds;      /* the same of what is hard, beside those; only with rests */
+    gfloat   *pushed;       /* by point: m that planes and floor moved it out in this substep; with rests */
     gfloat    anchor_a[3];
     gfloat    anchor_b[3];
     gboolean  anchored;     /* the anchors were set and the rope laid out */
@@ -42,6 +45,7 @@ struct _LrgRope
     gboolean  floor_on;
     gfloat    floor_y;
     gboolean  keeps_speed;
+    gboolean  rests;
 };
 
 G_DEFINE_FINAL_TYPE (LrgRope, lrg_rope, G_TYPE_OBJECT)
@@ -54,6 +58,8 @@ lrg_rope_finalize (GObject *object)
     g_free (self->points);
     g_free (self->previous);
     g_free (self->planes);
+    g_free (self->pushed);
+    g_free (self->grounds);
 
     G_OBJECT_CLASS (lrg_rope_parent_class)->finalize (object);
 }
@@ -187,6 +193,23 @@ lrg_rope_get_keeps_speed (LrgRope *self)
 }
 
 void
+lrg_rope_set_rests (LrgRope *self,
+                    gboolean rests)
+{
+    g_return_if_fail (LRG_IS_ROPE (self));
+    self->rests = rests != FALSE;
+    if (self->rests && self->pushed == NULL)
+        self->pushed = g_new0 (gfloat, self->segments + 1);
+}
+
+gboolean
+lrg_rope_get_rests (LrgRope *self)
+{
+    g_return_val_if_fail (LRG_IS_ROPE (self), FALSE);
+    return self->rests;
+}
+
+void
 lrg_rope_set_iterations (LrgRope *self,
                          guint    iterations)
 {
@@ -243,6 +266,94 @@ hold_off (LrgRope *self)
     }
 }
 
+static gboolean
+is_plane (const gfloat *plane)
+{
+    return plane[0] * plane[0] + plane[1] * plane[1] + plane[2] * plane[2] > 0.5f;
+}
+
+/* A point against one plane, at rest or not: it is moved out of it, and what it went along it since
+ * the substep began is taken back, up to @holds times all that it was pushed out by (Coulomb, for
+ * places: Macklin and others 2014).  So it lies still where nothing pulls harder than that. */
+static void
+rest_on (LrgRope      *self,
+         guint         i,
+         const gfloat *plane,
+         gfloat        holds)
+{
+    gfloat       *p = self->points + i * 3;
+    const gfloat *q = self->previous + i * 3;
+    const gfloat  depth = plane[3] - plane[0] * p[0] - plane[1] * p[1] - plane[2] * p[2];
+    gfloat        along[3];
+    gfloat        out;
+    gfloat        size;
+    gfloat        most;
+    guint         k;
+
+    if (depth <= 0.0f)
+        return;
+    for (k = 0; k < 3; k++)
+        p[k] += plane[k] * depth;
+    self->pushed[i] += depth;
+    out = (p[0] - q[0]) * plane[0] + (p[1] - q[1]) * plane[1] + (p[2] - q[2]) * plane[2];
+    for (k = 0; k < 3; k++)
+        along[k] = p[k] - q[k] - out * plane[k];
+    size = sqrtf (along[0] * along[0] + along[1] * along[1] + along[2] * along[2]);
+    most = holds * self->pushed[i];
+    if (size > 0.0f)
+        for (k = 0; k < 3; k++)
+            p[k] -= along[k] * (size > most ? most / size : 1.0f);
+}
+
+static void
+rest_on_all (LrgRope *self)
+{
+    guint i;
+
+    /* its ends are held */
+    for (i = 1; i < self->segments; i++)
+    {
+        if (self->floor_on)
+        {
+            const gfloat floor[4] = { 0.0f, 1.0f, 0.0f, self->floor_y };
+
+            rest_on (self, i, floor, FLOOR_HOLDS);
+        }
+        if (self->planes != NULL && _lrg_rope_has_plane (self, i))
+            rest_on (self, i, self->planes + i * 5, self->planes[i * 5 + 4]);
+        /* what is hard comes last and has the last word */
+        if (self->grounds != NULL && is_plane (self->grounds + i * 5))
+            rest_on (self, i, self->grounds + i * 5, self->grounds[i * 5 + 4]);
+    }
+}
+
+/* Being moved out of something is no speed: what goes away from a plane that pushed goes on with
+ * none.  It may still leave it by its own, for then the plane does not push. */
+static void
+take_lift (LrgRope *self)
+{
+    guint i;
+    guint k;
+    guint one;
+
+    for (i = 1; i < self->segments; i++)
+        for (one = 0; one < 3 && self->pushed[i] > 0.0f; one++)
+        {
+            const gfloat  floor[3] = { 0.0f, 1.0f, 0.0f };
+            const gfloat *own = one == 1 ? self->planes : self->grounds;
+            const gfloat *out = one == 0 ? floor : own != NULL && is_plane (own + i * 5) ? own + i * 5 : NULL;
+            const gfloat *p = self->points + i * 3;
+            gfloat       *q = self->previous + i * 3;
+            gfloat        lift;
+
+            if (out == NULL || (one == 0 && !(self->floor_on && p[1] <= self->floor_y)))
+                continue;
+            lift = (p[0] - q[0]) * out[0] + (p[1] - q[1]) * out[1] + (p[2] - q[2]) * out[2];
+            for (k = 0; k < 3 && lift > 0.0f; k++)
+                q[k] += lift * out[k];
+        }
+}
+
 /* one substep of @dt seconds */
 static void
 substep (LrgRope *self,
@@ -280,6 +391,8 @@ substep (LrgRope *self,
         p[2] += vz;
     }
 
+    if (self->rests)
+        memset (self->pushed, 0, n * sizeof (gfloat));
     for (pass = 0; pass < self->iterations; pass++)
     {
         /* the ends first, so the chain pulls toward them */
@@ -313,6 +426,11 @@ substep (LrgRope *self,
             b[1] -= dy * diff * (wb / total);
             b[2] -= dz * diff * (wb / total);
         }
+        if (self->rests)
+        {
+            rest_on_all (self);
+            continue;
+        }
         if (self->floor_on)
         {
             for (i = 0; i < n; i++)
@@ -323,6 +441,8 @@ substep (LrgRope *self,
     }
     memcpy (self->points, self->anchor_a, 3 * sizeof (gfloat));
     memcpy (self->points + self->segments * 3, self->anchor_b, 3 * sizeof (gfloat));
+    if (self->rests)
+        take_lift (self);
     if (self->keeps_speed)
         for (i = 0; i < 3 * n; i++)
             self->previous[i] = self->points[i] - (self->points[i] - self->previous[i]) / by;
@@ -355,6 +475,8 @@ lrg_rope_step (LrgRope *self,
     }
     if (G_UNLIKELY (self->planes != NULL))
         memset (self->planes, 0, (gsize)(self->segments + 1) * 5 * sizeof (gfloat));
+    if (G_UNLIKELY (self->grounds != NULL))
+        memset (self->grounds, 0, (gsize)(self->segments + 1) * 5 * sizeof (gfloat));
 }
 
 guint
@@ -410,6 +532,21 @@ lrg_rope_set_point_plane (LrgRope      *self,
         self->planes = g_new0 (gfloat, (gsize)(self->segments + 1) * 5);
     memcpy (self->planes + point * 5, plane, 4 * sizeof (gfloat));
     self->planes[point * 5 + 4] = CLAMP (holds, 0.0f, 1.0f);
+    return TRUE;
+}
+
+gboolean
+_lrg_rope_set_point_ground (LrgRope      *self,
+                            guint         point,
+                            const gfloat *plane,
+                            gfloat        holds)
+{
+    if (!self->rests || point > self->segments || !is_plane (plane) || !isfinite (plane[3]) || !isfinite (holds))
+        return FALSE;
+    if (self->grounds == NULL)
+        self->grounds = g_new0 (gfloat, (gsize)(self->segments + 1) * 5);
+    memcpy (self->grounds + point * 5, plane, 4 * sizeof (gfloat));
+    self->grounds[point * 5 + 4] = MAX (holds, 0.0f);
     return TRUE;
 }
 
