@@ -782,6 +782,8 @@ typedef struct
 	gboolean moved;          /* in this frame */
 	gboolean near;           /* what made it was near the body in this frame */
 	gdouble  pays;           /* m along which it pays them */
+	gdouble  went;           /* m further in, in this frame */
+	gdouble  stands;         /* s since it went in any faster than it creeps */
 } SoftWay;
 
 /* a body that touches a cube: the columns of its place and turn beside the 24 rows of that */
@@ -1147,6 +1149,7 @@ typedef struct
 	gdouble  wide;           /* m, the radius of that */
 	gdouble  room;           /* m of material before it */
 	gboolean inside;         /* that is in already */
+	gboolean goes;           /* and goes on: what it tears is all that holds it back, and no friction */
 	gboolean front;          /* a place at the front of what goes in; its number is in the key */
 	gdouble  given;          /* m that it gave way in this substep */
 	gdouble  owes;           /* Pa more than that, while the work of breaking the skin is paid */

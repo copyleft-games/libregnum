@@ -45,6 +45,8 @@
  * are a hundred times as stiff as what is in it, that was 0.15 m/s, for good: it never came to rest and
  * kept whatever lay on it awake.  So what is slow is worked out better; in a fall nobody sees it. */
 #define ENOUGH_CALM   (1e-9)
+#define ENOUGH_STILL  (1e-7)
+#define NEARLY_STILL  (0.03)        /* m/s: chosen, 0.1 mm to and fro in the swings of jelly */
 #define CALM          (0.25)        /* m/s, of the fastest point: slower than that; chosen */
 #define HIT_SPEED     (0.3)         /* m/s: slower ones are no blow */
 #define MOST_IN_HIT   (48u)         /* substeps of a frame with a blow */
@@ -956,7 +958,7 @@ look_at_touch (SoftTouch      *touch,
 	find_slip (touch, arms, along);
 	size = soft_length (along);
 	most = (touch->slides ? touch->slide : touch->hold) * MAX (press, 0.0);
-	pull = grip = touch->inside ? 0.0 : touch->firm;
+	pull = grip = touch->goes ? 0.0 : touch->firm;
 	touch->went = 0.0;
 	if (grip * size > most)
 	{
@@ -1052,6 +1054,13 @@ finish_touch (SoftTouch *touch)
 		touch->given += (touch->held - touch->most) / touch->firm;
 		touch->torn = touch->most * (touch->held - touch->most) / touch->firm;
 		touch->held = touch->most;
+	}
+	if (touch->goes)
+	{
+		/* nothing strains it along, and nothing rubs */
+		memset (touch->slip, 0, sizeof touch->slip);
+		touch->slides = FALSE;
+		return;
 	}
 	press = MAX (soft_dot (touch->force, touch->now), 0.0);
 	find_normal (touch);
@@ -2705,13 +2714,15 @@ run_island (gpointer data,
 
 	/* What sags under its own weight and loses little in a swing goes on for twice as long as its
 	 * material says in steps of a 240th (measured: 0.022 for jelly's 0.05; 0.044 in half of that, 0.049 in
-	 * a quarter).  Why is not known; a block of 20 kPa has nothing of it. */
+	 * a quarter).  Why is not known; a block of 20 kPa has nothing of it.  Where nobody sees it swing any
+	 * more that may be. */
 	for (i = 0; i < island->units->len && island->detail > 0.5 && self->substeps < 8u; i++)
 	{
 		const LrgSoftBody *body = g_array_index (run->units, Unit, g_array_index (island->units, guint, i)).body;
 
 		if (body != NULL && body->stuffed == NULL && body->shell <= 0.0 && body->numbers.damping < 0.15 &&
-		    body->numbers.density * soft_length (self->gravity) * (body->high[1] - body->low[1]) > SAGS * body->numbers.stiffness)
+		    body->numbers.density * soft_length (self->gravity) * (body->high[1] - body->low[1]) > SAGS * body->numbers.stiffness &&
+		    find_speed (body->v, body->n) > NEARLY_STILL)
 			n = MAX (n, 8u);
 	}
 	/* however far away: a stiff cage is no longer safe when sound goes through more than
@@ -2777,7 +2788,10 @@ run_island (gpointer data,
 		const LrgSoftBody *body = sys.units[g_array_index (island->units, guint, i)].body;
 
 		if (body != NULL && body->stuffed != NULL && body->stuffed->n_links > 0)
-			sys.enough = ENOUGH_CALM;
+			sys.enough = MIN (sys.enough, ENOUGH_CALM);
+		/* and what something stuck in, just before it lies still: its cut cubes trembled the same way */
+		else if (body != NULL && body->ways != NULL && find_speed (body->v, body->n) < NEARLY_STILL)
+			sys.enough = MIN (sys.enough, ENOUGH_STILL);
 	}
 	for (i = 0; i < island->units->len; i++)
 	{
@@ -4962,7 +4976,8 @@ rest (LrgSoftWorld *self,
 	{
 		const SoftGuest *guest = g_array_index (island->guests, SoftGuest *, i);
 
-		quiet = soft_length (guest->v) < 2.0 * QUIET_SPEED && soft_length (guest->w) < 0.1;
+		/* 3 mm/s at the side of something small and round, which is more than 0.1 rad/s */
+		quiet = soft_length (guest->v) < 2.0 * QUIET_SPEED && soft_length (guest->w) < (guest->round > 0.0 && guest->round_half <= 0.0 ? MAX (0.25 * QUIET_SPEED / guest->round, 0.1) : 0.1);
 	}
 	for (i = 0; quiet && i < island->still->len; i++)
 	{

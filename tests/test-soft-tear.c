@@ -327,6 +327,32 @@ test_through (void)
 	g_assert_cmpfloat (v[0], <, 11.9);
 }
 
+/* A ball that stuck in the jelly is held by it all round: given a turn it stops at once, and both
+ * come to rest and sleep.  Without friction in there it went on turning for minutes. */
+static void
+test_stands (void)
+{
+	const gfloat turn[3] = { 6.0f, 0.0f, 2.0f };
+	Table        table = { NULL };
+	gfloat       w[3], at[3];
+	guint        i;
+
+	drop_on_jelly (&table, "jelly", 0.02, 0.02, 2700.0, 3.0, 1.0, 3.0);
+	lrg_dynamics_world_get_position (table.physics, table.ball, at, NULL);
+	g_assert_cmpfloat (at[1], >, 0.025);
+	g_assert_true (lrg_dynamics_world_set_angular_velocity (table.physics, table.ball, turn, NULL));
+	for (i = 0; i < 30; i++)
+		soft_run (table.world, table.physics, FRAME);
+	lrg_dynamics_world_get_angular_velocity (table.physics, table.ball, w, NULL);
+	g_test_message ("half a second after a turn of %.1f rad/s it has %.3f", hypot (turn[0], turn[2]), sqrt (w[0] * w[0] + w[1] * w[1] + w[2] * w[2]));
+	g_assert_cmpfloat (sqrt (w[0] * w[0] + w[1] * w[1] + w[2] * w[2]), <, 1.5);
+	for (i = 0; i < 1200 && !lrg_soft_thing_is_asleep (LRG_SOFT_THING (table.block)); i++)
+		soft_run (table.world, table.physics, FRAME);
+	g_test_message ("asleep %.1f s later", i * FRAME);
+	g_assert_cmpuint (i, <, 1200);
+	clear_table (&table);
+}
+
 int
 main (int    argc,
       char **argv)
@@ -338,5 +364,6 @@ main (int    argc,
 	g_test_add_func ("/soft-tear/hole", test_hole);
 	g_test_add_func ("/soft-tear/beside", test_beside);
 	g_test_add_func ("/soft-tear/through", test_through);
+	g_test_add_func ("/soft-tear/stands", test_stands);
 	return g_test_run ();
 }

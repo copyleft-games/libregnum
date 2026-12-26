@@ -41,6 +41,8 @@
 #define SLOWEST        (0.05)       /* m/s: what is slower goes in where its weight takes it, if it does */
 #define LEAVES         (0.5)        /* of its radius: further from the end of its way it is out of it; chosen */
 #define NOTHING        (1.0)        /* m */
+#define STANDS         (0.1)        /* s after which what goes no further is held by friction; chosen */
+#define CRAWLS         (0.01)       /* m/s: what goes in more slowly than that stands; chosen */
 #define FORGETS        (30u)        /* frames without a touch after which it lets go of what made it */
 
 /* where the front of a ball that goes along 0, 0, 1 is asked: the middle, and two rings; and
@@ -510,6 +512,9 @@ _lrg_soft_way_set_touch (const SoftWay *way,
 	touch->a.on.cell.shares = way->front_shares + 8 * i;
 	touch->wide = way->radius;
 	touch->inside = way->age->len > 1u;
+	/* What went through lies on something else, and that holds it.  With friction here as well it
+	 * rattled between the two for good: the floor's push is worked out by others, a frame apart. */
+	touch->goes = touch->inside && (way->stands < STANDS || way->ahead < 0.5 * way->radius);
 	touch->room = way->ahead + 2.0 * way->radius;
 	touch->area = way->front_on[i] ? way->front_part[i] * G_PI * way->radius * way->radius : 0.0;
 	touch->owes = way->owes > 0.0 ? way->owes / way->pays / (G_PI * way->radius * way->radius) : 0.0;
@@ -608,6 +613,7 @@ _lrg_soft_body_go_in (LrgSoftBody *self)
 			}
 		}
 		way->moved = TRUE;
+		way->went += soft_length (step);
 		place_front (self, way);
 		for (m = i; m < j; m++)
 		{
@@ -663,6 +669,8 @@ _lrg_soft_body_tear (LrgSoftBody *self,
 		another = another || way->moved;
 		way->moved = FALSE;
 		way->alone = way->idle > 0 ? way->alone + dt : 0.0;
+		way->stands = way->went > CRAWLS * dt ? 0.0 : way->stands + dt;
+		way->went = 0.0;
 		if (!way->done && way->idle++ > FORGETS)
 		{
 			/* it is out, or was taken away */
