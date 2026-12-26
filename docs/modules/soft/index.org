@@ -82,6 +82,38 @@ coil.wire = 0.003
 pillow.material = "soft-foam"
 #+end_src
 
+=cushion3d= (=LrgCushionComponent=): a pillow, a cushion or a mattress, which is a cover with something in it.
+
+| Property | Default | |
+|----------+---------+-|
+| =shape= | =pillow= | =pillow=: two sheets sewn round their rim; =box=: with sides |
+| =size-x=, =size-y=, =size-z= | 0.6, 0.18, 0.4 | m |
+| =filling=, =mass= | =down=, 0 | what is in it, kg; 0: as much as fills it |
+| =layers= | | in place of =filling=, from below: =springs 0.15, seat-foam 0.04, wool-filling=; names with their heights in m, the one without takes what is left |
+| =spring-material=, =wire=, =coil-width=, =turns=, =springs-by-area= | =hard-steel=, 0.0019, 0.055, 5, 250 | what =springs= are |
+| =cover=, =cover-thickness=, =seam= | =cotton=, 0.0003, 0 | what it is sewn of, and N by m that its seam bears; 0: a lockstitch |
+| =held=, =cell=, =sounds= | =none=, 0, yes | as of =softbody3d=; whether it rustles, thuds and creaks |
+| =load=, =flat=, =worn=, =hole=, =weight=, =warmth=, =spilled= | | to be read: N on it, shares of its loft that are gone until it is shaken and for good, m of slits, kg, K m2/W, kg that lie about |
+
+=lrg_cushion_component_shake()=, =_rip()=, =_restuff()=, =_sew()= and =_repair()= do what they say; the signal =ripped= tells when a cover gives way by itself. What comes out of a slit is an =LrgSoftFluff=: tufts that go with the wind of [[file:../air/index.org][Air]], land, and can be gathered and put back. No gram is lost on the way.
+
+=inflatable3d= (=LrgInflatableComponent=): a ball, an air bed, a balloon.
+
+| Property | Default | |
+|----------+---------+-|
+| =shape=, =size-x= ... | =box=, 0.8, 0.18, 1.9 | =box= or =ball=, m |
+| =material=, =skin= | =soft-pvc=, 0.0004 | and its thickness in m |
+| =pressure= | 3000 | Pa above the air outside, at first |
+| =gives= | 0.1 | share by which that pressure stretches it; 0: it holds its shape, as a basketball does |
+| =skin-keeps=, =skin-eats= | 0, 0 | Pa: what a bounce loses, after Allen and Allen; 5516 and 32200 for a basketball |
+| =hole-area= | 0 | m2 |
+| =gas-density=, =drag= | 0, 0 | kg/m3 of its gas, 0: it weighs nothing; how air brakes it |
+| =gas=, =gas-mass=, =leak=, =load= | | to be read: Pa and kg in it now, m2 of all holes, N on it |
+
+=lrg_inflatable_component_inflate()=, =_puncture()=, =_patch()= and =_repair()=; the signal =burst=. How all this is worked out, from where, and what is guessed: [[file:fillings.org][fillings, covers and gas]]. =examples/cushions= shows it.
+
+A =cloth3d= joins soft things by itself: a blanket lies on the mattress below it once both say =soft=. There is no rope in levels yet; one that code makes joins by =lrg_soft_world_add_rope()=.
+
 Friction is that of the [[file:../substance/pairs.org][pair]] of both materials, where both say what they are made of; else 0.6 at rest and 0.5 sliding. From farther than =near= (10 m) of the camera a thing takes fewer steps.
 
 ** From code
@@ -125,6 +157,8 @@ In a level, =lrg_soft_world_get_for_level()= is the world that all share: what i
 | =LrgSoftRods= | many strands in flat arrays: hair guides, wires, sticks, coils | =lrg-soft-rods.h= |
 | =LrgSoftBody= | a volume with a mesh in it, with or without gas inside | =lrg-soft-body.h= |
 | =LrgSoftSpring= | a coil, leaf or torsion spring as one law between two bodies | =lrg-soft-spring.h= |
+| =LrgSoftFilling= | so many grams of down, foam or springs, how flat and how worn | =lrg-soft-filling.h= |
+| =LrgSoftFluff= | what came out of a slit, in the air and on the floor | =lrg-soft-fluff.h= |
 | =LrgSoftNet= | what the host tells its guests | =lrg-soft-net.h= |
 
 (=LrgSpring= is taken: it moves widgets.)
@@ -147,7 +181,7 @@ In a level, =lrg_soft_world_get_for_level()= is the world that all share: what i
 :END:
 - /Hair/: one =LrgSoftRods= for a head, a frame for each bone, =lrg_soft_rods_hold()= with =LRG_SOFT_HOLD_CLAMPED= for each root. Points of all strands lie one after the other in =lrg_soft_thing_get_points()=. Water goes in with =lrg_soft_rods_set_extra_mass()= and =lrg_soft_rods_set_softness()=.
 - /What hair touches/: capsules and other shapes with =lrg_soft_world_add_collider()= and =lrg_soft_world_move_collider()=, bodies with =lrg_soft_world_set_physics()=. Wind with =lrg_soft_world_set_air_func()=, or by the metre with =lrg_soft_rods_set_force()=.
-- /Cushions/: an =LrgSoftBody= from a closed mesh; covers are =LrgCloth= in contact with it.
+- /Cushions/: =lrg_soft_body_new_pillow()= or =_new_box()=, then =lrg_soft_body_add_filling()= from below and =lrg_soft_body_set_cover()=.
 
 ** Numbers
 :PROPERTIES:
@@ -162,13 +196,13 @@ In a level, =lrg_soft_world_get_for_level()= is the world that all share: what i
 - Beyond =yield-strength= a rod, a spring and a body keep what goes beyond it. A rod that is bent further than =strain-at-break=, or pulled by more than a brittle material bears, is in two.
 - A spring turns shorter under too much, gives in a little to a load that stays, and tires with each swing by =fatigue-strength= (Basquin and Miner); at 1 it snaps.
 - Foam crumples when it is pressed and comes back: what is left of a dent falls to a third in 1.5 s, a guess.
-- A soft body does not tear. The cage has a stress for each cube, so that is where it would begin; nothing is there yet.
+- A body of one solid material does not tear: its cage would have to be cut and its skin made anew. Covers rip and films burst ([[file:fillings.org][fillings]]).
 
 ** For more than one player
 :PROPERTIES:
 :CUSTOM_ID: soft-net
 :END:
-How a rod sways each player works out alone. What stays the host decides: =LrgSoftNet= tells what is bent, cut, snapped or dented and where a soft body came to rest, as bytes that the game sends. On a guest nothing stays bent and nothing snaps by itself.
+How a rod sways each player works out alone. What stays the host decides: =LrgSoftNet= tells what is bent, cut, snapped, dented, ripped, flattened or leaking and where a soft body came to rest, as bytes that the game sends. On a guest nothing stays bent and nothing snaps by itself.
 
 ** Costs
 :PROPERTIES:
@@ -226,4 +260,4 @@ Making a cushion takes 7 to 12 ms once. All that touches is one island, and an i
 :PROPERTIES:
 :CUSTOM_ID: soft-next
 :END:
-Open: tearing of soft bodies, stiffness by direction (wood, muscle), sounds, compute shaders. =cloth3d= and ropes of a level are not joined by themselves: =lrg_soft_world_add_cloth()= and =lrg_soft_world_add_rope()= do it.
+Open: tearing of bodies of one solid material, stiffness by direction (wood, muscle), sounds of rods and of =softbody3d=, compute shaders, a component for ropes.

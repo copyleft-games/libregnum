@@ -637,7 +637,8 @@ typedef struct
 typedef struct
 {
 	GPtrArray *fillings;     /* LrgSoftFilling */
-	GArray    *heights;      /* gdouble */
+	GArray    *heights;      /* gdouble: what each layer has */
+	GArray    *asked;        /* gdouble: and what it was to have; 0: what is left */
 
 	guint     *first;        /* the parts of a cube: from here to the next */
 	SoftPart  *parts;
@@ -842,9 +843,6 @@ G_GNUC_INTERNAL void     _lrg_soft_stuffed_stiffen   (LrgSoftBody    *self,
                                                       guint           cell,
                                                       gdouble         strain,
                                                       gdouble         dt);
-/* Pa by strain, whichever way it goes */
-G_GNUC_INTERNAL gdouble  _lrg_soft_stuffed_firmness  (const SoftStuffed *stuffed,
-                                                      guint           cell);
 G_GNUC_INTERNAL gdouble  _lrg_soft_stuffed_measure_energy (LrgSoftBody *self);
 /* the numbers that a cage goes by, and what each corner weighs */
 G_GNUC_INTERNAL void     _lrg_soft_stuffed_refresh   (LrgSoftBody    *self);

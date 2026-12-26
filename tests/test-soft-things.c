@@ -258,6 +258,65 @@ test_bed (void)
 	g_assert_true (lrg_soft_body_rip (lrg_inflatable_component_get_body (bed), side, 0.1, FALSE));
 }
 
+/* What falls on a mattress limply, thick and thin, comes to rest on it, and jumps no higher than
+ * it fell from: a depth that was measured in the shape at rest once threw feet out for ever. */
+static void
+test_fall (void)
+{
+	static const gchar *const beds[] = { "springs 0.15, seat-foam 0.04, wool-filling", "seat-foam 0.14, memory-foam" };
+	static const gfloat       limbs[5][5] = { { 0.12f, 0.12f, 0.1f, -0.15f, 14.0f }, { 0.12f, 0.06f, -0.15f, -0.15f, 9.0f }, { 0.07f, 0.17f, 0.1f, 0.2f, 6.0f }, { 0.05f, 0.17f, -0.1f, 0.2f, 3.5f }, { 0.04f, 0.08f, -0.25f, 0.2f, 1.0f } };
+	const gfloat              lying[4] = { 0.70710678f, 0.0f, 0.0f, 0.70710678f };
+	guint                     b, i, s;
+
+	for (b = 0; b < G_N_ELEMENTS (beds); b++)
+	{
+		g_autoptr(LrgWorld3D) world = new_world ();
+		LrgDynamicsWorld     *physics = lrg_world3d_ensure_physics (world);
+		LrgCushionComponent  *bed = lrg_cushion_component_new ();
+		LrgSoftBody          *body;
+		guint                 ids[5];
+		gdouble               moving = 0.0, strained = 0.0, highest = 0.0;
+		gfloat                low[3], high[3], at[3];
+
+		switch_on ("soft");
+		g_object_set (bed, "shape", "box", "layers", beds[b], "size-x", 0.9f, "size-y", 0.2f, "size-z", 0.9f, NULL);
+		(void) add (world, "bed", bed, lrg_mesh_renderer_component_new (), 0, 0.101, 0);
+		run (world, 0.3);
+		body = lrg_cushion_component_get_body (bed);
+		/* its layers are as high as they were to be: nothing pulls */
+		g_assert_true (lrg_soft_thing_get_bounds (LRG_SOFT_THING (body), low, high));
+		g_assert_cmpfloat_with_epsilon (high[1] - low[1], 0.2f, 0.004f);
+		for (i = 0; i < 5; i++)
+		{
+			g_autoptr(LrgPhysicsShape) shape = lrg_physics_shape_new_capsule (limbs[i][0], limbs[i][1]);
+			const gfloat               from[3] = { limbs[i][2], 0.75f, limbs[i][3] };
+
+			g_assert_true (lrg_dynamics_world_add_body (physics, shape, LRG_DYNAMICS_BODY_DYNAMIC, limbs[i][4], from, lying, &ids[i], NULL));
+		}
+		for (s = 0; s < 210; s++)
+		{
+			run (world, FRAME);
+			for (i = 0; i < 5 && s > 25; i++)
+			{
+				soft_place (physics, ids[i], at);
+				highest = MAX (highest, at[1]);
+			}
+			if (s >= 180)
+			{
+				gdouble now;
+
+				lrg_soft_thing_get_energy (LRG_SOFT_THING (body), &now, &strained);
+				moving = MAX (moving, now);
+			}
+		}
+		g_test_message ("%s: jumps to %.2f m of 0.75; %.2g J after 3 s", beds[b], highest, moving);
+		g_assert_cmpfloat (highest, <, 0.75);
+		g_assert_cmpfloat (moving, <, 0.5);
+		g_assert_true (lrg_soft_thing_get_bounds (LRG_SOFT_THING (body), low, high));
+		g_assert_cmpfloat (high[1], <, 0.23f);
+	}
+}
+
 /* A blanket of the level lies on a mattress of it, though nobody said so. */
 static void
 test_blanket (void)
@@ -567,6 +626,7 @@ main (int    argc,
 	g_test_add_func ("/soft-things/pillow", test_pillow);
 	g_test_add_func ("/soft-things/layers", test_layers);
 	g_test_add_func ("/soft-things/bed", test_bed);
+	g_test_add_func ("/soft-things/fall", test_fall);
 	g_test_add_func ("/soft-things/blanket", test_blanket);
 	g_test_add_func ("/soft-things/sound", test_sound);
 	g_test_add_func ("/soft-things/saved", test_saved);

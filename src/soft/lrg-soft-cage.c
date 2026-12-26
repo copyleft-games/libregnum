@@ -803,7 +803,7 @@ let_yield (LrgSoftBody    *self,
 			set[k] = CLAMP (set[k] + (most * whole[k] - (k == 1u ? in->sunk[cell] : 0.0) - set[k]) * (k == 1u && in->sunk[cell] > 0.0 ? MIN (now, step->h / 0.5) : now), -0.95, 5.0);
 		}
 		even = f[0] * (f[4] * f[8] - f[5] * f[7]) - f[1] * (f[3] * f[8] - f[5] * f[6]) + f[2] * (f[3] * f[7] - f[4] * f[6]);
-		much = 1.0 - even;
+		much = CLAMP (1.0 - even, -50.0, 2.0);
 		in->way[cell] = _lrg_soft_stuffed_turn (in, cell, much);
 		in->last[cell] = much;
 		_lrg_soft_stuffed_stiffen (self, cell, much + set[0] + set[1] + set[2], step->h);
@@ -874,9 +874,34 @@ _lrg_soft_body_finish (LrgSoftBody    *self,
 	}
 	if (!good)
 	{
-		memcpy (self->x, self->x1, 3 * self->n * sizeof (gdouble));
+		/* What broke was broken before it showed: as it was a step ago it would stay a wreck.
+		 * So it gets the shape back that it was made in, where it lies. */
+		gdouble was[3] = { 0.0, 0.0, 0.0 }, own[3] = { 0.0, 0.0, 0.0 }, q[4] = { 0.0, 0.0, 0.0, 1.0 };
+		const gdouble *turn = self->turn + 4 * (self->n_cells / 2u);
+
+		if (fabs (turn[0] * turn[0] + turn[1] * turn[1] + turn[2] * turn[2] + turn[3] * turn[3] - 1.0) < 1e-3)
+			memcpy (q, turn, sizeof q);
+		for (i = 0, mass = 0.0; i < self->n; i++)
+		{
+			for (k = 0; k < 3; k++)
+			{
+				was[k] += self->mass[i] * self->x1[3 * i + k];
+				own[k] += self->mass[i] * self->rest[3 * i + k];
+			}
+			mass += self->mass[i];
+		}
+		for (i = 0; i < self->n; i++)
+		{
+			gdouble off[3], at[3];
+
+			for (k = 0; k < 3; k++)
+				off[k] = self->rest[3 * i + k] - own[k] / mass;
+			soft_quat_apply (q, off, at);
+			for (k = 0; k < 3; k++)
+				self->x[3 * i + k] = at[k] + was[k] / mass;
+		}
 		memset (self->v, 0, 3 * self->n * sizeof (gdouble));
-		memcpy (self->strained, self->strained1, 24 * self->n_cells * sizeof (gfloat));
+		memset (self->strained, 0, 24 * self->n_cells * sizeof (gfloat));
 		self->fresh = TRUE;
 		return FALSE;
 	}
@@ -1098,7 +1123,7 @@ _lrg_soft_body_probe (LrgSoftBody   *self,
 		const gfloat *box = self->boxes + 6 * c;
 		gdouble       at[3] = { 0.5, 0.5, 0.5 };
 		gdouble       rest[3], way[3], normal[3];
-		gdouble       depth, size;
+		gdouble       depth, size, whole = 0.0, cofactor[9] = { 0.0 };
 		gboolean      good = TRUE;
 
 		if (p[0] < box[0] - r || p[0] > box[3] + r || p[1] < box[1] - r || p[1] > box[4] + r || p[2] < box[2] - r || p[2] > box[5] + r)
@@ -1108,7 +1133,7 @@ _lrg_soft_body_probe (LrgSoftBody   *self,
 		/* where in the cell */
 		for (i = 0; i < 6 && good; i++)
 		{
-			gdouble f[9] = { 0.0 }, off[3] = { -place[0], -place[1], -place[2] }, slopes[8][3], cofactor[9], whole, step[3];
+			gdouble f[9] = { 0.0 }, off[3] = { -place[0], -place[1], -place[2] }, slopes[8][3], step[3];
 
 			find_slopes (at, slopes);
 			for (j = 0; j < 8; j++)
@@ -1158,13 +1183,23 @@ _lrg_soft_body_probe (LrgSoftBody   *self,
 				continue;
 		}
 		depth = sample_inside (self, rest, way);
-		if (depth < -reach || (found && depth <= *out_depth))
-			continue;
 		size = soft_length (way);
 		if (size < 1e-9)
 			continue;
+		/* That was in the shape it was made in.  What is pressed to a fifth has its skin five
+		 * times as near: taken as it was, a foot in a mattress was thrown out by the whole of it,
+		 * with energy out of nothing.  A plane goes along by the inverse of how its cube is
+		 * stretched, turned over. */
 		for (k = 0; k < 3; k++)
-			normal[k] = (self->matrix[9 * c + 3 * k] * way[0] + self->matrix[9 * c + 3 * k + 1] * way[1] + self->matrix[9 * c + 3 * k + 2] * way[2]) / size;
+			normal[k] = (cofactor[3 * k] * way[0] + cofactor[3 * k + 1] * way[1] + cofactor[3 * k + 2] * way[2]) / (size * whole);
+		size = soft_length (normal);
+		if (whole <= 0.0 || size < 1e-9)
+			continue;
+		depth /= size * self->size;
+		if (depth < -reach || (found && depth <= *out_depth))
+			continue;
+		for (k = 0; k < 3; k++)
+			normal[k] /= size;
 		found = TRUE;
 		*out_depth = depth;
 		*out_cell = c;

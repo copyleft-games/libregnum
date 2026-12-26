@@ -31,6 +31,10 @@
 #define COVER_FIRM    (10.0)      /* a thread of the cover is at most so many times as firm as a cube */
 #define RUBS          (0.005)     /* s: what a thread that is stretched loses */
 #define TOUCHES       (0.6)       /* a strain from where walls touch each other: a corner of the curve */
+/* What presses a full pillow in one place presses all that is in it, for its cover cannot
+ * stretch: it bears so many times what the filling below does alone.  Fitted to a pillow of
+ * down (US 7 682 693, example C); feathers, polyester and another pillow are held against it. */
+#define HANDS_ON      (2.5f)
 #define NEWS          (0.01)      /* of loft: the curve is drawn again */
 
 /* ==== laying it out ==== */
@@ -69,6 +73,7 @@ _lrg_soft_stuffed_free (SoftStuffed *in)
 	g_ptr_array_unref (in->fillings);
 	g_ptr_array_unref (in->springs);
 	g_array_unref (in->heights);
+	g_array_unref (in->asked);
 	g_array_unref (in->rooms);
 	g_array_unref (in->holes);
 	g_clear_pointer (&in->cover, lrg_stuff_free);
@@ -88,6 +93,7 @@ ensure (LrgSoftBody *self)
 	in->fillings = g_ptr_array_new_with_free_func (g_object_unref);
 	in->springs = g_ptr_array_new_with_free_func (g_object_unref);
 	in->heights = g_array_new (FALSE, FALSE, sizeof (gdouble));
+	in->asked = g_array_new (FALSE, FALSE, sizeof (gdouble));
 	in->rooms = g_array_new (FALSE, FALSE, sizeof (gdouble));
 	in->holes = g_array_new (FALSE, FALSE, sizeof (SoftHole));
 	return in;
@@ -317,7 +323,7 @@ draw_curve (LrgSoftBody *self,
 	in->least[cell] = MAX (shape * least, 0.02 * EMPTY_FIRM);
 	in->soft[cell] = MAX (in->soft[cell], in->least[cell]);
 	for (i = 0; i < SOFT_TABLE; i++)
-		table[i] -= (gfloat) in->rest[cell];
+		table[i] = (table[i] - (gfloat) in->rest[cell]) * (in->cover != NULL && in->fillings->len == 1u && in->rest[cell] > 0.0 ? HANDS_ON : 1.0f);
 	for (i = 0; i < SOFT_TABLE; i++)
 		if (!isfinite (table[i]))
 			table[i] = 1e9f;
@@ -368,6 +374,17 @@ _lrg_soft_stuffed_ask (const SoftStuffed *in,
 			slope = steep;
 		}
 	}
+	/* Swollen it pulls at least as much as its shape is stiff, for so much is taken off for the
+	 * matrix: with less it would gain by swelling, and burst its cover by itself. */
+	if (strain < 0.0)
+	{
+		if (push > in->soft[cell] * strain)
+		{
+			push = in->soft[cell] * strain;
+			slope = in->soft[cell];
+		}
+		slope = MAX (slope, in->soft[cell]);
+	}
 	/* what comes back pushes less; what is stretched beyond its rest does not know that, or
 	 * it would gain by each swing */
 	if (push <= 0.0)
@@ -384,16 +401,6 @@ _lrg_soft_stuffed_ask (const SoftStuffed *in,
 	return ease * push;
 }
 
-gdouble
-_lrg_soft_stuffed_firmness (const SoftStuffed *in,
-                            guint              cell)
-{
-	const gfloat *table = in->table + SOFT_TABLE * cell;
-	const guint   i = (guint) CLAMP ((in->last[cell] - SOFT_TABLE_LOW) / SOFT_TABLE_STEP, 0.0, SOFT_TABLE - 1.001);
-
-	return MAX (((gdouble) table[i + 1u] - table[i]) / SOFT_TABLE_STEP, 0.0) + in->soft[cell];
-}
-
 /* What is pressed together holds its shape better: fibres that lie closer hold each other. */
 void
 _lrg_soft_stuffed_stiffen (LrgSoftBody *self,
@@ -408,7 +415,8 @@ _lrg_soft_stuffed_stiffen (LrgSoftBody *self,
 	/* of foam half as much counts: it has its least already */
 	const gdouble goal = MAX (in->least[cell], MIN (in->shape[cell], 1.0) * slope);
 
-	in->soft[cell] += (goal - in->soft[cell]) * MIN (dt / STIFFENS, 1.0);
+	/* slowly up and at once down, or it would give back more than it took */
+	in->soft[cell] += (goal - in->soft[cell]) * (goal < in->soft[cell] ? 1.0 : MIN (dt / STIFFENS, 1.0));
 	self->fill[cell] = (gfloat) (in->soft[cell] / self->numbers.stiffness * MAX (self->solid[cell], 0.02f));
 }
 
@@ -434,18 +442,18 @@ lay_out (LrgSoftBody *self)
 	/* how high each layer is: those that did not say share what is left */
 	for (i = 0; i < n_layers; i++)
 	{
-		said += g_array_index (in->heights, gdouble, i);
-		open += g_array_index (in->heights, gdouble, i) <= 0.0;
+		said += g_array_index (in->asked, gdouble, i);
+		open += g_array_index (in->asked, gdouble, i) <= 0.0;
 	}
 	g_array_set_size (in->rooms, 0);
 	edges[0] = low[1];
 	for (i = 0; i < n_layers; i++)
 	{
-		gdouble own = g_array_index (in->heights, gdouble, i);
+		gdouble own = g_array_index (in->asked, gdouble, i);
 
 		if (own <= 0.0)
 			own = MAX (high[1] - low[1] - said, 0.05 * (high[1] - low[1])) / open;
-		else if (open == 0 || said > 0.95 * (high[1] - low[1]))
+		else if (open == 0 || said > 0.9501 * (high[1] - low[1]))
 			own *= (high[1] - low[1]) * (open == 0 ? 1.0 : 0.95) / said;
 		edges[i + 1u] = edges[i] + own;
 		rooms[i] = 0.0;
@@ -1333,6 +1341,7 @@ lrg_soft_body_add_filling (LrgSoftBody    *self,
 	in = ensure (self);
 	g_ptr_array_add (in->fillings, g_object_ref (filling));
 	g_array_append_val (in->heights, height);
+	g_array_append_val (in->asked, height);
 	lay_out (self);
 	return TRUE;
 }

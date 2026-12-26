@@ -199,7 +199,7 @@ test_pillows (void)
 		{ "polyester-filling", 0.504, 0.508, 0.66, 0.196, 0.051, { 44.5, 0 }, { 0.071, 0 }, 0.015, { FALSE, FALSE }, "US 3 772 137, table 1A" },
 		{ "polyester-filling", 0.6, 0.6, 0.6, 0.1958, 0.1009, { 30.0, 100.0 }, { 0.1445, 0.088 }, 0.2, { TRUE, TRUE }, "US 7 682 693, example A" },
 		{ "feathers", 0.6, 0.6, 0.6, 0.1744, 0.1009, { 30.0, 100.0 }, { 0.0949, 0.0406 }, 0.2, { TRUE, FALSE }, "US 7 682 693, example B" },
-		{ "down", 0.6, 0.6, 0.6, 0.2079, 0.1009, { 30.0, 100.0 }, { 0.1373, 0.064 }, 0.2, { TRUE, TRUE }, "US 7 682 693, example C" }
+		{ "down", 0.6, 0.6, 0.6, 0.2079, 0.1009, { 30.0, 100.0 }, { 0.1373, 0.064 }, 0.2, { FALSE, FALSE }, "US 7 682 693, example C (what a cover hands on is fitted to it)" }
 	};
 	guint i, j;
 
@@ -229,17 +229,20 @@ test_pillows (void)
 		soft_run (world, NULL, 1.0);
 		for (j = 0; j < 2 && rows[i].load[j] > 0.0; j++)
 		{
-			gfloat push[3] = { 0.0f, 0.0f, 0.0f };
-			guint  steps;
+			gfloat  push[3] = { 0.0f, 0.0f, 0.0f };
+			gdouble seen = 0.0;
+			guint   steps;
 
-			/* down with 10 cm/s, until it is pushed as hard as that */
-			for (steps = 0; steps < 200 && push[1] < rows[i].load[j]; steps++)
+			/* Down with 5 cm/s, until it is pushed as hard as that.  A force cell shows no
+			 * single frame but what comes over a tenth of a second. */
+			for (steps = 0; steps < 400 && seen < rows[i].load[j]; steps++)
 			{
-				at -= 0.1 * FRAME;
+				at -= 0.05 * FRAME;
 				soft_matrix (0, at, 0, matrix);
 				lrg_soft_world_move_collider (world, plate, matrix);
 				lrg_soft_world_step (world, FRAME);
 				lrg_soft_world_get_collider_push (world, plate, push);
+				seen += (push[1] - seen) / 6.0;
 			}
 			{
 				const gdouble high = 1e3 * (at - 0.05), said = 1e3 * rows[i].left[j];

@@ -504,8 +504,9 @@ find_firmness (const SoftSide *side,
 		/* foam that is pressed flat is a good deal harder */
 		if (body->stuffed != NULL)
 		{
-			/* as firm as its curve is there while it is pressed: not by whether it just comes back */
-			return mass / (b * b) + _lrg_soft_stuffed_firmness (body->stuffed, side->on.cell.cell) * body->size;
+			/* The same however far it is pressed.  A touch that got a hundred times as stiff with it
+			 * threw a head off a pillow to three times the height it came from. */
+			return mass / (b * b) + body->numbers.stiffness * body->size;
 		}
 		if (body->numbers.porosity > 0.3 && body->fill[side->on.cell.cell] > 0.0f)
 			more = MAX (body->firm[side->on.cell.cell] / (body->fill[side->on.cell.cell] * body->size * body->size * body->size) - body->tame * body->lame, 0.0);
@@ -2118,6 +2119,12 @@ detect (gpointer data,
 			LrgSoftBody *body = unit->body;
 			gfloat       corners[27][3];
 			guint        n_corners = 0;
+			/* A capsule thinner than a cube is a row of balls: asked at its ends alone, its middle
+			 * slipped in between the points of the skin.  There it was pushed from both sides at
+			 * once, and a limp foot had a mattress leap about for good. */
+			const gboolean bar = lrg_physics_shape_get_kind (partner->guest->shape) == LRG_PHYSICS_SHAPE_KIND_CAPSULE &&
+			                     lrg_physics_shape_get_radius (partner->guest->shape) < body->size;
+			const guint    n_balls = bar ? (guint) CLAMP (ceil (4.0 * lrg_physics_shape_get_half_height (partner->guest->shape) / body->size), 1.0, 26.0) + 1u : 1u;
 
 			for (i = 0; i < body->n_skin; i++)
 			{
@@ -2139,16 +2146,21 @@ detect (gpointer data,
 			for (i = 0; i < 27u && lrg_physics_shape_is_convex (partner->guest->shape); i++)
 			{
 				const gfloat way[3] = { (gfloat) (i % 3u) - 1.0f, (gfloat) (i / 3u % 3u) - 1.0f, (gfloat) (i / 9u) - 1.0f };
-				const gboolean ball = lrg_physics_shape_get_kind (partner->guest->shape) == LRG_PHYSICS_SHAPE_KIND_SPHERE;
+				const gboolean ball = bar || lrg_physics_shape_get_kind (partner->guest->shape) == LRG_PHYSICS_SHAPE_KIND_SPHERE;
 				const gdouble r = ball ? lrg_physics_shape_get_radius (partner->guest->shape) : 0.0;
 				SoftTouch   touch = { 0 };
 				gfloat      at[3];
 				gdouble     local[3], p[3], normal[3], depth, on[3];
 				guint       cell;
 
-				if (ball ? i != 13u : i == 13u)
+				if (bar ? i >= n_balls : ball ? i != 13u : i == 13u)
 					continue;
-				if (ball)
+				if (bar)
+				{
+					at[0] = at[2] = 0.0f;
+					at[1] = lrg_physics_shape_get_half_height (partner->guest->shape) * (2.0f * (gfloat) i / (gfloat) (n_balls - 1u) - 1.0f);
+				}
+				else if (ball)
 					at[0] = at[1] = at[2] = 0.0f;
 				else if (!lrg_physics_shape_support (partner->guest->shape, way, at))
 					continue;
