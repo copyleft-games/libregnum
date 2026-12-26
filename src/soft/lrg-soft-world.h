@@ -27,7 +27,7 @@ G_BEGIN_DECLS
  *
  * The most parts one step is cut into.
  *
- * Since: 0.39
+ * Since: 0.40
  */
 #define LRG_SOFT_MAX_SUBSTEPS (64u)
 
@@ -49,7 +49,7 @@ typedef struct _LrgSoftReport LrgSoftReport;
  *
  * What the last step was.
  *
- * Since: 0.39
+ * Since: 0.40
  */
 struct _LrgSoftReport
 {
@@ -72,7 +72,7 @@ GType lrg_soft_report_get_type (void) G_GNUC_CONST;
  *
  * Returns: (transfer full): another one like it
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 LrgSoftReport * lrg_soft_report_copy (const LrgSoftReport *self);
@@ -81,7 +81,7 @@ LrgSoftReport * lrg_soft_report_copy (const LrgSoftReport *self);
  * lrg_soft_report_free:
  * @self: (transfer full): an #LrgSoftReport
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_soft_report_free (LrgSoftReport *self);
@@ -97,7 +97,7 @@ G_DEFINE_AUTOPTR_CLEANUP_FUNC (LrgSoftReport, lrg_soft_report_free)
  *
  * Asked once a step for each thing, on the thread that steps.
  *
- * Since: 0.39
+ * Since: 0.40
  */
 typedef void (*LrgSoftAirFunc) (const gfloat *points,
                                 gfloat       *velocities,
@@ -115,7 +115,7 @@ typedef void (*LrgSoftAirFunc) (const gfloat *points,
  *
  * Asked once for each two that touch, and again after they parted.
  *
- * Since: 0.39
+ * Since: 0.40
  */
 typedef void (*LrgSoftFrictionFunc) (LrgSoftThing *thing,
                                      LrgSoftThing *other,
@@ -133,7 +133,7 @@ typedef void (*LrgSoftFrictionFunc) (LrgSoftThing *thing,
  * stable as a feather.  The result does not depend on the number of threads.  All functions
  * belong to one thread, that of the #LrgDynamicsWorld if there is one.
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgSoftWorld, lrg_soft_world, LRG, SOFT_WORLD, GObject)
@@ -143,7 +143,7 @@ G_DECLARE_FINAL_TYPE (LrgSoftWorld, lrg_soft_world, LRG, SOFT_WORLD, GObject)
  *
  * Returns: (transfer full): empty, with 9.81 m/s2 downwards and still air
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 LrgSoftWorld * lrg_soft_world_new (void);
@@ -157,7 +157,7 @@ LrgSoftWorld * lrg_soft_world_new (void);
  * From then on it steps itself with each substep of @physics, and takes its gravity.  Bodies
  * feel what they touch.
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_soft_world_set_physics (LrgSoftWorld     *self,
@@ -170,7 +170,7 @@ void lrg_soft_world_set_physics (LrgSoftWorld     *self,
  *
  * Returns: (transfer none) (nullable): the bodies it touches
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 LrgDynamicsWorld * lrg_soft_world_get_physics (LrgSoftWorld *self);
@@ -180,7 +180,7 @@ LrgDynamicsWorld * lrg_soft_world_get_physics (LrgSoftWorld *self);
  * @self: an #LrgSoftWorld
  * @thing: (transfer none): something soft that is in no world yet
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_soft_world_add (LrgSoftWorld *self,
@@ -193,7 +193,7 @@ void lrg_soft_world_add (LrgSoftWorld *self,
  *
  * Returns: %FALSE when it was not in it
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_soft_world_remove (LrgSoftWorld *self,
@@ -205,7 +205,7 @@ gboolean lrg_soft_world_remove (LrgSoftWorld *self,
  *
  * Returns: how many are in it
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_soft_world_get_n_things (LrgSoftWorld *self);
@@ -217,7 +217,7 @@ guint lrg_soft_world_get_n_things (LrgSoftWorld *self);
  *
  * Returns: (transfer none) (nullable): that one
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 LrgSoftThing * lrg_soft_world_get_thing (LrgSoftWorld *self,
@@ -230,7 +230,7 @@ LrgSoftThing * lrg_soft_world_get_thing (LrgSoftWorld *self,
  *
  * For a world without bodies; one with bodies is stepped by them, and this does nothing.
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_soft_world_step (LrgSoftWorld *self,
@@ -243,7 +243,7 @@ void lrg_soft_world_step (LrgSoftWorld *self,
  *
  * Until there are bodies, whose gravity counts then.
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_soft_world_set_gravity (LrgSoftWorld *self,
@@ -258,7 +258,7 @@ void lrg_soft_world_set_gravity (LrgSoftWorld *self,
  * More parts keep fast swings going longer and nearer to their note.  Rounds that do not
  * suffice make things softer than their material: see #LrgSoftReport.error.
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_soft_world_set_quality (LrgSoftWorld *self,
@@ -271,7 +271,7 @@ void lrg_soft_world_set_quality (LrgSoftWorld *self,
  * @out_substeps: (out) (optional): parts of a step
  * @out_rounds: (out) (optional): the most rounds
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_soft_world_get_quality (LrgSoftWorld *self,
@@ -285,7 +285,7 @@ void lrg_soft_world_get_quality (LrgSoftWorld *self,
  *
  * It changes the time and nothing else.
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_soft_world_set_threads (LrgSoftWorld *self,
@@ -300,7 +300,7 @@ void lrg_soft_world_set_threads (LrgSoftWorld *self,
  *
  * 1, 1 and 1.5 at first.  The last is a guess.
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_soft_world_set_laws (LrgSoftWorld *self,
@@ -316,7 +316,7 @@ void lrg_soft_world_set_laws (LrgSoftWorld *self,
  *
  * For all that no #LrgSoftFrictionFunc knows better.
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_soft_world_set_friction (LrgSoftWorld *self,
@@ -330,7 +330,7 @@ void lrg_soft_world_set_friction (LrgSoftWorld *self,
  * @user_data: for @func
  * @destroy: (nullable): frees @user_data
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_soft_world_set_friction_func (LrgSoftWorld       *self,
@@ -344,7 +344,7 @@ void lrg_soft_world_set_friction_func (LrgSoftWorld       *self,
  * @density: kg/m3; 1.2 at first, 0: none
  * @wind: (array fixed-size=3) (nullable): m/s, the same everywhere; %NULL: still
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_soft_world_set_air (LrgSoftWorld *self,
@@ -358,7 +358,7 @@ void lrg_soft_world_set_air (LrgSoftWorld *self,
  * @user_data: for @func
  * @destroy: (nullable): frees @user_data
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_soft_world_set_air_func (LrgSoftWorld  *self,
@@ -377,7 +377,7 @@ void lrg_soft_world_set_air_func (LrgSoftWorld  *self,
  *
  * Returns: a number for it
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 guint lrg_soft_world_add_collider (LrgSoftWorld    *self,
@@ -392,7 +392,7 @@ guint lrg_soft_world_add_collider (LrgSoftWorld    *self,
  *
  * Returns: %FALSE when it is gone
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_soft_world_move_collider (LrgSoftWorld *self,
@@ -408,7 +408,7 @@ gboolean lrg_soft_world_move_collider (LrgSoftWorld *self,
  *
  * Returns: %FALSE when it is gone
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_soft_world_get_collider_push (LrgSoftWorld *self,
@@ -422,7 +422,7 @@ gboolean lrg_soft_world_get_collider_push (LrgSoftWorld *self,
  *
  * Returns: %FALSE when it was gone
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_soft_world_remove_collider (LrgSoftWorld *self,
@@ -435,7 +435,7 @@ gboolean lrg_soft_world_remove_collider (LrgSoftWorld *self,
  *
  * Its corners lie on soft bodies and press them.  Who steps the cloth goes on doing so.
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_soft_world_add_cloth (LrgSoftWorld *self,
@@ -448,7 +448,7 @@ void lrg_soft_world_add_cloth (LrgSoftWorld *self,
  *
  * Returns: %FALSE when it was not in it
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_soft_world_remove_cloth (LrgSoftWorld *self,
@@ -461,7 +461,7 @@ gboolean lrg_soft_world_remove_cloth (LrgSoftWorld *self,
  * @mass: kg by metre: a rope has none of its own
  * @radius: m
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_soft_world_add_rope (LrgSoftWorld *self,
@@ -476,7 +476,7 @@ void lrg_soft_world_add_rope (LrgSoftWorld *self,
  *
  * Returns: %FALSE when it was not in it
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_soft_world_remove_rope (LrgSoftWorld *self,
@@ -487,7 +487,7 @@ gboolean lrg_soft_world_remove_rope (LrgSoftWorld *self,
  * @self: an #LrgSoftWorld
  * @out_report: (out caller-allocates): what the last step was
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_soft_world_get_report (LrgSoftWorld  *self,

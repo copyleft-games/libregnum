@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: libregnum changelog
 #+created: 2026-11-07T12:00:00-05:00
-#+updated: 2026-12-26T03:36:16-05:00
+#+updated: 2026-12-26T06:11:08-05:00
 #+version: 0.1
 
 * Changelog
@@ -28,6 +28,18 @@ The annotated git tag is the release. This page is the human notes. =ROADMAP.md=
 - *Flesh* ([[file:modules/soft/flesh.org][page]], [[file:modules/soft/flesh-research.org][research]]), once =flesh= is switched on: =flesh3d= beside a person has belly, seat, thighs, calves, arms and cheeks come after the bones, as thick as people of that height and weight are there and as stiff as fat and muscle are, loose or tensed by how hard they work. They are pressed flat by floors, balls, hands and pillows, come out beside that, and a blow runs through them. Who falls falls on their flesh, whose mass is a part of the body's. Clothes and beards go along. =LrgFlesh=, =LrgFleshComponent=, =examples/flesh=.
 - *Fix*: settings of a part that were asked for before anything else had used the parts were not found.
 - *Bodies that live* ([[file:modules/physics/living.org][page]], [[file:modules/physics/living-research.org][research]]), once =living= is switched on: =living3d= beside a person, or =LrgLivingBody= on any ragdoll of a person, has muscles of limited strength by joint, angle and speed, which tire; keeps its balance by its feet alone, steps to where its weight is going, lands on bending legs, falls with its hands out and gets up again, with a help that is named and counted. A hit is three things kept apart: momentum, what fails by the bones and nerves that were hit, and what they do about it. New: =LrgLivingBody=, =LrgLivingComponent=, =lrg_physics_asset_new_for_person()=, =lrg_living_loss_of_track()=. Ragdolls are the same to the last bit without it.
+
+** 0.39.0
+:PROPERTIES:
+:CUSTOM_ID: changelog-0-39-0
+:END:
+- *The test bench for materials works beside the window* ([[file:modules/substance/bench.org::#bench-beside][page]]). Tests, the search for guesses that matter and reports are jobs now, in the panel and for =substance.test=, =substance.report=, =substance.guesses= and =substance.show=. The editor used to stand still for up to four seconds, and without a limit for one heavy test. *Stop* in the panel and =job.cancel= end them; what is out of date is dropped and worked out again; panel, project and editor may be closed at any time. The numbers are the same. The search has no limit of four seconds any more where it can run beside the window.
+- *lrg_substance_bench_set_cancellable()* and =lrg_substance_bench_is_cancelled()=: a test or a search can be stopped from any thread. The tests of the engine may run on any thread; those of a game, and its ageing laws, are still called on the main thread only.
+- =lrg_substance_part_is_on()=, =lrg_substance_part_get_factor()= and =lrg_substance_part_get_setting()= may be asked for no thing on any thread, also while the main thread switches something ([[file:modules/substance/parts.org][page]]).
+- =lrgeditorctl= waits up to 300 seconds for =substance test=, =report=, =guesses= and =show=.
+- *Fix: a library installed under a =PREFIX= of its own finds its files* ([[file:building.org::#custom-prefix][page]]), the engine's materials and the editor's themes, for programs anywhere and without =XDG_DATA_DIRS= or =LRG_MATERIAL_PATH=. The code was there; the build never told it the folder. Builds for Windows and Android look beside the program as before.
+- *Fix*: =make install= with another =PREFIX= than the last one installed a =.pc= file that named the old one.
+- =make test-install= installs into a scratch prefix and runs a program that has to find them.
 
 ** 0.38.2
 :PROPERTIES:

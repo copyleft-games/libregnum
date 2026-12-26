@@ -32,7 +32,7 @@ G_BEGIN_DECLS
  * and is shaken, wears, gets wet with a `condition3d`, rips, and loses what is in it, which
  * flies about and can be put back.
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgCushionComponent, lrg_cushion_component, LRG, CUSHION_COMPONENT, LrgComponent)
@@ -42,7 +42,7 @@ G_DECLARE_FINAL_TYPE (LrgCushionComponent, lrg_cushion_component, LRG, CUSHION_C
  *
  * Returns: (transfer full): a new component: a pillow of down
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 LrgCushionComponent * lrg_cushion_component_new (void);
@@ -53,7 +53,7 @@ LrgCushionComponent * lrg_cushion_component_new (void);
  *
  * Returns: (transfer none) (nullable): the body, %NULL until it is made
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 LrgSoftBody * lrg_cushion_component_get_body (LrgCushionComponent *self);
@@ -64,7 +64,7 @@ LrgSoftBody * lrg_cushion_component_get_body (LrgCushionComponent *self);
  *
  * Returns: (transfer none) (nullable): what came out of it; %NULL as long as nothing did
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 LrgSoftFluff * lrg_cushion_component_get_fluff (LrgCushionComponent *self);
@@ -76,7 +76,7 @@ LrgSoftFluff * lrg_cushion_component_get_fluff (LrgCushionComponent *self);
  *
  * As lrg_soft_body_shake().
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_cushion_component_shake (LrgCushionComponent *self,
@@ -92,7 +92,7 @@ void lrg_cushion_component_shake (LrgCushionComponent *self,
  *
  * Returns: %FALSE when there is nothing to rip
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_cushion_component_rip (LrgCushionComponent *self,
@@ -109,7 +109,7 @@ gboolean lrg_cushion_component_rip (LrgCushionComponent *self,
  *
  * Returns: kg that this was
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_cushion_component_restuff (LrgCushionComponent *self,
@@ -122,7 +122,7 @@ gdouble lrg_cushion_component_restuff (LrgCushionComponent *self,
  *
  * Closes its slits.
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_cushion_component_sew (LrgCushionComponent *self);
@@ -133,7 +133,7 @@ void lrg_cushion_component_sew (LrgCushionComponent *self);
  *
  * A new one in its place, as it is described; what flew about is gone.
  *
- * Since: 0.39
+ * Since: 0.40
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_cushion_component_repair (LrgCushionComponent *self);

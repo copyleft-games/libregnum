@@ -263,21 +263,57 @@ static struct
 {
 	gchar        *name;
 	LrgAgeingLaw *law;           /* nullable */
+	gboolean      of_game;       /* it may be asked on the main thread only */
 } slots[AGEING_MAX_LAWS];
 
 static guint n_slots;
 static guint generation = 1;
 
+/* Laws come and go on the main thread; a worker that ages something holds this meanwhile. */
+static GRWLock laws_lock;
+
+enum { NOT_YET, REGISTERING, REGISTERED };
+static gint begun = NOT_YET;     /* atomic */
+
+/* the laws of the engine, by whichever thread asks first */
 static void
 ensure (void)
 {
-	static gboolean begun;
+	static GRecMutex once;
 
-	if (!begun)
+	if (G_LIKELY (g_atomic_int_get (&begun) == REGISTERED))
+		return;
+	g_rec_mutex_lock (&once);
+	/* registering them comes by here again */
+	if (g_atomic_int_get (&begun) == NOT_YET)
 	{
-		begun = TRUE;
+		g_atomic_int_set (&begun, REGISTERING);
 		_lrg_ageing_register_builtins ();
+		g_atomic_int_set (&begun, REGISTERED);
 	}
+	g_rec_mutex_unlock (&once);
+}
+
+gboolean
+_lrg_ageing_laws_hold (void)
+{
+	guint i;
+
+	ensure ();
+	g_rw_lock_reader_lock (&laws_lock);
+	for (i = 0; i < n_slots; i++)
+		if (slots[i].law != NULL && slots[i].of_game)
+		{
+			g_rw_lock_reader_unlock (&laws_lock);
+			return FALSE;
+		}
+	return TRUE;
+}
+
+void
+_lrg_ageing_laws_release (void)
+{
+	g_rw_lock_reader_unlock (&laws_lock);
 }
 
 gint
@@ -327,37 +363,46 @@ _lrg_ageing_law_get_generation (void)
 gboolean
 lrg_ageing_law_register (LrgAgeingLaw *self)
 {
-	const gchar *name;
-	gint         slot;
+	g_autoptr(LrgAgeingLaw)  old = NULL;
+	const gchar             *name;
+	gint                     slot;
 
 	g_return_val_if_fail (LRG_IS_AGEING_LAW (self), FALSE);
+	ensure ();
 	name = lrg_ageing_law_get_name (self);
 	if (name == NULL || *name == '\0' || lrg_ageing_law_get_properties (self)[0] == NULL ||
 	    LRG_AGEING_LAW_GET_CLASS (self)->get_rate == NULL)
 		return FALSE;
+	g_rw_lock_writer_lock (&laws_lock);
 	slot = make_slot (name);
-	if (slot < 0)
-		return FALSE;
-	g_set_object (&slots[slot].law, self);
-	generation++;
-	return TRUE;
+	if (slot >= 0)
+	{
+		old = slots[slot].law;
+		slots[slot].law = g_object_ref (self);
+		slots[slot].of_game = g_atomic_int_get (&begun) == REGISTERED;
+		generation++;
+	}
+	g_rw_lock_writer_unlock (&laws_lock);
+	return slot >= 0;
 }
 
 gboolean
 lrg_ageing_law_unregister (const gchar *name)
 {
-	guint i;
+	g_autoptr(LrgAgeingLaw) old = NULL;
+	guint                   i;
 
 	g_return_val_if_fail (name != NULL, FALSE);
 	ensure ();
-	for (i = 0; i < n_slots; i++)
+	g_rw_lock_writer_lock (&laws_lock);
+	for (i = 0; i < n_slots && old == NULL; i++)
 		if (slots[i].law != NULL && strcmp (slots[i].name, name) == 0)
 		{
-			g_clear_object (&slots[i].law);
+			old = g_steal_pointer (&slots[i].law);
 			generation++;
-			return TRUE;
 		}
-	return FALSE;
+	g_rw_lock_writer_unlock (&laws_lock);
+	return old != NULL;
 }
 
 LrgAgeingLaw *

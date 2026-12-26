@@ -300,11 +300,25 @@ _lrg_ageing_settings_get_stamp (void)
 	return lrg_substance_parts_get_generation ();
 }
 
+void
+_lrg_ageing_settings_look (LrgAgeingSettings *self,
+                           gdouble           *out)
+{
+	const gboolean ages = lrg_ageing_settings_get (self, "decay") > 0.0;
+	guint          i;
+
+	for (i = 0; i < SET_N; i++)
+		out[i] = lrg_ageing_settings_get (self, table[i].name);
+	/* what a part that is off would do */
+	for (i = 0; i < SET_N_PARTS; i++)
+		if (!(strcmp (table[i].part, "decay") == 0 ? ages : out[SET_HEAT] > 0.0))
+			out[i] = 0.0;
+}
+
 const gdouble *
 _lrg_ageing_settings_get_values (LrgAgeingSettings *self)
 {
 	const guint generation = lrg_substance_parts_get_generation ();
-	guint       i;
 
 	if (self->asked && self->generation == generation)
 		return self->values;
@@ -312,12 +326,7 @@ _lrg_ageing_settings_get_values (LrgAgeingSettings *self)
 	self->asked = TRUE;
 	self->factor = lrg_ageing_settings_get (self, "decay");
 	self->ages = self->factor > 0.0;
-	for (i = 0; i < SET_N; i++)
-		self->values[i] = lrg_ageing_settings_get (self, table[i].name);
-	/* what a part that is off would do */
-	for (i = 0; i < SET_N_PARTS; i++)
-		if (!(strcmp (table[i].part, "decay") == 0 ? self->ages : self->values[SET_HEAT] > 0.0))
-			self->values[i] = 0.0;
+	_lrg_ageing_settings_look (self, self->values);
 	return self->values;
 }
 

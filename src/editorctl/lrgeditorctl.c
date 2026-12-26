@@ -64,7 +64,7 @@ static const GOptionEntry entries[] = {
 	  "Editor to talk to: socket path, PID, or part of the project/level path (default: $LRG_EDITOR_SOCKET, else the newest)", "SESSION" },
 	{ "output", 'o', 0, G_OPTION_ARG_STRING, &opt_output,
 	  "Output format: yaml, json, table, wide, name", "FORMAT" },
-	{ "timeout", 0, 0, G_OPTION_ARG_INT, &opt_timeout, "Seconds to wait for a reply (default 10; 300 for air info, materials, breathe, sounds, bake and show)", "SEC" },
+	{ "timeout", 0, 0, G_OPTION_ARG_INT, &opt_timeout, "Seconds to wait for a reply (default 10; 300 for air info, materials, breathe, sounds, bake and show, and for substance test, report, guesses and show)", "SEC" },
 	{ "parent", 'p', 0, G_OPTION_ARG_STRING, &opt_parent, "Parent node (create, move)", "NODE" },
 	{ "kind", 'k', 0, G_OPTION_ARG_STRING, &opt_kind,
 	  "Visual kind for create: none, primitive, mesh-asset, sprite, tilemap, light, camera, audio-emitter", "KIND" },

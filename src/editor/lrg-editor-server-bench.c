@@ -14,6 +14,7 @@
 #include <string.h>
 
 #include "lrg-editor-bench-private.h"
+#include "lrg-editor-bench-work-private.h"
 #include "lrg-editor-selection.h"
 #include "lrg-editor-server-params-private.h"
 #include "lrg-editor-server-private.h"
@@ -21,7 +22,8 @@
 #include "../substance/lrg-substance-bench-private.h"
 #include "../substance/lrg-substance-private.h"
 
-#define MOST_AT_ONCE (16u)    /* materials in one substance.test: the editor waits for them */
+#define MOST_AT_ONCE (16u)    /* materials in one substance.test */
+#define MOST_TRIES   (5u)     /* that materials may change under a question */
 
 static LrgSubstance *
 need_material (LrgEditorServer  *server,
@@ -342,141 +344,136 @@ m_tests (LrgEditorServer  *server,
 	return sp_node (o);
 }
 
-/* substance.test {test, material, against-each-other: materials with commas, points?, wav?, OPTION: ...} */
-static JsonNode *
-m_test (LrgEditorServer  *server,
-        JsonObject       *params,
-        gpointer          user_data,
-        GError          **error)
+/* ==========================================================================
+ * What takes long
+ * ========================================================================== */
+
+/* An answer that is worked out beside the window (lrg-editor-bench-work.h). */
+typedef struct
 {
-	static const gchar *const    known[] = { "test", "material", "points", "wav", NULL };
-	static const gchar *const    exts[] = { ".wav", NULL };
-	g_autoptr(LrgSubstanceBench) bench = lrg_substance_bench_new ();
-	LrgSubstanceLibrary         *library = editor_bench_library (lrg_editor_server_get_project_dir (server));
-	const gchar                 *kind;
-	const gchar                 *materials;
-	g_autofree gchar            *wav = NULL;
-	g_auto(GStrv)                names = NULL;
-	gint                         points = 60;
-	JsonObject                  *o;
-	JsonArray                   *a;
-	guint                        i;
-	guint                        k;
+	LrgSubstanceBench *bench;
+	EditorBenchTask    task;
+	gchar             *kind;          /* nullable */
+	GPtrArray         *substances;    /* LrgSubstance */
+	EditorBenchWork   *work;          /* nullable: there was no room yet */
+	guint              tries;
+	guint              points;
+	gchar             *output;        /* nullable: the report's or the sound's */
+} Question;
 
-	if (!sp_str (params, "test", TRUE, &kind, error) || !sp_str (params, "material", TRUE, &materials, error) || !sp_int (params, "points", 0, 4096, &points, error)
-	    || !sp_out_file (server, params, "wav", FALSE, exts, &wav, error) || !set_options (bench, params, known, error))
-		return NULL;
-	names = g_strsplit (materials, ",", -1);
-	if (g_strv_length (names) > MOST_AT_ONCE)
-	{
-		sp_bad (error, "material", "at most 16 names, with commas between them");
-		return NULL;
-	}
-	o = json_object_new ();
-	a = json_array_new ();
-	for (i = 0; names[i] != NULL; i++)
-	{
-		g_autoptr(GError)           local = NULL;
-		LrgSubstance               *s = lrg_substance_library_get (library, g_strstrip (names[i]), &local);
-		g_autoptr(LrgSubstanceTest) test = s != NULL ? lrg_substance_bench_run (bench, kind, s, &local) : NULL;
-		g_autoptr(GPtrArray)        curves = NULL;
-		JsonObject                 *r;
-		JsonArray                  *measured;
+static void
+question_free (gpointer data)
+{
+	Question *self = data;
 
-		if (test == NULL || (i == 0 && wav != NULL && !lrg_substance_test_save_sound (test, wav, 0.7, &local)))
+	editor_bench_work_free (self->work);
+	g_object_unref (self->bench);
+	g_free (self->kind);
+	g_ptr_array_unref (self->substances);
+	g_free (self->output);
+	g_free (self);
+}
+
+G_DEFINE_AUTOPTR_CLEANUP_FUNC (Question, question_free)
+
+static Question *
+question_new (EditorBenchTask  task,
+              const gchar     *kind)
+{
+	Question *self = g_new0 (Question, 1);
+
+	self->bench = lrg_substance_bench_new ();
+	self->task = task;
+	self->kind = g_strdup (kind);
+	self->substances = g_ptr_array_new_with_free_func (g_object_unref);
+	return self;
+}
+
+static JsonNode *
+say_tests (Question  *self,
+           GError   **error)
+{
+	JsonObject *o = json_object_new ();
+	JsonArray  *a = json_array_new ();
+	guint       i;
+	guint       k;
+
+	json_object_set_array_member (o, "results", a);
+	for (i = 0; i < self->substances->len; i++)
+	{
+		const GError      *why = NULL;
+		g_autoptr(GError)  local = NULL;
+		LrgSubstanceTest  *test = editor_bench_work_get_test (self->work, i, &why);
+		GPtrArray         *curves = editor_bench_work_get_measured (self->work, i);
+		JsonObject        *r;
+		JsonArray         *measured;
+
+		if (test == NULL || (i == 0 && self->output != NULL && !lrg_substance_test_save_sound (test, self->output, 0.7, &local)))
 		{
-			json_array_unref (a);
 			json_object_unref (o);
-			fail (error, local);
+			if (local == NULL && g_error_matches (why, G_IO_ERROR, G_IO_ERROR_CANCELLED))
+				g_set_error_literal (error, LRG_EDITOR_SERVER_ERROR, LRG_EDITOR_SERVER_ERROR_FAILED, "The test was cancelled");
+			else
+				fail (error, local != NULL ? local : why);
 			return NULL;
 		}
-		r = _lrg_substance_test_to_json (test, (guint) points);
-		curves = lrg_substance_bench_find_curves (bench, kind, s);
+		r = _lrg_substance_test_to_json (test, self->points);
 		measured = json_array_new ();
-		for (k = 0; k < curves->len; k++)
+		for (k = 0; curves != NULL && k < curves->len; k++)
 		{
-			LrgMeasuredCurve *curve = g_ptr_array_index (curves, k);
-			const gdouble     apart = lrg_substance_bench_compare (bench, test, curve);
-			JsonObject       *m = json_object_new ();
+			const EditorBenchMeasured *one = g_ptr_array_index (curves, k);
+			JsonObject                *m = json_object_new ();
 
-			json_object_set_string_member (m, "title", lrg_measured_curve_get_title (curve));
-			json_object_set_string_member (m, "source", lrg_measured_curve_get_source (curve));
-			if (isfinite (apart))
-				json_object_set_double_member (m, "off", apart);
+			json_object_set_string_member (m, "title", lrg_measured_curve_get_title (one->curve));
+			json_object_set_string_member (m, "source", lrg_measured_curve_get_source (one->curve));
+			if (isfinite (one->off))
+				json_object_set_double_member (m, "off", one->off);
 			json_array_add_object_element (measured, m);
 		}
 		json_object_set_array_member (r, "measured", measured);
 		json_array_add_object_element (a, r);
 	}
-	json_object_set_array_member (o, "results", a);
-	if (wav != NULL)
-		json_object_set_string_member (o, "wav", wav);
+	if (self->output != NULL)
+		json_object_set_string_member (o, "wav", self->output);
 	return sp_node (o);
 }
 
-/* substance.report {material, output?, OPTION: ...} */
 static JsonNode *
-m_report (LrgEditorServer  *server,
-          JsonObject       *params,
-          gpointer          user_data,
-          GError          **error)
+say_report (Question  *self,
+            GError   **error)
 {
-	static const gchar *const    known[] = { "material", "output", NULL };
-	static const gchar *const    exts[] = { ".org", ".txt", ".md", NULL };
-	g_autoptr(LrgSubstanceBench) bench = lrg_substance_bench_new ();
-	LrgSubstance                *s = need_material (server, params, "material", error);
-	g_autofree gchar            *output = NULL;
-	g_autofree gchar            *text = NULL;
-	g_autoptr(GError)            local = NULL;
-	JsonObject                  *o;
+	const gchar       *text = editor_bench_work_get_report (self->work);
+	g_autoptr(GError)  local = NULL;
+	JsonObject        *o;
 
-	if (s == NULL || !sp_out_file (server, params, "output", FALSE, exts, &output, error) || !set_options (bench, params, known, error))
+	if (text == NULL)
+	{
+		g_set_error_literal (error, LRG_EDITOR_SERVER_ERROR, LRG_EDITOR_SERVER_ERROR_FAILED, "The report was cancelled");
 		return NULL;
-	lrg_substance_bench_set_patience (bench, EDITOR_BENCH_PATIENCE);
-	text = lrg_substance_bench_report (bench, s);
-	if (output != NULL && !g_file_set_contents (output, text, -1, &local))
+	}
+	if (self->output != NULL && !g_file_set_contents (self->output, text, -1, &local))
 	{
 		fail (error, local);
 		return NULL;
 	}
 	o = json_object_new ();
-	if (output != NULL)
-		json_object_set_string_member (o, "output", output);
+	if (self->output != NULL)
+		json_object_set_string_member (o, "output", self->output);
 	else
 		json_object_set_string_member (o, "text", text);
 	return sp_node (o);
 }
 
-/* substance.guesses {material, test?} */
 static JsonNode *
-m_guesses (LrgEditorServer  *server,
-           JsonObject       *params,
-           gpointer          user_data,
-           GError          **error)
+say_guesses (Question *self)
 {
-	g_autoptr(LrgSubstanceBench) bench = lrg_substance_bench_new ();
-	LrgSubstance                *s = need_material (server, params, "material", error);
-	const gchar                 *kind = NULL;
-	g_autoptr(GPtrArray)         doubts = NULL;
-	JsonObject                  *o;
-	JsonArray                   *a;
-	guint                        i;
+	LrgSubstance *s = g_ptr_array_index (self->substances, 0);
+	gboolean      complete;
+	GPtrArray    *doubts = editor_bench_work_get_doubts (self->work, &complete);
+	JsonObject   *o = json_object_new ();
+	JsonArray    *a = json_array_new ();
+	guint         i;
 
-	if (s == NULL || !sp_str (params, "test", FALSE, &kind, error))
-		return NULL;
-	if (kind != NULL && lrg_substance_test_describe_kind (kind, NULL) == NULL)
-	{
-		g_auto(GStrv)     kinds = lrg_substance_test_list_kinds ();
-		g_autofree gchar *all = g_strjoinv (", ", kinds);
-		g_autofree gchar *one = g_strconcat ("one of ", all, NULL);
-
-		sp_bad (error, "test", one);
-		return NULL;
-	}
-	lrg_substance_bench_set_patience (bench, EDITOR_BENCH_PATIENCE);
-	doubts = lrg_substance_bench_find_doubts (bench, s, kind);
-	o = json_object_new ();
-	a = json_array_new ();
 	for (i = 0; i < doubts->len; i++)
 	{
 		const LrgSubstanceDoubt *doubt = g_ptr_array_index (doubts, i);
@@ -491,8 +488,158 @@ m_guesses (LrgEditorServer  *server,
 		json_array_add_object_element (a, r);
 	}
 	json_object_set_array_member (o, "guesses", a);
-	json_object_set_boolean_member (o, "complete", lrg_substance_bench_get_complete (bench));
+	json_object_set_boolean_member (o, "complete", complete);
 	return sp_node (o);
+}
+
+/* EditorServerTurn: looks whether it is done.  An answer is of the materials as they are
+ * when it is given: when one changed on the way it is worked out again. */
+static gboolean
+question_turn (LrgEditorServer  *server,
+               gpointer          data,
+               gboolean          wait,
+               JsonNode        **result,
+               GError          **error)
+{
+	Question *self = data;
+
+	for (;;)
+	{
+		if (self->work == NULL)
+		{
+			/* who can only wait has the window stand still, and not for ever */
+			lrg_substance_bench_set_patience (self->bench, wait ? EDITOR_BENCH_PATIENCE : INFINITY);
+			self->work = editor_bench_work_start (lrg_editor_server_get_editor (server), self->bench, self->task, self->kind,
+			                                      (LrgSubstance *const *) self->substances->pdata, self->substances->len, self->task == EDITOR_BENCH_TESTS, NULL);
+			/* others are at it: those who can wait for their turn do */
+			if (self->work == NULL && !wait)
+				return FALSE;
+			if (self->work == NULL)
+				self->work = editor_bench_work_start (NULL, self->bench, self->task, self->kind, (LrgSubstance *const *) self->substances->pdata,
+				                                      self->substances->len, self->task == EDITOR_BENCH_TESTS, NULL);
+		}
+		if (!editor_bench_work_wait (self->work, wait ? INFINITY : 0.0))
+			return FALSE;
+		if (!editor_bench_work_is_outdated (self->work))
+			break;
+		g_clear_pointer (&self->work, editor_bench_work_free);
+		if (++self->tries >= MOST_TRIES)
+		{
+			g_set_error_literal (error, LRG_EDITOR_SERVER_ERROR, LRG_EDITOR_SERVER_ERROR_FAILED, "The materials change faster than they can be tested");
+			return TRUE;
+		}
+	}
+	switch (self->task)
+	{
+	case EDITOR_BENCH_TESTS:
+		*result = say_tests (self, error);
+		break;
+	case EDITOR_BENCH_GUESSES:
+		*result = say_guesses (self);
+		break;
+	case EDITOR_BENCH_REPORT:
+	default:
+		*result = say_report (self, error);
+		break;
+	}
+	return TRUE;
+}
+
+static JsonNode *
+ask_later (LrgEditorServer  *server,
+           Question         *question,
+           GError          **error)
+{
+	return editor_server_later (server, question_turn, question, question_free, error);
+}
+
+/* substance.test {test, material, against-each-other: materials with commas, points?, wav?, OPTION: ...} */
+static JsonNode *
+m_test (LrgEditorServer  *server,
+        JsonObject       *params,
+        gpointer          user_data,
+        GError          **error)
+{
+	static const gchar *const  known[] = { "test", "material", "points", "wav", NULL };
+	static const gchar *const  exts[] = { ".wav", NULL };
+	g_autoptr(Question)        question = NULL;
+	LrgSubstanceLibrary       *library = editor_bench_library (lrg_editor_server_get_project_dir (server));
+	const gchar               *kind;
+	const gchar               *materials;
+	g_auto(GStrv)              names = NULL;
+	gint                       points = 60;
+	guint                      i;
+
+	if (!sp_str (params, "test", TRUE, &kind, error) || !sp_str (params, "material", TRUE, &materials, error) || !sp_int (params, "points", 0, 4096, &points, error))
+		return NULL;
+	question = question_new (EDITOR_BENCH_TESTS, kind);
+	question->points = (guint) points;
+	if (!sp_out_file (server, params, "wav", FALSE, exts, &question->output, error) || !set_options (question->bench, params, known, error))
+		return NULL;
+	names = g_strsplit (materials, ",", -1);
+	if (names[0] == NULL || g_strv_length (names) > MOST_AT_ONCE)
+	{
+		sp_bad (error, "material", "at most 16 names, with commas between them");
+		return NULL;
+	}
+	for (i = 0; names[i] != NULL; i++)
+	{
+		g_autoptr(GError)  local = NULL;
+		LrgSubstance      *s = lrg_substance_library_get (library, g_strstrip (names[i]), &local);
+
+		if (s == NULL)
+		{
+			fail (error, local);
+			return NULL;
+		}
+		g_ptr_array_add (question->substances, g_object_ref (s));
+	}
+	return ask_later (server, g_steal_pointer (&question), error);
+}
+
+/* substance.report {material, output?, OPTION: ...} */
+static JsonNode *
+m_report (LrgEditorServer  *server,
+          JsonObject       *params,
+          gpointer          user_data,
+          GError          **error)
+{
+	static const gchar *const  known[] = { "material", "output", NULL };
+	static const gchar *const  exts[] = { ".org", ".txt", ".md", NULL };
+	g_autoptr(Question)        question = question_new (EDITOR_BENCH_REPORT, NULL);
+	LrgSubstance              *s = need_material (server, params, "material", error);
+
+	if (s == NULL || !sp_out_file (server, params, "output", FALSE, exts, &question->output, error) || !set_options (question->bench, params, known, error))
+		return NULL;
+	g_ptr_array_add (question->substances, g_object_ref (s));
+	return ask_later (server, g_steal_pointer (&question), error);
+}
+
+/* substance.guesses {material, test?} */
+static JsonNode *
+m_guesses (LrgEditorServer  *server,
+           JsonObject       *params,
+           gpointer          user_data,
+           GError          **error)
+{
+	LrgSubstance *s = need_material (server, params, "material", error);
+	const gchar  *kind = NULL;
+	Question     *question;
+
+	if (s == NULL || !sp_str (params, "test", FALSE, &kind, error))
+		return NULL;
+	if (kind != NULL && lrg_substance_test_describe_kind (kind, NULL) == NULL)
+	{
+		g_auto(GStrv)     kinds = lrg_substance_test_list_kinds ();
+		g_autofree gchar *all = g_strjoinv (", ", kinds);
+		g_autofree gchar *one = g_strconcat ("one of ", all, NULL);
+
+		sp_bad (error, "test", one);
+		return NULL;
+	}
+	question = question_new (EDITOR_BENCH_GUESSES, kind);
+	g_ptr_array_add (question->substances, g_object_ref (s));
+	return ask_later (server, question, error);
 }
 
 /* substance.users {material} */
