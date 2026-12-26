@@ -115,6 +115,18 @@ That there is a =w'= as =turn_freely= looks for, and that Newton's method finds 
 | ... and did when it was only braked                             | False | =braked_never_rests=                          | =hold_off=, lrg-rope.c                             | real    |
 | Being moved out of something is no speed                        | Holds | =lift_is_no_speed=                            | =take_lift=                                        | no      |
 
+** What is lost becomes warmth (=Heat.lean=)
+| In words                                                        |       | Theorem                                       | C function                                         | C       |
+|-----------------------------------------------------------------+-------+-----------------------------------------------+----------------------------------------------------+---------|
+| What pieces hold and what went into the air is what was given   | Holds | =heat_books_balance=, =move_balances=         | =_lrg_soft_heat_advance=, lrg-soft-heat.c          | real    |
+| Two pieces come nearer in warmth and never pass each other      | Holds | =exchange_fades=, =exchange_stays_between=    | =exchange=                                         | real    |
+| The air takes no more than all of it                            | Holds | =air_never_overshoots=                        | =_lrg_soft_heat_advance=                           | real    |
+| An impulse works by the mean of the speeds before and after     | Holds | =impulse_works_by_the_mean=, =resting_loses_nothing= | =count_losses=, lrg-dynamics.c              | real    |
+| Counted from the speed its weight gave it, what rests gets warm | Holds | =counted_from_the_fall=                       | what =count_losses= does not do                    | no      |
+| Two that rub get all of it between them                         | Holds | =rubbing_is_shared=                           | =count_losses=, =_lrg_soft_heat_rub=               | real    |
+
+These say that no joule goes missing between the books and the pieces. They do not say that the right joules come in: that is what the ledger measures, and it says how many are missing.
+
 * The one that mattered most
 Soft things went by differences of two steps. A weight that met a touch when a step began left it with 5/4 - 9 / (4 (1 + k)) of the speed it came with, k the firmness of the touch times b^2 by its mass: more than it brought from k = 8 on, and =FIRM= makes k 30 at least against something that does not move. In the solver a stiff rod left the floor with 1.25 times its speed. Now they go one step back wherever something touches, and that form is proved never to do so.
 
