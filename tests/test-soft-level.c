@@ -366,6 +366,71 @@ test_cushion (void)
 	g_assert_cmpfloat_with_epsilon (high[1], 1.2, 0.01);
 }
 
+/* What is made in code goes into the world the components share, and materials without a name
+ * and new ones in the place of old ones work for all three. */
+static void
+test_shared (void)
+{
+	g_autoptr(LrgWorld3D)    world = new_world ();
+	g_autoptr(LrgStuff)      jelly = soft_stuff (1000.0, 3e4, 0.45, 0.2);
+	g_autoptr(LrgStuff)      brass = soft_stuff (8500.0, 1e11, 0.34, 0.01);
+	g_autoptr(LrgSoftBody)   ball = lrg_soft_body_new_ball (jelly, 0.05, 0.0);
+	g_autoptr(LrgSoftReport) kept = NULL;
+	LrgSoftBodyComponent    *body = lrg_soft_body_component_new ();
+	LrgSpringComponent      *spring = lrg_spring_component_new ();
+	LrgEntity3D             *crate, *block;
+	LrgSoftWorld            *shared;
+	LrgSoftReport            report;
+	LrgSoftBody             *first;
+	gfloat                   rate[2], m[16];
+
+	switch_on ("soft");
+	shared = lrg_soft_world_get_for_level (world);
+	g_assert_true (shared == lrg_soft_world_get_for_level (world));
+	g_assert_true (lrg_soft_world_get_physics (shared) == lrg_world3d_get_physics (world));
+	(void) add_box (world, "floor", 0.0, 5.0, 0.5, 5.0, 0.0, -0.5, 0.0);
+	block = add_part (world, NULL, "block", body, 0.0, 0.1, 0.0);
+	g_object_set (body, "size-x", 0.4f, "size-y", 0.2f, "size-z", 0.4f, NULL);
+	lrg_soft_body_component_set_stuff (body, jelly);
+	crate = add_box (world, "crate", 2.0, 0.1, 0.1, 0.1, 2.0, 0.4, 0.0);
+	(void) add_part (world, crate, "spring", spring, 0.0, -0.1, 0.0);
+	g_object_set (spring, "to-x", 2.0f, "to-y", 0.0f, "guided", TRUE, NULL);
+	run (world, 0.2);
+	g_object_get (spring, "rate", &rate[0], NULL);
+	lrg_spring_component_set_stuff (spring, brass);
+	soft_matrix (0.0, 0.4, 0.0, m);
+	lrg_soft_body_place (ball, m);
+	lrg_soft_world_add (shared, LRG_SOFT_THING (ball));
+	g_assert_cmpuint (lrg_soft_world_get_n_things (shared), ==, 2);
+	run (world, 2.0);
+	g_object_get (spring, "rate", &rate[1], NULL);
+	g_assert_cmpfloat (rate[1], <, 0.7f * rate[0]);
+	/* it fell on the block, and lies there */
+	lrg_soft_body_get_place (ball, m);
+	g_assert_cmpfloat (m[13], >, 0.2f);
+	g_assert_cmpfloat (m[13], <, 0.26f);
+	lrg_soft_world_get_report (shared, &report);
+	kept = lrg_soft_report_copy (&report);
+	g_assert_cmpuint (kept->n_touches, ==, report.n_touches);
+	first = lrg_soft_body_component_get_body (body);
+	g_assert_nonnull (first);
+	g_object_add_weak_pointer (G_OBJECT (first), (gpointer *) &first);
+	lrg_soft_body_component_repair (body);
+	g_assert_null (first);
+	lrg_spring_component_repair (spring);
+	g_assert_null (lrg_spring_component_get_spring (spring));
+	run (world, 0.1);
+	g_assert_nonnull (lrg_soft_body_component_get_body (body));
+	g_assert_nonnull (lrg_spring_component_get_spring (spring));
+	/* switched off at work, all of it is gone; the ball is the game's */
+	switch_on ("");
+	run (world, 0.1);
+	g_assert_null (lrg_soft_body_component_get_body (body));
+	g_assert_null (lrg_spring_component_get_spring (spring));
+	g_assert_cmpuint (lrg_soft_world_get_n_things (shared), ==, 1);
+	g_assert_cmpfloat (height_of (block), >, 0.0);
+}
+
 /* The mesh of the renderer, with what else it has; one with a hole is refused, once. */
 static void
 test_mesh (void)
@@ -701,6 +766,7 @@ main (int    argc,
 	g_test_add_func ("/soft-level/tuft", test_tuft);
 	g_test_add_func ("/soft-level/spring", test_spring);
 	g_test_add_func ("/soft-level/cushion", test_cushion);
+	g_test_add_func ("/soft-level/shared", test_shared);
 	g_test_add_func ("/soft-level/mesh", test_mesh);
 	g_test_add_func ("/soft-level/friction", test_friction);
 	g_test_add_func ("/soft-level/saved", test_saved);
