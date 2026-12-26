@@ -132,7 +132,7 @@ LrgSubstanceTest * lrg_substance_bench_run (LrgSubstanceBench  *self,
  * A bench is for one thread at a time.  The tests of the engine may run on any thread;
  * those a game has registered may not.
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_substance_bench_set_cancellable (LrgSubstanceBench *self,
@@ -147,7 +147,7 @@ void lrg_substance_bench_set_cancellable (LrgSubstanceBench *self,
  *
  * Returns: whether nobody waits for the result any more
  *
- * Since: 0.38
+ * Since: 0.39
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_substance_bench_is_cancelled (LrgSubstanceBench *self);
