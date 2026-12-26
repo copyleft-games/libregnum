@@ -1135,7 +1135,7 @@ on_preset (LrgComboBox *box,
 	if (self->syncing || lrg_combo_box_get_selected (box) < 1)
 		return;
 	if (!lrg_editor_bench_panel_use_preset (self, lrg_combo_box_get_selected_text (box), &error))
-		tell (self, error);
+		tell_error (self, error);
 }
 
 static void
