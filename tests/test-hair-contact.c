@@ -402,8 +402,9 @@ test_floor (void)
 	steps (&h, 90);
 	look (&h, in_block, NULL, &under, &rest);
 	say ("a floor of triangles", &rest, &fast);
-	g_assert_cmpfloat (rest.worst, <, 2.0);
-	/* a single strand far from all guides may get through for a moment */
+	/* a single strand that follows, far from all guides, may be in it */
+	g_assert_cmpfloat (rest.share, <, 0.05);
+	g_assert_cmpfloat (rest.worst, <, 15.0);
 	g_assert_cmpfloat (fast.share, <, 0.2);
 	free_head (&h);
 }
@@ -854,6 +855,101 @@ test_other_hand (void)
 	free_who (&other);
 }
 
+/* how fast the tips of the guides go beside their roots, m/s: the mean of them all, and how many of them in 100
+ * are faster than 50 cm/s, over @n steps */
+static void
+restless (Head    *h,
+          guint    n,
+          gdouble *out_mean,
+          gdouble *out_jump)
+{
+	LrgSoftRods        *rods = lrg_groom_motion_get_rods (h->motion);
+	const guint         strands = lrg_soft_rods_get_n_strands (rods);
+	g_autofree gfloat  *before = g_new0 (gfloat, (gsize) strands * 3);
+	guint               i, k, jumps = 0;
+	gdouble             sum = 0.0;
+
+	for (k = 0; k <= n; k++)
+	{
+		const gfloat *points;
+
+		if (k > 0)
+			lrg_world3d_step (h->world, STEP);
+		rods = lrg_groom_motion_get_rods (h->motion);
+		points = lrg_soft_thing_get_points (LRG_SOFT_THING (rods), NULL);
+		for (i = 0; i < strands; i++)
+		{
+			const gfloat *p;
+			gfloat        d[3], fast;
+			guint         first, many, c;
+
+			if (!lrg_soft_rods_get_strand (rods, i, &first, &many))
+				continue;
+			p = points + 3 * (gsize) first;
+			for (c = 0; c < 3; c++)
+			{
+				const gfloat now = p[3 * (many - 1u) + c] - p[c];
+
+				d[c] = now - before[3 * i + c];
+				before[3 * i + c] = now;
+			}
+			fast = sqrtf (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) / STEP;
+			if (k == 0)
+				continue;
+			sum += fast;
+			jumps += fast > 0.5f;
+		}
+	}
+	*out_mean = sum / (gdouble) (n * strands);
+	*out_jump = 100.0 * jumps / (gdouble) (n * strands);
+}
+
+/* Hair that lies in a collar comes to rest: it is not thrown to and fro between the two sides
+ * of it for good. */
+static void
+test_still (void)
+{
+	g_autofree gchar     *from = g_test_build_filename (G_TEST_DIST, "..", "examples", "data", "coat-water", "kim.person.yaml", NULL);
+	g_autoptr(LrgWorld3D) world = lrg_world3d_new ();
+	LrgPersonComponent   *person = lrg_person_component_new (from);
+	g_autoptr(LrgEntity3D) entity = lrg_entity3d_new ();
+	g_autoptr(GPtrArray)  children = NULL;
+	Head                  h;
+	const gfloat          up[3] = { 0.0f, 1.0f, 0.0f };
+	gdouble               mean, jump;
+	guint                 i;
+
+	memset (&h, 0, sizeof h);
+	h.world = world;
+	lrg_substance_parts_set (lrg_substance_parts_get_default (), "strands", LRG_SUBSTANCE_SWITCH_ON);
+	lrg_world3d_ensure_physics (world);
+	g_object_set (person, "wait", TRUE, NULL);
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (person));
+	lrg_world3d_add_entity (world, entity);
+	for (i = 0; i < 264; i++)
+	{
+		const gfloat t = CLAMP (((gfloat) i - 60.0f) / 24.0f, 0.0f, 1.0f);
+		gfloat       q[4];
+
+		lrg_math3d_quat_from_axis_angle (up, 1.22f * t * t * (3.0f - 2.0f * t), q);
+		lrg_entity3d_set_rotation (entity, q);
+		lrg_world3d_step (world, STEP);
+	}
+	children = lrg_entity3d_get_children (entity);
+	for (i = 0; i < children->len && h.motion == NULL; i++)
+	{
+		LrgComponent *fur = lrg_entity3d_get_component (g_ptr_array_index (children, i), LRG_TYPE_GROOM_COMPONENT);
+
+		if (fur != NULL)
+			h.motion = lrg_groom_component_get_motion (LRG_GROOM_COMPONENT (fur));
+	}
+	g_assert_nonnull (h.motion);
+	restless (&h, 60, &mean, &jump);
+	g_test_message ("three seconds after a turn, hair in a collar: tips go at %.0f mm/s in the mean, %.2f %% of them jump", 1000.0 * mean, jump);
+	g_assert_cmpfloat (mean, <, 0.025);
+	g_assert_cmpfloat (jump, <, 0.2);
+}
+
 /* long hair on the shirt, when they turn */
 static void
 test_clothes (void)
@@ -902,6 +998,7 @@ main (int    argc,
 	g_test_add_func ("/hair-contact/rope", test_rope);
 	g_test_add_func ("/hair-contact/other-hair", test_other_hair);
 	g_test_add_func ("/hair-contact/clothes", test_clothes);
+	g_test_add_func ("/hair-contact/still", test_still);
 	g_test_add_func ("/hair-contact/own-hand", test_own_hand);
 	g_test_add_func ("/hair-contact/other-hand", test_other_hand);
 	return g_test_run ();

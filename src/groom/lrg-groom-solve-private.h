@@ -136,6 +136,7 @@ typedef struct
 	gfloat      low[3];     /* of all, with their reach */
 	gfloat      high[3];
 	guint       turn;       /* how often it was asked */
+	GroomV3    *last;       /* the way out of the nearest thing in the step before, or nothing */
 	guint       per;        /* of these belong to one strand, one after the other */
 } GroomSpots;
 

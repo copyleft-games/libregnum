@@ -24,6 +24,8 @@
 #include "../core/lrg-math3d.h"
 
 #define PARTNERS  (4u)        /* strands round a node that rub on it */
+#define COMES_OUT (0.05f)     /* m/s, out of what it began a step in: a guess */
+#define CAUGHT    (2u)        /* of a place that is in something */
 #define WEDGED    (6u)        /* more turns of contact and length for a strand that is too long */
 #define PAIRED    (2u)        /* steps for which it is good who is beside whom */
 #define CELLS     (4096u)     /* of the table of places; a power of two */
@@ -77,6 +79,7 @@ _lrg_groom_spots_clear (GroomSpots *spots)
 	g_free (spots->touches);
 	g_free (spots->over);
 	g_free (spots->many);
+	g_free (spots->last);
 	memset (spots, 0, sizeof *spots);
 }
 
@@ -636,12 +639,15 @@ _lrg_groom_solve_ask (GroomSolve       *self,
 		spots->touches = g_new0 (GroomTouch, (gsize) spots->n * GROOM_TOUCHES);
 		spots->over = g_new0 (gfloat, (gsize) spots->n * GROOM_TOUCHES);
 		spots->many = g_new0 (guint8, spots->n);
+		spots->last = g_new0 (GroomV3, spots->n);
 	}
 	for (k = 0; k < 3; k++)
 	{
 		spots->low[k] = G_MAXFLOAT;
 		spots->high[k] = -G_MAXFLOAT;
 	}
+	for (i = 0; i < spots->n; i++)
+		spots->last[i] = spots->many[i] > 0 ? spots->touches[(gsize) i * GROOM_TOUCHES].normal : gv (0.0f, 0.0f, 0.0f);
 	memset (spots->many, 0, spots->n);
 	spots->turn++;
 	for (i = 0; i < self->n; i++)
@@ -676,6 +682,7 @@ _lrg_groom_solve_ask (GroomSolve       *self,
 
 typedef struct
 {
+	gfloat     all;          /* s, of the whole step */
 	GroomFrame frame;        /* of the skin at the end of this part, from the origin */
 	GroomFrame before;
 	GroomQ     by;           /* turned since */
@@ -976,7 +983,7 @@ touch_all (GroomSolve        *self,
 		if (self->bound[a] >= 1.0f && self->bound[b] >= 1.0f)
 			continue;
 		/* a place beside one that was moved may be in something now, too */
-		if (!rubs && !met[i] && !met[i - 1] && !met[i + 1])
+		if (!rubs && !met[i] && !met[i - 1] && !(i + 2u < 2u * nodes && met[i + 1]))
 			continue;
 		if (rubs)
 			met[i] = FALSE;
@@ -998,14 +1005,38 @@ touch_all (GroomSolve        *self,
 			}
 			else
 				deep = above - gv_dot (gv_sub (p, at), n);
+			/* One that was in it, or nearer than it should be, when the step began comes out at its
+			 * leisure, however often it is asked: thrown out at once, what is caught at a collar
+			 * would never come to rest.  What only now runs into it is stopped at once. */
+			{
+				const GroomV3 start = gv_load (spots->from + 3 * (gsize) spot);
+				const GroomV3 then = gv_mad (touch->at, touch->velocity, -part->all);
+				const gfloat  began = touch->radius > 0.0f ?
+				                      gv_len (gv_sub (start, gv_mad (then, touch->normal, -touch->radius))) - touch->radius :
+				                      gv_dot (gv_sub (start, then), touch->normal);
+
+				/* It lies across an edge, and what was the way out a step ago is the way in now:
+				 * until that is settled it goes nowhere but along. */
+				if (began < 0.0f && gv_dot (touch->normal, spots->last[spot]) < 0.0f)
+				{
+					met[i] = CAUGHT;
+					if (rubs)
+					{
+						slid = gv_sub (gv_mad (was, touch->velocity, part->h), p);
+						p = gv_add (p, slid);
+						shift_spot (self, self->x, a, b, slid);
+					}
+					continue;
+				}
+				if (began < 0.0f)
+					met[i] = CAUGHT;
+				deep -= MAX (above - began - COMES_OUT * (part->all - part->left), 0.0f);
+			}
 			if (!(deep > 0.0f))
 				continue;
 			self->deepest = MAX (self->deepest, deep);
-			met[i] = TRUE;
+			met[i] = MAX (met[i], TRUE);
 			pressed = gv_add (pressed, n);
-			if (rubs && spots->over[(gsize) spot * GROOM_TOUCHES + t] < 0.0f)
-				/* one that began in it comes out in a few parts, not at once */
-				deep = MIN (deep, MAX (3.0f * part->h, 0.25f * deep));
 			p = gv_mad (p, n, deep);
 			shift_spot (self, self->x, a, b, gv_scale (n, deep));
 			/* what stops it is a push; what only takes it out of there is no speed */
@@ -1040,7 +1071,7 @@ touch_all (GroomSolve        *self,
 			deep = keep - skin[3] * part->frame.scale;
 			if (!(deep > 0.0f))
 				continue;
-			met[i] = TRUE;
+			met[i] = MAX (met[i], TRUE);
 			n = gq_turn (part->frame.turn, gv_unit_or (gv_load (skin), gv (0.0f, 1.0f, 0.0f)));
 			if (rubs && gv_dot (pressed, n) < -0.3f)
 			{
@@ -1194,6 +1225,7 @@ _lrg_groom_solve_step (GroomSolve        *self,
 		}
 	part.h = dt / (gfloat) parts;
 	part.down = down;
+	part.all = dt;
 	part.before = from;
 	self->deepest = 0.0f;
 	for (s = 0; s < parts; s++)
@@ -1250,6 +1282,14 @@ _lrg_groom_solve_step (GroomSolve        *self,
 				continue;
 			}
 			self->v[a] = gv_scale (gv_sub (self->x[a], self->was[a]), 1.0f / part.h);
+			/* what is caught gets no swing from being let out: it goes with the head */
+			{
+				const guint8 *at = met + (a / self->m) * per + 2u * (a % self->m);
+				const guint   j_own = (guint) (a % self->m);
+
+				if (j_own > 0 && (at[0] == CAUGHT || at[-1] == CAUGHT || (j_own + 1u < self->many[a / self->m] && at[1] == CAUGHT)))
+					self->v[a] = gv_scale (gv_sub (gv_add (part.frame.at, gq_turn (part.by, gv_sub (self->x[a], part.before.at))), self->x[a]), 1.0f / part.h);
+			}
 			fast = gv_dot (self->v[a], self->v[a]);
 			if (!isfinite (fast))
 			{

@@ -742,7 +742,7 @@ run_hand (Stage *stage)
 		(void) lrg_person_component_reach (person_of (who[1]), "hand.R", hand, 0.4f);
 		hush (stage);
 		say (stage, 0, "The hand of somebody else");
-		say (stage, 1, "still wrong: 6 of 100 strands go through the hand at rest (32 before), 12 as it moves (44); fingers do not close on hair");
+		say (stage, 1, "still wrong: 5 of 100 strands go through the hand at rest (32 before), 15 as it moves (44); fingers do not close on hair");
 		show (stage);
 	}
 }
