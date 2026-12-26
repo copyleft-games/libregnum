@@ -9,6 +9,8 @@
  */
 
 #include "lrg-build-scene.h"
+#include "lrg-living-scene.h"
+#include "lrg-test-substances.h"
 
 static const Build mean = { "1.76 m, 75 kg", 1.76, 75.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0.0, FALSE };
 static const Build stout = { "1.55 m, 95 kg", 1.55, 95.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0.0, FALSE };
@@ -494,6 +496,88 @@ test_limbs (void)
 	}
 }
 
+/* m over the floor of the balance point of somebody in a level as physics gets them, with something
+ * of steel at @at of theirs; its kg into @kg */
+static gdouble
+with_something (const gfloat *at,
+                gfloat        body_mass,
+                gfloat        belly,
+                gdouble      *kg)
+{
+	gchar                        *dir = living_write_person ();
+	g_autofree gchar             *path = g_build_filename (dir, "p.person.yaml", NULL);
+	g_autoptr(LrgDynamicsWorld)   physics = lrg_dynamics_world_new ();
+	g_autoptr(LrgWorld3D)         world = lrg_world3d_new ();
+	g_autoptr(LrgEntity3D)        entity = lrg_entity3d_new ();
+	g_autoptr(LrgPersonComponent) person = lrg_person_component_new (path);
+	g_autoptr(LrgLivingComponent) living = lrg_living_component_new ();
+	const gfloat                  gravity[3] = { 0.0f, (gfloat) -G, 0.0f };
+	gfloat                        center[3];
+	gfloat                        is;
+
+	lrg_dynamics_world_set_gravity (physics, gravity, NULL);
+	(void) living_ground (physics);
+	lrg_world3d_set_physics (world, physics);
+	lrg_substance_parts_set (lrg_substance_parts_get_default (), "living", LRG_SUBSTANCE_SWITCH_ON);
+	lrg_substance_parts_set (lrg_substance_parts_get_default (), "weight", LRG_SUBSTANCE_SWITCH_ON);
+	g_object_set (person, "body-mass", body_mass, "belly", belly, "hips", 1.0f, "shoulders", 1.0f, "muscle", 0.0f, "wait", TRUE, NULL);
+	g_object_get (person, "belly", &is, NULL);
+	g_assert_cmpfloat (is, ==, belly);
+	g_object_set (living, "female", 0.0f, NULL);
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (person));
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (living));
+	if (at != NULL)
+	{
+		g_autoptr(LrgEntity3D)              thing = lrg_entity3d_new ();
+		g_autoptr(LrgColliderComponent3D)   seen = lrg_collider_component3d_new_box (0.06f, 0.06f, 0.06f);
+		g_autoptr(LrgWeightComponent)       weight = lrg_weight_component_new ("steel");
+
+		lrg_entity3d_set_position (thing, at);
+		lrg_entity3d_add_component (thing, LRG_COMPONENT (seen));
+		lrg_entity3d_add_component (thing, LRG_COMPONENT (weight));
+		lrg_entity3d_add_child (entity, thing);
+		lrg_world3d_add_entity (world, entity);
+		*kg = lrg_weight_component_get_mass (weight);
+	}
+	else
+		lrg_world3d_add_entity (world, entity);
+	lrg_world3d_step (world, 1.0f / 60.0f);
+	g_assert_true (lrg_living_component_wake (living));
+	lrg_living_body_get_balance (lrg_living_component_get_body (living), center, NULL, NULL);
+	living_remove_person (dir);
+	return center[1];
+}
+
+/* What they wear or hold up is in the balance point where it is, and what says nothing of where
+ * is on the back, at the height of the chest. */
+static void
+test_things_worn (void)
+{
+	static const struct { const gchar *name; gfloat at[3]; } things[] = {
+		{ "a helmet", { 0.0f, 1.72f, 0.0f } }, { "held up", { 0.10f, 2.0f, 0.0f } }, { "at the ankle", { 0.0f, 0.15f, 0.10f } }, { "nowhere", { 0.0f, 0.0f, 0.0f } }
+	};
+	gdouble own, kg = 0.0;
+	guint   i;
+
+	test_substances_use ();
+	own = with_something (NULL, 75.0f, 1.0f, NULL);
+	for (i = 0; i < G_N_ELEMENTS (things); i++)
+	{
+		const gdouble with = with_something (things[i].at, 75.0f, 1.0f, &kg);
+		const gdouble high = i < 3 ? things[i].at[1] : 1.31;
+		const gdouble wants = (75.0 * own + kg * high) / (75.0 + kg);
+
+		g_test_message ("%.1f kg %s: balance point %.3f m, by the lever %.3f, without %.3f", kg, things[i].name, with, wants, own);
+		g_assert_cmpfloat (kg, >, 3.0);
+		g_assert_cmpfloat_with_epsilon (with, wants, 0.02);
+	}
+	/* a heavier one, and where that sits, get here from a level */
+	g_assert_cmpfloat (fabs (with_something (NULL, 110.0f, 1.0f, NULL) - own), <, 0.04);
+	g_assert_cmpfloat (with_something (NULL, 110.0f, 4.0f, NULL), >, with_something (NULL, 110.0f, 1.0f, NULL));
+	lrg_substance_parts_set (lrg_substance_parts_get_default (), "living", LRG_SUBSTANCE_SWITCH_OFF);
+	lrg_substance_parts_set (lrg_substance_parts_get_default (), "weight", LRG_SUBSTANCE_SWITCH_OFF);
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -510,5 +594,6 @@ main (int   argc,
 	g_test_add_func ("/living-build/books-in-the-air", test_books_in_the_air);
 	g_test_add_func ("/living-build/books-on-ice", test_books_on_ice);
 	g_test_add_func ("/living-build/limbs", test_limbs);
+	g_test_add_func ("/living-build/things-worn", test_things_worn);
 	return g_test_run ();
 }

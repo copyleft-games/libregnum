@@ -332,7 +332,8 @@ put_on_things (LrgLivingComponent *self,
 		gfloat            far;
 		guint             id = LRG_PHYSICS_NO_BODY;
 
-		if (!(load > 0.0f) || !has_place (child))
+		/* what is a body of its own hangs on them by its own weight */
+		if (!(load > 0.0f) || !has_place (child) || lrg_entity3d_get_component (child, LRG_TYPE_RIGID_BODY_COMPONENT) != NULL)
 			continue;
 		lrg_entity3d_get_world_position (child, at);
 		for (p = 0; p < n; p++)
