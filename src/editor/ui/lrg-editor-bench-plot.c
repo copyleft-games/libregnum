@@ -16,7 +16,7 @@
 #include <math.h>
 #include <string.h>
 
-#include "lrg-editor-bench-plot.h"
+#include "lrg-editor-bench-plot-private.h"
 #include "../../lrg-enums.h"
 #include "../../paint/lrg-paint-list.h"
 #include "../../substance/lrg-substance-bench-private.h"

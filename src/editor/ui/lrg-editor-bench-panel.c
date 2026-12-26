@@ -32,7 +32,7 @@
 #define LRG_EDITOR_PANEL_INTERNAL
 #include "lrg-editor-bench-panel.h"
 #include "lrg-editor-app-private.h"
-#include "lrg-editor-bench-plot.h"
+#include "lrg-editor-bench-plot-private.h"
 #include "lrg-editor-console-panel.h"
 #include "../lrg-editor-bench-private.h"
 #include "../lrg-editor-server-params-private.h"
@@ -172,6 +172,7 @@ struct _LrgEditorBenchPanel
 	GPtrArray           *doubts;          /* LrgSubstanceDoubt, of @doubts_of */
 	gchar               *doubts_of;
 	guint                doubts_at;       /* the change of the library they are from */
+	gboolean             doubts_cut;      /* there was no time to look at all of them */
 	gchar               *held_value;      /* what the preview has, to be written; nullable */
 	gdouble              held_for;        /* s since it changed */
 	gboolean             held_down;       /* a point of the curve is under the pointer */
@@ -351,6 +352,17 @@ drop_preview (LrgEditorBenchPanel *self)
 	self->held_down = FALSE;
 }
 
+static void write_held (LrgEditorBenchPanel *self);
+
+/* Another value or material is looked at from here on.  What the slider or a point of the
+ * curve has set is written first: it would be a moment later anyway. */
+static void
+leave_value (LrgEditorBenchPanel *self)
+{
+	write_held (self);
+	drop_preview (self);
+}
+
 static void
 on_library_changed (LrgEditorBenchPanel *self)
 {
@@ -422,6 +434,7 @@ follow_project (LrgEditorBenchPanel *self)
 		g_signal_connect_object (self->library, "problem", G_CALLBACK (on_problem), self, G_CONNECT_SWAPPED);
 		lrg_substance_library_set_watching (self->library, TRUE);
 		self->bench = lrg_substance_bench_new ();
+		lrg_substance_bench_set_patience (self->bench, EDITOR_BENCH_PATIENCE);
 		self->kind = g_strdup ("bend");
 		self->slots[0].name = g_strdup ("window-glass");
 		if (lrg_substance_library_get (self->library, "window-glass", NULL) == NULL)
@@ -467,7 +480,7 @@ put_at (LrgEditorBenchPanel *self,
         guint                slot,
         const gchar         *name)
 {
-	drop_preview (self);
+	leave_value (self);
 	g_clear_pointer (&self->refused, g_free);
 	g_set_str (&self->slots[slot].name, name);
 	g_clear_pointer (&self->slots[slot].path, g_free);
@@ -799,7 +812,7 @@ on_slot (LrgWidget *chip,
 	for (i = 0; i < self->n_slots; i++)
 		if (self->slots[i].chip == chip && self->current != i)
 		{
-			drop_preview (self);
+			leave_value (self);
 			self->current = i;
 			self->stale_list = self->stale_values = self->stale_tests = self->stale_chart = TRUE;
 		}
@@ -826,7 +839,7 @@ on_remove (LrgWidget *chip,
 
 	if (self->n_slots < 2)
 		return;
-	drop_preview (self);
+	leave_value (self);
 	g_free (self->slots[self->current].name);
 	for (i = self->current; i + 1 < self->n_slots; i++)
 	{
@@ -1462,7 +1475,8 @@ doubt_about (LrgEditorBenchPanel *self,
 	return NULL;
 }
 
-/* worked out once for a material and its state: some tenths of a second */
+/* worked out once for a material and its state: a second or two, and no longer than
+ * EDITOR_BENCH_PATIENCE, for the window stands still meanwhile */
 static void
 find_doubts (LrgEditorBenchPanel *self)
 {
@@ -1473,6 +1487,7 @@ find_doubts (LrgEditorBenchPanel *self)
 		return;
 	g_clear_pointer (&self->doubts, g_ptr_array_unref);
 	self->doubts = lrg_substance_bench_find_doubts (self->bench, s, NULL);
+	self->doubts_cut = !lrg_substance_bench_get_complete (self->bench);
 	self->doubts_at = now;
 	g_set_str (&self->doubts_of, lrg_substance_get_name (s));
 }
@@ -1808,7 +1823,9 @@ show_follows (LrgEditorBenchPanel *self)
 	const gchar                *title = lrg_substance_test_describe_kind (self->kind, NULL);
 	g_autofree gchar           *words = NULL;
 
-	words = g_strdup_printf ("%s: %s", title != NULL ? title : "", test != NULL ? lrg_substance_test_get_sentence (test) : error != NULL ? error->message : "");
+	words = g_strdup_printf ("%s: %s%s", title != NULL ? title : "", test != NULL ? lrg_substance_test_get_sentence (test) : error != NULL ? error->message : "",
+	                         self->show == SHOW_DOUBTS && self->doubts != NULL && self->doubts_cut ?
+	                         " The search for guesses that matter was stopped, for it takes long with this piece; others may matter too." : "");
 	editor_bench_note_set (self->follows, words, LRG_THEME_COLOR_TEXT);
 }
 
@@ -1851,7 +1868,7 @@ on_line (LrgWidget *table,
 	line = g_list_model_get_item (G_LIST_MODEL (self->lines), at);
 	if (line == NULL || line->property == self->property)
 		return;
-	drop_preview (self);
+	leave_value (self);
 	g_clear_pointer (&self->refused, g_free);
 	self->property = line->property;
 	show_editor (self);
@@ -3264,7 +3281,7 @@ m_show (LrgEditorServer  *server,
 			sp_bad (error, "property", "one there is, like density");
 			return NULL;
 		}
-		drop_preview (self);
+		leave_value (self);
 		self->property = lrg_substance_property_find (property);
 		self->stale_values = TRUE;
 	}
@@ -3400,7 +3417,7 @@ lrg_editor_bench_panel_set_materials (LrgEditorBenchPanel  *self,
 	for (i = 0; i < n; i++)
 		if (lrg_substance_library_get (self->library, names[i], error) == NULL)
 			return FALSE;
-	drop_preview (self);
+	leave_value (self);
 	for (i = 0; i < EDITOR_BENCH_MOST; i++)
 	{
 		g_set_str (&self->slots[i].name, i < n ? names[i] : NULL);

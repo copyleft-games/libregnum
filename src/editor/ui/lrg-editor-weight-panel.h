@@ -85,8 +85,8 @@ const gchar * lrg_editor_weight_panel_get_advice (LrgEditorWeightPanel *self);
  * @state: on, off, or unsaid to leave it to the project or to what is usual
  * @error: return location for a #GError
  *
- * What the switches of the panel do.  In a level it can be undone; in a project it is
- * written into its project.ryaml at once.
+ * What the switches of the panel do.  It can be undone; for a project it is written into
+ * its project.ryaml at once.
  *
  * Returns: %FALSE when no level or no project is open, or it could not be written
  *

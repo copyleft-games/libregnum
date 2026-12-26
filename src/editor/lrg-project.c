@@ -621,16 +621,20 @@ find_material_parts (LrgProject *self)
 }
 
 gchar *
-lrg_project_get_material_parts (LrgProject *self)
+lrg_project_get_material_parts (LrgProject  *self,
+                                GError     **error)
 {
 	g_autoptr(LrgSubstanceParts) parts = NULL;
 	gint                         at;
 
 	g_return_val_if_fail (LRG_IS_PROJECT (self), NULL);
+	g_return_val_if_fail (error == NULL || *error == NULL, NULL);
 	at = find_material_parts (self);
-	parts = lrg_substance_parts_new ();
-	if (at < 0 || !lrg_substance_parts_load_yaml (parts, g_ptr_array_index (self->extra_root_nodes, (guint) at), NULL))
+	if (at < 0)
 		return g_strdup ("");
+	parts = lrg_substance_parts_new ();
+	if (!lrg_substance_parts_load_yaml (parts, g_ptr_array_index (self->extra_root_nodes, (guint) at), error))
+		return NULL;
 	return lrg_substance_parts_get_text (parts);
 }
 

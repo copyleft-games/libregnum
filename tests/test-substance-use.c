@@ -277,6 +277,12 @@ test_panel (EditorAppFixture *f,
 	g_assert_true (g_file_test (path, G_FILE_TEST_EXISTS));
 	g_assert_cmpstr (lrg_substance_get_name (lrg_editor_materials_panel_get_selected (materials)), ==, "my-oak");
 	efx_frames (f, 2);
+	/* the file is a step like the others */
+	lrg_editor_undo (lrg_editor_app_get_editor (f->app));
+	g_assert_false (g_file_test (path, G_FILE_TEST_EXISTS));
+	lrg_editor_redo (lrg_editor_app_get_editor (f->app));
+	g_assert_true (g_file_test (path, G_FILE_TEST_EXISTS));
+	efx_frames (f, 2);
 	/* the parts that are on in the level, with undo */
 	{
 		LrgEditor         *editor = lrg_editor_app_get_editor (f->app);
@@ -377,6 +383,14 @@ test_exported (void)
 	/* a game without materials is packed as ever */
 	g_assert_cmpuint (files_of (plain, LRG_SUBSTANCE_SWITCH_UNSAID, ""), ==, 2);
 	g_assert_cmpuint (files_of (plain, LRG_SUBSTANCE_SWITCH_ON, "libregnum/materials/"), >, 120);
+	/* a key of that name in a file of the game's own means something else */
+	put (plain, "looks.ryaml", "looks: 3\nmaterials: [red, blue]\n");
+	g_assert_cmpuint (files_of (plain, LRG_SUBSTANCE_SWITCH_UNSAID, "libregnum/materials/"), ==, 0);
+	/* it may be the very first line */
+	put (plain, "project.ryaml", "materials: { weight: on }\nproject: {name: P}\n");
+	g_assert_cmpuint (files_of (plain, LRG_SUBSTANCE_SWITCH_UNSAID, "libregnum/materials/"), >, 120);
+	put (plain, "project.ryaml", "project: {name: P}\n");
+	g_assert_cmpuint (files_of (plain, LRG_SUBSTANCE_SWITCH_UNSAID, "libregnum/materials/"), ==, 0);
 	put (plain, "levels/a.rlevel", "name: a\nnodes: []\nmaterials: { weight: on }\n");
 	g_assert_cmpuint (files_of (plain, LRG_SUBSTANCE_SWITCH_UNSAID, "libregnum/materials/"), >, 120);
 	g_assert_cmpuint (files_of (plain, LRG_SUBSTANCE_SWITCH_OFF, "libregnum/materials/"), ==, 0);
@@ -528,6 +542,12 @@ test_weight_panel (EditorAppFixture *f,
 	g_assert_nonnull (strstr (text, "materials:"));
 	g_assert_nonnull (strstr (text, "Demo"));
 	g_assert_cmpint (lrg_editor_weight_panel_get_switch (weight, "friction", TRUE), ==, LRG_SUBSTANCE_SWITCH_OFF);
+	/* a step for each, of the project's file too */
+	lrg_editor_undo (editor);
+	g_assert_cmpint (lrg_editor_weight_panel_get_switch (weight, "friction", TRUE), ==, LRG_SUBSTANCE_SWITCH_UNSAID);
+	g_assert_cmpint (lrg_editor_weight_panel_get_switch (weight, "weight", TRUE), ==, LRG_SUBSTANCE_SWITCH_ON);
+	lrg_editor_redo (editor);
+	g_assert_cmpint (lrg_editor_weight_panel_get_switch (weight, "friction", TRUE), ==, LRG_SUBSTANCE_SWITCH_OFF);
 	g_assert_null (strstr (lrg_editor_weight_panel_get_advice (weight), "Weight is off for it"));
 	/* one that nobody knows is warned of */
 	lrg_component_desc_set_string (g_ptr_array_index (lrg_node_get_components (drum), 1), "made-of", "unobtainium 1 mm");
@@ -543,15 +563,15 @@ test_weight_panel (EditorAppFixture *f,
 		g_autoptr(LrgProject) project = lrg_project_open (f->project, &error);
 		g_autoptr(LrgProject) same = lrg_project_new (f->project, "Demo");
 		LrgEditorWeightPanel *other = g_object_ref_sink (lrg_editor_weight_panel_new (f->app));
-		g_autofree gchar     *says = lrg_project_get_material_parts (project);
-		g_autofree gchar     *nothing = lrg_project_get_material_parts (same);
+		g_autofree gchar     *says = lrg_project_get_material_parts (project, NULL);
+		g_autofree gchar     *nothing = lrg_project_get_material_parts (same, NULL);
 		g_autofree gchar     *now = NULL;
 
 		g_assert_cmpstr (says, ==, "weight: on, friction: off");
 		g_assert_cmpstr (nothing, ==, "");
 		g_assert_true (lrg_project_set_material_parts (same, "decay: 10", &error));
 		g_assert_no_error (error);
-		now = lrg_project_get_material_parts (same);
+		now = lrg_project_get_material_parts (same, NULL);
 		g_assert_cmpstr (now, ==, "decay: 10");
 		g_assert_false (lrg_project_set_material_parts (same, "{ weight: ", &error));
 		g_assert_nonnull (error);

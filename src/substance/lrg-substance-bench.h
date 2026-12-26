@@ -175,7 +175,8 @@ G_DEFINE_AUTOPTR_CLEANUP_FUNC (LrgSubstanceDoubt, lrg_substance_doubt_free)
  * @kind: (nullable): for one test alone, %NULL for all
  *
  * What matters most and is only guessed: each guess is made a fifth larger and smaller,
- * and all tests are done again.  That takes some tenths of a second for all of them.
+ * and all tests are done again.  That takes a second or two for all of them, and much
+ * longer for a thick piece in a fire: see lrg_substance_bench_set_patience().
  *
  * Returns: (transfer full) (element-type LrgSubstanceDoubt): all guesses that change
  *   something, the worst first
@@ -186,6 +187,33 @@ LRG_AVAILABLE_IN_ALL
 GPtrArray * lrg_substance_bench_find_doubts (LrgSubstanceBench *self,
                                              LrgSubstance      *substance,
                                              const gchar       *kind);
+
+/**
+ * lrg_substance_bench_set_patience:
+ * @self: an #LrgSubstanceBench
+ * @seconds: how long, 0 or more; %INFINITY, which is usual, for as long as it takes
+ *
+ * How long lrg_substance_bench_find_doubts(), and lrg_substance_bench_report() with it, may
+ * look for guesses that matter.  After that they go on with what they have.  The test that
+ * is being done at that moment is finished first.
+ *
+ * Since: 0.38
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_substance_bench_set_patience (LrgSubstanceBench *self,
+                                       gdouble            seconds);
+
+/**
+ * lrg_substance_bench_get_complete:
+ * @self: an #LrgSubstanceBench
+ *
+ * Returns: %FALSE when the last lrg_substance_bench_find_doubts() ran out of time, so that
+ *   guesses it does not list may matter too
+ *
+ * Since: 0.38
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_substance_bench_get_complete (LrgSubstanceBench *self);
 
 /**
  * lrg_substance_bench_report:

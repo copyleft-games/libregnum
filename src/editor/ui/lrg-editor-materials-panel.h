@@ -84,11 +84,11 @@ LrgSubstance * lrg_editor_materials_panel_get_selected (LrgEditorMaterialsPanel 
 /**
  * lrg_editor_materials_panel_make_like:
  * @self: an #LrgEditorMaterialsPanel
- * @name: of the new material
+ * @name: of the new material: "my-oak", or a title as in "Oak of the old ship"
  * @error: (nullable): return location for a #GError
  *
  * Writes `materials/NAME.material.yaml` into the open project, based on the
- * chosen material, and chooses it.
+ * chosen material, and chooses it.  It is a step that can be undone.
  *
  * Returns: (transfer full): the path of the file, %NULL with @error set
  *

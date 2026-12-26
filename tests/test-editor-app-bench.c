@@ -472,6 +472,8 @@ test_switches (EditorAppFixture *f,
 	g_assert_nonnull (strstr (project, "weight"));
 	/* what the older panels lead to */
 	g_assert_true (lrg_editor_app_activate_action (f->app, "bench.show-switches"));
+	/* View > Panels has it like all others */
+	g_assert_true (g_action_group_has_action (lrg_widget_get_action_group (LRG_WIDGET (lrg_editor_app_get_window (f->app)), "win"), "panel-bench"));
 
 	/* the same from outside */
 	g_assert_nonnull (strstr (json_object_get_string_member (ask (f, "{'id':3,'method':'substance.switch','params':{'part':'decay','state':'on','factor':10}}", &keep), "level"), "decay"));
@@ -525,8 +527,10 @@ test_requests (EditorAppFixture *f,
 	g_assert_nonnull (wav);
 	o = ask (f, "{'id':1,'method':'substance.report','params':{'material':'sea-glass'}}", &keep);
 	g_assert_nonnull (strstr (json_object_get_string_member (o, "text"), "Sea glass"));
-	a = json_object_get_array_member (ask (f, "{'id':1,'method':'substance.guesses','params':{'material':'sea-glass','test':'bend'}}", &keep), "guesses");
-	g_assert_nonnull (a);
+	o = ask (f, "{'id':1,'method':'substance.guesses','params':{'material':'sea-glass','test':'bend'}}", &keep);
+	g_assert_nonnull (json_object_get_array_member (o, "guesses"));
+	/* it says whether there was time for all of them */
+	g_assert_true (json_object_has_member (o, "complete"));
 	a = json_object_get_array_member (ask (f, "{'id':1,'method':'substance.compare','params':{'x':'density','y':'stiffness'}}", &keep), "materials");
 	g_assert_cmpuint (json_array_get_length (a), >, 100);
 
@@ -556,6 +560,8 @@ test_requests (EditorAppFixture *f,
 	refused (f, "{'id':1,'method':'substance.test','params':{'test':'bend','material':'oak','thickness':'thick'}}", "thick");
 	refused (f, "{'id':1,'method':'substance.get','params':{'material':'okk'}}", "okk");
 	refused (f, "{'id':1,'method':'substance.compare','params':{'x':'density','y':'class'}}", "number");
+	refused (f, "{'id':1,'method':'substance.guesses','params':{'material':'oak','test':'sing'}}", "bend");
+	refused (f, "{'id':1,'method':'substance.test','params':{'test':'bend','material':'oak,oak,oak,oak,oak,oak,oak,oak,oak,oak,oak,oak,oak,oak,oak,oak,oak'}}", "16");
 }
 
 /* Broken files, a level that goes in the middle, a project that changes. */
@@ -877,7 +883,7 @@ test_counts (EditorAppFixture *f,
 			g_assert_true (lrg_project_save (here, &error));
 			g_assert_no_error (error);
 			old = lrg_project_open (dir, &error);
-			text = lrg_project_get_material_parts (old);
+			text = lrg_project_get_material_parts (old, &error);
 			g_assert_nonnull (strstr (text, "decay"));
 		}
 	}
@@ -1070,6 +1076,215 @@ test_readable (EditorAppFixture *f,
 	CloseWindow ();
 }
 
+/* A file somebody made where an undone one was is theirs, also when the step is done again. */
+static void
+test_theirs (EditorAppFixture *f,
+             gconstpointer     data)
+{
+	static const gchar theirs[] = "type: material\nbased-on: oak\ndensity: 700 # weighed\n";
+	guint              way;
+
+	open_room (f);
+	efx_ipc_ok (f, "{'id':1,'method':'substance.make','params':{'title':'Slab','like':'oak'}}");
+	lrg_editor_undo (f->editor);
+	g_assert_null (file_of (f, "materials/slab.material.yaml"));
+	put (f, "materials/slab.material.yaml", theirs);
+	for (way = 0; way < 2; way++)
+	{
+		g_autofree gchar *now = NULL;
+
+		if (way == 0)
+			lrg_editor_redo (f->editor);
+		else
+			lrg_editor_undo (f->editor);
+		now = file_of (f, "materials/slab.material.yaml");
+		g_assert_cmpstr (now, ==, theirs);
+	}
+}
+
+/* A step beside the level leaves the level as clean or as unsaved as it was. */
+static void
+test_clean (EditorAppFixture *f,
+            gconstpointer     data)
+{
+	open_room (f);
+	efx_ipc_ok (f, "{'id':1,'method':'substance.make','params':{'title':'Slab','like':'oak'}}");
+	g_assert_false (lrg_editor_is_dirty (f->editor));
+	lrg_editor_undo (f->editor);
+	g_assert_false (lrg_editor_is_dirty (f->editor));
+	lrg_editor_redo (f->editor);
+	g_assert_false (lrg_editor_is_dirty (f->editor));
+
+	/* what is unsaved stays so, and saved stays saved */
+	lrg_editor_rename_node (f->editor, node (f, "Crate"), "Box");
+	efx_ipc_ok (f, "{'id':1,'method':'substance.make','params':{'title':'Plank','like':'oak'}}");
+	g_assert_true (lrg_editor_is_dirty (f->editor));
+	lrg_editor_mark_clean (f->editor);
+	lrg_editor_undo (f->editor);
+	g_assert_false (lrg_editor_is_dirty (f->editor));
+	lrg_editor_undo (f->editor);
+	g_assert_true (lrg_editor_is_dirty (f->editor));
+	lrg_editor_redo (f->editor);
+	g_assert_false (lrg_editor_is_dirty (f->editor));
+
+	/* several at once, as an agent does it */
+	lrg_editor_begin_group (f->editor, "Two");
+	efx_ipc_ok (f, "{'id':1,'method':'substance.make','params':{'title':'Lath','like':'oak'}}");
+	lrg_editor_end_group (f->editor);
+	g_assert_false (lrg_editor_is_dirty (f->editor));
+
+	/* also when the history has forgotten the step that changed the level */
+	lrg_editor_rename_node (f->editor, node (f, "Box"), "Crate");
+	lrg_editor_set_history_limit (f->editor, 1);
+	efx_ipc_ok (f, "{'id':1,'method':'substance.make','params':{'title':'Board','like':'oak'}}");
+	g_assert_true (lrg_editor_is_dirty (f->editor));
+	lrg_editor_undo (f->editor);
+	g_assert_true (lrg_editor_is_dirty (f->editor));
+}
+
+/* A file that cannot be written is an error for whoever asked, and no step. */
+static void
+test_unwritable (EditorAppFixture *f,
+                 gconstpointer     data)
+{
+	g_autofree gchar *folder = g_build_filename (f->project, "materials", NULL);
+	g_autofree gchar *probe = g_build_filename (folder, "probe", NULL);
+	guint             undos;
+	gboolean          may;
+
+	open_room (f);
+	efx_ipc_ok (f, "{'id':1,'method':'substance.make','params':{'title':'Lath','like':'oak'}}");
+	undos = lrg_editor_get_undo_count (f->editor);
+	g_assert_cmpint (g_chmod (folder, 0555), ==, 0);
+	/* root may write everywhere */
+	may = g_file_set_contents (probe, "", -1, NULL);
+	if (!may)
+		refused (f, "{'id':1,'method':'substance.set','params':{'material':'lath','property':'density','value':650}}", "lath");
+	g_assert_cmpint (g_chmod (folder, 0755), ==, 0);
+	if (may)
+		g_test_skip ("this user may write into a folder nobody may write into");
+	else
+		g_assert_cmpuint (lrg_editor_get_undo_count (f->editor), ==, undos);
+}
+
+/* What a project says of the parts and nobody understands is not lost by a switch. */
+static void
+test_misspelt (EditorAppFixture *f,
+               gconstpointer     data)
+{
+	g_autoptr(LrgProject) project = NULL;
+	g_autoptr(GError)     error = NULL;
+	g_autofree gchar     *now = NULL;
+	guint                 undos;
+
+	open_room (f);
+	put (f, "project.ryaml", "project:\n  name: Bench\nmaterials:\n  decay: 10\n  weight: hevy\n");
+	undos = lrg_editor_get_undo_count (f->editor);
+	refused (f, "{'id':1,'method':'substance.switch','params':{'part':'friction','state':'on','whose':'project'}}", "hevy");
+	g_assert_cmpuint (lrg_editor_get_undo_count (f->editor), ==, undos);
+	now = file_of (f, "project.ryaml");
+	g_assert_nonnull (strstr (now, "decay: 10"));
+	g_assert_nonnull (strstr (now, "hevy"));
+	project = lrg_project_open (f->project, &error);
+	g_assert_no_error (error);
+	g_assert_null (lrg_project_get_material_parts (project, &error));
+	g_assert_error (error, LRG_SUBSTANCE_ERROR, LRG_SUBSTANCE_ERROR_PARSE);
+}
+
+/* What a level that began brought along stays when somebody asks for a material, and what
+ * a project brought goes with it. */
+static void
+test_places (EditorAppFixture *f,
+             gconstpointer     data)
+{
+	g_autoptr(LrgLevel)   level = NULL;
+	g_autoptr(LrgWorld3D) world = lrg_world3d_new ();
+	g_autofree gchar     *levels = g_build_filename (f->project, "levels", NULL);
+	g_autofree gchar     *other = g_build_filename (f->dir, "other", NULL);
+	g_autoptr(GError)     error = NULL;
+
+	put (f, "levels/places-local.material.yaml", "type: material\nbased-on: oak\n");
+	put (f, "materials/places-own.material.yaml", "type: material\nbased-on: oak\n");
+	open_room (f);
+	efx_ipc_ok (f, "{'id':1,'method':'substance.list'}");
+	g_assert_true (is_there ("places-own"));
+	level = lrg_level_new ("a");
+	g_assert_true (lrg_level_instantiate_3d_with_base_dir (level, world, NULL, levels, &error));
+	g_assert_no_error (error);
+	g_assert_true (is_there ("places-local"));
+	efx_ipc_ok (f, "{'id':1,'method':'substance.list'}");
+	(void) show_bench (f);
+	g_assert_true (is_there ("places-local"));
+	g_assert_true (is_there ("places-own"));
+
+	/* another project: neither is left */
+	g_assert_cmpint (g_mkdir_with_parents (other, 0755), ==, 0);
+	g_assert_true (lrg_editor_app_open_project (f->app, other, &error));
+	g_assert_no_error (error);
+	efx_frames (f, 2);
+	g_assert_false (is_there ("places-own"));
+	g_assert_false (is_there ("places-local"));
+}
+
+/* Who drags a slider and goes on to something else at once has changed the first thing. */
+static void
+test_moved_on (EditorAppFixture *f,
+               gconstpointer     data)
+{
+	LrgEditorBenchPanel *bench;
+	g_autoptr(GError)    error = NULL;
+	guint                way;
+
+	open_room (f);
+	bench = show_bench (f);
+	efx_ipc_ok (f, "{'id':1,'method':'substance.make','params':{'title':'Slab','like':'oak'}}");
+	for (way = 0; way < 2; way++)
+	{
+		LrgSlider        *slider;
+		g_autofree gchar *before = NULL;
+		g_autofree gchar *after = NULL;
+		guint             undos;
+
+		efx_ipc_ok (f, "{'id':1,'method':'substance.show','params':{'page':'values','material':'slab','property':'density'}}");
+		efx_frames (f, 3);
+		slider = LRG_SLIDER (efx_find (f, "bench-slider"));
+		g_assert_nonnull (slider);
+		before = file_of (f, "materials/slab.material.yaml");
+		undos = lrg_editor_get_undo_count (f->editor);
+		lrg_slider_set_value (slider, way == 0 ? 0.2 : 0.7);
+		if (way == 0)
+			efx_ipc_ok (f, "{'id':1,'method':'substance.show','params':{'property':'stiffness'}}");
+		else
+			g_assert_true (lrg_editor_bench_panel_set_materials (bench, (const gchar *const[]) { "pine", NULL }, &error));
+		g_assert_no_error (error);
+		after = file_of (f, "materials/slab.material.yaml");
+		g_assert_cmpstr (after, !=, before);
+		g_assert_nonnull (strstr (after, "density: "));
+		g_assert_null (strstr (after, "stiffness: "));
+		g_assert_cmpuint (lrg_editor_get_undo_count (f->editor), ==, undos + 1u);
+	}
+}
+
+/* An editor outlives the window it was in, and is still undone in. */
+static void
+test_outlives (EditorAppFixture *f,
+               gconstpointer     data)
+{
+	open_room (f);
+	efx_ipc_ok (f, "{'id':1,'method':'substance.make','params':{'title':'Slab','like':'oak'}}");
+	g_assert_nonnull (g_object_get_data (G_OBJECT (f->editor), "editor-bench-teller"));
+	g_clear_object (&f->app);
+	/* told to nobody, and not to a window that is gone */
+	g_assert_null (g_object_get_data (G_OBJECT (f->editor), "editor-bench-teller"));
+	put (f, "materials/slab.material.yaml", "type: material\nbased-on: pine\n");
+	lrg_editor_undo (f->editor);
+	{
+		g_autofree gchar *now = file_of (f, "materials/slab.material.yaml");
+
+		g_assert_nonnull (strstr (now, "pine"));
+	}
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -1091,6 +1306,13 @@ main (int   argc,
 	ADD ("give", test_give);
 	ADD ("counts", test_counts);
 	ADD ("old-layout", test_old_layout);
+	ADD ("theirs", test_theirs);
+	ADD ("clean", test_clean);
+	ADD ("unwritable", test_unwritable);
+	ADD ("misspelt", test_misspelt);
+	ADD ("places", test_places);
+	ADD ("moved-on", test_moved_on);
+	ADD ("outlives", test_outlives);
 	ADD ("readable", test_readable);
 	return g_test_run ();
 }

@@ -30,6 +30,7 @@
 #include "lrg-editor-app-private.h"
 #include "lrg-editor-console-panel.h"
 #include "lrg-editor-bench-panel.h"
+#include "../lrg-editor-bench-private.h"
 #include "../lrg-project.h"
 #include "../../core/lrg-engine.h"
 #include "../../level/lrg-level-instantiate.h"
@@ -274,8 +275,8 @@ project_parts (LrgEditorWeightPanel  *self,
 	if (project == NULL)
 		return NULL;
 	parts = lrg_substance_parts_new ();
-	text = lrg_project_get_material_parts (project);
-	if (!lrg_substance_parts_set_text (parts, text, error))
+	text = lrg_project_get_material_parts (project, error);
+	if (text == NULL || !lrg_substance_parts_set_text (parts, text, error))
 		return NULL;
 	return g_steal_pointer (&parts);
 }
@@ -302,30 +303,23 @@ lrg_editor_weight_panel_set_switch (LrgEditorWeightPanel  *self,
                                     GError               **error)
 {
 	g_autoptr(LrgSubstanceParts) parts = NULL;
-	g_autofree gchar            *text = NULL;
 
 	g_return_val_if_fail (LRG_IS_EDITOR_WEIGHT_PANEL (self) && part != NULL, FALSE);
 	g_return_val_if_fail (error == NULL || *error == NULL, FALSE);
 	if (project)
 	{
-		g_autoptr(LrgProject) file = NULL;
-		g_autofree gchar     *path = NULL;
-
 		parts = project_parts (self, error);
 		if (parts == NULL)
 			return FALSE;
 		lrg_substance_parts_set (parts, part, state);
-		text = lrg_substance_parts_get_text (parts);
-		file = open_project (self, error);
-		if (file == NULL || !lrg_project_set_material_parts (file, text, error) || !lrg_project_save (file, error))
+		if (!editor_bench_set_parts (lrg_editor_app_get_editor (self->app), lrg_editor_app_get_project_dir (self->app), EDITOR_BENCH_PROJECT, NULL, parts, error))
 			return FALSE;
-		path = g_build_filename (lrg_project_get_root (file), "project.ryaml", NULL);
-		_lrg_substance_parts_read_project (path);
 	}
 	else
 	{
 		LrgEditor        *editor = self->app != NULL ? lrg_editor_app_get_editor (self->app) : NULL;
 		LrgEditorCommand *command;
+		g_autofree gchar *text = NULL;
 		g_autofree gchar *old = NULL;
 		g_auto(GValue)    before = G_VALUE_INIT;
 		g_auto(GValue)    after = G_VALUE_INIT;

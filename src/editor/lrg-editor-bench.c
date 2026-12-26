@@ -9,12 +9,13 @@
 
 #include "config.h"
 
+#include <errno.h>
 #include <glib/gstdio.h>
 #include <math.h>
 #include <string.h>
 
 #include "lrg-editor-bench-private.h"
-#include "lrg-editor-command.h"
+#include "lrg-editor-command-private.h"
 #include "lrg-editor-selection.h"
 #include "lrg-project.h"
 #include "../level/lrg-component-desc.h"
@@ -89,6 +90,8 @@ struct _EditorMaterialFile
 	gchar   *path;
 	gchar   *text;            /* that was written last; NULL: there was no file */
 	LrgEditor *editor;        /* weak */
+	GError  *error;           /* why it could not be written last */
+	gboolean asked;           /* somebody waits for @error and tells it */
 };
 
 G_DEFINE_FINAL_TYPE (EditorMaterialFile, editor_material_file, G_TYPE_OBJECT)
@@ -109,27 +112,37 @@ editor_material_file_set_property (GObject      *object,
 	EditorMaterialFile *self = EDITOR_MATERIAL_FILE (object);
 	const gchar        *text = g_value_get_string (value);
 	g_autofree gchar   *there = NULL;
-	g_autoptr(GError)   error = NULL;
+	g_autoptr(GError)   unread = NULL;
 
-	(void) g_file_get_contents (self->path, &there, NULL, NULL);
-	if (self->text != NULL && g_strcmp0 (there, self->text) != 0)
+	g_clear_error (&self->error);
+	(void) g_file_get_contents (self->path, &there, NULL, &unread);
+	if (there == NULL && !g_error_matches (unread, G_FILE_ERROR, G_FILE_ERROR_NOENT))
+		self->error = g_steal_pointer (&unread);
+	/* as it shall be already: a step that is taken right after its file was made */
+	else if (g_strcmp0 (there, text) == 0)
+		;
+	else if (g_strcmp0 (there, self->text) != 0)
 	{
-		/* somebody else wrote it meanwhile, in a text editor perhaps: that work stays */
+		/* Somebody else wrote it meanwhile, in a text editor perhaps, or made one where
+		 * none was: that work stays. */
 		g_autofree gchar *name = g_path_get_basename (self->path);
 
-		tell_of (self->editor, "%s was changed by somebody else meanwhile and stays as it is now", name);
+		g_set_error (&self->error, LRG_SUBSTANCE_ERROR, LRG_SUBSTANCE_ERROR_EXISTS, "%s was changed by somebody else meanwhile and stays as it is now", name);
+	}
+	else if (text != NULL)
+		(void) g_file_set_contents (self->path, text, -1, &self->error);
+	else if (g_unlink (self->path) != 0)
+	{
+		const gint why = errno;
+
+		g_set_error (&self->error, G_FILE_ERROR, g_file_error_from_errno (why), "%s stays: %s", self->path, g_strerror (why));
+	}
+	if (self->error != NULL)
+	{
+		if (!self->asked)
+			tell_of (self->editor, "%s", self->error->message);
 		return;
 	}
-	if (text != NULL)
-	{
-		if (!g_file_set_contents (self->path, text, -1, &error))
-		{
-			tell_of (self->editor, "%s", error->message);
-			return;
-		}
-	}
-	else if (there != NULL)
-		g_unlink (self->path);
 	g_set_str (&self->text, text);
 	(void) lrg_substance_library_refresh (lrg_substance_library_get_default ());
 }
@@ -149,6 +162,7 @@ editor_material_file_finalize (GObject *object)
 	g_clear_weak_pointer (&EDITOR_MATERIAL_FILE (object)->editor);
 	g_free (EDITOR_MATERIAL_FILE (object)->path);
 	g_free (EDITOR_MATERIAL_FILE (object)->text);
+	g_clear_error (&EDITOR_MATERIAL_FILE (object)->error);
 	G_OBJECT_CLASS (editor_material_file_parent_class)->finalize (object);
 }
 
@@ -182,6 +196,7 @@ struct _EditorProjectParts
 	gchar     *folder;
 	LrgEditor *editor;        /* weak */
 	GError    *error;         /* why it could not be written last */
+	gboolean   asked;         /* somebody waits for @error and tells it */
 };
 
 G_DEFINE_FINAL_TYPE (EditorProjectParts, editor_project_parts, G_TYPE_OBJECT)
@@ -195,12 +210,17 @@ editor_project_parts_set_property (GObject      *object,
 	EditorProjectParts   *self = EDITOR_PROJECT_PARTS (object);
 	g_autoptr(LrgProject) file = NULL;
 	g_autofree gchar     *path = NULL;
+	g_autofree gchar     *there = NULL;
 
 	g_clear_error (&self->error);
 	file = lrg_project_open (self->folder, &self->error);
-	if (file == NULL || !lrg_project_set_material_parts (file, g_value_get_string (value), &self->error) || !lrg_project_save (file, &self->error))
+	/* what somebody wrote there and is not understood is not to be lost by a switch */
+	there = file != NULL ? lrg_project_get_material_parts (file, &self->error) : NULL;
+	if (there == NULL || (strcmp (there, g_value_get_string (value)) != 0 &&
+	                      (!lrg_project_set_material_parts (file, g_value_get_string (value), &self->error) || !lrg_project_save (file, &self->error))))
 	{
-		tell_of (self->editor, "The switches of the project were not written: %s", self->error != NULL ? self->error->message : "nobody knows why");
+		if (!self->asked)
+			tell_of (self->editor, "The switches of the project were not written: %s", self->error != NULL ? self->error->message : "nobody knows why");
 		return;
 	}
 	path = g_build_filename (lrg_project_get_root (file), "project.ryaml", NULL);
@@ -229,7 +249,7 @@ editor_project_parts_init (EditorProjectParts *self)
 {
 }
 
-/* A step in the history that is none of the level. */
+/* A step in the history that is none of the level, for what has been done already. */
 static void
 execute_beside (LrgEditor   *editor,
                 GObject     *object,
@@ -237,7 +257,6 @@ execute_beside (LrgEditor   *editor,
                 const gchar *after,
                 const gchar *label)
 {
-	const gboolean    clean = !lrg_editor_is_dirty (editor);
 	LrgEditorCommand *command;
 	g_auto(GValue)    from = G_VALUE_INIT;
 	g_auto(GValue)    to = G_VALUE_INIT;
@@ -248,34 +267,52 @@ execute_beside (LrgEditor   *editor,
 	g_value_set_string (&to, after);
 	command = lrg_editor_command_new_set_property (object, "text", &from, &to);
 	lrg_editor_command_set_label (command, label);
-	lrg_editor_execute (editor, command);
 	/* the level has not changed by it, and nobody is to be asked to save it */
-	if (clean)
-		lrg_editor_mark_clean (editor);
+	_lrg_editor_command_set_beside (command);
+	lrg_editor_execute (editor, command);
 }
 
-/* @before and @after: nullable, no file */
-static void
-step (LrgEditor   *editor,
-      const gchar *path,
-      const gchar *before,
-      const gchar *after,
-      const gchar *label)
+/* Writes @after where @before was and makes a step of it; without one when it could not be
+ * written.  @before and @after: nullable, no file; @there: what the file holds now. */
+static gboolean
+step (LrgEditor    *editor,
+      const gchar  *path,
+      const gchar  *there,
+      const gchar  *before,
+      const gchar  *after,
+      const gchar  *label,
+      GError      **error)
 {
 	g_autoptr(EditorMaterialFile) file = g_object_new (EDITOR_TYPE_MATERIAL_FILE, NULL);
 
 	file->path = g_strdup (path);
-	file->text = g_strdup (before);
+	file->text = g_strdup (there);
 	g_set_weak_pointer (&file->editor, editor);
+	file->asked = TRUE;
+	g_object_set (file, "text", after, NULL);
+	file->asked = FALSE;
+	if (file->error != NULL)
+	{
+		g_propagate_error (error, g_steal_pointer (&file->error));
+		return FALSE;
+	}
 	execute_beside (editor, G_OBJECT (file), before, after, label);
+	return TRUE;
 }
 
 LrgSubstanceLibrary *
 editor_bench_library (const gchar *project)
 {
+	LrgSubstanceLibrary *library;
+
+	/* without a project there is only the one around the level, if any */
 	if (project != NULL)
-		_lrg_substance_library_note_level (project);
-	return lrg_substance_library_get_default ();
+		_lrg_substance_library_note_project (project);
+	library = lrg_substance_library_get_default ();
+	/* a script writes a file and asks for it at once: some milliseconds, sooner than the
+	 * library looks by itself */
+	(void) lrg_substance_library_refresh (library);
+	return library;
 }
 
 gchar *
@@ -299,14 +336,15 @@ editor_bench_make (LrgEditor    *editor,
 	}
 	folder = g_build_filename (project, "materials", NULL);
 	path = lrg_substance_library_make_new (library, title, like, folder, error);
-	if (path == NULL)
+	/* without its text the step would not know what to write again */
+	if (path == NULL || !g_file_get_contents (path, &text, NULL, error))
 		return NULL;
 	if (out_name != NULL)
 		*out_name = _lrg_substance_name_of_title (title);
-	(void) g_file_get_contents (path, &text, NULL, NULL);
 	label = g_strdup_printf ("New Material %s", title);
 	/* it is there already; the step only has to know how to take it away again */
-	step (editor, path, NULL, text, label);
+	if (!step (editor, path, text, NULL, text, label, error))
+		return NULL;
 	return g_steal_pointer (&path);
 }
 
@@ -328,8 +366,7 @@ editor_bench_change (LrgEditor     *editor,
 	if (strcmp (before, after) == 0)
 		return TRUE;
 	label = g_strdup_printf ("%s of %s", property, lrg_substance_get_title (substance));
-	step (editor, path, before, after, label);
-	return TRUE;
+	return step (editor, path, before, before, after, label, error);
 }
 
 /* ==========================================================================
@@ -542,7 +579,9 @@ editor_bench_get_parts (LrgEditor         *editor,
 		file = lrg_project_open (project, error);
 		if (file == NULL)
 			return NULL;
-		text = lrg_project_get_material_parts (file);
+		text = lrg_project_get_material_parts (file, error);
+		if (text == NULL)
+			return NULL;
 		break;
 	}
 	case EDITOR_BENCH_LEVEL:
@@ -599,18 +638,23 @@ editor_bench_set_parts (LrgEditor          *editor,
 		file = lrg_project_open (project, error);
 		if (file == NULL)
 			return FALSE;
-		was = lrg_project_get_material_parts (file);
-		if (g_strcmp0 (was != NULL ? was : "", text) == 0)
+		was = lrg_project_get_material_parts (file, error);
+		if (was == NULL)
+			return FALSE;
+		if (strcmp (was, text) == 0)
 			return TRUE;
 		said = g_object_new (EDITOR_TYPE_PROJECT_PARTS, NULL);
 		said->folder = g_strdup (project);
 		g_set_weak_pointer (&said->editor, editor);
-		execute_beside (editor, G_OBJECT (said), was != NULL ? was : "", text, "Parts of the Material System, Project");
+		said->asked = TRUE;
+		g_object_set (said, "text", text, NULL);
+		said->asked = FALSE;
 		if (said->error != NULL)
 		{
 			g_propagate_error (error, g_steal_pointer (&said->error));
 			return FALSE;
 		}
+		execute_beside (editor, G_OBJECT (said), was, text, "Parts of the Material System, Project");
 		return TRUE;
 	}
 	case EDITOR_BENCH_LEVEL:
