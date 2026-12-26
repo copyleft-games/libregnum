@@ -19,10 +19,10 @@ The store has no key scan, so the indexes are the way to find an account's deeds
 |------+-----+--------------------------|
 | =issue()= | host (trusted) | creates a deed for an owner; with a price the owner pays the treasury account; an existing deed is =G_IO_ERROR_EXISTS= |
 | =offer_sale()= | owner | the deed goes into escrow for sale at a price, to anyone or one buyer, for up to 30 days; another offer while one stands is refused |
-| =buy()= | buyer | the buyer pays the asking price (which must equal the price it agreed to), the seller receives it less the host's cut (per mille, rounded down) and the deed changes owner and indexes; the lease carries over, except that a tenant buying its own home ends its lease first |
+| =buy()= | buyer | the buyer pays the asking price (which must equal the price it agreed to), the seller receives it less the host's cut (per mille, rounded down) and the deed changes owner and indexes; an active lease carries over, except that a tenant buying its own home ends its lease first; a lease offer nobody took is withdrawn |
 | =cancel_sale()= | owner | the offer is withdrawn (an expired one too) |
-| =offer_lease()= | owner | rent per period (1 s to a year), a term of 1 to 520 periods, a deposit, to anyone or one tenant |
-| =take_lease()= | tenant | the first period's rent goes to the owner and the deposit into the deed |
+| =offer_lease()= | owner | rent per period (1 s to a year), a term of 1 to 520 periods, a deposit, to anyone or one tenant; not while the deed is for sale |
+| =take_lease()= | tenant | the first period's rent goes to the owner and the deposit into the deed; not while the deed is for sale, so a lease never appears between the buyer's look and its purchase |
 | =collect()= | host | every due period (at most 64 per call) the tenant pays what it owes, as far as it can; a short period adds to the arrears; reaching the host's limit ends the lease with the deposit paying the owner what it can (the rest of the debt is written off) and the end of the term returns the deposit less anything owed |
 | =end_lease()= | tenant or owner | the tenant leaves (no refund of the current period, the deposit back less anything owed); the owner withdraws an offer or evicts a tenant who owes rent |
 | =open_venture()= | manager | units at a price, optionally on a deed the manager owns |

@@ -403,6 +403,47 @@ test_lease_sale (void)
     assert_listed (holdings, "owner/ivan", "");
 }
 
+/* What the buyer looked at is what it gets: while a deed is for sale nobody
+ * can bind it to a lease, and the seller's own offer does not outlive it */
+static void
+test_lease_while_for_sale (void)
+{
+    g_autoptr(GError) error = NULL;
+    g_autoptr(LrgMmoStore) store = lrg_mmo_store_new (":memory:", &error);
+    g_autoptr(LrgMmoMarket) market = lrg_mmo_market_new (store);
+    g_autoptr(LrgMmoHoldings) holdings = lrg_mmo_holdings_new (store);
+
+    lrg_mmo_holdings_set_clock (holdings, T0);
+    issue (holdings, "house", "sly");
+    fund (market, "friend", 100);
+    fund (market, "buyer", 500);
+
+    /* offered for lease before it was for sale */
+    g_assert_true (lrg_mmo_holdings_offer_lease (holdings, "sly", "house", "friend", 1, 31536000, 520, 0, &error));
+    g_assert_true (lrg_mmo_holdings_offer_sale (holdings, "sly", "house", 300, NULL, 600, &error));
+    g_assert_no_error (error);
+    g_assert_false (lrg_mmo_holdings_take_lease (holdings, "friend", "house", 1, "lease-1", &error));
+    clear_error (&error, G_IO_ERROR_PERMISSION_DENIED);
+    g_assert_false (lrg_mmo_holdings_offer_lease (holdings, "sly", "house", "friend", 1, 31536000, 520, 0, &error));
+    clear_error (&error, G_IO_ERROR_PERMISSION_DENIED);
+    g_assert_cmpint (coins (holdings, "friend"), ==, 100);
+
+    /* the buyer gets it free, and nobody can take the old offer from it */
+    g_assert_true (lrg_mmo_holdings_buy (holdings, "buyer", "house", 300, 0, NULL, "buy-1", &error));
+    g_assert_no_error (error);
+    g_assert_cmpint (deed_int (holdings, "house", "lease"), ==, 0);
+    assert_listed (holdings, "leases", "");
+    g_assert_false (lrg_mmo_holdings_take_lease (holdings, "friend", "house", 1, "lease-2", &error));
+    clear_error (&error, G_IO_ERROR_PERMISSION_DENIED);
+
+    /* a sale that ran out or was withdrawn is in nobody's way */
+    g_assert_true (lrg_mmo_holdings_offer_sale (holdings, "buyer", "house", 400, NULL, 60, &error));
+    lrg_mmo_holdings_set_clock (holdings, T0 + 61);
+    g_assert_true (lrg_mmo_holdings_offer_lease (holdings, "buyer", "house", NULL, 5, 100, 5, 0, &error));
+    g_assert_true (lrg_mmo_holdings_take_lease (holdings, "friend", "house", 5, "lease-3", &error));
+    g_assert_no_error (error);
+}
+
 static void
 test_venture (void)
 {
@@ -605,6 +646,7 @@ main (int argc, char **argv)
     g_test_add_func ("/mmo/holdings/lease", test_lease);
     g_test_add_func ("/mmo/holdings/arrears", test_arrears);
     g_test_add_func ("/mmo/holdings/lease-sale", test_lease_sale);
+    g_test_add_func ("/mmo/holdings/lease-while-for-sale", test_lease_while_for_sale);
     g_test_add_func ("/mmo/holdings/venture", test_venture);
     g_test_add_func ("/mmo/holdings/damaged", test_damaged);
     g_test_add_func ("/mmo/holdings/race-restart", test_race_restart);

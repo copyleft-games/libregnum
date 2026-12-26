@@ -245,7 +245,9 @@ lrg_mmo_holdings_cancel_sale (LrgMmoHoldings  *self,
  * receives it less the cut, the fee account the cut, and the deed changes
  * owner (and indexes) in the same transaction.  A second buyer of the
  * same deed fails (%G_IO_ERROR_PERMISSION_DENIED once settled, or a
- * revision conflict while racing) and keeps its coins.
+ * revision conflict while racing) and keeps its coins.  An active lease
+ * carries over, unless the buyer is the tenant; a lease the seller offered
+ * and nobody took is withdrawn.
  *
  * Returns: whether bought (or an identical retry)
  */
@@ -264,7 +266,7 @@ lrg_mmo_holdings_buy (LrgMmoHoldings  *self,
  * lrg_mmo_holdings_offer_lease:
  * @self: the service
  * @actor: the authenticated owner
- * @deed: deed ID without an active lease
+ * @deed: deed ID without an active lease and not for sale
  * @tenant: (nullable): the only account that may take it, %NULL or "" for
  *   anyone
  * @rent: positive coins per period
@@ -273,7 +275,9 @@ lrg_mmo_holdings_buy (LrgMmoHoldings  *self,
  * @deposit: coins the tenant leaves in escrow while leasing (0 or more)
  * @error: (nullable): return location for an error
  *
- * Offers the deed for lease (an earlier offer is replaced).
+ * Offers the deed for lease (an earlier offer is replaced). Not while it
+ * is for sale (%G_IO_ERROR_PERMISSION_DENIED): the lease would bind the
+ * buyer, who agreed to the deed as it was.
  *
  * Returns: whether offered
  */
@@ -299,7 +303,8 @@ lrg_mmo_holdings_offer_lease (LrgMmoHoldings  *self,
  * @error: (nullable): return location for an error
  *
  * Starts the lease: the tenant pays the first period's rent to the owner
- * and the deposit into escrow, in one transaction.
+ * and the deposit into escrow, in one transaction. An offer cannot be taken
+ * while the deed is for sale (%G_IO_ERROR_PERMISSION_DENIED).
  *
  * Returns: whether leased (or an identical retry)
  */
