@@ -225,7 +225,7 @@ near_shape (GroomSpots      *spots,
 		{
 			const GroomV3 p = gv_load (spots->points + 3 * (gsize) i);
 			const GroomV3 off = gv (p.x - now[12], p.y - now[13], p.z - now[14]);
-			GroomTouch    touch;
+			GroomTouch    touch = { 0 };
 			GroomV3       own;
 
 			touch.grip = grip;
@@ -615,7 +615,7 @@ _lrg_groom_near_net (GroomSpots     *spots,
 	for (i = 0; i < spots->n && table.n > 0; i++)
 	{
 		const GroomV3 p = gv_load (spots->points + 3 * (gsize) i);
-		GroomTouch    touch;
+		GroomTouch    touch = { 0 };
 		guint         nearest, other = G_MAXUINT, turn;
 		gfloat        best = G_MAXFLOAT, over;
 		GroomV3       away;
@@ -835,7 +835,7 @@ _lrg_groom_near_line (GroomSpots   *spots,
 		{
 			const gfloat *p = spots->points + 3 * (gsize) i;
 			const gfloat  reach = spots->reach[i];
-			GroomTouch    touch;
+			GroomTouch    touch = { 0 };
 			gfloat        t;
 
 			if (i % spots->per == 0 || p[0] < low[0] - reach || p[0] > high[0] + reach || p[1] < low[1] - reach || p[1] > high[1] + reach || p[2] < low[2] - reach || p[2] > high[2] + reach)
@@ -844,6 +844,7 @@ _lrg_groom_near_line (GroomSpots   *spots,
 			touch.normal = gv_unit_or (gv_sub (gv_load (p), gv_mad (a, e, t)), gv (0.0f, 1.0f, 0.0f));
 			touch.at = gv_mad (gv_mad (a, e, t), touch.normal, radius);
 			touch.radius = radius;
+			touch.is_long = TRUE;
 			touch.grip = grip;
 			touch.velocity = velocities != NULL ? gv_mix (gv_load (velocities + 3 * (gsize) j), gv_load (velocities + 3 * (gsize) j + 3), t) : gv (0.0f, 0.0f, 0.0f);
 			_lrg_groom_spots_add (spots, i, &touch);
@@ -1282,7 +1283,8 @@ near_hair (GroomSpots     *spots,
 	it->m = s->m;
 	it->many = g_memdup2 (s->many, s->n * sizeof *s->many);
 	it->velocities = g_memdup2 (s->seen_v, n * sizeof *s->seen_v);
-	it->radius = 0.5f * (gfloat) _lrg_groom_motion_get_room (other);
+	/* there is hair between their guides, too */
+	it->radius = 0.5f * MAX ((gfloat) _lrg_groom_motion_get_room (other), 0.9f * _lrg_groom_motion_get_apart (other));
 	it->size = size;
 	_lrg_groom_motion_later (motion, hair_then_run, it, hair_then_free);
 }
@@ -1306,7 +1308,7 @@ hair_then_run (GroomSpots *spots,
 	{
 		const GroomV3 p = gv_load (spots->points + 3 * (gsize) i);
 		const guint   at = i % spots->per > 0 ? table_find (&table, points, NULL, spots->points + 3 * (gsize) i, NULL) : G_MAXUINT;
-		GroomTouch    touch;
+		GroomTouch    touch = { 0 };
 		gfloat        best = G_MAXFLOAT;
 
 		if (at == G_MAXUINT)
@@ -1396,6 +1398,39 @@ is_of (LrgWorld3D  *world,
 	for (; it != NULL; it = lrg_entity3d_get_parent (it))
 		if (it == entity)
 			return TRUE;
+	return FALSE;
+}
+
+#define COMES_FROM (0.6f)     /* m: as far as something at 8 m/s goes in four steps */
+#define COMES_AT   (0.35f)    /* m/s */
+
+gboolean
+_lrg_groom_near_comes (LrgWorld3D   *world,
+                       LrgEntity3D  *entity,
+                       const gfloat *low,
+                       const gfloat *high)
+{
+	LrgDynamicsWorld *physics = lrg_world3d_get_physics (world);
+	g_autoptr(GArray) found = NULL;
+	gfloat            from[3], to[3], v[3];
+	guint             i, k;
+
+	if (physics == NULL)
+		return FALSE;
+	for (k = 0; k < 3; k++)
+	{
+		from[k] = low[k] - COMES_FROM;
+		to[k] = high[k] + COMES_FROM;
+	}
+	found = lrg_dynamics_world_overlap_aabb (physics, from, to, G_MAXUINT32);
+	for (i = 0; found != NULL && i < found->len; i++)
+	{
+		const guint body = g_array_index (found, guint, i);
+
+		if (lrg_dynamics_world_get_linear_velocity (physics, body, v, NULL) && v[0] * v[0] + v[1] * v[1] + v[2] * v[2] > COMES_AT * COMES_AT &&
+		    !(entity != NULL && is_of (world, body, entity)))
+			return TRUE;
+	}
 	return FALSE;
 }
 

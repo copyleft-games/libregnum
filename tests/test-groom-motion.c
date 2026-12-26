@@ -399,6 +399,8 @@ swing_tress (const gchar *friction,
 	motion = lrg_groom_motion_new (coat, 0, 60, "human-hair", NULL);
 	if (friction != NULL)
 		g_assert_true (lrg_substance_parts_set_setting (lrg_substance_parts_ensure (G_OBJECT (thing)), "strands", "friction", friction, NULL));
+	/* cut off and glued, no hair stands beside it that would hold up its root */
+	g_assert_true (lrg_substance_parts_set_setting (lrg_substance_parts_ensure (G_OBJECT (thing)), "strands", "roots-hold", "0", NULL));
 	lrg_groom_motion_set_owner (motion, G_OBJECT (thing));
 	for (i = 0; i < driven + 900; i++)
 	{

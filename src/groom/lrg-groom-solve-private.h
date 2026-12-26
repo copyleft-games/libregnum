@@ -119,6 +119,7 @@ typedef struct
 	gfloat  radius;
 	GroomV3 velocity;
 	gfloat  grip;       /* dry friction */
+	gboolean is_long;     /* a rope, and not a ball */
 } GroomTouch;
 
 #define GROOM_TOUCHES (3u)

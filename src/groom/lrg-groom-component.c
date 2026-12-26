@@ -1366,6 +1366,19 @@ near_level (LrgGroomMotion *motion,
 		_lrg_groom_near_world (spots, world, motion, self->whose != NULL ? self->whose : lrg_component_get_entity (LRG_COMPONENT (self)), dt);
 }
 
+static gboolean
+watch_level (LrgGroomMotion *motion,
+             const gfloat   *low,
+             const gfloat   *high,
+             gpointer        data)
+{
+	LrgGroomComponent *self = LRG_GROOM_COMPONENT (data);
+	LrgWorld3D        *world = lrg_component_get_world3d (LRG_COMPONENT (self));
+
+	(void) motion;
+	return world != NULL && _lrg_groom_near_comes (world, self->whose != NULL ? self->whose : lrg_component_get_entity (LRG_COMPONENT (self)), low, high);
+}
+
 void
 _lrg_groom_component_set_whose (LrgGroomComponent *self,
                                 LrgEntity3D       *whose)
@@ -1421,6 +1434,7 @@ lrg_groom_component_late_update (LrgComponent *component,
 	_lrg_groom_near_enter (self->swing, world);
 	_lrg_groom_motion_set_apart (self->swing, TRUE);
 	_lrg_groom_motion_set_near (self->swing, world != NULL ? near_level : NULL, self);
+	_lrg_groom_motion_set_watch (self->swing, world != NULL ? watch_level : NULL, self);
 	lrg_groom_motion_step (self->swing, m, delta);
 	/* after the first step it is known where hair hangs */
 	show_damp_skin (self, entity);
@@ -1439,7 +1453,10 @@ lrg_groom_component_dispose (GObject *object)
 	g_clear_object (&self->cast_shader);
 	drop_scalp (self);
 	if (self->swing != NULL)
+	{
 		_lrg_groom_motion_set_near (self->swing, NULL, NULL);
+		_lrg_groom_motion_set_watch (self->swing, NULL, NULL);
+	}
 	g_clear_weak_pointer (&self->whose);
 	g_clear_object (&self->swing);
 	drop_numbers (&self->shifts);
@@ -1826,7 +1843,10 @@ lrg_groom_component_set_motion (LrgGroomComponent *self,
 	g_return_if_fail (motion == NULL || lrg_groom_motion_get_coat (motion) == self->coat);
 	self->own_motion = FALSE;
 	if (self->swing != NULL && self->swing != motion)
+	{
 		_lrg_groom_motion_set_near (self->swing, NULL, NULL);
+		_lrg_groom_motion_set_watch (self->swing, NULL, NULL);
+	}
 	if (!g_set_object (&self->swing, motion))
 		return;
 	drop_numbers (&self->shifts);

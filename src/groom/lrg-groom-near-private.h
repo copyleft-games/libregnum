@@ -68,6 +68,12 @@ void _lrg_groom_near_world (GroomSpots       *spots,
                             LrgEntity3D      *entity,
                             gfloat            dt);
 
+/* Whether a body comes near the box that is faster than somebody who breathes. */
+gboolean _lrg_groom_near_comes (LrgWorld3D   *world,
+                                LrgEntity3D  *entity,
+                                const gfloat *low,
+                                const gfloat *high);
+
 /* This hair is there for that of others, as long as it lives or until it is told %NULL. */
 void _lrg_groom_near_enter (LrgGroomMotion   *motion,
                             LrgWorld3D       *world);

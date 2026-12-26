@@ -39,13 +39,14 @@
 #define WYK     (1.0e-5)
 #define STILL   (0.03f)   /* m/s of all hair of one that is left alone, the mean */
 /* the shader has the same four */
+#define LONG        (0.08f)   /* m, at least so round is what followers see of a rope (a guess) */
 #define PARTS_FROM  (0.03f)   /* m that two guides went differently from which on they part a lock */
 #define PARTS_TO    (0.09f)
 #define COUNTS_FROM (0.035f)  /* m from a guide up to which it speaks for others of what it touches */
 #define COUNTS_TO   (0.06f)
 #define TIE_REACH (0.045f) /* m from the tie at which a hair is in it */
 #define SWAYS   (0.10f)   /* m/s of the head of somebody who stands still */
-#define LOOKS   (6u)      /* steps after which hair that rests looks round */
+#define LOOKS   (4u)      /* steps after which hair that rests looks round */
 #define AWAKE   (25u)     /* steps in which nothing moved until it is left as it is */
 
 typedef enum
@@ -84,7 +85,7 @@ static const struct
 	{ "substeps", "1", 8.0, 1.0, 32.0, "parts of a step; with fewer hair gets softer in its bends and lighter on its feet" },
 	{ "comb-holds", "1", 1.0, 0.0, 1.0, "how much of its weight a coat at rest carries itself, so that it looks as it was grown: hair lies on hair; 0: it hangs on its roots alone" },
 	{ "comes-back", "1", 0.0, 0.0, 10.0, "how hard hair without a product is drawn back to how it was combed, by its weight (a guess)" },
-	{ "roots-hold", "1", 1.5, 0.0, 20.0, "the same at the root alone, over 5 cm: hairs stand beside each other there and all grow one way (how hard is a guess)" },
+	{ "roots-hold", "1", 6.0, 0.0, 50.0, "the same at the root alone, over 7 cm: hairs stand beside each other there and all grow one way (how hard is a guess)" },
 	{ "goes-round", "1", 1.0, 0.0, 1.0, "how much what blows goes round the skin, as it does round a ball, and is slow behind it (how slow is a guess); 0: it blows through" }
 };
 
@@ -187,6 +188,8 @@ struct _LrgGroomMotion
 	GHashTable     *marks;        /* thing -> Marks */
 	GroomNearFunc   near;         /* nullable */
 	gpointer        near_data;
+	GroomWatchFunc  watch;        /* nullable */
+	gpointer        watch_data;
 };
 
 G_DEFINE_FINAL_TYPE (LrgGroomMotion, lrg_groom_motion, G_TYPE_OBJECT)
@@ -1049,6 +1052,15 @@ _lrg_groom_motion_set_near (LrgGroomMotion *self,
 	self->near_data = data;
 }
 
+void
+_lrg_groom_motion_set_watch (LrgGroomMotion *self,
+                             GroomWatchFunc  func,
+                             gpointer        data)
+{
+	self->watch = func;
+	self->watch_data = data;
+}
+
 gdouble
 _lrg_groom_motion_get_room (LrgGroomMotion *self)
 {
@@ -1095,6 +1107,12 @@ _lrg_groom_motion_get_carry (LrgGroomMotion *self,
 	if (touches != NULL)
 		*touches = self->shown_touches;
 	return self->shown;
+}
+
+gfloat
+_lrg_groom_motion_get_apart (LrgGroomMotion *self)
+{
+	return (gfloat) self->apart;
 }
 
 void
@@ -1255,7 +1273,9 @@ tell_touches (LrgGroomMotion *self)
 				{
 					const GroomTouch *touch = &self->spots.touches[(gsize) (of * per + s) * GROOM_TOUCHES + t];
 					const gfloat      over = self->spots.over[(gsize) (of * per + s) * GROOM_TOUCHES + t] + (s == 2 * j ? 0.0f : 0.004f);
-					const gfloat      radius = touch->radius > 0.0f ? touch->radius : FLAT;
+					/* a rope or a finger goes on beside the place where the guide met it: as a ball it is
+					 * larger than it is thick, or what follows a little farther along would miss it */
+					const gfloat      radius = touch->radius > 0.0f ? (touch->is_long ? MAX (touch->radius, LONG) : touch->radius) : FLAT;
 					GroomV3           c;
 
 					for (k = 0; k < n && gv_dot (ways[k], touch->normal) < 0.94f; k++)
@@ -1586,7 +1606,7 @@ lrg_groom_motion_step (LrgGroomMotion *self,
 
 		for (i = 0; i < 12; i++)
 			leans = MAX (leans, fabsf (self->matrix[i] - self->fell[i]));
-		if (!calm || self->moving || leans > 0.06f)
+		if (!calm || self->moving || leans > 0.06f || (self->watch != NULL && self->watch (self, self->spots.low, self->spots.high, self->watch_data)))
 		{
 			/* from where the head was a step ago */
 			_lrg_groom_solve_jump (self->solve, &last);

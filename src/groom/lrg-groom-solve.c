@@ -24,7 +24,7 @@
 #include "../core/lrg-math3d.h"
 
 #define PARTNERS  (4u)        /* strands round a node that rub on it */
-#define ROOTS     (0.05f)     /* m from the root to where its neighbours do not hold a hair up any more: a guess */
+#define ROOTS     (0.07f)     /* m from the root to where its neighbours do not hold a hair up any more: a guess */
 #define COMES_OUT (0.05f)     /* m/s, out of what it began a step in: a guess */
 #define CAUGHT    (2u)        /* of a place that is in something */
 #define WEDGED    (6u)        /* more turns of contact and length for a strand that is too long */

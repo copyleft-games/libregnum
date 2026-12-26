@@ -49,6 +49,15 @@ typedef void (*GroomNearFunc) (LrgGroomMotion *motion,
 void _lrg_groom_motion_set_near (LrgGroomMotion *self,
                                  GroomNearFunc   func,
                                  gpointer        data);
+/* Asked in every step while hair rests: whether something comes that is too fast to wait for the
+ * next look.  @low and @high: where the hair is. */
+typedef gboolean (*GroomWatchFunc) (LrgGroomMotion *motion,
+                                    const gfloat   *low,
+                                    const gfloat   *high,
+                                    gpointer        data);
+void _lrg_groom_motion_set_watch (LrgGroomMotion *self,
+                                  GroomWatchFunc  func,
+                                  gpointer        data);
 /* where the nodes of the guides were grown, 3 a node, in the space of the skin */
 const gfloat * _lrg_groom_motion_get_combed (LrgGroomMotion *self,
                                              guint          *n_guides,
@@ -61,6 +70,8 @@ const GroomSolve * _lrg_groom_motion_peek_solve (LrgGroomMotion *self);
 const GroomSpots * _lrg_groom_motion_get_spots (LrgGroomMotion *self);
 /* m: as wide as the hairs are together that a guide stands for */
 gdouble _lrg_groom_motion_get_room (LrgGroomMotion *self);
+/* m between its guides at the skin */
+gfloat _lrg_groom_motion_get_apart (LrgGroomMotion *self);
 /* What the strands that follow need, 4 numbers a node, a row for each guide: how far its nodes
  * are from where they were combed, then how they are turned, then where they were combed, then
  * twice a ball each that is near (its middle and radius, 0: none). @touches: whether there is any. */
