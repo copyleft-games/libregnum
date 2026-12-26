@@ -51,6 +51,8 @@ static guint signals[N_SIGNALS];
 
 /* s until a muscle does what it is told, and s until it lets go: round numbers of
  * physiology (guesses) */
+/* rounds of the solver more than the rest has, so that a load gets through all joints at once */
+#define ROUNDS (10)
 #define RISE_TIME (0.045f)
 #define LET_GO_TIME (0.055f)
 /* s of muscles that knew what comes and were tense before a landing (a guess) */
@@ -306,7 +308,7 @@ feel (LrgLivingBody *self,
 	{
 		const gfloat odd = self->vel[k] - self->last_vel[k] - self->expected[k] * dt;
 
-		self->surprise[self->surprises % LIVING_DELAY][k] = self->since < 0.0f ? 0.0f : odd;
+		self->surprise[self->surprises % LIVING_DELAY][k] = self->surprises == 0 ? 0.0f : odd;
 		self->last_vel[k] = self->vel[k];
 	}
 	self->surprises++;
@@ -499,6 +501,9 @@ tell (LrgLivingBody *self,
 				want = 0.0f;
 			want = CLAMP (want, muscle->most[a][0], muscle->most[a][1]);
 			step = dt / (dt + (fabsf (want) > fabsf (part->act[a]) ? (self->crouch > 0.5f ? TENSE_TIME : RISE_TIME) : LET_GO_TIME));
+			/* who has been standing already bears already */
+			if (self->surprises == 1 && !limp)
+				step = 1.0f;
 			part->act[a] += (want - part->act[a]) * step;
 			muscle->torque[a] = part->act[a];
 			muscle->stiffness[a] = limp ? 0.0f : part->stiff;
@@ -756,6 +761,8 @@ lrg_living_body_new (LrgRagdoll  *ragdoll,
 	self->ahead[0] = 1.0f;
 	lrg_dyn_quat_rotate (&root.rotation_x, self->ahead, self->ahead);
 	lrg_living_body_set_pose (self, NULL);
+	for (i = 0; i < self->n; i++)
+		lrg_dyn_set_careful (self->world, self->parts[i].body, ROUNDS);
 	self->since = -1.0f;
 	self->before = g_signal_connect (self->world, "pre-substep", G_CALLBACK (before_substep), self);
 	return g_steal_pointer (&self);
@@ -900,13 +907,14 @@ lrg_living_body_class_init (LrgLivingBodyClass *klass)
 	/**
 	 * LrgLivingBody:rise-help:
 	 *
-	 * The share of holding up and levelling the trunk that comes from nowhere while
-	 * somebody pushes up from the floor.  It is no physics.  With 0 all of it goes through
-	 * hands, knees and feet, and they do not get up yet; with 0.3 most do.
+	 * What comes from nowhere while somebody pushes up from the floor: a force of at most
+	 * this share of their weight, and a torque of at most this share of 160 N m for 75 kg.
+	 * It is no physics; lrg_living_body_get_rise_help_used() has how much it was.  With 0
+	 * all of it goes through hands, knees and feet.
 	 *
 	 * Since: 0.39
 	 */
-	properties[PROP_RISE_HELP] = g_param_spec_float ("rise-help", NULL, "Share of the effort of getting up that comes from nowhere", 0.0f, 1.0f, 0.0f, rw);
+	properties[PROP_RISE_HELP] = g_param_spec_float ("rise-help", NULL, "Share of the weight that comes from nowhere while getting up", 0.0f, 1.0f, 0.0f, rw);
 	/**
 	 * LrgLivingBody:awake:
 	 *
@@ -986,7 +994,7 @@ lrg_living_body_init (LrgLivingBody *self)
 	self->female = 0.5f;
 	self->reaction = 0.09f;
 	self->awake = self->tires = self->rises = TRUE;
-	self->swing = -1;
+	self->swing = self->shift = -1;
 	self->up[1] = 1.0f;
 	self->gravity = 9.81f;
 	for (i = 0; i < LRG_LIVING_N_REGIONS; i++)

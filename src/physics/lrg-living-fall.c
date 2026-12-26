@@ -17,10 +17,12 @@
 #include "lrg-dynamics-private.h"
 #include "lrg-living-private.h"
 
-/* Found by a search that rewarded staying up, coming to rest and landing on the feet, from
- * many stances: fitted to that, not measured of anybody, and good together only. */
-#define REACH_DOWN  (5.677f)    /* share of the leg that is out before a landing */
-#define REACH_AHEAD (0.009639f) /* m the feet are ahead then */
+/* Found by a search that rewarded landing on the feet from up to 1.5 m, on floors that
+ * bounce and that do not, with the published forces of landings from 0.3 and 0.6 m in the
+ * score: fitted to all of that, not measured of anybody. */
+#define TOES_FIRST  (0.92f)     /* rad the toes point down in the air; the ankle ends it before */
+#define REACH_DOWN  (1.015f)    /* of the leg, hip to ankle: straight */
+#define REACH_AHEAD (-0.036f)   /* m the feet are ahead of the weight then */
 
 /* an arm points along @way, its elbow bent by @elbow rad, the forearm going to @toward
  * (nullable: as the shoulder turns least) */
@@ -334,7 +336,7 @@ _living_lie (LrgLivingBody *self,
 	}
 }
 
-/* in the air: feet under where the weight will be, nearly straight, toes first */
+/* in the air: feet under where the weight will be, legs straight, toes first */
 void
 _living_fly (LrgLivingBody *self,
              gfloat         dt)
@@ -343,7 +345,6 @@ _living_fly (LrgLivingBody *self,
 	gfloat way[3];
 	guint  i;
 
-	(void) dt;
 	carry_all (self, 1.0f);
 	v3_cross (self->ahead, self->up, side);
 	v3_sub (self->vel, self->ground, way);
@@ -352,14 +353,35 @@ _living_fly (LrgLivingBody *self,
 	{
 		const LivingLeg *leg = &self->legs[i];
 		const gfloat    *hip = self->parts[leg->thigh].pivot;
+		const gfloat     x[3] = { 1.0f, 0.0f, 0.0f };
+		const gfloat     y[3] = { 0.0f, 1.0f, 0.0f };
+		gfloat           ankle[3];
 		gfloat           sole[3];
+		gfloat           down[3];
+		gfloat           ahead[3];
+		gfloat           off[3];
+		gfloat           turn[4];
+		guint            k;
 
-		v3_add (self->com, way, 0.22f, sole);
-		v3_add (sole, side, i == 0 ? -0.11f : 0.11f, sole);
-		v3_add (sole, self->ahead, REACH_AHEAD, sole);
-		v3_add (sole, self->up, v3_dot (hip, self->up) - v3_dot (sole, self->up) - REACH_DOWN * leg->reach - 0.09f, sole);
-		_living_place_foot (self, i, hip, sole, self->up, self->ahead, 350.0f, 18.0f);
-		/* the toes are a little down */
+		/* the ankle under where the weight will be, as far down as the leg goes */
+		v3_add (self->com, way, 0.22f, ankle);
+		v3_add (ankle, side, i == 0 ? -0.11f : 0.11f, ankle);
+		v3_add (ankle, self->ahead, REACH_AHEAD, ankle);
+		v3_add (ankle, self->up, v3_dot (hip, self->up) - v3_dot (ankle, self->up) - REACH_DOWN * leg->reach, ankle);
+		/* and the toes first */
+		for (k = 0; k < 3; k++)
+		{
+			down[k] = self->up[k] * cosf (TOES_FIRST) + self->ahead[k] * sinf (TOES_FIRST);
+			ahead[k] = self->ahead[k] * cosf (TOES_FIRST) - self->up[k] * sinf (TOES_FIRST);
+		}
+		off[0] = leg->ankle[0];
+		off[1] = leg->ankle[1] + leg->half[1];
+		off[2] = leg->ankle[2];
+		lrg_dyn_quat_rotate (self->parts[leg->foot].rest, off, off);
+		_living_quat_between (y, x, down, ahead, turn);
+		lrg_dyn_quat_rotate (turn, off, off);
+		v3_add (ankle, off, -1.0f, sole);
+		_living_place_foot (self, i, hip, sole, down, ahead, 350.0f, 18.0f);
 		_living_hold (self, (guint) leg->foot, 60.0f, 4.0f);
 	}
 	for (i = 0; i < 2; i++)
