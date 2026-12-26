@@ -258,6 +258,42 @@ test_bed (void)
 	g_assert_true (lrg_soft_body_rip (lrg_inflatable_component_get_body (bed), side, 0.1, FALSE));
 }
 
+/* An air bed that empties lets down what lies on it, and does not throw it off. */
+static void
+test_sag (void)
+{
+	g_autoptr(LrgWorld3D)      world = new_world ();
+	LrgDynamicsWorld          *physics = lrg_world3d_ensure_physics (world);
+	LrgInflatableComponent    *bed = lrg_inflatable_component_new ();
+	g_autoptr(LrgPhysicsShape) crate = lrg_physics_shape_new_box (0.2f, 0.1f, 0.2f);
+	const gfloat               from[3] = { 0.0f, 0.31f, 0.0f };
+	gfloat                     at[3], was = 1.0f;
+	gdouble                    heaviest = 0.0;
+	guint                      id, s;
+
+	switch_on ("soft");
+	g_object_set (bed, "size-x", 0.7f, "size-y", 0.2f, "size-z", 0.7f, NULL);
+	(void) add (world, "bed", bed, lrg_mesh_renderer_component_new (), 0, 0.101, 0);
+	run (world, 0.2);
+	g_assert_true (lrg_dynamics_world_add_body (physics, crate, LRG_DYNAMICS_BODY_DYNAMIC, 30.0f, from, NULL, &id, NULL));
+	run (world, 1.5);
+	lrg_inflatable_component_puncture (bed, 5e-4);
+	for (s = 0; s < 480; s++)
+	{
+		run (world, FRAME);
+		heaviest = MAX (heaviest, ask (bed, "load"));
+		if (s % 30 != 29)
+			continue;
+		soft_place (physics, id, at);
+		g_assert_cmpfloat (at[1], <, was + 0.01f);
+		was = at[1];
+	}
+	g_test_message ("after 8 s 30 kg lie at %.0f mm; the most that pressed on it: %.0f N", 1e3 * (at[1] - 0.1), heaviest);
+	g_assert_cmpfloat (at[1] - 0.1, <, 0.1);
+	/* its weight counts above and below */
+	g_assert_cmpfloat (heaviest, <, 3.0 * 2.0 * 30.0 * 9.81);
+}
+
 /* What falls on a mattress limply, thick and thin, comes to rest on it, and jumps no higher than
  * it fell from: a depth that was measured in the shape at rest once threw feet out for ever. */
 static void
@@ -626,6 +662,7 @@ main (int    argc,
 	g_test_add_func ("/soft-things/pillow", test_pillow);
 	g_test_add_func ("/soft-things/layers", test_layers);
 	g_test_add_func ("/soft-things/bed", test_bed);
+	g_test_add_func ("/soft-things/sag", test_sag);
 	g_test_add_func ("/soft-things/fall", test_fall);
 	g_test_add_func ("/soft-things/blanket", test_blanket);
 	g_test_add_func ("/soft-things/sound", test_sound);

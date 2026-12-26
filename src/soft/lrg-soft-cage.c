@@ -16,6 +16,10 @@
 
 #include "lrg-soft-private.h"
 
+#define FILM_ON_FILM (0.25)         /* of its volume, a guess */
+#define FILM_STOPS  (2e5)          /* Pa by the square of what is beyond that: some 10 kPa when it is flat; chosen */
+#define CRUMPLES    (4.0)          /* loss factor of film without gas behind it, a guess */
+#define LIMP_BELOW  (500.0)        /* Pa */
 #define BRACE (1.0)
 
 typedef gfloat Four __attribute__ ((vector_size (16)));
@@ -365,6 +369,9 @@ find_loss (const LrgSoftBody *self)
 {
 	const gdouble p = MAX (self->press, 0.0);
 
+	/* crumpled film eats nearly all of it: more, the slacker it is */
+	if (self->film != NULL && self->eats <= 0.0)
+		return self->numbers.damping + CRUMPLES * MAX (1.0 - p / LIMP_BELOW, 0.0);
 	if (self->eats <= 0.0 || self->shell <= 0.0)
 		return self->numbers.damping;
 	return CLAMP ((-log ((p + self->keeps) / (p + self->eats)) - SOFT_BALL_FREE) / SOFT_BALL_LOSS, 0.0, 3.0);
@@ -541,11 +548,13 @@ _lrg_soft_body_assemble (LrgSoftBody    *self,
 			/* what is in it pushes back by a curve; the matrix has a part of that already */
 			const gdouble strain = 1.0 - even + self->set[6 * c] + self->set[6 * c + 1] + self->set[6 * c + 2];
 			gdouble       slope;
-			const gdouble whole = _lrg_soft_stuffed_ask (self->stuffed, c, strain, 1.0 - even, &slope);
+			/* air has to get out of it, and in again: by how fast it goes */
+			const gdouble breath = self->stuffed->gasps > 0.0 && even >= 1.0 - self->stuffed->last[c] ? 0.0 : self->stuffed->air[c] / step->h;
+			const gdouble whole = _lrg_soft_stuffed_ask (self->stuffed, c, strain, 1.0 - even, &slope) + breath * (1.0 - even - self->stuffed->last[c]);
 			const gdouble own = self->stuffed->soft[c];
 
 			press = -self->tame * (whole - own * strain) * cube * self->solid[c];
-			self->firm[c] = (gfloat) (self->tame * MAX (slope - own, 0.0) * cube * self->solid[c]);
+			self->firm[c] = (gfloat) (self->tame * MAX (slope + breath - own, 0.0) * cube * self->solid[c]);
 			/* What a push does when its cube turns and shears is left out of the matrix, as it can
 			 * be negative.  Where that is more than the shape is stiff the looks would go to and
 			 * fro for ever: so much is put in its place, which only makes them shorter. */
@@ -559,6 +568,12 @@ _lrg_soft_body_assemble (LrgSoftBody    *self,
 		}
 		if (self->stuffed == NULL)
 			press *= cube * self->fill[c];
+		if (self->film != NULL && even < FILM_ON_FILM)
+		{
+			/* its gas is gone and film lies on film: without a stop it went through itself */
+			press -= cube * FILM_STOPS * (FILM_ON_FILM - even) * (FILM_ON_FILM - even);
+			self->firm[c] += (gfloat) (cube * 2.0 * FILM_STOPS * (FILM_ON_FILM - even));
+		}
 		for (k = 0; k < 8; k++)
 			for (i = 0; i < 3; i++)
 			{

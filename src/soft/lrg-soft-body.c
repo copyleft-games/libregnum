@@ -16,6 +16,8 @@
 
 #define MOST_CELLS  (32768u)
 #define MOST_FRAMES (4096u)
+#define SLACKENS    (0.1)           /* s, and */
+#define TIGHTENS    (2.0)           /* s, a guess */
 #define LIMP        (300.0)         /* Pa: film that lies in folds, a guess */
 #define RAYS        (4u)            /* across a cube each way */
 
@@ -1011,6 +1013,8 @@ lrg_soft_body_pump (LrgSoftBody *self,
 	pressure = (101325.0 + self->pressure) * self->gas + mass * AIR_CONSTANT * ROOM / self->volume - 101325.0;
 	if (pressure <= -101325.0 || pressure > 1e8)
 		return FALSE;
+	/* so much more or less presses in it now, and that is what its film is tuned to */
+	self->tuned = MAX (self->tuned + mass * AIR_CONSTANT * ROOM / self->volume, 0.0);
 	self->pressure = pressure;
 	self->gas = 1.0;
 	if (self->stuffed != NULL)
@@ -1050,8 +1054,13 @@ static void
 tighten (LrgSoftBody *self,
          gdouble      by)
 {
-	const gdouble pull = MAX (lrg_soft_body_get_pressure (self), 0.0) * find_bend (self);
-	const gdouble firm = MIN (pull / self->gives / (self->numbers.stiffness * self->shell), 1.0);
+	const gdouble bend = find_bend (self);
+	const gdouble now = MAX (lrg_soft_body_get_pressure (self), 0.0);
+	const gdouble pull = now * bend;
+	/* As firm as what it was pumped up to makes it, and slacker as that is lost.  Never firmer
+	 * than that: else a squeeze would tighten it, and that squeeze it more, and so on. */
+	const gdouble by_gas = self->pumped ? self->tuned : MIN (now, self->tuned);
+	const gdouble firm = MIN (by_gas * bend / self->gives / (self->numbers.stiffness * self->shell), 1.0);
 	const gdouble least = LIMP / self->numbers.stiffness;
 	guint         c;
 
@@ -1059,8 +1068,11 @@ tighten (LrgSoftBody *self,
 	{
 		const gdouble goal = MAX (firm * self->film[c], least);
 
-		self->fill[c] += (gfloat) ((goal - self->fill[c]) * by);
+		/* slack at once and tight again slowly, or it would give back more than it took, and a
+		 * bed that is nearly empty throws off its load */
+		self->fill[c] += (gfloat) ((goal - self->fill[c]) * (goal > self->fill[c] && !self->pumped && by < 1.0 ? by * SLACKENS / TIGHTENS : by));
 	}
+	self->pumped = FALSE;
 	if (pull > self->numbers.breaks * self->shell && !self->guest)
 	{
 		/* it bursts: a slit as long as it is wide */
@@ -1082,6 +1094,8 @@ lrg_soft_body_set_film (LrgSoftBody *self,
 	if (gives > 0.0)
 	{
 		self->film = g_new (gfloat, self->n_cells);
+		self->tuned = MAX (self->pressure, 0.0);
+		self->pumped = TRUE;
 		spread_shell (self, self->film);
 		tighten (self, 1.0);
 	}
@@ -1105,6 +1119,8 @@ lrg_soft_body_inflate (LrgSoftBody *self,
 		return FALSE;
 	self->pressure = rest;
 	self->gas = 1.0;
+	self->tuned = MAX (pressure, 0.0);
+	self->pumped = TRUE;
 	if (self->stuffed != NULL)
 		_lrg_soft_body_refresh (self);
 	wake_body (self);
@@ -1328,7 +1344,7 @@ _lrg_soft_body_end_step (LrgSoftBody *self,
 	if (self->shell > 0.0 && self->hole > 0.0)
 		blow_off (self, dt);
 	if (self->film != NULL && !self->asleep)
-		tighten (self, MIN (dt / 0.1, 1.0));
+		tighten (self, MIN (dt / SLACKENS, 1.0));
 	if (self->stuffed != NULL)
 		_lrg_soft_stuffed_end (self, dt);
 
@@ -1486,6 +1502,7 @@ body_save (LrgSoftThing   *thing,
 		return;
 	_lrg_soft_write (buffer, &self->hole, 1);
 	_lrg_soft_write (buffer, &self->gives, 1);
+	_lrg_soft_write (buffer, &self->tuned, 1);
 	lrg_state_buffer_write_uint32 (buffer, self->ripped);
 	lrg_state_buffer_write_boolean (buffer, self->stuffed != NULL);
 	if (self->stuffed != NULL)
@@ -1506,7 +1523,7 @@ body_load (LrgSoftThing   *thing,
 	guint               n_frames, i, k;
 	guint8              flags;
 	guint               version;
-	gdouble             hole = 0.0, gives = 0.0;
+	gdouble             hole = 0.0, gives = 0.0, tuned = 0.0;
 	guint               ripped = 0;
 	gpointer            stuffed = NULL;
 
@@ -1557,7 +1574,7 @@ body_load (LrgSoftThing   *thing,
 	}
 	if (version == 3u)
 	{
-		if (!_lrg_soft_read (buffer, &hole, 1) || hole < 0.0 || !_lrg_soft_read (buffer, &gives, 1) || gives < 0.0 || gives > 1.0 || lrg_state_buffer_get_remaining (buffer) < 5u)
+		if (!_lrg_soft_read (buffer, &hole, 1) || hole < 0.0 || !_lrg_soft_read (buffer, &gives, 1) || gives < 0.0 || gives > 1.0 || !_lrg_soft_read (buffer, &tuned, 1) || !(tuned >= 0.0) || lrg_state_buffer_get_remaining (buffer) < 5u)
 			return FALSE;
 		ripped = lrg_state_buffer_read_uint32 (buffer);
 		if (lrg_state_buffer_read_boolean (buffer) != (self->stuffed != NULL))
@@ -1610,6 +1627,8 @@ body_load (LrgSoftThing   *thing,
 	self->ripped = ripped;
 	if (self->shell > 0.0 && gives != self->gives)
 		(void) lrg_soft_body_set_film (self, gives);
+	self->tuned = tuned;
+	self->pumped = FALSE;
 	if (self->film != NULL)
 		tighten (self, 1.0);
 	_lrg_soft_body_refresh (self);

@@ -29,7 +29,7 @@ Every part of the material system is off until you switch it on. A game that say
 | =strands= | hair, manes and tails near by [[file:../groom/index.org::#groom-motion][swing by the soft solver]]; the others follow |
 | =living= | [[file:../physics/living.org][people]] with a =living3d= brace, stumble, catch themselves and get up; the factor is how strong they are |
 | =bending= | what is bent goes by [[file:grain.org::#substance-section-laws][laws nearer to life]]: rubber in a curve, wood crumples |
-| =soft= | [[file:../soft/index.org][what gives springs back]] or stays bent: =rod3d=, =spring3d=, =softbody3d= |
+| =soft= | [[file:../soft/index.org][what gives springs back]] or stays bent: =rod3d=, =spring3d=, =softbody3d=, =cushion3d=, =inflatable3d= |
 
 What each costs says the page /Switches/ of [[file:bench.org][the test bench]], =lrgeditorctl substance parts= and =lrg_substance_part_describe_cost()=; a part of your own gets its line with =lrg_substance_part_set_cost()=.
 
@@ -92,10 +92,12 @@ The factor of =joints= is how strong they are, straps with them; that of =change
 | =change= | =warms-air= | share of its steam, gas and heat that goes into the air |
 | =loose= | =angle=, =bearing= | of =heap3d=: how steep it stands, how hard it is to press in |
 | =soft= (its factor: how stiff) | =damping=, =yielding=, =tiring=, =sagging= | how fast swings die, how readily things stay bent, tire and give in; 0: never |
+| | =flattening=, =wearing=, =slowness= | how readily cushions flatten until they are shaken, wear thin, and how slowly a dent in memory foam comes back; 0: never, at once |
+| | =loudness= | of cushions that rustle, beds that creak, leaks that hiss |
 | | =comes-back= (1.5 s, a guess) | how long foam and flesh take to come back from a dent |
 | | =steps= (4), =near= (10 m) | in how many parts a step is worked out, and up to where all of them |
 
-=fastening3d=, =strap3d=, =change3d=, =heap3d=, =rod3d=, =spring3d= and =softbody3d= do nothing while their part is off: what they would hold falls. The classes behind them (=LrgFastened=, =LrgStrap=, =LrgChanging=, =LrgHeap=) are for code that calls them, and need no switch.
+=fastening3d=, =strap3d=, =change3d=, =heap3d=, =rod3d=, =spring3d=, =softbody3d=, =cushion3d= and =inflatable3d= do nothing while their part is off: what they would hold falls. The classes behind them (=LrgFastened=, =LrgStrap=, =LrgChanging=, =LrgHeap=) are for code that calls them, and need no switch.
 
 ** Parts there are
 :PROPERTIES:

@@ -44,6 +44,16 @@ A bare number in a file is in the unit of this table. "From" and "to" are what i
 | =strength-scatter= |  | 1 | 200 | Weibull's modulus: how much alike pieces of it are |
 | =strength-by-decade= |  | 0 | 0.3 | share of its strength lost for each ten times longer it is loaded |
 |--+--+--+--+--|
+| /filling/ | | | | |
+| =loft= | m3/kg | 0.002 m3/kg | 1 m3/kg | room that a kilogram takes when it is shaken up, under 14.8 Pa |
+| =loft-power= |  | 1 | 5 | what it presses back with grows as its density to this power; 3 for straight fibres (van Wyk) |
+| =loft-lost= |  | 0 | 0.6 | share of its height that is gone after it was pressed flat, until it is shaken |
+| =lumps= |  | 0 | 1 | share of that which shaking does not bring back |
+| =press-loss= |  | 0 | 0.95 | share of the work that is gone when it is pressed and let go |
+| =slow-share= |  | 0 | 0.9 | share of a dent that comes and goes slowly |
+| =slow-time= | s | 0.01 s | 100000 s | how long two thirds of that take |
+| =tear-strength= | N | 0.5 N | 10000 N | what a sheet with a slit bears before it tears on |
+|--+--+--+--+--|
 | /surface/ | | | | |
 | =friction= |  | 0.001 | 3 | sliding on something hard and dry; see pairs |
 | =friction-wet= |  | 0.001 | 3 | the same with a film of water between them; else guessed as 0.7 * friction |

@@ -24,6 +24,7 @@
 #define QUIET_SPEED   (0.012)       /* m/s */
 #define QUIET_WAY     (3e-4)        /* m, in all of those frames */
 #define FIRM          (30.0)        /* a touch is so much stiffer than what touches */
+#define FILM_TOUCH    (2e4)         /* Pa: ten times what lies on an air bed; chosen */
 #define DEEP_SPEED    (1.5)         /* m/s at which what starts inside comes out */
 #define ENOUGH        (1e-5)        /* of the square of what is left over */
 #define HIT_SPEED     (0.3)         /* m/s: slower ones are no blow */
@@ -510,6 +511,10 @@ find_firmness (const SoftSide *side,
 			 * threw a head off a pillow to three times the height it came from. */
 			return mass / (b * b) + body->numbers.stiffness * body->size;
 		}
+		/* A bag is as firm as its gas makes it.  Were it touched as hard as its film is, the
+		 * load would jump by tons. */
+		if (body->film != NULL)
+			return mass / (b * b) + MAX (body->numbers.stiffness * body->fill[side->on.cell.cell], FILM_TOUCH) * body->size;
 		if (body->numbers.porosity > 0.3 && body->fill[side->on.cell.cell] > 0.0f)
 			more = MAX (body->firm[side->on.cell.cell] / (body->fill[side->on.cell.cell] * body->size * body->size * body->size) - body->tame * body->lame, 0.0);
 		return mass / (b * b) + (body->numbers.stiffness + more) * body->size * MAX (body->fill[side->on.cell.cell], 0.05f);

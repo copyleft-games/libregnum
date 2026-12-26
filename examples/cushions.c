@@ -1316,7 +1316,7 @@ open_studio (Studio      *studio,
              const gchar *maps,
              gboolean     hears)
 {
-	g_autoptr(LrgAirComponent)         air = lrg_air_component_new (LRG_AIR_QUALITY_HIGH);
+	g_autoptr(LrgAirComponent)         air = lrg_air_component_new (LRG_AIR_QUALITY_LOW);
 	g_autoptr(LrgAirContactsComponent) contacts = lrg_air_contacts_component_new ();
 	const gfloat                       down[3] = { 0.0f, -9.81f, 0.0f };
 

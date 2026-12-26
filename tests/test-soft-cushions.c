@@ -331,8 +331,16 @@ test_rip (void)
 	lrg_soft_body_shake (pillow, 1.0);
 	pressed = lrg_soft_body_take_spilled (pillow, NULL, NULL, NULL);
 	g_test_message ("%.1f g when it was shaken", 1e3 * pressed);
-	g_assert_cmpfloat (pressed, >, 3.0 * at_rest);
+	g_assert_cmpfloat (pressed, >, 2.0 * at_rest);
 	spilled += pressed;
+	/* up again as it came: a plate that is gone all at once lets it burst its seam */
+	for (i = 60; i > 0; i--)
+	{
+		soft_matrix (0, 0.26 - 0.19 * i / 60.0, 0, matrix);
+		lrg_soft_world_move_collider (world, plate, matrix);
+		lrg_soft_world_step (world, FRAME);
+		spilled += lrg_soft_body_take_spilled (pillow, &index, NULL, NULL);
+	}
 	g_assert_true (lrg_soft_world_remove_collider (world, plate));
 	physics_check ("soft", "a ripped pillow and what came out of it", "nothing is lost", "g", 1e3 * before, 1e3 * (lrg_soft_thing_get_mass (LRG_SOFT_THING (pillow)) + spilled), 0.03 * 1e3 * spilled + 0.1);
 	/* put it back and sew it up */

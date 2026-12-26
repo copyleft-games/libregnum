@@ -35,6 +35,12 @@
  * stretch: it bears so many times what the filling below does alone.  Fitted to a pillow of
  * down (US 7 682 693, example C); feathers, polyester and another pillow are held against it. */
 #define HANDS_ON      (2.5f)
+/* Pa s: viscosity of air x way^2 / permeability.  Davies' law for mats of fibres has 4e-10 m2 at
+ * 1 % of threads of 5 um, which is 100 to 500 over 5 to 10 cm; open foam has some 1e-9 m2.
+ * Orders of size, so guesses; with 500 and more the cubes give way sideways instead. */
+#define AIR_IN_FIBRES (200.0)
+#define AIR_IN_FOAM   (45.0)
+#define GASPS         (1.0)       /* s: a shaken pillow is full of air again after so long */
 #define NEWS          (0.01)      /* of loft: the curve is drawn again */
 
 /* ==== laying it out ==== */
@@ -57,6 +63,7 @@ clear_layout (SoftStuffed *in)
 	g_clear_pointer (&in->brace, g_free);
 	g_clear_pointer (&in->least, g_free);
 	g_clear_pointer (&in->shape, g_free);
+	g_clear_pointer (&in->air, g_free);
 	g_clear_pointer (&in->beside, g_free);
 	g_clear_pointer (&in->spring_sum, g_free);
 	g_ptr_array_set_size (in->springs, 0);
@@ -251,7 +258,7 @@ draw_curve (LrgSoftBody *self,
 	guint        i, j;
 
 	in->rest[cell] = find_rest_push (self, cell);
-	in->loss[cell] = in->slow[cell] = in->time[cell] = 0.0;
+	in->loss[cell] = in->slow[cell] = in->time[cell] = in->air[cell] = 0.0;
 	for (i = 0; i < SOFT_TABLE; i++)
 	{
 		const gdouble strain = SOFT_TABLE_LOW + SOFT_TABLE_STEP * i;
@@ -269,6 +276,7 @@ draw_curve (LrgSoftBody *self,
 		in->slow[cell] += parts[j].share * law.slow;
 		in->time[cell] += parts[j].share * law.time * (1.0 - law.slow);
 		shape += parts[j].share * (law.kind == LRG_SOFT_FILLING_FOAM ? SHAPE_FOAM : law.kind == LRG_SOFT_FILLING_FIBRES ? SHAPE_FIBRES : SHAPE_SPRINGS);
+		in->air[cell] += parts[j].share * (law.kind == LRG_SOFT_FILLING_FIBRES ? AIR_IN_FIBRES : law.kind == LRG_SOFT_FILLING_FOAM ? AIR_IN_FOAM : 0.0);
 		parts[j].built = parts[j].use;
 		parts[j].built_mass = parts[j].mass;
 	}
@@ -472,6 +480,7 @@ lay_out (LrgSoftBody *self)
 	in->brace = g_new0 (gfloat, self->n_cells);
 	in->least = g_new0 (gdouble, self->n_cells);
 	in->shape = g_new0 (gdouble, self->n_cells);
+	in->air = g_new0 (gdouble, self->n_cells);
 	/* springs stand in rows, as evenly as their number lets them */
 	for (i = 0; i < n_layers; i++)
 	{
@@ -1249,6 +1258,7 @@ _lrg_soft_stuffed_end (LrgSoftBody *self,
 		}
 		return;
 	}
+	in->gasps = MAX (in->gasps - dt, 0.0);
 	for (c = 0; c < self->n_cells; c++)
 	{
 		const gdouble strain = in->last[c] + self->set[6 * c] + self->set[6 * c + 1] + self->set[6 * c + 2];
@@ -1530,6 +1540,9 @@ lrg_soft_body_shake (LrgSoftBody *self,
 			in->spilled_layer = l;
 		}
 	}
+	/* shaking draws the air in that would seep in for minutes otherwise */
+	if (how_well > 0.0)
+		in->gasps = MAX (in->gasps, GASPS * how_well);
 	for (c = 0; c < self->n_cells; c++)
 	{
 		in->way[c] = 1.0;

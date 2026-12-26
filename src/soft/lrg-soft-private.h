@@ -661,6 +661,8 @@ typedef struct
 	gfloat    *push;         /* Pa, now */
 	gdouble   *least;        /* the least of @soft */
 	gdouble   *shape;        /* that by the slope of the curve */
+	gdouble   *air;          /* Pa s: what it takes to press the air out of it */
+	gdouble    gasps;        /* s for which air goes in freely: it was shaken */
 	gfloat    *brace;        /* @fill for the matrix, with a bound on what is left out of it */
 	gdouble   *rest;         /* Pa that the cover holds in */
 	gdouble   *sunk;         /* strain of its height: it is not full */
@@ -787,6 +789,8 @@ struct _LrgSoftBody
 	SoftStuffed *stuffed;    /* NULL: it is of one material all through */
 	gfloat   *film;          /* what of each cube is skin, when that is only as firm as its gas makes it; else NULL */
 	gdouble   gives;         /* strain that the gas gives it */
+	gdouble   tuned;         /* Pa that it was pumped up to: no firmer than that makes it */
+	gboolean  pumped;        /* in this step */
 	guint     ripped;
 	gboolean  guest;         /* what rips, spills and wears is decided elsewhere */
 	gdouble   hole;          /* m2 that gas gets out by */
