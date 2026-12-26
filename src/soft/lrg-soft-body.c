@@ -1369,6 +1369,8 @@ _lrg_soft_body_end_step (LrgSoftBody *self,
 		tighten (self, MIN (dt / SLACKENS, 1.0));
 	if (self->stuffed != NULL)
 		_lrg_soft_stuffed_end (self, dt);
+	if (_lrg_soft_thing_look (LRG_SOFT_THING (self))->heat != NULL)
+		_lrg_soft_thing_warm (LRG_SOFT_THING (self), dt);
 
 	for (i = 0; i < self->frames->len; i++)
 	{

@@ -261,6 +261,8 @@ typedef struct
 	gboolean       (*load)           (LrgSoftThing *self, LrgStateBuffer *buffer);
 } SoftKind;
 
+typedef struct _SoftHeat SoftHeat;       /* lrg-soft-heat.c */
+
 typedef struct
 {
 	const SoftKind *kind;
@@ -272,6 +274,8 @@ typedef struct
 	gboolean        measured;        /* those are known */
 	gdouble         low[3], high[3];
 	guint           beside;          /* of the bodies beside it: another one when others are */
+	SoftHeat       *heat;            /* NULL: what it loses is gone */
+	guint           heat_layout;
 } SoftThing;
 
 /* the largest strain that stays in rods */
@@ -1133,7 +1137,8 @@ G_GNUC_INTERNAL void      _lrg_soft_way_set_touch    (const SoftWay   *way,
 G_GNUC_INTERNAL void      _lrg_soft_body_go_in       (LrgSoftBody     *self);
 
 /* the frames are where they were to go; what snapped is cut */
-G_GNUC_INTERNAL void     _lrg_soft_rods_end_step    (LrgSoftRods      *self);
+G_GNUC_INTERNAL void     _lrg_soft_rods_end_step    (LrgSoftRods      *self,
+                                                     gdouble           dt);
 
 /* ==== the world, for things ==== */
 
@@ -1151,5 +1156,53 @@ G_GNUC_INTERNAL void     _lrg_soft_solve    (const gdouble *l,
                                              guint          n,
                                              gdouble       *r,
                                              guint          columns);
+
+/* ==== warmth ==== */
+
+typedef enum
+{
+	SOFT_LOST_DAMPED,        /* swings and fillings */
+	SOFT_LOST_BENT,          /* what stays bent or dented */
+	SOFT_LOST_RUBBED,
+	SOFT_LOST_TORN,
+	SOFT_LOST_HANDED,        /* that part of rubbing which the other one got */
+	SOFT_LOST_KINDS
+} SoftLost;
+
+/* from @temperature, in air of @around, K */
+G_GNUC_INTERNAL SoftHeat * _lrg_soft_heat_new             (gdouble          share,
+                                                           gdouble          temperature,
+                                                           gdouble          around);
+G_GNUC_INTERNAL void       _lrg_soft_heat_free            (SoftHeat        *self);
+/* J/K and W/K into the air by element, and W/K between two; all four are taken */
+G_GNUC_INTERNAL void       _lrg_soft_heat_lay_out         (SoftHeat        *self,
+                                                           guint            n,
+                                                           gdouble         *holds,
+                                                           gdouble         *airs,
+                                                           guint           *links,
+                                                           gdouble         *conducts,
+                                                           guint            n_links);
+G_GNUC_INTERNAL guint      _lrg_soft_heat_get_n           (const SoftHeat  *self);
+G_GNUC_INTERNAL void       _lrg_soft_heat_add             (SoftHeat        *self,
+                                                           guint            element,
+                                                           SoftLost         why,
+                                                           gdouble          joules);
+G_GNUC_INTERNAL void       _lrg_soft_heat_hand_over       (SoftHeat        *self,
+                                                           gdouble          joules);
+G_GNUC_INTERNAL void       _lrg_soft_heat_advance         (SoftHeat        *self,
+                                                           gdouble          dt);
+G_GNUC_INTERNAL gdouble    _lrg_soft_heat_get_temperature (const SoftHeat  *self,
+                                                           guint            element);
+G_GNUC_INTERNAL gdouble    _lrg_soft_heat_get_mean        (const SoftHeat  *self,
+                                                           guint           *out_warmest);
+G_GNUC_INTERNAL void       _lrg_soft_heat_get_books       (const SoftHeat  *self,
+                                                           LrgSoftWarmth   *out);
+/* what a touch lost in a substep: from the thread of its island */
+G_GNUC_INTERNAL void       _lrg_soft_heat_rub             (const SoftTouch *touch,
+                                                           gdouble          rubbed,
+                                                           gdouble          torn);
+/* once a frame; only of things that have a SoftHeat */
+G_GNUC_INTERNAL void       _lrg_soft_thing_warm           (LrgSoftThing    *thing,
+                                                           gdouble          dt);
 
 G_END_DECLS

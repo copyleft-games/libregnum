@@ -866,6 +866,19 @@ let_yield (LrgSoftBody    *self,
 		}
 		even = f[0] * (f[4] * f[8] - f[5] * f[7]) - f[1] * (f[3] * f[8] - f[5] * f[6]) + f[2] * (f[3] * f[7] - f[4] * f[6]);
 		much = CLAMP (1.0 - even, -50.0, 2.0);
+		if (_lrg_soft_thing_look (LRG_SOFT_THING (self))->heat != NULL)
+		{
+			/* What it pushes with above what it will give back on the way out, and the air that is pressed
+			 * through it.  Turning round it may give a little of that back. */
+			const gdouble goes = much - in->last[cell], way = _lrg_soft_stuffed_turn (in, cell, much);
+			gdouble       slope;
+			const gdouble pushes = MAX (_lrg_soft_stuffed_ask (in, cell, much + set[0] + set[1] + set[2], much, &slope), 0.0);
+			const gdouble keeps = (1.0 - in->loss[cell]) / (1.0 - 0.5 * in->loss[cell] * (1.0 - way));
+			const gdouble air = in->gasps > 0.0 && goes <= 0.0 ? 0.0 : in->air[cell] / step->h * goes;
+
+			_lrg_soft_heat_add (_lrg_soft_thing_look (LRG_SOFT_THING (self))->heat, cell, SOFT_LOST_DAMPED,
+			                    (pushes * (1.0 - keeps) + air) * goes * self->tame * pow (self->size, 3.0) * self->solid[cell]);
+		}
 		in->way[cell] = _lrg_soft_stuffed_turn (in, cell, much);
 		in->last[cell] = much;
 		_lrg_soft_stuffed_stiffen (self, cell, much + set[0] + set[1] + set[2], step->h);
@@ -903,6 +916,16 @@ let_yield (LrgSoftBody    *self,
 	if (much <= m->yields)
 		return;
 	much = step->yielding * (1.0 - m->yields / much);
+	if (_lrg_soft_thing_look (LRG_SOFT_THING (self))->heat != NULL)
+	{
+		/* what was strained before less what is after: s e / 2 of each, those of shear twice */
+		gdouble all = 0.0;
+
+		for (k = 0; k < 6; k++)
+			all += (k < 3 ? 1.0 : 2.0) * s[k] * e[k];
+		_lrg_soft_heat_add (_lrg_soft_thing_look (LRG_SOFT_THING (self))->heat, cell, SOFT_LOST_BENT,
+		                    0.5 * all * (1.0 - (1.0 - much) * (1.0 - much)) * pow (self->size, 3.0) * self->fill[cell]);
+	}
 	/* no further than half its size at once */
 	for (k = 0; k < 6; k++)
 		set[k] = CLAMP (set[k] + much * e[k], -0.95, 5.0);
@@ -1014,6 +1037,8 @@ _lrg_soft_body_finish (LrgSoftBody    *self,
 	gdouble  strained = 0.0;
 	gboolean held = self->leans;
 	gboolean good = TRUE;
+	SoftHeat *const heat = _lrg_soft_thing_look (LRG_SOFT_THING (self))->heat;
+	const gdouble   brakes = heat != NULL ? step->damping * find_loss (self) / sqrt (MAX (self->pace, 1e-12)) : 0.0;     /* s */
 	guint    i, c, k;
 
 	for (i = 0; i < self->n; i++)
@@ -1118,6 +1143,10 @@ _lrg_soft_body_finish (LrgSoftBody    *self,
 		for (k = 0; k < 24; k++)
 			sum += rate[k] * push[k];
 		strained += self->fill[c] * sum;
+		/* its material by itself: the loss factor and how fast it is strained.  Not by what the step was
+		 * given to brake with, which leaves out what the step loses anyway. */
+		if (heat != NULL)
+			_lrg_soft_heat_add (heat, c, SOFT_LOST_DAMPED, step->h * brakes * self->tame * self->numbers.stiffness * self->size * self->fill[c] * sum);
 		memcpy (self->strained + 24 * c, now, sizeof now);
 		let_yield (self, step, c);
 	}
