@@ -144,7 +144,9 @@ const gchar * lrg_mcp_server_get_http_host (LrgMcpServer *self);
  * @self: an #LrgMcpServer
  * @host: (nullable): the host/address to bind to (%NULL = all interfaces)
  *
- * Sets the HTTP host binding. Must be called before starting the server.
+ * Sets the HTTP host binding, 127.0.0.1 at first. Must be called before
+ * starting the server, which refuses a host other machines can reach
+ * unless lrg_mcp_server_set_http_auth() gave a token.
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_mcp_server_set_http_host (LrgMcpServer *self,
@@ -158,6 +160,8 @@ void lrg_mcp_server_set_http_host (LrgMcpServer *self,
  *
  * Configures HTTP authentication. When enabled, clients must provide
  * the token in the Authorization header as "Bearer <token>".
+ * lrg_mcp_server_start() fails when @require_auth is %TRUE and @token is
+ * %NULL or empty.
  *
  * Must be called before starting the server.
  */

@@ -106,10 +106,11 @@ g_print ("MCP HTTP server listening on port %u\n", port);
 :PROPERTIES:
 :CUSTOM_ID: host-binding
 :END:
-By default, the HTTP server binds to all interfaces. To restrict to localhost:
+The HTTP server binds to =127.0.0.1=: only programs on the same machine reach it (since 0.37.4; before, it was all interfaces). To let other machines in, name an address or =NULL= for all interfaces, and give a token. Without one =lrg_mcp_server_start()= fails with =G_IO_ERROR_PERMISSION_DENIED=, because the tools press keys, take screenshots and delete saves.
 
 #+begin_src C
-lrg_mcp_server_set_http_host (mcp, "127.0.0.1");
+lrg_mcp_server_set_http_host (mcp, NULL);
+lrg_mcp_server_set_http_auth (mcp, TRUE, "your-secret-token");
 #+end_src
 
 *** Auto-Assigned Port
@@ -130,7 +131,7 @@ guint port = lrg_mcp_server_get_actual_http_port (mcp);
 :PROPERTIES:
 :CUSTOM_ID: http-authentication
 :END:
-Optional Bearer token authentication protects the HTTP transport:
+Bearer token authentication protects the HTTP transport. It is optional on =127.0.0.1=, =::1= and =localhost=, and needed on every other host:
 
 #+begin_src C
 lrg_mcp_server_set_http_auth (mcp, TRUE, "your-secret-token");
@@ -142,7 +143,7 @@ Clients must include the =Authorization= header:
 Authorization: Bearer your-secret-token
 #+end_example
 
-Requests without valid authentication will receive a 401 Unauthorized response.
+Requests without valid authentication will receive a 401 Unauthorized response. Switched on with no token (=NULL= or empty, an unset environment variable say), the server does not start.
 
 *** Security Recommendations
 :PROPERTIES:
@@ -151,7 +152,7 @@ Requests without valid authentication will receive a 401 Unauthorized response.
 1. *Always use authentication* when exposing HTTP transport on non-localhost
 2. *Generate random tokens* for production use
 3. *Use HTTPS* when available (configure via libsoup/GTlsCertificate)
-4. *Bind to localhost* when only local access is needed
+4. *Stay on localhost*, the default, when only local access is needed
 
 ** Both Transports
 :PROPERTIES:
@@ -219,7 +220,7 @@ This allows:
 |------------------+-----------------------+---------+---------------------------|
 | =transport-type= | =LrgMcpTransportType= | =STDIO= | Which transport(s) to use |
 | =http-port=      | =guint=               | =8080=  | HTTP server port          |
-| =http-host=      | =gchar*=              | =NULL=  | HTTP bind address         |
+| =http-host=      | =gchar*=              | =127.0.0.1= | HTTP bind address     |
 
 ** Complete Example
 :PROPERTIES:

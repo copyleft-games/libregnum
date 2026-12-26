@@ -23,6 +23,7 @@ The annotated git tag is the release. This page is the human notes. =ROADMAP.md=
 - *Fix: a long word froze the window* ([[file:modules/ui/widgets/text-layout.org::#text-layout-pitfalls][page]]). =LrgTextLayout= measured the rest of the word again for each line it broke it into, so 60 KB without a space, or as many soft hyphens, took seconds. The work grows with the text now, stops at =lrg_text_layout_set_max_lines()= inside a paragraph too, and =lrg_text_layout_index_at()= halves its way along a line. A soft hyphen draws nothing and takes no room.
 - *Fix*: a run of more than three =*= or =_= in =LrgMarkdownLabel= was copied again and again; =****= is bold, italic and one asterisk.
 - *Fix*: more than 2048 emoji and sizes in one frame drew some as other pictures.
+- *The MCP server's HTTP transport listens on 127.0.0.1* ([[file:modules/mcp/transports.org::#host-binding][page]]), not on all interfaces. A host other machines can reach needs a token, and authentication without a token is an error: =lrg_mcp_server_start()= fails. *A program that relied on the old default has to set a host and a token.*
 
 ** 0.37.3
 :PROPERTIES:
