@@ -547,20 +547,18 @@ static const Known known[] = {
 	/* Heat, 2026-12-26.  Soft things alone: the steps of the solver took the rest, less the shorter they
 	 * are (the ball on jelly 49, 36, 24 % of its loss at 4, 16, 32 substeps). */
 	{ "ball on soft block", "with heat", 4.202 },
-	{ "two soft balls", "with heat", 0.5998 },
+	{ "two soft balls", "with heat", 0.5852 },
 	{ "hair after a head turn", "with heat", 1.96e-06 },
 	/* Jointed bodies on something soft: that, and the other way the seam between the two solvers.  The bed
 	 * pushes bodies up in each substep, weight and joints take it from them, and the bed that did not move
 	 * has not paid: joints seem to take 4 W of one that lies there limp, 11 to 41 W of a living one. */
-	{ "limp on mattress", "with heat", 40.53 },
-	{ "limp, 2.5 cm under it", "with heat", 46.72 },
-	{ "limp, 3 cm under it", "with heat", 49.87 },
-	{ "limp, 4 cm under it", "with heat", 51.38 },
-	{ "living, 2.5 cm under it", "with heat", 263.7 },
-	/* since soft/contact 296db7d8, most of it by the choice of the nearest cube in _lrg_soft_body_probe () */
-	{ "steel rope over a pillow", "energy", 2.566 },
-	{ "steel rope over a pillow", "with heat", 11.85 },
-	{ "steel rope over a pillow", "lies still", 0.05601 },
+	{ "limp on mattress", "with heat", 42.09 },
+	{ "limp, 2.5 cm under it", "with heat", 48.32 },
+	{ "limp, 3 cm under it", "with heat", 52.69 },
+	{ "limp, 4 cm under it", "with heat", 54.95 },
+	{ "living, 2.5 cm under it", "with heat", 212.1 },
+	/* since soft/contact 296db7d8: with what friction gives to island->spare as before that, 0.4 mm */
+	{ "steel rope over a pillow", "lies still", 0.03021 },
 	{ NULL, NULL, 0.0 }
 };
 

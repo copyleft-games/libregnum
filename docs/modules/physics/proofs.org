@@ -56,11 +56,10 @@ The limits are the same for all scenes, and are not to be loosened: 2 % of the e
 | Scene | At the end | Why |
 |-------+------------+-----|
 | ball on jelly | 49 % of what was lost is not in the heat | the steps of the solver took it: 36 % at 16 substeps, 24 % at 32 |
-| two soft balls | 21 % | the same: 14 % and 13 % |
+| two soft balls | 20 % | the same: 14 % and 13 % |
 | hair after a head turn | 29 % | the same: 11 % and 7 % |
-| limp body on a mattress | 12 to 14 % | the same, less what comes in at the seam below: at 16 substeps there is 5 % too much |
-| living body on a mattress | 264 J too much | the seam between the two solvers |
-| steel rope on a pillow | 11 J too much | it is thrown about there, which is a fault of its own |
+| limp body on a mattress | 12 to 15 % | the same, less what comes in at the seam below: at 16 substeps there is 4 % too much |
+| living body on a mattress | 212 J too much | the seam between the two solvers |
 
 The seam: soft things and jointed bodies are solved one after the other. In each substep the bed pushes a body up, its weight and its joints take that from it again, and the bed, which has not moved, has not paid. So joints seem to take 4 W of a limp body at rest and 11 to 41 W of a living one. That this is the way it comes in was found by leaving out the others (forces from outside, the pass that puts joints right, the push that comes after the step), not by measuring it. =lrg_dynamics_world_get_joint_losses()= has it in it on soft things; it warms nothing.
 
