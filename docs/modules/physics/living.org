@@ -165,5 +165,5 @@ With a [[file:../substance/wounds.org][=wound3d=]] beside it, a bullet does thre
 - Walking and running are the animation's; a push takes over with the speed they had.
 - Fingers, toes and face are the animation's.
 - Entities with a scale have no body; use a rig of that size.
-- What touches a living body is solved for ten rounds more than the rest of the world: a load from the ground takes about one for each joint on its way. Nothing changes for a world without one.
+- What touches a living body is solved for ten rounds more than the rest of the world: a load from the ground takes about one for each joint on its way, and it begins each step with all of the load of the last one, however light the foot is. Nothing changes for a world without one.
 - Steps of 1/60 s: peaks of a landing are means over that time.

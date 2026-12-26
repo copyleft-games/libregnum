@@ -1469,8 +1469,8 @@ test_level_upright (void)
 		{
 			/* and something with a weight in the same world, as in every level that knows
 			 * its friction: what bears is then solved in another way */
-			LrgEntity3D *block = lrg_entity3d_new ();
-			const gfloat away[3] = { 9.0f, 0.5f, 9.0f };
+			g_autoptr(LrgEntity3D) block = lrg_entity3d_new ();
+			const gfloat           away[3] = { 9.0f, 0.5f, 9.0f };
 
 			lrg_substance_parts_set (lrg_substance_parts_get_default (), "friction", LRG_SUBSTANCE_SWITCH_ON);
 			lrg_entity3d_set_position (block, away);
