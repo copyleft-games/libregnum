@@ -36,6 +36,8 @@ struct _LrgRope
     gfloat   *previous;     /* 3 per point */
     gfloat   *planes;       /* 5 per point, for one step: lrg_rope_set_point_plane () */
     gfloat   *grounds;      /* GROUNDS times the same of what is hard, beside those; only with rests */
+    gfloat   *braked;       /* by point: m that friction took of its way in this substep */
+    gdouble   rubbed;       /* J that friction took of each kg, over all */
     gfloat   *pushed;       /* by point: m that planes and floor moved it out in this substep; with rests */
     gfloat    anchor_a[3];
     gfloat    anchor_b[3];
@@ -60,6 +62,7 @@ lrg_rope_finalize (GObject *object)
     g_free (self->previous);
     g_free (self->planes);
     g_free (self->pushed);
+    g_free (self->braked);
     g_free (self->grounds);
 
     G_OBJECT_CLASS (lrg_rope_parent_class)->finalize (object);
@@ -200,7 +203,10 @@ lrg_rope_set_rests (LrgRope *self,
     g_return_if_fail (LRG_IS_ROPE (self));
     self->rests = rests != FALSE;
     if (self->rests && self->pushed == NULL)
+    {
         self->pushed = g_new0 (gfloat, self->segments + 1);
+        self->braked = g_new0 (gfloat, 2u * (self->segments + 1));
+    }
 }
 
 gboolean
@@ -208,6 +214,13 @@ lrg_rope_get_rests (LrgRope *self)
 {
     g_return_val_if_fail (LRG_IS_ROPE (self), FALSE);
     return self->rests;
+}
+
+gdouble
+lrg_rope_get_rubbed (LrgRope *self)
+{
+    g_return_val_if_fail (LRG_IS_ROPE (self), 0.0);
+    return self->rubbed;
 }
 
 void
@@ -304,6 +317,7 @@ rest_on (LrgRope      *self,
     if (size > 0.0f)
         for (k = 0; k < 3; k++)
             p[k] -= along[k] * (size > most ? most / size : 1.0f);
+    self->braked[i] += MIN (size, most);
 }
 
 static void
@@ -390,6 +404,9 @@ substep (LrgRope *self,
             vz *= by;
         }
 
+        /* how far it would go by itself */
+        if (self->rests)
+            self->braked[n + i] = sqrtf (vx * vx + vy * vy + vz * vz);
         q[0] = p[0];
         q[1] = p[1];
         q[2] = p[2];
@@ -399,7 +416,10 @@ substep (LrgRope *self,
     }
 
     if (self->rests)
+    {
         memset (self->pushed, 0, n * sizeof (gfloat));
+        memset (self->braked, 0, n * sizeof (gfloat));
+    }
     for (pass = 0; pass < self->iterations; pass++)
     {
         /* the ends first, so the chain pulls toward them */
@@ -449,7 +469,18 @@ substep (LrgRope *self,
     memcpy (self->points, self->anchor_a, 3 * sizeof (gfloat));
     memcpy (self->points + self->segments * 3, self->anchor_b, 3 * sizeof (gfloat));
     if (self->rests)
+    {
         take_lift (self);
+        /* friction by the mean of how fast it slid before and after: what lies still loses nothing */
+        for (i = 1; i < self->segments; i++)
+            if (self->braked[i] > 0.0f)
+            {
+                gfloat *p = self->points + i * 3;
+                gfloat *q = self->previous + i * 3;
+
+                self->rubbed += 0.5 * self->braked[i] * ((gdouble) self->braked[n + i] + distance3 (p, q)) / ((gdouble) dt * dt) / n;
+            }
+    }
     if (self->keeps_speed)
         for (i = 0; i < 3 * n; i++)
             self->previous[i] = self->points[i] - (self->points[i] - self->previous[i]) / by;

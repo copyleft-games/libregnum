@@ -329,6 +329,69 @@ LRG_AVAILABLE_IN_ALL
 gboolean lrg_dynamics_world_get_pushes_at_one_place (LrgDynamicsWorld *self);
 
 /**
+ * lrg_dynamics_world_set_counts_losses:
+ * @self: a world
+ * @counts: whether what bodies lose where they touch is counted; %FALSE at first
+ *
+ * Friction and blows take energy.  How much, lrg_dynamics_world_get_body_losses() says from then
+ * on.  How bodies move does not change.
+ *
+ * Since: 0.40
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_dynamics_world_set_counts_losses (LrgDynamicsWorld *self,
+                                           gboolean          counts);
+
+/**
+ * lrg_dynamics_world_get_counts_losses:
+ * @self: a world
+ *
+ * Returns: what lrg_dynamics_world_set_counts_losses() said
+ *
+ * Since: 0.40
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_dynamics_world_get_counts_losses (LrgDynamicsWorld *self);
+
+/**
+ * lrg_dynamics_world_set_body_effusivity:
+ * @self: a world
+ * @body_id: a body
+ * @effusivity: J/(m2 K s^1/2), the `heat-effusivity` of its material; 0: not known
+ *
+ * Two that rub on each other share the warmth of it by how fast each takes it up: steel
+ * gets most of what it rubs off wood.  By halves where one of them is not known.
+ *
+ * Returns: %FALSE when there is no such body
+ *
+ * Since: 0.40
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_dynamics_world_set_body_effusivity (LrgDynamicsWorld *self,
+                                                 guint             body_id,
+                                                 gdouble           effusivity);
+
+/**
+ * lrg_dynamics_world_get_body_losses:
+ * @self: a world
+ * @body_id: a body
+ * @out_rubbed: (out) (optional): its share of what friction took, J
+ * @out_struck: (out) (optional): its half of what blows took, J
+ *
+ * All since lrg_dynamics_world_set_counts_losses().  What a sweep for something fast
+ * (lrg_dynamics_world_set_ccd()), joints and damping take is not in it.
+ *
+ * Returns: %FALSE when there is no such body
+ *
+ * Since: 0.40
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_dynamics_world_get_body_losses (LrgDynamicsWorld *self,
+                                             guint             body_id,
+                                             gdouble          *out_rubbed,
+                                             gdouble          *out_struck);
+
+/**
  * lrg_dynamics_world_set_step_limits:
  * @self: a world
  * @fixed_dt: positive substep length, at most 0.1 s

@@ -148,6 +148,18 @@ LRG_AVAILABLE_IN_ALL
 gboolean lrg_rope_get_rests (LrgRope *self);
 
 /**
+ * lrg_rope_get_rubbed:
+ * @self: an #LrgRope with lrg_rope_set_rests()
+ *
+ * Returns: what friction took from it since it was made, J for each kg of it: a rope knows no
+ *   weight
+ *
+ * Since: 0.40
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_rope_get_rubbed (LrgRope *self);
+
+/**
  * lrg_rope_set_iterations:
  * @self: an #LrgRope
  * @iterations: constraint passes per step, 1 .. 64 (default 12); more

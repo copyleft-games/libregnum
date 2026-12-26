@@ -1205,4 +1205,23 @@ G_GNUC_INTERNAL void       _lrg_soft_heat_rub             (const SoftTouch *touc
 G_GNUC_INTERNAL void       _lrg_soft_thing_warm           (LrgSoftThing    *thing,
                                                            gdouble          dt);
 
+/* a rope or a cloth of a level, that is as warm all through; zeros at first */
+typedef struct
+{
+	SoftHeat *heat;          /* NULL: what it rubs off is gone */
+	gdouble   seen;          /* J */
+	guint     asked;         /* generation of the switches, and one */
+} SoftLump;
+
+/* @thing says whether, by the part "heat"; @holds J/K, @skin m2, @rubbed J over all.  Half of it goes to
+ * what it rubs on, which is not asked. */
+G_GNUC_INTERNAL void       _lrg_soft_lump_follow          (SoftLump        *self,
+                                                           GObject         *thing,
+                                                           gdouble          holds,
+                                                           gdouble          skin,
+                                                           gdouble          rubbed,
+                                                           gdouble          dt);
+G_GNUC_INTERNAL gdouble    _lrg_soft_lump_get_temperature (const SoftLump  *self);
+G_GNUC_INTERNAL void       _lrg_soft_lump_clear           (SoftLump        *self);
+
 G_END_DECLS

@@ -50,6 +50,7 @@ struct _LrgRopeComponent
 	LrgPhysicsShape *probe;
 	MakeSwitch       power;
 	gdouble          seen;           /* what it was drawn as */
+	SoftLump         warmth;         /* what it rubs off, all through it alike */
 	LrgSubstance    *beside;         /* not owned, to compare: what it touched last, and how that holds */
 	gfloat           holds;
 	gchar           *past;
@@ -69,6 +70,7 @@ enum
 	PROP_SEGMENTS,
 	PROP_COLLIDES,
 	PROP_TENSION,
+	PROP_TEMPERATURE,
 	PROP_FROM_X,
 	PROP_FROM_Y,
 	PROP_FROM_Z,
@@ -107,6 +109,7 @@ put_away (LrgRopeComponent *self)
 	g_clear_object (&self->rope);
 	g_clear_object (&self->probe);
 	g_clear_pointer (&self->stuff, lrg_stuff_free);
+	_lrg_soft_lump_clear (&self->warmth);
 	self->seen = NAN;
 }
 
@@ -319,6 +322,12 @@ lrg_rope_component_fixed_update (LrgComponent *component,
 	if (self->collides && physics != NULL)
 		lie_on_bodies (self, physics, step);
 	lrg_rope_step (self->rope, step);
+	{
+		const gdouble mass = lrg_stuff_ask_or (self->stuff, "density", 900.0) * G_PI * self->radius * self->radius * lrg_rope_get_length (self->rope);
+
+		_lrg_soft_lump_follow (&self->warmth, G_OBJECT (entity), mass * lrg_stuff_ask_or (self->stuff, "heat-capacity", 1500.0),
+		                       2.0 * G_PI * self->radius * lrg_rope_get_length (self->rope), mass * lrg_rope_get_rubbed (self->rope), step);
+	}
 }
 
 static void
@@ -459,6 +468,7 @@ lrg_rope_component_get_property (GObject    *object,
 	case PROP_TARGET_GUID: g_value_set_string (value, self->guid); break;
 	case PROP_SEGMENTS: g_value_set_uint (value, self->segments); break;
 	case PROP_COLLIDES: g_value_set_boolean (value, self->collides); break;
+	case PROP_TEMPERATURE: g_value_set_float (value, (gfloat) _lrg_soft_lump_get_temperature (&self->warmth)); break;
 	case PROP_TENSION: g_value_set_float (value, self->rope != NULL ? lrg_rope_get_tension (self->rope) : 0.0f); break;
 	case PROP_FROM_X: g_value_set_float (value, self->from[0]); break;
 	case PROP_FROM_Y: g_value_set_float (value, self->from[1]); break;
@@ -580,6 +590,16 @@ lrg_rope_component_class_init (LrgRopeComponentClass *klass)
 	 * Since: 0.40
 	 */
 	properties[PROP_TENSION] = g_param_spec_float ("tension", NULL, "1: it is taut", 0.0f, 1.0f, 0.0f, G_PARAM_READABLE | G_PARAM_STATIC_STRINGS);
+
+	/**
+	 * LrgRopeComponent:temperature:
+	 *
+	 * K, warmer than the air by what it rubbed off, where the setting `from-losses` of the
+	 * part "heat" has it so.  All through it alike.
+	 *
+	 * Since: 0.40
+	 */
+	properties[PROP_TEMPERATURE] = g_param_spec_float ("temperature", NULL, "K", 0.0f, G_MAXFLOAT, 293.15f, G_PARAM_READABLE | G_PARAM_STATIC_STRINGS);
 
 	/**
 	 * LrgRopeComponent:from-x:

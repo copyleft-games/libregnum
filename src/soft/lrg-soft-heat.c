@@ -16,6 +16,8 @@
 
 #include "config.h"
 
+#include "../substance/lrg-make-level-private.h"
+#include "../substance/lrg-substance-parts.h"
 #include "lrg-soft-private.h"
 
 #define AIR_HEAT  (10.0)     /* W/(m2 K) into still air with radiation: as lrg-condition.c has it */
@@ -476,6 +478,60 @@ _lrg_soft_thing_warm (LrgSoftThing *thing,
 		lrg_stuff_get_state (it->stuff, NULL, &wetness, NULL);
 		lrg_soft_thing_set_state (thing, mean, wetness);
 	}
+}
+
+/* ==== of a rope or a cloth ==== */
+
+void
+_lrg_soft_lump_clear (SoftLump *self)
+{
+	g_clear_pointer (&self->heat, _lrg_soft_heat_free);
+	self->seen = 0.0;
+	self->asked = 0;
+}
+
+void
+_lrg_soft_lump_follow (SoftLump *self,
+                       GObject  *thing,
+                       gdouble   holds,
+                       gdouble   skin,
+                       gdouble   rubbed,
+                       gdouble   dt)
+{
+	const guint now = lrg_substance_parts_get_generation () + 1u;
+
+	if (self->asked != now)
+	{
+		const gdouble share = _lrg_make_ask_losses (thing);
+
+		self->asked = now;
+		if (share <= 0.0)
+			g_clear_pointer (&self->heat, _lrg_soft_heat_free);
+		else if (self->heat != NULL)
+			self->heat->share = share;
+		else
+		{
+			gdouble *own = g_new (gdouble, 1), *airs = g_new (gdouble, 1);
+
+			*own = holds;
+			*airs = AIR_HEAT * skin;
+			self->heat = _lrg_soft_heat_new (share, ROOM, ROOM);
+			_lrg_soft_heat_lay_out (self->heat, 1, own, airs, NULL, NULL, 0);
+			self->seen = rubbed;
+		}
+	}
+	if (self->heat == NULL)
+		return;
+	_lrg_soft_heat_add (self->heat, 0, SOFT_LOST_RUBBED, 0.5 * MAX (rubbed - self->seen, 0.0));
+	_lrg_soft_heat_hand_over (self->heat, 0.5 * MAX (rubbed - self->seen, 0.0));
+	self->seen = rubbed;
+	_lrg_soft_heat_advance (self->heat, dt);
+}
+
+gdouble
+_lrg_soft_lump_get_temperature (const SoftLump *self)
+{
+	return self->heat != NULL ? _lrg_soft_heat_get_temperature (self->heat, 0) : ROOM;
 }
 
 /* ==== asking ==== */

@@ -244,6 +244,7 @@ struct _LrgCloth
 	gfloat     damping;
 	gfloat     drag;
 	gfloat     friction;
+	gdouble    rubbed;          /* J that contacts took of its motion, over all */
 	gfloat     thickness;
 	gfloat     density;
 	gboolean   self_collision;
@@ -3100,6 +3101,7 @@ collide_and_update_velocities (LrgCloth *self,
 		gfloat  *v = self->vel + 3 * i;
 		gboolean touched = FALSE;
 		guint    met = 0;
+		gfloat   brought;
 
 		if (self->inv_mass[i] <= 0.0f)
 		{
@@ -3109,6 +3111,7 @@ collide_and_update_velocities (LrgCloth *self,
 		}
 		for (k = 0; k < 3; k++)
 			v[k] = (p[k] - self->prev[3 * i + k]) * inv_h;
+		brought = v3_dot (v, v);
 
 		for (c = 0; c < self->colliders->len; c++)
 		{
@@ -3188,7 +3191,11 @@ collide_and_update_velocities (LrgCloth *self,
 				touched = stay_on_ground (self, self->grounds + 7 * i, p, v, h, left) || touched;
 		}
 		if (touched)
+		{
 			self->contact_count++;
+			/* less what its weight gave it in this substep: what lies still loses nothing */
+			self->rubbed += 0.5 * MAX (brought - v3_dot (v, v) - v3_dot (self->gravity, self->gravity) * h * h, 0.0f) / self->inv_mass[i];
+		}
 	}
 }
 
@@ -3932,6 +3939,13 @@ lrg_cloth_get_kinetic_energy (LrgCloth *self)
 			e += 0.5 * (gdouble) (1.0f / self->inv_mass[i]) * (gdouble) v3_dot (self->vel + 3 * i, self->vel + 3 * i);
 	}
 	return e;
+}
+
+gdouble
+lrg_cloth_get_rubbed (LrgCloth *self)
+{
+	g_return_val_if_fail (LRG_IS_CLOTH (self), 0.0);
+	return self->rubbed;
 }
 
 gfloat

@@ -36,6 +36,7 @@
 #include "../../substance/lrg-make-level-private.h"
 #include "../../substance/lrg-substance-parts.h"
 #include "../../substance/lrg-weight-component-private.h"
+#include "../../soft/lrg-soft-private.h"
 
 #define GRID_MAX (256u)
 
@@ -80,6 +81,7 @@ struct _LrgClothComponent
 	LrgMaterial      *own;           /* by roughness and sheen, nullable */
 	guint             parts_seen;    /* generation of the switches */
 	guint             laws_seen;     /* the same, for how it gives */
+	SoftLump          warmth;        /* what it rubs off, all through it alike */
 	gboolean          steady;        /* it was the part "soft" that said so */
 	gboolean          matt;
 	guint             columns;
@@ -132,6 +134,7 @@ enum
 	PROP_ROUGHNESS,
 	PROP_SHEEN,
 	PROP_MATERIAL,
+	PROP_TEMPERATURE,
 	PROP_COLLIDE_PHYSICS,
 	PROP_COLLISION_MASK,
 	PROP_SELF_COLLISION,
@@ -446,6 +449,17 @@ lrg_cloth_component_fixed_update (LrgComponent *component,
 	if (self->collide_physics && world != NULL)
 		_lrg_flesh_component_hold_cloth (world, self->cloth, step);
 	lrg_cloth_step (self->cloth, step);
+	if (self->warmth.asked != lrg_substance_parts_get_generation () + 1u || self->warmth.heat != NULL)
+	{
+		g_autoptr(LrgStuff) stuff = _lrg_make_stuff_of (lrg_component_get_entity (component));
+		const gdouble       mass = lrg_cloth_get_total_mass (self->cloth);
+		gfloat              density = 0.25f;
+
+		/* both its sides; a cloth of nothing in particular is cotton */
+		g_object_get (self->cloth, "density", &density, NULL);
+		_lrg_soft_lump_follow (&self->warmth, G_OBJECT (lrg_component_get_entity (component)), mass * (stuff != NULL ? lrg_stuff_ask_or (stuff, "heat-capacity", 1340.0) : 1340.0),
+		                       2.0 * mass / MAX (density, 1e-3f), lrg_cloth_get_rubbed (self->cloth), step);
+	}
 	self->sim_version++;
 }
 
@@ -664,6 +678,7 @@ lrg_cloth_component_finalize (GObject *object)
 	g_free (self->save_id);
 	g_free (self->past);
 
+	_lrg_soft_lump_clear (&self->warmth);
 	G_OBJECT_CLASS (lrg_cloth_component_parent_class)->finalize (object);
 }
 
@@ -811,6 +826,9 @@ lrg_cloth_component_get_property (GObject    *object,
 
 	switch (prop_id)
 	{
+	case PROP_TEMPERATURE:
+		g_value_set_float (value, (gfloat) _lrg_soft_lump_get_temperature (&self->warmth));
+		break;
 	case PROP_COLUMNS:
 		g_value_set_uint (value, self->columns);
 		break;
@@ -1123,6 +1141,16 @@ lrg_cloth_component_class_init (LrgClothComponentClass *klass)
 	properties[PROP_SKELETON] =
 		g_param_spec_object ("skeleton", NULL, "Driving skeleton", LRG_TYPE_SKELETON, rw);
 
+
+	/**
+	 * LrgClothComponent:temperature:
+	 *
+	 * K, warmer than the air by what it rubbed off, where the setting `from-losses` of the
+	 * part "heat" has it so.  All through it alike.
+	 *
+	 * Since: 0.40
+	 */
+	properties[PROP_TEMPERATURE] = g_param_spec_float ("temperature", NULL, "K", 0.0f, G_MAXFLOAT, 293.15f, G_PARAM_READABLE | G_PARAM_STATIC_STRINGS);
 	g_object_class_install_properties (object_class, N_PROPS, properties);
 }
 

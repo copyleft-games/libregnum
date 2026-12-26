@@ -240,6 +240,31 @@ LRG_AVAILABLE_IN_ALL
 gdouble lrg_soft_spring_get_mass (LrgSoftSpring *self);
 
 /**
+ * lrg_soft_spring_set_warms:
+ * @self: an #LrgSoftSpring
+ * @share: of what it loses that warms its wire, 0 to 1; 0 at first: that is gone
+ *
+ * Since: 0.40
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_soft_spring_set_warms (LrgSoftSpring *self,
+                                gdouble        share);
+
+/**
+ * lrg_soft_spring_get_lost:
+ * @self: an #LrgSoftSpring
+ * @out_warmer: (out) (optional): K that its wire is above the air by that, with
+ *   lrg_soft_spring_set_warms()
+ *
+ * Returns: J that bending for good, sagging and damping took since it was made
+ *
+ * Since: 0.40
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_soft_spring_get_lost (LrgSoftSpring *self,
+                                  gdouble       *out_warmer);
+
+/**
  * lrg_soft_spring_get_tired:
  * @self: an #LrgSoftSpring
  *
