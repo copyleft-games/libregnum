@@ -917,8 +917,8 @@ lrg_paint_list_image (LrgPaintList       *self,
  *
  * One untinted textured quad sampling all of @texture, its alpha scaled
  * by @alpha (and the list's opacity): how a colour emoji is drawn
- * (lrg-paint-emoji.c). The texture is the emoji cache's, which outlives
- * every list, so no reference is kept.
+ * (lrg-paint-emoji.c). The texture is the emoji cache's; the caller keeps
+ * it alive for the list with _lrg_paint_list_keep().
  */
 void
 _lrg_paint_list_color_image (LrgPaintList  *self,

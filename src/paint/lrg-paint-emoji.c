@@ -616,8 +616,9 @@ lrg_paint_emoji_cluster_bytes (const gchar *text,
 	if (text == NULL)
 		return 0;
 
-	end = length == G_MAXSIZE ? text + strlen (text) : text + length;
-	for (p = text; p < end && *p != '\0' && n < G_N_ELEMENTS (cps); p = g_utf8_next_char (p))
+	/* No strlen(): callers walk a text with this, one step at a time */
+	end = length == G_MAXSIZE ? NULL : text + length;
+	for (p = text; (end == NULL || p < end) && *p != '\0' && n < G_N_ELEMENTS (cps); p = g_utf8_next_char (p))
 	{
 		offs[n] = p;
 		cps[n++] = g_utf8_get_char (p);
@@ -922,17 +923,38 @@ typedef struct
 	guint pixel_size;
 } EmojiTexture;
 
-static GHashTable *texture_cache = NULL;  /* "cluster\x1fpx" -> EmojiTexture* */
-static gpointer    texture_context = NULL;
-
-static void
-emoji_texture_free (gpointer data)
+/* The textures of one cache. It hangs on a GObject, texture_owner, which
+ * every paint list that shows one of them holds until it is cleared: a
+ * list has only GL ids, and an id deleted while the list is recorded is
+ * given to the next texture made, another picture. */
+typedef struct
 {
-	EmojiTexture *t = data;
+	GHashTable *textures;   /* "cluster\x1fpx" -> EmojiTexture* */
+	gpointer    context;    /* the GL context they belong to */
+} EmojiCache;
 
-	/* The context the texture belongs to may be gone: rlUnloadTexture
-	 * only when it is still current (see get_texture()). */
-	g_free (t);
+static EmojiCache *texture_cache = NULL;
+static GObject    *texture_owner = NULL;
+
+/* emoji_cache_free: neither the cache nor a list needs the textures. They
+ * are deleted only in their own context, which may be gone. */
+static void
+emoji_cache_free (gpointer data)
+{
+	EmojiCache *cache = data;
+
+	if (IsWindowReady () && cache->context == _lrg_paint_gl_context ())
+	{
+		GHashTableIter iter;
+		gpointer       value;
+
+		g_hash_table_iter_init (&iter, cache->textures);
+		while (g_hash_table_iter_next (&iter, NULL, &value))
+			if (((EmojiTexture *) value)->texture != 0)
+				rlUnloadTexture (((EmojiTexture *) value)->texture);
+	}
+	g_hash_table_unref (cache->textures);
+	g_free (cache);
 }
 
 static guint
@@ -953,7 +975,8 @@ bucket_for (gfloat size)
  * The texture for @cluster at the bucket for @size, made on first use.
  * Textures belong to the GL context current when they were made; a new
  * context (a window opened again) starts the cache again, since the old
- * ids mean nothing there.
+ * ids mean nothing there. So does a full cache; the lists that show its
+ * textures keep them.
  */
 static const EmojiTexture *
 get_texture (const gchar *cluster,
@@ -965,27 +988,19 @@ get_texture (const gchar *cluster,
 	g_autofree gchar *key = NULL;
 	EmojiTexture     *t;
 
-	if (texture_cache == NULL || context != texture_context ||
-	    g_hash_table_size (texture_cache) >= MAX_TEXTURES)
+	if (texture_cache == NULL || context != texture_cache->context ||
+	    g_hash_table_size (texture_cache->textures) >= MAX_TEXTURES)
 	{
-		if (texture_cache != NULL && context == texture_context)
-		{
-			GHashTableIter iter;
-			gpointer       value;
-
-			g_hash_table_iter_init (&iter, texture_cache);
-			while (g_hash_table_iter_next (&iter, NULL, &value))
-				if (((EmojiTexture *) value)->texture != 0)
-					rlUnloadTexture (((EmojiTexture *) value)->texture);
-		}
-		g_clear_pointer (&texture_cache, g_hash_table_unref);
-		texture_cache = g_hash_table_new_full (g_str_hash, g_str_equal, g_free,
-		                                       emoji_texture_free);
-		texture_context = context;
+		g_clear_object (&texture_owner);
+		texture_cache = g_new0 (EmojiCache, 1);
+		texture_cache->textures = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, g_free);
+		texture_cache->context = context;
+		texture_owner = g_object_new (G_TYPE_OBJECT, NULL);
+		g_object_set_data_full (texture_owner, "lrg-emoji-cache", texture_cache, emoji_cache_free);
 	}
 
 	key = g_strdup_printf ("%.*s\x1f%u", (gint) length, cluster, px);
-	t = g_hash_table_lookup (texture_cache, key);
+	t = g_hash_table_lookup (texture_cache->textures, key);
 	if (t == NULL)
 	{
 		g_autofree guint8 *rgba = NULL;
@@ -1007,7 +1022,7 @@ get_texture (const gchar *cluster,
 			t->w = w;
 			t->h = h;
 		}
-		g_hash_table_insert (texture_cache, g_steal_pointer (&key), t);
+		g_hash_table_insert (texture_cache->textures, g_steal_pointer (&key), t);
 	}
 	return t;
 }
@@ -1051,5 +1066,6 @@ _lrg_paint_emoji_draw (LrgPaintList *list,
 	rect[2] = x + (gfloat) t->w * scale;
 	rect[3] = rect[1] + (gfloat) t->h * scale;
 	_lrg_paint_list_color_image (list, rect, t->texture, alpha);
+	_lrg_paint_list_keep (list, texture_owner);
 	return TRUE;
 }
