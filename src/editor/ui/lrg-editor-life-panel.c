@@ -558,7 +558,7 @@ fill_lists (LrgEditorLifePanel *self)
 	for (i = 0; known && i < look->regions->len; i++)
 	{
 		const EditorLifeRegion *region = &g_array_index (look->regions, EditorLifeRegion, i);
-		EditorRow              *row = editor_rows_add (self->regions, region->is.name, region->guid, "%.3g of %.3g kg %s%s", region->is.amount, region->is.most,
+		EditorRow              *row = editor_rows_add (self->regions, region->is.name, region->guid, "%.0f of %.0f kg %s%s", region->is.amount, region->is.most,
 		                                               region->is.food != NULL ? region->is.food : "", region->near_by ? "" : "  far");
 
 		row->dot = region->near_by ? color_of_need (LRG_LIFE_NEED_FOOD) : gray ();
@@ -606,7 +606,7 @@ fill_lists (LrgEditorLifePanel *self)
 	{
 		static const gchar *const days[7] = { "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday" };
 
-		weather = g_strdup_printf ("%s, %04u-%02u-%02u. %.1f °C, wind %.1f m/s, rain %.1f mm an hour.", days[look->weekday % 7u], look->year, look->month, look->day,
+		weather = g_strdup_printf ("%s, %04u-%02u-%02u. %.1f °C, wind %.1f m/s, rain %.1f mm an hour.", days[(look->weekday + 6u) % 7u], look->year, look->month, look->day,
 		                           look->weather.temperature - 273.15, hypot (look->weather.wind[0], look->weather.wind[2]), look->weather.rain * 3.6e6);
 	}
 	editor_note_set (self->weather, weather != NULL ? weather : "");
@@ -1355,6 +1355,9 @@ m_show (LrgEditorServer  *server,
 		c = creature_of (self, look, params, error);
 		if (c == NULL)
 			return NULL;
+		/* its node too, as a click in the list does; those of a region have none */
+		if (lrg_editor_find_node (editor_of (self), c->guid) != NULL)
+			lrg_editor_select (editor_of (self), lrg_editor_find_node (editor_of (self), c->guid), FALSE);
 		choose (self, c->id);
 	}
 	if (hour >= 0.0)

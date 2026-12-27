@@ -263,6 +263,10 @@ static const gchar *description =
 	"      cable AMPS LENGTH [volts=230]|presets [TYPE]|preset NAME --node N|read N|switch N on|off|\n"
 	"      show [PAGE] [overlay=none|volts|amps|heat] [draw_cable=on]\n"
 	"                                   electricity and machines: what each part gets, faults, cables\n"
+	"  life info [HOUR] [seconds=2]|items|create KIND [location=[x,y,z]]|presets [TYPE]|preset NAME --node N|read CREATURE|\n"
+	"      time [HOUR] [skip=H] [paused=on] [day_length=S]|send CREATURE [location=[x,y,z]] [pace=M/S]|need CREATURE NEED HOURS|\n"
+	"      show [PAGE] [overlay=none|wants|senses|scent|land] [creature=C] [hour=H]\n"
+	"                                   creatures: what they need and do and why, places, regions, the time of day\n"
 	"  substance list [SEARCH]|get M|make TITLE LIKE|set M PROPERTY VALUE [SOURCE]|tests|test TEST M[,M...] [thickness=\"4 mm\"] [wav=F]|\n"
 	"      report M [OUT.org]|guesses M [TEST]|users M|give M [--node N]|compare X Y|parts [--node N]|switch PART on|off|unsaid [whose=project]\n"
 	"      [factor=F] [--node N]|show [tests|values|chart|switches] [M[,M...]] [test=T]\n"
@@ -4103,6 +4107,21 @@ static const M67Verb m67_power_verbs[] = {
 	{ "show", "power.show", { "page", NULL }, NULL, { NULL }, FALSE },
 };
 
+/* life info|items|create|presets|preset|read|time|send|need|show (0.43; the life.* methods
+ * of lrg-editor-server-life.c and the Life panel) */
+static const M67Verb m67_life_verbs[] = {
+	{ "info", "life.info", { "~hour", NULL }, NULL, { NULL }, FALSE },
+	{ "items", "life.items", { NULL }, NULL, { NULL }, FALSE },
+	{ "create", "life.create", { "kind", NULL }, NULL, { NULL }, FALSE },
+	{ "presets", "life.presets", { "type", NULL }, NULL, { NULL }, FALSE },
+	{ "preset", "air.preset", { "name", NULL }, NULL, { NULL }, TRUE },
+	{ "read", "life.read", { "creature", NULL }, NULL, { NULL }, FALSE },
+	{ "time", "life.time", { "~hour", NULL }, NULL, { NULL }, FALSE },
+	{ "send", "life.send", { "creature", NULL }, NULL, { NULL }, FALSE },
+	{ "need", "life.need", { "creature", "need", "~hours", NULL }, NULL, { NULL }, FALSE },
+	{ "show", "life.show", { "page", NULL }, NULL, { NULL }, FALSE },
+};
+
 /* air info|materials|material|breathe|items|create|presets|preset|sounds|heads|bake|show|slice (0.36; the air.* methods
  * of lrg-editor-server-air.c and the Air panel) */
 static const M67Verb m67_air_verbs[] = {
@@ -4224,6 +4243,7 @@ static const struct
 	{ "render", m67_render_verbs, G_N_ELEMENTS (m67_render_verbs) },
 	{ "air", m67_air_verbs, G_N_ELEMENTS (m67_air_verbs) },
 	{ "power", m67_power_verbs, G_N_ELEMENTS (m67_power_verbs) },
+	{ "life", m67_life_verbs, G_N_ELEMENTS (m67_life_verbs) },
 	{ "substance", m67_substance_verbs, G_N_ELEMENTS (m67_substance_verbs) },
 	{ "texture", m67_texture_verbs, G_N_ELEMENTS (m67_texture_verbs) },
 	{ "backdrop", m67_backdrop_verbs, G_N_ELEMENTS (m67_backdrop_verbs) },
