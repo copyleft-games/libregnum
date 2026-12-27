@@ -95,7 +95,7 @@ Each block has one number. *From 0.5 on it is on*; all but an input and a counte
 | =latch= | on, off | the first switches it on, the second off; when both are on it is off |
 | =toggle= | changes, off | changes each time the first comes on; the second switches it off |
 | =delay= | 1 | follows it, on after =seconds=, off after =seconds-off=. What does not last that long does not show |
-| =pulse= | 1 | on for =seconds= each time it comes on |
+| =pulse= | 1 | on for =seconds= each time it comes on. While it runs it is not prolonged: that is a =delay= with =seconds-off= |
 | =blink= | none or 1 | =seconds= on, =seconds-off= off, while that is on |
 | =above= | what, with what | on from =value= up, off again when it is less by more than =band=. A second input takes the place of =value= |
 | =below= | what, with what | the same downwards |

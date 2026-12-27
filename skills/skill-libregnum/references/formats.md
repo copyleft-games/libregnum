@@ -113,6 +113,9 @@ Editor data editors validate with these from-data loaders (no temp files) but sa
 - Ranges are `n` or `[min, max]`; colours and gradients quoted (`'#rrggbb'`, `'0 #fff; 1 #0000'`); curves `"t v [easing]; ..."`.
 - Load with `lrg_particle_asset_new_from_file/_data`, play with `lrg_particle_effect_new` or LrgParticleComponent (`asset-path`). Unknown keys kept and listed by `get_unknown_keys()`; errors read `file: /key/path: msg`; byte-stable round trip.
 
+## Circuits (.rcircuit, 0.42): LrgWiring
+- `type: circuit`, `parts: {id: {kind, from, to, amps, ...}}`, `controls: {id: {kind, inputs, ...}}`. A level uses it by `circuit3d` with `circuit-path`; `feed` in the file is the entity, `Entity/id` a part of it from outside. An unknown key is an error, and all of a file is added or nothing. Keys: `docs/modules/electric/wiring.org#wiring-file`.
+
 ## Grooms (.rgroom): LrgGroom
 - Composite document, root type `groom`: `name, seed, layers: [{name, kind: hair|fur|feathers, density, length, comb-direction, ..., feather: {...}, rows: [...], guides: [{points: "x y z, x y z"}], exclude|trims|attract: [{kind: sphere|capsule|box|plane, start, end, size, radius, falloff, strength}]}]`. Vectors and colours are text `x y z`; colours are linear, not sRGB. Property tables: `docs/modules/groom/index.org`.
 - A key left out has the property default, which is hair-like, not the default of `lrg_groom_layer_new (name, kind)`: for feathers write `density: 0`, `length`, `gravity: 0`.

@@ -58,7 +58,7 @@ Each is released for itself, as a minor version, in this order.
 |-------+-------+---------|
 | 0 Preparation | released with 0.41.0 | arm64 is compiled, not run |
 | 1 Ears | released as 0.41.0 | the pinna by listening: only a person can tell |
-| 2 Power | in work (=feat/electric=): everything but the workshop example, scripting and the guides | those |
+| 2 Power | in work (=feat/electric=): all parts, pages, examples and guides are in | the last round of checks and the release |
 | 3 Life | planned | |
 | 4 Net | planned | |
 

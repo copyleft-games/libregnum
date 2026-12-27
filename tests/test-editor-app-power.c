@@ -303,6 +303,17 @@ test_presets (EditorAppFixture *f,
 			                                             lrg_node_get_guid (made), json_array_get_string_element (names, i));
 
 			(void) ask (f, request, &reply);
+			/* its watts are what it takes for itself, under a hundredth of what goes through */
+			if (g_strcmp0 (t->data, "transformer3d") == 0)
+			{
+				/* an edit puts a new description in the place of the old one */
+				LrgComponentDesc *now = g_ptr_array_index (lrg_node_get_components (made), 0);
+				g_auto(GValue)    watts = G_VALUE_INIT;
+
+				g_value_init (&watts, G_TYPE_DOUBLE);
+				g_assert_true (g_value_transform (lrg_component_desc_get_value (now, "watts"), &watts));
+				g_assert_cmpfloat (g_value_get_double (&watts), <=, 1000.0);
+			}
 		}
 		lrg_editor_select (f->editor, made, FALSE);
 		efx_frames (f, 2);

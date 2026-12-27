@@ -235,6 +235,7 @@ TEST_SOURCES := \
 	test-wiring.c \
 	test-control-net.c \
 	test-control-level.c \
+	test-power-recipes.c \
 	test-electric-heat.c \
 	test-electric-water.c \
 	test-shock.c \

@@ -1114,6 +1114,8 @@ Registry name =joint3d=. A joint between the entity's body (its rigid body, or t
 | =swing-twist= | max = swing half angle (both axes), twist = ±abs(min) | -               | -                   |
 | =six-dof=     | configure the #LrgJoint itself (=lrg_joint_component_get_joint()=, =lrg_joint_set_axis_mode()=) | | |
 
+Limits and motors count how the /target/ moves, seen from the entity. For a door, a lift or a gate that is joined to the world that is the other way round than one thinks: to raise the entity by 2 m along +Y take =limit-min: -2=, =limit-max: 0= and a negative =motor-velocity=, or turn the axis over.
+
 *Signal:* =broken (LrgJointComponent *self)= once, after the step in which the joint passed its break force. A broken joint stays broken (=get_joint()= returns NULL) until =lrg_joint_component_rebuild()=.
 
 | Function                                                           | Notes                                           |
