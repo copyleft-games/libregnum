@@ -451,6 +451,8 @@ lrg_generator_component_init (LrgGeneratorComponent *self)
 	LrgMotorComponentPrivate *priv = PRIV (self);
 	LrgWiringPart            *is = _lrg_electric_part_get_part (LRG_ELECTRIC_PART_COMPONENT (self));
 
+	/* it began as a motor, and only a source has a neutral that is earthed */
+	is->kind = LRG_WIRING_KIND_SOURCE;
 	is->hertz = 50.0;
 	is->earthed = TRUE;
 	priv->generates = priv->regulated = TRUE;

@@ -285,6 +285,25 @@ test_generator (void)
 	g_assert_cmpfloat (shaft (world, "Wheel").speed, <, 0.99 * fast);
 	g_assert_true (lrg_motor_component_read_drive (get (world, "Generator", LRG_TYPE_MOTOR_COMPONENT), &now));
 	g_assert_cmpfloat (now.watts, <, -2060.0);
+	/* it is a source: it gives, and its neutral is earthed as that of the grid. Without
+	 * that no residual-current device behind it could ever open */
+	g_assert_cmpfloat (part (world, "Generator").watts, >, 2000.0);
+	g_assert_cmpfloat (part (world, "Generator").amps, >, 8.0);
+	{
+		LrgWiring  *wiring = lrg_electric_component_get_wiring (lrg_electric_component_find (world));
+		LrgCircuit *circuit = lrg_wiring_get_circuit (wiring);
+		const guint id = lrg_wiring_find (wiring, "Generator");
+		const guint live = lrg_wiring_get_node (wiring, id, TRUE, 0);
+		const guint neutral = lrg_wiring_get_node (wiring, id, TRUE, 1);
+		/* somebody touches the live conductor */
+		const guint hand = lrg_circuit_add_resistor (circuit, live, LRG_CIRCUIT_EARTH, 1000.0);
+
+		g_assert_cmpuint (hand, !=, 0);
+		play (world, 2);
+		g_assert_cmpfloat (fabs (lrg_circuit_get_volts (circuit, neutral, LRG_CIRCUIT_EARTH)), <, 3.0);
+		g_assert_cmpfloat (fabs (lrg_circuit_get_volts (circuit, live, LRG_CIRCUIT_EARTH)), >, 220.0);
+		(void) lrg_circuit_remove (circuit, hand);
+	}
 	/* not excited it gives what its speed makes */
 	g_object_set (get (world, "Generator", LRG_TYPE_GENERATOR_COMPONENT), "regulated", FALSE, NULL);
 	play (world, 600);
