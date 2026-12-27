@@ -1550,6 +1550,7 @@ SOURCES := \
 	src/audio/lrg-wave-data.c \
 	src/audio/lrg-hrtf.c \
 	src/audio/lrg-binaural.c \
+	src/audio/lrg-mixer-thread.c \
 	src/audio/lrg-sofa-vendor.c \
 	src/audio/lrg-audio-mixer.c \
 	src/audio/lrg-mixer-asset.c \

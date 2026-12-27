@@ -29,6 +29,7 @@
 
 #include "lrg-audio-mixer.h"
 #include "lrg-binaural-private.h"
+#include "lrg-mixer-thread-private.h"
 #include <gio/gio.h>
 #include <string.h>
 #include <math.h>
@@ -161,6 +162,8 @@ typedef struct
 struct _LrgAudioMixer
 {
 	GObject    parent_instance;
+	GRecMutex  lock;         /* the game changes it, another thread may render */
+	GPtrArray *ended;        /* voices that nobody freed yet */
 	guint      rate, channels;
 	guint64    last_id;
 	GPtrArray *buses;
@@ -223,6 +226,21 @@ param_ramp_free (gpointer data)
 	g_free (ramp);
 }
 
+/* NULL for what is no mixer: the caller says so next. */
+static GRecMutexLocker *
+lock_of (LrgAudioMixer *self)
+{
+	return LRG_IS_AUDIO_MIXER (self) ? g_rec_mutex_locker_new (&self->lock) : NULL;
+}
+
+/* Voice @i came to its end.  It is freed later, perhaps on another thread. */
+static void
+end_voice (LrgAudioMixer *self,
+           guint          i)
+{
+	g_ptr_array_add (self->ended, g_ptr_array_steal_index (self->voices, i));
+}
+
 static void
 lrg_audio_mixer_finalize (GObject *object)
 {
@@ -230,6 +248,8 @@ lrg_audio_mixer_finalize (GObject *object)
 
 	g_ptr_array_unref (self->buses);
 	g_ptr_array_unref (self->voices);
+	g_ptr_array_unref (self->ended);
+	g_rec_mutex_clear (&self->lock);
 	g_clear_object (&self->binaural);
 	g_array_unref (self->ducks);
 	g_ptr_array_unref (self->param_ramps);
@@ -263,6 +283,7 @@ new_bus (const gchar *name,
 static void
 lrg_audio_mixer_init (LrgAudioMixer *self)
 {
+	g_autoptr(GRecMutexLocker) locked G_GNUC_UNUSED = lock_of (self);
 	self->rate = 48000;
 	self->channels = 2;
 	self->clip = TRUE;
@@ -271,6 +292,8 @@ lrg_audio_mixer_init (LrgAudioMixer *self)
 	self->ducks = g_array_new (FALSE, FALSE, sizeof (Duck));
 	self->param_ramps = g_ptr_array_new_with_free_func (param_ramp_free);
 	g_ptr_array_add (self->buses, new_bus ("master", G_MAXUINT));
+	g_rec_mutex_init (&self->lock);
+	self->ended = g_ptr_array_new_with_free_func (voice_free);
 	self->forward[2] = -1.0f;
 	self->up[1] = 1.0f;
 }
@@ -493,6 +516,7 @@ lrg_audio_mixer_add_bus (LrgAudioMixer *self,
                          const gchar   *name,
                          const gchar   *parent)
 {
+	g_autoptr(GRecMutexLocker) locked G_GNUC_UNUSED = lock_of (self);
 	gint p;
 
 	g_return_val_if_fail (LRG_IS_AUDIO_MIXER (self), FALSE);
@@ -507,6 +531,8 @@ lrg_audio_mixer_add_bus (LrgAudioMixer *self,
 guint
 lrg_audio_mixer_get_bus_count (LrgAudioMixer *self)
 {
+	g_autoptr(GRecMutexLocker) locked G_GNUC_UNUSED = lock_of (self);
+
 	g_return_val_if_fail (LRG_IS_AUDIO_MIXER (self), 0);
 	return self->buses->len;
 }
@@ -515,6 +541,8 @@ const gchar *
 lrg_audio_mixer_get_bus_name (LrgAudioMixer *self,
                               guint          index)
 {
+	g_autoptr(GRecMutexLocker) locked G_GNUC_UNUSED = lock_of (self);
+
 	g_return_val_if_fail (LRG_IS_AUDIO_MIXER (self), NULL);
 	if (index >= self->buses->len)
 		return NULL;
@@ -525,6 +553,8 @@ gboolean
 lrg_audio_mixer_has_bus (LrgAudioMixer *self,
                          const gchar   *name)
 {
+	g_autoptr(GRecMutexLocker) locked G_GNUC_UNUSED = lock_of (self);
+
 	g_return_val_if_fail (LRG_IS_AUDIO_MIXER (self), FALSE);
 	return find_bus (self, name) >= 0;
 }
@@ -533,6 +563,7 @@ const gchar *
 lrg_audio_mixer_get_bus_parent (LrgAudioMixer *self,
                                 const gchar   *name)
 {
+	g_autoptr(GRecMutexLocker) locked G_GNUC_UNUSED = lock_of (self);
 	gint index;
 
 	g_return_val_if_fail (LRG_IS_AUDIO_MIXER (self), NULL);
@@ -548,6 +579,7 @@ lrg_audio_mixer_set_bus (LrgAudioMixer *self,
                          gdouble        gain,
                          gboolean       muted)
 {
+	g_autoptr(GRecMutexLocker) locked G_GNUC_UNUSED = lock_of (self);
 	gint index;
 	Bus *bus;
 
@@ -566,6 +598,7 @@ gdouble
 lrg_audio_mixer_get_bus_gain (LrgAudioMixer *self,
                               const gchar   *name)
 {
+	g_autoptr(GRecMutexLocker) locked G_GNUC_UNUSED = lock_of (self);
 	gint index;
 	Bus *bus;
 
@@ -581,6 +614,7 @@ gboolean
 lrg_audio_mixer_get_bus_muted (LrgAudioMixer *self,
                                const gchar   *name)
 {
+	g_autoptr(GRecMutexLocker) locked G_GNUC_UNUSED = lock_of (self);
 	gint index;
 
 	g_return_val_if_fail (LRG_IS_AUDIO_MIXER (self), FALSE);
@@ -593,6 +627,7 @@ lrg_audio_mixer_set_bus_solo (LrgAudioMixer *self,
                               const gchar   *name,
                               gboolean       solo)
 {
+	g_autoptr(GRecMutexLocker) locked G_GNUC_UNUSED = lock_of (self);
 	gint index;
 
 	g_return_val_if_fail (LRG_IS_AUDIO_MIXER (self), FALSE);
@@ -607,6 +642,7 @@ gboolean
 lrg_audio_mixer_get_bus_solo (LrgAudioMixer *self,
                               const gchar   *name)
 {
+	g_autoptr(GRecMutexLocker) locked G_GNUC_UNUSED = lock_of (self);
 	gint index;
 
 	g_return_val_if_fail (LRG_IS_AUDIO_MIXER (self), FALSE);
@@ -681,6 +717,7 @@ gboolean
 lrg_audio_mixer_is_bus_audible (LrgAudioMixer *self,
                                 const gchar   *name)
 {
+	g_autoptr(GRecMutexLocker) locked G_GNUC_UNUSED = lock_of (self);
 	gboolean audible[MAX_BUSES];
 	gint     index;
 
@@ -723,6 +760,7 @@ lrg_audio_mixer_set_send (LrgAudioMixer *self,
                           const gchar   *target,
                           gdouble        gain)
 {
+	g_autoptr(GRecMutexLocker) locked G_GNUC_UNUSED = lock_of (self);
 	gint  src, dst;
 	Bus  *bus;
 	Send *send;
@@ -763,6 +801,7 @@ lrg_audio_mixer_get_send (LrgAudioMixer *self,
                           const gchar   *source,
                           const gchar   *target)
 {
+	g_autoptr(GRecMutexLocker) locked G_GNUC_UNUSED = lock_of (self);
 	gint  src, dst;
 	Send *send;
 
@@ -779,6 +818,7 @@ gchar **
 lrg_audio_mixer_list_sends (LrgAudioMixer *self,
                             const gchar   *source)
 {
+	g_autoptr(GRecMutexLocker) locked G_GNUC_UNUSED = lock_of (self);
 	g_autoptr(GPtrArray) names = g_ptr_array_new ();
 	gint                 src;
 	guint                i;
@@ -809,6 +849,7 @@ lrg_audio_mixer_set_effects (LrgAudioMixer *self,
                              gdouble        feedback,
                              gdouble        wet)
 {
+	g_autoptr(GRecMutexLocker) locked G_GNUC_UNUSED = lock_of (self);
 	gint index;
 	Bus *bus;
 
@@ -835,6 +876,7 @@ LrgAudioEffectChain *
 lrg_audio_mixer_get_bus_chain (LrgAudioMixer *self,
                                const gchar   *name)
 {
+	g_autoptr(GRecMutexLocker) locked G_GNUC_UNUSED = lock_of (self);
 	gint index;
 	Bus *bus;
 
@@ -858,6 +900,7 @@ lrg_audio_mixer_ramp_bus_gain (LrgAudioMixer *self,
                                gdouble        gain,
                                gdouble        seconds)
 {
+	g_autoptr(GRecMutexLocker) locked G_GNUC_UNUSED = lock_of (self);
 	gint index;
 	Bus *bus;
 
@@ -880,6 +923,7 @@ lrg_audio_mixer_ramp_send (LrgAudioMixer *self,
                            gdouble        gain,
                            gdouble        seconds)
 {
+	g_autoptr(GRecMutexLocker) locked G_GNUC_UNUSED = lock_of (self);
 	Send *send;
 
 	g_return_val_if_fail (LRG_IS_AUDIO_MIXER (self), FALSE);
@@ -963,6 +1007,7 @@ lrg_audio_mixer_ramp_effect_param (LrgAudioMixer *self,
                                    gdouble        value,
                                    gdouble        seconds)
 {
+	g_autoptr(GRecMutexLocker) locked G_GNUC_UNUSED = lock_of (self);
 	gint            b;
 	Bus            *busp;
 	LrgAudioEffect *effect;
@@ -1016,6 +1061,7 @@ lrg_audio_mixer_ramp_effect_param (LrgAudioMixer *self,
 gboolean
 lrg_audio_mixer_is_ramping (LrgAudioMixer *self)
 {
+	g_autoptr(GRecMutexLocker) locked G_GNUC_UNUSED = lock_of (self);
 	guint i, j;
 
 	g_return_val_if_fail (LRG_IS_AUDIO_MIXER (self), FALSE);
@@ -1082,6 +1128,7 @@ lrg_audio_mixer_set_duck (LrgAudioMixer *self,
                           gdouble        attack,
                           gdouble        release)
 {
+	g_autoptr(GRecMutexLocker) locked G_GNUC_UNUSED = lock_of (self);
 	gboolean seen[MAX_BUSES] = { FALSE };
 	gint     trg, tgt;
 	Duck     duck;
@@ -1134,6 +1181,7 @@ lrg_audio_mixer_remove_duck (LrgAudioMixer *self,
                              const gchar   *trigger,
                              const gchar   *target)
 {
+	g_autoptr(GRecMutexLocker) locked G_GNUC_UNUSED = lock_of (self);
 	gint  trg, tgt;
 	guint i;
 
@@ -1156,6 +1204,7 @@ lrg_audio_mixer_remove_duck (LrgAudioMixer *self,
 void
 lrg_audio_mixer_clear_ducks (LrgAudioMixer *self)
 {
+	g_autoptr(GRecMutexLocker) locked G_GNUC_UNUSED = lock_of (self);
 	guint i;
 
 	g_return_if_fail (LRG_IS_AUDIO_MIXER (self));
@@ -1167,6 +1216,8 @@ lrg_audio_mixer_clear_ducks (LrgAudioMixer *self)
 guint
 lrg_audio_mixer_get_duck_count (LrgAudioMixer *self)
 {
+	g_autoptr(GRecMutexLocker) locked G_GNUC_UNUSED = lock_of (self);
+
 	g_return_val_if_fail (LRG_IS_AUDIO_MIXER (self), 0);
 	return self->ducks->len;
 }
@@ -1175,6 +1226,7 @@ gdouble
 lrg_audio_mixer_get_bus_duck_gain (LrgAudioMixer *self,
                                    const gchar   *name)
 {
+	g_autoptr(GRecMutexLocker) locked G_GNUC_UNUSED = lock_of (self);
 	gint index;
 
 	g_return_val_if_fail (LRG_IS_AUDIO_MIXER (self), -1.0);
@@ -1195,6 +1247,7 @@ lrg_audio_mixer_get_bus_meter (LrgAudioMixer *self,
                                gdouble       *out_peak,
                                gdouble       *out_rms)
 {
+	g_autoptr(GRecMutexLocker) locked G_GNUC_UNUSED = lock_of (self);
 	gint index;
 	Bus *bus;
 
@@ -1231,6 +1284,7 @@ lrg_audio_mixer_play (LrgAudioMixer *self,
                       gdouble        gain,
                       gboolean       loop)
 {
+	g_autoptr(GRecMutexLocker) locked G_GNUC_UNUSED = lock_of (self);
 	g_autoptr(LrgWaveData) converted = NULL;
 	Voice                 *voice;
 	gint                   index;
@@ -1274,6 +1328,7 @@ lrg_audio_mixer_play_source (LrgAudioMixer  *self,
                              const gchar    *bus,
                              gdouble         gain)
 {
+	g_autoptr(GRecMutexLocker) locked G_GNUC_UNUSED = lock_of (self);
 	Voice *voice;
 	gint   index;
 
@@ -1296,6 +1351,8 @@ void
 lrg_audio_mixer_set_clip (LrgAudioMixer *self,
                           gboolean       clip)
 {
+	g_autoptr(GRecMutexLocker) locked G_GNUC_UNUSED = lock_of (self);
+
 	g_return_if_fail (LRG_IS_AUDIO_MIXER (self));
 	self->clip = clip ? TRUE : FALSE;
 }
@@ -1303,6 +1360,8 @@ lrg_audio_mixer_set_clip (LrgAudioMixer *self,
 gboolean
 lrg_audio_mixer_get_clip (LrgAudioMixer *self)
 {
+	g_autoptr(GRecMutexLocker) locked G_GNUC_UNUSED = lock_of (self);
+
 	g_return_val_if_fail (LRG_IS_AUDIO_MIXER (self), TRUE);
 	return self->clip;
 }
@@ -1311,6 +1370,7 @@ gboolean
 lrg_audio_mixer_stop_voice (LrgAudioMixer *self,
                             guint64        id)
 {
+	g_autoptr(GRecMutexLocker) locked G_GNUC_UNUSED = lock_of (self);
 	guint i;
 
 	g_return_val_if_fail (LRG_IS_AUDIO_MIXER (self), FALSE);
@@ -1328,6 +1388,7 @@ lrg_audio_mixer_pause_voice (LrgAudioMixer *self,
                              guint64        id,
                              gboolean       paused)
 {
+	g_autoptr(GRecMutexLocker) locked G_GNUC_UNUSED = lock_of (self);
 	Voice *voice;
 
 	g_return_val_if_fail (LRG_IS_AUDIO_MIXER (self), FALSE);
@@ -1341,6 +1402,8 @@ lrg_audio_mixer_pause_voice (LrgAudioMixer *self,
 guint
 lrg_audio_mixer_get_voice_count (LrgAudioMixer *self)
 {
+	g_autoptr(GRecMutexLocker) locked G_GNUC_UNUSED = lock_of (self);
+
 	g_return_val_if_fail (LRG_IS_AUDIO_MIXER (self), 0);
 	return self->voices->len;
 }
@@ -1349,6 +1412,8 @@ gboolean
 lrg_audio_mixer_has_voice (LrgAudioMixer *self,
                            guint64        id)
 {
+	g_autoptr(GRecMutexLocker) locked G_GNUC_UNUSED = lock_of (self);
+
 	g_return_val_if_fail (LRG_IS_AUDIO_MIXER (self), FALSE);
 	return id != 0 && find_voice (self, id) != NULL;
 }
@@ -1359,6 +1424,7 @@ lrg_audio_mixer_set_voice_gain (LrgAudioMixer *self,
                                 gdouble        gain,
                                 gdouble        seconds)
 {
+	g_autoptr(GRecMutexLocker) locked G_GNUC_UNUSED = lock_of (self);
 	Voice *voice;
 
 	g_return_val_if_fail (LRG_IS_AUDIO_MIXER (self), FALSE);
@@ -1378,6 +1444,7 @@ lrg_audio_mixer_set_voice_pan (LrgAudioMixer *self,
                                gdouble        pan,
                                gdouble        seconds)
 {
+	g_autoptr(GRecMutexLocker) locked G_GNUC_UNUSED = lock_of (self);
 	Voice *voice;
 
 	g_return_val_if_fail (LRG_IS_AUDIO_MIXER (self), FALSE);
@@ -1396,6 +1463,7 @@ lrg_audio_mixer_set_voice_pitch (LrgAudioMixer *self,
                                  guint64        id,
                                  gdouble        pitch)
 {
+	g_autoptr(GRecMutexLocker) locked G_GNUC_UNUSED = lock_of (self);
 	Voice *voice;
 
 	g_return_val_if_fail (LRG_IS_AUDIO_MIXER (self), FALSE);
@@ -1411,6 +1479,7 @@ lrg_audio_mixer_set_voice_lowpass (LrgAudioMixer *self,
                                    guint64        id,
                                    gdouble        cutoff)
 {
+	g_autoptr(GRecMutexLocker) locked G_GNUC_UNUSED = lock_of (self);
 	Voice *voice;
 
 	g_return_val_if_fail (LRG_IS_AUDIO_MIXER (self), FALSE);
@@ -1431,6 +1500,7 @@ const gchar *
 lrg_audio_mixer_get_voice_bus (LrgAudioMixer *self,
                                guint64        id)
 {
+	g_autoptr(GRecMutexLocker) locked G_GNUC_UNUSED = lock_of (self);
 	Voice *voice;
 
 	g_return_val_if_fail (LRG_IS_AUDIO_MIXER (self), NULL);
@@ -1507,6 +1577,7 @@ void
 lrg_audio_mixer_set_binaural (LrgAudioMixer *self,
                               LrgBinaural   *binaural)
 {
+	g_autoptr(GRecMutexLocker) locked G_GNUC_UNUSED = lock_of (self);
 	guint i;
 
 	g_return_if_fail (LRG_IS_AUDIO_MIXER (self));
@@ -1525,6 +1596,8 @@ lrg_audio_mixer_set_binaural (LrgAudioMixer *self,
 LrgBinaural *
 lrg_audio_mixer_get_binaural (LrgAudioMixer *self)
 {
+	g_autoptr(GRecMutexLocker) locked G_GNUC_UNUSED = lock_of (self);
+
 	g_return_val_if_fail (LRG_IS_AUDIO_MIXER (self), NULL);
 	return self->binaural;
 }
@@ -1535,6 +1608,7 @@ lrg_audio_mixer_set_listener (LrgAudioMixer *self,
                               const gfloat  *forward,
                               const gfloat  *up)
 {
+	g_autoptr(GRecMutexLocker) locked G_GNUC_UNUSED = lock_of (self);
 	gdouble across[3];
 	guint   i;
 
@@ -1565,6 +1639,7 @@ lrg_audio_mixer_set_voice_place (LrgAudioMixer *self,
                                  guint64        id,
                                  const gfloat  *place)
 {
+	g_autoptr(GRecMutexLocker) locked G_GNUC_UNUSED = lock_of (self);
 	Voice *voice;
 
 	g_return_val_if_fail (LRG_IS_AUDIO_MIXER (self), FALSE);
@@ -1828,7 +1903,7 @@ fill_around (LrgAudioMixer *self,
 		if (alive)
 			i++;
 		else
-			g_ptr_array_remove_index (self->voices, i);
+			end_voice (self, i);
 	}
 	around->rings = lrg_binaural_render (around->binaural, around->ready);
 	around->left = LRG_BINAURAL_BLOCK;
@@ -1876,7 +1951,7 @@ mix_around (LrgAudioMixer *self,
 
 			if (voice->bus == bus && !voice->paused && !voice->around && voice->placed && self->binaural != NULL && voice->heard
 			    && !mix_voice (self, voice, dest + 2u * done, now))
-				g_ptr_array_remove_index (self->voices, i);
+				end_voice (self, i);
 			else
 				i++;
 		}
@@ -1921,7 +1996,7 @@ render_block (LrgAudioMixer  *self,
 		}
 		voice->heard = TRUE;
 		if (!mix_voice (self, voice, buffers + count * voice->bus, frames))
-			g_ptr_array_remove_index (self->voices, i);
+			end_voice (self, i);
 		else
 			i++;
 	}
@@ -2117,11 +2192,49 @@ mixer_render_into (LrgAudioMixer *self,
 	}
 }
 
+void
+_lrg_audio_mixer_sweep (LrgAudioMixer *self)
+{
+	g_autoptr(GPtrArray) ended = NULL;
+
+	g_rec_mutex_lock (&self->lock);
+	if (self->ended->len > 0)
+	{
+		ended = self->ended;
+		self->ended = g_ptr_array_new_with_free_func (voice_free);
+	}
+	g_rec_mutex_unlock (&self->lock);
+}
+
+void
+_lrg_audio_mixer_render_ahead (LrgAudioMixer *self,
+                               gfloat        *out)
+{
+	g_rec_mutex_lock (&self->lock);
+	mixer_render_into (self, LRG_AUDIO_MIXER_BLOCK_FRAMES, out);
+	g_rec_mutex_unlock (&self->lock);
+}
+
+void
+lrg_audio_mixer_lock (LrgAudioMixer *self)
+{
+	g_return_if_fail (LRG_IS_AUDIO_MIXER (self));
+	g_rec_mutex_lock (&self->lock);
+}
+
+void
+lrg_audio_mixer_unlock (LrgAudioMixer *self)
+{
+	g_return_if_fail (LRG_IS_AUDIO_MIXER (self));
+	g_rec_mutex_unlock (&self->lock);
+}
+
 gfloat *
 lrg_audio_mixer_render (LrgAudioMixer *self,
                         guint          frames,
                         gsize         *n_samples)
 {
+	g_autoptr(GRecMutexLocker) locked G_GNUC_UNUSED = lock_of (self);
 	gfloat *output;
 	gsize   count;
 
@@ -2133,6 +2246,7 @@ lrg_audio_mixer_render (LrgAudioMixer *self,
 	count = (gsize) frames * self->channels;
 	output = g_new (gfloat, count);
 	mixer_render_into (self, frames, output);
+	_lrg_audio_mixer_sweep (self);
 	*n_samples = count;
 	return output;
 }
@@ -2143,6 +2257,7 @@ lrg_audio_mixer_pump (LrgAudioMixer  *self,
                       guint           frames,
                       GError        **error)
 {
+	g_autoptr(GRecMutexLocker) locked G_GNUC_UNUSED = lock_of (self);
 	gsize count;
 
 	g_return_val_if_fail (LRG_IS_AUDIO_MIXER (self), FALSE);
@@ -2161,6 +2276,7 @@ lrg_audio_mixer_pump (LrgAudioMixer  *self,
 	count = (gsize) frames * self->channels;
 	self->out = scratch_reserve (self->out, &self->out_len, count, sizeof (gfloat));
 	mixer_render_into (self, frames, self->out);
+	_lrg_audio_mixer_sweep (self);
 	grl_audio_stream_update (stream, self->out, (gint) frames);
 	return TRUE;
 }

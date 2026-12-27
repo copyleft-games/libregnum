@@ -742,6 +742,34 @@ lrg_audio_mixer_play_source (LrgAudioMixer  *self,
                              const gchar    *bus,
                              gdouble         gain);
 
+/**
+ * lrg_audio_mixer_lock:
+ * @self: a mixer
+ *
+ * Keeps the mixer from rendering on another thread
+ * (lrg_audio_manager_set_mixer_thread()) until lrg_audio_mixer_unlock().  Its own
+ * functions do so by themselves; this is for what they gave out: an effect of
+ * lrg_audio_mixer_get_bus_chain(), a source that plays.  Sound stops when it is
+ * held for more than some milliseconds.  It can be nested.
+ *
+ * Since: 0.41
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_audio_mixer_lock (LrgAudioMixer *self);
+
+/**
+ * lrg_audio_mixer_unlock:
+ * @self: a mixer
+ *
+ * Ends what lrg_audio_mixer_lock() began.
+ *
+ * Since: 0.41
+ */
+LRG_AVAILABLE_IN_ALL
+void
+lrg_audio_mixer_unlock (LrgAudioMixer *self);
+
 /* ==========================================================================
  * 0.41.0: voices that have a place
  * ========================================================================== */

@@ -11,6 +11,7 @@
 #include <math.h>
 #include <string.h>
 #include "lrg-audio-manager.h"
+#include "lrg-mixer-thread-private.h"
 #include "lrg-mixer-asset.h"
 #include "../lrg-log.h"
 #include <raylib.h>
@@ -126,6 +127,8 @@ struct _LrgAudioManager
     /* the mixer graph and the stream it plays through */
     LrgAudioMixer  *mixer;
     GrlAudioStream *mixer_stream;
+    LrgMixerThread *mixer_thread;    /* while it plays with one */
+    gboolean        threaded;        /* asked for */
 };
 
 G_DEFINE_FINAL_TYPE (LrgAudioManager, lrg_audio_manager, G_TYPE_OBJECT)
@@ -175,6 +178,7 @@ lrg_audio_manager_finalize (GObject *object)
     g_clear_object (&self->current_music);
     g_clear_object (&self->next_music);
     g_clear_object (&self->mixer_stream);
+    g_clear_pointer (&self->mixer_thread, _lrg_mixer_thread_free);
     g_clear_object (&self->mixer);
 
     if (default_manager == self)
@@ -591,6 +595,23 @@ lookup_voice (LrgAudioManager *self,
     return g_hash_table_lookup (self->voices, GUINT_TO_POINTER (voice));
 }
 
+/* The mixer stops to play: first the device lets go, then the thread ends. */
+static void
+stop_mixer (LrgAudioManager *self)
+{
+    g_clear_object (&self->mixer_stream);
+    g_clear_pointer (&self->mixer_thread, _lrg_mixer_thread_free);
+}
+
+/* On the device's thread. */
+static void
+take_mixed (gpointer buffer,
+            guint    n_frames,
+            gpointer user_data)
+{
+    _lrg_mixer_thread_take ((LrgMixerThread *) user_data, (gfloat *) buffer, n_frames);
+}
+
 /*
  * pump_mixer:
  * Feeds the mixer graph to the audio device: creates the stream on first
@@ -616,7 +637,23 @@ pump_mixer (LrgAudioManager *self)
             g_clear_object (&self->mixer_stream);
             return;
         }
+        if (self->threaded)
+        {
+            self->mixer_thread = _lrg_mixer_thread_new (self->mixer);
+            grl_audio_stream_set_callback (self->mixer_stream, take_mixed, self->mixer_thread, NULL);
+            if (!grl_audio_stream_has_callback (self->mixer_stream))
+            {
+                /* every trampoline is taken: it plays as without a thread */
+                g_clear_pointer (&self->mixer_thread, _lrg_mixer_thread_free);
+                self->threaded = FALSE;
+            }
+        }
         grl_audio_stream_play (self->mixer_stream);
+    }
+    if (self->mixer_thread != NULL)
+    {
+        _lrg_audio_mixer_sweep (self->mixer);
+        return;
     }
     /* two refills at most: the stream is double-buffered */
     for (i = 0; i < 2; i++)
@@ -2183,8 +2220,50 @@ lrg_audio_manager_set_mixer (LrgAudioManager *self,
     if (self->mixer == mixer)
         return;
     /* a new graph may have another format: the stream is rebuilt */
-    g_clear_object (&self->mixer_stream);
+    stop_mixer (self);
     g_set_object (&self->mixer, mixer);
+}
+
+void
+lrg_audio_manager_set_mixer_thread (LrgAudioManager *self,
+                                    gboolean         threaded)
+{
+    g_return_if_fail (LRG_IS_AUDIO_MANAGER (self));
+
+    threaded = threaded ? TRUE : FALSE;
+    if (self->threaded == threaded)
+        return;
+    stop_mixer (self);
+    self->threaded = threaded;
+}
+
+gboolean
+lrg_audio_manager_get_mixer_thread (LrgAudioManager *self)
+{
+    g_return_val_if_fail (LRG_IS_AUDIO_MANAGER (self), FALSE);
+
+    return self->threaded;
+}
+
+gdouble
+lrg_audio_manager_get_mixer_latency (LrgAudioManager *self,
+                                     guint           *out_missed)
+{
+    guint ahead = 2 * LRG_AUDIO_MANAGER_MIXER_BLOCK;
+
+    if (out_missed != NULL)
+        *out_missed = 0;
+    g_return_val_if_fail (LRG_IS_AUDIO_MANAGER (self), 0.0);
+
+    if (self->mixer == NULL || self->mixer_stream == NULL)
+        return 0.0;
+    if (self->mixer_thread != NULL)
+    {
+        ahead = _lrg_mixer_thread_get_ahead (self->mixer_thread);
+        if (out_missed != NULL)
+            *out_missed = _lrg_mixer_thread_get_missed (self->mixer_thread);
+    }
+    return (gdouble) ahead / lrg_audio_mixer_get_sample_rate (self->mixer);
 }
 
 LrgAudioMixer *

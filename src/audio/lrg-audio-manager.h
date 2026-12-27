@@ -660,6 +660,55 @@ void lrg_audio_manager_set_mixer (LrgAudioManager *self,
                                   LrgAudioMixer   *mixer);
 
 /**
+ * lrg_audio_manager_set_mixer_thread:
+ * @self: the audio manager
+ * @threaded: whether the mixer renders on a thread of its own
+ *
+ * At first the mixer is rendered by lrg_audio_manager_update(), 43 to 85 ms before
+ * it is heard, and stops when a frame takes longer than that.  On a thread of its
+ * own it is some 16 ms ahead, or as much more as the device turns out to need, and
+ * goes on whatever the game does.  With a headset that is what makes a sound stay
+ * where it is when the head turns.
+ *
+ * Then a source of lrg_audio_mixer_play_source() is asked for samples on that
+ * thread, and changes to effects in the mixer need lrg_audio_mixer_lock().
+ * Rendering the mixer oneself is no longer allowed.
+ *
+ * Since: 0.41
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_audio_manager_set_mixer_thread (LrgAudioManager *self,
+                                         gboolean         threaded);
+
+/**
+ * lrg_audio_manager_get_mixer_thread:
+ * @self: the audio manager
+ *
+ * Returns: whether the mixer renders on a thread of its own
+ *
+ * Since: 0.41
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_audio_manager_get_mixer_thread (LrgAudioManager *self);
+
+/**
+ * lrg_audio_manager_get_mixer_latency:
+ * @self: the audio manager
+ * @out_missed: (out) (optional): frames that were not ready in time since it
+ *   began to play, 0 without a thread
+ *
+ * How long before the device the mixer renders.  What the device itself keeps
+ * comes on top.
+ *
+ * Returns: seconds; 0 while the mixer does not play
+ *
+ * Since: 0.41
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_audio_manager_get_mixer_latency (LrgAudioManager *self,
+                                             guint           *out_missed);
+
+/**
  * lrg_audio_manager_get_mixer:
  * @self: the audio manager
  *
