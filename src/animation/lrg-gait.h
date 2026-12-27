@@ -138,6 +138,30 @@ void lrg_gait_set_ground (LrgGait           *self,
                           GDestroyNotify     destroy);
 
 /**
+ * lrg_gait_set_scale:
+ * @self: an #LrgGait
+ * @scale: how much larger the body is than its bones; above 0
+ *
+ * A body of twice the size takes slower and longer steps at the same speed.
+ *
+ * Since: 0.43
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_gait_set_scale (LrgGait *self,
+                         gfloat   scale);
+
+/**
+ * lrg_gait_get_scale:
+ * @self: an #LrgGait
+ *
+ * Returns: how much larger the body is than its bones
+ *
+ * Since: 0.43
+ */
+LRG_AVAILABLE_IN_ALL
+gfloat lrg_gait_get_scale (LrgGait *self);
+
+/**
  * lrg_gait_set_posture:
  * @self: an #LrgGait
  * @posture: what it does from now on; it takes a second or two to get there

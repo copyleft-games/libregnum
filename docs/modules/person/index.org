@@ -63,7 +63,7 @@ parts:
 | =color= | 1 1 1 | multiplies the colours of the shape: one coat, many colours |
 | =bones= | all | which bones it may follow, with =*= and =?= |
 | =levels= | 1 0.35 0.1 | the share of the triangles in each level of detail; 0 leaves the part out |
-| =groom=, =on= | | instead of =mesh=: an [[file:../groom/index.org][.rgroom]] file that grows on that part, as cards |
+| =groom=, =on= | | instead of =mesh=: an [[file:../groom/index.org][.rgroom]] file that grows on that part, as cards. With =skin-color= in its layers a coat takes the colours of the shape, also under a texture |
 | =tint_skin= | false | colours the skin like the roots of the hair |
 
 | Function | Purpose |

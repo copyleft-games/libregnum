@@ -1,0 +1,39 @@
+# deer.rgroom
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+type: groom
+name: deer
+seed: 11
+layers:
+  - name: coat
+    kind: fur
+    density: 90000
+    length: 0.018
+    length-random: 0.3
+    segments: 3
+    width: 0.0012
+    tip-width: 0.25
+    skin-offset: 0.0
+    comb-direction: -1 -0.35 0
+    comb: 0.9
+    comb-random: 9
+    lift: 11
+    lift-random: 7
+    children: 8
+    clump: 0.15
+    clump-size: 0.012
+    gravity: 0.25
+    skin-color: 1.0
+    root-color: 0.62 0.60 0.58
+    tip-color: 1.10 1.05 0.98
+    color-random: 0.22
+    soften: 0.6
+    roughness: 0.55
+    exclude:
+      # legs, face and ears have hair too short to stand out
+      - {kind: box, start: 0 0.26 0, size: 2 0.56 1, radius: 0, falloff: 0.05}
+      - {kind: box, start: 0.72 1.12 0, size: 0.24 0.24 0.4, radius: 0, falloff: 0.03}
+      - {kind: sphere, start: 0.498 1.300 0.104, radius: 0.085}
+      - {kind: sphere, start: 0.498 1.300 -0.104, radius: 0.085}

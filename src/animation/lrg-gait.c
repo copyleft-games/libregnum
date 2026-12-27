@@ -8,6 +8,9 @@
  * z are called tilts here: a bone that hangs down and is tilted by a positive angle points
  * ahead.
  *
+ * All of it is reckoned in the size of the rig: places of the world are divided by the
+ * scale, and with them gravity.
+ *
  * It is a drawing, not a part of the simulation: nothing in it is saved.
  */
 
@@ -109,6 +112,9 @@ struct _LrgGait
 	gfloat             pitch;
 	gfloat             drop;         /* so that all feet reach the ground */
 	gfloat             time;
+	gfloat             bow;          /* rad that it goes down in front to reach the ground */
+	gfloat             neck_most;    /* share at which the neck points down */
+	gfloat             scale;        /* the world over the rig */
 };
 
 G_DEFINE_FINAL_TYPE (LrgGait, lrg_gait, G_TYPE_OBJECT)
@@ -281,10 +287,18 @@ look_at_ground (LrgGait *self,
 	gfloat normal[3] = { 0.0f, 1.0f, 0.0f };
 
 	at[1] = self->last[1];
-	if (self->ground != NULL && self->ground (at, &height, normal, self->ground_data) && isfinite (height))
-		at[1] = height;
-	else
-		normal[0] = normal[2] = 0.0f;
+	if (self->ground != NULL)
+	{
+		const gfloat place[3] = { at[0] * self->scale, at[1] * self->scale, at[2] * self->scale };
+
+		if (self->ground (place, &height, normal, self->ground_data) && isfinite (height) && isfinite (normal[0] + normal[1] + normal[2]))
+			at[1] = height / self->scale;
+		else
+		{
+			normal[0] = normal[2] = 0.0f;
+			normal[1] = 1.0f;
+		}
+	}
 	/* ahead in the world is (cos, 0, -sin) */
 	*slope = CLAMP (atan2f (-(normal[0] * cosf (self->turn) - normal[2] * sinf (self->turn)), MAX (normal[1], 0.2f)), -0.9f, 0.9f);
 }
@@ -460,7 +474,7 @@ walk (LrgGait *self,
       gfloat   speed,
       gfloat   delta)
 {
-	const gfloat froude = speed * speed / (GRAVITY * self->leg);
+	const gfloat froude = speed * speed * self->scale / (GRAVITY * self->leg);
 	gfloat       lasts;
 	gfloat       share;
 	guint        i;
@@ -598,6 +612,8 @@ pose_trunk (LrgGait *self)
 	else
 		/* it breathes */
 		bob = 0.002f * sinf (1.6f * self->time);
+	/* down in front, to reach the ground with its mouth */
+	nod -= self->bow;
 	/* who does not stand on a leg dips over it */
 	for (i = 0; i < LRG_GAIT_FEET; i++)
 		if (self->feet[i].limp > 0.0f && self->feet[i].down && self->kind != LRG_GAIT_KIND_STAND)
@@ -636,14 +652,15 @@ pose_trunk (LrgGait *self)
 }
 
 /* Bends the neck: 1 all the way down, below 0 up. */
+static const gfloat neck_turns[4] = { 1.45f, 0.80f, 0.35f, 0.0f };
+
 static void
 bend_neck (LrgGait           *self,
            const LrgBonePose *was,
            gfloat             share)
 {
-	static const gfloat most[4] = { 0.62f, 0.55f, 0.45f, 0.0f };
-	guint               i;
-	gfloat              q[4];
+	guint  i;
+	gfloat q[4];
 
 	for (i = 0; i < 4 && self->neck[i] >= 0; i++)
 	{
@@ -651,8 +668,9 @@ bend_neck (LrgGait           *self,
 
 		self->local[bone] = was[bone];
 		_lrg_rig_to_world (self->rig, self->local, self->world, (guint) bone);
-		/* the nose stays ahead when it is up, and points to the ground when it is down */
-		tilt (-share * (bone == self->head ? (share > 0.0f ? 0.25f : -0.9f) : most[MIN (i, 2)] * 1.45f), q);
+		/* the neck goes down from the breast, and the head is held against it, so that the
+		 * nose is ahead of it both high up and at the ground */
+		tilt (share * (bone == self->head ? (share > 0.0f ? 1.35f : 1.9f) : -neck_turns[MIN (i, 2)]), q);
 		turn_more (self, bone, q);
 	}
 }
@@ -674,8 +692,9 @@ pose_neck (LrgGait *self)
 	{
 		/* as far as the mouth is on the ground */
 		const gfloat ground = 0.5f * (self->feet[0].ground + self->feet[1].ground) - self->last[1] + 0.02f * self->leg;
+		const gfloat rises = tanf (self->pitch);
 		gfloat       low = 0.0f;
-		gfloat       high = 1.0f;
+		gfloat       high = self->neck_most;
 		guint        i;
 
 		for (i = 0; i < 9; i++)
@@ -684,14 +703,20 @@ pose_neck (LrgGait *self)
 
 			bend_neck (self, was, half);
 			find_end (self, self->head, end);
-			if (end[1] > ground)
+			if (end[1] > ground + rises * (end[0] - self->feet[0].sole[0]))
 				low = half;
 			else
 				high = half;
 		}
+		/* what the neck is too short for, the legs in front do */
+		bend_neck (self, was, low);
+		find_end (self, self->head, end);
+		self->bow = CLAMP (self->bow + 0.15f * ease (self->graze) * (end[1] - ground - rises * (end[0] - self->feet[0].sole[0])) / self->half, 0.0f, 0.45f * ease (self->graze));
 		/* it tears off, and looks for the next */
 		want = mix (want, low + (self->graze > 0.0f ? 0.012f * sinf (5.0f * self->time) : 0.0f), down);
 	}
+	else
+		self->bow = 0.0f;
 	bend_neck (self, was, want * (1.0f - self->dead));
 }
 
@@ -854,7 +879,7 @@ pose_legs (LrgGait *self)
 			gfloat        there[3];
 
 			there[0] = hip[0] + (front ? 0.62f : -0.10f) * foot->reach;
-			there[1] = self->height + thick;
+			there[1] = self->height + thick + tanf (self->pitch) * (there[0] - self->middle);
 			there[2] = foot->sole[2] * (front ? 1.05f : 1.75f);
 			for (k = 0; k < 3; k++)
 				wrist[k] = mix (wrist[k], there[k], lie);
@@ -969,6 +994,24 @@ lrg_gait_new (LrgRig  *rig,
 	}
 	while (n < 4)
 		self->neck[n++] = -1;
+	/* not past the upright: from there on the mouth would go up again */
+	self->neck_most = 1.4f;
+	{
+		gfloat turns = 0.0f;
+		gfloat up = 0.0f;
+
+		for (i = 0; i < 4 && self->neck[i] >= 0; i++)
+		{
+			const LrgRigBone *bone = &bones[self->neck[i]];
+
+			if (self->neck[i] == self->head)
+				break;
+			turns += neck_turns[MIN (i, 2)];
+			up = atan2f (bone->to[1] - bone->at[1], bone->to[0] - bone->at[0]);
+		}
+		if (turns > 0.0f)
+			self->neck_most = CLAMP ((up + 1.15f) / turns, 0.1f, 1.4f);
+	}
 	/* what is under the trunk when it lies */
 	for (i = 0; i < self->n_bones; i++)
 		if (strcmp (bones[i].name, "hips") == 0 || strcmp (bones[i].name, "spine") == 0 || strcmp (bones[i].name, "chest") == 0)
@@ -1002,6 +1045,26 @@ lrg_gait_set_ground (LrgGait           *self,
 }
 
 void
+lrg_gait_set_scale (LrgGait *self,
+                    gfloat   scale)
+{
+	g_return_if_fail (LRG_IS_GAIT (self));
+	g_return_if_fail (scale > 0.0f && isfinite (scale));
+
+	if (scale == self->scale)
+		return;
+	self->scale = scale;
+	self->has_been = FALSE;
+}
+
+gfloat
+lrg_gait_get_scale (LrgGait *self)
+{
+	g_return_val_if_fail (LRG_IS_GAIT (self), 1.0f);
+	return self->scale;
+}
+
+void
 lrg_gait_set_posture (LrgGait        *self,
                       LrgGaitPosture  posture)
 {
@@ -1028,6 +1091,7 @@ lrg_gait_step (LrgGait      *self,
                const gfloat *rotation,
                gfloat        delta)
 {
+	gfloat       place[3];
 	const gfloat ahead[3] = { 1.0f, 0.0f, 0.0f };
 	gfloat       looks[3];
 	gfloat       turn;
@@ -1041,12 +1105,15 @@ lrg_gait_step (LrgGait      *self,
 
 	if (!isfinite (position[0]) || !isfinite (position[1]) || !isfinite (position[2]))
 		return;
+	for (k = 0; k < 3; k++)
+		place[k] = position[k] / self->scale;
+	position = place;
 	delta = isfinite (delta) ? CLAMP (delta, 0.0f, 0.25f) : 0.0f;
 	quat_rotate (rotation, ahead, looks);
 	turn = isfinite (looks[0]) && isfinite (looks[2]) ? atan2f (-looks[2], looks[0]) : self->turn;
 	for (k = 0; k < 3; k++)
 		way[k] = self->has_been && delta > 1e-5f ? (position[k] - self->last[k]) / delta : 0.0f;
-	if (!self->has_been || way[0] * way[0] + way[1] * way[1] + way[2] * way[2] > JUMPED * JUMPED)
+	if (!self->has_been || way[0] * way[0] + way[1] * way[1] + way[2] * way[2] > JUMPED * JUMPED / (self->scale * self->scale))
 	{
 		memcpy (self->last, position, sizeof self->last);
 		self->turn = turn;
@@ -1121,7 +1188,12 @@ lrg_gait_get_foot (LrgGait *self,
 	g_return_val_if_fail (foot < LRG_GAIT_FEET, FALSE);
 
 	if (out_position != NULL)
-		memcpy (out_position, self->feet[foot].real, sizeof self->feet[foot].real);
+	{
+		guint k;
+
+		for (k = 0; k < 3; k++)
+			out_position[k] = self->feet[foot].real[k] * self->scale;
+	}
 	return self->feet[foot].down && self->lie <= 0.0f && self->dead <= 0.0f;
 }
 
@@ -1129,7 +1201,7 @@ gfloat
 lrg_gait_get_stride (LrgGait *self)
 {
 	g_return_val_if_fail (LRG_IS_GAIT (self), 0.0f);
-	return self->stride;
+	return self->stride * self->scale;
 }
 
 gboolean
@@ -1137,7 +1209,8 @@ lrg_gait_get_bone (LrgGait     *self,
                    const gchar *name,
                    gfloat      *out_position)
 {
-	gint bone;
+	gint  bone;
+	guint k;
 
 	g_return_val_if_fail (LRG_IS_GAIT (self), FALSE);
 	g_return_val_if_fail (name != NULL && out_position != NULL, FALSE);
@@ -1146,6 +1219,8 @@ lrg_gait_get_bone (LrgGait     *self,
 	if (bone < 0)
 		return FALSE;
 	to_world (self, &self->world[bone].position_x, out_position);
+	for (k = 0; k < 3; k++)
+		out_position[k] *= self->scale;
 	return TRUE;
 }
 
@@ -1177,4 +1252,5 @@ static void
 lrg_gait_init (LrgGait *self)
 {
 	self->duty = 0.7f;
+	self->scale = 1.0f;
 }

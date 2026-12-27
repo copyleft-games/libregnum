@@ -29,4 +29,20 @@ void          _lrg_person_component_push_bone         (LrgPersonComponent *self,
                                                        guint               bone,
                                                        const gfloat       *spin);
 
+/* Poses the bones in place of a motion graph: @local has the rest pose and gets the new one,
+ * @root is where the body is in the world, @scale how large its entity makes it. */
+typedef void (*LrgPersonPoser) (LrgPersonComponent *self,
+                                LrgRig             *rig,
+                                const LrgBonePose  *root,
+                                gfloat              scale,
+                                gfloat              delta,
+                                LrgBonePose        *local,
+                                gpointer            user_data);
+
+/* NULL for none. */
+G_GNUC_INTERNAL
+void          _lrg_person_component_set_poser         (LrgPersonComponent *self,
+                                                       LrgPersonPoser      poser,
+                                                       gpointer            user_data);
+
 G_END_DECLS
