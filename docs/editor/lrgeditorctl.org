@@ -612,7 +612,8 @@ Sound, wind, gas, smoke and liquids of a level ([[file:air.org][Air]]; parameter
 | =air create KIND [location=[x,y,z]]= | =air.create= |
 | =air presets [TYPE]= | =air.presets= |
 | =air preset NAME --node N= | =air.preset= |
-| =air sounds [listener=[x,y,z]]= | =air.sounds= |
+| =air sounds [listener=[x,y,z]] [forward=[x,y,z]]= | =air.sounds= |
+| =air heads= | =air.heads= |
 | =air bake [OUTPUT] [level=1] [seconds=0.8]= | =air.bake= |
 | =air show [PAGE] [overlay=["rooms"]]= | =air.show= |
 | =air slice [QUANTITY] [axis=y] [at=1.2]= | =air.slice= |

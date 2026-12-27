@@ -935,6 +935,8 @@ check 'air materials' "$(ctl air materials -o json)" '"said_by"'
 check 'air breathe' "$(ctl air breathe low -o json)" '"materials"'
 check 'air breathe is one undo step' "$(ctl undo && ctl get nodes -o name)" 'node/Ground'
 check 'air sounds' "$(ctl air sounds -o json)" '"listener"'
+check 'air sounds for a head' "$(ctl air sounds 'listener=[0,1,0]' 'forward=[1,0,0]' -o json)" '"listener"'
+check 'air heads' "$(ctl air heads -o json)" '"ear_to_ear_us"'
 check 'air show' "$(ctl air show rooms -o json)" '"page" : "rooms"'
 check 'air bake' "$(ctl air bake air/smoke.rair level=0 seconds=0.1 -o json)" '"kind" : "air.bake"'
 

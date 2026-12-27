@@ -44,7 +44,7 @@ On the right, a tab beside Terrain. *View > Panels > Air*, or =lrgeditorctl air 
 | Level | quality, budget; while playing what each part costs in milliseconds a frame and how much of the budget that is |
 | Rooms | rooms with volume, surface and reverberation, openings with their areas; while playing pressure and temperature of each room and kg/s through each opening. A click goes there |
 | Materials | the material of the selected thing and of all others |
-| Sounds | each source: how far it is to the listener by the shortest way, round how many corners, and what it loses at 500 Hz and 4 kHz. Echoes are not in it |
+| Sounds | each source: from which side it comes ("35° left", "behind, 20° up"; since 0.41), how far it is to the listener by the shortest way, round how many corners, and what it loses at 500 Hz and 4 kHz. Echoes are not in it |
 | Slice | while playing: a plane through the air, see [[#editor-air-slice][below]] |
 | Bake | works out ahead what the rooms do to sound, with progress and *Cancel*; one that was stopped goes on where it was. The file goes beside the level; name it as the =responses-path= of =air3d= |
 | Check | what is wrong or odd, and *Look Again* |
@@ -52,6 +52,10 @@ On the right, a tab beside Terrain. *View > Panels > Air*, or =lrgeditorctl air 
 When a level has changed and been still for a moment, and the panel or a selected part of the air wants to know, the level is looked at again. That goes on beside the editor; "Looking at the level ..." stands under the pages meanwhile, and what is shown is from the look before. Only the reading of the level holds the editor up. Where that takes more than 1.5 s the level is looked at only when asked, with *Check* or *Look Again*, and the panel says so. *Bake* begins with a look when the level has changed. A test play stops a look, which would take the threads of the game.
 
 The chips under the pages draw into the viewport: *Parts* (what each air node does), *Rooms*, *Openings*, *Walls* (the cells that are solid), *Ways* (the ways of sounds). Handles of the parts are there while the viewport shows gizmos.
+
+*Where it is heard from* is the entity with an =audio-listener=, else the camera of the viewport. With *Parts* it is drawn as a head: the arrow is where it looks, blue is its left ear and green its right one. Turn it and the sides in the list turn with it.
+
+*Ears* and *Whose ears* are in the inspector, on the =air3d= (or =air-sound3d=) of the level. With /binaural/ ears a sound is also above, below and behind, for headphones ([[file:../modules/audio/binaural.org][Binaural sound]]); the second list has the heads that are installed. What the player chooses counts more than either. *Add > Air > Head with a Headset* makes an entity that follows a headset and hears.
 
 [[file:images/air-sounds.png]]
 
@@ -178,7 +182,7 @@ All verbs: [[file:lrgeditorctl.org::#verbs-air][lrgeditorctl]]; methods: [[file:
 :CUSTOM_ID: editor-air-limits
 :END:
 - What the panel says of a level at rest comes from a copy of it without its scripts: a door that a script opens counts as it stands in the level.
-- *Sounds* gives the shortest way only. A room can bring a sound louder than its way does.
+- *Sounds* gives the shortest way only, and the side is that of its last stretch: of the door, not of what is behind the wall. A room can bring a sound louder than its way does.
 - Whether a level is too large is judged by the memory a bake needs, not by your graphics card.
 - The methods =air.info=, =air.sounds=, =air.bake= and =air.show= answer when the look is done: about 4 s for a level of 2 km with 200 walls, and 20 s for the furnished flat of =air-showcase= the very first time, when its meshes and pictures are not in the asset cache yet. The editor goes on drawing and answering others meanwhile. What they say is how the level was when they were asked, even if it is changed or closed before the answer comes.
 - Making the copy of the level and entering its things stays with the frame, for only one thread may do that: 20 to 50 ms once for that flat, a few for a small level.

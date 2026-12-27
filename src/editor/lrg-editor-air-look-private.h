@@ -46,6 +46,8 @@ typedef struct
 	LrgAirPaths  *paths;             /* made by who needs them */
 	GArray       *sounds;            /* EditorAirSound, not yet found */
 	gfloat        ear[3];            /* where the level is heard from */
+	gfloat        ahead[3];          /* and how the head is held */
+	gfloat        up[3];
 	gboolean      has_ear;           /* it says so */
 	gdouble       seconds;           /* that looking took */
 } EditorAirFound;
@@ -113,12 +115,16 @@ typedef struct
 	gboolean     found;
 	gfloat       at[3];
 	LrgAirPath   path;
+	gfloat       right;              /* degrees from the front, to the left below 0, to where it comes from */
+	gfloat       above;              /* degrees over the ears */
 } EditorAirSound;
 
-/* What can be heard from @ear in a level that was looked at, by the ways of
+/* What can be heard from @ear, of a head that looks along @ahead with its top along @up, in a level that was looked at, by the ways of
  * found->paths, which this makes: a new array, NULL when there is nothing solid. */
 G_GNUC_INTERNAL GArray *        editor_air_sounds      (EditorAirFound *found,
-                                                        const gfloat   *ear);
+                                                        const gfloat   *ear,
+                                                        const gfloat   *ahead,
+                                                        const gfloat   *up);
 
 G_GNUC_INTERNAL gchar *         editor_air_default_output (LrgEditor   *editor);
 /* Of the rooms of @found, which is done. */

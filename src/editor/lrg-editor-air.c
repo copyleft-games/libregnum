@@ -20,6 +20,7 @@
 #include "../air/lrg-air-material.h"
 #include "../air/lrg-blast.h"
 #include "../air/lrg-shot-profile.h"
+#include "../audio/lrg-hrtf.h"
 #include "../core/lrg-engine.h"
 #include "../core/lrg-registry.h"
 #include "../level/lrg-level.h"
@@ -51,6 +52,7 @@ static const EditorAirItem items[] = {
 	{ "-", NULL, NULL, NULL },
 	{ "air-sound", "Sound in the Air", "Sound", "An audio source that is heard through rooms and doors" },
 	{ "air-listener", "Listener", "Listener", "Where the level is heard from" },
+	{ "vr-head", "Head with a Headset", "Head", "Follows the headset of the player, and hears; put it below what stands for the floor of their room" },
 	{ "air-gun", "Gun", "Gun", "Muzzle blast, bullet, impact, casing and smoke along its -Z" },
 	{ "air-charge", "Charge", "Charge", "An explosive that waits to be set off" },
 	{ "air-pane", "Window Pane", "Pane", "Glass that wind, blasts and bullets break" },
@@ -92,6 +94,7 @@ static const Recipe recipes[] = {
 	{ "air", 0.0f, "air3d:quality=medium", { 0 }, { 0 } },
 	{ "air-sound", 1.0f, "audio-source:air-level=80", { 0 }, { 0 } },
 	{ "air-listener", 1.7f, "audio-listener:", { 0 }, { 0 } },
+	{ "vr-head", 1.7f, "vr-head:|audio-listener:", { 0 }, { 0 } },
 	{ "air-gun", 1.5f, "air-gun3d:profile=pistol-9mm", { 0 }, { 0 } },
 	{ "air-charge", 0.0f, "air-charge3d:mass=0.15;explosive=tnt|air-surface3d:solid=FALSE", { 0.1f, 0.05f, 0.1f }, { 0.55f, 0.5f, 0.35f, 1.0f } },
 	{ "air-pane", 1.5f, "air-surface3d:material=glass|air-pane3d:size-x=1;size-y=1;size-z=0.01;thickness=0.004", { 1.0f, 1.0f, 0.01f },
@@ -415,6 +418,7 @@ editor_air_create (LrgEditor    *editor,
 #define STUFFS    "@stuffs"
 #define COATS     "@coats"
 #define CLIMATES  "@climates"
+#define HEADS     "@heads"
 #define GASES     "@gases"
 #define JOINTS    "@joints"
 #define SUBSTANCES "@substances"
@@ -436,6 +440,8 @@ static const EditorAirField fields[] = {
 	{ "air3d", "humidity", "Humidity (0 to 1)", "Weather", "range:0,1,0.05" },
 	{ "air3d", "seed", "Seed of the gusts", "Weather", NULL },
 	{ "air3d", "microphone", "Heard by", "Sound", "enum-strings:ear,body-camera,phone,measuring" },
+	{ "air3d", "ears", "Ears", "Sound", NULL },
+	{ "air3d", "head", "Whose ears, if binaural", "Sound", HEADS },
 	{ "air3d", "responses-path", "Baked responses (.rair)", "Sound", NULL },
 	{ "air-sound3d", "size-x", "Width x (m)", "Box", "range:1,4096,1" },
 	{ "air-sound3d", "size-y", "Height y (m)", "Box", "range:1,1024,1" },
@@ -450,6 +456,7 @@ static const EditorAirField fields[] = {
 	{ "air-sound3d", "bus", "Mixer bus", "Ear", NULL },
 	{ "air-sound3d", "full-scale", "Loudest (dB)", "Ear", "range:40,200,1" },
 	{ "air-sound3d", "ears", "Ears", "Ear", NULL },
+	{ "air-sound3d", "head", "Whose ears, if binaural", "Ear", HEADS },
 	{ "air-sound3d", "microphone", "Heard by", "Ear", "enum-strings:ear,body-camera,phone,measuring" },
 	{ "air-flow3d", "size-x", "Width x (m)", "Box", "range:1,4096,1" },
 	{ "air-flow3d", "size-y", "Height y (m)", "Box", "range:1,1024,1" },
@@ -972,6 +979,14 @@ editor_air_field_hint (const EditorAirField *field)
 
 		list = g_strjoinv (",", known);
 		return g_strconcat ("enum-strings:", strcmp (field->hint, JOINTS) == 0 ? "" : ",", list, NULL);
+	}
+	else if (strcmp (field->hint, HEADS) == 0)
+	{
+		/* those that are installed; empty is a choice, and a path can be typed into the file */
+		g_auto(GStrv) all = lrg_hrtf_list_names ();
+
+		list = g_strjoinv (",", all);
+		return g_strconcat ("enum-strings:,", list, NULL);
 	}
 	else if (strcmp (field->hint, STUFFS) == 0)
 	{
@@ -1613,6 +1628,26 @@ draw_part (LrgComponentDesc *desc,
 				if (selected)
 					label (draw, top, &c, "wind %.3g m/s", (gdouble) speed);
 			}
+		}
+	}
+	else if (strcmp (type, "audio-listener") == 0)
+	{
+		/* a head as large as one, its nose, and its ears in the colours of the sides */
+		const GrlColor c = tint (205, 214, 244, selected);
+		const GrlColor sides[2] = { tint (137, 180, 250, selected), tint (166, 227, 161, selected) };
+		GrlVector3     middle = vec (p->at);
+		guint          i;
+
+		lrg_debug_draw_sphere (draw, &middle, 0.09f, &c, 0.0f);
+		arrow (draw, p->at, p->ahead, selected ? 0.6f : 0.3f, &c);
+		for (i = 0; i < 2; i++)
+		{
+			gfloat at[3];
+
+			along (p->at, p->right, i == 0 ? -0.1f : 0.1f, at);
+			ring (draw, at, p->right, 0.035f, &sides[i]);
+			if (selected)
+				arrow (draw, at, p->right, i == 0 ? -0.15f : 0.15f, &sides[i]);
 		}
 	}
 	else if (strcmp (type, "air-gun3d") == 0)
