@@ -290,6 +290,8 @@ lrg_ageing_settings_get (LrgAgeingSettings *self,
 		return lrg_substance_part_is_on (thing, name) ? lrg_substance_part_get_factor (thing, name) : 0.0;
 	known = find (name);
 	value = lrg_substance_part_get_setting (thing, known >= 0 ? table[known].part : "decay", name);
+	if (!isfinite (value) && known < 0)
+		value = lrg_substance_part_get_setting (thing, "heat", name);
 	/* a law of a game's own is wanted when its part is, or why was it registered */
 	return isfinite (value) ? MAX (value, 0.0) : 1.0;
 }

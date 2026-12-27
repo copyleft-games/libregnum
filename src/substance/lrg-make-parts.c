@@ -54,7 +54,7 @@ _lrg_make_know_parts (void)
 		{ "soaking", "shows", "1", 0.0, "what is wet and dirty looks so, as strongly as this; off until it is said" },
 		{ "decay", "shows", "1", 0.0, "what is rusty looks so; off until it is said" },
 		{ "heat", "shows", "1", 0.0, "what is charred looks so; off until it is said" },
-		{ "heat", "from-losses", "1", 0.0, "share of what damping, rubbing, bending and blows take that warms things, up to 1; none until it is said" },
+		{ "heat", "from-losses", "1", 0.0, "share of what damping, rubbing, bending and blows take that warms things, up to 1; off until it is said" },
 		{ "loose", "angle", "1", 1.0, "how steep sand and snow stand, by what their material says" },
 		{ "loose", "bearing", "1", 1.0, "how hard sand and snow are to press in" },
 		{ "soft", "damping", "1", 1.0, "how fast swings die away, by what their material loses" },

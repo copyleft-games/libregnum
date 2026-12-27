@@ -937,6 +937,7 @@ static const EditorAirField fields[] = {
 	{ "softbody3d", "leak", "Loses (share in a second)", "Gas", "range:0,1000,0.01" },
 	{ "softbody3d", "cell", "Edge of a cube (m, 0: by its size)", "Motion", "range:0,100,0.01" },
 	{ "softbody3d", "touches-itself", "Its sides touch each other", "Motion", NULL },
+	{ "softbody3d", "tears", "Breaks where something goes in", "Motion", NULL },
 	{ "rope3d", "material", "Material (empty: by its entity)", "Rope", SUBSTANCES },
 	{ "rope3d", "radius", "Radius (m)", "Rope", "range:0.0001,1,0.001" },
 	{ "rope3d", "length", "Length (m, 0: a little slack)", "Rope", "range:0,10000,0.1" },

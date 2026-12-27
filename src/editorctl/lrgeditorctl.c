@@ -4121,7 +4121,7 @@ static const M67Verb m67_substance_verbs[] = {
 	{ "show", "substance.show", { "page", "material", NULL }, NULL, { NULL }, FALSE },
 };
 
-/* hair list|get|make|set|use|show (0.40; the hair.* methods of lrg-editor-server-hair.c and the Hair panel) */
+/* hair list|get|make|set|use|show (0.41; the hair.* methods of lrg-editor-server-hair.c and the Hair panel) */
 static const M67Verb m67_hair_verbs[] = {
 	{ "list", "hair.list", { NULL }, NULL, { NULL }, FALSE },
 	{ "get", "hair.get", { "style", NULL }, NULL, { NULL }, FALSE },

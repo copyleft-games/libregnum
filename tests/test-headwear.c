@@ -69,6 +69,22 @@ test_presets (void)
 	g_clear_error (&error);
 	g_assert_null (lrg_headwear_build_mesh (bare, &error));
 	g_assert_nonnull (error);
+	g_clear_error (&error);
+	/* a file of one's own is read the same way: by name, the first without one, and what is missing is told */
+	{
+		g_autofree gchar      *path = g_test_build_filename (G_TEST_DIST, "..", "data", "headwear", "headwear.headwear.yaml", NULL);
+		g_autoptr(LrgHeadwear) crown = lrg_headwear_new_from_file (path, "crown", &error);
+		g_autoptr(LrgHeadwear) first = NULL;
+		g_autoptr(LrgHeadwear) same = preset ("crown");
+
+		g_assert_no_error (error);
+		g_assert_cmpfloat (lrg_headwear_get_mass (crown), ==, lrg_headwear_get_mass (same));
+		first = lrg_headwear_new_from_file (path, NULL, &error);
+		g_assert_no_error (error);
+		g_assert_nonnull (first);
+		g_assert_null (lrg_headwear_new_from_file ("no-such.headwear.yaml", NULL, &error));
+		g_assert_nonnull (error);
+	}
 }
 
 /* the mesh of one, where it sits on @head */

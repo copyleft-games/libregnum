@@ -10,5 +10,5 @@ hardness: 0.6 MPa
 stiffness: 20 MPa
 sources:
   "guess: 10 kPa for each kg/m3, less 0.08 MPa, as light foams of this kind go on": compressive-strength, yield-strength
-  guess: density, porosity, hardness, stiffness
+  guess: density, porosity, hardness, stiffness, color
 color: "#dcdcdc"

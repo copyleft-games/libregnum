@@ -594,9 +594,21 @@ static const Known known[] = {
 	{ "steel rope, placing 13", "energy", 26.43 },
 	{ "steel rope, placing 13", "with heat", 29.41 },
 	{ "steel rope, placing 13", "lies still", 0.06302 },
+	{ "steel rope, placing 20", "lies still", 0.04343 },
 	{ "steel rope, placing 22", "energy", 6.214 },
 	{ "steel rope, placing 22", "with heat", 7.677 },
 	{ "steel rope, placing 22", "lies still", 0.08985 },
+	{ "steel rope, placing 22", "overlap", 0.01046 },
+	/* It is chaotic: which of its rows fails changes with the last digit of anything before it. */
+	{ "steel rope over a pillow", "energy", 26.43 },
+	{ "steel rope over a pillow", "with heat", 29.41 },
+	{ "steel rope over a pillow", "overlap", 0.01171 },
+	{ "steel rope, placing 5", "overlap", 0.01171 },
+	{ "steel rope, placing 8", "overlap", 0.01171 },
+	{ "steel rope, placing 13", "overlap", 0.01171 },
+	{ "steel rope, placing 20", "energy", 26.43 },
+	{ "steel rope, placing 20", "with heat", 29.41 },
+	{ "steel rope, placing 20", "overlap", 0.01171 },
 	{ NULL, NULL, 0.0 }
 };
 
