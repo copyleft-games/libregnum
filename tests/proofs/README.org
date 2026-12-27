@@ -100,7 +100,7 @@ What was put right after these proofs; all of it is off until it is switched on.
 | An edge that hangs is as long whatever the substeps             | Holds | =steady_stretch_is_the_same=, =steady_is_a_spring= | =soften=, lrg-cloth.c                         | real    |
 | ... and was not: it fades with the square of them               | False | =old_stretch_fades=                           | the same without it                                | real    |
 
-That there is a =w'= as =turn_freely= looks for, and that Newton's method finds it, is not proved: where it does not, the body goes on as it did.
+That there is a =w'= as =turn_freely= looks for, and that Newton's method finds it, is not proved. Where it does not, for thin bodies that turn by some radians in a step, the step is cut in halves until it does; each part keeps both. In 45000 random bricks, some at 400 rad/s, 16 parts were always enough. Only if 1024 were not would a body go on as it did.
 
 ** How soft things touch now, and how a rope lies (=Given.lean=)
 | In words                                                        |       | Theorem                                       | C function                                         | C       |

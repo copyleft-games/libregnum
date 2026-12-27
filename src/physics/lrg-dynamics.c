@@ -3597,39 +3597,44 @@ integrate_velocities (LrgDynamicsWorld *self,
 	}
 }
 
-/* The spin of a body that turns freely, for a step of @dt: what stays is its inertia by its angular
- * velocity, seen from the world, and its energy.  In the space of the body
- *
- *     I (w' - w) = - dt m x I m,   m = (w + w') / 2
- *
- * keeps both, however long the step (tests/proofs/, gyro_keeps_energy and gyro_keeps_spin), when the body
- * turns by m: lrg_dyn_quat_add_rotation () is the very turn that asks for.  FALSE for what turns alike
- * about all its axes, or where no such w' was found: then it goes on as it did. */
-static gboolean
-turn_freely (LrgSolverBody *sb,
-             gfloat         dt)
+/* v' = q v q^-1, for a q of any length but 0; @back: the other way */
+static void
+turn_by (const gdouble *q,
+         const gdouble *v,
+         gboolean       back,
+         gdouble       *out)
 {
-	gfloat  inertia[9], back[4], now[3], world[3], theta[3];
-	gdouble w[3], from[3], m[3], l[3], was = 0.0, is = 0.0, size = 0.0;
+	const gdouble s = back ? -q[3] : q[3], all = q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3];
+	gdouble       t[3], u[3];
+	guint         k;
+
+	for (k = 0; k < 3u; k++)
+		t[k] = 2.0 / all * (q[(k + 1u) % 3u] * v[(k + 2u) % 3u] - q[(k + 2u) % 3u] * v[(k + 1u) % 3u]);
+	for (k = 0; k < 3u; k++)
+		u[k] = v[k] + s * t[k] + q[(k + 1u) % 3u] * t[(k + 2u) % 3u] - q[(k + 2u) % 3u] * t[(k + 1u) % 3u];
+	memcpy (out, u, sizeof u);
+}
+
+/* w' of turn_freely () by Newton's method; it takes two or three rounds.  FALSE: it did not get there,
+ * as when a thin body turns by some radians in the step */
+static gboolean
+find_spin (const gfloat  *inertia,
+           const gdouble *from,
+           gdouble        dt,
+           gdouble       *w)
+{
+	gdouble m[3], l[3], was = 0.0, is = 0.0, size = 0.0;
 	guint   i, k, round;
 
-	if (!lrg_dyn_mat3_invert (sb->inv_inertia_local, inertia))
-		return FALSE;
-	if (inertia[0] == inertia[4] && inertia[4] == inertia[8] && inertia[1] == 0.0f && inertia[2] == 0.0f && inertia[5] == 0.0f)
-		return FALSE;
-	for (k = 0; k < 3u; k++)
-		back[k] = -sb->orientation[k];
-	back[3] = sb->orientation[3];
-	lrg_dyn_quat_rotate (back, sb->angular_velocity, now);
-	for (k = 0; k < 3u; k++)
-		w[k] = from[k] = now[k];
 	for (i = 0; i < 3u; i++)
+	{
+		w[i] = from[i];
 		for (k = 0; k < 3u; k++)
 		{
 			was += from[i] * inertia[3u * k + i] * from[k];
 			size += fabs (inertia[3u * k + i] * from[k]);
 		}
-	/* Newton's method; it takes two or three rounds */
+	}
 	for (round = 0; round < 12u; round++)
 	{
 		gdouble f[3], j[9], off = 0.0, det;
@@ -3671,14 +3676,72 @@ turn_freely (LrgSolverBody *sb,
 	if (is > was)
 		for (k = 0; k < 3u; k++)
 			w[k] *= sqrt (was / is);
+	return TRUE;
+}
+
+#define MOST_PARTS (1024u)       /* of a step that is too long for one who spins fast */
+
+/* The spin of a body that turns freely, for a step of @dt: what stays is its inertia by its angular
+ * velocity, seen from the world, and its energy.  In the space of the body
+ *
+ *     I (w' - w) = - dt m x I m,   m = (w + w') / 2
+ *
+ * keeps both, however long the step (tests/proofs/, gyro_keeps_energy and gyro_keeps_spin), when the body
+ * turns by m, as lrg_dyn_quat_add_rotation () does it.  Where w' is not found the step is cut in halves
+ * until it is: each part keeps both.  All of it in double: by a quaternion that is of length 1 but for
+ * the last digit of a float, a body got 2e-7 more or less energy in each step, always the same way.
+ *
+ * FALSE for what turns alike about all its axes, or where even that finds nothing: then it goes on
+ * as it did. */
+static gboolean
+turn_freely (LrgSolverBody *sb,
+             gfloat         dt)
+{
+	gfloat  inertia[9];
+	gdouble q[4], w[3], world[3];
+	guint   k, part, parts;
+
+	if (!lrg_dyn_mat3_invert (sb->inv_inertia_local, inertia))
+		return FALSE;
+	if (inertia[0] == inertia[4] && inertia[4] == inertia[8] && inertia[1] == 0.0f && inertia[2] == 0.0f && inertia[5] == 0.0f)
+		return FALSE;
+	for (parts = 1u; parts <= MOST_PARTS; parts *= 2u)
+	{
+		const gdouble h = (gdouble) dt / parts;
+
+		for (k = 0; k < 4u; k++)
+			q[k] = sb->orientation[k];
+		for (k = 0; k < 3u; k++)
+			world[k] = sb->angular_velocity[k];
+		turn_by (q, world, TRUE, w);
+		for (part = 0; part < parts; part++)
+		{
+			gdouble next[3], m[3], was[4], size;
+
+			if (!find_spin (inertia, w, h, next))
+				break;
+			for (k = 0; k < 3u; k++)
+				m[k] = 0.25 * h * (w[k] + next[k]);
+			/* q (1, m), which is (1, m in the world) q */
+			memcpy (was, q, sizeof was);
+			for (k = 0; k < 3u; k++)
+				q[k] = was[k] + was[3] * m[k] + was[(k + 1u) % 3u] * m[(k + 2u) % 3u] - was[(k + 2u) % 3u] * m[(k + 1u) % 3u];
+			q[3] = was[3] - was[0] * m[0] - was[1] * m[1] - was[2] * m[2];
+			size = sqrt (q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
+			for (k = 0; k < 4u; k++)
+				q[k] /= size;
+			memcpy (w, next, sizeof next);
+		}
+		if (part == parts)
+			break;
+	}
+	if (parts > MOST_PARTS)
+		return FALSE;
+	for (k = 0; k < 4u; k++)
+		q[k] = sb->orientation[k] = (gfloat) q[k];
+	turn_by (q, w, FALSE, world);
 	for (k = 0; k < 3u; k++)
-		now[k] = (gfloat) (0.5 * (from[k] + w[k]) * dt);
-	lrg_dyn_quat_rotate (sb->orientation, now, theta);
-	lrg_dyn_quat_add_rotation (sb->orientation, theta);
-	for (k = 0; k < 3u; k++)
-		now[k] = (gfloat) w[k];
-	lrg_dyn_quat_rotate (sb->orientation, now, world);
-	memcpy (sb->angular_velocity, world, sizeof world);
+		sb->angular_velocity[k] = (gfloat) world[k];
 	lrg_dyn_solver_body_update_inertia (sb);
 	return TRUE;
 }
