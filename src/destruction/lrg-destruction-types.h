@@ -40,7 +40,7 @@ G_BEGIN_DECLS
  *
  * Since: 0.16
  */
-#define LRG_DAMAGE_TYPE_COUNT (6)
+#define LRG_DAMAGE_TYPE_COUNT (7)
 
 /**
  * LRG_DESTRUCTION_ERROR:
@@ -132,6 +132,7 @@ GType lrg_damage_kind_get_type (void) G_GNUC_CONST;
  * @LRG_DAMAGE_TYPE_CUT: blades, saws, lasers
  * @LRG_DAMAGE_TYPE_THERMAL: fire, heat and frost
  * @LRG_DAMAGE_TYPE_CRUSH: slow heavy loads
+ * @LRG_DAMAGE_TYPE_ELECTRIC: current through a thing. Since 0.42
  *
  * What did the damage. Every #LrgDestructionMaterial scales each type by
  * its own multiplier (glass shrugs off heat but not blows; metal resists
@@ -146,7 +147,8 @@ typedef enum
 	LRG_DAMAGE_TYPE_BLAST,
 	LRG_DAMAGE_TYPE_CUT,
 	LRG_DAMAGE_TYPE_THERMAL,
-	LRG_DAMAGE_TYPE_CRUSH
+	LRG_DAMAGE_TYPE_CRUSH,
+	LRG_DAMAGE_TYPE_ELECTRIC
 } LrgDamageType;
 
 LRG_AVAILABLE_IN_ALL

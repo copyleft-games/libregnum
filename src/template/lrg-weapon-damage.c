@@ -169,7 +169,7 @@ lrg_weapon_damage_validate (const LrgWeaponDamage  *self,
 	if (self->kind != LRG_DAMAGE_KIND_PROJECTILE && self->kind != LRG_DAMAGE_KIND_EXPLOSION &&
 	    self->kind != LRG_DAMAGE_KIND_IMPACT)
 		return invalid (error, "kind must be projectile, explosion or impact");
-	if ((gint) self->type < (gint) LRG_DAMAGE_TYPE_BLUNT || (gint) self->type > (gint) LRG_DAMAGE_TYPE_CRUSH)
+	if ((gint) self->type < (gint) LRG_DAMAGE_TYPE_BLUNT || (gint) self->type > (gint) LRG_DAMAGE_TYPE_ELECTRIC)
 		return invalid (error, "type is not a damage type");
 	if ((gint) self->falloff < (gint) LRG_DAMAGE_FALLOFF_CONSTANT ||
 	    (gint) self->falloff > (gint) LRG_DAMAGE_FALLOFF_INVERSE_SQUARE)

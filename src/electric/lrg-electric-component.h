@@ -82,4 +82,34 @@ LRG_AVAILABLE_IN_ALL
 LrgElectricPartComponent * lrg_electric_component_find_part (LrgElectricComponent *self,
                                                              guint                 id);
 
+/**
+ * lrg_electric_component_get_leak:
+ * @self: an #LrgElectricComponent
+ * @part: one of its parts
+ *
+ * Returns: amperes that it loses into the water it lies in, and over its wet surface
+ *
+ * Since: 0.42
+ */
+LRG_AVAILABLE_IN_ALL
+gdouble lrg_electric_component_get_leak (LrgElectricComponent     *self,
+                                         LrgElectricPartComponent *part);
+
+/**
+ * lrg_electric_component_get_water_volts:
+ * @self: an #LrgElectricComponent
+ * @at: (array fixed-size=3): a place in water
+ * @volts: (out): against the ground
+ *
+ * For somebody who thinks before wading in, and for what one likes to draw.
+ *
+ * Returns: %FALSE when there is no water, or nothing electric in it
+ *
+ * Since: 0.42
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_electric_component_get_water_volts (LrgElectricComponent *self,
+                                                 const gfloat         *at,
+                                                 gdouble              *volts);
+
 G_END_DECLS

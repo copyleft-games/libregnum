@@ -695,7 +695,10 @@ PUBLIC_HEADERS := \
 	src/machine/lrg-machine-parts.h \
 	src/machine/lrg-motor-component.h \
 	src/electric/lrg-wiring.h \
+	src/electric/lrg-electrode.h \
+	src/electric/lrg-shock.h \
 	src/electric/lrg-electric-part.h \
+	src/electric/lrg-shock-component.h \
 	src/electric/lrg-powered.h \
 	src/electric/lrg-appliance-component.h \
 	src/electric/lrg-electric-component.h \
@@ -1948,11 +1951,15 @@ SOURCES := \
 	src/electric/lrg-circuit-laws.c \
 	src/electric/lrg-circuit.c \
 	src/electric/lrg-wiring.c \
+	src/electric/lrg-electrode.c \
+	src/electric/lrg-shock.c \
 	src/electric/lrg-electric-part.c \
 	src/electric/lrg-wire-component.c \
 	src/electric/lrg-powered.c \
 	src/electric/lrg-appliance-component.c \
 	src/electric/lrg-electric-component.c \
+	src/electric/lrg-electric-leaks.c \
+	src/electric/lrg-shock-component.c \
 	src/bond/lrg-volatility.c \
 	src/bond/lrg-bond.c \
 	src/bond/lrg-bond-life.c \

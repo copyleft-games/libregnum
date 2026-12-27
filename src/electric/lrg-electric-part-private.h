@@ -37,7 +37,8 @@ typedef enum
 	ELECTRIC_CORES = 1 << 13,
 	ELECTRIC_STUFF = 1 << 14,           /* conductor and insulation */
 	ELECTRIC_COOLING = 1 << 15,
-	ELECTRIC_CURVE = 1 << 16
+	ELECTRIC_CURVE = 1 << 16,
+	ELECTRIC_TIGHT = 1 << 17            /* all have it */
 } ElectricProps;
 
 /* Properties of its own that a class adds begin with this number. */
@@ -123,6 +124,12 @@ G_GNUC_INTERNAL guint               _lrg_wire_strike   (LrgWireComponent     *se
 G_GNUC_INTERNAL void                _lrg_wire_get_at   (LrgWireComponent  *self,
                                                         gdouble            share,
                                                         gfloat            *out);
+/* The place of it that is next to the upright line from @low to @high; metres between them. */
+G_GNUC_INTERNAL gdouble             _lrg_wire_get_near  (LrgWireComponent *self,
+                                                         const gfloat     *low,
+                                                         gfloat            high,
+                                                         gfloat           *out,
+                                                         gdouble          *share);
 /* How warm it is around it: the hottest of three places. */
 G_GNUC_INTERNAL gdouble             _lrg_wire_get_warmth (LrgWireComponent *self,
                                                           LrgFireSystem    *fire,

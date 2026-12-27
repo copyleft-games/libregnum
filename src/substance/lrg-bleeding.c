@@ -45,7 +45,7 @@ struct _LrgBleeding
 	gdouble           normal;     /* m3 */
 	gdouble           volume;
 	gdouble           beat;       /* 0 .. 1 */
-	guint             stage;
+	guint             stage;	gboolean still;             /* the heart does not beat */
 };
 
 G_DEFINE_FINAL_TYPE (LrgBleeding, lrg_bleeding, G_TYPE_OBJECT)
@@ -388,6 +388,8 @@ lrg_bleeding_advance (LrgBleeding *self,
 		gdouble       now;
 
 		heart (1.0 - self->volume / self->normal, &rate, &pressure);
+		if (self->still)
+			rate = pressure = 0.0;
 		now = h * rate / 60.0 < 0.25 ? pressure * pulse (self->beat) / pulse_mean () : pressure;
 		self->beat = fmod (self->beat + h * rate / 60.0, 1.0);
 		for (i = 0; i < self->wounds->len; i++)
@@ -445,7 +447,17 @@ lrg_bleeding_get_pressure (LrgBleeding *self,
 
 	g_return_val_if_fail (LRG_IS_BLEEDING (self), 0.0);
 	heart (lrg_bleeding_get_loss (self), &rate, &pressure);
+	if (self->still)
+		return 0.0;
 	return USUAL * pressure * (mean ? 1.0 : pulse (self->beat) / pulse_mean ());
+}
+
+void
+lrg_bleeding_set_beating (LrgBleeding *self,
+                          gboolean     beating)
+{
+	g_return_if_fail (LRG_IS_BLEEDING (self));
+	self->still = !beating;
 }
 
 gdouble
@@ -456,6 +468,8 @@ lrg_bleeding_get_heart_rate (LrgBleeding *self)
 
 	g_return_val_if_fail (LRG_IS_BLEEDING (self), 0.0);
 	heart (lrg_bleeding_get_loss (self), &rate, &pressure);
+	if (self->still)
+		return 0.0;
 	return rate;
 }
 

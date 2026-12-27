@@ -25,7 +25,9 @@
 #include "../save/lrg-save-context.h"
 #include "../save/lrg-saveable.h"
 #include "../world3d/lrg-entity3d.h"
+#include "lrg-electric-leaks-private.h"
 #include "lrg-electric-part-private.h"
+#include "lrg-shock-component-private.h"
 
 #define LEAST_SPARK 3e-4        /* J that light gas: 0.28 mJ for methane, 0.25 for propane */
 
@@ -39,6 +41,8 @@ struct _LrgElectricComponent
 	gboolean     shaken;          /* something broke or was hit since the last step */
 	guint        things;          /* how many can break: nobody tells when one is taken away */
 	gfloat       ambient;
+	gfloat       soil;
+	LrgElectricLeaks *leaks;      /* where it is wet */
 	gboolean     deterministic;
 	gchar       *save_id;
 	gchar       *saved;           /* waits for the parts to be there */
@@ -55,6 +59,7 @@ enum
 {
 	PROP_0,
 	PROP_AMBIENT,
+	PROP_SOIL,
 	PROP_DETERMINISTIC,
 	N_PROPS
 };
@@ -246,8 +251,13 @@ let_go (LrgElectricComponent *self)
 	guint                i;
 
 	forget_struck (self);
+	_lrg_electric_leaks_clear (self->leaks);
 	if (self->home == NULL)
 		return;
+	parts = lrg_world3d_get_components_of_type (self->home, LRG_TYPE_SHOCK_COMPONENT);
+	for (i = 0; i < parts->len; i++)
+		_lrg_shock_component_release (g_ptr_array_index (parts, i), self->wiring);
+	g_clear_pointer (&parts, g_ptr_array_unref);
 	parts = lrg_world3d_get_components_of_type (self->home, LRG_TYPE_ELECTRIC_PART_COMPONENT);
 	for (i = 0; i < parts->len; i++)
 		if (lrg_electric_part_component_get_wiring (g_ptr_array_index (parts, i)) == self->wiring)
@@ -280,6 +290,38 @@ lrg_electric_component_find_part (LrgElectricComponent *self,
 			return part;
 	}
 	return NULL;
+}
+
+gdouble
+lrg_electric_component_get_leak (LrgElectricComponent     *self,
+                                 LrgElectricPartComponent *part)
+{
+	const gchar *name;
+
+	g_return_val_if_fail (LRG_IS_ELECTRIC_COMPONENT (self), 0.0);
+	g_return_val_if_fail (LRG_IS_ELECTRIC_PART_COMPONENT (part), 0.0);
+
+	name = _lrg_electric_part_get_name (part);
+	return name != NULL && lrg_electric_part_component_get_wiring (part) == self->wiring ? _lrg_electric_leaks_get (self->leaks, name) : 0.0;
+}
+
+gboolean
+lrg_electric_component_get_water_volts (LrgElectricComponent *self,
+                                        const gfloat         *at,
+                                        gdouble              *volts)
+{
+	guint pool;
+
+	g_return_val_if_fail (LRG_IS_ELECTRIC_COMPONENT (self), FALSE);
+	g_return_val_if_fail (at != NULL && volts != NULL, FALSE);
+
+	*volts = 0.0;
+	pool = self->home != NULL ? _lrg_electric_leaks_find (self->leaks, self->home, at) : G_MAXUINT;
+	if (pool == G_MAXUINT)
+		return FALSE;
+	*volts = lrg_circuit_get_volts (lrg_wiring_get_circuit (self->wiring), _lrg_electric_leaks_get_node (self->leaks, pool), LRG_CIRCUIT_EARTH) +
+	         _lrg_electric_leaks_get_volts (self->leaks, pool, at);
+	return TRUE;
 }
 
 /* ==========================================================================
@@ -514,6 +556,63 @@ tell (LrgElectricComponent *self)
 	}
 }
 
+/* The people of the level that are in the wiring, held on to. */
+static GPtrArray *
+list_people (LrgWorld3D *world)
+{
+	g_autoptr(GPtrArray) all = lrg_world3d_get_components_of_type (world, LRG_TYPE_SHOCK_COMPONENT);
+	GPtrArray           *out = g_ptr_array_new_with_free_func (g_object_unref);
+	guint                i;
+
+	for (i = 0; i < all->len; i++)
+		if (is_on (g_ptr_array_index (all, i)))
+			g_ptr_array_add (out, g_object_ref (g_ptr_array_index (all, i)));
+	return out;
+}
+
+/* What is wet, and who touches what, before the current is reckoned. */
+static void
+wet (LrgElectricComponent *self,
+     LrgWorld3D           *world,
+     gdouble               step)
+{
+	g_autoptr(GPtrArray) parts = NULL;
+	g_autoptr(GPtrArray) people = NULL;
+	guint                i;
+
+	/* a handler of what the look at cables told may have taken this away */
+	if (self->home != world)
+		return;
+	parts = list_parts (self);
+	people = list_people (world);
+	{
+		/* who is off lets go */
+		g_autoptr(GPtrArray) all = lrg_world3d_get_components_of_type (world, LRG_TYPE_SHOCK_COMPONENT);
+
+		for (i = 0; i < all->len; i++)
+			if (!is_on (g_ptr_array_index (all, i)))
+				_lrg_shock_component_release (g_ptr_array_index (all, i), self->wiring);
+	}
+	if (_lrg_electric_leaks_step (self->leaks, world, parts, (gdouble) self->soil, step))
+		for (i = 0; i < people->len; i++)
+			_lrg_shock_component_look (g_ptr_array_index (people, i), self->wiring, self->leaks, world, parts, (gdouble) self->soil);
+	for (i = 0; i < people->len; i++)
+		_lrg_shock_component_prepare (g_ptr_array_index (people, i), self->wiring, self->leaks);
+}
+
+/* What went through people. */
+static void
+shock (LrgElectricComponent *self,
+       LrgWorld3D           *world,
+       gdouble               step)
+{
+	g_autoptr(GPtrArray) people = list_people (world);
+	guint                i;
+
+	for (i = 0; i < people->len && self->home == world; i++)
+		_lrg_shock_component_finish (g_ptr_array_index (people, i), self->wiring, self->leaks, step);
+}
+
 static void
 lrg_electric_component_fixed_update (LrgComponent *component,
                                      gfloat        step)
@@ -547,7 +646,10 @@ lrg_electric_component_fixed_update (LrgComponent *component,
 	/* a handler of what opens may take this away, and the wiring with it */
 	g_object_ref (self);
 	look_at_wires (self);
+	wet (self, world, (gdouble) step);
 	lrg_wiring_step (self->wiring, (gdouble) step);
+	if (self->home != NULL)
+		shock (self, world, (gdouble) step);
 	if (self->home != NULL)
 	{
 		burn_wires (self, (gdouble) step);
@@ -689,6 +791,15 @@ lrg_electric_component_save_state (LrgSimStateful *stateful,
 			lrg_state_buffer_write_uint32 (buffer, laid->held);
 			lrg_state_buffer_write_double (buffer, laid->laid);
 		}
+	/* what is wet, and who touches it */
+	_lrg_electric_leaks_save (self->leaks, buffer);
+	{
+		g_autoptr(GPtrArray) people = world != NULL ? list_people (world) : g_ptr_array_new ();
+
+		lrg_state_buffer_write_uint32 (buffer, people->len);
+		for (i = 0; i < people->len; i++)
+			_lrg_shock_component_save (g_ptr_array_index (people, i), buffer);
+	}
 	lrg_sim_stateful_save_state (LRG_SIM_STATEFUL (self->wiring), buffer);
 }
 
@@ -715,6 +826,8 @@ lrg_electric_component_load_state (LrgSimStateful  *stateful,
 	g_autoptr(GPtrArray)  names = NULL;
 	g_autoptr(GArray)     powers = NULL;
 	g_autoptr(GHashTable) wires = NULL;
+	g_autoptr(GPtrArray)  people = NULL;
+	LrgElectricLeaks     *leaks;
 	gboolean              shaken;
 	guint                 things;
 	guint32               n;
@@ -766,8 +879,37 @@ lrg_electric_component_load_state (LrgSimStateful  *stateful,
 		}
 		g_hash_table_insert (wires, name, laid);
 	}
-	if (!lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (self->wiring), buffer, error))
+	leaks = _lrg_electric_leaks_load (self->wiring, buffer);
+	people = g_ptr_array_new_with_free_func ((GDestroyNotify) _lrg_shock_state_free);
+	n = leaks != NULL ? lrg_state_buffer_read_uint32 (buffer) : 0;
+	for (i = 0; leaks != NULL && i < n; i++)
+	{
+		LrgShockState *state = _lrg_shock_state_load (buffer);
+
+		if (state == NULL)
+			g_clear_pointer (&leaks, _lrg_electric_leaks_free);
+		else
+			g_ptr_array_add (people, state);
+	}
+	if (leaks == NULL)
+	{
+		g_set_error (error, LRG_WIRING_ERROR, LRG_WIRING_ERROR_STATE, "The state of what is wet is damaged");
 		return FALSE;
+	}
+	if (!lrg_sim_stateful_load_state (LRG_SIM_STATEFUL (self->wiring), buffer, error))
+	{
+		_lrg_electric_leaks_free (leaks);
+		return FALSE;
+	}
+	_lrg_electric_leaks_free (self->leaks);
+	self->leaks = leaks;
+	if (world != NULL)
+	{
+		g_autoptr(GPtrArray) there = list_people (world);
+
+		for (i = 0; i < there->len; i++)
+			_lrg_shock_component_take (g_ptr_array_index (there, i), i < people->len ? g_ptr_array_index (people, i) : NULL, self->wiring);
+	}
 	self->shaken = shaken;
 	self->things = things;
 	parts = world != NULL ? lrg_world3d_get_components_of_type (world, LRG_TYPE_ELECTRIC_PART_COMPONENT) : NULL;
@@ -812,6 +954,8 @@ lrg_electric_component_get_property (GObject    *object,
 {
 	if (prop_id == PROP_AMBIENT)
 		g_value_set_float (value, LRG_ELECTRIC_COMPONENT (object)->ambient);
+	else if (prop_id == PROP_SOIL)
+		g_value_set_float (value, LRG_ELECTRIC_COMPONENT (object)->soil);
 	else if (prop_id == PROP_DETERMINISTIC)
 		g_value_set_boolean (value, LRG_ELECTRIC_COMPONENT (object)->deterministic);
 	else
@@ -828,6 +972,8 @@ lrg_electric_component_set_property (GObject      *object,
 
 	if (prop_id == PROP_DETERMINISTIC)
 		self->deterministic = g_value_get_boolean (value);
+	else if (prop_id == PROP_SOIL)
+		self->soil = g_value_get_float (value);
 	else if (prop_id != PROP_AMBIENT)
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 	else if (lrg_wiring_set_ambient (self->wiring, 0, (gdouble) g_value_get_float (value)))
@@ -842,6 +988,7 @@ lrg_electric_component_finalize (GObject *object)
 	g_clear_weak_pointer (&self->home);
 	forget_struck (self);
 	(void) g_signal_handlers_disconnect_by_data (self->wiring, self);
+	_lrg_electric_leaks_free (self->leaks);
 	g_object_unref (self->wiring);
 	g_free (self->save_id);
 	g_free (self->saved);
@@ -869,6 +1016,15 @@ lrg_electric_component_class_init (LrgElectricComponentClass *klass)
 	 */
 	props[PROP_AMBIENT] = g_param_spec_float ("ambient", NULL, "K around the cables", 1.0f, 5000.0f, 293.15f, G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
 	/**
+	 * LrgElectricComponent:soil:
+	 *
+	 * How badly the ground conducts, ohm metres: about 100 for damp loam, 30 for wet
+	 * clay, 1000 and more for dry sand and rock. Pools and people stand on it.
+	 *
+	 * Since: 0.42
+	 */
+	props[PROP_SOIL] = g_param_spec_float ("soil", NULL, "Ohm metres of the ground", 1.0f, 1e6f, 100.0f, G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
+	/**
 	 * LrgElectricComponent:deterministic:
 	 *
 	 * Whether the same input gives the same bytes on every machine, for rollback and
@@ -886,6 +1042,8 @@ lrg_electric_component_init (LrgElectricComponent *self)
 {
 	self->wiring = lrg_wiring_new ();
 	self->ambient = 293.15f;
+	self->soil = 100.0f;
+	self->leaks = _lrg_electric_leaks_new (self->wiring);
 	g_signal_connect (self->wiring, "opened", G_CALLBACK (on_opened), self);
 	g_signal_connect (self->wiring, "harmed", G_CALLBACK (on_harmed), self);
 	g_signal_connect (self->wiring, "spark", G_CALLBACK (on_spark), self);

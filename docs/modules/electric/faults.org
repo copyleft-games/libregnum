@@ -68,7 +68,7 @@ main (void)
 | =LRG_WIRING_HARM_BURNT= | its insulation burns, or has | heat above the insulation's =ignition-point= |
 
 - =lrg_wiring_harm()= does the first two by hand, =lrg_wiring_renew()= makes the cable new.
-- =lrg_wiring_get_end()= is the node of a bare end, for a hand or a puddle that touches it.
+- =lrg_wiring_get_end()= is the node of a bare end, for a hand or a puddle that touches it; =shock3d= and [[file:water-and-shock.org][water]] do that by themselves.
 - A cable that is cut and shorted no longer shorts: its conductors have parted.
 
 ** Heat and age

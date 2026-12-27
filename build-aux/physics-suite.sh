@@ -197,6 +197,11 @@ test-wiring /wiring/ampacity
 test-wiring /wiring/short-heat
 test-electric-heat /electric-heat/life
 test-electric-heat /electric-heat/preece
+test-electric-water /electric-water/electrode
+test-electric-water /electric-water/liquids
+test-shock /shock/body
+test-shock /shock/zones
+test-shock /shock/chance
 test-appliance /appliance/filament-light
 test-appliance /appliance/heat
 test-drive-train /drive-train/data-sheet

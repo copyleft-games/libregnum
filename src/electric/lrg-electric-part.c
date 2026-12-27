@@ -29,6 +29,7 @@ typedef struct
 	gboolean      plugged;        /* from or to was set: a path in them is yet to be looked up */
 	gboolean      has_kept;
 	LrgWiringKept kept;           /* from when it last was in one */
+	gboolean      watertight;
 } LrgElectricPartComponentPrivate;
 
 G_DEFINE_ABSTRACT_TYPE_WITH_PRIVATE (LrgElectricPartComponent, lrg_electric_part_component, LRG_TYPE_COMPONENT)
@@ -49,7 +50,7 @@ static guint signals[N_SIGNALS];
  * Properties, by a table
  * ========================================================================== */
 
-typedef enum { AS_FLOAT, AS_UINT, AS_BOOL, AS_TEXT, AS_CURVE, AS_CLOSED } As;
+typedef enum { AS_FLOAT, AS_UINT, AS_BOOL, AS_TEXT, AS_CURVE, AS_CLOSED, AS_TIGHT } As;
 
 typedef struct
 {
@@ -85,7 +86,8 @@ static const Row rows[] = {
 	{ ELECTRIC_STUFF, "insulation", "Substance around them, empty: bare", AS_TEXT, AT (insulation), 0, 0 },
 	{ ELECTRIC_COOLING, "cooling", "By that on a wall; 0.55 inside one", AS_FLOAT, AT (cooling), 1e-3f, 1e3f },
 	{ ELECTRIC_EARTHED, "earthed", "There is an electrode in the ground here", AS_BOOL, AT (earthed), 0, 0 },
-	{ ELECTRIC_EARTHED, "earth-ohms", "Of that", AS_FLOAT, AT (earth_ohms), 0.0f, 1e9f }
+	{ ELECTRIC_EARTHED, "earth-ohms", "Of that", AS_FLOAT, AT (earth_ohms), 0.0f, 1e9f },
+	{ ELECTRIC_TIGHT, "watertight", "Water does not get at its metal", AS_TIGHT, 0, 0, 0 }
 };
 
 #undef AT
@@ -137,6 +139,7 @@ _lrg_electric_part_get_property (GObject    *object,
 	case AS_BOOL: g_value_set_boolean (value, *(const gboolean *) at); break;
 	case AS_TEXT: g_value_set_string (value, *(const gchar *const *) at); break;
 	case AS_CURVE: g_value_set_enum (value, (gint) now.curve); break;
+	case AS_TIGHT: g_value_set_boolean (value, PRIV (object)->watertight); break;
 	case AS_CLOSED:
 	default: g_value_set_boolean (value, !now.open); break;
 	}
@@ -162,6 +165,11 @@ _lrg_electric_part_set_property (GObject      *object,
 	if (row->bit == ELECTRIC_CLOSED)
 	{
 		(void) lrg_electric_part_component_set_closed (self, g_value_get_boolean (value));
+		return;
+	}
+	if (row->as == AS_TIGHT)
+	{
+		priv->watertight = g_value_get_boolean (value);
 		return;
 	}
 	if (row->bit == 0)
@@ -203,6 +211,7 @@ _lrg_electric_part_set_property (GObject      *object,
 		break;
 	case AS_CURVE: priv->is.curve = (LrgCircuitCurve) g_value_get_enum (value); break;
 	case AS_CLOSED:
+	case AS_TIGHT:
 	default: break;
 	}
 	_lrg_electric_part_changed (self);
@@ -224,6 +233,7 @@ install_row (GObjectClass        *klass,
 	case AS_UINT: spec = g_param_spec_uint (row->name, NULL, row->blurb, (guint) row->least, (guint) row->most, *(const guint *) at, flags); break;
 	case AS_BOOL: spec = g_param_spec_boolean (row->name, NULL, row->blurb, *(const gboolean *) at, flags); break;
 	case AS_TEXT: spec = g_param_spec_string (row->name, NULL, row->blurb, at != NULL ? *(const gchar *const *) at : NULL, flags); break;
+	case AS_TIGHT: spec = g_param_spec_boolean (row->name, NULL, row->blurb, FALSE, flags); break;
 	case AS_CURVE: spec = g_param_spec_enum (row->name, NULL, row->blurb, LRG_TYPE_CIRCUIT_CURVE, (gint) first->curve, flags); break;
 	case AS_CLOSED:
 	default: spec = g_param_spec_boolean (row->name, NULL, row->blurb, TRUE, flags); break;
@@ -467,6 +477,13 @@ lrg_electric_part_component_set_closed (LrgElectricPartComponent *self,
 }
 
 gboolean
+lrg_electric_part_component_get_watertight (LrgElectricPartComponent *self)
+{
+	g_return_val_if_fail (LRG_IS_ELECTRIC_PART_COMPONENT (self), FALSE);
+	return PRIV (self)->watertight;
+}
+
+gboolean
 lrg_electric_part_component_get_closed (LrgElectricPartComponent *self)
 {
 	LrgWiringPart now;
@@ -549,6 +566,17 @@ lrg_electric_part_component_class_init (LrgElectricPartComponentClass *klass)
 	 * Since: 0.42
 	 */
 	install_row (object_class, 1, NULL);
+
+	/**
+	 * LrgElectricPartComponent:watertight:
+	 *
+	 * Whether it can lie in water and get wet without losing current. The
+	 * insulation of a cable does that anyway: for one, this is about its bare
+	 * places.
+	 *
+	 * Since: 0.42
+	 */
+	install_row (object_class, G_N_ELEMENTS (rows) - 1, NULL);
 
 	/**
 	 * LrgElectricPartComponent::opened:

@@ -31,6 +31,8 @@ static const struct
 	const gchar *name;
 	LrgLiquid    liquid;
 } presets[] = {
+	/* What conducts current: drinking water has 0.02 to 0.08 S/m, sea water 4.8 at 20
+	 * degrees; those of the other liquids are typical ones to within a few times. */
 	/* Viscosity by the values Cheng (2008) gives, density by his, tension by
 	 * IAPWS; light by Pope and Fry at 650, 550 and 450 nm. */
 	{ "water", {
@@ -39,7 +41,8 @@ static const struct
 		.conductivity = 0.598f, .vapour_density = 0.598f, .refraction = 1.333f, .absorption = { 0.34f, 0.0565f, 0.0092f },
 		.color = { 0.05f, 0.2f, 0.24f }, .family = LRG_LIQUID_FAMILY_WATER, .viscosity_b = 517.1f, .viscosity_c = 148.0f,
 		.expansion = { 0.0002005f, 4.671e-6f, -1.22e-8f }, .tension_slope = -0.0001677f, .dispersion_tension = 0.0218f,
-		.freezing_point = 273.15f, .freezing_range = 1.0f, .fusion_heat = 334000.0f, .emissivity = 0.96f
+		.freezing_point = 273.15f, .freezing_range = 1.0f, .fusion_heat = 334000.0f, .emissivity = 0.96f,
+		.electric_conductivity = 0.05f
 	} },
 	/* 35 g of salt in a kilogram; UNESCO's equation of state. */
 	{ "sea-water", {
@@ -48,7 +51,8 @@ static const struct
 		.conductivity = 0.596f, .vapour_density = 0.598f, .refraction = 1.339f, .absorption = { 0.4f, 0.09f, 0.06f },
 		.color = { 0.03f, 0.17f, 0.2f }, .family = LRG_LIQUID_FAMILY_WATER, .viscosity_b = 517.1f, .viscosity_c = 148.0f,
 		.expansion = { 0.000257f, 3.9e-6f, 0.0f }, .tension_slope = -0.0001677f, .dispersion_tension = 0.0218f,
-		.freezing_point = 271.25f, .freezing_range = 2.0f, .fusion_heat = 300000.0f, .emissivity = 0.96f
+		.freezing_point = 271.25f, .freezing_range = 2.0f, .fusion_heat = 300000.0f, .emissivity = 0.96f,
+		.electric_conductivity = 4.8f
 	} },
 	/* Munro (1943) for 16.1 % of water, 13.7 to 71.1 degrees, in FAO bulletin
 	 * 124, within 4.2 %; density, heat and conductivity of the same.  Light: where
@@ -60,7 +64,8 @@ static const struct
 		.vapour_density = 0.6f, .refraction = 1.49f, .absorption = { 14.0f, 126.0f, 1130.0f },
 		.color = { 0.60f, 0.30f, 0.03f }, .family = LRG_LIQUID_FAMILY_WATER, .viscosity_b = 778.5f, .viscosity_c = 220.5f,
 		.expansion = { 0.00046f, 0.0f, 0.0f }, .mixing = { 0.73f, 3.23f, 0.0f }, .tension_slope = -0.0001f,
-		.dispersion_tension = 0.028f, .emissivity = 0.95f
+		.dispersion_tension = 0.028f, .emissivity = 0.95f,
+		.electric_conductivity = 0.002f
 	} },
 	/* Cheng (2008) after Segur and Oberstar, within 2.1 %. */
 	{ "glycerol", {
@@ -69,7 +74,8 @@ static const struct
 		.conductivity = 0.285f, .vapour_density = 2.0f, .refraction = 1.473f, .absorption = { 0.3f, 0.2f, 0.2f },
 		.color = { 0.6f, 0.65f, 0.65f }, .family = LRG_LIQUID_FAMILY_WATER, .viscosity_b = 1550.7f, .viscosity_c = 163.5f,
 		.expansion = { 0.000517f, 0.0f, 0.0f }, .mixing = { 0.671f, 2.073f, 0.0f }, .tension_slope = -5.98e-5f,
-		.dispersion_tension = 0.034f, .emissivity = 0.95f
+		.dispersion_tension = 0.034f, .emissivity = 0.95f,
+		.electric_conductivity = 6e-6f
 	} },
 	/* Olive oil, 25 to 55 degrees, within 0.1 %. */
 	{ "oil", {
@@ -78,7 +84,8 @@ static const struct
 		.vapour_density = 5.0f, .refraction = 1.468f, .absorption = { 1.0f, 3.0f, 60.0f },
 		.color = { 0.55f, 0.45f, 0.05f }, .family = LRG_LIQUID_FAMILY_OIL, .viscosity_b = 836.0f, .viscosity_c = 161.5f,
 		.expansion = { 0.000735f, 0.0f, 0.0f }, .tension_slope = -7.0e-5f, .dispersion_tension = 0.0276f,
-		.emissivity = 0.95f
+		.emissivity = 0.95f,
+		.electric_conductivity = 1e-11f
 	} },
 	/* Heptane's fall with heat (CRC). */
 	{ "petrol", {
@@ -87,7 +94,8 @@ static const struct
 		.conductivity = 0.15f, .vapour_density = 3.5f, .refraction = 1.43f, .absorption = { 0.3f, 0.4f, 1.2f },
 		.color = { 0.7f, 0.66f, 0.45f }, .family = LRG_LIQUID_FAMILY_OIL, .viscosity_b = 972.0f, .viscosity_c = 0.0f,
 		.expansion = { 0.00095f, 0.0f, 0.0f }, .tension_slope = -0.0001f, .dispersion_tension = 0.0216f,
-		.emissivity = 0.95f
+		.emissivity = 0.95f,
+		.electric_conductivity = 5e-11f
 	} },
 	/* CRC, 0 to 75 degrees, within 0.3 %; with water thickest at 45 %. */
 	{ "ethanol", {
@@ -97,7 +105,8 @@ static const struct
 		.color = { 0.55f, 0.62f, 0.65f }, .family = LRG_LIQUID_FAMILY_WATER, .viscosity_b = 1676.6f, .viscosity_c = 0.0f,
 		.expansion = { 0.00109f, 0.0f, 0.0f }, .mixing = { 0.0f, 0.0f, 3.97f }, .tension_slope = -8.32e-5f,
 		.dispersion_tension = 0.0175f, .freezing_point = 159.0f, .freezing_range = 2.0f, .fusion_heat = 108000.0f,
-		.emissivity = 0.95f
+		.emissivity = 0.95f,
+		.electric_conductivity = 1.4e-7f
 	} },
 	/* Typical for whole milk. */
 	{ "milk", {
@@ -106,7 +115,8 @@ static const struct
 		.vapour_density = 0.598f, .refraction = 1.345f, .absorption = { 400.0f, 420.0f, 460.0f },
 		.color = { 0.96f, 0.95f, 0.9f }, .family = LRG_LIQUID_FAMILY_WATER, .viscosity_b = 517.1f, .viscosity_c = 148.0f,
 		.expansion = { 0.00025f, 3.6e-6f, 0.0f }, .tension_slope = -0.00015f, .dispersion_tension = 0.025f,
-		.freezing_point = 272.6f, .freezing_range = 2.0f, .fusion_heat = 290000.0f, .emissivity = 0.96f
+		.freezing_point = 272.6f, .freezing_range = 2.0f, .fusion_heat = 290000.0f, .emissivity = 0.96f,
+		.electric_conductivity = 0.45f
 	} },
 	/* 4 mPa s at 37 degrees, with water's fall with heat; tension by Hrncir and
 	 * Rosina (1997); Casson yield by Merrill.  Its cells scatter light: dark, and
@@ -118,7 +128,8 @@ static const struct
 		.color = { 0.24f, 0.006f, 0.008f }, .family = LRG_LIQUID_FAMILY_WATER, .viscosity_b = 517.1f, .viscosity_c = 148.0f,
 		.expansion = { 0.0003f, 3.6e-6f, 0.0f }, .tension_slope = -0.000473f, .dispersion_tension = 0.025f,
 		.yield_stress = 0.004f, .freezing_point = 272.6f, .freezing_range = 2.0f, .fusion_heat = 260000.0f,
-		.emissivity = 0.96f
+		.emissivity = 0.96f,
+		.electric_conductivity = 0.66f
 	} },
 	/* CRC, 0 to 100 degrees, within 0.2 %. */
 	{ "mercury", {
@@ -128,7 +139,8 @@ static const struct
 		.absorption = { 1000000.0f, 1000000.0f, 1000000.0f }, .color = { 0.75f, 0.76f, 0.77f },
 		.family = LRG_LIQUID_FAMILY_METAL, .viscosity_b = 188.3f, .viscosity_c = 69.5f,
 		.expansion = { 0.000181f, 0.0f, 0.0f }, .tension_slope = -0.000205f, .dispersion_tension = 0.2f,
-		.freezing_point = 234.3f, .freezing_range = 1.0f, .fusion_heat = 11400.0f, .emissivity = 0.1f
+		.freezing_point = 234.3f, .freezing_range = 1.0f, .fusion_heat = 11400.0f, .emissivity = 0.1f,
+		.electric_conductivity = 1.04e6f
 	} },
 	/* Basalt of Kilauea (BHVO-2) without crystals by Giordano, Russell and
 	 * Dingwell (2008); its crust sets at 1070 degrees (Hon and others 1994). */
@@ -138,7 +150,8 @@ static const struct
 		.vapour_density = 0.3f, .refraction = 1.6f, .absorption = { 1000.0f, 10000.0f, 100000.0f },
 		.color = { 0.05f, 0.04f, 0.04f }, .family = LRG_LIQUID_FAMILY_ROCK, .viscosity_b = 12852.5f, .viscosity_c = 619.0f,
 		.expansion = { 0.0001f, 0.0f, 0.0f }, .dispersion_tension = 0.35f, .freezing_point = 1343.0f,
-		.freezing_range = 60.0f, .fusion_heat = 400000.0f, .emissivity = 0.95f
+		.freezing_range = 60.0f, .fusion_heat = 400000.0f, .emissivity = 0.95f,
+		.electric_conductivity = 1.0f
 	} },
 	/* Bitumen 70/100: 1300 Pa s where it softens, at 47 degrees (Heukelom), 160
 	 * at 60, 0.33 at 135. */
@@ -148,7 +161,8 @@ static const struct
 		.vapour_density = 6.0f, .refraction = 1.58f, .absorption = { 20000.0f, 40000.0f, 80000.0f },
 		.color = { 0.015f, 0.012f, 0.01f }, .family = LRG_LIQUID_FAMILY_OIL, .viscosity_b = 1561.8f, .viscosity_c = 228.0f,
 		.expansion = { 0.00061f, 0.0f, 0.0f }, .tension_slope = -6.0e-5f, .dispersion_tension = 0.028f,
-		.emissivity = 0.95f
+		.emissivity = 0.95f,
+		.electric_conductivity = 1e-12f
 	} },
 	/* For coating, melted: Casson yields 0 to 20 Pa, 0.5 to 2.5 Pa s; 36 kJ/mol
 	 * with heat; cocoa butter melts at 34 degrees, a third of it. */
@@ -159,7 +173,8 @@ static const struct
 		.color = { 0.2f, 0.085f, 0.035f }, .family = LRG_LIQUID_FAMILY_OIL, .viscosity_b = 4330.0f, .viscosity_c = 0.0f,
 		.expansion = { 0.0005f, 0.0f, 0.0f }, .tension_slope = -7.0e-5f, .dispersion_tension = 0.028f,
 		.yield_stress = 10.0f, .freezing_point = 307.0f, .freezing_range = 10.0f, .fusion_heat = 50000.0f,
-		.emissivity = 0.95f
+		.emissivity = 0.95f,
+		.electric_conductivity = 1e-9f
 	} },
 	/* A medium one; how it grows with heat is that of 10 mPa s at 20 degrees and 5 at 40. */
 	{ "crude-oil", {
@@ -168,7 +183,8 @@ static const struct
 		.vapour_density = 4.0f, .refraction = 1.48f, .absorption = { 300.0f, 600.0f, 1500.0f },
 		.color = { 0.03f, 0.02f, 0.01f }, .family = LRG_LIQUID_FAMILY_OIL, .viscosity_b = 691.9f, .viscosity_c = 161.5f,
 		.expansion = { 0.00083f, 0.0f, 0.0f }, .tension_slope = -7.0e-5f, .dispersion_tension = 0.028f,
-		.emissivity = 0.95f
+		.emissivity = 0.95f,
+		.electric_conductivity = 1e-8f
 	} },
 };
 
@@ -245,6 +261,8 @@ check_laws (LrgLiquid *self)
 		self->emissivity = 0.0f;
 	if (!(self->conductivity >= 0.0f && self->conductivity <= 1e4f))
 		self->conductivity = 0.0f;
+	if (!(self->electric_conductivity >= 0.0f && self->electric_conductivity <= 1e8f))
+		self->electric_conductivity = 0.0f;
 }
 
 LrgLiquid *
@@ -496,6 +514,7 @@ lrg_liquid_blend (const LrgLiquid *self,
 	BLEND (yield_stress, w * w);
 	BLEND (fusion_heat, w);
 	BLEND (emissivity, s);
+	BLEND (electric_conductivity, s);
 	for (i = 0; i < 3; i++)
 	{
 		BLEND (absorption[i], s);

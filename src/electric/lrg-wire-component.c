@@ -606,6 +606,63 @@ _lrg_wire_get_at (LrgWireComponent *self,
 }
 
 gdouble
+_lrg_wire_get_near (LrgWireComponent *self,
+                    const gfloat     *low,
+                    gfloat            high,
+                    gfloat           *out,
+                    gdouble          *share)
+{
+	g_autoptr(GArray) way = find_way (self);
+	gdouble           best = G_MAXDOUBLE;
+	guint             i;
+
+	for (i = 1; i < way->len; i++)
+	{
+		/* nine places of each piece, then between the neighbours of the best */
+		gdouble from = 0.0;
+		gdouble span = 1.0;
+		guint   round;
+		guint   k;
+
+		for (round = 0; round < 4; round++)
+		{
+			gdouble near = G_MAXDOUBLE;
+			gdouble at = 0.0;
+
+			for (k = 0; k <= 8; k++)
+			{
+				const gdouble t = CLAMP (from + span * k / 8.0, 0.0, 1.0);
+				gfloat        p[3];
+				gdouble       x;
+				gdouble       y;
+				gdouble       z;
+				gdouble       d;
+
+				between (POINT (way, i - 1), POINT (way, i), t, p);
+				x = (gdouble) p[0] - (gdouble) low[0];
+				y = (gdouble) p[1] - (gdouble) CLAMP (p[1], low[1], high);
+				z = (gdouble) p[2] - (gdouble) low[2];
+				d = sqrt (x * x + y * y + z * z);
+				if (d < near)
+				{
+					near = d;
+					at = t;
+				}
+			}
+			if (near < best)
+			{
+				best = near;
+				between (POINT (way, i - 1), POINT (way, i), at, out);
+				*share = share_of (way, i, at);
+			}
+			from = at - span / 8.0;
+			span *= 0.25;
+		}
+	}
+	return best;
+}
+
+gdouble
 _lrg_wire_get_warmth (LrgWireComponent *self,
                       LrgFireSystem    *fire,
                       LrgAirFlow       *air,

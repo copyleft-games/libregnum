@@ -82,11 +82,11 @@ An entity has one electric part. The =from= and =to= are read back as names, not
 :PROPERTIES:
 :CUSTOM_ID: electric-components-list
 :END:
-All parts have =from= and =to=. All but the socket and the =circuit3d= have =closed= (TRUE), whether current may go through.
+All parts have =from=, =to= and =watertight= (FALSE), [[file:water-and-shock.org::#water-pools][whether water gets at its metal]]. All but the socket and the =circuit3d= have =closed= (TRUE), whether current may go through.
 
 | Component | Properties, with their defaults in the unit |
 |-----------+---------------------------------------------|
-| =electric3d= (=LrgElectricComponent=, =lrg_electric_component_new()=) | =ambient=, K around the cables where there is neither air nor fire, 293.15; =deterministic= (FALSE), [[file:faults.org::#faults-fire][for rollback]] |
+| =electric3d= (=LrgElectricComponent=, =lrg_electric_component_new()=) | =ambient=, K around the cables where there is neither air nor fire, 293.15; =soil=, ohm metres of the ground, 100, for [[file:water-and-shock.org][water and people]]; =deterministic= (FALSE), [[file:faults.org::#faults-fire][for rollback]] |
 | =power-source3d= (=LrgPowerSourceComponent=, =lrg_power_source_component_new()=) | mains or a generator: =volts=, =ohms= of its inside, =hertz= (0: direct current) |
 | =battery3d= (=LrgBatteryComponent=, =lrg_battery_component_new()=) | =volts=, =ohms=, =watt-hours= when full, =level= from 0 to 1. It is charged by whatever has more volts |
 | =switch3d= (=LrgSwitchComponent=, =lrg_switch_component_new()=) | =ohms= of its contacts |

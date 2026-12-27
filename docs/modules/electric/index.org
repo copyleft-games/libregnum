@@ -15,6 +15,7 @@ Something has to power what a level shows. Here a lamp is bright because current
 - [[file:../machine/motors.org][Motors and generators]]: =motor3d=, =generator3d=, in the machine module
 - [[file:protection.org][Protection]]: fuses, breakers, residual-current devices, and which to take
 - [[file:faults.org][What goes wrong]]: cables that age, burn, melt, are cut or torn; sparks, fire and gas
+- [[file:water-and-shock.org][Water and people]]: pools with current in them, wet things, =shock3d= and what a shock does
 
 *Headers* - =electric/*.h= (through =<libregnum.h>=)
 

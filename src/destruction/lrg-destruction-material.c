@@ -148,7 +148,7 @@ typedef struct
 	gdouble             yield_strength;
 	gdouble             max_deformation;
 	/* blunt, pierce, blast, cut, thermal, crush */
-	gdouble             mult[LRG_DAMAGE_TYPE_COUNT];
+	gdouble             mult[LRG_DAMAGE_TYPE_ELECTRIC];
 	guint32             debris_rgba;
 	guint32             dust_rgba;
 	LrgDestructionSound sound;
@@ -254,7 +254,8 @@ fields_from_preset (MaterialFields *f,
 		f->yield_strength = p->yield_strength;
 		f->max_deformation = p->max_deformation;
 	}
-	for (i = 0; i < LRG_DAMAGE_TYPE_COUNT; i++)
+	/* current counts as it is given: 1, from the defaults */
+	for (i = 0; i < G_N_ELEMENTS (p->mult); i++)
 		f->multipliers[i] = p->mult[i];
 	rgba_from_u32 (p->debris_rgba, f->debris_color);
 	rgba_from_u32 (p->dust_rgba, f->dust_color);
@@ -974,7 +975,7 @@ lrg_destruction_material_get_restitution (LrgDestructionMaterial *self)
  * ========================================================================== */
 
 static const gchar *const damage_type_keys[LRG_DAMAGE_TYPE_COUNT] = {
-	"blunt", "pierce", "blast", "cut", "thermal", "crush"
+	"blunt", "pierce", "blast", "cut", "thermal", "crush", "electric"
 };
 
 /* parse_enum:
@@ -1274,7 +1275,7 @@ parse_document (YamlMapping     *root,
 	/* damage multipliers */
 	{
 		static const gchar *const mult_keys[] = {
-			"blunt", "pierce", "blast", "cut", "thermal", "crush", NULL
+			"blunt", "pierce", "blast", "cut", "thermal", "crush", "electric", NULL
 		};
 
 		m = sub_mapping (root, "damage_multipliers", mult_keys, &failed, error);
@@ -1455,8 +1456,10 @@ lrg_destruction_material_to_data (LrgDestructionMaterial *self)
 	append_kv (s, "  ", "max_deformation", self->f.max_deformation);
 
 	g_string_append (s, "damage_multipliers:\n");
+	/* files from before there was current stay as they are */
 	for (i = 0; i < LRG_DAMAGE_TYPE_COUNT; i++)
-		append_kv (s, "  ", damage_type_keys[i], self->f.multipliers[i]);
+		if (i != LRG_DAMAGE_TYPE_ELECTRIC || self->f.multipliers[i] != 1.0)
+			append_kv (s, "  ", damage_type_keys[i], self->f.multipliers[i]);
 
 	g_string_append (s, "debris:\n");
 	append_kv (s, "  ", "lifetime", self->f.debris_lifetime);

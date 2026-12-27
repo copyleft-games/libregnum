@@ -125,6 +125,17 @@ LRG_AVAILABLE_IN_ALL
 gboolean lrg_electric_part_component_get_closed (LrgElectricPartComponent *self);
 
 /**
+ * lrg_electric_part_component_get_watertight:
+ * @self: an #LrgElectricPartComponent
+ *
+ * Returns: whether water does not get at its metal
+ *
+ * Since: 0.42
+ */
+LRG_AVAILABLE_IN_ALL
+gboolean lrg_electric_part_component_get_watertight (LrgElectricPartComponent *self);
+
+/**
  * lrg_electric_part_component_renew:
  * @self: an #LrgElectricPartComponent
  *

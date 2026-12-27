@@ -228,6 +228,20 @@ gdouble lrg_bleeding_get_pressure (LrgBleeding *self,
                                    gboolean     mean);
 
 /**
+ * lrg_bleeding_set_beating:
+ * @self: an #LrgBleeding
+ * @beating: %FALSE when the heart stands still or only quivers
+ *
+ * Without a beat there is no pressure, and blood only seeps. It is not in a saved state:
+ * whoever stops the heart says so again after loading, as an #LrgShockComponent does.
+ *
+ * Since: 0.42
+ */
+LRG_AVAILABLE_IN_ALL
+void lrg_bleeding_set_beating (LrgBleeding *self,
+                               gboolean     beating);
+
+/**
  * lrg_bleeding_get_heart_rate:
  * @self: an #LrgBleeding
  *

@@ -84,6 +84,7 @@ lrg_damage_type_get_type (void)
 		{ LRG_DAMAGE_TYPE_CUT, "LRG_DAMAGE_TYPE_CUT", "cut" },
 		{ LRG_DAMAGE_TYPE_THERMAL, "LRG_DAMAGE_TYPE_THERMAL", "thermal" },
 		{ LRG_DAMAGE_TYPE_CRUSH, "LRG_DAMAGE_TYPE_CRUSH", "crush" },
+		{ LRG_DAMAGE_TYPE_ELECTRIC, "LRG_DAMAGE_TYPE_ELECTRIC", "electric" },
 		{ 0, NULL, NULL }
 	};
 
