@@ -233,6 +233,7 @@ struct _LrgLivingBody
 	gfloat   follow_time;              /* s since a foot landed last */
 	gboolean closing;                  /* the leg in the air is that one */
 	gboolean again;                    /* the leg in the air had to go right after another */
+	gboolean backwards;                /* he goes backwards with it: another way to step */
 	gfloat   hips_turn;                /* rad to the left that the hips go round with a leg that crosses */
 	gfloat   hips_turn_to;
 	gfloat   missing;                  /* m the step will be short of where it is needed */

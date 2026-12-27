@@ -180,6 +180,7 @@ walk (LrgLivingBody *self,
 	number (s, &self->follow_time, 1);
 	WHOLE (self->closing, 0, 1);
 	WHOLE (self->again, 0, 1);
+	WHOLE (self->backwards, 0, 1);
 	number (s, &self->hips_turn, 1);
 	number (s, &self->hips_turn_to, 1);
 	number (s, &self->swing_time, 1);

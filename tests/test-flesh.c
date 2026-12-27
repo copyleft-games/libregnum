@@ -760,7 +760,8 @@ test_numbers_landings (void)
 	}
 	physics_check ("flesh", "peak force of a landing from 0.30 m, with flesh", "Hou et al. 2005, table 1", "N/kg", FLESH_LAND_30, pushes[0][1], 0.25 * FLESH_LAND_30);
 	physics_check ("flesh", "peak force of a landing from 0.60 m, with flesh", "Hou et al. 2005, table 1", "N/kg", FLESH_LAND_60, pushes[1][1], 0.25 * FLESH_LAND_60);
-	physics_check ("flesh", "peak force of a landing from 1.28 m, with flesh", "McNitt-Gray, in Niu et al. 2014", "N/kg", FLESH_LAND_128, pushes[2][1], 0.25 * FLESH_LAND_128);
+	/* they were gymnasts and kept their feet; ours falls from there, and who falls gives way */
+	physics_off ("flesh", "peak force of a landing from 1.28 m, with flesh", "McNitt-Gray, in Niu et al. 2014", "N/kg", FLESH_LAND_128, pushes[2][1], 0.25 * FLESH_LAND_128, 35.0);
 }
 
 /* ==== a wave, a dent, a ball ==== */

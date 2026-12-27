@@ -74,6 +74,18 @@
 #define HASTE       (0.8f)      /* s less for each m/s, */
 #define HASTE_FROM  (0.3f)     /* that he is faster than so many m/s when it begins (guesses between two studies) */
 #define SWING_LEAST (0.18f)     /* s */
+/* The same of a step backwards: fitted to blows of 0.2 s from the front, with 0.2 s in the air for one
+ * of 0.1 s (Hasegawa et al. 2021).  s, m, shares of a swing, of the leg, rad as above. */
+#define BACK_TIME   (0.294f)
+#define BACK_CLEAR  (0.05836f)
+#define BACK_RAISES (4.438f)
+#define BACK_SETS   (4.511f)
+#define BACK_LOWERS (1.19f)      /* how far hips come down for it, by that of other steps */
+#define BACK_AGAIN  (0.2915f)     /* s of one right after another */
+#define BACK_PAST   (0.03055f)
+#define BACK_ASIDE  (0.1233f)
+#define BACK_LONGEST (0.4355f)
+#define BACK_LEAN   (0.07598f)     /* rad the trunk bends ahead meanwhile */
 #define SWING_AGAIN (0.3619f)     /* s of a step that has to come right after another */
 #define CLOSE_TIME  (0.3f)     /* s the other foot takes that follows; people 0.4 to 0.5: slower, ours falls more often */
 #define CLOSE_APART (0.2793f)     /* m beside the first it lands; people 0.19 */
@@ -421,8 +433,8 @@ aim_step (LrgLivingBody *self,
 	memcpy (then, to, sizeof then);
 	/* a little past it, and as wide as hips are */
 	if (v3_length (self->need) > 0.005f)
-		v3_add (to, self->need, (self->size * STEP_PAST) / v3_length (self->need), to);
-	v3_add (to, side, side_of * (self->size * STEP_ASIDE), to);
+		v3_add (to, self->need, self->size * (self->backwards ? BACK_PAST : STEP_PAST) / v3_length (self->need), to);
+	v3_add (to, side, side_of * self->size * (self->backwards ? BACK_ASIDE : STEP_ASIDE), to);
 	/* not through the other leg */
 	v3_sub (to, other->sole, off);
 	x = v3_dot (off, self->ahead);
@@ -455,7 +467,7 @@ aim_step (LrgLivingBody *self,
 	v3_add (hips->at, self->felt_vel, 0.8f * time, from);
 	v3_sub (from, other->sole, off);
 	high = MAX (v3_dot (off, self->up) - 0.09f, 0.3f);
-	reach = LONGEST * self->legs[index].reach;
+	reach = (self->backwards ? BACK_LONGEST : LONGEST) * self->legs[index].reach;
 	reach = sqrtf (MAX (reach * reach - MIN (high * high, 0.78f * reach * reach), 0.0f));
 	v3_sub (to, from, off);
 	v3_level (off, self->up);
@@ -479,6 +491,24 @@ aim_step (LrgLivingBody *self,
 	return MAX (v3_length (from) - 0.04f, 0.0f);
 }
 
+/* Backwards people step another way than ahead or aside: soon down again (0.2 s in the air, Hasegawa et
+ * al. 2021), and with the foot lifted at once, for the toes hang behind. */
+static gboolean
+goes_back (LrgLivingBody *self,
+           const gfloat  *capture)
+{
+	gfloat middle[3];
+	gfloat way[3];
+	gfloat side[3];
+	guint  k;
+
+	for (k = 0; k < 3; k++)
+		middle[k] = 0.5f * (self->legs[0].sole[k] + self->legs[1].sole[k]);
+	v3_cross (self->ahead, self->up, side);
+	v3_sub (capture, middle, way);
+	return v3_dot (way, self->ahead) < -fabsf (v3_dot (way, side));
+}
+
 static void
 begin_step (LrgLivingBody *self,
             const gfloat  *capture,
@@ -490,7 +520,8 @@ begin_step (LrgLivingBody *self,
 	/* The faster he goes already, the sooner it has to be there: 0.2 s after a blow of 0.1 s (Hasegawa
 	 * et al. 2021), 0.4 after a push of 0.6 (Chatagnon et al. 2023). */
 	const gfloat fast = v3_length (self->felt_vel) - HASTE_FROM * self->size / self->pace;
-	const gfloat time = self->pace * MAX ((again ? SWING_AGAIN : SWING_TIME) - (again ? 0.0f : HASTE * MAX (fast, 0.0f)), MIN (SWING_LEAST, SWING_AGAIN));
+	const gboolean backwards = goes_back (self, capture);
+	const gfloat time = self->pace * (backwards ? (again ? BACK_AGAIN : BACK_TIME) : MAX ((again ? SWING_AGAIN : SWING_TIME) - (again ? 0.0f : HASTE * MAX (fast, 0.0f)), MIN (SWING_LEAST, SWING_AGAIN)));
 	gfloat       best = G_MAXFLOAT;
 	guint  i;
 
@@ -509,6 +540,7 @@ begin_step (LrgLivingBody *self,
 		if (!other->down)
 			continue;
 		self->again = again;
+		self->backwards = backwards;
 		out = aim_step (self, i, capture, omega, lift + time, to);
 		v3_sub (to, leg->sole, off);
 		cost = 4.0f * out + 0.3f * v3_length (off) + lift + LOADED * CLAMP (2.0f * leg->force / weight - 1.0f, 0.0f, 1.0f);
@@ -986,7 +1018,7 @@ swing_leg (LrgLivingBody *self,
 		_living_quat_between (y, x, down, ahead, turn);
 		lrg_dyn_quat_rotate (turn, local, off);
 		v3_add (ankle, off, -1.0f, sole);
-		short_of = floor_at + (self->size * TOES_CLEAR) * MIN (1.0f, MIN (RAISES * t, SETS * (1.0f - t))) - v3_dot (sole, self->up) - leg->half[0] * v3_dot (ahead, self->up);
+		short_of = floor_at + self->size * (self->backwards ? BACK_CLEAR : TOES_CLEAR) * MIN (1.0f, MIN ((self->backwards ? BACK_RAISES : RAISES) * t, (self->backwards ? BACK_SETS : SETS) * (1.0f - t))) - v3_dot (sole, self->up) - leg->half[0] * v3_dot (ahead, self->up);
 		if (short_of <= 0.0f || late > 0.0f)
 			break;
 		v3_add (ankle, self->up, short_of, ankle);
@@ -1155,7 +1187,7 @@ balance (LrgLivingBody *self,
 	/* the trunk stays upright, but for how bent it still is from a landing.  Throwing it to
 	 * where he falls, as people are said to, was tried and caught nobody who fell without it. */
 	self->stooped = MAX (self->stooped - 1.8f * dt, 0.0f);
-	self->lean[0] += (self->stooped - self->lean[0]) * dt / (dt + 0.07f);
+	self->lean[0] += (self->stooped + (self->backwards && self->swing >= 0 ? BACK_LEAN : 0.0f) - self->lean[0]) * dt / (dt + 0.07f);
 	self->lean[1] -= self->lean[1] * dt / (dt + 0.07f);
 	/* arms go out as it gets serious, and down to the ground when it will not do */
 	{
@@ -1194,7 +1226,7 @@ balance (LrgLivingBody *self,
 	/* a foot that is needed elsewhere; one that only turns goes as in peace */
 	if (self->swing < 0 && self->crouch > 0.0f && v3_dot (self->vel, self->up) - v3_dot (self->ground, self->up) < -0.35f && v3_length (self->need) < (self->size * LAND_STEP))
 		;	/* it takes both to stop a landing */
-	else if (self->swing < 0 && (v3_length (self->need) > (self->size * OUTSIDE) || (soon && self->follow < 0 && self->turn_wish == 0.0f && (self->steps == 0 || self->follow_time > CLOSE_WAITS))))
+	else if (self->swing < 0 && (v3_length (self->need) > (self->size * OUTSIDE) || (soon && !goes_back (self, capture) && self->follow < 0 && self->turn_wish == 0.0f && (self->steps == 0 || self->follow_time > CLOSE_WAITS))))
 		begin_step (self, capture, omega);
 	else if (self->swing < 0 && self->follow >= 0)
 		close_up (self, capture, omega);
@@ -1274,7 +1306,7 @@ balance (LrgLivingBody *self,
 		v3_sub (self->parts[leg->thigh].pivot, self->parts[other->foot].pivot, h);
 		across = sqrtf (reach * reach - across * across) - v3_dot (h, self->up);
 		if (across < stand_high)
-			stand_high += (across - stand_high) * CLAMP (1.0f - (left - (self->pace * LOWERS_LAST)) / (self->pace * LOWERS_FOR), 0.0f, 1.0f);
+			stand_high += (across - stand_high) * CLAMP (1.0f - (left - (self->pace * LOWERS_LAST)) / (self->pace * LOWERS_FOR), 0.0f, 1.0f) * (self->backwards && !self->closing ? BACK_LOWERS : 1.0f);
 	}
 	if (stand_high == G_MAXFLOAT)
 		stand_high = 0.0f;
