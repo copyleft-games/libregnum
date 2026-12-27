@@ -2280,6 +2280,7 @@ lrg_editor_pixel_editor_open (LrgEditorApp  *app,
 		g_object_unref (self);
 		g_ptr_array_add (editors (app), self);
 		lrg_editor_app_add_panel (app, panel, where);
+		g_object_unref (panel);
 		sync_title (self);
 		sync_widgets (self);
 	}

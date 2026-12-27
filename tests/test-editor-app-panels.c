@@ -62,6 +62,7 @@ dock_extra (EditorAppFixture *f,
 	g_object_unref (widget);
 	lrg_editor_app_add_panel (f->app, panel, "tab:assets");
 	lrg_dock_area_present_panel (lrg_editor_app_get_dock (f->app), panel);
+	g_object_unref (panel);
 	efx_frames (f, 2);
 	return widget;
 }

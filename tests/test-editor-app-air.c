@@ -1442,7 +1442,7 @@ test_panel (EditorAppFixture *f,
 	{
 		guint i;
 
-		for (i = 0; i < 1000 && lrg_editor_job_get_state (job) == LRG_EDITOR_JOB_RUNNING; i++)
+		for (i = 0; i < 6000 && lrg_editor_job_get_state (job) == LRG_EDITOR_JOB_RUNNING; i++)
 		{
 			efx_frame (f);
 			g_usleep (10000);

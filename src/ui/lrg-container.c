@@ -475,22 +475,25 @@ void
 lrg_container_remove_all (LrgContainer *self)
 {
     LrgContainerPrivate *priv;
+    GList               *children;
     GList               *l;
 
     g_return_if_fail (LRG_IS_CONTAINER (self));
 
     priv = lrg_container_get_instance_private (self);
 
-    /* Clear parent and release all children */
-    for (l = priv->children; l != NULL; l = l->next)
+    /* Clear parent and release all children.  They leave the list first: what a
+     * child does when it ends may lead back here (an overlay it takes away sends
+     * the pointer's leave event to us) */
+    children = g_steal_pointer (&priv->children);
+    for (l = children; l != NULL; l = l->next)
     {
         LrgWidget *child = LRG_WIDGET (l->data);
         _lrg_widget_set_parent (child, NULL);
         g_object_unref (child);
     }
 
-    g_list_free (priv->children);
-    priv->children = NULL;
+    g_list_free (children);
 
     /* Same contract as add/remove: lay out now and mark for the canvas
      * (not while disposing: the container is going away) */

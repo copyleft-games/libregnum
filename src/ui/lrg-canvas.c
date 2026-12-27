@@ -362,7 +362,13 @@ lrg_canvas_dispose (GObject *object)
 	g_clear_weak_pointer (&self->hovered_widget);
 	g_clear_weak_pointer (&self->seen_theme);
 	if (self->hover_path != NULL)
-		g_ptr_array_set_size (self->hover_path, 0);
+	{
+		GPtrArray *left = self->hover_path;
+
+		/* see update_hover() */
+		self->hover_path = g_ptr_array_new_with_free_func (g_object_unref);
+		g_ptr_array_unref (left);
+	}
 	g_clear_object (&self->capture);
 	g_clear_object (&self->capture_popup);
 	g_clear_object (&self->pulse);
@@ -1056,6 +1062,7 @@ update_hover (LrgCanvas *self,
               LrgWidget *target)
 {
 	g_autoptr(GPtrArray) path = g_ptr_array_new_with_free_func (g_object_unref);
+	GPtrArray           *left;
 	LrgWidget           *w;
 	guint                i;
 	gint                 k;
@@ -1089,9 +1096,11 @@ update_hover (LrgCanvas *self,
 		}
 	}
 
-	g_ptr_array_set_size (self->hover_path, 0);
-	for (i = 0; i < path->len; i++)
-		g_ptr_array_add (self->hover_path, g_object_ref (g_ptr_array_index (path, i)));
+	/* the new path is in place before the old one is let go: the last reference to a
+	 * widget may be here, and what it does when it ends can lead back to us */
+	left = self->hover_path;
+	self->hover_path = g_steal_pointer (&path);
+	g_ptr_array_unref (left);
 
 	if (self->hovered_widget != target)
 	{
