@@ -334,6 +334,7 @@ struct _LrgWorld3DRenderer
 	guint                    m3d_shader;    /* program the LrgMaterial3D locations belong to */
 	gint                     m3d_loc_pbr;
 	gint                     m3d_loc_emission;
+	gboolean                 m3d_glows;       /* the item drawn now has an emission */
 
 	/* What the current pass draws with */
 	gboolean                 gpu;
@@ -1654,7 +1655,17 @@ draw_mesh (LrgWorld3DRenderer *self,
 			m.maps[MATERIAL_MAP_DIFFUSE].texture = *texture;
 	}
 	else
+	{
+		/* the shader multiplies the emission by its map, and a unit without a
+		 * texture reads as black */
+		if (self->m3d_glows)
+		{
+			memcpy (maps, self->material.maps, sizeof maps);
+			maps[MATERIAL_MAP_EMISSION].texture = self->white;
+			m.maps = maps;
+		}
 		m.maps[MATERIAL_MAP_DIFFUSE].texture = (texture != NULL) ? *texture : self->white;
+	}
 	m.shader = self->cur_shader;
 	m.maps[MATERIAL_MAP_DIFFUSE].color = color;
 	DrawMesh (mesh, m, transform);
@@ -2515,6 +2526,10 @@ item_is_batchable (const LrgRenderItem *item)
 	/* An LrgMaterial binds maps and parameters per draw: not mergeable */
 	if (item->material != NULL && LRG_IS_MATERIAL (item->material))
 		return FALSE;
+	/* only a colour goes into the vertices of the batch, a glow does not */
+	if (item->material != NULL && LRG_IS_MATERIAL3D (item->material) &&
+	    lrg_material3d_get_emission_strength (LRG_MATERIAL3D (item->material)) > 0.0f)
+		return FALSE;
 	if (item->kind == LRG_RENDER_ITEM_PRIMITIVE)
 		return primitive_is_solid (item->primitive);
 	return item->kind == LRG_RENDER_ITEM_MESH && item->mesh != NULL && GRL_IS_MESH (item->mesh);
@@ -2589,6 +2604,7 @@ apply_material3d (LrgWorld3DRenderer *self,
 		emission[2] *= strength;
 		emission[3] = 1.0f;
 	}
+	self->m3d_glows = strength > 0.0f;
 	if (self->m3d_loc_pbr >= 0)
 		SetShaderValue (shader, self->m3d_loc_pbr, pbr, SHADER_UNIFORM_VEC4);
 	if (self->m3d_loc_emission >= 0)
@@ -2603,6 +2619,7 @@ reset_material3d (LrgWorld3DRenderer *self,
 	const gfloat pbr[4] = { 0.0f, 0.5f, 1.0f, 1.0f };
 	const gfloat none[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
 
+	self->m3d_glows = FALSE;
 	if (self->m3d_shader != shader.id)
 		return;
 	if (self->m3d_loc_pbr >= 0)

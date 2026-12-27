@@ -29,6 +29,11 @@ static const gchar lamp_text[] = HEAD
 	"      - {type: appliance3d, props: {kind: lamp, watts: 60, from: Grid}}\n"
 	"      - {type: light, props: {intensity: 2}}\n"
 	"      - {type: lamp3d}\n"
+	"    children:\n"
+	"      - name: Glass\n"
+	"        visual: {kind: primitive, primitive: uv-sphere, material: {color: [1, 1, 1], emission: [0, 0, 1], emission_strength: 3}, params: {radius: 0.07}}\n"
+	"      - name: Cap\n"
+	"        visual: {kind: primitive, primitive: cube, material: {color: [1, 1, 1]}, params: {size_x: 0.05}}\n"
 	"  - name: Diode\n"
 	"    components:\n"
 	"      - {type: appliance3d, props: {watts: 9, from: Grid, closed: false}}\n"
@@ -262,6 +267,17 @@ shines (LrgWorld3D  *world,
 	return lrg_component_get_enabled (LRG_COMPONENT (light)) ? lrg_light_component_get_intensity (light) : 0.0f;
 }
 
+/* The glow of something with the =material:= block of a level. */
+static gfloat
+glows (LrgWorld3D  *world,
+       const gchar *name)
+{
+	gfloat strength;
+
+	g_object_get (part (world, name, LRG_TYPE_MESH_RENDERER_COMPONENT), "emission-strength", &strength, NULL);
+	return strength;
+}
+
 static void
 test_lamp (void)
 {
@@ -279,6 +295,8 @@ test_lamp (void)
 	g_assert_cmpfloat_with_epsilon (shines (world, "Bulb"), 2.0f, 0.02f);
 	g_assert_cmpfloat (shines (world, "Diode"), ==, 0.0f);
 	g_assert_cmpfloat (shines (world, "Candle"), ==, 2.0f);
+	g_assert_cmpfloat_with_epsilon (glows (world, "Glass"), 3.0f, 0.03f);
+	g_assert_cmpfloat (glows (world, "Cap"), ==, 0.0f);
 	turn (world, "Diode", TRUE);
 	run (world, 0.1);
 	g_assert_cmpfloat_with_epsilon (shines (world, "Diode"), 2.0f, 0.02f);
@@ -297,6 +315,7 @@ test_lamp (void)
 	g_assert_cmpfloat (shines (world, "Bulb"), ==, 0.0f);
 	g_assert_cmpfloat (shines (world, "Diode"), ==, 0.0f);
 	g_assert_cmpfloat (shines (world, "Candle"), ==, 2.0f);
+	g_assert_cmpfloat (glows (world, "Glass"), <, 1e-6f);
 	g_object_get (lamp, "on", &on, "brightness", &x, NULL);
 	g_assert_true (on);
 	g_assert_cmpfloat (x, ==, 1.0f);
@@ -328,6 +347,7 @@ test_off (void)
 	LrgLampComponent     *lamp = part (world, "Bulb", LRG_TYPE_LAMP_COMPONENT);
 	LrgEntity3D          *bulb = lrg_world3d_find_by_name (world, "Bulb");
 	LrgPower              power;
+	gfloat                rgb[3];
 
 	set_volts (world, 0.0f);
 	run (world, 1.0);
@@ -353,6 +373,10 @@ test_off (void)
 	/* the lamp goes to somebody else's hands */
 	g_object_ref (lamp);
 	lrg_entity3d_remove_component (bulb, LRG_COMPONENT (lamp));
+	g_object_get (part (world, "Glass", LRG_TYPE_MESH_RENDERER_COMPONENT), "emission-b", &rgb[2], "emission-r", &rgb[0], NULL);
+	g_assert_cmpfloat (glows (world, "Glass"), ==, 3.0f);
+	g_assert_cmpfloat (rgb[2], ==, 1.0f);
+	g_assert_cmpfloat (rgb[0], ==, 0.0f);
 	run (world, 0.1);
 	{
 		LrgEntity3D       *other = lrg_world3d_find_by_name (world, "Electric");

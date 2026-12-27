@@ -33,9 +33,9 @@ typedef struct
 	LrgLightComponent        *light;       /* ref, or */
 	LrgMeshRendererComponent *mesh;        /* ref */
 	GObject                  *before;      /* ref: the material it was given, nullable */
-	LrgMaterial              *material;    /* ref: an instance of ours */
+	LrgMaterial              *material;    /* ref: an instance of ours, NULL: the mesh glows by itself */
 	gfloat                    own;         /* intensity or emission strength */
-	gfloat                    color[3];    /* of the light by itself */
+	gfloat                    color[3];    /* of the light, or the glow, by itself */
 	gboolean                  enabled;     /* so was the light */
 } Ruled;
 
@@ -139,6 +139,18 @@ find_in (LrgLampComponent *self,
 			lrg_mesh_renderer_component_set_material (LRG_MESH_RENDERER_COMPONENT (mesh), G_OBJECT (r.material));
 			g_array_append_val (self->ruled, r);
 		}
+		else if (lrg_mesh_renderer_component_get_material (LRG_MESH_RENDERER_COMPONENT (mesh)) == NULL)
+		{
+			/* the material: block of a level, whose emission is the mesh's own */
+			Ruled r = { 0 };
+
+			g_object_get (mesh, "emission-strength", &r.own, "emission-r", &r.color[0], "emission-g", &r.color[1], "emission-b", &r.color[2], NULL);
+			if (r.own > 0.0f)
+			{
+				r.mesh = (LrgMeshRendererComponent *) g_object_ref (mesh);
+				g_array_append_val (self->ruled, r);
+			}
+		}
 	}
 	for (i = 0; i < lrg_entity3d_get_n_children (entity); i++)
 		find_in (self, lrg_entity3d_get_child (entity, i), FALSE);
@@ -160,6 +172,8 @@ let_go (LrgLampComponent *self)
 			lrg_light_component_set_color (r->light, r->color[0], r->color[1], r->color[2]);
 			lrg_component_set_enabled (LRG_COMPONENT (r->light), r->enabled);
 		}
+		else if (r->material == NULL)
+			lrg_mesh_renderer_component_set_emission (r->mesh, r->color[0], r->color[1], r->color[2], r->own);
 		/* unless somebody gave it another one since */
 		else if (lrg_mesh_renderer_component_get_material (r->mesh) == G_OBJECT (r->material))
 			lrg_mesh_renderer_component_set_material (r->mesh, r->before);
@@ -204,6 +218,8 @@ give (LrgLampComponent *self)
 			lrg_light_component_set_color (r->light, color[0], color[1], color[2]);
 			lrg_component_set_enabled (LRG_COMPONENT (r->light), level > 0.001f);
 		}
+		else if (r->material == NULL)
+			lrg_mesh_renderer_component_set_emission (r->mesh, color[0], color[1], color[2], r->own * self->glow * level);
 		else
 		{
 			lrg_material_set_emission_color (r->material, color[0], color[1], color[2]);
