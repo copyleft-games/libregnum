@@ -17,12 +17,25 @@
 #include "lrg-dynamics-private.h"
 #include "lrg-living-private.h"
 
+/* how arms meet the ground: they brake just before they are there (Tan et al. 2006), and bend from
+ * some 30 degrees to 90 and more; angles and times are guesses */
+#define ARM_LENGTH  (0.55f)     /* m from the shoulder to the palm */
+#define BRAKES_FOR  (0.25f)     /* s before it is there that the elbow begins to give */
+#define ELBOWS_OUT  (0.50f)     /* rad */
+#define ELBOWS_GIVE (0.90f)     /* rad more */
+/* once something bears him: who has come down on a bed does not hold the pose of a fall, or he sits up
+ * again by it (guesses) */
+#define LEAST_FALL  (0.6f)      /* m/s down that make it a fall that can end */
+#define ENDS_BELOW  (0.4f)      /* of the fastest */
+#define EASES_FOR   (0.20f)     /* s until the tension is gone */
+#define STAYS_TAUT  (0.12f)     /* of it */
+
 /* Found by a search that rewarded landing on the feet from up to 1.5 m, on floors that
  * bounce and that do not, with the published forces of landings from 0.3 and 0.6 m in the
  * score: fitted to all of that, not measured of anybody. */
 #define TOES_FIRST  (0.92f)     /* rad the toes point down in the air; the ankle ends it before */
-#define REACH_DOWN  (1.015f)    /* of the leg, hip to ankle: straight */
-#define REACH_AHEAD (-0.036f)   /* m the feet are ahead of the weight then */
+#define REACH_DOWN  (0.92f)     /* of the leg, hip to ankle: bent, for a straight one is a pole when it meets the ground */
+#define REACH_AHEAD (0.0f)      /* m the ankles are ahead of the weight then: behind it, he tips over them */
 
 /* an arm points along @way, its elbow bent by @elbow rad, the forearm going to @toward
  * (nullable: as the shoulder turns least) */
@@ -132,10 +145,10 @@ _living_put_hand (LrgLivingBody *self,
 }
 
 /* head and neck turn their top to @way, as far as they go */
-static void
-hold_head (LrgLivingBody *self,
-           const gfloat  *way,
-           gfloat         stiff)
+void
+_living_hold_head (LrgLivingBody *self,
+                   const gfloat  *way,
+                   gfloat         stiff)
 {
 	const gfloat x[3] = { 1.0f, 0.0f, 0.0f };
 	const gfloat y[3] = { 0.0f, 1.0f, 0.0f };
@@ -239,6 +252,8 @@ _living_reach_ground (LrgLivingBody *self,
 	gfloat       fall[3];
 	gfloat       head[3];
 	gfloat       fast;
+	gfloat       ahead;
+	gfloat       sinks;
 	guint        i;
 
 	_living_quat_conj (self->parts[self->top].rest, trunk);
@@ -251,6 +266,8 @@ _living_reach_ground (LrgLivingBody *self,
 		v3_add (fall, fall, MIN (1.0f, fast / 0.8f) / fast - 1.0f, fall);
 	else
 		memset (fall, 0, sizeof fall);
+	ahead = v3_dot (fall, self->ahead);
+	sinks = MAX (v3_dot (self->ground, self->up) - v3_dot (self->parts[self->top].v, self->up), 0.0f);
 	for (i = 0; i < 2; i++)
 	{
 		const gint upper = self->role[ROLE_UPPER_ARM + i];
@@ -262,11 +279,12 @@ _living_reach_ground (LrgLivingBody *self,
 
 		if (upper < 0)
 			continue;
-		/* ahead of the shoulder, on its way down, a little outwards */
+		/* ahead of the shoulder, on its way down; outwards, but for a fall ahead: there the hands
+		 * meet the ground as wide as the shoulders are */
 		v3_add (fall, self->up, -0.75f, way);
-		v3_add (way, side, side_of[i] * 0.28f, way);
+		v3_add (way, side, side_of[i] * (0.28f - 0.18f * CLAMP (ahead, 0.0f, 1.0f)), way);
 		v3_unit (way);
-		/* close to the ground the elbows give, so that the arm is a spring and no pole */
+		/* just before the hand is there the elbows give, so that the arm is a spring and no pole */
 		down[0] = -1.5f * self->up[0];
 		down[1] = -1.5f * self->up[1];
 		down[2] = -1.5f * self->up[2];
@@ -279,12 +297,12 @@ _living_reach_ground (LrgLivingBody *self,
 			v3_add (hang, way, much / MAX (1.0f - much, 0.01f), way);
 			v3_unit (way);
 		}
-		_living_point_arm (self, i, way, NULL, 0.30f + 1.1f * CLAMP (1.0f - high / 0.55f, 0.0f, 1.0f), 70.0f + 60.0f * much);
+		_living_point_arm (self, i, way, NULL, ELBOWS_OUT + ELBOWS_GIVE * CLAMP (1.0f - (high - ARM_LENGTH) / MAX (sinks * BRAKES_FOR, 0.01f), 0.0f, 1.0f), 70.0f + 60.0f * much);
 	}
-	/* the head away from where it goes */
-	v3_add (self->up, fall, -1.1f * much, head);
+	/* the head away from where it goes, once it is a fall; until then it stays level */
+	v3_add (self->up, fall, self->state == LRG_LIVING_FALLS ? -1.1f * much : 0.0f, head);
 	v3_unit (head);
-	hold_head (self, head, 60.0f + 60.0f * much);
+	_living_hold_head (self, head, 60.0f + 60.0f * much);
 }
 
 /* no foot will get there any more */
@@ -294,18 +312,29 @@ _living_fall (LrgLivingBody *self,
 {
 	gfloat fall[3];
 	gfloat along;
+	gfloat back;
+	gfloat taut;
+	gfloat sinks;
 	gfloat high;
 
 	v3_sub (self->vel, self->ground, fall);
 	along = v3_dot (fall, self->ahead);
-	carry_all (self, 0.5f);
-	/* knees and hips give; backwards and sideways the back is made round */
-	fold_leg (self, 0, 0.7f, 1.0f, 55.0f);
-	fold_leg (self, 1, 0.6f, 0.9f, 55.0f);
-	curl (self, along < 0.3f ? 0.45f : -0.05f, 260.0f);
-	_living_reach_ground (self, 1.0f);
+	sinks = -v3_dot (fall, self->up);
+	if (self->since <= dt * 1.5f)
+		self->carried = 0.0f;
+	if (self->carried > 0.0f || (self->sank > LEAST_FALL && sinks < ENDS_BELOW * self->sank))
+		self->carried = MIN (self->carried + dt / EASES_FOR, 1.0f);
+	taut = 1.0f - (1.0f - STAYS_TAUT) * self->carried;
+	carry_all (self, 0.5f * taut);
+	/* Knees and hips give.  Who falls back sits down, bent ahead, chin and back round; who falls
+	 * ahead comes down on hands and knees, and hardly bends at the hips. */
+	back = CLAMP (0.5f - 1.25f * along, 0.0f, 1.0f);
+	fold_leg (self, 0, 0.35f + 1.15f * back, 0.65f + 0.85f * back, 55.0f * taut);
+	fold_leg (self, 1, 0.25f + 1.15f * back, 0.55f + 0.85f * back, 55.0f * taut);
+	curl (self, -0.05f + 0.6f * back, 260.0f * taut);
+	_living_reach_ground (self, taut);
 	high = _living_height (self);
-	if (self->since > 0.25f && v3_length (self->vel) < 0.25f && high < 0.55f * self->high)
+	if (self->since > 0.25f && v3_length (self->vel) < 0.25f && (high < 0.55f * self->high || self->carried >= 1.0f))
 	{
 		self->steady += dt;
 		if (self->steady > 0.12f)
@@ -327,7 +356,9 @@ _living_lie (LrgLivingBody *self,
 	for (i = 0; i < self->n; i++)
 	{
 		LivingPart *part = &self->parts[i];
-		const gfloat loose = part->role == ROLE_TRUNK ? 60.0f : part->role >= ROLE_THIGH ? 12.0f : 5.0f;
+		/* arms are let go of: a forearm that stands upright else stays there, held by next to nothing */
+		const gboolean arm = part->role == ROLE_UPPER_ARM || part->role == ROLE_UPPER_ARM_R || part->role == ROLE_FOREARM || part->role == ROLE_FOREARM_R;
+		const gfloat   loose = part->role == ROLE_TRUNK ? 60.0f : part->role >= ROLE_THIGH ? 12.0f : arm ? 5.0f * give : 5.0f;
 
 		if (part->muscle == NULL)
 			continue;

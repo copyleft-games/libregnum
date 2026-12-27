@@ -911,6 +911,248 @@ test_loss_of_track (void)
 	g_assert_cmpuint (lrg_living_loss_of_track (&track, 0.0), ==, LRG_LIVING_LOSS_LEG_R);
 }
 
+/* rad and rad/s that a part is turned by against the one it hangs on, about the axis across */
+static gdouble
+limp_speed (Man         *man,
+            const gchar *upper,
+            const gchar *lower)
+{
+	const guint a = lrg_ragdoll_get_body (man->ragdoll, (guint) lrg_physics_asset_find_part (man->asset, upper));
+	const guint b = lrg_ragdoll_get_body (man->ragdoll, (guint) lrg_physics_asset_find_part (man->asset, lower));
+	gfloat      w[2][3];
+
+	g_assert_true (lrg_dynamics_world_get_angular_velocity (man->world, a, w[0], NULL));
+	g_assert_true (lrg_dynamics_world_get_angular_velocity (man->world, b, w[1], NULL));
+	/* they look along x: knees and hips bend about z */
+	return w[1][2] - w[0][2];
+}
+
+/* How hard a push was over its time, by its mean: the median of 1257 pushes at the shoulder.  Derived
+ * from the recordings of T. Chatagnon et al. (2023), doi 10.1016/j.jbiomech.2023.111703, data at
+ * doi 10.5281/zenodo.10512652, CC BY 4.0. */
+static const gfloat pushed_as[24] = { 0.15f, 0.24f, 0.34f, 0.45f, 0.58f, 0.73f, 0.88f, 1.02f, 1.14f, 1.25f, 1.35f, 1.43f,
+	                                  1.50f, 1.55f, 1.59f, 1.60f, 1.57f, 1.51f, 1.39f, 1.22f, 1.00f, 0.73f, 0.46f, 0.22f };
+
+typedef struct
+{
+	Man    *man;
+	guint   n;
+	guint   first;
+	gdouble width[32];
+	gdouble arms;              /* rad by which the arm across is ahead of the other, at the first step's end */
+} Caught;
+
+/* rad an upper arm points ahead */
+static gdouble
+arm_ahead (Man         *man,
+           const gchar *upper,
+           const gchar *lower)
+{
+	gfloat a[3];
+	gfloat b[3];
+
+	g_assert_true (lrg_dynamics_world_get_position (man->world, man_part (man, upper), a, NULL));
+	g_assert_true (lrg_dynamics_world_get_position (man->world, man_part (man, lower), b, NULL));
+	return atan2 (b[0] - a[0], a[1] - b[1]);
+}
+
+static void
+caught_step (LrgLivingBody *body,
+             guint          foot,
+             gfloat         force,
+             gpointer       data)
+{
+	Caught *caught = data;
+	gfloat  l[3];
+	gfloat  r[3];
+
+	(void) body;
+	(void) force;
+	g_assert_true (lrg_dynamics_world_get_position (caught->man->world, man_part (caught->man, "foot.L"), l, NULL));
+	g_assert_true (lrg_dynamics_world_get_position (caught->man->world, man_part (caught->man, "foot.R"), r, NULL));
+	if (caught->n == 0)
+	{
+		const gdouble left = arm_ahead (caught->man, "upper_arm.L", "lower_arm.L"), right = arm_ahead (caught->man, "upper_arm.R", "lower_arm.R");
+
+		caught->first = foot;
+		caught->arms = foot == 0 ? right - left : left - right;
+	}
+	if (caught->n < G_N_ELEMENTS (caught->width))
+		caught->width[caught->n] = r[2] - l[2];
+	caught->n++;
+}
+
+/* Pushed as people were who all stayed on their feet: from behind, aslant and from the side, with 0.475 and
+ * 0.625 N s/kg within 0.6 s, by the laws of the part "dynamics" and by those of before.  They keep their feet
+ * 0.21 m apart, and go sideways with the leg that is free, over the other one.  Bounds from before it was
+ * tuned, but how many stay up when it comes hard from the side: that is what they do today, less some, and
+ * people do better. */
+static void
+test_recorded_pushes (void)
+{
+	guint laws;
+
+	for (laws = 0; laws < 2; laws++)
+	{
+		static const gchar *const from[3] = { "behind", "aslant", "the side" };
+		guint   up[3][2] = { { 0 } }, steps = 0, free_leg = 0, stepped = 0;
+		gdouble wide = 0.0, arms = 0.0;
+		guint   way, hard, who, i, n_arms = 0;
+
+		for (way = 0; way < 3; way++)
+			for (hard = 0; hard < 2; hard++)
+				for (who = 0; who < 8; who++)
+				{
+					const gdouble side = who % 2 == 0 ? 1.0 : -1.0, turned = 0.25 * G_PI * way + 0.06 * ((gdouble) (who / 2) - 1.5);
+					const gdouble all = (hard == 0 ? 0.475 : 0.625) / 0.6;
+					Setup         how = usual;
+					Man           man;
+					Caught        caught = { NULL };
+
+					how.mass = who < 4 ? 75.0 : 62.0;
+					how.female = who < 4 ? 0.0 : 1.0;
+					man_begin (&man, &how);
+					lrg_dynamics_world_set_keeps_spin (man.world, laws == 1);
+					lrg_dynamics_world_set_pushes_at_one_place (man.world, laws == 1);
+					caught.man = &man;
+					man_wait (&man, 1.0);
+					g_signal_connect (man.body, "stepped", G_CALLBACK (caught_step), &caught);
+					for (i = 0; i < 36; i++)
+					{
+						const gdouble much = how.mass * all * pushed_as[i * 24 / 36] / 60.0;
+						const gfloat  one[3] = { (gfloat) (much * cos (turned)), 0.0f, (gfloat) (side * much * sin (turned)) };
+
+						g_assert_true (lrg_living_body_push (man.body, "chest", one, NULL));
+						man_step (&man);
+					}
+					man_wait (&man, 4.0);
+					up[way][hard] += man_height (&man) > 0.8 * (who < 4 ? 1.0 : 0.95);
+					if (way == 0 && hard == 1 && caught.n > 0)
+					{
+						for (i = 0; i < MIN (caught.n, G_N_ELEMENTS (caught.width)); i++)
+							wide += caught.width[i];
+						steps += MIN (caught.n, G_N_ELEMENTS (caught.width));
+						arms += caught.arms;
+						n_arms++;
+					}
+					if (way == 2 && caught.n > 0)
+					{
+						stepped++;
+						/* pushed towards +z, that is where his right foot is */
+						free_leg += caught.first == (side > 0.0 ? 0u : 1u);
+					}
+					g_signal_handlers_disconnect_by_data (man.body, &caught);
+					man_end (&man);
+				}
+		for (way = 0; way < 3; way++)
+			g_test_message ("%s, from %s: %u and %u of 8 stay up with 0.475 and 0.625 N s/kg", laws == 1 ? "dynamics on" : "dynamics off", from[way], up[way][0], up[way][1]);
+		g_assert_cmpuint (steps, >, 0);
+		g_test_message ("feet %.2f m apart after a step ahead (people 0.21); the arm across is %.0f degrees ahead of the other; aside, %u of %u go with the leg that is free (people 84 %%)",
+		                wide / steps, 180.0 / G_PI * arms / MAX (n_arms, 1u), free_leg, stepped);
+		g_assert_cmpfloat (wide / steps, >, 0.10);
+		g_assert_cmpfloat (wide / steps, <, 0.45);
+		g_assert_cmpfloat (arms / MAX (n_arms, 1u), >, 15.0 * G_PI / 180.0);
+		g_assert_cmpuint (up[0][0] + up[0][1] + up[1][0] + up[1][1], >=, 30);
+		g_assert_cmpuint (up[2][0], >=, 6);
+		g_assert_cmpuint (up[2][1], >=, 2);
+		g_assert_cmpuint (4 * free_leg, >=, 3 * stepped);
+	}
+}
+
+/* Who loses consciousness does not fold like an empty suit.  Bounds from before the first run: how
+ * long falls last (Choi, Wakeling, Robinovitch 2015), and no clack at the end of a joint. */
+static void
+test_collapse (void)
+{
+	gdouble there[2] = { 0.0, 0.0 }, jolt[2] = { 0.0, 0.0 }, early = 0.0;
+	guint   k, i, j;
+
+	for (k = 0; k < 2; k++)
+	{
+		Man     man;
+		gdouble last[4] = { 0.0 };
+
+		man_begin (&man, &usual);
+		if (k == 1)
+			g_object_set (man.body, "tone-time", 0.2f, "tissue", 1.0f, NULL);
+		man_wait (&man, 1.0);
+		g_object_set (man.body, "awake", FALSE, NULL);
+		for (i = 0; i < 120; i++)
+		{
+			const gdouble now[4] = { limp_speed (&man, "hips", "upper_leg.L"), limp_speed (&man, "hips", "upper_leg.R"),
+				                     limp_speed (&man, "upper_leg.L", "lower_leg.L"), limp_speed (&man, "upper_leg.R", "lower_leg.R") };
+
+			/* until he is half way down: then the ground has its part in it */
+			for (j = 0; j < 4 && i > 0 && there[k] == 0.0; j++)
+				jolt[k] = MAX (jolt[k], fabs (now[j] - last[j]));
+			memcpy (last, now, sizeof last);
+			man_step (&man);
+			if (i == 11 && k == 1)
+				early = man_height (&man);
+			if (there[k] == 0.0 && man_height (&man) < 0.55)
+				there[k] = (i + 1) / 60.0;
+		}
+		man_end (&man);
+	}
+	g_test_message ("limp from standing: centre of mass at 0.55 m after %.2f s, and %.2f s when all lets go at once; at most %.1f and %.1f rad/s in one step at hip and knee; %.3f m after 0.2 s",
+	                there[1], there[0], jolt[1], jolt[0], early);
+	g_assert_cmpfloat (there[1], >=, 0.5);
+	g_assert_cmpfloat (there[1], <=, 1.0);
+	g_assert_cmpfloat (early, >, 0.90);
+	g_assert_cmpfloat (jolt[1], <, 5.0);
+	g_assert_cmpfloat (there[0], <, 0.5);
+}
+
+/* The leg of somebody limp who sits, let go when it is held out straight: it swings some times and
+ * hangs still (3 to 7 half swings: Valle et al. 2006 have a relaxation index of 1.8). */
+static void
+test_pendulum (void)
+{
+	Setup   high = usual;
+	Man     man;
+	guint   shank, i, turns = 0;
+	gdouble was = 0.0, top = 0.0;
+
+	high.high = 2.0;
+	man_begin (&man, &high);
+	g_object_set (man.body, "tone-time", 0.0f, "tissue", 1.0f, "awake", FALSE, NULL);
+	/* nothing but one lower leg moves */
+	for (i = 0; i < lrg_ragdoll_get_part_count (man.ragdoll); i++)
+	{
+		const gchar *bone = lrg_physics_asset_get_part (man.asset, i)->bone;
+
+		if (g_strcmp0 (bone, "lower_leg.L") != 0 && g_strcmp0 (bone, "foot.L") != 0)
+			g_assert_true (lrg_dynamics_world_set_body_kind (man.world, lrg_ragdoll_get_body (man.ragdoll, i), LRG_DYNAMICS_BODY_KINEMATIC, 0.0f, NULL));
+	}
+	shank = lrg_ragdoll_get_body (man.ragdoll, (guint) lrg_physics_asset_find_part (man.asset, "lower_leg.L"));
+	/* he stands in the air: the leg is bent by a quarter turn and let go, which is the same swing
+	 * about the place where it hangs */
+	for (i = 0; i < 60; i++)
+	{
+		const gfloat back[3] = { 0.0f, 0.0f, -60.0f };
+
+		g_assert_true (lrg_dynamics_world_apply_torque (man.world, shank, back, NULL));
+		man_step (&man);
+	}
+	for (i = 0; i < 600; i++)
+	{
+		const gdouble now = limp_speed (&man, "upper_leg.L", "lower_leg.L");
+
+		if (now * was < 0.0 && top > 0.15)
+		{
+			turns++;
+			top = 0.0;
+		}
+		top = MAX (top, fabs (now));
+		was = now;
+		man_step (&man);
+	}
+	g_test_message ("a limp lower leg swings %u times to and fro by halves before it hangs still", turns);
+	g_assert_cmpuint (turns, >=, 3);
+	g_assert_cmpuint (turns, <=, 7);
+	man_end (&man);
+}
+
 /* ==========================================================================
  * Weak, tired, limp, down
  * ========================================================================== */
@@ -1103,16 +1345,17 @@ get_up (gfloat   help,
 	return up;
 }
 
-/* A rail beside him.  @out_force: the most a hand pulled with, @out_held: whether one held on. */
+/* A rail beside him, so many m off.  @out_force: the most a hand pulled with, @out_held: whether one held on. */
 static gboolean
 stumble_at_rail (gfloat    grip,
+                 gfloat    far_off,
                  gdouble   way,
                  gdouble   push,
                  gfloat   *out_force,
                  gboolean *out_held)
 {
 	g_autoptr(LrgPhysicsShape) bar = lrg_physics_shape_new_capsule (0.02f, 1.5f);
-	const gfloat               at[3] = { 0.0f, 0.92f, 0.45f };
+	const gfloat               at[3] = { 0.0f, 0.92f, far_off };
 	const gfloat               along_x[4] = { 0.0f, 0.0f, 0.70710678f, 0.70710678f };
 	Man                        man;
 	guint                      rail, i, hand;
@@ -1154,32 +1397,47 @@ test_holds (void)
 {
 	/* 487 N of a hand, 1.26 times that on a bar */
 	const gfloat most = 487.0f * 1.26f;
-	guint        up[2] = { 0, 0 }, held[2] = { 0, 0 };
+	const guint  n = 1600;
+	/* The same pushes with and without: only those that end differently count, and a hand that does
+	 * nothing would share them evenly.  Drawn by a seed that the search for the grip never had. */
+	g_autoptr(GRand) dice = g_rand_new_with_seed (77041);
+	guint        up[2] = { 0, 0 }, held[2] = { 0, 0 }, saved = 0, spoilt = 0;
 	gfloat       largest = 0.0f, weak = 0.0f;
 	guint        i, k;
 
-	for (i = 0; i < 24; i++)
+	for (i = 0; i < n; i++)
+	{
+		const gdouble way = g_rand_double_range (dice, 20.0, 160.0) * G_PI / 180.0;
+		const gdouble push = g_rand_double_range (dice, 40.0, 80.0);
+		const gfloat  far_off = (gfloat) g_rand_double_range (dice, 0.40, 0.55);
+		gboolean      stays[2];
+
 		for (k = 0; k < 2; k++)
 		{
 			gfloat   force;
 			gboolean holds;
 
-			up[k] += stumble_at_rail ((gfloat) k, (30.0 + 5.0 * i) * G_PI / 180.0, 50.0 + 5.0 * (i % 4), &force, &holds);
+			stays[k] = stumble_at_rail ((gfloat) k, far_off, way, push, &force, &holds);
+			up[k] += stays[k];
 			held[k] += holds;
 			largest = MAX (largest, force);
 		}
+		saved += stays[1] && !stays[0];
+		spoilt += stays[0] && !stays[1];
+	}
 	for (i = 0; i < 6; i++)
 	{
 		gfloat   force;
 		gboolean holds;
 
-		(void) stumble_at_rail (0.15f, (50.0 + 10.0 * i) * G_PI / 180.0, 55.0, &force, &holds);
+		(void) stumble_at_rail (0.15f, 0.45f, (50.0 + 10.0 * i) * G_PI / 180.0, 55.0, &force, &holds);
 		weak = MAX (weak, force);
 	}
-	g_test_message ("beside a rail %u of 24 stay up with hands that hold (%u took hold, with at most %.0f N) and %u without; a hand of 0.15 of the strength %.0f N", up[1], held[1], largest, up[0], weak);
+	g_test_message ("beside a rail %u of %u stay up with hands that hold (%u took hold, with at most %.0f N) and %u without: %u saved, %u spoilt; a hand of 0.15 of the strength %.0f N", up[1], n, held[1], largest, up[0], saved, spoilt, weak);
 	g_assert_cmpuint (held[0], ==, 0);
-	g_assert_cmpuint (held[1], >=, 10);
-	g_assert_cmpuint (up[1], >=, up[0]);
+	g_assert_cmpuint (held[1], >=, 660);
+	/* three standard deviations of a coin: chance does that once in 700 times */
+	g_assert_cmpfloat ((gdouble) saved - (gdouble) spoilt, >, 3.0 * sqrt ((gdouble) (saved + spoilt)));
 	g_assert_cmpfloat (largest, <, 1.02f * most);
 	g_assert_cmpfloat (weak, <, 0.15f * 1.02f * most);
 }
@@ -1725,6 +1983,9 @@ main (int   argc,
 	g_test_add_func ("/living/rising-knee", test_rising_knee);
 	g_test_add_func ("/living/things", test_things);
 	g_test_add_func ("/living/level", test_level);
+	g_test_add_func ("/living/recorded-pushes", test_recorded_pushes);
+	g_test_add_func ("/living/collapse", test_collapse);
+	g_test_add_func ("/living/pendulum", test_pendulum);
 	g_test_add_func ("/living/level/was-limp", test_level_was_limp);
 	g_test_add_func ("/living/level/strike", test_level_strike);
 	g_test_add_func ("/living/level/ice", test_level_ice);

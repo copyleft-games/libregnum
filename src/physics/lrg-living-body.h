@@ -19,6 +19,7 @@
 #include "../lrg-version.h"
 #include "../animation/lrg-rig.h"
 #include "../substance/lrg-anatomy.h"
+#include "../substance/lrg-body-build.h"
 #include "lrg-ragdoll.h"
 
 G_BEGIN_DECLS
@@ -108,6 +109,25 @@ LrgPhysicsAsset * lrg_physics_asset_new_for_person (LrgRig   *rig,
                                                     gdouble   mass,
                                                     gdouble   female,
                                                     GError  **error);
+
+/**
+ * lrg_physics_asset_new_for_build:
+ * @rig: the bones of a person, looking along +x with the feet at y = 0
+ * @build: how they are built; its height should be that of @rig
+ * @error: return location, or %NULL
+ *
+ * lrg_physics_asset_new_for_person() with parts as heavy and as thick as in somebody of that
+ * build.  Set #LrgLivingBody:body-mass to lrg_body_build_get_muscle_mass() for their strength.
+ *
+ * Returns: (transfer full) (nullable): the asset, or %NULL when the bones are none of a
+ *   person's
+ *
+ * Since: 0.40
+ */
+LRG_AVAILABLE_IN_ALL
+LrgPhysicsAsset * lrg_physics_asset_new_for_build (LrgRig              *rig,
+                                                   const LrgBodyBuild  *build,
+                                                   GError             **error);
 
 #define LRG_TYPE_LIVING_BODY (lrg_living_body_get_type ())
 

@@ -122,6 +122,8 @@ static const Take takes[] = {
 	  "hall", 0.5f, 4.5f, FALSE, ONE, 1, { PUSHED (0.0f, 1.0f, 55.0f, 1.0f, 0.0f), NOBODY, NOBODY } },
 	{ "75 N s, from behind and the side: caught", "The leg goes that can catch it, to where the weight will be when it lands.", WORKED_OUT,
 	  "hall", 0.5f, 4.5f, FALSE, ONE, 1, { PUSHED (0.0f, 1.0f, 75.0f, 0.878f, 0.479f), NOBODY, NOBODY } },
+	{ "35 N s, from the side", "The leg that is free goes over the other one, as people do. While it passes, his two legs do not stop each other: simplified.", WORKED_OUT,
+	  "hall", 0.5f, 4.0f, FALSE, ONE, 1, { PUSHED (0.0f, 1.0f, 35.0f, 0.0f, 1.0f), NOBODY, NOBODY } },
 	{ "80 N s: a stumble, and a fall", "He falls when the next foot does not get there in time. No timer and no dice. The hands go to where the ground comes.", WORKED_OUT,
 	  "hall", 0.5f, 4.5f, FALSE, AHEAD, 1, { PUSHED (0.0f, 1.0f, 80.0f, 1.0f, 0.0f), NOBODY, NOBODY } },
 	{ "The same push on ice and on concrete: 35 N s", "Soles of rubber: friction 0.75 on concrete, 0.05 on ice, both from the library of materials.", WORKED_OUT,
@@ -146,7 +148,7 @@ static const Take takes[] = {
 	  "hall", 0.5f, 8.0f, TRUE, ONE, 1, { SHOT (LOOK_SAM, "wound/shirt", 0, "upper_leg.L", "chest", 0.45f, 1.4f), NOBODY, NOBODY } },
 	{ "9 mm, a vest that holds", "The same momentum, nothing goes in.", CHOSEN,
 	  "hall", 0.5f, 6.5f, TRUE, ONE, 1, { SHOT (LOOK_VEST, "wound/vest", 0, "spine", "chest", 1.0f, 1.0f), NOBODY, NOBODY } },
-	{ "9 mm, head", "Every muscle lets go at once: he drops where he stands.", "Worked out: momentum, what fails, the fall.",
+	{ "9 mm, head", "Nothing steers a muscle any more. What they held runs out within 0.2 s (a guess), and tendons round off the ends of the joints.", "Worked out: momentum, what fails, the fall.",
 	  "hall", 0.5f, 2.5f, TRUE, ONE, 1, { SHOT (LOOK_SAM, "wound/shirt", 0, "neck", "head", 1.9f, 1.0f), NOBODY, NOBODY } },
 };
 

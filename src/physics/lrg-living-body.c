@@ -31,6 +31,9 @@ enum
 	PROP_HELP,
 	PROP_RISE_HELP,
 	PROP_GRIP,
+	PROP_TONE_TIME,
+	PROP_TISSUE,
+	PROP_SWAY,
 	PROP_AWAKE,
 	PROP_TIRES,
 	PROP_RISES,
@@ -53,7 +56,12 @@ static guint signals[N_SIGNALS];
 /* s until a muscle does what it is told, and s until it lets go: round numbers of
  * physiology (guesses) */
 /* rounds of the solver more than the rest has, so that a load gets through all joints at once */
-#define ROUNDS (10)
+#define ROUNDS (32)
+/* kg m2 of the leg of a man and a woman of 75 kg and 1.76 m about the hip, each part as a point */
+#define LEG_INERTIA (2.4701f)
+#define LEG_INERTIA_WOMAN (2.5741f)
+/* m the balance point is lower when somebody stands than with the joints as they were made */
+#define STANDS_LOWER (0.0407f)
 #define RISE_TIME (0.045f)
 #define LET_GO_TIME (0.055f)
 /* s of muscles that knew what comes and were tense before a landing (a guess) */
@@ -254,6 +262,61 @@ _living_read (LrgLivingBody *self)
 	}
 }
 
+/* 1 when it is all but that: a mean body is to be one */
+static gfloat
+near_one (gfloat times)
+{
+	return fabsf (times - 1.0f) < 0.002f ? 1.0f : times;
+}
+
+/* How high the balance point is when it stands, and how much there is to hold and to swing:
+ * by the masses the world has now, so that what it wears and carries counts. */
+static void
+measure (LrgLivingBody *self)
+{
+	gfloat sum = 0.0f;
+	gfloat high = 0.0f;
+	gfloat low = G_MAXFLOAT;
+	guint  i;
+	guint  k;
+
+	self->size = near_one (self->legs[0].reach / 0.831f);
+	self->pace = self->size == 1.0f ? 1.0f : sqrtf (self->size);
+	for (i = 0; i < self->n; i++)
+	{
+		const LivingPart *part = &self->parts[i];
+		LrgSolverBody     body;
+		gfloat            center[3];
+
+		if (!lrg_dynamics_world_get_solver_body (self->world, part->body, &body, NULL))
+			continue;
+		lrg_dyn_quat_rotate (part->rest, body.com_local, center);
+		high += part->mass * (part->bind[1] + center[1]);
+		sum += part->mass;
+	}
+	for (i = 0; i < 2; i++)
+	{
+		const LivingLeg *leg = &self->legs[i];
+		const gint       joints[3] = { leg->thigh, leg->shank, leg->foot };
+		gfloat           about = 0.0f;
+
+		low = MIN (low, self->parts[leg->foot].bind[1] - leg->half[1]);
+		for (k = 0; k < 3; k++)
+		{
+			const LivingPart *part = &self->parts[joints[k]];
+			const gfloat      far = part->bind[1] - self->parts[leg->thigh].bind[1] - 0.5f * leg->upper;
+
+			about += part->mass * far * far;
+		}
+		self->leg_heavy[i] = near_one (about / (LEG_INERTIA + self->female * (LEG_INERTIA_WOMAN - LEG_INERTIA)));
+	}
+	high = high / MAX (sum, 1e-6f) - low;
+	/* the knees of who stands are not quite straight */
+	self->high = MAX (high - STANDS_LOWER * self->size, 0.3f * self->height);
+	self->heavy = near_one (sum / 75.0f) * self->size;
+	self->weighed = sum;
+}
+
 /* ==========================================================================
  * Feeling
  * ========================================================================== */
@@ -269,6 +332,8 @@ feel (LrgLivingBody *self,
 	guint  k;
 
 	_living_read (self);
+	if (fabsf (self->mass - self->weighed) > 1e-3f)
+		measure (self);
 	for (i = 0; i < self->n; i++)
 	{
 		LivingPart *part = &self->parts[i];
@@ -321,6 +386,8 @@ feel (LrgLivingBody *self,
 		v3_add (late_at, odd, (gfloat) i * dt, late_at);
 	}
 	v3_add (self->com, late_at, -1.0f, self->felt_com);
+	if (self->sway > 0.0f && self->awake)
+		_living_sway (self, dt);
 	v3_add (self->vel, late, -1.0f, self->felt_vel);
 }
 
@@ -456,14 +523,17 @@ tell (LrgLivingBody *self,
       gfloat         dt)
 {
 	const gboolean limp = !self->awake;
+	/* nothing steers them from now on, but what they were at runs out by and by */
+	const gfloat   left = !limp ? 1.0f : self->tone_time > 0.0f && self->since < 7.0f * self->tone_time ? expf (-self->since / self->tone_time) : 0.0f;
 	guint          i;
 	guint          a;
 
+	_living_slacken (self);
 	for (i = 0; i < self->n; i++)
 	{
 		LivingPart *part = &self->parts[i];
 		LrgMuscle  *muscle = part->muscle;
-		const gfloat has = limp ? 0.0f : self->strength * self->region[part->region];
+		const gfloat has = left * self->strength * self->region[part->region];
 
 		if (muscle == NULL)
 			continue;
@@ -505,10 +575,13 @@ tell (LrgLivingBody *self,
 			/* who has been standing already bears already */
 			if (self->surprises == 1 && !limp)
 				step = 1.0f;
-			part->act[a] += (want - part->act[a]) * step;
+			if (limp && left > 0.0f)
+				part->act[a] = CLAMP (part->act[a] * expf (-dt / self->tone_time), muscle->most[a][0], muscle->most[a][1]);
+			else
+				part->act[a] += (want - part->act[a]) * step;
 			muscle->torque[a] = part->act[a];
-			muscle->stiffness[a] = limp ? 0.0f : part->stiff;
-			muscle->damping[a] = limp ? 0.0f : part->damp;
+			muscle->stiffness[a] = left * part->stiff;
+			muscle->damping[a] = left * part->damp;
 		}
 	}
 }
@@ -543,8 +616,10 @@ before_substep (LrgDynamicsWorld *world,
 		return;
 	if (lrg_dynamics_world_get_sleeping (world, self->parts[self->role[ROLE_HIPS]].body, &sleeping, NULL) && sleeping)
 	{
-		/* somebody who will get up does not sleep before */
-		if (!self->awake || !self->rises || self->tries >= MOST_TRIES || (self->state != LRG_LIVING_LIES && self->state != LRG_LIVING_FALLS && self->state != LRG_LIVING_RISES))
+		/* somebody who will get up does not sleep before, and who sways does not at all */
+		if (self->awake && self->sway > 0.0f && self->state == LRG_LIVING_STANDS)
+			;
+		else if (!self->awake || !self->rises || self->tries >= MOST_TRIES || (self->state != LRG_LIVING_LIES && self->state != LRG_LIVING_FALLS && self->state != LRG_LIVING_RISES))
 			return;
 		lrg_dynamics_world_wake_body (world, self->parts[self->role[ROLE_HIPS]].body, NULL);
 	}
@@ -698,6 +773,7 @@ lrg_living_body_new (LrgRagdoll  *ragdoll,
 		self->body_mass += desc->mass;
 		part->joint = lrg_ragdoll_get_joint (ragdoll, i);
 		lrg_dyn_quat_mul (&bone->rotation_x, desc->rotation, part->rest);
+		bind_pivot (bone, desc->offset, part->bind);
 		part->aim[3] = part->wanted[3] = part->wa[3] = 1.0f;
 		if (part->role != N_ROLES && (self->role[part->role] < 0 || part->role == ROLE_HEAD))
 			self->role[part->role] = (gint) i;
@@ -755,15 +831,16 @@ lrg_living_body_new (LrgRagdoll  *ragdoll,
 		}
 	}
 	self->height = 1.76f * self->legs[0].reach / 0.831f;
-	/* where the centre of mass is when it stands: a little over half of the height */
-	self->high = 0.533f * self->height;
 	self->top = self->role[ROLE_UPPER_ARM] >= 0 ? self->parts[self->role[ROLE_UPPER_ARM]].parent : self->role[ROLE_HIPS];
+	if (!_living_touch_begin (self, error))
+		return NULL;
 	lrg_ragdoll_get_root_transform (ragdoll, &root);
 	self->ahead[0] = 1.0f;
 	lrg_dyn_quat_rotate (&root.rotation_x, self->ahead, self->ahead);
 	lrg_living_body_set_pose (self, NULL);
 	for (i = 0; i < self->n; i++)
 		lrg_dyn_set_careful (self->world, self->parts[i].body, ROUNDS);
+	measure (self);
 	self->since = -1.0f;
 	self->before = g_signal_connect (self->world, "pre-substep", G_CALLBACK (before_substep), self);
 	return g_steal_pointer (&self);
@@ -781,6 +858,7 @@ lrg_living_body_dispose (GObject *object)
 	for (i = 0; i < 2; i++)
 		if (self->world != NULL)
 			_living_let_go (self, i);
+	_living_touch_end (self);
 	for (i = 0; i < self->n; i++)
 	{
 		if (self->parts[i].muscle != NULL && self->world != NULL
@@ -810,6 +888,9 @@ lrg_living_body_get_property (GObject    *object,
 	case PROP_HELP:          g_value_set_float (value, self->help); break;
 	case PROP_RISE_HELP:     g_value_set_float (value, self->rise_help); break;
 	case PROP_GRIP:          g_value_set_float (value, self->grip); break;
+	case PROP_TONE_TIME:     g_value_set_float (value, self->tone_time); break;
+	case PROP_TISSUE:        g_value_set_float (value, self->tissue); break;
+	case PROP_SWAY:          g_value_set_float (value, self->sway); break;
 	case PROP_AWAKE:         g_value_set_boolean (value, self->awake); break;
 	case PROP_TIRES:         g_value_set_boolean (value, self->tires); break;
 	case PROP_RISES:         g_value_set_boolean (value, self->rises); break;
@@ -829,12 +910,18 @@ lrg_living_body_set_property (GObject      *object,
 	switch (prop_id)
 	{
 	case PROP_STRENGTH:      self->strength = g_value_get_float (value); break;
-	case PROP_FEMALE:        self->female = g_value_get_float (value); break;
+	case PROP_FEMALE:
+		self->female = g_value_get_float (value);
+		self->weighed = 0.0f;
+		break;
 	case PROP_BODY_MASS:     self->body_mass = g_value_get_float (value); break;
 	case PROP_REACTION_TIME: self->reaction = g_value_get_float (value); break;
 	case PROP_HELP:          self->help = g_value_get_float (value); break;
 	case PROP_RISE_HELP:     self->rise_help = g_value_get_float (value); break;
 	case PROP_GRIP:          self->grip = g_value_get_float (value); break;
+	case PROP_TONE_TIME:     self->tone_time = g_value_get_float (value); break;
+	case PROP_TISSUE:        self->tissue = g_value_get_float (value); break;
+	case PROP_SWAY:          self->sway = g_value_get_float (value); break;
 	case PROP_AWAKE:
 		if (self->awake != g_value_get_boolean (value))
 		{
@@ -931,6 +1018,40 @@ lrg_living_body_class_init (LrgLivingBodyClass *klass)
 	 * Since: 0.40
 	 */
 	properties[PROP_GRIP] = g_param_spec_float ("grip", NULL, "Times a person's grip that hands hold on with", 0.0f, 100.0f, 0.0f, rw);
+
+	/**
+	 * LrgLivingBody:tone-time:
+	 *
+	 * Seconds in which the muscles of somebody who is no longer awake let go, to 1/e of what they
+	 * gave; 0 for at once.  Nothing is aimed at from the first moment on.  How long it takes is not
+	 * known: 0.2 is a guess that fits how long falls last, and a thigh whose nerves fall silent
+	 * needs 0.087 at least.
+	 *
+	 * Since: 0.40
+	 */
+	properties[PROP_TONE_TIME] = g_param_spec_float ("tone-time", NULL, "Seconds in which muscles let go of who is limp", 0.0f, 10.0f, 0.0f, rw);
+
+	/**
+	 * LrgLivingBody:tissue:
+	 *
+	 * Times what tendons, ligaments, skin and slack muscles about the joints of a person pull back
+	 * with, more towards the ends of a joint.  Only of somebody who is not awake; 0 for none.
+	 *
+	 * Since: 0.40
+	 */
+	properties[PROP_TISSUE] = g_param_spec_float ("tissue", NULL, "Times what the tissue about the joints of who is limp pulls with", 0.0f, 100.0f, 0.0f, rw);
+
+	/**
+	 * LrgLivingBody:sway:
+	 *
+	 * Somebody who stands is never quite still, for nobody feels exactly where they are: times
+	 * what makes them sway as people do (fitted to force plates, see the page of living bodies).
+	 * The same body sways the same way each time.  While it is above 0 somebody who stands does
+	 * not sleep, which costs a step; at 0 they stand like a statue.
+	 *
+	 * Since: 0.40
+	 */
+	properties[PROP_SWAY] = g_param_spec_float ("sway", NULL, "Times how much somebody who stands sways", 0.0f, 10.0f, 0.0f, rw);
 	/**
 	 * LrgLivingBody:awake:
 	 *
@@ -1010,7 +1131,7 @@ lrg_living_body_init (LrgLivingBody *self)
 	self->female = 0.5f;
 	self->reaction = 0.09f;
 	self->awake = self->tires = self->rises = TRUE;
-	self->swing = self->shift = -1;
+	self->swing = self->shift = self->follow = -1;
 	self->up[1] = 1.0f;
 	self->gravity = 9.81f;
 	for (i = 0; i < LRG_LIVING_N_REGIONS; i++)

@@ -162,6 +162,7 @@ TEST_SOURCES := \
 	test-person.c \
 	test-living-off.c \
 	test-living.c \
+	test-living-build.c \
 	test-generated-assets.c \
 	test-mesh-boolean.c \
 	test-path-tracer.c \

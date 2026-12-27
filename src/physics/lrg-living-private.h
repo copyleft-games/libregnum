@@ -12,6 +12,7 @@
 #pragma once
 
 #include "lrg-living-body.h"
+#include "lrg-limb-touch-private.h"
 #include "lrg-muscle-private.h"
 
 G_BEGIN_DECLS
@@ -59,6 +60,7 @@ typedef struct
 	LrgJoint   *joint;         /* nullable, the ragdoll's */
 	LrgMuscle  *muscle;        /* nullable, ours */
 	gfloat      anchor[3];     /* of the joint in this body */
+	gfloat      bind[3];       /* its origin in the bind pose */
 	gfloat      rest[4];       /* its orientation in the bind pose */
 	gfloat      frame_a[4];
 	gfloat      frame_b[4];
@@ -165,11 +167,22 @@ struct _LrgLivingBody
 	gfloat   strength;
 	gfloat   female;
 	gfloat   height;
-	gfloat   body_mass;                /* its own, for the strength */
+	gfloat   body_mass;                /* kg its muscles are made for; what it weighs is mass */
+	/* how it is built, all 1 for 75 kg at 1.76 m */
+	gfloat   size;                     /* times lengths: how long its legs are */
+	gfloat   pace;                     /* times times: the root of that */
+	gfloat   heavy;                    /* times moments: what it weighs, with its load, times size */
+	gfloat   leg_heavy[2];             /* times what it takes to swing a leg: its inertia about the hip */
+	gfloat   weighed;                  /* kg when that was worked out */
 	gfloat   reaction;
 	gfloat   help;                     /* N m at most about the hips, 0 */
 	gfloat   grip;                     /* times a person's grip, 0: hands hold nothing */
 	LivingGrip grips[2];
+	gfloat   tone_time;                /* s in which muscles let go of who is limp, 0: at once */
+	gfloat   tissue;                   /* times what the tissue of a limp body pulls with, 0 */
+	gfloat   sway;                     /* times how wrongly somebody who stands feels where they are, 0 */
+	guint    sway_seed;                /* counts on with each step */
+	gfloat   sway_at[2][2];            /* m ahead and aside: as felt, and where that wanders to */
 	gfloat   rise_help;                /* share of holding up while getting up, 0 */
 	gfloat   rise_lifted;              /* N s of it, this time */
 	gfloat   region[LRG_LIVING_N_REGIONS];
@@ -201,7 +214,12 @@ struct _LrgLivingBody
 	gboolean swing_aimed;              /* its joints have been told where to go */
 	gfloat   swing_aim[3][4];          /* where, the step before */
 	gint     shift;                    /* the leg the weight goes to before the other is lifted, -1 */
-	gfloat   landed_high;              /* m the centre of mass was over the soles when they touched */
+	gfloat   landed_high;              /* m over the soles where the landing is to have ended */
+	guint    legs_pass;                /* bits: which limbs of one leg go through which of the other */
+	gboolean crossing;                 /* the foot that swings is not past the other one yet */
+	gfloat   passing;                  /* s since they began to */
+	LrgLimbTouch *leg_touch[9];        /* by the bits of legs_pass */
+	LrgLimbTouch *arm_touch[2];        /* upper arms on the ribs; nullable */
 	gboolean swing_dropped;            /* just down again, where it is */
 	gfloat   shifted;                  /* 0 .. 1 of the way over that foot */
 	gfloat   swing_done;               /* 0 .. 1 of its way */
@@ -211,6 +229,13 @@ struct _LrgLivingBody
 	gfloat   swing_from[3];
 	gfloat   swing_to[3];
 	gboolean swing_calm;               /* only to stand better */
+	gint     follow;                   /* the leg that comes after the one that caught him, -1 */
+	gfloat   follow_time;              /* s since a foot landed last */
+	gboolean closing;                  /* the leg in the air is that one */
+	gboolean again;                    /* the leg in the air had to go right after another */
+	gboolean backwards;                /* he goes backwards with it: another way to step */
+	gfloat   hips_turn;                /* rad to the left that the hips go round with a leg that crosses */
+	gfloat   hips_turn_to;
 	gfloat   missing;                  /* m the step will be short of where it is needed */
 	gfloat   airborne;                 /* s without ground */
 	gfloat   steady;                   /* s without need */
@@ -219,7 +244,10 @@ struct _LrgLivingBody
 	gfloat   high;                     /* m of it over the soles when it stands */
 	gfloat   lean[2];                  /* rad the trunk is bent for balance: ahead, aside */
 	gfloat   need[3];                  /* how far the capture point is out of the feet */
+	gfloat   sank;                     /* m/s down, the fastest of the last moments */
+	gfloat   carried;                  /* 0 .. 1: something bears who fell, and the tension goes */
 	gfloat   lost;                     /* 0 .. 1, how much of a fall it is */
+	gfloat   arm_way;                  /* -1 .. 1: which leg steps, as the arms go along with it */
 	gfloat   worry;                    /* 0 .. 1, arms out */
 	gfloat   crouch;                   /* s that it may go down deep after a landing */
 	gfloat   last_fall[3];             /* m/s before this step */
@@ -334,15 +362,25 @@ G_GNUC_INTERNAL void _living_quat_from    (const gfloat *turn, gfloat *out);
 /* which of all this it is time for, and that */
 G_GNUC_INTERNAL void     _living_decide      (LrgLivingBody *self, gfloat dt);
 G_GNUC_INTERNAL void     _living_feel_feet   (LrgLivingBody *self, gfloat dt);
+G_GNUC_INTERNAL void     _living_sway        (LrgLivingBody *self, gfloat dt);
 /* the joints of a leg so that its sole is at @sole and points along @ahead */
 G_GNUC_INTERNAL void     _living_place_foot  (LrgLivingBody *self, guint leg, const gfloat *hip, const gfloat *sole, const gfloat *normal, const gfloat *ahead,
                                               gfloat stiff, gfloat damp);
 /* m, of the centre of mass over the lower foot or what is under it */
 G_GNUC_INTERNAL gfloat   _living_height      (LrgLivingBody *self);
+/* --- lrg-living-touch.c --- */
+/* the parts of one body that press on each other in place of a hard contact */
+G_GNUC_INTERNAL gboolean _living_touch_begin   (LrgLivingBody *self, GError **error);
+G_GNUC_INTERNAL void     _living_touch_end     (LrgLivingBody *self);
+G_GNUC_INTERNAL void     _living_touch_self    (LrgLivingBody *self, gfloat dt);
+/* @pairs: which limbs of the left leg by which of the right press softly and do not stop each other */
+G_GNUC_INTERNAL void     _living_let_legs_pass (LrgLivingBody *self, guint pairs);
 /* --- lrg-living-fall.c --- */
 G_GNUC_INTERNAL void     _living_fall         (LrgLivingBody *self, gfloat dt);
 G_GNUC_INTERNAL void     _living_lie          (LrgLivingBody *self, gfloat dt);
 G_GNUC_INTERNAL void     _living_fly          (LrgLivingBody *self, gfloat dt);
+/* its crown points along @way, and it looks where the chest looks */
+G_GNUC_INTERNAL void     _living_hold_head    (LrgLivingBody *self, const gfloat *way, gfloat stiff);
 /* arms to where the shoulders fall, head away: @much of it, 0 .. 1 */
 G_GNUC_INTERNAL void     _living_reach_ground (LrgLivingBody *self, gfloat much);
 G_GNUC_INTERNAL void     _living_point_arm    (LrgLivingBody *self, guint arm, const gfloat *way, const gfloat *toward, gfloat elbow,
@@ -353,6 +391,8 @@ G_GNUC_INTERNAL void     _living_grip         (LrgLivingBody *self, gfloat dt);
 G_GNUC_INTERNAL void     _living_let_go       (LrgLivingBody *self, guint hand);
 /* where that hand holds on, and N it can at most */
 G_GNUC_INTERNAL gboolean _living_holds        (LrgLivingBody *self, guint hand, gfloat *at, gfloat *most);
+/* --- lrg-living-limp.c --- */
+G_GNUC_INTERNAL void     _living_slacken      (LrgLivingBody *self);
 /* --- lrg-living-hit.c --- */
 G_GNUC_INTERNAL void     _living_flinch       (LrgLivingBody *self, gfloat dt);
 G_GNUC_INTERNAL void     _living_flinch_hand  (LrgLivingBody *self);

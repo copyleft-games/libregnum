@@ -584,6 +584,134 @@ test_seen (void)
 	living_remove_person (dir);
 }
 
+/* What is drawn changes nothing of what is worked out: somebody is knocked onto a bed with a blanket,
+ * once with nobody looking and once with a picture after most steps, from near and from far.  All of
+ * their bodies, the mattress and the blanket are the same to the bit.  Each run has a process of its
+ * own, for people of one process blink at different times, and cloth lies on lids as well. */
+#define LOOK_STEPS (360u)
+
+static void
+look_or_not (gconstpointer data)
+{
+	static const gchar *const bed = "  - name: Bed\n"
+	                                "    transform: {location: [0.9, 0.12, 0]}\n"
+	                                "    components:\n"
+	                                "    - {type: mesh-renderer, props: {}}\n"
+	                                "    - {type: cushion3d, props: {shape: box, size-x: 1.6, size-y: 0.2, size-z: 1.0, layers: \"springs 0.13, seat-foam 0.04, wool-filling\", held: bottom, sounds: false}}\n"
+	                                "  - name: Blanket\n"
+	                                "    transform: {location: [0.9, 0.30, 0]}\n"
+	                                "    components:\n"
+	                                "    - {type: mesh-renderer, props: {}}\n"
+	                                "    - {type: cloth3d, props: {}}\n";
+	const gboolean           looks = GPOINTER_TO_INT (data);
+	const gfloat             push[3] = { 70.0f, 0.0f, 8.0f };
+	gchar                   *dir;
+	g_autoptr(GrlWindow)     window = NULL;
+	g_autoptr(LrgWorld3D)    world = NULL;
+	g_autoptr(LrgCamera3D)   camera = NULL;
+	g_autoptr(LrgRenderList) list = NULL;
+	g_autoptr(GString)       told = g_string_new (NULL);
+	g_autoptr(GError)        error = NULL;
+	LrgLivingComponent      *living;
+	guint                    i, k, n;
+
+	if (!g_test_subprocess ())
+		return;
+	window = grl_window_new (64, 64, "flesh");
+	dir = living_write_person ();
+	camera = lrg_camera3d_new ();
+	list = lrg_render_list_new ();
+	lrg_camera3d_set_target_xyz (camera, 0.0f, 1.0f, 0.0f);
+	world = open_level (dir, FALSE, bed);
+	living = part_of (world, LRG_TYPE_LIVING_COMPONENT);
+	for (i = 0; i < LOOK_STEPS; i++)
+	{
+		g_autoptr(GChecksum) sum = g_checksum_new (G_CHECKSUM_SHA256);
+		LrgLivingBody       *body;
+		const gfloat        *p;
+
+		if (i == 60)
+			g_assert_true (lrg_living_component_push (living, "chest", push, NULL));
+		lrg_world3d_step (world, STEP);
+		if (looks && i % 90 < 70)
+		{
+			lrg_camera3d_set_position_xyz (camera, i % 50 < 40 ? 3.0f : 40.0f, 1.2f, 0.0f);
+			lrg_world3d_collect_render (world, LRG_CAMERA (camera), list);
+		}
+		body = lrg_living_component_get_body (living);
+		for (k = 0; body != NULL && k < lrg_ragdoll_get_part_count (lrg_living_body_get_ragdoll (body)); k++)
+		{
+			const guint id = lrg_ragdoll_get_body (lrg_living_body_get_ragdoll (body), k);
+			gfloat      state[6];
+
+			g_assert_true (lrg_dynamics_world_get_position (lrg_world3d_get_physics (world), id, state, NULL));
+			g_assert_true (lrg_dynamics_world_get_linear_velocity (lrg_world3d_get_physics (world), id, state + 3, NULL));
+			g_checksum_update (sum, (const guchar *) state, sizeof state);
+		}
+		p = lrg_soft_thing_get_points (LRG_SOFT_THING (lrg_cushion_component_get_body ((LrgCushionComponent *) lrg_entity3d_get_component (lrg_world3d_find_by_name (world, "Bed"), LRG_TYPE_CUSHION_COMPONENT))), &n);
+		g_checksum_update (sum, (const guchar *) p, n * sizeof (gfloat));
+		p = lrg_cloth_get_positions (lrg_cloth_component_get_cloth ((LrgClothComponent *) lrg_entity3d_get_component (lrg_world3d_find_by_name (world, "Blanket"), LRG_TYPE_CLOTH_COMPONENT)), &n);
+		g_checksum_update (sum, (const guchar *) p, n * sizeof (gfloat));
+		g_string_append_printf (told, "%s%s\n", g_checksum_get_string (sum), body != NULL ? " physics" : "");
+	}
+	g_assert_true (g_file_set_contents (g_getenv ("LRG_TEST_LOOKED_AT"), told->str, -1, &error));
+	living_remove_person (dir);
+}
+
+static void
+test_looked_at (void)
+{
+	g_autofree gchar *file = NULL;
+	gchar           **told[2];
+	g_autoptr(GError) error = NULL;
+	GrlWindow        *window;
+	guint             i, taken = 0;
+
+	if (g_getenv ("DISPLAY") == NULL)
+	{
+		g_test_skip ("no display");
+		return;
+	}
+	window = grl_window_new (64, 64, "flesh");
+	if (window == NULL || !IsWindowReady ())
+	{
+		g_clear_object (&window);
+		g_test_skip ("no window");
+		return;
+	}
+	g_clear_object (&window);
+	{
+		const gint handle = g_file_open_tmp ("looked-at-XXXXXX", &file, &error);
+
+		g_assert_no_error (error);
+		(void) g_close (handle, NULL);
+	}
+	g_setenv ("LRG_TEST_LOOKED_AT", file, TRUE);
+	for (i = 0; i < 2; i++)
+	{
+		g_autofree gchar *text = NULL;
+
+		g_test_trap_subprocess (i == 0 ? "/flesh-level/looked-at/subprocess/no" : "/flesh-level/looked-at/subprocess/yes", 0, G_TEST_SUBPROCESS_DEFAULT);
+		g_test_trap_assert_passed ();
+		g_assert_true (g_file_get_contents (file, &text, NULL, &error));
+		told[i] = g_strsplit (text, "\n", -1);
+	}
+	g_unsetenv ("LRG_TEST_LOOKED_AT");
+	(void) g_remove (file);
+	g_assert_cmpuint (g_strv_length (told[0]), >=, LOOK_STEPS);
+	g_assert_cmpuint (g_strv_length (told[1]), >=, LOOK_STEPS);
+	for (i = 0; i < LOOK_STEPS; i++)
+	{
+		if (g_strcmp0 (told[0][i], told[1][i]) != 0)
+			g_error ("drawing changed what was worked out, from step %u on", i);
+		taken += g_str_has_suffix (told[0][i], " physics");
+	}
+	g_test_message ("%u steps, of which physics had them for %u: the same to the bit, drawn or not", LOOK_STEPS, taken);
+	g_assert_cmpuint (taken, >, 200);
+	g_strfreev (told[0]);
+	g_strfreev (told[1]);
+}
+
 static void
 test_lua (void)
 {
@@ -623,6 +751,9 @@ main (int   argc,
 	g_test_add_func ("/flesh-level/struggles", test_struggles);
 	g_test_add_func ("/flesh-level/coarse", test_coarse);
 	g_test_add_func ("/flesh-level/seen", test_seen);
+	g_test_add_func ("/flesh-level/looked-at", test_looked_at);
+	g_test_add_data_func ("/flesh-level/looked-at/subprocess/no", GINT_TO_POINTER (FALSE), look_or_not);
+	g_test_add_data_func ("/flesh-level/looked-at/subprocess/yes", GINT_TO_POINTER (TRUE), look_or_not);
 	g_test_add_func ("/flesh-level/lua", test_lua);
 	return g_test_run ();
 }

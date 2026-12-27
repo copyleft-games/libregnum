@@ -597,6 +597,14 @@ skin_new (LrgPerson *person,
 	return self;
 }
 
+/* another one of the same person: it is bound alike */
+void
+_lrg_person_skin_set_flesh (PersonSkin *self,
+                            LrgFlesh   *flesh)
+{
+	g_set_object (&self->flesh, flesh);
+}
+
 PersonSkin *
 _lrg_person_skin_new (LrgPerson *person,
                       LrgFlesh  *flesh,

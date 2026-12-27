@@ -69,6 +69,16 @@ muscle_setup (LrgPhysicsConstraint *constraint,
 		lrg_solver_body_mul_inv_inertia (a, self->axis[i], ia);
 		lrg_solver_body_mul_inv_inertia (b, self->axis[i], ib);
 		inverse_mass = self->axis[i][0] * (ia[0] + ib[0]) + self->axis[i][1] * (ia[1] + ib[1]) + self->axis[i][2] * (ia[2] + ib[2]);
+		self->slack_mass[i] = self->slack_impulse[i] = 0.0f;
+		if (self->slack && inverse_mass > 0.0f)
+		{
+			/* the torque at the end of the step, by how far it turns in it */
+			const gfloat gives = MAX (self->brake[i] + dt * self->firm[i], 1e-4f);
+
+			self->slack_soft[i] = 1.0f / (dt * gives);
+			self->slack_bias[i] = -self->tissue[i] / gives;
+			self->slack_mass[i] = 1.0f / (inverse_mass + self->slack_soft[i]);
+		}
 		self->least[i] = self->most[i][0] * dt;
 		self->largest[i] = self->most[i][1] * dt;
 		if (!(hold > 1e-6f) || !(inverse_mass > 0.0f))
@@ -127,10 +137,21 @@ muscle_solve_velocity (LrgPhysicsConstraint *constraint,
 		gfloat        speed;
 		gfloat        now;
 
-		if (self->mass[i] <= 0.0f)
+		if (self->mass[i] <= 0.0f && self->slack_mass[i] <= 0.0f)
 			continue;
 		speed = axis[0] * (b->angular_velocity[0] - a->angular_velocity[0]) + axis[1] * (b->angular_velocity[1] - a->angular_velocity[1])
 		        + axis[2] * (b->angular_velocity[2] - a->angular_velocity[2]);
+		if (self->slack_mass[i] > 0.0f)
+		{
+			const gfloat more = -self->slack_mass[i] * (speed + self->slack_bias[i] + self->slack_soft[i] * self->slack_impulse[i]);
+
+			muscle_apply (self, a, b, i, more);
+			self->slack_impulse[i] += more;
+			if (self->mass[i] <= 0.0f)
+				continue;
+			speed = axis[0] * (b->angular_velocity[0] - a->angular_velocity[0]) + axis[1] * (b->angular_velocity[1] - a->angular_velocity[1])
+			        + axis[2] * (b->angular_velocity[2] - a->angular_velocity[2]);
+		}
 		now = self->impulse[i] - self->mass[i] * (speed + self->bias[i] + self->soft[i] * self->impulse[i]);
 		now = CLAMP (now, self->least[i], self->largest[i]);
 		muscle_apply (self, a, b, i, now - self->impulse[i]);

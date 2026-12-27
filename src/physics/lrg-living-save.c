@@ -16,7 +16,7 @@
 #include "lrg-dynamics-private.h"
 #include "lrg-living-private.h"
 
-#define MAGIC (0x31564c4cu)    /* "LLV1" */
+#define MAGIC (0x32564c4cu)    /* "LLV2" */
 
 typedef struct
 {
@@ -133,6 +133,11 @@ walk (LrgLivingBody *self,
 	number (s, &self->reaction, 1);
 	number (s, &self->help, 1);
 	number (s, &self->rise_help, 1);
+	number (s, &self->tone_time, 1);
+	number (s, &self->tissue, 1);
+	number (s, &self->sway, 1);
+	WHOLE (self->sway_seed, 0, G_MAXINT);
+	number (s, &self->sway_at[0][0], 4);
 	number (s, &self->rise_lifted, 1);
 	number (s, self->region, LRG_LIVING_N_REGIONS);
 	WHOLE (self->awake, 0, 1);
@@ -153,8 +158,31 @@ walk (LrgLivingBody *self,
 	number (s, &self->landed_high, 1);
 	WHOLE (self->shift, -1, 1);
 	WHOLE (self->swing_dropped, 0, 1);
+	{
+		guint pass = self->legs_pass;
+
+		WHOLE (pass, 0, 0x1ff);
+		WHOLE (self->crossing, 0, 1);
+		number (s, &self->passing, 1);
+		if (s->out == NULL && !s->bad)
+			_living_let_legs_pass (self, pass);
+		{
+			guint i;
+
+			/* on which side of the other each is */
+			for (i = 0; i < 9; i++)
+				number (s, self->leg_touch[i]->normal, 3);
+		}
+	}
 	number (s, &self->shifted, 1);
 	WHOLE (self->swing_calm, 0, 1);
+	WHOLE (self->follow, -1, 1);
+	number (s, &self->follow_time, 1);
+	WHOLE (self->closing, 0, 1);
+	WHOLE (self->again, 0, 1);
+	WHOLE (self->backwards, 0, 1);
+	number (s, &self->hips_turn, 1);
+	number (s, &self->hips_turn_to, 1);
 	number (s, &self->swing_time, 1);
 	number (s, &self->swing_lift, 1);
 	number (s, &self->swing_all, 1);
@@ -167,7 +195,10 @@ walk (LrgLivingBody *self,
 	number (s, self->lean, 2);
 	number (s, self->need, 3);
 	number (s, &self->lost, 1);
+	number (s, &self->sank, 1);
+	number (s, &self->carried, 1);
 	number (s, &self->worry, 1);
+	number (s, &self->arm_way, 1);
 	number (s, &self->crouch, 1);
 	number (s, self->last_fall, 3);
 	number (s, &self->low, 1);
