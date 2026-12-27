@@ -62,6 +62,7 @@ void _lrg_world3d_entity_leaving      (LrgWorld3D   *world,
 void _lrg_world3d_guid_changed        (LrgWorld3D   *world,
                                        LrgEntity3D  *entity,
                                        const gchar  *old_guid);
+void _lrg_world3d_tree_changed        (LrgWorld3D   *world);
 void _lrg_world3d_queue_transform     (LrgWorld3D   *world,
                                        LrgEntity3D  *entity,
                                        gboolean      queue_signal);
@@ -319,6 +320,18 @@ children_with_refs (LrgEntity3DPrivate *priv)
 	return out;
 }
 
+/* An entity, a name or a component came, went or moved: the world forgets what
+ * it found by them.  While a subtree leaves, what is in it has no world any more
+ * but is still found from the root, so the ones above are asked, too. */
+static void
+tree_changed (LrgEntity3DPrivate *priv)
+{
+	while (priv->world == NULL && priv->parent != NULL)
+		priv = get_priv (priv->parent);
+	if (priv->world != NULL)
+		_lrg_world3d_tree_changed (priv->world);
+}
+
 /*
  * leave_world_post_order / join_world_pre_order:
  *
@@ -466,6 +479,7 @@ hierarchy_unlink (LrgEntity3D *parent,
 
 	if (g_ptr_array_find (ppriv->children, child, &index))
 		(void)g_ptr_array_steal_index (ppriv->children, index);
+	tree_changed (ppriv);
 
 	cpriv->parent = NULL;
 	transform_mark_changed (child);
@@ -495,6 +509,7 @@ hierarchy_link (LrgEntity3D *parent,
 		g_ptr_array_add (ppriv->children, child);
 	else
 		g_ptr_array_insert (ppriv->children, index, child);
+	tree_changed (ppriv);
 
 	cpriv->parent = parent;
 	transform_mark_changed (child);
@@ -540,6 +555,7 @@ lrg_entity3d_dispose (GObject *object)
 		get_priv (child)->parent = NULL;
 		g_object_unref (child);
 	}
+	tree_changed (priv);
 
 	G_OBJECT_CLASS (lrg_entity3d_parent_class)->dispose (object);
 }
@@ -928,6 +944,7 @@ lrg_entity3d_set_name (LrgEntity3D *self,
 		return;
 	g_free (priv->name);
 	priv->name = g_strdup (name);
+	tree_changed (priv);
 	g_object_notify_by_pspec (G_OBJECT (self), properties[PROP_NAME]);
 }
 
@@ -1783,6 +1800,7 @@ lrg_entity3d_set_sibling_index (LrgEntity3D *self,
 
 	(void)g_ptr_array_steal_index (siblings, current);
 	g_ptr_array_insert (siblings, (gint)index, self);
+	tree_changed (get_priv (priv->parent));
 }
 
 LrgEntity3D *
@@ -1937,6 +1955,7 @@ lrg_entity3d_add_component (LrgEntity3D  *self,
 
 	priv = get_priv (self);
 	g_ptr_array_add (priv->components, g_object_ref (component));
+	tree_changed (priv);
 	_lrg_component_set_entity (component, self);
 
 	klass = LRG_COMPONENT_GET_CLASS (component);
@@ -1976,6 +1995,7 @@ lrg_entity3d_remove_component (LrgEntity3D  *self,
 
 	/* The stolen reference keeps the component alive during emission. */
 	(void)g_ptr_array_steal_index (priv->components, index);
+	tree_changed (priv);
 	g_signal_emit (self, signals[SIGNAL_COMPONENT_REMOVED], 0, component);
 	g_object_unref (component);
 	g_object_unref (component);

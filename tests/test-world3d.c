@@ -1912,6 +1912,93 @@ test_world3d_bad_frame_times (void)
 	}
 }
 
+/* What is found by walking the tree, as it was before the world remembered. */
+static void
+w3_walk (LrgEntity3D *entity,
+         GPtrArray   *out)
+{
+	g_autoptr(GPtrArray) own = lrg_entity3d_get_components_of_type (entity, TEST_TYPE_W3_COMPONENT);
+	guint                i;
+
+	for (i = 0; i < own->len; i++)
+		g_ptr_array_add (out, g_ptr_array_index (own, i));
+	for (i = 0; i < lrg_entity3d_get_n_children (entity); i++)
+		w3_walk (lrg_entity3d_get_child (entity, i), out);
+}
+
+/* However a level changes, a world finds what is there, and nothing that is not: names
+ * and components after 20 000 random changes, each asked for before and after. */
+static void
+test_world_remembers (void)
+{
+	static const gchar *const names[] = { "a", "b", "c", "d", "e", "none" };
+	g_autoptr(GRand)      rand = g_rand_new_with_seed (43);
+	g_autoptr(LrgWorld3D) world = lrg_world3d_new ();
+	g_autoptr(GPtrArray)  all = g_ptr_array_new_with_free_func (g_object_unref);
+	LrgEntity3D          *root = lrg_world3d_get_root (world);
+	guint                 round;
+	guint                 i;
+
+	for (i = 0; i < 24; i++)
+	{
+		LrgEntity3D *entity = lrg_entity3d_new_with_name (names[g_rand_int_range (rand, 0, 5)]);
+
+		g_ptr_array_add (all, entity);
+		lrg_world3d_add_entity (world, entity);
+	}
+	for (round = 0; round < 20000; round++)
+	{
+		LrgEntity3D          *is = g_ptr_array_index (all, g_rand_int_range (rand, 0, (gint32) all->len));
+		LrgEntity3D          *other = g_ptr_array_index (all, g_rand_int_range (rand, 0, (gint32) all->len));
+		LrgComponent         *has = lrg_entity3d_get_component (is, TEST_TYPE_W3_COMPONENT);
+		g_autoptr(GPtrArray)  found = NULL;
+		g_autoptr(GPtrArray)  walked = g_ptr_array_new ();
+		g_autofree gchar     *path = NULL;
+
+		switch (g_rand_int_range (rand, 0, 7))
+		{
+		case 0:
+			lrg_entity3d_set_name (is, names[g_rand_int_range (rand, 0, 5)]);
+			break;
+		case 1:
+			if (is != other && !lrg_entity3d_is_ancestor_of (is, other))
+				(void) lrg_entity3d_set_parent (is, lrg_entity3d_get_world (other) == world ? other : root, FALSE);
+			break;
+		case 2:
+			if (lrg_entity3d_get_world (is) == world)
+				(void) lrg_world3d_remove_entity (world, is);
+			break;
+		case 3:
+			if (lrg_entity3d_get_world (is) == NULL && lrg_entity3d_get_parent (is) == NULL)
+				lrg_world3d_add_entity (world, is);
+			break;
+		case 4:
+			if (lrg_entity3d_get_parent (is) != NULL)
+				lrg_entity3d_set_sibling_index (is, (guint) g_rand_int_range (rand, 0, 6));
+			break;
+		default:
+			if (has != NULL)
+				(void) lrg_entity3d_remove_component (is, has);
+			else
+			{
+				g_autoptr(LrgComponent) made = g_object_new (TEST_TYPE_W3_COMPONENT, NULL);
+
+				(void) lrg_entity3d_add_component (is, made);
+			}
+			break;
+		}
+		for (i = 0; i < G_N_ELEMENTS (names); i++)
+			g_assert_true (lrg_world3d_find_by_name (world, names[i]) == lrg_entity3d_find_child (root, names[i], TRUE));
+		path = g_strdup_printf ("%s/%s", names[g_rand_int_range (rand, 0, 5)], names[g_rand_int_range (rand, 0, 5)]);
+		g_assert_true (lrg_world3d_find_by_path (world, path) == lrg_entity3d_find_by_path (root, path));
+		found = lrg_world3d_get_components_of_type (world, TEST_TYPE_W3_COMPONENT);
+		w3_walk (root, walked);
+		g_assert_cmpmem (found->pdata, found->len * sizeof (gpointer), walked->pdata, walked->len * sizeof (gpointer));
+		/* the list is the caller's: what he does with it stays with him */
+		g_ptr_array_set_size (found, 0);
+	}
+}
+
 int
 main (int   argc,
       char *argv[])
@@ -1919,6 +2006,7 @@ main (int   argc,
     g_test_init (&argc, &argv, NULL);
 
     /* BoundingBox3D tests */
+    g_test_add_func ("/world3d/remembers", test_world_remembers);
     g_test_add_func ("/world3d/bounding-box3d/new", test_bounding_box3d_new);
     g_test_add_func ("/world3d/bounding-box3d/from-center", test_bounding_box3d_from_center);
     g_test_add_func ("/world3d/bounding-box3d/contains-point", test_bounding_box3d_contains_point);

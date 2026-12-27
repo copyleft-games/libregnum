@@ -3517,6 +3517,123 @@ voxel_stream_frame (gpointer state,
 	st->sink += stats.loaded;
 }
 
+/* --------------------------------------------------------------------------
+ * power: a building of 20 floors as a level (0.42), one fixed step a frame
+ *   power-idle     561 electric parts and 40 blocks of logic; nothing is switched
+ *   power-switch   the same, with a lamp switched each frame
+ *   machines       40 motors that drive 80 shafts over 80 belts
+ * -------------------------------------------------------------------------- */
+
+#define POWER_FLOORS (20u)
+#define POWER_LAMPS  (8u)
+
+typedef struct
+{
+	LrgWorld3D               *world;
+	LrgLevel                 *level;
+	LrgElectricPartComponent *lamp;
+} PowerBenchState;
+
+/* a level from its text; without one the bench cannot go on */
+static PowerBenchState *
+power_bench_load (const gchar *text)
+{
+	g_autoptr(LrgLevelSerializer) serializer = lrg_level_serializer_new ();
+	g_autoptr(GError)             error = NULL;
+	PowerBenchState              *st = g_new0 (PowerBenchState, 1);
+	guint                         i;
+
+	st->world = lrg_world3d_new ();
+	if (!lrg_engine_startup (lrg_engine_get_default (), &error) ||
+	    (st->level = lrg_level_serializer_load_from_data (serializer, text, -1, &error)) == NULL ||
+	    !lrg_level_instantiate_3d (st->level, st->world, NULL, &error))
+		g_error ("power: %s", error->message);
+	/* the first steps join the parts and put them in order */
+	for (i = 0; i < 120; i++)
+		lrg_world3d_step (st->world, 1.0f / 60.0f);
+	return st;
+}
+
+/* for each floor: a residual device, a breaker and a cable, and eight times a cable, a switch and a lamp */
+static gpointer
+power_setup (void)
+{
+	g_autoptr(GString) text = g_string_new ("type: level\nname: tower\nnodes:\n"
+		"- {name: Electric, components: [{type: electric3d}]}\n"
+		"- {name: Grid, components: [{type: power-source3d, props: {volts: 230, ohms: 0.02}}]}\n");
+	PowerBenchState   *st;
+	guint              f;
+	guint              i;
+
+	for (f = 0; f < POWER_FLOORS; f++)
+	{
+		g_string_append_printf (text,
+			"- {name: Guard %u, transform: {location: [0, %u, 0]}, components: [{type: breaker3d, props: {kind: residual, from: Grid}}]}\n"
+			"- {name: Breaker %u, transform: {location: [0, %u, 1]}, components: [{type: breaker3d, props: {from: Guard %u, amps: 16}}]}\n"
+			"- {name: Riser %u, transform: {location: [1, %u, 1]}, components: [{type: wire3d, props: {from: Breaker %u, to: Socket %u, area: 2.5}}]}\n"
+			"- {name: Socket %u, transform: {location: [4, %u, 1]}, components: [{type: socket3d}]}\n"
+			"- {name: Button %u, components: [{type: control3d, props: {kind: input, value: 1}}]}\n"
+			"- {name: Hold %u, components: [{type: control3d, props: {kind: delay, inputs: Button %u, seconds: 0, seconds-off: 60}}]}\n",
+			f, 3 * f, f, 3 * f, f, f, 3 * f, f, f, f, 3 * f, f, f, f);
+		for (i = 0; i < POWER_LAMPS; i++)
+			g_string_append_printf (text,
+				"- {name: Line %u-%u, components: [{type: wire3d, props: {from: Socket %u, to: Switch %u-%u, area: 1.5}}]}\n"
+				"- {name: Switch %u-%u, transform: {location: [%u, %u, 2]}, components: [{type: switch3d, props: {control: Hold %u}}]}\n"
+				"- {name: Lamp %u-%u, transform: {location: [%u, %u, 3]}, components: [{type: appliance3d, props: {kind: lamp, watts: 60, from: Switch %u-%u}}]}\n",
+				f, i, f, f, i, f, i, 5 + i, 3 * f, f, f, i, 5 + i, 3 * f + 2, f, i);
+	}
+	st = power_bench_load (text->str);
+	st->lamp = LRG_ELECTRIC_PART_COMPONENT (lrg_entity3d_get_component (lrg_world3d_find_by_name (st->world, "Lamp 10-4"), LRG_TYPE_ELECTRIC_PART_COMPONENT));
+	return st;
+}
+
+static gpointer
+machines_setup (void)
+{
+	g_autoptr(GString) text = g_string_new ("type: level\nname: mill\nnodes:\n"
+		"- {name: Electric, components: [{type: electric3d}]}\n- {name: Machine, components: [{type: machine3d}]}\n"
+		"- {name: Grid, components: [{type: power-source3d, props: {volts: 230, ohms: 0.01}}]}\n");
+	guint              i;
+
+	for (i = 0; i < 40; i++)
+		g_string_append_printf (text,
+			"- {name: Motor %u, components: [{type: motor3d, props: {watts: 1100, rpm: 1450, from: Grid}}, {type: shaft3d, props: {inertia: 0.01}}]}\n"
+			"- {name: Line %u, components: [{type: shaft3d, props: {inertia: 0.5}}]}\n"
+			"- {name: Saw %u, components: [{type: shaft3d, props: {inertia: 0.05, load: 2}}]}\n"
+			"- {name: Belt %u, components: [{type: gearbox3d, props: {kind: belt, from: Motor %u, to: Line %u, ratio: 0.25, most: 30}}]}\n"
+			"- {name: Strap %u, components: [{type: gearbox3d, props: {kind: belt, from: Line %u, to: Saw %u, ratio: 4, most: 40}}]}\n",
+			i, i, i, i, i, i, i, i, i);
+	return power_bench_load (text->str);
+}
+
+static void
+power_idle_frame (gpointer state,
+                  guint    frame_index)
+{
+	(void) frame_index;
+	lrg_world3d_step (((PowerBenchState *) state)->world, 1.0f / 60.0f);
+}
+
+static void
+power_switch_frame (gpointer state,
+                    guint    frame_index)
+{
+	PowerBenchState *st = state;
+
+	(void) lrg_electric_part_component_set_closed (st->lamp, (frame_index & 1u) != 0);
+	lrg_world3d_step (st->world, 1.0f / 60.0f);
+}
+
+static void
+power_teardown (gpointer state)
+{
+	PowerBenchState *st = state;
+
+	g_object_unref (st->world);
+	g_object_unref (st->level);
+	g_free (st);
+}
+
 /* ==========================================================================
  * Driver
  * ========================================================================== */
@@ -4034,6 +4151,12 @@ static const BenchScenario scenarios[] = {
 	  ears_binaural_setup, ears_frame, ears_teardown },
 	{ "ears-binaural-64", "ears-binaural with 64 filters",
 	  ears_binaural_64_setup, ears_frame, ears_teardown },
+	{ "power-idle", "a level of a tower with 561 electric parts and 40 blocks of logic, one step a frame",
+	  power_setup, power_idle_frame, power_teardown },
+	{ "power-switch", "power-idle with a lamp switched each frame",
+	  power_setup, power_switch_frame, power_teardown },
+	{ "machines", "a level of 40 motors that drive 80 shafts over 80 belts, one step a frame",
+	  machines_setup, power_idle_frame, power_teardown },
 	{ "music-ogg", "3 ms frames, a streamed Vorbis track (LrgMusicTrack)",
 	  music_ogg_setup, music_frame, music_teardown },
 	{ "music-mp3", "3 ms frames, a streamed MP3 track (LrgMusicTrack)",

@@ -16,6 +16,27 @@
 
 The annotated git tag is the release. This page is the human notes. =ROADMAP.md= is the same history in milestone order. Nothing here renames or removes a 0.8 symbol.
 
+** 0.42.0
+:PROPERTIES:
+:CUSTOM_ID: changelog-0-42-0
+:END:
+The second track of the [[file:epics/living-world.org][Living World epic]]. Without an =electric3d= or a =machine3d= in a level nothing of it runs.
+
+- *Electricity in a level* ([[file:guides/wiring-a-building.org][guide]], [[file:guides/power-recipes.org][recipes]], [[file:modules/electric/index.org][reference]]): sources, batteries, transformers, switches, cables, and boxes from =.rcircuit= files. A part says by name what feeds it. Volts, amperes and heat are reckoned; alternating current without its phase.
+- *Protection* ([[file:modules/electric/protection.org][page]]): fuses, breakers with curves B, C and D, and residual-current devices, by the times of their standards.
+- *Things that need current* ([[file:modules/electric/appliances.org][page]]): an =appliance3d= beside a lamp, a fan, a heater, a pump, a kettle or a motorised joint drives it by the volts it has. =LrgPowered= does it for a component of one's own.
+- *What goes wrong* ([[file:modules/electric/faults.org][page]]): cables age, melt, burn and short; axes, bullets, blasts and falling walls cut them; sparks light gas and fire.
+- *Water and people* ([[file:modules/electric/water-and-shock.org][page]]): current spreads in water by how well it conducts, wet things leak, and =shock3d= does to somebody what the zones of IEC 479 say.
+- *Control logic* ([[file:modules/electric/control.org][page]]): buttons, gates, latches, timers and counters, sensors for light, heat, water, motion, weight and pressure, and the meter of any part as an input.
+- *Machines* ([[file:modules/machine/index.org][reference]]): shafts, gears, belts that slip, clutches, freewheels, differentials and winches; motors that feel their load and are generators when they are driven; how a motor sounds.
+- *Editor* ([[file:editor/power.org][page]]): the Power panel with a meter, colours on cables, a tool that lays them, and a check that finds what is wrong; =lrgeditorctl power=, =power.*= over IPC, =power_*= for MCP.
+- *Changed: a =material:= block with an =emission:= glows*. Its colour was read and never drawn, so levels that have one look brighter there now, and a =lamp3d= rules such a glow as it does others.
+- *Fix*: an editor app that is closed frees its window, its panels and its editor.
+- *Faster*: =lrg_world3d_find_by_name()=, =find_by_path()= and =get_components_of_type()= remember what they found until the level changes; air, liquids and many others ask in every step.
+- *Fix*: a static mesh that a =lamp3d= rules no longer has the whole static batch built anew each time the lamp goes on or off.
+- *Fix*: =lrgeditorctl= finds an editor that is busy for a moment.
+- Benches =power-idle=, =power-switch= and =machines=. Examples: =power-house=, =workshop-machines=.
+
 ** 0.41.0
 :PROPERTIES:
 :CUSTOM_ID: changelog-0-41-0

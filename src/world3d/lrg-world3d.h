@@ -785,6 +785,9 @@ GPtrArray * lrg_world3d_find_with_component (LrgWorld3D *self,
  * @self: an #LrgWorld3D
  * @component_type: a #GType deriving from #LrgComponent
  *
+ * Quick to ask for in every step: the world remembers the answer until an
+ * entity or a component comes, goes or moves, or a name changes.
+ *
  * Returns: (transfer container) (element-type LrgComponent): every
  *   component of @component_type in the world, in hierarchy order
  */

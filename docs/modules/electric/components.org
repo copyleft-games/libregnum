@@ -150,6 +150,21 @@ A part of one's own derives from =LrgElectricPartComponent=: =describe= fills in
 :END:
 =electric3d= is an =LrgSaveable= with the switches, charges, temperatures and connections of all parts by name. A loaded game takes effect in the first step after it. What is only in the save or only in the level stays as the level has it, and a warning names it. It is an =LrgSimStateful= too: rollback and replays register the =electric3d= and none of its parts, and the levels on both sides have to have the same parts.
 
+** Cost
+:PROPERTIES:
+:CUSTOM_ID: electric-components-cost
+:END:
+A tower of 20 floors with 561 electric parts, 180 of them cables, and 40 blocks of logic, in the release build on one core (=lrg-bench -s power-idle=, =-s power-switch=):
+
+| Step of the whole level                  | median  |
+|------------------------------------------+---------|
+| nothing is switched                      | 0.6 ms  |
+| a lamp is switched in every single step  | 1.1 ms  |
+
+- The [[file:circuit.org::#circuit-cost][circuit]] itself costs next to nothing while nothing changes. What is left is looking at each part: is it on, where does its cable go, how warm is it.
+- A switch costs more than one solution: a filament warms up over some steps, and each time its resistance is another.
+- All that hang on one source without a =transformer3d= between them are one island. Two buildings behind transformers of their own are solved apart.
+
 ** Limits
 :PROPERTIES:
 :CUSTOM_ID: electric-components-limits

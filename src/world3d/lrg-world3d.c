@@ -49,6 +49,7 @@ void _lrg_world3d_guid_changed    (LrgWorld3D  *world,
 void _lrg_world3d_queue_transform (LrgWorld3D  *world,
                                    LrgEntity3D *entity,
                                    gboolean     queue_signal);
+void _lrg_world3d_tree_changed    (LrgWorld3D  *world);
 
 /* ==========================================================================
  * Enum / flags GTypes
@@ -807,6 +808,11 @@ struct _LrgWorld3D
 	guint        entity_count;
 	GHashTable  *guid_map;         /* gchar* (owned) -> LrgEntity3D* */
 
+	/* What was asked for since the tree last changed */
+	GHashTable  *by_name;          /* gchar* (owned) -> LrgEntity3D* or NULL */
+	GHashTable  *by_path;          /* the same for paths */
+	GHashTable  *by_type;          /* GType -> GPtrArray of LrgComponent* */
+
 	/* Spatial index */
 	LrgOctree   *octree;
 	GHashTable  *spatial;          /* LrgEntity3D* -> SpatialRec* */
@@ -1117,6 +1123,8 @@ lrg_world3d_dispose (GObject *object)
 		g_clear_object (&self->root);
 	}
 
+	_lrg_world3d_tree_changed (self);
+
 	if (self->transform_queue != NULL)
 		g_ptr_array_set_size (self->transform_queue, 0);
 	if (self->cameras != NULL)
@@ -1147,6 +1155,9 @@ lrg_world3d_finalize (GObject *object)
 	self = LRG_WORLD3D (object);
 
 	g_clear_pointer (&self->guid_map, g_hash_table_unref);
+	g_clear_pointer (&self->by_name, g_hash_table_unref);
+	g_clear_pointer (&self->by_path, g_hash_table_unref);
+	g_clear_pointer (&self->by_type, g_hash_table_unref);
 	g_clear_pointer (&self->spatial, g_hash_table_unref);
 	g_clear_pointer (&self->spatial_dirty, g_hash_table_unref);
 	g_clear_pointer (&self->transform_queue, g_ptr_array_unref);
@@ -1419,6 +1430,9 @@ lrg_world3d_init (LrgWorld3D *self)
 	g_autoptr(LrgBoundingBox3D) bounds = NULL;
 
 	self->guid_map = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+	self->by_name = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+	self->by_path = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+	self->by_type = g_hash_table_new_full (g_direct_hash, g_direct_equal, NULL, (GDestroyNotify) g_ptr_array_unref);
 	self->spatial = g_hash_table_new_full (g_direct_hash, g_direct_equal, NULL, g_free);
 	self->spatial_dirty = g_hash_table_new (g_direct_hash, g_direct_equal);
 	self->transform_queue = g_ptr_array_new_with_free_func (g_object_unref);
@@ -1514,13 +1528,51 @@ lrg_world3d_find_by_guid (LrgWorld3D  *self,
 	return (LrgEntity3D *)g_hash_table_lookup (self->guid_map, guid);
 }
 
+/* What a level asks each step it asks by the same few names; what makes new ones
+ * all the time shall not fill the memory. */
+#define MOST_REMEMBERED (4096)
+
+static LrgEntity3D *
+remember (GHashTable  *what,
+          const gchar *text,
+          LrgEntity3D *found)
+{
+	if (g_hash_table_size (what) >= MOST_REMEMBERED)
+		g_hash_table_remove_all (what);
+	g_hash_table_insert (what, g_strdup (text), found);
+	return found;
+}
+
+/*
+ * _lrg_world3d_tree_changed:
+ *
+ * Called by the entities of this world after each change of who is where, of
+ * a name or of a component: what was found before may not be there any more.
+ */
+void
+_lrg_world3d_tree_changed (LrgWorld3D *self)
+{
+	if (g_hash_table_size (self->by_name) > 0)
+		g_hash_table_remove_all (self->by_name);
+	if (g_hash_table_size (self->by_path) > 0)
+		g_hash_table_remove_all (self->by_path);
+	if (g_hash_table_size (self->by_type) > 0)
+		g_hash_table_remove_all (self->by_type);
+}
+
 LrgEntity3D *
 lrg_world3d_find_by_name (LrgWorld3D  *self,
                           const gchar *name)
 {
 	g_return_val_if_fail (LRG_IS_WORLD3D (self), NULL);
 	g_return_val_if_fail (name != NULL, NULL);
-	return lrg_entity3d_find_child (self->root, name, TRUE);
+	{
+		gpointer found;
+
+		if (g_hash_table_lookup_extended (self->by_name, name, NULL, &found))
+			return found;
+		return remember (self->by_name, name, lrg_entity3d_find_child (self->root, name, TRUE));
+	}
 }
 
 LrgEntity3D *
@@ -1529,7 +1581,13 @@ lrg_world3d_find_by_path (LrgWorld3D  *self,
 {
 	g_return_val_if_fail (LRG_IS_WORLD3D (self), NULL);
 	g_return_val_if_fail (path != NULL, NULL);
-	return lrg_entity3d_find_by_path (self->root, path);
+	{
+		gpointer found;
+
+		if (g_hash_table_lookup_extended (self->by_path, path, NULL, &found))
+			return found;
+		return remember (self->by_path, path, lrg_entity3d_find_by_path (self->root, path));
+	}
 }
 
 /* Collector state for the tree walks below. */
@@ -1622,12 +1680,18 @@ lrg_world3d_get_components_of_type (LrgWorld3D *self,
 
 	g_return_val_if_fail (LRG_IS_WORLD3D (self), NULL);
 
-	c.out = g_ptr_array_new ();
-	c.tag = NULL;
-	c.type = component_type;
-	c.root = self->root;
-	lrg_entity3d_foreach (self->root, collect_components, &c);
-	return c.out;
+	c.out = g_hash_table_lookup (self->by_type, GSIZE_TO_POINTER (component_type));
+	if (c.out == NULL)
+	{
+		c.out = g_ptr_array_new ();
+		c.tag = NULL;
+		c.type = component_type;
+		c.root = self->root;
+		lrg_entity3d_foreach (self->root, collect_components, &c);
+		g_hash_table_insert (self->by_type, GSIZE_TO_POINTER (component_type), c.out);
+	}
+	/* the caller may do with its list as it likes */
+	return g_ptr_array_copy (c.out, NULL, NULL);
 }
 
 /* --------------------------------------------------------------------------

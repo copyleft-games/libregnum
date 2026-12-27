@@ -59,6 +59,8 @@ bench/build/release/bench/lrg-bench -l           # list scenarios
 | =voxel-generate= | 4 voxel chunks of noise terrain generated a frame |
 | =voxel-light=   | a lamp placed and removed a frame in 32 lit voxel chunks, relit to idle |
 | =voxel-stream=  | a streamed voxel world (radius 6, worker threads) following a viewer walking 2 voxels a frame: the main thread's share |
+| =power-idle=, =power-switch= | a level of a tower with 561 electric parts and 40 blocks of logic, one step a frame; nothing switched, or a lamp each frame (see [[file:modules/electric/components.org::#electric-components-cost][its cost]]) |
+| =machines= | a level of 40 motors that drive 80 shafts over 80 belts, one step a frame |
 | =fracture-build= | a 40-chunk box fracture built a frame, a new seed each (see [[file:modules/destruction/performance.org][destruction performance]]) |
 | =stress-solve= | a 72x72 slab stress graph (5184 nodes, 10224 bonds) solved a frame |
 | =debris-500= | a pile of 500 debris spheres settling: a dynamics step and the debris update a frame |
