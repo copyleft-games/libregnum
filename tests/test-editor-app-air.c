@@ -1271,6 +1271,7 @@ test_heads (EditorAppFixture *f,
 {
 	g_autoptr(JsonNode)     keep = NULL;
 	g_autoptr(LrgDebugDraw) draw = lrg_debug_draw_new ();
+	g_autofree gchar       *second = NULL;
 	LrgEditorAirPanel      *panel;
 	JsonObject             *o;
 	JsonArray              *a;
@@ -1294,6 +1295,17 @@ test_heads (EditorAppFixture *f,
 	}
 	g_assert_cmpstr (json_object_get_string_member (o, "listening"), ==, "game");
 	g_assert_false (json_object_get_boolean_member (o, "mono"));
+	second = g_strdup (json_object_get_string_member (json_array_get_object_element (a, 1), "head"));
+
+	/* a level without air has no parts to draw, but its ways end at a head */
+	panel = lrg_editor_air_panel_find (f->app);
+	(void) ask (f, "{'id':8,'method':'air.show','params':{'overlay':['parts']}}", &keep);
+	g_assert_cmpuint (lrg_editor_air_panel_record_overlay (panel, draw), ==, 0);
+	(void) ask (f, "{'id':9,'method':'air.show','params':{'overlay':['ways']}}", &keep);
+	with = lrg_editor_air_panel_record_overlay (panel, draw);
+	lrg_node_set_visible (node (f, "Ear"), FALSE);
+	g_assert_cmpuint (lrg_editor_air_panel_record_overlay (panel, draw), <=, with - 4);
+	lrg_node_set_visible (node (f, "Ear"), TRUE);
 
 	efx_ipc_ok (f, "{'id':3,'method':'air.breathe'}");
 	/* the choice, as the inspector makes it, and one step back */
@@ -1309,8 +1321,7 @@ test_heads (EditorAppFixture *f,
 		name = lrg_node_get_name (air);
 		{
 			g_autofree gchar *ears = g_strdup_printf ("{'id':6,'method':'component.set','params':{'node':'%s','key':'ears','value':'binaural'}}", name);
-			g_autofree gchar *head = g_strdup_printf ("{'id':7,'method':'component.set','params':{'node':'%s','key':'head','value':'%s'}}", name,
-			                                          json_object_get_string_member (json_array_get_object_element (a, 1), "head"));
+			g_autofree gchar *head = g_strdup_printf ("{'id':7,'method':'component.set','params':{'node':'%s','key':'head','value':'%s'}}", name, second);
 
 			efx_ipc_ok (f, ears);
 			efx_ipc_ok (f, head);
@@ -1323,7 +1334,6 @@ test_heads (EditorAppFixture *f,
 
 	/* a head is drawn where the level is heard from, larger when it is selected */
 	(void) ask (f, "{'id':4,'method':'air.show','params':{'overlay':['parts']}}", &keep);
-	panel = lrg_editor_air_panel_find (f->app);
 	lrg_editor_select (f->editor, node (f, "Radio"), FALSE);
 	with = lrg_editor_air_panel_record_overlay (panel, draw);
 	lrg_editor_select (f->editor, node (f, "Ear"), FALSE);

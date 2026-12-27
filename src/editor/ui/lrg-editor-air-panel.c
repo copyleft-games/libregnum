@@ -1257,6 +1257,7 @@ typedef struct
 {
 	LrgDebugDraw       *draw;
 	LrgEditorSelection *selection;
+	gboolean            parts;          /* FALSE: only where the level is heard from */
 } Drawing;
 
 /* Not by lrg_node_foreach(), which can end but not leave out what is below a node
@@ -1270,7 +1271,7 @@ draw_node (LrgNode       *node,
 
 	if (!lrg_node_get_visible (node))
 		return;
-	if (editor_air_is_part (node) || lrg_node_find_component (node, "audio-listener") != NULL)
+	if ((to->parts && editor_air_is_part (node)) || lrg_node_find_component (node, "audio-listener") != NULL)
 		editor_air_draw_node (node, to->draw, to->selection != NULL && lrg_editor_selection_contains (to->selection, node));
 	for (i = 0; children != NULL && i < children->len; i++)
 		draw_node (g_ptr_array_index (children, i), to);
@@ -1497,6 +1498,8 @@ guint
 lrg_editor_air_panel_record_overlay (LrgEditorAirPanel *self,
                                      LrgDebugDraw      *draw)
 {
+	gboolean parts;
+
 	g_return_val_if_fail (LRG_IS_EDITOR_AIR_PANEL (self), 0);
 	g_return_val_if_fail (LRG_IS_DEBUG_DRAW (draw), 0);
 
@@ -1506,9 +1509,10 @@ lrg_editor_air_panel_record_overlay (LrgEditorAirPanel *self,
 	lrg_debug_draw_push (draw);
 	lrg_debug_draw_set_depth_test (draw, FALSE);
 	/* while the level plays things are where the game has them */
-	if ((self->overlay & LRG_EDITOR_AIR_OVERLAY_PARTS) && playing_world (self) == NULL && has_parts (self))
+	parts = (self->overlay & LRG_EDITOR_AIR_OVERLAY_PARTS) && has_parts (self);
+	if ((parts || (self->overlay & LRG_EDITOR_AIR_OVERLAY_WAYS)) && playing_world (self) == NULL)
 	{
-		const Drawing to = { draw, lrg_editor_get_selection (editor_of (self)) };
+		const Drawing to = { draw, lrg_editor_get_selection (editor_of (self)), parts };
 
 		draw_node (lrg_level_get_root (lrg_editor_get_level (editor_of (self))), &to);
 	}

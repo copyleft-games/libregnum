@@ -53,9 +53,13 @@ When a level has changed and been still for a moment, and the panel or a selecte
 
 The chips under the pages draw into the viewport: *Parts* (what each air node does), *Rooms*, *Openings*, *Walls* (the cells that are solid), *Ways* (the ways of sounds). Handles of the parts are there while the viewport shows gizmos.
 
-*Where it is heard from* is the entity with an =audio-listener=, else the camera of the viewport. With *Parts* it is drawn as a head: the arrow is where it looks, blue is its left ear and green its right one. Turn it and the sides in the list turn with it.
+*Where it is heard from* is the entity with an =audio-listener=, else the camera of the viewport. With *Ways*, and with *Parts* in a level that has air, it is drawn as a head: the arrow is where it looks, blue is its left ear and green its right one. Turn it and the sides in the list turn with it.
 
 *Ears* and *Whose ears* are in the inspector, on the =air3d= (or =air-sound3d=) of the level. With /binaural/ ears a sound is also above, below and behind, for headphones ([[file:../modules/audio/binaural.org][Binaural sound]]); the second list has the heads that are installed. What the player chooses counts more than either. *Add > Air > Head with a Headset* makes an entity that follows a headset and hears.
+
+[[file:images/air-ears.png]]
+
+/The listener from above. The radio in the next room comes through the door, to the left and a little behind./
 
 [[file:images/air-sounds.png]]
 
