@@ -1433,6 +1433,8 @@ m_time (LrgEditorServer  *server,
 			(void) set_of_life (self, "day-length", day);
 		lrg_editor_end_group (editor_of (self));
 		self->hour = -1.0;
+		/* each of these edits put a new description in the place of the old one */
+		desc = g_ptr_array_index (lrg_node_get_components (node), component);
 		json_object_set_double_member (o, "hour", editor_air_number (desc, "hour"));
 		json_object_set_double_member (o, "day_length", editor_air_number (desc, "day-length"));
 		json_object_set_boolean_member (o, "playing", FALSE);

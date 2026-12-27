@@ -1,0 +1,117 @@
+# valley.rlevel - examples/wild-valley.c
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# An evening in a valley.  Eight deer graze by a brook, two hungry wolves come out of the
+# wood 150 m away, and a wind goes from them to the deer.  Beyond the hills live more of
+# both, as numbers.  Nothing here says what happens.
+type: level
+name: wild-valley
+default_view: 3d
+environment:
+  sky: {source: equirect, path: ../photoreal-game/evening.backdrop.yaml}
+  ibl: {enabled: true, resolution: 256}
+  ambient: {color: [0.40, 0.43, 0.48], intensity: 1.0}
+  fog: {enabled: true, type: exponential, color: [0.66, 0.68, 0.70, 0.96], density: 0.0009, sky: 0.9}
+  render_quality: {level: high, exposure_compensation: 0.35, dynamic_resolution: false}
+nodes:
+  # the picture of the sky gives it its direction and colour
+  - name: Sun
+    visual: {kind: light, params: {light_type: directional, cast_shadows: true, intensity: 1.0}}
+  - name: Land
+    components:
+      - {type: landscape3d, props: {landscape-path: valley.landscape.yaml, cloud-cover: 0.4, cloud-shadow: 0.4, wind: "0 0 3"}}
+  # 86400: a day takes a day, so that the light stays right
+  - name: Life
+    components:
+      - {type: life3d, props: {date: "2026-09-14", hour: 18.2, day-length: 86400, seed: 3, wind: "0 3", eyes: Herd, bodies: "deer; wolf"}}
+  - {name: Herd}
+
+  # what there is to eat and drink
+  - name: Meadow
+    transform: {location: [2, 0, 4]}
+    components:
+      - {type: place3d, props: {kind: grass, radius: 14, seats: 0, amount: 400, most: 900, grows: 40}}
+  - name: Upper Meadow
+    transform: {location: [40, 0, 90]}
+    components:
+      - {type: place3d, props: {kind: grass, radius: 25, seats: 0, amount: 900, most: 2000, grows: 90}}
+  - name: Ford
+    transform: {location: [-27, 0, 2]}
+    components:
+      - {type: place3d, props: {kind: water, radius: 5, seats: 0}}
+
+  # the herd
+  - name: Bella
+    transform: {location: [4.5, 0, 2.0], rotation: [0, -1.64, 0]}
+    components:
+      - {type: creature3d, props: {species: deer, facing: 90}}
+      - {type: gait3d}
+      - {type: person3d, props: {person-path: deer, wait: false, body-mass: 60}}
+  - name: Fern
+    transform: {location: [-0.8, 0, 4.1], rotation: [0, -2.46, 0]}
+    components:
+      - {type: creature3d, props: {species: deer, facing: 90}}
+      - {type: gait3d}
+      - {type: person3d, props: {person-path: deer, wait: false, body-mass: 60}}
+  - name: Hazel
+    transform: {location: [2.5, 0, -2.1], rotation: [0, -0.64, 0]}
+    components:
+      - {type: creature3d, props: {species: deer, facing: 90}}
+      - {type: gait3d}
+      - {type: person3d, props: {person-path: deer, wait: false, body-mass: 60}}
+  - name: Moss
+    transform: {location: [6.0, 0, 6.2], rotation: [0, -2.14, 0]}
+    components:
+      - {type: creature3d, props: {species: deer, facing: 90}}
+      - {type: gait3d}
+      - {type: person3d, props: {person-path: deer, wait: false, body-mass: 60}}
+  - name: Birch
+    transform: {location: [-5.8, 0, 0.9], rotation: [0, -2.69, 0]}
+    components:
+      - {type: creature3d, props: {species: deer, facing: 90}}
+      - {type: gait3d}
+      - {type: person3d, props: {person-path: deer, wait: false, body-mass: 60}}
+  - name: Clover
+    transform: {location: [9.8, 0, -2.0], rotation: [0, -0.61, 0]}
+    components:
+      - {type: creature3d, props: {species: deer, facing: 90}}
+      - {type: gait3d}
+      - {type: person3d, props: {person-path: deer, wait: false, body-mass: 60}}
+  - name: Juniper
+    transform: {location: [-0.8, 0, 10.2], rotation: [0, 2.59, 0]}
+    components:
+      - {type: creature3d, props: {species: deer, facing: 90}}
+      - {type: gait3d}
+      - {type: person3d, props: {person-path: deer, wait: false, body-mass: 60}}
+  - name: Sorrel
+    transform: {location: [-3.5, 0, -6.5], rotation: [0, 1.86, 0]}
+    components:
+      - {type: creature3d, props: {species: deer, facing: 90}}
+      - {type: gait3d}
+      - {type: person3d, props: {person-path: deer, wait: false, body-mass: 60}}
+
+  # and who is after it
+  - name: Akela
+    transform: {location: [6, 0, -150]}
+    components:
+      - {type: creature3d, props: {species: wolf, facing: 90}}
+      - {type: gait3d}
+      - {type: person3d, props: {person-path: wolf, wait: false, body-mass: 40}}
+  - name: Grey
+    transform: {location: [12, 0, -154]}
+    components:
+      - {type: creature3d, props: {species: wolf, facing: 90}}
+      - {type: gait3d}
+      - {type: person3d, props: {person-path: wolf, wait: false, body-mass: 40}}
+
+  # beyond the hills
+  - name: North Wood
+    transform: {location: [0, 0, 2200]}
+    components:
+      - {type: region3d, props: {radius: 900, animals: "deer: 45; wolf: 3"}}
+  - name: East Wood
+    transform: {location: [2600, 0, 300]}
+    components:
+      - {type: region3d, props: {radius: 1100, animals: "deer: 70; wolf: 4"}}
