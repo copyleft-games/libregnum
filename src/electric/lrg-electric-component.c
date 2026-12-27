@@ -25,6 +25,7 @@
 #include "../save/lrg-save-context.h"
 #include "../save/lrg-saveable.h"
 #include "../world3d/lrg-entity3d.h"
+#include "lrg-wiring-private.h"
 #include "lrg-electric-leaks-private.h"
 #include "lrg-electric-part-private.h"
 #include "lrg-shock-component-private.h"
@@ -402,7 +403,7 @@ gather (LrgElectricComponent *self,
 		from = find_name (self, world, now.from);
 		to = find_name (self, world, now.to);
 		if (from != NULL || to != NULL)
-			(void) lrg_wiring_join (self->wiring, id, from != NULL ? from : now.from, to != NULL ? to : now.to);
+			(void) _lrg_wiring_join (self->wiring, id, from != NULL ? from : now.from, to != NULL ? to : now.to);
 	}
 	gather_controls (self, world, parts, changed);
 }

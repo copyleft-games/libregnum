@@ -1230,6 +1230,17 @@ _lrg_circuit_put (LrgCircuit              *self,
 }
 
 void
+_lrg_circuit_set_worn (LrgCircuit *self,
+                       guint       part,
+                       gdouble     worn)
+{
+	Part *it = find_part (self, part);
+
+	if (it != NULL && worn >= 0.0 && worn <= 1.0)
+		it->worn = worn;
+}
+
+void
 _lrg_circuit_set_told (LrgCircuit *self,
                        gboolean    told)
 {

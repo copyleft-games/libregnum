@@ -271,6 +271,9 @@ test_trips (void)
 	g_assert_true (reading_of (pair.there, "old").broken);
 	g_assert_cmpfloat (reading_of (pair.there, "wall").where, ==, 0.25);
 	assert_alike (&pair, 2.0);
+	/* what the game broke here is news there, where nobody saw it */
+	g_assert_cmpuint (pair.harmed[0], ==, 0);
+	g_assert_cmpuint (pair.harmed[1], ==, 1);
 
 	g_assert_true (lrg_wiring_renew (pair.here, part (pair.here, "wall")));
 	g_assert_true (lrg_wiring_renew (pair.here, part (pair.here, "old")));
@@ -286,7 +289,7 @@ test_trips (void)
 	for (i = 0; i < 60 * 1800 && pair.harmed[0] == 0; i++)
 		pair_step (&pair);
 	g_assert_cmpuint (pair.harmed[0], >, 0);
-	g_assert_cmpuint (pair.harmed[1], ==, pair.harmed[0]);
+	g_assert_cmpuint (pair.harmed[1], ==, pair.harmed[0] + 1);
 	/* the guest is a step ahead of what it was told, which in a short is a lot */
 	for (i = 0; i < 60; i++)
 		pair_step (&pair);
@@ -324,6 +327,170 @@ test_controls (void)
 	g_assert_cmpfloat (count, ==, 3.0);
 	g_assert_cmpuint (pair.changed[1], ==, pair.changed[0]);
 	assert_alike (&pair, 0.5);
+	pair_clear (&pair);
+}
+
+/* What is plugged in elsewhere on the host is so on the guest, who cannot do it */
+static void
+test_joined (void)
+{
+	Pair          pair;
+	LrgWiringPart now;
+	guint         i;
+
+	pair_init (&pair);
+	pair_step (&pair);
+	g_assert_false (lrg_wiring_join (pair.there, part (pair.there, "boiler"), "kitchen", NULL));
+	g_assert_true (lrg_wiring_join (pair.here, part (pair.here, "lamp"), "kitchen", NULL));
+	g_assert_true (lrg_wiring_join (pair.here, part (pair.here, "boiler"), NULL, NULL));
+	pair_step (&pair);
+	g_assert_true (lrg_wiring_get (pair.there, part (pair.there, "lamp"), &now));
+	g_assert_cmpstr (now.from, ==, "kitchen");
+	g_assert_true (lrg_wiring_get (pair.there, part (pair.there, "boiler"), &now));
+	g_assert_null (now.from);
+	(void) lrg_wiring_set_closed (pair.here, part (pair.here, "hall"), FALSE);
+	for (i = 0; i < 60; i++)
+		pair_step (&pair);
+	g_assert_cmpfloat (reading_of (pair.there, "lamp").volts, >, 200.0);
+	g_assert_cmpfloat (fabs (reading_of (pair.there, "boiler").volts), <, 1.0);
+	assert_alike (&pair, 0.5);
+	g_clear_object (&pair.guest);
+	g_assert_true (lrg_wiring_join (pair.there, part (pair.there, "boiler"), "kitchen", NULL));
+	pair_clear (&pair);
+}
+
+/* A state says what a guest had missed, and only that */
+static void
+test_missed (void)
+{
+	Pair  pair;
+	guint i;
+	guint k;
+
+	pair_init (&pair);
+	pair_step (&pair);
+	g_assert_true (lrg_wiring_harm (pair.here, part (pair.here, "wall"), LRG_WIRING_HARM_CUT, 0.5));
+	(void) lrg_wiring_set_watts (pair.here, part (pair.here, "boiler"), 9000.0);
+	for (i = 0; i < 1200; i++)
+	{
+		g_autoptr(GBytes) lost = NULL;
+
+		lrg_wiring_step (pair.here, STEP);
+		lost = lrg_electric_net_take_events (pair.host);
+	}
+	g_assert_true (reading_of (pair.here, "old").broken);
+	for (k = 0; k < 3; k++)
+	{
+		g_autoptr(GBytes) state = lrg_electric_net_make_state (pair.host);
+
+		give (&pair, state);
+		g_assert_cmpuint (pair.opened[1], ==, 1);
+		g_assert_cmpuint (pair.harmed[1], ==, 1);
+	}
+	pair_clear (&pair);
+}
+
+/* What a fuse has borne is put right by a state, or a guest that goes on alone would have
+ * another one melt */
+static void
+test_worn (void)
+{
+	Pair              pair;
+	g_autoptr(GBytes) state = NULL;
+	guint             i;
+
+	pair_init (&pair);
+	pair_step (&pair);
+	/* a load that it bears for some seconds */
+	(void) lrg_wiring_set_watts (pair.here, part (pair.here, "boiler"), 2600.0);
+	for (i = 0; i < 6000 && reading_of (pair.here, "old").worn < 0.1; i++)
+		pair_step (&pair);
+	g_assert_cmpfloat (reading_of (pair.here, "old").worn, >=, 0.1);
+	g_assert_true (reading_of (pair.here, "old").closed);
+	state = lrg_electric_net_make_state (pair.host);
+	give (&pair, state);
+	g_assert_cmpfloat (reading_of (pair.there, "old").worn, ==, reading_of (pair.here, "old").worn);
+	pair_clear (&pair);
+}
+
+/* Values that do not go on or off are told when they have changed by more than one in a hundred */
+static void
+test_values (void)
+{
+	Pair           pair;
+	LrgControlNet *a;
+	LrgControlNet *b;
+	LrgControlPart dial;
+	gdouble        value = 0.0;
+	guint          i;
+
+	pair_init (&pair);
+	g_clear_object (&pair.host);
+	g_clear_object (&pair.guest);
+	a = lrg_wiring_get_controls (pair.here);
+	b = lrg_wiring_get_controls (pair.there);
+	lrg_control_part_init (&dial, LRG_CONTROL_KIND_INPUT);
+	dial.value = 20.0;
+	g_assert_true (lrg_control_net_add (a, "dial", &dial, NULL));
+	g_assert_true (lrg_control_net_add (b, "dial", &dial, NULL));
+	pair.host = lrg_electric_net_new (pair.here, TRUE);
+	pair.guest = lrg_electric_net_new (pair.there, FALSE);
+	for (i = 0; i < 30; i++)
+		pair_step (&pair);
+	pair.bytes = 0;
+	g_assert_true (lrg_control_net_set (a, "dial", 25.0));
+	pair_step (&pair);
+	g_assert_true (lrg_control_net_get (b, "dial", &value));
+	g_assert_cmpfloat (value, ==, 25.0);
+	/* a sensor that trembles costs nothing */
+	pair.bytes = 0;
+	for (i = 0; i < 100; i++)
+	{
+		g_assert_true (lrg_control_net_set (a, "dial", 25.0 + 0.001 * (gdouble) (i % 7)));
+		pair_step (&pair);
+	}
+	g_assert_cmpuint (pair.bytes, ==, 0);
+	/* one that creeps is never far off */
+	for (i = 0; i < 200; i++)
+	{
+		g_assert_true (lrg_control_net_set (a, "dial", 25.0 + 0.1 * (gdouble) i));
+		pair_step (&pair);
+		g_assert_true (lrg_control_net_get (b, "dial", &value));
+		g_assert_cmpfloat (fabs (value - (25.0 + 0.1 * (gdouble) i)), <, 0.6);
+	}
+	pair_clear (&pair);
+}
+
+/* A guest that goes on alone does not take what is on for something that has just come on */
+static void
+test_let_go (void)
+{
+	Pair           pair;
+	LrgControlNet *b;
+	gdouble        count = 0.0;
+	guint          i;
+
+	pair_init (&pair);
+	b = lrg_wiring_get_controls (pair.there);
+	for (i = 0; i < 5; i++)
+		pair_step (&pair);
+	g_assert_true (lrg_control_net_set (lrg_wiring_get_controls (pair.here), "want", 1.0));
+	for (i = 0; i < 5; i++)
+		pair_step (&pair);
+	g_assert_true (lrg_control_net_get (b, "n", &count));
+	g_assert_cmpfloat (count, ==, 1.0);
+	g_clear_object (&pair.guest);
+	for (i = 0; i < 60; i++)
+		lrg_wiring_step (pair.there, STEP);
+	g_assert_true (lrg_control_net_get (b, "n", &count));
+	g_assert_cmpfloat (count, ==, 1.0);
+	/* and counts on */
+	g_assert_true (lrg_control_net_set (b, "want", 0.0));
+	lrg_wiring_step (pair.there, STEP);
+	g_assert_true (lrg_control_net_set (b, "want", 1.0));
+	lrg_wiring_step (pair.there, STEP);
+	g_assert_true (lrg_control_net_get (b, "n", &count));
+	g_assert_cmpfloat (count, ==, 2.0);
 	pair_clear (&pair);
 }
 
@@ -617,6 +784,11 @@ main (int   argc,
 	g_test_add_func ("/electric-net/trips", test_trips);
 	g_test_add_func ("/electric-net/controls", test_controls);
 	g_test_add_func ("/electric-net/state", test_state);
+	g_test_add_func ("/electric-net/joined", test_joined);
+	g_test_add_func ("/electric-net/missed", test_missed);
+	g_test_add_func ("/electric-net/worn", test_worn);
+	g_test_add_func ("/electric-net/values", test_values);
+	g_test_add_func ("/electric-net/let-go", test_let_go);
 	g_test_add_func ("/electric-net/cost", test_cost);
 	g_test_add_func ("/electric-net/random", test_random);
 	g_test_add_func ("/electric-net/leaves", test_leaves);

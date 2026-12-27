@@ -693,6 +693,16 @@ void
 _lrg_control_net_set_told (LrgControlNet *self,
                            gboolean       told)
 {
+	guint i;
+
+	/* what its inputs were before is not known: whatever is on has not just come on */
+	for (i = 0; self->told && !told && i < self->blocks->len; i++)
+	{
+		Block *block = g_ptr_array_index (self->blocks, i);
+
+		block->known = FALSE;
+		block->time = 0.0;
+	}
 	self->told = told;
 }
 

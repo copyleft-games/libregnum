@@ -923,6 +923,13 @@ lrg_wiring_get_name (LrgWiring *self,
 	return item != NULL ? item->name : NULL;
 }
 
+/* Whether only the host may change what happens to parts */
+static gboolean
+is_deaf (LrgWiring *self)
+{
+	return self->told && !self->telling;
+}
+
 /* Whether current could go through, and has not to be renewed. */
 static void
 look_at (LrgWiring         *self,
@@ -986,10 +993,10 @@ lrg_wiring_list (LrgWiring *self,
 }
 
 gboolean
-lrg_wiring_join (LrgWiring   *self,
-                 guint        id,
-                 const gchar *from,
-                 const gchar *to)
+_lrg_wiring_join (LrgWiring   *self,
+                  guint        id,
+                  const gchar *from,
+                  const gchar *to)
 {
 	Item  *item;
 	gchar *texts[2];
@@ -1013,6 +1020,18 @@ lrg_wiring_join (LrgWiring   *self,
 	item->is.to = texts[1];
 	self->loose = TRUE;
 	return TRUE;
+}
+
+gboolean
+lrg_wiring_join (LrgWiring   *self,
+                 guint        id,
+                 const gchar *from,
+                 const gchar *to)
+{
+	g_return_val_if_fail (LRG_IS_WIRING (self), FALSE);
+
+	/* a guest does not plug anything in by itself */
+	return !is_deaf (self) && _lrg_wiring_join (self, id, from, to);
 }
 
 gchar **
@@ -1039,13 +1058,6 @@ lrg_wiring_get_loose (LrgWiring *self)
 		}
 	g_ptr_array_add (out, NULL);
 	return (gchar **) g_ptr_array_free (g_steal_pointer (&out), FALSE);
-}
-
-/* Whether only the host may change what happens to parts */
-static gboolean
-is_deaf (LrgWiring *self)
-{
-	return self->told && !self->telling;
 }
 
 gboolean
@@ -2409,6 +2421,9 @@ _lrg_wiring_tell (LrgWiring           *self,
 		self->heat.given -= holds (item);
 		item->worn = is->now.worn;
 		item->burnt = is->burnt;
+		/* nothing flows otherwise for it: nothing has to be reckoned anew */
+		if (item->main != 0)
+			_lrg_circuit_set_worn (self->circuit, item->main, is->now.worn);
 		return;
 	}
 	if ((was.now.closed && !is->now.closed && (is->kind == LRG_WIRING_KIND_SWITCH || is->kind == LRG_WIRING_KIND_CABLE)) ||

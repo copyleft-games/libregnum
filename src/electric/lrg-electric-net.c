@@ -9,8 +9,8 @@
  * A message is little endian, as LrgStateBuffer writes: "LPWR" (u32), the version
  * (u8), a kind (u8: 1 events, 2 state), its number (u64), then
  *
- *   u32 parts    string name, u8 kind, u8 flags, f64 where, volts, ohms, watts,
- *                worn, burnt, level, two temperatures
+ *   u32 parts    string name, from, to, u8 kind, u8 flags, f64 where, volts, ohms,
+ *                watts, worn, burnt, level, two temperatures
  *   u32 blocks   string name, f64 value
  *
  * The host does not listen to who switches what, but compares: whatever way a part
@@ -34,20 +34,24 @@
 #define KIND_STATE    2u
 #define MOST_PARTS    65536u
 #define MOST_NAME     1024u
-#define MOST_KELVIN   1e5
+#define LEAST_KELVIN  1.0                  /* as a saved installation has it */
+#define MOST_KELVIN   6000.0
+#define VALUE_BY      0.01                 /* share by which a value of a block has to change to be told */
 
 #define FLAG_CLOSED   (1u << 0)
 #define FLAG_BROKEN   (1u << 1)
 #define FLAG_HARM     (2)                  /* three bits from here */
 #define FLAG_OPENED   (1u << 5)            /* it opened by itself */
-#define FLAG_HARMED   (1u << 6)            /* it broke by itself */
-#define FLAG_ALL      (0x7fu)
+#define FLAG_ALL      (0x3fu)
 
 typedef struct
 {
 	gchar         *name;
+	gchar         *from;                   /* never NULL, nor is to */
+	gchar         *to;
 	LrgWiringKept  is;
 	guint          flags;
+	guint          news;                   /* a guest: harm that it has not had */
 	gdouble        volts;
 	gdouble        ohms;
 	gdouble        watts;
@@ -68,8 +72,9 @@ struct _LrgElectricNet
 	guint64     number;       /* of the last message made, or taken in */
 	/* the host: what the guests were told */
 	GHashTable *told;         /* name -> Entry */
-	GHashTable *by_itself;    /* name -> FLAG_OPENED, FLAG_HARMED */
+	GHashTable *by_itself;    /* names of what opened by itself */
 	GHashTable *changed;      /* names of blocks */
+	GHashTable *values;       /* name of a block -> gdouble, as it was told */
 };
 
 G_DEFINE_FINAL_TYPE (LrgElectricNet, lrg_electric_net, G_TYPE_OBJECT)
@@ -77,8 +82,12 @@ G_DEFINE_FINAL_TYPE (LrgElectricNet, lrg_electric_net, G_TYPE_OBJECT)
 static void
 entry_free (gpointer data)
 {
-	g_free (((Entry *) data)->name);
-	g_free (data);
+	Entry *entry = data;
+
+	g_free (entry->name);
+	g_free (entry->from);
+	g_free (entry->to);
+	g_free (entry);
 }
 
 static void
@@ -105,6 +114,8 @@ look (LrgWiring *wiring,
 		return NULL;
 	}
 	entry->name = g_strdup (lrg_wiring_get_name (wiring, id));
+	entry->from = g_strdup (part.from != NULL ? part.from : "");
+	entry->to = g_strdup (part.to != NULL ? part.to : "");
 	entry->flags = (entry->is.now.closed ? FLAG_CLOSED : 0u) | (entry->is.now.broken ? FLAG_BROKEN : 0u) |
 	               (entry->is.harm << FLAG_HARM);
 	/* what a motor makes by turning is worked out by everybody */
@@ -122,7 +133,8 @@ is_same (const Entry *a,
          const Entry *b)
 {
 	return a->flags == b->flags && a->is.kind == b->is.kind && a->is.where == b->is.where &&
-	       a->volts == b->volts && a->ohms == b->ohms && a->watts == b->watts;
+	       a->volts == b->volts && a->ohms == b->ohms && a->watts == b->watts &&
+	       strcmp (a->from, b->from) == 0 && strcmp (a->to, b->to) == 0;
 }
 
 static void
@@ -131,6 +143,8 @@ write_entry (LrgStateBuffer *out,
              guint           flags)
 {
 	lrg_state_buffer_write_string (out, entry->name);
+	lrg_state_buffer_write_string (out, entry->from);
+	lrg_state_buffer_write_string (out, entry->to);
 	lrg_state_buffer_write_uint8 (out, (guint8) entry->is.kind);
 	lrg_state_buffer_write_uint8 (out, (guint8) flags);
 	lrg_state_buffer_write_double (out, entry->is.where);
@@ -155,6 +169,36 @@ write_head (LrgElectricNet *self,
 	lrg_state_buffer_write_uint64 (out, ++self->number);
 }
 
+/* What is worth telling of values that go up and down without going on or off */
+static void
+find_drifted (LrgElectricNet *self)
+{
+	LrgControlNet *controls = lrg_wiring_get_controls (self->wiring);
+	g_auto(GStrv)  names = lrg_control_net_list (controls);
+	guint          i;
+
+	for (i = 0; names != NULL && names[i] != NULL; i++)
+	{
+		const gdouble *before = g_hash_table_lookup (self->values, names[i]);
+		gdouble        value = 0.0;
+
+		if (lrg_control_net_get (controls, names[i], &value) &&
+		    (before == NULL || fabs (value - *before) > VALUE_BY * MAX (fabs (*before), 1.0)))
+			g_hash_table_add (self->changed, g_strdup (names[i]));
+	}
+}
+
+/* That is what the guests have from now on */
+static void
+keep_value (LrgElectricNet *self,
+            const gchar    *name)
+{
+	gdouble value = 0.0;
+
+	if (lrg_control_net_get (lrg_wiring_get_controls (self->wiring), name, &value))
+		g_hash_table_replace (self->values, g_strdup (name), g_memdup2 (&value, sizeof value));
+}
+
 static void
 write_blocks (LrgElectricNet *self,
               LrgStateBuffer *out,
@@ -177,6 +221,9 @@ write_blocks (LrgElectricNet *self,
 			(void) lrg_control_net_get (controls, names[i], &value);
 			lrg_state_buffer_write_string (out, names[i]);
 			lrg_state_buffer_write_double (out, value);
+			/* a state may get lost, and then it was told to nobody */
+			if (!whole)
+				keep_value (self, names[i]);
 		}
 	if (!whole)
 		g_hash_table_remove_all (self->changed);
@@ -194,6 +241,7 @@ lrg_electric_net_take_events (LrgElectricNet *self)
 	g_return_val_if_fail (LRG_IS_ELECTRIC_NET (self), NULL);
 	g_return_val_if_fail (self->host, NULL);
 
+	find_drifted (self);
 	entries = g_ptr_array_new ();
 	ids = lrg_wiring_list (self->wiring, &n);
 	for (i = 0; i < n; i++)
@@ -224,7 +272,7 @@ lrg_electric_net_take_events (LrgElectricNet *self)
 	{
 		const Entry *entry = g_ptr_array_index (entries, i);
 
-		write_entry (out, entry, entry->flags | GPOINTER_TO_UINT (g_hash_table_lookup (self->by_itself, entry->name)));
+		write_entry (out, entry, entry->flags | (g_hash_table_contains (self->by_itself, entry->name) ? FLAG_OPENED : 0u));
 	}
 	write_blocks (self, out, FALSE);
 	g_hash_table_remove_all (self->by_itself);
@@ -262,36 +310,16 @@ lrg_electric_net_make_state (LrgElectricNet *self)
 }
 
 static void
-add_flag (LrgElectricNet *self,
-          const gchar    *name,
-          guint           flag)
-{
-	flag |= GPOINTER_TO_UINT (g_hash_table_lookup (self->by_itself, name));
-	g_hash_table_replace (self->by_itself, g_strdup (name), GUINT_TO_POINTER (flag));
-}
-
-static void
 on_opened (LrgWiring   *wiring,
            guint        id,
            const gchar *name,
            gpointer     data)
 {
-	(void) wiring;
-	(void) id;
-	add_flag (data, name, FLAG_OPENED);
-}
+	LrgElectricNet *self = data;
 
-static void
-on_harmed (LrgWiring     *wiring,
-           guint          id,
-           const gchar   *name,
-           LrgWiringHarm  harm,
-           gpointer       data)
-{
 	(void) wiring;
 	(void) id;
-	(void) harm;
-	add_flag (data, name, FLAG_HARMED);
+	g_hash_table_add (self->by_itself, g_strdup (name));
 }
 
 static void
@@ -330,12 +358,39 @@ read_name (LrgStateBuffer *in)
 	return NULL;
 }
 
+/* What it is joined to: that may be nothing, but it is always there */
+static gchar *
+read_end (LrgStateBuffer *in)
+{
+	gchar *text = lrg_state_buffer_read_string (in);
+
+	if (text != NULL && strlen (text) <= MOST_NAME && g_utf8_validate (text, -1, NULL))
+		return text;
+	g_free (text);
+	return NULL;
+}
+
+/* Whether a part of that kind can be like that */
+static gboolean
+is_possible (const Entry *entry)
+{
+	const gboolean cable = entry->is.kind == LRG_WIRING_KIND_CABLE;
+
+	/* what has melted or burnt out is open; a harmed cable need not be */
+	if (cable)
+		return entry->is.now.broken == (entry->is.harm != 0);
+	return entry->is.harm == 0 &&
+	       (!entry->is.now.broken || (!entry->is.now.closed && (entry->is.kind == LRG_WIRING_KIND_FUSE || entry->is.kind == LRG_WIRING_KIND_LAMP)));
+}
+
 static Entry *
 read_entry (LrgStateBuffer *in)
 {
 	Entry *entry = g_new0 (Entry, 1);
 
 	entry->name = read_name (in);
+	entry->from = read_end (in);
+	entry->to = read_end (in);
 	entry->is.kind = (LrgWiringKind) lrg_state_buffer_read_uint8 (in);
 	entry->flags = lrg_state_buffer_read_uint8 (in);
 	entry->is.where = lrg_state_buffer_read_double (in);
@@ -350,11 +405,12 @@ read_entry (LrgStateBuffer *in)
 	entry->is.now.closed = (entry->flags & FLAG_CLOSED) != 0;
 	entry->is.now.broken = (entry->flags & FLAG_BROKEN) != 0;
 	entry->is.harm = (entry->flags >> FLAG_HARM) & 7u;
-	if (entry->name == NULL || !lrg_state_buffer_check (in, NULL) || (guint) entry->is.kind > LRG_WIRING_KIND_MOTOR ||
+	if (entry->name == NULL || entry->from == NULL || entry->to == NULL || !lrg_state_buffer_check (in, NULL) || (guint) entry->is.kind > LRG_WIRING_KIND_MOTOR ||
 	    (entry->flags & ~FLAG_ALL) != 0 || !is_from (entry->is.where, 0.0, 1.0) || !is_from (entry->is.now.worn, 0.0, 1.0) ||
 	    !is_from (entry->is.burnt, 0.0, 1.0) || !is_from (entry->is.now.level, 0.0, 1.0) ||
-	    !is_from (entry->is.kelvin[0], 0.0, MOST_KELVIN) || !is_from (entry->is.kelvin[1], 0.0, MOST_KELVIN) ||
-	    !isfinite (entry->volts) || !is_from (entry->ohms, 0.0, G_MAXDOUBLE) || !is_from (entry->watts, 0.0, G_MAXDOUBLE))
+	    !is_from (entry->is.kelvin[0], LEAST_KELVIN, MOST_KELVIN) || !is_from (entry->is.kelvin[1], LEAST_KELVIN, MOST_KELVIN) ||
+	    !isfinite (entry->volts) || !is_from (entry->ohms, 0.0, G_MAXDOUBLE) || !is_from (entry->watts, 0.0, G_MAXDOUBLE) ||
+	    !is_possible (entry))
 	{
 		entry_free (entry);
 		return NULL;
@@ -362,9 +418,11 @@ read_entry (LrgStateBuffer *in)
 	return entry;
 }
 
+/* What has happened to it here by this is left in its flags, as the news of it. */
 static void
 take_entry (LrgElectricNet *self,
-            Entry          *entry)
+            Entry          *entry,
+            gboolean        whole)
 {
 	const guint   id = lrg_wiring_find (self->wiring, entry->name);
 	LrgWiringPart part;
@@ -372,7 +430,16 @@ take_entry (LrgElectricNet *self,
 
 	if (id == 0 || !lrg_wiring_get (self->wiring, id, &part) || part.kind != entry->is.kind ||
 	    !_lrg_wiring_keep (self->wiring, id, &before))
+	{
+		entry->news = 0;
 		return;
+	}
+	entry->news = entry->is.harm & ~before.harm;
+	/* a state does not know how it came to that: whatever is open now opened */
+	if (whole && before.now.closed && !entry->is.now.closed &&
+	    (part.kind == LRG_WIRING_KIND_FUSE || part.kind == LRG_WIRING_KIND_BREAKER || part.kind == LRG_WIRING_KIND_RESIDUAL || part.kind == LRG_WIRING_KIND_LAMP))
+		entry->flags |= FLAG_OPENED;
+	(void) lrg_wiring_join (self->wiring, id, *entry->from != '\0' ? entry->from : NULL, *entry->to != '\0' ? entry->to : NULL);
 	/* its filament is as hot as what flowed here made it */
 	entry->is.now.kelvin = before.now.kelvin;
 	if (part.kind != LRG_WIRING_KIND_MOTOR)
@@ -453,7 +520,7 @@ lrg_electric_net_apply (LrgElectricNet  *self,
 	g_object_ref (self);
 	_lrg_wiring_set_told (self->wiring, TRUE, TRUE);
 	for (i = 0; i < entries->len; i++)
-		take_entry (self, g_ptr_array_index (entries, i));
+		take_entry (self, g_ptr_array_index (entries, i), kind == KIND_STATE);
 	_lrg_wiring_set_told (self->wiring, TRUE, FALSE);
 	/* all is as it is there now: last, whoever hears of it may do anything */
 	for (i = 0; i < blocks->len && self->wiring != NULL; i++)
@@ -466,8 +533,7 @@ lrg_electric_net_apply (LrgElectricNet  *self,
 	{
 		const Entry *entry = g_ptr_array_index (entries, i);
 
-		_lrg_wiring_say (self->wiring, entry->name, (entry->flags & FLAG_OPENED) != 0,
-		                 (entry->flags & FLAG_HARMED) != 0 ? entry->is.harm : 0u);
+		_lrg_wiring_say (self->wiring, entry->name, (entry->flags & FLAG_OPENED) != 0, entry->news);
 	}
 	g_object_unref (self);
 	return TRUE;
@@ -514,6 +580,7 @@ lrg_electric_net_finalize (GObject *object)
 	g_clear_pointer (&self->told, g_hash_table_unref);
 	g_clear_pointer (&self->by_itself, g_hash_table_unref);
 	g_clear_pointer (&self->changed, g_hash_table_unref);
+	g_clear_pointer (&self->values, g_hash_table_unref);
 	G_OBJECT_CLASS (lrg_electric_net_parent_class)->finalize (object);
 }
 
@@ -531,6 +598,7 @@ lrg_electric_net_init (LrgElectricNet *self)
 	self->told = g_hash_table_new_full (g_str_hash, g_str_equal, NULL, entry_free);
 	self->by_itself = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
 	self->changed = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+	self->values = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, g_free);
 }
 
 LrgElectricNet *
@@ -549,11 +617,11 @@ lrg_electric_net_new (LrgWiring *wiring,
 	if (self->host)
 	{
 		g_autofree guint *ids = NULL;
+		g_auto(GStrv)     names = NULL;
 		guint             n = 0;
 		guint             i;
 
 		g_signal_connect (wiring, "opened", G_CALLBACK (on_opened), self);
-		g_signal_connect (wiring, "harmed", G_CALLBACK (on_harmed), self);
 		g_signal_connect (lrg_wiring_get_controls (wiring), "changed", G_CALLBACK (on_changed), self);
 		/* who joins gets a state: only what happens from here on is news */
 		ids = lrg_wiring_list (wiring, &n);
@@ -564,6 +632,9 @@ lrg_electric_net_new (LrgWiring *wiring,
 			if (now != NULL)
 				g_hash_table_replace (self->told, now->name, now);
 		}
+		names = lrg_control_net_list (lrg_wiring_get_controls (wiring));
+		for (i = 0; names != NULL && names[i] != NULL; i++)
+			keep_value (self, names[i]);
 	}
 	else
 		_lrg_wiring_set_told (wiring, TRUE, FALSE);
