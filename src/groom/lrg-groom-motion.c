@@ -57,8 +57,8 @@
 #define COUNTS_TO   (0.09f)
 #define TIE_REACH (0.045f) /* m from the tie at which a hair is in it */
 #define SWAYS   (0.10f)   /* m/s of the head of somebody who stands still */
-#define HELD_FROM (0.0015f) /* m below the outside of what is worn, from which on it holds hair */
-#define HELD_TO   (0.0035f)
+#define HELD_ALL (0.018f)   /* m beside what is worn, up to which hair is held as under it: the edge is there */
+#define HELD_TO  (0.055f)   /* and up to which it is held a little */
 #define LOOKS   (4u)      /* steps after which hair that rests looks round */
 #define AWAKE   (25u)     /* steps in which nothing moved until it is left as it is */
 
@@ -145,7 +145,7 @@ struct _LrgGroomMotion
 	GroomSolve     *solve;
 	GroomSpots      spots;
 	gfloat         *combed;       /* 3 a node, as it was grown, in the space of the skin */
-	gboolean        is_worn;      /* there is something on the head: _lrg_groom_motion_set_worn () */
+	GroomField3     worn;         /* how far each place is from what is on the head, on the grid of @field */
 	gfloat         *rests;        /* the same where the guides come to rest */
 	gfloat         *shifts;       /* 4 a node */
 	gfloat         *carry;        /* what those that follow need, rows of nodes: see get_carry () */
@@ -327,7 +327,8 @@ field_clear (GroomField3 *f)
 
 static void
 field_make (GroomField3       *f,
-            const LrgMeshData *skin)
+            const LrgMeshData *skin,
+            gfloat             beside)      /* m round it that are of interest as well */
 {
 	g_autoptr(LrgMeshSurface) surface = NULL;
 	g_autofree guint8        *rims = NULL;
@@ -341,6 +342,11 @@ field_make (GroomField3       *f,
 	surface = lrg_mesh_surface_new (skin, NULL, NULL);
 	if (surface == NULL)
 		return;
+	for (k = 0; k < 3; k++)
+	{
+		lo[k] -= beside;
+		hi[k] += beside;
+	}
 	for (k = 0; k < 3; k++)
 		side = MAX (side, hi[k] - lo[k]);
 	f->cell = MAX (side, 1e-4f) / (gfloat) (FIELD - 4);
@@ -533,6 +539,7 @@ lrg_groom_motion_finalize (GObject *object)
 	g_array_unref (self->colliders);
 	g_hash_table_unref (self->marks);
 	field_clear (&self->field);
+	field_clear (&self->worn);
 	g_free (self->strand);
 	g_free (self->combed);
 	g_free (self->rests);
@@ -784,10 +791,29 @@ lrg_groom_motion_set_skin (LrgGroomMotion    *self,
 	self->settled = FALSE;
 	if (skin == NULL || lrg_mesh_data_get_n_vertices (skin) == 0)
 		return;
-	field_make (&self->field, skin);
+	field_make (&self->field, skin, 0.0f);
 	self->thick = 0.0f;
 	for (i = 0; self->field.data != NULL && i < (gsize) self->field.n[0] * self->field.n[1] * self->field.n[2]; i++)
 		self->thick = MAX (self->thick, -self->field.data[i * 4 + 3]);
+}
+
+/* How firmly what is worn holds hair that was combed to @p: all under it, and less and less
+ * where that comes out.  The shader has the same. */
+static gfloat
+held_at (LrgGroomMotion *self,
+         GroomV3         p)
+{
+	gfloat at[4];
+
+	if (!_lrg_groom_field_at (&self->worn, p, at))
+		return 0.0f;
+	return 1.0f - groom_smooth (HELD_ALL, HELD_TO, at[3]);
+}
+
+const GroomField3 *
+_lrg_groom_motion_get_worn (LrgGroomMotion *self)
+{
+	return &self->worn;
 }
 
 void
@@ -801,10 +827,10 @@ _lrg_groom_motion_set_worn (LrgGroomMotion    *self,
 
 	finish (self);
 	self->settled = FALSE;
-	self->is_worn = FALSE;
+	field_clear (&self->worn);
 	if (solid == NULL || self->field.data == NULL)
 		return;
-	field_make (&worn, solid);
+	field_make (&worn, solid, HELD_TO);
 	if (worn.data == NULL)
 		return;
 	/* one field round both, as fine as the finer of them */
@@ -819,6 +845,8 @@ _lrg_groom_motion_set_worn (LrgGroomMotion    *self,
 	for (k = 0; k < 3; k++)
 		all.n[k] = (guint) ceilf ((high[k] - all.low[k]) / all.cell) + 1;
 	all.data = g_new0 (gfloat, (gsize) all.n[0] * all.n[1] * all.n[2] * 4);
+	self->worn = all;
+	self->worn.data = g_new0 (gfloat, (gsize) all.n[0] * all.n[1] * all.n[2] * 4);
 	i = 0;
 	for (z = 0; z < all.n[2]; z++)
 		for (y = 0; y < all.n[1]; y++)
@@ -834,19 +862,16 @@ _lrg_groom_motion_set_worn (LrgGroomMotion    *self,
 					a[3] = 1.0f;
 				}
 				memcpy (all.data + i, has_b && b[3] < a[3] ? b : a, sizeof a);
+				self->worn.data[i + 3] = has_b ? b[3] : 1.0f;
 			}
 	/* what lies under it is held there */
 	for (i = 0; i < (gsize) self->n * self->m; i++)
 	{
-		gfloat at[4];
-
-		if (_lrg_groom_field_at (&worn, self->solve->rest[i], at) && at[3] < -HELD_FROM)
-			self->solve->bound[i] = 1.0f;
+		self->solve->bound[i] = MAX (self->solve->bound[i], held_at (self, self->solve->rest[i]));
 	}
 	field_clear (&worn);
 	field_clear (&self->field);
 	self->field = all;
-	self->is_worn = TRUE;
 	self->thick = 0.0f;
 	for (i = 0; i < (gsize) all.n[0] * all.n[1] * all.n[2]; i++)
 		self->thick = MAX (self->thick, -all.data[i * 4 + 3]);
@@ -886,7 +911,7 @@ _lrg_groom_motion_set_pressed (LrgGroomMotion *self,
 gboolean
 _lrg_groom_motion_is_worn (LrgGroomMotion *self)
 {
-	return self->is_worn;
+	return self->worn.data != NULL;
 }
 
 guint
@@ -1917,9 +1942,9 @@ carry_place (LrgGroomMotion *self,
 			p = gv_mad (p, gv_unit_or (gv_load (skin), gv (0.0f, 1.0f, 0.0f)), keep - skin[3]);
 	}
 	/* under a hat it stays where that presses it */
-	if (self->is_worn && _lrg_groom_field_at (&self->field, was, own))
+	if (self->worn.data != NULL)
 	{
-		const gfloat held = groom_smooth (HELD_FROM, HELD_TO, -own[3]);
+		const gfloat held = held_at (self, was);
 
 		p = gv_mix (p, was, held);
 		out_turn->x *= 1.0f - held;

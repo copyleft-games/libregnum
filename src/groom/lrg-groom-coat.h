@@ -309,6 +309,15 @@ gboolean lrg_groom_coat_tint_skin (LrgGroomCoat *self,
                                    LrgMeshData  *skin);
 
 /**
+ * LRG_GROOM_STRAP_SLOT:
+ *
+ * Triangles of what is worn in this material slot press no hair: the strap of a helmet.
+ *
+ * Since: 0.40
+ */
+#define LRG_GROOM_STRAP_SLOT (1u)
+
+/**
  * lrg_groom_coat_new_under:
  * @self: an #LrgGroomCoat of a head
  * @worn: a hat, a helmet or a band, where it sits on that head
@@ -317,7 +326,7 @@ gboolean lrg_groom_coat_tint_skin (LrgGroomCoat *self,
  *
  * Presses hair under what is worn.  It lies on the head as it was combed, comes out below the
  * rim and through holes, and falls from there; hair that begins below the rim goes round it.
- * Strands keep their length.  An #LrgHeadwear does this for a person by itself.
+ * Strands keep their length.  Its material slot %LRG_GROOM_STRAP_SLOT presses nothing.  An #LrgHeadwear does this for a person by itself.
  *
  * Returns: (transfer full): a new coat of the same strands
  *

@@ -89,5 +89,7 @@ void _lrg_groom_motion_set_pressed (LrgGroomMotion *self,
                                     LrgGroomCoat   *pressed,
                                     gfloat          amount);
 gboolean _lrg_groom_motion_is_worn (LrgGroomMotion *self);
+/* how far each place is from that, the fourth number, on the grid of the field of the skin */
+const GroomField3 * _lrg_groom_motion_get_worn (LrgGroomMotion *self);
 
 G_END_DECLS

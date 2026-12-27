@@ -35,6 +35,7 @@
 #define INTO   (0.5f)      /* and above it, where hair goes under it */
 #define BESIDE (8.0f)      /* degrees from an edge from which on hair can go over it */
 #define UP     (3u)        /* cells above an edge that a strand is combed to, to be one of those under it */
+#define LIP    (0.006f)    /* m that a tail keeps from what is below the hole it comes out of */
 #define ASIDE  (12)        /* cells to each side that may hang over a root: 24 degrees */
 
 struct _GroomWorn
@@ -124,11 +125,26 @@ cast (const LrgMeshData *mesh,
 	gsize              n_indices = 0;
 	g_autofree GroomV3 *cones = NULL;
 	g_autofree gfloat *wide = NULL;
+	g_autofree guint32 *pressing = NULL;
+	const guint32     *indices;
 	guint              t, k;
 
 	job.positions = lrg_mesh_data_get_positions (mesh, NULL);
-	job.indices = lrg_mesh_data_get_indices (mesh, &n_indices);
-	job.n = (guint) (n_indices / 3);
+	indices = lrg_mesh_data_get_indices (mesh, &n_indices);
+	pressing = g_new (guint32, MAX (n_indices, 1u));
+	job.n = 0;
+	for (t = 0; t < MAX (lrg_mesh_data_get_n_submeshes (mesh), 1u); t++)
+	{
+		guint slot = 0;
+		gsize first = 0, many = n_indices;
+
+		(void) lrg_mesh_data_get_submesh (mesh, t, NULL, &slot, &first, &many);
+		if (slot == LRG_GROOM_STRAP_SLOT && in != NULL)
+			continue;
+		memcpy (pressing + 3 * (gsize) job.n, indices + first, many * sizeof *indices);
+		job.n += (guint) (many / 3);
+	}
+	job.indices = pressing;
 	job.middle = middle;
 	job.in = in;
 	job.out = out;
@@ -594,15 +610,58 @@ _lrg_groom_coat_press (LrgGroomCoat    *self,
 LrgMeshData *
 _lrg_groom_worn_to_solid (const GroomWorn *self)
 {
-	LrgMeshData *mesh = lrg_mesh_data_new ();
-	guint        i, j;
+	LrgMeshData       *mesh = lrg_mesh_data_new ();
+	g_autofree gfloat *out = (gfloat *) g_memdup2 (self->out, (gsize) ROUND * HIGH * sizeof (gfloat));
+	guint              i, j;
+
+	/* A brim is thinner than the grid hair looks it up in, and hair that swings up under it would
+	 * come out above.  Nothing is there but the crown: it is filled up as wide as the brim. */
+	for (i = 0; i < ROUND; i++)
+	{
+		gfloat wide = 0.0f;
+
+		for (j = 0; j < HIGH; j++)
+		{
+			const gfloat flat = cosf (((gfloat) j + 0.5f - 0.5f * (gfloat) HIGH) / (gfloat) HIGH * (gfloat) G_PI);
+
+			if (self->in[j * ROUND + i] == NOTHING)
+				continue;
+			wide = MAX (wide, out[j * ROUND + i] * flat);
+			out[j * ROUND + i] = MIN (MAX (out[j * ROUND + i], wide / MAX (flat, 0.1f)), 1.6f * out[j * ROUND + i] + 0.03f);
+		}
+	}
+
+	/* A hole that hair comes out of is full of it: it is closed for the ends that swing back.
+	 * What was combed through it keeps its place.  And the tail that hangs from it keeps a little
+	 * more from what is below, whose edge would cut its pieces. */
+	for (i = 0; i < ROUND; i++)
+	{
+		gint     last = -1, lowest = -1;
+		gboolean hole = FALSE;
+
+		for (j = 0; j < HIGH; j++)
+		{
+			guint k;
+
+			if (self->in[j * ROUND + i] == NOTHING)
+				continue;
+			for (k = (guint) (last + 1); last >= 0 && k < j; k++)
+				out[k * ROUND + i] = MAX (out[(guint) last * ROUND + i], out[j * ROUND + i]);
+			hole = hole || (last >= 0 && last + 1 < (gint) j);
+			lowest = lowest < 0 ? (gint) j : lowest;
+			last = (gint) j;
+		}
+		for (j = 0; hole && lowest > 1 && j < HIGH; j++)
+			if (j + 2 >= (guint) lowest && self->in[MAX (j, (guint) lowest) * ROUND + i] < NOTHING)
+				out[j * ROUND + i] = self->out[MAX (j, (guint) lowest) * ROUND + i] + LIP;
+	}
 
 	/* a point of each direction, the middle where nothing is worn, and the two poles */
 	for (j = 0; j < HIGH; j++)
 		for (i = 0; i < ROUND; i++)
 		{
-			const gboolean is = self->in[j * ROUND + i] < NOTHING;
-			const GroomV3  p = gv_mad (self->middle, way_of ((gfloat) i, (gfloat) j), is ? self->out[j * ROUND + i] : 0.001f);
+			const gboolean is = out[j * ROUND + i] > 0.0f;
+			const GroomV3  p = gv_mad (self->middle, way_of ((gfloat) i, (gfloat) j), is ? out[j * ROUND + i] : 0.001f);
 
 			lrg_mesh_data_add_vertex (mesh, p.x, p.y, p.z);
 		}
@@ -611,7 +670,7 @@ _lrg_groom_worn_to_solid (const GroomWorn *self)
 		{
 			const guint a = j * ROUND + i, b = j * ROUND + (i + 1) % ROUND;
 
-			if (self->in[a] == NOTHING && self->in[b] == NOTHING && self->in[a + ROUND] == NOTHING && self->in[b + ROUND] == NOTHING)
+			if (!(out[a] > 0.0f) && !(out[b] > 0.0f) && !(out[a + ROUND] > 0.0f) && !(out[b + ROUND] > 0.0f))
 				continue;
 			lrg_mesh_data_add_triangle (mesh, a, a + ROUND, b);
 			lrg_mesh_data_add_triangle (mesh, b, a + ROUND, b + ROUND);
@@ -620,7 +679,7 @@ _lrg_groom_worn_to_solid (const GroomWorn *self)
 	{
 		const guint top = (HIGH - 1) * ROUND;
 
-		if (self->in[top] < NOTHING)
+		if (out[top] > 0.0f)
 			lrg_mesh_data_add_triangle (mesh, top, top + i + 2, top + i + 1);
 	}
 	lrg_mesh_data_remove_unused_vertices (mesh);

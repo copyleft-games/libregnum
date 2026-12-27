@@ -538,6 +538,87 @@ test_cloth (void)
 	free_head (&h);
 }
 
+/* A cloth of @side m that is laid on the head and turned with it: a soft hat, a hood. */
+static void
+wear_cloth (const gchar *name,
+            gfloat       side,
+            guint        cells,
+            gfloat       hair)
+{
+	Head                              h;
+	g_autoptr(LrgWorld3D)             world = new_level (&h, hair);
+	g_autoptr(LrgClothComponent)      sheet = lrg_cloth_component_new ();
+	g_autoptr(LrgEntity3D)            entity = lrg_entity3d_new_with_name ("Worn");
+	g_autoptr(LrgColliderComponent3D) round = lrg_collider_component3d_new_sphere (HEAD + 0.015f);
+	g_autoptr(LrgRigidBodyComponent)  skull = lrg_rigid_body_component_new (LRG_DYNAMICS_BODY_KINEMATIC);
+	const gfloat                      across[3] = { 1.0f, 0.0f, 0.0f };
+	gfloat                            q[4];
+	Seen                              rest = { 0.0, 0.0, 0.0 }, fast = { 0.0, 0.0, 0.0 };
+	guint                             i;
+
+	lrg_entity3d_add_component (h.head, LRG_COMPONENT (round));
+	lrg_entity3d_add_component (h.head, LRG_COMPONENT (skull));
+	g_object_set (sheet, "columns", cells, "rows", cells, "width", side, "height", side, "pin-edges", 0, "thickness", 0.004f, NULL);
+	lrg_entity3d_add_component (entity, LRG_COMPONENT (sheet));
+	lrg_math3d_quat_from_axis_angle (across, -1.5707963f, q);
+	lrg_entity3d_set_rotation (entity, q);
+	lrg_entity3d_set_position_xyz (entity, -0.5f * side, 1.5f + HEAD + 0.06f, -0.5f * side);
+	steps (&h, 30);
+	lrg_world3d_add_entity (world, entity);
+	for (i = 0; i < 210; i++)
+	{
+		LrgCloth                 *cloth;
+		guint                     n = 0, n_indices = 0;
+		const gfloat             *points;
+		const guint32            *triangles;
+		g_autoptr(LrgMeshSurface) skin = NULL;
+		const gfloat              t = CLAMP (((gfloat) i - 80.0f) / 40.0f, 0.0f, 1.0f);
+
+		/* it lies there; then 50 degrees in two thirds of a second */
+		put_head (&h, 0.0f, 1.5f, 0.0f, 0.87f * t * t * (3.0f - 2.0f * t));
+		steps (&h, 1);
+		cloth = lrg_cloth_component_get_cloth (sheet);
+		if (cloth == NULL || i < 60 || (i % 4 != 0 && i != 209) || (i > 140 && i != 209))
+			continue;
+		points = lrg_cloth_get_positions (cloth, &n);
+		triangles = lrg_cloth_get_indices (cloth, &n_indices);
+		skin = surface_of (points, n, triangles, n_indices);
+		look (&h, NULL, skin, NULL, i < 209 ? &fast : &rest);
+	}
+	say (name, &rest, &fast);
+	/* it is on the head still, and hangs down over the hair */
+	{
+		guint         n = 0, k;
+		const gfloat *points = lrg_cloth_get_positions (lrg_cloth_component_get_cloth (sheet), &n);
+		gfloat        high = -G_MAXFLOAT, low = G_MAXFLOAT;
+
+		for (k = 0; k < n / 3; k++)
+		{
+			high = MAX (high, points[3 * k + 1]);
+			low = MIN (low, points[3 * k + 1]);
+		}
+		g_test_message ("it is between %.0f mm below and %.0f mm above the middle of the head", 1000.0 * (1.5 - low), 1000.0 * (high - 1.5));
+		g_assert_cmpfloat (high, >, 1.5f + HEAD);
+		g_assert_cmpfloat (low, <, 1.5f + 0.3f * HEAD);
+	}
+	/* the bounds of the blanket */
+	g_assert_cmpfloat (rest.through, <, 3.0);
+	g_assert_cmpfloat (fast.through, <, 12.0);
+	free_head (&h);
+}
+
+static void
+test_soft_hat (void)
+{
+	wear_cloth ("a soft hat of cloth", 0.36f, 19, 0.2f);
+}
+
+static void
+test_hood (void)
+{
+	wear_cloth ("a hood of cloth", 0.75f, 27, 0.2f);
+}
+
 static gfloat
 in_rope (const gfloat *p,
          gpointer      data)
@@ -1043,6 +1124,8 @@ main (int    argc,
 	g_test_add_func ("/hair-contact/floor", test_floor);
 	g_test_add_func ("/hair-contact/pillow", test_pillow);
 	g_test_add_func ("/hair-contact/cloth", test_cloth);
+	g_test_add_func ("/hair-contact/soft-hat", test_soft_hat);
+	g_test_add_func ("/hair-contact/hood", test_hood);
 	g_test_add_func ("/hair-contact/rope", test_rope);
 	g_test_add_func ("/hair-contact/other-hair", test_other_hair);
 	g_test_add_func ("/hair-contact/clothes", test_clothes);

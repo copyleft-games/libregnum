@@ -20,14 +20,17 @@
 #include "lrg-living-component.h"
 #include "lrg-person-component.h"
 #include "lrg-person-component-private.h"
+#include "lrg-person-near-private.h"
 #include "../air/lrg-air-flow-component.h"
 #include "../core/lrg-math3d.h"
 #include "../groom/lrg-groom-private.h"
+#include "../groom/lrg-hair-style-private.h"
 #include "../physics/lrg-living-body.h"
 #include "../substance/lrg-anatomy.h"
 #include "../substance/lrg-wound-private.h"
 #include "../substance/lrg-condition-component.h"
 #include "../substance/lrg-layers.h"
+#include "../substance/lrg-substance-library.h"
 #include "../substance/lrg-weight-component.h"
 #include "../substance/lrg-wound-component.h"
 #include "../world3d/lrg-world3d.h"
@@ -41,9 +44,14 @@
  * A guess, as is the share of what presses it on that holds it. */
 #define SIDEWAYS  (0.5f)
 #define PRESSED   (0.4f)
+#define LUMP      "polyethylene"
+#define HULL      (96u)
+#define HULL_ROOM (0.002f)   /* m that corners stick out more: edges between them cut a rim short */
+#define BOUNCE    (0.3f)     /* of a head: how much of its speed something leaves it with, a guess */
 #define FLIES     (8.0f)     /* s that wind is followed on it after it came off */
 #define SEES      (0.2)      /* s in which the same thing does not strike twice */
 #define SLOWEST   (1.0f)     /* m/s of something that strikes and does not lean */
+#define SKULL_REACH (0.10f)  /* m of a bare head from its middle */
 #define FASTEST   (60.0f)    /* m/s: a head that was put elsewhere did not fly there */
 
 struct _LrgHeadwearComponent
@@ -63,6 +71,8 @@ struct _LrgHeadwearComponent
 	LrgHeadwear        *headwear;
 	gfloat              middle[3];        /* of its mesh, on the body as it was made */
 	gfloat              reach;            /* m from there to its farthest point */
+	gfloat              skull[3];         /* the same of a bare head */
+	gboolean            has_head;
 	LrgEntity3D        *burden;           /* what it weighs while it is worn, a child of the person */
 	LrgEntity3D        *thing;            /* after it came off */
 	gfloat              flies;            /* s left */
@@ -151,11 +161,22 @@ drop_burden (LrgHeadwearComponent *self)
 static void
 make_burden (LrgHeadwearComponent *self)
 {
-	LrgWeightComponent *weight = lrg_weight_component_new (NULL);
+	LrgWeightComponent       *weight = lrg_weight_component_new (LUMP);
+	LrgMeshRendererComponent *lump = lrg_mesh_renderer_component_new_primitive (LRG_PRIMITIVE_CUBE);
+	LrgSubstance             *of = lrg_substance_library_get (lrg_substance_library_get_default (), LUMP, NULL);
+	const gdouble             density = of != NULL ? lrg_substance_get (of, lrg_substance_property_find ("density")) : 0.0;
 
 	drop_burden (self);
 	self->burden = lrg_entity3d_new_with_name ("(headwear)");
-	g_object_set (weight, "load", lrg_headwear_get_mass (self->headwear), NULL);
+	/* a lump of as many grams, which nobody sees: weight3d weighs what has a shape */
+	if (density > 0.0)
+	{
+		const gfloat side = (gfloat) cbrt (lrg_headwear_get_mass (self->headwear) / density);
+
+		lrg_mesh_renderer_component_set_size (lump, side, side, side);
+	}
+	lrg_entity3d_add_component (self->burden, LRG_COMPONENT (lump));
+	lrg_entity3d_set_visible (self->burden, FALSE);
 	lrg_entity3d_add_component (self->burden, LRG_COMPONENT (weight));
 	(void) lrg_entity3d_set_parent (self->burden, lrg_component_get_entity (LRG_COMPONENT (self)), FALSE);
 }
@@ -197,6 +218,14 @@ find_worn (LrgHeadwearComponent *self)
 		return self->part >= 0;
 	forget (self);
 	self->known = person;
+	self->has_head = FALSE;
+	for (i = 0; person != NULL && i < lrg_person_get_n_parts (person) && !self->has_head; i++)
+	{
+		const LrgMeshData *mesh = g_strcmp0 (lrg_person_get_part_name (person, i), "head") == 0 ? lrg_person_get_part_mesh (person, i, 0) : NULL;
+		gfloat             length, width;
+
+		self->has_head = mesh != NULL && _lrg_hair_style_find_skull (mesh, self->skull, &length, &width, NULL);
+	}
 	for (i = 0; person != NULL && i < lrg_person_get_n_parts (person) && self->part < 0; i++)
 	{
 		LrgHeadwear       *one = lrg_person_get_part_headwear (person, i);
@@ -267,6 +296,40 @@ wind_at (LrgHeadwearComponent *self,
  * Off
  * ========================================================================== */
 
+/* The corners that stick out farthest each way: all that touches it asks all of them, a head of
+ * hair a thousand times in a step. */
+static void
+set_hull (LrgColliderComponent3D *collider,
+          const LrgMeshData      *mesh)
+{
+	const gfloat *p = lrg_mesh_data_get_positions (mesh, NULL);
+	const guint   n = lrg_mesh_data_get_n_vertices (mesh);
+	gfloat        corners[HULL * 3];
+	guint         i, v, k;
+
+	for (i = 0; i < HULL; i++)
+	{
+		/* evenly over all directions */
+		const gfloat y = 1.0f - 2.0f * ((gfloat) i + 0.5f) / HULL, flat = sqrtf (MAX (1.0f - y * y, 0.0f)), a = 2.39996323f * (gfloat) i;
+		const gfloat way[3] = { flat * cosf (a), y, flat * sinf (a) };
+		gfloat       best = -G_MAXFLOAT;
+
+		for (v = 0; v < n; v++)
+		{
+			const gfloat far = p[3 * v] * way[0] + p[3 * v + 1] * way[1] + p[3 * v + 2] * way[2];
+
+			if (far <= best)
+				continue;
+			best = far;
+			for (k = 0; k < 3; k++)
+				corners[3 * i + k] = p[3 * v + k];
+		}
+		for (k = 0; k < 3; k++)
+			corners[3 * i + k] += HULL_ROOM * way[k];
+	}
+	lrg_collider_component3d_set_mesh_data (collider, corners, HULL * 3, NULL, 0);
+}
+
 static LrgEntity3D *
 let_go (LrgHeadwearComponent *self,
         const gfloat         *velocity)
@@ -301,14 +364,8 @@ let_go (LrgHeadwearComponent *self,
 
 		lrg_mesh_renderer_component_set_material (renderer, G_OBJECT (lrg_person_get_part_material (self->known, (guint) self->part)));
 		lrg_entity3d_add_component (self->thing, LRG_COMPONENT (renderer));
-		{
-			gsize         n_floats = 0;
-			const gfloat *p = lrg_mesh_data_get_positions (mesh, &n_floats);
-
-			lrg_collider_component3d_set_mesh_data (collider, p, n_floats, NULL, 0);
-		}
+		set_hull (collider, mesh);
 		lrg_entity3d_add_component (self->thing, LRG_COMPONENT (collider));
-		g_object_set (weight, "load", mass, NULL);
 		lrg_entity3d_add_component (self->thing, LRG_COMPONENT (weight));
 		if (self->headwear->made_of != NULL && *self->headwear->made_of != '\0')
 		{
@@ -334,6 +391,7 @@ let_go (LrgHeadwearComponent *self,
 			}
 		}
 		lrg_entity3d_set_position_xyz (self->thing, at[0], at[1], at[2]);
+		g_object_set_data (G_OBJECT (self->thing), LRG_PERSON_LEAVES_KEY, GINT_TO_POINTER (1));
 		lrg_world3d_add_entity (world, self->thing);
 		for (k = 0; k < 3; k++)
 			at[k] = self->speed[k] + (velocity != NULL ? velocity[k] : 0.0f);
@@ -451,6 +509,24 @@ pull (LrgHeadwearComponent *self,
 }
 
 /* things that fly at their head */
+/* N s that a blow gave the head, by the mass and the speed that this had after it */
+static gfloat
+momentum_of (const LrgHeadBlow *blow)
+{
+	return blow->acceleration > 0.0 ? (gfloat) (blow->force / blow->acceleration * blow->speed) : 0.0f;
+}
+
+/* whether physics has a body of theirs, that is struck by itself */
+static gboolean
+has_body (LrgHeadwearComponent *self)
+{
+	LrgEntity3D  *entity = lrg_component_get_entity (LRG_COMPONENT (self));
+	LrgComponent *living = entity != NULL ? lrg_entity3d_get_component (entity, LRG_TYPE_LIVING_COMPONENT) : NULL;
+
+	return (living != NULL && lrg_living_component_get_body (LRG_LIVING_COMPONENT (living)) != NULL) ||
+	       (self->person != NULL && lrg_person_component_get_ragdoll (self->person) != NULL);
+}
+
 static void
 look_for_blows (LrgHeadwearComponent *self,
                 const gfloat         *m,
@@ -460,23 +536,25 @@ look_for_blows (LrgHeadwearComponent *self,
 	LrgDynamicsWorld  *physics = world != NULL ? lrg_world3d_get_physics (world) : NULL;
 	LrgEntity3D       *entity = lrg_component_get_entity (LRG_COMPONENT (self));
 	g_autoptr(GArray)  near_by = NULL;
+	const gboolean     worn = self->part >= 0 && self->thing == NULL;
+	const gfloat       reach = worn ? self->reach : SKULL_REACH;
 	gfloat             at[4], lo[3], hi[3];
 	guint              i, k;
 
-	if (physics == NULL)
+	if (physics == NULL || (!worn && !self->has_head))
 		return;
-	lrg_math3d_transform_point (m, self->middle, at);
+	lrg_math3d_transform_point (m, worn ? self->middle : self->skull, at);
 	for (k = 0; k < 3; k++)
 	{
-		lo[k] = at[k] - self->reach;
-		hi[k] = at[k] + self->reach;
+		lo[k] = at[k] - reach;
+		hi[k] = at[k] + reach;
 	}
 	near_by = lrg_dynamics_world_overlap_aabb (physics, lo, hi, G_MAXUINT32);
 	for (i = 0; i < near_by->len; i++)
 	{
 		const guint         id = g_array_index (near_by, guint, i);
 		LrgDynamicsBodyKind kind;
-		LrgEntity3D        *whose = (LrgEntity3D *) (guintptr) lrg_dynamics_world_get_user_data (physics, id);
+		LrgEntity3D        *whose = lrg_world3d_find_body_entity (world, id);
 		LrgEntity3D        *e;
 		gfloat              v[3], b_lo[3], b_hi[3], way[3], speed, l, comes, radius;
 
@@ -486,7 +564,7 @@ look_for_blows (LrgHeadwearComponent *self,
 		 * with lrg_headwear_component_strike (). */
 		for (e = whose; e != NULL && e != entity; e = lrg_entity3d_get_parent (e))
 			;
-		if (whose == NULL || e == entity || !lrg_dynamics_world_get_linear_velocity (physics, id, v, NULL) || !lrg_dynamics_world_get_body_aabb (physics, id, b_lo, b_hi, NULL))
+		if (whose == NULL || e == entity || whose == self->thing || !lrg_dynamics_world_get_linear_velocity (physics, id, v, NULL) || !lrg_dynamics_world_get_body_aabb (physics, id, b_lo, b_hi, NULL))
 			continue;
 		radius = G_MAXFLOAT;
 		for (k = 0; k < 3; k++)
@@ -499,11 +577,25 @@ look_for_blows (LrgHeadwearComponent *self,
 		speed = sqrtf (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
 		comes = l > 1e-4f ? (v[0] * way[0] + v[1] * way[1] + v[2] * way[2]) / l : speed;
 		/* it is there with the next step, and goes towards them */
-		if (comes < SLOWEST || l > radius + self->reach + comes * delta)
+		if (comes < SLOWEST || l > radius + reach + comes * delta)
 			continue;
 		self->struck_by = id;
 		self->struck_at = self->time;
-		lrg_headwear_component_strike (self, v, lrg_dynamics_world_get_mass (physics, id), comes, radius, NULL);
+		{
+			const gfloat mass = lrg_dynamics_world_get_mass (physics, id);
+			LrgHeadBlow  got;
+
+			lrg_headwear_component_strike (self, v, mass, comes, radius, &got);
+			/* a head that physics has not got throws nothing back by itself */
+			if (!has_body (self))
+				for (k = 0; k < 3; k++)
+					v[k] = -(1.0f + BOUNCE) * momentum_of (&got) * way[k] / MAX (l, 1e-4f);
+			else
+				memset (v, 0, sizeof v);
+			(void) lrg_dynamics_world_apply_impulse (physics, id, v, NULL, NULL);
+			/* a blow may have thrown it off, and the rest is of the next step */
+			return;
+		}
 	}
 }
 
@@ -514,16 +606,34 @@ lrg_headwear_component_late_update (LrgComponent *component,
 	LrgHeadwearComponent *self = LRG_HEADWEAR_COMPONENT (component);
 	gfloat                m[16];
 
-	if (!isfinite (delta) || !(delta > 0.0f) || !find_worn (self))
+	gboolean              worn;
+
+	if (!isfinite (delta) || !(delta > 0.0f))
 		return;
+	worn = find_worn (self);
 	self->time += delta;
 	if (self->thing != NULL)
-	{
 		blow_on (self, delta);
-		return;
-	}
 	if (!head_matrix (self, m))
 		return;
+	if (self->thing != NULL && g_object_get_data (G_OBJECT (self->thing), LRG_PERSON_LEAVES_KEY) != NULL)
+	{
+		const gfloat *is = lrg_entity3d_peek_world_matrix (self->thing);
+		gfloat        at[4], far = 0.0f;
+		guint         k;
+
+		lrg_math3d_transform_point (m, self->middle, at);
+		for (k = 0; k < 3; k++)
+			far += (is[12 + k] - at[k]) * (is[12 + k] - at[k]);
+		/* clear of the head and of the hair on it */
+		if (far > (self->reach + 0.14f) * (self->reach + 0.14f))
+			g_object_set_data (G_OBJECT (self->thing), LRG_PERSON_LEAVES_KEY, NULL);
+	}
+	if (!worn || self->thing != NULL)
+	{
+		look_for_blows (self, m, delta);
+		return;
+	}
 	if (self->burden != NULL)
 	{
 		gfloat       at[4];
@@ -627,12 +737,11 @@ lrg_headwear_component_strike (LrgHeadwearComponent *self,
 	living = lrg_entity3d_get_component (entity, LRG_TYPE_LIVING_COMPONENT);
 	if (living != NULL)
 	{
-		const gfloat p = (gfloat) (got.force * got.time);
-		gfloat       impulse[3];
+		gfloat impulse[3];
 
 		/* what the striker lost, whether through a helmet or not */
 		for (k = 0; k < 3; k++)
-			impulse[k] = 0.5f * p * way[k];
+			impulse[k] = momentum_of (&got) * way[k];
 		if (lrg_living_component_push (LRG_LIVING_COMPONENT (living), "head", impulse, NULL) && got.dazes > 0.5 &&
 		    lrg_living_component_get_body (LRG_LIVING_COMPONENT (living)) != NULL)
 			lrg_living_body_lose (lrg_living_component_get_body (LRG_LIVING_COMPONENT (living)), LRG_LIVING_LOSS_ALL);
@@ -689,6 +798,16 @@ lrg_headwear_component_detached (LrgComponent *component,
 	(void) entity;
 	self->person = NULL;
 	forget (self);
+}
+
+/* Before the first step, whichever of the two comes first: a body that is made anew later has
+ * hair that begins to settle later. */
+static void
+lrg_headwear_component_world_entered (LrgComponent *component,
+                                      LrgWorld3D   *world)
+{
+	(void) world;
+	(void) find_worn (LRG_HEADWEAR_COMPONENT (component));
 }
 
 static void
@@ -781,6 +900,7 @@ lrg_headwear_component_class_init (LrgHeadwearComponentClass *klass)
 	object_class->get_property = lrg_headwear_component_get_property;
 	object_class->set_property = lrg_headwear_component_set_property;
 	LRG_COMPONENT_CLASS (klass)->late_update = lrg_headwear_component_late_update;
+	LRG_COMPONENT_CLASS (klass)->world_entered = lrg_headwear_component_world_entered;
 	LRG_COMPONENT_CLASS (klass)->detached_entity = lrg_headwear_component_detached;
 
 	/**

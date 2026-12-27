@@ -47,8 +47,14 @@ through_init (Through           *self,
 		self->size[k] = MAX ((self->hi[k] - self->lo[k]) / THROUGH_BOXES, 1e-6f);
 	for (t = 0; t < n / 3; t++)
 	{
-		gint a[3], b[3], x, y, z;
+		guint slot = 0;
+		gint  a[3], b[3], x, y, z;
 
+		/* hair goes past a strap as it likes */
+		if (lrg_mesh_data_get_n_submeshes (mesh) > 0)
+			(void) lrg_mesh_data_get_submesh (mesh, lrg_mesh_data_get_triangle_submesh (mesh, t), NULL, &slot, NULL, NULL);
+		if (slot == LRG_GROOM_STRAP_SLOT)
+			continue;
 		for (k = 0; k < 3; k++)
 		{
 			const gfloat u = p[3 * f[3 * t] + k], v = p[3 * f[3 * t + 1] + k], w = p[3 * f[3 * t + 2] + k];

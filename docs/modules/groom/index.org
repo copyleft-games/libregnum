@@ -13,6 +13,7 @@ Hair, short fur and feathers on any [[file:../graphics/mesh-data.org][LrgMeshDat
 - *GTypes* - =lrg_groom_kind_get_type()=, =lrg_groom_detail_get_type()=, =lrg_feather_preset_get_type()=, =lrg_groom_shape_kind_get_type()=
 - *Headers* - =groom/*.h= (through =<libregnum.h>=)
 - *Hair styles* have their own page: [[file:styles.org][LrgHairStyle]], and there is a way [[file:make-your-own.org][to make your own]]
+- *Under a hat*: =lrg_groom_coat_new_under()=, and [[file:../person/headwear.org][headwear]] for people
 - *Scattering* has its own page: [[file:scatter.org][LrgScatter and LrgInstanceSet]]
 
 ** Example

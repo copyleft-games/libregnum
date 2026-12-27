@@ -26,6 +26,8 @@ shape:
           axis: z
           color: [0.05, 0.05, 0.06]
           name: strap
+          # presses no hair
+          material_slot: 1
           children:
             - {type: capsule, from: [0.026, 0.048, 0.0930], to: [0.030, -0.050, 0.0700], radius: 0.0032}
             - {type: capsule, from: [-0.050, 0.030, 0.0900], to: [0.030, -0.050, 0.0700], radius: 0.0032}
