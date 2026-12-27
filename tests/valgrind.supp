@@ -41,6 +41,19 @@
    ...
 }
 
+# GLib drops its first table of 2048 quarks, on purpose, when a process has
+# more than that (others may still read it without a lock). A program of GLib
+# alone with 3000 quarks shows the same 16384 bytes, with 100 none.
+{
+   glib-quark-table-grown
+   Memcheck:Leak
+   match-leak-kinds: definite
+   fun:malloc
+   fun:g_malloc
+   fun:g_quark_init
+   ...
+}
+
 # LrgCrashReporter is a process-lifetime singleton obtained via
 # lrg_crash_reporter_get_default(); it (and its init-time GHashTable) are
 # intentionally never released. test-crash exercises it directly. This mirrors
