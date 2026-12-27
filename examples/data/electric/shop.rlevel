@@ -1,0 +1,497 @@
+# shop.rlevel - examples/workshop-machines.c, docs/examples/workshop-machines.org
+#
+# Copyright 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# A workshop with one motor for all: a line shaft, belts, a saw, a grindstone, a hoist with
+# a motor of its own, and the logic that starts and stops them.  Metres; the front is +z.
+type: level
+name: workshop-machines
+default_view: 3d
+environment:
+  sky: {source: gradient, zenith: [0.2, 0.3, 0.45], horizon: [0.55, 0.6, 0.66], ground: [0.2, 0.2, 0.2]}
+  ambient: {color: [0.75, 0.8, 0.9], intensity: 0.45}
+nodes:
+  # What makes electricity and shafts work
+  - name: Electric
+    guid: e3000000-0000-4000-8000-000000000001
+    components:
+      - {type: electric3d}
+  - name: Machine
+    guid: e3000000-0000-4000-8000-000000000002
+    components:
+      - {type: machine3d}
+  - name: Sun
+    guid: e3000000-0000-4000-8000-000000000003
+    transform: {rotation: [-0.83776, 0.66323, 0]}
+    visual: {kind: light, params: {light_type: directional, cast_shadows: true, intensity: 0.9}}
+  - name: Camera
+    guid: e3000000-0000-4000-8000-000000000004
+    transform: {location: [8.6, 2.7, 4.4], rotation: [-0.13963, 0.76794, 0]}
+    visual: {kind: camera, params: {fov: 50}}
+  # The workshop: two walls and a floor
+  - name: Floor
+    guid: e3000000-0000-4000-8000-000000000005
+    transform: {location: [3.6, -0.1, -0.5]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.42, 0.36, 0.29, 1], roughness: 0.8}, params: {size_x: 7.2, size_y: 0.2, size_z: 5}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [3.6, 0.1, 2.5]}]}
+  - name: Back Wall
+    guid: e3000000-0000-4000-8000-000000000006
+    transform: {location: [3.6, 2, -3.1]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.62, 0.58, 0.5, 1], roughness: 0.8}, params: {size_x: 7.2, size_y: 4, size_z: 0.2}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [3.6, 2, 0.1]}]}
+  - name: Left Wall
+    guid: e3000000-0000-4000-8000-000000000007
+    transform: {location: [-0.1, 2, -0.6]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.62, 0.58, 0.5, 1], roughness: 0.8}, params: {size_x: 0.2, size_y: 4, size_z: 5.2}}
+    physics: {body: static, shapes: [{kind: box, half_extents: [0.1, 2, 2.6]}]}
+  - name: Bearing 1
+    guid: e3000000-0000-4000-8000-000000000008
+    transform: {location: [1.6, 3.5, -1.5]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.24, 0.27, 0.3, 1], roughness: 0.8}, params: {size_x: 0.08, size_y: 1, size_z: 0.12}}
+  - name: Bearing 2
+    guid: e3000000-0000-4000-8000-000000000009
+    transform: {location: [4.4, 3.5, -1.5]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.24, 0.27, 0.3, 1], roughness: 0.8}, params: {size_x: 0.08, size_y: 1, size_z: 0.12}}
+  - name: Bearing 3
+    guid: e3000000-0000-4000-8000-000000000010
+    transform: {location: [6.7, 3.5, -1.5]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.24, 0.27, 0.3, 1], roughness: 0.8}, params: {size_x: 0.08, size_y: 1, size_z: 0.12}}
+  - name: Beam
+    guid: e3000000-0000-4000-8000-000000000011
+    transform: {location: [3.6, 3.95, -1.5]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.46, 0.31, 0.18, 1], roughness: 0.8}, params: {size_x: 7.2, size_y: 0.14, size_z: 0.2}}
+  # The current: a box with a breaker for each line, and what the motors hang on
+  - name: Mains
+    guid: e3000000-0000-4000-8000-000000000012
+    transform: {location: [0.06, 1.7, 0.4]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.72, 0.74, 0.76, 1], roughness: 0.4}, params: {size_x: 0.1, size_y: 0.5, size_z: 0.36}}
+    components:
+      - {type: power-source3d, props: {volts: 230, ohms: 0.2}}
+  - name: Shop Breaker
+    guid: e3000000-0000-4000-8000-000000000013
+    transform: {location: [0.13, 1.75, 0.32]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.15, 0.15, 0.16, 1], roughness: 0.8}, params: {size_x: 0.05, size_y: 0.12, size_z: 0.05}}
+    components:
+      - {type: breaker3d, props: {from: Mains, amps: 25, curve: c}}
+  - name: Hoist Breaker
+    guid: e3000000-0000-4000-8000-000000000014
+    transform: {location: [0.13, 1.75, 0.48]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.15, 0.15, 0.16, 1], roughness: 0.8}, params: {size_x: 0.05, size_y: 0.12, size_z: 0.05}}
+    components:
+      - {type: breaker3d, props: {from: Mains, amps: 16, curve: c}}
+  # The motor turns the line shaft, and that turns all else: 1450, 360, and 1450 again at the saw
+  - name: Motor Line
+    guid: e3000000-0000-4000-8000-000000000015
+    components:
+      - {type: wire3d, props: {from: Shop Breaker, to: Motor, area: 2.5, cores: 3}}
+      - {type: mesh-renderer}
+    children:
+      - name: By 1
+        guid: e3000000-0000-4000-8000-000000000016
+        transform: {location: [0.1, 0.05, 0.32]}
+      - name: By 2
+        guid: e3000000-0000-4000-8000-000000000017
+        transform: {location: [0.3, 0.03, -0.8]}
+      - name: By 3
+        guid: e3000000-0000-4000-8000-000000000018
+        transform: {location: [2, 0.03, -1.2]}
+  - name: Motor
+    guid: e3000000-0000-4000-8000-000000000019
+    transform: {location: [1.95, 0.42, -1.5], rotation: [0, 0, 1.5708]}
+    visual: {kind: primitive, primitive: cylinder, material: {color: [0.15, 0.33, 0.42, 1], roughness: 0.5}, params: {radius: 0.2, height: 0.42}}
+    components:
+      - {type: motor3d, props: {from: Motor Line, watts: 2200, rpm: 1450, shaft: Motor Shaft, control: Run}}
+  - name: Motor Foot
+    guid: e3000000-0000-4000-8000-000000000020
+    transform: {location: [1.95, 0.12, -1.5]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.24, 0.27, 0.3, 1], roughness: 0.8}, params: {size_x: 0.4, size_y: 0.24, size_z: 0.36}}
+  - name: Motor Shaft
+    guid: e3000000-0000-4000-8000-000000000021
+    transform: {location: [2.3, 0.42, -1.5], rotation: [0, 0, 1.5708]}
+    visual: {kind: primitive, primitive: cylinder, material: {color: [0.66, 0.68, 0.7, 1], roughness: 0.5}, params: {radius: 0.02, height: 0.34}}
+    components:
+      - {type: shaft3d, props: {inertia: 0.01}}
+    children:
+      - name: Pulley
+        guid: e3000000-0000-4000-8000-000000000022
+        transform: {location: [0, -0.1, 0]}
+        visual: {kind: primitive, primitive: cylinder, material: {color: [0.24, 0.27, 0.3, 1], roughness: 0.4}, params: {radius: 0.06, height: 0.1}}
+        children:
+          - name: Mark
+            guid: e3000000-0000-4000-8000-000000000023
+            transform: {location: [0.0372, 0, 0]}
+            visual: {kind: primitive, primitive: cube, material: {color: [0.93, 0.86, 0.6, 1], roughness: 0.8}, params: {size_x: 0.03, size_y: 0.112, size_z: 0.03}}
+  - name: Line Shaft
+    guid: e3000000-0000-4000-8000-000000000024
+    transform: {location: [3.95, 3, -1.5], rotation: [0, 0, 1.5708]}
+    visual: {kind: primitive, primitive: cylinder, material: {color: [0.66, 0.68, 0.7, 1], roughness: 0.5}, params: {radius: 0.03, height: 5.6}}
+    components:
+      - {type: shaft3d, props: {inertia: 0.4, friction: 3}}
+    children:
+      - name: Pulley M
+        guid: e3000000-0000-4000-8000-000000000025
+        transform: {location: [0, 1.55, 0]}
+        visual: {kind: primitive, primitive: cylinder, material: {color: [0.24, 0.27, 0.3, 1], roughness: 0.4}, params: {radius: 0.24, height: 0.1}}
+        children:
+          - name: Mark
+            guid: e3000000-0000-4000-8000-000000000026
+            transform: {location: [0.1488, 0, 0]}
+            visual: {kind: primitive, primitive: cube, material: {color: [0.93, 0.86, 0.6, 1], roughness: 0.8}, params: {size_x: 0.12, size_y: 0.112, size_z: 0.03}}
+      - name: Pulley G
+        guid: e3000000-0000-4000-8000-000000000027
+        transform: {location: [0, 0.25, 0]}
+        visual: {kind: primitive, primitive: cylinder, material: {color: [0.24, 0.27, 0.3, 1], roughness: 0.4}, params: {radius: 0.17, height: 0.1}}
+        children:
+          - name: Mark
+            guid: e3000000-0000-4000-8000-000000000028
+            transform: {location: [0.1054, 0, 0]}
+            visual: {kind: primitive, primitive: cube, material: {color: [0.93, 0.86, 0.6, 1], roughness: 0.8}, params: {size_x: 0.085, size_y: 0.112, size_z: 0.03}}
+      - name: Pulley S
+        guid: e3000000-0000-4000-8000-000000000029
+        transform: {location: [0, -1.55, 0]}
+        visual: {kind: primitive, primitive: cylinder, material: {color: [0.24, 0.27, 0.3, 1], roughness: 0.4}, params: {radius: 0.28, height: 0.1}}
+        children:
+          - name: Mark
+            guid: e3000000-0000-4000-8000-000000000030
+            transform: {location: [0.1736, 0, 0]}
+            visual: {kind: primitive, primitive: cube, material: {color: [0.93, 0.86, 0.6, 1], roughness: 0.8}, params: {size_x: 0.14, size_y: 0.112, size_z: 0.03}}
+  - name: Main Belt
+    guid: e3000000-0000-4000-8000-000000000031
+    components:
+      - {type: gearbox3d, props: {kind: belt, from: Motor Shaft, to: Line Shaft, ratio: 0.25, efficiency: 0.96, most: 30}}
+    children:
+      - name: Strand
+        guid: e3000000-0000-4000-8000-000000000032
+        transform: {location: [2.4, 1.6995, -1.6496], rotation: [-0.06983, 0, 0]}
+        visual: {kind: primitive, primitive: cube, material: {color: [0.33, 0.2, 0.1, 1], roughness: 0.8}, params: {size_x: 0.07, size_y: 2.574, size_z: 0.008}}
+      - name: Strand
+        guid: e3000000-0000-4000-8000-000000000033
+        transform: {location: [2.4, 1.6995, -1.3504], rotation: [0.06983, 0, 0]}
+        visual: {kind: primitive, primitive: cube, material: {color: [0.33, 0.2, 0.1, 1], roughness: 0.8}, params: {size_x: 0.07, size_y: 2.574, size_z: 0.008}}
+  # A grindstone
+  - name: Grindstone
+    guid: e3000000-0000-4000-8000-000000000034
+    transform: {location: [3.7, 0.95, -1.5], rotation: [0, 0, 1.5708]}
+    visual: {kind: primitive, primitive: cylinder, material: {color: [0.66, 0.68, 0.7, 1], roughness: 0.5}, params: {radius: 0.02, height: 0.8}}
+    components:
+      - {type: shaft3d, props: {inertia: 4, friction: 1, load: 0, load-rpm: 360}}
+    children:
+      - name: Pulley
+        guid: e3000000-0000-4000-8000-000000000035
+        transform: {location: [0, 0, 0]}
+        visual: {kind: primitive, primitive: cylinder, material: {color: [0.24, 0.27, 0.3, 1], roughness: 0.4}, params: {radius: 0.17, height: 0.1}}
+        children:
+          - name: Mark
+            guid: e3000000-0000-4000-8000-000000000036
+            transform: {location: [0.1054, 0, 0]}
+            visual: {kind: primitive, primitive: cube, material: {color: [0.93, 0.86, 0.6, 1], roughness: 0.8}, params: {size_x: 0.085, size_y: 0.112, size_z: 0.03}}
+      - name: Stone
+        guid: e3000000-0000-4000-8000-000000000037
+        transform: {location: [0, -0.32, 0]}
+        visual: {kind: primitive, primitive: cylinder, material: {color: [0.6, 0.56, 0.5, 1], roughness: 0.4}, params: {radius: 0.36, height: 0.1}}
+        children:
+          - name: Mark
+            guid: e3000000-0000-4000-8000-000000000038
+            transform: {location: [0.2232, 0, 0]}
+            visual: {kind: primitive, primitive: cube, material: {color: [0.93, 0.86, 0.6, 1], roughness: 0.8}, params: {size_x: 0.18, size_y: 0.112, size_z: 0.03}}
+  - name: Stone Belt
+    guid: e3000000-0000-4000-8000-000000000039
+    components:
+      - {type: gearbox3d, props: {kind: belt, from: Line Shaft, to: Grindstone, efficiency: 0.96, most: 90}}
+    children:
+      - name: Strand
+        guid: e3000000-0000-4000-8000-000000000040
+        transform: {location: [3.7, 1.975, -1.67], rotation: [0, 0, 0]}
+        visual: {kind: primitive, primitive: cube, material: {color: [0.33, 0.2, 0.1, 1], roughness: 0.8}, params: {size_x: 0.07, size_y: 2.05, size_z: 0.008}}
+      - name: Strand
+        guid: e3000000-0000-4000-8000-000000000041
+        transform: {location: [3.7, 1.975, -1.33], rotation: [0, 0, 0]}
+        visual: {kind: primitive, primitive: cube, material: {color: [0.33, 0.2, 0.1, 1], roughness: 0.8}, params: {size_x: 0.07, size_y: 2.05, size_z: 0.008}}
+  - name: Stone Frame
+    guid: e3000000-0000-4000-8000-000000000042
+    transform: {location: [3.87, 0.45, -1.25]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.46, 0.31, 0.18, 1], roughness: 0.8}, params: {size_x: 0.3, size_y: 0.9, size_z: 0.06}}
+  - name: Stone Frame
+    guid: e3000000-0000-4000-8000-000000000043
+    transform: {location: [3.87, 0.45, -1.75]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.46, 0.31, 0.18, 1], roughness: 0.8}, params: {size_x: 0.3, size_y: 0.9, size_z: 0.06}}
+  # A circular saw. A log is more load on its shaft; what is too much makes its belt slip
+  - name: Saw
+    guid: e3000000-0000-4000-8000-000000000044
+    transform: {location: [5.5, 0.82, -1.5], rotation: [0, 0, 1.5708]}
+    visual: {kind: primitive, primitive: cylinder, material: {color: [0.66, 0.68, 0.7, 1], roughness: 0.5}, params: {radius: 0.02, height: 0.9}}
+    components:
+      - {type: shaft3d, props: {inertia: 0.05, friction: 0.2, load: 0, load-rpm: 1450}}
+    children:
+      - name: Pulley
+        guid: e3000000-0000-4000-8000-000000000045
+        transform: {location: [0, 0, 0]}
+        visual: {kind: primitive, primitive: cylinder, material: {color: [0.24, 0.27, 0.3, 1], roughness: 0.4}, params: {radius: 0.07, height: 0.1}}
+        children:
+          - name: Mark
+            guid: e3000000-0000-4000-8000-000000000046
+            transform: {location: [0.0434, 0, 0]}
+            visual: {kind: primitive, primitive: cube, material: {color: [0.93, 0.86, 0.6, 1], roughness: 0.8}, params: {size_x: 0.035, size_y: 0.112, size_z: 0.03}}
+      - name: Blade
+        guid: e3000000-0000-4000-8000-000000000047
+        transform: {location: [0, -0.4, 0]}
+        visual: {kind: primitive, primitive: cylinder, material: {color: [0.66, 0.68, 0.7, 1], roughness: 0.4}, params: {radius: 0.31, height: 0.006}}
+        children:
+          - name: Tooth
+            guid: e3000000-0000-4000-8000-000000000048
+            transform: {location: [0.31, 0, 0], rotation: [0, -0.34907, 0]}
+            visual: {kind: primitive, primitive: cube, material: {color: [0.66, 0.68, 0.7, 1], roughness: 0.3}, params: {size_x: 0.05, size_y: 0.008, size_z: 0.05}}
+          - name: Tooth
+            guid: e3000000-0000-4000-8000-000000000049
+            transform: {location: [0.2685, 0, 0.155], rotation: [0, -0.87266, 0]}
+            visual: {kind: primitive, primitive: cube, material: {color: [0.66, 0.68, 0.7, 1], roughness: 0.3}, params: {size_x: 0.05, size_y: 0.008, size_z: 0.05}}
+          - name: Tooth
+            guid: e3000000-0000-4000-8000-000000000050
+            transform: {location: [0.155, 0, 0.2685], rotation: [0, -1.39626, 0]}
+            visual: {kind: primitive, primitive: cube, material: {color: [0.66, 0.68, 0.7, 1], roughness: 0.3}, params: {size_x: 0.05, size_y: 0.008, size_z: 0.05}}
+          - name: Tooth
+            guid: e3000000-0000-4000-8000-000000000051
+            transform: {location: [0, 0, 0.31], rotation: [0, -1.91986, 0]}
+            visual: {kind: primitive, primitive: cube, material: {color: [0.66, 0.68, 0.7, 1], roughness: 0.3}, params: {size_x: 0.05, size_y: 0.008, size_z: 0.05}}
+          - name: Tooth
+            guid: e3000000-0000-4000-8000-000000000052
+            transform: {location: [-0.155, 0, 0.2685], rotation: [0, -2.44346, 0]}
+            visual: {kind: primitive, primitive: cube, material: {color: [0.66, 0.68, 0.7, 1], roughness: 0.3}, params: {size_x: 0.05, size_y: 0.008, size_z: 0.05}}
+          - name: Tooth
+            guid: e3000000-0000-4000-8000-000000000053
+            transform: {location: [-0.2685, 0, 0.155], rotation: [0, -2.96706, 0]}
+            visual: {kind: primitive, primitive: cube, material: {color: [0.66, 0.68, 0.7, 1], roughness: 0.3}, params: {size_x: 0.05, size_y: 0.008, size_z: 0.05}}
+          - name: Tooth
+            guid: e3000000-0000-4000-8000-000000000054
+            transform: {location: [-0.31, 0, 0], rotation: [0, -3.49066, 0]}
+            visual: {kind: primitive, primitive: cube, material: {color: [0.66, 0.68, 0.7, 1], roughness: 0.3}, params: {size_x: 0.05, size_y: 0.008, size_z: 0.05}}
+          - name: Tooth
+            guid: e3000000-0000-4000-8000-000000000055
+            transform: {location: [-0.2685, 0, -0.155], rotation: [0, -4.01426, 0]}
+            visual: {kind: primitive, primitive: cube, material: {color: [0.66, 0.68, 0.7, 1], roughness: 0.3}, params: {size_x: 0.05, size_y: 0.008, size_z: 0.05}}
+          - name: Tooth
+            guid: e3000000-0000-4000-8000-000000000056
+            transform: {location: [-0.155, 0, -0.2685], rotation: [0, -4.53786, 0]}
+            visual: {kind: primitive, primitive: cube, material: {color: [0.66, 0.68, 0.7, 1], roughness: 0.3}, params: {size_x: 0.05, size_y: 0.008, size_z: 0.05}}
+          - name: Tooth
+            guid: e3000000-0000-4000-8000-000000000057
+            transform: {location: [-0, 0, -0.31], rotation: [0, -5.06145, 0]}
+            visual: {kind: primitive, primitive: cube, material: {color: [0.66, 0.68, 0.7, 1], roughness: 0.3}, params: {size_x: 0.05, size_y: 0.008, size_z: 0.05}}
+          - name: Tooth
+            guid: e3000000-0000-4000-8000-000000000058
+            transform: {location: [0.155, 0, -0.2685], rotation: [0, -5.58505, 0]}
+            visual: {kind: primitive, primitive: cube, material: {color: [0.66, 0.68, 0.7, 1], roughness: 0.3}, params: {size_x: 0.05, size_y: 0.008, size_z: 0.05}}
+          - name: Tooth
+            guid: e3000000-0000-4000-8000-000000000059
+            transform: {location: [0.2685, 0, -0.155], rotation: [0, -6.10865, 0]}
+            visual: {kind: primitive, primitive: cube, material: {color: [0.66, 0.68, 0.7, 1], roughness: 0.3}, params: {size_x: 0.05, size_y: 0.008, size_z: 0.05}}
+          - name: Mark
+            guid: e3000000-0000-4000-8000-000000000060
+            transform: {location: [0.1922, 0, 0]}
+            visual: {kind: primitive, primitive: cube, material: {color: [0.93, 0.86, 0.6, 1], roughness: 0.8}, params: {size_x: 0.155, size_y: 0.00672, size_z: 0.03}}
+  - name: Saw Belt
+    guid: e3000000-0000-4000-8000-000000000061
+    components:
+      - {type: gearbox3d, props: {kind: belt, from: Line Shaft, to: Saw, ratio: 4, efficiency: 0.96, most: 44}}
+    children:
+      - name: Strand
+        guid: e3000000-0000-4000-8000-000000000062
+        transform: {location: [5.5, 1.8931, -1.6742], rotation: [-0.09648, 0, 0]}
+        visual: {kind: primitive, primitive: cube, material: {color: [0.33, 0.2, 0.1, 1], roughness: 0.8}, params: {size_x: 0.07, size_y: 2.17, size_z: 0.008}}
+      - name: Strand
+        guid: e3000000-0000-4000-8000-000000000063
+        transform: {location: [5.5, 1.8931, -1.3258], rotation: [0.09648, 0, 0]}
+        visual: {kind: primitive, primitive: cube, material: {color: [0.33, 0.2, 0.1, 1], roughness: 0.8}, params: {size_x: 0.07, size_y: 2.17, size_z: 0.008}}
+  - name: Table Left
+    guid: e3000000-0000-4000-8000-000000000064
+    transform: {location: [5.74, 0.88, -1.2]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.46, 0.31, 0.18, 1], roughness: 0.8}, params: {size_x: 0.26, size_y: 0.05, size_z: 1.5}}
+  - name: Table Right
+    guid: e3000000-0000-4000-8000-000000000065
+    transform: {location: [6.2, 0.88, -1.2]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.46, 0.31, 0.18, 1], roughness: 0.8}, params: {size_x: 0.5, size_y: 0.05, size_z: 1.5}}
+  - name: Table Leg 1
+    guid: e3000000-0000-4000-8000-000000000066
+    transform: {location: [5.7, 0.43, -0.5]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.46, 0.31, 0.18, 1], roughness: 0.8}, params: {size_x: 0.07, size_y: 0.86, size_z: 0.07}}
+  - name: Table Leg 2
+    guid: e3000000-0000-4000-8000-000000000067
+    transform: {location: [6.4, 0.43, -0.5]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.46, 0.31, 0.18, 1], roughness: 0.8}, params: {size_x: 0.07, size_y: 0.86, size_z: 0.07}}
+  - name: Table Leg 3
+    guid: e3000000-0000-4000-8000-000000000068
+    transform: {location: [6.4, 0.43, -1.9]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.46, 0.31, 0.18, 1], roughness: 0.8}, params: {size_x: 0.07, size_y: 0.86, size_z: 0.07}}
+  - name: Log
+    guid: e3000000-0000-4000-8000-000000000069
+    transform: {location: [5.9, 1.02, 0.1], rotation: [1.5708, 0, 0]}
+    visual: {kind: primitive, primitive: cylinder, material: {color: [0.5, 0.34, 0.2, 1], roughness: 0.5}, params: {radius: 0.11, height: 1.1}}
+  # The hoist: a worm behind its own motor, a pawl that holds what hangs on it, and an eye at the top
+  - name: Hoist Line
+    guid: e3000000-0000-4000-8000-000000000070
+    components:
+      - {type: wire3d, props: {from: Hoist Breaker, to: Hoist Motor, area: 1.5, cores: 3}}
+      - {type: mesh-renderer}
+    children:
+      - name: By 1
+        guid: e3000000-0000-4000-8000-000000000071
+        transform: {location: [0.1, 3.7, 0.48]}
+      - name: By 2
+        guid: e3000000-0000-4000-8000-000000000072
+        transform: {location: [0.2, 3.8, -0.6]}
+  - name: Hoist Motor
+    guid: e3000000-0000-4000-8000-000000000073
+    transform: {location: [0.45, 3.55, -1], rotation: [0, 0, 1.5708]}
+    visual: {kind: primitive, primitive: cylinder, material: {color: [0.15, 0.33, 0.42, 1], roughness: 0.5}, params: {radius: 0.1, height: 0.26}}
+    components:
+      - {type: motor3d, props: {from: Hoist Line, watts: 2200, rpm: 1400, control: Up}}
+      - {type: gearbox3d, props: {to: Drum, ratio: 0.025, efficiency: 0.8}}
+  - name: Drum
+    guid: e3000000-0000-4000-8000-000000000074
+    transform: {location: [0.95, 3.55, -1]}
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.1, half-extent-y: 0.1, half-extent-z: 0.1}}
+      - {type: joint3d, props: {kind: distance, target-guid: e3000000-0000-4000-8000-000000009999}}
+      - {type: shaft3d, props: {inertia: 0.1, drag: 40, axis-x: 0, axis-y: 0, axis-z: 0}}
+      - {type: winch3d, props: {radius: 0.1, least: 0.6}}
+  - name: Drum Seen
+    guid: e3000000-0000-4000-8000-000000000075
+    transform: {location: [0.95, 3.55, -1], rotation: [0, 0, 1.5708]}
+    visual: {kind: primitive, primitive: cylinder, material: {color: [0.24, 0.27, 0.3, 1], roughness: 0.5}, params: {radius: 0.1, height: 0.4}}
+    components:
+      - {type: shaft3d, props: {inertia: 0.01}}
+      - {type: gearbox3d, props: {from: Drum, to: Drum Seen}}
+    children:
+      - name: Rim
+        guid: e3000000-0000-4000-8000-000000000076
+        transform: {location: [0, -0.2, 0]}
+        visual: {kind: primitive, primitive: cylinder, material: {color: [0.24, 0.27, 0.3, 1], roughness: 0.4}, params: {radius: 0.15, height: 0.03}}
+        children:
+          - name: Mark
+            guid: e3000000-0000-4000-8000-000000000077
+            transform: {location: [0.093, 0, 0]}
+            visual: {kind: primitive, primitive: cube, material: {color: [0.93, 0.86, 0.6, 1], roughness: 0.8}, params: {size_x: 0.075, size_y: 0.0336, size_z: 0.03}}
+      - name: Rim
+        guid: e3000000-0000-4000-8000-000000000078
+        transform: {location: [0, 0.2, 0]}
+        visual: {kind: primitive, primitive: cylinder, material: {color: [0.24, 0.27, 0.3, 1], roughness: 0.4}, params: {radius: 0.15, height: 0.03}}
+        children:
+          - name: Mark
+            guid: e3000000-0000-4000-8000-000000000079
+            transform: {location: [0.093, 0, 0]}
+            visual: {kind: primitive, primitive: cube, material: {color: [0.93, 0.86, 0.6, 1], roughness: 0.8}, params: {size_x: 0.075, size_y: 0.0336, size_z: 0.03}}
+  - name: Pawl
+    guid: e3000000-0000-4000-8000-000000000080
+    components:
+      - {type: gearbox3d, props: {kind: freewheel, from: Drum, ratio: -1}}
+  - name: Crate
+    guid: e3000000-0000-4000-8000-000000009999
+    transform: {location: [0.95, 0.31, -1]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.55, 0.4, 0.22, 1], roughness: 0.8}, params: {size_x: 0.6, size_y: 0.6, size_z: 0.6}}
+    components:
+      - {type: rigid-body3d, props: {body-kind: dynamic, mass: 200}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.3, half-extent-y: 0.3, half-extent-z: 0.3}}
+  - name: Rope
+    guid: e3000000-0000-4000-8000-000000000081
+    transform: {location: [0.95, 2, -1]}
+    visual: {kind: primitive, primitive: cylinder, material: {color: [0.8, 0.74, 0.6, 1], roughness: 0.5}, params: {radius: 0.012, height: 1}}
+  - name: Top
+    guid: e3000000-0000-4000-8000-000000000082
+    transform: {location: [0.05, 2.3, -1], rotation: [0, -1.5708, 0]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.8, 0.2, 0.1, 1], roughness: 0.8}, params: {size_x: 0.06, size_y: 0.1, size_z: 0.1}}
+    components:
+      - {type: sensor3d, props: {senses: motion, value: 0.1, range: 2, angle: 14}}
+  # The logic. Run holds itself until Stop or the relay for too much current; Up until the eye sees the crate
+  - name: Button Plate
+    guid: e3000000-0000-4000-8000-000000000083
+    transform: {location: [2.9, 1.35, -2.98]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.8, 0.8, 0.78, 1], roughness: 0.8}, params: {size_x: 0.5, size_y: 0.2, size_z: 0.03}}
+  - name: Start
+    guid: e3000000-0000-4000-8000-000000000084
+    transform: {location: [2.75, 1.35, -2.95], rotation: [1.5708, 0, 0]}
+    visual: {kind: primitive, primitive: cylinder, material: {color: [0.15, 0.6, 0.25, 1], roughness: 0.5}, params: {radius: 0.04, height: 0.04}}
+    components:
+      - {type: control3d, props: {kind: input}}
+  - name: Stop
+    guid: e3000000-0000-4000-8000-000000000085
+    transform: {location: [2.9, 1.35, -2.95], rotation: [1.5708, 0, 0]}
+    visual: {kind: primitive, primitive: cylinder, material: {color: [0.8, 0.12, 0.1, 1], roughness: 0.5}, params: {radius: 0.04, height: 0.04}}
+    components:
+      - {type: control3d, props: {kind: input}}
+  - name: Up Button
+    guid: e3000000-0000-4000-8000-000000000086
+    transform: {location: [3.05, 1.35, -2.95], rotation: [1.5708, 0, 0]}
+    visual: {kind: primitive, primitive: cylinder, material: {color: [0.9, 0.7, 0.15, 1], roughness: 0.5}, params: {radius: 0.04, height: 0.04}}
+    components:
+      - {type: control3d, props: {kind: input}}
+  - name: Much
+    guid: e3000000-0000-4000-8000-000000000087
+    components:
+      - {type: control3d, props: {kind: above, inputs: Motor.amps, value: 14, band: 1}}
+  - name: Overload
+    guid: e3000000-0000-4000-8000-000000000088
+    components:
+      - {type: control3d, props: {kind: delay, inputs: Much, seconds: 3, seconds-off: 0}}
+  - name: Halt
+    guid: e3000000-0000-4000-8000-000000000089
+    components:
+      - {type: control3d, props: {kind: or, inputs: "Stop, Overload"}}
+  - name: Run
+    guid: e3000000-0000-4000-8000-000000000090
+    components:
+      - {type: control3d, props: {kind: latch, inputs: "Start, Halt"}}
+  - name: Up
+    guid: e3000000-0000-4000-8000-000000000091
+    components:
+      - {type: control3d, props: {kind: latch, inputs: "Up Button, Top"}}
+  # Light, and a green lamp while the motor runs
+  - name: Lamp 1
+    guid: e3000000-0000-4000-8000-000000000092
+    transform: {location: [2.4, 3.7, 0.2]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.25, 0.25, 0.27, 1], roughness: 0.8}, params: {size_x: 0.16, size_y: 0.05, size_z: 0.16}}
+    components:
+      - {type: appliance3d, props: {kind: lamp, watts: 100, from: Mains}}
+      - {type: lamp3d, props: {color-r: 1, color-g: 0.88, color-b: 0.7}}
+    children:
+      - name: Bulb
+        guid: e3000000-0000-4000-8000-000000000093
+        transform: {location: [0, -0.09, 0]}
+        visual: {kind: primitive, primitive: uv-sphere, material: {color: [0.85, 0.84, 0.8, 1.0]}, params: {radius: 0.08, emission_r: 1.0, emission_g: 1.0, emission_b: 1.0, emission_strength: 4.0}}
+      - name: Light
+        guid: e3000000-0000-4000-8000-000000000094
+        transform: {location: [0, -0.2, 0]}
+        visual: {kind: light, params: {light_type: point, intensity: 2.2, range: 8}}
+  - name: Lamp 2
+    guid: e3000000-0000-4000-8000-000000000095
+    transform: {location: [5.4, 3.7, 0.2]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.25, 0.25, 0.27, 1], roughness: 0.8}, params: {size_x: 0.16, size_y: 0.05, size_z: 0.16}}
+    components:
+      - {type: appliance3d, props: {kind: lamp, watts: 100, from: Mains}}
+      - {type: lamp3d, props: {color-r: 1, color-g: 0.88, color-b: 0.7}}
+    children:
+      - name: Bulb
+        guid: e3000000-0000-4000-8000-000000000096
+        transform: {location: [0, -0.09, 0]}
+        visual: {kind: primitive, primitive: uv-sphere, material: {color: [0.85, 0.84, 0.8, 1.0]}, params: {radius: 0.08, emission_r: 1.0, emission_g: 1.0, emission_b: 1.0, emission_strength: 4.0}}
+      - name: Light
+        guid: e3000000-0000-4000-8000-000000000097
+        transform: {location: [0, -0.2, 0]}
+        visual: {kind: light, params: {light_type: point, intensity: 2.2, range: 8}}
+  - name: Running
+    guid: e3000000-0000-4000-8000-000000000098
+    transform: {location: [2.9, 1.75, -2.9]}
+    visual: {kind: primitive, primitive: cube, material: {color: [0.25, 0.25, 0.27, 1], roughness: 0.8}, params: {size_x: 0.16, size_y: 0.05, size_z: 0.16}}
+    components:
+      - {type: appliance3d, props: {kind: lamp, watts: 15, from: Mains, control: Run}}
+      - {type: lamp3d, props: {color-r: 0.2, color-g: 1, color-b: 0.35}}
+    children:
+      - name: Bulb
+        guid: e3000000-0000-4000-8000-000000000099
+        transform: {location: [0, -0.09, 0]}
+        visual: {kind: primitive, primitive: uv-sphere, material: {color: [0.85, 0.84, 0.8, 1.0]}, params: {radius: 0.05, emission_r: 1.0, emission_g: 1.0, emission_b: 1.0, emission_strength: 4.0}}
+      - name: Light
+        guid: e3000000-0000-4000-8000-000000000100
+        transform: {location: [0, -0.2, 0]}
+        visual: {kind: light, params: {light_type: point, intensity: 0.8, range: 1.5}}

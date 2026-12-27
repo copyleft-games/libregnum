@@ -57,6 +57,7 @@ CASES=(
 	'destruction-ai|--self-test|'
 	'binaural-demo|--self-test|'
 	'power-house|--self-test|'
+	'workshop-machines|--self-test|'
 	'hrtf-fitting|--self-test|'
 	'netcode-demo||'
 	'lag-compensation-demo||'
