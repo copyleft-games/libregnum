@@ -28,6 +28,7 @@
 #include "../machine/lrg-motor-component.h"
 #include "../substance/lrg-substance.h"
 #include "../substance/lrg-substance-library.h"
+#include "../substance/lrg-substance-private.h"
 #include "../world3d/lrg-entity3d.h"
 
 /* K that the copper of a cable in PVC may have for ever: IEC 60364-5-52 */
@@ -1014,11 +1015,11 @@ on_opened (LrgWiring   *wiring,
 	g_ptr_array_add (data, g_strdup (name));
 }
 
-EditorPowerLook *
-editor_power_look (LrgEditor    *editor,
-                   const gchar  *project_dir,
-                   gdouble       seconds,
-                   GError      **error)
+static EditorPowerLook *
+look_at (LrgEditor    *editor,
+         const gchar  *project_dir,
+         gdouble       seconds,
+         GError      **error)
 {
 	g_autofree gchar      *dir = NULL;
 	g_autoptr(LrgLevel)    level = editor_air_copy_level (editor, project_dir, &dir, error);
@@ -1049,6 +1050,22 @@ editor_power_look (LrgEditor    *editor,
 	g_array_sort (look->findings, worst_first);
 	if (electric != NULL)
 		g_signal_handlers_disconnect_by_data (lrg_electric_component_get_wiring (electric), opened);
+	return look;
+}
+
+EditorPowerLook *
+editor_power_look (LrgEditor    *editor,
+                   const gchar  *project_dir,
+                   gdouble       seconds,
+                   GError      **error)
+{
+	EditorPowerLook *look;
+	SubstanceNotes   notes;
+
+	/* the panel does this by itself: whose materials count is not for it to say */
+	_lrg_substance_library_keep_notes (&notes);
+	look = look_at (editor, project_dir, seconds, error);
+	_lrg_substance_library_return_notes (&notes);
 	return look;
 }
 
