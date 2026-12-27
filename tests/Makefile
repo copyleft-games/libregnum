@@ -247,6 +247,7 @@ TEST_SOURCES := \
 	test-life-recipes.c \
 	test-senses.c \
 	test-life-golden.c \
+	test-electric-golden.c \
 	test-life-brain.c \
 	test-herd.c \
 	test-routine.c \
