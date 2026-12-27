@@ -671,7 +671,7 @@ gboolean lrg_cloth_get_collider_kind (LrgCloth             *self,
  * if there was none.  Off at first.  An #LrgClothComponent switches it on where the part
  * "soft" is.
  *
- * Since: 0.40
+ * Since: 0.41
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_cloth_set_keeps_apart (LrgCloth *self,
@@ -683,7 +683,7 @@ void lrg_cloth_set_keeps_apart (LrgCloth *self,
  *
  * Returns: whether bodies rest on it
  *
- * Since: 0.40
+ * Since: 0.41
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_cloth_get_keeps_apart (LrgCloth *self);
@@ -701,7 +701,7 @@ gboolean lrg_cloth_get_keeps_apart (LrgCloth *self);
  *
  * Returns: %FALSE when there is no such vertex, or that is no plane
  *
- * Since: 0.40
+ * Since: 0.41
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_cloth_set_vertex_plane (LrgCloth     *self,
@@ -1055,7 +1055,7 @@ gdouble lrg_cloth_get_kinetic_energy (LrgCloth *self);
  *
  * Returns: J that friction took since it was made while it slid over something hard
  *
- * Since: 0.40
+ * Since: 0.41
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_cloth_get_rubbed (LrgCloth *self);

@@ -78,7 +78,7 @@ LrgRig * lrg_rig_new_from_file (const gchar  *path,
  *
  * Returns: (transfer full): the bones
  *
- * Since: 0.40
+ * Since: 0.41
  */
 LRG_AVAILABLE_IN_ALL
 LrgRig * lrg_rig_new_scaled (LrgRig  *self,

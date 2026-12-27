@@ -2,7 +2,7 @@
 import LrgProofs.Step
 import LrgProofs.Impulse
 
-/-! How soft things touch since 0.40's second look, and how a rope lies.
+/-! How soft things touch since 0.41's second look, and how a rope lies.
 
 C: `run_island` (`step.first`, `step.back`), `pay_back_all` (src/soft/lrg-soft-world.c), `pay_back`,
 `_lrg_soft_body_assemble` (src/soft/lrg-soft-cage.c); `rest_on`, `take_lift` (src/physics/lrg-rope.c). -/

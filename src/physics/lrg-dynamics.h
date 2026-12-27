@@ -284,7 +284,7 @@ gboolean lrg_dynamics_world_set_gravity (LrgDynamicsWorld *self,
  * do.  Neither gets faster, however long the step.  Balls turn as before.  The part
  * "dynamics" of #LrgSubstanceParts switches it for a level.
  *
- * Since: 0.40
+ * Since: 0.41
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_dynamics_world_set_keeps_spin (LrgDynamicsWorld *self,
@@ -296,7 +296,7 @@ void lrg_dynamics_world_set_keeps_spin (LrgDynamicsWorld *self,
  *
  * Returns: what lrg_dynamics_world_set_keeps_spin() said
  *
- * Since: 0.40
+ * Since: 0.41
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_dynamics_world_get_keeps_spin (LrgDynamicsWorld *self);
@@ -311,7 +311,7 @@ gboolean lrg_dynamics_world_get_keeps_spin (LrgDynamicsWorld *self);
  * nothing to hold against.  The part "dynamics" of #LrgSubstanceParts switches it for a
  * level.
  *
- * Since: 0.40
+ * Since: 0.41
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_dynamics_world_set_pushes_at_one_place (LrgDynamicsWorld *self,
@@ -323,7 +323,7 @@ void lrg_dynamics_world_set_pushes_at_one_place (LrgDynamicsWorld *self,
  *
  * Returns: what lrg_dynamics_world_set_pushes_at_one_place() said
  *
- * Since: 0.40
+ * Since: 0.41
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_dynamics_world_get_pushes_at_one_place (LrgDynamicsWorld *self);
@@ -336,7 +336,7 @@ gboolean lrg_dynamics_world_get_pushes_at_one_place (LrgDynamicsWorld *self);
  * Friction and blows take energy.  How much, lrg_dynamics_world_get_body_losses() says from then
  * on.  How bodies move does not change.
  *
- * Since: 0.40
+ * Since: 0.41
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_dynamics_world_set_counts_losses (LrgDynamicsWorld *self,
@@ -348,7 +348,7 @@ void lrg_dynamics_world_set_counts_losses (LrgDynamicsWorld *self,
  *
  * Returns: what lrg_dynamics_world_set_counts_losses() said
  *
- * Since: 0.40
+ * Since: 0.41
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_dynamics_world_get_counts_losses (LrgDynamicsWorld *self);
@@ -364,7 +364,7 @@ gboolean lrg_dynamics_world_get_counts_losses (LrgDynamicsWorld *self);
  *
  * Returns: %FALSE when there is no such body
  *
- * Since: 0.40
+ * Since: 0.41
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_dynamics_world_set_body_effusivity (LrgDynamicsWorld *self,
@@ -383,7 +383,7 @@ gboolean lrg_dynamics_world_set_body_effusivity (LrgDynamicsWorld *self,
  *
  * Returns: %FALSE when there is no such body
  *
- * Since: 0.40
+ * Since: 0.41
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_dynamics_world_get_body_losses (LrgDynamicsWorld *self,
@@ -399,7 +399,7 @@ gboolean lrg_dynamics_world_get_body_losses (LrgDynamicsWorld *self,
  *   bodies took since lrg_dynamics_world_set_counts_losses(); below 0: they gave so much,
  *   as muscles do
  *
- * Since: 0.40
+ * Since: 0.41
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_dynamics_world_get_joint_losses (LrgDynamicsWorld *self);

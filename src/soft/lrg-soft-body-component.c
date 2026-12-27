@@ -644,7 +644,7 @@ lrg_soft_body_component_class_init (LrgSoftBodyComponentClass *klass)
 	 * What it is made of, by name (lrg_stuff_find()); empty for what its entity says it is made
 	 * of, or else soft rubber.
 	 *
-	 * Since: 0.40
+	 * Since: 0.41
 	 */
 	properties[PROP_MATERIAL] = g_param_spec_string ("material", NULL, "What it is made of", NULL, flags);
 
@@ -653,7 +653,7 @@ lrg_soft_body_component_class_init (LrgSoftBodyComponentClass *klass)
 	 *
 	 * `box`, `ball` or `mesh`: the closed mesh of the renderer of its entity.
 	 *
-	 * Since: 0.40
+	 * Since: 0.41
 	 */
 	properties[PROP_SHAPE] = g_param_spec_string ("shape", NULL, "box, ball or mesh", "box", flags);
 
@@ -662,7 +662,7 @@ lrg_soft_body_component_class_init (LrgSoftBodyComponentClass *klass)
 	 *
 	 * Metres along x: of a box; a ball is as wide as this.
 	 *
-	 * Since: 0.40
+	 * Since: 0.41
 	 */
 	properties[PROP_SIZE_X] = g_param_spec_float ("size-x", NULL, "Metres along x", 0.001f, 1000.0f, 0.4f, flags);
 
@@ -671,7 +671,7 @@ lrg_soft_body_component_class_init (LrgSoftBodyComponentClass *klass)
 	 *
 	 * Metres along y.
 	 *
-	 * Since: 0.40
+	 * Since: 0.41
 	 */
 	properties[PROP_SIZE_Y] = g_param_spec_float ("size-y", NULL, "Metres along y", 0.001f, 1000.0f, 0.4f, flags);
 
@@ -680,7 +680,7 @@ lrg_soft_body_component_class_init (LrgSoftBodyComponentClass *klass)
 	 *
 	 * Metres along z.
 	 *
-	 * Since: 0.40
+	 * Since: 0.41
 	 */
 	properties[PROP_SIZE_Z] = g_param_spec_float ("size-z", NULL, "Metres along z", 0.001f, 1000.0f, 0.4f, flags);
 
@@ -690,7 +690,7 @@ lrg_soft_body_component_class_init (LrgSoftBodyComponentClass *klass)
 	 * Metres: the edge of the cubes it is worked out with; 0: a sixth of its longest side.  Half
 	 * as large costs some sixteen times as much.
 	 *
-	 * Since: 0.40
+	 * Since: 0.41
 	 */
 	properties[PROP_CELL] = g_param_spec_float ("cell", NULL, "Edge of a cube, m; 0: by its size", 0.0f, 100.0f, 0.0f, flags);
 
@@ -699,7 +699,7 @@ lrg_soft_body_component_class_init (LrgSoftBodyComponentClass *klass)
 	 *
 	 * Metres: how thick its skin is, when there is gas in it; 0: it is solid.
 	 *
-	 * Since: 0.40
+	 * Since: 0.41
 	 */
 	properties[PROP_SKIN] = g_param_spec_float ("skin", NULL, "Thickness of its skin, m; 0: solid", 0.0f, 10.0f, 0.0f, flags);
 
@@ -708,7 +708,7 @@ lrg_soft_body_component_class_init (LrgSoftBodyComponentClass *klass)
 	 *
 	 * Pascals of the gas in it above the air outside, at first.
 	 *
-	 * Since: 0.40
+	 * Since: 0.41
 	 */
 	properties[PROP_PRESSURE] = g_param_spec_float ("pressure", NULL, "Pascals in it", 0.0f, 1e9f, 0.0f, flags);
 
@@ -717,7 +717,7 @@ lrg_soft_body_component_class_init (LrgSoftBodyComponentClass *klass)
 	 *
 	 * What of that pressure is lost in a second.
 	 *
-	 * Since: 0.40
+	 * Since: 0.41
 	 */
 	properties[PROP_LEAK] = g_param_spec_float ("leak", NULL, "Share lost in a second", 0.0f, 1000.0f, 0.0f, flags);
 
@@ -727,7 +727,7 @@ lrg_soft_body_component_class_init (LrgSoftBodyComponentClass *klass)
 	 * Which side its entity holds: `none`, `bottom`, `top` or `all`.  What is held goes with its
 	 * entity, and does not move it.
 	 *
-	 * Since: 0.40
+	 * Since: 0.41
 	 */
 	properties[PROP_HELD] = g_param_spec_string ("held", NULL, "What holds it", "none", flags);
 
@@ -736,7 +736,7 @@ lrg_soft_body_component_class_init (LrgSoftBodyComponentClass *klass)
 	 *
 	 * Whether its sides touch each other.
 	 *
-	 * Since: 0.40
+	 * Since: 0.41
 	 */
 	properties[PROP_TOUCHES_ITSELF] = g_param_spec_boolean ("touches-itself", NULL, "Touches itself", FALSE, flags);
 
@@ -745,7 +745,7 @@ lrg_soft_body_component_class_init (LrgSoftBodyComponentClass *klass)
 	 *
 	 * The largest strain that stayed in it.
 	 *
-	 * Since: 0.40
+	 * Since: 0.41
 	 */
 	properties[PROP_DENT] = g_param_spec_float ("dent", NULL, "Strain that stayed", 0.0f, G_MAXFLOAT, 0.0f, G_PARAM_READABLE | G_PARAM_STATIC_STRINGS);
 
@@ -754,7 +754,7 @@ lrg_soft_body_component_class_init (LrgSoftBodyComponentClass *klass)
 	 *
 	 * Pascals in it now, above the air outside.
 	 *
-	 * Since: 0.40
+	 * Since: 0.41
 	 */
 	properties[PROP_GAS] = g_param_spec_float ("gas", NULL, "Pascals in it now", -G_MAXFLOAT, G_MAXFLOAT, 0.0f, G_PARAM_READABLE | G_PARAM_STATIC_STRINGS);
 
@@ -764,7 +764,7 @@ lrg_soft_body_component_class_init (LrgSoftBodyComponentClass *klass)
 	 * Whether a ball that is heavy or fast enough goes into it, by what its material bears:
 	 * lrg_soft_body_set_tearing().  Off unless it is said.
 	 *
-	 * Since: 0.40
+	 * Since: 0.41
 	 */
 	properties[PROP_TEARS] = g_param_spec_boolean ("tears", NULL, "Balls may go into it", FALSE, flags);
 
@@ -773,7 +773,7 @@ lrg_soft_body_component_class_init (LrgSoftBodyComponentClass *klass)
 	 *
 	 * Metres of all channels that balls left in it.
 	 *
-	 * Since: 0.40
+	 * Since: 0.41
 	 */
 	properties[PROP_TORN] = g_param_spec_float ("torn", NULL, "Metres of channels in it", 0.0f, G_MAXFLOAT, 0.0f, G_PARAM_READABLE | G_PARAM_STATIC_STRINGS);
 

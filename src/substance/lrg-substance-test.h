@@ -704,7 +704,7 @@ gchar ** lrg_substance_test_list_kinds (void);
  *   guesses, and tried with every material; "soft" for things that are made of one: pillows,
  *   rods, hair, coats and people; or another name
  *
- * Since: 0.40
+ * Since: 0.41
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_substance_test_set_group (const gchar *kind,
@@ -716,7 +716,7 @@ void lrg_substance_test_set_group (const gchar *kind,
  *
  * Returns: (transfer none) (nullable): its group, %NULL when there is no such test
  *
- * Since: 0.40
+ * Since: 0.41
  */
 LRG_AVAILABLE_IN_ALL
 const gchar * lrg_substance_test_get_group (const gchar *kind);
@@ -728,7 +728,7 @@ const gchar * lrg_substance_test_get_group (const gchar *kind);
  * Returns: (transfer full) (array zero-terminated=1): the names of its tests, in the order
  *   they were registered
  *
- * Since: 0.40
+ * Since: 0.41
  */
 LRG_AVAILABLE_IN_ALL
 gchar ** lrg_substance_test_list_group (const gchar *group);
@@ -742,7 +742,7 @@ gchar ** lrg_substance_test_list_group (const gchar *group);
  *
  * Something to begin with.  One of the same name is replaced.
  *
- * Since: 0.40
+ * Since: 0.41
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_substance_test_register_preset (const gchar *kind,
@@ -756,7 +756,7 @@ void lrg_substance_test_register_preset (const gchar *kind,
  *
  * Returns: (transfer full) (array zero-terminated=1): what there is to begin with
  *
- * Since: 0.40
+ * Since: 0.41
  */
 LRG_AVAILABLE_IN_ALL
 gchar ** lrg_substance_test_list_presets (const gchar *kind);
@@ -769,7 +769,7 @@ gchar ** lrg_substance_test_list_presets (const gchar *kind);
  *
  * Returns: (transfer none) (nullable): its settings, %NULL when there is no such preset
  *
- * Since: 0.40
+ * Since: 0.41
  */
 LRG_AVAILABLE_IN_ALL
 const gchar * lrg_substance_test_describe_preset (const gchar  *kind,

@@ -855,7 +855,7 @@ lrg_cloth_class_init (LrgClothClass *klass)
 	 * of a second, and with those nothing changes.  The part "soft" of
 	 * #LrgSubstanceParts switches it on for cloth of a level.
 	 *
-	 * Since: 0.40
+	 * Since: 0.41
 	 */
 	properties[PROP_STEADY_COMPLIANCE] =
 		g_param_spec_boolean ("steady-compliance", NULL, NULL, FALSE, rw);

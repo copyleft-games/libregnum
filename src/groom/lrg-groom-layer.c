@@ -145,7 +145,7 @@ lrg_groom_guide_class_init (LrgGroomGuideClass *klass)
 	 * Hair follows only guides of the group its nearest guide is in: the three strands of a
 	 * braid are three.
 	 *
-	 * Since: 0.40
+	 * Since: 0.41
 	 */
 	g_object_class_install_property (object_class, 2,
 	                                 g_param_spec_uint ("group", NULL, "Hair is no mix of guides of several groups", 0, G_MAXUINT, 0,
@@ -156,7 +156,7 @@ lrg_groom_guide_class_init (LrgGroomGuideClass *klass)
 	 *
 	 * Which of the ties of its layer holds it, 1 for the first, 0 for none.
 	 *
-	 * Since: 0.40
+	 * Since: 0.41
 	 */
 	g_object_class_install_property (object_class, 3,
 	                                 g_param_spec_uint ("tie", NULL, "Which tie of the layer holds it, 0: none", 0, 1024, 0,
@@ -599,7 +599,7 @@ lrg_groom_layer_class_init (LrgGroomLayerClass *klass)
 	 *
 	 * Several places where hair is tied up, see lrg_groom_layer_add_tie().
 	 *
-	 * Since: 0.40
+	 * Since: 0.41
 	 */
 	install_list (object_class, PROP_TIES, "ties", "Several places where hair is tied up", LRG_TYPE_GROOM_TIE);
 }

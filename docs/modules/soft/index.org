@@ -6,7 +6,7 @@
 *[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > Soft
 #+end_quote
 
-What bends springs back, by what it is made of: rods, strands, springs, cushions, balls. One solver for all of it. Since 0.40. [[file:research.org][What was compared, and why this]].
+What bends springs back, by what it is made of: rods, strands, springs, cushions, balls. One solver for all of it. Since 0.41. [[file:research.org][What was compared, and why this]].
 
 Never used it? [[file:start.org][Soft things from zero]]: a bed, a pillow and somebody who is knocked onto them, in ten minutes.
 

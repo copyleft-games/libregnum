@@ -6,7 +6,7 @@
 *[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Soft]]* > From zero
 #+end_quote
 
-A bed, a pillow, and somebody with long hair who is knocked onto both, in ten minutes and without a line of code. Since 0.40.
+A bed, a pillow, and somebody with long hair who is knocked onto both, in ten minutes and without a line of code. Since 0.41.
 
 Lengths are metres, masses kilograms, angles in level files radians.
 

@@ -905,7 +905,7 @@ lrg_living_component_class_init (LrgLivingComponentClass *klass)
 	 * times the factor of the part "living", and times #LrgPersonComponent:strength, which
 	 * the loss of blood takes away.
 	 *
-	 * Since: 0.40
+	 * Since: 0.41
 	 */
 	properties[PROP_STRENGTH] = g_param_spec_float ("strength", NULL, "Share of a healthy person's strength", 0.0f, 100.0f, 1.0f, rw);
 	/**
@@ -913,7 +913,7 @@ lrg_living_component_class_init (LrgLivingComponentClass *klass)
 	 *
 	 * 0 for a man's strength and shares of weight, 1 for a woman's.
 	 *
-	 * Since: 0.40
+	 * Since: 0.41
 	 */
 	properties[PROP_FEMALE] = g_param_spec_float ("female", NULL, "0: a man's body, 1: a woman's", 0.0f, 1.0f, 0.5f, rw);
 	/**
@@ -923,7 +923,7 @@ lrg_living_component_class_init (LrgLivingComponentClass *klass)
 	 * for the stage; less than 0 for what the part "living" says.  A behaviour that is
 	 * chosen, no physics.
 	 *
-	 * Since: 0.40
+	 * Since: 0.41
 	 */
 	properties[PROP_DRAMA] = g_param_spec_float ("drama", NULL, "What they make of a hit (-1: as the level says)", -1.0f, 3.0f, -1.0f, rw);
 	/**
@@ -932,7 +932,7 @@ lrg_living_component_class_init (LrgLivingComponentClass *klass)
 	 * Kilograms on their back, besides what hangs on the entity and has a weight3d.  It
 	 * counts from the next time physics has them.
 	 *
-	 * Since: 0.40
+	 * Since: 0.41
 	 */
 	properties[PROP_LOAD] = g_param_spec_float ("load", NULL, "kg on their back", 0.0f, 1000.0f, 0.0f, rw);
 	/**
@@ -940,7 +940,7 @@ lrg_living_component_class_init (LrgLivingComponentClass *klass)
 	 *
 	 * Metres the load sits behind the middle of the chest; less than 0 before it.
 	 *
-	 * Since: 0.40
+	 * Since: 0.41
 	 */
 	properties[PROP_LOAD_BACK] = g_param_spec_float ("load-back", NULL, "m the load is behind the chest", -1.0f, 1.0f, 0.2f, rw);
 	/**
@@ -949,7 +949,7 @@ lrg_living_component_class_init (LrgLivingComponentClass *klass)
 	 * Whether physics has them all the time: for what pushes without touching, wind or a
 	 * blast.  They do not walk then.
 	 *
-	 * Since: 0.40
+	 * Since: 0.41
 	 */
 	properties[PROP_ALWAYS] = g_param_spec_boolean ("always", NULL, "In physics all the time", FALSE, rw);
 	/**
@@ -957,7 +957,7 @@ lrg_living_component_class_init (LrgLivingComponentClass *klass)
 	 *
 	 * Whether they get up again.
 	 *
-	 * Since: 0.40
+	 * Since: 0.41
 	 */
 	properties[PROP_RISES] = g_param_spec_boolean ("rises", NULL, "Gets up again", TRUE, rw);
 	/**
@@ -965,7 +965,7 @@ lrg_living_component_class_init (LrgLivingComponentClass *klass)
 	 *
 	 * What they are doing; %LRG_LIVING_STANDS while the animation has them.
 	 *
-	 * Since: 0.40
+	 * Since: 0.41
 	 */
 	properties[PROP_STATE] = g_param_spec_enum ("state", NULL, "What they are doing", LRG_TYPE_LIVING_STATE, LRG_LIVING_STANDS, G_PARAM_READABLE | G_PARAM_STATIC_STRINGS);
 	g_object_class_install_properties (object_class, N_PROPS, properties);
@@ -977,7 +977,7 @@ lrg_living_component_class_init (LrgLivingComponentClass *klass)
 	 *
 	 * They step, fall, lie, get up, stand.  It comes from within a step of the physics.
 	 *
-	 * Since: 0.40
+	 * Since: 0.41
 	 */
 	signals[SIGNAL_CHANGED] = g_signal_new ("changed", LRG_TYPE_LIVING_COMPONENT, G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 1, LRG_TYPE_LIVING_STATE);
 	/**
@@ -988,7 +988,7 @@ lrg_living_component_class_init (LrgLivingComponentClass *klass)
 	 *
 	 * For the sound of a step.
 	 *
-	 * Since: 0.40
+	 * Since: 0.41
 	 */
 	signals[SIGNAL_STEPPED] = g_signal_new ("stepped", LRG_TYPE_LIVING_COMPONENT, G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 2, G_TYPE_UINT, G_TYPE_FLOAT);
 	/**
@@ -998,7 +998,7 @@ lrg_living_component_class_init (LrgLivingComponentClass *klass)
 	 *
 	 * Their feet met the ground after a jump or a drop.
 	 *
-	 * Since: 0.40
+	 * Since: 0.41
 	 */
 	signals[SIGNAL_LANDED] = g_signal_new ("landed", LRG_TYPE_LIVING_COMPONENT, G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 1, G_TYPE_FLOAT);
 	/**
@@ -1008,7 +1008,7 @@ lrg_living_component_class_init (LrgLivingComponentClass *klass)
 	 *
 	 * A hand holds nothing any more: what it held is the game's to drop.
 	 *
-	 * Since: 0.40
+	 * Since: 0.41
 	 */
 	signals[SIGNAL_LET_GO] = g_signal_new ("let-go", LRG_TYPE_LIVING_COMPONENT, G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 1, G_TYPE_UINT);
 	learn_to_live ();

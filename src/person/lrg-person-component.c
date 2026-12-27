@@ -2320,7 +2320,7 @@ lrg_person_component_class_init (LrgPersonComponentClass *klass)
 	 * sits in the trunk, times what it is in people.  #LrgLivingComponent goes by this and the
 	 * next three (#LrgBodyBuild); how they are drawn does not change.
 	 *
-	 * Since: 0.40
+	 * Since: 0.41
 	 */
 	properties[PROP_BELLY] = g_param_spec_float ("belly", NULL, "Times what sits in the trunk of who is heavy or thin", 0.0f, 100.0f, 1.0f, rw);
 
@@ -2329,7 +2329,7 @@ lrg_person_component_class_init (LrgPersonComponentClass *klass)
 	 *
 	 * The same for thighs and shanks.
 	 *
-	 * Since: 0.40
+	 * Since: 0.41
 	 */
 	properties[PROP_HIPS] = g_param_spec_float ("hips", NULL, "Times what sits at the legs of who is heavy or thin", 0.0f, 100.0f, 1.0f, rw);
 
@@ -2338,7 +2338,7 @@ lrg_person_component_class_init (LrgPersonComponentClass *klass)
 	 *
 	 * The same for arms, head and the chest.
 	 *
-	 * Since: 0.40
+	 * Since: 0.41
 	 */
 	properties[PROP_SHOULDERS] = g_param_spec_float ("shoulders", NULL, "Times what sits at arms and chest of who is heavy or thin", 0.0f, 100.0f, 1.0f, rw);
 
@@ -2348,7 +2348,7 @@ lrg_person_component_class_init (LrgPersonComponentClass *klass)
 	 * How much of what they weigh more is muscle: 0 as much as in people of that weight, 1
 	 * all of it.  They are stronger by it.
 	 *
-	 * Since: 0.40
+	 * Since: 0.41
 	 */
 	properties[PROP_MUSCLE] = g_param_spec_float ("muscle", NULL, "How much of what they weigh more is muscle", 0.0f, 1.0f, 0.0f, rw);
 

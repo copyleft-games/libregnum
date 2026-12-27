@@ -34,7 +34,7 @@ G_DECLARE_FINAL_TYPE (LrgHeadwearComponent, lrg_headwear_component, LRG, HEADWEA
  *
  * Returns: (transfer full): the component
  *
- * Since: 0.40
+ * Since: 0.41
  */
 LRG_AVAILABLE_IN_ALL
 LrgHeadwearComponent * lrg_headwear_component_new (const gchar *wears);
@@ -46,7 +46,7 @@ LrgHeadwearComponent * lrg_headwear_component_new (const gchar *wears);
  * Returns: (transfer none) (nullable): what is worn, or lies somewhere; %NULL for nothing, and
  *   before the person is there
  *
- * Since: 0.40
+ * Since: 0.41
  */
 LRG_AVAILABLE_IN_ALL
 LrgHeadwear * lrg_headwear_component_get_headwear (LrgHeadwearComponent *self);
@@ -57,7 +57,7 @@ LrgHeadwear * lrg_headwear_component_get_headwear (LrgHeadwearComponent *self);
  *
  * Returns: whether it is on the head
  *
- * Since: 0.40
+ * Since: 0.41
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_headwear_component_is_worn (LrgHeadwearComponent *self);
@@ -68,7 +68,7 @@ gboolean lrg_headwear_component_is_worn (LrgHeadwearComponent *self);
  *
  * Returns: (transfer none) (nullable): the thing in the world after it came off
  *
- * Since: 0.40
+ * Since: 0.41
  */
 LRG_AVAILABLE_IN_ALL
 LrgEntity3D * lrg_headwear_component_get_entity (LrgHeadwearComponent *self);
@@ -81,7 +81,7 @@ LrgEntity3D * lrg_headwear_component_get_entity (LrgHeadwearComponent *self);
  *
  * Returns: (transfer none) (nullable): the thing in the world; %NULL when nothing is worn
  *
- * Since: 0.40
+ * Since: 0.41
  */
 LRG_AVAILABLE_IN_ALL
 LrgEntity3D * lrg_headwear_component_take_off (LrgHeadwearComponent *self,
@@ -95,7 +95,7 @@ LrgEntity3D * lrg_headwear_component_take_off (LrgHeadwearComponent *self,
  *
  * Returns: %FALSE when there is nothing to put on
  *
- * Since: 0.40
+ * Since: 0.41
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_headwear_component_put_on (LrgHeadwearComponent *self);
@@ -113,7 +113,7 @@ gboolean lrg_headwear_component_put_on (LrgHeadwearComponent *self);
  * head, may knock off what is worn, and where the part `living` is on whoever loses
  * consciousness more likely than not does.  What falls on them by itself does the same.
  *
- * Since: 0.40
+ * Since: 0.41
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_headwear_component_strike (LrgHeadwearComponent *self,

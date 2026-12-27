@@ -617,7 +617,7 @@ lrg_spring_component_class_init (LrgSpringComponentClass *klass)
 	 *
 	 * What it is made of, by name (lrg_stuff_find()); empty for hard steel.
 	 *
-	 * Since: 0.40
+	 * Since: 0.41
 	 */
 	properties[PROP_MATERIAL] = g_param_spec_string ("material", NULL, "What it is made of", NULL, flags);
 
@@ -626,7 +626,7 @@ lrg_spring_component_class_init (LrgSpringComponentClass *klass)
 	 *
 	 * The entity of the other body; empty for the level itself.
 	 *
-	 * Since: 0.40
+	 * Since: 0.41
 	 */
 	properties[PROP_TARGET_GUID] = g_param_spec_string ("target-guid", NULL, "The other entity", NULL, flags);
 
@@ -635,7 +635,7 @@ lrg_spring_component_class_init (LrgSpringComponentClass *klass)
 	 *
 	 * Its start in the space of its entity, x in metres.
 	 *
-	 * Since: 0.40
+	 * Since: 0.41
 	 */
 	properties[PROP_FROM_X] = g_param_spec_float ("from-x", NULL, "Its start, x", -G_MAXFLOAT, G_MAXFLOAT, 0.0f, flags);
 
@@ -644,7 +644,7 @@ lrg_spring_component_class_init (LrgSpringComponentClass *klass)
 	 *
 	 * Its start, y.
 	 *
-	 * Since: 0.40
+	 * Since: 0.41
 	 */
 	properties[PROP_FROM_Y] = g_param_spec_float ("from-y", NULL, "Its start, y", -G_MAXFLOAT, G_MAXFLOAT, 0.0f, flags);
 
@@ -653,7 +653,7 @@ lrg_spring_component_class_init (LrgSpringComponentClass *klass)
 	 *
 	 * Its start, z.
 	 *
-	 * Since: 0.40
+	 * Since: 0.41
 	 */
 	properties[PROP_FROM_Z] = g_param_spec_float ("from-z", NULL, "Its start, z", -G_MAXFLOAT, G_MAXFLOAT, 0.0f, flags);
 
@@ -662,7 +662,7 @@ lrg_spring_component_class_init (LrgSpringComponentClass *klass)
 	 *
 	 * Its end in the space of the target, or of the level, x in metres.
 	 *
-	 * Since: 0.40
+	 * Since: 0.41
 	 */
 	properties[PROP_TO_X] = g_param_spec_float ("to-x", NULL, "Its end, x", -G_MAXFLOAT, G_MAXFLOAT, 0.0f, flags);
 
@@ -671,7 +671,7 @@ lrg_spring_component_class_init (LrgSpringComponentClass *klass)
 	 *
 	 * Its end, y.
 	 *
-	 * Since: 0.40
+	 * Since: 0.41
 	 */
 	properties[PROP_TO_Y] = g_param_spec_float ("to-y", NULL, "Its end, y", -G_MAXFLOAT, G_MAXFLOAT, 1.0f, flags);
 
@@ -680,7 +680,7 @@ lrg_spring_component_class_init (LrgSpringComponentClass *klass)
 	 *
 	 * Its end, z.
 	 *
-	 * Since: 0.40
+	 * Since: 0.41
 	 */
 	properties[PROP_TO_Z] = g_param_spec_float ("to-z", NULL, "Its end, z", -G_MAXFLOAT, G_MAXFLOAT, 0.0f, flags);
 
@@ -690,7 +690,7 @@ lrg_spring_component_class_init (LrgSpringComponentClass *klass)
 	 * `coil`, `leaf` or `torsion`.  Of a torsion spring the start is the axis it turns about, in
 	 * the space of its body.
 	 *
-	 * Since: 0.40
+	 * Since: 0.41
 	 */
 	properties[PROP_KIND] = g_param_spec_string ("kind", NULL, "coil, leaf or torsion", "coil", flags);
 
@@ -699,7 +699,7 @@ lrg_spring_component_class_init (LrgSpringComponentClass *klass)
 	 *
 	 * Metres: how thick the wire is; of a leaf spring each leaf.
 	 *
-	 * Since: 0.40
+	 * Since: 0.41
 	 */
 	properties[PROP_WIRE] = g_param_spec_float ("wire", NULL, "Thickness of its wire, m", 0.00001f, 10.0f, 0.004f, flags);
 
@@ -708,7 +708,7 @@ lrg_spring_component_class_init (LrgSpringComponentClass *klass)
 	 *
 	 * Metres: how wide the coil is, from wire to wire; of a leaf spring its leaves.
 	 *
-	 * Since: 0.40
+	 * Since: 0.41
 	 */
 	properties[PROP_WIDTH] = g_param_spec_float ("width", NULL, "Width of its coil, m", 0.0001f, 100.0f, 0.04f, flags);
 
@@ -717,7 +717,7 @@ lrg_spring_component_class_init (LrgSpringComponentClass *klass)
 	 *
 	 * How many turns work.
 	 *
-	 * Since: 0.40
+	 * Since: 0.41
 	 */
 	properties[PROP_TURNS] = g_param_spec_float ("turns", NULL, "Turns that work", 0.5f, 10000.0f, 8.0f, flags);
 
@@ -726,7 +726,7 @@ lrg_spring_component_class_init (LrgSpringComponentClass *klass)
 	 *
 	 * How many leaves a leaf spring has.
 	 *
-	 * Since: 0.40
+	 * Since: 0.41
 	 */
 	properties[PROP_LEAVES] = g_param_spec_uint ("leaves", NULL, "Leaves", 1, 50, 1, flags);
 
@@ -735,7 +735,7 @@ lrg_spring_component_class_init (LrgSpringComponentClass *klass)
 	 *
 	 * Metres from where a leaf spring is held to where it is loaded.
 	 *
-	 * Since: 0.40
+	 * Since: 0.41
 	 */
 	properties[PROP_REACH] = g_param_spec_float ("reach", NULL, "How long a leaf is, m", 0.001f, 100.0f, 0.5f, flags);
 
@@ -745,7 +745,7 @@ lrg_spring_component_class_init (LrgSpringComponentClass *klass)
 	 * Metres without load, of a torsion spring degrees; 0: as far as its ends are apart when it
 	 * is made.
 	 *
-	 * Since: 0.40
+	 * Since: 0.41
 	 */
 	properties[PROP_LENGTH] = g_param_spec_float ("length", NULL, "Metres without load, 0: as it is", 0.0f, 100000.0f, 0.0f, flags);
 
@@ -754,7 +754,7 @@ lrg_spring_component_class_init (LrgSpringComponentClass *klass)
 	 *
 	 * Whether it runs on a rod or in a tube, so that it cannot go aside.
 	 *
-	 * Since: 0.40
+	 * Since: 0.41
 	 */
 	properties[PROP_GUIDED] = g_param_spec_boolean ("guided", NULL, "On a rod", FALSE, flags);
 
@@ -763,7 +763,7 @@ lrg_spring_component_class_init (LrgSpringComponentClass *klass)
 	 *
 	 * Newtons it pushes with now, less than 0: it pulls.  Of a torsion spring newton metres.
 	 *
-	 * Since: 0.40
+	 * Since: 0.41
 	 */
 	properties[PROP_FORCE] = g_param_spec_float ("force", NULL, "Newtons it pushes with", -G_MAXFLOAT, G_MAXFLOAT, 0.0f, G_PARAM_READABLE | G_PARAM_STATIC_STRINGS);
 
@@ -772,7 +772,7 @@ lrg_spring_component_class_init (LrgSpringComponentClass *klass)
 	 *
 	 * Newtons for each metre.
 	 *
-	 * Since: 0.40
+	 * Since: 0.41
 	 */
 	properties[PROP_RATE] = g_param_spec_float ("rate", NULL, "Newtons for a metre", 0.0f, G_MAXFLOAT, 0.0f, G_PARAM_READABLE | G_PARAM_STATIC_STRINGS);
 
@@ -781,7 +781,7 @@ lrg_spring_component_class_init (LrgSpringComponentClass *klass)
 	 *
 	 * Metres it is shorter for good.
 	 *
-	 * Since: 0.40
+	 * Since: 0.41
 	 */
 	properties[PROP_SET] = g_param_spec_float ("set", NULL, "Metres it lost", -G_MAXFLOAT, G_MAXFLOAT, 0.0f, G_PARAM_READABLE | G_PARAM_STATIC_STRINGS);
 
@@ -790,7 +790,7 @@ lrg_spring_component_class_init (LrgSpringComponentClass *klass)
 	 *
 	 * How much of its life is gone; at 1 it snaps.
 	 *
-	 * Since: 0.40
+	 * Since: 0.41
 	 */
 	properties[PROP_TIRED] = g_param_spec_float ("tired", NULL, "Share of its life that is gone", 0.0f, G_MAXFLOAT, 0.0f, G_PARAM_READABLE | G_PARAM_STATIC_STRINGS);
 
@@ -802,7 +802,7 @@ lrg_spring_component_class_init (LrgSpringComponentClass *klass)
 	 *
 	 * It is in two.
 	 *
-	 * Since: 0.40
+	 * Since: 0.41
 	 */
 	signals[SIGNAL_SNAPPED] = g_signal_new ("snapped", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 0);
 }

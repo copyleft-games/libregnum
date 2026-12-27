@@ -39,7 +39,7 @@ G_DECLARE_FINAL_TYPE (LrgHeadwear, lrg_headwear, LRG, HEADWEAR, GObject)
  *
  * A blow on a head.
  *
- * Since: 0.40
+ * Since: 0.41
  */
 typedef struct
 {
@@ -58,7 +58,7 @@ typedef struct
  *
  * Returns: (transfer full): something to wear, without a mesh yet
  *
- * Since: 0.40
+ * Since: 0.41
  */
 LRG_AVAILABLE_IN_ALL
 LrgHeadwear * lrg_headwear_new (void);
@@ -71,7 +71,7 @@ LrgHeadwear * lrg_headwear_new (void);
  *
  * Returns: (transfer full) (nullable): that one
  *
- * Since: 0.40
+ * Since: 0.41
  */
 LRG_AVAILABLE_IN_ALL
 LrgHeadwear * lrg_headwear_new_from_file (const gchar  *path,
@@ -86,7 +86,7 @@ LrgHeadwear * lrg_headwear_new_from_file (const gchar  *path,
  *
  * Returns: (transfer full) (nullable): that one
  *
- * Since: 0.40
+ * Since: 0.41
  */
 LRG_AVAILABLE_IN_ALL
 LrgHeadwear * lrg_headwear_new_for_name (const gchar  *name,
@@ -98,7 +98,7 @@ LrgHeadwear * lrg_headwear_new_for_name (const gchar  *name,
  *
  * Returns: (transfer full) (array zero-terminated=1): the names of those of the engine
  *
- * Since: 0.40
+ * Since: 0.41
  */
 LRG_AVAILABLE_IN_ALL
 gchar ** lrg_headwear_list_presets (void);
@@ -110,7 +110,7 @@ gchar ** lrg_headwear_list_presets (void);
  *
  * Returns: (transfer full) (nullable): its mesh, on the head it was made for
  *
- * Since: 0.40
+ * Since: 0.41
  */
 LRG_AVAILABLE_IN_ALL
 LrgMeshData * lrg_headwear_build_mesh (LrgHeadwear  *self,
@@ -130,7 +130,7 @@ LrgMeshData * lrg_headwear_build_mesh (LrgHeadwear  *self,
  *
  * Returns: %FALSE for what is no head
  *
- * Since: 0.40
+ * Since: 0.41
  */
 LRG_AVAILABLE_IN_ALL
 gboolean lrg_headwear_fit (LrgHeadwear        *self,
@@ -147,7 +147,7 @@ gboolean lrg_headwear_fit (LrgHeadwear        *self,
  *
  * Returns: kg: #LrgHeadwear:mass, or what its layers weigh over half of its surface
  *
- * Since: 0.40
+ * Since: 0.41
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_headwear_get_mass (LrgHeadwear *self);
@@ -158,7 +158,7 @@ gdouble lrg_headwear_get_mass (LrgHeadwear *self);
  *
  * Returns: N at which it begins to slide off: its fit, its weight and its strap
  *
- * Since: 0.40
+ * Since: 0.41
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_headwear_get_hold (LrgHeadwear *self);
@@ -171,7 +171,7 @@ gdouble lrg_headwear_get_hold (LrgHeadwear *self);
  * Returns: N with which wind lifts and drags it: half of density times speed squared, times
  *   its #LrgHeadwear:sail
  *
- * Since: 0.40
+ * Since: 0.41
  */
 LRG_AVAILABLE_IN_ALL
 gdouble lrg_headwear_get_pull (LrgHeadwear *self,
@@ -190,7 +190,7 @@ gdouble lrg_headwear_get_pull (LrgHeadwear *self,
  * the head gets the same momentum by a smaller force over a longer time, until the layer is
  * pressed flat.  The constants are in the docs, with those that are guesses.
  *
- * Since: 0.40
+ * Since: 0.41
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_headwear_take_blow (LrgHeadwear *self,

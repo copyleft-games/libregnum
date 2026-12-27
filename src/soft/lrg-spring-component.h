@@ -31,7 +31,7 @@ G_BEGIN_DECLS
  * once `soft` is switched on (#LrgSubstanceParts).  An entity of its own with a mesh renderer
  * draws it.
  *
- * Since: 0.40
+ * Since: 0.41
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgSpringComponent, lrg_spring_component, LRG, SPRING_COMPONENT, LrgComponent)
@@ -41,7 +41,7 @@ G_DECLARE_FINAL_TYPE (LrgSpringComponent, lrg_spring_component, LRG, SPRING_COMP
  *
  * Returns: (transfer full): a new component
  *
- * Since: 0.40
+ * Since: 0.41
  */
 LRG_AVAILABLE_IN_ALL
 LrgSpringComponent * lrg_spring_component_new (void);
@@ -53,7 +53,7 @@ LrgSpringComponent * lrg_spring_component_new (void);
  *
  * For materials that have no name.
  *
- * Since: 0.40
+ * Since: 0.41
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_spring_component_set_stuff (LrgSpringComponent *self,
@@ -65,7 +65,7 @@ void lrg_spring_component_set_stuff (LrgSpringComponent *self,
  *
  * Returns: (transfer none) (nullable): the spring, %NULL until both bodies are there
  *
- * Since: 0.40
+ * Since: 0.41
  */
 LRG_AVAILABLE_IN_ALL
 LrgSoftSpring * lrg_spring_component_get_spring (LrgSpringComponent *self);
@@ -76,7 +76,7 @@ LrgSoftSpring * lrg_spring_component_get_spring (LrgSpringComponent *self);
  *
  * A new one in its place, as it is described.
  *
- * Since: 0.40
+ * Since: 0.41
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_spring_component_repair (LrgSpringComponent *self);

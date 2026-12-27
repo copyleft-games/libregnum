@@ -220,7 +220,7 @@ LrgMeshData * lrg_groom_coat_layer_to_mesh (LrgGroomCoat   *self,
  *
  * Returns: (transfer full) (nullable): the mesh
  *
- * Since: 0.40
+ * Since: 0.41
  */
 LRG_AVAILABLE_IN_ALL
 LrgMeshData * lrg_groom_coat_layer_to_wet_mesh (LrgGroomCoat   *self,
@@ -314,7 +314,7 @@ gboolean lrg_groom_coat_tint_skin (LrgGroomCoat *self,
  * Triangles of what is worn in the material slot of this name press no hair: the strap of a
  * helmet.
  *
- * Since: 0.40
+ * Since: 0.41
  */
 #define LRG_GROOM_STRAP_SLOT "strap"
 
@@ -331,7 +331,7 @@ gboolean lrg_groom_coat_tint_skin (LrgGroomCoat *self,
  *
  * Returns: (transfer full): a new coat of the same strands
  *
- * Since: 0.40
+ * Since: 0.41
  */
 LRG_AVAILABLE_IN_ALL
 LrgGroomCoat * lrg_groom_coat_new_under (LrgGroomCoat      *self,

@@ -181,7 +181,7 @@ const LrgMeshData * lrg_person_get_part_mesh (LrgPerson *self,
  * Returns: (transfer none) (nullable): what is worn on the head as this part, %NULL for any
  *   other part
  *
- * Since: 0.40
+ * Since: 0.41
  */
 LRG_AVAILABLE_IN_ALL
 LrgHeadwear * lrg_person_get_part_headwear (LrgPerson *self,

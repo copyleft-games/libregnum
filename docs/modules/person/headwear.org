@@ -6,7 +6,7 @@
 *[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > *[[file:index.org][Person]]* > Headwear
 #+end_quote
 
-Something to wear on a head: a mesh made for one head and fitted to any other, what it is made of, and how firmly it sits. Hair lies under it, comes out where it ends, and gets up again after it was taken off. Wind and blows take it off; then it is a thing of the level. Since 0.40.
+Something to wear on a head: a mesh made for one head and fitted to any other, what it is made of, and how firmly it sits. Hair lies under it, comes out where it ends, and gets up again after it was taken off. Wind and blows take it off; then it is a thing of the level. Since 0.41.
 
 - *Types* - =LrgHeadwear=, =LrgHeadwearComponent= (final GObjects), =LrgHeadBlow=
 - *Headers* - =person/lrg-headwear.h=, =person/lrg-headwear-component.h=

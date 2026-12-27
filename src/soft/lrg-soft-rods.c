@@ -1520,7 +1520,7 @@ lrg_soft_rods_class_init (LrgSoftRodsClass *klass)
 	 *
 	 * After the step in which one was pulled or bent further than it can be.
 	 *
-	 * Since: 0.40
+	 * Since: 0.41
 	 */
 	signals[SIGNAL_SNAPPED] = g_signal_new ("snapped", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 2, G_TYPE_UINT, G_TYPE_UINT);
 }

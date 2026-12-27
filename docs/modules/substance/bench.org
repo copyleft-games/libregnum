@@ -84,7 +84,7 @@ All have =thickness=, and most =temperature= and =wetness=. What melts below 20 
 :PROPERTIES:
 :CUSTOM_ID: bench-soft
 :END:
-The page /Soft Things/ has tests of a group of their own, =soft=, that run in the same way: beside the window, with *Stop*, for up to four materials side by side, on the command line and over IPC and MCP. Since 0.40.
+The page /Soft Things/ has tests of a group of their own, =soft=, that run in the same way: beside the window, with *Stop*, for up to four materials side by side, on the command line and over IPC and MCP. Since 0.41.
 
 [[file:images/bench-soft.png]]
 

@@ -190,7 +190,7 @@ A mesh made with =lrg_groom_coat_to_mesh()= also works in an [[file:../world3d/c
 :PROPERTIES:
 :CUSTOM_ID: groom-water
 :END:
-What water does to a coat follows from its fibres: how thick they are, how far apart, how greasy. A drop stands on a duck's wing, rolls off an otter, hangs in wool and runs into a dog. Off until the part =coats= is on ([[file:../substance/parts.org][switches]]); off, everything looks and costs as before. What is known about it, and what each number rests on: [[file:research.org][the research]]; how well it holds: [[file:../air/physics.org::#checks-coats][the checks]]. Since 0.40.
+What water does to a coat follows from its fibres: how thick they are, how far apart, how greasy. A drop stands on a duck's wing, rolls off an otter, hangs in wool and runs into a dog. Off until the part =coats= is on ([[file:../substance/parts.org][switches]]); off, everything looks and costs as before. What is known about it, and what each number rests on: [[file:research.org][the research]]; how well it holds: [[file:../air/physics.org::#checks-coats][the checks]]. Since 0.41.
 
 #+begin_src yaml
 materials:
@@ -228,7 +228,7 @@ The law alone, without a coat: =lrg_coat_traits_init()= reads a material; =lrg_c
 :PROPERTIES:
 :CUSTOM_ID: groom-motion
 :END:
-With the part =strands= on, a few strands of long hair, a mane or a tail are worked out as what they are, hairs of keratin clamped in the skin; the others follow the four that grow near them and lie the same way, turned with them as a lock is, and hairs of a wet lock the one in its middle. They rub on each other, take up room, lie on whatever is near, bend in the wind of the level, which goes round the head, and drift under water; wet ones are heavier and softer. Since 0.40.
+With the part =strands= on, a few strands of long hair, a mane or a tail are worked out as what they are, hairs of keratin clamped in the skin; the others follow the four that grow near them and lie the same way, turned with them as a lock is, and hairs of a wet lock the one in its middle. They rub on each other, take up room, lie on whatever is near, bend in the wind of the level, which goes round the head, and drift under water; wet ones are heavier and softer. Since 0.41.
 
 | Property of =groom3d= | Meaning |
 |-----------------------+---------|

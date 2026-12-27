@@ -31,7 +31,7 @@ G_BEGIN_DECLS
  * bent and snaps, once `soft` is switched on (#LrgSubstanceParts).  An entity of its own with
  * a mesh renderer draws it.
  *
- * Since: 0.40
+ * Since: 0.41
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgRodComponent, lrg_rod_component, LRG, ROD_COMPONENT, LrgComponent)
@@ -41,7 +41,7 @@ G_DECLARE_FINAL_TYPE (LrgRodComponent, lrg_rod_component, LRG, ROD_COMPONENT, Lr
  *
  * Returns: (transfer full): a new component
  *
- * Since: 0.40
+ * Since: 0.41
  */
 LRG_AVAILABLE_IN_ALL
 LrgRodComponent * lrg_rod_component_new (void);
@@ -53,7 +53,7 @@ LrgRodComponent * lrg_rod_component_new (void);
  *
  * For materials that have no name.
  *
- * Since: 0.40
+ * Since: 0.41
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_rod_component_set_stuff (LrgRodComponent *self,
@@ -65,7 +65,7 @@ void lrg_rod_component_set_stuff (LrgRodComponent *self,
  *
  * Returns: (transfer none) (nullable): the rods, %NULL until what holds them is there
  *
- * Since: 0.40
+ * Since: 0.41
  */
 LRG_AVAILABLE_IN_ALL
 LrgSoftRods * lrg_rod_component_get_rods (LrgRodComponent *self);
@@ -76,7 +76,7 @@ LrgSoftRods * lrg_rod_component_get_rods (LrgRodComponent *self);
  *
  * A new one in its place, as it is described.
  *
- * Since: 0.40
+ * Since: 0.41
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_rod_component_repair (LrgRodComponent *self);

@@ -909,7 +909,7 @@ lrg_headwear_component_class_init (LrgHeadwearComponentClass *klass)
 	 * `hat:cap` for one of the engine, `FILE#NAME` for one of a file, `none`; empty for what
 	 * the person's file says.
 	 *
-	 * Since: 0.40
+	 * Since: 0.41
 	 */
 	properties[PROP_WEARS] = g_param_spec_string ("wears", NULL, "What is on the head", NULL, rw);
 	/**
@@ -917,7 +917,7 @@ lrg_headwear_component_class_init (LrgHeadwearComponentClass *klass)
 	 *
 	 * Metres of room on all sides, for much hair or something too large; below 0 it is tight.
 	 *
-	 * Since: 0.40
+	 * Since: 0.41
 	 */
 	properties[PROP_FIT] = g_param_spec_float ("fit", NULL, "Room on all sides (m)", -0.02f, 0.2f, 0.0f, rw);
 	/**
@@ -925,7 +925,7 @@ lrg_headwear_component_class_init (LrgHeadwearComponentClass *klass)
 	 *
 	 * Degrees about x (aside), y (round the head) and z (into the neck).
 	 *
-	 * Since: 0.40
+	 * Since: 0.41
 	 */
 	properties[PROP_TILT] = g_param_spec_string ("tilt", NULL, "Degrees it is turned (x y z)", "0 0 0", rw);
 	/**
@@ -933,7 +933,7 @@ lrg_headwear_component_class_init (LrgHeadwearComponentClass *klass)
 	 *
 	 * Metres it is moved from where it would sit.
 	 *
-	 * Since: 0.40
+	 * Since: 0.41
 	 */
 	properties[PROP_PLACE] = g_param_spec_string ("place", NULL, "Metres it is moved (x y z)", "0 0 0", rw);
 	/**
@@ -941,7 +941,7 @@ lrg_headwear_component_class_init (LrgHeadwearComponentClass *klass)
 	 *
 	 * Newtons by which its fit holds it; -1: as it is made.
 	 *
-	 * Since: 0.40
+	 * Since: 0.41
 	 */
 	properties[PROP_GRIP] = g_param_spec_float ("grip", NULL, "Held by its fit (N, -1: as made)", -1.0f, 1e4f, -1.0f, rw);
 	/**
@@ -949,7 +949,7 @@ lrg_headwear_component_class_init (LrgHeadwearComponentClass *klass)
 	 *
 	 * Newtons its strap bears; 0: it is open, -1: as it is made.
 	 *
-	 * Since: 0.40
+	 * Since: 0.41
 	 */
 	properties[PROP_STRAP] = g_param_spec_float ("strap", NULL, "Held by its strap (N, 0: open, -1: as made)", -1.0f, 1e5f, -1.0f, rw);
 	/**
@@ -958,7 +958,7 @@ lrg_headwear_component_class_init (LrgHeadwearComponentClass *klass)
 	 * Seconds after which hair that lay under it is up again but for a third.  Real hair takes
 	 * until it is washed; the default is a guess for games.
 	 *
-	 * Since: 0.40
+	 * Since: 0.41
 	 */
 	properties[PROP_HAT_HAIR] = g_param_spec_float ("hat-hair", NULL, "Hair stays pressed (s)", 0.0f, 1e6f, 90.0f, rw);
 	/**
@@ -966,7 +966,7 @@ lrg_headwear_component_class_init (LrgHeadwearComponentClass *klass)
 	 *
 	 * Whether it is on the head.
 	 *
-	 * Since: 0.40
+	 * Since: 0.41
 	 */
 	properties[PROP_WORN] = g_param_spec_boolean ("worn", NULL, "It is on the head", FALSE, ro);
 	/**
@@ -974,7 +974,7 @@ lrg_headwear_component_class_init (LrgHeadwearComponentClass *klass)
 	 *
 	 * How much of being pressed is left in the hair, 1 .. 0, after it came off.
 	 *
-	 * Since: 0.40
+	 * Since: 0.41
 	 */
 	properties[PROP_FLAT] = g_param_spec_float ("flat", NULL, "Hair is still pressed", 0.0f, 1.0f, 0.0f, ro);
 	g_object_class_install_properties (object_class, N_PROPS, properties);
@@ -986,7 +986,7 @@ lrg_headwear_component_class_init (LrgHeadwearComponentClass *klass)
 	 *
 	 * It was taken, blown or knocked off.
 	 *
-	 * Since: 0.40
+	 * Since: 0.41
 	 */
 	signals[SIGNAL_CAME_OFF] = g_signal_new ("came-off", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 1, LRG_TYPE_ENTITY3D);
 	/**
@@ -998,7 +998,7 @@ lrg_headwear_component_class_init (LrgHeadwearComponentClass *klass)
 	 *
 	 * Their head got a blow.
 	 *
-	 * Since: 0.40
+	 * Since: 0.41
 	 */
 	signals[SIGNAL_STRUCK] = g_signal_new ("struck", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 3, G_TYPE_DOUBLE, G_TYPE_DOUBLE, G_TYPE_BOOLEAN);
 }

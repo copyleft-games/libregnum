@@ -30,7 +30,7 @@ G_BEGIN_DECLS
  * `soft` is switched on (#LrgSubstanceParts).  It pulls at nobody: what bears a load is an
  * #LrgStrapComponent.  An entity of its own with a mesh renderer draws it.
  *
- * Since: 0.40
+ * Since: 0.41
  */
 LRG_AVAILABLE_IN_ALL
 G_DECLARE_FINAL_TYPE (LrgRopeComponent, lrg_rope_component, LRG, ROPE_COMPONENT, LrgComponent)
@@ -40,7 +40,7 @@ G_DECLARE_FINAL_TYPE (LrgRopeComponent, lrg_rope_component, LRG, ROPE_COMPONENT,
  *
  * Returns: (transfer full): a new component
  *
- * Since: 0.40
+ * Since: 0.41
  */
 LRG_AVAILABLE_IN_ALL
 LrgRopeComponent * lrg_rope_component_new (void);
@@ -51,7 +51,7 @@ LrgRopeComponent * lrg_rope_component_new (void);
  *
  * Returns: (transfer none) (nullable): the rope, %NULL until what holds it is there
  *
- * Since: 0.40
+ * Since: 0.41
  */
 LRG_AVAILABLE_IN_ALL
 LrgRope * lrg_rope_component_get_rope (LrgRopeComponent *self);
@@ -62,7 +62,7 @@ LrgRope * lrg_rope_component_get_rope (LrgRopeComponent *self);
  *
  * Lays it out afresh between its ends.
  *
- * Since: 0.40
+ * Since: 0.41
  */
 LRG_AVAILABLE_IN_ALL
 void lrg_rope_component_reset (LrgRopeComponent *self);
