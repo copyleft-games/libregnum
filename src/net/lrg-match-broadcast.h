@@ -117,8 +117,12 @@ void lrg_match_broadcast_update (LrgMatchBroadcast *self);
  * lrg_match_broadcast_finish:
  * @self: an #LrgMatchBroadcast
  *
- * The match is over: viewers are told after its last frame. Go on calling
- * lrg_match_broadcast_update() until lrg_match_broadcast_is_done().
+ * The match is over with the frames the session has now: viewers are told
+ * after the last of them. That one is final only when the other players'
+ * input for it has arrived, so go on calling lrg_rollback_session_poll()
+ * and lrg_match_broadcast_update() until lrg_match_broadcast_is_done().
+ * If the others are gone, the stream ends after seven seconds with what is
+ * final by then.
  *
  * Since: 0.44
  */

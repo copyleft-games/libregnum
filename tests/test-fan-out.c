@@ -37,7 +37,9 @@ typedef struct
 	Scenario           *players[N_PLAYERS];
 	LrgRollbackSession *sessions[N_PLAYERS];
 	LrgMatchBroadcast  *broadcast;
-	gboolean            stopped;        /* the match */
+	gboolean            stopped;        /* the match ... */
+	gint64              end;            /* ... after so many frames */
+	gboolean            others_left;    /* and nobody polls any more */
 
 	GPtrArray          *viewers;        /* Viewer */
 	GArray             *truth;          /* guint64: the checksum before each frame */
@@ -157,7 +159,8 @@ world_init (World   *world,
 	world->cache = 16u << 20;
 	start_relay (world);
 	world->lan = lrg_loopback_network_new (SEED);
-	lrg_loopback_network_set_latency (world->lan, 0.03, 0.0);
+	/* longer than the input delay hides: the newest frames are guesses */
+	lrg_loopback_network_set_latency (world->lan, 0.08, 0.0);
 	for (p = 0; p < N_PLAYERS; p++)
 	{
 		g_autoptr(LrgLoopbackTransport) end = lrg_loopback_network_create_endpoint (world->lan, p);
@@ -283,13 +286,19 @@ run (World   *world,
 
 	while (steps-- > 0)
 	{
-		for (i = 0; i < N_PLAYERS && !world->stopped; i++)
+		for (i = 0; i < N_PLAYERS; i++)
 		{
 			g_autoptr(LrgInputSnapshot) input =
 				scripted_input (i, lrg_rollback_session_get_current_frame (world->sessions[i]));
 			g_autoptr(GError)           error = NULL;
 
-			lrg_rollback_session_advance_frame (world->sessions[i], input, &error);
+			if (world->others_left)
+				continue;
+			/* all play to the same frame, and then listen on */
+			if (world->stopped && lrg_rollback_session_get_current_frame (world->sessions[i]) >= world->end)
+				lrg_rollback_session_poll (world->sessions[i], &error);
+			else
+				lrg_rollback_session_advance_frame (world->sessions[i], input, &error);
 			g_assert_no_error (error);
 		}
 		if (world->broadcast != NULL)
@@ -313,9 +322,16 @@ finish (World   *world,
         gdouble  seconds)
 {
 	world->stopped = TRUE;
+	world->end = MAX (lrg_rollback_session_get_current_frame (world->sessions[0]),
+	                  lrg_rollback_session_get_current_frame (world->sessions[1]));
+	while (lrg_rollback_session_get_current_frame (world->sessions[0]) < world->end ||
+	       lrg_rollback_session_get_current_frame (world->sessions[1]) < world->end)
+		run (world, SCENARIO_STEP);
 	lrg_match_broadcast_finish (world->broadcast);
 	run (world, seconds);
 	g_assert_true (lrg_match_broadcast_is_done (world->broadcast));
+	/* to the very last frame, not only to what was final when it stopped */
+	g_assert_cmpint (lrg_match_broadcast_get_frame (world->broadcast), ==, world->end);
 }
 
 static gint64
@@ -428,6 +444,28 @@ test_late (void)
 	finish (&world, 3.0);
 	assert_saw_all (&world, late);
 	assert_saw_all (&world, g_ptr_array_index (world.viewers, 0));
+	world_clear (&world);
+}
+
+/* The others are gone before the last frames were final: it ends all the same */
+static void
+test_others_gone (void)
+{
+	World   world;
+	Viewer *viewer;
+
+	world_init (&world, 5.0, 0.0);
+	viewer = add_viewer (&world);
+	run (&world, 6.0);
+	world.others_left = TRUE;
+	lrg_match_broadcast_finish (world.broadcast);
+	run (&world, 5.0);
+	g_assert_false (lrg_match_broadcast_is_done (world.broadcast));
+	run (&world, 4.0);
+	g_assert_true (lrg_match_broadcast_is_done (world.broadcast));
+	g_assert_cmpint (lrg_match_broadcast_get_frame (world.broadcast), <, frame_of (&world));
+	g_assert_cmpint (lrg_match_broadcast_get_frame (world.broadcast), >, frame_of (&world) - 30);
+	assert_saw_all (&world, viewer);
 	world_clear (&world);
 }
 
@@ -783,6 +821,7 @@ main (int   argc,
 	g_test_add_func ("/fan-out/hundred", test_hundred);
 	g_test_add_func ("/fan-out/loss", test_loss);
 	g_test_add_func ("/fan-out/late", test_late);
+	g_test_add_func ("/fan-out/others-gone", test_others_gone);
 	g_test_add_func ("/fan-out/slow", test_slow);
 	g_test_add_func ("/fan-out/cannot-write", test_cannot_write);
 	g_test_add_func ("/fan-out/delay", test_delay);

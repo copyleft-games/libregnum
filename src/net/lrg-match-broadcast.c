@@ -32,6 +32,7 @@
 #define BATCH_TIME     (100)       /* ms of inputs in one record */
 #define MOST_FRAMES    (32u)       /* in one record */
 #define STREAM_STEP    (32u)       /* between the numbers of two streams */
+#define END_PATIENCE   (7000)      /* ms without a new final frame until the end is taken where it is */
 #define BURST          (0.25)      /* seconds of the rate that may go at once */
 
 typedef struct
@@ -81,6 +82,8 @@ struct _LrgMatchBroadcast
 	gint64               key_at;
 
 	gboolean             finishing;
+	gint64               last;         /* frames the match has, once it is finished */
+	gint64               waits_from;   /* when a frame became final last */
 	gboolean             ended;        /* the end is in the stream */
 
 	LrgRollbackTimeFunc  time_func;
@@ -422,6 +425,8 @@ lrg_match_broadcast_update (LrgMatchBroadcast *self)
 
 	/* 1. The frames that became final */
 	final = _lrg_rollback_session_get_final_frames (self->session);
+	if (self->finishing)
+		final = MIN (final, self->last);
 	if (!self->began && final > 0)
 	{
 		begin_key (self, final);
@@ -429,6 +434,7 @@ lrg_match_broadcast_update (LrgMatchBroadcast *self)
 	}
 	while (self->began && !self->ended && self->frame < final)
 	{
+		self->waits_from = self->now;
 		if (add_frame (self, n_players))
 			continue;
 		/* it was not called for seconds: those frames are gone, and the
@@ -441,7 +447,12 @@ lrg_match_broadcast_update (LrgMatchBroadcast *self)
 	}
 	if (self->n_frames > 0 && (self->now - self->filled_at >= BATCH_TIME || self->finishing))
 		flush_inputs (self);
-	if (self->began && self->finishing && !self->ended && self->state == NULL && self->frame >= final)
+	/* The last frames of a match are not final when it stops: what the others
+	 * did in them is on its way. If it never comes, the end is where we are. */
+	if (self->finishing && self->waits_from == 0)
+		self->waits_from = self->now;
+	if (self->began && self->finishing && !self->ended && self->state == NULL &&
+	    (self->frame >= self->last || self->now - self->waits_from >= END_PATIENCE))
 	{
 		guint8 *end = g_malloc (9);
 
@@ -677,7 +688,11 @@ lrg_match_broadcast_finish (LrgMatchBroadcast *self)
 {
 	g_return_if_fail (LRG_IS_MATCH_BROADCAST (self));
 
+	if (self->finishing)
+		return;
 	self->finishing = TRUE;
+	self->last = lrg_rollback_session_get_current_frame (self->session);
+	self->waits_from = 0;
 }
 
 gboolean
