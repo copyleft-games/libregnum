@@ -16,6 +16,26 @@
 
 The annotated git tag is the release. This page is the human notes. =ROADMAP.md= is the same history in milestone order. Nothing here renames or removes a 0.8 symbol.
 
+** 0.41.0
+:PROPERTIES:
+:CUSTOM_ID: changelog-0-41-0
+:END:
+The first track of the [[file:epics/living-world.org][Living World epic]]. What a game heard before, it hears as before: all of it is off until a level or the player asks.
+
+- *Above, below, in front and behind* ([[file:guides/headphones-and-vr.org][guide]], [[file:modules/audio/binaural.org][reference]]): =ears: binaural= on =air3d= or =air-sound3d= hears with a head that was measured, for headphones. =LrgBinaural= does it without a level.
+- *Measured heads* ([[file:modules/audio/hrtf-profiles.org][page]]): =LrgHrtf= with six heads of the SADIE II database, or one's own from a SOFA file. =lrghrtf= lists, checks, converts and pictures them. =LrgHrtfFitting= finds the best one for a player with a short listening test.
+- *What the player listens with*: headphones, speakers or as the game says (=lrg_audio_manager_set_listening()=, =LrgAudioSettings:listening= and =:head=). It outranks what a level says.
+- *Fix: mono and the audio device of the settings do something*. Both were stored and never used.
+- *A headset turns the ears*: the =vr-head= component ([[file:modules/vr/index.org::#vr-head][page]]) and =lrg_vr_service_set_default()=.
+- *The mixer on a thread of its own* ([[file:modules/audio/mixer.org::#mixer-thread][page]]): =lrg_audio_manager_set_mixer_thread()=, 16 ms ahead instead of 43 to 85. Voices of the mixer can have a place.
+- *Editor*: the ears of a level, a head at the listener, and on which side and how high each sound is; =lrgeditorctl air heads=, =air sounds forward==.
+- *Fix: the editor no longer crashes* when play is paused (F7), nor when the box of a post effect is ticked. =tests/test-signal-handlers.py= holds every signal handler to what its signal carries.
+- *Fix, materials that change*: a frame after a jump in time no longer bursts a brick, and what melts and boils gets no hotter than what heats it.
+- *Fix*: a material's file that is saved while the last change of it is read is read, too; on Windows also a second save in the same second.
+- *Fix*: a sculpted mesh is the same to the bit after undo and redo on every machine; a mixer no longer leaks its lock; on Windows every thread comes to the same digits as the main thread.
+- =make test RUN_JOBS=N= runs the suites side by side. All suites compile for Windows and arm64 again.
+- Examples: =binaural-demo=, =hrtf-fitting=.
+
 ** 0.40.0
 :PROPERTIES:
 :CUSTOM_ID: changelog-0-40-0

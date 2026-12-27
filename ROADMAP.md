@@ -8,6 +8,15 @@ Last updated: 2026-12-26
 
 ## Recently Shipped
 
+### v0.41.0: ears
+
+The first track of the Living World epic.
+
+- **Binaural sound** (`src/audio/lrg-binaural.*`, `lrg-hrtf.*`): measured heads for headphones, in levels (`ears: binaural`), mixer voices and alone; six heads, SOFA files, `lrghrtf`, a listening test.
+- **The player's say**: headphones or speakers, whose ears, mono, the output device.
+- **VR**: `vr-head`, and a mixer thread that keeps a turn of the head from being heard late.
+- **Remaining**: no correction for the headphones themselves, no near field, no person has tested the listening test yet, and the template's settings menu does not offer headphones.
+
 ### v0.40.0: netcode that ships
 
 - **Rollback sessions** (`src/replay/lrg-rollback-session.*`, protocol 2): disconnect detection with an agreed last frame, leaving and kicking, late join and reconnecting by state transfer, spectators, time synchronisation.
