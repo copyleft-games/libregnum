@@ -220,6 +220,12 @@ A thing says once what it is made of, and weighs, breaks, rings, burns, gets wet
 :END:
 =LrgBuoyancy= lets bodies float, sink and slam by their real shape ([[file:liquid/bodies.org][bodies.org]]). =LrgLiquidFlow= floods buildings through whatever is open ([[file:liquid/flow.org][flow.org]]). =LrgLiquidParticles= splashes, pours and fills glasses in three dimensions, drawn by =LrgLiquidRenderer= ([[file:liquid/particles.org][particles.org]]). =LrgLiquidSound= and =LrgLiquidBubbles= make it heard ([[file:liquid/sound.org][sound.org]]).
 
+*** [[file:electric/index.org][Electric Module]] - Circuits, fuses, batteries, lamps
+:PROPERTIES:
+:CUSTOM_ID: electric-module
+:END:
+=LrgCircuit= solves sources, wires, switches, transformers, loads and batteries exactly, with books of the energy ([[file:electric/circuit.org][circuit.org]]); fuses, breakers and residual-current devices open by their standards ([[file:electric/protection.org][protection.org]]).
+
 *** [[file:bond/index.org][Bond Module]] - Air and liquid joined: trapped air, pipes and tanks, steam, bubbles, burning oil
 :PROPERTIES:
 :CUSTOM_ID: bond-module

@@ -191,6 +191,8 @@ test-liquid-cargo /liquid/cargo/books
 test-liquid-cargo /liquid/cargo/fay
 test-liquid-cargo /liquid/cargo/warm
 test-liquid-cargo /liquid/cargo/pool
+test-circuit /circuit/lamp
+test-circuit /circuit/battery
 test-bond /bond/vapour
 test-bond /bond/drying
 test-bond /bond/torricelli

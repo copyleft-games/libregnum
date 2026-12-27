@@ -688,6 +688,7 @@ PUBLIC_HEADERS := \
 	src/substance/lrg-heating-join.h \
 	src/substance/lrg-ageing-join.h \
 	src/substance/lrg-ageing-map.h \
+	src/electric/lrg-circuit.h \
 	src/bond/lrg-volatility.h \
 	src/bond/lrg-bond.h \
 	src/bond/lrg-bond-component.h \
@@ -1928,6 +1929,9 @@ SOURCES := \
 	src/substance/lrg-heating-join.c \
 	src/substance/lrg-ageing-join.c \
 	src/substance/lrg-ageing-map.c \
+	src/electric/lrg-sparse.c \
+	src/electric/lrg-circuit-laws.c \
+	src/electric/lrg-circuit.c \
 	src/bond/lrg-volatility.c \
 	src/bond/lrg-bond.c \
 	src/bond/lrg-bond-life.c \

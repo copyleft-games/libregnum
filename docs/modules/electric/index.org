@@ -1,0 +1,66 @@
+* Electric Module: circuits, protection and what goes wrong
+:PROPERTIES:
+:CUSTOM_ID: electric-module
+:END:
+#+begin_quote
+*[[file:../../index.org][Home]]* > *[[file:../index.org][Modules]]* > Electric
+#+end_quote
+
+Something has to power what a level shows. Here a lamp is bright because current goes through it, dark because a wire was cut, and dim because the cable is long. Since 0.42. Nothing runs unless a level or a game asks for it.
+
+- [[file:circuit.org][Circuits]]: =LrgCircuit=, the parts, the equations, energy, saving
+- [[file:protection.org][Protection]]: fuses, breakers, residual-current devices, and which to take
+
+*Headers* - =electric/*.h= (through =<libregnum.h>=)
+
+** Quick start
+:PROPERTIES:
+:CUSTOM_ID: electric-quick
+:END:
+A generator, a cable, a switch and a lamp:
+
+#+begin_src c :snippet run
+int
+main (void)
+{
+	g_autoptr(LrgCircuit) circuit = lrg_circuit_new ();
+	const guint           feed = lrg_circuit_add_node (circuit);
+	const guint           room = lrg_circuit_add_node (circuit);
+	LrgCircuitPart        part = { 0 };
+	LrgCircuitReading     now;
+	guint                 lamp;
+	guint                 key;
+	guint                 i;
+
+	/* 230 V, 50 Hz, that fall by 1 V for each 2 A; its other pole is earthed */
+	(void) lrg_circuit_add_source (circuit, feed, LRG_CIRCUIT_EARTH, 230.0, 0.5, 50.0);
+
+	part.kind = LRG_CIRCUIT_KIND_SWITCH;
+	part.a = feed;
+	part.b = room;
+	part.ohms = 0.4;        /* and 20 m of cable */
+	key = lrg_circuit_add (circuit, &part, NULL);
+
+	part.kind = LRG_CIRCUIT_KIND_LAMP;
+	part.a = room;
+	part.b = LRG_CIRCUIT_EARTH;
+	part.volts = 230.0;
+	part.watts = 60.0;
+	lamp = lrg_circuit_add (circuit, &part, NULL);
+
+	for (i = 0; i < 60; i++)
+		lrg_circuit_step (circuit, 1.0 / 60.0);
+	g_assert_true (lrg_circuit_read (circuit, lamp, &now));
+	g_assert_cmpfloat (fabs (now.watts - 60.0), <, 1.0);
+	g_assert_cmpfloat (now.kelvin, >, 2600.0);
+
+	(void) lrg_circuit_set_closed (circuit, key, FALSE);
+	(void) lrg_circuit_read (circuit, lamp, &now);
+	g_assert_cmpfloat (now.amps, ==, 0.0);
+	return 0;
+}
+#+end_src
+
+** See also
+- [[file:../../epics/living-world.org][The Living World epic]]: what is planned and what is there
+- [[file:../substance/index.org][Substance]]: what things are made of

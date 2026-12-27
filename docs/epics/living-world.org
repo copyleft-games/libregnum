@@ -58,7 +58,7 @@ Each is released for itself, as a minor version, in this order.
 |-------+-------+---------|
 | 0 Preparation | in work | arm64 is compiled, not run |
 | 1 Ears | in work | the pinna by listening: only a person can tell |
-| 2 Power | planned | |
+| 2 Power | in work: circuits and protection | components, appliances, machines, faults, water and shock, logic, editor |
 | 3 Life | planned | |
 | 4 Net | planned | |
 

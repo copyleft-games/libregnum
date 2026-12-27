@@ -1,0 +1,65 @@
+/* lrg-circuit-private.h
+ *
+ * Copyright 2026 Zach Podbielniak
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * What the parts of LrgCircuit share.  Not installed.
+ */
+
+#pragma once
+
+#include "lrg-circuit.h"
+
+G_BEGIN_DECLS
+
+/* A symmetric matrix with a fixed pattern, factorised as L D L^T.  The unknowns
+ * are given an order once, in which few new entries come up; then values can be
+ * put in and factorised as often as they change. */
+typedef struct
+{
+	guint    n;
+	guint   *order;         /* order[k]: the unknown that goes k-th */
+	guint   *rank;          /* the other way round */
+	guint   *a_first;       /* n + 1: columns of the half above the diagonal */
+	guint   *a_row;
+	gdouble *a;
+	gdouble *diagonal;
+	gint    *parent;
+	guint   *l_first;       /* n + 1 */
+	guint   *l_row;
+	guint   *l_n;
+	gdouble *l;
+	gdouble *d;
+	gdouble *work;
+	gint    *mark;
+	gint    *way;
+} LrgSparse;
+
+/* @pairs: 2 n_pairs unknowns that have an entry in common; one may come twice */
+LrgSparse * _lrg_sparse_new       (guint            n,
+                                   const guint     *pairs,
+                                   guint            n_pairs);
+void        _lrg_sparse_free      (LrgSparse       *self);
+void        _lrg_sparse_clear     (LrgSparse       *self);
+/* adds to the entry of @i and @j, of which there is a pair, or to a diagonal one */
+void        _lrg_sparse_add       (LrgSparse       *self,
+                                   guint            i,
+                                   guint            j,
+                                   gdouble          value);
+/* FALSE when it is not positive definite */
+gboolean    _lrg_sparse_factorise (LrgSparse       *self);
+void        _lrg_sparse_solve     (LrgSparse       *self,
+                                   const gdouble   *right,
+                                   gdouble         *out);
+
+/* emf of a battery by how full it is, as a share of its volts */
+gdouble     _lrg_circuit_battery_volts (gdouble level);
+/* resistance of a filament by its temperature, as a share of that when it glows */
+gdouble     _lrg_circuit_filament_ohms (gdouble kelvin);
+/* its temperature after @seconds at @volts, a share of those it is made for */
+gdouble     _lrg_circuit_filament_step (gdouble kelvin,
+                                        gdouble volts,
+                                        gdouble seconds);
+
+G_END_DECLS
