@@ -381,6 +381,128 @@ test_wait (void)
 	g_assert_cmpfloat (hypot (look_at (world, "Ada").position[0], look_at (world, "Ada").position[2]), <, 2.0);
 }
 
+/* ==========================================================================
+ * The guides
+ * ========================================================================== */
+
+/* A day of one deer: it eats, drinks and sleeps, and lives. */
+static void
+test_one_deer (void)
+{
+	g_autoptr(LrgWorld3D) world = load_from ("living-world.org", "living-one");
+	gboolean              did[32] = { FALSE };
+	guint                 i;
+
+	for (i = 0; i < 1200; i++)
+	{
+		LrgLifeReading now;
+
+		play (world, 1.0);
+		now = look_at (world, "Bella");
+		g_assert_true (now.alive);
+		did[MIN ((guint) now.action, G_N_ELEMENTS (did) - 1)] = TRUE;
+	}
+	g_assert_true (did[LRG_LIFE_ACTION_EAT]);
+	g_assert_true (did[LRG_LIFE_ACTION_DRINK]);
+	g_assert_true (did[LRG_LIFE_ACTION_SLEEP]);
+}
+
+static void
+test_guide_herd (void)
+{
+	g_autoptr(LrgWorld3D) world = load_from ("living-world.org", "living-herd");
+	static const gchar   *names[] = { "Bella", "Fern", "Hazel", "Moss", "Birch" };
+	guint                 herd;
+	guint                 i;
+
+	play (world, 120.0);
+	herd = look_at (world, names[0]).herd;
+	for (i = 1; i < G_N_ELEMENTS (names); i++)
+		g_assert_cmpuint (look_at (world, names[i]).herd, ==, herd);
+}
+
+static void
+test_guide_wolf (void)
+{
+	g_autoptr(LrgWorld3D) world = load_from ("living-world.org", "living-wolf");
+	guint                 i;
+
+	for (i = 0; i < 120 && !notices (world, "Bella", "wolf") && !notices (world, "Fern", "wolf"); i++)
+		play (world, 1.0);
+	g_test_message ("noticed after %u s", i);
+	g_assert_cmpuint (i, >, 15);
+	g_assert_cmpuint (i, <, 60);
+	play (world, 30.0);
+	g_assert_cmpfloat (look_at (world, "Bella").position[0], >, 50.0);
+}
+
+/* Against the wind nothing is noticed. */
+static void
+test_guide_upwind (void)
+{
+	g_autoptr(LrgWorld3D) world = load_from ("living-world.org", "living-wolf");
+	guint                 i;
+
+	g_object_set (lrg_life_component_find (world), "wind", "-4 0", NULL);
+	for (i = 0; i < 120; i++)
+	{
+		play (world, 1.0);
+		g_assert_false (notices (world, "Bella", "wolf"));
+		g_assert_false (notices (world, "Fern", "wolf"));
+	}
+}
+
+static void
+test_guide_land (void)
+{
+	g_autoptr(LrgWorld3D) world = load_from ("living-world.org", "living-land");
+	LrgEntity3D          *player = lrg_world3d_find_by_name (world, "Player");
+	g_autoptr(GArray)     ids = NULL;
+
+	play (world, 5.0);
+	ids = lrg_life_list (life_of (world));
+	g_assert_cmpuint (ids->len, ==, 0);
+	lrg_entity3d_set_position_xyz (player, 100.0f, 0.0f, 0.0f);
+	play (world, 5.0);
+	g_clear_pointer (&ids, g_array_unref);
+	ids = lrg_life_list (life_of (world));
+	/* the forty, and Bella besides */
+	g_assert_cmpuint (ids->len, ==, 41);
+	g_assert_cmpuint (lrg_life_find (life_of (world), "Bella"), !=, 0);
+}
+
+/* The baker of the guide, at five, at eight and at eleven in the evening. */
+static void
+test_baker (void)
+{
+	g_autoptr(LrgWorld3D) world = load_from ("npc-day.org", "npc-bakery");
+
+	/* 100 s of the game are a second */
+	play (world, 72.0);
+	g_assert_cmpstr (look_at (world, "Tom").task, ==, "bake");
+	g_assert_cmpfloat (hypot (look_at (world, "Tom").position[0], look_at (world, "Tom").position[2] - 9.0), <, 2.5);
+	g_assert_cmpfloat (watts_of (world, "Lamp"), >, 50.0);
+	lrg_world_clock_skip (clock_of (world), 3.0 * 3600.0);
+	play (world, 40.0);
+	g_assert_cmpstr (look_at (world, "Tom").task, ==, "sell");
+	g_assert_cmpfloat (look_at (world, "Tom").position[0], >, 9.0);
+	g_assert_cmpfloat (watts_of (world, "Lamp"), <, 1e-6);
+	lrg_world_clock_skip (clock_of (world), 13.0 * 3600.0);
+	play (world, 40.0);
+	g_assert_cmpfloat (look_at (world, "Tom").position[0], <, -10.0);
+	g_assert_cmpint (look_at (world, "Tom").action, ==, LRG_LIFE_ACTION_SLEEP);
+}
+
+static void
+test_somebody (void)
+{
+	g_autoptr(LrgWorld3D) world = load_from ("npc-day.org", "npc-somebody");
+
+	play (world, 30.0);
+	g_assert_true (look_at (world, "Tom").alive);
+	g_assert_null (look_at (world, "Tom").task);
+}
+
 int
 main (int    argc,
       char **argv)
@@ -398,5 +520,12 @@ main (int    argc,
 	g_test_add_func ("/life-recipes/tame", test_tame);
 	g_test_add_func ("/life-recipes/drive", test_drive);
 	g_test_add_func ("/life-recipes/wait", test_wait);
+	g_test_add_func ("/life-recipes/guide-one-deer", test_one_deer);
+	g_test_add_func ("/life-recipes/guide-herd", test_guide_herd);
+	g_test_add_func ("/life-recipes/guide-wolf", test_guide_wolf);
+	g_test_add_func ("/life-recipes/guide-upwind", test_guide_upwind);
+	g_test_add_func ("/life-recipes/guide-land", test_guide_land);
+	g_test_add_func ("/life-recipes/guide-somebody", test_somebody);
+	g_test_add_func ("/life-recipes/guide-baker", test_baker);
 	return g_test_run ();
 }

@@ -1,0 +1,183 @@
+#+title: A living world
+#+description: From one thirsty deer to a herd, a wolf that the wind betrays, and a land full of animals that costs next to nothing
+#+authors: Zach Podbielniak
+#+categories: libregnum guides life
+#+created: 2026-12-27T23:00:00-05:00
+#+updated: 2026-12-27T23:00:00-05:00
+#+version: 0.43
+
+* A living world
+:PROPERTIES:
+:CUSTOM_ID: living-world-guide
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > Guides > A living world
+#+end_quote
+
+This guide puts animals into a level: first one, then a herd, then somebody who eats them, and in the end a whole land. None of it needs code. The finished valley is =examples/data/life/valley.rlevel=, and [[file:../examples/wild-valley.org][wild-valley]] shows it. The reference is under [[file:../modules/life/index.org][Life]]; the same by mouse is in [[file:../editor/life.org][Life in the editor]].
+
+[[file:../examples/images/wild-valley.png]]
+
+** 1. One deer
+:PROPERTIES:
+:CUSTOM_ID: living-one
+:END:
+A =life3d= anywhere in the level gives it a clock, a weather and everything that lives. A =creature3d= makes an entity one of those.
+
+#+begin_src yaml :load level
+type: level
+name: one-deer
+nodes:
+  - name: Life
+    components: [{type: life3d, props: {date: "2026-06-15", hour: 6, day-length: 1200, wind: "3 0"}}]
+  - name: Ground
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 300, half-extent-y: 1, half-extent-z: 300, offset-y: -1}}
+  - name: Pond
+    transform: {location: [60, 0, 0]}
+    components: [{type: place3d, props: {kind: water, radius: 8, seats: 10}}]
+  - name: Clearing
+    transform: {location: [0, 0, -40]}
+    components: [{type: place3d, props: {kind: grass, radius: 15, seats: 0}}]
+  - name: Bella
+    components:
+      - {type: creature3d, props: {species: deer, facing: 90}}
+      - {type: gait3d}
+      - {type: person3d, props: {person-path: deer, body-mass: 60}}
+#+end_src
+
+- A day takes 20 minutes here. In that time Bella grazes, drinks, sleeps for four minutes, a little at a time, and stands about.
+- =place3d= is what a level has to offer. Without the pond she dies of thirst after five days of the game.
+- =gait3d= and =person3d= are her looks: legs that walk and a body with a coat. Leave them out for a server, or use a model of your own ([[file:../modules/life/bodies.org][Bodies of animals]]).
+
+*Why does she do that?* Ask. =lrg_life_explain()= answers in a sentence, the Life panel of the editor shows it beside her needs, and =lrgeditorctl life read Bella= prints it. All that follows is easier with that sentence in view.
+
+** 2. A herd
+:PROPERTIES:
+:CUSTOM_ID: living-herd
+:END:
+Put more of them near each other. There is nothing to connect.
+
+#+begin_src yaml :load level
+type: level
+name: herd
+nodes:
+  - name: Life
+    components: [{type: life3d, props: {hour: 6, day-length: 1200}}]
+  - name: Pond
+    transform: {location: [60, 0, 0]}
+    components: [{type: place3d, props: {kind: water, radius: 8, seats: 10}}]
+  - name: Clearing
+    transform: {location: [0, 0, -40]}
+    components: [{type: place3d, props: {kind: grass, radius: 15, seats: 0}}]
+  - {name: Bella, components: [{type: creature3d, props: {species: deer}}]}
+  - {name: Fern, transform: {location: [5, 0, 0]}, components: [{type: creature3d, props: {species: deer}}]}
+  - {name: Hazel, transform: {location: [0, 0, 5]}, components: [{type: creature3d, props: {species: deer}}]}
+  - {name: Moss, transform: {location: [5, 0, 5]}, components: [{type: creature3d, props: {species: deer}}]}
+  - {name: Birch, transform: {location: [10, 0, 2]}, components: [{type: creature3d, props: {species: deer}}]}
+#+end_src
+
+One of them leads and the others follow it, to the water and back. Which one is chance. =company=, =spacing= and =group= in the file of a species say how close they stay: [[file:../modules/life/herds.org][Herds and packs]].
+
+In a level with walls give each a =nav-agent= and bake a navmesh ([[file:navigation.org][Navigation]]). In open land straight lines are fine.
+
+** 3. Somebody who eats them
+:PROPERTIES:
+:CUSTOM_ID: living-wolf
+:END:
+A wolf is one more =creature3d=. The night is dark here, too dark to see 100 m, and the wind blows from the wolf to the deer.
+
+#+begin_src yaml :load level
+type: level
+name: wolf
+nodes:
+  - name: Life
+    components: [{type: life3d, props: {date: "2026-01-18", hour: 1, day-length: 86400, wind: "4 0"}}]
+  - name: Ground
+    components:
+      - {type: rigid-body3d, props: {body-kind: static}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 300, half-extent-y: 1, half-extent-z: 300, offset-y: -1}}
+  - {name: Bella, components: [{type: creature3d, props: {species: deer}}]}
+  - {name: Fern, transform: {location: [5, 0, 0]}, components: [{type: creature3d, props: {species: deer}}]}
+  - {name: Akela, transform: {location: [-100, 0, 0]}, components: [{type: creature3d, props: {species: wolf, guided: true}}]}
+#+end_src
+
+After about half a minute they lift their heads and go: the wind has brought them the scent. Turn it around with =wind: "-4 0"= and they stand there until the wolf is near enough to be seen or heard.
+
+=guided: true= holds the wolf in its place, so that the wind can be tried out. Take it away and it does what wolves do.
+
+What a designer changes most is in the file of the species. Copy =data/creatures/deer.creature.yaml= beside the level as =shy-deer.creature.yaml=, change =name= and the numbers, and name the file in =species-path=:
+
+| To have | Change |
+|---------+--------|
+| deer that let one come nearer | =sight=, =nose= and =hearing=, or less in =fears= |
+| wolves that are easier to run from | =endurance= |
+| a wolf that lets people be | =food= is what it hunts, =fears= what it runs from |
+| animals that forget sooner | =remembers= |
+
+** 4. A whole land
+:PROPERTIES:
+:CUSTOM_ID: living-land
+:END:
+Four hundred deer are too many to think, and nobody sees them all. A =region3d= counts what lives in a part of the land, and turns the counted into creatures where a player comes near.
+
+#+begin_src yaml :load level
+type: level
+name: land
+nodes:
+  - name: Life
+    components:
+      - {type: life3d, props: {day-length: 1200, eyes: Player, bodies: "deer; wolf"}}
+  - {name: Player, transform: {location: [5000, 0, 0]}}
+  - name: Meadow
+    components: [{type: region3d, props: {radius: 1000, animals: "deer: 40", named: "Bella: deer"}}]
+  - name: Pond
+    transform: {location: [120, 0, 80]}
+    components: [{type: place3d, props: {kind: water, radius: 15, seats: 20}}]
+  - name: Wood
+    transform: {location: [0, 0, 2500]}
+    components: [{type: region3d, props: {radius: 1200, animals: "deer: 60; wolf: 2"}}]
+#+end_src
+
+- While the player is 4 km away there is not one creature in this level, only numbers. Come near and the deer of the meadow stand there, herd by herd, Bella among them.
+- Every midnight some are born, some are eaten, some move to where more grows. Shoot the meadow empty and it stays so until others come from the wood.
+- =bodies= has the prefab for each species, or the name of one that comes with the engine.
+
+[[file:../modules/life/ecology.org][Animals of a whole land]] has the numbers, and what is a guess in them.
+
+** 5. What the world does to them
+:PROPERTIES:
+:CUSTOM_ID: living-rest
+:END:
+Nothing more has to be connected. A [[file:../modules/destruction/fire.org][fire]] in the level is seen and smelled, a shot is heard, an [[file:life-recipes.org::#recipe-pasture][electric fence]] is learned, gas makes them run, rain sends them under a roof and washes a trail away. The table of it is in [[file:../modules/life/senses.org::#senses-level][What a level tells by itself]].
+
+And from a game:
+
+#+begin_src c
+static void
+thunder (LrgWorld3D    *world,
+         const gdouble *where)
+{
+	LrgLife *life = lrg_life_component_get_life (lrg_life_component_find (world));
+
+	/* a word of one's own: who has it in its fears runs */
+	lrg_life_make_noise (life, "thunder", 0, where, 150.0);
+}
+#+end_src
+
+** Before it ships
+:PROPERTIES:
+:CUSTOM_ID: living-check
+:END:
+- The Check page of the Life panel, or =lrgeditorctl life info=, finds what is missing: no water in reach, a species without a body, more mouths than grass.
+- Name the players in =eyes= of the =life3d=. Without them the camera counts, and in a match each peer has another one.
+- In a match set =deterministic: true=, and register the =life3d= with the =LrgSimulation=.
+- 200 creatures near a player are a lot. What they cost is in [[file:../modules/life/index.org::#life-cost][Life]].
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: living-see
+:END:
+- [[file:npc-day.org][A baker's day]]: people instead of animals
+- [[file:life-recipes.org][Life recipes]]: small pieces, ready to paste

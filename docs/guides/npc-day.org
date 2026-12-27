@@ -1,0 +1,160 @@
+#+title: A baker's day
+#+description: How to build a person who keeps hours: a bed, an oven, a stall, a door, a light, what makes them drop it all, and what they say
+#+authors: Zach Podbielniak
+#+categories: libregnum guides life
+#+created: 2026-12-27T23:00:00-05:00
+#+updated: 2026-12-27T23:00:00-05:00
+#+version: 0.43
+
+* A baker's day
+:PROPERTIES:
+:CUSTOM_ID: npc-day-guide
+:END:
+#+begin_quote
+*[[file:../index.org][Home]]* > Guides > A baker's day
+#+end_quote
+
+Tom bakes at night, sells in the morning, and sleeps when others have supper. This guide builds him step by step, without a line of code until he has something to say. A whole street of such people is [[file:../examples/village-day.org][village-day]].
+
+[[file:../examples/images/village-day-morning.png]]
+
+** 1. Somebody
+:PROPERTIES:
+:CUSTOM_ID: npc-somebody
+:END:
+A person is a creature of the species =person=. By itself it eats, drinks, sleeps, looks for company and goes about, which is enough for passers-by.
+
+#+begin_src yaml :load level
+type: level
+name: somebody
+nodes:
+  - {name: Life, components: [{type: life3d, props: {hour: 9, day-length: 1200}}]}
+  - {name: Tom, components: [{type: creature3d, props: {species: person}}]}
+#+end_src
+
+** 2. Hours
+:PROPERTIES:
+:CUSTOM_ID: npc-hours
+:END:
+What he does when is a [[file:../modules/life/routines.org::#routines-file][.routine.yaml]] file beside the level. This is the =baker= that comes with the engine:
+
+#+begin_src yaml
+type: routine
+name: baker
+plans:
+- days: [sun]
+  hours:
+  - {at: "07:00", do: free}
+  - {at: "20:00", do: sleep}
+- hours:
+  - {at: "03:30", do: bake, place: oven}
+  - {at: "07:00", do: sell, place: stall, dry: true}
+  - {at: "12:30", do: free}
+  - {at: "20:00", do: sleep}
+#+end_src
+
+- The first plan that fits the day counts, so Sunday stands before the one for all days.
+- =do= is a word of yours. It is what an animation, a line of dialogue or a quest asks for later (=task=).
+- =free= is not idle: he eats, drinks and sees others then.
+
+** 3. A bakery
+:PROPERTIES:
+:CUSTOM_ID: npc-bakery
+:END:
+The routine says =oven=, the level says where one is. The door opens by itself when he comes, and =turns-on= gives him light where he works.
+
+#+begin_src yaml :load level
+type: level
+name: bakery
+nodes:
+  - name: Life
+    components: [{type: life3d, props: {date: "2026-06-15", hour: 3, day-length: 2400}}]
+  - {name: Electric, components: [{type: electric3d}]}
+  - {name: Grid, components: [{type: power-source3d, props: {volts: 230}}]}
+  - {name: Switch, components: [{type: switch3d, props: {from: Grid, closed: false}}]}
+  - name: Lamp
+    transform: {location: [0, 2.4, 9]}
+    components:
+      - {type: appliance3d, props: {kind: lamp, watts: 60, from: Switch}}
+      - {type: light, props: {intensity: 2}}
+      - {type: lamp3d}
+  - name: Door
+    transform: {location: [-0.45, 0, 5]}
+    components:
+      - {type: door3d}
+      - {type: rigid-body3d, props: {body-kind: kinematic}}
+      - {type: collider3d, props: {kind: box, half-extent-x: 0.45, half-extent-y: 1, half-extent-z: 0.03, offset-x: 0.45, offset-y: 1}}
+  - {name: Oven, transform: {location: [0, 0, 9]}, components: [{type: place3d, props: {kind: oven, turns-on: Switch}}]}
+  - {name: Stall, transform: {location: [12, 0, 0]}, components: [{type: place3d, props: {kind: stall}}]}
+  - {name: Tom's Bed, transform: {location: [-12, 0, 0]}, components: [{type: place3d, props: {kind: bed, owner: Tom}}]}
+  - {name: Table, transform: {location: [-9, 0, 2]}, components: [{type: place3d, props: {kind: food, seats: 4}}]}
+  - {name: Well, transform: {location: [4, 0, -8]}, components: [{type: place3d, props: {kind: water, seats: 3}}]}
+  - {name: Tom, transform: {location: [-12, 0, 0]}, components: [{type: creature3d, props: {species: person, routine: baker}}]}
+#+end_src
+
+Watch it with a short day, or put the clock forward with the slider of the Life panel. He is at the oven soon after half past three, with the light on, at the stall from seven, and in his bed at night.
+
+In a house with real walls he needs a =nav-agent= and the level a navmesh that goes through the doorways ([[file:navigation.org][Navigation]]). Leave kinematic doors out of the bake, which it does by itself.
+
+*He does not come?* Read =task=. =NULL= while something is due says that there is no free place of that kind, or that a door was locked before him.
+
+** 4. What is more important
+:PROPERTIES:
+:CUSTOM_ID: npc-breaks
+:END:
+A task is dropped for a need above its =breaks=, and taken up again afterwards. Fear is above everything. So a wolf in the street empties it, and no line of the routine says so.
+
+| Whom you want | Change |
+|---------------+--------|
+| a guard who stays whatever happens | =breaks: {food: 0.8, water: 0.7}=, and nothing in =fears= |
+| somebody who leaves the work when nobody is about | =company: 0.2= |
+| an apprentice who oversleeps | a =bedtime= and =sleep= of his own species |
+
+** 5. Something to say
+:PROPERTIES:
+:CUSTOM_ID: npc-words
+:END:
+People tell each other what they saw, and think well or badly of each other and of the player: [[file:../modules/life/memory.org][Memory, friends and news]]. That is what a greeting is made of.
+
+#+begin_src c
+static const gchar *
+greet (LrgLife *life,
+       guint    who,
+       guint    player)
+{
+	LrgLifeReading now;
+	LrgLifeMemory  what;
+	gdouble        opinion;
+
+	if (!lrg_life_read (life, who, &now) || !now.alive)
+		return NULL;
+	opinion = lrg_life_get_opinion (life, who, player);
+	if (now.action == LRG_LIFE_ACTION_FLEE)
+		return "Run!";
+	if (opinion < -0.3)
+		return "You again.";
+	if (lrg_life_get_memories (life, who, &what, 1) > 0 && g_str_equal (what.kind, "robbery"))
+		return "Have you heard what happened at the shop?";
+	if (g_strcmp0 (now.task, "sell") == 0)
+		return "Fresh from the oven!";
+	return opinion > 0.3 ? "Good to see you." : "Good morning.";
+}
+#+end_src
+
+For someone who decides more than that by a script, put a [[file:../modules/life/trees.org][behaviour tree]] beside the creature: its leaves know needs, senses and memories, and =life_free= gives him back to himself.
+
+** Before it ships
+:PROPERTIES:
+:CUSTOM_ID: npc-check
+:END:
+- One =bed= and one place of work for each, or an =owner= where it matters. The Check page of the Life panel counts them.
+- Doors at least 1 m wide where many go. Their =nav-agent= lets the others go first at a door ([[file:../modules/pathfinding/nav-agent.org::#concepts-right-of-way][right of way]]).
+- A saved game holds where everybody is and what they know, with the =life3d=.
+
+** See also
+:PROPERTIES:
+:CUSTOM_ID: npc-see
+:END:
+- [[file:../modules/life/routines.org][Routines, places and doors]]: reference
+- [[file:life-recipes.org][Life recipes]]: a shop, a room for one, a watchman
+- [[file:living-world.org][A living world]]: animals

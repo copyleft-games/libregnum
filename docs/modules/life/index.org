@@ -112,6 +112,8 @@ In a level the same takes two components: see [[file:creature.org::#creature-lev
 :PROPERTIES:
 :CUSTOM_ID: life-see
 :END:
+- [[file:../../guides/living-world.org][A living world]], [[file:../../guides/npc-day.org][A baker's day]], [[file:../../guides/life-recipes.org][Life recipes]]: guides
+- [[file:file-formats.org][Files of Life]]: where files are looked for, and mistakes in them
 - [[file:scripting.org][Life from code]]: Python, JavaScript and Lua; [[file:../../editor/life.org][Life in the editor]]
 - [[file:trees.org][Behaviour trees for creatures]], [[file:../ai/index.org][AI]]
 - [[file:../weather/index.org][Weather]], [[file:../substance/index.org][Substance]]: the climate and what rain does to things
